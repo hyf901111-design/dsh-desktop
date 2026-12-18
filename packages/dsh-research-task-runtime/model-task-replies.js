@@ -1,3 +1,4 @@
+import {canvasLayoutIntent} from './image-canvas-intent.js'
 import {claimedWorkspaceMessage,clientModeTurn} from './client-mode-profile.js'
 import {authoredInstruction} from './client-web-scope.js'
 import {classifyResearchCreationRequest} from './component-delivery-intent.js'
@@ -65,7 +66,8 @@ export const goalContinuationGuide = '继续用户正在进行的同一项工作
 // Only stage an executable request with substantial work ahead. An ordinary
 // question, tightly formatted result or small edit still takes one model call.
 export function acceptsProgress(turn) {
-  if (!turn?.text || turn.noTools) return false
+  // The command panel renders live state locally. A prose-only pass would hide the desktop tool.
+  if (!turn?.text || turn.noTools || turn.quickCommand || turn.factory?.operation==='inspect') return false
   const prose = turn.text
   if (replyOnly.test(authoredInstruction(prose))) return false
   if (/(?:只|仅)(?:需|要)?(?:返回|输出|给出|给我|提供)(?:最后|最终|结果|答案|代码|指令|公式|原文|译文|数字|JSON|CSV|SQL)|(?:不要|无需|跳过)(?:解释|说明|过程|进度|开场|回复)|\b(?:(?:json|csv|code|result|answer)[ -]only|(?:only|just) (?:return|output|give) (?:the )?(?:answer|result|code|json)|no (?:commentary|preamble))\b/iu.test(prose)) return false
@@ -366,6 +368,7 @@ export function registerModelTaskReplies(ctx) {
     // Image execution needs the actual provider, canvas and reference state already
     // present in this request. A standalone text-only call sees a different toolset.
     if (step === 1 && turn.factory?.wholeCanvas) {
+      if (turn.factory.operation==='inspect' || canvasLayoutIntent(turn.factory.text)==='edit') return request
       return {...request, system:request.system+'\n先简短确认会按图层调整海报，然后在这一步执行所需的官网资料查询或图层工具。图片附件已随本轮绑定。'}
     }
     // A progress-only call sees just the latest tool receipt. A canvas edit can

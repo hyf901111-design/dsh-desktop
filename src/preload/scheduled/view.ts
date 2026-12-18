@@ -105,7 +105,7 @@ export class ScheduledTaskView {
     private bridge: ScheduledTaskBridge,
     private surfaceHost?: WorkspaceSurfaceHost,
     private integrationsBridge?: IntegrationBridge,
-    private sidebarActions?: {newNote:()=>Promise<unknown>;newSpreadsheet?:()=>Promise<unknown>;newPresentation?:()=>Promise<unknown>;pinnedApps?:()=>readonly (NavigationShortcut|null)[];visibleApps?:()=>readonly NavigationShortcut[];sidebarFull?:()=>boolean;pinApp?:(app:NavigationShortcut)=>void;openFactoryApp?:(app:FactoryAppDestination)=>void;openWorkspaceApp?:(app:WorkspaceWelcomeApp)=>void},
+    private sidebarActions?: {newNote:()=>Promise<unknown>;newSpreadsheet?:()=>Promise<unknown>;newPresentation?:()=>Promise<unknown>;pinnedApps?:()=>readonly (NavigationShortcut|null)[];visibleApps?:()=>readonly NavigationShortcut[];sidebarFull?:()=>boolean;pinApp?:(app:NavigationShortcut)=>void;openFactoryApp?:(app:FactoryAppDestination)=>void;openWorkspaceApp?:(app:WorkspaceWelcomeApp|'browser'|'knowledge'|'image-factory')=>void},
   ) {}
   mount() {
     mountWorkspaceTopbarStyles(this.document)
@@ -123,6 +123,9 @@ export class ScheduledTaskView {
       subtree: true,
       attributes: true,
       attributeFilter: ['data-dsh-sidebar-wide', 'data-odyssey-locale', 'data-odyssey-page', 'hidden', 'data-theme', 'data-ds-dark-theme', 'class', 'data-odyssey-panel-right', 'data-workspace-surface'],
+    })
+    this.document.addEventListener('sherlock:sidebar-filter', () => {
+      if (this.menu && this.menuAnchor === this.more) this.syncMoreSelection(this.menu)
     })
     this.document.addEventListener('sherlock:workspace-surface-change', () => {
       this.mountMore()
@@ -172,6 +175,12 @@ export class ScheduledTaskView {
   private navigateAway = (event: MouseEvent) => {
     if (!this.root && !this.componentMode) return
     const target = event.target as Element
+    // Filtered rows and their menus stay in the active application. The
+    // sidebar handler is responsible for switching the conversation.
+    if (this.surfaceHost && !this.componentMode && this.document.documentElement.dataset.sidebarFilter &&
+        target.closest('[data-sidebar-recent-row]')) return
+    if (target.closest('[data-sidebar-creation],[data-sidebar-add-workspace],[data-srb-section-header]')) return
+    if (this.document.documentElement.dataset.sidebarFilter && target.closest('[data-srb-workspace-list]')) return
     const app=target.closest<HTMLElement>('[data-navigation-app]')?.dataset.navigationApp
     if(this.surfaceHost && !this.componentMode && (app==='plugin' || app==='scheduled' || isFactoryAppId(app)))return
     if (
@@ -190,7 +199,7 @@ export class ScheduledTaskView {
     if (!path.includes(this.menu) && !(this.menuAnchor && path.includes(this.menuAnchor))) this.closeMenu()
   }
   private keyboard = (e: KeyboardEvent) => {
-    if (this.root && e.key === 'Enter' && (e.target as Element)?.closest?.('[data-dsh-sidebar-root] [role=row][aria-selected], [data-dsh-sidebar-root] [class*="_sessionRow"]')) this.close()
+    if (this.root && e.key === 'Enter' && !this.document.documentElement.dataset.sidebarFilter && (e.target as Element)?.closest?.('[data-dsh-sidebar-root] [role=row][aria-selected], [data-dsh-sidebar-root] [class*="_sessionRow"]')) this.close()
     if (e.key === 'Escape' && this.menu) {
       e.preventDefault()
       const anchor = this.menuAnchor
@@ -239,6 +248,7 @@ export class ScheduledTaskView {
       if (this.menuAnchor === this.more) {
         const wide = group.closest('[data-dsh-sidebar-root]')?.getAttribute('data-dsh-sidebar-wide') !== 'false'
         if (this.menu?.dataset.sidebarWide !== String(wide) ||
+            this.menu?.dataset.sidebarHome !== String(!!group.querySelector('[data-sidebar-home][aria-pressed=true]')) ||
             this.menu?.dataset.sidebarVisibleApps !== this.sidebarActions?.visibleApps?.().join(',') ||
             this.menu?.dataset.sidebarFull !== String(this.sidebarFull())) this.closeMenu()
       }
@@ -259,7 +269,6 @@ export class ScheduledTaskView {
       const sidebar = group.closest('[data-dsh-sidebar-root]')
       const wide = sidebar?.getAttribute('data-dsh-sidebar-wide') !== 'false'
       const pinned = this.sidebarActions?.pinnedApps?.()
-      const addWorkspace = sidebar?.querySelector<HTMLButtonElement>('[data-sidebar-add-workspace]')
       const english = this.document.documentElement.dataset.odysseyLocale === 'en'
       const openApp = this.sidebarActions?.openWorkspaceApp
       const documentEntry = (kind: Exclude<WorkspaceWelcomeApp, 'research'>) => (event: MouseEvent) => {
@@ -269,12 +278,16 @@ export class ScheduledTaskView {
         else openApp(kind)
       }
       const entries: MenuItem[] = []
-      if (!wide || pinned?.includes('new-workspace')) entries.push(
-        { app: 'new-workspace', label: english ? 'New workspace' : '新建工作区', icon: 'workspaceAdd', disabled: !addWorkspace || addWorkspace.disabled, run: () => addWorkspace?.click() }
+      const hasNewChat = sidebar?.querySelector(
+        '[data-sidebar-create="new-chat"]:not([hidden]), [data-navigation-rail] > [data-navigation-app="new-chat"]:not([hidden])'
       )
-      if (!wide) entries.push(
-        { app: 'new-chat', label: english ? 'New work' : '新建工作', icon: 'chat', run: () => group.dispatchEvent(new CustomEvent('sherlock:sidebar-new-chat', { bubbles: true })) }
-      )
+      const home = group.querySelector('[data-sidebar-home]')
+      const onHome = home?.getAttribute('aria-pressed') === 'true'
+      if (onHome && !hasNewChat) entries.push({
+        label: english ? 'New conversation' : '新建对话', icon: 'chat', run: () => {
+          if (home.getAttribute('aria-pressed') === 'true') group.dispatchEvent(new CustomEvent('sherlock:sidebar-new-chat', { bubbles: true }))
+        }
+      })
       if (!wide || pinned) entries.push(
         { app: 'research', label: english ? 'Research' : '研究', icon: 'research', run: () => {
           if (openApp) openApp('research')
@@ -322,6 +335,7 @@ export class ScheduledTaskView {
       if (opened) {
         opened.dataset.sidebarMore = 'true'
         opened.dataset.sidebarWide = String(wide)
+        opened.dataset.sidebarHome = String(onHome)
         opened.dataset.sidebarFull = String(full)
         if (shown) opened.dataset.sidebarVisibleApps = shown.join(',')
       }
@@ -334,13 +348,16 @@ export class ScheduledTaskView {
     const pinned = this.sidebarActions?.pinnedApps?.()
     return this.sidebarActions?.sidebarFull?.() ?? (pinned?.length === sidebarShortcutCount && !pinned.includes(null))
   }
-  private openBrowser(){
+  private openBrowser() {
+    if (this.sidebarActions?.openWorkspaceApp) return this.sidebarActions.openWorkspaceApp('browser')
     this.document.defaultView?.dispatchEvent(new CustomEvent('sherlock:browser-request'))
   }
   private openKnowledge() {
+    if (this.sidebarActions?.openWorkspaceApp) return this.sidebarActions.openWorkspaceApp('knowledge')
     this.document.defaultView?.dispatchEvent(new CustomEvent('sherlock:knowledge-open'))
   }
   private openImageFactory() {
+    if (this.sidebarActions?.openWorkspaceApp) return this.sidebarActions.openWorkspaceApp('image-factory')
     this.document.defaultView?.dispatchEvent(new CustomEvent('sherlock:image-factory-open'))
   }
   private mountCollapsedApps(group: Element) {
@@ -396,7 +413,12 @@ export class ScheduledTaskView {
     }
   }
   private placeMore(group: Element, zone: HTMLElement) {
-    if(zone.parentElement!==group||group.lastElementChild!==zone)group.append(zone)
+    // The collapsed rail keeps creation actions last. Both observers must
+    // converge on the same order or they keep moving each other's nodes.
+    const creation = group.querySelector(':scope > [data-sidebar-creation]')
+    if (zone.parentElement !== group || zone.nextElementSibling !== creation) {
+      group.insertBefore(zone, creation)
+    }
   }
   private newDocumentBusy=false
   private newNoteNotice?:HTMLElement
@@ -420,7 +442,7 @@ export class ScheduledTaskView {
       .querySelector('[data-dsh-sidebar-root]')
       ?.getBoundingClientRect()
     const left = Math.max(10, sidebar?.right || 10) + 'px'
-    if (this.root && this.root.style.left !== left) this.root.style.left = left
+    if (!this.surfaceHost && this.root && this.root.style.left !== left) this.root.style.left = left
     this.attachDetail()
     const dark = String(this.dark())
     if (this.root && this.root.dataset.dark !== dark) this.root.dataset.dark = dark
@@ -435,28 +457,42 @@ export class ScheduledTaskView {
     if (!this.surfaceActive()) {
       delete this.document.body.dataset.scheduledPage
       delete this.document.body.dataset.scheduledDetail
-      if (this.componentMode) this.document.body.dataset.scheduledComponent = 'false'
+      delete this.document.body.dataset.scheduledComponent
+      this.componentTab?.remove()
       if (this.detail) this.detail.style.display = 'none'
       this.document.defaultView?.dispatchEvent(new CustomEvent('sherlock:scheduled-panel', {detail:{active:false,open:false}}))
       return
     }
     if (this.detail) this.detail.style.display = ''
-    if (this.componentMode) this.document.body.dataset.scheduledComponent = String(this.componentVisible)
-    else this.document.body.dataset.scheduledPage = 'true'
+    const header = this.root?.querySelector<HTMLElement>('.st-chrome')
+    if (header) {
+      const back = header.querySelector<HTMLButtonElement>('.st-back')
+      if (!this.componentVisible || !this.detailOpen) back?.remove()
+      else if (!back) {
+        header.insertAdjacentHTML('afterbegin', workspaceBackButton('st-back','previous-page'))
+        header.querySelector<HTMLButtonElement>('.st-back')!.onclick = () => {
+          // Return to the list without discarding the unsubmitted detail tab.
+          this.componentVisible = false
+          this.syncPanel()
+        }
+      }
+    }
+    this.document.body.dataset.scheduledComponent = String(this.componentVisible)
     this.document.body.dataset.scheduledDetail = String(this.detailOpen)
     this.document.defaultView?.dispatchEvent(new CustomEvent('sherlock:scheduled-panel', {
-      detail: { active: !this.componentMode || this.componentVisible, open: this.detailOpen, component: this.componentMode },
+      detail: { active: this.componentVisible, open: this.detailOpen, component: true },
     }))
     this.attachDetail()
   }
   private attachDetail() {
     if (this.detail) this.detail.style.display = this.surfaceActive() ? '' : 'none'
-    if (this.componentMode) this.attachComponentTab()
+    if (this.surfaceActive() && (this.componentMode || this.draft)) this.attachComponentTab()
     const slot = this.document.querySelector('[data-scheduled-panel-slot]')
     if (slot && this.detail && this.detail.parentElement !== slot) slot.append(this.detail)
   }
   async open(taskId?: string) {
     if (this.componentMode) this.close()
+    this.componentVisible = false
     const revision = ++this.viewRevision
     this.closeMenu()
     if (!this.root) {
@@ -470,6 +506,7 @@ export class ScheduledTaskView {
     if (this.surfaceHost) {
       if (this.root && !this.root.dataset.workspaceSurface) this.surfaceHost.register('scheduled', this.root)
       this.surfaceHost.open('scheduled',undefined,'visit')
+      this.surfaceHost.setRightPaneExpanded(true)
     }
     if (!this.surfaceHost && !this.background) {
       this.background =
@@ -530,7 +567,10 @@ export class ScheduledTaskView {
       tab.dataset.odysseyPanelTab = 'true'; tab.dataset.odysseyPanelTabId = 'sherlock-component-schedule'
       tab.title = '定时任务'; tab.setAttribute('aria-label', '定时任务')
       tab.innerHTML = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-odyssey-tab-icon="schedule"><path d="M14 8A6 6 0 1 1 2 8a6 6 0 0 1 12 0ZM8 4v4l3 2"/></svg><span class="st-component-tab-label t8lSSG_tabTitle">定时任务</span><span class="st-component-close t8lSSG_tabClose" aria-label="关闭定时任务">×</span>`
-      tab.onclick = e => { if ((e.target as Element).closest('.st-component-close')) this.close(); else { this.componentVisible = true; this.detailOpen = true; this.syncPanel() } }
+      tab.onclick = e => { if ((e.target as Element).closest('.st-component-close')) {
+        if (this.componentMode) this.close()
+        else { this.componentVisible = false; this.componentTab?.remove(); this.draft = undefined; this.draftId = undefined; this.selected = undefined; this.detailOpen = false; this.render() }
+      } else { this.componentVisible = true; this.detailOpen = true; this.syncPanel() } }
       this.componentTab = tab
     }
     this.componentTab.setAttribute('aria-selected', String(this.componentVisible))
@@ -539,7 +579,7 @@ export class ScheduledTaskView {
     if (!tabBar.dataset.scheduledTabBound) {
       tabBar.dataset.scheduledTabBound = 'true'
       tabBar.addEventListener('click', e => {
-        if (!this.componentMode || this.componentTab?.contains(e.target as Node)) return
+        if (!this.componentVisible || this.componentTab?.contains(e.target as Node)) return
         if (!(e.target as Element).closest('[role=tab],[data-odyssey-tab-overflow-option]')) return
         this.componentVisible = false; this.syncPanel()
       }, true)
@@ -575,7 +615,7 @@ export class ScheduledTaskView {
     this.surfaceHost?.close('scheduled')
     clearInterval(this.poll)
   }
-  private async refresh() {
+  async refresh() {
     if (!this.root && !this.componentMode) return
     const revision = this.viewRevision, request = ++this.refreshRequest
     try {
@@ -710,7 +750,7 @@ export class ScheduledTaskView {
     if (!this.root) return
     this.listSignature = ''
     this.root.dataset.detail = String(this.detailOpen)
-    this.root.innerHTML = `<main class="st-center"><header class="st-chrome workspace-app-topbar">${workspaceBackButton('st-back','previous-page')}${workspaceAppHeading('scheduled')}</header><div class="st-page"><p class="st-subtitle">安排任务、定期跟踪，或在重要变化时收到提醒</p><label class="st-search">${icon('search')}<input aria-label="搜索已安排任务" placeholder="搜索已安排任务" value="${escape(this.query)}"></label><div class="st-toolbar" role="tablist" aria-label="任务状态">${[
+    this.root.innerHTML = `<main class="st-center"><header class="st-chrome workspace-app-topbar">${workspaceAppHeading('scheduled')}</header><div class="st-page"><p class="st-subtitle">安排任务、定期跟踪，或在重要变化时收到提醒</p><label class="st-search">${icon('search')}<input aria-label="搜索已安排任务" placeholder="搜索已安排任务" value="${escape(this.query)}"></label><div class="st-toolbar" role="tablist" aria-label="任务状态">${[
       ['all', '全部'],
       ['enabled', '已开启'],
       ['paused', '已暂停'],
@@ -726,8 +766,6 @@ export class ScheduledTaskView {
     const type = this.root.querySelector<HTMLSelectElement>('.st-type-filter select')!
     type.value = this.typeFilter
     type.onchange = () => { this.typeFilter = type.value; this.renderList() }
-    this.root.querySelector<HTMLButtonElement>('.st-back')!.onclick = () =>
-      this.surfaceHost ? this.surfaceHost.back() : this.close()
     this.root.querySelector<HTMLInputElement>('.st-search input')!.oninput = (
       e,
     ) => {
@@ -798,7 +836,7 @@ export class ScheduledTaskView {
     this.selected = task.id
     this.draftId = task.id
     this.draft = structuredClone(task)
-    this.detailOpen = true
+    this.componentVisible = this.detailOpen = true
     this.render()
   }
   private newDraft() {
@@ -819,7 +857,7 @@ export class ScheduledTaskView {
     }
     this.draftId = undefined
     this.selected = undefined
-    this.detailOpen = true
+    this.componentVisible = this.detailOpen = true
     this.error = ''
     this.render()
     this.detail?.querySelector<HTMLTextAreaElement>('.st-prompt')?.focus()
@@ -1005,7 +1043,8 @@ export class ScheduledTaskView {
         this.draft = undefined
         this.draftId = undefined
         this.selected = undefined
-        this.detailOpen = false
+        this.componentVisible = this.detailOpen = false
+        this.componentTab?.remove()
         if (this.componentMode) this.close()
       }
       await this.refresh()
@@ -1034,6 +1073,18 @@ export class ScheduledTaskView {
       },
       { label: '删除任务', danger: true, run: () => this.confirmDelete(t) },
     ])
+  }
+  private syncMoreSelection(menu: HTMLElement) {
+    const current = this.document.documentElement.dataset.sidebarFilter
+    for (const action of menu.querySelectorAll<HTMLElement>('[data-st-menu-app]')) {
+      if (action.dataset.stMenuApp === current) {
+        action.setAttribute('aria-current', 'page')
+        action.dataset.active = 'true'
+      } else {
+        action.removeAttribute('aria-current')
+        delete action.dataset.active
+      }
+    }
   }
   private showMenu(anchor: HTMLElement, items: MenuItem[], pins?: { add(app: NavigationShortcut): void; full: boolean; pinned?: readonly (NavigationShortcut|null)[] }, footer: MenuItem[] = []) {
     if (this.menu && this.menuAnchor === anchor) {
@@ -1075,12 +1126,17 @@ export class ScheduledTaskView {
         glyph.style.setProperty('--icon', 'url("' + item.customIcon.replaceAll('"','%22') + '")')
         action.append(glyph)
       }
-      action.append(item.label)
+      const app = item.app
+      if (app || item.footer) {
+        action.dataset.stMenuApp = app ?? (item.footer === 'create-app' ? 'app-factory' : 'manage-apps')
+        const label = this.document.createElement('span')
+        label.textContent = item.label
+        action.append(label)
+      } else action.append(item.label)
       action.onclick = event => {
         this.closeMenu()
         if (!event.defaultPrevented) item.run(event)
       }
-      const app = item.app
       if (item.footer) {
         action.setAttribute('data-st-' + item.footer, '')
         menu.append(action)
@@ -1108,6 +1164,7 @@ export class ScheduledTaskView {
       row.append(action, pin)
       list.append(row)
     }
+    if (anchor === this.more) this.syncMoreSelection(menu)
     this.document.body.append(menu)
     this.menu = menu
     const r = anchor.getBoundingClientRect()
@@ -1130,7 +1187,9 @@ export class ScheduledTaskView {
       menu.inert = false
       menu.removeAttribute('aria-hidden')
       menu.style.removeProperty('visibility')
-      menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
+      const initial = menu.querySelector<HTMLButtonElement>('button[aria-current=page]:not(:disabled)')
+        ?? menu.querySelector<HTMLButtonElement>('button:not(:disabled)')
+      initial?.focus()
     }
     const prepared = prepareBrowserOverlay(this.document, menu)
     if (prepared) void prepared.then(ready => {

@@ -1,7 +1,8 @@
 import { DESKTOP_ACTIVATION_KEY, DESKTOP_UPDATE_FEEDS, WINDOWS_PREVIEW_ASSET_KEY, WINDOWS_PREVIEW_INSTALLER, WINDOWS_PREVIEW_MANIFEST_PATH, WINDOWS_STABLE_FEED, windowsPreviewInstallerKey } from './desktop-release-channels.mjs'
 import {
-  DESKTOP_DOWNLOAD_HTML, DOWNLOAD_PAGE, WINDOWS_X64_DOWNLOAD,
-  LINUX_X64_APPIMAGE_DOWNLOAD, LINUX_X64_DEB_DOWNLOAD
+  desktopDownloadHtml, DOWNLOAD_PAGE, WINDOWS_X64_DOWNLOAD,
+  LINUX_X64_APPIMAGE_DOWNLOAD, LINUX_X64_DEB_DOWNLOAD,
+  LINUX_ARM64_APPIMAGE_DOWNLOAD, LINUX_ARM64_DEB_DOWNLOAD
 } from './ework-desktop-download-page.mjs'
 
 // Serve public release objects directly from R2 so HEAD cannot poison a later Range response.
@@ -11,17 +12,19 @@ const IMMUTABLE = /^releases\/v\d+\.\d+\.\d+(?:-[\w.-]+)?\/(?:sherlock-[\w.-]+\.
 const RELEASE_ROUTE_HEADER = 'x-sherlock-release-route'
 const NO_CACHE = 'no-store, no-cache, max-age=0, must-revalidate'
 const feedKeys = Object.values(DESKTOP_UPDATE_FEEDS)
-const requiredFeeds = feedKeys.filter(key => key !== DESKTOP_UPDATE_FEEDS['latest-linux-arm64.yml'])
+const armFeed = DESKTOP_UPDATE_FEEDS['latest-linux-arm64.yml']
+const requiredFeeds = feedKeys.filter(key => key !== armFeed)
 
 const PLATFORM_ARCHIVES = new Map([
   [WINDOWS_X64_DOWNLOAD, 'sherlock-windows-x64-setup.exe'],
   [LINUX_X64_APPIMAGE_DOWNLOAD, 'sherlock-linux-x64.AppImage'],
-  [LINUX_X64_DEB_DOWNLOAD, 'sherlock-linux-x64.deb']
+  [LINUX_X64_DEB_DOWNLOAD, 'sherlock-linux-x64.deb'],
+  [LINUX_ARM64_APPIMAGE_DOWNLOAD, 'sherlock-linux-arm64.AppImage'],
+  [LINUX_ARM64_DEB_DOWNLOAD, 'sherlock-linux-arm64.deb']
 ])
 const pageHeaders = {
   'cache-control': NO_CACHE,
   'content-type': 'text/html; charset=utf-8',
-  'content-length': String(new TextEncoder().encode(DESKTOP_DOWNLOAD_HTML).length),
   'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
   'x-content-type-options': 'nosniff',
   [RELEASE_ROUTE_HEADER]: 'r2'
@@ -80,7 +83,14 @@ export async function serveReleaseDownload(request, bucket) {
   if (!['GET', 'HEAD'].includes(request.method)) {
     return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD' } })
   }
-  if (downloadPage) return new Response(request.method === 'HEAD' ? null : DESKTOP_DOWNLOAD_HTML, { headers: pageHeaders })
+  if (downloadPage) {
+    const active = await bucket.get(DESKTOP_ACTIVATION_KEY)
+    const release = await active?.json()
+    const html = desktopDownloadHtml(Boolean(release?.feeds?.[armFeed]))
+    const headers = new Headers(pageHeaders)
+    headers.set('content-length', String(new TextEncoder().encode(html).length))
+    return new Response(request.method === 'HEAD' ? null : html, { headers })
+  }
   let key = stableDownload ? STABLE : requestedKey
   let platformVersion, previewInstaller
   if (stableDownload || updateFeed) {
@@ -108,6 +118,10 @@ export async function serveReleaseDownload(request, bucket) {
         return new Response(request.method === 'HEAD' ? null : yaml, { headers })
       }
       if (platformArchive) {
+        if ((requestedKey === LINUX_ARM64_APPIMAGE_DOWNLOAD || requestedKey === LINUX_ARM64_DEB_DOWNLOAD) &&
+            !release.feeds[armFeed]) {
+          return new Response(null, { status: 404, headers: { 'cache-control': NO_CACHE, [RELEASE_ROUTE_HEADER]: 'r2' } })
+        }
         platformVersion = release.version
         key = `releases/v${platformVersion}/${platformArchive}`
         if (requestedKey === WINDOWS_X64_DOWNLOAD && manualWindows) {

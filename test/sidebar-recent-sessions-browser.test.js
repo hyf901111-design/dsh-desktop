@@ -94,8 +94,20 @@ it('persists a flat recent list across folders, restores app history, and leaves
     await load()
     await recent.waitFor()
     expect(await keys()).toEqual(initial)
+    // The glyph shows the current order. Changing it must not leave the hover fill behind.
+    await page.addStyleTag({content:':root { --dsw-alias-interactive-bg-hover: rgb(40, 46, 52) }'})
+    const icon = () => toggle.evaluate(node => getComputedStyle(node, '::before').maskImage)
+    const background = () => toggle.evaluate(node => getComputedStyle(node).backgroundColor)
+    await page.mouse.move(900, 500)
+    expect(await icon()).toContain('odyssey-b-scheduled-18.svg')
+    const idle = await background()
+    await toggle.hover()
+    await expect.poll(background).not.toBe(idle)
     await toggle.click()
     await directories.waitFor()
+    await page.mouse.move(900, 500)
+    expect(await icon()).toContain('odyssey-board-folder-closed-18.svg')
+    await expect.poll(background).toBe(idle)
     await directories.click()
     await toggle.click()
     expect(await keys()).toEqual(initial)
@@ -188,6 +200,232 @@ it.each(['first', 'rebind'])('keeps remote board order on %s binding and promote
     await expect.poll(keys).toEqual(['board:remote', ...initial.filter(key => key !== 'board:remote')])
   } finally { await page.close() }
 })
+
+it('shows the same saved drafts in Manage and Create, with no unrelated session or duplicate project', async () => {
+  const page = await browser.newPage(), errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.setDefaultTimeout(2500)
+  await page.route('https://projects.test/**', route => route.fulfill({contentType:'text/html',
+    body:'<!doctype html><meta charset=utf-8><div id="root"></div>'}))
+  await page.addInitScript(sources => { window.native = sources }, native)
+  const select = app => page.evaluate(value => {
+    if (value) document.documentElement.dataset.sidebarFilter = value
+    else delete document.documentElement.dataset.sidebarFilter
+    document.dispatchEvent(new Event('sherlock:sidebar-filter'))
+  }, app)
+  try {
+    await page.goto('https://projects.test/?workspace-actions&app-directory')
+    await page.addScriptTag({content:bundle})
+    await page.addStyleTag({content:style})
+    const toggle = page.locator('[data-sidebar-session-view]')
+    await toggle.waitFor()
+    await page.evaluate(() => {
+      window.entries = [
+        {id:'first', name:'同名项目', updatedAt:1731067200000, draftSessionIds:['deleted','review','product']},
+        {id:'second', name:'同名项目', updatedAt:1701040200000, draftSessionIds:['product']},
+        {id:'new', name:'未绑定草稿', updatedAt:1701020200000}
+      ]
+      window.dshDesktop = {...window.dshDesktop,
+        appFactorySidebarProjects:async()=>window.entries,
+        appFactoryOpenSidebarProject:async id=>{
+          document.body.dataset.appFactoryProject=id
+          document.dispatchEvent(new Event('sherlock:app-factory-projects-change'))
+        }}
+    })
+    const rail = page.getByRole('navigation',{name:'最近项目'})
+    const keys = () => rail.locator('[data-recent-key]').evaluateAll(nodes=>nodes.map(n=>n.dataset.recentKey))
+    await select('manage-apps')
+    await expect.poll(keys).toEqual(['workspace:one','second','workspace:two','first','ungrouped','new'])
+    expect(await page.locator('[data-srb-workspace-list]').isVisible()).toBe(false)
+    expect(await rail.locator('[aria-current]').count()).toBe(0)
+    await rail.locator('[data-project-folder]').first().click()
+    expect(await rail.locator('[data-recent-key=second]').count()).toBe(0)
+    await toggle.click()
+    await expect.poll(keys).toEqual(['first','second','new'])
+    expect(new Set(await rail.locator('small').allTextContents()).size).toBe(2)
+    await select('app-factory')
+    await expect.poll(keys).toEqual(['first','second','new'])
+    await rail.locator('[data-recent-key=second]').click()
+    await expect.poll(()=>rail.locator('[aria-current=true]').getAttribute('data-recent-key')).toBe('second')
+    await page.evaluate(() => {
+      window.entries = [{...window.entries[1], name:'已改名'}]
+      document.dispatchEvent(new Event('sherlock:app-factory-projects-change'))
+    })
+    await rail.getByText('已改名').waitFor()
+    expect(await keys()).toEqual(['second'])
+    await page.evaluate(() => {
+      window.entries = []
+      document.dispatchEvent(new Event('sherlock:app-factory-projects-change'))
+    })
+    await rail.getByText('还没有项目。').waitFor()
+    await select('')
+    await page.getByRole('navigation',{name:'最近使用的会话'}).waitFor()
+    expect(await rail.count()).toBe(0)
+    expect(errors).toEqual([])
+  } finally { await page.close() }
+})
+
+it('shares the sidebar order across Home, Chat, apps and collapsed previews while filtering each list', async () => {
+  const page = await browser.newPage(), errors = []
+  page.setDefaultTimeout(2200)
+  page.on('pageerror', e => errors.push(e.message))
+  await page.route('https://directory.test/**', route => route.fulfill({ contentType: 'text/html',
+    body: '<!doctype html><meta charset=utf-8><style>html,body,#root{height:100%;margin:0;font:14px system-ui}</style><div id="root"></div>' }))
+  await page.addInitScript(sources => { window.native = sources }, native)
+  const load = async () => {
+    await page.goto('https://directory.test/?workspace-actions&app-directory')
+    await page.addScriptTag({ content: bundle })
+    await page.addStyleTag({ content: style })
+    await page.locator('[data-sidebar-session-view]').waitFor()
+  }
+  const select = app => page.evaluate(value => {
+    if (value) document.documentElement.dataset.sidebarFilter = value
+    else delete document.documentElement.dataset.sidebarFilter
+    document.dispatchEvent(new Event('sherlock:sidebar-filter'))
+  }, app)
+  const toggle = page.locator('[data-sidebar-session-view]')
+  const directory = page.locator('[data-srb-workspace-list]')
+  const keys = () => page.locator('[data-recent-key]').evaluateAll(rows => rows.map(row => row.dataset.recentKey))
+  const folders = async (...titles) => {
+    await directory.waitFor({ state: 'attached' })
+    await expect.poll(() => toggle.getAttribute('aria-pressed')).toBe('false')
+    await expect.poll(() => directory.getByText(/^(工作区一|工作区二|通用空工作区)$/).allTextContents()).toEqual(titles)
+  }
+  try {
+    await load()
+    await folders('工作区一', '工作区二')
+    await page.evaluate(() => document.addEventListener('sherlock:sidebar-app-session', event => {
+      event.preventDefault()
+      const { requestId, app, sessionId } = event.detail
+      window.lastAction = [app, sessionId]
+      document.dispatchEvent(new CustomEvent('sherlock:sidebar-app-session-result', { detail: { requestId, ok: true } }))
+    }))
+    await page.evaluate(() => localStorage.setItem('ework.sidebar.session-view.v1:browser','recent'))
+    await select('browser')
+    await folders('工作区一')
+    await toggle.click()
+    await expect.poll(keys).toEqual(['session:product'])
+    await toggle.click()
+    await folders('工作区一')
+    const heading = page.locator('[data-srb-workspaces] [data-srb-section-header]')
+    const first = directory.getByText('工作区一', { exact: true })
+    const header = await heading.boundingBox()
+    expect(header.height).toBeGreaterThan(0)
+    expect((await first.boundingBox()).y).toBeGreaterThanOrEqual(header.y + header.height)
+    expect(await heading.evaluate(el => getComputedStyle(el).top)).toBe('0px')
+    const matching = directory.getByRole('treeitem', { name: /同名/ })
+    await expect.poll(() => matching.count()).toBe(1)
+    expect(await directory.innerText()).not.toMatch(/图像画布|简报|新工作/)
+    expect(await directory.locator('[data-sidebar-workspace-chat]:visible').count()).toBe(0)
+    await first.click()
+    await expect.poll(() => matching.count()).toBe(0)
+    await folders('工作区一')
+    await first.click()
+    await matching.click()
+    await expect.poll(() => page.evaluate(() => window.lastAction)).toEqual(['browser','product'])
+    await page.locator('[data-sidebar-add-workspace]').click()
+    await page.getByText('确认测试目录').click()
+    await page.getByText('确认测试目录').waitFor({ state: 'detached' })
+    await folders('工作区一')
+    expect(await page.evaluate(() => window.fixture.navigation().opens)).toEqual([])
+    expect(await page.evaluate(() => document.documentElement.dataset.sidebarFilter)).toBe('browser')
+    await select('image-factory')
+    await folders('工作区二')
+    await toggle.click()
+    await expect.poll(keys).toEqual(['session:image'])
+    for (const app of ['','notes','research','spreadsheet','scheduled','browser','messaging']) {
+      await select(app)
+      await expect.poll(() => toggle.getAttribute('aria-pressed')).toBe('true')
+    }
+    await toggle.click()
+    await folders()
+    expect(await directory.innerText()).not.toMatch(/图像画布|简报|同名/)
+    await select('browser')
+    await folders('工作区一')
+    await matching.waitFor()
+    await select('')
+    await folders('工作区一', '工作区二', '通用空工作区')
+    expect(await heading.evaluate(el => getComputedStyle(el).top)).toBe('36px')
+    await directory.getByText('简报', { exact: true }).waitFor()
+    await select('browser')
+    await folders('工作区一')
+    await page.evaluate(() => window.fixture.remove('product'))
+    await folders()
+    await load()
+    await select('browser')
+    await folders('工作区一')
+    await matching.waitFor()
+    await select('presentation')
+    await folders('工作区一')
+    await toggle.click()
+    await load()
+    await select('presentation')
+    const slide = page.locator('[data-recent-key="session:newest"]')
+    await expect.poll(() => slide.getAttribute('aria-current')).toBe('true')
+    const showWelcome = visible => page.evaluate(visible => {
+      if (visible) document.body.dataset.workspaceSurface = 'app-welcome'
+      else delete document.body.dataset.workspaceSurface
+      document.dispatchEvent(new Event('sherlock:workspace-surface-change'))
+    }, visible)
+    await showWelcome(true)
+    await expect.poll(() => slide.getAttribute('aria-current')).toBeNull()
+    await showWelcome(false)
+    await expect.poll(() => slide.getAttribute('aria-current')).toBe('true')
+    await select('knowledge')
+    await expect.poll(keys).toEqual(['session:product'])
+    const knowledgeRow = page.locator('[data-recent-key="session:product"]')
+    const knowledgeChat = active => page.evaluate(active => {
+      document.body.dataset.eworkResidentChatMode = 'knowledge'
+      if (active) {
+        document.body.dataset.eworkResidentChatSession = 'product'
+        document.body.dataset.eworkActiveConversationMode = 'knowledge'
+      } else {
+        delete document.body.dataset.eworkResidentChatSession
+        delete document.body.dataset.eworkActiveConversationMode
+      }
+      document.dispatchEvent(new Event('sherlock:resident-chat-change'))
+    }, active)
+    await knowledgeChat(true)
+    await expect.poll(() => knowledgeRow.getAttribute('aria-current')).toBe('true')
+    await knowledgeChat(false)
+    await expect.poll(() => knowledgeRow.getAttribute('aria-current')).toBeNull()
+    await select('plugin')
+    await expect.poll(keys).toEqual(['session:product'])
+    // The management conversation can change without opening another central document.
+    const showChat = sessionId => page.evaluate(id => {
+      document.body.dataset.eworkResidentChatMode = 'integrations'
+      document.body.dataset.eworkResidentChatSession = id
+      document.dispatchEvent(new Event('sherlock:resident-chat-change'))
+    }, sessionId)
+    const recent = page.locator('[data-recent-key="session:product"]')
+    await showChat('product')
+    await expect.poll(() => recent.getAttribute('aria-current')).toBe('true')
+    await showChat('empty')
+    await expect.poll(() => recent.getAttribute('aria-current')).toBeNull()
+    await toggle.click()
+    await folders('工作区一')
+    await showChat('product')
+    await expect.poll(() => matching.getAttribute('aria-selected')).toBe('true')
+    await showChat('empty')
+    await expect.poll(() => matching.getAttribute('aria-selected')).toBe('false')
+    await toggle.click()
+    await expect.poll(keys).toEqual(['session:product'])
+    // A different app's collapsed preview follows the last global toggle.
+    await page.getByRole('button', { name: '收起侧边栏' }).click()
+    await page.locator('[data-dsh-sidebar-wide=false]').evaluate(rail => {
+      const shortcuts = document.createElement('div')
+      shortcuts.dataset.navigationRail = ''
+      shortcuts.innerHTML = '<button data-navigation-app="browser">浏览器</button>'
+      rail.append(shortcuts)
+    })
+    await page.locator('[data-navigation-app=browser][aria-controls]').hover()
+    const hover = page.locator('#ework-sidebar-session-switcher-browser')
+    await hover.getByText('同名', { exact: true }).waitFor()
+    expect(await hover.getByRole('button', { name: '工作区一' }).count()).toBe(0)
+    expect(await hover.innerText()).not.toMatch(/工作区二|图像画布|简报/)
+    expect(errors).toEqual([])
+  } catch (error) { if (errors.length) throw new Error(errors.join(' | '), { cause: error }); throw error } finally { await page.close() }
+}, 15000)
 
 it('reveals workspace session actions on recent rows and runs the native menu actions', async () => {
   const page = await browser.newPage(), errors = []
@@ -381,6 +619,19 @@ it('restores only content edits and the view mode across loopback ports, keeping
     await first.rows.first().waitFor()
     expect(await first.rows.first().getAttribute('data-recent-key')).toBe('session:product')
     expect(first.disk.getItem(modeKey)).toBe('recent')
+    await first.page.evaluate(() => {
+      document.documentElement.dataset.sidebarFilter = 'scheduled'
+      document.dispatchEvent(new Event('sherlock:sidebar-filter'))
+    })
+    await first.toggle.click()
+    expect(first.disk.getItem(modeKey + ':scheduled')).toBeNull()
+    expect(first.disk.getItem(modeKey)).toBe('directory')
+    await first.page.evaluate(() => {
+      delete document.documentElement.dataset.sidebarFilter
+      document.dispatchEvent(new Event('sherlock:sidebar-filter'))
+    })
+    expect(await first.toggle.getAttribute('aria-pressed')).toBe('false')
+    await first.toggle.click()
     expect(new Map(JSON.parse(first.disk.getItem(edits))).get('product')).toBe(140)
     await first.page.locator('[data-recent-key="session:image"]').click()
     await first.page.evaluate(() => {
@@ -406,6 +657,9 @@ it('restores only content edits and the view mode across loopback ports, keeping
     expect(third.disk.setItem(edits, JSON.stringify([['review', 100], ['elsewhere', 80]]))).toBe(true)
     expect(third.disk.setItem(edits, '[["invalid","now"]]')).toBe(false)
     expect(third.disk.setItem(modeKey, 'other')).toBe(false)
+    expect(third.disk.setItem(modeKey + ':scheduled', 'other')).toBe(false)
+    expect(third.disk.setItem(modeKey + ':../bad', 'recent')).toBe(false)
+    expect(third.disk.getItem(modeKey + ':scheduled')).toBeNull()
     const restored = new Map(JSON.parse(new ResearchCanvasStorage(directory).getItem(edits)))
     expect(new ResearchCanvasStorage(directory).getItem(visits)).toBe(JSON.stringify([['image', 999]]))
     expect(restored.get('review')).toBeGreaterThan(150)
@@ -445,7 +699,14 @@ it('windows long lists, pages search and opens a distant session without changin
     await search.getByRole('searchbox').fill('历史会话 628')
     await hits.first().click()
     expect(await page.locator('main').textContent()).toBe('history-628')
-    expect(await rows.first().getAttribute('data-recent-key')).toBe(first)
+    const selected = page.locator('[data-recent-key="session:history-628"][aria-current=true]')
+    await expect.poll(() => selected.evaluate(el => {
+      const area = el.closest('[data-srb-navigation-scroll]').getBoundingClientRect()
+      const row = el.getBoundingClientRect()
+      return row.top >= area.top - 1 && row.bottom <= area.bottom + 1
+    })).toBe(true)
+    await scroll.evaluate(el => { el.scrollTop = 0 })
+    await expect.poll(() => rows.first().getAttribute('data-recent-key')).toBe(first)
 
     await page.goto('https://many-sessions.test/?loading')
     await page.addScriptTag({ content: bundle }); await page.addStyleTag({ content: style })

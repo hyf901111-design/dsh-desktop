@@ -202,7 +202,11 @@ try {
     await error(request('/history/attachments/' + file.id, 'carla'), 404, 'ATTACHMENT_NOT_FOUND')
 
     await expectJson(await post('/messages/recall', 'alice', { id }))
+    // Older recall triggers left hosted assignment metadata behind after clearing mentions.
+    await db.prepare("UPDATE yigoutong_history_messages SET payload=json_set(payload,'$.groupKnowledgeAssignments',json_array(?)) WHERE id=?")
+      .bind('assistant-' + randomUUID(), id).run()
     const recalled = (await snapshot('bob', first.seq)).items[0]
+    assert.equal(recalled.message.groupKnowledgeAssignments, undefined)
     assert.equal(recalled.message.recalled, true)
     assert.equal(recalled.message.text, '')
     assert.deepEqual(recalled.message.attachments, [])

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Siren beta</title>
+<style>
+body{margin:0;overflow:hidden}
+button{display:grid;place-items:center;width:100vw;height:100vh;box-sizing:border-box;padding:0;cursor:pointer;
+  border-radius:50%;border:1px solid #ffffff0c;background:#2a2e38;color:#9da2ae;transition:background .15s,color .15s}
+button:hover{background:#40454e;color:#eee}
+button:active{background:#191a1c}
+@media(prefers-color-scheme:light){
+  button{background:#f3f4f5;border-color:#d9dcdf;color:#60656b}
+  button:hover{background:#e7e9eb;color:#161719}
+  button:active{background:#dadde0}
+}
+</style>
+<button id="close" type="button" title="关闭 Siren beta" aria-label="关闭 Siren beta">
+  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l16 16M20 4 4 20"/></svg>
+</button>
+</html>

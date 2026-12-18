@@ -21,7 +21,8 @@ export type VersionInfo = Pick<ProjectVersion, 'versionId' | 'createdAt' | 'labe
 
 
 export type AppDataScope = 'draft' | 'published'
-export type ProjectInfo = Pick<ProjectDraft,'id'|'updatedAt'|'name'|'description'|'icon'> & {hasRelease: boolean}
+export type ProjectInfo = Pick<ProjectDraft,'id'|'updatedAt'|'name'|'description'|'icon'> & {hasRelease: boolean; draftSessionIds?: string[]}
+export type FactorySidebarProject = Pick<ProjectInfo,'id'|'name'|'updatedAt'|'draftSessionIds'>
 
 export type FactoryReleaseInfo = Pick<ProjectVersion,'versionId'|'name'|'description'|'icon'> & {
   releaseNumber: number

@@ -77,11 +77,21 @@ window.addEventListener('DOMContentLoaded',()=>{
   }
   const desired=value.focusId?focusElement(value.focusId):activeId?focusElement(activeId):content.querySelector('input:not(:disabled),textarea:not(:disabled),select:not(:disabled),button:not(:disabled),[tabindex="0"]')
   if(!value.passive&&!value.focusOwner&&desired&&!desired.disabled){if(document.activeElement!==desired){desired.focus({preventScroll:true});if(!editable(desired))desired.scrollIntoView({block:'nearest',inline:'nearest'})}const wanted=!preserveComposition&&value.selection&&(!value.focusId||id(desired)===value.focusId)?{selectionStart:value.selection.start,selectionEnd:value.selection.end,direction:value.selection.direction}:id(desired)===activeId?caret:undefined;if(wanted?.selectionStart!==undefined)try{desired.setSelectionRange(wanted.selectionStart,wanted.selectionEnd,wanted.direction)}catch{}}
-  if(!same&&!value.passive&&!value.reducedMotion&&!value.switcherAnchor)content.animate?.([{opacity:0},{opacity:1}],{duration:90,easing:'ease-out'})
+  if(!same&&!value.passive&&!value.reducedMotion&&!value.switcherAnchor)content.animate?.([{opacity:0},{opacity:1}],{duration:value.notificationCenter?165:90,easing:'ease-out'})
   void paint(value)
  }
  ipcRenderer.on('browser-app:menu-clear',async(_event,value)=>{
-  paintToken++;state=undefined;composing=undefined;queued=undefined;lastComposition=undefined;hoverId=undefined;hoverCardId=undefined;content.replaceChildren()
+  const token=++paintToken
+  state=undefined;composing=undefined;queued=undefined;lastComposition=undefined;hoverId=undefined;hoverCardId=undefined;outsidePress=undefined
+  if(value?.fade&&content.querySelector('.srb-notifications[data-native-menu-root]')){
+   content.inert=true
+   const fade=content.animate?.([{opacity:getComputedStyle(content).opacity},{opacity:0}],{duration:125,easing:'ease-in',fill:'forwards'})
+   await fade?.finished.catch(()=>{})
+   fade?.cancel()
+   if(token!==paintToken)return
+   content.inert=false
+  }
+  content.replaceChildren()
   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
   ipcRenderer.send('browser-app:menu-action',{kind:'cleared',_clear:value?._clear})
  })

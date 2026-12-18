@@ -12,6 +12,9 @@ import { requestedVideo } from '../../packages/dsh-research-task-runtime/seedanc
 const waitForDevice = 14_000
 const presenceTtl = 24_000
 const lease = 90_000
+// Keep queue and cron consumers from dispatching the same saved draft at
+// once. An abandoned delivery can resume without running inference again.
+const deliveryLease = 15_000
 const sourceFor = alias => `CASE WHEN json_extract(${alias}.payload, '$.cloudKnowledge') = 1 THEN 'cloud'
   ELSE json_extract(${alias}.payload, '$.knowledgeFolderId') END`
 const optedIn = `json_extract(profile.payload, '$.shareGroupKnowledge') = 1`
@@ -213,7 +216,8 @@ async function currentTask(db, id) {
     private_chat.room_id IS NOT NULL AS contactChat, private_chat.shared AS sharedChat, employee.display_name AS ownerName, employee.username AS ownerUsername,
     caller.display_name AS requesterName, caller.username AS requesterUsername,
     coalesce(json_extract(profile.payload, '$.name'), seat.name) AS assistantName,
-    profile.revision AS profileRevision, profile.payload AS profile, origin.id AS originId ${roomScope} AND task.id=?`).bind(id).first()
+    profile.revision AS profileRevision, profile.payload AS profile, origin.id AS originId ${roomScope}
+    AND task.id=? AND mention.reply_id IS NULL`).bind(id).first()
 }
 
 function replyId(task) {
@@ -325,7 +329,10 @@ ${profile.persona}`] : []),
     ...(skill ? [skill.prompt] : [])
   ].join('\n')
   const body = await inference.answer({ requestId: replyId(task), userId: task.requesterId,
-    ...(task.contactChat && { contactChat: true, instructionSkill: directSkill, deadlineAt: task.due_at - 12_000 }),
+    // A local provider cannot be called by the cloud. Preserve its previous
+    // hosted fallback without sending any local model or provider details.
+    ...(task.contactChat && { contactChat: true, hasModelOverride: !!profile.model,
+      instructionSkill: directSkill, deadlineAt: task.due_at - 12_000 }),
     ...(profile.model?.provider === 'ework-ark' && { model: profile.model.model }),
     messages: [
       { role: 'system', content: role },
@@ -363,9 +370,11 @@ export async function runGroupKnowledgeTasks(db, inference, sendReply) {
     let task = await currentTask(db, row.id)
     if (!task) { await finish(db, row); return }
     if (task.state === 'done' || task.due_at > Date.now()) return
+    const nextDelivery = () => Date.now() + (task.contactChat ? deliveryLease : 0)
     if (task.state === 'running') {
-      await db.prepare("UPDATE ework_group_knowledge_tasks SET state='answered', answer=? WHERE id=? AND state='running' AND due_at<=?")
-        .bind('本次处理超时。你可以重新发起这一步。', task.id, Date.now()).run()
+      const timeout = await db.prepare("UPDATE ework_group_knowledge_tasks SET state='answered', answer=?, evidence=NULL, due_at=? WHERE id=? AND state='running' AND due_at<=?")
+        .bind('本次处理超时。你可以重新发起这一步。', nextDelivery(), task.id, Date.now()).run()
+      if (!timeout.meta.changes) return
     } else if (task.state === 'waiting') {
       const claimed = await db.prepare("UPDATE ework_group_knowledge_tasks SET state='running', due_at=? WHERE id=? AND state='waiting' AND due_at<=? RETURNING evidence, due_at")
         .bind(Date.now() + lease, task.id, Date.now()).first()
@@ -379,9 +388,14 @@ export async function runGroupKnowledgeTasks(db, inference, sendReply) {
           /HOSTED_AI_STREAM_INTERRUPTED/.test(code) ? '模型回复中断，请稍后重试。' :
           /HOSTED_AI_BUSY/.test(code) ? '模型服务繁忙，请稍后重试。' : '这一步暂时未能完成，请重试。' }
       }
-      await db.prepare("UPDATE ework_group_knowledge_tasks SET state='answered', answer=?, assignments=?, evidence=NULL, due_at=? WHERE id=? AND state='running'")
+      const saved = await db.prepare("UPDATE ework_group_knowledge_tasks SET state='answered', answer=?, assignments=?, evidence=NULL, due_at=? WHERE id=? AND state='running' AND due_at=?")
         .bind(result.text || '本次没有生成可显示的答复。', JSON.stringify(result.groupAssignments ?? result.artifact ?? result.guard) ?? null,
-          Date.now(), task.id).run()
+          nextDelivery(), task.id, claimed.due_at).run()
+      if (!saved.meta.changes) return
+    } else if (task.contactChat && task.state === 'answered') {
+      const delivery = await db.prepare("UPDATE ework_group_knowledge_tasks SET due_at=? WHERE id=? AND state='answered' AND due_at<=?")
+        .bind(nextDelivery(), task.id, Date.now()).run()
+      if (!delivery.meta.changes) return
     }
     task = await currentTask(db, row.id)
     if (!task) { await finish(db, row); return }

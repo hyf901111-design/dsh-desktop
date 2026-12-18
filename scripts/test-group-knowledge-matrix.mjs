@@ -20,6 +20,9 @@ const messaging = await build({ stdin: { resolveDir: process.cwd(), contents: `
   export default {
     ...worker,
     fetch(request, env, ctx) {
+      if (new URL(request.url).pathname === '/v1/messaging/fixture-drain')
+        return worker.queue({}, env).then(() => Response.json({ drained: true }))
+      if (request.headers.has('x-fixture-manual-drain')) env = { ...env, GROUP_KNOWLEDGE_QUEUE: undefined }
       if (request.headers.get('x-fixture-http-budget-exhausted') === '1') {
         env = { ...env, HOSTED_GROUP_AI: { answer() { throw Error('HTTP execution expired') } } }
       }
@@ -41,7 +44,7 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
       const input = await request.json()
       const text = input.messages.at(-1).content
       const context = JSON.parse(text.slice(text.indexOf('\n') + 1, text.indexOf('\n\n问题：')))
-      sentToModel.push({ ...context, thinking: input.thinking, system: input.messages[0].content })
+      sentToModel.push({ ...context, model: input.model, thinking: input.thinking, system: input.messages[0].content })
       const evidence = context.knowledge.map(item => item.text).join('\n')
       const concrete = /(?:CLOUD-FOXTROT|LOCAL-TANGO)/u.exec(evidence)?.[0] ?? context.memory.match(/MEMORY-PAPAYA/u)?.[0] ?? '资料不足'
       const correction = context.contributions && context.originalRequest.includes('补派验收')
@@ -165,6 +168,7 @@ try {
   await configure({ cloudKnowledge: true })
   const first = question()
   const offlineCloud = await expectReply(first, /CLOUD-FOXTROT/u, 'owner offline uses cloud data')
+  assert.equal(sentToModel.at(-1).model, 'doubao-seed-2.1-lite', 'group defaults are unchanged')
   assert.match(offlineCloud.text, /松塔计划新标题.txt/u)
   assert.deepEqual((await post(first)).groupKnowledgeAssignments, [agent.id])
   assert.equal((await reply(first.id)).id, offlineCloud.id)
@@ -416,7 +420,8 @@ try {
   assert.deepEqual(sentToModel.at(-1).knowledge, [], 'group knowledge sharing does not grant access from a private chat')
   assert.deepEqual(sentToModel.at(-1).identity, { assistant: 'Apollo', owner: 'owner', requester: 'aso' })
   assert.equal(sentToModel.at(-1).memory, '')
-  assert.equal(sentToModel.at(-1).thinking, undefined)
+  assert.equal(sentToModel.at(-1).model, 'deepseek-v4-1-flash-261214')
+  assert.deepEqual(sentToModel.at(-1).thinking, { type: 'disabled' })
   assert.match(sentToModel.at(-1).system, /ROLE-TONE-CALM/u)
   assert.equal((await bill()).at(-1).user_id, names.asker)
   const followup = { ...directQuestion, id: randomUUID(), text: '复述一下刚才的回答。', replyTo: directReply.id }
@@ -482,6 +487,7 @@ try {
   await json(send('/messages', 'asker', firstShared), 403)
   await json(sharedPost('/messages', 'asker', firstShared))
   const botReply = await reply(firstShared.id, sharedRoom.contactAssistant.id)
+  assert.equal(sentToModel.at(-1).model, 'deepseek-v4-1-flash-261214')
   assert.deepEqual(sentToModel.at(-1).recent, [], 'old private prompts are not model context for shared chats')
   assert.equal((await openShared()).id, sharedRoom.id)
   const ownerView = await sharedDirectory('owner')
@@ -564,7 +570,57 @@ try {
   assert.equal((await askContact(sharedRoom,'请问你的主人是谁？')).text, '我是李栋的主智能体 Paris。')
   await display('owner', null)
   await display('asker', null)
+  const drain = () => json(request('/fixture-drain', 'asker'))
+  const submit = async text => {
+    const message = { ...firstShared, id: randomUUID(), text }
+    await json(send('/messages', 'asker', message, 'POST', { ...sharedHeaders, 'x-fixture-manual-drain': '1' }))
+    return message
+  }
+  const sharedSeat = sharedRoom.contactAssistant.id
+  for (const [choice, expected] of [
+    [{ provider: 'ework-ark', model: 'doubao-seed-2.0-mini' }, 'doubao-seed-2.0-mini'],
+    [{ provider: 'local', model: 'private-model' }, 'doubao-seed-2.1-lite']
+  ]) {
+    await configure({ model: choice })
+    await askContact(sharedRoom, '帮我概括之前的安排')
+    assert.equal(sentToModel.at(-1).model, expected)
+    assert.equal(sentToModel.at(-1).thinking, undefined)
+    assert.deepEqual((await json(request(profilePath, 'owner'))).value.model, choice)
+  }
   await configure({})
+  const callsBeforeRetry = sentToModel.length
+  const billsBeforeRetry = (await bill()).length
+  privateFailures = 1
+  const retried = await submit('请确认明天的安排')
+  await Promise.all([drain(), drain()])
+  const recovered = await reply(retried.id, sharedSeat)
+  assert.ok(!recovered.groupRunFailed)
+  assert.deepEqual(sentToModel.slice(callsBeforeRetry).map(call => call.model),
+    ['deepseek-v4-1-flash-261214', 'deepseek-v4-1-flash-261214'])
+  // Simulate a lost acknowledgement between the mail transaction and finish().
+  await db.prepare("UPDATE ework_group_knowledge_tasks SET state='answered',answer=?,due_at=0 WHERE message_id=?")
+    .bind(recovered.text, retried.id).run()
+  await json(sharedPost('/messages', 'asker', retried))
+  await Promise.all([drain(), drain()])
+  assert.equal((await reply(retried.id, sharedSeat)).id, recovered.id)
+  assert.equal(await db.prepare('SELECT state FROM ework_group_knowledge_tasks WHERE message_id=?').bind(retried.id).first('state'), 'done')
+  assert.equal(sentToModel.length, callsBeforeRetry + 2)
+  assert.equal((await bill()).length, billsBeforeRetry + 1)
+  for (const who of ['asker', 'owner']) {
+    assert.deepEqual((await sharedMail(who)).filter(m => m.replyTo === retried.id).map(m => m.id), [recovered.id])
+  }
+  // The watchdog wins the claim before a late model result arrives.
+  const late = await submit('整理一下待办')
+  revokeDuringAnswer = async () => {
+    await db.prepare("UPDATE ework_group_knowledge_tasks SET due_at=0 WHERE message_id=? AND state='running'").bind(late.id).run()
+    await drain()
+  }
+  await drain()
+  revokeDuringAnswer = undefined
+  assert.equal((await reply(late.id, sharedSeat)).groupRunFailed, true)
+  await drain()
+  assert.equal((await sharedMail('owner')).filter(m => m.replyTo === late.id).length, 1)
+  assert.equal(sentToModel.length, callsBeforeRetry + 3)
   assert.equal((await askContact(privateRoom, '你叫什么名字？')).text, '我是owner的主智能体 Apollo。')
   // An existing group keeps its seat across edits and a rename back. Exercise both
   // a sender using a cached directory and one who has picked the refreshed name.

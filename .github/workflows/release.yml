@@ -396,7 +396,7 @@ jobs:
       - name: Install Linux desktop and packaging dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake g++ make pkg-config xvfb xauth dbus-x11 openbox wmctrl x11-utils xdotool libfuse2 libgtk-3-0 libgbm1 libnss3 libasound2 libpulse0 libxi6
+          sudo apt-get install -y cmake g++ make pkg-config libcap-dev libselinux1-dev xvfb xauth dbus-x11 openbox wmctrl x11-utils xdotool libfuse2 libgtk-3-0 libgbm1 libnss3 libasound2 libpulse0 libxi6
       - run: npm ci
       - name: Restore the versioned portable plugin source
         env:

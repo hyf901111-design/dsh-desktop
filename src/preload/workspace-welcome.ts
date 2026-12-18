@@ -5,7 +5,7 @@ import { navigationAppIcon } from './home-app-shortcuts'
 import { openKnowledgeSession } from './knowledge/session-directory'
 import { mountProjectDirectoryTopbar } from './project-directory-topbar'
 import { mountWorkspaceKnowledgeDrop } from './knowledge/office-drop'
-import { workspaceModeNavigationAttribute } from './workspace-view-shortcuts'
+import { workspaceModeNavigationAttribute, workspaceSessionTitle } from './workspace-view-shortcuts'
 import { fileEditorMode } from '../shared/file-editor.mjs'
 import type { KnowledgeDragFile } from '../shared/knowledge-drag'
 import type { WorkspaceSurfaceHost } from './workspace-surface-host'
@@ -41,6 +41,23 @@ export type WelcomeFile = { bytes: ArrayBuffer; name: string } | KnowledgeDragFi
 export type OfficeWelcomeLaunch = { file?: WelcomeFile }
 type Project = { id: string; title?: string; workspace?: string; updatedAt: number }
 type ProjectReply = { projects: Project[]; loading: boolean }
+
+export function requestWorkspaceProjects(doc: Document, app: WorkspaceWelcomeApp): ProjectReply | undefined {
+  const win = doc.defaultView!
+  const requestId = win.crypto.randomUUID()
+  let result: ProjectReply | undefined
+  const receive = (event: Event) => {
+    const detail = (event as CustomEvent).detail
+    if (detail?.requestId === requestId) result = detail
+  }
+  win.addEventListener('sherlock:workspace-app-projects-reply', receive)
+  try {
+    win.dispatchEvent(new win.CustomEvent('sherlock:workspace-app-projects-request', {
+      detail: { requestId, mode: appLabels[app].mode }
+    }))
+    return result
+  } finally { win.removeEventListener('sherlock:workspace-app-projects-reply', receive) }
+}
 
 export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHost, actions: {
   create(app: WorkspaceWelcomeApp, signal: AbortSignal, file?: WelcomeFile, sessionId?: string): Promise<unknown>
@@ -116,23 +133,6 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
   let projectSnapshot: ProjectReply | undefined
   host.register('app-welcome', root)
 
-  function request(): ProjectReply | undefined {
-    if (!app) return
-    const requestId = win.crypto.randomUUID()
-    let result: ProjectReply | undefined
-    const receive = (event: Event) => {
-      const detail = (event as CustomEvent).detail
-      if (detail?.requestId === requestId) result = detail
-    }
-    win.addEventListener('sherlock:workspace-app-projects-reply', receive)
-    try {
-      win.dispatchEvent(new win.CustomEvent('sherlock:workspace-app-projects-request', {
-        detail: { requestId, mode: appLabels[app].mode }
-      }))
-      return result
-    } finally { win.removeEventListener('sherlock:workspace-app-projects-reply', receive) }
-  }
-
   async function run(operation: (app: WorkspaceWelcomeApp, signal: AbortSignal) => Promise<unknown>) {
     if (!app || pending) return
     const controller = new AbortController()
@@ -157,7 +157,7 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
 
   function showProjects(retry = true) {
     win.clearTimeout(retryTimer)
-    projectSnapshot = request()
+    projectSnapshot = app && requestWorkspaceProjects(doc, app)
     if (!projectSnapshot || projectSnapshot.loading && !projectSnapshot.projects.length) {
       if (retry) retryTimer = win.setTimeout(() => showProjects(false), 800)
     }
@@ -227,7 +227,11 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
     if (!app) return
     const [heading, description, newLabel, importLabel] = appLabels[app][english() ? 'en' : 'zh']
     welcomeTopbar.dataset.workspaceWelcomeView = appLabels[app].mode
-    title.textContent = heading
+    const sessionId = doc.body.dataset.workspaceWelcomeSession
+    const session = sessionId && workspaceSessionTitle(doc, sessionId)
+    title.textContent = !sessionId ? heading : label(
+      '在' + (session ? '「' + session + '」' : '当前会话') + '中添加' + appNames[app][0],
+      'Add ' + appNames[app][1] + ' to ' + (session || 'this conversation'))
     copy.textContent = description
     create.querySelector('span')!.textContent = newLabel
     importButton.hidden = !importLabel || (app === 'note' && !actions.pickNoteFile)
@@ -331,6 +335,7 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
     if (!sessionId || !app || host.current()?.surface !== 'app-welcome' || doc.body.dataset.workspaceWelcomeSession ||
         !doc.documentElement.hasAttribute(workspaceModeNavigationAttribute)) return
     doc.body.dataset.workspaceWelcomeSession = sessionId
+    translate()
     host.open('app-welcome', app)
   }
   win.addEventListener('sherlock:pending-conversation-created', adoptPendingChat)

@@ -157,3 +157,28 @@ it('declines to start Windows control when no emergency global shortcut can be i
   await expect(host.run(request('windows', 'builtin:computer-use-windows'), new AbortController().signal)).rejects.toThrow('屏幕已锁定')
   expect(mocks.spawn).not.toHaveBeenCalled()
 })
+
+it('warms only discovery, hands the same process to one authorized owner and respects lock and close', async()=>{
+  host.warmCommand()
+  host.warmCommand()
+  expect(processes).toHaveLength(1)
+  expect(processes[0]!.requests).toEqual([{op:'tools',id:expect.any(String),backend:'peekaboo'}])
+  const signal=new AbortController().signal
+  const running=host.run(request(),signal)
+  host.coolCommand()
+  expect(processes[0]!.kill).not.toHaveBeenCalled()
+  expect(processes[0]!.requests[1].sessionId).toEqual('a')
+  processes[0]!.reply({data:{tools:[]}})
+  await running
+  await expect(host.run(request('b'),signal)).rejects.toThrow('另一个桌面操作')
+  await host.run({op:'release',sessionId:'a'},signal)
+  host.warmCommand()
+  host.coolCommand()
+  expect(processes[1]!.kill).toHaveBeenCalledOnce()
+  const next=host.run(request('b'),signal)
+  processes[2]!.reply({data:{tools:[]}})
+  await next
+  mocks.power.get('lock-screen')!()
+  host.warmCommand()
+  expect(processes).toHaveLength(3)
+})

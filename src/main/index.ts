@@ -2,6 +2,7 @@ import { AthenaService, type AthenaNavigation, type AthenaView } from './messagi
 import { allowsAthenaApp } from '../../packages/dsh-research-task-runtime/athena-intent.js'
 import { createClientCapabilityRegistry, type CapabilityCall } from '../../packages/dsh-research-task-runtime/client-capabilities.js'
 import { HistorySearch } from './history/search'
+import { retrySessionRead } from './history/retry-session-read'
 import { KnowledgeSearch } from './knowledge/search'
 import { KnowledgeEmbedding } from './knowledge/embedding'
 import {prepareFactoryGoalView} from './app-factory-goal'
@@ -19,7 +20,7 @@ import { installCloudKnowledgeIpc, readCloudKnowledgePage, readCloudKnowledgePre
 import { cloudKnowledgeQueryLimit } from '../shared/cloud-knowledge'
 import { scanKnowledgeHistory } from './knowledge/history-backfill'
 import { researchHasContent } from './knowledge/session-content'
-import { workspaceContentViews } from '../shared/navigation-shortcuts'
+import { isFactoryAppId, workspaceContentViews } from '../shared/navigation-shortcuts'
 import { createKnowledgeSessionCopier, knowledgeCopyRetention, retainExistingKnowledgeCopies } from './knowledge/session-copy'
 import type { KnowledgeSessionMode } from '../shared/knowledge-sessions'
 import { createKnowledgeSessionSnapshot } from './knowledge/session-share'
@@ -58,6 +59,7 @@ import { GoogleCalendarAdapter } from './integrations/adapters/google-calendar'
 import { NotionAdapter } from './integrations/adapters/notion'
 import { IntegrationError } from '../shared/integrations'
 import { ScheduledComponentExecutor } from './scheduled/component-executor'
+import { managementCapabilities, taskRevision, type TaskRequest } from './state/management-capabilities'
 import { validateTask, type ScheduledTask } from '../shared/scheduled-tasks'
 import { generateTaskTitle } from './scheduled/task-title'
 import { TaskStore } from './scheduled/task-store'
@@ -221,6 +223,7 @@ import {PowerPreferenceStore, PowerSettingsController} from './power/controller'
 import {LinuxLidGuard, linuxSleepPreventionSafe} from './power/linux-lid-guard'
 import {MacOSLidGuard} from './power/macos-lid-guard'
 import {registerPowerSettingsIpc} from './power/ipc'
+import { registerCommandPanel } from './quick-command/panel'
 import { ResearchVoiceController, registerResearchVoiceHandlers } from './state/research-voice'
 import { ResearchCanvasClipboard, registerResearchClipboardHandlers } from './state/research-canvas-clipboard'
 import { CanvasActionBridge, registerCanvasActionHandlers } from './state/canvas-action-bridge'
@@ -300,7 +303,7 @@ let localSearchRuntime: LocalSearchRuntime | undefined
 let researchBoardIntegration:ResearchBoardIntegration|undefined
 let researchClipboardService:ResearchCanvasClipboard|undefined
 let factoryGoalScope: ((sessionId:string)=>{owner:string;projectId:string}|undefined) | undefined
-let athenaFactory: Pick<ReturnType<typeof registerFactoryProjects>, 'athenaDrafts' | 'createAthenaDraft'> | undefined
+let athenaFactory: Pick<ReturnType<typeof registerFactoryProjects>, 'athenaDrafts' | 'createAthenaDraft' | 'conversationLocation'> | undefined
 let researchContextBridge: ResearchContextBridge | undefined
 let disposeResearchContextHandlers: (() => void) | undefined
 let launchDirectory: string
@@ -1554,6 +1557,7 @@ async function bootstrap(): Promise<void> {
   const rssService=createResearchRssService({canvas:canvasActions,isShared:id=>researchBoardsService?.isSharedSession(id)===true})
   app.once('before-quit',registerResearchRssHandlers({ipcMain,getMainWindow:()=>mainWindow,service:rssService}))
   let isScheduledSession = (_id: string) => false
+  let workspaceTasks: TaskRequest = async () => { throw Error('定时任务服务未就绪。') }
   let scheduledTaskRequest = (_value: unknown): Promise<unknown> => Promise.reject(Error('定时任务服务未就绪。'))
   const notifiedSessionTurns = new Map<string, number>()
   const clientWindowAction=async(action:string,args:any)=>{
@@ -1807,7 +1811,16 @@ async function bootstrap(): Promise<void> {
     updateNotifications.show(english ? 'Update available' : '发现新版本',
       english ? `EWork Odyssey ${version} is available.` : `EWork Odyssey ${version} 已可更新。`, () => openNotificationCenter())
   })
-  const clientCapabilities:ClientCapabilityService=new ClientCapabilityService({presentation,spreadsheet,messaging: id => messagingService?.capabilityScope(id),history: (query, sessionId, projectSessionId, scope, limit, signal) => {
+  const clientCapabilities:ClientCapabilityService=new ClientCapabilityService({presentation,spreadsheet,
+    management:(instruction,current) => managementCapabilities({
+      tasks:workspaceTasks,
+      integrations:command => {
+        if(!integrationService) throw Error('插件服务暂不可用。')
+        return integrationService.request(command)
+      },
+      changed:app => { if (current()) mainWindow?.webContents.send('management:changed',app) }
+    },instruction,current),
+    messaging: id => messagingService?.capabilityScope(id),history: (query, sessionId, projectSessionId, scope, limit, signal) => {
     if (researchBoardsService?.isSharedSession(sessionId)) throw Error('共享会话无法读取个人聊天历史。')
     return historySearch.search(query, { currentId: sessionId, projectSessionId, projectOnly: scope === 'project', limit, waitForIndex: true }, signal)
   },sharedKnowledge:(current,id)=>!accountService?.authenticated||researchBoardsService?.isSharedSession(id)?{}:sharedKnowledgeCapabilityHandlers(knowledgeShared,knowledgeContent,current),knowledge:(current,id)=>researchBoardsService?.isSharedSession(id)?{}:knowledgeCapabilityHandlers(knowledge,knowledgeShared,knowledgeContent,knowledgeView,current,knowledgeSearch),get conversationComponents(){return conversationComponentsReady?conversationComponentsService:undefined},notes:()=>notesDocumentAdapter,owner:()=>integrationOwner()||'local',windowIdentity:()=>mainWindow,canWrite:canWriteSpreadsheet,canRead:sessionId=>{try{if(researchBoardsService?.isSharedSession(sessionId))researchBoardsService.readSharedCanvas(sessionId);return true}catch{return false}},scheduled:id=>isScheduledSession(id),send:value=>{if(!mainWindow||mainWindow.isDestroyed())throw Error('客户端窗口不可用。');mainWindow.webContents.send('client-capabilities:navigate',value)},canvasAvailable:id=>canvasActions.isAvailable(id),canvas:(sessionId,method,args,signal)=>canvasActions.execute({sessionId,method,args},signal),window:clientWindowAction})
@@ -1918,6 +1931,17 @@ async function bootstrap(): Promise<void> {
     }
   })
   const accountEndpoint = await accountService.start()
+  // Start the authenticated directory read in parallel with local runtime startup.
+  if (accountService.accountId) void accountService.hostedCatalogStatus().catch(() => {})
+  async function syncHostedModels(signal: AbortSignal) {
+    const runtimeUrl = runtime?.snapshot().url
+    if (!runtimeUrl) return
+    const response = await fetch(new URL('/sherlock/hosted-ai/account-changed', runtimeUrl), {
+      method: 'POST', headers: { authorization: 'Bearer ' + accountEndpoint.token },
+      redirect: 'error', signal
+    })
+    await response.body?.cancel()
+  }
   const assistantKnowledgeGuard = (owner: string, signal: AbortSignal) => {
     const { generation } = knowledgeIdentity()
     const check = () => {
@@ -2320,14 +2344,9 @@ async function bootstrap(): Promise<void> {
     const account = accountService!
     const generation = account.generation
     const result = await account.invoke(action, input)
-    const runtimeUrl = runtime?.snapshot().url
-    if (runtimeUrl && generation !== account.generation) {
+    if (generation !== account.generation) {
       try {
-        const response = await fetch(new URL('/sherlock/hosted-ai/account-changed', runtimeUrl), {
-          method: 'POST', headers: { authorization: 'Bearer ' + accountEndpoint.token },
-          redirect: 'error', signal: AbortSignal.timeout(12_000)
-        })
-        await response.body?.cancel()
+        await syncHostedModels(AbortSignal.timeout(12_000))
       } catch {
         // The runtime's catalog poll will recover if its server is restarting.
       }
@@ -2346,6 +2365,41 @@ async function bootstrap(): Promise<void> {
   const browserApp = registerBrowserApp({
   runtimeUrl: () => runtime?.snapshot().url,ipcMain,getMainWindow:()=>mainWindow,root:join(app.getPath('userData'),'browser-app'),materialDirectory:async sessionId=>{const root=await new HarnessWorkspaceFileResolver(join(app.getPath('userData'),'harness')).resolveRoot(sessionId);if(!root)throw Error('会话工作区不可用。');return join(root,'浏览器工作材料')}})
   const conversationBrowser = registerConversationBrowser({ipcMain,getMainWindow:()=>mainWindow,locale:harnessLocale})
+  const taskRpc = harnessRpc(() => runtime?.snapshot().url)
+  ipcMain.removeHandler('conversation:retry-session-read')
+  registerTrustedMainWindowHandler(ipcMain, 'conversation:retry-session-read', () => mainWindow, async (event, method: unknown, id: unknown) => {
+    const owner = integrationOwner(), base = runtime?.snapshot().url
+    if (!base || !event.senderFrame || new URL(event.senderFrame.url).origin !== new URL(base).origin)
+      throw Error('会话服务尚未就绪。')
+    const value = await retrySessionRead(taskRpc, method, id)
+    assertTrustedMainWindowEvent(event, mainWindow)
+    if (integrationOwner() !== owner || runtime?.snapshot().url !== base) throw Error('会话环境已变化。')
+    return value
+  })
+  const commandPanel = registerCommandPanel(() => mainWindow, researchVoiceController, taskRpc, integrationOwner,
+    async signal => {
+      if (!accountService?.accountId) return 'inactive'
+      // A stopped command should not wait behind the shared catalog fetch.
+      let abort!: () => void
+      const stopped = new Promise<never>((_, reject) => {
+        abort = () => reject(signal.reason)
+        signal.addEventListener('abort', abort, {once:true})
+      })
+      const status = await Promise.race([accountService.hostedCatalogStatus(), stopped])
+        .finally(() => signal.removeEventListener('abort', abort))
+      signal.throwIfAborted()
+      if (status.catalogStatus === 'ready' || status.catalogStatus === 'stale') await syncHostedModels(signal)
+      return status.catalogStatus
+    }, {
+      warm() {
+        if (!integrationService || process.platform !== 'darwin') return
+        try {
+          integrationService.assertComputerUseAccess({ownerAccountId: integrationOwner(), runtimeEpoch: integrationService.runtimeEpoch})
+          desktopComputer?.warmCommand()
+        } catch { /* disabled or still starting */ }
+      },
+      cool() { desktopComputer?.coolCommand() }
+    })
   localSearchRuntime = await startLocalSearchRuntime({
     createWindow: createLocalSearchWindow,
     searchHosted: (query, maxResults, signal) => accountService!.searchHosted(query, maxResults, signal),
@@ -2362,12 +2416,13 @@ async function bootstrap(): Promise<void> {
       const { agentSessionId, op } = input as { agentSessionId?: unknown; op?: string }
       if (op !== 'release' && isGroupScheduledSession(agentSessionId))
         throw Error('定时任务需要本机前台操作时，请在群聊里重新 @ 自己的智能体。')
+      if (op !== 'release' && typeof agentSessionId === 'string' && agentSessionId.startsWith('quick-command-'))
+        return commandPanel.runTool(agentSessionId, signal, input, (current, pinned) => desktopComputer!.run(pinned, current))
       return desktopComputer!.run(input, athena!.groupComputerSignal(input, signal))
     }
   })
   // Integrations are isolated from core startup: a damaged registry must never hide conversations.
   let scheduledStoreForIntegrations: TaskStore | undefined
-  const taskRpc = harnessRpc(() => runtime?.snapshot().url)
   const knowledgeWorkspaceFiles = new HarnessWorkspaceFileResolver(dshHome)
   registerTrustedMainWindowHandler(ipcMain, 'research:preview:admit-knowledge', () => mainWindow, (_event, input) =>
     admitKnowledgeResearchFile(input, {
@@ -2413,6 +2468,26 @@ async function bootstrap(): Promise<void> {
     } catch { /* Unavailable or corrupt sessions stay out of the directory. */ }
     return { id, hasContent }
   }
+  // Project membership includes explicitly created blank documents. Keep
+  // the content-only check below separate for export and content indicators.
+  registerTrustedMainWindowHandler(ipcMain, 'workspace-views:sidebar', () => mainWindow, async (_event, app, ids) => {
+    const view = app === 'note' ? 'notes' : app
+    if ((!workspaceContentViews.includes(view) && !isFactoryAppId(app)) ||
+        !Array.isArray(ids) || ids.length > 48 || ids.some(id => !id || !validCanvasScope(id))) return []
+    const identity = knowledgeIdentity()
+    const profile = isFactoryAppId(app) && integrationOwner() ? createHash('sha256').update(identity.owner).digest('hex') : null
+    const populated = ids.filter(id => {
+      try {
+        if (isFactoryAppId(app)) return profile && athenaFactory?.conversationLocation(profile, id)?.projectId === app
+        if (view === 'image-factory') return factoryCanvases.hasSavedCanvas(id)
+        if (view === 'presentation' || view === 'spreadsheet' || view === 'notes')
+          return officeSessions.hasDocument(id, view === 'notes' ? 'note' : view)
+        if (view === 'research' && researchCanvasStorage.peekItem('sherlock.research.session-engaged.v1:' + id) === '1') return true
+        return knowledgeSessionEvidence(identity.owner, id, view).hasContent
+      } catch { return false }
+    })
+    return identity.generation === knowledgeIdentity().generation ? populated : []
+  })
   registerTrustedMainWindowHandler(ipcMain, 'workspace-views:content', () => mainWindow, async (_event, scope, views) => {
     if (!validCanvasScope(scope) || !Array.isArray(views) || views.length > workspaceContentViews.length ||
       views.some(view => !workspaceContentViews.includes(view))) throw Error('应用内容状态请求无效。')
@@ -2611,6 +2686,7 @@ async function bootstrap(): Promise<void> {
     execute: async () => unavailableIntegration(), readSkill: async () => unavailableIntegration(),
   })
   stopIntegrationIdentity = accountService.subscribeSessionChanged(() => {
+    commandPanel.close()
     memoryService?.rotateIdentity()
     knowledgeSearch?.reset()
     knowledgeEmbedding.close()
@@ -2639,6 +2715,9 @@ async function bootstrap(): Promise<void> {
     bundledMarketInstallerEntry: bundledMarketInstallerEntry(),
     bundledResearchTaskEntry: bundledResearchTaskEntry(),
     bundledFundResearchEntry: bundledFundResearchEntry(),
+    imageSubjectsBinary: process.platform !== 'darwin' ? undefined : app.isPackaged
+      ? join(process.resourcesPath, 'native', 'sherlock-image-subjects')
+      : join(app.getAppPath(), 'build/native/sherlock-image-subjects'),
     computerUseBinary: computerUseExecutables?.['builtin:computer-use-peekaboo'],
     computerUseExecutables,
     bundledIntegrationEntry: pathToFileURL(join(app.getAppPath(), 'node_modules/dsh-integration-runtime/index.js')).href,
@@ -2853,10 +2932,18 @@ async function bootstrap(): Promise<void> {
     } catch (error) { console.warn('[menu-bar] unable to mount status item', error) }
   }
   scheduledTaskRequest = value => scheduledLoadError ? Promise.reject(Error('定时任务数据读取失败，原数据已保留，请检查日志')) : scheduledTaskService.request(value)
-  ipcMain.handle('scheduled-tasks:request', async (event, method: unknown, payload: any) => {
-    assertTrustedMainWindowEvent(event, mainWindow)
+  const taskCommand = async (method: unknown, payload: any, current?: () => boolean) => {
     if (scheduledLoadError) throw new Error('定时任务数据读取失败，原数据已保留，请检查日志')
     const owner = integrationOwner() || 'local'
+    // Run inside the serialized store mutation as well, after workspace validation.
+    const checkTask = current ? () => {
+      if (!current() || owner !== (integrationOwner() || 'local')) throw Error('应用或账号已变化。')
+      if (payload?.id) {
+        const task = scheduledStore.list().find(item => item.id === payload.id)
+        if (!task || !taskVisible(task, owner) || taskRevision(task) !== payload.expectedRevision)
+          throw Error('任务已发生变化，请重新读取列表。')
+      }
+    } : undefined
     const requestGroupReminder = async (input: Record<string, unknown>) => {
       if (!messagingService || !accountService?.authenticated) throw Error('请先登录聊天。')
       return messagingService.groupReminder(input, owner, input.action === 'list' ? AbortSignal.timeout(2500) : undefined)
@@ -2890,13 +2977,14 @@ async function bootstrap(): Promise<void> {
         if (!workspaces.some((w: any) => w.workspaceId === input.workspaceId)) throw new Error('工作区不存在')
       }
       // Saving a draft does not silently repair or broaden stale integration grants.
-      const task = await scheduledStore.save(input, payload.id)
+      const task = await scheduledStore.save(input, payload.id, checkTask, !!current)
       await dependencyIndex?.syncBindings(task.id, task.integrationBindings ?? [])
       return task
     }
     if (typeof payload?.id !== 'string') throw new Error('任务标识无效')
     const targetTask = scheduledStore.list().find(task => task.id === payload.id)
     if (targetTask && !taskVisible(targetTask, owner)) throw Error('任务不存在或没有管理权限')
+    if (current && !targetTask) throw Error('任务已发生变化，请重新读取列表。')
     if (!targetTask && ['run', 'pause', 'resume', 'delete'].includes(String(method))) {
       await requestGroupReminder({ action: method, id: payload.id, requestId: method === 'run' ? randomUUID() : undefined })
       return
@@ -2904,12 +2992,17 @@ async function bootstrap(): Promise<void> {
     if (method === 'run') return scheduledRunner!.run(payload.id)
     if (method === 'pause' || method === 'resume' || method === 'delete') {
       const component=scheduledStore.list().find(t=>t.id===payload.id)?.component
-      const result = await scheduledStore.action(payload.id, method)
+      const result = await scheduledStore.action(payload.id, method, checkTask)
       if(component && method!=='resume' && componentDataService){const bound=componentDataService.engine.list(component.sessionId).find(b=>b.nodeId===component.nodeId);if(bound)await componentDataService.engine.configure(bound.id,{enabled:false})}
       if (method === 'delete') await dependencyIndex?.removeTask(payload.id)
       return result
     }
     throw new Error('未知任务操作')
+  }
+  workspaceTasks = taskCommand
+  ipcMain.handle('scheduled-tasks:request', (event, method: unknown, payload: any) => {
+    assertTrustedMainWindowEvent(event, mainWindow)
+    return taskCommand(method,payload)
   })
   scheduledRunner.start()
   ipcMain.handle('developer-mode:set-enabled', (event, enabled: unknown) => {

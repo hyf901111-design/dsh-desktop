@@ -2,6 +2,7 @@ import {afterEach, expect, it, vi} from 'vitest'
 import {markAgentLoopRequest} from '@deepseek-ai/dsh-llm'
 import {registerImageGenerationTool,registerImageRegionDispatch,conversationImageReferences} from '../packages/dsh-research-task-runtime/image-generation-tool.js'
 import {clientModeTurn,routeModeTools} from '../packages/dsh-research-task-runtime/client-mode-profile.js'
+import {prepareLayoutRequest} from '../packages/dsh-research-task-runtime/image-layout-request.js'
 import {imageFactoryPrompt} from '../packages/dsh-research-task-runtime/image-factory-context.js'
 import {apply as applySpillPolicy} from '@deepseek-ai/dsh-spill-policy'
 import {readImageLayerReceipts} from '../scripts/lib/image-factory-layer-references.mjs'
@@ -136,6 +137,49 @@ it('keeps the rendered canvas for model context and sends only the source raster
  expect(f.request.mock.calls[0][1].body.getAll('image[]')).toHaveLength(4)
  f.agent.session.events.push({type:'user/message',data:{id:'next',source:{kind:'user'},content:[{type:'text',text:'重绘前一张参考图'}]}})
  await expect(f.call({reference_image_ids:[preview.attachmentId]})).rejects.toThrow('当前会话已有')
+})
+it('finishes a safe automatic layout after a single validated batch with real editor receipts',async()=>{
+ const f=fixture({uploaded:true}), session=f.agent.session, user=session.events[1].data
+ user.source.clientMode='image'
+ const layer=(key,kind,details)=>({key,kind,label:kind,description:JSON.stringify({x:0,y:0,width:1,...details})})
+ const workspace={id:'11898f5e-5fab-4913-b241-267ac863be0c',operation:'layer',size:'1024x1024',
+  width:900,height:900,title:'方形图',wholeCanvas:true,canvasPreview:true,internalReference:true,
+  targetLayers:[layer(1,'image',{height:1}),layer(2,'text',{fontSize:44,align:'center',content:'新产品'})]}
+ user.content[0].text=imageFactoryPrompt('整理一下画布排版',workspace)
+ user.content.splice(1,0,{type:'image',attachment:{...f.ref,attachmentId:'preview'}})
+ const turn=clientModeTurn(session)
+ const tool=f.tools.get('image_edit_layer'),exec={agent:f.agent,concludeTurn:f.concludeTurn}
+ const request=await prepareLayoutRequest({get:()=>f.attachments},session,turn,
+   {tools:[{name:tool.name}],messages:[{role:'user',...user}]},undefined,
+   async()=>[{type:'object',x:.15,y:.01,width:.7,height:.75}])
+ expect(request.tools[0].parameters.properties.layout.enum).toContain('bottom')
+ await expect(tool.execute({layout:'top'},exec)).rejects.toThrow()
+ expect(f.concludeTurn).not.toHaveBeenCalled()
+ const args={layout:'bottom'}
+ const batch=await tool.execute(args,exec)
+ expect(f.concludeTurn).toHaveBeenCalledTimes(1)
+ const content=tool.output.render(args,batch)
+ const receipts=readImageLayerReceipts([{kind:'tool-call',data:{root:{name:tool.name,content}}}],workspace.id)
+ expect(receipts.get(1)).toEqual({cover:true})
+ expect(receipts.get(2).y).toBeGreaterThan(.76)
+ expect(f.request).not.toHaveBeenCalled()
+})
+it('reflows a poster in one batch without changing the original copy, colors or underlying asset',async()=>{
+ const f=fixture({uploaded:true}), user=f.agent.session.events[1].data
+ user.source.clientMode='image'
+ user.content[0].text=imageFactoryPrompt('重新整理下排版',{
+  id:'11898f5e-5fab-4913-b241-267ac863be0c',operation:'layer',size:'1024x1536',
+  width:900,height:1200,title:'海报',wholeCanvas:true,canvasPreview:true,internalReference:true,
+  targetLayers:[{key:1,kind:'image',label:'底图',description:'{}'},{key:2,kind:'text',label:'标题',description:'山海长跑'},
+    {key:3,kind:'brand',label:'标识',description:'logo-blue'}],
+ })
+ const apply=args=>f.tools.get('image_edit_layer').execute(args,{agent:f.agent})
+ const result=await apply({edits:[{target:1,cover:true},{target:2,y:.8,align:'center'},{target:3,x:.1}]})
+ expect(result.edits.map(e=>e.patch)).toEqual([{cover:true},{y:.8,align:'center'},{x:.1}])
+ expect(f.prompts[0].text({agent:f.agent})).toContain('画布排版')
+ for(const edit of [{target:2,text:'别的标题'},{target:3,asset:'logo-white'},{target:2,color:'#ffffff'},{target:1,cover:true,x:0},{target:1,markColor:'#111111'}])
+  await expect(apply(edit)).rejects.toThrow(/排版/)
+ expect(f.request).not.toHaveBeenCalled()
 })
 it('edits the sole native text layer from the current canvas without generating an image', async () => {
  const f=fixture({uploaded:true}),user=f.agent.session.events[1].data

@@ -305,7 +305,7 @@ export class BrowserAppView {
   if(body.dataset.browserActiveTab===id&&this.publishedTabSignature===signature)return
   this.publishedTabSignature=signature
   body.dataset.browserActiveTab=id
-  this.document.dispatchEvent(new CustomEvent('sherlock:browser-active-tab-change',{detail:{tabIds:openIds}}))
+  this.document.dispatchEvent(new this.document.defaultView!.CustomEvent('sherlock:browser-active-tab-change',{detail:{tabIds:openIds}}))
  }
  private publishedTabSignature=''
  private render(){

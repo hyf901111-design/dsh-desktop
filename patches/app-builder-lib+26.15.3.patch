@@ -190,3 +190,83 @@ diff --git a/node_modules/app-builder-lib/out/targets/differentialUpdateInfoBuil
      return archiveOptions;
  }
  async function appendBlockmap(file) {
+diff --git a/node_modules/app-builder-lib/templates/nsis/installSection.nsh b/node_modules/app-builder-lib/templates/nsis/installSection.nsh
+--- a/node_modules/app-builder-lib/templates/nsis/installSection.nsh
++++ b/node_modules/app-builder-lib/templates/nsis/installSection.nsh
+@@ -52,1 +52,5 @@
++!ifmacrodef DshPrepareInstall
++  !insertmacro DshPrepareInstall
++  ${if} $DshWork == ""
++!endif
+ !insertmacro uninstallOldVersion SHELL_CONTEXT
+@@ -60,1 +64,4 @@
++!ifmacrodef DshPrepareInstall
++  ${endIf}
++!endif
+ SetOutPath $INSTDIR
+@@ -66,2 +73,5 @@
+ !insertmacro installApplicationFiles
++!ifmacrodef DshCommitInstall
++  !insertmacro DshCommitInstall
++!endif
+ !insertmacro registryAddInstallInfo
+diff --git a/node_modules/app-builder-lib/templates/nsis/include/extractAppPackage.nsh b/node_modules/app-builder-lib/templates/nsis/include/extractAppPackage.nsh
+--- a/node_modules/app-builder-lib/templates/nsis/include/extractAppPackage.nsh
++++ b/node_modules/app-builder-lib/templates/nsis/include/extractAppPackage.nsh
+@@ -72,3 +72,7 @@
+ !macro x64_app_files
++  !ifmacrodef DshPrepareInstall
++    File /oname=$DshArchive\app-64.${COMPRESSION_METHOD} "${APP_64}"
++  !else
+   File /oname=$PLUGINSDIR\app-64.${COMPRESSION_METHOD} "${APP_64}"
++  !endif
+ !macroend
+@@ -92,2 +96,16 @@
+ !macro extractUsing7za FILE
++  !ifmacrodef DshPrepareInstall
++    ${if} $DshWork != ""
++      ClearErrors
++      SetOutPath "$INSTDIR"
++      IfErrors DshStageFailed
++      StrCpy $DshBadFile "app-64.7z"
++      ${StdUtils.HashFile} $R0 "SHA2-512" "$DshArchive\app-64.7z"
++      StrCmp $R0 "${APP_64_HASH}" 0 DshStageFailed
++      ClearErrors
++      Nsis7z::Extract "$DshArchive\app-64.7z"
++      IfErrors DshStageFailed
++      Goto DoneExtract7za
++    ${endIf}
++  !endif
+   Push $OUTDIR
+diff --git a/node_modules/app-builder-lib/templates/nsis/include/installer.nsh b/node_modules/app-builder-lib/templates/nsis/include/installer.nsh
+--- a/node_modules/app-builder-lib/templates/nsis/include/installer.nsh
++++ b/node_modules/app-builder-lib/templates/nsis/include/installer.nsh
+@@ -92,3 +92,5 @@
+       ${endif}
+-      !insertmacro copyFile "$EXEPATH" "$LOCALAPPDATA\${APP_INSTALLER_STORE_FILE}"
++      !ifmacrondef DshCacheInstaller
++        !insertmacro copyFile "$EXEPATH" "$LOCALAPPDATA\${APP_INSTALLER_STORE_FILE}"
++      !endif
+       ${if} $installMode == "all"
+diff --git a/node_modules/app-builder-lib/out/targets/nsis/NsisTarget.js b/node_modules/app-builder-lib/out/targets/nsis/NsisTarget.js
+--- a/node_modules/app-builder-lib/out/targets/nsis/NsisTarget.js
++++ b/node_modules/app-builder-lib/out/targets/nsis/NsisTarget.js
+@@ -629,2 +629,18 @@
+         }
++        // Bind startup files to this exact Windows preview, including prepackaged builds.
++        if (isInstaller && packager.appInfo.id === "io.dsh.desktop.dev") {
++            const dir = archs.get(builder_util_1.Arch.x64);
++            if (!dir || archs.size !== 1) throw Error("Expected one Windows x64 preview");
++            const entry = "resources/app/out/main/index.js";
++            const pkg = await (0, fs_extra_1.readJson)(path.join(dir, "resources/app/package.json"));
++            if (pkg.main !== "./out/main/index.js" || pkg.version !== packager.appInfo.version) throw Error("Windows preview entry or version mismatch");
++            const checks = [];
++            for (const file of [entry, "resources/app/out/preload/index.cjs", "resources/app/package.json", "resources/app/node_modules/node/bin/node.exe"]) {
++                const source = path.join(dir, file);
++                if (!(await (0, fs_extra_1.stat)(source)).size) throw Error("Empty Windows startup file: " + file);
++                const hash = await (0, hash_1.hashFile)(source, "sha512", "hex");
++                checks.push('!insertmacro DshCheckFile "' + file.split("/").join("\\") + '" "' + hash + '"');
++            }
++            scriptGenerator.macro("DshCheckStartup", checks);
++        }
+         const fileAssociations = packager.fileAssociations;

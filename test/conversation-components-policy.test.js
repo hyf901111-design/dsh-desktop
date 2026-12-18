@@ -369,3 +369,20 @@ it('accepts a matching workbook write receipt and preserves other input modes an
   expect((await c.wire()).tools.map(tool=>tool.name)).toContain('run_code')
  }finally{c.dispose()}
 })
+
+it('limits command panel requests and execution to the existing computer tool', async () => {
+  const agent = {session:{...session('点一下搜索'),id:'quick-command-test'}}
+  const hooks = new Map()
+  let guard
+  const dispose = policy.registerConversationComponentsPolicy({
+    tools:{guard:fn=>{guard=fn;return ()=>{}}},
+    systemPrompt:{context:()=>()=>{}},
+    on:(name,fn)=>{hooks.set(name,fn);return ()=>{}}
+  })
+  try {
+    const result = await hooks.get('agent/request-context')({agent}, async()=>({tools:[...schemas,{name:'computer_use'}]}))
+    expect(result.tools).toEqual([{name:'computer_use'}])
+    expect(guard({agent,name:'computer_use'})).toBeUndefined()
+    for (const name of ['Bash','run_code','client_action']) expect(guard({agent,name})).toContain('随声指令')
+  } finally {dispose()}
+})

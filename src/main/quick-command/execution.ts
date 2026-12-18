@@ -1,0 +1,368 @@
+import { clientCommands, type ClientTarget } from '../../shared/command-navigation'
+import { applicationRequest, selectWindow } from '../../../packages/dsh-research-task-runtime/quick-command-observation.js'
+import { randomUUID } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
+import { setTimeout as delay } from 'node:timers/promises'
+import { PageChanged, PageControl, resolvePage, type InspectBrowser, type MonitorWindow, type Observation, type Page, type WindowTarget } from './target'
+import { clientBrowserInput, clientBrowserRequest, commandWebsite, isContinuation, searchQuery, websiteSearch, websiteSequence, type WebTarget } from './web'
+import { sendThenClose, SendThenClose } from './send-then-close'
+import type { Rpc } from '../scheduled/task-runner'
+
+type Message = { source?: { rpcId?: string }; content?: Array<{type: string; text?: string}> }
+type History = { events: Array<{ event: { type: string; seq: number; data: Message & {
+  message?: Message; reason?: { kind?: string }; name?: string
+} } }> }
+export type RefreshModels = (signal: AbortSignal) => Promise<string>
+type CommandInput = {id:string; query?:string; application?:string; follow:boolean; sentAt?:number}
+type ActiveCommand = {
+  cancel: AbortController; signal: AbortSignal; progress: (label: string) => void
+  page?: PageControl; window?: WindowTarget; sessionId: string
+  delivery?: SendThenClose
+  rejected?: {name:string; count:number}
+  inputs: CommandInput[]
+  current: number; sending: Promise<void>
+}
+type Models = { routable?: boolean; current?: { provider: string; model: string; reasoningEffort?: string } | null
+  groups: Array<{id: string; models: Array<{id: string; supportsImageInput?: boolean; reasoning?: {efforts: Array<{id:string}>}}>}> }
+
+function claim(active: ActiveCommand, index: number) {
+  if (index <= active.current) return
+  // Several utterances can be claimed together before the next model step.
+  // Only the target survives a handoff, never an actionable old snapshot.
+  if (active.page) active.page.invalidate()
+  else if (active.inputs.slice(active.current+1,index+1).some(input=>!input.follow)) active.window = undefined
+  active.rejected = undefined
+  active.current = index
+}
+
+export class CommandExecution {
+  private workspace?: Promise<string>
+  private session?: string
+  private recent?: { at: number; page?: Page; window?: WindowTarget; clientBrowser?:boolean }
+  private running?: ActiveCommand
+  private readonly lifetime = new AbortController()
+
+  constructor(private rpc: Rpc, private path: string, private refreshModels?: RefreshModels,
+    private openWebsite?: (target: WebTarget, signal: AbortSignal) => Promise<void>,
+    private inspectBrowser?: InspectBrowser,
+    private navigate?: (app:ClientTarget, signal:AbortSignal, address?:string) => Promise<void>,
+    private monitor?:MonitorWindow, readonly clientFocused:()=>boolean=()=>false) {}
+
+  // Warm the workspace while the user speaks. No microphone, model or desktop lease here.
+  prepare() {
+    if (!this.workspace) {
+      const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(10_000)])
+      this.workspace = (async () => {
+        await mkdir(this.path, { recursive: true, mode: 0o700 })
+        const { workspace } = await this.rpc('workspace.create', {path: this.path}, undefined, signal)
+        return workspace.workspaceId as string
+      })()
+      this.workspace.catch(() => { this.workspace = undefined })
+    }
+    return this.workspace
+  }
+
+  dispose() { this.lifetime.abort() }
+
+  signalFor(sessionId: string, signal: AbortSignal) {
+    if (!this.running || this.running.sessionId !== sessionId) throw Error('当前指令已停止')
+    this.running.signal.throwIfAborted()
+    return AbortSignal.any([signal, this.running.signal])
+  }
+
+  async runTool(sessionId: string, signal: AbortSignal, input: unknown, run: (signal: AbortSignal, input: unknown) => Promise<unknown>) {
+    const active = this.running
+    const {op, name, commandRpcId} = input as {op:string; name?:string; commandRpcId?:string}
+    if (!active) throw Error('当前指令已变化')
+    const current = this.signalFor(sessionId, signal)
+    current.throwIfAborted()
+    // The runtime keeps the old ID until a step actually claims the next
+    // utterance. Once claimed, never allow an earlier observation or input.
+    if (op === 'call' || commandRpcId) {
+      const index = commandRpcId ? active.inputs.findIndex(input => input.id===commandRpcId) : -1
+      if (index < active.current) throw Error('当前指令已变化')
+      claim(active,index)
+    }
+    if (op === 'tools') active.progress('正在读取电脑工具')
+    // A web element hint is derived only from a freshly verified PageControl
+    // observation, never from the tool request or the model.
+    const {webControl: _ignored, ...request} = input as {name:string; arguments?:Record<string,unknown>; webControl?:unknown}
+    // Window titles are already returned in the Mac list. The driver
+    // rejects "title" as a value for its optional detail selector.
+    if (process.platform==='darwin' && op==='call' && name==='window' &&
+        request.arguments?.action==='list' && request.arguments.include_window_details==='title') {
+      const {include_window_details: _unused, ...list} = request.arguments
+      request.arguments = list
+    }
+    const args = request.arguments
+    const application = active.inputs[active.current]?.application
+    if (op === 'call') active.progress(name === 'see' ? '正在观察目标窗口' :
+      name === 'app' && args?.action==='launch' && application ? '正在打开'+application :
+      name === 'app' || name === 'window' ? '正在定位窗口' : '正在操作电脑')
+    // The Mac driver uses "text" for type, but "value" for set_value.
+    // Normalize this one unambiguous spelling before the first dispatch.
+    const call: typeof request = process.platform==='darwin' && op==='call' && name==='set_value' &&
+      typeof args?.text==='string' && typeof args.on==='string' && typeof args.snapshot==='string' &&
+      Object.keys(args).length===3
+      ? {...request,arguments:{on:args.on,snapshot:args.snapshot,value:args.text}}
+      : request
+    const query = active.inputs[active.current]?.query
+    const combine = name==='set_value' && call.arguments?.submit_search === true &&
+      query && call.arguments.value === query && commandRpcId === active.inputs.at(-1)?.id
+    let checked = call
+    if (active.delivery && op==='call') {
+      try { checked = active.delivery.prepare(call) }
+      catch (error) { active.cancel.abort(error); throw error }
+    }
+    const result = active.page && op==='call'
+      ? await (combine
+        ? active.page.searchOnce(call,current,next=>run(current,next),()=>active.inputs.at(-1)?.id===commandRpcId)
+        : active.page.execute(call,current,next=>run(current,next))).catch(error=>{
+        if (error instanceof PageChanged) active.cancel.abort(error)
+        throw error
+      })
+      : await run(current,checked).catch(error=>{
+        // Invalid input from the planner must not trigger an unlimited series
+        // of retries. A fresh observation or a new utterance resets this.
+        current.throwIfAborted()
+        if (!active.delivery && op==='call' && name && commandRpcId===active.inputs[active.current]?.id) {
+          const count = active.rejected?.name===name ? active.rejected.count+1 : 1
+          active.rejected = {name,count}
+          if (count>=3) active.cancel.abort(Error('同一电脑操作连续被拒绝，已停止，请重新指定目标'))
+        }
+        throw error
+      })
+    if (op==='call') active.rejected = undefined
+    current.throwIfAborted()
+    const shot = result as Observation
+    if (active.delivery && op==='call' && (name==='see' || checked.name==='action')) active.delivery.observe(shot)
+    if (op==='tools' && active.window && shot?.data) {
+      const {pid,windowId} = active.window
+      return {...shot,data:{...shot.data, commandTarget:{pid,windowId,web:!!active.page,search:!!query && !!active.page,query:active.page ? query : undefined}}}
+    }
+    const meta = shot?.data?.metadata
+    const receipt = meta?.post_observation?.target_receipt ?? meta?.target_receipt
+    if (op==='call' && name==='app' && args?.action==='launch' && application && !active.page &&
+        receipt && args.name==='PID:'+receipt.pid && Number.isSafeInteger(receipt.pid) && receipt.pid>0 &&
+        shot.data?.isError===false && meta?.mutation_dispatched && meta.effect==='confirmed') {
+      active.window = undefined
+      // Focus success alone does not prove a usable window. Check the
+      // returned PID under the same lease without capturing desktop pixels.
+      const listed = await run(current,{...request,name:'window',arguments:{action:'list',app:args.name}})
+        .catch(()=>undefined) as Observation | undefined
+      current.throwIfAborted()
+      const text = listed?.data?.content?.map(part=>part.text).join('\n')
+      const windowId = text && listed?.data?.isError===false && !listed.data.metadata?.used_cache
+        ? selectWindow(text,{name:application,pid:receipt.pid}) : undefined
+      if (windowId && active.inputs[active.current]?.id===commandRpcId) {
+        active.window = {pid:receipt.pid,windowId}
+        return {...shot,data:{...shot.data,commandWindow:windowId}}
+      }
+    }
+    if (receipt && shot?.screenshots?.length && !active.page && Number.isSafeInteger(receipt.pid) &&
+        Number.isSafeInteger(receipt.window_id) && receipt.pid>0 && receipt.window_id>0)
+      active.window = {pid:receipt.pid,windowId:receipt.window_id}
+    if (active === this.running && name === 'see' && shot?.data?.isError === false && shot.screenshots?.length)
+      active.progress('正在分析窗口')
+    return result
+  }
+
+  private async startSession(signal: AbortSignal, progress: (label: string) => void) {
+    const sessionId = 'quick-command-' + randomUUID()
+    const workspaceId = await this.prepare()
+    signal.throwIfAborted()
+    const result = await this.rpc('session.create', {workspaceId, sessionId}, undefined, signal)
+    if (result.sessionId !== sessionId) throw Error('无法建立独立指令会话')
+    let [models] = await Promise.all([
+      this.rpc<Models>('session.models', {sessionId}, undefined, signal),
+      this.rpc('session.rename', {sessionId, title:'Siren beta'}, undefined, signal)
+    ])
+    // A cold hosted adapter can be registered after session creation. Wait only
+    // before submission and keep the original session and model selection.
+    if (this.refreshModels && (!models.current || models.routable === false)) {
+      progress('正在加载模型，可随时停止')
+      const wait = AbortSignal.any([signal, AbortSignal.timeout(20_000)])
+      let status
+      try {
+        for (const ms of [0, 400, 700, 1200, 2200, 3000, 3500, 4000, 4000]) {
+          if (ms) await delay(ms, undefined, {signal: wait})
+          wait.throwIfAborted()
+          status = await this.refreshModels(wait)
+          wait.throwIfAborted()
+          if (status === 'inactive') break
+          models = await this.rpc<Models>('session.models', {sessionId}, undefined, wait)
+          if (models.current && models.routable !== false) break
+          if (status === 'ready' || status === 'stale') break
+        }
+      } catch (error) {
+        signal.throwIfAborted()
+        if (!wait.aborted) throw error
+        throw Error('模型列表加载超时，指令未发送')
+      }
+      if (status === 'unavailable' && (!models.current || models.routable === false))
+        throw Error('模型列表暂时无法加载，指令未发送')
+    }
+    signal.throwIfAborted()
+    const route = models.current
+    if (!route || models.routable === false) throw Error('请先在对话中选择支持图片的模型')
+    const model = models.groups.find(g => g.id === route.provider)?.models.find(m => m.id === route.model)
+    if (model?.supportsImageInput === false) throw Error('当前模型不支持图片，请切换到视觉模型')
+    // Only this short-lived session uses a faster setting. Keep explicit reasoning preferences.
+    const effort = ['off', 'none', 'minimal', 'low'].find(id => model?.reasoning?.efforts.some(e => e.id === id))
+    if (effort && !route.reasoningEffort) await this.rpc('session.selectModel', {
+      sessionId, ...route, reasoningEffort: effort, rememberDefault: false
+    }, undefined, signal)
+    return sessionId
+  }
+
+  // Serialize only RPC admission. The agent claims new speech at its next
+  // step boundary, without waiting for an answer or releasing the desktop.
+  private send(active: ActiveCommand, text: string) {
+    const {signal, sessionId} = active
+    const id = randomUUID()
+    const query = searchQuery(text) ?? (!active.inputs.length && active.page ? websiteSearch(text,active.page.page.site) : undefined)
+    const input: CommandInput = {id, query, follow:isContinuation(text),
+      application:process.platform==='darwin' ? applicationRequest(text) : undefined}
+    active.inputs.push(input)
+    active.sending = active.sending.then(async () => {
+      if (signal.aborted) return
+      input.sentAt = Date.now()
+      try {
+        await this.rpc('session.prompt', {sessionId, mode:'steer', clientMode:'conversation',
+          content:[{type:'text',text}]}, id, AbortSignal.any([signal, AbortSignal.timeout(12_000)]))
+      } catch (error) {
+        // A lost acknowledgement may already have delivered an input. Never
+        // replay it. Reconcile using user/message before reporting success.
+        if (!(error instanceof TypeError || error instanceof Error && error.name === 'TimeoutError'))
+          active.cancel.abort(error)
+      }
+    })
+  }
+
+  steer(text: string) {
+    const active = this.running
+    if (!active || active.signal.aborted || clientCommands(text,this.clientFocused()) || clientBrowserRequest(text) ||
+      commandWebsite(text) || websiteSequence(text)) return false
+    // A send and close pair needs its own fresh observation and receipt.
+    if (active.delivery || process.platform==='darwin' && sendThenClose(text)) return false
+    if (active.page && !isContinuation(text)) return false
+    this.send(active, text)
+    return true
+  }
+
+  async run(text: string, stop: AbortSignal, progress: (label: string) => void, ready?: () => void, preferClient = this.clientFocused()) {
+    const cancel = new AbortController()
+    const signal = AbortSignal.any([stop, cancel.signal, this.lifetime.signal, AbortSignal.timeout(600_000)])
+    signal.throwIfAborted()
+    const previous = this.recent
+    this.recent = undefined
+    const local = this.navigate && clientCommands(text, preferClient)
+    const browser = !local && this.navigate ? clientBrowserRequest(text) : undefined
+    const followBrowser = previous?.clientBrowser && Date.now()-previous.at<180_000
+    const input = browser ?? (!local && followBrowser ? clientBrowserInput(text) : undefined)
+    if (this.navigate && (local || input)) {
+      this.session = undefined
+      if (local) {
+        for (const step of local) {
+          signal.throwIfAborted()
+          await this.navigate(step.target,signal)
+        }
+      } else if (browser) await this.navigate('browser',signal)
+      signal.throwIfAborted()
+      if (input) {
+        await this.navigate('browser',signal,input.address)
+        signal.throwIfAborted()
+      }
+      if (local?.at(-1)?.target==='browser' || input) this.recent = {at:Date.now(),clientBrowser:true}
+      if (input) return input.query ? '已在客户端浏览器请求搜索「'+input.query+'」' : '已在客户端浏览器请求打开 '+new URL(input.address).hostname
+      return local!.map(step=>step.message).join('，')
+    }
+    const direct = this.openWebsite && commandWebsite(text)
+    const website = direct ?? (this.openWebsite && this.inspectBrowser && websiteSequence(text))
+    const follow = previous && Date.now()-previous.at<180_000 && isContinuation(text) ? previous : undefined
+    let page: PageControl | undefined
+    let window = follow?.window
+    if (website && this.openWebsite) {
+      progress('正在打开网页')
+      signal.throwIfAborted()
+      try {
+        await this.openWebsite(website, signal)
+      } catch {
+        signal.throwIfAborted()
+        // The OS may have received the request. Never replay it through the model.
+        throw Error('浏览器未确认打开请求，请检查浏览器')
+      }
+      signal.throwIfAborted()
+      if (direct) {
+        this.recent = {page:{site:website},at:Date.now()}
+        return '已请求打开 ' + new URL(website.url).hostname
+      }
+    }
+    const destination: Page | undefined = website ? {site:website} : follow?.page
+    if (destination && this.inspectBrowser) {
+      progress('正在核对网页')
+      const opening = !destination.target
+      destination.target = await resolvePage(destination,this.inspectBrowser,signal)
+      window = destination.target
+      page = new PageControl(destination,destination.target,this.inspectBrowser,this.monitor,opening)
+    }
+    const sessionId = this.session ?? await this.startSession(signal, progress)
+    signal.throwIfAborted()
+    this.session = sessionId
+    const active: ActiveCommand = {sessionId, signal, progress, cancel, page, window,
+      delivery: !page && process.platform==='darwin' && sendThenClose(text) ? new SendThenClose() : undefined,
+      inputs:[], current:0, sending:Promise.resolve()}
+    this.running = active
+    let finished = false
+    try {
+      progress('正在理解指令')
+      signal.throwIfAborted()
+      this.send(active,text)
+      ready?.()
+      let cursor = -1, claimed = 0, answer = ''
+      for (;;) {
+        await active.sending
+        signal.throwIfAborted()
+        const { events } = await this.rpc<History>('session.history', {sessionId, maxMessages: claimed === active.inputs.length ? 12 : 64},
+          undefined, AbortSignal.any([signal, AbortSignal.timeout(8000)]))
+        signal.throwIfAborted()
+        for (const {event} of events) {
+          const {type, data, seq} = event
+          if (seq <= cursor) continue
+          cursor = seq
+          const id = type === 'user/message' && (data.message?.source ?? data.source)?.rpcId
+          if (!claimed && id !== active.inputs[0]?.id) continue
+          if (id) {
+            if (id !== active.inputs[claimed]?.id) throw Error('指令会话发生变化，已停止操作')
+            claim(active,claimed)
+            claimed++
+            answer = ''
+          }
+          if (type === 'assistant/message') answer = (data.message ?? data).content?.filter(c => c.type === 'text').map(c => c.text).join('\n').trim() || ''
+          if (type === 'turn/end') {
+            // Speech can arrive between the last step and this history read.
+            // It may already have opened a new turn in the same session.
+            if (data.reason?.kind !== 'completed') throw Error('操作中断，请检查目标窗口')
+            if (claimed < active.inputs.length) continue
+            if (active.delivery?.warning) throw Error(active.delivery.warning)
+            finished = true
+            if (active.window) this.recent = {at:Date.now(),window:active.window,page:page?.page}
+            return answer || '本轮结束，请核对目标窗口'
+          }
+        }
+        const sent = active.inputs[claimed]?.sentAt
+        if (sent && Date.now() - sent > 30_000) throw Error('未确认指令是否已接收，请核对后再试')
+        await delay(260, undefined, {signal})
+      }
+    } catch (error) {
+      if (active.cancel.signal.aborted) throw active.cancel.signal.reason
+      throw error
+    } finally {
+      this.running = undefined
+      if (!finished) {
+        this.session = undefined
+        await this.rpc('session.cancel', {sessionId}, undefined, AbortSignal.timeout(3000)).catch(() => {})
+      }
+    }
+  }
+}

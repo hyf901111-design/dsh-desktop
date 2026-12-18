@@ -229,10 +229,14 @@ export function createIntegrationRuntime(ctx, { env = process.env, fetch: fetchR
     context.signal?.throwIfAborted()
     const result = await next()
     const isManaged = tool => tool.name.startsWith('ework__') || tool.name === COMPUTER_USE_TOOL
-    const managed = ctx.tools.wireSchemas(agent).schemas.filter(isManaged)
+    // The command panel exposes only computer_use. Leave plugin access
+    // checks intact and omit instructions for tools the panel cannot call.
+    const command = agent.session?.id?.startsWith('quick-command-')
+    const managed = ctx.tools.wireSchemas(agent).schemas.filter(tool =>
+      command ? tool.name === COMPUTER_USE_TOOL : isManaged(tool))
     // Context text providers are synchronous. Add the current routing guidance
     // here, after the bridge sync, rather than inserting a Promise as text.
-    const skillAvailable = ctx.tools.schemas(agent).some(tool => tool.name === 'skill')
+    const skillAvailable = !command && ctx.tools.schemas(agent).some(tool => tool.name === 'skill')
     const guidance = [
       {name:'ework:financial-source-policy',text:financialSourceGuidance(managed)},
       {name:'sherlock:computer-use-selection',text:managed.some(tool => tool.name === COMPUTER_USE_TOOL) ? COMPUTER_USE_GUIDANCE : ''},

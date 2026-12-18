@@ -131,6 +131,14 @@ it('a disabled builtin has no native model or slash route when there is no perso
     expect((await f.ctx.skills.list(f.lookup)).filter(isUserInvocable)).toEqual([])
 })
 
+it('keeps managed skill routing out of the dedicated command session',async()=>{
+    const f=await fixture(false,true,true)
+    const {agent}=await f.ctx.agents.create({sessionId:'quick-command-routing',meta:{cwd:f.lookup.cwd},agentOptions:{}})
+    const assembly=await f.ctx.systemPrompt.assemble({agent,scope:agent})
+    expect(assembly.contexts.filter(c=>c.name.startsWith('ework:'))).toEqual([])
+    expect(assembly.tools.filter(t=>t.name.startsWith('ework__'))).toEqual([])
+})
+
 it('the actual model prompt prioritizes the finance alias and removes it immediately after disabling',async()=>{
     const f=await fixture(false,true),id='builtin:ework-finance-analysis',skill=f.service.runtimeSnapshot().skills.find(s=>s.id===id),alias=managedSkillInvocationName(skill)
     const before=await f.ctx.systemPrompt.assemble({agent:f.agent,scope:f.agent})

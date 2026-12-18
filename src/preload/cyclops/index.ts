@@ -4,8 +4,14 @@ import { loadArt, render } from './draw'
 import { CaveSound } from './sound'
 import { CaveRun, chestMarkup, mountChest, type ChestRequest } from './chest'
 import css from './cave.css?raw'
+import chestCss from './chest.css?raw'
 import { workspaceColorScheme } from '../workspace-surface-host'
 import { invertInk } from './pixels'
+import type { GameAction } from '../../shared/game-command'
+
+type VoiceGame = {
+  focus(play:(action:GameAction)=>boolean,active:boolean):void
+}
 
 const mountEvent = 'odyssey:cyclops-mount'
 const disposeEvent = 'odyssey:cyclops-dispose'
@@ -13,11 +19,11 @@ const clock = (seconds: number) =>
   [Math.floor(seconds / 60), Math.floor(seconds % 60)].map((n) => String(n).padStart(2, '0')).join(':')
 type RecordBook = { fastest?: number; accuracy?: number; perfect?: boolean }
 type ScoreStore = (hard: boolean, result?: Required<RecordBook>) => RecordBook | null
-export function mountCyclopsTabs(doc: Document, records?: ScoreStore, request?: ChestRequest) {
+export function mountCyclopsTabs(doc: Document, records?: ScoreStore, request?: ChestRequest, voice?:VoiceGame) {
   const tabs = new Map<HTMLElement, () => void>()
   function attach(host: HTMLElement) {
     if (tabs.has(host)) return
-    const dispose = createGame(host, records, request)
+    const dispose = createGame(host, records, request, voice)
     function remove() {
       host.removeEventListener(disposeEvent, remove)
       tabs.delete(host)
@@ -37,7 +43,7 @@ export function mountCyclopsTabs(doc: Document, records?: ScoreStore, request?: 
   }
 }
 
-function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequest) {
+function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequest, voice?:VoiceGame) {
   const books = new Map<boolean, RecordBook>()
   function readBook(hard: boolean): RecordBook {
     if (!books.has(hard)) {
@@ -65,7 +71,7 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
     </svg>`
     )
     .join('')
-  root.innerHTML = `<style>${css}</style>
+  root.innerHTML = `<style>${chestCss}${css}</style>
     <main lang="en">
       <header>
         <div class="hearts"></div>
@@ -157,7 +163,55 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
     game.cancel()
     if (captured !== undefined && canvas.hasPointerCapture(captured)) canvas.releasePointerCapture(captured)
   }
+  // Voice and physical keys have independent lifetimes. Releasing a spoken
+  // movement must not release a key that is still held by the player.
+  const spokenKeys=new Set<string>()
+  let voiceTimer:number|undefined, voicePull=false
+  function releaseVoice() {
+    spokenKeys.clear()
+    win.clearTimeout(voiceTimer)
+    if (voicePull && pointer===undefined) cancelDraw()
+    voicePull=false
+  }
+  function voiceFocused() {
+    return ready && visible && !controller.signal.aborted && doc.hasFocus() &&
+      host.dataset.cyclopsPanel==='active' && doc.activeElement===shell && root.activeElement===canvas
+  }
+  function syncVoice() {
+    const focused=voiceFocused()
+    if (!focused) releaseVoice()
+    voice?.focus(playVoice,focused)
+  }
+  function playVoice(action:GameAction) {
+    releaseVoice()
+    if (action.kind==='release') return true
+    if (!voiceFocused()) return false
+    if (action.kind==='pause') pause(true)
+    else if (action.kind==='resume' && paused) pause(false)
+    else if ((action.kind==='start' || action.kind==='keys' && action.keys[0]==='Space') && game.scene==='title') begin()
+    else if (action.kind==='retry' && (game.scene==='won' || game.scene==='lost')) restart()
+    else if (paused) return false
+    else if (action.kind==='skip' && game.scene==='enter') game.enter(true)
+    else if (action.kind==='attack' && game.active && pointer===undefined && !game.charging) {
+      run?.log.pull()
+      game.pull()
+      voicePull=game.charging
+      voiceTimer=win.setTimeout(()=>{
+        if (!voiceFocused() || !voicePull || !game.charging || pointer!==undefined) return releaseVoice()
+        voicePull=false
+        run?.log.release(game.aim.x,game.aim.y)
+        game.release()
+      },480)
+    } else if (action.kind==='keys' && game.scene==='fight') {
+      const map:Record<string,string>={Up:'W',Down:'S',Left:'A',Right:'D',W:'W',S:'S',A:'A',D:'D'}
+      if (!action.keys.every(key=>Object.hasOwn(map,key))) return false
+      for (const key of action.keys) spokenKeys.add('Key'+map[key])
+      voiceTimer=win.setTimeout(releaseVoice,Math.min(3000,action.ms))
+    } else return false
+    return true
+  }
   function clearInput() {
+    releaseVoice()
     keys.clear()
     movement.reset()
     cancelDraw()
@@ -365,7 +419,7 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
     }
     debt += last ? Math.min(0.08, (now - last) / 1000) : 0
     last = now
-    const down = (key: string) => Number(keys.has('Key' + key))
+    const down = (key: string) => Number(keys.has('Key' + key) || spokenKeys.has('Key' + key))
     while (debt >= step) {
       const { x: dx, y: dy } = movement.next(game, down('D') - down('A'), down('S') - down('W'))
       if (game.scene === 'sleep' || game.scene === 'wake' || game.scene === 'fight') run?.log.tick(dx, dy)
@@ -385,6 +439,7 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
     if (visible !== show) {
       visible = show
       syncSound()
+      syncVoice()
     }
     if (!visible) return
     if (game.scene !== 'won' && game.scene !== 'lost') run?.log.size(w, h)
@@ -422,6 +477,7 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
     .then(() => {
       if (!controller.signal.aborted) {
         ready = true
+        syncVoice()
         display()
         size()
       }
@@ -436,6 +492,7 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
   }
   canvas.onpointerdown = (e) => {
     if (!ready || paused || !visible || e.button !== 0 || pointer !== undefined) return
+    releaseVoice()
     canvas.focus({ preventScroll: true })
     if (game.scene === 'title') {
       begin()
@@ -500,10 +557,17 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
       else if (game.scene === 'won' || game.scene === 'lost') restart()
       return
     }
-    if (!paused) keys.add(e.code)
+    if (!paused) {
+      releaseVoice()
+      keys.add(e.code)
+    }
   }
   win.addEventListener('keydown', key, { ...opts, capture: true })
   win.addEventListener('keyup', key, { ...opts, capture: true })
+  canvas.addEventListener('focus',syncVoice,opts)
+  canvas.addEventListener('blur',syncVoice,opts)
+  win.addEventListener('focus',syncVoice,opts)
+  win.addEventListener('blur',syncVoice,opts)
   win.addEventListener(
     'blur',
     () => {
@@ -540,6 +604,7 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
   }
   return () => {
     controller.abort()
+    syncVoice()
     chest?.reset()
     clearInput()
     win.cancelAnimationFrame(raf)

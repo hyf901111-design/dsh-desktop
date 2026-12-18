@@ -9,6 +9,13 @@ const selection = /选(?:中|区)|框选|\b(?:selection|selected)\b/iu
 const onlySelection = /(?:只|仅|仅限|仅仅|只需)[^，。；;\n]{0,16}(?:选中|选区|标注)|\b(?:only|just)\b.{0,30}\b(?:selection|selected)\b|\bselection only\b/iu
 const implicitRead = /^(?:(?:麻烦(?:你)?|请|帮我|帮忙|能否|可以|先|简单|简短|简要|再|只|仅)\s*)*(?:(?:把|将)?(?:这些|这(?:里|个|份|张|页|段)|上面|其中|它)(?:的)?(?:内容|数据|数字|文字)?\s*)?(?:总结|概括|归纳|概述|分析|解释|解读|提炼|提取|列出|看看|核对|检查)(?:一[下遍]|下|出|成|这(?:个|些))?(?:其中的|一下|的)?(?:(?:[一二三四五六七八九十\d]+个?)?(?:关键信息|关键点|核心内容|主要结论|主要内容|要点|重点|结论|异常|趋势|内容))?(?:吧|吗|即可)?[\s。！？.!?]*$|^(?:(?:please |quickly |briefly )*(?:summari[sz]e|review|explain|analy[sz]e|check|list (?:the )?key points)(?: (?:this|these|it|the above|the key points))?)[\s.!?]*$/iu
 
+export function managementListRequested(text) {
+  if (/(?:不|别|禁止|无需|勿)(?:要|用|需|允许|得)?\s*(?:自动|直接|实际|再)?\s*(?:读取?|查看|查询?|参考|访问|列出|获取)|\b(?:do not|don't|without|never) (?:read|access|check|list)/iu.test(text)) return false
+  const target = /任务|定时|计划|插件|连接器|技能|清单|列表|当前页|已安装|启用|暂停|\b(?:jobs?|tasks?|plugins?|integrations?|skills?|list)\b/iu
+  const inventory = /清单|列表|多少|几个|几条|哪些|统计|核对|状态|查看|列出|总数|启用数|\b(?:list|status|count|how many|which)\b/iu
+  return target.test(text) && inventory.test(text)
+}
+
 export function workspaceReferenceIntent(turn) {
   if (!['spreadsheet','presentation'].includes(turn.mode)) return
   const authored = turn.text

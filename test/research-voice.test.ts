@@ -1,4 +1,7 @@
 import { EventEmitter } from 'node:events'
+import { CommandController } from '../src/main/quick-command/controller'
+import { confirmedTranscript } from '../src/main/quick-command/voice-intent'
+import type { HostedVoiceEvent } from '../src/main/hosted-composer-voice'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ResearchVoiceController, registerResearchVoiceHandlers } from '../src/main/state/research-voice'
 import { createResearchVoiceBridge } from '../src/preload/research-voice'
@@ -491,4 +494,300 @@ describe('hosted composer dictation selection', () => {
     receive({ type: 'final', text: '云端转写' })
     expect(f.window.delivered.at(-1)).toEqual({ ...composer, type: 'final', text: '云端转写' })
   })
+})
+
+it('keeps command speech isolated from research dictation when another app owns focus', () => {
+  const {controller, window, emit, calls, request} = setup()
+  controller.setActive(active)
+  window.blur()
+  const sink = vi.fn()
+  const req = {sessionId:'command',requestId:'only-this-panel'}
+  expect(controller.startCommand(req,sink).ok).toBe(true)
+  expect(request()).toMatch(/^command-/)
+  expect(controller.startCommand(req,vi.fn()).ok).toBe(false)
+  emit({type:'partial',text:'打开'})
+  expect(window.delivered).toEqual([])
+  controller.stop(req)
+  emit({type:'final',text:'打开测试窗口'})
+  expect(sink).toHaveBeenLastCalledWith({...req,type:'final',text:'打开测试窗口'})
+  window.focus()
+  expect(calls.at(-1)).toEqual(['enabled',true])
+})
+
+it('delivers only finalized command segments, with the same capture active until cancelled',()=>{
+  const {controller,emit}=setup()
+  const req={sessionId:'command',requestId:'continue-listening'}
+  const sink=vi.fn()
+  controller.startCommand(req,sink)
+  emit({type:'input-stalled'})
+  emit({type:'input-restored'})
+  expect(sink).toHaveBeenCalledWith({...req,type:'input-stalled'})
+  expect(sink).toHaveBeenCalledWith({...req,type:'input-restored'})
+  for(const text of ['搜索中文','打开第二条']){
+    emit({type:'state',state:'transcribing'})
+    emit({type:'utterance',text})
+    emit({type:'utterance',text})
+    emit({type:'state',state:'listening'})
+  }
+  controller.cancel(req)
+  emit({type:'utterance',text:'过期'})
+  expect(sink.mock.calls.filter(([e])=>e.type==='utterance').map(([e])=>e.text)).toEqual(['搜索中文','打开第二条'])
+})
+
+it('makes a command clip available once after sign-in, never to a renderer or a signed-out recognizer',async()=>{
+  let signedIn=false
+  const write=vi.fn(), open=vi.fn(async (_:AbortSignal,receive:(message:HostedVoiceEvent)=>void)=>({
+    write,close:vi.fn(),finish:()=>receive({type:'final',text:'打开研究看板'})
+  }))
+  const f=setup('darwin',{cloudAvailable:()=>signedIn,openComposerCloud:open})
+  const sink=vi.fn(), req={sessionId:'command',requestId:'voice'}
+  for(const online of [false,true]){
+    signedIn=online
+    const status=f.controller.startCommand(req,sink)
+    expect(status).toEqual(online ? {ok:true,source:'cloud'} : {ok:true})
+    expect(f.request().startsWith('command-cloud-')).toBe(online)
+    f.emit({type:'state',state:'transcribing'})
+    f.emit({type:'utterance',text:'打开研究',commandPcm:Buffer.alloc(3200)})
+    const [event,run]=sink.mock.calls.at(-1)!
+    expect(event).toEqual({...req,type:'utterance',text:'打开研究'})
+    expect(open).not.toHaveBeenCalled()
+    if(online) {
+      const signal=new AbortController().signal
+      expect(await run(signal)).toBe('打开研究看板')
+      expect(await run(signal)).toBe('')
+      expect(write).toHaveBeenCalledOnce()
+    } else expect(run).toBeUndefined()
+    expect(f.window.delivered).toEqual([])
+    f.controller.cancel(req)
+  }
+})
+
+function commandCapture() {
+  const turns: Array<{signal:AbortSignal,receive:(event:HostedVoiceEvent)=>void,frames:Buffer[],finished:boolean}> = []
+  const open=vi.fn(async (signal:AbortSignal,receive:(event:HostedVoiceEvent)=>void)=>{
+    const turn = {signal,receive,frames:[] as Buffer[],finished:false}
+    turns.push(turn)
+    return {write:(pcm:Uint8Array)=>turn.frames.push(Buffer.from(pcm)),close:vi.fn(),finish:()=>{turn.finished=true}}
+  })
+  const f=setup('darwin',{cloudAvailable:()=>true,openComposerCloud:open})
+  const run=vi.fn(async (text:string)=>text), draw=vi.fn()
+  const panel=new CommandController(f.controller,{run,dispose:vi.fn(),clientFocused:()=>true},draw)
+  cleanup.push(()=>panel.dispose())
+  panel.microphone()
+  const speak=(text:string,level=.32)=>{
+    f.emit({type:'state',state:'listening'})
+    for(let i=0;i<5;i++)f.emit({type:'level',level})
+    f.emit({type:'state',state:'transcribing'})
+    f.emit({type:'utterance',text,commandPcm:Buffer.alloc(3200)})
+  }
+  return {...f,turns,run,draw,panel,speak}
+}
+
+it('executes only signed-in final commands in order while keeping the next live subtitle visible',async()=>{
+  const f=commandCapture()
+  f.speak('今天的天气真不错')
+  f.speak('打开知识库',.01)
+  f.speak('不要打开插件')
+  f.speak('打开插件')
+  f.speak('收起侧边栏')
+  await vi.waitFor(()=>expect(f.turns).toHaveLength(2))
+  f.emit({type:'partial',text:'打开笔记'})
+  expect(f.draw.mock.lastCall?.[0]).toMatchObject({partial:'打开笔记',recognition:'waiting',cloudResults:0})
+  f.turns[0]!.receive({type:'partial',text:'打开工作首页'})
+  expect(f.run).not.toHaveBeenCalled()
+  f.turns[1]!.receive({type:'error',code:'network',message:'断线'})
+  f.turns[1]!.receive({type:'final',text:'打开设置'})
+  await new Promise(resolve => setTimeout(resolve,10))
+  expect(f.run).not.toHaveBeenCalled()
+  f.turns[0]!.receive({type:'final',text:'打开插件市场'})
+  await vi.waitFor(()=>expect(f.draw.mock.lastCall?.[0]).toMatchObject({partial:'打开笔记',recognition:'fallback',cloudResults:1}))
+  await vi.waitFor(()=>expect(f.run.mock.calls.map(([text])=>text)).toEqual(['打开插件市场','收起侧边栏']))
+})
+
+it('cancels pending and queued recognition immediately on a stop command or a changed window',async()=>{
+  for (const action of ['停止','停止监听','replace']) {
+    const f=commandCapture()
+    f.speak('打开插件')
+    f.speak('打开知识库')
+    await vi.waitFor(()=>expect(f.turns).toHaveLength(2))
+    f.speak('打开演示')
+    if(action==='replace')f.replaceWindow()
+    else f.speak(action)
+    expect(f.turns.every(turn => turn.signal.aborted)).toBe(true)
+    f.turns[0]!.receive({type:'final',text:'打开笔记'})
+    await new Promise(resolve=>setTimeout(resolve,10))
+    expect(f.run).not.toHaveBeenCalled()
+    expect(f.turns).toHaveLength(2)
+  }
+})
+
+it('vetoes ambient, negative or escalated hosted transcripts and repairs known client homophones',()=>{
+  for(const text of ['','今天天气很好','不要打开插件','打开计算器','删除所有笔记'])
+    expect(confirmedTranscript('打开插件',text,true)).toBeUndefined()
+  expect(confirmedTranscript('发送消息给甲','发送消息给乙',true)).toBeUndefined()
+  expect(confirmedTranscript('新建当前应用会话','新建当前应用绘画',true)).toBe('新建当前应用会话')
+})
+
+it('allows a speech pause inside a known control but never rewrites dictated data or a question', () => {
+  expect(confirmedTranscript('打开右侧工作页签','打开右侧工作页，签。',true)).toBe('打开右侧工作页签。')
+  expect(confirmedTranscript('打开定时任务然后展开底部面板','打开定时任务，然后展开底部面，板。',true))
+    .toBe('打开定时任务然后展开底部面板。')
+  expect(confirmedTranscript('打开右侧工作页签','打开右侧工作页，签？',true)).toBeUndefined()
+  expect(confirmedTranscript('打开笔记','不要打开笔，记。',true)).toBeUndefined()
+  expect(confirmedTranscript('输入“工作页，签”','输入“工作页，签”',true)).toBe('输入“工作页，签”')
+})
+
+it('briefly shows a rejected reading without starting a task',async()=>{
+  const f=commandCapture()
+  f.speak('打开笔记')
+  await vi.waitFor(()=>expect(f.turns[0]?.finished).toBe(true))
+  f.turns[0]!.receive({type:'final',text:'不要打开笔记'})
+  await vi.waitFor(()=>expect(f.draw.mock.lastCall?.[0]).toMatchObject({partial:'',speechHint:'未执行 · 不要打开笔记'}))
+  expect(f.run).not.toHaveBeenCalled()
+  f.panel.dispose()
+})
+
+it('overlaps two cloud clips and only reports a returned final while draining in order', async () => {
+  const f=commandCapture()
+  for (const text of ['打开笔记','打开表格','打开演示']) f.speak(text)
+  await vi.waitFor(()=>expect(f.turns).toHaveLength(2))
+  f.turns[1]!.receive({type:'final',text:'打开表格。'})
+  expect(f.run).not.toHaveBeenCalled()
+  f.turns[0]!.receive({type:'final',text:'打开笔记。'})
+  await vi.waitFor(()=>expect(f.turns).toHaveLength(3))
+  f.turns[2]!.receive({type:'final',text:'打开演示文稿。'})
+  await vi.waitFor(()=>expect(f.run.mock.calls.map(([words])=>words.replace(/。$/u,''))).toEqual(['打开笔记','打开表格','打开演示文稿']))
+  expect(f.draw.mock.lastCall?.[0]).toMatchObject({recognition:'cloud',cloudResults:3})
+})
+
+
+function startPhrase(f: ReturnType<typeof commandCapture>, text: string, level = .32) {
+  f.emit({type:'state',state:'listening'})
+  for (let n=0;n<5;n++) f.emit({type:'level',level})
+  f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,1)})
+  f.emit({type:'partial',text})
+}
+
+function pause(f: ReturnType<typeof commandCapture>, text: string) {
+  f.emit({type:'command-end',commandPcm:Buffer.alloc(600,3)})
+  f.emit({type:'state',state:'transcribing'})
+  f.emit({type:'utterance',text})
+}
+
+it('streams a signed-in command before the pause, with one silent spare and no provisional actions',async()=>{
+  const f = commandCapture()
+  startPhrase(f,'打开')
+  await vi.waitFor(()=>expect(f.turns[0]?.frames).toHaveLength(1))
+  const first = f.turns[0]!
+  expect(first.finished).toBe(false)
+  expect(f.turns[1]?.frames).toEqual([])
+  f.emit({type:'command-frame',commandPcm:Buffer.alloc(8500,2)})
+  first.receive({type:'partial',text:'打开笔记'})
+  expect(f.draw.mock.lastCall?.[0]).toMatchObject({partial:'打开笔记',streaming:true,cloudResults:0})
+  expect(f.run).not.toHaveBeenCalled()
+  f.emit({type:'command-end',commandPcm:Buffer.alloc(600,3)})
+  f.emit({type:'state',state:'transcribing'})
+  await vi.waitFor(()=>expect(first.finished).toBe(true))
+  expect(first.frames.map(x=>x.length)).toEqual([3200,6400,2100,600])
+  expect(first.frames.map(x=>x[0])).toEqual([1,2,2,3])
+  first.receive({type:'final',text:'打开表格'})
+  await Promise.resolve()
+  expect(f.run).not.toHaveBeenCalled()
+  f.emit({type:'utterance',text:'打开表格'})
+  await vi.waitFor(()=>expect(f.run).toHaveBeenCalledTimes(1))
+  expect(f.run.mock.calls[0]?.[0]).toBe('打开表格')
+  expect(f.window.delivered).toEqual([])
+  expect(f.draw.mock.lastCall?.[0]).toMatchObject({streaming:false,cloudResults:1})
+  startPhrase(f,'展开左侧栏')
+  pause(f,'展开左侧栏')
+  await vi.waitFor(()=>expect(f.turns[1]?.finished).toBe(true))
+  f.turns[1]!.receive({type:'final',text:'展开左侧栏'})
+  await vi.waitFor(()=>expect(f.run).toHaveBeenCalledTimes(2))
+  expect(f.run.mock.calls[1]?.[0]).toBe('展开左侧栏')
+  f.panel.dispose()
+  expect(f.turns.every(t=>t.signal.aborted)).toBe(true)
+})
+
+it('keeps idle, quiet, negated and quoted speech off the wire and never executes a revised question',async()=>{
+  const f = commandCapture()
+  for(const [words,level] of [['随便聊聊',.3],['打开表格',.01],['不要打开表格',.3],['刚才说打开笔记吗',.3]] as const){
+    startPhrase(f,words,level)
+    pause(f,words)
+    await Promise.resolve()
+  }
+  expect(f.turns.every(t=>!t.frames.length)).toBe(true)
+  startPhrase(f,'打开')
+  await vi.waitFor(()=>expect(f.turns[0]?.frames.length).toBe(1))
+  f.turns[0]!.receive({type:'partial',text:'打开笔记'})
+  f.emit({type:'command-reset'})
+  f.emit({type:'state',state:'transcribing'})
+  f.emit({type:'utterance',text:'打开笔记吗'})
+  f.turns[0]!.receive({type:'final',text:'打开笔记'})
+  expect(f.turns[0]?.signal.aborted).toBe(true)
+  expect(f.run).not.toHaveBeenCalled()
+})
+
+it('keeps a matching local prefix while a slower cloud preview catches up and accepts corrections',async()=>{
+  const f=commandCapture()
+  startPhrase(f,'打开表')
+  await vi.waitFor(()=>expect(f.turns[0]?.frames).toHaveLength(1))
+  const stream=f.turns[0]!
+  stream.receive({type:'partial',text:'打开'})
+  expect(f.draw.mock.lastCall?.[0]).toMatchObject({partial:'打开表',streaming:true})
+  f.emit({type:'partial',text:'打开表格'})
+  expect(f.draw.mock.lastCall?.[0].partial).toBe('打开表格')
+  stream.receive({type:'partial',text:'打开笔记'})
+  expect(f.draw.mock.lastCall?.[0].partial).toBe('打开笔记')
+  stream.receive({type:'partial',text:'不要打开笔记'})
+  expect(f.draw.mock.lastCall?.[0].partial).toBe('不要打开笔记')
+  expect(f.run).not.toHaveBeenCalled()
+  f.panel.dispose()
+})
+
+it('allows a provisional pane homophone to start audio but waits for both finals',async()=>{
+  const f=commandCapture()
+  startPhrase(f,'收集左侧栏')
+  await vi.waitFor(()=>expect(f.turns[0]?.frames).toHaveLength(1))
+  pause(f,'收起左侧栏')
+  await vi.waitFor(()=>expect(f.turns[0]?.finished).toBe(true))
+  expect(f.run).not.toHaveBeenCalled()
+  f.turns[0]!.receive({type:'final',text:'收起左侧栏'})
+  await vi.waitFor(()=>expect(f.run).toHaveBeenCalledTimes(1))
+  f.panel.dispose()
+})
+
+it('does not cross command boundaries when two streamed results arrive out of order',async()=>{
+  const f = commandCapture()
+  for(const text of ['打开表格','打开笔记']) {
+    startPhrase(f,text)
+    pause(f,text)
+  }
+  await vi.waitFor(()=>expect(f.turns.filter(t=>t.finished)).toHaveLength(2))
+  f.turns[1]!.receive({type:'final',text:'打开笔记'})
+  f.turns[0]!.receive({type:'partial',text:'不能覆盖当前文字'})
+  expect(f.draw.mock.lastCall?.[0].partial).toBe('打开笔记')
+  expect(f.run).not.toHaveBeenCalled()
+  f.turns[0]!.receive({type:'final',text:'打开表格'})
+  await vi.waitFor(()=>expect(f.run.mock.calls.map(([words])=>words)).toEqual(['打开表格','打开笔记']))
+})
+
+it('discards truncated and cancelled live results and falls back locally on a transport error',async()=>{
+  for(const fault of ['input-stalled','cancelled','early','network']) {
+    const f=commandCapture()
+    startPhrase(f,'打开笔记')
+    await vi.waitFor(()=>expect(f.turns[0]?.frames.length).toBe(1))
+    const stream=f.turns[0]!
+    if(fault==='input-stalled') f.emit({type:'input-stalled'})
+    else {
+      if(fault==='network') stream.receive({type:'error',code:'disconnected',message:'网络中断'})
+      if(fault==='cancelled') stream.receive({type:'cancelled'})
+      if(fault==='early') stream.receive({type:'final',text:'打开笔记'})
+      pause(f,'打开笔记')
+      if (fault!=='network') await vi.waitFor(()=>expect(f.draw.mock.lastCall?.[0]).toMatchObject({cloudResults:0,speechHint:'未确认指令，未执行'}))
+    }
+    stream.receive({type:'final',text:'打开表格'})
+    if(fault==='network') await vi.waitFor(()=>expect(f.run.mock.calls.map(([words])=>words)).toEqual(['打开笔记']))
+    else expect(f.run).not.toHaveBeenCalled()
+    f.panel.dispose()
+  }
 })

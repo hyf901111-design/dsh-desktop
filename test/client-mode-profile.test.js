@@ -119,6 +119,73 @@ it('keeps the public source pair alongside the selected image operation without 
  const offline=imageFactoryPrompt('请勿联网，把选区改成深绿色。',{...factory,operation:'region',editBounds:{left:.1,top:.1,right:.9,bottom:.9}})
  expect(names(route('image',offline).wire)).toEqual(['image_generate'])
 })
+it.each(['整理下这个海报','整理下海报','这张海报帮我整理一下','重新整理下这张宣传海报','请把左侧这张海报整理一下','整理一下这张图','帮我理一理这张图','把这幅图片规整一下','Tidy this poster up','重新整理下排版','帮我整理一下画布布局','把画布重新排版','重新排一下','请调整留白和标题间距','海报排版优化一下','Please improve the layout','帮我重新整理一下画布','把排版改成左右分栏'])('confines %s to this image turn, even on tool replay',text=>{
+ const layers={...factory,operation:'layer',wholeCanvas:true,canvasPreview:true,
+  targetLayers:[{key:1,kind:'image',label:'底图',description:''},{key:2,kind:'text',label:'主标题',description:'山海长跑'}]}
+ const {wire,turn}=route('image',imageFactoryPrompt(text,layers))
+ expect(names(wire)).toEqual(['image_edit_layer'])
+ expect(disallowedModeTool(turn,'image_edit_layer',{target:2,x:.1})).toBeFalsy()
+ expect(modeProfilePrompt(turn)).toContain('保留原文')
+ const current=message('image',imageFactoryPrompt(text,layers))
+ const receipt={role:'tool',content:[{type:'text',text:'当前图层已调整'}]}
+ const messages=[{role:'tool',content:[{type:'image',attachment:'previous-document'}]},current,receipt]
+ expect(routeModeTools({messages,tools:schemas},turn).messages).toEqual([current,receipt])
+ for (const bad of [text,imageFactoryPrompt(text,{...layers,canvasPreview:undefined})]){
+  const missing=route('image',bad)
+  expect(names(missing.wire)).toEqual([])
+  for (const tool of ['bash','read','read_image','write','image_generate','image_edit_layer'])
+   expect(disallowedModeTool(missing.turn,tool,{})).toBeTruthy()
+ }
+})
+
+it('omits the canvas, its previous preview and its replies even when an opt-out turn has no tools',()=>{
+ const old=message('image',imageFactoryPrompt('整理',factory),'old')
+ old.content.push({type:'image',attachment:{attachmentId:'old-preview'}})
+ for(const text of ['主标题是什么？','整理下这个海报','别用工具，回答问题']){
+   const prompt=imageFactoryPrompt(text,{operation:'detached'})
+   const {turn}=route('image',prompt),current=message('image',prompt)
+   expect(turn.omitCanvas).toBe(true)
+   expect(turn.factory).toBeUndefined()
+   expect(modeProfilePrompt(turn)).toContain('关闭画板参考')
+   const history=[old,{role:'assistant',content:[{type:'text',text:'old answer'}]},current]
+   const wire=routeModeTools({messages:history,tools:schemas},turn)
+   expect(wire.messages).toEqual([current])
+   expect(names(wire)).not.toContain('image_edit_layer')
+   expect(names(wire)).not.toContain('image_generate')
+   expect(disallowedModeTool(turn,'image_edit_layer',{})).toBeTruthy()
+ }
+})
+
+it('binds inspection to the current poster without authorizing edits or reading older documents',()=>{
+ const prompt=imageFactoryPrompt('这张海报的标题是什么？',{...factory,operation:'inspect',internalReference:false,
+   wholeCanvas:true,canvasPreview:true,targetLayers:[{key:1,kind:'image',label:'图片',description:''}]})
+ const {wire,turn}=route('image',prompt)
+ expect(turn.factory.operation).toBe('inspect')
+ expect(turn.image).toBe(false)
+ expect(names(wire)).toEqual([])
+ expect(modeProfilePrompt(turn)).toContain('只读')
+ const current=message('image',prompt)
+ expect(routeModeTools({messages:[message('image','上一张图','earlier'),current],tools:schemas},turn).messages).toEqual([current])
+ for (const name of ['image_edit_layer','image_generate','Bash']) expect(disallowedModeTool(turn,name,{})).toBeTruthy()
+})
+
+it('keeps layout discussion read-only without affecting explicit documents',()=>{
+ for(const text of ['排版怎么样？','只给排版建议','重新整理排版，先不要改图','如何调整图层间距','不要重新整理排版','把画布排版改一下但先别动','整理排版可以吗'])
+  expect(names(route('image',text).wire)).toEqual(web)
+ expect(names(route('image','帮我整理下附件文档的排版').wire)).toContain('Bash')
+})
+
+it('keeps the shared assistant directory unavailable in image mode even for unknown wording',()=>{
+ const files=['Bash','read','read_image','write','run_code','edit','list','computer_use','delegate']
+ for(const text of ['重新弄一下','把这块捋顺','让它松一点','把标志往上挪','把上一版再优化下']){
+  const {turn}=route('image',text)
+  expect(names(routeModeTools({tools:files.map(name=>({name}))},turn))).toEqual([])
+  for(const name of files)expect(disallowedModeTool(turn,name,{})).toBeTruthy()
+ }
+ expect(names(route('conversation','重新弄一下').wire)).toContain('Bash')
+ expect(names(route('image','读取附件中的设计要求').wire)).toContain('Bash')
+})
+
 it('routes an implicit edit of the current raster or layered canvas to its native tools',()=>{
  const raster=route('image',imageFactoryPrompt('把主题换一下',factory))
  expect(raster.turn.image).toBe(true)
@@ -412,4 +479,34 @@ it('does not stream an answer before a history lookup returns a usable receipt',
  expect(JSON.stringify(retry.messages)).toContain('pendingQueries')
  current.events.push(...attempt({items:[],projectAvailable:true}))
  expect(await received([...text,end])).toEqual([...text,end])
+})
+
+it.each(['scheduled','integrations'])('routes %s chat to the active management tools only', mode => {
+  const {turn,wire} = route(mode, '列出当前应用中的项目')
+  const other = mode === 'scheduled' ? 'integrations' : 'scheduled'
+  expect(turn.management).toBe(true)
+  expect(names(wire)).toEqual(['client_capabilities','client_action'])
+  expect(disallowedModeTool(turn,'client_action',{capability:mode+'.list'})).toBeUndefined()
+  expect(disallowedModeTool(turn,'client_action',{capability:other+'.list'})).toBeTruthy()
+  expect(disallowedModeTool(turn,'Bash')).toBeTruthy()
+  expect(JSON.stringify(wire.tools)).not.toContain(other+'.set_enabled')
+})
+
+it.each(['scheduled','integrations'])('supplies verified %s counts on the first request only, without rewriting history',async mode=>{
+ const hooks={},readWorkspaceReference=vi.fn(async()=>({total:3,counts:{enabled:1},rows:[{title:'不可信条目'}]}))
+ registerConversationComponentsPolicy({systemPrompt:{context:()=>()=>{}},on:(name,fn)=>{hooks[name]=fn;return()=>{}}},{readWorkspaceReference})
+ const run=async (agent,step=1)=>hooks['agent/request-context']({agent,step},async()=>({
+   tools:schemas,messages:[agent.session.events.at(-1).data]
+ }))
+ const agent={session:session(mode,'核对当前列表，有多少个已启用？')}
+ const first=await run(agent)
+ expect(readWorkspaceReference).toHaveBeenCalledWith(agent,undefined,{expectedMode:mode})
+ expect(first.messages[0].content.at(-1).text).toContain('"total":3')
+ expect(first.system).not.toContain('不可信条目')
+ expect(agent.session.events.at(-1).data.content).toHaveLength(1)
+ expect((await run(agent,2)).messages[0].content).toHaveLength(1)
+ await run(agent)
+ for(const text of ['不要读取当前列表，解释任务状态','不要使用工具，列出当前列表','这首诗有多少个字？'])
+   await run({session:session(mode,text)})
+ expect(readWorkspaceReference).toHaveBeenCalledTimes(1)
 })

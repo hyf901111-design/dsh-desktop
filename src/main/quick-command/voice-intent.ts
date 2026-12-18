@@ -1,0 +1,160 @@
+import { cleanSpeech, stopCommand } from './utterance'
+import { clientCommands, clientTranscript } from '../../shared/command-navigation'
+import { commandWebsite } from './web'
+
+// Classify locally, before creating a session or forwarding a new step. Never
+// extract an imperative from the middle of a conversation or quoted speech.
+const address = /^(?:你好[，, ]*)?(?:随声助手|电脑助手|freefall|free fall)[，,：: ]*/iu
+const polite = /^(?:(?:请你?|麻烦你?|你帮我|帮我|帮忙|给我|替我|现在|先|再|然后|接着|继续|在后台|后台|please\b)[，, ]*)+/iu
+const question = /[?？]|(?:吗|嘛|呢|了没|没有|好不好|行不行|对不对|是不是|怎么样|怎么办|怎么弄|对吧|是吧|对吗|知道吧|了吗)[呀啊吧]?$|^(?:怎么|如何|为什么|有没有|要不要|能不能|是不是|你|他|她|我们|刚才|听说|比如|假如|如果)/iu
+const narration = /^(?:打开|关闭|点击|输入|搜索|保存|下载|安装|发送|删除|选择|复制|粘贴)(?:了|过|的是|的|完了|不了|不到|不动|以后|之后)|(?:以后就|之后就|的时候|这句话|这条指令|这个命令|就可以了|就行了|会不会|能不能|是不是|已经|我说|他说|她说|你说|刚才|昨天|刚刚|说过|说了|你看|你觉得|咱们|你们|我们|要不然)/u
+const physical = /^(?:打开|关上?|关闭|关掉|开启|启动|开一下|换个|把)(?:一下|那个|这个|这扇|那扇|一扇)?(?:门(?!户)|窗户|灯|空调|风扇|电视机?|冰箱|水龙头|瓶盖|盒子|快递|雨伞|包裹|车门|抽屉|窗帘|热水器|电扇|炉子)(?!网页|网站|页面|链接|文档|文件|设置|软件|应用)/u
+const action = /^(?:打开|访问|进入|前往|转到|启动|切换到|关闭|关掉|退出|最小化|最大化|双击|右击|右键|单击|点击|点开|点一下|点选|勾选|取消勾选|选中|选取|拖动|拖拽|移动鼠标|定位到|搜索|搜一下|搜一搜|检索|查询|查找|输入|填入|填写|键入|粘贴|复制|剪切|替换|修改|重命名|新建|创建|另存为|上传|下载|保存到|按下|按住|执行|查看|观察|操作|检查|整理|总结|翻译|截图|截取|放大|缩小|播放|暂停播放|调整|调高|调低|切到|跳转到|清空|删除|发送|导出|导入|安装|卸载|全选|选第|点第|打开第)\s*(?:一下)?[\p{L}\p{N}“「《"'(（]/u
+const desktop = /(?:窗口|网页|页面|屏幕|桌面|浏览器|文件|文档|标签页|选项卡|应用|软件|按钮|链接|输入框|搜索框|表格|表单|光标|鼠标|剪贴板|回车|音量|备忘录|邮件|日历|终端|菜单|第.{1,4}[条个项行])/u
+const scopedAction = /^(?:在|用|使用|把|将|到|给|对|去).{1,90}(?:打开|访问|切换|搜索|搜一下|查找|查询|点击|选择|输入|填写|填入|复制|粘贴|新建|创建|编辑|修改|改成|写入|替换|下载|上传|保存|滚动|查看|检查|操作|关闭|关掉|翻译|截屏|截图|发送|删除|按下|选中|移动|放大|缩小|拖动|导出|整理|播放|总结)/u
+const standalone = /^(?:回车|按回车|截屏|截图|刷新|刷新页面|返回上一页|上一页|下一页|向上翻页|向下翻页|切换窗口|切换标签页|撤销|重做|全选|复制|粘贴|保存|清空输入框|滚动到底部|滚动到顶部|(?:向|往)[上下左右](?:翻|滑|拉|滚动?|移动)(?:一点|一下|一页|到底|到头|到顶)?|(?:上拉|下拉|下滑|上滑)(?:一点|一下)?|scroll (?:up|down)|press enter|refresh|go back|undo|redo|paste|copy)$/iu
+const follow = /^(?:第[一二两三四五六七八九十百\d]+[个条项行页张]|下一个|上一个|继续|再来一次|返回|往上|往下|换一个|点这里|点这个|选这个|改成.+|换成.+|选择.+|the (?:first|second|third) one|next|previous)$/iu
+const english = /^(?:open|launch|visit|go to|click|double click|select|type|enter|search(?: for)?|find|fill|press|switch to|close|copy|paste|save|scroll|create|rename|move|drag)\s+\S/iu
+
+// Only repair the command boundary, never the contents of a field or query.
+// Don't infer a click, send or deletion from a similar-sounding verb.
+function commandTranscript(text:string, recent:boolean) {
+  const prefix = text.match(polite)?.[0] ?? ''
+  const words = text.slice(prefix.length)
+  if (question.test(words) || narration.test(words) || /不要|别|不许|取消|禁止|如果|先不|暂时|等我/u.test(words)) return text
+  let body = words.replace(/^(打开|进入|访问|点击|点开|点一下|搜索|搜一下|查找|输入|填写)[，,：:]\s*(?=[\p{L}\p{N}])/u,'$1')
+  // Correct a control noun only inside an unambiguous field instruction.
+  // Everything after the outer verb (including quoted text) stays literal.
+  body = body.replace(/^(在(?:[\p{L}\p{N} ]{1,24}的)?(?:搜索|输入|文本))[矿况](?=[里中内]?[，, ]*(?:输入|填写|填入|键入|搜索|查找|搜一下))/u,'$1框')
+    .replace(/^((?:点击|点一下|选中|单击)(?:搜索|输入|文本))[矿况谎](?=[。！]?$)/u,'$1框')
+    .replace(/^((?:点击|点开|打开)第[一二两三四五六七八九十\d]+)的(?=链接[。！]?$)/u,'$1个')
+  if (recent) {
+    body = body.replace(/^((?:点击|点开|点一下|单击|打开|选择|点)第[一二两三四五六七八九十\d]{1,2})[想像响](?=[。！]?$)/u,'$1项')
+      .replace(/^(点击|点开|点一下|单击|选中)(?:收索|搜素|收拾)框(?=[。！]?$)/u,'$1搜索框')
+      .replace(/^((?:点击|点开|点一下|打开)第[一二两三四五六七八九十\d]{1,2}[条个])连接(?=[。！]?$)/u,'$1链接')
+  }
+  return prefix + body
+}
+
+export function directedSpeech(text: string, recent: boolean, preferClient = false) {
+  const phrase = text.replace(/[。！!.]+$/u,'').trim()
+  if (phrase === '继续') return recent
+  // Keep the user's literal text intact, including questions or reported
+  // speech that belong inside a field rather than to the outer command.
+  const body = phrase.replace(polite,'')
+  if (!body || physical.test(body)) return false
+  if (/^(?:输入|键入|填入|填写|搜索|搜一下)[，,:： ]*[“「《"].+[”」》"]$/u.test(body)) return true
+  if (/^(?:不要|不用|并非|不想|不要再|别|不许|没让|暂时不|先别|有人|听到|听见|要是|假设|比如说)|(?:告诉我|说过|说要|说让|说应该|的时候|就好了|就可以|就行[啦啊吧]?$|来着|对不对|了吧|了吗|要不要|能不能|行吗|好不好|是吗)/u.test(body)) return false
+  if (question.test(body) || narration.test(body) ||
+      /^(?:打不开|没打开|搜不到|搜索结果|输入框|点击率|下载速度|安装不了|发送失败)/u.test(body) && !scopedAction.test(body)) return false
+  if (clientCommands(text, preferClient) || commandWebsite(text)) return true
+  if (/^在.{0,32}(?:输入|填写|填入|键入|搜一下|搜索)[，,：: 。]*$/u.test(body)) return false
+  if (/^(?:点击|点一下|点开|单击|选择|打开|点)第[一二两三四五六七八九十\d]*$/u.test(body)) return false
+  if (/^(?:点击|点一下|点|单击)发送(?:后|之后|然后|再|并|并且|后关闭|后关掉)$/u.test(body.replace(/[，, 。]/gu,''))) return false
+  if (/^(?:打开|点击|搜索|查看|输入|选择|关闭|关掉|填写)(?:一下|这个|那个)?$/u.test(body)) return false
+  // Spoken button names often omit 击. Require a UI verb and a whole
+  // label, never a mention inside reported speech (or a question).
+  if (/^点(?:一下)?[，, ]*[“「"]?(?:发送|提交|确认|确定|取消|保存|搜索|下一步|完成|关闭|返回)[”」"]?(?:按钮)?(?:$|[，,。 ]|然后|之?后|再|并|关闭|关掉)/u.test(body)) return true
+  if (follow.test(body)) return recent || body.startsWith('选择') && desktop.test(body)
+  if (/^回到(?:上一页|下一页)$/u.test(body)) return recent
+  if (standalone.test(body)) return true
+  if (english.test(body)) return !/\b(?:yesterday|did you|said|told|the door|the fridge|the lights?)\b/iu.test(body)
+  if (scopedAction.test(body)) return !/(?:打开了|点击了|输入了|网页上说|听到|有人说)/u.test(body)
+  if (/^(?:点|选)(?:这个|那个|第|上面|下面|左边|右边|中间|最后)/u.test(body)) return recent || desktop.test(body)
+  if (/^(?:整理|调整|检查|操作|查看|进入|放大|缩小|创建|新建|总结|播放|修改|翻译|移动|执行|发送|删除)/u.test(body) &&
+      !recent && !desktop.test(body) && !/[a-zA-Z]/u.test(body) && !/帮我|请|麻烦|替我|给我/u.test(phrase)) return false
+  if (/^(?:看看|看一下|看下|选择|整理|检查|调整|移动|把|将|操作|切换|查看|观察|放大|缩小)/u.test(body) && desktop.test(body)) return true
+  return action.test(body)
+}
+
+// Normalize equivalent spoken button requests only for in-flight deduplication.
+// Preserve qualifiers and the target. Dispatch always uses the original words.
+export function sendRequestKey(text: string) {
+  const body = text.replace(polite,'').replace(/[\s\p{P}]/gu,'')
+  const match = /^(?:点击|单击|点)(?:一下)?发送(?:按钮)?(.*)$/u.exec(body)
+  return match ? '发送' + match[1]!.replace(/^(?:然后|之后|后|再|并)?(?:关闭|关掉)/u,'关闭') : ''
+}
+
+// Both reads must be directed speech. Never escalate a local navigation
+// request into desktop automation, or introduce a new consequential action.
+export function confirmedTranscript(local: string, final: string, preferClient: boolean) {
+  const words = clientTranscript(commandTranscript(cleanSpeech(final).replace(address,'').trim(), true), preferClient)
+  if (stopCommand(words) || endListening(words)) return words
+  if (!words || !directedSpeech(words, true, preferClient)) return
+  if (clientCommands(local,preferClient) && !clientCommands(words,preferClient)) return
+  for (const action of ['发送','提交','删除','支付','转账','购买','卸载','安装','授权','确认','清空','密码','验证码']) {
+    if ((words.includes(action) || local.includes(action)) &&
+        words.replace(/[\p{P}\s]/gu,'') !== local.replace(/[\p{P}\s]/gu,'')) return
+  }
+  return words
+}
+
+// The native meter reports sqrt(RMS)*2 at 30 Hz. Use the fourth strongest
+// frame so a single bump cannot establish a speech level. Keep no audio.
+export class VoiceIntent {
+  private peaks = [0,0,0,0]
+  private frames = 0
+  private reference = 0
+  private last = 0
+
+  level(value: number) {
+    this.frames++
+    if (value <= this.peaks[0]!) return
+    this.peaks[0] = value
+    this.peaks.sort((a,b)=>a-b)
+  }
+
+  reset() {
+    this.reference = this.last = this.frames = 0
+    this.peaks.fill(0)
+  }
+
+  // Admit a navigation prefix early, but never interpret it as an action.
+  // The full text and relative level are checked again at the actual pause.
+  canStream(raw: string) {
+    const body = cleanSpeech(raw).replace(address,'').replace(polite,'')
+    const recent = this.last > 0 && Date.now()-this.last < 30_000
+    if (this.peaks[0]! < Math.max(.08,recent ? this.reference * .38 : 0)) return false
+    if (question.test(body) || narration.test(body) || physical.test(body) ||
+        /不要|不用|别|不能|禁止|如果|不许|密码|验证码|支付|删除|发送|授权|转账|提交/u.test(body)) return false
+    return /^(?:在?奥德赛|打开|切换|展开|折叠|收起|收集(?=(?:左|右)侧栏|侧边栏|底部面板)|关闭|回到|返回|新建|进入|按时间|按工作区|搜索|查看|启动|点开|open\b|switch to\b|go to\b)/iu.test(body)
+  }
+
+  // Partial text belongs to the display only. Execution requires a
+  // separate final recognition and all intent and volume checks below.
+  preview(raw: string) {
+    return cleanSpeech(raw)
+  }
+
+  accept(raw: string, now = Date.now(), ignored?: (message:string)=>void, clearSpeech = false,
+    game?: (text:string)=>boolean|undefined, preferClient = false) {
+    const recent = this.last > 0 && now-this.last < 30_000
+    const text = clientTranscript(commandTranscript(cleanSpeech(raw).replace(address,'').trim(), recent), preferClient)
+    const peak = this.peaks[0]!
+    const measured = this.frames >= 4
+    this.frames = 0
+    this.peaks.fill(0)
+    if (stopCommand(text) || endListening(text)) {
+      this.reset()
+      return text
+    }
+    const gameInput = game?.(text)
+    if (gameInput===false || (!gameInput && !directedSpeech(text,recent,preferClient))) {
+      if (text) ignored?.('未识别为指令')
+      return
+    }
+    // Recognition confidence is not speaker identity. Keep the relative
+    // distance guard and never relax the level for consequential actions.
+    const soft = clearSpeech && (gameInput || /^(?:打开|访问|进入|搜索|搜一下|查询|查找|返回上一页|向[上下]|往[上下]|在.{0,32}搜索框)/u.test(text.replace(polite,'')))
+      && !/发送|提交|支付|付款|删除|安装|密码|授权|确认|然后|接着|点击|并且/u.test(text)
+    if (measured && peak < Math.max(soft ? .05 : .08,recent ? this.reference * .38 : 0)) {
+      ignored?.('声音较轻，未执行')
+      return
+    }
+    if (measured) this.reference = recent ? (this.reference+peak)/2 : peak
+    this.last = now
+    return text
+  }
+}
+
+export const endListening = (text:string) => /^(?:请)?(?:停止监听|退出监听|关闭麦克风|停止聆听|关闭语音控制|停止录音|别听了)[。！!]*$/u.test(text)

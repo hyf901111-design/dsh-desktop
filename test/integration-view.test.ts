@@ -56,7 +56,7 @@ it('renders compact text rows and all four market entries with retained workspac
     const heading = f.doc.querySelector('.workspace-app-title[data-workspace-app="plugin"]');
     expect(heading?.textContent).toBe('插件');
     expect(heading?.querySelector('i[aria-hidden="true"]')).not.toBeNull();
-    expect(f.doc.querySelector('[data-action=back]')).not.toBeNull();
+    expect(f.doc.querySelector('[data-action=back]')).toBeNull();
     expect(f.doc.querySelector('[data-action=panel]')).toBeNull();
     expect(f.doc.querySelector('[data-row-id="plugin-1"]')!.textContent).toContain('需要连接应用');
     expect(f.doc.querySelector('[data-row-id="plugin-1"] .ig-row-main img, [data-row-id="plugin-1"] .ig-row-main svg')).toBeNull();

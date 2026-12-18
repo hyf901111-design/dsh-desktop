@@ -37,7 +37,7 @@ export function mountAccountUi(
   document: Document,
   invoke: (action: string, input?: unknown) => Promise<Reply>,
   boards?: ResearchBoardsBridge,
-  options: {explore?:boolean} = {}
+  options: {explore?:boolean; command?: HTMLButtonElement} = {}
 ) {
   // Account UI also mounts in non-global Documents. Events must belong to the
   // same Window as their dispatch target, rather than the preload/host realm.
@@ -858,7 +858,9 @@ export function mountAccountUi(
       controls.className = 'srb-account-controls'
       const bellHost = document.createElement('div')
       bellHost.dataset.researchBoardBellHost = ''
-      controls.append(trigger, bellHost)
+      controls.append(trigger)
+      if (options.explore && options.command) controls.append(options.command)
+      controls.append(bellHost)
       original.before(controls)
       updateTrigger()
     }

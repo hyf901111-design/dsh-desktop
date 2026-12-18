@@ -333,8 +333,8 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
   publishMessagingAiVisibility()
  }
  const visibilitySubscription=service.subscribeState?.(publishMessagingAiVisibility)
- const openCyclops=event=>{
-  const type='odyssey-cyclops'
+ const openGame=event=>{
+  const type=event.type==='odyssey:open-sirens'?'odyssey-sirens':'odyssey-cyclops'
   if(!service.getTab?.(type))return
   const target=scope()
   service.openTab({type,meta:{sherlockPanel:'right'}},target)
@@ -383,6 +383,15 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
   event.preventDefault()
  }
  const activate=()=>service.activateTab?.('sherlock-research-conversation',scope())
+ const activateNewSession=()=>service.activateTab?.('sherlock-research-conversation',scope(),true)
+ // A command is an explicit choice too. Synthetic clicks would lose the
+ // Files selection the next time the right pane restores its state.
+ const commandTab=event=>{
+  const tab=event.target
+  if(!tab?.matches?.('[data-odyssey-resident-files-tab],[data-odyssey-resident-conversation-tab],[data-odyssey-panel-tab-id="sherlock-knowledge-library"]')||
+     !tab.closest('.t8lSSG_panel:not(.t8lSSG_panelHidden)')||!tab.dataset.odysseyPanelTabId)return
+  service.activateTab(tab.dataset.odysseyPanelTabId,scope(),true)
+ }
  const openSessionChat=({detail})=>{
   const pending=detail?.pending===true&&detail.sessionId===undefined&&scope().sessionId===undefined
   if(!pending&&(typeof detail?.sessionId!=='string'||!detail.sessionId))return
@@ -411,20 +420,18 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
   }
   if(surface==='messaging')revealNativeToggle()
  }
- const restoreFactoryHomePanel=({detail})=>{
-  if(!doc.body.dataset.workspaceSurface && typeof detail?.open==='boolean')
-   service.setPanelState?.({open:detail.open},scope())
- }
  doc.addEventListener('sherlock:app-factory-show-chat',openAppChat)
- doc.addEventListener('sherlock:app-factory-restore-home-panel',restoreFactoryHomePanel)
  doc.addEventListener('sherlock:image-factory-show-chat',openAppChat)
  doc.addEventListener('sherlock:knowledge-session-chat',openSessionChat)
  doc.addEventListener('sherlock:knowledge-preview-file',preview)
  doc.addEventListener('sherlock:knowledge-account-changed',updateCloudTabs)
  doc.addEventListener('sherlock:knowledge-cloud-file-changed',updateCloudTabs)
- doc.addEventListener('odyssey:open-cyclops',openCyclops)
+ doc.addEventListener('odyssey:open-cyclops',openGame)
+ doc.addEventListener('odyssey:open-sirens',openGame)
  doc.addEventListener('sherlock:knowledge-library-open-tab',openLibrary)
  doc.addEventListener('sherlock:knowledge-activate-chat',activate)
+ doc.addEventListener('sherlock:workspace-new-session',activateNewSession)
+ doc.addEventListener('sherlock:command-panel-tab',commandTab)
  doc.addEventListener('sherlock:messaging-show-chat',openAppChat)
  doc.addEventListener('sherlock:messaging-preview-file',messagingPreview)
  doc.addEventListener('sherlock:messaging-context-change',closeMessagingPreviews)
@@ -441,15 +448,17 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
   off()
   offFile()
   doc.removeEventListener('sherlock:app-factory-show-chat',openAppChat)
-  doc.removeEventListener('sherlock:app-factory-restore-home-panel',restoreFactoryHomePanel)
   doc.removeEventListener('sherlock:image-factory-show-chat',openAppChat)
   doc.removeEventListener('sherlock:knowledge-session-chat',openSessionChat)
   doc.removeEventListener('sherlock:knowledge-preview-file',preview)
  doc.removeEventListener('sherlock:knowledge-account-changed',updateCloudTabs)
  doc.removeEventListener('sherlock:knowledge-cloud-file-changed',updateCloudTabs)
-  doc.removeEventListener('odyssey:open-cyclops',openCyclops)
+  doc.removeEventListener('odyssey:open-cyclops',openGame)
+  doc.removeEventListener('odyssey:open-sirens',openGame)
   doc.removeEventListener('sherlock:knowledge-library-open-tab',openLibrary)
   doc.removeEventListener('sherlock:knowledge-activate-chat',activate)
+  doc.removeEventListener('sherlock:workspace-new-session',activateNewSession)
+  doc.removeEventListener('sherlock:command-panel-tab',commandTab)
   doc.removeEventListener('sherlock:messaging-show-chat',openAppChat)
   doc.removeEventListener('sherlock:messaging-preview-file',messagingPreview)
   doc.removeEventListener('sherlock:messaging-context-change',closeMessagingPreviews)
@@ -611,6 +620,8 @@ export function patchKnowledgeConversation(input) {
  ${marker}
  ctx.inject(['commandUi','inputTriggers'],scope=>{
   const references=(${installKnowledgeReferences.toString()})({sessions,chatFileReference,getInput:id=>eworkActiveInput(id,inputHub.shell(id)),getPending:()=>window[Symbol.for('sherlock:pending-conversation')],getRightDraft:id=>{
+   const resident=typeof eworkResidentChats!=='undefined'&&eworkResidentChats?.read('knowledge',id);
+   if(resident&&!resident.id)return resident.pending;
    const draft=eworkRightProjects?.getSnapshot();return draft?.sessionId===id?draft?.pending:undefined;
   }});
   scope.effect(()=>references.dispose,'Knowledge Base file references');

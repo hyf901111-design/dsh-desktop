@@ -40,6 +40,22 @@ it('switches applications in place and returns directly to the original research
     expect(apps[0]!.querySelector('textarea')!.value).toBe('应用草稿');
     host.dispose();
 });
+it('reveals the selected native tab after opening a saved note from the app welcome page', () => {
+    const w = new Window(); windows.push(w);
+    const doc = w.document as unknown as Document;
+    doc.body.innerHTML = '<main class="pI_x6G_centerCol"><div data-odyssey-page="spreadsheet"></div></main>';
+    const host = new WorkspaceSurfaceHost(doc);
+    const welcome = doc.createElement('section');
+    host.register('app-welcome', welcome);
+    host.register('notes', doc.createElement('section'));
+    host.open('app-welcome', 'note');
+    host.open('notes');
+    host.close('notes');
+    expect(host.current()).toBeUndefined();
+    expect(welcome.hidden).toBe(true);
+    expect(doc.querySelector('main')!.hasAttribute('data-workspace-surface-hidden')).toBe(false);
+    host.dispose();
+});
 it('retains the native notes view under application switches and closes it on direct Home navigation', () => {
     const w = new Window(); windows.push(w);
     const doc = w.document as unknown as Document;

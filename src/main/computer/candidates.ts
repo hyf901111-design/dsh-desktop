@@ -38,6 +38,7 @@ export function createComputerCandidates({
   }
   let child: ChildProcessWithoutNullStreams | undefined
   let owner: string | undefined, plugin: string | undefined, started = 0, calls = 0, busy = false
+  let idleDriver: NodeJS.Timeout | undefined
   let ending: Promise<void> | undefined
   let locked = false
   let linuxStopShortcut = false
@@ -49,6 +50,8 @@ export function createComputerCandidates({
   const failPending = (error: Error) => { for (const request of pending.values()) request.reject(error); pending.clear() }
   async function cancel(block = true) {
     if (owner && block) stopped.add(owner)
+    clearTimeout(idleDriver)
+    const idle = !owner
     const previous = child
     child = undefined; owner = undefined; plugin = undefined
     removeLinuxStop()
@@ -64,6 +67,7 @@ export function createComputerCandidates({
       if (windows) previous.stdin.end()
       else previous.kill('SIGTERM')
     })
+    if (idle) return closing
     ending = closing
     await closing
     if (ending === closing) ending = undefined
@@ -113,7 +117,7 @@ export function createComputerCandidates({
   powerMonitor.on('lock-screen', lock)
   powerMonitor.on('unlock-screen', unlock)
   powerMonitor.on('suspend', stop)
-  function start(sessionId: string, pluginId: string) {
+  function start(sessionId: string | undefined, pluginId: string) {
     if (!candidate || candidate.id !== pluginId) throw Error('未知桌面操作插件')
     const root = app.getAppPath()
     const node = join(root, 'node_modules', 'node', 'bin', windows ? 'node.exe' : 'node')
@@ -158,8 +162,25 @@ export function createComputerCandidates({
     }
     processChild.on('error', exited)
     processChild.on('exit', () => exited(Error('桌面驱动已退出，请重新开始本轮任务')))
+    return processChild
   }
   return {
+    // Warm the MCP connection during dictation. No lease, window lookup,
+    // pixel capture or input until a normally authorized request takes it.
+    warmCommand() {
+      if (platform !== 'darwin' || !candidate || busy || ending || child || locked) return
+      try {
+        const idle = start(undefined, candidate.id)
+        idle.stdin.write(JSON.stringify({op:'tools',id:randomUUID(),backend:candidate.backend})+'\n')
+        idleDriver = setTimeout(() => {
+          if (child === idle && !owner) void cancel(false)
+        }, 20_000)
+        idleDriver.unref()
+      } catch { /* regular startup remains available */ }
+    },
+    coolCommand() {
+      if (child && !owner) void cancel(false)
+    },
     async run(input: unknown, signal: AbortSignal) {
       const value = input as { op: string; sessionId: string; pluginId: string; name?: string; arguments?: unknown }
       if (!value || typeof value.sessionId !== 'string' || !value.sessionId || value.sessionId.length > 256) throw Error('缺少桌面操作会话')
@@ -178,6 +199,11 @@ export function createComputerCandidates({
         if (!candidate || candidate.id !== value.pluginId) throw Error('未知桌面操作插件')
         if (windows && value.op === 'call' && !windowsActive) throw Error('请先调用 tools 启动 Windows 电脑控制')
         if (!child) start(value.sessionId, value.pluginId)
+        else if (!owner) {
+          clearTimeout(idleDriver)
+          owner = value.sessionId
+          started = Date.now()
+        }
         if (++calls > 100 || Date.now() - started > 10 * 60 * 1000) { await cancel(); throw Error('桌面任务达到本轮预算，已停止') }
         const id = randomUUID()
         const combined = AbortSignal.any([signal, AbortSignal.timeout(80000)])

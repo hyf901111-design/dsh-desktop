@@ -19,6 +19,39 @@ const build = spawnSync(process.execPath, [
 ], { encoding: 'utf8' })
 assert.equal(build.status, 0, `Native voice build failed:\n${build.stdout}\n${build.stderr}`)
 const native = createRequire(import.meta.url)(binary)
+test('command audio retains soft tails, counts real silence and never decodes a truncated suffix',()=>{
+  const output = path.join(temporaryDirectory,'command-audio-test')
+  execFileSync('/usr/bin/xcrun',['clang++','-std=c++17','-x','c++','-I',path.join(root,'scripts/macos'),'-','-o',output],
+    {input:String.raw`
+      #include "command-audio.hpp"
+      #include <cassert>
+      int main() {
+        CommandAudio a;
+        a.prepare(16000);
+        auto feed = [&](float v,int blocks) {
+          float wave[320];
+          for(int i=0;i<320;i++) wave[i] = v*std::sin(i*.63);
+          while(blocks--) a.append(wave,320);
+        };
+        feed(.0001,800);
+        assert(!a.eligible());
+        feed(.002,14);
+        feed(.0001,10);
+        assert(a.eligible() && a.quiet()==.2);
+        auto clip=a.clip();
+        assert(clip.size()==39*320 && clip[15*320+1]>.001);
+        feed(.0015,6);
+        assert(a.quiet()==0);
+        feed(.0001,25);
+        assert(a.eligible() && a.quiet()==.5);
+        feed(.01,620);
+        assert(!a.eligible());
+        a.reset();
+        assert(!a.eligible() && a.quiet()==0);
+      }
+    `})
+  execFileSync(output)
+})
 let events = []
 const flush = () => new Promise((resolve) => setTimeout(resolve, 15))
 
@@ -252,3 +285,299 @@ for (const failed of [false, true]) {
     assert.equal(events.some(event => event.type === 'error'), false)
   })
 }
+
+for (const mode of ['failed', 'early', 'empty', 'released']) {
+  test('command requires a complete recognition after release: ' + mode, async () => {
+    const id = 'command-' + mode
+    native.start(id, 'zh-CN')
+    native.__testAuthorize(id)
+    native.__testResult(id, '点击', false, false)
+    if (mode !== 'early') native.stop(id)
+    native.__testResult(id, mode === 'empty' ? '' : '点击搜索按钮', true, mode === 'failed')
+    native.__testResult(id, '旧结果', true, false)
+    await flush()
+    assert.deepEqual(events.filter(event => event.type === 'final').map(event => event.text),
+      mode === 'released' ? ['点击搜索按钮'] : [])
+    assert.equal(events.some(event => event.type === 'error'), mode !== 'released')
+  })
+}
+
+test('command pauses tolerate a steady fan only after speech, never a varying signal', async () => {
+  const id = 'command-background'
+  native.start(id, 'zh-CN')
+  native.__testAuthorize(id)
+  native.__testResult(id, '点击发送后关闭豆包', false, false)
+  for (let i = 0; i < 30; i++) native.__testTick(id, 2+i/30, i/30, true, .012)
+  native.__testTick(id, 3, 0, true, .12)
+  for (let i = 1; i < 30; i++) native.__testTick(id, 3+i/30, i/30, true, i%2 ? .012 : .024)
+  for (let i = 0; i < 14; i++) native.__testTick(id, 4+i/30, i/30, true, .012)
+  await flush()
+  assert.equal(events.some(e => e.state === 'transcribing'), false)
+  native.__testTick(id, 4.55, .55, true, .012)
+  await flush()
+  assert.equal(events.filter(e => e.state === 'transcribing').length, 1)
+  assert.equal(events.some(e => e.type === 'utterance'), false)
+  native.__testResult(id, '点击发送后，关闭豆包', true, false)
+  await flush()
+  assert.deepEqual(events.filter(e => e.type === 'utterance').map(e => e.text), ['点击发送后，关闭豆包'])
+  native.cancel(id)
+})
+
+test('command endpointing waits for quiet and stable text, then accepts exactly one final', async () => {
+  const id = 'command-pause'
+  native.start(id, 'zh-CN')
+  native.__testAuthorize(id)
+  native.__testTick(id, 2, 1, true, 0)
+  native.__testResult(id, '打开', false, false)
+  native.__testTick(id, 3, .65, true, 0)
+  native.__testTick(id, 3.4, .9, true, .1)
+  native.__testResult(id, '打开网页搜索', false, false)
+  await flush()
+  assert.equal(events.some(e => e.state === 'transcribing' || e.type === 'final'), false)
+  native.__testTick(id, 5, .9, true, 0)
+  await flush()
+  assert.equal(events.filter(e => e.state === 'transcribing').length, 1)
+  assert.equal(events.some(e => e.type === 'final'), false)
+  native.__testResult(id, '打开网页搜索天气', true, false)
+  native.__testTick(id, 11, 11, false, 0)
+  native.__testTick(id, 46, 46, false, 0)
+  native.__testResult(id, '继续输入上海', false, false)
+  native.__testTick(id, 3, .39, true, 0)
+  await flush()
+  assert.equal(events.filter(e => e.state === 'transcribing').length, 1)
+  native.__testTick(id, 3.2, .51, true, 0)
+  await flush()
+  assert.equal(events.filter(e => e.state === 'transcribing').length, 2)
+  assert.equal(events.filter(e => e.type === 'utterance').length, 1)
+  native.__testResult(id, '继续输入上海', true, false)
+  await flush()
+  assert.deepEqual(events.filter(e => e.type === 'utterance').map(e => e.text), ['打开网页搜索天气','继续输入上海'])
+  assert.equal(events.at(-1).state,'listening')
+  assert.equal(events.some(e => e.type === 'final' || e.type === 'error'),false)
+  native.cancel(id)
+})
+
+test('a failed automatic segment cannot send a partial and leaves the next segment live', async () => {
+  const id = 'command-recover'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  native.__testResult(id,'点击发送',false,false)
+  native.__testTick(id,2,1,true,0)
+  native.__testResult(id,'',true,false)
+  native.__testResult(id,'搜索南京',false,false)
+  native.__testTick(id,2,1,true,0)
+  native.__testResult(id,'搜索南京',true,false)
+  await flush()
+  assert.equal(events.filter(e=>e.type==='input-incomplete').length,1)
+  assert.deepEqual(events.filter(e=>e.type==='utterance').map(e=>e.text),['搜索南京'])
+  assert.equal(events.at(-1).state,'listening')
+  for (let i=0;i<2;i++) {
+    native.__testResult(id,'打开菜单',false,false)
+    native.__testTick(id,2,1,true,0)
+    native.__testResult(id,'打开菜单',false,true)
+  }
+  await flush()
+  assert.equal(events.filter(e=>e.type==='utterance').length,1)
+  assert.equal(events.at(-1).type,'error')
+})
+
+test('only a missing microphone callback warns, and recovery drops the old partial', async () => {
+  const id = 'command-stall'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  native.__testTick(id, 3, 3, false, 0)
+  native.__testResult(id, '点击发送', false, false)
+  native.__testTick(id, 4, 1, true, -1)
+  native.__testTick(id, 5.1, 2.1, true, -1)
+  native.__testTick(id, 6, 3, true, -1)
+  native.__testResult(id, '点击发送', true, false)
+  native.__testTick(id, 6.1, 3.1, false, 0)
+  native.__testTick(id, 7, 4, false, 0)
+  await flush()
+  assert.deepEqual(events.filter(e=>e.type.startsWith('input-')).map(e=>e.type),['input-stalled','input-restored'])
+  assert.equal(events.some(e=>e.type==='error'||e.type==='utterance'||e.state==='transcribing'),false)
+  native.__testResult(id,'搜索杭州',false,false)
+  native.__testTick(id, 2, 1, true, 0)
+  native.__testResult(id,'搜索杭州',true,false)
+  await flush()
+  assert.deepEqual(events.filter(e=>e.type==='utterance').map(e=>e.text),['搜索杭州'])
+  native.cancel(id)
+})
+
+test('speech conditioning preserves the raw meter, silence, strong signals and stereo input',()=>{
+  for (const rate of [44100,48000]) {
+    assert.deepEqual(native.__testSpeechBuffer(rate,0,1),[0,0,0])
+    for (const [rms,channels] of [[.1,1],[.009,1],[.004,2]]) {
+      assert.deepEqual(native.__testSpeechBuffer(rate,rms,channels),Array(3).fill(Math.fround(rms)))
+    }
+    const [raw,attack,steady]=native.__testSpeechBuffer(rate,.004,1)
+    assert.equal(raw,Math.fround(.004))
+    assert.ok(steady>raw && attack>steady && attack<.025)
+  }
+})
+
+test('soft syllables hold the phrase across empty meter ticks', async () => {
+  const id = 'command-tail'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  native.__testResult(id,'搜索北京',false,false)
+  native.__testTick(id,2,.52,true,.007)
+  native.__testTick(id,2.06,.58,true,0)
+  await flush()
+  assert.equal(events.some(e=>e.state==='transcribing'),false)
+  native.__testTick(id,2.5,1.02,true,0)
+  await flush()
+  assert.equal(events.at(-1).state,'transcribing')
+  native.cancel(id)
+})
+
+test('an ordinal or unfinished verb can continue across a short pause', async () => {
+  const id = 'command-ordinal'
+  native.start(id, 'zh-CN')
+  native.__testAuthorize(id)
+  for (const [i,words] of ['在搜索框','在搜索框里','点开','点开第','点开第二'].entries()) {
+    native.__testResult(id, words, false, false)
+    native.__testTick(id, 2+i, .64, true, 0)
+  }
+  await flush()
+  assert.equal(events.some(e=>e.state==='transcribing'),false)
+  native.__testResult(id, '点开第二条结果', false, false)
+  native.__testTick(id, 7, .52, true, 0)
+  native.__testResult(id, '点开第二条结果', true, false)
+  await flush()
+  assert.deepEqual(events.filter(e=>e.type==='utterance').map(e=>e.text), ['点开第二条结果'])
+  native.cancel(id)
+})
+
+test('only a hosted command emits bounded mono 16k frames, never silence or an overlong suffix', async () => {
+  const phrase = '打开研究看板'
+  for (const [id,rate,seconds,audible,expected] of [
+    ['command-local',48000,1,true,false], ['command-cloud-silent',44100,1,false,false],
+    ['command-cloud-long',48000,14,true,false], ['command-cloud-44',44100,1,true,true],
+    ['command-cloud-16',16000,1,true,true], ['command-cloud-48',48000,1,true,true]
+  ]) {
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    const samples = Float32Array.from({length:rate*seconds}, (_,i) => audible ? .2*Math.sin(i*2*Math.PI*880/rate) : 0)
+    native.__testCommandAudio(rate,Buffer.from(samples.buffer))
+    native.__testResult(id,phrase,false,false)
+    native.__testTick(id,2,.55,true,0)
+    native.__testResult(id,phrase,true,false)
+    await flush()
+    const segment = events.find(e=>e.requestId===id && e.type==='utterance')
+    assert.ok(segment,id)
+    const frames = events.filter(e=>e.requestId===id && (e.type==='command-frame' || e.type==='command-end'))
+    assert.equal(frames.length>0,expected,id)
+    if (expected) {
+      const pcm = Buffer.concat(frames.map(e=>e.commandPcm ?? Buffer.alloc(0)))
+      assert.equal(frames.at(-1).type,'command-end')
+      assert.ok(Math.abs(pcm.length-32000)<200)
+      assert.ok(pcm.readInt16LE(3000)!==0 || pcm.readInt16LE(3002)!==0)
+    }
+    assert.equal(events.some(e=>!['command-frame','command-end'].includes(e.type) && e.commandPcm),false)
+    native.cancel(id)
+  }
+})
+
+test('delivers consecutive audio during speech and resets at a negation without flushing it', async()=>{
+  const id='command-cloud-stream'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  const frame=Buffer.from(Float32Array.from({length:4800},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000)).buffer)
+  for(let i=0;i<10;i++) {
+    native.__testCommandAudio(48000,frame)
+    native.__testTick(id,.1*(i+1),0,true,.2)
+  }
+  await flush()
+  const chunks=events.filter(e=>e.type==='command-frame')
+  assert.ok(chunks.length>=9)
+  assert.equal(events.some(e=>e.type==='utterance' || e.type==='command-end'),false)
+  native.__testCommandAudio(48000,frame.subarray(0,frame.length/2))
+  native.__testResult(id,'打开笔记',false,false)
+  native.__testTick(id,1.7,.55,true,0)
+  native.__testResult(id,'打开笔记',true,false)
+  await flush()
+  const pcm=Buffer.concat(events.filter(e=>e.commandPcm).map(e=>e.commandPcm))
+  assert.ok(Math.abs(pcm.length-33600)<100,events.map(e=>e.commandPcm?.length).join(","))
+  assert.equal(events.filter(e=>e.type==='command-end').length,1)
+  assert.ok(events.findIndex(e=>e.type==='command-end') < events.findIndex(e=>e.type==='utterance'))
+  native.__testCommandAudio(48000,frame)
+  native.__testResult(id,'不要打开表格',false,false)
+  native.__testTick(id,3,.55,true,0)
+  native.__testResult(id,'不要打开表格',true,false)
+  await flush()
+  assert.equal(events.filter(e=>e.type==='command-end').length,1)
+  assert.equal(events.filter(e=>e.type==='command-reset').length,1)
+  native.cancel(id)
+})
+
+test('separates rapid pane commands on a sampled pause without splitting unfinished speech', async()=>{
+  const id='command-cloud-navigation'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  const tone=Float32Array.from({length:9600},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000))
+  const silence=ms=>native.__testCommandAudio(48000,Buffer.alloc(48*ms*4))
+  const phrases=['折叠底部面板','打开会话搜索','关闭会话搜索','展开底部面板','回到工作首页']
+  const partials=['折叠底部面板面','打开会话搜索','关闭会话搜索','展开底部面','回到工作首页']
+  for(const [i,words] of phrases.entries()) {
+    native.__testCommandAudio(48000,Buffer.from(tone.buffer))
+    native.__testResult(id,words.slice(0,2),false,false)
+    silence(280)
+    native.__testTick(id,1,.28,true,0)
+    native.__testResult(id,partials[i],false,false)
+    // A timer tick without new samples must not manufacture silence.
+    native.__testTick(id,1.05,.33,true,0)
+    await flush()
+    assert.equal(events.filter(e=>e.type==='command-end').length,i)
+    silence(100)
+    native.__testTick(id,1.1,.38,true,0)
+    await flush()
+    assert.equal(events.filter(e=>e.type==='command-end').length,i+1)
+    assert.equal(events.filter(e=>e.type==='utterance').length,i)
+    native.__testResult(id,words,true,false)
+  }
+  await flush()
+  assert.deepEqual(events.filter(e=>e.type==='utterance').map(e=>e.text),phrases)
+  native.cancel(id)
+})
+
+test('an Odyssey command can pause before the pane name, and a dropped negation blocks it', async () => {
+  const id = 'command-odyssey'
+  native.start(id, 'zh-CN')
+  native.__testAuthorize(id)
+  for (const [i,words] of ['在奥德赛里','在奥德赛里打开研究看板然后','在奥德赛里打开研究看板然后展开'].entries()) {
+    native.__testResult(id, words, false, false)
+    native.__testTick(id, 2+i, .62, true, 0)
+  }
+  await flush()
+  assert.equal(events.some(e=>e.state==='transcribing'),false)
+  const phrase = '在奥德赛里打开研究看板然后展开底部面板'
+  native.__testResult(id, phrase, false, false)
+  native.__testTick(id, 6, .55, true, 0)
+  native.__testResult(id, phrase, true, false)
+  await flush()
+  native.__testResult(id, '别收起底部面板', false, false)
+  native.__testTick(id, 8, .55, true, 0)
+  native.__testResult(id, '收起底部面板', true, false)
+  await flush()
+  assert.deepEqual(events.filter(e=>e.type==='utterance').map(e=>e.text), [phrase])
+  assert.ok(events.some(e=>e.type==='input-incomplete'))
+  native.cancel(id)
+})
+
+test('a silent terminal request can recover without submitting or looping on errors', async () => {
+  const id = 'command-idle'
+  native.start(id, 'zh-CN')
+  native.__testAuthorize(id)
+  native.__testResult(id, '', true, false)
+  native.__testResult(id, '打开网页', false, false)
+  native.__testTick(id, 2, 1, true, 0)
+  native.__testResult(id, '打开网页', true, false)
+  native.__testResult(id, '', false, true)
+  await flush()
+  assert.deepEqual(events.filter(e => e.type === 'utterance').map(e => e.text), ['打开网页'])
+  assert.equal(events.some(e => e.type === 'error'), false)
+  native.__testResult(id, '', false, true)
+  await flush()
+  assert.equal(events.at(-1).type, 'error')
+})

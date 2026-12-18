@@ -12,11 +12,15 @@ const activityLocaleHelpers=execFileSync(process.execPath,['--input-type=module'
 // The export menu lives outside the plugin apply closure. Composer helpers must
 // remain nested here, exactly as in the shipped conversation module.
 const nativeSource = `
-function ConversationSessionHeader({sessionId, blank, composerPhase, active}) {
+function ConversationSessionHeader({sessionId, composerPhase, active}) {
+ const useSession = select => select({blank:true})
+ const blank = useSession((s) => s.blank);
+ const explicitSessionTitle = '项目名称'
  const selectView = () => {};
  const homeHeader = blank && composerPhase === "blank" && active?.id === "chat";
  return react.createElement('header',{"data-srb-session-header":"", children:[react.createElement('nav',{key:'tabs'},'Chat Research Notes Trajectory'),react.createElement('div',{key:'utilities',children: renderSlot("conversation.session.header.utilities", {})})]});
 }
+function ConversationSession() {}
 function boot(){
  ${notesComposerSource.slice(0,notesComposerSource.indexOf('const eworkNotesInputs'))}
  registerResearchCanvasView(slots, t, researchWorkspaces, researchOfficePreview);
@@ -29,6 +33,7 @@ it.each(['zh','en'])('renders the complete notes header in %s without relying on
  let markup=''
  expect(()=>{markup=renderToStaticMarkup(React.createElement(Header,{sessionId:'note',blank:true,composerPhase:'blank',active:{id:'notes'}}))}).not.toThrow()
  expect(markup).toContain('Chat Research Notes Trajectory')
+ expect(markup).toContain('data-workspace-owner-title="项目名称"')
  expect(markup).toContain(locale==='en'?'More note actions':'更多笔记操作')
  expect(markup).toContain('aria-haspopup="menu"')
 })

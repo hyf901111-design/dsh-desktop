@@ -8,10 +8,10 @@ const options = { stdio: 'inherit' }
 execFileSync(process.execPath, ['scripts/verify-target.mjs', 'linux', arch], options)
 
 const uosSysroot = process.env.EWORK_LINUX_VOICE_UOS_SYSROOT
-if (arch === 'x64' && uosSysroot) {
+if (arch === 'arm64' || uosSysroot) {
   const distfiles = process.env.EWORK_LINUX_BUBBLEWRAP_DISTFILES
   execFileSync('/bin/sh', [
-    'scripts/linux/bubblewrap/build.sh', uosSysroot, 'build/native/linux-bubblewrap',
+    'scripts/linux/bubblewrap/build.sh', arch === 'arm64' ? 'arm64' : uosSysroot, 'build/native/linux-bubblewrap',
     ...(distfiles ? [distfiles] : [])
   ], options)
 }

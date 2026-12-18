@@ -1,6 +1,7 @@
 import { Window } from 'happy-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ScheduledTaskView } from '../src/preload/scheduled/view'
+import { mountNavigationShortcuts } from '../src/preload/navigation-shortcuts'
 import { mountUiLocalization } from '../src/preload/ui-localization'
 const windows: Window[] = []
 it('shows and edits interval reminders without replacing the structured rule with a workspace task',async()=>{
@@ -483,7 +484,9 @@ it('shares one More menu and preserves the scheduled draft through the integrati
   const host = new WorkspaceSurfaceHost(doc)
   const integrations = new IntegrationView(doc,{request:async()=>({type:'snapshot',snapshot:{revision:0,rows:[]}})},host);integrations.mount()
   const scheduled = new ScheduledTaskView(doc,{list:async()=>[],workspaces:async()=>[],save:vi.fn(),action:vi.fn()},host);scheduled.mount()
-  await scheduled.open();doc.querySelector<HTMLButtonElement>('.st-new')!.click()
+  await scheduled.open()
+  expect(doc.querySelector('.st-back')).toBeNull()
+  doc.querySelector<HTMLButtonElement>('.st-new')!.click()
   const prompt=doc.querySelector<HTMLTextAreaElement>('.st-prompt')!;prompt.value='定时任务未提交草稿';prompt.dispatchEvent(new w.Event('input',{bubbles:true}) as unknown as Event)
   doc.querySelector<HTMLButtonElement>('.st-more')!.click()
   expect(doc.querySelectorAll('.st-more')).toHaveLength(1)
@@ -497,6 +500,8 @@ it('shares one More menu and preserves the scheduled draft through the integrati
   plugin!.click();await Promise.resolve();await Promise.resolve()
   expect(doc.querySelector<HTMLElement>('.st-root')!.hidden).toBe(true)
   expect(doc.body.hasAttribute('data-scheduled-page')).toBe(false)
+  expect(doc.querySelector('.ig-root [data-action=back]')).toBeNull()
+  doc.querySelector<HTMLButtonElement>('.ig-root [data-action=market]')!.click()
   const taskBack=doc.querySelector<HTMLButtonElement>('.st-back')!, pluginBack=doc.querySelector<HTMLButtonElement>('.ig-root [data-action=back]')!
   expect(taskBack.classList.contains('workspace-back-button')).toBe(true)
   expect(pluginBack.innerHTML).toBe(taskBack.innerHTML)
@@ -508,9 +513,18 @@ it('shares one More menu and preserves the scheduled draft through the integrati
   expect(taskBack.nextElementSibling?.getAttribute('data-workspace-app')).toBe('scheduled')
   expect(taskBack.getAttribute('aria-label')).toBe('返回上一页')
   pluginBack.click()
+  expect(doc.querySelector('.ig-root [data-action=back]')).toBeNull()
+  expect(host.current()?.surface).toBe('integrations')
+  host.back()
   expect(doc.querySelector<HTMLElement>('.st-root')!.hidden).toBe(false)
   expect(doc.querySelector<HTMLTextAreaElement>('.st-prompt')!.value).toBe('定时任务未提交草稿')
-  expect(doc.body.dataset.scheduledPage).toBe('true')
+  expect(doc.body.dataset.scheduledComponent).toBe('true')
+  expect(doc.body.dataset.scheduledPage).toBeUndefined()
+  taskBack.click()
+  expect(host.current()?.surface).toBe('scheduled')
+  expect(doc.querySelector('.st-back')).toBeNull()
+  expect(doc.body.dataset.scheduledComponent).toBe('false')
+  expect(doc.querySelector<HTMLTextAreaElement>('.st-prompt')!.value).toBe('定时任务未提交草稿')
   scheduled.close();integrations.dispose();host.dispose()
 })
 
@@ -602,6 +616,25 @@ it('puts the real new-note action first in the existing More menu and closes it 
  finish();await Promise.resolve();await Promise.resolve()
 })
 
+it('routes More through the same launch as pinned apps before creating the next conversation', async () => {
+  const { WorkspaceSurfaceHost } = await import('../src/preload/workspace-surface-host')
+  const w = new Window(); windows.push(w)
+  vi.stubGlobal('MutationObserver', w.MutationObserver); vi.stubGlobal('CustomEvent', w.CustomEvent)
+  const doc = w.document as unknown as Document
+  doc.body.innerHTML = '<aside data-dsh-sidebar-root><div class="hHd-Xa_newSessionGroup"></div></aside>'
+  const openWorkspaceApp = vi.fn()
+  const view = new ScheduledTaskView(doc, { list: async () => [], workspaces: async () => [], save: vi.fn(), action: vi.fn() },
+    new WorkspaceSurfaceHost(doc), undefined, { newNote: vi.fn(), pinnedApps: () => [], openWorkspaceApp })
+  view.mount()
+  for (const app of ['image-factory', 'knowledge', 'browser']) {
+    doc.querySelector<HTMLButtonElement>('.st-more')!.click()
+    doc.querySelector<HTMLButtonElement>('[data-st-menu-app="' + app + '"]')!.click()
+    expect(openWorkspaceApp).toHaveBeenCalledExactlyOnceWith(app)
+    expect(doc.querySelector('[data-st-menu-app]')).toBeNull()
+    openWorkspaceApp.mockClear()
+  }
+})
+
 it('offers pin actions in both sidebar modes and removes visible apps from More', async () => {
   const w = new Window(); windows.push(w)
   vi.stubGlobal('MutationObserver', w.MutationObserver); vi.stubGlobal('CustomEvent', w.CustomEvent)
@@ -614,7 +647,8 @@ it('offers pin actions in both sidebar modes and removes visible apps from More'
   view.mount()
   const more = doc.querySelector<HTMLButtonElement>('.st-more')!
   more.click()
-  for (const [app, label] of [['new-chat', '对话'], ['research', '研究'], ['spreadsheet', '表格']]) {
+  expect(doc.querySelector('[data-st-menu-pin="new-workspace"]')).toBeNull()
+  for (const [app, label] of [['research', '研究'], ['spreadsheet', '表格']]) {
     expect(doc.querySelector('[data-st-menu-pin=' + app + ']')?.previousElementSibling?.textContent).toBe(label)
   }
   const pin = doc.querySelector<HTMLButtonElement>('[data-st-menu-pin=note]')!
@@ -649,4 +683,77 @@ it('offers pin actions in both sidebar modes and removes visible apps from More'
   expect(doc.querySelector('[data-st-menu-pin=new-chat]')).toBeNull()
   expect(doc.querySelector('.st-menu')?.textContent).not.toContain('主页')
   view.close()
+})
+
+it.each(['menu-first','rail-first'])('settles More and creation controls across sidebar changes (%s)', async order => {
+  const w = new Window()
+  windows.push(w)
+  vi.stubGlobal('MutationObserver', w.MutationObserver)
+  vi.stubGlobal('CustomEvent', w.CustomEvent)
+  const doc = w.document as unknown as Document
+  doc.body.innerHTML = `<aside data-dsh-sidebar-root data-dsh-sidebar-wide="true">
+    <header><button data-sidebar-session-search></button></header>
+    <div class="hHd-Xa_newSessionGroup"><button data-sidebar-home></button></div>
+    <button data-sidebar-add-workspace></button>
+  </aside><main class="pI_x6G_centerCol"><div class="wSkVaW_root" data-odyssey-page="home"></div></main>`
+  const group = doc.querySelector<HTMLElement>('.hHd-Xa_newSessionGroup')!
+  const sidebar = doc.querySelector('aside')!
+  const view = new ScheduledTaskView(doc, {list:async()=>[],workspaces:async()=>[],save:vi.fn(),action:vi.fn()},
+    undefined, undefined, {newNote:vi.fn(),newPresentation:vi.fn(),pinnedApps:()=>['browser','presentation'],visibleApps:()=>['browser']})
+  // Cap moves even on regression, so conflicting observers can't starve the test runner.
+  const append = group.append.bind(group)
+  let moves = 0
+  vi.spyOn(group, 'append').mockImplementation((...children) => {
+    if (++moves <= 12) append(...children)
+  })
+  if (order === 'menu-first') view.mount()
+  const nav = mountNavigationShortcuts(doc, {read:()=>({side:['browser']}),save:()=>true,open:vi.fn()})
+  try {
+    if (order === 'rail-first') view.mount()
+    const menu = () => {
+      group.querySelector<HTMLButtonElement>('.st-more')!.click()
+      return [...doc.querySelectorAll<HTMLButtonElement>('.st-menu [role=menuitem]')]
+    }
+    const add = vi.fn(), chat = vi.fn()
+    sidebar.querySelector('[data-sidebar-add-workspace]')!.addEventListener('click', add)
+    sidebar.addEventListener('sherlock:sidebar-new-chat', chat)
+    const homeItems = menu()
+    expect(homeItems.some(item => item.hasAttribute('aria-current'))).toBe(false)
+    expect(homeItems.some(item => item.textContent === '新建工作区')).toBe(false)
+    homeItems.find(item => item.textContent === '新建对话')!.click()
+    expect(chat).toHaveBeenCalledTimes(1)
+    // A pinned presentation can still be in More when the rail is too narrow.
+    doc.querySelector<HTMLElement>('.wSkVaW_root')!.dataset.odysseyPage = 'presentation'
+    await vi.waitFor(() => expect(doc.documentElement.dataset.sidebarFilter).toBe('presentation'))
+    const selected = menu().filter(item => item.getAttribute('aria-current') === 'page')
+    expect(selected.map(item => item.textContent)).toEqual(['演示'])
+    expect(doc.activeElement).toBe(selected[0])
+    group.querySelector<HTMLButtonElement>('.st-more')!.click()
+    for (const surface of ['messaging','scheduled','integrations','image-factory','browser']) {
+      doc.body.dataset.workspaceSurface = surface
+      await vi.waitFor(() => expect(doc.documentElement.dataset.sidebarFilter).toBe(surface === 'integrations' ? 'plugin' : surface))
+      const items = menu()
+      expect(items.filter(item => item.hasAttribute('aria-current')).map(item => item.textContent))
+        .toEqual(surface === 'scheduled' ? ['定时任务'] : [])
+      expect(items.some(item => item.textContent === '新建对话')).toBe(false)
+      expect(items.some(item => item.textContent === '新建工作区')).toBe(false)
+      group.querySelector<HTMLButtonElement>('.st-more')!.click()
+      sidebar.querySelector<HTMLButtonElement>('[data-sidebar-add-workspace]')!.click()
+      expect(doc.body.dataset.workspaceSurface).toBe(surface)
+    }
+    expect(add).toHaveBeenCalledTimes(5)
+    expect(chat).toHaveBeenCalledTimes(1)
+    for (const wide of [false, true, false]) {
+      sidebar.dataset.dshSidebarWide = String(wide)
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(moves).toBeLessThan(12)
+      const more = group.querySelector('.st-more-zone')!
+      expect(more.previousElementSibling?.hasAttribute('data-navigation-rail')).toBe(true)
+      const actions = doc.querySelector('[data-sidebar-creation]')!
+      if (wide) expect(actions).toBeNull()
+      else expect(more.nextElementSibling === actions).toBe(true)
+    }
+    expect(doc.querySelectorAll('.st-more-zone')).toHaveLength(1)
+    expect(doc.querySelectorAll('[data-sidebar-creation]')).toHaveLength(1)
+  } finally { nav.dispose(); await w.happyDOM.close() }
 })

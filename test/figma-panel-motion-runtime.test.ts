@@ -23,6 +23,7 @@ const { createRoot } = requireModule('react-dom/client') as {
 async function mountStatefulSidebar(desktop = false, noSession = false) {
   const source = await readFile(new URL('../build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js', import.meta.url), 'utf8')
   const patched = patchBetterSidebarClient(source)
+  expect(patchBetterSidebarClient(patched)).toBe(patched)
   const browserWindow = new Window({ url: 'https://sherlock.local/' })
   Object.defineProperty(browserWindow, 'innerWidth', { configurable: true, writable: true, value: 1380 })
   Object.defineProperty(browserWindow, 'innerHeight', { configurable: true, value: 900 })
@@ -310,6 +311,50 @@ describe('Figma panel production lifecycle', () => {
     } finally { await mounted.restore() }
   })
 
+  it('keeps the right panel new-tab menu without adding a second plus next to Work', async () => {
+    const mounted = await mountStatefulSidebar(true)
+    const { browserWindow, host, store, service } = mounted
+    const doc = browserWindow.document
+    const chatId = 'sherlock-research-conversation'
+    const pane = '#odyssey-right-workspace-panel '
+    const create = () => host.querySelector(pane + '[data-odyssey-new-app-session]')
+    const changeMode = (mode: string) => act(async () => {
+      doc.body.dataset.eworkResidentChatMode = mode
+      doc.dispatchEvent(new browserWindow.Event('sherlock:resident-chat-change'))
+    })
+    const starts: string[] = []
+    doc.addEventListener('sherlock:resident-new-chat', () => starts.push(doc.body.dataset.eworkResidentChatMode!))
+    try {
+      const placement = { subscribe: () => () => {}, getSnapshot: () => ({ binding: { active: true } }) }
+      service.registerTab({ id: chatId, title: '工作', component: () => null, conversationPlacement: () => placement })
+      await act(async () => store.reduce((state: any) => ({
+        ...state, panelOpen: true, activePane: state.splits.id,
+        splits: { ...state.splits, active: chatId, tabs: [
+          { id: chatId, type: chatId, title: '工作', meta: { sherlockPinned: true } },
+          { id: 'files', type: 'editor', title: '文件' }
+        ] }
+      })))
+      expect(create()).toBeNull()
+      const modes = ['browser','research','notes','presentation','spreadsheet','image-factory','knowledge',
+        'messaging','app-factory','scheduled','integrations']
+      for (const mode of modes) {
+        await changeMode(mode)
+        await act(async () => service.activateTab('files', { sessionId: 'motion-session' }, true))
+        expect(host.querySelector(pane + '[aria-selected=true]')?.getAttribute('data-odyssey-panel-tab-id')).toBe('files')
+        expect(store.getSnapshot().state.rightFilesSelectedByUser).toBe(true)
+        expect(create()).toBeNull()
+        expect(host.querySelectorAll(pane + '.t8lSSG_tabBarPlus')).toHaveLength(1)
+      }
+      expect(starts).toEqual([])
+      doc.body.dataset.workspaceSurface = 'app-welcome'
+      await changeMode('research')
+      expect(create()).toBeNull()
+      delete doc.body.dataset.workspaceSurface
+      await changeMode('chat')
+      expect(create()).toBeNull()
+    } finally { await mounted.restore() }
+  })
+
   it('defaults old research sessions to Chat and remembers a trusted Files choice per session', async () => {
     const mounted = await mountStatefulSidebar(true)
     const { browserWindow, host, store, service, selectSession } = mounted
@@ -436,6 +481,9 @@ describe('Figma panel production lifecycle', () => {
       const style=(element:Element)=>doc.defaultView!.getComputedStyle(element)
       expect(nativeHost.querySelector('[data-workspace-panel=integrations]')).not.toBeNull()
       expect(doc.querySelectorAll('[data-odyssey-panel-entry=right]')).toHaveLength(1)
+      expect(nativeButton.getAttribute('aria-expanded')).toBe('true')
+      expect(nativeButton.getAttribute('aria-label')).toBe('收起右侧屏')
+      await click('[data-odyssey-panel-entry=right]')
       expect(nativeButton.getAttribute('aria-expanded')).toBe('false')
       expect(nativeButton.getAttribute('aria-label')).toBe('展开右侧屏')
       expect(style(nativeCluster).visibility).toBe('visible')
@@ -447,7 +495,7 @@ describe('Figma panel production lifecycle', () => {
       expect(workspace.isRightPaneExpanded()).toBe(true)
       expect(doc.activeElement).toBe(nativeButton)
       expect(style(nativeCluster).visibility).toBe('visible')
-      expect(style(nativeCluster).top).toBe('24px')
+      expect(style(nativeCluster).top).toBe('18px')
       expect(style(nativeButton).width).toBe('28px')
       expect(style(doc.querySelector('.workspace-back-button')!).display).not.toBe('none')
       await click('[data-odyssey-panel-entry=right]')
@@ -478,34 +526,57 @@ describe('Figma panel production lifecycle', () => {
       expect(store.getSnapshot().state).toEqual(before)
     } finally {await mounted.restore()}
   })
-  it('opens and closes the integrations pane without creating a conversation when no session exists', async () => {
+  it.each(['integrations','scheduled'])('opens and closes the %s pane without creating a conversation when no session exists', async surface => {
     const mounted=await mountStatefulSidebar(true,true)
     try {
       const {browserWindow,host,store}=mounted
-      await act(async()=>{browserWindow.dispatchEvent(new browserWindow.CustomEvent('sherlock:workspace-surface-change',{detail:{surface:'integrations',active:true}}))})
-      await act(async()=>{browserWindow.dispatchEvent(new browserWindow.CustomEvent('sherlock:workspace-panel',{detail:{surface:'integrations',open:true}}))})
+      const before=structuredClone(store.getSnapshot().state)
+      await act(async()=>{browserWindow.dispatchEvent(new browserWindow.CustomEvent('sherlock:workspace-surface-change',{detail:{surface,active:true}}))})
+      expect(host.querySelector('[data-workspace-panel]')?.getAttribute('data-workspace-panel')).toBe(surface)
+      if (surface === 'scheduled') {
+        browserWindow.document.body.dataset.scheduledComponent = 'true'
+        await act(async () => {
+          browserWindow.dispatchEvent(new browserWindow.CustomEvent('sherlock:scheduled-panel', {detail:{active:true,open:true,component:true}}))
+        })
+      }
+      const bottom = host.querySelector('[data-odyssey-panel-entry=bottom]') as unknown as HTMLButtonElement
+      expect(bottom?.getAttribute('aria-expanded')).toBe('true')
+      await act(async () => { bottom.click() })
+      expect(host.querySelector('#odyssey-bottom-workspace-panel')?.getAttribute('aria-hidden')).toBe('true')
+      expect(browserWindow.document.documentElement.style.getPropertyValue('--dsh-sidebar-height')).toBe('0px')
+      await act(async () => { bottom.click() })
+      expect(host.querySelector('#odyssey-bottom-workspace-panel')?.getAttribute('aria-hidden')).toBe('false')
+      if (surface === 'scheduled') {
+        await act(async () => {
+          browserWindow.dispatchEvent(new browserWindow.CustomEvent('sherlock:scheduled-panel', {detail:{active:false,open:false}}))
+        })
+      }
+      await act(async()=>{browserWindow.dispatchEvent(new browserWindow.CustomEvent('sherlock:workspace-panel',{detail:{surface,open:true}}))})
       expect(host.querySelector('[data-dsh-panel-host]')!.getAttribute('data-odyssey-panel-right')).toBe('open')
       expect(store.getSnapshot().sessionId).toBeUndefined()
-      expect(store.getSnapshot().state).toBeUndefined()
+      expect(store.getSnapshot().state).toEqual(before)
       await act(async()=>{browserWindow.dispatchEvent(new browserWindow.CustomEvent('sherlock:workspace-surface-change',{detail:{active:false}}))})
-      expect(host.querySelector('#odyssey-right-workspace-panel')).toBeNull()
+      expect(host.querySelector('[data-workspace-panel]')).toBeNull()
+      expect(store.getSnapshot().state).toEqual(before)
     } finally {await mounted.restore()}
   })
   it('opens the global shell without creating or selecting a session', async () => {
     const mounted = await mountStatefulSidebar(true, true)
     try {
       const {browserWindow, host, store} = mounted
+      const before=structuredClone(store.getSnapshot().state)
       await act(async () => {
         browserWindow.dispatchEvent(new browserWindow.CustomEvent('sherlock:scheduled-panel', {detail:{active:true,open:true}}))
       })
       expect(host.querySelector('#odyssey-right-workspace-panel')).not.toBeNull()
       expect(host.querySelector('[data-scheduled-panel-slot]')!.hasAttribute('hidden')).toBe(false)
       expect(store.getSnapshot().sessionId).toBeUndefined()
-      expect(store.getSnapshot().state).toBeUndefined()
+      expect(store.getSnapshot().state).toEqual(before)
       await act(async () => {
         browserWindow.dispatchEvent(new browserWindow.CustomEvent('sherlock:scheduled-panel', {detail:{active:false,open:false}}))
       })
-      expect(host.querySelector('#odyssey-right-workspace-panel')).toBeNull()
+      expect(host.querySelector('[data-scheduled-panel]')).toBeNull()
+      expect(store.getSnapshot().state).toEqual(before)
     } finally { await mounted.restore() }
   })
   it('hosts global task detail in the native shell and restores workspace panel state', async () => {

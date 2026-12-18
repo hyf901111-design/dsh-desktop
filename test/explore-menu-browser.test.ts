@@ -74,10 +74,10 @@ it.each(['快速开始', '管理用量'])('dismisses Explore from visible backdr
     {area:'bottom',x:viewport.left+viewport.width/2,y:viewport.bottom+24},
    ]
    if (node.querySelector('.odyssey-explore-quota-card')) {
-    const card = box('.odyssey-explore-quota-card')
+    const card = box('.odyssey-explore-quota-card'), game = box('.odyssey-quota-game')
     points.push(
      {area:'above usage card',x:card.left+card.width/2,y:(viewport.top+card.top)/2},
-     {area:'beside usage card',x:(viewport.left+card.left)/2,y:card.top+card.height/2},
+     {area:'between the game and usage cards',x:(game.right+card.left)/2,y:card.top+card.height/2},
      {area:'below usage card',x:card.left+card.width/2,y:(card.bottom+viewport.bottom)/2},
     )
    } else {
@@ -725,7 +725,7 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
   const selectApps=async()=>{await open(page);await page.getByRole('tab',{name:'应用程序',exact:true}).click()}
   try {
     await selectApps()
-    const builtins=['messaging','browser','knowledge','image-factory','plugin','scheduled','research','note','spreadsheet','presentation','odyssey-cyclops']
+    const builtins=['messaging','browser','knowledge','image-factory','plugin','scheduled','research','note','spreadsheet','presentation','odyssey-cyclops','odyssey-sirens']
     const ids=()=>tiles.evaluateAll((items:HTMLElement[])=>items.map(item=>item.dataset.exploreApp))
     const messaging=panel.getByRole('button',{name:'聊天',exact:true})
     await uiExpect(messaging).toBeVisible({timeout:1500})
@@ -737,6 +737,9 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
     await uiExpect(game).toBeVisible()
     await game.click()
     await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe('odyssey-cyclops')
+    await selectApps()
+    await panel.getByRole('button',{name:'塞壬之歌',exact:true}).click()
+    await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe('odyssey-sirens')
     await selectApps()
     expect(await ids()).toEqual([...builtins,'manage-apps','app-factory'])
     expect(await panel.getByRole('navigation').count()).toBe(0)
@@ -840,7 +843,7 @@ it('centers each application page and fits the visible artwork of stock and publ
       const icon = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 60"><rect x="8" y="42" width="16" height="6"/></svg>')
       for (let i = 0; i < 11; i++) catalog.writeFactoryApp({id:'factory-app-44444444-1111-4444-8888-'+String(i).padStart(12,'0'), name:'宽图标 '+i, description:'', icon})
     })
-    await uiExpect(panel.locator('[data-explore-app]')).toHaveCount(24)
+    await uiExpect(panel.locator('[data-explore-app]')).toHaveCount(25)
     const icons = visible.locator('i')
     await expect.poll(() => icons.evaluateAll((nodes:HTMLElement[]) => nodes.every(n => !!n.style.maskSize))).toBe(true)
     await page.addStyleTag({content:'.odyssey-explore .odyssey-apps-page button{background:#111!important;color:#fff!important}'})
@@ -873,7 +876,7 @@ it('centers each application page and fits the visible artwork of stock and publ
     expect(wide).toBeGreaterThanOrEqual(0)
     expect(sizes[wide].w/sizes[wide].h).toBeGreaterThan(2)
     await panel.getByRole('button',{name:'应用第 2 页'}).click()
-    await uiExpect(visible.locator('button')).toHaveCount(3)
+    await uiExpect(visible.locator('button')).toHaveCount(4)
     await checkCentered()
   } finally {await f.close()}
 }, 25000)

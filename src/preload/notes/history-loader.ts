@@ -50,5 +50,6 @@ export function createNoteHistoryLoader(options: {
     return job.promise
   }
   const reset = () => { for (const job of jobs.values()) job.controller.abort(); jobs.clear() }
-  return {request, reset}
+  const pending = (sessionId: string) => jobs.get(sessionId)?.promise
+  return {request, pending, reset}
 }

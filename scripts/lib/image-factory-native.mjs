@@ -1,6 +1,6 @@
 import { readFactoryMarkTarget } from '../../packages/dsh-research-task-runtime/app-factory-marks.js'
 import { factoryMarkLocatorKey, factoryMarkLabel, factoryMarkReferenceCodec, factoryMarkMessageParts, renderFactoryMarkPin, installFactoryPreviewMarkReferences } from './app-factory-preview-marks.mjs'
-import { imageBriefText, imageFactoryNeedsCanvas } from '../../packages/dsh-research-task-runtime/image-canvas-intent.js'
+import { imageBriefText, imageFactoryNeedsCanvas, canvasLayoutIntent, canvasReadIntent } from '../../packages/dsh-research-task-runtime/image-canvas-intent.js'
 export { imageFactoryNeedsCanvas }
 import { imageLayerReferenceCodec, imageLayerReferenceParts, bindImageLayerReferences, isImageLayerPreview, readImageLayerReference, readImageLayerReceipts } from './image-factory-layer-references.mjs'
 import { imageGenerationCalls } from './image-generation-client.mjs'
@@ -83,7 +83,7 @@ function watchImageLayerJob(session, job, { win, owns, active, promote, deliver,
     }
     if (call.isError) return
     for (const [target, patch] of readImageLayerReceipts([node], job.id)) {
-      if (!targets.has(target) || targets.get(target) === 'image') continue
+      if (!targets.has(target) || (targets.get(target) === 'image' && !job.layoutOnly)) continue
       appliedCalls.add(callId)
       job.admitted = true
       const previous = values.get(target) ?? new Map()
@@ -169,6 +169,10 @@ export function installImageFactoryContext({
   getTaskWorkspace, getDefaultWorkspace, standaloneDirectory, setTaskView, getTaskView, taskStorage, archiveTask, removeProvisionalReference, isBoardOnly = () => false,
 }) {
   const jobs = new Map(), listeners = new Set(), submissions = new Map()
+  // Each image task owns its preference, including when its chat is hosted
+  // by a resident conversation with a different session ID.
+  const skippedCanvases = new Set()
+  const referenceKey = (scope, sceneId) => scope ?? sceneId
   let canvasState = { current: false, busy: false }, state = { ...canvasState, creating: false, switchingWorkspace: false }
   const previewMarks=installFactoryPreviewMarkReferences({win,doc,sessions,getInput})
   let galleryDrafts = new WeakMap(), draftOwner, workspaceChange
@@ -216,13 +220,25 @@ export function installImageFactoryContext({
     const current = !creating && canvasState.current
     const busy = creating || canvasState.busy
     const switchingWorkspace = !!workspaceChange
+    const { scope, sceneId, selected } = canvasState
+    const reference = current && sceneId && !selected && scope === canvasScope()
+      ? { scope, sceneId, enabled: !skippedCanvases.has(referenceKey(scope, sceneId)) } : undefined
     if (state.current === current && state.busy === busy && state.creating === creating &&
-        state.switchingWorkspace === switchingWorkspace) return
-    state = { current, busy, creating, switchingWorkspace }
+        state.switchingWorkspace === switchingWorkspace && state.reference?.scope === reference?.scope &&
+        state.reference?.sceneId === reference?.sceneId && state.reference?.enabled === reference?.enabled) return
+    state = { current, busy, creating, switchingWorkspace, ...(reference && { reference }) }
     for (const listener of listeners) listener()
   }
+  function toggleReference(reference) {
+    if (!reference || reference !== state.reference || !isActive() || reference.scope !== canvasScope() ||
+        state.switchingWorkspace || state.creating || submissions.size) return
+    const key = referenceKey(reference.scope, reference.sceneId)
+    if (reference.enabled) skippedCanvases.add(key)
+    else skippedCanvases.delete(key)
+    publishState()
+  }
   const stateChange = event => {
-    canvasState = { current: event.detail?.current === true, busy: event.detail?.busy === true, scope: event.detail?.scope, sceneId: event.detail?.sceneId }
+    canvasState = { current: event.detail?.current === true, busy: event.detail?.busy === true, scope: event.detail?.scope, sceneId: event.detail?.sceneId, selected: event.detail?.selected === true }
     publishState()
     syncLayerPreview()
   }
@@ -306,7 +322,7 @@ export function installImageFactoryContext({
     if (inserted) pendingLayer = undefined
   }
   const cancelPreview = event => { if (event.key === 'Escape') clearLayerPreview() }
-  function request(id, sessionId, scope, prompt, uploaded, operation, layers, editSceneId) {
+  function request(id, sessionId, scope, prompt, uploaded, operation, layers, editSceneId, independent) {
     return new Promise((resolve, reject) => {
       const cleanup = () => { win.clearTimeout(timer); doc.removeEventListener('sherlock:image-factory-prepared', reply) }
       const reply = event => {
@@ -319,7 +335,7 @@ export function installImageFactoryContext({
       }
       const timer = win.setTimeout(() => { cleanup(); finish(id); reject(Error('图像画布尚未就绪，请重试。')) }, 12000)
       doc.addEventListener('sherlock:image-factory-prepared', reply)
-      signal('prepare', { id, sessionId, scope, prompt, uploaded, region: operation === 'region', cutout: operation === 'cutout', layers, ...(editSceneId && {editSceneId}) })
+      signal('prepare', { id, sessionId, scope, prompt, uploaded, region: operation === 'region', cutout: operation === 'cutout', ...(operation === 'inspect' && {inspect:true}), ...(independent && { independent: true }), layers, ...(editSceneId && {editSceneId}) })
     })
   }
   async function prepare(sessionId, content, action) {
@@ -357,23 +373,50 @@ export function installImageFactoryContext({
     const text = content.filter(part => part.type === 'text').map(part => part.text).join('\n')
     if (!text.trim()) return { content }
     const scope = canvasScope()
-    let editSceneId
-    if (!action && !imageFactoryNeedsCanvas(text, targeted)) {
-      if (!canvasState.current || !canvasState.sceneId || !imageFactoryNeedsCanvas(text, false, true)) return { content }
+    const imageCount = content.filter(part => part.type === 'image').length
+    const automatic = !action && !targeted && canvasState.current && !!canvasState.sceneId && !canvasState.selected
+    if (automatic && canvasState.scope !== scope) throw Error('当前会话或画布已切换，草稿已保留。')
+    const skipped = !action && !targeted && skippedCanvases.has(referenceKey(scope, canvasState.sceneId))
+    const independent = skipped && /^(?:(?:帮我|请你?|直接|重新|再|另|从头|从零)\s*)*(?:生成|创建|制作|设计|绘制|画一|做一|生图|出图|(?:please )?(?:create|generate|make|draw|design)\b)/iu.test(imageBriefText(text))
+    if (skipped && !independent) {
+      // Only the preference travels. No scene ID, preview, layers or edit job.
+      const next = [...content]
+      const index = next.findLastIndex(part => part.type === 'text')
+      next[index] = { ...next[index], text: encodePrompt(next[index].text, { operation: 'detached' }) }
+      return { content: next }
+    }
+    let editSceneId, inspect = false
+    if (!independent && !action && !imageFactoryNeedsCanvas(text, targeted)) {
+      if (!imageFactoryNeedsCanvas(text, false, true)) {
+        if (targeted || imageCount || !canvasReadIntent(text, automatic)) return { content }
+        inspect = true
+      }
+      if (!canvasState.current || !canvasState.sceneId) {
+        if (canvasLayoutIntent(text) === 'edit') throw Error('请先打开要整理的画布，输入已保留。')
+        return { content }
+      }
       if (canvasState.scope !== scope) throw Error('当前会话或画布已切换，草稿已保留。')
       editSceneId = canvasState.sceneId
     }
     const id = action?.id ?? win.crypto.randomUUID()
     if (layers.some(layer => layer.scope !== scope)) throw Error('图层属于另一个画板，请重新选择图层。')
     try {
-      const imageCount = content.filter(part => part.type === 'image').length
-      const response = await request(id, sessionId, scope, text, imageCount > 0, action?.operation, targeted ? layers : undefined, editSceneId)
+      const response = await request(id, sessionId, scope, text, imageCount > 0, inspect ? 'inspect' : action?.operation, targeted ? layers : undefined, editSceneId, independent)
       if (!isActive() || imageChatId() !== sessionId || canvasScope() !== scope) throw Error('当前会话或画布已切换，草稿已保留。')
+      if (independent && (response.reference || response.canvasPreview || response.targetLayers ||
+          response.operation !== (imageCount ? 'edit' : 'generate'))) throw Error('当前画板已取消参考，请重试。')
+      if (automatic && !independent && skippedCanvases.has(referenceKey(scope, canvasState.sceneId)))
+        throw Error('画板参考设置已变化，请重试。')
       if ((action && response.operation !== action.operation) || (editSceneId &&
-          (canvasState.scope !== scope || canvasState.sceneId !== editSceneId || !canvasState.current || !['edit','layer'].includes(response.operation))))
+          (canvasState.scope !== scope || canvasState.sceneId !== editSceneId || !canvasState.current ||
+           !(inspect ? response.operation === 'inspect' : ['edit','layer'].includes(response.operation)))))
         throw Error('当前画布已变化，请重试。')
       const { operation, size, width, height, title, reference, canvasPreview, editBounds, targetLayers, wholeCanvas } = response
-      if (wholeCanvas && (targeted || operation !== 'layer' || !targetLayers?.length))
+      if (editSceneId && canvasLayoutIntent(text) === 'edit' && operation === 'layer' &&
+          (!wholeCanvas || !canvasPreview)) throw Error('当前画布预览未就绪，输入已保留，请重试。')
+      if (inspect && (!wholeCanvas || !canvasPreview || reference))
+        throw Error('当前画布预览未就绪，输入已保留，请重试。')
+      if (wholeCanvas && (targeted || operation !== (inspect ? 'inspect' : 'layer') || !targetLayers?.length))
         throw Error('当前海报图层尚未就绪，请重试。')
       if (targeted && (operation !== 'layer' || targetLayers?.length !== layers.length ||
           targetLayers.some((target, index) => target.key !== layers[index].key))) throw Error('引用的图层已变化，请重新选择。')
@@ -382,10 +425,12 @@ export function installImageFactoryContext({
       const index = next.findLastIndex(part => part.type === 'text')
       const receiptTitle = title.replace(/[\p{Cc}]/gu, ' ').trim().slice(0, 100) || '画布'
       next[index] = { type: 'text', text: encodePrompt(next[index].text, { id, operation, size, width, height,
-        title: receiptTitle, internalReference: !!reference, editBounds, targetLayers, ...(canvasPreview && {canvasPreview: true}), ...(wholeCanvas && { wholeCanvas: true }) }) }
+        title: receiptTitle, internalReference: !!reference, ...(independent && {independent:true}), editBounds, targetLayers, ...(canvasPreview && {canvasPreview: true}), ...(wholeCanvas && { wholeCanvas: true }) }) }
       if (canvasPreview) next.push({ type: 'image', data: canvasPreview.data, mediaType: canvasPreview.mediaType, name: '画布预览' })
       if (reference) next.push({ type: 'image', data: reference.data, mediaType: reference.mediaType, name: targetLayers?.find(layer => layer.kind === 'image')?.label ?? '当前画布' })
-      jobs.set(id, { id, sessionId, targetLayers, draft: scope === null, timer: win.setTimeout(() => finish(id), 615000) })
+      if (inspect) return { content: next }
+      jobs.set(id, { id, sessionId, targetLayers, layoutOnly:wholeCanvas && canvasLayoutIntent(text)==='edit',
+        draft: scope === null, timer: win.setTimeout(() => finish(id), 615000) })
       return { content: next, id }
     } catch (error) { finish(id); throw error }
   }
@@ -617,10 +662,11 @@ export function installImageFactoryContext({
       factorySession = sessionId
       doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-session-change',{detail:{sessionId}}))
     }
-    tasks.observe(); syncSession(); syncLayerPreview()
+    tasks.observe(); syncSession(); publishState(); syncLayerPreview()
   })
   const reset = () => {
     for (const id of jobs.keys()) finish(id, false)
+    skippedCanvases.clear()
     submissions.clear()
     for (const listener of listeners) listener()
     galleryDrafts = new WeakMap()
@@ -660,7 +706,7 @@ export function installImageFactoryContext({
   if (archiveTask && taskStorage?.hasCanvas) tasks.load()
   syncSession()
   return {
-    previewMarks, beginSubmission, isSubmitting: sessionId => [...submissions.values()].includes(sessionId),
+    previewMarks, beginSubmission, toggleReference, isSubmitting: sessionId => [...submissions.values()].includes(sessionId),
     prompt, fill, focus, switchWorkspace, confirmLayerPreview, clearLayerPreview, action: kind => { if (!tasks.isCreating()) signal('action', { kind }) },
     getSnapshot: () => state, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener) },
     dispose() {
@@ -765,6 +811,8 @@ ${imageFactoryPrompt.toString()}
 ${createImageFactoryTasks.toString()}
 ${installImageHistoryNavigation.toString()}
 ${imageBriefText.toString()}
+${canvasLayoutIntent.toString()}
+${canvasReadIntent.toString()}
 ${imageFactoryNeedsCanvas.toString()}
 ${imageLayerReferenceCodec.toString()}
 ${imageLayerReferenceParts.toString()}

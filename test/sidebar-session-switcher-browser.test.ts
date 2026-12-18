@@ -77,7 +77,22 @@ beforeAll(async () => {
         rail.append(trigger)
         return mountSidebarSessionSwitcher(rail,{recentRows:()=>[{key:'chat',title:'测试聊天',sessionId:'chat'}],current:()=>null,subscribe:()=>()=>{},open:async()=>{}},'messaging')
       }
-      window.fixture={events,listeners,boards,project:()=>{
+      window.fixture={events,listeners,boards,mountApp:app=>{
+        const root=document.querySelector('[data-dsh-sidebar-root]')
+        const rail=document.createElement('div')
+        rail.dataset.navigationRail=''
+        rail.style.cssText='position:fixed;display:flex;left:15px;top:236px;z-index:100'
+        rail.innerHTML='<button data-navigation-app="'+app+'">应用</button>'
+        root.append(rail)
+        const all=page.recentSessions
+        page.recentSessions=(en,filter)=>all(en).filter(row=>!filter || filter===app&&row.sessionId==='s2')
+        document.addEventListener('sherlock:sidebar-app-session',event=>{
+          event.preventDefault()
+          const {app,sessionId,requestId}=structuredClone(event.detail)
+          events.push([app,sessionId])
+          document.dispatchEvent(new CustomEvent('sherlock:sidebar-app-session-result',{detail:{requestId,ok:true}}))
+        })
+      },project:()=>{
         const host=document.createElement('div');host.className='eb-root';host.dataset.nativePage='true';host.dataset.nativeMenus='true';
         const viewport=document.createElement('div');viewport.setAttribute('data-browser-viewport','');viewport.style.cssText='position:fixed;inset:60px 20px 10px 110px;pointer-events:none'
         host.append(viewport);document.body.append(host)
@@ -417,7 +432,8 @@ it('preserves Home activation and releases the floating panel on leave, Escape, 
     await page.getByRole('button', { name: '其他' }).click(); await panel.waitFor({ state: 'detached' })
     await home.hover(); await panel.waitFor()
     await page.evaluate(() => (window as any).fixture.expand())
-    await home.waitFor({ state: 'detached' }); await panel.waitFor({ state: 'detached' })
+    await home.waitFor({ state: 'visible' }); await panel.waitFor({ state: 'detached' })
+    expect(await home.getAttribute('aria-controls')).toBeNull()
     expect(await page.evaluate(() => (window as any).fixture.listeners.size)).toBe(0)
   } finally { await page.close() }
 })
@@ -475,3 +491,29 @@ it('shows the shared recent order as a flat list on Home hover, including sessio
     expect(await page.evaluate(() => (window as any).fixture.events)).toEqual([['session','s7'], ['opened','s7']])
   } finally { await page.close() }
 })
+
+it.each(['browser','note','research','presentation','image-factory','spreadsheet','plugin','scheduled','knowledge'])(
+  'shows only the hovered %s sessions on the collapsed rail and preserves the app when opened',async app=>{
+    const {page,home}=await fixture()
+    try {
+      await page.evaluate((kind:string)=>(window as any).fixture.mountApp(kind),app)
+      const trigger=page.locator('[data-navigation-rail] button[data-navigation-app="'+app+'"]')
+      const panel=page.locator('#ework-sidebar-session-switcher-'+app)
+      await trigger.hover()
+      await panel.locator('nav').waitFor()
+      await settleSwitcher(panel.locator('nav'))
+      expect(await panel.getByRole('heading').allTextContents()).toEqual(['产品研究'])
+      expect(await panel.locator('nav [data-key^="session:"]').allTextContents()).toEqual(['会话 2'])
+      await home.hover()
+      await panel.waitFor({state:'detached'})
+      await page.locator('[data-dsh-sidebar-root]').evaluate((root: HTMLElement) => { root.dataset.sidebarSessionOrder = 'recent' })
+      await trigger.hover()
+      await expect.poll(() => panel.locator('nav button').allTextContents()).toEqual(['会话 2'])
+      await panel.locator('nav button').click()
+      expect(await page.evaluate(()=>(window as any).fixture.events)).toEqual([[app,'s2']])
+      await home.hover()
+      const homePanel=page.locator('#ework-sidebar-session-switcher nav')
+      await homePanel.waitFor()
+      expect(await homePanel.locator('button').count()).toBeGreaterThan(1)
+    } finally {await page.close()}
+  })

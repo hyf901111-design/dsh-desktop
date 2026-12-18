@@ -1,3 +1,4 @@
+import { mountSirensTabs } from './sirens'
 import { mountCyclopsTabs } from './cyclops'
 import { ATHENA_APPS, MESSAGING_CHANGED, MESSAGING_OPEN_CONVERSATION, MESSAGING_REQUEST, type MessagingResult } from '../shared/messaging'
 import { MENU_BAR_OPEN, MENU_BAR_RECENCY, type MenuBarTarget } from '../shared/menu-bar-tasks'
@@ -53,6 +54,8 @@ import { createCanvasActionsBridge } from './canvas-actions'
 import { mountUiLocalization } from './ui-localization'
 import { mountFloatingSurfaces } from './floating-surfaces'
 import { createComposerFeedbackSubmitter } from './composer-feedback'
+import commandMark from '../shared/command-mark.svg?raw'
+import { createCommandButton, createCommandMarkMotion } from './command-mark'
 import { mountResearchBoardNotifications } from './research-board-notifications-ui'
 import { mountAccountUi } from './account-ui'
 import { mountHistoryIndexProgress } from './history-index-progress'
@@ -86,6 +89,8 @@ import { mountFigmaMotionController } from './figma-motion-controller'
 import { getFactoryProfile, getFactoryApp, setFactoryCatalogStorage, setFactoryProfile } from './app-factory/catalog'
 import { mountHomeAppShortcuts } from './home-app-shortcuts'
 import { mountNavigationShortcuts } from './navigation-shortcuts'
+import { runClientControl } from './command-navigation'
+import { onSidebarAppSession } from './sidebar-app-sessions'
 import { defaultNavigationShortcuts, isFactoryAppId, type HomeApp, type NavigationRegion, type NavigationShortcut } from '../shared/navigation-shortcuts'
 import { mountImageGenerationFlow } from './image-generation-flow'
 import { imageFactoryOpenEvent, mountImageFactory } from './image-factory/view'
@@ -529,8 +534,17 @@ function initializeUi(): void {
     filePath:file=>safePathForFile(file,webUtils.getPathForFile),
     request: async (method, input) => {
       try {
+        const epoch = noteIdentityEpoch
+        // Component indicators mount alongside the history reader on a cold open.
+        if (method === 'component-data-status' && !noteOwners.has(input.sessionId)) {
+          await noteHistory.pending(input.sessionId)
+          if (epoch !== noteIdentityEpoch || !noteOwners.has(input.sessionId)) throw Error('笔记状态请求已过期。')
+        }
         const result = await ipcRenderer.invoke('notes:request', method, { ...input, ...(method !== 'load' ? { owner: noteOwners.get(input.sessionId) } : {}) })
-        if (method === 'load') noteOwners.set(input.sessionId, result.owner)
+        if (method === 'load') {
+          if (epoch !== noteIdentityEpoch) throw Error('账号已变化，请重新打开笔记。')
+          noteOwners.set(input.sessionId, result.owner)
+        }
         return result
       } catch(error) {
         if(error instanceof Error){const message=noteUiError(error.message);if(message!==error.message)error.message=message}
@@ -572,12 +586,21 @@ function initializeUi(): void {
   const sidebarNewResearch=createSidebarNewNoteAction(document,flushBeforeCreate,'research')
   const workspaceAppActions = { note: sidebarNewNote, spreadsheet: sidebarNewSpreadsheet, presentation: sidebarNewPresentation, research: sidebarNewResearch }
   presentationView=mountPresentation(document, ipcRenderer, id => takeOfficeWelcome('presentation', id))
+  const command = createCommandButton(document, commandMark)
+  const commandMotion = createCommandMarkMotion(command)
+  command.onclick = () => {
+    commandMotion.pulse()
+    void ipcRenderer.invoke('quick-command:toggle')
+  }
+  ipcRenderer.on('quick-command:meter', (_, speech, level) => commandMotion.update(speech,level))
+  window.addEventListener('pagehide', commandMotion.dispose, {once:true})
+  ipcRenderer.on('quick-command:shown', (_, shown) => command.setAttribute('aria-pressed', String(shown)))
   mountAccountUi(document, async (action, input) => {
     if (['login', 'register', 'logout', 'password'].includes(action)) {
       await flushBeforeCreate()
     }
     return ipcRenderer.invoke('account:invoke', action, input)
-  }, boards, { explore: useOdysseyShell })
+  }, boards, { explore: useOdysseyShell, command })
   const integrationBridge = { request: (command: import('../shared/integration-ui').IntegrationCommand) => ipcRenderer.invoke('integrations:request', command) }
   const skillUse = createSkillUseBridge(document, integrationBridge, () => { integrationView.close(); workspaceSurfaceHost.revealConversation() })
   const integrationView = new IntegrationView(document, { ...integrationBridge, getPathForFile: file => safePathForFile(file,webUtils.getPathForFile), useSkill: skillUse.useSkill, revealSource: async path => { await ipcRenderer.invoke('filesystem:show-item-in-folder', path) } }, workspaceSurfaceHost)
@@ -619,6 +642,9 @@ function initializeUi(): void {
   const openSidebarDocument = async (app: WorkspaceWelcomeApp, signal?: AbortSignal) => {
     const previousSurface = workspaceSurfaceHost.current()?.surface
     const id = await workspaceAppActions[app].create(signal)
+    // The standalone create path, like adding a board to a session, must keep
+    // the empty canvas visible after the user selects another session.
+    if (app === 'research') ipcRenderer.sendSync('research:canvas-storage:set', 'sherlock.research.session-engaged.v1:' + id, '1')
     if (previousSurface && workspaceSurfaceHost.current()?.surface === previousSurface &&
         !(app === 'note' && previousSurface === 'notes')) workspaceSurfaceHost.close(previousSurface)
     return id
@@ -753,6 +779,13 @@ function initializeUi(): void {
     openWorkspaceApp: app => navigationShortcuts?.openSidebar(app),
     pinApp: app => navigationShortcuts?.pinSidebar(app)})
   scheduledView.mount()
+  const refreshManagement = (_event: unknown, app: string) => {
+    if (app !== workspaceSurfaceHost.current()?.surface) return
+    if (app === 'scheduled') void scheduledView.refresh()
+    if (app === 'integrations') void integrationView.refresh(true)
+  }
+  ipcRenderer.on('management:changed',refreshManagement)
+  window.addEventListener('unload',()=>ipcRenderer.removeListener('management:changed',refreshManagement),{once:true})
   if (process.platform === 'darwin') {
     const publishUsage = () => void ipcRenderer.invoke(MENU_BAR_RECENCY,
       Object.entries(sidebarUsageTimes()).sort(([, a], [, b]) => b - a).slice(0, 60)).catch(() => {})
@@ -797,10 +830,24 @@ function initializeUi(): void {
   })
   const openImageFactory = () => { void flushBeforeCreate().then(imageFactory.open).catch(() => {}) }
   window.addEventListener(imageFactoryOpenEvent, openImageFactory)
+  type PlayGame = (action:import('../shared/game-command').GameAction)=>boolean
+  let voiceGame:{id:string;play:PlayGame}|undefined
+  ipcRenderer.on('quick-command:game',(_,id:string,action:import('../shared/game-command').GameAction)=>{
+    if (voiceGame?.id===id && !voiceGame.play(action)) ipcRenderer.send('quick-command:game-rejected',id)
+  })
   const disposeCyclops = mountCyclopsTabs(document,
     (hard, result) => ipcRenderer.sendSync('cyclops:record', hard, result),
-    input => ipcRenderer.invoke('account:invoke', 'cyclops-chest', input))
+    input => ipcRenderer.invoke('account:invoke', 'cyclops-chest', input),{
+      focus(play,active) {
+        if (active===(voiceGame?.play===play)) return
+        voiceGame=active ? {id:crypto.randomUUID(),play} : undefined
+        ipcRenderer.send('quick-command:game-focus',voiceGame?.id)
+      }
+    })
   window.addEventListener('unload', disposeCyclops, { once: true })
+  const disposeSirens = mountSirensTabs(document,
+    input => ipcRenderer.invoke('account:invoke', 'cyclops-chest', input))
+  window.addEventListener('unload', disposeSirens, { once: true })
   mountWorkspaceTopbarStyles(document)
   const disposeWorkspaceViewCustomization = mountWorkspaceViewCustomization(document)
   let workspaceViewRequest = 0
@@ -826,8 +873,9 @@ function initializeUi(): void {
   }
   document.addEventListener(sessionWorkspaceViewEvent, onSessionWorkspaceView)
   const openNavigationApp = async (app: NavigationShortcut | HomeApp, signal: AbortSignal, region?: NavigationRegion | 'home', sessionId?: string) => {
-    if (app === 'odyssey-cyclops') {
-      if (!signal.aborted && document.dispatchEvent(new Event('odyssey:open-cyclops', { cancelable: true }))) {
+    if (app === 'odyssey-cyclops' || app === 'odyssey-sirens') {
+      const openPanel = app === 'odyssey-sirens' ? 'odyssey:open-sirens' : 'odyssey:open-cyclops'
+      if (!signal.aborted && document.dispatchEvent(new Event(openPanel, { cancelable: true }))) {
         throw new Error(document.documentElement.dataset.odysseyLocale === 'en' ? 'Game panel unavailable' : '游戏页签暂时不可用')
       }
       return
@@ -856,18 +904,32 @@ function initializeUi(): void {
       if (isFactoryAppId(app) && !getFactoryApp(app)) throw new Error('找不到已发布应用')
       if (sessionId) document.body.dataset.sessionWorkspaceSwitch = sessionId
       window.dispatchEvent(new CustomEvent('odyssey:open-app-factory', {
-        detail: { appId: isFactoryAppId(app) ? app : undefined, create: app === 'app-factory', manage: app === 'manage-apps', fromHome: region === 'home' && !origin }
+        detail: { appId: isFactoryAppId(app) ? app : undefined, create: app === 'app-factory', manage: app === 'manage-apps' }
       }))
       return
     }
     if (surface && surface === targetSurface && app !== 'image-factory') return
     const inheritSidebarWorkspace = () => {
-      if (region === 'side') document.dispatchEvent(new CustomEvent('sherlock:sidebar-launch-workspace-app', { detail: app }))
+      if (region === 'side' || (region === 'home' && (app === 'knowledge' || app === 'browser')))
+        document.dispatchEvent(new CustomEvent('sherlock:sidebar-launch-workspace-app', { detail: app }))
     }
     if (app === 'note' || app === 'spreadsheet' || app === 'presentation' || app === 'research') {
       await flushBeforeCreate()
-      if (!signal.aborted && request === workspaceViewRequest && workspaceSurfaceHost.current() === origin &&
-          (!sessionId || findWorkspaceSession(document)?.dataset.eworkNotesSession === sessionId)) {
+      const current = () => !signal.aborted && request === workspaceViewRequest && workspaceSurfaceHost.current() === origin &&
+        (!sessionId || findWorkspaceSession(document)?.dataset.eworkNotesSession === sessionId)
+      if (!current()) return
+      if (sessionId) {
+        const existing: string[] = await ipcRenderer.invoke('workspace-views:sidebar', app, [sessionId])
+        if (!current()) return
+        if (existing.includes(sessionId)) {
+          const target = app === 'note' ? 'notes' : app
+          handoffWorkspaceChat(sessionId, target)
+          if (!await openKnowledgeSession(document, sessionId, target, false, true)) throw Error('无法打开此会话的项目。')
+          if (origin && current()) workspaceSurfaceHost.revealConversation()
+          return
+        }
+      }
+      if (current()) {
         if (sessionId) handoffWorkspaceChat(sessionId, 'chat')
         else if (region === 'top' && surface === 'image-factory') imageFactory.restoreNewChat()
         appWelcome.open(app, sessionId)
@@ -877,19 +939,19 @@ function initializeUi(): void {
       }
       return
     }
-    if (app === 'new-workspace' || app === 'new-chat') {
-      if (app === 'new-chat' && region === 'top' && surface && !sessionId) {
+    if (app === 'new-chat') {
+      if (region === 'side' && !document.querySelector('[data-sidebar-home][aria-pressed=true]')) return
+      if (region === 'top' && surface && !sessionId) {
         const rail = document.querySelector('[data-dsh-sidebar-root]')
         if (rail && !rail.dispatchEvent(new CustomEvent('sherlock:sidebar-show-home',{bubbles:true,cancelable:true}))) return
       }
-      if (app === 'new-chat' && region === 'top' && surface === 'image-factory' && !sessionId) {
+      if (region === 'top' && surface === 'image-factory' && !sessionId) {
         imageFactory.restoreNewChat()
         workspaceSurfaceHost.revealConversation()
         return
       }
       const sidebar = document.querySelector('[data-dsh-sidebar-root]')
-      if (app === 'new-workspace') sidebar?.querySelector<HTMLButtonElement>('[data-sidebar-add-workspace]')?.click()
-      else sidebar?.querySelector('.hHd-Xa_newSessionGroup')?.dispatchEvent(new CustomEvent('sherlock:sidebar-new-chat', { bubbles: true }))
+      sidebar?.querySelector('.hHd-Xa_newSessionGroup')?.dispatchEvent(new CustomEvent('sherlock:sidebar-new-chat', { bubbles: true }))
       return
     }
     if (app === 'image-factory') {
@@ -908,6 +970,96 @@ function initializeUi(): void {
     else if (app === 'plugin') window.dispatchEvent(new CustomEvent('sherlock:integrations-open'))
     else await scheduledView.open()
   }
+  // A click inside an app is an explicit destination, even when the session
+  // was last viewed in a different workspace. Flush before changing the owner.
+  const disposeSidebarAppSessions = onSidebarAppSession(document, async (app, sessionId) => {
+    const request = ++workspaceViewRequest, origin = workspaceSurfaceHost.current()
+    await flushBeforeCreate()
+    if (request !== workspaceViewRequest || workspaceSurfaceHost.current() !== origin) return
+    if (app === 'image-factory') return openImageFactorySource(sessionId)
+    const native = app === 'note' ? 'notes' : app === 'research' || app === 'spreadsheet' || app === 'presentation' ? app : 'chat'
+    if (!await openKnowledgeSession(document, sessionId, native, false, true)) throw Error('无法打开此会话')
+    if (request !== workspaceViewRequest) return
+    if (isFactoryAppId(app)) {
+      const location = await appFactory?.conversationLocation(sessionId)
+      if (request === workspaceViewRequest && location?.projectId === app) await appFactory?.restoreConversation(sessionId,location)
+      return
+    }
+    if (native !== 'chat') {
+      if (origin && workspaceSurfaceHost.current() === origin) workspaceSurfaceHost.revealConversation()
+      return
+    }
+    const mode = app === 'plugin' ? 'integrations' : app
+    handoffWorkspaceChat(sessionId, mode, sessionId)
+    document.body.dataset.sessionWorkspaceSwitch = sessionId
+    await openNavigationApp(app, new AbortController().signal, 'top', sessionId)
+  })
+  window.addEventListener('unload', disposeSidebarAppSessions, { once:true })
+  const commandNavigation = new Map<string, AbortController>()
+  let commandBrowser: {view:ReturnType<typeof workspaceSurfaceHost.current>; tab:string} | undefined
+  ipcRenderer.on('quick-command:cancel-navigation', (_, id: string) => commandNavigation.get(id)?.abort())
+  ipcRenderer.on('quick-command:navigate', async (_, id: string, app: import('../shared/command-navigation').ClientTarget, address?:string) => {
+    const task = new AbortController()
+    commandNavigation.set(id, task)
+    let ok = false
+    try {
+      const origin = workspaceSurfaceHost.current()
+      const previous = commandBrowser
+      commandBrowser = undefined
+      if (typeof app !== 'string' || app === 'home' || app === 'research' || app === 'note' || app === 'spreadsheet' || app === 'presentation') {
+        ok = await runClientControl(document, app, task.signal, async (target, page) => {
+          if (target !== 'home' && target !== 'plugin') return openNavigationApp(target, task.signal, 'side')
+          await flushBeforeCreate()
+          if (task.signal.aborted || workspaceSurfaceHost.current() !== origin) return
+          if (target === 'plugin') void integrationView.open('integrations/' + page).catch(() => {})
+          else document.querySelector('[data-dsh-sidebar-root]')?.dispatchEvent(
+            new CustomEvent('sherlock:sidebar-show-home', { bubbles: true, cancelable: true }))
+        })
+        return
+      }
+      const surface = app === 'plugin' ? 'integrations' : app
+      if (app==='odyssey-cyclops' || app==='odyssey-sirens') {
+        const panel = app==='odyssey-sirens' ? '[data-sirens-panel="active"]' : '[data-cyclops-panel="active"]'
+        await openNavigationApp(app,task.signal,'home')
+        // The game opens in the side panel, not the current main surface.
+        for (let frame=0;frame<45 && !task.signal.aborted;frame++) {
+          const game = document.querySelector(panel + ' > section')?.shadowRoot?.querySelector('canvas')
+          if (game?.getClientRects().length) {
+            game.focus({preventScroll:true})
+            ok=true
+            break
+          }
+          await new Promise(resolve=>requestAnimationFrame(resolve))
+        }
+        return
+      }
+      if (address && app==='browser') {
+        if (origin?.surface!=='browser' || !previous || previous.view!==origin) return
+        const state:import('../shared/browser-app').BrowserSnapshot = await requestBrowser('snapshot')
+        const tab = state.tabs.find(item=>item.id===state.activeId)
+        if (task.signal.aborted || workspaceSurfaceHost.current()!==origin || !tab || tab.id!==previous.tab ||
+            document.body.dataset.browserActiveTab!==tab.id) return
+        const opened = await requestBrowser('new',{url:address,private:tab.private})
+        ok = !task.signal.aborted && !!opened?.activeId && opened.activeId!==tab.id && workspaceSurfaceHost.current()===origin
+        if (ok) commandBrowser = {view:origin,tab:opened.activeId}
+        return
+      }
+      if (origin?.surface !== surface) {
+        await flushBeforeCreate()
+        if (task.signal.aborted || workspaceSurfaceHost.current() !== origin) return
+        if (app === 'browser') await browserApp.open()
+        else await openNavigationApp(app, task.signal)
+      }
+      const view = workspaceSurfaceHost.current()
+      ok = view?.surface === surface
+      const tab = document.body.dataset.browserActiveTab
+      if (ok && app==='browser' && tab && !task.signal.aborted) commandBrowser = {view,tab}
+    } catch { /* Report a failed navigation without retrying in another app. */ }
+    finally {
+      commandNavigation.delete(id)
+      if (!task.signal.aborted) ipcRenderer.send('quick-command:navigated', id, ok)
+    }
+  })
   let athenaLocation: { token: string; surface: ReturnType<typeof workspaceSurfaceHost.current>; sessionId?: string } | undefined
   const visibleWorkspaceSession = () => findWorkspaceSession(document)?.dataset.eworkNotesSession
   const athenaLocationCurrent = () => athenaLocation && workspaceSurfaceHost.current() === athenaLocation.surface &&
@@ -999,7 +1151,23 @@ function initializeUi(): void {
     ipcRenderer.removeListener('athena:navigate', navigateFromAthena)
   }, { once: true })
   const disposeSessionWorkspaceViews = mountSessionWorkspaceViewShortcuts(document,
-    () => workspaceSurfaceHost.revealConversation(), (app, signal, sessionId) => openNavigationApp(app, signal, 'top', sessionId))
+    () => workspaceSurfaceHost.revealConversation(),
+    (app, signal, sessionId) => openNavigationApp(app, signal, 'top', sessionId),
+    app => {
+      if (app === 'research' || app === 'note' || app === 'spreadsheet' || app === 'presentation') {
+        // Use the sidebar's save-and-open path without the current session id.
+        navigationShortcuts?.openSidebar(app)
+        return
+      }
+      if (workspaceSurfaceHost.current()?.surface !== app) return
+      ++workspaceViewRequest
+      delete document.body.dataset.sessionWorkspaceSwitch
+      if (app === 'integrations') void integrationView.open('integrations/plugins')
+      if (app === 'scheduled') void scheduledView.open()
+      if (app === 'knowledge') document.dispatchEvent(new CustomEvent('sherlock:knowledge-show-section', { detail: 'home' }))
+      workspaceSurfaceHost.setRightPaneExpanded(true)
+      document.dispatchEvent(new CustomEvent('sherlock:workspace-new-session', { detail: app }))
+    })
   const disposeHomeAppShortcuts = mountHomeAppShortcuts(document, (app, signal) => openNavigationApp(app, signal, 'home'))
   let introDemo: AbortController | undefined
   const disposePostUpdateIntro = mountPostUpdateIntro(document,
@@ -1110,12 +1278,15 @@ contextBridge.exposeInMainWorld('sherlockPptAnnotations', Object.freeze({
 contextBridge.exposeInMainWorld(
   'dshDesktop',
   Object.freeze({
+    retrySessionRead:(method:string, sessionId:string)=>ipcRenderer.invoke('conversation:retry-session-read',method,sessionId),
     appFactoryPrepare:(sessionId:string,prompt:string,previewMarks?:FactoryPreviewMarkSubmission)=>{if(!appFactory)throw Error('「创建新应用」尚未就绪。');return appFactory.prepare(sessionId,prompt,previewMarks)},
     appFactoryPreviewMarkStorage:(projectId:string,value:FactoryPreviewMarkStorageRequest)=>{
       const owner=getFactoryProfile()
       if(!owner)throw Error('当前账户尚未就绪。')
       return ipcRenderer.invoke('app-factory:project','previewMarks',owner,projectId,value)
     },
+    appFactorySidebarProjects: () => appFactory?.sidebarProjects() ?? Promise.resolve([]),
+    appFactoryOpenSidebarProject: async (id:string) => appFactory?.openSidebarProject(id),
     appFactoryConversations:(projectId:string, visibleIds:string[])=>appFactory?.conversations(projectId,visibleIds) ?? Promise.resolve([]),
     appFactoryConversationLocation:(sessionId:string)=>appFactory?.conversationLocation(sessionId),
     appFactoryRestoreConversation:(sessionId:string,location:import('../shared/app-factory-projects').FactoryConversationLocation)=>appFactory?.restoreConversation(sessionId,location),
@@ -1169,6 +1340,7 @@ contextBridge.exposeInMainWorld(
       check: (rows: unknown) => ipcRenderer.sendSync('office-sessions:check', rows)
     }),
     standaloneConversationDirectory: (): Promise<string> => ipcRenderer.invoke('conversation:standalone-directory'),
+    sidebarContent: (app: string, ids: string[]) => ipcRenderer.invoke('workspace-views:sidebar', app, ids),
     historyWorkspaceMode: (id: string) => ipcRenderer.sendSync('history:workspace-mode', id),
     rememberHistoryWorkspaceMode: (id: string, mode: string) => ipcRenderer.sendSync('history:workspace-mode', id, mode) === true,
     imageFactoryTasks: Object.freeze({

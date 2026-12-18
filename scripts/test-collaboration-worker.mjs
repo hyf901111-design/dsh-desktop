@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { WebSocket } from 'ws'
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -114,13 +115,20 @@ const command = (user, action, extra = {}) =>
     epoch,
     ...extra
   })
-const connect = async (user, scope = 'board') => {
+const connect = async (user, scope = 'board', direct = false) => {
   const t = await ok(
     call(user, '/tickets', {
       scope,
       ...(scope === 'board' ? { boardId } : {})
     })
   )
+  if (direct) {
+    const url = new URL(t.url, await mf.ready)
+    url.protocol = 'ws:'
+    // Observe the server's close code without waiting for the local proxy's TCP timeout.
+    const ws = new WebSocket(url, { closeTimeout: 1000 })
+    return { ws, ticket: t, welcome: next(ws, 'welcome') }
+  }
   const r = await mf.dispatchFetch('https://collab.local' + t.url, {
     headers: { Upgrade: 'websocket' }
   })
@@ -225,6 +233,15 @@ try {
   boardId = created.board.boardId
   assert.equal((await ok(call(0, '/boards', input))).board.boardId, boardId)
   assert.equal((await call(1, `/boards/${boardId}`)).status, 403)
+  const inbox = await connect(1, 'notifications')
+  await inbox.welcome
+  const pushed = next(
+    inbox.ws,
+    'notification',
+    (event) =>
+      event.notification.type === 'invitation' &&
+      event.notification.boardId === boardId
+  )
   const invite = await ok(
     command(0, 'invite', { publicId: people[1].user.publicId, role: 'editor' })
   )
@@ -238,6 +255,14 @@ try {
     ).status,
     403
   )
+  assert.equal(
+    (await pushed).notification.invitation.invitationId,
+    invite.invitation.invitationId
+  )
+  const pong = next(inbox.ws, 'pong')
+  inbox.ws.send('{"type":"ping"}')
+  await pong
+  console.log('PASS: live invitation push and authenticated notification pong')
   const ownerPending = await ok(call(0, `/boards/${boardId}`))
   assert.equal(
     ownerPending.pendingInvitations[0].invitationId,
@@ -273,6 +298,64 @@ try {
   assert.equal(twinWelcome.presence.filter((p) => p.userId === 'u0').length, 1)
   assert.equal(twinWelcome.presence.length, 2)
   twin.ws.close()
+  if (process.argv.includes('--check-heartbeats')) {
+    // Exercise real workerd alarms alongside a second, still-live session of u1.
+    const silentToken = '4'.repeat(64)
+    const silentIndex = tokens.push(silentToken) - 1
+    await db
+      .prepare('INSERT INTO sessions(hash,user_id,expires_at) VALUES(?,?,?)')
+      .bind(hash(silentToken), 'u1', Math.floor(Date.now() / 1000) + 3600)
+      .run()
+    const stale = await connect(silentIndex, 'notifications', true)
+    tokens.pop()
+    const idleViewer = await connect(2, 'board', true)
+    await Promise.all([stale.welcome, idleViewer.welcome])
+    const closed = (ws) =>
+      new Promise((resolve) =>
+        ws.addEventListener('close', (e) => resolve(e.code), { once: true })
+      )
+    const bothClosed = Promise.all([closed(stale.ws), closed(idleViewer.ws)])
+    await db
+      .prepare('DELETE FROM sessions WHERE hash=?')
+      .bind(hash(silentToken))
+      .run()
+    const started = Date.now()
+    for (let i = 1; i <= 4; i++) {
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.max(0, started + i * 10_000 - Date.now()))
+      )
+      await Promise.all(
+        [inbox, owner, editor].map(({ ws }) => {
+          const pong = next(ws, 'pong')
+          ws.send('{"type":"ping"}')
+          return pong
+        })
+      )
+    }
+    const codes = await Promise.race([
+      bothClosed,
+      new Promise((resolve) => setTimeout(resolve, 6000, null).unref())
+    ])
+    assert.deepEqual(
+      codes,
+      [4003, 4000],
+      'expected revoked login and expired presence to close independently'
+    )
+    const present = next(owner.ws, 'presence', (m) =>
+      m.presence.some((p) => p.cursor?.x === 77)
+    )
+    editor.ws.send(
+      JSON.stringify({ type: 'presence', cursor: { x: 77, y: 42 } })
+    )
+    assert.deepEqual((await present).presence.map((p) => p.userId).sort(), [
+      'u0',
+      'u1'
+    ])
+    console.log(
+      'PASS: 40s of live pings, silent session revocation, inactive peer expiry and immediate cursor update'
+    )
+  }
+  inbox.ws.close()
   assert.equal(
     (
       await mf.dispatchFetch('https://collab.local' + owner.ticket.url, {

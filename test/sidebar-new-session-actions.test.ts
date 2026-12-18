@@ -138,8 +138,8 @@ async function loadClientBundle(
     requestAnimationFrame: browserWindow?.requestAnimationFrame.bind(browserWindow),
     cancelAnimationFrame: browserWindow?.cancelAnimationFrame.bind(browserWindow),
     queueMicrotask,
-    setTimeout,
-    clearTimeout,
+    setTimeout, setInterval,
+    clearTimeout, clearInterval,
     console
   })
   if (descriptor === undefined) throw new Error(`${packageName} did not register its client bundle`)
@@ -186,7 +186,7 @@ async function researchRuntimeFixture(options: {
   const runtime = new Runtime({
     get: () => undefined,
     reflect: { provide: () => {} },
-    effect: (start: () => (() => void)) => { disposers.push(start()) }
+    effect: (start: () => (() => void) | void) => { const dispose = start(); if (dispose) disposers.push(dispose) }
   }, { sessions: {
     create: async () => ({ result: { ok: true, value: { sessionId: `research-${++nextId}` } } }),
     rename: async (payload: { sessionId: string; title: string }) => {
@@ -578,8 +578,10 @@ it('opens Home directly and keeps New Chat and New Research as separate actions'
       openHome, startSession, startResearchSession, renderSlot: () => null
     })))
     const sidebar = w.document.querySelector('[data-dsh-sidebar-root]')!
-    sidebar.querySelector('[data-sidebar-chat-entry]')!.dispatchEvent(new w.MouseEvent('click', { bubbles: true }))
-    expect(openHome).toHaveBeenCalledOnce()
+    sidebar.querySelector('[data-sidebar-home]')!.dispatchEvent(new w.MouseEvent('click', { bubbles: true }))
+    expect(openHome).toHaveBeenCalledTimes(2)
+    expect(startSession).toHaveBeenCalledOnce()
+    sidebar.dispatchEvent(new w.CustomEvent('sherlock:sidebar-new-chat', { bubbles: true }))
     sidebar.dispatchEvent(new w.CustomEvent('sherlock:sidebar-new-research', { bubbles: true }))
     expect(startSession).toHaveBeenCalledTimes(2)
     expect(startResearchSession).toHaveBeenCalledTimes(2)
@@ -590,7 +592,7 @@ it('opens Home directly and keeps New Chat and New Research as separate actions'
 })
 
 describe('Sherlock sidebar new-session actions', () => {
-  it('renders distinct New Chat and New Research buttons and routes each action separately', async () => {
+  it('renders Home in the wide rail and retains the separate Research action', async () => {
     const browserWindow = new Window({ url: 'https://sherlock.local/' })
     installBrowserGlobals(browserWindow)
     const client = await loadClientBundle('dsh-client-ui-sidebar', browserWindow, ['SidebarRoot'])
@@ -600,7 +602,9 @@ describe('Sherlock sidebar new-session actions', () => {
     const root = createRoot(host)
     const startSession = vi.fn()
     const startResearchSession = vi.fn()
+    const openHome = vi.fn()
     const labels: Record<string, string> = {
+      'sidebar.home.label': '主页',
       'session.new': '新建工作',
       'session.new.label': '新建工作',
       'session.newResearch': '新研究',
@@ -612,6 +616,7 @@ describe('Sherlock sidebar new-session actions', () => {
         root.render(createElement(SidebarRoot, {
           collapsed: false,
           width: 280,
+          openHome,
           startSession,
           startResearchSession,
           toggleSidebar: vi.fn(),
@@ -620,17 +625,18 @@ describe('Sherlock sidebar new-session actions', () => {
         }))
       })
 
-      const chat = host.querySelector('button[aria-label="新建工作"]') as HTMLElement | null
+      const home = host.querySelector('button[aria-label="主页"]') as HTMLElement | null
       const research = host.querySelector('button[aria-label="新建研究"]') as HTMLElement | null
-      expect(chat?.textContent).toContain('新建工作')
+      expect(home?.hasAttribute('data-sidebar-home')).toBe(true)
       expect(research?.textContent).toContain('新研究')
-      expect(chat?.querySelector('[data-test-icon="chat"]')).not.toBeNull()
+      expect(home?.querySelector('[data-test-icon="chat"]')).toBeNull()
       expect(research?.querySelector('[data-sherlock-research-icon]')).not.toBeNull()
       expect(research?.querySelector('[data-test-icon="search"]')).toBeNull()
 
-      await act(async () => { chat?.click() })
+      await act(async () => { home?.click() })
       await act(async () => { research?.click() })
-      expect(startSession).toHaveBeenCalledOnce()
+      expect(openHome).toHaveBeenCalledOnce()
+      expect(startSession).not.toHaveBeenCalled()
       expect(startResearchSession).toHaveBeenCalledOnce()
     } finally {
       await act(async () => { root.unmount() })
@@ -757,10 +763,13 @@ describe('Sherlock sidebar new-session actions', () => {
     const views = {
       subscribe: () => () => {},
       version: () => 1,
-      list: () => [{ id: 'chat', label: '对话' }, { id: 'research', label: '研究' }, { id: 'trajectory', label: '轨迹' }]
+      list: () => [{ id: 'chat', label: '对话' }, { id: 'research', label: '研究' }, { id: 'spreadsheet', label: '表格' }]
     }
     const actions = {
-      setView: vi.fn((view: string) => { state.view = view }), setDraft: vi.fn(), setInspect: vi.fn()
+      setView: vi.fn((view: string) => {
+        state.view = view
+        browserWindow.localStorage.setItem('ework.session.view.v1:session-new-research', view)
+      }), setDraft: vi.fn(), setInspect: vi.fn()
     }
     const renderSlot = (_name: string, _props?: unknown, options?: { only: string }) => {
       if (options?.only === undefined) return null
@@ -813,14 +822,14 @@ describe('Sherlock sidebar new-session actions', () => {
       if (persisted) browserWindow.localStorage.setItem(
         'sherlock.research.session-engaged.v1:session-new-research', '1'
       )
-      for (const target of ['trajectory', 'chat', 'research', 'chat', 'trajectory', 'research']) {
+      for (const target of ['spreadsheet', 'chat', 'research', 'chat', 'spreadsheet', 'research']) {
         await act(async () => {
           ;(host.querySelector(`[data-conversation-view-id="${target}"]`) as HTMLElement | null)?.click()
           render()
         })
         expect(actions.setView).toHaveBeenLastCalledWith(target)
         expect(host.querySelector(`[data-conversation-view-id="${target}"]`)
-          ?.getAttribute('aria-selected')).toBe('true')
+          ?.getAttribute('aria-selected'), 'Selected view '+target+' with '+state.view).toBe('true')
         expect(host.querySelector('header')?.getAttribute('aria-hidden')).toBeNull()
         if (target !== 'chat') expect(host.querySelector(`[data-rendered-view="${target}"]`)).not.toBeNull()
       }
@@ -1155,7 +1164,7 @@ describe('Sherlock sidebar new-session actions', () => {
     const runtime = new SessionRuntime({
       get: () => undefined,
       reflect: { provide: vi.fn() },
-      effect: (start: () => (() => void)) => { disposers.push(start()) }
+      effect: (start: () => (() => void) | void) => { const dispose = start(); if (dispose) disposers.push(dispose) }
     }, { sessions: {
       create: async () => ({ result: { ok: true, value: { sessionId: 'research-title' } } }),
       rename: async (payload: { sessionId: string; title: string }) => {

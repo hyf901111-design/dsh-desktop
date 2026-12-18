@@ -4,6 +4,7 @@ import { readFile, writeFile, mkdir, mkdtemp } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { deepSeekFlash } from '../../packages/dsh-research-task-runtime/deepseek-flash.js'
 import YAML from 'yaml'
 import { createBackend, resultForHost } from '../../packages/dsh-computer-backends/index.js'
 
@@ -16,7 +17,7 @@ const settings=YAML.parse(await readFile(join(profile,'settings.yaml'),'utf8'))
 const provider=settings['llm-pi-ai'].providers['volcengine-agent-plan']
 const key=YAML.parse(await readFile(join(profile,'.credentials.yaml'),'utf8'))[provider.apiKeyEnv]
 if(!key||provider.baseURL!=='https://ark.cn-beijing.volces.com/api/plan/v3')throw Error('缺少已配置的火山模型')
-const model='deepseek-v4-1-flash-261017', dir=await mkdtemp(join(tmpdir(),'ework-cross-app-'))
+const model=deepSeekFlash.snapshot, dir=await mkdtemp(join(tmpdir(),'ework-cross-app-'))
 const html='<html lang="zh"><meta charset="utf-8"><title>EWork Computer Use Benchmark</title><body style="background:#1f1f1f;color:white;padding:64px;font:24px system-ui"><h1>EWork 界面验收示例</h1><p>这是一张不含用户资料的测试页面。</p><section style="padding:32px;background:#333;border-radius:16px">研究看板 · 笔记 · 对话</section><p>测试码：FLASH-CROSS-APP</p></body></html>'
 const fixture=spawn(join(root,'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),[join(import.meta.dirname,'electron.cjs')],{env:{...process.env,ELECTRON_RUN_AS_NODE:'',BENCH_PROFILE:dir,BENCH_URL:'data:text/html;charset=utf-8,'+encodeURIComponent(html)},stdio:'ignore'})
 let backend;const started=Date.now(),trace=[]

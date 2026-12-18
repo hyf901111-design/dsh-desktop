@@ -1,4 +1,10 @@
+import { readSidebarViewMode, sidebarViewKey } from '../shared/sidebar-session-storage.mjs'
 import type { SidebarSearchResult } from './sidebar-session-search'
+
+// Hovering another application uses the same view as the visible rail.
+export function switcherOrder(rail: HTMLElement) {
+  return rail.dataset.sidebarSessionOrder || readSidebarViewMode(rail.ownerDocument.defaultView!, sidebarViewKey())
+}
 
 export const sidebarSessionSwitcherMotionCss = `
   .ework-session-switcher > nav {
@@ -43,7 +49,7 @@ type SwitcherSource<Row extends SwitcherRow> = {
   empty?(english: boolean): string
 }
 
-export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HTMLElement, source: SwitcherSource<Row>, kind: 'home' | 'messaging' = 'home') {
+export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HTMLElement, source: SwitcherSource<Row>, kind: 'home' | 'messaging' | import('../shared/navigation-shortcuts').NavigationApp = 'home') {
   const doc = sidebar.ownerDocument, win = doc.defaultView!
   if (!doc.getElementById('ework-session-switcher-motion')) {
     const style = doc.createElement('style')
@@ -53,7 +59,8 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
   }
   const panel = doc.createElement('div'), list = doc.createElement('nav')
   const messaging = kind === 'messaging'
-  panel.id = messaging ? 'ework-messaging-session-switcher' : 'ework-sidebar-session-switcher'
+  const app = !messaging && kind !== 'home' ? kind : undefined
+  panel.id = messaging ? 'ework-messaging-session-switcher' : 'ework-sidebar-session-switcher' + (app ? '-' + app : '')
   panel.className = 'ework-session-switcher'
   panel.popover = 'manual'
   panel.append(list)
@@ -126,7 +133,7 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
     for (const group of groups) {
       const section = doc.createElement('section'), rows = doc.createElement('div')
       const boardGroup = group.key === 'private' || group.key === 'shared'
-      if (!recent) {
+      if (!recent && group.title) {
         const heading = doc.createElement('h3')
         const disclosure = button(group.title, 'group:' + group.key)
         rows.id = panel.id + '-rows-' + encodeURIComponent(group.key)
@@ -190,7 +197,7 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
           if (event.detail === 0) home?.focus({ preventScroll: true })
           try {
             await source.open(row)
-            if (!messaging) {
+            if (!messaging && !app) {
               doc.dispatchEvent(new win.CustomEvent('sherlock:search-session-opened', { detail: { sessionId: row.area === 'workspaces' ? row.sessionId : undefined } }))
             }
           } catch (error) { source.showError?.(error) }
@@ -286,7 +293,7 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
   }
   function bind() {
     const next = sidebar.dataset.dshSidebarWide === 'false'
-      ? sidebar.querySelector<HTMLButtonElement>(messaging ? 'button[data-messaging-entry]' : 'button[data-sidebar-home]')
+      ? sidebar.querySelector<HTMLButtonElement>(app ? '[data-navigation-rail] > button[data-navigation-app="' + app + '"]:not([hidden])' : messaging ? 'button[data-messaging-entry]' : 'button[data-sidebar-home]')
       : null
     if (next) {
       const hint = english() ? 'Press Down Arrow to switch conversations' : '按向下方向键切换会话'
@@ -328,7 +335,7 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
     if (panel.isConnected && !panel.inert && records.some(record => record.attributeName === 'data-odyssey-locale')) render()
   })
   observer.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-odyssey-locale'] })
-  observer.observe(sidebar, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-dsh-sidebar-wide'] })
+  observer.observe(sidebar, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-dsh-sidebar-wide', 'data-navigation-app', 'hidden'] })
   bind()
   return () => { observer.disconnect(); lifetime.abort(); detach() }
 }

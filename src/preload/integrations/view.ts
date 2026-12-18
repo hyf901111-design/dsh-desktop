@@ -110,9 +110,12 @@ export class IntegrationView {
         this.message = '';
         if (path) {
             this.clearToolGrantDraft();
-            this.history = [parseIntegrationRoute(path)];
+            const route = parseIntegrationRoute(path);
+            const parent = route.page === 'market' && tabs.find(tab => marketKinds[tab] === route.kind);
+            this.history = parent ? [{page:'list',tab:parent},route] : [route];
         }
         this.host.open('integrations',undefined,'visit');
+        this.host.setRightPaneExpanded(true);
         this.render();
         await this.refresh();
         if (this.route.page === 'market')
@@ -204,7 +207,7 @@ export class IntegrationView {
         this.history.pop();
         this.render(this.route.scrollTop ?? 0);
     }
-    private async refresh(quiet = false) { const epoch = this.epoch, seq = ++this.refreshSeq; if(!quiet){this.loading = true; this.render();} try {
+    async refresh(quiet = false) { const epoch = this.epoch, seq = ++this.refreshSeq; if(!quiet){this.loading = true; this.render();} try {
         const reply = await this.request({ type: 'snapshot' }, 'snapshot');
         if (epoch !== this.epoch || seq !== this.refreshSeq)
             return;
@@ -346,11 +349,12 @@ export class IntegrationView {
         const previousDocument=this.root.querySelector<HTMLElement>('[data-skill-detail]');
         const previewScroll=skillPage && previousDocument?.dataset.skillId===currentRow.id && previousDocument.dataset.skillRevision===String(currentRow.revision) ? previousDocument.scrollTop : 0;
         const pageScroll=restoreScroll ?? this.root.querySelector<HTMLElement>('.ig-scroll')?.scrollTop ?? 0;
+        this.root.dataset.integrationPage = route.page === 'list' ? route.tab : route.page === 'market' ? 'market/' + route.kind : route.page;
         this.root.classList.toggle('ig-skill-detail-page',skillPage);
         this.ensureSkillDetail(currentRow);
         const subtitle = route.page === 'list' ? subtitles[route.tab] : route.page === 'market' ? '为研究、写作与日常协作添加能力' : route.page === 'detail' ? (currentRow?.kind === 'connection' ? '管理这条连接的使用范围、凭据和工具' : currentRow?.description || '') : route.page === 'market-detail' ? '了解能力与权限，选择适合你的工作方式' : route.page === 'connection' ? this.connectionEditor.subtitle(this.draft) : route.page === 'skill-import' ? '把已有的工作方法添加到 EWork' : route.page === 'create-plugin' ? '将技能与连接组合成一套可复用的能力' : route.page === 'add-source' ? '从团队或组织维护的目录中发现插件' : '';
         const actions = route.page === 'list' ? `${button('market', marketNames[marketKinds[route.tab]])}${addMenuButton()}` : route.page === 'market' ? button('add-source','添加来源') : '';
-        this.root.innerHTML = `<header class="ig-chrome workspace-app-topbar">${workspaceBackButton('','previous-page')}${workspaceAppHeading('plugin')}</header><div class="ig-scroll"><div class="ig-content"><header class="ig-heading"><div>${route.page === 'list' ? '' : `<h1 ${route.page==='detail' && currentRow?.kind!=='plugin'?'data-ui-preserve':''}>${esc(this.title())}</h1>`}${subtitle ? `<p class="ig-subtitle" ${route.page==='detail' && currentRow?.kind!=='connection'?'data-ui-preserve':''}>${esc(subtitle)}</p>` : ''}</div><div class="ig-actions">${actions}</div></header><div class="ig-error" role="alert"></div><div class="ig-live" role="status" aria-live="polite" aria-atomic="true"></div><div class="ig-page">${this.content()}</div></div></div>`;
+        this.root.innerHTML = `<header class="ig-chrome workspace-app-topbar">${route.page === 'list' ? '' : workspaceBackButton('','previous-page')}${workspaceAppHeading('plugin')}</header><div class="ig-scroll"><div class="ig-content"><header class="ig-heading"><div>${route.page === 'list' ? '' : `<h1 ${route.page==='detail' && currentRow?.kind!=='plugin'?'data-ui-preserve':''}>${esc(this.title())}</h1>`}${subtitle ? `<p class="ig-subtitle" ${route.page==='detail' && currentRow?.kind!=='connection'?'data-ui-preserve':''}>${esc(subtitle)}</p>` : ''}</div><div class="ig-actions">${actions}</div></header><div class="ig-error" role="alert"></div><div class="ig-live" role="status" aria-live="polite" aria-atomic="true"></div><div class="ig-page">${this.content()}</div></div></div>`;
         this.root.querySelector<HTMLElement>('.ig-scroll')!.scrollTop=skillPage?0:pageScroll;
         if(skillPage){const preview=this.root.querySelector<HTMLElement>('[data-skill-detail]');if(preview)preview.scrollTop=previewScroll;}
         this.renderFeedback();

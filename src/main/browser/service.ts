@@ -43,8 +43,8 @@ export function registerBrowserApp(options:Options){
  let menuScope:MenuScope|undefined,noticeScope:MenuScope|undefined
  const notices=createBrowserMenuOverlay(menuPreload,window,()=>{})
  const hideNotices=()=>{noticeScope=undefined;notices.hide()}
- const menu=createBrowserMenuOverlay(menuPreload,window,value=>{const scope=menuScope;if(!scope||value.id!==scope.id||value.revision!==scope.revision||!appActive||ownerSessionId!==scope.owner||current().id!==scope.tabId||current().url!==scope.url){menu.hide();menuScope=undefined;return}window().webContents.send('browser-app:menu-event',value);if(value.kind==='dismiss'){hideMenu();const through=value.through,b=scope.bounds,z=scope.zoom||1;if(through&&b){const win=window(),[width=0,height=0]=win.getContentSize(),x=Math.round(b.x+through.x*z),y=Math.round(b.y+through.y*z);if(x>=0&&y>=0&&x<width&&y<height){const within=rect&&visible&&x>=rect.x&&x<rect.x+rect.width&&y>=rect.y&&y<rect.y+rect.height,target=within?live.get(scope.tabId)?.view.webContents:win.webContents;if(target&&!target.isDestroyed()){target.focus();const point={x:within?x-rect!.x:x,y:within?y-rect!.y:y,button:through.button||'left',clickCount:1};target.sendInputEvent({...point,type:'mouseDown'});target.sendInputEvent({...point,type:'mouseUp'})}}}}})
- const hideMenu=(notify=false)=>{const scope=menuScope;menuScope=undefined;menu.hide();if(notify&&scope)window().webContents.send('browser-app:menu-event',{id:scope.id,revision:scope.revision,kind:'dismiss'})}
+ const menu=createBrowserMenuOverlay(menuPreload,window,value=>{const scope=menuScope;if(!scope||value.id!==scope.id||value.revision!==scope.revision||!appActive||ownerSessionId!==scope.owner||current().id!==scope.tabId||current().url!==scope.url){menu.hide();menuScope=undefined;return}window().webContents.send('browser-app:menu-event',value);if(value.kind==='dismiss'){hideMenu(false,'dismiss');const through=value.through,b=scope.bounds,z=scope.zoom||1;if(through&&b){const win=window(),[width=0,height=0]=win.getContentSize(),x=Math.round(b.x+through.x*z),y=Math.round(b.y+through.y*z);if(x>=0&&y>=0&&x<width&&y<height){const within=rect&&visible&&x>=rect.x&&x<rect.x+rect.width&&y>=rect.y&&y<rect.y+rect.height,target=within?live.get(scope.tabId)?.view.webContents:win.webContents;if(target&&!target.isDestroyed()){target.focus();const point={x:within?x-rect!.x:x,y:within?y-rect!.y:y,button:through.button||'left',clickCount:1};target.sendInputEvent({...point,type:'mouseDown'});target.sendInputEvent({...point,type:'mouseUp'})}}}}})
+ const hideMenu=(notify=false,reason?:'dismiss')=>{const scope=menuScope;menuScope=undefined;menu.hide(reason);if(notify&&scope)window().webContents.send('browser-app:menu-event',{id:scope.id,revision:scope.revision,kind:'dismiss'})}
  const routeMenuKey=(event:{preventDefault():void},input:Electron.Input)=>{const scope=menuScope;if(!scope||!appActive||scope.owner!==ownerSessionId||scope.tabId!==current().id||scope.url!==current().url)return false;if(menu.key(input)){event.preventDefault();return true}return false}
  const routeRegionPointer=(_event:unknown,input:{type:string})=>{if(input.type==='mouseDown')region.cancelSelecting()}
  const translation=createBrowserTranslationManager({runtimeUrl:()=>options.runtimeUrl?.(),onChange:()=>publish()})
@@ -180,7 +180,7 @@ export function registerBrowserApp(options:Options){
    if(input.type!=='mouseDown')return
    popupGestureAt=Date.now()
    if(disposed||!appActive||!visible||model.activeId!==tab.id||live.get(tab.id)!==e)return
-   if(menu.isShown()&&menuScope)hideMenu(true)
+   if(menu.isShown()&&menuScope)hideMenu(true,'dismiss')
    else window().webContents.send('browser-app:page-pointer-down',tab.id)
   })
   wc.on('before-input-event',(event,input)=>{if(routeMenuKey(event,input))return;if(input.type==='keyDown')popupGestureAt=Date.now()})
@@ -216,7 +216,7 @@ export function registerBrowserApp(options:Options){
   if(!model.tabs.length)model.newTab()
   if(method==='snapshot'){if(nativeMenus)void menu.warm();if(nativeRegion)void region.warm().catch(()=>{});return snapshot()}
   if(method==='check-downloads'){await checkDownloads();return true}
-  if(method==='menu-hide'){if(input?.passive){if(input.id===noticeScope?.id)hideNotices();return true}if(!input?.id||input.id===menuScope?.id){const focused=menu.isFocused();hideMenu();if(focused)window().webContents.focus()}return true}
+  if(method==='menu-hide'){if(input?.passive){if(input.id===noticeScope?.id)hideNotices();return true}if(!input?.id||input.id===menuScope?.id){const focused=menu.isFocused();hideMenu(false,input.dismissedCenter===true?'dismiss':undefined);if(focused)window().webContents.focus()}return true}
   if(method==='menu'){
    if(!nativeMenus||!appActive||input.owner!==ownerSessionId||input.tabId!==current().id||input.url!==current().url||!current().url||current().page||current().error)throw Error('菜单所属网页已变化。')
    const win=window(),z=win.webContents.getZoomFactor(),[width=0,height=0]=win.getContentSize(),b=input.bounds

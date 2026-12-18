@@ -16,6 +16,7 @@ it('dismisses sidebar More across the shell and sandbox while delivering the ori
       const status = document.getElementById('status')
       const view = new ScheduledTaskView(document, {}, undefined, undefined, {
         newNote: async () => { status.textContent = '已创建笔记' },
+        newPresentation: async () => {},
         pinApp: app => { status.textContent = '已置顶 ' + app }
       })
       view.mount()
@@ -42,6 +43,8 @@ it('dismisses sidebar More across the shell and sandbox while delivering the ori
           <main></main><section><button id="outside">外部操作</button><output id="status"></output>
           <iframe title="编辑器" sandbox srcdoc="<button>编辑</button>"></iframe></section></html>`
       }))
+      await page.route('https://sidebar.test/figma-check.svg', (route: any) =>
+        route.fulfill({ contentType: 'image/svg+xml', path: 'build/brand/figma-check.svg' }))
       await page.goto('https://sidebar.test/')
       expect(await page.title()).toBe('侧栏和应用预览')
       await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
@@ -60,7 +63,28 @@ it('dismisses sidebar More across the shell and sandbox while delivering the ori
         expect(await more.getAttribute('aria-expanded')).toBe('false')
       }
 
+      const setApp = (app: string) => page.evaluate((id: string) => {
+        if (id) document.documentElement.dataset.sidebarFilter = id
+        else delete document.documentElement.dataset.sidebarFilter
+        document.dispatchEvent(new Event('sherlock:sidebar-filter'))
+      }, app)
+      await setApp('presentation')
       await open()
+      const current = menu.locator('[aria-current="page"]')
+      expect(await current.allTextContents()).toEqual(['演示'])
+      expect(await current.getAttribute('data-active')).toBe('true')
+      expect(await current.evaluate((el: HTMLElement) => document.activeElement === el)).toBe(true)
+      await page.mouse.move(500, 400)
+      expect(await current.evaluate((el: HTMLElement) => {
+        const mark = getComputedStyle(el, '::after')
+        return getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+          mark.content === '""' && mark.maskImage.includes('figma-check.svg')
+      })).toBe(true)
+      expect(await menu.locator('[data-st-menu-pin][aria-current]').count()).toBe(0)
+      await setApp('note')
+      expect(await current.allTextContents()).toEqual(['笔记'])
+      await setApp('')
+      expect(await menu.locator('[aria-current], [data-active=true]').count()).toBe(0)
       await frame.locator('button').first().evaluate((el: HTMLElement) => {
         el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
         parent.postMessage({ channel: 'odyssey:app-preview-pointer', nonce: 'invalid' }, '*')

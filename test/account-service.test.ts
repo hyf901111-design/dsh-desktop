@@ -891,6 +891,23 @@ it('cancels chat recovery when the captured account changes before reconnect', a
   ])
 })
 
+it('shows the upgraded Flash snapshot on legacy catalogs without changing saved IDs, Economy or newer names', async () => {
+  const { service, endpoint } = await setup()
+  const local = globalThis.fetch
+  const id = 'deepseek-v4.1-flash'
+  const economy = { id: id + '-economy', name: 'DeepSeek V4.1 Flash Economy' }
+  const newer = { id, name: 'DeepSeek V4.1 Flash (newer)' }
+  const remote = vi.fn()
+  vi.stubGlobal('fetch', remote)
+  for (const [index, flash] of [{ id, name: 'DeepSeek V4.1 Flash' }, newer].entries()) {
+    remote.mockResolvedValueOnce(Response.json({ user: { id: 'account-' + index }, token: 'a'.repeat(64) }))
+      .mockResolvedValueOnce(Response.json({ models: [flash, economy], image: false }))
+    await service.invoke('login', {})
+    const response = await local(new URL('/hosted-ai/catalog', endpoint.url), { headers: { authorization: 'Bearer ' + endpoint.token } })
+    expect((await response.json()).models).toEqual([index ? newer : { id, name: 'DeepSeek V4.1 Flash 1214' }, economy])
+  }
+})
+
 it('recovers the first hosted directory promptly and shares the retry between requesters', async () => {
   const { service, endpoint } = await setup()
   const local = globalThis.fetch

@@ -1,5 +1,6 @@
 import {expect,it,vi} from 'vitest'
 import {readFileSync} from 'node:fs'
+import {patchBetterSidebarClient} from '../scripts/lib/patch-sherlock-better-sidebar.mjs'
 import {patchPendingConversationPanel,stripPendingConversationPanel} from '../scripts/lib/pending-conversation-panel.mjs'
 const allLeaves = node => node.children?.flatMap(allLeaves) ?? [node]
 const mapLeaf = (node, id, visit) => {
@@ -279,4 +280,19 @@ it('selects the first tab on a fresh session and keeps a subsequent selection wh
  // A previously saved choice also survives bringing the Chat tab back from a different mode.
  const restored=applyDedupe({...selected,splits:{...selected.splits,tabs:first.splits.tabs}},chat,{})
  expect(restored.splits.active).toBe(files.id)
+})
+
+it('upgrades profiles whose pane was changed after journaling, and still rejects other changes',()=>{
+ const current=patchBetterSidebarClient(readFileSync('build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js','utf8'))
+ const at=current.indexOf('/* pending-conversation-panel:start:v1 */')
+ expect(at).toBeGreaterThan(0)
+ const before=stripPendingConversationPanel(current)
+ const from=before.indexOf('/* sherlock:management-pane:v1 */')
+ const to=before.indexOf('const [scheduledPanel, setScheduledPanel]',from)
+ expect(to).toBeGreaterThan(from)
+ const previous=before.slice(0,from)+'const [workspacePanel, setWorkspacePanel] = react.useState({active:false});\n      '+before.slice(to)
+ const legacy=patchPendingConversationPanel(previous)
+ const installed=current.slice(0,at)+legacy.slice(legacy.indexOf('/* pending-conversation-panel:start:v1 */'))
+ expect(patchBetterSidebarClient(installed)).toBe(current)
+ expect(()=>patchBetterSidebarClient(installed.replace('const managedSurface =','const changedSurface ='))).toThrow(/anchor drift/)
 })

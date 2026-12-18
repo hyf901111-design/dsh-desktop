@@ -7,6 +7,7 @@ import workspaceSettingsIcon from './browser/assets/settings.svg?inline'
 import moreIcon from './browser/assets/more.svg?inline'
 import chatIcon from './browser/assets/chat.svg?inline'
 import workspaceIcon from './browser/assets/workspace.svg?inline'
+import plusIcon from './image-factory/assets/plus.svg?inline'
 
 const chatTitleIcon = 'url("' + chatIcon.replaceAll('"', '%22') + '")'
 
@@ -50,7 +51,7 @@ export function revealWorkspaceTab(list: HTMLElement) {
   clipWorkspaceTabs(list)
 }
 
-const controls = 'body :is(.workspace-back-button, :is([data-scheduled-panel],[data-workspace-panel=integrations]) [data-odyssey-panel-entry=right])'
+const controls = 'body :is(.workspace-back-button, :is([data-scheduled-panel],[data-workspace-panel=integrations],[data-workspace-panel=scheduled]) [data-odyssey-panel-entry=right])'
 const workspaceDotSelectors = (['chat', ...workspaceContentViews]).map(view =>
   `html[data-workspace-view-content~="${view}"] :is(.eb-workspace-tabs,.workspace-view-overflow-menu) button[data-workspace-native-view="${view}"]:not([aria-current=true])::after`
 ).join(',')
@@ -154,6 +155,22 @@ ${workspaceDotSelectors}{content:"";position:absolute;inset:4px 3px auto auto;wi
  :is(.workspace-app-topbar,[data-srb-session-header]) .eb-workspace-tabs button[data-workspace-native-view]{padding:0 6px;font-size:13px}
 }
 [data-session-workspace-controls]{order:2}
+body button.workspace-session-add{
+  display:grid;place-items:center;flex:none;box-sizing:border-box;width:32px;height:32px;padding:0;
+  border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,var(--odyssey-muted,#888));
+  cursor:pointer;-webkit-app-region:no-drag
+}
+body button.workspace-session-add::before{
+  content:"";width:20px;height:20px;background:currentColor;mask:url('${plusIcon.replaceAll("'", '%27')}') center/contain no-repeat
+}
+body button.workspace-session-add:is(:hover,:focus-visible){
+  color:var(--dsw-alias-label-primary,var(--odyssey-text,currentColor));background:var(--odyssey-menu-row,color-mix(in srgb,currentColor 9%,transparent))
+}
+body button.workspace-session-add:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+body :is(.workspace-app-topbar,[data-srb-session-header]) > button.workspace-session-add{margin-inline-start:auto;order:4}
+body [data-srb-utilities] > button.workspace-session-add{order:-1}
+body:has([data-odyssey-panel-right="closed"]) .workspace-app-topbar:has(> .workspace-session-add){padding-inline-end:88px}
+@container(max-width:480px){body button.workspace-session-add{width:28px;height:28px}}
 
 :is(.workspace-app-topbar,[data-srb-session-header]) .eb-workspace-controls :is(.eb-workspace-toggle,.eb-workspace-edit,[data-workspace-native-view]){
   border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,var(--odyssey-muted,#888));

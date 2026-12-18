@@ -90,6 +90,18 @@ body:has([data-odyssey-panel-right="closed"]) .wSkVaW_header { padding-right:56p
 .t8lSSG_panel .t8lSSG_tabTitle { flex:0 1 auto; width:auto; }
 .t8lSSG_panel .t8lSSG_tabClose,.t8lSSG_panel .t8lSSG_tabClose>svg { width:12px; height:12px; }
 .sRp_conversation { padding-inline:16px; }
+[data-session-open-retry] {
+  display:block;
+  margin:10px auto 0;
+  border:0;
+  border-radius:7px;
+  padding:6px 12px;
+  font:inherit;
+  color:var(--dsh-text-primary,inherit);
+  background:color-mix(in srgb, currentColor 9%, transparent);
+  cursor:pointer;
+}
+[data-session-open-retry]:hover { background:color-mix(in srgb, currentColor 15%, transparent); }
 /* Only a standalone loading or error message takes the centre of the reading pane. */
 [data-research-conversation-host]:has([data-resident-conversation-status].Md3f7G_openError:only-child,
   .Md3f7G_root:only-child [data-chat-flow] > :is(.Md3f7G_hint,.Md3f7G_openError):only-child) {
@@ -416,7 +428,7 @@ body:has(
   --odyssey-popup-window-drag:no-drag;
   & :is(
     #dsh-desktop-drag-region,.dsh-sidebar-drag-region,.wSkVaW_header,.wSkVaW_titleRow,
-    .workspace-app-title,.workspace-app-title *,.if-top,.if-top-title,
+    .workspace-app-title,.workspace-app-title *,.if-top,
     .eb-root > .eb-tabs,.eb-root > .eb-tabs :is(.eb-app-label,.eb-app-label *),.knowledge-header
   ) {
     -webkit-app-region:no-drag!important;
@@ -449,6 +461,17 @@ body:has(
 }
 @container odyssey-bar (width < 326px) {
   .t8lSSG_panel [data-odyssey-panel-tab][data-odyssey-resident-conversation-tab] { width:28px; }
+}
+/* The Chinese Knowledge Base label needs one more character than Files.
+   Share that difference without increasing the width of the tab strip. */
+.t8lSSG_panel [data-odyssey-resident-conversation-tab] + .t8lSSG_tabList [data-odyssey-panel-tab-id="sherlock-knowledge-library"] {
+  flex-basis:calc(12px + 13px); /* horizontal padding plus one character */
+}
+@container odyssey-tab (width < 59px) {
+  .t8lSSG_panel [data-odyssey-panel-tab-id="sherlock-knowledge-library"]:has(>svg) .t8lSSG_tabTitle {
+    position:absolute; width:1px; height:1px; clip-path:inset(50%);
+  }
+  .t8lSSG_panel [data-odyssey-panel-tab-id="sherlock-knowledge-library"] > svg { margin-inline:auto; }
 }
 /* Keep the accessible name and native full-title tooltip even in icon mode. */
 @container odyssey-tab (width < 46px) {

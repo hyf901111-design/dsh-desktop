@@ -39,11 +39,17 @@ export class NativeBrowserMenuProjection{
  private focus=()=>{const active=this.document.activeElement;if(active&&this.roots.some(root=>root.element.contains(active))){const row=[...this.controls].find(([,element])=>element===active);if(row){this.focusId=row[0];this.readSelection(active);this.schedule()}}}
  private readSelection(element:Element){const input=element as HTMLInputElement;if(typeof input.selectionStart==='number')this.selection={start:input.selectionStart,end:input.selectionEnd??input.selectionStart,direction:input.selectionDirection??undefined};else this.selection=undefined}
  private restore(root:Projected){delete root.element.dataset.browserProjected;if(!root.element.matches(switcherSelector)){if(root.aria===null)root.element.removeAttribute('aria-hidden');else root.element.setAttribute('aria-hidden',root.aria);root.element.inert=root.inert}this.resize?.unobserve(root.element)}
- private reset(){this.request++;for(const root of this.roots)this.restore(root);this.roots=[];this.controls.clear();this.ids.clear();this.group='';this.signature='';this.focusId='';this.selection=undefined;const id=this.id;this.id='';if(id)void this.bridge.request('menu-hide',{id,passive:this.noticesOnly}).catch(()=>{})}
- private key(element:Element,root:Element){
+ private reset(){
+  const dismissedCenter=this.roots.some(({element})=>!element.isConnected&&element.matches(notificationCenterSelector))
+  this.request++;for(const root of this.roots)this.restore(root);this.roots=[];this.controls.clear();this.ids.clear();this.group='';this.signature='';this.focusId='';this.selection=undefined
+  const id=this.id;this.id=''
+  if(id)void this.bridge.request('menu-hide',{id,passive:this.noticesOnly,dismissedCenter}).catch(()=>{})
+ }
+ private key(element:Element,root:Element,path:string){
   if(element===root&&root.matches(hoverCardSelector))return this.documentRootId(root)
-  const path:number[]=[];let current:Element|null=element;while(current&&current!==root){path.unshift([...current.parentElement!.children].indexOf(current));current=current.parentElement}return [root.getAttribute('data-browser-panel')||root.className,element.tagName,...['data-field','data-action','data-id','data-row-id','data-folder','data-url','name','aria-label','role'].map(name=>element.getAttribute(name)||''),path.join('.')].join('|')}
- private controlId(element:Element,root:Element){const key=this.key(element,root);let id=this.ids.get(key);if(!id){id='c'+(++this.nextId);this.ids.set(key,id)}this.controls.set(id,element);return id}
+  return [root.getAttribute('data-browser-panel')||root.className,element.tagName,...['data-field','data-action','data-id','data-row-id','data-folder','data-url','name','aria-label','role'].map(name=>element.getAttribute(name)||''),path].join('|')
+ }
+ private controlId(element:Element,root:Element,path:string){const key=this.key(element,root,path);let id=this.ids.get(key);if(!id){id='c'+(++this.nextId);this.ids.set(key,id)}this.controls.set(id,element);return id}
  private fontCss(){
   if(this.fontStyles!==undefined)return this.fontStyles
   const rules:string[]=[]
@@ -74,9 +80,9 @@ export class NativeBrowserMenuProjection{
    this.scrollStyles.push(`[data-native-control="${id}"]${pseudo}{${['width','height','display','background-color','border-radius'].map(name=>name+':'+paint.getPropertyValue(name)).join(';')}}`)
   }
  }
- private clone(element:Element,root:Element,sharedStyles?:Map<string,string>):Element|null{
+ private clone(element:Element,root:Element,sharedStyles?:Map<string,string>,path=''):Element|null{
   if(['SCRIPT','STYLE','LINK','IFRAME','OBJECT','EMBED'].includes(element.tagName))return null
-  const copy=element.cloneNode(false) as HTMLElement,id=this.controlId(element,root)
+  const copy=element.cloneNode(false) as HTMLElement,id=this.controlId(element,root,path)
   for(const attribute of [...copy.attributes])if(/^on/i.test(attribute.name)||['inert','autofocus','popover','data-browser-projected'].includes(attribute.name))copy.removeAttribute(attribute.name)
   copy.setAttribute('data-native-control',id);if(element.matches(sharedStyles?'button,a,input,textarea,select,label':actionable))copy.setAttribute('data-native-clickable','')
   if(copy.hasAttribute('href'))copy.setAttribute('href','#')
@@ -109,7 +115,19 @@ export class NativeBrowserMenuProjection{
   if(element===root&&root.matches(switcherSelector)&&root.hasAttribute('data-switcher-closing'))copy.inert=true
   if(element instanceof this.document.defaultView!.HTMLInputElement){copy.setAttribute('value',element.value);if(element.checked)copy.setAttribute('checked','');else copy.removeAttribute('checked')}
   if(element instanceof this.document.defaultView!.HTMLTextAreaElement)copy.textContent=element.value
-  else for(const child of element.childNodes){if(child.nodeType===3)copy.append(child.cloneNode());else if(child.nodeType===1){const cloned=this.clone(child as Element,root,sharedStyles);if(cloned)copy.append(cloned)}}
+  else {
+   // Carry the source element index while traversing. Searching all siblings
+   // for every descendant made long notification lists quadratic to project.
+   let index=0
+   for(const child of element.childNodes){
+    if(child.nodeType===3)copy.append(child.cloneNode())
+    else if(child.nodeType===1){
+     const cloned=this.clone(child as Element,root,sharedStyles,path?path+'.'+index:String(index))
+     index++
+     if(cloned)copy.append(cloned)
+    }
+   }
+  }
   if(root.matches(switcherSelector)&&element.matches('h3 > button')){
    // Cloning a DOM node omits its CSS folder and disclosure icons.
    for(const pseudo of ['::before','::after']){
@@ -155,13 +173,27 @@ export class NativeBrowserMenuProjection{
   if(!table&&!roots.some(intersectsPage)){this.reset();return}
   const hoverCard=!table&&!this.noticesOnly&&hoverCards.length>0&&!menus.some(intersectsPage)
   const switcher=roots.length===1&&roots[0]!.matches(switcherSelector)
+  const notificationCenter=roots.length===1&&roots[0]!.matches(notificationCenterSelector)
+  // A transparent WebContentsView still takes clicks. Limit its lower shadow
+  // to the gap so the whole bell remains available for a second press.
+  const bellTop=notificationCenter?this.document.querySelector('.srb-bell')?.getBoundingClientRect().top:undefined
   const anchor=switcher?this.document.querySelector(`[data-dsh-sidebar-wide=false] [aria-controls="${roots[0]!.id}"]`)?.getBoundingClientRect():undefined
   const passive=roots.every(passiveSurface)
   const group=roots.map(element=>element.closest('.eb-root')?'browser:'+(element.getAttribute('data-browser-panel')||element.className):this.documentRootId(element)).join(',')
   if(group!==this.group){this.reset();this.group=group;this.id=crypto.randomUUID();this.revision++;this.ids.clear()}
   for(const previous of this.roots)if(!roots.includes(previous.element))this.restore(previous)
   const previous=new Map(this.roots.map(root=>[root.element,root]));this.roots=roots.map(element=>previous.get(element)||{element,aria:element.getAttribute('aria-hidden'),inert:element.inert})
-  this.controls.clear();this.scrollStyles=[];const boxes=roots.map(root=>root.getBoundingClientRect()),extent=candidates.filter(element=>roots.some(root=>root.contains(element))).map(element=>element.getBoundingClientRect()),win=this.document.defaultView!,material=!passive&&roots.every(root=>root.matches(glassMenuSelector))&&/Mac/.test(win.navigator.platform)?'menu':undefined,inset=material||switcher?0:20,left=Math.max(0,Math.floor(Math.min(...extent.map(r=>r.left))-(hoverCard?8:inset))),top=Math.max(0,Math.floor(Math.min(...extent.map(r=>r.top))-inset)),right=Math.min(win.innerWidth,Math.ceil(Math.max(...extent.map(r=>r.right))+inset)),bottom=Math.min(win.innerHeight,Math.ceil(Math.max(...extent.map(r=>r.bottom))+inset))
+  this.controls.clear();this.scrollStyles=[]
+  const boxes=roots.map(root=>root.getBoundingClientRect())
+  const extent=candidates.filter(element=>roots.some(root=>root.contains(element))).map(element=>element.getBoundingClientRect())
+  const win=this.document.defaultView!
+  const material=!passive&&roots.every(root=>root.matches(glassMenuSelector))&&/Mac/.test(win.navigator.platform)?'menu':undefined
+  const inset=material||switcher?0:20
+  const left=Math.max(0,Math.floor(Math.min(...extent.map(r=>r.left))-(hoverCard?8:inset)))
+  const top=Math.max(0,Math.floor(Math.min(...extent.map(r=>r.top))-inset))
+  const right=Math.min(win.innerWidth,Math.ceil(Math.max(...extent.map(r=>r.right))+inset))
+  const edge=Math.ceil(Math.max(...extent.map(r=>r.bottom)))
+  const bottom=Math.min(win.innerHeight,edge+inset,bellTop!==undefined&&bellTop>=edge?Math.floor(bellTop):win.innerHeight)
   const dark=browser.dataset.dark==='true'
   const sharedStyles=table||switcher?new Map<string,string>():undefined
   const copies=roots.map((root,index)=>{
@@ -180,9 +212,12 @@ export class NativeBrowserMenuProjection{
   const ringCss=switcher?roots[0]!.querySelector('.ework-switcher-activity style.dshStateRingMotion')?.textContent||'':''
   const listCss=(sharedStyles?[...sharedStyles].map(([rule,key])=>'[data-native-row-style='+key+']{'+rule+'}').join('\n'):'')+'\n'+ringCss+(switcher?sidebarSessionSwitcherMotionCss:'')
   const backdropCss=table?'.odyssey-table-dialog::backdrop{background:'+win.getComputedStyle(table,'::backdrop').backgroundColor+'}':''
-  const notificationCss=roots.some(root=>root.matches(notificationCenterSelector))?notificationCenterStyles:''
+  let notificationCss=roots.some(root=>root.matches(notificationCenterSelector))?notificationCenterStyles:''
+  // Feather only the shadow outside the panel. A hard crop is especially
+  // visible where the dark center crosses a light page.
+  if(notificationCenter&&bottom>edge)notificationCss+='\n#native-menu-content{mask-image:linear-gradient(black '+(edge-top)+'px,transparent)}'
   const pageContext=roots.find(root=>root.matches('[data-browser-page-context-menu]')),row=pageContext?win.getComputedStyle(pageContext).getPropertyValue('--odyssey-menu-row').trim():'',css=listCss+'\n'+backdropCss+'\n'+notificationCss+'\n'+this.scrollStyles.join('\n')+`\nhtml,body{margin:0;background:transparent;color-scheme:${dark?'dark':'light'}}*{box-sizing:border-box}body{--native-menu-hover:${row||(switcher?win.getComputedStyle(roots[0]!).getPropertyValue('--switcher-highlight'):'')||(dark?'rgba(255,255,255,.08)':'rgba(0,0,0,.05)')}}[data-native-clickable]:not(.srb-notifications *):not(:disabled):hover{background-color:var(--native-menu-hover)!important}`+'\n'+this.fontCss()
-  const state={id:this.id,revision:this.revision,owner:browser.dataset.sessionId||'',tabId:browser.dataset.tabId,url:browser.dataset.url,bounds:table?{x:0,y:0,width:win.innerWidth,height:win.innerHeight}:{x:left,y:top,width:right-left,height:bottom-top},html:copies.join(''),css,focusId:passive?undefined:this.focusId||undefined,selection:this.selection,passive,material,hoverCard,switcherAnchor:anchor?{x:anchor.x-left,y:anchor.y-top,width:anchor.width,height:anchor.height}:undefined,focusOwner:(switcher&&!material)||hoverCard||roots.some(root=>root.classList.contains('eb-suggestions')),reducedMotion:win.matchMedia('(prefers-reduced-motion: reduce)').matches}
+  const state={id:this.id,revision:this.revision,owner:browser.dataset.sessionId||'',tabId:browser.dataset.tabId,url:browser.dataset.url,bounds:table?{x:0,y:0,width:win.innerWidth,height:win.innerHeight}:{x:left,y:top,width:right-left,height:bottom-top},html:copies.join(''),css,notificationCenter,focusId:passive?undefined:this.focusId||undefined,selection:this.selection,passive,material,hoverCard,switcherAnchor:anchor?{x:anchor.x-left,y:anchor.y-top,width:anchor.width,height:anchor.height}:undefined,focusOwner:(switcher&&!material)||hoverCard||roots.some(root=>root.classList.contains('eb-suggestions')),reducedMotion:win.matchMedia('(prefers-reduced-motion: reduce)').matches}
   for(const {element} of this.roots){
    if(element.dataset.browserProjected!=='true')element.dataset.browserProjected='true'
    // Keep the source disclosure and keyboard focus alive across native mouse transitions.
@@ -242,6 +277,13 @@ export class NativeBrowserMenuProjection{
  private dismiss(){
   const table=this.roots.find(root=>root.element.matches(fullTableDialogSelector))?.element as HTMLDialogElement|undefined
   if(table){table.close();this.reset();return}
-  const win=this.document.defaultView!;if(!this.roots.some(root=>root.element.matches(switcherSelector)))this.reset();if(this.noticesOnly)return;for(const type of ['pointerdown','mousedown','click'])this.document.body.dispatchEvent(type==='pointerdown'?new win.PointerEvent(type,{bubbles:true}):new win.MouseEvent(type,{bubbles:true}));this.document.dispatchEvent(new win.CustomEvent('sherlock:browser-native-menu-dismiss'));this.schedule()}
+  const win=this.document.defaultView!
+  // Dispatch the outside press while the center is still projected. Its
+  // owner removes the hidden source and the observer then releases it.
+  if(!this.roots.some(root=>root.element.matches(switcherSelector+','+notificationCenterSelector)))this.reset()
+  if(this.noticesOnly)return
+  for(const type of ['pointerdown','mousedown','click'])this.document.body.dispatchEvent(type==='pointerdown'?new win.PointerEvent(type,{bubbles:true}):new win.MouseEvent(type,{bubbles:true}))
+  this.document.dispatchEvent(new win.CustomEvent('sherlock:browser-native-menu-dismiss'));this.schedule()
+ }
  dispose(){this.disposed=true;this.notices?.dispose();this.reset();this.unsubscribe?.();this.observer.disconnect();this.resize?.disconnect();this.document.defaultView!.cancelAnimationFrame(this.frame);this.document.removeEventListener('scroll',this.schedule,true);this.document.removeEventListener('focusin',this.focus,true);this.document.defaultView!.removeEventListener('resize',this.schedule);this.style.remove()}
 }

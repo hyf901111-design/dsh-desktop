@@ -423,7 +423,15 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
     const off = bridge.subscribe(() => { if (host.current()?.surface === 'knowledge') void load() })
     const showSection = (event: Event) => {
       const section = (event as CustomEvent).detail
-      if (section === 'memory' || section === 'files') {
+      if (section === 'home') {
+        previewRequest.current++
+        setPreview(undefined)
+        setDraftFilter(undefined)
+        setTab('files')
+        previousFilter.current = undefined
+        setUndoAvailable(false)
+        applyFilter(defaultFilter)
+      } else if (section === 'memory' || section === 'files') {
         setTab(section)
         if (section === 'files') setCloudActive(false)
       }
@@ -964,12 +972,12 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
         </nav>
       </div>
       <div className="knowledge-header-tabs">
-        <button type="button" aria-current={tab === 'files' ? 'page' : undefined} onClick={() => {
+        <button type="button" data-knowledge-section="files" aria-current={tab === 'files' ? 'page' : undefined} onClick={() => {
           setTab('files')
           setSessionMode(undefined)
           setCloudActive(false)
         }}>文件资料</button>
-        <button type="button" aria-current={tab === 'memory' ? 'page' : undefined} onClick={() => {
+        <button type="button" data-knowledge-section="memory" aria-current={tab === 'memory' ? 'page' : undefined} onClick={() => {
           setMenu(undefined)
           setDraftFilter(undefined)
           setTab('memory')

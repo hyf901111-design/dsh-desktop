@@ -107,3 +107,113 @@ it('refreshes the open usage panel and the ring after settlement and after an ex
     await ui.uiExpect(trigger).toHaveAttribute('data-quota-empty', '')
   } finally { await close() }
 }, 20000)
+
+it('opens the Cyclops game from the quota card and keeps focus during a refresh', async () => {
+  const { page, close, errors } = await ui.fixture({ quotaFixture: quota, deviceScaleFactor: 2 })
+  try {
+    await ui.open(page)
+    await page.getByRole('tab', { name: '管理用量' }).click()
+    const panel = page.getByRole('tabpanel', { name: '管理用量' })
+    const game = panel.getByRole('button', { name: /独眼巨人之窟.*补充 5 小时额度.*开始挑战/ })
+    await ui.uiExpect(game).toBeVisible()
+    const left = await game.boundingBox(), right = await panel.locator('.odyssey-explore-quota-card').boundingBox()
+    expect(left.x + left.width).toBeLessThan(right.x)
+    expect(left.y).toBe(right.y)
+    expect(left.height).toBe(right.height)
+    await panel.screenshot({ path: ui.evidence + '/game-dark.png' })
+    await game.focus()
+    await page.evaluate(() => {
+      (window as any).quotaFixture.fiveHour.remaining = 0
+      window.dispatchEvent(new Event('sherlock:ai-quota-changed'))
+    })
+    await ui.uiExpect(panel.getByRole('meter', { name: /5 小时/ })).toHaveAttribute('aria-valuenow', '0')
+    await ui.uiExpect(game).toBeFocused()
+    await page.keyboard.press('Enter')
+    await ui.uiExpect(page.getByRole('dialog', { name: '探索' })).not.toBeVisible()
+    await expect.poll(() => page.evaluate(() => (window as any).calls.filter((c: any) => c.openApp))).toEqual([{ openApp: 'odyssey-cyclops' }])
+    expect(errors).toEqual([])
+  } finally { await close() }
+}, 20000)
+
+it('switches the game in place, keeps the selection through quota refresh and opens the selected game', async () => {
+  const { page, close, errors } = await ui.fixture({ quotaFixture: quota, reduced: true })
+  try {
+    await ui.open(page)
+    await page.getByRole('tab', { name: '管理用量' }).click()
+    const panel = page.getByRole('tabpanel', { name: '管理用量' })
+    const game = panel.locator('.odyssey-quota-game')
+    const before = await game.boundingBox()
+    const next = panel.getByRole('button', { name: '下一个游戏' })
+    const previous = panel.getByRole('button', { name: '上一个游戏' })
+    await page.mouse.move(0, 0)
+    for (const arrow of [previous, next]) {
+      await ui.uiExpect(arrow).toHaveCSS('opacity', '0')
+      await ui.uiExpect(arrow).toHaveCSS('pointer-events', 'none')
+    }
+    await game.hover()
+    for (const arrow of [previous, next]) {
+      await ui.uiExpect(arrow).toHaveCSS('opacity', '1')
+      await ui.uiExpect(arrow).toHaveCSS('box-shadow', 'none')
+      await ui.uiExpect(arrow).toHaveCSS('outline-style', 'none')
+      await ui.uiExpect(arrow).toHaveCSS('background-color', 'rgb(36, 36, 38)')
+      const bounds = await arrow.boundingBox()
+      expect(bounds.y + bounds.height / 2).toBeCloseTo(before.y + before.height / 2, 0)
+    }
+    await next.click()
+    await ui.uiExpect(game).toContainText('塞壬之歌')
+    await page.mouse.move(0, 0)
+    await ui.uiExpect(next).toHaveCSS('opacity', '0')
+    await panel.screenshot({ path: ui.evidence + '/game-sirens-rest.png' })
+    await game.hover()
+    await previous.click()
+    await ui.uiExpect(game).toContainText('独眼巨人之窟')
+    await game.hover()
+    await page.mouse.wheel(55, 0)
+    await ui.uiExpect(game).toContainText('塞壬之歌')
+    await game.press('ArrowRight')
+    await ui.uiExpect(game).toContainText('独眼巨人之窟')
+    await game.press('ArrowLeft')
+    await page.evaluate(() => window.dispatchEvent(new Event('sherlock:ai-quota-changed')))
+    await ui.uiExpect(game).toContainText('塞壬之歌')
+    expect(await game.boundingBox()).toEqual(before)
+    expect(await page.evaluate(() => (window as any).calls.filter((c: any) => c.openApp))).toEqual([])
+    await panel.screenshot({ path: ui.evidence + '/game-sirens.png' })
+    await game.getByText('开始挑战').click()
+    await expect.poll(() => page.evaluate(() => (window as any).calls.at(-1)?.openApp)).toBe('odyssey-sirens')
+    expect(errors).toEqual([])
+  } finally { await close() }
+}, 20000)
+
+it('fits the game card and long reset hints in light English usage at narrow widths', async () => {
+  const { page, close } = await ui.fixture({ dark: false, quotaFixture: { ...quota, fiveHour: { ...quota.fiveHour, resetAt: null } } })
+  try {
+    await ui.open(page)
+    await page.evaluate(() => { document.documentElement.dataset.odysseyLocale = 'en' })
+    await page.getByRole('tab', { name: 'Usage', exact: true }).click()
+    const panel = page.getByRole('tabpanel', { name: 'Usage' })
+    const game = panel.getByRole('button', { name: /Cave of the Cyclops.*Play now/ })
+    await ui.uiExpect(game).toBeVisible()
+    for (const width of [1200, 700, 600, 390]) {
+      await page.setViewportSize({ width, height: 780 })
+      await panel.screenshot({ path: ui.evidence + '/game-light-' + width + '.png' })
+      expect(await panel.evaluate((el: HTMLElement) => el.scrollWidth - el.clientWidth)).toBe(0)
+      const left = await game.boundingBox(), right = await panel.locator('.odyssey-explore-quota-card').boundingBox()
+      if (width < 700) expect(left.y + left.height).toBeLessThan(right.y)
+      else expect(left.x + left.width).toBeLessThan(right.x)
+    }
+    await game.getByText('Play now').click()
+    await expect.poll(() => page.evaluate(() => (window as any).calls.at(-1)?.openApp)).toBe('odyssey-cyclops')
+  } finally { await close() }
+}, 20000)
+
+it('keeps the usage meters without offering a refill while quota is paused', async () => {
+  const { page, close } = await ui.fixture({ quotaFixture: { ...quota, paused: true } })
+  try {
+    await ui.open(page)
+    await page.getByRole('tab', { name: '管理用量' }).click()
+    const panel = page.getByRole('tabpanel', { name: '管理用量' })
+    await ui.uiExpect(panel.getByText('额度已暂停')).toHaveCount(2)
+    await ui.uiExpect(panel.getByRole('meter')).toHaveCount(2)
+    await ui.uiExpect(panel.getByRole('button')).toHaveCount(0)
+  } finally { await close() }
+}, 15000)

@@ -61,7 +61,7 @@ function ResidentWelcomeSkeleton({mode,sessionId,label,residentStatus}) {
   const lines = (tag, content, widths, className) => h(tag,{className}, content.map((line,index) =>
     h('span',{key:line,style:{'--welcome-placeholder-width':widths[index]}},h('span',null,line))))
   return h('div',{className:'ew-sheet-welcome','data-mode-welcome-skeleton':welcomeMode,
-    'data-fit-panel-welcome':['app-factory','app-factory-run','browser','knowledge','messaging'].includes(welcomeMode)?'':undefined,
+    'data-fit-panel-welcome':['app-factory','app-factory-run','browser','knowledge','messaging','scheduled','integrations'].includes(welcomeMode)?'':undefined,
     'data-resident-conversation-status':residentStatus?'':undefined,role:'status','aria-label':label,'aria-busy':true},
     h('div',{className:'ew-sheet-welcome-content','aria-hidden':true},
       lines('h2',copy?.heading??[''],['58%','75%'],'ew-welcome-placeholder-title'),
@@ -155,7 +155,7 @@ export function patchResidentConversationClient(input) {
  eworkResidentChats=resident;`)
   after('return()=>{offSettings();','resident.dispose();if(eworkResidentChats===resident)eworkResidentChats=undefined;')
   before('const locksRightProject=',`
- const residentEligible=sidebarMode&&!subagentPanel&&(composerApp==='session-project-welcome'||rightProjectMode==='chat'&&eworkResidentChats?.hasChatHandoff(sessionId)||['research','notes','spreadsheet','presentation','browser','knowledge','image-factory','app-factory','messaging'].includes(rightProjectMode));
+ const residentEligible=sidebarMode&&!subagentPanel&&(composerApp==='session-project-welcome'||rightProjectMode==='chat'&&eworkResidentChats?.hasChatHandoff(sessionId)||['research','notes','spreadsheet','presentation','browser','knowledge','image-factory','app-factory','messaging','scheduled','integrations'].includes(rightProjectMode));
  react.useSyncExternalStore(eworkResidentChats?.subscribe||(()=>()=>{}),eworkResidentChats?.snapshot||(()=>0));
  const resident=residentEligible?eworkResidentChats?.read(rightProjectMode,sessionId,messagingThread):undefined;
  const scopedResident=resident?.id;
@@ -188,13 +188,18 @@ export function patchResidentConversationClient(input) {
  const rightProjectDraft=resident ? (!resident.id&&resident.pending?resident:undefined) : projectPickerDraft;
  const nativeWorkspace=projectPickerDraft?.workspaceId!==undefined?projectPickerDraft.workspaceId
   :sessionId===undefined?pendingChatState?.workspaceId:sessionWorkspace?.workspaceId??workspaces.items.find(item=>cwd&&item.path===cwd)?.workspaceId??(workspaces.phase==='pending'?undefined:null);
- const residentWorkspace=rightProjectMode==='messaging'?null:nativeWorkspace;
+ // A launcher inherits the workspace, never the open document's conversation.
+ // A top tab and an explicit history selection still bind to their owner.
+ const independentLaunch=(rightProjectMode==='knowledge'||rightProjectMode==='browser')&&
+  sessionId!==undefined&&!sessionScopedWorkspace&&launchWorkspaceId!==undefined;
+ const residentWorkspace=rightProjectMode==='messaging'?null:
+  independentLaunch&&!projectPickerDraft?launchWorkspaceId:nativeWorkspace;
  const residentTabId=rightProjectMode==='messaging'?messagingThread:browserTabId;
  react.useLayoutEffect(()=>{
   if(subagentPanel)return;
   eworkResidentChats?.present(residentEligible?{mode:rightProjectMode,owner:sessionId,tabId:residentTabId,
-   workspaceId:residentWorkspace,vacant:conversationVacant||pendingConversation,pending:!!projectPickerDraft}:undefined);
- },[subagentPanel,residentEligible,rightProjectMode,sessionId,residentTabId,residentWorkspace,conversationVacant,pendingConversation,projectPickerDraft]);`)
+   workspaceId:residentWorkspace,independentLaunch,vacant:conversationVacant||pendingConversation,pending:!!projectPickerDraft}:undefined);
+ },[subagentPanel,residentEligible,rightProjectMode,sessionId,residentTabId,residentWorkspace,independentLaunch,conversationVacant,pendingConversation,projectPickerDraft]);`)
   change('const composerPortal = (0, react_dom.createPortal)(composerSurface, composerPortalHost);',`const composerPortal = scopedResident ? null : (0, react_dom.createPortal)(awaitingResident
     ? resident.loading ? react.createElement('div',{'data-odyssey-composer-project':'','aria-hidden':true},
         resident.placeholder && react.createElement(ResidentWorkspaceSkeleton),
@@ -210,7 +215,7 @@ export function patchResidentConversationClient(input) {
          resident.placeholder?'新应用会话创建失败，请在加号菜单重试。':'项目对话读取失败，请在加号菜单重试。')
    : scopedResident ? renderSlot('conversation.resident',{mode:rightProjectMode,owner:sessionId,composerHost:composerPortalHost,seatResizeRef,renderSlot,renderSlotChain,researchFileReferences,researchArtifactReferences},{sessionId:scopedResident})
    : loadingRightWelcome ? react.createElement(ResidentWelcomeSkeleton,{mode:loadingWelcomeMode,sessionId,label:t('chat.loadingHistory')})
-   : resident?.pending&&rightProjectMode==='messaging' ? react.createElement(EWorkModeWelcome,{mode:'messaging',pending:true})
+   : resident?.pending&&['knowledge','browser','messaging','scheduled','integrations'].includes(rightProjectMode) ? react.createElement(EWorkModeWelcome,{mode:rightProjectMode,pending:true})
    : resident?.pending&&rightProjectMode==='app-factory' ? react.createElement(EWorkFactoryWelcome,{pending:true})
    : `)
   change("children:{...odysseyConversationOptions.children,'conversation.subagent.panel':", "children:{...odysseyConversationOptions.children,'conversation.resident':{kind:'single',scope:'session'},'conversation.subagent.panel':")
@@ -259,23 +264,42 @@ export function patchResidentConversationMenu(source) {
   if(start<0||end<0) throw Error('Resident conversation tab menu missing')
   let bar=source.slice(start,end)
   const menuIcon='icon:researchTabIcon(residentChat,react_jsx_runtime.jsx)'
+  const eligible='const canStartResident=!!residentChat&&!!residentMode;'
+  const menuAction="if(id==='sherlock-new-resident-conversation'&&canStartResident)"
   if(bar.includes(marker)) {
     if(!bar.includes(menuIcon)) bar=replaceOne(bar,'icon:getTabIcon(residentChat)',menuIcon)
-    return source.slice(0,start)+bar.replace("label:systemEnglish?'New chat':'新对话'", "label:systemEnglish?'New work':'新建工作'")+source.slice(end)
-  }
-  const anchor="const residentChat = tabs.find(tab => tab.id === 'sherlock-research-conversation');"
-  bar=replaceOne(bar,anchor,anchor+`
+    bar=bar.replace("label:systemEnglish?'New chat':'新对话'", "label:systemEnglish?'New work':'新建工作'")
+    if(bar.includes('onActivate(residentChat.id);')) {
+      bar=replaceOne(bar,'onActivate(residentChat.id);','onActivate(residentChat.id,true);')
+    }
+  } else {
+    const anchor="const residentChat = tabs.find(tab => tab.id === 'sherlock-research-conversation');"
+    bar=replaceOne(bar,anchor,anchor+`
     ${marker}
     const residentMode=react.useSyncExternalStore(fn=>{
       document.addEventListener('sherlock:resident-chat-change',fn);
       return()=>document.removeEventListener('sherlock:resident-chat-change',fn);
     },()=>document.body.dataset.eworkResidentChatMode,()=>undefined);
-    const canStartResident=!!residentChat&&!!residentMode;`)
-  const opts='items: newTabOptions.map((option) => ({'
-  bar=replaceOne(bar,opts,`items:(canStartResident?[{id:'sherlock-new-resident-conversation',label:systemEnglish?'New work':'新建工作',${menuIcon}},...newTabOptions]:newTabOptions).map((option) => ({`)
-  bar=replaceOne(bar,'onNewTab(id);',`if(id==='sherlock-new-resident-conversation'&&canStartResident){
-    onActivate(residentChat.id);
-    document.dispatchEvent(new CustomEvent('sherlock:resident-new-chat',{cancelable:true}));
-   }else onNewTab(id);`)
+    ${eligible}
+    const startResidentChat=()=>{
+      onActivate(residentChat.id,true);
+      document.dispatchEvent(new CustomEvent('sherlock:resident-new-chat',{cancelable:true}));
+    };`)
+    const opts='items: newTabOptions.map((option) => ({'
+    bar=replaceOne(bar,opts,`items:(canStartResident?[{id:'sherlock-new-resident-conversation',label:systemEnglish?'New work':'新建工作',${menuIcon}},...newTabOptions]:newTabOptions).map((option) => ({`)
+    bar=replaceOne(bar,'onNewTab(id);',`${menuAction} startResidentChat(); else onNewTab(id);`)
+  }
+  // Existing installs may still have the standalone button next to the Work tab.
+  if(bar.includes('data-odyssey-new-app-session')) {
+    bar=replaceOne(bar,`
+    const newChatLabel=systemEnglish?'New conversation in this app':'新建当前应用会话';`,'')
+    bar=replaceOne(bar,`
+      canStartResident && residentMode!=='chat' && document.body.dataset.workspaceSurface!=='app-welcome' &&
+        react_jsx_runtime.jsx('button',{
+          type:'button','data-odyssey-new-app-session':true,'aria-label':newChatLabel,title:newChatLabel,
+          onClick:startResidentChat,
+          children:react_jsx_runtime.jsx(_deepseek_ai_dsh_client_ui_primitives.IconNewChatOutline16,{})
+        }),`,'')
+  }
   return source.slice(0,start)+bar+source.slice(end)
 }

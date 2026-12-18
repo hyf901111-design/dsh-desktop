@@ -1,5 +1,10 @@
 import { liveUser, notificationsPage, flushOutbox } from './repository.js'
 import { json, errorResponse, fail } from './validation.js'
+
+// The desktop already revalidates every 10 s. Only wake a sleeping object
+// if a connection has not passed a session check for three heartbeats.
+const silentMs = 30_000
+
 export class ResearchNotifications {
   constructor(ctx, env) {
     this.ctx = ctx
@@ -14,7 +19,7 @@ export class ResearchNotifications {
         await liveUser(this.env, user)
         const pair = new WebSocketPair()
         this.ctx.acceptWebSocket(pair[1])
-        pair[1].serializeAttachment({ user })
+        pair[1].serializeAttachment({ user, checkedAt: Date.now() })
         pair[1].send(
           JSON.stringify({
             type: 'welcome',
@@ -22,7 +27,7 @@ export class ResearchNotifications {
             ...(await notificationsPage(this.env, user.id))
           })
         )
-        await this.ctx.storage.setAlarm(Date.now() + 10000)
+        await this.scheduleCheck()
         this.ctx.waitUntil(flushOutbox(this.env).catch(() => {}))
         return new Response(null, { status: 101, webSocket: pair[0] })
       }
@@ -46,12 +51,15 @@ export class ResearchNotifications {
   }
   async webSocketMessage(socket, data) {
     try {
-      await liveUser(this.env, socket.deserializeAttachment().user)
+      const { user } = socket.deserializeAttachment()
+      await liveUser(this.env, user)
       if (typeof data !== 'string' || data.length > 1024)
         fail('INVALID_MESSAGE')
       const message = JSON.parse(data)
-      if (message.type === 'ping') socket.send(JSON.stringify({ type: 'pong' }))
-      else fail('UNKNOWN_MESSAGE')
+      if (message.type !== 'ping') fail('UNKNOWN_MESSAGE')
+      socket.serializeAttachment({ user, checkedAt: Date.now() })
+      socket.send(JSON.stringify({ type: 'pong' }))
+      await this.scheduleCheck()
     } catch (e) {
       socket.send(
         JSON.stringify({ type: 'error', ...(await errorResponse(e).json()) })
@@ -61,16 +69,36 @@ export class ResearchNotifications {
   }
   webSocketClose() {}
   webSocketError() {}
+  async scheduleCheck() {
+    const scheduled = await this.ctx.storage.getAlarm()
+    const now = Date.now()
+    if (scheduled !== null && scheduled > now + silentMs / 2) return
+
+    // Each device has its own login. A newer connection must never move a
+    // silent sibling's deadline. Attachments survive hibernation.
+    let next = Infinity
+    for (const socket of this.ctx.getWebSockets()) {
+      if (socket.readyState !== 1) continue
+      const { checkedAt = 0 } = socket.deserializeAttachment()
+      next = Math.min(next, checkedAt + silentMs)
+    }
+    if (next === Infinity || (scheduled !== null && next <= scheduled)) return
+    await this.ctx.storage.setAlarm(Math.max(now + 1000, next))
+  }
   async alarm() {
-    for (const socket of this.ctx.getWebSockets())
+    for (const socket of this.ctx.getWebSockets()) {
+      if (socket.readyState !== 1) continue
+      const { user, checkedAt = 0 } = socket.deserializeAttachment()
+      if (Date.now() - checkedAt < silentMs) continue
       try {
-        await liveUser(this.env, socket.deserializeAttachment().user)
+        await liveUser(this.env, user)
+        socket.serializeAttachment({ user, checkedAt: Date.now() })
       } catch {
         try {
           socket.close(4003, 'LOGIN_REQUIRED')
         } catch {}
       }
-    if (this.ctx.getWebSockets().length)
-      await this.ctx.storage.setAlarm(Date.now() + 10000)
+    }
+    await this.scheduleCheck()
   }
 }

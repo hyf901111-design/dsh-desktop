@@ -21,6 +21,9 @@ export function patchFigmaNavigationTitles(source) {
   const draft = '|| (["新表格", "New Spreadsheet"].includes(session.title) && hasSavedSpreadsheetDraft(session.id))'
   source=exact(source,visible,hasSavedSpreadsheetDraft.toString()+'\n'+visible)
   source=exact(source,'|| researchSessionEngaged(session.id));','|| researchSessionEngaged(session.id) '+draft+');')
+  // An explicitly created note owns a document even before the first edit.
+  // Keep blank prompts and provisional spreadsheet drafts on their own rules.
+  source = exact(source, '|| researchSessionEngaged(session.id)', '|| session.projectionValues?.sessionListMetadata?.office?.note != null || researchSessionEngaged(session.id)')
   source = exact(source, 'if (session.title && researchSessionEngaged(session.id)) return session.title;', 'if (session.title?.trim()) return session.title;')
   source = exact(source, 'title: sessionTitle(s),', 'title: sessionTitle(s), explicitTitle: s.title?.trim(),')
   source = exact(source, 'return node.research && node.title === "New Research"', 'if(node.explicitTitle)return node.explicitTitle; return node.research && node.title === "New Research"')

@@ -1,0 +1,107 @@
+const { ipcRenderer } = require('electron')
+const { createCommandBorder } = require('./command-border.ts')
+const { createCommandMarkMotion } = require('./command-mark.ts')
+
+window.addEventListener('DOMContentLoaded', () => {
+  const $ = id => document.getElementById(id)
+  const close = $('close')
+  if (close) {
+    close.onclick = () => window.close()
+    return
+  }
+  const input = document.querySelector('input')
+  const main = document.querySelector('main')
+  const mark = createCommandMarkMotion($('mark'))
+  const border = createCommandBorder($('border'))
+  main.classList.toggle('solid', process.platform !== 'darwin')
+  const dispatch = (action, value) => ipcRenderer.send('quick-command:action', action, value)
+  let state = {}, shortcut = '', draft = '', cloud = false
+
+  ipcRenderer.once('quick-command:activate', () => {
+    if (!state.speech) border.appear()
+  })
+
+  function expand(yes) {
+    if (main.classList.contains('expanded') === yes) return
+    main.classList.toggle('expanded', yes)
+    $('more').setAttribute('aria-expanded', String(yes))
+    $('more').title = yes ? '收起结果' : '展开结果'
+    $('full').hidden = !yes
+    $('full').textContent = yes ? state.message : ''
+    dispatch('expand', yes)
+  }
+
+  function render() {
+    const text = !state.speech && !!input.value.trim()
+    const message = input.value || state.speech && state.speech !== 'listening' ? '' : state.speechHint || state.message || ''
+    input.placeholder = message ? '' : state.speech ? ({authorizing:'正在开启麦克风…', listening:state.recognition === 'cloud' ? '正在聆听 · 豆包 Seed ASR' : state.recognition === 'fallback' ? '正在聆听 · 本机识别' : '正在聆听…', transcribing:'正在识别…'})[state.speech]
+      : '控制电脑'
+    $('send').hidden = !text
+    $('mic').hidden = text
+    $('stop').hidden = !(state.speech || state.running)
+    $('send').title = state.running ? '停止当前任务并发送新指令' : '发送指令'
+    $('mic').classList.toggle('active', !!state.speech)
+    const recognition = state.recognition === 'cloud' ? ' · 豆包 Seed ASR 已返回 ' + state.cloudResults + ' 次结果'
+      : state.recognition === 'waiting' ? ' · 等待豆包识别结果' : state.recognition === 'fallback' ? ' · 本次使用本机识别' : ''
+    $('mic').title = state.speech ? '停止监听' + recognition + (state.streaming ? ' · 豆包 Seed ASR 流式识别中' : '') :
+      (shortcut ? '连续语音控制 · '+shortcut : '快捷键被占用，点击说话') + (cloud ? ' · 登录后使用豆包 Seed ASR 识别指令' : '')
+    $('status').textContent = message
+    $('status').classList.toggle('busy', !!state.running)
+    $('more').hidden = true
+    $('more').hidden = !!state.speechHint || !message || $('status').scrollWidth <= $('status').clientWidth
+    if ($('more').hidden) expand(false)
+  }
+
+  function submit() {
+    if (state.speech || !input.value.trim()) return
+    dispatch('submit', input.value)
+    input.value = ''
+    render()
+    input.focus()
+  }
+  input.oninput = render
+  $('send').onclick = submit
+  $('mic').onclick = () => dispatch('mic')
+  $('stop').onclick = () => dispatch('stop')
+  $('more').onclick = () => expand($('full').hidden)
+  window.addEventListener('keydown', event => {
+    if (event.isComposing || event.keyCode === 229 || event.repeat) return
+    if (event.key === 'Escape') {
+      if (state.speech || state.running) dispatch('stop')
+      else if (!$('full').hidden) expand(false)
+      else dispatch('close')
+    }
+    if (event.key === 'Enter' && event.target === input) {
+      if (state.speech) dispatch('mic')
+      else submit()
+    }
+  })
+  ipcRenderer.on('quick-command:shortcut', (_, value, useCloud) => {
+    shortcut = value
+    cloud = useCloud === true
+    render()
+    input.focus()
+  })
+  ipcRenderer.on('quick-command:state', (_, next) => {
+    const previous = state
+    state = next
+    if (state.speech && !previous.speech) {
+      border.stop()
+      draft = input.value
+      input.readOnly = true
+    }
+    if (!state.speech && previous.speech) {
+      input.readOnly = false
+      input.value = draft
+    }
+    if (state.speech || previous.speech) mark.update(state.speech, state.level)
+    if (state.speech && input.value !== state.partial) {
+      input.value = state.partial
+      input.scrollLeft = input.scrollWidth
+    }
+    if (state.streaming === previous.streaming && state.recognition === previous.recognition && state.cloudResults === previous.cloudResults && !!state.partial === !!previous.partial && state.speechHint === previous.speechHint && state.message === previous.message && state.speech === previous.speech && state.running === previous.running) return
+    expand(false)
+    render()
+  })
+  window.addEventListener('pagehide', () => {mark.dispose(); border.stop()}, { once:true })
+})

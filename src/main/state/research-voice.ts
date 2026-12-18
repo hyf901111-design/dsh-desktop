@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import type { Input } from 'electron'
 import { createResearchVoiceHelper } from './research-voice-helper'
 import { registerTrustedMainWindowHandler, type TrustedWindow } from '../ipc-trust'
-import type { HostedComposerVoice, HostedVoiceEvent } from '../hosted-composer-voice'
+import { CommandVoice } from './command-voice'
+import { type CommandTranscriber, type HostedComposerVoice, type OpenHostedVoice } from '../hosted-composer-voice'
 import { usesFocusedResearchVoiceShortcut } from '../../shared/research-voice'
 import type { ResearchVoiceActiveRequest, ResearchVoiceEvent, ResearchVoiceNativeEvent, ResearchVoiceRequest, ResearchVoiceResult, ResearchVoiceState } from '../../shared/research-voice'
 
@@ -22,6 +23,7 @@ export type ResearchVoiceWindow = TrustedWindow & {
 
 export type ResearchVoiceNative = {
   init(listener: (event: ResearchVoiceNativeEvent) => void): void
+  commandKey?(owner: string): boolean
   setEnabled(enabled: boolean): void
   start(requestId: string, locale: string): void
   stop(requestId: string): void
@@ -40,10 +42,12 @@ type ResearchVoiceOptions = {
   loadLinux?(root: string): ResearchVoiceNative
   loadWindows?(root: string): ResearchVoiceNative
   cloudAvailable?(): boolean
-  openComposerCloud?(signal: AbortSignal, receive: (event: HostedVoiceEvent) => void): Promise<HostedComposerVoice | undefined>
+  openComposerCloud?: OpenHostedVoice
 }
 
 type ActiveResearch = {
+  canStream?: (text: string) => boolean
+  command?: (event: ResearchVoiceEvent, transcribe?: CommandTranscriber) => void
   sessionId: string
   window: ResearchVoiceWindow
   frame: { processId: number; routingId: number }
@@ -52,6 +56,7 @@ type Capture = ResearchVoiceRequest & {
   nativeRequestId: string
   active: ActiveResearch
   state: ResearchVoiceState
+  commands?: CommandVoice
   cloud?: { abort: AbortController; connection?: HostedComposerVoice }
 }
 const unavailable = (diagnostic?: string): ResearchVoiceResult => ({ ok: false, error: diagnostic || '此设备暂时无法使用语音识别。' })
@@ -91,6 +96,37 @@ export class ResearchVoiceController {
   private disposed = false
   private active?: ActiveResearch
   private composer?: ActiveResearch
+  private binding?: { id: string; key: (down: boolean) => void }
+
+  bindCommandKey(key?: (down: boolean) => void) {
+    this.binding = undefined
+    try {
+      if (!key) { this.native?.commandKey?.('off'); return false }
+      const id = randomUUID()
+      if (this.platform !== 'darwin' || !this.ensureNative()?.commandKey?.(id)) return false
+      this.binding = { id, key }
+      return true
+    } catch { return false }
+  }
+
+  get commandCloudAvailable() {
+    return this.platform === 'darwin' && !!this.options.openComposerCloud && this.options.cloudAvailable?.() === true
+  }
+
+  /** The main-process command panel owns this capture even when another app has focus. */
+  startCommand(value: ResearchVoiceRequest, command: NonNullable<ActiveResearch['command']>,
+    canStream?: ActiveResearch['canStream']): ResearchVoiceResult {
+    const window = this.options.getMainWindow()
+    if (!window || window.isDestroyed() || window.webContents.isDestroyed() || this.disposed) return invalid()
+    if (this.capture) return { ok: false, error: '其他语音输入正在使用麦克风。' }
+    this.attachWindow(window)
+    const { processId, routingId } = window.webContents.mainFrame
+    const owner = { sessionId: value.sessionId, window, frame: { processId, routingId }, command, canStream }
+    this.composer = owner
+    this.updateShortcut()
+    return this.beginLocalComposer(value, owner)
+  }
+
   private capture?: Capture
   private attachedWindow?: ResearchVoiceWindow
   private detachWindow?: () => void
@@ -246,12 +282,20 @@ export class ResearchVoiceController {
     const native = this.ensureNative()
     if (!native) return unavailable(this.nativeFailure)
     // A private native ID prevents late callbacks from matching a reused renderer ID.
-    const capture: Capture = { ...value, nativeRequestId: randomUUID(), active, state: 'authorizing' }
+    const hosted = active.command && this.commandCloudAvailable
+    const prefix = hosted ? 'command-cloud-' : active.command ? 'command-' : ''
+    const capture: Capture = { ...value, nativeRequestId: prefix + randomUUID(), active, state: 'authorizing' }
+    if (hosted && this.options.openComposerCloud) {
+      capture.commands = new CommandVoice(this.options.openComposerCloud,
+        () => this.capture === capture && this.currentActive(active) && this.commandCloudAvailable,
+        active.canStream ?? (() => false),
+        text => this.send(active, { ...value, type:'partial', source:'cloud', text:text.slice(0,12_000) }))
+    }
     this.capture = capture
     this.send(active, { ...value, type: 'state', state: 'authorizing' })
     try {
       native.start(capture.nativeRequestId, this.options.locale || 'zh-CN')
-      return { ok: true }
+      return hosted ? { ok: true, source: 'cloud' } : { ok: true }
     } catch {
       if (this.capture === capture) {
         this.send(active, { ...value, type: 'error', code: 'start-failed', message: '无法开始语音识别，请检查麦克风和语音识别权限后重试。' })
@@ -351,6 +395,10 @@ export class ResearchVoiceController {
 
   private receive(event: ResearchVoiceNativeEvent): void {
     if (!event || this.disposed) return
+    if (event.type === 'command-down' || event.type === 'command-up') {
+      if (this.binding?.id === event.requestId) this.binding.key(event.type === 'command-down')
+      return
+    }
     if (event.type === 'toggle' || event.type === 'hold-start' || event.type === 'finish') {
       if (this.composer) return
       if (this.currentActive(this.active, true)) this.send(this.active, { type: event.type, sessionId: this.active.sessionId })
@@ -359,17 +407,40 @@ export class ResearchVoiceController {
     const capture = this.capture
     if (!capture || event.requestId !== capture.nativeRequestId || !this.currentActive(capture.active)) return
     const identity = { sessionId: capture.sessionId, requestId: capture.requestId }
+    if (event.type === 'command-frame' || event.type === 'command-end' || event.type === 'command-reset') {
+      if (event.type === 'command-reset') capture.commands?.reset()
+      else if (capture.state === 'listening') capture.commands?.frame(event.commandPcm, event.type === 'command-end')
+      return
+    }
     if (event.type === 'state') {
       if (!['authorizing', 'listening', 'transcribing'].includes(event.state)) return
       const wasAuthorizing = capture.state === 'authorizing'
       capture.state = event.state
+      if (wasAuthorizing && event.state === 'listening' && capture.active.canStream) capture.commands?.prepare()
       // The permission sheet may release focus just before its completion callback.
       if (wasAuthorizing && event.state !== 'authorizing' && capture.active !== this.composer && !capture.active.window.isFocused()) this.cancelAfterBlur(1_000)
       this.send(capture.active, { ...identity, type: 'state', state: event.state })
     } else if (event.type === 'partial' && typeof event.text === 'string') {
-      this.send(capture.active, { ...identity, type: 'partial', text: event.text.slice(0, 12_000) })
+      if (!capture.commands?.partial(event.text)) this.send(capture.active, { ...identity, type: 'partial', text: event.text.slice(0, 12_000) })
+    } else if ((event.type === 'input-stalled' || event.type === 'input-restored' || event.type === 'input-incomplete') && capture.active.command) {
+      capture.commands?.dispose()
+      this.send(capture.active, { ...identity, type: event.type })
     } else if (event.type === 'level' && Number.isFinite(event.level)) {
       this.send(capture.active, { ...identity, type: 'level', level: Math.max(0, Math.min(1, event.level)) })
+    } else if (event.type === 'utterance' && capture.active.command && capture.state === 'transcribing' && typeof event.text === 'string') {
+      capture.state = 'listening'
+      const utterance = { ...identity, type: 'utterance' as const, text: event.text.trim().slice(0, 12_000),
+        ...(event.clearSpeech === true && {clearSpeech:true}) }
+      // Neither PCM nor the authenticated socket can reach a renderer.
+      const read = capture.commands?.detach(event.commandPcm)
+      if (read) {
+        let used = false
+        capture.active.command(utterance, signal => {
+          if (used || this.capture !== capture || !this.currentActive(capture.active)) return Promise.resolve('')
+          used = true
+          return read(signal)
+        })
+      } else this.send(capture.active, utterance)
     } else if (event.type === 'final' && typeof event.text === 'string') {
       this.capture = undefined
       this.closeCloud(capture)
@@ -397,10 +468,12 @@ export class ResearchVoiceController {
 
   private send(active: ActiveResearch, event: ResearchVoiceEvent): void {
     if (!this.currentActive(active)) return
+    if (active.command) return active.command(event)
     try { active.window.webContents.send('research:voice:event', event) } catch { /* A destroyed renderer cannot own a result. */ }
   }
 
   private closeCloud(capture: Capture): void {
+    capture.commands?.dispose()
     capture.cloud?.abort.abort()
     try { capture.cloud?.connection?.close() } catch { /* The capture is already revoked. */ }
   }
@@ -412,8 +485,8 @@ export class ResearchVoiceController {
     if (!capture) return
     // Revoke first: native cancellation can synchronously emit a terminal callback.
     try {
-      if (capture.cloud) this.closeCloud(capture)
-      else this.native?.cancel(capture.nativeRequestId)
+      this.closeCloud(capture)
+      if (!capture.cloud) this.native?.cancel(capture.nativeRequestId)
     } catch { /* Ownership is already revoked. */ }
     if (notify) this.send(capture.active, { type: 'cancelled', sessionId: capture.sessionId, requestId: capture.requestId })
     this.releaseComposer(capture.active)

@@ -890,12 +890,11 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       .hHd-Xa_newSessionGroup>button{width:36px;height:36px;flex:none}
       .pI_x6G_centerCol{background:#1f1f1f;flex:1;min-width:0;position:relative}
       #odyssey-right-workspace-panel{width:340px;flex:none;background:#242424;padding:12px;border-radius:16px}
-      [data-dsh-sidebar-wide=true] [data-sidebar-home],[data-dsh-sidebar-wide=false] [data-sidebar-chat-entry]{display:none}
       [data-dsh-sidebar-wide=false] .hHd-Xa_newSessionGroup{flex-direction:column;align-items:flex-start}
       </style>
       <body data-ds-dark-theme data-dsh-frame><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true">
         <div class="hHd-Xa_newSessionGroup">
-          <button data-sidebar-home>主页</button><button data-sidebar-chat-entry>新建</button><div class="st-more-zone"></div>
+          <button data-sidebar-home>主页</button><div class="st-more-zone"></div>
         </div><div data-srb-navigation-scroll><div id="native-history">客户端原会话</div></div>
       </aside><main class="pI_x6G_centerCol" data-pane="conversation"><article class="wSkVaW_root" data-odyssey-page="home">现有客户端工作区</article></main><aside id="odyssey-right-workspace-panel" aria-label="客户端右侧屏" hidden></aside></body>` }))
     await page.goto('https://messaging.test/')
@@ -910,7 +909,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       return toggle.getBoundingClientRect().left - title.getBoundingClientRect().right
     })
     const homeOffset = await toggleOffset(homeHeader)
-    expect(await entry.evaluate((node: HTMLElement) => node.previousElementSibling?.hasAttribute('data-sidebar-chat-entry'))).toBe(true)
+    expect(await entry.evaluate((node: HTMLElement) => node.previousElementSibling?.hasAttribute('data-sidebar-home'))).toBe(true)
     const sidebarRail = page.locator('[data-dsh-sidebar-root]')
     const quickSessions = page.getByRole('navigation', { name: '切换聊天会话' })
     await sidebarRail.evaluate((node: HTMLElement) => { node.dataset.dshSidebarWide = 'false' })
@@ -1867,11 +1866,23 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
         expect(await page.locator('.im-recent .im-session').evaluateAll((rows: HTMLElement[]) =>
           rows.map(row=>row.offsetHeight))).toEqual([56,56])
         const rail = page.locator('[data-dsh-sidebar-root]')
+        await rail.evaluate((node: HTMLElement) => {
+          document.documentElement.dataset.sidebarFilter = 'messaging'
+          node.dataset.sidebarSessionOrder = 'directory'
+          const shared = document.createElement('div')
+          shared.dataset.srbSectionHeader = ''
+          shared.textContent = '添加工作区'
+          node.querySelector('[data-srb-navigation-scroll]')!.append(shared)
+        })
+        expect(await page.locator('.im-sidebar-section').count()).toBe(0)
+        expect(await page.getByText('添加工作区').isVisible()).toBe(false)
+        expect(await page.locator('.im-recent strong').allTextContents()).toEqual(['智能体接待','周宁'])
         await rail.evaluate((node: HTMLElement) => { node.dataset.dshSidebarWide='false' })
         await page.locator('[data-messaging-entry]').press('ArrowDown')
         const panel = page.getByRole('navigation',{name:'切换聊天会话'})
         const quickReception = panel.getByRole('button',{name:'智能体接待，5 条未读'})
         await quickReception.locator('strong').waitFor()
+        expect(await panel.getByRole('button',{name:'私聊'}).count()).toBe(0)
         expect(await panel.locator('strong').allTextContents()).toEqual(['智能体接待','周宁'])
         await quickReception.press('Enter')
         await panel.getByText('赵云与Paris的会话').waitFor()
@@ -1880,10 +1891,16 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
         await quickReception.waitFor()
         await page.keyboard.press('Escape')
         await panel.waitFor({state:'detached'})
-        await rail.evaluate((node: HTMLElement) => { node.dataset.dshSidebarWide='true' })
+        await rail.evaluate((node: HTMLElement) => {
+          node.dataset.dshSidebarWide='true'
+        })
+        expect(await page.getByText('添加工作区').isVisible()).toBe(false)
         await reception.click()
         const back = page.getByRole('button',{name:'返回最近会话'})
         await back.waitFor()
+        expect(await page.getByText('添加工作区').isVisible()).toBe(false)
+        await rail.evaluate((node: HTMLElement) => { node.dataset.sidebarSessionOrder='recent' })
+        expect(await page.getByText('添加工作区').isVisible()).toBe(false)
         const rowBox = await page.locator('.im-reception-rows .im-session').first().boundingBox()
         expect(await back.boundingBox()).toMatchObject({x:rowBox!.x, width:rowBox!.width, height:44})
         expect(await page.locator('.im-sidebar .im-session strong').allTextContents()).toEqual(['周宁与Paris的会话','赵云与Paris的会话'])

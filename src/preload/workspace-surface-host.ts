@@ -63,7 +63,7 @@ export class WorkspaceSurfaceHost {
         }
     }
     private usesCenterBounds(surface: WorkspaceSurface) {
-        return ['knowledge', 'shared-session', 'image-factory', 'app-factory', 'app-welcome', 'messaging'].includes(surface);
+        return ['knowledge', 'shared-session', 'image-factory', 'app-factory', 'app-welcome', 'messaging', 'integrations', 'scheduled'].includes(surface);
     }
     register(surface: WorkspaceSurface, element: HTMLElement) {
         this.surfaces.set(surface, element);
@@ -78,6 +78,9 @@ export class WorkspaceSurfaceHost {
     open(surface: WorkspaceSurface, route?: string, navigation: 'switch' | 'visit' = 'switch') {
         if (this.settingsOpen() && !['notes','browser','knowledge','shared-session'].includes(surface)) { this.closeAll(); return; }
         this.clearDeparture();
+        // A note can mount before its open request resolves. The launcher is
+        // spent once the editor takes over, including on a history selection.
+        if (surface === 'notes' && this.current()?.surface === 'app-welcome') this.history.pop();
         const current = this.history.at(-1);
         if (!current) this.openedFromHome = this.conversationReady(null);
         if (current?.surface !== surface || current.route !== route) {
@@ -102,13 +105,6 @@ export class WorkspaceSurfaceHost {
             if (rail && !rail.dispatchEvent(new this.document.defaultView!.CustomEvent('sherlock:sidebar-show-home',{bubbles:true,cancelable:true}))) return;
         }
         this.popSurface();
-    }
-    returnToResidentHome() {
-        // The caller captured Home before opening the surface. The native
-        // conversation adopts the app presentation while the surface is active.
-        if (this.history.length !== 1) return false;
-        this.popSurface();
-        return true;
     }
     private popSurface() {
         this.clearDeparture();
@@ -209,7 +205,7 @@ export class WorkspaceSurfaceHost {
                     const reserved = name !== 'knowledge' ? 0 : Math.max(0, parseFloat(view?.getComputedStyle(html).getPropertyValue('--dsh-sidebar-height') || '') || 0);
                     const paneHeight = Math.max(0, Math.min(box.bottom, view?.innerHeight ?? box.bottom) - box.top);
                     // The native splitter updates this CSS variable throughout dragging.
-                    const height = name === 'image-factory' || name === 'app-factory'
+                    const height = name === 'image-factory' || name === 'app-factory' || name === 'integrations' || name === 'scheduled'
                         ? `max(0px, calc(${paneHeight}px - var(--dsh-sidebar-height, 0px)))`
                         : `${Math.max(0, paneHeight - reserved)}px`;
                     const bounds = { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height };
@@ -240,9 +236,9 @@ export class WorkspaceSurfaceHost {
     };
     private onPanelState = (event: Event) => {
         const detail=(event as CustomEvent<{surface?:string;open?:boolean}>).detail;
-        if(detail?.surface==='integrations' && typeof detail.open==='boolean') {
+        if((detail?.surface==='integrations' || detail?.surface==='scheduled') && typeof detail.open==='boolean') {
             this.expanded=detail.open;
-            if (this.current()?.surface === 'integrations') {
+            if (this.current()?.surface === detail.surface) {
                 this.document.body.dataset.workspaceRightExpanded=String(detail.open);
                 // The same native button remains mounted in both states, so focus stays put.
             }
@@ -305,7 +301,8 @@ export class WorkspaceSurfaceHost {
     };
     private onNavigate = (event: Event) => {
         const target = event.target as Element;
-        if(target?.closest?.('[data-sidebar-home],[data-sidebar-chat-entry]')) return;
+        if(target?.closest?.('[data-sidebar-home],[data-sidebar-chat-entry],[data-sidebar-session-view],[data-sidebar-creation],[data-sidebar-add-workspace]')) return;
+        if (this.document.documentElement.dataset.sidebarFilter && target?.closest?.('[data-srb-workspace-list],[data-srb-section-header]')) return;
         if(this.departure && target?.closest?.('[data-dsh-sidebar-root] button,[data-dsh-sidebar-root] [role=row],.VOzbGW_trigger')) this.closeAll();
         if (!this.current())return;
         if (this.current()?.surface === 'image-factory' && target?.closest?.('[data-sidebar-research-entry]')) return;

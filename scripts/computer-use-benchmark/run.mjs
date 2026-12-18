@@ -4,6 +4,7 @@ import { spawn, execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { deepSeekFlash } from '../../packages/dsh-research-task-runtime/deepseek-flash.js'
 import YAML from 'yaml'
 import { createBackend, resultForHost } from '../../packages/dsh-computer-backends/index.js'
 import { prepareNativeFixture } from './prepare.mjs'
@@ -16,7 +17,7 @@ const provider = settings['llm-pi-ai'].providers['volcengine-agent-plan']
 const credentials = YAML.parse(await readFile(join(profile, '.credentials.yaml'), 'utf8'))
 const apiKey = credentials[provider.apiKeyEnv]
 if (!apiKey || provider.baseURL !== 'https://ark.cn-beijing.volces.com/api/plan/v3') throw Error('缺少已配置的火山模型')
-const model = 'deepseek-v4-1-flash-261017'
+const model = deepSeekFlash.snapshot
 const maxTokens = Number(process.env.BENCH_MAX_TOKENS ?? 8192)
 const html = await readFile(join(import.meta.dirname, 'fixture.html'))
 const receipts = new Map()

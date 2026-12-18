@@ -2,6 +2,7 @@ import {Window} from 'happy-dom'
 import {it,expect,vi} from 'vitest'
 import {readFileSync} from 'node:fs'
 import {Script} from 'node:vm'
+import {installKnowledgeSidebar} from '../scripts/lib/knowledge-client.mjs'
 import {createResidentConversations} from '../scripts/lib/resident-conversations.mjs'
 import {patchResidentConversationClient,stripResidentConversationClient,patchResidentConversationMenu} from '../scripts/lib/resident-conversation-client.mjs'
 import {createPendingConversation} from '../scripts/lib/pending-conversation.mjs'
@@ -263,6 +264,23 @@ it.each(modes)('starts a workspace chat in the resident %s panel while the curre
   await h.route.start();expect(h.sessions.create).toHaveBeenCalledTimes(2)
   h.route.dispose()
 })
+it('opens Work on the selected draft session even if its own panel was collapsed and the panel store is one selection behind',async()=>{
+ const h=fixture(), panels=[]
+ const service={registerTab:()=>()=>{},getSnapshot:()=>({sessionId:docOwner}),openTab:vi.fn(),activateTab:vi.fn(),
+   setPanelState:(state,target)=>panels.push([state.open,target.sessionId,h.list.current])}
+ const dispose=installKnowledgeSidebar({service,document:h.doc})
+ try {
+   h.store.set('a',[previous]);h.store.set('b',[docOwner])
+   h.project('a');h.present('app-factory')
+   await vi.waitFor(()=>expect(h.route.active('app-factory')).toBe(previous))
+   expect(panels).toEqual([[true,previous,previous]])
+   expect(service.activateTab).toHaveBeenCalledWith('sherlock-research-conversation',{sessionId:previous})
+   h.project('b')
+   await vi.waitFor(()=>expect(h.route.active('app-factory')).toBe(docOwner))
+   expect(panels).toEqual([[true,previous,previous],[true,docOwner,docOwner]])
+   expect(h.sessions.create).not.toHaveBeenCalled()
+ } finally {dispose();h.route.dispose();await h.win.close()}
+})
 it('restores visible factory sessions and switches history inside the same editor',async()=>{
  const h=fixture();h.workspace.items.push({workspaceId:'two',path:'/two',sessionIds:[previous]})
  h.store.set('a',[hidden,previous]);h.project('a');h.present('app-factory')
@@ -433,7 +451,9 @@ it('replays the native resident menu and renderer patches against the installed 
  expect(sidebar).toContain(menuIcon)
  const previousMenu=sidebar.replace(menuIcon,'icon:getTabIcon(residentChat)')
  expect(patchResidentConversationMenu(previousMenu)===sidebar).toBe(true)
- expect(sidebar).toContain('onActivate(residentChat.id)')
+ expect(sidebar).toContain('onActivate(residentChat.id,true)')
+ expect(sidebar).not.toContain('data-odyssey-new-app-session')
+ expect(sidebar).toContain('sherlock-new-resident-conversation')
 })
 
 it('keeps the exact knowledge conversation, its draft and its owner after native navigation to an editor',async()=>{
@@ -453,4 +473,159 @@ it('keeps the exact knowledge conversation, its draft and its owner after native
   expect(h.route.active('notes')).toBeUndefined()
   expect(h.sessions.create).toHaveBeenCalledOnce()
  }finally{h.route.dispose();await h.win.happyDOM.abort()}
+})
+
+it.each(['scheduled','integrations'])('starts a separate %s conversation from history and reuses its empty composer', async mode=>{
+  const h=fixture(), bind=vi.fn(async()=>({ok:true}))
+  h.win.dshDesktop.clientCapabilities={bind}
+  try {
+    h.present(mode)
+    h.emit('resident-new-chat')
+    expect(h.sessions.create).not.toHaveBeenCalled()
+    h.emit('workspace-project-chat-handoff',{sessionId:docOwner,conversationId:docOwner,mode})
+    h.emit('resident-new-chat')
+    h.emit('resident-new-chat')
+    await vi.waitFor(()=>expect(h.route.active(mode)).toBeTruthy())
+    const id=h.route.active(mode)
+    expect(bind).toHaveBeenLastCalledWith({sessionId:id,mode,active:true})
+    expect(h.list.current).toBe(docOwner)
+    expect(h.records.get(docOwner).session.getSnapshot().chat.order).toEqual(['first'])
+    expect(h.shells.get(id).snapshot.draft).toBe('')
+    expect(h.doc.body.dataset.eworkManagedChatTitle).toBeUndefined()
+    await h.route.start()
+    expect(h.sessions.create).toHaveBeenCalledExactlyOnceWith({workspaceId:'work',sessionId:id})
+    expect(h.error).not.toHaveBeenCalled()
+  } finally {h.route.dispose();await h.win.close()}
+})
+
+it.each(['scheduled','integrations'])('binds %s only to the submitted draft or the requested history conversation',async mode=>{
+  const h=fixture(), bind=vi.fn(async()=>({ok:true}))
+  h.win.dshDesktop.clientCapabilities={bind}
+  try {
+    h.present(mode)
+    expect(h.sessions.create).not.toHaveBeenCalled()
+    const {dataset}=h.doc.body
+    expect(dataset.eworkManagedChatTitle).toBeUndefined()
+    const draft=h.route.read(mode,docOwner).pending
+    draft.shell.setDraft('查看状态')
+    await draft.shell.submit()
+    const id=h.route.active(mode)
+    expect(id).toBeTruthy()
+    expect(bind).toHaveBeenLastCalledWith({sessionId:id,mode,active:true})
+    Object.assign(h.list.byId[id],{title:'已提交的会话',blank:false})
+    h.sessions.list.notify()
+    expect(dataset.eworkManagedChatTitle).toBe('已提交的会话')
+    h.list.byId[docOwner].title='原有的会话'
+    h.emit('workspace-project-chat-handoff',{sessionId:docOwner,conversationId:docOwner,mode})
+    await Promise.resolve()
+    expect(h.route.active(mode)).toBeUndefined()
+    expect(bind).toHaveBeenLastCalledWith({sessionId:docOwner,mode,active:true})
+    expect(dataset.eworkManagedChatTitle).toBe('原有的会话')
+    expect(dataset.eworkResidentChatSession).toBe(docOwner)
+    h.list.byId[docOwner].title='重命名后的会话'
+    h.sessions.list.notify()
+    expect(dataset.eworkManagedChatTitle).toBe('重命名后的会话')
+    h.present('research')
+    expect(dataset.eworkResidentChatSession).toBeUndefined()
+    expect(dataset.eworkManagedChatTitle).toBeUndefined()
+    expect(bind).toHaveBeenLastCalledWith({sessionId:docOwner,mode,active:false})
+  } finally {h.route.dispose();await h.win.close()}
+})
+
+it.each(['knowledge','integrations','scheduled'])('returns %s to a draft without creating an empty history row or clearing the original',async mode=>{
+  const h=fixture()
+  try {
+    h.present(mode)
+    if(mode!=='knowledge')h.emit('workspace-project-chat-handoff',{sessionId:docOwner,conversationId:docOwner,mode})
+    const {dataset}=h.doc.body
+    expect(dataset.eworkActiveConversationMode).toBe(mode)
+    h.emit('workspace-new-session','other')
+    expect(dataset.eworkActiveConversationMode).toBe(mode)
+    h.emit('workspace-new-session',mode)
+    expect(dataset.eworkActiveConversationMode).toBeUndefined()
+    expect(dataset.eworkManagedChatTitle).toBeUndefined()
+    expect(h.sessions.create).not.toHaveBeenCalled()
+    const draft=h.route.read(mode,docOwner).pending
+    draft.shell.setDraft('本次新问题')
+    await draft.shell.submit()
+    const id=h.route.active(mode)
+    expect(id).toBeTruthy()
+    expect(id).not.toBe(docOwner)
+    expect(h.sessions.create).toHaveBeenCalledExactlyOnceWith({workspaceId:'work',sessionId:id})
+    expect(h.records.get(docOwner).session.getSnapshot().chat.order).toEqual(['first'])
+    h.list.byId[id].blank=false
+    h.sessions.list.notify()
+    expect(dataset.eworkActiveConversationMode).toBe(mode)
+    h.emit('workspace-project-chat-handoff',{sessionId:docOwner,conversationId:docOwner,mode})
+    expect(h.route.active(mode)).toBeUndefined()
+    expect(h.list.current).toBe(docOwner)
+  } finally {h.route.dispose();await h.win.close()}
+})
+
+it.each(['knowledge','browser'])('opens %s from the launcher without writing a turn into the previous document',async mode=>{
+  const h=fixture()
+  const tabId=mode==='browser'?'first':undefined
+  try {
+    const reveal=vi.fn()
+    h.doc.addEventListener('sherlock:knowledge-session-chat',event=>reveal(event.detail))
+    h.present(mode,{tabId,independentLaunch:true})
+    const {dataset}=h.doc.body
+    expect(dataset.eworkActiveConversationMode).toBeUndefined()
+    expect(h.sessions.create).not.toHaveBeenCalled()
+    const draft=h.route.read(mode,docOwner).pending
+    draft.shell.setDraft('独立提问')
+    await draft.shell.submit()
+    const id=h.route.active(mode)
+    expect(id).not.toBe(docOwner)
+    expect(h.sessions.create).toHaveBeenCalledExactlyOnceWith({workspaceId:'work',sessionId:id})
+    h.list.byId[id].blank=false
+    h.sessions.list.notify()
+    expect(dataset.eworkResidentChatSession).toBe(id)
+    expect(dataset.eworkActiveConversationMode).toBe(mode)
+    expect(h.records.get(docOwner).session.getSnapshot().chat.order).toEqual(['first'])
+    if(tabId){
+      h.present(mode,{tabId:'second',independentLaunch:true})
+      expect(h.route.active(mode)).toBeUndefined()
+      h.present(mode,{tabId,independentLaunch:true})
+      expect(h.route.active(mode)).toBe(id)
+    }
+    expect(reveal).not.toHaveBeenCalled()
+    h.emit('workspace-project-chat-handoff',{sessionId:docOwner,conversationId:docOwner,mode})
+    expect(reveal).toHaveBeenCalledExactlyOnceWith({sessionId:docOwner})
+    expect(h.route.active(mode)).toBeUndefined()
+    expect(h.list.current).toBe(docOwner)
+  } finally {h.route.dispose();await h.win.close()}
+})
+
+it('limits a reopened browser conversation to its tab and restores both chats when switching tabs',async()=>{
+  const h=fixture()
+  try {
+    const {dataset}=h.doc.body
+    const tab=tabId=>h.present('browser',{tabId})
+    tab('original')
+    h.emit('workspace-project-chat-handoff',{sessionId:docOwner,conversationId:docOwner,mode:'browser'})
+    expect(dataset.eworkManagedChatTitle).toBe(docOwner)
+    tab('new')
+    expect(dataset.eworkActiveConversationMode).toBeUndefined()
+    expect(dataset.eworkManagedChatTitle).toBeUndefined()
+    expect(h.sessions.create).not.toHaveBeenCalled()
+    const draft=h.route.read('browser',docOwner).pending
+    draft.shell.setDraft('第二个标签里的提问')
+    await draft.shell.submit()
+    const id=h.route.active('browser')
+    expect(id).not.toBe(docOwner)
+    h.list.byId[id].blank=false
+    h.list.byId[id].title='第二个标签'
+    h.sessions.list.notify()
+    expect(dataset.eworkManagedChatTitle).toBe('第二个标签')
+    tab('original')
+    expect(dataset.eworkManagedChatTitle).toBe(docOwner)
+    expect(h.route.read('browser',docOwner)).toBeUndefined()
+    tab('new')
+    expect(h.route.active('browser')).toBe(id)
+    expect(h.sessions.create).toHaveBeenCalledTimes(1)
+    h.present('notes')
+    tab('another')
+    expect(h.route.read('browser',docOwner)).toBeUndefined()
+  } finally {h.route.dispose();await h.win.close()}
 })

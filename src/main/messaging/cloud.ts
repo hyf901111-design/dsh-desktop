@@ -391,7 +391,13 @@ export class MessagingCloud {
       }
       if (!validIdentifier(entry.id)) throw Error('云端聊天历史标识无效。')
       if (entry.deleted === true) return { id: entry.id, seq: previous, deleted: true }
-      const message = entry.message
+      // Legacy recall triggers emptied mentions but kept hosted assignments.
+      // Drop obsolete actions before cross-field validation, never skip the page.
+      const raw = entry.message
+      const message = raw?.recalled === true ? {
+        ...raw, groupAssignments: undefined, groupKnowledgeAssignments: undefined,
+        groupContinuation: undefined, groupReportIds: undefined, groupRunFailed: undefined
+      } : raw
       const assistant = isMessagingAssistant(message?.conversationId) ? message.conversationId : undefined
       if (!wireMessage(message, assistant) || message.id !== entry.id ||
         (message.recalled !== undefined && typeof message.recalled !== 'boolean') ||

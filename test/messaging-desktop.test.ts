@@ -11,6 +11,7 @@ import { packageAttachment, canOpen, canPreview, readAttachment } from '../src/m
 import { MessagingCloud, type MessagingHistoryEntry, type MessagingTransport } from '../src/main/messaging/cloud'
 import { AthenaService, AthenaSessionRenewal } from '../src/main/messaging/athena'
 import { MESSAGING_ATHENA } from '../src/shared/messaging'
+import { syncMessagingHistory } from '../src/main/messaging/history-sync'
 import { MessagingService } from '../src/main/messaging/service'
 import { MessagingStore, type StoredAttachment } from '../src/main/messaging/store'
 import { screenshotCrop } from '../src/main/messaging/capture-geometry'
@@ -191,6 +192,40 @@ describe('desktop messaging', () => {
       await vi.waitFor(async () => expect((await messages(other, conversationId)).filter(item => item.id === id))
         .toMatchObject([{ text, senderId: owner, status: 'sent' }]))
     }
+  })
+
+  it('restores a recalled hosted assignment and subsequent owner replies on a second device without replaying tasks', async () => {
+    const owner = 'owner', roomId = randomUUID(), conversationId = 'group:' + roomId
+    const agent = 'assistant-' + randomUUID()
+    const room = { id: roomId, name: '接待', ownerId: owner, memberIds: [owner, 'visitor'] }
+    const roster = { ...directory(owner), rooms: [room] }
+    const message = { roomId, senderId: 'visitor', senderName: '访客', text: '', mentions: [], attachments: [], createdAt: 100 }
+    const withdrawn = { ...message, id: randomUUID(), recalled: true, groupKnowledgeAssignments: [agent] }
+    const answer = { ...message, id: randomUUID(), senderId: owner, text: '正在核对', createdAt: 101 }
+    const items = [withdrawn, answer].map((message, i) => ({seq: 7 + i, id: message.id, message}))
+    const cloud = new MessagingCloud(async route => {
+      if (!route.startsWith('/history?after=')) throw Error('不应触发投递或补录')
+      return Response.json({items: items.filter(item => item.seq > Number(route.split('=').at(-1)))})
+    })
+    const root = makeRoot()
+    for (const cursor of [0, 6]) {
+      const store = new MessagingStore(cursor ? makeRoot() : root, owner)
+      try {
+        store.advanceHistoryCursor(cursor)
+        const changed = vi.fn()
+        for (let i = 0; i < 2; i++) await syncMessagingHistory({
+          owner, store, cloud, current() {}, changed, signal: new AbortController().signal
+        }, roster, async () => roster)
+        expect(store.historyCursor()).toBe(8)
+        expect(store.thread(conversationId).messages.map(m => m.id)).toEqual([withdrawn.id, answer.id])
+        expect(store.message(withdrawn.id)?.groupKnowledgeAssignments).toBeUndefined()
+        expect(store.message(withdrawn.id)).toMatchObject({recalled: true, text: '', mentions: []})
+        expect(store.message(answer.id)?.text).toBe(answer.text)
+        expect(changed).toHaveBeenCalledTimes(1)
+      } finally { store.close() }
+    }
+    withdrawn.recalled = false
+    await expect(cloud.history(0, new AbortController().signal)).rejects.toThrow('历史内容无效')
   })
 
   it('restores one account on another device without treating that history as new delivery', async () => {

@@ -6,13 +6,19 @@ export function readImageFactoryContext(text) {
   if (!match) return
   try {
     const value = JSON.parse(match[1])
+    if (value?.operation === 'detached' && Object.keys(value).length === 1)
+      return { operation: 'detached', text: text.slice(0, match.index) }
     if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(value.id) ||
-        !['generate', 'edit', 'region', 'cutout', 'layer'].includes(value.operation) ||
+        !['generate', 'edit', 'region', 'cutout', 'layer', 'inspect'].includes(value.operation) ||
         !['1024x1024', '1024x1536', '1536x1024'].includes(value.size) ||
         !Number.isInteger(value.width) || value.width < 1 || value.width > 4096 ||
         !Number.isInteger(value.height) || value.height < 1 || value.height > 4096 ||
         typeof value.title !== 'string' || value.title.length < 1 || value.title.length > 100 ||
         typeof value.internalReference !== 'boolean' || ['region', 'cutout'].includes(value.operation) && !value.internalReference) return
+    if (value.independent !== undefined && (value.independent !== true || value.internalReference ||
+        !['generate','edit'].includes(value.operation) || value.targetLayers || value.targetLayer || value.canvasPreview)) return
+    const inspection = value.operation === 'inspect'
+    if (inspection && (value.internalReference || !value.canvasPreview || !value.wholeCanvas)) return
     let targetLayer
     if (value.targetLayer !== undefined) {
       const { kind, label, description } = value.targetLayer ?? {}
@@ -23,7 +29,7 @@ export function readImageFactoryContext(text) {
     }
     let targetLayers
     if (value.targetLayers !== undefined) {
-      if (value.operation !== 'layer' || targetLayer || !Array.isArray(value.targetLayers) ||
+      if ((!inspection && value.operation !== 'layer') || targetLayer || !Array.isArray(value.targetLayers) ||
           value.targetLayers.length < 1 || value.targetLayers.length > 100) return
       targetLayers = value.targetLayers.map((layer, index) => {
         const { key, kind, label, description } = layer ?? {}
@@ -32,7 +38,7 @@ export function readImageFactoryContext(text) {
         return { key, kind, label, description }
       })
       const images = targetLayers.filter(layer => layer.kind === 'image').length
-      if (images > 1 || value.internalReference !== (images === 1)) return
+      if (images > 1 || !inspection && value.internalReference !== (images === 1)) return
     }
     if (value.operation === 'layer' && !targetLayer && !targetLayers) return
     if (value.wholeCanvas !== undefined && (value.wholeCanvas !== true || !targetLayers)) return
@@ -46,7 +52,7 @@ export function readImageFactoryContext(text) {
       editBounds = { left, top, right, bottom }
     }
     return { id: value.id, operation: value.operation, size: value.size, width: value.width, height: value.height,
-      title: value.title, internalReference: value.internalReference, ...(editBounds && { editBounds }), ...(targetLayer && { targetLayer }), ...(targetLayers && { targetLayers }), ...(value.wholeCanvas && { wholeCanvas: true }), ...(value.canvasPreview && { canvasPreview: true }), text: text.slice(0, match.index) }
+      title: value.title, internalReference: value.internalReference, ...(value.independent && {independent:true}), ...(editBounds && { editBounds }), ...(targetLayer && { targetLayer }), ...(targetLayers && { targetLayers }), ...(value.wholeCanvas && { wholeCanvas: true }), ...(value.canvasPreview && { canvasPreview: true }), text: text.slice(0, match.index) }
   } catch { return }
 }
 

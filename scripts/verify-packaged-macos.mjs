@@ -159,6 +159,9 @@ try {
     for (const file of ['Peekaboo-MIT.txt']) {
       if (!existsSync(path.join(resourcesPath, 'third-party', file))) throw new Error(`Missing license: ${file}`)
     }
+    const subjects = path.join(resourcesPath, 'native', 'sherlock-image-subjects')
+    if (execFileSync(subjects, ['--version'], {encoding:'utf8'}).trim() !== '1') throw new Error('Incompatible image subject detector')
+    if (!skipSignature) execFileSync('/usr/bin/codesign', ['--verify', '--strict', subjects])
     const powerHelper = path.join(resourcesPath, 'native', 'sherlock-power-helper')
     if (!existsSync(powerHelper) || execFileSync(powerHelper, ['--version'], {encoding: 'utf8'}).trim() !== '2') throw new Error('Power helper is missing or incompatible')
     if (!skipSignature) execFileSync('/usr/bin/codesign', ['--verify', '--strict', '-R', '=identifier "com.evanarts.sherlock.power-helper" and anchor apple generic and certificate leaf[subject.OU] = "FAV8TLDK73"', powerHelper], {stdio: 'inherit'})

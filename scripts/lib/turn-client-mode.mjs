@@ -5,7 +5,7 @@ export function currentTurnMode(sessionId, { current, surface, viewFor, isBoardO
     chat: 'conversation', conversation: 'conversation', research: 'research', notes: 'notes',
     spreadsheet: 'spreadsheet', presentation: 'presentation', trajectory: 'trajectory',
     'image-factory': 'image', image: 'image', knowledge: 'knowledge', browser: 'browser', 'app-factory': 'conversation', 'app-welcome': 'conversation',
-    messaging: 'messaging',
+    messaging: 'messaging', scheduled: 'scheduled', integrations: 'integrations',
   }
   const known = value => Object.hasOwn(modes, value) ? modes[value] : undefined
   if (surface() === 'messaging' && (sessionId ? residentMode?.(sessionId) === 'messaging' : pendingView === 'messaging'))
@@ -135,12 +135,13 @@ export function patchTurnModeConversation(source) {
 const previousModes = ['conversation', 'research', 'notes', 'spreadsheet', 'presentation', 'image', 'knowledge', 'browser', 'trajectory']
 const welcomeModes = [...previousModes, 'research-welcome', 'notes-welcome', 'spreadsheet-welcome', 'presentation-welcome']
 const messagingModes = [...welcomeModes, 'messaging']
-const modes = [...messagingModes, 'group-work']
+const groupModes = [...messagingModes, 'group-work']
+const modes = [...groupModes, 'scheduled', 'integrations']
 const modeType = modes.map(value => `'${value}'`).join(' | ')
 export function patchTurnModeTransport(source, part) {
   let replacements = []
   if (part.endsWith('-types')) {
-    for (const prior of [previousModes, welcomeModes, messagingModes]) {
+    for (const prior of [previousModes, welcomeModes, messagingModes, groupModes]) {
       const type = prior.map(value => `'${value}'`).join(' | ')
       source = source.replaceAll('clientMode?: '+type+';', 'clientMode?: '+modeType+';')
         .replaceAll('clientMode?: '+type+')', 'clientMode?: '+modeType+')')
@@ -168,7 +169,7 @@ export function patchTurnModeTransport(source, part) {
       if (head < 0 || start < 0) throw Error('Missing session.prompt request schema')
       const modified = `${schema}\n    clientMode: ${zod}.enum(${JSON.stringify(modes)}).optional(),`
       if (!source.startsWith(modified, start)) {
-        const prior = [previousModes, welcomeModes, messagingModes].map(values => `${schema}\n    clientMode: ${zod}.enum(${JSON.stringify(values)}).optional(),`)
+        const prior = [previousModes, welcomeModes, messagingModes, groupModes].map(values => `${schema}\n    clientMode: ${zod}.enum(${JSON.stringify(values)}).optional(),`)
           .find(value => source.startsWith(value, start))
         source = source.slice(0, start) + modified + source.slice(start + (prior ?? schema).length)
       }

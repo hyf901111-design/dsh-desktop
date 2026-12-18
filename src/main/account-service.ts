@@ -1,3 +1,4 @@
+import { deepSeekFlash } from '../../packages/dsh-research-task-runtime/deepseek-flash.js'
 import { speechProfile } from '../../services/hosted-ai/speech-profile.js'
 import { safeStorage } from 'electron'
 import { readFile, writeFile, mkdir, rename, rm } from 'node:fs/promises'
@@ -65,7 +66,7 @@ export class AccountService {
     confirmed?: { value: HostedCatalog; at: number }
     result?: HostedCatalogResult
     pending?: Promise<HostedCatalogResult | undefined>
-    shortRetryUsed?: boolean
+    coldRetries?: number
   }
   private readonly listeners = new Set<() => void>()
   constructor(
@@ -473,12 +474,17 @@ export class AccountService {
     let value: HostedCatalog | undefined
     let retrySoon = true
     try {
-      const response = await this.requestHostedCatalog(!cache.confirmed && !cache.shortRetryUsed)
+      const response = await this.requestHostedCatalog(!cache.confirmed && !cache.coldRetries)
       retrySoon = retryableCatalogStatuses.has(response.status) && !response.headers.has('retry-after')
       if (response.ok) {
         const result = await response.json()
         if (Array.isArray(result?.models) && typeof result.image === 'boolean') {
-          value = { models: result.models, image: result.image, ...(result.memory === true ? { memory: true, ...(result.memoryAuto === true ? { memoryAuto: true } : {}) } : {}),
+          // Older catalogs still return the unversioned name for the upgraded alias.
+          const models = result.models.map((model: unknown) =>
+            model && typeof model === 'object' && 'id' in model && model.id === deepSeekFlash.id &&
+              'name' in model && model.name === 'DeepSeek V4.1 Flash'
+              ? { ...model, name: deepSeekFlash.name } : model)
+          value = { models, image: result.image, ...(result.memory === true ? { memory: true, ...(result.memoryAuto === true ? { memoryAuto: true } : {}) } : {}),
             ...(result.video === true ? { video: true } : {}), ...(result.embeddings === true ? { embeddings: true } : {}) }
         }
       } else {
@@ -504,9 +510,12 @@ export class AccountService {
       cache.expires = Math.min(now + hostedCatalogRetryMs, staleUntil)
       return cache.result = { ...last.value, status: 'stale' }
     }
-    if (!last && retrySoon && !cache.shortRetryUsed) {
-      cache.shortRetryUsed = true
-      cache.expires = now + hostedCatalogFirstRetryMs
+    const retries = cache.coldRetries ?? 0
+    if (!last && retrySoon && retries < 3) {
+      // Only cold transient failures get the short backoff. All local consumers
+      // share this deadline and the same pending request for this generation.
+      cache.coldRetries = retries + 1
+      cache.expires = now + hostedCatalogFirstRetryMs * 2 ** retries
     } else {
       cache.expires = now + hostedCatalogRetryMs
     }
@@ -597,7 +606,11 @@ export class AccountService {
         // Tell the runtime which login superseded this request without returning its catalog.
         res.writeHead(409).end(JSON.stringify({ generation: this.generation, status: 'session-changed' }))
       } else if (result) res.end(JSON.stringify({ ...result, generation }))
-      else res.writeHead(503).end(JSON.stringify({ generation, status: 'unavailable' }))
+      else {
+        const retryMs = (this.hostedCatalog?.expires ?? 0) - Date.now()
+        if (retryMs > 0 && retryMs <= 8_000) res.setHeader('retry-after', Math.ceil(retryMs / 1000))
+        res.writeHead(503).end(JSON.stringify({ generation, status: 'unavailable' }))
+      }
       return
     }
     if (!['chat/completions', 'images', 'videos', 'videos/status'].includes(path ?? '') || req.method !== 'POST' || !equal(secret + '.' + generation) || !this.authenticated) {
@@ -677,7 +690,7 @@ export class AccountService {
       return result
     } catch { return { error: { code: 'HOSTED_AI_UNAVAILABLE' } } }
   }
-  private async hostedCatalogStatus(): Promise<{ catalogStatus: 'ready' | 'stale' | 'unavailable' | 'inactive' }> {
+  async hostedCatalogStatus(): Promise<{ catalogStatus: 'ready' | 'stale' | 'unavailable' | 'inactive' }> {
     const generation = this.generation
     if (!this.authenticated || !this.accountId) return { catalogStatus: 'inactive' }
     const result = await this.readHostedCatalog()

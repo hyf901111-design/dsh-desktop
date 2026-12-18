@@ -1,6 +1,6 @@
 {
   "name": "sherlock",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "EWork Odyssey local-first desktop knowledge assistant.",
   "desktopName": "com.evanarts.sherlock.desktop",
   "private": true,
@@ -39,10 +39,10 @@
     "predev": "node scripts/ensure-local-dependencies.mjs && npm run build:presentation",
     "prebuild": "node scripts/ensure-local-dependencies.mjs && node scripts/prepare-memory-model.mjs",
     "preprepare:bundled-plugin-profile": "node scripts/ensure-local-dependencies.mjs",
-    "dev": "npm run build:native:voice && npm run build:native:computer && npm run build:native:factory && npm run build:native:youtube && npm run build:native:power && electron-vite dev",
+    "dev": "npm run build:native:voice && npm run build:native:computer && npm run build:native:factory && npm run build:native:youtube && npm run build:native:power && npm run build:native:subjects && electron-vite dev",
     "build:presentation": "node packages/presentation-editor/build.mjs && node scripts/stabilize-editor-source.mjs",
     "test:presentation:toolbar": "npm run build:presentation && vitest run test/presentation-toolbar-popovers-browser.test.ts",
-    "build": "npm run build:presentation && npm run build:native:voice && npm run build:native:computer && npm run build:native:factory && npm run build:native:youtube && npm run build:native:power && node scripts/patch-web-frontend-loading.mjs && node scripts/install-brand-assets.mjs && node scripts/install-pdfjs-assets.mjs && electron-vite build",
+    "build": "npm run build:presentation && npm run build:native:voice && npm run build:native:computer && npm run build:native:factory && npm run build:native:youtube && npm run build:native:power && npm run build:native:subjects && node scripts/patch-web-frontend-loading.mjs && node scripts/install-brand-assets.mjs && node scripts/install-pdfjs-assets.mjs && electron-vite build",
     "icons:generate": "node scripts/generate-app-icons.mjs",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json",
@@ -77,6 +77,7 @@
     "sync:plugins:to-formal": "node scripts/sync-plugin-profile.mjs dev-to-formal",
     "build:native:voice": "node scripts/build-research-voice.mjs",
     "build:native:youtube": "node scripts/build-youtube-player.mjs",
+    "build:native:subjects": "node scripts/build-image-subjects.mjs",
     "build:native:power": "node scripts/build-power-helper.mjs",
     "fund-service:capabilities": "node scripts/check-fund-research-capabilities.mjs",
     "build:native:computer": "node scripts/prepare-computer-driver.mjs && node scripts/build-computer-stroke.mjs && node scripts/prepare-computer-candidates.mjs && node scripts/build-computer-windows.mjs",
@@ -170,6 +171,7 @@
     "patch-package": "^8.0.1",
     "pdfjs-dist": "4.10.38",
     "tar-stream": "2.2.0",
+    "three": "0.180.0",
     "typescript": "5.9.3",
     "vitest": "^4.1.10",
     "wrangler": "4.125.0"
@@ -213,6 +215,10 @@
           "*.br",
           "*LICENSE.txt"
         ]
+      },
+      {
+        "from": "docs/licenses/Freefall-MIT.txt",
+        "to": "third-party/Freefall-MIT.txt"
       },
       {
         "from": "docs/licenses/peekaboo-MIT.txt",
@@ -269,6 +275,7 @@
           "computer-capture.node",
           "youtube-player.node",
           "sherlock-power-helper",
+          "sherlock-image-subjects",
           "cua-driver",
           "cua-driver-version.json",
           "cua-driver-MIT.txt",
@@ -306,8 +313,8 @@
         "zip"
       ],
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "EWork Odyssey 需要使用麦克风，将你的语音指令转为研究画布组件。",
-        "NSSpeechRecognitionUsageDescription": "EWork Odyssey 使用语音识别将你的指令转成文字，并在研究画布中执行。"
+        "NSMicrophoneUsageDescription": "EWork Odyssey 使用麦克风接收语音输入和随声指令。登录后默认使用豆包 Seed ASR 转写。",
+        "NSSpeechRecognitionUsageDescription": "EWork Odyssey 使用本机语音识别显示实时文字、识别停止指令，并在云端不可用时继续转写。"
       },
       "entitlements": "build/entitlements.mac.plist"
     },

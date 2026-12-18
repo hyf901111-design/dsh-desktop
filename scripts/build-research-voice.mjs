@@ -66,20 +66,34 @@ export async function buildResearchVoice(options = {}) {
   }
   const headers = await findNodeApiHeaders()
   const temporary = `${output}.${process.pid}.tmp`
+  const analyzer = temporary + '.o'
+  const cpu = arch === 'x64' ? 'x86_64' : 'arm64'
   await mkdir(path.dirname(output), { recursive: true })
   try {
+    // Older SDKs still build the streaming-only recognizer. On modern SDKs
+    // weak availability checks keep the same binary usable on macOS 12+.
+    const sdk = await execute('/usr/bin/xcrun', ['--sdk','macosx','--show-sdk-version'])
+    const extra = []
+    if (Number.parseInt(sdk.stdout, 10) >= 26) {
+      await execute('/usr/bin/xcrun', ['swiftc','-O','-parse-as-library','-emit-object',
+        '-target', cpu + '-apple-macos12.0', path.join(projectRoot, 'scripts', 'macos', 'command-analyzer.swift'), '-o', analyzer])
+      const swift = await execute('/usr/bin/xcrun', ['--find','swiftc'])
+      const root = path.resolve(path.dirname(swift.stdout.trim()), '../lib/swift/macosx')
+      extra.push('-DSV_ANALYZER=1', analyzer, '-L' + root, '-Wl,-rpath,/usr/lib/swift')
+    }
     await execute('/usr/bin/xcrun', [
       'clang++', '-std=c++17', '-O2', '-Wall', '-Wextra', '-Werror',
       '-bundle', '-undefined', 'dynamic_lookup', '-fobjc-arc',
-      '-mmacosx-version-min=12.0', '-arch', arch === 'x64' ? 'x86_64' : 'arm64',
+      '-mmacosx-version-min=12.0', '-arch', cpu, ...extra,
       '-DNAPI_VERSION=8', ...(options.testing ? ['-DSHERLOCK_VOICE_TESTING=1'] : []),
       '-I', headers,
-      '-framework', 'AppKit', '-framework', 'AVFoundation', '-framework', 'Speech',
+      '-framework', 'Carbon', '-framework', 'AppKit', '-framework', 'AVFoundation', '-framework', 'Speech',
       path.join(projectRoot, 'scripts', 'macos', 'research-voice.mm'), '-o', temporary
     ], { maxBuffer: 4 * 1024 * 1024 })
     await rename(temporary, output)
   } finally {
     await rm(temporary, { force: true })
+    await rm(analyzer, { force: true })
   }
   return { output, arch, testing: options.testing === true }
 }

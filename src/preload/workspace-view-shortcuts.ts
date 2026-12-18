@@ -32,6 +32,12 @@ export function findWorkspaceSession(document: Document, sessionId?: string) {
     header.dataset.eworkNotesSession === sessionId : !header.closest('.wSkVaW_root')?.closest('[hidden],[aria-hidden=true]'))
 }
 
+export function workspaceSessionTitle(document: Document, sessionId: string) {
+  const header = findWorkspaceSession(document, sessionId)
+  if (!header) return
+  return header.dataset.workspaceOwnerTitle?.trim() || header.querySelector('.wSkVaW_crumbCurrent')?.textContent?.trim()
+}
+
 export function workspaceViewButton(document: Document, sessionId: string, view: string) {
   if (!nativeViews.some(([id]) => id === view)) return undefined
   return findWorkspaceSession(document, sessionId)
@@ -170,8 +176,22 @@ export function setWorkspaceViewsExpanded(toggle: HTMLButtonElement, nav: HTMLEl
   nav.inert = !expanded
 }
 
+const newSessionLabels = {
+  research: ['新建研究看板', 'New research board'],
+  note: ['新建笔记', 'New note'],
+  spreadsheet: ['新建表格', 'New spreadsheet'],
+  presentation: ['新建演示', 'New presentation'],
+  knowledge: ['新建知识库会话', 'New knowledge conversation'],
+  scheduled: ['新建定时任务会话', 'New scheduled tasks conversation'],
+  integrations: ['新建插件会话', 'New plugins conversation'],
+  messaging: ['新建智能体会话', 'New assistant conversation'],
+  'app-factory': ['新建应用会话', 'New app conversation']
+} as const
+type SessionApp = keyof typeof newSessionLabels
+
 export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: () => void,
-  openHome?: (app: TopNavigationApp | 'new-chat', signal: AbortSignal, sessionId?: string) => Promise<void> | void) {
+  openHome?: (app: TopNavigationApp | 'new-chat', signal: AbortSignal, sessionId?: string) => Promise<void> | void,
+  newSession?: (app: SessionApp) => void) {
   const win = document.defaultView!
   const homeTopbar = document.createElement('div')
   homeTopbar.className = 'workspace-app-topbar workspace-home-topbar'
@@ -209,19 +229,20 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
 
   function syncSurfaceTitle(surface: string | undefined, header?: HTMLElement) {
     if (!surface || surface === 'image-factory' || surface === 'messaging') { surfaceTitle.remove(); return }
-    const sessionId = surface === 'app-welcome'
-      ? document.body.dataset.workspaceWelcomeSession
-      : document.body.dataset.sessionWorkspaceSwitch
-    // Sidebar launches have their own creation flow, but the selected
-    // conversation still supplies the window title until a new one opens.
-    const resident = sessionId ? findWorkspaceSession(document, sessionId)
+    const { dataset } = document.body
+    const managed = surface === 'integrations' || surface === 'scheduled' ||
+      ((surface === 'browser' || surface === 'knowledge') && dataset.eworkResidentChatMode === surface)
+    const sessionId = surface === 'app-welcome' ? dataset.workspaceWelcomeSession : dataset.sessionWorkspaceSwitch
+    // The underlying page can belong to another app or another browser tab.
+    // Use the visible conversation's title, including an empty draft.
+    const resident = managed ? undefined : sessionId ? findWorkspaceSession(document, sessionId)
       : surface === 'app-welcome' ? findWorkspaceSession(document) : undefined
     const fromHome = surface === 'app-welcome' &&
       (sessionId ? !!resident?.closest('[data-odyssey-page=home]')
         : document.documentElement.hasAttribute(workspaceModeNavigationAttribute) && !!document.querySelector(homeRoot))
-    const current = fromHome ? homeTitleText()
-      : resident && !resident.closest('[data-odyssey-page=home]')
-        ? resident.querySelector('.wSkVaW_crumbCurrent')?.textContent?.trim() : undefined
+    const current = managed ? (dataset.eworkResidentChatMode === surface ? dataset.eworkManagedChatTitle : undefined)
+      : sessionId ? workspaceSessionTitle(document, sessionId)
+      : fromHome ? homeTitleText() : undefined
     const root = document.querySelector(`[data-workspace-surface="${surface}"]:not(body, [hidden])`)
     const destination = surface === 'app-welcome'
       ? root?.querySelector('#ew-app-welcome-recent:not([hidden]) > header') ?? header
@@ -300,6 +321,53 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
         header.closest('.wSkVaW_root')?.getAttribute('data-odyssey-page') === 'home') return undefined
     return { header, mode: 'session' as const, session: header }
   }
+  // The center workspace owns creation. Switching a view in an existing
+  // session, or starting another right-panel chat, must not reuse this route.
+  const add = document.createElement('button')
+  add.type = 'button'
+  add.className = 'eb-icon-button workspace-session-add'
+  function creationTarget(active: ReturnType<typeof activeWorkspace>): { app: SessionApp; container: HTMLElement } | undefined {
+    const { workspaceSurface: surface, eworkActiveConversationMode } = document.body.dataset
+    if (active?.mode === 'session') {
+      const { header } = active
+      const view = surface === 'notes' ? surface :
+        header.querySelector<HTMLElement>('[data-srb-tabs] [data-conversation-view-id][aria-selected=true]')?.dataset.conversationViewId ??
+        header.closest<HTMLElement>('[data-odyssey-page]')?.dataset.odysseyPage
+      const app = view === 'notes' ? 'note' : view
+      if (app === 'research' || app === 'note' || app === 'spreadsheet' || app === 'presentation') {
+        return { app, container: header.querySelector<HTMLElement>('[data-srb-utilities]') ?? header }
+      }
+    }
+    // Images and the browser already have a dedicated + in their tab bars.
+    if (surface !== 'knowledge' && surface !== 'scheduled' && surface !== 'integrations' &&
+        surface !== 'messaging' && surface !== 'app-factory') return
+    const header = active?.header ?? document.querySelector<HTMLElement>(
+      `[data-workspace-surface="${surface}"]:not(body,[hidden]) .workspace-app-topbar`)
+    if (!header || (surface === 'app-factory' && !isFactoryAppId(active?.mode))) return
+    const detail = (surface === 'scheduled' || surface === 'integrations') && header.querySelector('[data-workspace-origin-back]')
+    if (detail || surface === eworkActiveConversationMode) return { app: surface, container: header }
+  }
+  function syncCreation(active: ReturnType<typeof activeWorkspace>) {
+    if (!newSession) return
+    const target = creationTarget(active)
+    if (!target) { add.remove(); return }
+    const { app, container } = target
+    const label = newSessionLabels[app][english() ? 1 : 0]
+    if (add.title !== label) {
+      add.title = label
+      add.setAttribute('aria-label', label)
+      add.dataset.workspaceNewSession = app
+    }
+    if (add.parentElement !== container) {
+      if (container.hasAttribute('data-srb-utilities')) container.prepend(add)
+      else container.append(add)
+    }
+  }
+  add.onclick = () => {
+    const target = creationTarget(activeWorkspace())
+    if (target && target.container === add.parentElement && target.app === add.dataset.workspaceNewSession)
+      newSession?.(target.app)
+  }
   const edit = makeWorkspaceCustomizationButton(document)
   const labels = document.createElement('div')
   labels.className = 'eb-workspace-tab-list'
@@ -320,6 +388,7 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
   const sync = () => {
     frame = 0
     const active = activeWorkspace()
+    syncCreation(active)
     const header = active?.header
     const onHome = active?.mode === 'home'
     const onWelcome = active?.mode === 'welcome'
@@ -348,8 +417,10 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
       !document.documentElement.hasAttribute(workspaceModeNavigationAttribute)
     if (!header || withoutWelcomeSession) {
       controls.remove()
-      if (withoutWelcomeSession && expanded) expand(false)
-      syncSurfaceTitle(document.body.dataset.workspaceSurface, header)
+      if (withoutWelcomeSession) {
+        if (expanded) expand(false)
+        surfaceTitle.remove()
+      } else syncSurfaceTitle(document.body.dataset.workspaceSurface, header)
       return
     }
     if (onHome && homeTopbar.parentElement !== header) header.append(homeTopbar)
@@ -370,10 +441,11 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
         (native && (sessionWorkspaceAppViews.some(([appView]) => appView === view) ||
           native.querySelector(`button[data-conversation-view-id="${view}"]:not(:disabled)`))))
     })
-    const signature = JSON.stringify([id, selected, language, availability, views])
+    const title = onHome && id ? workspaceSessionTitle(document, id) : undefined
+    const signature = JSON.stringify([id, selected, language, availability, views, title])
     if (updated === signature) return
     updated = signature
-    if (onHome) homeLabel.textContent = homeTitleText()
+    if (onHome) homeLabel.textContent = title || (id ? (english() ? 'Work' : '工作') : homeTitleText())
     expand(expanded)
     labelWorkspaceCustomization(edit, english())
     nav.setAttribute('aria-label', language === 'en' ? 'Workspace views' : '工作区视图')
@@ -391,8 +463,9 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
   const schedule = () => { if (!frame) frame = win.requestAnimationFrame(sync) }
   const observer = new win.MutationObserver(schedule)
   observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: [
-    'data-ework-notes-session', 'data-odyssey-home-header', 'data-odyssey-page', 'data-home-guide-board-only', 'data-home-guide-active',
+    'data-ework-notes-session', 'data-workspace-owner-title', 'data-odyssey-home-header', 'data-odyssey-page', 'data-home-guide-board-only', 'data-home-guide-active',
     'data-workspace-app-view', 'data-workspace-welcome-view', 'data-workspace-welcome-session', 'data-session-workspace-switch',
+    'data-ework-resident-chat-mode', 'data-ework-managed-chat-title', 'data-ework-active-conversation-mode', 'data-workspace-surface',
     'data-app-factory-app-id', 'aria-selected', 'disabled', 'aria-hidden', 'hidden'
   ] })
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-odyssey-locale', workspaceModeNavigationAttribute] })
@@ -407,6 +480,7 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
     document.removeEventListener('sherlock:workspace-surface-change', schedule)
     unobserve()
     surfaceTitle.remove()
+    add.remove()
     controls.remove()
     homeTopbar.remove()
   }

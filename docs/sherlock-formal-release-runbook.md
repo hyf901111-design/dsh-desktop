@@ -24,7 +24,7 @@
 
 macOS 稳定下载地址为 `https://updates.evanarts.com/download/EWork-Odyssey-mac-arm64.dmg`，旧下载地址继续可用。下载 Worker 从同一生效记录找到不可变的正式 DMG。首发之前读取原有 DMG 和更新清单。每次发布检查 HEAD、Range/206、文件名和 no-store 缓存策略。 验证更新清单时，同时请求原地址及 electron-updater 实际使用的带 `?noCache=…` 地址，两者应返回相同状态、版本和 Worker 路由标记。两个稳定 DMG 地址的带参数请求也应返回同一安装包。
 
-Windows 和 Linux 的统一下载页为 [EWork Odyssey 下载](https://updates.evanarts.com/download/ework-odyssey)。Linux x64 的 AppImage 与 Debian 固定入口跟随桌面版本生效记录。Windows x64 固定入口跟随已启用的稳定通道，开发预览期间跟随已发布的 Windows 预览清单。固定入口沿用 `no-store` 和单段 Range，呈现 `ework-odyssey-` 文件名。历史版本文档里的下载地址仍指向相应版本归档。发布后核对统一页、固定入口的文件名和版本，并比较新旧入口的安装包校验值。
+Windows 和 Linux 的统一下载页为 [EWork Odyssey 下载](https://updates.evanarts.com/download/ework-odyssey)。Linux x64 和 ARM64 各自的 AppImage 与 Debian 固定入口跟随桌面版本生效记录。Windows x64 固定入口跟随已启用的稳定通道，开发预览期间跟随已发布的 Windows 预览清单。固定入口沿用 `no-store` 和单段 Range，呈现 `ework-odyssey-` 文件名。历史版本文档里的下载地址仍指向相应版本归档。发布后核对统一页、固定入口的文件名和版本，并比较新旧入口的安装包校验值。
 
 ## 升级验证范围（用户要求，2026-09-07）
 
@@ -163,6 +163,8 @@ hdiutil verify dist-notarized/sherlock-mac-arm64.dmg
 ## 4. 三平台归档与 Cloudflare 提升
 
 在每台原生构建机检出第 2 节确认的同一个 Git 提交，安装锁定依赖并确认工作区干净。由包装脚本记录源码提交、版本和刚产出文件的 SHA-512。macOS 用下面的包装命令代替第 3 节开头的 `./script/build_and_run.sh --formal`，完成构建后继续执行该节的签名检查。
+
+从 2.0.2 起，Linux x64 与 ARM64 均须纳入正式发布。ARM64 在原生 Linux ARM64 环境安装 libcap-dev、libselinux1-dev 和通用构建依赖。两种架构分别核对 AppImage 与 Debian 入口、原生终端和更新清单，保留 ARM64 升级基线。
 
 在 Linux 和 Windows 构建机将 `SHERLOCK_PLUGIN_PROFILE_SOURCE` 指向同一份已校验的便携插件源码，并设定 `SHERLOCK_PLUGIN_PROFILE_SOURCE_KIND=portable`。Linux x64 正式构建使用 `EWORK_LINUX_VOICE_UOS_SYSROOT` 构建适配 glibc 2.28 的语音助手和 Bubblewrap。用 `EWORK_LINUX_CUA_UOS_ARCHIVE` 指定在 UOS x64 上从 `cua-driver-rs-v0.67.0` 源码构建的 `.tar.gz`，将可执行文件以 `cua-driver` 文件名归档，并通过 `EWORK_LINUX_CUA_UOS_SHA256` 传入归档哈希。升级 Cua Driver 时应同时重新构建并在 glibc 2.28 的 UOS 上复测电脑控制。
 

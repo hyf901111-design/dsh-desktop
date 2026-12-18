@@ -1,6 +1,8 @@
 import {patchResidentConversationClient,stripResidentConversationClient} from './lib/resident-conversation-client.mjs'
+import {patchSessionOpenRecovery} from './lib/session-open-recovery.mjs'
 import {patchOfficeCatalogTable, patchOfficeCatalogJson, patchOfficeCatalogTransport} from './lib/office-catalog-checkpoints.mjs'
 import {patchAthenaSessionCatalog, patchOfficeSessionHost, patchOfficeSessionClient, patchOfficeProjectionCache} from './lib/office-session-scope.mjs'
+import {patchQuickCommandCatalog} from './lib/quick-command-catalog.mjs'
 import { patchKnowledgeSharedResearch, stripKnowledgeSharedResearch } from './lib/knowledge-shared-research.mjs'
 import {patchKnowledgeConversation, stripKnowledgeConversation} from './lib/knowledge-client.mjs'
 import {patchSpreadsheetClient,stripSpreadsheetClient,hideTrajectoryTab} from './lib/spreadsheet-client.mjs'
@@ -393,7 +395,7 @@ for (const [name, patch] of [['dsh-storage-domain', patchOfficeCatalogTable], ['
   writeFileSync(path, patch(readFileSync(path, 'utf8')))
 }
 const officeTransportPath = join(process.cwd(), 'node_modules/@deepseek-ai/dsh-client-connection/lib/client.js')
-writeFileSync(officeTransportPath, patchOfficeCatalogTransport(readFileSync(officeTransportPath, 'utf8')))
+writeFileSync(officeTransportPath, patchSessionOpenRecovery(patchOfficeCatalogTransport(readFileSync(officeTransportPath, 'utf8'))))
 const projectionCachePath = join(process.cwd(), 'node_modules/@deepseek-ai/dsh-session-projection-cache/lib/index.js')
 writeFileSync(projectionCachePath, patchOfficeProjectionCache(readFileSync(projectionCachePath, 'utf8')))
 const hostApiPath = join(process.cwd(), 'node_modules/@deepseek-ai/dsh-host-apiproxy/lib/types')
@@ -487,4 +489,4 @@ for (const [part, file] of Object.entries(sessionManagementTargets)) {
   writeFileSync(path, patchWorkspaceSessionManagement(readFileSync(path, 'utf8'), part))
 }
 // Athena catalog filtering anchors on workspace session management's deleted-session filter.
-writeFileSync(noteHostPath, patchAthenaSessionCatalog(readFileSync(noteHostPath, 'utf8')))
+writeFileSync(noteHostPath, patchQuickCommandCatalog(patchAthenaSessionCatalog(readFileSync(noteHostPath, 'utf8'))))

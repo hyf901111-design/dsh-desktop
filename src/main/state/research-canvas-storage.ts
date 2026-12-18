@@ -17,7 +17,9 @@ import { readSessionFeedbackReplies, sessionFeedbackReplyPrefix } from '../../sh
 const RESEARCH_CANVAS_STORAGE_DIRECTORY = 'research-canvas'
 const HOME_GUIDE_SESSION_PREFIX = 'sherlock.home-guide.sessions.v1:'
 const MANAGER_WORKBENCH_MARKER = /^[a-zA-Z0-9:_-]{1,256}$/
-const SIDEBAR_VIEW_KEY = 'ework.sidebar.session-view.v1'
+function isSidebarViewKey(key: string) {
+  return /^ework\.sidebar\.session-view\.v1(?::[a-z0-9-]{1,80})?$/.test(key)
+}
 export const SIDEBAR_PANEL_PREFIX = 'dsh-sidebar:v1:'
 export const SIDEBAR_PANEL_MAX_LENGTH = 256 * 1024
 const WORKBENCH_TRIAL_KEY = 'ework.research.openterminal-trial.v1'
@@ -61,7 +63,7 @@ function isSidebarTimesKey(key: unknown) {
 function validResearchCanvasStorageKey(value: unknown): value is string {
   return typeof value === 'string' &&
     value.length <= RESEARCH_CANVAS_STORAGE_MAX_KEY_LENGTH &&
-    (value === SIDEBAR_VIEW_KEY || isSidebarTimesKey(value) || value === WORKBENCH_TRIAL_KEY || value === managerWorkbenchInstallKey ||
+    (isSidebarViewKey(value) || isSidebarTimesKey(value) || value === WORKBENCH_TRIAL_KEY || value === managerWorkbenchInstallKey ||
       (value.startsWith(sessionFeedbackReplyPrefix) && /^[a-zA-Z0-9_-]{1,128}:[a-zA-Z0-9_-]{1,128}$/u.test(value.slice(sessionFeedbackReplyPrefix.length))) ||
       (value.startsWith(SIDEBAR_PANEL_PREFIX) && /^[a-zA-Z0-9:_-]{1,256}$/.test(value.slice(SIDEBAR_PANEL_PREFIX.length))) ||
       RESEARCH_CANVAS_STORAGE_PREFIXES.some(
@@ -185,7 +187,7 @@ export class ResearchCanvasStorage {
     if (!validResearchCanvasStorageKey(key) || !validResearchCanvasStorageValue(value)) {
       return false
     }
-    if (key === SIDEBAR_VIEW_KEY && value !== 'recent' && value !== 'directory') return false
+    if (isSidebarViewKey(key) && value !== 'recent' && value !== 'directory') return false
     if (key.startsWith(SIDEBAR_PANEL_PREFIX) && value.length > SIDEBAR_PANEL_MAX_LENGTH) return false
     if (key.startsWith(sessionFeedbackReplyPrefix) && !readSessionFeedbackReplies(value)) return false
     if (isSidebarTimesKey(key)) {
@@ -262,7 +264,7 @@ export class ResearchCanvasStorage {
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
       const record = parsed as { key?: unknown; value?: unknown }
       if (record.key !== key || !validResearchCanvasStorageValue(record.value) ||
-          (key === SIDEBAR_VIEW_KEY && record.value !== 'recent' && record.value !== 'directory') ||
+          (isSidebarViewKey(key) && record.value !== 'recent' && record.value !== 'directory') ||
           (isSidebarTimesKey(key) && !parseSidebarTimes(record.value)) ||
           (key.startsWith(sessionFeedbackReplyPrefix) && !readSessionFeedbackReplies(record.value)) ||
           (key.startsWith(HOME_GUIDE_SESSION_PREFIX) && !validHomeGuideRegistry(key, record.value)) ||

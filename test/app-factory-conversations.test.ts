@@ -108,6 +108,7 @@ it('persists multiple confirmed conversations, enforces ownership, and drops lat
   bind(first, another, 'other-account')
   expect(await list(first, [older, newer, another], 'other-account')).toEqual([another])
   expect(await list(first, [another, newer])).toEqual([newer])
+  expect(store.request('list','other-account')).toMatchObject([{id:first, draftSessionIds:[another]}])
   store.close(); store = new FactoryProjectStore(root)
   expect(await list(first, [newer, older])).toEqual([older, newer])
   store.request('remove', owner, first, 1)
@@ -133,6 +134,7 @@ it('keeps the draft and published selections independent through a restart',asyn
  select(original,'published')
  expect(await read('draft')).toEqual([secondEditor,original])
  expect(await read('published')).toEqual([original,linked,secondEditor])
+ expect(store.request('list',owner)).toMatchObject([{id:project,draftSessionIds:[secondEditor,original]}])
 })
 
 it('recovers the original development binding from a mixed legacy project after a published association',async()=>{

@@ -375,6 +375,7 @@ it('moves trailing collapsed shortcuts into More as vertical space runs out and 
   const clearance = () => page.evaluate(() => document.querySelector('.srb-bell').getBoundingClientRect().top -
     document.querySelector('.st-more').getBoundingClientRect().bottom)
   await expect.poll(visible,{timeout:5000}).toEqual(pins)
+  expect(await page.getByRole('button', { name:'新建工作区', exact:true }).count()).toBe(0)
   await rail.locator('[data-navigation-app="image-factory"]').focus()
   // An 800 × 640 native window at the desktop's default zoom has a 730 × 584 viewport.
   await page.setViewportSize({ width:730, height:584 })
@@ -1862,12 +1863,14 @@ it.each([true,false])('sizes top-bar labels and lets users drag app labels into 
   expect(await page.evaluate(()=>window.homeOpens)).toEqual(['browser'])
   const browserControls=page.locator('.eb-root .eb-workspace-controls')
   await browserControls.getByRole('button',{name:'收起工作区页签',exact:true}).waitFor()
-  await expect.poll(()=>selectedSidebar.count()).toBe(0)
+  await expect.poll(()=>sideBrowser.getAttribute('aria-pressed')).toBe('true')
+  expect(await selectedSidebar.count()).toBe(1)
   expect(await browserControls.locator('[data-workspace-native-view=browser]').getAttribute('aria-current')).toBe('true')
   await browserControls.getByRole('button',{name:'切换到工作',exact:true}).click()
   await expect.poll(()=>page.evaluate(()=>window.homeOpens)).toEqual(['browser','new-chat'])
   await homeBar.getByRole('button',{name:'收起工作区页签',exact:true}).waitFor()
-  await expect.poll(()=>selectedSidebar.count()).toBe(0)
+  await expect.poll(()=>sideHome.getAttribute('aria-pressed')).toBe('true')
+  expect(await selectedSidebar.count()).toBe(1)
   await homeBar.getByRole('button',{name:'切换到浏览器',exact:true}).click()
   await browserControls.getByRole('button',{name:'收起工作区页签',exact:true}).waitFor()
   await sideBrowser.click()
@@ -2228,6 +2231,42 @@ it('starts Chat when its current tab is clicked on a sessionless homepage',async
   expect(await page.evaluate(()=>window.opens)).toEqual([])
   await chat.click()
   await expect.poll(()=>page.evaluate(()=>window.opens)).toEqual(['new-chat'])
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+})
+
+it('keeps the center New action beside the document tools in both wide and narrow workspaces', async()=>{
+ const {page,errors}=await fixture(980,780)
+ try {
+  await page.evaluate(()=>{
+   window.browserView.close()
+   delete document.body.dataset.workspaceSurface
+   document.querySelector('.pI_x6G_centerCol').innerHTML=`<article class="wSkVaW_root" data-odyssey-page="research">
+    <header class="wSkVaW_header" data-srb-session-header data-odyssey-header-layout="regular" data-ework-notes-session="existing">
+     <div class="wSkVaW_titleRow" data-srb-title-row><div class="wSkVaW_titleCluster" data-srb-title-cluster>
+      <div class="wSkVaW_crumbs"><span class="wSkVaW_crumb wSkVaW_crumbCurrent">固收模拟看板六卡生成</span></div>
+      <div class="wSkVaW_headerActions"></div></div>
+      <div data-srb-utilities style="display:flex;gap:4px"><button id="lock">锁定</button><button>更多</button></div>
+     </div><div data-srb-tabs><button data-conversation-view-id="research" aria-selected="true">研究</button></div>
+    </header></article>`
+   window.opens=[]
+   window.mountSessionWorkspaceViewShortcuts(document,()=>{},()=>{},app=>window.opens.push(app))
+  })
+  const add=page.getByRole('button',{name:'新建研究看板'})
+  await add.waitFor({timeout:2500})
+  for (const width of [980,475]) {
+   await page.setViewportSize({width,height:780})
+   const rect=await add.boundingBox(), lock=await page.locator('#lock').boundingBox()
+   expect(rect.width).toBeGreaterThanOrEqual(28)
+   expect(rect.x+rect.width).toBeLessThanOrEqual(lock.x)
+   expect(width-rect.x).toBeLessThan(200)
+   expect(await add.evaluate(el=>getComputedStyle(el,'::before').maskImage)).toContain('data:image/svg+xml')
+   expect(await add.evaluate(el=>getComputedStyle(el).webkitAppRegion)).toBe('no-drag')
+   await add.click({timeout:6000})
+  }
+  expect(await page.evaluate(()=>window.opens)).toEqual(['research','research'])
+  await page.evaluate(()=>document.body.dataset.workspaceSurface='image-factory')
+  await add.waitFor({state:'detached',timeout:1500})
   expect(errors).toEqual([])
  }finally{await page.close()}
 })

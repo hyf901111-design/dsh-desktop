@@ -1,7 +1,7 @@
 import {ipcMain,BrowserWindow,WebContentsView,screen,type Rectangle} from 'electron'
 import {randomUUID} from 'node:crypto'
 
-export type BrowserMenuOverlayState={id:string;revision:number;html:string;css?:string;bounds:Rectangle;zoom:number;focusId?:string;selection?:{start:number;end:number;direction?:string};reducedMotion?:boolean;passive?:boolean;hoverCard?:boolean;focusOwner?:boolean;switcherAnchor?:Rectangle;material?:'menu'}
+export type BrowserMenuOverlayState={id:string;revision:number;html:string;css?:string;bounds:Rectangle;zoom:number;focusId?:string;selection?:{start:number;end:number;direction?:string};reducedMotion?:boolean;notificationCenter?:boolean;passive?:boolean;hoverCard?:boolean;focusOwner?:boolean;switcherAnchor?:Rectangle;material?:'menu'}
 export type BrowserMenuOverlayAction={id:string;revision:number;kind:'click'|'input'|'change'|'key'|'scroll'|'dismiss'|'pointer'|'switcher-hover';controlId?:string;value?:string;checked?:boolean;key?:string;metaKey?:boolean;ctrlKey?:boolean;shiftKey?:boolean;altKey?:boolean;over?:boolean;scrollTop?:number;scrollLeft?:number;selectionStart?:number;selectionEnd?:number;through?:{x:number;y:number;button?:'left'|'middle'|'right'}}
 export type BrowserMenuKeyInput={type:string;key:string;meta?:boolean;control?:boolean;shift?:boolean;alt?:boolean;isComposing?:boolean}
 const actionChannel='browser-app:menu-action',stateChannel='browser-app:menu-state',clearChannel='browser-app:menu-clear'
@@ -10,7 +10,7 @@ const menuKeys=new Set(['Escape','Enter',' ','Tab','ArrowUp','ArrowDown','ArrowL
 const keys=new Set([...menuKeys,'l','t','w','r','f','d','p','s','y','n'])
 const documentHtml='<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'none\'; style-src \'unsafe-inline\'; img-src data: http://127.0.0.1:*; font-src data: http://127.0.0.1:*; connect-src \'none\'; object-src \'none\'; base-uri \'none\'; form-action \'none\'"><title>Browser menu overlay</title>'
 function validateState(state:BrowserMenuOverlayState){
- if(!state||typeof state.id!=='string'||!state.id||state.id.length>256||!Number.isSafeInteger(state.revision)||state.revision<0||typeof state.html!=='string'||!state.html||Buffer.byteLength(state.html,'utf8')>4000000||state.css!==undefined&&(typeof state.css!=='string'||Buffer.byteLength(state.css,'utf8')>1000000)||['passive','hoverCard','focusOwner','reducedMotion'].some(key=>(state as any)[key]!==undefined&&typeof (state as any)[key]!=='boolean'))throw Error('原生菜单内容无效或过大。')
+ if(!state||typeof state.id!=='string'||!state.id||state.id.length>256||!Number.isSafeInteger(state.revision)||state.revision<0||typeof state.html!=='string'||!state.html||Buffer.byteLength(state.html,'utf8')>4000000||state.css!==undefined&&(typeof state.css!=='string'||Buffer.byteLength(state.css,'utf8')>1000000)||['passive','hoverCard','focusOwner','reducedMotion','notificationCenter'].some(key=>(state as any)[key]!==undefined&&typeof (state as any)[key]!=='boolean'))throw Error('原生菜单内容无效或过大。')
  if(state.material!==undefined&&(state.material!=='menu'||state.passive))throw Error('原生菜单材质无效。')
  const anchor=state.switcherAnchor
  if(anchor&&(!['x','y','width','height'].every(key=>Number.isFinite(anchor[key as keyof Rectangle])&&Math.abs(anchor[key as keyof Rectangle])<=30000)||anchor.width<=0||anchor.height<=0))throw Error('主页按钮位置无效。')
@@ -56,16 +56,34 @@ export function createBrowserMenuOverlay(preload:string,getWindow:()=>BrowserWin
  const contents=(surface:Surface)=>surface.view?.webContents??surface.popup?.webContents
  const active=()=>state?.passive?passive:state?.material==='menu'?material:interactive
  const finish=(value:boolean)=>{if(!pending)return;clearTimeout(pending.timer);const resolve=pending.resolve;pending=undefined;resolve(value)}
- const clear=(surface:Surface)=>{
+ const clear=(surface:Surface,fade=false)=>{
   const wc=contents(surface)
   if(surface.clearPromise||!surface.hasContent||!surface.ready||!wc||wc.isDestroyed())return
   surface.resolveClear?.(false);clearTimeout(surface.clearTimer)
   const token=++surface.clearToken
   surface.clearPromise=new Promise(resolve=>{surface.resolveClear=resolve;surface.clearTimer=setTimeout(()=>{surface.resolveClear=undefined;resolve(false)},250)})
-  wc.send(clearChannel,{_clear:token})
+  wc.send(clearChannel,{_clear:token,fade})
+  return surface.clearPromise
  }
- const conceal=(surface:Surface)=>{if(surface.view&&!surface.view.webContents.isDestroyed())surface.view.setVisible(false);if(surface.popup&&!surface.popup.isDestroyed())surface.popup.hide();clear(surface)}
- const hide=()=>{stopPointer();request++;shown=false;state=undefined;finish(false);surfaces.forEach(conceal)}
+ const conceal=(surface:Surface,fade=false)=>{
+  const view=surface.view
+  const clearing=clear(surface,fade)
+  if(view&&!view.webContents.isDestroyed()){
+   // Keep the native panel above both renderers through the last transparent
+   // frame. An old clear must never hide a newly opened menu.
+   if(fade&&clearing)void clearing.then(()=>{
+    if(surface.clearPromise===clearing&&!view.webContents.isDestroyed())view.setVisible(false)
+   })
+   else view.setVisible(false)
+  }
+  if(surface.popup&&!surface.popup.isDestroyed())surface.popup.hide()
+ }
+ const hide=(reason?:'dismiss')=>{
+  const fade=reason==='dismiss'&&shown&&state?.notificationCenter&&!state.reducedMotion
+  // Revoke input and the IPC scope immediately, even while fading out.
+  stopPointer();request++;shown=false;state=undefined;finish(false)
+  surfaces.forEach(surface=>conceal(surface,fade&&surface===interactive))
+ }
  const destroy=(surface:Surface)=>{
   clearTimeout(surface.readyTimer);clearTimeout(surface.clearTimer);surface.resolveReady?.(false);surface.resolveClear?.(false)
   const view=surface.view,popup=surface.popup;surface.view=undefined;surface.popup=undefined;surface.ready=false;surface.readyPromise=undefined;surface.resolveReady=undefined;surface.hasContent=false;surface.clearPromise=undefined;surface.resolveClear=undefined

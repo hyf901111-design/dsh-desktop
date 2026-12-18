@@ -49,6 +49,12 @@ it('keeps the coffer on the same floor while unlocking, then reveals only a conf
         })
       const first = await state()
       expect(first.values).toEqual([0, 255])
+      await page.evaluate(() => {
+        const canvas = document.querySelector('canvas')!
+        canvas.getContext('2d')!.clearRect(0, 0, canvas.width, canvas.height)
+        canvas.dispatchEvent(new Event('contextrestored'))
+      })
+      expect((await state()).sprite).toEqual(first.sprite)
       if (reducedMotion === 'no-preference') {
         // A cold audio device can return the first frame with a stale timestamp.
         const knocks = await page.evaluate(() => {

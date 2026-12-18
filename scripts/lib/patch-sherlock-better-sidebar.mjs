@@ -1143,6 +1143,48 @@ function patchIntegrationWorkspaceControls(source) {
   return source.slice(0, start) + part + source.slice(end)
 }
 
+// Both management apps temporarily own the native right pane. The scheduled
+// details tab takes precedence while selected. Switching back to Work must
+// not inherit the collapsed state of Home or modify the underlying chat.
+function patchManagementPane(source) {
+  const marker = '/* sherlock:management-pane:v1 */'
+  if (source.includes(marker)) return source
+  const from = source.indexOf('const [workspacePanel, setWorkspacePanel]')
+  const to = source.indexOf('const [scheduledPanel, setScheduledPanel]', from)
+  if (from < 0 || to < 0) throw Error('Management panel lifecycle missing')
+  const next = source.slice(0, from) + `${marker}
+      const managedSurface = surface => surface === 'integrations' || surface === 'scheduled';
+      const [workspacePanel, setWorkspacePanel] = react.useState(() => {
+        const surface = document.body.dataset.workspaceSurface;
+        return {surface, active:managedSurface(surface), open:document.body.dataset.workspaceRightExpanded !== 'false'};
+      });
+      react.useLayoutEffect(() => {
+        const activate = event => {
+          const surface = event.detail?.surface;
+          const active = event.detail?.active === true && managedSurface(surface);
+          setWorkspacePanel(value => value.surface === surface && value.active === active ? value : {surface, active, open:active});
+        };
+        const toggle = ({detail}) => {
+          if (managedSurface(detail?.surface) && typeof detail.open === 'boolean')
+            setWorkspacePanel(value => detail.surface === value.surface ? {...value, open:detail.open} : value);
+        };
+        window.addEventListener('sherlock:workspace-surface-change', activate);
+        window.addEventListener('sherlock:workspace-panel', toggle);
+        return () => {
+          window.removeEventListener('sherlock:workspace-surface-change', activate);
+          window.removeEventListener('sherlock:workspace-panel', toggle);
+        };
+      }, []);
+      react.useEffect(() => {
+        if (workspacePanel.active) window.dispatchEvent(new CustomEvent('sherlock:workspace-panel-state', {
+          detail:{surface:workspacePanel.surface, open:workspacePanel.open}
+        }));
+      }, [workspacePanel.active, workspacePanel.surface, workspacePanel.open]);
+      ` + source.slice(to)
+  return next.replace('"data-workspace-panel": workspacePanel.active ? \'integrations\' : void 0,',
+    '"data-workspace-panel": workspacePanel.active ? workspacePanel.surface : void 0,')
+}
+
 function patchIntegrationWorkspacePanel(source) {
   const marker = '/* sherlock:integration-workspace-panel:v1 */'
   if (source.includes(marker)) return source
@@ -1476,36 +1518,60 @@ function patchRightPanelDrag(source) {
 }
 
 function patchRightPanel(source) {
-  return patchPendingConversationPanel(patchRightPanelDrag(stripPendingConversationPanel(source)))
+  // Apply management changes before the pending-panel journal captures Sidebar.
+  // Later edits inside that function would invalidate its exact restore record.
+  let panel = patchManagementPane(patchRightPanelDrag(source))
+  // The apps own the right drawer only. Keep the native bottom pane and
+  // its tabs, including while the Scheduled app displays a task detail.
+  // A standalone task inspector still has no app workspace underneath.
+  if (panel.includes('panelOpen:workspacePanel.open,bottomOpen:false,')) {
+    panel = replaceExact(panel, 'panelOpen:workspacePanel.open,bottomOpen:false,',
+      'panelOpen:workspacePanel.open,', 'management bottom pane state')
+    panel = replaceExact(panel, 'panelOpen:scheduledPanel.open, bottomOpen:false,',
+      'panelOpen:scheduledPanel.open, bottomOpen:workspacePanel.active && nativeSnapshot.state?.bottomOpen === true,', 'scheduled detail bottom pane')
+    panel = replaceExact(panel, 'const showBottomToggle = !scheduledPanel.active && !workspacePanel.active && !narrow',
+      'const showBottomToggle = (!scheduledPanel.active || workspacePanel.active) && !narrow', 'management bottom pane toggle')
+  }
+  return patchPendingConversationPanel(panel)
 }
 
 // Let the sidebar own deduplication, tab selection, splits and teardown. Only the
 // active game needs a renderer. Keep the game code in the desktop preload.
-function patchCyclopsTab(source) {
+function patchGameTabs(source) {
   const anchor = 'function builtinTabs(ctx, options = {}) {\n\t\t\treturn ['
-  if (source.includes('/* odyssey:cyclops-tab */') || !source.includes('function builtinTabs(')) return source
-  return replaceExact(source, anchor, anchor + `
-        /* odyssey:cyclops-tab */
+  if (!source.includes('function builtinTabs(') || source.includes('id: "odyssey-sirens"')) return source
+  const game = (name, component, order, english, chinese) => `
         {
-          id: "odyssey-cyclops",
-          title: () => document.documentElement.dataset.odysseyLocale === 'en' ? 'Cave of the Cyclops' : '独眼巨人之窟',
-          icon: () => researchTabIcon({type:'odyssey-cyclops'}, react_jsx_runtime.jsx),
-          order: 110, single: true,
-          component: function CyclopsTab({visible}) {
+          id: "odyssey-${name}",
+          title: () => document.documentElement.dataset.odysseyLocale === 'en' ? ${JSON.stringify(english)} : ${JSON.stringify(chinese)},
+          icon: () => researchTabIcon({type:'odyssey-${name}'}, react_jsx_runtime.jsx),
+          order: ${order}, single: true,
+          component: function ${component}({visible}) {
             const ref = react.useRef(null)
             react.useLayoutEffect(() => {
               const host = ref.current
-              host.dispatchEvent(new Event('odyssey:cyclops-mount', {bubbles:true}))
-              return () => host.dispatchEvent(new Event('odyssey:cyclops-dispose'))
+              host.dispatchEvent(new Event('odyssey:${name}-mount', {bubbles:true}))
+              return () => host.dispatchEvent(new Event('odyssey:${name}-dispose'))
             }, [])
-            return react_jsx_runtime.jsx('div', {ref, 'data-cyclops-panel': visible ? 'active' : 'hidden',
+            return react_jsx_runtime.jsx('div', {ref, 'data-${name}-panel': visible ? 'active' : 'hidden',
               style:{position:'relative',width:'100%',height:'100%',minWidth:0,minHeight:0}})
           }
-        },`, 'cyclops tab')
+        },`
+  const sirens = game('sirens', 'SirensTab', 111, 'Song of the Sirens', '塞壬之歌')
+  // Installed profiles can already contain the Cyclops entry.
+  const marker = '/* odyssey:cyclops-tab */'
+  if (source.includes(marker)) {
+    const end = source.indexOf('\n        },', source.indexOf(marker))
+    if (end < 0) throw Error('Existing game tab boundary drifted')
+    const after = end + '\n        },'.length
+    return source.slice(0, after) + sirens + source.slice(after)
+  }
+  const cyclops = game('cyclops', 'CyclopsTab', 110, 'Cave of the Cyclops', '独眼巨人之窟')
+  return replaceExact(source, anchor, anchor + '\n        ' + marker + cyclops + sirens, 'game tabs')
 }
 
 export function patchBetterSidebarClient(source) {
-  source = patchCyclopsTab(source)
+  source = patchGameTabs(source)
   const patched = patchRightTabStrip(patchTabLayoutReads(patchResidentConversationMenu(patchBetterSidebarLayout(source))))
   const guard = 'if (!event.dataTransfer.types.includes(TAB_DRAG_TYPE)) return;'
   const start = patched.indexOf('function TabBar(props)')
@@ -1519,9 +1585,13 @@ export function patchBetterSidebarClient(source) {
 }
 
 function patchBetterSidebarLayout(source) {
+  // A locally installed profile can contain the management pane added after
+  // journaling Sidebar. Accept only that exact transformation when restoring it.
+  source = stripPendingConversationPanel(source, recorded =>
+    recorded.startsWith('function Sidebar(props) {') && source.includes('/* sherlock:management-pane:v1 */')
+      ? patchManagementPane(recorded) : recorded)
   if(source.includes('/* sherlock:native-knowledge-editor:v1 */'))
     return patchSidebarPptxToolbar(patchRightPanel(patchResidentConversationTab(patchSidebarSystemTitles(patchResearchTabIcons(source)))))
-  source=stripPendingConversationPanel(source)
   source = patchSubagentAvatars(source, 'task-tree')
   source = patchSidebarPptxToolbar(source)
   source = patchResearchTabIcons(source)

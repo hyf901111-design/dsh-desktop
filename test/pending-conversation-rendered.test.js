@@ -257,7 +257,7 @@ it.each([false, true])('keeps a borderless frosted Work composer with an inset t
    await page.setViewportSize({ width, height: 740 })
    const surface = await readPaint(wrapper)
    expect(surface).toMatchObject({ own: 'none', fill: 'rgba(0, 0, 0, 0)', corner: '30px', hit: 'none', overflow: 'visible', glassShadow: 'none', borderWidth: '0px' })
-   expect(surface.blur).toMatch(/blur\(2[4-8]px\)/)
+   expect(surface.blur).toBe('blur(18px) saturate(1.12)')
    const panel = await readPaint(card)
    expect(panel).toMatchObject({ own: 'none', blur: 'none', panelCorner: '20px' })
    expect(opacity(surface.glassFill)).toBeLessThan(0.45)
@@ -319,7 +319,7 @@ it.each([false, true])('keeps a borderless frosted Work composer with an inset t
   await picker.hover()
   expect(await row.getByRole('button', { name: '不在项目中工作', exact: true }).evaluate(el => getComputedStyle(el).opacity)).toBe('1')
   await card.evaluate(el => el.closest('[data-odyssey-composer-project]').replaceWith(el))
-  expect((await readPaint(page.locator('#app .uV2eYG_card'))).blur).toMatch(/blur\(2[4-8]px\)/)
+  expect((await readPaint(page.locator('#app .uV2eYG_card'))).blur).toBe('blur(18px) saturate(1.12)')
  } finally { await page.close() }
 }, 15000)
 it('provides a home drag region before the session header is mounted', async () => {
@@ -509,12 +509,13 @@ it.each(['back', 'home'])('restores the conversation homepage with the right pan
  } finally { await page.close() }
 },15000)
 
-it('hides a retained right-hand Chat tab when an opened session returns to ordinary chat', async () => {
+it.each(['browser','scheduled','integrations'])('shows the right-hand Work tab in %s and hides it when an opened session returns to ordinary chat', async surface => {
  const page = await browser.newPage({ viewport: { width: 1380, height: 900 } });
  try {
+  page.setDefaultTimeout(4500)
   await page.route('http://workspace.test/chat-panel', route => route.fulfill({
    contentType: 'text/html',
-   body: '<style>' + css + '</style><div id="app" class="pI_x6G_centerCol"></div><aside id="right" class="t8lSSG_panel"><div id="right-body" class="t8lSSG_panelBody"></div></aside>'
+   body: '<style>' + css + 'body{margin:0}#app{height:100vh;width:1000px}#right{position:fixed;right:10px;top:10px;bottom:10px;width:340px}</style><div id="app" class="pI_x6G_centerCol"></div><aside id="right" class="t8lSSG_panel"><div id="right-body" class="t8lSSG_panelBody"></div></aside>'
   }));
   await page.goto('http://workspace.test/chat-panel');
   await page.evaluate(input => window.pendingInput = { ...input, recentWorkspaceId: 'A', verifyRightProject: true, verifyHistory: true }, input);
@@ -524,7 +525,7 @@ it('hides a retained right-hand Chat tab when an opened session returns to ordin
   const filesTab = right.locator('[role=tab]').filter({ hasText: '文件' });
   await filesTab.waitFor();
   expect(await chatTab.count()).toBe(0);
-  await page.evaluate(() => window.pendingFixture.openSurface('browser'));
+  await page.evaluate(surface => window.pendingFixture.openSurface(surface),surface);
   await chatTab.waitFor();
   await filesTab.click();
   await page.getByRole('button', { name: '返回工作区' }).click();
@@ -602,7 +603,8 @@ it('shows image chat admission, restores a custom canvas ratio and outlines only
   await page.addScriptTag({content:script})
   await page.evaluate(() => window.pendingFixture.openSurface('image-factory'))
   const surface = page.locator('.image-factory')
-  await surface.getByRole('tab').first().waitFor()
+  await surface.locator('.if-top .if-task-add:enabled').waitFor()
+  expect(await surface.locator('.if-top [role=tab], .if-top [role=tablist]').count()).toBe(0)
   // Keep native admission pending while the mounted right composer paints.
   await page.evaluate(() => {
    const {current, imageFactory}=window.pendingFixture
@@ -649,7 +651,7 @@ it('shows image chat admission, restores a custom canvas ratio and outlines only
  } finally {await page.close()}
 },16000)
 
-it('switches workspaces in place and restores the matching workspace when selecting each image tab', async () => {
+it('switches image tasks through sidebar history without a tab strip and restores each project and draft', async () => {
  const page=await browser.newPage({viewport:{width:1180,height:800}}), errors=[];
  page.setDefaultTimeout(5000);
  page.on('pageerror',error=>errors.push(error.message));
@@ -667,9 +669,24 @@ it('switches workspaces in place and restores the matching workspace when select
    throw Error(JSON.stringify({errors,center:(await page.locator('#app').innerText()).slice(0,500),right:(await page.locator('#right').innerText()).slice(0,500)}),{cause:error})
   });
   const surface=page.locator('.image-factory');
-  const tabs=surface.getByRole('tab');
-  await tabs.first().waitFor();
-  const firstTab=await tabs.first().elementHandle();
+  const header=surface.locator('.if-top');
+  const add=header.getByRole('button',{name:'新建图片任务',exact:true});
+  const stage=surface.locator('[data-image-canvas-session]');
+  const owner=()=>stage.getAttribute('data-image-canvas-session');
+  const noTabs=async()=>{
+   expect(await header.locator('[role=tab], [role=tablist], .eb-tab-switcher, .eb-tab-scroll').count()).toBe(0);
+   expect(await add.isVisible()).toBe(true);
+   expect(await header.locator('.if-more').isVisible()).toBe(true);
+  };
+  const restore=async id=>{
+   await page.evaluate(sessionId=>{
+    window.pendingFixture.openExisting(sessionId);
+    document.dispatchEvent(new CustomEvent('sherlock:image-factory-restore-history',{detail:{sessionId}}));
+   },id);
+   await expect.poll(owner).toBe(id);
+  };
+  await add.waitFor();
+  await noTabs();
   const pick=async project=>{
    await picker.click();
    const option=page.getByRole('menuitem',{name:project,exact:true});
@@ -678,22 +695,39 @@ it('switches workspaces in place and restores the matching workspace when select
   };
   await composer.locator('textarea').fill('第一张图的草稿');
   await pick('研究项目 B');
-  expect(await tabs.count()).toBe(1);
-  expect(await tabs.first().evaluate((node, original)=>node===original,firstTab)).toBe(true);
+  const first=await owner();
+  await noTabs();
   expect(await composer.locator('textarea').inputValue()).toBe('第一张图的草稿');
 
-  await surface.getByRole('button',{name:'新建图片任务',exact:true}).click();
-  await expect.poll(()=>tabs.count()).toBe(2);
+  await add.click();
+  await expect.poll(owner).not.toBe(first);
   await pick('研究项目 A');
-  expect(await tabs.count()).toBe(2);
+  const second=await owner();
+  expect(second).not.toBe(first);
+  await noTabs();
   await composer.locator('textarea').fill('第二张图的草稿');
-  await tabs.nth(0).click();
+  await restore(first);
   await picker.getByText('研究项目 B',{exact:true}).waitFor();
   expect(await composer.locator('textarea').inputValue()).toBe('第一张图的草稿');
-  await tabs.nth(1).click();
+  await restore(second);
   await picker.getByText('研究项目 A',{exact:true}).waitFor();
   expect(await composer.locator('textarea').inputValue()).toBe('第二张图的草稿');
-  expect(await tabs.count()).toBe(2);
+  await noTabs();
+  await header.evaluate(bar=>{
+   const panel=document.createElement('button');
+   panel.dataset.odysseyPanelEntry='right';
+   panel.setAttribute('aria-expanded','false');
+   const rect=bar.getBoundingClientRect();
+   panel.style.cssText='position:fixed;width:32px;height:32px;top:'+rect.top+'px;left:'+(rect.right-42)+'px';
+   document.body.append(panel);
+   window.dispatchEvent(new Event('sherlock:global-right-panel-state'));
+  });
+  await expect.poll(()=>header.evaluate(bar=>{
+   const create=bar.querySelector('.if-task-add').getBoundingClientRect();
+   const more=bar.querySelector('.if-more').getBoundingClientRect();
+   const panel=document.querySelector('[data-odyssey-panel-entry=right][aria-expanded=false]').getBoundingClientRect();
+   return create.right<=more.left && more.right<=panel.left;
+  })).toBe(true);
   expect(await page.evaluate(()=>document.body.dataset.workspaceSurface)).toBe('image-factory');
   expect(errors).toEqual([]);
  } finally { await page.close() }
@@ -1041,7 +1075,8 @@ it.each(projectModes.flatMap(mode=>[false,true].map(dark=>({mode,dark}))))(
     const nextOwner=(await center()).owner;
     expect(nextOwner).not.toBe(firstOwner);
     expect(await center()).toEqual({...original,owner:nextOwner});
-    expect(await page.locator('.image-factory .eb-tab').count()).toBe(1);
+    expect(await page.locator('.image-factory .if-top [role=tab]').count()).toBe(0);
+    expect(await page.locator('.image-factory [data-image-canvas-session]').getAttribute('data-image-canvas-session')).toBe(nextOwner);
     expect(events.filter(event=>event.type==='create')).toEqual([
      {type:'create',sessionId:original.owner,workspaceId:'A'},
      {type:'create',sessionId:firstOwner,workspaceId:'B'},{type:'create',sessionId:nextOwner,cwd:'/tmp/standalone/outputs'},

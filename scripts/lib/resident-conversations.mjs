@@ -6,7 +6,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   const factoryScope=()=>doc.body.dataset.appFactoryConversationScope??'draft'
   let factory = initialProject ? {projectId:initialProject,scope:factoryScope(),existing:true,
     createSession:doc.body.dataset.appFactoryNewProject === initialProject} : undefined
-  let view, selected, projectChatHandoff, version = 0, request = 0, disposed = false
+  let view, selected, projectChatHandoff, browserHistoryTab, version = 0, request = 0, disposed = false
   const emit = (name, detail) => doc.dispatchEvent(new win.CustomEvent('sherlock:' + name, {detail}))
   const listen = (name, callback) => {
     doc.addEventListener('sherlock:' + name, callback)
@@ -17,13 +17,17 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   function bindMessaging(entry = selected, id = entry?.id, refresh = false) {
     const bridge = win.dshDesktop?.clientCapabilities
     if (!bridge) return Promise.resolve()
-    const next = entry?.mode === 'messaging' && entry.tabId && id &&
+    const surface = doc.body.dataset.workspaceSurface
+    const managedId = id ?? (!entry && view?.mode === surface ? view?.owner : undefined)
+    const next = managedId && (entry?.mode ?? view?.mode) === surface && ['integrations','scheduled'].includes(surface)
+      ? {sessionId:managedId, mode:surface}
+      : entry?.mode === 'messaging' && entry.tabId && id &&
       doc.body.dataset.workspaceSurface === 'messaging' &&
       doc.body.dataset.eworkMessagingConversation === entry.tabId &&
       doc.body.dataset.eworkMessagingAiVisible === 'true'
       ? {sessionId:entry.owner ?? id, conversationId:id, messagingConversationId:entry.tabId, mode:'messaging'} : undefined
     const previous = messagingBinding
-    const same = previous && next && previous.sessionId === next.sessionId &&
+    const same = previous && next && previous.mode === next.mode && previous.sessionId === next.sessionId &&
       previous.conversationId === next.conversationId && previous.messagingConversationId === next.messagingConversationId
     if (!refresh && (same || !previous && !next)) return bindingWork
     const serial = ++bindingSerial
@@ -38,15 +42,35 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     return bindingWork
   }
   const syncMessagingBinding = () => { void bindMessaging().catch(()=>{}) }
+  const visibleChatId = () => selected ? selected.id : view?.owner
+  const workspaceModes = new Set(['knowledge','browser','messaging','integrations','scheduled','app-factory'])
+  const syncConversation = () => {
+    // A pending management draft has no id. Only an explicit history handoff
+    // uses the host session, which might otherwise belong to a different app.
+    const mode = view?.mode
+    const managed = mode === 'integrations' || mode === 'scheduled'
+    const id = workspaceModes.has(mode) && visibleChatId()
+    const row = id && sessions.list.getSnapshot().byId[id]
+    const active = row && !row.removed && !row.blank && (selected || managed || (!view.vacant && !view.pending))
+    const title = (managed || mode === 'browser' || mode === 'knowledge') && active && (row.title?.trim() || row.displayTitle?.trim())
+    const {dataset} = doc.body
+    if (active) {
+      if (dataset.eworkActiveConversationMode !== mode) dataset.eworkActiveConversationMode = mode
+    } else if (dataset.eworkActiveConversationMode !== undefined) delete dataset.eworkActiveConversationMode
+    if (!title) {
+      if (dataset.eworkManagedChatTitle !== undefined) delete dataset.eworkManagedChatTitle
+    } else if (dataset.eworkManagedChatTitle !== title) dataset.eworkManagedChatTitle = title
+  }
   const publish = () => {
     version++
     const {dataset} = doc.body
     const mode = view?.mode
-    const id = selected ? selected.id : view?.owner
+    const id = visibleChatId()
     const previousFactory = dataset.appFactoryChatSession
     if (mode) dataset.eworkResidentChatMode = mode
     else delete dataset.eworkResidentChatMode
-    if (selected?.id && mode) dataset.eworkResidentChatSession = selected.id
+    syncConversation()
+    if (id && mode && (selected || mode === 'scheduled' || mode === 'integrations')) dataset.eworkResidentChatSession = id
     else delete dataset.eworkResidentChatSession
     if (mode === 'app-factory' && id && !selected?.loading) dataset.appFactoryChatSession = id
     else delete dataset.appFactoryChatSession
@@ -152,7 +176,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
         ])
         for (const result of results) if (result.status === 'rejected') throw result.reason
         if (!isCurrent(entry)) throw Error('当前工作区已变化。')
-        if (entry.mode === 'messaging') await bindMessaging(entry,id)
+        if (['messaging','scheduled','integrations'].includes(entry.mode)) await bindMessaging(entry,id)
         if (entry.projectId && bindProject)
           await win.dshDesktop.appFactoryBindConversation(entry.projectId, id)
         if (!isCurrent(entry)) throw Error('当前工作区已变化。')
@@ -201,6 +225,13 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     entry.waitCatalog = sessions.list.getSnapshot().phase === 'pending' || workspaces.list.getSnapshot().phase === 'pending'
     return entry.waitCatalog
   }
+  const selectProjectSession = (scope, entry, id) => {
+    selectSession(entry,id)
+    // Each project owns its panel state. Target the selected session explicitly,
+    // since the panel store may still point to the project we just left.
+    if (scope.scope === 'draft' && scope.existing && !scope.restoreSession && selected === entry && isCurrent(entry))
+      emit('knowledge-session-chat',{sessionId:id})
+  }
   const beginFactory = async (scope,entry,ticket) => {
     try {
       if (waitCatalog(entry)) return
@@ -211,7 +242,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
       entry.placeholder = true
       const id = await allocate(entry)
       if (ticket !== request || !isCurrent(entry)) return
-      selectSession(entry,id)
+      selectProjectSession(scope,entry,id)
       scope.createSession = false
       if (doc.body.dataset.appFactoryNewProject === scope.projectId) delete doc.body.dataset.appFactoryNewProject
       focus()
@@ -235,7 +266,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
       if (!id) return beginFactory(scope,entry,ticket)
       await binding(id)
       if (ticket !== request || !isCurrent(entry)) return
-      selectSession(entry,id)
+      selectProjectSession(scope,entry,id)
       delete scope.restoreSession
     } catch (failure) { failFactory(entry,ticket,failure) }
   }
@@ -248,8 +279,11 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     void (factory.createSession ? beginFactory : restore)(factory,entry,entry.ticket)
   }
   const show = activateProject => {
-    selected = view && entries.get(view.key)
-    if (view?.mode === 'messaging' && !selected) {
+    // A history row opens the host conversation on the current browser tab.
+    // Other tabs keep their own drafts even when the host is still selected.
+    const onHistoryTab = browserHistoryTab && view?.tabId === browserHistoryTab
+    selected = onHistoryTab ? undefined : view && entries.get(view.key)
+    if (!selected && !onHistoryTab && (browserHistoryTab || view?.independentLaunch || ['messaging','scheduled','integrations'].includes(view?.mode))) {
       const entry = makeEntry()
       entries.set(entry.key, selected = entry)
       addPending(entry)
@@ -265,6 +299,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     publish()
   }
   const present = context => {
+    if (context?.mode !== 'browser' || context.owner !== view?.owner) browserHistoryTab = undefined
     if (!context) {
       if (view) {request++;view = selected = undefined;publish()}
       return
@@ -272,12 +307,20 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     const key = keyFor(context)
     if (projectChatHandoff && context.owner !== projectChatHandoff.owner) projectChatHandoff = undefined
     const handoff = projectChatHandoff?.mode === context.mode ? projectChatHandoff : undefined
-    if (!handoff && key === view?.key && context.owner === view.owner) { Object.assign(view,context);return }
+    if (!handoff && key === view?.key && context.owner === view.owner) {
+      Object.assign(view,context)
+      if (workspaceModes.has(view.mode)) syncConversation()
+      return
+    }
     const activateProject = key !== view?.key
     request++
     view = {...context,key}
     if (handoff) {
       projectChatHandoff = undefined
+      if (handoff.openHistory && (view.mode === 'knowledge' || view.mode === 'browser')) {
+        if (view.mode === 'browser') browserHistoryTab = view.tabId
+        emit('knowledge-session-chat',{sessionId:view.owner})
+      }
       selected = handoff.id && listed(handoff.id) ? {...makeEntry(),id:handoff.id} : undefined
       // Keep the previous per-mode chat in its own entry. This handoff is
       // visible only while this owner/tab remains on the newly selected app.
@@ -403,6 +446,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     entries.clear()
     selected = undefined
     projectChatHandoff = undefined
+    browserHistoryTab = undefined
     factory = undefined
     view = undefined
     publish()
@@ -431,12 +475,29 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     })
   }
   listen('resident-new-chat', event => {if(view){event.preventDefault();void start().catch(error)}})
+  listen('workspace-new-session', ({detail: mode}) => {
+    if (!workspaceModes.has(mode) || view?.mode !== mode || view.owner !== sessions.list.getSnapshot().current) return
+    if (mode === 'app-factory') {void start().catch(error);return}
+    // A list/detail workspace needs only a fresh composer. Allocate an id
+    // on first send, leaving the open history and its messages untouched.
+    if (doc.body.dataset.eworkActiveConversationMode !== mode) {focus();return}
+    request++
+    const saved = entries.get(view.key)
+    if (saved?.id) saved.pending?.dispose()
+    const entry = saved?.pending && !saved.id ? saved : addPending(makeEntry())
+    entries.set(view.key, selected = entry)
+    publish()
+    focus()
+  })
   listen('workspace-project-chat-handoff', ({detail}) => {
     const {sessionId,mode,conversationId} = detail ?? {}
-    if (sessionId !== sessions.list.getSnapshot().current || !sessionId || !['chat','notes','research','spreadsheet','presentation','knowledge'].includes(mode)) return
+    if (sessionId !== sessions.list.getSnapshot().current || !sessionId || !['chat','notes','research','spreadsheet','presentation','knowledge','browser','scheduled','integrations'].includes(mode)) return
     if (conversationId && conversationId !== sessionId &&
       (view?.owner !== sessionId || selected?.id !== conversationId || !listed(conversationId))) return
-    projectChatHandoff = {owner:sessionId,mode,id:conversationId === sessionId ? undefined : view?.owner === sessionId ? selected?.id : undefined}
+    projectChatHandoff = {owner:sessionId,mode,openHistory:conversationId === sessionId,
+      id:conversationId === sessionId ? undefined : view?.owner === sessionId ? selected?.id : undefined}
+    // Selecting the conversation already hosting the app does not remount the panel.
+    if (view?.mode === mode && view.owner === sessionId && conversationId === sessionId) present({...view})
   })
   listen('app-factory-chat-scope',changeFactory)
   listen('app-factory-open-chat',openFactory)
@@ -457,6 +518,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   listen('knowledge-identity-changed',()=>{historyRequest++;reset()})
   listen('knowledge-account-changed',()=>{historyRequest++})
   const catalogChanged = () => {
+    if (workspaceModes.has(view?.mode)) syncConversation()
     if (selected?.loading && factory && view?.mode === 'app-factory' &&
         sessions.list.getSnapshot().phase !== 'pending' && workspaces.list.getSnapshot().phase !== 'pending' && selected.waitCatalog) {
       selected.waitCatalog = false

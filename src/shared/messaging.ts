@@ -340,6 +340,8 @@ export function parseProactiveAgentMessage(text: string): { agentName?: string; 
 }
 
 export function recalledMessagingMessage(message: MessagingMessage): MessagingMessage {
-  return { ...message, text: '', mentions: [], groupAssignments: undefined, attachments: [], replyTo: undefined, forwarded: undefined, forwardedChildren: undefined, recallUntil: undefined,
+  return { ...message, text: '', mentions: [], groupAssignments: undefined, groupKnowledgeAssignments: undefined,
+    groupContinuation: undefined, groupReportIds: undefined, groupRunFailed: undefined,
+    attachments: [], replyTo: undefined, forwarded: undefined, forwardedChildren: undefined, recallUntil: undefined,
     recalled: true, status: 'sent', error: undefined }
 }

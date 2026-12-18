@@ -161,7 +161,8 @@ body:has([data-odyssey-page="research"]) .t8lSSG_toggleCluster { top:30px !impor
 body:has([data-odyssey-page]) .wSkVaW_header { padding-right:20px; }
 /* An empty conversation in the right panel does not make the research canvas empty. */
 body:has([data-research-empty-state]):not(:has([data-research-node-id])) .wSkVaW_header .srb-actions:not([data-srb-board-bound="true"]) { display:none; }
-[data-sidebar-collapsed=true] .srb-account-controls > [data-research-board-bell-host] { order:-1; }
+/* Keep the two utilities adjacent above Explore, even with an update available. */
+[data-sidebar-collapsed=true] .srb-account-controls > :is(.odyssey-quick-command,[data-research-board-bell-host]) { order:-1; }
 /* Lower both collapsed footer actions together, retaining a safe edge inset. */
 .hHd-Xa_root.hHd-Xa_collapsed .hHd-Xa_footArea { padding-bottom:8px; }
 .hHd-Xa_root.hHd-Xa_collapsed .srb-account-controls .sherlock-account-button { width:36px!important; height:36px!important; border-radius:50%!important; }

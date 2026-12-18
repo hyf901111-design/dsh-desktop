@@ -1,0 +1,309 @@
+import { randomUUID } from 'node:crypto'
+import type { CommandTranscriber } from '../hosted-composer-voice'
+import type { ResearchVoiceController } from '../state/research-voice'
+import type { ResearchVoiceEvent, ResearchVoiceRequest, ResearchVoiceState } from '../../shared/research-voice'
+import type { CommandExecution } from './execution'
+import { clientCommands } from '../../shared/command-navigation'
+import { cleanSpeech, stopCommand } from './utterance'
+import { confirmedTranscript, endListening, sendRequestKey, VoiceIntent } from './voice-intent'
+import { GameControls, type GameTarget } from './game'
+
+export type CommandView = {
+  speech?: ResearchVoiceState
+  partial: string
+  speechHint?: string
+  recognition?: 'waiting' | 'cloud' | 'fallback' | 'local'
+  cloudResults?: number
+  streaming?: boolean
+  level: number
+  running: boolean
+  message: string
+  error: boolean
+}
+
+export class CommandController {
+  private readonly sessionId = randomUUID()
+  private capture?: ResearchVoiceRequest
+  private readonly intent = new VoiceIntent()
+  private recognition?: { abort: AbortController; tail: Promise<void>; lanes: Promise<void>[]; count: number }
+  private previewRevision = 0
+  private pressed = false
+  private previewTimer?: ReturnType<typeof setTimeout>
+  private loudFrames = 0
+  private lastSend = ''
+  private task?: AbortController
+  private pending: { text: string; preferClient?: boolean }[] = []
+  private latest = ''
+  private draining?: Promise<void>
+  private disposed = false
+  private readonly game:GameControls
+  private view: CommandView = { partial:'', level:0, running:false, message:'', error:false }
+
+  constructor(private voice: Pick<ResearchVoiceController, 'startCommand' | 'stop' | 'cancel'>,
+    private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer' | 'clientFocused'>>, private draw: (state: CommandView) => void,
+    bindGame:()=>GameTarget|undefined=()=>undefined) {
+    this.game=new GameControls(bindGame,message=>this.update({message}))
+  }
+
+  private update(patch: Partial<CommandView>) {
+    this.view = { ...this.view, ...patch }
+    if (!this.disposed) this.draw(this.view)
+  }
+
+  key(down: boolean) {
+    if (this.disposed || this.pressed === down) return
+    this.pressed = down
+    // A chord starts hands-free capture. Key repeat and release never submit.
+    if (down) this.microphone()
+  }
+
+  microphone() {
+    if (this.disposed) return
+    if (this.capture) return this.endListening()
+    const request = this.capture = {sessionId:this.sessionId, requestId:randomUUID()}
+    const result = this.voice.startCommand(request, (event, transcribe) => this.receive(request, event, transcribe),
+      text => !this.game.active && !this.game.recognizes(text) && this.intent.canStream(text))
+    if (result.ok && this.capture === request) this.update({recognition:result.source === 'cloud' ? 'waiting' : 'local', cloudResults:0})
+    if (!result.ok && this.capture === request) this.clearSpeech(result.error || '暂时无法开启麦克风')
+  }
+
+  private endListening() {
+    const request = this.capture
+    this.clearSpeech()
+    if (request) this.voice.cancel(request)
+  }
+
+  private clearSpeech(error?: string) {
+    if (this.game.active) {
+      this.game.close()
+      this.update({message:''})
+    }
+    this.capture = undefined
+    this.abortRecognition()
+    this.intent.reset()
+    this.loudFrames = 0
+    clearTimeout(this.previewTimer)
+    this.update({speech:undefined, streaming:false, recognition:undefined, cloudResults:undefined, speechHint:undefined, partial:'', level:0, ...(error && {message:error, error:true})})
+  }
+
+  private displaySpeech(partial: string, speechHint?: string, duration?: number, streaming = false) {
+    this.previewRevision++
+    clearTimeout(this.previewTimer)
+    this.update({partial, speechHint, streaming})
+    if (duration) this.previewTimer = setTimeout(() => {
+      this.update({partial:'',speechHint:undefined})
+    }, duration)
+  }
+
+  private receive(request: ResearchVoiceRequest, event: ResearchVoiceEvent, transcribe?: CommandTranscriber) {
+    if (this.disposed || request !== this.capture || !('requestId' in event) || event.requestId !== request.requestId) return
+    switch (event.type) {
+      case 'state': this.update({speech:event.state}); break
+      case 'input-stalled':
+      case 'input-restored':
+      case 'input-incomplete':
+        this.game.release()
+        this.abortRecognition()
+        this.intent.reset()
+        this.loudFrames = 0
+        this.update({level:0})
+        if (event.type==='input-incomplete') this.displaySpeech('', '没听清，请再说一遍', 1600)
+        else this.displaySpeech('',event.type==='input-stalled' ? '未收到声音，请检查麦克风' : undefined)
+        break
+      case 'level':
+        this.intent.level(event.level)
+        this.loudFrames = event.level >= .19 ? this.loudFrames+1 : 0
+        if (this.loudFrames === 2 && (!this.view.partial || this.view.speechHint))
+          this.displaySpeech('', '正在聆听…', 1200)
+        this.update({level:event.level})
+        break
+      case 'partial': this.displaySpeech(this.intent.preview(event.text),undefined,undefined,event.source === 'cloud'); break
+      case 'error': this.clearSpeech(event.message); break
+      case 'cancelled': this.clearSpeech(); break
+      case 'utterance': {
+        let ignored: string | undefined
+        const preferClient = this.execution.clientFocused?.() ?? false
+        const text = this.intent.accept(event.text,Date.now(),message=>{ignored=message},event.clearSpeech,
+          speech=>this.game.recognizes(speech) ? true : this.game.active ? false : undefined, preferClient)
+        this.loudFrames = 0
+        this.update({speech:'listening', level:0})
+        if (!text) {
+          this.displaySpeech('',ignored,1400)
+          break
+        }
+        if (endListening(text)) {
+          this.endListening()
+          return
+        }
+        // Stop, cancel and game commands must not wait for a network turn.
+        if (stopCommand(text) || this.game.active || this.game.recognizes(text)) {
+          this.abortRecognition()
+          this.executeSpoken(text,preferClient)
+        } else if (transcribe || this.recognition) {
+          this.recognize(text, preferClient, transcribe)
+        } else {
+          if (this.view.recognition !== 'local') this.update({recognition:'fallback'})
+          this.executeSpoken(text, preferClient)
+        }
+        break
+      }
+      case 'final': {
+        const text = cleanSpeech(event.text)
+        this.clearSpeech(text ? undefined : '没听清，请再说一次')
+        if (text) this.submit(text)
+        break
+      }
+    }
+  }
+
+  private abortRecognition() {
+    this.recognition?.abort.abort()
+    this.recognition = undefined
+  }
+
+  private recognize(local: string, preferClient: boolean, transcribe?: CommandTranscriber) {
+    // Overlap at most two commands, but always consume final results
+    // in speech order. Cancellation applies to both sockets and waiting clips.
+    const queue = this.recognition ??= {abort:new AbortController(), tail:Promise.resolve(),
+      lanes:[Promise.resolve(), Promise.resolve()], count:0}
+    if (queue.count >= 5) {
+      this.displaySpeech('', '语音识别繁忙，请稍后再说', 1400)
+      return
+    }
+    this.displaySpeech(local)
+    const revision = this.previewRevision
+    queue.count++
+    const signal = queue.abort.signal
+    const result = queue.lanes.shift()!.then(async () => {
+      if (signal.aborted || this.disposed) return
+      try { return await transcribe?.(signal) } catch { return undefined }
+    })
+    queue.lanes.push(result.then(() => {}))
+    queue.tail = queue.tail.then(async () => {
+      const cloud = await result
+      if (signal.aborted || this.disposed) return
+      if (cloud === undefined) this.update({recognition:this.view.recognition === 'local' ? 'local' : 'fallback'})
+      else if (cloud) this.update({recognition:'cloud',cloudResults:(this.view.cloudResults ?? 0)+1})
+      const text = cloud === undefined ? local : confirmedTranscript(local,cloud,preferClient)
+      const current = revision === this.previewRevision
+      if (!text) {
+        // Briefly show the disputed reading in the panel so the user can
+        // rephrase it. Never overwrite newer live speech or save it as a task.
+        if (current) this.displaySpeech('', cloud ? '未执行 · ' + cleanSpeech(cloud).slice(0,64) : '未确认指令，未执行', 2200)
+        return
+      }
+      if (stopCommand(text) || endListening(text)) this.abortRecognition()
+      if (endListening(text)) return this.endListening()
+      this.executeSpoken(text,preferClient,current)
+    }).finally(() => {
+      queue.count--
+      if (!queue.count && this.recognition === queue) this.recognition = undefined
+    })
+  }
+
+  private executeSpoken(text: string, preferClient: boolean, preview = true) {
+    const send = sendRequestKey(text)
+    if (send && this.view.running && send === this.lastSend) {
+      if (preview) this.displaySpeech('', '正在处理，未重复发送', 1600)
+      return
+    }
+    this.lastSend = send
+    if (preview) this.displaySpeech(stopCommand(text) ? '' : text,undefined,240)
+    this.dispatch(text,true,preferClient)
+  }
+
+  submit(value: string) {
+    if (!this.capture) this.dispatch(value.trim(),false)
+  }
+
+  gameRejected() {
+    if (this.game.active) {
+      this.game.release()
+      this.update({message:'当前游戏状态不支持该动作'})
+    }
+  }
+
+  private cancelTasks(keepVoiceReference = false) {
+    this.pending = []
+    this.abortRecognition()
+    this.lastSend = ''
+    if (!keepVoiceReference) this.intent.reset()
+    this.task?.abort()
+  }
+
+  private dispatch(text: string, spoken: boolean, preferClient = this.execution.clientFocused?.()) {
+    if (this.disposed || !text) return
+    if (this.game.active || this.game.recognizes(text)) {
+      // Keep the speaker's level reference across a run of game commands.
+      this.cancelTasks(true)
+      const message=this.game.handle(text)
+      this.update({running:false,message:message ?? '',error:false})
+      return
+    }
+    if (stopCommand(text)) {
+      this.cancelTasks()
+      this.update({running:false, message:'已停止', error:false})
+      return
+    }
+    if (text.length > 2000) return this.update({error:true, message:'指令过长，请分段操作'})
+    if (!spoken) this.cancelTasks()
+    this.latest = text
+    this.update({running:true, message:text, error:false})
+    // Keep the window context at the end of dictation. An earlier task may
+    // move focus before a queued Odyssey command gets its turn.
+    this.pending.push({ text, preferClient })
+    this.forwardSpeech()
+    this.startDrain()
+  }
+
+  // While the model is working, send speech straight into its next step.
+  // Only setup, a target switch or cancellation needs a separate run.
+  private forwardSpeech() {
+    if (!this.task || this.task.signal.aborted) return
+    while (this.pending.length) {
+      const { text, preferClient } = this.pending[0]!
+      if (clientCommands(text, preferClient) || !this.execution.steer?.(text)) break
+      this.pending.shift()
+    }
+  }
+
+  private startDrain() {
+    if (this.draining || !this.pending.length) return
+    this.draining = Promise.resolve().then(async () => {
+      while (this.pending.length) {
+        const { text, preferClient } = this.pending.shift()!
+        const task = this.task = new AbortController()
+        try {
+          const result = await this.execution.run(text, task.signal, label => {
+            if (!task.signal.aborted && !this.pending.length) this.update({message:label + ' · ' + this.latest})
+          }, () => this.forwardSpeech(), preferClient)
+          if (!task.signal.aborted && !this.pending.length) this.update({running:false, message:result, error:false})
+        } catch (error) {
+          if (!task.signal.aborted) {
+            this.cancelTasks()
+            this.update({running:false, error:true,
+              message:error instanceof Error ? error.message.slice(0, 300) : '操作中断，请检查目标窗口'})
+          }
+        } finally {
+          this.task = undefined
+        }
+      }
+    }).finally(() => {
+      this.draining = undefined
+      this.startDrain()
+    })
+  }
+
+  stop() {
+    this.endListening()
+    this.pressed = false
+    this.cancelTasks()
+    this.update({running:false, message:'已停止', error:false})
+  }
+
+  dispose() {
+    this.disposed = true
+    this.stop()
+    this.execution.dispose()
+  }
+}

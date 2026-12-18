@@ -104,7 +104,11 @@ node_modules/.bin/wrangler deploy --config services/collaboration/wrangler.jsonc
 | D1 | Paid 含每月 25B 行读、50M 行写、5GB；超额 $0.001/M 读、$1/M 写、$0.75/GB-month。Free 每日 5M 读/100k 写，5GB。记录行数而不只是 SQL 次数。[定价](https://developers.cloudflare.com/d1/platform/pricing/) |
 | R2 Standard | 每月免费 10 GB-month、1M Class A、10M Class B；超额 $0.015/GB-month、$4.50/M A、$0.36/M B；互联网 egress 免费不等于存储/操作/Worker 免费。[定价](https://developers.cloudflare.com/r2/pricing/) |
 
-Room/notification 使用 hibernation-capable sockets，但当前客户端每条 welcomed socket 每 10 秒发送应用 JSON ping；服务端重新鉴权，并有每 10 秒 alarm，不能把全天开着的窗口视为零数据库活动。活跃拖动预览最多 10Hz，同样有校验/查询成本。每用户可能同时有 room 和 notification socket，多设备要分别计量。DO setAlarm 也有 SQLite row-write 成本，不能只统计画板的最终保存次数。
+画板和通知连接都支持休眠。客户端收到 welcome 后每 10 秒发送一次 JSON ping，服务端每次重新鉴权。全天开着的窗口仍会产生数据库活动。
+
+- 通知连接按设备记录上次心跳或定时鉴权时间。连续 30 秒没有有效心跳才由 alarm 补查，静默期间每 30 秒复查一次。同账号的活跃设备不会推迟其他设备的检查。每次实时推送前仍单独查验登录状态，重连后仍可按游标补拉。
+- 画板心跳续期 30 秒，常规续期只回复 pong。成员进出、恢复在线、光标和选区变化仍触发即时广播。房间每 10 秒巡检在线名单和任务租约，超过 30 秒未续期的连接在巡检时移除。拖动预览最高 10 Hz，每次仍有校验和查询成本。
+- 估算用量时分别统计每台设备的画板和通知连接，以及 DO setAlarm 的 SQLite 写入。可运行 `node scripts/test-collaboration-worker.mjs --check-heartbeats` 在本地验证多设备撤权、超时和持续在线。
 
 估算应基于实际在线 board/socket 小时、入站消息、handler 时长、Worker CPU、D1/DO 行读写、R2 GB-month 与操作数。当前 authorize 会检查 session、board 和 membership；presence 广播还会逐连接复验，成员数增加会扩大单消息查询量。先测实际计划的每 invocation query/CPU 限制，再谈 10 人容量；本地小 fixture 没有证明免费层或生产容量。模型计费单独属于显式发起者 provider 用量，不能因结果共享而声称 AI 免费。
 

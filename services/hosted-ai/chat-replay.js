@@ -1,5 +1,6 @@
 const pageBytes = 64 * 1024
 const pagesPerStream = 128
+export const replayWindowBytes = pagesPerStream * pageBytes
 const maxReaders = 4
 
 export const replayRetentionMs = 120_000
@@ -43,7 +44,9 @@ export class ChatReplay {
     this.expiresAt = undefined
   }
 
-  get earliest() { return Math.max(0, this.end - pagesPerStream * pageBytes) }
+  get earliest() { return Math.max(0, this.end - replayWindowBytes) }
+
+  get allocatedBytes() { return this.pages.length * pageBytes }
 
   wakeReaders() {
     for (const reader of this.readers) reader.wake?.()

@@ -28,10 +28,25 @@ function definitions(source: string, names: string[]) {
   visit(syntax)
   return names.map(name=>found.get(name)).join('\n')
 }
-const metadata = runInNewContext(definitions(host,['foldOfficeScope','applySessionListMetadata','sessionListMetadata']) + ';sessionListMetadata')
+const metadata = runInNewContext(definitions(host,['foldOfficeScope','foldSidebarApps','applySessionListMetadata','sessionListMetadata']) + ';sessionListMetadata')
 const clientMethods = definitions(client,['projectList','open','officeAccessNotice','officeSessionHidden'])
 const dirs: string[] = []
 afterEach(()=>{for(const dir of dirs.splice(0))rmSync(dir,{recursive:true,force:true})})
+
+it('restores a blank document by its own tab and owner before the first disk write', () => {
+  let owner: string | undefined = 'alice'
+  const access = new OfficeSessionAccess(() => owner, (user, id, mode) =>
+    user === 'alice' && id === 'one' && mode === 'spreadsheet')
+  access.check([['one', {note:access.identity()}], ['other', {note:'legacy'}]])
+  expect(access.hasDocument('one', 'note')).toBe(true)
+  expect(access.hasDocument('one', 'spreadsheet')).toBe(true)
+  expect(access.hasDocument('one', 'presentation')).toBe(false)
+  expect(access.hasDocument('other', 'note')).toBe(false)
+  for (owner of [undefined, 'local', 'bob']) {
+    expect(access.hasDocument('one', 'note')).toBe(false)
+    expect(access.hasDocument('one', 'spreadsheet')).toBe(false)
+  }
+})
 
 it('uses native replay and the real sidebar projection for legacy guest notes, workbooks and decks across account changes', () => {
   const dir = mkdtempSync(join(tmpdir(),'office-scope-')); dirs.push(dir)
@@ -176,7 +191,7 @@ it('replays legacy list metadata once per journal and saves the entire catalog i
   await runtime.saveListCheckpoints(pending)
   expect(publish).toHaveBeenCalledOnce()
   expect(unit.records('sessions').get('old-0')).toBe(live)
-  expect(unit.records('sessions').get('old-1').rows).toMatchObject({other:{ver:7,seq:1,val:'keep'},sessionListMetadata:{ver:3,seq:2},title:{ver:1,seq:2,val:'新演示'}})
+  expect(unit.records('sessions').get('old-1').rows).toMatchObject({other:{ver:7,seq:1,val:'keep'},sessionListMetadata:{ver:5,seq:2},title:{ver:1,seq:2,val:'新演示'}})
   const before=unit.records('sessions')
   publish.mockRejectedValueOnce(Error('Disk not writable'))
   await expect(table.putUnchanged([{id:'next',original:undefined,record:{}}])).rejects.toThrow('Disk not writable')
@@ -198,4 +213,47 @@ it('bounds full catalog upgrades separately while preserving external cancellati
   expect(signal.aborted).toBe(true)
   api.sessions.list({identitySessionId:'s'},controller.signal)
   expect(capture.mock.calls[1]).toEqual(['session.list',{identitySessionId:'s'},controller.signal])
+})
+
+it('indexes every used app in a mixed session without relying on its last tab or title', () => {
+  const messages = ['image','notes','research','notes','scheduled','integrations','chat'].map((clientMode,seq) =>
+    ({seq, time:10+seq, type:'user/message',data:{source:{kind:'user',clientMode}}}))
+  expect(metadata([{type:'session/title',data:{title:'图像'}}]).sidebarApps).toBeUndefined()
+  expect(metadata([...messages,{type:'user/message',data:{source:{kind:'tool',clientMode:'browser'}}}]).sidebarApps)
+    .toEqual(['image-factory','note','research','scheduled','plugin'])
+})
+
+it('only lists Knowledge conversations after the user speaks in that mode, including on imported documents', () => {
+  const copy = { type:'workspace-knowledge/copied', data:{ officeMode:'note', officeOwner:'a'.repeat(64) } }
+  const turn = (clientMode:string, kind='user') => ({type:'user/message', time:10, data:{source:{kind,clientMode}}})
+  const document = [copy, { type:'session/title', data:{ title:'迁移演练' } }, turn('knowledge','tool')]
+  expect(metadata(document)).toMatchObject({office:{note:'a'.repeat(64)}})
+  expect(metadata(document).sidebarApps).toBeUndefined()
+  expect(metadata([...document,turn('chat'),turn('presentation')]).sidebarApps).toEqual(['presentation'])
+  expect(metadata([...document,turn('knowledge'),turn('knowledge'),turn('notes')]).sidebarApps).toEqual(['knowledge','note'])
+  expect(metadata([turn('knowledge'),copy]).sidebarApps).toEqual(['knowledge'])
+})
+
+it('requests replays only for ambiguous v4 Knowledge memberships and preserves unrelated checkpoints', () => {
+  const cache = patchOfficeProjectionCache(readFileSync('node_modules/@deepseek-ai/dsh-session-projection-cache/lib/index.js','utf8'))
+  expect(patchOfficeProjectionCache(cache)).toBe(cache)
+  expect(patchOfficeSessionHost(host)).toBe(host)
+  const runtime = runInNewContext('new (class {'+definitions(cache,['cachedSnapshot'])+'})()', {identityOf:()=>1})
+  const row = (ver:number, sidebarApps?:string[]) => ({ver, seq:7, val:{blank:false, sidebarApps}})
+  const rows = {sessionListMetadata:row(4,['knowledge','presentation']), title:{ver:1,seq:3,val:'保留标题'}}
+  Object.assign(runtime, { recordFor:()=>({rows}), ctx:{sessionProjections:{
+    viewCheckpoint: (value:typeof rows) => ({title:value.title.val,
+      ...(value.sessionListMetadata.ver===5 ? {sessionListMetadata:value.sessionListMetadata.val} : {})})
+  }}})
+  const read = () => runtime.cachedSnapshot({id:'test'})
+  expect(read()).toEqual({asOfSeq:3,values:{title:'保留标题'}})
+  rows.sessionListMetadata = row(4,['presentation'])
+  expect(read().values.sessionListMetadata.sidebarApps).toEqual(['presentation'])
+  expect(rows.sessionListMetadata.ver).toBe(4)
+  rows.sessionListMetadata = row(4)
+  expect(read().values.sessionListMetadata.blank).toBe(false)
+  rows.sessionListMetadata = row(5,['knowledge'])
+  expect(read().values.sessionListMetadata.sidebarApps).toEqual(['knowledge'])
+  rows.sessionListMetadata = row(3)
+  expect(read().values.sessionListMetadata).toBeUndefined()
 })

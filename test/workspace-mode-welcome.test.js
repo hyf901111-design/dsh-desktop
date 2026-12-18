@@ -73,6 +73,12 @@ it('renders the shared welcome and fills the matching draft, and restores sheet 
         input.value=(kind==='pending'?pending:kind==='project'?rightDraft:draft).draft;
         root.render(h(EWorkFactoryWelcome,{sessionId:current,pending:provisional}));
       };
+      let imageState={reference:{scope:'first',enabled:true}};
+      const observers=new Set();
+      const eworkImageFactory={getSnapshot:()=>imageState,subscribe:fn=>{observers.add(fn);return()=>observers.delete(fn)},
+        toggleReference:ref=>{imageState={reference:{...ref,enabled:!ref.enabled}};observers.forEach(fn=>fn())}};
+      window.imageScope=layer=>root.render(h('div',{'data-composer-card':'',style:{marginTop:260}},
+        h(EWorkImageCanvasContextBadge,{input:{occurrences:layer?[{source:'image-factory-layer'}]:[]}})));
       window.renderMode=(mode,selection)=>{
         document.body.dataset.eworkPresentationSession=mode==='presentation'?sessionId:'';
         document.body.dataset.eworkPresentationReply=selection==='deck'?'editable':'empty';
@@ -101,6 +107,23 @@ it('renders the shared welcome and fills the matching draft, and restores sheet 
     await page.addStyleTag({ content: await readFile('src/preload/spreadsheet/view.css', 'utf8') })
     await page.addScriptTag({ content: output.outputFiles[0].text })
 
+    await page.evaluate(()=>window.imageScope(false))
+    const canvas = page.locator('[data-image-context-anchor] [data-sheet-context-badge]')
+    await canvas.waitFor()
+    expect(await canvas.textContent()).toBe('参考当前画板内容')
+    await canvas.click()
+    await page.getByRole('button',{name:'不参考当前画板内容',exact:true}).click()
+    await expect.poll(()=>canvas.textContent()).toBe('不参考当前画板内容')
+    await page.evaluate(()=>window.imageScope(true))
+    await expect.poll(()=>canvas.count()).toBe(0)
+    await page.evaluate(()=>window.imageScope(false))
+    await expect.poll(()=>canvas.textContent()).toBe('不参考当前画板内容')
+    await canvas.click()
+    await page.keyboard.press('Escape')
+    await expect.poll(()=>canvas.getAttribute('aria-expanded')).toBe('false')
+    await canvas.click()
+    await page.getByRole('button',{name:'参考当前画板内容',exact:true}).click()
+    await expect.poll(()=>canvas.textContent()).toBe('参考当前画板内容')
     await page.evaluate(()=>window.renderMode('presentation'))
     await page.locator('[data-mode-welcome=presentation] button').first().waitFor()
     expect(await page.locator('[data-mode-welcome=presentation] button').count()).toBe(1)

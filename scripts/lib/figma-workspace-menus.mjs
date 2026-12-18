@@ -34,6 +34,14 @@ export function patchFigmaWorkspaceMenus(source) {
   const addWorkspaceLabel = '"aria-label": t("workspace.add"),'
   const addWorkspaceAction = '"data-sidebar-add-workspace": "",'
   if (!source.includes(addWorkspaceAction)) exact(addWorkspaceLabel, addWorkspaceLabel + '\n' + addWorkspaceAction)
+  // Restore the native directory anchor in clients patched before the rail shortcut was removed.
+  const legacyShortcutAnchor = `() => {
+    const original = anchorRef?.current;
+    const shortcut = original?.ownerDocument?.querySelector('[data-sidebar-create="new-workspace"]:not([hidden]), [data-navigation-app="new-workspace"]:not([hidden])');
+    const rect = original?.getBoundingClientRect();
+    return shortcut && (!rect?.width || shortcut === original.ownerDocument.activeElement) ? shortcut.getBoundingClientRect() : rect ?? null;
+  }, [anchorRef]`
+  if (source.includes(legacyShortcutAnchor)) exact(legacyShortcutAnchor, '() => anchorRef?.current?.getBoundingClientRect() ?? null, [anchorRef]')
   if (source.includes(marker)) return source
   exact('const workspaceSnapshot = useWorkspaces((state) => state);', `const workspaceSnapshot = useWorkspaces((state) => state);
       ${marker}

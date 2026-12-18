@@ -69,7 +69,7 @@ export async function requireDesktopReleaseSource(version, commit) {
   }
   const packageJson = JSON.parse(await readFile(path.join(projectRoot, 'package.json'), 'utf8'))
   if (packageJson.version !== version) throw new Error('The desktop release version must match the source commit package version.')
-  for (const target of ['windows-x64', 'linux-x64']) {
+  for (const target of ['windows-x64', 'linux-x64', 'linux-arm64']) {
     if (!packageJson.scripts?.[targets[target].command]) {
       throw new Error(`Integrate the ${target} packaging source (${targets[target].command}) before a desktop release.`)
     }

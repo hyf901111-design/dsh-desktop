@@ -58,8 +58,8 @@ it('normalizes six sidebar positions and retains legacy top preferences', () => 
   expect(replaceNavigationShortcut(defaultNavigationShortcuts, 'top', 3, 'browser').top[3]).toBe('browser')
   expect(normalizeNavigationShortcuts({ side: ['browser', null, 'knowledge', 'image-factory'] }).side)
     .toEqual(['browser', 'knowledge', 'image-factory', null, null, null])
-  expect(normalizeNavigationShortcuts({ top: ['new-chat'], side: ['new-chat', 'new-workspace'] })).toEqual({
-    top: [null, null, null, null], side: ['new-chat', 'new-workspace', null, null, null, null]
+  expect(normalizeNavigationShortcuts({ top: ['new-chat'], side: ['new-chat', 'new-workspace', 'research'] })).toEqual({
+    top: [null, null, null, null], side: ['new-chat', 'research', null, null, null, null]
   })
 })
 
@@ -145,7 +145,7 @@ it('renders six editable sidebar positions and retains hidden top preferences', 
     manager.pinSidebar('note')
     expect(side.querySelector<HTMLButtonElement>('[data-navigation-app=note]')?.style.getPropertyValue('--navigation-glyph')).toBe(navigationAppIcon('note'))
     manager.pinSidebar('new-chat')
-    expect(pick('[data-navigation-app=new-chat]').getAttribute('aria-label')).toBe('新建工作')
+    expect(pick('[data-navigation-app=new-chat]').getAttribute('aria-label')).toBe('新建对话')
     expect(pick('[data-navigation-app=new-chat]').hasAttribute('aria-pressed')).toBe(false)
     manager.pinSidebar('scheduled')
     manager.pinSidebar('research')
@@ -156,11 +156,13 @@ it('renders six editable sidebar positions and retains hidden top preferences', 
     const selected = () => [...side.querySelectorAll('[aria-pressed=true]')].map(slot => slot.getAttribute('data-navigation-app'))
     expect(pick('[data-sidebar-home]').getAttribute('aria-pressed')).toBe('true')
     resident.dataset.odysseyPage = 'conversation'
-    await vi.waitFor(() => expect(pick('[data-sidebar-home]').getAttribute('aria-pressed')).toBe('false'))
+    await vi.waitFor(() => expect(pick('[data-sidebar-home]').getAttribute('aria-pressed')).toBe('true'))
     expect(selected()).toEqual([])
     expect(pick('[data-navigation-app=new-chat]').hasAttribute('aria-pressed')).toBe(false)
+    doc.documentElement.setAttribute('data-workspace-mode-navigation','')
     resident.dataset.odysseyPage = 'research'
     await vi.waitFor(() => expect(selected()).toEqual(['research']))
+    expect(doc.documentElement.dataset.sidebarFilter).toBe('research')
     doc.body.dataset.workspaceSurface = 'integrations'
     await vi.waitFor(() => expect(pick('.st-more').hasAttribute('data-navigation-overflow-active')).toBe(true))
     expect(selected()).toEqual([])
@@ -465,6 +467,46 @@ it('reuses one native mode switcher on published apps and preserves the owning c
   }
 })
 
+it('uses only the visible management conversation for the app title after switching or starting over', async () => {
+  const win = new Window({ url: 'https://odyssey.test/' })
+  const doc = win.document as unknown as Document
+  doc.body.innerHTML = `<main class="pI_x6G_centerCol"><article class="wSkVaW_root">
+    <header data-srb-session-header data-ework-notes-session="old">
+      <button class="wSkVaW_crumbCurrent">之前打开的插件会话</button>
+    </header></article></main>
+    <section data-workspace-surface="scheduled"><header class="workspace-app-topbar">定时任务</header></section>
+    <section data-workspace-surface="integrations"><header class="workspace-app-topbar">插件</header></section>
+    <section data-workspace-surface="knowledge"><header class="workspace-app-topbar">知识库</header></section>
+    <section data-workspace-surface="browser"><header class="workspace-app-topbar">浏览器</header></section>`
+  const { dataset } = doc.body
+  Object.assign(dataset, { sessionWorkspaceSwitch: 'old', workspaceSurface: 'scheduled',
+    eworkResidentChatMode: 'integrations', eworkManagedChatTitle: '之前打开的插件会话' })
+  const dispose = mountSessionWorkspaceViewShortcuts(doc, () => {})
+  const title = () => doc.querySelector('[data-workspace-session-title]')?.textContent
+  try {
+    expect(title()).toBeUndefined()
+    dataset.eworkResidentChatMode = 'scheduled'
+    dataset.eworkManagedChatTitle = '检查计划'
+    await vi.waitFor(() => expect(title()).toBe('检查计划'))
+    delete dataset.eworkManagedChatTitle
+    await vi.waitFor(() => expect(title()).toBeUndefined())
+    dataset.workspaceSurface = dataset.eworkResidentChatMode = 'integrations'
+    dataset.eworkManagedChatTitle = '检查插件'
+    await vi.waitFor(() => expect(title()).toBe('检查插件'))
+    expect(doc.querySelector('[data-workspace-surface=scheduled] [data-workspace-session-title]')).toBeNull()
+    for (const surface of ['knowledge', 'browser']) {
+      dataset.workspaceSurface = dataset.eworkResidentChatMode = surface
+      dataset.eworkManagedChatTitle = '当前会话 ' + surface
+      await vi.waitFor(() => expect(title()).toBe('当前会话 ' + surface))
+      delete dataset.eworkManagedChatTitle
+      await vi.waitFor(() => expect(title()).toBeUndefined())
+    }
+  } finally {
+    dispose()
+    await win.happyDOM.abort()
+  }
+})
+
 it('opens each project welcome from the top bar and keeps switching without creating a session', async () => {
   const win = new Window({ url: 'https://odyssey.test/' })
   const doc = win.document as unknown as Document
@@ -493,6 +535,7 @@ it('opens each project welcome from the top bar and keeps switching without crea
       expect(mode(view).closest('[data-workspace-welcome-view]')?.getAttribute('data-workspace-welcome-view')).toBe(view)
       const heading = doc.querySelector('[data-workspace-welcome-view] [data-workspace-session-title]')
       expect(heading?.textContent).toBe('原有会话 · 行业研究')
+      expect(doc.querySelector('#ew-app-welcome-title')?.textContent).toContain('在「原有会话 · 行业研究」中添加')
       expect(heading?.querySelector('i[aria-hidden=true]')).not.toBeNull()
       expect(heading?.closest<HTMLElement>('.ew-app-welcome')?.style.getPropertyValue('--ew-app-welcome-glyph')).toBe(navigationAppIcon(app))
       expect(button('.eb-workspace-toggle').getAttribute('aria-expanded')).toBe('true')
@@ -515,7 +558,8 @@ it('opens each project welcome from the top bar and keeps switching without crea
 
     welcome.open('note')
     await vi.waitFor(() => expect(mode('notes').getAttribute('aria-current')).toBe('true'))
-    expect(doc.querySelector('[data-workspace-session-title]')?.textContent).toBe('重命名后的会话')
+    expect(doc.querySelector('[data-workspace-session-title]')).toBeNull()
+    expect(doc.querySelector('#ew-app-welcome-title')?.textContent).toBe('开始撰写笔记')
     mode('spreadsheet').click()
     await vi.waitFor(() => expect(mode('spreadsheet').getAttribute('aria-current')).toBe('true'))
     expect(open).toHaveBeenLastCalledWith('spreadsheet', expect.anything(), undefined)
@@ -569,4 +613,119 @@ it('keeps the Cyclops launcher out of both customizable navigation regions', () 
   })
   expect(config.side).not.toContain('odyssey-cyclops')
   expect(config.top).not.toContain('odyssey-cyclops')
+})
+
+it('shows new chat on Home only and drops legacy workspace shortcuts in both sidebar layouts', async () => {
+  const win = new Window()
+  const doc = win.document as unknown as Document
+  const open = vi.fn()
+  doc.body.innerHTML = `<aside data-dsh-sidebar-root data-dsh-sidebar-wide="true">
+    <header><button data-sidebar-session-view></button><button data-sidebar-session-search></button></header>
+    <div class="hHd-Xa_newSessionGroup"><button data-sidebar-home></button><span class="st-more-zone"><button class="st-more"></button></span></div>
+    </aside><main class="pI_x6G_centerCol"><div class="wSkVaW_root" data-odyssey-page="home"></div></main>`
+  const manager = mountNavigationShortcuts(doc, {
+    read:()=>({side:['browser','new-workspace','research']}),save:()=>true,open
+  })
+  try {
+    const home = doc.querySelector('[data-sidebar-home]')!
+    expect(home.getAttribute('aria-pressed')).toBe('true')
+    const workspaceShortcut = '[data-sidebar-create=new-workspace],[data-navigation-app=new-workspace]'
+    expect(doc.querySelector(workspaceShortcut)).toBeNull()
+    expect(doc.querySelector('[data-sidebar-creation]')).toBeNull()
+    doc.querySelector('aside')!.setAttribute('data-dsh-sidebar-wide','false')
+    await vi.waitFor(()=>expect(doc.querySelector('.st-more-zone + [data-sidebar-creation]')).not.toBeNull())
+    expect(doc.querySelector(workspaceShortcut)).toBeNull()
+    expect(manager.visibleSidebar()).toEqual(['browser','research'])
+    const chat = doc.querySelector<HTMLButtonElement>('[data-sidebar-create=new-chat]')!
+    expect(chat.hidden).toBe(false)
+    chat.click()
+    expect(open).toHaveBeenCalledWith('new-chat', expect.anything(), 'side')
+    doc.querySelector<HTMLElement>('[data-odyssey-page]')!.dataset.odysseyPage = 'conversation'
+    await vi.waitFor(()=>expect(chat.hidden).toBe(true))
+    expect(home.getAttribute('aria-pressed')).toBe('true')
+    doc.body.dataset.workspaceSurface = 'browser'
+    await vi.waitFor(()=>expect(doc.documentElement.dataset.sidebarFilter).toBe('browser'))
+    expect(chat.hidden).toBe(true)
+    chat.click()
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(doc.querySelector(workspaceShortcut)).toBeNull()
+    doc.querySelector('aside')!.setAttribute('data-dsh-sidebar-wide','true')
+    await vi.waitFor(()=>expect(doc.querySelector('[data-sidebar-creation]')).toBeNull())
+  } finally { manager.dispose(); await win.happyDOM.close() }
+  expect(doc.querySelector('[data-sidebar-creation]')).toBeNull()
+})
+
+it('opens a fresh app home from the current document toolbar without inheriting or changing its session', async () => {
+  const win = new Window({ url: 'https://odyssey.test/' })
+  const doc = win.document as unknown as Document
+  doc.body.innerHTML = `<main class="pI_x6G_centerCol"><article class="wSkVaW_root" data-odyssey-page="conversation">
+    <header data-srb-session-header data-ework-notes-session="original"><button class="wSkVaW_crumbCurrent">保留原稿</button>
+      <div data-srb-utilities><button>锁定</button></div><div data-srb-tabs><button aria-selected="true" data-conversation-view-id="chat"></button></div>
+    </header></article></main><aside id="odyssey-right-workspace-panel"><button>新建标签页</button></aside>`
+  const host = new WorkspaceSurfaceHost(doc)
+  const create = vi.fn(async () => {})
+  const welcome = mountWorkspaceAppWelcome(doc, host, { create, flush: async () => {} })
+  const open = vi.fn((app: string) => welcome.open(app as WorkspaceWelcomeApp))
+  const shortcuts = mountNavigationShortcuts(doc, { read: () => ({}), save: () => true, open })
+  const dispose = mountSessionWorkspaceViewShortcuts(doc, () => host.revealConversation(), vi.fn(),
+    app => shortcuts.openSidebar(app as WorkspaceWelcomeApp))
+  const tab = doc.querySelector<HTMLElement>('[data-conversation-view-id]')!
+  const current = () => doc.querySelector<HTMLButtonElement>('[data-workspace-new-session]')
+  try {
+    expect(current()).toBeNull()
+    for (const app of ['research', 'note', 'spreadsheet', 'presentation'] as const) {
+      tab.dataset.conversationViewId = app === 'note' ? 'notes' : app
+      tab.setAttribute('aria-selected', 'true')
+      await vi.waitFor(() => expect(current()?.dataset.workspaceNewSession).toBe(app))
+      expect(current()?.parentElement?.hasAttribute('data-srb-utilities')).toBe(true)
+      expect(doc.querySelectorAll('[data-workspace-new-session]')).toHaveLength(1)
+      current()!.click()
+      await vi.waitFor(() => expect(current()).toBeNull())
+      expect(open).toHaveBeenLastCalledWith(app, expect.anything(), 'side')
+      expect(doc.body.dataset.workspaceWelcomeApp).toBe(app)
+      expect(doc.body.dataset.workspaceWelcomeSession).toBeUndefined()
+      expect(doc.querySelector('[data-workspace-session-title]')).toBeNull()
+      expect(doc.querySelector('.wSkVaW_crumbCurrent')?.textContent).toBe('保留原稿')
+      tab.dataset.conversationViewId = 'chat'
+      welcome.reset()
+    }
+    expect(create).not.toHaveBeenCalled()
+    expect(doc.querySelectorAll('aside button')).toHaveLength(1)
+  } finally {
+    dispose()
+    shortcuts.dispose()
+    welcome.dispose()
+    await win.happyDOM.abort()
+  }
+})
+
+it('shows one center New button on a detail or a real app chat, never on an empty home', async () => {
+  const win = new Window()
+  const doc = win.document as unknown as Document
+  const start = vi.fn()
+  const dispose = mountSessionWorkspaceViewShortcuts(doc, vi.fn(), undefined, start)
+  const { dataset } = doc.body
+  const button = () => doc.querySelector<HTMLButtonElement>('header [data-workspace-new-session]')
+  try {
+    for (const surface of ['integrations', 'scheduled', 'knowledge', 'messaging']) {
+      dataset.workspaceSurface = surface
+      doc.body.innerHTML = `<section data-workspace-surface="${surface}"><header class="workspace-app-topbar"></header></section>`
+      expect(button()).toBeNull()
+      dataset.eworkActiveConversationMode = surface
+      await vi.waitFor(() => expect(button()?.dataset.workspaceNewSession).toBe(surface))
+      button()?.click()
+      expect(start).toHaveBeenLastCalledWith(surface)
+      delete dataset.eworkActiveConversationMode
+      await vi.waitFor(() => expect(button()).toBeNull())
+      if (surface === 'integrations' || surface === 'scheduled') {
+        doc.querySelector('header')!.innerHTML = '<button data-workspace-origin-back></button>'
+        await vi.waitFor(() => expect(button()).not.toBeNull())
+        doc.querySelector('[data-workspace-origin-back]')!.remove()
+        await vi.waitFor(() => expect(button()).toBeNull())
+      }
+    }
+  } finally {
+    dispose()
+    await win.happyDOM.abort()
+  }
 })

@@ -1,14 +1,14 @@
 import { formatDesktopShortcut, primaryShortcutModifier } from '../../shared/keyboard-shortcuts'
 import { mountWorkspaceKnowledgeDrop } from '../knowledge/office-drop'
 import { canOpenKnowledgeImage } from '../../shared/knowledge-library'
-import { startsNewImage } from '../../../packages/dsh-research-task-runtime/image-canvas-intent.js'
+import { canvasLayoutIntent, startsNewImage } from '../../../packages/dsh-research-task-runtime/image-canvas-intent.js'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
-import { mountWorkspaceTopbarStyles } from '../workspace-topbar'
+import { mountWorkspaceTopbarStyles, reserveWorkspaceRightControl } from '../workspace-topbar'
 import { imageOpeningArtwork, imageOpeningStatus, imageOpeningTools } from '../workspace-opening-markup'
 import { canNavigateGlobalWorkspace, findWorkspaceSession, navigateGlobalWorkspace, navigateWorkspaceView, sessionWorkspaceViews, observeWorkspaceViews, takeWorkspaceViewsExpansion, workspaceModeNavigationAttribute } from '../workspace-view-shortcuts'
-import { canvasImageTypes, maximumCanvasLayers, validCanvasScope, brandArtworkIds, type BrandArtworkId, type BrandColorPart, type BrandOverlay, type CanvasImageType, type CanvasScope, type CanvasStorage } from '../../shared/image-factory-canvas'
+import { canvasImageTypes, maximumCanvasLayers, validCanvasScope, brandArtworkIds, type BrandArtworkId, type BrandColorPart, type BrandOverlay, type CanvasImageType, type CanvasScope, type CanvasStorage, type ImageFactoryTaskTab } from '../../shared/image-factory-canvas'
 import { CanvasWorkspace, createImageLayer, layerColorEditKey } from './canvas-workspace'
 import { CanvasActionsMenu, type CanvasToolAction } from './actions-menu'
 import { brandArtwork, brandArtworkSource, brandColorParts, hitBrandColorPart, withBrandColor } from './brand-artwork'
@@ -18,17 +18,16 @@ import { imageFactoryFontFaces } from './fonts'
 import { LiveLayerHighlight, useLiveLayerHighlights } from './live-layer-highlights'
 import { galleryArtwork, ImageFactoryGallery } from './gallery'
 import { galleryExamples, type GalleryExample } from './gallery-examples'
-import { galleryPhotoPlacement, galleryTemplateLayers } from './gallery-layout'
+import { displacedTemplatePositions, galleryPhotoPlacement, galleryTemplateLayers } from './gallery-layout'
 import { duplicateLayers, groupLayers, isEditableLayer, layerUnitId, removeLayerUnits, resizeCanvas, scaleGroup, transformLayers, translateLayers, ungroupLayers,
   type EditableLayer } from './layer-groups'
-import { ImageTaskTabs, type TaskAction, type TaskTabs } from './task-tabs'
 import { iconSource } from './icons'
 import { useImageViewport } from './viewport'
 import { aiWatermarkColor, aiWatermarkFamily, aiWatermarkLayout, aiWatermarkText, drawAiWatermark } from './watermark'
 import { applyRegion, between, canvasFor, canvasPoint, canvasRatioPresets, drawContainedRaster, drawFit, encode, loadRaster, preservesRegionTransparency, providerDimensions, providerSize, ratios,
   regionEditBounds, regionEditFrame, requestedImageSize, type Point, type Raster, type Region, type Size } from './raster'
 import { drawImageLayer, drawLayers, imageFonts, imageLayerBounds, moveLayer, normalRotation, placedImageRegions, renderCanvasPreview, resizeImageLayer, rotateVector, rotationBetween, originalCanvasSize, resizeTextLayer, textLayerStyle, textResizeHandles, textTopInsideCanvas,
-  type CanvasLayer, type ImageScene, type TextLayer, type TextResizeHandle } from './layers'
+  imageLayerFrame, placeCanvasImage, type CanvasLayer, type ImageScene, type TextLayer, type TextResizeHandle } from './layers'
 import styles from './style.css?raw'
 
 export const imageFactoryOpenEvent = 'sherlock:image-factory-open'
@@ -43,12 +42,20 @@ type T = (zh: string, en: string) => string
 type LiveLayers = { pending: number; settled: boolean; imageFailed: boolean
   images: Set<string>; imageRead?: AbortController; ignored: Set<string> }
 type CanvasJob = { id: string; sessionId: string; scope: CanvasScope; scene?: ImageScene; edit?: { area: Region; frame: Region; preserveTransparency: boolean; original?: Raster; composition?: Raster };
-  targets?: { key: number; layer: CanvasLayer }[]; live?: LiveLayers; cutout?: boolean; size: Size; title: string; delivering: boolean; release(): void }
+  targets?: { key: number; layer: CanvasLayer }[]; layoutOnly?: boolean; live?: LiveLayers; cutout?: boolean; size: Size; title: string; delivering: boolean; release(): void }
 type PosterPlayback = {runId: string; signal: AbortSignal; wait: (ms: number) => Promise<void>}
 type PosterPreview = {jobId: string; scene: ImageScene; layers: CanvasLayer[]; activeId: string}
 type SelectionDraft = { area: Region; text: string; requestId?: string; phase?: 'sending' | 'processing'; error?: string }
 type CanvasTool = 'text' | 'region'
 type DrawerTab = 'layers' | 'brand'
+type ImageTaskState = {
+  tabs: ImageFactoryTaskTab[]
+  active?: CanvasScope
+  busy: boolean
+  creating?: string
+  fresh?: string
+  canRestore?: boolean
+}
 type ToolbarCommand = CanvasToolAction & { icon?: string; title?: string; iconOnly?: boolean; controls?: string; switch?: boolean }
 type ToolbarGroup = { id: string; label?: string; commands: ToolbarCommand[] }
 const overlayHandles = ['nw', 'ne', 'sw', 'se'] as const
@@ -285,7 +292,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
   const uiOperations = useRef(new Set<CanvasScope>())
   const [toast, setToast] = useState('')
   const [posterPreview, setPosterPreview] = useState<PosterPreview>()
-  const [tasks, setTasks] = useState<TaskTabs>(() => ({ tabs: [], busy: false }))
+  const [tasks, setTasks] = useState<ImageTaskState>(() => ({ tabs: [], busy: false }))
   const [bounds, setBounds] = useState({ width: 0, height: 0 })
   const file = useRef<HTMLInputElement>(null), scroll = useRef<HTMLDivElement>(null), stage = useRef<HTMLDivElement>(null)
   const imageFrame = useRef<HTMLDivElement>(null), commentBubble = useRef<HTMLDivElement>(null)
@@ -425,12 +432,25 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
   const textOutside = inside && resizableText && (inside.x !== resizableText.x || inside.y !== resizableText.y)
 
   useLayoutEffect(() => {
+    const bar = header.current, win = doc.defaultView
+    if (!bar || !win) return
+    const layout = () => reserveWorkspaceRightControl(bar)
+    const observer = new ResizeObserver(layout)
+    observer.observe(bar)
+    win.addEventListener('sherlock:global-right-panel-state', layout)
+    layout()
+    return () => {
+      observer.disconnect()
+      win.removeEventListener('sherlock:global-right-panel-state', layout)
+    }
+  }, [doc])
+  useLayoutEffect(() => {
     const showCanvas = () => setGalleryScope(undefined)
     doc.addEventListener('sherlock:image-factory-show-canvas', showCanvas)
     return () => doc.removeEventListener('sherlock:image-factory-show-canvas', showCanvas)
   }, [doc])
   useLayoutEffect(() => {
-    const receive = (event: Event) => setTasks((event as CustomEvent<TaskTabs>).detail)
+    const receive = (event: Event) => setTasks((event as CustomEvent<ImageTaskState>).detail)
     const fail = (event: Event) => setToast((event as CustomEvent<{ message: string }>).detail.message)
     doc.addEventListener('sherlock:image-factory-task-state', receive)
     doc.addEventListener('sherlock:image-factory-task-error', fail)
@@ -783,15 +803,26 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       setSelectedId()
     }
   }
-  function historyShortcut(event: KeyboardEvent) {
-    if (!current || busy || event.defaultPrevented || event.isComposing || event.altKey ||
-        !(event.metaKey || event.ctrlKey) || event.metaKey && event.ctrlKey) return
+  function imageShortcut(event: KeyboardEvent) {
+    if (doc.body.dataset.workspaceSurface !== 'image-factory' || event.defaultPrevented || event.isComposing ||
+        event.altKey || !(event.metaKey || event.ctrlKey) || event.metaKey && event.ctrlKey) return
+    const key = event.key.toLowerCase()
+    if (key === 't' || key === 'w') {
+      event.preventDefault()
+      event.stopPropagation()
+      if (tasks.busy || event.repeat) return
+      if (key === 'w') {
+        if (tasks.active !== undefined) taskAction({ kind: 'close', scope: tasks.active })
+      } else if (!event.shiftKey || tasks.canRestore) {
+        taskAction({ kind: event.shiftKey ? 'restore' : 'new' })
+      }
+      return
+    }
+    if (!current || busy) return
     const target = event.target as Element | null
     const root = toolbar.current?.closest('.if-work')
     if (!target || (target !== doc.body && !root?.contains(target)) ||
-        target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false])') ||
-        doc.body.dataset.workspaceSurface !== 'image-factory') return
-    const key = event.key.toLowerCase()
+        target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false])')) return
     if (!['z', 'y', 'g', 'c', 'v'].includes(key)) return
     if (key === 'g' && !(event.shiftKey ? canUngroup : canGroup)) return
     if (key === 'c' && (!layerMenuAllowed || !selection.length || event.shiftKey)) return
@@ -804,8 +835,8 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
     else changeHistory(key === 'y' || event.shiftKey)
   }
   useEffect(() => {
-    doc.addEventListener('keydown', historyShortcut, true)
-    return () => doc.removeEventListener('keydown', historyShortcut, true)
+    doc.addEventListener('keydown', imageShortcut, true)
+    return () => doc.removeEventListener('keydown', imageShortcut, true)
   })
   function insertBrandAsset(asset: BrandAsset, point?: Point) {
     if (!current || busy) return
@@ -1183,7 +1214,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       job.release(); if (mounted.current) refreshBusy()
     }
     const prepare = async (event: Event) => {
-      const { id, sessionId, scope: requestedScope, prompt, uploaded, region, cutout, layers, editSceneId } = (event as CustomEvent).detail ?? {}
+      const { id, sessionId, scope: requestedScope, prompt, uploaded, region, cutout, layers, editSceneId, inspect, independent } = (event as CustomEvent).detail ?? {}
       if (doc.body.dataset.workspaceSurface !== 'image-factory' || typeof id !== 'string' ||
           typeof sessionId !== 'string' || !validCanvasScope(sessionId) || typeof prompt !== 'string') return
       const reply = (data: object) => emit('prepared', { id, sessionId, ...data })
@@ -1209,12 +1240,14 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
         if (!mounted.current || doc.body.dataset.workspaceSurface !== 'image-factory' || !ownsScope())
           throw Error(t('当前工作区已变化。', 'The active workspace changed.'))
         const editingShownScene = editSceneId !== undefined
+        if (inspect && (!editingShownScene || layers || region || cutout || uploaded))
+          throw Error(t('当前画布无法读取，请重试。', 'The current canvas cannot be read. Please retry.'))
         if (editingShownScene && (!ready?.layers.length || ready !== shownScene.current || ready.id !== editSceneId))
           throw Error(t('当前画板已变化，请重试。', 'The current canvas changed. Try again.'))
-        const newImage = !editingShownScene && !layers && !region && !cutout && (galleryScope === requestedScope || startsNewImage(prompt))
+        const newImage = !editingShownScene && !layers && !region && !cutout && (independent || galleryScope === requestedScope || startsNewImage(prompt))
         const base = newImage ? undefined : ready
         const wholeCanvas = !layers && !region && !cutout && !!base &&
-          (base.layers.length > 1 || editingShownScene && base.layers.length === 1 && base.layers[0]?.kind !== 'image')
+          (inspect || base.layers.length > 1 || editingShownScene && base.layers.length === 1 && base.layers[0]?.kind !== 'image')
         const targets: CanvasJob['targets'] = wholeCanvas ? base.layers.map((layer, index) => ({ key: index + 1, layer })) : layers?.map((reference: { sceneId: string; layerId: string; key: number; label: string }) => {
           const layer = base?.id === reference.sceneId ? base.layers.find(item => item.id === reference.layerId) : undefined
           if (!layer) throw Error(t('引用的图层已变化，请重新选择。', 'A referenced layer changed. Select it again.'))
@@ -1245,14 +1278,17 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
           area: selection, frame: regionEditFrame(selection, outputSize, projected ?? image.raster),
           preserveTransparency: preservesRegionTransparency(prompt), original: projected,
         } : undefined
-        job = { id, sessionId, scope: requestedScope, scene: base, edit, targets, cutout: cutout === true, size, title, delivering: false, release: releaseSource }
-        active.current.set(id, job)
+        if (!inspect) {
+          job = { id, sessionId, scope: requestedScope, scene: base, edit, targets, cutout: cutout === true, size, title, delivering: false, release: releaseSource,
+            layoutOnly:wholeCanvas && canvasLayoutIntent(prompt)==='edit' }
+          active.current.set(id, job)
+        }
         let reference
         if (edit && painted && base) {
           const { canvas, context } = canvasFor(doc, base)
           await drawLayers(context, base)
           composition = await loadRaster(doc, await encode(canvas))
-          if (active.current.get(id) !== job) throw Error(t('图片编辑已经结束。', 'The edit has ended.'))
+          if (!job || active.current.get(id) !== job) throw Error(t('图片编辑已经结束。', 'The edit has ended.'))
           edit.composition = composition
           reference = await referenceData(doc, composition, { frame: edit.frame, size: outputSize })
         } else if (cutout && image) {
@@ -1265,13 +1301,14 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
           }
           if (blob.size > byteLimit) throw Error(t('图片过大，请缩小后再去背景。', 'The image is too large. Resize it before removing its background.'))
           reference = { data: await blobData(doc, blob), mediaType: blob.type }
-        } else reference = image
+        } else reference = image && !inspect
           ? await referenceData(doc, projected ?? image.raster, edit && { frame: edit.frame, size: outputSize })
           : undefined
         const canvasPreview = wholeCanvas ? await chatCanvasPreview(doc, base) : undefined
-        if (active.current.get(id) !== job || !mounted.current || doc.body.dataset.workspaceSurface !== 'image-factory' ||
+        if ((job && active.current.get(id) !== job) || !mounted.current || doc.body.dataset.workspaceSurface !== 'image-factory' ||
             !ownsScope() || editingShownScene && (workspace.getSnapshot().scene !== base || shownScene.current !== base))
           throw Error(t('当前工作区已变化。', 'The active workspace changed.'))
+        const anchors = job?.layoutOnly && base && !uploaded ? displacedTemplatePositions(base, galleryArtwork) : undefined
         const targetLayers = targets?.map(({ key, layer }, index) => {
           const description = layer.kind === 'text' ? JSON.stringify({ text: layer.text, color: layer.color,
             fontSize: layer.fontSize, weight: layer.weight, align: layer.align }) : layer.kind === 'shape' ? layer.color :
@@ -1281,7 +1318,8 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
           let details = description
           if (wholeCanvas) details = JSON.stringify({
             content: layer.kind === 'text' ? layer.text : description,
-            ...(layer.kind === 'image' ? layer.frame : { x: layer.x, y: layer.y, width: layer.width }),
+            ...(anchors && { templatePosition: anchors[index] }),
+            ...(layer.kind === 'image' ? imageLayerFrame(layer, base!) : { x: layer.x, y: layer.y, width: layer.width }),
             ...(layer.kind !== 'text' && layer.kind !== 'image' && { height: layer.height }),
             ...(layer.kind === 'text' && {fontSize:layer.fontSize,color:layer.color,weight:layer.weight,align:layer.align}),
             ...(layer.kind === 'brand' && layer.colors && {colors:layer.colors}),
@@ -1290,12 +1328,13 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
           else if (layer.kind === 'brand' && layer.colors) details = JSON.stringify({asset: layer.asset, colors: layer.colors})
           return { key, kind: layer.kind, label: label || t('图层', 'Layer'), description: details.slice(0, 1800) }
         })
-        reply({ operation: targets ? 'layer' : cutout ? 'cutout' : edit ? 'region' : reference || uploaded ? 'edit' : 'generate', size: output,
+        reply({ operation: inspect ? 'inspect' : targets ? 'layer' : cutout ? 'cutout' : edit ? 'region' : reference || uploaded ? 'edit' : 'generate', size: output,
           width: target.width, height: target.height, title, reference, canvasPreview, targetLayers, wholeCanvas, editBounds: edit && regionEditBounds(edit.area, edit.frame) })
       } catch (error) {
-        if (job) release(job); else releaseSource()
+        if (job) release(job)
         reply({ error: errorLabel(error, t('无法读取画布。', 'Could not read the canvas.')) })
       } finally {
+        if (!job) releaseSource()
         uiOperations.current.delete(requestedScope)
         if (mounted.current) refreshBusy()
       }
@@ -1341,7 +1380,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       const job = active.current.get(id)
       const blobUrl = typeof url === 'string' && url.startsWith('blob:') ? url : undefined
       if (live === true && blobUrl) event.preventDefault()
-      if (!job?.targets || job.sessionId !== sessionId || job.delivering || job.live?.settled || job.live && !live) {
+      if (!job?.targets || job.sessionId !== sessionId || job.delivering || job.live?.settled || job.live && !live || job.layoutOnly && blobUrl) {
         if (blobUrl) URL.revokeObjectURL(blobUrl)
         return
       }
@@ -1373,7 +1412,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
               if (!next || state.ignored.has(layer.id)) return layer
               if (layer.kind === 'image') {
                 if (scene.width !== job.size.width || scene.height !== job.size.height) return layer
-                previousImageUrl = layer.raster.url
+                if (next.kind === 'image' && next.raster !== layer.raster) previousImageUrl = layer.raster.url
               }
               changed.push(layer.id)
               return next
@@ -1392,7 +1431,14 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
           const changes = new Map<CanvasLayer, CanvasLayer>()
           for (const {key, patch} of edits ?? []) {
             const layer = job.targets.find(row => row.key === key)?.layer
-            if (!layer || layer.kind === 'image' || !patch || state.ignored.has(layer.id)) continue
+            if (!layer || !patch || state.ignored.has(layer.id)) continue
+            if (layer.kind === 'image') {
+              if (job.layoutOnly) {
+                const next = placeCanvasImage(layer,job.size,patch)
+                if (next !== layer) changes.set(layer,next)
+              }
+              continue
+            }
             const previous = (changes.get(layer) ?? layer) as EditableLayer
             const next = patchTargetLayer(previous, patch)
             if (Object.entries(next).some(([key, value]) => Reflect.get(previous, key) !== value)) changes.set(layer, next)
@@ -1562,12 +1608,13 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       if (doc.body.dataset.workspaceSurface === 'image-factory' && (event as CustomEvent).detail?.kind === 'import' && !busy) file.current?.click()
     }
     shownScene.current = current
-    const publish = () => emit('state', { current: !!current, busy: chatBusy, scope, sceneId: current?.layers.length ? current.id : undefined })
+    const publish = () => emit('state', { current: !!current, busy: chatBusy, scope,
+      selected: selectedIds.length > 0, sceneId: current?.layers.length ? current.id : undefined })
     const events = { prepare, settled, deliver, 'deliver-layers': deliverLayers, action, 'comment-result': commentResult, 'cutout-result': cutoutResult, 'request-state': publish }
     for (const [event, callback] of Object.entries(events)) doc.addEventListener('sherlock:image-factory-' + event, callback)
     publish()
     return () => { for (const [event, callback] of Object.entries(events)) doc.removeEventListener('sherlock:image-factory-' + event, callback) }
-  }, [doc, t, bridge, workspace, scope, galleryScope, current, busy, chatBusy])
+  }, [doc, t, bridge, workspace, scope, galleryScope, current, busy, chatBusy, selectedIds.length])
   function sendComment() {
     if (!current || busy) return
     const draft = selectionDrafts.current.get(current.id)
@@ -1647,8 +1694,8 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       if (mounted.current) refreshBusy()
     }
   }
-  function taskAction(detail: TaskAction) {
-    if (detail.kind === 'select' || detail.kind === 'new' || detail.kind === 'close' || detail.kind === 'restore') releaseText()
+  function taskAction(detail: { kind: 'new' | 'restore' } | { kind: 'close'; scope: CanvasScope }) {
+    releaseText()
     doc.dispatchEvent(new CustomEvent('sherlock:image-factory-task-action', { detail }))
   }
   const fromWorkspaceTopbar = doc.documentElement.hasAttribute(workspaceModeNavigationAttribute)
@@ -1678,8 +1725,9 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
     const placeholder = ownerHeader?.dataset.odysseyHomeHeader === 'true' && title === t('新工作', 'New work')
     if (placeholder && fromWorkspaceTopbar) return t('新工作', 'New work')
     if (title && !placeholder) return title
-    return savedTitle || (fromWorkspaceTopbar ? t('新工作', 'New work') : t('图像', 'Images'))
+    return savedTitle || (fromWorkspaceTopbar ? t('新工作', 'New work') : current?.title?.trim() || t('图像', 'Images'))
   })
+  const newTaskLabel = t('新建图片任务', 'New image task')
   const tabsLabel = workspaceExpanded ? t('收起工作区页签', 'Collapse workspace tabs') : t('展开工作区页签', 'Expand workspace tabs')
   const watermark = current?.aiWatermark ? aiWatermarkLayout(current, displayScale) : undefined
   function renderLayerRows(canvas: ImageScene) {
@@ -1805,7 +1853,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
     if (editing) imageFrame.current?.focus({ preventScroll: true })
     releaseText()
   }}>
-    <header className="if-top eb-tabs workspace-app-topbar" data-crowded={tasks.tabs.length > 6} ref={header} onKeyDown={event => {
+    <header className="if-top eb-tabs workspace-app-topbar" ref={header} onKeyDown={event => {
       if (event.key !== 'Escape' || !workspaceExpanded) return
       event.preventDefault(); event.stopPropagation(); setWorkspaceExpanded(false); workspaceToggle.current?.focus()
     }}>
@@ -1824,9 +1872,8 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
           <button type="button" className="eb-workspace-edit" data-workspace-view-customize="" aria-label={t('自定义顶栏', 'Customize top bar')} title={t('自定义顶栏', 'Customize top bar')}><i aria-hidden="true" /></button>
         </nav>
       </div>
-      <ImageTaskTabs doc={doc} header={header} state={tasks} current={scope}
-        title={scene?.title} t={t} action={taskAction}/>
-      {!tasks.tabs.length && current?.title && <span className="if-top-title" title={current.title}>{current.title}</span>}
+      <button type="button" className="eb-icon-button if-task-add" aria-label={newTaskLabel} title={newTaskLabel}
+        disabled={tasks.busy} onClick={() => taskAction({ kind: 'new' })}><Icon name="plus" size={20}/></button>
       <CanvasActionsMenu doc={doc} t={t} canExport={!!current?.layers.length && !busy} exporting={exportImage}
         galleryAction={scene && !busy ? galleryOpen ? { label: t('返回画布', 'Return to canvas'), run: closeGallery }
           : { label: t('打开灵感画廊', 'Open inspiration gallery'), run: showGallery } : undefined}/>

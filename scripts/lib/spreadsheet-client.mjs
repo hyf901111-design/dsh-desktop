@@ -30,6 +30,20 @@ const modeWelcome={
    labels:['Summarize this page','Help me fill out a form','Extract a table'],
    prompts:['Summarize the current webpage in a few sentences, then list its key points.','Look at the form on this page, ask me for the information it needs, then fill it in with my answers. Leave the completed form for me to review.','Extract the table from this webpage into a table I can copy. Keep the headings, units, and row and column order. If there are several tables, ask which one I want.']}
  },
+ scheduled:{
+  zh:{heading:['安排任务，','按时执行。'],body:['我可以查看任务状态和执行时间，','也可以按你的要求新建、修改或暂停任务。'],
+   labels:['查看今天的任务','检查暂停的任务','安排每日任务'],
+   prompts:['列出今天还要执行的定时任务。','哪些任务目前已暂停？','帮我新建一个每日任务，请先询问工作区、执行时间和任务内容。']},
+  en:{heading:['Plan your tasks,','stay on schedule.'],body:['Check task status and timing,','or create, update and pause tasks.'],
+   labels:['Review today’s tasks','Check paused tasks','Plan a daily task'],prompts:['List tasks due today.','List paused tasks.','Help me create a daily task. Ask for the workspace, time and instructions first.']}
+ },
+ integrations:{
+  zh:{heading:['查看插件，','管理开关。'],body:['我可以查看已安装的插件、技能和连接，','也可以按名称启用或停用。'],
+   labels:['查看已启用的插件','检查连接状态','列出可用技能'],
+   prompts:['列出已启用的插件。','检查连接状态，哪些需要处理？','有哪些可用的技能？']},
+  en:{heading:['Find plugins,','manage access.'],body:['Review plugins, skills and connections,','and enable or disable them by name.'],
+   labels:['Show enabled plugins','Check connections','List available skills'],prompts:['List enabled plugins.','Check the connection status.','Which skills are available?']}
+ },
  messaging:{
   zh:{heading:['整理消息，','起草回复。'],body:['我可以帮你总结当前会话，提取待办。','起草的回复会写入聊天输入框，等你确认发送。'],
    inactiveBody:['先在左侧打开一个单聊或群聊。','选中会话后，可以用下面的示例开始。'],
@@ -89,7 +103,7 @@ function installModeWelcomeShortcuts(sessions,inputHub) {
   }
   const rightMode=mode==='app-factory-run'?'app-factory':mode
   const factory=rightMode==='app-factory'
-  const appSurface=factory||mode==='browser'||mode==='knowledge'
+  const appSurface=factory||['browser','knowledge','scheduled','integrations'].includes(mode)
   if((appSurface&&surface!==rightMode)||(factory&&mode!==eworkFactoryWelcomeMode()))return
   if(mode==='browser'&&tabId!==document.body.dataset.browserActiveTab)return
   // A separate right-hand session can be active while the center still owns another session.
@@ -286,7 +300,7 @@ function EWorkModeWelcome({sessionId,mode,pending=false}){
  const copy=idle?inactiveBody:body;
  const choose=index=>window.dispatchEvent(new CustomEvent('sherlock:mode-quick-prompt',{detail:{sessionId,mode,index,pending,tabId}}));
  const h=react.createElement,br=()=>h('br');
- return h('div',{className:'ew-sheet-welcome','data-mode-welcome':mode,'data-fit-panel-welcome':['app-factory','app-factory-run','browser','knowledge','messaging'].includes(mode)?'':undefined,'data-research-empty-state':['notes','research'].includes(mode)?'':undefined,'data-note-empty-state':mode==='notes'?'':undefined},
+ return h('div',{className:'ew-sheet-welcome','data-mode-welcome':mode,'data-fit-panel-welcome':['app-factory','app-factory-run','browser','knowledge','messaging','scheduled','integrations'].includes(mode)?'':undefined,'data-research-empty-state':['notes','research'].includes(mode)?'':undefined,'data-note-empty-state':mode==='notes'?'':undefined},
   h('div',{className:'ew-sheet-welcome-content'},
   h('h2',null,heading[0],br(),heading[1]),
   h('p',null,copy[0],br(),copy[1]),
@@ -300,23 +314,35 @@ function EWorkSpreadsheetContextBadge({sessionId,keyboard,input,disabled,present
  const language=react.useSyncExternalStore(subscribeEWorkModeLocale,eworkModeLocale,eworkModeLocale);
  const preference=presentation?eworkPresentationContextOptOut:eworkSheetContextOptOut;
  const [,update]=react.useReducer(n=>n+1,0),optOut=preference.has(keyboard);
- const [open,setOpen]=react.useState(false);
- const id=react.useId(),hasRange=input?.occurrences?.some(item=>item.source===(presentation?'presentation-reference':'spreadsheet-range'));
- react.useEffect(()=>{if(hasRange)setOpen(false)},[hasRange]);
+ const hasRange=input?.occurrences?.some(item=>item.source===(presentation?'presentation-reference':'spreadsheet-range'));
  if(!keyboard||hasRange||presentation&&!hasPresentation)return null;
  const [use,skip]=presentation?(language==='en'?['Use current slide','Skip current slide']:['参考当前幻灯片内容','不参考当前幻灯片内容']):language==='en'?['Use current workbook','Skip current workbook']:['参考当前表格内容','不参考当前表格内容'];
  const toggle=()=>{
   if(optOut)preference.delete(keyboard);
   else preference.add(keyboard);
-  update();setOpen(false);
+  update();
  };
+ return react.createElement(EWorkContextToggle,{use,skip,optOut,disabled,toggle});
+}
+function EWorkImageCanvasContextBadge({input,disabled}){
+ const app=eworkImageFactory;
+ const snapshot=react.useSyncExternalStore(app?.subscribe??(()=>()=>{}),app?.getSnapshot??(()=>null),()=>null);
+ const language=react.useSyncExternalStore(subscribeEWorkModeLocale,eworkModeLocale,eworkModeLocale);
+ const reference=snapshot?.reference;
+ if(!reference || input?.occurrences?.some(item=>item.source==='image-factory-layer'))return null;
+ const [use,skip]=language==='en'?['Use current canvas','Skip current canvas']:['参考当前画板内容','不参考当前画板内容'];
+ return react.createElement(EWorkContextToggle,{key:reference.scope??reference.sceneId,image:true,use,skip,
+  optOut:!reference.enabled,disabled:disabled||snapshot.switchingWorkspace,toggle:()=>app.toggleReference(reference)});
+}
+function EWorkContextToggle({image,use,skip,optOut,disabled,toggle}){
+ const [open,setOpen]=react.useState(false),id=react.useId();
  const h=react.createElement;
- return h('div',{'data-sheet-context-anchor':'',
+ return h('div',{'data-sheet-context-anchor':'','data-image-context-anchor':image?'':undefined,
   onBlur:event=>{if(!event.currentTarget.contains(event.relatedTarget))setOpen(false)},
   onKeyDown:event=>{if(event.key==='Escape'&&open){event.stopPropagation();setOpen(false);event.currentTarget.firstElementChild?.focus()}}},
   h('button',{type:'button','data-sheet-context-badge':'','data-opt-out':optOut||undefined,disabled,'aria-expanded':open,'aria-controls':open?id:undefined,onClick:()=>setOpen(!open)},optOut?skip:use),
   open&&h('div',{id,'data-sheet-context-directory':'',role:'region','aria-label':use},
-   h('button',{type:'button',disabled,onClick:toggle},optOut?use:skip)));
+   h('button',{type:'button',disabled,onClick:()=>{toggle();setOpen(false)}},optOut?use:skip)));
 }
 ${welcomeAnchor}`,'right pane welcome component')
  const portal='pendingRight ? researchConversationView : activeView === \'notes\' && document.body.dataset.workspaceSurface!==\'browser\' ?'
@@ -338,13 +364,13 @@ ${welcomeAnchor}`,'right pane welcome component')
  change(replyAction,`const WorkbenchReplyMode=react.createContext(null);
  `+addPresentationReplyDestination(replyAction),'insert the assistant reply on the current presentation slide')
  const inputBar='function InputBar({ subagentPanel=false,'
- change(inputBar,inputBar.replace('subagentPanel=false','eworkSpreadsheet=false, eworkPresentation=false, eworkWorkspaceDocument, eworkNoteContext, subagentPanel=false'),'spreadsheet context composer input')
+ change(inputBar,inputBar.replace('subagentPanel=false','eworkSpreadsheet=false, eworkPresentation=false, eworkWorkspaceDocument, eworkNoteContext, eworkImageFactory:eworkImageCanvas=false, subagentPanel=false'),'spreadsheet context composer input')
  const barProps='eworkNotes:activeView === "notes",'
  change(barProps,barProps+"\n eworkPresentation:activeView==='presentation'&&!browserAppActive&&!pendingRight&&!subagentPanel, eworkSpreadsheet:activeView==='spreadsheet'&&!browserAppActive&&!pendingRight&&!subagentPanel,", 'spreadsheet context surface')
  const canvasContext='researchCanvasWorkspace: research && sessionId !== void 0 ? researchWorkspace : void 0,'
  change(canvasContext,canvasContext.replace('research &&','research && !browserAppActive && !pendingRight && !subagentPanel &&'),'research context surface')
  const badge='researchCanvasWorkspace !== void 0 && (0, react_jsx_runtime.jsx)(ResearchCanvasContextBadge, { workspace: researchCanvasWorkspace, input, keyboard, t, disabled }, sessionId),'
- change(badge,"eworkNoteContext,\n "+badge+"\n (eworkSpreadsheet||eworkPresentation) && react.createElement(EWorkSpreadsheetContextBadge,{key:(eworkWorkspaceDocument??sessionId)+String(eworkPresentation),sessionId:eworkWorkspaceDocument??sessionId,keyboard,input,disabled,presentation:eworkPresentation}),",'spreadsheet context badge')
+ change(badge,"eworkNoteContext,\n eworkImageCanvas && react.createElement(EWorkImageCanvasContextBadge,{key:sessionId,input,disabled}),\n "+badge+"\n (eworkSpreadsheet||eworkPresentation) && react.createElement(EWorkSpreadsheetContextBadge,{key:(eworkWorkspaceDocument??sessionId)+String(eworkPresentation),sessionId:eworkWorkspaceDocument??sessionId,keyboard,input,disabled,presentation:eworkPresentation}),",'spreadsheet context badge')
  for(const [before,after] of [["notes:'新笔记',trajectory:", "notes:'新笔记',spreadsheet:'新表格',presentation:'新演示',trajectory:"],["notes:'New Note',trajectory:", "notes:'New Note',spreadsheet:'New Spreadsheet',presentation:'New Presentation',trajectory:"]]){
   const nativeTitle=source.split('/* browser-app-native:v1 */')[0]
   if(nativeTitle.split(before).length===2)change(before,after,'spreadsheet blank title '+before)

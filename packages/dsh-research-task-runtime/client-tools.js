@@ -49,14 +49,37 @@ export async function readWorkspaceReference(agent,signal,{env=process.env,fetch
     if(expectedMode&&!claimed)return undefined
     const identity=executionIdentity({agent},claimed)
     if(!identity.authorityId)return undefined
-    const timeout=AbortSignal.timeout(includeContent?2000:500)
+    const management = expectedMode === 'scheduled' || expectedMode === 'integrations'
+    const timeout=AbortSignal.timeout(management ? 2800 : includeContent?2000:500)
     const response=await request(capabilityEndpoint(env),{
       method:'POST',redirect:'error',signal:signal?AbortSignal.any([signal,timeout]):timeout,
       headers:{authorization:`Bearer ${env.SHERLOCK_RESEARCH_CONTEXT_TOKEN}`,'content-type':'application/json'},
-      body:JSON.stringify({...identity,method:'workspace-reference',...expectedMode&&{expectedMode},...includeContent&&{includeContent:true}})
+      body:JSON.stringify(management ? {
+        ...identity,method:'execute',expectedMode,call:{
+          capability:expectedMode+'.list',arguments:{},requestId:'workspace-list-'+identity.authoritySeq
+        }
+      } : {...identity,method:'workspace-reference',...expectedMode&&{expectedMode},...includeContent&&{includeContent:true}})
     })
     if(!response.ok)return undefined
     const value=await response.json()
+    if (management) {
+      if (value?.status !== 'succeeded') return undefined
+      const items = expectedMode === 'scheduled' ? value.data?.tasks : value.data
+      if (!Array.isArray(items)) return undefined
+      // Only status counters and bounded list fields, never task prompts, paths or credentials.
+      const counts = {}
+      let size = 0
+      const rows = []
+      for (const {title,kind,name,state,enabled,status,schedule,nextRun} of items) {
+        const key = expectedMode === 'scheduled' ? state : kind + (enabled ? '.enabled' : '.disabled')
+        counts[key] = (counts[key] ?? 0) + 1
+        if (size >= 6400) continue
+        const row = expectedMode === 'scheduled' ? {title,state,schedule,nextRun} : {kind,name,enabled,status}
+        size += JSON.stringify(row).length
+        if (size <= 6400) rows.push(row)
+      }
+      return {total:items.length,counts,rows,truncated:rows.length < items.length}
+    }
     if(expectedMode){
       if(value?.mode!==undefined&&value.mode!==expectedMode||expectedMode==='presentation'&&!value?.mode)return undefined
       const scopes=expectedMode==='presentation'?['empty','slide','selection','none']:['workbook','ranges','none']

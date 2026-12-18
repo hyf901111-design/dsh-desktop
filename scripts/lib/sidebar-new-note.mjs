@@ -226,12 +226,13 @@ export function patchSidebarNewNoteShell(input){
   const start=source.indexOf(begin),stop=source.indexOf(',\n\t\t\t\t\t(0,react_jsx_runtime.jsxs)("div",{"data-srb-navigation-scroll"',start)
   if(start<0||stop<0)throw Error('Native Sidebar New Session group drift')
   const group=source.slice(start,stop)
-  const controls=exact(
-    exact(group,'"aria-label": t("session.new.label"),','"aria-label": t("session.new.label"), "data-sidebar-chat-entry": "",'),
-    '"aria-label": t("session.newResearch.label"),','"aria-label": t("session.newResearch.label"), "data-sidebar-research-entry": "",'
-  )
-
-  const home='(0,react_jsx_runtime.jsx)("div",{className:SidebarRoot_module_css_default.newSessionGroup,children:(0,react_jsx_runtime.jsx)("button",{type:"button",className:SidebarRoot_module_css_default.newSession,"data-sidebar-home":"","aria-label":t("sidebar.home.label"),onClick:openHome})})'
+  const button='(0,react_jsx_runtime.jsx)("button",{type:"button",className:SidebarRoot_module_css_default.newSession,"data-sidebar-home":"","aria-label":t("sidebar.home.label"),onClick:openHome})'
+  const home='(0,react_jsx_runtime.jsx)("div",{className:SidebarRoot_module_css_default.newSessionGroup,children:'+button+'})'
+  const actions=group.indexOf('children: [')
+  const research=group.lastIndexOf('(0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip,',group.indexOf('label: t("session.newResearch.label")'))
+  if(actions<0||research<actions)throw Error('Sidebar Home action drift')
+  const controls=exact(group.slice(0,actions)+'children: ['+button+', '+group.slice(research),
+    '"aria-label": t("session.newResearch.label"),','"aria-label": t("session.newResearch.label"), "data-sidebar-research-entry": "",')
   const props='function SidebarRoot({ collapsed, width, startSession, startResearchSession, toggleSidebar, t, renderSlot })'
   const inject='const injectProps = () => ({'
   const root='\t\t\treturn (0, react_jsx_runtime.jsxs)("div", {\n\t\t\t\tref: column,'

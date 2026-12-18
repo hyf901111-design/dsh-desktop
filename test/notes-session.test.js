@@ -77,7 +77,7 @@ it('optimistically retains only known current-account sessions before the durabl
 it('hides provisional spreadsheets after leaving and keeps saved, legacy and conversation sessions',async()=>{
   const source=patchNoteSessionHost(await readFile('node_modules/@deepseek-ai/dsh-host-apiproxy/lib/index.js','utf8'))
   const sidebar=patchFigmaNavigationTitles(await readFile('node_modules/@deepseek-ai/dsh-client-ui-workspace/lib/client.js','utf8'))
-  const names=['foldOfficeScope','sessionBlank','applySessionListMetadata','sessionListMetadata','sessionVisible','hasSavedSpreadsheetDraft']
+  const names=['foldSidebarApps','foldOfficeScope','sessionBlank','applySessionListMetadata','sessionListMetadata','sessionVisible','hasSavedSpreadsheetDraft']
   const functions=new Map()
   for(const code of [source,sidebar]){
     const syntax=createSourceFile('native.js',code,ScriptTarget.Latest,false,ScriptKind.JS)
@@ -108,6 +108,10 @@ it('hides provisional spreadsheets after leaving and keeps saved, legacy and con
   const row={id:session.id,blank,title:'新表格'}
   expect(api.sessionVisible(row,session.id,new Set())).toBe(true)
   expect(api.sessionVisible(row,'other',new Set())).toBe(false)
+  const note = {...row,title:'新笔记',projectionValues:{sessionListMetadata:{office:{note:'a'.repeat(64)}}}}
+  expect(api.sessionVisible(note,'other',new Set())).toBe(true)
+  expect(api.sessionVisible(note,'other',new Set([session.id]))).toBe(false)
+  expect(api.sessionVisible({...row,title:'新笔记'},'other',new Set())).toBe(false)
   drafts.set('dsh.conversation.chat.'+session.id, JSON.stringify({workspaceDrafts:{spreadsheet:'尚未发出的估值问题'}}))
   expect(api.sessionVisible(row,'other',new Set())).toBe(true)
   drafts.clear()
@@ -160,7 +164,7 @@ it('indexes the saved deck title, repairs legacy placeholders on replay, and pre
 it('the real native host classifies replayed note and knowledge-copy events as non-blank',async()=>{
   const source=patchNoteSessionHost(await readFile('node_modules/@deepseek-ai/dsh-host-apiproxy/lib/index.js','utf8'))
   const syntax=createSourceFile('host.js',source,ScriptTarget.Latest,false,ScriptKind.JS),functions=new Map();const visit=node=>{if(isFunctionDeclaration(node)&&node.name)functions.set(node.name.text,node.getText(syntax));forEachChild(node,visit)};visit(syntax)
-  const api=runInNewContext(['foldOfficeScope','sessionBlank','applySessionListMetadata','sessionListMetadata'].map(name=>functions.get(name)).join('\n')+';({sessionBlank,sessionListMetadata})')
+  const api=runInNewContext(['foldSidebarApps','foldOfficeScope','sessionBlank','applySessionListMetadata','sessionListMetadata'].map(name=>functions.get(name)).join('\n')+';({sessionBlank,sessionListMetadata})')
   const f=fixture();engageNoteSession(f.ctx,{sessionId:'s',title:'笔记'});const replay=JSON.parse(JSON.stringify(f.session.events))
   expect(api.sessionBlank({events:replay})).toBe(false);expect(api.sessionListMetadata(replay).blank).toBe(false);expect(replay.some(e=>e.type==='turn/start')).toBe(false)
   const copy = [{ type: 'workspace-knowledge/copied', data: {} }]

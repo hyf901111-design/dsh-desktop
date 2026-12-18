@@ -5,7 +5,7 @@ import { displayFactoryIcon } from './display-icon'
 
 export function factoryProjectSummary(entry: ProjectInfo, listing?: FactoryAppListing) {
   return {
-    id: entry.id, updatedAt: entry.updatedAt,
+    id: entry.id, updatedAt: entry.updatedAt, draftSessionIds: entry.draftSessionIds,
     name: listing?.name ?? entry.name, description: listing?.description ?? entry.description,
     icon: listing?.icon ?? entry.icon,
     state: listing?.listed ? '已上架' : listing || entry.hasRelease ? '已下架' : '草稿'
@@ -88,7 +88,7 @@ export function mountFactoryProjectDirectory(pane: HTMLElement, actions: Directo
         time.textContent = '—'
       }
     }
-    return { node, open, update }
+    return { node, open, update, edit: () => select('edit', open) }
   }
 
   async function refresh() {
@@ -122,4 +122,5 @@ export function mountFactoryProjectDirectory(pane: HTMLElement, actions: Directo
   void refresh().catch(error => {
     if (section.isConnected) { empty.hidden = true; actions.report(error) }
   })
+  return { refresh, open: (id: string) => rows.get(id)?.edit() }
 }

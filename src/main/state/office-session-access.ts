@@ -67,13 +67,18 @@ export class OfficeSessionAccess {
     return {reason}
   }
 
+  // A newly created, still blank note has an owner in the session catalog
+  // before the first edit writes a file. A different tab is not evidence.
+  hasDocument(id: string, mode: OfficeMode, owner = this.owner()): boolean {
+    return !!owner && (this.scopes.get(id)?.[mode] === officeOwnerSlot(owner) || this.hasRecord(owner, id, mode))
+  }
+
   reason(id: string, mode?: OfficeMode): OfficeAccessReason {
     const owner = this.owner()
     if (!owner) return 'loading'
     const scope = this.scopes.get(id)
     if (!scope) return ''
-    const has = (candidate: string, kind: OfficeMode) =>
-      scope[kind] === officeOwnerSlot(candidate) || this.hasRecord(candidate, id, kind)
+    const has = (candidate: string, kind: OfficeMode) => this.hasDocument(id, kind, candidate)
     const ownsDocument = mode && scope[mode] ? has(owner, mode) : modes.some(kind => has(owner, kind))
     if (ownsDocument) return ''
     if (scope.unavailable) return 'unavailable'

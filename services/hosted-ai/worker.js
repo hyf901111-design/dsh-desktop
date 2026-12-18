@@ -5,8 +5,9 @@ import { Buffer } from 'node:buffer'
 import { AiQuotaError, AiQuotaLedger } from '../accounts/ai-quota.js'
 import { openVikingKey, vikingMemory } from './openviking.js'
 import { ARK_TEXT_MODELS, ARK_PLAN_BASE } from './ark-catalog.js'
+import { deepSeekFlash } from '../../packages/dsh-research-task-runtime/deepseek-flash.js'
 import { handleSeedance, seedanceEnabled } from './seedance.js'
-import { ChatReplay, replayRetentionMs, replayStatus, streamOffset } from './chat-replay.js'
+import { ChatReplay, replayRetentionMs, replayWindowBytes, replayStatus, streamOffset } from './chat-replay.js'
 import { createHostedChatIdleDeadline, hostedChatUpstreamTimeoutMs } from '../../packages/dsh-research-task-runtime/hosted-ai-timeouts.js'
 import { hostedImageModel, legacyHostedImageModels } from '../../packages/dsh-research-task-runtime/hosted-image-model.js'
 
@@ -97,7 +98,7 @@ async function downloadArkImage(send, response, signal) {
   throw Error('image download failed')
 }
 
-function chatInput(input, directAnswer = false) {
+function chatInput(input, { contactDefault = false, directAnswer = false } = {}) {
   if (!object(input) || !modelMap.has(input.model) || input.stream !== true ||
     !Array.isArray(input.messages) || !input.messages.length || input.messages.length > 512) throw Error('input')
   const model = modelMap.get(input.model)
@@ -106,7 +107,9 @@ function chatInput(input, directAnswer = false) {
   let imageCount = 0
   let encodedImageBytes = 0
   const out = {
-    model: model.id, stream: true, stream_options: { include_usage: true },
+    // Account against the catalog entry. Only the private contact RPC can
+    // pin the provider snapshot, never an HTTP caller or profile string.
+    model: contactDefault ? deepSeekFlash.snapshot : model.id, stream: true, stream_options: { include_usage: true },
     // Preserve multi-turn tool calls and inline images. The gateway never fetches caller URLs.
     messages: input.messages.map(msg => {
       if (!object(msg) || !['system', 'developer', 'user', 'assistant', 'tool'].includes(msg.role)) throw Error('role')
@@ -159,9 +162,8 @@ function chatInput(input, directAnswer = false) {
     })
     if (out.tools.length) out.tool_choice = 'auto'
   }
-  // Only the messaging RPC selects this mode. Keep the skill's response
-  // budget available for its visible output instead of hidden reasoning.
-  if (directAnswer === true && model.id === 'doubao-seed-2.1-lite') out.thinking = { type: 'disabled' }
+  // Keep the short contact reply budget available for visible output.
+  if (contactDefault || (directAnswer && model.id === 'doubao-seed-2.1-lite')) out.thinking = { type: 'disabled' }
   const requested = Math.min(max, model.maxOutputTokens)
   // Serialize images and history once. The final token count is available after quota admission.
   const wirePrefix = JSON.stringify(out).slice(0, -1) + ',"max_tokens":'
@@ -328,12 +330,14 @@ export async function answerGroupKnowledge(args, env) {
       !messages.some(message => message.role === 'user' && nonempty(message.content))) {
     throw new GroupKnowledgeInferenceError('INVALID_REQUEST')
   }
-  const groupModel = modelMap.has(model) ? model : 'doubao-seed-2.1-lite'
+  const contact = args.contactChat === true
+  const contactDefault = contact && model === undefined && args.hasModelOverride !== true
+  const groupModel = contactDefault ? deepSeekFlash.id : modelMap.has(model) ? model : 'doubao-seed-2.1-lite'
   let input
   try {
     input = chatInput({ model: groupModel, stream: true, max_completion_tokens: 2048,
       messages: messages.map(({ role, content }) => ({ role, content })) },
-      args.contactChat === true && args.instructionSkill === true)
+      { contactDefault, directAnswer: contact && args.instructionSkill === true })
   } catch {
     throw new GroupKnowledgeInferenceError('INVALID_REQUEST')
   }
@@ -344,7 +348,6 @@ export async function answerGroupKnowledge(args, env) {
   const key = { userId, requestId, step: 1 }
   // Only the private messaging binding can request contact-chat retries.
   // The original task lease also covers prompt construction and delivery.
-  const contact = args.contactChat === true
   const started = Date.now()
   const end = Math.min(started + (contact || groupModel === 'kimi-k3.1-pro' ? 75_000 : 40_000),
     Number.isSafeInteger(args.deadlineAt) ? args.deadlineAt : Infinity)
@@ -369,7 +372,7 @@ export async function answerGroupKnowledge(args, env) {
 
     // Both attempts are buffered text generation. Never replay a delivery,
     // a tool, or a call whose settlement might already be running.
-    let settling = false
+    let settling = false, uncertainAttempt = false
     const settle = actualUnits => {
       settling = true
       return ledger.settle({ ...key, actualUnits })
@@ -378,9 +381,14 @@ export async function answerGroupKnowledge(args, env) {
     for (let attempt = 1; ; attempt++) {
       const remaining = end - Date.now()
       if (remaining <= 0) throw new GroupKnowledgeInferenceError('HOSTED_AI_UPSTREAM_TIMEOUT')
-      const idleMs = contact && groupModel !== 'kimi-k3.1-pro' ? (attempt === 1 ? 30_000 : 40_000) : remaining
+      // Progress resets the idle timer, but must not exhaust the entire
+      // contact lease. Leave 15s for a retry and up to 5s for Retry-After.
+      const first = contact && attempt === 1
+      const attemptMs = first && remaining >= 40_000 ? Math.min(45_000, remaining - 20_000) : remaining
+      const idleMs = !contact || groupModel === 'kimi-k3.1-pro' ? attemptMs
+        : first ? (contactDefault ? 12_000 : 30_000) : 40_000
       const deadline = createHostedChatIdleDeadline(idleMs)
-      const signal = AbortSignal.any([AbortSignal.timeout(remaining), deadline.signal])
+      const signal = AbortSignal.any([AbortSignal.timeout(attemptMs), deadline.signal])
       let status, streamFailure, retryAfter, stage = 'connect'
       try {
         const response = await fetch(ARK_PLAN_BASE + '/chat/completions', {
@@ -413,14 +421,17 @@ export async function answerGroupKnowledge(args, env) {
           ['upstream-read', 'upstream-eof'].includes(streamFailure)
         const delay = Math.max(300 + Math.floor(Math.random() * 300), retryAfter == null ? 0 :
           /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now())
-        const retry = contact && attempt === 1 && transient && !settling && end - Date.now() - delay >= 15_000 && delay <= 5000
+        const retry = first && transient && !settling && end - Date.now() - delay >= 15_000 && delay <= 5000
         diagnostic(code, { attempt, stage, upstreamStatus: status, streamFailure, settling, retry })
         if (!retry) {
-          if (!settling && definitiveUpstreamRejection(status)) await settle(0)
+          // A rejection on the retry cannot disprove an earlier generation.
+          if (!settling && !uncertainAttempt && definitiveUpstreamRejection(status)) await settle(0)
           throw new GroupKnowledgeInferenceError(code)
         }
+        uncertainAttempt = !definitiveUpstreamRejection(status)
         deadline.dispose()
         await new Promise(resolve => setTimeout(resolve, delay))
+        if (end - Date.now() < 15_000) throw new GroupKnowledgeInferenceError(code)
         await allowAttempt()
       } finally {
         deadline.dispose()
@@ -495,8 +506,12 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
           return replayStatus(requestId, 'HOSTED_AI_STREAM_BUSY', 429)
         }
         stage = 'stream-route'
-        const objectId = env.HOSTED_CHAT_STREAMS.idFromName(JSON.stringify([user.id, requestId]))
-        return await env.HOSTED_CHAT_STREAMS.get(objectId).fetch(request)
+        const streams = env.HOSTED_CHAT_STREAMS
+        const account = streams.idFromName(JSON.stringify([user.id]))
+        // Overwrite even on GET. The client must never choose a fallback object.
+        const routed = new Request(request)
+        routed.headers.set(dedicatedHeader, streams.idFromName(JSON.stringify([user.id, requestId])).toString())
+        return await streams.get(account).fetch(routed)
       }
       if (action === 'cyclops') {
         stage = 'cyclops'
@@ -653,11 +668,81 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
 const handle = createHostedAiHandler()
 export default { fetch: handle }
 
-// The authenticated public router selects this object by account and request ID.
-// Only this object owns the Ark connection. Every HTTP response is a reader of
-// its normalized bytes, including the original POST response.
+// Overlapping replies for one authenticated account share wall-clock time.
+// Keep the original per-request address for oversized/busy streams and cold
+// resume lookups. Neither object writes model content to persistent storage.
+const dedicatedHeader = 'x-ework-internal-chat-object'
+const accountReplayBudget = 3 * replayWindowBytes
+const maxActiveChats = 2
+const maxCachedChats = 64
+const maxPooledInputBytes = 1024 * 1024
+const maxForwardedIds = 256
+
 export class HostedChatStream {
   constructor(ctx, env) {
+    this.ctx = ctx
+    this.env = env
+    this.chats = new Map()
+    this.forwarded = new Set()
+  }
+
+  async fetch(request) {
+    const id = request.headers.get('x-ework-request-id')
+    const dedicated = request.headers.get(dedicatedHeader)
+    const now = Date.now()
+    let active = 0, reserved = 0, opening = false
+    for (const [key, chat] of this.chats) {
+      if (chat.replay?.expiresAt <= now || chat.rejection?.expiresAt <= now) {
+        if (chat.replay) chat.discard(chat.replay)
+        else this.chats.delete(key)
+      } else if (chat.opening || (chat.replay && chat.replay.expiresAt === undefined)) {
+        // Reserve the full sliding window before admission, even before headers.
+        opening ||= chat.opening
+        active++
+        reserved += replayWindowBytes
+      } else {
+        reserved += chat.replay?.allocatedBytes ?? 0
+      }
+    }
+    const existing = this.chats.get(id)
+    if (existing) return existing.fetch(request)
+
+    const resume = request.method === 'GET'
+    // Chunked bodies may lack Content-Length. Avoid concurrent parsing even
+    // in that case. The original readJson limit still applies to every POST.
+    const length = Number(request.headers.get('content-length'))
+    if (dedicated && (resume || this.forwarded.has(id) || length > maxPooledInputBytes ||
+        opening || active >= maxActiveChats || reserved + replayWindowBytes > accountReplayBudget ||
+        this.chats.size >= maxCachedChats)) {
+      // A GET miss must still reach a dedicated stream after account eviction.
+      // Remember recent POSTs so a duplicate follows the same route after load drops.
+      if (!resume) {
+        this.forwarded.add(id)
+        if (this.forwarded.size > maxForwardedIds) this.forwarded.delete(this.forwarded.values().next().value)
+      }
+      const streams = this.env.HOSTED_CHAT_STREAMS
+      const forwarded = new Request(request)
+      forwarded.headers.delete(dedicatedHeader)
+      return streams.get(streams.idFromString(dedicated)).fetch(forwarded)
+    }
+    if (resume) return replayStatus(id, 'HOSTED_AI_STREAM_GONE', 410)
+
+    const chat = new ChatSession(this.ctx, this.env, () => {
+      if (this.chats.get(id) === chat) this.chats.delete(id)
+    })
+    this.chats.set(id, chat)
+    try {
+      return await chat.fetch(request)
+    } finally {
+      if (!chat.replay && !chat.rejection) chat.remove()
+    }
+  }
+}
+
+// One admission, provider connection, replay window and expiry per request ID.
+class ChatSession {
+  constructor(ctx, env, remove) {
+    this.remove = remove
     this.ctx = ctx
     this.env = env
   }
@@ -666,9 +751,7 @@ export class HostedChatStream {
     const id = request.headers.get('x-ework-request-id')
     const resume = request.method === 'GET'
     const offset = resume ? streamOffset(request) : 0
-    if (this.replay?.expiresAt <= Date.now()) this.discard(this.replay)
     if (this.replay) return this.replay.response(offset, resume)
-    if (this.rejection?.expiresAt <= Date.now()) this.rejection = undefined
     if (this.rejection) {
       if (offset !== 0) return replayStatus(id, 'HOSTED_AI_STREAM_OFFSET', 416)
       return new Response(this.rejection.body, { status: 504, headers: this.rejection.headers })
@@ -723,6 +806,9 @@ export class HostedChatStream {
 
   discard(replay) {
     replay.expire()
-    if (this.replay === replay) this.replay = undefined
+    if (this.replay === replay) {
+      this.replay = undefined
+      this.remove()
+    }
   }
 }

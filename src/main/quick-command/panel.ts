@@ -1,0 +1,287 @@
+import { app, BrowserWindow, globalShortcut, ipcMain, powerMonitor, screen, shell } from 'electron'
+import { createRequire } from 'node:module'
+import { monitorWindow } from '../computer/capture-stream'
+import type { InspectBrowser } from './target'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { createHash, randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+import type { ResearchVoiceController } from '../state/research-voice'
+import { isTrustedMainWindowEvent, registerTrustedMainWindowHandler } from '../ipc-trust'
+import type { Rpc } from '../scheduled/task-runner'
+import { CommandController } from './controller'
+import type { GameTarget } from './game'
+import { CommandExecution, type RefreshModels } from './execution'
+import html from './panel.html?raw'
+import closeHtml from './close.html?raw'
+import mark from '../../shared/command-mark.svg?raw'
+import { commandBounds, overCommand, rowHeight, closeSize, overlap } from './placement'
+
+export function registerCommandPanel(main: () => BrowserWindow | undefined, voice: ResearchVoiceController,
+  rpc: Rpc, owner: () => string | undefined, refreshModels: RefreshModels, driver: {warm():void; cool():void}) {
+  let active: { window: BrowserWindow; controller: CommandController; execution: CommandExecution; dispose(): void } | undefined
+  function close() { active?.dispose() }
+
+  let locked = false
+  let focusedGame:string|undefined
+  ipcMain.on('quick-command:game-focus',(event,id:unknown)=>{
+    const host=main()
+    if (host && isTrustedMainWindowEvent(event,host))
+      focusedGame=typeof id==='string' && /^[a-f0-9-]{36}$/.test(id) ? id : undefined
+  })
+  ipcMain.on('quick-command:game-rejected',(event,id:unknown)=>{
+    const host=main()
+    if (host && focusedGame && id===focusedGame && isTrustedMainWindowEvent(event,host))
+      active?.controller.gameRejected()
+  })
+  const bound = process.platform === 'darwin' && voice.bindCommandKey(down => {
+    if (locked) return
+    if (active) active.controller.key(down)
+    else if (down) show(true)
+  })
+  registerTrustedMainWindowHandler(ipcMain, 'quick-command:toggle', main, () => active ? close() : show(false))
+  function show(listen: boolean) {
+    const parent = main()
+    if (!parent || parent.isDestroyed() || parent.webContents.isDestroyed() || (!listen && !parent.isFocused())) return
+    const contents = parent.webContents
+    const host = parent
+    const openedFromClient = parent.isFocused()
+    driver.warm()
+    const placement = () => {
+      const host = parent.getBounds()
+      const display = screen.getDisplayNearestPoint({
+        x:host.x+Math.floor(host.width/2), y:host.y+Math.floor(host.height/2)
+      })
+      return commandBounds(display)
+    }
+    const {width,x,y} = placement()
+    const webPreferences = { preload:join(import.meta.dirname, '../preload/quick-command.cjs'),
+      sandbox:true, contextIsolation:true, nodeIntegration:false, webSecurity:true, spellcheck:false }
+    const window = new BrowserWindow({
+      width, height:rowHeight, x, y,
+      title:'Siren beta', frame:false, show:false, transparent:true, resizable:false,
+      minimizable:false, maximizable:false, fullscreenable:false, hasShadow:true, skipTaskbar:true, backgroundColor:'#00000000',
+      ...(process.platform === 'darwin' ? {type:'panel', enableLargerThanScreen:true, vibrancy:'menu', visualEffectState:'active', roundedCorners:true} : {}),
+      webPreferences
+    })
+    // Float over the native material without clipping the circle or taking keyboard focus.
+    const dismiss = new BrowserWindow({
+      parent:window, width:closeSize, height:closeSize, x:x-overlap, y:y-overlap, show:false,
+      frame:false, transparent:true, backgroundColor:'#00000000', hasShadow:false,
+      roundedCorners:false, enableLargerThanScreen:true, focusable:false, acceptFirstMouse:true, movable:false,
+      minimizable:false, maximizable:false, fullscreenable:false, resizable:false, skipTaskbar:true,
+      webPreferences
+    })
+    function alignDismiss() {
+      if (window.isDestroyed() || dismiss.isDestroyed()) return
+      const rect = window.getBounds()
+      dismiss.setPosition(rect.x - overlap, rect.y - overlap, false)
+    }
+    // Native window placement can be constrained to the old display while
+    // showing a panel, particularly when displays have different scale factors.
+    let reposition: ReturnType<typeof setTimeout> | undefined
+    let hoverCheck: ReturnType<typeof setTimeout> | undefined
+    function checkHover() {
+      clearTimeout(hoverCheck)
+      hoverCheck = undefined
+      if (window.isDestroyed() || dismiss.isDestroyed() || !window.isVisible()) return
+      const visible = dismiss.isVisible()
+      if (!overCommand(window.getBounds(), screen.getCursorScreenPoint(), visible)) {
+        if (visible) dismiss.hide()
+        return
+      }
+      if (!visible) {
+        alignDismiss()
+        dismiss.showInactive()
+      }
+      // The non-key child may consume mouse-leave events. Only monitor the
+      // pointer during a hover, including the small overhang above the capsule.
+      hoverCheck = setTimeout(checkHover, 100)
+    }
+    window.webContents.on('before-mouse-event', (_, input) => {
+      if (!hoverCheck && (input.type === 'mouseMove' || input.type === 'mouseEnter')) checkHover()
+    })
+    function place() {
+      if (active?.window !== window || parent?.isDestroyed() || window.isDestroyed()) return
+      const target = placement()
+      const current = window.getBounds()
+      if (current.x !== target.x || current.y !== target.y || current.width !== target.width)
+        window.setBounds({...target, height:current.height}, false)
+      alignDismiss()
+      checkHover()
+    }
+    function schedulePlacement() {
+      clearTimeout(reposition)
+      reposition = setTimeout(place, 100)
+    }
+    function follow(emitter: NodeJS.EventEmitter, ...events: string[]) {
+      for (const event of events) emitter.on(event, schedulePlacement)
+      return () => { for (const event of events) emitter.off(event, schedulePlacement) }
+    }
+    const unfollowHost = follow(parent,'move','resize','restore','enter-full-screen','leave-full-screen')
+    const unfollowDisplays = follow(screen,'display-added','display-removed','display-metrics-changed')
+    if (process.platform !== 'darwin') window.on('move', alignDismiss)
+    window.on('resize', alignDismiss)
+    for (const surface of [window, dismiss]) {
+      surface.setAlwaysOnTop(true, 'floating')
+      surface.setVisibleOnAllWorkspaces(true, {visibleOnFullScreen:true, skipTransformProcessType:true})
+      surface.webContents.setWindowOpenHandler(() => ({action:'deny'}))
+      surface.webContents.on('will-navigate', event => event.preventDefault())
+    }
+    const path = join(app.getPath('userData'), 'quick-commands', createHash('sha256').update(owner() || 'local').digest('hex'))
+    const inspect: InspectBrowser | undefined = process.platform !== 'darwin' ? undefined : async options => {
+      const native = join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(),'build'), 'native','computer-launch.node')
+      return createRequire(import.meta.url)(native).browserTarget(options)
+    }
+    const execution = new CommandExecution(rpc, path, refreshModels, async ({url,bundle},signal) => {
+      signal.throwIfAborted()
+      if (bundle) await promisify(execFile)('/usr/bin/open', ['-b', bundle, url], {signal, timeout:5000})
+      else await shell.openExternal(url)
+    }, inspect, async (app,signal,address) => {
+      const id = randomUUID()
+      const wait = AbortSignal.any([signal, AbortSignal.timeout(5000)])
+      wait.throwIfAborted()
+      const ack = 'quick-command:navigated'
+      await new Promise<void>((resolve,reject)=>{
+        const cleanup = () => {
+          ipcMain.off(ack, received)
+          wait.removeEventListener('abort', abort)
+        }
+        function received(event: Electron.IpcMainEvent, request: unknown, ok: unknown) {
+          if (request !== id || !isTrustedMainWindowEvent(event, host)) return
+          cleanup()
+          if (ok === true) resolve()
+          else if (typeof app === 'object' && app.kind === 'project') reject(Error('未能打开唯一匹配的项目，请在最近项目中核对名称'))
+          else reject(Error(typeof app === 'string' ? '客户端页面未打开，请检查当前工作区' : '当前页面无法完成此操作，请检查工作区'))
+        }
+        function abort() {
+          cleanup()
+          if (!contents.isDestroyed()) contents.send('quick-command:cancel-navigation',id)
+          reject(Error('未确认页面已打开，请检查客户端'))
+        }
+        ipcMain.on(ack, received)
+        wait.addEventListener('abort', abort, {once:true})
+        try { contents.send('quick-command:navigate',id,app,address) }
+        catch { abort() }
+      })
+      if (!signal.aborted && !host.isDestroyed()) host.show()
+    // A panel opened from Odyssey keeps its explicit client context across
+    // focus changes. Global shortcuts still follow the foreground application.
+    }, monitorWindow, () => !host.isDestroyed() && (host.isFocused() ||
+      openedFromClient && !window.isDestroyed() && (!listen || window.isFocused())))
+    let metering = false, speaking = false
+    function bindGame():GameTarget|undefined {
+      if (locked || contents.isDestroyed() || host.isDestroyed()) return
+      if (host.isFocused() && focusedGame) {
+        const id=focusedGame
+        const current=()=>!locked && focusedGame===id && !contents.isDestroyed() && !host.isDestroyed() && host.isFocused()
+        return {title:'独眼巨人',current,send(action){
+          if (!current()) return false
+          contents.send('quick-command:game',id,action)
+          return true
+        },close(){}}
+      }
+      if (process.platform!=='darwin') return
+      const native = join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(),'build'), 'native','computer-launch.node')
+      try {
+        const {gameInput}=createRequire(import.meta.url)(native)
+        if (!gameInput?.({op:'bind'})) return
+        return {title:'WASD',current:()=>!locked && gameInput({op:'current'}),
+          send(action){
+            if (action.kind==='release') return gameInput({op:'up'})
+            return action.kind==='keys' && gameInput({op:'keys',codes:action.keys.join(','),ms:action.ms})
+          },
+          close(){gameInput({op:'close'})}}
+      } catch { return }
+    }
+    const controller = new CommandController(voice, execution, state => {
+      if (state.partial && !speaking && !state.running) driver.warm()
+      speaking = !!state.partial
+      // The sidebar receives only the capture phase and normalized volume.
+      if (active?.window === window && !contents.isDestroyed() && (state.speech || metering)) {
+        contents.send('quick-command:meter', state.speech, state.level)
+        metering = !!state.speech
+      }
+      if (!window.isDestroyed()) window.webContents.send('quick-command:state', state)
+    },bindGame)
+    const chord = 'Control+Alt+Space'
+    let fallback = false
+    function navigation(_: unknown, _url: string, inPlace: boolean, top: boolean) {
+      if (top && !inPlace) { focusedGame=undefined; dispose() }
+    }
+    function dispose() {
+      if (active?.window !== window) return
+      active = undefined
+      clearTimeout(reposition)
+      clearTimeout(hoverCheck)
+      unfollowHost()
+      unfollowDisplays()
+      controller.dispose()
+      driver.cool()
+      if (fallback) globalShortcut.unregister(chord)
+      contents.off('did-start-navigation', navigation)
+      contents.off('render-process-gone', dispose)
+      parent?.off('closed', dispose)
+      if (!contents.isDestroyed()) {
+        if (metering) contents.send('quick-command:meter', undefined, 0)
+        contents.send('quick-command:shown', false)
+      }
+      if (!dismiss.isDestroyed()) dismiss.destroy()
+      if (!window.isDestroyed()) window.destroy()
+    }
+    active = { window, execution, controller, dispose }
+    parent.once('closed', dispose)
+    contents.on('did-start-navigation', navigation)
+    contents.once('render-process-gone', dispose)
+    dismiss.once('closed', dispose)
+    dismiss.webContents.once('render-process-gone', dispose)
+    window.once('closed', dispose)
+    window.webContents.once('render-process-gone', dispose)
+    const dataUrl = (markup:string) => 'data:text/html;charset=utf-8,' + encodeURIComponent(markup)
+    void Promise.all([
+      window.loadURL(dataUrl(html.replace('<!--mark-->',mark))),
+      dismiss.loadURL(dataUrl(closeHtml))
+    ]).then(() => {
+      if (active?.window !== window) return
+      if (!bound && process.platform !== 'darwin') {
+        try { fallback = globalShortcut.register(chord, () => controller.microphone()) } catch { /* button remains available */ }
+      }
+      window.webContents.send('quick-command:shortcut', bound ? 'Fn + 空格' :
+        fallback ? 'Ctrl + Alt + 空格' : '', voice.commandCloudAvailable)
+      contents.send('quick-command:shown', true)
+      place()
+      if (listen) {
+        window.showInactive()
+        controller.microphone()
+      } else {
+        window.show()
+        window.focus()
+      }
+      window.webContents.send('quick-command:activate')
+      place()
+      schedulePlacement()
+      void execution.prepare()
+    }).catch(dispose)
+  }
+  ipcMain.on('quick-command:action', (event, action, value) => {
+    if (!active || !isTrustedMainWindowEvent(event, active.window)) return
+    const controller = active.controller
+    if (action === 'expand') active.window.setSize(active.window.getBounds().width, value === true ? rowHeight + 98 : rowHeight)
+    if (action === 'close') close()
+    if (action === 'mic') controller.microphone()
+    if (action === 'stop') controller.stop()
+    if (action === 'submit' && typeof value === 'string') controller.submit(value)
+  })
+  app.once('before-quit', () => {
+    locked = true
+    if (bound) voice.bindCommandKey()
+    close()
+  })
+  powerMonitor.on('lock-screen', () => { locked = true; close() })
+  powerMonitor.on('unlock-screen', () => { locked = false })
+  powerMonitor.on('suspend', close)
+  return { close, runTool(id: string, signal: AbortSignal, input: unknown, run: (signal: AbortSignal, input: unknown) => Promise<unknown>) {
+    if (!active) throw Error('Siren beta 已关闭')
+    return active.execution.runTool(id, signal, input, run)
+  }}
+}

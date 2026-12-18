@@ -13,7 +13,7 @@
 static std::mutex gate;
 static std::condition_variable changed;
 static uint64_t generation = 0;
-static uint64_t frameTimeMs = 0;
+static uint64_t frameTimeMs = 0, completeFrames = 0;
 static pid_t targetPid = 0;
 static CGWindowID targetWindow = 0;
 static bool running = false, stoppedBySystem = false;
@@ -30,16 +30,29 @@ static std::string message(NSError *error, const char *fallback) {
 
 @interface EWorkCaptureOutput : NSObject <SCStreamOutput, SCStreamDelegate, SCContentSharingPickerObserver>
 @property(nonatomic) uint64_t ownerGeneration;
+@property(nonatomic) BOOL timingOnly;
 @end
 @implementation EWorkCaptureOutput
 - (void)stream:(SCStream *)sender didOutputSampleBuffer:(CMSampleBufferRef)sample ofType:(SCStreamOutputType)type {
   if (type != SCStreamOutputTypeScreen || !CMSampleBufferIsValid(sample)) return;
   CVPixelBufferRef pixels = CMSampleBufferGetImageBuffer(sample);
   if (!pixels) return;
-  NSDictionary *attachments = (__bridge NSDictionary *)CMGetAttachment(sample, (__bridge CFStringRef)SCStreamFrameInfoStatus, nullptr);
-  if ([attachments isKindOfClass:NSNumber.class] && [((NSNumber *)attachments) integerValue] != SCFrameStatusComplete) return;
-  uint64_t capturedAt = (uint64_t)([[NSDate date] timeIntervalSince1970] * 1000);
   @autoreleasepool {
+    NSArray *attachments = (__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(sample, false);
+    NSNumber *status = attachments.firstObject[SCStreamFrameInfoStatus];
+    if (status && status.integerValue != SCFrameStatusComplete) return;
+    uint64_t capturedAt = (uint64_t)([[NSDate date] timeIntervalSince1970] * 1000);
+    // Navigation only needs the cadence of completed frames. Do not encode,
+    // copy, retain or send any of this stream's pixels to the renderer/model.
+    if (self.timingOnly) {
+      if (!status) return;
+      std::lock_guard<std::mutex> hold(gate);
+      if (running && stream == sender && generation == self.ownerGeneration) {
+        frameTimeMs = capturedAt;
+        ++completeFrames;
+      }
+      return;
+    }
     CIImage *image = [CIImage imageWithCVPixelBuffer:pixels];
     static CIContext *context = [CIContext contextWithOptions:@{kCIContextUseSoftwareRenderer: @NO}];
     static CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
@@ -81,7 +94,7 @@ static std::string message(NSError *error, const char *fallback) {
 - (void)contentSharingPickerStartDidFailWithError:(NSError *)error { (void)error; }
 @end
 
-enum class Command { Start, Stop };
+enum class Command { Start, Stop, Watch };
 struct Job {
   napi_async_work work;
   napi_deferred deferred;
@@ -91,7 +104,7 @@ struct Job {
   NSData *jpeg;
   size_t width = 0, height = 0;
   CGRect bounds = CGRectZero;
-  uint64_t freshAfterMs = 0;
+  uint64_t freshAfterMs = 0, requestedGeneration = 0;
   std::string error;
 };
 
@@ -173,11 +186,14 @@ static void execute(napi_env env, void *raw) {
       if (@available(macOS 14.0, *)) dispatch_sync(dispatch_get_main_queue(), ^{ [SCContentSharingPicker sharedPicker].active = NO; });
       return;
     }
+    const bool watch = job->command == Command::Watch;
+    if (watch && !CGPreflightScreenCaptureAccess()) { job->error = "屏幕录制不可用"; return; }
     CGRect actualBounds = CGRectZero;
     if (!currentWindowBounds(job->pid, job->window, &actualBounds)) { job->error = "目标窗口已关闭或不在屏幕上"; return; }
     {
       std::unique_lock<std::mutex> hold(gate);
       if (stoppedBySystem) { job->error = "系统已停止共享，桌面控制已中止"; return; }
+      if (watch && (generation != job->requestedGeneration || stream)) { job->error = "共享会话已变化"; return; }
       if (running && targetPid == job->pid && targetWindow == job->window && latestFrame && sameBounds(actualBounds, windowBounds)) {
         if (job->freshAfterMs && frameTimeMs < job->freshAfterMs) {
           changed.wait_for(hold, std::chrono::milliseconds(550), [&] { return !running || frameTimeMs >= job->freshAfterMs; });
@@ -190,11 +206,18 @@ static void execute(napi_env env, void *raw) {
     if (!window) return;
     SCContentFilter *filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:window];
     SCStreamConfiguration *config = configuration(window);
+    if (watch) {
+      config.width = 128;
+      config.height = 72;
+      config.minimumFrameInterval = CMTimeMake(1, 12);
+    }
     SCStream *existing = nil; id delegate = nil; uint64_t owner;
     {
       std::lock_guard<std::mutex> hold(gate);
       if (stoppedBySystem) { job->error = "系统已停止共享，桌面控制已中止"; return; }
+      if (watch && (generation != job->requestedGeneration || stream)) { job->error = "共享会话已变化"; return; }
       existing = stream; delegate = outputDelegate;
+      completeFrames = frameTimeMs = 0;
       owner = ++generation;
       latestFrame = nil; running = false; targetPid = job->pid; targetWindow = job->window; windowBounds = actualBounds;
       changed.notify_all();
@@ -227,6 +250,7 @@ static void execute(napi_env env, void *raw) {
     { std::lock_guard<std::mutex> hold(gate); if (stoppedBySystem) { job->error = "系统已停止共享"; return; } }
     EWorkCaptureOutput *fresh = [EWorkCaptureOutput new];
     fresh.ownerGeneration = owner;
+    fresh.timingOnly = watch;
     SCStream *created = [[SCStream alloc] initWithFilter:filter configuration:config delegate:fresh];
     NSError *addError = nil;
     if (![created addStreamOutput:fresh type:SCStreamOutputTypeScreen sampleHandlerQueue:frameQueue error:&addError]) {
@@ -257,6 +281,7 @@ static void execute(napi_env env, void *raw) {
       { std::lock_guard<std::mutex> hold(gate); running = false; latestFrame = nil; if (stream == created) { stream = nil; outputDelegate = nil; } changed.notify_all(); }
       closeStream(created, fresh); return;
     }
+    if (watch) return;
     std::unique_lock<std::mutex> hold(gate);
     changed.wait_for(hold, std::chrono::seconds(3), [&] { return !running || latestFrame != nil; });
     if (!running || !latestFrame) { job->error = stoppedBySystem ? "系统已停止共享" : "共享画面尚未到达"; return; }
@@ -293,7 +318,11 @@ static void complete(napi_env env, napi_status status, void *raw) {
 static napi_value schedule(napi_env env, napi_callback_info info, Command command) {
   size_t argc = 3; napi_value args[3]; napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
   Job *job = new Job{}; job->command = command;
-  if (command == Command::Start) {
+  if (command == Command::Watch) {
+    std::lock_guard<std::mutex> hold(gate);
+    job->requestedGeneration = generation;
+  }
+  if (command != Command::Stop) {
     double pid = NAN, window = NAN;
     if (argc > 0) napi_get_value_double(env, args[0], &pid);
     if (argc > 1) napi_get_value_double(env, args[1], &window);
@@ -310,20 +339,25 @@ static napi_value schedule(napi_env env, napi_callback_info info, Command comman
   napi_queue_async_work(env, job->work); return promise;
 }
 static napi_value start(napi_env env, napi_callback_info info) { return schedule(env, info, Command::Start); }
+static napi_value watch(napi_env env, napi_callback_info info) { return schedule(env, info, Command::Watch); }
 static napi_value stop(napi_env env, napi_callback_info info) { return schedule(env, info, Command::Stop); }
 static napi_value state(napi_env env, napi_callback_info) {
   std::lock_guard<std::mutex> hold(gate);
   napi_value result, active, stopped; napi_create_object(env, &result);
   napi_get_boolean(env, running, &active); napi_get_boolean(env, stoppedBySystem, &stopped);
   napi_set_named_property(env, result, "active", active); napi_set_named_property(env, result, "stoppedBySystem", stopped);
+  napi_value at, count;
+  napi_create_double(env, frameTimeMs, &at); napi_create_double(env, completeFrames, &count);
+  napi_set_named_property(env, result, "frameTimeMs", at); napi_set_named_property(env, result, "completeFrames", count);
   return result;
 }
 static napi_value init(napi_env env, napi_value exports) {
   napi_property_descriptor props[] = {
+    {"watch", nullptr, watch, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"start", nullptr, start, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"stop", nullptr, stop, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"state", nullptr, state, nullptr, nullptr, nullptr, napi_default, nullptr}
   };
-  napi_define_properties(env, exports, 3, props); return exports;
+  napi_define_properties(env, exports, sizeof(props) / sizeof(props[0]), props); return exports;
 }
 NAPI_MODULE(NODE_GYP_MODULE_NAME, init)

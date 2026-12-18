@@ -13,14 +13,14 @@ import {registerTrustedMainWindowHandler,type TrustedWindow} from '../ipc-trust'
 import { messagingCapabilityHandlers, type MessagingCapabilityScope } from '../messaging/capabilities'
 const validId=(v:any)=>typeof v==='string'&&v.length>0&&v.length<=256
 import type {SpreadsheetService} from '../spreadsheet/service'
-const modes=['conversation','research','notes','spreadsheet','presentation','knowledge','image','browser','trajectory','messaging']
+const modes=['conversation','research','notes','spreadsheet','presentation','knowledge','image','browser','trajectory','messaging','scheduled','integrations']
 const residentIdPattern=/^session-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 const messagingIdPattern=/^(direct|group):[\w-]{1,128}$/u
 const capabilitySchema=createClientCapabilityRegistry({})
 const athenaNamespaces: Record<string, string>={note:'notes.',spreadsheet:'spreadsheet.',presentation:'presentation.',research:'canvas.',knowledge:'knowledge.'}
 type Binding={sessionId:string;documentSessionId:string;mode:ClientCapabilityContext['mode'];owner:string;generation:string;expires:number;controller:AbortController;windowIdentity:unknown;messaging?:MessagingCapabilityScope}
 type CapabilityHandlers=NonNullable<Parameters<typeof createClientCapabilityHost>[0]['handlers']>
-type Options={history?(query:string,sessionId:string,documentSessionId:string,scope:'project'|'visible',limit:number,signal?:AbortSignal):Promise<unknown>;presentation?:ReturnType<typeof import('../presentation/service').installPresentation>;spreadsheet?:SpreadsheetService;sharedKnowledge?(current:()=>boolean,sessionId:string):CapabilityHandlers;knowledge?(current:()=>boolean,sessionId:string):NonNullable<Parameters<typeof createClientCapabilityHost>[0]['handlers']>;messaging?(conversationId:string):MessagingCapabilityScope|undefined;conversationComponents?:ConversationComponentCapabilityAdapter;notes?():NoteDocumentAdapter|undefined;owner():string;canRead(id:string):boolean;canWrite?(id:string):boolean;windowIdentity?():unknown;scheduled(id:string):boolean;send(value:any):void;canvasAvailable(id:string):boolean;canvas(id:string,method:string,args:any,signal?:AbortSignal):Promise<any>;window(action:string,args:any):Promise<any>;now?():number}
+type Options={management?(instruction:string,current:()=>boolean):CapabilityHandlers;history?(query:string,sessionId:string,documentSessionId:string,scope:'project'|'visible',limit:number,signal?:AbortSignal):Promise<unknown>;presentation?:ReturnType<typeof import('../presentation/service').installPresentation>;spreadsheet?:SpreadsheetService;sharedKnowledge?(current:()=>boolean,sessionId:string):CapabilityHandlers;knowledge?(current:()=>boolean,sessionId:string):NonNullable<Parameters<typeof createClientCapabilityHost>[0]['handlers']>;messaging?(conversationId:string):MessagingCapabilityScope|undefined;conversationComponents?:ConversationComponentCapabilityAdapter;notes?():NoteDocumentAdapter|undefined;owner():string;canRead(id:string):boolean;canWrite?(id:string):boolean;windowIdentity?():unknown;scheduled(id:string):boolean;send(value:any):void;canvasAvailable(id:string):boolean;canvas(id:string,method:string,args:any,signal?:AbortSignal):Promise<any>;window(action:string,args:any):Promise<any>;now?():number}
 /** A fresh visible-header binding is distinct from the long-lived canvas data
  * binding. A background task or child can never borrow a visible parent lease. */
 export class ClientCapabilityService{
@@ -141,6 +141,7 @@ export class ClientCapabilityService{
   }
   if(input.method==='receipt')return this.recoverReceipt(input,signal)
   const binding=this.current(input.sessionId);if(!binding)throw Error(NO_VISIBLE_CLIENT)
+  if((binding.mode==='scheduled'||binding.mode==='integrations')&&(!input.authorityId||input.expectedMode!==binding.mode))throw Error('当前操作没有绑定到此应用的对话。')
   if(binding.mode==='messaging'&&(!input.authorityId||input.expectedMode!=='messaging'))throw Error('只有右侧 AI 对话的当前聊天请求可以使用此上下文。')
   const key=JSON.stringify([binding.owner,binding.sessionId,input.turnId])
   let turn=this.turns.get(key)
@@ -208,7 +209,8 @@ export class ClientCapabilityService{
     } : {}
     const {acceptAthenaImageDocument,...presentationHandlers}=binding.mode==='presentation'
       ?this.options.presentation?.handlers(sheetKey,leaseCurrent,instruction,input.sourceInstructionDigest)??{}:{}
-    const host=createClientCapabilityHost({current,handlers:binding.messaging?messagingCapabilityHandlers(binding.messaging,()=>!!current(),instruction):{...searchHistory,...sheet?.handlers,...presentationHandlers,...notes?.handlers,...this.options.sharedKnowledge?.(()=>!!current(),binding.sessionId),...(binding.mode==='knowledge'?this.options.knowledge?.(()=>!!current(),binding.sessionId):undefined),...conversationIdentity&&conversationComponents?{
+    const host=createClientCapabilityHost({current,handlers:binding.mode==='scheduled'||binding.mode==='integrations'?
+     this.options.management?.(instruction,()=>!!current())??{}:binding.messaging?messagingCapabilityHandlers(binding.messaging,()=>!!current(),instruction):{...searchHistory,...sheet?.handlers,...presentationHandlers,...notes?.handlers,...this.options.sharedKnowledge?.(()=>!!current(),binding.sessionId),...(binding.mode==='knowledge'?this.options.knowledge?.(()=>!!current(),binding.sessionId):undefined),...conversationIdentity&&conversationComponents?{
      createConversationComponent:async(args,_context,signal,requestId)=>{
       if(!signal||!requestId||!conversationIdentity.current())throw Error('当前对话组件操作身份已失效。')
       signal.throwIfAborted();return conversationComponents.create(args,conversationIdentity,signal,requestId)
@@ -253,7 +255,7 @@ export class ClientCapabilityService{
      ?(turn.sheet?.guidance??'')+'表格能力只作用于当前工作簿。使用 spreadsheet.inspect 获取版本、工作表和目标范围，用户明确要求修改时才调用 spreadsheet.apply。依据已保存回执确认结果。'
      :'切换视图后重新读取目录；只有available:true的能力可执行。笔记能力使用当下可见编辑器捕获的文档与选区，较新输入或其它请求占用时拒绝旧操作。'
    const capabilities=turn.host.registry.catalog(turn.context)
-   return{mode:binding.mode,capabilities:binding.messaging?capabilities.filter(item=>item.id.startsWith('messaging.')):capabilities,guidance,...turn.sheet&&{referenceScope:turn.sheet.referenceScope}}
+   return{mode:binding.mode,capabilities:binding.mode==='scheduled'||binding.mode==='integrations'?capabilities.filter(item=>item.id.startsWith(binding.mode+'.')):binding.messaging?capabilities.filter(item=>item.id.startsWith('messaging.')):capabilities,guidance,...turn.sheet&&{referenceScope:turn.sheet.referenceScope}}
   }
   if(!turn||turn.catalogRequired||turn.generation!==binding.generation)throw Error('请先重新读取当前客户端能力目录。')
   const call=input.call

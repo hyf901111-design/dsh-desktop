@@ -144,6 +144,9 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
     recent = next
     listeners.forEach(listener => listener())
   }
+  const quickRow = (item: MessagingConversation | typeof receptionKey) => item === receptionKey
+    ? { key: receptionKey, sessionId: receptionKey, title: '智能体接待', unread: recent?.sections.unread ?? 0 }
+    : { key: item.id, sessionId: item.id, title: item.title, unread: item.unread }
   const attachSidebar = () => {
     const scroll = doc.querySelector<HTMLElement>('[data-dsh-sidebar-root] [data-srb-navigation-scroll]')
     if (scroll && sidebar.parentElement !== scroll) scroll.prepend(sidebar)
@@ -151,19 +154,16 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
     if (next !== rail) {
       disposeQuickSwitcher?.()
       rail = next
-      disposeQuickSwitcher = rail ? mountSidebarSessionSwitcher(rail, {
+      disposeQuickSwitcher = next ? mountSidebarSessionSwitcher(next, {
         recentRows: () => {
           if (!recent) return []
-          const { reception, rows, unread } = recent.sections
-          const row = (item: MessagingConversation) => ({ key: item.id, sessionId: item.id, title: item.title, unread: item.unread })
+          const { reception, rows } = recent.sections
           if (!reception.length) quickReception = false
           if (quickReception) return [
             { key: receptionBackKey, sessionId: receptionBackKey, title: '返回最近会话', unread: 0 },
-            ...reception.map(row)
+            ...reception.map(quickRow)
           ]
-          return rows.map(item => item === receptionKey
-            ? { key: receptionKey, sessionId: receptionKey, title: '智能体接待', unread }
-            : row(item))
+          return rows.map(quickRow)
         },
         navigate(item) {
           if (item.key !== receptionKey && item.key !== receptionBackKey) return false
