@@ -289,7 +289,11 @@ export function galley(){
    })
    return ink.mesh()
  }
- canvas.add(stitch(wordmark,(i,j)=>fabric((i-34)*.025,.816-j*.035,.022)))
+ const logoScale=.68
+ canvas.add(stitch(wordmark,(i,j)=>fabric(
+   (i-wordmark[0].length/2)*.025*logoScale,
+   .5+(wordmark.length/2-j)*.035*logoScale,.022
+ )))
  for(const [,pattern] of crests){
    const mark=stitch(pattern,(i,j)=>[-.54+i*.024,3.113-j*.026,.075])
    marks.push(mark);yard.add(mark)
