@@ -29,6 +29,7 @@ export function mountFloatingSurfaces(doc: Document) {
 .JObwrW_panel[data-odyssey-floating-surface]{right:auto!important;bottom:auto!important;overflow:auto}
 [role=tooltip][data-odyssey-floating-surface]{right:auto!important;bottom:auto!important;pointer-events:none;border:0!important;outline:none!important}
 [data-odyssey-floating-tooltip]{width:max-content;max-width:calc(100vw - 24px);padding:5px 8px;border:0;border-radius:6px;background:var(--odyssey-menu,#fff);color:var(--odyssey-text,#292b2f);font:400 12px/18px var(--odyssey-font-ui,sans-serif);white-space:pre-line;overflow-wrap:anywhere;box-shadow:0 4px 12px #0002;transform:none!important}
+[data-odyssey-floating-tooltip][data-command-tooltip]{background:rgb(from var(--odyssey-menu,#fff) r g b / 1)}
 [data-odyssey-floating-tooltip][data-command-tooltip]::first-line{font-weight:600}
 ${customTriggers.split(',').map(s => s + '[data-odyssey-floating-anchor]::after').join(',')}{content:none!important}
 `

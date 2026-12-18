@@ -127,8 +127,19 @@ it('shows one Siren beta hint on hover or keyboard focus in both rail layouts',a
   for(const collapsed of [true,false]){
    await page.evaluate(value=>window.railFixture.setCollapsed(value),collapsed)
    await page.locator('.hHd-Xa_collapsed').waitFor({state:collapsed?'attached':'detached'})
+   await page.evaluate(dark=>{
+    document.body.style.setProperty('--odyssey-menu',dark?'rgba(43,43,43,.68)':'rgba(255,255,255,.78)')
+    document.body.style.setProperty('--odyssey-text',dark?'#eee':'#292b2f')
+   },collapsed)
    await button.hover()
    await tip.waitFor()
+   const fill=await tip.evaluate(el=>{
+    const ctx=document.createElement('canvas').getContext('2d')
+    ctx.fillStyle=getComputedStyle(el).backgroundColor
+    ctx.fillRect(0,0,1,1)
+    return Array.from(ctx.getImageData(0,0,1,1).data)
+   })
+   expect(fill).toEqual(collapsed?[43,43,43,255]:[255,255,255,255])
    expect(await tip.textContent()).toBe('Siren beta\n用语音或文字控制奥德赛')
    const box=await tip.boundingBox(), anchor=await button.boundingBox()
    expect(box.x).toBeGreaterThanOrEqual(12)
