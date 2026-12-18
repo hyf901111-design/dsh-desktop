@@ -201,6 +201,7 @@ export function SidebarRecentSessions({ page, english, directory }: { page: Rese
     const offLabels = (window as any).__eworkSkillPresentationV1?.subscribe(refresh)
     document.addEventListener('sherlock:sidebar-filter', refresh)
     document.addEventListener('sherlock:resident-chat-change', refresh)
+    document.addEventListener('sherlock:workspace-surface-change', refresh)
     window.addEventListener('sherlock-sidebar-skin', refresh)
     window.addEventListener('sherlock:research-session-engaged', refresh)
     refresh()
@@ -208,6 +209,7 @@ export function SidebarRecentSessions({ page, english, directory }: { page: Rese
       off(); offActivity(); offLabels?.()
       document.removeEventListener('sherlock:sidebar-filter', refresh)
       document.removeEventListener('sherlock:resident-chat-change', refresh)
+      document.removeEventListener('sherlock:workspace-surface-change', refresh)
       window.removeEventListener('sherlock-sidebar-skin', refresh)
       window.removeEventListener('sherlock:research-session-engaged', refresh)
     }
@@ -217,10 +219,13 @@ export function SidebarRecentSessions({ page, english, directory }: { page: Rese
   // These apps have no document of their own. A blank right pane must not
   // select the background document in either version of the session list.
   const mode = app === 'plugin' ? 'integrations' : app === 'scheduled' ? 'scheduled' : undefined
-  const { eworkResidentChatMode, eworkResidentChatSession, eworkActiveConversationMode } = document.body.dataset
-  const activeConversation = app === 'knowledge' && eworkResidentChatMode === 'knowledge'
-    ? eworkActiveConversationMode === 'knowledge' ? eworkResidentChatSession ?? page.current() : null
-    : mode ? (mode === eworkResidentChatMode ? eworkResidentChatSession ?? null : null) : undefined
+  const { eworkResidentChatMode, eworkResidentChatSession, eworkActiveConversationMode,
+    workspaceSurface, workspaceWelcomeSession } = document.body.dataset
+  let activeConversation: string | null | undefined
+  if (workspaceSurface === 'app-welcome' && app && !workspaceWelcomeSession) activeConversation = null
+  else if (app === 'knowledge' && eworkResidentChatMode === 'knowledge')
+    activeConversation = eworkActiveConversationMode === 'knowledge' ? eworkResidentChatSession ?? page.current() : null
+  else if (mode) activeConversation = mode === eworkResidentChatMode ? eworkResidentChatSession ?? null : null
   const current = activeConversation === undefined ? page.current() : activeConversation
   // The native directory and this slot run in the same renderer. Keep the
   // native workspace tree and its actions; only narrow its session membership.

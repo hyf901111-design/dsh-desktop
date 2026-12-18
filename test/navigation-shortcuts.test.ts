@@ -671,6 +671,7 @@ it('opens a fresh app home from the current document toolbar without inheriting 
       expect(open).toHaveBeenLastCalledWith(app, expect.anything(), 'side')
       expect(doc.body.dataset.workspaceWelcomeApp).toBe(app)
       expect(doc.body.dataset.workspaceWelcomeSession).toBeUndefined()
+      expect(doc.querySelector('[data-workspace-session-title]')).toBeNull()
       expect(doc.querySelector('.wSkVaW_crumbCurrent')?.textContent).toBe('保留原稿')
       tab.dataset.conversationViewId = 'chat'
       welcome.reset()

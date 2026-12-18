@@ -411,8 +411,10 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
       !document.documentElement.hasAttribute(workspaceModeNavigationAttribute)
     if (!header || withoutWelcomeSession) {
       controls.remove()
-      if (withoutWelcomeSession && expanded) expand(false)
-      syncSurfaceTitle(document.body.dataset.workspaceSurface, header)
+      if (withoutWelcomeSession) {
+        if (expanded) expand(false)
+        surfaceTitle.remove()
+      } else syncSurfaceTitle(document.body.dataset.workspaceSurface, header)
       return
     }
     if (onHome && homeTopbar.parentElement !== header) header.append(homeTopbar)

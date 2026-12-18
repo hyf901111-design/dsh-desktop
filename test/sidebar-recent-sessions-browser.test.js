@@ -274,6 +274,18 @@ it('shares native folders while filtering rows and remembering the view separate
     await select('browser')
     await folders('工作区一')
     await matching.waitFor()
+    await select('presentation')
+    const slide = page.locator('[data-recent-key="session:newest"]')
+    await expect.poll(() => slide.getAttribute('aria-current')).toBe('true')
+    const showWelcome = visible => page.evaluate(visible => {
+      if (visible) document.body.dataset.workspaceSurface = 'app-welcome'
+      else delete document.body.dataset.workspaceSurface
+      document.dispatchEvent(new Event('sherlock:workspace-surface-change'))
+    }, visible)
+    await showWelcome(true)
+    await expect.poll(() => slide.getAttribute('aria-current')).toBeNull()
+    await showWelcome(false)
+    await expect.poll(() => slide.getAttribute('aria-current')).toBe('true')
     await select('knowledge')
     await expect.poll(keys).toEqual(['session:product'])
     const knowledgeRow = page.locator('[data-recent-key="session:product"]')
