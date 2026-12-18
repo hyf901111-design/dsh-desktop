@@ -43,7 +43,7 @@ window.addEventListener('DOMContentLoaded', () => {
     $('mic').classList.toggle('active', !!state.speech)
     const recognition = state.recognition === 'cloud' ? ' · 豆包 Seed ASR 已返回 ' + state.cloudResults + ' 次结果'
       : state.recognition === 'waiting' ? ' · 等待豆包识别结果' : state.recognition === 'fallback' ? ' · 本次使用本机识别' : ''
-    $('mic').title = state.speech ? '停止监听' + recognition :
+    $('mic').title = state.speech ? '停止监听' + recognition + (state.streaming ? ' · 豆包 Seed ASR 流式识别中' : '') :
       (shortcut ? '连续语音控制 · '+shortcut : '快捷键被占用，点击说话') + (cloud ? ' · 登录后使用豆包 Seed ASR 识别指令' : '')
     $('status').textContent = message
     $('status').classList.toggle('busy', !!state.running)
@@ -99,7 +99,7 @@ window.addEventListener('DOMContentLoaded', () => {
       input.value = state.partial
       input.scrollLeft = input.scrollWidth
     }
-    if (state.recognition === previous.recognition && state.cloudResults === previous.cloudResults && !!state.partial === !!previous.partial && state.speechHint === previous.speechHint && state.message === previous.message && state.speech === previous.speech && state.running === previous.running) return
+    if (state.streaming === previous.streaming && state.recognition === previous.recognition && state.cloudResults === previous.cloudResults && !!state.partial === !!previous.partial && state.speechHint === previous.speechHint && state.message === previous.message && state.speech === previous.speech && state.running === previous.running) return
     expand(false)
     render()
   })

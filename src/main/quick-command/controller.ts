@@ -14,6 +14,7 @@ export type CommandView = {
   speechHint?: string
   recognition?: 'waiting' | 'cloud' | 'fallback' | 'local'
   cloudResults?: number
+  streaming?: boolean
   level: number
   running: boolean
   message: string
@@ -60,7 +61,8 @@ export class CommandController {
     if (this.disposed) return
     if (this.capture) return this.endListening()
     const request = this.capture = {sessionId:this.sessionId, requestId:randomUUID()}
-    const result = this.voice.startCommand(request, (event, transcribe) => this.receive(request, event, transcribe))
+    const result = this.voice.startCommand(request, (event, transcribe) => this.receive(request, event, transcribe),
+      text => !this.game.active && !this.game.recognizes(text) && this.intent.canStream(text))
     if (result.ok && this.capture === request) this.update({recognition:result.source === 'cloud' ? 'waiting' : 'local', cloudResults:0})
     if (!result.ok && this.capture === request) this.clearSpeech(result.error || '暂时无法开启麦克风')
   }
@@ -81,13 +83,13 @@ export class CommandController {
     this.intent.reset()
     this.loudFrames = 0
     clearTimeout(this.previewTimer)
-    this.update({speech:undefined, recognition:undefined, cloudResults:undefined, speechHint:undefined, partial:'', level:0, ...(error && {message:error, error:true})})
+    this.update({speech:undefined, streaming:false, recognition:undefined, cloudResults:undefined, speechHint:undefined, partial:'', level:0, ...(error && {message:error, error:true})})
   }
 
-  private displaySpeech(partial: string, speechHint?: string, duration?: number) {
+  private displaySpeech(partial: string, speechHint?: string, duration?: number, streaming = false) {
     this.previewRevision++
     clearTimeout(this.previewTimer)
-    this.update({partial, speechHint})
+    this.update({partial, speechHint, streaming})
     if (duration) this.previewTimer = setTimeout(() => {
       this.update({partial:'',speechHint:undefined})
     }, duration)
@@ -115,7 +117,7 @@ export class CommandController {
           this.displaySpeech('', '正在聆听…', 1200)
         this.update({level:event.level})
         break
-      case 'partial': this.displaySpeech(this.intent.preview(event.text)); break
+      case 'partial': this.displaySpeech(this.intent.preview(event.text),undefined,undefined,event.source === 'cloud'); break
       case 'error': this.clearSpeech(event.message); break
       case 'cancelled': this.clearSpeech(); break
       case 'utterance': {
@@ -160,7 +162,7 @@ export class CommandController {
   }
 
   private recognize(local: string, preferClient: boolean, transcribe?: CommandTranscriber) {
-    // Overlap at most two short clips, but always consume final results
+    // Overlap at most two commands, but always consume final results
     // in speech order. Cancellation applies to both sockets and waiting clips.
     const queue = this.recognition ??= {abort:new AbortController(), tail:Promise.resolve(),
       lanes:[Promise.resolve(), Promise.resolve()], count:0}
@@ -181,7 +183,7 @@ export class CommandController {
       const cloud = await result
       if (signal.aborted || this.disposed) return
       if (cloud === undefined) this.update({recognition:this.view.recognition === 'local' ? 'local' : 'fallback'})
-      else this.update({recognition:'cloud',cloudResults:(this.view.cloudResults ?? 0)+1})
+      else if (cloud) this.update({recognition:'cloud',cloudResults:(this.view.cloudResults ?? 0)+1})
       const text = cloud === undefined ? local : confirmedTranscript(local,cloud,preferClient)
       const current = revision === this.previewRevision
       if (!text) {

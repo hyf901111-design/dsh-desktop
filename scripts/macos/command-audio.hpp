@@ -62,8 +62,12 @@ struct CommandAudio {
   bool eligible() const {
     return last && voiced >= rate*.10 && total-first+rate*.32 < ring.size();
   }
-  std::vector<float> clip() const {
-    const size_t start = first > rate*.3 ? first-static_cast<size_t>(rate*.3) : 0;
+  size_t beginning() const {
+    return first > rate*.3 ? first-static_cast<size_t>(rate*.3) : 0;
+  }
+  std::vector<float> clip(size_t skip = 0) const {
+    const size_t start = beginning()+skip;
+    if (start >= total || total-start > ring.size()) return {};
     const size_t offset = start % ring.size(), count = total-start;
     const size_t front = std::min(count,ring.size()-offset);
     std::vector<float> samples(count);

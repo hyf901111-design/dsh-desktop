@@ -91,47 +91,98 @@ export type OpenHostedVoice = (
 ) => Promise<HostedComposerVoice | undefined>
 export type CommandTranscriber = (signal: AbortSignal) => Promise<string | undefined>
 
-// One already segmented command per authenticated socket. Only transport
-// failures allow local fallback. An empty result or cancellation is a veto.
-export function transcribeCommand(pcm: Uint8Array, open: OpenHostedVoice, signal: AbortSignal): Promise<string | undefined> {
+// One authenticated socket per utterance. Audio may arrive before the
+// handshake. Serialize writes and finish behind them, never behind the
+// previous command's recognition. An empty result or cancellation is a veto.
+export class HostedCommandStream {
+  private readonly lifetime = new AbortController()
+  private connection?: HostedComposerVoice
+  private drain: Promise<void>
+  private sent = false
+  private bytes = 0
+  private timer?: ReturnType<typeof setTimeout>
+  private resolve!: (text: string | undefined) => void
+  readonly result = new Promise<string | undefined>(resolve => { this.resolve = resolve })
+  partial?: (text: string) => void
+
+  constructor(open: OpenHostedVoice) {
+    this.deadline(5000)
+    this.drain = this.connect(open).catch(() => this.complete(undefined))
+  }
+
+  get closed() { return this.lifetime.signal.aborted }
+
+  private async connect(open: OpenHostedVoice) {
+    const connection = await open(this.lifetime.signal, event => {
+      if (this.closed) return
+      if (event.type === 'error') this.complete(undefined)
+      else if (event.type === 'cancelled' || (event.type === 'state' && !this.sent)) this.cancel()
+      else if (event.type === 'final') this.complete(this.sent ? event.text.trim() : '')
+      else if (event.type === 'partial' && !this.sent && this.bytes) this.partial?.(event.text)
+    })
+    if (this.closed) return connection?.close()
+    if (!connection) return this.complete(undefined)
+    this.connection = connection
+  }
+
+  private deadline(ms: number) {
+    clearTimeout(this.timer)
+    this.timer = setTimeout(() => this.complete(undefined), ms)
+  }
+
+  private complete(text: string | undefined) {
+    if (this.closed) return
+    clearTimeout(this.timer)
+    this.partial = undefined
+    this.lifetime.abort()
+    this.connection?.close()
+    this.resolve(text)
+  }
+
+  cancel() { this.complete('') }
+
+  write(pcm: Uint8Array) {
+    if (this.closed) return
+    if (!pcm.byteLength || pcm.byteLength % 2 || this.bytes + pcm.byteLength > 12 * 32_000) return this.cancel()
+    if (!this.bytes) this.deadline(13_000)
+    this.bytes += pcm.byteLength
+    this.drain = this.drain.then(async () => {
+      const socket = this.connection
+      if (!socket || this.closed) return
+      for (let at = 0; at < pcm.byteLength; at += 6400) {
+        if (this.closed) return
+        const frame = pcm.subarray(at,at+6400)
+        if (socket.writeFrame) await socket.writeFrame(frame)
+        else socket.write(frame)
+      }
+    }).catch(() => this.complete(undefined))
+  }
+
+  finish() {
+    if (this.closed) return
+    this.partial = undefined
+    this.deadline(5000)
+    this.drain = this.drain.then(() => {
+      if (this.closed || this.sent || !this.connection) return
+      this.sent = true
+      this.connection.finish()
+    }).catch(() => this.complete(undefined))
+  }
+
+  async read(signal: AbortSignal) {
+    if (signal.aborted) { this.cancel(); return '' }
+    const cancel = () => this.cancel()
+    signal.addEventListener('abort', cancel, {once:true})
+    try { return await this.result }
+    finally { signal.removeEventListener('abort', cancel) }
+  }
+}
+
+export function transcribeCommand(pcm: Uint8Array, open: OpenHostedVoice | HostedCommandStream, signal: AbortSignal): Promise<string | undefined> {
   if (signal.aborted) return Promise.resolve('')
   if (!pcm.byteLength || pcm.byteLength % 2 || pcm.byteLength > 12 * 32_000) return Promise.resolve(undefined)
-  return new Promise(resolve => {
-    const lifetime = new AbortController()
-    let connection: HostedComposerVoice | undefined
-    let sent = false
-    const cancel = () => finish('')
-    const timer = setTimeout(() => finish(undefined), 5000)
-    function finish(result: string | undefined) {
-      if (lifetime.signal.aborted) return
-      clearTimeout(timer)
-      signal.removeEventListener('abort', cancel)
-      lifetime.abort()
-      connection?.close()
-      resolve(result)
-    }
-    signal.addEventListener('abort', cancel, {once:true})
-    const recognize = async () => {
-      connection = await open(lifetime.signal, event => {
-        if (event.type === 'cancelled') cancel()
-        else if (event.type === 'error') finish(undefined)
-        else if (event.type === 'final') finish(sent ? event.text.trim() : '')
-        else if (event.type === 'state' && !sent) cancel()
-      })
-      if (lifetime.signal.aborted) { connection?.close(); return }
-      if (!connection) return finish(undefined)
-      // Drain each binary frame before writing another. Live dictation is
-      // naturally paced by the microphone, a buffered clip is not.
-      for (let at = 0; at < pcm.byteLength; at += 6400) {
-        if (lifetime.signal.aborted) return
-        const frame = pcm.subarray(at, at+6400)
-        if (connection.writeFrame) await connection.writeFrame(frame)
-        else connection.write(frame)
-      }
-      if (lifetime.signal.aborted) return
-      sent = true
-      connection.finish()
-    }
-    void recognize().catch(() => finish(undefined))
-  })
+  const stream = typeof open === 'function' ? new HostedCommandStream(open) : open
+  stream.write(pcm)
+  stream.finish()
+  return stream.read(signal)
 }

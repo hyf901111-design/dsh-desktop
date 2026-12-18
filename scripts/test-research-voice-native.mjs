@@ -449,7 +449,7 @@ test('an ordinal or unfinished verb can continue across a short pause', async ()
   native.cancel(id)
 })
 
-test('only a complete hosted command exposes a bounded mono 16k segment, never silence or an overlong suffix', async () => {
+test('only a hosted command emits bounded mono 16k frames, never silence or an overlong suffix', async () => {
   const phrase = '打开研究看板'
   for (const [id,rate,seconds,audible,expected] of [
     ['command-local',48000,1,true,false], ['command-cloud-silent',44100,1,false,false],
@@ -466,14 +466,49 @@ test('only a complete hosted command exposes a bounded mono 16k segment, never s
     await flush()
     const segment = events.find(e=>e.requestId===id && e.type==='utterance')
     assert.ok(segment,id)
-    assert.equal(!!segment.commandPcm,expected,id)
+    const frames = events.filter(e=>e.requestId===id && (e.type==='command-frame' || e.type==='command-end'))
+    assert.equal(frames.length>0,expected,id)
     if (expected) {
-      assert.ok(Math.abs(segment.commandPcm.length-32000)<200)
-      assert.ok(segment.commandPcm.readInt16LE(3000)!==0 || segment.commandPcm.readInt16LE(3002)!==0)
+      const pcm = Buffer.concat(frames.map(e=>e.commandPcm ?? Buffer.alloc(0)))
+      assert.equal(frames.at(-1).type,'command-end')
+      assert.ok(Math.abs(pcm.length-32000)<200)
+      assert.ok(pcm.readInt16LE(3000)!==0 || pcm.readInt16LE(3002)!==0)
     }
-    assert.equal(events.some(e=>e.type!=='utterance' && e.commandPcm),false)
+    assert.equal(events.some(e=>!['command-frame','command-end'].includes(e.type) && e.commandPcm),false)
     native.cancel(id)
   }
+})
+
+test('delivers consecutive audio during speech and resets at a negation without flushing it', async()=>{
+  const id='command-cloud-stream'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  const frame=Buffer.from(Float32Array.from({length:4800},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000)).buffer)
+  for(let i=0;i<10;i++) {
+    native.__testCommandAudio(48000,frame)
+    native.__testTick(id,.1*(i+1),0,true,.2)
+  }
+  await flush()
+  const chunks=events.filter(e=>e.type==='command-frame')
+  assert.ok(chunks.length>=9)
+  assert.equal(events.some(e=>e.type==='utterance' || e.type==='command-end'),false)
+  native.__testCommandAudio(48000,frame.subarray(0,frame.length/2))
+  native.__testResult(id,'打开笔记',false,false)
+  native.__testTick(id,1.7,.55,true,0)
+  native.__testResult(id,'打开笔记',true,false)
+  await flush()
+  const pcm=Buffer.concat(events.filter(e=>e.commandPcm).map(e=>e.commandPcm))
+  assert.ok(Math.abs(pcm.length-33600)<100,events.map(e=>e.commandPcm?.length).join(","))
+  assert.equal(events.filter(e=>e.type==='command-end').length,1)
+  assert.ok(events.findIndex(e=>e.type==='command-end') < events.findIndex(e=>e.type==='utterance'))
+  native.__testCommandAudio(48000,frame)
+  native.__testResult(id,'不要打开表格',false,false)
+  native.__testTick(id,3,.55,true,0)
+  native.__testResult(id,'不要打开表格',true,false)
+  await flush()
+  assert.equal(events.filter(e=>e.type==='command-end').length,1)
+  assert.equal(events.filter(e=>e.type==='command-reset').length,1)
+  native.cancel(id)
 })
 
 test('an Odyssey command can pause before the pane name, and a dropped negation blocks it', async () => {

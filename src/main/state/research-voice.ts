@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import type { Input } from 'electron'
 import { createResearchVoiceHelper } from './research-voice-helper'
 import { registerTrustedMainWindowHandler, type TrustedWindow } from '../ipc-trust'
-import { transcribeCommand, type CommandTranscriber, type HostedComposerVoice, type OpenHostedVoice } from '../hosted-composer-voice'
+import { CommandVoice } from './command-voice'
+import { type CommandTranscriber, type HostedComposerVoice, type OpenHostedVoice } from '../hosted-composer-voice'
 import { usesFocusedResearchVoiceShortcut } from '../../shared/research-voice'
 import type { ResearchVoiceActiveRequest, ResearchVoiceEvent, ResearchVoiceNativeEvent, ResearchVoiceRequest, ResearchVoiceResult, ResearchVoiceState } from '../../shared/research-voice'
 
@@ -45,6 +46,7 @@ type ResearchVoiceOptions = {
 }
 
 type ActiveResearch = {
+  canStream?: (text: string) => boolean
   command?: (event: ResearchVoiceEvent, transcribe?: CommandTranscriber) => void
   sessionId: string
   window: ResearchVoiceWindow
@@ -54,7 +56,7 @@ type Capture = ResearchVoiceRequest & {
   nativeRequestId: string
   active: ActiveResearch
   state: ResearchVoiceState
-  commandAbort?: AbortController
+  commands?: CommandVoice
   cloud?: { abort: AbortController; connection?: HostedComposerVoice }
 }
 const unavailable = (diagnostic?: string): ResearchVoiceResult => ({ ok: false, error: diagnostic || '此设备暂时无法使用语音识别。' })
@@ -112,13 +114,14 @@ export class ResearchVoiceController {
   }
 
   /** The main-process command panel owns this capture even when another app has focus. */
-  startCommand(value: ResearchVoiceRequest, command: NonNullable<ActiveResearch['command']>): ResearchVoiceResult {
+  startCommand(value: ResearchVoiceRequest, command: NonNullable<ActiveResearch['command']>,
+    canStream?: ActiveResearch['canStream']): ResearchVoiceResult {
     const window = this.options.getMainWindow()
     if (!window || window.isDestroyed() || window.webContents.isDestroyed() || this.disposed) return invalid()
     if (this.capture) return { ok: false, error: '其他语音输入正在使用麦克风。' }
     this.attachWindow(window)
     const { processId, routingId } = window.webContents.mainFrame
-    const owner = { sessionId: value.sessionId, window, frame: { processId, routingId }, command }
+    const owner = { sessionId: value.sessionId, window, frame: { processId, routingId }, command, canStream }
     this.composer = owner
     this.updateShortcut()
     return this.beginLocalComposer(value, owner)
@@ -282,6 +285,12 @@ export class ResearchVoiceController {
     const hosted = active.command && this.commandCloudAvailable
     const prefix = hosted ? 'command-cloud-' : active.command ? 'command-' : ''
     const capture: Capture = { ...value, nativeRequestId: prefix + randomUUID(), active, state: 'authorizing' }
+    if (hosted && this.options.openComposerCloud) {
+      capture.commands = new CommandVoice(this.options.openComposerCloud,
+        () => this.capture === capture && this.currentActive(active) && this.commandCloudAvailable,
+        active.canStream ?? (() => false),
+        text => this.send(active, { ...value, type:'partial', source:'cloud', text:text.slice(0,12_000) }))
+    }
     this.capture = capture
     this.send(active, { ...value, type: 'state', state: 'authorizing' })
     try {
@@ -398,16 +407,23 @@ export class ResearchVoiceController {
     const capture = this.capture
     if (!capture || event.requestId !== capture.nativeRequestId || !this.currentActive(capture.active)) return
     const identity = { sessionId: capture.sessionId, requestId: capture.requestId }
+    if (event.type === 'command-frame' || event.type === 'command-end' || event.type === 'command-reset') {
+      if (event.type === 'command-reset') capture.commands?.reset()
+      else if (capture.state === 'listening') capture.commands?.frame(event.commandPcm, event.type === 'command-end')
+      return
+    }
     if (event.type === 'state') {
       if (!['authorizing', 'listening', 'transcribing'].includes(event.state)) return
       const wasAuthorizing = capture.state === 'authorizing'
       capture.state = event.state
+      if (wasAuthorizing && event.state === 'listening' && capture.active.canStream) capture.commands?.prepare()
       // The permission sheet may release focus just before its completion callback.
       if (wasAuthorizing && event.state !== 'authorizing' && capture.active !== this.composer && !capture.active.window.isFocused()) this.cancelAfterBlur(1_000)
       this.send(capture.active, { ...identity, type: 'state', state: event.state })
     } else if (event.type === 'partial' && typeof event.text === 'string') {
-      this.send(capture.active, { ...identity, type: 'partial', text: event.text.slice(0, 12_000) })
+      if (!capture.commands?.partial(event.text)) this.send(capture.active, { ...identity, type: 'partial', text: event.text.slice(0, 12_000) })
     } else if ((event.type === 'input-stalled' || event.type === 'input-restored' || event.type === 'input-incomplete') && capture.active.command) {
+      capture.commands?.dispose()
       this.send(capture.active, { ...identity, type: event.type })
     } else if (event.type === 'level' && Number.isFinite(event.level)) {
       this.send(capture.active, { ...identity, type: 'level', level: Math.max(0, Math.min(1, event.level)) })
@@ -415,19 +431,14 @@ export class ResearchVoiceController {
       capture.state = 'listening'
       const utterance = { ...identity, type: 'utterance' as const, text: event.text.trim().slice(0, 12_000),
         ...(event.clearSpeech === true && {clearSpeech:true}) }
-      // The panel may request one second pass only after the local volume,
-      // intent and stop checks. Never forward audio or the socket to a renderer.
-      const pcm = event.commandPcm
-      const open = this.options.openComposerCloud
-      if (capture.nativeRequestId.startsWith('command-cloud-') && open && pcm instanceof Uint8Array && pcm.byteLength &&
-          this.options.cloudAvailable?.()) {
+      // Neither PCM nor the authenticated socket can reach a renderer.
+      const read = capture.commands?.detach(event.commandPcm)
+      if (read) {
         let used = false
         capture.active.command(utterance, signal => {
           if (used || this.capture !== capture || !this.currentActive(capture.active)) return Promise.resolve('')
           used = true
-          if (!this.commandCloudAvailable) return Promise.resolve(undefined)
-          const lifetime = capture.commandAbort ??= new AbortController()
-          return transcribeCommand(pcm, open, AbortSignal.any([signal, lifetime.signal]))
+          return read(signal)
         })
       } else this.send(capture.active, utterance)
     } else if (event.type === 'final' && typeof event.text === 'string') {
@@ -462,7 +473,7 @@ export class ResearchVoiceController {
   }
 
   private closeCloud(capture: Capture): void {
-    capture.commandAbort?.abort()
+    capture.commands?.dispose()
     capture.cloud?.abort.abort()
     try { capture.cloud?.connection?.close() } catch { /* The capture is already revoked. */ }
   }

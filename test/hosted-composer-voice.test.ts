@@ -2,7 +2,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { afterEach, expect, it, vi } from 'vitest'
 import { WebSocketServer } from 'ws'
-import { connectHostedComposerVoice, transcribeCommand } from '../src/main/hosted-composer-voice'
+import { connectHostedComposerVoice, transcribeCommand, HostedCommandStream } from '../src/main/hosted-composer-voice'
 import { canGrantComposerMicrophone } from '../src/main/security-policy'
 
 const cleanup: Array<() => void> = []
@@ -107,4 +107,31 @@ it('allows fallback for unavailable or stalled service but never after cancellat
     expect(write).toHaveBeenCalledTimes(2)
     expect(close).toHaveBeenCalledTimes(3)
   } finally {vi.useRealTimers()}
+})
+
+
+it('renders a live WebSocket partial before finish and drains all PCM before requesting the final',async()=>{
+  const server = await socketFixture(true)
+  const received: number[] = []
+  server.sockets.on('connection',socket=>socket.on('message',(frame,binary)=>{
+    if (binary) {
+      received.push((frame as Buffer).length)
+      socket.send(JSON.stringify({type:'partial',text:'打开'}))
+    } else if (frame.toString()==='finish') {
+      received.push(-1)
+      socket.send(JSON.stringify({type:'final',text:'打开笔记'}))
+    }
+  }))
+  const stream = new HostedCommandStream((signal,receive)=>connectHostedComposerVoice({
+    origin:server.url,authorization:'Bearer fixture',signal,receive
+  }))
+  const partial = stream.partial = vi.fn()
+  stream.write(Buffer.alloc(3200))
+  await vi.waitFor(()=>expect(partial).toHaveBeenCalledWith('打开'))
+  expect(received).toEqual([3200])
+  stream.write(Buffer.alloc(7100))
+  stream.finish()
+  await expect(stream.result).resolves.toBe('打开笔记')
+  expect(received).toEqual([3200,6400,700,-1])
+  expect(partial).toHaveBeenCalledOnce()
 })

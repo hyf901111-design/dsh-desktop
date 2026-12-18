@@ -11,7 +11,7 @@ export type ResearchVoiceState = 'authorizing' | 'listening' | 'transcribing'
 
 type ResearchVoiceCaptureEvent =
   | { type: 'state'; state: ResearchVoiceState }
-  | { type: 'partial'; text: string }
+  | { type: 'partial'; text: string; source?: 'cloud' }
   | { type: 'level'; level: number }
   | { type: 'input-stalled' | 'input-restored' | 'input-incomplete' }
   | { type: 'final'; text: string }
@@ -20,6 +20,7 @@ type ResearchVoiceCaptureEvent =
   | { type: 'cancelled' }
 
 export type ResearchVoiceNativeEvent =
+  | { type: 'command-frame' | 'command-end' | 'command-reset'; requestId: string; commandPcm?: Uint8Array }
   | { type: 'command-down'; requestId: string }
   | { type: 'command-up'; requestId: string }
   | { type: 'toggle' }

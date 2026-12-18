@@ -109,7 +109,18 @@ export class VoiceIntent {
     this.peaks.fill(0)
   }
 
-  // Partial text belongs to the local display only. Execution requires a
+  // Admit a navigation prefix early, but never interpret it as an action.
+  // The full text and relative level are checked again at the actual pause.
+  canStream(raw: string) {
+    const body = cleanSpeech(raw).replace(address,'').replace(polite,'')
+    const recent = this.last > 0 && Date.now()-this.last < 30_000
+    if (this.peaks[0]! < Math.max(.08,recent ? this.reference * .38 : 0)) return false
+    if (question.test(body) || narration.test(body) || physical.test(body) ||
+        /不要|不用|别|不能|禁止|如果|不许|密码|验证码|支付|删除|发送|授权|转账|提交/u.test(body)) return false
+    return /^(?:在?奥德赛|打开|切换|展开|折叠|收起|关闭|回到|返回|新建|进入|按时间|按工作区|搜索|查看|启动|点开|open\b|switch to\b|go to\b)/iu.test(body)
+  }
+
+  // Partial text belongs to the display only. Execution requires a
   // separate final recognition and all intent and volume checks below.
   preview(raw: string) {
     return cleanSpeech(raw)

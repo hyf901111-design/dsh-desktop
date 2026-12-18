@@ -1,7 +1,7 @@
 // This module runs inside Electron's main process. Keeping AppKit and Speech in
 // that process makes both local keyboard events and privacy prompts belong to
-// Sherlock. Only a completed command can hand off a bounded, in-memory clip
-// to the main process for signed-in recognition. The native module does no network I/O.
+// Sherlock. Signed-in commands hand bounded PCM chunks to the main process.
+// The native module does no network I/O.
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
 #import <AVFoundation/AVFoundation.h>
@@ -144,39 +144,13 @@ struct CommandSpeech {
 
 // Convert after releasing the audio lock. The next phrase is already being
 // captured. Preserve the original microphone samples, not the local AGC mix.
-static std::vector<int16_t> CommandPcm16(const std::vector<float>& samples, double rate) {
-  if (samples.empty() || rate < 8000 || rate > 96000) return {};
-  @try {
-    AVAudioFormat *source = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:rate channels:1];
-    AVAudioFormat *target = [[AVAudioFormat alloc] initWithCommonFormat:AVAudioPCMFormatInt16
-                                                            sampleRate:16000 channels:1 interleaved:NO];
-    AVAudioConverter *converter = [[AVAudioConverter alloc] initFromFormat:source toFormat:target];
-    AVAudioPCMBuffer *raw = [[AVAudioPCMBuffer alloc] initWithPCMFormat:source frameCapacity:samples.size()];
-    AVAudioPCMBuffer *out = [[AVAudioPCMBuffer alloc] initWithPCMFormat:target
-      frameCapacity:static_cast<AVAudioFrameCount>(std::ceil(samples.size()*16000/rate))+128];
-    if (!converter || !raw.floatChannelData || !out.int16ChannelData) return {};
-    raw.frameLength = static_cast<AVAudioFrameCount>(samples.size());
-    std::copy(samples.begin(),samples.end(),raw.floatChannelData[0]);
-    converter.primeMethod = AVAudioConverterPrimeMethod_None;
-    __block BOOL fed = NO;
-    AVAudioConverterOutputStatus status = [converter convertToBuffer:out error:nil
-      withInputFromBlock:^AVAudioBuffer *(__unused AVAudioPacketCount count, AVAudioConverterInputStatus *state) {
-        if (fed) { *state = AVAudioConverterInputStatus_EndOfStream; return nil; }
-        fed = YES;
-        *state = AVAudioConverterInputStatus_HaveData;
-        return raw;
-      }];
-    if (status == AVAudioConverterOutputStatus_Error || !out.frameLength) return {};
-    return std::vector<int16_t>(out.int16ChannelData[0],out.int16ChannelData[0]+out.frameLength);
-  } @catch (__unused NSException *exception) { return {}; }
-}
-
 @interface SVVoiceSession : NSObject {
 @public
   CommandBackground background;
   CommandSpeech commandSpeech;
   CommandAudio clip;
-  std::vector<int16_t> commandPcm;
+  size_t streamed;
+  BOOL streamFailed;
   size_t analyzed;
   os_unfair_lock audioLock;
   BOOL acceptsAudio;
@@ -191,6 +165,7 @@ static std::vector<int16_t> CommandPcm16(const std::vector<float>& samples, doub
 @property(nonatomic, copy) NSString *requestID;
 @property(nonatomic, copy) NSString *locale;
 @property(nonatomic, copy) NSString *transcript;
+@property(nonatomic, strong) AVAudioConverter *commandConverter;
 #if SV_ANALYZER
 @property(nonatomic, strong) SVCommandAnalyzer *analyzer;
 #endif
@@ -474,6 +449,64 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     }];
 }
 
+// Reuse the resampler for the whole utterance. Neither conversion nor N-API
+// calls belong on the audio tap. A failed frame invalidates the entire stream.
+- (void)commandFrame:(const std::vector<float>&)samples session:(SVVoiceSession *)session last:(BOOL)last {
+  if (session->streamFailed || (samples.empty() && !last)) return;
+  VoiceEvent event;
+  event.type = last ? "command-end" : "command-frame";
+  event.requestID = session.requestID.UTF8String;
+  @try {
+    const double rate = session->clip.rate;
+    if (!session.commandConverter) {
+      AVAudioFormat *source = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:rate channels:1];
+      AVAudioFormat *target = [[AVAudioFormat alloc] initWithCommonFormat:AVAudioPCMFormatInt16
+        sampleRate:16000 channels:1 interleaved:NO];
+      session.commandConverter = [[AVAudioConverter alloc] initFromFormat:source toFormat:target];
+      session.commandConverter.primeMethod = AVAudioConverterPrimeMethod_None;
+    }
+    AVAudioConverter *converter = session.commandConverter;
+    AVAudioPCMBuffer *raw = [[AVAudioPCMBuffer alloc] initWithPCMFormat:converter.inputFormat
+      frameCapacity:static_cast<AVAudioFrameCount>(std::max<size_t>(1,samples.size()))];
+    AVAudioPCMBuffer *out = [[AVAudioPCMBuffer alloc] initWithPCMFormat:converter.outputFormat
+      frameCapacity:static_cast<AVAudioFrameCount>(std::ceil(samples.size()*16000/rate))+4096];
+    if (!converter || !raw.floatChannelData || !out.int16ChannelData) { session->streamFailed = YES; return; }
+    raw.frameLength = static_cast<AVAudioFrameCount>(samples.size());
+    std::copy(samples.begin(),samples.end(),raw.floatChannelData[0]);
+    __block BOOL fed = samples.empty();
+    AVAudioConverterOutputStatus status = [converter convertToBuffer:out error:nil
+      withInputFromBlock:^AVAudioBuffer *(__unused AVAudioPacketCount count, AVAudioConverterInputStatus *state) {
+        if (fed) {
+          *state = last ? AVAudioConverterInputStatus_EndOfStream : AVAudioConverterInputStatus_NoDataNow;
+          return nil;
+        }
+        fed = YES;
+        *state = AVAudioConverterInputStatus_HaveData;
+        return raw;
+      }];
+    if (status == AVAudioConverterOutputStatus_Error || (!last && !out.frameLength)) { session->streamFailed = YES; return; }
+    event.commandPcm.assign(out.int16ChannelData[0],out.int16ChannelData[0]+out.frameLength);
+    [self emit:std::move(event)];
+  } @catch (__unused NSException *exception) { session->streamFailed = YES; }
+}
+
+- (void)streamCommand:(SVVoiceSession *)session {
+  if (session->streamFailed || ![session.requestID hasPrefix:@"command-cloud-"]) return;
+  CommandAudio &clip = session->clip;
+  os_unfair_lock_lock(&session->audioLock);
+  const bool ready = clip.eligible() && clip.total-clip.beginning() >= session->streamed + clip.rate*.10;
+  auto samples = ready ? clip.clip(session->streamed) : std::vector<float>();
+  os_unfair_lock_unlock(&session->audioLock);
+  session->streamed += samples.size();
+  if (ready) [self commandFrame:samples session:session last:NO];
+}
+
+- (void)resetStream:(SVVoiceSession *)session {
+  session.commandConverter = nil;
+  session->streamed = 0;
+  session->streamFailed = NO;
+}
+
 // Keep the engine and tap alive. While Speech finalizes the previous phrase,
 // the next on-device request already accepts audio, bounded by the final timeout.
 - (void)rotateCommand:(SVVoiceSession *)session submit:(BOOL)submit {
@@ -496,12 +529,19 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   std::vector<float> samples;
   os_unfair_lock_lock(&session->audioLock);
   session.request = next;
-  if (collect && session->clip.eligible()) samples = session->clip.clip();
+  const bool eligible = collect && session->clip.eligible();
+  if (eligible) samples = session->clip.clip(session->streamed);
   session->clip.reset();
   session->heardAudio.store(false);
   session->soundRunSeconds = 0;
   os_unfair_lock_unlock(&session->audioLock);
-  session->commandPcm = CommandPcm16(samples, session->clip.rate);
+  if (eligible) [self commandFrame:samples session:session last:YES];
+  if ((!eligible && session->streamed) || session->streamFailed) {
+    VoiceEvent reset;
+    reset.type = "command-reset"; reset.requestID = session.requestID.UTF8String;
+    [self emit:std::move(reset)];
+  }
+  [self resetStream:session];
   if (submit) {
     session.segmentPending = YES;
     session.stoppedAt = Now();
@@ -687,8 +727,6 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     event.requestID = session.requestID.UTF8String;
     event.text = text.UTF8String;
     event.clearSpeech = session.clearSpeech;
-    if (!conflict) event.commandPcm = std::move(session->commandPcm);
-    session->commandPcm.clear();
     session.clearSpeech = NO;
     session.retriedIdle = NO;
     session.segmentPending = NO;
@@ -797,6 +835,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     const double gap = now - session->lastPCM.load();
     if (gap >= 2.0 && !session->stalled) {
       session->stalled = true;
+      [self resetStream:session];
 #if SV_ANALYZER
       [session.analyzer cancel];
 #endif
@@ -838,6 +877,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   const double elapsed = now - session.startedAt;
   const BOOL heardSpeech = session.heardSpeech || session->heardAudio.load();
   if ([session.requestID hasPrefix:@"command-"]) {
+    [self streamCommand:session];
     // Recognition often revises the final word after the sound has stopped.
     // Count those intervals in parallel. Allow a longer pause mid-phrase.
     session->background.trackTail(rms, now);
