@@ -12,8 +12,8 @@ import { caveRandom, RunLog, verifyVictory } from '../src/preload/cyclops/replay
 import { step as sail } from '../src/preload/sirens/course.js'
 import { VoyageLog, beginVoyage, tickSeconds, verifyVoyage } from '../src/preload/sirens/replay.js'
 
-function crossing(seed, retry = false) {
-  const g = beginVoyage(seed, retry)
+function crossing(seed, retry = false, brisk = false) {
+  const g = beginVoyage(seed, retry, brisk)
   const log = new VoyageLog()
   let axis = 0
   while (log.ticks < 120 * 100) {
@@ -240,6 +240,7 @@ try {
   assert.deepEqual(await ledger.user('bob'), bob)
   const win = async (user, percent) => {
     const start = await cyclops(ledger, user, { op: 'start', hard: false })
+    assert.equal(start.state, 'playing')
     await sql('UPDATE cyclops_runs SET started_at=?, seed=? WHERE id=?', at - 60, seed, start.id).run()
     const chest = await cyclops(ledger, user, proof(start.id))
     assert.equal(chest.state, 'chest')
@@ -258,7 +259,19 @@ try {
     assert.equal(res.status, code, JSON.stringify(reply))
     return reply
   }
+  await sea({ op: 'start', course: 88 }, 400)
+  const sprint = await sea({ op: 'start', course: 2 })
+  assert.equal(sprint.course, 2)
+  const quick = crossing(sprint.seed, false, true)
+  assert(quick.ticks < 65 * 120)
+  assert(verifyVoyage(sprint.seed, 65, quick, true))
+  assert(!verifyVoyage(sprint.seed, 65, quick, false))
+  assert(!verifyVoyage(sprint.seed, 45, quick, true))
+  await sea({ op: 'win', id: sprint.id, ...quick }, 400)
+  await sql('UPDATE cyclops_runs SET started_at=? WHERE id=?', at - 100, sprint.id).run()
+  await sea({ op: 'win', id: sprint.id, ...crossing(sprint.seed) }, 400)
   const start = await sea({ op: 'start' })
+  assert.equal(start.course, undefined)
   const voyageProof = { op: 'win', id: start.id, ...crossing(start.seed) }
   assert.equal((await sea(voyageProof, 400)).error.code, 'CYCLOPS_INVALID')
   await sql('UPDATE cyclops_runs SET started_at=? WHERE id=?', at - 100, start.id).run()
@@ -295,7 +308,10 @@ try {
   assert.equal(capped.restoredPercent, 30 * 100 / cap)
   assert.equal((await ledger.user('alice')).fiveHour.used, 0)
   assert.match((await inbox('alice')).notifications[1].message, /已补充 5 小时额度的 [0-9.]+%/)
-  at += 1
+  // The authenticated Worker uses real time. Bob can win several seconds
+  // after Alice on a busy machine. Use each receipt's own expiry.
+  at = Math.max(at + 1, treasure.nextAt)
+  assert.equal((await cyclops(ledger, 'bob', { op: 'status' })).state, 'available')
   await use('bob', 12456)
   await use('bob', 125, false)
   const depleted = await ledger.user('bob')
@@ -382,7 +398,8 @@ try {
     const before = await ledger.user('alice')
     await playSirens(async input => {
       assert.equal(input.game, 'sirens')
-      if (input.op === 'win') at += 105
+      if (input.op === 'start') assert.equal(input.course, 2)
+      if (input.op === 'win') at += Math.ceil(input.ticks / 120)
       return claim(input)
     }, crossing)
     const after = await ledger.user('alice')

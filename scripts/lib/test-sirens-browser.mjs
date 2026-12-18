@@ -39,7 +39,10 @@ export async function playSirens(claim, crossing) {
     page.on('console', e => { if (e.type() === 'error') errors.push(e.text()) })
     await page.exposeFunction('chestRequest', async input => {
       const reply = await claim(input)
-      if (input.op === 'start') course = crossing(reply.seed)
+      if (input.op === 'start') {
+        assert.equal(reply.course, 2)
+        course = crossing(reply.seed, false, true)
+      }
       if (input.op === 'tap') {
         taps.push(input.tap)
         // The final credit went through, but its first response never arrived.

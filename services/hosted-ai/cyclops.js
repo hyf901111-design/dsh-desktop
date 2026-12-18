@@ -59,6 +59,10 @@ export async function cyclops(ledger, userId, input, roll = draw) {
   if (op === 'status' || (last && op !== 'tap')) return view(last, id, game)
   if (op === 'start') {
     if (game === 'cyclops' && typeof input.hard !== 'boolean') throw invalid()
+    // The existing variant bit pins the rules when the run starts. Never
+    // select the simulation from the win payload. Older clients omit course.
+    const brisk = game === 'sirens' && input.course === 2
+    if (game === 'sirens' && input.course !== undefined && !brisk) throw invalid()
     const run = (game === 'sirens' ? 'sirens:' : '') + crypto.randomUUID()
     const seed = crypto.getRandomValues(new Uint32Array(1))[0]
     await ledger.db.batch([
@@ -69,10 +73,10 @@ export async function cyclops(ledger, userId, input, roll = draw) {
         userId,
         at,
         seed,
-        Number(game === 'cyclops' && input.hard)
+        Number(game === 'cyclops' ? input.hard : brisk)
       )
     ])
-    return { state: 'playing', id: run, seed }
+    return { state: 'playing', id: run, seed, ...(brisk && { course: 2 }) }
   }
   if (typeof id !== 'string' || id.length !== (game === 'sirens' ? 43 : 36) || gameFor(id) !== game) throw invalid()
   if (op === 'win') {
@@ -80,7 +84,7 @@ export async function cyclops(ledger, userId, input, roll = draw) {
     if (!run || run.won_at !== null || at - run.started_at > runLifetime) throw expired()
     const elapsed = at - run.started_at
     const valid = gameFor(run.id) === 'sirens'
-      ? verifyVoyage(run.seed, elapsed, input)
+      ? verifyVoyage(run.seed, elapsed, input, Boolean(run.hard))
       : verifyVictory(run.seed, Boolean(run.hard), elapsed, input.ticks, input.events)
     if (!valid) throw invalid()
     // The exclusion is part of the write, not just the preliminary read.

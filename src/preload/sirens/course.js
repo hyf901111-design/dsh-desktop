@@ -80,7 +80,7 @@ export const waveStrength=x=>1-smooth((x-taperStart)/(taperEnd-taperStart))
 
 // Different problems use the same helm. Swells need a heading, pursuit
 // rewards a late change of course and other ships move across the bow.
-function stretch(seed,leg,choice=false){
+function stretch(seed,leg,choice,brisk){
  const rng=random(seed^Math.imul(leg,0x70ed31d))
  const side=()=>rng()<.5?-1:1,pick=(a,b)=>a+(b-a)*rng()
  const events=[]
@@ -95,6 +95,8 @@ function stretch(seed,leg,choice=false){
  const singer=(at,s)=>add('song',at,s*6.46)
  const a=side(),b=side()
  if(leg===1){
+   // A low, readable swell lets the player steer immediately after boarding.
+   if(brisk)roll(pick(1.92,2.12),-a)
    singer(pick(4.89,5.41),a)
    const first=side()>0
    ;(first?rock:wreck)(pick(8.27,8.75),-a)
@@ -108,7 +110,9 @@ function stretch(seed,leg,choice=false){
      ;(rng()<.5?rock:wreck)(pick(29.28,29.68),b)
      const pass=pick(-1.78,1.78),at=pick(32.32,32.87)
      for(const s of [-1,1])add('shark',at,pass+s*3.59,{speed:-s*pick(1.67,1.96),pack:true})
-     chase(pick(36.56,37.11))
+     // Clear the rear fin before bracing, then allow a full change of bank.
+     chase(brisk?pick(36.26,36.56):pick(36.56,37.11))
+     if(brisk)roll(pick(38.36,38.53),b)
    }else{
      // An outbound convoy. Watch the direction of the sails and cut
      // astern of each merchant as it passes, with a swell between groups.
@@ -143,19 +147,30 @@ function stretch(seed,leg,choice=false){
    }
    // The last singer occupies a single point in the world. Once past
    // the rock her call falls away and there is only open sea ahead.
+   if(brisk)roll(pick(62.29,62.48),b)
    singer(pick(64.54,65.06),b)
    chase(pick(69.12,69.6))
    const shore=side()
    roll(pick(72.52,72.9),-shore)
    wreck(pick(75.64,75.98),shore)
+   if(brisk)rock(pick(78.37,78.64),-shore)
    add('cove',81.98,shore*pick(2.19,3.33),{warningTime:5.96})
  }
  return events
 }
 
-export function voyage(seed){
- const events=stretch(seed,1)
- return {events,seed,fork:events.at(-1),sharkSide:random(seed^0x3f98a)()<.5?-1:1,
+// Time along the route changes continuously. Surge into open water, ease
+// slightly before the two forks and bleed off speed entering the cove.
+// Helm, current and contact all use the same interval, including on replay.
+export function cadence(t){
+ const drive=1.24+.15*smooth((t-13)/8)+.15*smooth((t-36)/9)
+ const sail=(start,crest,end)=>smooth((t-start)/(crest-start))*smooth((end-t)/(end-crest))
+ return drive+.43*(1-smooth((t+3)/3))+.16*sail(3,9,15)+.15*sail(20,27,35)
+   +.12*sail(44,53,60)+.13*sail(65,69,73)-.38*smooth((t-78)/5)
+}
+export function voyage(seed,brisk=true){
+ const events=stretch(seed,1,false,brisk)
+ return {events,seed,brisk,played:0,fork:events.at(-1),sharkSide:random(seed^0x3f98a)()<.5?-1:1,
    swellSide:random(seed^0x5f0282)()<.5?-1:1,
    t:-leadIn,run:-leadIn,rate:1,boost:0,surfGain:1,d:0,hp:3,x:0,vx:0,steer:0,pull:0,flow:0,drift:0,seaPush:0,
    act:1,wind:random(seed^0x73aa)()*Math.PI*2,immunity:0,damage:0,lean:0}
@@ -164,20 +179,22 @@ function choose(g,signal){
  if(!g.path&&g.t>=g.fork.at){
    const sharks=(g.x-g.fork.x)*g.sharkSide>0
    g.path=sharks?'Shark Reef':'The Fleet'
-   g.events.push(...stretch(g.seed,2,sharks))
+   g.events.push(...stretch(g.seed,2,sharks,g.brisk))
    g.whirl=g.events.at(-1)
    signal('fork')
  }
  if(g.whirl&&!g.strait&&g.t>=g.whirl.at){
    const surf=(g.x-g.whirl.x)*g.swellSide>0
    g.strait=surf?'Whitecaps':'Undertow'
-   g.events.push(...stretch(g.seed,3,surf))
+   g.events.push(...stretch(g.seed,3,surf,g.brisk))
    g.cove=g.events.at(-1)
    signal('fork')
  }
 }
 
 export function step(g,dt,command,signal){
+ g.played+=dt
+ if(g.brisk)dt*=cadence(g.t)
  g.run+=dt
  g.boost=Math.max(0,g.boost-dt)
  const aground=g.cove&&g.t>=g.cove.at&&!g.cove.done
@@ -234,7 +251,7 @@ export function step(g,dt,command,signal){
    command=0
  }
  // The starting rock sits off the starboard beam as the oars go in.
- if(g.t< -1.88)g.x=Math.min(g.x,.89+5.67*smooth((g.t+2.48)/.6))
+ if(!g.brisk&&g.t< -1.88)g.x=Math.min(g.x,.89+5.67*smooth((g.t+2.48)/.6))
  // A sustained pull brings the whole bank into the stroke. Keep enough
  // authority against a head current to cross from the previous passage.
  const drive=smooth((command*g.steer-.81)/.185)

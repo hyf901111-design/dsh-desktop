@@ -5,8 +5,8 @@ import { distance, step, voyage } from './course.js'
 export const tickSeconds = 1 / 120
 const maxTicks = 180 * 120
 const maxChanges = 8192
-export function beginVoyage(seed, retry) {
-  const g = voyage(seed)
+export function beginVoyage(seed, retry, brisk = true) {
+  const g = voyage(seed, brisk)
   g.time = 0
   if (retry) {
     g.t = g.run = 0
@@ -30,7 +30,7 @@ export class VoyageLog {
 }
 
 const quiet = () => {}
-export function verifyVoyage(seed, elapsed, { retry, ticks, events }) {
+export function verifyVoyage(seed, elapsed, { retry, ticks, events }, brisk = false) {
   if (typeof retry !== 'boolean' || !Number.isSafeInteger(ticks) || ticks < 1 ||
       ticks > maxTicks || ticks * tickSeconds > elapsed + 1 ||
       !Array.isArray(events) || events.length < 1 || events.length > maxChanges) return false
@@ -41,7 +41,7 @@ export function verifyVoyage(seed, elapsed, { retry, ticks, events }) {
     if (!Number.isSafeInteger(at) || at <= previous || at >= ticks || ![-1,0,1].includes(axis)) return false
     previous = at
   }
-  const g = beginVoyage(seed, retry)
+  const g = beginVoyage(seed, retry, brisk)
   let index = 0, axis = 0
   for (let t = 0; t < ticks; t++) {
     if (events[index]?.[0] === t) axis = events[index++][1]
