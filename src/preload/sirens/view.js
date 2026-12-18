@@ -5,7 +5,7 @@ import {ocean,disturbance,rollerHeight} from './seascape.js'
 import {clamp,smooth,heightAt,seaState,leadIn,duration,distance,slope,lockTime,onset,eta,range,call,random,center} from './course.js'
 export function world(canvas,overlay){
  const renderer=new T.WebGLRenderer({canvas,alpha:false,antialias:false,powerPreference:'low-power'})
- const scene=new T.Scene(),cam=new T.PerspectiveCamera(65,1,.2,180)
+ const scene=new T.Scene(),cam=new T.PerspectiveCamera(65,1,.2,1800)
  const {sea,frame}=ocean();scene.add(sea)
  const {ship,mast,yard,captain,canvas:linen,marks,oars,bow,stern,splinters}=M.galley()
  const wood=M.flotsam(),froth=disturbance('breakup',frame)
@@ -43,9 +43,12 @@ export function world(canvas,overlay){
    cam.aspect=aspect
    const tan=clamp(.412/aspect,.518,.865)
    cam.fov=2*Math.atan(tan)*180/Math.PI
-   tilt=Math.atan(tan*.49)
+   // Project the vanishing line once. Dolly and heave change the framing
+   // of the deck, never the angle between the sky and the water.
+   const horizon=.255
+   tilt=Math.atan(tan*(1-2*horizon))
    cam.updateProjectionMatrix()
-   scene.background?.dispose();heavens=sky(W,H);scene.background=heavens.texture
+   scene.background?.dispose();heavens=sky(W,H,horizon);scene.background=heavens.texture
  }
  resize()
  const point=new T.Vector3()
@@ -68,15 +71,15 @@ export function world(canvas,overlay){
    const arrive=1-Math.exp(-coast*1.09)
    const s=g.d+2.12*arrive
    const rock=reduced.matches?0:recoil*Math.sin((t+sink)*78)*(broken?.63:.38)
-   const intro=g.title?1:reduced.matches?0:1-smooth(elapsed/3.65)
+   const intro=g.title?1:reduced.matches||g.retry?0:.29*(1-smooth(elapsed/2.6))
    const calm=smooth((t-73)/8)
    const storm=smooth((t-41)/4)*(1-calm)
    const windScale=(seaState(t)+.09*intro)*(1-.52*calm)
-   const eddy=g.events.find(e=>e.kind==='maelstrom'&&e.warning&&Math.abs(range(g,e))<38)
+   const eddy=g.events.find(e=>e.kind==='maelstrom'&&e.warning&&eta(g,e)>-.68&&range(g,e)<44)
    const pit=frame.pit.value
    if(eddy)pit.set(eddy.x,-range(g,eddy),smooth((onset(eddy)-eta(g,eddy))/.6)*smooth((eta(g,eddy)+.67)/.46)*(eddy.fork?1:.58)*(1-.86*smooth(sink/.92)))
    else pit.set(0,0,0)
-   const whirl=eddy?.fork?smooth((2.51-eta(g,eddy))/1.57)*smooth((eta(g,eddy)+.64)/.74):0
+   const whirl=eddy?.fork&&!reduced.matches?smooth((3.08-eta(g,eddy))/2.2)*smooth((eta(g,eddy)+.68)/1.49):0
    // Consecutive swells can be visible together, one in the wake and
    // one at the horizon. Let them pass independently without a cut.
    const rolls=frame.rolls.value
@@ -100,15 +103,20 @@ export function world(canvas,overlay){
    const heave=.29*(fore+aft)+.42*mid
    const pitch=Math.atan2(fore-aft,3.5),bank=.5*(waveY(x+1,0)-waveY(x-1,0))
    ship.position.set(x,heave-.035,0)
-   ship.rotation.set(pitch*(reduced.matches?.32:.82),-lean*.66-.21*intro,bank*(reduced.matches?.36:.83)-lean*.23+rock)
+   ship.rotation.set(pitch*(reduced.matches?.32:.82),-lean*.52-.21*intro,bank*(reduced.matches?.36:.83)-lean*.23+rock)
    // Pull the camera out to show the stern when a fin enters the wake.
-   const hunt=g.events.find(e=>e.kind==='pursuit'&&eta(g,e)<3.53&&eta(g,e)>-1.26)
-   const race=hunt?smooth((3.53-eta(g,hunt))/1.18)*smooth((eta(g,hunt)+1.26)/1.29):0
-   const ride=reduced.matches?0:g.surfGain*smooth(g.boost/1.54)*smooth((1.54-g.boost)/.33)
-   const camZ=(11.25+race*4.12+whirl*3.42+ride*.88+clamp((.55-aspect)*7,0,2.3))*(1-.417*intro)*(1-.182*close)
-   const y=camZ*Math.tan(tilt+Math.atan(Math.tan(cam.fov*Math.PI/360)*(.52-.084*intro-.52*race-.156*close)))
-   cam.position.set(x*(.78-.29*whirl+(.22+.29*whirl)*close)+rock+intro*.92,y+rock*.33+heave*.31,camZ)
-   cam.rotation.set(-tilt,x*.0021-lean*.016-g.pull*.027,0,'YXZ')
+   const hunt=g.events.find(e=>e.kind==='pursuit'&&eta(g,e)<4.14&&eta(g,e)>-1.77)
+   const race=hunt?smooth((4.14-eta(g,hunt))/1.94)*smooth((eta(g,hunt)+1.77)/1.86):0
+   const ride=reduced.matches?0:g.surfGain*smooth(g.boost/1.54)*smooth((1.54-g.boost)/.61)
+   const dock=reduced.matches?0:smooth((t-79+Math.min(2,coast))/5.6)
+   // Keep the ship in the lower third while leaving the stern in frame
+   // during pursuit. No roll or pitch is inherited from the mast.
+   const camZ=(11.25+race*3.12+whirl*2.04+ride*.47+clamp((.55-aspect)*7,0,2.3))*(1-.417*intro-.14*close-.085*dock)
+   const aim=.52-.084*intro-.38*race-.104*close+.06*dock
+   const y=camZ*Math.tan(tilt+Math.atan(Math.tan(cam.fov*Math.PI/360)*aim))
+   const follow=.78-.21*whirl+(.22+.21*whirl)*close
+   cam.position.set(x*follow+rock+intro*.92,y+rock*.33+heave*(g.title?.31:.13),camZ)
+   cam.rotation.set(-tilt,x*.0018-lean*.008-g.pull*.014,0,'YXZ')
    cam.updateMatrixWorld()
    const U=sea.material.uniforms
    U.s.value=s;U.clock.value=clock;U.windScale.value=windScale;U.ship.value=x
@@ -125,14 +133,14 @@ export function world(canvas,overlay){
      swash.material.uniforms.strength.value=calm
    }
    const encounters=g.events.slice()
-   if(intro>0)encounters.push({kind:'song',cover:true,side:1,x:4.16,at:t+2})
+   if(g.title)encounters.push({kind:'song',cover:true,side:1,x:4.16,at:t+2})
    for(const e of encounters){
      if(e.kind==='wave'||e.kind==='cove')continue
      const left=eta(g,e),song=e.kind==='song',pursuit=e.kind==='pursuit'
      // Neither singer tracks the ship. Each rock has the same fixed
      // world coordinate before and after the ship draws level with it.
      const dz=e.cover?-11.4+s:-range(g,e)-(s-g.d)
-     if(pursuit?e!==hunt:dz< -57||dz>7)continue
+     if(pursuit?e!==hunt:dz< -80||dz>9)continue
      const {mesh:o,foam}=place(e)
      const F=foam.material.uniforms
      const since=onset(e)-left
@@ -280,7 +288,7 @@ export function world(canvas,overlay){
        part.rotation.set(a*spin+.13*Math.sin(clock*4+phase),phase+age*.46,a*spin*.57+.13*wet*Math.cos(age*4+phase))
      }
    }
-   const phase=elapsed*5.23+arrive*2.3+(g.time||0)*2.6
+   const phase=(g.brisk?g.played*3.27+elapsed*2.93:elapsed*5.23)+arrive*2.3+(g.time||0)*2.6
    for(const {crew,blade,k} of oars){
      const effort=(1-.4*fold)*(1-arrive)*(.94+k*g.steer*.29)
      const reach=Math.cos(phase)*effort

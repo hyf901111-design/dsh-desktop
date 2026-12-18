@@ -221,6 +221,7 @@ function checkVictory(){
  g.loot=loot.state
 }
 function showScene(state){
+ const leavingStory=scene==='story'&&state==='play'&&Number(art.style.opacity||1)>.9
  scene=state;root.setAttribute('mode',state)
  const playing=state==='play',paused=state==='pause',home=state==='home'
  const won=state==='won',lost=state==='lost',story=state==='story'
@@ -229,7 +230,7 @@ function showScene(state){
  if(story)canvas.setAttribute('aria-hidden','true')
  else canvas.removeAttribute('aria-hidden')
  canvas.tabIndex=story?-1:0
- if(!story)drawings.hide()
+ if(!story)drawings.hide(leavingStory&&!reduce.matches)
  for(const el of [hearts,route,destination])show(el,!home&&!story)
  show(pause,playing||paused)
  pause.title=paused?'Continue (Esc)':'Pause (Esc)'
@@ -278,7 +279,7 @@ function cue(e){
  if(age<3.34&&run?.error)return 'Practice voyage · No quota reward.'
  if(age<3.34&&run?.state==='cooldown')return sharedClock(run)
  if(age<3.34)return 'Row for the island beyond the storm.'
- if(age<6.35)return 'The Sirens are singing.'
+ if(!g.brisk&&age<6.35)return 'The Sirens are singing.'
  if(!e)return 'Furl the sail. The beach is close.'
  const left=eta(g,e)
  if(e.kind==='cove')return e.struck?'The keel is caught on the reef.':'An island beyond the reefs!'
@@ -334,7 +335,7 @@ const chapters=[
 ]
 function chapter(page){
  unlock()
- if(page===1&&request)preparing=send({op:'start'})
+ if(page===1&&request)preparing=send({op:'start',course:2})
  showScene('story')
  g.page=page;g.pageTime=0
  set(label,'PROLOGUE  ·  '+['I','II','III'][page-1]+' / III')
@@ -353,14 +354,14 @@ async function start(){
  unlock();ensemble?.stop()
  if(request){
    go.disabled=alt.disabled=true
-   art.style.opacity=''
    set(caption,'Preparing voyage…')
-   run=await (preparing||send({op:'start'}))
+   run=await (preparing||send({op:'start',course:2}))
    preparing=undefined
    if(signal.aborted)return
    go.disabled=alt.disabled=false
  }
- g=beginVoyage(run?.state==='playing'?run.seed:crypto.getRandomValues(new Uint32Array(1))[0],retry)
+ const verified=run?.state==='playing'
+ g=beginVoyage(verified?run.seed:crypto.getRandomValues(new Uint32Array(1))[0],retry,!verified||run.course===2)
  record=run?.state==='playing'?new VoyageLog():undefined
  g.sail=sail
  starting=false;debt=0
@@ -471,7 +472,9 @@ function frame(now){
     g.pageTime+=dt
     if(!reduce.matches){
       g.time+=dt
-      art.style.opacity=String(clamp(Math.min(g.pageTime/.31,(6.4-g.pageTime)/.28),0,1))
+      // Hold the final tableau for the dissolve to the moving boat.
+      const fadeOut=g.page===3?1:(6.4-g.pageTime)/.28
+      art.style.opacity=String(clamp(Math.min(g.pageTime/.31,fadeOut),0,1))
       drawings.draw(g.page,g.pageTime,false)
     }
     if(!reduce.matches&&g.pageTime>=6.4)go.click()

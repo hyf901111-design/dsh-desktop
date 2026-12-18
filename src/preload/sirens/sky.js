@@ -70,8 +70,8 @@ function cloud(rnd,w,h){
  return p.canvas
 }
 
-export function sky(w,height){
- const h=Math.round(.255*height),p=layer(w,height),rng=random(2501)
+export function sky(w,height,horizon){
+ const h=Math.round(horizon*height),p=layer(w,height),rng=random(2501)
  const texture=new T.CanvasTexture(p.canvas)
  texture.minFilter=texture.magFilter=T.NearestFilter;texture.generateMipmaps=false
  const radius=Math.max(7,Math.round(Math.min(.265*h,.11*w)))
@@ -106,7 +106,7 @@ export function sky(w,height){
  function draw(t,pan,storm,reduce){
    const clock=reduce?0:Math.floor(t*15)/15
    const shift=Math.round(w*pan)
-   const mx=Math.round(w*.236+shift*.44)
+   const mx=Math.round(w*.236+shift)
    if(stamp===clock&&prevPan===shift)return mx/w
    stamp=clock;prevPan=shift
    p.fillStyle='#000';p.fillRect(0,0,w,height);p.fillStyle='#fff'
@@ -159,12 +159,8 @@ export function sky(w,height){
    }
    p.drawImage(mountains.canvas,-Math.round(w/2)+shift,0)
    for(let x=0;x<w;x++)if((x*7%13)<8)px(p,x,h+1)
-   // Connect the horizon to the far edge of the 3D water plane.
-   for(let j=0;j<h*.47;j++){
-     const a=mx+Math.round(w*.022*Math.sin(j*5.51+clock*1.82))
-     const width=(.006+.023*(.5+.49*Math.sin(3.81*j+clock*2.7)))*w
-     if(Math.sin(.92*clock+j*5.32)>.04)px(p,a-width*.5,h+2+j,width)
-   }
+   // One continuous horizon. The water shader carries the reflection
+   // from here to the wake, at the same projected longitude as the moon.
    texture.needsUpdate=true
    return mx/w
  }

@@ -1,6 +1,6 @@
 // The nine-note refrain is from Suffering.
 // All other lines, responses, and the overture are written for the voyage.
-import {measure,random,duration,smooth} from './course.js'
+import {measure,random,duration,smooth,leadIn} from './course.js'
 const chords={
  f:[41,53,56,60,65,68],d:[37,53,56,61,65,68],a:[32,51,56,60,63,68],
  e:[39,51,55,58,63,67],b:[34,53,58,61,65,70],c:[36,52,55,58,64,67],
@@ -172,7 +172,7 @@ function landfall(put,bar,c,harmonyUp){
  if([2,4,8,11].includes(bar))put('foam',0,0,1.42,.29,-.28)
 }
 
-export function compose(ctx,key,q,bar,side,harmonyUp,opening,remaining=5){
+export function compose(ctx,key,q,bar,side,harmonyUp,opening,remaining=5,pace=1){
  const beat=4*q
  const {audio,play}=staff(ctx,beat+.34,171*bar+1173*key)
  const section=opening?0:key
@@ -216,7 +216,7 @@ export function compose(ctx,key,q,bar,side,harmonyUp,opening,remaining=5){
    for(const channel of [0,1]){
      const dry=audio.getChannelData(channel),voice=voices.audio.getChannelData(channel)
      for(let i=0;i<voice.length;i++){
-       const left=remaining-i/rate
+       const left=remaining-i/rate*pace
        dry[i]+=voice[i]*smooth((4.26-left)*1.42)*smooth((left-.12)/1.03)
      }
    }
@@ -273,24 +273,28 @@ export function orchestra(ctx,bus,makeWorker){
    src.start(at,offset)
  }
  function update(g){
-   const t=g.run,now=ctx.currentTime
+   // Compress note lengths and bar spacing, never the pitch of the voices.
+   // Keep the audio clock independent of the little surges on each crest.
+   const pace=g.brisk?1.44:1
+   const t=g.brisk?g.played-(g.retry?0:leadIn/pace):g.run,now=ctx.currentTime
    if(origin===null||part!==g||Math.abs(now-origin-t)>.12){
      stop();part=g;origin=now-t
    }
    for(const ahead of [0,.17,1.46,2.19,3.24]){
-     const clock=t+ahead
+     const clock=(t+ahead)*pace
      if(clock>=duration)continue
-     const {section,q,bar,at}=measure(clock)
+     const measureNow=measure(clock)
+     const {section,bar}=measureNow,q=measureNow.q/pace,at=measureNow.at/pace
      const opening=section<0
      if(last!==null&&at<=last+.001)continue
-     const courseAtBar=g.t+at-t
-     const singer=!opening&&g.events.find(e=>e.kind==='song'&&e.at>courseAtBar+.12&&e.at<courseAtBar+4.26+4*q)
+     const courseAtBar=g.t+(at-t)*pace
+     const singer=!opening&&g.events.find(e=>e.kind==='song'&&e.at>courseAtBar+.12&&e.at<courseAtBar+4.26+4*q*pace)
      const remaining=singer?Math.round((singer.at-courseAtBar)*20)/20:0
      const side=singer?.side||0
      const harmonyUp=section>=2||section===1&&(g.path==='Shark Reef'||bar>=5)||section===0&&bar>=6
-     const id=[section,bar,side,+harmonyUp,remaining].join('/')
+     const id=[pace,section,bar,side,+harmonyUp,remaining].join('/')
      if(!cache.has(id)){
-       const params=[section,q,bar,side,harmonyUp,opening,remaining]
+       const params=[section,q,bar,side,harmonyUp,opening,remaining,pace]
        if(worker){
          if(!pending.has(id))worker.postMessage({id,params})
          pending.add(id);continue

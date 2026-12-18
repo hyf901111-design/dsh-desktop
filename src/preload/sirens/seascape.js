@@ -128,6 +128,17 @@ export function ocean(){
        ink=(abs(l)<.043 && rib>.39 && fine>.37 && fleck>.28)?1.:0.;
      }
      if(b<.8&&abs(z)<1.77)ink=0.;
+     // Subpixel waves past the navigable lane resolve as horizontal glints,
+     // rather than a field of glitter that swims as the camera travels.
+     if(depth>32.){
+       vec2 cell=floor(gl_FragCoord.xy*vec2(.28,1.));
+       float haze=smoothstep(32.,84.,depth);
+       float band=h(cell+floor(t*.9)*.01);
+       float beam=abs(lane+.012*sin(cell.y*3.3+t));
+       float distant=step(.91,band)*step(beam,.054);
+       if(beam<.017+.015*band&&sin(cell.y*4.5+t*1.6)>.1)distant=1.;
+       if(h(floor(gl_FragCoord.xy))<haze)ink=distant;
+     }
      gl_FragColor=vec4(vec3(ink),1.);
    }`
  })
@@ -135,8 +146,10 @@ export function ocean(){
  const grid=new T.PlaneGeometry(2,2,152,182)
  const p=grid.attributes.position
  for(let i=0;i<p.count;i++){
-   const v=(p.getY(i)+1)*.5,depth=46*v+137*v**6
-   p.setXYZ(i,p.getX(i)*(14+depth*.56),0,10-depth)
+   // Spend the last few rows at sea level, right up to the vanishing line.
+   // A short plane leaves an empty band when the camera rises over a wave.
+   const v=(p.getY(i)+1)*.5,depth=44*v+69*v**5+1430*v**17
+   p.setXYZ(i,p.getX(i)*(14+depth*.60+depth*.72*v**9),0,10-depth)
  }
  const sea=new T.Mesh(grid,mat)
  sea.frustumCulled=false
