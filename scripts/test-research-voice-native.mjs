@@ -517,25 +517,27 @@ test('separates rapid pane commands on a sampled pause without splitting unfinis
   native.__testAuthorize(id)
   const tone=Float32Array.from({length:9600},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000))
   const silence=ms=>native.__testCommandAudio(48000,Buffer.alloc(48*ms*4))
-  for(const [i,words] of ['折叠底部面板','打开会话搜索','关闭会话搜索','回到工作首页'].entries()) {
+  const phrases=['折叠底部面板','打开会话搜索','关闭会话搜索','展开底部面板','回到工作首页']
+  const partials=['折叠底部面板面','打开会话搜索','关闭会话搜索','展开底部面','回到工作首页']
+  for(const [i,words] of phrases.entries()) {
     native.__testCommandAudio(48000,Buffer.from(tone.buffer))
     native.__testResult(id,words.slice(0,2),false,false)
     silence(280)
     native.__testTick(id,1,.28,true,0)
-    native.__testResult(id,words,false,false)
+    native.__testResult(id,partials[i],false,false)
     // A timer tick without new samples must not manufacture silence.
     native.__testTick(id,1.05,.33,true,0)
     await flush()
     assert.equal(events.filter(e=>e.type==='command-end').length,i)
-    silence(60)
-    native.__testTick(id,1.08,.36,true,0)
+    silence(100)
+    native.__testTick(id,1.1,.38,true,0)
     await flush()
     assert.equal(events.filter(e=>e.type==='command-end').length,i+1)
     assert.equal(events.filter(e=>e.type==='utterance').length,i)
     native.__testResult(id,words,true,false)
   }
   await flush()
-  assert.equal(events.filter(e=>e.type==='utterance').length,4)
+  assert.deepEqual(events.filter(e=>e.type==='utterance').map(e=>e.text),phrases)
   native.cancel(id)
 })
 

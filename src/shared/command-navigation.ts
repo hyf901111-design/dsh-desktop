@@ -132,6 +132,7 @@ export function clientTranscript(text: string, preferClient: boolean) {
   }
   // Streaming speech can repeat a trailing syllable as the next phrase starts.
   const fixed = text.replace(/^((?:打开|回到|返回|切换到)工作首页)[首页](?=[。！!]?\s*$)/u,'$1')
+    .replace(/^((?:展开|收起|折叠)底部面板)[面板](?=[。！!]?\s*$)/u,'$1')
     .replace(/^收集(?=底部面板[。！!]?\s*$)/u, '收起')
   if (fixed !== text && clientCommands(fixed,preferClient)) return fixed
   if (!/绘画|工作曲|侧蓝/u.test(text) || /[「“《"]|名为|叫做?|标题为|输入|填入|粘贴|这(?:个|份|篇|张)(?:研究看板|看板|笔记|表格|演示)/u.test(text)) return text

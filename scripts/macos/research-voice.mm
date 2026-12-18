@@ -898,11 +898,18 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
                            @"(?:工作首页|研究看板|笔记|表格|演示文稿|插件(?:市场)?|定时任务|知识库|聊天|侧边栏|左侧栏|底部面板|右侧屏|右侧的?(?:工作|文件|知识库)(?:页签)?)"
                            @"(?:[，, ]*(?:然后|再|接着)?(?:打开最近项目|展开底部面板|切换到经验记忆))?[。！]?$"
                    options:NSRegularExpressionSearch].location != NSNotFound);
-    if (navigation && session->streamed && now - session->background.lastTail >= .26) {
+    // The local partial can lag the final syllable (底部面) or repeat one
+    // (底部面板面). End the audio on a real pause even then. The partial is
+    // never completed here or submitted as a command.
+    if (session->streamed && quiet && !backgroundPause && !unfinished && !session.caution &&
+        now - session->background.lastTail >= .26) {
       os_unfair_lock_lock(&session->audioLock);
-      const bool paused = session->clip.eligible() && session->clip.quiet() >= .32;
+      const double silence = session->clip.eligible() ? session->clip.quiet() : 0;
       os_unfair_lock_unlock(&session->audioLock);
-      if (paused) {
+      const BOOL pendingPane = silence >= .36 &&
+          [words rangeOfString:@"^(?:请|帮我)?(?:展开|收起|折叠)(?:底部[面板]{0,3}|[左右]侧[栏屏]{0,2}|侧边栏?栏?)[。！]?$"
+                       options:NSRegularExpressionSearch].location != NSNotFound;
+      if ((navigation && silence >= .32) || pendingPane) {
         [self rotateCommand:session submit:YES];
         return;
       }

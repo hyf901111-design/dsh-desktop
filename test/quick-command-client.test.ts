@@ -1,6 +1,6 @@
 import { Window } from 'happy-dom'
 import { afterEach, expect, it, vi } from 'vitest'
-import { clientCommands, type ClientTarget, type CommandDestination } from '../src/shared/command-navigation'
+import { clientCommands, clientTranscript, type ClientTarget, type CommandDestination } from '../src/shared/command-navigation'
 import { CommandController } from '../src/main/quick-command/controller'
 import { CommandExecution } from '../src/main/quick-command/execution'
 import { VoiceIntent } from '../src/main/quick-command/voice-intent'
@@ -26,6 +26,8 @@ it('repairs observed Mandarin homophones only for complete spoken client actions
   expect(recognized('新建当前应用绘画')).toBe('新建当前应用会话')
   expect(recognized('回到工作首页首')).toBe('回到工作首页')
   expect(recognized('收集底部面板')).toBe('收起底部面板')
+  expect(recognized('折叠底部面板面')).toBe('折叠底部面板')
+  expect(clientTranscript('输入折叠底部面板面',true)).toBe('输入折叠底部面板面')
   expect(recognized('按工作曲显示')).toBe('按工作区显示')
   expect(recognized('把左侧蓝收起来')).toBe('把左侧栏收起来')
   expect(targets(recognized('打开知识库然后切换到经验记忆打开绘画搜索')!)).toEqual([
