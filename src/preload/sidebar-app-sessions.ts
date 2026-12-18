@@ -52,7 +52,14 @@ export function sidebarAppSessions(lookup: Lookup, changed: () => void) {
         const entry = metadata(id)
         // A tab can preview adding another document to the current session.
         // Only a created document or a user turn permanently joins this list.
-        if (id === activeId || entry?.sidebarApps?.includes(app) || entry?.office?.[app]) return true
+        if (id === activeId) {
+          // Creating a blank document does not advance the session timestamp.
+          // Discard an earlier miss (or a lookup still in flight) so that
+          // leaving the tab checks whether the preview became a document.
+          if (!hits.get(id)?.populated) hits.delete(id)
+          return true
+        }
+        if (entry?.sidebarApps?.includes(app) || entry?.office?.[app]) return true
         if (!checkDocument) return false
         const hit = hits.get(id)
         if (!hit || hit.time !== row.time) {

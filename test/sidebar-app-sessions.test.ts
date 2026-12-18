@@ -88,3 +88,23 @@ it('keeps a session in its created apps and temporarily shows a tab preview with
   await vi.waitFor(()=>expect(list.loading('presentation')).toBe(false))
   expect(list.rows(items,'presentation',meta)).toEqual([])
 })
+
+it('rechecks a negative lookup after adding a blank board without changing the session timestamp', async () => {
+  const items = [row('presentation'), row('unrelated')]
+  const meta = () => undefined
+  let created = false
+  const lookup = vi.fn(async (_app: string, ids: string[]) => created ? ids.filter(id => id === 'presentation') : [])
+  const list = sidebarAppSessions(lookup, vi.fn())
+  const browse = (active?:string) => list.rows(items,'research',meta,active)
+  expect(browse()).toEqual([])
+  await vi.waitFor(() => expect(list.loading('research')).toBe(false))
+  // Visiting the tab alone does not add a board.
+  expect(browse('presentation')).toEqual([items[0]])
+  expect(browse()).toEqual([])
+  await vi.waitFor(() => expect(list.loading('research')).toBe(false))
+  expect(browse()).toEqual([])
+  expect(browse('presentation')).toEqual([items[0]])
+  created = true
+  await vi.waitFor(() => expect(browse()).toEqual([items[0]]))
+  expect(lookup).toHaveBeenLastCalledWith('research',['presentation'])
+})
