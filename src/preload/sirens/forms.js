@@ -51,6 +51,12 @@ function crag(f,x,y,z,w,h,d,rng,n=9){
       const angle=a+i*2*pi/n,rad=R*seed[i]*(.94+.14*rng())
       q.push([x+w*(Math.cos(angle)*rad+k*j/3), y+h*(j===0?-.18:[0,.32,.71,.965][j]+rng()*.13), z+d*(Math.sin(angle)*rad+b*j/3)])
     }
+    // Continue the base beneath the deepest trough. Foam follows the
+    // moving water, so a receding wave reveals rock instead of a gap.
+    if(!j)for(let i=0;i<n;i++){
+      const a=q[i],b=q[(i+1)%n]
+      f.quad(a,b,[b[0],-3,b[2]],[a[0],-3,a[2]],.055+.082*(i%3))
+    }
     if(j)for(let i=0;i<n;i++){
       const l=(i+1)%n,A=prev[i],B=prev[l],C=q[l],D=q[i]
       const norm=V(...B).sub(V(...A)).cross(V(...D).sub(V(...A))).normalize()
@@ -68,10 +74,6 @@ export function reef(i){
   for(let k=-1;k<=1;k+=2){
     crag(f,k*.96,0,k*.41,.86,.86+(k===1?1.17:.29)+.5*rng(),1,rng)
     crag(f,k*.46,0,1,.81,.73,.58,rng)
-  }
-  for(let j=0;j<17;j++){
-    const a=rng()*2*pi
-    f.box(1.5*Math.sin(a),.08+rng()*.06,1.22*Math.cos(a),rng()*.62,.038,.12,1)
   }
   f.colors=f.colors.map(v=>v>.97?1:.065+v*.83)
 
@@ -417,79 +419,164 @@ export function siren(){
    for(let j=0;j<5;j++){
      const x=(rng()-.5)*(2.3-.32*j),z=end*(1.65+.63*j)
      crag(shelf,x,-.06,z,1.05-.13*j,.6+rng()*(1.06-.16*j),.94,rng,7)
-     for(const k of [-1,1])shelf.box(x+k*(.9-.1*j),.095,z,.11+rng()*.22,.04,.52,.99)
    }
  }
  island.userData.shelf=shelf.mesh()
  island.add(island.userData.shelf)
  return island
 }
-export function wreck(){
- const f=new Form()
+// Grounded, stern first. The irregular ends of each strake stop at a
+// different rib. Leave the gaps open so the sea actually breaks through.
+export function wreck(large,broken=false){
+ const f=new Form(),rng=random(large?2893:7341)
+ const section=(u,v,k)=>{
+   const stem=u*u*u,heel=.17*k*(1-u)
+   const x=-2.62+4.48*u+v*(.39*u-.21)
+   const y=-2.37+2.33*u+1.04*stem+v*(2.21+.3*u)+heel
+   const z=k*(.57+.68*v)*(1-.96*stem)
+   return [x,y,z]
+ }
+ const N=14,shade=[.06,.22,.04,.32,.12,.04,.21,.02]
  for(const k of [-1,1]){
-   f.quad([-1.45,.48,k*.54],[1.61,.83,k*.48],[1,-.34,k*.22],[-1.1,-.3,k*.28],.14)
-   for(let i=0;i<5;i++){
-     const x=-1.35+i*.22
-     f.pole([x,.16,k*.48],[x-.12,.71+.28*Math.sin(i*2.3),k*.62],.045,.92,.033)
+   for(let i=0;i<N;i++){
+     const a=i/N,b=(i+1)/N
+     for(let j=0;j<8;j++){
+       const lo=j/8,hi=(j+1)/8-.011
+       const torn=3+((j*7+(k+1)*3)%6)
+       if(i<torn||i===8&&j===5||i===9&&j===6)continue
+       const A=section(a,lo,k),B=section(b,lo,k),C=section(b,hi,k),D=section(a,hi,k)
+       if(i===torn){
+         A[0]-=rng()*.78;D[0]-=rng()*.48
+         f.tri(A,D,[A[0]-.51,A[1]+.09,A[2]+k*.12],.49)
+       }
+       f.quad(A,B,C,D,shade[j]+rng()*.075)
+       if(j===7||j===4||j===1){
+         f.pole(D,C,j===7?.078:.032,j===7?1:.83,undefined,5,.15)
+       }
+     }
+     if(i<10){
+       const h=.52+.52*rng(),a0=section(a,0,k)
+       const tip=section(a,h,k)
+       tip[0]-=rng()*.48
+       f.pole(a0,tip,.087,.43,.066,5,.46)
+       f.pole(tip,[tip[0]-.14,tip[1]+.18+rng()*.46,tip[2]+.08*k],.071,1,.008)
+       f.pole(tip,[tip[0]+.044,tip[1]+.16,tip[2]],.053,.72,.011)
+     }else{
+       f.quad(section(a,.95,k),section(b,.95,k),section(b,.95,0),section(a,.95,0),.21)
+     }
    }
-   for(let j=0;j<3;j++){
-     const y=.41-j*.2
-     f.pole([-.42-.11*j,y,k*.57],[1.77-.14*j,y+.42,k*.52],.058,j===0?1:.6,.034)
+   // The painted eye is still visible on the high cheek of the bow.
+   const eye=(u,v)=>{
+     const p=section(u,v,k);p[2]+=.054*k
+     return p
    }
+   const A=eye(.775,.82),B=eye(.868,.69),C=eye(.968,.795),D=eye(.87,.926)
+   f.quad(A,B,C,D,1)
+   const [x,y,z]=eye(.866,.816)
+   f.orb(x,y,z,.194,.199,.139,0,0)
+   f.orb(x-.045,y+.054,z+.138*k,.052,.05,.03,1,0)
+   f.line([eye(.767,.895),eye(.845,.985),eye(.965,.94)],0,.041,1)
+   // Broken oars and two bronze shields hanging from their straps.
+   for(const u of [.53,.65]){
+     const [x,y,z]=section(u,.97,k)
+     f.pole([x,y,z],[x-.19,y-.4,z+.08*k],.044,.82)
+     f.pole([x-.19,y-.4,z+.08*k],[x-.19,y-.4,z+.18*k],.277,.97,.278,12,0)
+     f.pole([x-.19,y-.4,z+.18*k],[x-.19,y-.4,z+.2*k],.207,.04,.204,12,0)
+     f.orb(x-.19,y-.4,z+.21*k,.087,.087,.069,.91)
+   }
+   f.pole(section(.37,.34,k),[-1.56,.46,k*1.48],.065,.88,.036)
  }
- f.pole([1.24,.1,0],[1.91,1.3,0],.1,.9,.076)
- f.pole([-.05,0,0],[-.72,2.79,0],.11,.86,.06)
- f.pole([-1.68,2.13,0],[.66,2.56,0],.07,1,.045)
-
- for(let i=0;i<8;i++){
-   const x=-1.58+.22*i,y=2.16+.04*i
-   const v=i%3===0?.38:.7
-   if(i===5||i===7)continue
-   f.quad([x,y,.1],[x+.216,y+.04,.1],[x+.36,y-.31-.12*(i%4),.22],[x+.09,y-(i%2?.66:1.05),.22],v)
+ // High, hooked stem with a splintered bronze ram at the waterline.
+ const stem=[section(1,0,0),section(1,1,0),[2.2,3.87,0],[2,4.2,0],[1.68,4.27,0],[1.47,4.08,0],[1.53,3.89,0]]
+ f.line(stem,0,.153,.58)
+ f.line(stem.map(([x,y,z])=>[x+.115,y+.075,z+.065]),0,.047,1)
+ f.pole([1.12,.07,0],[2.64,1.47,0],.28,.73,.083,6,.48)
+ // A torn shroud draped from the stump. The two silhouettes deliberately
+ // break at different heights, with only one length of yard still lashed on.
+ const mast=large&&!broken?[-1.25,4.94,.12]:[-1.72,3.49,-.16]
+ const [x,y,z]=mast
+ f.pole([.12,-1.24,0],mast,.21,.57,.109,9,.51)
+ for(const dx of [-.22,.028,.152]){
+   f.pole([x+dx*.37,y-.11,z],[x+dx,y+.37+rng()*.47,z+dx*.35],.081,.91,.007)
  }
- // The last intact rail carries the same ring shields as the player's galley.
- for(const k of [-1,1]){
-    for(let j=0;j<3;j++){
-      const x=.14+j*.49,y=.55+.102*j
-      f.pole([x,y,.54*k],[x,y,.63*k],.204,.94,.2,10,0)
-      f.pole([x,y,.63*k],[x,y,.65*k],.135,0,.123,9,0)
-      f.pole([x,y,.65*k],[x,y,.67*k],.049,1,.052,8,0)
-    }
-    if(k===1)f.line([[1.61,.83,0],[1.96,1.3,0],[1.91,1.54,0],[1.67,1.61,0],[1.57,1.41,0]],0,.053,.9)
+ const yard=broken?[.16,1.08,.56]:large?[.65,y-1.6,.39]:[.32,y-.51,.41]
+ f.pole([x-.94,y+.14,0],yard,.082,.85,.044)
+ for(let i=0;i<10;i++){
+   if(i===2||i===6||i===7)continue
+   const rag=(u,v)=>[x-.91+(yard[0]-x+.91)*u+.23*v,y+.14+(yard[1]-y-.14)*u-v,.1+.32*u+.16*v]
+   const h=.27+rng()*1.39
+   f.quad(rag(i/10,0),rag((i+1)/10,0),rag((i+1)/10,h*.53),rag(i/10,h),i%3===0?.34:.88)
  }
- // A torn swallow on the surviving half of the sail, and a slack forestay.
- f.tri([-.99,1.67,.26],[-1.45,2.08,.16],[-.93,1.88,.19],0)
- f.tri([-.99,1.67,.26],[.08,2.37,.14],[-.28,1.94,.24],0)
- f.line([[-.67,2.65,.03],[.07,1.61,.22],[.61,1.19,.34],[1.16,1.02,.31],[1.7,1.56,.06]],0,.023,.95)
- f.pole([-.69,2.62,0],[-.89,3.07,0],.071,.94,.013)
- f.pole([-.69,2.61,.03],[-.67,2.95,.11],.059,.96,.015)
- f.box(.42,.06,-.78,1.24,.081,.15,.91,rot(-.05,.21,-.06))
- f.box(.29,.48,.11,.47,.51,.58,.25,rot(.08,.14,.32))
- f.box(-1.18,.075,1,1.54,.13,.22,.86,rot(.04,.2,-.03))
- return f.mesh()
+ const rope=(a,b,sag)=>{
+   const pts=[]
+   for(let i=0;i<=12;i++){
+     const u=i/12
+     pts.push(a.map((n,j)=>n+u*(b[j]-n)-(j===1?4*u*(1-u)*sag:0)))
+   }
+   f.line(pts,0,.022,.93)
+ }
+ rope(mast,stem[2],1.21)
+ rope(mast,section(.47,.69,1),.42)
+ rope(mast,[-2.17,-.43,.2],.58)
+ const mesh=f.mesh()
+ if(large){
+   // Keep the waterline narrow, but reveal the height of the forecastle.
+   mesh.geometry.scale(1.06,broken?1.34:1.2,1.13)
+ }else{
+   // Less of the smaller wreck is above water, and its snapped yard
+   // leans further out over the flooded stern.
+   mesh.geometry.scale(.72,.74,.87)
+   mesh.geometry.translate(0,-.33,0)
+ }
+ return mesh
 }
 
 export function shark(){
- const pack=new T.Group(),f=new Form(),tail=new Form()
- f.orb(.06,0,0,1.52,.54,.64,.20,.65)
- f.pole([-.42,.065,0],[-1.74,.02,0],.51,.30,.124,12,.42)
+ const pack=new T.Group(),f=new Form()
+ // Countershaded spindle, narrowing sharply at the caudal peduncle.
+ const sections=[[-1.68,.096],[-1.37,.17],[-.89,.31],[-.4,.5],[.11,.58],[.58,.54],[1,.41],[1.38,.246],[1.59,.061],[1.62,0]]
+ const point=(i,j)=>{
+   const [x,r]=sections[i],a=j*pi/8
+   return [x,r*Math.cos(a)*.88,r*Math.sin(a)*1.12]
+ }
+ for(let i=1;i<sections.length;i++)for(let j=0;j<16;j++){
+   const belly=Math.cos((j+.5)*pi/8)
+   const v=belly<-.21?.82:belly<.29?.28:.072+.16*Math.max(0,Math.sin(j*pi/4))
+   f.quad(point(i-1,j),point(i,j),point(i,j+1),point(i-1,j+1),v)
+ }
  f.tri([-.65,.38,.02],[.36,.41,.02],[-.56,1.48,.02],.27)
  f.line([[.36,.41,.02],[-.56,1.48,.02],[-.47,.78,.02],[-.65,.38,.02]],0,.036,1)
  for(const k of [-1,1]){
    const point=[-.68,-.025,k*1.31]
    f.tri([-.55,.18,k*.4],[.41,.08,k*.48],point,.45)
    f.pole(point,[.41,.08,k*.48],.018,.98,.044)
-   f.orb(1,.20,k*.405,.122,.09,.06,1,0)
-   f.orb(1.04,.20,k*.45,.049,.055,.035,0,0)
+   f.orb(1,.17,k*.406,.072,.06,.044,.95,0)
+   f.orb(1.02,.17,k*.44,.042,.038,.03,0,0)
    for(let j=0;j<3;j++)f.pole([.39+.12*j,.03,.63*k],[.31+.13*j,.28,.56*k],.023,.98)
-   f.pole([.83,-.03,.57*k],[1.47,.069,.21*k],.064,0,.038)
-   for(let j=0;j<5;j++)f.tri([.84+j*.12,.015+j*.017,k*(.58-j*.062)],[.95+j*.12,.032+j*.017,k*(.52-j*.062)],[.91+.12*j,-.098+.017*j,k*(.56-j*.062)],1)
+   f.line([[.81,-.055,k*.52],[1.16,-.096,k*.39],[1.46,-.07,k*.195]],0,.021,.02)
  }
- tail.tri([0,0,0],[-.72,.93,0],[-.34,0,0],.58)
- tail.tri([0,0,0],[-.61,-.47,0],[-.34,0,0],.42)
- tail.line([[-.72,.93,0],[0,0,0],[-.61,-.47,0]],0,.04,1)
- const fin=tail.mesh()
- fin.position.set(-1.6,0,0);pack.add(f.mesh(),fin)
+ // Both lobes grow out of the same flexible spindle.
+ f.pole([-1.58,0,0],[-1.94,.02,0],.126,.19,.073)
+ for(const k of [-1,1]){
+   const tip=k>0?[-2.54,.83,0]:[-2.36,-.47,0]
+   f.tri([-1.67,.02,0],tip,[-2.04,k*.09,0],.28)
+   f.line([tip,[-1.78,.06*k,0]],0,.033,.93)
+ }
+ const body=f.mesh(),pos=body.geometry.getAttribute('position')
+ const rest=pos.array.slice()
+ pos.setUsage(T.DynamicDrawUsage)
+ pack.add(body)
+ // Send a bend from the gills down to the flukes, keeping the snout
+ // almost still. This also keeps the forked tail attached on a turn.
+ pack.userData.swim=phase=>{
+   for(let i=0;i<rest.length;i+=3){
+     const x=rest[i],u=Math.max(0,.52-x)/3.06
+     const flex=Math.sin(phase-4.1*u)
+     pos.array[i]=x+.124*u*u*flex*flex
+     pos.array[i+2]=rest[i+2]+.73*u*u*flex
+   }
+   pos.needsUpdate=true
+ }
  return pack
 }
 
@@ -626,39 +713,4 @@ export function cove(){
    .replace('grain*.42+hash(p)*.21','grain*.285+hash(p)*.16+.185*mod(p.y,2.)')
    .replace('depth>46.','depth>105.').replace('smoothstep(46.,74.,depth)','smoothstep(105.,161.,depth)')
  return island
-}
-
-// A deep-bellied trader with a striped linen sail. Rail and hull taper
-// together, ending in the recurved timber of the stem and stern.
-export function merchant(){
- const f=new Form()
- const rib=(u,h,k)=>[u*(2.32+.47*h),-.48+1.42*h+Math.pow(u,4)*(.33+h*.39),k*(.48+.19*h)*(1-u*u)]
- for(const k of [-1,1]){
-   for(let i=0;i<18;i++){
-     const a=i/9-1,b=(i+1)/9-1
-     for(const [j,v] of [.18,.055,.27,.02].entries()){
-       f.quad(rib(a,j/4,k),rib(b,j/4,k),rib(b,(j+1)/4,k),rib(a,(j+1)/4,k),v)
-     }
-     f.pole(rib(a,1,k),rib(b,1,k),.052,1,.052,5,0)
-     f.pole(rib(a,.68,k),rib(b,.68,k),.028,.97)
-     f.quad(rib(a,1,k),rib(b,1,k),rib(b,1,-k),rib(a,1,-k),.18)
-   }
-   for(let i=-3;i<=3;i++){
-     const [x,y,z]=rib(i/5,.84,k)
-     f.orb(x,y,z,.183,.192,.085,.79)
-     f.orb(x,y,z+k*.07,.073,.072,.038,.04)
-   }
-   f.line([rib(k,.47,1),rib(k,1,1),[2.72*k,1.94,0],[2.56*k,2.04,0],[2.49*k,1.89,0]],0,.089,.7)
-   f.line([[2.61*k,1.58,0],[-.11,4.43,0],[1.79*k,4.13,0],[2.31*k,1.37,0]],0,.019,.88)
- }
- f.pole([-.11,.81,0],[-.11,4.66,0],.08,.6,.048)
- f.pole([-1.99,4.06,0],[1.86,4.06,0],.059,.93)
- f.tri([-.11,4.61,0],[-.11,4.27,0],[-1.08,4.48,0],1)
- const sail=(u,v)=>[u*(1.82-.34*v)-.07+.24*Math.sin(v*pi),4.02-v*2.41+.19*v*u*u-.11*(1-u*u),.51*Math.sin(v*pi)*(.98-.36*u*u)]
- for(let i=0;i<9;i++)for(let j=0;j<7;j++){
-   const a=i/4.5-1,b=(i+1)/4.5-1,c=j/7,d=(j+1)/7
-   f.quad(sail(a,c),sail(a,d),sail(b,d),sail(b,c),i%2?.16:1-.29*c)
-   if(j===6)f.pole(sail(a,1),sail(b,1),.036,.99)
- }
- return f.mesh()
 }

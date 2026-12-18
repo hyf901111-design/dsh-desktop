@@ -3,7 +3,7 @@ import * as M from './forms.js'
 import {tentacle} from './tentacle.js'
 import {voiceAt} from './siren-voice.js'
 import {sky} from './sky.js'
-import {ocean,disturbance,rollerHeight,swellHeight,crestZ} from './seascape.js'
+import {ocean,disturbance,rollerHeight,swellHeight,crestZ,updateSwell} from './seascape.js'
 import {clamp,smooth,heightAt,seaState,leadIn,duration,distance,slope,lockTime,onset,eta,range,call,random,center} from './course.js'
 export const castSeconds=1.55
 export function world(canvas,overlay){
@@ -19,15 +19,16 @@ export function world(canvas,overlay){
  let W,H,aspect,tilt,refW,refH,heavens
  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
  const models={arm:()=>tentacle(M.ink),song:M.siren,reef:M.shoal,island:M.island,maelstrom:()=>new T.Group(),
-   shark:M.shark,pursuit:M.shark,wreck:M.wreck,ship:M.merchant}
+   shark:M.shark,pursuit:M.shark,wreck:()=>M.wreck(false),ship:()=>M.wreck(true),hulk:()=>M.wreck(true,true)}
  const pool=Object.fromEntries(Object.keys(models).map(k=>[k,[]]))
  const rain=random(7912)
  const drops=Array.from({length:95},()=>[rain(),rain(),rain()+.72])
  function place(e){
-   const poolOf=pool[e.kind]
+   const type=e.kind==='ship'&&Math.abs(e.rake)>3.65?'hulk':e.kind
+   const poolOf=pool[type]
    let o=poolOf.find(a=>!a.mesh.visible)
    if(!o){
-     const mesh=models[e.kind](poolOf.length)
+     const mesh=models[type](poolOf.length)
      const foam=disturbance(e.kind,frame)
      scene.add(mesh)
      scene.add(foam)
@@ -98,41 +99,36 @@ export function world(canvas,overlay){
      rolls[visible++].set(-range(g,e),slope*e.side,height)
    }
    for(let j=visible;j<rolls.length;j++)rolls[j].set(0,0,0)
-   // Let the silhouette travel first. A long shoulder builds in front
-   // of it, breaks, then runs under the keel as a much lower swell.
    const swell=frame.swell.value
-   swell.set(0,0,0,0)
-   for(const e of g.events){
-     if(!e.swell)continue
-     const {peak,slant,height,phase}=e.swell
-     const age=peak-eta(g,e)
-     if(age< -1.62||age>1.28)continue
-     const z=-7.1+11.3*age
-     const heave=smooth((age+1.62)/1.61)*smooth((1.28-age)/.61)
-     const lift=2.15+4.1*Math.tan(cam.fov*Math.PI/360)
-     const face=smooth((age+.92)/.82)*smooth((-z-2.18)/4.42)
-     const crest=(.89*heave+lift*face)*height*(1-smooth(sink/.68))
-     swell.set(z,crest,slant,phase+age*1.64)
-     break
-   }
+   updateSwell(swell,g,sink)
    const waveY=(x,z)=>{
      const r=Math.hypot(pit.x-x,pit.y-z)
      let h=heightAt(x,z,s,clock,windScale)+swellHeight(x,z,swell)
      for(let i=0;i<visible;i++)h+=rollerHeight(x,z,rolls[i])
      return h+pit.z*(.34*Math.exp(-2.46*(r-3.65)**2)-2.32*Math.exp(-r*r*.174))
    }
-   if(dt&&swell.y>1.9&&!reduced.matches){
+   if(dt&&swell.y>3&&swell.x<4&&!reduced.matches){
      for(let j=0;j<3;j++){
        const u=g.x+18*(Math.random()-.5),v=crestZ(u,swell)
        splash(u,waveY(u,v)+.04,v,2)
      }
    }
    const x=g.x+((g.cove?.x??g.x)-g.x)*arrive,lean=g.lean*(1-arrive)
-   const fore=waveY(x,-1.75),aft=waveY(x,1.75),mid=waveY(x,0)
-   const heave=.29*(fore+aft)+.42*mid
-   const pitch=Math.atan2(fore-aft,3.5),bank=.5*(waveY(x+1,0)-waveY(x-1,0))
+   // Sample out to the ends of the waterline. The hull rides up bow
+   // first, balances on the crest, then tips forward as the stern lifts.
+   const fore=waveY(x,-2.14),aft=waveY(x,2.14),mid=waveY(x,0)
+   const heave=.27*(fore+aft)+.46*mid
+   const pitch=Math.atan2(fore-aft,4.28)
+   const bank=Math.atan2(waveY(x+1,0)-waveY(x-1,0),2)
    ship.position.set(x,heave-.035,0)
-   ship.rotation.set(pitch*(reduced.matches?.32:.82),-lean*.52-.21*intro,bank*(reduced.matches?.36:.83)-lean*.23+rock)
+   ship.rotation.set(pitch*(reduced.matches?.54:.88),-lean*.52-.21*intro,bank*(reduced.matches?.36:.74)-lean*.23+rock,'YXZ')
+   if(dt&&!broken&&swell.y>3&&Math.abs(pitch)>.23&&!reduced.matches){
+     const z=pitch>0?-1.94:1.64
+     for(const side of [-1,1]){
+       const u=x+side*.73
+       splash(u,waveY(u,z)+.03,z,1)
+     }
+   }
    // Pull the camera out to show the stern when a fin enters the wake.
    const hunt=g.events.find(e=>e.kind==='pursuit'&&eta(g,e)<4.14&&eta(g,e)>-1.77)
    const race=hunt?smooth((4.14-eta(g,hunt))/1.94)*smooth((eta(g,hunt)+1.77)/1.86):0
@@ -140,14 +136,19 @@ export function world(canvas,overlay){
    const dock=reduced.matches?0:smooth((t-79+Math.min(2,coast))/5.6)
    // Keep the ship in the lower third while leaving the stern in frame
    // during pursuit. No roll or pitch is inherited from the mast.
-   const camZ=(11.25+race*3.12+whirl*2.04+ride*.47+clamp((.55-aspect)*7,0,2.3))*(1-.417*intro-.14*close-.085*dock)
+   // A little delayed lift keeps the horizon steady without cancelling
+   // the climb. As the crest passes aft, the camera clears its shoulder.
+   const lift=swellHeight(x,0,swell),wakeLift=swellHeight(x,5,swell)
+   const clearance=Math.max(0,swellHeight(x,8,swell))*.21
+   const clear=clearance+(reduced.matches?.7*lift+.12*wakeLift:.17*lift+.25*wakeLift)
+   const camZ=(11.25+.13*Math.max(0,lift)+race*3.12+whirl*2.04+ride*.47+clamp((.55-aspect)*7,0,2.3))*(1-.417*intro-.14*close-.085*dock)
    const aim=.52-.084*intro-.38*race-.104*close+.06*dock
    const y=camZ*Math.tan(tilt+Math.atan(Math.tan(cam.fov*Math.PI/360)*aim))
    const follow=.78-.21*whirl+(.22+.21*whirl)*close
    // Start over the starboard quarter, then arc behind the mast. The
    // horizon stays level and the moon and reflection pan together.
    const orbit=.255*pullback
-   cam.position.set(x*follow+rock+intro*.92+camZ*Math.sin(orbit),y+rock*.33+heave*(g.title?.31:.13),camZ*Math.cos(orbit))
+   cam.position.set(x*follow+rock+intro*.92+camZ*Math.sin(orbit),y+rock*.33+heave*(g.title?.31:.13)+clear,camZ*Math.cos(orbit))
    cam.rotation.set(-tilt,orbit+x*.0018-lean*.008-g.pull*.014,0,'YXZ')
    cam.updateMatrixWorld()
    const U=sea.material.uniforms
@@ -216,39 +217,47 @@ export function world(canvas,overlay){
        o.position.set(u,waveY(u,z)-1.96+1.45*rise+.69*charge-2.35*dive,z)
        o.scale.setScalar(1.24)
        o.rotation.set(0,yaw,.09*Math.cos(7.18*clock)-.36*dive)
-       o.children[1].rotation.y=.73*Math.sin((e.locked?14:9)*clock)
+       o.userData.swim(clock*8.1+3.7*charge+e.id)
        foam.position.set(u,.04,z)
        foam.rotation.order='YXZ';foam.rotation.y=yaw
        F.side.value=1;F.strength.value=rise*(1-dive);F.gap.value=e.locked?1:0
        continue
      }
-     if(e.kind==='shark'||e.kind==='wreck'||e.kind==='ship'){
+     if(e.kind==='wreck'||e.kind==='ship'){
+       const large=e.kind==='ship',side=Math.sign(e.rake)
+       const yaw=Math.atan(e.rake/9.6)
+       // Grounded on the seabed. The water covers the broken timbers,
+       // while the stem and the snapped mast keep their bearing.
+       o.position.set(e.x,0,dz)
+       o.scale.set(side,1+.048*Math.sin(g.wind+e.id*3.74),1)
+       o.rotation.set(0,yaw,.045*Math.sin(e.id+g.wind),'YXZ')
+       foam.rotation.order='YXZ';foam.rotation.y=yaw
+       foam.scale.x=large?1.47:1
+       F.side.value=side
+       F.age.value=clock
+       if(dt&&!reduced.matches&&dz> -27&&dz<3&&Math.random()<.35){
+         const u=e.x+side*(Math.random()*2.8-1.4),v=dz+1
+         splash(u,waveY(u,v),v,2)
+       }
+       continue
+     }
+     if(e.kind==='shark'){
        const u=center(e,left),dir=Math.sign(e.speed)
        const tide=clock*3.94+e.id
        foam.position.x=u
        F.side.value=dir
        o.position.set(u,waveY(u,dz),dz)
-       if(e.kind==='shark'){
-         // Tail stays submerged. The leading fin precedes a low, arcing breach.
-         const breach=1.87+.12*Math.cos(e.id+g.wind)
-         const breakWater=smooth((breach-left)*1.63)*smooth((left+.002)*1.65)
-         const dive=e.hit?smooth((t+sink-e.hitAt)/.21):smooth((.07-left)/.57)
-         o.scale.set(dir*1.19,1.18,1.12)
-         o.position.y+=-.67-1.74*dive+.87*breakWater+.061*Math.sin(tide)-1.46*(1-smooth((since+.06)/.56))
-         o.rotation.y=dir*(-.22+.13*Math.sin(7.5*clock))
-         o.rotation.z=dir*(.05*Math.sin(tide)-.12*Math.sin(3.7*(1.03-left))*breakWater)
-         o.children[1].rotation.y=.61*Math.sin(10*clock+g.wind)
-       }else if(e.kind==='ship'){
-         o.scale.x=dir
-         o.rotation.set(.062*Math.sin(.65*tide),-.09*dir,.064*Math.sin(tide*.62))
-         foam.scale.x=1.59
-       }else{
-         o.scale.y=e.swell?1.24:1
-         o.position.y-=.12
-         o.rotation.z=.19*dir+.085*Math.sin(tide*.78)
-         o.rotation.y=-.38*dir+.14*Math.cos(1.65*clock+g.wind)
-         o.rotation.x=.097*Math.sin(tide*.82)
-       }
+       // Tail stays submerged. The leading fin precedes a low, arcing breach.
+       const breach=1.84+.17*Math.cos(e.id+g.wind)
+       const breakWater=smooth((breach-left)*1.52)*smooth((left+.17)*1.17)
+       const dive=e.hit?smooth((t+sink-e.hitAt)/.21):smooth((.07-left)/.57)
+       o.scale.set(dir*1.19,1.18,1.12)
+       const shoulder=waveY(u+dir,dz),fluke=waveY(u-dir,dz)
+       o.position.y=.32*(shoulder+fluke)+.36*o.position.y-.63-1.74*dive+.64*breakWater+.054*Math.sin(tide)-1.46*(1-smooth((since+.06)/.56))
+       o.rotation.y=dir*(-.22+.13*Math.sin(7.5*clock))
+       o.rotation.z=dir*(.36*Math.atan2(shoulder-fluke,2)+.16*Math.sin(3.7*(left-.88))*breakWater)
+       foam.rotation.order='YXZ';foam.rotation.y=o.rotation.y
+       o.userData.swim(8.4*clock+g.wind+e.id)
        continue
      }
      o.position.set(e.x,0,dz)
@@ -276,7 +285,8 @@ export function world(canvas,overlay){
         o.rotation.y=.27
      }else{
         const rock=o.children[0]
-        rock.scale.set(1.15,e.swell?1.34:.86,1.09)
+        const strata=Math.sin(e.id*11.08+g.wind)
+        rock.scale.set(1.1+.08*strata,(e.swell?1.34:.96)+.15*strata,1.02-.09*strata)
         rock.rotation.y=.78*Math.sin(e.id*2.53+g.wind)
         const flock=o.userData.flock
         if(flock){
@@ -297,7 +307,7 @@ export function world(canvas,overlay){
           }
         }
 
-        o.position.y=-.27+.038*Math.sin(t*3.82)
+        o.position.y=-.27
      }
    }
    const furl=g.cove?.done?smooth((t-g.cove.at+coast)/1.31):0

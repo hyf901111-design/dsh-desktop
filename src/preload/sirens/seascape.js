@@ -1,26 +1,42 @@
 import * as T from 'three'
-import {wind,taperStart,taperEnd,shelter,waveStrength} from './course.js'
+import {wind,taperStart,taperEnd,shelter,waveStrength,eta,smooth} from './course.js'
 // The rendered crest and the buoyancy samples use the same cross section.
 // A broad back rounds into a steeper face and a trough on its leading edge.
 export function rollerHeight(x,z,roll){
  const a=z-roll.x-roll.y*x
  return waveStrength(x*Math.sign(roll.y))*roll.z*(Math.exp(-.22*a*a)-.24*Math.exp(-.16*(a-3.6)**2))
 }
-// The bow, floating debris and depth-tested water all sample this same
-// moving ridge. The leading face is steeper than the back of the swell.
+export function updateSwell(swell,g,sink){
+ // The mass of water reaches full height offshore. Keep it there
+ // until the crest has travelled under the entire galley.
+ swell.set(0,0,0,0)
+ for(const e of g.events){
+   if(!e.swell)continue
+   const {peak,slant,height,phase}=e.swell
+   const age=peak-eta(g,e)
+   if(age< -1.68||age>2.7)continue
+   const z=-8.7+12.9*age
+   const envelope=smooth((age+1.33)/1.29)*smooth((2.7-age)/1.13)
+   swell.set(z,6.06*height*envelope*(1-smooth(sink/.74)),slant,phase+age*.76)
+   break
+ }
+}
+// One travelling pulse, with a trough on either side. Use the same
+// profile for the hull samples and the water mesh below.
 export function crestZ(x,w){
- return w.x+w.z*x+.30*Math.sin(.67*x+w.w)+.13*Math.sin(1.53*x-.69*w.w)
+ return w.x+w.z*x+.46*Math.sin(.37*x+w.w)+.125*Math.sin(.83*x-.69*w.w)
 }
 export function swellHeight(x,z,w){
  if(!w.y)return 0
  const a=z-crestZ(x,w)
- const scale=1+.119*Math.sin(.43*x+w.w)+.043*Math.sin(1.16*x-.9*w.w)
- return w.y*scale*(Math.exp(-(a>0?.147:.206)*a*a)-.085*Math.exp(-.19*(a-5.8)**2))
+ const scale=1+.08*Math.sin(.30*x+w.w)+.024*Math.sin(.78*x-.9*w.w)
+ const lip=Math.exp(-(a>0?.014:.019)*a*a)
+ return w.y*scale*(lip-.14*Math.exp(-.021*(a-13)**2)-.10*Math.exp(-.018*(a+13)**2))
 }
 const ridge=`
  uniform vec4 swell;
  float ridgeZ(float x){
-   return swell.x+swell.z*x+.30*sin(.67*x+swell.w)+.13*sin(1.53*x-.69*swell.w);
+   return swell.x+swell.z*x+.46*sin(.37*x+swell.w)+.125*sin(.83*x-.69*swell.w);
  }
 `
 const surface=ridge+`
@@ -47,15 +63,16 @@ const surface=ridge+`
    }
    if(swell.y>0.){
      float a=z-ridgeZ(p.x);
-     float k=a>0.?.147:.206;
-     float longArc=.43*p.x+swell.w,shortArc=1.16*p.x-.9*swell.w;
-     float scale=1.+.119*sin(longArc)+.043*sin(shortArc);
-     float peak=swell.y*exp(-k*a*a),b=a-5.8;
-     float trough=.085*swell.y*exp(-.19*b*b);
-     float twist=swell.z+.201*cos(.67*p.x+swell.w)+.1989*cos(1.53*p.x-.69*swell.w);
-     n.x+=scale*(peak-trough);
-     n.yz+=scale*vec2(-twist,1.)*(-2.*k*a*peak+.38*b*trough);
-     n.y+=(.05117*cos(longArc)+.04988*cos(shortArc))*(peak-trough);
+     float k=a>0.?.014:.019;
+     float longArc=.30*p.x+swell.w,shortArc=.78*p.x-.9*swell.w;
+     float scale=1.+.08*sin(longArc)+.024*sin(shortArc);
+     float b=a-13.,c=a+13.;
+     float peak=swell.y*exp(-k*a*a);
+     float front=.14*swell.y*exp(-.021*b*b),back=.10*swell.y*exp(-.018*c*c);
+     float twist=swell.z+.1702*cos(.37*p.x+swell.w)+.10375*cos(.83*p.x-.69*swell.w);
+     n.x+=scale*(peak-front-back);
+     n.yz+=scale*vec2(-twist,1.)*(-2.*k*a*peak+.042*b*front+.036*c*back);
+     n.y+=(.024*cos(longArc)+.01872*cos(shortArc))*(peak-front-back);
    }
    if(pit.z>.0){
      n.x-=pit.z*2.32*exp(-r*r*.174);
@@ -141,23 +158,20 @@ export function ocean(){
      }
      if(swell.y>.02){
        float a=z-ridgeZ(u);
-       float rise=smoothstep(.08,2.5,swell.y);
-       float lip=a+.096*rib+.11*chop+.09*shortSlope;
-       // The wind combs the lip into white spindrift. Broken curls trail
-       // obliquely down the face instead of stretching into vertical lines.
-       float curl=sin(.98*u+1.76*swell.w+.32*a);
-       float strand=sin(2.75*u+2.2*curl+2.34*a+.27*chop);
-       float bead=h(floor(gl_FragCoord.xy));
-       float plume=abs(sin(u*4.7+3.5*strand+1.97*wp.y+.86*a+.14*chop));
-       float lace=.22+.16*strand+.19*curl+.07*rib;
-       float head=1.-smoothstep(.032,.33+lace,abs(lip-.09));
-       float veil=smoothstep(.0,.14,lip)*(1.-smoothstep(.48,1.84+1.51*lace,lip));
-       float tuft=smoothstep(-2.,-.15,lip)*(1.-smoothstep(-.9,-.05,lip));
-       float foam=head*1.24+veil*(.17+.13*strand+.29*plume+.19*fine)+tuft*.4;
-       if(.67*bead+.33*fleck<foam*rise)ink=1.;
-       if(abs(lip)<.085*rise)ink=1.;
-       float fan=sin(6.7*wp.y+2.1*u+strand+.17*rib+.78*chop);
-       if(lip>.29&&lip<3.97&&fan>.86&&plume>.56&&bead<.58*rise)ink=1.;
+       // Foam outlines the convexity of the shoulder. Long broken
+       // contours cling to the water, with spindrift only at the lip.
+       float rise=smoothstep(.45,4.4,swell.y);
+       float roll=sin(.89*u+1.2*swell.w+.24*a);
+       float eddy=sin(2.7*u+1.7*roll+.83*a+.29*chop);
+       float lip=a+.16*rib+.29*chop+.28*roll+.19*eddy;
+       float broken=smoothstep(-.69,1.18,roll+.54*eddy+.41*fine);
+       float cap=1.-smoothstep(.055,.35+1.02*broken,abs(lip-.16));
+       float suds=(1.-smoothstep(.1,3.4,abs(lip-.41)))*broken;
+       float lace=sin(3.28*lip+.54*roll+.32*eddy+.26*u+.18*shortSlope);
+       float thread=1.-smoothstep(.035,.18+.16*broken,abs(lace-.29));
+       float face=(1.-smoothstep(2.2,10.,abs(a)))*thread;
+       float dissolve=1.-.71*smoothstep(1.1,6.8,z);
+       if(fleck<rise*dissolve*(cap*.94+suds*(.21+.15*rib+.12*lace)+face*(.18+.28*broken)))ink=1.;
      }
      if(abs(flow)>.3&&z< -2.&&z> -28.){
        vec2 streak=vec2((u-tide*3.1)*.43,grain.y*.98);
@@ -208,7 +222,7 @@ export function ocean(){
 // Waterline marks belong to the object and are depth tested against the
 // whole scene. Each silhouette breaks the moon path in its own way.
 export function disturbance(kind,frame){
- const name={arm:'LASH',beach:'BEACH',breakup:'WRECKAGE',island:'SHOAL',maelstrom:'MAEL',song:'CALL',ship:'DRIFT',shark:'FIN',pursuit:'FIN',wreck:'DRIFT',reef:'SHOAL'}[kind]
+ const name={arm:'LASH',beach:'BEACH',breakup:'WRECKAGE',island:'SHOAL',maelstrom:'MAEL',song:'CALL',ship:'HULK',shark:'FIN',pursuit:'FIN',wreck:'HULK',reef:'SHOAL'}[kind]
  const m=new T.ShaderMaterial({
    defines:{[name]:1},
    uniforms:{...frame,age:{value:0},strength:{value:0},side:{value:0},gap:{value:0}},
@@ -259,16 +273,18 @@ export function disturbance(kind,frame){
     #endif
     #ifdef MAEL
        float r=length(p)/max(1.,gap),a=atan(p.y,p.x+.0001);
+       float drift=a*side+t*1.12;
+       r+=.17*sin(2.*drift+1.76*r)+.09*sin(5.*drift+3.2*r);
        if(r>4.74)discard;
-       float curl=5.71*r+3.*a*side+t*6.75+.19*sin(6.*a+1.5*t);
-       float streak=sin(curl)+.18*sin(18.*a+7.*r+t*12.)+.31*(glint-.5);
+       float curl=9.4*log(1.+max(0.,r))+3.*drift+.32*sin(6.*a+1.5*t);
+       float streak=sin(curl)+.17*sin(18.*a+7.*r+t*12.)+.31*(glint-.5);
        shade=1.-smoothstep(1.4,4.33,r);
-       float lip=abs(r-1.8+.12*cos(3.*a*side+5.2*t));
+       float lip=abs(r-1.8+.17*cos(3.*drift+1.1*t));
        if(lip<.19&&fleck>.12)f=1.;
        if(r>.72&&streak>.26+.45*smoothstep(1.,4.,r)&&fleck>.13+.64*smoothstep(1.,4.7,r))f=1.;
        if(r<.9&&r>.73&&glint>.53)f=1.;
     #endif
-    #if defined(FIN) || defined(DRIFT)
+    #if defined(FIN) || defined(HULK)
        float u=p.x*side;
        float z=abs(p.y+.09*sin(4.*u+5.32*t));
        float v=length(vec2(u*.53,p.y*1.4));
@@ -280,14 +296,11 @@ export function disturbance(kind,frame){
             abs(y-z)<.17+.21*glint+.08*gap&&fleck>.27+.085*distanceAft-.16*gap)f=1.;
          if(u<-.2&&u>-3.3&&z<.35&&fleck>.68&&glint>.37)f=1.;
        #else
-         if(v>.68&&v<1.13&&fleck>.42&&glint>.33)f=1.;
-         // A moving hull leaves a divergent foam trail on its aft side.
-         float aft=-u-1.1;
-         if(aft>0.&&aft<4.8){
-           float v=abs(z-.39-.27*aft-.08*sin(3.5*aft-5.*t));
-           if(v<.12+.16*glint&&fleck>.16+.155*aft)f=1.;
-           if(z<.28&&sin(7.*aft-5.*t)>0.&&fleck>.44+.09*aft)f=1.;
-         }
+         // Reflected arcs of wash around a stationary hull and a broken bow.
+         float wash=v+.12*sin(4.*p.y+t*2.6)+.08*glint;
+         float surge=sin(wash*8.2-t*4.+.7*sin(3.7*u-t));
+         if(wash>.66&&wash<1.48&&glint>.18&&fleck>.43-.23*surge)f=1.;
+         if(wash>1.45&&wash<2.1&&surge>.84&&fleck>.58)f=1.;
        #endif
        if(z<1.44&&z>.57&&abs(u)<1.61&&glint>.85&&fleck>.64)f=1.;
     #endif

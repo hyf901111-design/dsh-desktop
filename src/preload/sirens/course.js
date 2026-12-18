@@ -81,7 +81,7 @@ export const taperStart=1.05,taperEnd=4.65,shelter=3.45
 export const waveStrength=x=>1-smooth((x-taperStart)/(taperEnd-taperStart))
 
 // Different problems use the same helm. A sweeping arm needs a turn, pursuit
-// rewards a late change of course and other ships move across the bow.
+// rewards a late change of course and grounded hulls narrow the passage.
 export const currentCourse=3
 function stretch(seed,leg,choice,course){
  const brisk=course>=2,banks=course>=3
@@ -91,10 +91,10 @@ function stretch(seed,leg,choice,course){
  const add=(kind,at,x,options={})=>events.push({id:leg*20+events.length,kind,at,x,side:Math.sign(x)||1,...options})
  const lash=(at,s=side())=>add('arm',at,0,{side:s,amplitude:leg===1?1.38:pick(1.77,2.46),warningTime:leg===1?3.09:2.38})
  const rock=(at,s)=>add('reef',at,s*pick(.38,2.31))
- const wreck=(at,s)=>add('wreck',at,s*pick(.5,1.92),{speed:side()*pick(.58,.96)})
+ const wreck=(at,s)=>add('wreck',at,s*pick(.5,1.92),{rake:side()*pick(.58,.96)})
  const shoal=(at,s)=>add('maelstrom',at,s*pick(.78,2.47))
  const chase=at=>add('pursuit',at,0,{side:side(),warningTime:3.21})
- const trader=(at,s)=>add('ship',at,s*pick(.24,1.22),{speed:s*pick(3.13,4.15),warningTime:3.21})
+ const hulk=(at,s)=>add('ship',at,s*pick(.24,1.22),{rake:s*pick(3.13,4.15),warningTime:3.21})
  const shark=(at,s)=>add('shark',at,s*pick(.84,2.05),{speed:s*pick(2.21,2.86)})
  // Alternate banks from a seed-selected starting side. Use a separate
  // stream so embellishing a reef never moves the mobile hazards.
@@ -131,16 +131,14 @@ function stretch(seed,leg,choice,course){
      chase(brisk?pick(36.26,36.56):pick(36.56,37.11))
      if(brisk)lash(pick(38.36,38.53),b)
    }else{
-     // An outbound convoy. Watch the direction of the sails and cut
-     // astern of each merchant as it passes, with a tentacle between groups.
-     trader(pick(22.6,23.18),a)
+     // A graveyard of grounded galleys, alternating across the channel.
+     hulk(pick(22.6,23.18),a)
      if(banks)singer(between(24.83,24.94),a)
-     trader(banks?pick(26.63,26.87):pick(25.82,26.2),-a)
+     hulk(banks?pick(26.63,26.87):pick(25.82,26.2),-a)
      lash(pick(28.67,29.13),b)
-     // The last trader and the reef require opposite turns. Budget
-     // from the passing stern, not the centre of the ship.
+     // Allow time for the stern to clear the last hulk before the reef.
      wreck(pick(31.26,31.59),a)
-     trader(pick(34.55,34.77),b)
+     hulk(pick(34.55,34.77),b)
      if(banks)singer(between(36.39,36.48),-a)
      rock(banks?pick(38.13,38.34):pick(37.68,37.94),-b)
    }
@@ -150,7 +148,7 @@ function stretch(seed,leg,choice,course){
      lash(pick(44.62,45),a)
      lash(banks?pick(46.83,47.04):pick(47.11,47.52),-a)
      if(banks)singer(between(48.52,48.62),b)
-     ;(rng()<.5?trader:wreck)(banks?pick(50.81,50.94):pick(50.25,50.54),b)
+     ;(rng()<.5?hulk:wreck)(banks?pick(50.81,50.94):pick(50.25,50.54),b)
      lash(pick(52.52,52.85),b)
      shark(pick(55.05,55.38),-b)
      lash(pick(57.42,57.84),a)
@@ -161,7 +159,7 @@ function stretch(seed,leg,choice,course){
      shoal(pick(44.64,44.86),a)
      rock(pick(47.65,47.87),-a)
      shoal(pick(50.19,50.4),-b)
-     trader(pick(53.24,53.47),b)
+     hulk(pick(53.24,53.47),b)
      if(banks)singer(between(55.08,55.27),-b)
      chase(pick(56.94,57.39))
      ;(rng()<.5?wreck:rock)(pick(59.9,60.28),a)
@@ -187,10 +185,10 @@ function stretch(seed,leg,choice,course){
        (e.kind==='reef'||e.kind==='wreck'||e.kind==='ship'))
      if(!candidates.length)return
      const e=candidates[Math.floor(dice()*candidates.length)]
-     e.swell={peak:1.54-.095*(leg-1)+dice()*.09,slant:(dice()<.5?-1:1)*(.052+dice()*.079),
+     e.swell={peak:1.77-.084*(leg-1)+dice()*.074,slant:(dice()<.5?-1:1)*(.052+dice()*.079),
        height:.97+dice()*.12,phase:dice()*Math.PI*2}
-     // The lookout calls the actual object while its heading is still visible.
-     e.warningTime=3.74
+     // The lookout calls the actual object while the waterline is still visible.
+     e.warningTime=3.91
    }
    if(leg===1&&dice()<.55)setSea(8,14)
    if(leg===2)setSea(21,37)
@@ -218,7 +216,7 @@ export function voyage(seed,course=currentCourse){
 function choose(g,signal){
  if(!g.path&&g.t>=g.fork.at){
    const sharks=(g.x-g.fork.x)*g.sharkSide>0
-   g.path=sharks?'Shark Reef':'The Fleet'
+   g.path=sharks?'Shark Reef':'The Wrecks'
    g.events.push(...stretch(g.seed,2,sharks,g.course))
    g.whirl=g.events.at(-1)
    signal('fork')
@@ -357,9 +355,11 @@ export function step(g,dt,command,signal){
      }else signal('escape',e)
      continue
    }
-   const c=center(e,left),off=g.x-c
+   // A wreck's origin is fixed. Its tilted waterline has a different
+   // cross-section at each longitudinal station (in course units).
+   // Preserve the exact signed-course contact envelope for chest replays.
+   const c=e.rake?e.x-e.rake*left:center(e,left),off=g.x-c
    const solid=['island','reef','song','wreck','ship'].includes(e.kind)
-   // A crossing merchant is narrow fore-to-aft along our line of travel.
    const length=e.bank?6.08:e.fork?4.12:e.kind==='ship'?2.96:e.kind==='wreck'?3.24:solid?3.95:2.32
    const limit=e.fork?3.37:radius[e.kind]
    if((off/limit)**2+(z/length)**2<1){
