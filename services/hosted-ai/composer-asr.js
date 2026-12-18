@@ -142,12 +142,12 @@ export async function openComposerAsr({ env, ctx, send, ledger, userId, requestI
       headers: {
         Upgrade: 'websocket', 'X-Api-Key': env.ARK_AGENT_PLAN_KEY, 'X-Api-Resource-Id': resource,
         'X-Api-Connect-Id': requestId, 'X-Api-Request-Id': requestId, 'X-Api-Sequence': '-1'
-      }, redirect: 'error', signal: signal ? AbortSignal.any([signal, upstreamAbort.signal]) : upstreamAbort.signal
+      }, redirect: 'manual', signal: signal ? AbortSignal.any([signal, upstreamAbort.signal]) : upstreamAbort.signal
     })
     status = upstream.status
     stage = 'upgrade'
     ark = upstream.webSocket
-    if (!ark) {
+    if (status !== 101 || !ark) {
       await upstream.body?.cancel()
       throw Error('ASR upgrade failed')
     }

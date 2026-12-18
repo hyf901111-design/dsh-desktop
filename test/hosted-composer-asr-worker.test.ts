@@ -24,7 +24,9 @@ it('runs the complete authenticated, metered WebSocket route in workerd', async 
         return Buffer.concat([header, body])
       }
       const handle = createHostedAiHandler({ ledgerFor: () => ledger, send: async (url, options) => {
-        if (!url.endsWith('/plan/sauc/bigmodel_async') || options.headers['X-Api-Key'] !== 'worker-secret') {
+        // Exercise workerd's Request validation before the fixture takes over.
+        const upstream = new Request(url, options)
+        if (upstream.redirect !== 'manual' || !url.endsWith('/plan/sauc/bigmodel_async') || options.headers['X-Api-Key'] !== 'worker-secret') {
           return new Response(null, { status: 403 })
         }
         connections++
