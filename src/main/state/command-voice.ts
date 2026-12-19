@@ -1,5 +1,5 @@
 import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
-import { preservesOtherFields } from '../quick-command/workspace-fields'
+import { preservesOtherFields, protectedCover } from '../quick-command/workspace-fields'
 import { controlWords, unfinishedQualification } from '../quick-command/workspace-speech'
 import { calculationQuestion, pendingTableRead, protectedTableRead, recentMeasure } from '../quick-command/workspace-questions'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
@@ -11,7 +11,7 @@ const veto = /不|(?<![分差类级特区识个])别(?!太|$|的(?:都)?(?:照�
 function vetoTail(text:string,partial=false){
   if(protectedTableRead(text)||recentMeasure(text)||partial&&pendingTableRead(text))return false
   if(withdrawnRequest(text))return true
-  if(partial&&unfinishedQualification(text))return false
+  if(partial&&(unfinishedQualification(text)||protectedCover(text,true)))return false
   return veto.test(controlWords(text)??text)&&!calculationQuestion(text,partial)&&!preservesOtherFields(text,partial)
 }
 

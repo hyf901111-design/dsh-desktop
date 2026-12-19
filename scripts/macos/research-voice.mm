@@ -107,6 +107,12 @@ static bool CommandCaution(NSString *words) {
   if ([words rangeOfString:@"^(?:请你?|麻烦你?|替我|帮我|给我|先|再|接着)*(?:为|往|在|给)?(?:最后一页|末页|这一?页|当前页|本页|第[一二三四五六七八九十两0-9]+页|封面|封底).{0,6}(?:添|补|加|写).{0,8}备注[，,：:]*(?:[\\p{Han}0-9]{2,24}(?:的时候|之后|之前|时)[，,]*)?(?:提醒|记得|别忘|注意|请记住|务必)"
                   options:NSRegularExpressionSearch].location != NSNotFound)
     words = [words stringByReplacingOccurrencesOfString:@"的时候" withString:@"时"];
+  // Keep a literal cover assignment only when the restriction names
+  // the opposite field. Both final readings must independently match
+  // in the editor. No general exemption for a negative instruction.
+  if ([words rangeOfString:@"^(?:请你?|帮我|给我|替我|麻烦你?)*(?:把|将)?封[面免]的?(副|主)标题(?:改成|改为|换成|修改为|写成|替换为)[，,：:]?(?:(?!不|别|说|停|取消|稍等|等等|算了|点击|发送|密码|删除)[\\p{Han}A-Za-z0-9]){1,32}[，,]?(?!\\1)[主副]标题不[要用](?:改|动|碰)[。.]*$"
+                  options:NSRegularExpressionSearch].location != NSNotFound)
+    words = [words stringByReplacingOccurrencesOfString:@"不要" withString:@"保留"];
   if ([words rangeOfString:@"不要|不许|禁止|别点|别开|别展开|别收起|别切换|别新建|不需要|先别|没让|他说|她说|你说|我说|说过|是不是|要不要|会不会|如果|假如|的时候|算了|不对|等等|等一等|稍等|打住|改主意|撤回|别动|停在这|先停"
                   options:NSRegularExpressionSearch].location != NSNotFound) return true;
   // Questions can be the content of an authored page, note or cell. Keep
@@ -123,6 +129,9 @@ static bool CommandCaution(NSString *words) {
   // still stops here, as do questions asked before the replacement.
   if ([words rangeOfString:@"^(?:(?:请你?|麻烦你?|帮我|替我|给我|把|将|再|接着|然后)[，,]*)*(?:第[一二两三四五六七八九十0-9]+页|这一?页|封面|标题|正文|备注|副标题|单元格|小标题)[^?？]{0,24}(?:换成|改成|改为|写成|写上|替换为)[，,：:]*[^?？]*(?:谁|哪[个里儿边些天]|何时|什么|几[点个天年]|多少|为什么|怎么|如何)[^?？吗呢]*[?？]$"
                    options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  // Explicit page + field questions can omit a spoken prefix.
+  if ([words rangeOfString:@"^(?:第[一二两三四五六七八九十0-9]+页|封面|当前页|这一?页)(?:的)?(?:两个|2个|左右两?(?:栏|列)|两[栏列])?(?:主标题|副标题|小标题|栏目标题|页标题|标题|正文)[，,]?(?:现在|目前)?(?:分别|各自|都)?(?:写的?是|是|叫|叫做|用了?)(?:什么|啥|多少|几)(?:内容|磅|号|个字)?[?？]$"
+                  options:NSRegularExpressionSearch].location != NSNotFound) return false;
   // Short quantitative follow-ups may omit “please check”. Only the
   // controller may admit them, with a matching recent sheet context.
   if ([words rangeOfString:@"^(?:(?:请你?|麻烦你?|帮我|替我)(?:找找|找一下|找)[，,]?)?哪[一1]?[个项组家行列笔类次场道种条位批站轮台][^?？]{1,24}最[高低多少大小][^?？]{0,22}[?？]$"

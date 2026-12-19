@@ -44,6 +44,15 @@ export function corroborateField(text:string,witness:string){
   const address=prefix(text),other=prefix(witness)
   const compact=(s:string)=>s.replace(/[\s，,。、]/gu,'')
   const words=compact(address),reading=compact(other)
+  // Require a literal side and an otherwise identical address. Only
+  // the suffix of the side can be repaired, never the side itself.
+  for(const match of reading.matchAll(/[左右](?:手边|半边|侧|栏|列|边)/gu)){
+    const start=match.index+1,end=start+match[0].length-1
+    const suffix=words.slice(start,end),expected=reading.slice(start,end)
+    if(suffix!==expected&&words.slice(0,start)===reading.slice(0,start)&&words.slice(end)===reading.slice(end)&&
+       /^\p{Script=Han}+$/u.test(suffix)&&!/[左右]/u.test(suffix)&&
+       pinyin(suffix,{toneType:'num'})===pinyin(expected,{toneType:'num'}))return reading+text.slice(address.length)
+  }
   for(const [role,pattern] of roles){
     if(role==='title'||pattern.test(words))continue
     const match=pattern.exec(reading)
@@ -162,6 +171,23 @@ export type FieldEdit={role:string;area?:'left'|'right';from?:string;to:string}
 const assignment=/改成|换成|写成|替换为|修改为|改为/u
 const column=/^([左右])(?:栏|边|手边|列|侧|半边)的?(?:(?:这|那)(?:一|1)?[段行个块栏])?/u
 const preservation=/[，, ]*(?:其余|其他|其它|别的|剩下的)(?:的|内容|部分|文字|字|段落|行|栏目|对象|格式|都|就|保持|照样)*(?:原样|不变|原封不动|照旧|维持原样|(?:不用|别)(?:碰|动|改|修改))$/u
+
+// A cover assignment with an explicit, different protected field.
+// Accept only a complete literal copy. The executor needs both readings
+// to agree, with at least one literal cover address.
+export function protectedCover(raw:string,partial=false){
+  if(raw.length>100)return
+  const text=raw.replace(/\s+/gu,'').replace(/[。.]$/u,'')
+  const tail=partial?/(主|副)标题(?:不[要用]?(?:改|动|碰)?)$/u:/(主|副)标题不[要用](?:改|动|碰)$/u
+  const guard=tail.exec(text)
+  if(!guard)return
+  const body=text.slice(0,guard.index).replace(/[，,]$/u,'')
+  const field=/^((?:麻烦你?|请你?|你?帮我|替我|给我)*(?:把|将)?)(封[面免])的?([主副])标题(?:改成|改为|换成|修改为|写成|替换为)[，,：:]?[\p{Script=Han}A-Za-z0-9]{1,32}$/u.exec(body)
+  if(!field||field[3]===guard[1]||/不|别|先等|稍等|等等|停|取消|算了|说|然后|接着|发送|删除|点击|密码|验证码|支付|授权|转账|提交|操作|再把|顺便|到时候|还是/u.test(body))return
+  const instruction=body.replace(field[2]!,'封面')
+  if(fieldEdits(instruction)?.length!==1)return
+  return {instruction,exact:field[2]==='封面',protected:guard[1]}
+}
 
 // A "leave the rest alone" clause can narrow an already complete literal
 // assignment. It cannot make an arbitrary negative sentence a command.

@@ -1670,3 +1670,51 @@ it('repairs missing template copy before saving and does not silently accept a s
   expect(f.presentation.read(key).revision).toBe(2)
   expect(f.presentation.read(key).deck?.slides).toHaveLength(3)
 })
+
+it('handles a preservation clause only for the opposite cover field and matching dictation',async()=>{
+  const f=existingTemplate()
+  const say=(text:string,local:string)=>f.runner.run({binding:f.runner.current(),text,local},f.abort.signal,vi.fn())
+  const text='请把封面副标题改成春季集训，主标题不要改。'
+  const witness='请把封免副标题改成春季集训主标题不要改'
+  for(const [a,b] of [[text,witness.replace('春季','秋季')],[text,witness.replace('主标题','副标题')],
+      [witness,witness],[text,text+'算了'],[text,witness.split('主标题')[0]!]] as const){
+    await expect(say(a,b)).rejects.toThrow()
+    expect(f.after()).toEqual(f.deck)
+  }
+  const other=fixture('spreadsheet')
+  await expect(other.runner.run({binding:other.runner.current(),text,local:witness},other.abort.signal,vi.fn())).rejects.toThrow()
+  expect(other.model).not.toHaveBeenCalled()
+  await say(text,witness)
+  expect(f.view(1).map(e=>e.text)).toEqual(['四月的暴风雪','春季集训','后勤组','2026年04月'])
+  expect(f.after().slides[2]).toEqual(f.deck.slides[2])
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('checks the side literally before reconciling its suffix and names both headings in reading order',async()=>{
+  const f=existingTemplate()
+  const say=(text:string,local=text)=>f.runner.run({binding:f.runner.current(),text,local},f.abort.signal,vi.fn())
+  const text='把第三页左手边的栏目标题换成，准备物资，右边保持原样。'
+  const local='把第三页左手编的栏目标题换成准备物资右边保持原样'
+  await expect(say(text,local.replace('左手','右手'))).rejects.toThrow()
+  expect(f.after()).toEqual(f.deck)
+  await say(text,local)
+  const answer=await say('第三页的两个小标题现在分别叫什么？')
+  expect(answer).toMatch(/准备物资[\s\S]*进入前/)
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('keeps record qualifiers out of headers and recognizes the full measure in a follow-up',async()=>{
+  const {tableSubjects,matchesTopic}=await import('../src/main/quick-command/workspace-questions')
+  const {sheetUndoKind}=await import('../src/main/quick-command/workspace-tables')
+  const words='请在最右边加一列，叫可用额度，逐行用公式算预算减去支出。'
+  const sample={range:'A1:C3',cells:[['部门','预算','支出'],['甲',7,1],['乙',3,9]]}
+  const tab={sheetId,table:describeTable(sample,words),samples:[sample],lastUsedColumn:3,lastUsedRow:3}
+  const doc={view:{sheets:[tab]}} as unknown as Parameters<typeof planSeries>[0]
+  const result=await planSeries(doc,'列',words,vi.fn(),words.replace('逐行','每行都'))
+  expect(result.operations[0]).toMatchObject({range:'D1:D3',
+    cells:[['可用额度'],[{formula:'=B2-C2'}],[{formula:'=B3-C3'}]]})
+  expect(matchesTopic('刚才算的可用额度最低的部门叫什么？还剩多少元？',tableSubjects(words))).toBe(true)
+  expect(sheetUndoKind('刚才画的那张图撤了吧，攻势保留。')).toBe('addChart')
+  expect(sheetUndoKind('刚才写的公式撤了吧，攻势保留。')).toBeFalsy()
+  expect(sheetUndoKind('刚才画的那张图撤了吧，攻势也改。')).toBeFalsy()
+})

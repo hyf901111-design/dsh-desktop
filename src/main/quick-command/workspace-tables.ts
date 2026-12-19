@@ -212,6 +212,10 @@ export function sheetUndoKind(text:string){
   // An object can precede the verb. “Keep the data” constrains chart
   // undo to a batch containing only an insertion, never a cell write.
   const words=text.replace(/\s+/gu,'')
+    // A homophone in a final *keep* clause may only restrict a chart
+    // undo. Do not repair the object being undone or the verb.
+    .replace(/(\p{Script=Han}{2})(?=(?:都|要|还|照样)*(?:留着|保留|保持原样|照旧)[。.!！]*$)/u,
+      noun=>['公式','数据','数字'].find(field=>pinyin(noun,{toneType:'num'})===pinyin(field,{toneType:'num'}))??noun)
   // The recognizer sometimes punctuates a spoken “吧” as a question.
   // Only accept this medial break before a complete preservation clause.
   const head=words.replace(/(?:[，,]|(?<=吧)[?？])?(?:表格?里?的?)?(?:数[字据]|原始数据|单元格|公式|其他内容|(?:刚才|刚刚|上一步)?(?:加|算|填|写)(?:出来|上|入)?的(?:[那这]?(?:一|几)?[行列]|[那这]些))(?:都|要|还|照样)*(?:留着|保留|保持原样|照旧)[。.!！]*$/u,'')

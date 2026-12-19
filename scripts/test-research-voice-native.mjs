@@ -539,7 +539,10 @@ test('keeps audio for polite requests but vetoes a revised question or negation'
     '帮我给当前页加讲者备注，提醒我演示的时候带样机。','帮我给当前页加讲者备注，提醒我交班的时候先别操作。',
     '给第四页写一句演讲备注，轮到北站的时候，记得提示换乘。','给第二页补一条演讲备注，演练的时候，记得提醒我，算了。',
     '哪道环节的评分最低，具体是多少？','哪条线最高，帮我发给同事？',
-    '麻烦找一下，哪家店回收最多，一共多少件？','帮我找找哪条线最高，发给我？']) {
+    '麻烦找一下，哪家店回收最多，一共多少件？','帮我找找哪条线最高，发给我？',
+    '第四页的两个栏目标题，现在分别叫什么？','第四页的两个栏目标题都不要动，叫什么？',
+    '把封免主标题改成冬日集市，副标题不要改。','把封面主标题改成冬日集市，主标题不要改。',
+    '请将封面副标题换成班组例会主标题不要动','把封面副标题换成班组例会，主标题不要动，算了']) {
     for (let i=0;i<5;i++) {
       native.__testCommandAudio(48000,frame)
       native.__testTick(id,time+=.1,0,true,.2)
@@ -550,7 +553,7 @@ test('keeps audio for polite requests but vetoes a revised question or negation'
     await flush()
   }
   assert.deepEqual(events.map(e=>e.type).filter(t=>['command-end','command-reset'].includes(t)),
-    Array(23).fill(['command-end','command-reset']).flat())
+    Array(26).fill(['command-end','command-reset']).flat())
   native.cancel(id)
 })
 

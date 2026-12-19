@@ -434,10 +434,13 @@ function spokenPair(text:string,other:string|undefined,category:string){
     // of the name. Do this only inside the two-operand grammar below.
     .replace(/([一1][列行])(\p{Script=Han})/u,(whole,axis,ch)=>
       pinyin(ch,{toneType:'num'})==='jiao4'?axis+'叫':whole)
+    // A record quantifier belongs to the calculation, not to the
+    // literal header even when the pause before it was not transcribed.
+    .replace(/(?:逐[行列笔条项个]|每[行列笔项组个家条])都?(?=用公式)/u,'')
     // Position of the "use formulas for each record" qualifier does
     // not change either signed operand. Normalize only already-bound
     // field references, with no other words between the two operands.
-    .replace(/(叫|称为|取名|命名为|较)([\p{Script=Han}A-Za-z]{1,16})(【M\d+】(?:减去|减掉|扣除|加上|乘以|除以)【M\d+】)(?:每[个家项组笔行列种条]|逐[项行列笔条])都?用公式$/u,
+    .replace(/(叫|称为|取名|命名为|较)([\p{Script=Han}A-Za-z]{1,16})(【M\d+】(?:减去|减掉|扣除|加上|乘以|除以)【M\d+】)(?:每[个家项组笔行列种条]都?)?用公式$/u,
       '$1$2用公式$3')
     .replace(/(用公式(?:计算|算出?|求出?)?每[个家项组笔行列种])([\p{Script=Han}]{1,12}?)的?(?=【M\d+】)/u,
       (full,prefix,noun)=>stem&&/^[\p{Script=Han}]{1,12}$/u.test(stem)&&pinyin(noun,{toneType:'none'})===pinyin(stem,{toneType:'none'})?

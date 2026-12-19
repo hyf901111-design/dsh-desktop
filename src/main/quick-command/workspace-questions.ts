@@ -101,7 +101,7 @@ export function tableSubjects(previous:string){
   // Require the earlier utterance to name the dimension or the metric,
   // never a generic interrogative, operation or order word.
   for(const anchor of context.matchAll(/(?=(?:每[个家项组笔行列种]|各[个家项组]|按|叫|称为|名为|取名|命名为|比较)([\p{Script=Han}A-Za-z]{2,18}))/gu)){
-    const term=anchor[1]!.split(/逐[行列条项笔个]|的|减|加|乘|除|用|跟|和|与|进行|分别/u)[0]!
+    const term=anchor[1]!.split(/逐[行列条项笔个]|每[行列笔项组个家条]都?用公式|的|减|加|乘|除|用(?=公式|来|于)|跟|和|与|进行|分别/u)[0]!
     if(term.length>=2){
       terms.push(term)
       const name=/加起来|相加|加上|求和/u.test(context)?sumLabel(term):term

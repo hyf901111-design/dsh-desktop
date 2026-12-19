@@ -1,5 +1,5 @@
 import { bodyDictation, type Dictation, controlWords, directedNote, noteAddresses, sameReminder, styleInstruction, styleProperties } from './workspace-speech'
-import { agreedFieldText, agreedQuote, quotedChange, alignSpokenTarget, corroborateField, pageAddress, pairedRoles, preservesOtherFields, readingRoles } from './workspace-fields'
+import { agreedFieldText, agreedQuote, quotedChange, alignSpokenTarget, corroborateField, pageAddress, pairedRoles, preservesOtherFields, protectedCover, readingRoles } from './workspace-fields'
 import { explicitMove, layoutQuestion } from './workspace-layout'
 import { calculationQuestion, rankingDimension, recentMeasure, savedMeasureQuestion, totalQuestion } from './workspace-questions'
 import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
@@ -154,6 +154,12 @@ export class WorkspaceRunner {
     }
     // Resolve only matching editor requests locally. A move still needs an
     // unambiguous pair of objects and a safe destination in the live deck.
+    const first=protectedCover(request.text),second=protectedCover(request.local??'')
+    if(first||second){
+      if(mode!=='presentation'||!first||!second||first.protected!==second.protected||
+         (!first.exact&&!second.exact)||!agreedFieldText(first.instruction,second.instruction))return
+      request={...request,text:first.instruction,local:second.instruction}
+    }
     if(mode==='presentation'&&request.local){
       const [primary,secondaryNote]=noteAddresses(request.text,request.local)
       const main=pageAddress(primary,secondaryNote),witness=pageAddress(secondaryNote,primary)

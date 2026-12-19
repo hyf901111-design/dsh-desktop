@@ -1,7 +1,7 @@
 import { pinyin } from 'pinyin-pro'
 import { protectedTableRead } from './workspace-questions'
 import { sheetUndoKind } from './workspace-tables'
-import { hasPresentationField, requestedRoles } from './workspace-fields'
+import { hasPresentationField, protectedCover, requestedRoles } from './workspace-fields'
 
 // Parse a narrow, typed envelope around a document command. At admission
 // time it separates a document address from a preservation clause or note.
@@ -89,6 +89,8 @@ export function directedNote(raw:string){
 // Only syntactic control words are returned. The original utterance still
 // goes through withdrawal, privacy and dual-recognition checks.
 export function controlWords(raw:string){
+  const cover=protectedCover(raw)
+  if(cover)return cover.instruction
   const question=protectedTableRead(raw)
   if(question)return question
   if(/撤|退回|还原/u.test(raw)&&sheetUndoKind(raw)==='addChart')return '撤销图表'
