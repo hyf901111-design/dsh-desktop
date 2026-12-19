@@ -1539,6 +1539,15 @@ it('requires two supported matching axes and a clear verb to draw, and never und
   const undo='最后这张图还是撤了吧，刚才填入的那列保留。'
   expect(sheetUndoKind(undo)).toBe('addChart')
   expect(sheetUndoKind(undo+'然后加一行')).toBeFalsy()
+  const directive='请撤销刚做的那张图，原始数据要留着。'
+  const witness=directive.replace('刚做','钢做')
+  expect(sheetUndoKind(directive)).toBe('addChart')
+  expect(sheetUndoKind(witness)).toBe('addChart')
+  expect(sheetUndoKind(directive.replace('刚做','昨天做'))).toBeFalsy()
+  expect(sheetUndoKind('撤销刚加的公式，表里的数字照旧。')).toBeFalsy()
+  const {sheetUndoKinds}=await import('../src/main/quick-command/workspace-tables')
+  expect(sheetUndoKinds([{op:'addChart'},{op:'addChart'}])).toEqual([])
+  expect(sheetUndoKinds([{op:'addChart'},{op:'write'}])).toEqual([])
   const cloud='最后这张图还是撤了吧？刚才填入的这些保留。'
   expect(sheetUndoKind(cloud)).toBe('addChart')
   expect(sheetUndoKind('最后这张图还是撤了吧？')).toBeFalsy()
@@ -1553,6 +1562,8 @@ it('requires two supported matching axes and a clear verb to draw, and never und
   await say(near,text)
   expect(f.spreadsheet.load(key).revision).toBeGreaterThan(saved.revision)
   await say(cloud,undo)
+  await say(text,text)
+  await say(directive,witness)
   expect(f.spreadsheet.load(key).workbook!.sheets).toEqual(saved.workbook!.sheets)
   expect(f.model).not.toHaveBeenCalled()
 })

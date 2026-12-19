@@ -1,5 +1,6 @@
 import {resolveSpokenLabel,spokenHeaders,verifyHeader} from './workspace-metrics'
 import {randomUUID} from 'node:crypto'
+import {pinyin} from 'pinyin-pro'
 import {spokenOrdinal} from '../../shared/command-navigation'
 import {parseRange, rangeAddress} from '../../shared/spreadsheet/workbook'
 import type {WorkScope} from './workspace'
@@ -214,18 +215,21 @@ export function sheetUndoKind(text:string){
   // The recognizer sometimes punctuates a spoken “吧” as a question.
   // Only accept this medial break before a complete preservation clause.
   const head=words.replace(/(?:[，,]|(?<=吧)[?？])?(?:表格?里?的?)?(?:数[字据]|原始数据|单元格|公式|其他内容|(?:刚才|刚刚|上一步)?(?:加|算|填|写)(?:出来|上|入)?的(?:[那这]?(?:一|几)?[行列]|[那这]些))(?:都|要|还|照样)*(?:留着|保留|保持原样|照旧)[。.!！]*$/u,'')
-  const topic=/^(?:请你?|麻烦你?|帮我|替我|给我|把)*(?:刚才|刚刚|上一次|上一步|最后一步|最后(?=[那这][张个]图))(?:添加|插入|做|画|设置|调整|加|改)?的?(?:[这那](?:张|个|次|项))?(.{1,5}?)(?:还是|先|给我|帮我)*(?:撤销|还原|退回|撤了)(?:一下)?(?:吧|了)?[。.!！]*$/u.exec(head)
-  if(topic){
-    const name=topic[1]==='图'?'图表':topic[1]!
-    const kind=Object.hasOwn(undoKinds,name)?undoKinds[name]:undefined
-    return kind==='addChart'||head===words?kind:undefined
-  }
-  const m=/^(?:请你?|麻烦你?|帮我|替我|给我)*(?:撤销|还原|退回)(?:一下)?(?:刚才|刚刚|上一次|上一步|最后一步)?的?(?:设置|修改|调整|插入|添加|写入)?(.{2,5}?)(?:的?(?:操作|设置|修改|调整))?[。.!！]*$/u.exec(text.replace(/\s+/gu,''))
-  return m&&Object.hasOwn(undoKinds,m[1]!)?undoKinds[m[1]!] : undefined
+  const topic=/^(?:请你?|麻烦你?|帮我|替我|给我|把)*(?:刚才|刚刚|刚(?=添?加|插入|做|画|设置|调整|改)|上一次|上一步|最后一步|最后(?=[那这][张个]图))(?:添加|插入|做|画|设置|调整|加(?!粗)|改)?的?(?:[这那](?:张|个|次|项))?(.{1,5}?)(?:还是|先|给我|帮我)*(?:撤销|还原|退回|撤了)(?:一下)?(?:吧|了)?[。.!！]*$/u.exec(head)
+  // Recover the short time qualifier only between an explicit undo
+  // and an explicit operation. Do not repair the verb or its object.
+  const directive=head.replace(/(撤销|还原|退回)(一下)?(\p{Script=Han})(?=(?:添加|插入|加|做|画|设置|调整|改)的)/u,
+    (all,action,once,ch)=>pinyin(ch,{toneType:'num'})==='gang1'?action+(once??'')+'刚':all)
+  const verb=/^(?:请你?|麻烦你?|帮我|替我|给我)*(?:撤销|还原|退回)(?:一下)?(?:刚才|刚刚|上一次|上一步|最后一步|刚(?=添?加|插入|做|画|设置|调整|改))?的?(?:设置|修改|调整|插入|添加|写入|加(?=的)|做|画)?的?(?:[这那](?:张|个|次|项))?(.{1,5}?)(?:的?(?:操作|设置|修改|调整))?[。.!！]*$/u.exec(directive)
+  const label=(topic??verb)?.[1]
+  if(!label)return
+  const name=label==='图'?'图表':label
+  const kind=Object.hasOwn(undoKinds,name)?undoKinds[name]:undefined
+  return kind==='addChart'||head===words?kind:undefined
 }
 export function sheetUndoKinds(ops:Data[]){
   if(!ops.length)return []
-  if(ops.every(op=>op.op==='addChart'))return ['addChart']
+  if(ops.length===1&&ops[0]!.op==='addChart')return ['addChart']
   if(ops.every(op=>op.op==='write'&&Array.isArray(op.cells)&&op.cells.length&&op.cells.flat().every((v:Data)=>v?.formula)))return ['formula']
   if(!ops.every(op=>op.op==='format'))return []
   const kinds=['format']
