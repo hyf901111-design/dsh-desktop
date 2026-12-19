@@ -334,7 +334,7 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
  }
  const visibilitySubscription=service.subscribeState?.(publishMessagingAiVisibility)
  const openGame=event=>{
-  const type=event.type==='odyssey:open-sirens'?'odyssey-sirens':'odyssey-cyclops'
+  const type=event.type.replace('odyssey:open-','odyssey-')
   if(!service.getTab?.(type))return
   const target=scope()
   service.openTab({type,meta:{sherlockPanel:'right'}},target)
@@ -428,6 +428,7 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
  doc.addEventListener('sherlock:knowledge-cloud-file-changed',updateCloudTabs)
  doc.addEventListener('odyssey:open-cyclops',openGame)
  doc.addEventListener('odyssey:open-sirens',openGame)
+ doc.addEventListener('odyssey:open-ithaca',openGame)
  doc.addEventListener('sherlock:knowledge-library-open-tab',openLibrary)
  doc.addEventListener('sherlock:knowledge-activate-chat',activate)
  doc.addEventListener('sherlock:workspace-new-session',activateNewSession)
@@ -455,6 +456,7 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
  doc.removeEventListener('sherlock:knowledge-cloud-file-changed',updateCloudTabs)
   doc.removeEventListener('odyssey:open-cyclops',openGame)
   doc.removeEventListener('odyssey:open-sirens',openGame)
+  doc.removeEventListener('odyssey:open-ithaca',openGame)
   doc.removeEventListener('sherlock:knowledge-library-open-tab',openLibrary)
   doc.removeEventListener('sherlock:knowledge-activate-chat',activate)
   doc.removeEventListener('sherlock:workspace-new-session',activateNewSession)

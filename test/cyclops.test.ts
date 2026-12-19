@@ -58,6 +58,12 @@ it('registers one reusable tab per game and is stable on a second profile build'
   expect(patched.match(/id: "odyssey-sirens"/g)).toHaveLength(1)
   expect(patched).toContain("type==='odyssey-sirens'")
   expect(patched).toContain('single: true,\n          component: function SirensTab')
+  expect(patched.match(/id: "odyssey-ithaca"/g)).toHaveLength(1)
+  expect(patched).toContain("type==='odyssey-ithaca'")
+  expect(patched).toContain('single: true,\n          component: function IthacaTab')
+  const prior = patched.replace(/\n        \{\n          id: "odyssey-ithaca"[\s\S]*?\n        \},/, '')
+  expect(prior).not.toContain('function IthacaTab')
+  expect(patchBetterSidebarClient(prior)).toBe(patched)
 })
 it('carries idle motion through six steps and eases into the sleeping scene', () => {
   const steps: string[] = []

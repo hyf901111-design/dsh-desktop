@@ -1,3 +1,4 @@
+import { mountIthacaTabs } from './ithaca'
 import { mountSirensTabs } from './sirens'
 import { mountCyclopsTabs } from './cyclops'
 import { ATHENA_APPS, MESSAGING_CHANGED, MESSAGING_OPEN_CONVERSATION, MESSAGING_REQUEST, type MessagingResult } from '../shared/messaging'
@@ -93,7 +94,7 @@ import { prepareSearchNavigation, runClientControl } from './command-navigation'
 import { clearCommandPointer, pointAtCommand, watchCommandInput } from './command-pointer'
 import { commandNumbers } from './command-numbers'
 import { onSidebarAppSession } from './sidebar-app-sessions'
-import { defaultNavigationShortcuts, isFactoryAppId, type HomeApp, type NavigationRegion, type NavigationShortcut } from '../shared/navigation-shortcuts'
+import { defaultNavigationShortcuts, isFactoryAppId, isPanelGame, type HomeApp, type NavigationRegion, type NavigationShortcut } from '../shared/navigation-shortcuts'
 import { mountImageGenerationFlow } from './image-generation-flow'
 import { imageFactoryOpenEvent, mountImageFactory } from './image-factory/view'
 import { mountImagePosterGuide } from './image-factory/poster-guide'
@@ -876,6 +877,7 @@ function initializeUi(): void {
   const disposeSirens = mountSirensTabs(document,
     input => ipcRenderer.invoke('account:invoke', 'cyclops-chest', input))
   window.addEventListener('unload', disposeSirens, { once: true })
+  window.addEventListener('unload', mountIthacaTabs(document, update => ipcRenderer.sendSync('ithaca:record', update)), { once: true })
   mountWorkspaceTopbarStyles(document)
   const disposeWorkspaceViewCustomization = mountWorkspaceViewCustomization(document)
   let workspaceViewRequest = 0
@@ -901,8 +903,8 @@ function initializeUi(): void {
   }
   document.addEventListener(sessionWorkspaceViewEvent, onSessionWorkspaceView)
   const openNavigationApp = async (app: NavigationShortcut | HomeApp, signal: AbortSignal, region?: NavigationRegion | 'home', sessionId?: string) => {
-    if (app === 'odyssey-cyclops' || app === 'odyssey-sirens') {
-      const openPanel = app === 'odyssey-sirens' ? 'odyssey:open-sirens' : 'odyssey:open-cyclops'
+    if (isPanelGame(app)) {
+      const openPanel = app.replace('odyssey-', 'odyssey:open-')
       if (!signal.aborted && document.dispatchEvent(new Event(openPanel, { cancelable: true }))) {
         throw new Error(document.documentElement.dataset.odysseyLocale === 'en' ? 'Game panel unavailable' : '游戏页签暂时不可用')
       }
@@ -1078,12 +1080,12 @@ function initializeUi(): void {
         return
       }
       const surface = app === 'plugin' ? 'integrations' : app
-      if (app==='odyssey-cyclops' || app==='odyssey-sirens') {
-        const panel = app==='odyssey-sirens' ? '[data-sirens-panel="active"]' : '[data-cyclops-panel="active"]'
+      if (isPanelGame(app)) {
+        const panel = '[data-' + app.slice('odyssey-'.length) + '-panel="active"]'
         await openNavigationApp(app,task.signal,'home')
         // The game opens in the side panel, not the current main surface.
         for (let frame=0;frame<45 && !task.signal.aborted;frame++) {
-          const game = document.querySelector(panel + ' > section')?.shadowRoot?.querySelector('canvas')
+          const game = document.querySelector(panel + ' > section')?.shadowRoot?.querySelector<HTMLElement>(app === 'odyssey-ithaca' ? '.stage' : 'canvas')
           if (game?.getClientRects().length) {
             ok=true
             break

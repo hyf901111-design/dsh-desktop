@@ -215,6 +215,7 @@ import { registerAppFactoryAssets } from './app-factory-assets'
 import { FACTORY_BUNDLE_SCHEME } from '../shared/app-factory-bundle'
 import { registerFactoryBundles } from './app-factory-bundles'
 import { registerFactoryDeployments } from './app-factory-deployment'
+import { ithacaRecord } from './ithaca-record'
 import { cyclopsRecord } from './cyclops-records'
 import { registerNavigationShortcutPreferences } from './navigation-shortcut-preferences'
 import { CustomHomeWallpaperStore, registerCustomHomeWallpapers } from './custom-home-wallpapers'
@@ -948,6 +949,9 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
     const owner = navigationOwner()
     return owner === null ? null : createHash('sha256').update(owner).digest('hex')
   }
+  ipcMain.removeAllListeners('ithaca:record')
+  registerTrustedMainWindowListener(ipcMain, 'ithaca:record', () => mainWindow,
+    (_event, update?: unknown) => ithacaRecord(userData, factoryProfile(), update), null)
   ipcMain.removeAllListeners('cyclops:record')
   registerTrustedMainWindowListener(ipcMain, 'cyclops:record', () => mainWindow,
     (_event, hard: unknown, score?: unknown) => cyclopsRecord(userData, factoryProfile(), hard, score), null)

@@ -1,4 +1,4 @@
-import { navigationApps } from '../shared/navigation-shortcuts'
+import { navigationApps, isPanelGame } from '../shared/navigation-shortcuts'
 import type { ClientTarget } from '../shared/command-navigation'
 
 type Target = Exclude<ClientTarget, { kind: 'numbers' }>
@@ -31,7 +31,7 @@ function actionFor(node: HTMLElement): Target | undefined {
     if (node.hasAttribute('data-explore-trigger')) return {kind:'explore',page:'quick'}
   }
   const app = data.navigationApp ?? data.homeApp
-  if (app === 'messaging' || app === 'odyssey-cyclops' || app === 'odyssey-sirens') return app
+  if (app === 'messaging' || isPanelGame(app)) return app
   if (app === 'manage-apps') return {kind:'factory',page:app}
   if (app) return navigationApps.find(name => name === app)
   const panel = data.odysseyPanelEntry

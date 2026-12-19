@@ -725,7 +725,7 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
   const selectApps=async()=>{await open(page);await page.getByRole('tab',{name:'应用程序',exact:true}).click()}
   try {
     await selectApps()
-    const builtins=['messaging','browser','knowledge','image-factory','plugin','scheduled','research','note','spreadsheet','presentation','odyssey-cyclops','odyssey-sirens']
+    const builtins=['messaging','browser','knowledge','image-factory','plugin','scheduled','research','note','spreadsheet','presentation','odyssey-cyclops','odyssey-sirens','odyssey-ithaca']
     const ids=()=>tiles.evaluateAll((items:HTMLElement[])=>items.map(item=>item.dataset.exploreApp))
     const messaging=panel.getByRole('button',{name:'聊天',exact:true})
     await uiExpect(messaging).toBeVisible({timeout:1500})
@@ -740,6 +740,9 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
     await selectApps()
     await panel.getByRole('button',{name:'塞壬之歌',exact:true}).click()
     await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe('odyssey-sirens')
+    await selectApps()
+    await panel.getByRole('button',{name:'伊萨卡之战',exact:true}).click()
+    await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe('odyssey-ithaca')
     await selectApps()
     expect(await ids()).toEqual([...builtins,'manage-apps','app-factory'])
     expect(await panel.getByRole('navigation').count()).toBe(0)
@@ -771,7 +774,10 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
     await uiExpect(create).toBeFocused()
     const inside=()=>create.evaluate((b:HTMLElement)=>{const p=b.closest('[role=tabpanel]')!.getBoundingClientRect(),r=b.getBoundingClientRect();return r.bottom<=p.bottom+1&&r.top>=p.top-1})
     await expect.poll(inside).toBe(true)
+    // At narrow widths the last two actions can be on separate pages.
+    await create.press('ArrowLeft')
     const management=panel.getByRole('button',{name:'管理我的应用',exact:true})
+    await uiExpect(management).toBeFocused()
     await management.click()
     await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe('manage-apps')
     await selectApps()

@@ -1,3 +1,4 @@
+import { isPanelGame } from './navigation-shortcuts'
 import { spokenNavigation } from './spoken-navigation'
 
 // Only whole, final imperatives are eligible. Document titles and search
@@ -12,7 +13,7 @@ const destinations = {
   '定时任务':'scheduled', '计划任务':'scheduled', '消息':'messaging', '聊天':'messaging',
   '图片工厂':'image-factory', '图像工厂':'image-factory', '图像':'image-factory', '图片':'image-factory',
   '主页':'home', '首页':'home', '工作首页':'home', '工作主页':'home',
-  '独眼巨人':'odyssey-cyclops', '独眼巨人游戏':'odyssey-cyclops', '塞壬之歌':'odyssey-sirens'
+  '独眼巨人':'odyssey-cyclops', '独眼巨人游戏':'odyssey-cyclops', '塞壬之歌':'odyssey-sirens', '伊萨卡之战':'odyssey-ithaca'
 } as const
 export type ProjectApp = typeof projects[keyof typeof projects]
 export type CommandDestination = typeof destinations[keyof typeof destinations]
@@ -68,7 +69,7 @@ export function clientDestination(text: string) {
   if (forbidden.test(text)) return
   const {words,explicit} = scope(text)
   const target = destination(words)
-  if (explicit || target?.app==='odyssey-cyclops' || target?.app==='odyssey-sirens') return target
+  if (explicit || isPanelGame(target?.app)) return target
 }
 
 const panels = {
@@ -282,7 +283,7 @@ function compileSteps(commands: string[], allowed: boolean, previousList?: Clien
     const {words,explicit}=scope(part)
     if (explicit) allowed=true
     const target=destination(words)
-    if (!allowed && target?.app!=='odyssey-cyclops' && target?.app!=='odyssey-sirens') return
+    if (!allowed && !isPanelGame(target?.app)) return
     if (target) steps.push({target:target.app,message:'已打开客户端'+target.label})
     else {
       const step=control(words,steps.length ? listAfter(steps.at(-1)?.target) : previousList)

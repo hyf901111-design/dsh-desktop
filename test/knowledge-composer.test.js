@@ -278,12 +278,12 @@ it.each(['research', 'notes', 'spreadsheet'])('opens Knowledge %s with the desti
   } finally { disposeNavigation(); disposeSidebar(); await window.happyDOM.abort() }
 })
 
-it('opens the single Cyclops tab in the current right panel from a draft or an existing session', async () => {
+it('opens the single game tab in the current right panel from a draft or an existing session', async () => {
   const window = new Window(), { document } = window
   let sessionId
   const service = {
     registerTab: () => () => {}, getSnapshot: () => ({ sessionId }),
-    getTab: type => ['odyssey-cyclops', 'odyssey-sirens'].includes(type) && { single: true },
+    getTab: type => ['odyssey-cyclops', 'odyssey-sirens', 'odyssey-ithaca'].includes(type) && { single: true },
     openTab: vi.fn(), setPanelState: vi.fn()
   }
   const open = (game = 'cyclops') => document.dispatchEvent(new window.Event('odyssey:open-' + game, { cancelable: true }))
@@ -296,12 +296,16 @@ it('opens the single Cyclops tab in the current right panel from a draft or an e
       expect(open('sirens')).toBe(false)
       expect(service.openTab).toHaveBeenLastCalledWith(
         { type: 'odyssey-sirens', meta: { sherlockPanel: 'right' } }, { sessionId })
+      expect(open('ithaca')).toBe(false)
+      expect(service.openTab).toHaveBeenLastCalledWith(
+        { type: 'odyssey-ithaca', meta: { sherlockPanel: 'right' } }, { sessionId })
       expect(service.setPanelState).toHaveBeenLastCalledWith({ open: true }, { sessionId })
     }
     dispose()
     expect(open()).toBe(true)
     expect(open('sirens')).toBe(true)
-    expect(service.openTab).toHaveBeenCalledTimes(4)
+    expect(open('ithaca')).toBe(true)
+    expect(service.openTab).toHaveBeenCalledTimes(6)
   } finally { await window.happyDOM.abort() }
 })
 

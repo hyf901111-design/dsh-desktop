@@ -1539,7 +1539,7 @@ function patchRightPanel(source) {
 // active game needs a renderer. Keep the game code in the desktop preload.
 function patchGameTabs(source) {
   const anchor = 'function builtinTabs(ctx, options = {}) {\n\t\t\treturn ['
-  if (!source.includes('function builtinTabs(') || source.includes('id: "odyssey-sirens"')) return source
+  if (!source.includes('function builtinTabs(') || source.includes('id: "odyssey-ithaca"')) return source
   const game = (name, component, order, english, chinese) => `
         {
           id: "odyssey-${name}",
@@ -1558,16 +1558,18 @@ function patchGameTabs(source) {
           }
         },`
   const sirens = game('sirens', 'SirensTab', 111, 'Song of the Sirens', '塞壬之歌')
-  // Installed profiles can already contain the Cyclops entry.
+  const ithaca = game('ithaca', 'IthacaTab', 112, 'Battle for Ithaca', '伊萨卡之战')
+  // Upgrade profiles with either one or two existing games in place.
   const marker = '/* odyssey:cyclops-tab */'
   if (source.includes(marker)) {
-    const end = source.indexOf('\n        },', source.indexOf(marker))
+    const existing = source.indexOf('id: "odyssey-sirens"', source.indexOf(marker))
+    const end = source.indexOf('\n        },', existing < 0 ? source.indexOf(marker) : existing)
     if (end < 0) throw Error('Existing game tab boundary drifted')
     const after = end + '\n        },'.length
-    return source.slice(0, after) + sirens + source.slice(after)
+    return source.slice(0, after) + (existing < 0 ? sirens : '') + ithaca + source.slice(after)
   }
   const cyclops = game('cyclops', 'CyclopsTab', 110, 'Cave of the Cyclops', '独眼巨人之窟')
-  return replaceExact(source, anchor, anchor + '\n        ' + marker + cyclops + sirens, 'game tabs')
+  return replaceExact(source, anchor, anchor + '\n        ' + marker + cyclops + sirens + ithaca, 'game tabs')
 }
 
 export function patchBetterSidebarClient(source) {

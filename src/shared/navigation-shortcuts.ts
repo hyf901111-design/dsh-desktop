@@ -15,7 +15,12 @@ export const sidebarShortcutCount = 6
 
 export type NavigationApp = typeof navigationApps[number] | FactoryAppId
 export type FactoryAppDestination = FactoryAppId | 'app-factory' | 'manage-apps'
-export type HomeApp = NavigationApp | FactoryAppDestination | 'messaging' | 'odyssey-cyclops' | 'odyssey-sirens'
+export const panelGames = ['odyssey-cyclops', 'odyssey-sirens', 'odyssey-ithaca'] as const
+export type PanelGame = typeof panelGames[number]
+export function isPanelGame(app: unknown): app is PanelGame {
+  return panelGames.some(game => game === app)
+}
+export type HomeApp = NavigationApp | FactoryAppDestination | 'messaging' | PanelGame
 export type NavigationShortcut = NavigationApp | 'new-chat'
 export type NavigationRegion = 'top' | 'side'
 type TopShortcut = NavigationApp | 'messaging'
