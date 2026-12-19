@@ -393,7 +393,7 @@ export function installPresentation(options: {
       }
       return { ...settings, snapshot: { revision, slideId: slide.id, notes, elements, truncated } }
     },
-    handlers(key: Key, current: () => boolean, instruction: string, digest?: string) {
+    handlers(key: Key, current: () => boolean, instruction: string, digest?: string, style?: 'siren') {
       const admitted = admissionFor(key, instruction, digest)
       const documentId = admitted ? admitted.documentId : store.read(key).deck?.id
       let createdId: string | undefined
@@ -444,7 +444,8 @@ export function installPresentation(options: {
           key,
           admitted?.slideId ?? store.position(key),
           args.slideId ?? admitted?.references[0]?.slideId,
-          args.startPage
+          args.startPage,
+          style
         )
         if (admitted && !admitted.useSlide && !args.slideId && !admitted.references.length)
           delete data.currentSlide
@@ -467,7 +468,7 @@ export function installPresentation(options: {
       const applyPresentation: CapabilityHandler<'presentation.apply'> = async (args) => {
         guard()
         if (!options.canWrite(key.sessionId) || store.isLocked(key)) throw Error('文稿已锁定，只能查看。')
-        const data = store.apply(key, args, admitted?.references)
+        const data = store.apply(key, args, admitted?.references, style)
         createdId = data.documentId
         retain(key, store.recent(key)[0]?.title)
         notify(key)

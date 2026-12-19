@@ -214,7 +214,8 @@ export class ClientCapabilityService{
      }
     } : {}
     const {acceptAthenaImageDocument,...presentationHandlers}=binding.mode==='presentation'
-      ?this.options.presentation?.handlers(sheetKey,leaseCurrent,instruction,input.sourceInstructionDigest)??{}:{}
+      ?this.options.presentation?.handlers(sheetKey,leaseCurrent,instruction,input.sourceInstructionDigest,
+        ...(input.turnId.startsWith('siren:')?['siren'] as const:[] as const))??{}:{}
     const host=createClientCapabilityHost({current,handlers:binding.mode==='scheduled'||binding.mode==='integrations'?
      this.options.management?.(instruction,()=>!!current())??{}:binding.messaging?messagingCapabilityHandlers(binding.messaging,()=>!!current(),instruction):{...searchHistory,...sheet?.handlers,...presentationHandlers,...notes?.handlers,...this.options.sharedKnowledge?.(()=>!!current(),binding.sessionId),...(binding.mode==='knowledge'?this.options.knowledge?.(()=>!!current(),binding.sessionId):undefined),...conversationIdentity&&conversationComponents?{
      createConversationComponent:async(args,_context,signal,requestId)=>{

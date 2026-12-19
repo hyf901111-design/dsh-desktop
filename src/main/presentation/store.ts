@@ -1,3 +1,4 @@
+import { designBriefPage } from './brief-layout'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -67,6 +68,13 @@ export function blankDeck(title = '未命名演示文稿'): Deck {
     viewportRatio: 9 / 16,
     slides: [{ id: randomUUID(), elements: [] }]
   }
+}
+// A slide with only a master, background or annotations can look empty in
+// the editable element index. It still belongs to the user.
+function pristineSlide(deck: Deck) {
+  const first = deck.slides[0]
+  return !!first && deck.slides.length === 1 && first.elements.length === 0 &&
+    Object.keys(first).every(key => key === 'id' || key === 'elements')
 }
 function validate(deck: Deck) {
   if (
@@ -293,7 +301,7 @@ export class PresentationStore {
     if (!row) throw Error('当前版本没有可撤销的 AI 修改。')
     return this.write(key, revision, JSON.parse(String(row.document)), false)
   }
-  inspect(key: Key, activeSlideId?: string, slideId?: string, startPage?: number) {
+  inspect(key: Key, activeSlideId?: string, slideId?: string, startPage?: number, style?: 'siren') {
     const { revision, deck } = this.read(key)
     if (!deck) return { revision, deck: null }
     const current =
@@ -319,6 +327,7 @@ export class PresentationStore {
     return {
       revision,
       documentId: deck.id,
+      pristine: style === 'siren' ? pristineSlide(deck) : undefined,
       pages: summaries,
       nextPage: summaries && startPage !== undefined ? (startPage + summaries.length <= deck.slides.length ? startPage + summaries.length : null) : undefined,
       title: deck.title,
@@ -348,7 +357,7 @@ export class PresentationStore {
       }
     }
   }
-  apply(key: Key, args: { revision: number; operations: Record<string, any>[]; createName?: string }, references: readonly ReferenceRange[] = []) {
+  apply(key: Key, args: { revision: number; operations: Record<string, any>[]; createName?: string }, references: readonly ReferenceRange[] = [], style?: 'siren') {
     const { revision, deck: existing } = this.read(key)
     if (revision !== args.revision) throw Error('文稿版本已变化，请重新读取。')
     if (!existing && !args.createName) throw Error('空工作区需要指定 createName。')
@@ -357,9 +366,7 @@ export class PresentationStore {
     // A freshly opened blank project already has one empty page. When
     // authoring a named deck, fill that placeholder instead of retaining
     // an empty cover. Imported or annotated pages must never be replaced.
-    const first=existing?.slides[0]
-    let firstNewSlide = !existing || !!(args.createName && first && existing.slides.length===1 &&
-      first.elements.length===0 && Object.keys(first).every(key=>key==='id'||key==='elements') &&
+    let firstNewSlide = !existing || !!(args.createName && pristineSlide(existing) &&
       args.operations.find(op=>op.op!=='rename')?.op==='addSlide')
     for (const op of args.operations) {
       if (op.op === 'rename') {
@@ -370,6 +377,10 @@ export class PresentationStore {
         const title = validText(op.title ?? '', '标题'),
           body = validText(op.text ?? '', '正文')
         const slide = authoredPresentationPage(title, body)
+        if (style === 'siren' && deck.viewportSize === 1000 && deck.viewportRatio === 9 / 16 &&
+            (firstNewSlide || deck.slides.every(page => page.odysseyBrief))) {
+          designBriefPage(slide, firstNewSlide ? 0 : deck.slides.length, title, body)
+        }
         if (firstNewSlide) {
           deck.slides[0] = slide
           firstNewSlide = false

@@ -92,6 +92,26 @@ it('makes a separate project for creation and never overwrites a populated one',
   expect(f.model).toHaveBeenCalledTimes(1)
 })
 
+it('only designs new decks, keeps native content addressable, and never consumes a master-only slide',async()=>{
+  const f=fixture('presentation')
+  const authored={name:'航线',slides:[{title:'曙光号',text:'穿过晨雾'},{title:'第二站',text:'上岸检查\n清点物资'}]}
+  const intent={intent:'create',mode:'presentation'}
+  await f.run('帮我做一份两页的演示，介绍航线',intent,authored)
+  const deck=f.presentation.read(key).deck!
+  expect(deck.slides).toHaveLength(2)
+  for(const [i,page] of deck.slides.entries()){
+    expect(page.elements.some(e=>e.odysseyMaster&&e.lock)).toBe(true)
+    const view=f.presentation.inspect(key,page.id).currentSlide!
+    expect(view.elements.map(e=>e.text)).toEqual([authored.slides[i]!.title,authored.slides[i]!.text])
+    expect(view.elements.every(e=>e.left>=0&&e.top>=0&&e.left+e.width<=1000&&e.top+e.height<=562.5)).toBe(true)
+  }
+  const empty=blankDeck('原有母版')
+  empty.slides[0]!.background={type:'solid',color:'#121212'}
+  f.presentation.save(key,2,empty,true)
+  await expect(f.run('另外做一份演示介绍船员',intent)).rejects.toThrow('new session requested')
+  expect(f.presentation.read(key).deck).toEqual(empty)
+})
+
 it('uses a real workbook receipt, reads back formulas, formatting and charts, and undoes one change',async()=>{
   const f=fixture('spreadsheet')
   await f.run('在第三列用公式写件数的两倍，首个代号加粗标红',{...edit,formulas:true},{operations:[{...fill,revision:999},mark]})
