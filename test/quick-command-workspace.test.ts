@@ -1192,6 +1192,28 @@ it('only accepts a protected total as an inspection and validates both readings 
   expect(savedMeasureQuestion(primary,local,undefined,['净利润'])).toBeUndefined()
 })
 
+it('computes spoken totals and the amount of a winning entry directly from an unambiguous table',async()=>{
+  const {metricAnswer}=await import('../src/main/quick-command/workspace-metrics')
+  const {totalQuestion}=await import('../src/main/quick-command/workspace-questions')
+  const sum='你帮我算算这几家店的收货加起来有几套？'
+  const heard=sum.replace('收货','收获')
+  const rank='麻烦找一下，哪家店的收货最多，一共有多少套？'
+  const sample={range:'A1:C4',cells:[['门店','收货','退货'],['北',9,6],['东',4,3],['南',7,6]]}
+  const table=describeTable(sample,sum)!
+  const document={view:{sheets:[{table,metrics:metricContext(table,sample,heard)}]}} as unknown as Parameters<typeof metricAnswer>[0]
+  expect(totalQuestion(heard)).toBe(true)
+  expect(totalQuestion(rank)).toBe(true)
+  expect(totalQuestion(rank+'把结果写入最后一行')).toBe(false)
+  const ask=vi.fn(async()=>JSON.stringify({skip:true}))
+  expect(await metricAnswer(document,rank,ask,rank)).toBe('北的收货最高，为 9')
+  expect(await metricAnswer(document,heard,ask,sum)).toBe('收货合计 20')
+  expect(await metricAnswer(document,heard,ask,heard)).toBe('收货合计 20')
+  expect(ask).not.toHaveBeenCalled()
+  expect(await metricAnswer(document,heard,ask,sum.replace('收货','退货'))).toBeUndefined()
+  expect(await metricAnswer(document,heard.replace('收获','首获'),ask,sum)).toBeUndefined()
+  expect(await metricAnswer(document,rank.replace('一共','大家一共'),ask,rank)).toBeUndefined()
+})
+
 it('uses only a valid measure for a whole-table follow-up, never a number or arbitrary range from a model',async()=>{
   const {metricAnswer}=await import('../src/main/quick-command/workspace-metrics')
   const {tableSubjects,totalQuestion,rankingDimension}=await import('../src/main/quick-command/workspace-questions')

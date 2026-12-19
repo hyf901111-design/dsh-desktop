@@ -273,7 +273,21 @@ function plottedMeasure(doc:WorkDocument,words:string,table:Table,context:Return
 
 // Resolve whole-table follow-ups from column metadata. The account model
 // may map a paraphrase to one field, but never supplies a number or range.
-export async function metricAnswer(doc:WorkDocument,text:string,ask:(prompt:string)=>Promise<string>){
+// For a read only, an unambiguous multi-syllable homophone can be
+// resolved without a model round trip. Both readings must name the same
+// field with the same tones. Never use an entity in a data row as an alias.
+function heardMeasure(context:ReturnType<typeof metricContext>,table:Table,words:string,other:string){
+  const hits=(text:string)=>spokenHeaders(table,text).filter(h=>h.index>0&&(
+    text.includes(h.name)||h.spoken&&/^[\p{Script=Han}]+$/u.test(h.spoken)&&
+    pinyin(h.spoken,{toneType:'num'})===pinyin(h.name,{toneType:'num'})))
+  const a=hits(words),b=hits(other)
+  if(a.length!==1||b.length!==1||a[0]!.index!==b[0]!.index)return
+  const alias=a[0]!.spoken
+  if(!alias||context.categories.includes(alias)||b[0]!.spoken&&context.categories.includes(b[0]!.spoken))return
+  return context.computed.find(m=>m.name===a[0]!.name)
+}
+
+export async function metricAnswer(doc:WorkDocument,text:string,ask:(prompt:string)=>Promise<string>,local?:string){
   const sheets=doc.view.sheets
   const context:ReturnType<typeof metricContext>|undefined=sheets?.length===1?sheets[0]?.metrics:undefined
   if(!context?.computed.length||/不含|只算|跳过|其中|前[一二两三四五六七八九十\d]|选中|少于|大于|超过|低于|高于|排除|仅|除了|满足|分别|按.+分组/u.test(text))return
@@ -282,14 +296,18 @@ export async function metricAnswer(doc:WorkDocument,text:string,ask:(prompt:stri
     m!==n&&n.name.includes(m.name)&&!words.replaceAll(n.name,'').includes(m.name)))
   // An aggregate word can be part of the field name. “最高” in a
   // question about 平均时长 is still a maximum, not a second reduction.
+  const table=sheets[0]?.table as Table|undefined
+  const alias=!candidates.length&&table&&local?heardMeasure(context,table,words,local):undefined
+  // “Which has the most, how many in total?” requests the value of
+  // the extremum. An independent sum or another measure stays ambiguous.
   const operation=candidates.reduce((s,m)=>s.replaceAll(m.name,' '),words)
+    .replace(/(最[高低多少大小])[?？]?(?:一共|总共)(?=(?:有|是)?(?:多少|几)[\p{Script=Han}]{0,3}[?？]?$)/u,'$1')
   const kinds=[/最[高多大]/u.test(operation)?'argmax':'',/最[低少小]/u.test(operation)?'argmin':'',
     /(?:一共|总计|合计|总共|加起来|加在一起)/u.test(operation)?'sum':'',/平均/u.test(operation)?'average':''].filter(Boolean)
   if(kinds.length!==1||candidates.length>1)return
-  let selected=candidates[0]
+  let selected=candidates[0]??alias
   if(!selected){
     const metrics=context.computed.map((m,i)=>({key:'M'+i,name:m.name}))
-    const table=sheets[0]?.table as Table|undefined
     const recent=table&&plottedMeasure(doc,words,table,context)
     if(recent){
       const answer=summarizeMetric(context,{range:recent.range,op:kinds[0]})

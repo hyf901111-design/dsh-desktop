@@ -242,7 +242,7 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
   const themes=orderedThemes(instruction,expected)
   if(expected&&expected>24)throw Error('一次最多制作 24 页，请分批处理')
   if(!write&&doc.mode==='spreadsheet'&&scope.metricQuestion){
-    const answer=await metricAnswer(doc,instruction,ask)
+    const answer=await metricAnswer(doc,instruction,ask,scope.metricLocal)
     if(!answer)throw Error('无法确认要统计的指标，请说出表头和范围')
     return {answer}
   }

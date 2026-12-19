@@ -22,7 +22,7 @@ export function calculationQuestion(text:string,partial=false){
 // operation. A bare superlative requires a previously addressed dimension
 // in this exact sheet session before the microphone can forward it.
 const sounds=new Set([...'个项组家行列笔类次场道种条位批站轮台'].map(c=>pinyin('哪'+c,{toneType:'none'})))
-const rank=/^哪[一1]?[个项组家行列笔类次场道种条位批站轮台]([\p{Script=Han}A-Za-z]{2,22})最([高低多少大小])(?:[?？]?(?:还[有剩]|[一总]共|有|大概|具体是?|大约|是|剩(?:下)?)?(?:多少|几|多大|多高|多低|多长)[^?？]{0,16})?[?？。]?$/u
+const rank=/^哪[一1]?[个项组家行列笔类次场道种条位批站轮台]([\p{Script=Han}A-Za-z]{2,22})最([高低多少大小])(?:[?？]?(?:还[有剩]|[一总]共(?:是|有)?|有|大概|具体是?|大约|是|剩(?:下)?)?(?:多少|几|多大|多高|多低|多长)[^?？]{0,16})?[?？。]?$/u
 const total=/^(?:顺便|先|再|接着|另外|然后|你|您)*(?:请你?|麻烦你?|帮我|替我|给我|劳驾)+(?:算|统计|计算|核对|看|查).{1,50}(?:总共|一共|总计|合计|加在一起|加起来|平均).{0,28}(?:多少|几[个人项家件笔]).{0,8}$/u
 function inspectionText(text:string){
   if(text.length>112)return ''
@@ -113,5 +113,8 @@ export function tableSubjects(previous:string){
 const groupRank=/^这(?:几[家组个条项座次批位站]|些)[\p{Script=Han}]{1,9}?[里中]哪[家组个条项座次批位站]的?[\p{Script=Han}A-Za-z]{2,16}最[高低多少大小][啊呀呢]?[？?]?(?:还有|有|大概|是)?(?:多少|几)[\p{Script=Han}]{0,5}[？?]?$/u
 export function totalQuestion(text:string){
   const words=inspectionText(protectedTableRead(text)??text)
-  return total.test(words)||grouped.test(words)||groupRank.test(words)
+  // Allow the same complete question with a polite address. Do not
+  // admit a fragment, a range qualifier or a second request as a unit.
+  const body=words.replace(/^(?:顺便|先|再|另外|你|您)*(?:请你?|麻烦你?|帮我|替我|给我|劳驾)+(?:算算?|计算|统计|核对|看看?|查查?|找找?)(?:一下|一遍)?/u,'')
+  return total.test(words)||grouped.test(body)||groupRank.test(body)||body!==words&&rank.test(body)
 }

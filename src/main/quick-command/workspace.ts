@@ -34,6 +34,7 @@ export type WorkScope = {
   actions:string[]
   formulas:boolean
   metricQuestion?:boolean
+  metricLocal?:string
   chartLocal?:string
   directChart?:boolean
   conditionLocal?:string
@@ -229,7 +230,7 @@ export class WorkspaceRunner {
        (totalQuestion(request.text)&&totalQuestion(request.local)||
         request.readOnly&&rankingDimension(request.text)&&rankingDimension(request.local))){
       const scope=parseScope('{"intent":"read"}',request)
-      if(scope)return {...scope,metricQuestion:true}
+      if(scope)return {...scope,metricQuestion:true,metricLocal:request.local}
     }
     if(mode==='spreadsheet'&&calculationQuestion(request.text)&&request.local&&calculationQuestion(request.local))
       return parseScope('{"intent":"read"}',request)
