@@ -1,12 +1,12 @@
 import {readFactoryNextSettings,type FactoryNextSettings} from './app-factory-next-settings'
 import {FactoryNextRuntime} from './app-factory-next-runtime'
 import {CookieJar} from 'tough-cookie'
-import {createHash} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 import {constants} from 'node:fs'
 import {open,readFile,realpath,stat} from 'node:fs/promises'
 import {extname,isAbsolute,join,relative,resolve,sep} from 'node:path'
 import {Readable} from 'node:stream'
-import type {IpcMain,Protocol} from 'electron'
+import type {IpcMain,Protocol,Session,WebContents} from 'electron'
 import {FACTORY_BUNDLE_SCHEME,normalizeFactoryBundle,validBundlePath,type FactoryBundleAddress,type FactoryBundleRequest} from '../shared/app-factory-bundle'
 import {isFactoryAppId} from '../shared/navigation-shortcuts'
 import {installPreviewMarkInspection} from '../preload/app-factory/preview-mark-frame'
@@ -45,6 +45,53 @@ const policy = [
 const noncePattern=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 type Binding={cookies?:CookieJar;settings:FactoryNextSettings;next:boolean;owner:string;site:string;request:FactoryBundleRequest;origin:string}
 type Authorize=(request:FactoryBundleRequest)=>boolean|Promise<boolean>
+type Opening={host:string;cancelled:boolean}
+const appHost=(owner:string,projectId:string,scope:FactoryBundleRequest['scope'])=>
+  'app-'+createHash('sha256').update(JSON.stringify([owner,projectId,scope])).digest('hex').slice(0,48)
+const originFor=(host:string)=>FACTORY_BUNDLE_SCHEME+'://'+host
+type HostFrame=Pick<WebContents,'executeJavaScriptInIsolatedWorld'>
+
+// Chromium partitions embedded storage by top-level site. A session-level
+// origin clear alone leaves iframe state behind. Use a one-use, host-authored
+// document on the exact revoked origin, without loading any code from the app.
+async function clearEmbeddedData() {
+  try {
+    localStorage.clear()
+    sessionStorage.clear()
+    await Promise.all([
+      caches.keys().then(keys=>Promise.all(keys.map(key=>caches.delete(key)))),
+      indexedDB.databases().then(dbs=>Promise.all(dbs.map(db=>new Promise<void>((resolve,reject)=>{
+        if(db.name===undefined)return resolve()
+        const request=indexedDB.deleteDatabase(db.name)
+        request.onsuccess=()=>resolve()
+        request.onerror=()=>reject(request.error)
+        request.onblocked=()=>resolve() // The request completes when the deleted app closes.
+      }))))
+    ])
+    parent.postMessage('app-storage-cleared','*')
+  } catch {parent.postMessage('app-storage-error','*')}
+}
+function clearEmbeddedOrigin(url:string,origin:string) {
+  return new Promise<boolean>(resolve=>{
+    const frame=document.createElement('iframe')
+    frame.hidden=true
+    frame.sandbox.add('allow-scripts','allow-same-origin')
+    frame.referrerPolicy='no-referrer'
+    const finish=(ok:boolean)=>{
+      clearTimeout(timer)
+      window.removeEventListener('message',done)
+      frame.remove()
+      resolve(ok)
+    }
+    const done=(event:MessageEvent)=>{
+      if(event.source===frame.contentWindow && event.origin===origin)finish(event.data==='app-storage-cleared')
+    }
+    const timer=setTimeout(()=>finish(false),3000)
+    window.addEventListener('message',done)
+    frame.src=url
+    document.body.append(frame)
+  })
+}
 
 function byteRange(header:string,size:number):[number,number]|undefined {
   const match=/^bytes=(\d*)-(\d*)$/.exec(header.trim())
@@ -69,23 +116,61 @@ function withBridge(html:string,request:FactoryBundleRequest) {
 
 export class FactoryBundleRegistry {
   private bindings=new Map<string,Binding>()
+  private opening=new Set<Opening>()
+  private cleanupPages=new Set<string>()
   private runtime?:FactoryNextRuntime
   constructor(private root:string,private currentOwner:()=>string|null|undefined,private authorize?:Authorize,nodePath?:string) {
     if(nodePath)this.runtime=new FactoryNextRuntime(nodePath,host=>this.bindings.get(host)?.owner===this.currentOwner() && this.bindings.has(host))
   }
-  dispose(){this.runtime?.dispose();this.bindings.clear()}
-  releaseDraft(owner:string, projectId:string) {
-    for (const [host, binding] of this.bindings) {
-      if (binding.owner!==owner || binding.request.projectId!==projectId || binding.request.scope!=='draft') continue
-      this.runtime?.close(host)
-      this.bindings.delete(host)
-    }
+  dispose(){
+    for(const open of this.opening)open.cancelled=true
+    this.cleanupPages.clear()
+    this.runtime?.dispose()
+    this.bindings.clear()
+  }
+  private revoke(host:string) {
+    for(const open of this.opening)if(open.host===host)open.cancelled=true
+    this.runtime?.close(host)
+    return this.bindings.delete(host)
+  }
+  private async clearOrigins(storage:Pick<Session,'clearStorageData'>,hosts:string[],frame?:HostFrame) {
+    await Promise.all(hosts.map(async host=>{
+      const origin=originFor(host)
+      await storage.clearStorageData({origin,storages:['localstorage','indexdb','filesystem','cachestorage','serviceworkers','cookies']})
+      if(!frame)return
+      const url=origin+'/clear-'+randomUUID()
+      this.cleanupPages.add(url)
+      try {
+        const code='('+clearEmbeddedOrigin.toString()+')('+JSON.stringify(url)+','+JSON.stringify(origin)+')'
+        const ok=await frame.executeJavaScriptInIsolatedWorld(994,[{code}])
+        if(!ok)throw Error('应用存储清理未完成。')
+      } finally {this.cleanupPages.delete(url)}
+    }))
+  }
+  releaseDraft(owner:string,projectId:string,storage?:Pick<Session,'clearStorageData'>,frame?:HostFrame) {
+    const host=appHost(owner,projectId,'draft')
+    if(this.revoke(host) && storage)return this.clearOrigins(storage,[host],frame)
+  }
+  async releaseProject(owner:string,projectId:string,storage:Pick<Session,'clearStorageData'>,frame?:HostFrame) {
+    // Derive both scopes even if this project has not run since the last restart.
+    const hosts=[appHost(owner,projectId,'draft'),appHost(owner,projectId,'published')]
+    for(const host of hosts)this.revoke(host)
+    await this.clearOrigins(storage,hosts,frame)
   }
   async open(value:FactoryBundleRequest):Promise<FactoryBundleAddress> {
     const ref=normalizeFactoryBundle(value?.ref)
     if(!ref || !isFactoryAppId(value.projectId) || typeof value.owner!=='string' || !value.owner || value.owner!==this.currentOwner() ||
       !['draft','published'].includes(value.scope) || !['dark','light'].includes(value.theme) || !noncePattern.test(value.nonce))throw Error('应用部署来源无效。')
-    const request={...value,ref}
+    const pending={host:appHost(value.owner,value.projectId,value.scope),cancelled:false}
+    this.opening.add(pending)
+    try{return await this.bind({...value,ref},pending)}
+    finally{this.opening.delete(pending)}
+  }
+  private async bind(request:FactoryBundleRequest,pending:Opening) {
+    const {host}=pending, {ref}=request
+    const check=()=>{
+      if(pending.cancelled || request.owner!==this.currentOwner())throw Error('项目已关闭或当前账户已切换。')
+    }
     if(this.authorize && !await this.authorize(request))throw Error('当前项目无权打开此部署。')
     const root=await realpath(this.root).catch(()=>undefined)
     if(!root)throw Error('此设备缺少本地应用部署。')
@@ -103,18 +188,18 @@ export class FactoryBundleRegistry {
     if(site!==directory)throw Error('应用部署目录无效。')
     const entry=await this.file(site,next?'server.js':ref.entry).catch(()=>undefined)
     if(!entry || !(await stat(entry).catch(()=>undefined))?.isFile())throw Error('应用部署入口不可用。')
-    if(value.owner!==this.currentOwner())throw Error('当前账户已切换。')
-    const host='app-'+createHash('sha256').update(JSON.stringify([value.owner,value.projectId,value.scope])).digest('hex').slice(0,48)
-    const origin=FACTORY_BUNDLE_SCHEME+'://'+host
+    check()
+    const origin=originFor(host)
     if(next && !this.runtime)throw Error('此客户端缺少 Next.js 运行环境。')
     if(this.bindings.get(host)?.site!==site)this.runtime?.close(host)
     const settings=next?await readFactoryNextSettings(root,host,ref.commit):{env:{}}
+    check()
     if(next && JSON.stringify(this.bindings.get(host)?.settings)!==JSON.stringify(settings))this.runtime?.close(host)
     const prior=this.bindings.get(host)
     const cookies=next?(prior?.site===site && prior.cookies ? prior.cookies : new CookieJar()):undefined
-    this.bindings.set(host,{cookies,settings,next,site,owner:value.owner,origin,request})
+    this.bindings.set(host,{cookies,settings,next,site,owner:request.owner,origin,request})
     if(next)await this.runtime!.prepare(host,site,settings)
-    if(value.owner!==this.currentOwner())throw Error('当前账户已切换。')
+    check()
     return {origin,url:next?origin+'/':origin+'/'+ref.entry.split('/').map(encodeURIComponent).join('/')}
   }
   private binding(address:string) {
@@ -124,7 +209,7 @@ export class FactoryBundleRegistry {
     const binding=this.bindings.get(url.hostname)
     if(binding && binding.owner===this.currentOwner())return {url,binding}
   }
-  allowsNavigation=(address:string)=>!!this.binding(address)
+  allowsNavigation=(address:string)=>this.cleanupPages.has(address)||!!this.binding(address)
   allowsWidget=(parent:string,target:string)=>{
     const active=this.binding(parent)
     if(!active?.binding.next)return false
@@ -138,6 +223,11 @@ export class FactoryBundleRegistry {
     return full
   }
   handle=async(request:Request):Promise<Response>=>{
+    if(request.method==='GET' && this.cleanupPages.delete(request.url))
+      return new Response('<!doctype html><script>('+clearEmbeddedData.toString()+')()</script>',{headers:{
+        'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer',
+        'content-security-policy':"default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'"
+      }})
     const active=this.binding(request.url)
     if(!active)return new Response(null,{status:403})
     const {url,binding}=active
