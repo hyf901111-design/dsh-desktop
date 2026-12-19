@@ -101,6 +101,8 @@ export function pointedCard(view: Board, subject: string) {
 
 const comparison =
   /^(?:请你?|给我|帮我|对比(?:一下)?|看[看下]|比较(?:一下)?|报一下|算算){0,5}(.{2,42}?)(?:和|与|跟|比|相比)(.{2,42}?)(?:两个|两张|这两个|这两张|二者)?的?(宽度?|高度?|尺寸|大小|宽高)(?:相?差(?:了)?多少|差距(?:是|有)?多大|差值(?:是多少|呢)?|有什么区别|分别是多少)(?:个?像素)?[啊呢呀吧]?$/u
+const dimensions =
+  /^(?:请你?|帮我|替我|给我|看[看下]|看一下|比较(?:一下)?|核对(?:一下|下)?|确认(?:一下|下)?|说说|报一下|念一下){0,5}(.{2,42}?)(?:和|与|跟|以及)(.{2,42}?)(?:各自|分别|两者|各)的?(宽度?|高度?|尺寸|大小|宽高)(?:是多少|是多少像素|有多少|是啥|多大|说一下)?[呗啊呀哈呢吧]?$/u
 const compact = (text: string) => text.normalize('NFKC').replace(/[\s，,。？！!?]/gu, '')
 const clean = (s: string) =>
   s.replace(/(?:的?那[张个块]|这[张个块])?(?:卡片|组件|卡块)$/u, '').replace(/^[“「《"]|[”」》"]$/gu, '')
@@ -109,7 +111,7 @@ export const comparesCards = (text: string) =>
   !/[左右][上下]|第[一二三四五六七八九十0-9]|选中|最[左右宽窄高矮]|表格|文件|幻灯片|窗口|面板|屏幕|草稿|工作表|主题/u.test(
     text,
   ) &&
-  comparison.test(compact(text))
+  (comparison.test(compact(text)) || dimensions.test(compact(text)))
 export function compareCards(view: Board, raw: string, local: string | undefined, history: BoardHistory) {
   const parse = (text: string, expected?: string) => {
     const words = compact(text)
@@ -122,7 +124,7 @@ export function compareCards(view: Board, raw: string, local: string | undefined
           )
         : words
     if (!comparesCards(body)) return
-    const match = comparison.exec(body)!
+    const match = comparison.exec(body) ?? dimensions.exec(body)!
     const resolve = (phrase: string) => {
       const key = clean(phrase)
       if (key.length >= 2) {

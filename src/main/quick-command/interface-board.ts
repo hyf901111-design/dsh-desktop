@@ -46,9 +46,20 @@ function namedMeasurement(raw:string) {
   return {name:m[2]!,recent:m[1]??'',field:m[3]!,check:/合适|合理|行不行|怎么样|重叠/u.test(m[4]!)}
 }
 
+// Property names are shared between applications. These two abbreviated
+// subjects are resolved only on an active research board and only against
+// its current selection or a confirmed receipt for the same revision.
+function selectedProperty(text:string){
+  return /^(?:请你?|帮我|替我|先|就|直接|把|将|查下|查一下|看[看下]|看一下|读一下|告诉我|确认|核对|给我){0,6}(?:我|刚才|当前|现在|已|被){0,4}(?:选中|圈选)(?:项|向|的|那个|这张|那张|这个|组件|卡片|实际){0,6}(?:宽度?|高度?|尺寸|大小|标题|名字|名称)/u.test(text)
+}
+function recentProperty(text:string) {
+  const q=/^(?:请你?|先|帮我|替我|确认(?:一下|下)?|核对(?:一下|下)?|看[看下]|看一下|查(?:一下|下)?|我){0,6}(?:刚才|刚刚|上次|上一步)(?:改|调|调整|修改|变更)(?:过|好|完)?的(?:那|这个)?(宽度?|高度?|尺寸|标题|名称|名字)(?:现在|有没(?:有)?|已[经]?|是否|还)?(?:生效|改好|改了|改对|成功|变了|是多少|叫什么|是什么|变成什么|怎么样)(?:了|没|吗|呀|啊|呢|吧|呗|[？?]){0,4}$/u.exec(text)
+  return q?.[1]&&(/^宽/u.test(q[1])?'width':/^高/u.test(q[1])?'height':q[1]==='尺寸'?'size':'title')
+}
+
 export function boardCandidate(raw:string) {
   const text=raw.replace(/[\s，,。]+/gu,'')
-  if(namedMeasurement(text)||undoBoard(text)||implicitTitle(text)||comparesCards(text))return true
+  if(namedMeasurement(text)||undoBoard(text)||implicitTitle(text)||comparesCards(text)||recentProperty(text)||selectedProperty(text))return true
   return (board.test(text)||directProperty(text)||spatialReference(text)||!!possibleCorner(text)||/^(?:请|帮我|给我|麻烦|把)*(?:选中|选的|被选中|当前选中)(?:的|这)[个张块]/u.test(text))&&
     !/侧[边栏屏]|侧面板|会话列表|定时任务|插件|知识库|浏览器|切换到|进入|新建|创建|打开看板|回到/u.test(text)&&
     (asking.test(text)||action.test(text)||spatialReference(text)&&/没错|正确|对吗|确认/u.test(text)||!!boardMeasurement(text)||!!undoTarget(text))
@@ -95,6 +106,11 @@ function candidates(view:Board,raw:string,write:boolean):{matches:Card[];selecti
     }
     if(short.length<2||/(?:信用|银行|储值|借记|购物|会员|交通|公交|储蓄)$/u.test(short))throw Error(unique)
     raw=raw.replace(/卡的?$/u,'卡片')
+  }
+  const role=/^(?:请你?|麻烦你?|就|先|帮我|替我|给我|把|将|直接){0,6}(?:当前|现在|已|我|刚才|被){0,4}(?:选中|圈选)项的?$/u.test(raw)
+  if(role){
+    if(view.nodes.some(n=>n.title&&normal(n.title)===normal(reference(raw))))throw Error(unique)
+    raw='选中的'
   }
   const selectedAddress=/^(?:结合|就|针对|对|以)?((?:当前|现在|我|已|被|刚才|手动){0,4}(?:选中|圈选|选)的)(?:这个|那个|这张|那张)?(?:为准)?(?:把|将)?$/u.exec(raw)
   const target=reference(selectedAddress?.[1]??raw)
@@ -229,6 +245,14 @@ function read(view:Board,raw:string,last?:LastEdit) {
     const matches=found.length||literal.length?[...found,...literal]:view.nodes.filter(n=>n.title&&normal(n.title).includes(name))
     if(matches.length!==1)throw Error(unique)
     return attributes(view,matches[0]!,true,false)
+  }
+  const recentField=recentProperty(text)
+  if(recentField){
+    if(!last||!last.items.length||!last.items.every(n=>n.fields.some(f=>f===recentField||recentField==='size'&&f!=='title')))
+      throw Error('没有可核实的同字段修改，请说一下卡片名称或位置')
+    const rows=last.items.map(({id})=>view.nodes.find(n=>n.id===id))
+    if(rows.some(n=>!n)||rows.length>6)throw Error(unique)
+    return '上次修改已核实。'+rows.map(n=>attributes(view,n!,recentField!=='title',false)).join('。')
   }
   const named=namedMeasurement(text)
   if(named){
@@ -371,6 +395,7 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
   const turn=boardRequest(raw)
   const body=turn?.head??raw
   const text=(boardMeasurement(body)??body).trim().replace(/[。!！]+$/u,'')
+    .replace(/^((?:请你?|帮我|再|先|给我|就|把|将){0,5}[左右][上下])位置(?=的?(?:标题|名称|名字|宽度?|高度?))/u,'$1角卡片')
     .replace(/^(把|将|给我|帮我|请)[,，。](?=[左右][上下])/u,'$1')
   const compact=text.replace(/[\s，,]/gu,'')
   if(/想问|想知道|有没有|如何|什么|怎么|可不可以|能不能|能编辑|是啥|吗|呢|[？?]|看下|看看|检查|只读|核对一下|列出|告诉我|读出|念一下|已经|好像|建议|对不对|行不|好不|可否|可以不|会不会|是不是|怎么样|听说|曾经|昨天|之前把|刚才把|刚刚把|还是|应该|据说|说过|要不|想想/u.test(compact))return
@@ -400,7 +425,7 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
     return plan(view,rename[1]!.slice(0,2)+'卡片标题改为'+rename[3],voice)
   }
   const implicit=implicitTitle(text)
-  const match=implicit?[text,implicit.name,'标题',implicit.value]:/^(.{2,102}?)(主?标题|名字|名称|宽度?|高度?)\s*[，,]?\s*(?:给我|帮我)?\s*(?:精[准确]地?|准确地?|直接|刚好)?\s*(?:更改|修改|改|替换|换|调|调整|变|设置|设)(?:成|为|到)\s*[，,:：]?\s*(.+)$/u.exec(text)
+  const match=implicit?[text,implicit.name,'标题',implicit.value]:/^(.{2,102}?)(主?标题|名字|名称|宽度?|高度?)\s*[，,]?\s*(?:给我|帮我)?\s*(?:精[准确]地?|准确地?|直接|刚好)?\s*(?:改叫|(?:更改|修改|改|替换|换|调|调整|变|设置|设)(?:成|为|到))\s*[，,:：]?\s*(.+)$/u.exec(text)
   if(!match)throw Error(cannot)
   const address=match[1]!.replace(/[\s，,]/gu,'')
   const {matches,selection}=implicit?
@@ -416,6 +441,7 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
   }
   const node=matches[0]!
   const field=match[2]!.startsWith('宽')?'width':match[2]!.startsWith('高')?'height':'title'
+  if(field!=='title'&&text.includes('改叫'))throw Error(cannot)
   const schema=node.capabilities?.fields?.[field]
   const value=literal(match[3]!,voice||field!=='title')
   if(!schema||!value||/[\u0000-\u001F]|然后|顺便|再把|并且|接着|同时|另外|一起|再改|也要|再加|再发|改成|换成|改为|替换|不要|就行|我说|重排|新建|关闭|打[开印]|再(?:改|调|把|修|删)|帮我|顺手|撤销|[；;]|[，,].{0,8}(?:呢|吗|看|啊|吧|呀|呗)|第.{1,4}[张块个].{0,8}(?:标题|宽|高|也)/u.test(value))throw Error(cannot)
@@ -440,11 +466,19 @@ export class BoardControls {
   forgetTarget(){this.lastEdit=undefined}
   leave(){this.forgetTarget();this.history.clear();this.previous=undefined}
   async run(lease:WorkLease,request:InterfaceCommand,signal:AbortSignal) {
-    const {binding,local,text}=request
+    const {binding,text}=request
+    let {local}=request
     if(!binding||binding.mode!=='research'||!lease.capabilities.has('canvas.inspect'))throw Error('当前画布不可用')
     const before=await inspect(lease)
     signal.throwIfAborted()
     this.history.synchronize(binding,before)
+    // Only an exact, entire second reading may corroborate a homophone
+    // of the selection role. Never repair object names, dimensions or text.
+    if(local&&selectedProperty(text)&&text.includes('选中项')&&local.includes('选中向')){
+      const clean=(value:string)=>value.replace(/[\s，,。！!]/gu,'')
+      const repaired=local.replace(/选中向(?=的?(?:标题|名字|名称|宽度?|高度?))/u,'选中项')
+      if(clean(repaired)===clean(text)&&!before.nodes.some(n=>n.title&&local?.includes(n.title)&&n.title.includes('选中向')))local=repaired
+    }
     const recall=recalledDimension(text)
     const witness=local?recalledDimension(local):recall
     if(recall||witness){

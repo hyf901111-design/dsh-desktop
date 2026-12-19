@@ -33,6 +33,26 @@ it('resolves a full demonstrative as the current selection before looking up par
   expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
 })
 
+it('binds paired measurement requests to both spoken names without borrowing another title',async()=>{
+  const {board,run}=setup()
+  expect(await run('帮我确认门店客流和退货原因各自宽度呗')).toMatch(/门店客流.*380.*退货原因.*320.*相差 60/)
+  await expect(run('核对门店客流和虚拟大屏各自的尺寸')).rejects.toThrow()
+  await expect(run('确认门店客流与退货原因分别的尺寸','确认门店客流与本周汇总分别的尺寸')).rejects.toThrow()
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(0)
+})
+
+it('checks selected roles against live selection and answers about a verified field only',async()=>{
+  const {board,run}=setup()
+  expect(await run('查下当前选中的标题还有实际宽高哈')).toMatch(/退货原因.*320.*240/)
+  await run('就把当前选中项的宽度改成355像素','就把当前选中向的宽度改成355像素。')
+  expect(await run('看看刚才改的宽度有没有生效呀？')).toMatch(/已核实.*退货原因.*355/)
+  await expect(run('核对刚刚修改的高度生效了吗')).rejects.toThrow()
+  await expect(run('把选中项的宽度改成375像素','把选中向的宽度改成325像素')).rejects.toThrow()
+  await run('把右下位置的标题改叫库存变化哈')
+  expect(board.state.artifacts.find(n=>n.id==='d')!.title).toBe('库存变化')
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
+})
+
 it('uses explicit board roles for unambiguous read-only measurements and preserves complete names for writes',async()=>{
   const {board,run}=setup()
   expect(interfaceCandidate('把门店客流卡的宽调到420试试','research')).toBe(true)
