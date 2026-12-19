@@ -1,16 +1,29 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { knowledgeFormat, recentKnowledgeFileLimit, type RecentKnowledgeFile } from '../shared/knowledge-library'
-import { KnowledgeItemIcon } from './knowledge/icons'
+import { knowledgeFormat, recentKnowledgeFileLimit, type KnowledgeFormat, type RecentKnowledgeFile } from '../shared/knowledge-library'
 import arrow from './explore-assets/recent/arrow-up-right.svg?inline'
-import pdf from './explore-assets/recent/pdf.svg?inline'
-import pptx from './explore-assets/recent/pptx.svg?inline'
-import xlsx from './explore-assets/recent/xlsx.svg?inline'
-import docx from './explore-assets/recent/docx.svg?inline'
-import md from './explore-assets/recent/md.svg?inline'
-import png from './explore-assets/recent/png.svg?inline'
 
-const icons = { pdf, ppt: pptx, excel: xlsx, word: docx, markdown: md, image: png }
+// One folded page, with a distinct mark even when viewed without colour.
+const fileMarks: Record<KnowledgeFormat, { color: string; mark: string }> = {
+  pdf: { color: '#d8424e', mark: 'M7 18c1.6 1.4 6-7.4 4.4-9-2.3-1.2.2 6.7 5.1 7.2 2.6-.6-1.3-3.2-8.5.3q-1.5.8-1 1.5Z' },
+  ppt: { color: '#c85d1a', mark: 'M8 17v-4m4 4V9.5m4 7.5v-6' },
+  excel: { color: '#178452', mark: 'M7 10h10v8H7Zm0 4h10m-6-4v8' },
+  word: { color: '#356ed0', mark: 'M7.5 10.5h9m-9 3.5h9m-9 3.5h5.5' },
+  markdown: { color: '#607292', mark: 'M6.5 17v-6l2.6 3.2 2.6-3.2v6m4.3-6v6m-1.8-1.9L16 17l1.8-1.9' },
+  image: { color: '#8858c8', mark: 'M7 17.5l3.5-4.5 2.2 2.6 1.8-2.1 2.5 4ZM8.5 10a.8.8 0 1 0 0 .01' },
+  audio: { color: '#117d87', mark: 'M7 15v-2m2.5 4v-6m2.5 7.5v-9m2.5 7V12m2.5 3v-2' },
+  video: { color: '#ae497f', mark: 'M9.5 10l6.5 4-6.5 4Z' },
+  other: { color: '#697586', mark: 'M8 14h.2m3.7 0h.2m3.7 0h.2' }
+}
+
+function RecentFileIcon({ format }: { format: KnowledgeFormat }) {
+  const { color, mark } = fileMarks[format]
+  return <svg className="odyssey-recent-icon" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+    <path fill={color} d="M5.5 1.5h9L21 8v12a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 20V4a2.5 2.5 0 0 1 2.5-2.5Z" />
+    <path fill="#fff" opacity=".5" d="M14.5 1.5V6a2 2 0 0 0 2 2H21Z" />
+    <path d={mark} fill="none" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+}
 
 type FileTarget = Pick<RecentKnowledgeFile, 'id' | 'name'>
 export interface RecentFileSource {
@@ -35,12 +48,11 @@ function FileCard({ file, en, open }: { file: RecentKnowledgeFile; en: boolean; 
   const { name } = file, date = new Date(file.usedAt), format = knowledgeFormat(name)
   const time = fileTime(date, en)
   const extension = name.lastIndexOf('.') > 0 ? name.slice(name.lastIndexOf('.') + 1).toUpperCase() : ''
-  const icon = format === 'other' || format === 'video' || format === 'audio' ? null : icons[format]
   const title = [name, file.location, date.toLocaleString(en ? 'en-US' : 'zh-CN')].filter(Boolean).join('\n')
   return <button type="button" className="odyssey-recent-file" data-format={format} title={title}
     aria-label={name} aria-description={[file.location, time].filter(Boolean).join(' · ')} onClick={open}>
     <span className="odyssey-recent-type">
-      {icon ? <img alt="" src={icon} draggable={false} /> : <KnowledgeItemIcon format={format} />}
+      <RecentFileIcon format={format} />
       <span>{extension && extension.length <= 12 ? extension : (en ? 'FILE' : '文件')}</span>
     </span>
     <span className="odyssey-recent-name" dir="auto">{name}</span>

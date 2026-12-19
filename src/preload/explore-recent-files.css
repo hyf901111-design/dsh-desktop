@@ -28,15 +28,13 @@ body:not([data-ds-dark-theme]) .odyssey-recent-heading img { filter:brightness(.
 [data-ds-dark-theme] .odyssey-explore button.odyssey-recent-file { background:#272727 }
 [data-ds-dark-theme] .odyssey-explore button.odyssey-recent-file:is(:hover,:focus-visible) { background:#333 }
 [data-ds-dark-theme] .odyssey-explore button.odyssey-recent-file:active { background:#222 }
-[data-ds-dark-theme] .odyssey-recent-type img { filter:brightness(1.115) }
+[data-ds-dark-theme] .odyssey-recent-icon { filter:brightness(1.115) }
 .odyssey-explore-recent img { display:block; pointer-events:none; max-width:none; flex:none }
 .odyssey-recent-type {
   display:flex; flex:none; align-items:center; justify-content:space-between; height:24px; width:100%;
   color:var(--explore-muted); font-size:9px; font-weight:400; line-height:14px; letter-spacing:.7px;
 }
-.odyssey-recent-type .knowledge-file-icon,.odyssey-recent-type .knowledge-icon {
-  --knowledge-icon-color:#607292; color:#fff; width:24px; height:24px; flex:none;
-}
+.odyssey-recent-icon { display:block; width:24px; height:24px; flex:none }
 .odyssey-recent-name {
   display:block; max-width:100%; margin-top:8px; font-size:13px; font-weight:400; line-height:20px;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; unicode-bidi:isolate;

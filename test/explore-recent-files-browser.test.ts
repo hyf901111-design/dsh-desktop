@@ -66,15 +66,15 @@ it('opens the resolved file in the right pane and keeps management one click awa
     const geometry = await page.locator(files).evaluateAll((cards: HTMLElement[]) => cards.map(card => {
       const rect = card.getBoundingClientRect(), panel = card.closest('[role=tabpanel]')!.getBoundingClientRect()
       return { x: rect.left - panel.left, y: rect.top - panel.top, w: rect.width, h: rect.height,
-        images: Array.from(card.querySelectorAll('img'), image =>
-          [image.naturalWidth, image.naturalHeight, image.offsetWidth, image.offsetHeight, image.src.startsWith('data:')]) }
+        images: Array.from(card.querySelectorAll('svg'), image =>
+          [image.viewBox.baseVal.width, image.viewBox.baseVal.height, image.clientWidth, image.clientHeight, image.ariaHidden]) }
     }))
     for (const [i, card] of geometry.entries()) {
       expect(card.x).toBeCloseTo(20 + i % 4 * (186 + 80 / 3), 1)
       expect(card.y).toBeCloseTo(60 + Math.floor(i / 4) * 126.286, 1)
       expect(card.w).toBeCloseTo(186, 1)
       expect(card.h).toBeCloseTo(106.286, 1)
-      expect(card.images).toEqual([[24,24,24,24,true]])
+      expect(card.images).toEqual([[24,24,24,24,'true']])
     }
     expect(await page.locator('.odyssey-recent-heading img').evaluate((el: HTMLImageElement) =>
       [el.naturalWidth, el.naturalHeight, el.offsetWidth, el.offsetHeight])).toEqual([14,14,14,14])
@@ -91,6 +91,38 @@ it('opens the resolved file in the right pane and keeps management one click awa
     expect(await page.evaluate(() => (window as any).calls.filter((c: any) => c.openApp || c.section))).toEqual([
       { openApp: 'knowledge' }, { section: 'home' }
     ])
+    expect(f.errors).toEqual([])
+  } finally { await f.close() }
+}, 30000)
+
+it('uses the same folded page and distinct marks for every file type including media and unknown types', async () => {
+  const f = await fixture()
+  const { page } = f
+  try {
+    await seed(page)
+    await open(page)
+    await page.locator(tab).click()
+    await uiExpect(page.locator(files)).toHaveCount(8)
+    const shapes = () => page.locator(files).evaluateAll((buttons: HTMLElement[]) => buttons.map(button => {
+      const [body, fold, mark] = button.querySelectorAll('svg path')
+      return { format: button.dataset.format, body: body!.getAttribute('d'), fold: fold!.getAttribute('d'),
+        mark: mark!.getAttribute('d'), stroke: mark!.getAttribute('stroke-width'), color: body!.getAttribute('fill') }
+    }))
+    const initial = await shapes()
+    await page.evaluate(() => {
+      const w = window as any
+      ;['音乐.mp3', '视频.mp4', '附件.zip'].forEach((name, i) => { w.rowsForRecent[i].name = name })
+      document.dispatchEvent(new Event('sherlock:knowledge-changed'))
+    })
+    await uiExpect(page.locator(files).first()).toHaveText(/音乐/)
+    const all = [...initial, ...await shapes()]
+    expect(new Set(all.map(row => row.format)).size).toBe(9)
+    expect(new Set(all.map(row => row.color)).size).toBe(9)
+    expect(new Set(all.map(row => row.mark)).size).toBe(9)
+    expect(new Set(all.map(row => row.body)).size).toBe(1)
+    expect(new Set(all.map(row => row.fold)).size).toBe(1)
+    expect(new Set(all.map(row => row.stroke))).toEqual(new Set(['1.6']))
+    await page.locator('#odyssey-explore-recent').screenshot({ path: evidence + '/recent-media.png' })
     expect(f.errors).toEqual([])
   } finally { await f.close() }
 }, 30000)
