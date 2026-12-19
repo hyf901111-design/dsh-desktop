@@ -205,13 +205,22 @@ static bool CommandCaution(NSString *words) {
       withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(?:念|读|报)(?:一下|一遍|出来)?[，,]?我?(?:核对|和对|确认|检查)(?:一下|下)?(?:改名|标题|名称)(?:对不对|对了没|是否正确)[呀啊哈]?[。?？]*$"
       withString:@"核对名称" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  // "刚调整的…" is an antecedent for inspection, not a second edit.
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"刚(?:才|刚)?(?:调(?:整)?|改|修改)(?:好|过|完)?的(?=(?:那|这)?(?:些|[一二三四五六两1-6]?[个块张])?(?:卡片|组件|条目)(?:的)?(?:状态|尺寸|标题|大小|位置))"
+      withString:@"当前的" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  // The local recognizer can stop on the first syllable of the noun.
+  // Treat state verification separately from a standalone correction.
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"((?:卡片|组件|看板|张卡).{0,38}?)会不会(?=有?(?:重|遮|叠|盖))"
+      withString:@"$1是否" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"((?:卡片|组件|看板|列表|面板|条目|任务|工具).{0,28}?(?:状态|结果|尺寸|位置|类型|数量|设置))对不对(?=[，,。]*(?:有没有|是否|还有|[。?？]*$))"
+      withString:@"$1是否正确" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
   // Distinguish an observed state from an imperative to open a panel.
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"打开的(?=是|哪|什么|啥)|打开了没(?:有)?" withString:@"显示的"
       options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
   if (words.length <= 96 &&
-      [uiQuestion rangeOfString:@"(?:刚才|刚刚|上一句)(?:你|报|读|念|过|提|出|列|到|的|了){0,7}(?:那|这)?[一二三四五六两1-6几]?(?:条|项|个|些)|(?:前|后|头)(?:面|边|头|排)?的?那?[一二三四五六两1-6][条项个](?:当中|里|中)|(?:名称|标题|名字)(?:里[头边面]?|中|上)?(?:是)?(?:带|含|包含|有|以).{1,28}的|[左右][上下].{0,32}(?:选中|像素|尺寸|宽|高|标题|名称)|右侧[平评屏](?:现|线)在.{0,12}(?:选中|开了|显示)|侧边栏|边栏|面板|左右两?[边侧]|[左右](?:边|侧|手边|面)(?:那块|那栏|面板|当前|现在|正|开着|显示|停在)|[左右底](?:边|侧|部|下|手边?)(?:的)?(?:[栏蓝兰拦]|屏|面板|窗口|那块)|页签|标签页|会话列表|页面|界面|应用|任务|插件|技能|知识库|文件|卡片|看板|画板|画布|组件|结果|条件|匹配项|排序|分类|条目|筛选|状态|类型|主题|会话|工作区|深色|浅色|当前页|几类|列表|已(?:暂停|完成|开启|启用)|按.{0,6}(?:排|分组)"
+      [uiQuestion rangeOfString:@"(?:刚才|刚刚|上一句)(?:你|报|读|念|过|提|出|列|到|的|了){0,7}(?:那|这)?[一二三四五六两1-6几]?(?:条|项|个|些)|(?:前|后|头)(?:面|边|头|排)?的?那?[一二三四五六两1-6][条项个](?:当中|里|中)|(?:名称|标题|名字)(?:里[头边面]?|中|上)?(?:是)?(?:带|含|包含|有|以).{1,28}的|[左右][上下].{0,32}(?:选中|像素|尺寸|宽|高|标题|名称)|右侧[平评屏](?:现|线)在.{0,12}(?:选中|开了|显示)|侧边栏|边栏|面板|左右两?[边侧]|[左右](?:边|侧|手边|面)(?:那块|那栏|面板|当前|现在|正|开着|显示|停在)|[左右底](?:边|侧|部|下|手边?)(?:的)?(?:[栏蓝兰拦]|屏|面板|窗口|那块)|页签|标签页|会话列表|页面|界面|应用|任务|插件|技能|知识库|文件|卡片|张卡|看板|画板|画布|组件|结果|条件|匹配项|排序|分类|条目|筛选|状态|类型|主题|会话|工作区|深色|浅色|当前页|几类|列表|已(?:暂停|完成|开启|启用)|按.{0,6}(?:排|分组)"
                   options:NSRegularExpressionSearch].location != NSNotFound &&
-      [uiQuestion rangeOfString:@"没错吧|什么|哪[个一几里儿种类页些条项]|啥|多少|几[条项个类种份]|是否|是不是|有没有|怎么排|怎么分|还[有剩]|开着|还是|展开了没|收起来了没|收好(?:了)?[没不]|名字|名称|数量|排序方向|读[给一出下]|念[给一出下]|报一下|列出|(?:帮我|请|替我|给我)(?:看看|看下|检查|核对)|[吗呢][呀啊]?[?？]$"
+      [uiQuestion rangeOfString:@"[是事][开关]的对吧|没错吧|什么|哪[个一几里儿种类页些条项]|啥|多少|几[条项个类种份]|是否|是不是|有没有|怎么排|怎么分|还[有剩]|开着|还是|展开了没|收起来了没|收好(?:了)?[没不]|名字|名称|数量|排序方向|读[给一出下]|念[给一出下]|报一下|列出|(?:帮我|请|替我|给我)(?:看看|看下|检查|核对)|[吗呢][呀啊]?[?？]$"
                   options:NSRegularExpressionSearch].location != NSNotFound &&
       [uiQuestion rangeOfString:@"整理|调整|改名|重命名|变成|调成|调到|重排|(?<![分差类级特区识个])别(?!的|为)|不要|不许|禁止|先不|没让|如果|要不要|假如|说过|他说|她说|我说|你说|转述|有人|同事|算了|等等|等一|稍等|打住|撤回|取消|不对|改主意|先停|密码|验证码|密钥|隐私|付款|支付|转账|发[送给到]|授权|安装|下载|上传(?!的|过的|来源|文件)|保存|提交|复制|粘贴|写入|填入|修改|改成|换到|切换|打开|关闭|点开|点击|展开一下|收起来|清空|删|新建|创建|切到|执行|启动|添加|移动|挪|操作|只看|只显示|只留|筛出(?!来?的)|筛一下|搜一下|输入"
                   options:NSRegularExpressionSearch].location == NSNotFound) return false;
@@ -232,7 +241,7 @@ static bool CommandCaution(NSString *words) {
   // check its postcondition. Mask only the interrogative inside that
   // suffix. In particular, a standalone “不对” must still cancel the turn.
   if (intent.length <= 110 &&
-      [intent rangeOfString:@"筛选|类型|任务|列表|搜索|全局|组件|[左右][上下].{0,20}[宽高]|卡片|标题|面板|侧屏|侧栏|页签|分类|工作区|知识库|格式|文件|排序|最近使用"
+      [intent rangeOfString:@"筛选|状态|类型|任务|列表|搜索|全局|组件|[左右][上下].{0,20}[宽高]|卡片|标题|面板|侧屏|侧栏|页签|分类|工作区|知识库|格式|文件|排序|最近使用"
                     options:NSRegularExpressionSearch].location != NSNotFound &&
       [intent rangeOfString:@"(?:筛|清空|重置|搜索|调[成为到]|调[左右][上下]|[宽高]调|改成|切[换回到]|换到|设[成为]|打开|展开|收起|排序|关闭).{0,35}(?:(?:核对|和对|和对象|检查|看看|看下|确认|验证|状态是不是).{1,35}|设置对[不部][?？。!！]*)$"
                     options:NSRegularExpressionSearch].location != NSNotFound &&

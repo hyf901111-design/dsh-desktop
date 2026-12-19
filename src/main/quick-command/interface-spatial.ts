@@ -1,4 +1,6 @@
 import type { CanvasInspection, CanvasNodeSummary } from '../../../packages/dsh-research-task-runtime/canvas-actions.js'
+import { syllables } from './interface-sounds'
+import { pinyin } from 'pinyin-pro'
 import { splitReadback } from './interface-clauses'
 
 type Dimensions = Partial<Record<'width' | 'height', number>>
@@ -36,7 +38,7 @@ export function boardRequest(text: string) {
     !/(?:调整?|改|设置?|换|命名|更名)/u.test(turn.head)
   )
     return
-  if (!/标题|名称|名字|选中|重叠|遮挡|尺寸|[宽高]|没问题|对了没|对不对|正确/u.test(turn.report)) return
+  if (!/标题|名称|名字|选中|重叠|遮挡|尺寸|状态|效果|范围|[宽高]|没问题|对了没|对不对|正确/u.test(turn.report)) return
   if (
     /撤销|再调|改[成为]|更名|命名|如果|怎么|口误|[他她你我]说|会不会|别|没有改|不改|不对/u.test(
       turn.report.replace(/(?<!不)对不对(?=[呀啊呢吧。?？!！]*$)/u, ''),
@@ -76,10 +78,26 @@ export function geometry(view: CanvasInspection, raw: string, resolve: Resolve, 
     .replace(/[。！!]+$/u, '')
     .replace(/^(?:请你?|麻烦你?|帮我|给我|再|先|把|将|一下|在|这张|研究看板上|看板上|画布上|[，,。])+/u, '')
     .replace(/(?:就好|就行|哈|吧|谢谢|啊|啦)+$/u, '')
-  const initial = /^(?:调整?|设置?|改)(?:一下)?(?=[左右][上下])/u.exec(text)
+  const initial = /^(?:调整?|设置?|改)(?:一下)?(?:[，,。])?(?=[左右][上下])/u.exec(text)
   const body = text.slice(initial?.[0].length ?? 0)
   if (!/^[左右][上下]/u.test(body)) return
-  const regions = body.split(/(?:[，,、。]?(?:然后|接着|并且|和|再|还有|另外)?(?:把|将)?)(?=[左右][上下])/u)
+  // Split only *after* a complete measurement. A live title is data:
+  // compare it literally, never interpolate it into a regular expression.
+  // A bare label must match in full. Only a corner can disambiguate an
+  // abbreviated label, and resolve() validates it before an edit is made.
+  const titles=view.nodes.map(n=>n.title?.replace(/\s+/gu,'')).filter((s):s is string=>
+    !!s&&/^[\p{L}][\p{L}\p{N}]{1,51}$/u.test(s)&&!doubtful.test(s)&&!unsafe.test(s))
+  const regions:string[]=[]
+  let from=0
+  for(const m of body.matchAll(/(?:[0-9一二两三四五六七八九十百千零]+)(?:个)?(?:像素|px)?/giu)){
+    const end=m.index+m[0].length
+    const suffix=body.slice(end)
+    const rest=suffix.replace(/^[，,、。]?(?:然后|接着|并且|和|再|还有|另外)?(?:把|将)?/u,'')
+    if(!/^[左右][上下]/u.test(rest)&&!titles.some(name=>rest.startsWith(name)&&/^(?:的|卡片|组件|这张|那张)*[宽高]/u.test(rest.slice(name.length))))continue
+    regions.push(body.slice(from,end))
+    from=body.length-rest.length
+  }
+  regions.push(body.slice(from))
   if (regions.length > 6) throw Error('一次最多调整六张卡片')
   const updates: GeometryChange[] = []
   let confirmed = !!initial
@@ -140,11 +158,14 @@ export function geometry(view: CanvasInspection, raw: string, resolve: Resolve, 
 // A title, number, unit, direction or sign is never rewritten. At least
 // one transcript must supply each exact field name, and a homophonic
 // size verb additionally requires an independent imperative in both.
+// Polyphonic verbs only at a confirmed imperative boundary. Both
+// transcripts must independently agree on every label, axis and number.
+const readings=new Set(pinyin('调',{toneType:'none',type:'array',multiple:true}))
 export function pairedGeometry(a: string, b: string, same: (a: string, b: string) => boolean) {
   if (a.length > 128 || b.length > 128 || unsafe.test(a + b)) return
   const parse = (raw: string) => {
     const turn = splitReadback(raw)
-    if (!turn || !/(?:尺寸|宽|高|重叠|遮挡|没问题|对不对)/u.test(turn.report)) return
+    if (!turn || !/(?:尺寸|宽|高|重叠|遮挡|状态|效果|没问题|对不对)/u.test(turn.report)) return
     const body = turn.head.replace(/[\s，,。]/gu, '')
     if (
       !corner.test(body) ||
@@ -152,7 +173,8 @@ export function pairedGeometry(a: string, b: string, same: (a: string, b: string
       /标题|名称|更名|命名|选中|[“”「」‘’《》"']|[0-9][，,。][0-9]/u.test(turn.head)
     )
       return
-    if (!/^(?:请你?|先|再|麻烦你?|帮我|给我|把|将|调整?|设|设置)*[左右][上下]/u.test(body)) return
+    if (!/^(?:请你?|先|再|麻烦你?|帮我|给我|把|将|调整?|设|设置)*[左右][上下]/u.test(body)&&
+        !/^(?:请你?|先|再|麻烦你?|帮我|给我|把|将)+\p{Script=Han}[左右][上下]/u.test(body))return
     return { body, turn }
   }
   const first = parse(a),
@@ -167,6 +189,12 @@ export function pairedGeometry(a: string, b: string, same: (a: string, b: string
       r = y[i]!
     if (l === r) {
       text += l
+      continue
+    }
+    if (/^(?:请你?|先|再|麻烦你?|帮我|给我|把|将)+$/u.test(text)&&
+        [l,r].includes('调')&&readings.has(syllables(l==='调'?r:l))&&
+        /^[左右][上下].{0,29}[宽高](?:度)?[1-9]\d{1,3}/u.test(x.slice(i+1))){
+      text+='调'
       continue
     }
     const field = [l, r].find((c) => /[宽高]/u.test(c))

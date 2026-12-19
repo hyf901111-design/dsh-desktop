@@ -879,3 +879,14 @@ test('a silent terminal request can recover without submitting or looping on err
   await flush()
   assert.equal(events.at(-1).type, 'error')
 })
+
+test('retains bounded state questions and the control result but drops reversals in either stream',()=>{
+  for(const text of [
+    '这些组件尺寸会不会有遮挡？','核对一下刚调整的两张卡片状态对不对，有没有问题',
+    '把状态改成已开启，看看是不是只有一项。','确认插件里面两项是开的对吧？'
+  ]){
+    assert.equal(native.__testConflict(text,text),false,text)
+    assert.equal(native.__testConflict(text+'，不对，先停一下',text),true,text)
+    assert.equal(native.__testConflict('刚才他说'+text,text),true,text)
+  }
+})

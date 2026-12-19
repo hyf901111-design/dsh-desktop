@@ -326,3 +326,57 @@ it('does not submit half of a size request when the live canvas changed',async()
   expect(board.state.artifacts[2]).toMatchObject({title:'手动更新',width:340})
   expect(board.state.artifacts[0]?.width).toBe(260)
 })
+
+it('treats selected and overlapping as attributes when inspecting a collection, not as exclusive answers',async()=>{
+  const {run,board}=setup()
+  for(const text of [
+    '把整个看板里所有卡片的宽、高、标题和选中情况念一下，再看看有没有叠在一起',
+    '核实下四张卡的标题尺寸和选中状态，还要看看有没有重叠',
+    '看下每一块组件的名称，是否选中，多高多宽，互相遮挡吗？'
+  ]){
+    const reply=await run(text)
+    expect(reply,text).toMatch(/门店客流.*380.*260.*未选中.*退货原因.*320.*240.*已选中.*上周汇总.*本周汇总.*没有重叠/)
+  }
+  await expect(run('读出全部三张卡各自的尺寸和标题')).rejects.toThrow()
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+})
+
+it('resolves labels against the whole live board, keeping order, bounds, safety checks and a single undo',async()=>{
+  const {run,board}=setup()
+  const baseline=JSON.stringify(board.state)
+  const task='帮我调左上门店宽365高255，然后上周汇总宽332，右下高184，顺便核对尺寸和选中状态'
+  for (const t of [
+    '调左上退货宽365，右下高183，再看选中状态',
+    '调上周宽300，右下高183，再看选中状态',
+    '调左上门店宽365，门店客流高265，再看选中状态',
+    '调左上门店宽365，汇总宽230，再看选中状态',
+    '调左上宽365，随便一张宽190，右下高183，再看选中状态',
+    '调左上宽365，上周汇总宽250.5，再看选中状态',
+    '调左上宽365，上周汇总宽250%再看选中状态',
+    '调上周汇总宽910，右下高183，再看选中状态'
+  ]) {
+    await run(t).catch(()=>undefined)
+    expect(board.calls.every(c=>c.method==='inspect'),t).toBe(true)
+  }
+  await expect(run(task,task.replace('332','352'))).rejects.toThrow()
+  expect(JSON.stringify(board.state)).toBe(baseline)
+  const result=await run(task)
+  expect(result).toMatch(/门店客流.*365.*255.*未选中.*上周汇总.*332.*本周汇总.*184/)
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+  expect(await run('确认一下刚才改的那些卡片的尺寸和状态，有没有重叠')).toMatch(/门店客流.*365.*上周汇总.*332.*本周汇总.*184.*没有重叠/)
+  await expect(run('刚才调整的那张卡宽多少？')).rejects.toThrow()
+  expect(await run('撤销上一步看板操作')).toContain('已撤销')
+  expect(JSON.stringify(board.state)).toBe(baseline)
+})
+
+it('needs two matching measured directives and verifies follow-up state against the same revision',async()=>{
+  const {run,board}=setup()
+  const spoken='给我调左下高165右下宽273，核对状态'
+  const noisy=spoken.replace('调','钓，')
+  await run(noisy,noisy).catch(()=>undefined)
+  await run(noisy,spoken.replace('273','278')).catch(()=>undefined)
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+  expect(await run(noisy,spoken)).toMatch(/上周汇总.*165.*未选中.*本周汇总.*273.*未选中/)
+  expect(await run('看看刚调的这些卡片状态对不对，有没有问题')).toMatch(/上周汇总.*165.*未选中.*本周汇总.*273.*没有重叠/)
+  expect(await run('看下所有四张卡的选中、尺寸，会不会有重叠？')).toMatch(/退货原因.*已选中.*没有重叠/)
+})
