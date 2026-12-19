@@ -281,8 +281,13 @@ export class BoardControls {
       step.op==='arrange'&&!/画布|画板|看板/u.test(text+(local??'')))throw Error('两次识别的对象或修改不一致，已保留原看板')
     if(step.op==='update'&&(boardMeasurement(text)||local&&boardMeasurement(local))){
       const readings=[text,local??'']
-      if(!readings.some(t=>/(?:像素|px)/iu.test(t))||
-          !readings.some(t=>/(?:调|调整|改|变|设|设置)(?:成|到|为)/u.test(t.replace(/[\s，,。]/gu,''))))throw Error(cannot)
+      // 调到 and 掉到 sound alike. The latter can also describe a
+      // measurement. Accept it only with an explicit request in both
+      // full readings, agreeing on subject, dimension, value and unit.
+      const words=readings.map(t=>t.replace(/[\s，,。！!]/gu,''))
+      const directive=words.every(t=>!!boardMeasurement(t)&&/(?:像素|px)(?:就好|就行|即可)[哈啊吧呀]?$/iu.test(t)&&t.includes('掉到'))
+      if(!words.some(t=>/(?:像素|px)/iu.test(t))||
+          !directive&&!words.some(t=>/(?:调|调整|改|变|设|设置)(?:成|到|为)/u.test(t)))throw Error(cannot)
     }
     if(!before.writable)throw Error('看板已锁定或没有编辑权限')
     const {revision}=before

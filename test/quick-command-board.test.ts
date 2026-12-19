@@ -211,3 +211,15 @@ it('ties dimensions and verb-final undo to the field in the last confirmed revis
   expect(board.state.artifacts[2]?.height).toBe(180)
   expect(await run('按版面顺序把这个看板所有卡片标题都念一遍，我核对下改名对不对')).toMatch(/门店客流.*退货原因.*上周汇总.*本周汇总/u)
 })
+
+it('disambiguates homophones of a numeric request only when two complete requests agree',async()=>{
+  const {board,run}=setup()
+  const size='右上角那块组件的宽度掉到300像素'
+  await expect(run(size,size)).rejects.toThrow()
+  await expect(run(size+'即可',size)).rejects.toThrow()
+  await expect(run(size+'就行',size.replace('300','310')+'就行')).rejects.toThrow()
+  await expect(run(size+'就行',size.replace('右','左')+'就行')).rejects.toThrow()
+  expect(board.state.artifacts[1]?.width).toBe(320)
+  expect(await run(size+'就行。',size.replace('掉到','。掉到')+'就行')).toContain('300')
+  expect(board.state.artifacts[1]?.width).toBe(300)
+})
