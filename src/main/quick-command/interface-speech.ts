@@ -415,7 +415,20 @@ export function corroborateQuery(a:string,b:string,view:InterfaceSnapshot){
 
 // A qualified undo names one field of the last edit, never a blanket
 // rollback. The recipient must also check the receipt and the revision.
+// An explicit dimension + value identifies a particular receipt, not
+// the last undo button. Only this complete grammar opens that path.
+export function recalledDimension(raw:string){
+  const text=raw.normalize('NFKC').replace(/[\s，,。！!]/gu,'')
+  if(text.length>70)return
+  const match=/^(?:请你?|麻烦你?|帮我|给我|先){0,4}(?:撤销|撤回|还原|回退|撤掉)(?:一下)?(?:刚刚|刚才|之前|前面|上次)(?:把|的|那次)?(?:卡片|组件)?(?:的)?(?:把)?(?:(宽度|高度)(?:调整?|改|设置?)(?:到|为|成)([一二两三四五六七八九十百千零\d]{1,8})(?:个?像素|px)?|(?:改|调整?|设置?)(?:过)?(?:到|成|为)?的?([一二两三四五六七八九十百千零\d]{1,8})(?:个?像素|px)?的?(宽度|高度))(?:的)?(?:那(?:一)?次)?(?:操作|设置|调整|修改|变动)?(?:吧|就好|一下|就行)?$/iu.exec(text)
+  if(!match)return
+  const field=(match[1]??match[4])==='宽度'?'width':'height'
+  return {field,value:(match[2]??match[3])!} as const
+}
+
 export function undoTarget(raw:string) {
+  const restored=recalledDimension(raw)
+  if(restored)return restored.field
   const address=cornerUndo(raw)
   if(address)return address.field
   const text=raw.replace(/[\s，,。！!]/gu,'')

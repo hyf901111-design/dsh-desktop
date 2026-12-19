@@ -462,3 +462,56 @@ it('never resolves an unnamed property across ambiguous owners or a selection ch
   await expect(run(set)).rejects.toThrow()
   expect(board.state.artifacts[1]).toMatchObject({title:'退货原因',height:240})
 })
+
+it('binds spoken references to visible selection and reads a former name only within a verified sequence',async()=>{
+  const {board,run,model,navigate}=setup()
+  const resize='把这个退货卡片宽度调整到370'
+  const rename='把门店客流改成到访人数吧'
+  const compare='门店客流和退货卡片尺寸差多少？'
+  const recall='撤销刚才改的370宽度设置'
+  for(const spoken of [resize,rename,compare,recall])expect(interfaceCandidate(spoken,'research'),spoken).toBe(true)
+  expect(await run(resize)).toMatch(/退货原因.*370/)
+  expect(await run('门店客流、卡片当前的高度是多少？','门店客流卡片当前的高度是多少')).toMatch(/门店客流.*260/)
+  expect(await run(rename)).toContain('到访人数')
+  expect(await run('把本周汇总的高度设为200')).toContain('200')
+  expect(await run(compare)).toMatch(/到访人数.*380.*退货原因.*370.*宽度相差 10.*高度相差 20/)
+  expect(await run(recall,'请还原之前宽度调到三百七十像素那次操作')).toMatch(/单独还原宽度.*退货原因.*320/)
+  expect(board.state.artifacts.map(n=>[n.title,n.width,n.height])).toEqual([
+    ['本周汇总',260,200],['退货原因',320,240],['上周汇总',340,180],['到访人数',380,260]
+  ])
+  await expect(run('把门店客流改成现场人数吧')).rejects.toThrow()
+  expect(model).not.toHaveBeenCalled()
+  expect(navigate).not.toHaveBeenCalled()
+})
+
+it('does not guess at shortened titles, stale numeric receipts, or a replacement title from one transcript',async()=>{
+  const {board,run}=setup()
+  for(const [a,b] of [
+    ['把门店改成客流量'],['把汇总改成周累计'],['把门店客流改成进场','把门店客流改成离场'],
+    ['把这个门店卡片宽度调到360'],['把汇总卡片宽度改成370'],
+    ['撤销刚才改的370宽度设置'],['撤销刚才改的320宽度设置'],
+    ['本周汇总和汇总卡片尺寸差多少'],['本周汇总和上周汇总的宽度差多少','本周汇总和退货原因的宽度差多少']
+  ] as const)await expect(run(a,b??a)).rejects.toThrow()
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+  board.beforeCommit=()=>{board.state.selection.selectedNodeIds=['a']}
+  await expect(run('把这张退货卡片宽度调到370')).rejects.toThrow()
+  expect(board.state.artifacts[1]!.width).toBe(320)
+})
+
+it('rejects partial restoration across repeated values, intervening edits or a changed board',async()=>{
+  for(const mode of ['other','changed','both','revised','readonly','disagree'] as const){
+    const {board,run}=setup()
+    const restore='撤销上次改的370宽度设置'
+    await run('把退货原因的宽度设为370')
+    if(mode==='other')await run('把退货原因的宽度设为380')
+    if(mode==='changed')board.state.artifacts[0]!.title='手动修改'
+    if(mode==='both')await run('把上周汇总的宽度设为370')
+    if(mode==='revised'){
+      await run('把退货原因的宽度设为380')
+      await run('把退货原因的宽度设为370')
+    }
+    const original=JSON.stringify(board.state.artifacts)
+    await expect(run(restore,mode==='disagree'?restore.replace('370','371'):restore,mode==='readonly'),mode).rejects.toThrow()
+    expect(JSON.stringify(board.state.artifacts)).toBe(original)
+  }
+})
