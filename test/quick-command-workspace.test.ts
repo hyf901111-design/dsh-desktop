@@ -1154,19 +1154,34 @@ it('accepts the formula qualifier after both bound operands without loosening ag
   expect(ask).not.toHaveBeenCalled()
 })
 
+it('separates misheard naming cues from a computed label and checks each disputed syllable',async()=>{
+  const sample={range:'A1:C3',cells:[['点位','临时客','常客'],['甲',7,1],['乙',3,9]]}
+  const cloud='在右边加一列较到访人树，常客加上临时客，逐行用公式。'
+  const local='在右边加一列教到访人束常客加上临时客逐行用公式'
+  const tab={sheetId,table:describeTable(sample,cloud),samples:[sample],lastUsedColumn:3,lastUsedRow:3}
+  const doc={view:{sheets:[tab]}} as unknown as Parameters<typeof planSeries>[0]
+  const change=(name:string)=>planSeries(doc,'列',cloud,async()=>({name}),local)
+  expect((await change('到访人数')).operations[0]).toMatchObject({range:'D1:D3',
+    cells:[['到访人数'],[{formula:'=C2+B2'}],[{formula:'=C3+B3'}]]})
+  await expect(change('到访人书')).rejects.toThrow(/表头/)
+  await expect(change('到访人次')).rejects.toThrow(/表头/)
+  await expect(change('教到访人数')).rejects.toThrow(/表头/)
+})
+
 it('uses title context solely for disputed homophones, never for values or confirmed characters',async()=>{
   const {resolveSpokenLabel}=await import('../src/main/quick-command/workspace-metrics')
   const sample={range:'A1:C3',cells:[['站点','卸货','发货'],['保密行名',81,2],['西',40,9]]}
   const tab={sheetId,table:describeTable(sample,'卸货'),samples:[sample],lastUsedColumn:3,lastUsedRow:3}
   const doc={view:{name:'码头周转',sheets:[tab]}} as unknown as Parameters<typeof planSeries>[0]
+  const ask=vi.fn()
+  expect(await resolveSpokenLabel(doc,'各马头卸货','各玛头卸货',ask)).toBe('各码头卸货')
   const pick=(name:string)=>resolveSpokenLabel(doc,'各马头卸货','各玛头卸货',async p=>{
     expect(p).not.toContain('保密行名')
     return {name,op:'setCells'}
-  })
+  },'M1+M2')
   expect(await pick('各码头卸货')).toBe('各码头卸货')
-  await expect(pick('各码头发货')).rejects.toThrow(/图表标题/)
-  await expect(pick('各妈头卸货')).rejects.toThrow(/图表标题/)
-  const ask=vi.fn()
+  await expect(pick('各码头发货')).rejects.toThrow(/新表头/)
+  await expect(pick('各妈头卸货')).rejects.toThrow(/新表头/)
   expect(await resolveSpokenLabel(doc,'第一组卸货','第壹组卸货',ask)).toBe('第一组卸货')
   expect(ask).not.toHaveBeenCalled()
 })
