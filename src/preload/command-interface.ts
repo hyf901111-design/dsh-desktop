@@ -1,5 +1,6 @@
 import { interfaceFields, safeInterfaceQuery, type InterfaceChange, type InterfaceField, type InterfaceRequest,
   type InterfaceSnapshot } from '../shared/command-interface'
+import { rememberCommandResults } from './command-navigation'
 import { pointAtCommand } from './command-pointer'
 import { workspaceColorScheme, type WorkspaceSurfaceHost } from './workspace-surface-host'
 
@@ -39,7 +40,9 @@ function list(facts:State['facts'],nodes:Element[],selector:string,unit='项'){
 }
 function group(state:State,key:string,rows:Element[],selector:string){
   const groups=state.groups??={}
-  groups[key]={count:rows.length,names:rows.slice(0,6).map(row=>label(row.querySelector(selector))).filter(Boolean)}
+  // An untitled row still occupies its position. Never shift the next
+  // title into an empty slot in an ordinal answer.
+  groups[key]={count:rows.length,names:rows.slice(0,6).map(row=>label(row.querySelector(selector)))}
 }
 function observe(doc:Document,host:InterfaceHost):State{
   const route=host.current()?.route
@@ -52,10 +55,18 @@ function observe(doc:Document,host:InterfaceHost):State{
   if(doc.querySelector('dialog[open]:not(.srb-session-search,[data-explore-menu])'))
     return {...data,surface:'dialog',facts:{page:'当前有对话框，请先手动处理'}}
   if(search){
-    const rows=[...search.querySelectorAll('button[data-session-result]')]
+    const results=one(search,'.srb-session-search-results')
     facts.page='会话搜索'
-    facts.count='搜索结果共 '+rows.length+' 项'
-    return {...data,surface:'session-search',root:search}
+    const next={...data,surface:'session-search',root:search}
+    if(!results||results.getAttribute('aria-busy')!=='false')return {...next,busy:true}
+    const rows=[...results.querySelectorAll('button[data-session-result]')]
+    const total=Number(results.dataset.resultCount)
+    if(!Number.isSafeInteger(total)||total<rows.length)return next
+    list(facts,rows,':scope > span[data-ui-preserve]')
+    facts.count=(results.hasAttribute('data-partial-results')?'当前已加载':'搜索结果共 ')+total+' 项'
+    group(next,'results',rows,':scope > span[data-ui-preserve]')
+    next.groups!.results!.count=total
+    return next
   }
   if(explore){
     const tabs=[...explore.querySelectorAll<HTMLElement>('.odyssey-explore-tabs button')].filter(visible)
@@ -92,16 +103,19 @@ function observe(doc:Document,host:InterfaceHost):State{
     if(selected.length===1)facts.tab='右侧当前页签为'+title(selected[0]!)
     if(tabs.length)facts.tabs='右侧已打开'+tabs.map(title).join('、')
   }
-  if(surface==='app-welcome'){
-    const projects=one(doc,'#ew-app-welcome-recent')
-    if(projects){
-      facts.page+=' · 最近项目'
-      facts.count='当前有 '+projects.querySelectorAll('button[data-workspace-app-project]').length+' 个最近项目'
-    }
+  const welcome=surface==='app-welcome'?host.currentElement():undefined
+  const projects=welcome?.matches('.ew-app-welcome[data-project-list]')&&visible(welcome)?one(welcome,'#ew-app-welcome-recent'):undefined
+  if(projects){
+    facts.page+=' · 最近项目'
+    if(projects.getAttribute('aria-busy')!=='false'||welcome?.getAttribute('aria-busy')==='true')return {...data,busy:true}
+    const rows=[...projects.querySelectorAll('button[data-workspace-app-project]')]
+    const title='.af-directory-identity strong'
+    list(facts,rows,title,'个最近项目')
+    group(data,'results',rows,title)
   }
   const root=surface==='scheduled'?one(doc,'.st-root[data-workspace-surface=scheduled]'):
     surface==='integrations'?one(doc,'.ig-root[data-workspace-surface=integrations]'):
-    surface==='knowledge'?one(doc,'.knowledge-workspace[data-workspace-surface=knowledge]'):undefined
+    surface==='knowledge'?one(doc,'.knowledge-workspace[data-workspace-surface=knowledge]'):projects?welcome:undefined
   if(!root || host.currentElement()!==root || root.querySelector('[aria-modal=true],.st-detail,.ig-connection-form,[role=menu]:not([hidden])'))return data
   data.root=root
   function buttons(field:InterfaceField,selector:string,property:string){
@@ -121,7 +135,9 @@ function observe(doc:Document,host:InterfaceHost):State{
     handles.search={node,kind:'input',value:node.value,options:[]}
     facts.search=node.value?'已输入搜索词':'搜索框为空'
   }
-  if(surface==='scheduled' && one(root,'.st-list')){
+  if(projects){
+    searchField('#ew-app-welcome-recent input[type=search]')
+  }else if(surface==='scheduled' && one(root,'.st-list')){
     const states=buttons('status','.st-center button[role=tab][data-filter]','filter')
     const type=one(root,'.st-type-filter select') as HTMLSelectElement|undefined
     const types=type?[...type.options].filter(o=>!o.disabled).map(o=>o.value):[]
@@ -135,6 +151,7 @@ function observe(doc:Document,host:InterfaceHost):State{
     if(!label(root.querySelector('.st-error'))&&(rows.length||root.querySelector('.st-list .st-empty'))){
       const title='.st-task-title strong'
       list(facts,rows,title,'条任务')
+      group(data,'results',rows,title)
       for(const status of ['enabled','paused','completed']){
         const filtered=rows.filter(row=>row.dataset.state===status)
         group(data,status,filtered,title)
@@ -149,6 +166,7 @@ function observe(doc:Document,host:InterfaceHost):State{
     searchField('.ig-search input[name=query]')
     const rows=[...root.querySelectorAll('.ig-list .ig-row')]
     list(facts,rows,'.ig-row-main strong')
+    group(data,'results',rows,'.ig-row-main strong')
     const enabled=rows.filter(r=>r.querySelector('.ig-row-meta [data-enabled=true]')).length
     const off=rows.filter(r=>r.querySelector('.ig-row-meta [data-enabled=false]')).length
     if(enabled+off===rows.length){
@@ -229,6 +247,11 @@ export function commandInterface(doc:Document,host:InterfaceHost) {
           if(Date.now()>=until)return
         }
       }
+    }
+    if(change&&state.root?.matches('.ew-app-welcome[data-project-list]')){
+      const projects=one(state.root,'#ew-app-welcome-recent')
+      if(!projects||state.busy)return
+      rememberCommandResults(projects)
     }
     const next=win.crypto.randomUUID()
     last={token:next,state,owner}

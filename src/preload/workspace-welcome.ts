@@ -169,6 +169,7 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
     const needle = search.value.trim().toLocaleLowerCase()
     const rows = projectSnapshot?.projects.filter(row =>
       !needle || [row.title, row.workspace].some(value => value?.toLocaleLowerCase().includes(needle))) ?? []
+    projects.setAttribute('aria-busy', String(!projectSnapshot || !!projectSnapshot.loading))
     results.replaceChildren()
     empty.hidden = rows.length > 0
     if (!rows.length) {
@@ -263,6 +264,7 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
     root.setAttribute('aria-labelledby', 'ew-app-welcome-title')
     search.value = ''
     projectSnapshot = undefined
+    projects.removeAttribute('aria-busy')
     results.replaceChildren()
     empty.hidden = true
     for (const notice of root.querySelectorAll<HTMLElement>('.ew-app-welcome-status')) notice.textContent = ''

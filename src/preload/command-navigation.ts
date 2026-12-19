@@ -28,6 +28,11 @@ const resultKeys = (list:Element) => Array.from(
   list.querySelectorAll<HTMLButtonElement>('button[data-session-result],button[data-workspace-app-project]'),
   row => row.dataset.sessionResult ?? row.dataset.workspaceAppProject
 )
+// Bind subsequent ordinal navigation to the exact filter result we read
+// back. A later sync may change the order without changing visible names.
+export function rememberCommandResults(list: Element) {
+  shownResults.set(list, resultKeys(list))
+}
 function unchangedResult(list:Element, index:number, key:string, last:boolean) {
   const shown = shownResults.get(list)
   const current = resultKeys(list)
@@ -271,7 +276,7 @@ export async function runClientControl(doc: Document, action: Control, signal: A
         if (list) {
           if (!await wait(() => list.getAttribute('aria-busy') !== 'true') || !list.isConnected ||
               field !== search() || commandQueries.get(field) !== field.value) return false
-          shownResults.set(list,resultKeys(list))
+          rememberCommandResults(list)
         }
       }
       return field.isConnected && (!action.query || field.value === action.query)

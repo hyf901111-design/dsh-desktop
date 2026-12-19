@@ -343,3 +343,31 @@ it('binds the requested result fields to the destination after multi-part naviga
     expect(await run('转到插件中心，切到技能分类，念一下名字','转到插件中心，切到机能分类，念一下名字')).toMatch(/技能.*4 项.*图文排版/)
   }finally{await page.close()}
 })
+
+it('counts lazy session search results and reads requested titles without exposing snippets or opening them',async()=>{
+  const {page,run,get,state}=await fixture('session-search')
+  try{
+    expect(await page.locator('button[data-session-result]').count()).toBe(40)
+    const view=await get({})
+    expect(view.facts.count).toContain('57 项')
+    expect(JSON.stringify(view)).not.toContain('hidden-search-body')
+    expect(await run('读一下搜索结果中第二项和第五项的名称')).toBe('第 2 项为秋季项目，第 5 项为海港5')
+    await expect(run('搜索结果中最后一条具体叫什么？')).rejects.toThrow(/可读范围/)
+    expect((await state()).violations).toEqual([])
+    await page.locator('.srb-session-search-results').evaluate((n:HTMLElement)=>n.setAttribute('aria-busy','true'))
+    expect((await get({})).facts.count).toBeUndefined()
+  }finally{await page.close()}
+})
+
+it('filters recent projects in the registered welcome view without creating a project, moving focus or opening a duplicate',async()=>{
+  const {page,run,get,state}=await fixture('projects')
+  try{
+    const initial=await get({})
+    expect(initial.facts.count).toContain('57 个最近项目')
+    expect(JSON.stringify(initial)).not.toContain('未公开目录')
+    expect(await run('在最近项目里搜一下秋季')).toContain('2 个最近项目')
+    expect(await run('现在项目列表前两项叫什么？')).toBe('第 1 项为秋季项目，第 2 项为秋季项目')
+    expect(await run('清空搜索框')).toContain('57 个最近项目')
+    expect(await state()).toMatchObject({text:'保留原稿',hovered:true,focus:'draft',violations:[]})
+  }finally{await page.close()}
+})

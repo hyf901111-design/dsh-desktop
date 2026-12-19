@@ -1,3 +1,4 @@
+import { asksPosition } from './interface-rows'
 import { taskFacets } from './interface-facets'
 import { optionPhrase } from './interface-choice'
 import { nativeCandidate } from './interface-native'
@@ -29,7 +30,8 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   const text=interfaceLabels(compact(raw))
   if(!text||text.length>240||other.test(text))return false
   if(nativeCandidate(text,mode))return true
-  if(doc.test(text))return false
+  if(doc.test(text)&&!/最近项目|项目列表|会话搜索|搜索结果/u.test(text))return false
+  if(asksPosition(text)&&/项目|结果|列表|任务|插件|技能|会话/u.test(text))return true
   const simple=clientCommands(raw,true,{list:'projects'})
   if(simple)return allowSimple&&simple.length===1&&typeof simple[0]!.target!=='string'&&['panel','tab','order'].includes(simple[0]!.target.kind)
   const strong=anatomy.test(text)||lists.test(text)||scope.test(text)
@@ -49,7 +51,7 @@ const bottom = /底[部下边栏]|下方|下面.{0,8}(?:面板|栏|窗口|展开
 const order = /会话.{0,9}(?:顺序|排|分|按|最近|时间|工作区|目录|模式|显示)|最近使用|(?:怎么|怎样|如何|什么|哪种).{0,6}(?:排|分组|顺序|方式)|按.{0,4}(?:时间|工作区|目录|最近)|工作区(?:分组|模式|视图)|排序|排列|分组|目录视图/u
 const tab = /页签|标签|选项卡|右.{0,10}(?:显示|看的|哪|什么|啥|停|文件|知识库|工作)|(?:显示|打开|选中|看|切换).{0,7}右.{0,7}(?:文件|知识库|工作)/u
 const names = /任务名|条目名|项目名|读出|报出|叫|名字|名称|哪些|哪几|各是|念|列出|列一|读一|都有谁|具体是|都有什么|分别是|有什么|是啥|搜出.{0,6}什么/u
-const count = /几[个条项]|总共|剩[下余了]|数量|多少|(?:任务|插件|技能|项目|结果)数|总数|一共|有没|还能看到|还[有剩]|统计|数一/u
+const count = /几[个条项份]|总共|剩[下余了]|数量|多少|(?:任务|插件|技能|项目|结果)数|总数|一共|有没|还能看到|还[有剩]|统计|数一/u
 const distribution = /状态|暂停|完成|开[着启]|启用|停用|禁用|没开|关[着闭]|运行|生效中|做完|干完|结束|跑完/u
 const group = /分类|类别|哪些类|几类|几种|哪几类|每类|各类|分.{0,2}类|栏目|分成|类型|选项|分了|有哪.{0,8}(?:页签|标签|栏)/u
 const searchField = /搜索|关键词|关键字|搜的|搜了|搜过|搜出来|查找框|查询词|搜一下|搜下|搜搜|搜一搜/u
@@ -73,7 +75,7 @@ function factsFor(text:string,view:InterfaceSnapshot){
     if(pick.test(text)&&(/任务|状态|开[着启]|筛选|条件|类型|过滤|分类|类别|选中|选择|选的|哪[一几种类]|在哪个/u.test(text)))result.add('filters')
     if(count.test(text))result.add('count')
     if(distribution.test(text)&&(count.test(text)||/各|分别|多少|对比|统计|哪些|分布/u.test(text)))result.add('breakdown')
-    if(/名字|名称|都叫|念.{0,5}(给|一)/u.test(text)||names.test(text)&&!group.test(text)&&!whichPage.test(text))result.add('names')
+    if(asksPosition(text)||/名字|名称|都叫|念.{0,5}(给|一)/u.test(text)||names.test(text)&&!group.test(text)&&!whichPage.test(text))result.add('names')
   }
   return [...result]
 }
@@ -155,8 +157,10 @@ function localPlan(text:string,view:InterfaceSnapshot):InterfacePlan {
   const body=viewDirective(text)
   const polite=/^(?:请问)?(?:你|您)?(?:能不能|可不可以|能否|能|可以|方便)(?:帮我|替我|给我|把)/u.test(body)
   const imperative=(polite?body.replace(/(?:可以|好|行)?吗[呀啊]?[?？]?$/u,'').replace(/[?？]$/u,''):body).replace(/^(?:你|您)?(?:能不能|可不可以|能否)(?:帮我|替我)?/u,'').replace(/(?:吧|呗|可以吗|行吗|好不好|好吗)[?？]?$/u,'')
-  if(askOnly.test(imperative)||/[?？]|(?:想知道|看看现在|看看当前|核对|确认一下|告诉我|读出|列出|念一下|是开|开着|开没|有没有|了没|了没有|哪种)/u.test(imperative))return readOnly
-  const isSearch=/搜(?:索|一搜|搜|一下|下)?|查找|输入|填入/u.test(body)
+  if(asksPosition(imperative)||askOnly.test(imperative)||/[?？]|(?:想知道|看看现在|看看当前|核对|确认一下|告诉我|读出|列出|念一下|是开|开着|开没|有没有|了没|了没有|哪种)/u.test(imperative))return readOnly
+  // "搜索结果" names the displayed rows. It is not a request to type,
+  // even when speech recognition drops the final question mark.
+  const isSearch=/搜(?!索结果)|查找(?!结果)|输入|填入/u.test(body)
   const clearing=reset.test(body)&&/筛选|过滤|搜索|查找|条件|状态|关键词|关键字|类型|不限|默认|全[部显]|列表|结果/u.test(body)
   const changing=restrictive.test(body)
   const opening=reveal.test(body)

@@ -172,6 +172,7 @@ export function showSidebarSessionSearch(doc: Document, source: {
     })
     results = grouped
     list.dataset.resultCount = String(results.length)
+    list.toggleAttribute('data-partial-results', !!chatBefore || searchFailed || chatFailed)
     list.toggleAttribute('data-search-empty', !busy && !searchFailed && !chatFailed && !results.length)
     if (same && size && moreChat.isConnected === (!!chatBefore && size === grouped.length)) { if (resetSelection) select(0); return }
     group = area = undefined; rows = []; list.replaceChildren()

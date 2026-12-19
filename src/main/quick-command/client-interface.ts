@@ -1,3 +1,4 @@
+import { positionedNames } from './interface-rows'
 import { taskGroups, groupLabels } from './interface-facets'
 import { interfaceFacts, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { corroborateQuery, interfaceLabels, protectedInterfaceRead } from './interface-speech'
@@ -45,11 +46,18 @@ function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[]
     if(/启用|开着/u.test(withoutDisabled))keys.push('on')
     if(withoutDisabled!==text)keys.push('off')
   }
-  if(!keys.length||keys.some(key=>!groups[key]))return
+  if(!keys.length){
+    const named=groups.results&&requested.includes('names')&&positionedNames(text,groups.results)
+    if(named)return [requested.includes('count')&&view.facts.count,named].filter(Boolean).join('。')
+    return
+  }
+  if(keys.some(key=>!groups[key]))return
   const prefix=/总数|一共|总共|合计|总量/u.test(text)&&view.facts.count?view.facts.count+'。':''
   return prefix+keys.map(key=>{
     const {count,names}=groups[key]!
     const heading=key.split('.').map(k=>groupLabels[k]).join('')+' '+count+' 项'
+    const named=requested.includes('names')&&positionedNames(text,groups[key]!)
+    if(named)return heading+'，'+named
     const suffix=names.length<count?'，前 '+names.length+' 项为':'，分别为'
     return heading+(requested.includes('names')&&names.length?suffix+names.join('、'):'')
   }).join('。')

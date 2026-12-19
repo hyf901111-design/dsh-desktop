@@ -1,3 +1,5 @@
+import { showSidebarSessionSearch } from '../../src/preload/sidebar-session-search'
+import { mountWorkspaceAppWelcome } from '../../src/preload/workspace-welcome'
 import { sampleLibrary } from './siren-library'
 import { sampleViews } from './siren-interface'
 import { WorkspaceSurfaceHost } from '../../src/preload/workspace-surface-host'
@@ -18,13 +20,34 @@ const guard=document.querySelector<HTMLTextAreaElement>('#draft')!
 const send=document.getElementById('send')!
 guard.focus()
 send.onclick=()=>violations.push('sent')
+function directory(surface:string){
+  const task=new AbortController()
+  if(!input.begin(task))throw Error('busy')
+  const rows=Array.from({length:57},(_,i)=>({
+    area:'workspaces' as const,key:'r'+i,title:i===1||i===3?'秋季项目':'海港'+(i+1),
+    snippet:'hidden-search-body',time:200000-i
+  }))
+  try{
+    if(surface==='session-search'){
+      showSidebarSessionSearch(document,{results:()=>rows,subscribe:()=>()=>{},open:async()=>{violations.push('opened')}})
+    }else{
+      const welcome=mountWorkspaceAppWelcome(document,host,{create:async()=>{violations.push('created')},flush:async()=>{}})
+      window.addEventListener('sherlock:workspace-app-projects-request',(event:any)=>{
+        window.dispatchEvent(new CustomEvent('sherlock:workspace-app-projects-reply',{detail:{requestId:event.detail.requestId,loading:false,
+          projects:rows.map(r=>({id:r.key,title:r.title,updatedAt:r.time,workspace:'未公开目录'}))}}))
+      })
+      welcome.open('presentation')
+      document.querySelector<HTMLButtonElement>('[data-workspace-app-recent]')!.click()
+    }
+  }finally{input.end(task)}
+}
 Object.assign(window,{
   async inspect(request:InterfaceRequest){
     const task=new AbortController()
     if(!input.begin(task))return
     try{return await ui.inspect(request,task.signal)}finally{input.end(task)}
   },
-  land:(target:string)=>target==='knowledge'?knowledge():target==='scheduled'?tasksView.open():integrations.open(),
+  land:(target:string)=>target==='projects'||target==='session-search'?directory(target):target==='knowledge'?knowledge():target==='scheduled'?tasksView.open():integrations.open(),
   state:()=>({violations,focus:document.activeElement?.id,hovered:send.matches(':hover'),
     text:guard.value,visible:!!document.querySelector('[data-siren-pointer]'),
     filter:document.querySelector<HTMLElement>('.st-center button[aria-selected=true]')?.dataset.filter})
