@@ -73,8 +73,18 @@ function filterPlan(raw:string,base:KnowledgeFilter){
   }
   const scoped=clearOnly(text)
   if(scoped&&scoped!=='清空搜索词')throw Error('请说明要清除的文件筛选条件')
-  const body=spokenQuery(viewDirective(scoped??onlyFormats(text)??text))
-  const read=protect||analysisCandidate(body,'knowledge')||question.test(body)||/(?:看看|看一下|看下|检查).{0,10}(?:有|是|现在|当前)/u.test(body)
+  const directive=spokenQuery(viewDirective(scoped??onlyFormats(text)??text))
+  // “名称” belongs to the sort key in an ordering command. Remove only
+  // that role for question detection. Requests about the existing order
+  // and questions about file names still keep the original read path.
+  const sortCommand=/^(?:请你?|帮我|替我|给我|先|把|将|这[个些批]|当前|的|列表|文件|资料|结果|再){0,10}按(?:照)?(?:文件的?)?(?:名(?:字|称)?|大小|体积|修改时间|更新时间|时间|日期)(?:(?:升|降)序)?(?:排(?:一?下|序|列|一排)|升序|降序)(?:吧|哈|呀|一下)?/u.exec(directive)
+  const reason=sortCommand&&directive.slice(sortCommand[0].length)
+  // A reason is not a second search or a file predicate. Keep mixed
+  // actions out of this shortcut and never skip a cancellation.
+  const body=reason&&/^[，,。]?(?:以便|方便|这样方便|便于)(?:我|大家|自己)?(?:比对|对比|查找|找|查看|核对).{0,28}$/u.test(reason)&&
+    !/[,，。].+[,，。].+|不要|别|缓|等等|算了|不[用对]|再|并|顺便|然后|取消|接着|撤|或|改成|修改|筛选|[？?吗呢]/u.test(reason)?sortCommand[0]:directive
+  const context=sortCommand?body.replace(/(按(?:照)?(?:文件的?)?)(?:名称|名字)/u,'$1文件名'):body
+  const read=protect||analysisCandidate(body,'knowledge')||question.test(context)||/(?:看看|看一下|看下|检查).{0,10}(?:有|是|现在|当前)/u.test(body)
   if(read)return
   if(/(?:恢复|还原|退回)(?:到)?(?:刚才|上一步|上一组|上次)(?:的)?(?:文件)?筛选/u.test(body))return 'undo'
   if(/撤|(?:恢复|还原).{0,10}(?:之前|原先|刚才|原来)|(?:恢复|还原).{0,6}(?:搜|查找)|不要|别(?!的)|只读|别动|无需|不用|不变|除了|而非|不看|去掉.{1,8}(?:文件|资料|文档)|(?:标为|设为|设成|标成)/u.test(body))throw Error('请明确要保留和调整的文件条件')
