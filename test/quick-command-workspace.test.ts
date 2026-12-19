@@ -1718,3 +1718,17 @@ it('keeps record qualifiers out of headers and recognizes the full measure in a 
   expect(sheetUndoKind('刚才写的公式撤了吧，攻势保留。')).toBeFalsy()
   expect(sheetUndoKind('刚才画的那张图撤了吧，攻势也改。')).toBeFalsy()
 })
+
+it('binds polite, field-first speaker reminders without rewriting numbers or calling a model',async()=>{
+  const {noteAddresses}=await import('../src/main/quick-command/workspace-speech')
+  const f=existingTemplate()
+  const text='请你在第三页的讲者备注中补一句，记得预留4分钟供提问。'
+  const local='帮我在第三页的讲者背注中补一句记得预留 4分钟供提问'
+  for(const refusal of [local.replace('背注','正文'),local.replace('三','一'),local.replace('补','念')])
+    expect(noteAddresses(text,refusal)).toEqual([text,refusal])
+  await expect(f.runner.run({text,local:local.replace('4','6'),binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+  expect(f.after()).toEqual(f.deck)
+  await f.runner.run({text,local,binding:f.runner.current()},f.abort.signal,vi.fn())
+  expect(f.after().slides[2]!.remark).toContain('记得预留4分钟供提问')
+  expect(f.model).not.toHaveBeenCalled()
+})
