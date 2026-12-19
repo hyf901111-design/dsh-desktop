@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
-import { MESSAGING_ATHENA, type MessagingRequest, type MessagingSnapshot, type TwinSummary } from '../../shared/messaging'
+import { MESSAGING_ATHENA, type AssistantMemoryDocument, type MessagingRequest, type MessagingSnapshot, type TwinSummary } from '../../shared/messaging'
 import type { AssistantSkill, AthenaProfile } from '../../shared/athena-profile'
 import type { KnowledgeFolder } from '../../shared/knowledge-library'
 import { AssistantMemorySettings, AssistantSettings, type ProfileRequest } from '../messaging/assistant-settings'
@@ -9,7 +9,7 @@ import { iconMask, navigationAppIcon } from '../home-apps'
 import person from '../explore-assets/account-user.svg?inline'
 import brain from '../explore-assets/memory.svg?inline'
 import { Badge } from './badge'
-import { knowledgeSummary, memorySummary, previewMemory, skillSummary, type MemoryPreview } from './summary'
+import { knowledgeSummary, memorySummary, previewMemory, skillSummary } from './summary'
 
 export type TwinSource = {
   request: ProfileRequest & ((command: MessagingRequest<'athena-twin-summary'>) => Promise<TwinSummary | null>)
@@ -19,6 +19,13 @@ export type TwinSource = {
 type Section = 'profile' | 'memory' | 'capabilities'
 const icons = { profile: iconMask(person), memory: iconMask(brain), capabilities: navigationAppIcon('knowledge') }
 
+// Keep the revision separate from the preview. Disabling memory can leave the
+// underlying document unchanged, but its previous summary must disappear.
+function memorySnapshot(document: AssistantMemoryDocument) {
+  const preview = previewMemory(document)
+  return preview && { preview, version: document.enabled ? document.hash : null }
+}
+
 function Twin({ doc, source, accountId, en, dark }: {
   doc: Document; source: TwinSource; accountId: string; en: boolean; dark: boolean
 }) {
@@ -27,27 +34,37 @@ function Twin({ doc, source, accountId, en, dark }: {
   const sync = current?.assistantAccountSync
   const { request } = source
   const [profile, setProfile] = useState<AthenaProfile | null>()
-  const [memory, setMemory] = useState<MemoryPreview | null>()
+  const [memoryData, setMemoryData] = useState<ReturnType<typeof memorySnapshot>>()
+  const memory = memoryData && memoryData.preview
   const [skills, setSkills] = useState<AssistantSkill[] | null>()
   const [folders, setFolders] = useState<KnowledgeFolder[] | null>()
-  const [summary, setSummary] = useState<TwinSummary | null>()
+  const [report, setReport] = useState<{ en: boolean; value: TwinSummary | null; memoryVersion?: string | null }>()
+  const summary = report?.en === en ? report.value : undefined
   const [editor, setEditor] = useState<Section>()
   const [revision, setRevision] = useState(0)
   const trigger = useRef<HTMLButtonElement | null>(null)
   const text = (zh: string, english: string) => en ? english : zh
+  const refresh = () => setRevision(value => value + 1)
 
   useEffect(() => {
-    if (editor) return
+    // Opening or dismissing an editor must not interrupt a pending summary.
+    // Keep the current text until its replacement (or a real failure) arrives.
     let active = true
-    setSummary(undefined)
     const target = { accountId, assistantId: MESSAGING_ATHENA }
     // Read only this account's primary assistant. Slow or failed resources never block its badge.
-    void request({ action: 'athena-profile', ...target }).then(next => {
+    const readProfile = request({ action: 'athena-profile', ...target })
+    const readMemory = request({ action: 'athena-memory', ...target, command: { type: 'document-read' } })
+      .then(memorySnapshot).catch(() => null)
+    void readMemory.then(value => { if (active) setMemoryData(value) })
+    void readProfile.then(next => {
       if (!active) return
       setProfile(next)
       // Local facts are immediately usable, including when the model is offline.
-      void request({ action: 'athena-twin-summary', accountId, locale: en ? 'en' : 'zh' })
-        .catch(() => null).then(value => { if (active) setSummary(value) })
+      const readSummary = request({ action: 'athena-twin-summary', accountId, locale: en ? 'en' : 'zh' })
+        .catch(() => null)
+      void Promise.all([readSummary, readMemory]).then(([value, sourceMemory]) => {
+        if (active) setReport({ en, value, memoryVersion: sourceMemory?.version })
+      })
       if (next.knowledgeFolderId) {
         void request({ action: 'athena-knowledge-folders', accountId }).catch(() => null).then(value => {
           if (active) setFolders(value)
@@ -59,22 +76,18 @@ function Twin({ doc, source, accountId, en, dark }: {
         })
       }
     }, () => { if (active) setProfile(null) })
-    void request({ action: 'athena-memory', ...target, command: { type: 'document-read' } })
-      .then(previewMemory).catch(() => null).then(value => { if (active) setMemory(value) })
     return () => { active = false }
-  }, [accountId, request, revision, editor, en, sync?.revision, current?.twinSummaryRevision,
+  }, [accountId, request, revision, en, sync?.revision, current?.twinSummaryRevision,
     current?.directory?.cloudKnowledge, current?.assistant?.name, current?.assistant?.character])
 
   function dismiss() {
-    setSummary(undefined)
-    if (editor === 'memory') setMemory(undefined)
     setEditor(undefined)
     doc.defaultView!.requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }))
   }
   if (profile === undefined) return <p className="odyssey-twin-status" role="status">{text('正在读取分身…', 'Loading your twin…')}</p>
   if (!profile) return <div className="odyssey-twin-status" role="status">
     {text('暂时无法读取主智能体。', 'Your primary agent is unavailable.')}
-    <button type="button" className="odyssey-twin-action" onClick={() => { setProfile(undefined); setRevision(value => value + 1) }}>
+    <button type="button" className="odyssey-twin-action" onClick={() => { setProfile(undefined); refresh() }}>
       {text('重试', 'Retry')}
     </button>
   </div>
@@ -85,9 +98,11 @@ function Twin({ doc, source, accountId, en, dark }: {
   const count = memory?.count ? text(memory.count + ' 条', memory.count === 1 ? '1 memory' : memory.count + ' memories') : ''
   const updated = summary ? text('AI 总结 · ', 'AI summary · ') + new Date(summary.updatedAt).toLocaleString(en ? 'en' : 'zh-CN',
     { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : undefined
-  const localStatus = summary !== undefined
-    ? text('AI 总结暂不可用，当前显示本机信息。', 'AI summary unavailable. Showing local details.')
-    : text('正在更新 AI 总结…', 'Updating AI summary…')
+  const memoryMatches = memoryData?.version === report?.memoryVersion
+  const pending = summary === undefined || (!!memory && !memoryMatches)
+  const localStatus = pending
+    ? text('正在更新 AI 总结…', 'Updating AI summary…')
+    : text('AI 总结暂不可用，当前显示本机信息。', 'AI summary unavailable. Showing local details.')
   const knowledge = knowledgeSummary(profile, folders, cloudAvailable, en)
   const capabilities = skillSummary(profile, skills, en)
   const knowledgeUnavailable = profile.cloudKnowledge ? !cloudAvailable :
@@ -96,7 +111,7 @@ function Twin({ doc, source, accountId, en, dark }: {
     { section: 'profile', heading: text('角色设定', 'Role'), action: text('编辑设定', 'Edit role'),
       generated: summary?.profile, fallback: [persona] },
     { section: 'memory', heading: text('长期记忆', 'Long-term memory'), action: text('管理记忆', 'Manage memory'),
-      generated: memory ? summary?.memory : undefined, fallback: memorySummary(memory, en).split('\n') },
+      generated: memory && memoryMatches ? summary?.memory : undefined, fallback: memorySummary(memory, en).split('\n') },
     { section: 'capabilities', heading: text('知识与技能', 'Knowledge & skills'), action: text('调整能力', 'Edit capabilities'),
       generated: summary?.capabilities, fallback: [knowledge, capabilities] }
   ] as const
@@ -111,7 +126,7 @@ function Twin({ doc, source, accountId, en, dark }: {
           trigger.current = event.currentTarget
           setEditor(section)
         }}>{action}</button>
-        <div className="odyssey-twin-summary" aria-busy={summary === undefined}
+        <div className="odyssey-twin-summary" aria-busy={!generated && pending}
           data-summary-source={generated ? 'model' : 'local'} aria-description={generated ? updated : localStatus}>
           {generated ? <>
             <p title={[generated, section === 'capabilities' && fallback.join(' · '), updated].filter(Boolean).join('\n')}>{generated}</p>
@@ -122,10 +137,14 @@ function Twin({ doc, source, accountId, en, dark }: {
     </div>
     {editor && createPortal(<div className="im-workspace odyssey-twin-editor" data-dark={dark}>
       {editor === 'memory'
-        ? <AssistantMemorySettings {...shared} back={dismiss} backLabel={text('返回分身', 'Back to twin')} />
+        ? <AssistantMemorySettings {...shared} back={dismiss} backLabel={text('返回分身', 'Back to twin')}
+            onSaved={document => {
+              setMemoryData(memorySnapshot(document))
+              refresh()
+            }} />
         : <AssistantSettings {...shared} section={editor} primaryAssistantName={profile.name}
             cloudKnowledgeAvailable={cloudAvailable} skillCatalog={current?.directory?.assistantSkillCatalog}
-            dismiss={dismiss} saved={dismiss} />}
+            dismiss={dismiss} saved={() => { refresh(); dismiss() }} />}
     </div>, doc.body)}
   </>
 }

@@ -158,6 +158,118 @@ it('lets the badge follow a pointer across the entire window without a caption o
   } finally { await close() }
 }, 15000)
 
+it('keeps all three summaries intact when dismissing an editor without saving', async () => {
+  const { page, tab, panel, requests, errors, close } = await launch()
+  try {
+    await page.evaluate(() => {
+      (window as any).twin.summary = { profile: '先说结论。', memory: '引用保留出处。', capabilities: '我可以制作简报。', updatedAt: Date.now() }
+    })
+    await tab.click()
+    const info = panel.locator('.odyssey-twin-info')
+    await ui.uiExpect(info.locator('[data-summary-source=model]')).toHaveCount(3)
+    const original = await info.textContent()
+    await info.evaluate((node: HTMLElement) => {
+      const w = window as any
+      w.holdSummary = true
+      w.textChanges = []
+      new MutationObserver(() => w.textChanges.push(node.textContent)).observe(node, {
+        childList: true, characterData: true, subtree: true
+      })
+    })
+    const dialog = page.locator('.odyssey-twin-editor dialog')
+    for (const [entry, exit] of [['编辑设定', '关闭'], ['编辑设定', '取消'], ['管理记忆', '返回分身'], ['调整能力', 'Escape']] as const) {
+      const trigger = panel.getByRole('button', { name: entry })
+      await trigger.click()
+      await dialog.locator('form').waitFor()
+      if (entry === '编辑设定') await dialog.getByRole('textbox', { name: '角色设定' }).fill('不保存这次编辑')
+      if (exit === 'Escape') await page.keyboard.press('Escape')
+      else await dialog.getByRole('button', { name: exit, exact: true }).click()
+      await ui.uiExpect(trigger).toBeFocused()
+      expect(await info.textContent()).toBe(original)
+    }
+    expect(await page.evaluate(() => (window as any).textChanges)).toEqual([])
+    expect((await requests()).filter((r: any) => r.action === 'athena-twin-summary')).toHaveLength(1)
+    expect(errors).toEqual([])
+  } finally { await close() }
+}, 15000)
+
+it('keeps the last report during a saved edit and accepts the replacement even with another editor open', async () => {
+  const { page, tab, panel, requests, errors, close } = await launch()
+  const dialog = page.locator('.odyssey-twin-editor dialog')
+  const generated = panel.locator('[data-summary-source=model]')
+  try {
+    await page.evaluate(() => {
+      (window as any).twin.summary = { profile: '先说结论。', memory: '记得你要标注出处。', capabilities: '我能整理数据。', updatedAt: Date.now() }
+    })
+    await tab.click()
+    await ui.uiExpect(generated).toHaveCount(3)
+    const original = await generated.allTextContents()
+    await panel.getByRole('button', { name: '编辑设定' }).click()
+    await dialog.getByRole('textbox', { name: '角色设定' }).fill('帮我复核调研数据')
+    await page.evaluate(() => {
+      const w = window as any
+      w.holdSummary = true
+      w.twin.summary.profile = '我会核对每一项调研数据。'
+    })
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await page.waitForFunction(() => !!(window as any).resumeSummary)
+    expect(await generated.allTextContents()).toEqual(original)
+    await panel.getByRole('button', { name: '调整能力' }).click()
+    await dialog.locator('form').waitFor()
+    await page.evaluate(() => (window as any).resumeSummary())
+    await ui.uiExpect(generated.first()).toHaveText('我会核对每一项调研数据。')
+    await page.keyboard.press('Escape')
+    await ui.uiExpect(dialog).toHaveCount(0)
+    expect((await requests()).filter((r: any) => r.action === 'athena-twin-summary')).toHaveLength(2)
+    expect(errors).toEqual([])
+  } finally { await close() }
+}, 15000)
+
+it('removes obsolete memories immediately without clearing role and skills while a new summary is pending', async () => {
+  const { page, tab, panel, errors, close } = await launch()
+  const dialog = page.locator('.odyssey-twin-editor dialog')
+  const generated = panel.locator('[data-summary-source=model]')
+  try {
+    await page.evaluate(() => {
+      (window as any).twin.summary = { profile: '简洁直接。', memory: '你喜欢中文周报。', capabilities: '我会写简报。', updatedAt: Date.now() }
+    })
+    await tab.click()
+    await ui.uiExpect(generated).toHaveCount(3)
+    await panel.getByRole('button', { name: '管理记忆' }).click()
+    await dialog.getByRole('button', { name: '编辑', exact: true }).click()
+    await dialog.getByRole('textbox', { name: '记忆内容' }).fill('请使用英文写月报。')
+    await page.evaluate(() => {
+      const w = window as any
+      w.holdSummary = true
+      w.twin.summary.memory = '我记得月报用英文撰写。'
+    })
+    await dialog.getByRole('button', { name: '保存记忆' }).click()
+    await dialog.getByRole('button', { name: '返回分身' }).click()
+    await page.waitForFunction(() => !!(window as any).resumeSummary)
+    await ui.uiExpect(panel).not.toContainText('中文周报')
+    await ui.uiExpect(panel).toContainText('请使用英文写月报')
+    expect(await generated.allTextContents()).toEqual(['简洁直接。', '我会写简报。'])
+    await page.evaluate(() => (window as any).resumeSummary())
+    await ui.uiExpect(panel).toContainText('我记得月报用英文撰写。')
+    // A second device can turn memory off while a new summary is being prepared.
+    await page.evaluate(() => {
+      const w = window as any
+      delete w.resumeSummary
+      w.twin.memory.enabled = false
+      w.twin.snapshot = { ...w.twin.snapshot, assistantAccountSync: { revision: 2 } }
+      w.twin.summary.memory = '长期记忆目前没有开启。'
+      w.notifyTwin()
+    })
+    await page.waitForFunction(() => !!(window as any).resumeSummary)
+    await ui.uiExpect(panel.locator('[data-twin-section=memory]')).toContainText('记忆已关闭')
+    await ui.uiExpect(panel).not.toContainText('月报用英文')
+    expect(await generated.allTextContents()).toEqual(['简洁直接。', '我会写简报。'])
+    await page.evaluate(() => (window as any).resumeSummary())
+    await ui.uiExpect(panel).toContainText('长期记忆目前没有开启。')
+    expect(errors).toEqual([])
+  } finally { await close() }
+}, 15000)
+
 it('updates all three summaries in place after model refreshes, edits and offline recovery', async () => {
   const { page, tab, panel, card, requests, errors, close } = await launch()
   const generated = panel.locator('[data-summary-source=model]')

@@ -303,7 +303,7 @@ function PermissionSwitch({ label, enabled, disabled, toggle }: {
 
 const memoryKindLabels = { preference: '偏好', background: '背景', decision: '约定', progress: '进度' }
 
-export function AssistantMemorySettings({ accountId, assistantId, request, accountSync, back, backLabel = '返回设置', onToggle }: {
+export function AssistantMemorySettings({ accountId, assistantId, request, accountSync, back, backLabel = '返回设置', onToggle, onSaved }: {
   accountId: string
   assistantId: string
   request: ProfileRequest
@@ -311,6 +311,7 @@ export function AssistantMemorySettings({ accountId, assistantId, request, accou
   back(): void
   backLabel?: string
   onToggle?(): void
+  onSaved?(document: AssistantMemoryDocument): void
 }) {
   const [memory, setMemory] = useState<AssistantMemoryDocument>()
   const [draft, setDraft] = useState<string>()
@@ -342,6 +343,7 @@ export function AssistantMemorySettings({ accountId, assistantId, request, accou
     try {
       const updated = await request({ action: 'athena-memory', accountId, assistantId, command })
       setMemory(updated)
+      if (!updated.error || command.type === 'settings') onSaved?.(updated)
       if (command.type === 'settings') onToggle?.()
       if (command.type === 'document-save' && !updated.error) setDraft(undefined)
     } catch (failure) {
