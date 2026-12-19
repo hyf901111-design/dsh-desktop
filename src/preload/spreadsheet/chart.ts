@@ -56,6 +56,23 @@ export function spreadsheetChartData(engine:SheetEngine|undefined,chart:Workbook
   displayedValues:values.map(row=>row.slice(1).map(cell=>cell.label||String(cell.raw)))}
 }
 type ChartData=NonNullable<ReturnType<typeof spreadsheetChartData>>
+// Standalone workbooks have no hover readout. For compact categories,
+// use the actual hit bands so a visible peak never loses its name.
+function categoryTicks(nodes:ChartGeometryNode[],labels:string[]){
+ const isTick=(v:ChartGeometryNode)=>typeof v!=='string'&&v.tag==='text'&&
+   typeof v.children[0]!=='string'&&v.children[0]?.tag==='title'&&v.attributes['text-anchor']==='middle'
+ const first=nodes.find(isTick)
+ if(!first||typeof first==='string')return nodes
+ const bands=nodes.flatMap(v=>typeof v!=='string'&&v.tag==='rect'&&v.attributes.class==='hit'?[v.attributes]:[])
+ if(bands.length!==labels.length||labels.some((s,i)=>!s||Array.from(s).length*12+12>Number(bands[i]?.width)))return nodes
+ const ticks:ChartGeometryNode[]=labels.map((text,i)=>{
+   const {x,width}=bands[i]!
+   return {tag:'text',attributes:{x:Number(x)+Number(width)/2,y:first.attributes.y!,'text-anchor':'middle'},
+     children:[{tag:'title',attributes:{},children:[text]},text]}
+ })
+ return nodes.flatMap(v=>v===first?ticks:isTick(v)?[]:[v])
+}
+
 export function spreadsheetChartSvg(chart:WorkbookChart,data:ChartData,width=540){
  let geometry
  if(chart.kind==='pie'||chart.kind==='donut'){
@@ -70,6 +87,7 @@ export function spreadsheetChartSvg(chart:WorkbookChart,data:ChartData,width=540
    data.xValues.map((x,index)=>({x,y:series.values[index]!,label:data.labels[index]!,group:series.name})))},width)
  }else{
   geometry=cartesianChartSvg(data,width)
+  if(chart.kind!=='horizontal'&&data.labels.length>5)geometry.elements=categoryTicks(geometry.elements,data.labels)
  }
  const elements=geometry.elements as ChartGeometryNode[]
  const markup=elements.filter(node=>typeof node==='string'||chart.gridlines!==false||node.attributes.class!=='grid').map(svgNode).join('')

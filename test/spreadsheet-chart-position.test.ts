@@ -1,7 +1,7 @@
 
 import {expect,it} from 'vitest'
 import {blankSheet,parseRange} from '../src/shared/spreadsheet/workbook'
-import {automaticChartBox,chartDataBlock} from '../src/preload/spreadsheet/chart'
+import {automaticChartBox,chartDataBlock,spreadsheetChartSvg} from '../src/preload/spreadsheet/chart'
 
 it('keeps adjacent calculated cells clear without adding them to the series or expanding for style-only cells',()=>{
  const sheet=blankSheet('inventory','记录')
@@ -29,4 +29,21 @@ it('places a chart beside its whole table or below it on a narrower screen and a
  expect(second.x+second.width).toBeLessThan(first.x)
  expect(second.y).toBeGreaterThan(table.bottom)
  expect(automaticChartBox(table,{width:820,height:450},[])).toMatchObject({x:512,width:308})
+})
+
+it.each(['line','bar','area'] as const)('labels every short %s category when it fits and preserves dense-axis sampling',kind=>{
+ const chart={chartId:'c',sheetId:'s',range:'A1:G2',title:'车辆',kind,headers:true}
+ const draw=(labels:string[],width:number)=>spreadsheetChartSvg(chart,{variant:kind,source:'表',categoryName:'地点',
+   labels,xValues:labels.map(Number),displayedValues:labels.map((_,i)=>[String(i)]),
+   series:[{name:'数量',hasName:true,values:labels.map((_,i)=>i)}]},width)
+ const stops=['西口','东岸','中山路','南街','北门','桥头']
+ for(const width of [540,720]){
+  const html=draw(stops,width)
+  expect([...html.matchAll(/<title>([^<]+)<\/title>/gu)].map(m=>m[1])).toEqual(stops)
+  expect(html.match(/class="hit"/gu)).toHaveLength(stops.length)
+ }
+ const dense=draw(stops.map(s=>s+'到达站'),300)
+ expect(dense.match(/<title>/gu)).toHaveLength(5)
+ expect(dense.match(/class="hit"/gu)).toHaveLength(stops.length)
+ expect(draw([...stops,'<东>'],540)).toContain('<title>&lt;东&gt;</title>')
 })
