@@ -1,3 +1,4 @@
+import { metricContext,planSeries,summarizeMetric } from './workspace-metrics'
 import { relativeLayout } from './workspace-layout'
 import { checkTablePlan, describeTable, tableChart } from './workspace-tables'
 import { orderedThemes, missingThemes, requestedSlideCount, compileTemplateSlide, presentationTemplate, singleFieldPlan, templateGuide, addressablePage, bindPresentationFields, fieldGuide, requestedSlides, styleAnswer, literalAnswer } from './workspace-presentation'
@@ -94,7 +95,9 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
           formula||Object.keys(format??{}).length?{value,formula,format}:value))})
       }
       const table=!scope.selected&&samples[0]?describeTable(samples[0],instruction):undefined
-      sheets.push({...tab,samples,table,truncated:!scope.selected&&(width<cols||height<rows)})
+      const truncated=!scope.selected&&(width<cols||height<rows)
+      const metrics=table&&!truncated?metricContext(table,samples[0]!,instruction):undefined
+      sheets.push({...tab,samples,table,metrics,truncated})
     }
     const charts=scope.selected?[]:result.workbook?.charts?.filter((chart:Data)=>visible.some(t=>t?.sheetId===chart.sheetId))
     doc.view={name:result.workbook?.name,charts,sheets,
@@ -120,7 +123,7 @@ const guidance: Record<WorkScope['mode'],Record<string,string>>={
     move:'move(slideId,elementId,left,top) 移动元素。'
   },
   spreadsheet:{
-    common:'工作表操作带 sheetId（真实标识），区域 range 采用 A1 地址。只处理指定位置，保留源数据。table 由当前真实表头推断，records 是记录数，category 分类，measures 数值系列，range 均不含表头。逐项计算要覆盖全部指定记录。',
+    common:'工作表操作带 sheetId（真实标识），区域 range 采用 A1 地址。只处理指定位置，保留源数据。table 由当前真实表头推断，records 是记录数，category 分类，measures 数值系列，range 均不含表头。逐项计算要覆盖全部指定记录。metrics.computed 是按记录顺序复核的值，negativeLabels 是负数对应的名称单元格地址。aliases 是本表唯一同音字段的提示，不改原文。根据实际数据与上下文消除语音歧义，不能确定就跳过。',
     write:'write 的 cells 是矩形二维数组。数字必须是数值，计算必须用 {"formula":"=..."}，逐个单元格写相对公式。不能写空值覆盖原文。',
     format:'format 的 format 使用 bold/italic/color/background/align/numberFormat/fontSize/border，颜色 #RRGGBB。',
     addChart:'addChart 附 chartId、title、range，kind 为 bar、line、area、pie 等。按 table.seriesBy 选择方向，range 优先包含表头，headers 与实际范围一致。series 是选定数值字段在本区域的零基索引。',
@@ -246,7 +249,7 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
     doc.mode==='presentation'?'文稿和讲者备注默认使用与口述相同的语言，除非用户指定其他语言。':'',
     author&&presentationTemplate(instruction,doc.view.template)?templateGuide:
     author?'仅输出 {"name":"文稿名","slides":[{"title":"本页标题","text":"本页具体内容，换行分点"}]}。每个数组元素对应一页。标题简洁，正文优先用二到四点，每点单独一行，避免重复标题。每页原则上不超过一百二十字，除非用户给出原文。严格按用户页数与逐页主题，不要额外封面。内容明确具体，勿杜撰联系方式。纯文本。':
-      write?'仅输出 {"operations":[{"op":"...",...}]}。不要回传 revision、请求标识或工具名。每个操作独立包含所有必填字段。只允许以下操作 '+scope.actions.join('、'):'仅输出 {"answer":"80字以内，依据当前内容回答，不要声称做了修改"}。',
+      write?'仅输出 {"operations":[{"op":"...",...}]}。不要回传 revision、请求标识或工具名。每个操作独立包含所有必填字段。只允许以下操作 '+scope.actions.join('、'):'回答时输出 {"answer":"80字以内，依据当前内容回答，不要声称做了修改"}，有适用的计算指令时优先只返回计算指令。',
     expected?'本轮必须恰好生成 '+expected+' 页。页数是硬约束，分别列出的主题应拆开，不能合并或额外增加封面。':'',
     themes.length?'以下每一项对应一页，按顺序让标题或正文出现对应主题词，不得合并或另造主题。'+JSON.stringify(themes):'',
     !author&&doc.mode==='presentation'?fieldGuide:'',
@@ -254,10 +257,12 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
       '沿用现有母版，addSlide 只写 title 和 text。标题简短，正文给出2到4条具体内容，每条单独一行，不超过100字。':'',
     write&&!author?permittedGuide(lease.capabilities.get(doc.apply),scope):'',
     write&&!author?['common',...scope.actions].map(name=>guidance[doc.mode][name]).filter(Boolean).join(' '):'',
+    !write&&doc.mode==='spreadsheet'?'单表单个指标整段汇总，必须只输出 {"aggregate":{"range":"metrics.computed中原样范围","op":"操作名"}}，由本地计算，不能自填答案。sum净合计，average平均值，min最小值，max最大值，positive仅正数，negative仅负数带符号求和，shortfall负数表示短缺时求缺口大小（正值，不用盈余抵扣）。其余问题依据完整数据回答，区分净额、负数与实际短缺量。':'',
     !author?'只处理 instruction。lastTargets 只用来理解指代，勿重复之前的操作。truncated 表示数据不全，不能推断未读内容或按局部样本计算整体。':'',
     JSON.stringify(author?{instruction}:{instruction,lastTargets:doc.mode!=='spreadsheet'||/刚才|刚刚|刚做|上一步|上一条|前面|那[个张行列页块]|刚加|上次|之前|刚写|刚改|刚生成|previous|last edit/iu.test(instruction)?previous:undefined,mode:doc.mode,selectedOnly:scope.selected,document:doc.view})
   ].join('\n')
-  const local=doc.mode==='presentation'?await singleFieldPlan(doc,scope,instruction,ask):
+  const local=scope.append?await planSeries(doc,scope.append,instruction,async p=>modelObject(await ask(p))):
+    doc.mode==='presentation'?await singleFieldPlan(doc,scope,instruction,ask):
     doc.mode==='spreadsheet'?tableChart(doc,scope,instruction):undefined
   if(scope.editorText&&!local)throw Error('无法确认所指文字，已保留原稿')
   let raw=local?JSON.stringify(local):await ask(prompt)
@@ -296,6 +301,12 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
 function compilePlan(data:Data,doc:WorkDocument,scope:WorkScope,author:boolean,write:boolean,instruction:string):Plan|{answer:string}{
   if(data.skip===true)throw Error('内容或操作范围不够明确，请补充说明')
   if(!write){
+    if(data.aggregate!==undefined){
+      if(doc.mode!=='spreadsheet'||doc.view.sheets.length!==1||data.operations||data.answer!==undefined)deny()
+      const answer=summarizeMetric(doc.view.sheets[0].metrics,data.aggregate)
+      if(!answer)throw Error('没有找到可完整核对的指标范围')
+      return {answer}
+    }
     if(typeof data.answer!=='string'||!data.answer.trim()||data.operations)deny()
     return {answer:String(data.answer).slice(0,220)}
   }

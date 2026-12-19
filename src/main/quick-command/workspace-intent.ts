@@ -2,6 +2,8 @@
 // microphone may forward. Applications, targets, fields and operations are
 // resolved separately against the capabilities of the visible document.
 import { clientCommands, spokenOrdinal } from '../../shared/command-navigation'
+import { calculationQuestion } from './workspace-questions'
+import { confirmsSeries, newSeries } from './workspace-metrics'
 import { fieldTarget, hasPresentationField } from './workspace-fields'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 
@@ -63,6 +65,7 @@ const inspection=/^(?:先|再|在(?=帮我)|接着)?(?:请你?|麻烦你?|帮我
 export function deniedWork(text:string) {
   if(!text||text.length>1500||withdrawnRequest(text)||blocked.test(text))return true
   const words=text.replace(/\s+/gu,'')
+  if(calculationQuestion(words))return incidental.test(words.replace('不许','').replace('不要','').replace('不能',''))
   return incidental.test(inspection.test(words)&&!change.test(words)?words.replaceAll('是不是','是否'):words)
 }
 
@@ -95,9 +98,12 @@ const change = /写|做|起草|制[作成]|创建|新建|建一|生成|设计|�
 // Questions about the process and read-only limits always win.
 const artifact = /(?:画|绘制|做|生成|创建|添加|插入|制成)(?:出|个|一[个张份]|成|一下)?[^，。！？?]{0,8}(?:图表|柱状图|条形图|饼图|折线图|散点图|环形图|幻灯片|演示文稿|工作表)|(?:在|填入|写入|放到|放在)(?:第[一二三四五六七八九十百\d]+[列行]|[A-Z]{1,3}[1-9]\d*)(?:中|上|里)?(?:用|写|填|插入|设置|放)(?:入|上|个|一个)?公式/iu
 export function inquiryOnly(request:WorkRequest) {
+  if(calculationQuestion(request.text)||request.local&&calculationQuestion(request.local))return true
+  const append=request.local?confirmsSeries(request.text,request.local):newSeries(request.text)
   return [request.text,request.local??request.text].some(text=>{
     const words=text.replace(/\s+/gu,'')
     if(/只读|只查|只看|只要(?:结果|答案)|不要修改|^(?:请问|告诉我|我想知道|帮我看看)?(?:能不能|如何|怎么样?|为什么|可不可以|可否|是否)|(?:如何|怎么).{0,5}(?:画|做|生成|制作|插入|添加|创建|填入|写入)|(?:图|表|公式)[吗呢][？?。！!]*$/u.test(words))return true
+    if(append)return false
     if(inspection.test(words)&&!change.test(words))return true
     if(artifact.test(words))return false
     return /^(?:先|再|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我)*(?:看|查|分析|比较|对比|核对|检查|总结|概括|解释|读|告诉我)/u.test(words)||

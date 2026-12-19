@@ -524,6 +524,8 @@ test('keeps audio for polite requests but vetoes a revised question or negation'
     '在帮我检查第三页的文字和图形有没有重叠吗？','在帮我把第三页的图片挪到右边吗？',
     '帮我看一下，这张表格是不是有重复行？','帮我检查这一页，是不是要删除内容？',
     '再帮我检查第七页的正文是否超出了页面？','先别帮我检查这一页是否符合模板',
+    '请统计这批材料还有多少，重复项不要算进去','请统计这批材料还有多少，不要算了',
+    '帮我算库存相差多少？余量不许冲抵','帮我算库存多少，不许上传',
     '请帮我查查这几行相差多少钱 ？','帮我查查，是不是不要操作了？',
     '新建一份演示介绍为什么会下雨','为什么新建一份演示','给第三页写一句备注讲怎么做','先别写备注解释为什么',
     '能帮我看一眼第三行用的什么格式？','我说帮我看一眼第三行用的什么格式？',
@@ -540,7 +542,7 @@ test('keeps audio for polite requests but vetoes a revised question or negation'
     await flush()
   }
   assert.deepEqual(events.map(e=>e.type).filter(t=>['command-end','command-reset'].includes(t)),
-    Array(13).fill(['command-end','command-reset']).flat())
+    Array(15).fill(['command-end','command-reset']).flat())
   native.cancel(id)
 })
 
@@ -563,6 +565,29 @@ test('prevents a withdrawn partial from resurfacing as a different imperative on
   assert.equal(events.filter(e=>e.type==='command-reset').length,3)
   assert.equal(events.filter(e=>e.type==='input-incomplete').length,3)
   assert.equal(events.some(e=>e.type==='utterance'),false)
+  native.cancel(id)
+})
+
+test('resolves a truncated calculation qualifier only into a complete read-only question', async()=>{
+  const id='command-cloud-query-condition'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  const frame=Buffer.from(Float32Array.from({length:4800},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000)).buffer)
+  let time=0
+  const prefix='帮我算一下相差多少，重复的不许计'
+  const complete=prefix+'入'
+  for(const text of [complete,'打开表格',prefix+'入，算了先别动']){
+    for(let i=0;i<6;i++){
+      native.__testCommandAudio(48000,frame)
+      native.__testTick(id,time+=.1,0,true,.2)
+    }
+    native.__testResult(id,prefix,false,false)
+    native.__testTick(id,time+=1,.95,true,0)
+    native.__testResult(id,text,true,false)
+    await flush()
+  }
+  assert.deepEqual(events.filter(e=>e.type==='utterance').map(e=>e.text),[complete])
+  assert.equal(events.filter(e=>e.type==='input-incomplete').length,2)
   native.cancel(id)
 })
 

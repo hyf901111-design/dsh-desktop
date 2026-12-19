@@ -28,6 +28,25 @@ static double Now() {
   return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+// A bounded numerical question can finish with a restriction on the data.
+// A partial restriction can retain buffered audio only for such a question.
+// It can never turn into a positive command when final transcription arrives.
+static bool CalculationLimit(NSString *text, bool partial) {
+  if (!text.length || text.length > 120) return false;
+  NSString *words = [[text componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
+      componentsJoinedByString:@""];
+  if ([words rangeOfString:@"[写改做换发删打关建填剪]|退出|移动|取消|再算|说错|先等|停止|汇款|保存|导出|上传|分享|密码|验证码|授权|转账|付款|支付|先别|别动|稍等|等等|算了|不对|撤回|我说|如果|假如|不需要"
+                  options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  NSRange prefix = [words rangeOfString:@"^(?:请你?|你?帮我|麻烦你?|替我|给我|劳驾)+(?:算|统计|计算|核对|比较|看|查)[^别不]{1,60}(?:多少|几个|几笔|几家|几条|哪[些个家笔]|几[倍天次])[^别不]{0,20}(?:不许|不要|不能|别)"
+                                options:NSRegularExpressionSearch];
+  if (prefix.location == NSNotFound) return false;
+  NSString *tail = [words substringFromIndex:NSMaxRange(prefix)];
+  if (partial && (!tail.length || [tail rangeOfString:@"^[拿用参计算统合相累加扣抵冲对平重]$"
+                                       options:NSRegularExpressionSearch].location != NSNotFound)) return true;
+  return [tail rangeOfString:@"^(?:拿[去来]|用[来于]|参与|计入|算入|算进|算在|统计在|合并|相加|累计|加入|扣除|抵消|冲抵|对冲|相抵|平摊|重复计算|重复统计)[^别不]{0,10}$"
+                     options:NSRegularExpressionSearch].location != NSNotFound;
+}
+
 // Keep each local reading independent. A polite request can end in a
 // question mark, but it must not exempt another reading or a withdrawal.
 static bool CommandCaution(NSString *words) {
@@ -217,6 +236,7 @@ struct CommandSpeech {
 @property(nonatomic) double confidence;
 @property(nonatomic) BOOL clearSpeech;
 @property(nonatomic) BOOL caution;
+@property(nonatomic) BOOL calculationOnly;
 @property(nonatomic, copy) NSString *state;
 @property(nonatomic) BOOL finished;
 @property(nonatomic) BOOL tapInstalled;
@@ -558,8 +578,11 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 #if SV_ANALYZER
   [session.analyzer cancel];
 #endif
-  session.caution = submit && (CommandCaution(session.transcript) ||
-      (session.confidence >= .60 && CommandCaution(session.candidate)));
+  const bool qualified = CalculationLimit(session.transcript,true);
+  const bool candidate = session.confidence >= .60 && CalculationLimit(session.candidate,true);
+  session.calculationOnly = submit && (qualified || candidate);
+  session.caution = submit && ((!qualified && CommandCaution(session.transcript)) ||
+      (session.confidence >= .60 && !candidate && CommandCaution(session.candidate)));
   session.candidate = nil;
   session.confidence = 0;
   session.clearSpeech = NO;
@@ -764,7 +787,8 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     VoiceEvent event;
     // Once the provisional transcript vetoes this clip, a revised local
     // final must not revive it simply by changing the leading verb.
-    const BOOL conflict = session.caution && !CommandCaution(text) &&
+    const BOOL conflict = ((session.caution && !CommandCaution(text)) ||
+        (session.calculationOnly && !CalculationLimit(text,false))) &&
         [text rangeOfString:@"^(?:停止监听|别听了|停止|取消|停一下)[。！!]*$"
                     options:NSRegularExpressionSearch].location == NSNotFound;
     event.type = conflict ? "input-incomplete" : "utterance";

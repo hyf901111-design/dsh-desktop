@@ -1,5 +1,7 @@
 import { agreedFieldText, readingRoles } from './workspace-fields'
 import { explicitMove, layoutQuestion } from './workspace-layout'
+import { calculationQuestion } from './workspace-questions'
+import { confirmsSeries, headerSpan, newSeries } from './workspace-metrics'
 import { spokenDestination } from './workspace-tables'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
@@ -32,6 +34,7 @@ export type WorkScope = {
   editorLookup?:boolean
   editorMove?:boolean
   editorText?:string
+  append?:'行'|'列'
 }
 type LastEdit = {binding: WorkBinding; revision: string|number; actionId?:string; summary:string; sheetId?:string
   actions:string[]; fields:string[]; pageCount?:number}
@@ -52,7 +55,7 @@ export function parseScope(answer:string,request:WorkRequest):WorkScope|undefine
   const {intent:proposed,mode:application,selected=false,pages:indices=[],ranges:regions=[],actions:requested=[],formulas=false}=modelObject(answer)
   const intent=proposed==='edit'&&inquiryOnly(request)?'read':proposed
   const mode=(application==null||application==='')&&intent!=='create'?request.binding?.mode:application
-  if(!Array.isArray(indices)||!Array.isArray(regions))return
+  if(!Array.isArray(indices)||!Array.isArray(regions)||!Array.isArray(requested)||typeof formulas!=='boolean')return
   if(mode==='presentation'&&intent==='edit'&&request.local&&!presentationAgreement(request.text,request.local))return
   const refs=mode==='presentation'&&intent!=='create'?explicitPages(request.text):[]
   if(mode==='presentation'&&request.local&&intent!=='create'){
@@ -78,10 +81,11 @@ export function parseScope(answer:string,request:WorkRequest):WorkScope|undefine
   const destination=mode==='spreadsheet'&&intent==='edit'&&requested.includes('write')?spokenDestination(text):undefined
   const heard=destination&&request.local?spokenDestination(request.local):undefined
   if(heard&&destination&&(destination.unit!==heard.unit||destination.index!==heard.index||destination.blank!==heard.blank))return
+  const header=mode==='spreadsheet'&&intent==='edit'&&requested.length===1&&requested[0]==='format'&&headerSpan(text)
+  const namedHeader=header&&(!request.local||headerSpan(request.local)?.join()===header.join())
   const selection=editorSelection.test(text)||editorSelection.test(request.local??'')||
-    mode!=='presentation'&&selected&&!refs.length&&!(destination&&(!request.local||heard))
+    mode!=='presentation'&&selected&&!refs.length&&!namedHeader&&!(destination&&(!request.local||heard))
   if(intent==='create'&&selection)return
-  if(typeof formulas!=='boolean'||!Array.isArray(requested))return
   let actions:string[]=[]
   if(intent==='edit'){
     if(!requested.length||requested.some(name=>!workActions[mode].has(name)))return
@@ -148,6 +152,16 @@ export class WorkspaceRunner {
       }
     }
     const readOnly=inquiryOnly(request)
+    if(mode==='spreadsheet'&&calculationQuestion(request.text)&&request.local&&calculationQuestion(request.local))
+      return parseScope('{"intent":"read"}',request)
+    if(mode==='spreadsheet'&&!readOnly&&request.local){
+      const append=confirmsSeries(request.text,request.local)
+      if(!append&&(newSeries(request.text)||newSeries(request.local)))return
+      if(append){
+        const scope=parseScope('{"intent":"edit","actions":["write"],"formulas":true}',request)
+        if(scope&&!scope.selected)return {...scope,append}
+      }
+    }
     const help=mode==='spreadsheet'?'写单元格和公式用 write，改样式或数字格式用 format，插入新图表用 addChart。注意复合意图，写入与格式化可同时请求，逐项列齐。':
       mode==='presentation'?'文件名才用 rename。页内的文字、标题、副标题、栏目、正文、标题样式都用 text。挪动图注或图题等已有元素的位置只用 move。新增整页包含标题和正文只用 addSlide，演讲备注才用 notes。明确说选中时 selected=true。封面、封底和当前页均由客户端定位，不猜页码。':''
     const answer=await this.port.model(scopeRules+'\n'+(readOnly?'只分析当前文档，允许用户用“这里”、“这几家”等称呼文档中的内容。':help)+'\n'+JSON.stringify({

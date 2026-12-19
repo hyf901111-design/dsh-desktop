@@ -11,8 +11,9 @@ import { ClientCapabilityService } from '../src/main/state/client-capability-ser
 import { createWorkHost } from '../src/main/quick-command/workspace-host'
 import { parseScope, WorkspaceRunner, type EditorPosition, type WorkPort } from '../src/main/quick-command/workspace'
 import { orderedThemes, requestedSlideCount } from '../src/main/quick-command/workspace-presentation'
+import { confirmsSeries,metricContext,planSeries,summarizeMetric,verifyHeader } from '../src/main/quick-command/workspace-metrics'
 import { describeTable } from '../src/main/quick-command/workspace-tables'
-import { workAdmission, type WorkRequest } from '../src/main/quick-command/workspace-intent'
+import { inquiryOnly, workAdmission, type WorkRequest } from '../src/main/quick-command/workspace-intent'
 
 vi.mock('electron', () => ({ dialog: {}, nativeImage: {} }))
 
@@ -825,4 +826,68 @@ it('distinguishes a pause in a short heading from agreed punctuation or a page n
   expect(f.model).not.toHaveBeenCalled()
   await f.run('把第3页的标题改成候鸟，飞过这里。',writeField)
   expect(f.view(2).find(e=>e.role==='title')?.text).toBe('候鸟，飞过这里')
+})
+
+it('projects a requested calculation over all records, including when a previous selection is still highlighted',async()=>{
+  const f=fixture('spreadsheet')
+  f.select('A2:B2')
+  const text='帮我看下这个表，右边另起一列叫每小时，件数除以八，用公式算一下每行的。'
+  const local=text.replace('另起','令起')
+  f.answers.push({name:'每小时',expression:'M1/8'})
+  await f.runner.run({text,local,binding:f.runner.current()},f.abort.signal,vi.fn())
+  expect(f.model).toHaveBeenCalledTimes(1)
+  expect(f.model.mock.calls[0]![0]).not.toContain(grid[1]![0])
+  expect(f.cells('C1:C3').map(a=>a[0]?.formula??a[0]?.value)).toEqual(['每小时','=B2/8','=B3/8'])
+  expect(f.cells('A1:B3').map(line=>line.map(cell=>cell.value))).toEqual(grid)
+  const ask='麻烦帮我统计一下表里相差多少，有重叠的不许重复计算。'
+  expect(inquiryOnly({text:ask})).toBe(true)
+  f.answers.push({operations:[mark]})
+  await expect(f.runner.run({text:ask,local:ask,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+  expect(f.model.mock.calls.at(-1)![0]).toContain('"values":[6,3.375]')
+  expect(f.cells('A2')[0]![0]?.format?.bold).not.toBe(true)
+  for(const denied of ['帮我算一下缺口有多少，不许算了','帮我算一下表里相差多少，不许发送密码','帮我计算表格有多少，不要了，先别动']){
+    expect(workAdmission(denied,'spreadsheet')).toBe(false)
+  }
+})
+
+it('uses an expression over real field identities with transposed data, rejecting arbitrary cells, errors and stale names',async()=>{
+  const sample={range:'A1:D3',cells:[['次序','晨','午','晚'],['存量',10,16,8],['借出',6,4,12]]}
+  const input='在下面另起一行叫剩余，每个时段用公式算存量减去借出。'
+  const table=describeTable(sample,input)!
+  const tab={table,sheetId,lastUsedRow:3,lastUsedColumn:4,samples:[sample]}
+  const doc={view:{sheets:[tab]}} as unknown as Parameters<typeof planSeries>[0]
+  const generate=(expression:string,name='剩余')=>planSeries(doc,'行',input,async()=>({name,expression}))
+  expect((await generate('M1-M2')).operations).toEqual([{op:'write',range:'A4:D4',sheetId,
+    cells:[['剩余',{formula:'=B2-B3'},{formula:'=C2-C3'},{formula:'=D2-D3'}]]}])
+  for(const expr of ['M1','M2/M3','A1+B1','M1/(M2-M2)','M1+HYPERLINK(M2)','M1-M2**2','M1-M2+99','M1-M2+1','M1+M2']){
+    await expect(generate(expr)).rejects.toThrow()
+  }
+  await expect(generate('M2-M1','存量')).rejects.toThrow()
+  await expect(generate('M1-M2','新数字')).rejects.toThrow()
+  await expect(planSeries(doc,'列',input,vi.fn())).rejects.toThrow()
+  expect(confirmsSeries(input,input.replace('减去','加上'))).toBeUndefined()
+  expect(confirmsSeries(input+'乘以3',input+'乘以四')).toBeUndefined()
+  expect(confirmsSeries(input+'乘以3',input+'乘以三')).toBe('行')
+})
+
+it('resolves only unique header sounds and never guesses the results of unsupported formulas',()=>{
+  const sample={range:'A1:D3',cells:[
+    ['工位','耗时','结余','未知'],
+    ['甲',8,{formula:'=B2-10'},{formula:'=D2'}],
+    ['乙',20,{formula:'=(B3-4)/2'},{formula:'=SUM(B3:C3)'}]
+  ]}
+  const context=metricContext(describeTable(sample,'')!,sample,'给结于低于零的工位涂色')
+  expect(context.aliases).toEqual([{name:'结余',index:2,spoken:'结于'}])
+  expect(context.computed.map(m=>m.name)).toEqual(['耗时','结余'])
+  expect(context.computed[1]).toMatchObject({values:[-2,8],total:6,negativeTotal:-2,negativeLabels:['A2']})
+  expect(summarizeMetric(context,{op:'shortfall',range:'C2:C3'})).toBe('结余共缺 2（只计短缺项）')
+  expect(summarizeMetric(context,{op:'negative',range:'C2:C3'})).toBe('结余负数合计 -2')
+  expect(summarizeMetric(context,{op:'sum',range:'C2:C3'})).toBe('结余合计 6')
+  expect(summarizeMetric(context,{op:'sum',range:'D2:D3'})).toBeUndefined()
+  expect(summarizeMetric(context,{op:'min',range:'C2:C2'})).toBeUndefined()
+  const ambiguous={range:'A1:C3',cells:[['次数','期初','起初'],['早',3,5],['晚',5,6]]}
+  expect(metricContext(describeTable(ambiguous,'比较期初和起初')!,ambiguous,'七初的值').aliases).toEqual([])
+  const request='表格第一行从耗时到未知都加粗'
+  expect(()=>verifyHeader(sample,[{op:'format',range:'B1:D1'}],request)).not.toThrow()
+  for(const range of ['A1:D1','C1:D1','B1:D2'])expect(()=>verifyHeader(sample,[{op:'format',range}],request)).toThrow()
 })

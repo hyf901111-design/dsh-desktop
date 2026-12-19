@@ -1,3 +1,4 @@
+import {spokenHeaders,verifyHeader} from './workspace-metrics'
 import {randomUUID} from 'node:crypto'
 import {spokenOrdinal} from '../../shared/command-navigation'
 import {parseRange, rangeAddress} from '../../shared/spreadsheet/workbook'
@@ -56,8 +57,25 @@ export function describeTable(sample:Sample,instruction:string):Table|undefined{
   const a=build(false),b=build(true)
   if(!a||!b)return a??b
   const score=(t:Table)=>t.measures.reduce((n,m)=>n+(instruction.includes(m.name)?m.name.length:0),0)
-  if(score(a)===score(b))return
-  return score(a)>score(b)?a:b
+  if(score(a)!==score(b))return score(a)>score(b)?a:b
+  // A row label can look exactly like a column label. Use the orientation
+  // of repeated record formulas before resorting to a unique spoken alias.
+  const columns=new Set<number>(),rows=new Set<number>()
+  cells.forEach((line,r)=>line.forEach((cell,c)=>{
+    const formula=(cell as Data)?.formula
+    if(typeof formula!=='string'||!/^=[A-Z0-9()+.$*/\- ]{1,220}$/iu.test(formula))return
+    for(const m of formula.matchAll(/[A-Z]{1,3}\$?\d+/giu)){
+      let ref
+      try{ref=parseRange(m[0])}catch{continue}
+      const sameRow=ref.r0===r+origin.r0,sameColumn=ref.c0===c+origin.c0
+      if(sameRow&&!sameColumn)columns.add(r)
+      if(sameColumn&&!sameRow)rows.add(c)
+    }
+  }))
+  if(columns.size>=2&&!rows.size)return a
+  if(rows.size>=2&&!columns.size)return b
+  const aliases=(t:Table)=>spokenHeaders(t,instruction).slice(1).filter(h=>h.spoken).length
+  if(aliases(a)!==aliases(b))return aliases(a)>aliases(b)?a:b
 }
 
 const chartTypes:Record<string,string>={
@@ -105,6 +123,7 @@ export function checkTablePlan(doc:WorkDocument,scope:WorkScope,text:string,ops:
   for(const tab of doc.view.sheets as Data[]){
     const changes=ops.filter(o=>o.sheetId===tab.sheetId)
     if(!changes.length)continue
+    if(scope.actions.length===1&&scope.actions[0]==='format')verifyHeader(tab.samples[0],changes,text)
     if(target&&scope.actions.includes('write')){
       const column=target.unit==='列'
       const sample=tab.samples[0] as Sample|undefined
