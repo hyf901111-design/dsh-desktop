@@ -254,6 +254,24 @@ function parse(raw: string, surface: string): Reading | undefined {
   return { cells, exact, report: text }
 }
 
+// A question about a completed filter is not a request to apply it.
+// Do not assume the preceding action succeeded. The response is derived
+// from current filters and current totals, even if the speaker says it did.
+export function previousFileCount(raw: string) {
+  const text = raw.normalize('NFKC').replace(/[\s,，。！!]/gu, '')
+  const match =
+    /^(?:请(?:问)?|那|看一下|看看|帮我看一下){0,3}(?:刚才|刚刚|之前|上次)(?:[筛塞晒]选?|选|过滤)(?:过|完)(.{1,16}?)(?:以后|之后|后|还?剩下?的?|现在|当前|列表里|结果里|的|文件|资料|列表){0,6}(?:还有|一共|总共|共有|共|是|有){0,3}(?:多少|几)(?:个|份|项)?(?:文件|资料)?[啊呢呀吗]?\??$/u.exec(
+      text,
+    )
+  if (!match) return
+  const requested = enumValue(match[1]!, knowledge)
+  if (!requested?.exact) return
+  const { field, id } = requested.cell
+  if (field !== 'formats' && field !== 'sources') return
+  const label = (field === 'formats' ? knowledgeFormats : knowledgeSources) as Record<string, string>
+  return '当前文件列表里' + label[id] + (field === 'sources' ? '的文件' : '文件') + '有多少份'
+}
+
 export function beginsAssignment(raw: string, surface: string) {
   if (raw.length > 190 || !Object.hasOwn(schemas, surface)) return false
   const start = raw

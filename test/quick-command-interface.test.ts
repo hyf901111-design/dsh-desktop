@@ -197,6 +197,13 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     const run=(text:string,local=text)=>ui.run({text,local,binding},new AbortController().signal,vi.fn())
     expect(await run('现在这些文件有多少份？')).toContain('共 72 个文件')
     expect(await run('现在是按文件名称排序的吗？')).toMatch(/按更新时间降序/)
+    expect(qualifiedInterface('上次选完演示文稿，列表里还有几份？')).toMatch(/PPT文件有多少份/)
+    expect(qualifiedInterface('刚才塞完 PDF 剩下的文件是多少份？')).toMatch(/PDF文件有多少份/)
+    for(const q of ['同事说刚才筛完 PDF 剩下的文件是多少份','刚才筛完 PDF 剩下的文件是多少份，算了','刚才选完未授权资料还剩几份','上次筛完文件还剩多少，全部改为公开']){
+      expect(qualifiedInterface(q)).toBeUndefined()
+    }
+    expect(await run('刚才筛完 PDF 剩下的文件是多少份？','刚才塞完PDF剩下的文件是多少份？')).toMatch(/所有文件.*72 个文件.*PDF 24 份/)
+    expect(await run('现在这些文件有多少份？')).toContain('共 72 个文件')
     await expect(run('同时选表格和未审核的来源来筛选')).rejects.toThrow()
     await expect(run('把文件按大小从早到晚排')).rejects.toThrow()
     expect(await run('请把来源筛选项设成手动上传的试试')).toMatch(/手动上传.*36 个文件/)

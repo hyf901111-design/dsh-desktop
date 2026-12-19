@@ -3,7 +3,7 @@ import { cornerUndo } from './interface-spatial'
 import { reviewPhrase, splitReadback } from './interface-clauses'
 import { taskFacets } from './interface-facets'
 import { sameLabel, syllables } from './interface-sounds'
-import { knowledgeFormPreview } from './interface-form'
+import { knowledgeFormPreview,previousFileCount } from './interface-form'
 export { sameLabel } from './interface-sounds'
 import { interfaceFields, type InterfaceSnapshot } from '../../shared/command-interface'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
@@ -20,6 +20,8 @@ export function protectedInterfaceRead(raw:string,partial=false):string|undefine
   // normalization is limited to a read-only question, never literal input.
   const text=raw.replace(/[\s，,。！!]+/gu,'')
   if(text.length>240)return
+  const prior=previousFileCount(text)
+  if(prior)return prior
   // Scope “tell me” to a question. Never grant write authority because
   // speech-to-text interpreted an address as reported speech or vice versa.
   const inspection=text
