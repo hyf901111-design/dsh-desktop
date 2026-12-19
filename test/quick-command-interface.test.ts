@@ -906,3 +906,27 @@ it('fails closed before the first tab when a compound search is disputed or cont
     expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
   }finally{await page.close()}
 })
+
+it('grounds assignments and explicit postconditions by their field, not the keywords in the question',async()=>{
+  const {page,run,state}=await fixture()
+  try{
+    expect(await run('把筛选类型改成全局任务，核对显示的结果对不对？')).toMatch(/全局任务.*4 条/)
+    expect(await run('筛选状态设成已暂停，看看当前任务是不是暂停的？','筛选状态设程已暂停看看当前任务是不是暂停的')).toMatch(/已暂停.*全局任务.*1 条.*供应商核验/)
+    expect(await run('清空所有筛选，看看是不是回到全部任务？')).toMatch(/全部、全部类型.*6 条/)
+    expect(await run('搜索标题里带区的，帮我核对下是不是两条？','搜索标题里戴区的和对象是不是两条')).toMatch(/2 条.*东区晨报.*西区晨报/)
+    expect(await run('读现在任务的名字、状态、类型，确认是什么')).toMatch(/东区晨报.*组件任务.*已暂停.*西区晨报.*全局任务.*已开启/)
+    await run('清除全部筛选，回到默认状态')
+    expect(await run('筛已完成加全局，看看是不是有记录')).toMatch(/已完成.*全局任务.*展厅清点/)
+    expect(await state()).toMatchObject({filter:'completed',violations:[],hovered:true,focus:'draft'})
+  }finally{await page.close()}
+})
+it('does not turn doubts, a quoted filter or a withdrawn postcondition into edits',async()=>{
+  const {page,state,run}=await fixture()
+  try{
+    const cmd='把筛选类型设为组件，确认一下数量对不对？'
+    for(const other of ['组件，确认一下数量对不对，不对，算了','全局，确认一下数量','组件，确认完再关闭窗口','组件要不要先问下？','组件，确认一下，别真的改']){
+      await expect(run(cmd,'把筛选类型设为'+other),other).rejects.toThrow()
+    }
+    expect(await state()).toMatchObject({filter:'all',violations:[],focus:'draft'})
+  }finally{await page.close()}
+})

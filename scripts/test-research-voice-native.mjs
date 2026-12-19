@@ -559,6 +559,15 @@ test('keeps audio for polite requests but vetoes a revised question or negation'
   native.cancel(id)
 })
 
+test('a result check attached to a scoped control is distinct from retracting it',()=>{
+  for(const text of ['把筛选状态改为暂停，确认当前结果对不对？','清空列表筛选，看看是不是一共有十条？','帮我把左下卡片宽调到320，核对下尺寸对不对。','把左侧面板收起，确认收起来了没？']){
+    assert.equal(native.__testConflict(text,text),false,text)
+    for(const tail of ['不对，先停','，不对','等等','算了','不要执行','别动','要不要继续','取消，先停一下'])
+      assert.equal(native.__testConflict(text+tail,text),true,text+tail)
+  }
+  assert.equal(native.__testConflict('切到知识库，不对，确认一下','切到知识库'),true)
+})
+
 test('a named speaker in either transcript keeps a quoted client request inert',()=>{
   for(const lead of ['嗯，刚才小陈说','前面林经理跟我说','那个同事建议','方才老宋又问']){
     assert.equal(native.__testConflict(lead+'切到右边文件','切到右边文件'),true, lead)

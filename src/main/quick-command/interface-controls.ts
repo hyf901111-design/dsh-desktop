@@ -4,6 +4,7 @@ import {
   type InterfaceChange,
   type InterfaceSnapshot,
 } from '../../shared/command-interface'
+import { assignedFields, assignmentCandidate } from './interface-assignment'
 import { searchLiteral, splitReadback } from './interface-clauses'
 import { sameLabel } from './interface-speech'
 
@@ -105,7 +106,8 @@ function queryBox(raw: string) {
 export function controlCandidate(text: string, mode?: string) {
   return (
     (mode === 'integrations' && (!!category(text) || !!categorySearch(text))) ||
-    (mode === 'scheduled' && !!inclusiveTaskType(text))
+    (mode === 'scheduled' && !!inclusiveTaskType(text)) ||
+    assignmentCandidate(text, mode)
   )
 }
 
@@ -126,6 +128,8 @@ export function resolveControl(first: string, local: string | undefined, view: I
     }
   }
   if (view.surface === 'scheduled') {
+    const fields = assignedFields(first, local, view)
+    if (fields) return fields
     const a = inclusiveTaskType(first),
       b = local ? inclusiveTaskType(local) : a
     if (a || b) {

@@ -223,6 +223,21 @@ static bool CommandCaution(NSString *words) {
     words = [[words stringByReplacingOccurrencesOfString:@"是不是" withString:@"是"]
         stringByReplacingOccurrencesOfString:@"是否" withString:@"是"];
   }
+  // A positive change on a named client control can end in a request to
+  // check its postcondition. Mask only the interrogative inside that
+  // suffix. In particular, a standalone “不对” must still cancel the turn.
+  if (intent.length <= 110 &&
+      [intent rangeOfString:@"筛选|类型|任务|列表|搜索|全局|组件|[左右][上下].{0,20}[宽高]|卡片|标题|面板|侧屏|侧栏|页签|分类|工作区|知识库|格式|文件|排序"
+                    options:NSRegularExpressionSearch].location != NSNotFound &&
+      [intent rangeOfString:@"(?:筛|清空|重置|搜索|调[成为到]|[宽高]调|改成|切[换回到]|换到|设[成为]|打开|展开|收起|排序|关闭).{0,35}(?:核对|和对|和对象|检查|看看|看下|确认|验证|状态是不是).{1,35}$"
+                    options:NSRegularExpressionSearch].location != NSNotFound &&
+      [intent rangeOfString:@"建议|能不能|密码|验证码|许可|允许|转账|假如|如果|[他她我你]说|上次说|别人|付款|提交|支付|发送|授权|改口|取消|口误|停一下|先停|等一等|怎么|为什么"
+                    options:NSRegularExpressionSearch].location == NSNotFound) {
+    words = [words stringByReplacingOccurrencesOfString:@"((?:核对|和对|和对象|检查|看看|看下|确认|验证|状态)[^?？不别]{0,24})(?:是不是|(?<![不，,。])对不对(?=[呀啊呢吧。?？!！]*$))"
+        withString:@"$1核验" options:NSRegularExpressionSearch range:NSMakeRange(0,words.length)];
+    // Keep all hard vetoes below, including a cancellation after a check.
+    words = [words stringByReplacingOccurrencesOfString:@"[?？]$" withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,words.length)];
+  }
   // A temporal expression can be the literal content of a speaker note.
   // Only remove this one narration cue. All withdrawals still win.
   if ([words rangeOfString:@"^(?:请你?|麻烦你?|替我|帮我|给我|先|再|接着)*(?:为|往|在|给)?(?:最后一页|末页|这一?页|当前页|本页|第[一二三四五六七八九十两0-9]+页|封面|封底).{0,6}(?:添|补|加|写).{0,8}备注[，,：:]*(?:[\\p{Han}0-9]{2,24}(?:的时候|之后|之前|时)[，,]*)?(?:提醒|记得|别忘|注意|请记住|务必)"

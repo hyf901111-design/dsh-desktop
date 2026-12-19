@@ -1,3 +1,4 @@
+import { reviewPhrase } from './interface-clauses'
 import { taskFacets } from './interface-facets'
 import { pinyin } from 'pinyin-pro'
 import { interfaceFields, type InterfaceSnapshot } from '../../shared/command-interface'
@@ -32,6 +33,9 @@ export function protectedInterfaceRead(raw:string,partial=false):string|undefine
     .replace(/(没(?:有)?|未)打开的/gu,'$1启用的')
     .replace(/(?:有没[有]?|是否)打开/gu,'是否开着')
   const body=inspection.replace(protection,'').replace(/(?:可|请|先|你)?(?:别|不用|不要)(?:给我)?(?:切换|改动?|更改|移动)(?:了|咯|哦|哈|啊|呀|下)?[?？]?$/u,'')
+  // Normalizing "对不对" by itself is not a keep-unchanged clause.
+  // With an explicit edit, both complete directives still have to agree.
+  if(body===inspection && body!==text && checkedAction(raw))return
   if(body!==text && surface.test(body)&&question.test(body)&&!danger.test(body)&&!withdrawnRequest(body))return body
   // An explicit comparison can end with a prohibition to switch the
   // current display. Keep this strictly read-only, even with a truncated
@@ -252,12 +256,20 @@ function sideTabOnly(raw:string) {
   if(m)return '把右侧页签切换到'+m[1]
 }
 
-export const qualifiedInterface=(text:string,partial=false)=>protectedInterfaceRead(text,partial)??sideTabOnly(text)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boardMeasurement(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
+// Treat a request to check the result as part of the client turn.
+// Do not admit an earlier positive prefix when the user withdrew it.
+function checkedAction(text:string){
+  const turn=reviewPhrase(text)
+  if(turn&&!withdrawnRequest(turn.checked))return turn.checked
+}
+export const qualifiedInterface=(text:string,partial=false)=>protectedInterfaceRead(text,partial)??sideTabOnly(text)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boardMeasurement(text)??checkedAction(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
 
 // A single view edit followed by an inspection. Only detach a trailing
 // report from a positive directive. Nothing resembling a second operation,
 // a reversal, or an additional target can become part of the report.
 export function viewDirective(text:string) {
+  const turn=reviewPhrase(text)
+  if(turn&&!withdrawnRequest(turn.checked))return turn.head
   const directive=/回到|去[看查]|去.{1,14}(?:分类|页签|那栏|列表)|(?:只|仅|光|就)(?:想|要|帮我|给我|留|显示|看|保留)|调出|进[入到]|转到|切[到成换]|[换改调]成|[清去抹拿撤][掉除理空了]|重置|恢复|筛出|筛选出|过滤出|搜(?:索|一搜|一下|搜)|查找|显示全部|打开|展开|收起|按.{1,9}排|从[大小新旧]到/u
   const tail=/[，,。]?(?:顺便|然后|接着|并且|同时|并|再|也|之后)?(?:再|也)?(?:帮我|给我)?(?:告诉我|看看|看下|看一下|看一眼|瞅瞅|瞧瞧|(?:报|数|说)一?下|数数|念[一给下出]?|读[一给下出]?|列[出一]|就想看|我想看|想知道|剩(?:下|余)?|筛完(?:还|剩下)?|还剩|现在还剩|还有|共|一共|总共)(?=.{0,24}(?:几[个条项份]|多少|数量|名字|名称|叫啥|叫什么|哪些|第一|前[一两二三四五\d]))/gu
   // ASR may omit a comma, invert verb and object, or split the

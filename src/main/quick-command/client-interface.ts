@@ -249,7 +249,7 @@ export class ClientInterface {
       if(!completed.length||signal.aborted)throw error
       throw Error('只完成部分操作，已停止。'+reply(view,completed))
     }
-    if(slot?.listReceipt&&beforeSearch&&followUp)return listReceipt(view,followUp,beforeSearch)
+    if(slot?.listReceipt&&followUp)return listReceipt(view,followUp,beforeSearch)
     if(followUp && view.groups && steps.some(step=>'field' in step||typeof step.go==='string')){
       const observed=interfaceLabels(followUp)
       const receipt=reply(view,[...completed,...facts.filter(f=>f!=='names'&&f!=='breakdown')])

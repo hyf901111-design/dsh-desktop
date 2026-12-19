@@ -3,7 +3,7 @@
 // all commas, or insert them between words. Keep the *words* of both
 // transcripts available for confirmation, especially for free text.
 const observation =
-  /(?:[，,。；;、]?(?:然后|完了|接着|再|顺便|并且|并)?(?:请你?|帮我|给我|替我)?(?:核对|和对|确认|检查|验证|看看|看一下|看下|告诉我|报一下|念一下|读一下|看(?=.{1,32}(?:状态|条目|结果|总数|情况|多少|几[个条项份])))(?:一下|下)?|[，,。](?=.{0,18}(?:对不对|是不是|对了没|有没有|没错吧|正常吗|没问题吧|对吗)))/gu
+  /(?:[，,。；;、]?(?:然后|完了|接着|再|顺便|并且|并)?(?:请你?|帮我|给我|替我)?(?:核对|和对象(?=是不是|有没有)|和对|确认|检查|验证|看看|看一下|看下|告诉我|报一下|念一下|读一下|看(?=.{1,32}(?:状态|条目|结果|总数|情况|多少|几[个条项份])))(?:一下|下)?|(?<=展开|收起|切换|打开|合上|关掉)(?=状态是不是变了)|[，,。](?=.{0,18}(?:对不对|是不是|对了没|有没有|没错吧|正常吗|没问题吧|对吗)))/gu
 const unsafeReport =
   /别(?!的|名)|不要|不想|不许|不必|不换|不改|不搜|不看|关掉|关上|再把|再将|再点|点开|切成|开一下|重新启动|算了|等一下|等等|口误|停下|如果|假如|要不要|能不能|是否应该|[他她你我]说|改成|改为|修改|切到|切回|切换|换成|重置|清空|清除|去掉|删除|执行|运行一下|停用|禁用|发[到给送]|移动|写入|输入(?!框)|新建|打开(?!了|的|着)|筛[出下]|搜(?:索|搜|一下)(?!框|词|结果)|再搜|设置为|调[成到]|撤销|关闭(?!的|了)|收起(?!了|的)|展开(?!了|的)/u
 const trailing = /[，,。；;、?!？！]+$/u
@@ -49,4 +49,41 @@ export function searchLiteral(raw: string) {
     return
   if (!explicit && /[，,。？！!?；;、]|怎么|总共|不搜/u.test(term)) return
   return term
+}
+
+// Only a *suffix* can be a postcondition. The check is also used by
+// speech admission: replace just the verification idiom. Never truncate
+// another verb or erase a real withdrawal in either half.
+export function reviewPhrase(raw: string) {
+  if (raw.length > 155) return
+  const parts = splitReadback(raw)
+  if (!parts) return
+  const { head, report } = parts
+  const role =
+    /(?:列表|筛选|类型|状态|来源|排序|任务|格式|搜索|组件|全局|分类|文件|知识库|插件|技能|页签|面板|侧栏|边栏|工作区|最近使用|卡片|看板|画布|[左右][上下].{0,22}(?:标题|[宽高]))/u
+  const explicit =
+    /(?:调[到成为]|[宽高]调|筛|搜索|清空|重置|[改设]成|设为|改为|排序|换到|切[换回到]|收起|展开|打开|关闭|换成|只[看留])/u
+  if (
+    !role.test(head) ||
+    !explicit.test(head) ||
+    /假设|比如|如果|假如|要不要|怎么|是否|应该|不|别(?!的)|还是|不要|撤回|会不会|听说|原来|建议|只读|只问|只查|只确认|只想知道|不动|说过|口误|让你|隐私|密码|付[款费]|转账|删除|授权|发送|确认|提交|验证码|先停|算了|取消|[他她你我]说|应该|你觉得|你想/u.test(
+      head,
+    )
+  )
+    return
+  // Only a closed expression of correctness (not “不对” on its own).
+  const normalized = report.replace(/(?<!不)对不对(?=[啊呀呢吧]?[?？。.!！]?$)/u, '正确吗')
+  if (
+    /只读|只问|只查|只想知道|不对|不(?!是|准|正|[?？吧。]|$)|怎[么样]|说|建议|错了|如果|算了|撤回|取消|[别停]一下|验证码|密[钥码]|隐私|发送|转账|付款|授权|提交|删除|支付/u.test(
+      normalized.replace(/是不是/gu, '是'),
+    )
+  )
+    return
+  if (
+    !/状态|条目|名称|标题|尺寸|大小|[宽高]|是不是|选中|打开|展开|收起|正确|对了|没问题|变了|几[个条项份]|总数|数量|多少|情况|筛选|条件|文件|任务|结果|选了|显示|准不准/u.test(
+      normalized,
+    )
+  )
+    return
+  return { head, report, checked: head + '，' + normalized }
 }
