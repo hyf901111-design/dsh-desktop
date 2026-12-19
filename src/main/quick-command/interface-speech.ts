@@ -448,6 +448,9 @@ export function undoTarget(raw:string) {
   if(address)return address.field
   const text=raw.replace(/[\s，,。！!]/gu,'')
   if(text.length>90)return
+  // Preserving other fields constrains undo to a single dimension on one card.
+  const constrained=/^(?:请你?|麻烦你?|帮我|替我|我|把|将|给我|只|先){0,5}(?:刚才|刚刚|上次|上一步)(?:改|修改|调|调整)(?:过|好|完)?的(?:那|这)?(?:一?[个项])?(宽度?|高度?)(?:给我|给)?(?:撤回|撤销|还原|恢复原样)(?:掉|一下)?(?:别的|其[他它](?:的|内容|字段)?)(?:都)?(?:不动|不变|保留|保持不变)(?:哈|吧|呀|哦)?$/u.exec(text)
+  if(constrained)return constrained[1]!.startsWith('宽')?'width':'height'
   const trailing=/^(?:请你?|帮我|把|将|给我|先){0,4}(?:刚才|刚刚|上一次|上回)(?:改|调整|调|修改)(?:过|好|完)?的(?:那|这)?(?:一)?[张个块]?(?:卡片|组件)的?(标题|名称|名字|宽度|高度)(?:给我|给|先)?(?:撤[掉销回]|还原|恢复原样)(?:一下|吧|哈)?$/u.exec(text)
   if(trailing)return trailing[1]==='宽度'?'width':trailing[1]==='高度'?'height':'title'
   const action=/^(?:请你?|麻烦你?|帮我|替我|我想|先|把|给我|就){0,4}(?:撤[回消销掉]|还原|回退)(?:一下)?(?:上(?:一)?[次步轮回]|刚才|刚刚)(?:的|那次|那步|给|对|把){0,3}/u

@@ -9,6 +9,7 @@ it('removes only a spoken client address before a real request and preserves dic
   }
   for (const text of ['奥德赛图鉴的宽度是多少','在奥德赛里查一下任务','奥德赛的文档是哪个','奥德赛我说的是昨天的事','EWorker 把侧栏关掉'])
     expect(withoutAddress(text,true)).toBe(text)
+  expect(withoutAddress('奥德赛，我刚才改的那高度撤回，别的不动',true)).toBe('我刚才改的那高度撤回，别的不动')
   expect(withoutAddress('奥德赛，打开页面',false)).toBe('奥德赛，打开页面')
   const gate=new VoiceIntent()
   for(let i=0;i<8;i++)gate.level(.8)

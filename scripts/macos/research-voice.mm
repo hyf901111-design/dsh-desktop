@@ -91,6 +91,11 @@ static bool KeepRightTabOnly(NSString *intent) {
                    options:NSRegularExpressionSearch].location != NSNotFound;
 }
 
+static bool ConstrainedDimensionUndo(NSString *words) {
+  return words.length<=90 && [words rangeOfString:@"^(?:奥德赛|塞壬|[Ss]iren)?[，,]?(?:请你?|麻烦你?|帮我|替我|我|把|将|给我|只|先){0,5}(?:刚才|刚刚|上次|上一步)(?:改|修改|调|调整)(?:过|好|完)?的(?:那|这)?(?:一?[个项])?(宽度?|高度?)(?:给我|给)?(?:撤回|撤销|还原|恢复原样)(?:掉|一下)?[，,]?(?:别的|其[他它](?:的|内容|字段)?)(?:都)?(?:不动|不变|保留|保持不变)(?:哈|吧|呀|哦)?[。!！]*$"
+      options:NSRegularExpressionSearch].location!=NSNotFound;
+}
+
 static bool CommandCaution(NSString *words) {
   if (!words.length) return false;
   // On-device recognition may put whitespace between a modal and its
@@ -168,6 +173,8 @@ static bool CommandCaution(NSString *words) {
                    options:NSRegularExpressionSearch].location != NSNotFound)) return false;
   if(intent.length<=90&&[intent rangeOfString:@"^(?:请你?|帮我|把|给我|先|再|麻烦你?){0,4}(?:撤[回消销掉]|还原)(?:一下)?(?:刚才|刚刚|上一步|上次)的?[左右][上下](?:角|方|边)?(?:的|那|这|一|张|块|个|卡片|组件){0,6}(?:的)?(?:更名|改名|标题|名称|名字|宽度?|高度?)(?:操作|调整|改动|修改)?(?:(?:然后|再|顺便)?(?:看看|看下|读出|核对|确认)(?:一下|下)?(?:名字|标题|名称|尺寸|宽度?|高度?)(?:回去没|恢复了没|还原了没|是什么|是多少|对不对|正确吗)?)?[呀哈吧啊]?[?？]?$"
       options:NSRegularExpressionSearch].location != NSNotFound)return false;
+  // Only this dimension of the last edit. The command layer checks the undo receipt.
+  if(ConstrainedDimensionUndo(words))return false;
   // A tab with an explicit "stay out of the full app" constraint.
   // The main process must still verify the same two labels and context.
   if (KeepRightTabOnly(intent)) return false;
@@ -324,6 +331,7 @@ static bool ConflictingCommand(NSString *text, NSString *witness) {
   NSCharacterSet *breaks = [NSCharacterSet characterSetWithCharactersInString:@"，, \t\n"];
   NSString *s = [[text componentsSeparatedByCharactersInSet:breaks] componentsJoinedByString:@""];
   NSString *other = [[witness componentsSeparatedByCharactersInSet:breaks] componentsJoinedByString:@""];
+  if ([s hasSuffix:@"别的"] && [other hasPrefix:s] && ConstrainedDimensionUndo(other)) return false;
   // At a pause the live reading may still be a strict prefix of the
   // high-confidence analysis. Preserve the stream only if the latter is
   // a complete scoped tab request, with an identical, truncated qualifier.

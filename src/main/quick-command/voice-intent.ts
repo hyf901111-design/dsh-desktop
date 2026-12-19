@@ -15,7 +15,7 @@ const address = /^(?:(?:你好|嗨|hey)[，, ]*)?(?:随声助手|电脑助手|fr
 // The product name is also ordinary content (a card/file/deck title).
 // Only remove a leading vocative before a request in the active client.
 // Never rewrite the rest of the utterance, or turn it into a desktop call.
-const clientInvocation=/^(?:(?:你好|嗨|hey)[，,、\s]*)?(?:奥德赛|EWork(?:\s*Odyssey)?|Odyssey)(?![a-z])[，,、：:\s]*(?=(?:请你?|先|再|就|麻烦你?|我想|我刚才|你|现在|刚才|直接|帮我|替我|给我|[，, ]){0,6}(?:把|将|看[看下]|看一下|查[查下]|查一下|确认|核对|检查|念|读[出一给下]|报[一出]|告诉我|数一下|统计|比较|对比|撤[销消回]|恢复|还原|调整?|改[成为下]|选[中择]|筛选?|切[换去到回]|展开|收起|显示|隐藏|瞧[瞧下]|取消|停[止下]))/iu
+const clientInvocation=/^(?:(?:你好|嗨|hey)[，,、\s]*)?(?:奥德赛|EWork(?:\s*Odyssey)?|Odyssey)(?![a-z])[，,、：:\s]*(?=(?:请你?|先|再|就|麻烦你?|我想|我刚才|你|现在|刚才|直接|帮我|替我|给我|[，, ]){0,6}(?:(?:我)?(?:刚刚|刚才|上次|上一步)(?:改|调|修改|调整)(?:过|好|完)?的|把|将|看[看下]|看一下|查[查下]|查一下|确认|核对|检查|念|读[出一给下]|报[一出]|告诉我|数一下|统计|比较|对比|撤[销消回]|恢复|还原|调整?|改[成为下]|选[中择]|筛选?|切[换去到回]|展开|收起|显示|隐藏|瞧[瞧下]|取消|停[止下]))/iu
 export function withoutAddress(text:string,preferClient=false){
   const phrase=text.replace(address,'').trim()
   return preferClient?phrase.replace(clientInvocation,'').trim():phrase

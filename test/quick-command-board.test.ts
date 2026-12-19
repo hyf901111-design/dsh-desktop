@@ -213,6 +213,18 @@ it('compares all requested corners, carries a verified edit and scopes undo to t
   expect(board.state.artifacts[1]?.width).toBe(320)
   await expect(run(fresh)).rejects.toThrow()
 })
+it('only undoes the exact dimension referenced by both transcripts while preserving the rest',async()=>{
+  const {board,run}=setup()
+  const revert='我刚才改的那高度撤回，别的不动'
+  const mismatch='把上次调过的宽度还原，其他都保留'
+  await run('把右上卡片高度改成230像素')
+  await expect(run(mismatch)).rejects.toThrow()
+  await expect(run(revert,mismatch)).rejects.toThrow()
+  await expect(run(revert+'，不对，先停')).rejects.toThrow()
+  expect(board.state.artifacts[1]?.height).toBe(230)
+  expect(await run(revert)).toContain('撤销')
+  expect(board.state.artifacts[1]?.height).toBe(240)
+})
 it('forgets a spoken reference after a failed mutation, an intervening edit or a long pause',async()=>{
   const {board,run}=setup()
   const fresh='刚改好的那张卡片叫什么？'
