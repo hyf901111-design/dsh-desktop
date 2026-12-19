@@ -1362,10 +1362,10 @@ it('uses ordering evidence from the same stream for a corroborated coordinate, n
     startPhrase(f,text)
     const first=f.turns[0]!
     await vi.waitFor(()=>expect(first.frames).toHaveLength(1))
-    first.receive({type:'partial',text:'右。'})
-    first.receive({type:'partial',text:'上角。右。'})
     pause(f,text)
     await vi.waitFor(()=>expect(first.finished).toBe(true))
+    first.receive({type:'partial',text:'右。'})
+    first.receive({type:'partial',text:'上角。右。'})
     expect(run).not.toHaveBeenCalled()
     first.receive({type:'final',text:'上角。右。那张卡片的宽度调到315像素就好'})
     await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())

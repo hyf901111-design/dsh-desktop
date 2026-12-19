@@ -136,8 +136,8 @@ export class CommandVoice {
       if (!stream) return
       this.current = stream
       const evidence = this.directions
+      stream.observe = text => evidence.observe(text)
       stream.partial = text => {
-        evidence.observe(text)
         if (text && this.current === stream && this.prefix === this.approvedPrefix && !this.ended && this.active()) {
           const previous = this.liveText || this.prefix
           this.liveText = previous.startsWith(text) ? previous : text

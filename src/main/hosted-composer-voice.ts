@@ -114,6 +114,9 @@ export class HostedCommandStream {
   private resolve!: (text: string | undefined) => void
   readonly result = new Promise<string | undefined>(resolve => { this.resolve = resolve })
   partial?: (text: string) => void
+  // A late partial is evidence for this utterance only. It must never
+  // update a newer utterance's preview or resolve an action.
+  observe?: (text: string) => void
 
   constructor(open: OpenHostedVoice) {
     this.deadline(5000)
@@ -145,7 +148,10 @@ export class HostedCommandStream {
       if (event.type === 'error') this.complete(undefined)
       else if (event.type === 'cancelled' || (event.type === 'state' && !this.sent)) this.cancel()
       else if (event.type === 'final') this.complete(this.sent ? event.text.trim() : '')
-      else if (event.type === 'partial' && !this.sent && this.bytes) this.partial?.(event.text)
+      else if (event.type === 'partial' && this.bytes) {
+        this.observe?.(event.text)
+        if (!this.sent) this.partial?.(event.text)
+      }
     })
     if (this.closed) return connection?.close()
     if (!connection) return this.complete(undefined)
@@ -164,6 +170,7 @@ export class HostedCommandStream {
     if (this.closed) return
     clearTimeout(this.timer)
     this.partial = undefined
+    this.observe = undefined
     this.lifetime.abort()
     this.connection?.close()
     this.resolve(text)
