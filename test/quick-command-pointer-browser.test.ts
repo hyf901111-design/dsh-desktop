@@ -8,7 +8,7 @@ beforeAll(async()=>{
   const pw=await import(process.env.PLAYWRIGHT_MODULE_PATH?pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href:'playwright')
   const result=await build({bundle:true,write:false,format:'iife',loader:{'.css':'text','.svg':'dataurl'},stdin:{
     resolveDir:process.cwd(),contents:`
-    import {pointAtCommand, watchCommandInput,commandNavigating} from './src/preload/command-pointer'
+    import {pointAtCommand, pointAtShortcut, watchCommandInput,commandNavigating} from './src/preload/command-pointer'
     import {commandNumbers} from './src/preload/command-numbers'
     import {runClientControl,prepareSearchNavigation} from './src/preload/command-navigation'
     import {showSidebarSessionSearch} from './src/preload/sidebar-session-search'
@@ -17,6 +17,7 @@ beforeAll(async()=>{
     const ledger=window.ledger={physical:[],virtual:[],opened:[],takeovers:0}
     const input=watchCommandInput(document,()=>ledger.takeovers++)
     const numbers=commandNumbers(document)
+    window.shortcut=target=>pointAtShortcut(document,target)
     const observation=window.observe=()=>({
       ...ledger,focus:document.activeElement?.id,selection:window.getSelection()?.toString(),
       hovering:$('#send').matches(':hover'),pointer:!!$('[data-siren-pointer]'),
@@ -177,5 +178,35 @@ it('confirms the exact same-title result in a real Odyssey search dialog without
     expect(await command('搜索会话“预算草稿”，然后打开第二条')).toBe(true)
     expect(await page.evaluate('observe()')).toMatchObject({opened:['B'],value:'',clicks:'0'})
     expect(await page.locator('dialog[open]').count()).toBe(0)
+  })
+})
+
+it('never blurs a parked editor while opening, refining or dismissing a spoken search',async()=>{
+  await fixture(async(page,command)=>{
+    await page.locator('#manual').focus()
+    await page.evaluate(`window.changes=[];document.addEventListener('focusin',e=>changes.push(e.target.tagName))`)
+    expect(await command({kind:'search',query:'同名'})).toBe(true)
+    expect(await page.locator('dialog:modal').count()).toBe(0)
+    expect(await page.locator('dialog[open]').count()).toBe(1)
+    expect(await command({kind:'search',query:'预算草稿'})).toBe(true)
+    expect(await command({kind:'close-search'})).toBe(true)
+    expect(await page.evaluate('window.changes')).toEqual([])
+    expect(await command({kind:'search'})).toBe(true)
+    await page.keyboard.press('Escape')
+    expect(await page.locator('dialog[open]').count()).toBe(0)
+    expect(await page.evaluate('observe().focus')).toBe('manual')
+    // A physical search still uses the usual modal and places the caret.
+    await page.locator('#search').click()
+    expect(await page.locator('dialog:modal input:focus').count()).toBe(1)
+  })
+})
+it('distinguishes a shortcut hidden in More from a visible app obscured by another surface',async()=>{
+  await fixture(async(page)=>{
+    await page.evaluate(`const home=document.querySelector('#a');home.dataset.sidebarHome=''`)
+    expect(await page.evaluate('shortcut("home")')).toBe(true)
+    await page.evaluate(`const veil=document.createElement('div');veil.style='position:fixed;inset:0;opacity:0;z-index:200';document.body.append(veil)`)
+    expect(await page.evaluate('shortcut("home")')).toBe(false)
+    await page.evaluate(`document.querySelector('#a').hidden=true;document.querySelector('#a').style.display='none'`)
+    expect(await page.evaluate('shortcut("home")')).toBe(true)
   })
 })

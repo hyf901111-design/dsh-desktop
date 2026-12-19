@@ -64,6 +64,47 @@ export function pointAtCommand(node: HTMLElement | null | undefined, activate = 
   return true
 }
 
+// A shortcut may exist only inside the closed More menu. A semantic
+// destination can open it without a click, but a visible, covered shortcut
+// must never be treated as absent.
+export function pointAtShortcut(doc: Document, destination: string) {
+  const selector = destination === 'home' ? '[data-sidebar-home]' : destination === 'messaging' ? '[data-messaging-entry]' :
+    '[data-navigation-rail] [data-navigation-app="' + destination + '"],[data-home-app-shortcuts] button[data-home-app="' + destination + '"]'
+  let visible = false
+  const win = doc.defaultView!
+  for (const node of doc.querySelectorAll<HTMLElement>(selector)) {
+    if (!node.checkVisibility({opacityProperty:true,visibilityProperty:true})) continue
+    const {width,height,left,top,right,bottom} = node.getBoundingClientRect()
+    if (!width || !height || right <= 0 || bottom <= 0 || left >= win.innerWidth || top >= win.innerHeight) continue
+    visible = true
+    if (pointAtCommand(node)) return true
+  }
+  return !visible
+}
+
+// Both show() and showModal() run the browser's focusing steps. For a
+// spoken preview, use the non-modal open state without moving the caret.
+// A physical click can still enter the preview and type normally.
+export function openCommandPreview(dialog: HTMLDialogElement) {
+  const doc = dialog.ownerDocument
+  const win = doc.defaultView!
+  const dismiss = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.key !== 'Escape' || event.isComposing ||
+        !dialog.open || !dialog.isConnected || doc.querySelector('dialog:modal')) return
+    event.preventDefault()
+    const cancel = new win.Event('cancel',{cancelable:true})
+    if (dialog.dispatchEvent(cancel)) dialog.close()
+  }
+  const cleanup = () => {
+    win.removeEventListener('keydown',dismiss)
+    delete dialog.dataset.sirenPreview
+  }
+  dialog.dataset.sirenPreview = ''
+  dialog.open = true
+  win.addEventListener('keydown',dismiss)
+  dialog.addEventListener('close',cleanup,{once:true})
+}
+
 // Track physical input even before the first command. A gesture may have
 // begun before speech or while a remote transcript was still in flight.
 export function watchCommandInput(doc: Document, onTakeOver?: () => void) {

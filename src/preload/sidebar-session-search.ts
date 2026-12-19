@@ -25,7 +25,7 @@ export function sidebarSearchResults(state: ResearchBoardsState, sessions: Recor
   return results.sort((a, b) => b.time - a.time || a.key.localeCompare(b.key))
 }
 export function showSidebarSessionSearch(doc: Document, source: { results(query: string): SidebarSearchResult[]; searchHistory?(query: string): Promise<{ rows: SidebarSearchResult[]; indexing: boolean }>; subscribe(fn: () => void): () => void; open(result: SidebarSearchResult): Promise<void> }) {
-  const ui = boardDialog(doc, '搜索会话')
+  const ui = boardDialog(doc, '搜索会话', commandNavigating(doc))
   ui.dialog.classList.add('srb-session-search')
   ui.dialog.addEventListener('pointerdown', event => {
     const rect = ui.dialog.getBoundingClientRect()

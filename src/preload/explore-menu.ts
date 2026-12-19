@@ -1,3 +1,4 @@
+import {commandNavigating,openCommandPreview} from './command-pointer'
 import styles from './explore-menu.css?raw'
 import {createExploreApps} from './explore-apps'
 import {createExploreTwin, type TwinSource} from './explore-twin'
@@ -329,12 +330,18 @@ export function mountExploreMenu(doc:Document,options:Options){
   }
   function open(){
     if(disposed||opened)return;if(closing){void closing.then(open);return}
-    options.onBeforeOpen?.();opened=true;focusBefore=doc.activeElement instanceof win.HTMLElement?doc.activeElement:null
+    const preview=commandNavigating(doc)
+    options.onBeforeOpen?.();opened=true;focusBefore=!preview&&doc.activeElement instanceof win.HTMLElement?doc.activeElement:null
     // Native dialog.close() restores the focus saved by showModal(), even for
     // our close(false) demo handoff. Own restoration explicitly: refocusing the
     // home composer here can select a new session and cancel the armed guide.
     focusBefore?.blur()
-    feedback.hidden=true;dialog.showModal();doc.body.dataset.exploreOpen='';doc.querySelector('[data-explore-trigger]')?.setAttribute('aria-expanded','true');dialog.dataset.motion='opening';labels();layout();tabItems.find(([,key])=>key===tab)![0].focus({preventScroll:true});win.dispatchEvent(new win.CustomEvent('sherlock:account-state-request'));if(tab==='usage')requestUsage()
+    feedback.hidden=true
+    if(preview)openCommandPreview(dialog)
+    else dialog.showModal()
+    doc.body.dataset.exploreOpen='';doc.querySelector('[data-explore-trigger]')?.setAttribute('aria-expanded','true');dialog.dataset.motion='opening';labels();layout()
+    if(!preview)tabItems.find(([,key])=>key===tab)![0].focus({preventScroll:true})
+    win.dispatchEvent(new win.CustomEvent('sherlock:account-state-request'));if(tab==='usage')requestUsage()
   }
   function close(restoreFocus=true,preserveAction=false):Promise<void>{
     resetDrag()

@@ -91,7 +91,7 @@ import { getFactoryProfile, getFactoryApp, setFactoryCatalogStorage, setFactoryP
 import { mountHomeAppShortcuts } from './home-app-shortcuts'
 import { mountNavigationShortcuts } from './navigation-shortcuts'
 import { prepareSearchNavigation, runClientControl } from './command-navigation'
-import { clearCommandPointer, pointAtCommand, watchCommandInput } from './command-pointer'
+import { clearCommandPointer, pointAtShortcut, watchCommandInput } from './command-pointer'
 import { commandNumbers } from './command-numbers'
 import { onSidebarAppSession } from './sidebar-app-sessions'
 import { defaultNavigationShortcuts, isFactoryAppId, isPanelGame, type HomeApp, type NavigationRegion, type NavigationShortcut } from '../shared/navigation-shortcuts'
@@ -1055,10 +1055,7 @@ function initializeUi(): void {
       if (!prepareSearchNavigation(document, app, task.signal)) return
       if (typeof app === 'string' || app.kind === 'factory') {
         if (document.querySelector('.VOzbGW_overlay,dialog[open]')) return
-        const destination = typeof app === 'string' ? app : app.page
-        const selector = destination === 'home' ? '[data-sidebar-home]' : destination === 'messaging' ? '[data-messaging-entry]' :
-          '[data-navigation-rail] [data-navigation-app="' + destination + '"],[data-home-app-shortcuts] button[data-home-app="' + destination + '"]'
-        for (const node of document.querySelectorAll<HTMLElement>(selector)) if (pointAtCommand(node)) break
+        if (!pointAtShortcut(document, typeof app === 'string' ? app : app.page) || task.signal.aborted) return
       }
       if (typeof app === 'object' && app.kind === 'factory') {
         await openNavigationApp(app.page,task.signal,'side')

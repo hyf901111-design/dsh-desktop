@@ -217,7 +217,7 @@ export async function runClientControl(doc: Document, action: Control, signal: A
       const field = search()!
       const owned = !current || (current === field && commandQueries.get(field) === field.value)
       if (action.query) {
-        if (field !== current && current || !owned && field.value && field.value !== action.query) return false
+        if ((current && field !== current) || (!owned && field.value && field.value !== action.query)) return false
         if (!owned && field.value === action.query) return true
         field.value = action.query
         field.dispatchEvent(new win.Event('input', { bubbles: true }))
