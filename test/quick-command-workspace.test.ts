@@ -1757,6 +1757,37 @@ it('separates completed actions from their units in both quantitative questions 
   expect(ask).not.toHaveBeenCalled()
 })
 
+it('binds an implicit label only between the new axis and two confirmed operands',async()=>{
+  const sample={range:'A1:C3',cells:[['仓库','库存','已寄'],['东',81,2],['西',40,9]]}
+  const words='在最右边加一列现货，用库存减去已记，每行都要有公式。'
+  const tab={sheetId,table:describeTable(sample,words),samples:[sample],lastUsedColumn:3,lastUsedRow:3}
+  const doc={view:{sheets:[tab]}} as unknown as Parameters<typeof planSeries>[0]
+  const ask=vi.fn(async()=>({skip:true}))
+  const result=await planSeries(doc,'列',words,ask,words.replaceAll('，','').replace('已记','已寄'))
+  expect(result.operations[0]).toMatchObject({range:'D1:D3',
+    cells:[['现货'],[{formula:'=B2-C2'}],[{formula:'=B3-C3'}]]})
+  await expect(planSeries(doc,'列',words,ask,words.replace('库存减去已记','已记减去库存'))).rejects.toThrow(/算式/)
+  expect(ask).not.toHaveBeenCalled()
+  await expect(planSeries(doc,'列',words,ask,words.replace('现货','余款'))).rejects.toThrow(/表头/)
+  await expect(planSeries(doc,'列',words,ask,words.replace('用库存','库存'))).rejects.toThrow(/表头/)
+})
+
+it('uses the category relation to corroborate a full spoken chart field including its tone',async()=>{
+  const {tableChart}=await import('../src/main/quick-command/workspace-tables')
+  const sample={range:'A1:D3',cells:[['商场','进场','已售','员工人数'],['北',28,4,5],['西',44,19,3]]}
+  const command='画个条形图比较每个商场的已受件数，图名写采购对照。'
+  const tab={sheetId,table:describeTable(sample,command)!,samples:[sample]}
+  const doc={view:{sheets:[tab]}} as unknown as Parameters<typeof tableChart>[0]
+  const compare=(text:string,chartLocal:string)=>tableChart(doc,
+    {intent:'edit',actions:['addChart'],ranges:[],chartLocal} as unknown as Parameters<typeof tableChart>[1],text)
+  const other=command.replace('已受','一受')
+  expect(compare(command,other)?.operations[0]).toMatchObject({title:'采购对照',kind:'horizontal',series:[2]})
+  expect(()=>compare(command,other.replace('一受','员工人数'))).toThrow(/指标/)
+  expect(()=>compare(command,other.replace('件数','金额'))).toThrow(/指标/)
+  sample.cells[1]![0]='已受'
+  expect(()=>compare(command,other)).toThrow(/指标/)
+})
+
 it('matches a clock time only inside a named period and preserves the spoken minute',async()=>{
   const {agreedFieldText,conflictingQuantities}=await import('../src/main/quick-command/workspace-fields')
   const {protectedCover}=await import('../src/main/quick-command/workspace-fields')

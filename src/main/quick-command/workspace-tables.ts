@@ -118,6 +118,31 @@ function namedMeasures(table:Table,text:string){
     !table.measures.some(other=>other!==m&&other.name.includes(m.name)&&!text.replaceAll(other.name,'').includes(m.name)))
 }
 
+// Recover a named axis from two non-literal readings only if both form
+// exactly the same category/measure relation. The authenticated reading
+// must have the original tones. Never rewrite a title or a category value.
+function chartAxes(table:Table,raw:string,alternate:string,sample:Sample){
+  const category=table.category.name
+  const byRow=table.seriesBy==='rows'
+  const names=byRow?sample.cells[0]!.slice(1):sample.cells.slice(1).map(row=>row[0])
+  const axis=(text:string)=>{
+    const compact=text.replace(/[\s，,。、]/gu,'')
+    const fields=spokenHeaders(table,compact).filter(h=>h.index&&(h.spoken||compact.includes(h.name)))
+    if(fields.length!==1||compact.split(category).length!==2)return
+    const {index,name,spoken}=fields[0]!
+    const token=spoken??name
+    if(!/^\p{Script=Han}{2,15}$/u.test(token)||compact.split(token).length!==2||
+       names.some(cell=>String(value(cell)).trim()===token))return
+    const tail=compact.split(category)[1]!.replace(/^的/u,'')
+    if(!tail.startsWith(token)||!/^(?:人数|金额|数值|数量|次数|总数|件数|数|量)?$/u.test(tail.slice(token.length)))return
+    return {index,name,token,tail:tail.slice(token.length)}
+  }
+  const a=axis(raw),b=axis(alternate)
+  if(!a||!b||a.index!==b.index||a.tail!==b.tail||!raw.includes(a.token)||!alternate.includes(b.token)||
+     pinyin(a.token,{toneType:'num'})!==pinyin(a.name,{toneType:'num'}))return
+  return [raw.replace(a.token,a.name),alternate.replace(b.token,b.name)] as const
+}
+
 // After the scoped planner has authorized only addChart, a fully named
 // relation is enough to construct the operation. Never guess a range from
 // an example, the previous action or the position of the real pointer.
@@ -129,12 +154,15 @@ export function tableChart(doc:WorkDocument,scope:WorkScope,text:string) {
   if(!table||tab.truncated||table.records>120)return
   const {request:raw,label,kind}=chartRequest(text)
   if(!kind)return
-  let request=raw
+  let request=raw,alternate=''
   if(scope.chartLocal){
     const witness=chartRequest(scope.chartLocal)
     if(witness.kind&&witness.kind!==kind)throw Error('两次识别的图表类型不一致，请确认图形')
+    alternate=witness.request
+    const axes=witness.kind===kind&&tab.samples?.[0]&&chartAxes(table,raw,alternate,tab.samples[0])
+    if(axes)[request,alternate]=axes
     for(const {spoken,name} of spokenHeaders(table,raw)){
-      if(spoken&&witness.request.includes(name)&&raw.split(spoken).length===2)
+      if(!axes&&spoken&&witness.request.includes(name)&&raw.split(spoken).length===2)
         request=request.replace(spoken,name)
     }
   }
@@ -144,7 +172,7 @@ export function tableChart(doc:WorkDocument,scope:WorkScope,text:string) {
   if(!label&&(!/(?:和|与|、|跟|对比|对照|这[两2][行列]|作为|做[横纵]轴)/u.test(request)||
      /标题|图名|名字|图叫|命名|不要|空白|留空|颜色|[红蓝绿黄黑白]色|划分|计算|求和|分布|单独|分别|差值|差额|相减|差异率|差距图|取前|按大小|占比|求|标注/u.test(request)))return
   if(/排序|倒序|降序|升序|合计|总计|平均|排名|筛|分组|图例|轴|百分比|配色|数据标签|横向|竖向|转置|按行|按列|重叠|对数|累计|显示|同比|环比|汇总|前几|最后|[a-z]+\d+/iu.test(request))return
-  const completed=scope.chartLocal&&completedMeasure(table,request,chartRequest(scope.chartLocal).request)
+  const completed=scope.chartLocal&&completedMeasure(table,request,alternate)
   if(completed===null)throw Error('没有确认要画的指标，请说出完整表头')
   const measures=completed?[completed]:namedMeasures(table,request)
   if(measures.length!==1||!request.replaceAll(measures[0]!.name,'').includes(table.category.name))return

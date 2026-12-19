@@ -487,6 +487,12 @@ function spokenPair(text:string,other:string|undefined,category:string){
     // A record quantifier belongs to the calculation, not to the
     // literal header even when the pause before it was not transcribed.
     .replace(/(?:逐[行列笔条项个]|每[行列笔项组个家条])都?(?=用公式)/u,'')
+    // A label can follow the new axis directly. The separator before
+    // the first bound operand and the final formula requirement must
+    // both be present. Never infer a label from unbound prose.
+    .replace(/([一1][行列])((?!(?:叫|称为|取名|命名为|较))[\p{Script=Han}A-Za-z]{1,12})(?:拿|用|把|将)(【M\d+】(?:减去|减掉|扣除|加上|乘以|除以)【M\d+】)每一?[行列项笔条组个]都?(?:要有|使用|要用|用)公式$/u,
+      (full,axis,name,expr)=>/然后|其他|别的|只要|不要|不用|不含|删除|替换|再给|分别|另外|只给|单独|只在|并且|以及|显示|按|算|做|用|放|的|和|与|到|叫|名为/u.test(name)?
+        full:axis+'叫'+name+'用公式'+expr)
     // Position of the "use formulas for each record" qualifier does
     // not change either signed operand. Normalize only already-bound
     // field references, with no other words between the two operands.
