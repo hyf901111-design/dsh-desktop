@@ -79,7 +79,10 @@ export interface RecentKnowledgeFile {
   location?: string
 }
 
-export const recentKnowledgeFileLimit = 8
+export const recentKnowledgePageSize = 8
+export const recentKnowledgePageCount = 3
+// The final slot takes the user to the full library.
+export const recentKnowledgeFileLimit = recentKnowledgePageSize * recentKnowledgePageCount - 1
 
 export interface KnowledgeFilter {
   query?: string

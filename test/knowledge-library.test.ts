@@ -319,10 +319,10 @@ it('keeps per-account opens across restarts without changing document revisions 
   expect(await ids()).toEqual([])
 })
 
-it('shows only eight available files, accounts for edits and updates labels in place', async () => {
+it('fills three pages with 23 available files and leaves the final slot for the library', async () => {
   const { open, file } = await fixture()
   const store = open()
-  const rows = await Promise.all(Array.from({ length: 10 }, async (_, i) =>
+  const rows = await Promise.all(Array.from({ length: 25 }, async (_, i) =>
     (await store.collectGenerated(await file(i + '.md'), { sessionId: 's', updatedAt: i + 1 }))!))
   const guide = await store.ensurePresentationGuideSource('资料.pdf', Buffer.from('%PDF-1.4'))
   const ids = async () => (await store.recentFiles()).map(row => row.id)
@@ -340,8 +340,8 @@ it('shows only eight available files, accounts for edits and updates labels in p
   expect((await ids())[0]).toBe(guide.fileId)
   await store.edit({ type: 'remove', id: guide.fileId })
   await rm((await store.file(id)).path)
-  await store.edit({ type: 'remove', id: rows[9]!.id })
-  expect(await ids()).toEqual(rows.slice(1, 9).reverse().map(row => row.id))
+  await store.edit({ type: 'remove', id: rows[24]!.id })
+  expect(await ids()).toEqual(rows.slice(1, 24).reverse().map(row => row.id))
 })
 
 it('persists a bounded and deduplicated recent search history for each account', async () => {

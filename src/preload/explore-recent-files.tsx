@@ -1,6 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { knowledgeFormat, recentKnowledgeFileLimit, type KnowledgeFormat, type RecentKnowledgeFile } from '../shared/knowledge-library'
+import { createPortal } from 'react-dom'
+import {
+  knowledgeFormat, recentKnowledgeFileLimit, recentKnowledgePageCount, recentKnowledgePageSize,
+  type KnowledgeFormat, type RecentKnowledgeFile
+} from '../shared/knowledge-library'
+import { createExplorePager } from './explore-pager'
+import { navigationAppIcon } from './home-apps'
 import arrow from './explore-assets/recent/arrow-up-right.svg?inline'
 
 // One folded page, with a distinct mark even when viewed without colour.
@@ -65,6 +71,83 @@ interface Actions {
   preview(file: FileTarget): void
 }
 
+function RecentPages({ doc, files, en, open, manage }: {
+  doc: Document; files: RecentKnowledgeFile[]; en: boolean; open(id: string): void; manage(): void
+}) {
+  const host = useRef<HTMLDivElement>(null)
+  const pager = useRef<ReturnType<typeof createExplorePager>>()
+  // The pager owns the sliding frames. React owns the cards inside each frame.
+  const [grids] = useState(() => Array.from({ length: recentKnowledgePageCount }, () => {
+    const grid = doc.createElement('div')
+    grid.className = 'odyssey-recent-grid'
+    return grid
+  }))
+  const pages: RecentKnowledgeFile[][] = []
+  for (let i = 0; i < files.length; i += recentKnowledgePageSize) {
+    pages.push(files.slice(i, i + recentKnowledgePageSize))
+  }
+  // Never show a page containing just the library shortcut.
+  const last = pages[pages.length - 1]!
+  if (last.length === recentKnowledgePageSize) pages.push([last.pop()!])
+  const count = pages.length
+
+  useLayoutEffect(() => {
+    const el = host.current!, win = doc.defaultView!
+    const previous = Number(el.dataset.recentPage ?? 1) - 1
+    const control = pager.current = createExplorePager(el, 'recent')
+    const layout = () => {
+      const height = el.clientHeight
+      if (!height) return
+      control.layout(grids.slice(0, count), 1, height + 32)
+      const focused = doc.activeElement
+      if (focused && el.contains(focused) && !focused.closest('[inert]')) {
+        focused.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      }
+    }
+    layout()
+    control.show(previous, false)
+    control.setVisible(true)
+    const resize = new win.ResizeObserver(layout)
+    resize.observe(el)
+    return () => { resize.disconnect(); control.dispose(); pager.current = undefined }
+  }, [doc, grids, count])
+  useLayoutEffect(() => { pager.current?.labels() }, [en])
+
+  function navigate(event: React.KeyboardEvent) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    const card = event.target as HTMLElement
+    const grid = card.parentElement!
+    const index = grids.indexOf(grid as HTMLDivElement)
+    if (index < 0) return
+    const cards = grids.slice(0, count).flatMap(group => [...group.querySelectorAll('button')])
+    const columns = doc.defaultView!.getComputedStyle(grid).gridTemplateColumns.split(' ').length
+    const offsets: Record<string, number> = {
+      ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns,
+      PageUp: -recentKnowledgePageSize, PageDown: recentKnowledgePageSize
+    }
+    const offset = offsets[event.key]
+    const to = event.key === 'Home' ? 0 : event.key === 'End' ? cards.length - 1 :
+      offset === undefined ? undefined : cards.indexOf(card as HTMLButtonElement) + offset
+    if (to === undefined) return
+    event.preventDefault()
+    const target = cards[Math.min(cards.length - 1, Math.max(0, to))]!
+    const targetPage = grids.indexOf(target.parentElement as HTMLDivElement)
+    if (index !== targetPage) pager.current?.show(targetPage)
+    target.focus({ preventScroll: true })
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
+
+  return <div className="odyssey-recent-pages" ref={host} onKeyDown={navigate}>
+    {pages.map((group, i) => createPortal(<>
+      {group.map(file => <FileCard key={file.id} file={file} en={en} open={() => open(file.id)} />)}
+      {i === count - 1 && <button type="button" className="odyssey-recent-manage" onClick={manage}>
+        <i aria-hidden="true" style={{ maskImage: navigationAppIcon('knowledge') }} />
+        <span>{en ? 'Go to library' : '进入知识库'}<img alt="" src={arrow} draggable={false} /></span>
+      </button>}
+    </>, grids[i]!, String(i)))}
+  </div>
+}
+
 function RecentFiles({ doc, en, source, actions }: {
   doc: Document; en: boolean; source?: RecentFileSource; actions: Actions
 }) {
@@ -122,9 +205,7 @@ function RecentFiles({ doc, en, source, actions }: {
       <button type="button" onClick={() => { setFailed(false); setRetry(n => n + 1) }}>{en ? 'Retry' : '重试'}</button>
     </div> : !files?.length ? <div className="odyssey-recent-status" role="status">
       {files ? (en ? 'No recent files' : '暂无最近使用的文件') : (en ? 'Loading…' : '正在加载…')}
-    </div> : <div className="odyssey-recent-grid">
-      {files.map(file => <FileCard key={file.id} file={file} en={en} open={() => void open(file.id)} />)}
-    </div>}
+    </div> : <RecentPages doc={doc} files={files} en={en} open={open} manage={actions.manage} />}
     {unavailable && <div role="status" className="odyssey-recent-notice">{en ? 'File no longer available.' : '此文件已不可用'}</div>}
   </>
 }
