@@ -317,6 +317,12 @@ export class ClientInterface {
           if(view.surface!==before)throw Error(blocked)
         }
         check()
+        // A later layout operation can implicitly reset an earlier one.
+        // Stop at the first divergence and report the observed state.
+        if(steps.length>1&&view.shell)for(const prior of steps){
+          if(prior===step)break
+          if('go' in prior&&typeof prior.go!=='string'&&observed(view,prior.go)!==true)throw Error(blocked)
+        }
         completed.push(...details(step))
       }
     }catch(error){

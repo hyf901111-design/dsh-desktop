@@ -339,6 +339,11 @@ export function interfaceLabels(text:string){
   // Speech models can insert a full stop inside a sidebar control name.
   // Join segments only for a closed command with no free-form fields.
   const joined=head.replace(/[,，。]/gu,'')
+  if(!marker&&/^(?:请你?|先|帮我|给我|把|将){0,4}右[侧边].{0,5}(?:切[到回]|切换到|换到|转到|打开)(?:工作|文件|知识库|对话)/u.test(joined)) {
+    const target=/(工作|文件|知识库|对话)(\p{Script=Han}{2})(?=核对|和对|确认|看|[!！?？]|$)/u.exec(joined)
+    if(target&&sameLabel(target[2]!,'页签'))head=joined.replace(target[0],target[1]+'页签')
+      .replace(/右侧\p{Script=Han}(?=切|换|转|打开)/u,w=>sameLabel(w,'右侧屏')?'右侧屏':w)
+  }
   if(!marker&&/工作区|最近使用|目录视图/u.test(joined)){
     const action=reviewPhrase(joined)?.head??joined
     const setting=/^(?:请你?|帮我|先|再|把|将){0,4}(?:左侧|左边)?(?:的)?(\p{Script=Han}{2})(?:列表)?(?:改为|改成|换到|切换到|切到|切回|换回|按)(?:按)?(?:工作区|目录|最近使用|时间)(?:分组|视图|排序|显示)?[!！]?$/u.exec(action)

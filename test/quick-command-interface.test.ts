@@ -1146,6 +1146,8 @@ it('binds independent shell commands and readbacks to the client, without treati
       const k=target.panel
       const label={left:'左侧栏',right:'右侧屏',bottom:'底部面板'}[k]
       home={...home,shell:{...home.shell,[k]:target.open},facts:{...home.facts,[k]:label+(target.open?'已展开':'已收起')}}
+    } else if(typeof target!=='string'&&target.kind==='order'){
+      home={...home,shell:{...home.shell,recent:target.recent},facts:{...home.facts,order:target.recent?'会话按最近使用显示':'会话按工作区分组'}}
     }
   })
   const ui=new ClientInterface(probe,navigate,()=>true)
@@ -1167,6 +1169,19 @@ it('binds independent shell commands and readbacks to the client, without treati
   navigate.mockImplementationOnce(async()=>{})
   await expect(run('先把左边栏收起来，然后收起右边栏')).rejects.toThrow()
   expect(navigate).toHaveBeenCalledTimes(1)
+  navigate.mockClear()
+  expect(await run('把左侧栏换成分组显示的模式吧。','把左侧蓝换成分组显示的模式吧。')).toContain('工作区分组')
+  expect(await run('先换左侧分组再把底部面板收起哦。')).toMatch(/工作区分组.*底部面板已收起/)
+  expect(navigate.mock.calls.map(([t])=>t)).toEqual([{kind:'order',recent:false},{kind:'panel',panel:'bottom',open:false}])
+  navigate.mockClear()
+  expect(await run('我只想知道左侧是不是分组显示')).toContain('按工作区分组')
+  await expect(run('把左边栏换成分组模式','把左边栏换成最近使用模式')).rejects.toThrow()
+  for(const phrase of ['先换左侧分组再打开转账','把左边会话改成按客户分组显示','先换左侧分组再换左侧最近使用','左侧会话换成分组模式然后关掉右侧屏，取消']){
+    await run(phrase).catch(()=>{})
+    expect(navigate,phrase).not.toHaveBeenCalled()
+  }
+  expect(await run('把左边的会话切回最近使用，再展开底部面板')).toMatch(/最近使用.*底部面板已展开/)
+  expect(navigate.mock.calls.map(([t])=>t)).toEqual([{kind:'order',recent:true},{kind:'panel',panel:'bottom',open:true}])
 })
 
 it('answers from the named category rather than the visible one and never borrows its rows',async()=>{

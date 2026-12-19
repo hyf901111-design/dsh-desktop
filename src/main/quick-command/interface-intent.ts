@@ -43,6 +43,8 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   if((mode==='scheduled'||mode==='integrations')&&rowQuestion(text))return true
   if(asksPosition(text)&&/项目|结果|列表|任务|插件|技能|会话/u.test(text))return true
   if(shellSequence(text)||panelPhrase(text))return true
+  if(/左[边侧]|侧边栏|会话列表/u.test(text)&&/分组|最近使用|目录视图/u.test(text)&&
+     /怎么|是不是|是否|现在|哪[种个]|目前|看|核对|确认|切换|改成|换成|调成|模式/u.test(text))return true
   const simple=clientCommands(raw,true,{list:'projects'})
   if(simple)return allowSimple&&simple.length===1&&typeof simple[0]!.target!=='string'&&['panel','tab','order'].includes(simple[0]!.target.kind)
   const strong=/(?:曾经|刚才|之前|刚刚|刚).{0,7}(?:左[边侧]|右[边侧]|底[部下]).{0,8}(?:恢复|复原|展开|收起)/u.test(text)||anatomy.test(text)||lists.test(text)||scope.test(text)||!!protectedInterfaceRead(text)
@@ -185,6 +187,8 @@ function localPlan(text:string,view:InterfaceSnapshot):InterfacePlan {
     const value=unique([[/最近|时间/u,'recent'],[/工作区|目录/u,'workspace']],target.at(-1)!)
     if(value)navigate({kind:'order',recent:value==='recent'})
   }
+  if(panels&&order.test(controls)&&!steps.length&&/(?:切|换|改|调整|设[为成]|分组显示)/u.test(controls)&&!hiding)
+    throw Error('请明确会话是按最近使用显示，还是按工作区分组')
   if(!steps.length&&panels&&hiding!==opening&&!isSearch&&!clearing)navigate({kind:'panel',panel,open:opening})
   if(steps.length)return {steps,facts:[]}
   if(panels&&opening&&hiding)throw Error('听到了两种不同的面板操作，请明确要展开还是收起')
