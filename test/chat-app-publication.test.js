@@ -27,7 +27,9 @@ it('carries actual prior chat outputs, newest first, for a spoken request withou
   const earlier=[start,human('做工具'),savedComponent,answer('[番茄钟](./钟.html) [说明](notes.md) [网页](https://example.com/a.html)'),end]
   const latest=[start,human('把刚才做的这个工具发布到我的应用里'),answer('请核对预览。')]
   expect(await packet([...earlier,...latest])).toEqual({intent:'publish',sources:[{kind:'file',value:'钟.html'},{kind:'component',value:'timer'}]})
-  expect(modeProfilePrompt(clientModeTurn({id:'chat',events:latest}))).toMatch(/发布.*预览/)
+  const guidance=modeProfilePrompt(clientModeTurn({id:'chat',events:latest}))
+  expect(guidance).toMatch(/发布.*预览/)
+  expect(guidance).toMatch(/localStorage.*storage 事件/)
 })
 it('prefers the file edited in this turn and excludes failed or out-of-workspace files',async()=>{
   const events=[start,human('把报表加上筛选并发布新版本'),

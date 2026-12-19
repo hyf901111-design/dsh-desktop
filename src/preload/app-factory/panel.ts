@@ -50,7 +50,9 @@ function bindPanel(host:HTMLElement,id:FactoryAppId) {
       if(!version?.releaseNumber || version.versionId!==releaseId || !version.html)throw Error('未找到已发布版本。')
       preview=mountAppFactoryPreview(host,version.html,{initial,apply(change) {
         if(!current())return
-        writes=writes.then(()=>projects.updateData(owner,id,'published',change)).catch(report)
+        const write=writes.then(()=>projects.updateData(owner,id,'published',change))
+        writes=write.catch(report)
+        return write
       }},{owner,projectId:id,scope:'published',open:openFactoryBundle},async assetId=>{
         check()
         const asset=await projects.readAsset(owner,id,assetId,releaseId)
