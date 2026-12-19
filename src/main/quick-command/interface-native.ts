@@ -1,3 +1,4 @@
+import { searchLiteral } from './interface-clauses'
 import { analysisCandidate } from './interface-analysis'
 import { boardCandidate, type BoardControls } from './interface-board'
 import { sameSpokenViewCommand } from './interface-choice'
@@ -5,12 +6,12 @@ import { extractQuery, spokenQuery } from './interface-query'
 import { fileFacets, fileGroups, filePositions, positiveFileScope } from './interface-files'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { knowledgeCategories, knowledgeFormats, knowledgeSources, type KnowledgeFilter } from '../../shared/knowledge-library'
+import { knowledgeCategories, knowledgeFormat, knowledgeFormats, knowledgeSources, type KnowledgeFilter } from '../../shared/knowledge-library'
 import type { KnowledgeViewResult } from '../knowledge/view-bridge'
 import { safeInterfaceQuery, type InterfaceSnapshot } from '../../shared/command-interface'
 import type { WorkLease,WorkPort } from './workspace'
 import { sameBinding,type WorkBinding } from './workspace-intent'
-import { undoTarget, clearOnly, protectedInterfaceRead, onlyFormats, undoFileFilter, viewDirective } from './interface-speech'
+import { fileField, undoTarget, clearOnly, protectedInterfaceRead, onlyFormats, undoFileFilter, viewDirective } from './interface-speech'
 
 export type ViewPort=Pick<WorkPort,'current'|'acquire'>
 export type InterfaceCommand={text:string;local?:string;readOnly?:boolean;binding?:WorkBinding}
@@ -29,7 +30,9 @@ const draftAction=/写|追加|加上|补上|填入|起草|改成|改为|改写|�
 export function nativeCandidate(text:string,mode?:string){
   if(mode==='research')return boardCandidate(text)
   if(mode==='messaging')return draft.test(text)&&(draftAction.test(text)||question.test(text))
-  if(mode!=='knowledge'||control.test(text))return false
+  if(mode!=='knowledge')return false
+  if(fileField(text)||/(?:切换|切|改|设)(?:为|到|成)[a-z]{2,12}(?:文件)?格式/iu.test(text))return true
+  if(control.test(text))return false
   if(undoFileFilter(text)||onlyFormats(text)||analysisCandidate(text,mode))return true
   return (documents.test(text)||/剩[多几下]|匹配|只看|有几份|多少份|大到小|小到大|最新的/u.test(text))&&(cmd.test(text)||question.test(text)||filterAction.test(text)||orderBy.test(text)||undoFileFilter(text))
 }
@@ -38,10 +41,34 @@ const filterAction=/(?:限定|限制)(?:到|为|在)|(?:仅|只|光)(?:想|要|�
 const reset=/重置|清[空除掉理]|取消筛选|去掉|显示全部|恢复(?:成|到)?(?:全部|默认)|还原(?:成|到)?(?:全部|默认)/u
 const orderBy=/按(?:照)?(?:文件的?|最后)?(?:大小|体积|文件名|名称|名字|修改时间|更新时间|时间|日期)|从[大小新旧]到[小大旧新]|(?:最新|最近更新|最大的?|最小的?)(?:的)?(?:排|放|在|靠)(?:在|到|最)?前|升序|降序/u
 const words=(raw:string)=>raw.normalize('NFKC').replace(/\s+/gu,'')
+// The only relaxed match is a reversible file-list filter. The cloud
+// final must name a visible format and both transcriptions must specify
+// the same field. An uncertain spelling can corroborate one unique
+// multi-letter ending, never a different known type, search or filename.
+function sameFormatChoice(text:string,local:string){
+  const target=fileField(text),heard=fileField(local)
+  if(!target||!heard||target.field==='来源'||target.field!==heard.field)return false
+  const options=Object.values(knowledgeFormats).filter(label=>/^[a-z]{3,}$/iu.test(label)).map(s=>s.toUpperCase())
+  const word=heard.value.toUpperCase()
+  if(!/^[A-Z]{3,12}$/u.test(word)||fileFacets(word).selected.length||!options.includes(target.value.toUpperCase()))return false
+  // A full-length alternative (e.g. ODF vs PDF) could itself be a
+  // different file type. Only tolerate a letter split into two sounds.
+  const matches=options.filter(label=>word.length===label.length+1&&word.endsWith(label.slice(1)))
+  return matches.length===1&&matches[0]===target.value.toUpperCase()
+}
+
 function filterPlan(raw:string,base:KnowledgeFilter){
   const text=words(raw)
   const protect=!!protectedInterfaceRead(text)
   if(undoFileFilter(text))return 'undo'
+  const choice=fileField(text)
+  if(choice&&!protect){
+    const {selected,sources}=fileFacets(choice.value)
+    if(choice.field==='来源'&&sources.length===1)return {...base,sources}
+    if(selected.length===1&&/^(?:PDF|PPTX?|PowerPoint|DOCX?|Word|Excel|XLSX?|Markdown|图片|视频|音频|表格|演示文稿)$/iu.test(choice.value))
+      return {...base,formats:selected}
+    throw Error('这个文件选项没有匹配到当前的来源或格式')
+  }
   const scoped=clearOnly(text)
   if(scoped&&scoped!=='清空搜索词')throw Error('请说明要清除的文件筛选条件')
   const body=spokenQuery(viewDirective(scoped??onlyFormats(text)??text))
@@ -56,10 +83,14 @@ function filterPlan(raw:string,base:KnowledgeFilter){
     else if(/排序/u.test(body)){delete filter.sort;delete filter.ascending}
     else if(/筛选|条件|过滤|所有文件|全部文件/u.test(body)){
       delete filter.query;delete filter.formats;delete filter.sources;delete filter.savedOnly
+      if(/(?:还原|恢复|回到|重置)(?:到|为|成)?(?:最开始|初始|默认|最初)(?:的)?(?:列表|视图|状态|样子|页面)/u.test(body)){
+        delete filter.sort;delete filter.ascending
+      }
     }else return
     return filter
   }
-  const search=/(?:搜索框(?:里|中)?(?:填入|写入|输入|搜)?|搜(?:索|一下|一搜|搜)?|查找)(?:一下|下|关键[字词](?:为|是)?|名字里有)?[，,:：]*["“「]?([^，,。!?？“”」"]{1,60}?)["”」]?(?:的文件|相关的文件|这个词|吧|就行)?[。.!！]*$/u.exec(body)
+  const literal=/(?:[“‘「'"]|(?:带(?:有|着)?|含有?|包含).+的(?:文件|结果)?[。.!！]*$)/u.test(body)?searchLiteral(body):undefined
+  const search=literal?{index:0,1:literal}:/(?:搜索框(?:里|中)?(?:填入|写入|输入|搜)?|搜(?:索|一下|一搜|搜)?|查找)(?:一下|下|关键[字词](?:为|是)?|名字里有)?[，,:：]*["“「]?([^，,。!?？“”」"]{1,60}?)["”」]?(?:的文件|相关的文件|这个词|吧|就行)?[。.!！]*$/u.exec(body)
   const object=search?body.slice(0,search.index):body
   if(search){
     const query=/这(?:[一二两三四五六七八九1-9]个|俩)字/u.test(body)?extractQuery(body):search[1]
@@ -103,7 +134,19 @@ function fileReply(state:KnowledgeViewResult,text:string,inspecting=false,witnes
   const limit=first?(Number(first)||'〇一二三四五'.indexOf(first.replace('两','二'))):top?1:5
   const names=state.documents.slice(0,limit).map(row=>row.name.replace(/[\p{C}]+/gu,' ').slice(0,62))
   const list=top||first||/读出|读给|念|叫什么|哪些|哪几|名字|名称|文件名(?:是|为|叫)|列出|标题|排在前|有哪些/u.test(text)
-  const questionText=inspecting?text:text.slice(viewDirective(text).length)
+  const questionText=inspecting?text:(fileField(text)?.report??text.slice(viewDirective(text).length))
+  if(questionText&&/(?:什么|啥|哪[种类些])(?:文件)?(?:类型|格式)|(?:类型|格式).{0,5}(?:是什么|是啥|分别|列出)/u.test(questionText)&&
+      /前|头|第[一1]|最[大小新旧]/u.test(questionText)){
+    const header=sections.filter(Boolean).join('，')+'。共 '+state.count+' 个文件'
+    if(!state.count)return header
+    const ascending=f.ascending??sort==='name'
+    const maximum=/最大|最新/u.test(questionText)
+    const minimum=/最小|最旧/u.test(questionText)
+    if(/最大|最小/u.test(questionText)&&sort!=='size'||/最新|最旧/u.test(questionText)&&sort!=='updatedAt'||maximum&&ascending||minimum&&!ascending)
+      return header+'。当前排序无法从首屏确认这些文件的类型'
+    const entries=names.map((name,i)=>name+'（'+knowledgeFormats[knowledgeFormat(state.documents[i]!.name)]+'）')
+    return header+(entries.length?'，前 '+entries.length+' 个为'+entries.join('、'):'，没有可读的文件名')
+  }
   const subset=questionText&&fileGroups(state,questionText,list?limit:0,witness)
   if(subset)return sections.filter(Boolean).join('，')+'。当前列表共 '+state.count+' 个文件。'+subset
   const selected=questionText&&filePositions(questionText,state.documents,state.count)
@@ -136,7 +179,7 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
     if(!question.test(text)&&!protectedInterfaceRead(text)&&!analysisCandidate(text,'knowledge'))throw Error('请明确要查阅或调整的文件条件')
     return fileReply(before,text,true,local)
   }
-  if(command.readOnly||local&&!paired&&!isDeepStrictEqual(plan,filterPlan(local,before.filter)))throw Error(conflict)
+  if(command.readOnly||local&&!paired&&!sameFormatChoice(text,local)&&!isDeepStrictEqual(plan,filterPlan(local,before.filter)))throw Error(conflict)
   if(plan==='undo'){
     const previous=history.last
     const field=undoTarget(text)
@@ -214,7 +257,7 @@ export async function runNativeView(port:ViewPort,command:InterfaceCommand,view:
   const paired=binding.mode==='knowledge'&&local&&sameSpokenViewCommand(text,local,'library')
   for (const words of [text,local]) {
     if (!words) continue
-    const checked=binding.mode==='research'&&undoTarget(words)?'':protectedInterfaceRead(words)??(binding.mode==='knowledge'?onlyFormats(words)??words:words)
+    const checked=binding.mode==='research'&&undoTarget(words)?'':protectedInterfaceRead(words)??(binding.mode==='knowledge'?fileField(words)?.checked??onlyFormats(words)??words:words)
     if (concern.test(checked)||(!nativeCandidate(words,binding.mode)&&!(paired&&words===local)))
       throw Error('没有确认当前页面的操作')
   }

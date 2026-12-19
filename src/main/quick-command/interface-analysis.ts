@@ -8,7 +8,7 @@ import { asksPosition } from './interface-rows'
 // preview. Arithmetic must never use the length of the preview.
 export type Bucket = { label: string; count: number; names?: string[] }
 type Population = { label: string; count: number }
-const share = /占比|比重|占(?:到|了|到?总数的?)?(?:几成|多少|百分之|多大比例)|比例|百分比|占的份额/u
+const share = /占比|比重|占(?:到|了|到?总数的?|(?:全部|全体|当前(?:结果|列表)|所有)(?:文件|的)?)?(?:几成|多少|百分之|多大比例)|比例|百分比|占的份额/u
 const compare =
   /相差|差距|差多少|差几[条份个项]|多出|少了几|多几[条份个项]|比.{1,12}(?:多|少)|[更最较]多|[更最较]少|[最更较][大小]|哪.{0,7}(?:多|少|占优)|各占|多一些|少一些|一样多|一样少|最多|最少/u
 const histogram = /分布|分别统计|分组统计|各自的数量|各占|按.{1,8}统计|各有几[个条项份]|各有多少/u

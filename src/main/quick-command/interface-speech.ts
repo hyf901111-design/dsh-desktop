@@ -1,4 +1,4 @@
-import { reviewPhrase } from './interface-clauses'
+import { reviewPhrase, splitReadback } from './interface-clauses'
 import { taskFacets } from './interface-facets'
 import { pinyin } from 'pinyin-pro'
 import { interfaceFields, type InterfaceSnapshot } from '../../shared/command-interface'
@@ -263,11 +263,34 @@ function sideTabOnly(raw:string) {
 
 // Treat a request to check the result as part of the client turn.
 // Do not admit an earlier positive prefix when the user withdrew it.
+// A source labelled "手动上传" is a filter, not an upload operation.
+// Accept only a complete, bounded selection of a known list field.
+// In particular the spoken qualifiers and any following write are never
+// passed through as option values or discarded after the first verb.
+export function fileField(raw:string){
+  if(raw.length>132)return
+  const text=raw.normalize('NFKC').replace(/\s+/gu,'')
+  const turn=splitReadback(text)
+  const head=(turn?.head??text).replace(/[，,。!！]/gu,'')
+  const action=/^(?:请你?|麻烦你?|把|将|再|先|然后|帮我|给我|在知识库里|当前|的){0,6}(?:把|将)?(切换?|改|调|调整|设置?)?(?:文件|文档)?(\p{Script=Han}{2})(切换?|改|调|调整|设置?)?(\p{Script=Han})([a-z]{2,12}|手动上传|会话生成|对话生成|图片|音频|视频|表格|文档|演示文稿)(?:格式|类型|的文件|的)?(?:就好|就行|吧|哈)?$/iu.exec(head)
+  if(!action||Boolean(action[1])===Boolean(action[3]))return
+  if(!/[到成]/u.test(action[4]!)&&!sameLabel(action[4]!,'为'))return
+  const field=['来源','格式','类型'].find(label=>sameLabel(label,action[2]!))
+  if(!field)return
+  const value=action[5]!
+  const source=/^(手动上传|会话生成|对话生成)$/u.test(value)
+  if(source!==(field==='来源'))return
+  const directive='切换文件'+field+'为'+value+(source?'的文件':'')
+  const review=turn&&reviewPhrase(directive+'，'+turn.report)
+  if(turn&&!review||withdrawnRequest(review?.checked??directive))return
+  return {field,value,head:turn?.head??text,report:turn?.report,checked:review?.checked??directive}
+}
+
 function checkedAction(text:string){
   const turn=reviewPhrase(text)
   if(turn&&!withdrawnRequest(turn.checked))return turn.checked
 }
-export const qualifiedInterface=(text:string,partial=false)=>protectedInterfaceRead(text,partial)??sideTabOnly(text)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boardMeasurement(text)??checkedAction(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
+export const qualifiedInterface=(text:string,partial=false)=>protectedInterfaceRead(text,partial)??sideTabOnly(text)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boardMeasurement(text)??fileField(text)?.checked??checkedAction(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
 
 // A single view edit followed by an inspection. Only detach a trailing
 // report from a positive directive. Nothing resembling a second operation,

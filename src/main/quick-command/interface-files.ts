@@ -115,8 +115,17 @@ export function fileGroups(view:KnowledgeViewResult,text:string,limit:number,wit
     }
   }
   if(analysis){
-    const total=sizeComparison?totals.reduce((sum,item)=>sum+item.bytes,0):view.count
-    const summary=compareBuckets(text,buckets,{label:sizeComparison?'当前结果占用空间':'当前结果',count:total},
+    // “上传的文件中 PDF 占比” is relative to uploads. A conjunction
+    // (“上传的 PDF 占全部多少”) still uses all current results.
+    const within=/(?:^|[，,])(?:在|从)?([^，,。？?]{2,32}?)(?:当中|里面|里|中)(?=.{1,42}(?:占|比例|百分))/u.exec(text)?.[1]
+    const scope=within&&!/(?:全部|列表|当前结果|所有)(?:的)?(?:比|百分|数量|总数)/u.test(text)?fileFacets(within):undefined
+    const source=scope?.sources.length===1&&sources.length===1&&selected.length?scope.sources[0]:undefined
+    const format=scope?.selected.length===1&&selected.length===1&&sources.length?scope.selected[0]:undefined
+    const inside=!!source!==!!format
+    const base=inside?totals.filter(row=>(!scope?.saved||row.saved)&&(!source||row.source===source)&&(!format||row.format===format)):totals
+    const label=inside?(source?knowledgeSources[source]:knowledgeFormats[format!]):'当前结果'
+    const total=base.reduce((sum,item)=>sum+(sizeComparison?item.bytes:item.count),0)
+    const summary=compareBuckets(text,buckets,{label:label+(sizeComparison?'占用空间':''),count:total},
       sizeComparison?fileSize:n=>n+' 份')
     if(summary)details.push(summary)
   }
