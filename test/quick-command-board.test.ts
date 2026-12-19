@@ -21,6 +21,18 @@ function setup(){
   const run=(text:string,local=text,readOnly=false)=>client.run({text,local,readOnly,binding},new AbortController().signal,vi.fn())
   return {board,run,svc,model,navigate}
 }
+it('resolves a full demonstrative as the current selection before looking up partial card names',async()=>{
+  const {board,run}=setup()
+  await run('把刚才选中的那张卡片标题改成“巡检记录”哈','把刚才选中的那张卡片标题改成巡检记录哈')
+  expect(board.state.artifacts[1]).toMatchObject({title:'巡检记录',excerpt:'原始内容b'})
+  await run('现在选中的这个卡片标题，改成明日移交哈','现在选中的这个卡片标题改成明日移交哈。')
+  expect(board.state.artifacts[1]).toMatchObject({title:'明日移交',excerpt:'原始内容b'})
+  await expect(run('把刚才选中的那张门店客流卡片标题改成情况汇总')).rejects.toThrow()
+  board.state.selection.selectedNodeIds=['a','b']
+  await expect(run('把我选中的那张卡片宽度改成350像素')).rejects.toThrow()
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
+})
+
 it('reads and edits the current board through the active capability catalog, using visual order instead of storage order',async()=>{
   const {board,run,navigate,model}=setup()
   const ask='研究看板上总共有多少张卡片，按顺序念一下标题'

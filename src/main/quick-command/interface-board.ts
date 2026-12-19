@@ -82,8 +82,6 @@ function reference(s:string) {
     .replace(/(?:[的那这张个块]|[那这]一|组件|卡片|卡块|上面|(?<![左右最])上)+$/u,'')
 }
 function candidates(view:Board,raw:string,write:boolean):{matches:Card[];selection?:string[]}{
-  const pointed=write&&pointedCard(view,raw)
-  if(pointed)return pointed
   const selectedAddress=/^(?:结合|就|针对|对|以)?((?:当前|现在|我|已|被|刚才|手动){0,4}(?:选中|圈选|选)的)(?:这个|那个|这张|那张)?(?:为准)?(?:把|将)?$/u.exec(raw)
   const target=reference(selectedAddress?.[1]??raw)
   const {nodes}=view
@@ -99,6 +97,10 @@ function candidates(view:Board,raw:string,write:boolean):{matches:Card[];selecti
     if(!ids.size)throw Error('看板上没有选中的卡片')
     return {matches:nodes.filter(n=>ids.has(n.id)),selection:[...ids]}
   }
+  // "选中的那张" is a reference to the selection, not a fragment of
+  // a title. Only look for a named card after consuming a bare reference.
+  const pointed=write&&pointedCard(view,raw)
+  if(pointed)return pointed
   if(p&&target===reference(p[0])){
     const index=spokenOrdinal(p[2]!)
     const n=index&&nodes[p[1]==='第'?index-1:nodes.length-index]
@@ -373,7 +375,7 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
     return plan(view,rename[1]!.slice(0,2)+'卡片标题改为'+rename[3],voice)
   }
   const implicit=implicitTitle(text)
-  const match=implicit?[text,implicit.name,'标题',implicit.value]:/^(.{2,102}?)(主?标题|名字|名称|宽度?|高度?)\s*(?:给我|帮我)?\s*(?:精[准确]地?|准确地?|直接|刚好)?\s*(?:更改|修改|改|替换|换|调|调整|变|设置|设)(?:成|为|到)\s*[，,:：]?\s*(.+)$/u.exec(text)
+  const match=implicit?[text,implicit.name,'标题',implicit.value]:/^(.{2,102}?)(主?标题|名字|名称|宽度?|高度?)\s*[，,]?\s*(?:给我|帮我)?\s*(?:精[准确]地?|准确地?|直接|刚好)?\s*(?:更改|修改|改|替换|换|调|调整|变|设置|设)(?:成|为|到)\s*[，,:：]?\s*(.+)$/u.exec(text)
   if(!match)throw Error(cannot)
   const address=match[1]!.replace(/[\s，,]/gu,'')
   const {matches,selection}=implicit?
