@@ -282,7 +282,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
         try{contents.send('quick-command:interface',id,request)}
         catch{abort()}
       })
-    },(target,signal)=>execution.control(target,signal),execution.clientFocused,planNavigation)
+    },(target,signal)=>execution.control(target,signal),execution.clientFocused,planNavigation,work)
     const controller = new CommandController(voice, execution, state => {
       if (state.partial && !speaking && !state.running && !execution.clientFocused()) driver.warm()
       speaking = !!state.partial

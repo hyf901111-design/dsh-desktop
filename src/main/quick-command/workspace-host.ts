@@ -16,9 +16,11 @@ export function createWorkHost({capabilities:client,model,undoPresentation}:Depe
   return {model,current,async acquire(binding,text,id,signal){
     const conversation=client.currentVisibleContext()
     const {mode,ownerAccountId:owner,sessionId,generation}=binding
+    const view=mode==='messaging'?['messaging.draft.inspect','messaging.draft.write']:
+      mode==='knowledge'?['knowledge.inspect','knowledge.filter','knowledge.filter.undo']:undefined
     const check=()=>{
       signal.throwIfAborted()
-      if(!conversation||!workMode(mode)||!sameBinding(binding,current())||
+      if(!conversation||!view&&!workMode(mode)||!sameBinding(binding,current())||
         !sameBinding(conversation,client.currentVisibleContext()))throw Error('当前工作区已切换')
     }
     check()
@@ -29,7 +31,7 @@ export function createWorkHost({capabilities:client,model,undoPresentation}:Depe
       const result=await client.request({...source,method:'catalog'},signal)
       check()
       const ns=mode==='notes'?'notes.blocks':mode
-      const allowed=new Set([ns+(mode==='notes'?'.read':'.inspect'),ns+'.apply',ns+'.undo'])
+      const allowed=new Set(view??[ns+(mode==='notes'?'.read':'.inspect'),ns+'.apply',ns+'.undo'])
       const capabilities=new Map<string,string>()
       for(const entry of result.capabilities)if(entry.available&&allowed.has(entry.id)){
         const guide=entry.id===ns+'.apply'&&workMode(mode)?operationGuide(mode,entry.parameters):''
@@ -39,7 +41,7 @@ export function createWorkHost({capabilities:client,model,undoPresentation}:Depe
       // revision checks, native handlers and receipts with the work pane.
       return {capabilities,close,async invoke(capability,args){
         check()
-        if(capability==='presentation.undo'&&capabilities.has('presentation.apply')&&Number.isSafeInteger(args.revision))
+        if(mode==='presentation'&&capability==='presentation.undo'&&capabilities.has('presentation.apply')&&Number.isSafeInteger(args.revision))
           return undoPresentation(sessionId,generation,owner,Number(args.revision))
         if(!capabilities.has(capability))throw Error('文档已锁定或操作不可用')
         const receipt=await client.request({...source,method:'execute',call:{capability,arguments:args,requestId:randomUUID()}},signal)

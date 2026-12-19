@@ -562,7 +562,7 @@ it('makes a command clip available once after sign-in, never to a renderer or a 
   }
 })
 
-function commandCapture(options: { failSpare?: boolean; plan?: PlanNavigation; workspace?:import('../src/main/quick-command/workspace').WorkspaceControl } = {}) {
+function commandCapture(options: { ui?:Pick<import('../src/main/quick-command/client-interface').ClientInterface,'run'>; failSpare?: boolean; plan?: PlanNavigation; workspace?:import('../src/main/quick-command/workspace').WorkspaceControl } = {}) {
   let available = true
   const turns: Array<{signal:AbortSignal,receive:(event:HostedVoiceEvent)=>void,frames:Buffer[],finished:boolean}> = []
   const open=vi.fn(async (signal:AbortSignal,receive:(event:HostedVoiceEvent)=>void)=>{
@@ -576,7 +576,7 @@ function commandCapture(options: { failSpare?: boolean; plan?: PlanNavigation; w
   })
   const f=setup('darwin',{cloudAvailable:()=>available,openComposerCloud:open})
   const run=vi.fn(async (text:string)=>text), draw=vi.fn()
-  const panel=new CommandController(f.controller,{run,dispose:vi.fn(),clientFocused:()=>true},draw,undefined,undefined,options.plan,options.workspace)
+  const panel=new CommandController(f.controller,{run,dispose:vi.fn(),clientFocused:()=>true},draw,undefined,undefined,options.plan,options.workspace,options.ui)
   cleanup.push(()=>panel.dispose())
   panel.microphone()
   const speak=(text:string,level=.32)=>{
@@ -1286,4 +1286,38 @@ it('refreshes at speech onset if the preconnected stream has too little silence 
     f.turns[1]!.receive({type:'final',text:'打开笔记'})
     await vi.waitFor(()=>expect(f.run).toHaveBeenCalledOnce())
   }finally{clock.mockRestore()}
+})
+
+it('buffers a partial view qualification on device until it is complete, including a retraction and a missing syllable',async()=>{
+  for(const [mode,stem,interim,tail] of [
+    ['knowledge','列表只显示PDF和Word','别格式暂时别','别的格式暂时别出来'],
+    ['integrations','把搜索词清掉','别换分','别换分类'],
+  ] as const)for(const withdrawn of [true,false]){
+    const binding={mode,sessionId:'list',ownerAccountId:'qa',generation:'fixture'}
+    const run=vi.fn(async()=> 'view changed')
+    const editor=vi.fn(async()=> 'document changed')
+    const f=commandCapture({workspace:{current:()=>binding,run:editor},ui:{run}})
+    try{
+      startPhrase(f,stem)
+      const first=f.turns[0]!
+      await vi.waitFor(()=>expect(first.frames).toHaveLength(1))
+      f.emit({type:'partial',text:stem+'，'+interim})
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,3)})
+      expect(first.signal.aborted).toBe(false)
+      expect(first.frames).toHaveLength(1)
+      const text=stem+'，'+(withdrawn?'别操作，算了':tail)
+      f.emit({type:'partial',text})
+      pause(f,text)
+      if(withdrawn)await vi.waitFor(()=>expect(first.signal.aborted).toBe(true))
+      else{
+        await vi.waitFor(()=>expect(first.finished).toBe(true))
+        expect(run).not.toHaveBeenCalled()
+        first.receive({type:'final',text})
+        await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+      }
+      expect(run).toHaveBeenCalledTimes(withdrawn?0:1)
+      expect(editor).not.toHaveBeenCalled()
+      expect(f.run).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  }
 })

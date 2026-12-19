@@ -1,3 +1,7 @@
+import { ClientCapabilityService } from '../src/main/state/client-capability-service'
+import { knowledgeCapabilityHandlers } from '../src/main/knowledge/capabilities'
+import { KnowledgeViewBridge } from '../src/main/knowledge/view-bridge'
+import { createWorkHost } from '../src/main/quick-command/workspace-host'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { beforeAll, afterAll, expect, it, vi } from 'vitest'
@@ -11,7 +15,7 @@ let browser:any
 let code:string
 beforeAll(async()=>{
   const pw=await import(process.env.PLAYWRIGHT_MODULE_PATH?pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href:'playwright')
-  code=(await build({write:false,bundle:true,format:'iife',loader:{'.svg':'dataurl','.css':'text','.png':'dataurl'},entryPoints:['test/fixtures/siren-interface-browser.ts']})).outputFiles[0]!.text
+  code=(await build({write:false,bundle:true,format:'iife',define:{'process.env.NODE_ENV':'"production"'},loader:{'.svg':'dataurl','.css':'text','.png':'dataurl'},entryPoints:['test/fixtures/siren-interface-browser.ts']})).outputFiles[0]!.text
   browser=await pw.chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH})
 },30000)
 afterAll(async()=>browser?.close())
@@ -167,4 +171,170 @@ it('does not infer modifications from hypothetical, conflicting or qualified ins
   for(const text of ['保留状态，清空状态','切换到技能页算了','同事说别改界面，执行所有任务','已暂停有几条，别改界面，先别操作','把任务删掉后还剩几条']){
     expect(()=>interfacePlan(text,snapshot())).toThrow()
   }
+})
+
+it('counts across the real knowledge workspace pages, verifies combined filters, and rejects stale leases',async()=>{
+  const {page,probe,state,navigate}=await fixture('knowledge')
+  const bridge=new KnowledgeViewBridge(message=>{
+    void page.evaluate((message:any)=> (window as any).knowledgeAction(message),message).then((result:any)=>result&&bridge.reply(result))
+  })
+  const client=new ClientCapabilityService({
+    owner:()=> 'local',canRead:()=>true,canWrite:()=>true,scheduled:()=>false,
+    canvasAvailable:()=>false,canvas:vi.fn(),window:vi.fn(),send:vi.fn(),
+    knowledge:current=>knowledgeCapabilityHandlers({} as any,{} as any,{} as any,bridge,current)
+  })
+  try{
+    await page.locator('.knowledge-file-title').first().waitFor({timeout:3500})
+    expect((await probe({},new AbortController().signal)).fields).toMatchObject({library:['files','memory'],search:[]})
+    client.bind({sessionId:'library-session',mode:'knowledge',active:true})
+    const model=vi.fn()
+    const port=createWorkHost({capabilities:client,model,undoPresentation:vi.fn()})
+    const binding=port.current()
+    const ui=new ClientInterface(probe,navigate,()=>true,model,port)
+    const run=(text:string,local=text)=>ui.run({text,local,binding},new AbortController().signal,vi.fn())
+    expect(await run('现在这些文件有多少份？')).toContain('共 72 个文件')
+    expect(await run('只显示Excel和PPT，别的格式先不要显示')).toMatch(/PPT、Excel.*48 个文件/)
+    expect(await run('撤销上次的文件筛选')).toContain('72 个文件')
+    await expect(run('只显示PPT，其他格式不要显示，算了')).rejects.toThrow()
+    expect(await run('只看PDF和PPT，按大小从大到小排序')).toMatch(/PDF、PPT.*大小降序.*48 个文件/)
+    expect(await run('读出当前列表前几个文件的名字')).toContain('远航71.pptx、远航70.pdf')
+    const first=await run('告诉我排在第一的文件名和数量')
+    expect(first).toContain('第一项为远航71.pptx')
+    expect(first).not.toContain('远航70.pdf')
+    await expect(run('只看PDF','只看Excel')).rejects.toThrow()
+    expect(await run('只看手动上传的文件')).toMatch(/PDF、PPT.*手动上传.*24 个文件/)
+    expect(await run('还原上一步筛选')).toContain('48 个文件')
+    expect(await run('搜索清单')).toContain('0 个文件')
+    expect(await run('清除文件搜索词，其他条件保留，然后报一下数量')).toMatch(/PDF、PPT.*大小降序.*48 个文件/)
+    expect(await run('搜一下远航')).toContain('有搜索词')
+    expect(await run('把搜索框清掉，其他条件别动')).toMatch(/PDF、PPT.*大小降序.*48 个文件/)
+    client.bind({sessionId:'another-library',mode:'knowledge',active:true})
+    await expect(run('改为只看Excel文件')).rejects.toThrow(/会话/)
+    expect(await state()).toMatchObject({hovered:true,focus:'draft',text:'保留原稿',violations:[]})
+    expect(model).not.toHaveBeenCalled()
+  }finally{client.dispose();await page.close()}
+},16000)
+
+it('keeps post-action reports separate from edits and scopes a clear to the named control',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    const byStatus=await run('在运行的全局任务和暂停的全局任务各叫什么名字？请别切换页面')
+    expect(byStatus).toMatch(/已开启全局任务 2 项.*已暂停全局任务 1 项/)
+    expect(await run('只留暂停的组件任务，顺便读出它们的名字')).toMatch(/东区晨报、夜间潮汐/)
+    expect(await run('搜一下东区，把关键词填上这两个字就行')).toContain('1 条任务')
+    expect(await run('读给我听结果的名称，别动什么')).toContain('东区晨报')
+    expect(await run('把搜索那两个字清掉，继续看原来的任务类型')).toContain('2 条任务')
+    expect((await get({})).facts.filters).toContain('已暂停、组件任务')
+    expect(await run('清空所有筛选条件，接着念一下总共有多少条')).toContain('6 条任务')
+    for(const text of ['搜索那张单据这俩字','只看暂停的任务，告诉我数量，算了','清空关键词，别改分类，再把所有任务执行一遍']){
+      await expect(run(text)).rejects.toThrow()
+    }
+    expect(await state()).toMatchObject({text:'保留原稿',hovered:true,focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
+it('reads both sides of a facet and uses dictated character counts only as a bounded check',async()=>{
+  const {page,run,state}=await fixture('integrations')
+  try{
+    expect(await run('切到插件的技能分类，再报一下总共有多少项')).toContain('4 项')
+    expect(await run('搜索框里填排版这两个字','搜索框里填排版这俩字')).toContain('2 项')
+    expect(await run('结果里开着的和关着的名称分别是什么')).toMatch(/已启用 1 项.*手册排版.*未启用 1 项.*图文排版/)
+    expect(await run('清掉关键词，不要切换分类')).toMatch(/4 项.*技能/)
+    await expect(run('清掉关键词，不要切换分类，等一下')).rejects.toThrow()
+    expect(await state()).toMatchObject({text:'保留原稿',hovered:true,focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
+it('uses the active view as the vocabulary for unfamiliar option labels and validates the result locally',async()=>{
+  const {page,probe,navigate,state}=await fixture()
+  const model=vi.fn().mockResolvedValue('{"id":"status.completed","quote":"收工"}')
+  const ui=new ClientInterface(probe,navigate,()=>true,model)
+  const run=(text:string,local=text)=>ui.run({text,local},new AbortController().signal,vi.fn())
+  try{
+    const text='定时任务里只留收工的那批，顺便念一下名字'
+    expect(await run(text)).toMatch(/已完成.*1 条任务.*展厅清点/)
+    expect(model).toHaveBeenCalledOnce()
+    expect(model.mock.calls[0]![0]).toMatch(/status.completed/)
+    expect(model.mock.calls[0]![0]).not.toMatch(/西区|晨报|展厅|清点|status.all|脚本|command:|search|category/)
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({filter:'completed',text:'保留原稿',hovered:true,focus:'draft',violations:[]})
+    for(const [a,b] of [[text,'只留跟进中的任务'],[text,'只看开启的任务'],['只看还没完成的任务'],['只看已完成的或暂停的'],[text+'，我说错了算了']]){
+      await expect(run(a!,b)).rejects.toThrow()
+    }
+    expect(model).toHaveBeenCalledOnce()
+    expect(await state()).toMatchObject({filter:'completed',violations:[]})
+  }finally{await page.close()}
+})
+
+it('never grants the model search, navigation, missing choices, compound writes, or a stale view',async()=>{
+  const probe=vi.fn(async(_request:InterfaceRequest)=>snapshot())
+  const navigate=vi.fn()
+  const model=vi.fn()
+  const ui=new ClientInterface(probe,navigate,()=>true,model)
+  const text='只看挂起的任务'
+  const run=(readOnly=false)=>ui.run({text,local:text,readOnly},new AbortController().signal,vi.fn())
+  await expect(run(true)).rejects.toThrow()
+  expect(model).not.toHaveBeenCalled()
+  for(const output of [
+    'null','{}','[]','{"id":"search","quote":"挂起"}','{"id":"type.component","quote":"挂起"}',
+    '{"id":"status.paused","quote":"挂起来的"}','{"id":"status.all","quote":"挂起"}',
+    '{"id":"status.paused","quote":"挂起","go":"plugin"}','{"id":"status.paused","quote":"任务"}',
+  ]){
+    model.mockResolvedValueOnce(output)
+    await expect(run()).rejects.toThrow(/唯一/)
+  }
+  expect(navigate).not.toHaveBeenCalled()
+  expect(probe.mock.calls.every(([r])=>!r.change)).toBe(true)
+  const {page,probe:live,state}=await fixture()
+  try{
+    const controller=new ClientInterface(live,navigate,()=>true,async()=>{
+      await page.evaluate(()=>(window as any).land('plugin'))
+      return '{"id":"status.paused","quote":"挂起"}'
+    })
+    await expect(controller.run({text},new AbortController().signal,vi.fn())).rejects.toThrow()
+    expect(await state()).toMatchObject({violations:[]})
+  }finally{await page.close()}
+})
+
+it('releases the command queue after cancellation even when an interpreter stalls',async()=>{
+  const probe=vi.fn(async()=>snapshot())
+  const navigate=vi.fn()
+  const signal=new AbortController()
+  const model=vi.fn(()=>new Promise<string>(()=>{}))
+  const ui=new ClientInterface(probe,navigate,()=>true,model)
+  const pending=ui.run({text:'只看挂起的任务'},signal.signal,vi.fn())
+  await Promise.resolve()
+  expect(model).toHaveBeenCalledOnce()
+  signal.abort(Error('用户接管'))
+  await expect(pending).rejects.toThrow('用户接管')
+  expect(probe).toHaveBeenCalledOnce()
+  expect(navigate).not.toHaveBeenCalled()
+})
+it('keeps independent status and type pairs, guarded clears and follow-up facts scoped to the correct list',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    const both=await run('哪些已经做完了，哪些还在运行呀？把任务数和名字读出来，先别动页面')
+    expect(both).toMatch(/已开启 2 项.*已完成 1 项.*展厅清点/)
+    const pairs=await run('已暂停的组件任务和已经完成的全局任务各自叫什么名字？')
+    expect(pairs).toMatch(/已暂停组件任务 2 项.*已完成全局任务 1 项/)
+    expect(pairs).not.toMatch(/已暂停全局|已完成组件|供应商/)
+    expect(await run('只看暂停的全局任务')).toMatch(/已暂停、全局任务.*1 条任务/)
+    const before=await get({})
+    for(const text of ['清掉任务状态，状态别修改','类型别变，清掉任务类型','把类型清掉，状态保持现在这样，别变，等等，算了','只筛出未完成的任务']){
+      await expect(run(text)).rejects.toThrow()
+      expect((await get({})).facts).toEqual(before.facts)
+    }
+    expect(await run('任务类型清掉，状态就保持现在这样别变')).toMatch(/已暂停、全部类型.*3 条任务/)
+    expect(await run('全都重置筛选条件，然后说一下暂停和完成的各有几条')).toMatch(/6 条任务.*已暂停 3 条.*已完成 1 条/)
+    expect(await state()).toMatchObject({text:'保留原稿',hovered:true,focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
+it('binds the requested result fields to the destination after multi-part navigation',async()=>{
+  const {page,navigate,run}=await fixture('conversation')
+  try{
+    expect(await run('转到定时任务页面，把完成的任务筛出来，就想看看它们的名字')).toMatch(/定时任务.*1 条任务.*展厅清点/)
+    expect(navigate).toHaveBeenCalledTimes(1)
+    expect(await run('转到插件中心，切到技能分类，念一下名字','转到插件中心，切到机能分类，念一下名字')).toMatch(/技能.*4 项.*图文排版/)
+  }finally{await page.close()}
 })

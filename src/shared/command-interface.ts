@@ -25,6 +25,7 @@ export type InterfaceList = { count:number; names:string[] }
 export type InterfaceSnapshot = {
   token:string
   surface:string
+  busy?:boolean
   facts:Partial<Record<InterfaceFact,string>>
   groups?:Record<string,InterfaceList>
   fields:Partial<Record<InterfaceField|'search',readonly string[]>>

@@ -1,0 +1,195 @@
+import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
+import { knowledgeCategories, knowledgeFormats, knowledgeSources, type KnowledgeFilter, type KnowledgeFormat } from '../../shared/knowledge-library'
+import type { KnowledgeViewResult } from '../knowledge/view-bridge'
+import { safeInterfaceQuery, type InterfaceSnapshot } from '../../shared/command-interface'
+import type { WorkLease,WorkPort } from './workspace'
+import { sameBinding,type WorkBinding } from './workspace-intent'
+import { clearOnly, protectedInterfaceRead, onlyFormats, sameLabel, undoFileFilter, viewDirective } from './interface-speech'
+
+export type ViewPort=Pick<WorkPort,'current'|'acquire'>
+export type InterfaceCommand={text:string;local?:string;readOnly?:boolean;binding?:WorkBinding}
+const changed='当前会话或视图已变更，请重新指定'
+const conflict='两次识别结果不同，没有更改当前内容'
+const documents=/知识库|文件|文档|资料|目录|文件夹|格式|PDF|PPT|Word|Excel|图片|表格|视频|音频|报告|Markdown|收藏|星标|筛选|排序|当前列表|搜索框|关键词|搜索词|搜|查找/iu
+const control=/右[侧边手]|左[侧边手]|底[部下]|会话列表|页签|面板|主题|侧栏|搜索会话|定时任务|任务中心|插件中心|切到|切换到|打开|经验记忆|记忆库/u
+const question=/只读|只问|查查|只查|想知道|看看现在|目前是|查一下|告诉我|问一下|多少|哪|几[份个项条种类]|什么|啥|怎么|是不是|是否|有没有|还剩|名称|名字|列出|读出|念|没[呀啊]?$|吗|呢|[？?]/u
+const concern=/如果|假如|会不会|要不要|建议|应该|可能|要是|怎么做|听说|记得|据说|先不|别再|不对|算了|假设|一会儿|等会儿|先等等|说过|当时|之前(?:曾|把|已经|让)|[昨前]天|以前|假使|打算|口误|点击|新建|添加|创建|上传(?!的|过的|来源|文件)|删除|粘贴|复制|重命名|改名|移动到|发[给送到]|转发|转账|短信|支付|密码|验证码|共享给/u
+const cmd=/筛|只[看留要]|仅[看显]|排|排序|搜|查找|显示|清[空除掉理]|还原|恢复|重置|按.{0,12}(?:大小|名称|时间)|从[大小新旧]到/u
+const draft=/草稿/u
+const draftAction=/写|追加|加上|补上|填入|起草|改成|改为|改写|替换|修改/u
+
+// Only the page that owns this lease may interpret an elliptical query.
+// A file name or a control name on another page cannot opt it into editing.
+export function nativeCandidate(text:string,mode?:string){
+  if(mode==='messaging')return draft.test(text)&&(draftAction.test(text)||question.test(text))
+  if(mode!=='knowledge'||control.test(text))return false
+  return (documents.test(text)||/剩[多几下]|匹配|只看|有几份|多少份|大到小|小到大|最新的/u.test(text))&&(cmd.test(text)||question.test(text))
+}
+
+const formats:Record<KnowledgeFormat,RegExp>={
+  pdf:/PDF|便携文档/iu,ppt:/PPTX?|PowerPoint|演示(?:文稿)?|幻灯片/iu,
+  markdown:/Markdown|MD格式/iu,word:/Word|DOCX?/iu,excel:/Excel|XLSX?|表格/iu,
+  image:/图片|图像|照片/u,audio:/音频|录音/u,video:/视频|影片/u,other:/其他格式/u
+}
+const filterAction=/(?:仅|只|光)(?:想|要|让我|给我|帮我)?(?:显示|留下?|看|保留|筛|要)|筛(?:出|选出|一下|一下子)|显示.{0,9}(?:文件|资料|文档)|筛选(?!条件|器|项|是|怎么|了|的)|过滤出/u
+const reset=/重置|清[空除掉理]|取消筛选|去掉|显示全部|恢复(?:成|到)?(?:全部|默认)|还原(?:成|到)?(?:全部|默认)/u
+const orderBy=/按(?:照)?(?:文件的?|最后)?(?:大小|体积|文件名|名称|名字|修改时间|更新时间|时间|日期)|从[大小新旧]到[小大旧新]|(?:最新|最近更新|最大的?|最小的?)(?:的)?(?:排|放|在|靠)(?:在|到|最)?前|升序|降序/u
+const words=(raw:string)=>raw.normalize('NFKC').replace(/\s+/gu,'')
+function filterPlan(raw:string,base:KnowledgeFilter){
+  const text=words(raw)
+  const protect=!!protectedInterfaceRead(text)
+  if(undoFileFilter(text))return 'undo'
+  const scoped=clearOnly(text)
+  if(scoped&&scoped!=='清空搜索词')throw Error('请说明要清除的文件筛选条件')
+  const body=viewDirective(scoped??onlyFormats(text)??text)
+  const read=protect||question.test(body)||/(?:看看|看一下|看下|检查).{0,10}(?:有|是|现在|当前)/u.test(body)
+  if(read)return
+  if(/(?:恢复|还原|退回)(?:到)?(?:刚才|上一步|上一组|上次)(?:的)?(?:文件)?筛选/u.test(body))return 'undo'
+  if(/不要|别(?!的)|只读|别动|无需|不用|不变|除了|而非|不看|去掉.{1,8}(?:文件|资料|文档)|(?:标为|设为|设成|标成)/u.test(body))throw Error('请明确要保留和调整的文件条件')
+  const filter={...base}
+  if(reset.test(body)){
+    if(/关键词|搜索|关键字/u.test(body))delete filter.query
+    else if(/格式|类型/u.test(body))delete filter.formats
+    else if(/排序/u.test(body)){delete filter.sort;delete filter.ascending}
+    else if(/筛选|条件|过滤|所有文件|全部文件/u.test(body)){
+      delete filter.query;delete filter.formats;delete filter.sources;delete filter.savedOnly
+    }else return
+    return filter
+  }
+  const search=/(?:搜索框(?:里|中)?(?:填入|写入|输入|搜)?|搜(?:索|一下|一搜|搜)?|查找)(?:一下|下|关键[字词](?:为|是)?|名字里有)?[，,:：]*["“「]?([^，,。!?？“”」"]{1,60}?)["”」]?(?:的文件|相关的文件|这个词|吧|就行)?[。.!！]*$/u.exec(body)
+  const object=search?body.slice(0,search.index):body
+  if(search){
+    if(!safeInterfaceQuery(search[1])||/排序|然后|筛选|并且|接着|切到|设置|搜一下|打开|只看|转到|带我|再把|只要/u.test(search[1]))throw Error('没有确认文件关键词')
+    filter.query=search[1]
+  }
+  const filtering=filterAction.test(object)
+  const sort=orderBy.test(object)
+  if(filtering){
+    const selected=(Object.keys(formats) as KnowledgeFormat[]).filter(key=>formats[key].test(object))
+    const generated=/会话生成|对话生成|(?:生成|产出)的|生成文件/u.test(object)
+    const upload=/手动上传|上传的|我传的|本地导入/u.test(object)||Array.from(object.matchAll(/(?:自己|亲自|手动)(\p{Script=Han})(?=的|过的|上来)/gu),m=>m[1]!).some(word=>sameLabel(word,'传'))
+    const saved=/收藏(?:过|的|文件)|已收藏/u.test(object)
+    if(selected.length)filter.formats=selected
+    if(generated||upload)filter.sources=[...generated?['generated' as const]:[],...upload?['upload' as const]:[]]
+    if(saved)filter.savedOnly=true
+    if(!selected.length&&!generated&&!upload&&!saved&&!search)throw Error('请说明想筛选的文件格式、来源或搜索词')
+  }
+  if(sort){
+    const size=/大小|体积|从[大小]到|最大|最小/u.test(object)
+    const name=/文件名|名称|名字/u.test(object)
+    const date=/时间|日期|从[新旧]到|最新|最近更新/u.test(object)
+    const ascending=/升序|小到大|旧到新|最小/u.test(object)
+    const descending=/降序|大到小|新到旧|最大|最近更新|最新/u.test(object)
+    if(Number(size)+Number(name)+Number(date)>1 || ascending&&descending)throw Error('请明确一个文件排序方式')
+    filter.sort=size?'size':name?'name':date?'updatedAt':base.sort??'updatedAt'
+    filter.ascending=ascending||(!descending&&filter.sort==='name')
+  }
+  if(search||filtering||sort)return filter
+}
+
+function fileReply(state:KnowledgeViewResult,text:string){
+  const f=state.filter
+  const sort=f.sort??'updatedAt'
+  const sections=[
+    f.folderId?'当前文件夹':knowledgeCategories[f.category??'all'],
+    f.formats?.map(format=>knowledgeFormats[format]).join('、'),
+    f.sources?.map(source=>knowledgeSources[source]).join('、'),
+    f.savedOnly?'仅收藏':'', f.query?'有搜索词':'',
+    '按'+({size:'大小',name:'名称',updatedAt:'更新时间'})[sort]+((f.ascending??sort==='name')?'升序':'降序')
+  ]
+  const top=/(?:排(?:在)?|开头|最前面)?(?:第[一1](?![0-9一二三四五六七八九十])|头一|最前面(?:那)?[一1]?)(?:[份个项条名]|的)?(?:文件|文档|资料|结果|叫)|第一个/u.test(text)
+  const first=/前([一二两三四五1-5])(?:个|份|项|条|名)/u.exec(text)?.[1]
+  const limit=top?1:first?(Number(first)||'〇一二三四五'.indexOf(first.replace('两','二'))):5
+  const names=state.documents.slice(0,limit).map(row=>row.name.replace(/[\p{C}]+/gu,' ').slice(0,62))
+  const list=top||first||/读出|读给|念|叫什么|哪些|哪几|名字|名称|文件名(?:是|为|叫)|列出|标题|排在前|有哪些/u.test(text)
+  return sections.filter(Boolean).join('，')+'。共 '+state.count+' 个文件'+(list&&names.length?
+    (top?'，第一项为':names.length<state.count?'，前 '+names.length+' 个为':'，分别为')+names.join('、'):'')
+}
+
+async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal){
+  const read=async()=>{
+    const state=await lease.invoke('knowledge.inspect',{}) as KnowledgeViewResult
+    if(!state?.revision||!state.filter||!Array.isArray(state.documents)||!Number.isSafeInteger(state.count)||state.section!=='files')
+      throw Error('请先打开知识库文件资料列表')
+    return state
+  }
+  const before=await read()
+  const {text,local}=command
+  const plan=filterPlan(text,before.filter)
+  if(!plan){
+    if(!question.test(text)&&!protectedInterfaceRead(text))throw Error('请明确要查阅或调整的文件条件')
+    return fileReply(before,text)
+  }
+  if(command.readOnly||local&&!isDeepStrictEqual(plan,filterPlan(local,before.filter)))throw Error(conflict)
+  if(isDeepStrictEqual(before.filter,plan))return fileReply(before,text)
+  signal.throwIfAborted()
+  // The client bridge applies all fields in one revision-checked update.
+  // Never widen the current directory, sharing scope or account by default.
+  const receipt=await lease.invoke(plan==='undo'?'knowledge.filter.undo':'knowledge.filter',{
+    revision:before.revision,...plan==='undo'?{}:{filter:plan}
+  })
+  const after=await read()
+  if(receipt.revision!==after.revision||receipt.count!==after.count||!isDeepStrictEqual(receipt.filter,after.filter)||
+    plan!=='undo'&&(!receipt.applied||!isDeepStrictEqual(after.filter,plan)))throw Error('筛选回执与当前视图不一致，请检查文件列表')
+  return fileReply(after,text)
+}
+
+function draftPlan(text:string){
+  // The payload must be explicitly dictated. Never lift text from the
+  // transcript history, a contact, a quoted message or model-generated prose.
+  const target=text.indexOf('草稿')
+  if(target<0||target>32)return
+  const header=text.slice(0,target).trim()
+  const writing=/(?:写(?:一条|一段|个|一份)?|起草(?:一条|一段|个|一份)?|追加|补上)(?:回复|消息|聊天)?$/u.exec(header)
+  // Reject third-party targets, quoted commands and requests to send.
+  const prefix=writing?header.slice(0,writing.index):header
+  if(prefix.replace(/请你?|帮我|给我|麻烦你?|替我|在|给|往|向|把|到|再|这[条个]|目前|当前|这个|聊天|会话|对话|的|里|上|已有|原有/gu,''))return
+  const rest=text.slice(target+2).trim()
+  const action=/^(?:里|中|上|末尾|后面)?(?:再)?(改成|替换为|修改为|追加|加上|写(?:上|入)?|补(?:上|一句)|加一句)/u.exec(rest)
+  if(!writing&&!action)return
+  const value=action?rest.slice(action[0].length):rest.replace(/^(?:写道|内容是|就写|为|是)/u,'')
+  const payload=value.replace(/^[，,:：\s]+/u,'').replace(/^[“「"](.+)[”」"][。.]?$/u,'$1')
+  if(!payload||payload.length>200||/[<>]|\p{C}|^(?:什么|啥|哪个|是不是|吗|好吗|怎么|可以|要不要)|(?:可以|好吗|行吗|吗)[？?]?$|发送|寄出|转给|提交|换到|然后再|打开|收起来|切到|帮我|点击|密钥|支付|密码|验证码|@/iu.test(payload))throw Error('没有确认草稿原文')
+  return {operation:/改成|替换为|修改为/u.test(action?.[1]??'')?'replace':'append',text:payload}
+}
+async function chat(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal){
+  const {text,local}=command
+  const edit=draftPlan(text)
+  if(!edit){
+    if(!question.test(text)||draftAction.test(text))throw Error('请直接口述要写入的草稿文字')
+    const current=await lease.invoke('messaging.draft.inspect',{})
+    return '当前草稿有 '+Array.from(current.text.trim()).length+' 个字符、'+current.attachments.length+' 个附件'
+  }
+  if(local){
+    const witness=draftPlan(local)
+    const literal=(str:string)=>str.normalize('NFKC').replace(/[\s，,。.！!？?、；;：:]+/gu,'')
+    if(!witness||edit.operation!==witness.operation||literal(edit.text)!==literal(witness.text))throw Error(conflict)
+  }
+  if(command.readOnly)throw Error('没有确认写入草稿的请求')
+  const previous=await lease.invoke('messaging.draft.inspect',{})
+  const next=edit.operation==='append'&&previous.text.trim()?previous.text+'\n'+edit.text:edit.text
+  signal.throwIfAborted()
+  const result=await lease.invoke('messaging.draft.write',{...edit,revision:previous.revision})
+  const verified=await lease.invoke('messaging.draft.inspect',{})
+  if(!result.savedDraft||!result.requiresUserSend||verified.revision!==result.revision||verified.text!==next||
+    !isDeepStrictEqual(previous.attachments,verified.attachments))throw Error('草稿状态已改变，请核对输入框')
+  return '已'+(edit.operation==='append'&&previous.text?'追加到':'写入')+'当前聊天草稿，未发送'
+}
+
+// Reuse the current conversation's capability catalog, actor and revision
+// checks. No generic RPC, desktop, clipboard or "send" operation exists here.
+export async function runNativeView(port:ViewPort,command:InterfaceCommand,view:InterfaceSnapshot,signal:AbortSignal){
+  const binding=port.current()
+  const {text,local}=command
+  if(!binding||binding.mode!==view.surface||!sameBinding(command.binding,binding))throw Error(changed)
+  if(view.surface==='messaging'&&view.busy)throw Error('聊天输入框正在编辑，请先完成手动输入')
+  if([text,local].some(words=>words&&(concern.test(binding.mode==='knowledge'?onlyFormats(words)??words:words)||!nativeCandidate(words,binding.mode))))throw Error('没有确认当前页面的操作')
+  const lease=await port.acquire(binding,text,randomUUID(),signal)
+  try{
+    const result=binding.mode==='knowledge'?await files(lease,command,signal):await chat(lease,command,signal)
+    signal.throwIfAborted()
+    if(!sameBinding(binding,port.current()))throw Error(changed)
+    return result
+  }finally{lease.close()}
+}

@@ -1,9 +1,11 @@
-import { interfaceFacts, interfaceFields, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
+import { taskGroups, groupLabels } from './interface-facets'
+import { interfaceFacts, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { corroborateQuery, interfaceLabels, protectedInterfaceRead } from './interface-speech'
 import { interfacePlan, interfaceVeto, type InterfaceNavigation, type InterfaceStep } from './interface-intent'
 
-export type InterfaceCommand = { text:string; local?:string; readOnly?:boolean }
-type Interpret = (prompt:string,signal:AbortSignal)=>Promise<string>
+import { nativeCandidate, runNativeView, type InterfaceCommand, type ViewPort } from './interface-native'
+export type { InterfaceCommand } from './interface-native'
+import { classify, selectOption, type Interpret } from './interface-choice'
 type Navigate = (target:InterfaceNavigation, signal:AbortSignal)=>Promise<void>
 
 const unknown='没找到对应的客户端控件，请说一下页面或想查看的内容'
@@ -37,13 +39,7 @@ function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[]
   if(!view.groups||!requested.some(f=>f==='names'||f==='count'||f==='breakdown'))return
   const groups=view.groups
   const keys:string[]=[]
-  const labels:Record<string,string>={...interfaceFields.status,...interfaceFields.type,on:'已启用',off:'未启用'}
-  if(view.surface==='scheduled'){
-    const states=['enabled','paused','completed'].filter((_,i)=>[/运行中|在跑|开着|已?开启|启用/u,/暂停|停着/u,/完成|做完|结束|跑完/u][i]!.test(text))
-    const types=['component','global'].filter((_,i)=>[/组件/u,/全局/u][i]!.test(text))
-    if(states.length&&types.length)for(const state of states)for(const type of types)keys.push(state+'.'+type)
-    else keys.push(...states,...types)
-  }
+  if(view.surface==='scheduled')keys.push(...taskGroups(text))
   if(view.surface==='integrations'){
     const withoutDisabled=text.replace(/(?:未|还?没(?:有)?|不)(?:启用|开)|禁用|停用|关着/gu,'')
     if(/启用|开着/u.test(withoutDisabled))keys.push('on')
@@ -53,7 +49,7 @@ function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[]
   const prefix=/总数|一共|总共|合计|总量/u.test(text)&&view.facts.count?view.facts.count+'。':''
   return prefix+keys.map(key=>{
     const {count,names}=groups[key]!
-    const heading=key.split('.').map(k=>labels[k]).join('')+' '+count+' 项'
+    const heading=key.split('.').map(k=>groupLabels[k]).join('')+' '+count+' 项'
     const suffix=names.length<count?'，前 '+names.length+' 项为':'，分别为'
     return heading+(requested.includes('names')&&names.length?suffix+names.join('、'):'')
   }).join('。')
@@ -85,16 +81,13 @@ async function resolveFacts(text:string,view:InterfaceSnapshot,interpret:Interpr
   const prompt='你只负责理解奥德赛客户端内的只读问题。把说话人的意思对应到当前可查的字段，选择能回答问题的最少字段。'+
     '用户要执行动作、表达不清、谈论他人或当前页没有答案时返回 []。仅输出 JSON 字符串数组，不能回答问题、编造值、生成指令或调用工具。'+
     JSON.stringify({page:view.surface,options,utterance:text})
-  const deadline=AbortSignal.any([signal,AbortSignal.timeout(6500)])
-  try{
-    const result=JSON.parse((await interpret(prompt,deadline)).trim()) as unknown
-    if(!deadline.aborted && Array.isArray(result)&&result.length<=5&&result.every(id=>typeof id==='string'&&ids.includes(id as InterfaceFact)))return result as InterfaceFact[]
-  }catch{signal.throwIfAborted()}
+  const result=await classify(interpret,prompt,signal)
+  if(Array.isArray(result)&&result.length<=5&&result.every(id=>typeof id==='string'&&ids.includes(id as InterfaceFact)))return result as InterfaceFact[]
   return []
 }
 
 export class ClientInterface {
-  constructor(private probe:InterfaceProbe,private navigate:Navigate,private current:()=>boolean,private interpret?:Interpret){}
+  constructor(private probe:InterfaceProbe,private navigate:Navigate,private current:()=>boolean,private interpret?:Interpret,private port?:ViewPort){}
 
   async run(request:InterfaceCommand,signal:AbortSignal,progress:(label:string)=>void){
     const {text,local}=request
@@ -107,7 +100,22 @@ export class ClientInterface {
     progress('正在核对当前页面')
     let view=await this.probe({},signal)
     check()
-    const {steps,facts}=interfacePlan(text,view)
+    if(this.port&&request.binding&&nativeCandidate(text,request.binding.mode)){
+      const response=await runNativeView(this.port,request,view,signal)
+      check()
+      return response
+    }
+    const {steps,facts,needsOption}=interfacePlan(text,view)
+    if(needsOption){
+      // Only a positively identified filter request on the already open
+      // surface gets this fallback. It cannot redirect a document request.
+      if(request.readOnly||!this.interpret||local&&!interfacePlan(local,view).needsOption)throw Error(unknown)
+      progress('正在匹配当前列表的筛选选项')
+      const change=await selectOption(text,local,view,this.interpret,signal)
+      check()
+      if(!change)throw Error('没有找到唯一匹配的筛选选项，请再说具体一点')
+      steps.push(change)
+    }
     if(!steps.length){
       if(facts.length)return readSubset(view,interfaceLabels(text),facts)??reply(view,facts)
       const fields=await resolveFacts(text,view,this.interpret,signal)
@@ -116,7 +124,7 @@ export class ClientInterface {
       return reply(await this.probe({token:view.token},signal),fields)
     }
     if(request.readOnly)throw Error('上一步未确认，已跳过界面变更')
-    if(local){
+    if(local&&!needsOption){
       if(protectedInterfaceRead(local))throw Error(rejected)
       const other=interfacePlan(local,view).steps
       if(other.length!==steps.length)throw Error(rejected)

@@ -5,31 +5,108 @@ import { withdrawnRequest } from '../../shared/spoken-navigation'
 // The only exception to the general speech veto is a question with an
 // explicit "keep the screen as it is" qualification. An admitted request
 // remains read-only even if the second recognizer omits the qualification.
-const surface = /页签|侧栏|侧屏|边栏|面板|标签页|页面|界面|应用|任务|插件|技能|知识库|搜索结果|筛选|当前页|分类|列表|分组/u
-const question = /什么|哪[个一几里儿种类页些]|啥|多少|几[条项个类种]|是否|是不是|有没有|怎么排|怎么分|还[有剩]|[吗呢][呀啊]?[?？]?$|读出来|念一下|报一下|列出/u
-const protection = /(?:请|也|就|先)?(?:别|不用|不要)(?:给我)?(?:改动?|动|修改|变动|更改|换|切换?|跳转)(?:当前的?|我的?)?(?:页(?:面|签)?|界面|见面|设置|筛选(?:条件)?|状态|排序|分类|列表|选项|主题|内容|位置|标签页)(?:哈|啊|哦|了|呀|吧)?/u
+const surface = /页签|侧栏|侧屏|边栏|面板|标签页|页面|界面|应用|任务|插件|技能|知识库|结果|筛选|当前页|分类|列表|分组|条目|状态|类型|主题|会话|工作区|(?:按|依照).{1,6}(?:时间|最近|分组)/u
+const question = /什么|哪[个一几里儿种类页些]|啥|多少|几[条项个类种]|是否|是不是|有没有|还是|怎么排|怎么分|还[有剩]|[吗呢][呀啊]?[?？]?$|读[给出一下]|念[给一出下]|名字|名称|报一下|列出/u
+const protection = /(?:请|也|就|先)?(?:别|不用|不要)(?:给我)?(?:改动?|动|修改|变动|更改|换|切换?|跳转)(?:(?:当前|现在|刚才|原来|已有|现有|我)的?)?(?:页(?:面|签)?|界面|见面|设置|筛选(?:条件)?|状态|排序|分类|列表|选项|主题|内容|位置|标签页|什么|啥)(?:哈|啊|哦|了|呀|吧)?/u
 const danger = /别(?!的|为)|不要|不许|禁止|先不|没让|如果|要不要|假如|说过|[他她我你]说|转述|有人|同事|算了|等等|等一|稍等|打住|撤回|取消|不对|改主意|先停|密码|验证码|密钥|隐私|付款|支付|转账|发[送给到]|授权|安装|下载|上传|保存|提交|复制|粘贴|写入|填入|修改|改成|换到|切换|打开|关闭|点开|点击|展开一下|收起来|清空|删|新建|创建|切到|执行|启动|添加|移动|挪|操作|只看|只显示|只留|筛出|筛一下|搜一下|输入/u
 export function protectedInterfaceRead(raw:string,partial=false):string|undefined {
-  const text=raw.replace(/\s+/gu,'')
+  // Seed can segment one spoken qualifier into several fragments. This
+  // normalization is limited to a read-only question, never literal input.
+  const text=raw.replace(/[\s，,。！!]+/gu,'')
   if(text.length>240)return
-  const body=text.replace(protection,'')
+  const body=text.replace(protection,'').replace(/(?:可|请|先|你)?(?:别|不用|不要)(?:给我)?(?:切换|改动|更改|移动)(?:了|咯|哦|哈|啊|呀|下)?[?？]?$/u,'')
   if(body!==text && surface.test(body)&&question.test(body)&&!danger.test(body)&&!withdrawnRequest(body))return body
+  // An explicit comparison can end with a prohibition to switch the
+  // current display. Keep this strictly read-only, even with a truncated
+  // final particle. Do not reclassify any other negative instruction.
+  const comparison=/^(.{1,64}(?:还是|或是|或者).{1,22}?)(?:可|请|你|就)?(?:别|不要|不用)(?:给我)?(?:切换|更改|改动)(?:[^\p{P}\s])?[?？]?$/u.exec(text)
+  if(comparison&&!withdrawnRequest(text)&&surface.test(comparison[1]!)&&!danger.test(comparison[1]!))return comparison[1]!
   if(!partial)return
   // Buffer an unfinished protective suffix locally. A retraction or an
   // incomplete final never consumes the held audio.
-  const prefix=text.replace(/(?:先)?(?:别|不要|不用)(?:改动?|动|修改|换|切换?)?[页界见设筛状排分列标]?[，。！？,?!]?$/u,'')
+  const prefix=text.replace(/(?:先)?(?:别|不要|不用)(?:给我?)?(?:改动?|动|修改|换|切换?)?[页界见设筛状排分列标]?[，。！？,?!]?$/u,'')
   if(prefix!==text && surface.test(prefix)&&question.test(prefix)&&!danger.test(prefix)&&!withdrawnRequest(prefix))return prefix
+}
+
+// Recognise a fully scoped reset plus an independent preservation clause.
+// Both clauses must be consumed, and the field being preserved cannot be
+// the one being cleared. Other denials remain subject to the normal veto.
+const fields='(?:任务)?(?:状态|类型|分类|类别|排序|格式|其他条件|其它条件|其他筛选|其他选项|别的条件|其余条件|搜索(?:框|栏|词)?|关键[字词]|页面|页签)'
+const current='(?:(?:现在|当前|原来|刚才|已有|之前|现有)(?:的|这样)?)?'
+const deny='(?:别|不要|不用)(?:给我)?(?:改动?|动|换|切换?|修改|变化?)'
+const guard='(?:请|也|先)?(?:'+deny+current+fields+'|'+fields+'(?:都|先|也|就)?(?:(?:保持|维持)'+current+'(?:原样|不变|照旧)?)?'+deny+')(?:哈|哦|呀|啊|了)?'
+const preserveClause=new RegExp('^(?:'+guard+')|(?:'+guard+')$','u')
+const target='(?:搜索(?:框|栏)?(?:里|中)?(?:的)?(?:关键[词字]|内容|词|文字)?|关键[字词]|(?:任务)?(?:状态|类型)(?:的)?(?:选择|筛选|条件)?)'
+const clearVerb='(?:清[空除掉理了]|重置|去掉|拿掉|抹掉)'
+const clearRequest=new RegExp('^(?:嗯|哎|唉|那|请|帮我|给我|替我|把|将|先|再|这个|当前|现在|刚才|的)*(?:('+target+')(?:给我|帮我)?'+clearVerb+'|'+clearVerb+'(?:这个|现在的|当前的)?('+target+'))(?:哈|呀|吧|哦|呗|就行)?$','u')
+function singleClear(body:string){
+  if(withdrawnRequest(body))return
+  const match=clearRequest.exec(body.replace(/[，,。!！.、]/gu,''))
+  if(!match)return
+  const action=match[1]??match[2]!
+  return action.includes('状态')?'状态':action.includes('类型')?'类型':'搜索词'
+}
+export function clearOnly(text:string){
+  const raw=text.replace(/[\s，,。!！.、]/gu,'')
+  if(raw.length>120)return
+  const protectedPart=preserveClause.exec(raw)?.[0]
+  if(!protectedPart)return
+  const field=singleClear(raw.replace(protectedPart,''))
+  if(!field||protectedPart.includes(field)||field==='搜索词'&&/搜索|关键[字词]/u.test(protectedPart))return
+  return '清空'+field
+}
+
+// This is an exclusion of the complementary set in a positive filter, not
+// permission to drop arbitrary negations or to undo a document operation.
+// Local partials often retract a syllable (e.g. after “别的格式”).
+// This predicate may hold a stream, never start one or release buffered PCM.
+export function pendingViewQualifier(text:string){
+  const words=text.replace(/[\s，,]/gu,'')
+  if(words.length>120)return false
+  const prefix=words.replace(/(?:先)?(?:别|不用|不要)(?:改动?|动|修改|换|切换?)?(?:(?:现在|原来|当前|刚才)的?)?(?:其|其他|其他筛|其他条|状|类|分|排|页)?$/u,'')
+  if(prefix!==words&&singleClear(prefix))return true
+  return words.length<=90&&!withdrawnRequest(words)&&
+    /(?:只|仅)(?:看|显示|保留|留|筛出)(?:PDF|PPTX?|Excel|Word|Markdown|表格|文档|幻灯片|图片|照片|视频|音频|和|跟|以及|、|与|的|文件)+(?:就行|即可)?[其别的它他格件类型式文暂时先都就一律不用要显示列出来源现]{1,16}$/iu.test(words)
+}
+export function onlyFormats(text:string){
+  const body=text.replace(/\s+/gu,'')
+  const m=/^((?:请|给我|帮我|把|当前|的|知识库|文件|列表|里|这次|这页|中|在)*(?:只|仅)(?:看|显示|保留|留|筛出)(?:PDF|PPTX?|Excel|Word|Markdown|表格|文档|幻灯片|图片|照片|视频|音频|和|跟|以及|、|与|的|文件)+(?:就行|即可)?)[，,]?(?:其他|其它|别的)(?:的)?(?:格式|文件类型)(?:先|暂时|都|就|一律)*(?:别|不用|不要|不)(?:显[示出]|列出|出现|出来|显示出来)[。!！]*$/iu.exec(body)
+  return m?.[1]
+}
+export const undoFileFilter=(text:string)=>/^(?:请你?|帮我|给我|再|把|就)*(?:撤销|撤消)(?:上一步|上一?[次轮]|刚刚|刚才)(?:的)?(?:知识库|文件)?筛选(?:操作|条件)?(?:[，,]?(?:把)?(?:之前|刚才|原来)(?:的|那一步|那一组|的条件|的筛选)?恢复(?:回来)?(?:就好|就行)?)?[吧啊呀哈]?[。!！]*$/u.test(text.replace(/\s+/gu,''))
+export const qualifiedInterface=(text:string,partial=false)=>protectedInterfaceRead(text,partial)??clearOnly(text)??onlyFormats(text)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
+
+// A single view edit followed by an inspection. Only detach a trailing
+// report from a positive directive. Nothing resembling a second operation,
+// a reversal, or an additional target can become part of the report.
+export function viewDirective(text:string) {
+  const directive=/(?:只|仅|光|就)(?:想|要|帮我|给我|留|显示|看|保留)|调出|进[入到]|转到|切[到成换]|[换改调]成|[清去抹拿撤][掉除理空了]|重置|恢复|筛出|筛选出|过滤出|搜(?:索|一搜|一下|搜)|查找|显示全部|打开|展开|收起|按.{1,9}排|从[大小新旧]到/u
+  const tail=/[，,。]?(?:顺便|然后|接着|并且|同时|并|再|也|之后)?(?:再|也)?(?:帮我|给我)?(?:告诉我|看看|看下|看一下|(?:报|数|说)一?下|数数|念[一给下出]?|读[一给下出]?|列[出一]|就想看|我想看|想知道|剩(?:下|余)?|筛完(?:还|剩下)?|还剩|现在还剩|还有|共|一共|总共)(?=.{0,24}(?:几[个条项份]|多少|数量|名字|名称|叫啥|叫什么|哪些|第一|前[一两二三四五\d]))/gu
+  // ASR may omit a comma, invert verb and object, or split the
+  // sentence. A conjunction followed by a report is still one request.
+  const conjunction=/(?:[，,。]?(?:顺便|然后|接着|并且|同时|之后))(?=.{0,35}(?:告诉|报[下给一]|说[下给一]|念|读|剩几|多少|几[个条项]|名称|名字|列出|数一))/gu
+  for(const m of [...text.matchAll(tail),...text.matchAll(conjunction)].sort((a,b)=>a.index!-b.index!)){
+    const head=text.slice(0,m.index)
+    const report=text.slice(m.index)
+    if(!directive.test(head)||/[?？]|假如|如果|问一下|是不是|可不可以只查|怎么|想知道|看看当前|什么|啥|是否/u.test(head))continue
+    if(report.length>46||/切到|打开|换成|设为|执行|删除|保存|发[到给送]|搜(?:一下|索)|改|清|关闭|关掉|写|填|筛出|只看|换到|切换|重置|恢复到/u.test(report))continue
+    return head
+  }
+  return text
 }
 
 const syllables=(text:string)=>pinyin(text,{toneType:'none',type:'array',nonZh:'consecutive'}).join('.')
 const terms=[
   ...Object.values(interfaceFields).flatMap(field=>Object.values(field)),
-  '状态筛选','筛选条件','搜索词','搜索框','关键词','关键字','会话列表','筛出来','筛一下','筛选出','全局的','组件的'
+  '底部面板','右侧页签','左侧面板','状态筛选','筛选条件','搜索词','搜索框','关键词','关键字','会话列表','筛出来','筛一下','筛选出','全局的','组件的'
 ].filter(word=>word.length>=3 && /^\p{Script=Han}+$/u.test(word))
 const sounds=new Map<string,string>()
 // Final transcripts only, never repair action verbs on their own or any
 // characters in the dictated search term. Limit to one different character
 // in a known, multi-syllable control label.
+export function sameLabel(a:string,b:string){
+  return a===b||a.length===b.length&&/^\p{Script=Han}+$/u.test(a)&&syllables(a)===syllables(b)
+}
 export function interfaceLabels(text:string){
   if(text.length>240)return text
   const marker=/搜(?:索|搜|一搜)?|查找|填入|输入/u.exec(text)
@@ -44,6 +121,21 @@ export function interfaceLabels(text:string){
       if(syllables(fragment)===sounds.get(label))head=head.slice(0,i)+label+head.slice(i+label.length)
     }
   }
+  // Homophones are usable as control labels only in a UI collocation.
+  // Keep all raw search terms intact.
+  head=head.replace(/([左右](?:[侧边面]|手边).{0,10}?)(\p{Script=Han}{2})(?=都|上|换|转|切|[，,。？?]|$)/gu,
+    (raw,prefix,word)=>sameLabel(word,'页签')?prefix+'页签':raw)
+    .replace(/\p{Script=Han}{2}(?=(?:的)?(?:那|这)?(?:个|一块)?(?:面板|窗口|栏|抽屉))/gu,
+      word=>sameLabel(word,'底部')?'底部':word)
+    .replace(/\p{Script=Han}(?=(?:有)?启用的)/gu,word=>sameLabel(word,'没')?'没':word)
+  // Two-syllable labels need an explicit local control frame. The
+  // initiating verb and any literal search payload are not repaired.
+  const categories=Object.values(interfaceFields.category)
+  head=head.replace(/(进到|切到|切换到|切回|转到|换到|进入|显示)(\p{Script=Han}{2})(?=.{0,4}(?:栏|分类|类里|页签|页面|标签|选项))/gu,
+    (raw,verb,label)=>{
+      const matches=categories.filter(option=>sameLabel(option,label))
+      return matches.length===1?verb+matches[0]:raw
+    })
   return head+text.slice(end)
 }
 
