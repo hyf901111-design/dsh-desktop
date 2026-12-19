@@ -85,6 +85,13 @@ static bool CommandCaution(NSString *words) {
   // punctuation, or even between syllables of a withdrawal.
   words = [[words componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
       componentsJoinedByString:@""];
+  // A correction can arrive after a valid action prefix. Preserve literal
+  // dictation, but do not promote the prefix if the speaker retracts it.
+  NSString *intent = [words stringByReplacingOccurrencesOfString:@"(?:输入(?!框)|填写|键入|填入|粘贴).*$"
+      withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0, words.length)];
+  intent = [intent stringByReplacingOccurrencesOfString:@"[，,。！？!?、；;]" withString:@""
+      options:NSRegularExpressionSearch range:NSMakeRange(0, intent.length)];
+  if ([intent rangeOfString:@"不(?:再|要再|用再|要|用)?(?:给我|帮我)?(?:操作|执行|动手|弄了|做了|干了|改了|换了|开了|去做)|(?:不必|不用|无需)(?:真的?|再)?(?:去|做|执行|处理)|(?:刚[刚才]|之前|方才|上次)(?:我们?|他说|她说|你)?说(?:过|的|要|让|把|帮|请|清|切|打|关|改|换|搜|收|删|设)|本来(?:想|是要|打算)|反悔|(?:当|就当)(?:我)?没说|没(?:有)?(?:叫|要求|同意|批准)(?:你|真|要|去|执行|操作)?|(?:先|现在|还是|这次|就)?取消(?:了|吧|哈|呗|命令|这次|刚刚|我的请求)|作废|收回(?:我|刚[刚才]|上[一条])" options:NSRegularExpressionSearch].location != NSNotFound) return true;
   // Optional second-person address has the same scope as “帮我”.
   // Leave the rest of the utterance intact for the independent vetoes.
   if ([words hasPrefix:@"你帮我"] || [words hasPrefix:@"您帮我"] ||

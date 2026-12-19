@@ -580,6 +580,9 @@ test('admits client state questions without treating a new action or cancellatio
     '右边打开的是哪一个？底部还开着吗？','右边打开设置？底部展开一下？',
     '别动原来的筛选条件，帮我看看状态和类型','先别动任务列表，帮我看看，还得打开它',
     '把搜索框清空，其他条件别动','搜索框清空，先别动',
+    '清空任务类型条件','刚才说打开任务界面，那事儿咱不操作',
+    '请展开左边栏','请展开左边栏，算我反悔了',
+    '切换到浅色模式','本来想切换到浅色模式，现在取消了',
     '手动上传的文件有几份？别改动筛选条件','把文件都上传给他，算了有几份？',
     '列表中哪些任务已经做完，报名字，别动页面','列表中有哪些任务，别动，算了']) {
     for (let i=0;i<5;i++) {
@@ -592,7 +595,7 @@ test('admits client state questions without treating a new action or cancellatio
     await flush()
   }
   assert.deepEqual(events.map(e=>e.type).filter(t=>['command-end','command-reset'].includes(t)),
-    Array(16).fill(['command-end','command-reset']).flat())
+    Array(19).fill(['command-end','command-reset']).flat())
   native.cancel(id)
 })
 

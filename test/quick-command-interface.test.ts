@@ -371,3 +371,20 @@ it('filters recent projects in the registered welcome view without creating a pr
     expect(await state()).toMatchObject({text:'保留原稿',hovered:true,focus:'draft',violations:[]})
   }finally{await page.close()}
 })
+
+it('stops a quoted or withdrawn view change even when the other transcript is a bare instruction',async()=>{
+  const {page,run,get,navigate}=await fixture()
+  try{
+    await run('列表只看已暂停的任务')
+    const before=await get({})
+    for(const veto of [
+      '刚才说清空条件，这次咱不操作哈','清空筛选条件，算了，反悔了','取消筛选的事儿先作废',
+      '现在把所有条件都重置，这次就当我没说','清除状态，刚刚说的那个暂时不。执。行',
+      '本来想打开插件中心，改成看技能，这次不弄了'
+    ]){
+      for(const pair of [[veto,'清空筛选条件'],['清空筛选条件',veto]] as const)await expect(run(pair[0],pair[1])).rejects.toThrow()
+    }
+    expect((await get({})).facts).toEqual(before.facts)
+    expect(navigate).not.toHaveBeenCalled()
+  }finally{await page.close()}
+})
