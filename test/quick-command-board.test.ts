@@ -424,6 +424,9 @@ it('grounds unqualified property requests in the active board, distinguishing na
   }
   expect(await run('请把上周汇总的宽度设为350像素')).toMatch(/上周汇总.*350/)
   expect(await run('刚调的上周汇总宽度看起来合适不')).toMatch(/上周汇总.*350.*没有重叠/)
+  expect(await run('钢条的上周汇总宽度看起来合适不？','刚调的上周汇总宽度看起来合适不')).toMatch(/上周汇总.*350.*没有重叠/)
+  await expect(run('钢条的本周汇总宽度多少？','刚调的上周汇总宽度多少')).rejects.toThrow()
+  await expect(run('钢条的上周汇总高度多少？','刚调的上周汇总宽度多少')).rejects.toThrow()
   expect(await run('确认一下门店客流的高度是多少？')).toMatch(/门店客流.*260/)
   await expect(run('门店客流的高度是多少？','本周汇总的高度是多少？')).rejects.toThrow()
   expect(await run('撤销刚才那次不合适的布局调整')).toContain('撤销')

@@ -33,7 +33,7 @@ function directProperty(text:string) {
 function namedMeasurement(text:string) {
   const m=/^(?:麻烦你?|帮我|给我|请你?|看看|核对(?:一下)?|确认(?:一下)?|看下|读一下|报一下|查一下){0,4}((?:刚才|刚刚|刚|上次)(?:调整?|改|改动|修改)(?:过|好|完)?的)?[“「《"]?([^“”《》「」"？?。]{2,52}?)[”」》"]?的?(宽度|高度|宽高|尺寸|大小)(?:现在|目前|看起来|感觉|到底)?(?:有)?(是多少|多少|多大|多高|多宽|合适|合适不|合不合适|合理|行不行|怎么样|有没有重叠|会不会重叠)(?:吗|不|呢|啊|呀|吧)?[?？!！]*$/u.exec(text)
   if(!m||/看板|卡片|组件|选中|选的|圈选|第[一二两三四五六七八九十0-9]|[左右][上下]|[全部所有每]张|文件|标题|窗口|页面|屏幕|笔记|演示|文档|幻灯片|表格|图像/u.test(m[2]!))return
-  return {name:m[2]!,recent:!!m[1],check:/合适|合理|行不行|怎么样|重叠/u.test(m[4]!)}
+  return {name:m[2]!,recent:m[1]??'',field:m[3]!,check:/合适|合理|行不行|怎么样|重叠/u.test(m[4]!)}
 }
 
 export function boardCandidate(raw:string) {
@@ -417,7 +417,16 @@ export class BoardControls {
         Date.now()-last.at<90_000?last:undefined
       const measurement=(s:string)=>namedMeasurement(s.replace(/[\s，,。？?！!]/gu,''))
       const primary=measurement(text), other=local&&measurement(local)
-      if(primary&&other&&normal(primary.name)!==normal(other.name))throw Error(unique)
+      if(primary&&other&&normal(primary.name)!==normal(other.name)){
+        // Only the temporal modifier may sound alike. The complete card
+        // title must occur literally in both readings and a longer title
+        // that exists on this board is always a competing target.
+        const [short,long]=primary.recent?[primary,other]:[other,primary]
+        if(!short.recent||long.recent||short.field!==long.field||short.check!==long.check||
+           !long.name.endsWith(short.name)||!sameLabel(long.name.slice(0,-short.name.length),short.recent)||
+           before.nodes.some(n=>n.title&&normal(n.title)===normal(long.name)))throw Error(unique)
+        return read(before,primary.recent?text:local!,verified)
+      }
       return read(before,readAddress(protectedInterfaceRead(text)??text,local),verified)
     }
     // If the requested sizes already match, report the actual dimensions.
