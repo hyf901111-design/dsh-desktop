@@ -1,4 +1,5 @@
 import { pinyin } from 'pinyin-pro'
+import { spokenOrdinal } from '../../shared/command-navigation'
 
 // The early speech gate, style reader and edit binder share the same
 // semantic roles. Editing still requires a live target and a scoped plan.
@@ -44,6 +45,15 @@ export function corroborateField(text:string,witness:string){
   const address=prefix(text),other=prefix(witness)
   const compact=(s:string)=>s.replace(/[\s，,。、]/gu,'')
   const words=compact(address),reading=compact(other)
+  // A visual locator is part of the address only when it precedes an
+  // explicit page-title role. Require a literal classifier in one reading.
+  const loc=/(?:顶部|上面|上方|上边)(?:那|这)(?:一|1)?(行|排)(?=的?[大主页]标题$)/u.exec(reading)
+  if(loc&&words.length===reading.length){
+    const offset=loc.index+loc[0].length-1
+    if(words.slice(0,offset)===reading.slice(0,offset)&&words.slice(offset+1)===reading.slice(offset+1)&&
+       /^\p{Script=Han}$/u.test(words[offset]!)&&
+       pinyin(words[offset]!,{toneType:'num'})===pinyin(loc[1]!,{toneType:'num'}))return reading+text.slice(address.length)
+  }
   // Require a literal side and an otherwise identical address. Only
   // the suffix of the side can be repaired, never the side itself.
   for(const match of reading.matchAll(/[左右](?:手边|半边|侧|栏|列|边)/gu)){
@@ -122,8 +132,19 @@ export function validateRewrittenCopy(instruction:string,value:string){
 }
 
 const digits='零一二三四五六七八九'
-const count=/(?<![零一二两三四五六七八九十百千万\d.点])([零一二两三四五六七八九\d])([ \t\u00a0]*)(?=[个台件份家本条张次人支只位班把副辆艘间套名根箱瓶册组场座枚项批])/gu
-const numberOf=(d:string)=>d==='两'?'2':/\d/u.test(d)?d:String(digits.indexOf(d))
+const count=/(?<![零一二两三四五六七八九十百千万\d.点])([一二三四五六七八九]?十[一二三四五六七八九]?|[1-9]\d|[零一二两三四五六七八九\d])([ \t\u00a0]*)(?=[个台件份家本条张次人支只位班把副辆艘间套名根箱瓶册组场座枚项批])/gu
+const numberOf=(d:string)=>String(spokenOrdinal(d))
+function hanCount(n:number):string{
+  if(n<10)return digits[n]!
+  return (n<20?'':digits[Math.floor(n/10)]!)+'十'+(n%10?digits[n%10]!:'')
+}
+
+// ASR renders the same spoken time as either a clock or words. Only
+// compare complete whole-minute times, never a ratio or a decimal.
+function compareClock(text:string){
+  return text.replace(/(凌晨|清晨|早上|上午|中午|午后|下午|傍晚|晚上|夜里|今晚|明早|今晚的)[ \t]*(0?\d|1\d|2[0-3])(?:[:：]([0-5]\d)|[点时](?:(?:([0-5]?\d)分)|整)?)(?![\d.:：点半刻分])/gu,
+    (_,period,hour,digital,minute)=>period+Number(hour)+'点'+Number(digital??minute??0)+'分')
+}
 const normalizeCount=(s:string)=>s.replace(count,(_,d)=>numberOf(d))
 
 // When streaming ASR terminates a sentence between a digit and its
@@ -149,7 +170,7 @@ export function sourceFragment(source:string,from:string,to:string){
   for(const match of counts){
     const n=numberOf(match[1]!)
     pattern+=escape(from.slice(offset,match.index))+String.raw`(?<![零一二两三四五六七八九十百千万\d.点])`+
-      '(['+n+digits[Number(n)]+(n==='2'?'两':'')+'])([ \\t\\u00a0]*)'
+      '('+n+'|'+hanCount(Number(n))+(n==='2'?'|两':'')+')([ \\t\\u00a0]*)'
     offset=match.index!+match[0].length
   }
   pattern+=escape(from.slice(offset))
@@ -160,7 +181,7 @@ export function sourceFragment(source:string,from:string,to:string){
   re.lastIndex=hit.index+1
   if(re.exec(source))return {multiple:true,text:source}
   const replacement=counts.length===1&&to.replace(count,'#')===from.replace(count,'#')
-    ?to.replace(count,(_,d)=>(/\d/u.test(hit[1]!)?numberOf(d):/\d/u.test(d)?digits[Number(d)]!:d)+hit[2]!):to
+    ?to.replace(count,(_,d)=>(/\d/u.test(hit[1]!)?numberOf(d):/\d/u.test(d)?hanCount(Number(d)):d)+hit[2]!):to
   return {multiple:false,text:source.slice(0,hit.index)+replacement+source.slice(hit.index+hit[0].length)}
 }
 
@@ -184,7 +205,10 @@ export function protectedCover(raw:string,partial=false){
   const body=text.slice(0,guard.index).replace(/[，,]$/u,'')
   const field=/^((?:麻烦你?|请你?|你?帮我|替我|给我)*(?:把|将)?)(封[面免])的?([主副])标题(?:改成|改为|换成|修改为|写成|替换为)[，,：:]?[\p{Script=Han}A-Za-z0-9]{1,32}$/u.exec(body)
   if(!field||field[3]===guard[1]||/不|别|先等|稍等|等等|停|取消|算了|说|然后|接着|发送|删除|点击|密码|验证码|支付|授权|转账|提交|操作|再把|顺便|到时候|还是/u.test(body))return
-  const instruction=body.replace(field[2]!,'封面')
+  // Strip the restriction on the original string, preserving spacing
+  // in dictated names. Whitespace in the address may differ by decoder.
+  const original=raw.replace(/[，,\s]*(?:主|副)\s*标\s*题\s*不\s*[要用]\s*(?:改|动|碰)\s*[。.]*\s*$/u,'')
+  const instruction=original.replace(/封\s*[面免]/u,'封面')
   if(fieldEdits(instruction)?.length!==1)return
   return {instruction,exact:field[2]==='封面',protected:guard[1]}
 }
@@ -255,7 +279,9 @@ export function fieldEdits(raw:string):FieldEdit[]|undefined{
     const [target,payload,...more]=part.split(assignment)
     if(!target||!payload||more.length)return
     const areaName=column.exec(target)?.[1]
-    const targetWords=target.replace(column,'').replace(/(?:麻烦你?|请你?|帮我|替我|给我)$/u,'').replace(/^(?:页内|页|大|主)(?=标题)/u,'')
+    const targetWords=target.replace(column,'')
+      .replace(/^(?:顶部|上面|上方|上边)(?:那|这)(?:一|1)?(?:行|排)的?(?=[大主页]标题$)/u,'')
+      .replace(/(?:麻烦你?|请你?|帮我|替我|给我)$/u,'').replace(/^(?:页内|页|大|主)(?=标题)/u,'')
     // In a spoken quotation, the old copy can itself contain "中", a
     // quantity or an action verb. Bind it as a literal precondition.
     const quote=/^([^，,]{2,12}?)(?:(?:里面?|当中|中)的?|[，, ]*(?:帮我|请你?|替我|麻烦你?|给我)?(?:把|将))([^，,；;]{1,35}?)[，, ]*(?:这|那)(?:一句话?|句话?|个词|几个字|段话?|行字)$/u.exec(targetWords)
@@ -265,7 +291,7 @@ export function fieldEdits(raw:string):FieldEdit[]|undefined{
     if(!role||surplus.length||fragment!==undefined&&(!fragment.trim()||fragment.length>35))return
     const value=payload.trim().replace(/^[，,：:]\s*/u,'')
     const pair=fragment?countPair(fragment,value):undefined
-    const from=pair?.left??fragment,to=pair?.right??value
+    const from=pair?.left??fragment?.trim(),to=pair?.right??value
     if(!to||to.length>50||describesRewrite(to)||/[，,。；;\n]|改一下|增加|标红|设为|格式|简短|排版|扩写|精简|风格|语气|翻译|缩写|更[加好有像]|适合|能不能|可以吗|简洁|精炼|概括|更短|简练|风趣|专业|醒目|一句|建议|突出|原来|形式|一样|正式|一点|一些|字以|左右$|保留|保持|照旧|不动|不变|帮我|改掉|就行|再[给把将加换改]|并[且把将加]|对齐|不要|别动|删|原文|的意思|换个|跟.+一样|中英文|中文|英文|同样/u.test(to))return
     // Never reinterpret a paragraph rewrite as permission to clear all
     // existing body lines, or a source attribution as arbitrary title text.
@@ -291,11 +317,21 @@ export function alignSpokenTarget(cloud:string,local:string){
   return b.slice(0,start)+loc[1]+b.slice(end)
 }
 
+const quantities=(value:string)=>normalizeCount(compareClock(value)).match(/[-−]?\d+(?:[.．]\d+)?%?/gu)??[]
+
+// A classifier can disappear into a digit. When that also prevents
+// parsing the edit, explain the disagreement without granting a retry.
+export function disputedEditNumbers(cloud:string,local:string){
+  if(![cloud,local].every(s=>assignment.test(s)&&hasPresentationField(s)))return false
+  const values=(s:string)=>quantities(s.replace(/第\s*\d+\s*页/gu,''))
+  const a=values(cloud),b=values(local)
+  return a.length>0&&b.length>0&&a.join()!==b.join()
+}
+
 // A conflict in a numeric value must not fall back to a generated rewrite.
 export function conflictingQuantities(cloud:string,local:string){
   const a=fieldEdits(cloud),b=fieldEdits(local)
   if(!a||!b||a.length!==b.length)return false
-  const quantities=(value:string)=>normalizeCount(value).match(/[-−]?\d+(?:[.．]\d+)?%?/gu)??[]
   return a.some((e,i)=>[e.from??'',e.to].some((part,k)=>{
     const first=quantities(part),second=quantities(k?b[i]!.to:b[i]!.from??'')
     return first.length&&second.length&&first.join()!==second.join()
@@ -314,10 +350,18 @@ export function agreedFieldText(cloud:string,local:string){
      !['title','subtitle','heading','chartTitle'].includes(fields[0]!.role)))return
   // parseScope independently compares the actual page numbers. Do not
   // normalize digits inside the new words or a quoted source fragment.
-  const compact=(value:string)=>value.replace(/(?<=\d)[.．](?=\d)/gu,'点').replace(/[\s，,。；;：:.]/gu,'')
+  const compact=(value:string)=>compareClock(value).replace(/(?<=\d)[.．](?=\d)/gu,'点').replace(/[\s，,。；;：:.]/gu,'')
     .replace(/^((?:请你?|你帮我|帮我|替我|麻烦你?|给我|先|接着|再)*(?:把|将)?第)[一二两三四五六七八九十\d]+页/u,'$1#页')
   const a=compact(phrase),b=compact(local)
   if(a===b)return phrase
+  // One recognizer may suppress a spoken 儿 suffix in demonstratives.
+  // Keep a witnessed syllable in literal copy, never in a selector.
+  if(fields.length===1&&!fields[0]!.from&&fieldEdits(local)?.length===1){
+    const longer=a.length>b.length?phrase:local,shorter=longer===phrase?b:a
+    const offset=longer.search(assignment)+2
+    if(offset>=2&&compact(longer).length===shorter.length+1&&
+       compact(longer.slice(0,offset)+longer.slice(offset).replace(/([哪这那])儿/u,'$1'))===shorter)return longer
+  }
   // A missing pause between *two complete* title assignments is common.
   // Match both field addresses literally and every syllable with its tone.
   // Use the primary spelling intact. Never guess quantities or directions.

@@ -1,6 +1,7 @@
 import { pinyin } from 'pinyin-pro'
 import { protectedTableRead } from './workspace-questions'
 import { sheetUndoKind } from './workspace-tables'
+import { protectedColumn } from './workspace-visual'
 import { hasPresentationField, protectedCover, requestedRoles } from './workspace-fields'
 
 // Parse a narrow, typed envelope around a document command. At admission
@@ -49,7 +50,20 @@ export function sameReminder(main:string,local:string){
   const clean=(s:string)=>s.replace(/[，,。.!！\s]/gu,'')
   const a=clean(main),b=clean(local)
   if(a===b)return true
-  if(a.length!==b.length||a.length<12||a.length>120)return false
+  if(a.length!==b.length||a.length<10||a.length>120)return false
+  // Keep Seed's spelling for a dictated reminder. The witness may
+  // choose a homophone or a different reading of a polyphone. Bound
+  // the disagreement to one short word, never a quantity or negation.
+  const changed=Array.from(a, (ch,i)=>ch===b[i]?-1:i).filter(i=>i>=0)
+  if(changed.length&&changed.length<=2&&changed[0]!>=4&&changed.at(-1)!-changed[0]!<=1&&
+     changed.every(i=>{
+       const pair=a[i]!+b[i]!
+       if(!/^\p{Script=Han}{2}$/u.test(pair)||immutable.test(pair)||/[请问说谁姓叫名]/u.test(pair))return false
+       const variants=(ch:string)=>pinyin(ch,{type:'array',toneType:'num',multiple:true})
+       const second=variants(b[i]!)
+       return variants(a[i]!).some(sound=>second.includes(sound))
+     }))return true
+  if(a.length<12)return false
   const prefix=(s:string)=>/^([\p{Script=Han}]{2,24})(?:的时候|之前|之后|时)(?:提醒|记得|别忘|注意|请记住|务必)/u.exec(s)?.[1]
   const x=prefix(a),y=prefix(b)
   if(!x||!y||x.length!==y.length||a.slice(x.length)!==b.slice(y.length))return false
@@ -99,8 +113,8 @@ export function directedNote(raw:string){
 // Only syntactic control words are returned. The original utterance still
 // goes through withdrawal, privacy and dual-recognition checks.
 export function controlWords(raw:string){
-  const cover=protectedCover(raw)
-  if(cover)return cover.instruction
+  const protectedEdit=protectedCover(raw)??protectedColumn(raw)
+  if(protectedEdit)return protectedEdit.instruction
   const question=protectedTableRead(raw)
   if(question)return question
   if(/撤|退回|还原/u.test(raw)&&sheetUndoKind(raw)==='addChart')return '撤销图表'

@@ -81,7 +81,7 @@ export function workCandidate(raw:string, mode?:string) {
   const analysis=workMode(mode)&&(directive.test(words)||inspection.test(words))&&inquiryOnly({text:words})
   if(protectedTableRead(words))return mode==='spreadsheet'
   if(mode==='presentation'&&quotedChange(words))return true
-  const sheetTask=mode==='spreadsheet'&&(artifact.test(words)||spokenChart(words)||sheetUndoKind(words))
+  const sheetTask=mode==='spreadsheet'&&(artifact.test(words)||spokenChart(words)||sheetUndoKind(words)||newSeries(words))
   if (!analysis&&!sheetTask&&!task.test(words)&&!(directive.test(words)&&(target.test(words)||namedModes(words).length))) return false
   if (clientCommands(words,true,{list:'projects'})) return false
   // Never reinterpret field dictation, a URL, an app switch or a pointer

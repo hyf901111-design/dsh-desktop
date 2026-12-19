@@ -1,5 +1,5 @@
 import { pinyin } from 'pinyin-pro'
-import { describesRewrite, fieldTarget, requestedRoles } from './workspace-fields'
+import { describesRewrite, fieldEdits, fieldTarget, requestedRoles } from './workspace-fields'
 
 // Resolve a spoken colour against the inspected text run. Keep near-neutral
 // inks out of the hue wheel and never use theme names as evidence.
@@ -20,7 +20,7 @@ export function inkFamily(hex?:string){
   return h<307?'紫':'粉'
 }
 
-const qualifier=/[，,。 ]*(左|右)(?:边|侧|栏|列|手边|半边)(?:的)?(?:文[字案]|内容|标题|小标题|正文|那[行段])?(?:就|都|还|要)*(?:原样保留|保留原样|保持原样|维持原样|保持不变|原封不动|照旧)(?:啊|呀|哦|吧|就好|就行)?[。.！!]*$/u
+const qualifier=/[，,。 ]*(左|右)(?:边|侧|栏|列|手边|半边)(?:的)?(?:文[字案]|内容|标题|小标题|正文|那[行段])?(?:就|都|还|要)*(?:原样保留|保留原样|保持原样|维持原样|保持不变|原封不动|照旧|(?:不用|别)(?:碰|改|修改))(?:啊|呀|哦|吧|就好|就行)?[。.！!]*$/u
 const sides=(instruction:string)=>[...new Set(instruction.match(/[左右](?=边|侧|栏|列|手边|半边)/gu)??[])]
 const change=/改成|换成|修改为|改为|写成|替换为/u
 
@@ -36,6 +36,20 @@ export function protectedAssignment(text:string){
   if(!copy?.trim()||extra.length||areas.length!==1||areas[0]===tail[1]||/[“「"][^”」"]*$/u.test(copy))
     throw Error('保留范围与修改范围不明确，请分别说明两栏')
   return instruction
+}
+
+// Admission alone cannot grant a new scope. Negative tails need one
+// literal replacement on the opposite side in both readings.
+export function protectedColumn(raw:string){
+  if(raw.length>240||!/(?:不用|别)(?:碰|改|修改)[。.！!]*$/u.test(raw))return
+  const text=raw.trim()
+  const tail=qualifier.exec(text)
+  if(!tail)return
+  const instruction=text.slice(0,tail.index)
+  if(/[不别]|等等|稍等|算了|停止|取消|顺便|如果|假如|说|支付|发送|密码|删除|授权|提交/u.test(instruction))return
+  const fields=fieldEdits(instruction)
+  if(fields?.length!==1||fields[0]?.area!==(tail[1]==='左'?'right':'left'))return
+  return {instruction,exact:true,protected:tail[1]}
 }
 
 export function inkReference(raw:string){

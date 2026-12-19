@@ -1732,3 +1732,145 @@ it('binds polite, field-first speaker reminders without rewriting numbers or cal
   expect(f.after().slides[2]!.remark).toContain('记得预留4分钟供提问')
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it('separates completed actions from their units in both quantitative questions and chart projections',async()=>{
+  const {metricAnswer,completedMeasure}=await import('../src/main/quick-command/workspace-metrics')
+  const {tableChart}=await import('../src/main/quick-command/workspace-tables')
+  const {totalQuestion}=await import('../src/main/quick-command/workspace-questions')
+  const sample={range:'A1:D4',cells:[['馆名','样品','已寄','已退回'],['北店',45,7,0],['东店',34,11,4],['南店',21,6,2]]}
+  const question='帮忙算一下这些店一共寄了多少件样品？',other=question.replace('寄了','记了')
+  const table=describeTable(sample,question)!
+  const doc={view:{sheets:[{sheetId,table,metrics:metricContext(table,sample,''),samples:[sample]}]}} as unknown as Parameters<typeof metricAnswer>[0]
+  expect(totalQuestion(question)).toBe(true)
+  const ask=vi.fn()
+  expect(await metricAnswer(doc,other,ask,question)).toBe('已寄合计 24')
+  expect(await metricAnswer(doc,'各家店的样品一共有多少件？',ask,question.replace('寄了','有'))).toBe('样品合计 100')
+  const command='画条形图，对比各馆名寄出去的样品，图名写物流情况'
+  const scope={intent:'edit',actions:['addChart'],ranges:[],chartLocal:command} as unknown as Parameters<typeof tableChart>[1]
+  expect(tableChart(doc,scope,command)?.operations[0]).toMatchObject({title:'物流情况',series:[2],kind:'horizontal'})
+  const rank='请查一下哪家店寄出去的样品最多，寄了多少？'
+  const asr=rank.replace('寄出去','记出去')
+  const witness=asr.replace('寄了','记了')
+  expect(totalQuestion(asr)).toBe(true)
+  expect(totalQuestion(witness)).toBe(true)
+  expect(totalQuestion(rank.replace('寄了','坏了'))).toBe(false)
+  expect(totalQuestion(rank.replace('寄了','损失了'))).toBe(false)
+  expect(await metricAnswer(doc,asr,ask,witness)).toBe('东店的已寄最高，为 11')
+  expect(await metricAnswer(doc,witness,ask,witness)).toBeUndefined()
+  expect(completedMeasure(table,other,other)).toBeNull()
+  expect(await metricAnswer(doc,question,ask,question.replace('寄了','退回了'))).toBeUndefined()
+  expect(await metricAnswer(doc,other,ask,other)).toBeUndefined()
+  expect(completedMeasure(table,question,question.replace('寄了','退回了'))).toBeNull()
+  expect(completedMeasure(table,question,question.replace('寄了','没寄了'))).toBeNull()
+  expect(completedMeasure({...table,measures:[...table.measures,{...table.measures[1]!,name:'已记'}]},question,other)).toBeNull()
+  expect(ask).not.toHaveBeenCalled()
+})
+
+it('binds an implicit label only between the new axis and two confirmed operands',async()=>{
+  const sample={range:'A1:C3',cells:[['仓库','库存','已寄'],['东',81,2],['西',40,9]]}
+  const words='在最右边加一列现货，用库存减去已记，每行都要有公式。'
+  const tab={sheetId,table:describeTable(sample,words),samples:[sample],lastUsedColumn:3,lastUsedRow:3}
+  const doc={view:{sheets:[tab]}} as unknown as Parameters<typeof planSeries>[0]
+  const ask=vi.fn(async()=>({skip:true}))
+  const result=await planSeries(doc,'列',words,ask,words.replaceAll('，','').replace('已记','已寄'))
+  expect(result.operations[0]).toMatchObject({range:'D1:D3',
+    cells:[['现货'],[{formula:'=B2-C2'}],[{formula:'=B3-C3'}]]})
+  await expect(planSeries(doc,'列',words,ask,words.replace('库存减去已记','已记减去库存'))).rejects.toThrow(/算式/)
+  expect(ask).not.toHaveBeenCalled()
+  await expect(planSeries(doc,'列',words,ask,words.replace('现货','余款'))).rejects.toThrow(/表头/)
+  await expect(planSeries(doc,'列',words,ask,words.replace('用库存','库存'))).rejects.toThrow(/表头/)
+})
+
+it('uses the category relation to corroborate a full spoken chart field including its tone',async()=>{
+  const {tableChart}=await import('../src/main/quick-command/workspace-tables')
+  const sample={range:'A1:D3',cells:[['商场','进场','已售','员工人数'],['北',28,4,5],['西',44,19,3]]}
+  const command='画个条形图比较每个商场的已受件数，图名写采购对照。'
+  const tab={sheetId,table:describeTable(sample,command)!,samples:[sample]}
+  const doc={view:{sheets:[tab]}} as unknown as Parameters<typeof tableChart>[0]
+  const compare=(text:string,chartLocal:string)=>tableChart(doc,
+    {intent:'edit',actions:['addChart'],ranges:[],chartLocal} as unknown as Parameters<typeof tableChart>[1],text)
+  const other=command.replace('已受','一受')
+  expect(compare(command,other)?.operations[0]).toMatchObject({title:'采购对照',kind:'horizontal',series:[2]})
+  expect(()=>compare(command,other.replace('一受','员工人数'))).toThrow(/指标/)
+  expect(()=>compare(command,other.replace('件数','金额'))).toThrow(/指标/)
+  sample.cells[1]![0]='已受'
+  expect(()=>compare(command,other)).toThrow(/指标/)
+})
+
+it('matches a clock time only inside a named period and preserves the spoken minute',async()=>{
+  const {agreedFieldText,conflictingQuantities}=await import('../src/main/quick-command/workspace-fields')
+  const {protectedCover}=await import('../src/main/quick-command/workspace-fields')
+  expect(protectedCover('封面主标题改成Night Watch，副标题不要改。')?.instruction).toBe('封面主标题改成Night Watch')
+  const a='封面的副标题改为傍晚6点25分开场'
+  const b='封面的副标题改为傍晚 6:25 开场'
+  expect(agreedFieldText(a,b)).toBe(a)
+  expect(conflictingQuantities(a,b)).toBe(false)
+  expect(conflictingQuantities(a,b.replace('25','05'))).toBe(true)
+  expect(agreedFieldText(a,b.replace('傍晚','早上'))).toBeUndefined()
+  expect(agreedFieldText(a.replace('傍晚','比分'),b.replace('傍晚','比分'))).toBeUndefined()
+  expect(agreedFieldText('副标题改为上午9点半开始','副标题改为上午9:00开始')).toBeUndefined()
+  const f=existingTemplate()
+  await f.runner.run({binding:f.runner.current(),text:a,local:b},f.abort.signal,vi.fn())
+  expect(f.view(1)[1]?.text).toBe('傍晚6点25分开场')
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('matches two-digit quantities with classifiers in place, without crossing number boundaries',async()=>{
+  const {sourceFragment}=await import('../src/main/quick-command/workspace-fields')
+  const {protectedColumn}=await import('../src/main/quick-command/workspace-visual')
+  expect(sourceFragment('配发六十二台设备。','62台','19台')?.text).toBe('配发十九台设备。')
+  expect(sourceFragment('留下 16 台','十六台','三十台')?.text).toBe('留下 30 台')
+  expect(sourceFragment('三十台，30台','30台','九台')?.multiple).toBe(true)
+  for(const s of ['三百六十二台','162台','0.62台','一点六十二台','062台'])
+    expect(sourceFragment(s,'62台','十台')).toBeUndefined()
+  const raw='把第三页左侧的正文里的 16 台改成 13 台，右侧的别改。'
+  expect(protectedColumn(raw)?.instruction).toBe('把第三页左侧的正文里的 16 台改成 13 台')
+  expect(protectedColumn(raw.replace('左侧','右侧'))).toBeUndefined()
+  expect(protectedColumn('同事说'+raw)).toBeUndefined()
+  expect(protectedColumn(raw+'等等')).toBeUndefined()
+  const f=existingTemplate()
+  const say=(text:string,local=text)=>f.runner.run({binding:f.runner.current(),text,local},f.abort.signal,vi.fn())
+  const edit='把第三页左边的正文里检查改成清点，右边的不用碰。'
+  await expect(say(edit,edit.replace('右边','左边'))).rejects.toThrow()
+  expect(f.after()).toEqual(f.deck)
+  await say(edit)
+  expect(f.view(2).map(e=>e.text)).toContain('清点工具')
+  expect(f.view(2).map(e=>e.text)).toContain('穿戴救生衣')
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('explains rejected numbers even if a classifier was swallowed by ASR',async()=>{
+  const f=existingTemplate()
+  const text='把第三页左边正文里的42改成15，把右边的别碰。'
+  const local='把第三页左边正文里的40把改成15把右边的别碰'
+  await expect(f.runner.run({binding:f.runner.current(),text,local},f.abort.signal,vi.fn())).rejects.toThrow(/数字不一致/)
+  expect(f.after()).toEqual(f.deck)
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('reads the two real fields once, including a polite read confirmed by the planner',async()=>{
+  const f=existingTemplate()
+  const local='能不能读一遍第三页的两个小标题？'
+  const say=(text:string)=>f.runner.run({binding:f.runner.current(),text,local},f.abort.signal,vi.fn())
+  const answer=await say(local)
+  expect(answer).toMatch(/左栏.*出发前[\s\S]*右栏.*进入前/)
+  expect(answer.match(/出发前|进入前/gu)).toHaveLength(2)
+  expect(f.model).not.toHaveBeenCalled()
+  f.model.mockResolvedValueOnce('{"intent":"read","pages":[3]}')
+  expect(await say(local.replace('读','度'))).toBe(answer)
+  expect(f.model).toHaveBeenCalledTimes(1)
+  expect(f.after()).toEqual(f.deck)
+})
+
+it('retains witnessed colloquial syllables in slide copy and checks disputed note words with tone',async()=>{
+  const {sameReminder}=await import('../src/main/quick-command/workspace-speech')
+  expect(sameReminder('记得提醒后排人员核对座次','记得提醒后排人员合队座次')).toBe(true)
+  expect(sameReminder('记得提醒后排人员核对座次','记得提醒后排人员回到座次')).toBe(false)
+  expect(sameReminder('记得提醒后排人员等两分钟','记得提醒后排人员等三分钟')).toBe(false)
+  const f=existingTemplate()
+  const text='第三页顶部那行主标题改成从这开始'
+  const local='第三页顶部那型主标题改成从这儿开始'
+  await f.runner.run({binding:f.runner.current(),text,local},f.abort.signal,vi.fn())
+  expect(f.view(2).find(x=>x.role==='title')?.text).toBe('从这儿开始')
+  expect(f.model).not.toHaveBeenCalled()
+})

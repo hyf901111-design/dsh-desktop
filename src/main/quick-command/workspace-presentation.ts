@@ -311,7 +311,7 @@ export function literalRead(text:string){
   const subject=compact.replace(/(?:分别|都)?(?:念|读|朗读|复述)(?:一遍|一下)?给我听听?$|(?:写的|写着|写了|说的|内容)是?什么(?:内容)?$|(?:分别|各自|都)?叫(?:做)?(?:什么|啥)$/u,'')
   if(subject!==compact&&requestedRoles(subject).size&&
      !/改|换|添加|写|调整|翻译|分析|总结|哪|怎么|为什么|多少|格式|颜色|几号|几磅|字数|字号|不同|位置|第.{1,3}[行段句字]|全部|整[份篇]|只念|不要|如果|撤销|顺便|然后/u.test(subject))return true
-  return /^(?:再|先|接着)?(?:请你?|麻烦你?|你?帮我|替我|给我|帮忙)*(?:(?:把|将)[^，。？！]{1,30})?(?:念|读|朗读|复述)/u.test(text.replace(/\s+/gu,''))&&
+  return /^(?:能不能|能否|可不可以|可以)?(?:再|先|接着)?(?:请你?|麻烦你?|你?帮我|替我|给我|帮忙)*(?:(?:把|将)[^，。？！]{1,30})?(?:念|读|朗读|复述)/u.test(text.replace(/\s+/gu,''))&&
     !/然后|再把|顺便|改|写|总结|看看|说说|分析|讲讲|翻译|解释|概括|第.{1,3}[行段句字]|前.{1,3}个字|最后.{1,3}个字|每一|所有|几号|什么|多少|谁|哪个|为何|整个|全文/u.test(text)
 }
 export function literalAnswer(doc:WorkDocument,instruction:string){
