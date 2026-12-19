@@ -50,7 +50,7 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   // should not need to repeat the app's name on every turn.
   if(mode&&['scheduled','integrations','knowledge'].includes(mode)&&
      /任务|分类|列表|结果|匹配(?:项|的)|条件|插件|技能|总数|名称|名字|文件|条目/u.test(text)&&
-     /念|读|报|数一|看看|说说|几个|几[条项份]|哪些|什么|哪种|啥|分别|有没有/u.test(text))return true
+     /念|读|报|数一|看看|说说|几个|几[条项份]|多少[个条项份]?|哪些|什么|哪种|啥|分别|有没有/u.test(text))return true
   if(!strong && (mode && !['integrations','scheduled','knowledge'].includes(mode) || !related.test(text)))return false
   return read.test(text)||direct.test(text)
 }

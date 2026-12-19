@@ -125,7 +125,7 @@ it('rejects conflicting speech, withdrawn clauses and unknown targets before any
   const ui=new ClientInterface(probe,navigate,()=>true)
   for(const [text,local] of [
     ['定时任务只看暂停的','定时任务只看已完成的'],['搜索红色','搜索绿色'],
-    ['只看已开启的任务','已开启的任务有多少？'],['把左侧栏收起来，算了'],['同事说把右侧栏收起来'],
+    ['只看已开启的任务','已开启的任务有多少？'],['把左侧栏收起来，算了'],['同事说把右侧栏收起来'],['刚才阿杰说他想把没开的插件都启用'],['设计那边讲她们准备打开底部面板'],
     ['恢复运行全部任务'],['切换到插件中心，搜索私钥'],['只看已开启和暂停的任务']
   ])await expect(ui.run({text:text!,local},new AbortController().signal,vi.fn())).rejects.toThrow()
   expect(navigate).not.toHaveBeenCalled()
@@ -1333,6 +1333,10 @@ it('does not report the whole category when a descriptive switch question cannot
       .run({text:question},new AbortController().signal,()=>{})
     await expect(ask()).rejects.toThrow(/范围/)
     expect(await ask(async()=>'["off"]')).toMatch(/未启用 1 项.*日历桥接/)
+    expect(await ask(async()=>'[{"key":"off"}]')).toMatch(/未启用 1 项.*日历桥接/)
+    await expect(ask(async()=>'[{"key":"off","go":"files"}]')).rejects.toThrow()
+    await expect(ask(async()=>'["paused"]')).rejects.toThrow()
+    expect(interfaceCandidate('这一页里头任务一共有多少条','scheduled')).toBe(true)
     expect(navigate).not.toHaveBeenCalled()
   }finally{await page.close()}
 })

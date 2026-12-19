@@ -223,7 +223,7 @@ export function descriptiveRead(raw: string, view: InterfaceSnapshot) {
       '',
     )
     .replace(
-      /列表|结果|页面|界面|屏幕|这边|上面|里面|这里|这儿|定时|计划|任务|技能|插件中心|插件|条目|项目|应用|工具|状态|数据|内容|清单|明细|记录|具体|分别|刚才|还能|还有/gu,
+      /列表|结果|页面|界面|屏幕|这边|上面|里面|这里|这儿|定时|计划|任务|技能|插件中心|插件|条目|项目|应用|工具|状态|数据|内容|清单|名单|明细|记录|具体|分别|刚才|还能|还有/gu,
       '',
     )
     .replace(
@@ -246,9 +246,36 @@ export async function resolveDescription(
     Object.values(view.groups ?? {}).some((group) => group.names.some((name) => name && question.includes(flat(name))))
   const fail = '没确认要核对的范围，请说明任务状态、类型或启用情况'
   if (unsafe || !interpret || view.busy) throw Error(fail)
-  const keys = await matchGroups(question, view, [], interpret, signal)
-  if (keys.length !== 1) throw Error(fail)
-  return keys[0]!
+  // A single colloquial predicate is classified on the atomic fields.
+  // A cartesian menu nudges the model to enumerate all intersections of
+  // one state instead of choosing that state. Counts stay on this device.
+  const meanings: Record<string, string> =
+    view.surface === 'integrations'
+      ? { on: '启用，开关在开的位置', off: '未启用，开关在关的位置' }
+      : {
+          enabled: '已开启，按计划自动执行',
+          paused: '已暂停，需人工恢复才继续',
+          completed: '已完成，任务已经结束',
+          global: '全局任务，独立于看板卡片',
+          component: '组件任务，依附于看板卡片',
+        }
+  const ids = Object.keys(meanings).filter((key) => view.groups?.[key])
+  const options = Object.fromEntries(ids.map((id) => [id, meanings[id]]))
+  const prompt =
+    '理解用户想从界面读哪一组。根据日常口语或比喻，选出一个含义明确对应的属性。' +
+    '只输出一个JSON字符串数组，合法输出仅限' +
+    ids.map((id) => JSON.stringify([id])).join('、') +
+    '。' +
+    '询问数量或名称都是读取。故障、原因推测、执行动作、无关或不明确返回 []。' +
+    JSON.stringify({ options, question })
+  const keys = await classify(interpret, prompt, signal)
+  if (!Array.isArray(keys) || keys.length !== 1) throw Error(fail)
+  const value = keys[0]
+  // Some providers wrap a scalar in a single "key" property. Do not read
+  // objects with other fields, tolerate prose, or coerce generated values.
+  const id = value && typeof value === 'object' && Object.keys(value).join(',') === 'key' ? value.key : value
+  if (typeof id !== 'string' || !ids.includes(id)) throw Error(fail)
+  return id as string
 }
 
 function universe(view: InterfaceSnapshot, text: string, keys: string[]) {
