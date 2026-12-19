@@ -148,6 +148,8 @@ export class CommandController {
         const cancelled = this.utterance === 'cancelled'
         this.utterance = undefined
         if (cancelled && !stopCommand(event.text) && !endListening(event.text)) {
+          this.loudFrames = 0
+          this.update({speech:'listening',level:0})
           transcribe?.discard?.()
           return
         }
@@ -303,8 +305,13 @@ export class CommandController {
   // Manual input owns the client. Cancel late cloud finals, queued steps
   // and list references together, but continue listening for a new request.
   takeOver() {
-    const busy = this.task || this.pending.length || this.recognition || this.utterance === 'partial'
-    if (this.utterance === 'partial') this.utterance = 'cancelled'
+    // A short command can reach the end-of-speech state before its first
+    // partial. Its delayed transcript still belongs to the old interaction.
+    const phrase = this.utterance === 'partial' ||
+      (this.view.speech === 'transcribing' && this.utterance !== 'cancelled')
+    const busy = this.task || this.pending.length || this.recognition || phrase
+    if (phrase) this.utterance = 'cancelled'
+    if (this.game.active) this.game.release()
     this.execution.clearContext?.()
     if (!busy) return
     this.cancelTasks()

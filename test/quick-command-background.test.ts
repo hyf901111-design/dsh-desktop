@@ -110,7 +110,7 @@ it.each(['sidebar','shortcut'])('keeps both windows inactive after %s opening, a
   expect(rpc.mock.calls.map(([name])=>name)).toEqual(['workspace.create'])
 })
 
-it.each(['manual-interruption','renderer-refusal'])('drops pending speech, latent cloud results and an unfinished phrase at %s without losing the next utterance',async mode=>{
+it.each(['manual-interruption','renderer-refusal','no-partial'])('drops pending speech, latent cloud results and an unfinished phrase at %s without losing the next utterance',async mode=>{
   const feed=new EventEmitter(),clear=vi.fn(),draw=vi.fn()
   let reject!:(error:Error)=>void,deliver!:(text:string)=>void
   const run=vi.fn(async(text:string,_signal:AbortSignal)=>{
@@ -121,6 +121,7 @@ it.each(['manual-interruption','renderer-refusal'])('drops pending speech, laten
     send({...req,type:'state',state:'listening'})
     feed.on('phrase',(text,read)=>send({...req,type:'utterance',text},read))
     feed.on('partial',text=>send({...req,type:'partial',text}))
+    feed.on('finishing',()=>send({...req,type:'state',state:'transcribing'}))
     return {ok:true as const,source:'cloud' as const}
   }),cancel:vi.fn(),stop:vi.fn()}
   const controller=new CommandController(voice,{run,clearContext:clear,clientFocused:()=>true,dispose:vi.fn()},draw)
@@ -131,8 +132,9 @@ it.each(['manual-interruption','renderer-refusal'])('drops pending speech, laten
     feed.emit('phrase','打开管理用量',async()=>'打开管理用量')
     feed.emit('phrase','新建空白表格',()=>new Promise<string>(resolve=>{deliver=resolve}))
     await vi.waitFor(()=>expect(deliver).toBeDefined())
-    feed.emit('partial','打开会话')
-    if(mode==='manual-interruption'){
+    if(mode==='no-partial')feed.emit('finishing')
+    else feed.emit('partial','打开会话')
+    if(mode!=='renderer-refusal'){
       controller.takeOver()
       reject(Error('old server reply'))
     }else reject(new ManualTakeover())
