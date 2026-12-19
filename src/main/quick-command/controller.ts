@@ -338,7 +338,7 @@ export class CommandController {
       clearTimeout(timeout)
       if (cloud === undefined) this.update({recognition:this.view.recognition === 'local' ? 'local' : 'fallback'})
       else if (cloud) this.update({recognition:'cloud',cloudTurn:turn,cloudResults:(this.view.cloudResults ?? 0)+1})
-      const spoken=cloud&&withoutAddress(cleanSpeech(cloud))
+      const spoken=cloud&&withoutAddress(cleanSpeech(cloud),preferClient)
       const lateRead=!!inspection&&Date.now()-paused>=recognitionWindow
       if(lateRead&&(!spoken||!sameBinding(binding,workspace.current())||!this.admitsWork(spoken,mode)||
          !inquiryOnly({text:spoken})||following)){
@@ -451,7 +451,7 @@ export class CommandController {
   }
 
   submit(value: string) {
-    if (!this.capture) this.dispatch(withoutAddress(value.trim()),false)
+    if (!this.capture) this.dispatch(withoutAddress(value.trim(),this.execution.clientFocused?.()??false),false)
   }
 
   // Manual input owns the client. Cancel late cloud finals, queued steps

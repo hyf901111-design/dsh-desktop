@@ -1,6 +1,19 @@
 import { it, expect, vi } from 'vitest'
-import { VoiceIntent, directedSpeech, confirmedTranscript } from '../src/main/quick-command/voice-intent'
+import { VoiceIntent, directedSpeech, confirmedTranscript, withoutAddress } from '../src/main/quick-command/voice-intent'
 import { CommandController } from '../src/main/quick-command/controller'
+
+it('removes only a spoken client address before a real request and preserves dictated names',()=>{
+  for (const name of ['奥德赛，','你好，奥德赛','EWork Odyssey: ','Odyssey ','Siren，奥德赛，']){
+    const body='把标题改成奥德赛回忆录'
+    expect(withoutAddress(name+body,true)).toBe(body)
+  }
+  for (const text of ['奥德赛图鉴的宽度是多少','在奥德赛里查一下任务','奥德赛的文档是哪个','奥德赛我说的是昨天的事','EWorker 把侧栏关掉'])
+    expect(withoutAddress(text,true)).toBe(text)
+  expect(withoutAddress('奥德赛，打开页面',false)).toBe('奥德赛，打开页面')
+  const gate=new VoiceIntent()
+  for(let i=0;i<8;i++)gate.level(.8)
+  expect(gate.accept('奥德赛，帮我核对选中的卡片，算了',1000,undefined,true,undefined,true,()=>true)).toBeUndefined()
+})
 
 it('vetoes a spoken retraction across ASR spacing and prevents a desktop fallback',()=>{
   for (const action of ['打开偏好设置','把右边栏展开','点一下发送','给我打开编号三']) {

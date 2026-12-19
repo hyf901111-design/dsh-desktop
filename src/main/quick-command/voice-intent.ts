@@ -12,7 +12,14 @@ import { withdrawnRequest } from '../../shared/spoken-navigation'
 // Classify locally, before creating a session or forwarding a new step. Never
 // extract an imperative from the middle of a conversation or quoted speech.
 const address = /^(?:(?:你好|嗨|hey)[，, ]*)?(?:随声助手|电脑助手|freefall|free fall|siren(?![a-z])|塞壬(?!之歌))[，,：: ]*/iu
-export const withoutAddress = (text: string) => text.replace(address,'').trim()
+// The product name is also ordinary content (a card/file/deck title).
+// Only remove a leading vocative before a request in the active client.
+// Never rewrite the rest of the utterance, or turn it into a desktop call.
+const clientInvocation=/^(?:(?:你好|嗨|hey)[，,、\s]*)?(?:奥德赛|EWork(?:\s*Odyssey)?|Odyssey)(?![a-z])[，,、：:\s]*(?=(?:请你?|先|再|就|麻烦你?|我想|我刚才|你|现在|刚才|直接|帮我|替我|给我|[，, ]){0,6}(?:把|将|看[看下]|看一下|查[查下]|查一下|确认|核对|检查|念|读[出一给下]|报[一出]|告诉我|数一下|统计|比较|对比|撤[销消回]|恢复|还原|调整?|改[成为下]|选[中择]|筛选?|切[换去到回]|展开|收起|显示|隐藏|瞧[瞧下]|取消|停[止下]))/iu
+export function withoutAddress(text:string,preferClient=false){
+  const phrase=text.replace(address,'').trim()
+  return preferClient?phrase.replace(clientInvocation,'').trim():phrase
+}
 const polite = /^(?:(?:请你?|麻烦你?|你帮我|帮我|帮忙|给我|替我|现在|先|再|然后|接着|继续|在后台|后台|please\b)[，, ]*)+/iu
 const question = /[?？]|(?:吗|嘛|呢|了没|没有|好不好|行不行|对不对|是不是|怎么样|怎么办|怎么弄|对吧|是吧|对吗|知道吧|了吗)[呀啊吧]?$|^(?:怎么|如何|为什么|有没有|要不要|能不能|是不是|你|他|她|我们|刚才|听说|比如|假如|如果)/iu
 const narration = /^(?:打开|关闭|点击|输入|搜索|保存|下载|安装|发送|删除|选择|复制|粘贴)(?:了|过|的是|的|完了|不了|不到|不动|以后|之后)|(?:以后就|之后就|的时候|这句话|这条指令|这个命令|就可以了|就行了|会不会|能不能|是不是|已经|我说|他说|她说|你说|刚才|昨天|刚刚|说过|说了|你看|你觉得|咱们|你们|我们|要不然)/u
@@ -143,7 +150,7 @@ export function sendRequestKey(text: string) {
 }
 
 function finalReading(raw:string, recent:boolean, preferClient:boolean) {
-  const text = clientTranscript(commandTranscript(cleanSpeech(raw).replace(address,'').trim(),recent),preferClient)
+  const text = clientTranscript(commandTranscript(withoutAddress(cleanSpeech(raw),preferClient),recent),preferClient)
   return preferClient && !vetoSpeech(text) ? repairVoiceLabel(text) : text
 }
 
@@ -203,7 +210,7 @@ export class VoiceIntent {
   // Admit a navigation prefix early, but never interpret it as an action.
   // The full text and relative level are checked again at the actual pause.
   canStream(raw: string, preferClient = false, work?:(text:string)=>boolean) {
-    const request = cleanSpeech(raw).replace(address,'')
+    const request = withoutAddress(cleanSpeech(raw),preferClient)
     const body = request.replace(polite,'')
     const recent = this.last > 0 && Date.now()-this.last < 30_000
     if (this.peaks[0]! < Math.max(.08,recent ? this.reference * .38 : 0)) return false
