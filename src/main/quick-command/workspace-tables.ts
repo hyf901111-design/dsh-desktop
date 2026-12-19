@@ -94,6 +94,24 @@ function chartRequest(text:string){
   const kind=keys.length===1&&!/堆叠|组合|正负|不[要用是]|改成|还是|或|换成|横向|竖向/u.test(request)?chartTypes[keys[0]!]:undefined
   return {request,label,kind}
 }
+// Keep the control verb separate from the quoted chart title. A
+// homophone of 画 can open a review, never authorize a write by itself.
+export function spokenChart(text:string){
+  if(text.length>180||!text.includes('图'))return
+  const {label,kind,request}=chartRequest(text)
+  if(!kind||!label||/[?？]|怎么|为什么|能否|是否|要不要|可以吗|举例|还是|如果|再把|然后|分别|顺便/u.test(request))return
+  const clean=request.replace(/[\s，,。、]/gu,'')
+  const cue=/^(?:(?:先|再|请你?|帮我|给我|替我|麻烦你?|接着))*(?:拿|用|以|把|将|根据|按)([\p{Script=Han}a-zA-Z\d]{1,20}?(?:跟|与|和)[\p{Script=Han}a-zA-Z\d]{1,20}?)(画|化|绘制|做|生成|创建|插入)(?:出|成)?(?:一|1)?(?:个|张|幅)?([\p{Script=Han}]{1,4}图)(?:吧|呗|就行)?$/u.exec(clean)
+  if(!cue||!Object.hasOwn(chartTypes,cue[3]!)||chartTypes[cue[3]!]!==kind)return
+  return {fields:cue[1]!,verb:cue[2]!,kind,title:label[1]!.trim()}
+}
+
+export function chartAgreement(text:string,local:string){
+  const a=spokenChart(text),b=spokenChart(local)
+  return !!a&&!!b&&a.kind===b.kind&&a.title===b.title&&a.fields===b.fields&&
+    (a.verb!=='化'&&b.verb!=='化'||a.verb==='画'||b.verb==='画')
+}
+
 function namedMeasures(table:Table,text:string){
   return table.measures.filter(m=>text.includes(m.name)&&
     !table.measures.some(other=>other!==m&&other.name.includes(m.name)&&!text.replaceAll(other.name,'').includes(m.name)))
@@ -128,6 +146,11 @@ export function tableChart(doc:WorkDocument,scope:WorkScope,text:string) {
   const measures=namedMeasures(table,request)
   if(measures.length!==1||!request.replaceAll(measures[0]!.name,'').includes(table.category.name))return
   const byRow=table.seriesBy==='rows',m=measures[0]!
+  if(scope.directChart){
+    const pair=spokenChart(text)?.fields
+    const a=table.category.name.replace(/\s+/gu,''),b=m.name.replace(/\s+/gu,'')
+    if(!pair||!['和','跟','与'].some(c=>pair===a+c+b||pair===b+c+a))return
+  }
   const cat=parseRange(table.category.range)
   const data=parseRange(m.range)
   const index=byRow?cat.c0:cat.r0
@@ -177,11 +200,15 @@ const undoKinds:Record<string,string>={加粗:'bold',斜体:'italic',底色:'bac
 export function sheetUndoKind(text:string){
   // An object can precede the verb. “Keep the data” constrains chart
   // undo to a batch containing only an insertion, never a cell write.
-  const topic=/^(?:请你?|麻烦你?|帮我|替我|给我|把)*(?:刚才|刚刚|上一次|上一步|最后一步)(?:添加|插入|做|画|设置|调整|加|改)?的?(?:[这那](?:张|个|次|项))?(.{1,5}?)(?:还是|先|给我|帮我)*(?:撤销|还原|退回)(?:一下)?(?:吧|了)?(?:[，,]?(?:表格?里?的?)?(?:数[字据]|原始数据|单元格|公式|其他内容)(?:都|要|还|照样)*(?:留着|保留|保持原样|照旧))?[。.!！]*$/u.exec(text.replace(/\s+/gu,''))
+  const words=text.replace(/\s+/gu,'')
+  // The recognizer sometimes punctuates a spoken “吧” as a question.
+  // Only accept this medial break before a complete preservation clause.
+  const head=words.replace(/(?:[，,]|(?<=吧)[?？])?(?:表格?里?的?)?(?:数[字据]|原始数据|单元格|公式|其他内容|(?:刚才|刚刚|上一步)?(?:加|算|填|写)(?:出来|上|入)?的(?:[那这]?(?:一|几)?[行列]|[那这]些))(?:都|要|还|照样)*(?:留着|保留|保持原样|照旧)[。.!！]*$/u,'')
+  const topic=/^(?:请你?|麻烦你?|帮我|替我|给我|把)*(?:刚才|刚刚|上一次|上一步|最后一步|最后(?=[那这][张个]图))(?:添加|插入|做|画|设置|调整|加|改)?的?(?:[这那](?:张|个|次|项))?(.{1,5}?)(?:还是|先|给我|帮我)*(?:撤销|还原|退回|撤了)(?:一下)?(?:吧|了)?[。.!！]*$/u.exec(head)
   if(topic){
     const name=topic[1]==='图'?'图表':topic[1]!
     const kind=Object.hasOwn(undoKinds,name)?undoKinds[name]:undefined
-    return kind==='addChart'||!/(?:留着|保留|保持原样|照旧)/u.test(text)?kind:undefined
+    return kind==='addChart'||head===words?kind:undefined
   }
   const m=/^(?:请你?|麻烦你?|帮我|替我|给我)*(?:撤销|还原|退回)(?:一下)?(?:刚才|刚刚|上一次|上一步|最后一步)?的?(?:设置|修改|调整|插入|添加|写入)?(.{2,5}?)(?:的?(?:操作|设置|修改|调整))?[。.!！]*$/u.exec(text.replace(/\s+/gu,''))
   return m&&Object.hasOwn(undoKinds,m[1]!)?undoKinds[m[1]!] : undefined

@@ -3,7 +3,7 @@ import { agreedFieldText, alignSpokenTarget, corroborateField, pageAddress, pair
 import { explicitMove, layoutQuestion } from './workspace-layout'
 import { calculationQuestion, rankingDimension, totalQuestion } from './workspace-questions'
 import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
-import { sheetUndoKind, sheetUndoKinds, spokenDestination } from './workspace-tables'
+import { chartAgreement, spokenChart, sheetUndoKind, sheetUndoKinds, spokenDestination } from './workspace-tables'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
 import { modelObject, deniedWork, explicitPages, inquiryOnly, namedModes, sameBinding, workMode, type WorkBinding, type WorkMode, type WorkRequest } from './workspace-intent'
@@ -34,6 +34,7 @@ export type WorkScope = {
   formulas:boolean
   metricQuestion?:boolean
   chartLocal?:string
+  directChart?:boolean
   conditionLocal?:string
   conditionFields?:unknown
   directCondition?:boolean
@@ -84,7 +85,7 @@ export function parseScope(answer:string,request:WorkRequest):WorkScope|undefine
     if(!namedModes(text).includes(mode)||!/(?:做|写|创建|出一|建|来一|弄|制作|生成|设计|起草|整理成|make|build|create|write)/iu.test(text)) return
     if(selected || /当前|这[个张份页]|选中|原来|上面|选区|已有|原表|刚才/.test(text)) return
   } else if(mode!==request.binding?.mode) return
-  if(intent==='undo' && !/撤销|撤回|还原|退回|undo/iu.test(text)) return
+  if(intent==='undo' && !/撤销|撤回|还原|退回|undo/iu.test(text)&&!(mode==='spreadsheet'&&sheetUndoKind(text)))return
   if(intent!=='read'&&inquiryOnly(request))return
   const destination=mode==='spreadsheet'&&intent==='edit'&&requested.includes('write')?spokenDestination(text):undefined
   const heard=destination&&request.local?spokenDestination(request.local):undefined
@@ -198,6 +199,11 @@ export class WorkspaceRunner {
     if(mode==='spreadsheet'&&calculationQuestion(request.text)&&request.local&&calculationQuestion(request.local))
       return parseScope('{"intent":"read"}',request)
     if(mode==='spreadsheet'&&!readOnly&&request.local){
+      if(chartAgreement(request.text,request.local)){
+        const scope=parseScope('{"intent":"edit","actions":["addChart"]}',request)
+        if(scope&&!scope.selected)return {...scope,chartLocal:request.local,directChart:true}
+      }
+      if([request.text,request.local].some(s=>spokenChart(s)?.verb==='化'))return
       const a=formatCondition(request.text),b=formatCondition(request.local)
       if(a&&b){
         if(a.limit!==b.limit||a.relation!==b.relation||a.style!==b.style)return

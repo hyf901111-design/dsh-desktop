@@ -275,6 +275,7 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
     scope.append?await planSeries(doc,scope.append,instruction,async p=>modelObject(await ask(p)),scope.appendLocal):
     doc.mode==='presentation'?await singleFieldPlan(doc,scope,instruction,ask):
     doc.mode==='spreadsheet'?tableChart(doc,scope,instruction):undefined
+  if(scope.directChart&&!local)throw Error('请明确指定图表的分类和数值表头，原数据未改动')
   if(scope.directCondition&&!local)throw Error('请用表头指定筛选条件和需要标记的字段')
   if(scope.editorText&&!local)throw Error('无法确认所指文字，已保留原稿')
   let raw=local?JSON.stringify(local):await ask(prompt)

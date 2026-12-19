@@ -1,4 +1,5 @@
 import { pinyin } from 'pinyin-pro'
+import { sheetUndoKind } from './workspace-tables'
 import { hasPresentationField, requestedRoles } from './workspace-fields'
 
 // Parse a narrow, typed envelope around a document command. At admission
@@ -28,6 +29,8 @@ export function styleInstruction(raw:string){
 export function unfinishedQualification(raw:string){
   if(raw.length>150)return false
   const words=compact(raw)
+  const keep=/(?:[，,]?)((?:刚才|刚刚|上一步)(?:[加算填写](?:出|出来|上|入)?(?:的[那这]?(?:一|几)?[\p{Script=Han}]?(?:留|保|保留)?)?)?)$/u.exec(words)
+  if(keep&&sheetUndoKind(words.slice(0,keep.index))==='addChart')return true
   const base=words.replace(/[，,]*(?:别|不[用要]?)(?:修|更|改|改变|修改|更改|改动|动|碰)?(?:原来?的?|原有的?|文|内|字|正|文案)?$/u,'')
   return base!==words&&!!styleInstruction(base)
 }
@@ -69,6 +72,7 @@ export function directedNote(raw:string){
 // Only syntactic control words are returned. The original utterance still
 // goes through withdrawal, privacy and dual-recognition checks.
 export function controlWords(raw:string){
+  if(/撤|退回|还原/u.test(raw)&&sheetUndoKind(raw)==='addChart')return '撤销图表'
   const style=styleInstruction(raw)
   if(style&&protectedCopy.test(compact(raw)))return style
   const note=directedNote(raw)

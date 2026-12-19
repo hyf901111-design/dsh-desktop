@@ -1339,3 +1339,79 @@ it('treats time-qualified speaker notes as quoted copy only under an explicit no
   expect(f.after().slides[2]!.remark).toContain('讲到备用站的时候')
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it('projects a named reduction across the actual orientation and keeps a compound header intact',async()=>{
+  const {sumLabel}=await import('../src/main/quick-command/workspace-metrics')
+  const rows=[['品种','桃','梨'],['采购',21,7],['补货',9,4]]
+  const ask=vi.fn()
+  for(const horizontal of [true,false]){
+    const axis=horizontal?'行':'列'
+    const cloud='再添。一'+axis+'，取名。总计额，逐'+(horizontal?'列':'行')+'用公式将采购与补货相加。'
+    const local=cloud.replace(/[。，]/gu,'').replace('再添一','在天衣')
+    const sample={range:'A1:C3',cells:horizontal?rows:rows.map((_,i)=>rows.map(r=>r[i]))}
+    const tab={sheetId,table:describeTable(sample,cloud,horizontal?'rows':'columns'),samples:[sample],lastUsedColumn:3,lastUsedRow:3}
+    const doc={view:{sheets:[tab]}} as unknown as Parameters<typeof planSeries>[0]
+    expect(confirmsSeries(cloud,local)).toBe(axis)
+    const cells=(await planSeries(doc,axis,cloud,ask,local)).operations[0]!.cells
+    expect(cells).toEqual(horizontal?[['总计额',{formula:'=B2+B3'},{formula:'=C2+C3'}]]:
+      [['总计额'],[{formula:'=B2+C2'}],[{formula:'=B3+C3'}]])
+    expect(confirmsSeries(cloud,local.replace('相加','相乘'))).toBeUndefined()
+    expect(confirmsSeries(cloud,local.replace('在天衣','再添二'))).toBeUndefined()
+    expect(confirmsSeries(cloud,local.replace('衣'+axis,'衣'+(horizontal?'列':'行')))).toBeUndefined()
+    expect(confirmsSeries(cloud+'再做个总计',local)).toBeUndefined()
+    await expect(planSeries(doc,axis,cloud,ask,local.replace('采购与补货','补货与采购'))).rejects.toThrow(/算式/)
+  }
+  expect(sumLabel('总记数')).toBe('总计数')
+  expect(sumLabel('临时数')).toBe('临时数')
+  expect(sumLabel('总记工作室')).toBe('总记工作室')
+  expect(ask).not.toHaveBeenCalled()
+})
+
+it('separates the reduction in a follow-up from aggregate words inside the measure',async()=>{
+  const {metricAnswer}=await import('../src/main/quick-command/workspace-metrics')
+  const {rankingDimension,tableSubjects}=await import('../src/main/quick-command/workspace-questions')
+  const input='哪条路线的平均时长最低，具体是多少？'
+  expect(rankingDimension(input)).toBe('路线的平均时长')
+  expect(rankingDimension('拿条路线的平均时长最低具体是多少')).toBe('路线的平均时长')
+  expect(rankingDimension('这条路线的平均时长最低具体是多少')).toBeUndefined()
+  expect(tableSubjects('底下加一行，取名平均时长，逐列用公式计算')).toContain('平均时长')
+  const sample={range:'A1:C3',cells:[['路线','时长','平均时长'],['中线',3,14],['东线',8,9]]}
+  const table=describeTable(sample,input,'columns')!
+  const doc={view:{sheets:[{table,metrics:metricContext(table,sample,'')}]}} as unknown as Parameters<typeof metricAnswer>[0]
+  const ask=vi.fn()
+  expect(await metricAnswer(doc,input,ask)).toBe('东线的平均时长最低，为 9')
+  expect(ask).not.toHaveBeenCalled()
+})
+
+it('requires two supported matching axes and a clear verb to draw, and never undoes a write in place of a chart',async()=>{
+  const {chartAgreement,sheetUndoKind}=await import('../src/main/quick-command/workspace-tables')
+  const {unfinishedQualification}=await import('../src/main/quick-command/workspace-speech')
+  const text='用代号和件数画一张柱状图，图名就叫余量。'
+  const near=text.replace('画','化')
+  expect(chartAgreement(text,near)).toBe(true)
+  expect(chartAgreement(near,near)).toBe(false)
+  expect(chartAgreement(text,near.replace('件数','票数'))).toBe(false)
+  expect(chartAgreement(text,near.replace('柱状','折线'))).toBe(false)
+  expect(workAdmission('同事说'+text,'spreadsheet')).toBe(false)
+  const f=fixture('spreadsheet')
+  const say=(text:string,local=text)=>f.runner.run({text,local,binding:f.runner.current()},f.abort.signal,vi.fn())
+  const undo='最后这张图还是撤了吧，刚才填入的那列保留。'
+  expect(sheetUndoKind(undo)).toBe('addChart')
+  expect(sheetUndoKind(undo+'然后加一行')).toBeFalsy()
+  const cloud='最后这张图还是撤了吧？刚才填入的这些保留。'
+  expect(sheetUndoKind(cloud)).toBe('addChart')
+  expect(sheetUndoKind('最后这张图还是撤了吧？')).toBeFalsy()
+  expect(sheetUndoKind(cloud.replace('保留','保留吗'))).toBeFalsy()
+  expect(unfinishedQualification('最后这张图还是撤了吧，刚才填入的那')).toBe(true)
+  await f.run('把第三列写上公式',{intent:'edit',actions:['write'],formulas:true},{operations:[fill]})
+  const saved=f.spreadsheet.load(key)
+  f.model.mockClear()
+  await expect(say(undo)).rejects.toThrow()
+  expect(f.spreadsheet.load(key).revision).toBe(saved.revision)
+  await expect(say(text.replace('件数','损耗件数'))).rejects.toThrow(/分类和数值/)
+  await say(near,text)
+  expect(f.spreadsheet.load(key).revision).toBeGreaterThan(saved.revision)
+  await say(cloud,undo)
+  expect(f.spreadsheet.load(key).workbook!.sheets).toEqual(saved.workbook!.sheets)
+  expect(f.model).not.toHaveBeenCalled()
+})
