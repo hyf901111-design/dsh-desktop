@@ -1,3 +1,4 @@
+import { shellSequence } from './interface-series'
 import { analysisCandidate } from './interface-analysis'
 import { controlCandidate } from './interface-controls'
 import { extractQuery, spokenQuery } from './interface-query'
@@ -40,6 +41,7 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   if(doc.test(text)&&!/最近项目|项目列表|会话搜索|搜索结果/u.test(text))return false
   if((mode==='scheduled'||mode==='integrations')&&rowQuestion(text))return true
   if(asksPosition(text)&&/项目|结果|列表|任务|插件|技能|会话/u.test(text))return true
+  if(shellSequence(text))return true
   const simple=clientCommands(raw,true,{list:'projects'})
   if(simple)return allowSimple&&simple.length===1&&typeof simple[0]!.target!=='string'&&['panel','tab','order'].includes(simple[0]!.target.kind)
   const strong=/(?:曾经|刚才|之前|刚刚|刚).{0,7}(?:左[边侧]|右[边侧]|底[部下]).{0,8}(?:恢复|复原|展开|收起)/u.test(text)||anatomy.test(text)||lists.test(text)||scope.test(text)||!!protectedInterfaceRead(text)
@@ -251,6 +253,11 @@ export function interfacePlan(text:string,view:InterfaceSnapshot):InterfacePlan{
   if(interfaceVeto(text))throw Error('未确认客户端操作，已跳过')
   const qualified=protectedInterfaceRead(text)
   const body=interfaceLabels(compact(qualifiedInterface(text)??text))
+  const series=!qualified&&shellSequence(interfaceLabels(compact(text)))
+  if(series){
+    if(series.conflicts)throw Error('这组操作的目标冲突，请一次指定每个面板的最终状态')
+    return {steps:series.targets.map(go=>({go})),facts:series.report?factsFor(interfaceLabels(series.report),view):[]}
+  }
   if(observesShell(interfaceLabels(compact(text))))return {steps:[],facts:factsFor(body,view)} as InterfacePlan
   const direct=clientCommands(body,true,{list:'projects'})
   const target=direct?.length===1&&direct[0]!.target

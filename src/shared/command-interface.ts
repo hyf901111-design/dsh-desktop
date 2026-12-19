@@ -32,6 +32,7 @@ export type InterfaceSnapshot = {
   token:string
   surface:string
   busy?:boolean
+  shell?:{left?:boolean;right?:boolean;bottom?:boolean;recent?:boolean;tab?:'work'|'files'|'knowledge'|'other'}
   facts:Partial<Record<InterfaceFact,string>>
   groups?:Record<string,InterfaceList>
   taskTotals?:Readonly<Record<string,number>>

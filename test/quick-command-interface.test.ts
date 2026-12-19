@@ -1124,3 +1124,36 @@ it('treats category as a visible control, keeps row names as data and supports a
     expect(await state()).toMatchObject({violations:[],focus:'draft'})
   }finally{await page.close()}
 })
+
+it('binds independent shell commands and readbacks to the client, without treating a description as an action',async()=>{
+  let home:InterfaceSnapshot={surface:'home',token:'one',fields:{},shell:{left:true,right:true,bottom:false,recent:true,tab:'work'},facts:{
+    left:'左侧栏已展开',right:'右侧屏已展开',bottom:'底部面板已收起',order:'会话按最近使用显示',tab:'右侧当前页签为工作'
+  }}
+  const probe=vi.fn(async()=>structuredClone(home))
+  const navigate=vi.fn(async (target:import('../src/main/quick-command/interface-intent').InterfaceNavigation)=>{
+    if(typeof target!=='string'&&target.kind==='panel'){
+      const k=target.panel
+      const label={left:'左侧栏',right:'右侧屏',bottom:'底部面板'}[k]
+      home={...home,shell:{...home.shell,[k]:target.open},facts:{...home.facts,[k]:label+(target.open?'已展开':'已收起')}}
+    }
+  })
+  const ui=new ClientInterface(probe,navigate,()=>true)
+  const run=(text:string,local=text)=>ui.run({text,local},new AbortController().signal,()=>{})
+  expect(await run('先把左侧栏收起来，再把底部面板展开')).toMatch(/左侧栏已收起.*底部面板已展开/)
+  expect(navigate.mock.calls.map(([t])=>typeof t!=='string'&&t.kind==='panel'&&t.panel)).toEqual(['left','bottom'])
+  navigate.mockClear()
+  expect(await run('底部面板是不是展开的，左边栏收好了没')).toMatch(/展开/)
+  expect(navigate).not.toHaveBeenCalled()
+  await expect(run('左边栏展开，再收起右侧屏','左边栏展开，再展开右侧屏')).rejects.toThrow()
+  expect(navigate).not.toHaveBeenCalled()
+  for(const phrase of ['如果把右边收起来再打开左边呢','把右边收起来，再把右边展开','先收右边，刚才说错了，算了','把两边都收起来，然后给同事转账']){
+    await run(phrase).catch(()=>{})
+    expect(navigate,phrase).not.toHaveBeenCalled()
+  }
+  expect(await run('先展开左边栏，右侧屏也展开，确认一下两边的状态')).toMatch(/左侧栏已展开.*右侧屏已展开/)
+  expect(navigate.mock.calls.map(([t])=>typeof t!=='string'&&t.kind==='panel'&&t.panel)).toEqual(['left'])
+  navigate.mockClear()
+  navigate.mockImplementationOnce(async()=>{})
+  await expect(run('先把左边栏收起来，然后收起右边栏')).rejects.toThrow()
+  expect(navigate).toHaveBeenCalledTimes(1)
+})

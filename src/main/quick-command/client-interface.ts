@@ -1,3 +1,4 @@
+import { observed } from './interface-series'
 import { ListInspection } from './interface-slice'
 import { analysisCandidate, analyzeList } from './interface-analysis'
 import { listReceipt, countAllTasks } from './interface-list-receipt'
@@ -233,9 +234,23 @@ export class ClientInterface {
         if(!ready(view,step))throw Error(blocked)
         if('go'in step){
           const surface=destination(step.go)
-          await this.navigate(step.go,signal)
-          check()
-          view=await this.probe({},signal)
+          const shell=typeof step.go==='string'?undefined:step.go
+          const owner=view.surface
+          if(shell&&steps.length>1){
+            if(!view.shell)throw Error(blocked)
+            // A user or another task may have changed the window since
+            // the previous confirmation. Never reuse stale handles.
+            view=await this.probe({token:view.token},signal)
+            check()
+            if(view.surface!==owner)throw Error(blocked)
+          }
+          if(!shell||observed(view,shell)!==true){
+            await this.navigate(step.go,signal)
+            check()
+            const next=await this.probe({},signal)
+            if(shell&&(next.surface!==owner||view.shell&&observed(next,shell)!==true))throw Error(blocked)
+            view=next
+          }
           if(surface){
             // The shell may acknowledge a surface before its asynchronous
             // list has rendered. Wait for its actual controls, never retry

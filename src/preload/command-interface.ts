@@ -107,20 +107,37 @@ function observe(doc:Document,host:InterfaceHost):State{
   facts.theme=workspaceColorScheme(doc)==='dark'?'深色主题':'浅色主题'
   const rail=one(doc,'[data-dsh-sidebar-root]')
   const left=expand(rail?.dataset.dshSidebarWide)
-  if(left)facts.left='左侧栏已'+left
+  const shell:NonNullable<InterfaceSnapshot['shell']>={}
+  data.shell=shell
+  if(left){
+    shell.left=left==='展开'
+    facts.left='左侧栏已'+left
+  }
   const order=one(rail??null,'[data-sidebar-session-view]')?.getAttribute('aria-pressed')
-  if(order==='true'||order==='false')facts.order=order==='true'?'会话按最近使用显示':'会话按工作区分组'
+  if(order==='true'||order==='false'){
+    shell.recent=order==='true'
+    facts.order=shell.recent?'会话按最近使用显示':'会话按工作区分组'
+  }
   for(const [key,name] of [['right','右侧屏'],['bottom','底部面板']] as const){
     const state=expand(one(doc,'[data-odyssey-panel-entry="'+key+'"]')?.getAttribute('aria-expanded'))
-    if(state)facts[key]=name+'已'+state
+    if(state){
+      shell[key]=state==='展开'
+      facts[key]=name+'已'+state
+    }
   }
   const panel=one(doc,'.t8lSSG_panel:not(.t8lSSG_panelHidden)')
   if(panel && !facts.right?.includes('收起')){
     const tabs=[...panel.querySelectorAll<HTMLElement>('[data-odyssey-resident-conversation-tab],[data-odyssey-resident-files-tab],[data-odyssey-panel-tab-id]')].filter(visible)
-    const title=(tab:HTMLElement)=>tab.hasAttribute('data-odyssey-resident-files-tab')?'文件':
-      tab.hasAttribute('data-odyssey-resident-conversation-tab')?'工作':tab.dataset.odysseyPanelTabId==='sherlock-knowledge-library'?'知识库':'其他页签'
+    const kind=(tab:HTMLElement)=>tab.hasAttribute('data-odyssey-resident-files-tab')?'files':
+      tab.hasAttribute('data-odyssey-resident-conversation-tab')?'work':
+      tab.dataset.odysseyPanelTabId==='sherlock-knowledge-library'?'knowledge':'other'
+    const title=(tab:HTMLElement)=>({files:'文件',work:'工作',knowledge:'知识库',other:'其他页签'})[kind(tab)]
     const selected=tabs.filter(t=>t.getAttribute('aria-selected')==='true')
-    if(selected.length===1)facts.tab='右侧当前页签为'+title(selected[0]!)
+    if(selected.length===1){
+      const tab=selected[0]!
+      shell.tab=kind(tab)
+      facts.tab='右侧当前页签为'+title(tab)
+    }
     if(tabs.length)facts.tabs='右侧已打开'+tabs.map(title).join('、')
   }
   const welcome=surface==='app-welcome'?host.currentElement():undefined
@@ -215,7 +232,7 @@ function observe(doc:Document,host:InterfaceHost):State{
 
 type InterfaceHost = Pick<WorkspaceSurfaceHost,'current'|'currentElement'>
 function matches(a:State,b:State){
-  if(a.busy!==b.busy||a.surface!==b.surface||a.root!==b.root||JSON.stringify(a.taskTotals)!==JSON.stringify(b.taskTotals)||JSON.stringify(a.groups)!==JSON.stringify(b.groups)||JSON.stringify(a.facts)!==JSON.stringify(b.facts)||
+  if(JSON.stringify(a.shell)!==JSON.stringify(b.shell)||a.busy!==b.busy||a.surface!==b.surface||a.root!==b.root||JSON.stringify(a.taskTotals)!==JSON.stringify(b.taskTotals)||JSON.stringify(a.groups)!==JSON.stringify(b.groups)||JSON.stringify(a.facts)!==JSON.stringify(b.facts)||
       JSON.stringify(a.fields)!==JSON.stringify(b.fields))return false
   return (Object.keys(a.handles) as (keyof State['handles'])[]).every(key=>{
     const x=a.handles[key]!,y=b.handles[key]
@@ -281,7 +298,7 @@ export function commandInterface(doc:Document,host:InterfaceHost) {
     }
     const next=win.crypto.randomUUID()
     last={token:next,state,owner}
-    return {token:next,surface:state.surface,busy:state.busy,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups,taskTotals:state.taskTotals}
+    return {token:next,surface:state.surface,busy:state.busy,shell:state.shell,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups,taskTotals:state.taskTotals}
   }
   return {inspect,invalidate}
 }
