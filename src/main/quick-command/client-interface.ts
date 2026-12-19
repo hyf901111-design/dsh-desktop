@@ -7,7 +7,7 @@ import { interfacePlan, interfaceVeto, type InterfaceNavigation, type InterfaceS
 
 import { nativeCandidate, runNativeView, type InterfaceCommand, type ViewPort } from './interface-native'
 export type { InterfaceCommand } from './interface-native'
-import { classify, selectOption, type Interpret } from './interface-choice'
+import { classify, selectOption, spokenOption, type Interpret } from './interface-choice'
 type Navigate = (target:InterfaceNavigation, signal:AbortSignal)=>Promise<void>
 
 const unknown='没找到对应的客户端控件，请说一下页面或想查看的内容'
@@ -43,9 +43,10 @@ function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[]
   const keys:string[]=[]
   if(view.surface==='scheduled')keys.push(...taskGroups(text))
   if(view.surface==='integrations'){
+    const summary=/(?:启用|起用|开关|开启)(?:的)?(?:情况|状态)|是否启用|启用了没|开没开|各自.{0,4}(?:状态|情况)/u.test(text)
     const withoutDisabled=text.replace(/(?:未|还?没(?:有)?|不)(?:启用|开)|禁用|停用|关着/gu,'')
-    if(/启用|开着/u.test(withoutDisabled))keys.push('on')
-    if(withoutDisabled!==text)keys.push('off')
+    if(summary||/启用|开着/u.test(withoutDisabled))keys.push('on')
+    if(summary||withoutDisabled!==text)keys.push('off')
   }
   if(!keys.length){
     const named=groups.results&&requested.includes('names')&&positionedNames(text,groups.results)
@@ -53,7 +54,9 @@ function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[]
     return
   }
   if(keys.some(key=>!groups[key]))return
-  const prefix=/总数|一共|总共|合计|总量/u.test(text)&&view.facts.count?view.facts.count+'。':''
+  const context=/(?:当前|这|那)(?:个|一)?(?:分类|栏目|标签页|结果)|(?:搜|筛)出来的(?:结果|项目)/u.test(text)
+  const prefix=(context&&view.facts.filters?view.facts.filters+'。':'')+
+    (/总数|一共|总共|合计|总量/u.test(text)&&view.facts.count?view.facts.count+'。':'')
   return prefix+keys.map(key=>{
     const {count,names}=groups[key]!
     const heading=key.split('.').map(k=>groupLabels[k]).join('')+' '+count+' 项'
@@ -115,7 +118,13 @@ export class ClientInterface {
       check()
       return response
     }
-    const {steps,facts,needsOption}=interfacePlan(text,view)
+    const option=local&&!request.readOnly&&!protectedInterfaceRead(text)&&!protectedInterfaceRead(local)?
+      spokenOption(text,local,view):undefined
+    const {steps,facts,needsOption}=interfacePlan(option?.explicit??text,view)
+    // A corroborated verb still has to resolve to exactly the agreed
+    // on-screen option. The normal planner cannot add a second step.
+    if(option&&(steps.length!==1||!('field'in steps[0]!)||steps[0]!.field!==option.change.field||
+         steps[0]!.value!==option.change.value||needsOption))throw Error(rejected)
     if(needsOption){
       // Only a positively identified filter request on the already open
       // surface gets this fallback. It cannot redirect a document request.
@@ -134,7 +143,7 @@ export class ClientInterface {
       return reply(await this.probe({token:view.token},signal),fields)
     }
     if(request.readOnly)throw Error('上一步未确认，已跳过界面变更')
-    if(local&&!needsOption){
+    if(local&&!needsOption&&!option){
       if(protectedInterfaceRead(local))throw Error(rejected)
       const other=interfacePlan(local,view).steps
       if(other.length!==steps.length)throw Error(rejected)

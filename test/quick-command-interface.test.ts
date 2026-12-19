@@ -194,6 +194,16 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     const ui=new ClientInterface(probe,navigate,()=>true,model,port)
     const run=(text:string,local=text)=>ui.run({text,local,binding},new AbortController().signal,vi.fn())
     expect(await run('现在这些文件有多少份？')).toContain('共 72 个文件')
+    expect(await run('知识库文件列表总大小，还有PDF和Excel各有几份')).toMatch(/整个列表，共 [\d.]+ MB.*PDF 24 份.*Excel 24 份/)
+    expect(await run('只留PDF和Excel文件')).toMatch(/48 个文件/)
+    expect(await run('只保留会话生成的那些文件','只保留绘画生成的那些文件')).toMatch(/会话生成.*24 个文件/)
+    expect(await run('请把文件按大小排序，最小的放最前面')).toMatch(/大小升序.*24 个文件/)
+    expect(await run('现在排最前面的那两个文件叫什么，筛选别乱动')).toMatch(/远航1.pdf、清单3.xlsx$/)
+    expect(await run('搜一下清单这俩字')).toMatch(/12 个文件/)
+    await expect(run('上一条撤掉，恢复到搜索之前')).rejects.toThrow()
+    expect(await run('把刚才那步知识库的筛选撤了，恢复到搜索之前的样子')).toMatch(/大小升序.*24 个文件/)
+    await run('重置所有文件筛选')
+    await run('重置文件排序')
     const inventory=await run('当前列表里PDF和演示文稿各有几份？不要改动筛选条件')
     expect(inventory).toMatch(/72 个文件.*PDF 24 份.*PPT 24 份/)
     // A dropped acronym in a comparison may be restored for counts alone.
@@ -243,7 +253,7 @@ it('keeps post-action reports separate from edits and scopes a clear to the name
 })
 
 it('reads both sides of a facet and uses dictated character counts only as a bounded check',async()=>{
-  const {page,run,state}=await fixture('integrations')
+  const {page,run,state}=await fixture('plugin')
   try{
     expect(await run('切到插件的技能分类，再报一下总共有多少项')).toContain('4 项')
     expect(await run('在这个分类里搜一下排版','在这个分类里搜一下拍板')).toMatch(/2 项/)
@@ -473,5 +483,72 @@ it('uses the same task lifecycle for local inspection and reversible filtering a
     }
     expect(classify).not.toHaveBeenCalled()
     expect(await state()).toMatchObject({filter:'enabled',text:'保留原稿',hovered:true,focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
+it('binds a narrated reset to its object while keeping unrelated selections and vetoing conflicting constraints', async()=>{
+  const {page,run,get,state}=await fixture()
+  try {
+    await run('列表只显示已开启的全局任务')
+    expect(await run('帮我搜一下排班这个关键词呗')).toContain('1 条任务')
+    expect((await get({})).facts.names).toContain('校对排班')
+    expect(await run('任务状态的限定我先留着，类型也保持原样，就把搜的那个关键字去掉吧')).toMatch(/(?=.*已开启、全局任务)(?=.*2 条任务)/)
+    expect(await run('在这页搜一下排班关键词啊，别的不用加')).toContain('1 条任务')
+    expect(await run('把之前搜的关键字删掉，任务类型别改')).toMatch(/(?=.*已开启、全局任务)(?=.*2 条任务)/)
+    expect(await run('搜一下晨报就行')).toContain('1 条任务')
+    for (const phrase of ['保留关键词，再清空搜索框','我想删掉任务，分类别动','删掉关键词和这项任务','状态别动，把状态筛选清空','列表清空，关键词先别动，算了']) {
+      await run(phrase).catch(()=>{})
+      expect((await get({})).facts.names,phrase).toContain('西区晨报')
+    }
+    expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
+  }finally{await page.close()}
+})
+it('handles scoped observations and follow-ups as questions, including a spoken request to leave the page alone', async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    expect(await run('帮忙看下暂停的全局任务还有做完的全局任务都有啥，界面别乱碰啊')).toMatch(/供应商核验.*展厅清点/)
+    await run('只看已开启的任务')
+    const before=await get({})
+    const follow='把现在这些匹配的内容和总数读给我听听'
+    expect(interfaceCandidate(follow,'scheduled')).toBe(true)
+    expect(await run(follow)).toMatch(/2 条任务.*西区晨报.*校对排班/)
+    expect((await get({})).facts).toEqual(before.facts)
+    expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
+  }finally{await page.close()}
+})
+it('projects enabled and disabled items from the current category, even after a navigation plus inspection', async()=>{
+  const {page,run,get,state}=await fixture('plugin')
+  try{
+    expect(await run('再去技能分类看一眼，一共还有多少项啊？')).toContain('4 项')
+    const before=await get({})
+    expect(await run('现在这个分类里没启用的都有哪些？只看看，不操作哈')).toContain('图文排版')
+    const reply=await run('现在结果里都有哪些名字，还有它们的启用情况呢')
+    expect(reply).toMatch(/已启用.*手册排版/)
+    expect(reply).toMatch(/未启用.*图文排版/)
+    expect((await get({})).facts).toEqual(before.facts)
+    expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
+  }finally{await page.close()}
+})
+
+it('requires an explicit switch and the exact same live option when one spoken verb was misheard',async()=>{
+  const {page,run,get,state}=await fixture('plugin')
+  try{
+    const all=await get({})
+    for(const [given,local] of [
+      ['请切到技能那一栏行不？','请切到应用那一栏行不？'],
+      ['麻烦切到MCP分类行吗？','麻烦看下MCP分类行吗？'],
+      ['麻烦去到技能分类行不？','麻烦祈祷技能分类行不？'],
+      ['麻烦切到应用分类行吗？','麻烦不要切到应用分类行吗？'],
+      ['换到技能分类','换到技能分类，帮忙把这些全停了'],
+      ['可以切到应用分类吗？','可以切到应用分类吗？'],
+      ['用技能分类转账','切到技能分类'],
+    ] as const){
+      await run(given,local).catch(()=>{})
+      expect((await get({})).facts,given).toEqual(all.facts)
+    }
+    expect(await run('麻烦切到MCP那个分类行不？','麻烦签到MCP那个分类型不？')).toMatch(/MCP.*2 项/)
+    expect(await run('这个分类里没启用的是哪个名字？')).toMatch(/MCP.*档案工具/)
+    expect(await run('载具技能分类瞅瞅，总共有多少个插件啊？','再去技能分类瞅瞅总共有多少个插件啊？')).toMatch(/技能.*4 项/)
+    expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
   }finally{await page.close()}
 })

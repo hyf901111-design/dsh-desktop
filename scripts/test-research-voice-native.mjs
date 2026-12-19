@@ -586,6 +586,12 @@ test('admits client state questions without treating a new action or cancellatio
     '请展开左边栏','请展开左边栏，算我反悔了',
     '切换到浅色模式','本来想切换到浅色模式，现在取消了',
     '手动上传的文件有几份？别改动筛选条件','把文件都上传给他，算了有几份？',
+    '右上角的卡片叫什么，宽度是多少？','整理一下卡片然后看看宽度是多少？',
+    '现在的任务哪些完成了？只看看不操作哈','打开这条任务，算了不操作',
+    '问下左边和底部面板是开着还是收着，别动它们','把两个面板收起来，再等等别动它们',
+    '把之前搜过的关键词去掉，当前分类别动','把文件删掉，当前分类别动',
+    '麻烦切到MCP分类行不？','麻烦切到MCP分类行不？暂时先别切',
+    '最靠前的两份文件叫啥？筛选先别乱动','把这两份文件移走，先别乱动',
     '列表中哪些任务已经做完，报名字，别动页面','列表中有哪些任务，别动，算了']) {
     for (let i=0;i<5;i++) {
       native.__testCommandAudio(48000,frame)
@@ -597,7 +603,7 @@ test('admits client state questions without treating a new action or cancellatio
     await flush()
   }
   assert.deepEqual(events.map(e=>e.type).filter(t=>['command-end','command-reset'].includes(t)),
-    Array(21).fill(['command-end','command-reset']).flat())
+    Array(27).fill(['command-end','command-reset']).flat())
   native.cancel(id)
 })
 

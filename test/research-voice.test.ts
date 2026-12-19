@@ -1292,6 +1292,10 @@ it('buffers a partial view qualification on device until it is complete, includi
   for(const [mode,stem,interim,tail] of [
     ['knowledge','列表只显示PDF和Word','别格式暂时别','别的格式暂时别出来'],
     ['integrations','把搜索词清掉','别换分','别换分类'],
+    ['scheduled','暂停的组件任务有哪些','页面别乱','页面别乱动'],
+    ['integrations','在当前技能分类里搜一下通告这个关键词','别的不用','别的不用加'],
+    ['integrations','把之前搜的关键词删掉','现在的分类别','现在的分类别动'],
+    ['research','撤销上一步画布操作','我要恢','我要恢复之前的布局'],
     ['knowledge','这些文件里 PDF 有几份啊？','别改当','别改当前的条件'],
     ['knowledge','这些文件里 PDF 有几份啊？','别动原来的筛选条','别动原来的筛选条件'],
   ] as const)for(const withdrawn of [true,false]){

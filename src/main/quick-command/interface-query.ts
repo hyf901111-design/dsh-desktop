@@ -40,7 +40,8 @@ export function extractQuery(text:string){
 const particles=new Set(['吧','啊','呗','呀','哈','哦'].flatMap(word=>pinyin(word,{toneType:'none',multiple:true,type:'array'})))
 export function spokenQuery(raw:string) {
   if(!/搜|查找|关键[字词]/u.test(raw))return raw
-  const text=raw.replace(/[，,]?(?:其他|其余|其它)(?:的)?(?:筛选|条件|筛选条件)(?:全都|都|全部)?(?:保留|照旧|不变|保持原样|维持不变)(?:吧|哈|就行)?[。!！]*$/u,'')
+  const text=raw.replace(/(搜(?:索|一搜|一下|搜)?[^，,。?!！？]{1,60}?)(?:这个|这组|这两个|这两个字的)?关键[词字](?:呗|吧|哈|啊|就好|就行|呀|哦)?[。!！]*$/u,'$1')
+    .replace(/[，,]?(?:其他|其余|其它)(?:的)?(?:筛选|条件|筛选条件)(?:全都|都|全部)?(?:保留|照旧|不变|保持原样|维持不变)(?:吧|哈|就行)?[。!！]*$/u,'')
   return text.replace(/(这(?:[一二两三四五六七八九1-9]个|俩))(\p{Script=Han})(\p{Script=Han})?[。!?！？]*$/u,
     (raw,length,unit,tail)=>{
       if(!sameLabel(unit,'字')||tail&&!particles.has(pinyin(tail,{toneType:'none'})))return raw

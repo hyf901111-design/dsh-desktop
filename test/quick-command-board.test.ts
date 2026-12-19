@@ -115,3 +115,34 @@ it('opens the visible board lease only from the in-process host, before any chat
   expect(visible.mock.calls[0]!.slice(0,3)).toEqual(['doc','doc','inspect'])
   expect(legacy).not.toHaveBeenCalled()
 })
+
+it('separates dictated card contents from the request and keeps homophones out of write addresses',async()=>{
+  const {board,run}=setup()
+  expect(await run('把选中的卡片标题改成退款进度哈。','把选中那张卡片的名字改成退款进度')).toContain('退款进度')
+  expect(board.state.artifacts[1]?.title).toBe('退款进度')
+  expect(await run('把第二张卡片名字改成“嘻哈”吧')).toContain('嘻哈')
+  expect(board.state.artifacts[1]?.title).toBe('嘻哈')
+  expect(await run('把左上角那张卡片的宽度准确地设为三百二十像素吧')).toContain('320')
+  expect(await run('又上脚那个组件叫什么，尺寸是多少？','又上缴的卡片有多宽多高')).toMatch(/嘻哈.*320.*240/)
+  for(const phrase of [
+    '把又上脚那个组件名字改成数据','看板上把左上角那张卡片标题改成反馈可以不',
+    '刚才把选中的卡片名字改成退款了对不对','把选中卡片的标题改成反馈，你怎么看',
+    '如果要把组件名称改为退款怎么办','把第一张卡片的标题改成新收入，第二张的宽度改到500',
+    '将第二个组件的标题改为测评行不行','把左上角卡片的标题改成总览再修改第三张',
+  ]){
+    const count=board.calls.filter(x=>x.method!=='inspect').length
+    await run(phrase).catch(()=>{})
+    expect(board.calls.filter(x=>x.method!=='inspect'),phrase).toHaveLength(count)
+  }
+})
+it('restores only the requested type of Siren board action and never an earlier edit',async()=>{
+  const {board,run}=setup()
+  await run('把第二张卡片标题改成退款')
+  const undo='刚刚整理完有点后悔，撤销上一次画布操作，恢复之前的布局'
+  await run(undo).catch(()=>{})
+  expect(board.state.artifacts[1]?.title).toBe('退款')
+  expect(await run('把看板里的所有组件统一整理一下','把看板里的所有组件统一整理一下')).toContain('整理')
+  expect(await run(undo)).toContain('撤销')
+  expect(board.state.artifacts[0]?.x).toBe(840)
+  expect(board.state.artifacts[1]?.title).toBe('退款')
+})

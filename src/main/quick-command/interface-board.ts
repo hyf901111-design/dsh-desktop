@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { spokenOrdinal } from '../../shared/command-navigation'
 import { sameBinding, type WorkBinding } from './workspace-intent'
-import { protectedInterfaceRead, undoBoard } from './interface-speech'
+import { protectedInterfaceRead, undoBoard, sameLabel } from './interface-speech'
 import type { InterfaceCommand } from './interface-native'
 import type { WorkLease } from './workspace'
 
@@ -49,7 +49,7 @@ const chosen=/选中|选的|圈选/u
 const normal=(v:string)=>v.normalize('NFKC').replace(/\s+/gu,'').toLocaleLowerCase()
 function reference(s:string) {
   return s.replace(/^(?:(?:请你?|麻烦你?|帮我|给我|替我|一下|再|先|你|把|将|给|看下|看看|查一下|告诉我|读出|念下|念一遍|报一下|报出|在|当前|现在|这[个张]|的|从|[，,])|(?:研究)?(?:看板|画布|画板)(?:上|里|中|内)?)+/u,'')
-    .replace(/(?:的|那|这|那一|这一|那[一张个块]|这[一张个块]|[张个块]|组件|卡片|卡块|上面|上)+$/u,'')
+    .replace(/(?:[的那这张个块]|[那这]一|组件|卡片|卡块|上面|上)+$/u,'')
 }
 function candidates(view:Board,raw:string,write:boolean):{matches:Card[];selection?:string[]}{
   const target=reference(raw)
@@ -100,7 +100,15 @@ function overlaps(a:Bounds,b:Bounds){
   return a.x < b.x+b.width && b.x < a.x+a.width && a.y < b.y+b.height && b.y < a.y+a.height
 }
 function read(view:Board,raw:string) {
-  const text=raw.replace(/[\s，,。？?！!]/gu,'')
+
+  // Spatial homophones are usable only in a read and only immediately
+  // before the noun they qualify. Never rewrite titles or write targets.
+  const text=raw.replace(/[\s，,。？?！!]/gu,'').replace(
+    /\p{Script=Han}{3}(?=(?:那|这)?(?:个|张|块)?(?:卡片|组件|卡块))/gu, phrase=>{
+      const place=['左上角','右上角','左下角','右下角'].filter(label=>sameLabel(phrase,label))
+      return place.length===1?place[0]!:phrase
+    })
+
   if(/重叠|遮挡|叠[在到]|盖住/u.test(text)){
     const pairs:string[]=[]
     let count=0
@@ -150,25 +158,42 @@ function dimension(value:string){
   if(rest&&!remainder)return NaN
   return (thousands?1000*spokenOrdinal(thousands):0)+(hundreds?100*spokenOrdinal(hundreds):0)+remainder
 }
-function plan(view:Board,raw:string):BoardEdit|undefined {
+
+// Remove speech particles only outside closed quotes. In a typed
+// command an unquoted final syllable is always part of the title.
+function literal(raw:string,voice:boolean){
+  const value=raw.trim()
+  const quoted=/^(?:“(.+)”|"(.+)"|「(.+)」|《(.+)》|‘(.+)’)(?:[，,]?(?:呀|啊|哈|吧|呗|哦|谢谢|就好|就行))?$/u.exec(value)
+  if(quoted)return quoted.slice(1).find(item=>item!==undefined)!.trim()
+  if(!voice)return value
+  return value.replace(/(?:[，,]?(?:就行了?|就好|谢谢|麻烦了|呗|吧|呀|哦|啊)|(?<!哈)[，,]?哈)$/u,'').trim()
+}
+
+function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
+
   if(undoBoard(raw))return {op:'undo'}
   if(protectedInterfaceRead(raw))return
   const text=raw.trim().replace(/[。!！]+$/u,'')
   const compact=text.replace(/[\s，,]/gu,'')
-  if(/想问|想知道|有没有|如何|什么|怎么|可不可以|能不能|能编辑|是啥|吗|呢|[？?]|看下|看看|检查|只读|核对一下|列出|告诉我|读出|念一下|已经|好像|建议/u.test(compact))return
+  if(/想问|想知道|有没有|如何|什么|怎么|可不可以|能不能|能编辑|是啥|吗|呢|[？?]|看下|看看|检查|只读|核对一下|列出|告诉我|读出|念一下|已经|好像|建议|对不对|行不|好不|可否|可以不|会不会|是不是|怎么样|听说|曾经|昨天|之前把|刚才把|刚刚把|还是|应该|据说|说过|要不|想想/u.test(compact))return
   if(!action.test(compact))return
   const order=compact.replace(/^(?:请你?|能否|麻烦你?|帮我|给我|替我|你|把|将|一下|再|先|自动|重新|这[个张]|当前|现在|的)+/u,'')
     .replace(/(?:下|一下|吧|呗|哈|就行|谢谢)+$/u,'')
-  if(/^(?:(?:整理|排版|重排|排一排|排一下)(?:下|一下|好)?(?:这[个张]|当前|现在|的|整[个张])*(?:研究)?(?:看板|画布|画板)(?:上?的?(?:所有|全部)?(?:卡片|组件))?|(?:研究)?(?:画板|看板|画布)(?:上?的?(?:所有|全部)?(?:卡片|组件))?(?:都|再|给我|自动|重新|统一|一下)*(?:整理|排版|重排|排一排|排))$/u.test(order))return {op:'arrange'}
-  const match=/^(.{2,102}?)(主?标题|名字|名称|宽度?|高度?)\s*(?:给我|帮我)?\s*(?:更改|修改|改|替换|换|调|调整|变|设置|设)(?:成|为|到)\s*[，,:：]?\s*(.+)$/u.exec(text)
+
+  // Limit phonetic corroboration to the surface name in an arrange
+  // command. At least one transcript must actually name this surface.
+  const whole=order.replace(/^(\p{Script=Han}{2})(?=[上下里中内]的?(?:所有|全部)?(?:组件|卡片))/u,
+    word=>sameLabel(word,'画布')?'画布':word)
+  if(/^(?:(?:整理|排版|重排|排一排|排一下)(?:下|一下|好)?(?:这[个张]|当前|现在|的|整[个张])*(?:研究)?(?:看板|画布|画板)(?:[上里中内]?的?(?:所有|全部)?(?:卡片|组件))?|(?:研究)?(?:画板|看板|画布)(?:[上里中内]?的?(?:所有|全部)?(?:卡片|组件))?(?:都|再|给我|自动|重新|统一|一下)*(?:整理|排版|重排|排一排|排))$/u.test(whole))return {op:'arrange'}
+  const match=/^(.{2,102}?)(主?标题|名字|名称|宽度?|高度?)\s*(?:给我|帮我)?\s*(?:精[准确]地?|准确地?|直接|刚好)?\s*(?:更改|修改|改|替换|换|调|调整|变|设置|设)(?:成|为|到)\s*[，,:：]?\s*(.+)$/u.exec(text)
   if(!match)throw Error(cannot)
   const {matches,selection}=candidates(view,match[1]!.replace(/[\s，,]/gu,''),true)
   if(matches.length!==1)throw Error(unique)
   const node=matches[0]!
   const field=match[2]!.startsWith('宽')?'width':match[2]!.startsWith('高')?'height':'title'
   const schema=node.capabilities?.fields?.[field]
-  const value=match[3]!.trim().replace(/^(?:“(.+)”|"(.+)"|「(.+)」|《(.+)》)$/u,'$1$2$3$4')
-  if(!schema||!value||/[\u0000-\u001F]|然后|顺便|再把|并且|接着|同时|另外|一起|再改|也要|再加|再发|改成|换成|改为|替换|不要|就行|我说|重排|新建|关闭|打[开印]/u.test(value))throw Error(cannot)
+  const value=literal(match[3]!,voice||field!=='title')
+  if(!schema||!value||/[\u0000-\u001F]|然后|顺便|再把|并且|接着|同时|另外|一起|再改|也要|再加|再发|改成|换成|改为|替换|不要|就行|我说|重排|新建|关闭|打[开印]|再(?:改|调|把|修|删)|帮我|顺手|撤销|[；;]|[，,].{0,8}(?:呢|吗|看|啊|吧|呀|呗)|第.{1,4}[张块个].{0,8}(?:标题|宽|高|也)/u.test(value))throw Error(cannot)
   if(field==='title'){
     if(schema.type!=='string'||value.length>Math.min(90,schema.maxLength??90)||/^[啊哈哦吧呀呢]$/u.test(value))throw Error(cannot)
     return {op:'update',id:node.id,selection,fields:{title:value}}
@@ -181,20 +206,21 @@ function plan(view:Board,raw:string):BoardEdit|undefined {
 }
 
 export class BoardControls {
-  private previous?:{binding:WorkBinding;revision:string;actionId:string}
+  private previous?:{binding:WorkBinding;revision:string;actionId:string;op:'arrange'|'update'}
   async run(lease:WorkLease,request:InterfaceCommand,signal:AbortSignal) {
     const {binding,local,text}=request
     if(!binding||binding.mode!=='research'||!lease.capabilities.has('canvas.inspect'))throw Error('当前画布不可用')
     const before=await inspect(lease)
     signal.throwIfAborted()
-    const step=plan(before,text)
+    const step=plan(before,text,!!local)
     if(!step)return read(before,protectedInterfaceRead(text)??text)
-    if(request.readOnly||local&&!isDeepStrictEqual(plan(before,local),step))throw Error('两次识别的对象或修改不一致，已保留原看板')
+    if(request.readOnly||local&&!isDeepStrictEqual(plan(before,local,true),step)||
+      step.op==='arrange'&&!/画布|画板|看板/u.test(text+(local??'')))throw Error('两次识别的对象或修改不一致，已保留原看板')
     if(!before.writable)throw Error('看板已锁定或没有编辑权限')
     const {revision}=before
     const previous=this.previous
     if(step.op==='undo'){
-      if(!previous||!sameBinding(previous.binding,binding)||previous.revision!==revision||
+      if(!previous||previous.op!=='arrange'&&/排[列版法]|布局|整理/u.test(text+(local??''))||!sameBinding(previous.binding,binding)||previous.revision!==revision||
          previous.actionId!==before.undoActionId)throw Error('当前看板没有可安全撤销的 Siren 操作')
     }else if(!before.operations.includes(step.op))throw Error(cannot)
     signal.throwIfAborted()
@@ -219,7 +245,7 @@ export class BoardControls {
         label(changed)+'，宽 '+changed.bounds.width+'、高 '+changed.bounds.height+' 像素'
     }
     if(step.op!=='undo'&&result.canUndo&&result.actionId&&result.actionId===after.undoActionId)
-      this.previous={binding,revision:after.revision,actionId:result.actionId}
+      this.previous={binding,revision:after.revision,actionId:result.actionId,op:step.op}
     return message
   }
 }

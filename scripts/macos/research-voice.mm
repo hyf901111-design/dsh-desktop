@@ -91,6 +91,14 @@ static bool CommandCaution(NSString *words) {
       withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0, words.length)];
   intent = [intent stringByReplacingOccurrencesOfString:@"[，,。！？!?、；;]" withString:@""
       options:NSRegularExpressionSearch range:NSMakeRange(0, intent.length)];
+  // A read-only qualification can trail a complete question. Do not
+  // discard its audio as a command retraction. A suffix on an action,
+  // a standalone stop and the original wording still reach the vetoes.
+  if (intent.length <= 96 &&
+      [intent rangeOfString:@"(?:多少|哪些|什么|几[份个项条]|哪几|叫啥|叫什么|有没有|是否).{0,12}(?:就|只)(?:看看|查查|问问|看一下)先?不操作[啊呀哈吧]?$"
+                    options:NSRegularExpressionSearch].location != NSNotFound)
+    intent = [intent stringByReplacingOccurrencesOfString:@"不操作[啊呀哈吧]?$" withString:@""
+      options:NSRegularExpressionSearch range:NSMakeRange(0,intent.length)];
   if ([intent rangeOfString:@"不(?:再|要再|用再|要|用)?(?:给我|帮我)?(?:操作|执行|动手|弄了|做了|干了|改了|换了|开了|去做)|(?:不必|不用|无需)(?:真的?|再)?(?:去|做|执行|处理)|(?:刚[刚才]|之前|方才|上次)(?:我们?|他说|她说|你)?说(?:过|的|要|让|把|帮|请|清|切|打|关|改|换|搜|收|删|设)|本来(?:想|是要|打算)|反悔|(?:当|就当)(?:我)?没说|没(?:有)?(?:叫|要求|同意|批准)(?:你|真|要|去|执行|操作)?|(?:先|现在|还是|这次|就)?取消(?:了|吧|哈|呗|命令|这次|刚刚|我的请求)|作废|收回(?:我|刚[刚才]|上[一条])" options:NSRegularExpressionSearch].location != NSNotFound) return true;
   // Optional second-person address has the same scope as “帮我”.
   // Leave the rest of the utterance intact for the independent vetoes.
@@ -114,12 +122,19 @@ static bool CommandCaution(NSString *words) {
         resetWords = [words stringByReplacingCharactersInRange:noun withString:@"页签"];
     }
   }
+  // A previous search, not the underlying data. Both clauses and
+  // their distinct fields must be present.
+  if (words.length <= 72 && [resetWords rangeOfString:
+      @"^(?:请|把|将|帮我|给我|就|先)*(?:刚才|之前|当前|现在)?(?:(?:搜(?:索)?|收)(?:过)?的)?(?:这|那)?个?(?:关键[词字]|搜索词)(?:清[空除掉理]|删掉|去掉)(?:就好|就行|吧|呀|哈)?[，,]?(?:现在|之前|当前|刚才)?的?(?:任务)?(?:状态|分类|类型|排序|格式|页签)(?:也|先|都)?(?:别|不要|不用)(?:动|换|改|切换)[哈啊呀]?[。!！]*$"
+      options:NSRegularExpressionSearch].location != NSNotFound) return false;
   if (words.length <= 72 && [resetWords rangeOfString:
       @"^(?:哎|唉|嗯|那|请|帮我|给我|替我|把|将|先|再|现在|当前|的|[，,])*(?:搜索(?:栏|框|词|条件)?(?:里的?)?|关键[字词]|(?:任务)?(?:类型|状态)(?:的选择)?)(?:给我|帮我)?(?:清[空除掉理了]|重置|去掉|抹掉|拿掉)[呗吧哈呀]?[，,]?(?:(?:当前|现在)(?:的|这个)?)?(?:其[他它余](?:条件|筛选|选项)|状态|类型|分类|排序|页签)(?:就|都|也)?(?:别|不要|不用)(?:动|改|换|切换)(?:哈|啊|呀)?[。!！]*$"
       options:NSRegularExpressionSearch].location != NSNotFound) return false;
   if (words.length <= 72 && [words rangeOfString:
       @"^(?!.*(?:等等|说|转述|刚才|不对|如果|撤回|算了|删除|先别|改主意|取消|不看|不是)).{0,12}(?:只|仅)(?:看|显示|留|保留).{0,15}(?:组件|全局|开启|完成|暂停).{0,8}(?:状态|类型)(?:就|先|暂时)?(?:不用管|不用改|别改)[吧哈呀]?[。!！]*$"
       options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  if (words.length <= 64 &&
+      [words rangeOfString:@"^(?:请你?|麻烦你?|帮我|能不能帮我)(?!(?:.*(?:先别|不要|不许|没有|取消|删除|密码|支付|发给|打开|关闭|哪|什么|安装|执行|确认|说|算了|提交)))\\p{Han}{2,3}(?:技能|应用|插件|[mM][cC][pP])(?:那个|这个|那一|这一)?(?:分类|页签|栏目|栏)(?:行不|型不|行不行|可以吗|好不好|行吗)[啊呀]?[?？]?$" options:NSRegularExpressionSearch].location != NSNotFound) return false;
   // Page-state questions are answered by the client. This gate admits
   // audio only; both transcripts must still pass the controller's vetoes.
   NSString *uiQuestion = [words stringByReplacingOccurrencesOfString:
@@ -132,7 +147,7 @@ static bool CommandCaution(NSString *words) {
     uiQuestion = [uiQuestion substringToIndex:uiQuestion.length-2];
   // Only normalize a description inside the question gate. The
   // controller receives both original readings for final verification.
-  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"别乱(?:动|改)(?:啊|了|呀|哈)?[。!?！？]*$"
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(?:别乱(?:动|改|碰)?|别动(?:它们?|他们?|这些)|(?:就|只)(?:看看|查查|问问|看一下)先?不操作)(?:啊|了|呀|哈)?[。!?！？]*$"
       withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(?:给我|跟我)说(?:下|一下|说)"
       withString:@"报一下" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
@@ -144,11 +159,11 @@ static bool CommandCaution(NSString *words) {
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"打开的(?=是|哪|什么|啥)" withString:@"显示的"
       options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
   if (words.length <= 96 &&
-      [uiQuestion rangeOfString:@"侧边栏|左右两?[边侧]|[左右](?:边|侧|手边|面)(?:那块|那栏|面板|当前|现在|正|开着|显示|停在)|[左右底](?:边|侧|部|下|手边?)(?:的)?(?:栏|屏|面板|窗口|那块)|页签|标签页|会话列表|页面|界面|应用|任务|插件|技能|知识库|文件|结果|条件|匹配项|排序|分类|条目|筛选|状态|类型|主题|会话|工作区|深色|浅色|当前页|几类|列表|按.{0,6}(?:排|分组)"
+      [uiQuestion rangeOfString:@"侧边栏|边栏|面板|左右两?[边侧]|[左右](?:边|侧|手边|面)(?:那块|那栏|面板|当前|现在|正|开着|显示|停在)|[左右底](?:边|侧|部|下|手边?)(?:的)?(?:栏|屏|面板|窗口|那块)|页签|标签页|会话列表|页面|界面|应用|任务|插件|技能|知识库|文件|卡片|看板|画板|画布|组件|结果|条件|匹配项|排序|分类|条目|筛选|状态|类型|主题|会话|工作区|深色|浅色|当前页|几类|列表|按.{0,6}(?:排|分组)"
                   options:NSRegularExpressionSearch].location != NSNotFound &&
       [uiQuestion rangeOfString:@"什么|哪[个一几里儿种类页些]|啥|多少|几[条项个类种份]|是否|是不是|有没有|怎么排|怎么分|还[有剩]|开着|还是|展开了没|收起来了没|名字|名称|读[给一出下]|念[给一出下]|报一下|列出|(?:帮我|请|替我|给我)(?:看看|看下|检查|核对)|[吗呢][呀啊]?[?？]$"
                   options:NSRegularExpressionSearch].location != NSNotFound &&
-      [uiQuestion rangeOfString:@"别(?!的|为)|不要|不许|禁止|先不|没让|如果|要不要|假如|说过|他说|她说|我说|你说|转述|有人|同事|算了|等等|等一|稍等|打住|撤回|取消|不对|改主意|先停|密码|验证码|密钥|隐私|付款|支付|转账|发[送给到]|授权|安装|下载|上传(?!的|过的|来源|文件)|保存|提交|复制|粘贴|写入|填入|修改|改成|换到|切换|打开|关闭|点开|点击|展开一下|收起来|清空|删|新建|创建|切到|执行|启动|添加|移动|挪|操作|只看|只显示|只留|筛出|筛一下|搜一下|输入"
+      [uiQuestion rangeOfString:@"整理|调整|改名|重命名|变成|调成|调到|重排|别(?!的|为)|不要|不许|禁止|先不|没让|如果|要不要|假如|说过|他说|她说|我说|你说|转述|有人|同事|算了|等等|等一|稍等|打住|撤回|取消|不对|改主意|先停|密码|验证码|密钥|隐私|付款|支付|转账|发[送给到]|授权|安装|下载|上传(?!的|过的|来源|文件)|保存|提交|复制|粘贴|写入|填入|修改|改成|换到|切换|打开|关闭|点开|点击|展开一下|收起来|清空|删|新建|创建|切到|执行|启动|添加|移动|挪|操作|只看|只显示|只留|筛出|筛一下|搜一下|输入"
                   options:NSRegularExpressionSearch].location == NSNotFound) return false;
   // “帮我检查这页是不是…” asks for a document inspection. Keep all the
   // other vetoes; in particular an embedded cancellation still wins.
@@ -637,7 +652,11 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
                                   @"第一项", @"第二项", @"第三项", @"奥德赛", @"研究看板", @"知识库",
                                   @"经验记忆", @"工作首页", @"图像", @"演示文稿", @"插件市场",
                                   @"定时任务", @"工作区", @"最近项目", @"新建会话", @"搜索会话",
-                                  @"侧边栏", @"左侧栏", @"右侧屏", @"底部面板", @"页签"];
+                                  @"侧边栏", @"左侧栏", @"右侧屏", @"底部面板", @"页签",
+                                  @"切到", @"切换到", @"展开", @"收起来", @"插件中心", @"MCP",
+                                  @"筛选", @"关键词", @"升序", @"降序", @"会话生成", @"手动上传",
+                                  @"研究画布", @"画布", @"卡片", @"组件", @"右上角", @"左上角",
+                                  @"右下角", @"左下角", @"像素", @"撤销", @"模板", @"副标题"];
   } else {
     request.taskHint = SFSpeechRecognitionTaskHintDictation;
   }

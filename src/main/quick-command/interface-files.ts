@@ -57,6 +57,11 @@ export function fileGroups(view:KnowledgeViewResult,text:string,limit:number,wit
   if(selected.length>1&&sources.length>1&&!/交叉|分别按|分来源|分格式/u.test(text))
     throw Error('请说明希望分别统计哪些格式和来源')
   const details:string[]=[]
+  // A list-wide total and per-format counts are independent projections.
+  // The preview page alone cannot supply either value for large lists.
+  if(bySize&&(selected.length||sources.length||saved)&&
+    /(?:列表|全部|整体|一共|所有|总体|合计)(?:里|中|的|文件|的文件)?(?:总大小|总体积|占用|加起来多大)/u.test(text))
+    details.push('整个列表'+describeBytes(totals.reduce((sum,item)=>sum+item.bytes,0)))
   const match=(row:KnowledgeTotals|KnowledgeDocument,format?:KnowledgeFormat,source?:KnowledgeSource)=>
     (!saved||row.saved)&&(!format||('name' in row?knowledgeFormat(row.name):row.format)===format)&&(!source||row.source===source)
   for(const format of selected.length?selected:[undefined]){

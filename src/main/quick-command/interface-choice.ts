@@ -1,3 +1,4 @@
+import { pinyin } from 'pinyin-pro'
 import { interfaceFields, type InterfaceChange, type InterfaceField, type InterfaceSnapshot } from '../../shared/command-interface'
 import { sameLabel, viewDirective } from './interface-speech'
 
@@ -90,4 +91,56 @@ export async function selectOption(text:string,local:string|undefined,view:Inter
   if(typeof id!=='string'||typeof quote!=='string'||quote.length<2||!a.qualifier.includes(quote)||b&&!b.qualifier.includes(quote))return
   if(quote.replace(/(?:定时)?任务|插件中心|界面|列表|那[些个种]|页面|那一栏|那个|的|这[类种]|状态|类型|选项|分类|筛选|显示|名字|一下|就行/gu,'').length<2)return
   return options.get(id)?.change
+}
+
+// Compare a spoken switch against the live option catalog. One final
+// transcript must contain an exact imperative. The other must contain the
+// same literal option, its control noun, and the same short sound pattern.
+// No inferred search values, navigation, toggles or document edits.
+const switchVerbs=['切到','切换到','换到','换成','切成','调到','转到','进入','转去','再去']
+function choiceFrame(utterance:string,view:InterfaceSnapshot){
+  const raw=utterance.normalize('NFKC').replace(/[\s，,。！!.]/gu,'')
+  if(raw.length>68||/没|别|未|如果|假如|怎么|什么|不是|算了|哪|是否|是不是|删除|登录|兑换|签(?:名|约)|打开|关闭|生效|点击|发送|执行|保存|清空|修改|发布|停用|禁用|输入|安装|搜|开关|设置/u.test(raw))return
+  const words=raw.replace(/^(?:请你?|麻烦你?|帮我|替我|你|您|再帮我|先帮我)/u,'')
+  const frames=[]
+  for(const {option,change} of available(view).values()){
+    const index=words.toLowerCase().indexOf(option.label.toLowerCase())
+    if(index<1||index>3||change.field==='search')continue
+    const verb=words.slice(0,index)
+    if(!/^\p{Script=Han}{1,3}$/u.test(verb)||/不|请|问|想|忘|能|要|曾|了|能否|是|别|按|说|有|没/u.test(verb))continue
+    const rest=words.slice(index+option.label.length)
+    // A generic "what does X do?" cannot corroborate a request.
+    const noun=/^(?:这|那)?(?:一?个|一)?(分类|类别|页签|标签页|栏目|选项卡|那栏|栏|状态|类型)(.*)$/u.exec(rest)
+    if(!noun)continue
+    if(change.field==='status'?noun[1]!=='状态':change.field==='type'?noun[1]!=='类型':/状态|类型/u.test(noun[1]!))continue
+    const tail=noun[2]!.replace(/[?？]$/u,'')
+    const confirm=/^(?:吧|呀|哈|呗|啊|行不行|行吗|好吗|好不好|可以吗|好么|行不|可以不)?$/u.test(tail)||sameLabel(tail,'行不')
+    const report=/^(?:去)?(?:瞅瞅|瞧瞧|看一眼|看看|看一下|数一数|告诉我|报一下)(?:总共|一共|里面|现在|这儿|还|有|剩|剩下|含有)*(?:多少|几)(?:个|项|条)?(?:插件|项目|结果|应用|技能|任务|文件|条目)?[啊呀哈呢]?$/u.test(tail)
+    if(!confirm&&!report||!tail&&/[?？]$/u.test(raw))continue
+    frames.push({verb,report,change,noun:noun[1]})
+  }
+  return frames.length===1?frames[0]:undefined
+}
+
+function similarSound(verb:string,heard:string){
+  if(verb.length!==heard.length||verb.length<2)return false
+  const a=pinyin(verb,{toneType:'none',type:'array'})
+  const b=pinyin(heard,{toneType:'none',type:'array'})
+  const changed=a.flatMap((syllable,i)=>syllable!==b[i]?[i]:[])
+  if(!changed.length)return true
+  if(changed.length!==1)return false
+  const i=changed[0]!
+  const onset=(v:string)=>/^(zh|ch|sh|[bpmfdtnlgkhjqxrzcsyw])/u.exec(v)?.[1]??''
+  const v=a[i]!,u=b[i]!
+  const initial=onset(v)
+  return !!initial&&(initial===onset(u)||/^[jqx]$/u.test(initial)&&/^[jqx]$/u.test(onset(u))&&v.slice(1)===u.slice(1))
+}
+
+export function spokenOption(a:string,b:string,view:InterfaceSnapshot){
+  if(a===b||!Object.hasOwn(writable,view.surface))return
+  const x=choiceFrame(a,view),y=choiceFrame(b,view)
+  if(!x||!y||x.report!==y.report||x.noun!==y.noun||x.change.field!==y.change.field||x.change.value!==y.change.value)return
+  const known=switchVerbs.includes(x.verb),other=switchVerbs.includes(y.verb)
+  if(known===other||!similarSound(x.verb,y.verb))return
+  return {change:x.change,explicit:known?a:b}
 }

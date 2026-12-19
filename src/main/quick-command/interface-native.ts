@@ -28,7 +28,7 @@ export function nativeCandidate(text:string,mode?:string){
   if(mode==='research')return boardCandidate(text)
   if(mode==='messaging')return draft.test(text)&&(draftAction.test(text)||question.test(text))
   if(mode!=='knowledge'||control.test(text))return false
-  return (documents.test(text)||/剩[多几下]|匹配|只看|有几份|多少份|大到小|小到大|最新的/u.test(text))&&(cmd.test(text)||question.test(text))
+  return (documents.test(text)||/剩[多几下]|匹配|只看|有几份|多少份|大到小|小到大|最新的/u.test(text))&&(cmd.test(text)||question.test(text)||filterAction.test(text)||orderBy.test(text)||undoFileFilter(text))
 }
 
 const filterAction=/(?:限定|限制)(?:到|为|在)|(?:仅|只|光)(?:想|要|让我|给我|帮我)?(?:显示|留下?|看|保留|筛|要)|筛(?:出|选出|一下|一下子)|显示.{0,9}(?:文件|资料|文档)|筛选(?!条件|器|项|是|怎么|了|的)|过滤出/u
@@ -45,7 +45,7 @@ function filterPlan(raw:string,base:KnowledgeFilter){
   const read=protect||question.test(body)||/(?:看看|看一下|看下|检查).{0,10}(?:有|是|现在|当前)/u.test(body)
   if(read)return
   if(/(?:恢复|还原|退回)(?:到)?(?:刚才|上一步|上一组|上次)(?:的)?(?:文件)?筛选/u.test(body))return 'undo'
-  if(/不要|别(?!的)|只读|别动|无需|不用|不变|除了|而非|不看|去掉.{1,8}(?:文件|资料|文档)|(?:标为|设为|设成|标成)/u.test(body))throw Error('请明确要保留和调整的文件条件')
+  if(/撤|(?:恢复|还原).{0,10}(?:之前|原先|刚才|原来)|(?:恢复|还原).{0,6}(?:搜|查找)|不要|别(?!的)|只读|别动|无需|不用|不变|除了|而非|不看|去掉.{1,8}(?:文件|资料|文档)|(?:标为|设为|设成|标成)/u.test(body))throw Error('请明确要保留和调整的文件条件')
   const filter={...base}
   if(reset.test(body)){
     if(/关键词|搜索|关键字/u.test(body))delete filter.query
@@ -96,15 +96,15 @@ function fileReply(state:KnowledgeViewResult,text:string,inspecting=false,witnes
     '按'+({size:'大小',name:'名称',updatedAt:'更新时间'})[sort]+((f.ascending??sort==='name')?'升序':'降序')
   ]
   const top=/(?:排(?:在)?|开头|最前面)?(?:第[一1](?![0-9一二三四五六七八九十])|头一|最前面(?:那)?[一1]?)(?:[份个项条名]|的)?(?:文件|文档|资料|结果|叫)|第一个/u.test(text)
-  const first=/(?:前|头)(?:面|头)?(?:的|那)?([一二两三四五1-5])(?:个|份|项|条|名)/u.exec(text)?.[1]
-  const limit=top?1:first?(Number(first)||'〇一二三四五'.indexOf(first.replace('两','二'))):5
+  const first=/(?:前|头)(?:面|头)?的?那?([一二两三四五1-5])(?:个|份|项|条|名)/u.exec(text)?.[1]
+  const limit=first?(Number(first)||'〇一二三四五'.indexOf(first.replace('两','二'))):top?1:5
   const names=state.documents.slice(0,limit).map(row=>row.name.replace(/[\p{C}]+/gu,' ').slice(0,62))
   const list=top||first||/读出|读给|念|叫什么|哪些|哪几|名字|名称|文件名(?:是|为|叫)|列出|标题|排在前|有哪些/u.test(text)
   const questionText=inspecting?text:text.slice(viewDirective(text).length)
   const subset=questionText&&fileGroups(state,questionText,list?limit:0,witness)
   if(subset)return sections.filter(Boolean).join('，')+'。当前列表共 '+state.count+' 个文件。'+subset
   return sections.filter(Boolean).join('，')+'。共 '+state.count+' 个文件'+(list&&names.length?
-    (top?'，第一项为':names.length<state.count?'，前 '+names.length+' 个为':'，分别为')+names.join('、'):'')
+    (top&&!first?'，第一项为':names.length<state.count?'，前 '+names.length+' 个为':'，分别为')+names.join('、'):'')
 }
 
 async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal){
