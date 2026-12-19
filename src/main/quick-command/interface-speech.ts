@@ -15,11 +15,20 @@ const surface = /已(?:暂停|开启|完成|启用)|看板|画板|画布|卡片|
 const question = /什么|哪[个一几里儿种类页些]|啥|多少|几[条项个类种份]|是否|是不是|有没有|还是|怎么排|怎么分|还[有剩]|[吗呢][呀啊]?[?？]?$|读[给出一下]|念[给一出下]|名字|名称|报(?:一下|一遍|给我|出来)|列出|数量|状态|排序方向/u
 const protection = /(?:请|也|就|先)?(?:别|不用|不要|不想)(?:给我)?(?:改动?|动|修改|变动|更改|换|切换?|跳转)(?:(?:当前|现在|刚才|原来|已有|现有|我)的?)?(?:页(?:面|签)?|界面|见面|设置|筛选(?:条件)?|条件|状态|排序|分类|列表|选项|主题|内容|位置|标签页|什么|啥)(?:哈|啊|哦|了|呀|吧)?/u
 const danger = /(?<![分差类级特区识个])别(?!的|为)|不要|不许|禁止|先不|没让|如果|要不要|假如|说过|[他她我你]说|转述|有人|同事|算了|等等|等一|稍等|打住|撤回|取消|不对|改主意|先停|密码|验证码|密钥|隐私|付款|支付|转账|发[送给到]|授权|安装|下载|上传(?!的|过的|来源|文件)|保存|提交|复制|粘贴|写入|填入|修改|改成|换到|切换|打开|关闭|点开|点击|展开一下|收起来|清空|删|新建|创建|切到|执行|启动|添加|移动|挪|操作|只看|只显示|只留|筛出(?!来?的)|筛一下|搜一下|输入/u
+// Reporting the selected file facets is different from counting files
+// *matching* each alternative. Return all live filter values, even when
+// the ASR spelling of the alternatives is uncertain. No option is set.
+export function fileFilterStatus(raw:string){
+  const text=raw.replace(/[\s，,。！!]+/gu,'')
+  return /^(?:请|帮我|看看|核对一下|查一下|告诉我){0,4}(?:现在|当前|目前)(?:知识库|文件列表|文件|资料)?(?:的)?(?:筛选?的|选[中择]?的|筛选条件|筛选范围|文件来源|格式筛选|来源筛选)(?:是|到底是|算是)?(?:什么|啥|哪种|哪些|哪一项|哪个|(?:手动|会话|文件|上传|生成|全部|所有|收藏|PDF|Excel|Word|PPT|演示|表格|图片)[\p{Script=Han}A-Za-z]{0,10}还是[\p{Script=Han}A-Za-z]{1,12})(?:的|呢|了|呀|啊|吧|吗|嘛|[？?]){0,4}$/iu.test(text)&&
+    !/取消|发送|删|执行|说|打开|改|切换|不要|等等|算了|不用|如果|撤销|新建|别|再把|保存|下载|提交|密码|授权/u.test(text)
+}
 export function protectedInterfaceRead(raw:string,partial=false):string|undefined {
   // Seed can segment one spoken qualifier into several fragments. This
   // normalization is limited to a read-only question, never literal input.
   const text=raw.replace(/[\s，,。！!]+/gu,'')
   if(text.length>240)return
+  if(/知识库|文件|资料|会话生成|手动|PDF|Excel|Word|PPT/iu.test(text)&&fileFilterStatus(text))return '当前文件列表的筛选条件是什么'
   const prior=previousFileCount(text)
   if(prior)return prior
   // Scope “tell me” to a question. Never grant write authority because

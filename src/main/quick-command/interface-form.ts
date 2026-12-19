@@ -155,7 +155,7 @@ const jointSelection =
   /^(?:(?:同时|一起|一并)[,，。]?)?(?:选[择中]?|筛选|筛出|勾选)(.{1,55}?)(?:来筛选?|来过滤|进行筛选|进行过滤|作为筛选条件|筛选出来|一起筛选?)$/u
 
 const formatAndSource =
-  /^(?:(?:同时|一起|一并)[,，。]?)?(?:筛选?|过滤)(?:成|为|出)(.{1,55}?)(?:的(?:资料|文件)?|文件)?$/u
+  /^(?:(?:同时|一起|一并)[,，。]?)?(?:筛选?|过滤)(?:成|为|出(?!来?的))(.{1,55}?)(?:的(?:资料|文件)?|文件)?$/u
 
 // A task type and a state are independent radio groups on a single page.
 // Permit connectors between them only inside an explicit filter command.

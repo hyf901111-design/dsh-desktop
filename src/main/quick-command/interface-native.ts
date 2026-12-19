@@ -13,7 +13,7 @@ import type { KnowledgeViewResult } from '../knowledge/view-bridge'
 import { safeInterfaceQuery, type InterfaceSnapshot } from '../../shared/command-interface'
 import type { WorkLease,WorkPort } from './workspace'
 import { sameBinding,type WorkBinding } from './workspace-intent'
-import { fileField, undoTarget, clearOnly, protectedInterfaceRead, onlyFormats, undoFileFilter, viewDirective } from './interface-speech'
+import { fileFilterStatus, fileField, undoTarget, clearOnly, protectedInterfaceRead, onlyFormats, undoFileFilter, viewDirective } from './interface-speech'
 
 export type ViewPort=Pick<WorkPort,'current'|'acquire'>
 export type InterfaceCommand={text:string;local?:string;readOnly?:boolean;binding?:WorkBinding}
@@ -35,12 +35,12 @@ export function nativeCandidate(text:string,mode?:string){
   if(mode!=='knowledge')return false
   if(formCandidate(text,mode)||fileField(text)||/(?:切换|切|改|设)(?:为|到|成)[a-z]{2,12}(?:文件)?格式/iu.test(text))return true
   if(control.test(text))return false
-  if(undoFileFilter(text)||onlyFormats(text)||analysisCandidate(text,mode))return true
+  if(fileFilterStatus(text)||undoFileFilter(text)||onlyFormats(text)||analysisCandidate(text,mode))return true
   return (documents.test(text)||/剩[多几下]|匹配|只看|有几份|多少份|大到小|小到大|最新的/u.test(text))&&(cmd.test(text)||question.test(text)||filterAction.test(text)||orderBy.test(text)||undoFileFilter(text))
 }
 
 const filterAction=/(?:限定|限制)(?:到|为|在)|(?:仅|只|光)(?:想|要|让我|给我|帮我)?(?:显示|留下?|看|保留|筛|要)|筛(?:出|选出|一下|一下子)|显示.{0,9}(?:文件|资料|文档)|筛选(?!条件|器|项|是|怎么|了|的)|过滤出/u
-const reset=/重置|清[空除掉理]|取消筛选|去掉|显示全部|恢复(?:成|到)?(?:全部|默认)|还原(?:成|到)?(?:全部|默认)/u
+const reset=/重置|清[空除掉理]|取消筛选|去掉|显示全部|(?:恢复|还原)(?:成|到)?(?:全部|默认)|^(?:请你?|先|暂时|把|帮我|替我|给我){0,4}(?:恢复|还原)(?:成|到)?所有(?:格式|类型|来源)(?:的?筛选)?(?:吧|呗|哈|哦|就好|一下|[，,。!！]){0,4}$/u
 const orderBy=/按(?:照)?(?:文件的?|最后)?(?:大小|体积|文件名|名称|名字|修改时间|更新时间|时间|日期)|从[大小新旧]到[小大旧新]|(?:最新|最近更新|最大的?|最小的?)(?:的)?(?:排|放|在|靠)(?:在|到|最)?前|升序|降序/u
 const words=(raw:string)=>raw.normalize('NFKC').replace(/\s+/gu,'')
 // The only relaxed match is a reversible file-list filter. The cloud
@@ -186,6 +186,12 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
   }
   const before=await read()
   const {text,local}=command
+  if(fileFilterStatus(text)){
+    const f=before.filter
+    const missing=[f.formats?.length?'':'不限格式',f.sources?.length?'':'不限来源'].filter(Boolean)
+    return [fileReply(before,''),...missing].join('，')
+  }
+  if(local&&fileFilterStatus(local))throw Error(conflict)
   const form=local&&sameFormatChoice(text,local)?undefined:viewForm(text,local,'knowledge')
   const paired=local&&sameSpokenViewCommand(text,local,'library')
   const respond=(state:KnowledgeViewResult)=>form?.report?fileReply(state,form.report,true):fileReply(state,text)
