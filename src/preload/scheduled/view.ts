@@ -2,6 +2,7 @@ import { isFactoryAppId, type FactoryAppDestination, type NavigationShortcut, ty
 import { navigationAppIconSource } from '../home-apps'
 import { factoryCatalogChanged, factoryManagementIcon, factoryPlusIcon, listFactoryApps } from '../app-factory/catalog'
 import type { IntegrationBridge, TaskCapabilitySummary } from '../../shared/integration-ui'
+import type { TaskWorkspaceCommand, TaskWorkspaceState } from '../../shared/management-workspace'
 import type { IntegrationBinding } from '../../shared/integrations'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import type { WorkspaceWelcomeApp } from '../workspace-welcome'
@@ -602,7 +603,69 @@ export class ScheduledTaskView {
     this.surfaceHost?.close('scheduled')
     clearInterval(this.poll)
   }
-  async refresh() {
+  private formSignature=''
+  private formRevision=''
+  private formState(): TaskWorkspaceState {
+    const project=(d:TaskInput|undefined)=>d && ({
+      title:d.title,prompt:d.prompt,workspaceId:d.workspaceId,schedule:{...d.schedule},notification:d.notification,
+      bindings:(d.integrationBindings??[]).map(({entityId,kind,bindingRevision,toolIds,allowWrite})=>
+        ({entityId,kind,revision:bindingRevision,toolIds:[...toolIds],allowWrite}))
+    })
+    const draft=project(this.detailOpen ? this.draft : undefined)
+    const task=this.tasks.find(item=>item.id===this.draftId)
+    const state={selectedId:this.detailOpen?this.draftId:undefined,query:this.query,state:this.filter,taskType:this.typeFilter,draft,
+      dirty:!!draft && (task ? JSON.stringify(draft)!==JSON.stringify(project(task)) :
+        !!(draft.title||draft.prompt||draft.workspaceId||draft.bindings.length||draft.schedule.frequency!=='daily'||draft.schedule.time!=='09:00'))}
+    const signature=JSON.stringify(state)
+    if(signature!==this.formSignature){
+      this.formRevision=this.document.defaultView!.crypto.randomUUID()
+      this.formSignature=signature
+    }
+    return {...state,revision:this.formRevision}
+  }
+
+  workspace(command:TaskWorkspaceCommand) {
+    if(!this.root || !this.surfaceActive() || this.componentMode)throw Error('请先打开定时任务应用。')
+    const before=this.formState()
+    if(command.action==='inspect')return before
+    if(this.busy || (command.revision!==undefined && command.revision!==before.revision))throw Error('表单已变化，请重新查看。')
+    if(command.action==='filter'){
+      this.query=command.query??''
+      this.filter=command.state??'all'
+      this.typeFilter=command.taskType??'all'
+      this.render()
+    }else if(command.action==='select'||command.action==='result'){
+      const task=this.tasks.find(item=>item.id===command.id)
+      if(!task)throw Error('未找到这个任务。')
+      if(before.dirty && (before.selectedId!==task.id||command.action==='result'))throw Error('请先保存当前表单。')
+      if(before.selectedId!==task.id)this.selectTask(task)
+      if(command.action==='result'){
+        const open=this.detail?.querySelector<HTMLButtonElement>('.st-open-result')
+        if(!task.sessionId||!open)throw Error('任务还没有可打开的结果。')
+        open.click()
+        return before
+      }
+    }else {
+      const {action,id,revision,query,state,taskType,prompt,title,notification,workspaceId,...rule}=command
+      if(workspaceId!==undefined && !this.workspaces.some(item=>item.workspaceId===workspaceId))throw Error('工作区不存在。')
+      if(action==='new'){
+        if(before.dirty)throw Error('请先保存当前表单。')
+        this.newDraft()
+      }else if(action!=='fill'||!revision||!before.draft||id!==undefined&&id!==before.selectedId)throw Error('请先读取当前表单和版本。')
+      const draft=this.draft!
+      if((draft.watch && prompt!==undefined) || (workspaceId!==undefined && (draft.component||draft.watch||draft.cloudGroupReminder||draft.messagingDelivery)) ||
+        (draft.cloudGroupReminder && notification!==undefined))throw Error('当前任务不支持更改这个字段。')
+      if(prompt!==undefined)draft.prompt=prompt
+      if(title!==undefined)draft.title=title
+      if(notification!==undefined)draft.notification=notification
+      if(workspaceId!==undefined)draft.workspaceId=workspaceId
+      Object.assign(draft.schedule,rule)
+      this.render()
+    }
+    return this.formState()
+  }
+
+  async refresh(saved?:{id:string;draftRevision?:string}) {
     if (!this.root && !this.componentMode) return
     const revision = this.viewRevision, request = ++this.refreshRequest
     try {
@@ -612,10 +675,27 @@ export class ScheduledTaskView {
         this.refreshCapabilities(),
       ])
       if (revision !== this.viewRevision || request !== this.refreshRequest) return
+      const form=this.detailOpen&&!this.componentMode&&!this.busy ? this.formState() : undefined
       this.tasks = tasks
       const workspacesChanged = JSON.stringify(workspaces) !== JSON.stringify(this.workspaces)
       this.workspaces = workspaces
       if (workspacesChanged) this.syncWorkspaceOptions()
+      // A sidebar save may change this selection while the detail stays open.
+      // Refresh clean fields only. Never replace a newer local edit.
+      if(form && saved?.draftRevision===form.revision){
+        const task=tasks.find(item=>item.id===saved.id)
+        if(task)this.selectTask(task)
+      }else if(form && !form.dirty && this.draftId) {
+        const task=tasks.find(item=>item.id===this.draftId)
+        if(!task){
+          this.draft=undefined
+          this.selected=this.draftId=undefined
+          this.detailOpen=this.componentVisible=false
+          this.detail?.remove()
+          this.detail=undefined
+          this.render()
+        }else if(this.formState().dirty)this.selectTask(task)
+      }
       this.renderList()
       this.updateStatus()
     } catch (e) {

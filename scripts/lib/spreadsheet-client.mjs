@@ -31,10 +31,10 @@ const modeWelcome={
    prompts:['Summarize the current webpage in a few sentences, then list its key points.','Look at the form on this page, ask me for the information it needs, then fill it in with my answers. Leave the completed form for me to review.','Extract the table from this webpage into a table I can copy. Keep the headings, units, and row and column order. If there are several tables, ask which one I want.']}
  },
  scheduled:{
-  zh:{heading:['安排任务，','按时执行。'],body:['我可以查看任务状态和执行时间，','也可以按你的要求新建、修改或暂停任务。'],
+  zh:{heading:['安排任务，','按时执行。'],body:['我可以查看执行记录、填写任务，','也能调整计划、暂停或立即运行。'],
    labels:['查看今天的任务','检查暂停的任务','安排每日任务'],
    prompts:['列出今天还要执行的定时任务。','哪些任务目前已暂停？','帮我新建一个每日任务，请先询问工作区、执行时间和任务内容。']},
-  en:{heading:['Plan your tasks,','stay on schedule.'],body:['Check task status and timing,','or create, update and pause tasks.'],
+  en:{heading:['Plan your tasks,','stay on schedule.'],body:['Check run history, fill in a task,','or reschedule, pause and run tasks.'],
    labels:['Review today’s tasks','Check paused tasks','Plan a daily task'],prompts:['List tasks due today.','List paused tasks.','Help me create a daily task. Ask for the workspace, time and instructions first.']}
  },
  integrations:{

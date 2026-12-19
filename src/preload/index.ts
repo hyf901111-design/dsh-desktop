@@ -11,6 +11,7 @@ import {bindFactoryGoalRequests} from './app-factory/goal'
 import { configureFactoryAssetStorage } from './app-factory/board'
 import { createNativeFactoryAssetStorage } from './app-factory/native-asset-storage'
 import { factoryPanelIcon, factoryPanelTabs, mountFactoryPanelApps } from './app-factory/panel'
+import { bindManagementWorkspace } from './management-workspace'
 import { mountChatAppPublication } from './app-factory/chat-publication'
 import { mountAppFactory } from './app-factory/workspace'
 import { mountKnowledgeAppDrop } from './knowledge/app-drop'
@@ -834,13 +835,17 @@ function initializeUi(): void {
     openWorkspaceApp: app => navigationShortcuts?.openSidebar(app),
     pinApp: app => navigationShortcuts?.pinSidebar(app)})
   scheduledView.mount()
-  const refreshManagement = (_event: unknown, app: string) => {
+  const unbindManagement=bindManagementWorkspace(ipcRenderer,{
+    active:()=>workspaceSurfaceHost.current()?.surface,
+    scheduled:command=>scheduledView.workspace(command)
+  })
+  const refreshManagement = (_event: unknown, app: string, saved?:{id:string;draftRevision?:string}) => {
     if (app !== workspaceSurfaceHost.current()?.surface) return
-    if (app === 'scheduled') void scheduledView.refresh()
+    if (app === 'scheduled') void scheduledView.refresh(saved)
     if (app === 'integrations') void integrationView.refresh(true)
   }
   ipcRenderer.on('management:changed',refreshManagement)
-  window.addEventListener('unload',()=>ipcRenderer.removeListener('management:changed',refreshManagement),{once:true})
+  window.addEventListener('unload',()=>{unbindManagement();ipcRenderer.removeListener('management:changed',refreshManagement)},{once:true})
   if (process.platform === 'darwin') {
     const publishUsage = () => void ipcRenderer.invoke(MENU_BAR_RECENCY,
       Object.entries(sidebarUsageTimes()).sort(([, a], [, b]) => b - a).slice(0, 60)).catch(() => {})

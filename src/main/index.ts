@@ -62,6 +62,7 @@ import { ScheduledComponentExecutor } from './scheduled/component-executor'
 import {ChatAppReviews} from './chat-app-reviews'
 import {prepareChatApp} from './chat-app-source'
 import type {ChatAppSource} from '../shared/chat-app-publication'
+import { installManagementWorkspace } from './state/management-workspace'
 import { managementCapabilities, taskRevision, type TaskRequest } from './state/management-capabilities'
 import { validateTask, type ScheduledTask } from '../shared/scheduled-tasks'
 import { generateTaskTitle } from './scheduled/task-title'
@@ -1826,14 +1827,24 @@ async function bootstrap(): Promise<void> {
     updateNotifications.show(english ? 'Update available' : '发现新版本',
       english ? `EWork Odyssey ${version} is available.` : `EWork Odyssey ${version} 已可更新。`, () => openNotificationCenter())
   })
+  const workspaceRequest=installManagementWorkspace(ipcMain,()=>mainWindow)
   const clientCapabilities:ClientCapabilityService=new ClientCapabilityService({presentation,spreadsheet,
     management:(instruction,current) => managementCapabilities({
       tasks:workspaceTasks,
+      workspace:(command,signal)=>workspaceRequest(command,current,signal),
+      review:async request=>{
+        const host=mainWindow
+        if(!host||host.isDestroyed()||!current()) return false
+        const answer=await dialog.showMessageBox(host,{type:request.danger?'warning':'question',
+          message:request.title,detail:request.detail,buttons:[harnessLocale()==='en'?'Cancel':'取消',request.accept],
+          defaultId:0,cancelId:0,noLink:true})
+        return answer.response===1 && current() && host===mainWindow
+      },
       integrations:command => {
         if(!integrationService) throw Error('插件服务暂不可用。')
         return integrationService.request(command)
       },
-      changed:app => { if (current()) mainWindow?.webContents.send('management:changed',app) }
+      changed:(app,saved) => { if (current()) mainWindow?.webContents.send('management:changed',app,saved) }
     },instruction,current),
     messaging: id => messagingService?.capabilityScope(id),history: (query, sessionId, projectSessionId, scope, limit, signal) => {
     if (researchBoardsService?.isSharedSession(sessionId)) throw Error('共享会话无法读取个人聊天历史。')
@@ -3012,6 +3023,13 @@ async function bootstrap(): Promise<void> {
       if (!messagingService || !accountService?.authenticated) throw Error('请先登录聊天。')
       return messagingService.groupReminder(input, owner, input.action === 'list' ? AbortSignal.timeout(2500) : undefined)
     }
+    const checkReminder=async()=>{
+      if(!current)return
+      const remote=await requestGroupReminder({action:'list'})
+      const task=remote?.tasks?.find(item=>item.id===payload.id)
+      if(!current() || owner!==(integrationOwner()||'local') || !task?.cloudGroupReminder || taskRevision(task)!==payload.expectedRevision)
+        throw Error('群聊提醒或账户已变化，请重新查看。')
+    }
     if (method === 'list') {
       const local = scheduledStore.list().filter(task => taskVisible(task, owner))
       const remote = await requestGroupReminder({ action: 'list' }).catch(() => undefined)
@@ -3023,6 +3041,7 @@ async function bootstrap(): Promise<void> {
       const target = typeof payload?.id === 'string' ? scheduledStore.list().find(task => task.id === payload.id) : undefined
       if (target && !taskVisible(target, owner)) throw Error('任务不存在或没有管理权限')
       if (!target && typeof payload?.id === 'string' && payload?.input?.cloudGroupReminder === true) {
+        await checkReminder()
         const result = await requestGroupReminder({
           action: 'save', id: payload.id, title: payload.input.title, body: payload.input.prompt, schedule: payload.input.schedule
         })
@@ -3048,12 +3067,12 @@ async function bootstrap(): Promise<void> {
     if (typeof payload?.id !== 'string') throw new Error('任务标识无效')
     const targetTask = scheduledStore.list().find(task => task.id === payload.id)
     if (targetTask && !taskVisible(targetTask, owner)) throw Error('任务不存在或没有管理权限')
-    if (current && !targetTask) throw Error('任务已发生变化，请重新读取列表。')
     if (!targetTask && ['run', 'pause', 'resume', 'delete'].includes(String(method))) {
+      await checkReminder()
       await requestGroupReminder({ action: method, id: payload.id, requestId: method === 'run' ? randomUUID() : undefined })
       return
     }
-    if (method === 'run') return scheduledRunner!.run(payload.id)
+    if (method === 'run') return scheduledRunner!.run(payload.id,false,checkTask)
     if (method === 'pause' || method === 'resume' || method === 'delete') {
       const component=scheduledStore.list().find(t=>t.id===payload.id)?.component
       const result = await scheduledStore.action(payload.id, method, checkTask)
