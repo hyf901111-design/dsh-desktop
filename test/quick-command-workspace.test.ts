@@ -1464,3 +1464,29 @@ it('reads coordinated fields and conversational questions without sending a slid
   expect(await say('照这个模板，封面的主标题和副标题应该用多大的字？')).toMatch(/28 磅/)
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it('permits only contested homophones in dictated body sentences and keeps format and quantities fixed',async()=>{
+  const f=existingTemplate()
+  const task='第三页左栏的正文换成下面这句话，检查供电回陆，确认八盏信号灯。'
+  const local=task.replace('换成','幻成').replace('回陆','回鹿').replace(/，/gu,'')
+  const say=()=>f.runner.run({text:task,local,binding:f.runner.current()},f.abort.signal,vi.fn())
+  const expected='检查供电回路，确认八盏信号灯。'
+  const style=f.view(2)[4]?.style
+  for(const text of [expected.replace('八','三'),expected.replace('回路','回流'),expected.replace('确认','核对'),expected+'再说一次']){
+    f.answers.push({text})
+    await expect(say()).rejects.toThrow(/原话/)
+    expect(f.view(2)[4]?.text).toBe('检查工具')
+  }
+  f.answers.push({text:expected})
+  await say()
+  expect(f.model.mock.calls.at(-1)?.[0]).toContain('回[陆]')
+  expect(f.view(2)[4]).toMatchObject({text:expected,style})
+  expect(f.view(2)[1]?.text).toBe('穿戴救生衣')
+  const {bodyDictation}=await import('../src/main/quick-command/workspace-speech')
+  expect(bodyDictation(task,local.replace('八','六'))).toBeUndefined()
+  const clear=task.replace('回陆','回路')
+  const next=clear.replace('电','水')
+  await f.runner.run({text:next,local:next,binding:f.runner.current()},f.abort.signal,vi.fn())
+  expect(f.view(2)[4]?.text).toBe(expected.replace('电','水'))
+  expect(f.model).toHaveBeenCalledTimes(5)
+})

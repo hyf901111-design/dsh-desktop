@@ -78,3 +78,43 @@ export function controlWords(raw:string){
   const note=directedNote(raw)
   if(note&&!/别(?!忘)|不|有人说|转述|我说|他说|她说|你说|如果|假如|先等|停下|[?？]/u.test(note.text))return note.target
 }
+
+// In explicit sentence dictation the page address is not prose. Use the
+// second transcript only to locate uncertain syllables. Even the account
+// model cannot rewrite the rest of the sentence or change quantities.
+export type Dictation={words:string;uncertain:number[]}
+const immutable=/[零〇一二两三四五六七八九十百千万亿点半分不没别无非勿否未禁增减加除乘负前后上下左右南北东西]/u
+const sound=(letter:string)=>pinyin(letter,{toneType:'num'})
+export function bodyDictation(text:string,local:string):(Dictation & {witness:string})|undefined{
+  const split=(s:string)=>/^((?:请你?|你?帮我|替我|麻烦你?|先|把|将|给我|在|再|，|,)*(?:(?:第[一二三四五六七八九十两\d]+|这[一张]?|本|当前)页)?的?(?:[左右][边栏列侧]的?)?(?:正文|内文))([\p{Script=Han}]{2})(?:这么|(?:下面|以下|如下)的?这?|这)(?:一|1)?句(?:话|文字)?[，,：:。]*(.{3,120})$/u.exec(s.replace(/\s+/gu,''))
+  const main=split(text),other=split(local)
+  if(!main||!other||main[1]!==other[1]||!/^(?:改成|改为|换成|写成)$/u.test(main[2]!)||
+      pinyin(main[2]!,{toneType:'num'})!==pinyin(other[2]!,{toneType:'num'}))return
+  const clean=(s:string)=>s.replace(/[。，,；;！!：:、]/gu,'')
+  const words=main[3]!
+  if(!/^[\p{Script=Han}\d，,。；;！!：:、]+$/u.test(words+other[3]!)||
+     /帮我|顺便|然后把|再把|语气|主题|意思|大意|改成|标题|换成|保持|符合|写成|添加|加上|润色|精简|总结|不超过|字以[内下]|告诉我|请你|我想|照旧|格式|样式|加粗|保留/u.test(words))return
+  const alternate=clean(other[3]!)
+  if([...words+alternate].length!==words.length+alternate.length)return
+  if(clean(words).length!==alternate.length)return
+  const uncertain:number[]=[]
+  let j=0
+  for(let i=0;i<words.length;i++){
+    const a=words[i]!
+    if(!clean(a))continue
+    const b=alternate[j++]!
+    if(a===b)continue
+    if(immutable.test(a+b)||!/^\p{Script=Han}{2}$/u.test(a+b)||sound(a)!==sound(b))return
+    uncertain.push(i)
+  }
+  if(uncertain.length>6||uncertain.length*3>alternate.length)return
+  return {words,uncertain,witness:other[1]!+main[2]!+other[0].slice(other[1]!.length+other[2]!.length)}
+}
+
+export function verifiedDictation({words,uncertain}:Dictation,copy:unknown){
+  if(typeof copy!=='string'||words.length!==copy.length||[...words].some((a,i)=>{
+    const b=copy[i]!
+    return b!==a&&(!uncertain.includes(i)||immutable.test(b)||!/^\p{Script=Han}$/u.test(b)||sound(a)!==sound(b))
+  }))throw Error('听写校对结果改变了原话，已保留原文，请重新说出这一句')
+  return copy
+}

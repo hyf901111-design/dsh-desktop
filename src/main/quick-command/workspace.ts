@@ -1,4 +1,4 @@
-import { controlWords, directedNote, sameReminder, styleInstruction, styleProperties } from './workspace-speech'
+import { bodyDictation, type Dictation, controlWords, directedNote, sameReminder, styleInstruction, styleProperties } from './workspace-speech'
 import { agreedFieldText, alignSpokenTarget, corroborateField, pageAddress, pairedRoles, preservesOtherFields, readingRoles } from './workspace-fields'
 import { explicitMove, layoutQuestion } from './workspace-layout'
 import { calculationQuestion, rankingDimension, totalQuestion } from './workspace-questions'
@@ -43,6 +43,7 @@ export type WorkScope = {
   editorMove?:boolean
   editorText?:string
   editorNote?:string
+  dictation?:Dictation
   append?:'行'|'列'
   appendLocal?:string
 }
@@ -168,6 +169,16 @@ export class WorkspaceRunner {
         if(result)return {...result,editorText:restore}
       }
       if(controlWords(text)||controlWords(local))return
+      const dictation=bodyDictation(text,local)
+      if(dictation){
+        // The spoken verb and address agree. A lookup verb inside the
+        // sentence is prose. The original request retains its read-only cap.
+        const {witness:literalWitness,words,uncertain}=dictation
+        const result=parseScope('{"intent":"edit","actions":["text"]}',{...request,local:literalWitness})
+        if(result?.intent==='edit'&&!result.selected&&result.pages.length<=1)
+          return {...result,editorText:text,dictation:{words,uncertain}}
+        return
+      }
       if(!inquiryOnly(request)){
         const visual=visualAssignment(text),secondary=visualAssignment(local,true)
         if(visual||secondary){
