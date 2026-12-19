@@ -673,6 +673,22 @@ it('swaps two real fields without regenerating them, even within the same import
   expect(f.model).toHaveBeenCalledTimes(1)
 })
 
+it('keeps free-form date and byline independent in a shared imported frame with mixed font runs',async()=>{
+  const f=existingTemplate()
+  const deck=f.after()
+  const name=deck.slides[1]!.elements.find(e=>e.id==='name')!
+  name.content=name.content!.replace('2026年04月','<span style="font-family:Arial">2026</span>年<span style="font-family:Arial">04</span>月')
+  f.presentation.save(key,2,deck,true)
+  await f.run('封面的日期改为初冬',writeField)
+  await f.run('封面的署名换成二号车间',writeField)
+  const fields=f.view(1).filter(e=>e.id==='name')
+  expect(fields.map(e=>[e.role,e.text,e.style?.pt,e.style?.font])).toEqual([
+    ['byline','二号车间',14,'华文黑体_易方达'],['date','初冬',14,'华文黑体_易方达']])
+  expect(f.after().slides[1]!.elements.find(e=>e.id==='name')!.content).not.toContain('Arial">初冬')
+  await f.run('撤销上一步')
+  expect(f.view(1).slice(-2).map(e=>e.text)).toEqual(['后勤组','初冬'])
+})
+
 it('transforms a named body in place even if a classifier proposed an overlay',async()=>{
   const f=existingTemplate()
   const before=f.view(2)

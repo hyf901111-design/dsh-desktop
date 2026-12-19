@@ -1,6 +1,6 @@
 import { inspectPageFields, restoreFieldStyle, templatePage, templateStyle } from './voice-template'
 import { designBriefPage } from './brief-layout'
-import { checkFieldFit, pageDesign, pageFields, rewriteField } from './voice-fields'
+import { checkFieldFit, pageDesign, pageFields, rememberFieldRoles, rewriteField } from './voice-fields'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -448,9 +448,7 @@ export class PresentationStore {
           }
           checkFieldFit(field, content, deck.viewportSize, !!design.template)
           target.content = rewriteField(target.content ?? '', field, content)
-          // Replacing a label can remove the word or punctuation which
-          // identified it in an imported deck. Keep its semantic identity.
-          if (!field.section && ['caption','chartTitle','date','byline'].includes(role)) el.odysseyVoiceRole = role
+          rememberFieldRoles(el, fields, field, content)
           continue
         }
         const selected = references.filter(ref => ref.kind === 'element' && ref.slideId === slide.id && ref.id === el.id && ref.quote !== undefined)

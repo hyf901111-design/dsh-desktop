@@ -60,9 +60,14 @@ export function pageDesign(page:Page, w:number, ratio:number, index:number) {
 type Design = ReturnType<typeof pageDesign>
 
 function paragraphStyle($:CheerioAPI, p:ReturnType<CheerioAPI>, e:Element, width:number):TextStyle {
-  const first = p.find('span,strong,b,em,i').filter((_,node)=>!!$(node).text().trim()).first()
-  const run = first.length ? first.find('span,strong,b').first() : first
-  const lead=run.length?run:first
+  // Read the ancestry of the first visible character, skipping empty
+  // formatting runs left by a previous edit (including nested font spans).
+  let lead=p
+  while(lead.length){
+    const first=lead.contents().filter((_,n)=>!!$(n).text().trim()).first()
+    if(!first.length||first[0]!.nodeType!==1)break
+    lead=first
+  }
   const chain=[lead,...lead.parents().toArray().map(node=>$(node)),p]
   const value=(name:string)=>chain.map(node=>css(node.attr('style')??'',name)).find(Boolean)
   const style = e.type==='shape'?e.text as Record<string,any>:e
@@ -86,6 +91,10 @@ function parts(e:Element,w:number,h:number,design:Design,primary:boolean):Field[
   const fields:Field[]=[]
   const slot=e.odysseyLayoutSlot
   const declared=e.odysseyVoiceRole??e.odysseyBriefText
+  // A PowerPoint shape can contain several logical placeholders. A free-form
+  // date or an unlabelled source no longer carries the clues used on import.
+  const sections=Array.isArray(e.odysseyVoiceSections)&&e.odysseyVoiceSections.length===lines.length?
+    e.odysseyVoiceSections:undefined
   const cover=design.kind==='cover',section=design.kind==='section'
   const title=primary||e.textType==='title'||e.textType==='header'||
     slot===(section?'body':'title')
@@ -96,6 +105,8 @@ function parts(e:Element,w:number,h:number,design:Design,primary:boolean):Field[
     const pt=style.pt??0
     if(section&&slot==='title')return 'kicker'
     if(e.textType==='footer'||e.top>=h*.91)return 'footer'
+    const remembered=sections?.[i]
+    if(!title&&['date','byline','caption','chartTitle','body','heading'].includes(remembered))return remembered
     if(title && i>0 && pt && pt<mainSize)return 'subtitle'
     if(declared&&['title','body','heading','date','byline','subtitle','caption','kicker','chartTitle'].includes(declared))return declared
     if(title)return 'title'
@@ -206,9 +217,24 @@ function rewriteLine($:CheerioAPI, p:ReturnType<CheerioAPI>, value:string) {
   }
 }
 
+// Remember only the roles, never a second copy of the user's words. When
+// a section gains/loses lines, shift the following sections with it.
+export function rememberFieldRoles(el:Element, fields:SlideField[], field:SlideField, content:string){
+  const {section,role}=field
+  if(!section){
+    delete el.odysseyVoiceSections
+    if(['caption','chartTitle','date','byline'].includes(role))el.odysseyVoiceRole=role
+    return
+  }
+  const roles=fields.filter(f=>f.id===el.id&&f.section)
+    .flatMap(f=>Array<string>(f.section!.to-f.section!.from).fill(f.role))
+  roles.splice(section.from,section.to-section.from,...content.split('\n').map(()=>role))
+  el.odysseyVoiceSections=roles
+}
+
 // Replace one logical field (possibly one of several in a shape). Reuse
 // the matching paragraphs, runs and list items instead of rebuilding HTML.
-export function rewriteField(html:string, field:Pick<SlideField,'section'|'text'>, content:string) {
+export function rewriteField(html:string, field:Pick<SlideField,'section'|'text'|'role'>, content:string) {
   const $=load(html,null,false)
   const ps=$('p')
   const {from,to}=field.section??{from:0,to:ps.length}
@@ -237,6 +263,19 @@ export function rewriteField(html:string, field:Pick<SlideField,'section'|'text'
     }
   }
   const after=$('p')
-  for(const [i,line] of values.entries())rewriteLine($,after.eq(from+i),line)
+  for(const [i,line] of values.entries()){
+    const p=after.eq(from+i)
+    // Imported year/month digits often use separate Latin runs. For a
+    // wholly Chinese replacement use the existing Chinese run in that line.
+    if(field.role==='date'&&/^\p{Script=Han}+$/u.test(line)&&/\d/u.test(p.text())){
+      const runs=presentationTextSegments(p[0]!)
+      const han=runs.find(r=>r.node&&/\p{Script=Han}/u.test(r.text))
+      if(han&&runs.every(r=>r.node)){
+        for(const r of runs)r.node!.data=r===han?line:''
+        continue
+      }
+    }
+    rewriteLine($,p,line)
+  }
   return $.html()
 }
