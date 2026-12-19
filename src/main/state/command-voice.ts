@@ -112,7 +112,14 @@ export class CommandVoice {
     }
     this.flush()
     this.ended = last
-    if (last && !this.held) this.current?.finish()
+    if (last && this.current && !this.held && !this.current.closed) {
+      this.current.finish()
+      // Start the next connection at the pause. Its five-second silent
+      // lifetime must cover the next utterance's local prefix, not the
+      // duration of the one we are still sending. This also avoids a
+      // spare for vetoed or interrupted speech.
+      this.prepare()
+    }
   }
 
   private flush() {
@@ -144,7 +151,6 @@ export class CommandVoice {
           this.preview(this.liveText)
         }
       }
-      this.prepare()
     }
     this.approvedPrefix = this.prefix
     this.held = false

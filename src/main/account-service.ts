@@ -20,7 +20,7 @@ import type { BrowserSearchResult } from './search/browser-search-controller'
 import { requestHostedChat } from './hosted-chat-connection'
 import { generateCustomWallpaperImage } from './custom-wallpaper-generation'
 import type { CustomWallpaperGeneration } from '../shared/custom-home-wallpaper'
-import { connectHostedComposerVoice } from './hosted-composer-voice'
+import { connectHostedComposerVoice, type HandshakeRejection, VoiceConnectionBackoff } from './hosted-composer-voice'
 import { readFactoryAiStream } from './app-factory-ai-stream'
 import type { MessagingCloudRoute } from './messaging/cloud'
 
@@ -58,7 +58,7 @@ export class AccountService {
   private sessionRevalidation?: { generation: number; result: Promise<void> }
   private sessionGeneration = 0
   private suspended = false
-  private composerVoiceRetryAt = 0
+  private readonly composerVoiceGate = new VoiceConnectionBackoff()
   private readonly speechRequests = new Map<string, Promise<Uint8Array>>()
   private sessionAbort = new AbortController()
   private hostedCatalog?: {
@@ -221,7 +221,7 @@ export class AccountService {
   private changed() {
     this.sessionGeneration++
     this.hostedCatalog = undefined
-    this.composerVoiceRetryAt = 0
+    this.composerVoiceGate.reset()
     this.sessionAbort.abort()
     this.sessionAbort = new AbortController()
     for (const listener of this.listeners) {
@@ -409,19 +409,21 @@ export class AccountService {
     return this.accountId ? this.sessionAbort.signal : undefined
   }
   get composerVoiceAvailable(): boolean {
-    return !!this.commandVoiceSession && Date.now() >= this.composerVoiceRetryAt
+    return !!this.commandVoiceSession && this.composerVoiceGate.ready
   }
   async openComposerVoice(signal: AbortSignal, receive: Parameters<typeof connectHostedComposerVoice>[0]['receive']) {
     if (!this.composerVoiceAvailable) return undefined
     const lifetime = AbortSignal.any([this.sessionAbort.signal, signal])
+    let refusal: HandshakeRejection | undefined
     const voice = await connectHostedComposerVoice({
+      rejected: value => { refusal = value },
       origin: this.origin, authorization: 'Bearer ' + this.token,
       signal: lifetime, receive: event => {
         receive(event)
         if (event.type === 'final' && this.authenticated) this.collaborationOptions.onHostedQuotaChanged?.()
       }
     })
-    if (!voice && !lifetime.aborted) this.composerVoiceRetryAt = Date.now() + 30_000
+    if (!lifetime.aborted) this.composerVoiceGate.settled(!!voice, refusal)
     return voice
   }
   async narratePresentation(owner: string, text: string, signal: AbortSignal): Promise<Uint8Array> {

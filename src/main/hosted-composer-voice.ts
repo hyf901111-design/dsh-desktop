@@ -14,11 +14,47 @@ export type HostedComposerVoice = {
   close(): void
 }
 
+export type HandshakeRejection = { status: number; retryAfter?: string }
+
+// There is no background retry loop and audio is never sent twice. The
+// next eligible utterance may open a new connection. Transient failures
+// recover faster than a refusal (disabled account, auth or rate limit).
+export class VoiceConnectionBackoff {
+  private until = 0
+  private delay = 3000
+
+  get ready() {
+    return Date.now() >= this.until
+  }
+
+  reset() {
+    this.until = 0
+    this.delay = 3000
+  }
+
+  settled(connected: boolean, refusal?: HandshakeRejection) {
+    const now = Date.now()
+    // A late result from a simultaneous attempt must not erase a pause.
+    if (connected) {
+      if (this.ready) this.reset()
+      return
+    }
+    const transient = !refusal || refusal.status === 408 || refusal.status >= 500
+    if (now < this.until && transient && !refusal?.retryAfter) return
+    const wait = transient ? this.delay : 30_000
+    this.delay = Math.min(30_000, wait * 2)
+    const hint = refusal?.retryAfter?.trim()
+    const retry = hint ? (/^\d+$/u.test(hint) ? Number(hint) * 1000 : Date.parse(hint) - now) : 0
+    this.until = Math.max(this.until, now + Math.max(wait, Number.isFinite(retry) ? retry : 0))
+  }
+}
+
 export async function connectHostedComposerVoice(options: {
   origin: string
   authorization: string
   signal: AbortSignal
   receive(event: HostedVoiceEvent): void
+  rejected?(failure:HandshakeRejection): void
 }): Promise<HostedComposerVoice | undefined> {
   if (options.signal.aborted) return undefined
   const url = new URL('/v1/hosted-ai/composer-asr', options.origin)
@@ -51,6 +87,13 @@ export async function connectHostedComposerVoice(options: {
     options.signal.addEventListener('abort', abort, { once: true })
     socket.on('error', fail)
     socket.on('close', fail)
+    socket.once('unexpected-response', (_request, response) => {
+      if (!closed) options.rejected?.({ status: response.statusCode ?? 0, retryAfter: response.headers['retry-after'] })
+      // The WS library hands ownership of a rejected HTTP response to
+      // this listener. Do not forward its body or headers to the UI.
+      response.destroy()
+      fail()
+    })
     socket.once('open', () => {
       if (closed) return
       opened = true

@@ -776,7 +776,7 @@ it('streams a signed-in command before the pause, with one silent spare and no p
   await vi.waitFor(()=>expect(f.turns[0]?.frames).toHaveLength(1))
   const first = f.turns[0]!
   expect(first.finished).toBe(false)
-  expect(f.turns[1]?.frames).toEqual([])
+  expect(f.turns).toHaveLength(1)
   f.emit({type:'command-frame',commandPcm:Buffer.alloc(8500,2)})
   first.receive({type:'partial',text:'打开笔记'})
   expect(f.draw.mock.lastCall?.[0]).toMatchObject({partial:'打开笔记',streaming:true,cloudResults:0})
@@ -784,6 +784,7 @@ it('streams a signed-in command before the pause, with one silent spare and no p
   f.emit({type:'command-end',commandPcm:Buffer.alloc(600,3)})
   f.emit({type:'state',state:'transcribing'})
   await vi.waitFor(()=>expect(first.finished).toBe(true))
+  expect(f.turns[1]?.frames).toEqual([])
   expect(first.frames.map(x=>x.length)).toEqual([3200,6400,2100,600])
   expect(first.frames.map(x=>x[0])).toEqual([1,2,2,3])
   first.receive({type:'final',text:'打开表格'})
@@ -937,7 +938,7 @@ it('replaces a long-reserved idle socket once before sending the first approved 
     f.emit({type:'partial',text:'帮我打开笔记'})
     expect(stale.signal.aborted).toBe(true)
     expect(stale.frames).toEqual([])
-    expect(f.turns).toHaveLength(3) // expired, active, one fresh spare
+    expect(f.turns).toHaveLength(2) // expired and active. No spare while talking.
     pause(f,'帮我打开笔记')
     await vi.waitFor(()=>expect(f.turns[1]!.finished).toBe(true))
     expect(f.turns[1]!.frames.map(b=>b[0])).toEqual([1,3])
@@ -947,15 +948,43 @@ it('replaces a long-reserved idle socket once before sending the first approved 
   } finally { clock.mockRestore() }
 })
 
+it('does not spend the next silent handshake during a long approved utterance', async () => {
+  const f = commandCapture()
+  const clock = vi.spyOn(Date, 'now')
+  try {
+    startPhrase(f, '打开笔记')
+    await vi.waitFor(() => expect(f.turns[0]?.frames).toHaveLength(1))
+    const origin = Date.now()
+    clock.mockReturnValue(origin + 6000)
+    f.emit({ type: 'command-frame', commandPcm: Buffer.alloc(3200, 2) })
+    expect(f.turns).toHaveLength(1)
+    pause(f, '打开笔记')
+    await vi.waitFor(() => expect(f.turns[0]?.finished).toBe(true))
+    expect(f.turns).toHaveLength(2)
+    expect(f.turns[1]?.frames).toEqual([])
+    f.turns[0]!.receive({ type: 'final', text: '打开笔记' })
+    await vi.waitFor(() => expect(f.run).toHaveBeenCalledTimes(1))
+    clock.mockReturnValue(origin + 7000)
+    startPhrase(f, '打开表格')
+    await vi.waitFor(() => expect(f.turns[1]?.frames).toHaveLength(1))
+    expect(f.turns).toHaveLength(2)
+    expect(f.turns[1]?.signal.aborted).toBe(false)
+  } finally {
+    clock.mockRestore()
+    f.panel.dispose()
+  }
+})
+
 it('keeps streaming on the authenticated socket while a failed spare is backing off', async () => {
   const f = commandCapture({failSpare:true})
   startPhrase(f, '打开表格')
-  await vi.waitFor(() => expect(f.turns[1]?.signal.aborted).toBe(true))
+  await vi.waitFor(() => expect(f.turns[0]?.frames).toHaveLength(1))
   const first = f.turns[0]!
   first.receive({type:'partial',text:'打开表格'})
   expect(f.draw.mock.lastCall?.[0].streaming).toBe(true)
   f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
   pause(f, '打开表格')
+  await vi.waitFor(() => expect(f.turns[1]?.signal.aborted).toBe(true))
   await vi.waitFor(() => expect(first.finished).toBe(true))
   expect(first.frames.map(frame => frame[0])).toEqual([1,2,3])
   first.receive({type:'final',text:'打开表格'})
