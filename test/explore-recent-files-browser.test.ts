@@ -9,6 +9,21 @@ const names = [
 const tab = '#odyssey-explore-recent-tab'
 const files = '#odyssey-explore-recent .odyssey-recent-file'
 
+async function checkCards(page: any, theme: 'dark' | 'light') {
+  const surfaces = await page.locator(files).evaluateAll((cards: HTMLElement[]) => cards.map(card => {
+    const style = getComputedStyle(card)
+    return [style.backgroundColor, style.backgroundImage, style.boxShadow]
+  }))
+  const background = theme === 'dark' ? 'rgb(39, 39, 39)' : 'rgb(247, 247, 247)'
+  expect(surfaces).toEqual(names.map(() => [background, 'none', 'none']))
+  await page.locator('#odyssey-explore-recent').screenshot({ path: evidence + '/recent-' + theme + '-cards.png' })
+  const first = page.locator(files).first(), bounds = await first.boundingBox()
+  await first.hover()
+  await uiExpect(first).toHaveCSS('background-color', theme === 'dark' ? 'rgb(51, 51, 51)' : 'rgb(255, 255, 255)')
+  expect(await first.boundingBox()).toEqual(bounds)
+  await page.mouse.move(0, 0)
+}
+
 async function seed(page: any) {
   await page.evaluate((names: string[]) => {
     const w = window as any
@@ -46,7 +61,8 @@ it('opens the resolved file in the right pane and keeps management one click awa
     expect(await grid.locator('.odyssey-recent-name').allTextContents()).toEqual(names)
     await uiExpect(grid.locator('time').first()).toHaveText(/^今天 \d\d:\d\d$/)
     await uiExpect(grid.locator('time').nth(3)).toHaveText(/^昨天 \d\d:\d\d$/)
-    await page.locator('#odyssey-explore-recent').screenshot({ path: evidence + '/recent-dark.png' })
+    await checkCards(page, 'dark')
+    await page.screenshot({ path: evidence + '/recent-dark.png' })
     const geometry = await page.locator(files).evaluateAll((cards: HTMLElement[]) => cards.map(card => {
       const rect = card.getBoundingClientRect(), panel = card.closest('[role=tabpanel]')!.getBoundingClientRect()
       return { x: rect.left - panel.left, y: rect.top - panel.top, w: rect.width, h: rect.height,
@@ -58,7 +74,7 @@ it('opens the resolved file in the right pane and keeps management one click awa
       expect(card.y).toBeCloseTo(60 + Math.floor(i / 4) * 126.286, 1)
       expect(card.w).toBeCloseTo(186, 1)
       expect(card.h).toBeCloseTo(106.286, 1)
-      expect(card.images).toEqual([[230,190,230,190,true],[164,124,164,124,true],[24,24,24,24,true]])
+      expect(card.images).toEqual([[24,24,24,24,true]])
     }
     expect(await page.locator('.odyssey-recent-heading img').evaluate((el: HTMLImageElement) =>
       [el.naturalWidth, el.naturalHeight, el.offsetWidth, el.offsetHeight])).toEqual([14,14,14,14])
@@ -89,6 +105,7 @@ it('adapts the file grid to narrow and short windows, search, theme and language
     await page.locator(tab).click()
     await uiExpect(page.locator(files)).toHaveCount(8)
     await page.waitForFunction(() => !document.querySelector('#odyssey-explore-recent')!.getAnimations().length)
+    await checkCards(page, 'light')
     await page.screenshot({ path: evidence + '/recent-light.png' })
     const title = page.locator('.odyssey-recent-name').nth(1)
     expect(await title.evaluate((el: HTMLElement) => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis')).toBe(true)

@@ -4,29 +4,13 @@ import { knowledgeFormat, recentKnowledgeFileLimit, type RecentKnowledgeFile } f
 import { KnowledgeItemIcon } from './knowledge/icons'
 import arrow from './explore-assets/recent/arrow-up-right.svg?inline'
 import pdf from './explore-assets/recent/pdf.svg?inline'
-import pdfGlow from './explore-assets/recent/pdf-glow.svg?inline'
-import pdfEdge from './explore-assets/recent/pdf-edge.svg?inline'
 import pptx from './explore-assets/recent/pptx.svg?inline'
-import pptxGlow from './explore-assets/recent/pptx-glow.svg?inline'
-import pptxEdge from './explore-assets/recent/pptx-edge.svg?inline'
 import xlsx from './explore-assets/recent/xlsx.svg?inline'
-import xlsxGlow from './explore-assets/recent/xlsx-glow.svg?inline'
-import xlsxEdge from './explore-assets/recent/xlsx-edge.svg?inline'
 import docx from './explore-assets/recent/docx.svg?inline'
-import docxGlow from './explore-assets/recent/docx-glow.svg?inline'
-import docxEdge from './explore-assets/recent/docx-edge.svg?inline'
 import md from './explore-assets/recent/md.svg?inline'
-import mdGlow from './explore-assets/recent/md-glow.svg?inline'
-import mdEdge from './explore-assets/recent/md-edge.svg?inline'
 import png from './explore-assets/recent/png.svg?inline'
-import pngGlow from './explore-assets/recent/png-glow.svg?inline'
-import pngEdge from './explore-assets/recent/png-edge.svg?inline'
 
-const artwork = {
-  pdf: [pdf, pdfGlow, pdfEdge], ppt: [pptx, pptxGlow, pptxEdge],
-  excel: [xlsx, xlsxGlow, xlsxEdge], word: [docx, docxGlow, docxEdge],
-  markdown: [md, mdGlow, mdEdge], image: [png, pngGlow, pngEdge]
-} as const
+const icons = { pdf, ppt: pptx, excel: xlsx, word: docx, markdown: md, image: png }
 
 type FileTarget = Pick<RecentKnowledgeFile, 'id' | 'name'>
 export interface RecentFileSource {
@@ -51,13 +35,10 @@ function FileCard({ file, en, open }: { file: RecentKnowledgeFile; en: boolean; 
   const { name } = file, date = new Date(file.usedAt), format = knowledgeFormat(name)
   const time = fileTime(date, en)
   const extension = name.lastIndexOf('.') > 0 ? name.slice(name.lastIndexOf('.') + 1).toUpperCase() : ''
-  const [icon, glow, edge] = format === 'other' || format === 'video' || format === 'audio'
-    ? [null, mdGlow, mdEdge] : artwork[format]
+  const icon = format === 'other' || format === 'video' || format === 'audio' ? null : icons[format]
   const title = [name, file.location, date.toLocaleString(en ? 'en-US' : 'zh-CN')].filter(Boolean).join('\n')
   return <button type="button" className="odyssey-recent-file" data-format={format} title={title}
     aria-label={name} aria-description={[file.location, time].filter(Boolean).join(' · ')} onClick={open}>
-    <img className="odyssey-recent-glow" alt="" src={glow} draggable={false} />
-    <img className="odyssey-recent-edge" alt="" src={edge} draggable={false} />
     <span className="odyssey-recent-type">
       {icon ? <img alt="" src={icon} draggable={false} /> : <KnowledgeItemIcon format={format} />}
       <span>{extension && extension.length <= 12 ? extension : (en ? 'FILE' : '文件')}</span>
