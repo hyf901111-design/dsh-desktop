@@ -1,4 +1,5 @@
 import { boardCandidate, type BoardControls } from './interface-board'
+import { sameSpokenViewCommand } from './interface-choice'
 import { extractQuery, spokenQuery } from './interface-query'
 import { fileFacets, fileGroups } from './interface-files'
 import { randomUUID } from 'node:crypto'
@@ -8,7 +9,7 @@ import type { KnowledgeViewResult } from '../knowledge/view-bridge'
 import { safeInterfaceQuery, type InterfaceSnapshot } from '../../shared/command-interface'
 import type { WorkLease,WorkPort } from './workspace'
 import { sameBinding,type WorkBinding } from './workspace-intent'
-import { clearOnly, protectedInterfaceRead, onlyFormats, undoFileFilter, viewDirective } from './interface-speech'
+import { undoTarget, clearOnly, protectedInterfaceRead, onlyFormats, undoFileFilter, viewDirective } from './interface-speech'
 
 export type ViewPort=Pick<WorkPort,'current'|'acquire'>
 export type InterfaceCommand={text:string;local?:string;readOnly?:boolean;binding?:WorkBinding}
@@ -28,6 +29,7 @@ export function nativeCandidate(text:string,mode?:string){
   if(mode==='research')return boardCandidate(text)
   if(mode==='messaging')return draft.test(text)&&(draftAction.test(text)||question.test(text))
   if(mode!=='knowledge'||control.test(text))return false
+  if(undoFileFilter(text)||onlyFormats(text))return true
   return (documents.test(text)||/剩[多几下]|匹配|只看|有几份|多少份|大到小|小到大|最新的/u.test(text))&&(cmd.test(text)||question.test(text)||filterAction.test(text)||orderBy.test(text)||undoFileFilter(text))
 }
 
@@ -107,7 +109,16 @@ function fileReply(state:KnowledgeViewResult,text:string,inspecting=false,witnes
     (top&&!first?'，第一项为':names.length<state.count?'，前 '+names.length+' 个为':'，分别为')+names.join('、'):'')
 }
 
-async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal){
+// Keep only the handle for our own verified change. An intervening
+// manual/assistant update, account change or another session invalidates it.
+export type LibraryHistory = {
+  last?: {binding:WorkBinding;revision:string;sortOnly:boolean}
+}
+function withoutOrder(filter:KnowledgeFilter){
+  const {sort,ascending,...rest}=filter
+  return rest
+}
+async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal,history:LibraryHistory){
   const read=async()=>{
     const state=await lease.invoke('knowledge.inspect',{}) as KnowledgeViewResult
     if(!state?.revision||!state.filter||!Array.isArray(state.documents)||!Number.isSafeInteger(state.count)||state.section!=='files')
@@ -116,13 +127,22 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
   }
   const before=await read()
   const {text,local}=command
-  const plan=filterPlan(text,before.filter)
+  const paired=local&&sameSpokenViewCommand(text,local,'library')
+  const plan=filterPlan(paired?text.replace(/[?？]$/u,''):text,before.filter)
   if(!plan){
     if(!question.test(text)&&!protectedInterfaceRead(text))throw Error('请明确要查阅或调整的文件条件')
     return fileReply(before,text,true,local)
   }
-  if(command.readOnly||local&&!isDeepStrictEqual(plan,filterPlan(local,before.filter)))throw Error(conflict)
+  if(command.readOnly||local&&!paired&&!isDeepStrictEqual(plan,filterPlan(local,before.filter)))throw Error(conflict)
+  if(plan==='undo'){
+    const previous=history.last
+    const field=undoTarget(text)
+    if(!previous||!sameBinding(previous.binding,command.binding)||previous.revision!==before.revision||
+        local&&undoTarget(local)!==field||field==='sort'&&!previous.sortOnly)
+      throw Error('没有可核对的上一次 Siren 文件操作，当前筛选保持不变')
+  }
   if(isDeepStrictEqual(before.filter,plan))return fileReply(before,text)
+  history.last=undefined
   signal.throwIfAborted()
   // The client bridge applies all fields in one revision-checked update.
   // Never widen the current directory, sharing scope or account by default.
@@ -132,6 +152,10 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
   const after=await read()
   if(receipt.revision!==after.revision||receipt.count!==after.count||!isDeepStrictEqual(receipt.filter,after.filter)||
     plan!=='undo'&&(!receipt.applied||!isDeepStrictEqual(after.filter,plan)))throw Error('筛选回执与当前视图不一致，请检查文件列表')
+  if(plan!=='undo'&&command.binding&&before.revision!==after.revision){
+    history.last={binding:command.binding,revision:after.revision,
+      sortOnly:isDeepStrictEqual(withoutOrder(before.filter),withoutOrder(after.filter))}
+  }
   return fileReply(after,text)
 }
 
@@ -179,15 +203,21 @@ async function chat(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal)
 
 // Reuse the current conversation's capability catalog, actor and revision
 // checks. No generic RPC, desktop, clipboard or "send" operation exists here.
-export async function runNativeView(port:ViewPort,command:InterfaceCommand,view:InterfaceSnapshot,signal:AbortSignal,board:BoardControls){
+export async function runNativeView(port:ViewPort,command:InterfaceCommand,view:InterfaceSnapshot,signal:AbortSignal,board:BoardControls,history:LibraryHistory){
   const binding=port.current()
   const {text,local}=command
   if(!binding||binding.mode!==view.surface||!sameBinding(command.binding,binding))throw Error(changed)
   if(view.surface==='messaging'&&view.busy)throw Error('聊天输入框正在编辑，请先完成手动输入')
-  if([text,local].some(words=>words&&(concern.test(binding.mode==='knowledge'?onlyFormats(words)??words:words)||!nativeCandidate(words,binding.mode))))throw Error('没有确认当前页面的操作')
+  const paired=binding.mode==='knowledge'&&local&&sameSpokenViewCommand(text,local,'library')
+  for (const words of [text,local]) {
+    if (!words) continue
+    const checked=binding.mode==='research'&&undoTarget(words)?'':binding.mode==='knowledge'?onlyFormats(words)??words:words
+    if (concern.test(checked)||(!nativeCandidate(words,binding.mode)&&!(paired&&words===local)))
+      throw Error('没有确认当前页面的操作')
+  }
   const lease=await port.acquire(binding,text,randomUUID(),signal)
   try{
-    const result=binding.mode==='research'?await board.run(lease,command,signal):binding.mode==='knowledge'?await files(lease,command,signal):await chat(lease,command,signal)
+    const result=binding.mode==='research'?await board.run(lease,command,signal):binding.mode==='knowledge'?await files(lease,command,signal,history):await chat(lease,command,signal)
     signal.throwIfAborted()
     if(!sameBinding(binding,port.current()))throw Error(changed)
     return result

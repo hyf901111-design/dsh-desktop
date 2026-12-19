@@ -41,9 +41,9 @@ export function positionedNames(text:string,group:InterfaceList){
 // Bind predicates before the ordinal to the list, and predicates in
 // a question about that row to its attributes. "全局任务的第二个是否暂停"
 // asks for the second global task, not the second paused global task.
-const attribute = /启用|起用|开启|打开|开着|关着|运行|暂停|完成|全局|组件|状态|类型|种类|开关|开没开|停着/u
+const attribute = /启用|起用|开启|打开|[开关](?:着|的)|运行|暂停|完成|全局|组件|状态|类型|种类|开关|开没开|停着/u
 const detail = /属于|分别|各自|还是|有没|是否|是不是|开没开|开着没|启用没|现在是|哪[类种个]|什么|啥|[吗么呢?？]|状态|类型/u
-const inquiry = /查|看|确认|告诉|核对|念|报|说说|问|什么|啥|分别|哪|是|没|[吗么呢?？]/u
+const inquiry = /查|看|确认|告诉|核对|念|报|说说|问|什么|啥|分别|哪|是|没|叫|各自|咋样|[吗么呢?？]/u
 const instruction = /(?:请|把|给|帮我|先|再|去|马上|直接|现在)(?:给我|帮我|把|去|就)?(?:开[启关]|暂停|启用|停用|关闭|运行|执行|清除|重置|搜|切换)|改成|设为|改为|关掉|换到|只看|只留|仅显示|筛出/u
 
 function prefixGroup(prefix: string, surface: string) {
@@ -65,8 +65,10 @@ export function rowQuestion(text: string) {
 
 export function readRowAttributes(view: InterfaceSnapshot, raw: string) {
   const groups = view.groups
-  if (!groups?.results?.attributes || !rowQuestion(raw)) return
-  const text = ordinalText(canon(raw))
+  // Some recognizers insert a full stop after each word. Collapse it
+  // only for a read projection, never inside an input value or an edit.
+  const text = ordinalText(canon(raw).replace(/。/gu, ''))
+  if (!groups?.results?.attributes || !rowQuestion(text)) return
   const position = text.search(ordinal)
   let scope = 'results'
   let indexes: number[] | undefined
@@ -88,9 +90,21 @@ export function readRowAttributes(view: InterfaceSnapshot, raw: string) {
       const value = canon(name)
       return value.length >= 2 && text.includes(value) ? [i] : []
     })
-    if (!matches.length) return
-    if (matches.length > 1) throw Error('匹配到多个条目，请指定列表中的序号')
-    indexes = matches
+    if (!matches.length) {
+      // Project columns onto the same result rows. Separate aggregate
+      // questions ("how many are paused?") must retain their group counts.
+      if(!/(?:状态|类型|种类|开关|是否启用)/u.test(text) ||
+         !/(?:各自|各个|每[个项条]|分别|都(?:念|读|告诉|说)|逐[一项个条]|一条条)/u.test(text) ||
+         /多少|几[个项条]|总数|数量|一共|哪[些个]|共计|能不能/u.test(text))return
+      scope=prefixGroup(text,view.surface)??scope
+      const group=groups[scope]
+      if(!group?.count)return
+      if(group.count>6||group.names.length<group.count)throw Error('请先缩小范围，一次可以逐项读取六条记录')
+      indexes=Array.from({length:group.count},(_,i)=>i)
+    } else {
+      if (matches.length > 1) throw Error('匹配到多个条目，请指定列表中的序号')
+      indexes = matches
+    }
   }
   if (!indexes) return
   const group = groups[scope]!

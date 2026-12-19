@@ -48,3 +48,33 @@ export function spokenQuery(raw:string) {
       return length+'字'
     })
 }
+
+// Reconcile a dropped syllable only for an explicit, length-qualified
+// search of rows on the current page. Never synthesize a keyword, infer
+// free text, or use a same-sounding title not present in either reading.
+export function countedViewSearch(first:string,second:string,names:string[]) {
+  const parse=(utterance:string)=>{
+    const match=/^(?:(?:刚才|刚刚|原来|现有|之前|当前)(?:的|筛的|筛选的|筛选条件|条件|分类|类型)(?:先|都)?(?:保持不变|保留|照旧)[啊哈吧]?)?(?:那|请你?|给我|帮我|把|到|在|再|就|先|这次){0,5}搜索([\p{Script=Han}]{2,5})(\p{Script=Han}{1,8})(?:这)?([二两三四五六七八2-8])个字[呀哈吧啊]?$/u
+    const text=utterance.replace(/[\s，,。！!「」“”"]/gu,'')
+    if(text.length>66||/[？?]|别|不要|如果|说过|是否|取消|删|发送|算了|然后|还有|顺便|输入密码|执行|打开|粘贴/u.test(text))return
+    const parts=match.exec(text)
+    if(!parts)return
+    const count=Number(parts[3])||'〇一二三四五六七八'.indexOf(parts[3]!.replace('两','二'))
+    const body=parts[1]!+parts[2]!
+    for(const noun of ['框','栏'])for(const verb of ['输入','填入','写入','输','填','写']){
+      for(const where of ['里','中','内','']){
+        const label=noun+where+verb
+        if(!sameLabel(label,body.slice(0,label.length)))continue
+        const value=body.slice(label.length)
+        if(!safeInterfaceQuery(value)||value.length<count-1||value.length>count)continue
+        return {count,value,exact:body.startsWith(label)}
+      }
+    }
+  }
+  const a=parse(first),b=parse(second)
+  if(!a||!b||a.count!==b.count||(!a.exact&&!b.exact)||a.value.length===b.value.length)return
+  const [full,part]=a.value.length>b.value.length?[a,b]:[b,a]
+  if(full.value.length!==full.count||!names.some(n=>n.includes(full.value))||names.some(n=>n.includes(part.value)&&!n.includes(full.value)))return
+  if(!Array.from(full.value).some((_,i)=>sameLabel(full.value.slice(0,i)+full.value.slice(i+1),part.value)))return
+  return full.value
+}

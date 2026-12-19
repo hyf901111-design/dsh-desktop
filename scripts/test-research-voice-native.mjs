@@ -560,12 +560,10 @@ test('keeps audio for polite requests but vetoes a revised question or negation'
 })
 
 test('admits client state questions without treating a new action or cancellation as an inspection', async()=>{
-  const id='command-cloud-interface'
-  native.start(id,'zh-CN')
-  native.__testAuthorize(id)
+  let id
   const frame=Buffer.from(Float32Array.from({length:4800},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000)).buffer)
   let time = 0
-  for (const phrase of [
+  const phrases = [
     '右侧屏现在显示哪个页签？','右侧屏现在显示哪个页签，点击一下？',
     '左侧的会话列表是怎么排的？','左侧的会话列表是怎么排的，要不要改成最近？',
     '任务列表一共还有几条？','任务列表有几条，先别操作？',
@@ -592,7 +590,23 @@ test('admits client state questions without treating a new action or cancellatio
     '把之前搜过的关键词去掉，当前分类别动','把文件删掉，当前分类别动',
     '麻烦切到MCP分类行不？','麻烦切到MCP分类行不？暂时先别切',
     '最靠前的两份文件叫啥？筛选先别乱动','把这两份文件移走，先别乱动',
-    '列表中哪些任务已经做完，报名字，别动页面','列表中有哪些任务，别动，算了']) {
+    '现在左边蓝收好了不，还有底部面板打开了没？','现在右边蓝收好了不，直接删了文件吧',
+    '现在这两项插件的状态分别是什么？','这两项的状态分别是什么，别改，等等算了',
+    '已暂停和已完成的各多少条，别动页面','暂停和已完成的各几条，不对，先别动',
+    '看板先别动，选中的卡片叫什么？','看板别动，顺便整理，还是先别动',
+    '不用改啊，给我说下结果数量和排序方向','先别改，把文件发给他再说',
+    '选中那张卡片宽度设为四百像素，其他别动','选中卡片宽度调成200像素，先别动',
+    '请撤回刚才给卡片改标题的那次操作','帮我撤回刚才给卡片改标题的操作，算了',
+    '列表中哪些任务已经做完，报名字，别动页面','列表中有哪些任务，别动，算了']
+  for (const [index, phrase] of phrases.entries()) {
+    // Keep the simulated offset within the idle rotation window.
+    if (index % 24 === 0) {
+      if (id) native.cancel(id)
+      time = 0
+      id = `command-cloud-interface-${index}`
+      native.start(id,'zh-CN')
+      native.__testAuthorize(id)
+    }
     for (let i=0;i<5;i++) {
       native.__testCommandAudio(48000,frame)
       native.__testTick(id,time+=.1,0,true,.2)
@@ -601,9 +615,10 @@ test('admits client state questions without treating a new action or cancellatio
     native.__testTick(id,time+=1,.95,true,0)
     native.__testResult(id,phrase,true,false)
     await flush()
+    const eventsForVoice = events.filter(e=>['command-end','command-reset'].includes(e.type))
+    assert.equal(eventsForVoice.length, index+1, phrase)
+    assert.equal(eventsForVoice[index].type, index%2 ? 'command-reset' : 'command-end', phrase)
   }
-  assert.deepEqual(events.map(e=>e.type).filter(t=>['command-end','command-reset'].includes(t)),
-    Array(27).fill(['command-end','command-reset']).flat())
   native.cancel(id)
 })
 

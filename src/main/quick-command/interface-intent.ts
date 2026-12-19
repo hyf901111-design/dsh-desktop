@@ -32,6 +32,7 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   const text=interfaceLabels(compact(raw))
   if(!text||text.length>240||other.test(text))return false
   if(asksCapabilities(raw)||nativeCandidate(text,mode))return true
+  if(/^(?:先|请你?|给我|再|帮我|把|将){1,5}[左右底](?:边|侧|下|部|手边)?(?:的|那|这|一|整|大|小|块|个){0,5}(?:面板|侧栏|栏|侧屏|抽屉)\p{Script=Han}{2,5}[。！!]?$/u.test(text))return true
   if(doc.test(text)&&!/最近项目|项目列表|会话搜索|搜索结果/u.test(text))return false
   if((mode==='scheduled'||mode==='integrations')&&rowQuestion(text))return true
   if(asksPosition(text)&&/项目|结果|列表|任务|插件|技能|会话/u.test(text))return true
@@ -144,7 +145,7 @@ function localPlan(text:string,view:InterfaceSnapshot):InterfacePlan {
   if(asksPosition(imperative)||askOnly.test(imperative)||/[?？]|(?:想知道|看看现在|看看当前|核对|确认一下|告诉我|读出|列出|念一下|是开|开着|开没|有没有|了没|了没有|哪种)/u.test(imperative))return readOnly
   // "搜索结果" names the displayed rows. It is not a request to type,
   // even when speech recognition drops the final question mark.
-  const isSearch=/搜(?!索结果)|查找(?!结果)|输入|填入/u.test(body)
+  const isSearch=/搜(?!索?结果|(?:索)?(?:出来|到|的|过)(?:的|过)?(?:列表|结果|内容|项目|东西))|查找(?!结果)|输入|填入/u.test(body)
   const clearing=reset.test(body)&&/筛选|过滤|搜索|查找|条件|状态|关键词|关键字|类型|不限|默认|全[部显]|列表|结果/u.test(body)
   const changing=restrictive.test(body)
   // Past state in a relative clause identifies the panel. Demand an

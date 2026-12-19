@@ -1,14 +1,15 @@
+import { countedViewSearch } from './interface-query'
 import { asksCapabilities, describeCapabilities } from './interface-catalog'
 import { positionedNames, readRowAttributes } from './interface-rows'
 import { BoardControls } from './interface-board'
 import { taskGroups, groupLabels } from './interface-facets'
 import { interfaceFacts, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
-import { interfacePlan, interfaceVeto, type InterfaceNavigation, type InterfaceStep } from './interface-intent'
+import { interfacePlan, interfaceVeto, type InterfacePlan, type InterfaceNavigation, type InterfaceStep } from './interface-intent'
 
-import { nativeCandidate, runNativeView, type InterfaceCommand, type ViewPort } from './interface-native'
+import { nativeCandidate, runNativeView, type InterfaceCommand, type ViewPort, type LibraryHistory } from './interface-native'
 export type { InterfaceCommand } from './interface-native'
-import { classify, selectOption, spokenOption, type Interpret } from './interface-choice'
+import { classify, selectOption, spokenOption, sameSpokenViewCommand, type Interpret } from './interface-choice'
 type Navigate = (target:InterfaceNavigation, signal:AbortSignal)=>Promise<void>
 
 const unknown='没找到对应的客户端控件，请说一下页面或想查看的内容'
@@ -46,7 +47,7 @@ function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[]
   if(view.surface==='integrations'){
     const summary=/(?:启用|起用|开关|开启)(?:的)?(?:情况|状态)|是否启用|启用了没|开没开|各自.{0,4}(?:状态|情况)/u.test(text)
     const withoutDisabled=text.replace(/(?:未|还?没(?:有)?|不)(?:启用|开)|禁用|停用|关着/gu,'')
-    if(summary||/启用|开着/u.test(withoutDisabled))keys.push('on')
+    if(summary||/启用|开着|哪(?:个|些)(?:还|已经|现在)?(?:能用|可用)/u.test(withoutDisabled))keys.push('on')
     if(summary||withoutDisabled!==text)keys.push('off')
   }
   if(!keys.length){
@@ -102,9 +103,21 @@ async function resolveFacts(text:string,view:InterfaceSnapshot,interpret:Interpr
 
 export class ClientInterface {
   private readonly board=new BoardControls()
+  private readonly library:LibraryHistory={}
   constructor(private probe:InterfaceProbe,private navigate:Navigate,private current:()=>boolean,private interpret?:Interpret,private port?:ViewPort){}
 
   async run(request:InterfaceCommand,signal:AbortSignal,progress:(label:string)=>void){
+    if(request.binding?.mode!=='research')this.board.forgetTarget()
+    try {
+      return await this.execute(request,signal,progress)
+    } catch(error) {
+      // A rejected utterance can fail before the board bridge is acquired.
+      // Never let a later "the card I just edited" bind to an earlier edit.
+      this.board.forgetTarget()
+      throw error
+    }
+  }
+  private async execute(request:InterfaceCommand,signal:AbortSignal,progress:(label:string)=>void){
     const {text,local}=request
     const check=()=>{
       signal.throwIfAborted()
@@ -123,7 +136,7 @@ export class ClientInterface {
       return guide
     }
     if(this.port&&request.binding&&nativeCandidate(text,request.binding.mode)){
-      const response=await runNativeView(this.port,request,view,signal,this.board)
+      const response=await runNativeView(this.port,request,view,signal,this.board,this.library)
       check()
       return response
     }
@@ -134,7 +147,11 @@ export class ClientInterface {
     if(attrs)return attrs
     const option=local&&!request.readOnly&&!protectedInterfaceRead(text)&&!protectedInterfaceRead(local)?
       spokenOption(text,local,view):undefined
-    const {steps,facts,needsOption}=interfacePlan(option?.explicit??text,view)
+    const counted=local&&!request.readOnly&&['scheduled','integrations'].includes(view.surface)&&view.fields.search&&
+        countedViewSearch(text,local,view.groups?.results?.names??[])
+    const {steps,facts,needsOption}:InterfacePlan=counted
+      ? {steps:[{field:'search',value:counted}],facts:[]}
+      : interfacePlan(option?.explicit??text,view)
     // A corroborated verb still has to resolve to exactly the agreed
     // on-screen option. The normal planner cannot add a second step.
     if(option&&(steps.length!==1||!('field'in steps[0]!)||steps[0]!.field!==option.change.field||
@@ -157,11 +174,15 @@ export class ClientInterface {
       return reply(await this.probe({token:view.token},signal),fields)
     }
     if(request.readOnly)throw Error('上一步未确认，已跳过界面变更')
-    if(local&&!needsOption&&!option){
+    if(local&&!needsOption&&!option&&!counted){
       if(protectedInterfaceRead(local))throw Error(rejected)
       const other=interfacePlan(local,view).steps
-      if(other.length!==steps.length)throw Error(rejected)
-      for(const [i,step] of steps.entries()){
+      const only=steps.length===1&&steps[0]
+      const family=only&&('go'in only ? typeof only.go!=='string'&&only.go.kind==='panel'&&'panel' :
+        (only.field==='status'||only.field==='type')&&'option')
+      const paired=family&&!other.length&&sameSpokenViewCommand(text,local,family)
+      if(!paired&&other.length!==steps.length)throw Error(rejected)
+      if(!paired)for(const [i,step] of steps.entries()){
         const second=other[i]!
         if('field'in step&&step.field==='search'&&'field'in second&&second.field==='search'){
           const resolved=corroborateQuery(step.value,second.value,view)

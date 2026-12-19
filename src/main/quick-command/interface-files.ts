@@ -44,7 +44,7 @@ export function fileGroups(view:KnowledgeViewResult,text:string,limit:number,wit
       for(const key of other.selected)if(!selected.includes(key))selected.push(key)
     }
   }
-  const bySize=/占(?:用|了)|总大小|合计.{0,6}(?:大小|多大)|加起来.{0,6}多大|总体积/u.test(text)
+  const bySize=/占(?:用|了)|多大|(?:各自|分别|总|合计|共计|各)的?(?:体积|大小)|合计.{0,6}(?:大小|多大)|加起来.{0,6}多大|总体积/u.test(text)
   const byFormat=/(?:各|每|不同).{0,3}(?:格式|类型)|按(?:文件)?格式/u.test(text)
   const bySource=/(?:各|每|不同).{0,3}来源|按来源/u.test(text)
   if(!selected.length&&!sources.length&&!saved&&!bySize&&!byFormat&&!bySource)return

@@ -6,6 +6,8 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { beforeAll, afterAll, expect, it, vi } from 'vitest'
 import { corroborateQuery, pendingViewQualifier, qualifiedInterface } from '../src/main/quick-command/interface-speech'
+import { countedViewSearch } from '../src/main/quick-command/interface-query'
+import { sameSpokenViewCommand } from '../src/main/quick-command/interface-choice'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import { interfaceCandidate, interfacePlan } from '../src/main/quick-command/interface-intent'
 import { CommandExecution } from '../src/main/quick-command/execution'
@@ -213,6 +215,11 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     expect(await run('只显示Excel和PPT，别的格式先不要显示')).toMatch(/PPT、Excel.*48 个文件/)
     expect(await run('撤销上次的文件筛选')).toContain('72 个文件')
     await expect(run('只显示PPT，其他格式不要显示，算了')).rejects.toThrow()
+    expect(await run('就刚才那些里面只留手动上传的文件啊？','就刚才那些里面之流守洞上船的文件啊。')).toContain('36 个文件')
+    await expect(run('撤回刚才的文件排序')).rejects.toThrow(/保持不变/)
+    expect(await run('按文件大小从小到大排序')).toMatch(/大小升序.*36 个文件/)
+    expect(await run('撤回刚才的文件排序')).toMatch(/更新时间降序.*36 个文件/)
+    expect(await run('重置所有文件筛选')).toContain('72 个文件')
     expect(await run('只看PDF和PPT，按大小从大到小排序')).toMatch(/PDF、PPT.*大小降序.*48 个文件/)
     expect(await run('读出当前列表前几个文件的名字')).toContain('远航71.pptx、远航70.pdf')
     const first=await run('告诉我排在第一的文件名和数量')
@@ -601,4 +608,52 @@ it('keeps attributes tied to the live row across duplicate labels, a reordering,
     await expect(run('排第九个的插件开启了吗')).rejects.toThrow(/序号/)
     expect(await state()).toMatchObject({ violations: [], hovered: true, focus: 'draft' })
   } finally { await page.close() }
+})
+
+it('accepts a bounded spoken view verb, without applying homophone repair to keywords or further actions', async()=>{
+  expect(sameSpokenViewCommand('先把右边那一大块面板合上哈','先把右边那一大块面板和上哈','panel')).toBe(true)
+  expect(sameSpokenViewCommand('现在只看文件','现在之看文件','library')).toBe(false)
+  for (const prefix of ['搜船票','把光标移到左边','他说','你要不要','刚才不是想','先登录','暂时不用','如果']) {
+    expect(sameSpokenViewCommand(prefix+'只留手动上传的文件',prefix+'只留守洞上船的文件','library')).toBe(false)
+    expect(sameSpokenViewCommand(prefix+'只留组件任务',prefix+'之流组件任务','option')).toBe(false)
+  }
+  const {page,run,state}=await fixture()
+  try{
+    expect(await run('把页面里只留组件任务就行，顺便念一下第一条的名字。','把页面里之流组件任务就行，顺便念一下第一条的名字。')).toMatch(/组件任务.*2 条任务.*东区晨报/)
+    await expect(run('只留全局任务','只留组件任务')).rejects.toThrow()
+    expect(await state()).toMatchObject({focus:'draft',text:'保留原稿',hovered:true,violations:[]})
+  }finally{await page.close()}
+})
+
+it('requires a literal character count and visible evidence before using a shortened search reading',async()=>{
+  const a='刚才筛的，先保留哈，那搜索框里输入坚两个字。'
+  const b='刚才筛的先保留哈，那搜索矿里书夜间两个字'
+  const names=['夜间潮汐','东区晨报']
+  expect(countedViewSearch(a,b,names)).toBe('夜间')
+  expect(countedViewSearch(b,a,names)).toBe('夜间')
+  expect(countedViewSearch('请在搜索框填月报三个字','请在搜索框填月报表三个字',['月报表整理'])).toBe('月报表')
+  expect(countedViewSearch(a,b,['日间清点'])).toBeUndefined()
+  expect(countedViewSearch(a,b,[...names,'坚果盘点'])).toBeUndefined()
+  expect(countedViewSearch(a.replace('坚','夜'),b,names)).toBe('夜间')
+  for(const invalid of ['晴','天天','周报','坚果','件件','时','鉴，删除','键，取消','先','健？']){
+    expect(countedViewSearch(a.replace('坚',invalid),b,names),invalid).toBeUndefined()
+  }
+  const {page,run,state}=await fixture()
+  try {
+    expect(await run('全局。任务里按显示顺序第二条的他叫啥，现在啥状态啊。')).toMatch(/展厅清点.*已完成/)
+    await run('只留组件任务')
+    expect(await run('现。在这俩任务的状态分别咋样啊，各自名字也说下')).toMatch(/东区晨报.*已暂停.*夜间潮汐.*已暂停/)
+    expect(await run(a,b)).toMatch(/1 条任务/)
+    expect(await run('当前这些结果的名称、任务类型还有状态都念下呗')).toMatch(/夜间潮汐.*组件任务/)
+    expect(await state()).toMatchObject({focus:'draft',hovered:true,text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+it('reads activation per selected row, retaining both positive and negative subsets across recognition breaks',async()=>{
+  const {page,run}=await fixture('plugin')
+  try {
+    await run('切换到技能分类')
+    expect(await run('现在。这。个列表。里。第三。个和最后。一个分别叫啥，开着没啊？')).toMatch(/图文排版.*未启用.*播客剪辑.*已启用/)
+    await run('搜一下排版')
+    expect(await run('看刚才搜出来的结果，哪些能用，哪些没启用，顺便说下名字')).toMatch(/手册排版.*图文排版/)
+  }finally{await page.close()}
 })

@@ -144,3 +144,25 @@ export function spokenOption(a:string,b:string,view:InterfaceSnapshot){
   if(known===other||!similarSound(x.verb,y.verb))return
   return {change:x.change,explicit:known?a:b}
 }
+
+// If a recognizer substituted homophones in the verb, require the *entire*
+// utterance to agree phonetically and the other reading to contain an
+// explicit, positive instruction. Only reversible view controls may use
+// this channel. It never supplies an input value or opens another page.
+export function sameSpokenViewCommand(a: string, b: string, family: 'panel' | 'option' | 'library') {
+  const clean = (text: string) => text.normalize('NFKC').replace(/[\s，,。.!！、]/gu, '')
+  const x = clean(a), y = clean(b)
+  if (!x || x.length > 78 || y.length > 78) return false
+  const refuse = /算了|等[等下]|口误|撤|同事|有人|说过|没|不|别(?!的|为)|(?:怎|什)么|哪个|哪[里种]|询问|吗|是不是|能否|要不要|可不可以|是否|建议|应该|假如|如果|本来|上次|刚才说|想问|难道|打算|考虑|好像|搜索|输入|查找|填写|粘贴|启用|执行|变更|提交|发送|删|安装|登录/u
+  const form = family === 'panel'
+    ? /^(?:先|请你?|给我|再|帮我|把|将){1,5}[左右底](?:边|侧|下|部|手边)?(?:的|那|这|一|整|大|小|块|个){0,5}(?:面板|侧栏|栏|侧屏|抽屉)(?:合上|收起(?:来)?|展开|打开|折叠|隐藏)[哈吧呀啊]?$/u
+    : family === 'library'
+      ? /^(?:先|再|就|请你?|给我|帮我|把|刚才|这些|那些|结果|列表|这里|里边|里面|当中|之中|文件|的){0,7}(?:只|仅)(?:留|保留|看|显示)(?:手动上传|会话生成|对话生成|演示文稿|幻灯片)(?:格式|的|文件|资料|文档|就行|一下|啊|哈|吧){0,6}$/u
+      : /^(?:先|再|就|请你?|给我|帮我|把|页面|列表|这儿|这里|里边|里面|里|当前|的){0,6}(?:仅|只)(?:看|留|保留|显示)(?:全局|组件|已开启|已暂停|已完成)的?任务(?:就行|一下|啊|哈|吧)?(?:(?:顺便|再)?(?:念|读|报|告诉我)(?:一下|下|出)?(?:第[一二三四五六七八九\d]条的?)?(?:名字|名称|数量|状态))?$/u
+  if (refuse.test(x) || refuse.test(y)) return false
+  const sound = (words:string) => pinyin(words,{toneType:'none',type:'array',nonZh:'consecutive'}).join('.')
+  const strip = (words:string) => words.replace(/[?？]$/u,'')
+  if (!form.test(strip(x))) return false
+  if (family !== 'option' && /[?？]$/u.test(x) && /[?？]$/u.test(y)) return false
+  return sound(strip(x)) === sound(strip(y))
+}

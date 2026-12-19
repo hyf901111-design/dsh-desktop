@@ -1296,6 +1296,9 @@ it('buffers a partial view qualification on device until it is complete, includi
     ['integrations','在当前技能分类里搜一下通告这个关键词','别的不用','别的不用加'],
     ['integrations','把之前搜的关键词删掉','现在的分类别','现在的分类别动'],
     ['research','撤销上一步画布操作','我要恢','我要恢复之前的布局'],
+    ['research','把选中的卡片宽度调成300像素','别的别','别的别动'],
+    ['research','请撤回刚才给卡片改标题','的那一','的那一步操作'],
+    ['research','看板','别动啊','别动啊，右上角那张卡片叫什么？'],
     ['knowledge','这些文件里 PDF 有几份啊？','别改当','别改当前的条件'],
     ['knowledge','这些文件里 PDF 有几份啊？','别动原来的筛选条','别动原来的筛选条件'],
   ] as const)for(const withdrawn of [true,false]){

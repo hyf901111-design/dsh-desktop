@@ -23,6 +23,7 @@ function setup(surface: string, access: string[] = [], extra: Partial<InterfaceS
 
 describe('Siren on-page discovery', () => {
   it.each(['这页能用语音干点啥呀？', '你现在能帮我做哪些事？', '这里可以用语音控制哪些功能？',
+    '你知道我在这能查或者改些啥不', '在这儿能用语音做啥呀？',
     '当前页面都能查什么信息，能改哪些东西', '请你介绍一下当前页面的功能', '奥德赛里有哪些语音指令？'])('routes the question locally %s', async text => {
     const { ask, probe, invoke, navigate, model, acquire } = setup('scheduled', [], {
       fields: { status: ['all', 'paused'], type: ['all', 'component'], search: [] },

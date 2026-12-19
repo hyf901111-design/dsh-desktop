@@ -146,3 +146,39 @@ it('restores only the requested type of Siren board action and never an earlier 
   expect(board.state.artifacts[0]?.x).toBe(840)
   expect(board.state.artifacts[1]?.title).toBe('退款')
 })
+
+it('compares all requested corners, carries a verified edit and scopes undo to that field',async()=>{
+  const {board,run}=setup()
+  expect(await run('左上角和右上角的卡片谁更宽，差多少？')).toMatch(/门店客流.*380.*退货原因.*320.*相差 60/)
+  const fresh='刚改好的那张卡片叫什么，宽度是多少？'
+  await expect(run(fresh)).rejects.toThrow(/确认/)
+  const width='现在选中的卡片，宽度给我调到290像素就行，别的别动哈'
+  await expect(run(width.replace('像素','像速'))).rejects.toThrow()
+  await expect(run(width,width.replace('290','390'))).rejects.toThrow()
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+  expect(await run(width,width.replace('像素','像速'))).toContain('290')
+  expect(await run(fresh)).toMatch(/退货原因.*290/)
+  await expect(run('撤回刚才给卡片改标题的那次操作')).rejects.toThrow(/字段/)
+  expect(board.state.artifacts[1]?.width).toBe(290)
+  expect(await run('请撤回刚才给卡片调宽度的那次操作')).toContain('撤销')
+  expect(board.state.artifacts[1]?.width).toBe(320)
+  await expect(run(fresh)).rejects.toThrow()
+})
+it('forgets a spoken reference after a failed mutation, an intervening edit or a long pause',async()=>{
+  const {board,run}=setup()
+  const fresh='刚改好的那张卡片叫什么？'
+  const clock=vi.spyOn(Date,'now')
+  try{
+    await run('把左上角卡片标题改成客流量')
+    expect(await run(fresh)).toContain('客流量')
+    await expect(run('把右上角卡片的宽度调成五百像素','改为四百像素')).rejects.toThrow()
+    await expect(run(fresh)).rejects.toThrow()
+    await run('把右上角卡片标题改成退换率')
+    expect(await run(fresh)).toContain('退换率')
+    board.state.artifacts[0]!.x=850
+    await expect(run(fresh)).rejects.toThrow()
+    await run('把左上角卡片标题改成到店人次')
+    clock.mockReturnValue(Date.now()+95_000)
+    await expect(run(fresh)).rejects.toThrow()
+  }finally{clock.mockRestore()}
+})
