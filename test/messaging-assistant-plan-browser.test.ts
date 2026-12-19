@@ -87,6 +87,33 @@ async function launch(id?: string, dark = false, onOtherDevice = false) {
   return { page, button, field, stateNow, change, capture, close }
 }
 
+it('shows all five built-in skills with short searchable uses and keeps the local folder name readable', async () => {
+  const { page, button, change, close } = await launch()
+  try {
+    const bundled = [
+      ['efund-ppt-maker', 'PPT制作助手'], ['ework-workbench-components', '工作台组件生成'],
+      ['ework-free-data-sources', '基础数据源'], ['ework-finance-analysis', '基础金融分析逻辑'],
+      ['ework-equity-research', '研报写作']
+    ].map(([slug, name]) => ({ id: 'builtin:' + slug, name, description: '支持按指定格式生成内容。'.repeat(20), enabled: true }))
+    await change({ skills: bundled })
+    await page.getByRole('combobox', { name: '知识库' }).selectOption(folders[0]!.id)
+    expect(await page.locator('.im-assistant-select-caption').innerText()).toBe('项目复盘')
+    expect(await page.getByText(/需你的电脑在线/).isVisible()).toBe(true)
+    await button('设置技能').click()
+    const list = page.locator('.im-assistant-skill-list')
+    const search = page.getByLabel('搜索技能')
+    await search.waitFor()
+    expect(await list.getByRole('switch').count()).toBe(5)
+    expect(await list.evaluate((node: HTMLElement) => node.scrollHeight <= node.clientHeight &&
+      [...node.querySelectorAll('small')].every(item => item.scrollWidth <= item.clientWidth))).toBe(true)
+    await search.fill('图表')
+    expect(await list.getByRole('switch').count()).toBe(1)
+    expect(await list.innerText()).toContain('工作台组件生成')
+    await search.fill('指定格式')
+    expect(await list.getByRole('switch').count()).toBe(5)
+  } finally { await close() }
+}, 12000)
+
 it('uses one skill switch to add instructions on save with no separate cloud control', async () => {
   const { page, button, stateNow, close } = await launch()
   try {

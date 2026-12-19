@@ -57,7 +57,7 @@ function AssistantAvatarPicker({ character, onSelect }: {
 function AssistantSelect({ compactLabel, ...props }: React.SelectHTMLAttributes<HTMLSelectElement> & { compactLabel?: string }) {
   return <span className="im-assistant-select">
     <select {...props} />
-    {compactLabel && <span className="im-assistant-select-caption" aria-hidden="true">{compactLabel}</span>}
+    {compactLabel && <span className="im-assistant-select-caption" aria-hidden="true"><span>{compactLabel}</span></span>}
     <MessagingIcon name="right" />
   </span>
 }
@@ -183,6 +183,15 @@ function AssistantResourceMenu({ label, title, action, caption, children }: {
   </div>
 }
 
+// Keep the full catalog description available for search and on hover.
+const builtInUses = new Map([
+  ['builtin:efund-ppt-maker', '把汇报材料整理成可编辑的 PPT'],
+  ['builtin:ework-workbench-components', '设计工作台里的图表、表格和交互'],
+  ['builtin:ework-free-data-sources', '查找公开数据源，核对来源和口径'],
+  ['builtin:ework-finance-analysis', '分析财报，对比收益和风险'],
+  ['builtin:ework-equity-research', '把研究结论、依据和风险写成研报']
+])
+
 function AssistantSkillList({ accountId, request, selected, change, skillCatalog, published, publish, snapshots, shared }: {
   skillCatalog: MessagingDirectory['assistantSkillCatalog']
   shared: boolean
@@ -204,20 +213,22 @@ function AssistantSkillList({ accountId, request, selected, change, skillCatalog
   if (!catalog) return <p role="status">正在加载技能…</p>
   const missing = [...new Set([...selected, ...published, ...(snapshots ?? []).map(item => item.id)])].filter(id => !catalog.some(item => item.id === id))
   const items = [...missing.map(id => ({ id, name: snapshots?.find(s => s.id === id)?.name ?? '已移除的技能', description: snapshots?.find(s => s.id === id)?.description ?? '', enabled: false, portableInstructions: false })), ...catalog]
-  const results = items.filter(item => (item.name + ' ' + item.description).toLowerCase().includes(query.trim().toLowerCase()))
+  const term = query.trim().toLowerCase()
+  const results = items.filter(item => [item.name, item.description, builtInUses.get(item.id)].join(' ').toLowerCase().includes(term))
   return <div className="im-assistant-skills">
-    <input type="search" aria-label="搜索技能" placeholder="按名称或用途搜索技能" value={query}
+    <input type="search" aria-label="搜索技能" placeholder={items.length > 5 ? '按名称或用途搜索 ' + items.length + ' 项技能' : '按名称或用途搜索技能'} value={query}
       onChange={event => setQuery(event.currentTarget.value)}
       onKeyDown={event => { if (event.key === 'Enter') event.preventDefault() }} />
-    <div className="im-assistant-skill-list" style={{ minHeight: 'min(' + Math.max(1, items.length) * 57 + 'px, 260px, 32dvh)' }}>
+    <div className="im-assistant-skill-list" style={{ height: Math.min(5, Math.max(1, items.length)) * 57 }}>
       {results.map(item => {
         const synced = published.includes(item.id)
         const checked = selected.includes(item.id) || synced
         const snapshot = snapshots?.find(skill => skill.id === item.id)
         const unavailable = !item.enabled && !snapshot
+        const usage = builtInUses.get(item.id) ?? item.description
         return <div key={item.id} className="im-skill-option">
           <button type="button" role="switch" className="im-group-permission-row"
-            aria-checked={checked} disabled={!checked && unavailable} title={item.description} aria-description={item.description}
+            aria-checked={checked} disabled={!checked && unavailable} title={item.description} aria-description={usage}
             onClick={() => {
               if (checked) {
                 if (selected.includes(item.id)) change(selected.filter(id => id !== item.id))
@@ -229,7 +240,7 @@ function AssistantSkillList({ accountId, request, selected, change, skillCatalog
             }}>
             <span className="im-skill-description">
               <span>{item.name}{unavailable && '（已停用）'}</span>
-              {item.description && <small aria-hidden="true">{item.description}</small>}
+              {usage && <small aria-hidden="true">{usage}</small>}
             </span>
             <span className="im-assistant-switch" aria-hidden="true" />
           </button>
@@ -478,7 +489,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
     </> : <p className="im-dialog-text" role="status">正在读取设置…</p>}
   </Modal>
 
-  const selectedLocalFolder = profile.knowledgeFolderId && folders?.some(folder => folder.id === profile.knowledgeFolderId)
+  const selectedLocalFolder = profile.knowledgeFolderId ? folders?.find(folder => folder.id === profile.knowledgeFolderId) : undefined
   const published = publishSkillIds ?? profile.instructionSkills?.map(s => s.id) ?? []
   const skillCount = new Set([...(profile.skillIds ?? []), ...published]).size
   const allKnowledge = !profile.cloudKnowledge && !profile.knowledgeFolderId
@@ -600,7 +611,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
                 <label>
                   <span id={knowledgeHint + '-label'}>知识库</span>
                   <AssistantSelect aria-labelledby={knowledgeHint + '-label'} aria-describedby={knowledgeHint}
-                    compactLabel={allKnowledge ? '全部知识库' : undefined}
+                    compactLabel={allKnowledge ? '全部知识库' : selectedLocalFolder?.name} title={selectedLocalFolder?.name}
                     value={profile.cloudKnowledge ? 'cloud' : profile.knowledgeFolderId ?? ''} onChange={event => {
                       const choice = event.currentTarget.value
                       setProfile({ ...profile, cloudKnowledge: choice === 'cloud',
@@ -643,7 +654,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
                     setProfile({ ...profile, groupPermissions: { ...permissions, [key]: !permissions[key] } })
                   }} />
               </div>
-              <p id={knowledgeHint}>{allKnowledge
+              <p id={knowledgeHint}>{selectedLocalFolder && '查询本机资料需你的电脑在线。'}{allKnowledge
                 ? '仅你与智能体私聊时可查阅全部知识库。联系人私聊和群聊均无法查阅。'
                 : readers.length ? readers.join('和') + '也可以查询所选知识库，回复可能引用原文。' : '仅你可查阅所选资料。可在「使用范围」中调整。'}</p>
               {folderError && <div className="im-assistant-model-status" role="status">暂时无法加载知识库

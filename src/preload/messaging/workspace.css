@@ -1130,6 +1130,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   position: absolute; inset: 1px 28px 1px 1px; padding-inline-start: 9px; border-radius: 6px 0 0 6px;
   background: var(--im-panel); pointer-events: none; display: flex; align-items: center; white-space: nowrap; overflow: hidden;
 }
+.im-assistant-select-caption > span { overflow: hidden; text-overflow: ellipsis; }
 .im-assistant-select .im-icon {
   position: absolute; top: 50%; inset-inline-end: 12px; transform: translateY(-50%) rotate(90deg);
   color: var(--im-muted); pointer-events: none;
@@ -1150,7 +1151,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   .im-assistant-resources:has(> :nth-child(3):last-child) > label { grid-column: 1 / -1; }
 }
 .im-assistant-skills { display: grid; min-width: 0; gap: 6px; }
-.im-assistant-skill-list { max-height: min(260px, 32dvh); overflow-y: auto; overscroll-behavior: contain; }
+.im-assistant-skill-list { max-height: 42dvh; overflow-y: auto; overscroll-behavior: contain; }
 .im-skill-option { display: grid; grid-template-columns: minmax(0, 1fr); }
 .im-skill-option .im-group-permission-row { padding: 8px; min-height: 56px; }
 .im-skill-description { display: grid; gap: 3px; min-width: 0; line-height: 1.45; font-size: 13px; }
