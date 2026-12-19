@@ -271,21 +271,33 @@ function plottedMeasure(doc:WorkDocument,words:string,table:Table,context:Return
   return context.computed.find(m=>m.range===metric.range)
 }
 
-// Resolve whole-table follow-ups from column metadata. The account model
-// may map a paraphrase to one field, but never supplies a number or range.
-// For a read only, an unambiguous multi-syllable homophone can be
-// resolved without a model round trip. Both readings must name the same
-// field with the same tones. Never use an entity in a data row as an alias.
+// “Which … the most? How many did they …?” can repeat the same
+// predicate. Treat it as one reduction only when the second verb is
+// already in the first clause. Keep both clauses for header binding.
+export function repeatedPredicate(words:string){
+  const m=/^(.*最[高低多少大小])[？?]?(\p{Script=Han}{1,4})了(?:多少|几)[\p{Script=Han}]{0,4}[?？]?$/u.exec(words)
+  if(!m)return
+  const verb=m[2]!
+  const repeated=Array.from(m[1]!.matchAll(/出去的|出来的|掉的|完的/gu)).some(hit=>{
+    const word=m[1]!.slice(Math.max(0,hit.index-verb.length),hit.index)
+    return word.length===verb.length&&pinyin(word,{toneType:'num'})===pinyin(verb,{toneType:'num'})
+  })
+  if(repeated)return {question:m[1]!,verb}
+}
+
 // A quantity noun can be the unit of a completed action rather than
 // the requested column. Bind predicates from the inspected headers,
 // never from a domain-specific list of verbs. Require two readings,
-// literal evidence in one, and a single matching spoken field.
-export function completedMeasure(table:Table,primary:string,witness:string){
+// literal evidence in one, and a single matching spoken field. For
+// read-only rankings, two explicit mentions per decoder can corroborate
+// a homophone when the category and tones match and no row uses it.
+export function completedMeasure(table:Table,primary:string,witness:string,readCategories?:unknown[]){
   const clean=(s:string)=>s.replace(/[\s，,。？！!?、]/gu,'').slice(0,250)
   const a=clean(primary),b=clean(witness)
   if(!a||!b||!table.measures.some(m=>m.name.startsWith('已')))return
   if(table.measures.some(m=>m.name.startsWith('已')&&a.includes(m.name)&&b.includes(m.name)))return
   const sounds=(s:string)=>pinyin(s,{toneType:'num'})
+  const repeated=readCategories&&[a,b].map(repeatedPredicate)
   const seen:Metric[]=[]
   let disputed=false
   for(const field of table.measures){
@@ -301,7 +313,10 @@ export function completedMeasure(table:Table,primary:string,witness:string){
       return tokens.some(t=>t.length===stem.length&&sounds(t)===sounds(stem))?1:0
     }
     const x=evidence(a),y=evidence(b)
-    if(x&&y&&x+y>=3)seen.push(field)
+    const confirmedRead=x===1&&y===1&&repeated?.every(v=>v&&v.question.includes(table.category.name)&&
+      sounds(v.verb)===sounds(stem)&&!readCategories?.includes(v.verb)&&
+      !table.measures.some(m=>m!==field&&sounds(m.name.replace(/^已(?:经)?/u,''))===sounds(stem)))
+    if(x&&y&&(x+y>=3||confirmedRead))seen.push(field)
     else if(x||y)disputed=true
   }
   // undefined means an ordinary lookup. A disputed completion must
@@ -324,6 +339,8 @@ export function completedMeasure(table:Table,primary:string,witness:string){
   return field
 }
 
+// Use an unambiguous multi-syllable homophone only when both readings
+// name the same field with matching tones. Exclude actual row labels.
 function heardMeasure(context:ReturnType<typeof metricContext>,table:Table,words:string,other:string){
   const hits=(text:string)=>spokenHeaders(table,text).filter(h=>h.index>0&&(
     text.includes(h.name)||h.spoken&&/^[\p{Script=Han}]+$/u.test(h.spoken)&&
@@ -353,7 +370,7 @@ export async function metricAnswer(doc:WorkDocument,text:string,ask:(prompt:stri
   const kinds=[/最[高多大]/u.test(operation)?'argmax':'',/最[低少小]/u.test(operation)?'argmin':'',
     /(?:一共|总计|合计|总共|加起来|加在一起)/u.test(operation)?'sum':'',/平均/u.test(operation)?'average':''].filter(Boolean)
   if(kinds.length!==1||candidates.length>1)return
-  const predicate=table&&local?completedMeasure(table,words,local):undefined
+  const predicate=table&&local?completedMeasure(table,words,local,context.categories):undefined
   if(predicate===null)return
   let selected=predicate?context.computed.find(m=>m.name===predicate.name):candidates[0]??alias
   if(!selected){
