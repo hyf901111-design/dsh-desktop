@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
 import { modelObject, deniedWork, explicitPages, inquiryOnly, namedModes, sameBinding, workMode, type WorkBinding, type WorkMode, type WorkRequest } from './workspace-intent'
-import { readDocument, planChanges, verifyChanges, workActions } from './workspace-document'
+import { readDocument, planChanges, savedTargets, verifyChanges, workActions } from './workspace-document'
 
 export type EditorPosition = {revision?:number; sheetId?:string; range?:string; slideId?:string}
 export type WorkPort = {
@@ -25,7 +25,9 @@ export type WorkScope = {
   actions:string[]
   formulas:boolean
 }
-type LastEdit = {binding: WorkBinding; revision: string|number; actionId?:string; summary:string}
+type LastEdit = {binding: WorkBinding; revision: string|number; actionId?:string; summary:string; sheetId?:string}
+const editorSelection=/选区|选中的?|框选|圈选|选定|\bselect(?:ion|ed)\b/iu
+const previousEdit=/刚才|刚刚|刚做|上一步|上一条|\b(?:just (?:added|created)|previous edit)\b/iu
 
 const scopeRules = [
   '你只判断用户是否直接要求在奥德赛当前可见文档里工作，不读取文档，不执行。仅返回一个 JSON 对象。',
@@ -61,7 +63,7 @@ export function parseScope(answer:string,request:WorkRequest):WorkScope|undefine
   } else if(mode!==request.binding?.mode) return
   if(intent==='undo' && !/撤销|撤回|还原|退回|undo/iu.test(text)) return
   if(intent!=='read'&&inquiryOnly(request))return
-  const selection=selected&&!refs.length||/选区|选中的|框选|已选中|\bselected (?:range|cells?)\b/iu.test(text)
+  const selection=selected&&!refs.length||editorSelection.test(text)
   if(intent==='create'&&selection)return
   if(typeof formulas!=='boolean'||!Array.isArray(requested))return
   let actions:string[]=[]
@@ -76,12 +78,17 @@ export function parseScope(answer:string,request:WorkRequest):WorkScope|undefine
 }
 
 const directUndo = /^(?:请你?|帮我|麻烦你?|给我)*(?:撤销|还原|退回)(?:(?:刚才的?)?(?:上一步|上一次|最后一步))?(?:操作|修改|更改)?[。.!！]*$/u
-export type WorkspaceControl = Pick<WorkspaceRunner,'current'|'run'> & Partial<Pick<WorkspaceRunner,'prepare'>>
+export type WorkspaceControl = Pick<WorkspaceRunner,'current'|'run'> & Partial<Pick<WorkspaceRunner,'prepare'|'invalidateUndo'>>
 export class WorkspaceRunner {
   private last?: LastEdit
+  private undoEpoch=0
   private readonly pending=new WeakMap<WorkRequest,Promise<WorkScope|undefined>>()
   constructor(private readonly port:WorkPort){}
   current(){ return this.port.current() }
+  invalidateUndo(){
+    this.undoEpoch++
+    this.last=undefined
+  }
 
   private async classify(request:WorkRequest,signal:AbortSignal){
     signal.throwIfAborted()
@@ -91,7 +98,7 @@ export class WorkspaceRunner {
     const mode=request.binding?.mode
     const readOnly=inquiryOnly(request)
     const help=mode==='spreadsheet'?'写单元格和公式用 write，改样式或数字格式用 format，插入新图表用 addChart。注意复合意图，写入与格式化可同时请求，逐项列齐。':
-      mode==='presentation'?'改已有文字用 text，补页用 addSlide，备注用 notes。':''
+      mode==='presentation'?'修改已有文字才用 text，新增整页包含标题和正文只用 addSlide，演讲备注才用 notes。':''
     const answer=await this.port.model(scopeRules+'\n'+(readOnly?'只分析当前文档，允许用户用“这里”、“这几家”等称呼文档中的内容。':help)+'\n'+JSON.stringify({
       mode:mode??'none',readOnly,available:!readOnly&&workMode(mode)?[...workActions[mode]]:[],text:request.text,local:request.local
     }),signal)
@@ -102,7 +109,7 @@ export class WorkspaceRunner {
   // Only command classification may overlap an earlier task. Never cache
   // document content or an edit plan before the preceding save completes.
   prepare(request:WorkRequest,signal:AbortSignal){
-    if(this.pending.has(request))return
+    if(request.following||this.pending.has(request))return
     const task=this.classify(request,AbortSignal.any([signal,AbortSignal.timeout(25_000)]))
     this.pending.set(request,task)
     void task.catch(()=>{}) // a cancelled queue may never consume this result
@@ -110,6 +117,13 @@ export class WorkspaceRunner {
 
   async run(request:WorkRequest, signal:AbortSignal, progress:(label:string)=>void) {
     const leaseSignal=AbortSignal.any([signal,AbortSignal.timeout(90_000)])
+    if(request.following){
+      const {source,mode,saved}=request.following
+      if(!saved||mode!==saved.mode||!sameBinding(source,request.binding)||!sameBinding(saved,this.current()))
+        throw Error('未能确认刚才新建的项目，没有执行后续操作')
+      request={...request,binding:saved}
+    }
+    const epoch=this.undoEpoch
     let binding=request.binding
     const guard=()=>{
       leaseSignal.throwIfAborted()
@@ -122,11 +136,11 @@ export class WorkspaceRunner {
       return result
     }
     guard()
-    if(deniedWork(request.text)||request.local&&deniedWork(request.local)) throw Error('未确认文档操作，已跳过')
     const last=this.last&&sameBinding(binding,this.last.binding)?this.last:undefined
     // An attempted change is a boundary for undo, even when it fails
     // before a receipt. A pure question may retain the prior edit.
     this.last=undefined
+    if(deniedWork(request.text)||request.local&&deniedWork(request.local)) throw Error('未确认文档操作，已跳过')
     progress('正在确认工作范围')
     // The first pass sees only the command and app name. No document data
     // leaves the client on an ambiguous request or a failed consent check.
@@ -135,7 +149,7 @@ export class WorkspaceRunner {
     const scope=await (prepared??this.classify(request,leaseSignal))
     guard()
     if(!scope) throw Error('没有确认要操作的文档或范围，请说清要改哪里')
-    if(scope.intent==='read')this.last=last
+    if(scope.intent==='read'&&epoch===this.undoEpoch)this.last=last
     if(request.readOnly&&scope.intent!=='read')throw Error('上一步未完成，已跳过后续修改')
     const open=async()=>{
       guard()
@@ -170,7 +184,19 @@ export class WorkspaceRunner {
       try {
         guard()
         progress('正在读取当前文档')
-        const doc=await readDocument(scope,position,lease)
+        // The UI cursor hasn't moved. When a follow-up targets the last
+        // saved cells, use their receipt instead of the user's cursor.
+        const refersToSaved=scope.mode==='spreadsheet'&&scope.intent==='edit'&&scope.selected&&
+          !scope.ranges.length&&previousEdit.test(request.text)&&!editorSelection.test(request.text)&&
+          !editorSelection.test(request.local??'')
+        let effective=position
+        if(refersToSaved){
+          if(!last?.summary||last.summary.includes('、')||!position.sheetId||
+              position.sheetId!==last.sheetId||last.revision!==position.revision)
+            throw Error('未能确定上次修改的区域，请明确指出范围')
+          effective={...position,range:last.summary}
+        }
+        const doc=await readDocument(scope,effective,lease,request.text)
         guard()
         if(scope.intent==='create'&&!doc.blank) {
           if(fresh)throw Error('新项目已有内容，没有覆盖')
@@ -184,8 +210,9 @@ export class WorkspaceRunner {
               throw Error('文档或选区已变化，请重新下达指令')
           }
           if(scope.intent==='undo'){
-            if(!last||last.revision!==doc.revision)throw Error('当前版本没有可撤销的 Siren 操作')
+            if(!last||last.revision!==doc.revision||epoch!==this.undoEpoch)throw Error('当前版本没有可撤销的 Siren 操作')
             await confirm()
+            if(epoch!==this.undoEpoch)throw Error('上一条操作未确认，已停止撤销')
             const receipt=await lease.invoke(doc.undo,{revision:doc.revision,...last.actionId?{actionId:last.actionId}:{}})
             if(receipt.saved!==true||receipt.revision===doc.revision||receipt.revision===undefined)throw Error('未能确认撤销结果')
             this.last=undefined
@@ -204,11 +231,14 @@ export class WorkspaceRunner {
           if(receipt.changed===false)return '文档内容没有变化'
           if(receipt.saved!==true || receipt.revision===doc.revision || !['number','string'].includes(typeof receipt.revision))
             throw Error('没有收到保存回执，请核对当前文档')
-          this.last={binding:target,revision:receipt.revision,actionId:receipt.actionId,summary:request.text.slice(0,340)}
+          if(epoch===this.undoEpoch)
+            this.last={binding:target,revision:receipt.revision,actionId:receipt.actionId,summary:savedTargets(doc,plan),
+              sheetId:plan.args.operations.every(op=>!op.range||op.sheetId===position.sheetId)?position.sheetId:undefined}
           guard()
           try {
             const message=await verifyChanges(doc,plan,receipt.revision,lease)
             guard()
+            if(fresh && request.opening?.mode===scope.mode)request.opening.saved=target
             return message
           } catch {
             throw Error('已收到保存回执，未完成复核。请检查文档，避免重复执行')

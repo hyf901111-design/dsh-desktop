@@ -27,7 +27,7 @@ window.addEventListener('DOMContentLoaded', () => {
     $('more').setAttribute('aria-expanded', String(yes))
     $('more').title = yes ? '收起结果' : '展开结果'
     $('full').hidden = !yes
-    $('full').textContent = yes ? state.message : ''
+    $('full').textContent = yes ? (state.workResults?.join('\n') || state.message) : ''
     dispatch('expand', yes)
   }
 
@@ -55,7 +55,9 @@ window.addEventListener('DOMContentLoaded', () => {
     $('status').dataset.result = message && !state.speechHint && state.error ? 'error' : ''
     $('status').classList.toggle('busy', !!state.running)
     $('more').hidden = true
-    $('more').hidden = !!state.speechHint || !message || $('status').scrollWidth <= $('status').clientWidth
+    const history = state.workResults?.length > 1 || (state.running && state.workResults?.length)
+    $('more').hidden = !!state.speechHint || !message || (!history && $('status').scrollWidth <= $('status').clientWidth)
+    if (history) $('more').title = '查看最近的操作结果'
     if ($('more').hidden) expand(false)
   }
 
@@ -107,7 +109,7 @@ window.addEventListener('DOMContentLoaded', () => {
       input.value = state.partial
       input.scrollLeft = input.scrollWidth
     }
-    if (state.error === previous.error && state.streaming === previous.streaming && state.recognition === previous.recognition && state.cloudResults === previous.cloudResults && state.turn === previous.turn && !!state.partial === !!previous.partial && state.speechHint === previous.speechHint && state.message === previous.message && state.speech === previous.speech && state.running === previous.running) return
+    if (state.error === previous.error && state.streaming === previous.streaming && state.recognition === previous.recognition && state.cloudResults === previous.cloudResults && state.turn === previous.turn && !!state.partial === !!previous.partial && state.speechHint === previous.speechHint && state.message === previous.message && state.workResults?.length === previous.workResults?.length && state.workResults?.[0] === previous.workResults?.[0] && state.speech === previous.speech && state.running === previous.running) return
     expand(false)
     render()
   })

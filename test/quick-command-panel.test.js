@@ -97,3 +97,27 @@ it('keeps the dismiss circle outside the glass input and closes without mounting
   close.mockRestore()
   window.close()
 })
+
+it('makes short replies from an uninterrupted series readable without focusing the input',async()=>{
+  const read = name=>readFileSync(new URL(name,import.meta.url),'utf8')
+  const {window}=new JSDOM(read('../src/main/quick-command/panel.html'),{runScripts:'outside-only'})
+  const ipc=Object.assign(new EventEmitter(),{send:vi.fn()})
+  window.require=id=>id==='electron'?{ipcRenderer:ipc}:{
+    createCommandMarkMotion:()=>({update:vi.fn(),dispose:vi.fn()}),createCommandBorder:()=>({stop:vi.fn()})}
+  window.process={platform:'darwin'}
+  window.matchMedia=()=>({matches:false})
+  window.eval(read('../src/preload/quick-command.cjs'))
+  await new Promise(resolve=>window.addEventListener('DOMContentLoaded',resolve,{once:true}))
+  try{
+    const doc=window.document,more=doc.querySelector('#more'), full=doc.querySelector('#full')
+    const workResults=['演示已保存 · 共 4 页','合计 37']
+    ipc.emit('quick-command:state',{}, {speech:'listening',partial:'',level:0,message:workResults[0],workResults})
+    expect(more.hidden).toBe(false)
+    more.click()
+    expect(full.textContent).toBe(workResults.join('\n'))
+    expect(doc.activeElement).not.toBe(doc.querySelector('input'))
+    ipc.emit('quick-command:state',{}, {speech:'listening',partial:'',level:0,message:''})
+    expect(full.textContent).toBe('')
+    expect(more.hidden).toBe(true)
+  } finally{window.close()}
+})

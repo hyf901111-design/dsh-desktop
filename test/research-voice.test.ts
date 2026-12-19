@@ -1130,3 +1130,53 @@ it('keeps a clear two-reading navigation out of the desktop agent and preserves 
   await vi.waitFor(()=>expect(f.run.mock.calls.map(([x])=>x)).toEqual(['去插件中心吧','进入知识库。']))
   expect(plan).not.toHaveBeenCalled()
 })
+
+it('queues speech referring to a document that is still being made and retains the answers in order',async()=>{
+  type Request=import('../src/main/quick-command/workspace-intent').WorkRequest
+  type Binding=import('../src/main/quick-command/workspace-intent').WorkBinding
+  let binding:Binding|undefined
+  const created={mode:'presentation',sessionId:'lab',generation:'v1',ownerAccountId:'tester'}
+  let save!:()=>void
+  const run=vi.fn(async(request:Request)=>{
+    if(request.opening){
+      await new Promise<void>(done=>{save=done})
+      binding=request.opening.saved=created
+      return '生成了两页'
+    }
+    return '第二页是校对环节'
+  })
+  const invalidateUndo=vi.fn()
+  const f=commandCapture({workspace:{current:()=>binding,run,invalidateUndo}})
+  for(const [i,text] of ['做一份演示讲讲印刷流程','帮我看第二页主要在讲什么'].entries()){
+    f.speak(text)
+    await vi.waitFor(()=>expect(f.turns[i]?.finished).toBe(true))
+    f.turns[i]!.receive({type:'final',text})
+  }
+  await vi.waitFor(()=>expect(f.draw.mock.lastCall?.[0]?.message).toContain('已排队'))
+  expect(run).toHaveBeenCalledTimes(1)
+  f.emit({type:'input-stalled'})
+  expect(invalidateUndo).not.toHaveBeenCalled()
+  save()
+  await vi.waitFor(()=>expect(run).toHaveBeenCalledTimes(2))
+  expect(run.mock.calls[1]![0].following?.saved).toBe(created)
+  expect(f.draw.mock.lastCall?.[0].workResults).toEqual(['第二页是校对环节','生成了两页'])
+  expect(f.run).not.toHaveBeenCalled()
+  f.panel.takeOver()
+  expect(f.draw.mock.lastCall?.[0].workResults).toBeUndefined()
+})
+
+it('allows content questions in an active workbook and stops late results after manual takeover',async()=>{
+  let finish!:(value:string)=>void
+  const run=vi.fn(()=>new Promise<string>(resolve=>{finish=resolve}))
+  const f=commandCapture({workspace:{current:()=>({mode:'spreadsheet',ownerAccountId:'test',sessionId:'w',generation:'g'}),run}})
+  const words='帮我看看哪种配料用得最少'
+  f.speak(words)
+  await vi.waitFor(()=>expect(f.turns[0]?.finished).toBe(true))
+  f.turns[0]!.receive({type:'final',text:words})
+  await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+  f.panel.takeOver()
+  finish('不应显示的旧文档内容')
+  await new Promise(resolve=>setTimeout(resolve,15))
+  expect(f.draw.mock.calls.some(([s])=>s.message.includes('不应显示'))).toBe(false)
+  expect(f.run).not.toHaveBeenCalled()
+})

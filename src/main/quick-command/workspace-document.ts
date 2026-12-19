@@ -23,7 +23,7 @@ const deny=()=>{throw Error('操作超出已读取的文档范围，请缩小范
 
 // Give the model stable short references, not permission to choose arbitrary
 // document/element identifiers. A read can only expand inside this lease.
-export async function readDocument(scope:WorkScope,position:EditorPosition,lease:WorkLease):Promise<WorkDocument>{
+export async function readDocument(scope:WorkScope,position:EditorPosition,lease:WorkLease,instruction=''):Promise<WorkDocument>{
   const {mode}=scope
   const ns=mode==='notes'?'notes.blocks':mode
   const read=ns+(mode==='notes'?'.read':'.inspect')
@@ -54,21 +54,30 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
       doc.pages.set(alias,page)
       pages.push({slideId:alias,notes:page.notes,elements:page.elements.map(({id,...fields},i)=>({...fields,elementId:alias+'E'+(i+1)}))})
     }
-    doc.view={title:result.title,currentPage:current,slideCount:list.length,pages,dimensions:[result.viewportSize,result.viewportRatio]}
+    const outline=!scope.pages.length&&list.length>pages.length?
+      list.slice(0,120).map(({title},i)=>({slideId:'P'+(i+1),title})):undefined
+    doc.view={title:result.title,currentPage:current,slideCount:list.length,pages,outline,dimensions:[result.viewportSize,result.viewportRatio]}
   }else if(mode==='spreadsheet'){
     const tabs:Tab[]=result.workbook?.sheets??[]
-    const active=tabs.find(t=>t.sheetId===position.sheetId)??tabs[0]
+    const active=position.sheetId?tabs.find(t=>t.sheetId===position.sheetId):tabs[0]
+    if(!active&&tabs.length)throw Error('当前工作表已切换，请重新指定')
     doc.missing=result.workbook===null
     doc.blank=doc.missing||tabs.length===1&&!active?.lastUsedRow&&!result.workbook?.charts?.length
     if(scope.intent==='create'&&!doc.blank)return doc
     if(scope.selected&&(!position.range||!position.sheetId))throw Error('请先在工作表里选好要操作的区域')
     const sheets=[]
-    for(const tab of [active,...tabs.filter(t=>t!==active)].slice(0,4)){
+    // A model may not request another tab by guessing its id. Only name
+    // matches in the actual instruction can widen the active tab's scope.
+    const named=tabs.filter(t=>t.name&&instruction.includes('“'+t.name+'”'))
+    const visible=scope.selected||!named.length?[active]:named
+    if(visible.length>4)deny()
+    for(const tab of visible){
       if(!tab)continue
       const {sheetId,lastUsedRow:rows,lastUsedColumn:cols}=tab
       const selected=position.sheetId===sheetId?position.range:undefined
-      const end=address(Math.min(rows,Math.floor(400/Math.max(1,Math.min(cols,32))))-1,Math.min(cols,32)-1)
-      const regions=scope.selected?(selected?[selected]:[]):rows&&cols?['A1:'+end]:[]
+      const width=Math.min(cols,32)
+      const height=width?Math.min(rows,Math.floor(400/width)):0
+      const regions=scope.selected?(selected?[selected]:[]):height?['A1:'+address(height-1,width-1)]:[]
       if(!scope.selected&&tab===active)for(const name of scope.ranges){
         if(!regions.some(r=>covers(parseRange(r),parseRange(name))))regions.push(name)
       }
@@ -81,10 +90,11 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
         samples.push({range,cells:data.cells.map((row:Data[])=>row.map(({value,formula,format})=>
           formula||Object.keys(format??{}).length?{value,formula,format}:value))})
       }
-      sheets.push({...tab,samples})
+      sheets.push({...tab,samples,truncated:!scope.selected&&(width<cols||height<rows)})
     }
-    doc.view={name:result.workbook?.name,charts:result.workbook?.charts,sheets,
-      activeSheetId:active?.sheetId??result.newWorkbookSheetId,selection:position.range}
+    const charts=scope.selected?[]:result.workbook?.charts?.filter((chart:Data)=>visible.some(t=>t?.sheetId===chart.sheetId))
+    doc.view={name:result.workbook?.name,charts,sheets,
+      activeSheetId:visible.includes(active)?active?.sheetId??result.newWorkbookSheetId:undefined,selection:position.range}
   }else{
     doc.blank=Array.isArray(result.blocks)&&result.blocks.length===1&&!result.blocks[0].text&&!result.blocks[0].content?.length
     doc.view={blocks:result.blocks}
@@ -93,10 +103,30 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
   return doc
 }
 
-const guidance={
-  presentation:'页面标识用 P1，元素标识如 P1E1，保持真实对应。创建时先 rename(text)，再按顺序 addSlide(title,text)，每页标题和正文均为纯文本，正文用换行分点。严格对应要求的页数和逐页主题，指定主题的第一页必须有实质内容，勿额外添加封面。改文字用 text(slideId,elementId,text)。备注用 notes(slideId,text)，演讲备注写成讲者可直接说出的话。addText(slideId,text)，移动用 move(slideId,elementId,left,top)。不要写 Markdown。',
-  spreadsheet:'操作始终带 sheetId（工作表的真实标识），区域 range 采用 A1 地址。write 的 cells 是矩形二维数组。数字必须是数值，计算必须用 {"formula":"=..."}，逐个单元格写相对公式。format 的 format 使用 bold/italic/color/background/align/numberFormat/fontSize/border，颜色 #RRGGBB。新增图表用 addChart，kind 为 bar、line、area、pie 等，附 chartId、title、range。不能写空值覆盖原文。只处理指定位置，保留源数据。',
-  notes:'原生段落用 {"op":"insert","anchor":{"blockId":"实际标识","placement":"after"},"blocks":[{"type":"paragraph","content":"正文"}]} 或 {"op":"update","blockId":"实际标识","block":{"type":"paragraph","content":"正文"}}，不得移除内容。'
+// Contextual hints only. The permitted actions and their argument types
+// come from the active editor's live capability catalog below.
+const guidance: Record<WorkScope['mode'],Record<string,string>>={
+  presentation:{
+    common:'只使用本次读取的标识，如 P1 和 P1E1。新页由编辑器自动分配标识。正文纯文本，不要写 Markdown。',
+    rename:'rename(text) 改文稿名称。',
+    addSlide:'addSlide(title,text) 在末尾添加完整一页，标题与正文在同一个操作里。正文用换行分点，不改已有页。',
+    text:'text(slideId,elementId,text) 修改已有文本框。',
+    notes:'notes(slideId,text) 写讲者可直接说出的话。',
+    addText:'addText(slideId,text) 增加文本框。',
+    move:'move(slideId,elementId,left,top) 移动元素。'
+  },
+  spreadsheet:{
+    common:'工作表操作带 sheetId（真实标识），区域 range 采用 A1 地址。只处理指定位置，保留源数据。',
+    write:'write 的 cells 是矩形二维数组。数字必须是数值，计算必须用 {"formula":"=..."}，逐个单元格写相对公式。不能写空值覆盖原文。',
+    format:'format 的 format 使用 bold/italic/color/background/align/numberFormat/fontSize/border，颜色 #RRGGBB。',
+    addChart:'addChart 附 chartId、title、range，kind 为 bar、line、area、pie 等。',
+    setColumnWidth:'列宽用一行地址，如 B1:E1，width 单位为像素。'
+  },
+  notes:{
+    common:'保持原生段落结构，不得移除段落。',
+    insert:'{"op":"insert","anchor":{"blockId":"实际标识","placement":"after"},"blocks":[{"type":"paragraph","content":"正文"}]}',
+    update:'{"op":"update","blockId":"实际标识","block":{"type":"paragraph","content":"正文"}}'
+  }
 }
 export const workActions={
   presentation:new Set(['rename','addSlide','notes','text','addText','move','chartPointColor','chartType','chartData','tableVerticalAlign','tableCell']),
@@ -121,6 +151,28 @@ export function operationGuide(mode:WorkScope['mode'],schema:Data|undefined){
     lines.push(verbs.join('|')+'('+signature.join(',')+')')
   }
   return '操作签名，? 为可选字段。操作名放在 op。\n'+lines.join('\n')
+}
+
+function permittedGuide(schema:string|undefined,scope:WorkScope){
+  return schema?.split('\n').flatMap(line=>{
+    const start=line.indexOf('(')
+    if(start===-1)return []
+    const verbs=line.slice(0,start).split('|').filter(op=>scope.actions.includes(op))
+    return verbs.length?[verbs.join('|')+line.slice(start)]:[]
+  }).join('\n')
+}
+
+// Carry forward only a description of saved targets. The preceding request
+// is not another instruction, and may itself contain quoted commands.
+export function savedTargets(doc:WorkDocument,plan:Plan){
+  const targets=new Set<string>()
+  let count=doc.blank?0:doc.view.slideCount
+  for(const op of plan.args.operations){
+    if(op.range)targets.add(op.range)
+    if(op.op==='addSlide')targets.add('P'+(++count))
+    if(op.slideId)for(const [name,page] of doc.pages)if(page.id===op.slideId)targets.add(name)
+  }
+  return [...targets].slice(0,16).join('、')
 }
 
 function validateSheet(doc:WorkDocument,ops:Data[],scope:WorkScope){
@@ -177,8 +229,10 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
     '严格输出一个 JSON 对象。缺少信息、不能完整执行、范围不清楚或不支持时返回 {"skip":true}，不能做一部分假装完成。',
     author?'仅输出 {"name":"文稿名","slides":[{"title":"本页标题","text":"本页具体内容，换行分点"}]}。每个数组元素对应一页。严格按用户页数与逐页主题，不要额外封面。内容明确具体，勿杜撰联系方式。纯文本。':
       write?'仅输出 {"operations":[{"op":"...",...}]}。不要回传 revision、请求标识或工具名。每个操作独立包含所有必填字段。只允许以下操作 '+scope.actions.join('、'):'仅输出 {"answer":"80字以内，依据当前内容回答，不要声称做了修改"}。',
-    write&&!author?lease.capabilities.get(doc.apply):'',write&&!author?guidance[doc.mode]:'',
-    JSON.stringify(author?{instruction}:{instruction,previous,mode:doc.mode,selectedOnly:scope.selected,document:doc.view})
+    write&&!author?permittedGuide(lease.capabilities.get(doc.apply),scope):'',
+    write&&!author?['common',...scope.actions].map(name=>guidance[doc.mode][name]).filter(Boolean).join(' '):'',
+    !author?'只处理 instruction。lastTargets 只用来理解指代，勿重复之前的操作。truncated 表示数据不全，不能推断未读内容或按局部样本计算整体。':'',
+    JSON.stringify(author?{instruction}:{instruction,lastTargets:previous||undefined,mode:doc.mode,selectedOnly:scope.selected,document:doc.view})
   ].join('\n')
   let raw=await ask(prompt)
   for(let pass=0;pass<2;pass++){
@@ -307,6 +361,14 @@ export async function verifyChanges(doc:WorkDocument,plan:Plan,revision:unknown,
       }
     }
   }
-  for(const op of ops)if(op.op==='addChart'&&!meta.workbook.charts.some((c:Data)=>c.chartId===op.chartId))deny()
+  for(const op of ops){
+    if(op.op==='addChart'||op.op==='updateChart'){
+      const chart=meta.workbook.charts.find((c:Data)=>c.chartId===op.chartId)
+      if(!chart||['sheetId','range','kind','title','headers','seriesBy'].some(key=>op[key]!=null&&op[key]!==chart[key]))deny()
+    }
+    if(op.op==='renameWorkbook'&&meta.workbook.name!==op.name)deny()
+    if((op.op==='addSheet'||op.op==='renameSheet')&&
+        !meta.workbook.sheets.some((t:Tab)=>t.sheetId===op.sheetId&&t.name===op.name))deny()
+  }
   return '表格已保存 · '+(ranges.length?[...new Set(ranges.map(o=>o.range))].slice(0,4).join('、'):ops.length+' 项修改')
 }

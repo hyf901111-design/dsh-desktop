@@ -36,8 +36,16 @@ static bool CommandCaution(NSString *words) {
   // punctuation, or even between syllables of a withdrawal.
   words = [[words componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
       componentsJoinedByString:@""];
-  if ([words rangeOfString:@"不要|不许|禁止|别点|别开|别展开|别收起|别切换|别新建|不需要|先别|没让|他说|她说|你说|我说|说过|是不是|要不要|会不会|如果|假如|的时候|怎么|是否|为什么|算了|不对|等等|等一等|稍等|打住|改主意|撤回|别动|停在这|先停"
+  if ([words rangeOfString:@"不要|不许|禁止|别点|别开|别展开|别收起|别切换|别新建|不需要|先别|没让|他说|她说|你说|我说|说过|是不是|要不要|会不会|如果|假如|的时候|算了|不对|等等|等一等|稍等|打住|改主意|撤回|别动|停在这|先停"
                   options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  // Questions can be the content of an authored page, note or cell. Keep
+  // the hard vetoes above, including when the speaker changes their mind.
+  NSRange question = [words rangeOfString:@"为什么|是否|怎么" options:NSRegularExpressionSearch];
+  if (question.location != NSNotFound) {
+    NSString *prefix = [words substringToIndex:question.location];
+    if ([prefix rangeOfString:@"(?:写|加|做|建|补|插入|制作|生成).{0,12}(?:页|演示|幻灯片|笔记|单元格|表格|备注)|(?:页|幻灯片|单元格|备注|标题|正文|笔记).{0,10}(?:写|加|补|改成|换成)"
+                    options:NSRegularExpressionSearch].location == NSNotFound) return true;
+  }
   if ([words rangeOfString:@"[?？]" options:NSRegularExpressionSearch].location == NSNotFound) return false;
   // A direct request for information can end with a question mark. Keep
   // all preceding withdrawal checks and both independent local readings.

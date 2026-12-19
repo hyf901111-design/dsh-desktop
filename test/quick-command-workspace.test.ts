@@ -243,3 +243,82 @@ it('requires explicit write permission for each adjacent numeric range',async()=
   expect(f.cells('C2')[0]![0]!.format).toMatchObject(format.format)
   expect(f.onChange).toHaveBeenCalledTimes(1)
 })
+
+it('passes the preceding changed locations but never replays speech or grants the previous editing verbs',async()=>{
+  const f=fixture('presentation')
+  await f.run('做一份演示稿',{intent:'create', mode:'presentation'},
+    {name:'轮岗安排',slides:[{title:'前台',text:'来访登记'}]})
+  await f.run('给第一页加一个备注说记得领钥匙',{intent:'edit',actions:['notes']},
+    {operations:[{op:'notes',slideId:'P1',text:'早上先核对证件。'}]})
+  await f.run('再补一页注意事项',{intent:'edit',actions:['addSlide']},
+    {operations:[{op:'addSlide',title:'注意事项',text:'下班关灯'}]})
+  const prompt=f.model.mock.calls.at(-1)![0]
+  expect(prompt).toContain('"lastTargets":"P1"')
+  expect(prompt).not.toContain('记得领钥匙')
+  expect(prompt).not.toContain('notes(')
+  expect(prompt).not.toContain('rename(')
+  expect(f.presentation.read(key).deck?.slides).toHaveLength(2)
+})
+
+it('keeps other tabs out of the model context and rejects writes to a guessed tab',async()=>{
+  const f=fixture('spreadsheet')
+  await f.run('加一张工作表叫库存，并在左上写入编号',{intent:'edit',actions:['addSheet','write']},
+    {operations:[{op:'addSheet',sheetId:'stock',name:'库存'},
+      {op:'write',sheetId:'stock',range:'A1',cells:[['仅限库存页的编号']]}]})
+  await expect(f.run('当前第一行改成蓝色',{intent:'edit',actions:['format']},
+    {operations:[{...mark,sheetId:'stock',range:'A1'}]})).rejects.toThrow(/范围/)
+  const prompt=f.model.mock.calls.at(-1)![0]
+  expect(prompt).not.toContain('仅限库存页的编号')
+  expect(prompt).not.toContain('"stock"')
+  expect(f.onChange).toHaveBeenCalledTimes(1)
+})
+
+it('never retargets an unfinished new-project continuation to an unrelated active document',async()=>{
+  const f=fixture('spreadsheet')
+  const following={mode:'spreadsheet' as const,source:undefined,saved:undefined as WorkRequest['binding']}
+  const request:WorkRequest={text:'在刚才的表格里改标题',following}
+  await expect(f.runner.run(request,f.abort.signal,vi.fn())).rejects.toThrow(/刚才新建/)
+  following.saved=f.runner.current()
+  f.bind('user-took-over')
+  await expect(f.runner.run(request,f.abort.signal,vi.fn())).rejects.toThrow(/刚才新建/)
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('keeps undo unavailable after an ambiguous spoken edit even if the previous save is still in flight',async()=>{
+  const f=fixture('spreadsheet')
+  f.model.mockResolvedValueOnce(JSON.stringify(edit)).mockImplementationOnce(async()=>{
+    f.runner.invalidateUndo()
+    return JSON.stringify({operations:[mark]})
+  })
+  await f.run('第一条加粗标红')
+  await expect(f.run('撤销上一步')).rejects.toThrow(/没有可撤销/)
+  expect(f.onChange).toHaveBeenCalledTimes(1)
+})
+
+it('cannot reuse undo after an unauthorized or declined command reaches the runner',async()=>{
+  const f=fixture('spreadsheet')
+  await f.run('第一条加粗标红',edit,{operations:[mark]})
+  await expect(f.run('把之前的记录删除掉')).rejects.toThrow()
+  await expect(f.run('撤销上一步')).rejects.toThrow(/没有可撤销/)
+  expect(f.onChange).toHaveBeenCalledTimes(1)
+})
+
+it('applies a follow-up about the preceding edit to the saved cells without moving the selection',async()=>{
+  const f=fixture('spreadsheet')
+  f.select('A1')
+  await f.run('算好合计放在第四行',{intent:'edit',actions:['write'],formulas:true},
+    {operations:[{op:'write',sheetId,range:'A4:B4',cells:[['合计',{formula:'=SUM(B2:B3)'}]]}]})
+  await f.run('帮我看看第二行',{intent:'read'},{answer:'件数是48'})
+  await f.run('刚才那行加粗',{intent:'edit',actions:['format'],selected:true},
+    {operations:[{op:'format',sheetId,range:'A4:B4',format:{bold:true}}]})
+  expect(f.cells('A4:B4')[0]!.every(c=>c.format.bold)).toBe(true)
+  expect(f.cells('A1')[0]![0]!.format.bold).toBeFalsy()
+  expect(await f.editor()).toMatchObject({range:'A1'})
+})
+
+it('restricts references to the last edit to one verified region and rejects a stale receipt',async()=>{
+  const f=fixture('spreadsheet')
+  await f.run('给前两条标红',edit,{operations:[mark,{...mark,range:'A3'}]})
+  await expect(f.run('刚才改的再加粗',{intent:'edit',actions:['format'],selected:true})).rejects.toThrow(/上次修改的区域/)
+  expect(f.onChange).toHaveBeenCalledTimes(1)
+})

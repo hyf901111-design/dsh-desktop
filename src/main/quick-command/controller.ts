@@ -9,7 +9,7 @@ import { clientCommands } from '../../shared/command-navigation'
 import { cleanSpeech, stopCommand } from './utterance'
 import { confirmedTranscript, focusedNavigation, endListening, sendRequestKey, VoiceIntent, withoutAddress } from './voice-intent'
 import { GameControls, type GameTarget } from './game'
-import { workAdmission, workCandidate, type WorkRequest } from './workspace-intent'
+import { deniedWork, inquiryOnly, namedModes, sameBinding, workAdmission, workCandidate, type WorkRequest, type WorkTransition } from './workspace-intent'
 import type { WorkspaceControl } from './workspace'
 
 export class ManualTakeover extends Error {}
@@ -33,6 +33,7 @@ export type CommandView = {
   level: number
   running: boolean
   message: string
+  workResults?: readonly string[]
   error: boolean
 }
 
@@ -48,7 +49,7 @@ export class CommandController {
   private readonly sessionId = randomUUID()
   private capture?: ResearchVoiceRequest
   private readonly intent = new VoiceIntent()
-  private recognition?: { abort: AbortController; tail: Promise<void>; lanes: Promise<void>[]; count: number }
+  private recognition?: { abort: AbortController; tail: Promise<void>; lanes: Promise<void>[]; count: number; candidate?:WorkTransition }
   private utterance: 'partial' | 'cancelled' | undefined
   private failureRevision = 0
   private previewRevision = 0
@@ -59,7 +60,7 @@ export class CommandController {
   private task?: AbortController
   private pending: { text: string; preferClient?: boolean; work?: WorkRequest }[] = []
   private planning = new AbortController()
-  private activeWork = false
+  private activeWork?: WorkRequest
   private latest = ''
   private draining?: Promise<void>
   private disposed = false
@@ -78,6 +79,32 @@ export class CommandController {
     if (!this.disposed) this.draw(this.view)
   }
 
+  // While an explicit request to make a new document is waiting on the
+  // model, the speaker can already refer to that document. Don't let these
+  // words leak out to desktop automation or to an unrelated open document.
+  private workContext(){
+    const binding=this.workspace?.current()
+    const opening=this.activeWork?.opening??this.pending[0]?.work?.opening
+    const following=opening&&sameBinding(opening.source,binding)?opening:undefined
+    const candidate=this.recognition?.candidate
+    const tentative=candidate&&sameBinding(candidate.source,binding)?candidate.mode:undefined
+    return {binding,following,mode:following?.mode??tentative??binding?.mode}
+  }
+
+  private unconfirmedEdit(text:string,mode?:string){
+    if(workAdmission(text,mode)&&!inquiryOnly({text}))this.workspace?.invalidateUndo?.()
+  }
+
+  // Keep only receipts, in memory, for the current burst. A later queued
+  // command must not swallow an answer or turn an earlier failure into success.
+  private workResult(result:string,error=false){
+    const remaining=this.pending.length
+    const line=(error?'未完成 · ':'')+result
+    const workResults=[line,...(this.view.workResults??[])].slice(0,6)
+    const message=remaining?'还有 '+remaining+' 项 · '+line:result
+    this.update({running:!!remaining,message,error,workResults})
+  }
+
   key(down: boolean) {
     if (this.disposed || this.pressed === down) return
     this.pressed = down
@@ -91,7 +118,7 @@ export class CommandController {
     const request = this.capture = {sessionId:this.sessionId, requestId:randomUUID()}
     const result = this.voice.startCommand(request, (event, transcribe) => this.receive(request, event, transcribe),
       text => !this.game.active && !this.game.recognizes(text) && this.intent.canStream(text,this.execution.clientFocused?.(),
-        words=>!!this.workspace && workAdmission(words,this.workspace.current()?.mode)))
+        words=>!!this.workspace && workAdmission(words,this.workContext().mode)))
     if (result.ok && this.capture === request) this.update({recognition:result.source === 'cloud' ? 'waiting' : 'local', cloudResults:0, turn:0, cloudTurn:0})
     if (!result.ok && this.capture === request) this.clearSpeech(result.error || '暂时无法开启麦克风')
   }
@@ -132,6 +159,8 @@ export class CommandController {
       case 'input-stalled':
       case 'input-restored':
       case 'input-incomplete':
+        // A disconnected but idle microphone did not interrupt a command.
+        if(event.type==='input-incomplete'||this.utterance==='partial')this.workspace?.invalidateUndo?.()
         this.utterance = undefined
         this.game.release()
         if (event.type !== 'input-incomplete') this.abortRecognition()
@@ -172,7 +201,7 @@ export class CommandController {
         let reviewOnly = false
         const review = preferClient && transcribe ? (words:string) => {
           reviewOnly = (clientSpeechAttempt(words) || canPlanClient(words) ||
-            !!this.workspace && workAdmission(words,this.workspace.current()?.mode)) && !clientCommands(words,true,{list:'projects'})
+            !!this.workspace && workAdmission(words,this.workContext().mode)) && !clientCommands(words,true,{list:'projects'})
           return reviewOnly
         } : undefined
         const text = this.intent.accept(event.text,Date.now(),message=>{ignored=message},event.clearSpeech,
@@ -180,6 +209,7 @@ export class CommandController {
         this.loudFrames = 0
         this.update({speech:'listening', level:0, turn:(this.view.turn ?? 0)+1})
         if (!text) {
+          if(preferClient&&this.workspace)this.unconfirmedEdit(event.text,this.workContext().mode)
           transcribe?.discard?.()
           this.displaySpeech('',ignored,1400)
           break
@@ -198,7 +228,8 @@ export class CommandController {
           if (preferClient && transcribe && !reviewOnly && focusedNavigation(text) &&
               !clientCommands(text,true,{list:'projects'})) reviewOnly = true
           this.recognize(text, preferClient, transcribe, reviewOnly)
-        } else if(preferClient&&this.workspace&&workCandidate(text,this.workspace.current()?.mode)){
+        } else if(preferClient&&this.workspace&&workCandidate(text,this.workContext().mode)){
+          this.unconfirmedEdit(text,this.workContext().mode)
           this.displaySpeech('','文档操作需要登录后的语音确认',1800)
         } else {
           if (this.view.recognition !== 'local') this.update({recognition:'fallback'})
@@ -222,11 +253,17 @@ export class CommandController {
 
   private recognize(local: string, preferClient: boolean, transcribe?: CommandTranscriber, reviewOnly = false) {
     const workspace=preferClient?this.workspace:undefined
-    const binding=workspace?.current()
+    const initial=workspace?this.workContext():undefined
+    const binding=initial?.binding
     // Overlap at most two commands, but always consume final results
     // in speech order. Cancellation applies to both sockets and waiting clips.
     const queue = this.recognition ??= {abort:new AbortController(), tail:Promise.resolve(),
       lanes:[Promise.resolve(), Promise.resolve()], count:0}
+    // A quick follow-up can start before the prior final arrives. This
+    // provisional mode only admits audio, never authorizes a document.
+    const names=namedModes(local)
+    if(workspace&&names.length===1&&workAdmission(local,binding?.mode))
+      this.recognition.candidate={mode:names[0]!,source:binding}
     if (queue.count >= 5) {
       transcribe?.discard?.()
       this.displaySpeech('', '语音识别繁忙，请稍后再说', 1400)
@@ -256,7 +293,11 @@ export class CommandController {
     queue.tail = queue.tail.then(async () => {
       const cloud = await result
       if (signal.aborted || this.disposed) return
+      const opening=this.activeWork?.opening??this.pending[0]?.work?.opening
+      const following=initial?.following??(opening&&sameBinding(opening.source,binding)?opening:undefined)
+      const mode=following?.mode??initial?.mode
       if (expires.signal.aborted) {
+        if(workspace)this.unconfirmedEdit(local,mode)
         this.execution.clearContext?.()
         this.failureRevision++
         if (revision===this.previewRevision) this.displaySpeech('', '识别超时，已跳过这句话', 1800)
@@ -267,17 +308,21 @@ export class CommandController {
       else if (cloud) this.update({recognition:'cloud',cloudTurn:turn,cloudResults:(this.view.cloudResults ?? 0)+1})
       const spoken=cloud&&withoutAddress(cleanSpeech(cloud))
       if(workspace&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
-          (workCandidate(local,binding?.mode)||spoken&&workCandidate(spoken,binding?.mode))){
+          (workCandidate(local,mode)||spoken&&workCandidate(spoken,mode))){
         // Content cannot fall through to generic desktop automation, even
         // after a failed recognition, a changed target or a disputed verb.
         if(!spoken||!this.execution.clientFocused?.()||
-            !workAdmission(local,binding?.mode)||!workAdmission(spoken,binding?.mode)){
-          this.failureRevision++
+            !workAdmission(local,mode)||!workAdmission(spoken,mode)){
+          this.unconfirmedEdit(local,mode)
+          if(!deniedWork(local))this.failureRevision++
           if(revision===this.previewRevision)this.displaySpeech('','未确认文档操作，已跳过',1800)
           return
         }
         if(revision===this.previewRevision)this.displaySpeech(spoken,undefined,240)
-        this.dispatch(spoken,true,true,{text:spoken,local,binding,readOnly:failureRevision!==this.failureRevision})
+        const modes=namedModes(spoken)
+        const opening:WorkTransition|undefined=!following&&modes.length===1&&modes[0]!==binding?.mode?
+          {mode:modes[0]!,source:binding}:undefined
+        this.dispatch(spoken,true,true,{text:spoken,local,binding,opening,following,readOnly:failureRevision!==this.failureRevision})
         return
       }
       let text = cloud === undefined ? (reviewOnly ? undefined : local) : confirmedTranscript(local,cloud,preferClient)
@@ -361,6 +406,8 @@ export class CommandController {
     if (phrase) this.utterance = 'cancelled'
     if (this.game.active) this.game.release()
     this.execution.clearContext?.()
+    this.workspace?.invalidateUndo?.()
+    if(this.view.workResults)this.update({message:'',workResults:undefined,error:false})
     if (!busy) return
     this.cancelTasks()
     this.onStop()
@@ -383,6 +430,7 @@ export class CommandController {
     this.lastSend = ''
     if (!keepVoiceReference) this.intent.reset()
     this.task?.abort()
+    if(this.view.workResults)this.update({workResults:undefined,message:''})
   }
 
   private dispatch(text: string, spoken: boolean, preferClient = this.execution.clientFocused?.(), work?: WorkRequest) {
@@ -403,13 +451,15 @@ export class CommandController {
     if (text.length > 2000) return this.update({error:true, message:'指令过长，请分段操作'})
     if (!spoken) this.cancelTasks()
     this.latest = text
-    this.update({running:true, message:text, error:false})
     // Keep the window context at the end of dictation. An earlier task may
     // move focus before a queued Odyssey command gets its turn.
     if(!spoken && preferClient && this.workspace) {
       const binding=this.workspace.current()
       if(workCandidate(text,binding?.mode))work={text,binding}
     }
+    const chained=work&&this.activeWork&&!this.task?.signal.aborted
+    const message=chained?'已排队 · '+(this.pending.length+1)+' 项 · '+text:text
+    this.update({running:true,message,error:false,workResults:chained?this.view.workResults:undefined})
     this.pending.push({ text, preferClient, work })
     if(work && this.activeWork && this.pending.length<=2)this.workspace?.prepare?.(work,this.planning.signal)
     this.forwardSpeech()
@@ -433,7 +483,7 @@ export class CommandController {
       while (this.pending.length) {
         const { text, preferClient, work } = this.pending.shift()!
         const task = this.task = new AbortController()
-        this.activeWork = !!work
+        this.activeWork = work
         const next = this.pending[0]?.work
         if(work && next)this.workspace?.prepare?.(next,this.planning.signal)
         try {
@@ -442,7 +492,10 @@ export class CommandController {
           }
           const result = work ? await this.workspace!.run(work,task.signal,progress)
             : await this.execution.run(text, task.signal, progress, () => this.forwardSpeech(), preferClient)
-          if (!task.signal.aborted && !this.pending.length) this.update({running:false, message:result, error:false})
+          if(!task.signal.aborted){
+            if(work)this.workResult(result)
+            else if(!this.pending.length)this.update({running:false,message:result,error:false,workResults:undefined})
+          }
         } catch (error) {
           if (!task.signal.aborted) {
             if (error instanceof ManualTakeover) { this.takeOver(); continue }
@@ -456,15 +509,19 @@ export class CommandController {
             this.lastSend = ''
             this.intent.reset()
             task.abort()
+            const message=error instanceof Error ? error.message.slice(0, 300) : '操作中断，请检查目标窗口'
+            if(work){
+              this.workResult(message,true)
+              continue
+            }
             if (this.pending.length) {
               this.update({running:true, error:false, message:this.pending[0]!.text})
               continue
             }
-            this.update({running:false, error:true,
-              message:error instanceof Error ? error.message.slice(0, 300) : '操作中断，请检查目标窗口'})
+            this.update({running:false,error:true,message,workResults:undefined})
           }
         } finally {
-          this.activeWork = false
+          this.activeWork = undefined
           this.task = undefined
         }
       }
