@@ -17,6 +17,11 @@ export function researchTabIconKind(tab) {
  return 'panel'
 }
 export function researchTabIcon(tab, jsx) {
+ const type=tab?.type??tab?.id
+ if(typeof type==='string'&&type.startsWith('odyssey-factory-app-')){
+  const icon=globalThis.window?.dshDesktop?.appFactoryPanelIcon?.(type.slice('odyssey-'.length))
+  if(icon)return jsx('span',{'aria-hidden':true,'data-odyssey-tab-icon':'app',style:{display:'inline-block',width:16,height:16,background:'currentColor',mask:'url("'+icon+'") center/contain no-repeat'}})
+ }
  const kind=researchTabIconKind(tab)
  const paths={
  ithaca:'M3 14V7a5 5 0 0 1 10 0v7l-3-1.5V10l2-1V7L8 8.5 4 7v2l2 1v2.5L3 14ZM8 8.5V11M8 2V.8',

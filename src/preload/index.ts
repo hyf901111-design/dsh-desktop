@@ -10,6 +10,9 @@ import { assistantImages } from './messaging/assistant-images'
 import {bindFactoryGoalRequests} from './app-factory/goal'
 import { configureFactoryAssetStorage } from './app-factory/board'
 import { createNativeFactoryAssetStorage } from './app-factory/native-asset-storage'
+import { factoryPanelIcon, factoryPanelTabs, mountFactoryPanelApps } from './app-factory/panel'
+import { bindManagementWorkspace } from './management-workspace'
+import { mountChatAppPublication } from './app-factory/chat-publication'
 import { mountAppFactory } from './app-factory/workspace'
 import { mountKnowledgeAppDrop } from './knowledge/app-drop'
 import { dropKnowledgeOnResearchCanvas, writableResearchCanvas } from './research-knowledge-drop'
@@ -138,6 +141,8 @@ if (process.platform === 'darwin') {
     document.documentElement?.toggleAttribute('data-native-fullscreen', fullscreen)
   })
 }
+let messagingSearch: import('../shared/messaging').MessagingSearchBridge | undefined
+let chatPublication:ReturnType<typeof mountChatAppPublication>|undefined
 let appFactory:ReturnType<typeof mountAppFactory>|undefined
 let presentationView:ReturnType<typeof mountPresentation>|undefined
 let spreadsheetView:ReturnType<typeof mountSpreadsheet>|undefined
@@ -384,6 +389,7 @@ function initializeUi(): void {
     filePath: file => safePathForFile(file, webUtils.getPathForFile),
     copyText: text => navigator.clipboard.writeText(text),
   })
+  messagingSearch = messaging.search
   ipcRenderer.on(MESSAGING_CHANGED, messaging.changed)
   ipcRenderer.on(MESSAGING_OPEN_CONVERSATION, messaging.openConversation)
   ipcRenderer.on('messaging:ai-draft-ready', messaging.aiDraftReady)
@@ -821,20 +827,26 @@ function initializeUi(): void {
     save: (input, id) => ipcRenderer.invoke('scheduled-tasks:request', 'save', { input, id }),
     action: (id, action) => ipcRenderer.invoke('scheduled-tasks:request', action, { id })
   }, workspaceSurfaceHost, { request: command => ipcRenderer.invoke('integrations:request', command) }, {newNote: () => openSidebarDocument('note'), newSpreadsheet: () => openSidebarDocument('spreadsheet'), newPresentation: () => openSidebarDocument('presentation'),
-    pinnedApps: () => navigationShortcuts?.sidebar() ?? defaultNavigationShortcuts.side,
-    visibleApps: () => navigationShortcuts?.visibleSidebar() ?? [],
-    sidebarFull: () => navigationShortcuts?.sidebarFull() ?? true,
+    pinnedApps: () => navigationShortcuts?.pinnedRail() ?? defaultNavigationShortcuts.side,
+    visibleApps: () => navigationShortcuts?.visibleRail() ?? [],
+    openMessaging: () => navigationShortcuts?.openMessaging(),
+    unpinApp: app => navigationShortcuts?.unpinSidebar(app),
     openFactoryApp: app => navigationShortcuts?.openSidebar(app),
     openWorkspaceApp: app => navigationShortcuts?.openSidebar(app),
     pinApp: app => navigationShortcuts?.pinSidebar(app)})
   scheduledView.mount()
-  const refreshManagement = (_event: unknown, app: string) => {
+  const unbindManagement=bindManagementWorkspace(ipcRenderer,{
+    active:()=>workspaceSurfaceHost.current()?.surface,
+    scheduled:command=>scheduledView.workspace(command),
+    integrations:command=>integrationView.workspace(command)
+  })
+  const refreshManagement = (_event: unknown, app: string, saved?:{id:string;draftRevision?:string}) => {
     if (app !== workspaceSurfaceHost.current()?.surface) return
-    if (app === 'scheduled') void scheduledView.refresh()
-    if (app === 'integrations') void integrationView.refresh(true)
+    if (app === 'scheduled') void scheduledView.refresh(saved)
+    if (app === 'integrations') void integrationView.refreshManaged(saved)
   }
   ipcRenderer.on('management:changed',refreshManagement)
-  window.addEventListener('unload',()=>ipcRenderer.removeListener('management:changed',refreshManagement),{once:true})
+  window.addEventListener('unload',()=>{unbindManagement();ipcRenderer.removeListener('management:changed',refreshManagement)},{once:true})
   if (process.platform === 'darwin') {
     const publishUsage = () => void ipcRenderer.invoke(MENU_BAR_RECENCY,
       Object.entries(sidebarUsageTimes()).sort(([, a], [, b]) => b - a).slice(0, 60)).catch(() => {})
@@ -1311,6 +1323,8 @@ function initializeUi(): void {
       ipcRenderer.sendSync('navigation-shortcuts:set', { key: shortcutProfile, config })),
     open: openNavigationApp
   })
+  const disposeFactoryPanels=mountFactoryPanelApps(document)
+  chatPublication = mountChatAppPublication(document, id=>navigationShortcuts?.openSidebar(id))
   const openAppWelcomeFromHome = (event: Event) => {
     const app = (event as CustomEvent<unknown>).detail
     if (app === 'note' || app === 'research' || app === 'spreadsheet' || app === 'presentation')
@@ -1318,7 +1332,7 @@ function initializeUi(): void {
   }
   document.addEventListener('sherlock:workspace-app-welcome', openAppWelcomeFromHome)
   window.addEventListener('unload', () => {
-    disposeHistoryIndexProgress(); navigationShortcuts?.dispose(); disposeHomeAppShortcuts(); disposeSessionWorkspaceViews(); disposeWorkspaceViewCustomization(); disposeWorkspaceContent(); imageFactory.dispose()
+    disposeHistoryIndexProgress(); disposeFactoryPanels(); chatPublication?.dispose(); navigationShortcuts?.dispose(); disposeHomeAppShortcuts(); disposeSessionWorkspaceViews(); disposeWorkspaceViewCustomization(); disposeWorkspaceContent(); imageFactory.dispose()
     document.removeEventListener(sessionWorkspaceViewEvent, onSessionWorkspaceView)
     document.removeEventListener('sherlock:workspace-app-welcome', openAppWelcomeFromHome)
     window.removeEventListener(imageFactoryOpenEvent, openImageFactory)
@@ -1380,6 +1394,9 @@ contextBridge.exposeInMainWorld(
   'dshDesktop',
   Object.freeze({
     retrySessionRead:(method:string, sessionId:string)=>ipcRenderer.invoke('conversation:retry-session-read',method,sessionId),
+    appFactoryPanelTabs:factoryPanelTabs,
+    appFactoryPanelIcon:factoryPanelIcon,
+    publishChatApp:(sessionId:string,source:import('../shared/chat-app-publication').ChatAppSource)=>chatPublication?.publish(sessionId,source),
     appFactoryPrepare:(sessionId:string,prompt:string,previewMarks?:FactoryPreviewMarkSubmission)=>{if(!appFactory)throw Error('「创建新应用」尚未就绪。');return appFactory.prepare(sessionId,prompt,previewMarks)},
     appFactoryPreviewMarkStorage:(projectId:string,value:FactoryPreviewMarkStorageRequest)=>{
       const owner=getFactoryProfile()
@@ -1415,7 +1432,13 @@ contextBridge.exposeInMainWorld(
         return ()=>ipcRenderer.removeListener('conversation:browser',listener)
       }
     }),
-    researchBoards: createResearchBoardsBridge(ipcRenderer),
+    researchBoards: Object.freeze({
+      ...createResearchBoardsBridge(ipcRenderer),
+      messagingSearch: {
+        search: (query, before) => messagingSearch?.search(query, before) ?? Promise.resolve({items: []}),
+        open: hit => messagingSearch?.open(hit) ?? Promise.reject(Error('暂时无法打开聊天。'))
+      } satisfies import('../shared/messaging').MessagingSearchBridge
+    }),
     submitSessionFeedback: createComposerFeedbackSubmitter(document, createResearchBoardsBridge(ipcRenderer)),
     homeGuideAssets: Object.freeze({ request: (input: unknown) => ipcRenderer.invoke('home-guide:assets', input) }),
     showComponentContextMenu: (input: unknown): Promise<string | null> => ipcRenderer.invoke('ui:component-context-menu',input),

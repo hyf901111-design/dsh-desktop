@@ -293,7 +293,7 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
   }
   function bind() {
     const next = sidebar.dataset.dshSidebarWide === 'false'
-      ? sidebar.querySelector<HTMLButtonElement>(app ? '[data-navigation-rail] > button[data-navigation-app="' + app + '"]:not([hidden])' : messaging ? 'button[data-messaging-entry]' : 'button[data-sidebar-home]')
+      ? sidebar.querySelector<HTMLButtonElement>(app ? '[data-navigation-rail] > button[data-navigation-app="' + app + '"]:not([hidden])' : messaging ? 'button[data-messaging-entry]:not([hidden])' : 'button[data-sidebar-home]')
       : null
     if (next) {
       const hint = english() ? 'Press Down Arrow to switch conversations' : '按向下方向键切换会话'
@@ -306,6 +306,7 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
     home.setAttribute('aria-expanded', 'false')
     home.setAttribute('aria-controls', panel.id)
     home.setAttribute('aria-keyshortcuts', 'ArrowDown')
+    if (app || messaging) home.addEventListener('pointerdown', close)
     home.addEventListener('pointerenter', enter)
     home.addEventListener('pointerleave', leave)
     home.addEventListener('click', close)
@@ -313,6 +314,7 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
   function detach() {
     removePanel()
     if (!home) return
+    home.removeEventListener('pointerdown', close)
     home.removeEventListener('pointerenter', enter)
     home.removeEventListener('pointerleave', leave)
     home.removeEventListener('click', close)

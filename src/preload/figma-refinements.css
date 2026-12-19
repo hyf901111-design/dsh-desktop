@@ -714,6 +714,10 @@ body .srb-session-search-results button:hover,body .srb-session-search-results b
 body .srb-session-search-results span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body .srb-session-search-results button[data-history-match]{align-items:stretch;flex-direction:column}
 body .srb-session-search-results button[data-history-match] small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-tertiary);font-size:12px}
+body .srb-session-search-results button[data-history-match]:has(time){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px}
+body .srb-session-search-results button[data-history-match] time{color:var(--dsw-alias-label-tertiary);font-size:11px}
+body .srb-session-search-results button[data-history-match] small{grid-column:1/-1}
+body .srb-session-search-results button[data-history-match] mark{color:var(--dsw-alias-label-primary);background:rgba(238,180,39,.28);border-radius:3px}
 body .srb-session-search-empty{margin:0;padding:12px;color:var(--dsw-alias-label-tertiary);font-size:13px}
 body .srb-session-search>.srb-status:empty{display:none}
 body .hHd-Xa_collapsed .hHd-Xa_logoRow{height:auto;overflow:visible;flex-direction:column-reverse;gap:4px}

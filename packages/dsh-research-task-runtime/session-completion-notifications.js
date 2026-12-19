@@ -1,3 +1,5 @@
+import {chatAppPublication} from './chat-app-publication.js'
+
 // Read only the last public answer in this turn, never reasoning or tool output.
 export function completionPreview(events, endSeq) {
   for (let index = (events?.length ?? 0) - 1; index >= 0; index--) {
@@ -41,11 +43,13 @@ export function registerSessionCompletionNotifications(ctx, { env = process.env,
     // and asynchronous transport failures outside the session event observer.
     void Promise.resolve().then(() => {
       if (disposed) return
+      let publication
+      try { publication=chatAppPublication(session,event.seq) } catch { /* A malformed history must not suppress completion. */ }
       return request(`${endpoint.origin}/session-completed`, {
         method: 'POST', redirect: 'error',
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
         headers: { authorization: `Bearer ${env.SHERLOCK_RESEARCH_CONTEXT_TOKEN}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ sessionId: session.id, seq: event.seq, title: typeof title === 'string' ? title.slice(0, 160) : '', preview })
+        body: JSON.stringify({ sessionId: session.id, seq: event.seq, title: typeof title === 'string' ? title.slice(0, 160) : '', preview, publication })
       })
     }).catch(() => {}).finally(() => pending.delete(controller))
   })

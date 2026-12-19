@@ -1,0 +1,61 @@
+dialog[data-chat-publication] {
+  --cp-bg:#fff; --cp-ink:#202124; --cp-faint:#76777c; --cp-fill:#f5f5f6; --cp-border:#e6e6e9; --cp-hover:#eaeaec;
+  box-sizing:border-box; width:min(1056px,94vw); max-width:none; max-height:94vh; padding:0; border:1px solid var(--cp-border);
+  color:var(--cp-ink); background:var(--cp-bg); border-radius:20px; margin:auto; overflow:auto;
+  box-shadow:0 22px 84px #0003; font:14px/1.5 var(--odyssey-font-ui,system-ui); -webkit-app-region:no-drag;
+}
+body[data-ds-dark-theme] dialog[data-chat-publication] {
+  --cp-bg:#242424; --cp-ink:#f6f6f6; --cp-faint:#aaa; --cp-fill:#303030; --cp-border:#424242; --cp-hover:#3c3c3c; color-scheme:dark;
+}
+dialog[data-chat-publication]::backdrop { background:rgba(0,0,0,.34) }
+dialog[data-chat-publication] [hidden] { display:none!important }
+dialog[data-chat-publication] :is(h2,h3,p) { margin:0 }
+dialog[data-chat-publication] > header { display:flex; align-items:center; justify-content:space-between; padding:18px 22px; border-bottom:1px solid var(--cp-border) }
+dialog[data-chat-publication] h2 { font-size:17px; font-weight:600 }
+dialog[data-chat-publication] :is(input,textarea,select,button) { box-sizing:border-box; color:inherit; font:inherit; border:0; border-radius:9px; background:var(--cp-fill); min-width:0 }
+dialog[data-chat-publication] :is(input,textarea,select) { padding:9px 11px; width:100%; resize:none; text-overflow:ellipsis }
+dialog[data-chat-publication] :is(input,textarea):read-only { color:var(--cp-faint) }
+dialog[data-chat-publication] button { cursor:pointer; display:inline-grid; place-items:center; height:34px; padding:0 15px; font-weight:500 }
+dialog[data-chat-publication] button:not(:disabled):hover { background-color:var(--cp-hover) }
+dialog[data-chat-publication] button:disabled { opacity:.5; cursor:default }
+dialog[data-chat-publication] button.cp-close { height:28px; width:28px; padding:0; background:transparent }
+dialog[data-chat-publication] .cp-main { display:grid; grid-template-columns:minmax(0,1fr) 348px; min-height:min(560px,79vh) }
+dialog[data-chat-publication] .cp-preview { display:flex; flex-direction:column; min-width:0; border-right:1px solid var(--cp-border); background:var(--cp-fill); padding:16px 20px 20px; gap:13px }
+dialog[data-chat-publication] .cp-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px }
+dialog[data-chat-publication] .cp-toolbar strong { flex:none }
+dialog[data-chat-publication] .cp-toolbar select { width:auto; max-width:80%; font-size:12px; background:var(--cp-bg); padding:6px 10px }
+dialog[data-chat-publication] .cp-toolbar select:disabled { appearance:none; color:var(--cp-faint); opacity:1; background:transparent }
+dialog[data-chat-publication] .cp-content { flex:1; min-height:280px; overflow:hidden; border:1px solid var(--cp-border); border-radius:12px; position:relative; background:var(--cp-bg) }
+dialog[data-chat-publication] :is(.cp-frame,.cp-loading) { position:absolute; inset:0 }
+dialog[data-chat-publication] .cp-loading { display:grid; place-items:center; padding:20px; color:var(--cp-faint); font-size:13px; background:var(--cp-bg); overflow-wrap:anywhere }
+dialog[data-chat-publication] form { display:flex; min-width:0; flex-direction:column; gap:16px; padding:24px }
+dialog[data-chat-publication] .cp-fields { display:flex; flex-direction:column; gap:18px }
+dialog[data-chat-publication] :is(label,.cp-icon-choice) { display:flex; flex-direction:column; gap:7px; min-width:0; font-size:13px }
+dialog[data-chat-publication] strong { font-weight:500; font-size:13px }
+dialog[data-chat-publication] .cp-identity { display:flex; gap:14px; align-items:end }
+dialog[data-chat-publication] .cp-identity label { flex:1 }
+dialog[data-chat-publication] :is(.cp-identity,[data-chat-success]) > i { display:grid; place-items:center; width:46px; height:46px; border-radius:13px; background:var(--cp-ink); color:var(--cp-bg) }
+dialog[data-chat-publication] .cp-icons { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:6px }
+dialog[data-chat-publication] .cp-icons button { padding:0; color:var(--cp-faint) }
+dialog[data-chat-publication] .cp-icons button[aria-pressed=true] { color:var(--cp-ink); box-shadow:inset 0 0 0 1.5px currentColor }
+dialog[data-chat-publication] :is(.cp-identity i,[data-chat-success] i,.cp-icons button)::before { content:''; width:22px; height:22px; background:currentColor; mask:var(--app-icon) center/contain no-repeat }
+dialog[data-chat-publication] .cp-icons button::before { width:17px; height:17px }
+dialog[data-chat-publication] :is(.cp-hint,.cp-error,[data-chat-success] p) { font-size:13px; line-height:1.65; color:var(--cp-faint); overflow-wrap:anywhere }
+dialog[data-chat-publication] .cp-error { color:#dc564a }
+dialog[data-chat-publication] footer { display:flex; align-items:center; justify-content:flex-end; gap:10px; margin-top:auto; padding-top:12px }
+dialog[data-chat-publication] footer :is([type=submit],.cp-primary) { background:var(--cp-ink); color:var(--cp-bg) }
+dialog[data-chat-publication] footer :is([type=submit],.cp-primary):not(:disabled):hover { background:var(--cp-ink); opacity:.86 }
+dialog[data-chat-publication][data-done] { width:min(420px,90vw) }
+dialog[data-chat-publication] [data-chat-success] { display:grid; justify-items:center; text-align:center; gap:12px; padding:26px }
+dialog[data-chat-publication] h3 { font-size:18px; overflow-wrap:anywhere; max-width:100% }
+@media(max-width:760px) {
+  dialog[data-chat-publication] .cp-main { display:flex; flex-direction:column }
+  dialog[data-chat-publication] .cp-preview { border:0 }
+}
+dialog[data-chat-publication] label.cp-panel { flex-direction:row; align-items:center; cursor:pointer; gap:8px }
+dialog[data-chat-publication] .cp-panel input { width:16px; height:16px; padding:0; margin:0; accent-color:var(--cp-ink); cursor:pointer }
+dialog[data-chat-publication] [data-chat-management] { display:grid; gap:14px; padding:22px }
+dialog[data-chat-publication] [data-chat-management] p { line-height:1.65 }
+dialog[data-chat-publication] [data-chat-management] footer { justify-content:flex-end; padding-top:4px }
+dialog[data-chat-publication] footer button.cp-danger:not(:disabled) { background:#cb3131; color:white }
+dialog[data-chat-publication] footer button.cp-danger:not(:disabled):hover { background:#b52323 }

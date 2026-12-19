@@ -5,7 +5,8 @@ it('registers bounded semantic handlers with schemas instead of accepting arbitr
  const registry=module.createClientCapabilityRegistry({exportNote:async()=>({status:'succeeded',path:'/tmp/report.pdf'}),styleComponents:async()=>({status:'succeeded'}),inspectCanvas:async()=>({status:'succeeded'}),resetZoom:async()=>({status:'succeeded'})})
  const catalog = registry.catalog(context)
  expect(catalog.map(entry => entry.id)).toEqual([
-  'scheduled.list', 'scheduled.save', 'scheduled.set_enabled', 'integrations.list', 'integrations.set_enabled',
+  'scheduled.list', 'scheduled.save', 'scheduled.set_enabled', 'scheduled.workspace', 'scheduled.action', 'integrations.list', 'integrations.set_enabled',
+  'integrations.inspect', 'integrations.workspace', 'integrations.market', 'integrations.save_connection', 'integrations.save_plugin', 'integrations.save_skill', 'integrations.manage',
   'messaging.messages.list', 'messaging.messages.read', 'messaging.draft.inspect', 'messaging.draft.write',
   'knowledge.shared.search', 'knowledge.shared.read', 'history.search', 'knowledge.local.search', 'knowledge.inspect', 'knowledge.filter',
   'knowledge.filter.undo', 'knowledge.file.read', 'knowledge.markdown.inspect',

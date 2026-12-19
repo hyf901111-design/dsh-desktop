@@ -80,7 +80,7 @@ body:not([data-navigation-editing]) [data-dsh-sidebar-wide=false] [data-navigati
   outline-offset: -1px;
   cursor: default;
 }
-[data-navigation-rail] > button:not([data-empty])::before, [data-navigation-ghost]::before {
+[data-navigation-rail] > button:not([data-empty],[data-messaging-entry])::before, [data-navigation-ghost]::before {
   display: block;
   content: "";
   width: 28px;
@@ -159,7 +159,30 @@ body[data-navigation-editing] [data-navigation-rail] > [data-navigation-slot]:no
 body[data-navigation-editing]:not([data-navigation-picking]) [data-navigation-rail] > [data-navigation-slot]:not([data-empty]) {
   cursor: grab;
 }
-body[data-navigation-editing] [data-navigation-slot][data-navigation-drag-source]::before { opacity: .35 }
+[data-dsh-sidebar-wide=false] [data-navigation-rail] { flex: none }
+[data-navigation-rail] > button:not([data-empty]), [data-sidebar-more] [data-st-menu-pinned] {
+  position: relative;
+  -webkit-app-region: no-drag;
+  user-select: none;
+  touch-action: none;
+}
+body [data-navigation-drag-source] { opacity: .38 }
+body:has([data-navigation-ghost]) { cursor: grabbing; user-select: none }
+[data-navigation-insert]::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: 6px auto 6px 0;
+  width: 2px;
+  background: currentColor;
+  border-radius: 2px;
+}
+[data-navigation-insert=after]::after { left: auto; right: 0 }
+:is([data-dsh-sidebar-wide=false], [data-sidebar-more]) [data-navigation-insert]::after { inset: 0 6px auto; height: 2px; width: auto }
+:is([data-dsh-sidebar-wide=false], [data-sidebar-more]) [data-navigation-insert=after]::after { top: auto; bottom: 0 }
+.st-menu-pin-row > [data-st-menu-pin][aria-pressed=true] svg { fill: currentColor }
+.st-more[data-navigation-unread] { position: relative }
+.st-more[data-navigation-unread]::after { content: ''; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; background: #ec4747; border-radius: 50% }
 body[data-navigation-editing] [data-navigation-slot][data-drop-target] {
   background: var(--navigation-slot-target) !important;
   outline-color: currentColor;
@@ -416,8 +439,7 @@ body[data-ds-dark-theme] .ework-session-switcher {
 .ework-session-switcher .ework-switcher-more { color: inherit; opacity: .8 }
 body:has(.ework-session-switcher:popover-open) [data-navigation-tooltip] { display: none }
 
-/* Messaging has a permanent position outside the configurable shortcut rail. */
-body [data-dsh-sidebar-root] .hHd-Xa_newSessionGroup > button[data-messaging-entry] {
+body [data-dsh-sidebar-root] [data-navigation-rail] > button[data-messaging-entry] {
   position: relative;
   display: grid;
   place-items: center;
@@ -434,7 +456,7 @@ body [data-dsh-sidebar-root] .hHd-Xa_newSessionGroup > button[data-messaging-ent
   transition: background-color var(--odyssey-motion-hover-duration,120ms) ease, color var(--odyssey-motion-hover-duration,120ms) ease;
   -webkit-app-region: no-drag;
 }
-body [data-dsh-sidebar-root] .hHd-Xa_newSessionGroup > button[data-messaging-entry]:is(:hover,:focus-visible,:active,[aria-pressed=true]) {
+body [data-dsh-sidebar-root] [data-navigation-rail] > button[data-messaging-entry]:is(:hover,:focus-visible,:active,[aria-pressed=true]) {
   background-color: var(--dsw-alias-interactive-bg-hover,color-mix(in srgb,currentColor 13%,transparent));
   color: var(--dsw-alias-label-primary,#292b2e);
 }

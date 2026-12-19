@@ -2047,6 +2047,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
       return appSessions.rows(rows, app, id => sessions.byId[id]?.projectionValues?.sessionListMetadata, activeId)
     },
     searchSessions(query: string) { return sidebarSearchResults(visibleBoardState(), deps.sessions.list.getSnapshot().byId, deps.workspaces.list.getSnapshot().archivedSessionIds ?? [], query) },
+    messagingSearch: bridge.messagingSearch,
     async searchHistory(query: string) {
       const result = await bridge.searchHistory?.(query)
       const rows = new Map(api.searchSessions('').filter(row => row.sessionId).map(row => [row.sessionId, row]))
@@ -2795,7 +2796,7 @@ export function SidebarSessionSearch({ page, buttonClass }: { page: ResearchBoar
     return () => { home(); others() }
   }, [page, open])
   return h(React.Fragment, null, h('button', { ref: search, type: 'button', className: buttonClass, 'data-sidebar-session-search': '', 'aria-label': label, title: label, onClick: () => showSidebarSessionSearch(document, {
-    results: page.searchSessions, searchHistory: page.searchHistory, subscribe: page.subscribeSearch, open
+    results: page.searchSessions, searchHistory: page.searchHistory, messaging: page.messagingSearch, subscribe: page.subscribeSearch, open
   }) }, h(IconSearchOutline16)), slots.map(slot => {
     const dot = h('span', { role: 'img', 'aria-label': document.documentElement.dataset.odysseyLocale === 'en' ? 'Running' : '任务运行中' }, h(StateDot, { state: 'ongoing' }))
     return createPortal(slot.boardSessionId ? h(BoardActivity, { page, sessionId: slot.boardSessionId }, dot) : dot, slot.host, slot.key)

@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { link, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
@@ -15,9 +15,11 @@ async function fixture() {
   return { root, source, service }
 }
 it('keeps the source and structured diagnostic across the trusted UI boundary and explains manual import failures', async () => {
-  const { source, service } = await fixture()
-  await writeFile(join(source, 'template.pptx'), Buffer.alloc(2097153))
-  expect(await service.request({ type: 'legacy-preview' })).toMatchObject({ type: 'legacy-preview', eligibleCount: 0, items: [{ sourcePath: source, kind: 'personal', status: 'failed', diagnostic: { code: 'FILE_TOO_LARGE', resourcePath: 'template.pptx', limit: 2097152, actual: 2097153 } }] })
+  const { root, source, service } = await fixture()
+  // Large files are supported. A hard-linked asset is still unsafe to import.
+  await writeFile(join(root, 'shared.pptx'), 'shared')
+  await link(join(root, 'shared.pptx'), join(source, 'template.pptx'))
+  expect(await service.request({ type: 'legacy-preview' })).toMatchObject({ type: 'legacy-preview', eligibleCount: 0, items: [{ sourcePath: source, kind: 'personal', status: 'failed', diagnostic: { code: 'UNSAFE_PATH', resourcePath: 'template.pptx' } }] })
   await expect(service.request({ type: 'preview-skill', path: join(source, 'SKILL.md') })).rejects.toMatchObject({ code: 'INVALID_CONFIG', message: expect.stringContaining('template.pptx') })
   await expect(service.request({ type: 'preview-skill', path: source })).rejects.toThrow('不要删除')
   expect(await readFile(join(source, 'SKILL.md'), 'utf8')).toContain('Original skill.')

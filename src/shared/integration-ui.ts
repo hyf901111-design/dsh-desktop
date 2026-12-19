@@ -25,6 +25,9 @@ export type IntegrationRow = {
     canRollback?: boolean;
     marketEntryId?: string;
     configurable?: boolean;
+    editableContent?: boolean;
+    localPackageId?: string;
+    ownerPluginId?: string;
     removable?: boolean;
     toggleable?: boolean;
     toggleDisabledReason?: string;
@@ -186,6 +189,15 @@ export type IntegrationCommand = SkillDetailCommand | {
     type: 'preview-skill';
     path?: string;
 } | {
+    type: 'save-skill';
+    id?: string;
+    content: string;
+    meta: Mutation;
+} | {
+    type: 'plugin-manifest';
+    id: string;
+    revision: number;
+} | {
     type: 'import-skill';
     previewId: string;
     mode: 'copy' | 'replace';
@@ -231,6 +243,9 @@ export type LegacySkillPreviewItem = {
     diagnostic?: SkillImportDiagnostic;
 };
 export type IntegrationReply = SkillDetail | {
+    type: 'plugin-manifest';
+    manifest: string;
+} | {
     type: 'legacy-preview';
     items: LegacySkillPreviewItem[];
     eligibleCount: number;

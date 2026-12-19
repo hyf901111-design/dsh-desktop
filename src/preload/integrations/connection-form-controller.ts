@@ -5,6 +5,7 @@ import { connectionForm, manualToolForm, parseDraftTools, type ManualToolDraft }
 export class ConnectionFormController {
     private step: 'basic' | 'tools' = 'basic';
     private manual?: ManualToolDraft;
+    get editingManualTool() { return !!this.manual; }
     reset() { this.step = 'basic'; this.manual = undefined; }
     showTools() { this.step = 'tools'; this.manual = undefined; }
     title(draft: ConnectionDraft): string {

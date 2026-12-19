@@ -87,6 +87,22 @@ function personalTurn(turn: Parameters<AthenaService['run']>[0]) {
 }
 
 describe('desktop messaging', () => {
+  it('scopes chat search and contact opens to the account that requested the results', async () => {
+    const identity = account(), root = makeRoot(), accountId = identity.accountId
+    const initial = new MessagingStore(root, accountId)
+    initial.saveDirectory(directory(accountId))
+    initial.close()
+    const service = setup(root, identity, async () => { throw Error('offline') })
+    const request = {action:'search-chat',accountId,query:'同事乙',contacts:true}
+    await expect(service.request(request)).resolves.toMatchObject({items:[{id:'contact-b',kind:'contact'}]})
+    await expect(service.request({...request,before:{createdAt:-1,id:'a'}})).rejects.toThrow('分页')
+    await expect(service.request({...request,query:null})).rejects.toThrow('搜索')
+    identity.switchTo('account-b')
+    await expect(service.request(request)).rejects.toThrow('账号')
+    await expect(service.request({ action:'create-direct',accountId,userId:'contact-b' })).rejects.toThrow('账号')
+    await expect(service.request({...request,accountId:'account-b'})).resolves.toMatchObject({items:[]})
+  })
+
   it('lists an incoming contact assistant chat and sends the owner reply as a human', async () => {
     const owner = account()
     const bot = { id: 'assistant-' + randomUUID(), name: 'Paris', character: 'paris',

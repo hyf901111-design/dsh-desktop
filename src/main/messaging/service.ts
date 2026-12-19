@@ -2293,11 +2293,22 @@ export class MessagingService {
           rooms: directory.rooms.filter(room => room.name.toLowerCase().includes(query))
         }
       }
+      case 'search-chat': {
+        if (request.accountId !== session.accountId) throw Error('登录账号已切换。')
+        const { query, before, contacts } = request
+        if (typeof query !== 'string' || query.length > 400 || query.includes('\0') || typeof contacts !== 'boolean')
+          throw Error('搜索内容无效。')
+        if (before !== undefined && (!before || !Number.isSafeInteger(before.createdAt) || before.createdAt < 0 || !validIdentifier(before.id)))
+          throw Error('消息分页位置无效。')
+        return store.searchChat(query, contacts, before)
+      }
       case 'create-direct': {
+        if (request.accountId !== undefined && request.accountId !== session.accountId) throw Error('登录账号已切换。')
         const userId = requireId(request.userId)
         const directory = store.directory()
         const self = userId === session.accountId
-        const person = self ? directory?.self ?? { id: userId, name: '我' } : messagingDirectContacts(directory).find(contact => contact.id === userId)
+        const person = self ? directory?.self ?? { id: userId, name: '我' }
+          : messagingDirectContacts(directory).find(contact => contact.id === userId) ?? directory?.personalContacts?.find(contact => contact.id === userId)
         if (!person || (!self && !directory?.organization)) throw Error('请先在通讯录中找到或添加联系人。')
         const id = messagingConversationId('direct', userId)
         const conversation = store.openConversation({ id, kind: 'direct', title: person.name, memberIds: self ? [userId] : [session.accountId, userId] }, Date.now())

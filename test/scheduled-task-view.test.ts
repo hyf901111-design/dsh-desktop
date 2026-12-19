@@ -666,12 +666,13 @@ it('offers pin actions in both sidebar modes and removes visible apps from More'
   more.click()
   const full = [...doc.querySelectorAll<HTMLButtonElement>('[data-st-menu-pin]')]
   expect(full.length).toBeGreaterThan(0)
-  expect(full.every(button => button.disabled)).toBe(true)
+  expect(full.every(button => !button.disabled)).toBe(true)
   full[0]!.click()
-  expect(pinApp).toHaveBeenCalledTimes(1)
-  expect(doc.querySelector('.st-menu')).not.toBeNull()
+  expect(pinApp).toHaveBeenCalledTimes(2)
+  expect(pinned).toHaveLength(7)
+  expect(doc.querySelector('.st-menu')).toBeNull()
 
-  more.click()
+  pinned.pop()
   pinned.pop()
   more.click()
   expect(doc.querySelector<HTMLButtonElement>('[data-st-menu-pin=scheduled]')?.disabled).toBe(false)
@@ -754,4 +755,40 @@ it.each(['menu-first','rail-first'])('keeps More last and uses Home for new conv
     expect(doc.querySelectorAll('.st-more-zone')).toHaveLength(1)
     expect(doc.querySelector('[data-sidebar-creation]')).toBeNull()
   } finally { nav.dispose(); await w.happyDOM.close() }
+})
+
+it('reads and fills the actual scheduled workspace without persisting or overwriting manual edits',async()=>{
+ const w=new Window();windows.push(w)
+ vi.stubGlobal('MutationObserver',w.MutationObserver);vi.stubGlobal('CustomEvent',w.CustomEvent)
+ const doc=w.document as unknown as Document
+ doc.body.innerHTML='<main class="pI_x6G_centerCol"></main><div data-scheduled-panel-slot></div>'
+ const task:import('../src/shared/scheduled-tasks').ScheduledTask={id:'a',title:'周报',prompt:'整理资料',workspaceId:'w',
+  schedule:{frequency:'weekly',time:'09:00',timezone:'Asia/Shanghai',date:'',weekday:1},
+  notification:'always',state:'enabled',nextRun:Date.now()+300000,createdAt:Date.now(),runs:[]}
+ const save=vi.fn(),view=new ScheduledTaskView(doc,{list:async()=>[structuredClone(task)],workspaces:async()=>[{workspaceId:'w',path:'/private'}],save,action:vi.fn()})
+ view.mount()
+ try{
+  await view.open()
+  const list=view.workspace({action:'filter',query:'周报',state:'enabled'})
+  expect(list.query).toBe('周报')
+  expect(doc.querySelector<HTMLInputElement>('.st-search input')!.value).toBe('周报')
+  const selected=view.workspace({action:'select',id:task.id})
+  expect(selected.draft).toMatchObject({title:'周报',prompt:'整理资料'})
+  expect(JSON.stringify(selected)).not.toContain('/private')
+  task.prompt='已在右侧保存'
+  await view.refresh()
+  const prompt=()=>doc.querySelector<HTMLTextAreaElement>('.st-prompt')!
+  expect(prompt().value).toBe(task.prompt)
+  const read=view.workspace({action:'inspect'})
+  const changed=view.workspace({action:'fill',revision:read.revision,prompt:'准备简报',time:'10:00'})
+  expect(prompt().value).toBe('准备简报')
+  expect(changed.draft?.schedule.time).toBe('10:00')
+  expect(save).not.toHaveBeenCalled()
+  prompt().value='手动输入';prompt().dispatchEvent(new w.Event('input') as unknown as Event)
+  expect(()=>view.workspace({action:'fill',revision:changed.revision,prompt:'不能覆盖'})).toThrow(/变化/)
+  await view.refresh()
+  expect(prompt().value).toBe('手动输入')
+  expect(view.workspace({action:'inspect'}).dirty).toBe(true)
+ }finally{view.close()}
+ expect(()=>view.workspace({action:'inspect'})).toThrow()
 })

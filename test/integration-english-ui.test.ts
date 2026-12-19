@@ -1,3 +1,4 @@
+import {parse} from 'yaml'
 import {Window} from 'happy-dom'
 import {expect,it} from 'vitest'
 import {IntegrationView} from '../src/preload/integrations/view'
@@ -23,13 +24,13 @@ it('translates integration pages, menus and forms while preserving names and dra
   doc.querySelector<HTMLButtonElement>('[data-action=add]')!.click()
   await expect.poll(()=>doc.querySelector('[data-add=api]')?.textContent).toBe('Custom API')
   doc.querySelector<HTMLButtonElement>('[data-add=api]')!.click()
-  await expect.poll(()=>doc.querySelector('h1')?.textContent).toBe('Add custom API')
+  await expect.poll(()=>doc.querySelector('.ig-heading h1')?.textContent).toBe('Add custom API')
   const input=doc.querySelector<HTMLInputElement>('[name=name]')!;input.value='插件';input.dispatchEvent(new w.Event('input',{bubbles:true}) as unknown as Event)
   doc.documentElement.dataset.odysseyLocale='zh'
-  await expect.poll(()=>doc.querySelector('h1')?.textContent).toBe('添加自定义 API')
+  await expect.poll(()=>doc.querySelector('.ig-heading h1')?.textContent).toBe('添加自定义 API')
   expect(doc.querySelector('[name=name]')).toBe(input);expect(input.value).toBe('插件')
   doc.documentElement.dataset.odysseyLocale='en'
-  await expect.poll(()=>doc.querySelector('h1')?.textContent).toBe('Add custom API')
+  await expect.poll(()=>doc.querySelector('.ig-heading h1')?.textContent).toBe('Add custom API')
   expect(input.value).toBe('插件')
  }finally{stop();view.dispose();await w.happyDOM.close()}
 })
@@ -61,7 +62,7 @@ it('localizes bundled service and skill metadata, including composite source lab
  for(const slug of ['efund-ppt-maker','ework-workbench-components','ework-free-data-sources','ework-finance-analysis']){
   const meta=JSON.parse(await readFile(`skills/${slug}/_meta.json`,'utf8'))
   const raw=await readFile(`skills/${slug}/SKILL.md`,'utf8')
-  rows.push({id:'builtin:skill:'+slug,kind:'skill',tab:'skills',name:meta.cnName,description:raw.match(/^description: (.*)$/m)![1],enabled:true,status:'已启用',source:'EWork 内置 · v1',revision:1})
+  rows.push({id:'builtin:skill:'+slug,kind:'skill',tab:'skills',name:meta.cnName,description:parse(raw.split('---')[1]!).description,enabled:true,status:'已启用',source:'EWork 内置 · v1',revision:1})
  }
  rows.push({id:'builtin:datayes',kind:'connection',tab:'mcp',name:'通联 DataYes MCP（内置）',description:'官网 MCP 积分服务：股票、基金、指数、财务与估值等结构化数据',enabled:true,status:'请先登录 EWork',source:'EWork 内置',toolCount:4,revision:1})
  const view=new IntegrationView(doc,{request:async()=>({type:'snapshot',snapshot:{revision:1,rows}})}),stop=mountUiLocalization(doc)

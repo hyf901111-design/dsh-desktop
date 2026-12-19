@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { Window } from 'happy-dom'
 import { registerNavigationShortcutPreferences } from '../src/main/navigation-shortcut-preferences'
 import type { TrustedWindowEvent } from '../src/main/ipc-trust'
@@ -40,8 +40,9 @@ it('atomically stores release metadata and shelf status with both pins, across f
   const published={id,name:'我的清单',description:'工作计划',icon,releaseId:'12345678-1234-4567-89ab-123456789abc'}
   const edited = { ...published, name: '我的排班表', description: '团队排班', icon: icon.replace('M1', 'M2') }
   const catalogDir=join(directory,'app-factory-catalog'), shortcutsDir=join(directory,'navigation-shortcuts')
-  const pins=normalizeNavigationShortcuts({side:[other,id,'note'],top:[id,'note',other]})
-  const cleanPins=normalizeNavigationShortcuts({side:[other,'note'],top:['note',other]})
+  const morePins = ['note','spreadsheet','browser','research','plugin','scheduled','knowledge']
+  const pins=normalizeNavigationShortcuts({side:[other,id,...morePins],messagingIndex:3,top:[id,'note',other]})
+  const cleanPins=normalizeNavigationShortcuts({side:[other,...morePins],messagingIndex:2,top:['note',other]})
   // Both the earliest separate files and the v2 combined file stored only listed apps.
   for(const dir of [catalogDir,shortcutsDir])mkdirSync(dir)
   const oldApps = [published, { ...published, id: other, name: '保留应用' }]
@@ -70,6 +71,8 @@ it('atomically stores release metadata and shelf status with both pins, across f
   const hasSide=()=>!!doc.querySelector(`[data-navigation-app="${id}"]`)
   const hasTop=()=>sessionWorkspaceViews(doc).some(([view])=>view===id)
   try {
+    // The launcher lays out its pages on the first animation frame.
+    await vi.waitFor(() => expect(hasHome()).toBe(true))
     expect([hasHome(),hasSide(),hasTop()]).toEqual([true,true,true])
     const original = getFactoryAppListing(id)
     expect(original).toEqual({ ...published, listed: true })
@@ -137,10 +140,14 @@ it('atomically stores release metadata and shelf status with both pins, across f
     expect(getFactoryApp(id)).toMatchObject(hidden)
     expect(listFactoryApps().filter(app=>app.id===id)).toHaveLength(1)
     expect(config()).toEqual(cleanPins)
+    saveFactoryAppListing({...hidden,rightPanel:true},true,getFactoryAppListing(id),alpha)
+    setFactoryProfile(null,owner)
+    setFactoryProfile(alpha,owner)
+    expect(getFactoryApp(id)?.rightPanel).toBe(true)
     const priorRelease = getFactoryAppListing(id)
     const newer = { ...published, name: '发布第二版', releaseId: '22222222-1234-4567-89ab-123456789abc' }
     publishFactoryRelease(newer, true, priorRelease, alpha)
-    expect(getFactoryAppListing(id)).toEqual({ ...hidden, releaseId:newer.releaseId, listed:true })
+    expect(getFactoryAppListing(id)).toEqual({ ...hidden, releaseId:newer.releaseId, listed:true, rightPanel:true })
     expect(() => saveFactoryAppListing(hidden, false, priorRelease, alpha)).toThrow('已更新')
     expect(getFactoryApp(id)?.releaseId).toBe(newer.releaseId)
     const latest = getFactoryAppListing(id)

@@ -220,7 +220,7 @@ function MessageProfile({ name, self, image, athena, character, personId, organi
   </div>
 }
 
-export function Messages({ messages, accountId, conversationId, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
+export function Messages({ messages, accountId, conversationId, searchTarget, onSearchHandled, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
   athenaPending = false, groupAssistantTyping, groupAssistantProgress, groupAssistantProgressById, assistant = DEFAULT_ATHENA_PROFILE, joinNotice, joinNotices, selectedMenu, selectedMessages, toggleMessage, load, preview, save, menu, perform, earlier, locateReply,
   loading = false, readingPosition, onReadingPosition, thumbnailSizes, reactionApi, report, previewGroupResult, openGroupPrivateChat, videoSource,
   contactChat, openContactAssistant }: {
@@ -237,6 +237,8 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   save?: (file: MessagingAttachment) => void;
   perform: (message: MessagingMessage, action: MessageAction) => void; earlier: () => void
   locateReply: (id: string) => Promise<boolean>
+  searchTarget?: { id: string }
+  onSearchHandled?(): void
   loading?: boolean; readingPosition?: MessageReadingPosition; onReadingPosition?: (position: MessageReadingPosition | undefined) => void;
   thumbnailSizes?: ThumbnailSizes; reactionApi?: MessageReactionApi; report?: (error: string) => void
   previewGroupResult?: (message: MessagingMessage) => void
@@ -465,6 +467,12 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     const timeout = window.setTimeout(() => setReplyHighlight(undefined), 1600)
     return () => window.clearTimeout(timeout)
   }, [replyHighlight])
+
+  useEffect(() => {
+    if (!active || !searchTarget || selecting || loading || loadingEarlier || !messages.length) return
+    onSearchHandled?.()
+    void jumpToReply(searchTarget.id)
+  }, [searchTarget, active, selecting, loading, loadingEarlier, messages])
 
   async function jumpToReply(id: string) {
     const request = ++replyRequest.current
