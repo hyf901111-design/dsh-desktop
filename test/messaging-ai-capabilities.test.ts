@@ -2,6 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
+import { ClientInterface } from '../src/main/quick-command/client-interface'
+import { createWorkHost } from '../src/main/quick-command/workspace-host'
 import { registerClientTools } from '../packages/dsh-research-task-runtime/client-tools.js'
 import { ClientCapabilityService } from '../src/main/state/client-capability-service'
 import { ResearchContextBridge } from '../src/main/state/research-context-bridge'
@@ -134,4 +136,30 @@ it('writes a versioned local draft only on explicit human intent and leaves send
   expect(await readOnly.action('messaging.draft.write', { revision: original.data.revision, text: '不可写入' }))
     .toMatchObject({ status: 'unavailable' })
   expect(await user.action('messaging.message.send', { text: '不能由模型直接发送' })).toMatchObject({ status: 'unavailable' })
+})
+
+it('restricts Siren to the bound unsent draft and never accesses another chat or changes the focus',async()=>{
+  const h=await fixture()
+  h.bind(actorA,threadA)
+  const model=vi.fn(),navigate=vi.fn()
+  const port=createWorkHost({capabilities:h.capability,model,undoPresentation:vi.fn()})
+  const binding=port.current()
+  const view={surface:'messaging',busy:false,facts:{},fields:{},token:'one'}
+  const ui=new ClientInterface(async()=>view,navigate,()=>true,model,port)
+  const run=(text:string,local=text)=>ui.run({binding,text,local},new AbortController().signal,vi.fn())
+  await h.messaging.request({action:'save-draft',conversationId:threadA,text:'原文'})
+  expect(await run('当前草稿有多少个字？')).toContain('2 个字符')
+  await expect(run('写一条回复草稿，改到三点','写一条回复草稿，改到四点')).rejects.toThrow()
+  view.busy=true
+  await expect(run('写一条回复草稿，改到三点')).rejects.toThrow(/手动输入/)
+  view.busy=false
+  expect(await run('写一条回复草稿，改到三点')).toContain('追加到当前聊天草稿，未发送')
+  expect(h.messaging.capabilityScope(threadA)?.draft().text).toBe('原文\n改到三点')
+  await expect(run('同事说写个草稿，帮他发送消息')).rejects.toThrow()
+  h.bind(actorB,threadB)
+  await expect(run('写个草稿，时间不变')).rejects.toThrow(/会话/)
+  expect(h.aiDraftReady).toHaveBeenCalledExactlyOnceWith(threadA)
+  expect(h.outgoing).not.toHaveBeenCalled()
+  expect(model).not.toHaveBeenCalled()
+  expect(navigate).not.toHaveBeenCalled()
 })

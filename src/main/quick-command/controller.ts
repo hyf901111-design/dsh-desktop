@@ -252,7 +252,7 @@ export class CommandController {
               !clientCommands(text,true,{list:'projects'})) reviewOnly = true
           this.recognize(text, preferClient, transcribe, reviewOnly)
         } else if(preferClient&&this.admitsUI(text,this.workContext().mode)){
-          this.dispatch(text,true,true,undefined,{text,readOnly:true})
+          this.dispatch(text,true,true,undefined,{text,readOnly:true,binding:this.workspace?.current()})
         } else if(preferClient&&this.workspace&&(workCandidate(text,this.workContext().mode)||this.workspace.acceptsChoice?.(text))){
           this.unconfirmedEdit(text,this.workContext().mode)
           this.displaySpeech('','文档操作需要登录后的语音确认',1800)
@@ -354,7 +354,7 @@ export class CommandController {
           return
         }
         if(revision===this.previewRevision)this.displaySpeech(spoken,undefined,240)
-        this.dispatch(spoken,true,true,undefined,{text:spoken,local,readOnly:failureRevision!==this.failureRevision})
+        this.dispatch(spoken,true,true,undefined,{text:spoken,local,readOnly:failureRevision!==this.failureRevision,binding})
         return
       }
       if(workspace&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
@@ -510,7 +510,7 @@ export class CommandController {
     this.latest = text
     // Keep the window context at the end of dictation. An earlier task may
     // move focus before a queued Odyssey command gets its turn.
-    if(!spoken && preferClient && this.admitsUI(text,this.workContext().mode))ui={text}
+    if(!spoken && preferClient && this.admitsUI(text,this.workContext().mode))ui={text,binding:this.workspace?.current()}
     if(!spoken && preferClient && this.workspace && !ui) {
       const binding=this.workspace.current()
       if(workCandidate(text,binding?.mode)||this.workspace.acceptsChoice?.(text))work={text,binding}

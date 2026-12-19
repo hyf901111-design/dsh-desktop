@@ -1,3 +1,4 @@
+import { nativeCandidate } from './interface-native'
 import { protectedInterfaceRead, interfaceLabels } from './interface-speech'
 import { clientCommands, type ClientControl } from '../../shared/command-navigation'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
@@ -16,7 +17,7 @@ const related = /(?:搜|查找|筛|过滤|只看|只显示|只留|仅显示|只�
 const doc = /标题|正文|单元格|公式|图表|备注|第[一二两三四五六七八九十0-9]+[行列页]|封面|排版成|这页的字|幻灯片|文稿里|文档里|(?:笔记|演示|表格).{0,8}(?:加|换|改|删|写|建|做|查|画|插|筛选)/u
 const read = /想问|还是|[?？]|几[个条项种页]|多[少大]|哪些|哪[个一几种里儿页边]|什么|啥|怎么|是不是|是否|没有|吗|呢|没[呀啊]?$|看(?:一下|下|看)|查(?:一下|下|查)|核对|读[一给下]|告诉|说说|数数|数一下|念|列出|能看到|汇报|检查|想知道|问一下|确认一下/u
 const direct = /请|帮我|麻烦|替我|给我|我想|把|将|让我|先|再|开|调|换|切|看|收|合|展|搜|找|查|筛|选|恢复|重置|显示|留|去掉|清|点|列|进|回到|转到|藏|隐藏|关|取消|过滤|报一下/u
-const risky = /密码|验证码|私钥|密钥|token|password|api[ _-]?key|支付|转账|购买|删[掉除]?|卸载|(?<!已)安装(?!的|了几)|发送|发给|发群|授权|提交|发布|上传|同步到|复制|写入|粘贴|改名|重命名|新建|创建|把.{0,14}发到|启动任务|运行任务|执行任务|恢复运行|全部启用|一键|点击确认|关闭账号/iu
+const risky = /密码|验证码|私钥|密钥|token|password|api[ _-]?key|支付|转账|购买|删[掉除]?|卸载|(?<!已)安装(?!的|了几)|发送|发给|发群|授权|提交|发布|上传(?!的|过的|来源|文件)|同步到|复制|写入|粘贴|改名|重命名|新建|创建|把.{0,14}发到|启动任务|运行任务|执行任务|恢复运行|全部启用|一键|点击确认|关闭账号/iu
 const withheld = /如果|假如|假设|要是|比如|举例|为什么|怎么做|怎么办|应该怎么|怎么才能|教我|算了|算啦|撤[销回]|不想|不要|先不|(?<![分特识区级差])别(?!的)|不是|没让|不许|不用|不需要|不必|缓一缓|等会|先等等|暂时不|打住|口误|听说|有人|同事|[他她你我]说|说让我|让你帮|等我|再说|先放|没同意|没答应|取消刚才|取消上|的时候|[你您]们/u
 const compact=(text:string)=>text.normalize('NFKC').replace(/\s+/gu,'').trim()
 
@@ -24,11 +25,13 @@ const compact=(text:string)=>text.normalize('NFKC').replace(/\s+/gu,'').trim()
 // substring match nor the model can grant write permission.
 export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   const text=compact(raw)
-  if(!text||text.length>240||other.test(text)||doc.test(text))return false
+  if(!text||text.length>240||other.test(text))return false
+  if(nativeCandidate(text,mode))return true
+  if(doc.test(text))return false
   const simple=clientCommands(text,true,{list:'projects'})
   if(simple)return allowSimple&&simple.length===1&&typeof simple[0]!.target!=='string'&&['panel','tab','order'].includes(simple[0]!.target.kind)
   const strong=anatomy.test(text)||lists.test(text)||scope.test(text)
-  if(!strong && (mode || !related.test(text)))return false
+  if(!strong && (mode && !['integrations','scheduled','knowledge'].includes(mode) || !related.test(text)))return false
   return read.test(text)||direct.test(text)
 }
 

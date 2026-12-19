@@ -2,7 +2,8 @@ import { interfaceFacts, interfaceFields, type InterfaceFact, type InterfaceProb
 import { corroborateQuery, interfaceLabels, protectedInterfaceRead } from './interface-speech'
 import { interfacePlan, interfaceVeto, type InterfaceNavigation, type InterfaceStep } from './interface-intent'
 
-export type InterfaceCommand = { text:string; local?:string; readOnly?:boolean }
+import { nativeCandidate, runNativeView, type InterfaceCommand, type ViewPort } from './interface-native'
+export type { InterfaceCommand } from './interface-native'
 type Interpret = (prompt:string,signal:AbortSignal)=>Promise<string>
 type Navigate = (target:InterfaceNavigation, signal:AbortSignal)=>Promise<void>
 
@@ -94,7 +95,7 @@ async function resolveFacts(text:string,view:InterfaceSnapshot,interpret:Interpr
 }
 
 export class ClientInterface {
-  constructor(private probe:InterfaceProbe,private navigate:Navigate,private current:()=>boolean,private interpret?:Interpret){}
+  constructor(private probe:InterfaceProbe,private navigate:Navigate,private current:()=>boolean,private interpret?:Interpret,private port?:ViewPort){}
 
   async run(request:InterfaceCommand,signal:AbortSignal,progress:(label:string)=>void){
     const {text,local}=request
@@ -107,6 +108,11 @@ export class ClientInterface {
     progress('正在核对当前页面')
     let view=await this.probe({},signal)
     check()
+    if(this.port&&request.binding&&nativeCandidate(text,request.binding.mode)){
+      const response=await runNativeView(this.port,request,view,signal)
+      check()
+      return response
+    }
     const {steps,facts}=interfacePlan(text,view)
     if(!steps.length){
       if(facts.length)return readSubset(view,interfaceLabels(text),facts)??reply(view,facts)

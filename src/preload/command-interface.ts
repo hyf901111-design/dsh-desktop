@@ -72,6 +72,7 @@ function observe(doc:Document,host:InterfaceHost):State{
     surface==='app-factory'&&route==='manage-apps'?route:surface??page??
     (one(doc,'[data-sidebar-home][aria-pressed=true]')?'home':'work')
   facts.page=(Object.hasOwn(pages,data.surface)?pages[data.surface]:'工作区')+(surface==='app-welcome'?'首页':'')
+  if(data.surface==='messaging')data.busy=!!doc.activeElement?.closest('.im-composer')
   facts.theme=workspaceColorScheme(doc)==='dark'?'深色主题':'浅色主题'
   const rail=one(doc,'[data-dsh-sidebar-root]')
   const left=expand(rail?.dataset.dshSidebarWide)
@@ -170,7 +171,7 @@ function observe(doc:Document,host:InterfaceHost):State{
 
 type InterfaceHost = Pick<WorkspaceSurfaceHost,'current'|'currentElement'>
 function matches(a:State,b:State){
-  if(a.surface!==b.surface||a.root!==b.root||JSON.stringify(a.groups)!==JSON.stringify(b.groups)||JSON.stringify(a.facts)!==JSON.stringify(b.facts)||
+  if(a.busy!==b.busy||a.surface!==b.surface||a.root!==b.root||JSON.stringify(a.groups)!==JSON.stringify(b.groups)||JSON.stringify(a.facts)!==JSON.stringify(b.facts)||
       JSON.stringify(a.fields)!==JSON.stringify(b.fields))return false
   return (Object.keys(a.handles) as (keyof State['handles'])[]).every(key=>{
     const x=a.handles[key]!,y=b.handles[key]
@@ -231,7 +232,7 @@ export function commandInterface(doc:Document,host:InterfaceHost) {
     }
     const next=win.crypto.randomUUID()
     last={token:next,state,owner}
-    return {token:next,surface:state.surface,fields:state.fields,facts:state.facts,groups:state.groups}
+    return {token:next,surface:state.surface,busy:state.busy,fields:state.fields,facts:state.facts,groups:state.groups}
   }
   return {inspect,invalidate}
 }

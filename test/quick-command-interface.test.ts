@@ -1,3 +1,7 @@
+import { ClientCapabilityService } from '../src/main/state/client-capability-service'
+import { knowledgeCapabilityHandlers } from '../src/main/knowledge/capabilities'
+import { KnowledgeViewBridge } from '../src/main/knowledge/view-bridge'
+import { createWorkHost } from '../src/main/quick-command/workspace-host'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { beforeAll, afterAll, expect, it, vi } from 'vitest'
@@ -11,7 +15,7 @@ let browser:any
 let code:string
 beforeAll(async()=>{
   const pw=await import(process.env.PLAYWRIGHT_MODULE_PATH?pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href:'playwright')
-  code=(await build({write:false,bundle:true,format:'iife',loader:{'.svg':'dataurl','.css':'text','.png':'dataurl'},entryPoints:['test/fixtures/siren-interface-browser.ts']})).outputFiles[0]!.text
+  code=(await build({write:false,bundle:true,format:'iife',define:{'process.env.NODE_ENV':'"production"'},loader:{'.svg':'dataurl','.css':'text','.png':'dataurl'},entryPoints:['test/fixtures/siren-interface-browser.ts']})).outputFiles[0]!.text
   browser=await pw.chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH})
 },30000)
 afterAll(async()=>browser?.close())
@@ -168,3 +172,36 @@ it('does not infer modifications from hypothetical, conflicting or qualified ins
     expect(()=>interfacePlan(text,snapshot())).toThrow()
   }
 })
+
+it('counts across the real knowledge workspace pages, verifies combined filters, and rejects stale leases',async()=>{
+  const {page,probe,state,navigate}=await fixture('knowledge')
+  const bridge=new KnowledgeViewBridge(message=>{
+    void page.evaluate((message:any)=> (window as any).knowledgeAction(message),message).then((result:any)=>result&&bridge.reply(result))
+  })
+  const client=new ClientCapabilityService({
+    owner:()=> 'local',canRead:()=>true,canWrite:()=>true,scheduled:()=>false,
+    canvasAvailable:()=>false,canvas:vi.fn(),window:vi.fn(),send:vi.fn(),
+    knowledge:current=>knowledgeCapabilityHandlers({} as any,{} as any,{} as any,bridge,current)
+  })
+  try{
+    await page.locator('.knowledge-file-title').first().waitFor({timeout:3500})
+    client.bind({sessionId:'library-session',mode:'knowledge',active:true})
+    const model=vi.fn()
+    const port=createWorkHost({capabilities:client,model,undoPresentation:vi.fn()})
+    const binding=port.current()
+    const ui=new ClientInterface(probe,navigate,()=>true,model,port)
+    const run=(text:string,local=text)=>ui.run({text,local,binding},new AbortController().signal,vi.fn())
+    expect(await run('现在这些文件有多少份？')).toContain('共 72 个文件')
+    expect(await run('只看PDF和PPT，按大小从大到小排序')).toMatch(/PDF、PPT.*大小降序.*48 个文件/)
+    expect(await run('读出当前列表前几个文件的名字')).toContain('远航71.pptx、远航70.pdf')
+    await expect(run('只看PDF','只看Excel')).rejects.toThrow()
+    expect(await run('只看手动上传的文件')).toMatch(/PDF、PPT.*手动上传.*24 个文件/)
+    expect(await run('还原上一步筛选')).toContain('48 个文件')
+    expect(await run('搜索清单')).toContain('0 个文件')
+    expect(await run('清除文件搜索词')).toContain('48 个文件')
+    client.bind({sessionId:'another-library',mode:'knowledge',active:true})
+    await expect(run('改为只看Excel文件')).rejects.toThrow(/会话/)
+    expect(await state()).toMatchObject({hovered:true,focus:'draft',text:'保留原稿',violations:[]})
+    expect(model).not.toHaveBeenCalled()
+  }finally{client.dispose();await page.close()}
+},16000)
