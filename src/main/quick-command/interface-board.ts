@@ -1,3 +1,4 @@
+import { boardRequest, cornerUndo, geometry, pairedGeometry, spatialReference, type GeometryChange } from './interface-spatial'
 import { isDeepStrictEqual } from 'node:util'
 import { spokenOrdinal } from '../../shared/command-navigation'
 import { sameBinding, type WorkBinding } from './workspace-intent'
@@ -7,7 +8,9 @@ import type { WorkLease } from './workspace'
 
 import type { CanvasBounds as Bounds, CanvasInspection as Board, CanvasNodeSummary as Card } from '../../../packages/dsh-research-task-runtime/canvas-actions.js'
 type BoardEdit =
-  | { op:'arrange'|'undo' }
+  | { op:'arrange' }
+  | { op:'undo';id?:string }
+  | { op:'dimensions'; changes:GeometryChange[] }
   | { op:'update'; id:string; selection?:string[]; fields:{title?:string; width?:number; height?:number} }
 
 const board=/看板|画布|画板|卡片|组件|卡块/u
@@ -18,10 +21,10 @@ const unique='没有唯一对应的卡片，请指定完整标题、序号或选
 const actual='画布已变化，请重新指定组件'
 
 export function boardCandidate(raw:string) {
-  const text=raw.replace(/\s+/gu,'')
-  return (board.test(text)||/^(?:请|帮我|给我|麻烦|把)*(?:选中|选的|被选中|当前选中)(?:的|这)[个张块]/u.test(text))&&
+  const text=raw.replace(/[\s，,。]+/gu,'')
+  return (board.test(text)||spatialReference(text)||/^(?:请|帮我|给我|麻烦|把)*(?:选中|选的|被选中|当前选中)(?:的|这)[个张块]/u.test(text))&&
     !/侧[边栏屏]|侧面板|会话列表|定时任务|插件|知识库|浏览器|切换到|进入|新建|创建|打开看板|回到/u.test(text)&&
-    (asking.test(text)||action.test(text)||!!boardMeasurement(text)||!!undoTarget(text))
+    (asking.test(text)||action.test(text)||spatialReference(text)&&/没错|正确|对吗|确认/u.test(text)||!!boardMeasurement(text)||!!undoTarget(text))
 }
 
 async function inspect(lease:WorkLease):Promise<Board>{
@@ -49,7 +52,7 @@ const chosen=/选中|选的|圈选/u
 const normal=(v:string)=>v.normalize('NFKC').replace(/\s+/gu,'').toLocaleLowerCase()
 function reference(s:string) {
   return s.replace(/^(?:(?:请你?|麻烦你?|帮我|给我|替我|一下|再|先|你|把|将|给|看下|看看|查一下|告诉我|读出|念下|念一遍|报一下|报出|在|当前|现在|这[个张]|的|从|[，,])|(?:研究)?(?:看板|画布|画板)(?:上|里|中|内)?)+/u,'')
-    .replace(/(?:[的那这张个块]|[那这]一|组件|卡片|卡块|上面|上)+$/u,'')
+    .replace(/(?:[的那这张个块]|[那这]一|组件|卡片|卡块|上面|(?<![左右最])上)+$/u,'')
 }
 function candidates(view:Board,raw:string,write:boolean):{matches:Card[];selection?:string[]}{
   const target=reference(raw)
@@ -76,6 +79,16 @@ function candidates(view:Board,raw:string,write:boolean):{matches:Card[];selecti
     const n=target==='头一'?nodes[0]:nodes.at(-1)
     if(!n||nodes.some(v=>n!==v&&sameOrigin(v,n)))throw Error(unique)
     return {matches:[n]}
+  }
+  // A spoken title and a location are independent constraints. A
+  // disagreement cannot be resolved by ignoring either one.
+  if(dir&&dir.index===0&&dir[0]!==target){
+    const tail=target.slice(dir[0].length).replace(/^(?:[，,。]|的|那张|这张|卡片|组件|叫做?|名为|标题是|名称是)+/u,'')
+      .replace(/^[“"「《]|[”"」》]$/gu,'')
+    const {matches}=candidates(view,dir[0],false)
+    const exact=matches.filter(n=>tail.length>=2&&n.title&&normal(n.title)===normal(tail))
+    if(exact.length!==1)throw Error(unique)
+    return {matches:exact}
   }
   if(dir&&dir[0]===target||edge&&edge[0]===target){
     const at=(cards:Card[],key:string)=>{
@@ -148,6 +161,22 @@ function read(view:Board,raw:string,last?:LastEdit) {
       }
     }
     return count?'当前有 '+count+' 组卡片重叠，'+pairs.join('、'):'当前看板的卡片没有重叠'
+  }
+  // “右上 X 是选中的吗” asks about X. It never refers to the
+  // already-selected card, and the user's premise may be wrong.
+  const check=/^(.{0,15}?[左右][上下].{0,64}?)(?:的)?(?:现在|当前)?(?:是否|是不是|是|有没有|有没|有|处于|已|被)*(?:被)?选中(?:的|状态|了|没|吗|呢|对不对|吧|啦|呀)*$/u.exec(text)
+  if(check){
+    const {matches}=candidates(view,check[1]!,false)
+    if(matches.length!==1)throw Error(unique)
+    return label(matches[0]!)+(view.selectedIds.includes(matches[0]!.id)?'已选中':'未选中')
+  }
+  const measurement=/^(.{0,15}?[左右][上下].{0,64}?)(?:的)?(宽度?|高度?)(?:现在)?(?:是不是|是|为|市|有)?([0-9一二两三四五六七八九十百千零]{1,10})(?:个)?(?:像素|px)?(?:没错|对不对|正确|对|吧|吗|呢|呀|了)*$/iu.exec(text)
+  if(measurement){
+    const {matches}=candidates(view,measurement[1]!,false)
+    if(matches.length!==1)throw Error(unique)
+    const card=matches[0]!
+    const key=measurement[2]!.startsWith('宽')?'width':'height'
+    return label(card)+'，'+(key==='width'?'宽 ':'高 ')+card.bounds[key]+' 像素'+(card.bounds[key]===dimension(measurement[3]!)?'，与所说一致':'，与所说不符')
   }
   const result:string[]=[]
   if(/能编辑|可编辑|可写|只读|锁定|能改/u.test(text))result.push(view.writable?'看板可编辑':'看板当前只读')
@@ -224,9 +253,18 @@ function literal(raw:string,voice:boolean){
 
 function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
 
+  const undo=cornerUndo(raw)
+  if(undo){
+    const {matches}=candidates(view,undo.address,false)
+    if(matches.length!==1)throw Error(unique)
+    return {op:'undo',id:matches[0]!.id}
+  }
   if(undoBoard(raw))return {op:'undo'}
   if(protectedInterfaceRead(raw))return
-  const text=(boardMeasurement(raw)??raw).trim().replace(/[。!！]+$/u,'')
+  const turn=boardRequest(raw)
+  const body=turn?.head??raw
+  const text=(boardMeasurement(body)??body).trim().replace(/[。!！]+$/u,'')
+    .replace(/^(把|将|给我|帮我|请)[,，。](?=[左右][上下])/u,'$1')
   const compact=text.replace(/[\s，,]/gu,'')
   if(/想问|想知道|有没有|如何|什么|怎么|可不可以|能不能|能编辑|是啥|吗|呢|[？?]|看下|看看|检查|只读|核对一下|列出|告诉我|读出|念一下|已经|好像|建议|对不对|行不|好不|可否|可以不|会不会|是不是|怎么样|听说|曾经|昨天|之前把|刚才把|刚刚把|还是|应该|据说|说过|要不|想想/u.test(compact))return
   if(!action.test(compact))return
@@ -238,6 +276,22 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
   const whole=order.replace(/^(\p{Script=Han}{2})(?=[上下里中内]的?(?:所有|全部)?(?:组件|卡片))/u,
     word=>sameLabel(word,'画布')?'画布':word)
   if(/^(?:(?:整理|排版|重排|排一排|排一下)(?:下|一下|好)?(?:这[个张]|当前|现在|的|整[个张])*(?:研究)?(?:看板|画布|画板)(?:[上里中内]?的?(?:所有|全部)?(?:卡片|组件))?|(?:研究)?(?:画板|看板|画布)(?:[上里中内]?的?(?:所有|全部)?(?:卡片|组件))?(?:都|再|给我|自动|重新|统一|一下)*(?:整理|排版|重排|排一排|排))$/u.test(whole))return {op:'arrange'}
+  const changes=geometry(view,text,address=>{
+    const {matches}=candidates(view,address,true)
+    if(matches.length!==1)throw Error(unique)
+    return matches[0]!
+  },dimension)
+  if(changes?.length)return {op:'dimensions',changes}
+  // An implicit rename needs both an exact old title and a specific
+  // location, with an explicit request to check the resulting title.
+  const rename=turn&&/标题|名称|名字/u.test(turn.report)&&
+    /^(?:请|请你|帮我|把|将|先|再)*([左右][上下](?:角|方|边)?[，,。]?)(.{2,74}?)(?:改成|改为|更名为|改名为)(.{1,90})$/u.exec(text)
+  if(rename&&!/标题|名称|名字|宽度?|高度?/u.test(rename[2]!)){
+    const {matches}=candidates(view,rename[1]!.slice(0,2),false)
+    const old=rename[2]!.replace(/^[“"「《]|[”"」》]$/gu,'')
+    if(matches.length!==1||!matches[0]!.title||normal(old)!==normal(matches[0]!.title))throw Error(unique)
+    return plan(view,rename[1]!.slice(0,2)+'卡片标题改为'+rename[3],voice)
+  }
   const match=/^(.{2,102}?)(主?标题|名字|名称|宽度?|高度?)\s*(?:给我|帮我)?\s*(?:精[准确]地?|准确地?|直接|刚好)?\s*(?:更改|修改|改|替换|换|调|调整|变|设置|设)(?:成|为|到)\s*[，,:：]?\s*(.+)$/u.exec(text)
   if(!match)throw Error(cannot)
   const {matches,selection}=candidates(view,match[1]!.replace(/[\s，,]/gu,''),true)
@@ -260,14 +314,16 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
 
 export class BoardControls {
   private lastEdit?:LastEdit
-  private previous?:{binding:WorkBinding;revision:string;actionId:string;op:'arrange'|'update';fields:string[]}
+  private previous?:{binding:WorkBinding;revision:string;actionId:string;op:'arrange'|'update'|'dimensions';fields:string[];originals:Map<string,Card>}
   forgetTarget(){this.lastEdit=undefined}
   async run(lease:WorkLease,request:InterfaceCommand,signal:AbortSignal) {
     const {binding,local,text}=request
     if(!binding||binding.mode!=='research'||!lease.capabilities.has('canvas.inspect'))throw Error('当前画布不可用')
     const before=await inspect(lease)
     signal.throwIfAborted()
-    const step=plan(before,text,!!local)
+    const matched=local&&pairedGeometry(text,local,sameLabel)
+    const step=plan(before,matched||text,!!local)
+    if(matched&&step?.op!=='dimensions')throw Error(cannot)
     if(!step){
       // "The one I just changed" refers to a verified receipt, not the
       // current selection. Expire it on another board, a revision or a pause.
@@ -276,10 +332,29 @@ export class BoardControls {
         Date.now()-last.at<90_000?last:undefined
       return read(before,protectedInterfaceRead(text)??text,verified)
     }
+    // If the requested sizes already match, report the actual dimensions.
+    // No apply request or undo entry is necessary. For a noisy introductory
+    // word this is allowed only as an inspection of an otherwise identical
+    // named measurement. It must never relax the checks for a real edit.
+    if(step.op==='dimensions'){
+      const already=step.changes.every(c=>{
+        const card=before.nodes.find(n=>n.id===c.id)
+        return card&&Object.entries(c.fields).every(([key,value])=>card.bounds[key as 'width'|'height']===value)
+      })
+      if(already){
+        const head=(s:string)=>boardRequest(s)?.head.replace(/[\s，,。]/gu,'')
+        const a=head(text),b=local&&head(local)
+        const inspection=a&&b&&/^把[左右][上下].{2,32}[宽高]/u.test(a)&&/^\p{Script=Han}[左右][上下]/u.test(b)&&a.slice(1)===b.slice(1)
+        if(local&&!matched&&!inspection&&!isDeepStrictEqual(plan(before,local,true),step))throw Error(cannot)
+        const rows=step.changes.map(c=>before.nodes.find(n=>n.id===c.id)!)
+        return '看板已是这个状态。'+rows.map(n=>label(n)+'，宽 '+n.bounds.width+'、高 '+n.bounds.height+' 像素').join('。')+
+          (/重叠|遮挡/u.test(boardRequest(text)?.report??'')?'。'+read(before,'检查卡片重叠'):'')
+      }
+    }
     this.lastEdit=undefined
-    if(request.readOnly||local&&!isDeepStrictEqual(plan(before,local,true),step)||
+    if(request.readOnly||local&&!isDeepStrictEqual(plan(before,matched||local,true),step)||
       step.op==='arrange'&&!/画布|画板|看板/u.test(text+(local??'')))throw Error('两次识别的对象或修改不一致，已保留原看板')
-    if(step.op==='update'&&(boardMeasurement(text)||local&&boardMeasurement(local))){
+    if((step.op==='update'||step.op==='dimensions')&&(boardMeasurement(text)||local&&boardMeasurement(local))){
       const readings=[text,local??'']
       // 调到 and 掉到 sound alike. The latter can also describe a
       // measurement. Accept it only with an explicit request in both
@@ -294,35 +369,53 @@ export class BoardControls {
     const previous=this.previous
     if(step.op==='undo'){
       const field=undoTarget(text)
-      if((local&&field!==undoTarget(local))||field&&!previous?.fields.includes(field))
+      if((local&&field!==undoTarget(local))||field&&(!previous?.fields.includes(field)||previous.fields.length!==1||previous.originals.size!==1)||
+        step.id&&!previous?.originals.has(step.id))
         throw Error('上一次操作与要撤回的字段不符，已保留当前内容')
       if(!previous||previous.op!=='arrange'&&/排[列版法]|布局|整理/u.test(text+(local??''))||!sameBinding(previous.binding,binding)||previous.revision!==revision||
          previous.actionId!==before.undoActionId)throw Error('当前看板没有可安全撤销的 Siren 操作')
-    }else if(!before.operations.includes(step.op))throw Error(cannot)
+    }else if(!before.operations.includes(step.op==='dimensions'?'update':step.op))throw Error(cannot)
+    const changes=step.op==='dimensions'?step.changes:step.op==='update'?[{id:step.id,fields:step.fields}]:[]
     signal.throwIfAborted()
     const result=step.op==='undo'?
       await lease.invoke('canvas.undo',{revision,actionId:previous!.actionId}):
       await lease.invoke('canvas.apply',{revision,
         ...(step.op==='update'&&step.selection?{expectedSelection:step.selection}:{}),
-        operations:[step.op==='update'?{op:step.op,id:step.id,fields:step.fields}:{op:step.op}]})
-    if(result.status==='unchanged')return '看板已是这个状态'
-    this.previous=undefined
+        operations:changes.length?changes.map(c=>({op:'update',id:c.id,fields:c.fields})):[{op:step.op}]})
+    const unchanged=result.status==='unchanged'
+    if(!unchanged)this.previous=undefined
     signal.throwIfAborted()
     const after=await inspect(lease)
     signal.throwIfAborted()
-    if(result.status!=='applied'||after.revision!==result.revision||revision===after.revision)
+    if((!unchanged&&result.status!=='applied')||after.revision!==result.revision||unchanged!==(revision===after.revision))
       throw Error('未确认看板的最终状态，请先检查当前画布')
     let message=step.op==='undo'?'已撤销上次看板操作':'已整理看板，共 '+after.nodes.length+' 张卡片'
-    if(step.op==='update'){
-      const changed=after.nodes.find(n=>n.id===step.id)
-      if(!changed||Object.entries(step.fields).some(([key,val])=>val!==(key==='title'?changed.title:changed.bounds[key as 'width'|'height'])))
-        throw Error('看板回读与目标不一致，请检查卡片')
-      this.lastEdit={binding,revision:after.revision,id:changed.id,fields:Object.keys(step.fields),at:Date.now()}
-      message=step.fields.title?'组件标题已改为'+label(changed):
-        label(changed)+'，宽 '+changed.bounds.width+'、高 '+changed.bounds.height+' 像素'
+    if(step.op==='undo'&&previous){
+      for(const [id,original] of previous.originals){
+        const now=after.nodes.find(n=>n.id===id)
+        if(!now||original.title!==now.title||!isDeepStrictEqual(original.bounds,now.bounds))throw Error('看板撤销后的回读未匹配原状态，请检查卡片')
+        if(step.id===id)message+='。'+label(now)+'，宽 '+now.bounds.width+'、高 '+now.bounds.height+' 像素'
+      }
     }
-    if(step.op!=='undo'&&result.canUndo&&result.actionId&&result.actionId===after.undoActionId)
-      this.previous={binding,revision:after.revision,actionId:result.actionId,op:step.op,fields:step.op==='update'?Object.keys(step.fields):[]}
+    if(changes.length){
+      const descriptions=changes.map(change=>{
+        const changed=after.nodes.find(n=>n.id===change.id)
+        if(!changed||Object.entries(change.fields).some(([key,val])=>val!==(key==='title'?changed.title:changed.bounds[key as 'width'|'height'])))
+          throw Error('看板回读与目标不一致，请检查卡片')
+        if(changes.length===1&&!unchanged)
+          this.lastEdit={binding,revision:after.revision,id:changed.id,fields:Object.keys(change.fields),at:Date.now()}
+        return 'title'in change.fields?(unchanged?'当前标题为':'组件标题已改为')+label(changed):
+          label(changed)+'，宽 '+changed.bounds.width+'、高 '+changed.bounds.height+' 像素'
+      })
+      message=descriptions.join('。')
+    }
+    if(unchanged)message='看板已是这个状态'+(changes.length?'。'+message:'')
+    if(/重叠|遮挡/u.test(boardRequest(text)?.report??''))message+='。'+read(after,'检查卡片重叠')
+    if(step.op!=='undo'&&!unchanged&&result.canUndo&&result.actionId&&result.actionId===after.undoActionId){
+      const originals=new Map(before.nodes.filter(n=>changes.some(c=>c.id===n.id)).map(n=>[n.id,n]))
+      this.previous={binding,revision:after.revision,actionId:result.actionId,op:step.op,
+        fields:[...new Set(changes.flatMap(c=>Object.keys(c.fields)))],originals}
+    }
     return message
   }
 }

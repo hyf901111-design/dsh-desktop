@@ -1,3 +1,4 @@
+import { cornerUndo } from './interface-spatial'
 import { reviewPhrase, splitReadback } from './interface-clauses'
 import { taskFacets } from './interface-facets'
 import { pinyin } from 'pinyin-pro'
@@ -118,6 +119,7 @@ export function pendingViewQualifier(text:string){
   // must independently resolve the exact operation and both transcripts.
   const limit=/^(.{2,75}?)(?:其[他它余]?|别的?)(?:的|部分|地方|内容)?(?:都)?(?:不|不用|不用改|别|不要|保持|保持原)?$/u.exec(words)
   if(limit && boardMeasurement(limit[1]!))return true
+  if(/^(?:请你?|帮我|把|先|再|麻烦你?){0,4}撤[销消回掉](?:刚才|上一步|上次)(?:的)?[左右][上下]?(?:角)?(?:那张)?(?:卡片|组件)?的?(?:更名?|改名?|标题?|宽度?|高度?)?(?:看[看下]?|确认|核对|读出)?(?:标题?|名称?|尺寸?|宽度?|高度?)?(?:回去?|恢复了?|还原了?)?$/u.test(stem))return true
   if(/^(?:请你?|麻烦你?|帮我|替我|我想|先|把|给我|就){0,4}撤[回消销掉](?:一下)?(?:上|上一|上[次步轮]|上一[次步轮]|刚|刚才|刚刚)?[的那次步给对把看板上画布卡片组件修改更调整换名字名称标题宽度高度一操作变文件知识库排序]{0,24}$/u.test(words))return true
   const heading=/^((?:研究)?(?:画布|看板|画板|卡片|列表|页面|屏幕|界面|筛选|分类|排序|内容|条件))(?:先|请)?(?:别|不要|不用)(?:乱)?(?:改动?|动|变化?|碰)?[啊呀哈哦]?(.*)$/u.exec(words)
   if(heading&&!withdrawnRequest(heading[2]!)&&!danger.test(heading[2]!))return true
@@ -399,6 +401,8 @@ export function corroborateQuery(a:string,b:string,view:InterfaceSnapshot){
 // A qualified undo names one field of the last edit, never a blanket
 // rollback. The recipient must also check the receipt and the revision.
 export function undoTarget(raw:string) {
+  const address=cornerUndo(raw)
+  if(address)return address.field
   const text=raw.replace(/[\s，,。！!]/gu,'')
   if(text.length>90)return
   const trailing=/^(?:请你?|帮我|把|将|给我|先){0,4}(?:刚才|刚刚|上一次|上回)(?:改|调整|调|修改)(?:过|好|完)?的(?:那|这)?(?:一)?[张个块]?(?:卡片|组件)的?(标题|名称|名字|宽度|高度)(?:给我|给|先)?(?:撤[掉销回]|还原|恢复原样)(?:一下|吧|哈)?$/u.exec(text)

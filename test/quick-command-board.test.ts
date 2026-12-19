@@ -243,3 +243,86 @@ it('never transposes text, opposing directions, or disputed measurements',()=>{
   expect(evidence.reconcile(title,'左下角卡片标题改成季度分析')).toBe(title)
   expect(new DirectionEvidence().reconcile(raw,local)).toBe(raw)
 })
+
+it('checks both the live title and its location, including a false premise about selection',async()=>{
+  const {board,run}=setup()
+  for(const question of ['现在右上退货原因是选中状态吗？','左下上周汇总的高是180像素没错吧？','右下本周汇总的高度是不是220？']){
+    expect(interfaceCandidate(question,'research'),question).toBe(true)
+  }
+  expect(await run('现在右上退货原因是选中状态吗？')).toContain('退货原因已选中')
+  expect(await run('左上门店客流现在选中了吗？')).toContain('门店客流未选中')
+  expect(await run('左下上周汇总的高是180像素没错吧？')).toContain('高 180 像素，与所说一致')
+  expect(await run('右下本周汇总的高度是不是220？')).toContain('高 180 像素，与所说不符')
+  await expect(run('现在右上门店客流是选中状态吗？')).rejects.toThrow()
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+  expect(await run('把左上门店客流宽调到380，帮我确认下尺寸对不对')).toMatch(/已是这个状态.*门店客流.*380/)
+  expect(await run('把右下本周汇总宽调270，帮我确认下没问题')).toMatch(/本周汇总.*270/)
+  expect(board.state.artifacts.find(n=>n.id==='d')?.width).toBe(270)
+})
+
+it('requires agreement on a named chart, replacement and address even for a scoped undo',async()=>{
+  const {board,run}=setup()
+  const rename='把右上退货原因改成退货分析，帮我看下标题'
+  const before=JSON.stringify(board.state)
+  await expect(run(rename,rename.replace('分析','耗时'))).rejects.toThrow()
+  await expect(run(rename,rename.replace('右上','左上'))).rejects.toThrow()
+  await expect(run(rename.replace('退货原因','上周汇总'))).rejects.toThrow()
+  await expect(run(rename.replace('退货原因',''))).rejects.toThrow()
+  expect(JSON.stringify(board.state)).toBe(before)
+  expect(await run('把。右上。退货原因改成退货分析，帮我看下标题。',rename)).toContain('退货分析')
+  const undo='撤销刚才的右上更名，看看标题回去没'
+  await expect(run(undo.replace('右上','左上'))).rejects.toThrow()
+  await expect(run(undo,undo.replace('右上','右下'))).rejects.toThrow()
+  expect(await run(undo)).toMatch(/已撤销.*退货原因/)
+  expect(JSON.stringify(board.state)).toBe(before)
+})
+it('checks the complete proposed layout before one revision-bound transaction and one undo',async()=>{
+  const {board,run}=setup()
+  const before=JSON.stringify(board.state)
+  for(const bad of [
+    '调左下宽340高180，右下宽4600，看下有没有重叠',
+    '调左下宽880高180，右下宽260，看下有没有重叠',
+    '调左下宽300高180，右下宽30%，看下有没有重叠',
+    '调左下宽300高180，左下宽320，看下有没有重叠',
+    '调左下宽300高180，帮我看下有没有重叠然后改右下宽260',
+    '调左下宽300高180，右下宽260然后删除顶部的组件'
+  ]){
+    await run(bad).catch(()=>undefined)
+    expect(board.calls.every(c=>c.method==='inspect'),bad).toBe(true)
+  }
+  const raw='调左下宽330高190，右下宽250，看下有没有重叠'
+  await expect(run(raw,raw.replace('250','260'))).rejects.toThrow()
+  const result=await run(raw)
+  expect(result).toMatch(/上周汇总.*330.*190.*本周汇总.*250.*没有重叠/)
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+  expect(board.state.artifacts.find(n=>n.id==='c')).toMatchObject({width:330,height:190})
+  expect(board.state.artifacts.find(n=>n.id==='d')?.width).toBe(250)
+  await expect(run('撤销刚才的右下宽度')).rejects.toThrow()
+  expect(await run('撤销上一步看板操作')).toContain('已撤销')
+  expect(JSON.stringify(board.state)).toBe(before)
+})
+
+it('corroborates a measured clause at the field boundary but never changes a title, unit or number',async()=>{
+  const {board,run}=setup()
+  const exact='把左上门店客流宽调到380，帮我确认下尺寸，对不对？'
+  expect(await run(exact,'马左上门店客流宽调到380帮我确认下尺寸对不对')).toMatch(/已是这个状态.*380/)
+  await expect(run(exact.replace('380','390'),'马左上门店客流宽调到390帮我确认下尺寸对不对')).rejects.toThrow()
+  expect(await run('调左下髋340，高180，右下髋260，看下有没有重叠。','调左下宽340高180，右下宽260，看下有没有重叠')).toMatch(/340.*180.*260.*没有重叠/)
+  expect(await run('左。下上。周。汇总的高是180像素没错吧？','左下上周汇总的高市180像素没错吧。')).toContain('高 180')
+  const spoken='把右下本周汇总宽调270，帮我确认下没问题'
+  const other='把右下，本周汇总宽条270帮我确认下，没问题。'
+  await run(other,spoken.replace('270','250')).catch(()=>undefined)
+  await run(other,spoken.replace('本周','本舟')).catch(()=>undefined)
+  await run(other,spoken.replace('270','270%')).catch(()=>undefined)
+  await run(other,other).catch(()=>undefined)
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+  expect(await run(other,spoken)).toContain('270')
+  expect(board.state.artifacts.find(n=>n.id==='d')?.width).toBe(270)
+})
+it('does not submit half of a size request when the live canvas changed',async()=>{
+  const {board,run}=setup()
+  board.beforeCommit=()=>{board.state.artifacts[2]!.title='手动更新'}
+  await expect(run('调左下宽300，右下宽210，帮我看看有没有重叠')).rejects.toThrow()
+  expect(board.state.artifacts[2]).toMatchObject({title:'手动更新',width:340})
+  expect(board.state.artifacts[0]?.width).toBe(260)
+})
