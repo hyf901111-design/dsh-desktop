@@ -125,7 +125,7 @@ export class ClientInterface {
       steps.push(change)
     }
     if(!steps.length){
-      if(facts.length)return readSubset(view,interfaceLabels(text),facts)??reply(view,facts)
+      if(facts.length)return readSubset(view,interfaceLabels(protectedInterfaceRead(text)??text),facts)??reply(view,facts)
       const fields=await resolveFacts(text,view,this.interpret,signal)
       if(!fields.length)throw Error(unknown)
       check()

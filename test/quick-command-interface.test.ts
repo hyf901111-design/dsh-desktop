@@ -195,6 +195,9 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     expect(await run('现在这些文件有多少份？')).toContain('共 72 个文件')
     const inventory=await run('当前列表里PDF和演示文稿各有几份？不要改动筛选条件')
     expect(inventory).toMatch(/72 个文件.*PDF 24 份.*PPT 24 份/)
+    // A dropped acronym in a comparison may be restored for counts alone.
+    expect(await run('当前文件列表里Excel和各有几份？','当前文件列表里Excel和PDF各有几份？')).toMatch(/Excel 24 份.*PDF 24 份/)
+    await expect(run('只显示Excel文件','只显示Excel和PDF文件')).rejects.toThrow()
     expect(await run('手动上传的表格有几份？')).toMatch(/手动上传Excel 12 份/)
     expect(await run('只显示Excel和PPT，别的格式先不要显示')).toMatch(/PPT、Excel.*48 个文件/)
     expect(await run('撤销上次的文件筛选')).toContain('72 个文件')
@@ -205,13 +208,13 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     expect(first).toContain('第一项为远航71.pptx')
     expect(first).not.toContain('远航70.pdf')
     await expect(run('只看PDF','只看Excel')).rejects.toThrow()
-    expect(await run('只看手动上传的文件')).toMatch(/PDF、PPT.*手动上传.*24 个文件/)
+    expect(await run('把范围限定在手动上传的文件里')).toMatch(/PDF、PPT.*手动上传.*24 个文件/)
     const scoped=await run('现在的文件列表里，PDF有几份？先别改动页面')
     expect(scoped).toMatch(/24 个文件.*PDF 12 份/)
     expect(await run('还原上一步筛选')).toContain('48 个文件')
     expect(await run('搜索清单')).toContain('0 个文件')
     expect(await run('清除文件搜索词，其他条件保留，然后报一下数量')).toMatch(/PDF、PPT.*大小降序.*48 个文件/)
-    expect(await run('搜一下远航')).toContain('有搜索词')
+    expect(await run('在文件列表里搜一下远航这俩字，其他条件保留')).toContain('有搜索词')
     expect(await run('把搜索框清掉，其他条件别动')).toMatch(/PDF、PPT.*大小降序.*48 个文件/)
     client.bind({sessionId:'another-library',mode:'knowledge',active:true})
     await expect(run('改为只看Excel文件')).rejects.toThrow(/会话/)
@@ -387,4 +390,35 @@ it('stops a quoted or withdrawn view change even when the other transcript is a 
     expect((await get({})).facts).toEqual(before.facts)
     expect(navigate).not.toHaveBeenCalled()
   }finally{await page.close()}
+})
+
+it('distinguishes reading a list aloud, requesting a filter and preserving an independent field',async()=>{
+  const {page,run,get}=await fixture()
+  try{
+    expect(await run('跟我说说现在的任务里哪些还在工作状态，只查询')).toMatch(/已开启 2 项/)
+    expect(await run('列表里仅看组件任务，状态不用管')).toMatch(/全部、组件任务.*2 条/)
+    expect(await run('搜索东区这两个字吧','搜索东区这两个字呗')).toContain('1 条')
+    const before=await get({})
+    expect(await run('给我说说当前筛选的匹配项都有啥')).toContain('东区晨报')
+    await expect(run('仅看全局任务，类型不用管')).rejects.toThrow()
+    await expect(run('搜索东区这两个字','搜索西区这两个字')).rejects.toThrow()
+    expect((await get({})).facts).toEqual(before.facts)
+  }finally{await page.close()}
+})
+
+it('reports both the current tab and the other open tabs when asked without allowing navigation',async()=>{
+  const probe=vi.fn().mockResolvedValue({token:'latest',surface:'home',fields:{},facts:{
+    page:'工作首页',tabs:'已打开文件和知识库',tab:'选中知识库',theme:'深色主题',right:'已展开'
+  }})
+  const go=vi.fn()
+  const ui=new ClientInterface(probe,go,()=>true)
+  for(const [text,answer] of [
+    ['现在在哪个页面，客户端的主题是啥','深色主题。工作首页'],
+    ['现在右边选中的是哪一个？还开了哪些标签？','选中知识库。已打开文件和知识库'],
+    ['还开了哪些标签？','已打开文件和知识库']
+  ] as const){
+    expect(interfaceCandidate(text,'conversation'),text).toBe(true)
+    expect(await ui.run({text,local:text},new AbortController().signal,vi.fn())).toBe(answer)
+  }
+  expect(go).not.toHaveBeenCalled()
 })

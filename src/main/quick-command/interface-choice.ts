@@ -1,5 +1,5 @@
 import { interfaceFields, type InterfaceChange, type InterfaceField, type InterfaceSnapshot } from '../../shared/command-interface'
-import { viewDirective } from './interface-speech'
+import { sameLabel, viewDirective } from './interface-speech'
 
 export type Interpret = (prompt:string,signal:AbortSignal)=>Promise<string>
 
@@ -68,17 +68,26 @@ function available(view:InterfaceSnapshot){
 
 export async function selectOption(text:string,local:string|undefined,view:InterfaceSnapshot,interpret:Interpret,signal:AbortSignal){
   const a=phrase(text)
-  if(!a||local&&phrase(local)?.body!==a.body)return
+  if(!a)return
+  const b=local?phrase(local):undefined
+  if(local&&!b)return
+  // Preserve the exact imperative in both readings. A short homophonic
+  // difference within the label can be reviewed only when the label
+  // fragment cited by the model is actually present in both readings.
+  if(b&&b.body!==a.body){
+    if(a.body.slice(0,-a.qualifier.length)!==b.body.slice(0,-b.qualifier.length)||
+       !sameLabel(a.qualifier,b.qualifier)||[...a.qualifier].filter((c,i)=>c!==b.qualifier[i]).length>2)return
+  }
   const options=available(view)
   if(!options.size)return
   const prompt='你是奥德赛客户端的选项匹配器。说话人已明确要求切换可见列表的一个条件。只在下列真实选项中找唯一等义的一项。'+
     '要修改数据、运行或停用任务、搜索、指定具体名称、跨页、含多个要求、歧义或无匹配都返回 null。'+
     '只返回严格 JSON {"id":"选项ID","quote":"说明选项含义的原话连续片段"} 或 null。quote 必须逐字来自限定语。'+
-    JSON.stringify({options:Array.from(options.values(),entry=>entry.option),限定语:a.qualifier})
+    JSON.stringify({options:Array.from(options.values(),entry=>entry.option),限定语:a.qualifier,...b&&a.qualifier!==b.qualifier?{同音候选:b.qualifier}:{}})
   const result=await classify(interpret,prompt,signal)
   if(!result||typeof result!=='object'||Object.keys(result).sort().join(',')!=='id,quote')return
   const {id,quote}=result as Record<string,unknown>
-  if(typeof id!=='string'||typeof quote!=='string'||quote.length<2||!a.qualifier.includes(quote))return
+  if(typeof id!=='string'||typeof quote!=='string'||quote.length<2||!a.qualifier.includes(quote)||b&&!b.qualifier.includes(quote))return
   if(quote.replace(/(?:定时)?任务|插件中心|界面|列表|那[些个种]|页面|那一栏|那个|的|这[类种]|状态|类型|选项|分类|筛选|显示|名字|一下|就行/gu,'').length<2)return
   return options.get(id)?.change
 }

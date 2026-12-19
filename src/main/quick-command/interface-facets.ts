@@ -4,7 +4,7 @@ import { interfaceFields } from '../../shared/command-interface'
 // shared modifier. “暂停的全局任务和完成的组件任务” has two answers,
 // while “全局任务里暂停和完成的” shares one scope.
 const states = {
-  enabled: /(?:正在|在|还在)?运行(?:中|的|着|和|[啊呀呢吗？?]|$)|在运行|在跑|开着|开启|启用|进行中|打开的|生效/u,
+  enabled: /(?:正在|在|还在)?运行(?:中|的|着|和|[啊呀呢吗？?]|$)|在运行|在跑|开着|开启|启用|进行中|(?:在|处于)工作状态|打开的|生效/u,
   paused: /暂停|已停|停着/u,
   completed: /完成|做完|干完|结束|跑完/u
 }

@@ -31,8 +31,19 @@ function describeBytes(bytes:number){
 // Inspect subsets of the visible result without changing the view, undo
 // history, or the library scope. Use the preview for *names only*. For
 // quantities the source is the aggregate over all matching documents.
-export function fileGroups(view:KnowledgeViewResult,text:string,limit:number){
+export function fileGroups(view:KnowledgeViewResult,text:string,limit:number,witness?:string){
   const {selected,sources,saved}=fileFacets(text)
+  // A read-only comparison may lose one acronym to ASR. Count the
+  // explicitly heard alternatives separately, never infer a write or
+  // expose additional names. A change in source or saved scope is not
+  // a spelling difference.
+  if(witness&&!limit&&/各|分别|对比|每[一种类]|多少|几份/u.test(text)){
+    const other=fileFacets(witness)
+    if(other.saved===saved&&other.sources.join()===sources.join()&&
+      (selected.every(key=>other.selected.includes(key))||other.selected.every(key=>selected.includes(key)))){
+      for(const key of other.selected)if(!selected.includes(key))selected.push(key)
+    }
+  }
   const bySize=/占(?:用|了)|总大小|合计.{0,6}(?:大小|多大)|加起来.{0,6}多大|总体积/u.test(text)
   const byFormat=/(?:各|每|不同).{0,3}(?:格式|类型)|按(?:文件)?格式/u.test(text)
   const bySource=/(?:各|每|不同).{0,3}来源|按来源/u.test(text)
