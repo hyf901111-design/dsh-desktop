@@ -1,3 +1,4 @@
+import { spokenDestination } from './workspace-tables'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
 import { modelObject, deniedWork, explicitPages, inquiryOnly, namedModes, sameBinding, workMode, type WorkBinding, type WorkMode, type WorkRequest } from './workspace-intent'
@@ -43,9 +44,9 @@ const scopeRules = [
 ].join('\n')
 
 export function parseScope(answer:string,request:WorkRequest):WorkScope|undefined {
-  const {intent:proposed,mode:destination,selected=false,pages:indices=[],ranges:regions=[],actions:requested=[],formulas=false}=modelObject(answer)
+  const {intent:proposed,mode:application,selected=false,pages:indices=[],ranges:regions=[],actions:requested=[],formulas=false}=modelObject(answer)
   const intent=proposed==='edit'&&inquiryOnly(request)?'read':proposed
-  const mode=(destination==null||destination==='')&&intent!=='create'?request.binding?.mode:destination
+  const mode=(application==null||application==='')&&intent!=='create'?request.binding?.mode:application
   if(!Array.isArray(indices)||!Array.isArray(regions))return
   if(mode==='presentation'&&intent==='edit'&&request.local&&!presentationAgreement(request.text,request.local))return
   const refs=mode==='presentation'&&intent!=='create'?explicitPages(request.text):[]
@@ -67,7 +68,11 @@ export function parseScope(answer:string,request:WorkRequest):WorkScope|undefine
   } else if(mode!==request.binding?.mode) return
   if(intent==='undo' && !/撤销|撤回|还原|退回|undo/iu.test(text)) return
   if(intent!=='read'&&inquiryOnly(request))return
-  const selection=editorSelection.test(text)||editorSelection.test(request.local??'')||mode!=='presentation'&&selected&&!refs.length
+  const destination=mode==='spreadsheet'&&intent==='edit'&&requested.includes('write')?spokenDestination(text):undefined
+  const heard=destination&&request.local?spokenDestination(request.local):undefined
+  if(heard&&destination&&(destination.unit!==heard.unit||destination.index!==heard.index||destination.blank!==heard.blank))return
+  const selection=editorSelection.test(text)||editorSelection.test(request.local??'')||
+    mode!=='presentation'&&selected&&!refs.length&&!(destination&&(!request.local||heard))
   if(intent==='create'&&selection)return
   if(typeof formulas!=='boolean'||!Array.isArray(requested))return
   let actions:string[]=[]

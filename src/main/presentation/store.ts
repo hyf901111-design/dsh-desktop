@@ -1,4 +1,4 @@
-import { restoreFieldStyle, templatePage, templateStyle } from './voice-template'
+import { inspectPageFields, restoreFieldStyle, templatePage, templateStyle } from './voice-template'
 import { designBriefPage } from './brief-layout'
 import { checkFieldFit, pageDesign, pageFields, rewriteField } from './voice-fields'
 import { randomUUID } from 'node:crypto'
@@ -344,7 +344,7 @@ export class PresentationStore {
       currentSlide: {
         id: current.id,
         design,
-        fields: design ? pageFields(current, deck.viewportSize, deck.viewportRatio, design) : undefined,
+        fields: design ? inspectPageFields(deck, current, design) : undefined,
         notes: visibleText(current.remark),
         marks: current.marks ?? [],
         elements: current.elements.filter(e=>!e.odysseyMaster).map((e) => ({
@@ -433,12 +433,14 @@ export class PresentationStore {
         if (style === 'siren' && op.data?.field) {
           const {role, section} = op.data.field
           const design = pageDesign(slide, deck.viewportSize, deck.viewportRatio, deck.slides.indexOf(slide))
-          const field = pageFields(slide, deck.viewportSize, deck.viewportRatio, design).find(f =>
+          const fields = op.data.restore === true ? inspectPageFields(deck, slide, design) :
+            pageFields(slide, deck.viewportSize, deck.viewportRatio, design)
+          const field = fields.find(f =>
             f.id === el.id && f.role === role && f.section?.from === section?.from && f.section?.to === section?.to)
           if (!field || field.locked || op.quote !== undefined || op.start !== undefined || !content.trim())
             throw Error('目标段落已变化或不可改写')
           if (op.data.restore === true) {
-            const spec = design.template && templateStyle(role, design.kind, slide.odysseyLayoutId, field.style?.pt)
+            const spec = design.template ? templateStyle(role, design.kind, slide.odysseyLayoutId, field.style?.pt) : field.reference?.style
             if (!spec || field.text !== content) throw Error('无法确认该字段应使用的模板样式')
             checkFieldFit({ ...field, style: spec, text: '' }, content, deck.viewportSize, true)
             target.content = restoreFieldStyle(target.content ?? '', field, spec, deck.viewportSize)

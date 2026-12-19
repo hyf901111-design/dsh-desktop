@@ -1,3 +1,4 @@
+import {spokenOrdinal} from '../../shared/command-navigation'
 import {parseRange, rangeAddress} from '../../shared/spreadsheet/workbook'
 import type {WorkScope} from './workspace'
 import type {WorkDocument} from './workspace-document'
@@ -16,6 +17,18 @@ const numeric=(x:unknown)=>typeof value(x)==='number'||!!(x as Data)?.formula
 const sum=/^(?:小计|合计|总计|总和|平均值?|累计|总数|total|subtotal|grand total|average)$/iu
 const each=/逐(?:行|条|个|列)|每[一个家项行条笔列种人组]|全部记录|各(?:自|个|家|项)|\b(?:each|every|all rows)\b/iu
 const limited=/其中|选中|选区|只[取给算看做]|仅|前[一二三四五六七八九十\d]+|倒数|超过|大于|小于|低于|高于|不满|筛选|符合|满足|条件|除外|指定|跳过|排除|第[一二三四五六七八九十\d]+[行列]?(?:至|到)|\b[A-Z]{1,3}\d+\s*[:：]\s*[A-Z]{1,3}\d+\b/iu
+
+// An explicit destination is different from a reference to a selection or
+// a source column. Only an unambiguous spoken location can override the
+// classifier's guess that the user meant yesterday's highlighted cells.
+export function spokenDestination(raw:string) {
+  const assignments=Array.from(raw.normalize('NFKC').replace(/\s+/gu,'')
+    .matchAll(/(?:写入|放在|填到|填入|加到|写到|存到|放到|在)(空白的?|空着的?)?第([一二两三四五六七八九十\d]+)([行列])(?!至|到|和|与|、|以及|之[后前]|的?[上下左右]面)/gu))
+  if(assignments.length!==1)return
+  const [,empty,index,unit]=assignments[0]!
+  const n=spokenOrdinal(index!)
+  if(n)return {unit,index:n-1,blank:!!empty}
+}
 
 // Rows and columns are symmetric. Choose an orientation by matching the
 // requested measures to actual headers. No application-specific column names.
@@ -50,10 +63,25 @@ export function describeTable(sample:Sample,instruction:string):Table|undefined{
 // axes inside the requested rectangle, never grow it past the bound range.
 export function checkTablePlan(doc:WorkDocument,scope:WorkScope,text:string,ops:Data[]){
   if(scope.intent!=='edit'||scope.selected)return
+  const target=spokenDestination(text)
   const full=each.test(text)&&!limited.test(text)
   for(const tab of doc.view.sheets as Data[]){
     const changes=ops.filter(o=>o.sheetId===tab.sheetId)
     if(!changes.length)continue
+    if(target&&scope.actions.includes('write')){
+      const column=target.unit==='列'
+      const sample=tab.samples[0] as Sample|undefined
+      for(const op of changes.filter(o=>o.op==='write')){
+        const box=parseRange(op.range)
+        if((column?box.c0:box.r0)!==target.index||(column?box.c1:box.r1)!==target.index)
+          return '只能写入指定的第'+(target.index+1)+target.unit
+        if(target.blank&&target.index<(column?tab.lastUsedColumn:tab.lastUsedRow)){
+          if(!sample||tab.truncated)throw Error('无法确认目标区域为空，未写入')
+          const occupied=column?sample.cells.map(row=>row[target.index]):sample.cells[target.index]??[]
+          if(occupied.some(c=>(c as Data)?.formula||value(c)!=null&&value(c)!==''))throw Error('指定位置已有内容，已保留原表')
+        }
+      }
+    }
     if(tab.truncated&&full)throw Error('没有读完全部记录，请指定完整区域再处理')
     const table:Table|undefined=tab.table
     if(!table||tab.truncated)continue

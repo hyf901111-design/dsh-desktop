@@ -11,6 +11,7 @@ export type TextStyle = { font?: string; pt?: number; color?: string; bold: bool
 export type Field = { role: Role; style: TextStyle; text: string; section?: Section }
 export type SlideField = Pick<Element,'id'|'type'|'left'|'top'|'width'|'height'> & {
   role:string; area:string; locked:boolean; text:string; style?:TextStyle; section?:Section
+  reference?:{style:TextStyle; pages:number}
 }
 const catalog = new Map(layouts.map(layout => [layout.id, layout]))
 const source = (e: Element): string => e.content ?? e.text?.content ?? ''

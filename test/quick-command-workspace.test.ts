@@ -572,3 +572,43 @@ it('restricts references to the last edit to one verified region and rejects a s
   await expect(f.run('刚才改的再加粗',{intent:'edit',actions:['format'],selected:true})).rejects.toThrow(/上次修改的区域/)
   expect(f.onChange).toHaveBeenCalledTimes(1)
 })
+
+it('reuses a custom deck convention only when independent equivalent pages agree and no text is copied',async()=>{
+  const f=fixture('presentation')
+  const deck=blankDeck('自定义')
+  deck.slides=[1,2,3,4].map(n=>({
+    id:'s'+n,elements:[{id:'t'+n,type:'text',left:42,top:35,width:773,height:79,rotate:0,
+      content:'<p style="text-align:'+(n===2?'right':'left')+'"><span style="font-family:Georgia;font-size:'+
+        (n===2?'25':'37.5')+'px;font-weight:'+(n===2?'normal':'bold')+';color:'+
+        (n===2?'#BB1122':'#245046')+'">节目单'+n+'</span></p>'}]
+  }))
+  f.presentation.save(key,1,deck,true)
+  const answer=await f.run('第二页标题的格式符合规范吗',{intent:'read'})
+  expect(answer).toContain('另 3 页')
+  expect(answer).toContain('27 磅')
+  expect(answer).not.toContain('节目单')
+  await f.run('恢复第二页的标题样式，原文保持不变',writeField)
+  const field=f.presentation.inspect(key,'s2',undefined,undefined,'siren').currentSlide!.fields![0]!
+  expect(field).toMatchObject({text:'节目单2',style:{font:'Georgia',pt:27,color:'#245046',bold:true,align:'left'}})
+  const saved=f.presentation.read(key).deck!
+  expect(saved.slides.filter(s=>s.id!=='s2')).toEqual(deck.slides.filter(s=>s.id!=='s2'))
+  deck.slides[0]!.elements[0]!.content=deck.slides[0]!.elements[0]!.content!.replace('37.5','25')
+  f.presentation.save(key,3,deck,true)
+  await expect(f.run('恢复第二页的标题样式，原文保持不变',writeField)).rejects.toThrow(/依据/)
+  expect(f.presentation.read(key).revision).toBe(4)
+})
+
+it('honors a spoken destination over inferred selection but never an occupied blank target or contradictory location',async()=>{
+  const f=fixture('spreadsheet')
+  f.select('B2')
+  const infer={intent:'edit',actions:['write'],formulas:true,selected:true}
+  const task='在空白的第三列写每一行件数的两倍'
+  const request={binding:f.runner.current(),local:task,text:'在空白的第3列写每一行件数的两倍'}
+  expect(parseScope(JSON.stringify(infer),request)?.selected).toBe(false)
+  expect(parseScope(JSON.stringify(infer),{...request,local:task.replace('三','四')})).toBeUndefined()
+  expect(parseScope(JSON.stringify(infer),{...request,local:'只在选中的区域写入'})?.selected).toBe(true)
+  await f.run(task,infer,{operations:[fill]})
+  expect(f.cells('C3')[0]![0]!.formula).toBe('=B3*2')
+  await expect(f.run(task,infer,{operations:[fill]})).rejects.toThrow(/已有内容/)
+  expect(f.onChange).toHaveBeenCalledTimes(1)
+})

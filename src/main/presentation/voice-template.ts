@@ -47,11 +47,60 @@ export function templateStyle(role:string,kind:string,layoutId?:string,bodyPt?:n
   if(role==='caption')return style(bodyPt===7?7:8,gray)
 }
 
-// No user- or model-provided font, markup, resource path or CSS is used.
+// Imported presentations may have no named master. A style inferred from
+// equivalent fields in this file is a local convention, not a brand rule.
+// Do not pass the text of other pages to the planner or accept CSS from it.
+function comparable(style?:TextStyle):style is TextStyle {
+  return !!(style?.pt&&style.pt>=5&&style.pt<=96&&style.font&&/^[\p{L}\p{N} _.-]{1,60}$/u.test(style.font)&&
+    style.color&&/^#[0-9A-F]{6}$/u.test(style.color)&&['left','right','center','justify'].includes(style.align))
+}
+
+export function inspectPageFields(deck:Deck,page:Page,design:ReturnType<typeof pageDesign>) {
+  const {viewportSize:w,viewportRatio:r}=deck
+  const fields=pageFields(page,w,r,design)
+  if(design.template||page.odysseyBrief||deck.slides.length<3)return fields
+  const targets=fields.filter(f=>f.style&&!f.locked&&f.text.trim()&&
+    ['title','subtitle','heading','body','byline','date','chartTitle','caption'].includes(f.role))
+  if(!targets.length)return fields
+  const peers=deck.slides.flatMap((slide,i)=>{
+    if(slide===page||slide.odysseyBrief||slide.odysseyLayoutId||slide.elements.length>160)return []
+    const d=pageDesign(slide,w,r,i)
+    return d.template||d.kind!==design.kind?[]:[{slide,d,i}]
+  })
+  if(peers.length<2)return fields
+  // A bounded neighborhood matters for long decks which may combine several
+  // authors' templates. One slide gets at most one vote for each field.
+  const center=deck.slides.indexOf(page)
+  const nearby=peers.sort((a,b)=>Math.abs(a.i-center)-Math.abs(b.i-center)).slice(0,12)
+    .map(({slide,d})=>pageFields(slide,w,r,d))
+  for(const target of targets){
+    const votes=new Map<string,{style:TextStyle;pages:number}>()
+    let count=0
+    for(const other of nearby){
+      const matches=other.filter(f=>f.role===target.role&&f.area===target.area&&f.text.trim()&&
+        Math.abs(f.left-target.left)<=w*.025&&Math.abs(f.width-target.width)<=w*.05&&
+        Math.abs(f.top-target.top)<=w*r*.04)
+      if(matches.length!==1)continue
+      const style=matches[0]!.style
+      if(!comparable(style))continue
+      const key=JSON.stringify(style)
+      const vote=votes.get(key)??{style,pages:0}
+      vote.pages++
+      votes.set(key,vote)
+      count++
+    }
+    const best=[...votes.values()].find(v=>v.pages>=2&&v.pages*4>=count*3)
+    if(best)target.reference=best
+  }
+  return fields
+}
+
+// Only built-in styles and validated local document styles can be applied.
 function declarations(s:TextStyle,width:number) {
   return 'font-family:'+s.font+';font-size:'+(s.pt!*width/720).toFixed(2)+'px;color:'+s.color+';font-weight:'+(s.bold?'bold':'normal')
 }
 export function restoreFieldStyle(html:string,field:SlideField,style:TextStyle,width:number){
+  if(!comparable(style))throw Error('该字体或字号无法安全复用')
   const $=load(html,null,false)
   const paragraphs=$('p').slice(field.section?.from??0,field.section?.to)
   if(!paragraphs.length)throw Error('无法定位要恢复样式的段落')

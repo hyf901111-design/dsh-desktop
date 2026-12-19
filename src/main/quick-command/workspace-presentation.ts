@@ -122,6 +122,8 @@ export function requestedSlides(scope:WorkScope, position:EditorPosition, list:O
   }
   if(currentPage.test(text))numbers.add(current)
   if(numbers.size)return [...numbers]
+  if(current&&scope.intent==='read'&&requestedRoles(text).size&&
+      !/所有|各页|全部|全文|每[个张一]?页|刚才|刚刚|[上下]一[页张]|最后|全篇|整[份个]|哪[页张一]/u.test(text))return [current]
   if(current&&scope.intent==='edit'&&scope.actions.every(a=>['text','move','addText','tableCell','chartData','chartType'].includes(a))
       && !/所有|各页|全部|全文|每[个张一]?页|刚才|刚刚|上[一张]页|下[一张]页|最后|全篇|整[份个]/u.test(text))return [current]
   return list.length<=10?list.map((_,i)=>i+1):[current]
@@ -286,8 +288,9 @@ export function styleAnswer(doc:WorkDocument,instruction:string){
         const alignment=({center:'居中',left:'左对齐',right:'右对齐',justify:'两端对齐'} as Record<string,string>)[s.align]??''
         return [s.font,s.pt+' 磅',s.bold?'加粗':'常规',s.color,alignment].filter(Boolean).join('，')
       }
-      const spec=standard&&value.design?.template&&templateStyle(role,value.design.kind,value.design.layoutId,style.pt)
-      const suffix=!standard?'':!spec?'。没有可核对的模板标准':format(spec)===format(style)?'，符合模板':'。模板为 '+format(spec)
+      const spec=standard&&(value.design?.template?templateStyle(role,value.design.kind,value.design.layoutId,style.pt):el.reference?.style)
+      const basis=value.design?.template?'模板':'另 '+el.reference?.pages+' 页同位置文字的样式'
+      const suffix=!standard?'':!spec?'。没有可核对的模板标准':format(spec)===format(style)?'，符合'+basis:'。'+basis+'为 '+format(spec)
       details.push((doc.pages.size>1?'第'+page.slice(1)+'页':'')+(side??'')+(names[role]??'文字')+' '+format(style)+suffix)
     }
   }
@@ -313,7 +316,7 @@ export async function singleFieldPlan(doc:WorkDocument,scope:WorkScope,text:stri
   }
   const el=choices[0]!
   if(!el.style||el.locked)throw Error('该内容不能直接修改')
-  if(restore&&(!page.design?.template||el.selectedText))throw Error('请指定模板上的完整标题或正文')
+  if(restore&&(!(page.design?.template||el.reference)||el.selectedText))throw Error('没有可靠的样式依据，请选择有模板或有一致样式的完整字段')
   if(!restore&&styleRequest.test(text)&&!/(?:保留|样式不变|格式不变)/u.test(text))return
   const literal=/(?:改[成为叫]|换成|修改为|替换为|写成|更名为|改名叫|改一下[，, ]*叫)[，, ：:]*([^，,；;。\n]{1,96})[。]?$/u.exec(text)
   let value=restore?el.text:literal?.[1]?.trim().replace(/^[“「"](.+)[”」"]$/u,'$1')
