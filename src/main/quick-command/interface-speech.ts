@@ -1,3 +1,4 @@
+import { rowSlice, pendingRowSlice } from './interface-slice-language'
 import { cornerUndo } from './interface-spatial'
 import { reviewPhrase, splitReadback } from './interface-clauses'
 import { taskFacets } from './interface-facets'
@@ -94,6 +95,7 @@ export function pendingViewQualifier(text:string){
   // Keep the unconfirmed audio in memory, never accept a partial as a
   // command. Require a bounded, already identifiable action or read.
   const stem=words.replace(/[。！!]/gu,'')
+  if(pendingRowSlice(stem))return true
   if(stem.endsWith('对不')&&protectedInterfaceRead(stem+'对'))return true
   // An action followed by an unfinished inspection is neither a
   // withdrawal nor permission to execute. Only defer the stream decision
@@ -292,7 +294,7 @@ function checkedAction(text:string){
   const turn=reviewPhrase(text)
   if(turn&&!withdrawnRequest(turn.checked))return turn.checked
 }
-export const qualifiedInterface=(text:string,partial=false)=>protectedInterfaceRead(text,partial)??sideTabOnly(text)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boardMeasurement(text)??fileField(text)?.checked??checkedAction(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
+export const qualifiedInterface=(text:string,partial=false)=>protectedInterfaceRead(text,partial)??(rowSlice(text)?.scope.kind==='previous'?'核对上次读到的列表条目':undefined)??sideTabOnly(text)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boardMeasurement(text)??fileField(text)?.checked??checkedAction(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
 
 // A single view edit followed by an inspection. Only detach a trailing
 // report from a positive directive. Nothing resembling a second operation,

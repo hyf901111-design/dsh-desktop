@@ -1,9 +1,10 @@
+import { ListInspection } from './interface-slice'
 import { analysisCandidate, analyzeList } from './interface-analysis'
 import { listReceipt, countAllTasks } from './interface-list-receipt'
 import { resolveControl } from './interface-controls'
 import { countedViewSearch } from './interface-query'
 import { asksCapabilities, describeCapabilities } from './interface-catalog'
-import { positionedNames, readRowAttributes } from './interface-rows'
+import { asksPosition, positionedNames, readRowAttributes } from './interface-rows'
 import { BoardControls } from './interface-board'
 import { taskGroups, groupLabels } from './interface-facets'
 import { interfaceFacts, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
@@ -42,7 +43,7 @@ function fieldScope(view:InterfaceSnapshot,steps:InterfaceStep[]){
 
 // Apply a read lens locally. Counting paused tasks must not select the
 // paused tab, and asking for their names must not include other rows.
-function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[],afterChange=false){
+function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[],afterChange=false,remember?:(key:string)=>void){
   if(!view.groups||!requested.some(f=>f==='names'||f==='count'||f==='breakdown'))return
   const groups=view.groups
   const keys:string[]=[]
@@ -62,6 +63,7 @@ function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[]
   const context=/(?:当前|刚才|之前|现在)(?:列表|显示|看到|筛选|条件|范围)|(?:当前|这|那)(?:个|一)?(?:分类|栏目|标签页|结果)|(?:搜|筛)出来的(?:结果|项目)/u.test(text)
   const prefix=afterChange?'':(context&&view.facts.filters?view.facts.filters+'。':'')+
     (/总数|一共|总共|合计|总量/u.test(text)&&view.facts.count?view.facts.count+'。':'')
+  if(keys.length===1&&!asksPosition(text))remember?.(keys[0]!)
   return prefix+keys.map(key=>{
     const {count,names}=groups[key]!
     const unit=view.surface==='scheduled'?' 条':' 项'
@@ -106,6 +108,7 @@ async function resolveFacts(text:string,view:InterfaceSnapshot,interpret:Interpr
 
 export class ClientInterface {
   private readonly board=new BoardControls()
+  private readonly list=new ListInspection()
   private readonly library:LibraryHistory={}
   constructor(private probe:InterfaceProbe,private navigate:Navigate,private current:()=>boolean,private interpret?:Interpret,private port?:ViewPort){}
 
@@ -117,11 +120,13 @@ export class ClientInterface {
       // A rejected utterance can fail before the board bridge is acquired.
       // Never let a later "the card I just edited" bind to an earlier edit.
       this.board.forgetTarget()
+      this.list.forget()
       throw error
     }
   }
   private async execute(request:InterfaceCommand,signal:AbortSignal,progress:(label:string)=>void){
     const {text,local}=request
+    const inspection=this.list.begin(request)
     const check=()=>{
       signal.throwIfAborted()
       if(!this.current())throw Error('当前窗口已切换，已停止客户端操作')
@@ -129,8 +134,13 @@ export class ClientInterface {
     check()
     if(interfaceVeto(text)||local&&interfaceVeto(local))throw Error('未确认客户端操作，已跳过')
     progress('正在核对当前页面')
-    let view=await this.probe({},signal)
+    let view=await this.probe(inspection?.prior?{token:inspection.prior.token}:{},signal)
     check()
+    if(inspection&&['scheduled','integrations'].includes(view.surface)){
+      const answer=await this.list.read(inspection,view,()=>this.probe({token:view.token},signal),this.interpret,signal)
+      check()
+      return answer
+    }
     if(asksCapabilities(text)||local&&asksCapabilities(local)){
       const guide=await describeCapabilities(view,request,this.port,signal)
       check()
@@ -143,6 +153,7 @@ export class ClientInterface {
       check()
       return response
     }
+    const remember=(key:string)=>this.list.remember(request,view,key)
     const totals=countAllTasks(view,text,local)
     if(totals)return totals
     const slot=request.readOnly||protectedInterfaceRead(text)||local&&protectedInterfaceRead(local)
@@ -189,7 +200,7 @@ export class ClientInterface {
       steps.push(change)
     }
     if(!steps.length){
-      if(facts.length)return readSubset(view,interfaceLabels(protectedInterfaceRead(text)??text),facts)??reply(view,facts)
+      if(facts.length)return readSubset(view,interfaceLabels(protectedInterfaceRead(text)??text),facts,false,remember)??reply(view,facts)
       const fields=await resolveFacts(text,view,this.interpret,signal)
       if(!fields.length)throw Error(unknown)
       check()
@@ -256,12 +267,13 @@ export class ClientInterface {
       const observed=interfaceLabels(followUp)
       const receipt=reply(view,[...completed,...facts.filter(f=>f!=='names'&&f!=='breakdown')])
       try{
-        const reads=readRowAttributes(view,followUp)??readSubset(view,observed,facts,true)
+        const reads=readRowAttributes(view,followUp)??readSubset(view,observed,facts,true,remember)
         if(reads)return receipt+'。'+reads
       }catch(error){
         throw Error(receipt+'。未确认追问的结果。'+(error instanceof Error?error.message:'请重新指定'))
       }
     }
+    if(!followUp&&steps.some(step=>'field' in step)&&completed.includes('count'))remember('results')
     return reply(view,[...completed,...facts])
   }
 }

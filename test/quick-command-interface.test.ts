@@ -986,3 +986,90 @@ it('uses the side and control role to ground a view change with a follow-up ques
     expect(plan.facts).toContain(key)
   }
 })
+
+it('computes local row subsets and resolves follow-ups only against the same live observation',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    const q='麻烦帮我数一下标题里带“晨报”两个字的任务有哪几条？'
+    expect(interfaceCandidate(q,'scheduled')).toBe(true)
+    expect(await run(q)).toMatch(/2 条.*东区晨报.*西区晨报/)
+    expect(await run('刚才那两条里哪个暂停了？')).toMatch(/2 条.*已暂停 1 条.*东区晨报/)
+    expect(await run('刚才那条属于什么类型？')).toContain('组件')
+    expect(await run('前面三条里全局的占多少？')).toMatch(/全局.*33.33%/)
+    expect(await run('最后三项里面，各自的名字和状态是什么？')).toMatch(/展厅清点.*已完成.*校对排班.*已开启.*供应商核验.*已暂停/)
+    await expect(run('刚才你念的两条分别是啥？')).rejects.toThrow()
+    await expect(run('刚才那几条里面谁暂停了？')).rejects.toThrow()
+    await run(q)
+    await get({})
+    await expect(run('刚才报的几条里面有几个是组件？')).rejects.toThrow()
+    await expect(run(q,q.replace('晨报','晚报'))).rejects.toThrow()
+    await expect(run('前四个里面哪些已经完成','前三个里面哪些已经完成')).rejects.toThrow()
+    expect((await state())).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
+it('uses actual first and last rows across client lists, never guesses from a clipped preview',async()=>{
+  const {page,run,probe,navigate,state}=await fixture('plugin')
+  try{
+    expect(await run('最前面两个里面哪个还没启用？')).toMatch(/未启用 1 项.*日历桥接/)
+    expect(await run('刚才那项叫什么？')).toContain('日历桥接')
+    expect(await run('后两项里面已启用和未启用的数量相差多少？')).toMatch(/已启用 1 项.*未启用 1 项.*相差 0 项/)
+    const preview=await probe({},new AbortController().signal)
+    const partial={...preview.groups!.results!,count:18}
+    const inspect=vi.fn(async()=>({...preview,groups:{...preview.groups,results:partial}}))
+    const client=new ClientInterface(inspect,navigate,()=>true)
+    for(const text of ['最后两个里面哪些启用了？','名字含报表的插件有多少个？']){
+      await expect(client.run({text},new AbortController().signal,()=>{})).rejects.toThrow(/预览/)
+    }
+    expect(navigate).not.toHaveBeenCalled()
+    expect((await state()).violations).toEqual([])
+  }finally{await page.close()}
+})
+
+it('asks only for a closed group ID when a slice uses an unfamiliar property and rechecks the observation',async()=>{
+  const {page,probe,navigate}=await fixture()
+  try{
+    const model=vi.fn().mockResolvedValueOnce('["paused"]').mockResolvedValueOnce('["unknown"]').mockResolvedValueOnce('["paused"]')
+    const client=new ClientInterface(probe,navigate,()=>true,model)
+    const ask=(text:string)=>client.run({text},new AbortController().signal,()=>{})
+    const question='名字里带晨报的任务里哪个挂着了？'
+    expect(await ask(question)).toMatch(/已暂停.*东区晨报/)
+    expect(model).toHaveBeenCalledTimes(1)
+    expect(model.mock.calls[0]![0]).not.toMatch(/晨报|排班|清点|东区|西区|保留原稿|taskId|accountId/u)
+    await expect(ask(question)).rejects.toThrow(/属性/)
+    model.mockReset().mockImplementationOnce(async()=>{await probe({},new AbortController().signal);return '["paused"]'})
+    await expect(ask(question)).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+  }finally{await page.close()}
+})
+
+it('carries a verified filter or a single named subset into a following question without moving focus',async()=>{
+  const {page,run,state}=await fixture()
+  try{
+    expect(await run('列表只显示已开启的全局任务')).toContain('2 条任务')
+    expect(await run('刚才那两条各自的标题是什么？')).toMatch(/西区晨报.*校对排班/)
+    await expect(run('刚才那条叫什么？')).rejects.toThrow(/重新指定/)
+    await run('清除全部筛选，回到默认状态')
+    expect(await run('哪些组件任务暂停了？请别改当前的页面')).toMatch(/东区晨报、夜间潮汐/)
+    expect(await run('刚才那两条里全局的占百分之多少？')).toContain('全局任务占 0%')
+    expect(await run('名字里边带清点的定时任务有哪些？','名字离带清点的任务有哪些？')).toMatch(/1 条.*展厅清点/)
+    expect(await run('刚才那一条是全局的还是组件的？','刚才那一条是全局的还是组建的')).toContain('全局任务 1 条')
+    expect(await run('前面。三个任务里全局的占多少？','前三个任务里全局的占多少')).toContain('33.33%')
+    expect(await run('开头那三条里，有几条暂时搁着没在跑？')).toContain('已暂停 2 条')
+    expect((await state())).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
+it('keeps names literal while repairing structural pauses and equivalent spoken question endings',async()=>{
+  const {page,run,state}=await fixture('plugin')
+  try{
+    await run('切到技能分类')
+    const q='技能。里面。名字。带排版的有几个？分别叫什么？'
+    expect(await run(q,'技能里面名字带排版的有几个，分别叫什么')).toMatch(/2 项.*手册排版.*图文排版/)
+    expect(await run('刚才那两项，哪个是启用的？','刚才那两项里面哪个是启用的')).toMatch(/已启用 1 项.*手册排版/)
+    expect(await run('名字以“中英”开头的技能叫什么？')).toContain('中英翻译')
+    await expect(run('名字以中英开头的技能叫什么？','名字以中音开头的技能叫什么？')).rejects.toThrow(/范围/)
+    await expect(run('刚才那条是什么状态？')).rejects.toThrow()
+    expect((await state())).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  }finally{await page.close()}
+})

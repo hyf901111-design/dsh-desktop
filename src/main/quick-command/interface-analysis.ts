@@ -115,7 +115,7 @@ function categorySummary(text: string, view: InterfaceSnapshot) {
     .join('。')
 }
 
-function requestedKeys(text: string, view: InterfaceSnapshot) {
+export function requestedKeys(text: string, view: InterfaceSnapshot) {
   if (view.surface === 'scheduled') {
     const { states, types } = taskFacets(text)
     const byStatus = /状态|执行情况|运行情况/u.test(text)
@@ -149,7 +149,7 @@ function requestedKeys(text: string, view: InterfaceSnapshot) {
 // Let the interpreter ground unfamiliar predicates only in disjoint
 // currently available groups. The returned list cannot execute a control,
 // name a row, read a new property or widen the visible filter.
-async function matchGroups(
+export async function matchGroups(
   text: string,
   view: InterfaceSnapshot,
   known: string[],
