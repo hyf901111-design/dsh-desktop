@@ -1,11 +1,12 @@
+import { fileFacets, fileGroups } from './interface-files'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { knowledgeCategories, knowledgeFormats, knowledgeSources, type KnowledgeFilter, type KnowledgeFormat } from '../../shared/knowledge-library'
+import { knowledgeCategories, knowledgeFormats, knowledgeSources, type KnowledgeFilter } from '../../shared/knowledge-library'
 import type { KnowledgeViewResult } from '../knowledge/view-bridge'
 import { safeInterfaceQuery, type InterfaceSnapshot } from '../../shared/command-interface'
 import type { WorkLease,WorkPort } from './workspace'
 import { sameBinding,type WorkBinding } from './workspace-intent'
-import { clearOnly, protectedInterfaceRead, onlyFormats, sameLabel, undoFileFilter, viewDirective } from './interface-speech'
+import { clearOnly, protectedInterfaceRead, onlyFormats, undoFileFilter, viewDirective } from './interface-speech'
 
 export type ViewPort=Pick<WorkPort,'current'|'acquire'>
 export type InterfaceCommand={text:string;local?:string;readOnly?:boolean;binding?:WorkBinding}
@@ -27,11 +28,6 @@ export function nativeCandidate(text:string,mode?:string){
   return (documents.test(text)||/剩[多几下]|匹配|只看|有几份|多少份|大到小|小到大|最新的/u.test(text))&&(cmd.test(text)||question.test(text))
 }
 
-const formats:Record<KnowledgeFormat,RegExp>={
-  pdf:/PDF|便携文档/iu,ppt:/PPTX?|PowerPoint|演示(?:文稿)?|幻灯片/iu,
-  markdown:/Markdown|MD格式/iu,word:/Word|DOCX?/iu,excel:/Excel|XLSX?|表格/iu,
-  image:/图片|图像|照片/u,audio:/音频|录音/u,video:/视频|影片/u,other:/其他格式/u
-}
 const filterAction=/(?:仅|只|光)(?:想|要|让我|给我|帮我)?(?:显示|留下?|看|保留|筛|要)|筛(?:出|选出|一下|一下子)|显示.{0,9}(?:文件|资料|文档)|筛选(?!条件|器|项|是|怎么|了|的)|过滤出/u
 const reset=/重置|清[空除掉理]|取消筛选|去掉|显示全部|恢复(?:成|到)?(?:全部|默认)|还原(?:成|到)?(?:全部|默认)/u
 const orderBy=/按(?:照)?(?:文件的?|最后)?(?:大小|体积|文件名|名称|名字|修改时间|更新时间|时间|日期)|从[大小新旧]到[小大旧新]|(?:最新|最近更新|最大的?|最小的?)(?:的)?(?:排|放|在|靠)(?:在|到|最)?前|升序|降序/u
@@ -66,14 +62,11 @@ function filterPlan(raw:string,base:KnowledgeFilter){
   const filtering=filterAction.test(object)
   const sort=orderBy.test(object)
   if(filtering){
-    const selected=(Object.keys(formats) as KnowledgeFormat[]).filter(key=>formats[key].test(object))
-    const generated=/会话生成|对话生成|(?:生成|产出)的|生成文件/u.test(object)
-    const upload=/手动上传|上传的|我传的|本地导入/u.test(object)||Array.from(object.matchAll(/(?:自己|亲自|手动)(\p{Script=Han})(?=的|过的|上来)/gu),m=>m[1]!).some(word=>sameLabel(word,'传'))
-    const saved=/收藏(?:过|的|文件)|已收藏/u.test(object)
+    const {selected,sources,saved}=fileFacets(object)
     if(selected.length)filter.formats=selected
-    if(generated||upload)filter.sources=[...generated?['generated' as const]:[],...upload?['upload' as const]:[]]
+    if(sources.length)filter.sources=sources
     if(saved)filter.savedOnly=true
-    if(!selected.length&&!generated&&!upload&&!saved&&!search)throw Error('请说明想筛选的文件格式、来源或搜索词')
+    if(!selected.length&&!sources.length&&!saved&&!search)throw Error('请说明想筛选的文件格式、来源或搜索词')
   }
   if(sort){
     const size=/大小|体积|从[大小]到|最大|最小/u.test(object)
@@ -88,7 +81,7 @@ function filterPlan(raw:string,base:KnowledgeFilter){
   if(search||filtering||sort)return filter
 }
 
-function fileReply(state:KnowledgeViewResult,text:string){
+function fileReply(state:KnowledgeViewResult,text:string,inspecting=false){
   const f=state.filter
   const sort=f.sort??'updatedAt'
   const sections=[
@@ -103,6 +96,9 @@ function fileReply(state:KnowledgeViewResult,text:string){
   const limit=top?1:first?(Number(first)||'〇一二三四五'.indexOf(first.replace('两','二'))):5
   const names=state.documents.slice(0,limit).map(row=>row.name.replace(/[\p{C}]+/gu,' ').slice(0,62))
   const list=top||first||/读出|读给|念|叫什么|哪些|哪几|名字|名称|文件名(?:是|为|叫)|列出|标题|排在前|有哪些/u.test(text)
+  const questionText=inspecting?text:text.slice(viewDirective(text).length)
+  const subset=questionText&&fileGroups(state,questionText,list?limit:0)
+  if(subset)return sections.filter(Boolean).join('，')+'。当前列表共 '+state.count+' 个文件。'+subset
   return sections.filter(Boolean).join('，')+'。共 '+state.count+' 个文件'+(list&&names.length?
     (top?'，第一项为':names.length<state.count?'，前 '+names.length+' 个为':'，分别为')+names.join('、'):'')
 }
@@ -119,7 +115,7 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
   const plan=filterPlan(text,before.filter)
   if(!plan){
     if(!question.test(text)&&!protectedInterfaceRead(text))throw Error('请明确要查阅或调整的文件条件')
-    return fileReply(before,text)
+    return fileReply(before,text,true)
   }
   if(command.readOnly||local&&!isDeepStrictEqual(plan,filterPlan(local,before.filter)))throw Error(conflict)
   if(isDeepStrictEqual(before.filter,plan))return fileReply(before,text)

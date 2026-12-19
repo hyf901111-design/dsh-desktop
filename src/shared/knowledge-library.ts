@@ -149,6 +149,30 @@ export function listKnowledgeDocuments<T extends KnowledgeDocument>(
   })
 }
 
+export interface KnowledgeTotals {
+  format: KnowledgeFormat
+  source: KnowledgeSource
+  saved: boolean
+  count: number
+  bytes: number
+}
+
+// Count the committed result, including rows beyond the IPC preview. The
+// number of buckets is bounded by the format × source × saved vocabulary.
+// No file names, IDs, paths or text from additional rows cross the bridge.
+export function knowledgeTotals(rows: readonly KnowledgeDocument[]): KnowledgeTotals[] {
+  const groups = new Map<string, KnowledgeTotals>()
+  for (const { name, source, saved, size } of rows) {
+    const format = knowledgeFormat(name)
+    const key = [format, source, saved].join('.')
+    const bucket = groups.get(key) ?? { format, source, saved, count: 0, bytes: 0 }
+    bucket.count++
+    bucket.bytes += size
+    groups.set(key, bucket)
+  }
+  return [...groups.values()]
+}
+
 export type KnowledgeEdit =
   | { type: 'create-folder'; name: string }
   | { type: 'rename-folder'; id: string; name: string }

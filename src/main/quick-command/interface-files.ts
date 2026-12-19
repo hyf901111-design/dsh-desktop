@@ -1,0 +1,69 @@
+import {
+  knowledgeFormat, knowledgeFormats, knowledgeSources, knowledgeTotals,
+  type KnowledgeDocument, type KnowledgeFormat, type KnowledgeSource, type KnowledgeTotals
+} from '../../shared/knowledge-library'
+import type { KnowledgeViewResult } from '../knowledge/view-bridge'
+import { sameLabel } from './interface-speech'
+
+const formats:Record<KnowledgeFormat,RegExp>={
+  pdf:/PDF|便携文档/iu,ppt:/PPTX?|PowerPoint|演示(?:文稿)?|幻灯片/iu,
+  markdown:/Markdown|MD格式/iu,word:/Word|DOCX?/iu,excel:/Excel|XLSX?|表格/iu,
+  image:/图片|图像|照片/u,audio:/音频|录音/u,video:/视频|影片/u,other:/其他格式/u
+}
+
+export function fileFacets(text:string){
+  const selected=(Object.keys(formats) as KnowledgeFormat[]).filter(key=>formats[key].test(text))
+  const generated=/会话生成|对话生成|(?:生成|产出)的|生成文件/u.test(text)
+  const upload=/手动上传|上传的|我传的|本地导入/u.test(text)||Array.from(text.matchAll(/(?:自己|亲自|手动)(\p{Script=Han})(?=的|过的|上来)/gu),m=>m[1]!).some(word=>sameLabel(word,'传'))
+  const sources: KnowledgeSource[]=[]
+  if(generated)sources.push('generated')
+  if(upload)sources.push('upload')
+  return {selected,sources,saved:/收藏(?:过|的|文件)|已收藏/u.test(text)}
+}
+
+function describeBytes(bytes:number){
+  const unit=['字节','KB','MB','GB','TB']
+  let scale=0
+  while(bytes>=1024 && scale<unit.length-1){bytes/=1024;scale++}
+  return '，共 '+Number(bytes.toFixed(2))+' '+unit[scale]
+}
+
+// Inspect subsets of the visible result without changing the view, undo
+// history, or the library scope. Use the preview for *names only*. For
+// quantities the source is the aggregate over all matching documents.
+export function fileGroups(view:KnowledgeViewResult,text:string,limit:number){
+  const {selected,sources,saved}=fileFacets(text)
+  const bySize=/占(?:用|了)|总大小|合计.{0,6}(?:大小|多大)|加起来.{0,6}多大|总体积/u.test(text)
+  const byFormat=/(?:各|每|不同).{0,3}(?:格式|类型)|按(?:文件)?格式/u.test(text)
+  const bySource=/(?:各|每|不同).{0,3}来源|按来源/u.test(text)
+  if(!selected.length&&!sources.length&&!saved&&!bySize&&!byFormat&&!bySource)return
+  if(/排除|除了|以外|不含|除外|未收藏|没(?:有)?收藏|不算|不是|非(?:PDF|PPT|Excel|Word)/iu.test(text))
+    throw Error('请说明想统计的文件格式、来源或收藏范围')
+  const totals=view.totals??(view.count===view.documents.length?knowledgeTotals(view.documents):undefined)
+  if(!totals||totals.reduce((n,b)=>n+b.count,0)!==view.count)throw Error('未读到完整列表的分类数，请稍后再试')
+  if(byFormat&&!selected.length)selected.push(...new Set(totals.map(row=>row.format)))
+  if(bySource&&!sources.length)sources.push(...new Set(totals.map(row=>row.source)))
+  if(selected.length>1&&sources.length>1&&!/交叉|分别按|分来源|分格式/u.test(text))
+    throw Error('请说明希望分别统计哪些格式和来源')
+  const details:string[]=[]
+  const match=(row:KnowledgeTotals|KnowledgeDocument,format?:KnowledgeFormat,source?:KnowledgeSource)=>
+    (!saved||row.saved)&&(!format||('name' in row?knowledgeFormat(row.name):row.format)===format)&&(!source||row.source===source)
+  for(const format of selected.length?selected:[undefined]){
+    for(const source of sources.length?sources:[undefined]){
+      const groups=totals.filter(row=>match(row,format,source))
+      const count=groups.reduce((sum,bucket)=>sum+bucket.count,0)
+      const bytes=groups.reduce((sum,bucket)=>sum+bucket.bytes,0)
+      const title=[saved?'已收藏':'',source&&knowledgeSources[source],format&&knowledgeFormats[format]].filter(Boolean).join('')||'当前结果'
+      let label=title+' '+count+' 份'
+      if(bySize)label+=describeBytes(bytes)
+      if(limit&&count){
+        const rows=view.documents.filter(row=>match(row,format,source)).slice(0,limit)
+        const names=rows.map(row=>row.name.replace(/[\p{C}]+/gu,' ').slice(0,62))
+        if(names.length)label+=(names.length===count?'，分别为':'，前 '+names.length+' 份为')+names.join('、')
+        if(rows.length<Math.min(count,limit))label+='，其余名称不在当前预览中'
+      }
+      details.push(label)
+    }
+  }
+  return details.join('。')
+}

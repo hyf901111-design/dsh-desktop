@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState
 import { createPortal, flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import {
-  canOpenKnowledgeImage, knowledgeCategories, knowledgeFormat, knowledgeFormats, knowledgeSources, knowledgeSharedCategories, knowledgeSharedCatalogError, listKnowledgeDocuments,
+  canOpenKnowledgeImage, knowledgeCategories, knowledgeFormat, knowledgeFormats, knowledgeSources, knowledgeSharedCategories, knowledgeSharedCatalogError, knowledgeTotals, listKnowledgeDocuments,
   type KnowledgeCategory, type KnowledgeDocument, type KnowledgeEdit, type KnowledgeFilter,
   type KnowledgeImportProgress, type KnowledgeSnapshot
 } from '../../shared/knowledge-library'
@@ -617,7 +617,7 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
           const committed = filterState.current
           const { snapshot, rows: matches, section: committedSection } = viewRead.current
           bridge.reply?.({ id, result: { revision: committed.revision, filter: committed.filter, section: committedSection,
-            count: matches.length, documents: matches.slice(0, 40), folders: snapshot.folders } })
+            count: matches.length, totals: knowledgeTotals(matches), documents: matches.slice(0, 40), folders: snapshot.folders } })
         } catch (error) {
           if (pending.has(id)) bridge.reply?.({ id, error: message(error) })
         } finally { pending.delete(id) }

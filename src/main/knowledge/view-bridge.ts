@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { KnowledgeDocument, KnowledgeFilter, KnowledgeFolder } from '../../shared/knowledge-library'
+import type { KnowledgeDocument, KnowledgeFilter, KnowledgeFolder, KnowledgeTotals } from '../../shared/knowledge-library'
 
 export type KnowledgeViewAction =
   | { action: 'inspect' }
@@ -11,6 +11,7 @@ export interface KnowledgeViewResult {
   filter: KnowledgeFilter
   section: 'files' | 'memory'
   count: number
+  totals?: KnowledgeTotals[]
   documents: KnowledgeDocument[]
   folders: KnowledgeFolder[]
 }
