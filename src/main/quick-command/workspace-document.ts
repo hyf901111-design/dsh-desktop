@@ -257,11 +257,11 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
       '沿用现有母版，addSlide 只写 title 和 text。标题简短，正文给出2到4条具体内容，每条单独一行，不超过100字。':'',
     write&&!author?permittedGuide(lease.capabilities.get(doc.apply),scope):'',
     write&&!author?['common',...scope.actions].map(name=>guidance[doc.mode][name]).filter(Boolean).join(' '):'',
-    !write&&doc.mode==='spreadsheet'?'单表单个指标整段汇总，必须只输出 {"aggregate":{"range":"metrics.computed中原样范围","op":"操作名"}}，由本地计算，不能自填答案。sum净合计，average平均值，min最小值，max最大值，positive仅正数，negative仅负数带符号求和，shortfall负数表示短缺时求缺口大小（正值，不用盈余抵扣）。其余问题依据完整数据回答，区分净额、负数与实际短缺量。':'',
+    !write&&doc.mode==='spreadsheet'?'单表单个指标整段汇总，必须只输出 {"aggregate":{"range":"metrics.computed中原样范围","op":"操作名"}}，由本地计算，不能自填答案。sum净合计，average平均值，min最小值，max最大值，argmin最小值及其对应名称，argmax最大值及其对应名称，positive仅正数，negative仅负数带符号求和，shortfall负数表示短缺时求缺口大小（正值，不用盈余抵扣）。其余问题依据完整数据回答，区分净额、负数与实际短缺量。':'',
     !author?'只处理 instruction。lastTargets 只用来理解指代，勿重复之前的操作。truncated 表示数据不全，不能推断未读内容或按局部样本计算整体。':'',
     JSON.stringify(author?{instruction}:{instruction,lastTargets:doc.mode!=='spreadsheet'||/刚才|刚刚|刚做|上一步|上一条|前面|那[个张行列页块]|刚加|上次|之前|刚写|刚改|刚生成|previous|last edit/iu.test(instruction)?previous:undefined,mode:doc.mode,selectedOnly:scope.selected,document:doc.view})
   ].join('\n')
-  const local=scope.append?await planSeries(doc,scope.append,instruction,async p=>modelObject(await ask(p))):
+  const local=scope.append?await planSeries(doc,scope.append,instruction,async p=>modelObject(await ask(p)),scope.appendLocal):
     doc.mode==='presentation'?await singleFieldPlan(doc,scope,instruction,ask):
     doc.mode==='spreadsheet'?tableChart(doc,scope,instruction):undefined
   if(scope.editorText&&!local)throw Error('无法确认所指文字，已保留原稿')

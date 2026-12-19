@@ -114,6 +114,27 @@ export function tableChart(doc:WorkDocument,scope:WorkScope,text:string) {
     kind:chartTypes[keys[0]!],range,headers:true,seriesBy:table.seriesBy,category:0,series:[m.index]}]}
 }
 
+// Keep just the kind of the previous verified batch. An undo of one
+// property must not silently revert other properties or an earlier task.
+const undoKinds:Record<string,string>={加粗:'bold',斜体:'italic',底色:'background',背景色:'background',
+  字色:'color',文字颜色:'color',字号:'fontSize',对齐:'align',边框:'border',数字格式:'numberFormat',
+  格式:'format',样式:'format',表头格式:'header',表头样式:'header',图表:'addChart',公式:'formula'}
+export function sheetUndoKind(text:string){
+  const m=/^(?:请你?|麻烦你?|帮我|替我|给我)*(?:撤销|还原|退回)(?:一下)?(?:刚才|刚刚|上一次|上一步|最后一步)?的?(?:设置|修改|调整|插入|添加|写入)?(.{2,5}?)(?:的?(?:操作|设置|修改|调整))?[。.!！]*$/u.exec(text.replace(/\s+/gu,''))
+  return m&&Object.hasOwn(undoKinds,m[1]!)?undoKinds[m[1]!] : undefined
+}
+export function sheetUndoKinds(ops:Data[]){
+  if(!ops.length)return []
+  if(ops.every(op=>op.op==='addChart'))return ['addChart']
+  if(ops.every(op=>op.op==='write'&&Array.isArray(op.cells)&&op.cells.length&&op.cells.flat().every((v:Data)=>v?.formula)))return ['formula']
+  if(!ops.every(op=>op.op==='format'))return []
+  const kinds=['format']
+  if(ops.every(op=>parseRange(op.range).r1===0)||ops.every(op=>parseRange(op.range).c1===0))kinds.push('header')
+  const attributes=[...new Set(ops.flatMap(op=>Object.keys(op.format)))]
+  if(attributes.length===1&&ops.every(op=>op.format[attributes[0]!]!==false))kinds.push(attributes[0]!)
+  return kinds
+}
+
 // Normalize chart semantics before the host sees the write. Only change
 // axes inside the requested rectangle, never grow it past the bound range.
 export function checkTablePlan(doc:WorkDocument,scope:WorkScope,text:string,ops:Data[]){

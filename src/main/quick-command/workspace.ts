@@ -2,7 +2,7 @@ import { agreedFieldText, pairedRoles, preservesOtherFields, readingRoles } from
 import { explicitMove, layoutQuestion } from './workspace-layout'
 import { calculationQuestion } from './workspace-questions'
 import { confirmsSeries, headerSpan, newSeries } from './workspace-metrics'
-import { spokenDestination } from './workspace-tables'
+import { sheetUndoKind, sheetUndoKinds, spokenDestination } from './workspace-tables'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
 import { modelObject, deniedWork, explicitPages, inquiryOnly, namedModes, sameBinding, workMode, type WorkBinding, type WorkMode, type WorkRequest } from './workspace-intent'
@@ -35,9 +35,10 @@ export type WorkScope = {
   editorMove?:boolean
   editorText?:string
   append?:'行'|'列'
+  appendLocal?:string
 }
 type LastEdit = {binding: WorkBinding; revision: string|number; actionId?:string; summary:string; sheetId?:string
-  actions:string[]; fields:string[]; pageCount?:number}
+  actions:string[]; fields:string[]; pageCount?:number; undoKinds?:string[]}
 const editorSelection=/选区|选中的?|框选|圈选|选定|\bselect(?:ion|ed)\b/iu
 const previousEdit=/刚才|刚刚|刚做|上一步|上一条|\b(?:just (?:added|created)|previous edit)\b/iu
 
@@ -130,6 +131,10 @@ export class WorkspaceRunner {
     const undo=[request.text,request.local??request.text].every(s=>directUndo.test(s.replace(/\s/g,'')))
     if(undo)return parseScope('{"intent":"undo"}',request)
     const mode=request.binding?.mode
+    if(mode==='spreadsheet'){
+      const kind=sheetUndoKind(request.text)
+      if(kind&&(!request.local||kind===sheetUndoKind(request.local)))return parseScope('{"intent":"undo"}',request)
+    }
     // Resolve only matching editor requests locally. A move still needs an
     // unambiguous pair of objects and a safe destination in the live deck.
     if(mode==='presentation'&&request.local&&presentationAgreement(request.text,request.local)){
@@ -161,7 +166,7 @@ export class WorkspaceRunner {
       if(!append&&(newSeries(request.text)||newSeries(request.local)))return
       if(append){
         const scope=parseScope('{"intent":"edit","actions":["write"],"formulas":true}',request)
-        if(scope&&!scope.selected)return {...scope,append}
+        if(scope&&!scope.selected)return {...scope,append,appendLocal:request.local}
       }
     }
     const help=mode==='spreadsheet'?'写单元格和公式用 write，改样式或数字格式用 format，插入新图表用 addChart。注意复合意图，写入与格式化可同时请求，逐项列齐。':
@@ -292,6 +297,12 @@ export class WorkspaceRunner {
           }
           if(scope.intent==='undo'){
             if(!last||last.revision!==doc.revision||epoch!==this.undoEpoch)throw Error('当前版本没有可撤销的 Siren 操作')
+            if(scope.mode==='spreadsheet'){
+              const asked=sheetUndoKind(request.text)
+              if(asked!==sheetUndoKind(request.local??request.text)||asked&&
+                  (!last.undoKinds?.includes(asked)||last.sheetId!==position.sheetId))
+                throw Error('上一步和你要撤销的改动不同，已保留当前表格')
+            }
             if(scope.mode==='presentation'&&[request.text,request.local??request.text].some(text=>
                 !matchesPresentationUndo(text,explicitPages(text),last)))
               throw Error('上一次保存与指定的页面或操作不符，已保留当前文稿')
@@ -326,6 +337,7 @@ export class WorkspaceRunner {
           if(epoch===this.undoEpoch)
             this.last={binding:target,revision:receipt.revision,actionId:receipt.actionId,summary:savedTargets(doc,plan),
               actions:plan.args.operations.map(op=>op.op),
+              undoKinds:scope.mode==='spreadsheet'?sheetUndoKinds(plan.args.operations):undefined,
               fields:plan.args.operations.map(op=>op.op==='move'?
                 [...doc.pages.values()].find(page=>page.id===op.slideId)?.elements.find(el=>el.id===op.elementId)?.role:
                 op.data?.field?.role).filter(Boolean),

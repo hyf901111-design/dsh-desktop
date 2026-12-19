@@ -918,3 +918,37 @@ it('requires both readings to retain a complete narrow edit when there is a nega
   expect(f.view(2).find(e=>e.role==='body'&&e.area==='right')?.text).toBe('穿戴救生衣')
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it('resolves coarticulated header sounds before checking numeric constants and reports all ties',async()=>{
+  const sample={range:'A1:D3',cells:[['区间','北','南','东'],['起点',90,51,94],['市道',50,22,54]]}
+  const cloud='请你给表格新加一行，叫距离，用公式算每个区间起点减去10到还差多少？'
+  const local='请你给表格新加一行叫距离用公式算每个区间起点减去市道还差多少'
+  expect(confirmsSeries(cloud,local)).toBe('行')
+  const table=describeTable(sample,cloud)!
+  const tab={table,sheetId,lastUsedRow:3,lastUsedColumn:4,samples:[sample]}
+  const doc={view:{sheets:[tab]}} as unknown as Parameters<typeof planSeries>[0]
+  const ask=vi.fn(async()=>({name:'距离',expression:'M1-M2'}))
+  const plan=await planSeries(doc,'行',cloud,ask,local)
+  expect(plan.operations[0]?.cells[0]).toEqual(['距离',{formula:'=B2-B3'},{formula:'=C2-C3'},{formula:'=D2-D3'}])
+  await expect(planSeries(doc,'行',cloud,async()=>({name:'距离',expression:'M1-M2+10'}),local)).rejects.toThrow()
+  await expect(planSeries(doc,'行',cloud,ask,local+'减去7')).rejects.toThrow()
+  expect(ask).toHaveBeenCalledTimes(1)
+  const full={range:'A1:D4',cells:[...sample.cells,plan.operations[0]!.cells[0]!]}
+  const ctx=metricContext(describeTable(full,'')!,full,'')
+  expect(summarizeMetric(ctx,{range:'B4:D4',op:'argmax'})).toBe('北、东的距离最高，为 40')
+  expect(summarizeMetric(ctx,{range:'B4:D4',op:'argmin'})).toBe('南的距离最低，为 29')
+  expect(confirmsSeries(cloud.replace('多少？','多少可以吗？'),local)).toBeUndefined()
+})
+
+it('only undoes a named table change when it describes the whole preceding saved batch',async()=>{
+  const f=fixture('spreadsheet')
+  const say=(text:string)=>f.runner.run({binding:f.runner.current(),text,local:text},f.abort.signal,vi.fn())
+  const style={intent:'edit',actions:['format']}
+  await f.run('把前两个名称加粗',style,{operations:['A2','A3'].map(range=>({...mark,range,format:{bold:true}}))})
+  f.model.mockClear()
+  expect(await say('帮我撤销一下上一步加粗的操作')).toContain('已撤销')
+  expect(f.model).not.toHaveBeenCalled()
+  await f.run('名称单元格加粗并标红',style,{operations:[mark]})
+  await expect(say('撤销刚才的加粗')).rejects.toThrow(/不同/)
+  expect(f.cells('A2')[0]![0]!.format?.bold).toBe(true)
+})
