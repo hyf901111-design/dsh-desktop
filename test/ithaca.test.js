@@ -434,3 +434,106 @@ it('plays a complete seeded PVE battle on all three difficulties with passive an
     }
   }
 })
+
+it('keeps the short tactical forecast isolated from the match and the other hand', () => {
+  const g = battle(defaultDeck, 2, 142, [1, 6, 12, 46, 0, 7, 8, 34])
+  const attacker = post(g, 1, 1, 4.45, 14)
+  const guard = post(g, -1, 0, 4.45, 18)
+  advance(g, 0.24)
+  expect(guard.target).toBe(attacker)
+  expect(g.missiles.length).toBeGreaterThan(0)
+  g.sides[-1].hand = [1, 6, 12, 46]
+  expect(deploy(g, 1, 3, 4.45, 18)).toBe(true)
+  expect(g.zones.length).toBe(1)
+  const snapshot = () => structuredClone({ ...g, rand: null })
+  const before = snapshot()
+  const move = plan(g, -1, 2, 1, () => 0.5)
+  expect(move).toBeDefined()
+  expect(snapshot()).toEqual(before)
+  const control = battle(defaultDeck, 2, 142)
+  expect(g.rand()).toBe(control.rand())
+  Object.defineProperty(g.sides, 1, {
+    get() {
+      throw Error('opponent inspected the other hand')
+    },
+  })
+  expect(plan(g, -1, 2, 1, () => 0.5)).toEqual(move)
+})
+
+it('saves offensive spells against a healthy shield, leads a running pack and can finish below reserve', () => {
+  const g = battle(defaultDeck, 2, 712, [10, 12, 7, 42, 1, 6, 13, 8])
+  g.sides[-1].energy = 4.1
+  const shield = post(g, 1, 1, -4.45, 12.6)
+  expect(plan(g, -1, 2, 1, () => 0)).toBeUndefined()
+  shield.hp = 0
+  advance(g, DT)
+  const palace = aliveFort(g, 1, 0)
+  palace.hp = 87
+  g.think = 0
+  tick(g)
+  expect(g.zones).toHaveLength(1)
+  expect(g.zones[0].c.id).toBe(10)
+  expect(g.sides[-1].spent).toBe(4)
+  advance(g, 0.5)
+  expect(g.result?.winner).toBe(-1)
+
+  for (const side of [-1, 1]) {
+    const h = battle(defaultDeck, 2, 14, defaultDeck)
+    const p = h.sides[side]
+    p.hand = [1, 10, 12, 7]
+    p.energy = 3.3
+    h.sides[-side].hand[0] = 5
+    expect(deploy(h, -side, 0, -4.45, MID + side * 2.35)).toBe(true)
+    advance(h, 1)
+    const pack = h.ents.filter((e) => e.c.id === 5)
+    const shot = plan(h, side, 2, -1, () => 0)
+    expect(shot).toMatchObject({ slot: 2, hold: false })
+    expect((shot.y - pack[1].y) * side).toBeLessThan(0)
+    expect(deploy(h, side, shot.slot, shot.x, shot.y)).toBe(true)
+    advance(h, 0.8)
+    expect(pack.every((e) => e.hp === 0)).toBe(true)
+  }
+})
+
+it('protects the bridge with an affordable air counter and pulls a siege unit towards the middle', () => {
+  for (const lane of [-1, 1]) {
+    const g = battle(defaultDeck, 2, 158)
+    const p = g.sides[-1]
+    p.hand = [1, 6, 19, 46]
+    p.energy = 4.1
+    post(g, 1, 8, lane * 4.45, 14)
+    const intercept = plan(g, -1, 2, -lane, () => 0)
+    expect(intercept).toMatchObject({ slot: 1, hold: false })
+    expect(intercept.x * lane).toBeGreaterThan(0)
+    const h = battle(defaultDeck, 2, 735)
+    h.sides[-1].hand = [46, 7, 10, 42]
+    h.sides[-1].energy = 2.1
+    const giant = post(h, 1, 2, 4.45 * lane, 14)
+    h.think = 0
+    tick(h)
+    const wall = h.ents.find((e) => e.c.id === 46)
+    expect(wall).toBeDefined()
+    expect(Math.abs(wall.x)).toBeLessThan(2)
+    expect(giant.target).toBe(wall)
+    expect(h.sides[-1].spent).toBe(2)
+  }
+})
+
+it('finishes before the bell with instant damage rather than counting future fire pulses', () => {
+  for (const end of [ROUND, ROUND + EXTRA]) {
+    const g = battle(defaultDeck, 2, 714, [40, 10, 5, 6, 8, 9, 13, 26])
+    if (end === ROUND) {
+      aliveFort(g, -1, -1).hp = 0
+      tick(g, false)
+    }
+    g.time = end - 0.92
+    g.overtime = end > ROUND
+    g.sides[-1].energy = 4.5
+    aliveFort(g, 1, 0).hp = 74
+    const move = plan(g, -1, 2, 1, () => 0)
+    expect(move).toMatchObject({ slot: 1, lethal: true })
+    expect(deploy(g, -1, move.slot, move.x, move.y)).toBe(true)
+    advance(g, 0.6)
+    expect(g.result).toEqual({ winner: -1, reason: '王宫陷落' })
+  }
+})
