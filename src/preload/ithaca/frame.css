@@ -59,7 +59,8 @@ button:disabled {
   opacity: 0.37;
   cursor: default;
 }
-button:focus-visible {
+button:not(.card):focus-visible,
+button.card:focus-visible .cardFace {
   outline: 2px dashed var(--paper);
   outline-offset: 2px;
   z-index: 20;
@@ -376,33 +377,26 @@ h3 {
 }
 .fan {
   position: absolute;
-  bottom: calc(100% + 5px);
+  bottom: calc(100% - 1px);
   left: 0;
   width: 100%;
-  height: 139px;
+  height: 145px;
   z-index: 5;
   pointer-events: none;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding: 0 0 13px;
+  padding: 0 0 19px;
   opacity: 0;
-  transform: translateY(14px);
+  transform: translateY(7px);
   transition:
     opacity 0.14s ease-out,
     transform 0.2s ease-out;
 }
-.deckPeek:is(:hover, :has(:focus-visible)) .fan {
+.menu.peek .fan,
+.deckPeek:has(:focus-visible) .fan {
   opacity: 1;
   transform: none;
-}
-.deckPeek:is(:hover, :has(:focus-visible)) .fan:before {
-  content: '';
-  position: absolute;
-  top: 100%;
-  height: 79px;
-  left: 55%;
-  width: 31%;
   pointer-events: auto;
 }
 .fan .card {
@@ -412,6 +406,9 @@ h3 {
   margin-right: -33px;
   transform-origin: 50% 130%;
   transform: translateY(var(--lift)) rotate(var(--turn));
+}
+.fan .cardFace {
+  transform-origin: inherit;
   box-shadow: 0 0 0 2px var(--ink);
 }
 .fan .card:last-child {
@@ -449,12 +446,11 @@ h3 {
   --turn: 9deg;
   --lift: 4px;
 }
-.deckPeek:is(:hover, :has(:focus-visible)) .fan .card {
-  pointer-events: auto;
-}
 .fan .card:is(:hover, :focus-visible) {
   z-index: 9;
-  transform: translateY(-24px) scale(1.1);
+}
+.fan .card:is(:hover, :focus-visible) .cardFace {
+  transform: rotate(calc(-1 * var(--turn))) translateY(calc(-24px - var(--lift))) scale(1.1);
 }
 /* Edges and labels are ink, rather than color-coded by rarity. */
 .pack {
@@ -469,12 +465,18 @@ h3 {
   width: 100%;
   height: 102px;
   color: var(--paper);
+  user-select: none;
+  touch-action: none;
+}
+/* Keep the button under the pointer when the artwork lifts or straightens. */
+.cardFace {
+  display: block;
+  position: relative;
+  height: 100%;
   background: var(--ink);
   border: 1px solid var(--tone);
   padding: 2px;
   transition: transform 0.17s ease-out;
-  user-select: none;
-  touch-action: none;
 }
 .picture {
   display: block;
@@ -534,11 +536,11 @@ h3 {
   background: var(--paper);
   color: var(--ink);
 }
-button.card:hover {
+button.card:hover .cardFace {
   border-color: var(--paper);
   transform: translateY(-3px);
 }
-.card:is(.chosen, .landing) {
+.card:is(.chosen, .landing) .cardFace {
   outline: 2px solid var(--paper);
   outline-offset: 2px;
   transform: translateY(-2px);
@@ -561,7 +563,7 @@ button.card:hover {
   width: 86px;
   z-index: 40;
 }
-.lift .card {
+.lift .cardFace {
   box-shadow:
     0 8px 0 #0008,
     0 0 0 2px var(--paper);
@@ -949,8 +951,10 @@ button.card:hover {
 }
 .unlocked .card {
   height: 199px;
-  padding: 3px;
   margin-bottom: 9px;
+}
+.unlocked .cardFace {
+  padding: 3px;
 }
 .unlocked .card .name {
   font-size: 14px;
@@ -1171,6 +1175,8 @@ button.card:hover {
 }
 .next .card {
   height: 62px;
+}
+.next .cardFace {
   padding: 1px;
 }
 .next .picture {
@@ -1196,7 +1202,7 @@ button.card:hover {
   height: 112%;
   top: -6%;
 }
-.hand .card.chosen {
+.hand .card.chosen .cardFace {
   transform: translateY(-6px);
 }
 .card.dormant .portrait {
@@ -1208,6 +1214,8 @@ button.card:hover {
 }
 .card.dormant {
   color: var(--tone);
+}
+.card.dormant .cardFace {
   border-color: var(--fine);
 }
 .notice,

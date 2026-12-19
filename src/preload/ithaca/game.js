@@ -45,10 +45,11 @@ const stats = (items) =>
 function card(id, act = '', index = -1, locked = false, recent = false) {
   const c = cards[id],
     name = c.name
-  const content =
-    `<span class="picture"><span class="portrait" ${portrait(id)}></span></span>
-    <span class="cost">${c.cost}</span><span class="name">${c.label}</span>` +
-    (locked ? `<i>${icon('lock', 13)}</i>` : recent ? '<i class="new">新</i>' : '')
+  const content = `<span class="cardFace">
+    <span class="picture"><span class="portrait" ${portrait(id)}></span></span>
+    <span class="cost">${c.cost}</span><span class="name">${c.label}</span>
+    ${locked ? `<i>${icon('lock', 13)}</i>` : recent ? '<i class="new">新</i>' : ''}
+  </span>`
   const cls = 'card ' + c.type + (locked ? ' locked' : '')
   if (!act) return `<div class="${cls}">${content}</div>`
   const prefix =
@@ -343,6 +344,11 @@ export function mountIthaca(shadow, storage) {
         <div class="fan" aria-label="出战卡组预览">${setting.deck.map((id, i) => card(id, 'info', i)).join('')}</div></div>
       </div>
     </div>`
+    // Keep the fan open while crossing the opponent row, without laying a
+    // transparent hit target over that row or the edit button.
+    const menu = $('.menu')
+    $('.deckPeek').addEventListener('pointerenter', () => menu.classList.add('peek'))
+    menu.addEventListener('pointerleave', () => menu.classList.remove('peek'))
     opponent()
     weather()
   }
