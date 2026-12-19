@@ -43,12 +43,14 @@ static bool CommandCaution(NSString *words) {
   NSRange question = [words rangeOfString:@"为什么|是否|怎么" options:NSRegularExpressionSearch];
   if (question.location != NSNotFound) {
     NSString *prefix = [words substringToIndex:question.location];
-    if ([prefix rangeOfString:@"(?:写|加|做|建|补|插入|制作|生成).{0,12}(?:页|演示|幻灯片|笔记|单元格|表格|备注)|(?:页|幻灯片|单元格|备注|标题|正文|笔记).{0,10}(?:写|加|补|改成|换成)"
+    if ([prefix rangeOfString:@"(?:写|加|做|建|补|插入|制作|生成).{0,12}(?:页|演示|幻灯片|笔记|单元格|表格|备注)|(?:页|演示|幻灯片|单元格|备注|标题|正文|笔记).{0,20}(?:写|加|补|改成|换成|介绍|说明|讲清|解释|描述|讨论)"
                     options:NSRegularExpressionSearch].location == NSNotFound) return true;
   }
   if ([words rangeOfString:@"[?？]" options:NSRegularExpressionSearch].location == NSNotFound) return false;
   // A direct request for information can end with a question mark. Keep
   // all preceding withdrawal checks and both independent local readings.
+  if ([words rangeOfString:@"^(?:请你?|麻烦你?|帮我|替我|我想知道).{0,20}(?:页|幻灯片|行|列|单元格|正文|标题|栏).{0,30}(?:是|叫|有|用|差|占)(?:什么|几|哪个|哪些|多少)[^?？]*[?？]$"
+                   options:NSRegularExpressionSearch].location != NSNotFound) return false;
   if ([words rangeOfString:@"^(?:先|再|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我)(?:帮我)?(?:看|查|分析|比较|对比|核对|检查|总结|概括|解释|读)[^?？]+[?？]$"
                    options:NSRegularExpressionSearch].location != NSNotFound) return false;
   return [words rangeOfString:@"^(?:(?:请问)?(?:你|您)?(?:能不能|可不可以|能否|能|可以|方便)(?:帮我|给我|替我|把|打开|切换|去|看|收起|展开|进入)[^?？]+|[^?？]+(?:好吗|行吗|好不好|行不行|可以吗))[?？]$"
