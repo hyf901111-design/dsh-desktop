@@ -231,6 +231,13 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     expect(await run('文件名里包含远航1的文档有几份')).toContain('共 8 份')
     expect(await run('看下前三个带清单的文件名称吧')).toMatch(/共 24 份.*清单72.*清单69.*清单66/)
     expect(await run('标题里带火星的文件有几个')).toContain('共 0 份')
+    expect(await run('帮我数数文件名里有清单的有几份？别动界面。')).toContain('共 24 份')
+    expect(
+      await run('统计一下文件名带远航的有多少份啊，别动界面哦', '统计一下文件明代远航的有多少份啊别动界面哦'),
+    ).toContain('共 48 份')
+    await expect(run('现在文件名含清单的有几份', '现在文件名含远航的有几份')).rejects.toThrow()
+    await expect(run('文件名含清单或者远航的有几份')).rejects.toThrow()
+    expect(await run('当前筛选条件是什么')).toMatch(/所有文件.*共 72 个文件/)
     await expect(run('文件名带清单的资料有几份','文件名带远航的资料有几份')).rejects.toThrow()
     expect(await run('现在筛选出来的PDF文件有多少份？')).toMatch(/共 72 个文件.*PDF 24 份/)
     expect(await run('当前筛的是手动传还是会话生成的？','当前筛的是手动船还是会画生成的')).toMatch(/不限格式.*不限来源/)
@@ -242,6 +249,17 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     }
     expect(await run('刚才筛完 PDF 剩下的文件是多少份？','刚才塞完PDF剩下的文件是多少份？')).toMatch(/所有文件.*72 个文件.*PDF 24 份/)
     expect(await run('现在这些文件有多少份？')).toContain('共 72 个文件')
+    expect(interfaceCandidate('把格式改成只选演示文稿呗', 'knowledge')).toBe(true)
+    const choose = '把格式改成只选演示文稿呗'
+    for (const other of [
+      '把格式改成只选视频呗',
+      '把格式改成只选演示文稿吗',
+      '把格式改成只选演示文稿，等等',
+      '别把格式改成只选演示文稿',
+      '把格式改成只选演示文稿和表格',
+    ])
+      await expect(run(choose, other)).rejects.toThrow()
+    expect(await run(choose, '把格式改成只选演示文稿位。')).toMatch(/PPT.*24 个文件/)
     expect(await run('把文件格式先筛成演示文稿')).toMatch(/PPT.*24 个文件/)
     expect(await run('同时筛成PDF和会话生成的文件')).toMatch(/PDF.*会话生成.*12 个文件/)
     expect(await run('一起筛成演示文稿和手动上传的')).toMatch(/PPT.*手动上传.*12 个文件/)
@@ -252,6 +270,12 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     await expect(run('按大小从小到大排其他条件不变，算了')).rejects.toThrow()
     expect(await run('把刚才按体积排序的操作给撤销掉哈')).toMatch(/PPT.*手动上传.*更新时间降序.*12 个文件/)
     expect(await run('当前的筛选条件是什么？')).toMatch(/PPT.*手动上传.*12 个文件/)
+    const order = '排序换成名称升序，其他筛选别动啊'
+    expect(await run(order, '排序换成名称声序，其他筛选别动啊')).toMatch(/PPT.*手动上传.*名称升序.*12 个文件/)
+    await expect(run('只撤回最近的排序，来源和格式都保留，先等等')).rejects.toThrow()
+    await expect(run('只撤回最近的排序，来源和格式都保留', '只撤回最近的来源，格式保留')).rejects.toThrow()
+    expect(await run('首份文件叫什么名字')).toContain('第一项')
+    expect(await run('只撤回最近的排序，来源和格式都保留')).toMatch(/PPT.*手动上传.*更新时间降序.*12 个文件/)
     expect(await run('暂时恢复所有格式的筛选吧')).toMatch(/手动上传.*36 个文件/)
     expect(await run('目前文件列表的筛选条件是啥')).toMatch(/手动上传.*36 个文件.*不限格式/)
     expect(await run('一起筛成演示文稿和手动上传的')).toMatch(/PPT.*手动上传.*12 个文件/)

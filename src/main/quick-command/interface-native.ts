@@ -33,7 +33,9 @@ export function nativeCandidate(text:string,mode?:string){
   if(mode==='research')return boardCandidate(text)
   if(mode==='messaging')return draft.test(text)&&(draftAction.test(text)||question.test(text))
   if(mode!=='knowledge')return false
-  if(formCandidate(text,mode)||fileField(text)||/(?:切换|切|改|设)(?:为|到|成)[a-z]{2,12}(?:文件)?格式/iu.test(text))return true
+  // A field assignment stays with this page, including when the
+  // option label is also a document type or its transcript is incomplete.
+  if(beginsAssignment(text,mode)||formCandidate(text,mode)||fileField(text)||/(?:切换|切|改|设)(?:为|到|成)[a-z]{2,12}(?:文件)?格式/iu.test(text))return true
   if(control.test(text))return false
   if(fileNameScope(text)||fileFilterStatus(text)||undoFileFilter(text)||onlyFormats(text)||analysisCandidate(text,mode))return true
   return (documents.test(text)||/剩[多几下]|匹配|只看|有几份|多少份|大到小|小到大|最新的/u.test(text))&&(cmd.test(text)||question.test(text)||filterAction.test(text)||orderBy.test(text)||undoFileFilter(text))
@@ -142,11 +144,11 @@ function fileReply(state:KnowledgeViewResult,text:string,inspecting=false,witnes
     f.savedOnly?'仅收藏':'', f.query?'有搜索词':'',
     '按'+({size:'大小',name:'名称',updatedAt:'更新时间'})[sort]+((f.ascending??sort==='name')?'升序':'降序')
   ]
-  const top=/(?:排(?:在)?|开头|最前面)?(?:第[一1](?![0-9一二三四五六七八九十])|头一|最前面(?:那)?[一1]?)(?:[份个项条名]|的)?(?:文件|文档|资料|结果|叫)|第一个/u.test(text)
+  const top=/(?:排(?:在)?|开头|最前面)?(?:第[一1](?![0-9一二三四五六七八九十])|首(?=[份个项条名])|头一|最前面(?:那)?[一1]?)(?:[份个项条名]|的)?(?:文件|文档|资料|结果|叫)|第一个/u.test(text)
   const first=/(?:前|头)(?:面|头)?的?那?([一二两三四五1-5])(?:个|份|项|条|名)/u.exec(text)?.[1]
   const limit=first?(Number(first)||'〇一二三四五'.indexOf(first.replace('两','二'))):top?1:5
   const names=state.documents.slice(0,limit).map(row=>row.name.replace(/[\p{C}]+/gu,' ').slice(0,62))
-  const list=top||first||/读出|读给|念|叫什么|哪些|哪几|名字|名称|文件名(?:是|为|叫)|列出|标题|排在前|有哪些/u.test(text)
+  const list=top||first||/读出|读给|念(?!一?下?(?:现在|目前|当前|所选|排序|筛选|过滤|条件))|叫什么|哪些|哪几|名字|名称|文件名(?:是|为|叫)|列出|标题|排在前|有哪些/u.test(text)
   const questionText=inspecting?text:(fileField(text)?.report??text.slice(viewDirective(text).length))
   if(questionText&&/(?:什么|啥|哪[种类些])(?:文件)?(?:类型|格式)|(?:类型|格式).{0,5}(?:是什么|是啥|分别|列出)/u.test(questionText)&&
       /前|头|第[一1]|最[大小新旧]/u.test(questionText)){
@@ -188,7 +190,7 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
   const scope=fileNameScope(text)
   const device=local?fileNameScope(local):scope
   if(scope||device){
-    if(!scope||!device||scope.limit!==device.limit||scope.value.toLowerCase()!==device.value.toLowerCase())throw Error('请确认要核对的文件名片段')
+    if(!scope||!device||!scope.exact&&!device.exact||scope.limit!==device.limit||scope.value.toLowerCase()!==device.value.toLowerCase())throw Error('请确认要核对的文件名片段')
     const result=await read(scope.value)
     if(result.nameContains!==scope.value||result.count<result.documents.length||
       result.documents.some(d=>!d.name.normalize('NFKC').toLowerCase().includes(scope.value.toLowerCase())))throw Error('未核实文件名筛选范围')
@@ -196,6 +198,10 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
     return '当前列表里文件名含“'+scope.value+'”的共 '+result.count+' 份'+(names.length?
       (names.length===result.count?'，分别为':'，前 '+names.length+' 份为')+names.join('、'):'')
   }
+  // Never answer a qualified count with the total if the restriction
+  // can't be resolved. An exact file title may itself contain a command.
+  if([text,local].some(t=>t&&/(?:文件名(?:称)?|文件的名[称字])(?:里[面头]?|中)?(?:含|包含|带|叫).{1,48}(?:多少|几份|几项|几条|哪些|哪几)/u.test(words(t))))
+    throw Error('未核实文件名范围，请说明名称里要包含哪些字')
   const before=await read()
   if(fileFilterStatus(text)){
     const f=before.filter

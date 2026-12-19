@@ -1,7 +1,7 @@
 import { interfaceFields } from '../../shared/command-interface'
 import { knowledgeFormats, knowledgeSources, type KnowledgeFilter } from '../../shared/knowledge-library'
 import { safeViewReport } from './interface-clauses'
-import { sameLabel } from './interface-sounds'
+import { sameLabel, syllables } from './interface-sounds'
 
 // The vocabulary is provided by the client, not learned from the current
 // document, a row title or a model response. Each positive assignment
@@ -57,7 +57,7 @@ const followEdit =
 type Cell = { field: string; id: string; direction?: string }
 type Reading = { cells: Cell[]; report: string; exact: boolean; witness?: AssignmentWitness; from?: string; requiresPeerConnector?: boolean }
 const verbs = ['筛选', '筛', '切换', '换', '调', '切', '改', '设', '设置', '调整', '选择', '选']
-const prepare = /^(?:至|成|到|回|为|选到|改为|换成|设为|切到|切回|调成|选择|选)/u
+const prepare = /^(?:(?:至|成|到|回|为)(?:(?:只|仅)(?:选择?|看|保留|留下?))?|选到|改为|换成|设为|切到|切回|调成|选择|选)/u
 // A homophone may corroborate the same complete action from the other
 // transcript. It can never authorize a change on its own.
 function at(text: string, offset: number, name: string) {
@@ -261,12 +261,44 @@ const sortDirections = {
 // A spoken "keep the rest" is an invariant on one field assignment,
 // not a global retraction. Parse a complete order and direction, never
 // remove the suffix from a general instruction.
-function retainedOrder(raw:string):Reading|undefined {
-  const text=raw.normalize('NFKC').replace(/[\s，,。！!]/gu,'').replace(fillers,'')
-  const m=/^(?:文件|列表)?(?:排序(?:方式)?(?:换成|改成|改为|换乘|调成|切到))?按(?:照)?(.{2,6}?)([升降]序|从.到.|由.到.)排(?:序|列|一下)?(?:别的|其[他它](?:的|条件|筛选|设置)?|剩下的)(?:都|先|保持)?(?:不动|不变|保持不变|照旧|保留|别动)(?:哈|哦|啊|就好|就行)?$/u.exec(text)
-  if(!m)return
-  const result=ordered('改为按'+m[1]+m[2]+'排序')
-  return result&&{...result,exact:!text.includes('换乘')}
+function retainedOrder(raw: string): Reading | undefined {
+  const text = raw
+    .normalize('NFKC')
+    .replace(/[\s，,。！!]/gu, '')
+    .replace(fillers, '')
+  const m =
+    /^(?:文件|列表)?(?:(?:排序|顺序)(?:方式)?(?:换成|改成|改为|换乘|调成|切到)(?:按(?:照)?)?|按(?:照)?)(.{2,6}?)(.序|从.到.|由.到.)(?:排(?:序|列|一下)?)?(?:别的|其[他它](?:的|条件|筛选|设置)?|剩下的)(?:都|先|保持)?(?:不动|不变|保持不变|照旧|保留|别动)(?:哈|哦|啊|就好|就行)?$/u.exec(
+      text,
+    )
+  if (!m) return
+  const direction = ['升序', '降序'].find((label) => sameLabel(m[2]!, label)) ?? m[2]!
+  const result = ordered('改为按' + m[1] + direction + '排序')
+  return result && { ...result, exact: m[2] === direction && !text.includes('换乘') }
+}
+
+// A scoped undo is independent of the sort key. Reversible only when
+// the current revision still matches a receipt that changed ordering alone.
+export function retainedSortUndo(raw: string) {
+  if (raw.length > 96) return false
+  const text = raw
+    .normalize('NFKC')
+    .replace(/[\s，,。！!]/gu, '')
+    .replace(fillers, '')
+  const undo =
+    /^(.)?(?:撤[销掉回]|还原|恢复)(?:一下)?(?:最近|刚才|刚刚|刚|上次|上一步)(?:改|换|切|调|设置|调整)?(?:过|好|完)?的?(?:文件|列表)?(?:排序|顺序)(?:调整|动作|操作|变动|改动)?/u.exec(
+      text,
+    )
+  if (!undo || (undo[1] && !sameLabel(undo[1], '只'))) return false
+  const guard = text.slice(undo[0].length).replace(/[呀哦哈啊呗吧]$/u, '')
+  const keep =
+    /^(?:把)?((?:其[他它]|别的|原来|当前)?(?:选[好中]的?)?(?:条件|筛选条件|筛选|范围|格式|来源|类型|搜索词)(?:.(?:格式|来源|类型|搜索词))?)(?:的|要|得|都|给我|继续|先){0,3}(.+)$/u.exec(
+      guard,
+    )
+  if (!keep) return false
+  const fields = keep[1]!.match(/(?:格式|来源|类型|搜索词)(.)(?:格式|来源|类型|搜索词)/u)
+  if (fields && !['和', '与', '及', '跟', '、'].some((s) => sameLabel(s, fields[1]!))) return false
+  if (!fields && /(?:条件|筛选|范围).+(?:格式|来源|类型|搜索词)/u.test(keep[1]!)) return false
+  return /^(?:不动|不变|保持不变|照旧|保留|留着|别动)$/u.test(keep[2]!) || sameLabel(keep[2]!, '留着')
 }
 
 // The sort key in an undo is a precondition on the last receipt,
@@ -298,15 +330,21 @@ function ordered(text: string): Reading | undefined {
 
 function parse(raw: string, surface: string): Reading | undefined {
   const schema = Object.hasOwn(schemas, surface) ? schemas[surface] : undefined
-  if (!schema || raw.length > 125 || unsafe.test(raw) || !/切|调|改|设|选|重置|换|筛|过滤|排|去掉|除去|撤掉/u.test(raw))
-    return
+  if (!schema || raw.length > 125) return
+  // A fully parsed order ending in "其他条件别动" is a constraint.
+  // Do not exempt that suffix from the general veto in any other case.
+  if (schema === knowledge) {
+    const pinned = retainedOrder(raw)
+    if (pinned) return pinned
+  }
+  if (unsafe.test(raw) || !/切|调|改|设|选|重置|换|筛|过滤|排|去掉|除去|撤掉/u.test(raw)) return
   let text = raw
     .normalize('NFKC')
     .replace(/\s+/gu, '')
     .replace(/[。.!！]+$/u, '')
     .replace(fillers, '')
-  text = text.replace(/(?:的)?(?:试试(?:看)?|试一下|试试看|就行|就好|吧|哈|一下)$/u, '').replace(/[。.!！,，]+$/u, '')
-  const selection = enumSelection(text, schema) ?? (schema === knowledge ? retainedOrder(raw) ?? ordered(text) : undefined)
+  text = text.replace(/(?:的)?(?:试试(?:看)?|试一下|试试看|就行|就好|吧|哈|呗|哦|啊|呀|一下)$/u, '').replace(/[。.!！,，]+$/u, '')
+  const selection = enumSelection(text, schema) ?? (schema === knowledge ? ordered(text) : undefined)
   if (selection) return selection
   if (!text || !/分类|标签页|页签|选项卡|栏目|分区|类型|状态|来源|格式|排序|文件|PDF|PPT|手动|会话|演示/iu.test(text))
     return
@@ -388,9 +426,28 @@ export function knowledgeFormPreview(raw: string) {
   if (form?.cells.some((c) => c.field === 'sources' && c.id === 'upload'))
     return '选择文件来源为手动上传的文件' + form.report
 }
+// A local recognizer can spell a final unstressed particle as a noun.
+// Accept the echo only after the authenticated reading consumed one exact
+// enumerated assignment and both retained the complete same stem. It may
+// not corroborate a question, search, report, or a free-form value.
+function assignmentEcho(raw:string,local:string,surface:string,authoritative?:Reading){
+  if(!authoritative?.exact||authoritative.cells.length!==1||authoritative.report||/[?？]/u.test(raw+local))return
+  const strip=(s:string)=>s.normalize('NFKC').replace(/[\s,，。！!]/gu,'')
+  const a=strip(raw), b=strip(local)
+  if(a.length!==b.length||a.slice(0,-1)!==b.slice(0,-1)||!/[吧呗啊哈哦呀]$/u.test(a))return
+  const last=b.at(-1)!
+  if(!/^[啊呀哦哇阿压亚丫哈巴八贝喂位]$/u.test(last))return
+  // In sentence-final position 呗 is bei, not the dictionary's
+  // standalone reading bài.
+  const vowel=(s:string)=>(s==='呗'?'bei':syllables(s)).replace(/^[bwhy]/u,'')
+  if(vowel(last)!==vowel(a.at(-1)!))return
+  const echo=parse(b.slice(0,-1),surface)
+  return echo?.exact?echo:undefined
+}
+
 export function viewForm(raw: string, local: string | undefined, surface: string) {
   const a = parse(raw, surface)
-  const b = local ? parse(local, surface) : a
+  const b = local ? parse(local, surface) ?? assignmentEcho(raw,local,surface,a) : a
   if (!a && !b) {
     const unresolved = (s: string) => {
       const head = s
