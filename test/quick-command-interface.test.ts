@@ -759,3 +759,20 @@ it('distinguishes tabs and preserved panels from global app switches',async()=>{
   await expect(run('收起右边的面板，右边照旧')).rejects.toThrow()
   expect(navigate).toHaveBeenCalledTimes(3)
 })
+
+it('buffers a partial readback or tab restriction but never grants a partial permission to act',()=>{
+  const head='帮我切到右侧面板的文件标签页，'
+  const other='换到右边的工作叶签，'
+  for(const tail of ['别打','不要切到整','不用打开完整的文','别打开全部文件主']){
+    expect(pendingViewQualifier(head+tail)).toBe(true)
+    expect(qualifiedInterface(head+tail)).toBeUndefined()
+  }
+  expect(pendingViewQualifier(other+'不用打开整个工作应')).toBe(true)
+  expect(pendingViewQualifier('按顺序把看板上卡片标题报一遍，确认一下名称对不')).toBe(true)
+  for(const tail of ['别打开知识库','别打开文件了算了','不要切到工作','别打开整个文件，等等','别打开其他的']){
+    expect(pendingViewQualifier(head+tail)).toBe(false)
+    expect(qualifiedInterface(head+tail)).toBeUndefined()
+  }
+  expect(pendingViewQualifier('打开网页，别打开完整的文')).toBe(false)
+  expect(pendingViewQualifier('刚才叫你给看板改名，哎不对不')).toBe(false)
+})
