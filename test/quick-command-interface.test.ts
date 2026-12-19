@@ -1337,6 +1337,50 @@ it('uses the side and control role to ground a view change with a follow-up ques
   }
 })
 
+it('intersects title matches with a negative property before counting and checks any stated size', async () => {
+  const { page, run, get, state } = await fixture()
+  try {
+    const before = await get({})
+    const query = '现在这两条带晨报的任务，看看还有多少没做完的？'
+    expect(await run(query)).toMatch(/晨报.*共 2 条.*未完成 2 条/)
+    expect(await run('标题里带晨报的任务，没暂停的有哪些呀？')).toMatch(/共 2 条.*排除已暂停后 1 条.*西区晨报/)
+    await expect(run(query.replace('两条', '三条'))).rejects.toThrow(/数量不同/)
+    await expect(run(query, query.replace('没做完', '完成'))).rejects.toThrow()
+    await expect(run(query, query.replace('晨报', '排班'))).rejects.toThrow()
+    await expect(run('这两条任务还有几条没完成？')).rejects.toThrow(/数量/)
+    expect((await get({})).facts).toEqual(before.facts)
+    const direct = '再筛下标题里含“晨报”的任务吧'
+    await expect(run(direct, direct.replace('晨报', '清点'))).rejects.toThrow()
+    expect((await get({})).facts).toEqual(before.facts)
+    expect(await run(direct, '在筛下标题里含晨报的任务吧')).toMatch(/2 条任务.*按名称核对/)
+    expect(await run('这两条任务还有几条没完成？')).toMatch(/未完成 2 条/)
+    expect((await state()).violations).toEqual([])
+  } finally {
+    await page.close()
+  }
+})
+
+it('hears a coordinated range despite pauses and gives names plus totals for a tab-local state question', async () => {
+  const { page, run, get, state } = await fixture('plugin')
+  try {
+    const before = await get({})
+    const names = before.groups!.results!.names
+    const bound = await run('这列表。开头。跟末尾那俩插件名字分别是什么？')
+    expect(bound).toContain(names[0]!)
+    expect(bound).toContain(names.at(-1)!)
+    expect(bound).not.toContain(names[1]!)
+    expect(await run('哪些插件是没启用的呢？')).toMatch(/未启用 1 项.*日历桥接/)
+    const q = '这里总共有几项，启用的有哪些'
+    expect(interfaceCandidate(q, 'integrations')).toBe(true)
+    expect(await run(q)).toMatch(/3 项.*已启用 2 项.*地图检索/)
+    expect((await get({})).facts).toEqual(before.facts)
+    expect(await run('用搜索栏查一下日历这个内容哈', '用搜索蓝查一下日历这个内容哈')).toMatch(/1 项/)
+    expect((await state()).violations).toEqual([])
+  } finally {
+    await page.close()
+  }
+})
+
 it('computes local row subsets and resolves follow-ups only against the same live observation',async()=>{
   const {page,run,get,state}=await fixture()
   try{

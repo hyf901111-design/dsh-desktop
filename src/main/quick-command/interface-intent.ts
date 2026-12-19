@@ -55,7 +55,8 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   // In a bound list, ordinary requests to read titles or compare results
   // should not need to repeat the app's name on every turn.
   if(mode&&['scheduled','integrations','knowledge'].includes(mode)&&
-     /任务|分类|每类|各类|类别|列表|结果|匹配(?:项|的)|条件|插件|技能|总数|名称|名字|文件|条目/u.test(text)&&
+     (/任务|分类|每类|各类|类别|列表|结果|匹配(?:项|的)|条件|插件|技能|总数|名称|名字|文件|条目/u.test(text)||
+       mode==='integrations'&&/(?:这[里边]|当前|总共|一共).{0,16}(?:启用|停用|禁用|开着|关着|开关)/u.test(text))&&
      /念|读|报|数一|看看|说说|几个|几[条项份]|多少[个条项份]?|哪些|什么|哪种|啥|分别|有没有/u.test(text))return true
   if(!strong && (mode && !['integrations','scheduled','knowledge'].includes(mode) || !related.test(text)))return false
   return read.test(text)||direct.test(text)
@@ -103,7 +104,9 @@ export function factsFor(text:string,view:InterfaceSnapshot){
     if(pick.test(text)&&(/任务|状态|开[着启]|筛选|条件|类型|过滤|分类|类别|选中|选择|选的|哪[一几种类]|在哪个/u.test(text)))result.add('filters')
     if(count.test(text))result.add('count')
     if(distribution.test(text)&&(count.test(text)||/各|分别|多少|对比|统计|哪些|分布|情况/u.test(text)))result.add('breakdown')
-    if(asksPosition(text)||facet&&names.test(text)||/名字|名称|都叫|念.{0,5}(给|一)/u.test(text)||names.test(text)&&!group.test(text)&&!whichPage.test(text))result.add('names')
+    const namedStatus=(view.surface==='integrations'||view.surface==='scheduled')&&
+       /(?:哪些|哪几个|哪几条|哪几项).{0,24}(?:启用|开着|停用|禁用|关闭|关着|开启|暂停|完成)|(?:启用|停用|禁用|开启|暂停|完成|开着|关着)的.{0,10}(?:哪些|哪几)/u.test(text)
+    if(namedStatus||asksPosition(text)||facet&&names.test(text)||/名字|名称|都叫|念.{0,5}(给|一)/u.test(text)||names.test(text)&&!group.test(text)&&!whichPage.test(text))result.add('names')
   }
   return [...result]
 }

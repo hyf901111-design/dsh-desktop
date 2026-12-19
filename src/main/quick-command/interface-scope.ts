@@ -132,7 +132,7 @@ function categoryRead(view: InterfaceSnapshot, text: string, witness?: string) {
 
 type Exclusion = { base: string; omit: string; title: string; all: boolean }
 const states = Object.keys(interfaceFields.status)
-function excluded(raw: string): Exclusion | undefined {
+export function excluded(raw: string): Exclusion | undefined {
   const all = /所有任务|全(?:部|部的)任务|筛选前|过滤前|未筛选时/u.test(raw)
   const text = raw.replace(/有没有|是不是|对不对/gu, '')
   const hit =

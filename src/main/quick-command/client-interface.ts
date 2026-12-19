@@ -172,7 +172,7 @@ export class ClientInterface {
       if(past&&priorLocal&&past.join()!==priorLocal.join())throw Error(rejected)
       return reply(view,past??priorLocal!)
     }
-    const scoped=['scheduled','integrations'].includes(view.surface)&&
+    const scoped=!inspection&&['scheduled','integrations'].includes(view.surface)&&
       !controlCandidate(text,view.surface)&&scopedListReading(view,text,local)
     if(typeof scoped==='string')return scoped
     if(scoped){
@@ -369,6 +369,17 @@ export class ClientInterface {
     }catch(error){
       if(!completed.length||signal.aborted)throw error
       throw Error('只完成部分操作，已停止。'+reply(view,completed))
+    }
+    if (slot?.verifyNames) {
+      // Scheduled search also indexes private task instructions. Never
+      // present hits in those instructions as matching title text.
+      const rows = view.groups?.results
+      const receipt = reply(view, completed)
+      if (!rows || rows.names.length !== rows.count || rows.names.some((name) => !name))
+        return receipt + '。预览不完整，无法逐项核对名称'
+      const term = slot.verifyNames.toLowerCase()
+      const n = rows.names.filter((name) => name.toLowerCase().includes(term)).length
+      return receipt + (n === rows.count ? '。已按名称核对' : '。搜索还匹配其他内容，名称符合的有 ' + n + ' 项')
     }
     if(slot?.listReceipt&&followUp)return listReceipt(view,followUp,beforeSearch)
     if(followUp && view.groups && steps.some(step=>'field' in step||typeof step.go==='string')){

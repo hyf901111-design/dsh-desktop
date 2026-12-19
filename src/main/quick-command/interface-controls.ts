@@ -122,7 +122,7 @@ function category(raw: string, withQuery = false): Category | undefined {
   }
 }
 
-type Slot = { change: InterfaceChange; report: string; then?: InterfaceChange; listReceipt?: true }
+type Slot = { change: InterfaceChange; report: string; then?: InterfaceChange; listReceipt?: true; verifyNames?: string }
 
 // A query is data. Resolve a bounded widget prefix by sound, then require
 // exact agreement on the literal. Never extend a repair through user text.
@@ -148,6 +148,21 @@ const keywordField=/^(?:(?:再)?(?:加|添加|增加|叠加)(?:一?个|一?项|�
 
 function boxTarget(raw:string) {
   return stripPolite(compact(raw)).replace(/^(?:页面|列表|当前页|这个分类|这页)(?:的|里|上|上面的)?/u, '')
+}
+
+// A title in a read is a predicate (rowSlice). An explicit imperative
+// may instead set the list search box. The two transcripts must carry
+// the same complete keyword, never a homophone or a guessed substring.
+function filterByName(raw:string){
+  if(raw.length>94||/如果|应该|是否|先别|不用|搜索吗|还是|算了|怎么|帮我想|说过|不对|要不要|然后|以及|再把|同时|顺便|并且|点击|打开|切换|切到|删除|清空|发送|执行/u.test(raw))return
+  const m=/^(?:嗯|哎|哦|对了|请你?|现在|麻烦你?|帮我|给我|就|再|在|先|[,，]){0,6}(筛选?一?下|筛选?出|过滤出|只(?:留|看|显示|保留))(?:(?:名字|名称|标题)(?:里|中|里面)?)(?:带有?|含有?|包含|有)[,，]?(?:[“「'‘"]([^”」'’"]{1,32})[”」'’"]|([\p{Script=Han}a-zA-Z0-9_-]{1,24}?))的(内容|结果|条目|(?:定时)?任务|工具|插件|技能|应用)(?:就行|即可|一下|哈|啊|呀|吧|哦|呗)?[。.！!？?]*$/u.exec(compact(raw))
+  if(!m)return
+  const literal=m[2]??m[3]!
+  const quote= /[“「'‘"]([^”」'’"]+)[”」'’"]/u.exec(raw)
+  const value=quote?quote[1]!:literal
+  if(!safeInterfaceQuery(value)||!value.trim()||/或者|换成|还有|的任务|的内容|修改|状态|类型|启用|禁用|筛选|[?？,，。；;]/u.test(value))return
+  // A typed question with no other witness cannot grant write access.
+  return { value, role:m[4]!, question:/[？?]/u.test(raw) }
 }
 
 function queryBox(raw: string, spoken=false) {
@@ -190,7 +205,7 @@ function queryBox(raw: string, spoken=false) {
       const literal = spoken && data.length>=3 && !/(?:哈哈|哦哦|啊啊|吧吧)$/u.test(data)
         ? data.replace(/[，,]?[哈哦啊呗吧]$/u,'') : data
       if (quoted && compact(quoted[0]) !== literal) return
-      const value = quoted?.[1] ?? literal
+      const value = quoted?.[1] ?? (spoken?literal.replace(/^(.{2,40}?)(?:这个|这组)(?:词|词组|关键[字词]|内容)$/u,'$1'):literal)
       if (
         !safeInterfaceQuery(value) ||
         !value.trim() ||
@@ -232,7 +247,7 @@ export function controlCandidate(text: string, mode?: string) {
   return (
     (mode === 'integrations' && (!!category(text) || !!categorySearch(text))) ||
     (mode === 'scheduled' && !!inclusiveTaskType(text)) ||
-    ((mode==='scheduled'||mode==='integrations') && keywordField.test(boxTarget(text))) ||
+    ((mode==='scheduled'||mode==='integrations') && (keywordField.test(boxTarget(text))||!!filterByName(text))) ||
     assignmentCandidate(text, mode) ||
     formCandidate(text, mode)
   )
@@ -337,6 +352,27 @@ function tabAndReport(first: string, local: string | undefined, view: InterfaceS
 }
 
 export function resolveControl(first: string, local: string | undefined, view: InterfaceSnapshot): Slot | undefined {
+  if (view.surface === 'scheduled' || view.surface === 'integrations') {
+    const primary = filterByName(first)
+    const witness = local ? filterByName(local) : primary
+    if (primary || witness) {
+      if (
+        !primary ||
+        !witness ||
+        primary.value !== witness.value ||
+        primary.role !== witness.role ||
+        !view.fields.search ||
+        (primary.question && witness.question) ||
+        (/任务/u.test(primary.role) && view.surface !== 'scheduled') ||
+        (/^(?:技能|插件|应用)$/u.test(primary.role) &&
+          !Object.entries(interfaceFields.category).some(
+            ([id, name]) => view.selected?.category === id && name === primary.role,
+          ))
+      )
+        throw Error('未确认列表、筛选词或操作意图，已保留原有条件')
+      return { change: { field: 'search', value: primary.value }, report: '', verifyNames: primary.value }
+    }
+  }
   // Once an assignment starts, the field owns the entire utterance.
   // A rejected literal must not fall through to a reset in its suffix.
   if ((view.surface==='scheduled'||view.surface==='integrations') &&

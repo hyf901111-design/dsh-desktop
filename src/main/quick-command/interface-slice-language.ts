@@ -3,7 +3,8 @@ import { withdrawnRequest } from '../../shared/spoken-navigation'
 
 export type RowScope =
   | { kind: 'indices'; side: 'first' | 'last'; count: number }
-  | { kind: 'name'; match: 'starts' | 'ends' | 'contains'; literal: string }
+  | { kind: 'name'; match: 'starts' | 'ends' | 'contains'; literal: string; count?: number }
+  | { kind: 'current'; count:number }
   | { kind: 'previous'; count?: number }
 
 const previous =
@@ -15,7 +16,7 @@ const predicate =
 const read =
   /[?？吗呢]|多少|几[项条个类]|有哪|哪[一几个些条项种]|数[一数下]|有没有|叫什么|是谁|啥|什么|列出|念|告诉|报[个一下给]|读出|比[重例较]|占比|差多少|各自|分别|是不是|是否|还是/u
 const unsafe =
-  /转述|下令|说过|[你他她我]说|当时|刚才说|上次说|假如|有人|说的|如果|怎么做|教我|算了|等等|不对|取消|不想|不许|不要|(?<![分特识区级差])别(?!的)|停一下|打开(?!的|了没)|关闭(?!的)|删|执行|修改|改[成掉为]|改名|设置|启用一下|暂停一下|先把|编辑|点击|点[一开]|添加|开启一下|清除|重置|清空|搜(?!索结果)|查找|切[换回到]|换[到成]|筛选(?!结果|条件)|只[看留要]|只显示|给我开|发[送给到]|支付|授权|密码|密钥|私钥|验证码|上传|付款|操作|创建|复制|写入|填入|粘贴|转账|外部|微信|看板|幻灯|表格|单元格|文稿|画布|知识库|浏览器|文件|侧栏|面板|页签|主题/u
+  /转述|下令|说过|[你他她我]说|当时|刚才说|上次说|假如|有人|说的|如果|怎么做|教我|算了|等等|不对|取消|不想|不许|不要|(?<![分特识区级差])别(?!的)|停一下|打开(?!的|了没)|关闭(?!的)|删|执行|修改|改[成掉为]|改名|设置|启用一下|暂停一下|先把|编辑|点击|点[一开]|添加|开启一下|清除|重置|清空|搜(?!索结果)|查找|切[换回到]|换[到成]|筛选(?!结果|条件)|筛一?下|筛出|过滤出|只[看留要]|只显示|给我开|发[送给到]|支付|授权|密码|密钥|私钥|验证码|上传|付款|操作|创建|复制|写入|填入|粘贴|转账|外部|微信|看板|幻灯|表格|单元格|文稿|画布|知识库|浏览器|文件|侧栏|面板|页签|主题/u
 
 // A slice only licenses a question about the visible rows. It cannot be
 // translated into a filter, a text entry, a switch or a document action.
@@ -23,9 +24,19 @@ export function rowSlice(raw: string): { scope: RowScope; question: string } | u
   if (raw.length > 148) return
   // Only repair sounds in bounded *grammar* positions, never edit a
   // quoted title, a value following the predicate, or the actual transcript.
+  let expected: number | undefined
   const text = raw
     .normalize('NFKC')
     .replace(/\s+/gu, '')
+    // A stated size is a check on the named subset, not a substitute
+    // for finding its members on the current screen.
+    .replace(
+      /^(?:现在|当前|这会儿|再|帮我|请你?|看[看下]|确认一下|列表里|结果里|问下|查一下|就){0,6}[这那]([一二两三四五六七八九十俩1-9][一二三四五六七八九十0-9]?)[条个项][,，。]?(?=(?:名称|名字|标题)?(?:里|中)?(?:带|包含|含有|以|用).{1,36}的(?:定时任务|任务|技能|插件|应用|条目|结果))/u,
+      (_all, n, _offset, full) => {
+        expected = spokenOrdinal(n.replace('俩', '两')) ?? 0
+        return /^(?:标题|名称|名字)/u.test(full.slice(_all.length)) ? '' : '名称'
+      },
+    )
     .replace(
       /^((?:请你?|帮我|给我|想知道|读出|看看|查下|查一下|念一下|说一下|列出|数数|那|再){0,4})(?=(?:带|包含|含有).{1,24}的(?:定时任务|任务|技能|插件|应用|条目|结果))/u,
       '$1名称',
@@ -38,6 +49,17 @@ export function rowSlice(raw: string): { scope: RowScope; question: string } | u
       '$1里',
     )
   if (!read.test(text) || unsafe.test(text) || withdrawnRequest(text)) return
+  // A bare cardinal ("these three") is a claim about the visible
+  // population. Do not silently answer about a larger list. Keep named,
+  // ordinal, and explicit previous-result references on their own paths.
+  const current =
+    /^(?:现在|当前|这里|这会儿|再|帮我|请你?|看[看下]|确认一下|列表里|结果里|问下|查一下|就){0,6}[这那]([一二两三四五六七八九十1-9][一二三四五六七八九十0-9]?)[条项个]((?:(?:定时)?任务|插件|应用|技能|条目|结果)?(?:中|里|里面|当中|之中)?[,，。]?(?:看看|请问|确认下|查下|再)?(?:还|一共|总共)?(?:有(?:哪|多少|几[个条项])|多少|几[个条项]|哪[个些几]|有?没(?:有)?(?:做完|完成|启用|暂停)|未(?:完成|暂停|启用)).*)$/u.exec(
+      text,
+    )
+  if (current && !predicate.test(text) && !ordinal.test(text)) {
+    const count = spokenOrdinal(current[1]!)
+    if (count) return { scope: { kind: 'current', count }, question: current[2]! }
+  }
   const prior = previous.exec(text)
   const span = ordinal.exec(text)
   const title = predicate.exec(text)
@@ -75,7 +97,7 @@ export function rowSlice(raw: string): { scope: RowScope; question: string } | u
   const literal = title![1] ?? title![2]!
   const match = title![3] ? (/结尾|收尾/u.test(title![3]) ? 'ends' : 'starts') : 'contains'
   if (!literal || /以及|或者|还有|包含|开头|结尾|帮我|然后|当中|[，,。?？]|这个|那个|哪些|几个/u.test(literal)) return
-  return { scope: { kind: 'name', match, literal }, question }
+  return { scope: { kind: 'name', match, literal, ...(expected !== undefined ? { count: expected } : {}) }, question }
 }
 
 export function pendingRowSlice(raw: string) {

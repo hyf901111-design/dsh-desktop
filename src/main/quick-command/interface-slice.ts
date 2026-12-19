@@ -8,6 +8,7 @@ import {
 import { compareBuckets, matchGroups, requestedKeys, statisticQuestion } from './interface-analysis'
 import { groupLabels } from './interface-facets'
 import { interfaceLabels } from './interface-speech'
+import { excluded } from './interface-scope'
 import { rowSlice, type RowScope } from './interface-slice-language'
 import type { Interpret } from './interface-choice'
 import type { InterfaceCommand } from './interface-native'
@@ -44,6 +45,10 @@ function select(scope: RowScope, rows: InterfaceList, prior?: Reference) {
     return Array.from({ length: scope.count }, (_, i) => i + start)
   }
   if (n !== rows.names.length || rows.names.some((name) => !name)) throw Error(partial)
+  if (scope.kind === 'current') {
+    if (scope.count !== n) throw Error('当前列表数量与所说的不同，请指定要核对的条目')
+    return rows.names.map((_, i) => i)
+  }
   const term = norm(scope.literal)
   const method = scope.match === 'contains' ? 'includes' : scope.match === 'starts' ? 'startsWith' : 'endsWith'
   return rows.names.flatMap((name, i) => (norm(name)[method](term) ? [i] : []))
@@ -139,12 +144,16 @@ export class ListInspection {
     }
     const indices = select(scope, rows, prior)
     const unit = task ? ' 条' : ' 项'
+    if (scope.kind === 'name' && scope.count !== undefined && scope.count !== indices.length)
+      throw Error('当前列表名称符合的有 ' + indices.length + unit + '，与所说数量不同，请核对筛选')
     const title =
       scope.kind === 'name'
         ? '名称' + { starts: '开头为', ends: '结尾为', contains: '包含' }[scope.match] + '“' + scope.literal + '”'
-        : scope.kind === 'previous'
-          ? '上次读到的项目'
-          : (scope.side === 'first' ? '最前' : '最后') + scope.count + unit
+        : scope.kind === 'current'
+          ? '当前列表'
+          : scope.kind === 'previous'
+            ? '上次读到的项目'
+            : (scope.side === 'first' ? '最前' : '最后') + scope.count + unit
     const entries = indices.map((i) => {
       const attrs = rows.attributes![i]
       if (!rows.names[i] || !attrs?.length || attrs.some((k) => !Object.hasOwn(groupLabels, k))) throw Error(partial)
@@ -155,8 +164,14 @@ export class ListInspection {
     const names = details || /哪一|哪些|哪几|哪个|哪项|哪条|什么名字|叫|名称|名字|标题|谁|列出|读出|念/u.test(question)
     const summary = statisticQuestion(question)
     const answer: string[] = [title + '，共 ' + indices.length + unit]
-    let filters = keys(question, view)
-    const witness = secondary ? keys(secondary.question, view) : []
+    // Apply a negative property *inside* the previously resolved range.
+    // Taking the complement of the whole list would answer a different question.
+    const omit = task ? excluded(interfaceLabels(question)) : undefined
+    if (task && secondary && !isDeepStrictEqual(omit, excluded(interfaceLabels(secondary.question))))
+      throw Error(conflict)
+    if (omit?.all) throw Error('请明确要查全部任务还是指定范围')
+    let filters = omit ? [omit.omit] : keys(question, view)
+    const witness = secondary && !omit ? keys(secondary.question, view) : []
     if (witness.length && filters.length && !isDeepStrictEqual(witness, filters)) throw Error(conflict)
     let token = view.token
     // The cloud may select a fixed attribute ID to interpret an unfamiliar
@@ -188,8 +203,14 @@ export class ListInspection {
     for (const key of filters.length ? filters : ['']) {
       const fields = key ? (key.split('.') as InterfaceAttribute[]) : []
       if (fields.some((k) => !Object.hasOwn(groupLabels, k))) throw Error(conflict)
-      const selected = entries.filter((item) => fields.every((k) => item.attrs.includes(k)))
-      const label = fields.map((k) => groupLabels[k]).join('')
+      const selected = entries.filter((item) => {
+        if (omit) {
+          if (omit.base !== 'results' && !item.attrs.some((attribute) => attribute === omit.base)) return false
+          return !fields.every((k) => item.attrs.includes(k))
+        }
+        return fields.every((k) => item.attrs.includes(k))
+      })
+      const label = omit?.title ?? fields.map((k) => groupLabels[k]).join('')
       for (const row of selected) positions.add(row.index)
       const count = selected.length
       if (label) buckets.push({ label, count })
