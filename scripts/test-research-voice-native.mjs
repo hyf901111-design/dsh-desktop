@@ -597,6 +597,15 @@ test('admits client state questions without treating a new action or cancellatio
     '不用改啊，给我说下结果数量和排序方向','先别改，把文件发给他再说',
     '选中那张卡片宽度设为四百像素，其他别动','选中卡片宽度调成200像素，先别动',
     '请撤回刚才给卡片改标题的那次操作','帮我撤回刚才给卡片改标题的操作，算了',
+    '帮我看看左边栏和底部面板的开关状态，我不想换页面','帮我把面板打开，我不想换页面',
+    '不用打开任务，告诉我第一条的名称和状态','不用打开任务，停掉第一条任务',
+    '读一下筛出来的技能的名字和开关状态，别改','把开关打开，别改',
+    '看看同事分享的那个研究看板是能编辑还是锁住的呀','同事说把看板解锁，怎么能编辑',
+    '把看板上的卡片名字都念一遍我核对下改名对不对','给这张卡改名，不对先别改',
+    '就留表格和演示文稿这两种文件就行，别的不用管','把这些文件都上传，别的不用管',
+    '换右边的知识库页签，别打开整个知识库模式哈','换右边的知识库页签，别打开了',
+    '把刚才改的那个卡片高度给撤掉','把刚才改的那个卡片高度给撤掉，先别动了',
+    '按体积排序最小的先放前面','按体积排序，算了先放一放',
     '列表中哪些任务已经做完，报名字，别动页面','列表中有哪些任务，别动，算了']
   for (const [index, phrase] of phrases.entries()) {
     // Keep the simulated offset within the idle rotation window.
@@ -729,7 +738,7 @@ test('separates a withdrawn clause from the next instruction but waits for a mis
   native.__testAuthorize(id)
   const tone=Float32Array.from({length:12000},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000))
   const silence=ms=>native.__testCommandAudio(48000,Buffer.alloc(48*ms*4))
-  for (const [phrase,hold] of [['打开页面，算了，',false],['打开，',true],['先收起右边栏然后，',true],['请切到演示，',false]]) {
+  for (const [phrase,hold] of [['打开页面，算了，',false],['修改这张卡片，别加别的',false],['把这个分类的',true],['打开，',true],['先收起右边栏然后，',true],['请切到演示，',false]]) {
     const count=()=>events.filter(e=>e.type==='command-end'||e.type==='command-reset').length
     const before=count()
     native.__testCommandAudio(48000,Buffer.from(tone.buffer))
@@ -745,7 +754,7 @@ test('separates a withdrawn clause from the next instruction but waits for a mis
     }
     assert.equal(count(),before+1)
     assert.equal(events.filter(e=>e.type==='command-end'||e.type==='command-reset').at(-1).type,
-      phrase.includes('算了')?'command-reset':'command-end')
+      /算了|别加别的/u.test(phrase)?'command-reset':'command-end')
     native.__testResult(id,phrase,true,false)
     await flush()
   }
