@@ -49,6 +49,12 @@ it('routes right panel installation and removal separately from permanent deleti
   for(const [prompt,intent] of [
     ['把刚才开发的这个应用加入到右侧屏的加号按钮菜单里，以后方便打开','panel-add'],
     ['帮我加到右边栏的＋里','panel-add'],
+    ['把这个应用添加到右侧「＋」菜单','panel-add'],
+    ['把工具加到右边的“+”里','panel-add'],
+    ['加到右侧','panel-add'],
+    ['从右侧移除','panel-remove'],
+    ['将这个应用从右边删掉','panel-remove'],
+    ['从右侧「＋」菜单移除这个应用','panel-remove'],
     ['把这个工具固定到右侧栏','panel-add'],
     ['请从右侧屏的加号菜单删掉这个应用','panel-remove'],
     ['从右边的 + 菜单移除这个工具','panel-remove'],
@@ -61,7 +67,7 @@ it('routes right panel installation and removal separately from permanent deleti
     expect(modeProfilePrompt(clientModeTurn({id:'chat',events:rows}))).toContain('确认')
   }
   expect(await packet([start,human('请删除应用「专注钟」')])).toMatchObject({intent:'delete',targetName:'专注钟'})
-  for(const prompt of ['不要删除这个应用','如何添加到右侧栏？','在这个应用的右侧添加菜单','删除这个应用里的记录','把这个应用里的删除按钮移到右侧','清空右侧聊天记录','别把它加到右侧屏','Do not remove this app from the right panel','做个计算器应用，右边增加加号按钮']){
+  for(const prompt of ['不要删除这个应用','如何添加到右侧栏？','在这个应用的右侧添加菜单','删除这个应用里的记录','把这个应用里的删除按钮移到右侧','清空右侧聊天记录','从右侧删除这条聊天记录','帮我把删除图标加到右侧工具栏','把筛选列表放到右边','别把它加到右侧屏','Do not remove this app from the right panel','做个计算器应用，右边增加加号按钮']){
     expect(await packet([start,human(prompt)]),prompt).toBeUndefined()
   }
 })

@@ -7,11 +7,13 @@ import {deliveryPathsFromFinalText} from './delivery-file-model.js'
 
 // A request can only open a review. Publishing always takes a separate click.
 export function chatAppIntent(text,{ignorePanel=false}={}) {
-  const prompt = authoredInstruction(text?.replace(/[「“"]((?:我的)?应用(?:程序)?)[」”"]/gu,'$1'))
+  const prompt = authoredInstruction(text?.replace(/[「“《"]\s*((?:我的)?应用(?:程序)?|[＋+]|加号)\s*[」”》"]/gu,'$1'))
     .replace(/^\s*>.*$|[\x60][^\x60\n]*[\x60]/gmu,' ').trim()
   if (!prompt || /(?:如何|怎么|怎样|能否|是否|为什么|介绍|示例|比如|举例|什么意思|能不能|[了么]吗|[？?]$)|(?:别|勿|禁止|不用|无需|暂不|不要|不必|取消|停止|先不|不想)[^，。！？\n]{0,20}(?:发布|上架|添加|放到|保存|安装)|(?:应用商店|正式版|外网|公网|推送到|全公司|所有人|全员|对外发布)|\b(?:github|npm|vercel|cloudflare|app store|google play|how to|how (?:do|can)|don't|do not|never|without|example)\b/iu.test(prompt)) return
   if (/(?:别|不要|不用|勿|不必|先不|不想|无需|请勿)[^，。\n]{0,36}(?:移除|删除|删掉|卸载|固定|加入|加到|添加)|别把|删除按钮|移除按钮|删除功能/u.test(prompt)) return
-  const right=/(?:右侧|右边)(?:栏|屏|面板|边栏|窗口|区|的?\s*[＋+]|的?加号|的?菜单)|右栏|\bright[- ](?:side(?:bar)?|panel|pane|drawer)\b/iu.test(prompt)
+  const right=/(?:右侧|右边)(?:栏|屏|面板|边栏|窗口|区|的?\s*(?:[＋+]|加号|菜单))|右栏|\bright[- ](?:side(?:bar)?|panel|pane|drawer)\b/iu.test(prompt) ||
+    // Allow brief follow-up commands, without treating layout edits as installation.
+    /^(?:请|麻烦|帮我|再|也|把|将|它|这个|该|当前|刚才|的|小|应用(?:程序)?|工具|app|\s)*(?:(?:加(?:入|上)?|添加|固定|放)(?:到|至|在|进|入)右[侧边]|从右[侧边](?:移除|删掉|删除|拿掉)(?:这个应用|这个工具|它)?)(?:吧|一下|[。！!]|\s)*$/iu.test(prompt)
   if(right && !ignorePanel) {
     if(/取消.{0,15}固定|(?:移除|删除|删掉|去掉|拿掉|取消固定|撤下|卸载)(?:吧|。|$|.{0,12}(?:这个|入口|菜单|应用|工具|右侧|右边))|\b(?:unpin|remove|delete)\b/iu.test(prompt))return 'panel-remove'
     if(/(?:加(?:入|上)?|添加|固定|放|安装|发布|保存|移动)(?:一下)?(?:到|至|在|进|入).{0,16}右|右(?:侧|边).{0,16}(?:添加|加入|固定|安装|放入).{0,10}(?:这个|应用|工具)|\b(?:add|pin|install|put|save)\b.{0,80}\bright\b/iu.test(prompt))return 'panel-add'
