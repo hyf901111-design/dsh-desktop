@@ -18,6 +18,8 @@ export function protectedInterfaceRead(raw:string,partial=false):string|undefine
   // Scope “tell me” to a question. Never grant write authority because
   // speech-to-text interpreted an address as reported speech or vice versa.
   const inspection=text
+    .replace(/^(?=.{0,66}(?:能编辑|可编辑|可写|锁住|锁定|只读|能改))((?:请|帮我|想|查查|看[看下]|看一下|问一下|核对|确认|现在|我){1,6})同事分享(?:给我|过来|来)?的(?=(?:那个|这个)?(?:研究)?看板)/u,'$1')
+    .replace(/((?:念|读|报)(?:一下|一遍|出来)?)我?(?:核对|确认|检查)(?:一下|下)?(?:改名|标题|名称)(?:对不对|对了没|是否正确)[呀啊哈]?[?？]?$/u,'$1核对标题')
     .replace(/^(?:请|先)?(?:不用|不要|别)(?:点开|打开|展开|进去)(?:这(?:个|条)|任何|那个)?(?:任务|文件|项目|页面|详情|条目|插件|技能)(?:详情)?(?=.{0,42}(?:名字|名称|状态|几条|多少|第[一二三四五六\d]))/u,'')
     .replace(/(?:刚才|之前|刚刚)?(?:搜索|筛选)(?:完|之后|后)(?:的)?(?=排在|列表|结果|第|中|里)/gu,'当前结果')
     .replace(/^(?:先|请)?(?:别|不要|不用)(?:乱)?(?:改动?|动|换|操作)[呀啊哈哦]?(?=(?:只|就|告诉|帮我|跟我|给我|替我|我只|我想|我就))/u,'')
@@ -216,7 +218,17 @@ function orderedFiles(text:string){
   return '文件按'+type+(/[小旧]/u.test(order[1]!)?'升序':'降序')+'排序'
 }
 
-export const qualifiedInterface=(text:string,partial=false)=>protectedInterfaceRead(text,partial)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boardMeasurement(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
+// A named right-hand tab and the full application have different
+// capabilities. A "don't open the full app" clause belongs only to that
+// exact tab. It must never authorize opening the app, or a different tab.
+function sideTabOnly(raw:string) {
+  const words=raw.replace(/[\s，,。！!]/gu,'')
+  if(words.length>64)return
+  const m=/^(?:请你?|先|再|帮我|给我|替我|把|将){0,5}(?:换到?|切换?到|切回|选中|调出|显示|打开)(?:右侧|右边|右手边)(?:栏|面板|屏)?的?(知识库|文件|工作)(?:这个|那个)?(?:页签|标签页|标签|选项卡)(?:就行|就好)?(?:不要|别|不用)(?:打开|跳到|换到|切到|进入)(?:整个|完整的?|全部的?)?\1(?:模式|应用|界面|页面|主页)?(?:啊|呀|哈|就行)?$/u.exec(words)
+  if(m)return '把右侧页签切换到'+m[1]
+}
+
+export const qualifiedInterface=(text:string,partial=false)=>protectedInterfaceRead(text,partial)??sideTabOnly(text)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boardMeasurement(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
 
 // A single view edit followed by an inspection. Only detach a trailing
 // report from a positive directive. Nothing resembling a second operation,
@@ -306,6 +318,8 @@ export function corroborateQuery(a:string,b:string,view:InterfaceSnapshot){
 export function undoTarget(raw:string) {
   const text=raw.replace(/[\s，,。！!]/gu,'')
   if(text.length>90)return
+  const trailing=/^(?:请你?|帮我|把|将|给我|先){0,4}(?:刚才|刚刚|上一次|上回)(?:改|调整|调|修改)(?:过|好|完)?的(?:那|这)?(?:一)?[张个块]?(?:卡片|组件)的?(标题|名称|名字|宽度|高度)(?:给我|给|先)?(?:撤[掉销回]|还原|恢复原样)(?:一下|吧|哈)?$/u.exec(text)
+  if(trailing)return trailing[1]==='宽度'?'width':trailing[1]==='高度'?'height':'title'
   const action=/^(?:请你?|麻烦你?|帮我|替我|我想|先|把|给我|就){0,4}(?:撤[回消销掉]|还原|回退)(?:一下)?(?:上(?:一)?[次步轮回]|刚才|刚刚)(?:的|那次|那步|给|对|把){0,3}/u
   const target=text.replace(action,'')
   if(target===text)return
@@ -321,8 +335,8 @@ export function undoTarget(raw:string) {
 export function boardMeasurement(raw:string) {
   const text=raw.replace(/[\s，,。！!]/gu,'')
   if(text.length>96)return
-  const match=/^((?:请你?|先|麻烦你?|帮我|把|给我|将|当前|现在|我|刚才){0,6}(?:选中的?|选的|圈选的?|[左右][上下]角?|第[一二两三四五六七八九十0-9]{1,3})(?:那|这)?(?:个|张|块)?(?:组件|卡片)的?(?:宽度?|高度?)(?:帮我|给我)?(?:调|调整|改|变|设|设置)(?:成|到|为)(?:[1-9]\d{0,4}|[一二两三四五六七八九十百千零]{1,9})(?:个)?)(\p{Script=Han}{2}|px)(?:就好|就行|即可)?(?:(?:其它|其他|其余|别的)(?:的|部分|地方|内容)?(?:都)?(?:不变|照旧|不用改动?|别动|不要动|保持原样))?[哈啊吧呀]?$/iu.exec(text)
-  if(match&&(/^(?:px|像素)$/iu.test(match[2]!)||sameLabel(match[2]!,'像素')))return match[1]+'像素'
+  const match=/^((?:请你?|先|麻烦你?|帮我|把|给我|将|当前|现在|我|刚才){0,6}(?:选中的?|选的|圈选的?|[左右][上下]角?|第[一二两三四五六七八九十0-9]{1,3})(?:那|这)?(?:个|张|块)?(?:组件|卡片)的?(?:宽度?|高度?)(?:帮我|给我)?(?:调|调整|改|变|设|设置|掉(?=到))(?:成|到|为)(?:[1-9]\d{0,4}|[一二两三四五六七八九十百千零]{1,9})(?:个)?)(\p{Script=Han}{2}|px)(?:就好|就行|即可)?(?:(?:其它|其他|其余|别的)(?:的|部分|地方|内容)?(?:都)?(?:不变|照旧|不用改动?|别动|不要动|保持原样))?[哈啊吧呀]?$/iu.exec(text)
+  if(match&&(/^(?:px|像素)$/iu.test(match[2]!)||sameLabel(match[2]!,'像素')))return match[1]!.replace('掉到','调到')+'像素'
 }
 
 // A leading protection can sound different between the on-device and

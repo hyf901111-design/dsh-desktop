@@ -161,7 +161,11 @@ function localPlan(text:string,view:InterfaceSnapshot):InterfacePlan {
   // query data as a second operation or interpolate it into a selector.
   const query=isSearch&&!clearing?extractQuery(body):undefined
   const controls=query?body.slice(0,body.search(/搜|查找|输入|填入/u)):body
-  const panel=unique([ [left,'left'], [right,'right'], [bottom,'bottom'] ],controls)
+  const preserve=/[，,。]?(左[侧边]|右[侧边]|底[部下])(?:屏|面板|侧栏|栏)?(?:就|先|都)?(?:留着|照旧|保持原样|保持不变|不动)(?:就好|就行|即可|吧|啊|哈)?[。!！]*$/u.exec(controls)
+  const targetBody=preserve?controls.slice(0,preserve.index):controls
+  const panel=unique([ [left,'left'], [right,'right'], [bottom,'bottom'] ],targetBody)
+  if(preserve&&(!panel||({left:left,right:right,bottom:bottom}[panel]).test(preserve[1]!)))
+    throw Error('没确认需要保留的面板，已保持界面不变')
   const navigate=(go:InterfaceNavigation)=>steps.push({go})
   const panels=panel&&(anatomy.test(controls)||/[左右][边侧].{0,8}(?:文件|知识库|会话|工作|收|合|关|展)|收.{0,5}[左右][边侧]|右[边侧]/u.test(controls))
   if(panels&&panel==='right'&&!hiding){

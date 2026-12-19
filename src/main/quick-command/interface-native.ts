@@ -213,7 +213,7 @@ export async function runNativeView(port:ViewPort,command:InterfaceCommand,view:
   const paired=binding.mode==='knowledge'&&local&&sameSpokenViewCommand(text,local,'library')
   for (const words of [text,local]) {
     if (!words) continue
-    const checked=binding.mode==='research'&&undoTarget(words)?'':binding.mode==='knowledge'?onlyFormats(words)??words:words
+    const checked=binding.mode==='research'&&undoTarget(words)?'':protectedInterfaceRead(words)??(binding.mode==='knowledge'?onlyFormats(words)??words:words)
     if (concern.test(checked)||(!nativeCandidate(words,binding.mode)&&!(paired&&words===local)))
       throw Error('没有确认当前页面的操作')
   }

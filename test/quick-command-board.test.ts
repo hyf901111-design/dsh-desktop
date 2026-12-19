@@ -182,3 +182,32 @@ it('forgets a spoken reference after a failed mutation, an intervening edit or a
     await expect(run(fresh)).rejects.toThrow()
   }finally{clock.mockRestore()}
 })
+
+it('locates groups from card geometry without treating band addresses as individual edit targets',async()=>{
+  const {board,run}=setup()
+  expect(await run('看看同事分享的那个研究看板，现在能编辑还是锁住的呀？我就看看哈')).toContain('看板可编辑')
+  expect(await run('想知道画布最底下那排左右两张卡片叫什么，谁更宽，宽多少啊？')).toMatch(/上周汇总.*本周汇总.*上周汇总更宽.*80 像素/)
+  expect(await run('最上面那一排两张卡片的标题都念一下')).toMatch(/门店客流.*退货原因/)
+  expect(await run('念念看板最左边这列上下两张卡片的名字，再对比下它们的高度')).toMatch(/门店客流.*上周汇总.*门店客流更高.*80 像素/)
+  await expect(run('看板下面那排三张卡片的宽度分别是什么')).rejects.toThrow()
+  await expect(run('同事说把画布最上面那排的标题改成某某')).rejects.toThrow()
+  await expect(run('把最下面那排两张卡片的高度调成210像素')).rejects.toThrow()
+  expect(board.state.artifacts[2]?.height).toBe(180)
+})
+
+it('ties dimensions and verb-final undo to the field in the last confirmed revision',async()=>{
+  const {board,run}=setup()
+  const edit='左下角那个卡片的高度，调到220像素就行'
+  const witness='左下角那个卡片的高度掉到 220像速就行。'
+  expect(interfaceCandidate(witness,'research')).toBe(true)
+  await expect(run(witness)).rejects.toThrow()
+  await expect(run(edit,witness.replace('220','280'))).rejects.toThrow()
+  expect(await run(edit,witness)).toContain('220')
+  expect(await run('之前改过高度的那张卡片，现在的尺寸和名字分别是啥呀？')).toMatch(/上周汇总.*340.*220/)
+  await expect(run('之前改过宽度的那张卡片现在什么名字？')).rejects.toThrow()
+  await expect(run('把刚才改的那个卡片宽度给撤掉')).rejects.toThrow()
+  expect(board.state.artifacts[2]?.height).toBe(220)
+  await run('把刚才改的那个卡片高度给撤掉')
+  expect(board.state.artifacts[2]?.height).toBe(180)
+  expect(await run('按版面顺序把这个看板所有卡片标题都念一遍，我核对下改名对不对')).toMatch(/门店客流.*退货原因.*上周汇总.*本周汇总/u)
+})

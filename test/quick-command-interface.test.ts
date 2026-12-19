@@ -739,3 +739,23 @@ it('treats retained selections as preconditions and fails closed on an unexpecte
     expect((await get({})).facts).toMatchObject({search:'搜索框为空',filters:'当前选择技能'})
   }finally{await page.close()}
 })
+
+it('distinguishes tabs and preserved panels from global app switches',async()=>{
+  const home:InterfaceSnapshot={surface:'home',fields:{},token:'x',facts:{
+    left:'左侧栏已展开',right:'右侧屏已展开',bottom:'底部面板已收起',tab:'已选知识库'
+  }}
+  const navigate=vi.fn()
+  const client=new ClientInterface(async()=>home,navigate,()=>true)
+  const run=(text:string,local=text)=>client.run({text,local},new AbortController().signal,vi.fn())
+  expect(await run('我在首页，不想换页面，帮我看一下左边栏右边栏和底部面板各自的开关状态吧')).toMatch(/左侧栏.*右侧屏.*底部面板/u)
+  expect(navigate).not.toHaveBeenCalled()
+  await run('换右边的知识库页签，别打开整个知识库模式哈。')
+  await run('把左手边这一栏折叠起来，右边留着就行')
+  await run('把刚关掉的左侧栏重新展开','把刚关掉的左侧蓝重新展开。')
+  expect(navigate.mock.calls.map(([v])=>v)).toEqual([
+    {kind:'tab',tab:'knowledge'},{kind:'panel',panel:'left',open:false},{kind:'panel',panel:'left',open:true}
+  ])
+  await expect(run('切到右面知识库页签，还是别打开了')).rejects.toThrow()
+  await expect(run('收起右边的面板，右边照旧')).rejects.toThrow()
+  expect(navigate).toHaveBeenCalledTimes(3)
+})

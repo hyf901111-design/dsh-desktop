@@ -21,7 +21,7 @@ export function boardCandidate(raw:string) {
   const text=raw.replace(/\s+/gu,'')
   return (board.test(text)||/^(?:请|帮我|给我|麻烦|把)*(?:选中|选的|被选中|当前选中)(?:的|这)[个张块]/u.test(text))&&
     !/侧[边栏屏]|侧面板|会话列表|定时任务|插件|知识库|浏览器|切换到|进入|新建|创建|打开看板|回到/u.test(text)&&
-    (asking.test(text)||action.test(text))
+    (asking.test(text)||action.test(text)||!!boardMeasurement(text)||!!undoTarget(text))
 }
 
 async function inspect(lease:WorkLease):Promise<Board>{
@@ -99,7 +99,33 @@ function candidates(view:Board,raw:string,write:boolean):{matches:Card[];selecti
 function overlaps(a:Bounds,b:Bounds){
   return a.x < b.x+b.width && b.x < a.x+a.width && a.y < b.y+b.height && b.y < a.y+a.height
 }
-function read(view:Board,raw:string,lastId?:string) {
+// Read an edge row/column by its actual projection on the orthogonal
+// axis. Irregular tiles need not have the same height or top coordinate.
+// Do not merge a staircase or a tall card spanning two unrelated rows.
+// This address is deliberately unavailable to plan() for mutations.
+function edgeBand(nodes: Card[], text: string) {
+  const pattern=/(最?(?:上|下|左|右|底|顶|靠[左右])(?:面|部|下|边|方|侧|头)?|第一|最后)(?:的)?(?:这|那)?(?:一|1)?(排|行|列)(?:的|上|里|左右|上下|那|这)*(?:([1-9一二两三四五六七八九十]{1,2})(?:张|个|块))?/gu
+  const regions=[...text.matchAll(pattern)]
+  if(!regions.length)return
+  if(regions.length!==1||!nodes.length)throw Error(unique)
+  const [,where,role,number]=regions[0]!
+  const row=role!=='列'
+  if((row?/[左右]/u:/[上下底顶]/u).test(where!))throw Error(unique)
+  const start=(n:Card)=>row?n.bounds.y:n.bounds.x
+  const length=(n:Card)=>row?n.bounds.height:n.bounds.width
+  const end=(n:Card)=>start(n)+length(n)
+  const facingEnd=/(?:最后|下|底|右)/u.test(where!)
+  const edge=(n:Card)=>facingEnd?-end(n):start(n)
+  const seed=nodes.reduce((a,b)=>edge(a)<=edge(b)?a:b)
+  const sharesBand=(a:Card,b:Card)=>Math.min(end(a),end(b))-Math.max(start(a),start(b))>=Math.min(length(a),length(b))*0.5
+  const group=nodes.filter(card=>sharesBand(card,seed))
+  if(group.length>6||number&&group.length!==spokenOrdinal(number)||!group.every(n=>group.every(p=>sharesBand(n,p))))
+    throw Error('这一排或列的卡片与描述不一致，请按标题或位置指定')
+  return group.sort((a,b)=>row?a.bounds.x-b.bounds.x:a.bounds.y-b.bounds.y)
+}
+
+type LastEdit={binding:WorkBinding;revision:string;id:string;fields:string[];at:number}
+function read(view:Board,raw:string,last?:LastEdit) {
 
   // Spatial homophones are usable only in a read and only immediately
   // before the noun they qualify. Never rewrite titles or write targets.
@@ -133,12 +159,15 @@ function read(view:Board,raw:string,lastId?:string) {
   // Resolve each address separately, in the order the user spoke it.
   // A coordinate inside a literal title is never an additional address.
   const references=new RegExp([position,corner,extreme,chosen].map(r=>r.source).join('|'),'gu')
-  const refs=explicit?[explicit]:text.match(references)??[]
-  const recent=/(?:刚(?:才|刚)?|上(?:一)?[次步])(?:帮我|给我|才|被|你)?(?:修改|改|调(?:整)?|改名|编辑|缩小|放大|处理)(?:好|完|动|过|了|整)?的?(?:那|这)(?:一)?[张个块]/u.test(text)
-  if(!refs.length&&!recent&&size&&view.nodes.length>1)throw Error(unique)
+  const band=explicit?undefined:edgeBand(view.nodes,text)
+  const refs=explicit?[explicit]:band?[]:text.match(references)??[]
+  const recent=/(?:之前|刚(?:才|刚)?|上(?:一)?[次步])(?:帮我|给我|才|被|你)?(?:修改|改|调(?:整)?|改名|编辑|缩小|放大|处理)(?:好|完|动|过|了|整)?(宽度|高度|标题|名字|名称)?的?(?:那|这)(?:一)?[张个块]/u.exec(text)
+  if(!band&&!refs.length&&!recent&&size&&view.nodes.length>1)throw Error(unique)
   const selected=new Map<string,Card>()
   if(recent){
-    const target=view.nodes.find(n=>n.id===lastId)
+    const field=recent[1]==='宽度'?'width':recent[1]==='高度'?'height':'title'
+    if(recent[1]&&!last?.fields.includes(field))throw Error('最近一次操作未修改这个字段，请指定卡片')
+    const target=view.nodes.find(n=>n.id===last?.id)
     if(!target)throw Error('还没有确认刚才改过的卡片，请说标题或位置')
     selected.set(target.id,target)
   }
@@ -147,8 +176,8 @@ function read(view:Board,raw:string,lastId?:string) {
     if(!matches.length||explicit&&matches.length!==1)throw Error(unique)
     for(const card of matches)selected.set(card.id,card)
   }
-  const addressed=refs.length>0||recent
-  const matches=addressed?[...selected.values()]:view.nodes
+  const addressed=refs.length>0||recent||band
+  const matches=band??(addressed?[...selected.values()]:view.nodes)
   if(addressed&&matches.length>6)throw Error('请一次指定不超过六张卡片')
   if(titles||addressed||size){
     const selectionOnly=refs.length===1&&!explicit&&!recent&&chosen.test(refs[0]!)
@@ -230,7 +259,7 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
 }
 
 export class BoardControls {
-  private lastEdit?:{binding:WorkBinding;revision:string;id:string;at:number}
+  private lastEdit?:LastEdit
   private previous?:{binding:WorkBinding;revision:string;actionId:string;op:'arrange'|'update';fields:string[]}
   forgetTarget(){this.lastEdit=undefined}
   async run(lease:WorkLease,request:InterfaceCommand,signal:AbortSignal) {
@@ -243,14 +272,18 @@ export class BoardControls {
       // "The one I just changed" refers to a verified receipt, not the
       // current selection. Expire it on another board, a revision or a pause.
       const last=this.lastEdit
-      const id=last&&last.revision===before.revision&&sameBinding(last.binding,binding)&&
-        Date.now()-last.at<90_000?last.id:undefined
-      return read(before,protectedInterfaceRead(text)??text,id)
+      const verified=last&&last.revision===before.revision&&sameBinding(last.binding,binding)&&
+        Date.now()-last.at<90_000?last:undefined
+      return read(before,protectedInterfaceRead(text)??text,verified)
     }
     this.lastEdit=undefined
     if(request.readOnly||local&&!isDeepStrictEqual(plan(before,local,true),step)||
       step.op==='arrange'&&!/画布|画板|看板/u.test(text+(local??'')))throw Error('两次识别的对象或修改不一致，已保留原看板')
-    if(step.op==='update'&&boardMeasurement(text)&&!/(?:像素|px)/iu.test(text+(local??'')))throw Error(cannot)
+    if(step.op==='update'&&(boardMeasurement(text)||local&&boardMeasurement(local))){
+      const readings=[text,local??'']
+      if(!readings.some(t=>/(?:像素|px)/iu.test(t))||
+          !readings.some(t=>/(?:调|调整|改|变|设|设置)(?:成|到|为)/u.test(t.replace(/[\s，,。]/gu,''))))throw Error(cannot)
+    }
     if(!before.writable)throw Error('看板已锁定或没有编辑权限')
     const {revision}=before
     const previous=this.previous
@@ -279,7 +312,7 @@ export class BoardControls {
       const changed=after.nodes.find(n=>n.id===step.id)
       if(!changed||Object.entries(step.fields).some(([key,val])=>val!==(key==='title'?changed.title:changed.bounds[key as 'width'|'height'])))
         throw Error('看板回读与目标不一致，请检查卡片')
-      this.lastEdit={binding,revision:after.revision,id:changed.id,at:Date.now()}
+      this.lastEdit={binding,revision:after.revision,id:changed.id,fields:Object.keys(step.fields),at:Date.now()}
       message=step.fields.title?'组件标题已改为'+label(changed):
         label(changed)+'，宽 '+changed.bounds.width+'、高 '+changed.bounds.height+' 像素'
     }
