@@ -423,6 +423,9 @@ export function undoTarget(raw:string) {
   const action=/^(?:请你?|麻烦你?|帮我|替我|我想|先|把|给我|就){0,4}(?:撤[回消销掉]|还原|回退)(?:一下)?(?:上(?:一)?[次步轮回]|刚才|刚刚)(?:的|那次|那步|给|对|把){0,3}/u
   const target=text.replace(action,'')
   if(target===text)return
+  // A layout correction refers only to a geometry receipt. In the
+  // research view it can be resolved without repeating the app name.
+  if(/^(?:(?:看板|画布)上?的?)?(?:(?:不太?合适|不对劲|多余|错误)的)?(?:布局|尺寸|大小)(?:调整|修改|改动|变动|设置)(?:就好|就行|吧|哈)?$/u.test(target))return /布局/u.test(target)?'layout':'size'
   if(/^(?:知识库|文件)(?:里面?|中)?的?(?:排序|排列顺序)(?:的)?(?:变动|调整|操作)?(?:哈|啊|吧)?(?:(?:之前|原来|刚才)(?:选好的?|的)?(?:筛选|条件|范围)(?:都|全部)?保留|恢复到?之前的排序|回到之前的排列|还原原来的顺序)?(?:就好|就行|吧|哈)?$/u.test(target))return 'sort'
   const card=/^(?:看板上?的?|画布上?的?)?(?:卡片|组件)(?:的)?(?:修改|改|更改|调整|调|换)?(名字?|名称|标题|宽度?|高度?)(?:的)?(?:那一?步|那次)?(?:操作|修改|调整|变更)?(?:就好|就行|吧|哈)?$/u.exec(target)
   if(!card)return

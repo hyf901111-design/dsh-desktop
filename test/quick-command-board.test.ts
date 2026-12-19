@@ -416,3 +416,46 @@ it('uses an acoustic location only for paired read questions and never upgrades 
   await expect(run('又上宽调到310像素','右上宽调到310像素')).rejects.toThrow()
   expect(board.calls.every(x=>x.method==='inspect')).toBe(true)
 })
+
+it('grounds unqualified property requests in the active board, distinguishing name, selection and edit history',async()=>{
+  const {board,run,model,navigate}=setup()
+  for(const spoken of ['请把上周汇总的宽度设为350像素','结合当前选中的，把高度调到250像素','刚调的上周汇总宽度看起来合适不','撤销刚才那次不合适的布局调整','把退货原因的标题改成退货明细吧']){
+    expect(interfaceCandidate(spoken,'research'),spoken).toBe(true)
+  }
+  expect(await run('请把上周汇总的宽度设为350像素')).toMatch(/上周汇总.*350/)
+  expect(await run('刚调的上周汇总宽度看起来合适不')).toMatch(/上周汇总.*350.*没有重叠/)
+  expect(await run('确认一下门店客流的高度是多少？')).toMatch(/门店客流.*260/)
+  await expect(run('门店客流的高度是多少？','本周汇总的高度是多少？')).rejects.toThrow()
+  expect(await run('撤销刚才那次不合适的布局调整')).toContain('撤销')
+  expect(board.state.artifacts[2]!.width).toBe(340)
+  expect(await run('把退货原因的标题改成退货明细吧')).toContain('退货明细')
+  await expect(run('撤销上一次布局调整')).rejects.toThrow()
+  expect(board.state.artifacts[1]!.title).toBe('退货明细')
+  expect(await run('结合当前选中的，把高度调到250像素','针对我选中的，将高度设为二百五十像素')).toMatch(/退货明细.*250/)
+  expect(board.calls.filter(c=>c.method==='apply').at(-1)!.args).toMatchObject({expectedSelection:['b']})
+  expect(await run('刚调的上周汇总宽度看起来合适不')).toMatch(/未核实.*上周汇总.*340/)
+  expect(await run('还原上次尺寸调整')).toContain('撤销')
+  expect(board.state.artifacts[1]!.height).toBe(240)
+  expect(model).not.toHaveBeenCalled()
+  expect(navigate).not.toHaveBeenCalled()
+})
+
+it('never resolves an unnamed property across ambiguous owners or a selection change',async()=>{
+  const {board,run}=setup()
+  const set='结合当前选中的，把高度调到250像素'
+  for(const [a,b] of [
+    ['把退货原因的标题改成整体趋势','把本周汇总的标题改成整体趋势'],
+    ['把退货原因的标题改成整体趋势','把退货原因的标题改成整体趋市'],
+    ['把汇总的标题改成整体趋势','把汇总的标题改成整体趋势'],
+    ['把当前门店客流的标题改成客流','把当前门店客流的标题改成客流'],
+    [set,'针对我选中的，将高度设为二百四十像素'],
+    [set,'针对我选中的，将高度设为二百五十像素，算了'],
+  ] as const)await expect(run(a,b)).rejects.toThrow()
+  board.state.selection.selectedNodeIds=['a','b']
+  await expect(run(set)).rejects.toThrow()
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+  board.state.selection.selectedNodeIds=['b']
+  board.beforeCommit=()=>{board.state.selection.selectedNodeIds=['a']}
+  await expect(run(set)).rejects.toThrow()
+  expect(board.state.artifacts[1]).toMatchObject({title:'退货原因',height:240})
+})

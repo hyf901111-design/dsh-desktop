@@ -21,9 +21,25 @@ const cannot='请说清要操作的卡片和字段，未更改看板'
 const unique='没有唯一对应的卡片，请指定完整标题、序号或选中一张'
 const actual='画布已变化，请重新指定组件'
 
+// Only consulted after binding the active research workspace. An explicit
+// property can supply the missing object type. The address must still
+// identify one current card in both readings before any write.
+function directProperty(text:string) {
+  if(text.length>154||/表格|单元格|工作表|演示|幻灯片|文稿|笔记|文档|文件|窗口|PPT|网页|屏幕|侧边栏|草稿/iu.test(text))return false
+  return /^(?:请你?|麻烦你?|帮我|先|给我|再){0,4}(?:把|将).{2,50}的(?:主?标题|名字|名称|高度|宽度)(?:改|更改|调整?|换|设(?:置)?|修改)(?:成|到|为).+/u.test(text)||
+    /^(?:结合|就|针对|对|以)?(?:当前|现在|刚才|我|已|被|手动){0,4}(?:选中|选|圈选)的(?:那个|这个|这张|那张)?(?:为准)?(?:把|将)?(?:主?标题|名称|名字|高度|宽度)/u.test(text)
+}
+
+function namedMeasurement(text:string) {
+  const m=/^(?:麻烦你?|帮我|给我|请你?|看看|核对(?:一下)?|确认(?:一下)?|看下|读一下|报一下|查一下){0,4}((?:刚才|刚刚|刚|上次)(?:调整?|改|改动|修改)(?:过|好|完)?的)?[“「《"]?([^“”《》「」"？?。]{2,52}?)[”」》"]?的?(宽度|高度|宽高|尺寸|大小)(?:现在|目前|看起来|感觉|到底)?(?:有)?(是多少|多少|多大|多高|多宽|合适|合适不|合不合适|合理|行不行|怎么样|有没有重叠|会不会重叠)(?:吗|不|呢|啊|呀|吧)?[?？!！]*$/u.exec(text)
+  if(!m||/看板|卡片|组件|选中|选的|圈选|第[一二两三四五六七八九十0-9]|[左右][上下]|[全部所有每]张|文件|标题|窗口|页面|屏幕|笔记|演示|文档|幻灯片|表格|图像/u.test(m[2]!))return
+  return {name:m[2]!,recent:!!m[1],check:/合适|合理|行不行|怎么样|重叠/u.test(m[4]!)}
+}
+
 export function boardCandidate(raw:string) {
   const text=raw.replace(/[\s，,。]+/gu,'')
-  return (board.test(text)||spatialReference(text)||!!possibleCorner(text)||/^(?:请|帮我|给我|麻烦|把)*(?:选中|选的|被选中|当前选中)(?:的|这)[个张块]/u.test(text))&&
+  if(namedMeasurement(text)||undoBoard(text))return true
+  return (board.test(text)||directProperty(text)||spatialReference(text)||!!possibleCorner(text)||/^(?:请|帮我|给我|麻烦|把)*(?:选中|选的|被选中|当前选中)(?:的|这)[个张块]/u.test(text))&&
     !/侧[边栏屏]|侧面板|会话列表|定时任务|插件|知识库|浏览器|切换到|进入|新建|创建|打开看板|回到/u.test(text)&&
     (asking.test(text)||action.test(text)||spatialReference(text)&&/没错|正确|对吗|确认/u.test(text)||!!boardMeasurement(text)||!!undoTarget(text))
 }
@@ -56,7 +72,8 @@ function reference(s:string) {
     .replace(/(?:[的那这张个块]|[那这]一|组件|卡片|卡块|上面|(?<![左右最])上)+$/u,'')
 }
 function candidates(view:Board,raw:string,write:boolean):{matches:Card[];selection?:string[]}{
-  const target=reference(raw)
+  const selectedAddress=/^(?:结合|就|针对|对|以)?((?:当前|现在|我|已|被|刚才|手动){0,4}(?:选中|圈选|选)的)(?:这个|那个|这张|那张)?(?:为准)?(?:把|将)?$/u.exec(raw)
+  const target=reference(selectedAddress?.[1]??raw)
   const {nodes}=view
   const selected=chosen.test(target)
   const p=position.exec(raw)
@@ -174,6 +191,17 @@ function read(view:Board,raw:string,last?:LastEdit) {
       return place.length===1?place[0]!:phrase
     })
 
+  const named=namedMeasurement(text)
+  if(named){
+    const found=view.nodes.filter(n=>n.title&&normal(n.title)===normal(named.name))
+    if(found.length!==1)throw Error(unique)
+    const card=found[0]!
+    const context=named.recent&&!last?.items.some(c=>c.id===card.id)?'未核实刚才的修改。当前':''
+    const summary=attributes(view,card,true,false)
+    if(!named.check)return context+summary
+    const collisions=view.nodes.filter(n=>n.id!==card.id&&overlaps(n.bounds,card.bounds))
+    return context+summary+(collisions.length?'，与 '+collisions.length+' 张卡片重叠':'，与其他卡片没有重叠')
+  }
   const overlap=wantsOverlap.test(text)
   const collection=/全部|所有|整个|每(?:一)?[个张块]|各自|每张|逐个/u.test(text)
   const stated=/(?:^|[^第数每那这])([1-9一二两三四五六七八九十]{1,2})(?:个|张|块)(?:卡[片块]?|组件)/u.exec(text)?.[1]
@@ -307,7 +335,7 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
     .replace(/^(把|将|给我|帮我|请)[,，。](?=[左右][上下])/u,'$1')
   const compact=text.replace(/[\s，,]/gu,'')
   if(/想问|想知道|有没有|如何|什么|怎么|可不可以|能不能|能编辑|是啥|吗|呢|[？?]|看下|看看|检查|只读|核对一下|列出|告诉我|读出|念一下|已经|好像|建议|对不对|行不|好不|可否|可以不|会不会|是不是|怎么样|听说|曾经|昨天|之前把|刚才把|刚刚把|还是|应该|据说|说过|要不|想想/u.test(compact))return
-  if(!action.test(compact))return
+  if(namedMeasurement(compact)||!action.test(compact))return
   const order=compact.replace(/^(?:请你?|能否|麻烦你?|帮我|给我|替我|你|把|将|一下|再|先|自动|重新|这[个张]|当前|现在|的)+/u,'')
     .replace(/(?:下|一下|吧|呗|哈|就行|谢谢)+$/u,'')
 
@@ -334,8 +362,16 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
   }
   const match=/^(.{2,102}?)(主?标题|名字|名称|宽度?|高度?)\s*(?:给我|帮我)?\s*(?:精[准确]地?|准确地?|直接|刚好)?\s*(?:更改|修改|改|替换|换|调|调整|变|设置|设)(?:成|为|到)\s*[，,:：]?\s*(.+)$/u.exec(text)
   if(!match)throw Error(cannot)
-  const {matches,selection}=candidates(view,match[1]!.replace(/[\s，,]/gu,''),true)
+  const address=match[1]!.replace(/[\s，,]/gu,'')
+  const {matches,selection}=candidates(view,address,true)
   if(matches.length!==1)throw Error(unique)
+  // Without a role, ordinal or live selection the complete literal
+  // subject must match the card title. Do not shorten a qualifier.
+  if(!selection&&!board.test(address)&&!spatialReference(address)&&directProperty(compact)){
+    const named=address.replace(/^(?:请你?|麻烦你?|帮我|先|给我|再){0,4}(?:把|将)/u,'')
+      .replace(/的$/u,'').replace(/^[“"「《]|[”"」》]$/gu,'')
+    if(!matches[0]!.title||normal(matches[0]!.title)!==normal(named))throw Error(unique)
+  }
   const node=matches[0]!
   const field=match[2]!.startsWith('宽')?'width':match[2]!.startsWith('高')?'height':'title'
   const schema=node.capabilities?.fields?.[field]
@@ -379,6 +415,9 @@ export class BoardControls {
       const last=this.lastEdit
       const verified=last&&last.revision===before.revision&&sameBinding(last.binding,binding)&&
         Date.now()-last.at<90_000?last:undefined
+      const measurement=(s:string)=>namedMeasurement(s.replace(/[\s，,。？?！!]/gu,''))
+      const primary=measurement(text), other=local&&measurement(local)
+      if(primary&&other&&normal(primary.name)!==normal(other.name))throw Error(unique)
       return read(before,readAddress(protectedInterfaceRead(text)??text,local),verified)
     }
     // If the requested sizes already match, report the actual dimensions.
@@ -418,10 +457,12 @@ export class BoardControls {
     const previous=this.previous
     if(step.op==='undo'){
       const field=undoTarget(text)
-      if((local&&field!==undoTarget(local))||field&&(!previous?.fields.includes(field)||previous.fields.length!==1||previous.originals.size!==1)||
-        step.id&&!previous?.originals.has(step.id))
+      const dimensions=previous&&previous.fields.length>0&&previous.fields.every(key=>key==='width'||key==='height')
+      const matches=field==='layout'?previous?.op==='arrange'||dimensions:field==='size'?dimensions:
+        !field||previous?.fields.includes(field)&&previous.fields.length===1&&previous.originals.size===1
+      if((local&&field!==undoTarget(local))||!matches||step.id&&!previous?.originals.has(step.id))
         throw Error('上一次操作与要撤回的字段不符，已保留当前内容')
-      if(!previous||previous.op!=='arrange'&&/排[列版法]|布局|整理/u.test(text+(local??''))||!sameBinding(previous.binding,binding)||previous.revision!==revision||
+      if(!previous||previous.op!=='arrange'&&field!=='layout'&&/排[列版法]|布局|整理/u.test(text+(local??''))||!sameBinding(previous.binding,binding)||previous.revision!==revision||
          previous.actionId!==before.undoActionId)throw Error('当前看板没有可安全撤销的 Siren 操作')
     }else if(!before.operations.includes(step.op==='dimensions'?'update':step.op))throw Error(cannot)
     const changes=step.op==='dimensions'?step.changes:step.op==='update'?[{id:step.id,fields:step.fields}]:[]
