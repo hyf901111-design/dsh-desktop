@@ -3,7 +3,7 @@
   "batchId": "20261219-01",
   "branch": "codex/integration/20261219-01",
   "baseMainCommit": "9adc5d63a85a405ca1ac035461271e50e57f986d",
-  "expectedMainCommit": "7df574da7527f462840f1be6d3ab44851cbf5854",
+  "expectedMainCommit": "839b6fa90f6ddef9e0c3d667d59ad896463d53e0",
   "createdAt": "2026-12-19T14:57:53.111Z",
   "features": [
     {
@@ -251,6 +251,33 @@
         }
       ],
       "recordedAt": "2026-12-19T16:07:19.969Z"
+    },
+    {
+      "previousMainCommit": "7df574da7527f462840f1be6d3ab44851cbf5854",
+      "mainCommit": "839b6fa90f6ddef9e0c3d667d59ad896463d53e0",
+      "mergeCommit": "cc136eb6ba0f99286973940640117a6448381af2",
+      "verificationCommit": "cc136eb6ba0f99286973940640117a6448381af2",
+      "checks": [
+        {
+          "argv": [
+            "npx",
+            "vitest",
+            "run",
+            "--testTimeout",
+            "60000",
+            "test/workspace-mode-welcome.test.js",
+            "test/client-mode-profile.test.js",
+            "test/client-capabilities.test.js",
+            "test/knowledge-composer.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npx vitest run --testTimeout 60000 test/workspace-mode-welcome.test.js test/client-mode-profile.test.js test/client-capabilities.test.js test/knowledge-composer.test.js",
+          "verifiedCommit": "cc136eb6ba0f99286973940640117a6448381af2",
+          "completedAt": "2026-12-19T16:39:44.457Z",
+          "timeoutMs": 240000
+        }
+      ],
+      "recordedAt": "2026-12-19T16:39:44.457Z"
     }
   ]
 }
