@@ -231,3 +231,24 @@ it('opens only one complete, exact title match in the requested app catalog',asy
   expect(await run('打开名为ＡＢＣ的研究看板')).toBe(true)
   expect(navigate).toHaveBeenCalledExactlyOnceWith('research','first')
 })
+
+it('discards dependent navigation after failure but keeps a separately spoken destination',async()=>{
+  let speak!: (text:string)=>void, reject!: (e:Error)=>void
+  const run=vi.fn(async(text:string)=> {
+    if(text==='打开最近项目')return new Promise<string>((_,fail)=>{reject=fail})
+    return '完成'
+  })
+  const c=new CommandController({startCommand(req,send){
+    speak=text=>send({...req,type:'utterance',text})
+    return {ok:true}
+  },cancel:vi.fn(),stop:vi.fn()},{run,clientFocused:()=>true,dispose:vi.fn()},vi.fn())
+  c.microphone()
+  speak('打开最近项目')
+  await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+  speak('第一项')
+  speak('新建空白的')
+  speak('返回工作主页')
+  reject(Error('没有项目'))
+  await vi.waitFor(()=>expect(run.mock.calls.map(args=>args[0])).toEqual(['打开最近项目','返回工作主页']))
+  c.dispose()
+})

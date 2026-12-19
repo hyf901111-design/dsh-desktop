@@ -26,6 +26,7 @@ export function prepareSearchNavigation(doc: Document, action: ClientTarget, sig
   if (typeof action === 'object') {
     if (action.kind === 'search' || action.kind === 'close-search') return true
     if (action.kind === 'pick') return action.list === 'search'
+    if (action.kind === 'blank' && action.app === 'current') return false
     if (action.kind === 'numbers' || action.kind === 'sidebar-row') return false
   }
   const field = dialog.querySelector<HTMLInputElement>('input[type=search]')
@@ -34,6 +35,27 @@ export function prepareSearchNavigation(doc: Document, action: ClientTarget, sig
       doc.querySelector('.VOzbGW_overlay, dialog[open]:not(.srb-session-search)')) return false
   dialog.close()
   return !dialog.open
+}
+
+// An omitted document type can only refer to a live app welcome screen.
+// Do not navigate to a default app, dismiss a list, or create behind a
+// modal. Hit-test the actual button as arbitrary overlays may cover it.
+function visibleWelcomeApp(doc: Document): ProjectApp | undefined {
+  const {workspaceSurface, workspaceWelcomeApp:app, workspaceWelcomeSession} = doc.body.dataset
+  if (workspaceSurface !== 'app-welcome' || workspaceWelcomeSession ||
+      !(app === 'note' || app === 'research' || app === 'spreadsheet' || app === 'presentation')) return
+  if (doc.querySelector(projectList+', dialog[open], .VOzbGW_overlay')) return
+  const root = doc.querySelector<HTMLElement>('.ew-app-welcome[data-workspace-surface="app-welcome"]')
+  const mode = app === 'note' ? 'notes' : app
+  if (!root || root.matches('[data-project-list],[aria-busy=true]') ||
+      root.querySelector<HTMLElement>('[data-workspace-welcome-view]')?.dataset.workspaceWelcomeView !== mode) return
+  const button = root.querySelector<HTMLButtonElement>('button[data-workspace-app-create]')
+  if (!button || button.disabled || button.closest('[hidden],[inert],[aria-disabled=true],[aria-hidden=true]') ||
+      !button.checkVisibility({opacityProperty:true, visibilityProperty:true})) return
+  const rect = button.getBoundingClientRect()
+  if (!rect.width || !rect.height) return
+  const hit = doc.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2)
+  if (hit && button.contains(hit)) return app
 }
 
 // Each step acknowledges a specific UI state. Never retry a toggle or choose
@@ -124,9 +146,11 @@ export async function runClientControl(doc: Document, action: Control, signal: A
       return ready() || (click(tab()) && wait(ready))
     }
     case 'blank': {
-      if (!create || !await showWelcome(action.app) || blocked() || !onWelcome(action.app)) return false
-      const id = await create(action.app,signal)
-      return wait(() => projectReady(action.app,id))
+      if (!create) return false
+      const app = action.app === 'current' ? visibleWelcomeApp(doc) : action.app
+      if (!app || (action.app !== 'current' && !await showWelcome(app)) || blocked() || !onWelcome(app)) return false
+      const id = await create(app,signal)
+      return wait(() => projectReady(app,id))
     }
     case 'pick': {
       if (action.list === 'projects') {

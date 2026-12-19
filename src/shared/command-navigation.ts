@@ -20,7 +20,7 @@ export type ClientList = { list: 'projects' } | { list: 'search'; query?: string
 export type ClientControl =
   | { kind: 'numbers'; value: 'show' | 'hide' | number }
   | { kind: 'sidebar-row'; key: string }
-  | { kind: 'blank'; app: ProjectApp }
+  | { kind: 'blank'; app: ProjectApp | 'current' }
   | ({ kind: 'pick'; position: number } & ClientList)
   | { kind: 'explore'; page: 'quick' | 'apps' | 'wallpapers' | 'usage' | 'close' }
   | { kind: 'settings'; open: boolean }
@@ -133,6 +133,8 @@ function control(words:string, owner?: ClientList): Step | undefined {
     return {target:{kind:'factory',page:'manage-apps'},message:'已打开管理我的应用'}
   if (/^(?:打开|点击|进入|点开)?(?:创建|新建)(?:一个|个)?新?应用$/u.test(compact))
     return {target:{kind:'factory',page:'app-factory'},message:'已打开创建应用页面'}
+  if (compact === '新建空白的')
+    return {target:{kind:'blank',app:'current'},message:'已在当前应用新建空白项目'}
   const blank = /^(?:点击|点开|点一下)?(?:新建|创建)(?:一[个份张篇本]|个)?空白的?(.+)$/u.exec(compact)?.[1]?.toUpperCase()
   if (blank && Object.hasOwn(projects,blank))
     return {target:{kind:'blank',app:projects[blank as keyof typeof projects]},message:'已新建空白'+blank}
@@ -206,6 +208,13 @@ export function clientTranscript(text: string, preferClient: boolean) {
     .replace(/^收集(?=底部面板[。！!]?\s*$)/u, '收起')
     .replace(/^((?:打开|进入|切换到)探索)业(?=的?(?:应用程序|快速开始|主题壁纸|管理用量)[。！!]?$)/u, '$1页')
   if (fixed !== text && clientCommands(fixed,preferClient)) return fixed
+  if (preferClient && !/[「“《"]|输入|搜索|查找|标题|名为|编辑|作画|画图/u.test(text)) {
+    const controls = text.replace(/([左右](?:侧|边|手边))蓝(?=收|折|展开|隐藏|打|关|拉|显示)/gu,'$1栏')
+      .replace(/绘画(?=.*按(?:照)?(?:时间|工作区|最近|目录))/u,'会话')
+      .replace(/(按(?:照)?(?:时间|工作区|最近|目录).{0,12}(?:左侧|左边)的?)绘画/u,'$1会话')
+    if (controls !== text && clientCommands(controls,true)?.every(step=>typeof step.target==='object' &&
+      (step.target.kind==='order' || step.target.kind==='panel'))) return controls
+  }
   if (!/绘画|工作曲|侧蓝/u.test(text) || /[「“《"]|名为|叫做?|标题为|输入|填入|粘贴|这(?:个|份|篇|张)(?:研究看板|看板|笔记|表格|演示)/u.test(text)) return text
   if (clientCommands(text, preferClient)) return text
   if (preferClient && /(?:聊过?|讨论过).+的(?:那条|那次)?绘画[。！!]?$/u.test(text)) {

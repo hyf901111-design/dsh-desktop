@@ -260,3 +260,50 @@ it.each(['manual','edited','results','busy','error','second dialog'])('preserves
   expect(prepareSearchNavigation(doc,'browser',signal)).toBe(false)
   expect(doc.querySelector('.srb-session-search[open]')).not.toBeNull()
 })
+
+function blankWelcome(app: string) {
+  const mode = app === 'note' ? 'notes' : app
+  const doc = page('<section class="ew-app-welcome" data-workspace-surface="app-welcome">' +
+    '<header data-workspace-welcome-view="'+mode+'"></header>' +
+    '<button data-workspace-app-create><span></span></button>' +
+    '<div id="ew-app-welcome-recent" hidden></div></section>')
+  Object.assign(doc.body.dataset,{workspaceSurface:'app-welcome',workspaceWelcomeApp:app})
+  const button = doc.querySelector('button')!
+  vi.spyOn(button,'getBoundingClientRect').mockReturnValue(new doc.defaultView!.DOMRect(40,60,120,40))
+  vi.spyOn(doc,'elementFromPoint').mockReturnValue(button.querySelector('span'))
+  return doc
+}
+
+it.each(['research','note','spreadsheet','presentation'])('creates exactly once on a visible %s welcome without switching apps',async app=>{
+  const doc = blankWelcome(app)
+  const open = vi.fn()
+  const create = vi.fn(async()=>{
+    delete doc.body.dataset.workspaceSurface
+    doc.body.innerHTML = '<div class="pI_x6G_centerCol"><div class="wSkVaW_root" data-odyssey-page="'+app+'">' +
+      '<header data-srb-session-header data-ework-notes-session="new"></header></div></div>'
+    if (app==='note') doc.body.dataset.workspaceSurface='notes'
+    return 'new'
+  })
+  expect(await runClientControl(doc,{kind:'blank',app:'current'},signal,open,create)).toBe(true)
+  expect(create).toHaveBeenCalledExactlyOnceWith(app,signal)
+  expect(open).not.toHaveBeenCalled()
+})
+
+it.each(['session','list','masked','hidden','wrong app','mismatch','busy','search','disabled','unmounted'])('refuses shorthand creation with %s',async state=>{
+  const doc = blankWelcome('presentation')
+  const root = doc.querySelector('section')!
+  const open = vi.fn(),create = vi.fn()
+  if (state==='session') doc.body.dataset.workspaceWelcomeSession='occupied'
+  if (state==='list') doc.querySelector<HTMLElement>('#ew-app-welcome-recent')!.hidden=false
+  if (state==='masked') vi.mocked(doc.elementFromPoint).mockReturnValue(doc.body)
+  if (state==='hidden') root.hidden=true
+  if (state==='wrong app') doc.body.dataset.workspaceWelcomeApp='browser'
+  if (state==='mismatch') doc.body.dataset.workspaceWelcomeApp='note'
+  if (state==='busy') root.setAttribute('aria-busy','true')
+  if (state==='disabled') doc.querySelector('button')!.disabled=true
+  if (state==='unmounted') root.remove()
+  if (state==='search') doc.body.insertAdjacentHTML('beforeend','<dialog class="srb-session-search" open></dialog>')
+  expect(await runClientControl(doc,{kind:'blank',app:'current'},signal,open,create)).toBe(false)
+  expect(create).not.toHaveBeenCalled()
+  expect(open).not.toHaveBeenCalled()
+})

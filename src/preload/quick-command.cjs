@@ -34,7 +34,7 @@ window.addEventListener('DOMContentLoaded', () => {
   function render() {
     const text = !state.speech && !!input.value.trim()
     const message = input.value || state.speech && state.speech !== 'listening' ? '' : state.speechHint || state.message || ''
-    input.placeholder = message ? '' : state.speech ? ({authorizing:'正在开启麦克风…', listening:state.recognition === 'cloud' ? '正在聆听 · 豆包 Seed ASR' : state.recognition === 'fallback' ? '正在聆听 · 本机识别' : '正在聆听…', transcribing:'正在识别…'})[state.speech]
+    input.placeholder = message ? '' : state.speech ? ({authorizing:'正在开启麦克风…', listening:state.streaming || state.recognition === 'cloud' && state.cloudTurn === state.turn ? '正在聆听 · 豆包 Seed ASR' : state.recognition === 'fallback' ? '正在聆听 · 本机识别' : '正在聆听…', transcribing:'正在识别…'})[state.speech]
       : '控制电脑'
     $('send').hidden = !text
     $('mic').hidden = text
@@ -43,6 +43,10 @@ window.addEventListener('DOMContentLoaded', () => {
     $('mic').classList.toggle('active', !!state.speech)
     // A previous cloud result does not establish the next phrase's source.
     $('mic').dataset.source = !state.speech ? '' : state.streaming ? 'streaming' : state.recognition || ''
+    // Non-persistent turn counters distinguish a delayed cloud result
+    // from the phrase currently being spoken, without keeping transcripts.
+    $('mic').dataset.turn = String(state.turn ?? 0)
+    $('mic').dataset.cloudTurn = String(state.cloudTurn ?? 0)
     const recognition = state.recognition === 'cloud' ? ' · 豆包 Seed ASR 已返回 ' + state.cloudResults + ' 次结果'
       : state.recognition === 'waiting' ? ' · 等待豆包识别结果' : state.recognition === 'fallback' ? ' · 本次使用本机识别' : ''
     $('mic').title = state.speech ? '停止监听' + recognition + (state.streaming ? ' · 豆包 Seed ASR 流式识别中' : '') :
@@ -102,7 +106,7 @@ window.addEventListener('DOMContentLoaded', () => {
       input.value = state.partial
       input.scrollLeft = input.scrollWidth
     }
-    if (state.error === previous.error && state.streaming === previous.streaming && state.recognition === previous.recognition && state.cloudResults === previous.cloudResults && !!state.partial === !!previous.partial && state.speechHint === previous.speechHint && state.message === previous.message && state.speech === previous.speech && state.running === previous.running) return
+    if (state.error === previous.error && state.streaming === previous.streaming && state.recognition === previous.recognition && state.cloudResults === previous.cloudResults && state.turn === previous.turn && !!state.partial === !!previous.partial && state.speechHint === previous.speechHint && state.message === previous.message && state.speech === previous.speech && state.running === previous.running) return
     expand(false)
     render()
   })

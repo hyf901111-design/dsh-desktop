@@ -1,6 +1,7 @@
 import { cleanSpeech, stopCommand } from './utterance'
 import { clientCommands, clientTranscript } from '../../shared/command-navigation'
 import { commandWebsite } from './web'
+import { canPlanClient, clientSpeechAttempt } from './client-plan'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 
 // Classify locally, before creating a session or forwarding a new step. Never
@@ -70,6 +71,11 @@ export function directedSpeech(text: string, recent: boolean, preferClient = fal
   if (withdrawnRequest(body)) return false
   if (preferClient && (courtesy.test(body) || requestTag.test(body) || /(?:能不能|能帮我|可以帮我)/u.test(body))
       && clientCommands(text,true)) return true
+  if (preferClient && /(?:收|关|藏|折|合)[^，。]{0,3}了吧$/u.test(body) &&
+      clientCommands(text,true)?.every(({target})=> typeof target === 'object' &&
+        ((target.kind==='explore' && target.page==='close') || ((target.kind==='panel'||target.kind==='settings') && !target.open)))) return true
+  if (preferClient && /就(?:行|好)了?$/u.test(body) && clientCommands(text,true)?.every(step=>
+    typeof step.target === 'object' && step.target.kind === 'blank')) return true
   if (preferClient && recent && clientCommands(text,true,{list:'projects'})?.some(step=>
     typeof step.target === 'object' && step.target.kind === 'pick')) return true
   if (/^(?:不要|不用|并非|不想|不要再|别|不许|没让|暂时不|先别|有人|听到|听见|要是|假设|比如说)|(?:告诉我|说过|说要|说让|说应该|的时候|就好了|就可以|就行[啦啊吧]?$|来着|对不对|了吧|了吗|要不要|能不能|行吗|好不好|是吗)/u.test(body)) return false
@@ -151,12 +157,13 @@ export class VoiceIntent {
   // Admit a navigation prefix early, but never interpret it as an action.
   // The full text and relative level are checked again at the actual pause.
   canStream(raw: string, preferClient = false) {
-    const body = cleanSpeech(raw).replace(address,'').replace(polite,'')
+    const request = cleanSpeech(raw).replace(address,'')
+    const body = request.replace(polite,'')
     const recent = this.last > 0 && Date.now()-this.last < 30_000
     if (this.peaks[0]! < Math.max(.08,recent ? this.reference * .38 : 0)) return false
     if (withdrawnRequest(body) || physical.test(body) ||
         /不要|不用|别|(?<!能)不能|禁止|如果|不许|密码|验证码|支付|删除|发送|授权|转账|提交/u.test(body)) return false
-    if (preferClient && clientPrefix(body,recent)) return true
+    if (preferClient && (clientPrefix(body,recent) || clientSpeechAttempt(request) || canPlanClient(request))) return true
     if (question.test(body) || narration.test(body)) return false
     if (preferClient && clientCommands(body,true)) return true
     return /^(?:在?奥德赛|打开|切换|展开|折叠|收起|收集(?=(?:左|右)侧栏|侧边栏|底部面板)|关闭|回到|返回|新建|创建|进入|按时间|按工作区|搜索|查找|查看|启动|点开|管理我的应用|(?:显示|隐藏|点击|点一下|点|选|选择)(?:按钮|控件)?编号|(?:点|点击|选|选择)?第[一二三四五六七八九十\d]|open\b|switch to\b|go to\b)/iu.test(body)

@@ -898,6 +898,20 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
                                         options:NSRegularExpressionSearch].location != NSNotFound;
     BOOL unfinished = !searchPanel && [words rangeOfString:@"(帮我|请|打开|进入|切换到|回到|新建|展开|收起|折叠|打开名为|按时间顺序|按工作区|奥德赛里?|搜索|搜一下|查找|点击|点开|点一下|选择|第[一二两三四五六七八九十0-9]*|在.{0,16}(搜索框|输入框|搜索栏|文本框|备注栏?)[中里内]?|输入|填写|填入|键入|发送后|关闭|关掉|然后|接着|并且|再|不要|把|的|[，,、：:])$"
                                   options:NSRegularExpressionSearch].location != NSNotFound;
+    // A cloud turn has its own sample clock. A late rewrite from Speech
+    // must not extend an actual pause into the next sentence. Keep time for
+    // an unfinished object or conjunction, even if the room is silent.
+    if (session->streamed && words.length && !backgroundPause) {
+      os_unfair_lock_lock(&session->audioLock);
+      const double silence = session->clip.eligible() ? session->clip.quiet() : 0;
+      os_unfair_lock_unlock(&session->audioLock);
+      const BOOL completeBlank = unfinished && [words rangeOfString:@"(?:空白|空)的$"
+        options:NSRegularExpressionSearch].location != NSNotFound;
+      if (silence >= (completeBlank ? .59 : unfinished ? .85 : .43)) {
+        [self rotateCommand:session submit:YES];
+        return;
+      }
+    }
     // A late revision of a pane name must not consume the next command.
     // For complete navigation phrases use the actual quiet samples. The
     // last loud hardware buffer can end well after its last voiced sample.

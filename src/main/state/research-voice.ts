@@ -42,6 +42,7 @@ type ResearchVoiceOptions = {
   loadLinux?(root: string): ResearchVoiceNative
   loadWindows?(root: string): ResearchVoiceNative
   cloudAvailable?(): boolean
+  commandSession?(): AbortSignal | undefined
   openComposerCloud?: OpenHostedVoice
 }
 
@@ -57,6 +58,7 @@ type Capture = ResearchVoiceRequest & {
   active: ActiveResearch
   state: ResearchVoiceState
   commands?: CommandVoice
+  detachSession?: () => void
   cloud?: { abort: AbortController; connection?: HostedComposerVoice }
 }
 const unavailable = (diagnostic?: string): ResearchVoiceResult => ({ ok: false, error: diagnostic || '此设备暂时无法使用语音识别。' })
@@ -110,7 +112,12 @@ export class ResearchVoiceController {
   }
 
   get commandCloudAvailable() {
-    return this.platform === 'darwin' && !!this.options.openComposerCloud && this.options.cloudAvailable?.() === true
+    return this.canCaptureCommands(this.options.commandSession?.())
+  }
+
+  private canCaptureCommands(session?: AbortSignal) {
+    return this.platform === 'darwin' && !!this.options.openComposerCloud &&
+      (this.options.commandSession ? session?.aborted === false : this.options.cloudAvailable?.() === true)
   }
 
   /** The main-process command panel owns this capture even when another app has focus. */
@@ -282,13 +289,21 @@ export class ResearchVoiceController {
     const native = this.ensureNative()
     if (!native) return unavailable(this.nativeFailure)
     // A private native ID prevents late callbacks from matching a reused renderer ID.
-    const hosted = active.command && this.commandCloudAvailable
+    // Bind the native capture to the signed-in session. A brief connection
+    // backoff only affects new sockets, not the lifetime of the microphone.
+    const session = active.command ? this.options.commandSession?.() : undefined
+    const hosted = active.command && this.canCaptureCommands(session)
     const prefix = hosted ? 'command-cloud-' : active.command ? 'command-' : ''
     const capture: Capture = { ...value, nativeRequestId: prefix + randomUUID(), active, state: 'authorizing' }
     if (hosted && this.options.openComposerCloud) {
+      if (session) {
+        const revoke = () => { if (this.capture === capture) this.cancelCapture() }
+        session.addEventListener('abort', revoke, { once: true })
+        capture.detachSession = () => session.removeEventListener('abort', revoke)
+      }
       capture.commands = new CommandVoice(this.options.openComposerCloud,
         () => this.capture === capture && this.currentActive(active),
-        () => this.commandCloudAvailable,
+        () => this.options.cloudAvailable?.() === true,
         active.canStream ?? (() => false),
         text => this.send(active, { ...value, type:'partial', source:'cloud', text:text.slice(0,12_000) }))
     }
@@ -476,6 +491,7 @@ export class ResearchVoiceController {
   }
 
   private closeCloud(capture: Capture): void {
+    capture.detachSession?.()
     capture.commands?.dispose()
     capture.cloud?.abort.abort()
     try { capture.cloud?.connection?.close() } catch { /* The capture is already revoked. */ }

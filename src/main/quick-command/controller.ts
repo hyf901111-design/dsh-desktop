@@ -3,7 +3,7 @@ import type { CommandTranscriber } from '../hosted-composer-voice'
 import type { ResearchVoiceController } from '../state/research-voice'
 import type { ResearchVoiceEvent, ResearchVoiceRequest, ResearchVoiceState } from '../../shared/research-voice'
 import type { CommandExecution } from './execution'
-import { canPlanClient, clientPlanPrompt, parseClientPlan } from './client-plan'
+import { canPlanClient, clientSpeechAttempt, clientPlanPrompt, parseClientPlan } from './client-plan'
 import { clientCommands } from '../../shared/command-navigation'
 import { cleanSpeech, stopCommand } from './utterance'
 import { confirmedTranscript, endListening, sendRequestKey, VoiceIntent, withoutAddress } from './voice-intent'
@@ -17,6 +17,8 @@ export type CommandView = {
   speechHint?: string
   recognition?: 'waiting' | 'cloud' | 'fallback' | 'local'
   cloudResults?: number
+  cloudTurn?: number
+  turn?: number
   streaming?: boolean
   level: number
   running: boolean
@@ -67,7 +69,7 @@ export class CommandController {
     const request = this.capture = {sessionId:this.sessionId, requestId:randomUUID()}
     const result = this.voice.startCommand(request, (event, transcribe) => this.receive(request, event, transcribe),
       text => !this.game.active && !this.game.recognizes(text) && this.intent.canStream(text,this.execution.clientFocused?.()))
-    if (result.ok && this.capture === request) this.update({recognition:result.source === 'cloud' ? 'waiting' : 'local', cloudResults:0})
+    if (result.ok && this.capture === request) this.update({recognition:result.source === 'cloud' ? 'waiting' : 'local', cloudResults:0, turn:0, cloudTurn:0})
     if (!result.ok && this.capture === request) this.clearSpeech(result.error || '暂时无法开启麦克风')
   }
 
@@ -87,7 +89,7 @@ export class CommandController {
     this.intent.reset()
     this.loudFrames = 0
     clearTimeout(this.previewTimer)
-    this.update({speech:undefined, streaming:false, recognition:undefined, cloudResults:undefined, speechHint:undefined, partial:'', level:0, ...(error && {message:error, error:true})})
+    this.update({speech:undefined, streaming:false, recognition:undefined, cloudResults:undefined, turn:undefined, cloudTurn:undefined, speechHint:undefined, partial:'', level:0, ...(error && {message:error, error:true})})
   }
 
   private displaySpeech(partial: string, speechHint?: string, duration?: number, streaming = false) {
@@ -129,12 +131,12 @@ export class CommandController {
         const preferClient = this.execution.clientFocused?.() ?? false
         // A missed local transcription may be reviewed by the authenticated
         // stream. It is never a license for desktop automation or dictation.
-        const review = preferClient && transcribe && this.planNavigation ?
-          (words:string) => canPlanClient(words) && !clientCommands(words,true,{list:'projects'}) : undefined
+        const review = preferClient && transcribe ?
+          (words:string) => (clientSpeechAttempt(words) || canPlanClient(words)) && !clientCommands(words,true,{list:'projects'}) : undefined
         const text = this.intent.accept(event.text,Date.now(),message=>{ignored=message},event.clearSpeech,
           speech=>this.game.recognizes(speech) ? true : this.game.active ? false : undefined, preferClient, review)
         this.loudFrames = 0
-        this.update({speech:'listening', level:0})
+        this.update({speech:'listening', level:0, turn:(this.view.turn ?? 0)+1})
         if (!text) {
           this.displaySpeech('',ignored,1400)
           break
@@ -181,6 +183,7 @@ export class CommandController {
     }
     this.displaySpeech(local)
     const revision = this.previewRevision
+    const turn = this.view.turn
     queue.count++
     const signal = queue.abort.signal
     const result = queue.lanes.shift()!.then(async () => {
@@ -192,9 +195,10 @@ export class CommandController {
       const cloud = await result
       if (signal.aborted || this.disposed) return
       if (cloud === undefined) this.update({recognition:this.view.recognition === 'local' ? 'local' : 'fallback'})
-      else if (cloud) this.update({recognition:'cloud',cloudResults:(this.view.cloudResults ?? 0)+1})
+      else if (cloud) this.update({recognition:'cloud',cloudTurn:turn,cloudResults:(this.view.cloudResults ?? 0)+1})
       let text = cloud === undefined ? (reviewOnly ? undefined : local) : confirmedTranscript(local,cloud,preferClient)
-      if (reviewOnly && cloud && !(text && (stopCommand(text) || endListening(text) || clientCommands(text,true)))) {
+      if (reviewOnly && cloud && !(text && (stopCommand(text) || endListening(text) ||
+          (this.execution.clientFocused?.() && clientCommands(text,true))))) {
         text = await this.resolveNavigation(local,cloud,revision,signal)
         if (signal.aborted || this.disposed) return
       }
@@ -218,7 +222,7 @@ export class CommandController {
   // answer itself must never reach the execution or desktop control path.
   private async resolveNavigation(local:string, cloud:string, revision:number, signal:AbortSignal) {
     const prompt = clientPlanPrompt(cloud)
-    if (!prompt || !this.planNavigation || !this.execution.clientFocused?.()) return
+    if (!prompt || !canPlanClient(local) || !this.planNavigation || !this.execution.clientFocused?.()) return
     if (revision === this.previewRevision) this.update({partial:'',speechHint:'正在理解操作…'})
     const limit = AbortSignal.any([signal, AbortSignal.timeout(2500)])
     try {
@@ -309,7 +313,18 @@ export class CommandController {
           if (!task.signal.aborted && !this.pending.length) this.update({running:false, message:result, error:false})
         } catch (error) {
           if (!task.signal.aborted) {
+            // A missing target invalidates dependent steps, not a later,
+            // independently spoken destination. Never replay a creation,
+            // ordinal, click or desktop task after failure.
+            const independent = this.pending.filter(item => item.preferClient &&
+              clientCommands(item.text,true)?.every(({target}) => typeof target === 'string' ||
+                ['panel','explore','tab','order','settings','knowledge','plugin'].includes(target.kind)))
             this.cancelTasks()
+            this.pending = independent
+            if (this.pending.length) {
+              this.update({running:true, error:false, message:this.pending[0]!.text})
+              continue
+            }
             this.update({running:false, error:true,
               message:error instanceof Error ? error.message.slice(0, 300) : '操作中断，请检查目标窗口'})
           }

@@ -398,8 +398,11 @@ export class AccountService {
       if (generation === this.generation && this.authenticated) this.collaborationOptions.onHostedQuotaChanged?.()
     }
   }
+  get commandVoiceSession(): AbortSignal | undefined {
+    return this.accountId ? this.sessionAbort.signal : undefined
+  }
   get composerVoiceAvailable(): boolean {
-    return !!this.accountId && Date.now() >= this.composerVoiceRetryAt
+    return !!this.commandVoiceSession && Date.now() >= this.composerVoiceRetryAt
   }
   async openComposerVoice(signal: AbortSignal, receive: Parameters<typeof connectHostedComposerVoice>[0]['receive']) {
     if (!this.composerVoiceAvailable) return undefined

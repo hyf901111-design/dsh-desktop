@@ -19,6 +19,8 @@ type CommandInput = {id:string; query?:string; application?:string; follow:boole
 // act on it. Never guess a missing digit or infer document creation.
 function incompleteControl(text: string) {
   const words = text.replace(/\s+/gu,'')
+  if (clientCommands(text,true,{list:'projects'})?.some(({target})=>typeof target==='object' && target.kind==='pick'))
+    return '请先打开最近项目或搜索结果，再选择其中一项'
   if (/^(?:请|帮我)?(?:点击?|点一下|选择?|打开)编号.{0,4}$/u.test(words))
     return '请重说编号，例如「点击编号三」'
   if (/^(?:新建|创建)[a-z]+空白(?:笔记|演示文稿|表格|看板)[。！!]?$/iu.test(words))

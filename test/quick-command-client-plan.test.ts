@@ -53,3 +53,21 @@ describe('constrained client navigation plans', () => {
     }
   })
 })
+
+it('preserves conversational context while grounding each requested destination',()=>{
+  for (const [text,id,action] of [
+    ['我想准备培训，麻烦你转到幻灯片。','slides','打开演示文稿'],
+    ['这边有点挤，帮我把下边那块底栏缩回去','bottomOff','收起底部面板'],
+    ['我想看一眼文件，右侧那个标签。','fileTab','打开右侧文件页签'],
+    ['把插件中心，给我调出来看看','plugins','打开插件中心'],
+    ['我得先看看，最近项目列表。','projects','打开最近项目']
+  ] as const) {
+    expect(clientPlanPrompt(text),text).toContain(text)
+    expect(parseClientPlan(text,JSON.stringify([id])),text).toBe(action)
+  }
+  expect(parseClientPlan('麻烦先把文件页面调出来，右边那个','["right"]')).toBeUndefined()
+  expect(parseClientPlan('帮我调出插件，打开设置','["plugins"]')).toBeUndefined()
+  for(const text of ['我问他能不能帮我打开笔记','你觉得可以打开设置吗','建议帮我打开表格','要是能帮我打开设置就好了',
+    '我想开个会，帮我打开笔记，算了','帮我调到演示，然后','我想回首页，帮我发给同事','同事问我，帮我打开设置'])
+    expect(canPlanClient(text),text).toBe(false)
+})

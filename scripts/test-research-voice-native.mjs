@@ -532,6 +532,39 @@ test('keeps audio for polite requests but vetoes a revised question or negation'
   native.cancel(id)
 })
 
+test('ends a conversational cloud turn on sampled silence even after a late transcript rewrite', async()=>{
+  const id='command-cloud-sample-clock'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  const tone=Float32Array.from({length:12000},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000))
+  const silence=ms=>native.__testCommandAudio(48000,Buffer.alloc(48*ms*4))
+  const endings=['麻烦调出资料库','进入应用之后再','我要新开一个空白的']
+  for (const [i,words] of endings.entries()) {
+    native.__testCommandAudio(48000,Buffer.from(tone.buffer))
+    native.__testResult(id,words.slice(0,-1),false,false)
+    silence(400)
+    native.__testTick(id,1,.4,true,0)
+    native.__testResult(id,words,false,false)
+    await flush()
+    assert.equal(events.filter(e=>e.type==='command-end').length,i)
+    silence(60)
+    native.__testTick(id,1.06,.46,true,0)
+    await flush()
+    assert.equal(events.filter(e=>e.type==='command-end').length,i===0 ? 1 : i)
+    if (i) {
+      const extra=i===1 ? 450 : 170
+      silence(extra)
+      native.__testTick(id,1.06+extra/1000,.46+extra/1000,true,0)
+      await flush()
+      assert.equal(events.filter(e=>e.type==='command-end').length,i+1)
+    }
+    native.__testResult(id,words,true,false)
+  }
+  await flush()
+  assert.deepEqual(events.filter(e=>e.type==='utterance').map(e=>e.text),endings)
+  native.cancel(id)
+})
+
 test('separates rapid pane commands on a sampled pause without splitting unfinished speech', async()=>{
   const id='command-cloud-navigation'
   native.start(id,'zh-CN')

@@ -903,3 +903,86 @@ it('discards truncated and cancelled live results and falls back locally on a tr
     f.panel.dispose()
   }
 })
+
+it('buffers a neutral ASR rewrite and resumes the same socket after disambiguation',async()=>{
+  const f = commandCapture()
+  startPhrase(f,'打开表')
+  const stream = f.turns[0]!
+  await vi.waitFor(()=>expect(stream.frames).toHaveLength(1))
+  f.emit({type:'partial',text:'打卡表'})
+  f.emit({type:'command-frame',commandPcm:new Uint8Array([2,2])})
+  expect(stream.frames).toHaveLength(1)
+  f.emit({type:'partial',text:'打开表格'})
+  await vi.waitFor(()=>expect(stream.frames).toHaveLength(2))
+  pause(f,'打开表格')
+  await vi.waitFor(()=>expect(stream.finished).toBe(true))
+  stream.receive({type:'final',text:'打开表格'})
+  await vi.waitFor(()=>expect(f.run).toHaveBeenCalledOnce())
+  f.panel.dispose()
+})
+
+it('recovers hosted audio during the same listening session after a handshake backoff expires', async () => {
+  const account = new AbortController()
+  let ready = false
+  const write = vi.fn()
+  const open = vi.fn(async (_: AbortSignal, receive: (event: HostedVoiceEvent) => void) => ({
+    write, close: vi.fn(), finish: () => receive({type:'final',text:'打开表格'})
+  }))
+  const f = setup('darwin', { commandSession: () => account.signal, cloudAvailable: () => ready, openComposerCloud: open })
+  const sink = vi.fn()
+  const req = {sessionId:'command',requestId:'retry'}
+  f.controller.startCommand(req, sink, () => true)
+  const id = f.request()
+  expect(id).toMatch(/^command-cloud-/)
+  f.emit({type:'state',state:'listening'})
+  f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,1)})
+  f.emit({type:'partial',text:'打开笔记'})
+  f.emit({type:'command-end'})
+  f.emit({type:'state',state:'transcribing'})
+  f.emit({type:'utterance',text:'打开笔记'})
+  expect(await sink.mock.calls.at(-1)![1](new AbortController().signal)).toBeUndefined()
+  expect(open).not.toHaveBeenCalled()
+  ready = true
+  f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
+  f.emit({type:'partial',text:'打开表格'})
+  await vi.waitFor(() => expect(write).toHaveBeenCalledOnce())
+  expect(write.mock.calls[0]![0][0]).toBe(2)
+  f.emit({type:'command-end'})
+  f.emit({type:'state',state:'transcribing'})
+  f.emit({type:'utterance',text:'打开表格'})
+  expect(await sink.mock.calls.at(-1)![1](new AbortController().signal)).toBe('打开表格')
+  expect(f.request()).toBe(id)
+})
+
+it('revokes a pending voice capture when its account changes even without an open socket', () => {
+  let account = new AbortController()
+  let ready = false
+  const open = vi.fn()
+  const f = setup('darwin', { commandSession: () => account.signal, cloudAvailable: () => ready, openComposerCloud: open })
+  const sink = vi.fn()
+  const req = {sessionId:'command',requestId:'switch'}
+  f.controller.startCommand(req,sink,() => true)
+  f.emit({type:'state',state:'listening'})
+  f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200)})
+  account.abort()
+  expect(sink).toHaveBeenLastCalledWith({...req,type:'cancelled'})
+  expect(f.calls).toContainEqual(['cancel',f.request()])
+  account = new AbortController()
+  ready = true
+  f.emit({type:'partial',text:'打开表格'})
+  f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200)})
+  expect(open).not.toHaveBeenCalled()
+})
+
+it('lets a signed-in final resolve an addressed but incomplete UI request, never a desktop action',async()=>{
+  for(const final of ['麻烦调出表格','麻烦调出计算器','新建一篇空白笔记','算了，不用开了']) {
+    const f=commandCapture()
+    startPhrase(f,'麻烦调出表')
+    pause(f,'麻烦调出表')
+    await vi.waitFor(()=>expect(f.turns[0]?.finished).toBe(true))
+    f.turns[0]!.receive({type:'final',text:final})
+    await vi.waitFor(()=>expect(f.draw.mock.lastCall?.[0]).toMatchObject({cloudTurn:1,cloudResults:1}))
+    expect(f.run).toHaveBeenCalledTimes(final==='麻烦调出表格'?1:0)
+    f.panel.dispose()
+  }
+})

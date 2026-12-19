@@ -2,6 +2,8 @@ import { HostedCommandStream, transcribeCommand, type CommandTranscriber, type O
 
 // All audio stays in the main process until the local prefix and level checks
 // pass. A less certain phrase is held for the normal final intent check.
+const veto = /不|别|取消|等等|算了|说|刚才|如何|怎么|假如|如果|禁止|[?？吗呢]|密码|验证码|转账|付款|支付|提交|删除|授权|发送|确认|停止|结束监听/u
+
 export class CommandVoice {
   private readonly sockets = new Set<HostedCommandStream>()
   private spare?: HostedCommandStream
@@ -81,10 +83,10 @@ export class CommandVoice {
     if (!this.prefix || !this.canStream(this.prefix)) {
       if (this.current) {
         this.liveText = ''
-        // Speech may temporarily truncate an approved phrase while revising
-        // its ending. Hold new frames locally. Any other rejected revision
-        // (including a question or withdrawal) irrevocably vetoes this turn.
-        if (!last && this.prefix.length < this.approvedPrefix.length && this.approvedPrefix.startsWith(this.prefix)) return
+        // A revised syllable or a new, unfinished clause may no longer
+        // match a command prefix. Buffer locally until re-approved, never
+        // send the held tail on a pause, and never revive a withdrawal.
+        if (!last && !veto.test(this.prefix)) return
         this.current.cancel()
         this.frames = []
       }

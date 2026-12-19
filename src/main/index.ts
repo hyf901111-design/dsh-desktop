@@ -326,6 +326,7 @@ const researchVoiceController = new ResearchVoiceController({
   appPath: app.getAppPath(),
   locale: 'zh-CN',
   cloudAvailable: () => accountService?.composerVoiceAvailable === true,
+  commandSession: () => accountService?.commandVoiceSession,
   openComposerCloud: (signal, receive) => accountService?.openComposerVoice(signal, receive) ?? Promise.resolve(undefined)
 })
 const researchLinkFrameRegistry = new ResearchLinkFrameRegistry()
