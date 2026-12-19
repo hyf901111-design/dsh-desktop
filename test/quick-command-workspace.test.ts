@@ -1355,6 +1355,12 @@ it('projects a named reduction across the actual orientation and keeps a compoun
     const cells=(await planSeries(doc,axis,cloud,ask,local)).operations[0]!.cells
     expect(cells).toEqual(horizontal?[['总计额',{formula:'=B2+B3'},{formula:'=C2+C3'}]]:
       [['总计额'],[{formula:'=B2+C2'}],[{formula:'=B3+C3'}]])
+    const garbled=local.replace('逐','竹').replace('总计额','总记额')
+    expect(confirmsSeries(cloud,garbled)).toBe(axis)
+    expect((await planSeries(doc,axis,cloud,ask,garbled)).operations[0]!.cells).toEqual(cells)
+    expect(confirmsSeries(cloud,local.replace('逐','别'))).toBeUndefined()
+    expect(confirmsSeries(cloud,local.replace(/逐./,'逐'+axis))).toBeUndefined()
+    expect(confirmsSeries(cloud,garbled.replace('相加','相乘'))).toBeUndefined()
     expect(confirmsSeries(cloud,local.replace('相加','相乘'))).toBeUndefined()
     expect(confirmsSeries(cloud,local.replace('在天衣','再添二'))).toBeUndefined()
     expect(confirmsSeries(cloud,local.replace('衣'+axis,'衣'+(horizontal?'列':'行')))).toBeUndefined()

@@ -357,13 +357,25 @@ function operators(text:string){
   return ops
 }
 
-// Only the destination verb may use phonetic agreement. Other words,
-// especially numeric inputs and column names, are never rewritten here.
+// Align only the quantifier immediately before the formula instruction.
+// Keep the written axis, payload and numbers independent in both decodes.
+function seriesWitness(primary:string,other:string){
+  const matches=[...primary.matchAll(/逐[行列笔条项个]用公式/gu)]
+  if(matches.length!==1)return other
+  const candidates=[...other.matchAll(/[\p{Script=Han}][行列笔条项个]用公式/gu)]
+  if(candidates.length!==1)return other
+  const marker=candidates[0]![0]
+  if(marker.slice(1)!==matches[0]![0].slice(1)||marker[0]==='逐')return other
+  return pinyin(marker[0]!,{toneType:'num'})===pinyin('逐',{toneType:'num'})
+    ?other.replace(marker,matches[0]![0]):other
+}
+
 export function confirmsSeries(text:string,local:string){
   if(text.length>180||local.length>180)return
   text=formulaWords(text)
-  local=formulaWords(local)
+  local=seriesWitness(text,formulaWords(local))
   const axis=newSeries(text)
+  if(axis&&[text,local].some(s=>s.includes('逐'+axis+'用公式')))return
   // A redundant edge plus a spoken insertion can disambiguate a clipped
   // last syllable. Do not infer an axis from the table geometry alone.
   if(axis&&!newSeries(local)&&!/[行列]/u.test(local)){
@@ -434,7 +446,7 @@ export async function planSeries(doc:WorkDocument,axis:Axis,instruction:string,a
     table.records+1!==(byRow?tab.lastUsedColumn:tab.lastUsedRow))
     throw Error('无法确认完整的数据和表头方向，请指定写入位置')
   instruction=formulaWords(instruction)
-  if(local)local=formulaWords(local)
+  if(local)local=seriesWitness(instruction,formulaWords(local))
   const labels=spokenHeaders(table,instruction)
   const heard=local?spokenHeaders(table,local):[]
   const metrics=labels.slice(1).map(({index,name})=>({ref:'M'+index,name}))
