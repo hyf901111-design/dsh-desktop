@@ -24,6 +24,31 @@ export function fieldTarget(text:string){
   return rest.split(/改成|换成|写成|替换为|改为|命名为|改叫|改名叫|修改为|更名为/u,1)[0]!
 }
 
+// Use the second reading only as evidence for a complete field address.
+// Both transcripts must pronounce the same word at the same position.
+// No change to quoted text, left/right, numbers, or the dictated payload.
+export function corroborateField(text:string,witness:string){
+  if(text===witness||text.length>220||witness.length>220||/[“「"《]/u.test(text+witness))return text
+  const prefix=(s:string)=>s.split(assignment,1)[0]!
+  const address=prefix(text),other=prefix(witness)
+  const compact=(s:string)=>s.replace(/[\s，,。、]/gu,'')
+  const words=compact(address),reading=compact(other)
+  for(const [role,pattern] of roles){
+    if(role==='title'||pattern.test(words))continue
+    const match=pattern.exec(reading)
+    if(!match||!/^\p{Script=Han}{2,12}$/u.test(match[0]))continue
+    const start=match.index,word=words.slice(start,start+match[0].length)
+    if(words.slice(0,start)!==reading.slice(0,start)||!address.includes(word)||words.indexOf(word)!==start||
+       address.indexOf(word)!==address.lastIndexOf(word)||word.length!==match[0].length||
+       !/^\p{Script=Han}+$/u.test(word)||/[左右零一二两三四五六七八九十]/u.test(word+match[0])||
+       pinyin(word,{toneType:'none'})!==pinyin(match[0],{toneType:'none'}))continue
+    const explicit=roles.find(([,rx])=>rx.test(word))?.[0]
+    if(explicit&&explicit!=='title'||/^[主大页]标题/u.test(word))continue
+    return address.replace(word,match[0])+text.slice(address.length)
+  }
+  return text
+}
+
 export function requestedRoles(text:string){
   const edits=fieldEdits(text)
   if(edits)return new Set(edits.map(e=>e.role))
@@ -203,8 +228,7 @@ export function alignSpokenTarget(cloud:string,local:string){
   return b.slice(0,start)+loc[1]+b.slice(end)
 }
 
-// Both readings must retain the literal values. Only editor position nouns
-// may have different homophones. A page mismatch is checked in parseScope.
+// A conflict in a numeric value must not fall back to a generated rewrite.
 export function conflictingQuantities(cloud:string,local:string){
   const a=fieldEdits(cloud),b=fieldEdits(local)
   if(!a||!b||a.length!==b.length)return false
@@ -215,6 +239,7 @@ export function conflictingQuantities(cloud:string,local:string){
   }))
 }
 
+// Both readings must retain the literal values. Page numbers are checked by parseScope.
 export function agreedFieldText(cloud:string,local:string){
   // A pause can produce a comma inside a short, unquoted heading. Only
   // discard it if the other reading supplied the identical uninterrupted

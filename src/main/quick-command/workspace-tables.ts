@@ -81,6 +81,16 @@ export function describeTable(sample:Sample,instruction:string):Table|undefined{
 const chartTypes:Record<string,string>={
   柱状图:'bar',条形图:'horizontal',折线图:'line',面积图:'area',饼图:'pie',环形图:'donut',圆环图:'donut'
 }
+// Match the requested shape before the chart title. A quoted title can
+// itself contain another chart type or field. Never rewrite its contents.
+function chartRequest(text:string){
+  const label=/(?:标题|图(?:表)?的?名字|图名)(?:就)?(?:叫|是|为|定为|用)[：:，,\s]*[“「"]?([^，,。；;”」"\n]{1,64})[”」"]?[。]?$/u.exec(text)
+  const request=(label?text.slice(0,label.index):text).replace(/(?<=\p{Script=Han})[。\s]+(?=\p{Script=Han})/gu,'')
+  const names=Object.keys(chartTypes).filter(k=>request.includes(k))
+  const keys=names.filter(k=>!names.some(other=>other!==k&&other.includes(k)&&!request.replaceAll(other,'').includes(k)))
+  const kind=keys.length===1&&!/堆叠|组合|正负|不[要用是]|改成|还是|或|换成|横向|竖向/u.test(request)?chartTypes[keys[0]!]:undefined
+  return {request,label,kind}
+}
 function namedMeasures(table:Table,text:string){
   return table.measures.filter(m=>text.includes(m.name)&&
     !table.measures.some(other=>other!==m&&other.name.includes(m.name)&&!text.replaceAll(other.name,'').includes(m.name)))
@@ -94,17 +104,26 @@ export function tableChart(doc:WorkDocument,scope:WorkScope,text:string) {
       scope.ranges.length||doc.view.sheets.length!==1||limited.test(text))return
   const [tab]=doc.view.sheets
   const table:Table|undefined=tab.table
-  if(!table||tab.truncated||table.records>120||!text.includes(table.category.name))return
-  const label=/(?:标题|图(?:表)?的?名字|图名)(?:就)?(?:叫|是|为|定为|用)[：:，,\s]*[“「"]?([^，,。；;”」"\n]{1,64})[”」"]?[。]?$/u.exec(text)
-  const request=label?text.slice(0,label.index):text
+  if(!table||tab.truncated||table.records>120)return
+  const {request:raw,label,kind}=chartRequest(text)
+  if(!kind)return
+  let request=raw
+  if(scope.chartLocal){
+    const witness=chartRequest(scope.chartLocal)
+    if(witness.kind&&witness.kind!==kind)throw Error('两次识别的图表类型不一致，请确认图形')
+    for(const {spoken,name} of spokenHeaders(table,raw)){
+      if(spoken&&witness.request.includes(name)&&raw.split(spoken).length===2)
+        request=request.replace(spoken,name)
+    }
+  }
+  if(!request.includes(table.category.name))return
   // If the chart is not explicitly named, require the two axes to be
   // identified together. Do not turn a request for analysis into a chart.
   if(!label&&(!/(?:和|与|、|跟|对比|对照|这[两2][行列]|作为|做[横纵]轴)/u.test(request)||
      /标题|图名|名字|图叫|命名|不要|空白|留空|颜色|[红蓝绿黄黑白]色|划分|计算|求和|分布|单独|分别|差值|差额|相减|差异率|差距图|取前|按大小|占比|求|标注/u.test(request)))return
   if(/排序|倒序|降序|升序|合计|总计|平均|排名|筛|分组|图例|轴|百分比|配色|数据标签|横向|竖向|转置|按行|按列|重叠|对数|累计|显示|同比|环比|汇总|前几|最后|[a-z]+\d+/iu.test(request))return
-  const keys=Object.keys(chartTypes).filter(k=>request.includes(k)&&!Object.keys(chartTypes).some(other=>other!==k&&other.includes(k)&&request.includes(other)))
   const measures=namedMeasures(table,request)
-  if(keys.length!==1||measures.length!==1||!request.replaceAll(measures[0]!.name,'').includes(table.category.name))return
+  if(measures.length!==1||!request.replaceAll(measures[0]!.name,'').includes(table.category.name))return
   const byRow=table.seriesBy==='rows',m=measures[0]!
   const cat=parseRange(table.category.range)
   const data=parseRange(m.range)
@@ -114,7 +133,7 @@ export function tableChart(doc:WorkDocument,scope:WorkScope,text:string) {
   if(!index||names.some(cell=>value(cell)!=null&&String(value(cell)).trim()&&request.includes(String(value(cell)))))return
   const range=rangeAddress({r0:cat.r0-(byRow?0:1),c0:cat.c0-(byRow?1:0),r1:data.r1,c1:data.c1})
   return {operations:[{op:'addChart',sheetId:tab.sheetId,chartId:randomUUID(),title:label?.[1]?.trim()??m.name,
-    kind:chartTypes[keys[0]!],range,headers:true,seriesBy:table.seriesBy,category:0,series:[m.index]}]}
+    kind,range,headers:true,seriesBy:table.seriesBy,category:0,series:[m.index]}]}
 }
 
 // The chart store takes one rectangle plus an explicit projection. A
@@ -179,7 +198,16 @@ export function sheetUndoKinds(ops:Data[]){
 // Normalize chart semantics before the host sees the write. Only change
 // axes inside the requested rectangle, never grow it past the bound range.
 export function checkTablePlan(doc:WorkDocument,scope:WorkScope,text:string,ops:Data[]){
-  if(scope.intent!=='edit'||scope.selected)return
+  if(scope.intent!=='edit')return
+  if(ops.length===1&&ops[0]?.op==='addChart'&&scope.actions.join()==='addChart'){
+    const {kind}=chartRequest(text)
+    const other=scope.chartLocal&&chartRequest(scope.chartLocal).kind
+    if(kind&&other&&kind!==other)throw Error('两次识别的图表类型不一致，请确认图形')
+    // These two kinds share their data contract. Preserve all other
+    // explicitly requested options, axes, series and the selected area.
+    if((kind==='bar'||kind==='horizontal')&&['bar','horizontal'].includes(ops[0].kind))ops[0].kind=kind
+  }
+  if(scope.selected)return
   const target=spokenDestination(text)
   const full=each.test(text)&&!limited.test(text)
   for(const tab of doc.view.sheets as Data[]){

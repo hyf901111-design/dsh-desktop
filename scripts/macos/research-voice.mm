@@ -55,6 +55,10 @@ static bool CommandCaution(NSString *words) {
   // punctuation, or even between syllables of a withdrawal.
   words = [[words componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
       componentsJoinedByString:@""];
+  // Optional second-person address has the same scope as “帮我”.
+  // Leave the rest of the utterance intact for the independent vetoes.
+  if ([words hasPrefix:@"你帮我"] || [words hasPrefix:@"您帮我"] ||
+      [words hasPrefix:@"你替我"] || [words hasPrefix:@"您替我"]) words = [words substringFromIndex:1];
   // “帮我检查这页是不是…” asks for a document inspection. Keep all the
   // other vetoes; in particular an embedded cancellation still wins.
   if ([words rangeOfString:@"^(?:先|再|在|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我|你(?=看一下|看下|看看|查一下|查查|核对|检查))+(?:看|查|核对|检查|读).{0,32}(?:页|幻灯片|表格|行|列|单元格|正文|标题|图表|图注|栏)"
@@ -89,6 +93,12 @@ static bool CommandCaution(NSString *words) {
   // still stops here, as do questions asked before the replacement.
   if ([words rangeOfString:@"^(?:(?:请你?|麻烦你?|帮我|替我|给我|把|将|再|接着|然后)[，,]*)*(?:第[一二两三四五六七八九十0-9]+页|这一?页|封面|标题|正文|备注|副标题|单元格|小标题)[^?？]{0,24}(?:换成|改成|改为|写成|写上|替换为)[，,：:]*[^?？]*(?:谁|哪[个里儿边些天]|何时|什么|几[点个天年]|多少|为什么|怎么|如何)[^?？吗呢]*[?？]$"
                    options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  // Short quantitative follow-ups may omit “please check”. Only the
+  // controller may admit them, with a matching recent sheet context.
+  if ([words rangeOfString:@"^哪[一1]?[个项组家行列笔类次场][^?？]{1,24}最[高低多少大小][^?？]{0,22}[?？]$"
+                  options:NSRegularExpressionSearch].location != NSNotFound &&
+      [words rangeOfString:@"改|做|写|算了|开|关|点|剪|建|设|挪|切换|发|提交|删|清空|支付|安装|授权|密码|验证码|隐私|告诉|他说|有人"
+                  options:NSRegularExpressionSearch].location == NSNotFound) return false;
   // Topic-first document inspections are still questions. This exemption
   // only admits audio, with an explicit addressee and a document reference.
   if ([words rangeOfString:@"^(?:这|那|当前|第)[^?？]{0,7}(?:请你?|麻烦你?|你?帮我|帮忙|替我)+(?:看|查|核对|检查|读)[^?？]{0,42}(?:页|幻灯片|列|行|表格|表里|字号|单元格|正文|标题|图表|图注|栏)[^?？]*[?？]$"

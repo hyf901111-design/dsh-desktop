@@ -10,6 +10,7 @@ import { cleanSpeech, stopCommand } from './utterance'
 import { confirmedTranscript, focusedNavigation, endListening, sendRequestKey, VoiceIntent, withoutAddress } from './voice-intent'
 import { GameControls, type GameTarget } from './game'
 import { deniedWork, inquiryOnly, namedModes, sameBinding, workAdmission, workCandidate, type WorkRequest, type WorkTransition } from './workspace-intent'
+import { rankingDimension, tableSubjects } from './workspace-questions'
 import type { WorkspaceControl } from './workspace'
 
 export class ManualTakeover extends Error {}
@@ -61,6 +62,7 @@ export class CommandController {
   private pending: { text: string; preferClient?: boolean; work?: WorkRequest }[] = []
   private planning = new AbortController()
   private activeWork?: WorkRequest
+  private tableTopic?: { binding:WorkRequest['binding']; subjects:string[]; expires:number }
   private latest = ''
   private draining?: Promise<void>
   private disposed = false
@@ -91,8 +93,14 @@ export class CommandController {
     return {binding,following,mode:following?.mode??tentative??binding?.mode}
   }
 
+  private followsTable(text:string,mode?:string){
+    const topic=this.tableTopic
+    if(!topic||mode!=='spreadsheet'||Date.now()>=topic.expires||!sameBinding(topic.binding,this.workspace?.current()))return false
+    const subject=rankingDimension(text)
+    return !!subject&&topic.subjects.some(word=>subject.includes(word))&&!deniedWork(text)&&inquiryOnly({text})
+  }
   private admitsWork(text:string,mode?:string){
-    return workAdmission(text,mode)||!!this.workspace?.acceptsChoice?.(text)
+    return workAdmission(text,mode)||!!this.workspace?.acceptsChoice?.(text)||this.followsTable(text,mode)
   }
   private unconfirmedEdit(text:string,mode?:string){
     this.workspace?.clearChoice?.()
@@ -252,6 +260,7 @@ export class CommandController {
   }
 
   private abortRecognition() {
+    this.tableTopic=undefined
     this.recognition?.abort.abort()
     this.recognition = undefined
   }
@@ -283,7 +292,8 @@ export class CommandController {
     const expires = new AbortController()
     // A bound inspection may use the rest of the hosted stream's 5 s
     // deadline. A result in that grace period cannot drive the UI or write.
-    const inspection=workspace&&binding&&workAdmission(local,binding.mode)&&inquiryOnly({text:local})
+    const topicRead=this.followsTable(local,initial?.mode)
+    const inspection=workspace&&binding&&(topicRead||workAdmission(local,binding.mode))&&inquiryOnly({text:local})
     const paused=Date.now()
     const timeout = setTimeout(()=>expires.abort(),inspection?5000:recognitionWindow)
     const reading = AbortSignal.any([signal,expires.signal])
@@ -317,13 +327,13 @@ export class CommandController {
       else if (cloud) this.update({recognition:'cloud',cloudTurn:turn,cloudResults:(this.view.cloudResults ?? 0)+1})
       const spoken=cloud&&withoutAddress(cleanSpeech(cloud))
       const lateRead=!!inspection&&Date.now()-paused>=recognitionWindow
-      if(lateRead&&(!spoken||!sameBinding(binding,workspace.current())||!workAdmission(spoken,mode)||
+      if(lateRead&&(!spoken||!sameBinding(binding,workspace.current())||!this.admitsWork(spoken,mode)||
          !inquiryOnly({text:spoken})||following)){
         if(revision===this.previewRevision)this.displaySpeech('','未确认只读请求，已跳过',1800)
         return
       }
       if(workspace&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
-          (workCandidate(local,mode)||workspace.acceptsChoice?.(local)||spoken&&(workCandidate(spoken,mode)||workspace.acceptsChoice?.(spoken)))){
+          (topicRead||workCandidate(local,mode)||workspace.acceptsChoice?.(local)||spoken&&(this.followsTable(spoken,mode)||workCandidate(spoken,mode)||workspace.acceptsChoice?.(spoken)))){
         // Content cannot fall through to generic desktop automation, even
         // after a failed recognition, a changed target or a disputed verb.
         if(!spoken||!this.execution.clientFocused?.()||
@@ -334,10 +344,15 @@ export class CommandController {
           return
         }
         if(revision===this.previewRevision)this.displaySpeech(spoken,undefined,240)
+        if(topicRead&&(!this.followsTable(spoken,mode)||!sameBinding(binding,workspace.current())))return
+        if(!topicRead&&binding?.mode==='spreadsheet'&&sameBinding(binding,workspace.current())){
+          const subjects=[...new Set([...tableSubjects(spoken),...tableSubjects(local)])]
+          this.tableTopic=subjects.length?{binding,subjects,expires:Date.now()+30_000}:undefined
+        }
         const modes=namedModes(spoken)
         const opening:WorkTransition|undefined=!following&&modes.length===1&&modes[0]!==binding?.mode?
           {mode:modes[0]!,source:binding}:undefined
-        this.dispatch(spoken,true,true,{text:spoken,local,binding,opening,following,readOnly:lateRead||failureRevision!==this.failureRevision})
+        this.dispatch(spoken,true,true,{text:spoken,local,binding,opening,following,readOnly:topicRead||lateRead||failureRevision!==this.failureRevision})
         return
       }
       let text = cloud === undefined ? (reviewOnly ? undefined : local) : confirmedTranscript(local,cloud,preferClient)

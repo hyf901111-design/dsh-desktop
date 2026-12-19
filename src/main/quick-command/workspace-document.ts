@@ -1,4 +1,4 @@
-import { metricContext,planSeries,summarizeMetric } from './workspace-metrics'
+import { matchingFormat,metricAnswer,metricContext,planSeries,summarizeMetric } from './workspace-metrics'
 import { relativeLayout } from './workspace-layout'
 import { checkTablePlan, describeTable, projectChartRanges, tableChart } from './workspace-tables'
 import { orderedThemes, missingThemes, requestedSlideCount, compileTemplateSlide, presentationTemplate, singleFieldPlan, templateGuide, addressablePage, bindPresentationFields, fieldGuide, requestedSlides, styleAnswer, literalAnswer } from './workspace-presentation'
@@ -236,6 +236,11 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
   const expected=doc.mode==='presentation'&&scope.actions.includes('addSlide')?requestedSlideCount(instruction,author):undefined
   const themes=orderedThemes(instruction,expected)
   if(expected&&expected>24)throw Error('一次最多制作 24 页，请分批处理')
+  if(!write&&doc.mode==='spreadsheet'&&scope.metricQuestion){
+    const answer=await metricAnswer(doc,instruction,ask)
+    if(!answer)throw Error('无法确认要统计的指标，请说出表头和范围')
+    return {answer}
+  }
   if(!write&&doc.mode==='presentation'){
     const answer=styleAnswer(doc,instruction)??literalAnswer(doc,instruction)
     if(answer)return {answer}
@@ -261,9 +266,11 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
     !author?'只处理 instruction。lastTargets 只用来理解指代，勿重复之前的操作。truncated 表示数据不全，不能推断未读内容或按局部样本计算整体。':'',
     JSON.stringify(author?{instruction}:{instruction,lastTargets:doc.mode!=='spreadsheet'||/刚才|刚刚|刚做|上一步|上一条|前面|那[个张行列页块]|刚加|上次|之前|刚写|刚改|刚生成|previous|last edit/iu.test(instruction)?previous:undefined,mode:doc.mode,selectedOnly:scope.selected,document:doc.view})
   ].join('\n')
-  const local=scope.append?await planSeries(doc,scope.append,instruction,async p=>modelObject(await ask(p)),scope.appendLocal):
+  const local=scope.conditionLocal?await matchingFormat(doc,instruction,scope.conditionLocal,scope.directCondition?undefined:ask):
+    scope.append?await planSeries(doc,scope.append,instruction,async p=>modelObject(await ask(p)),scope.appendLocal):
     doc.mode==='presentation'?await singleFieldPlan(doc,scope,instruction,ask):
     doc.mode==='spreadsheet'?tableChart(doc,scope,instruction):undefined
+  if(scope.directCondition&&!local)throw Error('请用表头指定筛选条件和需要标记的字段')
   if(scope.editorText&&!local)throw Error('无法确认所指文字，已保留原稿')
   let raw=local?JSON.stringify(local):await ask(prompt)
   for(let pass=0;pass<2;pass++){

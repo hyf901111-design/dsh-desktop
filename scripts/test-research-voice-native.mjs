@@ -533,6 +533,8 @@ test('keeps audio for polite requests but vetoes a revised question or negation'
     '请把这页的小标题改成，到底是谁在敲门？','这页的小标题改成红色吗？',
     '这张幻灯片你帮我核对两个标题字号一样吗？','这页你帮我看完标题再打开设置吗？',
     '把封面的标题写成，今天去哪儿？','先别把标题写成，今天去哪儿？',
+    '你帮我查一下这个图表标题用的什么字号？','你帮我查一下标题然后别动？',
+    '哪个批次用时最少，具体是多少？','哪个组销量最高，发给我？',
     '你查一下第七页小标题是不是粗体？','你看一下第七页是不是要打开设置？',
     '帮我给当前页加讲者备注，提醒我演示的时候带样机。','帮我给当前页加讲者备注，提醒我交班的时候先别操作。']) {
     for (let i=0;i<5;i++) {
@@ -545,7 +547,7 @@ test('keeps audio for polite requests but vetoes a revised question or negation'
     await flush()
   }
   assert.deepEqual(events.map(e=>e.type).filter(t=>['command-end','command-reset'].includes(t)),
-    Array(18).fill(['command-end','command-reset']).flat())
+    Array(20).fill(['command-end','command-reset']).flat())
   native.cancel(id)
 })
 

@@ -13,3 +13,30 @@ export function calculationQuestion(text:string,partial=false){
   if(partial)return true // Buffer locally until the constraint is complete.
   return parts[2]!=='不'&&restriction.test(parts[3]!)
 }
+
+
+// Read-only calculations can be spoken as a short follow-up to a longer
+// operation. A bare superlative requires a previously addressed dimension
+// in this exact sheet session before the microphone can forward it.
+const rank=/^哪[一1]?[个项组家行列笔类次场]([\p{Script=Han}A-Za-z]{2,22})最([高低多少大小])(?:[?？]?(?:还[有剩]|[一总]共|有|大概|具体|大约|是|剩(?:下)?)?(?:多少|几|多大|多高|多低|多长)[^?？]{0,16})?[?？。]?$/u
+const total=/^(?:顺便|先|再|接着|另外|然后|你|您)*(?:请你?|麻烦你?|帮我|替我|给我|劳驾)+(?:算|统计|计算|核对|看|查).{1,50}(?:总共|一共|总计|合计|加在一起|加起来|平均).{0,28}(?:多少|几[个人项家件笔]).{0,8}$/u
+function inspectionText(text:string){
+  if(text.length>112)return ''
+  const s=text.replace(/[\s，,。]/gu,'')
+  return forbidden.test(s)||/加[个一列行]|再把|然后|接下来|接着把|表头|高亮|标[红蓝绿黄记注出]|格式|填写|清除|换成|导入|排序|筛选|附上|合并|插入|移到|画|图|公式|撤销|撤回|发给|创建|设置|运行|能否|别|不许|不要|猜猜|假如|你说|谁说|有人说|[“「"]/u.test(s)?'':s
+}
+export function rankingDimension(text:string){
+  return rank.exec(inspectionText(text))?.[1]
+}
+export function tableSubjects(previous:string){
+  const terms:string[]=[]
+  const context=previous.replace(/[\s，,。]/gu,'')
+  // Require the earlier utterance to name the dimension or the metric,
+  // never a generic interrogative, operation or order word.
+  for(const anchor of context.matchAll(/(?=(?:每[个家项组笔行列种]|各[个家项组]|按|叫|称为|名为|比较)([\p{Script=Han}A-Za-z]{2,18}))/gu)){
+    const term=anchor[1]!.split(/的|减|加|乘|除|用|跟|和|与|进行|分别/u)[0]!
+    if(term.length>=2)terms.push(term)
+  }
+  return terms
+}
+export const totalQuestion=(text:string)=>total.test(inspectionText(text))

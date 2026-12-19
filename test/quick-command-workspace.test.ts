@@ -1099,3 +1099,102 @@ it('projects nonadjacent chart axes without using metrics in between, vertically
     }
   }
 })
+
+it('corroborates editor roles before the verb without autocorrecting the new text or moving the address', async()=>{
+  const {corroborateField,conflictingQuantities}=await import('../src/main/quick-command/workspace-fields')
+  const a='把涂上面的标题改成涂上面的雪'
+  expect(corroborateField(a,'把图上面的标题改成图上面的雪')).toBe('把图上面的标题改成涂上面的雪')
+  for(const b of ['把图注改成涂上面的雪','把左边图上面的标题改成涂上面的雪',
+    '把右边正文改成涂上面的雪','把副标题改成涂上面的雪'])expect(corroborateField(a,b)).toBe(a)
+  const literal='把“涂上面的标题”改成涂上面的雪'
+  expect(corroborateField(literal,literal.replace('涂','图'))).toBe(literal)
+  expect(conflictingQuantities('把副标题改成下降1.2%','把副标题改成下降12%')).toBe(true)
+})
+
+it('projects ordered arithmetic from matching spoken fields, rejects opposite edges and never rewrites the field name',async()=>{
+  const sample={range:'A1:D3',cells:[['车间','产出','颜色','报废'],['东',81,'蓝',2],['西',40,'白',9]]}
+  const cloud='给我在右边添一列较净产量，用公式算每个车间的产出减掉报废。'
+  const local='给我在右边添衣里叫净产量用公式算每个车间的产出减掉报废'
+  const tab={sheetId,table:describeTable(sample,cloud),samples:[sample],lastUsedColumn:4,lastUsedRow:3}
+  const doc={view:{sheets:[tab]}} as unknown as Parameters<typeof planSeries>[0]
+  expect(confirmsSeries(cloud,local)).toBe('列')
+  for(const other of [local.replace('右边','下面'),local.replace('衣里','一行'),local.replace('减掉','加上'),
+    local.replace('里','册'),local+'，再把第二行改了'])expect(confirmsSeries(cloud,other)).toBeUndefined()
+  const ask=vi.fn()
+  expect((await planSeries(doc,'列',cloud,ask,local)).operations[0]).toMatchObject({range:'E1:E3',
+    cells:[['净产量'],[{formula:'=B2-D2'}],[{formula:'=B3-D3'}]]})
+  await expect(planSeries(doc,'列',cloud,ask,local.replace('净产量','净值'))).rejects.toThrow(/表头/)
+  await expect(planSeries(doc,'列',cloud,ask,local.replace('产出减掉报废','报废减掉产出'))).rejects.toThrow(/算式/)
+  expect(ask).not.toHaveBeenCalled()
+})
+
+it('uses only a valid measure for a whole-table follow-up, never a number or arbitrary range from a model',async()=>{
+  const {metricAnswer}=await import('../src/main/quick-command/workspace-metrics')
+  const {tableSubjects,totalQuestion,rankingDimension}=await import('../src/main/quick-command/workspace-questions')
+  expect(tableSubjects('请在右侧新加一列叫销量，用公式计算每家门店的库存减掉剩余')).toContain('门店')
+  const rank='哪家门店销量最高？一共多少件？'
+  expect(rankingDimension(rank)).toBe('门店销量')
+  expect(rankingDimension('哪家门店销量最高？然后给我标红')).toBeUndefined()
+  const sum='顺便替我算算这些店加在一起总共卖了多少件？'
+  expect(totalQuestion(sum)).toBe(true)
+  expect(totalQuestion(sum+'标出最大的两家')).toBe(false)
+  const sample={range:'A1:C4',cells:[['门店','库存','销量'],['北',9,6],['东',4,3],['南',7,6]]}
+  const table=describeTable(sample,rank)!
+  const doc={view:{sheets:[{table,metrics:metricContext(table,sample,'')}]}} as unknown as Parameters<typeof metricAnswer>[0]
+  expect(await metricAnswer(doc,rank.replace('一共','还有'),vi.fn())).toBe('北、南的销量最高，为 6')
+  const ask=vi.fn(async()=>JSON.stringify({key:'M1'}))
+  expect(await metricAnswer(doc,sum,ask)).toBe('销量合计 15')
+  for(const invalid of [{key:'M1',value:517},{key:'M2'},{range:'B1:B3'},{skip:true}])
+    expect(await metricAnswer(doc,sum,async()=>JSON.stringify(invalid))).toBeUndefined()
+  expect(await metricAnswer(doc,sum.replace('这些店','前两家店'),ask)).toBeUndefined()
+  expect(ask).toHaveBeenCalledTimes(1)
+})
+
+it('checks explicit chart orientation separately from its title and repairs a split phonetic header only with corroboration',async()=>{
+  const {tableChart,checkTablePlan}=await import('../src/main/quick-command/workspace-tables')
+  const sample={range:'A1:D3',cells:[['库房','数量','库管','总重'],['库甲',90,'梁',3],['库乙',15,'常',210]]}
+  const doc={view:{sheets:[{sheetId,table:describeTable(sample,''),samples:[sample]}]}} as any
+  const prompt='用库。防和总。重做一张条形图，标题叫柱状图的替代方案。'
+  const scope={mode:'spreadsheet' as const,intent:'edit' as const,selected:false,pages:[],ranges:[],actions:['addChart'],formulas:false}
+  expect(tableChart(doc,scope,prompt)).toBeUndefined()
+  const chartLocal='用库房和总重做一张条形图标题叫柱状图的替代方案'
+  const op=tableChart(doc,{...scope,chartLocal},prompt)?.operations[0]
+  expect(op).toMatchObject({range:sample.range,series:[3],kind:'horizontal',title:'柱状图的替代方案'})
+  const guess={...op,kind:'bar'}
+  checkTablePlan(doc,{...scope,selected:true},prompt,[guess])
+  expect(guess.kind).toBe('horizontal')
+  expect(()=>checkTablePlan(doc,{...scope,chartLocal:chartLocal.replace('条形图','柱状图')},prompt,[guess])).toThrow(/类型/)
+})
+
+it('applies a matching numeric predicate to category labels, excluding the boundary in either orientation',async()=>{
+  const {matchingFormat}=await import('../src/main/quick-command/workspace-metrics')
+  const words='帮我把返修小于十件的工厂名称都加粗'
+  const data=[['工厂','产量','返修'],['东',88,8],['西',42,10],['南',90,14],['北',32,0]]
+  for(const rows of [false,true]){
+    const sample={range:rows?'A1:E3':'A1:C5',cells:rows?data[0]!.map((_,i)=>data.map(row=>row[i])):data}
+    const table=describeTable(sample,words)!
+    const tab={table,metrics:metricContext(table,sample,words),sheetId}
+    const doc={view:{sheets:[tab]}} as any
+    const read=async(s:string,local=s)=>(await matchingFormat(doc,s,local))?.operations.map(o=>[o.range,o.format])
+    expect(await read(words,words.replace('十','10'))).toEqual((rows?['B1','E1']:['A2','A5']).map(r=>[r,{bold:true}]))
+    expect(await read(words.replace('小于','至少').replace('加粗','标红'))).toEqual((rows?['C1','D1']:['A3','A4']).map(r=>[r,{color:'#FF0000'}]))
+    for(const variant of ['小于一件','超过十件','至多十件'])
+      await expect(read(words,words.replace('小于十件',variant))).rejects.toThrow(/条件/)
+    await expect(read(words,words.replace('返修','产量'))).rejects.toThrow(/字段/)
+    for(const extra of ['和销量','再改成红色','再把产量清空','可以吗','不用了'])
+      expect(await read(words+extra)).toBeUndefined()
+    await expect(read(words.replace('返修','未返修'))).rejects.toThrow()
+    expect(await read(words.replace('工厂名称','产量'))).toBeUndefined()
+    await expect(read(words.replace('小于十','小于零'))).rejects.toThrow(/没有符合/)
+    const alt='帮我把反修小于十件的工厂名称都加粗，这样容易看'
+    const resolve=vi.fn(async()=>JSON.stringify({metric:'返修',target:'工厂'}))
+    const noisy=await matchingFormat(doc,words,alt,resolve)
+    expect(noisy?.operations.map(v=>v.range)).toEqual(rows?['B1','E1']:['A2','A5'])
+    expect(resolve).toHaveBeenCalledOnce()
+    for(const choice of [{metric:'产量',target:'工厂'},{metric:'返修',target:'工厂',range:'A1:Z99'},{metric:'返修',target:'返修'}]){
+      await expect(matchingFormat(doc,words,alt,async()=>JSON.stringify(choice))).rejects.toThrow()
+    }
+    Object.assign(tab,{truncated:true})
+    expect(await read(words)).toBeUndefined()
+  }
+})

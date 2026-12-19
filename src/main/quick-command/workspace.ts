@@ -1,8 +1,8 @@
 import { controlWords, directedNote, styleInstruction, styleProperties } from './workspace-speech'
-import { agreedFieldText, alignSpokenTarget, pairedRoles, preservesOtherFields, readingRoles } from './workspace-fields'
+import { agreedFieldText, alignSpokenTarget, corroborateField, pairedRoles, preservesOtherFields, readingRoles } from './workspace-fields'
 import { explicitMove, layoutQuestion } from './workspace-layout'
-import { calculationQuestion } from './workspace-questions'
-import { confirmsSeries, headerSpan, newSeries } from './workspace-metrics'
+import { calculationQuestion, rankingDimension, totalQuestion } from './workspace-questions'
+import { confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
 import { sheetUndoKind, sheetUndoKinds, spokenDestination } from './workspace-tables'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
@@ -32,6 +32,10 @@ export type WorkScope = {
   ranges:string[]
   actions:string[]
   formulas:boolean
+  metricQuestion?:boolean
+  chartLocal?:string
+  conditionLocal?:string
+  directCondition?:boolean
   editorLookup?:boolean
   editorMove?:boolean
   editorText?:string
@@ -130,6 +134,7 @@ export class WorkspaceRunner {
   private async classify(request:WorkRequest,signal:AbortSignal){
     signal.throwIfAborted()
     if(!sameBinding(request.binding,this.current())||deniedWork(request.text)||request.local&&deniedWork(request.local))return
+    const initialText=request.text
     const undo=[request.text,request.local??request.text].every(s=>directUndo.test(s.replace(/\s/g,'')))
     if(undo)return parseScope('{"intent":"undo"}',request)
     const mode=request.binding?.mode
@@ -140,9 +145,10 @@ export class WorkspaceRunner {
     // Resolve only matching editor requests locally. A move still needs an
     // unambiguous pair of objects and a safe destination in the live deck.
     if(mode==='presentation'&&request.local){
-      const text=request.text,local=alignSpokenTarget(text,request.local)
+      const text=corroborateField(request.text,request.local)
+      const local=alignSpokenTarget(text,corroborateField(request.local,text))
       if(!presentationAgreement(text,local))return
-      if(local!==request.local)request={...request,local}
+      if(text!==request.text||local!==request.local)request={...request,text,local}
       const note=directedNote(text),otherNote=directedNote(local)
       if(note||otherNote){
         const compact=(s:string)=>s.replace(/[，,。.!！\s]/gu,'')
@@ -179,9 +185,23 @@ export class WorkspaceRunner {
       }
     }
     const readOnly=inquiryOnly(request)
+    if(mode==='spreadsheet'&&request.local&&readOnly&&
+       (totalQuestion(request.text)&&totalQuestion(request.local)||
+        request.readOnly&&rankingDimension(request.text)&&rankingDimension(request.local))){
+      const scope=parseScope('{"intent":"read"}',request)
+      if(scope)return {...scope,metricQuestion:true}
+    }
     if(mode==='spreadsheet'&&calculationQuestion(request.text)&&request.local&&calculationQuestion(request.local))
       return parseScope('{"intent":"read"}',request)
     if(mode==='spreadsheet'&&!readOnly&&request.local){
+      const a=formatCondition(request.text),b=formatCondition(request.local)
+      if(a&&b){
+        if(a.limit!==b.limit||a.relation!==b.relation||a.style!==b.style)return
+        if(a.verb&&b.verb&&a.source===b.source&&a.subject===b.subject){
+          const scope=parseScope('{"intent":"edit","actions":["format"]}',request)
+          if(scope&&!scope.selected)return {...scope,conditionLocal:request.local,directCondition:true}
+        }
+      }
       const append=confirmsSeries(request.text,request.local)
       if(!append&&(newSeries(request.text)||newSeries(request.local)))return
       if(append){
@@ -195,7 +215,15 @@ export class WorkspaceRunner {
       mode:mode??'none',readOnly,available:!readOnly&&workMode(mode)?[...workActions[mode]]:[],text:request.text,local:request.local
     }),signal)
     signal.throwIfAborted()
-    return parseScope(answer,request)
+    const scope=parseScope(answer,request)
+    if(scope?.mode==='spreadsheet'&&scope.intent==='edit'&&scope.actions.join()==='format'&&request.local&&
+       !scope.selected&&!scope.ranges.length&&formatCondition(request.text,true)&&formatCondition(request.local,true))
+      return {...scope,conditionLocal:request.local}
+    if(scope?.mode==='spreadsheet'&&scope.intent==='edit'&&scope.actions.join()==='addChart'&&request.local)
+      return {...scope,chartLocal:request.local}
+    if(scope?.mode==='presentation'&&scope.intent==='edit'&&scope.actions.join()==='text'&&request.text!==initialText)
+      return {...scope,editorText:request.text}
+    return scope
   }
 
   // Only command classification may overlap an earlier task. Never cache

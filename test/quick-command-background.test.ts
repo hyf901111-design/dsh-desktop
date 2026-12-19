@@ -203,3 +203,40 @@ it('skips a stale cloud turn and dependent picks but preserves the next independ
     expect(run).toHaveBeenCalledTimes(1)
   } finally {controller.dispose();vi.useRealTimers()}
 })
+
+it('bounds a short voice follow-up to the same spoken subject, lifetime and workbook',async()=>{
+  vi.useFakeTimers()
+  const feed=new EventEmitter(),run=vi.fn(async(text:string)=>text)
+  const voice={startCommand:vi.fn((req,send)=>{
+    send({...req,type:'state',state:'listening'})
+    feed.on('phrase',(text,read)=>send({...req,type:'utterance',text},read))
+    return {ok:true as const,source:'cloud' as const}
+  }),stop:vi.fn(),cancel:vi.fn()}
+  let binding={mode:'spreadsheet',ownerAccountId:'a',sessionId:'s',generation:'g'}
+  const workspace={current:()=>binding,run:vi.fn(async()=> '已核对')}
+  const controller=new CommandController(voice,{clientFocused:()=>true,run,dispose:vi.fn()},vi.fn(),undefined,undefined,undefined,workspace)
+  try{
+    controller.microphone()
+    const ask=async(text:string,cloud=text)=>{
+      const audio=vi.fn(async()=>cloud)
+      feed.emit('phrase',text,audio)
+      await vi.advanceTimersByTimeAsync(1800)
+      return audio
+    }
+    const question='哪个车间库存最高还有多少件'
+    expect(await ask(question)).not.toHaveBeenCalled()
+    const opening='给我在右边新加一列，叫库存，用公式算每个车间的产出减去报废。'
+    await ask(opening)
+    await ask(question,'哪个车间库存最高？还有多少件？')
+    expect(workspace.run).toHaveBeenCalledTimes(2)
+    expect(workspace.run).toHaveBeenLastCalledWith(expect.objectContaining({readOnly:true,binding}),expect.anything(),expect.anything())
+    expect(await ask('哪个货架余量最低还有几件')).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(30001)
+    expect(await ask(question)).not.toHaveBeenCalled()
+    await ask(opening)
+    binding={...binding,generation:'different'}
+    expect(await ask(question)).not.toHaveBeenCalled()
+    expect(workspace.run).toHaveBeenCalledTimes(3)
+    expect(run).not.toHaveBeenCalled()
+  }finally{controller.dispose();vi.useRealTimers()}
+})
