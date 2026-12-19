@@ -19,6 +19,7 @@
 - 正式发布必须同步 `awake-ai-lab/homebrew-tap`：Cloudflare 公开验证通过后，用最终签名、公证和 staple 后的 DMG 运行 `scripts/update-homebrew-cask.mjs`，核对版本和校验值，创建中文提交并推送软件源，最后验证公开 Cask 与正式版本一致。Homebrew 同步尚未成功时，不得宣称整个正式发布已完成；保留已验证的 Cloudflare 发布并修复、重试软件源步骤，不覆盖同版本安装包。只要求本地测试或源码集成时不更新软件源。具体步骤见 `docs/sherlock-homebrew.md` 和正式发布手册。
 
 - 发布时用本地最终安装包验收功能。公开更新验证使用真实 blockmap 和单段 Range 合成新版并核对 SHA-512，跳过旧客户端全量覆盖升级及全量回退。签名、包完整性、更新源及缓存校验继续保留。
+- 每次发布都按 `docs/sherlock-differential-packaging.md` 检查 macOS 两条通道的压缩指纹、实际旧包和差分传输量。保留之前公开的 ZIP 和对应索引，遇到差分异常增大先定位原因。发布记录分别列出差分和含新索引的下载量。
 
 ## 1.1.1 优化基线与实验排除（2026-10-09）
 

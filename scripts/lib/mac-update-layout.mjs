@@ -25,6 +25,11 @@ export function deltaDeflate(bytes) {
   return packed
 }
 
+export function usesDeltaDeflate({ name, compressed, header, size }) {
+  return (hot.test(name) || (name.endsWith('.so') && compressed >= 2 * 1024 * 1024)) &&
+    header.readUInt16LE(10) === 8 && size >= 512 * 1024 && size <= 128 * 1024 * 1024
+}
+
 function priority({ name, size }) {
   // The legacy bridge stores detached signatures in AppleDouble entries.
   // Keep signed resources together at the end; never strip those attributes.
@@ -116,8 +121,7 @@ export async function layoutMacUpdate({ filename, read, central, centralPosition
     const directory = Buffer.allocUnsafe(central.length)
     let cursor = 0
     for (const e of entries) {
-      const rewrite = (hot.test(e.name) || (e.name.endsWith('.so') && e.compressed >= 2 * 1024 * 1024)) && e.header.readUInt16LE(10) === 8 &&
-        e.size >= 512 * 1024 && e.size <= 128 * 1024 * 1024
+      const rewrite = usesDeltaDeflate(e)
       if (end !== e.offset || rewrite || e.padding) await flush()
       if (written + end - start >= 0xffffffff) return
       e.header.writeUInt32LE(written + end - start, 42)

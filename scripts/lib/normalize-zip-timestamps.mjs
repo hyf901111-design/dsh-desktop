@@ -84,8 +84,8 @@ export async function normalizeZipTimestamps(filename) {
 }
 
 /** Check the exact same headers and timestamps without writing to the archive. */
-export async function verifyZipTimestamps(filename) {
-  return processZipTimestamps(filename, false)
+export async function verifyZipTimestamps(filename, verifyCompression) {
+  return processZipTimestamps(filename, false, { verifyCompression })
 }
 
 export async function prepareUpdateZip(filename, previousFile) {
@@ -101,7 +101,7 @@ export async function prepareUpdateZip(filename, previousFile) {
   return processZipTimestamps(filename, true, { optimize: true, previous })
 }
 
-async function processZipTimestamps(filename, normalize, { optimize = false, previous, indexOnly = false } = {}) {
+async function processZipTimestamps(filename, normalize, { optimize = false, previous, indexOnly = false, verifyCompression } = {}) {
   const file = await open(filename, normalize ? 'r+' : 'r')
   try {
     const { size } = await file.stat()
@@ -231,10 +231,14 @@ async function processZipTimestamps(filename, normalize, { optimize = false, pre
       if (originalHeader && !header.equals(originalHeader)) {
         throw new Error('Central ZIP header timestamps are not normalized.')
       }
-      if (optimize) layout.push({
-        ...entry, localLength, header, name: header.toString('utf8', 46, 46 + nameLength),
-        end: localEnd, descriptor: localEnd - entry.offset - localLength - entry.compressed
-      })
+      if (optimize || verifyCompression) {
+        const member = {
+          ...entry, localLength, header, name: header.toString('utf8', 46, 46 + nameLength),
+          end: localEnd, descriptor: localEnd - entry.offset - localLength - entry.compressed
+        }
+        if (optimize) layout.push(member)
+        if (verifyCompression) await verifyCompression(member, read)
+      }
       ranges.push([entry.offset, localEnd])
       position += length
       entries++

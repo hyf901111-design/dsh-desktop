@@ -1,14 +1,10 @@
 #!/usr/bin/env node
 
 import { copyFile, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, rmdir, writeFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse, stringify } from 'yaml'
-import { prepareUpdateZip } from './lib/normalize-zip-timestamps.mjs'
-
-const require = createRequire(import.meta.url)
-const { buildBlockMap } = require('app-builder-lib/out/targets/blockmap/blockmap')
+import { runMacZipTask } from './lib/mac-zip-runtime.mjs'
 
 export async function prepareMacosDualRelease(options) {
   const architecture = options.architecture ?? 'arm64'
@@ -63,9 +59,7 @@ export async function prepareMacosDualRelease(options) {
     ]) {
       const zip = path.join(stage, archive)
       await copyFile(path.join(directory, archive), zip)
-      await prepareUpdateZip(zip, existing ? path.join(outputDirectory, archive) : undefined)
-      // Hash and blockmap must describe the final bytes, not builder's original ZIP.
-      const updateInfo = await buildBlockMap(zip, 'gzip', `${zip}.blockmap`)
+      const updateInfo = await runMacZipTask('prepare', zip, existing ? path.join(outputDirectory, archive) : undefined)
       const entry = metadata.files.find(file => file.url === archive)
       entry.size = updateInfo.size
       entry.sha512 = updateInfo.sha512
