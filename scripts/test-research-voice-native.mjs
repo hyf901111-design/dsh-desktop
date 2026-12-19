@@ -567,9 +567,19 @@ test('a result check attached to a scoped control is distinct from retracting it
     for(const other of ['打开管理用量',completeRead+'算了',completeRead.replace('暂停','开启'),query+'别改标题',query+'别改了撤回'])
       assert.equal(native.__testConflict(query+part,other),true,other)
   }
+  const requested='上次设的那个宽度撤回，其他编辑保持不变。'
+  const alternative=requested.replace('设的','说的')
+  assert.equal(native.__testConflict(alternative,requested),false)
+  for(const mismatch of [alternative,requested.replace('宽','高'),requested+'等一下',requested.replace('撤回','还原'),requested.replace('其他编辑保持不变','')])
+    assert.equal(native.__testConflict(alternative,mismatch),true,mismatch)
   assert.equal(native.__testConflict('奥德赛，我刚才改的那高度撤回，别的','奥德赛我刚才改的那高度撤回别的不动。'),false)
   assert.equal(native.__testConflict('奥德赛，我刚才改的那宽度撤回，别的','奥德赛我刚才改的那高度撤回别的不动。'),true)
-  for(const text of ['确认下刚才绘画排序调整的对不对还有左边来有没有打开','刚刚文件筛选调整得对不对？','把筛选状态改为暂停，确认当前结果对不对？','清空列表筛选，看看是不是一共有十条？','帮我把左下卡片宽调到320，核对下尺寸对不对。','把左侧面板收起，确认收起来了没？','左侧会话切回最近使用，确认没问题吧？','右侧平线在选中的是哪个叶签？','左边会话改成工作区分组，设置对不？','左上售后原因是选中状态吗？','撤销刚才的右上更名，看看标题回去没','右下总计的高度是250像素没错吧？','刚才那两条里哪个暂停了？','前面三个里面有几个是全局的？','名字里带早报的有几条？','刚才的资料总共几份呀？','回访卡的宽高是260和180没错吧？','奥德赛，我刚才改的那高度撤回，别的不动','把上次调过的宽度还原，其他都保留','刚才设置的宽度撤销掉，其他的修改保留','刚才设的高度撤销掉，别的编辑留着','调左下宽340高180，右下宽260，看下有没有重叠']){
+  for(const text of [
+    '现在右边选中啥？还有开的所有叶','现在右边选中啥还有开的所有叶签都给我说下',
+    '哎，这夜的周额度啥时候重置来着？','再过多久本周配额会刷新？',
+    '排序改成文件名声序，其他条件别动哈。','请把排序换成按更新时间降序，其他的筛选条件不要动',
+    '刚刚明那张看看他的宽高对不对哈。','上次编辑的那个组件，确认一下高度是多少？','这里总共几项，停用的有哪些？',
+    '确认下刚才绘画排序调整的对不对还有左边来有没有打开','刚刚文件筛选调整得对不对？','把筛选状态改为暂停，确认当前结果对不对？','清空列表筛选，看看是不是一共有十条？','帮我把左下卡片宽调到320，核对下尺寸对不对。','把左侧面板收起，确认收起来了没？','左侧会话切回最近使用，确认没问题吧？','右侧平线在选中的是哪个叶签？','左边会话改成工作区分组，设置对不？','左上售后原因是选中状态吗？','撤销刚才的右上更名，看看标题回去没','右下总计的高度是250像素没错吧？','刚才那两条里哪个暂停了？','前面三个里面有几个是全局的？','名字里带早报的有几条？','刚才的资料总共几份呀？','回访卡的宽高是260和180没错吧？','奥德赛，我刚才改的那高度撤回，别的不动','把上次调过的宽度还原，其他都保留','刚才设置的宽度撤销掉，其他的修改保留','刚才设的高度撤销掉，别的编辑留着','调左下宽340高180，右下宽260，看下有没有重叠']){
     assert.equal(native.__testConflict(text,text),false,text)
     for(const tail of ['不对，先停','，不对','等等','算了','不要执行','别动','要不要继续','取消，先停一下'])
       assert.equal(native.__testConflict(text+tail,text),true,text+tail)

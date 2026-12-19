@@ -150,6 +150,12 @@ static bool CommandCaution(NSString *words) {
         resetWords = [words stringByReplacingCharactersInRange:noun withString:@"页签"];
     }
   }
+  // A sort may be restricted to order alone. Require the field,
+  // direction and an explicit, separate set of preserved facets.
+  // The main process rechecks both readings and the live list.
+  if (intent.length <= 58 && [intent rangeOfString:
+      @"^(?:哎|请你?|麻烦你?|帮我|给我|把|将|先|再|这[些批]|当前|的|文件|列表){0,6}(?:排序(?:方式|顺序)?)?(?:改[成为]|换[成为]|切[到回]|设[成为]|调整?到|按){1,2}(?:文件名(?:称)?|名称|更新时间|修改时间|文件大小)(?:按|用)?(?:[升生声降]序|从?小到大|从?大到小)(?:排列?|排序)?(?:其[它他余]|别的)(?:的)?(?:条件|筛选(?:条件)?|选项)(?:就|都|也)?(?:别|不要|不用)(?:动|换|改|碰|改动)[哈啊呀吧]?$"
+      options:NSRegularExpressionSearch].location != NSNotFound) return false;
   // A previous search, not the underlying data. Both clauses and
   // their distinct fields must be present.
   if (words.length <= 72 && [resetWords rangeOfString:
@@ -225,6 +231,12 @@ static bool CommandCaution(NSString *words) {
       withString:@"$1是否" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"((?:卡片|组件|看板|列表|面板|条目|任务|工具).{0,28}?(?:状态|结果|尺寸|位置|类型|数量|设置))对不对(?=[，,。]*(?:有没有|是否|还有|[。?？]*$))"
       withString:@"$1是否正确" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  // A recent edit may identify an object while the user is checking
+  // another field. Only classify the fully closed question as a read.
+  // Preserve the original transcript for the receipt and revision checks.
+  if (uiQuestion.length <= 82 &&
+      [uiQuestion rangeOfString:@"^(?:我|请你?|帮我|给我|麻烦你?|看看|确认一?下|检查|核对一?下){0,5}(?:刚(?:刚|才)?|上次|上一步)(?:我|你|帮我|给我|已经|才|被){0,3}(?:更名|改名|重命名|改过名|[刚更][明名]|改(?:过|了)?(?:标题|名称|名字|宽度?|高度?)|调整?(?:过|了)?(?:宽度?|高度?)|编辑|调整|修改|改)(?:的|好|完|过|了){0,3}(?:那|这)一?[张个块](?:组件|卡片|卡块)?[，,]?(?:你|请|帮我|给我|核对一?下|看看|看一?下|检查一?下|确认一?下|查一下|[它他]|的|现在|目前|当前){0,6}(?:宽度?|高度?|宽高|尺寸|大小|标题|名称|名字)(?:现在|是不是|是|有|改得|改的)?(?:对不对|正确吗|没错吧|是多少|多少|多大|多高|多宽|叫什么|是什么|怎么样|合适吗|核对一下)(?:呢|吧|呀|哦|呗|哈|啊|[。？?！!]){0,4}$"
+          options:NSRegularExpressionSearch].location != NSNotFound) return false;
   // Distinguish an observed state from an imperative to open a panel.
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"打开的(?=是|哪|什么|啥)|打开了没(?:有)?" withString:@"显示的"
       options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
@@ -233,9 +245,9 @@ static bool CommandCaution(NSString *words) {
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"((?:都|是|已经|现在|是否))收起来了(?=吗|没|对吧)" withString:@"$1折叠了"
       options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
   if (words.length <= 96 &&
-      [uiQuestion rangeOfString:@"(?:刚才|刚刚|上一句)(?:你|报|读|念|过|提|出|列|到|的|了){0,7}(?:那|这)?[一二三四五六两1-6几]?(?:条|项|个|些)|(?:前|后|头)(?:面|边|头|排)?的?那?[一二三四五六两1-6][条项个](?:当中|里|中)|(?:名称|标题|名字)(?:里[头边面]?|中|上)?(?:是)?(?:带|含|包含|有|以).{1,28}的|[左右][上下].{0,32}(?:选中|像素|尺寸|宽|高|标题|名称)|右侧[平评屏](?:(?:现|线)在.{0,12}|(?:当前|目前)?)(?:选中|开了|显示|停在|激活)|侧边栏|边栏|面板|左右两?[边侧]|[左右](?:边|侧|手边|面)(?:那块|那栏|面板|当前|现在|正|开着|显示|停在)|[左右底](?:边|侧|部|下|手边?)(?:的)?(?:[栏蓝兰拦]|屏|面板|窗口|那块)|页签|标签页|会话列表|页面|界面|应用|任务|插件|技能|(?i:MCP)|侧边[兰蓝拦]|知识库|文件|资料(?=.{0,8}(?:多少|几份|哪些|有没有|几条))|卡片|张卡|卡的?(?:宽高|尺寸|高度|宽度)|看板|画板|画布|组件|结果|条件|匹配项|排序|分类|条目|筛选|状态|类型|主题|会话|工作区|深色|浅色|当前页|几类|列表|已(?:暂停|完成|开启|启用)|按.{0,6}(?:排|分组)"
+      [uiQuestion rangeOfString:@"(?:刚才|刚刚|上一句)(?:你|报|读|念|过|提|出|列|到|的|了){0,7}(?:那|这)?[一二三四五六两1-6几]?(?:条|项|个|些)|(?:前|后|头)(?:面|边|头|排)?的?那?[一二三四五六两1-6][条项个](?:当中|里|中)|(?:名称|标题|名字)(?:里[头边面]?|中|上)?(?:是)?(?:带|含|包含|有|以).{1,28}的|[左右][上下].{0,32}(?:选中|像素|尺寸|宽|高|标题|名称)|右侧[平评屏](?:(?:现|线)在.{0,12}|(?:当前|目前)?)(?:选中|开了|显示|停在|激活)|侧边栏|边栏|面板|左右两?[边侧]|[左右](?:边|侧|手边|面)(?:那块|那栏|面板|当前|现在|正|开着|显示|停在)|[左右底](?:边|侧|部|下|手边?)(?:的)?(?:[栏蓝兰拦]|屏|面板|窗口|那块)|[页夜叶]签|标签页|[左右](?:侧|边)(?:的|现在|当前)?选中|(?:用量|配额|额度)(?=.{0,15}(?:重置|恢复|刷新|到期))|会话列表|页面|界面|应用|任务|插件|技能|(?i:MCP)|侧边[兰蓝拦]|知识库|文件|资料(?=.{0,8}(?:多少|几份|哪些|有没有|几条))|卡片|张卡|卡的?(?:宽高|尺寸|高度|宽度)|看板|画板|画布|组件|结果|条件|匹配项|排序|分类|条目|筛选|状态|类型|主题|会话|工作区|深色|浅色|当前页|几类|列表|(?:这里|这边|当前|总共|一共).{0,12}几[条项个].{0,5}(?:启用|停用|禁用|开着|关着|开关)的|已(?:暂停|完成|开启|启用)|按.{0,6}(?:排|分组)"
                   options:NSRegularExpressionSearch].location != NSNotFound &&
-      [uiQuestion rangeOfString:@"(?:[是事][开关]的|(?:展开|收起|折叠|合上|隐藏)(?:着|了|的|状态)*)对吧|没错吧|什么|哪[个一几里儿种类页些条项]|啥|多少|几[条项个类种份]|是否|是不是|有没有|怎么排|怎么分|还[有剩]|开着|还是|展开了没|收起来了没|收好(?:了)?[没不]|名字|名称|数量|排序方向|读[给一出下]|念[给一出下]|报一下|列出|(?:帮我|请|替我|给我)(?:看看|看下|检查|核对)|[吗呢][呀啊]?[?？]$"
+      [uiQuestion rangeOfString:@"(?:[是事][开关]的|(?:展开|收起|折叠|合上|隐藏)(?:着|了|的|状态)*)对吧|没错吧|什么|何时|多久|几点|哪天|哪[个一几里儿种类页些条项]|啥|多少|几[条项个类种份]|是否|是不是|有没有|怎么排|怎么分|还[有剩]|开着|还是|展开了没|收起来了没|收好(?:了)?[没不]|名字|名称|数量|排序方向|读[给一出下]|念[给一出下]|报一下|列出|(?:帮我|请|替我|给我)(?:看看|看下|检查|核对)|[吗呢][呀啊]?[?？]$"
                   options:NSRegularExpressionSearch].location != NSNotFound &&
       [uiQuestion rangeOfString:@"整理|调整|改名|重命名|变成|调成|调到|重排|(?<![分差类级特区识个])别(?!的|为)|不要|不许|禁止|先不|没让|如果|要不要|假如|说过|他说|她说|我说|你说|转述|有人|同事|算了|等等|等一|稍等|打住|撤回|取消|不对|改主意|先停|密码|验证码|密钥|隐私|付款|支付|转账|发[送给到]|授权|安装|下载|上传(?!的|过的|来源|文件)|保存|提交|复制|粘贴|写入|填入|修改|改成|换到|切换|打开|关闭|点开|点击|展开一下|收起来|清空|删|新建|创建|切到|执行|启动|添加|移动|挪|操作|只看|只显示|只留|筛出(?!来?的)|筛一下|搜一下|输入"
                   options:NSRegularExpressionSearch].location == NSNotFound) return false;
@@ -349,6 +361,15 @@ static bool ConflictingCommand(NSString *text, NSString *witness) {
       return [normalized stringByReplacingOccurrencesOfString:@"改见" withString:@"改界"];
     };
     if ([question(other) hasPrefix:question(s)]) return false;
+  }
+  // Near-identical "set"/"said" readings can disagree inside a
+  // reference to a prior dimension. Require the independent reading
+  // to agree verbatim on the field, undo and preservation constraint.
+  // Neither reading supplies the final action to the executor here.
+  if (s.length<=90 && [s containsString:@"说的"] && ConstrainedDimensionUndo(other)) {
+    NSString *asSet = [s stringByReplacingOccurrencesOfString:@"说的" withString:@"设的"];
+    NSCharacterSet *ends = [NSCharacterSet characterSetWithCharactersInString:@"。!！"];
+    if ([[asSet stringByTrimmingCharactersInSet:ends] isEqualToString:[other stringByTrimmingCharactersInSet:ends]]) return false;
   }
   if ([s hasSuffix:@"别的"] && [other hasPrefix:s] && ConstrainedDimensionUndo(other)) return false;
   // At a pause the live reading may still be a strict prefix of the
