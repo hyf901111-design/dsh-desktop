@@ -114,6 +114,7 @@ export function showSidebarSessionSearch(doc: Document, source: { results(query:
     })
     results = grouped
     list.dataset.resultCount = String(results.length)
+    list.toggleAttribute('data-search-empty', !searching && !searchFailed && !results.length)
     if (same && size) { if (resetSelection) select(0); return }
     group = area = undefined; rows = []; list.replaceChildren()
     appendPage(size)

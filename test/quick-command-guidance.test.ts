@@ -3,7 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { clientCommands, type ClientTarget } from '../src/shared/command-navigation'
 import { VoiceIntent, confirmedTranscript } from '../src/main/quick-command/voice-intent'
 import { CommandExecution } from '../src/main/quick-command/execution'
-import { runClientControl } from '../src/preload/command-navigation'
+import { prepareSearchNavigation, runClientControl } from '../src/preload/command-navigation'
+import { showSidebarSessionSearch } from '../src/preload/sidebar-session-search'
 import { commandNumbers } from '../src/preload/command-numbers'
 
 const targets = (text: string, local = true) => clientCommands(text,local)?.map(s=>s.target)
@@ -218,4 +219,44 @@ it('binds overlay digits to one visible navigation target, not an adjacent butto
   tips.show()
   vi.spyOn(Date,'now').mockReturnValue(Date.now()+21_000)
   expect(tips.take(1)).toBeUndefined()
+})
+
+function searchWindow(options: Partial<Parameters<typeof showSidebarSessionSearch>[1]> = {}) {
+  const doc=page('<aside data-dsh-sidebar-root><button data-sidebar-session-search></button></aside>')
+  doc.querySelector('button')!.onclick=()=>{showSidebarSessionSearch(doc,{
+    results:()=>[], subscribe:()=>()=>{}, open:vi.fn(), ...options
+  })}
+  const voice=()=>runClientControl(doc,{kind:'search',query:'Q4'},signal,vi.fn())
+  return {doc,voice}
+}
+
+it('allows a new destination after an empty Siren search while keeping the search available for correction', async()=>{
+  const {doc,voice}=searchWindow()
+  expect(await runClientControl(doc,{kind:'search',query:''},signal,vi.fn())).toBe(true)
+  expect(await voice()).toBe(true)
+  expect(prepareSearchNavigation(doc,{kind:'search',query:'Q5'},signal)).toBe(true)
+  expect(prepareSearchNavigation(doc,{kind:'pick',list:'search',position:1},signal)).toBe(true)
+  expect(prepareSearchNavigation(doc,'browser',AbortSignal.abort())).toBe(false)
+  expect(doc.querySelector('dialog[open]')).not.toBeNull()
+  expect(prepareSearchNavigation(doc,'browser',signal)).toBe(true)
+  expect(doc.querySelector('dialog[open]')).toBeNull()
+})
+
+it.each(['manual','edited','results','busy','error','second dialog'])('preserves %s search state instead of switching underneath a dialog',async mode=>{
+  const {doc,voice}=searchWindow({
+    results:()=>mode==='results'?[{area:'workspaces',key:'1',title:'Q4',time:1}]:[],
+    searchHistory:mode==='busy'||mode==='error'?async()=>{throw Error('offline')}:undefined,
+  })
+  if(mode==='manual')doc.querySelector('button')!.click()
+  expect(await voice()).toBe(true)
+  if(mode==='edited') {
+    const field=doc.querySelector('input')!
+    field.value='changed'
+    field.dispatchEvent(new doc.defaultView!.Event('input'))
+    field.value='Q4'
+  }
+  if(mode==='error')await vi.waitFor(()=>expect(doc.querySelector('.srb-session-search-results')?.getAttribute('aria-busy')).toBe('false'))
+  if(mode==='second dialog')doc.body.appendChild(doc.createElement('dialog')).showModal()
+  expect(prepareSearchNavigation(doc,'browser',signal)).toBe(false)
+  expect(doc.querySelector('.srb-session-search[open]')).not.toBeNull()
 })

@@ -1,4 +1,4 @@
-import type { ClientControl, ProjectApp } from '../shared/command-navigation'
+import type { ClientControl, ClientTarget, ProjectApp } from '../shared/command-navigation'
 import { openSidebarAppSession } from './sidebar-app-sessions'
 import { findWorkspaceSession } from './workspace-view-shortcuts'
 import { requestWorkspaceProjects } from './workspace-welcome'
@@ -14,6 +14,27 @@ const tabSelectors = {
 const searchInput = 'dialog.srb-session-search[open] input[type=search]'
 const projectList = '#ew-app-welcome-recent:not([hidden])'
 const titleKey = (value: string) => value.normalize('NFKC').trim().toLowerCase()
+
+// A spoken query can miss. Leave it visible for a correction, but do not let
+// an empty dialog block every subsequent app switch or hide its result.
+// Ownership ends on the first edit, even if the original text is restored.
+const commandQueries = new WeakMap<HTMLInputElement, string>()
+export function prepareSearchNavigation(doc: Document, action: ClientTarget, signal: AbortSignal) {
+  if (signal.aborted) return false
+  const dialog = doc.querySelector<HTMLDialogElement>('dialog.srb-session-search[open]')
+  if (!dialog) return true
+  if (typeof action === 'object') {
+    if (action.kind === 'search' || action.kind === 'close-search') return true
+    if (action.kind === 'pick') return action.list === 'search'
+    if (action.kind === 'numbers' || action.kind === 'sidebar-row') return false
+  }
+  const field = dialog.querySelector<HTMLInputElement>('input[type=search]')
+  if (!field || !field.value || commandQueries.get(field) !== field.value ||
+      !dialog.querySelector('.srb-session-search-results[data-search-empty]') ||
+      doc.querySelector('.VOzbGW_overlay, dialog[open]:not(.srb-session-search)')) return false
+  dialog.close()
+  return !dialog.open
+}
 
 // Each step acknowledges a specific UI state. Never retry a toggle or choose
 // a similarly named control when its owner is not mounted.
@@ -161,12 +182,18 @@ export async function runClientControl(doc: Document, action: Control, signal: A
       search()?.closest('dialog')?.close()
       return !search()
     case 'search': {
-      if (!search() && !click(rail()?.querySelector('[data-sidebar-session-search]'))) return false
+      const current = search()
+      if (!current && !click(rail()?.querySelector('[data-sidebar-session-search]'))) return false
       if (!await wait(() => !!search())) return false
       const field = search()!
+      const owned = !current || (current === field && commandQueries.get(field) === field.value)
       if (action.query) {
         field.value = action.query
         field.dispatchEvent(new win.Event('input', { bubbles: true }))
+      }
+      if (owned && (!current || action.query)) {
+        commandQueries.set(field, field.value)
+        field.addEventListener('input', () => commandQueries.delete(field), { once: true })
       }
       field.focus()
       return field.isConnected && (!action.query || field.value === action.query)
