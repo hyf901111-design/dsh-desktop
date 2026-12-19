@@ -312,3 +312,15 @@ it('only admits a complete preservation qualification in a confirmed document',(
   for(const text of [edit+'算了',edit+'等等',edit.replace('邮箱','密码'),edit.replace('其他文字',''),edit.replace('信箱','')])
     expect(intent.canStream(text,true,()=>true),text).toBe(false)
 })
+
+it('requires a complete preservation clause protecting a different document field',()=>{
+  const intent=new VoiceIntent()
+  for(let i=0;i<8;i++)intent.level(.6)
+  const command='帮我将第四页左栏正文里的胶水换成胶带，'
+  for(const tail of ['别把小标题给改了','别将图注也改了','不要把日期也换掉']){
+    expect(intent.canStream(command+tail,true,()=>true),tail).toBe(true)
+    expect(intent.canStream(command+tail,false,()=>true)).toBe(false)
+  }
+  for(const tail of ['别','别把正文改了','别把小标','别把小标题改了，算了','别把标题改了，打开文件','别把文件发出去'])
+    expect(intent.canStream(command+tail,true,()=>true),tail).toBe(false)
+})

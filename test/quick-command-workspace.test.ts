@@ -1902,3 +1902,89 @@ it('retains witnessed colloquial syllables in slide copy and checks disputed not
   expect(f.view(2).find(x=>x.role==='title')?.text).toBe('从这儿开始')
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it('separates collateral fields from a replacement in a compound text box and fails closed on a conflicting fence',async()=>{
+  const f=existingTemplate()
+  const say=(text:string,local=text)=>f.runner.run({text,local,binding:f.runner.current()},f.abort.signal,vi.fn())
+  const clip='把第三页左边正文里的工具换成仪表'
+  const guard='别把小标题也改了'
+  const before=f.after()
+  for(const [text,local] of [
+    [clip+guard,clip],
+    [clip,clip+guard],
+    [clip+guard,clip+'别把图注也改了'],
+    [clip+'别把正文给换了',clip+'别把正文给换了'],
+    [clip+guard+'，算了',clip+guard],
+    [clip+guard+'，再加两张图',clip+guard+'，再加两张图']
+  ] as const)await expect(say(text,local)).rejects.toThrow()
+  expect(f.after()).toEqual(before)
+  await say(clip+'，'+guard+'。',clip+guard)
+  expect(f.view(2).map(e=>e.text)).toEqual(['进入前','穿戴救生衣','先看风向','出发前','检查仪表'])
+  expect(f.view(2)[3]!.style?.pt).toBe(15)
+  expect(f.view(2)[4]!.style?.pt).toBe(12)
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('compares visible roles and treats interrogative copy as literal only after an unambiguous field address',async()=>{
+  const f=existingTemplate()
+  const say=(text:string,local=text)=>f.runner.run({text,local,binding:f.runner.current()},f.abort.signal,vi.fn())
+  const before=f.after()
+  expect(await say('想请教一下，第三页最上头那行和蓝色小标题差多少磅？')).toContain('页标题比栏目小标题大 8 磅')
+  expect(f.after()).toEqual(before)
+  await say('第三页右侧那个小标题，换成救生衣怎么穿？','第三页右侧那个小标题换成救生衣怎么穿')
+  expect(f.view(2).map(e=>e.text)).toEqual(['救生衣怎么穿？','穿戴救生衣','先看风向','出发前','检查工具'])
+  expect(f.model).not.toHaveBeenCalled()
+  const {fieldEdits}=await import('../src/main/quick-command/workspace-fields')
+  for(const request of ['把主标题改成红色吗？','图表标题换成谁来负责可以吗？','我能把小标题改成为什么吗？','把副标题改成明年？','标题怎么换成这样？'])
+    expect(fieldEdits(request)).toBeUndefined()
+})
+
+it('reads real column count and saved speaker notes on the addressed page without sending them to a planner',async()=>{
+  const f=existingTemplate()
+  const say=(text:string,local=text)=>f.runner.run({text,local,binding:f.runner.current()},f.abort.signal,vi.fn())
+  const deck=f.after()
+  deck.slides[2]!.remark='<p>提醒大家穿上救生衣，检查锁扣。</p>'
+  f.presentation.save(key,f.presentation.read(key).revision,deck,true)
+  f.focus(1)
+  const before=f.after()
+  expect(await say('帮我看一下，最后那页正文分几栏，文字的大小一致吗？')).toContain('正文共 2 栏，字号相同，均为 12 磅')
+  expect(await say('你看第3页的小标题有几列？','你看第三页的小标题有几列？')).toContain('栏目小标题共 2 栏')
+  expect(await say('把最后这一页的讲者备注念给我听，我怕忘了。')).toBe('提醒大家穿上救生衣，检查锁扣。')
+  f.focus(2)
+  expect(await say('帮我读一下演讲备注。')).toBe('提醒大家穿上救生衣，检查锁扣。')
+  await expect(say('帮我看一下第三页正文分几栏？','帮我看一下第三页小标题分几栏？')).rejects.toThrow()
+  expect(f.after()).toEqual(before)
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('counts columns from geometry, ignores repeated paragraphs and declines ambiguous layouts',async()=>{
+  const {literalAnswer}=await import('../src/main/quick-command/workspace-presentation')
+  const field=(id:string,left:number,pt:number,top=20)=>({id,left,top,width:160,height:50,role:'body',text:'内容',style:{pt}})
+  const one=field('a',20,13), two=field('b',200,15), three=field('c',402,13)
+  const read=(...elements:any[])=>literalAnswer({pages:new Map([['P1',{elements}]])} as any,'这页正文分了几栏，字号是否一致？')
+  expect(read(two,three,one,one)).toBe('正文共 3 栏，字号不同，分别有 13、15 磅')
+  expect(read(one,one)).toBe('正文共 1 栏，字号为 13 磅')
+  expect(read(one,two,field('overlapping',80,13))).toBeUndefined()
+  expect(read(one,field('staggered',240,12,122))).toBeUndefined()
+})
+
+it('treats a reserved manual field as immutable across different punctuation and verifies the new copy',async()=>{
+  const f=existingTemplate()
+  const say=(text:string,local=text)=>f.runner.run({text,local,binding:f.runner.current()},f.abort.signal,vi.fn())
+  const title='请把封面主标题换成顺流而下'
+  for(const [a,b] of [['日期我来写','署名我来写'],['主标题我自己填','主标题我自己填'],['署名由我自己填',''],['图注我来改','图注我来改，等等']] as const)
+    await expect(say(title+'，'+a,title+b)).rejects.toThrow()
+  await say(title+'。汇报人那行我自己来填。',title+'汇报人那行我自己来填')
+  expect(f.view(1).map(e=>e.text)).toEqual(['顺流而下','外勤准备','后勤组','2026年04月'])
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('keeps quoted endings and removes a polite final particle only from a witnessed headline question',async()=>{
+  const {titleRequest}=await import('../src/main/quick-command/workspace-speech')
+  const quote='把标题写成“谁到了吧？”'
+  const one='最后那页标题改成谁到了吧？'
+  expect(titleRequest(one,one)).toBe('最后那页标题改成谁到了？')
+  expect(titleRequest(one,'最后那页标题改成谁到了？')).toBe(one)
+  for(const exact of [quote,'把标题改成老街的酒吧','把标题改成临时停运了吧','谁到了吧？','把正文写成谁到了吧？'])
+    expect(titleRequest(exact,exact)).toBe(exact)
+})

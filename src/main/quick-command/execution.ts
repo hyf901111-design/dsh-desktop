@@ -5,6 +5,7 @@ import { mkdir } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import { PageChanged, PageControl, resolvePage, type InspectBrowser, type MonitorWindow, type Observation, type Page, type WindowTarget } from './target'
 import { clientBrowserInput, clientBrowserRequest, commandWebsite, isContinuation, searchQuery, websiteSearch, websiteSequence, type WebTarget } from './web'
+import type { InterfaceNavigation } from './interface-intent'
 import { focusedNavigation } from './voice-intent'
 import { sendThenClose, SendThenClose } from './send-then-close'
 import type { Rpc } from '../scheduled/task-runner'
@@ -28,6 +29,14 @@ function incompleteControl(text: string) {
   if (/^(?:新建|创建)[a-z]+空白(?:笔记|演示文稿|表格|看板)[。！!]?$/iu.test(words))
     return '请重说要新建的内容，例如「新建空白演示文稿」'
 }
+// The client is the default owner. Only an explicit external destination
+// may start a desktop session from Odyssey. Never infer it from a UI label,
+// an unresolved follow-up, a punctuation error or a document title.
+function externalDestination(text:string){
+  if(/奥德[赛塞]|客户端|E\s*Work|Odyssey|应用内|侧边栏|面板|页签|工作区|当前页|当前窗口/iu.test(text))return false
+  return /^(?:(?:请你?|麻烦你?|帮我|给我|替我|先|然后|再)\s*)*(?:在|用|去|到|通过|打开|切换到|切到|启动|让)?\s*(?:外部(?:应用|窗口|浏览器)|桌面上的?|系统(?:设置|浏览器)|微信|企业微信|微信读书|飞书|钉钉|访达|备忘录|日历|计算器|邮件|预览|Safari|Chrome|Google Chrome|Finder|Keynote|PowerPoint|Excel|Word|Pages|Numbers|Slack|Zoom|Outlook|Telegram|QQ|WPS|Visual Studio Code|VS ?Code)(?![a-z])/iu.test(text)
+}
+
 type ActiveCommand = {
   cancel: AbortController; signal: AbortSignal; progress: (label: string) => void
   page?: PageControl; window?: WindowTarget; sessionId: string
@@ -260,10 +269,19 @@ export class CommandExecution {
     })
   }
 
+  async control(target:InterfaceNavigation,signal:AbortSignal){
+    signal.throwIfAborted()
+    if(!this.navigate||!this.clientFocused())throw Error('当前窗口已切换')
+    this.clearContext()
+    this.session=undefined
+    await this.navigate(target,signal)
+    signal.throwIfAborted()
+  }
+
   steer(text: string, preferClient = this.clientFocused()) {
     const active = this.running
     if (!active || active.signal.aborted || clientCommands(text,preferClient) ||
-      (preferClient && incompleteControl(text)) || clientBrowserRequest(text) ||
+      preferClient || clientBrowserRequest(text) ||
       commandWebsite(text) || websiteSequence(text)) return false
     // A send and close pair needs its own fresh observation and receipt.
     if (active.delivery || process.platform==='darwin' && sendThenClose(text)) return false
@@ -313,6 +331,10 @@ export class CommandExecution {
     }
     const direct = this.openWebsite && commandWebsite(text)
     const website = direct ?? (this.openWebsite && this.inspectBrowser && websiteSequence(text))
+    if(!website && (preferClient && !externalDestination(text) || /奥德[赛塞]|客户端内|E\s*Work\s*Odyssey/iu.test(text))){
+      this.session=undefined
+      throw Error('未确认客户端内的目标，请说出页面、控件或要处理的内容')
+    }
     const follow = previous && Date.now()-previous.at<180_000 && isContinuation(text) ? previous : undefined
     let page: PageControl | undefined
     let window = follow?.window

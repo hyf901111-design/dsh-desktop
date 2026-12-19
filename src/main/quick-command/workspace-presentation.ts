@@ -163,9 +163,9 @@ export function requestedSlides(scope:WorkScope, position:EditorPosition, list:O
       numbers.add(page)
     }
   }
-  if(currentPage.test(text))numbers.add(current)
+  if(currentPage.test(text.replace(/最后\s*这\s*(?:一|1)?\s*页/gu,'')))numbers.add(current)
   if(numbers.size)return [...numbers]
-  if(current&&scope.intent==='read'&&readingRoles(text).size&&
+  if(current&&scope.intent==='read'&&(readingRoles(text).size||slideQuery(text)==='notes')&&
       !/所有|各页|全部|全文|每[个张一]?页|刚才|刚刚|[上下]一[页张]|最后|全篇|整[份个]|哪[页张一]/u.test(text))return [current]
   if(current&&scope.intent==='edit'&&scope.actions.every(a=>['text','move','addText','tableCell','chartData','chartType'].includes(a))
       && !/所有|各页|全部|全文|每[个张一]?页|刚才|刚刚|上[一张]页|下[一张]页|最后|全篇|整[份个]/u.test(text))return [current]
@@ -269,7 +269,7 @@ function visualFields(els:Data[],text:string){
     constrained=true
     choices=choices.filter(e=>inkFamily(e.style.color)===reference.ink&&(!reference.area||e.area===reference.area))
   }
-  if(/最大(?:的|那|字号|字)|字号最大|最[上顶](?:面|端|边|部|上)/u.test(text)){
+  if(/最大(?:的|那|字号|字)|字号最大|最[上顶](?:面|端|边|部|上|头)/u.test(text)){
     constrained=true
     const measure=/最大/u.test(text)?(e:Data)=>e.style.pt??0:(e:Data)=>-e.top
     const best=Math.max(...choices.map(measure))
@@ -303,6 +303,54 @@ export function directStyleLookup(text:string){
     !/改|换|写|做|用.{0,4}模板做|恢复|复原|重置|还原|调[回为整]|加[上粗个一]|新增|插入|怎么|为什么|帮我把|应用到|设成|设为|按.{0,12}排版|能不能|可不可以|提取|输出|生成|比较|对比|建议|分析|翻译|汇总|总结/u.test(text)
 }
 
+// Read structured properties from the saved slide. A note is not a text
+// box and a column is not a paragraph: group the editor's physical frames
+// into disjoint horizontal intervals, with a common vertical band.
+export function slideQuery(text:string){
+  if(text.length>128||/改|换|填|调整|清空|删除|新建|添加|顺便|然后|翻译|总结|概括|建议|设计|生成|移动|撤销|润色|提取|选区|选中|所有|全部|第.{1,3}[行段句字]|[前后].{1,3}[行段句字]/u.test(text))return
+  if(/(?:讲[者稿]|演讲|发言|演示)?备注/u.test(text)&&!requestedRoles(text).size&&
+      !/缩短|简要|缩写|简写|整理|分析|内容里|几个字|多少|谁|哪些/u.test(text)&&
+      /(?:念|读|朗读|复述)(?:一遍|一下)?(?:给我听)?|(?:备注|写的|写了|写着|内容)是?什么/u.test(text))return 'notes'
+  if(/(?:几栏|多少栏|几列|多少列)/u.test(text)&&!/图|表|备注|颜色|字体(?!大小)|粗细|字重|对齐|高度|间隔|字数|宽度|样式|格式|比例|每一?栏|哪一?栏/u.test(text)){
+    const roles=readingRoles(text)
+    if(roles.size===1&&(roles.has('body')||roles.has('heading')))return roles.has('body')?'body':'heading'
+  }
+}
+
+function slideFacts(doc:WorkDocument,text:string){
+  const query=slideQuery(text)
+  if(!query||doc.pages.size!==1)return
+  const page=[...doc.pages.values()][0]!
+  if(query==='notes'){
+    const saved=page.notes?.trim()
+    if(!saved)return page.notes===undefined?undefined:'这页没有讲者备注'
+    return saved.length<=220?saved:undefined
+  }
+  const fields=page.elements.filter(e=>e.role===query&&e.text.trim())
+  if(!fields.length||fields.some(e=>e.rotated||!(e.width>0&&e.height>0&&Number.isFinite(e.left)&&Number.isFinite(e.top))))return
+  const frames=[...new Map(fields.map(e=>[e.id,e])).values()].sort((a,b)=>a.left-b.left)
+  const columns:{left:number;right:number;top:number;bottom:number}[]=[]
+  for(const e of frames){
+    const last=columns.at(-1)
+    if(!last||e.left>=last.right-1)columns.push({left:e.left,right:e.left+e.width,top:e.top,bottom:e.top+e.height})
+    else {
+      // A spanning row, overlapping blocks, or a staggered layout does not
+      // prove that these elements belong to one column.
+      if(Math.abs(e.left-last.left)>e.width*.1||Math.abs(e.left+e.width-last.right)>e.width*.1)return
+      last.top=Math.min(last.top,e.top)
+      last.bottom=Math.max(last.bottom,e.top+e.height)
+    }
+  }
+  if(Math.max(...columns.map(c=>c.top))>=Math.min(...columns.map(c=>c.bottom)))return
+  const result=names[query]+'共 '+columns.length+' 栏'
+  if(!/字号|大小|几磅|多少磅|字.{0,4}[大小]|一样大|相同|一致/u.test(text))return result
+  const pts=fields.map(e=>e.style?.pt)
+  if(pts.some(pt=>!Number.isFinite(pt)||pt<=0))return
+  const sizes=[...new Set(pts)]
+  return result+(sizes.length===1?(columns.length>1?'，字号相同，均为 ':'，字号为 ')+sizes[0]+' 磅':
+    '，字号不同，分别有 '+sizes.sort((a,b)=>a-b).join('、')+' 磅')
+}
+
 // Resolve an explicit read-back in the live editor. A request to explain
 // or summarize what the author meant still belongs to the account model.
 export function literalRead(text:string){
@@ -315,7 +363,9 @@ export function literalRead(text:string){
     !/然后|再把|顺便|改|写|总结|看看|说说|分析|讲讲|翻译|解释|概括|第.{1,3}[行段句字]|前.{1,3}个字|最后.{1,3}个字|每一|所有|几号|什么|多少|谁|哪个|为何|整个|全文/u.test(text)
 }
 export function literalAnswer(doc:WorkDocument,instruction:string){
-  if(!literalRead(instruction)||doc.pages.size!==1)return
+  if(doc.pages.size!==1)return
+  if(slideQuery(instruction))return slideFacts(doc,instruction)
+  if(!literalRead(instruction))return
   const page=[...doc.pages.values()][0]!
   const roles=readingRoles(instruction)
   if(!roles.size)return

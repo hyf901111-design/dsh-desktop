@@ -2,6 +2,7 @@ import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type Comm
 import { preservesOtherFields, protectedCover } from '../quick-command/workspace-fields'
 import { controlWords, unfinishedQualification } from '../quick-command/workspace-speech'
 import { calculationQuestion, pendingTableRead, protectedTableRead, recentMeasure } from '../quick-command/workspace-questions'
+import { protectedInterfaceRead } from '../quick-command/interface-speech'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 
 // All audio stays in the main process until the local prefix and level checks
@@ -9,6 +10,7 @@ import { withdrawnRequest } from '../../shared/spoken-navigation'
 const veto = /不|(?<![分差类级特区识个])别(?!太|$|的(?:都)?(?:照旧|保持原样|不变|原封不动|照?$))|取消|等等|算了|说|刚才|如何|怎么|假如|如果|禁止|[?？吗呢]|密码|验证码|转账|付款|支付|提交|删除|授权|发送|确认|停止|结束监听/u
 
 function vetoTail(text:string,partial=false){
+  if(protectedInterfaceRead(text,partial))return false
   if(protectedTableRead(text)||recentMeasure(text)||partial&&pendingTableRead(text))return false
   if(withdrawnRequest(text))return true
   if(partial&&(unfinishedQualification(text)||protectedCover(text,true)))return false
@@ -58,12 +60,16 @@ export class CommandVoice {
     })
   }
 
-  private take() {
-    if (this.spare?.idleExpired) {
+  private discardAgedSpare(allowance:number) {
+    if (this.spare?.idleExpired(allowance)) {
       this.sockets.delete(this.spare)
       this.spare.cancel()
       this.spare = undefined
     }
+  }
+
+  private take() {
+    this.discardAgedSpare(0)
     this.prepare()
     const stream = this.spare?.closed ? undefined : this.spare
     this.spare = undefined
@@ -93,6 +99,9 @@ export class CommandVoice {
       return
     }
     if (!this.bytes) {
+      // Reserve enough of the remote silence budget for the next local
+      // prefix. Refresh at most once on actual speech, never on a timer.
+      if(pcm && !last)this.discardAgedSpare(1500)
       this.prepare()
       if (pcm && !last) this.spare?.reserveForSpeech()
     }

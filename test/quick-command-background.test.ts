@@ -68,7 +68,8 @@ it.each(['sidebar','shortcut'])('keeps both windows inactive after %s opening, a
     })
   }
   const rpc=vi.fn(async(method:string)=>{if(method==='workspace.create')return {workspace:{workspaceId:'local'}};throw Error('unexpected external call')})
-  const panel=registerCommandPanel(()=>host,voice,rpc as any,()=>undefined,async()=>'ready',{warm:vi.fn(),cool:vi.fn()})
+  const driver={warm:vi.fn(),cool:vi.fn()}
+  const panel=registerCommandPanel(()=>host,voice,rpc as any,()=>undefined,async()=>'ready',driver)
   cleanup=async()=>{
     panel.close()
     for (const bus of [ipcMain,screen,app,powerMonitor])bus.removeAllListeners()
@@ -98,6 +99,21 @@ it.each(['sidebar','shortcut'])('keeps both windows inactive after %s opening, a
   ipcMain.emit('quick-command:navigated',host.event,id,true)
   expect(ipcMain.listenerCount('quick-command:navigated')).toBe(0)
   await vi.waitFor(()=>expect(bubble.webContents.send.mock.calls.at(-1)[1]).toMatchObject({running:false,cloudResults:1,error:false}))
+  if(origin==='sidebar'){
+    utter('帮我查一下右侧当前是什么页签？')
+    const observations=()=>host.webContents.send.mock.calls.filter(([name]:any)=>name==='quick-command:interface')
+    await vi.waitFor(()=>expect(observations()).toHaveLength(1))
+    const [,probe,request]=observations()[0]
+    expect(request).toEqual({})
+    const result={token:'test',surface:'note',facts:{tab:'右侧当前页签为工作'},fields:{}}
+    ipcMain.emit('quick-command:interface-result',bubble.event,probe,result)
+    ipcMain.emit('quick-command:interface-result',host.event,'wrong',result)
+    expect(ipcMain.listenerCount('quick-command:interface-result')).toBe(1)
+    ipcMain.emit('quick-command:interface-result',host.event,probe,result)
+    expect(ipcMain.listenerCount('quick-command:interface-result')).toBe(0)
+    await vi.waitFor(()=>expect(bubble.webContents.send.mock.calls.at(-1)[1]).toMatchObject({running:false,cloudResults:2,error:false,message:'右侧当前页签为工作'}))
+    expect(navigations()).toHaveLength(1)
+  }
   utter('打开奥德赛的表格')
   await vi.waitFor(()=>expect(navigations()).toHaveLength(2))
   ipcMain.emit('quick-command:takeover',host.event)
@@ -107,7 +123,9 @@ it.each(['sidebar','shortcut'])('keeps both windows inactive after %s opening, a
   expect(bubble.destroyed && dismiss.destroyed).toBe(true)
   for(const surface of windows)for(const risky of [surface.focus,surface.moveTop,surface.restore,surface.show,surface.webContents.focus,surface.webContents.sendInputEvent,surface.setFocusable])
     expect(risky).not.toHaveBeenCalled()
-  expect(rpc.mock.calls.map(([name])=>name)).toEqual(['workspace.create'])
+  expect(rpc.mock.calls.map(([name])=>name)).toEqual(origin==='sidebar'?[]:['workspace.create'])
+  if(origin==='sidebar')expect(driver.warm).not.toHaveBeenCalled()
+  else expect(driver.warm).toHaveBeenCalled()
 })
 
 it.each(['manual-interruption','renderer-refusal','no-partial'])('drops pending speech, latent cloud results and an unfinished phrase at %s without losing the next utterance',async mode=>{

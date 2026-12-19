@@ -2,7 +2,7 @@ import { pinyin } from 'pinyin-pro'
 import { protectedTableRead } from './workspace-questions'
 import { sheetUndoKind } from './workspace-tables'
 import { protectedColumn } from './workspace-visual'
-import { hasPresentationField, protectedCover, requestedRoles } from './workspace-fields'
+import { hasPresentationField, protectedCover, protectedField, requestedRoles } from './workspace-fields'
 
 // Parse a narrow, typed envelope around a document command. At admission
 // time it separates a document address from a preservation clause or note.
@@ -29,7 +29,8 @@ export function styleInstruction(raw:string){
 // If the local recognizer has only reached "别改…" hold the audio
 // locally. Only the *complete* qualification can authorize a stream.
 export function unfinishedQualification(raw:string){
-  if(raw.length>150)return false
+  if(raw.length>200)return false
+  if(protectedField(raw,true))return true
   const words=compact(raw)
   const keep=/(?:[，,]?)((?:刚才|刚刚|上一步)(?:[加算填写](?:出|出来|上|入)?(?:的[那这]?(?:一|几)?[\p{Script=Han}]?(?:留|保|保留)?)?)?)$/u.exec(words)
   if(keep&&sheetUndoKind(words.slice(0,keep.index))==='addChart')return true
@@ -70,6 +71,18 @@ export function sameReminder(main:string,local:string){
   const diff=Array.from(x).filter((ch,i)=>ch!==y[i])
   const protectedPart=(s:string)=>s.match(/[零一二两三四五六七八九十百千万亿点左右前后东西南北上下正负不别无非没]/gu)?.join('')
   return diff.length===1&&protectedPart(x)===protectedPart(y)
+}
+
+// A polite particle after an unquoted dictated question belongs to the
+// command only if both final readings place it after the same field verb.
+// Preserve quoted text, proper nouns ending in 吧, and yes/no proposals.
+export function titleRequest(text:string,witness:string){
+  if(text.length>180||witness.length>180||/[「“"《」”》]|原样|照写|逐字|撤回|算了/u.test(text+witness))return text
+  const parse=(s:string)=>/(标题|题目)[，, ]*(改成|写成|换成|改为|替换为)[，,：: ]*([^，,。！？?!]{2,38}了)吧[?？。.！! ]*$/u.exec(s)
+  const a=parse(text),b=parse(witness)
+  if(!a||!b||a[1]!==b[1]||a[2]!==b[2]||a[3]!.length!==b[3]!.length||
+      !/哪|何时|为什么|怎么|如何|谁|什么|多少/u.test(a[3]!)||/能否|可以吗|是否|好不好/u.test(a[3]!))return text
+  return text.replace(/吧([?？。.！! ]*)$/u,'$1')
 }
 
 // A note can be named before its verb. Rearrange only a closed page
@@ -113,7 +126,7 @@ export function directedNote(raw:string){
 // Only syntactic control words are returned. The original utterance still
 // goes through withdrawal, privacy and dual-recognition checks.
 export function controlWords(raw:string){
-  const protectedEdit=protectedCover(raw)??protectedColumn(raw)
+  const protectedEdit=protectedCover(raw)??protectedColumn(raw)??protectedField(raw)
   if(protectedEdit)return protectedEdit.instruction
   const question=protectedTableRead(raw)
   if(question)return question

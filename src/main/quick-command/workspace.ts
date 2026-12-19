@@ -1,5 +1,5 @@
-import { bodyDictation, type Dictation, controlWords, directedNote, noteAddresses, sameReminder, styleInstruction, styleProperties } from './workspace-speech'
-import { disputedEditNumbers, agreedFieldText, agreedQuote, quotedChange, alignSpokenTarget, corroborateField, pageAddress, pairedRoles, preservesOtherFields, protectedCover, readingRoles } from './workspace-fields'
+import { bodyDictation, type Dictation, controlWords, titleRequest, directedNote, noteAddresses, sameReminder, styleInstruction, styleProperties } from './workspace-speech'
+import { disputedEditNumbers, agreedFieldText, agreedQuote, quotedChange, alignSpokenTarget, corroborateField, pageAddress, pairedRoles, preservesOtherFields, protectedCover, protectedField, hasFieldFence, readingRoles } from './workspace-fields'
 import { explicitMove, layoutQuestion } from './workspace-layout'
 import { calculationQuestion, rankingDimension, recentMeasure, savedMeasureQuestion, totalQuestion } from './workspace-questions'
 import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
 import { modelObject, deniedWork, explicitPages, inquiryOnly, namedModes, sameBinding, workMode, type WorkBinding, type WorkMode, type WorkRequest } from './workspace-intent'
 import { protectedAssignment, protectedColumn, visualAssignment } from './workspace-visual'
-import { confirmedTemplateBrief, directStyleLookup, literalRead, presentationAgreement, FieldQuestion, presentationActions, matchesPresentationUndo } from './workspace-presentation'
+import { confirmedTemplateBrief, directStyleLookup, literalRead, slideQuery, presentationAgreement, FieldQuestion, presentationActions, matchesPresentationUndo } from './workspace-presentation'
 import { readDocument, planChanges, savedTargets, verifyChanges, workActions } from './workspace-document'
 
 export type EditorPosition = {revision?:number; sheetId?:string; range?:string; slideId?:string
@@ -167,9 +167,9 @@ export class WorkspaceRunner {
     }
     // Resolve only matching editor requests locally. A move still needs an
     // unambiguous pair of objects and a safe destination in the live deck.
-    const protectedEdit=(s:string)=>protectedCover(s)??protectedColumn(s)
+    const protectedEdit=(s:string)=>protectedCover(s)??protectedColumn(s)??protectedField(s)
     const first=protectedEdit(request.text),second=protectedEdit(request.local??'')
-    if(first||second){
+    if(first||second||hasFieldFence(request.text)||hasFieldFence(request.local??'')){
       // Reject an uncorroborated restriction even when the opposite
       // transcript looks like a complete edit.
       if(mode!=='presentation'||!first||!second||first.protected!==second.protected||
@@ -178,7 +178,8 @@ export class WorkspaceRunner {
     }
     if(mode==='presentation'&&request.local){
       const [primary,secondaryNote]=noteAddresses(request.text,request.local)
-      const main=pageAddress(primary,secondaryNote),witness=pageAddress(secondaryNote,primary)
+      const main=titleRequest(pageAddress(primary,secondaryNote),secondaryNote)
+      const witness=titleRequest(pageAddress(secondaryNote,primary),primary)
       const text=protectedAssignment(corroborateField(main,witness))
       const local=protectedAssignment(alignSpokenTarget(text,corroborateField(witness,text)))
       if(!presentationAgreement(text,local))return
@@ -242,7 +243,9 @@ export class WorkspaceRunner {
       // Only the authenticated reading can supply the unit. A near-sounding
       // unit on the secondary path does not justify a document model call.
       const styleRead=directStyleLookup(text)&&directStyleLookup(local.replace(/(几|多少)棒/gu,'$1磅'))
-      if(styleRead||roles&&roles.size&&[...roles].sort().join()===[...readingRoles(local)].sort().join()){
+      const facts=inquiryOnly(request)&&slideQuery(text)
+      if(facts&&facts!==slideQuery(local))return
+      if(facts||styleRead||roles&&roles.size&&[...roles].sort().join()===[...readingRoles(local)].sort().join()){
         const result=parseScope('{"intent":"read"}',request)
         if(result)return {...result,editorLookup:true}
       }

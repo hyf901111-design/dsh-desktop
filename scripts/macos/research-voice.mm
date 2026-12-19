@@ -89,6 +89,18 @@ static bool CommandCaution(NSString *words) {
   // Leave the rest of the utterance intact for the independent vetoes.
   if ([words hasPrefix:@"你帮我"] || [words hasPrefix:@"您帮我"] ||
       [words hasPrefix:@"你替我"] || [words hasPrefix:@"您替我"]) words = [words substringFromIndex:1];
+  // Page-state questions are answered by the client. This gate admits
+  // audio only; both transcripts must still pass the controller's vetoes.
+  NSString *uiQuestion = [words stringByReplacingOccurrencesOfString:
+      @"(?:请|也|就|先)?(?:别|不用|不要)(?:给我)?(?:改动?|动|修改|变动|更改|换|切换?|跳转)(?:当前的?|我的?)?(?:页(?:面|签)?|界面|见面|设置|筛选(?:条件)?|状态|排序|分类|列表|选项|主题|内容|位置|标签页)(?:哈|啊|哦|了|呀|吧)?"
+      withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0, words.length)];
+  if (words.length <= 96 &&
+      [uiQuestion rangeOfString:@"侧边栏|左右两?[边侧]|[左右](?:边|侧|手边|面)(?:那块|那栏|面板|当前|现在|正|开着|显示|停在)|[左右底](?:边|侧|部|下|手边?)(?:的)?(?:栏|屏|面板|窗口|那块)|页签|标签页|会话列表|页面|界面|应用|任务|插件|技能|知识库|搜索结果|筛选|当前页|个分类|几类|列表|按.{0,6}(?:排|分组)"
+                  options:NSRegularExpressionSearch].location != NSNotFound &&
+      [uiQuestion rangeOfString:@"什么|哪[个一几里儿种类页些]|啥|多少|几[条项个类种]|是否|是不是|有没有|怎么排|怎么分|还[有剩]|开着|还是|展开了没|收起来了没|[吗呢][呀啊]?[?？]$"
+                  options:NSRegularExpressionSearch].location != NSNotFound &&
+      [uiQuestion rangeOfString:@"别(?!的|为)|不要|不许|禁止|先不|没让|如果|要不要|假如|说过|他说|她说|我说|你说|转述|有人|同事|算了|等等|等一|稍等|打住|撤回|取消|不对|改主意|先停|密码|验证码|密钥|隐私|付款|支付|转账|发[送给到]|授权|安装|下载|上传|保存|提交|复制|粘贴|写入|填入|修改|改成|换到|切换|打开|关闭|点开|点击|展开一下|收起来|清空|删|新建|创建|切到|执行|启动|添加|移动|挪|操作"
+                  options:NSRegularExpressionSearch].location == NSNotFound) return false;
   // “帮我检查这页是不是…” asks for a document inspection. Keep all the
   // other vetoes; in particular an embedded cancellation still wins.
   if ([words rangeOfString:@"^(?:先|再|在|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我|你(?=看一下|看下|看看|查一下|查查|核对|检查))+(?:看|查|核对|检查|读).{0,32}(?:页|幻灯片|表格|行|列|单元格|正文|标题|图表|图注|栏)"
@@ -144,6 +156,12 @@ static bool CommandCaution(NSString *words) {
                   options:NSRegularExpressionSearch].location != NSNotFound &&
       [words rangeOfString:@"修改|改成|换成|填入|挪到|移到|打开|关闭|点击|生成|添加|写入|发送|提交|删除|清空|支付|安装|授权|密码|验证码"
                   options:NSRegularExpressionSearch].location == NSNotFound) return false;
+  // An explicitly addressed document inquiry can compare fields. Only
+  // let a bounded measurement question through, never an embedded action.
+  if ([words rangeOfString:@"^(?:请问|我想问(?:一下|下)?|想请教(?:一下)?|我想了解)[^?？]{0,18}(?:页|封面|图表|表格|正文|标题|单元格|行|列)[^?？]{0,56}(?:多大|几号|几磅|多少|什么|哪个|几栏|几列|几行)[^?？]{0,8}[?？]$"
+                  options:NSRegularExpressionSearch].location != NSNotFound &&
+      [words rangeOfString:@"改|换|加|补|写|做|填|设为|恢复|打开|关闭|切换|点击|生成|删除|清空|上传|保存|导出|发[给送群至到]|转发|分享|提交|授权|密码|验证码|付款|支付|取消|别|等一下|建议|他说|有人"
+                  options:NSRegularExpressionSearch].location == NSNotFound) return false;
   // A direct request for information can end with a question mark. Keep
   // all preceding withdrawal checks and both independent local readings.
   if ([words rangeOfString:@"^(?:请你?|麻烦你?|帮我|替我|我想知道).{0,20}(?:页|幻灯片|行|列|单元格|正文|标题|栏).{0,30}(?:是|叫|有|用|差|占)(?:什么|几|哪个|哪些|多少)[^?？]*[?？]$"
@@ -152,6 +170,25 @@ static bool CommandCaution(NSString *words) {
                    options:NSRegularExpressionSearch].location != NSNotFound) return false;
   return [words rangeOfString:@"^(?:(?:请问)?(?:你|您)?(?:能不能|可不可以|能否|能|可以|方便)(?:帮我|给我|替我|把|打开|切换|去|看|收起|展开|进入)[^?？]+|[^?？]+(?:好吗|行吗|好不好|行不行|可以吗))[?？]$"
                       options:NSRegularExpressionSearch].location == NSNotFound;
+}
+
+// A provisional recognizer may hear a transit noun for the replacement
+// verb in a dictated question. Require the other local reading to already
+// have the exact field address and the real verb. This only preserves a
+// stream, never edits either final transcript or dismisses a withdrawal.
+static bool ConflictingCommand(NSString *text, NSString *witness) {
+  if (!CommandCaution(text)) return false;
+  if (!witness.length || text.length > 140 || witness.length > 140) return true;
+  NSCharacterSet *breaks = [NSCharacterSet characterSetWithCharactersInString:@"，, \t\n"];
+  NSString *s = [[text componentsSeparatedByCharactersInSet:breaks] componentsJoinedByString:@""];
+  NSString *other = [[witness componentsSeparatedByCharactersInSet:breaks] componentsJoinedByString:@""];
+  NSRange verb = [s rangeOfString:@"换乘"];
+  if (verb.location == NSNotFound || !verb.location) return true;
+  NSString *address = [s substringToIndex:verb.location];
+  if (![other hasPrefix:[address stringByAppendingString:@"换成"]] ||
+      [address rangeOfString:@"(?:标题|题目|正文|内文|图注|页脚|备注)$"
+                     options:NSRegularExpressionSearch].location == NSNotFound) return true;
+  return CommandCaution([s stringByReplacingCharactersInRange:verb withString:@"换成"]);
 }
 
 struct VoiceEvent {
@@ -644,8 +681,8 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   const bool qualified = CalculationLimit(session.transcript,true);
   const bool candidate = session.confidence >= .60 && CalculationLimit(session.candidate,true);
   session.calculationOnly = submit && (qualified || candidate);
-  session.caution = submit && ((!qualified && CommandCaution(session.transcript)) ||
-      (session.confidence >= .60 && !candidate && CommandCaution(session.candidate)));
+  session.caution = submit && ((!qualified && ConflictingCommand(session.transcript, session.confidence >= .60 ? session.candidate : nil)) ||
+      (session.confidence >= .60 && !candidate && ConflictingCommand(session.candidate, session.transcript)));
   session.candidate = nil;
   session.confidence = 0;
   session.clearSpeech = NO;

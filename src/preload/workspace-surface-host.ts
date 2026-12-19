@@ -113,6 +113,10 @@ export class WorkspaceSurfaceHost {
     close(surface: WorkspaceSurface) { this.history = this.history.filter(location => location.surface !== surface); this.sync(); }
     revealConversation() { this.closeAll(); }
     current() { return this.history.at(-1); }
+    currentElement() {
+        const location = this.current()
+        return location && this.surfaces.get(location.surface)
+    }
     setRightPaneExpanded(expanded: boolean) {
         // The native pane owns visibility; only its acknowledgement updates UI state.
         this.dispatch('sherlock:workspace-panel', { surface: this.current()?.surface, open: expanded });

@@ -94,6 +94,8 @@ import { getFactoryProfile, getFactoryApp, setFactoryCatalogStorage, setFactoryP
 import { mountHomeAppShortcuts } from './home-app-shortcuts'
 import { mountNavigationShortcuts } from './navigation-shortcuts'
 import { prepareClientNavigation, runClientControl } from './command-navigation'
+import { commandInterface } from './command-interface'
+import type { InterfaceRequest, InterfaceSnapshot } from '../shared/command-interface'
 import { clearCommandPointer, pointAtShortcut, watchCommandInput } from './command-pointer'
 import { commandNumbers } from './command-numbers'
 import { onSidebarAppSession } from './sidebar-app-sessions'
@@ -1058,7 +1060,9 @@ function initializeUi(): void {
     await openNavigationApp(app, new AbortController().signal, 'top', sessionId)
   })
   window.addEventListener('unload', disposeSidebarAppSessions, { once:true })
+  const commandUI = commandInterface(document,workspaceSurfaceHost)
   const commandInput = watchCommandInput(document, () => {
+    commandUI.invalidate()
     if (command.getAttribute('aria-pressed') === 'true') ipcRenderer.send('quick-command:takeover')
   })
   window.addEventListener('unload', commandInput.dispose, {once:true})
@@ -1067,6 +1071,20 @@ function initializeUi(): void {
   // The editor bridge authenticates the source frame before forwarding them.
   document.addEventListener('sherlock:workspace-pointerdown',()=>{
     if(command.getAttribute('aria-pressed')==='true')ipcRenderer.send('quick-command:takeover')
+  })
+  ipcRenderer.on('quick-command:interface',async(_event,id:string,request:InterfaceRequest)=>{
+    const task=new AbortController()
+    commandNavigation.set(id,task)
+    let result:InterfaceSnapshot|undefined
+    try{
+      if(!commandInput.begin(task))return
+      result=await commandUI.inspect(request,task.signal)
+    }catch{ /* A stale control or unmounted surface cannot be retried by coordinates. */ }
+    finally{
+      commandNavigation.delete(id)
+      commandInput.end(task)
+      ipcRenderer.send('quick-command:interface-result',id,task.signal.aborted?'interrupted':result)
+    }
   })
   ipcRenderer.on('quick-command:editor',async(_event,id:string,mode:string,session:string,generation:string)=>{
     const task=new AbortController()

@@ -1,0 +1,205 @@
+import { protectedInterfaceRead, interfaceLabels } from './interface-speech'
+import { clientCommands, type ClientControl } from '../../shared/command-navigation'
+import { withdrawnRequest } from '../../shared/spoken-navigation'
+import { safeInterfaceQuery, type InterfaceChange, type InterfaceFact, type InterfaceSnapshot } from '../../shared/command-interface'
+
+export type InterfaceNavigation = 'scheduled'|'plugin'|'knowledge'|Extract<ClientControl,{kind:'panel'|'tab'|'order'}>
+export type InterfaceStep = { go:InterfaceNavigation } | InterfaceChange
+export type InterfacePlan = { steps:InterfaceStep[]; facts:InterfaceFact[] }
+
+const scope = /奥德[赛塞]|客户端|E\s*Work|Odyssey/iu
+const other = /微信|飞书|钉钉|企业微|邮件|网页|网站|网址|浏览器里|浏览器中|Safari|Chrome|https?:|(?:外部|系统)(?:工具|应用|窗口|设置)|桌面上|Finder|访达/iu
+const bothSides=/左右(?:两|俩)?[边侧]|两[边侧](?:的)?(?:栏|面板|窗口|侧栏|侧边栏)/u
+const anatomy = /[左右](?:边|侧|手边|面)(?:当前|现在|正|开着|显示|停在)|[左右](?:边|侧|手边)?(?:的)?(?:那|这)(?:个|一)?(?:栏|屏|块|个面板|面板)|左右两?[边侧]|两[边侧](?:的)?(?:栏|面板|窗口|侧栏|侧边栏)|侧[边栏屏面]|边栏|边面板|[左右底](?:边|侧|部|下|面|手边?)?(?:的)?(?:一?栏|屏|窗|面板|那块|这块|抽屉)|底下(?:那|这)?(?:一?栏|面板)|页签|标签页|选项卡|界面|主题[色是]|显示模式|[深浅]色模式|会话.{0,9}(?:怎么排|排序|按|分组|排列|显示)|工作区.{0,4}分组/u
+const lists = /(?:按|依照)(?:最近|时间|工作区|目录)|任务(?:列表|状态|中心|类型)|(?:哪些|多少|几条|哪几|几项|几个|当前|所有|这批|查查|查一下|看看|显示|筛|只看).{0,12}任务|(?:定时|计划|组件|全局|暂停|完成|开启|筛选)的?任务|插件|技能(?:页|栏|列表|分类|中心|里)|MCP|知识库|筛选|搜索框|搜索[词磁]|关键词|搜索结果|分类|最近项目|(?:页面|应用|列表|结果).{0,10}(?:什么|哪个|哪些|几|多少|叫啥)|(?:哪|什么|啥).{0,5}(?:页|界面|应用|列表|分类|模式)|当前页[面签]|在哪一?页|当前(?:的)?(?:结果|选中|选择|应用)/iu
+const related = /(?:搜|查找|筛|过滤|只看|只显示|只留|仅显示|只要|切到|清除|清空|取消筛选|去掉).{0,44}|剩(?:下|余)?(?:了|有)?几[个项条]|(?:列出|念|读|报).{0,12}(?:名称|名字|结果)|(?:已经?|没|未|正在)(?:开[着启]|启用|停用|暂停|运行|完成)|(?:当前|现在|这会儿?|刚才).{0,8}(?:左[边侧]|右[边侧]|底下|底部|有多少[条项]|选的|在哪|看的是)/u
+const doc = /标题|正文|单元格|公式|图表|备注|第[一二两三四五六七八九十0-9]+[行列页]|封面|排版成|这页的字|幻灯片|文稿里|文档里|(?:笔记|演示|表格).{0,8}(?:加|换|改|删|写|建|做|查|画|插|筛选)/u
+const read = /想问|还是|[?？]|几[个条项种页]|多[少大]|哪些|哪[个一几种里儿页边]|什么|啥|怎么|是不是|是否|没有|吗|呢|没[呀啊]?$|看(?:一下|下|看)|查(?:一下|下|查)|核对|读[一给下]|告诉|说说|数数|数一下|念|列出|能看到|汇报|检查|想知道|问一下|确认一下/u
+const direct = /请|帮我|麻烦|替我|给我|我想|把|将|让我|先|再|开|调|换|切|看|收|合|展|搜|找|查|筛|选|恢复|重置|显示|留|去掉|清|点|列|进|回到|转到|藏|隐藏|关|取消|过滤|报一下/u
+const risky = /密码|验证码|私钥|密钥|token|password|api[ _-]?key|支付|转账|购买|删[掉除]?|卸载|(?<!已)安装(?!的|了几)|发送|发给|发群|授权|提交|发布|上传|同步到|复制|写入|粘贴|改名|重命名|新建|创建|把.{0,14}发到|启动任务|运行任务|执行任务|恢复运行|全部启用|一键|点击确认|关闭账号/iu
+const withheld = /如果|假如|假设|要是|比如|举例|为什么|怎么做|怎么办|应该怎么|怎么才能|教我|算了|算啦|撤[销回]|不想|不要|先不|(?<![分特识区级差])别(?!的)|不是|没让|不许|不用|不需要|不必|缓一缓|等会|先等等|暂时不|打住|口误|听说|有人|同事|[他她你我]说|说让我|让你帮|等我|再说|先放|没同意|没答应|取消刚才|取消上|的时候|[你您]们/u
+const compact=(text:string)=>text.normalize('NFKC').replace(/\s+/gu,'').trim()
+
+// A broad review gate for the authenticated speech stream. Neither a
+// substring match nor the model can grant write permission.
+export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
+  const text=compact(raw)
+  if(!text||text.length>240||other.test(text)||doc.test(text))return false
+  const simple=clientCommands(text,true,{list:'projects'})
+  if(simple)return allowSimple&&simple.length===1&&typeof simple[0]!.target!=='string'&&['panel','tab','order'].includes(simple[0]!.target.kind)
+  const strong=anatomy.test(text)||lists.test(text)||scope.test(text)
+  if(!strong && (mode || !related.test(text)))return false
+  return read.test(text)||direct.test(text)
+}
+
+export function interfaceVeto(raw:string){
+  const text=compact(protectedInterfaceRead(raw)??raw)
+  return !text||text.length>240||other.test(text)||withdrawnRequest(text)||risky.test(text)||withheld.test(text)
+}
+
+const whichPage = /(?:哪[个一几]?|什么|啥|当前|现在|哪个应用的)(?:应用|页面|界面|模式|功能|页)|(?:看|打开|显示|用|选中|停|待|切|位于|处在|正在|现在).{0,6}(?:哪儿|哪里|什么|啥|哪[个一页])|在哪|什么位置/u
+const left = /左[边侧手]|左栏|左屏|左面|侧边栏/u
+const right = /右[边侧手]|右栏|右屏|右面|右窗/u
+const bottom = /底[部下边栏]|下方|下面.{0,3}(?:面板|栏|窗口)/u
+const order = /会话.{0,9}(?:顺序|排|分|按|最近|时间|工作区|目录|模式|显示)|最近使用|(?:怎么|怎样|如何|什么|哪种).{0,6}(?:排|分组|顺序|方式)|按.{0,4}(?:时间|工作区|目录|最近)|工作区(?:分组|模式|视图)|排序|排列|分组|目录视图/u
+const tab = /页签|标签|选项卡|右.{0,10}(?:显示|看的|哪|什么|啥|停|文件|知识库|工作)|(?:显示|打开|选中|看|切换).{0,7}右.{0,7}(?:文件|知识库|工作)/u
+const names = /任务名|条目名|项目名|读出|报出|叫|名字|名称|哪些|哪几|各是|念|列出|列一|读一|都有谁|具体是|都有什么|分别是|有什么|是啥|搜出.{0,6}什么/u
+const count = /几[个条项]|总共|剩[下余了]|数量|多少|(?:任务|插件|技能|项目|结果)数|总数|一共|有没|还能看到|还[有剩]|统计|数一/u
+const distribution = /状态|暂停|完成|开[着启]|启用|停用|禁用|没开|关[着闭]|运行中|生效中/u
+const group = /分类|类别|哪些类|几类|几种|哪几类|栏目|分成|类型|选项|分了|有哪.{0,8}(?:页签|标签|栏)/u
+const searchField = /搜索|关键词|关键字|搜的|搜了|搜过|搜出来|查找框|查询词|搜一下|搜下|搜搜|搜一搜/u
+const pick = /(?:停在|选的|选择|选中|现在|当前|刚才|正在|还是|筛选|条件|过滤|哪[一几种类]|什么|啥)/u
+function factsFor(text:string,view:InterfaceSnapshot){
+  const result=new Set<InterfaceFact>()
+  if(/主题|深色|浅色|暗色|明暗/u.test(text))result.add('theme')
+  if(order.test(text))result.add('order')
+  if(tab.test(text))result.add(/哪些|几个|所有|哪几个|都有/u.test(text)?'tabs':'tab')
+  if(bothSides.test(text)){result.add('left');result.add('right')}
+  if(left.test(text)&&(!result.has('order')||/展开|收|折叠|开着|隐藏/u.test(text)))result.add('left')
+  if(right.test(text)&&(!result.has('tab')||/展开|收|折叠|开着|隐藏/u.test(text)))result.add('right')
+  if(bottom.test(text))result.add('bottom')
+  if(result.size)return [...result]
+  if(whichPage.test(text)||/所在位置/u.test(text))result.add('page')
+  if(group.test(text)&&(/哪些|几[种类个]|多少类|哪几|各|分别|都[有分]|可以选|能选/u.test(text)))result.add('choices')
+  if(/搜索框|搜索[词磁]|关键词|搜的|搜了/u.test(text)&&!count.test(text)&&!names.test(text))result.add('search')
+  const list=view.facts.count || view.facts.filters
+  if(list && !result.has('choices')){
+    if(pick.test(text)&&(/任务|状态|开[着启]|筛选|条件|类型|过滤|分类|类别|选中|选择|选的|哪[一几种类]|在哪个/u.test(text)))result.add('filters')
+    if(count.test(text))result.add('count')
+    if(distribution.test(text)&&(count.test(text)||/各|分别|多少|对比|统计|哪些|分布/u.test(text)))result.add('breakdown')
+    if(names.test(text)&&!group.test(text)&&!whichPage.test(text))result.add('names')
+  }
+  return [...result]
+}
+
+const reset = /重置|清[空除理掉了]|清一下|抹掉|去掉|撤[掉下]|恢复|还原|取消|拿掉|关掉|移除|全部显示|显示全部|看全部|不限|不过滤|不筛选/u
+const restrictive = /(?:仅|光|只|就)(?:想|要|给我|让我|帮我|留|显示|留下|看|保留|要看)|筛(?!选条件|选项|选器|选框)[选一出下到]|过滤[出到]|状态(?:选|用|改|切|调|设|换)|类型(?:选|用|改|切|调|设|换)|显示.{0,7}的任务|调出|挑[出一]|选(?:成|一下|中)|切(?:换)?(?:成|到)|换(?:成|到)|改(?:成|为)|调(?:成|到)|设(?:为|成)/u
+const reveal = /打开|调出|进到?|切[回到换]|换到|转到|去到?|回到|带我去|点开|切成|选中|展开|跳到|切一下|显示/u
+const close = /收[到起一掉]|收收|合[上拢]|折叠|隐藏|藏[起一掉]|关[闭掉上]|缩[小回]|藏起来|叠起来/u
+const mutating = /(?:把|给|先|请|帮我|替我|所有|全部|都|直接|立刻|现在|重新|开始|赶紧|马上|^)(?:再|都|给我|帮我|先|一下|那个)?(?:停用|启用|禁用|运行|执行|暂停|终止|启动|继续|恢复运行)(?!的|了|中|着|状态|有|和|或|多少|几|跟|以及)|(?:任务|插件|技能).{0,8}(?:停掉|关掉|打开开关|禁用掉|启动一下|跑一下|开起来|暂停一下|继续跑|全关|全开|停了吧)|(?:暂停|执行|停用|启用|继续)(?:这|那|第|全部|所有|一下|一个|任务|插件|技能)/u
+const askOnly = /只[读查问]|不用[动改换]|只想知道|想问|请问|怎么|如何|是否|是不是|有没有|为什么|建议|应该|需要吗|能[做否]到|可不可以只查|有没|会不会|要不要|可以.{0,6}吗|在[哪几]|哪[个几一]|还有|什么|啥|哪些|多[少大]|几[条个项]|吗[呀啊]?[?？]?$/u
+const fieldWord = /搜(?:索)?(?:框|条件|词|的|过|了)|查询(?:框|条件)|关键[词字]/u
+// Exclude preserved fields before expanding a collective reset. Voice
+// punctuation is optional, so both prefix and suffix qualifications work.
+function clearScope(body:string){
+  const keys=['status','type','search'] as const
+  const fields=(text:string)=>keys.filter(field=>field==='search'?fieldWord.test(text)||/查找|搜索/u.test(text):field==='type'?/类型/u.test(text):/状态/u.test(text))
+  const preserve=new Set<typeof keys[number]>()
+  const field='(?:任务)?(?:状态|类型|搜索(?:框|词|条件)?|关键词|关键字)'
+  const list=field+'(?:(?:和|跟|及|与|还有|、)?'+field+')*(?:的)?(?:筛选(?:条件)?|条件)?'
+  const guard='(?:都|还|继续|仍然|照样|还是|先)*(?:保留|照旧|不变|不动|保持(?:原样|不变)?)'
+  const protectedFields=new RegExp('(?:'+list+guard+'|'+guard+'(?:原来的?|当前的?|现有的?)?'+list+')','gu')
+  const target=body.replace(protectedFields,segment=>{
+    for(const f of fields(segment))preserve.add(f)
+    return ''
+  })
+  const named=fields(target)
+  const all=/(?:全部|所有|整个|一切)(?:的)?(?:筛选|过滤|条件|限制)|(?:筛选|过滤)(?:条件)?(?:都|全部|全都|统统)|清空全部|恢复默认/u.test(target)
+  if(!named.length&&!all&&!/筛选|条件|过滤|全部|恢复|重置|不限/u.test(target))throw Error('请说明想清除哪项条件')
+  const result=new Set((all||!named.length?keys:named).filter(f=>!preserve.has(f)))
+  if(!result.size||!all&&named.some(f=>preserve.has(f)))throw Error('要清除和要保留的条件有冲突')
+  return result
+}
+function extractQuery(text:string){
+  const m=/(?:搜索框(?:中|里)?(?:输入|填入|写入)|搜索词(?:为|是|叫)?|搜(?:索|一搜|搜)?|查找|查一下|查查|输入|填入)(?:一下|一下子|下|关键词(?:为|是)?|关键字(?:为|是)?|包含|名字里有|带有)?[，,:：]*[「“《"']?(.{1,80}?)["'》”」]?(?:这[一二三四五两12345]个字|这个词|相关的|相关|吧|一下|就行|谢谢)?[。!，,.]*$/u.exec(text)
+  if(!m)return
+  let value=m[1]!.replace(/^(?:索框(?:中|里)?(?:输入|填入|写入)|关键词(?:为|是)?|关键字(?:为|是)?|一下|下|搜|查|有没有|包含|名叫|带有|叫做?)[，,:：]*/u,'')
+    .replace(/^[「“《"']|["'》”」]$/gu,'')
+  const literal=/^(.+?)["'》”」]?([一二两三四五六七八九十1-9])个字$/u.exec(value)
+  if(literal){
+    const length=Number(literal[2])||'〇一二三四五六七八九十'.indexOf(literal[2]!.replace('两','二'))
+    if(Array.from(literal[1]!).length===length)value=literal[1]!
+  }
+  if(value&&safeInterfaceQuery(value)&&!/[?？,，。!;；]|然后|接着|再把|并且|顺便|同时|点击|打开|关掉|发给|替换|筛选|结果|框里|多少|几个|有几|剩几|名称|什么|哪些|叫啥/u.test(value))return value
+}
+function unique<T extends string>(options:[RegExp,T][],text:string):T|undefined{
+  const values=options.filter(([pattern])=>pattern.test(text)).map(([,value])=>value)
+  if(values.length>1)throw Error('听到了多个不同选项，请指定一个')
+  return values[0]
+}
+function localPlan(text:string,view:InterfaceSnapshot):InterfacePlan {
+  const facts=factsFor(text,view)
+  const steps:InterfaceStep[]=[]
+  const readOnly={facts,steps}
+  if(mutating.test(text))throw Error('可以查看或筛选列表，未改变任何任务和插件的运行状态')
+  // Questions about a current state, possibilities or instructions have no
+  // write rights. A compound request may ask for the count after filtering.
+  const command=text.replace(/[，,。]?(?:(?:顺便|然后|再|并|也|再帮我|再给我))?(?:剩(?:下|余)?|筛完(?:还|剩下)?|还剩|现在还剩|还剩下|还有|共|一共|总共)(?:有|下|了)?(?:几[项条个]|多少)(?:(?:个|条|项)?(?:任务|结果|技能|插件|记录)?)?(?:呢|呀|啊|嘛|吗)?[。.?？]?$/u,'')
+  const body=(command!==text&&/(?:只(?:看|显示|留|要)|仅显示|筛出|筛选出|调出|切到|切换到|搜一下|搜索|清空|重置|给我看)/u.test(command)?command:text).replace(/[，,]?(?:顺便|然后|并且|并|再|接着|同时)?(?:再|也)?(?:帮我|给我)?(?:告诉我|看看|看下|看一下|报一下|数一下|说一下|数数).{0,12}(?:几[个条项]|多少|名称|名字).{0,8}$/u,'')
+  const polite=/^(?:请问)?(?:你|您)?(?:能不能|可不可以|能否|能|可以|方便)(?:帮我|替我|给我|把)/u.test(body)
+  const imperative=(polite?body.replace(/(?:可以|好|行)?吗[呀啊]?[?？]?$/u,'').replace(/[?？]$/u,''):body).replace(/^(?:你|您)?(?:能不能|可不可以|能否)(?:帮我|替我)?/u,'').replace(/(?:吧|呗|可以吗|行吗|好不好|好吗)[?？]?$/u,'')
+  if(askOnly.test(imperative)||/[?？]|(?:想知道|看看现在|看看当前|核对|确认一下|告诉我|读出|列出|念一下|是开|开着|开没|有没有|了没|了没有|哪种)/u.test(imperative))return readOnly
+  const isSearch=/搜(?:索|一搜|搜|一下|下)?|查找|输入|填入/u.test(body)
+  const clearing=reset.test(body)&&/筛选|过滤|搜索|查找|条件|状态|关键词|关键字|类型|不限|默认|全[部显]|列表|结果/u.test(body)
+  const changing=restrictive.test(body)
+  const opening=reveal.test(body)
+  const hiding=close.test(body)
+  if(!isSearch&&!opening&&!clearing&&!changing&&!hiding)return readOnly
+  if(clearing&&/恢复|关掉/u.test(body)&&/任务|插件/u.test(body)&&!/筛选|过滤|条件|列表|显示|搜索|默认/u.test(body))throw Error('没有确认筛选条件，保持原状')
+  // Resolve named targets before the values in a search term. Never parse
+  // query data as a second operation or interpolate it into a selector.
+  const query=isSearch&&!clearing?extractQuery(body):undefined
+  const controls=query?body.slice(0,body.search(/搜|查找|输入|填入/u)):body
+  const panel=unique([ [left,'left'], [right,'right'], [bottom,'bottom'] ],controls)
+  const navigate=(go:InterfaceNavigation)=>steps.push({go})
+  const panels=panel&&(anatomy.test(controls)||/[左右][边侧].{0,8}(?:文件|知识库|会话|工作|收|合|关|展)|收.{0,5}[左右][边侧]|右[边侧]/u.test(controls))
+  if(panels&&panel==='right'&&!hiding){
+    const tabId=unique([[/文件/u,'files'],[/知识库/u,'knowledge'],[/工作(?!区)|对话/u,'work']],controls)
+    if(tabId&&(opening||changing))navigate({kind:'tab',tab:tabId})
+  }
+  if(order.test(controls)&&(changing||/(?:改|换|按|照).{0,7}(?:最近|工作区|目录|时间)/u.test(controls))){
+    const value=unique([[/最近|时间/u,'recent'],[/工作区|目录/u,'workspace']],controls)
+    if(value)navigate({kind:'order',recent:value==='recent'})
+  }
+  if(!steps.length&&panels&&hiding!==opening&&!isSearch&&!clearing)navigate({kind:'panel',panel,open:opening})
+  if(steps.length)return {steps,facts:[]}
+  const destination=unique([[/定时任务|计划任务|任务中心/u,'scheduled'],[/插件(?:中心|页|管理|列表|界面)?/u,'plugin'],[/知识库/u,'knowledge']],controls)
+  const current=destination==='plugin'?'integrations':destination
+  if(destination&&current!==view.surface){
+    if(!reveal.test(controls)&&!/(?:去|到|在).{0,8}(?:定时任务|插件中心|知识库)(?:里|中|内)/u.test(controls)&&
+        !((changing||isSearch)&&/(?:定时任务|插件中心|知识库)(?:里|中|内)/u.test(controls)))throw Error('目标不在当前页面，请先打开对应应用')
+    navigate(destination)
+  }
+  const surface=current??view.surface
+  if(surface==='scheduled'){
+    if(changing&&!clearing){
+      const status=unique([[/启用|开启|进行中|运行中|打开的|生效|在跑/u,'enabled'],[/暂停|已停|停着/u,'paused'],[/完成|结束|做完|跑完/u,'completed']],controls)
+      const type=unique([[/组件/u,'component'],[/全局/u,'global']],controls)
+      if(status)steps.push({field:'status',value:status})
+      if(type)steps.push({field:'type',value:type})
+      if(!status&&!type)throw Error('请说明要看的任务状态或类型')
+    }
+    if(clearing){
+      const scope=clearScope(body)
+      if(scope.has('status'))steps.push({field:'status',value:'all'})
+      if(scope.has('type'))steps.push({field:'type',value:'all'})
+      if(scope.has('search'))steps.push({field:'search',value:''})
+    }
+  }
+  if(surface==='integrations'&&(opening||changing||isSearch)){
+    const category=unique([[/技能/u,'skills'],[/应用(?!程序|内|里)/u,'apps'],[/MCP/iu,'mcp'],[/插件(?:页签|标签|分类|这一栏|列表|栏|选项卡)/u,'plugins']],controls)
+    if(category)steps.push({field:'category',value:category})
+  }
+  if(surface==='knowledge'&&(opening||changing||isSearch)){
+    const section=unique([[/文件|资料/u,'files'],[/经验|记忆/u,'memory']],controls)
+    if(section)steps.push({field:'library',value:section})
+  }
+  if(surface!=='scheduled'&&clearing&&(fieldWord.test(body)||isSearch)&&!steps.some(s=>'field'in s&&s.field==='search'))steps.push({field:'search',value:''})
+  if(isSearch&&!clearing){
+    if(!query)throw Error('请说清要查找的关键词')
+    steps.push({field:'search',value:query})
+  }
+  if(steps.length&&steps.some(s=>'field'in s))return {steps,facts:['filters','search','count',...(facts.includes('names')?['names' as const]:[])]}
+  return {steps,facts}
+}
+
+export function interfacePlan(text:string,view:InterfaceSnapshot){
+  if(interfaceVeto(text))throw Error('未确认客户端操作，已跳过')
+  const qualified=protectedInterfaceRead(text)
+  const body=interfaceLabels(compact(qualified??text))
+  const direct=clientCommands(body,true,{list:'projects'})
+  const target=direct?.length===1&&direct[0]!.target
+  if(!qualified&&target&&typeof target!=='string'&&(target.kind==='panel'||target.kind==='tab'||target.kind==='order'))return {steps:[{go:target}],facts:[]} as InterfacePlan
+  if(qualified)return {steps:[],facts:factsFor(body,view)} as InterfacePlan
+  return localPlan(body,view)
+}

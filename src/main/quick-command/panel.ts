@@ -12,6 +12,8 @@ import type { Rpc } from '../scheduled/task-runner'
 import { CommandController, ManualTakeover, type PlanNavigation } from './controller'
 import type { GameTarget } from './game'
 import { CommandExecution, type RefreshModels } from './execution'
+import { ClientInterface } from './client-interface'
+import type { InterfaceSnapshot } from '../../shared/command-interface'
 import { WorkspaceRunner, type EditorPosition } from './workspace'
 import type { WorkHost } from './workspace-host'
 import html from './panel.html?raw'
@@ -53,7 +55,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     const contents = parent.webContents
     const host = parent
     const openedFromClient = parent.isFocused()
-    driver.warm()
+    if(!openedFromClient)driver.warm()
     let anchor: ReturnType<typeof commandBounds> | undefined
     let location = ''
     const placement = () => {
@@ -251,8 +253,38 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
         })
       }
     })
+    const clientUI=new ClientInterface(async(request,signal)=>{
+      const id=randomUUID()
+      const wait=AbortSignal.any([signal,AbortSignal.timeout(3200)])
+      wait.throwIfAborted()
+      const current=()=>!locked && main()===host && !host.isDestroyed() && !contents.isDestroyed() && execution.clientFocused()
+      if(!current())throw Error('当前窗口已切换')
+      const channel='quick-command:interface-result'
+      return new Promise<InterfaceSnapshot>((resolve,reject)=>{
+        function cleanup(){
+          ipcMain.off(channel,receive)
+          wait.removeEventListener('abort',abort)
+        }
+        function receive(event:Electron.IpcMainEvent,requestId:string,value?:InterfaceSnapshot|'interrupted'){
+          if(requestId!==id||!isTrustedMainWindowEvent(event,host))return
+          cleanup()
+          if(value==='interrupted')reject(new ManualTakeover('检测到手动操作，已让出控制'))
+          else if(value&&current())resolve(value)
+          else reject(Error('未能核对当前控件，请检查页面是否切换或被遮挡'))
+        }
+        function abort(){
+          cleanup()
+          if(!contents.isDestroyed())contents.send('quick-command:cancel-navigation',id)
+          reject(Error('未确认界面状态，已停止操作'))
+        }
+        ipcMain.on(channel,receive)
+        wait.addEventListener('abort',abort,{once:true})
+        try{contents.send('quick-command:interface',id,request)}
+        catch{abort()}
+      })
+    },(target,signal)=>execution.control(target,signal),execution.clientFocused,planNavigation)
     const controller = new CommandController(voice, execution, state => {
-      if (state.partial && !speaking && !state.running) driver.warm()
+      if (state.partial && !speaking && !state.running && !execution.clientFocused()) driver.warm()
       speaking = !!state.partial
       // The sidebar receives only the capture phase and normalized volume.
       if (active?.window === window && !contents.isDestroyed() && (state.speech || metering)) {
@@ -263,7 +295,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     },bindGame,()=>{
       execution.clearContext()
       if (!contents.isDestroyed()) contents.send('quick-command:clear-numbers')
-    },planNavigation,workspace)
+    },planNavigation,workspace,clientUI)
     const chord = 'Control+Alt+Space'
     let fallback = false
     function navigation(_: unknown, _url: string, inPlace: boolean, top: boolean) {
@@ -321,7 +353,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
       window.webContents.send('quick-command:activate')
       place()
       schedulePlacement()
-      void execution.prepare()
+      if(!execution.clientFocused())void execution.prepare()
     }).catch(dispose)
   }
   ipcMain.on('quick-command:action', (event, action, value) => {

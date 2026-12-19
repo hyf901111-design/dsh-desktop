@@ -125,8 +125,8 @@ export class HostedCommandStream {
   // A local reservation buys the gate some time, but cannot extend
   // the upstream recognizer's silent socket lifetime. Recheck immediately
   // before dispatch, never reconnect or replay after sending audio.
-  get idleExpired() {
-    return !this.bytes && this.readyAt!==undefined && Date.now()-this.readyAt>=5000
+  idleExpired(allowance=0) {
+    return !this.bytes && this.readyAt!==undefined && Date.now()-this.readyAt>=5000-allowance
   }
 
   // A connection warmed by the previous command can be nearly five

@@ -1,0 +1,170 @@
+import { interfaceFacts, interfaceFields, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
+import { corroborateQuery, interfaceLabels, protectedInterfaceRead } from './interface-speech'
+import { interfacePlan, interfaceVeto, type InterfaceNavigation, type InterfaceStep } from './interface-intent'
+
+export type InterfaceCommand = { text:string; local?:string; readOnly?:boolean }
+type Interpret = (prompt:string,signal:AbortSignal)=>Promise<string>
+type Navigate = (target:InterfaceNavigation, signal:AbortSignal)=>Promise<void>
+
+const unknown='没找到对应的客户端控件，请说一下页面或想查看的内容'
+const rejected='两次识别的操作或目标不同，请重新指定'
+const blocked='当前界面已变化或控件不可用，请重新指定'
+const modals=new Set(['dialog','settings','explore','session-search'])
+function ready(view:InterfaceSnapshot,step:InterfaceStep){
+  if('go' in step)return !modals.has(view.surface)
+  const fields=view.fields[step.field]
+  return !!fields&&(step.field==='search'||fields.includes(step.value))
+}
+function destination(go:InterfaceNavigation){
+  if(typeof go==='string')return go==='plugin'?'integrations':go
+}
+
+function fieldScope(view:InterfaceSnapshot,steps:InterfaceStep[]){
+  if(steps.length>4)throw Error('请分开操作不同的页面')
+  const first=steps[0]
+  const target=first&&'go'in first?destination(first.go):undefined
+  for(const step of steps){
+    if(target&&'field'in step){
+      const available=target==='scheduled'?['status','type','search']:target==='integrations'?['category','search']:['library','search']
+      if(!available.includes(step.field))throw Error(unknown)
+    }else if(!ready(view,step))throw Error(unknown)
+  }
+}
+
+// Apply a read lens locally. Counting paused tasks must not select the
+// paused tab, and asking for their names must not include other rows.
+function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[]){
+  if(!view.groups||!requested.some(f=>f==='names'||f==='count'||f==='breakdown'))return
+  const groups=view.groups
+  const keys:string[]=[]
+  const labels:Record<string,string>={...interfaceFields.status,...interfaceFields.type,on:'已启用',off:'未启用'}
+  if(view.surface==='scheduled'){
+    const states=['enabled','paused','completed'].filter((_,i)=>[/运行中|在跑|开着|已?开启|启用/u,/暂停|停着/u,/完成|做完|结束|跑完/u][i]!.test(text))
+    const types=['component','global'].filter((_,i)=>[/组件/u,/全局/u][i]!.test(text))
+    if(states.length&&types.length)for(const state of states)for(const type of types)keys.push(state+'.'+type)
+    else keys.push(...states,...types)
+  }
+  if(view.surface==='integrations'){
+    const withoutDisabled=text.replace(/(?:未|还?没(?:有)?|不)(?:启用|开)|禁用|停用|关着/gu,'')
+    if(/启用|开着/u.test(withoutDisabled))keys.push('on')
+    if(withoutDisabled!==text)keys.push('off')
+  }
+  if(!keys.length||keys.some(key=>!groups[key]))return
+  const prefix=/总数|一共|总共|合计|总量/u.test(text)&&view.facts.count?view.facts.count+'。':''
+  return prefix+keys.map(key=>{
+    const {count,names}=groups[key]!
+    const heading=key.split('.').map(k=>labels[k]).join('')+' '+count+' 项'
+    const suffix=names.length<count?'，前 '+names.length+' 项为':'，分别为'
+    return heading+(requested.includes('names')&&names.length?suffix+names.join('、'):'')
+  }).join('。')
+}
+
+function reply(view:InterfaceSnapshot,requested:InterfaceFact[]){
+  const facts=new Set(requested)
+  if(facts.has('names')&&!view.facts.names)facts.add('count')
+  const answers=[...facts].map(f=>view.facts[f]).filter(Boolean)
+  if(!answers.length)throw Error('当前界面没有显示'+[...facts].map(f=>interfaceFacts[f]).join('和'))
+  return answers.join('。')
+}
+
+function details(step:InterfaceStep):InterfaceFact[]{
+  if(!('go'in step))return step.field==='search'?['search','count']:['filters','count']
+  const go=step.go
+  if(typeof go==='string')return ['page']
+  return [go.kind==='panel'?go.panel:go.kind]
+}
+
+// The model maps unfamiliar language to *available fact IDs* only. No DOM,
+// document, search terms, result labels or generated answer leaves this
+// channel. It has no permission to synthesize a write or invoke another tool.
+async function resolveFacts(text:string,view:InterfaceSnapshot,interpret:Interpret|undefined,signal:AbortSignal){
+  if(!interpret||!/[?？]|哪|看|几|什么|啥|读|念|查|列|数|报|问|确认|告诉|吗|了解|知道|剩/u.test(text))return []
+  const ids=(Object.keys(view.facts) as InterfaceFact[]).filter(id=>id!=='names'||/名字|名称|叫|哪些|哪几|列出|念|读/u.test(text))
+  const options=ids.map(id=>({id,meaning:interfaceFacts[id]}))
+  if(!options.length)return []
+  const prompt='你只负责理解奥德赛客户端内的只读问题。把说话人的意思对应到当前可查的字段，选择能回答问题的最少字段。'+
+    '用户要执行动作、表达不清、谈论他人或当前页没有答案时返回 []。仅输出 JSON 字符串数组，不能回答问题、编造值、生成指令或调用工具。'+
+    JSON.stringify({page:view.surface,options,utterance:text})
+  const deadline=AbortSignal.any([signal,AbortSignal.timeout(6500)])
+  try{
+    const result=JSON.parse((await interpret(prompt,deadline)).trim()) as unknown
+    if(!deadline.aborted && Array.isArray(result)&&result.length<=5&&result.every(id=>typeof id==='string'&&ids.includes(id as InterfaceFact)))return result as InterfaceFact[]
+  }catch{signal.throwIfAborted()}
+  return []
+}
+
+export class ClientInterface {
+  constructor(private probe:InterfaceProbe,private navigate:Navigate,private current:()=>boolean,private interpret?:Interpret){}
+
+  async run(request:InterfaceCommand,signal:AbortSignal,progress:(label:string)=>void){
+    const {text,local}=request
+    const check=()=>{
+      signal.throwIfAborted()
+      if(!this.current())throw Error('当前窗口已切换，已停止客户端操作')
+    }
+    check()
+    if(interfaceVeto(text)||local&&interfaceVeto(local))throw Error('未确认客户端操作，已跳过')
+    progress('正在核对当前页面')
+    let view=await this.probe({},signal)
+    check()
+    const {steps,facts}=interfacePlan(text,view)
+    if(!steps.length){
+      if(facts.length)return readSubset(view,interfaceLabels(text),facts)??reply(view,facts)
+      const fields=await resolveFacts(text,view,this.interpret,signal)
+      if(!fields.length)throw Error(unknown)
+      check()
+      return reply(await this.probe({token:view.token},signal),fields)
+    }
+    if(request.readOnly)throw Error('上一步未确认，已跳过界面变更')
+    if(local){
+      if(protectedInterfaceRead(local))throw Error(rejected)
+      const other=interfacePlan(local,view).steps
+      if(other.length!==steps.length)throw Error(rejected)
+      for(const [i,step] of steps.entries()){
+        const second=other[i]!
+        if('field'in step&&step.field==='search'&&'field'in second&&second.field==='search'){
+          const resolved=corroborateQuery(step.value,second.value,view)
+          if(resolved===undefined)throw Error(rejected)
+          step.value=resolved
+        }else if(JSON.stringify(second)!==JSON.stringify(step))throw Error(rejected)
+      }
+    }
+    fieldScope(view,steps)
+    const completed:InterfaceFact[]=[]
+    try{
+      for(const step of steps){
+        check()
+        if(!ready(view,step))throw Error(blocked)
+        if('go'in step){
+          const surface=destination(step.go)
+          await this.navigate(step.go,signal)
+          check()
+          view=await this.probe({},signal)
+          if(surface){
+            // The shell may acknowledge a surface before its asynchronous
+            // list has rendered. Wait for its actual controls, never retry
+            // navigation or send an action to the previous page.
+            const until=Date.now()+2300
+            const next=steps[1]
+            while(view.surface===surface&&next&&!ready(view,next)&&Date.now()<until){
+              await new Promise(resolve=>setTimeout(resolve,65))
+              check()
+              view=await this.probe({},signal)
+            }
+            if(view.surface!==surface)throw Error(blocked)
+          }
+        }else{
+          const before=view.surface
+          view=await this.probe({token:view.token,change:step},signal)
+          if(view.surface!==before)throw Error(blocked)
+        }
+        check()
+        completed.push(...details(step))
+      }
+    }catch(error){
+      if(!completed.length||signal.aborted)throw error
+      throw Error('只完成部分操作，已停止。'+reply(view,completed))
+    }
+    return reply(view,[...completed,...facts])
+  }
+}
