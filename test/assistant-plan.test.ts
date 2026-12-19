@@ -68,6 +68,27 @@ describe('assistant plan', () => {
     expect(plan('群里允许我读取本地文件，不要截图或操作电脑。').settings.groupPermissions).toEqual({ ...closed, readFiles: true })
   })
 
+  it('distinguishes describing a feature from granting access and keeps unrelated audiences intact', () => {
+    const existing = { ...draft, cloudKnowledge: true, groupMentionEnabled: true, shareGroupKnowledge: true, shareContactCloudKnowledge: true }
+    const plan = (capabilities: string) => proposeAssistant({ role: '答疑助手', capabilities }, existing,
+      { ...catalogs, creating: false, primary: true })
+    const guide = proposeAssistant({ role: '培训助理', capabilities: '给群成员整理云端知识库的使用手册。' }, draft, catalogs)
+    expect(guide.settings).toMatchObject({ shareGroupKnowledge: false, groupMentionEnabled: false, groupPermissions: closed })
+    expect(proposeAssistant({ role: '培训助理', capabilities: '我在群里查阅云端知识库。' }, draft, catalogs).settings.shareGroupKnowledge).toBe(false)
+    expect(plan('不允许群成员查阅云端知识库。').settings).toMatchObject({ shareGroupKnowledge: false, shareContactCloudKnowledge: true })
+    expect(plan('不要向联系人共享知识库。').settings).toMatchObject({ shareGroupKnowledge: true, shareContactCloudKnowledge: false })
+    for (const privateScope of ['只给我一个人用。', '仅限个人使用。', '只和我对话。', '不对外开放。']) {
+      expect(plan(privateScope).settings, privateScope).toMatchObject({
+        groupMentionEnabled: false, shareGroupKnowledge: false, shareContactCloudKnowledge: false, groupPermissions: closed
+      })
+    }
+    expect(plan('查阅「项目复盘」文件夹，不要查询云端知识库。')).toMatchObject({
+      reviewRequired: false, settings: { knowledgeFolderId: catalogs.folders[0]!.id, cloudKnowledge: false }
+    })
+    expect(plan('请不要更改我的长期记忆设置。').memory.change).toBeUndefined()
+    expect(plan('不要保存聊天内容。').memory.change).toBe(false)
+  })
+
   it('turns off an explicitly named skill while keeping unrelated ones, including unsynced local tools', () => {
     const current = { ...draft, skillIds: ['notes', 'builtin:ppt', 'unknown'] }
     const resources = { ...catalogs, creating: false, published: [{ id: 'notes', name: '会议小结' }] }

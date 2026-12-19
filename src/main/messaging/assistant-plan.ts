@@ -45,7 +45,7 @@ export async function interpretAssistantBrief(brief: AssistantBrief, interpret: 
 
 const normalize = (text: string) => text.normalize('NFKC').toLowerCase().replace(/[\s_\-·]/gu, '')
 const negative = /不(?!断|错|同)|无须|无需|避免|禁止|关闭|停用|禁用|拒绝|取消|移除|去掉|别再|请勿|切勿|(?:^|请)别|\b(?:no|not|never|without|disable|remove|avoid|don't|don’t|off)\b/iu
-const privateOnly = /(?:只(?:有|供|给|限|允许|为)?|仅(?:限|供|允许|为)?)(?:我(?:自己)?|本人|自己)(?:使用|服务|可用|可见|访问|私聊|能用|用|$)|仅私聊|不对外开放|private only|only (?:for )?me/iu
+const privateOnly = /(?:只|仅)(?:有|供|给|限|允许|为|让|和|与)?(?:我(?:自己|一个人)?|个人|本人|自己)(?:使用|服务|可用|可见|访问|私聊|对话|聊天|能用|调用|用|$)|仅私聊|不对外开放|private only|only (?:for )?me/iu
 const aliases = [
   ['ppt', 'powerpoint', '幻灯片', '演示稿', '演示文稿', '演示文档'],
   ['会议纪要', '整理会议', '会议小结', '会议记录', '会议总结', '例会纪要', 'meeting minutes'],
@@ -168,8 +168,18 @@ export function proposeAssistant(brief: AssistantBrief, draft: AssistantPlanDraf
   const cloud = /云(?:端|上)?(?:资料库|知识库)|cloud (?:library|knowledge)/iu
   const sharing = /查阅|查询|检索|共享|访问|分享|开放|查库|参考|使用|搜索|查找|search|access|share/iu
   const privacy = clauses.some(line => privateOnly.test(line))
-  const shareRequest = (audience: RegExp) => positive.some(line => audience.test(line) && sharing.test(line) && library.test(line))
-  const groupShare = !privacy && shareRequest(/群员|群成员|群友|团队成员|群内共享|群里共享|群聊共享|group members/iu)
+  // "整理给群成员的知识库使用手册" describes a document, not a grant.
+  // The reader and the access verb must form a direct instruction.
+  const shareRequest = (audience: RegExp) => positive.some(line => {
+    if (!library.test(line) || !sharing.test(line)) return false
+    const reader = line.match(audience)
+    if (!reader) return false
+    const rest = line.slice(reader.index! + reader[0].length).trim()
+    return /^(?:都|也)?(?:可以|可|能|能够|有权|允许)?(?:直接)?(?:查阅|查询|检索|访问|查库|参考|搜索|查找|共享|私聊查|使用(?:云端|本机|本地|知识库|资料库|「))|^(?:can |may |to )?(?:use|search|access)\b/iu.test(rest)
+      || /(?:共享|开放|分享).{0,35}(?:给|至|到|向)$|share .{0,35}with\s*$/iu.test(line.slice(0, reader.index))
+      || /^开放(?:云端|本机|本地|知识库|资料库|「)/u.test(rest)
+  })
+  const groupShare = !privacy && shareRequest(/群员|群成员|群友|团队成员|群里的人|群内成员|群聊成员|(?:群内|群里|群聊)(?=共享|开放)|group members/iu)
   const contactShare = !privacy && shareRequest(contact)
   const chat = /@|回答|回复|私聊|对话|提及|问答|使用智能体|参与群聊|在群里|可用|mention|reply/iu
   const disableChat = privacy || denied.some(line => (group.test(line) || contact.test(line)) && chat.test(line) && !library.test(line))
@@ -189,7 +199,9 @@ export function proposeAssistant(brief: AssistantBrief, draft: AssistantPlanDraf
   const wantsCloud = wants(cloud) && !forbids(cloud)
   const wantsAll = wants(/全部知识库|所有知识库|all knowledge bases/iu)
   const limited = positive.some(line => library.test(line) && /仅(?:限|查|使用|参考|允许|访问)|只(?:能|查|使用|参考|允许|从|读|访问)|严格限制|only (?:search|use)/iu.test(line))
-  const noLibrary = denied.some(line => /不(?:用|查|访问|使用|读取|查询)|禁用|关闭|不要(?:使用|查询|访问)|without/iu.test(line) && library.test(line) && !group.test(line) && !contact.test(line))
+  const noLibrary = denied.some(line => /不(?:用|查|访问|使用|读取|查询)|禁用|关闭|禁止|不要(?:使用|查|访问|读)|without/iu.test(line)
+    && library.test(line) && !group.test(line) && !contact.test(line) && !/分享|共享|对外开放|share/iu.test(line)
+    && !(cloud.test(line) && matched.direct) && !(wantsCloud && /本机|本地|文件夹/u.test(line)))
   if (noLibrary) {
     notices.push('已将限制写入角色设定。当前客户端无法彻底关闭本人私聊的查库功能。')
     reviewRequired = true
@@ -214,10 +226,11 @@ export function proposeAssistant(brief: AssistantBrief, draft: AssistantPlanDraf
   const canShare = settings.cloudKnowledge ? cloudAvailable && wantsCloud : !!folder && matched.direct
   const chatEnabled = settings.groupMentionEnabled !== false
   const canKeep = !changed && !creating && chatEnabled && !privacy
-  const blockSharing = denied.some(line => sharing.test(line) && (library.test(line) || /查库|共享资料|分享资料|对外开放/u.test(line)))
-  settings.shareGroupKnowledge = !blockSharing && chatEnabled &&
+  const blockSharing = (audience: RegExp) => denied.some(line => (audience.test(line) || (!group.test(line) && !contact.test(line)))
+    && sharing.test(line) && (library.test(line) || /查库|共享资料|分享资料|对外开放/u.test(line)))
+  settings.shareGroupKnowledge = !blockSharing(group) && chatEnabled &&
     !!((canKeep && draft.shareGroupKnowledge) || (groupShare && canShare && !reviewRequired))
-  settings.shareContactCloudKnowledge = !blockSharing && primary && chatEnabled && !!settings.cloudKnowledge &&
+  settings.shareContactCloudKnowledge = !blockSharing(contact) && primary && chatEnabled && !!settings.cloudKnowledge &&
     !!((canKeep && draft.shareContactCloudKnowledge) || (contactShare && canShare && !reviewRequired))
   if ((groupShare && !settings.shareGroupKnowledge) || (contactShare && !settings.shareContactCloudKnowledge))
     notices.push('未新增查库授权。群聊需要指定一个可用知识库，联系人只能查主智能体的云端知识库。')
@@ -235,8 +248,9 @@ export function proposeAssistant(brief: AssistantBrief, draft: AssistantPlanDraf
 
   const { ids, skills } = chooseSkills(resources, draft.skillIds ?? [], text, denied, notices, intent)
   settings.skillIds = ids
-  const remember = /记忆|记住|记下|记得|长期保存|记我的|(?:保存|记录).{0,8}(?:偏好|习惯|对话|喜好)|remember|memory/iu
-  const desired = forbids(remember) ? false : wants(remember) ? true : undefined
+  const remember = /记忆|记住|记下|记得|长期保存|记我的|(?:保存|记录).{0,8}(?:偏好|习惯|对话|聊天|喜好)|remember|memory/iu
+  const keepMemory = clauses.some(line => remember.test(line) && /保持|保留原|不变|沿用|不(?:要|用|必|需)?(?:改|更改|修改|调整|动)|keep (?:my |the )?(?:current |existing )?memory/iu.test(line))
+  const desired = keepMemory ? undefined : forbids(remember) ? false : wants(remember) ? true : undefined
   if (!memory) notices.push('暂时无法读取长期记忆，记忆开关保持不变。')
   return { source: intent ? 'ai' : 'local', settings, knowledge, skills, notices, reviewRequired,
     memory: { ...memory, change: memory && desired !== memory.enabled ? desired : undefined } }
