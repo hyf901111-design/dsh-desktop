@@ -32,7 +32,7 @@ it('removes only a spoken client address before a real request and preserves dic
 
 it('vetoes a spoken retraction across ASR spacing and prevents a desktop fallback',()=>{
   for (const action of ['打开偏好设置','把右边栏展开','点一下发送','给我打开编号三']) {
-    for (const tail of [' 等 等 ，我改主意了','啊，打住','，都别动','，撤回刚才那句话','，先不要了','不对不对','，停在这儿','，并没有让你点','，这回咱不操作哈','，当 我 没 说','我反悔了','，不。执 行这一步','，现在取消了，不弄了']) {
+    for (const tail of [' 等 等 ，我改主意了','啊，打住','，都别动','，撤回刚才那句话','，先不要了','不对不对','，停在这儿','，并没有让你点','，这回咱不操作哈','，当 我 没 说','我反悔了','，不。执 行这一步','，现在取消了，不弄了','我就不发操作指令了哈','我没有下达任何控制命令']) {
       const words = action + tail
       const intent = new VoiceIntent()
       for (let i=0;i<8;i++) intent.level(.5)

@@ -19,6 +19,17 @@ function sessionOrder(raw: string): Control | undefined {
   const words = raw.replace(/^(?:麻烦你?|请你?|先|再|帮我|给我|把|将|现在){0,6}/u, '')
   const verb = '(?:改|切换?|调整?|换|设(?:置)?)(?:成|回|为|到)?'
   const scope = '(?:左[侧边](?:边?栏)?(?:的)?(?:会话(?:列表)?)?|侧边栏(?:的会话)?|会话(?:栏|列表)?)'
+  const grouped = words.match(
+    new RegExp(
+      '^' + scope + '(?:的)?(?:按|按照|照)(工作区|目录|时间|最近(?:使用)?)(?:来|进行)?(?:分组|展示|显示|排[列序]?)$',
+      'u',
+    ),
+  )
+  if (grouped) {
+    const recent = /时间|最近/u.test(grouped[1]!)
+    if (recent && words.endsWith('分组')) return
+    return { kind: 'order', recent }
+  }
   const assignment = words.match(
     new RegExp(
       '^(?:' + scope + '(?:的)?(?:显示方式|排列方式|模式)?' + verb + '|' + verb + scope + '(?:到|为|成)?)(.+)$',
@@ -41,6 +52,14 @@ function displaySeries(text: string) {
   if (!/分组|目录|最近|工作区/u.test(text) || /搜索|查找|输入|填入|[“「"《]/u.test(text)) return
   const parts = text
     .replace(/[。!！]*$/u, '')
+    // Streaming transcripts often omit punctuation. Recover a boundary
+    // only between a complete property and the next panel subject. Each
+    // side must still resolve to exactly one closed shell control.
+    .replace(/(排[序列]?|分组|显示)(?=(?:把|将)?(?:左[侧边]|右[侧边]|会话列表|底[部下]))/gu, '$1,')
+    .replace(
+      /((?:右[边侧]|底[部下])(?:栏|屏|面板)?(?:先|再)?(?:展开|打开|收起(?:来)?|折叠(?:起来)?))(?=(?:把|将)?(?:左[侧边]|会话列表))/gu,
+      '$1,',
+    )
     .split(/(?:[,，。;；]?(?:然后|接着|并且|再(?=把|将|展|收|调|切|换|打开|关闭|改))[,，。]?|[,，。;；])/u)
     .map((part) => part.trim().replace(/(?:一下|吧|啊|呀|哦|哈|呗|啦){0,2}$/u, ''))
   if (!parts.length || parts.length > 4 || !parts.some(sessionOrder)) return

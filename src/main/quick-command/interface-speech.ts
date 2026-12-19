@@ -69,7 +69,11 @@ export function protectedInterfaceRead(raw:string,partial=false):string|undefine
     .replace(/(?:页面|界面|筛选|列表|条件|屏幕|窗口)?(?:请|也|就|先)?(?:别乱(?:动|改|碰)|别动(?:它们?|他们?|这些)|(?:就|只)(?:看看|查查|问问|看一下)(?:先)?(?:不|别|不要|不用)(?:操作|动它们?|动手))(?:啊|了|呀|哈)?[?？]?$/u,'')
     .replace(/(没(?:有)?|未)打开的/gu,'$1启用的')
     .replace(/(?:有没[有]?|是否)打开/gu,'是否开着')
-  const body=inspection.replace(protection,'').replace(/(?:可|请|先|你)?(?:别|不用|不要)(?:给我)?(?:切换|改动?|更改|移动)(?:了|咯|哦|哈|啊|呀|下)?[?？]?$/u,'')
+  // A phonetic page or tab label is useful only inside a trailing
+  // keep-unchanged clause. Never pass the repair to the edit parser.
+  const hold=inspection.replace(/((?:别|不用|不要)(?:切换?|换|跳转))(\p{Script=Han}{1,2}?)(?=(?:哈|啊|哦|了|呀|吧)?[?？]?$)/u,
+    (all:string,verb:string,label:string)=>{const role=['页','页签','页面'].find(name=>sameLabel(verb+name,verb+label));return role?verb+role:all})
+  const body=hold.replace(protection,'').replace(/(?:可|请|先|你)?(?:别|不用|不要)(?:给我)?(?:切换|改动?|更改|移动)(?:了|咯|哦|哈|啊|呀|下)?[?？]?$/u,'')
   // Normalizing "对不对" by itself is not a keep-unchanged clause.
   // With an explicit edit, both complete directives still have to agree.
   if(body===inspection && body!==text && checkedAction(raw))return

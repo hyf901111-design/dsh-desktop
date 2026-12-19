@@ -3,6 +3,7 @@ import { panelPhrase } from './interface-panel'
 import { shellSequence } from './interface-series'
 import { analysisCandidate } from './interface-analysis'
 import { controlCandidate } from './interface-controls'
+import { listAction,opensListForCount } from './interface-list-action'
 import { extractQuery, spokenQuery } from './interface-query'
 import { asksCapabilities } from './interface-catalog'
 import { asksPosition, rowQuestion } from './interface-rows'
@@ -39,7 +40,12 @@ const compact=(text:string)=>text.normalize('NFKC').replace(/\s+/gu,'').trim()
 export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   const text=interfaceLabels(compact(raw))
   if(!text||text.length>240||other.test(text))return false
-  if((mode==='scheduled'||mode==='integrations')&&rowSlice(raw))return true
+  if(mode==='scheduled'||mode==='integrations'){
+    if(rowSlice(raw))return true
+    // Classification is not permission. An incomplete compound edit
+    // still belongs to the client and must not reach desktop automation.
+    try{ if(listAction(raw,mode))return true }catch{return true}
+  }
   if(shellFacts(raw)||usageQuestion(raw)||asksCapabilities(raw)||nativeCandidate(text,mode)||controlCandidate(raw,mode)||analysisCandidate(text,mode))return true
   if(/^(?:先|请你?|给我|再|帮我|把|将){1,5}[左右底](?:边|侧|下|部|手边)?(?:的|那|这|一|整|大|小|块|个){0,5}(?:面板|侧栏|栏|侧屏|抽屉)\p{Script=Han}{2,5}[。！!]?$/u.test(text))return true
   if(doc.test(text)&&!/最近项目|项目列表|会话搜索|搜索结果/u.test(text))return false
@@ -71,7 +77,7 @@ const whichPage = /(?:哪[个一几]?|什么|啥|当前|现在|哪个应用的)(
 const left = /左[边侧手]|左栏|左屏|左面|(?<!右)侧边栏/u
 const right = /右[边侧手]|右栏|右屏|右面|右窗/u
 const bottom = /底[部下边栏]|下方|下面.{0,8}(?:面板|栏|窗口|展开|收起|开着)/u
-const order = /会话.{0,9}(?:顺序|排|分|按|最近|时间|工作区|目录|模式|显示)|最近使用|(?:怎么|怎样|如何|什么|哪种).{0,6}(?:排|分组|顺序|方式)|按.{0,4}(?:时间|工作区|目录|最近)|工作区(?:分组|模式|视图)|排序|排列|分组|目录视图/u
+const order = /会话.{0,9}(?:顺序|排|分|按|最近|时间|工作区|目录|模式|显示)|最近使用|(?:怎么|咋|怎样|如何|什么|哪种).{0,6}(?:排|分组|顺序|方式)|按.{0,4}(?:时间|工作区|目录|最近)|工作区(?:分组|模式|视图)|排序|排列|分组|目录视图/u
 const tab = /页签|标签|选项卡|右.{0,10}(?:显示|看的|哪|什么|啥|停|文件|知识库|工作)|(?:显示|打开|选中|看|切换).{0,7}右.{0,7}(?:文件|知识库|工作)/u
 const names = /任务名|条目名|项目名|读给|读出|报出|叫|名字|名称|哪些|哪几|各是|念|列出|列一|读一|都有谁|具体是|都有什么|都有啥|分别是|有什么|有啥|是啥|搜出.{0,6}什么/u
 const count = /几[个条项份]|总共|剩[下余了]|数量|多少|(?:任务|插件|技能|项目|结果)数|总数|一共|有没|还能看到|还[有剩]|统计|数一/u
@@ -116,7 +122,7 @@ const restrictive = /(?:定时任务|任务中心|插件中心)(?:那边|那里|
 const reveal = /调整(?:为|成)|打开|调出|进到?|切[回到换]|换到|转到|(?<!回|收|藏|缩|退)去到?|回到|带我去|点开|切成|选中|展开|跳到|切一下|显示/u
 const close = /收[到起一掉]|收回|收收|合[上拢]|折叠|隐藏|藏[起一掉]|关[闭掉上]|缩[小回]|藏起来|叠起来/u
 const mutating = /清除(?:这些|那些|全部|所有|选中的)(?:任务|插件|文件|数据|内容)(?!筛选|条件|的筛选)|(?:启动|运行|执行|禁用|停用|启用|暂停)(?:这些|那些|这个|那个|它们?|他们|全部|所有|第[一二三四五六七八九\d])|(?:这些|那些|这个|那个|它们|他们|插件|任务|技能)(?:全|都|统统|全部|全都|通通|先|给我|帮我)*(?:开|关|停|运行|执行|启动|启用|停用|删除|禁用|暂停)(?:一下|了|掉|起来)(?!的|吗|没|有)|(?:把|给|先|请|帮我|替我|所有|全部|都|直接|立刻|现在|重新|开始|赶紧|马上|^)(?:再|都|给我|帮我|先|一下|那个)?(?:停用|启用|禁用|运行|执行|暂停|终止|启动|继续|恢复运行)(?!的|了|中|着|状态|有|和|或|多少|几|跟|以及)|(?:任务|插件|技能).{0,8}(?:停掉|关掉|打开开关|禁用掉|启动一下|跑一下|开起来|暂停一下|继续跑|全关|全开|停了吧)|(?:暂停|执行|停用|启用|继续)(?:这|那|第|全部|所有|一下|一个|任务|插件|技能)/u
-const askOnly = /只[读查问]|不用[动改换]|只想知道|想问|请问|怎么|如何|是否|是不是|有没有|为什么|建议|应该|需要吗|能[做否]到|可不可以只查|有没|会不会|要不要|可以.{0,6}吗|在[哪几]|哪[个几一]|还有|什么|啥|哪些|多[少大]|几[条个项]|吗[呀啊]?[?？]?$/u
+const askOnly = /只[读查问]|不用[动改换]|只想知道|想问|请问|怎么|咋排|如何|是否|是不是|有没有|为什么|建议|应该|需要吗|能[做否]到|可不可以只查|有没|会不会|要不要|可以.{0,6}吗|在[哪几]|哪[个几一]|还有|什么|啥|哪些|多[少大]|几[条个项]|吗[呀啊]?[?？]?$/u
 const fieldWord = /搜(?:索)?(?:框|条件|词|的|过|了)|查询(?:框|条件)|关键[词字]/u
 // Exclude preserved fields before expanding a collective reset. Voice
 // punctuation is optional, so both prefix and suffix qualifications work.
@@ -305,5 +311,5 @@ export function interfacePlan(text:string,view:InterfaceSnapshot):InterfacePlan{
   const target=direct?.length===1&&direct[0]!.target
   if(!qualified&&target&&typeof target!=='string'&&(target.kind==='panel'||target.kind==='tab'||target.kind==='order'))return {steps:[{go:target}],facts:[]} as InterfacePlan
   if(qualified)return {steps:[],facts:factsFor(body,view)} as InterfacePlan
-  return localPlan(body,view)
+  return opensListForCount(text)??listAction(text,view.surface)??localPlan(body,view)
 }

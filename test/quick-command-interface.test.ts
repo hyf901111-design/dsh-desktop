@@ -1580,12 +1580,20 @@ it('binds independent shell commands and readbacks to the client, without treati
   }
   expect(await run('把左边的会话切回最近使用，再展开底部面板')).toMatch(/最近使用.*底部面板已展开/)
   expect(navigate.mock.calls.map(([t])=>t)).toEqual([{kind:'order',recent:true},{kind:'panel',panel:'bottom',open:true}])
+  navigate.mockClear()
+  expect(await run('左边按工作区来排，右边栏先收起来哈。','左边按工作区来排右边栏先收起来哈')).toMatch(/按工作区分组.*右侧屏已收起/)
+  expect(navigate.mock.calls.map(([t])=>t)).toEqual([{kind:'order',recent:false},{kind:'panel',panel:'right',open:false}])
+  navigate.mockClear()
+  expect(await run('右边还开着吗？左边现在是咋排的来着？')).toMatch(/按工作区分组.*右侧屏已收起/)
+  await expect(run('左侧会话按最近使用排右侧屏展开','左侧会话按工作区排右侧屏展开')).rejects.toThrow()
+  expect(navigate).not.toHaveBeenCalled()
 })
 
 it('distinguishes a category as a scope from the columns a user wants to hear',async()=>{
   const {page,run,get,state}=await fixture('plugin')
   try{
     expect(await run('现在看下插件中心的所有分类和工具状态哈')).toMatch(/插件 3 项.*MCP 2 项.*当前列表.*地图检索.*已启用.*日历桥接.*未启用/)
+    expect(await run('看看四个分类各有多少项，别切页啊','看看四个分类各有多少项别切叶啊')).toMatch(/插件 3 项.*MCP 2 项/)
     expect(await run('应用分类里有啥工具来着？')).toMatch(/应用.*产品目录/)
     expect(await run('技能分类现在有几个工具是开的？')).toMatch(/技能.*已启用 3 项/)
     expect((await get({})).selected.category).toBe('plugins')
@@ -2118,4 +2126,64 @@ it('requires two matching, fully parsed panel commands and preflights every targ
   )
   await expect(ui.run({ text: pair, local: pair }, new AbortController().signal, vi.fn())).rejects.toThrow()
   expect(navigate).not.toHaveBeenCalled()
+})
+
+it('applies a replacement query and the requested resets as one checked list plan',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    await run('只看已暂停的全局任务')
+    await run('搜索排班')
+    await expect(run('全部筛选都清空，然后搜一下“展厅”','全部筛选都清空然后搜一下交接')).rejects.toThrow()
+    expect((await get({})).selected).toMatchObject({type:'global',status:'paused'})
+    expect(await run('所有筛选都撤了，搜下展厅的哈。','所有筛选都撤了搜下展厅的哈')).toMatch(/1 条任务/)
+    expect((await get({})).facts).toMatchObject({filters:'当前选择全部、全部类型',names:'名称为展厅清点',search:'已输入搜索词'})
+    expect(await run('把状态限制去掉，搜索排班')).toMatch(/1 条任务/)
+    expect((await get({})).facts.names).toBe('名称为校对排班')
+    for(const unresolved of ['重置所有筛选再搜一下','去掉类型限制，再搜排班然后打开浏览器','清空搜索词，再搜甲并且搜乙','把类型筛选清空接着搜展厅搜排班','把状态筛选清空并打开文件，再搜展厅']){
+      await expect(run(unresolved)).rejects.toThrow()
+      expect((await get({})).facts.names).toBe('名称为校对排班')
+    }
+    expect(await state()).toMatchObject({text:'保留原稿',hovered:true,focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
+it('distinguishes the field to keep from the field to change and checks both before the first gesture',async()=>{
+  const {page,run,get}=await fixture()
+  try{
+    await run('只看已暂停的组件任务')
+    expect(await run('当前状态下，加个类型限制，就全局任务哈。')).toMatch(/已暂停、全局任务/)
+    expect(await run('按刚才的类型，把状态限制去掉哈')).toMatch(/全部、全局任务/)
+    expect(await run('保留当前的类型，增加状态筛选，已完成')).toMatch(/已完成、全局任务/)
+    expect(await run('照原来的状态，把类型过滤清了')).toMatch(/已完成、全部类型/)
+    await expect(run('按刚才的类型，把类型筛选撤掉')).rejects.toThrow()
+    expect((await get({})).selected).toMatchObject({status:'completed',type:'all'})
+  }finally{await page.close()}
+})
+
+it('opens the requested list before counting it and does not turn a report into a facet',async()=>{
+  const {page,navigate,run}=await fixture('home')
+  try{
+    expect(await run('切到定时任务，看看现在一共有多少条任务呀？','切到定时任务看看现在一共有多少条任务呀。')).toContain('6 条任务')
+    expect(navigate).toHaveBeenCalledTimes(1)
+  }finally{await page.close()}
+})
+
+it('projects the attributes of the rows already on screen, checking search and cardinality',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    const before=(await get({})).selected
+    expect(await run('现在这些任务里已开和暂停的名字各报一下')).toMatch(/已开启 2 条.*已暂停 3 条/)
+    await expect(run('刚刚搜到的那个，看看启用没')).rejects.toThrow(/搜索/)
+    expect(await run('第二条是全局还是组件的现在暂停没')).toMatch(/第 2 项.+任务、已/)
+    expect(await run('第二条是全局还是组建的？现在暂停为。','第二条是全局还是组件的现在暂停没')).toMatch(/第 2 项.+任务、已/)
+    expect((await get({})).selected).toEqual(before)
+    await run('搜索晨报')
+    await expect(run('刚搜出来的那个是全局还是组件任务？')).rejects.toThrow(/唯一/)
+    await expect(run('筛出来的这三条各自类型和名称是什么')).rejects.toThrow(/数量/)
+    expect(await run('筛出的那两条各自什么类型，叫什么？')).toMatch(/第 1 项.+晨报.+任务、已.+第 2 项.+晨报.+任务、已/)
+    await run('搜索展厅')
+    expect(await run('刚刚搜到那项看看完成了没')).toMatch(/展厅清点.*已完成/)
+    expect((await get({})).facts.names).toBe('名称为展厅清点')
+    expect(await state()).toMatchObject({violations:[],focus:'draft',hovered:true})
+  }finally{await page.close()}
 })

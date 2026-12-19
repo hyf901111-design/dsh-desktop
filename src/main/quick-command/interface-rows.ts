@@ -46,7 +46,7 @@ export function positionedNames(text:string,group:InterfaceList){
 // a question about that row to its attributes. "全局任务的第二个是否暂停"
 // asks for the second global task, not the second paused global task.
 const attribute = /(?:开|关)(?:着|的)?还是(?:关|开)|启用|起用|开启|打开|[开关](?:着|的)|运行|暂停|完成|全局|组件|状态|类型|种类|开关|开没开|停着/u
-const detail = /逐[一项个条]|(?:名字|名称)(?:还有|以及|和|跟|与|[，,、])?(?:开关|启用|状态|类型)|属于|分别|各自|还是|有没|是否|是不是|开没开|是[开关]的|开关|开着没|启用了?没|是不$|对吧|没错吧|现在是|哪[类种个]|什么|啥|[吗么呢?？]|状态|类型/u
+const detail = /逐[一项个条]|(?:名字|名称)(?:还有|以及|和|跟|与|[，,、])?(?:开关|启用|状态|类型)|属于|分别|各自|还是|有没|是否|是不是|开没开|是[开关]的|开关|开着没|(?:启用|开启|完成|暂停|执行|运行)了?没|是不$|对吧|没错吧|现在是|哪[类种个]|什么|啥|[吗么呢?？]|状态|类型/u
 const inquiry = /读|查|看|确认|告诉|核对|念|报|说说|问|什么|啥|分别|哪|是|没|叫|各自|咋样|[吗么呢?？]/u
 const instruction = /(?:请|把|给|帮我|先|再|去|马上|直接|现在)(?:给我|帮我|把|去|就)?(?:开[启关]|暂停|启用|停用|关闭|运行|执行|清除|重置|搜(?!索?(?:出来|到|完|出)的)|切换)|改成|设为|改为|关掉|换到|只看|只留|仅显示|筛出(?!来?的)/u
 
@@ -64,8 +64,29 @@ function prefixGroup(prefix: string, surface: string) {
 
 const canon = (text: string) => text.normalize('NFKC').replace(/\s+/gu, '').toLowerCase()
 
+// Completed searches identify a set in the current snapshot. The
+// classifier and the projector must interpret that set the same way.
+// A leading imperative ("筛出已暂停的...") is still an instruction.
+const currentResult = /(?:搜(?:索)?|查找?|检索|筛选?|过滤)(?:出来的?|到了?的?|出的)[,，]?(?:这|那)(?:[一二两三四五六1-6])?[条项个]/u
+const statusQuestion = /(?:开关|启用|开启|暂停|完成|执行|运行)(?:状态|了?没(?:有)?|了?吗|了?么|着没)/gu
+
 export function rowQuestion(text: string) {
-  return attribute.test(text) && detail.test(text) && inquiry.test(text) && !instruction.test(text.replace(/(?:开关|启用|开启|执行|运行)(?:状态|了没)/gu,'状态'))
+  if(!attribute.test(text)||!detail.test(text)||!inquiry.test(text))return false
+  const intent=canon(text).replace(currentResult,'结果').replace(statusQuestion,'状态')
+  return !instruction.test(intent)
+}
+
+function projectionText(raw:string,local?:string){
+  const text=ordinalText(canon(raw).replace(/。/gu,''))
+  if(rowQuestion(text)||!local)return text
+  // A malformed final state question may still have a complete, identical
+  // positional question in both readings. Use the device's question only
+  // for that same read; never transfer this normalisation to an action.
+  const peer=ordinalText(canon(local).replace(/。/gu,''))
+  const stem=(s:string)=>s.replace(/[?,!？]/gu,'').replace(/组建/gu,'组件')
+  const head=stem(text).match(/^(.{1,50}还是.{1,18}?(?:现在|目前)(?:开启|启用|暂停|完成|运行))[^,，。]{0,2}$/u)
+  if(head&&asksPosition(peer)&&rowQuestion(peer)&&stem(peer).replace(/了?没(?:有)?$/u,'')===head[1])return peer
+  return text
 }
 
 // In "these three ... — what type is each one?" the number and
@@ -161,7 +182,7 @@ export function readRowAttributes(view: InterfaceSnapshot, raw: string, local?: 
   const groups = view.groups
   // Some recognizers insert a full stop after each word. Collapse it
   // only for a read projection, never inside an input value or an edit.
-  const text = ordinalText(canon(raw).replace(/。/gu, ''))
+  const text = projectionText(raw,local)
   if (!groups?.results?.attributes || !rowQuestion(text)) return
   const requested = namedSet(text)
   if (requested) {
@@ -180,6 +201,14 @@ export function readRowAttributes(view: InterfaceSnapshot, raw: string, local?: 
   const position = text.search(ordinal)
   let scope = 'results'
   let indexes=identifiedRows(text,groups.results)
+  const referenced=currentResult.exec(text)?.[0]
+  if(referenced&&/搜|查找|检索/u.test(referenced)&&view.facts.search!=='已输入搜索词')
+    throw Error('没有正在使用的搜索词，请先核对当前结果')
+  if(referenced&&position<0&&!indexes&&/(?:这|那)一?[条项个]$/u.test(referenced)){
+    if(groups.results.count!==1||groups.results.names.length!==1)
+      throw Error('当前结果没有唯一对应项，请指定序号或名称')
+    indexes=[0]
+  }
   if (position >= 0) {
     if(indexes)throw Error('请只指定一组条目')
     const prefix = text.slice(0, position)
