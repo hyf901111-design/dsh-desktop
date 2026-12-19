@@ -960,7 +960,11 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
   ipcMain.removeAllListeners('cyclops:record')
   registerTrustedMainWindowListener(ipcMain, 'cyclops:record', () => mainWindow,
     (_event, hard: unknown, score?: unknown) => cyclopsRecord(userData, factoryProfile(), hard, score), null)
-  const factoryProjects = registerFactoryProjects(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile, chatReviews)
+  const factoryProjects = registerFactoryProjects(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile, chatReviews,
+    (owner,id)=>factoryBundles?.releaseProject(owner,id,session.defaultSession,mainWindow?.webContents).catch(()=>{
+      // The project was already deleted. The catalog must still drop the entry.
+      console.warn('无法清理已删除应用的浏览器存储。')
+    }))
   athenaFactory = factoryProjects
   registerFactoryAi(ipcMain, () => mainWindow, () => accountService, factoryProjects.allowsAi)
   registerTrustedMainWindowHandler(ipcMain, 'app-factory:document-compare-template', () => mainWindow, () =>
@@ -2795,7 +2799,9 @@ async function bootstrap(): Promise<void> {
     if (visible?.mode==='conversation' && visible.sessionId===id && visible.ownerAccountId===navigationOwner() &&
         owner===factoryProfile() && !isScheduledSession(id) && !researchBoardsService?.isSharedSession(id) && canReadNoteSession(id))
       return visible.generation
-  },(owner,id)=>factoryBundles?.releaseDraft(owner,id))
+  },(owner,id)=>{
+    void factoryBundles?.releaseDraft(owner,id,session.defaultSession,mainWindow?.webContents)?.catch(()=>console.warn('无法清理临时应用预览。'))
+  })
   app.once('before-quit',()=>chatReviews.cancel())
   registerHarnessHandlers(researchCanvasStorage, factoryCanvases, chatReviews)
   const scheduledStore = new TaskStore(join(app.getPath('userData'), 'scheduled-tasks.json'), Date.now, prompt => generateTaskTitle(runtime.snapshot().url, prompt))

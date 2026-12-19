@@ -21,7 +21,7 @@ async function run() {
   const win=new BrowserWindow({show:false,webPreferences:{
     backgroundThrottling:false,sandbox:true,contextIsolation:true,nodeIntegration:false,preload:join(directory,'preload.cjs')
   }})
-  registerFactoryBundles(ipcMain,protocol,()=>win,join(directory,'bundles'),()=> 'test-account',()=>true)
+  const registry=registerFactoryBundles(ipcMain,protocol,()=>win,join(directory,'bundles'),()=> 'test-account',()=>true)
   let leakedRequests=0
   const server=createServer(async (req,res)=>{
     if(req.url==='/outside')leakedRequests++
@@ -126,6 +126,21 @@ async function run() {
   const reopened=await open(firstId,'draft')
   assert.equal(reopened.origin,draft.origin)
   assert.equal(await read(reopened.child),'2')
+  if(phase==='reopen') {
+    // Chromium storage is separate from the project's SQLite data. Revoking
+    // the app must also clear its two origins without touching a sibling.
+    const other=await open(secondId,'draft')
+    await click(other.control)
+    await host('localStorage.setItem("keep","host")')
+    await registry.releaseProject('test-account',firstId,session.defaultSession,win.webContents)
+    assert.equal(registry.allowsNavigation(draft.origin+'/index.html'),false)
+    assert.equal(registry.allowsNavigation(published.origin+'/index.html'),false)
+    assert.equal(registry.allowsNavigation(sibling.origin+'/index.html'),true)
+    assert.equal(await read((await open(firstId,'draft')).child),null)
+    assert.equal(await read((await open(firstId,'published')).child),null)
+    assert.equal(await read((await open(secondId,'draft')).child),'1')
+    assert.equal(await host('localStorage.getItem("keep")'),'host')
+  }
   assert.equal(leakedRequests,0)
   session.defaultSession.flushStorageData()
   await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()))
