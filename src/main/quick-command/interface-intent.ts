@@ -1,3 +1,4 @@
+import { taskFacets } from './interface-facets'
 import { optionPhrase } from './interface-choice'
 import { nativeCandidate } from './interface-native'
 import { protectedInterfaceRead, qualifiedInterface, interfaceLabels, sameLabel, viewDirective } from './interface-speech'
@@ -14,7 +15,7 @@ const other = /微信|飞书|钉钉|企业微|邮件|网页|网站|网址|浏览
 const bothSides=/左右(?:两|俩)?[边侧]|两[边侧](?:的)?(?:栏|面板|窗口|侧栏|侧边栏)/u
 const anatomy = /[左右](?:边|侧|手边|面)(?:当前|现在|正|开着|打开的|显示|停在|哪[一几]|有没)|[左右](?:边|侧|手边)?(?:的)?(?:那|这)(?:个|一)?(?:栏|屏|块|个面板|面板)|左右两?[边侧]|两[边侧](?:的)?(?:栏|面板|窗口|侧栏|侧边栏)|侧[边栏屏面]|边栏|边面板|[左右底](?:边|侧|部|下|面|手边?)?(?:的)?(?:一?栏|屏|窗|面板|那块|这块|抽屉)|底下(?:那|这)?(?:一?栏|面板)|页签|标签页|选项卡|界面|主题[色是]|[深浅暗亮]色(?:主题)?|明暗模式|显示模式|[深浅]色模式|底(?:部|下)(?:的)?(?:那|这)?(?:一?个|一)?(?:块儿?|面板|窗口|栏|抽屉)|会话.{0,9}(?:怎么排|排序|按|分组|排列|显示)|工作区.{0,4}分组/u
 const lists = /(?:按|依照)(?:最近|时间|工作区|目录)|任务(?:列表|状态|中心|类型)|(?:哪些|多少|几条|哪几|几项|几个|当前|所有|这批|查查|查一下|看看|显示|筛|只看).{0,12}任务|(?:定时|计划|组件|全局|暂停|完成|开启|筛选)的?任务|插件|技能(?:页|栏|列表|分类|中心|里)|MCP|知识库|筛选|搜索框|搜索[词磁]|关键词|搜索结果|分类|最近项目|(?:页面|应用|列表|结果|条目).{0,30}(?:什么|哪个|哪些|几|多少|叫啥)|(?:哪|什么|啥).{0,5}(?:页|界面|应用|列表|分类|模式)|当前页[面签]|在哪一?页|当前(?:的)?(?:结果|选中|选择|应用)/iu
-const related = /(?:结果|条目|清掉|拿掉|抹掉|搜|查找|筛|过滤|只看|只显示|只留|仅显示|只要|切到|清除|清空|取消筛选|去掉).{0,44}|剩(?:下|余)?(?:了|有)?几[个项条]|(?:列出|念|读|报).{0,12}(?:名称|名字|结果)|(?:已经?|没|未|正在)(?:开[着启]|启用|停用|暂停|运行|完成)|(?:当前|现在|这会儿?|刚才).{0,8}(?:左[边侧]|右[边侧]|底下|底部|下面|有多少[条项]|选的|在哪|看的是)/u
+const related = /(?:关着|开着|各自|叫什么|叫什么名字|叫啥|只看|结果|条目|清掉|拿掉|抹掉|搜|查找|筛|过滤|只看|只显示|只留|仅显示|只要|切到|清除|清空|取消筛选|去掉).{0,44}|剩(?:下|余)?(?:了|有)?几[个项条]|(?:列出|念|读|报).{0,12}(?:名称|名字|结果)|(?:已经?|没|未|正在)(?:开[着启]|启用|停用|暂停|运行|完成)|(?:当前|现在|这会儿?|刚才).{0,8}(?:左[边侧]|右[边侧]|底下|底部|下面|有多少[条项]|选的|在哪|看的是)/u
 const doc = /标题|正文|单元格|公式|图表|备注|第[一二两三四五六七八九十0-9]+[行列页]|封面|排版成|这页的字|幻灯片|文稿里|文档里|(?:笔记|演示|表格).{0,8}(?:加|换|改|删|写|建|做|查|画|插|筛选)/u
 const read = /想问|还是|[?？]|几[个条项种页]|多[少大]|哪些|哪[个一几种里儿页边]|什么|啥|怎么|是不是|是否|没有|吗|呢|没[呀啊]?$|看(?:一下|下|看)|查(?:一下|下|查)|核对|读[一给下]|告诉|说说|数数|数一下|念|列出|能看到|汇报|检查|瞧|瞅|想知道|问一下|确认一下/u
 const direct = /请|帮我|麻烦|替我|给我|我想|只要|我要|把|将|让我|先|再|开|调|换|切|看|收|合|展|搜|找|查|筛|选|恢复|重置|显示|留|去掉|清|点|列|进|回到|转到|藏|隐藏|关|取消|过滤|报一下/u
@@ -49,8 +50,8 @@ const order = /会话.{0,9}(?:顺序|排|分|按|最近|时间|工作区|目录|
 const tab = /页签|标签|选项卡|右.{0,10}(?:显示|看的|哪|什么|啥|停|文件|知识库|工作)|(?:显示|打开|选中|看|切换).{0,7}右.{0,7}(?:文件|知识库|工作)/u
 const names = /任务名|条目名|项目名|读出|报出|叫|名字|名称|哪些|哪几|各是|念|列出|列一|读一|都有谁|具体是|都有什么|分别是|有什么|是啥|搜出.{0,6}什么/u
 const count = /几[个条项]|总共|剩[下余了]|数量|多少|(?:任务|插件|技能|项目|结果)数|总数|一共|有没|还能看到|还[有剩]|统计|数一/u
-const distribution = /状态|暂停|完成|开[着启]|启用|停用|禁用|没开|关[着闭]|运行|生效中/u
-const group = /分类|类别|哪些类|几类|几种|哪几类|栏目|分成|类型|选项|分了|有哪.{0,8}(?:页签|标签|栏)/u
+const distribution = /状态|暂停|完成|开[着启]|启用|停用|禁用|没开|关[着闭]|运行|生效中|做完|干完|结束|跑完/u
+const group = /分类|类别|哪些类|几类|几种|哪几类|每类|各类|分.{0,2}类|栏目|分成|类型|选项|分了|有哪.{0,8}(?:页签|标签|栏)/u
 const searchField = /搜索|关键词|关键字|搜的|搜了|搜过|搜出来|查找框|查询词|搜一下|搜下|搜搜|搜一搜/u
 const pick = /(?:停在|选的|选择|选中|现在|当前|刚才|正在|还是|筛选|条件|过滤|哪[一几种类]|什么|啥)/u
 function factsFor(text:string,view:InterfaceSnapshot){
@@ -62,9 +63,10 @@ function factsFor(text:string,view:InterfaceSnapshot){
   if(left.test(text)&&(!result.has('order')||/展开|收|折叠|开着|隐藏/u.test(text)))result.add('left')
   if(right.test(text)&&(!result.has('tab')||/展开|收|折叠|开着|隐藏/u.test(text)))result.add('right')
   if(bottom.test(text))result.add('bottom')
-  if(result.size)return [...result]
+  if(/(?:当前|现在|这个)(?:的)?(?:页面|界面|应用)/u.test(text))result.add('page')
+  if(result.size&&!result.has('page'))return [...result]
   if((whichPage.test(text)&&!/名字|名称|叫啥|叫什/u.test(text))||/所在位置/u.test(text))result.add('page')
-  if(group.test(text)&&(/哪些|几[种类个]|多少类|哪几|各|分别|都[有分]|可以选|能选/u.test(text)))result.add('choices')
+  if(group.test(text)&&(/哪些|几[种类个]|多少类|哪几|各|分别|都[有分]|每类|各类|可以选|能选/u.test(text)))result.add('choices')
   if(/搜索框|搜索[词磁]|关键词|搜的|搜了/u.test(text)&&!count.test(text)&&!names.test(text))result.add('search')
   const list=view.facts.count || view.facts.filters
   if(list && !result.has('choices')){
@@ -110,7 +112,7 @@ function clearScope(body:string){
 function countedQuery(text:string) {
   // Treat an explicitly dictated number of characters as a checksum.
   // Match the UI prefix phonetically but extract the literal verbatim.
-  const match=/(?:搜索[框栏]?|搜搜|搜一搜|搜一下|查找|搜)(.{1,46}?)这(?:([一二三四五六七八九两1-9])个?|([俩]))字(?:就行了?|就好|即可|吧|啊)?[。!！]*$/u.exec(text)
+  const match=/(?:搜索[框栏]?|搜搜|搜一搜|搜一下|查找|搜)(.{1,46}?)这?(?:([一二三四五六七八九两1-9])个?|([俩]))字(?:就行了?|就好|即可|吧|啊)?[。!！]*$/u.exec(text)
   if(!match)return
   const count=match[2]?(Number(match[2])||'〇一二三四五六七八九'.indexOf(match[2].replace('两','二'))):2
   const value=match[1]!.replace(/[，,]?(?:(?:再|就)?把)?(?:搜索[框栏]|关键[词字])(?:里|中|内)?(?:填上|输入|填入|写上|写入|放上|留|放|填)$/u,'')
@@ -124,7 +126,9 @@ function countedQuery(text:string) {
   }
 }
 function extractQuery(text:string){
-  if(/这(?:[一二三四五六七八九两1-9]个?|俩)字/u.test(text))return countedQuery(text)
+  // Discard a discourse particle only after an explicit literal delimiter.
+  text=text.replace(/(这个词|这组词|[一二三四五六七八九两1-9俩]个?字|[”’」》"'])[，,]?(?:哈|啊|呀|呗|吧|哦)[。!！]*$/u,'$1')
+  if(/(?:这?[一二三四五六七八九两1-9]个?|俩)字(?:就行了?|就好|即可|吧|啊)?[。!！]*$/u.test(text))return countedQuery(text)
   const m=/(?:搜索框(?:中|里)?(?:输入|填入|写入)|搜索词(?:为|是|叫)?|搜(?:索|一搜|搜)?|查找|查一下|查查|输入|填入)(?:一下|一下子|下|关键词(?:为|是)?|关键字(?:为|是)?|包含|名字里有|带有)?[，,:：]*[「“《"']?(.{1,80}?)["'》”」]?(?:这[一二三四五两12345]个字|这个词|相关的|相关|吧|一下|就行|谢谢)?[。!，,.]*$/u.exec(text)
   if(!m)return
   let value=m[1]!.replace(/^(?:索框(?:中|里)?(?:输入|填入|写入)|关键词(?:为|是)?|关键字(?:为|是)?|一下|下|搜|查|有没有|包含|名叫|带有|叫做?)[，,:：]*/u,'')
@@ -186,10 +190,11 @@ function localPlan(text:string,view:InterfaceSnapshot):InterfacePlan {
   const surface=current??view.surface
   if(surface==='scheduled'){
     if(changing&&!clearing){
-      if(/(?:(?:没[有]?|未|不|非|排除|除去)(?:在|处于|已|正在|再)?(?:暂停|开启|运行|完成|结束|做完|跑完|组件|全局|生效)|以外|除外|或者|除了|之外)/u.test(controls))
+      const {states,types}=taskFacets(controls)
+      if(states.length>1||types.length>1||/或者/u.test(controls))
         throw Error('当前列表只支持单选，请明确要显示的状态或类型')
-      const status=unique([[/启用|开启|进行中|运行中|打开的|生效|在跑/u,'enabled'],[/暂停|已停|停着/u,'paused'],[/完成|结束|做完|跑完/u,'completed']],controls)
-      const type=unique([[/组件/u,'component'],[/全局/u,'global']],controls)
+      const [status]=states
+      const [type]=types
       if(status)steps.push({field:'status',value:status})
       if(type)steps.push({field:'type',value:type})
       if(!status&&!type&&(steps.length||isSearch||!optionPhrase(text,view)))throw Error('请说明要看的任务状态或类型')
@@ -214,8 +219,13 @@ function localPlan(text:string,view:InterfaceSnapshot):InterfacePlan {
     if(!query)throw Error('请说清要查找的关键词')
     steps.push({field:'search',value:query})
   }
+  if(destination&&steps.length===1&&'go'in steps[0]!&&changing&&/(?:类别|页签|分类|那栏|那一栏|选项卡|类型|状态|筛选|只看|只留|过滤)/u.test(body))
+    throw Error('没确认目标页面里的选项，保持当前页面')
   const summary:InterfaceFact[]=['filters','search','count']
-  if(facts.includes('names'))summary.push('names')
+  if(body!==text&&distribution.test(text.slice(body.length)))summary.push('breakdown')
+  // Page navigation can start at Home, where no list facts exist yet.
+  // Ask the destination to supply the requested names after the switch.
+  if(facts.includes('names')||body!==text&&names.test(text.slice(body.length)))summary.push('names')
   if(steps.some(s=>'field'in s))return {steps,facts:summary}
   if(!steps.length&&changing&&!clearing&&!isSearch&&optionPhrase(text,view))
     return {steps,facts:summary,needsOption:true}

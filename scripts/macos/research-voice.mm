@@ -89,16 +89,27 @@ static bool CommandCaution(NSString *words) {
   // Leave the rest of the utterance intact for the independent vetoes.
   if ([words hasPrefix:@"你帮我"] || [words hasPrefix:@"您帮我"] ||
       [words hasPrefix:@"你替我"] || [words hasPrefix:@"您替我"]) words = [words substringFromIndex:1];
+  // A fully named reset can preserve other facets. An omitted target
+  // or generic "别动" is still a stop. The app also verifies the fields
+  // are distinct and that the page still owns both controls.
+  if (words.length <= 72 && [words rangeOfString:
+      @"^(?:哎|唉|嗯|那|请|帮我|给我|替我|把|将|先|再|现在|当前|的|[，,])*(?:搜索(?:栏|框|词)?(?:里的?)?|关键[字词]|(?:任务)?(?:类型|状态)(?:的选择)?)(?:给我|帮我)?(?:清[空除掉理了]|重置|去掉|抹掉|拿掉)[呗吧哈呀]?[，,]?(?:其[他它余](?:条件|筛选|选项)|状态|类型|分类|排序)(?:就|都|也)?(?:别|不要|不用)(?:动|改|换|切换)(?:哈|啊|呀)?[。!！]*$"
+      options:NSRegularExpressionSearch].location != NSNotFound) return false;
   // Page-state questions are answered by the client. This gate admits
   // audio only; both transcripts must still pass the controller's vetoes.
   NSString *uiQuestion = [words stringByReplacingOccurrencesOfString:
       @"(?:请|也|就|先)?(?:别|不用|不要)(?:给我)?(?:改动?|动|修改|变动|更改|换|切换?|跳转)(?:(?:当前|现在|刚才|原来|已有|现有|我)的?)?(?:页(?:面|签)?|界面|见面|设置|筛选(?:条件)?|状态|排序|分类|列表|选项|主题|内容|位置|标签页|什么|啥)(?:哈|啊|哦|了|呀|吧)?"
       withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0, words.length)];
+  // The on-device prefix may end halfway through a read-only qualifier.
+  // A complete final still has to be admitted by the controller.
+  if ([uiQuestion rangeOfString:@"(?:名称|名字|数量|多少|哪些|几[项条个]).{0,14}(?<!先)别动$"
+        options:NSRegularExpressionSearch].location != NSNotFound)
+    uiQuestion = [uiQuestion substringToIndex:uiQuestion.length-2];
   // Distinguish an observed state from an imperative to open a panel.
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"打开的(?=是|哪|什么|啥)" withString:@"显示的"
       options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
   if (words.length <= 96 &&
-      [uiQuestion rangeOfString:@"侧边栏|左右两?[边侧]|[左右](?:边|侧|手边|面)(?:那块|那栏|面板|当前|现在|正|开着|显示|停在)|[左右底](?:边|侧|部|下|手边?)(?:的)?(?:栏|屏|面板|窗口|那块)|页签|标签页|会话列表|页面|界面|应用|任务|插件|技能|知识库|结果|分类|条目|筛选|状态|类型|主题|深色|浅色|当前页|几类|列表|按.{0,6}(?:排|分组)"
+      [uiQuestion rangeOfString:@"侧边栏|左右两?[边侧]|[左右](?:边|侧|手边|面)(?:那块|那栏|面板|当前|现在|正|开着|显示|停在)|[左右底](?:边|侧|部|下|手边?)(?:的)?(?:栏|屏|面板|窗口|那块)|页签|标签页|会话列表|页面|界面|应用|任务|插件|技能|知识库|结果|分类|条目|筛选|状态|类型|主题|会话|工作区|深色|浅色|当前页|几类|列表|按.{0,6}(?:排|分组)"
                   options:NSRegularExpressionSearch].location != NSNotFound &&
       [uiQuestion rangeOfString:@"什么|哪[个一几里儿种类页些]|啥|多少|几[条项个类种]|是否|是不是|有没有|怎么排|怎么分|还[有剩]|开着|还是|展开了没|收起来了没|名字|名称|读[给一出下]|念[给一出下]|报一下|列出|(?:帮我|请|替我|给我)(?:看看|看下|检查|核对)|[吗呢][呀啊]?[?？]$"
                   options:NSRegularExpressionSearch].location != NSNotFound &&

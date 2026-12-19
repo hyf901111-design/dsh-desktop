@@ -5,7 +5,7 @@ import type { KnowledgeViewResult } from '../knowledge/view-bridge'
 import { safeInterfaceQuery, type InterfaceSnapshot } from '../../shared/command-interface'
 import type { WorkLease,WorkPort } from './workspace'
 import { sameBinding,type WorkBinding } from './workspace-intent'
-import { protectedInterfaceRead, onlyFormats, sameLabel, undoFileFilter, viewDirective } from './interface-speech'
+import { clearOnly, protectedInterfaceRead, onlyFormats, sameLabel, undoFileFilter, viewDirective } from './interface-speech'
 
 export type ViewPort=Pick<WorkPort,'current'|'acquire'>
 export type InterfaceCommand={text:string;local?:string;readOnly?:boolean;binding?:WorkBinding}
@@ -40,7 +40,9 @@ function filterPlan(raw:string,base:KnowledgeFilter){
   const text=words(raw)
   const protect=!!protectedInterfaceRead(text)
   if(undoFileFilter(text))return 'undo'
-  const body=viewDirective(onlyFormats(text)??text)
+  const scoped=clearOnly(text)
+  if(scoped&&scoped!=='清空搜索词')throw Error('请说明要清除的文件筛选条件')
+  const body=viewDirective(scoped??onlyFormats(text)??text)
   const read=protect||question.test(body)||/(?:看看|看一下|看下|检查).{0,10}(?:有|是|现在|当前)/u.test(body)
   if(read)return
   if(/(?:恢复|还原|退回)(?:到)?(?:刚才|上一步|上一组|上次)(?:的)?(?:文件)?筛选/u.test(body))return 'undo'

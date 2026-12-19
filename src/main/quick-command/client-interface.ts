@@ -1,4 +1,5 @@
-import { interfaceFacts, interfaceFields, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
+import { taskGroups, groupLabels } from './interface-facets'
+import { interfaceFacts, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { corroborateQuery, interfaceLabels, protectedInterfaceRead } from './interface-speech'
 import { interfacePlan, interfaceVeto, type InterfaceNavigation, type InterfaceStep } from './interface-intent'
 
@@ -38,13 +39,7 @@ function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[]
   if(!view.groups||!requested.some(f=>f==='names'||f==='count'||f==='breakdown'))return
   const groups=view.groups
   const keys:string[]=[]
-  const labels:Record<string,string>={...interfaceFields.status,...interfaceFields.type,on:'已启用',off:'未启用'}
-  if(view.surface==='scheduled'){
-    const states=['enabled','paused','completed'].filter((_,i)=>[/运行(?:中|的|着|和)|正在运行|在跑|开着|已?开启|启用/u,/暂停|停着/u,/完成|做完|结束|跑完/u][i]!.test(text))
-    const types=['component','global'].filter((_,i)=>[/组件/u,/全局/u][i]!.test(text))
-    if(states.length&&types.length)for(const state of states)for(const type of types)keys.push(state+'.'+type)
-    else keys.push(...states,...types)
-  }
+  if(view.surface==='scheduled')keys.push(...taskGroups(text))
   if(view.surface==='integrations'){
     const withoutDisabled=text.replace(/(?:未|还?没(?:有)?|不)(?:启用|开)|禁用|停用|关着/gu,'')
     if(/启用|开着/u.test(withoutDisabled))keys.push('on')
@@ -54,7 +49,7 @@ function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[]
   const prefix=/总数|一共|总共|合计|总量/u.test(text)&&view.facts.count?view.facts.count+'。':''
   return prefix+keys.map(key=>{
     const {count,names}=groups[key]!
-    const heading=key.split('.').map(k=>labels[k]).join('')+' '+count+' 项'
+    const heading=key.split('.').map(k=>groupLabels[k]).join('')+' '+count+' 项'
     const suffix=names.length<count?'，前 '+names.length+' 项为':'，分别为'
     return heading+(requested.includes('names')&&names.length?suffix+names.join('、'):'')
   }).join('。')

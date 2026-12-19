@@ -206,6 +206,8 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     expect(await run('还原上一步筛选')).toContain('48 个文件')
     expect(await run('搜索清单')).toContain('0 个文件')
     expect(await run('清除文件搜索词，其他条件保留，然后报一下数量')).toMatch(/PDF、PPT.*大小降序.*48 个文件/)
+    expect(await run('搜一下远航')).toContain('有搜索词')
+    expect(await run('把搜索框清掉，其他条件别动')).toMatch(/PDF、PPT.*大小降序.*48 个文件/)
     client.bind({sessionId:'another-library',mode:'knowledge',active:true})
     await expect(run('改为只看Excel文件')).rejects.toThrow(/会话/)
     expect(await state()).toMatchObject({hovered:true,focus:'draft',text:'保留原稿',violations:[]})
@@ -307,4 +309,32 @@ it('releases the command queue after cancellation even when an interpreter stall
   await expect(pending).rejects.toThrow('用户接管')
   expect(probe).toHaveBeenCalledOnce()
   expect(navigate).not.toHaveBeenCalled()
+})
+it('keeps independent status and type pairs, guarded clears and follow-up facts scoped to the correct list',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    const both=await run('哪些已经做完了，哪些还在运行呀？把任务数和名字读出来，先别动页面')
+    expect(both).toMatch(/已开启 2 项.*已完成 1 项.*展厅清点/)
+    const pairs=await run('已暂停的组件任务和已经完成的全局任务各自叫什么名字？')
+    expect(pairs).toMatch(/已暂停组件任务 2 项.*已完成全局任务 1 项/)
+    expect(pairs).not.toMatch(/已暂停全局|已完成组件|供应商/)
+    expect(await run('只看暂停的全局任务')).toMatch(/已暂停、全局任务.*1 条任务/)
+    const before=await get({})
+    for(const text of ['清掉任务状态，状态别修改','类型别变，清掉任务类型','把类型清掉，状态保持现在这样，别变，等等，算了','只筛出未完成的任务']){
+      await expect(run(text)).rejects.toThrow()
+      expect((await get({})).facts).toEqual(before.facts)
+    }
+    expect(await run('任务类型清掉，状态就保持现在这样别变')).toMatch(/已暂停、全部类型.*3 条任务/)
+    expect(await run('全都重置筛选条件，然后说一下暂停和完成的各有几条')).toMatch(/6 条任务.*已暂停 3 条.*已完成 1 条/)
+    expect(await state()).toMatchObject({text:'保留原稿',hovered:true,focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
+it('binds the requested result fields to the destination after multi-part navigation',async()=>{
+  const {page,navigate,run}=await fixture('conversation')
+  try{
+    expect(await run('转到定时任务页面，把完成的任务筛出来，就想看看它们的名字')).toMatch(/定时任务.*1 条任务.*展厅清点/)
+    expect(navigate).toHaveBeenCalledTimes(1)
+    expect(await run('转到插件中心，切到技能分类，念一下名字','转到插件中心，切到机能分类，念一下名字')).toMatch(/技能.*4 项.*图文排版/)
+  }finally{await page.close()}
 })

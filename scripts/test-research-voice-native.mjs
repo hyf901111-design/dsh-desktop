@@ -578,7 +578,9 @@ test('admits client state questions without treating a new action or cancellatio
     '目前是浅色还是深色主题？','如果是深色主题，要不要改成浅色？',
     '筛选条件是啥类型？别动当前的筛选','帮我看看条目名称，别动设置，等等',
     '右边打开的是哪一个？底部还开着吗？','右边打开设置？底部展开一下？',
-    '别动原来的筛选条件，帮我看看状态和类型','先别动任务列表，帮我看看，还得打开它']) {
+    '别动原来的筛选条件，帮我看看状态和类型','先别动任务列表，帮我看看，还得打开它',
+    '把搜索框清空，其他条件别动','搜索框清空，先别动',
+    '列表中哪些任务已经做完，报名字，别动页面','列表中有哪些任务，别动，算了']) {
     for (let i=0;i<5;i++) {
       native.__testCommandAudio(48000,frame)
       native.__testTick(id,time+=.1,0,true,.2)
@@ -589,7 +591,7 @@ test('admits client state questions without treating a new action or cancellatio
     await flush()
   }
   assert.deepEqual(events.map(e=>e.type).filter(t=>['command-end','command-reset'].includes(t)),
-    Array(13).fill(['command-end','command-reset']).flat())
+    Array(15).fill(['command-end','command-reset']).flat())
   native.cancel(id)
 })
 
