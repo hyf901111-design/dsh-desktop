@@ -524,7 +524,9 @@ test('keeps audio for polite requests but vetoes a revised question or negation'
     '请帮我查查这几行相差多少钱 ？','帮我查查，是不是不要操作了？',
     '新建一份演示介绍为什么会下雨','为什么新建一份演示','给第三页写一句备注讲怎么做','先别写备注解释为什么',
     '能帮我看一眼第三行用的什么格式？','我说帮我看一眼第三行用的什么格式？',
-    '帮我给演示内容讲清楚怎么申请','不要给演示描述怎么前往机场']) {
+    '帮我给演示内容讲清楚怎么申请','不要给演示描述怎么前往机场',
+    '请把这页的小标题改成，到底是谁在敲门？','这页的小标题改成红色吗？',
+    '把封面的标题写成，今天去哪儿？','先别把标题写成，今天去哪儿？']) {
     for (let i=0;i<5;i++) {
       native.__testCommandAudio(48000,frame)
       native.__testTick(id,time+=.1,0,true,.2)
@@ -535,7 +537,7 @@ test('keeps audio for polite requests but vetoes a revised question or negation'
     await flush()
   }
   assert.deepEqual(events.map(e=>e.type).filter(t=>['command-end','command-reset'].includes(t)),
-    Array(8).fill(['command-end','command-reset']).flat())
+    Array(10).fill(['command-end','command-reset']).flat())
   native.cancel(id)
 })
 

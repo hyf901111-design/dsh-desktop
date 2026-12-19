@@ -47,6 +47,11 @@ static bool CommandCaution(NSString *words) {
                     options:NSRegularExpressionSearch].location == NSNotFound) return true;
   }
   if ([words rangeOfString:@"[?？]" options:NSRegularExpressionSearch].location == NSNotFound) return false;
+  // Interrogative copy after an explicit document target and replacement
+  // verb belongs to the document. An undecided edit ("...改成红色吗")
+  // still stops here, as do questions asked before the replacement.
+  if ([words rangeOfString:@"^(?:(?:请你?|麻烦你?|帮我|替我|给我|把|将|再|接着|然后)[，,]*)*(?:第[一二两三四五六七八九十0-9]+页|这一?页|封面|标题|正文|备注|副标题|单元格|小标题)[^?？]{0,24}(?:换成|改成|改为|写成|写上|替换为)[，,：:]*[^?？]*(?:谁|哪[个里儿边些天]|何时|什么|几[点个天年]|多少|为什么|怎么|如何)[^?？吗呢]*[?？]$"
+                   options:NSRegularExpressionSearch].location != NSNotFound) return false;
   // A direct request for information can end with a question mark. Keep
   // all preceding withdrawal checks and both independent local readings.
   if ([words rangeOfString:@"^(?:请你?|麻烦你?|帮我|替我|我想知道).{0,20}(?:页|幻灯片|行|列|单元格|正文|标题|栏).{0,30}(?:是|叫|有|用|差|占)(?:什么|几|哪个|哪些|多少)[^?？]*[?？]$"
