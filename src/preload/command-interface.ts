@@ -1,0 +1,237 @@
+import { interfaceFields, safeInterfaceQuery, type InterfaceChange, type InterfaceField, type InterfaceRequest,
+  type InterfaceSnapshot } from '../shared/command-interface'
+import { pointAtCommand } from './command-pointer'
+import { workspaceColorScheme, type WorkspaceSurfaceHost } from './workspace-surface-host'
+
+const pages:Record<string,string> = {
+  home:'工作首页', work:'工作', research:'研究看板', notes:'笔记', note:'笔记', presentation:'演示',
+  spreadsheet:'表格', browser:'浏览器', knowledge:'知识库', scheduled:'定时任务', integrations:'插件中心',
+  messaging:'聊天', 'image-factory':'图像', 'app-factory':'创建应用', 'manage-apps':'管理我的应用', 'shared-session':'共享会话'
+}
+const visible=(node:HTMLElement)=>!node.closest('[hidden],[inert],[aria-hidden=true]') &&
+  node.checkVisibility({opacityProperty:true,visibilityProperty:true}) && node.getClientRects().length>0
+function one(root:ParentNode|null,selector:string){
+  const nodes=root?[...root.querySelectorAll<HTMLElement>(selector)].filter(visible):[]
+  return nodes.length===1?nodes[0]:undefined
+}
+function label(node:Element|null|undefined){
+  return node?.textContent?.replace(/[\p{C}\s]+/gu,' ').trim().slice(0,52)??''
+}
+function option(field:InterfaceField,value?:string){
+  const items:Record<string,string>=interfaceFields[field]
+  return value && Object.hasOwn(items,value) ? items[value] : undefined
+}
+function expand(value?:string|null){
+  return value==='true'?'展开':value==='false'?'收起':undefined
+}
+
+type Handle = { node:HTMLElement; value:string; options:string[]; buttons?:HTMLElement[]; kind:'select'|'button'|'input' }
+type State = Omit<InterfaceSnapshot,'token'> & {
+  root?:HTMLElement; handles:Partial<Record<InterfaceChange['field'],Handle>>
+}
+
+// Only read label slots rendered by Odyssey, never message bodies, text in
+// editors, remote webviews, descriptions, prompts, paths or form values.
+function list(facts:State['facts'],nodes:Element[],selector:string,unit='项'){
+  facts.count='当前列表共 '+nodes.length+' '+unit
+  const names=nodes.slice(0,6).map(n=>label(selector?n.querySelector(selector):n)).filter(Boolean)
+  if(names.length)facts.names=(nodes.length>6?'前 6 项为':'名称为')+names.join('、')
+}
+function group(state:State,key:string,rows:Element[],selector:string){
+  const groups=state.groups??={}
+  groups[key]={count:rows.length,names:rows.slice(0,6).map(row=>label(row.querySelector(selector))).filter(Boolean)}
+}
+function observe(doc:Document,host:InterfaceHost):State{
+  const route=host.current()?.route
+  const body=doc.body.dataset
+  const data:State={surface:'',facts:{},fields:{},handles:{}}
+  const {facts,fields,handles}=data
+  const search=one(doc,'dialog.srb-session-search[open]')
+  const explore=one(doc,'dialog[data-explore-menu][open]')
+  if(doc.querySelector('.VOzbGW_overlay'))return {...data,surface:'settings',facts:{page:'设置'}}
+  if(doc.querySelector('dialog[open]:not(.srb-session-search,[data-explore-menu])'))
+    return {...data,surface:'dialog',facts:{page:'当前有对话框，请先手动处理'}}
+  if(search){
+    const rows=[...search.querySelectorAll('button[data-session-result]')]
+    facts.page='会话搜索'
+    facts.count='搜索结果共 '+rows.length+' 项'
+    return {...data,surface:'session-search',root:search}
+  }
+  if(explore){
+    const tabs=[...explore.querySelectorAll<HTMLElement>('.odyssey-explore-tabs button')].filter(visible)
+    const current=tabs.find(node=>node.getAttribute('aria-selected')==='true')
+    facts.page='探索'+(current?' · '+label(current):'')
+    if(tabs.length)facts.choices='探索分类有'+tabs.map(label).join('、')
+    return {...data,surface:'explore',root:explore}
+  }
+  const surface=body.workspaceSurface
+  const header=one(doc,'[data-srb-session-header]')
+  const page=header?.querySelector<HTMLElement>('[data-conversation-view-id][aria-selected=true]')?.dataset.conversationViewId ??
+    header?.closest<HTMLElement>('[data-odyssey-page]')?.dataset.odysseyPage
+  data.surface=surface==='app-welcome'?body.workspaceWelcomeApp??surface:
+    surface==='app-factory'&&route==='manage-apps'?route:surface??page??
+    (one(doc,'[data-sidebar-home][aria-pressed=true]')?'home':'work')
+  facts.page=(Object.hasOwn(pages,data.surface)?pages[data.surface]:'工作区')+(surface==='app-welcome'?'首页':'')
+  facts.theme=workspaceColorScheme(doc)==='dark'?'深色主题':'浅色主题'
+  const rail=one(doc,'[data-dsh-sidebar-root]')
+  const left=expand(rail?.dataset.dshSidebarWide)
+  if(left)facts.left='左侧栏已'+left
+  const order=one(rail??null,'[data-sidebar-session-view]')?.getAttribute('aria-pressed')
+  if(order==='true'||order==='false')facts.order=order==='true'?'会话按最近使用显示':'会话按工作区分组'
+  for(const [key,name] of [['right','右侧屏'],['bottom','底部面板']] as const){
+    const state=expand(one(doc,'[data-odyssey-panel-entry="'+key+'"]')?.getAttribute('aria-expanded'))
+    if(state)facts[key]=name+'已'+state
+  }
+  const panel=one(doc,'.t8lSSG_panel:not(.t8lSSG_panelHidden)')
+  if(panel && !facts.right?.includes('收起')){
+    const tabs=[...panel.querySelectorAll<HTMLElement>('[data-odyssey-resident-conversation-tab],[data-odyssey-resident-files-tab],[data-odyssey-panel-tab-id]')].filter(visible)
+    const title=(tab:HTMLElement)=>tab.hasAttribute('data-odyssey-resident-files-tab')?'文件':
+      tab.hasAttribute('data-odyssey-resident-conversation-tab')?'工作':tab.dataset.odysseyPanelTabId==='sherlock-knowledge-library'?'知识库':'其他页签'
+    const selected=tabs.filter(t=>t.getAttribute('aria-selected')==='true')
+    if(selected.length===1)facts.tab='右侧当前页签为'+title(selected[0]!)
+    if(tabs.length)facts.tabs='右侧已打开'+tabs.map(title).join('、')
+  }
+  if(surface==='app-welcome'){
+    const projects=one(doc,'#ew-app-welcome-recent')
+    if(projects){
+      facts.page+=' · 最近项目'
+      facts.count='当前有 '+projects.querySelectorAll('button[data-workspace-app-project]').length+' 个最近项目'
+    }
+  }
+  const root=surface==='scheduled'?one(doc,'.st-root[data-workspace-surface=scheduled]'):
+    surface==='integrations'?one(doc,'.ig-root[data-workspace-surface=integrations]'):
+    surface==='knowledge'?one(doc,'[data-workspace-surface=knowledge]'):undefined
+  if(!root || host.currentElement()!==root || root.querySelector('[aria-modal=true],.st-detail,.ig-connection-form,[role=menu]:not([hidden])'))return data
+  data.root=root
+  function buttons(field:InterfaceField,selector:string,property:string){
+    const nodes=[...root!.querySelectorAll<HTMLElement>(selector)].filter(visible)
+    const current=nodes.filter(node=>node.getAttribute('aria-selected')==='true'||node.getAttribute('aria-current')==='page')
+    const values=nodes.map(node=>node.dataset[property]??'')
+    if(current.length!==1||!values.every(v=>option(field,v))||new Set(values).size!==nodes.length)return
+    const node=current[0]!
+    fields[field]=values
+    handles[field]={node:root!,value:node.dataset[property]!,kind:'button',buttons:nodes,options:values}
+    return nodes
+  }
+  function searchField(selector:string){
+    const node=one(root!,selector) as HTMLInputElement|undefined
+    if(!node||node.disabled||node.readOnly||!['text','search'].includes(node.type))return
+    fields.search=[]
+    handles.search={node,kind:'input',value:node.value,options:[]}
+    facts.search=node.value?'已输入搜索词':'搜索框为空'
+  }
+  if(surface==='scheduled' && one(root,'.st-list')){
+    const states=buttons('status','.st-center button[role=tab][data-filter]','filter')
+    const type=one(root,'.st-type-filter select') as HTMLSelectElement|undefined
+    const types=type?[...type.options].filter(o=>!o.disabled).map(o=>o.value):[]
+    if(type&&!type.disabled&&types.includes(type.value)&&types.every(v=>option('type',v))){
+      handles.type={node:type,kind:'select',value:type.value,options:types}
+      fields.type=types
+    }
+    if(states&&handles.type)facts.choices='状态可选'+states.map(label).join('、')+'，类型可选'+types.map(v=>option('type',v)).join('、')
+    searchField('.st-search input')
+    const rows=[...root.querySelectorAll<HTMLElement>('.st-list .st-row[data-state]')]
+    if(!label(root.querySelector('.st-error'))&&(rows.length||root.querySelector('.st-list .st-empty'))){
+      const title='.st-task-title strong'
+      list(facts,rows,title,'条任务')
+      for(const status of ['enabled','paused','completed']){
+        const filtered=rows.filter(row=>row.dataset.state===status)
+        group(data,status,filtered,title)
+        for(const value of ['global','component'])group(data,status+'.'+value,filtered.filter(row=>row.dataset.taskType===value),title)
+      }
+      for(const value of ['global','component'])group(data,value,rows.filter(row=>row.dataset.taskType===value),title)
+      facts.breakdown=['enabled','paused','completed'].map(s=>option('status',s)+' '+rows.filter(row=>row.dataset.state===s).length+' 条').join('，')
+    }
+  }else if(surface==='integrations'&&one(root,'.ig-list')&&!root.querySelector('.ig-list [role=status]')){
+    const tabs=buttons('category','.ig-tabs button[role=tab][data-tab]','tab')
+    if(tabs)facts.choices=tabs.map(t=>option('category',t.dataset.tab)+' '+label(t.querySelector('small'))+' 项').join('，')
+    searchField('.ig-search input[name=query]')
+    const rows=[...root.querySelectorAll('.ig-list .ig-row')]
+    list(facts,rows,'.ig-row-main strong')
+    const enabled=rows.filter(r=>r.querySelector('.ig-row-meta [data-enabled=true]')).length
+    const off=rows.filter(r=>r.querySelector('.ig-row-meta [data-enabled=false]')).length
+    if(enabled+off===rows.length){
+      facts.breakdown='已启用 '+enabled+' 项，未启用 '+off+' 项'
+      for(const [key,value] of [['on','true'],['off','false']] as const)
+        group(data,key,rows.filter(row=>row.querySelector('.ig-row-meta [data-enabled='+value+']')),'.ig-row-main strong')
+    }
+  }else if(surface==='knowledge'){
+    const choices=buttons('library','button[data-knowledge-section]','knowledgeSection')
+    if(choices)facts.choices='知识库有'+choices.map(label).join('、')
+    searchField('.knowledge-file-list .knowledge-search input[aria-label="搜索文件"]')
+    const items=[...root.querySelectorAll('.knowledge-file-list .knowledge-file-title')]
+    if(items.length)list(facts,items,':scope > span:first-child')
+  }
+  const selected=(Object.keys(handles) as (keyof typeof handles)[]).filter(f=>f!=='search')
+    .map(field=>option(field,handles[field]!.value))
+  if(selected.length)facts.filters='当前选择'+selected.join('、')
+  return data
+}
+
+type InterfaceHost = Pick<WorkspaceSurfaceHost,'current'|'currentElement'>
+function matches(a:State,b:State){
+  if(a.surface!==b.surface||a.root!==b.root||JSON.stringify(a.groups)!==JSON.stringify(b.groups)||JSON.stringify(a.facts)!==JSON.stringify(b.facts)||
+      JSON.stringify(a.fields)!==JSON.stringify(b.fields))return false
+  return (Object.keys(a.handles) as (keyof State['handles'])[]).every(key=>{
+    const x=a.handles[key]!,y=b.handles[key]
+    return x.node===y?.node && x.value===y.value && !x.buttons?.some((node,i)=>node!==y.buttons?.[i])
+  })
+}
+
+// A token is bound to this renderer, the top surface object and its live
+// controls. Invalidate on manual input, remount or any different observation.
+export function commandInterface(doc:Document,host:InterfaceHost) {
+  const win=doc.defaultView!
+  let last:{token:string;state:State;owner:ReturnType<InterfaceHost['current']>}|undefined
+  function invalidate(){last=undefined}
+  async function inspect(request:InterfaceRequest,signal:AbortSignal):Promise<InterfaceSnapshot|undefined>{
+    signal.throwIfAborted()
+    const owner=host.current()
+    let state=observe(doc,host)
+    const expected=last
+    last=undefined
+    const {change,token}=request
+    if((token||change)&&(!expected||token!==expected.token||owner!==expected.owner||!matches(state,expected.state)))return
+    if(change){
+      const {field,value}=change
+      const handle=state.handles[field]
+      if(!handle || (field==='search'?!safeInterfaceQuery(value):!handle.options.includes(value)))return
+      if(handle.value!==value){
+        const {node,kind,buttons,options}=handle
+        const target=buttons?buttons[options.indexOf(value)]:node
+        const valid=()=>!signal.aborted && owner===host.current() && matches(state,observe(doc,host))
+        if(!target || !pointAtCommand(target,kind==='button',valid))return
+        if(kind!=='button'){
+          if(!valid())return
+          // Use the native setter so React also sees the change. Do not
+          // focus, select, synthesize keys, submit forms or use the clipboard.
+          const proto=kind==='input'?win.HTMLInputElement.prototype:win.HTMLSelectElement.prototype
+          const set=Object.getOwnPropertyDescriptor(proto,'value')?.set
+          if(!set)return
+          set.call(node,value)
+          node.dispatchEvent(new win.Event(kind==='input'?'input':'change',{bubbles:true}))
+        }
+        const until=Date.now()+1300
+        for(;;){
+          await new Promise(resolve=>win.setTimeout(resolve,30))
+          signal.throwIfAborted()
+          if(owner!==host.current())return
+          const result=observe(doc,host)
+          if(result.root!==state.root||result.surface!==state.surface)return
+          // A task search must not reset its filter chips (or vice
+          // versa). Fail closed if a view re-render changes the scope.
+          if(state.surface==='scheduled'&&(['status','type','search'] as const).some(f=>f!==field&&state.handles[f]?.value!==result.handles[f]?.value))return
+          if(result.handles[field]?.value===value){
+            state=result
+            break
+          }
+          if(Date.now()>=until)return
+        }
+      }
+    }
+    const next=win.crypto.randomUUID()
+    last={token:next,state,owner}
+    return {token:next,surface:state.surface,fields:state.fields,facts:state.facts,groups:state.groups}
+  }
+  return {inspect,invalidate}
+}

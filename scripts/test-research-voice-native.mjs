@@ -559,6 +559,35 @@ test('keeps audio for polite requests but vetoes a revised question or negation'
   native.cancel(id)
 })
 
+test('admits client state questions without treating a new action or cancellation as an inspection', async()=>{
+  const id='command-cloud-interface'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  const frame=Buffer.from(Float32Array.from({length:4800},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000)).buffer)
+  let time = 0
+  for (const phrase of [
+    '右侧屏现在显示哪个页签？','右侧屏现在显示哪个页签，点击一下？',
+    '左侧的会话列表是怎么排的？','左侧的会话列表是怎么排的，要不要改成最近？',
+    '任务列表一共还有几条？','任务列表有几条，先别操作？',
+    '定时任务各有多少项，别改界面啊','任务有几条，别改界面，算了',
+    '别切页，报一下插件分类的数量有多少？','别切页，给我把插件都卸载了，要不要？',
+    '右边现在开的是哪个叶？','右侧现在显示哪张？先别动',
+    '左右两边是展开还是收着？','你说要不要把左右两边都收起来？',
+    '插件里面哪些是启用的？','如果把插件全删了，还剩几个？']) {
+    for (let i=0;i<5;i++) {
+      native.__testCommandAudio(48000,frame)
+      native.__testTick(id,time+=.1,0,true,.2)
+    }
+    native.__testResult(id,phrase,false,false)
+    native.__testTick(id,time+=1,.95,true,0)
+    native.__testResult(id,phrase,true,false)
+    await flush()
+  }
+  assert.deepEqual(events.map(e=>e.type).filter(t=>['command-end','command-reset'].includes(t)),
+    Array(8).fill(['command-end','command-reset']).flat())
+  native.cancel(id)
+})
+
 test('prevents a withdrawn partial from resurfacing as a different imperative on local fallback', async()=>{
   const id='command-cloud-retracted'
   native.start(id,'zh-CN')

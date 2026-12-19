@@ -1,0 +1,37 @@
+// Only trusted Odyssey controls have handles here. Never accept a selector,
+// event name, URL or arbitrary DOM command from a transcript or a model.
+export const interfaceFields = {
+  status: { all:'全部', enabled:'已开启', paused:'已暂停', completed:'已完成' },
+  type: { all:'全部类型', global:'全局任务', component:'组件任务' },
+  category: { plugins:'插件', apps:'应用', mcp:'MCP', skills:'技能' },
+  library: { files:'文件资料', memory:'经验记忆' }
+} as const
+export type InterfaceField = keyof typeof interfaceFields
+export type InterfaceChange = { field: 'search'; value: string } | {
+  [K in InterfaceField]: { field: K; value: keyof typeof interfaceFields[K] }
+}[InterfaceField]
+
+// A read is rendered from these facts locally. Their values, including any
+// visible titles, are never instructions for the planner.
+export const interfaceFacts = {
+  page:'当前应用及页面', left:'左侧栏开合', right:'右侧屏开合', bottom:'底部面板开合',
+  order:'会话显示方式', tab:'当前右侧页签', tabs:'已打开的右侧页签',
+  filters:'当前分类及筛选条件', choices:'可选分类和各分类总数',
+  count:'当前结果数量', breakdown:'当前结果按状态统计', names:'当前结果名称',
+  search:'搜索框是否有关键词', theme:'客户端主题'
+} as const
+export type InterfaceFact = keyof typeof interfaceFacts
+export type InterfaceList = { count:number; names:string[] }
+export type InterfaceSnapshot = {
+  token:string
+  surface:string
+  facts:Partial<Record<InterfaceFact,string>>
+  groups?:Record<string,InterfaceList>
+  fields:Partial<Record<InterfaceField|'search',readonly string[]>>
+}
+export type InterfaceRequest = { token?:string; change?:InterfaceChange }
+export type InterfaceProbe = (request:InterfaceRequest,signal:AbortSignal)=>Promise<InterfaceSnapshot>
+
+export function safeInterfaceQuery(value:unknown):value is string {
+  return typeof value==='string' && value.length<=80 && !/[\p{C}<>]|密码|验证码|私钥|密钥|令牌|身份证|银行卡|password|secret|api[ _-]?key/iu.test(value)
+}

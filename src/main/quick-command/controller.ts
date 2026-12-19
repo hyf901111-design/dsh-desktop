@@ -12,6 +12,8 @@ import { GameControls, type GameTarget } from './game'
 import { deniedWork, inquiryOnly, namedModes, sameBinding, workAdmission, workCandidate, type WorkRequest, type WorkTransition } from './workspace-intent'
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
+import type { ClientInterface, InterfaceCommand } from './client-interface'
+import { interfaceCandidate, interfaceVeto } from './interface-intent'
 import type { WorkspaceControl } from './workspace'
 
 export class ManualTakeover extends Error {}
@@ -60,9 +62,10 @@ export class CommandController {
   private loudFrames = 0
   private lastSend = ''
   private task?: AbortController
-  private pending: { text: string; preferClient?: boolean; work?: WorkRequest }[] = []
+  private pending: { text: string; preferClient?: boolean; work?: WorkRequest; ui?:InterfaceCommand }[] = []
   private planning = new AbortController()
   private activeWork?: WorkRequest
+  private activeUI=false
   private tableTopic?: { binding:WorkRequest['binding']; subjects:string[]; expires:number }
   private latest = ''
   private draining?: Promise<void>
@@ -73,7 +76,8 @@ export class CommandController {
   constructor(private voice: Pick<ResearchVoiceController, 'startCommand' | 'stop' | 'cancel'>,
     private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer' | 'clientFocused' | 'clearContext'>>, private draw: (state: CommandView) => void,
     bindGame:()=>GameTarget|undefined=()=>undefined, private onStop:()=>void=()=>{},
-    private planNavigation?: PlanNavigation, private workspace?:WorkspaceControl) {
+    private planNavigation?: PlanNavigation, private workspace?:WorkspaceControl,
+    private clientUI?:Pick<ClientInterface,'run'>) {
     this.game=new GameControls(bindGame,message=>this.update({message}))
   }
 
@@ -98,6 +102,9 @@ export class CommandController {
     const topic=this.tableTopic
     if(!topic||mode!=='spreadsheet'||Date.now()>=topic.expires||!sameBinding(topic.binding,this.workspace?.current()))return false
     return matchesTopic(text,topic.subjects)&&!deniedWork(text)&&inquiryOnly({text})
+  }
+  private admitsUI(text:string,mode?:string,allowSimple=false){
+    return !!this.clientUI && interfaceCandidate(text,mode,allowSimple) && !interfaceVeto(text)
   }
   private admitsWork(text:string,mode?:string){
     if(recentMeasure(text))return this.followsTable(text,mode)
@@ -131,7 +138,7 @@ export class CommandController {
     const request = this.capture = {sessionId:this.sessionId, requestId:randomUUID()}
     const result = this.voice.startCommand(request, (event, transcribe) => this.receive(request, event, transcribe),
       text => !this.game.active && !this.game.recognizes(text) && this.intent.canStream(text,this.execution.clientFocused?.(),
-        words=>!!this.workspace && this.admitsWork(words,this.workContext().mode)))
+        words=>this.admitsUI(words,this.workContext().mode)||!!this.workspace && this.admitsWork(words,this.workContext().mode)))
     if (result.ok && this.capture === request) this.update({recognition:result.source === 'cloud' ? 'waiting' : 'local', cloudResults:0, turn:0, cloudTurn:0})
     if (!result.ok && this.capture === request) this.clearSpeech(result.error || '暂时无法开启麦克风')
   }
@@ -214,7 +221,7 @@ export class CommandController {
         // phrase can also match an ordinary desktop or website command.
         let reviewOnly = false
         const review = preferClient && transcribe ? (words:string) => {
-          reviewOnly = (clientSpeechAttempt(words) || canPlanClient(words) ||
+          reviewOnly = (this.admitsUI(words,this.workContext().mode) || clientSpeechAttempt(words) || canPlanClient(words) ||
             !!this.workspace && (this.admitsWork(words,this.workContext().mode)||
               this.workContext().mode==='spreadsheet'&&!deniedWork(words)&&reviewSeriesCue(words))) &&
             !clientCommands(words,true,{list:'projects'})
@@ -244,6 +251,8 @@ export class CommandController {
           if (preferClient && transcribe && !reviewOnly && focusedNavigation(text) &&
               !clientCommands(text,true,{list:'projects'})) reviewOnly = true
           this.recognize(text, preferClient, transcribe, reviewOnly)
+        } else if(preferClient&&this.admitsUI(text,this.workContext().mode)){
+          this.dispatch(text,true,true,undefined,{text,readOnly:true})
         } else if(preferClient&&this.workspace&&(workCandidate(text,this.workContext().mode)||this.workspace.acceptsChoice?.(text))){
           this.unconfirmedEdit(text,this.workContext().mode)
           this.displaySpeech('','文档操作需要登录后的语音确认',1800)
@@ -333,6 +342,19 @@ export class CommandController {
       if(lateRead&&(!spoken||!sameBinding(binding,workspace.current())||!this.admitsWork(spoken,mode)||
          !inquiryOnly({text:spoken})||following)){
         if(revision===this.previewRevision)this.displaySpeech('','未确认只读请求，已跳过',1800)
+        return
+      }
+      // Keep UI queries out of the document and external desktop planners.
+      // Both readings are independently parsed against the same live view.
+      if(this.clientUI&&preferClient&&!lateRead&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
+          (this.admitsUI(local,mode)||spoken&&this.admitsUI(spoken,mode))){
+        if(!spoken||!this.execution.clientFocused?.()||!this.admitsUI(local,mode,true)||!this.admitsUI(spoken,mode,true)){
+          this.failureRevision++
+          if(revision===this.previewRevision)this.displaySpeech('','未确认客户端操作，已跳过',1800)
+          return
+        }
+        if(revision===this.previewRevision)this.displaySpeech(spoken,undefined,240)
+        this.dispatch(spoken,true,true,undefined,{text:spoken,local,readOnly:failureRevision!==this.failureRevision})
         return
       }
       if(workspace&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
@@ -468,7 +490,7 @@ export class CommandController {
     if(this.view.workResults)this.update({workResults:undefined,message:''})
   }
 
-  private dispatch(text: string, spoken: boolean, preferClient = this.execution.clientFocused?.(), work?: WorkRequest) {
+  private dispatch(text: string, spoken: boolean, preferClient = this.execution.clientFocused?.(), work?: WorkRequest,ui?:InterfaceCommand) {
     if (this.disposed || !text) return
     if (this.game.active || this.game.recognizes(text)) {
       // Keep the speaker's level reference across a run of game commands.
@@ -488,15 +510,16 @@ export class CommandController {
     this.latest = text
     // Keep the window context at the end of dictation. An earlier task may
     // move focus before a queued Odyssey command gets its turn.
-    if(!spoken && preferClient && this.workspace) {
+    if(!spoken && preferClient && this.admitsUI(text,this.workContext().mode))ui={text}
+    if(!spoken && preferClient && this.workspace && !ui) {
       const binding=this.workspace.current()
       if(workCandidate(text,binding?.mode)||this.workspace.acceptsChoice?.(text))work={text,binding}
     }
     if(!work)this.workspace?.clearChoice?.()
-    const chained=work&&this.activeWork&&!this.task?.signal.aborted
+    const chained=(work||ui)&&(this.activeWork||this.activeUI)&&!this.task?.signal.aborted
     const message=chained?'已排队 · '+(this.pending.length+1)+' 项 · '+text:text
     this.update({running:true,message,error:false,workResults:chained?this.view.workResults:undefined})
-    this.pending.push({ text, preferClient, work })
+    this.pending.push({ text, preferClient, work, ui })
     if(work && this.activeWork && this.pending.length<=2)this.workspace?.prepare?.(work,this.planning.signal)
     this.forwardSpeech()
     this.startDrain()
@@ -505,10 +528,10 @@ export class CommandController {
   // While the model is working, send speech straight into its next step.
   // Only setup, a target switch or cancellation needs a separate run.
   private forwardSpeech() {
-    if (!this.task || this.task.signal.aborted || this.activeWork) return
+    if (!this.task || this.task.signal.aborted || this.activeWork || this.activeUI) return
     while (this.pending.length) {
-      const { text, preferClient, work } = this.pending[0]!
-      if (work || clientCommands(text, preferClient) || !this.execution.steer?.(text,preferClient)) break
+      const { text, preferClient, work, ui } = this.pending[0]!
+      if (work || ui || preferClient && this.clientUI || clientCommands(text, preferClient) || !this.execution.steer?.(text,preferClient)) break
       this.pending.shift()
     }
   }
@@ -517,19 +540,21 @@ export class CommandController {
     if (this.draining || !this.pending.length) return
     this.draining = Promise.resolve().then(async () => {
       while (this.pending.length) {
-        const { text, preferClient, work } = this.pending.shift()!
+        const { text, preferClient, work, ui } = this.pending.shift()!
         const task = this.task = new AbortController()
         this.activeWork = work
+        this.activeUI=!!ui
         const next = this.pending[0]?.work
         if(work && next)this.workspace?.prepare?.(next,this.planning.signal)
         try {
           const progress = (label:string) => {
             if (!task.signal.aborted && !this.pending.length) this.update({message:label + ' · ' + this.latest})
           }
-          const result = work ? await this.workspace!.run(work,task.signal,progress)
+          const result = ui ? await this.clientUI!.run(ui,task.signal,progress)
+            : work ? await this.workspace!.run(work,task.signal,progress)
             : await this.execution.run(text, task.signal, progress, () => this.forwardSpeech(), preferClient)
           if(!task.signal.aborted){
-            if(work)this.workResult(result)
+            if(work||ui)this.workResult(result)
             else if(!this.pending.length)this.update({running:false,message:result,error:false,workResults:undefined})
           }
         } catch (error) {
@@ -539,6 +564,7 @@ export class CommandController {
             // A separate question can still inspect the bound document.
             // Never apply a queued change or undo after a failed dependency.
             this.pending = this.pending.filter(item=>{
+              if(item.ui){item.ui.readOnly=true;return true}
               if(work && item.work){item.work.readOnly=true;return true}
               return independentNavigation(item)
             })
@@ -546,7 +572,7 @@ export class CommandController {
             this.intent.reset()
             task.abort()
             const message=error instanceof Error ? error.message.slice(0, 300) : '操作中断，请检查目标窗口'
-            if(work){
+            if(work||ui){
               this.workResult(message,true)
               continue
             }
@@ -558,6 +584,7 @@ export class CommandController {
           }
         } finally {
           this.activeWork = undefined
+          this.activeUI=false
           this.task = undefined
         }
       }

@@ -1268,3 +1268,22 @@ it('holds an unfinished preservation clause locally and never resumes a real wit
     f.panel.dispose()
   }
 })
+
+it('refreshes at speech onset if the preconnected stream has too little silence budget, never replays audio',async()=>{
+  const f=commandCapture()
+  f.emit({type:'state',state:'listening'})
+  await vi.waitFor(()=>expect(f.turns).toHaveLength(1))
+  await Promise.resolve()
+  const clock=vi.spyOn(Date,'now').mockReturnValue(Date.now()+3950)
+  try{
+    expect(f.turns[0]!.signal.aborted).toBe(false)
+    startPhrase(f,'打开笔记')
+    expect(f.turns[0]!.signal.aborted).toBe(true)
+    expect(f.turns[0]!.frames).toEqual([])
+    pause(f,'打开笔记')
+    await vi.waitFor(()=>expect(f.turns[1]!.finished).toBe(true))
+    expect(f.turns[1]!.frames.map(v=>v[0])).toEqual([1,3])
+    f.turns[1]!.receive({type:'final',text:'打开笔记'})
+    await vi.waitFor(()=>expect(f.run).toHaveBeenCalledOnce())
+  }finally{clock.mockRestore()}
+})
