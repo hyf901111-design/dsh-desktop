@@ -159,6 +159,12 @@ it('contains the badge, summaries and actions in the same viewport as Applicatio
       w.notifyTwin()
     })
     await ui.uiExpect(card.locator('.im-assistant-face')).toBeVisible()
+    expect(await card.locator('.odyssey-twin-identity').evaluate((el: HTMLElement) => {
+      const name = el.querySelector('strong')!
+      const role = el.querySelector('span')!
+      return name.scrollHeight <= name.clientHeight + 1 && name.clientHeight > 1.9 * parseFloat(getComputedStyle(name).lineHeight) &&
+        name.offsetTop + name.offsetHeight <= role.offsetTop + 1 && el.offsetTop + el.offsetHeight < .85 * el.parentElement!.offsetHeight
+    })).toBe(true)
     for (const [width, height] of [[800,640], [850,600], [600,700], [390,844], [1200,840]] as const) {
       if (width === 600) await page.evaluate(() => { document.documentElement.dataset.odysseyLocale = 'en' })
       await page.setViewportSize({ width, height })

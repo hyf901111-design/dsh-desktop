@@ -42,8 +42,9 @@ export function memorySummary(memory: MemoryPreview | null | undefined, en: bool
 }
 
 export function knowledgeSharing(profile: AthenaProfile, en: boolean) {
-  const groups = (profile.cloudKnowledge || profile.knowledgeFolderId) && profile.shareGroupKnowledge
-  const contacts = profile.cloudKnowledge && profile.shareContactCloudKnowledge
+  const active = profile.groupMentionEnabled !== false
+  const groups = active && (profile.cloudKnowledge || profile.knowledgeFolderId) && profile.shareGroupKnowledge
+  const contacts = active && profile.cloudKnowledge && profile.shareContactCloudKnowledge
   if (groups && contacts) return en ? 'Groups and contacts' : '群成员和联系人'
   if (groups) return en ? 'Group members' : '群成员'
   if (contacts) return en ? 'Contacts' : '联系人'

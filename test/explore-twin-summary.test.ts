@@ -31,6 +31,7 @@ it('reports actual knowledge scope and distinguishes offline, unavailable and sy
   expect(knowledgeSummary(base, [], true, false)).toContain('仅限本人私聊')
   const cloud = { ...base, cloudKnowledge: true, shareContactCloudKnowledge: true }
   expect(knowledgeSummary(cloud, [], true, false)).toContain('群成员和联系人')
+  expect(knowledgeSharing({ ...cloud, groupMentionEnabled: false }, false)).toBe('仅自己')
   expect(knowledgeSummary(cloud, [], false, false)).toContain('暂不可用')
   expect(knowledgeSummary({ ...base, knowledgeFolderId: 'notes' }, [], true, false)).toContain('本机不可用')
   const profile = { ...base, skillIds: ['custom:one', 'custom:two', 'custom:old'],

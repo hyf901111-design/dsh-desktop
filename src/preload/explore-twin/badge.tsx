@@ -164,7 +164,7 @@ export function Badge({ profile, memory, en }: { profile: AthenaProfile; memory?
             <span className="odyssey-twin-brand"><b>EWork</b> Odyssey</span>
             <Avatar name={profile.name} character={profile.character} athena />
             <span className="odyssey-twin-identity">
-              <strong style={{ fontSize: clamp(79 / nameWidth, 9, 16) + 'cqw' }}>{profile.name}</strong>
+              <strong data-wrap={nameWidth > 8.8} style={{ fontSize: (nameWidth > 8.8 ? 8.7 : clamp(79 / nameWidth, 9, 16)) + 'cqw' }}>{profile.name}</strong>
               <span>{role}</span>
             </span>
           </span>
