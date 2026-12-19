@@ -196,6 +196,12 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     const ui=new ClientInterface(probe,navigate,()=>true,model,port)
     const run=(text:string,local=text)=>ui.run({text,local,binding},new AbortController().signal,vi.fn())
     expect(await run('现在这些文件有多少份？')).toContain('共 72 个文件')
+    expect(await run('文件来源选手动上传，再把格式切到PDF，排序改为文件大小降序，读前两份文件名')).toMatch(/手动上传.*大小降序.*12 个文件.*PDF/i)
+    await expect(run('重置来源，格式选Excel','重置来源，格式选PPT')).rejects.toThrow()
+    await expect(run('格式选PPT，核对数量后再关闭窗口')).rejects.toThrow()
+    expect(await run('现在这些文件有多少份？')).toContain('共 12 个文件')
+    expect(await run('重置格式筛选，重置来源，再重置排序，统计总大小和每类文件数量')).toMatch(/72 个文件.*整个列表，共 .* MB.*24 份/)
+    expect(await run('按来源比较手动和会话生成的文件各有多少')).toMatch(/会话生成 36 份.*手动上传 36 份/)
     expect(await run('文件按格式看哪类数量最多？')).toMatch(/PDF 24 份.*各组相同.*相差 0 份/)
     expect(await run('这批文件里 PDF 的占比是多少？')).toMatch(/PDF 24 份.*当前结果共 72 份.*33.33%/)
     expect(await run('手动上传的文件中PDF的占比是多少？')).toMatch(/手动上传PDF 12 份.*手动上传共 36 份.*33.33%/)
@@ -1096,4 +1102,25 @@ it('keeps checks of panel state strictly observational even when the expected st
     await expect(run('把底部面板展开','确认下底部面板是展开的状态')).rejects.toThrow()
     expect(navigate).not.toHaveBeenCalled()
     expect(interfacePlan('把底部面板展开，再确认下状态',home).steps).toEqual([{go:{kind:'panel',panel:'bottom',open:true}}])
+})
+
+it('binds a set of spoken assignments to the open page and only reads back verified rows',async()=>{
+  const {page,run,state}=await fixture()
+  try{
+    expect(await run('筛选类型切全局，状态选已暂停，然后念名字和类型')).toMatch(/已暂停.*全局任务.*供应商核验/)
+    await expect(run('状态改成已完成，类型选组件','状态改成已完成，类型选全局')).rejects.toThrow()
+    expect(await run('列出所有已暂停的任务名和类型')).toMatch(/已暂停 3 条.*当前筛选结果内 1 条.*清除筛选后/)
+    expect(await state()).toMatchObject({filter:'paused',violations:[],focus:'draft'})
+  }finally{await page.close()}
+})
+
+it('treats category as a visible control, keeps row names as data and supports a combined readback',async()=>{
+  const {page,run,state}=await fixture('plugin')
+  try{
+    expect(await run('把分类切到应用，看看里面的工具开没开','把分类切到应用看看里面的工具开没开')).toMatch(/应用.*产品目录.*启用/)
+    expect(await run('切到技能分类，看看有些什么是开的')).toMatch(/技能.*手册排版.*已启用.*图文排版.*未启用/)
+    expect(await run('核对手册排版和图文排版的状态')).toMatch(/手册排版.*已启用.*图文排版.*未启用/)
+    expect(await run('手册排版开着吗，还有哪些是开着的')).toMatch(/手册排版.*已启用.*播客剪辑.*已启用/)
+    expect(await state()).toMatchObject({violations:[],focus:'draft'})
+  }finally{await page.close()}
 })

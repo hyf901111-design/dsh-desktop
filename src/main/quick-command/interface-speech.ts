@@ -2,7 +2,9 @@ import { rowSlice, pendingRowSlice } from './interface-slice-language'
 import { cornerUndo } from './interface-spatial'
 import { reviewPhrase, splitReadback } from './interface-clauses'
 import { taskFacets } from './interface-facets'
-import { pinyin } from 'pinyin-pro'
+import { sameLabel, syllables } from './interface-sounds'
+import { knowledgeFormPreview } from './interface-form'
+export { sameLabel } from './interface-sounds'
 import { interfaceFields, type InterfaceSnapshot } from '../../shared/command-interface'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 
@@ -294,7 +296,7 @@ function checkedAction(text:string){
   const turn=reviewPhrase(text)
   if(turn&&!withdrawnRequest(turn.checked))return turn.checked
 }
-export const qualifiedInterface=(text:string,partial=false)=>protectedInterfaceRead(text,partial)??(rowSlice(text)?.scope.kind==='previous'?'核对上次读到的列表条目':undefined)??sideTabOnly(text)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boardMeasurement(text)??fileField(text)?.checked??checkedAction(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
+export const qualifiedInterface=(text:string,partial=false)=>protectedInterfaceRead(text,partial)??(rowSlice(text)?.scope.kind==='previous'?'核对上次读到的列表条目':undefined)??sideTabOnly(text)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boardMeasurement(text)??knowledgeFormPreview(text)??fileField(text)?.checked??checkedAction(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
 
 // A single view edit followed by an inspection. Only detach a trailing
 // report from a positive directive. Nothing resembling a second operation,
@@ -319,7 +321,6 @@ export function viewDirective(text:string) {
   return text
 }
 
-const syllables=(text:string)=>pinyin(text,{toneType:'none',type:'array',nonZh:'consecutive'}).join('.')
 const terms=[
   ...Object.values(interfaceFields).flatMap(field=>Object.values(field)),
   '研究看板','任务列表','会话栏','会话面板','会话显示','左边栏','右边栏','左侧栏','右侧栏','底部面板','右侧页签','左侧面板','状态筛选','筛选条件','搜索词','搜索框','关键词','关键字','会话列表','筛出来','筛一下','筛选出','全局的','组件的'
@@ -328,9 +329,6 @@ const sounds=new Map<string,string>()
 // Final transcripts only, never repair action verbs on their own or any
 // characters in the dictated search term. Limit to one different character
 // in a known, multi-syllable control label.
-export function sameLabel(a:string,b:string){
-  return a===b||a.length===b.length&&/^\p{Script=Han}+$/u.test(a)&&syllables(a)===syllables(b)
-}
 export function interfaceLabels(text:string){
   if(text.length>240)return text
   const marker=/搜(?:索|搜|一搜)?|查找|填入|输入/u.exec(text)

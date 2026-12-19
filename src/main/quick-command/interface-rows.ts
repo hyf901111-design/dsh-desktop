@@ -43,7 +43,7 @@ export function positionedNames(text:string,group:InterfaceList){
 // a question about that row to its attributes. "全局任务的第二个是否暂停"
 // asks for the second global task, not the second paused global task.
 const attribute = /启用|起用|开启|打开|[开关](?:着|的)|运行|暂停|完成|全局|组件|状态|类型|种类|开关|开没开|停着/u
-const detail = /逐[一项个条]|(?:名字|名称)(?:还有|以及|和|跟|与|[，,、])?(?:开关|启用|状态|类型)|属于|分别|各自|还是|有没|是否|是不是|开没开|开着没|启用没|现在是|哪[类种个]|什么|啥|[吗么呢?？]|状态|类型/u
+const detail = /逐[一项个条]|(?:名字|名称)(?:还有|以及|和|跟|与|[，,、])?(?:开关|启用|状态|类型)|属于|分别|各自|还是|有没|是否|是不是|开没开|是[开关]的|开关|开着没|启用没|现在是|哪[类种个]|什么|啥|[吗么呢?？]|状态|类型/u
 const inquiry = /读|查|看|确认|告诉|核对|念|报|说说|问|什么|啥|分别|哪|是|没|叫|各自|咋样|[吗么呢?？]/u
 const instruction = /(?:请|把|给|帮我|先|再|去|马上|直接|现在)(?:给我|帮我|把|去|就)?(?:开[启关]|暂停|启用|停用|关闭|运行|执行|清除|重置|搜|切换)|改成|设为|改为|关掉|换到|只看|只留|仅显示|筛出(?!来?的)/u
 
@@ -104,8 +104,18 @@ export function readRowAttributes(view: InterfaceSnapshot, raw: string) {
       if(group.count>6||group.names.length<group.count)throw Error('请先缩小范围，一次可以逐项读取六条记录')
       indexes=Array.from({length:group.count},(_,i)=>i)
     } else {
-      if (matches.length > 1) throw Error('匹配到多个条目，请指定列表中的序号')
-      indexes = matches
+      const names=groups.results.names.map(canon)
+      if (matches.length>1&&matches.some(i=>matches.some(j=>i!==j&&names[j]!.includes(names[i]!))))
+        throw Error('匹配到多个条目，请指定列表中的序号')
+      indexes=matches
+      // "What's the status of X, and which other items are active?"
+      // Only expand the answer when we have every row. Do not infer the
+      // state of an offscreen item from an incomplete preview.
+      if(view.surface==='integrations'&&/还(?:有|包括)?哪[几个些]|其他.{0,8}(?:开|启用|关)|除此以外/u.test(text)){
+        if(groups.results.count!==names.length||names.length>6)throw Error('请缩小范围，才能核对其他条目的状态')
+        indexes=names.map((_,i)=>i)
+      }
+      if(indexes.length>6)throw Error('一次最多读取六项，请缩小范围')
     }
   }
   if (!indexes) return

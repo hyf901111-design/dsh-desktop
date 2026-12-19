@@ -15,8 +15,8 @@ export function listReceipt(view: InterfaceSnapshot, request: string, before?: I
   const match = view.groups?.results
   if (view.busy || !match || !view.facts.count) throw Error('已调整列表，尚未取得完整的结果，请稍后核对')
   const result = [view.facts.filters, view.facts.count]
-  const details = /状态|类型|启用|打开|关闭|开关|情况|开了|开着|没开|跑着|暂停|完成|运行/u.test(request)
-  const names = details || /条目|名[字称]|哪些|哪几|都有谁|有没有|叫|是不是|读|念|列出|分别是/u.test(request)
+  const details = /状态|类型|启用|打开|关闭|开关|情况|是[开关]的|开了|开着|没开|跑着|暂停|完成|运行/u.test(request)
+  const names = details || /条目|任务名|任务是|工具是|有什么|名[字称]|哪些|哪几|都有谁|有没有|叫|是不是|读|念|列出|分别是/u.test(request)
   if (asksPosition(request)) {
     const specific = readRowAttributes(view, request) ?? positionedNames(request, match)
     if (specific) result.push(specific)
@@ -58,12 +58,13 @@ export function listReceipt(view: InterfaceSnapshot, request: string, before?: I
 // clearing the user's filters. No hidden titles are available here.
 export function countAllTasks(view: InterfaceSnapshot, text: string, local?: string) {
   if (view.surface !== 'scheduled' || !view.taskTotals || !view.groups?.results || view.busy) return
+  const detail = /列[一出下]?|名称|名字|哪些|哪几|念|叫什么|读出/u
   const requested = (raw: string) => {
     const s = raw.replace(/[\s，,。？！!?]/gu, '')
     return (
       /所有.{0,12}任务|全部任务|筛选前|过滤前|未筛选时/u.test(s) &&
-      /多少|几条|几个|数量|总数|任务数|数数|数清|一共/u.test(s) &&
-      !/当前|这[个些批]|筛选后|筛出来|搜出|结果里|这里|里面的|名称|名字|哪个|哪些|各自|状态分布|占比|比例|比较|相差|只[看显留]|仅显示|重置|清空|清除(?!总共)|启动|执行|停用|关掉|撤销|选择|切到|改[成为]|排序|先把|清掉|打开|搜索|筛[出下]/u.test(
+      (/多少|几条|几个|数量|总数|任务数|数数|数清|一共/u.test(s)||detail.test(s)) &&
+      !/当前|这[个些批]|筛选后|筛出来|搜出|结果里|这里|里面的|哪个|各自|状态分布|占比|比例|比较|相差|只[看显留]|仅显示|重置|清空|清除(?!总共)|启动|执行|停用|关掉|撤销|选择|切到|改[成为]|排序|先把|清掉|打开|搜索|筛[出下]/u.test(
         s,
       )
     )
@@ -85,7 +86,11 @@ export function countAllTasks(view: InterfaceSnapshot, text: string, local?: str
     const n = all[key],
       visible = view.groups?.[key]?.count
     if (n == null || visible == null || !Number.isSafeInteger(n) || n < visible) throw Error('任务总数仍在刷新')
-    return phrase(key) + ' ' + n + ' 条' + (visible < n ? '（当前筛选结果内 ' + visible + ' 条）' : '')
+    const heading=phrase(key)+' '+n+' 条'+(visible<n?'（当前筛选结果内 '+visible+' 条）':'')
+    if(!detail.test(text)||!n)return heading
+    if(visible<n)return heading+'。当前筛选隐藏了部分任务，清除筛选后才能列全名称'
+    const group=view.groups![key]!
+    return heading+'，'+(group.names.length<visible?'当前可读到的前 '+group.names.length+' 项为':'')+describe(group,/类型|状态|种类/u.test(text)).join('、')
   })
   return '按全部任务统计，' + values.join('，')
 }

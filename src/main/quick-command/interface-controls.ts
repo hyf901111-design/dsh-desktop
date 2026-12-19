@@ -4,6 +4,7 @@ import {
   type InterfaceChange,
   type InterfaceSnapshot,
 } from '../../shared/command-interface'
+import { formCandidate, viewForm } from './interface-form'
 import { assignedFields, assignmentCandidate } from './interface-assignment'
 import { searchLiteral, splitReadback } from './interface-clauses'
 import { sameLabel } from './interface-speech'
@@ -107,12 +108,22 @@ export function controlCandidate(text: string, mode?: string) {
   return (
     (mode === 'integrations' && (!!category(text) || !!categorySearch(text))) ||
     (mode === 'scheduled' && !!inclusiveTaskType(text)) ||
-    assignmentCandidate(text, mode)
+    assignmentCandidate(text, mode) ||
+    formCandidate(text, mode)
   )
 }
 
 export function resolveControl(first: string, local: string | undefined, view: InterfaceSnapshot): Slot | undefined {
   if (view.surface === 'scheduled' || view.surface === 'integrations') {
+    const form = viewForm(first, local, view.surface)
+    if (form) {
+      const changes = form.cells.map(({ field, id }) => {
+        if ((field !== 'type' && field !== 'status' && field !== 'category') || !view.fields[field]?.includes(id))
+          throw Error('当前页面没有这个筛选选项')
+        return { field, value: id } as InterfaceChange
+      })
+      return { change: changes[0]!, then: changes[1], report: form.report, listReceipt: true }
+    }
     const primary = scopedReset(first),
       secondary = local ? scopedReset(local) : primary
     if (primary || secondary) {

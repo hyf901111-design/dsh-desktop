@@ -6,6 +6,9 @@ const observation =
   /(?:[，,。；;、]?(?:然后|完了|接着|再|顺便|并且|并)?(?:请你?|帮我|给我|替我)?(?:核对|和对象(?=是不是|有没有)|和对|确认|检查|验证|看看|看一下|看下|告诉我|报一下|念一下|读一下|看(?=.{1,32}(?:状态|条目|结果|总数|情况|多少|几[个条项份])))(?:一下|下)?|(?<=分组|视图|最近使用|模式|排序)(?=[，,。]?设置对[不部][啊呀呢吧]?[?？。.!！]?$)|(?<=展开|收起|切换|打开|合上|关掉)(?=状态是不是变了)|[，,。](?=.{0,18}(?:对不对|是不是|对了没|有没有|没错吧|正常吗|没问题吧|对吗)))/gu
 const unsafeReport =
   /[左右][上下].{0,22}\d{2,}|[宽高]度?(?:调整?|改|设置?)?[到成为]?[0-9一二两三四五六七八九十百千]|别(?!的|名)|不要|不想|不许|不必|不换|不改|不搜|不看|关掉|关上|再把|再将|再点|点开|切成|开一下|重新启动|算了|等一下|等等|口误|停下|如果|假如|要不要|能不能|是否应该|[他她你我]说|改成|改为|修改|切到|切回|切换|换成|重置|清空|清除|去掉|删除|执行|运行一下|停用|禁用|发[到给送]|移动|写入|输入(?!框)|新建|打开(?!了|的|着)|筛[出下]|搜(?:索|搜|一下)(?!框|词|结果)|再搜|设置为|调[成到]|撤销|关闭(?!的|了)|收起(?!了|的)|展开(?!了|的)/u
+export function safeViewReport(report:string){
+  return report.length>=2&&report.length<=70&&!unsafeReport.test(report.replace(/[，,。]/gu,''))
+}
 const trailing = /[，,。；;、?!？！]+$/u
 const matchedQuote = /“[^”]*”|「[^」]*」|‘[^’]*’|"[^"]*"|'[^']*'|《[^》]*》/gu
 export function splitReadback(raw: string) {
@@ -18,7 +21,7 @@ export function splitReadback(raw: string) {
     if (head.length < 3 || /[?？]|你觉得|说过|刚才说|我说|为什么|怎么|能不能|要不要|是否|是不是|有没有/u.test(head))
       continue
     const report = text.slice(m.index).replace(/^[，,。；;、]+/u, '')
-    if (report.length < 3 || report.length > 70 || unsafeReport.test(report.replace(/[，,。]/gu, ''))) continue
+    if (report.length < 3 || !safeViewReport(report)) continue
     return { head, report, delimited: /^[，,。；;、]/u.test(m[0]) }
   }
 }

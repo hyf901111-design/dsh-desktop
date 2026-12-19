@@ -1,0 +1,205 @@
+import { interfaceFields } from '../../shared/command-interface'
+import { knowledgeFormats, knowledgeSources, type KnowledgeFilter } from '../../shared/knowledge-library'
+import { safeViewReport } from './interface-clauses'
+import { sameLabel } from './interface-sounds'
+
+// The vocabulary is provided by the client, not learned from the current
+// document, a row title or a model response. Every assignment must include
+// a named field, a positive action and an offered value. The parser consumes
+// the entire edit prefix; optional readback cannot supply a missing field.
+type Option = { name: string; id: string }
+type Field = { roles: string[]; values: Option[]; clear?: boolean }
+type Schema = Record<string, Field>
+function options(labels: Record<string, string>) {
+  return Object.entries(labels).map(([id, name]) => ({ id, name }))
+}
+const all = [
+  { id: 'all', name: '全部' },
+  { id: 'all', name: '所有' },
+  { id: 'all', name: '不限' },
+]
+const tasks = {
+  type: {
+    roles: ['筛选类型', '任务类型', '类型筛选', '类型'],
+    values: [...options(interfaceFields.type), ...options({ component: '组件', global: '全局' }), ...all],
+  },
+  status: { roles: ['筛选状态', '状态筛选', '状态'], values: options(interfaceFields.status) },
+}
+const integrations = {
+  category: { roles: ['分类', '标签页', '选项卡', '页签', '栏目', '分区'], values: options(interfaceFields.category) },
+}
+const knowledge = {
+  sources: { roles: ['文件来源', '来源筛选', '来源'], values: [...options(knowledgeSources), ...all], clear: true },
+  formats: {
+    roles: ['文件格式', '格式筛选', '格式'],
+    values: [...options(knowledgeFormats), ...options({ excel: '表格', ppt: '演示文稿' }), ...all],
+    clear: true,
+  },
+  sort: {
+    roles: ['排序方式', '排序条件', '排序'],
+    values: options({ updatedAt: '更新时间', size: '文件大小', name: '文件名' }),
+    clear: true,
+  },
+}
+const schemas: Record<string, Schema> = { scheduled: tasks, integrations, knowledge }
+const fillers =
+  /^(?:请你?|先|再|麻烦你?|帮我|替我|给我|现在|当前|在|这[里儿]|这个|列表里|那|嗯|把|将|把这|任务列表里|知识库里|的|[，,。]){0,8}/u
+const unsafe =
+  /如果|假如|假设|[他她我你]说|之前|建议|怎么|教我|比如|不想|不要|先不|禁止|算了|取消|撤[回销]|等等|等下|(?<![分特识区级差])别(?!的)|删|执行|[发转][出去给到送]|打开|创建|修改|启用一下|暂停一下|安装|下载|更新一下|添加|密码|验证码|支付|授权|运行一下|提交|桌面|屏幕/u
+const effect =
+  /^(?:[,，。!?！;；、]*)(?:然后|之后|再|顺[便带]|并且|并|也|帮我|给我|替我|接着|请|最后){0,5}(?:读|看|查|数|念|报|说说|列|听|统计|告[诉知]|检查|核实|核对|确认|盘点|汇总|比较|显示|还有多少|有多少|多少|几[个份条项]|剩[几多]|是否|是不是)/u
+const followEdit =
+  /[改换切调](?:动|成|为|到|下|回|排序|来源|格式|分类)|设为|选[择到上]|重置|恢复|撤|搜|排序为|只看|只留|筛出|筛选出|清除|清空|点击|输入|调整|开启一下|下载|上传|写入|同步|打开|运行一下|创建|删除|暂停一下|[关开]掉|把.+?设/u
+type Cell = { field: string; id: string; direction?: string }
+type Reading = { cells: Cell[]; report: string; exact: boolean }
+const verbs = ['切换', '换', '调', '切', '改', '设', '设置', '调整', '选择', '选']
+const prepare = /^(?:至|成|到|回|为|选到|改为|换成|设为|切到|切回|调成|选择|选)/u
+// A homophone may corroborate the same complete action from the other
+// transcript. It can never authorize a change on its own.
+function at(text: string, offset: number, name: string) {
+  const actual = text.slice(offset, offset + name.length)
+  if (actual.toUpperCase() === name.toUpperCase()) return { end: offset + name.length, exact: true }
+  if (name.length >= 2 && actual.length === name.length && sameLabel(actual, name))
+    return { end: offset + name.length, exact: false }
+}
+
+type Match = { cell: Cell; end: number; exact: boolean }
+
+function next(text: string, schema: Schema) {
+  const matches: Match[] = []
+  for (const [field, { roles, values, clear }] of Object.entries(schema)) {
+    for (const role of roles) {
+      if (clear && text.startsWith('重置' + role)) {
+        matches.push({ cell: { field, id: 'all' }, end: role.length + 2, exact: true })
+      }
+      const first = at(text, 0, role)
+      for (const word of verbs) {
+        const verb = at(text, first?.end ?? 0, word)
+        if (!verb) continue
+        const middle = first ? undefined : at(text, verb.end, role)
+        const pos = middle?.end ?? verb.end
+        const literal = text.slice(pos).match(prepare)?.[0]
+        const prep=literal??['为','成','到'].find(token=>sameLabel(text.slice(pos,pos+1),token))
+        // "改格式为 PDF", "格式选 PDF", "切到 PDF 格式".
+        if (!prep && !/选|切/u.test(word)) continue
+        for (const { name, id } of values) {
+          const value = at(text, pos + (prep?.length ?? 0), name)
+          if (!value) continue
+          const trailing = first || middle ? undefined : at(text, value.end, role)
+          const bound = first ?? middle ?? trailing
+          if (!bound) continue
+          let end = trailing?.end ?? value.end
+          const direction =
+            field === 'sort'
+              ? text.slice(end).match(/^(?:升序|降序|从大到小|从小到大|从新到旧|从旧到新)/u)?.[0]
+              : undefined
+          if (
+            direction &&
+            ((/大小|小到大|大到小/u.test(direction) && id !== 'size') ||
+              (/新|旧/u.test(direction) && id !== 'updatedAt'))
+          )
+            continue
+          if (direction) end += direction.length
+          matches.push({
+            cell: { field, id, ...(direction ? { direction } : {}) },
+            end,
+            exact: verb.exact && bound.exact && value.exact && prep===literal,
+          })
+        }
+      }
+    }
+  }
+  const top = matches.sort((a, b) => b.end - a.end || Number(b.exact) - Number(a.exact))[0]
+  if (!top || matches.some((m) => m.end === top.end && (m.cell.id !== top.cell.id || m.cell.field !== top.cell.field)))
+    return
+  return top
+}
+function parse(raw: string, surface: string): Reading | undefined {
+  const schema = Object.hasOwn(schemas, surface) ? schemas[surface] : undefined
+  if (!schema || raw.length > 125 || unsafe.test(raw) || !/切|调|改|设|选|重置|换/u.test(raw)) return
+  let text = raw
+    .normalize('NFKC')
+    .replace(/\s+/gu, '')
+    .replace(/[。.!！]+$/u, '')
+    .replace(fillers, '')
+  if (!text || !/分类|标签页|页签|选项卡|栏目|分区|类型|状态|来源|格式|排序|文件|PDF|PPT|手动|会话|演示/iu.test(text))
+    return
+  const cells: Cell[] = []
+  let exact = true
+  while (text && cells.length < Object.keys(schema).length) {
+    if (cells.length && effect.test(text)) break
+    text = text.replace(/^(?:[，,。、;；]|然后|接着|同时|还有|并且|以及|再|之后|和|也|把|将|先){0,6}/u, '')
+    // ASR may insert a break between the role and the assignment.
+    // This normalization is confined to a closed, enumerated grammar.
+    const segment = text.replace(/[,，。]/gu, '')
+    const top = next(segment, schema)
+    if (!top || cells.some((c) => c.field === top.cell.field)) return
+    cells.push(top.cell)
+    exact = exact && top.exact
+    let offset = 0
+    for (let i = 0; i < top.end; i++) {
+      while (/[,，。]/u.test(text[offset]!)) offset++
+      offset++
+    }
+    text = text.slice(offset)
+    if (!text || effect.test(text)) break
+  }
+  if (!cells.length || (text && (!effect.test(text) || followEdit.test(text) || !safeViewReport(text)))) return
+  return { cells, exact, report: text }
+}
+
+export function beginsAssignment(raw:string,surface:string){
+  if(raw.length>190||!Object.hasOwn(schemas,surface))return false
+  const start=raw.normalize('NFKC').replace(/[\s,，。]/gu,'').replace(fillers,'')
+  return !!next(start,schemas[surface]!)
+}
+
+export function formCandidate(raw: string, surface?: string) {
+  return !!surface && !!parse(raw, surface)
+}
+
+// "手动上传" is a source label in this specific position. Keep the
+// complete follow-up for the normal risk and cancellation checks.
+export function knowledgeFormPreview(raw: string) {
+  if (!raw.includes('手动上传')) return
+  const form = parse(raw, 'knowledge')
+  if (form?.cells.some((c) => c.field === 'sources' && c.id === 'upload'))
+    return '选择文件来源为手动上传的文件' + form.report
+}
+export function viewForm(raw: string, local: string | undefined, surface: string) {
+  const a = parse(raw, surface)
+  const b = local ? parse(local, surface) : a
+  if (!a && !b) return
+  if (
+    !a ||
+    !b ||
+    !(a.exact || b.exact) ||
+    !!a.report !== !!b.report ||
+    JSON.stringify(a.cells) !== JSON.stringify(b.cells)
+  )
+    throw Error('没有核实完整的界面条件，已保留当前选择')
+  return a
+}
+export function formFilter(base: KnowledgeFilter, cells: Cell[]): KnowledgeFilter {
+  const filter = { ...base }
+  for (const { field, id, direction } of cells) {
+    if (field === 'formats') {
+      if (id === 'all') delete filter.formats
+      else if (Object.hasOwn(knowledgeFormats, id)) filter.formats = [id as keyof typeof knowledgeFormats]
+      else throw Error('未识别文件格式')
+    } else if (field === 'sources') {
+      if (id === 'all') delete filter.sources
+      else if (Object.hasOwn(knowledgeSources, id)) filter.sources = [id as keyof typeof knowledgeSources]
+      else throw Error('未识别文件来源')
+    } else if (field === 'sort') {
+      if (id === 'all') {
+        delete filter.ascending
+        delete filter.sort
+      } else if (id === 'name' || id === 'size' || id === 'updatedAt') {
+        filter.sort = id
+        filter.ascending = direction ? /升序|从小到大|从旧到新/u.test(direction) : id === 'name'
+      } else throw Error('无法确认文件排序')
+    } else throw Error('当前文件列表不支持这个选项')
+  }
+  return filter
+}

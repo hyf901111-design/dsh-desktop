@@ -1,3 +1,4 @@
+import { beginsAssignment, formCandidate, formFilter, knowledgeFormPreview, viewForm } from './interface-form'
 import { boardRequest } from './interface-spatial'
 import { searchLiteral } from './interface-clauses'
 import { analysisCandidate } from './interface-analysis'
@@ -20,7 +21,7 @@ const changed='当前会话或视图已变更，请重新指定'
 const conflict='两次识别结果不同，没有更改当前内容'
 const documents=/知识库|文件|文档|资料|目录|文件夹|格式|PDF|PPT|Word|Excel|图片|表格|视频|音频|报告|Markdown|收藏|星标|筛选|排序|当前列表|搜索框|关键词|搜索词|搜|查找/iu
 const control=/右[侧边手]|左[侧边手]|底[部下]|会话列表|页签|面板|主题|侧栏|搜索会话|定时任务|任务中心|插件中心|切到|切换到|打开|经验记忆|记忆库/u
-const question=/只读|只问|查查|只查|想知道|看看现在|目前是|查一下|告诉我|问一下|多少|哪|几[份个项条种类]|什么|啥|怎么|是不是|是否|有没有|还剩|名称|名字|列出|读出|念|没[呀啊]?$|吗|呢|[？?]/u
+const question=/统计|核对|读|盘点|总大小|只读|只问|查查|只查|想知道|看看现在|目前是|查一下|告诉我|问一下|多少|哪|几[份个项条种类]|什么|啥|怎么|是不是|是否|有没有|还剩|名称|名字|列出|读出|念|没[呀啊]?$|吗|呢|[？?]/u
 const concern=/如果|假如|会不会|要不要|建议|应该|可能|要是|怎么做|听说|记得|据说|先不|别再|不对|算了|假设|一会儿|等会儿|先等等|说过|当时|之前(?:曾|把|已经|让)|[昨前]天|以前|假使|打算|口误|点击|新建|添加|创建|上传(?!的|过的|来源|文件)|删除|粘贴|复制|重命名|改名|移动到|发[给送到]|转发|转账|短信|支付|密码|验证码|共享给/u
 const cmd=/限定|限制|缩小范围|筛|只[看留要]|仅[看显]|就留|排|排序|搜|查找|显示|清[空除掉理]|还原|恢复|重置|按.{0,12}(?:大小|名称|时间)|从[大小新旧]到/u
 const draft=/草稿/u
@@ -32,7 +33,7 @@ export function nativeCandidate(text:string,mode?:string){
   if(mode==='research')return boardCandidate(text)
   if(mode==='messaging')return draft.test(text)&&(draftAction.test(text)||question.test(text))
   if(mode!=='knowledge')return false
-  if(fileField(text)||/(?:切换|切|改|设)(?:为|到|成)[a-z]{2,12}(?:文件)?格式/iu.test(text))return true
+  if(formCandidate(text,mode)||fileField(text)||/(?:切换|切|改|设)(?:为|到|成)[a-z]{2,12}(?:文件)?格式/iu.test(text))return true
   if(control.test(text))return false
   if(undoFileFilter(text)||onlyFormats(text)||analysisCandidate(text,mode))return true
   return (documents.test(text)||/剩[多几下]|匹配|只看|有几份|多少份|大到小|小到大|最新的/u.test(text))&&(cmd.test(text)||question.test(text)||filterAction.test(text)||orderBy.test(text)||undoFileFilter(text))
@@ -174,13 +175,16 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
   }
   const before=await read()
   const {text,local}=command
+  const form=local&&sameFormatChoice(text,local)?undefined:viewForm(text,local,'knowledge')
   const paired=local&&sameSpokenViewCommand(text,local,'library')
-  const plan=filterPlan(paired?text.replace(/[?？]$/u,''):text,before.filter)
+  const respond=(state:KnowledgeViewResult)=>form?.report?fileReply(state,form.report,true):fileReply(state,text)
+  const plan=form?formFilter(before.filter,form.cells):filterPlan(paired?text.replace(/[?？]$/u,''):text,before.filter)
   if(!plan){
+    if(beginsAssignment(text,'knowledge')||local&&beginsAssignment(local,'knowledge'))throw Error(conflict)
     if(!question.test(text)&&!protectedInterfaceRead(text)&&!analysisCandidate(text,'knowledge'))throw Error('请明确要查阅或调整的文件条件')
     return fileReply(before,text,true,local)
   }
-  if(command.readOnly||local&&!paired&&!sameFormatChoice(text,local)&&!isDeepStrictEqual(plan,filterPlan(local,before.filter)))throw Error(conflict)
+  if(command.readOnly||local&&!form&&!paired&&!sameFormatChoice(text,local)&&!isDeepStrictEqual(plan,filterPlan(local,before.filter)))throw Error(conflict)
   if(plan==='undo'){
     const previous=history.last
     const field=undoTarget(text)
@@ -188,7 +192,7 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
         local&&undoTarget(local)!==field||field==='sort'&&!previous.sortOnly)
       throw Error('没有可核对的上一次 Siren 文件操作，当前筛选保持不变')
   }
-  if(isDeepStrictEqual(before.filter,plan))return fileReply(before,text)
+  if(isDeepStrictEqual(before.filter,plan))return respond(before)
   history.last=undefined
   signal.throwIfAborted()
   // The client bridge applies all fields in one revision-checked update.
@@ -203,7 +207,7 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
     history.last={binding:command.binding,revision:after.revision,
       sortOnly:isDeepStrictEqual(withoutOrder(before.filter),withoutOrder(after.filter))}
   }
-  return fileReply(after,text)
+  return respond(after)
 }
 
 function draftPlan(text:string){
@@ -258,7 +262,7 @@ export async function runNativeView(port:ViewPort,command:InterfaceCommand,view:
   const paired=binding.mode==='knowledge'&&local&&sameSpokenViewCommand(text,local,'library')
   for (const words of [text,local]) {
     if (!words) continue
-    const checked=binding.mode==='research'&&undoTarget(words)?'':protectedInterfaceRead(words)??(binding.mode==='research'?boardRequest(words)?.head:undefined)??(binding.mode==='knowledge'?fileField(words)?.checked??onlyFormats(words)??words:words)
+    const checked=binding.mode==='research'&&undoTarget(words)?'':protectedInterfaceRead(words)??(binding.mode==='research'?boardRequest(words)?.head:undefined)??(binding.mode==='knowledge'?knowledgeFormPreview(words)??fileField(words)?.checked??onlyFormats(words)??words:words)
     if (concern.test(checked)||(!nativeCandidate(words,binding.mode)&&!(paired&&words===local)))
       throw Error('没有确认当前页面的操作')
   }

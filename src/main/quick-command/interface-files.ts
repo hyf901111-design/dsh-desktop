@@ -59,6 +59,7 @@ export function filePositions(text:string,documents:KnowledgeDocument[],count:nu
 
 export function fileGroups(view:KnowledgeViewResult,text:string,limit:number,witness?:string){
   const {selected,sources,saved}=fileFacets(text)
+  if(/来源|各有|分别/u.test(text)&&/手动(?:的|和|与|及|、|这|$)/u.test(text)&&!sources.includes('upload'))sources.push('upload')
   // A read-only comparison may lose one acronym to ASR. Count the
   // explicitly heard alternatives separately, never infer a write or
   // expose additional names. A change in source or saved scope is not
@@ -73,7 +74,7 @@ export function fileGroups(view:KnowledgeViewResult,text:string,limit:number,wit
   const analysis=statisticQuestion(text)&&!/排序|升序|降序|放最?[前后]|排(?:到|在)/u.test(text)
   const sizeComparison=analysis&&/体积|空间|容量|大小|字节|占地/u.test(text)&&!/份数|数量|几份/u.test(text)
   const bySize=sizeComparison||/占(?:用|了)|多大|(?:各自|分别|总|合计|共计|各)的?(?:体积|大小)|合计.{0,6}(?:大小|多大)|加起来.{0,6}多大|总体积/u.test(text)
-  const byFormat=analysis&&/格式|文件类型/u.test(text)||/(?:各|每|不同).{0,3}(?:格式|类型)|按(?:文件)?格式/u.test(text)
+  const byFormat=analysis&&/格式|文件类型/u.test(text)||/(?:各|每|不同).{0,3}(?:格式|类型)|按(?:文件)?格式|(?:各|每)类文件/u.test(text)
   const bySource=analysis&&/来源/u.test(text)||/(?:各|每|不同).{0,3}来源|按来源/u.test(text)
   if(!selected.length&&!sources.length&&!saved&&!bySize&&!byFormat&&!bySource)return
   if(/排除|除了|以外|不含|除外|未收藏|没(?:有)?收藏|不算|不是|非(?:PDF|PPT|Excel|Word)/iu.test(text))
@@ -89,7 +90,7 @@ export function fileGroups(view:KnowledgeViewResult,text:string,limit:number,wit
   // A list-wide total and per-format counts are independent projections.
   // The preview page alone cannot supply either value for large lists.
   if(bySize&&(selected.length||sources.length||saved)&&
-    /(?:列表|全部|整体|一共|所有|总体|合计)(?:里|中|的|文件|的文件)?(?:总大小|总体积|占用|加起来多大)/u.test(text))
+    /(?:统计|核对|计算|报|读|查看|列表|全部|整体|一共|所有|总体|合计)(?:里|中|的|文件|的文件)?(?:总大小|总体积|占用|加起来多大)/u.test(text))
     details.push('整个列表'+describeBytes(totals.reduce((sum,item)=>sum+item.bytes,0)))
   const match=(row:KnowledgeTotals|KnowledgeDocument,format?:KnowledgeFormat,source?:KnowledgeSource)=>
     (!saved||row.saved)&&(!format||('name' in row?knowledgeFormat(row.name):row.format)===format)&&(!source||row.source===source)
