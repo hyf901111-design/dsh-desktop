@@ -795,3 +795,15 @@ it('requires a full complementary pair and corroborated scope before expanding t
        '范围缩到全局那类的办完的没办完的都给我列出来啊。')).toMatch(/全局任务.*4 条任务/)
   } finally {await page.close()}
 })
+
+it('resolves the side and exact target from both transcripts even if the tab role is a homophone',async()=>{
+  const snapshot:InterfaceSnapshot={token:'s',surface:'home',fields:{},facts:{tab:'当前页签'}}
+  const navigate=vi.fn()
+  const ui=new ClientInterface(async()=>snapshot,navigate,()=>true)
+  const say=(text:string,local:string)=>ui.run({text,local},new AbortController().signal,()=>{})
+  await say('换右边的文件页签，别打开整个文件模式哈','换右边的文件叶签，别打开整个文件模式哈')
+  await say('把右边的叶芊切回工作，叶芊。','把右边的叶签切回工作叶签。')
+  await expect(say('把右边的标签页切到文件','把右边的标签页切到工作')).rejects.toThrow()
+  await expect(say('把右边的页签切到文件','把右边的页签切到文件，算了')).rejects.toThrow()
+  expect(navigate.mock.calls.map(([action])=>action)).toEqual([{kind:'tab',tab:'files'},{kind:'tab',tab:'work'}])
+})

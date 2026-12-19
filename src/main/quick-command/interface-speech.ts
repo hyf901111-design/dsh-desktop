@@ -243,7 +243,12 @@ function orderedFiles(text:string){
 function sideTabOnly(raw:string) {
   const words=raw.replace(/[\s，,。！!]/gu,'')
   if(words.length>64)return
-  const m=/^(?:请你?|先|再|帮我|给我|替我|把|将){0,5}(?:换到?|切换?到|切回|选中|调出|显示|打开)(?:右侧|右边|右手边)(?:栏|面板|屏)?的?(知识库|文件|工作)(?:这个|那个)?(?:页签|标签页|标签|选项卡)(?:就行|就好)?(?:不要|别|不用)(?:打开|跳到|换到|切到|进入)(?:整个|完整的?|全部的?)?\1(?:模式|应用|界面|页面|主页)?(?:啊|呀|哈|就行)?$/u.exec(words)
+  // The operation, side and destination are literal. Only the redundant
+  // tab role is phonetic; it can never name a different destination.
+  const tab=/^(?:请你?|先|再|帮我|给我|替我|把|将){0,5}(?:右侧|右边|右手边)(?:栏|面板|屏)?的?(标签页|选项卡|\p{Script=Han}{2})(?:切回|切换到|换到|切到|转到)(文件|知识库|工作)(标签页|选项卡|\p{Script=Han}{2})?[哈啊吧]?$/u.exec(words)
+  const role=(s:string)=>s==='标签页'||s==='标签'||s==='选项卡'||sameLabel(s,'页签')
+  if(tab&&role(tab[1]!)&&(!tab[3]||role(tab[3])))return '把右侧页签切换到'+tab[2]
+  const m=/^(?:请你?|先|再|帮我|给我|替我|把|将){0,5}(?:换到?|切换?到|切回|选中|调出|显示|打开)(?:右侧|右边|右手边)(?:栏|面板|屏)?的?(知识库|文件|工作)(?:这个|那个)?(?:[页叶]签|标签页|标签|选项卡)(?:就行|就好)?(?:不要|别|不用)(?:打开|跳到|换到|切到|进入)(?:整个|完整的?|全部的?)?\1(?:模式|应用|界面|页面|主页)?(?:啊|呀|哈|就行)?$/u.exec(words)
   if(m)return '把右侧页签切换到'+m[1]
 }
 

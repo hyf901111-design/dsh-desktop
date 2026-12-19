@@ -156,7 +156,7 @@ static bool CommandCaution(NSString *words) {
   // A tab with an explicit "stay out of the full app" constraint.
   // The main process must still verify the same two labels and context.
   if (intent.length <= 64 &&
-      [intent rangeOfString:@"^(?:请你?|先|再|帮我|给我|替我|把|将){0,5}(?:换到?|切换?到|切回|选中|调出|显示|打开)(?:右侧|右边|右手边)(?:栏|面板|屏)?的?(知识库|文件|工作)(?:这个|那个)?(?:页签|标签页|标签|选项卡)(?:就行|就好)?(?:不要|别|不用)(?:打开|跳到|换到|切到|进入)(?:整个|完整的?|全部的?)?\\1(?:模式|应用|界面|页面|主页)?(?:啊|呀|哈|就行)?$"
+      [intent rangeOfString:@"^(?:请你?|先|再|帮我|给我|替我|把|将){0,5}(?:换到?|切换?到|切回|选中|调出|显示|打开)(?:右侧|右边|右手边)(?:栏|面板|屏)?的?(知识库|文件|工作)(?:这个|那个)?(?:[页叶]签|标签页|标签|选项卡)(?:就行|就好)?(?:不要|别|不用)(?:打开|跳到|换到|切到|进入)(?:整个|完整的?|全部的?)?\\1(?:模式|应用|界面|页面|主页)?(?:啊|呀|哈|就行)?$"
                    options:NSRegularExpressionSearch].location != NSNotFound) return false;
   // Page-state questions are answered by the client. This gate admits
   // audio only; both transcripts must still pass the controller's vetoes.
