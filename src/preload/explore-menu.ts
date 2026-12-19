@@ -51,7 +51,7 @@ export function mountExploreMenu(doc:Document,options:Options){
   let outgoingTab:HTMLElement|undefined,tabAnimations:Animation[]=[],tabMotion=0,ownedDemoClose=false
   let dragOrigin=false,dragRelease:number|undefined,backdropPressed=false
   const foreground = 'button, input, a, .odyssey-explore-brand, .odyssey-operations-usecase, .odyssey-explore-search-control, ' +
-    '.odyssey-explore-results, .odyssey-twin-info, .odyssey-twin-hint, .odyssey-explore-quota-card, .odyssey-explore-quota-status, .odyssey-explore-feedback, [data-explore-account-menu]'
+    '.odyssey-explore-results, .odyssey-twin-info, .odyssey-explore-quota-card, .odyssey-explore-quota-status, .odyssey-explore-feedback, [data-explore-account-menu]'
   const isBackdrop = (target:EventTarget|null) => target instanceof win.Element && dialog.contains(target) &&
     target !== windowDrag && !target.closest(foreground)
   const resetDrag=()=>{dragOrigin=false;backdropPressed=false;if(dragRelease!==undefined){win.clearTimeout(dragRelease);dragRelease=undefined}}

@@ -1,4 +1,4 @@
-/* The Explore viewport owns all sizing. Keep the card, its cord and its shadow inside it. */
+/* Match the other tabs at rest. Only the moving badge can float across Explore. */
 .odyssey-explore-twin {
   position: absolute;
   inset: 0;
@@ -10,6 +10,8 @@
   --twin-copy: color-mix(in srgb, var(--explore-ink) 82%, var(--explore-muted));
   --twin-line: color-mix(in srgb, var(--explore-ink) 13%, transparent);
 }
+.odyssey-explore-twin:not([inert]):has(.odyssey-twin-stage[data-free]) { overflow: visible; z-index: 2; }
+.odyssey-explore:has(.odyssey-twin-card[data-dragging]) .odyssey-explore-window-drag { -webkit-app-region: no-drag; }
 .im-workspace.odyssey-twin-editor { display: contents; }
 .odyssey-twin-status {
   grid-column: 1/-1;
@@ -83,35 +85,27 @@
 
 .odyssey-twin-badge {
   position: relative;
+  z-index: 1;
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-rows: minmax(0,1fr) 26px;
+  grid-template-rows: minmax(0,1fr);
   text-align: center;
   user-select: none;
 }
-.odyssey-twin-hint { align-self: center; font-size: 13px; line-height: 20px; color: var(--explore-muted); }
 .odyssey-twin-stage {
   position: relative;
   min-height: 0;
-  perspective: 1300px;
-  perspective-origin: center 54%;
-  --twin-loop: calc(.207 * var(--twin-width));
 }
 .odyssey-twin-strap {
   position: absolute;
-  z-index: 1;
   pointer-events: none;
   width: calc(.17 * var(--twin-width));
   left: 50%;
   translate: -50% 0;
-  bottom: calc(100% - var(--twin-pivot) + var(--twin-loop));
-  transform-origin: 50% calc(100% + var(--twin-loop));
-}
-.odyssey-twin-strap::before, .odyssey-twin-strap > span {
-  content: "";
-  position: absolute;
-  inset: -24px 0 0;
+  top: -1px;
+  transform-origin: 50% 0;
+  mask-image: linear-gradient(transparent,black 6px);
   border-radius: 0 0 3px 3px;
   background:
     linear-gradient(90deg,#0008,#ffffff12 7%,#0000 11% 89%,#ffffff12 93%,#0008),
@@ -119,20 +113,23 @@
     repeating-linear-gradient(-52deg,#0008 0px .65px,transparent .85px 2px), #242425;
   box-shadow: inset 0 -3px 3px #0007,0 2px 4px #0003;
 }
-.odyssey-twin-strap::before { transform-origin: 50% 100%; transform: rotate(-17deg); filter: brightness(.68); }
-.odyssey-twin-strap > span { z-index: 1; container-type: size; }
+.odyssey-twin-strap:first-child { filter: brightness(.68); }
+.odyssey-twin-strap > span { display: block; height: 100%; container-type: size; }
 .odyssey-twin-strap > span img {
   position: absolute;
-  top: calc(50% + 10px);
+  top: calc(50% - var(--twin-width) * .029);
   left: 50%;
-  width: min(158cqw, calc(100cqh - 34px));
+  width: clamp(0px, calc(100cqh - var(--twin-width) * .116), 158cqw);
   max-width: none;
-  transform: translate(-50%,-50%) rotate(-90deg);
+  transform: translate(-50%,-50%) rotate(var(--twin-logo-angle, -90deg));
   opacity: .95;
 }
 .odyssey-twin-clip {
   position: absolute;
-  top: calc(100% - var(--twin-width) * .078);
+  z-index: 2;
+  pointer-events: none;
+  bottom: calc(100% - var(--twin-pivot));
+  transform-origin: 50% 100%;
   left: 50%;
   translate: -50% 0;
   width: calc(.21 * var(--twin-width));
@@ -262,6 +259,7 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
+  text-wrap: balance;
   color: #191a24;
   font-size: 7.6cqw;
 }
@@ -271,7 +269,6 @@
   .odyssey-twin-info h3 { font-size: 16px; gap: 7px; }
   .odyssey-twin-summary p { font-size: 13px; line-height: 1.45; }
   .odyssey-explore button.odyssey-twin-action { min-height: 28px; padding: 4px 10px; font-size: 12px; border-radius: 8px; }
-  .odyssey-twin-hint { font-size: 12px; }
 }
 @container (max-width: 640px) {
   .odyssey-twin-info h3 { font-size: 14px; }
@@ -282,12 +279,9 @@
   .odyssey-explore-twin { grid-template-columns: 1fr; grid-template-rows: minmax(0,1fr) minmax(222px,46%); gap: 4px; }
   .odyssey-twin-info { padding: 0 4px; }
   .odyssey-twin-info h3 { white-space: nowrap; }
-  .odyssey-twin-badge { grid-template-rows: minmax(0,1fr) 20px; }
 }
 @media (max-width: 640px) and (max-height: 690px), (min-width: 561px) and (max-width: 640px) {
   .odyssey-explore-twin { grid-template-columns: 36% minmax(0,1fr); grid-template-rows: 100%; gap: 3%; }
-  .odyssey-twin-hint { display: none; }
-  .odyssey-twin-badge { grid-template-rows: minmax(0,1fr); }
   .odyssey-twin-info > section { grid-template-columns: 20px minmax(0,1fr) max-content; column-gap: 5px; }
   .odyssey-twin-info i { width: 20px; height: 20px; }
   .odyssey-twin-info h3 { white-space: normal; }

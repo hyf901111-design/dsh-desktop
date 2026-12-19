@@ -89,16 +89,51 @@ it('shows the primary agent, live Chat face and branded badge within the Explore
     const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
     await page.mouse.move(center.x, center.y)
     await page.mouse.down()
-    await page.mouse.move(center.x + 155, center.y - 24, { steps: 15 })
-    expect((await card.boundingBox()).x).toBeGreaterThan(box.x + 8)
+    const target = await panel.getByRole('button', { name: '编辑设定' }).boundingBox()
+    const grip = { x: target.x + target.width / 2, y: target.y + target.height / 2 }
+    await page.mouse.move(grip.x, grip.y, { steps: 18 })
+    expect((await card.boundingBox()).x).toBeGreaterThan(box.x + 500)
+    expect(await card.evaluate((node: HTMLElement, point: any) =>
+      node.contains(document.elementFromPoint(point.x, point.y)), grip)).toBe(true)
     await page.screenshot({ path: ui.evidence + '/twin-drag.png' })
     await page.mouse.up()
     await ui.uiExpect(card).toHaveAttribute('data-flipped', 'false')
+    await ui.uiExpect(page.getByRole('dialog', { name: '角色设定' })).toHaveCount(0)
     await expect.poll(async () => Math.abs((await card.boundingBox()).x - box.x), { timeout: 5000 }).toBeLessThan(1)
     await ui.uiExpect(panel).toBeVisible()
     expect(errors).toEqual([])
   } finally { await close() }
 }, 25000)
+
+it('lets the badge follow a pointer across the entire window without a caption or accidental actions', async () => {
+  const { page, tab, panel, card, errors, close } = await launch({ reduced: true })
+  try {
+    await tab.click()
+    await ui.uiExpect(card).toBeVisible()
+    await ui.uiExpect(panel).not.toContainText('拖动工卡')
+    const box = await card.boundingBox()
+    const viewport = await panel.boundingBox()
+    const row = panel.locator('[data-twin-section=profile]')
+    const original = await row.boundingBox()
+    await page.mouse.move(box.x + box.width * .55, box.y + box.height * .55)
+    await page.mouse.down()
+    for (const [x, y] of [[260, 181], [1170, 706], [105, 719], [693, 241], [1228, 480]] as const) {
+      await page.mouse.move(x, y, { steps: 9 })
+      const bounds = await card.boundingBox()
+      expect(Math.abs(bounds.x + bounds.width / 2 - x)).toBeLessThan(42)
+      expect(Math.abs(bounds.y + bounds.height / 2 - y)).toBeLessThan(42)
+      expect(await card.evaluate((node: HTMLElement, [x, y]: [number, number]) => node.contains(document.elementFromPoint(x, y)), [x, y])).toBe(true)
+      expect(await row.boundingBox()).toEqual(original)
+      expect(await panel.boundingBox()).toEqual(viewport)
+    }
+    await page.mouse.up()
+    await ui.uiExpect(card).toHaveAttribute('data-flipped', 'false')
+    expect(await card.boundingBox()).toEqual(box)
+    await card.click()
+    await ui.uiExpect(card).toHaveAttribute('data-flipped', 'true')
+    expect(errors).toEqual([])
+  } finally { await close() }
+}, 15000)
 
 it('edits only the requested section, restores focus and refreshes the summary on return', async () => {
   const { page, tab, panel, card, requests, errors, close } = await launch()
@@ -172,7 +207,7 @@ it('contains the badge, summaries and actions in the same viewport as Applicatio
       expect(await panel.boundingBox()).toEqual(await viewport.boundingBox())
       const spill = await panel.evaluate((el: HTMLElement) => {
         const box = el.getBoundingClientRect()
-        return [...el.querySelectorAll<HTMLElement>('h3,i,p,button,.odyssey-twin-hint,.odyssey-twin-strap img')].filter(node => {
+        return [...el.querySelectorAll<HTMLElement>('h3,i,p,button,.odyssey-twin-strap img')].filter(node => {
           const r = node.getBoundingClientRect()
           return r.width && (r.left < box.left - 1 || r.right > box.right + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1)
         }).map(node => node.className || node.tagName)
