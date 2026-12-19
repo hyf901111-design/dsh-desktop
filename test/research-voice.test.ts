@@ -704,6 +704,26 @@ function startPhrase(f: ReturnType<typeof commandCapture>, text: string, level =
   f.emit({type:'partial',text})
 }
 
+it('catches up a long local prefix in bounded packets, then immediately streams single new frames',async()=>{
+  const f=commandCapture()
+  startPhrase(f,'嗯')
+  const stream=f.turns[0]!
+  const frames=Array.from({length:17},(_,index)=>Buffer.alloc(3200,index+1))
+  for(const commandPcm of frames.slice(1)) f.emit({type:'command-frame',commandPcm})
+  await Promise.resolve()
+  expect(stream.frames).toHaveLength(0)
+  f.emit({type:'partial',text:'帮我打开定时任务'})
+  await vi.waitFor(()=>expect(stream.frames).toHaveLength(9))
+  expect(stream.frames.every(frame=>frame.length<=6400)).toBe(true)
+  expect(Buffer.concat(stream.frames).equals(Buffer.concat(frames))).toBe(true)
+  f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,18)})
+  await vi.waitFor(()=>expect(stream.frames).toHaveLength(10))
+  expect(stream.finished).toBe(false)
+  f.emit({type:'partial',text:'帮我打开定时任务，等等我改主意了'})
+  expect(stream.signal.aborted).toBe(true)
+  expect(f.run).not.toHaveBeenCalled()
+})
+
 function pause(f: ReturnType<typeof commandCapture>, text: string) {
   f.emit({type:'command-end',commandPcm:Buffer.alloc(600,3)})
   f.emit({type:'state',state:'transcribing'})

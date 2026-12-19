@@ -5,6 +5,14 @@ import { withdrawnRequest } from '../../shared/spoken-navigation'
 // pass. A less certain phrase is held for the normal final intent check.
 const veto = /不|别|取消|等等|算了|说|刚才|如何|怎么|假如|如果|禁止|[?？吗呢]|密码|验证码|转账|付款|支付|提交|删除|授权|发送|确认|停止|结束监听/u
 
+// Never wait for a future frame. When the prefix check has already held
+// several frames, let the transport re-packetize that backlog into 200 ms
+// chunks instead of awaiting a separate socket callback for each 100 ms.
+function writeReady(stream: HostedCommandStream, frames: Uint8Array[]) {
+  if (frames.length > 2) stream.write(Buffer.concat(frames))
+  else for (const frame of frames) stream.write(frame)
+}
+
 export class CommandVoice {
   private readonly sockets = new Set<HostedCommandStream>()
   private spare?: HostedCommandStream
@@ -113,7 +121,7 @@ export class CommandVoice {
     }
     this.approvedPrefix = this.prefix
     this.held = false
-    for (const frame of this.frames) this.current.write(frame)
+    writeReady(this.current,this.frames)
     this.frames = []
   }
 
@@ -137,7 +145,7 @@ export class CommandVoice {
       if (stream) {
         if (held) {
           if (stream.closed) return ''
-          for (const frame of frames) stream.write(frame)
+          writeReady(stream,frames)
           stream.finish()
         }
         return stream.read(signal)
