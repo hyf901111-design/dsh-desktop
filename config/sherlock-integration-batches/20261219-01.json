@@ -11,25 +11,25 @@
         "schemaVersion": 1,
         "featureName": "从普通对话发布和更新本地应用、右侧快捷入口、可排序导航、聊天检索与应用管理会话",
         "branch": "codex/feat/chat-app-publish-20261219",
-        "baseCommit": "14f561fdd970c72dfe3ad7f62eaed8c273a5769d",
-        "tipCommit": "65df356181935df3c28da8522d50ebb344b39676",
+        "baseCommit": "65df356181935df3c28da8522d50ebb344b39676",
+        "tipCommit": "bb16f7972a2c5eac9bf850ec80b551c88ed23624",
         "commits": [
           {
-            "commit": "65df356181935df3c28da8522d50ebb344b39676",
+            "commit": "bb16f7972a2c5eac9bf850ec80b551c88ed23624",
             "parents": [
-              "14f561fdd970c72dfe3ad7f62eaed8c273a5769d"
+              "65df356181935df3c28da8522d50ebb344b39676"
             ],
-            "subject": "提高全局与聊天搜索框的文字对比度和字号，修复命中摘要被裁切"
+            "subject": "在真实对话含插件上下文与技能目录时定位最后一条用户发布指令"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "src/preload/figma-refinements.css"
+            "path": "packages/dsh-research-task-runtime/chat-app-publication.js"
           },
           {
-            "status": "A",
-            "path": "test/sidebar-search-readability-browser.test.ts"
+            "status": "M",
+            "path": "test/chat-app-publication.test.js"
           }
         ],
         "checks": [
@@ -68,8 +68,8 @@
             ],
             "outcome": "passed",
             "summary": "对话发布与版本、右侧菜单、双向导航、消息与联系人检索、插件及定时任务工作区聚焦检查通过",
-            "verifiedCommit": "65df356181935df3c28da8522d50ebb344b39676",
-            "completedAt": "2026-12-19T15:24:22Z",
+            "verifiedCommit": "bb16f7972a2c5eac9bf850ec80b551c88ed23624",
+            "completedAt": "2026-12-19T15:29:22Z",
             "timeoutMs": 240000
           },
           {
@@ -80,8 +80,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "65df356181935df3c28da8522d50ebb344b39676",
-            "completedAt": "2026-12-19T15:24:38Z",
+            "verifiedCommit": "bb16f7972a2c5eac9bf850ec80b551c88ed23624",
+            "completedAt": "2026-12-19T15:29:39Z",
             "timeoutMs": 300000
           }
         ],
@@ -100,32 +100,7 @@
           "仅限本机构建，不做线上迁移、发版或自动推广。",
           "本地发布需要可独立运行的前端或可在客户端隔离构建的项目。外部 OAuth 和实际发信、定时执行不使用用户账号测试。"
         ],
-        "generatedAt": "2026-12-19T15:24:42Z"
-      },
-      "merged": {
-        "mergeCommit": "7b08871657300b6cc4ca42d0a2ee4d6eb276df59",
-        "verificationCommit": "7b08871657300b6cc4ca42d0a2ee4d6eb276df59",
-        "checks": [
-          {
-            "argv": [
-              "npx",
-              "vitest",
-              "run",
-              "--testTimeout",
-              "60000",
-              "test/workspace-mode-welcome.test.js",
-              "test/client-mode-profile.test.js",
-              "test/client-capabilities.test.js",
-              "test/knowledge-composer.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npx vitest run --testTimeout 60000 test/workspace-mode-welcome.test.js test/client-mode-profile.test.js test/client-capabilities.test.js test/knowledge-composer.test.js",
-            "verifiedCommit": "7b08871657300b6cc4ca42d0a2ee4d6eb276df59",
-            "completedAt": "2026-12-19T15:25:25.165Z",
-            "timeoutMs": 240000
-          }
-        ],
-        "recordedAt": "2026-12-19T15:25:25.165Z"
+        "generatedAt": "2026-12-19T15:29:48Z"
       }
     }
   ],
