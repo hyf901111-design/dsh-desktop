@@ -78,6 +78,13 @@ export async function runClientControl(doc: Document, action: Control, signal: A
   }
   if (typeof action === 'string') return showWelcome(action)
   switch (action.kind) {
+    case 'sidebar-row': {
+      const find = () => [...rail()?.querySelectorAll<HTMLButtonElement>(
+        '[data-sidebar-recent-list] [data-sidebar-recent-row] > button[data-recent-key]:not([data-project-folder])'
+      ) ?? []].find(row => row.dataset.recentKey === action.key)
+      const ready = () => find()?.getAttribute('aria-current') === 'true'
+      return ready() || (click(find()) && wait(ready))
+    }
     case 'settings': {
       if (!await closeExplore() || blocked()) return false
       if (action.open) {

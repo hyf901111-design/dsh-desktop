@@ -747,7 +747,7 @@ function initializeUi(): void {
         document.dispatchEvent(new CustomEvent('sherlock:knowledge-session-chat', { detail: { sessionId, preserveTab: true } }))
       }
       document.addEventListener('sherlock:sidebar-document-will-open', onOpen)
-      try { id = await openSidebarDocument(app) }
+      try { id = await openSidebarDocument(app,signal) }
       finally { document.removeEventListener('sherlock:sidebar-document-will-open', onOpen) }
     }
     return id

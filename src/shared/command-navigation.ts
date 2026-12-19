@@ -17,6 +17,7 @@ export type CommandDestination = typeof destinations[keyof typeof destinations]
 export type ClientList = { list: 'projects' } | { list: 'search'; query?: string }
 export type ClientControl =
   | { kind: 'numbers'; value: 'show' | 'hide' | number }
+  | { kind: 'sidebar-row'; key: string }
   | { kind: 'blank'; app: ProjectApp }
   | ({ kind: 'pick'; position: number } & ClientList)
   | { kind: 'explore'; page: 'quick' | 'apps' | 'wallpapers' | 'usage' | 'close' }
@@ -198,6 +199,7 @@ export function clientTranscript(text: string, preferClient: boolean) {
   const fixed = text.replace(/^((?:打开|回到|返回|切换到)工作首页)[首页](?=[。！!]?\s*$)/u,'$1')
     .replace(/^((?:展开|收起|折叠)底部面板)[面板](?=[。！!]?\s*$)/u,'$1')
     .replace(/^收集(?=底部面板[。！!]?\s*$)/u, '收起')
+    .replace(/^((?:打开|进入|切换到)探索)业(?=的?(?:应用程序|快速开始|主题壁纸|管理用量)[。！!]?$)/u, '$1页')
   if (fixed !== text && clientCommands(fixed,preferClient)) return fixed
   if (!/绘画|工作曲|侧蓝/u.test(text) || /[「“《"]|名为|叫做?|标题为|输入|填入|粘贴|这(?:个|份|篇|张)(?:研究看板|看板|笔记|表格|演示)/u.test(text)) return text
   if (clientCommands(text, preferClient)) return text
@@ -217,7 +219,7 @@ export function clientTranscript(text: string, preferClient: boolean) {
   if (/(?:搜索|查找)(?:一下)?\s*(?:历史)?(?:会话|对话)|(?:会话|对话)(?:里|中)(?:搜索|查找)/u.test(text)) return text
   const repaired = text
     .replace(/((?:新建|创建)(?:一个|个)?(?:当前应用(?:模式下)?|本应用)的?)绘画(?=[，,。！!]|$)/u,'$1会话')
-    .replace(/((?:打开|进入|关闭)(?:奥德赛的?)?)绘画搜索(?=[，,。！!]|$)/gu,'$1会话搜索')
+    .replace(/((?:打开|进入|关闭)(?:奥德赛的?)?)绘画搜索(?=[，,。！!]|(?:选中?|选择|点(?:击)?)(?:第|最后)|$)/gu,'$1会话搜索')
     .replace(/按工作曲(?=显示|分组|排序|排列)/u,'按工作区')
     .replace(/(左|右)侧蓝(?=收起|展开|打开|关闭|[，,。！!]|$)/u,'$1侧栏')
   return repaired !== text && clientCommands(repaired,preferClient) ? repaired : text
@@ -238,6 +240,8 @@ export function clientCommands(text:string, preferClient=false, previousList?: C
   // nouns. Literal titles, search terms and dictation must stay intact.
   const commands = parts.flatMap(part => {
     // Opening or dismissing the search panel takes no literal query.
+    const choose = /^((?:打开|进入)(?:会话|对话)搜索)\s*((?:选中?|选择|点(?:击)?)(?:第|最后).+)$/u.exec(part)
+    if (choose) return [choose[1]!,choose[2]!]
     const label = part.replace(/(?:打开|关闭)(?:会话|对话)搜索$/u,'')
     if (/[「“《"]|名为|叫做?|标题为|输入|搜索|查找|填入|粘贴|这(?:个|份|篇|张)|^[把将]/u.test(label)) return [part]
     return part.split(/(?<=最近的?项目|项目列表)\s*(?=(?:选中?|选择|点(?:击)?)(?:第|最后))|(?<=\S)\s*(?=打开|进入|切换到|展开|收起|折叠|回到|返回|查看最近的?项目|关闭(?:会话|对话)搜索$)/u)

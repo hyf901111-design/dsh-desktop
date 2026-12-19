@@ -9,6 +9,7 @@ type Badge = { node: HTMLElement; action: Target; label: string; x: number; y: n
 const candidates = [
   '[data-dsh-sidebar-root] :is([data-sidebar-home],[data-messaging-entry],[data-sidebar-session-search],[data-sidebar-session-view],.hHd-Xa_toggle,[data-explore-trigger])',
   '[data-navigation-rail] [data-navigation-slot][data-navigation-app]',
+  '[data-dsh-sidebar-root] [data-sidebar-recent-list] [data-sidebar-recent-row] > button[data-recent-key]:not([data-project-folder])',
   '[data-home-app-shortcuts] button[data-home-app]',
   'button[data-odyssey-panel-entry]', 'button[data-workspace-app-recent]', 'button[data-workspace-app-back]',
   '#ew-app-welcome-recent button[data-workspace-app-project]',
@@ -21,6 +22,7 @@ function actionFor(node: HTMLElement): Target | undefined {
   const data = node.dataset
   const rail = node.closest<HTMLElement>('[data-dsh-sidebar-root]')
   if (rail) {
+    if (data.recentKey) return {kind:'sidebar-row',key:data.recentKey}
     if (node.hasAttribute('data-sidebar-home')) return 'home'
     if (node.hasAttribute('data-messaging-entry')) return 'messaging'
     if (node.hasAttribute('data-sidebar-session-search')) return {kind:'search',query:''}

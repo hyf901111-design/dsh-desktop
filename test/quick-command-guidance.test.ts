@@ -77,6 +77,11 @@ it('handles unpunctuated Mandarin and contextual homophones without turning othe
   expect(hear('搜索绘画作品')).toBe('搜索绘画作品')
   expect(hear('搜索绘画新笔记',false)).toBe('搜索绘画新笔记')
   expect(hear('搜索会话绘画新笔记')).toBe('搜索会话绘画新笔记')
+  expect(targets(hear('打开探索业的应用程序')!)).toEqual([{kind:'explore',page:'apps'}])
+  expect(targets(hear('打开绘画搜索选第一个。')!)).toEqual([
+    {kind:'search',query:''},{kind:'pick',list:'search',query:'',position:1}
+  ])
+  expect(targets(hear('搜索会话选第一个')!)).toEqual([{kind:'search',query:'选第一个'}])
   expect(hear('三人打开笔记')).toBeUndefined()
   expect(hear('三人显示编号')).toBe('显示编号')
   expect(hear('三人停一下')).toBe('停一下')
@@ -91,6 +96,29 @@ function page(html: string) {
   return doc
 }
 const signal=new AbortController().signal
+it('requests clarification about ambiguous digits and creation instead of sending them to the desktop',async()=>{
+  const rpc = vi.fn(),go = vi.fn()
+  const execution=new CommandExecution(rpc,'unused',undefined,undefined,undefined,go,undefined,()=>true)
+  await expect(execution.run('选择编号是',signal,vi.fn())).rejects.toThrow('请重说编号')
+  await expect(execution.run('新建 even空白演示文稿。',signal,vi.fn())).rejects.toThrow('请重说')
+  expect(go).not.toHaveBeenCalled()
+  expect(rpc).not.toHaveBeenCalled()
+  execution.dispose()
+})
+
+it('preserves the key of a numbered sidebar row and checks the active conversation after it opens',async()=>{
+  const doc=page('<div data-dsh-sidebar-root><nav data-sidebar-recent-list><div data-sidebar-recent-row><button data-recent-key="session:a">新笔记</button></div><div data-sidebar-recent-row><button data-recent-key="session:b">新笔记</button></div></nav></div>')
+  const second=doc.querySelectorAll('button')[1]!
+  vi.spyOn(doc,'elementFromPoint').mockReturnValue(second)
+  vi.spyOn(second,'getBoundingClientRect').mockReturnValue(new doc.defaultView!.DOMRect(1,140,170,35))
+  const tips=commandNumbers(doc)
+  expect(tips.show()).toBe(true)
+  expect(tips.take(1)).toEqual({kind:'sidebar-row',key:'session:b'})
+  second.onclick=()=>second.setAttribute('aria-current','true')
+  expect(await runClientControl(doc,{kind:'sidebar-row',key:'session:b'},signal,vi.fn())).toBe(true)
+  expect(doc.querySelector('button')!.getAttribute('aria-current')).toBeNull()
+})
+
 it('resolves a search ordinal only after the correct final list is ready and that row acknowledges opening',async()=>{
   const doc=page('<dialog class="srb-session-search" open><input type=search value="财报"><div class="srb-session-search-results" aria-busy=true><button data-session-result="a"></button></div></dialog>')
   const list=doc.querySelector('div')!

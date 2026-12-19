@@ -14,6 +14,16 @@ type History = { events: Array<{ event: { type: string; seq: number; data: Messa
 } } }> }
 export type RefreshModels = (signal: AbortSignal) => Promise<string>
 type CommandInput = {id:string; query?:string; application?:string; follow:boolean; sentAt?:number}
+
+// Reject ambiguous, client-specific speech before the desktop agent can
+// act on it. Never guess a missing digit or infer document creation.
+function incompleteControl(text: string) {
+  const words = text.replace(/\s+/gu,'')
+  if (/^(?:请|帮我)?(?:点击?|点一下|选择?|打开)编号.{0,4}$/u.test(words))
+    return '请重说编号，例如「点击编号三」'
+  if (/^(?:新建|创建)[a-z]+空白(?:笔记|演示文稿|表格|看板)[。！!]?$/iu.test(words))
+    return '请重说要新建的内容，例如「新建空白演示文稿」'
+}
 type ActiveCommand = {
   cancel: AbortController; signal: AbortSignal; progress: (label: string) => void
   page?: PageControl; window?: WindowTarget; sessionId: string
@@ -242,7 +252,8 @@ export class CommandExecution {
 
   steer(text: string) {
     const active = this.running
-    if (!active || active.signal.aborted || clientCommands(text,this.clientFocused()) || clientBrowserRequest(text) ||
+    if (!active || active.signal.aborted || clientCommands(text,this.clientFocused()) ||
+      (this.clientFocused() && incompleteControl(text)) || clientBrowserRequest(text) ||
       commandWebsite(text) || websiteSequence(text)) return false
     // A send and close pair needs its own fresh observation and receipt.
     if (active.delivery || process.platform==='darwin' && sendThenClose(text)) return false
@@ -259,6 +270,10 @@ export class CommandExecution {
     this.recent = undefined
     const lastList = previous?.list && Date.now()-previous.at < 30_000 ? previous.list : undefined
     const local = this.navigate && clientCommands(text, preferClient, lastList)
+    if (!local && this.navigate && preferClient) {
+      const problem = incompleteControl(text)
+      if (problem) throw Error(problem)
+    }
     const browser = !local && this.navigate ? clientBrowserRequest(text) : undefined
     const followBrowser = previous?.clientBrowser && Date.now()-previous.at<180_000
     const input = browser ?? (!local && followBrowser ? clientBrowserInput(text) : undefined)
