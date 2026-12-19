@@ -6,12 +6,13 @@ let browser: any
 let bundle: string
 beforeAll(async()=>{
   const pw=await import(process.env.PLAYWRIGHT_MODULE_PATH?pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href:'playwright')
-  const result=await build({bundle:true,write:false,format:'iife',loader:{'.css':'text','.svg':'dataurl'},stdin:{
+  const result=await build({bundle:true,write:false,format:'iife',loader:{'.css':'text','.svg':'text','.png':'dataurl'},stdin:{
     resolveDir:process.cwd(),contents:`
     import {pointAtCommand, pointAtShortcut, watchCommandInput,commandNavigating,openCommandPreview} from './src/preload/command-pointer'
     import {commandNumbers} from './src/preload/command-numbers'
     import {runClientControl,prepareClientNavigation} from './src/preload/command-navigation'
     import {showSidebarSessionSearch} from './src/preload/sidebar-session-search'
+    import {mountAccountUi} from './src/preload/account-ui'
     import {clientCommands} from './src/shared/command-navigation'
     const $=selector=>document.querySelector(selector)
     const ledger=window.ledger={physical:[],virtual:[],opened:[],takeovers:0}
@@ -48,6 +49,20 @@ beforeAll(async()=>{
       $('[aria-current]')?.removeAttribute('aria-current')
       row.setAttribute('aria-current','true')
       ledger.opened.push(row.dataset.recentKey)
+    }
+    window.addPreferences=()=>{
+      const host=document.createElement('button')
+      host.className='VOzbGW_trigger'
+      host.onclick=()=>{
+        const frame=document.createElement('div')
+        frame.className='VOzbGW_overlay'
+        frame.innerHTML='<section class="VOzbGW_panel"><nav><div class="VOzbGW_navList"></div></nav><button class="VOzbGW_close">关闭</button></section>'
+        frame.querySelector('button').onclick=()=>frame.remove()
+        frame.style.cssText='position:fixed;top:5px;right:10px;width:340px;height:340px'
+        document.body.append(frame)
+      }
+      document.body.append(host)
+      mountAccountUi(document,async()=>({}))
     }
     $('#search').onclick=()=>showSidebarSessionSearch(document,{
       results:()=>['A','B','C'].map((key,i)=>({key,title:'同名的第三份预算草稿',area:'workspaces',time:101-i})),
@@ -191,6 +206,39 @@ it('confirms the exact same-title result in a real Odyssey search dialog without
     expect(await command('搜索会话“预算草稿”，然后打开第二条')).toBe(true)
     expect(await page.evaluate('observe()')).toMatchObject({opened:['B'],value:'',clicks:'0'})
     expect(await page.locator('dialog[open]').count()).toBe(0)
+  })
+})
+
+it('does not follow an ordinal into a different same-title conversation after live reordering',async()=>{
+  await fixture(async(page,command)=>{
+    await page.locator('#manual').focus()
+    expect(await command({kind:'search',query:'预算草稿'})).toBe(true)
+    await page.evaluate('document.querySelector("[data-session-result=B]").before(document.querySelector("[data-session-result=C]"))')
+    expect(await page.locator('[data-session-result]').nth(1).getAttribute('data-session-result')).toBe('C')
+    expect(await command({kind:'pick',list:'search',query:'预算草稿',position:2})).toBe(false)
+    await page.evaluate('document.querySelector("[data-session-result=C]").remove()')
+    expect(await command({kind:'pick',list:'search',query:'预算草稿',position:-1})).toBe(false)
+    expect(await page.evaluate('observe()')).toMatchObject({focus:'manual',opened:[],clicks:'0'})
+  })
+})
+
+it('does not let the asynchronously mounted settings back button steal an editor caret',async()=>{
+  await fixture(async(page,command)=>{
+    await page.evaluate('window.addPreferences()')
+    await page.locator('#manual').focus()
+    await page.evaluate("window.changes=[];document.addEventListener('focusin',e=>changes.push(e.target.className))")
+    expect(await command({kind:'settings',open:true})).toBe(true)
+    await page.locator('.sherlock-settings-back').waitFor({state:'attached'})
+    expect(await page.evaluate('window.changes')).toEqual([])
+    await page.evaluate("document.querySelector('.VOzbGW_panel').append(document.createElement('input'))")
+    await page.locator('.VOzbGW_panel input').focus()
+    expect(await command({kind:'settings',open:false})).toBe(false)
+    expect(await page.locator('.VOzbGW_panel input:focus').count()).toBe(1)
+    await page.locator('#manual').focus()
+    expect(await command({kind:'settings',open:false})).toBe(true)
+    expect(await page.evaluate('document.activeElement.id')).toBe('manual')
+    await page.evaluate('window.dispatchEvent(new Event("sherlock:settings-open"))')
+    expect(await page.locator('.sherlock-settings-back:focus').count()).toBe(1)
   })
 })
 

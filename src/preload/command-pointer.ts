@@ -41,14 +41,14 @@ function draw(doc: Document, x: number, y: number) {
 
 // Recheck the real hit target immediately before a single activation. The
 // event is local to that node, never sent to whatever is under the OS mouse.
-export function pointAtCommand(node: HTMLElement | null | undefined, activate = false) {
+export function pointAtCommand(node: HTMLElement | null | undefined, activate = false, valid?: () => boolean) {
   if (!node?.isConnected || node.closest(':disabled,[aria-disabled=true],[hidden],[inert],[aria-hidden=true]')) return false
   const doc = node.ownerDocument
   const win = doc.defaultView
   if (!win || win.closed) return false
   const rect = node.getBoundingClientRect()
   const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2
-  const hit = () => node.isConnected && node.checkVisibility({opacityProperty:true, visibilityProperty:true}) &&
+  const hit = () => (!valid || valid()) && node.isConnected && node.checkVisibility({opacityProperty:true, visibilityProperty:true}) &&
     node.contains(doc.elementFromPoint(x,y)) && !node.closest(':disabled,[aria-disabled=true],[hidden],[inert],[aria-hidden=true]')
   if (!(rect.width > 0 && rect.height > 0) || x < 0 || y < 0 || x >= win.innerWidth || y >= win.innerHeight || !hit()) return false
   draw(doc,x,y)

@@ -1,4 +1,5 @@
 import {createExploreOrb} from './explore-orb'
+import {commandNavigating} from './command-pointer'
 import {createQuotaRing, readExploreQuota, updateQuotaRing, type ExploreQuota} from './explore-quota'
 import exploreCopy from './explore-assets/account-copy.svg?raw'
 import exploreCheck from './explore-assets/account-check.svg?raw'
@@ -871,8 +872,9 @@ export function mountAccountUi(
     root.removeAttribute('aria-labelledby')
     const nav = root.querySelector('nav')!
     const back = button('返回应用', () => {
+      const preview = commandNavigating(document)
       root.querySelector<HTMLButtonElement>('.VOzbGW_close')?.click()
-      trigger?.focus()
+      if (!preview) trigger?.focus()
     })
     back.className = 'sherlock-settings-back'
     back.prepend(settingsNavIcon(document, 'back'))
@@ -918,7 +920,7 @@ export function mountAccountUi(
     if (pendingAccount) {
       pendingAccount = false
       renderAccount(root)
-    } else back.focus()
+    } else if (!commandNavigating(document)) back.focus()
   }
   const dismissMenuOutside = (event: Event) => {
     if (

@@ -20,6 +20,20 @@ const titleKey = (value: string) => value.normalize('NFKC').trim().toLowerCase()
 // an empty dialog block every subsequent app switch or hide its result.
 // Ownership ends on the first edit, even if the original text is restored.
 const commandQueries = new WeakMap<HTMLInputElement, string>()
+
+// An ordinal belongs to the results shown for that utterance. Live sync can
+// reorder two identically titled sessions or recycle the same button.
+const shownResults = new WeakMap<Element, (string | undefined)[]>()
+const resultKeys = (list:Element) => Array.from(
+  list.querySelectorAll<HTMLButtonElement>('button[data-session-result],button[data-workspace-app-project]'),
+  row => row.dataset.sessionResult ?? row.dataset.workspaceAppProject
+)
+function unchangedResult(list:Element, index:number, key:string, last:boolean) {
+  const shown = shownResults.get(list)
+  const current = resultKeys(list)
+  if (last && (index !== current.length-1 || shown && shown.length !== current.length)) return false
+  return (!shown || shown[index] === key) && current[index] === key
+}
 // Changing applications after a spoken Explore preview should not require
 // a separate close command. A manually opened or touched preview stays put.
 // Never dismiss an overlay to reach a relative target underneath it.
@@ -142,7 +156,8 @@ export async function runClientControl(doc: Document, action: Control, signal: A
         '[data-sidebar-recent-list] [data-sidebar-recent-row] > button[data-recent-key]:not([data-project-folder])'
       ) ?? []].find(row => row.dataset.recentKey === action.key)
       const ready = () => find()?.getAttribute('aria-current') === 'true'
-      return ready() || (click(find()) && wait(ready))
+      const row = find()
+      return ready() || (pointAtCommand(row,true,()=>!blocked() && find() === row) && wait(ready))
     }
     case 'settings': {
       if (!await closeExplore() || blocked()) return false
@@ -150,7 +165,12 @@ export async function runClientControl(doc: Document, action: Control, signal: A
         if (!settings()) win.dispatchEvent(new win.Event('sherlock:settings-open'))
         return wait(() => !!settings())
       }
-      return !settings() || (click(settings()?.querySelector('.VOzbGW_close')) && wait(() => !settings()))
+      const panel = settings()
+      if (!panel) return true
+      if (panel.contains(doc.activeElement) && doc.activeElement?.matches('input,textarea,select,[contenteditable]')) return false
+      // The stock close button is hidden once the Odyssey navigation mounts.
+      return click(panel.querySelector<HTMLElement>('.sherlock-settings-back') ?? panel.querySelector<HTMLElement>('.VOzbGW_close')) &&
+        wait(() => !settings())
     }
     case 'explore': {
       if (action.page === 'close') return closeExplore()
@@ -178,23 +198,29 @@ export async function runClientControl(doc: Document, action: Control, signal: A
         if (!list || !await wait(() => !!list.querySelector('button[data-workspace-app-project]'))) return false
         if (list !== doc.querySelector(projectList) || body.workspaceWelcomeApp !== app || body.workspaceSurface !== 'app-welcome') return false
         const rows = list.querySelectorAll<HTMLButtonElement>('button[data-workspace-app-project]')
-        const row = rows[action.position < 0 ? rows.length - 1 : action.position - 1]
+        const index = action.position < 0 ? rows.length - 1 : action.position - 1
+        const row = rows[index]
         const id = row?.dataset.workspaceAppProject
-        return !!id && click(row) && wait(() => projectReady(app,id))
+        return !!id && pointAtCommand(row,true,()=>!blocked() && row.dataset.workspaceAppProject === id &&
+          unchangedResult(list,index,id,action.position<0)) && wait(() => projectReady(app,id))
       }
       const field = search()
       const list = field?.closest('dialog')?.querySelector<HTMLElement>('.srb-session-search-results')
       if (!field || !list || !await wait(() => list.getAttribute('aria-busy') !== 'true')) return false
       if (field !== search() || !list.isConnected || (action.query !== undefined && action.query !== field.value)) return false
       const rows = list.querySelectorAll<HTMLButtonElement>('button[data-session-result]')
-      const row = rows[action.position < 0 ? Number(list.dataset.resultCount) - 1 : action.position - 1]
+      const index = action.position < 0 ? Number(list.dataset.resultCount) - 1 : action.position - 1
+      const row = rows[index]
       const key = row?.dataset.sessionResult
       if (!key) return false
       let opened = false
       const accept = (event: Event) => { if ((event as CustomEvent).detail?.key === key) opened = true }
       doc.addEventListener('sherlock:search-session-opened',accept)
       try {
-        return click(row) && await wait(() => opened && !search())
+        return pointAtCommand(row,true,()=>!blocked() && field === search() &&
+          (action.query === undefined || action.query === field.value) && row.dataset.sessionResult === key &&
+          list.getAttribute('aria-busy') !== 'true' && unchangedResult(list,index,key,action.position<0)) &&
+          await wait(() => opened && !search())
       } finally {
         doc.removeEventListener('sherlock:search-session-opened',accept)
       }
@@ -241,6 +267,12 @@ export async function runClientControl(doc: Document, action: Control, signal: A
       if (owned && (!current || action.query)) {
         commandQueries.set(field, field.value)
         field.addEventListener('input', () => commandQueries.delete(field), { once: true })
+        const list = field.closest('dialog')?.querySelector('.srb-session-search-results')
+        if (list) {
+          if (!await wait(() => list.getAttribute('aria-busy') !== 'true') || !list.isConnected ||
+              field !== search() || commandQueries.get(field) !== field.value) return false
+          shownResults.set(list,resultKeys(list))
+        }
       }
       return field.isConnected && (!action.query || field.value === action.query)
     }
@@ -254,9 +286,17 @@ export async function runClientControl(doc: Document, action: Control, signal: A
       doc.dispatchEvent(new win.CustomEvent('sherlock:knowledge-show-section', { detail: action.section }))
       return wait(() => body.workspaceSurface === 'knowledge' &&
         doc.querySelector<HTMLElement>('.knowledge-header-tabs [aria-current=page]')?.dataset.knowledgeSection === action.section)
-    case 'recent-projects':
-      return body.workspaceSurface === 'app-welcome' && (!!doc.querySelector(projectList) ||
-        (click(doc.querySelector<HTMLElement>('[data-workspace-app-recent]')) && wait(() => !!doc.querySelector(projectList))))
+    case 'recent-projects': {
+      if (body.workspaceSurface !== 'app-welcome') return false
+      if (!doc.querySelector(projectList) && (!click(doc.querySelector<HTMLElement>('[data-workspace-app-recent]')) ||
+          !await wait(() => !!doc.querySelector(projectList)))) return false
+      const list = doc.querySelector(projectList)
+      if (!list) return false
+      const keys = resultKeys(list)
+      if (keys.length) shownResults.set(list,keys)
+      else shownResults.delete(list)
+      return true
+    }
     case 'project': {
       if (!await showWelcome(action.app)) return false
       let catalog = requestWorkspaceProjects(doc, action.app)
