@@ -99,7 +99,22 @@ static bool CommandCaution(NSString *words) {
   // A fully named reset can preserve other facets. An omitted target
   // or generic "别动" is still a stop. The app also verifies the fields
   // are distinct and that the page still owns both controls.
-  if (words.length <= 72 && [words rangeOfString:
+  // A tab name embedded in a preservation clause is sometimes spelt
+  // phonetically. Compare only that noun, with tones, on a local copy.
+  // The original text and both verbs still go to the controller.
+  NSString *resetWords = words;
+  if (words.length <= 72 && [words containsString:@"搜"]) {
+    NSRange noun = [words rangeOfString:
+        @"\\p{Han}{2}(?=(?:就|都|也)?(?:别|不要|不用)(?:动|改|换|切换)(?:哈|啊|呀)?[。!！]*$)"
+        options:NSRegularExpressionSearch];
+    if (noun.location != NSNotFound) {
+      NSString *label = [words substringWithRange:noun];
+      if ([[label stringByApplyingTransform:NSStringTransformMandarinToLatin reverse:NO]
+            isEqualToString:[@"页签" stringByApplyingTransform:NSStringTransformMandarinToLatin reverse:NO]])
+        resetWords = [words stringByReplacingCharactersInRange:noun withString:@"页签"];
+    }
+  }
+  if (words.length <= 72 && [resetWords rangeOfString:
       @"^(?:哎|唉|嗯|那|请|帮我|给我|替我|把|将|先|再|现在|当前|的|[，,])*(?:搜索(?:栏|框|词|条件)?(?:里的?)?|关键[字词]|(?:任务)?(?:类型|状态)(?:的选择)?)(?:给我|帮我)?(?:清[空除掉理了]|重置|去掉|抹掉|拿掉)[呗吧哈呀]?[，,]?(?:(?:当前|现在)(?:的|这个)?)?(?:其[他它余](?:条件|筛选|选项)|状态|类型|分类|排序|页签)(?:就|都|也)?(?:别|不要|不用)(?:动|改|换|切换)(?:哈|啊|呀)?[。!！]*$"
       options:NSRegularExpressionSearch].location != NSNotFound) return false;
   if (words.length <= 72 && [words rangeOfString:
@@ -108,7 +123,7 @@ static bool CommandCaution(NSString *words) {
   // Page-state questions are answered by the client. This gate admits
   // audio only; both transcripts must still pass the controller's vetoes.
   NSString *uiQuestion = [words stringByReplacingOccurrencesOfString:
-      @"(?:请|也|就|先)?(?:别|不用|不要)(?:给我)?(?:改动?|动|修改|变动|更改|换|切换?|跳转)(?:(?:当前|现在|刚才|原来|已有|现有|我)的?)?(?:页(?:面|签)?|界面|见面|设置|筛选(?:条件)?|状态|排序|分类|列表|选项|主题|内容|位置|标签页|什么|啥)(?:哈|啊|哦|了|呀|吧)?"
+      @"(?:请|也|就|先)?(?:别|不用|不要)(?:给我)?(?:改动?|动|修改|变动|更改|换|切换?|跳转)(?:(?:当前|现在|刚才|原来|已有|现有|我)的?)?(?:页(?:面|签)?|界面|见面|设置|筛选(?:条件)?|条件|状态|排序|分类|列表|选项|主题|内容|位置|标签页|什么|啥)(?:哈|啊|哦|了|呀|吧)?"
       withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0, words.length)];
   // The on-device prefix may end halfway through a read-only qualifier.
   // A complete final still has to be admitted by the controller.

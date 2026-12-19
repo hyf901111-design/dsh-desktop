@@ -5,6 +5,7 @@ import { createWorkHost } from '../src/main/quick-command/workspace-host'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { beforeAll, afterAll, expect, it, vi } from 'vitest'
+import { corroborateQuery, pendingViewQualifier, qualifiedInterface } from '../src/main/quick-command/interface-speech'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import { interfaceCandidate, interfacePlan } from '../src/main/quick-command/interface-intent'
 import { CommandExecution } from '../src/main/quick-command/execution'
@@ -245,6 +246,8 @@ it('reads both sides of a facet and uses dictated character counts only as a bou
   const {page,run,state}=await fixture('integrations')
   try{
     expect(await run('切到插件的技能分类，再报一下总共有多少项')).toContain('4 项')
+    expect(await run('在这个分类里搜一下排版','在这个分类里搜一下拍板')).toMatch(/2 项/)
+    expect(await run('清掉搜索条件，当前页签别动')).toMatch(/4 项/)
     expect(await run('搜索框里填排版这两个字','搜索框里填排版这俩字')).toContain('2 项')
     expect(await run('结果里开着的和关着的名称分别是什么')).toMatch(/已启用 1 项.*手册排版.*未启用 1 项.*图文排版/)
     expect(await run('清掉关键词，不要切换分类')).toMatch(/4 项.*技能/)
@@ -421,4 +424,28 @@ it('reports both the current tab and the other open tabs when asked without allo
     expect(await ui.run({text,local:text},new AbortController().signal,vi.fn())).toBe(answer)
   }
   expect(go).not.toHaveBeenCalled()
+})
+
+it('limits provisional inspection handling to a reversible prefix, never treating a cancellation as a final question',()=>{
+  for (const end of ['别改当','不要改之前的筛选条','不要跳转到其','别切换原来','别动当前的排','别动原来的标']) {
+    const phrase='列表里有几条啊？'+end
+    if(end==='不要跳转到其')expect(pendingViewQualifier(phrase)).toBe(false)
+    else expect(pendingViewQualifier(phrase)).toBe(true)
+    expect(qualifiedInterface(phrase)).toBeUndefined()
+  }
+  for(const tail of ['还','还有左侧栏有','跟右边有没有','以及']) {
+    const s='核对一下刚才列表排序调得对不对，'+tail
+    expect(pendingViewQualifier(s)).toBe(true)
+  }
+  for(const phrase of ['不对，取消','刚才排序对不对，等等','排序调得对不对，还有删除文件','打开文件，别改当','现在列表有几条，别改了，算了','先别改页面，别动当前的排']){
+    expect(pendingViewQualifier(phrase)).toBe(false)
+  }
+})
+
+it('grounds a disputed Chinese search spelling only in one visible candidate and never in private rows',()=>{
+  const fixture=(...names:string[])=>({groups:{current:{names,count:names.length}}} as unknown as InterfaceSnapshot)
+  expect(corroborateQuery('扬帆','杨凡',fixture('杨凡项目'))).toEqual('杨凡')
+  expect(corroborateQuery('扬帆','杨凡',fixture('杨凡项目','扬帆出海'))).toBeUndefined()
+  expect(corroborateQuery('扬帆','杨凡',fixture('羊凡'))).toBeUndefined()
+  expect(corroborateQuery('扬帆','央房',fixture('扬帆出海'))).toBeUndefined()
 })

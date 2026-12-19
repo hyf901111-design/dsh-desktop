@@ -1292,6 +1292,8 @@ it('buffers a partial view qualification on device until it is complete, includi
   for(const [mode,stem,interim,tail] of [
     ['knowledge','列表只显示PDF和Word','别格式暂时别','别的格式暂时别出来'],
     ['integrations','把搜索词清掉','别换分','别换分类'],
+    ['knowledge','这些文件里 PDF 有几份啊？','别改当','别改当前的条件'],
+    ['knowledge','这些文件里 PDF 有几份啊？','别动原来的筛选条','别动原来的筛选条件'],
   ] as const)for(const withdrawn of [true,false]){
     const binding={mode,sessionId:'list',ownerAccountId:'qa',generation:'fixture'}
     const run=vi.fn(async()=> 'view changed')
