@@ -33,6 +33,22 @@ it('resolves a full demonstrative as the current selection before looking up par
   expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
 })
 
+it('uses explicit board roles for unambiguous read-only measurements and preserves complete names for writes',async()=>{
+  const {board,run}=setup()
+  expect(interfaceCandidate('把门店客流卡的宽调到420试试','research')).toBe(true)
+  expect(await run('读一下客流卡的宽高，是320和240没错吧？')).toContain('门店客流，宽 380、高 260')
+  await expect(run('上周汇总卡片的宽高是多少')).resolves.toContain('上周汇总，宽 340')
+  await expect(run('核对汇总卡的尺寸是多少')).rejects.toThrow()
+  await expect(run('把客流卡的宽调到420')).rejects.toThrow()
+  await run('把门店客流卡的宽调到420，试试','把门店客流卡的宽调到420试试。')
+  expect(board.state.artifacts.find(n=>n.id==='a')!.width).toBe(420)
+  await run('把右下卡标题改为本月统计')
+  expect(board.state.artifacts.find(n=>n.id==='d')!.title).toBe('本月统计')
+  board.state.artifacts.find(n=>n.id==='c')!.title='本月统计卡'
+  await expect(run('把本月统计卡的高度改成250')).rejects.toThrow()
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
+})
+
 it('reads and edits the current board through the active capability catalog, using visual order instead of storage order',async()=>{
   const {board,run,navigate,model}=setup()
   const ask='研究看板上总共有多少张卡片，按顺序念一下标题'

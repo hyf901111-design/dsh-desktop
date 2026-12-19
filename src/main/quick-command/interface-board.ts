@@ -15,7 +15,7 @@ type BoardEdit =
   | { op:'dimensions'; changes:GeometryChange[] }
   | { op:'update'; id:string; selection?:string[]; fields:{title?:string; width?:number; height?:number} }
 
-const board=/看板|画布|画板|卡片|组件|卡块|张卡(?!号|券|余额)/u
+const board=/看板|画布|画板|卡片|组件|卡块|张卡(?!号|券|余额)|(?<!信用|银行|会员|储值|储蓄|借记|购物|公交|身份)卡(?=的?(?:宽|高|尺寸|大小|标题|名字|名称|位置|有没有重叠|有没有遮挡))/u
 const action=/改|调|换|设[为成置]|变成|命名|改名|整理|排版|排一下|重新排|撤[销消回]|还原/u
 const asking=/核对|核查|确认|看下|哪里|哪[个张几些一]|几个|几[张块条]|多少|多大|多高|多宽|是啥|什么|叫啥|标题|名称|读|念|报[出一给]|选中|重叠|遮挡|能编辑|锁定|只读|尺寸|位置|有没|列出|看看|检查|查[一查下]|[?？吗呢]/u
 const cannot='请说清要操作的卡片和字段，未更改看板'
@@ -82,6 +82,20 @@ function reference(s:string) {
     .replace(/(?:[的那这张个块]|[那这]一|组件|卡片|卡块|上面|(?<![左右最])上)+$/u,'')
 }
 function candidates(view:Board,raw:string,write:boolean):{matches:Card[];selection?:string[]}{
+  // A bare role suffix is legal only inside an already-bound board.
+  // When a literal title ends in 卡 and the shorter address is also
+  // meaningful, require an explicit role instead of choosing between them.
+  if(/卡的?$/u.test(raw)){
+    const subject=reference(raw)
+    const short=subject.slice(0,-1)
+    const exact=view.nodes.filter(n=>n.title&&normal(n.title)===normal(subject))
+    if(exact.length){
+      if(view.nodes.some(n=>n.title&&normal(n.title)===normal(short))||spatialReference(short)||chosen.test(short))throw Error(unique)
+      return {matches:exact}
+    }
+    if(short.length<2||/(?:信用|银行|储值|借记|购物|会员|交通|公交|储蓄)$/u.test(short))throw Error(unique)
+    raw=raw.replace(/卡的?$/u,'卡片')
+  }
   const selectedAddress=/^(?:结合|就|针对|对|以)?((?:当前|现在|我|已|被|刚才|手动){0,4}(?:选中|圈选|选)的)(?:这个|那个|这张|那张)?(?:为准)?(?:把|将)?$/u.exec(raw)
   const target=reference(selectedAddress?.[1]??raw)
   const {nodes}=view
@@ -205,6 +219,17 @@ function read(view:Board,raw:string,last?:LastEdit) {
       return place.length===1?place[0]!:phrase
     })
 
+  // For inspection only, an explicit role can narrow a fragment to a
+  // single live title. Never feed a fragment back into a mutation.
+  const inspectName=/^(?:请你?|帮我|替我|给我|看看|查一下|看下|核对(?:一下)?|读一下|读|念|报一下|确认|查下){0,5}([\p{Script=Han}A-Za-z0-9]{2,48}?)(?:那张|这张)?(卡片|卡块|组件|卡)的?(?:宽度?|高度?|宽高|尺寸|大小)(?:现在|目前)?(?:有|是|是不是|分别是|为|多少|多大|多高|多宽|各是|是多少)?(?:[0-9一二三四五六七八九十百千零和及乘以×x、像素]{1,24})?(?:没错|正确|对不对|对|吧|吗|呢|呀)*$/iu.exec(text)
+  if(inspectName&&!/选中|选的|圈选|刚才|刚刚|上次|第|[左右][上下]|最高|最宽|最窄|最矮|所有|全部|每张|整[个张]|几张|上面|下面|左边|右边|最后|[上下][排列]|看板|画布|排在/u.test(inspectName[1]!)){
+    const name=normal(inspectName[1]!)
+    const found=view.nodes.filter(n=>n.title&&normal(n.title)===name)
+    const literal=inspectName[2]==='卡'?view.nodes.filter(n=>n.title&&normal(n.title)===name+'卡'):[]
+    const matches=found.length||literal.length?[...found,...literal]:view.nodes.filter(n=>n.title&&normal(n.title).includes(name))
+    if(matches.length!==1)throw Error(unique)
+    return attributes(view,matches[0]!,true,false)
+  }
   const named=namedMeasurement(text)
   if(named){
     const found=view.nodes.filter(n=>n.title&&normal(n.title)===normal(named.name))
@@ -398,7 +423,7 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
     if(schema.type!=='string'||value.length>Math.min(90,schema.maxLength??90)||/^[啊哈哦吧呀呢]$/u.test(value))throw Error(cannot)
     return {op:'update',id:node.id,selection,fields:{title:value}}
   }
-  return validatedDimension(view,node,field,dimension(value),selection)
+  return validatedDimension(view,node,field,dimension(value.replace(/(?:[，,]?(?:试试|看看效果))$/u,'')),selection)
 }
 function validatedDimension(view:Board,node:Card,field:'width'|'height',n:number,selection?:string[]):BoardEdit{
   const schema=node.capabilities?.fields?.[field]
