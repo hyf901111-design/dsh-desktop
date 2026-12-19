@@ -521,6 +521,9 @@ test('keeps audio for polite requests but vetoes a revised question or negation'
   let time = 0
   for (const phrase of ['能不能帮我切到表格？','打开表格了吗？','你能帮我打开笔记吗？','能不能帮我不要打开设置？',
     '把资料库打开，行吗 ？','先 别 打开知识库，行吗 ？',
+    '在帮我检查第三页的文字和图形有没有重叠吗？','在帮我把第三页的图片挪到右边吗？',
+    '帮我看一下，这张表格是不是有重复行？','帮我检查这一页，是不是要删除内容？',
+    '再帮我检查第七页的正文是否超出了页面？','先别帮我检查这一页是否符合模板',
     '请帮我查查这几行相差多少钱 ？','帮我查查，是不是不要操作了？',
     '新建一份演示介绍为什么会下雨','为什么新建一份演示','给第三页写一句备注讲怎么做','先别写备注解释为什么',
     '能帮我看一眼第三行用的什么格式？','我说帮我看一眼第三行用的什么格式？',
@@ -537,7 +540,7 @@ test('keeps audio for polite requests but vetoes a revised question or negation'
     await flush()
   }
   assert.deepEqual(events.map(e=>e.type).filter(t=>['command-end','command-reset'].includes(t)),
-    Array(10).fill(['command-end','command-reset']).flat())
+    Array(13).fill(['command-end','command-reset']).flat())
   native.cancel(id)
 })
 

@@ -36,6 +36,16 @@ static bool CommandCaution(NSString *words) {
   // punctuation, or even between syllables of a withdrawal.
   words = [[words componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
       componentsJoinedByString:@""];
+  // “帮我检查这页是不是…” asks for a document inspection. Keep all the
+  // other vetoes; in particular an embedded cancellation still wins.
+  if ([words rangeOfString:@"^(?:先|再|在|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我)+(?:看|查|核对|检查|读).{0,32}(?:页|幻灯片|表格|行|列|单元格|正文|标题|图表|图注|栏)"
+                  options:NSRegularExpressionSearch].location != NSNotFound &&
+      [words rangeOfString:@"(?:修改|改成|替换|换成|填入|打开|关闭|挪到|移到|点击|生成|添加|写入|发送|提交|转发|删除|清空|付款|支付|购买|安装|授权|密码|验证码)"
+                  options:NSRegularExpressionSearch].location == NSNotFound) {
+    if ([words hasPrefix:@"在帮我"]) words = [words substringFromIndex:1];
+    words = [[words stringByReplacingOccurrencesOfString:@"是不是" withString:@"是"]
+        stringByReplacingOccurrencesOfString:@"是否" withString:@"是"];
+  }
   if ([words rangeOfString:@"不要|不许|禁止|别点|别开|别展开|别收起|别切换|别新建|不需要|先别|没让|他说|她说|你说|我说|说过|是不是|要不要|会不会|如果|假如|的时候|算了|不对|等等|等一等|稍等|打住|改主意|撤回|别动|停在这|先停"
                   options:NSRegularExpressionSearch].location != NSNotFound) return true;
   // Questions can be the content of an authored page, note or cell. Keep

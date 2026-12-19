@@ -484,6 +484,18 @@ it('fails closed when two readings disagree on the page even if the model resolv
   })).toBeUndefined()
 })
 
+it('keeps spoken copy out of the address and blocks a page reference lost by either recognizer',()=>{
+  const binding=fixture('presentation').runner.current()
+  const intent=JSON.stringify(writeField)
+  const text='把第三页标题改成回到第一页'
+  expect(parseScope(intent,{binding,text,local:'把第3页标题改成回到第一页'})?.pages).toEqual([3])
+  for(const local of ['把这页标题改成回到第一页','把第3夜标题改成回到第一页','把标题改成回到第一页']){
+    expect(parseScope(intent,{binding,text,local})).toBeUndefined()
+    expect(parseScope(intent,{binding,text:local,local:text})).toBeUndefined()
+  }
+  expect(parseScope(intent,{binding,text:'把这一页标题改成封面和最后一页'})?.pages).toEqual([])
+})
+
 it('requires explicit write permission for each adjacent numeric range',async()=>{
   const f=fixture('spreadsheet')
   const format={op:'format',sheetId,range:'C2:C3',format:{numberFormat:'0.0%'}}
@@ -697,6 +709,63 @@ it('transforms a named body in place even if a classifier proposed an overlay',a
   expect(f.view(2)).toHaveLength(before.length)
   expect(f.view(2).slice(0,4)).toEqual(before.slice(0,4))
   expect(f.view(2).at(-1)?.text).toBe('由两位同事检查工具')
+})
+
+it('recovers field names from both speech streams for inspection without normalizing any user copy',async()=>{
+  const f=existingTemplate()
+  const read=(text:string,local:string)=>f.runner.run({text,local,binding:f.runner.current()},f.abort.signal,vi.fn())
+  expect(await read('请读一下第二页的副标，提。','请读一下第二页的副标提')).toBe('外勤准备')
+  expect(await read('请读一下第三页的右栏正闻。','请读一下第三页的右栏正文')).toBe('穿戴救生衣')
+  expect(f.model).not.toHaveBeenCalled()
+  await f.run('第三页的标题改成，正闻和图著的旅途。',writeField)
+  expect(f.view(2).find(e=>e.role==='title')?.text).toBe('正闻和图著的旅途')
+})
+
+it('keeps status questions about a field read-only across both transcripts',()=>{
+  const binding=existingTemplate().runner.current()
+  for(const text of ['麻烦看看这页的图注，是不是挡住图了？','再帮我检查第六页的页脚是不是太低了？']){
+    expect(workAdmission(text,'presentation')).toBe(true)
+    expect(parseScope(JSON.stringify(writeField),{text,binding,local:text})?.intent).toBe('read')
+  }
+  for(const text of ['帮我看这页是不是要改成黑底','帮我看看这页是不是要删掉','是不是要换成新标题','麻烦看一下标题是不是重了，先别动']){
+    expect(workAdmission(text,'presentation')).toBe(false)
+  }
+})
+
+it('places a caption below the referenced chart without moving the chart or changing the master',async()=>{
+  const f=existingTemplate()
+  const deck=f.after()
+  const slide=deck.slides[2]!
+  slide.elements=slide.elements.filter(e=>e.id!=='east')
+  slide.elements.push({id:'plot',type:'chart',left:515,top:164,width:333,height:212,rotate:0},
+    {id:'note',type:'text',left:529,top:351,width:230,height:20,rotate:0,
+      content:'<p><span style="font-size:9.33px">注：季度观测</span></p>'})
+  f.presentation.save(key,2,deck,true)
+  expect(await f.runner.run({text:'请检查第3页的图，柱是不是压到图表了？',local:'请检查第三页的图著是不是压到图表了',
+    binding:f.runner.current()},f.abort.signal,vi.fn())).toContain('有重叠')
+  expect(f.model).not.toHaveBeenCalled()
+  await f.runner.run({text:'请把第三页的图注移到图表下方，跟图表左对齐。',local:'请把第三页的图柱移到图表下方跟图表左对齐',
+    binding:f.runner.current()},f.abort.signal,vi.fn())
+  expect(f.model).not.toHaveBeenCalled()
+  const after=f.after().slides[2]!.elements
+  expect(after.slice(0,-1)).toEqual(slide.elements.slice(0,-1))
+  expect(after.at(-1)).toEqual({...slide.elements.at(-1),left:515,top:384})
+  expect(await f.run('看看第三页，图注跟图表是否重叠？',{intent:'read'})).toContain('没有重叠')
+  await f.run('撤销第三页刚才移动的图注',{intent:'undo'})
+  expect(f.after().slides[2]!.elements).toEqual(slide.elements)
+  await expect(f.run('把第三页图注挪到折线图下面',{intent:'edit',actions:['move']})).rejects.toThrow('明确对应')
+  expect(f.after().slides[2]!.elements).toEqual(slide.elements)
+})
+
+it('refuses to place text over a second element or across the footer reserve',async()=>{
+  const f=existingTemplate()
+  const deck=f.after()
+  deck.slides[2]!.elements.push({id:'plot',type:'image',left:510,top:234,width:286,height:225},
+    {id:'note',type:'text',left:516,top:430,width:272,height:29,
+      content:'<p><span style="font-size:9.33px">注：演练数据</span></p>'})
+  f.presentation.save(key,2,deck,true)
+  await expect(f.run('把这页图注移到图片下方，靠左。',{intent:'edit',actions:['move']})).rejects.toThrow('空间不足')
+  expect(f.after()).toEqual(deck)
 })
 
 it('compiles named categorical charts locally from the editor schema after intent authorization',async()=>{

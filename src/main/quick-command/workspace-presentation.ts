@@ -1,4 +1,4 @@
-import { names, requestedRoles } from './workspace-fields'
+import { fieldTarget, names, readingRoles, requestedRoles } from './workspace-fields'
 import { pinyin } from 'pinyin-pro'
 import { matchesPresentationTextRange } from '../../shared/presentation-element-text'
 import { spokenOrdinal } from '../../shared/command-navigation'
@@ -114,6 +114,7 @@ export function requestedSlides(scope:WorkScope, position:EditorPosition, list:O
        scope.pages.some(n=>(n<0?list.length+1+n:n)!==current))throw Error('请先在指定页选中要操作的内容')
     return [current]
   }
+  text=fieldTarget(text)
   const numbers=new Set(scope.pages.map(n=>n<0?list.length+n+1:n))
   if(/封面|封底/u.test(text) && !/第[一二三四五六七八九十\d]+页/u.test(text)){
     for(const [word,kind,defaultPage] of [['封面','cover',1],['封底','closing',list.length]] as const){
@@ -127,7 +128,7 @@ export function requestedSlides(scope:WorkScope, position:EditorPosition, list:O
   }
   if(currentPage.test(text))numbers.add(current)
   if(numbers.size)return [...numbers]
-  if(current&&scope.intent==='read'&&requestedRoles(text).size&&
+  if(current&&scope.intent==='read'&&readingRoles(text).size&&
       !/所有|各页|全部|全文|每[个张一]?页|刚才|刚刚|[上下]一[页张]|最后|全篇|整[份个]|哪[页张一]/u.test(text))return [current]
   if(current&&scope.intent==='edit'&&scope.actions.every(a=>['text','move','addText','tableCell','chartData','chartType'].includes(a))
       && !/所有|各页|全部|全文|每[个张一]?页|刚才|刚刚|上[一张]页|下[一张]页|最后|全篇|整[份个]/u.test(text))return [current]
@@ -174,7 +175,7 @@ export function presentationActions(text:string,actions:string[]){
   return actions
 }
 export function presentationAgreement(cloud:string,local:string){
-  const side=(text:string)=>[...new Set(text.match(/[左右](?=边|栏|侧|列|手|半|面)/gu)??[])]
+  const side=(text:string)=>[...new Set(fieldTarget(text).match(/[左右](?=边|栏|侧|列|手|半|面)/gu)??[])]
   const sides=side(cloud),other=side(local)
   if(sides.length===1&&other.length===1&&sides[0]!==other[0])return false
   const a=requestedRoles(cloud),b=requestedRoles(local)
@@ -190,6 +191,7 @@ export function matchesPresentationUndo(text:string, pages:number[],last:{
   const expected=requestedRoles(text)
   if(/(?:新建|新增|加|增|补|插|添|追加).{0,8}(?:页|幻灯片)|加页/u.test(text)&&
     (last.actions.length!==1||last.actions[0]!=='addSlide'))return false
+  if(/挪|移[动到过至]|摆放|位置|对齐/u.test(text)&&last.actions.some(a=>a!=='move'))return false
   if(/讲稿|备注/u.test(text)&&last.actions.some(a=>a!=='notes'))return false
   if(filename.test(text)&&last.actions.some(a=>a!=='rename'))return false
   if(expected.size&&(!last.fields.length||last.fields.some(f=>!expected.has(f))||
@@ -205,8 +207,9 @@ export function matchesPresentationUndo(text:string, pages:number[],last:{
 const sides:Record<string,string>={left:'左栏',right:'右栏',center:'中栏',full:'通栏'}
 function fieldChoices(els:Data[],role:string,text:string){
   let choices=els.filter(e=>e.role===role)
-  const left=/左(?:侧|面|边|手|栏|列|半)|\bleft\b/iu.test(text)
-  const right=/右(?:侧|面|边|手|栏|列|半)|\bright\b/iu.test(text)
+  const reference=fieldTarget(text)
+  const left=/左(?:侧|面|边|手|栏|列|半)|\bleft\b/iu.test(reference)
+  const right=/右(?:侧|面|边|手|栏|列|半)|\bright\b/iu.test(reference)
   if(left!==right&&!['title','subtitle','date','byline'].includes(role))
     choices=choices.filter(e=>e.area===(left?'left':'right'))
   if(choices.length>1){
@@ -258,6 +261,27 @@ export function directStyleLookup(text:string){
     !/改|换|写|做|用.{0,4}模板做|恢复|复原|重置|还原|调[回为整]|加[上粗个一]|新增|插入|怎么|为什么|帮我把|应用到|设成|设为|按.{0,12}排版|能不能|可不可以|提取|输出|生成|比较|对比|建议|分析|翻译|汇总|总结/u.test(text)
 }
 
+// Resolve an explicit read-back in the live editor. A request to explain
+// or summarize what the author meant still belongs to the account model.
+export function literalRead(text:string){
+  return /^(?:再|先|接着)?(?:请你?|麻烦你?|帮我|替我|给我|帮忙)*(?:念|读|朗读|复述)/u.test(text.replace(/\s+/gu,''))&&
+    !/然后|再把|顺便|改|写|总结|看看|说说|分析|讲讲|翻译|解释|概括|第.{1,3}[行段句字]|前.{1,3}个字|最后.{1,3}个字|每一|所有|几号|什么|多少|谁|哪个|为何|整个|全文/u.test(text)
+}
+export function literalAnswer(doc:WorkDocument,instruction:string){
+  if(!literalRead(instruction)||doc.pages.size!==1)return
+  const page=[...doc.pages.values()][0]!
+  const roles=readingRoles(instruction)
+  if(!roles.size)return
+  const rows=[]
+  for(const role of roles){
+    const fields=fieldChoices(page.elements,role,instruction)
+    if(fields.length!==1||!fields[0]!.text.trim())return
+    rows.push((roles.size>1?names[role]+'：':'')+fields[0]!.text)
+  }
+  const answer=rows.join('\n')
+  if(answer.length<=220)return answer
+}
+
 function templateSummary(brand:Brand,roles:Set<string>){
   const prefix=brand==='efund'?'易方达 V6':'易方达经典版'
   const guide:[string,string,string,number?][]=[
@@ -281,11 +305,11 @@ export function styleAnswer(doc:WorkDocument,instruction:string){
   const brand=presentationTemplate(instruction,doc.view.template)
   if(brand&&/模板|母版|版式/u.test(instruction)&&/规范|标准|分别|应该|默认|用什么|多大|几号|多少磅/u.test(instruction)&&
     !/当前|现在|符合|一致|这页|这.{0,2}页|第.{1,3}页|对不对|原本|偏差|我这|幕上|封面|封底/u.test(instruction))
-    return templateSummary(brand,requestedRoles(instruction))
+    return templateSummary(brand,readingRoles(instruction))
   const standard=/规范|标准|原本|是否符合|应该用|默认|符合模板|跟模板.{0,4}一致/u.test(instruction)
   if(!standard&&!/字体|几号字|字号|多少磅|字多大|几磅|字[号体]大小|颜色|字重|对齐方式|样式|格式|font size/iu.test(instruction)||
     /比较|不同|建议|分析|怎么|原因|为什么|汇总|总结/u.test(instruction))return
-  const roles=requestedRoles(instruction)
+  const roles=readingRoles(instruction)
   const details=[]
   for(const [page,value] of doc.pages){
     const matches=roles.size?[...roles].flatMap(role=>fieldChoices(value.elements,role,instruction)):

@@ -153,6 +153,30 @@ it.each(['manual-interruption','renderer-refusal','no-partial'])('drops pending 
   }finally{controller.dispose()}
 })
 
+it('accepts late answers only for a read-only inspection of the same active document', async()=>{
+  vi.useFakeTimers()
+  const feed=new EventEmitter(),run=vi.fn(async(text:string)=>text)
+  const voice={startCommand:vi.fn((req,send)=>{
+    send({...req,type:'state',state:'listening'})
+    feed.on('phrase',(text,read)=>send({...req,type:'utterance',text},read))
+    return {ok:true as const,source:'cloud' as const}
+  }),stop:vi.fn(),cancel:vi.fn()}
+  const binding={mode:'presentation',ownerAccountId:'a',sessionId:'s',generation:'g'}
+  const workspace={current:()=>binding,run:vi.fn(async()=> '已核对')}
+  const controller=new CommandController(voice,{clientFocused:()=>true,run,dispose:vi.fn()},vi.fn(),undefined,undefined,undefined,workspace)
+  try{
+    controller.microphone()
+    const words='帮我检查第三页的标题和正文是否重叠'
+    for(const reply of [words,'打开表格','把标题改成新的名字']){
+      feed.emit('phrase',words,()=>new Promise(resolve=>setTimeout(()=>resolve(reply),3600)))
+      await vi.advanceTimersByTimeAsync(3800)
+    }
+    expect(workspace.run).toHaveBeenCalledTimes(1)
+    expect(workspace.run).toHaveBeenCalledWith(expect.objectContaining({readOnly:true,text:words}),expect.anything(),expect.anything())
+    expect(run).not.toHaveBeenCalled()
+  }finally{controller.dispose();vi.useRealTimers()}
+})
+
 it('skips a stale cloud turn and dependent picks but preserves the next independent request', async()=>{
   vi.useFakeTimers()
   const feed=new EventEmitter(),clear=vi.fn(),run=vi.fn(async(text:string)=>text)

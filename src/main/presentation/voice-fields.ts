@@ -150,7 +150,7 @@ export function pageFields(page:Page,w:number,ratio:number,design:Design) {
   return elements.flatMap<SlideField>(e=>{
     const mid=(e.left+e.width/2)/w
     const area=e.width>w*.61?'full':mid<.43?'left':mid>.57?'right':'center'
-    const geometry={id:e.id,type:e.type,left:e.left,top:e.top,width:e.width,height:e.height,area}
+    const geometry={id:e.id,type:e.type,left:e.left,top:e.top,width:e.width,height:e.height,area,...e.rotate?{rotated:true}:{}}
     const locked=!!(e.lock||e.odysseyPageNumber!==undefined||design.legal)
     if(!isText(e))return [{...geometry,role:e.type,locked,text:'',
       ...(e.type==='chart'?{chartType:e.chartType,data:e.data,themeColors:e.themeColors}:{}),

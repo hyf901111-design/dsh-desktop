@@ -281,7 +281,11 @@ export class CommandController {
     queue.count++
     const signal = queue.abort.signal
     const expires = new AbortController()
-    const timeout = setTimeout(()=>expires.abort(),recognitionWindow)
+    // A bound inspection may use the rest of the hosted stream's 5 s
+    // deadline. A result in that grace period cannot drive the UI or write.
+    const inspection=workspace&&binding&&workAdmission(local,binding.mode)&&inquiryOnly({text:local})
+    const paused=Date.now()
+    const timeout = setTimeout(()=>expires.abort(),inspection?5000:recognitionWindow)
     const reading = AbortSignal.any([signal,expires.signal])
     const result = queue.lanes.shift()!.then(async () => {
       if (reading.aborted || this.disposed) { transcribe?.discard?.(); return }
@@ -312,6 +316,12 @@ export class CommandController {
       if (cloud === undefined) this.update({recognition:this.view.recognition === 'local' ? 'local' : 'fallback'})
       else if (cloud) this.update({recognition:'cloud',cloudTurn:turn,cloudResults:(this.view.cloudResults ?? 0)+1})
       const spoken=cloud&&withoutAddress(cleanSpeech(cloud))
+      const lateRead=!!inspection&&Date.now()-paused>=recognitionWindow
+      if(lateRead&&(!spoken||!sameBinding(binding,workspace.current())||!workAdmission(spoken,mode)||
+         !inquiryOnly({text:spoken})||following)){
+        if(revision===this.previewRevision)this.displaySpeech('','未确认只读请求，已跳过',1800)
+        return
+      }
       if(workspace&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
           (workCandidate(local,mode)||workspace.acceptsChoice?.(local)||spoken&&(workCandidate(spoken,mode)||workspace.acceptsChoice?.(spoken)))){
         // Content cannot fall through to generic desktop automation, even
@@ -327,7 +337,7 @@ export class CommandController {
         const modes=namedModes(spoken)
         const opening:WorkTransition|undefined=!following&&modes.length===1&&modes[0]!==binding?.mode?
           {mode:modes[0]!,source:binding}:undefined
-        this.dispatch(spoken,true,true,{text:spoken,local,binding,opening,following,readOnly:failureRevision!==this.failureRevision})
+        this.dispatch(spoken,true,true,{text:spoken,local,binding,opening,following,readOnly:lateRead||failureRevision!==this.failureRevision})
         return
       }
       let text = cloud === undefined ? (reviewOnly ? undefined : local) : confirmedTranscript(local,cloud,preferClient)

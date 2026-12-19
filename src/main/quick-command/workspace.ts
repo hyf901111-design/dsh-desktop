@@ -1,8 +1,10 @@
+import { readingRoles } from './workspace-fields'
+import { explicitMove, layoutQuestion } from './workspace-layout'
 import { spokenDestination } from './workspace-tables'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
 import { modelObject, deniedWork, explicitPages, inquiryOnly, namedModes, sameBinding, workMode, type WorkBinding, type WorkMode, type WorkRequest } from './workspace-intent'
-import { directStyleLookup, presentationAgreement, FieldQuestion, presentationActions, matchesPresentationUndo } from './workspace-presentation'
+import { directStyleLookup, literalRead, presentationAgreement, FieldQuestion, presentationActions, matchesPresentationUndo } from './workspace-presentation'
 import { readDocument, planChanges, savedTargets, verifyChanges, workActions } from './workspace-document'
 
 export type EditorPosition = {revision?:number; sheetId?:string; range?:string; slideId?:string
@@ -27,7 +29,8 @@ export type WorkScope = {
   ranges:string[]
   actions:string[]
   formulas:boolean
-  styleLookup?:boolean
+  editorLookup?:boolean
+  editorMove?:boolean
 }
 type LastEdit = {binding: WorkBinding; revision: string|number; actionId?:string; summary:string; sheetId?:string
   actions:string[]; fields:string[]; pageCount?:number}
@@ -51,8 +54,10 @@ export function parseScope(answer:string,request:WorkRequest):WorkScope|undefine
   if(!Array.isArray(indices)||!Array.isArray(regions))return
   if(mode==='presentation'&&intent==='edit'&&request.local&&!presentationAgreement(request.text,request.local))return
   const refs=mode==='presentation'&&intent!=='create'?explicitPages(request.text):[]
-  const local=request.local&&refs.length?explicitPages(request.local):[]
-  if(local.length&&local.join()!==refs.join())return
+  if(mode==='presentation'&&request.local&&intent!=='create'){
+    const local=explicitPages(request.local)
+    if((intent==='edit'||intent==='undo'||refs.length&&local.length)&&local.join()!==refs.join())return
+  }
   const pages=refs.length&&(!indices.length||refs.length>=indices.length||refs.some(p=>p<0))?
     refs:indices.map(p=>typeof p==='string'&&/^[1-9]\d*$/u.test(p)?Number(p):p)
   const ranges=regions.map(r=>typeof r==='string'?r.toUpperCase():r)
@@ -120,17 +125,25 @@ export class WorkspaceRunner {
     const undo=[request.text,request.local??request.text].every(s=>directUndo.test(s.replace(/\s/g,'')))
     if(undo)return parseScope('{"intent":"undo"}',request)
     const mode=request.binding?.mode
-    // An explicit style question needs only the editor. Both transcripts
-    // still have to agree on the target. This path never grants write access
-    // and does not fall back to forwarding document text to a model.
-    if(mode==='presentation'&&request.local&&directStyleLookup(request.text)&&directStyleLookup(request.local)&&
-        presentationAgreement(request.text,request.local)){
-      const result=parseScope('{"intent":"read"}',request)
-      if(result)return {...result,styleLookup:true}
+    // Resolve only matching editor requests locally. A move still needs an
+    // unambiguous pair of objects and a safe destination in the live deck.
+    if(mode==='presentation'&&request.local&&presentationAgreement(request.text,request.local)){
+      const {text,local}=request
+      if(!inquiryOnly(request)&&explicitMove(text,local)){
+        const result=parseScope('{"intent":"edit","actions":["move"]}',request)
+        if(result)return {...result,editorMove:true}
+      }
+      const agrees=(check:(input:string)=>boolean)=>check(text)&&check(local)
+      const readBack=inquiryOnly(request)&&(agrees(literalRead)||agrees(layoutQuestion))
+      const roles=readBack&&readingRoles(text)
+      if(agrees(directStyleLookup)||roles&&roles.size&&[...roles].sort().join()===[...readingRoles(local)].sort().join()){
+        const result=parseScope('{"intent":"read"}',request)
+        if(result)return {...result,editorLookup:true}
+      }
     }
     const readOnly=inquiryOnly(request)
     const help=mode==='spreadsheet'?'写单元格和公式用 write，改样式或数字格式用 format，插入新图表用 addChart。注意复合意图，写入与格式化可同时请求，逐项列齐。':
-      mode==='presentation'?'文件名才用 rename。页内的文字、标题、副标题、栏目、正文、标题样式都用 text。新增整页包含标题和正文只用 addSlide，演讲备注才用 notes。明确说选中时 selected=true。封面、封底和当前页均由客户端定位，不猜页码。':''
+      mode==='presentation'?'文件名才用 rename。页内的文字、标题、副标题、栏目、正文、标题样式都用 text。挪动图注或图题等已有元素的位置只用 move。新增整页包含标题和正文只用 addSlide，演讲备注才用 notes。明确说选中时 selected=true。封面、封底和当前页均由客户端定位，不猜页码。':''
     const answer=await this.port.model(scopeRules+'\n'+(readOnly?'只分析当前文档，允许用户用“这里”、“这几家”等称呼文档中的内容。':help)+'\n'+JSON.stringify({
       mode:mode??'none',readOnly,available:!readOnly&&workMode(mode)?[...workActions[mode]]:[],text:request.text,local:request.local
     }),signal)
@@ -290,7 +303,9 @@ export class WorkspaceRunner {
           if(epoch===this.undoEpoch)
             this.last={binding:target,revision:receipt.revision,actionId:receipt.actionId,summary:savedTargets(doc,plan),
               actions:plan.args.operations.map(op=>op.op),
-              fields:plan.args.operations.map(op=>op.data?.field?.role).filter(Boolean),
+              fields:plan.args.operations.map(op=>op.op==='move'?
+                [...doc.pages.values()].find(page=>page.id===op.slideId)?.elements.find(el=>el.id===op.elementId)?.role:
+                op.data?.field?.role).filter(Boolean),
               pageCount:scope.mode==='presentation'?(doc.blank?0:doc.view.slideCount)+plan.args.operations.filter(op=>op.op==='addSlide').length:undefined,
               sheetId:plan.args.operations.every(op=>!op.range||op.sheetId===position.sheetId)?position.sheetId:undefined}
           guard()

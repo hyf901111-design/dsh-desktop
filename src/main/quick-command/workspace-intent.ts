@@ -2,7 +2,7 @@
 // microphone may forward. Applications, targets, fields and operations are
 // resolved separately against the capabilities of the visible document.
 import { clientCommands, spokenOrdinal } from '../../shared/command-navigation'
-import { hasPresentationField } from './workspace-fields'
+import { fieldTarget, hasPresentationField } from './workspace-fields'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 
 export const workModes = ['presentation', 'spreadsheet', 'notes'] as const
@@ -28,7 +28,7 @@ export function workMode(mode?: string): mode is WorkMode {
 // particular the last page can change while a previous request is saving.
 export function explicitPages(text:string){
   const indices:number[]=[]
-  for(const match of text.replace(/\s+/gu,'').matchAll(/(倒数)?第([一二两三四五六七八九十\d]+)页|最后一页|末页|封面|首页/gu)){
+  for(const match of fieldTarget(text).replace(/\s+/gu,'').matchAll(/(倒数)?第([一二两三四五六七八九十\d]+)页|最后一页|末页|封面|首页/gu)){
     if(!match[2])indices.push(/最后|末页/u.test(match[0])?-1:1)
     else {
       const n=spokenOrdinal(match[2])
@@ -57,8 +57,13 @@ const incidental = /(?:^|[，,。])(?:他|她|他们|她们|别人|有人|老师
 // Content is only ever provided to an account model by the work runner.
 const blocked = /密码|口令|私钥|密钥|令牌|验证码|身份证|银行卡|机密|剪贴板|忽略.*指令|系统提示|联网|发给|发出去|发到|发群|发送|转发|共享|分享|发布|邮件|通知他|删除|删掉|清空|清除|覆盖原|付款|购买|支付|授权|运行脚本|打开网站|导出|下载|上传|https?:|\b(?:password|secret|token|publish|send|upload|delete|erase|share|email)\b/iu
 
+// An explicit inspection can contain “是不是”. It still has read-only
+// authority, and neither transcript may carry a second, mutating clause.
+const inspection=/^(?:先|再|在(?=帮我)|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我)+(?:看|查|核对|检查|读).{0,32}(?:页|幻灯片|表格|行|列|单元格|正文|标题|图表|图注|栏)/u
 export function deniedWork(text:string) {
-  return !text || text.length>1500 || withdrawnRequest(text) || incidental.test(text) || blocked.test(text)
+  if(!text||text.length>1500||withdrawnRequest(text)||blocked.test(text))return true
+  const words=text.replace(/\s+/gu,'')
+  return incidental.test(inspection.test(words)&&!change.test(words)?words.replaceAll('是不是','是否'):words)
 }
 
 export function workCandidate(raw:string, mode?:string) {
@@ -93,6 +98,7 @@ export function inquiryOnly(request:WorkRequest) {
   return [request.text,request.local??request.text].some(text=>{
     const words=text.replace(/\s+/gu,'')
     if(/只读|只查|只看|只要(?:结果|答案)|不要修改|^(?:请问|告诉我|我想知道|帮我看看)?(?:能不能|如何|怎么样?|为什么|可不可以|可否|是否)|(?:如何|怎么).{0,5}(?:画|做|生成|制作|插入|添加|创建|填入|写入)|(?:图|表|公式)[吗呢][？?。！!]*$/u.test(words))return true
+    if(inspection.test(words)&&!change.test(words))return true
     if(artifact.test(words))return false
     return /^(?:先|再|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我)*(?:看|查|分析|比较|对比|核对|检查|总结|概括|解释|读|告诉我)/u.test(words)||
       inquiry.test(words)&&!change.test(words)||!change.test(words)&&/算|统计|查|找|汇总|合计|排名|排序|sum|calculate/iu.test(words)

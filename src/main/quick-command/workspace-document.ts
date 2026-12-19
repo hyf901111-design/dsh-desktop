@@ -1,5 +1,6 @@
+import { relativeLayout } from './workspace-layout'
 import { checkTablePlan, describeTable, tableChart } from './workspace-tables'
-import { orderedThemes, missingThemes, requestedSlideCount, compileTemplateSlide, presentationTemplate, singleFieldPlan, templateGuide, addressablePage, bindPresentationFields, fieldGuide, requestedSlides, styleAnswer } from './workspace-presentation'
+import { orderedThemes, missingThemes, requestedSlideCount, compileTemplateSlide, presentationTemplate, singleFieldPlan, templateGuide, addressablePage, bindPresentationFields, fieldGuide, requestedSlides, styleAnswer, literalAnswer } from './workspace-presentation'
 import { address, parseRange, rangeAddress, safeFormula, type Range } from '../../shared/spreadsheet/workbook'
 import { capabilityArgumentIssue } from '../../../packages/dsh-research-task-runtime/client-capabilities.js'
 import { modelObject } from './workspace-intent'
@@ -224,15 +225,18 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
   ask:(prompt:string)=>Promise<string>,previous?:string):Promise<Plan|{answer:string}>{
   const write=scope.intent!=='read'
   if(write&&!lease.capabilities.has(doc.apply))throw Error('当前文档只读或已锁定')
+  const layout=relativeLayout(doc,scope,instruction)
+  if(layout)return layout
+  if(scope.editorMove)throw Error('无法确认对象或位置，未移动内容')
   const author=doc.mode==='presentation'&&(scope.intent==='create'||doc.blank&&scope.actions.includes('addSlide')&&
      scope.actions.every(action=>['rename','text','addText','addSlide'].includes(action)))
   const expected=doc.mode==='presentation'&&scope.actions.includes('addSlide')?requestedSlideCount(instruction,author):undefined
   const themes=orderedThemes(instruction,expected)
   if(expected&&expected>24)throw Error('一次最多制作 24 页，请分批处理')
   if(!write&&doc.mode==='presentation'){
-    const answer=styleAnswer(doc,instruction)
+    const answer=styleAnswer(doc,instruction)??literalAnswer(doc,instruction)
     if(answer)return {answer}
-    if(scope.styleLookup)throw Error('没有定位到明确样式，请说出页码、字段或所在位置')
+    if(scope.editorLookup)throw Error('没有定位到唯一的字段，请说出页码和具体位置')
   }
   // A new deck has no addressable elements. Request content only, and
   // compile it into the same native operations as an edit to an open deck.
@@ -367,6 +371,10 @@ export async function verifyChanges(doc:WorkDocument,plan:Plan,revision:unknown,
     for(const op of ops){
       const page=targets.get(op.slideId)
       if(op.op==='rename'&&meta.title!==op.text)deny()
+      if(op.op==='move'){
+        const after=page?.elements.find(e=>e.id===op.elementId)
+        if(!after||['left','top','width','height'].some(key=>op[key]!==undefined&&after[key]!==op[key]))deny()
+      }
       if(op.op==='notes'&&op.quote===undefined&&page?.notes?.trim()!==op.text.trim())deny()
       if(op.op==='text'){
         const element=page?.elements.find(e=>e.id===op.elementId)
