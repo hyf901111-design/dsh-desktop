@@ -369,6 +369,12 @@ export function interfaceLabels(text:string){
       word=>sameLabel(word,'右侧屏现在')?'右侧屏现在':word)
     .replace(/右侧\p{Script=Han}(?=页签|标签页|现在|当前|选中|哪|都开)/gu,
       word=>sameLabel(word,'右侧屏')?'右侧屏':word)
+  // Only combine two independent phonetic anchors in a tab question.
+  // Neither a switch target nor any dictation is inferred from sound.
+  if(!marker&&!/(?:切|换|改|选到|打开|关闭|跳转)/u.test(head)){
+    head=head.replace(/(\p{Script=Han}{3})((?:目前|现在|当前)?(?:激活|选中|停在|显示)(?:的|在|是|着){0,3}哪(?:一)?个)(\p{Script=Han}{2})/gu,
+      (raw,side,question,role)=>sameLabel(side,'右侧屏')&&sameLabel(role,'页签')?'右侧屏'+question+'页签':raw)
+  }
   if(/右[边侧].{0,18}(?:哪[些个]|几个|开了)/u.test(head))head=head.replace(/([哪几][些个])[。?？]?(\p{Script=Han}{2})(?=[？?。！!]*$)/u,
     (raw,which,word)=>sameLabel(word,'页签')?which+'页签':raw)
   // Two-syllable labels need an explicit local control frame. The

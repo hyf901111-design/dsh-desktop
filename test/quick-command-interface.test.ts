@@ -1073,3 +1073,27 @@ it('keeps names literal while repairing structural pauses and equivalent spoken 
     expect((await state())).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
   }finally{await page.close()}
 })
+
+it('keeps checks of panel state strictly observational even when the expected state is false', async()=>{
+  const home:InterfaceSnapshot={surface:'home',fields:{},token:'x',facts:{
+    left:'左侧栏已展开',right:'右侧屏已展开',bottom:'底部面板已收起',tab:'右侧当前页签为知识库'
+  }}
+  const navigate=vi.fn()
+  const ui=new ClientInterface(async()=>home,navigate,()=>true)
+  const run=(text:string,local=text)=>ui.run({text,local},new AbortController().signal,vi.fn())
+  for(const [utterance,actual] of [
+      ['再确认下左侧栏是收起的状态，对吧','左侧栏已展开'],
+      ['看看底部的面板现在是收起还是展开的状态','底部面板已收起'],
+      ['再确认下底部面板是展开的状态对吧','底部面板已收起'],
+      ['右侧屏现在到底是展开着还是收起来了','右侧屏已展开'],
+      ['查一下底部面板展开了没','底部面板已收起'],
+      ['告诉我，现在又测评激活的是哪个叶谦啊？','当前页签'],
+    ]){
+      expect(interfaceCandidate(utterance!,'conversation'),utterance).toBe(true)
+      expect(await run(utterance!),utterance).toContain(actual)
+      expect(navigate).not.toHaveBeenCalled()
+    }
+    await expect(run('把底部面板展开','确认下底部面板是展开的状态')).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(interfacePlan('把底部面板展开，再确认下状态',home).steps).toEqual([{go:{kind:'panel',panel:'bottom',open:true}}])
+})

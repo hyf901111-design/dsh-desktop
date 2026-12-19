@@ -23,7 +23,7 @@ const anatomy = /[左右](?:边|侧|手边|面)(?:当前|现在|正|开着|打�
 const lists = /(?:任务|应用|列表|结果|项目|条目)(?:里|上|中|的|里面|内){0,3}(?:名称|名字|标题|数量|各有|分别|读|念)|(?:当前|列表|结果|任务).{0,13}(?:条件|匹配项|只保留|念给|念一遍)|(?:按|依照)(?:最近|时间|工作区|目录)|任务(?:列表|状态|中心|类型)|(?:哪些|多少|几条|哪几|几项|几个|当前|所有|这批|查查|查一下|看看|显示|筛|只看).{0,12}任务|(?:定时|计划|组件|全局|暂停|完成|开启|筛选)的?任务|插件|技能(?:页|栏|列表|分类|中心|里)|MCP|知识库|筛选|搜索框|搜索[词磁]|关键词|搜索结果|分类|最近项目|(?:页面|应用|列表|结果|条目).{0,30}(?:什么|哪个|哪些|几|多少|叫啥)|(?:哪|什么|啥).{0,5}(?:页|界面|应用|列表|分类|模式)|当前页[面签]|在哪一?页|当前(?:的)?(?:结果|选中|选择|应用)/iu
 const related = /(?:关着|开着|各自|叫什么|叫什么名字|叫啥|只看|结果|条目|清掉|拿掉|抹掉|搜|查找|筛|过滤|只看|只显示|只留|仅显示|只要|切到|清除|清空|取消筛选|去掉).{0,44}|剩(?:下|余)?(?:了|有)?几[个项条]|(?:列出|念|读|报).{0,12}(?:名称|名字|结果)|(?:已经?|没|未|正在)(?:开[着启]|启用|停用|暂停|运行|完成)|(?:当前|现在|这会儿?|刚才).{0,8}(?:左[边侧]|右[边侧]|底下|底部|下面|有多少[条项]|选的|在哪|看的是)/u
 const doc = /标题|正文|单元格|公式|图表|备注|第[一二两三四五六七八九十0-9]+[行列页]|封面|排版成|这页的字|幻灯片|文稿里|文档里|(?:笔记|演示|表格).{0,8}(?:加|换|改|删|写|建|做|查|画|插|筛选)/u
-const read = /想问|还是|[?？]|几[个条项种页]|多[少大]|哪些|哪[个一几种里儿页边]|什么|啥|怎么|是不是|是否|没有|吗|呢|没[呀啊]?$|看(?:一下|下|看)|查(?:一下|下|查)|核对|读[一给下]|告诉|说说|数数|数一下|念|列出|能看到|汇报|检查|瞧|瞅|想知道|问一下|确认一下/u
+const read = /确认|核实|想问|还是|[?？]|几[个条项种页]|多[少大]|哪些|哪[个一几种里儿页边]|什么|啥|怎么|是不是|是否|没有|吗|呢|没[呀啊]?$|看(?:一下|下|看)|查(?:一下|下|查)|核对|读[一给下]|告诉|说说|数数|数一下|念|列出|能看到|汇报|检查|瞧|瞅|想知道|问一下|确认一下/u
 const direct = /请|帮我|麻烦|替我|给我|我想|只要|我要|把|将|让我|先|再|开|调|改|换|切|看|收|合|展|搜|找|查|筛|选|恢复|重置|显示|留|去掉|清|点|列|进|回到|转到|藏|隐藏|关|取消|过滤|报一下/u
 const risky = /密码|验证码|私钥|密钥|token|password|api[ _-]?key|支付|转账|购买|删[掉除]?|卸载|(?<!已)安装(?!的|了几)|发送|发给|发群|授权|提交|发布|上传(?!的|过的|来源|文件)|同步到|复制|写入|粘贴|改名|重命名|新建|创建|把.{0,14}发到|启动任务|运行任务|执行任务|恢复运行|全部启用|一键|点击确认|关闭账号/iu
 const withheld = /如果|假如|假设|要是|比如|举例|为什么|怎么做|怎么办|应该怎么|怎么才能|教我|算了|算啦|撤[销回]|不想|不要|先不|(?<![分特识区级差])别(?!的)|(?<!是)不是|没让|不许|不用|不需要|不必|缓一缓|等会|先等等|暂时不|打住|口误|听说|有人|同事|[他她你我]说|说让我|让你帮|等我|再说|先放|没同意|没答应|取消刚才|取消上|的时候|[你您]们/u
@@ -236,10 +236,22 @@ function localPlan(text:string,view:InterfaceSnapshot):InterfacePlan {
   return {steps,facts}
 }
 
+// Resolve speech act before looking up action words. Expected states
+// occur in questions even when they disagree with the current UI.
+function observesShell(text:string){
+  if(!anatomy.test(text)&&!left.test(text)&&!right.test(text)&&!bottom.test(text))return false
+  const first=text.search(/展开|打开|收起|折叠|关闭|显示|隐藏|切换|切到|切回|选中|改成|换到/u)
+  const check=text.search(/确认|核实|核对|查看|查查|查一下|查下|看一?下|看看|检查|读出|告诉我|说一下|报一下|想知道|请问|问下/u)
+  if(check>=0&&(first<0||check<first))return true
+  const head=viewDirective(text)
+  return /(?:是|是否|已经|正|还)(?:在|被)?(?:展开|收起|折叠|关闭|显示|打开|隐藏|选中)|还是(?:已经|在)?(?:展开|收起|折叠|关闭|显示|打开|隐藏)|(?:展开|打开|关闭|收起|折叠|隐藏)(?:了|着|起来)?(?:没[有]?|的状态|吗|了吧|对吧)/u.test(head)
+}
+
 export function interfacePlan(text:string,view:InterfaceSnapshot):InterfacePlan{
   if(interfaceVeto(text))throw Error('未确认客户端操作，已跳过')
   const qualified=protectedInterfaceRead(text)
   const body=interfaceLabels(compact(qualifiedInterface(text)??text))
+  if(observesShell(interfaceLabels(compact(text))))return {steps:[],facts:factsFor(body,view)} as InterfacePlan
   const direct=clientCommands(body,true,{list:'projects'})
   const target=direct?.length===1&&direct[0]!.target
   if(!qualified&&target&&typeof target!=='string'&&(target.kind==='panel'||target.kind==='tab'||target.kind==='order'))return {steps:[{go:target}],facts:[]} as InterfacePlan
