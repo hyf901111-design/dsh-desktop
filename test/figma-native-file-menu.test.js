@@ -20,6 +20,13 @@ describe('native file menu renderer adapter', () => {
     expect(patched).toContain('downloadFile(target.path)')
     expect(patched).toContain("publishChatApp(sessionId,{kind:'file',value:target.path})")
   })
+  it('upgrades an installed editor-only menu without duplicating the editor or native bridge',()=>{
+    const previous=patched.replace(/\.\.\.\(rowMenu\?\.isDir === false && sessionId && window\.dshDesktop\?\.publishChatApp[\s\S]*?: \[\]\),\s*/,'')
+      .replace(/if \(id === "publish-app"\) \{[\s\S]*?\}\s*(?=if \(id === "open-editor"\))/,'')
+    expect(previous.includes('/* odyssey:file-editor-menu */')).toBe(true)
+    expect(previous.includes('publishChatApp(sessionId')).toBe(false)
+    expect(patchFigmaNativeFileMenu(previous)===patched).toBe(true)
+  })
   it('shows the app action only in a local HTML preview and publishes the saved version',()=>{
     const publish=vi.fn()
     const input={sessionId:'original',path:'/project/index.HTML',ready:true,publish}
