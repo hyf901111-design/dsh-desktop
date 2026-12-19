@@ -393,3 +393,31 @@ export function clearInCurrentGroup(primary:string,other:string,view:InterfaceSn
   }
   return false
 }
+
+// Some streamed recognizers revise the *first two complete segments*
+// in reverse order. Keep only the first direction, never the raw partials.
+// The last transcript must still agree with the full device command,
+// including every digit and unit. Free text and other clauses are ineligible.
+export class DirectionEvidence {
+  private first?: string
+  private reordered?: string
+
+  observe(raw:string){
+    const text=raw.replace(/\s+/gu,'')
+    if(this.first===undefined){
+      this.first=/^[左右]。?$/u.test(text)?text[0]:''
+      return
+    }
+    const match=/^([上下]角)。([左右])。/u.exec(text)
+    if(this.first&&match?.[2]===this.first)this.reordered=match[0]
+  }
+
+  reconcile(final:string|undefined,local:string){
+    if(!this.reordered||!this.first||!final||final.length>120)return final
+    const compact=final.replace(/\s+/gu,'')
+    if(!compact.startsWith(this.reordered))return final
+    const candidate=this.first+this.reordered.slice(0,2)+compact.slice(this.reordered.length)
+    const edit=boardMeasurement(candidate)
+    return edit&&edit===boardMeasurement(local)?candidate:final
+  }
+}

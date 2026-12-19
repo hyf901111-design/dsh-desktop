@@ -1352,3 +1352,24 @@ it('routes noisy leading UI protection only as a read, even with a usable cloud 
     expect(editor).not.toHaveBeenCalled()
   }finally{f.panel.dispose()}
 })
+
+it('uses ordering evidence from the same stream for a corroborated coordinate, never a provisional edit',async()=>{
+  const binding={mode:'research',sessionId:'grid',ownerAccountId:'qa',generation:'live'}
+  const run=vi.fn(async()=> 'verified edit')
+  const f=commandCapture({workspace:{current:()=>binding,run:vi.fn()},ui:{run}})
+  try{
+    const text='右上角那张卡片的宽度调到315像素就好'
+    startPhrase(f,text)
+    const first=f.turns[0]!
+    await vi.waitFor(()=>expect(first.frames).toHaveLength(1))
+    first.receive({type:'partial',text:'右。'})
+    first.receive({type:'partial',text:'上角。右。'})
+    pause(f,text)
+    await vi.waitFor(()=>expect(first.finished).toBe(true))
+    expect(run).not.toHaveBeenCalled()
+    first.receive({type:'final',text:'上角。右。那张卡片的宽度调到315像素就好'})
+    await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({local:text,text}),expect.anything(),expect.anything())
+    expect(f.run).not.toHaveBeenCalled()
+  }finally{f.panel.dispose()}
+})

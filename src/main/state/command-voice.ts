@@ -2,7 +2,7 @@ import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type Comm
 import { preservesOtherFields, protectedCover } from '../quick-command/workspace-fields'
 import { controlWords, unfinishedQualification } from '../quick-command/workspace-speech'
 import { calculationQuestion, pendingTableRead, protectedTableRead, recentMeasure } from '../quick-command/workspace-questions'
-import { qualifiedInterface, pendingViewQualifier } from '../quick-command/interface-speech'
+import { DirectionEvidence, qualifiedInterface, pendingViewQualifier } from '../quick-command/interface-speech'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 
 // All audio stays in the main process until the local prefix and level checks
@@ -31,6 +31,7 @@ export class CommandVoice {
   private current?: HostedCommandStream
   private prefix = ''
   private approvedPrefix = ''
+  private directions = new DirectionEvidence()
   private frames: Uint8Array[] = []
   private bytes = 0
   private ended = false
@@ -134,7 +135,9 @@ export class CommandVoice {
       const stream = this.take()
       if (!stream) return
       this.current = stream
+      const evidence = this.directions
       stream.partial = text => {
+        evidence.observe(text)
         if (text && this.current === stream && this.prefix === this.approvedPrefix && !this.ended && this.active()) {
           const previous = this.liveText || this.prefix
           this.liveText = previous.startsWith(text) ? previous : text
@@ -159,7 +162,7 @@ export class CommandVoice {
     // Native command-end precedes the final local transcript. Check it
     // before the controller consumes the level samples, but keep the tail
     // private until the accepted utterance actually requests its result.
-    const held = this.held
+    const held = this.held, evidence = this.directions
     if (held && (!finalText || vetoTail(finalText) || !this.canStream(finalText))) stream?.cancel()
     if (valid) this.current = undefined
     this.reset()
@@ -172,7 +175,7 @@ export class CommandVoice {
           writeReady(stream,frames)
           stream.finish()
         }
-        return stream.read(signal)
+        return evidence.reconcile(await stream.read(signal), finalText)
       }
       if (!this.active()) return undefined
       const late = this.take()
@@ -187,6 +190,7 @@ export class CommandVoice {
     this.frames = []
     this.bytes = 0
     this.prefix = this.approvedPrefix = ''
+    this.directions = new DirectionEvidence()
     this.ended = this.held = this.invalid = false
     this.liveText = ''
   }

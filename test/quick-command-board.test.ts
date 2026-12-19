@@ -3,6 +3,7 @@ import { ClientCapabilityService } from '../src/main/state/client-capability-ser
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import { interfaceCandidate } from '../src/main/quick-command/interface-intent'
 import { createWorkHost } from '../src/main/quick-command/workspace-host'
+import { DirectionEvidence } from '../src/main/quick-command/interface-speech'
 import { boardFixture } from './fixtures/siren-board'
 
 function setup(){
@@ -222,4 +223,21 @@ it('disambiguates homophones of a numeric request only when two complete request
   expect(board.state.artifacts[1]?.width).toBe(320)
   expect(await run(size+'就行。',size.replace('掉到','。掉到')+'就行')).toContain('300')
   expect(board.state.artifacts[1]?.width).toBe(300)
+})
+
+it('never transposes text, opposing directions, or disputed measurements',()=>{
+  const evidence=new DirectionEvidence()
+  const raw='下角。左。卡片宽度调到310像素'
+  const local='左下角卡片宽度调到310像素'
+  evidence.observe('左。')
+  expect(evidence.reconcile(raw,local)).toBe(raw)
+  evidence.observe('下角。左。卡片。')
+  expect(evidence.reconcile(raw,local)).toBe(local)
+  for(const other of ['右下角卡片宽度调到310像素','左上角卡片宽度调到310像素',
+    '左下角卡片高度调到310像素','左下角卡片宽度调到410像素',local+'，算了']){
+    expect(evidence.reconcile(raw,other)).toBe(raw)
+  }
+  const title='下角。左。卡片标题改成季度分析'
+  expect(evidence.reconcile(title,'左下角卡片标题改成季度分析')).toBe(title)
+  expect(new DirectionEvidence().reconcile(raw,local)).toBe(raw)
 })
