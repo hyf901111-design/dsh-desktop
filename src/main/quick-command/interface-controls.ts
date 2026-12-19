@@ -150,7 +150,16 @@ export function resolveControl(first: string, local: string | undefined, view: I
         query.value !== witness.value ||
         query.term !== witness.term ||
         !(query.label || witness.label) ||
-        !(query.verb || witness.verb) ||
+        !(
+          query.verb ||
+          witness.verb ||
+          (local &&
+            query.reinforced &&
+            witness.reinforced &&
+            query.firstWord !== witness.firstWord &&
+            sameLabel(query.firstWord, witness.firstWord) &&
+            query.firstWord[1] === witness.firstWord[1])
+        ) ||
         !view.fields.category.includes(query.value) ||
         !view.fields.search ||
         !safeInterfaceQuery(query.term) ||
@@ -269,5 +278,15 @@ function categorySearch(raw: string, strict = false) {
       throw Error('请分开说明搜索内容和要检查的项目')
     return
   }
-  return { ...target, term, report: check?.report ?? '' }
+  // A reset immediately followed by a literal replacement is a second
+  // independent imperative. Both transcripts must retain the exact tab
+  // label, direction and literal. Bare phonetic tab names never suffice.
+  const prefix = stripPolite(head).slice(0, 2)
+  const reinforced =
+    !!check &&
+    !!term &&
+    target.label &&
+    /^(?:\p{Script=Han})(?:回|到)$/u.test(prefix) &&
+    /(?:清空|清除|清掉)(?:搜索?|搜索框|搜索词)?[，,]*(?:再|然后)?搜/u.test(head)
+  return { ...target, term, report: check?.report ?? '', reinforced, firstWord: prefix }
 }

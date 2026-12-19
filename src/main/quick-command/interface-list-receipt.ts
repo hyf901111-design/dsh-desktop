@@ -23,7 +23,10 @@ export function listReceipt(view: InterfaceSnapshot, request: string, before?: I
   } else if (names && match.count) {
     result.push(
       (match.names.length < match.count ? '前 ' + match.names.length + ' 项为' : '') +
-        describe(match, details).join('、'),
+        describe(
+          match,
+          details || (view.surface === 'integrations' && !/只(?:念|读|报|看|要)(?:一下)?(?:名|标)/u.test(request)),
+        ).join('、'),
     )
   }
   const tab = view.selected?.category as keyof typeof interfaceFields.category | undefined

@@ -885,6 +885,9 @@ it('interprets a tab, a query literal and a trailing verification as a single sc
     expect((await get({})).facts.names).toBe('名称为日历桥接')
     expect(await run('换到 MCP，不搜，看看工具的状态和总数')).toMatch(/2 项.*报表工具.*已启用.*档案工具.*未启用/)
     expect((await get({})).facts.search).toBe('搜索框为空')
+    const c=await run('怯回插件清空，搜搜日历，看条目和总数','窃回插件清空搜搜日历看条目和总数')
+    expect(c).toMatch(/日历桥接.*未启用.*插件分类共 3 项/)
+    await expect(run('怯回应用，搜目录，看看状态','窃回应用搜目录看看状态')).rejects.toThrow()
     expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft',text:'保留原稿'})
   }finally{await page.close()}
 })
