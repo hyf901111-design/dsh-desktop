@@ -20,6 +20,9 @@ export async function reviewAction(deps:ManagementDependencies,current:()=>boole
 }
 export const canChange = (text: string, action: RegExp) =>
   !/别(?:动|改|开|关|停|启|删|执行|运行|安装|添加|建)|暂不|先不|取消操作|不许|不可以|不想|勿|禁止|哪些|几个|多少|为什么|是否|有没有|怎么|如何|能否介绍|仅查看|只读|只看|不[要用需修改开关启停]|先问|先询问|(?:了吗|了没|有吗)[？?]?$|\b(?:what|which|why|how|do not|don't|read.only|just list|ask me first)\b/iu.test(text) && action.test(text)
+// A request to leave the form unsaved may authorize a draft, never a commit.
+export const canFill = (text:string, action:RegExp) => canChange(text.replace(
+  /(?:先不要|暂时不|先不|不要|不必|无需|暂不|别)(?:直接)?(?:保存|提交|发布|连接|执行|运行)|\b(?:without saving|don'?t save|do not save|without submitting)\b/giu,''),action)
 const normalize = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/gu,'')
 export function requireTarget(text: string, id: string, items: {id:string; title:string}[],selectedId?:string) {
   const instruction = normalize(text)

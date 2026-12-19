@@ -5,7 +5,7 @@ import {emptyConnectionDraft, type ConnectionDraft, type IntegrationCommand, typ
   type IntegrationSnapshot,type MarketEntry, type MarketKind, type UiOperation} from '../../shared/integration-ui'
 import {connectionOutline,type ConnectionFields,type IntegrationWorkspaceCommand,type IntegrationWorkspaceState,
   type ManagementReview} from '../../shared/management-workspace'
-import {canChange,requireTarget,reviewAction,type ManagementDependencies} from './management-helpers'
+import {canChange,canFill,requireTarget,reviewAction,type ManagementDependencies} from './management-helpers'
 import {checkConnectionEdit,configuredTools,connectionPatch,connectionReview,pluginDocument,skillDocument} from './integration-authoring'
 
 type Handlers={
@@ -200,8 +200,7 @@ export function integrationCapabilities(deps:ManagementDependencies,instruction:
       const {action,tab,id,entryId,revision,query,showTools,fields,manifest}=args
       if(action==='inspect')return succeeded(await inspect(signal))
       if(['list','detail','market'].includes(action))return succeeded(await workspace({action,tab,id,query,entryId,showTools,revision},signal))
-      const text=instruction.replace(/(?:先不|不要|不必|无需|暂不|别)(?:直接)?(?:保存|提交|发布|连接)|\b(?:without saving|don'?t save|do not save)\b/giu,'')
-      if(!canChange(text,draftIntent))throw Error('请明确要打开或填写的表单。')
+      if(!canFill(instruction,draftIntent))throw Error('请明确要打开或填写的表单。')
       if(action==='skill-import'){
         requireIntent(/导入|选择|预览|import|choose/iu)
         const before=await inspect(signal)

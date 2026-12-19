@@ -435,3 +435,28 @@ it('binds plugin authoring to the actual right panel request, blocks accidental 
   h.bind('scheduled')
   await expect(write('integrations.list')).rejects.toThrow()
 })
+
+it('distinguishes filling a task draft from saving it on a later turn and never runs a status question', async()=>{
+ const scheduled={id:'d',title:'周四早报',prompt:'查天气',workspaceId:'w',notification:'always',state:'enabled',schedule:{frequency:'daily',time:'09:00',timezone:'Asia/Shanghai'},runs:[]}
+ const form={selectedId:'d',revision:'form1',dirty:true,draft:{...scheduled,prompt:'查天气和交通',bindings:[]}}
+ const tasks=vi.fn(async(method:string,args?:any)=>{
+   if(method==='list')return [scheduled]
+   if(method==='workspaces')return [{workspaceId:'w',title:'示例'}]
+   if(method==='save'){Object.assign(scheduled,args.input);return scheduled}
+   throw Error('unexpected '+method)
+ })
+ const h=harness(),workspace=vi.fn(async()=>form),review=vi.fn(async()=>true)
+ h.o.management=(instruction:string,current:()=>boolean)=>managementCapabilities({tasks:tasks as any,integrations:vi.fn(),changed:vi.fn(),review,workspace:workspace as any},instruction,current)
+ h.bind('scheduled')
+ const fill=managementTurn(h,'scheduled','把任务内容填到草稿，先不要保存')
+ const {id,revision}=(await fill('scheduled.list')).data.tasks[0]
+ expect((await fill('scheduled.workspace',{action:'fill',revision:'form1',prompt:'查天气和交通'})).status).toBe('succeeded')
+ expect((await fill('scheduled.save',{id,revision,draftRevision:'form1'})).status).toBe('failed')
+ const save=managementTurn(h,'scheduled','保存草稿','2')
+ expect((await save('scheduled.save',{id,revision,draftRevision:'form1'})).status).toBe('succeeded')
+ expect(scheduled.prompt).toBe('查天气和交通')
+ const status=managementTurn(h,'scheduled','周四早报现在正常吗？','3')
+ const latest=(await status('scheduled.list')).data.tasks[0]
+ expect((await status('scheduled.action',{id,revision:latest.revision,action:'run'})).status).toBe('failed')
+ expect(review).not.toHaveBeenCalled()
+})

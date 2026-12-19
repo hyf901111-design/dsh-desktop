@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto'
 import type {CapabilityHandler} from '../../../packages/dsh-research-task-runtime/client-capabilities'
 import type {ScheduledTask,TaskInput,WorkspaceChoice} from '../../shared/scheduled-tasks'
 import type {TaskBindingSelection,TaskWorkspaceCommand,TaskWorkspaceState} from '../../shared/management-workspace'
-import {canChange,requireTarget,reviewAction, type ManagementDependencies} from './management-helpers'
+import {canChange,canFill,requireTarget,reviewAction, type ManagementDependencies} from './management-helpers'
 
 export function taskRevision(task:ScheduledTask) {
   return createHash('sha256').update(JSON.stringify(task)).digest('hex').slice(0,24)
@@ -37,13 +37,13 @@ export function scheduledCapabilities(deps:ManagementDependencies,instruction:st
     check(signal)
     return tasks
   }
-  const target=async(id:string,version:string|undefined,signal?:AbortSignal)=>{
+  const target=async(id:string,version:string|undefined,signal?:AbortSignal,selectedDraftId?:string)=>{
     const tasks=await taskList(signal)
     const task=tasks.find(t=>t.id===id)
     if(!task||taskRevision(task)!==version)throw Error('任务已发生变化，请重新读取列表。')
     const selected=deps.workspace && /当前|选中|这个|这项|此任务|\b(?:selected|current|this)\b/iu.test(instruction)
       ? (await workspace({action:'inspect'},signal)).selectedId:undefined
-    requireTarget(instruction,id,tasks,selected)
+    requireTarget(instruction,id,tasks,selectedDraftId??selected)
     return task
   }
   const capabilities=async(signal?:AbortSignal)=>{
@@ -95,7 +95,7 @@ export function scheduledCapabilities(deps:ManagementDependencies,instruction:st
       }}
     },
     async scheduleWorkspace(args,_context,signal){
-      if(['new','fill'].includes(args.action)&&!canChange(instruction,/建|填写|填入|改|设|调|编辑|帮我填|草稿|安排|\b(?:new|draft|change|set|edit|fill|create)\b/iu))
+      if(['new','fill'].includes(args.action)&&!canFill(instruction,/建|填|改|设|调|编辑|草稿|安排|\b(?:new|draft|change|set|edit|fill|create)\b/iu))
         throw Error('请明确要填写的任务内容。')
       if(args.action==='result'&&!canChange(instruction,/打开|查看|跳转|转到|\b(?:show|open|view)\b/iu))
         throw Error('请明确要打开的任务结果。')
@@ -115,7 +115,7 @@ export function scheduledCapabilities(deps:ManagementDependencies,instruction:st
     },
     async scheduleAction({id,revision,action},_context,signal){
       const run=action==='run'
-      if(!canChange(instruction,run?/立即|现在|执行一次|运行一次|跑一[遍次]|重试|手动执行|\b(?:run|retry|execute)\b/iu:
+      if(!canChange(instruction,run?/(?:立即|现在|马上|手动).{0,20}(?:运行|执行|跑)|执行一次|运行一次|跑一[遍次]|重试|\b(?:run|retry|execute)\b/iu:
         /删除|删掉|移除|\b(?:delete|remove)\b/iu))throw Error('请明确要执行的任务操作。')
       const task=await target(id,revision,signal)
       const detail=task.title+(task.messagingDelivery?'\n将向「'+task.messagingDelivery.targetName+'」发送消息。':
@@ -136,10 +136,10 @@ export function scheduledCapabilities(deps:ManagementDependencies,instruction:st
       if(!canChange(instruction,id?/改|调整|更新|重命名|保存|授权|绑定|取消授权|\b(?:change|rename|update|edit|save|bind)\b/iu:
         /创建|新建|新增|添加|设[置定]|安排|提醒我|保存|\b(?:create|schedule|add|set up|save)\b/iu))
         throw Error('请先明确要创建或修改的任务。')
-      const previous=id?await target(id,version,signal):undefined
       const form=deps.workspace?await workspace({action:'inspect'},signal):undefined
       if(draftRevision && (!form?.draft||form.revision!==draftRevision||form.selectedId!==id))throw Error('任务草稿已变化，请重新查看。')
       if(!draftRevision && form?.dirty && form.selectedId===id)throw Error('当前任务有未保存的输入，请读取表单并使用 draftRevision。')
+      const previous=id?await target(id,version,signal,draftRevision?form?.selectedId:undefined):undefined
       const draft=draftRevision?form!.draft:undefined
       const schedule={...draft?.schedule,...changes}
       const frequency=schedule.frequency??previous?.schedule.frequency
