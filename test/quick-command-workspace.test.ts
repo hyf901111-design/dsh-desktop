@@ -1421,3 +1421,46 @@ it('requires two supported matching axes and a clear verb to draw, and never und
   expect(f.spreadsheet.load(key).workbook!.sheets).toEqual(saved.workbook!.sheets)
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it('identifies formatted lines by the live ink and column and separates constraints from the copy',async()=>{
+  const f=existingTemplate()
+  const say=(text:string,local=text)=>f.runner.run({binding:f.runner.current(),text,local},f.abort.signal,vi.fn())
+  const original=f.view(2)
+  const a='第三页左边蓝色的那行改成帐篷搭建，右边原样保留。'
+  await say(a,a.replace('那行','那型').replace('，',''))
+  expect(f.view(2).map(x=>x.text)).toEqual(['进入前','穿戴救生衣','先看风向','帐篷搭建','检查工具'])
+  expect(f.view(2).map(x=>x.style)).toEqual(original.map(x=>x.style))
+  await say('本页右侧的灰色文字改成检查电池，左栏保持原样')
+  expect(f.view(2).map(x=>x.text)).toEqual(['进入前','检查电池','先看风向','帐篷搭建','检查工具'])
+  const snapshot=f.after()
+  for(const [text,other] of [
+    [a,a.replace('蓝色','灰色')],[a,a.replace('搭建','维修')],
+    [a.replace('右边','左边')],[a.replace('蓝色','橙色')],
+    ['第三页蓝色的那行改成集合时间'],['本页右边绿色小标题改成新安排']
+  ])await expect(say(text!,other)).rejects.toThrow()
+  expect(f.after()).toEqual(snapshot)
+  await expect(say('有人说得改成新的方案，我还得跟场务商量。')).rejects.toThrow()
+  await expect(say('这页蓝色的那行改成开工日期')).rejects.toThrow(/左栏还是右栏/)
+  await say('左边的')
+  expect(f.view(2).map(x=>x.text)).toEqual(['进入前','检查电池','先看风向','开工日期','检查工具'])
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('compares the actual hues and leaves dictation that looks like a constraint intact inside quotation marks',async()=>{
+  const {inkFamily,protectedAssignment}=await import('../src/main/quick-command/workspace-visual')
+  expect(['#005096','#1b643e','#a00','#ead615','#ececec','#383838','#0b0b0b','#f18723','none'].map(inkFamily))
+    .toEqual(['蓝','绿','红','黄','白','灰','黑','橙',undefined])
+  expect(protectedAssignment('左边的标题改成“右栏保留原样”')).toBe('左边的标题改成“右栏保留原样”')
+  expect(protectedAssignment('左栏的小标题改成天气，右边保留原样。')).toBe('左栏的小标题改成天气')
+  expect(()=>protectedAssignment('左边小标题改成云层，左栏维持原样')).toThrow()
+})
+it('reads coordinated fields and conversational questions without sending a slide to the model',async()=>{
+  const f=existingTemplate()
+  const say=(text:string)=>f.runner.run({binding:f.runner.current(),text,local:text},f.abort.signal,vi.fn())
+  const all=await say('刚才做的第三页，页标题和两个小标题都读给我听吧。')
+  expect(all).toContain('先看风向')
+  expect(all).toContain('进入前')
+  expect(all).toContain('出发前')
+  expect(await say('这页右边的正文写的是什么？')).toBe('穿戴救生衣')
+  expect(await say('照这个模板，封面的主标题和副标题应该用多大的字？')).toMatch(/28 磅/)
+  expect(f.model).not.toHaveBeenCalled()
+})

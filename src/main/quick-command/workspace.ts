@@ -7,6 +7,7 @@ import { chartAgreement, spokenChart, sheetUndoKind, sheetUndoKinds, spokenDesti
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
 import { modelObject, deniedWork, explicitPages, inquiryOnly, namedModes, sameBinding, workMode, type WorkBinding, type WorkMode, type WorkRequest } from './workspace-intent'
+import { protectedAssignment, visualAssignment } from './workspace-visual'
 import { directStyleLookup, literalRead, presentationAgreement, FieldQuestion, presentationActions, matchesPresentationUndo } from './workspace-presentation'
 import { readDocument, planChanges, savedTargets, verifyChanges, workActions } from './workspace-document'
 
@@ -148,8 +149,8 @@ export class WorkspaceRunner {
     // unambiguous pair of objects and a safe destination in the live deck.
     if(mode==='presentation'&&request.local){
       const main=pageAddress(request.text,request.local),witness=pageAddress(request.local,request.text)
-      const text=corroborateField(main,witness)
-      const local=alignSpokenTarget(text,corroborateField(witness,text))
+      const text=protectedAssignment(corroborateField(main,witness))
+      const local=protectedAssignment(alignSpokenTarget(text,corroborateField(witness,text)))
       if(!presentationAgreement(text,local))return
       if(text!==request.text||local!==request.local)request={...request,text,local}
       const note=directedNote(text),otherNote=directedNote(local)
@@ -167,6 +168,16 @@ export class WorkspaceRunner {
         if(result)return {...result,editorText:restore}
       }
       if(controlWords(text)||controlWords(local))return
+      if(!inquiryOnly(request)){
+        const visual=visualAssignment(text),secondary=visualAssignment(local,true)
+        if(visual||secondary){
+          if(!visual||!secondary||visual.ink!==secondary.ink||visual.area!==secondary.area||
+              visual.role!==secondary.role||visual.value!==secondary.value)return
+          const result=parseScope('{"intent":"edit","actions":["text"]}',request)
+          if(result&&!result.selected&&result.pages.length<=1)return {...result,editorText:text}
+          return
+        }
+      }
       const exchange=pairedRoles(text)
       const editorText=!inquiryOnly(request)&&(exchange&&exchange===pairedRoles(local)?text:agreedFieldText(text,local))
       if(!editorText&&(preservesOtherFields(text)||preservesOtherFields(local)))return
@@ -179,7 +190,7 @@ export class WorkspaceRunner {
         if(result)return {...result,editorMove:true}
       }
       const agrees=(check:(input:string)=>boolean)=>check(text)&&check(local)
-      const readBack=inquiryOnly(request)&&(agrees(literalRead)||agrees(layoutQuestion))
+      const readBack=agrees(literalRead)||inquiryOnly(request)&&agrees(layoutQuestion)
       const roles=readBack&&readingRoles(text)
       // Only the authenticated reading can supply the unit. A near-sounding
       // unit on the secondary path does not justify a document model call.

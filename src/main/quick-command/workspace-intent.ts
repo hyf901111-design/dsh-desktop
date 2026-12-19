@@ -67,6 +67,7 @@ const inspection=/^(?:先|再|在(?=帮我)|接着)?(?:请你?|麻烦你?|帮我
 export function deniedWork(text:string) {
   if(!text||text.length>1500||withdrawnRequest(text)||blocked.test(text))return true
   const words=text.replace(/\s+/gu,'')
+  if(/(?:我|我们)(?:还|还要|还得|还想|得|要|先)(?:再|跟.{1,10})?(?:商量|讨论|确认一下|考虑一下|想想)|还没(?:确定|决定|想好)/u.test(words))return true
   if(calculationQuestion(words))return incidental.test(words.replace('不许','').replace('不要','').replace('不能',''))
   const action=controlWords(words)??(preservesOtherFields(words)?words.replace(/别(?:碰|改|修改)[。.]?$/u,''):words)
   return incidental.test(inspection.test(action)&&!change.test(action)?action.replaceAll('是不是','是否'):action)

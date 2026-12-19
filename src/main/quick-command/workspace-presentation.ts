@@ -1,3 +1,4 @@
+import { inkFamily,inkReference,visualAssignment } from './workspace-visual'
 import { styleProperties } from './workspace-speech'
 import { conflictingQuantities, describesRewrite, sourceFragment, validateRewrittenCopy, fieldEdits, fieldPair, fieldTarget, names, pairedRoles, readingRoles, requestedRoles } from './workspace-fields'
 import { pinyin } from 'pinyin-pro'
@@ -227,9 +228,11 @@ function fieldChoices(els:Data[],role:string,text:string){
 function visualFields(els:Data[],text:string){
   let choices=els.filter(e=>e.style&&e.text.trim())
   let constrained=false
-  if(/白色?的?[文字]|白色的那[行段]|白色标题/u.test(text)){
+  text=fieldTarget(text)
+  const reference=inkReference(text)
+  if(reference){
     constrained=true
-    choices=choices.filter(e=>/^#(?:FFF|FFFFFF)$/iu.test(e.style.color??''))
+    choices=choices.filter(e=>inkFamily(e.style.color)===reference.ink&&(!reference.area||e.area===reference.area))
   }
   if(/最大(?:的|那|字号|字)|字号最大|最[上顶](?:面|端|边|部|上)/u.test(text)){
     constrained=true
@@ -260,7 +263,7 @@ const clarify=(role:string,choices:Data[])=>{
 // Use a concrete local read for typography. This also avoids sending a
 // slide's contents to a model just to look up the point size of a title.
 export function directStyleLookup(text:string){
-  return /(?:模板|母[版板]).{0,8}(?:多大|多粗|多宽)|字号|几号字|字多大|几磅|多少磅|字体|字重|颜色|样式|格式|规范|对齐方式/u.test(text)&&
+  return /(?:模板|母[版板]).{0,8}(?:多大|多粗|多宽)|字号|几号字|多大的?字|字多大|几磅|多少磅|字体|字重|颜色|样式|格式|规范|对齐方式/u.test(text)&&
     /[?？]|查一下|查查|告诉我|核对|检查|几个|几号|多大|多少|什么|几磅|是否符合/u.test(text)&&
     !/改|换|写|做|用.{0,4}模板做|恢复|复原|重置|还原|调[回为整]|加[上粗个一]|新增|插入|怎么|为什么|帮我把|应用到|设成|设为|按.{0,12}排版|能不能|可不可以|提取|输出|生成|比较|对比|建议|分析|翻译|汇总|总结/u.test(text)
 }
@@ -268,6 +271,11 @@ export function directStyleLookup(text:string){
 // Resolve an explicit read-back in the live editor. A request to explain
 // or summarize what the author meant still belongs to the account model.
 export function literalRead(text:string){
+  // A field can come before the verb. Read only its saved contents.
+  const compact=text.replace(/[\s，,。]/gu,'').replace(/(?:啊|吧|呢|呀)?[?？]?$/u,'')
+  const subject=compact.replace(/(?:分别|都)?(?:念|读|朗读|复述)(?:一遍|一下)?给我听听?$|(?:写的|写着|写了|说的|内容)是?什么(?:内容)?$/u,'')
+  if(subject!==compact&&requestedRoles(subject).size&&
+     !/改|换|添加|写|调整|翻译|分析|总结|哪|怎么|为什么|多少|格式|颜色|几号|几磅|字数|字号|不同|位置|第.{1,3}[行段句字]|全部|整[份篇]|只念|不要|如果|撤销|顺便|然后/u.test(subject))return true
   return /^(?:再|先|接着)?(?:请你?|麻烦你?|你?帮我|替我|给我|帮忙)*(?:(?:把|将)[^，。？！]{1,30})?(?:念|读|朗读|复述)/u.test(text.replace(/\s+/gu,''))&&
     !/然后|再把|顺便|改|写|总结|看看|说说|分析|讲讲|翻译|解释|概括|第.{1,3}[行段句字]|前.{1,3}个字|最后.{1,3}个字|每一|所有|几号|什么|多少|谁|哪个|为何|整个|全文/u.test(text)
 }
@@ -315,7 +323,7 @@ export function styleAnswer(doc:WorkDocument,instruction:string){
     !/当前|现在|符合|一致|这页|这.{0,2}页|第.{1,3}页|对不对|原本|偏差|我这|幕上|封面|封底/u.test(instruction))
     return templateSummary(brand,readingRoles(instruction))
   const standard=/按(?:照)?(?:这[套份个张])?(?:模板|母[版板])|规范|标准|原本|是否符合|应该用|默认|符合模板|跟模板.{0,4}一致/u.test(instruction)
-  if(!standard&&!/字体|几号字|字号|多少磅|字多大|几磅|字[号体]大小|颜色|字重|对齐方式|样式|格式|font size/iu.test(instruction)||
+  if(!standard&&!/字体|几号字|字号|多少磅|多大的?字|字多大|几磅|字[号体]大小|颜色|字重|对齐方式|样式|格式|font size/iu.test(instruction)||
     /比较|不同|建议|分析|怎么|原因|为什么|汇总|总结/u.test(instruction))return
   const roles=readingRoles(instruction)
   const details:string[]=[]
@@ -407,6 +415,19 @@ export async function singleFieldPlan(doc:WorkDocument,scope:WorkScope,text:stri
     if(!edits||edits.length!==1||!edits[0]?.from||additional.test(text.replace(edits[0].from,'')))return
   }
   if(!scope.selected){
+    const visual=visualAssignment(text)
+    if(visual){
+      const [slideId,page]=[...doc.pages][0]!
+      const choices=(visualFields(page.elements,text)??[]).filter(e=>!visual.role||e.role===visual.role)
+      if(choices.length!==1){
+        const role=choices[0]?.role
+        if(role&&choices.every(e=>e.role===role))clarify(role,choices)
+        throw Error('请说出唯一匹配的文字颜色、位置或原文')
+      }
+      const el=choices[0]!
+      if(el.locked||!el.role||el.selectedText||el.text.includes('\n'))throw Error('无法确认要换哪一行，请说出原文')
+      return {operations:[{op:'text',slideId,elementId:slideId+'E'+(page.elements.indexOf(el)+1),text:visual.value}]}
+    }
     const batch=literalBatch(doc,text)
     if(batch)return batch
     const role=pairedRoles(text)
