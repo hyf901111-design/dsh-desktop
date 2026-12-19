@@ -10,6 +10,8 @@ import { applyOperations, blankWorkbook, inspectWorkbook } from '../src/shared/s
 import { ClientCapabilityService } from '../src/main/state/client-capability-service'
 import { createWorkHost } from '../src/main/quick-command/workspace-host'
 import { parseScope, WorkspaceRunner, type EditorPosition, type WorkPort } from '../src/main/quick-command/workspace'
+import { orderedThemes, requestedSlideCount } from '../src/main/quick-command/workspace-presentation'
+import { describeTable } from '../src/main/quick-command/workspace-tables'
 import { workAdmission, type WorkRequest } from '../src/main/quick-command/workspace-intent'
 
 vi.mock('electron', () => ({ dialog: {}, nativeImage: {} }))
@@ -25,7 +27,7 @@ const mark={op:'format',sheetId,range:'A2',format:{bold:true,color:'#BB3344'}}
 
 function fixture(mode:'presentation'|'spreadsheet'){
   const dir=mkdtempSync(join(tmpdir(),'siren-document-'))
-  const presentation=new PresentationStore(dir)
+  const presentation=new PresentationStore(dir,join(process.cwd(),'packages/presentation-editor/layout-art'))
   const spreadsheet=new SpreadsheetStore(dir)
   const onChange=vi.fn()
   const options={
@@ -65,6 +67,161 @@ function fixture(mode:'presentation'|'spreadsheet'){
   return {run,runner,editor,model,answers,abort,create,bind,presentation,spreadsheet,onChange,cells,select:(r:string)=>{range=r}}
 }
 
+const makeTemplate={intent:'create',mode:'presentation'}
+const writeField={intent:'edit',actions:['text']}
+const museum={name:'航海档案',slides:[
+  {layout:'cover',title:'航海档案',subtitle:'整理手册',byline:'港务处',date:'四月'},
+  {layout:'columns',title:'上岸与离港',columns:[
+    {heading:'入港',text:'1. 核对泊位；2. 整理缆绳'},{heading:'离港',text:'1. 清点人员；2. 确认航道'}]},
+  {layout:'content',title:'交接',text:'核对名册\n值班交接'}
+]}
+type TestDeck=ReturnType<typeof blankDeck>
+function existingTemplate(){
+  const f=fixture('presentation')
+  const deck=blankDeck()
+  deck.viewportSize=960
+  const para=(text:string,pt:number,bold=false,color='#005096')=>
+    '<p style="text-align:left"><span style="font-family:华文黑体_易方达;font-size:'+(pt*960/720).toFixed(2)+'px;color:'+color+
+      (bold?';font-weight:bold':'')+'">'+text+'</span></p>'
+  const frame=(id:string,left:number,top:number,width:number,height:number,content:string)=>
+    ({id,type:'text',left,top,width,height,content})
+  const column=(id:string,left:number,heading:string,body:string)=>frame(id,left,130,402,262,
+    para(heading,15,true)+para(body,12,false,'#3c3c3c'))
+  deck.slides=[
+    {id:'legal',elements:[frame('notice',35,20,650,45,para('免责声明',23,true))]},
+    {id:'cover',elements:[
+      frame('dual',38,123,640,150,para('四月的暴风雪',28,true)+para('外勤准备',18)),
+      frame('off-stage',980,2,810,55,para('不要碰这里',48)),
+      frame('name',38,349,447,45,para('后勤组',14)+para('2026年04月',14))]},
+    {id:'list',elements:[
+      column('east',512,'进入前','穿戴救生衣'),
+      {...frame('folio',900,504,32,26,para('3',8)),odysseyMaster:true,lock:true,odysseyPageNumber:1},
+      frame('title',38,22,620,45,para('先看风向',23,true,'#FFFFFF')),
+      column('west',43,'出发前','检查工具')]}
+  ]
+  f.presentation.save(key,1,deck,true)
+  const focus=(index:number,element?:EditorPosition['element'])=>f.editor.mockImplementation(async()=>{
+    const {revision,deck}=f.presentation.read(key)
+    return {revision,slideId:deck!.slides[index]!.id,element}
+  })
+  const view=(i:number)=>f.presentation.inspect(key,deck.slides[i]!.id,undefined,undefined,'siren').currentSlide!.fields!
+  const after=():TestDeck=>f.presentation.read(key).deck!
+  focus(2)
+  return {...f,focus,view,after,deck}
+}
+it('uses actual branded artwork and separate point sizes for each native field, then reuses it on append',async()=>{
+  const f=fixture('presentation')
+  await f.run('用易方达的模板做一个三页演示文稿',makeTemplate,museum)
+  const deck=f.presentation.read(key).deck!
+  expect(deck.slides.map(p=>p.odysseyLayoutId)).toEqual(['v6-1','v6-3','v6-3'])
+  expect(deck.slides[0]!.background.image.src).toMatch(/^data:image\/png;base64,iVBOR/)
+  const view=(i:number)=>f.presentation.inspect(key,deck.slides[i]!.id,undefined,undefined,'siren').currentSlide!.fields!
+  expect(view(0).map(f=>[f.role,f.style!.pt])).toEqual([['title',28],['subtitle',18],['byline',14],['date',14]])
+  expect(view(1).map(f=>[f.role,f.style!.pt,f.style!.color])).toEqual([
+    ['title',23,'#FFFFFF'],['heading',15,'#005096'],['body',12,'#3C3C3C'],['heading',15,'#005096'],['body',12,'#3C3C3C']])
+  expect(view(1)[2]!.text).toBe('1. 核对泊位\n2. 整理缆绳')
+  await f.run('在最后再补一张演示页讲结绳',{intent:'edit',actions:['addSlide']},
+    {operations:[{op:'addSlide',title:'绳结',text:'检查绳索'}]})
+  const added=f.presentation.read(key).deck!.slides.at(-1)!
+  expect(added.background).toEqual(deck.slides[1]!.background)
+  expect(added.elements.find(e=>e.odysseyPageNumber!==undefined)!.content).toContain('>4<')
+  await f.run('帮我撤销刚才加的那页',{intent:'undo'})
+  expect(f.presentation.read(key).deck!.slides).toEqual(deck.slides)
+})
+it('edits a field within the same text box, resolves an actual cover after legal pages and preserves adjacent runs',async()=>{
+  const f=existingTemplate()
+  expect(f.view(1).map(e=>e.role)).toEqual(['title','subtitle','byline','date'])
+  await f.run('封面的副标题改成起飞检查',{intent:'edit',actions:['rename'],pages:[1]})
+  expect(f.view(1).map(e=>e.text)).toEqual(['四月的暴风雪','起飞检查','后勤组','2026年04月'])
+  await f.run('这页右栏的小标题改成野外应急',{intent:'edit',actions:['addText'],selected:true})
+  expect(f.view(2).map(f=>f.text)).toEqual(['野外应急','穿戴救生衣','先看风向','出发前','检查工具'])
+  expect(f.view(2)[0]!.style?.pt).toBe(15)
+  expect(f.view(2)[1]!.style?.pt).toBe(12)
+  expect(f.after().slides[0]).toEqual(f.deck.slides[0])
+  expect(f.after().slides[2]!.elements[1]).toEqual(f.deck.slides[2]!.elements[1])
+  expect(f.model).toHaveBeenCalledTimes(2)
+  await expect(f.run('帮我撤销刚加的那张幻灯片',{intent:'undo'})).rejects.toThrow(/不符/)
+  expect(f.view(2)[0]!.text).toBe('野外应急')
+})
+it('rejects ambiguous, protected and overlong changes before writing the first page',async()=>{
+  const f=existingTemplate()
+  await expect(f.run('把这页的小标题换成船员须知',writeField)).rejects.toThrow(/左栏|右栏/)
+  await expect(f.run('把第一页的大标题换成公司简介',writeField)).rejects.toThrow(/不能|保护|声明/)
+  await expect(f.run('把第三页主标题换成好长好长好长好长好长好长好长好长好长好长好长好长',writeField)).rejects.toThrow(/超出/)
+  expect(f.after()).toEqual(f.deck)
+})
+
+it('answers a pending question once, using the saved field request without asking a model what right means',async()=>{
+  const f=existingTemplate()
+  await expect(f.run('把本页的小标题改为上船须知',writeField)).rejects.toThrow('左栏还是右栏')
+  expect(f.runner.acceptsChoice('右边那个。')).toBe(true)
+  expect(f.runner.acceptsChoice('左边，顺便把右栏也改了。')).toBe(false)
+  expect(f.runner.acceptsChoice('右边那个不要了。')).toBe(false)
+  await f.runner.run({text:'右边那个。',local:'右边的',binding:f.runner.current()},f.abort.signal,vi.fn())
+  expect(f.view(2)[0]!.text).toBe('上船须知')
+  expect(f.view(2)[3]!.text).toBe('出发前')
+  expect(f.runner.acceptsChoice('右边')).toBe(false)
+  expect(f.model).toHaveBeenCalledTimes(1)
+})
+it('discards a pending question on a page change, account switch, disagreeing audio, expiry or manual input',async()=>{
+  const f=existingTemplate()
+  const ask=()=>expect(f.run('把本页的小标题改为上船须知',writeField)).rejects.toThrow('左栏还是右栏')
+  await ask()
+  f.focus(1)
+  await expect(f.run('左边')).rejects.toThrow(/页码/)
+  f.focus(2)
+  await ask()
+  await expect(f.runner.run({text:'左栏',local:'右边的',binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow(/听清/)
+  await ask()
+  f.runner.invalidateUndo()
+  expect(f.runner.acceptsChoice('左栏')).toBe(false)
+  await ask()
+  const time=vi.spyOn(Date,'now').mockReturnValue(Date.now()+26000)
+  try{expect(f.runner.acceptsChoice('左栏')).toBe(false)}finally{time.mockRestore()}
+  await ask()
+  f.bind('different')
+  expect(f.runner.acceptsChoice('右栏')).toBe(false)
+  expect(f.after()).toEqual(f.deck)
+})
+
+it('binds a generated rewrite to only one role and keeps multi-paragraph body text inside the original shape',async()=>{
+  const f=existingTemplate()
+  const before=f.after()
+  await f.run('把这页左边的正文分成两句写，第一句讲防寒，第二句讲防水',{intent:'edit',actions:['addText']},
+    {text:'带上厚衣服。\n穿好雨鞋。'})
+  expect(f.view(2)[4]).toMatchObject({text:'带上厚衣服。\n穿好雨鞋。',style:{pt:12}})
+  expect(f.view(2)[3]).toMatchObject({text:'出发前',style:{pt:15}})
+  expect(f.after().slides[2]!.elements.slice(0,3)).toEqual(before.slides[2]!.elements.slice(0,3))
+  expect(f.model.mock.calls[1]![0]).not.toContain('穿戴救生衣')
+})
+it('reads actual typography and resets a damaged field without regenerating the words or siblings',async()=>{
+  const f=existingTemplate()
+  const deck=f.after()
+  const header=deck.slides[2]!.elements[2]!
+  header.content=header.content!.replace('30.67px','28px').replace('#FFFFFF','#ff0000')
+  f.presentation.save(key,2,deck,true)
+  const answer=await f.run('请检查这页的大标题字号是否符合模板规范',{intent:'read'})
+  expect(answer).toContain('21 磅')
+  expect(answer).toContain('23 磅')
+  await f.run('把第三页的标题样式改回易方达模板的规范',writeField)
+  const title=f.view(2).find(e=>e.role==='title')!
+  expect(title).toMatchObject({text:'先看风向',style:{font:'华文黑体_易方达',color:'#FFFFFF',pt:23,bold:true}})
+  expect(f.after().slides[2]!.elements[0]).toEqual(deck.slides[2]!.elements[0])
+  expect(f.model).toHaveBeenCalledTimes(2)
+})
+it('maps selected text through physical offsets and rejects a different field and a stale selection',async()=>{
+  const f=existingTemplate()
+  const element={slideId:'list',id:'east',quote:'救生衣',start:6}
+  f.focus(2,element)
+  await f.run('把我选中的词换成护目镜',writeField)
+  expect(f.view(2).slice(0,2).map(e=>e.text)).toEqual(['进入前','穿戴护目镜'])
+  await expect(f.run('选中的那几个字改成手套',writeField)).rejects.toThrow(/选中/)
+  f.focus(2,{slideId:'list',id:'east'})
+  await f.run('选中的框里正文改成靠岸前报数',writeField)
+  expect(f.view(2)[1]!.text).toBe('靠岸前报数')
+  expect(f.view(2)[4]!.text).toBe('检查工具')
+})
+
 it('authors a deck into an empty project, maps page aliases and undoes only the last saved batch',async()=>{
   const f=fixture('presentation')
   const slides=['工序','采购','值班表'].map(title=>({op:'addSlide',title,text:'材料清点\n交接确认'}))
@@ -90,6 +247,79 @@ it('makes a separate project for creation and never overwrites a populated one',
   await expect(f.run('做一个表格比较南北极气温',{intent:'create',mode:'spreadsheet'})).rejects.toThrow('new session requested')
   expect(f.spreadsheet.load(key)).toEqual(before)
   expect(f.model).toHaveBeenCalledTimes(1)
+})
+
+it('checks cardinal page counts even when the planner sees a new deck as an append into an empty editor',async()=>{
+  expect(requestedSlideCount('第十二页增加一个图表',false)).toBeUndefined()
+  expect(requestedSlideCount('总共四页的演示，最后一张是案例',true)).toBe(4)
+  expect(requestedSlideCount('再补两页讲帆船和木筏',false)).toBe(2)
+  const f=fixture('presentation')
+  const first={name:'航程',slides:[{title:'开头 · 出发',text:'第一天'},{title:'结局 · 到达',text:'第三天'}]}
+  const fixed={name:'航程',slides:[first.slides[0],{title:'经过 · 海上',text:'第二天'},first.slides[1]]}
+  await f.run('帮我在演示里做一份三页的幻灯片，分别讲开头、经过和结局',
+    {intent:'edit',actions:['addSlide','addText']},first,fixed)
+  expect(f.presentation.read(key).deck!.slides).toHaveLength(3)
+  expect(f.presentation.read(key).revision).toBe(2)
+  const before=f.presentation.read(key)
+  const one={operations:[{op:'addSlide',title:'总结',text:'休整'}]}
+  await expect(f.run('再补两页说明',{intent:'edit',actions:['addSlide']},one,one)).rejects.toThrow('页数')
+  expect(f.presentation.read(key)).toEqual(before)
+})
+
+it('checks independently named themes before a commit even when ASR dropped the separators',async()=>{
+  expect(orderedThemes('三页分别讲预算排期和风险。',3)).toEqual(['预算','排期','风险'])
+  expect(orderedThemes('两张依次介绍摄影以及美术',2)).toEqual(['摄影','美术'])
+  expect(orderedThemes('三页分别讲如何处理风险和如何化解冲突。',3)).toEqual([])
+  const f=fixture('presentation')
+  const action={intent:'create',mode:'presentation'}
+  const brief='请做一个三页的演示，依次介绍实验、发现、改进。'
+  const merged={name:'航海',slides:[{title:'实验和发现',text:'穿过云层'},{title:'改进',text:'避开暗礁'},{title:'未来',text:'更高的视角'}]}
+  const fixed={name:'航海',slides:[merged.slides[0],{title:'发现',text:'潮汐有变化'},merged.slides[1]]}
+  await expect(f.run(brief,action,merged,merged)).rejects.toThrow('分开主题')
+  expect(f.presentation.read(key).revision).toBe(1)
+  await f.run(brief,action,merged,fixed)
+  expect(f.presentation.read(key).revision).toBe(2)
+  expect(f.model.mock.calls.at(-1)![0]).toContain('第2页应明确讲“发现”')
+})
+
+it('does not let a cloud reading reverse a position or a field named by the speaker',()=>{
+  const f=fixture('presentation')
+  const binding=f.runner.current()
+  const intent=JSON.stringify(writeField)
+  expect(parseScope(intent,{binding,text:'请改左栏正文',local:'请改右栏正文'})).toBeUndefined()
+  expect(parseScope(intent,{binding,text:'请改封面标题',local:'请改封面副标题'})).toBeUndefined()
+})
+it('identifies table orientation from actual headers, without using a surrounding total as a record',()=>{
+  const columns=[['乐器','租金','在库'],['大提琴',23,8],['竖琴',20,2],['合计',43,10]]
+  const rows=columns[0]!.map((_,index)=>columns.map(c=>c[index]))
+  for(const [range,cells,seriesBy,ref] of [
+    ['C3:E6',columns,'columns','D4:D5'], ['C3:F5',rows,'rows','D4:E4']
+  ] as const){
+    const table=describeTable({range,cells},'比较一下每种乐器的租金')
+    expect(table?.seriesBy).toBe(seriesBy)
+    expect(table?.records).toBe(2)
+    expect(table?.measures[0]).toMatchObject({name:'租金',range:ref})
+  }
+})
+it('detects incomplete row-wise formulas before saving and refuses a repeated omission',async()=>{
+  const f=fixture('spreadsheet')
+  f.select('B2')
+  const action={intent:'edit',actions:['write'],formulas:true}
+  const guess={operations:[{op:'write',sheetId,range:'C2',cells:[{formula:'=B2*2'}]}]}
+  const task='在第三列用公式算出每行件数的两倍'
+  await expect(f.run(task,action,guess,guess)).rejects.toThrow('逐项')
+  expect(f.onChange).not.toHaveBeenCalled()
+  await f.run(task,action,guess,{operations:[fill]})
+  expect(f.cells('C3')[0]![0]!.formula).toBe('=B3*2')
+  expect(f.onChange).toHaveBeenCalledTimes(1)
+  expect(f.model.mock.calls.at(-1)![0]).toContain('A2:A3')
+})
+it('binds the chart series to the requested measure even if the proposed axis was transposed',async()=>{
+  const f=fixture('spreadsheet')
+  const chart={op:'addChart',sheetId,range:'A2:B3',chartId:'shape',kind:'pie',title:'份额',
+    seriesBy:'rows',headers:true,category:0,series:[1]}
+  await f.run('比较每个代号的件数，做个饼图',{intent:'edit',actions:['addChart']},{operations:[chart]})
+  expect(f.spreadsheet.load(key).workbook!.charts![0]).toMatchObject({headers:false,seriesBy:'columns',series:[1]})
 })
 
 it('only designs new decks, keeps native content addressable, and never consumes a master-only slide',async()=>{

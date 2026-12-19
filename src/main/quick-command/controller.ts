@@ -91,7 +91,11 @@ export class CommandController {
     return {binding,following,mode:following?.mode??tentative??binding?.mode}
   }
 
+  private admitsWork(text:string,mode?:string){
+    return workAdmission(text,mode)||!!this.workspace?.acceptsChoice?.(text)
+  }
   private unconfirmedEdit(text:string,mode?:string){
+    this.workspace?.clearChoice?.()
     if(workAdmission(text,mode)&&!inquiryOnly({text}))this.workspace?.invalidateUndo?.()
   }
 
@@ -118,7 +122,7 @@ export class CommandController {
     const request = this.capture = {sessionId:this.sessionId, requestId:randomUUID()}
     const result = this.voice.startCommand(request, (event, transcribe) => this.receive(request, event, transcribe),
       text => !this.game.active && !this.game.recognizes(text) && this.intent.canStream(text,this.execution.clientFocused?.(),
-        words=>!!this.workspace && workAdmission(words,this.workContext().mode)))
+        words=>!!this.workspace && this.admitsWork(words,this.workContext().mode)))
     if (result.ok && this.capture === request) this.update({recognition:result.source === 'cloud' ? 'waiting' : 'local', cloudResults:0, turn:0, cloudTurn:0})
     if (!result.ok && this.capture === request) this.clearSpeech(result.error || '暂时无法开启麦克风')
   }
@@ -130,6 +134,7 @@ export class CommandController {
   }
 
   private clearSpeech(error?: string) {
+    this.workspace?.clearChoice?.()
     if (this.game.active) {
       this.game.close()
       this.update({message:''})
@@ -201,7 +206,7 @@ export class CommandController {
         let reviewOnly = false
         const review = preferClient && transcribe ? (words:string) => {
           reviewOnly = (clientSpeechAttempt(words) || canPlanClient(words) ||
-            !!this.workspace && workAdmission(words,this.workContext().mode)) && !clientCommands(words,true,{list:'projects'})
+            !!this.workspace && this.admitsWork(words,this.workContext().mode)) && !clientCommands(words,true,{list:'projects'})
           return reviewOnly
         } : undefined
         const text = this.intent.accept(event.text,Date.now(),message=>{ignored=message},event.clearSpeech,
@@ -228,7 +233,7 @@ export class CommandController {
           if (preferClient && transcribe && !reviewOnly && focusedNavigation(text) &&
               !clientCommands(text,true,{list:'projects'})) reviewOnly = true
           this.recognize(text, preferClient, transcribe, reviewOnly)
-        } else if(preferClient&&this.workspace&&workCandidate(text,this.workContext().mode)){
+        } else if(preferClient&&this.workspace&&(workCandidate(text,this.workContext().mode)||this.workspace.acceptsChoice?.(text))){
           this.unconfirmedEdit(text,this.workContext().mode)
           this.displaySpeech('','文档操作需要登录后的语音确认',1800)
         } else {
@@ -308,11 +313,11 @@ export class CommandController {
       else if (cloud) this.update({recognition:'cloud',cloudTurn:turn,cloudResults:(this.view.cloudResults ?? 0)+1})
       const spoken=cloud&&withoutAddress(cleanSpeech(cloud))
       if(workspace&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
-          (workCandidate(local,mode)||spoken&&workCandidate(spoken,mode))){
+          (workCandidate(local,mode)||workspace.acceptsChoice?.(local)||spoken&&(workCandidate(spoken,mode)||workspace.acceptsChoice?.(spoken)))){
         // Content cannot fall through to generic desktop automation, even
         // after a failed recognition, a changed target or a disputed verb.
         if(!spoken||!this.execution.clientFocused?.()||
-            !workAdmission(local,mode)||!workAdmission(spoken,mode)){
+            !this.admitsWork(local,mode)||!this.admitsWork(spoken,mode)){
           this.unconfirmedEdit(local,mode)
           if(!deniedWork(local))this.failureRevision++
           if(revision===this.previewRevision)this.displaySpeech('','未确认文档操作，已跳过',1800)
@@ -455,8 +460,9 @@ export class CommandController {
     // move focus before a queued Odyssey command gets its turn.
     if(!spoken && preferClient && this.workspace) {
       const binding=this.workspace.current()
-      if(workCandidate(text,binding?.mode))work={text,binding}
+      if(workCandidate(text,binding?.mode)||this.workspace.acceptsChoice?.(text))work={text,binding}
     }
+    if(!work)this.workspace?.clearChoice?.()
     const chained=work&&this.activeWork&&!this.task?.signal.aborted
     const message=chained?'已排队 · '+(this.pending.length+1)+' 项 · '+text:text
     this.update({running:true,message,error:false,workResults:chained?this.view.workResults:undefined})

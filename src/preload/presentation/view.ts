@@ -23,6 +23,7 @@ type Editor = {
   owner?: string
   documentId: string | null
   slideId?: string
+  voiceSelection?: { slideId:string; id:string; quote?:string; start?:number }
   revision: number
   locked: boolean
   editable: boolean
@@ -387,6 +388,9 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       return
     }
     if (d.type === 'selection') {
+      const ref=d.reference
+      e.voiceSelection=ref?.kind==='element' && typeof ref.id==='string' && typeof ref.slideId==='string'
+        ? {slideId:ref.slideId,id:ref.id,quote:ref.quote,start:ref.start} : undefined
       publishSelection(e, d.reference)
       return
     }
@@ -395,6 +399,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       return
     }
     if (d.type === 'position') {
+      if (d.documentId!==e.documentId||d.slideId!==e.slideId) e.voiceSelection=undefined
       if (d.documentId === e.documentId && d.slideId) e.host.dataset.presentationDisplayedDocument = d.documentId
       e.slideId = d.slideId
       void request(e, 'position', { documentId: d.documentId, slideId: d.slideId }).catch(() => {})
@@ -539,7 +544,8 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       const e=current
       if(!e?.ready||e.sessionId!==sessionId||e.generation!==generation||switching||e.opening||e.failure)return
       if(e.documentId)await flushEditor(e)
-      if(current===e&&!e.failure&&!switching)return {revision:e.revision,slideId:e.slideId}
+      if(current===e&&!e.failure&&!switching)return {revision:e.revision,slideId:e.slideId,
+        element:e.voiceSelection?.slideId===e.slideId?e.voiceSelection:undefined}
     },
     async flushForAthena(sessionId: string, signal: AbortSignal) {
       while (!signal.aborted) {

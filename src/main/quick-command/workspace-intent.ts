@@ -84,12 +84,16 @@ export function workAdmission(text:string,mode?:string) {
 // An analysis request does not authorize adding a result column, even if
 // the planner finds that convenient. Both transcripts must authorize edits.
 const inquiry = /只读|只查|只看|先查|先看|看一下|看看|告诉我|说一下|比较|对比|分析|解释|总结|概括|查一下|查查|核对|检查|帮我看|读一下|谁|哪[个家一几]|多少|差额|几页|什么|[?？]|\b(?:what|which|how|read|summari[sz]e|explain|compare|check)\b/iu
-const change = /写|做|起草|制[作成]|创建|新建|建一|生成|设计|修改|改[成为下]|改一|调[为成整]|排版|对齐|换[成为个]|替换|插入|加粗|增加|加[个一上到进]|补[个上一充]|添[上加]|追加|设[置为成]|放[到在进]|填[写上入充]|标[成注红为出记]|高亮|画[个一张图]|绘制|合并|转成|变成|翻译|润色|扩写|挪|移[到动]|撤销|还原|退回|回退|\b(?:make|build|write|create|format|add|change|insert|rewrite|undo|update)\b/iu
+const change = /写|做|起草|制[作成]|创建|新建|建一|生成|设计|修改|改[成为下]|改一|调[为成整]|排版|对齐|换[成为个]|替换|插入|加粗|增加|加[个一上到进]|补[个上一充]|添[上加]|追加|设[置为成]|放[到在进]|填[写上入充]|标[成注红为出记]|高亮|画[个一张图]|绘制|合并|转成|变成|翻译|润色|扩写|挪|移[到动]|撤销|还原|复原|重置|恢复|对调|互换|退回|回退|\b(?:make|build|write|create|format|add|change|insert|rewrite|undo|update)\b/iu
+// An explicit destination or deliverable can follow an analysis request.
+// Questions about the process and read-only limits always win.
+const artifact = /(?:画|绘制|做|生成|创建|添加|插入|制成)(?:出|个|一[个张份]|成|一下)?[^，。！？?]{0,8}(?:图表|柱状图|条形图|饼图|折线图|散点图|环形图|幻灯片|演示文稿|工作表)|(?:在|填入|写入|放到|放在)(?:第[一二三四五六七八九十百\d]+[列行]|[A-Z]{1,3}[1-9]\d*)(?:中|上|里)?(?:用|写|填|插入|设置|放)(?:入|上|个|一个)?公式/iu
 export function inquiryOnly(request:WorkRequest) {
   return [request.text,request.local??request.text].some(text=>{
     const words=text.replace(/\s+/gu,'')
+    if(/只读|只查|只看|只要(?:结果|答案)|不要修改|^(?:请问|告诉我|我想知道|帮我看看)?(?:能不能|如何|怎么样?|为什么|可不可以|可否|是否)|(?:如何|怎么).{0,5}(?:画|做|生成|制作|插入|添加|创建|填入|写入)|(?:图|表|公式)[吗呢][？?。！!]*$/u.test(words))return true
+    if(artifact.test(words))return false
     return /^(?:先|再|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我)*(?:看|查|分析|比较|对比|核对|检查|总结|概括|解释|读|告诉我)/u.test(words)||
-      /只读|只查|只看|只要(?:结果|答案)|不要修改/u.test(words)||
       inquiry.test(words)&&!change.test(words)||!change.test(words)&&/算|统计|查|找|汇总|合计|排名|排序|sum|calculate/iu.test(words)
   })
 }

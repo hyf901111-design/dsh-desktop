@@ -1,4 +1,6 @@
+import { restoreFieldStyle, templatePage, templateStyle } from './voice-template'
 import { designBriefPage } from './brief-layout'
+import { checkFieldFit, pageDesign, pageFields, rewriteField } from './voice-fields'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -159,7 +161,7 @@ export function fitPresentationPage(slide: Slide, from: Deck, to: Deck): Slide {
 
 export class PresentationStore {
   private db: DatabaseSync
-  constructor(root: string) {
+  constructor(root: string, private readonly artDir?: string) {
     mkdirSync(root, { recursive: true })
     this.db = new DatabaseSync(join(root, 'presentations.sqlite'))
     this.db.exec(`PRAGMA journal_mode=WAL;
@@ -324,6 +326,7 @@ export class PresentationStore {
       return { page: startPage + i, id: page.id, content: body.slice(0, 2400),
         notes: visibleText(page.remark).slice(0, 800), truncated: body.length > 2400 }
     })
+    const design = style === 'siren' ? pageDesign(current, deck.viewportSize, deck.viewportRatio, deck.slides.indexOf(current)) : undefined
     return {
       revision,
       documentId: deck.id,
@@ -331,14 +334,17 @@ export class PresentationStore {
       pages: summaries,
       nextPage: summaries && startPage !== undefined ? (startPage + summaries.length <= deck.slides.length ? startPage + summaries.length : null) : undefined,
       title: deck.title,
-      slides: deck.slides.map((s) => ({
+      slides: deck.slides.map((s, i) => ({
         id: s.id,
+        kind: style === 'siren' ? pageDesign(s, deck.viewportSize, deck.viewportRatio, i).kind : undefined,
         title: slideTitle(s, deck.viewportSize, deck.viewportRatio, visibleText)
       })),
       viewportSize: deck.viewportSize,
       viewportRatio: deck.viewportRatio,
       currentSlide: {
         id: current.id,
+        design,
+        fields: design ? pageFields(current, deck.viewportSize, deck.viewportRatio, design) : undefined,
         notes: visibleText(current.remark),
         marks: current.marks ?? [],
         elements: current.elements.filter(e=>!e.odysseyMaster).map((e) => ({
@@ -376,8 +382,10 @@ export class PresentationStore {
       if (op.op === 'addSlide') {
         const title = validText(op.title ?? '', '标题'),
           body = validText(op.text ?? '', '正文')
-        const slide = authoredPresentationPage(title, body)
-        if (style === 'siren' && deck.viewportSize === 1000 && deck.viewportRatio === 9 / 16 &&
+        const branded = style === 'siren' && op.data?.template
+        const slide = branded ? templatePage(deck, firstNewSlide ? 0 : deck.slides.length, title, body, op.data, this.artDir)
+          : authoredPresentationPage(title, body)
+        if (!branded && style === 'siren' && deck.viewportSize === 1000 && deck.viewportRatio === 9 / 16 &&
             (firstNewSlide || deck.slides.every(page => page.odysseyBrief))) {
           designBriefPage(slide, firstNewSlide ? 0 : deck.slides.length, title, body)
         }
@@ -416,11 +424,30 @@ export class PresentationStore {
       }
       const el = slide.elements.find((e) => !e.odysseyMaster && e.id === op.elementId)
       if (!el) throw Error('找不到目标元素。')
+      if (style === 'siren' && (el.lock || el.odysseyPageNumber !== undefined)) throw Error('该对象已锁定')
       if (op.op === 'text') {
         const target = el.type === 'text' ? el : el.text
         if (!target) throw Error('此元素没有可编辑的文本。')
         const content = validText(op.text, '文本'),
           $ = load(target.content ?? '', null, false)
+        if (style === 'siren' && op.data?.field) {
+          const {role, section} = op.data.field
+          const design = pageDesign(slide, deck.viewportSize, deck.viewportRatio, deck.slides.indexOf(slide))
+          const field = pageFields(slide, deck.viewportSize, deck.viewportRatio, design).find(f =>
+            f.id === el.id && f.role === role && f.section?.from === section?.from && f.section?.to === section?.to)
+          if (!field || field.locked || op.quote !== undefined || op.start !== undefined || !content.trim())
+            throw Error('目标段落已变化或不可改写')
+          if (op.data.restore === true) {
+            const spec = design.template && templateStyle(role, design.kind, slide.odysseyLayoutId, field.style?.pt)
+            if (!spec || field.text !== content) throw Error('无法确认该字段应使用的模板样式')
+            checkFieldFit({ ...field, style: spec, text: '' }, content, deck.viewportSize, true)
+            target.content = restoreFieldStyle(target.content ?? '', field, spec, deck.viewportSize)
+            continue
+          }
+          checkFieldFit(field, content, deck.viewportSize, !!design.template)
+          target.content = rewriteField(target.content ?? '', field, content)
+          continue
+        }
         const selected = references.filter(ref => ref.kind === 'element' && ref.slideId === slide.id && ref.id === el.id && ref.quote !== undefined)
         const partial = op.quote !== undefined || op.start !== undefined
         if (selected.length || partial) {

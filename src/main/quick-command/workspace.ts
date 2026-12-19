@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
 import { modelObject, deniedWork, explicitPages, inquiryOnly, namedModes, sameBinding, workMode, type WorkBinding, type WorkMode, type WorkRequest } from './workspace-intent'
+import { presentationAgreement, FieldQuestion, presentationActions, matchesPresentationUndo } from './workspace-presentation'
 import { readDocument, planChanges, savedTargets, verifyChanges, workActions } from './workspace-document'
 
-export type EditorPosition = {revision?:number; sheetId?:string; range?:string; slideId?:string}
+export type EditorPosition = {revision?:number; sheetId?:string; range?:string; slideId?:string
+  element?:{slideId:string; id:string; quote?:string; start?:number}}
 export type WorkPort = {
   current(): WorkBinding | undefined
   model(prompt:string, signal:AbortSignal): Promise<string>
@@ -25,7 +27,8 @@ export type WorkScope = {
   actions:string[]
   formulas:boolean
 }
-type LastEdit = {binding: WorkBinding; revision: string|number; actionId?:string; summary:string; sheetId?:string}
+type LastEdit = {binding: WorkBinding; revision: string|number; actionId?:string; summary:string; sheetId?:string
+  actions:string[]; fields:string[]; pageCount?:number}
 const editorSelection=/选区|选中的?|框选|圈选|选定|\bselect(?:ion|ed)\b/iu
 const previousEdit=/刚才|刚刚|刚做|上一步|上一条|\b(?:just (?:added|created)|previous edit)\b/iu
 
@@ -44,6 +47,7 @@ export function parseScope(answer:string,request:WorkRequest):WorkScope|undefine
   const intent=proposed==='edit'&&inquiryOnly(request)?'read':proposed
   const mode=(destination==null||destination==='')&&intent!=='create'?request.binding?.mode:destination
   if(!Array.isArray(indices)||!Array.isArray(regions))return
+  if(mode==='presentation'&&intent==='edit'&&request.local&&!presentationAgreement(request.text,request.local))return
   const refs=mode==='presentation'&&intent!=='create'?explicitPages(request.text):[]
   const local=request.local&&refs.length?explicitPages(request.local):[]
   if(local.length&&local.join()!==refs.join())return
@@ -63,13 +67,14 @@ export function parseScope(answer:string,request:WorkRequest):WorkScope|undefine
   } else if(mode!==request.binding?.mode) return
   if(intent==='undo' && !/撤销|撤回|还原|退回|undo/iu.test(text)) return
   if(intent!=='read'&&inquiryOnly(request))return
-  const selection=selected&&!refs.length||editorSelection.test(text)
+  const selection=editorSelection.test(text)||editorSelection.test(request.local??'')||mode!=='presentation'&&selected&&!refs.length
   if(intent==='create'&&selection)return
   if(typeof formulas!=='boolean'||!Array.isArray(requested))return
   let actions:string[]=[]
   if(intent==='edit'){
     if(!requested.length||requested.some(name=>!workActions[mode].has(name)))return
     actions=[...new Set<string>(requested)]
+    if(mode==='presentation')actions=presentationActions(text,actions)
   }else if(intent==='create'){
     actions=mode==='presentation'?['rename','addSlide']:mode==='spreadsheet'?
       ['renameWorkbook','renameSheet','addSheet','setColumnWidth','write','format','addChart']:['insert']
@@ -78,14 +83,27 @@ export function parseScope(answer:string,request:WorkRequest):WorkScope|undefine
 }
 
 const directUndo = /^(?:请你?|帮我|麻烦你?|给我)*(?:撤销|还原|退回)(?:(?:刚才的?)?(?:上一步|上一次|最后一步))?(?:操作|修改|更改)?[。.!！]*$/u
-export type WorkspaceControl = Pick<WorkspaceRunner,'current'|'run'> & Partial<Pick<WorkspaceRunner,'prepare'|'invalidateUndo'>>
+export type WorkspaceControl = Pick<WorkspaceRunner,'current'|'run'> & Partial<Pick<WorkspaceRunner,'prepare'|'invalidateUndo'|'acceptsChoice'|'clearChoice'>>
 export class WorkspaceRunner {
   private last?: LastEdit
+  private question?:{target:WorkBinding; position:EditorPosition; scope:WorkScope; request:string;
+    question:FieldQuestion; expires:number}
   private undoEpoch=0
   private readonly pending=new WeakMap<WorkRequest,Promise<WorkScope|undefined>>()
   constructor(private readonly port:WorkPort){}
   current(){ return this.port.current() }
+  clearChoice(){this.question=undefined}
+  acceptsChoice(text:string){
+    const pending=this.question
+    if(!pending)return false
+    if(Date.now()>=pending.expires||!sameBinding(this.current(),pending.target)){
+      this.clearChoice()
+      return false
+    }
+    return !!pending.question.choice(text)
+  }
   invalidateUndo(){
+    this.clearChoice()
     this.undoEpoch++
     this.last=undefined
   }
@@ -98,7 +116,7 @@ export class WorkspaceRunner {
     const mode=request.binding?.mode
     const readOnly=inquiryOnly(request)
     const help=mode==='spreadsheet'?'写单元格和公式用 write，改样式或数字格式用 format，插入新图表用 addChart。注意复合意图，写入与格式化可同时请求，逐项列齐。':
-      mode==='presentation'?'修改已有文字才用 text，新增整页包含标题和正文只用 addSlide，演讲备注才用 notes。':''
+      mode==='presentation'?'文件名才用 rename。页内的文字、标题、副标题、栏目、正文、标题样式都用 text。新增整页包含标题和正文只用 addSlide，演讲备注才用 notes。明确说选中时 selected=true。封面、封底和当前页均由客户端定位，不猜页码。':''
     const answer=await this.port.model(scopeRules+'\n'+(readOnly?'只分析当前文档，允许用户用“这里”、“这几家”等称呼文档中的内容。':help)+'\n'+JSON.stringify({
       mode:mode??'none',readOnly,available:!readOnly&&workMode(mode)?[...workActions[mode]]:[],text:request.text,local:request.local
     }),signal)
@@ -109,7 +127,7 @@ export class WorkspaceRunner {
   // Only command classification may overlap an earlier task. Never cache
   // document content or an edit plan before the preceding save completes.
   prepare(request:WorkRequest,signal:AbortSignal){
-    if(request.following||this.pending.has(request))return
+    if(request.following||this.acceptsChoice(request.text)||this.pending.has(request))return
     const task=this.classify(request,AbortSignal.any([signal,AbortSignal.timeout(25_000)]))
     this.pending.set(request,task)
     void task.catch(()=>{}) // a cancelled queue may never consume this result
@@ -122,6 +140,14 @@ export class WorkspaceRunner {
       if(!saved||mode!==saved.mode||!sameBinding(source,request.binding)||!sameBinding(saved,this.current()))
         throw Error('未能确认刚才新建的项目，没有执行后续操作')
       request={...request,binding:saved}
+    }
+    const pendingChoice=this.acceptsChoice(request.text)?this.question:undefined
+    this.clearChoice()
+    if(pendingChoice){
+      const side=pendingChoice.question.choice(request.text)
+      if(request.readOnly||request.local&&side!==pendingChoice.question.choice(request.local))
+        throw Error('没有听清要修改哪一栏，请重新说出完整要求')
+      request={...request,text:side+'，'+pendingChoice.request}
     }
     const epoch=this.undoEpoch
     let binding=request.binding
@@ -146,7 +172,7 @@ export class WorkspaceRunner {
     // leaves the client on an ambiguous request or a failed consent check.
     const prepared=this.pending.get(request)
     this.pending.delete(request)
-    const scope=await (prepared??this.classify(request,leaseSignal))
+    const scope=pendingChoice?.scope??await (prepared??this.classify(request,leaseSignal))
     guard()
     if(!scope) throw Error('没有确认要操作的文档或范围，请说清要改哪里')
     if(scope.intent==='read'&&epoch===this.undoEpoch)this.last=last
@@ -180,6 +206,10 @@ export class WorkspaceRunner {
       const target=binding
       const position=await this.port.editor(target,leaseSignal)
       guard()
+      if(pendingChoice&&(!sameBinding(target,pendingChoice.target)||!position.revision||
+         position.revision!==pendingChoice.position.revision||position.slideId!==pendingChoice.position.slideId||
+         JSON.stringify(position.element)!==JSON.stringify(pendingChoice.position.element)))
+        throw Error('文稿、页码或选区已变化，请重新说出完整要求')
       const lease=await this.port.acquire(target,request.text,randomUUID(),leaseSignal)
       try {
         guard()
@@ -206,11 +236,15 @@ export class WorkspaceRunner {
             const current=await this.port.editor(target,leaseSignal)
             guard()
             if(current.revision!==undefined&&current.revision!==doc.revision ||
-              position.sheetId!==current.sheetId||position.range!==current.range||position.slideId!==current.slideId)
+              position.sheetId!==current.sheetId||position.range!==current.range||position.slideId!==current.slideId||
+              JSON.stringify(position.element)!==JSON.stringify(current.element))
               throw Error('文档或选区已变化，请重新下达指令')
           }
           if(scope.intent==='undo'){
             if(!last||last.revision!==doc.revision||epoch!==this.undoEpoch)throw Error('当前版本没有可撤销的 Siren 操作')
+            if(scope.mode==='presentation'&&[request.text,request.local??request.text].some(text=>
+                !matchesPresentationUndo(text,explicitPages(text),last)))
+              throw Error('上一次保存与指定的页面或操作不符，已保留当前文稿')
             await confirm()
             if(epoch!==this.undoEpoch)throw Error('上一条操作未确认，已停止撤销')
             const receipt=await lease.invoke(doc.undo,{revision:doc.revision,...last.actionId?{actionId:last.actionId}:{}})
@@ -223,6 +257,14 @@ export class WorkspaceRunner {
           }
           progress(scope.intent==='read'?'正在核对内容':'正在编排文档操作')
           const plan=await planChanges(doc,scope,request.text,lease,ask,last?.revision===doc.revision?last.summary:undefined)
+            .catch(error=>{
+              // A short follow-up can only pick one of the two offered fields
+              // in this exact document. Never cache a generated write or data.
+              if(error instanceof FieldQuestion&&!pendingChoice&&scope.actions.length===1&&scope.actions[0]==='text'&&
+                 doc.pages.size===1&&position.revision===doc.revision&&epoch===this.undoEpoch&&!leaseSignal.aborted)
+                this.question={target,position,scope,question:error,request:request.text,expires:Date.now()+25000}
+              throw error
+            })
           await confirm()
           if('answer' in plan) return plan.answer
           progress('正在保存并核对')
@@ -233,6 +275,9 @@ export class WorkspaceRunner {
             throw Error('没有收到保存回执，请核对当前文档')
           if(epoch===this.undoEpoch)
             this.last={binding:target,revision:receipt.revision,actionId:receipt.actionId,summary:savedTargets(doc,plan),
+              actions:plan.args.operations.map(op=>op.op),
+              fields:plan.args.operations.map(op=>op.data?.field?.role).filter(Boolean),
+              pageCount:scope.mode==='presentation'?(doc.blank?0:doc.view.slideCount)+plan.args.operations.filter(op=>op.op==='addSlide').length:undefined,
               sheetId:plan.args.operations.every(op=>!op.range||op.sheetId===position.sheetId)?position.sheetId:undefined}
           guard()
           try {

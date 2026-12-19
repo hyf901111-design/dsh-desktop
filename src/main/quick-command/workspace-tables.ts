@@ -1,0 +1,94 @@
+import {parseRange, rangeAddress} from '../../shared/spreadsheet/workbook'
+import type {WorkScope} from './workspace'
+import type {WorkDocument} from './workspace-document'
+
+type Data=Record<string,any>
+type Sample={range:string; cells:unknown[][]}
+type Axis={index:number;name:string;range:string}
+type Table={
+  seriesBy:'columns'|'rows'
+  records:number
+  category:Axis
+  measures:Axis[]
+}
+const value=(x:unknown)=>x&&typeof x==='object'?(x as Data).value:x
+const numeric=(x:unknown)=>typeof value(x)==='number'||!!(x as Data)?.formula
+const sum=/^(?:小计|合计|总计|总和|平均值?|累计|总数|total|subtotal|grand total|average)$/iu
+const each=/逐(?:行|条|个|列)|每[一个家项行条笔列种人组]|全部记录|各(?:自|个|家|项)|\b(?:each|every|all rows)\b/iu
+const limited=/其中|选中|选区|只[取给算看做]|仅|前[一二三四五六七八九十\d]+|倒数|超过|大于|小于|低于|高于|不满|筛选|符合|满足|条件|除外|指定|跳过|排除|第[一二三四五六七八九十\d]+[行列]?(?:至|到)|\b[A-Z]{1,3}\d+\s*[:：]\s*[A-Z]{1,3}\d+\b/iu
+
+// Rows and columns are symmetric. Choose an orientation by matching the
+// requested measures to actual headers. No application-specific column names.
+export function describeTable(sample:Sample,instruction:string):Table|undefined{
+  const {cells}=sample
+  const origin=parseRange(sample.range)
+  if(cells.length<2||!cells[0]||cells[0].length<2)return
+  const build=(rows:boolean)=>{
+    const lines=rows?cells[0]!.map((_,c)=>cells.map(row=>row[c])):cells
+    const header=lines[0]!.map(value)
+    if(typeof header[0]!=='string'||!header[0].trim())return
+    const body=lines.slice(1)
+    while(body.length&&(!String(value(body.at(-1)![0])??'').trim()||sum.test(String(value(body.at(-1)![0])).trim())))body.pop()
+    if(body.length<2||body.some(r=>!String(value(r[0])??'').trim()||sum.test(String(value(r[0])).trim())))return
+    const axis=(index:number,name:string):Axis=>{
+      const r=origin.r0+(rows?index:1),c=origin.c0+(rows?1:index)
+      return {index,name:name.trim(),range:rangeAddress({r0:r,c0:c,r1:r+(rows?0:body.length-1),c1:c+(rows?body.length-1:0)})}
+    }
+    const measures=header.flatMap((name,index)=>index&&typeof name==='string'&&name.trim()&&body.every(r=>numeric(r[index]))?
+      [axis(index,name)]:[])
+    if(!measures.length||new Set(measures.map(m=>m.name)).size!==measures.length)return
+    return {seriesBy:rows?'rows':'columns',category:axis(0,header[0]),measures,records:body.length} as Table
+  }
+  const a=build(false),b=build(true)
+  if(!a||!b)return a??b
+  const score=(t:Table)=>t.measures.reduce((n,m)=>n+(instruction.includes(m.name)?m.name.length:0),0)
+  if(score(a)===score(b))return
+  return score(a)>score(b)?a:b
+}
+
+// Normalize chart semantics before the host sees the write. Only change
+// axes inside the requested rectangle, never grow it past the bound range.
+export function checkTablePlan(doc:WorkDocument,scope:WorkScope,text:string,ops:Data[]){
+  if(scope.intent!=='edit'||scope.selected)return
+  const full=each.test(text)&&!limited.test(text)
+  for(const tab of doc.view.sheets as Data[]){
+    const changes=ops.filter(o=>o.sheetId===tab.sheetId)
+    if(!changes.length)continue
+    if(tab.truncated&&full)throw Error('没有读完全部记录，请指定完整区域再处理')
+    const table:Table|undefined=tab.table
+    if(!table||tab.truncated)continue
+    const byRow=table.seriesBy==='rows'
+    const source=parseRange(table.category.range)
+    const start=byRow?source.c0:source.r0
+    const end=start+table.records-1
+    const axis=byRow?source.r0:source.c0
+    const metrics=table.measures.filter(m=>text.includes(m.name)&&
+      !table.measures.some(other=>other!==m&&other.name.includes(m.name)&&!text.replaceAll(other.name,'').includes(m.name)))
+    if(metrics.length&&!/(?:按行|按列|行系列|列系列|行列互换|转置)/u.test(text)){
+      for(const op of changes.filter(o=>o.op==='addChart'&&o.kind!=='scatter')){
+        const b=parseRange(op.range)
+        const from=byRow?b.c0:b.r0,to=byRow?b.c1:b.r1
+        if((byRow?b.r0:b.c0)!==axis||from<start-1||from>end||to>end)continue
+        if(metrics.some(m=>axis+m.index>(byRow?b.r1:b.c1)))return '要比较的数值列不在图表内，请保留分类和指定系列'
+        if(full&&(from>start||to!==end))return '图表少了部分记录，请核对数据范围'
+        if(['pie','donut'].includes(op.kind)&&metrics.length!==1)continue
+        Object.assign(op,{seriesBy:table.seriesBy,headers:from===start-1,category:0,series:metrics.map(m=>m.index)})
+      }
+    }
+    if(!scope.formulas||!full)continue
+    const covered=new Map<number,Set<number>>()
+    for(const op of changes.filter(o=>o.op==='write')){
+      const box=parseRange(op.range)
+      op.cells.forEach((line:Data[],i:number)=>line.forEach((cell,j)=>{
+        if(!cell?.formula)return
+        const record=byRow?box.c0+j:box.r0+i
+        if(record<start||record>end)return
+        const target=byRow?box.r0+i:box.c0+j
+        if(!covered.has(target))covered.set(target,new Set())
+        covered.get(target)!.add(record)
+      }))
+    }
+    if(!covered.size||[...covered.values()].some(points=>points.size!==table.records))
+      return '需要对 '+table.records+' 条记录逐项写公式，完整数据在 '+table.category.range+'。逐条检查行列边界，勿遗漏。'
+  }
+}

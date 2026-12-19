@@ -1,0 +1,149 @@
+import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { load } from 'cheerio'
+import { applyMaster, updatePageNumbers } from '../../../packages/presentation-editor/overlay/apply-layout.js'
+import layouts from '../../../packages/presentation-editor/overlay/efund-layouts.json'
+import { checkFieldFit, pageDesign, pageFields, type Role, type TextStyle, type SlideField } from './voice-fields'
+import type { Deck } from './store'
+
+type Page=Deck['slides'][number]
+type Shape=Page['elements'][number]
+type Layout='cover'|'content'|'columns'|'section'|'closing'
+export type TemplatePage={template:'efund'|'efund-classic';layout:Layout;subtitle?:string;date?:string;byline?:string;
+  columns?:{heading:string;text:string}[]}
+const blue='#005096', gray='#3C3C3C'
+const masters={
+  // The library also contains English layouts. Use the Chinese artwork,
+  // including the original confidentiality notice, legal text and logo.
+  efund:{cover:'v6-1',content:'v6-3',columns:'v6-3',section:'v6-10',closing:'v6-6'},
+  'efund-classic':{cover:'master-1',content:'master-3',columns:'master-3',section:'master-8',closing:'master-6'}
+} as const
+
+// Point sizes for a new field in a ten-inch E Fund deck. The editor
+// catalog carries explicit master sizes; the V6 "title and content" generic
+// placeholder lacks them, so use its authored body-page heading style.
+export function templateStyle(role:string,kind:string,layoutId?:string,bodyPt?:number):TextStyle|undefined {
+  const layout=layouts.find(l=>l.id===layoutId)
+  const slot=layout?.slots.find(s=>s.role===(kind==='section'?'body':'title'))
+  const style=(pt:number,color:string,bold=false,font='华文黑体_易方达'):TextStyle=>({pt,color,bold,font,align:'left'})
+  if(role==='title'){
+    if(slot && 'size' in slot&&slot.size&&slot.color&&kind!=='section'&&kind!=='agenda')
+      return style(Math.round(slot.size*720),slot.color,!!slot.bold,slot.font)
+    if(kind==='cover'||kind==='section')return style(28,blue,kind==='section')
+    if(kind==='closing')return style(45,blue,true)
+    if(kind==='agenda')return style(14,blue)
+    return style(23,'#FFFFFF',true)
+  }
+  if(role==='subtitle')return style(18,blue)
+  if(role==='date'||role==='byline'||role==='kicker')return style(14,blue)
+  if(role==='heading')return style(15,blue,true)
+  if(role==='body'&&kind==='closing'){
+    const contact=layout?.slots.find(slot=>slot.role==='body')
+    return contact?.size?style(Math.round(contact.size*720),contact.color??blue,!!contact.bold,contact.font):style(12,blue)
+  }
+  if(role==='body')return style(bodyPt===15?15:12,gray)
+  if(role==='chartTitle')return {...style(10,blue),align:'center'}
+  if(role==='caption')return style(bodyPt===7?7:8,gray)
+}
+
+// No user- or model-provided font, markup, resource path or CSS is used.
+function declarations(s:TextStyle,width:number) {
+  return 'font-family:'+s.font+';font-size:'+(s.pt!*width/720).toFixed(2)+'px;color:'+s.color+';font-weight:'+(s.bold?'bold':'normal')
+}
+export function restoreFieldStyle(html:string,field:SlideField,style:TextStyle,width:number){
+  const $=load(html,null,false)
+  const paragraphs=$('p').slice(field.section?.from??0,field.section?.to)
+  if(!paragraphs.length)throw Error('无法定位要恢复样式的段落')
+  paragraphs.each((_,node)=>{
+    const p=$(node)
+    const retain=(s:string)=>s.split(';').filter(v=>v.trim()&&!/^\s*(?:font(?:-family|-weight|-size)?|color|text-align)\s*:/i.test(v)).join(';')
+    p.attr('style',retain(p.attr('style')??'')+';text-align:'+style.align)
+    p.find('span,b,strong').each((_,run)=>{
+      const el=$(run)
+      el.attr('style',retain(el.attr('style')??'')+';'+declarations(style,width))
+    })
+    if(!p.find('span').length)p.wrapInner('<span style="'+declarations(style,width)+'"></span>')
+  })
+  return $.html()
+}
+
+function copy(value:unknown,name:string,required=false){
+  if(value===undefined&&!required)return ''
+  if(typeof value!=='string'||value.length>4000||required&&!value.trim())throw Error(name+'内容不完整')
+  return value.trim()
+}
+
+function element(role:Role,value:string,kind:Layout,width:number,box:[number,number,number,number],layoutId:string,size?:number):Shape{
+  const style=templateStyle(role,kind,layoutId,size)!
+  const $=load('',null,false)
+  for(const row of value.split('\n')){
+    const p=$('<p></p>').attr('style','text-align:'+style.align)
+    $('<span></span>').attr('style',declarations(style,width)).text(row).appendTo(p)
+    $.root().append(p)
+  }
+  const [left,top,w,h]=box.map(n=>n*width/960) as [number,number,number,number]
+  return {type:'text',id:randomUUID(),left,top,width:w,height:h,rotate:0,fixedHeight:true,
+    odysseyVoiceRole:role,defaultFontName:style.font,defaultColor:style.color,content:$.html(),vAlign:'top',
+    lineHeight:role==='body'?1.65:1.2,inset:[0,0,0,0],paragraphSpace:role==='body'?10*width/960:0}
+}
+
+export function templatePage(deck:Deck,index:number,title:string,body:string,data:TemplatePage,artDir?:string):Page {
+  if(!artDir||!Object.hasOwn(masters,data.template)||!Object.hasOwn(masters.efund,data.layout)||
+     Math.abs(deck.viewportRatio-9/16)>.003)throw Error('当前演示无法使用该 16:9 模板')
+  const kind=data.layout, w=deck.viewportSize
+  const layout=layouts.find(l=>l.id===masters[data.template][kind])!
+  const number=deck.slides.flatMap(p=>p.elements).find(e=>e.odysseyMaster&&typeof e.odysseyPageNumber==='number')?.odysseyPageNumber??1
+  const inherited=deck.slides.find((page,i)=> {
+    if(!page.elements.some(e=>e.odysseyMaster&&e.odysseyPageNumber===undefined) || page.odysseyLayoutId)return false
+    const design=pageDesign(page,w,deck.viewportRatio,i)
+    return !design.legal && design.template===data.template && design.kind===(kind==='columns'?'content':kind)
+  })
+  // Prefer the exact source master of an imported document. Otherwise use
+  // the same bundled image and page-number field as the client's gallery.
+  const image=inherited?'':('data:image/png;base64,'+readFileSync(join(artDir,layout.art)).toString('base64'))
+  const page=applyMaster<Page>(layout,image,{id:randomUUID(),elements:[]},w,deck.viewportRatio,undefined,number)
+  page.odysseyVoiceKind=kind==='columns'?'content':kind
+  const fields=page.elements.filter(el=>el.odysseyMaster)
+  if(inherited){
+    page.background=structuredClone(inherited.background)
+    fields.splice(0,fields.length,...structuredClone(inherited.elements.filter(e=>e.odysseyMaster)))
+    for(const el of fields)el.id=randomUUID()
+    delete page.odysseyLayoutId
+    delete page.odysseyLayoutVersion
+  }
+  const add=(role:Role,text:string,box:[number,number,number,number],pt?:number)=>{
+    if(text)fields.push(element(role,text,kind,w,box,layout.id,pt))
+  }
+  title=copy(title,'标题',true)
+  if(kind==='cover'){
+    add('title',title,[38,126,652,62])
+    add('subtitle',copy(data.subtitle||body,'封面副标题'),[38,199,648,78])
+    add('byline',copy(data.byline,'署名'),[38,324,535,32])
+    add('date',copy(data.date,'日期'),[38,360,535,32])
+  }else if(kind==='section'){
+    add('kicker',body,[39,153,620,36])
+    add('title',title,[39,226,820,90])
+  }else if(kind==='closing'){
+    add('title',title,[37,134,850,120])
+    add('body',body,[38,272,826,130])
+  }else{
+    add('title',title,[38,20,650,45])
+    if(kind==='columns'){
+      if(data.columns?.length!==2)throw Error('请分别提供左右两栏的内容')
+      data.columns.forEach((part,i)=>{
+        const x=i?505:38
+        add('heading',copy(part?.heading,'栏目标题',true),[x,133,417,40])
+        add('body',copy(part?.text,'栏目正文',true),[x,184,417,292])
+      })
+    }else add('body',copy(body,'正文',true),[38,136,884,337],15)
+  }
+  page.elements=fields
+  const design=pageDesign(page,w,deck.viewportRatio,index)
+  for(const field of pageFields(page,w,deck.viewportRatio,design)){
+    if(!field.style)continue
+    checkFieldFit({...field,text:''},field.text,w,true)
+  }
+  updatePageNumbers([...Array.from({length:index},()=>({elements:[]})),page])
+  return page
+}

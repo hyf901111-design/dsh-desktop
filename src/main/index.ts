@@ -1736,7 +1736,7 @@ async function bootstrap(): Promise<void> {
   registerTrustedMainWindowHandler(ipcMain, 'knowledge:view-reply', () => mainWindow, (_event, value) => knowledgeView.reply(value))
   const canWriteSpreadsheet=(sessionId:string)=>{try{researchBoardsService?.authorizeCanvasUse(sessionId,true);return true}catch{return false}}
   protocol.handle('odyssey-presentation', request=>handleEditorAsset(app.getAppPath(),request))
-  const presentationStore=new PresentationStore(join(app.getPath('userData'),'presentation-v1'))
+  const presentationStore=new PresentationStore(join(app.getPath('userData'),'presentation-v1'),join(app.getAppPath(),'out/presentation-editor/layout-art'))
   const calendarNotes = new NotesStore(join(app.getPath('userData'), 'workspace-notes'))
   const knowledgeWorkbooks = new SpreadsheetStore(app.getPath('userData'))
   const boardsStore = new ResearchBoardsStore(app.getPath('userData'))
