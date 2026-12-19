@@ -36,7 +36,7 @@ static bool CommandCaution(NSString *words) {
   // punctuation, or even between syllables of a withdrawal.
   words = [[words componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
       componentsJoinedByString:@""];
-  if ([words rangeOfString:@"不要|不许|禁止|别点|别开|别展开|别收起|别切换|别新建|不需要|先别|没让|他说|她说|你说|我说|说过|是不是|要不要|会不会|如果|假如|的时候|怎么|是否|为什么|算了|不对"
+  if ([words rangeOfString:@"不要|不许|禁止|别点|别开|别展开|别收起|别切换|别新建|不需要|先别|没让|他说|她说|你说|我说|说过|是不是|要不要|会不会|如果|假如|的时候|怎么|是否|为什么|算了|不对|等等|等一等|稍等|打住|改主意|撤回|别动|停在这|先停"
                   options:NSRegularExpressionSearch].location != NSNotFound) return true;
   if ([words rangeOfString:@"[?？]" options:NSRegularExpressionSearch].location == NSNotFound) return false;
   return [words rangeOfString:@"^(?:(?:请问)?(?:你|您)?(?:能不能|可不可以|能否|能|可以|方便)(?:帮我|给我|替我|把|打开|切换|去|看|收起|展开|进入)[^?？]+|[^?？]+(?:好吗|行吗|好不好|行不行|可以吗))[?？]$"
@@ -733,8 +733,11 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   }
   if (final && session.segmentPending) {
     VoiceEvent event;
-    const BOOL conflict = session.caution && [text rangeOfString:@"^(?:请你?|帮我|再)?(?:打开|点击|点|搜索|提交|发送|关闭|关掉|删除|确认|支付|安装|按下|按住|切换|启动|进入|展开|收起|折叠|新建|返回|回到|按时间|按工作区|在?奥德赛)"
-                                                      options:NSRegularExpressionSearch].location != NSNotFound;
+    // Once the provisional transcript vetoes this clip, a revised local
+    // final must not revive it simply by changing the leading verb.
+    const BOOL conflict = session.caution && !CommandCaution(text) &&
+        [text rangeOfString:@"^(?:停止监听|别听了|停止|取消|停一下)[。！!]*$"
+                    options:NSRegularExpressionSearch].location == NSNotFound;
     event.type = conflict ? "input-incomplete" : "utterance";
     event.requestID = session.requestID.UTF8String;
     event.text = text.UTF8String;

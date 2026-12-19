@@ -148,7 +148,7 @@ function finalReading(raw:string, recent:boolean, preferClient:boolean) {
 export function confirmedTranscript(local: string, final: string, preferClient: boolean) {
   const words = finalReading(final,true,preferClient)
   if (stopCommand(words) || endListening(words)) return words
-  if (!words || !directedSpeech(words, true, preferClient)) return
+  if (!words || vetoSpeech(local) || !directedSpeech(words, true, preferClient)) return
   // Use a list here only for comparison of standalone ordinal follow-ups.
   // Execution still requires a real, unexpired and visible list.
   const compare = (text:string) => clientCommands(text,preferClient)

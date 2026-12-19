@@ -2,6 +2,23 @@ import { it, expect, vi } from 'vitest'
 import { VoiceIntent, directedSpeech, confirmedTranscript } from '../src/main/quick-command/voice-intent'
 import { CommandController } from '../src/main/quick-command/controller'
 
+it('vetoes a spoken retraction across ASR spacing and prevents a desktop fallback',()=>{
+  for (const action of ['打开偏好设置','把右边栏展开','点一下发送','给我打开编号三']) {
+    for (const tail of [' 等 等 ，我改主意了','啊，打住','，都别动','，撤回刚才那句话','，先不要了','不对不对','，停在这儿','，并没有让你点']) {
+      const words = action + tail
+      const intent = new VoiceIntent()
+      for (let i=0;i<8;i++) intent.level(.5)
+      expect(intent.canStream(words,true),words).toBe(false)
+      expect(intent.accept(words,0,undefined,true,undefined,true,()=>true),words).toBeUndefined()
+      expect(confirmedTranscript(words,action,true),words).toBeUndefined()
+      expect(confirmedTranscript(action,words,true),words).toBeUndefined()
+    }
+  }
+  for (const text of ['撤销','输入“等等，先不要了”','在搜索框里输入撤回这条消息','输入等一下我就来']) {
+    expect(directedSpeech(text,true,true),text).toBe(true)
+  }
+})
+
 it('repairs dictated control labels only at the boundary of the instruction',()=>{
   const gate = new VoiceIntent()
   expect(gate.accept('在百度的搜索矿里搜索今天的天气。')).toBe('在百度的搜索框里搜索今天的天气。')

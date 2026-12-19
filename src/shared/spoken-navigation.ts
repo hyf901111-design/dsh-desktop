@@ -10,6 +10,11 @@ const unsafe = /不要|别|不想|不对|没让|没有|不许|不是|不必|不�
 // Recognize changes of mind before either a shortcut or the desktop fallback.
 // A dictated message or quoted passage can itself contain such language.
 export function withdrawnRequest(text: string) {
+  // Punctuation (including a missing comma) and segmentation are unstable
+  // while someone interrupts an instruction. Only a dictation payload can
+  // own the words after its field verb.
+  const request = text.replace(/\s+/gu,'').split(/输入(?!框)|填写|键入|填入|粘贴/u,1)[0]!
+  if (/等等|等一等|稍等|打住|撤回(?:刚才|刚刚|上|这|前|$|[，,。!！])|改主意|不对|算了|停在这|先停|别动|不要了|没(?:有)?让你|先别|别再|别(?:执行|继续|操作|点击|发送|提交|动手)|(?:停下|取消)(?:操作|执行|刚才|这条)/u.test(request)) return true
   if (literal.test(text)) return false
   return /(?:算了|说错了|口误|等一等|等一下|先别|先不|别点|不要再|别打开|不对|还是不要|取消刚才|说反了|先等等|等会儿?再|先停一下)/u.test(text)
 }

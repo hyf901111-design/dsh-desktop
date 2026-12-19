@@ -1,4 +1,5 @@
 import { HostedCommandStream, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
+import { withdrawnRequest } from '../../shared/spoken-navigation'
 
 // All audio stays in the main process until the local prefix and level checks
 // pass. A less certain phrase is held for the normal final intent check.
@@ -48,7 +49,7 @@ export class CommandVoice {
 
   partial(text: string) {
     this.prefix = text
-    if (this.ended && this.held && veto.test(text)) this.current?.cancel()
+    if (this.ended && this.held && (veto.test(text) || withdrawnRequest(text))) this.current?.cancel()
     this.flush()
     if (!this.liveText) return false
     // Local recognition may be a few syllables ahead of the cloud. Extend
@@ -91,7 +92,7 @@ export class CommandVoice {
         // A revised syllable or a new, unfinished clause may no longer
         // match a command prefix. Buffer locally until re-approved, never
         // send the held tail on a pause, and never revive a withdrawal.
-        if (!veto.test(this.prefix)) { this.held = true; return }
+        if (!veto.test(this.prefix) && !withdrawnRequest(this.prefix)) { this.held = true; return }
         this.current.cancel()
         this.frames = []
       }
@@ -127,7 +128,7 @@ export class CommandVoice {
     // before the controller consumes the level samples, but keep the tail
     // private until the accepted utterance actually requests its result.
     const held = this.held
-    if (held && (!finalText || veto.test(finalText) || !this.canStream(finalText))) stream?.cancel()
+    if (held && (!finalText || veto.test(finalText) || withdrawnRequest(finalText) || !this.canStream(finalText))) stream?.cancel()
     if (valid) this.current = undefined
     this.reset()
     if (!valid) return

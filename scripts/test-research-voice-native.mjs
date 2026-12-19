@@ -533,6 +533,28 @@ test('keeps audio for polite requests but vetoes a revised question or negation'
   native.cancel(id)
 })
 
+test('prevents a withdrawn partial from resurfacing as a different imperative on local fallback', async()=>{
+  const id='command-cloud-retracted'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  const frame=Buffer.from(Float32Array.from({length:4800},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000)).buffer)
+  let time=0
+  for (const [partial,final] of [['先别把左边展开','把左边展开'],['打开右边，等等，撤回','麻烦把右边打开'],['我说，切换到聊天','先切换到聊天']]) {
+    for(let i=0;i<6;i++) {
+      native.__testCommandAudio(48000,frame)
+      native.__testTick(id,time+=.1,0,true,.2)
+    }
+    native.__testResult(id,partial,false,false)
+    native.__testTick(id,time+=1,.95,true,0)
+    native.__testResult(id,final,true,false)
+    await flush()
+  }
+  assert.equal(events.filter(e=>e.type==='command-reset').length,3)
+  assert.equal(events.filter(e=>e.type==='input-incomplete').length,3)
+  assert.equal(events.some(e=>e.type==='utterance'),false)
+  native.cancel(id)
+})
+
 test('ends a conversational cloud turn on sampled silence even after a late transcript rewrite', async()=>{
   const id='command-cloud-sample-clock'
   native.start(id,'zh-CN')
