@@ -119,7 +119,22 @@ type Slot = { change: InterfaceChange; report: string; then?: InterfaceChange; l
 
 // A query is data. Resolve a bounded widget prefix by sound, then require
 // exact agreement on the literal. Never extend a repair through user text.
-function queryBox(raw: string) {
+// Resolve a stated scope as a precondition on the current list. Search
+// is the only authorized operation here: never select the scope for them.
+function scopedBox(raw: string, view: InterfaceSnapshot, spoken:boolean) {
+  const scoped=/^(?:请你?|先|再|就|帮我|麻烦你?|给我|现在){0,4}(?:在|留在|还是在)(.{2,14}?)(?:里面|里|内|中|下|下面)[，,、\s]*(?:用|通过|在)?(?=(?:搜索|检索|查找)[框栏])/u.exec(raw.trim())
+  if(!scoped)return queryBox(raw, spoken)
+  const label=compact(scoped[1]!).toLowerCase().replace(/(?:的)?(?:分类|目录|页签|选项卡|列表|类别|结果|里面|那一栏)$/u,'')
+  const fields=view.surface==='scheduled'?['type','status'] as const:['category'] as const
+  const current=fields.some(field=>Object.entries(interfaceFields[field]).some(([id,name])=>
+    view.selected?.[field]===id&&(name.toLowerCase()===label||field==='status'&&name+'任务'===label)))
+  if(!current)throw Error('当前列表与说的范围不一致，请先选中要查找的分类或任务范围')
+  const box=queryBox(raw.trim().slice(scoped[0].length),spoken)
+  if(!box)throw Error('请明确搜索框中要查找的文字')
+  return {...box,scope:label}
+}
+
+function queryBox(raw: string, spoken=false) {
   const text = compact(raw)
   if (text.length > 105 || /[?？]|[。!].+|不|想|如果|哪|说|考虑|什么|应该/u.test(text)) return
   const target = stripPolite(text).replace(/^(?:页面|列表|当前页|这个分类|这页)(?:的|里|上|上面的)?/u, '')
@@ -129,6 +144,8 @@ function queryBox(raw: string) {
     for (const verb of [
       '查一下',
       '搜一下',
+      '搜下',
+      '查下',
       '输入',
       '填入',
       '填上',
@@ -154,8 +171,10 @@ function queryBox(raw: string) {
       // Keep whitespace and Unicode inside a delimited literal. Never
       // treat "filter this list" *inside* the quotes as an instruction.
       const quoted = /[「“《‘"']([^「“《‘"'」”》’]+)[」”》’"']/u.exec(raw)
-      if (quoted && compact(quoted[0]) !== data) return
-      const value = quoted?.[1] ?? data
+      const literal = spoken && data.length>=3 && !/(?:哈哈|哦哦|啊啊|吧吧)$/u.test(data)
+        ? data.replace(/[，,]?[哈哦啊呗吧]$/u,'') : data
+      if (quoted && compact(quoted[0]) !== literal) return
+      const value = quoted?.[1] ?? literal
       if (
         !safeInterfaceQuery(value) ||
         !value.trim() ||
@@ -168,7 +187,7 @@ function queryBox(raw: string) {
           ))
       )
         return
-      return { value, box: target.startsWith(box), verb: rest.startsWith(verb) }
+      return { value, box: target.startsWith(box), verb: rest.startsWith(verb),scope:'' }
     }
   }
 }
@@ -337,15 +356,15 @@ export function resolveControl(first: string, local: string | undefined, view: I
     }
   }
   if (!view.fields.search || !['integrations', 'scheduled'].includes(view.surface)) return
-  const a = queryBox(first),
-    b = local ? queryBox(local) : a
+  const a = scopedBox(first,view,!!local),
+    b = local ? scopedBox(local,view,true) : a
   if (a || b) {
     // A homophone in both verb readings needs a literal on-screen
     // witness. It can never authorize a free-text replacement.
     if (
       !a ||
       !b ||
-      a.value !== b.value ||
+      a.value !== b.value || a.scope !== b.scope ||
       !(a.box || b.box) ||
       !(a.verb || b.verb || (local && view.groups?.results?.names.filter((name) => name === a.value).length === 1))
     )

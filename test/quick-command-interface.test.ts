@@ -1308,6 +1308,22 @@ it('distinguishes a category as a scope from the columns a user wants to hear',a
   }finally{await page.close()}
 })
 
+it('checks a spoken scope before setting search, including voice particles outside quoted terms',async()=>{
+  const {page,run,get}=await fixture('plugin')
+  try{
+    await run('切到技能分类')
+    expect(await run('就在技能分类里，用搜索框搜下“排版”哦','就在技能分类里用搜索框搜下排版哦。')).toContain('2 项')
+    for(const words of ['在应用分类里用搜索栏搜下排版','就在技能分类里用搜索框搜下答疑，再切到应用分类']){
+      await expect(run(words)).rejects.toThrow()
+    }
+    await expect(run('就在技能分类里用搜索框查一下答疑','在插件分类里用搜索框查一下答疑')).rejects.toThrow()
+    expect((await get({})).selected.category).toBe('skills')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('排版')
+    expect(await run('就在技能分类里用搜索框搜下语音哦。','就在技能分类里用搜索框搜下语音哦。')).toContain('0 项')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('语音')
+  }finally{await page.close()}
+})
+
 it('never substitutes navigating to a parent for an unsupported switch or missing destination',async()=>{
   const {page,run,get}=await fixture('plugin')
   try{
