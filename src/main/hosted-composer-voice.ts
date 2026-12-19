@@ -103,6 +103,7 @@ export class HostedCommandStream {
   private connection?: HostedComposerVoice
   private drain: Promise<void>
   private sent = false
+  private reserved = false
   private bytes = 0
   private timer?: ReturnType<typeof setTimeout>
   private resolve!: (text: string | undefined) => void
@@ -115,6 +116,16 @@ export class HostedCommandStream {
   }
 
   get closed() { return this.lifetime.signal.aborted }
+
+  // A connection warmed by the previous command can be nearly five
+  // seconds old when the next utterance begins. Give the local gate one
+  // bounded window to hear its object. Never send keepalives, renew an
+  // idle timer in a loop, or extend an unfinished handshake.
+  reserveForSpeech() {
+    if (this.reserved || !this.connection || this.bytes || this.closed) return
+    this.reserved = true
+    this.deadline(5000)
+  }
 
   private async connect(open: OpenHostedVoice) {
     const connection = await open(this.lifetime.signal, event => {

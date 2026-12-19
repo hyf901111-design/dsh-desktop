@@ -68,7 +68,10 @@ export class CommandVoice {
       this.invalid = true
       return
     }
-    if (!this.bytes) this.prepare()
+    if (!this.bytes) {
+      this.prepare()
+      if (pcm && !last) this.spare?.reserveForSpeech()
+    }
     if (pcm) {
       this.frames.push(pcm)
       this.bytes += pcm.length

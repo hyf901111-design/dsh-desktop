@@ -893,11 +893,17 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     const bool backgroundPause = steady && session->background.peak >= session->background.high * 2.5;
     const double lastVoice = backgroundPause ? session->background.since : session->lastSoundTime.load();
     NSString *words = [session.transcript stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    // A trailing comma from Speech isn't itself a missing verb or
+    // object. Keep the longer pause for an actual unfinished clause.
+    NSString *clause = [words stringByTrimmingCharactersInSet:
+        [NSCharacterSet characterSetWithCharactersInString:@" ，,、：:"]];
+    const BOOL punctuation = clause.length < words.length;
     // “搜索” normally needs a query, except for the name of the search panel.
-    const BOOL searchPanel = [words rangeOfString:@"^(?:请|帮我)?(?:打开|关闭|收起)(?:会话|对话|绘画)搜索[。！]?$"
+    const BOOL searchPanel = [clause rangeOfString:@"^(?:请|帮我)?(?:打开|关闭|收起)(?:会话|对话|绘画)搜索[。！]?$"
                                         options:NSRegularExpressionSearch].location != NSNotFound;
-    BOOL unfinished = !searchPanel && [words rangeOfString:@"(帮我|请|打开|进入|切换到|回到|新建|展开|收起|折叠|打开名为|按时间顺序|按工作区|奥德赛里?|搜索|搜一下|查找|点击|点开|点一下|选择|第[一二两三四五六七八九十0-9]*|在.{0,16}(搜索框|输入框|搜索栏|文本框|备注栏?)[中里内]?|输入|填写|填入|键入|发送后|关闭|关掉|然后|接着|并且|再|不要|把|的|[，,、：:])$"
+    const BOOL needsObject = !searchPanel && [clause rangeOfString:@"(帮我|请|打开|进入|切换到|回到|新建|展开|收起|折叠|打开名为|按时间顺序|按工作区|奥德赛里?|搜索|搜一下|查找|点击|点开|点一下|选择|第[一二两三四五六七八九十0-9]*|在.{0,16}(搜索框|输入框|搜索栏|文本框|备注栏?)[中里内]?|输入|填写|填入|键入|发送后|关闭|关掉|然后|接着|并且|再|不要|把|的)$"
                                   options:NSRegularExpressionSearch].location != NSNotFound;
+    const BOOL unfinished = needsObject || punctuation;
     // A cloud turn has its own sample clock. A late rewrite from Speech
     // must not extend an actual pause into the next sentence. Keep time for
     // an unfinished object or conjunction, even if the room is silent.
@@ -905,15 +911,16 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       os_unfair_lock_lock(&session->audioLock);
       const double silence = session->clip.eligible() ? session->clip.quiet() : 0;
       os_unfair_lock_unlock(&session->audioLock);
-      const BOOL completeBlank = unfinished && [words rangeOfString:@"(?:空白|空)的$"
+      const BOOL completeBlank = needsObject && [clause rangeOfString:@"(?:空白|空)的$"
         options:NSRegularExpressionSearch].location != NSNotFound;
       // 的 can also end a statement. A pause after unrelated speech
       // should not swallow the next command. Keep the longer deadline
       // for an incomplete operation or a reference awaiting its noun.
-      const BOOL trailingParticle = unfinished && [words hasSuffix:@"的"] &&
-        [words rangeOfString:@"打开|查看|进入|回到|切换|选择|搜索|查找|新建|创建|输入|点击|关闭|第|[这那]个|我[想要]|帮我|给我"
+      const BOOL trailingParticle = needsObject && [clause hasSuffix:@"的"] &&
+        [clause rangeOfString:@"打开|查看|进入|回到|切换|选择|搜索|查找|新建|创建|输入|点击|关闭|第|[这那]个|我[想要]|帮我|给我"
                       options:NSRegularExpressionSearch].location == NSNotFound;
-      if (silence >= (completeBlank || trailingParticle ? .59 : unfinished ? .85 : .43)) {
+      const bool softPause = completeBlank || trailingParticle || (punctuation && !needsObject);
+      if (silence >= (softPause ? .53 : needsObject ? .85 : .43)) {
         [self rotateCommand:session submit:YES];
         return;
       }

@@ -565,6 +565,35 @@ test('ends a conversational cloud turn on sampled silence even after a late tran
   native.cancel(id)
 })
 
+test('separates a withdrawn clause from the next instruction but waits for a missing object after punctuation', async()=>{
+  const id='command-cloud-clause'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  const tone=Float32Array.from({length:12000},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000))
+  const silence=ms=>native.__testCommandAudio(48000,Buffer.alloc(48*ms*4))
+  for (const [phrase,hold] of [['打开页面，算了，',false],['打开，',true],['先收起右边栏然后，',true],['请切到演示，',false]]) {
+    const count=()=>events.filter(e=>e.type==='command-end'||e.type==='command-reset').length
+    const before=count()
+    native.__testCommandAudio(48000,Buffer.from(tone.buffer))
+    native.__testResult(id,phrase,false,false)
+    silence(580)
+    native.__testTick(id,1,.58,true,0)
+    await flush()
+    assert.equal(count(),before+(hold?0:1),phrase)
+    if(hold) {
+      silence(340)
+      native.__testTick(id,1.34,.92,true,0)
+      await flush()
+    }
+    assert.equal(count(),before+1)
+    assert.equal(events.filter(e=>e.type==='command-end'||e.type==='command-reset').at(-1).type,
+      phrase.includes('算了')?'command-reset':'command-end')
+    native.__testResult(id,phrase,true,false)
+    await flush()
+  }
+  native.cancel(id)
+})
+
 test('separates rapid pane commands on a sampled pause without splitting unfinished speech', async()=>{
   const id='command-cloud-navigation'
   native.start(id,'zh-CN')

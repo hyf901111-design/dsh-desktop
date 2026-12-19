@@ -129,6 +129,26 @@ it('bounds the handshake and gives an idle preconnection five seconds from readi
   } finally {vi.useRealTimers()}
 })
 
+it('reserves one quiet window for speech without extending a pending handshake or sending silence',async()=>{
+  vi.useFakeTimers()
+  try {
+    const write = vi.fn(), close = vi.fn()
+    const ready = new HostedCommandStream(async()=>({write,close,finish:vi.fn()}))
+    const stalled = new HostedCommandStream(()=>new Promise(()=>{}))
+    await vi.advanceTimersByTimeAsync(4200)
+    ready.reserveForSpeech()
+    stalled.reserveForSpeech()
+    await vi.advanceTimersByTimeAsync(1600)
+    expect(stalled.closed).toBe(true)
+    expect(ready.closed).toBe(false)
+    ready.reserveForSpeech()
+    await vi.advanceTimersByTimeAsync(3401)
+    expect(ready.closed).toBe(true)
+    expect(write).not.toHaveBeenCalled()
+    expect(close).toHaveBeenCalledTimes(1)
+  } finally { vi.useRealTimers() }
+})
+
 it('renders a live WebSocket partial before finish and drains all PCM before requesting the final',async()=>{
   const server = await socketFixture(true)
   const received: number[] = []
