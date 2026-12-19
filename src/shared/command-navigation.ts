@@ -1,3 +1,5 @@
+import { spokenNavigation } from './spoken-navigation'
+
 // Only whole, final imperatives are eligible. Document titles and search
 // terms are data. They never become a selector, command or URL.
 const projects = {
@@ -203,6 +205,11 @@ export function clientTranscript(text: string, preferClient: boolean) {
   if (fixed !== text && clientCommands(fixed,preferClient)) return fixed
   if (!/绘画|工作曲|侧蓝/u.test(text) || /[「“《"]|名为|叫做?|标题为|输入|填入|粘贴|这(?:个|份|篇|张)(?:研究看板|看板|笔记|表格|演示)/u.test(text)) return text
   if (clientCommands(text, preferClient)) return text
+  if (preferClient && /(?:聊过?|讨论过).+的(?:那条|那次)?绘画[。！!]?$/u.test(text)) {
+    const candidate = text.replace(/绘画([。！!]?)$/u,'会话$1')
+    const target = clientCommands(candidate,true)?.[0]?.target
+    if (typeof target === 'object' && target.kind === 'search') return candidate
+  }
   // 会话 and 绘画 are homophones. Only resolve a search preamble in
   // Odyssey with a document label or an explicit result selection.
   if (preferClient && /^(?:搜索|查找)(?:一下)?\s*(?:历史)?绘画/u.test(text) &&
@@ -228,6 +235,13 @@ export function clientTranscript(text: string, preferClient: boolean) {
 // Compile every step before moving the UI. A failed or interrupted step
 // cannot fall through into a desktop click in a different application.
 export function clientCommands(text:string, preferClient=false, previousList?: ClientList): Step[] | undefined {
+  const exact = compileCommands(text,preferClient,previousList)
+  if (exact || !preferClient) return exact
+  const spoken = spokenNavigation(text)
+  if (spoken && spoken !== text) return compileCommands(spoken,true,previousList)
+}
+
+function compileCommands(text:string, preferClient:boolean, previousList?: ClientList): Step[] | undefined {
   if (text.length>360 || forbidden.test(text.trim())) return
   // Quoted project names and search text must never emit additional steps.
   if (/[「“《"].*(?:然后|接着|并且|[，,。；;]|再|并).*[」”》"]/u.test(text)) return
@@ -244,7 +258,7 @@ export function clientCommands(text:string, preferClient=false, previousList?: C
     if (choose) return [choose[1]!,choose[2]!]
     const label = part.replace(/(?:打开|关闭)(?:会话|对话)搜索$/u,'')
     if (/[「“《"]|名为|叫做?|标题为|输入|搜索|查找|填入|粘贴|这(?:个|份|篇|张)|^[把将]/u.test(label)) return [part]
-    return part.split(/(?<=最近的?项目|项目列表)\s*(?=(?:选中?|选择|点(?:击)?)(?:第|最后))|(?<=\S)\s*(?=打开|进入|切换到|展开|收起|折叠|回到|返回|查看最近的?项目|关闭(?:会话|对话)搜索$)/u)
+    return part.split(/(?<=最近的?项目|项目列表)\s*(?=(?:选中?|选择|点(?:击)?)(?:第|最后))|(?<=\S)\s*(?=打开|进入|切换到|切到|展开|收起|折叠|回到|返回|查看最近的?项目|关闭(?:会话|对话)搜索$)/u)
   })
   if (commands.length>5) return
   const steps:Step[]=[]

@@ -87,6 +87,36 @@ it('handles unpunctuated Mandarin and contextual homophones without turning othe
   expect(hear('三人停一下')).toBe('停一下')
 })
 
+it('handles object-first panel requests across all sides only in the client',()=>{
+  const gate=new VoiceIntent()
+  for (const [object,panel] of [['左边那个面板','left'],['右边栏','right'],['下方的工具栏','bottom']]) {
+    for (const [verb,open] of [['拉开',true],['关掉',false]] as const) {
+      const phrase='麻烦把'+object+'帮我'+verb+'一下吧。'
+      expect(targets(phrase)).toEqual([{kind:'panel',panel,open}])
+      expect(targets(phrase,false)).toBeUndefined()
+      expect(gate.accept(phrase,1000,undefined,true,undefined,true)).toBe(phrase)
+    }
+  }
+})
+
+it('keeps questions and changed intentions out of the desktop fallback and respects dictated text',()=>{
+  const gate=new VoiceIntent()
+  const hear=(text:string)=>gate.accept(text,1000,undefined,true,undefined,true)
+  expect(targets('可以替我看看定时任务吗？')).toEqual(['scheduled'])
+  expect(hear('可以替我看看定时任务吗？')).toBeTruthy()
+  expect(hear('能告诉我怎么开设置吗')).toBeUndefined()
+  expect(hear('打开笔记，等一等，不对')).toBeUndefined()
+  expect(hear('打开演示，算了')).toBeUndefined()
+  expect(hear('输入“算了不对”')).toBe('输入“算了不对”')
+  expect(targets('麻烦把表格关了然后汇款')).toBeUndefined()
+  expect(targets('看看搜索会话“财报”')).toBeUndefined()
+  expect(targets('打开名为以后再打开设置的笔记')).toBeUndefined()
+  expect(targets('请给我来张空白的表格')).toEqual([{kind:'blank',app:'spreadsheet'}])
+  expect(targets('我想看下右侧里面的文件')).toEqual([{kind:'tab',tab:'files'}])
+  expect(targets('给我看看额度')).toEqual([{kind:'explore',page:'usage'}])
+  expect(targets('点一下二十三号按钮')).toEqual([{kind:'numbers',value:23}])
+})
+
 let win: Window
 afterEach(async()=>{await win?.happyDOM.close();vi.restoreAllMocks()})
 function page(html: string) {

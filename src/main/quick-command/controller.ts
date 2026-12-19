@@ -62,7 +62,7 @@ export class CommandController {
     if (this.capture) return this.endListening()
     const request = this.capture = {sessionId:this.sessionId, requestId:randomUUID()}
     const result = this.voice.startCommand(request, (event, transcribe) => this.receive(request, event, transcribe),
-      text => !this.game.active && !this.game.recognizes(text) && this.intent.canStream(text))
+      text => !this.game.active && !this.game.recognizes(text) && this.intent.canStream(text,this.execution.clientFocused?.()))
     if (result.ok && this.capture === request) this.update({recognition:result.source === 'cloud' ? 'waiting' : 'local', cloudResults:0})
     if (!result.ok && this.capture === request) this.clearSpeech(result.error || '暂时无法开启麦克风')
   }
