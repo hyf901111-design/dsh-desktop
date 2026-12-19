@@ -217,6 +217,33 @@ it('updates all three summaries in place after model refreshes, edits and offlin
   } finally { await close() }
 }, 15000)
 
+it('keeps two-line AI summaries readable without clipping the last clause in compact Explore', async () => {
+  const { page, tab, panel, close } = await launch({ width: 727, height: 582 })
+  try {
+    await page.evaluate(() => {
+      (window as any).twin.summary = {
+        profile: '我会把研究结论放在前面，再说明判断依据和需要留意的风险。',
+        memory: '我记得你偏爱简短的中文周报，重要数据会附上出处。',
+        capabilities: '我能查阅你知识库里的有关资料，结合工具整理文字和生成表格，也能围绕关键数据给出调研报告。',
+        updatedAt: Date.now()
+      }
+    })
+    await tab.click()
+    const copy = panel.locator('[data-summary-source=model] p')
+    await ui.uiExpect(copy).toHaveCount(3)
+    const lines = await copy.evaluateAll((nodes: HTMLElement[]) => nodes.map(node => {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      return Array.from(range.getClientRects(), rect => rect.width)
+    }))
+    for (const widths of lines) {
+      expect(widths.length).toBeGreaterThan(0)
+      expect(widths.length).toBeLessThanOrEqual(2)
+      expect(Math.min(...widths)).toBeGreaterThan(Math.max(...widths) / 2)
+    }
+  } finally { await close() }
+}, 15000)
+
 it('edits only the requested section, restores focus and refreshes the summary on return', async () => {
   const { page, tab, panel, card, requests, errors, close } = await launch()
   try {

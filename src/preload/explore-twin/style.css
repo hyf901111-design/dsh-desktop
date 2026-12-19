@@ -81,6 +81,7 @@
   font-weight: 400;
   overflow-wrap: anywhere;
 }
+.odyssey-twin-summary[data-summary-source="model"] p:only-child { text-wrap: balance; }
 .odyssey-twin-summary p:not(:only-child) { -webkit-line-clamp: 1; }
 
 .odyssey-twin-badge {
