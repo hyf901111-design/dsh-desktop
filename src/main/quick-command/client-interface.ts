@@ -117,12 +117,15 @@ export class ClientInterface {
   constructor(private probe:InterfaceProbe,private navigate:Navigate,private current:()=>boolean,private interpret?:Interpret,private port?:ViewPort){}
 
   async run(request:InterfaceCommand,signal:AbortSignal,progress:(label:string)=>void){
-    if(request.binding?.mode!=='research')this.board.forgetTarget()
+    if(request.binding?.mode!=='research')this.board.leave()
     try {
       return await this.execute(request,signal,progress)
     } catch(error) {
       // A rejected utterance can fail before the board bridge is acquired.
       // Never let a later "the card I just edited" bind to an earlier edit.
+      // Explicit old values and names can be revalidated against the
+      // entire edit chain. A failed observation does not invalidate
+      // those receipts by itself.
       this.board.forgetTarget()
       this.list.forget()
       throw error

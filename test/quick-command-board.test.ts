@@ -474,7 +474,8 @@ it('binds spoken references to visible selection and reads a former name only wi
   expect(await run('门店客流、卡片当前的高度是多少？','门店客流卡片当前的高度是多少')).toMatch(/门店客流.*260/)
   expect(await run(rename)).toContain('到访人数')
   expect(await run('把本周汇总的高度设为200')).toContain('200')
-  expect(await run(compare)).toMatch(/到访人数.*380.*退货原因.*370.*宽度相差 10.*高度相差 20/)
+  await expect(run('查询一下不存在的卡片尺寸是多少？')).rejects.toThrow()
+  expect(await run(compare,compare.replace('尺寸','尺存'))).toMatch(/到访人数.*380.*退货原因.*370.*宽度相差 10.*高度相差 20/)
   expect(await run(recall,'请还原之前宽度调到三百七十像素那次操作')).toMatch(/单独还原宽度.*退货原因.*320/)
   expect(board.state.artifacts.map(n=>[n.title,n.width,n.height])).toEqual([
     ['本周汇总',260,200],['退货原因',320,240],['上周汇总',340,180],['到访人数',380,260]

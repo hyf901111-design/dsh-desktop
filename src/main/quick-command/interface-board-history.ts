@@ -2,6 +2,7 @@ import type {
   CanvasInspection as Board,
   CanvasNodeSummary as Card,
 } from '../../../packages/dsh-research-task-runtime/canvas-actions.js'
+import { sameLabel } from './interface-sounds'
 import { sameBinding, type WorkBinding } from './workspace-intent'
 
 type Axis = 'width' | 'height'
@@ -110,9 +111,18 @@ export const comparesCards = (text: string) =>
   ) &&
   comparison.test(compact(text))
 export function compareCards(view: Board, raw: string, local: string | undefined, history: BoardHistory) {
-  const parse = (text: string) => {
-    if (!comparesCards(text)) return
-    const match = comparison.exec(compact(text))!
+  const parse = (text: string, expected?: string) => {
+    const words = compact(text)
+    // Only corroborate the already identified axis of a question.
+    // The two names still resolve independently in the live view.
+    const body =
+      expected?.length === 2
+        ? words.replace(/\p{Script=Han}{2}(?=(?:相?差|有什|分别是))/gu, (end) =>
+            sameLabel(end, expected) ? expected : end,
+          )
+        : words
+    if (!comparesCards(body)) return
+    const match = comparison.exec(body)!
     const resolve = (phrase: string) => {
       const key = clean(phrase)
       if (key.length >= 2) {
@@ -127,7 +137,7 @@ export function compareCards(view: Board, raw: string, local: string | undefined
   }
   const a = parse(raw)
   if (!a) return
-  const b = local ? parse(local) : a
+  const b = local ? parse(local, a.field) : a
   if (!b || a.left === a.right || a.left !== b.left || a.right !== b.right || a.field !== b.field)
     throw Error('未能确认要比较的卡片及尺寸')
   const { left, right, field } = a

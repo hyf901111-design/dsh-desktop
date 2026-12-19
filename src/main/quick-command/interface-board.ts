@@ -410,7 +410,8 @@ export class BoardControls {
   private readonly history=new BoardHistory()
   private lastEdit?:LastEdit
   private previous?:{binding:WorkBinding;revision:string;actionId:string;op:'arrange'|'update'|'dimensions';fields:string[];originals:Map<string,Card>}
-  forgetTarget(){this.lastEdit=undefined;this.history.clear()}
+  forgetTarget(){this.lastEdit=undefined}
+  leave(){this.forgetTarget();this.history.clear();this.previous=undefined}
   async run(lease:WorkLease,request:InterfaceCommand,signal:AbortSignal) {
     const {binding,local,text}=request
     if(!binding||binding.mode!=='research'||!lease.capabilities.has('canvas.inspect'))throw Error('当前画布不可用')
