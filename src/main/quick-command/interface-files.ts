@@ -3,12 +3,29 @@ import {
   type KnowledgeDocument, type KnowledgeFormat, type KnowledgeSource, type KnowledgeTotals
 } from '../../shared/knowledge-library'
 import type { KnowledgeViewResult } from '../knowledge/view-bridge'
+import { positionedNames } from './interface-rows'
 import { sameLabel } from './interface-speech'
 
 const formats:Record<KnowledgeFormat,RegExp>={
   pdf:/PDF|便携文档/iu,ppt:/PPTX?|PowerPoint|演示(?:文稿)?|幻灯片/iu,
   markdown:/Markdown|MD格式/iu,word:/Word|DOCX?/iu,excel:/Excel|XLSX?|表格/iu,
   image:/图片|图像|照片/u,audio:/音频|录音/u,video:/视频|影片/u,other:/其他格式/u
+}
+
+// Exclusions describe a constraint, not an extra checked box. Refuse
+// negative-only requests or a contradiction, even in the presence of
+// another valid format or search condition.
+export function positiveFileScope(text:string){
+  const tail=/[，,]?(?:其中|那些)?((?:手动)?上传|我传|(?:会话|对话|绘画)?生成)(?:的|过的)?(?:文件|那些)?(?:都|就|一律)?(?:不算|不包括|不计入|不包含)(?:了|哈|啊|吧|呀|就行)?[。!！]*$/u.exec(text)
+  const include=tail?text.slice(0,tail.index):text
+  if(/排除|不算|不包括|不计入|不包含|不含|除去|除外|以外|之外|未收藏|没(?:有)?收藏|非(?:PDF|PPT|Excel|Word)/iu.test(include))
+    throw Error('请说明要保留的文件范围')
+  if(tail){
+    const excluded=tail[1]!.includes('生成')?'generated':'upload'
+    const {sources}=fileFacets(include)
+    if(sources.length!==1||sources.includes(excluded))throw Error('请明确一个要保留的文件来源')
+  }
+  return include
 }
 
 export function fileFacets(text:string){
@@ -31,6 +48,13 @@ function describeBytes(bytes:number){
 // Inspect subsets of the visible result without changing the view, undo
 // history, or the library scope. Use the preview for *names only*. For
 // quantities the source is the aggregate over all matching documents.
+export function filePositions(text:string,documents:KnowledgeDocument[],count:number){
+  // Preserve the compact “前 N 项” answer but handle a set of distinct
+  // positions explicitly, including a last row outside the preview.
+  if(!/第(?![一1](?:个|份|项|条|名))|倒数|最后|开头.{0,6}(?:结尾|末尾)|第.{1,10}第/u.test(text))return
+  return positionedNames(text,{count,names:documents.map(row=>row.name.replace(/[\p{C}]+/gu,' ').slice(0,62))})
+}
+
 export function fileGroups(view:KnowledgeViewResult,text:string,limit:number,witness?:string){
   const {selected,sources,saved}=fileFacets(text)
   // A read-only comparison may lose one acronym to ASR. Count the
@@ -73,7 +97,10 @@ export function fileGroups(view:KnowledgeViewResult,text:string,limit:number,wit
       let label=title+' '+count+' 份'
       if(bySize)label+=describeBytes(bytes)
       if(limit&&count){
-        const rows=view.documents.filter(row=>match(row,format,source)).slice(0,limit)
+        const visible=view.documents.filter(row=>match(row,format,source))
+        const selectedNames=filePositions(text,visible,count)
+        if(selectedNames){details.push(label+'，'+selectedNames);continue}
+        const rows=visible.slice(0,limit)
         const names=rows.map(row=>row.name.replace(/[\p{C}]+/gu,' ').slice(0,62))
         if(names.length)label+=(names.length===count?'，分别为':'，前 '+names.length+' 份为')+names.join('、')
         if(rows.length<Math.min(count,limit))label+='，其余名称不在当前预览中'

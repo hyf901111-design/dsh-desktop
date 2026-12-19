@@ -1,7 +1,7 @@
 import { boardCandidate, type BoardControls } from './interface-board'
 import { sameSpokenViewCommand } from './interface-choice'
 import { extractQuery, spokenQuery } from './interface-query'
-import { fileFacets, fileGroups } from './interface-files'
+import { fileFacets, fileGroups, filePositions, positiveFileScope } from './interface-files'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { knowledgeCategories, knowledgeFormats, knowledgeSources, type KnowledgeFilter } from '../../shared/knowledge-library'
@@ -68,7 +68,7 @@ function filterPlan(raw:string,base:KnowledgeFilter){
   const filtering=filterAction.test(object)
   const sort=orderBy.test(object)
   if(filtering){
-    const {selected,sources,saved}=fileFacets(object)
+    const {selected,sources,saved}=fileFacets(positiveFileScope(object))
     if(selected.length)filter.formats=selected
     if(sources.length)filter.sources=sources
     if(saved)filter.savedOnly=true
@@ -105,6 +105,8 @@ function fileReply(state:KnowledgeViewResult,text:string,inspecting=false,witnes
   const questionText=inspecting?text:text.slice(viewDirective(text).length)
   const subset=questionText&&fileGroups(state,questionText,list?limit:0,witness)
   if(subset)return sections.filter(Boolean).join('，')+'。当前列表共 '+state.count+' 个文件。'+subset
+  const selected=questionText&&filePositions(questionText,state.documents,state.count)
+  if(selected)return sections.filter(Boolean).join('，')+'。共 '+state.count+' 个文件，'+selected
   return sections.filter(Boolean).join('，')+'。共 '+state.count+' 个文件'+(list&&names.length?
     (top&&!first?'，第一项为':names.length<state.count?'，前 '+names.length+' 个为':'，分别为')+names.join('、'):'')
 }

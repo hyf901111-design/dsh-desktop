@@ -137,8 +137,19 @@ export function pendingViewQualifier(text:string){
     /(?:只|仅)(?:看|显示|保留|留|筛出)(?:PDF|PPTX?|Excel|Word|Markdown|表格|文档|幻灯片|图片|照片|视频|音频|和|跟|以及|、|与|的|文件)+(?:就行|即可)?[其别的它他格件类型式文暂时先都就一律不用要显示列出来源现]{1,16}$/iu.test(words)
 }
 export function onlyFormats(text:string){
-  // Count only a single anchored format selector, including fragmented ASR.
   const body=text.replace(/[\s。]/gu,'')
+  if(body.length>90)return
+  // Parse enumerated captions as a list, never as the contents of a
+  // search box. Check a spoken cardinal, if any, before dropping the guard.
+  const scope=/^(?:请你?|麻烦|给我|帮我|在|这个|当前|知识库|列表|里|文件|中|先|的){0,8}(?:只|仅|就)(?:看|显示|保留|留|筛出)(.{2,48}?)(?:(?:这|那)?([两二三四五六2-6])种)?(?:文件|格式|类型|的文件)?(?:就行|即可|就好)?[，,]?(?:其他|其它|其余|别的)(?:格式|类型|文件)?(?:先|都|暂时)?(?:不用|不必|不要)(?:管|显示|看|列出)[。!！啊哈吧]*$/iu.exec(body)
+  if(scope){
+    const parts=scope[1]!.split(/和|跟|以及|与|[、，,]/u)
+    if(parts.length<=6 && (!scope[2]||('一二三四五六'.indexOf(scope[2].replace('两','二'))+1||Number(scope[2]))===parts.length)
+        && new Set(parts).size===parts.length
+        && parts.every(p=>/^(?:PDF|PPTX?|Excel|Word|Markdown|表格|电子表格|图片|照片|音频|视频|演示文稿|幻灯片)$/iu.test(p)))
+      return '只保留'+parts.join('和')+'文件'
+    if(parts.length>1)return
+  }
   const format=/^(?:请你?|帮我|把|给我|在|这些?|那些?|本地|当前|这个|文件|列表|知识库|里|的|中|先){0,9}(?:就|只|仅)(?:看|保留|留|显示)(\p{Script=Han}{2,4}|[a-z]{3,10})(?:格式|类型)?(?:的文件|的|文件)?(?:就行|就好|即可)?[，,]?(?:其[他余它]|别的)(?:的)?(?:格式|类型)?(?:先|都|就|暂时)?(?:不用|不|不要)(?:管|显示|看)(?:哈|啊|啦|吧|了)?[。！!]*$/iu.exec(body)
   if(format){
     const value=format[1]!.replace(/(?:格式|类型|的)$/u,'')
@@ -195,7 +206,17 @@ function scopedQuery(text:string){
   const m=/^(.{0,40}?搜(?:索|一搜|一下|搜)?[^，,。？！?！]{1,40}(?:关键[词字]|这个词|[俩两一二三四五六七八九1-9]个?字)(?:呗|吧|哈|啊|呀)?)[，,。]?(?:其它|其他|其余|别的)(?:的|条件)?(?:就|都)?(?:不用|不要|别)(?:再)?(?:加|添加|变动|改|动)(?:哈|啊|吧|哦)?[。！!]*$/u.exec(raw)
   return m?.[1]
 }
-export const qualifiedInterface=(text:string,partial=false)=>protectedInterfaceRead(text,partial)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boardMeasurement(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
+// “先放一放” is a withdrawal. In a complete order directive the subject
+// is a file and the following destination unambiguously means first.
+function orderedFiles(text:string){
+  const body=text.replace(/[\s，,。！!]/gu,'')
+  const order=/^(?:请你?|帮我|把|给我|这里的|这些|文件|列表|在|知识库|的|里|按|按照){1,9}(?:大小|体积|日期|时间|更新时间)(?:排序|排一?下)(最[大小新旧])(?:的)?(?:文件)?先放(?:在|到)?(?:最)?前(?:面|头)?(?:哈|吧|呀|就好)?$/u.exec(body)
+  if(!order||!/按/u.test(body)||/[大小]/u.test(order[1]!)!==/大小|体积/u.test(body))return
+  const type=/大小|体积/u.test(body)?'大小':'更新时间'
+  return '文件按'+type+(/[小旧]/u.test(order[1]!)?'升序':'降序')+'排序'
+}
+
+export const qualifiedInterface=(text:string,partial=false)=>protectedInterfaceRead(text,partial)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boardMeasurement(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
 
 // A single view edit followed by an inspection. Only detach a trailing
 // report from a positive directive. Nothing resembling a second operation,
@@ -285,10 +306,10 @@ export function corroborateQuery(a:string,b:string,view:InterfaceSnapshot){
 export function undoTarget(raw:string) {
   const text=raw.replace(/[\s，,。！!]/gu,'')
   if(text.length>90)return
-  const action=/^(?:请你?|麻烦你?|帮我|替我|我想|先|把|给我|就){0,4}(?:撤[回消销掉]|还原)(?:一下)?(?:上(?:一)?[次步轮回]|刚才|刚刚)(?:的|那次|那步|给|对|把){0,3}/u
+  const action=/^(?:请你?|麻烦你?|帮我|替我|我想|先|把|给我|就){0,4}(?:撤[回消销掉]|还原|回退)(?:一下)?(?:上(?:一)?[次步轮回]|刚才|刚刚)(?:的|那次|那步|给|对|把){0,3}/u
   const target=text.replace(action,'')
   if(target===text)return
-  if(/^(?:知识库|文件)(?:里面?|中)?的?(?:排序|排列顺序)(?:变动|调整|操作)?(?:恢复到?之前的排序|回到之前的排列|还原原来的顺序)?(?:就好|就行|吧|哈)?$/u.test(target))return 'sort'
+  if(/^(?:知识库|文件)(?:里面?|中)?的?(?:排序|排列顺序)(?:的)?(?:变动|调整|操作)?(?:哈|啊|吧)?(?:(?:之前|原来|刚才)(?:选好的?|的)?(?:筛选|条件|范围)(?:都|全部)?保留|恢复到?之前的排序|回到之前的排列|还原原来的顺序)?(?:就好|就行|吧|哈)?$/u.test(target))return 'sort'
   const card=/^(?:看板上?的?|画布上?的?)?(?:卡片|组件)(?:的)?(?:修改|改|更改|调整|调|换)?(名字?|名称|标题|宽度?|高度?)(?:的)?(?:那一?步|那次)?(?:操作|修改|调整|变更)?(?:就好|就行|吧|哈)?$/u.exec(target)
   if(!card)return
   return card[1]!.startsWith('宽')?'width':card[1]!.startsWith('高')?'height':'title'
