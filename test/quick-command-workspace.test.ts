@@ -637,3 +637,29 @@ it('does not commit a partial multi-field swap or write into the wrong role',asy
   await expect(f.run('把第二页的主标题和副标题对调',writeField,other)).rejects.toThrow('匹配')
   expect(f.presentation.read(key)).toEqual(before)
 })
+
+it('recognizes field-only requests and never saves escaped planner records as user copy',async()=>{
+  const f=existingTemplate()
+  expect(workAdmission('封面的汇报人改为档案组','presentation')).toBe(true)
+  expect(workAdmission('封面的日期改为今年夏天','presentation')).toBe(true)
+  const before=f.presentation.read(key)
+  await expect(f.run('帮我润色第二页的副标题',writeField,
+    {text:JSON.stringify({area:'通栏',role:'subtitle',field:'野外急救'})})).rejects.toThrow('编辑器数据')
+  expect(f.presentation.read(key)).toEqual(before)
+  await f.run('封面的副标题改成，相聚，直到天亮。',writeField)
+  expect(f.view(1).find(e=>e.role==='subtitle')!.text).toBe('相聚，直到天亮')
+})
+
+it('keeps the caption role when punctuation and the original label change, without touching a nearby body',async()=>{
+  const f=existingTemplate()
+  const deck=f.after()
+  const slide=deck.slides[2]!
+  slide.elements.push({id:'source',type:'text',left:500,top:346,width:380,height:18,rotate:0,
+    content:'<p><span style="font-family:Georgia;font-size:10px;color:#222222">来源：旧表</span></p>'})
+  f.presentation.save(key,2,deck,true)
+  await f.run('把这页的图注换成来源，演练资料。',writeField)
+  expect(f.view(2).find(e=>e.id==='source')).toMatchObject({role:'caption',text:'来源：演练资料'})
+  await f.run('把这页的图注换成本月采样',writeField)
+  expect(f.view(2).find(e=>e.id==='source')).toMatchObject({role:'caption',text:'本月采样'})
+  expect(f.after().slides[2]!.elements.slice(0,-1)).toEqual(slide.elements.slice(0,-1))
+})

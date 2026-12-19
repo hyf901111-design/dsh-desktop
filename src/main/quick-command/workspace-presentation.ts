@@ -1,3 +1,4 @@
+import { names, requestedRoles } from './workspace-fields'
 import { pinyin } from 'pinyin-pro'
 import { matchesPresentationTextRange } from '../../shared/presentation-element-text'
 import { spokenOrdinal } from '../../shared/command-navigation'
@@ -155,32 +156,6 @@ export function addressablePage(input:Data,position:EditorPosition,selected:bool
   }else page.elements=matches
   page.notes=undefined
   return page
-}
-
-const names:Record<string,string>={title:'页标题',heading:'栏目小标题',subtitle:'副标题',body:'正文',chartTitle:'图表标题',
-  caption:'图注',date:'日期',byline:'署名',kicker:'章节编号',footer:'页脚'}
-const roles:[string,RegExp][]=[
-  ['subtitle',/副标[题提]|副题|\bsubtitle\b/iu],
-  ['chartTitle',/(?:图表?|柱状图|饼图|折线图)(?:上[方面边]?)?(?:那[个行])?的?(?:小?标题|题目)|图题|chart title/iu],
-  ['heading',/小标题|栏[目框]?名|栏(?:目)?的?标题|内文标题|模块标题|分标题|段落标题|\bheading\b/iu],
-  ['kicker',/章节(?:号|编号)|章号/iu],
-  ['footer',/页脚|页面底部|footer/iu],
-  ['date',/日期|汇报时间|落款时间|\bdate\b/iu],
-  ['byline',/署名|汇报人|报告人|演讲人|作者|\bauthor\b/iu],
-  ['caption',/图注|表注|图表?(?:下方|下面|底下)(?:的|那行)?(?:来源|注释|说明)|图例说明|来源说明|\bcaption\b/iu],
-  ['body',/正文|内文(?!标题)|段落(?!标题)|\bbody\b/iu],
-  ['title',/标题|题目|\btitle\b/iu]
-]
-function requestedRoles(text:string){
-  let rest=text.replace(/[“「《"][^”」》"]*[”」》"]/gu,'')
-  if(!/分别|同时|[，,](?:再|把|并|还|顺便|然后)/u.test(rest))rest=rest.split(/改成|换成|写成|替换为|改为|命名为|改叫|改名叫|修改为/u)[0]!
-  const wanted=new Set<string>()
-  for(const [role,pattern] of roles){
-    if(!pattern.test(rest))continue
-    wanted.add(role)
-    rest=rest.replace(new RegExp(pattern,'giu'),'')
-  }
-  return wanted
 }
 
 const filename=/文件名|文稿名|演示(?:文稿)?的?名字|这份.{0,5}改名/u
@@ -351,8 +326,16 @@ export async function singleFieldPlan(doc:WorkDocument,scope:WorkScope,text:stri
   if(!el.style||el.locked)throw Error('该内容不能直接修改')
   if(restore&&(!(page.design?.template||el.reference)||el.selectedText))throw Error('没有可靠的样式依据，请选择有模板或有一致样式的完整字段')
   if(!restore&&styleRequest.test(text)&&!/(?:保留|样式不变|格式不变)/u.test(text))return
-  const literal=/(?:改[成为叫]|换成|修改为|替换为|写成|更名为|改名叫|改一下[，, ]*叫)[，, ：:]*([^，,；;。\n]{1,96})[。]?$/u.exec(text)
+  const literal=/(?:改[成为叫]|换成|修改为|替换为|写成|更名为|改名叫|改一下[，, ]*叫)[，, ：:]*([^；;。\n]{1,96})[。]?$/u.exec(text)
   let value=restore?el.text:literal?.[1]?.trim().replace(/^[“「"](.+)[”」"]$/u,'$1')
+  if(value&&!restore){
+    // When ASR turns a spoken field delimiter into a comma, preserve the
+    // original label delimiter. Other punctuation belongs to the author.
+    const label=/^([^：:\s]{1,12})([：:])/u.exec(el.text)
+    if(label&&value.startsWith(label[1]!)&&/[，,]/u.test(value[label[1]!.length]??''))
+      value=label[0]+value.slice(label[1]!.length+1).trimStart()
+    if(/[，,]\s*(?:再|另外|然后|顺便|其余|剩下|并|其他|别的|那|只|接着|同时|也|请|把|改|文字|内容|样式|格式|字体|颜色|排版|就行|好[了么吗])/u.test(value))value=undefined
+  }
   if(!value||!restore&&/简短|精简|凝练|生动|正式|简洁|类似|一点|一些|那种|风格|字以内|字左右|中文|英文|英语|语气|调整|改成|增加|改为|换成|保持|保留|不要|的意思|第.+页|帮我|用一句|换个|把它|给我|行[文字]|(?:标题|正文)的|一样|加上|改掉|然后|一下|并[把将且加]|再[加补改把换]|顺[便手]|格式|呼应|参考|根据/u.test(value))value=undefined
   if(!restore&&(el.role==='body'&&el.text.includes('\n')&&!/整[段块个]|全部|全文/u.test(text)||
      /第.{1,3}[行句段字]|前.{1,3}个字|后.{1,3}个字|一部分|里面的|其中的/u.test(text)))value=undefined
@@ -373,11 +356,24 @@ export async function singleFieldPlan(doc:WorkDocument,scope:WorkScope,text:stri
 
 export const fieldGuide='每页的 design 和 elements 是当前模板实际结构。title 是本页主标题，subtitle 副标题，heading 栏目小标题，body 正文，chartTitle 图表标题，caption 图注，byline 署名，date 日期。area 表示左右或通栏。问样式时按 style 中的 font、pt 磅、bold、color、align 回答。不能修改 locked 对象。页内每个字段均用 text 修改，不能用 rename 或增加重叠文本框。只提供该字段的新文字，保留未要求修改的原文、数字和分行。原样引用用户给出的新标题，不添加引号和说明。同名字段先用页码、位置或原文消歧，无法唯一定位时返回 skip。'
 
+// An escaped object, command record or model fence must never become
+// visible copy. Allow literal code only if the speaker asked for it.
+function rejectMetadata(value:unknown,text:string) {
+  if(typeof value!=='string'||/JSON|代码|源[码文]|数据格式|原样输入/iu.test(text))return
+  if(/^\s*(?:\x60{3}|[\[{]\s*\{?\s*"(?:\\.|[^"\\])*"\s*:)/u.test(value))
+    throw Error('返回的内容包含编辑器数据，已保留原文，请重说需要的文字')
+}
+
 export function bindPresentationFields(doc:WorkDocument,scope:WorkScope,instruction:string,ops:Data[]){
   const roles=requestedRoles(instruction)
   const seen=new Set<Data>()
   const fields=new Map<Data,Data>()
   for(const op of ops){
+    for(const value of [op.title,op.text,op.data?.subtitle,op.data?.byline,op.data?.date])rejectMetadata(value,instruction)
+    if(op.op==='addSlide'&&Array.isArray(op.data?.columns))for(const col of op.data.columns){
+      rejectMetadata(col.heading,instruction)
+      rejectMetadata(col.text,instruction)
+    }
     if(op.op==='rename' && scope.intent==='edit' && roles.size && !/文件名|文稿名|演示(?:文稿)?的?名字/u.test(instruction))
       throw Error('请区分文稿名称和页面标题')
     if(scope.selected&&(['rename','addSlide','addText','notes'].includes(op.op)))throw Error('操作超出演示选区')

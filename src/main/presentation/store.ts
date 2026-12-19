@@ -448,6 +448,9 @@ export class PresentationStore {
           }
           checkFieldFit(field, content, deck.viewportSize, !!design.template)
           target.content = rewriteField(target.content ?? '', field, content)
+          // Replacing a label can remove the word or punctuation which
+          // identified it in an imported deck. Keep its semantic identity.
+          if (!field.section && ['caption','chartTitle','date','byline'].includes(role)) el.odysseyVoiceRole = role
           continue
         }
         const selected = references.filter(ref => ref.kind === 'element' && ref.slideId === slide.id && ref.id === el.id && ref.quote !== undefined)
@@ -548,6 +551,23 @@ export class PresentationStore {
         if (!Number.isInteger(op.row) || !Number.isInteger(op.column) || !cell) throw Error('单元格不存在。')
         cell.text = escape(validText(op.text, '单元格'))
       } else throw Error('不支持的演示编辑操作。')
+    }
+    // Validate the fully edited in-memory deck while the entire batch can
+    // still be discarded. Post-save readback separately checks persistence.
+    if (style === 'siren') {
+      const projected = new Map<string, ReturnType<typeof pageFields>>()
+      for (const op of args.operations) {
+        if (op.op !== 'text' || !op.data?.field) continue
+        const index = deck.slides.findIndex(s => s.id === op.slideId)
+        const page = deck.slides[index]!
+        if (!projected.has(page.id)) {
+          const design = pageDesign(page, deck.viewportSize, deck.viewportRatio, index)
+          projected.set(page.id, pageFields(page, deck.viewportSize, deck.viewportRatio, design))
+        }
+        const { role, section } = op.data.field
+        const result = projected.get(page.id)!.find(f => f.id === op.elementId && f.role === role && f.section?.from === section?.from)
+        if (!result || result.text.trim() !== op.text.trim()) throw Error('编辑后的字段与目标不符，原文未改动')
+      }
     }
     return { revision: this.write(key, revision, deck, !existing, true), documentId: deck.id, saved: true }
   }

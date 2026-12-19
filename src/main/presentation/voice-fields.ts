@@ -97,7 +97,7 @@ function parts(e:Element,w:number,h:number,design:Design,primary:boolean):Field[
     if(section&&slot==='title')return 'kicker'
     if(e.textType==='footer'||e.top>=h*.91)return 'footer'
     if(title && i>0 && pt && pt<mainSize)return 'subtitle'
-    if(declared&&['title','body','heading','date','byline','subtitle','caption','kicker'].includes(declared))return declared
+    if(declared&&['title','body','heading','date','byline','subtitle','caption','kicker','chartTitle'].includes(declared))return declared
     if(title)return 'title'
     if(e.textType==='subtitle'||e.textType==='subTitle')return 'subtitle'
     if(cover && (slot==='body'||e.top>=h*.56)){
@@ -107,7 +107,7 @@ function parts(e:Element,w:number,h:number,design:Design,primary:boolean):Field[
     if(cover&&e.top>h*.2&&e.top<h*.56)return 'subtitle'
     if(e.textType==='itemTitle')return 'heading'
     if(e.textType==='item'||slot==='body')return 'body'
-    if(/^(?:注[：:（]|来源[：:]|数据来源[：:]|source:)/i.test(text.trim())||pt&&pt<10&&e.top>h*.72)return 'caption'
+    if(/^(?:注[：:（，,]|来源[：:，,]|数据来源[：:，,]|source:)/i.test(text.trim())||pt&&pt<10&&e.top>h*.72)return 'caption'
     if(text.trim().length<=42 && (style.bold||pt>=14&&smaller) &&
       ((i===0&&smaller)||(style.bold&&pt>=14&&style.color==='#005096')||
         lines.length===1&&style.bold&&e.height<h*.14))return 'heading'

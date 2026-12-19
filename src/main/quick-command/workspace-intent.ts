@@ -2,6 +2,7 @@
 // microphone may forward. Applications, targets, fields and operations are
 // resolved separately against the capabilities of the visible document.
 import { clientCommands, spokenOrdinal } from '../../shared/command-navigation'
+import { hasPresentationField } from './workspace-fields'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 
 export const workModes = ['presentation', 'spreadsheet', 'notes'] as const
@@ -73,7 +74,7 @@ export function workCandidate(raw:string, mode?:string) {
   if (/^(?:(?:麻烦你?|请你?|帮我|替我|给我|先|再|然后)[, ]*)*(?:在.{0,14}(?:输入框|搜索框)|输入|键入|填写到|粘贴|点击|单击|双击|按下|搜索会话|查找会话|滚动|鼠标|切换到|打开(?:网页|浏览器|文件)|显示编号|编号|点第)/u.test(words)) return false
   if (namedModes(words).length) return true
   if (!workMode(mode)) return false
-  return target.test(words) || directive.test(words) || /^(?:撤销|撤回|undo|总结|翻译|润色|重写|排版)/iu.test(words)
+  return mode==='presentation'&&hasPresentationField(words) || target.test(words) || directive.test(words) || /^(?:撤销|撤回|undo|总结|翻译|润色|重写|排版)/iu.test(words)
 }
 
 export function workAdmission(text:string,mode?:string) {
