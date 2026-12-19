@@ -29,7 +29,63 @@ function inspectionText(text:string){
   const s=text.replace(/[\s，,。]/gu,'')
   return forbidden.test(s)||/加[个一列行]|再把|然后|接下来|接着把|表头|高亮|标[红蓝绿黄记注出]|格式|填写|清除|换成|导入|排序|筛选|附上|合并|插入|移到|画|图|公式|撤销|撤回|发给|创建|设置|运行|能否|别|不许|不要|猜猜|假如|你说|谁说|有人说|[“「"]/u.test(s)?'':s
 }
+// Treat "leave the data untouched" as a scope limit only after a
+// self-contained whole-table question. Do not generalize an interruption
+// or a command followed by a veto into permission to do anything.
+const grouped=/^(?:这(?:些|几[个家条笔座种项批台组])|这[张个份]表[格里中上]*|表[格里中上]+)[\p{Script=Han}A-Za-z]{1,26}?(?:总共|一共|总计|合计|加在一起|加起来|平均)(?:是|为|还|大概|大约|有|共|能|约|等于)*(?:多少|几)[\p{Script=Han}]{0,5}[？?]?$/u
+// A pause can arrive between "don't" and "change the data". During
+// that interval keep the unconfirmed tail on-device. This function
+// cannot admit a final, release audio or override a cancellation.
+export function pendingTableRead(text:string){
+  if(text.length>112)return false
+  // A provisional recognizer can overlap adjacent partials ("don't
+  // don't"). Collapse only repeated control syllables in this hold
+  // check. Both final transcripts retain every original character.
+  const raw=text.replace(/[\s，,。]/gu,'').replace(/([先别改动不])\1/gu,'$1')
+  const parts=/^(.+?(?:多少|几)[\p{Script=Han}]{0,5}?[？?]?)(?:先|暂时|请)?(?:不[要许用]?|别)?(?:改动?|动|修[改]?|更[改]?)?(?:里[面头]?|表[里格]?中?|原[来有]?)?的?(?:数[字值据]?|内容?|单元?格?|公式?)?$/u.exec(raw)
+  if(parts&&grouped.test(inspectionText(parts[1]!)))return true
+  return !!recentMeasure(raw+'几件')||!!recentMeasure(raw)||
+    !!recentMeasure(raw.replace(/(剩下|还剩|还有)([\p{Script=Han}]{1,2}[？?]?)$/u,'$1几$2'))
+}
+export function protectedTableRead(text:string){
+  const raw=text.replace(/[\s，,。]/gu,'')
+  const head=raw.replace(/(?:先|暂时|请)?(?:不要|别|不许|不用)(?:改动?|动|修改|更改)(?:里面|里头|表里|原来|原有|表格中)?的?(?:数[字值据]?|内容|表格?|单元格|公式|原始数据)(?:了|啊|哦|吧)?[！!]?$/u,'')
+  if(head===raw||!grouped.test(inspectionText(head)))return
+  return head
+}
+
+// The short form below is eligible only while the same workbook owns
+// the spoken topic. Its measure is checked again against the saved row
+// or column, after all earlier writes have finished.
+export function recentMeasure(text:string){
+  return /^(?:刚才|刚刚|上一步)(?:算|加|写|填)(?:出|出来|上|入|好)?的(?:那[行列])?([\p{Script=Han}A-Za-z]{2,16}?)最[高低多少大小]的[\p{Script=Han}]{1,8}?(?:是[哪个谁]|是哪[个家条]|叫什么|叫啥)[?？]?(?:还|剩下|剩|有|还剩|具体是)*(?:几|多少)[\p{Script=Han}]{0,5}[?？]?$/u.exec(inspectionText(text))?.[1]
+}
+
+function sameMeasure(a:string,b:string){
+  return a===b||a.length>=3&&a.length===b.length&&pinyin(a,{toneType:'none'})===pinyin(b,{toneType:'none'})
+}
+
+// A topic lets us transcribe the follow-up. Only a single unambiguous
+// field in the saved document can be used for the actual calculation.
+export function savedMeasureQuestion(text:string,local:string,last:string|undefined,names:string[]){
+  const primary=recentMeasure(text),secondary=recentMeasure(local)
+  if(!last||!primary||!secondary||/最[低少小]/u.test(text)!==/最[低少小]/u.test(local))return
+  for(const spoken of [primary,secondary]){
+    const matches=names.filter(name=>sameMeasure(spoken,name))
+    if(matches.length!==1||matches[0]!==last)return
+  }
+  return text.replace(/[\s，,。]/gu,'').replace(primary,()=>last)
+}
+
+export function matchesTopic(text:string,subjects:string[]){
+  const subject=rankingDimension(text)
+  if(!subject)return false
+  return recentMeasure(text)?subjects.some(word=>sameMeasure(subject,word)):subjects.some(word=>subject.includes(word))
+}
+
 export function rankingDimension(text:string){
+  const recent=recentMeasure(text)
+  if(recent)return recent
   const words=inspectionText(text)
   const dimension=rank.exec(words)?.[1]
   if(dimension)return dimension
@@ -41,7 +97,7 @@ export function rankingDimension(text:string){
 }
 export function tableSubjects(previous:string){
   const terms:string[]=[]
-  const context=previous.replace(/[\s，,。]/gu,'')
+  const context=previous.replace(/[\s，,。]/gu,'').replace(/([行列])较(?=[\p{Script=Han}]{2,16}用公式)/u,'$1叫')
   // Require the earlier utterance to name the dimension or the metric,
   // never a generic interrogative, operation or order word.
   for(const anchor of context.matchAll(/(?=(?:每[个家项组笔行列种]|各[个家项组]|按|叫|称为|名为|取名|命名为|比较)([\p{Script=Han}A-Za-z]{2,18}))/gu)){
@@ -54,4 +110,8 @@ export function tableSubjects(previous:string){
   }
   return terms
 }
-export const totalQuestion=(text:string)=>total.test(inspectionText(text))
+const groupRank=/^这(?:几[家组个条项座次批位站]|些)[\p{Script=Han}]{1,9}?[里中]哪[家组个条项座次批位站]的?[\p{Script=Han}A-Za-z]{2,16}最[高低多少大小][啊呀呢]?[？?]?(?:还有|有|大概|是)?(?:多少|几)[\p{Script=Han}]{0,5}[？?]?$/u
+export function totalQuestion(text:string){
+  const words=inspectionText(protectedTableRead(text)??text)
+  return total.test(words)||grouped.test(words)||groupRank.test(words)
+}

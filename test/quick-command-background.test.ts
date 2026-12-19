@@ -237,6 +237,15 @@ it('bounds a short voice follow-up to the same spoken subject, lifetime and work
     binding={...binding,generation:'different'}
     expect(await ask(question)).not.toHaveBeenCalled()
     expect(workspace.run).toHaveBeenCalledTimes(3)
+    const ranked='刚才算的静利润最低的组叫什么，剩下几元？'
+    expect(await ask(ranked)).not.toHaveBeenCalled()
+    await ask('右边加一列叫净利润用公式算每组收入减去支出')
+    await ask(ranked,ranked.replace('静','净'))
+    expect(workspace.run).toHaveBeenLastCalledWith(expect.objectContaining({local:ranked,readOnly:true,binding}),expect.anything(),expect.anything())
+    const protectedRead='这几个组的收入合计有多少元？先别改数据。'
+    await ask(protectedRead)
+    expect(workspace.run).toHaveBeenLastCalledWith(expect.objectContaining({text:protectedRead,binding}),expect.anything(),expect.anything())
+    expect(await ask(protectedRead+'然后发给群')).not.toHaveBeenCalled()
     expect(run).not.toHaveBeenCalled()
   }finally{controller.dispose();vi.useRealTimers()}
 })

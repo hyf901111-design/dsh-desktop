@@ -1,4 +1,5 @@
 import { pinyin } from 'pinyin-pro'
+import { protectedTableRead } from './workspace-questions'
 import { sheetUndoKind } from './workspace-tables'
 import { hasPresentationField, requestedRoles } from './workspace-fields'
 
@@ -72,6 +73,8 @@ export function directedNote(raw:string){
 // Only syntactic control words are returned. The original utterance still
 // goes through withdrawal, privacy and dual-recognition checks.
 export function controlWords(raw:string){
+  const question=protectedTableRead(raw)
+  if(question)return question
   if(/撤|退回|还原/u.test(raw)&&sheetUndoKind(raw)==='addChart')return '撤销图表'
   const style=styleInstruction(raw)
   if(style&&protectedCopy.test(compact(raw)))return style

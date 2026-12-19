@@ -598,6 +598,29 @@ test('resolves a truncated calculation qualifier only into a complete read-only 
   native.cancel(id)
 })
 
+test('keeps interrupted field comparisons and data preservation clauses inspection-only',async()=>{
+  const id='command-cloud-workbook-condition'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  const frame=Buffer.from(Float32Array.from({length:4800},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000)).buffer)
+  const total='这几家仓库运费合计有多少元？先别'
+  const rank='刚才算的净利润最低的组叫什么？剩下'
+  let time=0
+  for(const [partial,final] of [[rank+'元',rank+'几元？'],[total,total+'改里面的数。'],[rank,'打开主页'],[total,total+'改了']]){
+    for(let i=0;i<6;i++){
+      native.__testCommandAudio(48000,frame)
+      native.__testTick(id,time+=.1,0,true,.2)
+    }
+    native.__testResult(id,partial,false,false)
+    native.__testTick(id,time+=1,.95,true,0)
+    native.__testResult(id,final,true,false)
+    await flush()
+  }
+  assert.deepEqual(events.filter(e=>e.type==='utterance').map(e=>e.text),[rank+'几元？',total+'改里面的数。'])
+  assert.equal(events.filter(e=>e.type==='input-incomplete').length,2)
+  native.cancel(id)
+})
+
 test('ends a conversational cloud turn on sampled silence even after a late transcript rewrite', async()=>{
   const id='command-cloud-sample-clock'
   native.start(id,'zh-CN')

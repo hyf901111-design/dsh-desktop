@@ -28,6 +28,35 @@ static double Now() {
   return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+// The native pause may precede the last few words. A partial can only
+// retain the current clip for a quantitative question, not for an
+// imperative. The controller additionally checks the workbook and topic.
+static bool WorkbookInspection(NSString *text, bool partial) {
+  NSString *s = [[text componentsSeparatedByCharactersInSet:
+      [NSCharacterSet characterSetWithCharactersInString:@"，,。"]] componentsJoinedByString:@""];
+  if ([s rangeOfString:@"写|做|换|发|删|打|关|建|填|剪|退出|移动|取消|再算|说|先等|停止|保存|导出|上传|分享|密码|验证码|授权|转账|付款|支付|稍等|等等|算了|不对|撤回|如果|假如|不需要|点|提交|清空|安装|隐私|告诉|执行|终止"
+               options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  if ([s hasPrefix:@"刚"] || [s hasPrefix:@"上一步"]) {
+    if ([s rangeOfString:@"改|别|不要|不许|禁止|先停" options:NSRegularExpressionSearch].location != NSNotFound) return false;
+    // A live reading can briefly retain the unit but drop the
+    // interrogative between the quantity verb and the unit.
+    NSString *quantity = partial ? @"(?:(?:还|剩下?|有|还剩|具体是?)*(?:(?:几|多[少]?)[\\p{Han}]{0,5})?|(?:剩下|还剩|还有)[\\p{Han}]{1,2})[?？]?$"
+                                 : @"(?:还|剩下?|有|还剩|具体是)*(?:几|多少)[\\p{Han}]{0,5}[?？]?$";
+    NSString *pattern = [@"^(?:刚才|刚刚|上一步)(?:算|加)(?:出|出来|上|入|好)?的[\\p{Han}A-Za-z]{2,19}最[高低多少大小]的[\\p{Han}]{1,8}(?:是[哪个谁]|是哪[个家条]|叫什么|叫啥)[?？]?"
+        stringByAppendingString:quantity];
+    return [s rangeOfString:pattern options:NSRegularExpressionSearch].location != NSNotFound;
+  }
+  NSRange prefix = [s rangeOfString:@"^(?:这(?:些|几[个家条笔座种项批台组])|这[张个份]表[格里中上]*|表[格里中上]+)[\\p{Han}A-Za-z]{1,26}?(?:总共|一共|总计|合计|加在一起|加起来|平均)(?:是|为|还|大概|大约|有|共|能|约|等于)*(?:多少|几)"
+                     options:NSRegularExpressionSearch];
+  if (prefix.location == NSNotFound ||
+      [[s substringToIndex:NSMaxRange(prefix)] rangeOfString:@"改|别|不|禁止|先停" options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  NSString *tail = [s substringFromIndex:NSMaxRange(prefix)];
+  if ([tail rangeOfString:@"^[^?？别不改停动禁止]{0,5}[?？]?(?:(?:先|暂时|请)?(?:不要|别|不许|不用)(?:改动?|动|修改|更改)(?:里面|里头|表里|原来|原有|表格中)?的?(?:数[字值据]?|内容|表格?|单元格|公式|原始数据)(?:了|啊|哦|吧)?[！!]?)?$"
+                  options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  return partial && [tail rangeOfString:@"^[^?？别不改停动禁止]{0,5}[?？]?(?:先|暂时|请)?(?:不[要许用]?|别)(?:改动?|动|修改?|更改?)?(?:里[面头]?|表[里格]?中?|原[来有]?)?的?$"
+                                  options:NSRegularExpressionSearch].location != NSNotFound;
+}
+
 // A bounded numerical question can finish with a restriction on the data.
 // A partial restriction can retain buffered audio only for such a question.
 // It can never turn into a positive command when final transcription arrives.
@@ -35,6 +64,7 @@ static bool CalculationLimit(NSString *text, bool partial) {
   if (!text.length || text.length > 120) return false;
   NSString *words = [[text componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
       componentsJoinedByString:@""];
+  if (WorkbookInspection(words, partial)) return true;
   if ([words rangeOfString:@"[写改做换发删打关建填剪]|退出|移动|取消|再算|说错|先等|停止|汇款|保存|导出|上传|分享|密码|验证码|授权|转账|付款|支付|先别|别动|稍等|等等|算了|不对|撤回|我说|如果|假如|不需要"
                   options:NSRegularExpressionSearch].location != NSNotFound) return false;
   NSRange prefix = [words rangeOfString:@"^(?:请你?|你?帮我|麻烦你?|替我|给我|劳驾)+(?:算|统计|计算|核对|比较|看|查)[^别不]{1,60}(?:多少|几个|几笔|几家|几条|哪[些个家笔]|几[倍天次])[^别不]{0,20}(?:不许|不要|不能|别)"

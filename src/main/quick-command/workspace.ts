@@ -1,7 +1,7 @@
 import { bodyDictation, type Dictation, controlWords, directedNote, sameReminder, styleInstruction, styleProperties } from './workspace-speech'
 import { agreedFieldText, alignSpokenTarget, corroborateField, pageAddress, pairedRoles, preservesOtherFields, readingRoles } from './workspace-fields'
 import { explicitMove, layoutQuestion } from './workspace-layout'
-import { calculationQuestion, rankingDimension, totalQuestion } from './workspace-questions'
+import { calculationQuestion, rankingDimension, recentMeasure, savedMeasureQuestion, totalQuestion } from './workspace-questions'
 import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
 import { chartAgreement, spokenChart, sheetUndoKind, sheetUndoKinds, spokenDestination } from './workspace-tables'
 import { randomUUID } from 'node:crypto'
@@ -370,8 +370,14 @@ export class WorkspaceRunner {
         const recent=scope.metricQuestion&&last?.chartId&&last.sheetId===position.sheetId&&epoch===this.undoEpoch?
           {chartId:last.chartId,revision:last.revision}:undefined
         const doc=await readDocument(scope,effective,lease,request.text,recent)
-        if(scope.conditionLocal&&last?.series&&last.sheetId===position.sheetId&&last.revision===doc.revision&&epoch===this.undoEpoch)
+        if((scope.conditionLocal||scope.metricQuestion)&&last?.series&&last.sheetId===position.sheetId&&last.revision===doc.revision&&epoch===this.undoEpoch)
           doc.recentSeries=last.series
+        if(scope.mode==='spreadsheet'&&(recentMeasure(request.text)||recentMeasure(request.local??''))){
+          const names=doc.view.sheets?.[0]?.table?.measures?.map((m:{name:string})=>m.name)??[]
+          const text=scope.metricQuestion&&request.readOnly&&request.local&&savedMeasureQuestion(request.text,request.local,doc.recentSeries,names)
+          if(!text)throw Error('无法确认刚才计算的字段，请说出工作表和完整表头')
+          request={...request,text}
+        }
         guard()
         if(scope.intent==='create'&&!doc.blank) {
           if(fresh)throw Error('新项目已有内容，没有覆盖')

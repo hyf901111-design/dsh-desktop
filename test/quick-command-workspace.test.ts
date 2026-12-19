@@ -1128,6 +1128,40 @@ it('projects ordered arithmetic from matching spoken fields, rejects opposite ed
   expect(ask).not.toHaveBeenCalled()
 })
 
+it('limits corrections of a spoken computed label to characters heard in the two readings',async()=>{
+  const sample={range:'A1:C3',cells:[['站名','进站','出站'],['东',81,2],['西',40,9]]}
+  const cloud='右边加一列叫在战人数用公式算每个站进站减去出站'
+  const local='右边加一列叫在站人树用公式算每个站进站减去出站'
+  const tab={sheetId,table:describeTable(sample,cloud),samples:[sample],lastUsedColumn:3,lastUsedRow:3}
+  const doc={view:{sheets:[tab]}} as unknown as Parameters<typeof planSeries>[0]
+  const correct=(name:string)=>planSeries(doc,'列',cloud,async()=>({name,expression:'M2+M1'}),local)
+  expect((await correct('在站人数')).operations[0]).toMatchObject({range:'D1:D3',
+    cells:[['在站人数'],[{formula:'=B2-C2'}],[{formula:'=B3-C3'}]]})
+  await expect(correct('在站金额')).rejects.toThrow(/表头/)
+  await expect(correct('在站人数合计')).rejects.toThrow(/表头/)
+})
+
+it('only accepts a protected total as an inspection and validates both readings against one saved measure',async()=>{
+  const {matchesTopic,totalQuestion,savedMeasureQuestion,tableSubjects}=await import('../src/main/quick-command/workspace-questions')
+  const question='这几座仓库的运费一共是多少元？先别改表里的数值。'
+  expect(totalQuestion(question)).toBe(true)
+  expect(workAdmission(question,'spreadsheet')).toBe(true)
+  expect(workAdmission(question,'presentation')).toBe(false)
+  expect(inquiryOnly({text:question})).toBe(true)
+  for(const other of [question+'撤回吧',question+'再发给群','这几座仓库的运费一共是多少元？先别改。',
+    '把这几座仓库的运费都写上，先别改表里的数值。'])expect(totalQuestion(other)).toBe(false)
+  expect(totalQuestion('这几座仓库里哪座的损耗最多啊？有多少箱？')).toBe(true)
+  const local='刚才算的静利润最低的仓库叫什么？剩下几元？'
+  const primary=local.replace('静','净')
+  const subjects=tableSubjects('加一列较净利润，用公式算每个仓库的收入减去成本')
+  expect(matchesTopic(local,subjects)).toBe(true)
+  expect(savedMeasureQuestion(primary,local,'净利润',['净利润','收入'])).toBe(primary)
+  expect(savedMeasureQuestion(primary,local,'净利润',['净利润','静利润'])).toBeUndefined()
+  expect(savedMeasureQuestion(primary,local.replace('低','高'),'净利润',['净利润'])).toBeUndefined()
+  expect(savedMeasureQuestion(primary,local,'利润率',['净利润'])).toBeUndefined()
+  expect(savedMeasureQuestion(primary,local,undefined,['净利润'])).toBeUndefined()
+})
+
 it('uses only a valid measure for a whole-table follow-up, never a number or arbitrary range from a model',async()=>{
   const {metricAnswer}=await import('../src/main/quick-command/workspace-metrics')
   const {tableSubjects,totalQuestion,rankingDimension}=await import('../src/main/quick-command/workspace-questions')

@@ -10,7 +10,7 @@ import { cleanSpeech, stopCommand } from './utterance'
 import { confirmedTranscript, focusedNavigation, endListening, sendRequestKey, VoiceIntent, withoutAddress } from './voice-intent'
 import { GameControls, type GameTarget } from './game'
 import { deniedWork, inquiryOnly, namedModes, sameBinding, workAdmission, workCandidate, type WorkRequest, type WorkTransition } from './workspace-intent'
-import { rankingDimension, tableSubjects } from './workspace-questions'
+import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
 import type { WorkspaceControl } from './workspace'
 
 export class ManualTakeover extends Error {}
@@ -96,10 +96,10 @@ export class CommandController {
   private followsTable(text:string,mode?:string){
     const topic=this.tableTopic
     if(!topic||mode!=='spreadsheet'||Date.now()>=topic.expires||!sameBinding(topic.binding,this.workspace?.current()))return false
-    const subject=rankingDimension(text)
-    return !!subject&&topic.subjects.some(word=>subject.includes(word))&&!deniedWork(text)&&inquiryOnly({text})
+    return matchesTopic(text,topic.subjects)&&!deniedWork(text)&&inquiryOnly({text})
   }
   private admitsWork(text:string,mode?:string){
+    if(recentMeasure(text))return this.followsTable(text,mode)
     return workAdmission(text,mode)||!!this.workspace?.acceptsChoice?.(text)||this.followsTable(text,mode)
   }
   private unconfirmedEdit(text:string,mode?:string){

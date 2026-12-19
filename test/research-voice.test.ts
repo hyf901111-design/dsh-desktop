@@ -1203,6 +1203,42 @@ it('allows content questions in an active workbook and stops late results after 
   expect(f.run).not.toHaveBeenCalled()
 })
 
+it('holds a cut-off negation in a table question and requires final read-only wording',async()=>{
+  const stem='这几个车间的产量合计有多少件？'
+  const binding={mode:'spreadsheet',ownerAccountId:'test',sessionId:'w',generation:'g'}
+  for(const tail of ['先别改数据','先别改了','先别改数据，算了']){
+    const run=vi.fn(async()=> 'done')
+    const f=commandCapture({workspace:{current:()=>binding,run}})
+    startPhrase(f,stem)
+    const first=f.turns[0]!
+    await vi.waitFor(()=>expect(first.frames).toHaveLength(1))
+    f.emit({type:'partial',text:stem+'先别'})
+    f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
+    expect(first.frames).toHaveLength(1)
+    expect(first.signal.aborted).toBe(false)
+    f.emit({type:'command-end',commandPcm:Buffer.alloc(600,3)})
+    f.emit({type:'state',state:'transcribing'})
+    for(const revision of ['先别改改里面','先别别改里面的','先先别改里面的数']){
+      f.emit({type:'partial',text:stem+revision})
+      expect(first.signal.aborted).toBe(false)
+    }
+    const text=stem+tail
+    f.emit({type:'partial',text})
+    f.emit({type:'utterance',text})
+    if(tail==='先别改数据'){
+      await vi.waitFor(()=>expect(first.finished).toBe(true))
+      expect(run).not.toHaveBeenCalled()
+      first.receive({type:'final',text})
+      await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+    }else{
+      await vi.waitFor(()=>expect(first.signal.aborted).toBe(true))
+      expect(run).not.toHaveBeenCalled()
+    }
+    expect(f.run).not.toHaveBeenCalled()
+    f.panel.dispose()
+  }
+})
+
 it('holds an unfinished preservation clause locally and never resumes a real withdrawal',async()=>{
   const binding={mode:'presentation',sessionId:'deck',ownerAccountId:'qa',generation:'live'}
   const stem='请把第二页标题的字号改回模板标准'
