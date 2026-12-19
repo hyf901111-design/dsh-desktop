@@ -1191,10 +1191,107 @@ it('applies a matching numeric predicate to category labels, excluding the bound
     const noisy=await matchingFormat(doc,words,alt,resolve)
     expect(noisy?.operations.map(v=>v.range)).toEqual(rows?['B1','E1']:['A2','A5'])
     expect(resolve).toHaveBeenCalledOnce()
+    resolve.mockClear()
+    const hint={metric:'返修',target:'工厂'}
+    expect(await matchingFormat(doc,words,alt,resolve,hint)).toEqual(noisy)
+    for(const conflict of [{...hint,metric:'产量'},{...hint,target:'产量'}])
+      await expect(matchingFormat(doc,words,alt,resolve,conflict)).rejects.toThrow(/字段/)
+    await expect(matchingFormat(doc,words,alt.replace('十','三'),resolve,hint)).rejects.toThrow(/条件/)
+    expect(resolve).not.toHaveBeenCalled()
+    for(const invalid of [{...hint,metric:'未知字段'},{...hint,range:'A1:Z99'}])
+      expect(await matchingFormat(doc,words,alt,resolve,invalid)).toEqual(noisy)
+    expect(resolve).toHaveBeenCalledTimes(2)
     for(const choice of [{metric:'产量',target:'工厂'},{metric:'返修',target:'工厂',range:'A1:Z99'},{metric:'返修',target:'返修'}]){
       await expect(matchingFormat(doc,words,alt,async()=>JSON.stringify(choice))).rejects.toThrow()
     }
     Object.assign(tab,{truncated:true})
     expect(await read(words)).toBeUndefined()
   }
+})
+
+it('reuses only independently verified predicate fields from the scope pass without disclosing rows',async()=>{
+  const f=fixture('spreadsheet')
+  const text='请把件数低于四十件的代号标蓝，这样方便交接。'
+  f.answers.push({intent:'edit',actions:['format'],conditionFields:{metric:'件数',target:'代号'}})
+  await f.runner.run({text,local:text.replace('件数','建树'),binding:f.runner.current()},f.abort.signal,vi.fn())
+  expect(f.model).toHaveBeenCalledOnce()
+  const prompt=f.model.mock.calls[0]![0]
+  expect(prompt).toContain('conditionFields')
+  expect(prompt).not.toContain('钟楼')
+  expect(f.onChange).toHaveBeenCalledOnce()
+})
+
+it('binds an explicitly dictated subphrase by role and location without rewriting the surrounding paragraph',async()=>{
+  const f=existingTemplate()
+  const say=(text:string,local=text)=>f.runner.run({binding:f.runner.current(),text,local},f.abort.signal,vi.fn())
+  const saved=f.after()
+  const field=saved.slides[2]!.elements[0]!
+  field.content=field.content!.replace('穿戴救生衣','穿戴救生衣并增加一条绳索')
+  f.presentation.save(key,2,saved,true)
+  const phrase='第三页右侧的正文，帮我把增加一条绳索，这句话改成带上两个浮标。'
+  await say(phrase,phrase.replaceAll('，',''))
+  expect(f.view(2).map(e=>e.text)).toEqual(['进入前','穿戴救生衣并带上两个浮标','先看风向','出发前','检查工具'])
+  await expect(say(phrase)).rejects.toThrow()
+  await say('把第三页左栏正文里的工具这个词改成帐篷')
+  expect(f.view(2).find(e=>e.role==='body'&&e.area==='left')?.text).toBe('检查帐篷')
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('grounds a spoken unit in the last verified chart and discards it after a manual revision',async()=>{
+  const f=fixture('spreadsheet')
+  await f.run('请插入环形图对比各代号的件数，图名叫库存。',{intent:'edit',actions:['addChart']})
+  f.model.mockClear()
+  const text='请帮我算一下这些批次一共运了多少件？'
+  const say=()=>f.runner.run({text,local:text,binding:f.runner.current()},f.abort.signal,vi.fn())
+  expect(await say()).toBe('按刚才的图表，件数合计 75')
+  expect(f.model).not.toHaveBeenCalled()
+  const current=f.spreadsheet.load(key)
+  f.spreadsheet.save(key,current.revision,applyOperations(current.workbook!,[{op:'write',sheetId,range:'B2',cells:[[9]]}]))
+  f.answers.push({skip:true})
+  await expect(say()).rejects.toThrow(/指标/)
+})
+
+it('does not assume a prior plot represents every record, an unambiguous unit, or a requested subset',async()=>{
+  const {metricAnswer}=await import('../src/main/quick-command/workspace-metrics')
+  const ask=async()=>'{"skip":true}'
+  const text='替我算下这几条线加在一起总共耗了多少吨？'
+  for(const rows of [true,false]){
+    const data=[['线路','耗材（吨）','设备数'],['东段',8,16],['西段',9,10],['北段',7,18]]
+    const read=async(phrase:string,range:string)=>{
+      const sample={range:rows?'A1:D3':'A1:C4',cells:rows?data[0]!.map((_,i)=>data.map(row=>row[i])):data}
+      const table=describeTable(sample,phrase,rows?'rows':'columns')!
+      const chart={chartId:'recent',range,sheetId,headers:true,seriesBy:table.seriesBy,category:0,series:[1]}
+      const view={sheets:[{sheetId,table,metrics:metricContext(table,sample,'')}],charts:[chart]}
+      return metricAnswer({view,recentChartId:'recent'} as any,phrase,ask)
+    }
+    const full=rows?'A1:D2':'A1:B4'
+    expect(await read(text,full)).toBe('按刚才的图表，耗材（吨）合计 24')
+    expect(await read(text,rows?'A1:C2':'A1:B3')).toBeUndefined()
+    expect(await read(text.replace('这几条线','这几条线中的东段'),full)).toBeUndefined()
+    data[0]![2]='剩余（吨）'
+    expect(await read(text,full)).toBeUndefined()
+  }
+})
+
+it('uses sound only to corroborate an existing exact match, and never to choose between two similar columns',async()=>{
+  const {matchingFormat}=await import('../src/main/quick-command/workspace-metrics')
+  const resolve=vi.fn(async()=>'{"skip":true}')
+  const a='请把票数高于十五张的片名标蓝，这样容易分辨。'
+  const b=a.replace('票数','标数')
+  const hint={metric:'标数',target:'片名'}
+  const read=(extra:string,first=a,second=b,recentSeries?:string,active=sheetId)=>{
+    const sample={range:'A1:C3',cells:[['片名','票数',extra],['船',19,3],['桥',12,17]]}
+    const table=describeTable(sample,a)!
+    const doc={view:{sheets:[{sheetId,table,metrics:metricContext(table,sample,'')}]},recentSeries,position:{sheetId:active}} as any
+    return matchingFormat(doc,first,second,resolve,hint)
+  }
+  expect((await read('票价'))?.operations.map(o=>o.range)).toEqual(['A2'])
+  expect(resolve).not.toHaveBeenCalled()
+  await expect(read('标数')).rejects.toThrow()
+  await expect(read('表述')).rejects.toThrow()
+  const near=a.replace('票数','飘树')
+  await expect(read('票价',near)).rejects.toThrow()
+  await expect(read('票价',near,b,'票数','other')).rejects.toThrow()
+  expect((await read('票价',near,b,'票数'))?.operations.map(o=>o.range)).toEqual(['A2'])
+  await expect(read('票价',a,b.replace('标数','倍数'))).rejects.toThrow()
 })

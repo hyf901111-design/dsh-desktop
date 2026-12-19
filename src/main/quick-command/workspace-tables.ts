@@ -34,7 +34,7 @@ export function spokenDestination(raw:string) {
 
 // Rows and columns are symmetric. Choose an orientation by matching the
 // requested measures to actual headers. No application-specific column names.
-export function describeTable(sample:Sample,instruction:string):Table|undefined{
+export function describeTable(sample:Sample,instruction:string,chartAxis?:Table['seriesBy']):Table|undefined{
   const {cells}=sample
   const origin=parseRange(sample.range)
   if(cells.length<2||!cells[0]||cells[0].length<2)return
@@ -56,6 +56,9 @@ export function describeTable(sample:Sample,instruction:string):Table|undefined{
   }
   const a=build(false),b=build(true)
   if(!a||!b)return a??b
+  // In a follow-up to a verified plot, record labels can also look like
+  // headers in a transposed view. Keep the orientation of the plot.
+  if(chartAxis==='columns'||chartAxis==='rows')return chartAxis==='columns'?a:b
   const score=(t:Table)=>t.measures.reduce((n,m)=>n+(instruction.includes(m.name)?m.name.length:0),0)
   if(score(a)!==score(b))return score(a)>score(b)?a:b
   // A row label can look exactly like a column label. Use the orientation

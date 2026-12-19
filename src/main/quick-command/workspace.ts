@@ -2,7 +2,7 @@ import { controlWords, directedNote, styleInstruction, styleProperties } from '.
 import { agreedFieldText, alignSpokenTarget, corroborateField, pairedRoles, preservesOtherFields, readingRoles } from './workspace-fields'
 import { explicitMove, layoutQuestion } from './workspace-layout'
 import { calculationQuestion, rankingDimension, totalQuestion } from './workspace-questions'
-import { confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
+import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
 import { sheetUndoKind, sheetUndoKinds, spokenDestination } from './workspace-tables'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
@@ -35,6 +35,7 @@ export type WorkScope = {
   metricQuestion?:boolean
   chartLocal?:string
   conditionLocal?:string
+  conditionFields?:unknown
   directCondition?:boolean
   editorLookup?:boolean
   editorMove?:boolean
@@ -44,7 +45,7 @@ export type WorkScope = {
   appendLocal?:string
 }
 type LastEdit = {binding: WorkBinding; revision: string|number; actionId?:string; summary:string; sheetId?:string
-  actions:string[]; fields:string[]; pageCount?:number; undoKinds?:string[]}
+  actions:string[]; fields:string[]; chartId?:string; series?:string; pageCount?:number; undoKinds?:string[]}
 const editorSelection=/选区|选中的?|框选|圈选|选定|\bselect(?:ion|ed)\b/iu
 const previousEdit=/刚才|刚刚|刚做|上一步|上一条|\b(?:just (?:added|created)|previous edit)\b/iu
 
@@ -209,7 +210,9 @@ export class WorkspaceRunner {
         if(scope&&!scope.selected)return {...scope,append,appendLocal:request.local}
       }
     }
-    const help=mode==='spreadsheet'?'写单元格和公式用 write，改样式或数字格式用 format，插入新图表用 addChart。注意复合意图，写入与格式化可同时请求，逐项列齐。':
+    const condition=mode==='spreadsheet'&&!readOnly&&request.local&&conditionChoices(request.text,request.local)
+    const fields=condition?'若只要求按数值条件给记录名称设置格式，从两份听写的候选中分别选一个完整字段原名，另返回 conditionFields={"metric":"数值字段","target":"分类字段"}。两份听写可能丢字或同音。无法确定则省略。候选为'+JSON.stringify(condition):''
+    const help=mode==='spreadsheet'?'写单元格和公式用 write，改样式或数字格式用 format，插入新图表用 addChart。注意复合意图，写入与格式化可同时请求，逐项列齐。'+fields:
       mode==='presentation'?'文件名才用 rename。页内的文字、标题、副标题、栏目、正文、标题样式都用 text。挪动图注或图题等已有元素的位置只用 move。新增整页包含标题和正文只用 addSlide，演讲备注才用 notes。明确说选中时 selected=true。封面、封底和当前页均由客户端定位，不猜页码。':''
     const answer=await this.port.model(scopeRules+'\n'+(readOnly?'只分析当前文档，允许用户用“这里”、“这几家”等称呼文档中的内容。':help)+'\n'+JSON.stringify({
       mode:mode??'none',readOnly,available:!readOnly&&workMode(mode)?[...workActions[mode]]:[],text:request.text,local:request.local
@@ -217,8 +220,8 @@ export class WorkspaceRunner {
     signal.throwIfAborted()
     const scope=parseScope(answer,request)
     if(scope?.mode==='spreadsheet'&&scope.intent==='edit'&&scope.actions.join()==='format'&&request.local&&
-       !scope.selected&&!scope.ranges.length&&formatCondition(request.text,true)&&formatCondition(request.local,true))
-      return {...scope,conditionLocal:request.local}
+       !scope.selected&&!scope.ranges.length&&condition)
+      return {...scope,conditionLocal:request.local,conditionFields:modelObject(answer).conditionFields}
     if(scope?.mode==='spreadsheet'&&scope.intent==='edit'&&scope.actions.join()==='addChart'&&request.local)
       return {...scope,chartLocal:request.local}
     if(scope?.mode==='presentation'&&scope.intent==='edit'&&scope.actions.join()==='text'&&request.text!==initialText)
@@ -329,7 +332,11 @@ export class WorkspaceRunner {
             throw Error('未能确定上次修改的区域，请明确指出范围')
           effective={...position,range:last.summary}
         }
-        const doc=await readDocument(scope,effective,lease,request.text)
+        const recent=scope.metricQuestion&&last?.chartId&&last.sheetId===position.sheetId&&epoch===this.undoEpoch?
+          {chartId:last.chartId,revision:last.revision}:undefined
+        const doc=await readDocument(scope,effective,lease,request.text,recent)
+        if(scope.conditionLocal&&last?.series&&last.sheetId===position.sheetId&&last.revision===doc.revision&&epoch===this.undoEpoch)
+          doc.recentSeries=last.series
         guard()
         if(scope.intent==='create'&&!doc.blank) {
           if(fresh)throw Error('新项目已有内容，没有覆盖')
@@ -395,6 +402,12 @@ export class WorkspaceRunner {
           try {
             const message=await verifyChanges(doc,plan,receipt.revision,lease)
             guard()
+            const single=plan.args.operations.length===1?plan.args.operations[0]:undefined
+            if(single&&this.last&&this.last.revision===receipt.revision&&epoch===this.undoEpoch){
+              if(single.op==='addChart')this.last.chartId=single.chartId
+              if(scope.append&&single.op==='write'&&typeof single.cells?.[0]?.[0]==='string')
+                this.last.series=single.cells[0][0]
+            }
             if(fresh && request.opening?.mode===scope.mode)request.opening.saved=target
             return message
           } catch {

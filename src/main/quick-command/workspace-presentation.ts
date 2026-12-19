@@ -384,7 +384,13 @@ export async function singleFieldPlan(doc:WorkDocument,scope:WorkScope,text:stri
     return {operations:[{op:'notes',slideId,text:prior+(prior?'\n':'')+scope.editorNote}]}
   }
   if(scope.intent!=='edit'||scope.actions.length!==1||scope.actions[0]!=='text'||doc.pages.size!==1||
-     filename.test(text)||additional.test(text))return
+     filename.test(text))return
+  if(additional.test(text)){
+    // A verb quoted from the old field is data. The literal edit still
+    // has to find it exactly once, and may never absorb a second action.
+    const edits=!scope.selected&&fieldEdits(text)
+    if(!edits||edits.length!==1||!edits[0]?.from||additional.test(text.replace(edits[0].from,'')))return
+  }
   if(!scope.selected){
     const batch=literalBatch(doc,text)
     if(batch)return batch

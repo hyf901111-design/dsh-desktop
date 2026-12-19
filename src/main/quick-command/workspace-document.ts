@@ -14,6 +14,8 @@ type Page = {id:string;elements:Data[];notes?:string;design?:Data}
 type Tab = {sheetId:string;name:string;lastUsedRow:number;lastUsedColumn:number}
 export type WorkDocument = {
   revision:string|number; read:string; apply:string; undo:string; blank:boolean; missing:boolean
+  recentChartId?:string
+  recentSeries?:string
   mode:WorkScope['mode']; view:Data; pages:Map<string,Page>; position:EditorPosition; areas:Area[]
 }
 const validObject=(o:unknown):o is Data=>!!o&&typeof o==='object'&&!Array.isArray(o)
@@ -27,7 +29,7 @@ const deny=()=>{throw Error('操作超出已读取的文档范围，请缩小范
 
 // Give the model stable short references, not permission to choose arbitrary
 // document/element identifiers. A read can only expand inside this lease.
-export async function readDocument(scope:WorkScope,position:EditorPosition,lease:WorkLease,instruction=''):Promise<WorkDocument>{
+export async function readDocument(scope:WorkScope,position:EditorPosition,lease:WorkLease,instruction='',recent?:{chartId:string;revision:string|number}):Promise<WorkDocument>{
   const {mode}=scope
   const ns=mode==='notes'?'notes.blocks':mode
   const read=ns+(mode==='notes'?'.read':'.inspect')
@@ -74,6 +76,9 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
     // matches in the actual instruction can widen the active tab's scope.
     const named=tabs.filter(t=>t.name&&instruction.includes('“'+t.name+'”'))
     const visible=scope.selected||!named.length?[active]:named
+    const chart=recent&&recent.revision===revision&&visible.length===1&&visible[0]===active&&
+      result.workbook?.charts?.find((c:Data)=>c.chartId===recent.chartId&&c.sheetId===position.sheetId&&c.headers&&c.category===0)
+    if(chart)doc.recentChartId=chart.chartId
     if(visible.length>4)deny()
     for(const tab of visible){
       if(!tab)continue
@@ -94,7 +99,7 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
         samples.push({range,cells:data.cells.map((row:Data[])=>row.map(({value,formula,format})=>
           formula||Object.keys(format??{}).length?{value,formula,format}:value))})
       }
-      const table=!scope.selected&&samples[0]?describeTable(samples[0],instruction):undefined
+      const table=!scope.selected&&samples[0]?describeTable(samples[0],instruction,chart?.seriesBy):undefined
       const truncated=!scope.selected&&(width<cols||height<rows)
       const metrics=table&&!truncated?metricContext(table,samples[0]!,instruction):undefined
       sheets.push({...tab,samples,table,metrics,truncated})
@@ -266,7 +271,7 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
     !author?'只处理 instruction。lastTargets 只用来理解指代，勿重复之前的操作。truncated 表示数据不全，不能推断未读内容或按局部样本计算整体。':'',
     JSON.stringify(author?{instruction}:{instruction,lastTargets:doc.mode!=='spreadsheet'||/刚才|刚刚|刚做|上一步|上一条|前面|那[个张行列页块]|刚加|上次|之前|刚写|刚改|刚生成|previous|last edit/iu.test(instruction)?previous:undefined,mode:doc.mode,selectedOnly:scope.selected,document:doc.view})
   ].join('\n')
-  const local=scope.conditionLocal?await matchingFormat(doc,instruction,scope.conditionLocal,scope.directCondition?undefined:ask):
+  const local=scope.conditionLocal?await matchingFormat(doc,instruction,scope.conditionLocal,scope.directCondition?undefined:ask,scope.conditionFields):
     scope.append?await planSeries(doc,scope.append,instruction,async p=>modelObject(await ask(p)),scope.appendLocal):
     doc.mode==='presentation'?await singleFieldPlan(doc,scope,instruction,ask):
     doc.mode==='spreadsheet'?tableChart(doc,scope,instruction):undefined

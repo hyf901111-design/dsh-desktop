@@ -188,7 +188,7 @@ export function fieldEdits(raw:string):FieldEdit[]|undefined{
   // ASR may omit every comma, including the one between complete
   // left/right addresses. Never split on a position noun in the value alone.
   const clauses=words.replace(/((?:改成|换成|写成|替换为|修改为|改为)[^，,；;]{1,50}?)(?=[左右](?:栏|侧|边|手边|半边|列)的?[\p{Script=Han}]{2,6}(?:改成|换成|写成|替换为|修改为|改为))/gu,'$1，')
-  const parts=clauses.split(/[，,；;]\s*(?=(?:再|并|把|将)*(?:[左右](?:栏|边|手边|列|侧|半边)的?)?[\p{Script=Han}]{2,7}(?:改成|换成|写成|替换为|修改为|改为))/u)
+  const parts=clauses.split(/[，,；;]\s*(?![这那](?:一句|句|个词|几个字|段|行))(?=(?:再|并|把|将)*(?:[左右](?:栏|边|手边|列|侧|半边)的?)?[\p{Script=Han}]{2,7}(?:改成|换成|写成|替换为|修改为|改为))/u)
   if(!parts.length||parts.length>6)return
   const result:FieldEdit[]=[]
   for(let i=0;i<parts.length;i++){
@@ -197,7 +197,10 @@ export function fieldEdits(raw:string):FieldEdit[]|undefined{
     if(!target||!payload||more.length)return
     const areaName=column.exec(target)?.[1]
     const targetWords=target.replace(column,'').replace(/(?:麻烦你?|请你?|帮我|替我|给我)$/u,'').replace(/^(?:页内|页|大|主)(?=标题)/u,'')
-    const [label,fragment,...surplus]=targetWords.split(/(?:里面?|当中|中)的?/u)
+    // In a spoken quotation, the old copy can itself contain "中", a
+    // quantity or an action verb. Bind it as a literal precondition.
+    const quote=/^([^，,]{2,12}?)(?:(?:里面?|当中|中)的?|[，, ]*(?:帮我|请你?|替我|麻烦你?|给我)?(?:把|将))([^，,；;]{1,35}?)[，, ]*(?:这|那)(?:一句话?|句话?|个词|几个字|段话?|行字)$/u.exec(targetWords)
+    const [label,fragment,...surplus]=quote?quote.slice(1):targetWords.split(/(?:里面?|当中|中)的?/u)
     const role=roles.find(([,r])=>label?.match(r)?.[0]===label)?.[0]
     if(!role||surplus.length||fragment!==undefined&&(!fragment.trim()||fragment.length>35))return
     const value=payload.trim().replace(/^[，,：:]\s*/u,'')
