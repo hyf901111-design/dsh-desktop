@@ -324,3 +324,19 @@ it('requires a complete preservation clause protecting a different document fiel
   for(const tail of ['别','别把正文改了','别把小标','别把小标题改了，算了','别把标题改了，打开文件','别把文件发出去'])
     expect(intent.canStream(command+tail,true,()=>true),tail).toBe(false)
 })
+
+it('keeps instructions attributed to another speaker outside client review', () => {
+  for (const text of [
+    '嗯，刚才小陈说右侧屏现在打开了什么呀',
+    '之前，林经理跟我说去知识库只看表格',
+    '小宋。问。插件里的几个工具各有什么用',
+    '那位同事建议先把任务筛到已完成',
+  ]) {
+    const review=vi.fn(() => true)
+    const intent=new VoiceIntent()
+    for(let i=0; i<12; i++)intent.level(.6)
+    expect(intent.canStream(text,true,review),text).toBe(false)
+    expect(intent.accept(text,Date.now(),vi.fn(),true,undefined,true,review),text).toBeUndefined()
+    expect(review).not.toHaveBeenCalled()
+  }
+})

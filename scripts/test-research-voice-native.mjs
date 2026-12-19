@@ -559,6 +559,12 @@ test('keeps audio for polite requests but vetoes a revised question or negation'
   native.cancel(id)
 })
 
+test('a named speaker in either transcript keeps a quoted client request inert',()=>{
+  for(const lead of ['嗯，刚才小陈说','前面林经理跟我说','那个同事建议','方才老宋又问']){
+    assert.equal(native.__testConflict(lead+'切到右边文件','切到右边文件'),true, lead)
+  }
+})
+
 test('keeps a scoped tab restriction only for a corroborated literal prefix',()=>{
   const head='换右侧的知识库叶签，别打开整个知'
   const full='换右侧的知识库页签，别打开整个知识库应用。'

@@ -104,6 +104,10 @@ static bool CommandCaution(NSString *words) {
   intent = [intent stringByReplacingOccurrencesOfString:@"[，,。！？!?、；;]" withString:@""
       options:NSRegularExpressionSearch range:NSMakeRange(0, intent.length)];
   if (PendingObjection(words)) return true;
+  // Keep reported speech inert if only the alternate recognizer retained
+  // the speaker attribution. Dictation payloads have already been split off.
+  if ([intent rangeOfString:@"(?:^(?:哎|啊|嗯|诶|那个|对了){0,3}|刚刚?|刚才|之前|方才|上次|昨天|上午|前面)(?:那个|这位|那位)?(?:(?:小|老)[\\u3400-\\u9fff]{1,2}|[\\u3400-\\u9fff]{0,3}(?:老师|经理|主管|同事|组长|总监|同学|主任|同伴|同桌|总)|有人|别人|对方)(?:刚才|刚刚?|还|又|特意|也|之前|曾经)?(?:跟[我你他她]|对[我你他她])?(?:说|问|要求|建议|提到|提议|让[我你]|叫[我你])"
+                    options:NSRegularExpressionSearch].location != NSNotFound) return true;
   // A trailing destructive operation cannot become a page inspection.
   if ([intent rangeOfString:@"删(?:除|掉)?了?(?:这个|那个|全部|所有|选中的|这些|那些)?(?:文件|文档|插件|任务|应用|账户|账号)"
                     options:NSRegularExpressionSearch].location != NSNotFound) return true;

@@ -17,6 +17,9 @@ export function withdrawnRequest(text: string) {
   // The tail of a correction governs the whole instruction, including
   // reported speech. ASR can insert punctuation inside even a short veto.
   const compact = request.replace(/[，,。！？!?、；;]/gu,'')
+  // An imperative attributed to another speaker may survive as a clean
+  // command in one transcript. Check attribution before routing or review.
+  if (/(?:^(?:哎|啊|嗯|诶|那个|对了){0,3}|刚刚?|刚才|之前|方才|上次|昨天|上午|前面)(?:那个|这位|那位)?(?:(?:小|老)[\u3400-\u9fff]{1,2}|[\u3400-\u9fff]{0,3}(?:老师|经理|主管|同事|组长|总监|同学|主任|同伴|同桌|总)|有人|别人|对方)(?:刚才|刚刚?|还|又|特意|也|之前|曾经)?(?:跟[我你他她]|对[我你他她])?(?:说|问|要求|建议|提到|提议|让[我你]|叫[我你])/u.test(compact)) return true
   if (/不(?:再|要再|用再|要|用)?(?:给我|帮我)?(?:操作|执行|动手|弄了|做了|干了|改了|换了|开了|去做)|(?:不必|不用|无需)(?:真的?|再)?(?:去|做|执行|处理)|(?:刚[刚才]|之前|方才|上次)(?:我们?|他说|她说|你)?说(?:过|的|要|让|把|帮|请|清|切|打|关|改|换|搜|收|删|设)|本来(?:想|是要|打算)|反悔|(?:当|就当)(?:我)?没说|没(?:有)?(?:叫|要求|同意|批准)(?:你|真|要|去|执行|操作)?|(?:先|现在|还是|这次|就)?取消(?:了|吧|哈|呗|命令|这次|刚刚|我的请求)|作废|收回(?:我|刚[刚才]|上[一条])/u.test(compact)) return true
   if (/等等|等一等|稍等|打住|撤回(?:刚才|刚刚|上|这|前|$|[，,。!！])|改主意|不对|算了|停在这|先停|别动|不要了|没(?:有)?让你|先别|别再|别(?:执行|继续|操作|点击|发送|提交|动手)|(?:停下|取消)(?:操作|执行|刚才|这条)/u.test(request)) return true
   if (literal.test(text)) return false
