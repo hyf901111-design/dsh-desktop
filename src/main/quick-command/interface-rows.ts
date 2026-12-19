@@ -1,17 +1,21 @@
-import type { InterfaceList } from '../../shared/command-interface'
+import { groupLabels, taskGroups } from './interface-facets'
+import type { InterfaceList, InterfaceSnapshot } from '../../shared/command-interface'
 import { spokenOrdinal } from '../../shared/command-navigation'
 
 const ordinal=/(倒数第?|最后|第|头|前)([1-9]\d?|[一二两三四五六七八九十]{1,3})(?:个|项|条|份|名|张|篇)/gu
+function ordinalText(text:string) {
+  return text.replace(/(?:最前[面边]?|开头)(?:的)?(?:那|这)?(?=[一二两三四五六七八九十1-9])/gu,'前')
+    .replace(/(?:最末|最后[面边]?)(?:的)?(?:那|这)?(?=[个项条份张篇])/gu,'最后一')
+}
 export function asksPosition(text:string){
-  return !!text.match(ordinal)&&/(?:查|看|哪|名字|名称|标题|叫|啥|什么|说说|告诉|报|念|读|列出|分别|是[谁啥哪]|有没有)/u.test(text)
+  return !!ordinalText(text).match(ordinal)&&/(?:查|看|哪|名字|名称|标题|叫|啥|什么|说说|告诉|报|念|读|列出|分别|是[谁啥哪]|有没有|还是|状态|类型|属于|开没开|吗|是不是|是不|[?？])/u.test(text)
 }
 
 // Ordinals in a question are reads, never a request to open or activate.
 // Do not infer the last result from a truncated page.
-export function positionedNames(text:string,group:InterfaceList){
-  if(!asksPosition(text))return
+function positionsFor(text:string,group:InterfaceList){
   const positions=new Set<number>()
-  for(const match of text.matchAll(ordinal)){
+  for(const match of ordinalText(text).matchAll(ordinal)){
     const count=spokenOrdinal(match[2]!)
     if(!count||count>group.count)throw Error('当前结果只有 '+group.count+' 项，请确认序号')
     if(match[1]==='前'||match[1]==='头'||match[1]==='最后'){
@@ -22,9 +26,79 @@ export function positionedNames(text:string,group:InterfaceList){
   }
   if(positions.size>6)throw Error('一次最多读取六项，请缩小范围')
   if(!positions.size)return
-  return [...positions].map(index=>{
+  return [...positions]
+}
+
+export function positionedNames(text:string,group:InterfaceList){
+  if(!asksPosition(text))return
+  return positionsFor(text,group)?.map(index=>{
     const name=group.names[index]
     if(!name)throw Error('请求的序号不在当前可读范围内，请先缩小筛选范围')
     return '第 '+(index+1)+' 项为'+name
   }).join('，')
+}
+
+// Bind predicates before the ordinal to the list, and predicates in
+// a question about that row to its attributes. "全局任务的第二个是否暂停"
+// asks for the second global task, not the second paused global task.
+const attribute = /启用|起用|开启|打开|开着|关着|运行|暂停|完成|全局|组件|状态|类型|种类|开关|开没开|停着/u
+const detail = /属于|分别|各自|还是|有没|是否|是不是|开没开|开着没|启用没|现在是|哪[类种个]|什么|啥|[吗么呢?？]|状态|类型/u
+const inquiry = /查|看|确认|告诉|核对|念|报|说说|问|什么|啥|分别|哪|是|没|[吗么呢?？]/u
+const instruction = /(?:请|把|给|帮我|先|再|去|马上|直接|现在)(?:给我|帮我|把|去|就)?(?:开[启关]|暂停|启用|停用|关闭|运行|执行|清除|重置|搜|切换)|改成|设为|改为|关掉|换到|只看|只留|仅显示|筛出/u
+
+function prefixGroup(prefix: string, surface: string) {
+  if (surface === 'scheduled') {
+    const keys = taskGroups(prefix)
+    if (keys.length > 1) throw Error('请说清楚是哪个范围里的序号')
+    return keys[0]
+  }
+  const off = /(?:未|没(?:有)?|不)启用|关着|停用|禁用/u
+  if (off.test(prefix)) return 'off'
+  if (/启用|开启|开着/u.test(prefix)) return 'on'
+}
+
+const canon = (text: string) => text.normalize('NFKC').replace(/\s+/gu, '').toLowerCase()
+
+export function rowQuestion(text: string) {
+  return attribute.test(text) && detail.test(text) && inquiry.test(text) && !instruction.test(text)
+}
+
+export function readRowAttributes(view: InterfaceSnapshot, raw: string) {
+  const groups = view.groups
+  if (!groups?.results?.attributes || !rowQuestion(raw)) return
+  const text = ordinalText(canon(raw))
+  const position = text.search(ordinal)
+  let scope = 'results'
+  let indexes: number[] | undefined
+  if (position >= 0) {
+    const prefix = text.slice(0, position)
+    const after = text.slice(position)
+    if (!attribute.test(after) && !/(?:状态|类型|开关|种类)/u.test(prefix)) return
+    // "第一个已完成的任务叫什么" is a filtered name, no attribute projection.
+    if (/^(?:第|倒数第?)[一二三四五六七八九十两0-9]{1,3}[个条项](?:已|未|没|全局|组件|开着|暂停|完成)/u.test(after)
+        && !/(?:状态|类型|是否|是不是|属于|还是)/u.test(after)) return
+    scope = prefixGroup(prefix, view.surface) ?? scope
+    const group = groups[scope]
+    if (!group) throw Error('无法确认这个范围里的条目')
+    indexes = positionsFor(text, group)
+  } else {
+    // Match a name only against the labels already read in this snapshot.
+    // Identical titles must not be resolved by taking the first occurrence.
+    const matches = groups.results.names.flatMap((name, i) => {
+      const value = canon(name)
+      return value.length >= 2 && text.includes(value) ? [i] : []
+    })
+    if (!matches.length) return
+    if (matches.length > 1) throw Error('匹配到多个条目，请指定列表中的序号')
+    indexes = matches
+  }
+  if (!indexes) return
+  const group = groups[scope]!
+  const heading = scope === 'results' ? '' : scope.split('.').map(k => groupLabels[k]).join('') + '中，'
+  return heading + indexes.map(i => {
+    const name = group.names[i]
+    const values = group.attributes?.[i]
+    if (!name || !values?.length) throw Error('当前没有显示这一项的完整信息，请先缩小范围')
+    return '第 ' + (i + 1) + ' 项' + name + '，' + values.map(k => groupLabels[k]).join('、')
+  }).join('。')
 }

@@ -1,9 +1,9 @@
 import { asksCapabilities, describeCapabilities } from './interface-catalog'
-import { positionedNames } from './interface-rows'
+import { positionedNames, readRowAttributes } from './interface-rows'
 import { BoardControls } from './interface-board'
 import { taskGroups, groupLabels } from './interface-facets'
 import { interfaceFacts, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
-import { corroborateQuery, interfaceLabels, protectedInterfaceRead } from './interface-speech'
+import { corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
 import { interfacePlan, interfaceVeto, type InterfaceNavigation, type InterfaceStep } from './interface-intent'
 
 import { nativeCandidate, runNativeView, type InterfaceCommand, type ViewPort } from './interface-native'
@@ -38,7 +38,7 @@ function fieldScope(view:InterfaceSnapshot,steps:InterfaceStep[]){
 
 // Apply a read lens locally. Counting paused tasks must not select the
 // paused tab, and asking for their names must not include other rows.
-function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[]){
+function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[],afterChange=false){
   if(!view.groups||!requested.some(f=>f==='names'||f==='count'||f==='breakdown'))return
   const groups=view.groups
   const keys:string[]=[]
@@ -51,16 +51,17 @@ function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[]
   }
   if(!keys.length){
     const named=groups.results&&requested.includes('names')&&positionedNames(text,groups.results)
-    if(named)return [requested.includes('count')&&view.facts.count,named].filter(Boolean).join('。')
+    if(named)return [!afterChange&&requested.includes('count')&&view.facts.count,named].filter(Boolean).join('。')
     return
   }
   if(keys.some(key=>!groups[key]))return
   const context=/(?:当前|这|那)(?:个|一)?(?:分类|栏目|标签页|结果)|(?:搜|筛)出来的(?:结果|项目)/u.test(text)
-  const prefix=(context&&view.facts.filters?view.facts.filters+'。':'')+
+  const prefix=afterChange?'':(context&&view.facts.filters?view.facts.filters+'。':'')+
     (/总数|一共|总共|合计|总量/u.test(text)&&view.facts.count?view.facts.count+'。':'')
   return prefix+keys.map(key=>{
     const {count,names}=groups[key]!
-    const heading=key.split('.').map(k=>groupLabels[k]).join('')+' '+count+' 项'
+    const unit=view.surface==='scheduled'?' 条':' 项'
+    const heading=key.split('.').map(k=>groupLabels[k]).join('')+' '+count+unit
     const named=requested.includes('names')&&positionedNames(text,groups[key]!)
     if(named)return heading+'，'+named
     const suffix=names.length<count?'，前 '+names.length+' 项为':'，分别为'
@@ -126,6 +127,11 @@ export class ClientInterface {
       check()
       return response
     }
+    const query=protectedInterfaceRead(text)??text
+    const head=viewDirective(query)
+    const followUp=head===query?'':query.slice(head.length)
+    const attrs=followUp?undefined:readRowAttributes(view,query)
+    if(attrs)return attrs
     const option=local&&!request.readOnly&&!protectedInterfaceRead(text)&&!protectedInterfaceRead(local)?
       spokenOption(text,local,view):undefined
     const {steps,facts,needsOption}=interfacePlan(option?.explicit??text,view)
@@ -199,6 +205,16 @@ export class ClientInterface {
     }catch(error){
       if(!completed.length||signal.aborted)throw error
       throw Error('只完成部分操作，已停止。'+reply(view,completed))
+    }
+    if(followUp && view.groups && steps.some(step=>'field' in step||typeof step.go==='string')){
+      const observed=interfaceLabels(followUp)
+      const receipt=reply(view,[...completed,...facts.filter(f=>f!=='names'&&f!=='breakdown')])
+      try{
+        const reads=readRowAttributes(view,followUp)??readSubset(view,observed,facts,true)
+        if(reads)return receipt+'。'+reads
+      }catch(error){
+        throw Error(receipt+'。未确认追问的结果。'+(error instanceof Error?error.message:'请重新指定'))
+      }
     }
     return reply(view,[...completed,...facts])
   }

@@ -21,7 +21,13 @@ export const interfaceFacts = {
   search:'搜索框是否有关键词', theme:'客户端主题'
 } as const
 export type InterfaceFact = keyof typeof interfaceFacts
-export type InterfaceList = { count:number; names:string[] }
+export type InterfaceAttribute = Exclude<keyof typeof interfaceFields.status | keyof typeof interfaceFields.type, 'all'> | 'on' | 'off'
+export type InterfaceList = {
+  count:number
+  names:string[]
+  // Aligned with names including any untitled rows, not inferred by title.
+  attributes?: InterfaceAttribute[][]
+}
 export type InterfaceSnapshot = {
   token:string
   surface:string

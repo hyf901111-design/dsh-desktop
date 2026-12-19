@@ -1,4 +1,4 @@
-import { interfaceFields, safeInterfaceQuery, type InterfaceChange, type InterfaceField, type InterfaceRequest,
+import { interfaceFields, safeInterfaceQuery, type InterfaceAttribute, type InterfaceChange, type InterfaceField, type InterfaceRequest,
   type InterfaceSnapshot } from '../shared/command-interface'
 import { rememberCommandResults } from './command-navigation'
 import { pointAtCommand } from './command-pointer'
@@ -42,7 +42,26 @@ function group(state:State,key:string,rows:Element[],selector:string){
   const groups=state.groups??={}
   // An untitled row still occupies its position. Never shift the next
   // title into an empty slot in an ordinal answer.
-  groups[key]={count:rows.length,names:rows.slice(0,6).map(row=>label(row.querySelector(selector)))}
+  const preview = rows.slice(0, 6)
+  const names = preview.map(row => label(row.querySelector(selector)))
+  if (state.surface !== 'scheduled' && state.surface !== 'integrations') {
+    groups[key] = { count: rows.length, names }
+    return
+  }
+  const attributes = preview.map((row): InterfaceAttribute[] => {
+    if (state.surface === 'scheduled') {
+      const status = row.getAttribute('data-state')
+      const type = row.getAttribute('data-task-type')
+      if ((status === 'enabled' || status === 'completed' || status === 'paused') &&
+          (type === 'global' || type === 'component')) return [type, status]
+    } else {
+      const badges = row.querySelectorAll('.ig-row-meta [data-enabled]')
+      const enabled = badges.length === 1 && badges[0]!.getAttribute('data-enabled')
+      if (enabled === 'true' || enabled === 'false') return [enabled === 'true' ? 'on' : 'off']
+    }
+    return []
+  })
+  groups[key] = { count: rows.length, names, attributes }
 }
 function observe(doc:Document,host:InterfaceHost):State{
   const route=host.current()?.route

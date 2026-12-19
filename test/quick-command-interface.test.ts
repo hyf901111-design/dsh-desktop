@@ -45,7 +45,7 @@ async function fixture(surface='scheduled'){
 it('reads task facets, changes only filters and validates state while the draft retains focus',async()=>{
   const {page,run,get,state}=await fixture()
   try{
-    expect(await run('哪些任务是已完成的？')).toBe('已完成 1 项，分别为展厅清点')
+    expect(await run('哪些任务是已完成的？')).toBe('已完成 1 条，分别为展厅清点')
     expect((await state()).filter).toBe('all')
     expect(await run('列表只显示已开启的全局任务')).toMatch(/已开启、全局任务.*2 条任务/)
     expect(await run('在任务列表里搜索排班')).toContain('1 条任务')
@@ -149,7 +149,7 @@ it('prioritizes UI facts in an editor, and retains the actual document and navig
 it('narrows only the named filters, corroborates a spoken keyword locally and reads the actual narrowed rows',async()=>{
   const {page,run,get,state}=await fixture()
   try{
-    expect(await run('哪些组件任务暂停了？请别改当前的页面')).toMatch(/已暂停组件任务 2 项.*东区晨报、夜间潮汐/)
+    expect(await run('哪些组件任务暂停了？请别改当前的页面')).toMatch(/已暂停组件任务 2 条.*东区晨报、夜间潮汐/)
     expect((await state()).filter).toBe('all')
     expect(await run('帮我只留组建任务里暂停的，剩几条？','只看暂停的组件任务')).toContain('2 条任务')
     expect(await run('在这组里搜索呈报','搜索晨报')).toContain('1 条任务')
@@ -238,7 +238,7 @@ it('keeps post-action reports separate from edits and scopes a clear to the name
   const {page,run,get,state}=await fixture()
   try{
     const byStatus=await run('在运行的全局任务和暂停的全局任务各叫什么名字？请别切换页面')
-    expect(byStatus).toMatch(/已开启全局任务 2 项.*已暂停全局任务 1 项/)
+    expect(byStatus).toMatch(/已开启全局任务 2 条.*已暂停全局任务 1 条/)
     expect(await run('只留暂停的组件任务，顺便读出它们的名字')).toMatch(/东区晨报、夜间潮汐/)
     expect(await run('搜一下东区，把关键词填上这两个字就行')).toContain('1 条任务')
     expect(await run('读给我听结果的名称，别动什么')).toContain('东区晨报')
@@ -335,9 +335,9 @@ it('keeps independent status and type pairs, guarded clears and follow-up facts 
   const {page,run,get,state}=await fixture()
   try{
     const both=await run('哪些已经做完了，哪些还在运行呀？把任务数和名字读出来，先别动页面')
-    expect(both).toMatch(/已开启 2 项.*已完成 1 项.*展厅清点/)
+    expect(both).toMatch(/已开启 2 条.*已完成 1 条.*展厅清点/)
     const pairs=await run('已暂停的组件任务和已经完成的全局任务各自叫什么名字？')
-    expect(pairs).toMatch(/已暂停组件任务 2 项.*已完成全局任务 1 项/)
+    expect(pairs).toMatch(/已暂停组件任务 2 条.*已完成全局任务 1 条/)
     expect(pairs).not.toMatch(/已暂停全局|已完成组件|供应商/)
     expect(await run('只看暂停的全局任务')).toMatch(/已暂停、全局任务.*1 条任务/)
     const before=await get({})
@@ -408,7 +408,7 @@ it('stops a quoted or withdrawn view change even when the other transcript is a 
 it('distinguishes reading a list aloud, requesting a filter and preserving an independent field',async()=>{
   const {page,run,get}=await fixture()
   try{
-    expect(await run('跟我说说现在的任务里哪些还在工作状态，只查询')).toMatch(/已开启 2 项/)
+    expect(await run('跟我说说现在的任务里哪些还在工作状态，只查询')).toMatch(/已开启 2 条/)
     expect(await run('列表里仅看组件任务，状态不用管')).toMatch(/全部、组件任务.*2 条/)
     expect(await run('搜索东区这两个字吧','搜索东区这两个字呗')).toContain('1 条')
     const before=await get({})
@@ -467,13 +467,13 @@ it('uses the same task lifecycle for local inspection and reversible filtering a
   const run=(text:string,local=text)=>ui.run({text,local},new AbortController().signal,vi.fn())
   try{
     for(const [word,description] of [
-      ['还在运转','已开启 2 项'],['正在进行','已开启 2 项'],
-      ['暂时中断','已暂停 3 项'],['搁置','已暂停 3 项'],['已经办完','已完成 1 项'],
-      ['处理完毕','已完成 1 项'],['早就收工','已完成 1 项'],['刚执行完','已完成 1 项']
+      ['还在运转','已开启 2 条'],['正在进行','已开启 2 条'],
+      ['暂时中断','已暂停 3 条'],['搁置','已暂停 3 条'],['已经办完','已完成 1 条'],
+      ['处理完毕','已完成 1 条'],['早就收工','已完成 1 条'],['刚执行完','已完成 1 条']
     ] as const){
       expect(await run('现在'+word+'的任务有几条？'),word).toContain(description)
     }
-    expect(await run('任务里有没有暂停运行的？')).toMatch(/已暂停 3 项/)
+    expect(await run('任务里有没有暂停运行的？')).toMatch(/已暂停 3 条/)
     expect((await state()).filter).toBe('all')
     expect(await run('只保留已经结束了的任务')).toContain('已完成')
     expect(await run('只看暂时搁置的','只看赞是搁置的')).toContain('已暂停')
@@ -551,4 +551,54 @@ it('requires an explicit switch and the exact same live option when one spoken v
     expect(await run('载具技能分类瞅瞅，总共有多少个插件啊？','再去技能分类瞅瞅总共有多少个插件啊？')).toMatch(/技能.*4 项/)
     expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
   }finally{await page.close()}
+})
+
+it('projects the attributes of a row in a live group before checking its predicate', async () => {
+  const { page, run, get, state } = await fixture()
+  try {
+    const before = await get({})
+    expect(await run('全局任务里面第二条是不是暂停了？')).toMatch(/全局任务中，.*第 2 项展厅清点.*全局任务、已完成/)
+    expect(await run('第一条和最后那个任务分别是什么状态呀？')).toMatch(/第 1 项东区晨报.*组件任务、已暂停.*第 6 项供应商核验.*全局任务、已暂停/)
+    expect(await run('西区晨报是组件任务还是全局任务？')).toMatch(/西区晨报.*全局任务、已开启/)
+    expect(await run('暂停的第二个任务叫啥？')).toContain('夜间潮汐')
+    expect((await get({})).facts).toEqual(before.facts)
+    expect(await state()).toMatchObject({ violations: [], hovered: true, focus: 'draft' })
+  } finally { await page.close() }
+})
+
+it('reads the category and row that a preceding instruction actually selected', async () => {
+  const { page, get, run, state } = await fixture('plugin')
+  try {
+    expect(await run('第二个插件是不是已经启用了？')).toMatch(/第 2 项日历桥接.*未启用/)
+    const reply = await run('请切到技能分类，然后告诉我第三项是不是启用的？')
+    expect(reply).toMatch(/技能.*第 3 项图文排版.*未启用/)
+    expect(reply).not.toContain('中英翻译')
+    expect(await run('打听一下，手册排版开着吗')).toMatch(/手册排版.*已启用/)
+    expect((await get({})).facts.filters).toContain('技能')
+    expect(await state()).toMatchObject({ violations: [], hovered: true, focus: 'draft' })
+  } finally { await page.close() }
+})
+
+it('keeps attributes tied to the live row across duplicate labels, a reordering, and a new generation', async () => {
+  const { page, get, run, state } = await fixture('plugin')
+  try {
+    const old = await get({})
+    await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('.ig-list .ig-row')]
+      rows[0]!.querySelector('strong')!.textContent = '同名工具'
+      rows[1]!.querySelector('strong')!.textContent = '同名工具'
+    })
+    await expect(run('同名工具启用了吗？')).rejects.toThrow(/多个/)
+    expect(await run('第一个插件的状态是什么')).toMatch(/同名工具，已启用/)
+    const snap = await get({})
+    await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('.ig-list .ig-row')]
+      rows[0]!.before(rows[1]!)
+    })
+    expect(await get({ token: snap.token, change: { field:'search', value:'工具' } })).toBeFalsy()
+    expect(await get({ token: old.token })).toBeFalsy()
+    expect(await run('第一个插件的状态是什么')).toMatch(/同名工具，未启用/)
+    await expect(run('排第九个的插件开启了吗')).rejects.toThrow(/序号/)
+    expect(await state()).toMatchObject({ violations: [], hovered: true, focus: 'draft' })
+  } finally { await page.close() }
 })

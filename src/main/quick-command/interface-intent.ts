@@ -1,6 +1,6 @@
 import { extractQuery, spokenQuery } from './interface-query'
 import { asksCapabilities } from './interface-catalog'
-import { asksPosition } from './interface-rows'
+import { asksPosition, rowQuestion } from './interface-rows'
 import { taskFacets } from './interface-facets'
 import { optionPhrase } from './interface-choice'
 import { nativeCandidate } from './interface-native'
@@ -33,6 +33,7 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   if(!text||text.length>240||other.test(text))return false
   if(asksCapabilities(raw)||nativeCandidate(text,mode))return true
   if(doc.test(text)&&!/最近项目|项目列表|会话搜索|搜索结果/u.test(text))return false
+  if((mode==='scheduled'||mode==='integrations')&&rowQuestion(text))return true
   if(asksPosition(text)&&/项目|结果|列表|任务|插件|技能|会话/u.test(text))return true
   const simple=clientCommands(raw,true,{list:'projects'})
   if(simple)return allowSimple&&simple.length===1&&typeof simple[0]!.target!=='string'&&['panel','tab','order'].includes(simple[0]!.target.kind)
