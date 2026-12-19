@@ -380,3 +380,39 @@ it('needs two matching measured directives and verifies follow-up state against 
   expect(await run('看看刚调的这些卡片状态对不对，有没有问题')).toMatch(/上周汇总.*165.*未选中.*本周汇总.*273.*没有重叠/)
   expect(await run('看下所有四张卡的选中、尺寸，会不会有重叠？')).toMatch(/退货原因.*已选中.*没有重叠/)
 })
+
+it('binds spoken addresses to one intersection, then projects the complement in display order',async()=>{
+  const {board,run,model}=setup()
+  for(const ask of [
+    '除了右上选中的那张，其他三张标题报下',
+    '看板上没选中的组件名称有哪些',
+    '除去退货原因以外，画布上剩下的三张都叫什么',
+    '先念下未选中那几张卡片的标题',
+    '右上那张卡片除外，其他的名字都念一下'
+  ]){
+    const result=await run(ask)
+    expect(result,ask).toMatch(/门店客流.*上周汇总.*本周汇总/)
+    expect(result,ask).not.toContain('退货原因')
+  }
+  expect(await run('看板上没选中的卡片有几张？')).toMatch(/3 张/)
+  expect(await run('右上那张退货原因的宽和高？')).toMatch(/退货原因.*320.*240/)
+  expect(await run('看板上右下本周汇总有没有选中？')).toContain('本周汇总未选中')
+  expect(await run('除了左下上周汇总和右下那张，画布上剩余两张的宽高？')).toMatch(/门店客流.*380.*退货原因.*320/)
+  for(const bad of ['除了左下选中的那张，其他三张卡片标题报下','除了左上那张，剩下两张卡片名称？','右上门店客流的卡片多宽？','除了尾盘预估，其他卡片叫什么？']){
+    await expect(run(bad),bad).rejects.toThrow()
+  }
+  expect(board.calls.every(x=>x.method==='inspect')).toBe(true)
+  expect(model).not.toHaveBeenCalled()
+})
+
+it('uses an acoustic location only for paired read questions and never upgrades one to an edit',async()=>{
+  const {board,run}=setup()
+  const a='又上，现在还在选中状态吗？'
+  expect(interfaceCandidate(a,'research')).toBe(true)
+  expect(interfaceCandidate(a,'spreadsheet')).toBe(false)
+  expect(await run(a,'右上现在还在选中状态吗')).toContain('退货原因已选中')
+  expect(await run('刚才又上已选中的退货原因，宽是多少？','刚才右上已选中的退货原因宽是多少')).toMatch(/退货原因.*320/)
+  await expect(run(a,'右下现在还在选中状态吗')).rejects.toThrow()
+  await expect(run('又上宽调到310像素','右上宽调到310像素')).rejects.toThrow()
+  expect(board.calls.every(x=>x.method==='inspect')).toBe(true)
+})

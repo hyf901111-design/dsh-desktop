@@ -1,3 +1,4 @@
+import { boardRange, possibleCorner, readAddress } from './interface-board-range'
 import { boardRequest, cornerUndo, geometry, pairedGeometry, spatialReference, type GeometryChange } from './interface-spatial'
 import { isDeepStrictEqual } from 'node:util'
 import { spokenOrdinal } from '../../shared/command-navigation'
@@ -22,7 +23,7 @@ const actual='画布已变化，请重新指定组件'
 
 export function boardCandidate(raw:string) {
   const text=raw.replace(/[\s，,。]+/gu,'')
-  return (board.test(text)||spatialReference(text)||/^(?:请|帮我|给我|麻烦|把)*(?:选中|选的|被选中|当前选中)(?:的|这)[个张块]/u.test(text))&&
+  return (board.test(text)||spatialReference(text)||!!possibleCorner(text)||/^(?:请|帮我|给我|麻烦|把)*(?:选中|选的|被选中|当前选中)(?:的|这)[个张块]/u.test(text))&&
     !/侧[边栏屏]|侧面板|会话列表|定时任务|插件|知识库|浏览器|切换到|进入|新建|创建|打开看板|回到/u.test(text)&&
     (asking.test(text)||action.test(text)||spatialReference(text)&&/没错|正确|对吗|确认/u.test(text)||!!boardMeasurement(text)||!!undoTarget(text))
 }
@@ -184,7 +185,7 @@ function read(view:Board,raw:string,last?:LastEdit) {
   if(overlap&&!/标题|名称|名字|选中|宽|高|尺寸|大小|各自|叫做|多大|能编辑|可编辑|可写|只读|锁定/u.test(text))return overlapReport(view)
   // “右上 X 是选中的吗” asks about X. It never refers to the
   // already-selected card, and the user's premise may be wrong.
-  const check=/^(.{0,15}?[左右][上下].{0,64}?)(?:的)?(?:现在|当前)?(?:是否|是不是|是|有没有|有没|有|处于|已|被)*(?:被)?选中(?:的|状态|了|没|吗|呢|对不对|吧|啦|呀)*$/u.exec(text)
+  const check=/^(.{0,15}?[左右][上下].{0,64}?)(?:的)?(?:现在|当前)?(?:还在|仍然|仍是|还是|是否|是不是|是|有没有|有没|有|处于|已|被)*(?:被)?选中(?:的|状态|了|没|吗|呢|对不对|吧|啦|呀)*$/u.exec(text)
   if(check&&!collection&&!/尺寸|宽|高|标题|重叠|遮挡/u.test(text)){
     const {matches}=candidates(view,check[1]!,false)
     if(matches.length!==1)throw Error(unique)
@@ -197,6 +198,18 @@ function read(view:Board,raw:string,last?:LastEdit) {
     const card=matches[0]!
     const key=measurement[2]!.startsWith('宽')?'width':'height'
     return label(card)+'，'+(key==='width'?'宽 ':'高 ')+card.bounds[key]+' 像素'+(card.bounds[key]===dimension(measurement[3]!)?'，与所说一致':'，与所说不符')
+  }
+  const range=boardRange(text,view.nodes,view.selectedIds,value=>candidates(view,value,false).matches)
+  if(range){
+    const size=/宽|高|尺寸|大小|多大/u.test(text)
+    const project=size||/标题|名称|名字|叫|念|读|哪些|哪张|哪个|列出/u.test(text)||selection
+    const result=['符合条件的卡片共 '+range.length+' 张']
+    if(project){
+      if(range.length>6)throw Error('请一次指定不超过六张卡片')
+      result.push(...range.map(card=>attributes(view,card,size,selection)))
+    }
+    if(overlap)result.push(overlapReport(view))
+    return result.join('。')
   }
   const result:string[]=[]
   if(/能编辑|可编辑|可写|只读|锁定|能改/u.test(text))result.push(view.writable?'看板可编辑':'看板当前只读')
@@ -366,7 +379,7 @@ export class BoardControls {
       const last=this.lastEdit
       const verified=last&&last.revision===before.revision&&sameBinding(last.binding,binding)&&
         Date.now()-last.at<90_000?last:undefined
-      return read(before,protectedInterfaceRead(text)??text,verified)
+      return read(before,readAddress(protectedInterfaceRead(text)??text,local),verified)
     }
     // If the requested sizes already match, report the actual dimensions.
     // No apply request or undo entry is necessary. For a noisy introductory
