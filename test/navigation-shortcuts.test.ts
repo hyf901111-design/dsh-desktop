@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { Window } from 'happy-dom'
-import { defaultNavigationShortcuts, filterFactoryShortcuts, normalizeNavigationShortcuts, replaceNavigationShortcut, type FactoryAppId } from '../src/shared/navigation-shortcuts'
+import { defaultNavigationShortcuts, filterFactoryShortcuts, moveSidebarShortcut, normalizeNavigationShortcuts, orderedSidebar, replaceNavigationShortcut, type FactoryAppId } from '../src/shared/navigation-shortcuts'
 import { listFactoryApps, setFactoryProfile, writeFactoryApp } from '../src/preload/app-factory/catalog'
 import { mountSessionWorkspaceViewShortcuts, mountWorkspaceViewCustomization } from '../src/preload/workspace-view-shortcuts'
 import { mountHomeAppShortcuts, navigationAppIcon } from '../src/preload/home-app-shortcuts'
@@ -12,6 +12,25 @@ import { mountWorkspaceAppWelcome, type WorkspaceWelcomeApp } from '../src/prelo
 import { WorkspaceSurfaceHost } from '../src/preload/workspace-surface-host'
 import { registerNavigationShortcutPreferences } from '../src/main/navigation-shortcut-preferences'
 import type { TrustedWindowEvent } from '../src/main/ipc-trust'
+
+it('retains an unlimited, ordered list of pins including a movable permanent Chat entry', () => {
+  const apps = Array.from({ length: 42 }, (_, i) =>
+    ('factory-app-45dd3841-6402-42e5-b35c-' + String(i).padStart(12, '0')) as FactoryAppId)
+  let stored = normalizeNavigationShortcuts({ side: [...apps, ...apps, 'browser', 'messaging', 'unknown'] })
+  expect(stored.side).toEqual([...apps, 'browser'])
+  stored = replaceNavigationShortcut(stored, 'side', stored.side.length, 'note')
+  stored = moveSidebarShortcut(stored, 'messaging', apps[1]!)
+  stored = moveSidebarShortcut(stored, 'note', apps[0]!)
+  stored = normalizeNavigationShortcuts(JSON.parse(JSON.stringify(stored)))
+  expect(orderedSidebar(stored)).toEqual(['note', ...apps.slice(0, 2), 'messaging', ...apps.slice(2), 'browser'])
+  expect(stored.top).toEqual(defaultNavigationShortcuts.top)
+  expect(moveSidebarShortcut(stored, 'note', 'note')).toBe(stored)
+  expect(moveSidebarShortcut(stored, 'plugin', 'note')).toBe(stored)
+  stored = filterFactoryShortcuts(stored, id => id !== apps[0])
+  stored = replaceNavigationShortcut(stored, 'side', 0, null)
+  expect(orderedSidebar(stored)).toEqual([apps[1], 'messaging', ...apps.slice(2), 'browser'])
+  expect(orderedSidebar(normalizeNavigationShortcuts({side: ['note'], messagingIndex: 500}))).toEqual(['note','messaging'])
+})
 
 it('joins repeated clicks on an opening app and clears stale errors on navigation', async () => {
   const win = new Window()
@@ -132,7 +151,7 @@ it('renders six editable sidebar positions and retains hidden top preferences', 
     persisted = replaceNavigationShortcut(persisted, 'top', 3, 'browser')
     manager.reload()
     const side = pick('[data-navigation-rail]')
-    expect(side.children).toHaveLength(6)
+    expect(side.querySelectorAll('[data-navigation-slot]')).toHaveLength(6)
     pick('[data-navigation-app=browser]').click()
     expect(open).toHaveBeenCalledWith('browser', expect.anything(), 'side')
 

@@ -821,9 +821,10 @@ function initializeUi(): void {
     save: (input, id) => ipcRenderer.invoke('scheduled-tasks:request', 'save', { input, id }),
     action: (id, action) => ipcRenderer.invoke('scheduled-tasks:request', action, { id })
   }, workspaceSurfaceHost, { request: command => ipcRenderer.invoke('integrations:request', command) }, {newNote: () => openSidebarDocument('note'), newSpreadsheet: () => openSidebarDocument('spreadsheet'), newPresentation: () => openSidebarDocument('presentation'),
-    pinnedApps: () => navigationShortcuts?.sidebar() ?? defaultNavigationShortcuts.side,
-    visibleApps: () => navigationShortcuts?.visibleSidebar() ?? [],
-    sidebarFull: () => navigationShortcuts?.sidebarFull() ?? true,
+    pinnedApps: () => navigationShortcuts?.pinnedRail() ?? defaultNavigationShortcuts.side,
+    visibleApps: () => navigationShortcuts?.visibleRail() ?? [],
+    openMessaging: () => navigationShortcuts?.openMessaging(),
+    unpinApp: app => navigationShortcuts?.unpinSidebar(app),
     openFactoryApp: app => navigationShortcuts?.openSidebar(app),
     openWorkspaceApp: app => navigationShortcuts?.openSidebar(app),
     pinApp: app => navigationShortcuts?.pinSidebar(app)})

@@ -666,12 +666,13 @@ it('offers pin actions in both sidebar modes and removes visible apps from More'
   more.click()
   const full = [...doc.querySelectorAll<HTMLButtonElement>('[data-st-menu-pin]')]
   expect(full.length).toBeGreaterThan(0)
-  expect(full.every(button => button.disabled)).toBe(true)
+  expect(full.every(button => !button.disabled)).toBe(true)
   full[0]!.click()
-  expect(pinApp).toHaveBeenCalledTimes(1)
-  expect(doc.querySelector('.st-menu')).not.toBeNull()
+  expect(pinApp).toHaveBeenCalledTimes(2)
+  expect(pinned).toHaveLength(7)
+  expect(doc.querySelector('.st-menu')).toBeNull()
 
-  more.click()
+  pinned.pop()
   pinned.pop()
   more.click()
   expect(doc.querySelector<HTMLButtonElement>('[data-st-menu-pin=scheduled]')?.disabled).toBe(false)

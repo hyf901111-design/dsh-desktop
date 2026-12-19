@@ -1,4 +1,5 @@
-import { isFactoryAppId, sidebarShortcutCount, type FactoryAppDestination, type NavigationShortcut } from '../../shared/navigation-shortcuts'
+import { isFactoryAppId, type FactoryAppDestination, type NavigationShortcut, type SidebarItem } from '../../shared/navigation-shortcuts'
+import { navigationAppIconSource } from '../home-apps'
 import { factoryCatalogChanged, factoryManagementIcon, factoryPlusIcon, listFactoryApps } from '../app-factory/catalog'
 import type { IntegrationBridge, TaskCapabilitySummary } from '../../shared/integration-ui'
 import type { IntegrationBinding } from '../../shared/integrations'
@@ -60,7 +61,7 @@ type MenuItem = {
   customIcon?: string
   danger?: boolean
   disabled?: boolean
-  app?: NavigationShortcut
+  app?: SidebarItem
   footer?: 'create-app' | 'manage-apps'
   run: (event: MouseEvent) => void
 }
@@ -105,7 +106,7 @@ export class ScheduledTaskView {
     private bridge: ScheduledTaskBridge,
     private surfaceHost?: WorkspaceSurfaceHost,
     private integrationsBridge?: IntegrationBridge,
-    private sidebarActions?: {newNote:()=>Promise<unknown>;newSpreadsheet?:()=>Promise<unknown>;newPresentation?:()=>Promise<unknown>;pinnedApps?:()=>readonly (NavigationShortcut|null)[];visibleApps?:()=>readonly NavigationShortcut[];sidebarFull?:()=>boolean;pinApp?:(app:NavigationShortcut)=>void;openFactoryApp?:(app:FactoryAppDestination)=>void;openWorkspaceApp?:(app:WorkspaceWelcomeApp|'browser'|'knowledge'|'image-factory')=>void},
+    private sidebarActions?: {newNote:()=>Promise<unknown>;newSpreadsheet?:()=>Promise<unknown>;newPresentation?:()=>Promise<unknown>;pinnedApps?:()=>readonly (SidebarItem|null)[];visibleApps?:()=>readonly SidebarItem[];pinApp?:(app:NavigationShortcut)=>void;unpinApp?:(app:NavigationShortcut)=>void;openMessaging?:()=>void;openFactoryApp?:(app:FactoryAppDestination)=>void;openWorkspaceApp?:(app:WorkspaceWelcomeApp|'browser'|'knowledge'|'image-factory')=>void},
   ) {}
   mount() {
     mountWorkspaceTopbarStyles(this.document)
@@ -123,6 +124,9 @@ export class ScheduledTaskView {
       subtree: true,
       attributes: true,
       attributeFilter: ['data-dsh-sidebar-wide', 'data-odyssey-locale', 'data-odyssey-page', 'hidden', 'data-theme', 'data-ds-dark-theme', 'class', 'data-odyssey-panel-right', 'data-workspace-surface'],
+    })
+    this.document.addEventListener('sherlock:sidebar-reordered', () => {
+      if (this.menuAnchor === this.more) this.closeMenu()
     })
     this.document.addEventListener('sherlock:sidebar-filter', () => {
       if (this.menu && this.menuAnchor === this.more) this.syncMoreSelection(this.menu)
@@ -248,8 +252,7 @@ export class ScheduledTaskView {
       if (this.menuAnchor === this.more) {
         const wide = group.closest('[data-dsh-sidebar-root]')?.getAttribute('data-dsh-sidebar-wide') !== 'false'
         if (this.menu?.dataset.sidebarWide !== String(wide) ||
-            this.menu?.dataset.sidebarVisibleApps !== this.sidebarActions?.visibleApps?.().join(',') ||
-            this.menu?.dataset.sidebarFull !== String(this.sidebarFull())) this.closeMenu()
+            this.menu?.dataset.sidebarVisibleApps !== this.sidebarActions?.visibleApps?.().join(',')) this.closeMenu()
       }
       this.placeMore(group, current); return
     }
@@ -277,6 +280,11 @@ export class ScheduledTaskView {
         else openApp(kind)
       }
       const entries: MenuItem[] = []
+      if (pinned?.includes('messaging') && this.sidebarActions?.openMessaging) {
+        const unread = Number(this.document.body.dataset.messagingUnread)
+        entries.push({ app: 'messaging', customIcon: navigationAppIconSource('messaging'), run: this.sidebarActions.openMessaging,
+          label: (english ? 'Chat' : '聊天') + (unread > 0 ? ' · ' + unread : '') })
+      }
       if (!wide || pinned) entries.push(
         { app: 'research', label: english ? 'Research' : '研究', icon: 'research', run: () => {
           if (openApp) openApp('research')
@@ -313,8 +321,9 @@ export class ScheduledTaskView {
       const shown = this.sidebarActions?.visibleApps?.()
       const available = entries.filter(item => !item.app || !(shown ?? (wide ? undefined : pinned))?.includes(item.app))
       const pinApp = this.sidebarActions?.pinApp
-      const full = this.sidebarFull()
-      const pins = pinApp ? { add: pinApp, full, pinned } : undefined
+      const rank = new Map(pinned?.map((app, index) => [app, index]))
+      available.sort((a, b) => (rank.get(a.app ?? null) ?? rank.size) - (rank.get(b.app ?? null) ?? rank.size))
+      const pins = pinApp ? { add: pinApp, remove: this.sidebarActions?.unpinApp, pinned: rank } : undefined
       const footer: MenuItem[] = openFactory ? [
         {footer:'manage-apps',label:english?'Manage my apps':'管理我的应用',customIcon:factoryManagementIcon,run:()=>openFactory('manage-apps')},
         {footer:'create-app',label:english?'Create new app':'创建新应用',customIcon:factoryPlusIcon,run:()=>openFactory('app-factory')}
@@ -324,17 +333,12 @@ export class ScheduledTaskView {
       if (opened) {
         opened.dataset.sidebarMore = 'true'
         opened.dataset.sidebarWide = String(wide)
-        opened.dataset.sidebarFull = String(full)
         if (shown) opened.dataset.sidebarVisibleApps = shown.join(',')
       }
     }
     zone.append(more)
     this.placeMore(group, zone)
     this.more = more
-  }
-  private sidebarFull() {
-    const pinned = this.sidebarActions?.pinnedApps?.()
-    return this.sidebarActions?.sidebarFull?.() ?? (pinned?.length === sidebarShortcutCount && !pinned.includes(null))
   }
   private openBrowser() {
     if (this.sidebarActions?.openWorkspaceApp) return this.sidebarActions.openWorkspaceApp('browser')
@@ -1069,7 +1073,7 @@ export class ScheduledTaskView {
       }
     }
   }
-  private showMenu(anchor: HTMLElement, items: MenuItem[], pins?: { add(app: NavigationShortcut): void; full: boolean; pinned?: readonly (NavigationShortcut|null)[] }, footer: MenuItem[] = []) {
+  private showMenu(anchor: HTMLElement, items: MenuItem[], pins?: { add(app: NavigationShortcut): void; remove?(app: NavigationShortcut): void; pinned: ReadonlyMap<SidebarItem|null, number> }, footer: MenuItem[] = []) {
     if (this.menu && this.menuAnchor === anchor) {
       this.closeMenu()
       anchor.focus()
@@ -1125,7 +1129,9 @@ export class ScheduledTaskView {
         menu.append(action)
         continue
       }
-      if (!pins || !app || pins.pinned?.includes(app)) {
+      const pinned = !!app && !!pins?.pinned.has(app)
+      if (pinned) action.dataset.stMenuPinned = ''
+      if (!pins || !app || app === 'messaging' || (pinned && !pins.remove)) {
         list.append(action)
         continue
       }
@@ -1136,13 +1142,18 @@ export class ScheduledTaskView {
       pin.type = 'button'
       pin.role = 'menuitem'
       pin.dataset.stMenuPin = app
-      pin.disabled = pins.full
-      pin.title = english ? 'Pin to sidebar' : '置顶到侧栏'
-      pin.setAttribute('aria-label', english ? 'Pin ' + item.label + ' to sidebar' : '置顶' + item.label + '到侧栏')
+      pin.setAttribute('aria-pressed', String(pinned))
+      pin.title = pinned ? (english ? 'Unpin from sidebar' : '取消侧栏固定') : (english ? 'Pin to sidebar' : '置顶到侧栏')
+      pin.setAttribute('aria-label', pinned
+        ? (english ? 'Unpin ' + item.label + ' from sidebar' : '取消固定' + item.label)
+        : (english ? 'Pin ' + item.label + ' to sidebar' : '置顶' + item.label + '到侧栏'))
       pin.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10.5 1.7 3.8 3.8-1.8.6-2.2 2.2.3 2.4-1.1 1.1-5.3-5.3 1.1-1.1 2.4.3 2.2-2.2.6-1.8ZM6.8 9.2 3 13"/></svg>'
       pin.onclick = event => {
         this.closeMenu()
-        if (!event.defaultPrevented) pins.add(app)
+        if (!event.defaultPrevented) {
+          if (pinned) pins.remove?.(app)
+          else pins.add(app)
+        }
       }
       row.append(action, pin)
       list.append(row)

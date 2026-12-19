@@ -1,6 +1,6 @@
 import {
-  isNavigationApp, isNavigationShortcut, isFactoryAppId, filterFactoryShortcuts, sidebarShortcutCount, normalizeNavigationShortcuts, replaceNavigationShortcut,
-  type FactoryAppDestination, type NavigationShortcut, type NavigationShortcuts
+  isNavigationApp, isNavigationShortcut, isFactoryAppId, filterFactoryShortcuts, moveSidebarShortcut, orderedSidebar, normalizeNavigationShortcuts, replaceNavigationShortcut,
+  type FactoryAppDestination, type NavigationShortcut, type NavigationShortcuts, type SidebarItem
 } from '../shared/navigation-shortcuts'
 import { prepareBrowserOverlay } from './browser/overlay-preflight'
 import { navigationAppIcon } from './home-app-shortcuts'
@@ -26,6 +26,7 @@ const residentSelector = '.pI_x6G_centerCol .wSkVaW_root[data-odyssey-page]:not(
 const traySelector = '[data-home-app-shortcuts]'
 const sourceSelector = traySelector + ' button[data-home-app]'
 const slotSelector = '[data-navigation-rail] > [data-navigation-slot]'
+const dragSelector = '[data-navigation-rail] > button:not([data-empty]), [data-sidebar-more] [data-st-menu-pinned]'
 const tooltipSelector = slotSelector + ':not([data-empty]), [data-dsh-sidebar-root] :is([data-sidebar-home], [data-sidebar-chat-entry], [data-messaging-entry])'
 const holdTime = 360
 
@@ -37,7 +38,7 @@ type Bridge = {
 }
 
 type PointerHold = {
-  id: number; x: number; y: number; app: NavigationShortcut; slot?: HTMLButtonElement
+  id: number; x: number; y: number; app: SidebarItem; slot?: HTMLButtonElement
   timer?: number; armed: boolean; moving: boolean
 }
 
@@ -54,6 +55,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   doc.documentElement.setAttribute('data-navigation-sidebar-only', '')
   const rail = doc.createElement('div')
   rail.dataset.navigationRail = ''
+  const slots: HTMLButtonElement[] = []
   const messaging = doc.createElement('button')
   messaging.type = 'button'
   messaging.dataset.messagingEntry = ''
@@ -67,12 +69,13 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   messagingBadge.hidden = true
   messagingGlyph.append(messagingBadge)
   messaging.append(messagingGlyph)
-  messaging.addEventListener('click', () => {
+  function openMessaging() {
     if (editing) setEditing(false)
     if (Number(doc.body.dataset.messagingUnread) > 0)
       doc.dispatchEvent(new doc.defaultView!.Event('sherlock:messaging-show-recent'))
     openSidebar('messaging')
-  })
+  }
+  messaging.addEventListener('click', openMessaging)
   const deletes = doc.createElement('div')
   deletes.dataset.navigationDeletes = ''
   const ghost = doc.createElement('div')
@@ -115,7 +118,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   }
 
   function hoverTooltip(event: PointerEvent | FocusEvent) {
-    if (!(event.target instanceof win.Element)) return
+    if (pointer?.moving || !(event.target instanceof win.Element)) return
     const anchor = event.target.closest<HTMLElement>(tooltipSelector)
     if (!anchor || (event.relatedTarget instanceof win.Node && anchor.contains(event.relatedTarget))) return
     if (event.type === 'pointerout' || event.type === 'focusout') {
@@ -209,9 +212,6 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       const collapsed = sidebar?.getAttribute('data-dsh-sidebar-wide') === 'false'
       const more = group.querySelector('.st-more-zone')
       if (rail.parentElement !== group || (more && rail.nextElementSibling !== more)) group.insertBefore(rail, more)
-      const fixedFirst = group.querySelector('[data-sidebar-home]') ?? group.querySelector('[data-sidebar-chat-entry]')
-      if (fixedFirst && fixedFirst.nextElementSibling !== messaging) fixedFirst.after(messaging)
-      else if (!fixedFirst && messaging.nextElementSibling !== rail) rail.before(messaging)
       setAttribute(messaging, 'aria-pressed', String(active === 'messaging'))
       const unread = Number(doc.body.dataset.messagingUnread ?? 0)
       const count = unread > 0 ? (unread > 99 ? '99+' : String(unread)) : ''
@@ -222,9 +222,11 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       setAttribute(messaging, 'aria-label', unread > 0
         ? (english() ? `Chat, ${unread} unread messages` : `聊天，${unread} 条未读消息`)
         : english() ? 'Chat' : '聊天')
-      for (let index = 0; index < sidebarShortcutCount; index++) {
+      const length = value.side.length + (editing && !value.side.includes(null) ? 1 : 0)
+      while (slots.length > length) slots.pop()?.remove()
+      for (let index = 0; index < length; index++) {
         const app = value.side[index] ?? null
-        const existing = rail.children.item(index) as HTMLButtonElement | null
+        const existing = slots[index]
         const button = existing ?? doc.createElement('button')
         setAttribute(button, 'data-navigation-slot', String(index))
         setAttribute(button, 'data-navigation-app', app ?? '')
@@ -237,12 +239,14 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
         if (app && (editing || isNavigationApp(app))) setAttribute(button, 'aria-pressed', String(app === (editing ? picked : active)))
         else button.removeAttribute('aria-pressed')
         setAttribute(button, 'tabindex', app || editing ? '0' : '-1')
-        if (!existing) rail.append(button)
+        if (!existing) { slots.push(button); rail.append(button) }
       }
+      const next = slots[value.messagingIndex ?? 0] ?? null
+      if (messaging.parentElement !== rail || messaging.nextElementSibling !== next) rail.insertBefore(messaging, next)
 
       const layout = win.getComputedStyle(rail)
       const size = parseFloat(layout.getPropertyValue('--navigation-shortcut-size')) || 36
-      let capacity: number = sidebarShortcutCount
+      let capacity = rail.childElementCount
       if (!collapsed) {
         const gap = parseFloat(layout.columnGap) || 0
         capacity = Math.min(capacity, Math.floor((rail.clientWidth + gap) / (size + gap)))
@@ -258,9 +262,12 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
           capacity = Math.max(0, Math.min(capacity, Math.floor((available + gap) / (size + gap))))
         }
       }
-      editableSlots = value.side.slice(0, capacity).map((_, index) => index)
-      const focusedSlot = doc.activeElement?.closest<HTMLElement>(slotSelector)
-      Array.from(rail.children).forEach((button, index) => button.toggleAttribute('hidden', !editableSlots.includes(index)))
+      editableSlots = []
+      const focusedSlot = doc.activeElement?.closest<HTMLElement>(dragSelector)
+      Array.from(rail.children).forEach((button, index) => {
+        button.toggleAttribute('hidden', index >= capacity)
+        if (index < capacity && button !== messaging) editableSlots.push(Number(button.getAttribute('data-navigation-slot')))
+      })
       if (focusedSlot?.hidden) more?.querySelector<HTMLButtonElement>('button.st-more')?.focus({ preventScroll:true })
       shown = editableSlots.map(index => value.side[index]).filter(isNavigationShortcut)
 
@@ -268,7 +275,9 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       if (home) setAttribute(home, 'aria-pressed', String(onHome || active === 'new-chat'))
       const chat = group.querySelector('[data-sidebar-chat-entry]')
       if (chat) setAttribute(chat, 'aria-label', label('new-chat'))
-      const overflowActive = Boolean(authoring || active && active !== 'home' && active !== 'new-chat' && active !== 'messaging' && !shown.includes(active))
+      const overflowActive = Boolean(authoring || active && active !== 'home' && active !== 'new-chat' &&
+        (active === 'messaging' ? messaging.hidden : !shown.includes(active)))
+      more?.querySelector('button.st-more')?.toggleAttribute('data-navigation-unread', messaging.hidden && unread > 0)
       more?.querySelector('button.st-more')?.toggleAttribute('data-navigation-overflow-active', overflowActive)
     }
     if (menuAnchor && (!menuAnchor.isConnected || menuAnchor.closest('[aria-hidden=true],[hidden]'))) closeMenu()
@@ -281,19 +290,38 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   }
   function clearHover() {
     hovering?.removeAttribute('data-drop-target')
+    hovering?.removeAttribute('data-navigation-insert')
     hovering = null
   }
   function canDrop(button: HTMLButtonElement, app: NavigationShortcut) {
     return button.dataset.navigationApp !== app
   }
+  function railItem(button?: HTMLButtonElement | null): SidebarItem | undefined {
+    const app = button === messaging ? 'messaging' : button?.dataset.navigationApp ?? button?.dataset.stMenuApp
+    return app === 'messaging' || isNavigationShortcut(app) ? app : undefined
+  }
   function dropTarget(event: PointerEvent, hold: PointerHold) {
-    const slot = targetAt(doc.elementFromPoint(event.clientX, event.clientY))
-    if (!slot || !canDrop(slot, hold.app)) return null
-    if (hold.slot && (slot.hasAttribute('data-empty') || hold.slot.dataset.navigationApp !== hold.app)) return null
-    return slot
+    const hit = doc.elementFromPoint(event.clientX, event.clientY)
+    if (!hold.slot) {
+      const slot = targetAt(hit)
+      return slot && isNavigationShortcut(hold.app) && canDrop(slot, hold.app) ? slot : null
+    }
+    if (!hold.slot.isConnected || railItem(hold.slot) !== hold.app) return null
+    let target = hit?.closest<HTMLButtonElement>(dragSelector)
+    if (!target && hit === rail) {
+      // Include the gap between icons, while allowing a drop outside the rail to cancel.
+      const vertical = rail.closest('[data-dsh-sidebar-wide=false]')
+      target = [...rail.querySelectorAll<HTMLButtonElement>('button:not([hidden],[data-empty])')].find(button => {
+        const box = button.getBoundingClientRect()
+        return vertical ? event.clientY >= box.top - 4 && event.clientY <= box.bottom + 4
+          : event.clientX >= box.left - 4 && event.clientX <= box.right + 4
+      })
+    }
+    return target && railItem(target) !== hold.app ? target : null
   }
   function stopPointer() {
     if (pointer?.timer !== undefined) win.clearTimeout(pointer.timer)
+    if (pointer?.slot?.hasPointerCapture?.(pointer.id)) pointer.slot.releasePointerCapture(pointer.id)
     pointer?.slot?.removeAttribute('data-navigation-drag-source')
     pointer = undefined
     ghost.remove()
@@ -459,14 +487,14 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
     if (!target.closest('[data-navigation-menu]')) closeMenu()
     const source = target.closest<HTMLButtonElement>(sourceSelector)
     const homeApp = source?.dataset.homeApp
-    const slot = editing ? targetAt(target) : null
-    const app = isNavigationApp(homeApp) ? homeApp : slot?.dataset.navigationApp
-    if (!isNavigationShortcut(app)) {
+    const slot = target.closest<HTMLButtonElement>(dragSelector)
+    const app = isNavigationApp(homeApp) ? homeApp : railItem(slot)
+    if (!app) {
       if (!target.closest(slotSelector + ',[data-home-app-page],[data-navigation-menu],[data-navigation-delete],.st-more-zone,.st-menu[data-sidebar-more]')) setEditing(false)
       return
     }
     stopPointer()
-    const hold: PointerHold = { id: event.pointerId, x: event.clientX, y: event.clientY, app, slot: slot ?? undefined, armed: editing, moving: false }
+    const hold: PointerHold = { id: event.pointerId, x: event.clientX, y: event.clientY, app, slot: slot ?? undefined, armed: !!slot || editing, moving: false }
     pointer = hold
     if (!isNavigationApp(homeApp)) return
     if (editing) setEditing(true, homeApp)
@@ -487,7 +515,11 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
     if (!hold.moving && distance <= 6) return
     hold.moving = true
     if (!ghost.isConnected) {
-      hold.slot?.setAttribute('data-navigation-drag-source', '')
+      hideTooltip()
+      if (hold.slot?.isConnected) {
+        hold.slot.setPointerCapture?.(hold.id)
+        hold.slot.setAttribute('data-navigation-drag-source', '')
+      }
       ghost.dataset.navigationApp = hold.app
       ghost.style.setProperty('--navigation-glyph', navigationAppIcon(hold.app))
       doc.body.append(ghost)
@@ -498,7 +530,11 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
     if (hovering !== next) {
       clearHover()
       hovering = next
-      next?.setAttribute('data-drop-target', '')
+      const target = railItem(next)
+      if (hold.slot && next && target) {
+        const order = orderedSidebar(value)
+        next.dataset.navigationInsert = order.indexOf(hold.app) < order.indexOf(target) ? 'after' : 'before'
+      } else next?.setAttribute('data-drop-target', '')
     }
   }
   function onPointerUp(event: PointerEvent) {
@@ -506,11 +542,16 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
     if (!hold || hold.id !== event.pointerId) return
     consumeClick = hold.slot ? hold.moving : hold.armed
     const slot = hold.moving ? dropTarget(event, hold) : null
-    if (slot) {
+    stopPointer()
+    if (hold.slot) {
+      const target = railItem(slot)
+      if (target && update(moveSidebarShortcut(value, hold.app, target))) {
+        doc.dispatchEvent(new win.Event('sherlock:sidebar-reordered'))
+      }
+    } else if (slot && isNavigationShortcut(hold.app)) {
       apply(slot, hold.app)
       setEditing(true)
     }
-    stopPointer()
   }
   function onClick(event: MouseEvent) {
     const target = event.target as Element
@@ -539,7 +580,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       setEditing(true, source)
       if (event.detail === 0) {
         const destination = editableSlots.find(index => value.side[index] === null) ?? editableSlots[0]
-        if (destination !== undefined) (rail.children.item(destination) as HTMLButtonElement)?.focus()
+        if (destination !== undefined) slots[destination]?.focus()
       }
       return
     }
@@ -583,6 +624,13 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
     void open()
   }
   function onKey(event: KeyboardEvent) {
+    if (event.key === 'Escape' && pointer?.moving) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      consumeClick = true
+      stopPointer()
+      return
+    }
     if (event.key === 'Escape' && !menu && doc.querySelector('.st-menu[data-sidebar-more]')) return
     if (event.key === 'Escape' && (menu || editing)) {
       event.preventDefault()
@@ -597,7 +645,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? editableSlots.length - 1 :
         position + (['ArrowDown', 'ArrowRight'].includes(event.key) ? 1 : -1)
       const index = editableSlots[Math.max(0, Math.min(next, editableSlots.length - 1))]
-      if (index !== undefined) (rail.children.item(index) as HTMLButtonElement)?.focus()
+      if (index !== undefined) slots[index]?.focus()
       event.preventDefault()
       return
     }
@@ -615,7 +663,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
     }
   }
   function onDragStart(event: DragEvent) {
-    if ((event.target as Element)?.closest(sourceSelector + ',' + slotSelector)) event.preventDefault()
+    if ((event.target as Element)?.closest(sourceSelector + ',' + dragSelector)) event.preventDefault()
   }
 
   const lifetime = new win.AbortController()
@@ -685,18 +733,23 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
     replace: (index, app) => update(replaceNavigationShortcut(value, 'top', index, app))
   })
   connectWorkspaceViews()
-  const freeSlot = () => editableSlots.find(index => value.side[index] === null)
   return {
     sidebar: () => value.side,
     visibleSidebar: () => shown,
     openSidebar,
     leaveHomeHistory,
-    sidebarFull: () => freeSlot() === undefined,
+    openMessaging,
+    pinnedRail: () => orderedSidebar(value),
+    visibleRail: () => orderedSidebar(value).slice(0, shown.length + Number(!messaging.hidden)),
     pinSidebar(app: NavigationShortcut) {
       if (isFactoryAppId(app) && !getFactoryApp(app)) return
       if (app === 'new-chat' || value.side.includes(app)) return
-      const index = freeSlot()
-      if (index !== undefined) update(replaceNavigationShortcut(value, 'side', index, app))
+      const index = value.side.indexOf(null)
+      update(replaceNavigationShortcut(value, 'side', index < 0 ? value.side.length : index, app))
+    },
+    unpinSidebar(app: NavigationShortcut) {
+      const index = value.side.indexOf(app)
+      if (index >= 0) update(replaceNavigationShortcut(value, 'side', index, null))
     },
     reload() {
       leaveHomeHistory()
