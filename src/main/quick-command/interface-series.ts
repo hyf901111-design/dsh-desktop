@@ -2,6 +2,7 @@ import { clientCommands, type ClientControl } from '../../shared/command-navigat
 import type { InterfaceSnapshot } from '../../shared/command-interface'
 import { adjacentLabel } from './interface-sounds'
 import { splitReadback } from './interface-clauses'
+import { shellChanges } from './interface-shell'
 
 type Control = Extract<ClientControl, { kind: 'panel' | 'order' | 'tab' }>
 const shellControl = (value: unknown): value is Control =>
@@ -129,13 +130,14 @@ export function shellSequence(text: string) {
   if (/要是|哪|还是|或者|好像|上次|有人|确认|请问|是不是|是否|只读|查看|先看|看一下|告诉|[?？吗呢]/u.test(head)) return
   const layouts = displaySeries(head)
   if (layouts && !layouts.length) return { targets: [], report: '', conflicts: true }
+  const parsed = shellChanges(head)
   const targets =
-    layouts ?? panelList(head) ?? clientCommands(head, true, { list: 'projects' })?.map((step) => step.target)
+    layouts ?? parsed ?? panelList(head) ?? clientCommands(head, true, { list: 'projects' })?.map((step) => step.target)
   if (
     !targets?.length ||
     targets.length > 4 ||
     !targets.every(shellControl) ||
-    (targets.length === 1 && !turn && !layouts)
+    (targets.length === 1 && !turn && !layouts && !parsed)
   )
     return
   const keys = targets.map((target) => (target.kind === 'panel' ? target.panel : target.kind))
@@ -172,6 +174,8 @@ function panelSubject(plain: string, noisy: string) {
   if (/[别没停等不莫让问谁说吗呢请仿像改写删发勿退]/u.test(heard) || !adjacentLabel(head, heard)) return
   const direction = /[左右上下底]/u.exec(heard)?.[0]
   if (direction && !head.includes(direction)) return
+  const anchors = shellChanges(plain)
+  if (anchors?.every((c) => c.kind === 'panel')) return plain
   const commands = clientCommands(plain, true)
   if (
     !commands?.length ||
@@ -191,8 +195,8 @@ export function pairedPanel(cloud: string, local: string) {
   )
     return
   const clean = (text: string) => text.replace(/[\s,，。!！]/gu, '').replace(/块儿/gu, '块')
-  const a = clean(cloud),
-    b = clean(local)
+  const a = clean(cloud).replace(/^来(?=[把巴将])/u, ''),
+    b = clean(local).replace(/^来(?=[把巴将])/u, '')
   if (a === b) return
   return panelSubject(a, b) ?? panelSubject(b, a)
 }

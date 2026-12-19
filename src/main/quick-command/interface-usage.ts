@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises'
+import { sameLabel } from './interface-sounds'
 import type { InterfaceProbe, InterfaceSnapshot } from '../../shared/command-interface'
 
 export type UsageTarget = { kind: 'explore'; page: 'usage' }
@@ -23,11 +24,20 @@ const tokens = new RegExp(
   'giu',
 )
 export function usageQuestion(raw: string) {
-  const text = raw.normalize('NFKC').replace(/[\s,，。！!？?、]/gu, '')
-  if (!text || text.length > 75) return
+  const plain = raw.normalize('NFKC').replace(/[\s,，。！!？?、]/gu, '')
+  if (!plain || plain.length > 75 || (!meterName.test(plain) && !weekly.test(plain) && !shortWindow.test(plain))) return
+  // A page suffix alone may be homophonic. The navigation verb, meter,
+  // periods and quantity must still be present in the closed grammar.
+  const question = plain
+    .replace(/^(?:唉|哎|哦|对了|我想问问?|请问|我问一?下){0,3}/u, '')
+    .replace(/(?:来着|一下来着)(?:啊|呀|哈|呢)?$/u, '')
+    .replace(/(管理用量|用量管理|这|本)(\p{Script=Han})/gu, (word, prefix, syllable) =>
+      sameLabel(syllable, '页') ? prefix + '页' : word,
+    )
+  const text = question.replace(/^(?:这|本)页(?:面)?的?/u, '')
   // An elliptical period question only makes sense *inside* Usage. Do
   // not interpret it as a request for a profile hint on a different page.
-  const visibleOnly = !meterName.test(text)
+  const visibleOnly = !meterName.test(text) || text!==question
   if (visibleOnly && !shortWindow.test(text) && !weekly.test(text)) return
   if (visibleOnly && !/还剩|剩余|重置|几成|百分比/u.test(text)) return
   const rest = text.replace(open, '')

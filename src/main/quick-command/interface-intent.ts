@@ -15,6 +15,7 @@ import { withdrawnRequest } from '../../shared/spoken-navigation'
 import { rowSlice } from './interface-slice-language'
 import { type InterfaceChange, type InterfaceFact, type InterfaceSnapshot } from '../../shared/command-interface'
 
+import { shellFacts } from './interface-shell'
 export type ViewNavigation = 'scheduled'|'plugin'|'knowledge'|Extract<ClientControl,{kind:'panel'|'tab'|'order'}>
 export type InterfaceNavigation = ViewNavigation | UsageTarget
 export type InterfaceStep = { go:ViewNavigation } | InterfaceChange
@@ -39,7 +40,7 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   const text=interfaceLabels(compact(raw))
   if(!text||text.length>240||other.test(text))return false
   if((mode==='scheduled'||mode==='integrations')&&rowSlice(raw))return true
-  if(usageQuestion(raw)||asksCapabilities(raw)||nativeCandidate(text,mode)||controlCandidate(raw,mode)||analysisCandidate(text,mode))return true
+  if(shellFacts(raw)||usageQuestion(raw)||asksCapabilities(raw)||nativeCandidate(text,mode)||controlCandidate(raw,mode)||analysisCandidate(text,mode))return true
   if(/^(?:先|请你?|给我|再|帮我|把|将){1,5}[左右底](?:边|侧|下|部|手边)?(?:的|那|这|一|整|大|小|块|个){0,5}(?:面板|侧栏|栏|侧屏|抽屉)\p{Script=Han}{2,5}[。！!]?$/u.test(text))return true
   if(doc.test(text)&&!/最近项目|项目列表|会话搜索|搜索结果/u.test(text))return false
   if((mode==='scheduled'||mode==='integrations')&&rowQuestion(text))return true
@@ -285,6 +286,8 @@ function observesShell(text:string){
 
 export function interfacePlan(text:string,view:InterfaceSnapshot):InterfacePlan{
   if(interfaceVeto(text))throw Error('未确认客户端操作，已跳过')
+  const observation=shellFacts(text)
+  if(observation)return {steps:[],facts:observation}
   const qualified=protectedInterfaceRead(text)
   const body=interfaceLabels(compact(qualifiedInterface(text)??text))
   const past=previousShellFields(text)

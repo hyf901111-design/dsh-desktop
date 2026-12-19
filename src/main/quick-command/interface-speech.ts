@@ -1,8 +1,9 @@
+import { shellFacts } from './interface-shell'
 import { rowSlice, pendingRowSlice } from './interface-slice-language'
 import { cornerUndo } from './interface-spatial'
 import { reviewPhrase, splitReadback } from './interface-clauses'
 import { taskFacets } from './interface-facets'
-import { sameLabel, syllables } from './interface-sounds'
+import { adjacentLabel, sameLabel, syllables } from './interface-sounds'
 import { knowledgeFormPreview,previousFileCount,undoSortField,retainedSortUndo } from './interface-form'
 export { sameLabel } from './interface-sounds'
 import { interfaceFields, type InterfaceSnapshot } from '../../shared/command-interface'
@@ -23,11 +24,29 @@ export function fileFilterStatus(raw:string){
   return /^(?:请|帮我|看看|核对一下|查一下|告诉我){0,4}(?:现在|当前|目前)(?:知识库|文件列表|文件|资料)?(?:的)?(?:筛选?的|选[中择]?的|筛选条件|筛选范围|文件来源|格式筛选|来源筛选)(?:是|到底是|算是)?(?:什么|啥|哪种|哪些|哪一项|哪个|(?:手动|会话|文件|上传|生成|全部|所有|收藏|PDF|Excel|Word|PPT|演示|表格|图片)[\p{Script=Han}A-Za-z]{0,10}还是[\p{Script=Han}A-Za-z]{1,12})(?:的|呢|了|呀|啊|吧|吗|嘛|[？?]){0,4}$/iu.test(text)&&
     !/取消|发送|删|执行|说|打开|改|切换|不要|等等|算了|不用|如果|撤销|新建|别|再把|保存|下载|提交|密码|授权/u.test(text)
 }
+// Resolve anaphora from the verified edit, independent of selection.
+// Keep the identifying field ("renamed") separate from the property
+// requested now ("size"). This grammar cannot authorize a mutation.
+export function recentCardQuestion(text:string){
+  if(text.length>76)return
+  // A spoken action in a relative clause is a read-only reference to
+  // a past receipt. A near sound must still pass the entire question.
+  text=text.replace(/^((?:刚(?:刚|才)?|上次|上一步))(\p{Script=Han}{2})(?=的?[那这]一?[张个块])/u,
+    (whole,time,action)=>adjacentLabel('更名',action)?time+'更名':whole)
+  const query=/^(?:我|帮我|替我|给我|麻烦你?|请你?|看[看下]|看一下|确认一?下|核对一?下){0,5}(?:刚(?:刚|才)?|上次|上一步)(?:我|你|帮我|给我|已经|才|被){0,3}(更名|改名|重命名|改过名|改(?:过|了)?(?:标题|名称|名字|宽度?|高度?)|调整?(?:过|了)?(?:宽度?|高度?)|编辑|调整|修改|改)(?:的|好|完|过|了){0,3}(?:那|这)一?[张个块](?:组件|卡片|卡块)?(?:你|请|帮我|给我|核对(?:一下|下)?|看[看下]|看一下|检查(?:一下|下)?|确认(?:一下|下)?|查一下|[它他]|的|现在|目前|当前){0,6}(宽度?|高度?|宽高|尺寸|大小|标题|名称|名字)(?:现在|是不是|是|有|改得|改的)?(?:对不对|正确吗|没错吧|是多少|多少|多大|多高|多宽|叫什么|是什么|怎么样|合适吗|核对一下|[？?])(?:呢|吧|呀|哦|呗|哈|啊|[？?]){0,3}$/u.exec(text)
+  if(!query)return
+  const field=/名|标题/u.test(query[1]!)?'标题':/高/u.test(query[1]!)?'高度':/宽/u.test(query[1]!)?'宽度':''
+  return '刚才修改'+field+'的那张卡片的'+query[2]+'是多少'
+}
+
 export function protectedInterfaceRead(raw:string,partial=false):string|undefined {
+  if(shellFacts(raw))return '查询当前界面的显示状态'
   // Seed can segment one spoken qualifier into several fragments. This
   // normalization is limited to a read-only question, never literal input.
   const text=raw.replace(/[\s，,。！!]+/gu,'')
   if(text.length>240)return
+  const recent=recentCardQuestion(text)
+  if(recent)return recent
   if(/知识库|文件|资料|会话生成|手动|PDF|Excel|Word|PPT/iu.test(text)&&fileFilterStatus(text))return '当前文件列表的筛选条件是什么'
   const prior=previousFileCount(text)
   if(prior)return prior
@@ -464,7 +483,7 @@ export function undoTarget(raw:string) {
   const text=raw.replace(/[\s，,。！!]/gu,'')
   if(text.length>90)return
   // Preserving other fields constrains undo to a single dimension on one card.
-  const constrained=/^(?:请你?|麻烦你?|帮我|替我|我|把|将|给我|只|先){0,5}(?:刚才|刚刚|上次|上一步)(?:改|修改|调|调整)(?:过|好|完)?的(?:那|这)?(?:一?[个项])?(宽度?|高度?)(?:给我|给)?(?:撤回|撤销|还原|恢复原样)(?:掉|一下)?(?:别的|其[他它](?:的|内容|字段)?)(?:都)?(?:不动|不变|保留|保持不变)(?:哈|吧|呀|哦)?$/u.exec(text)
+  const constrained=/^(?:请你?|麻烦你?|帮我|替我|我|把|将|给我|只|先){0,5}(?:刚才|刚刚|上次|上一步)(?:改|修改|调|调整|设(?:置)?)(?:过|好|完)?的(?:那|这)?(?:一?[个项])?(宽度?|高度?)(?:给我|给)?(?:撤回|撤销|还原|恢复原样)(?:掉|一下)?(?:别的|其[他它]的?)(?:内容|字段|编辑|修改|改动)?(?:都)?(?:不动|不变|保留|保持不变|留着)(?:哈|吧|呀|哦)?$/u.exec(text)
   if(constrained)return constrained[1]!.startsWith('宽')?'width':'height'
   const trailing=/^(?:请你?|帮我|把|将|给我|先){0,4}(?:刚才|刚刚|上一次|上回)(?:改|调整|调|修改)(?:过|好|完)?的(?:那|这)?(?:一)?[张个块]?(?:卡片|组件)的?(标题|名称|名字|宽度|高度)(?:给我|给|先)?(?:撤[掉销回]|还原|恢复原样)(?:一下|吧|哈)?$/u.exec(text)
   if(trailing)return trailing[1]==='宽度'?'width':trailing[1]==='高度'?'height':'title'
@@ -527,17 +546,21 @@ export function clearInCurrentGroup(primary:string,other:string,view:InterfaceSn
 }
 
 // Some streamed recognizers revise the *first two complete segments*
-// in reverse order. Keep only the first direction, never the raw partials.
+// in reverse order. Keep only a direction or client address, never the raw partials.
 // The last transcript must still agree with the full device command,
-// including every digit and unit. Free text and other clauses are ineligible.
+// including every digit and unit. Never reorder a user-provided value.
 export class DirectionEvidence {
   private first?: string
   private reordered?: string
 
   observe(raw:string){
     const text=raw.replace(/\s+/gu,'')
-    if(this.first===undefined){
-      this.first=/^[左右]。?$/u.test(text)?text[0]:''
+    if (this.first === undefined) {
+      this.first = /^[左右奥]。?$/u.test(text) ? text[0] : ''
+      return
+    }
+    if (this.first === '奥') {
+      if (text.startsWith('德赛。奥。')) this.reordered = '德赛。奥。'
       return
     }
     const match=/^([上下]角)。([左右])。/u.exec(text)
@@ -548,6 +571,18 @@ export class DirectionEvidence {
     if(!this.reordered||!this.first||!final||final.length>120)return final
     const compact=final.replace(/\s+/gu,'')
     if(!compact.startsWith(this.reordered))return final
+    if (this.first === '奥') {
+      // Only a verified leading invocation and the punctuation *before*
+      // a structural board address can move. Require identical originals
+      // after that point, including all internal whitespace and punctuation.
+      const body = final.match(/^\s*德赛。奥。\s*(把|将)。?([左右])。?([上下])(?=角|位置|那张|这张|卡片|组件)/u)
+      if (!body) return final
+      const request = body.slice(1).join('') + final.slice(body[0].length)
+      const device = /^\s*奥德赛[\s，,。]*(.+)$/u.exec(local)
+      const sentence = (value: string) => value.replace(/[。！!]\s*$/u, '')
+      if (!device || sentence(device[1]!) !== sentence(request) || withdrawnRequest(request)) return final
+      return '奥德赛，' + request
+    }
     const candidate=this.first+this.reordered.slice(0,2)+compact.slice(this.reordered.length)
     const edit=boardMeasurement(candidate)
     return edit&&edit===boardMeasurement(local)?candidate:final

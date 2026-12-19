@@ -9,6 +9,7 @@ import { beforeAll, afterAll, expect, it, vi } from 'vitest'
 import { pairedInspection,clearInCurrentGroup,corroborateQuery, pendingViewQualifier, qualifiedInterface } from '../src/main/quick-command/interface-speech'
 import { countedViewSearch } from '../src/main/quick-command/interface-query'
 import { sameSpokenViewCommand } from '../src/main/quick-command/interface-choice'
+import { shellFacts, shellChanges } from '../src/main/quick-command/interface-shell'
 import { pairedPanel } from '../src/main/quick-command/interface-series'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import { interfaceCandidate, interfacePlan, interfaceVeto } from '../src/main/quick-command/interface-intent'
@@ -2004,6 +2005,41 @@ it('buffers a partial no-change qualifier on a state question without authorizin
       expect(qualifiedInterface(head + tail)).toBeUndefined()
     }
   }
+})
+
+it('reads a complete set of shell properties without promoting state words to assignments', () => {
+  for (const [phrase, fields] of [
+    ['行，瞅瞅左右两边的侧栏以及底下的面板现在各自是什么开合状态呀？', ['left', 'right', 'bottom']],
+    ['告诉我左侧的会话列表是按什么方式来展示的？', ['order']],
+    ['右手边现在打开了哪些页签，选中的是哪一个呀？', ['tab', 'tabs']],
+    ['右边屏当前选中的是哪个标签？', ['tab']],
+  ] as const) {
+    expect(shellFacts(phrase), phrase).toEqual(fields)
+    expect(interfacePlan(phrase, snapshot()), phrase).toMatchObject({ steps: [], facts: fields })
+  }
+  for (const phrase of ['看看左右两侧和导出是什么开合状态', '右边打开了哪些页签然后发送', '左侧文件是按什么方式显示'])
+    expect(shellFacts(phrase)).toBeUndefined()
+})
+
+it('binds adjacent assignments to separate subjects, accepting only complete shell targets', () => {
+  const directions = '收起右边那块面板，下面的抽屉打开，再将左侧栏展开吧'
+  const targets = [
+    { kind: 'panel', panel: 'right', open: false },
+    { kind: 'panel', panel: 'bottom', open: true },
+    { kind: 'panel', panel: 'left', open: true },
+  ]
+  expect(shellChanges(directions)).toEqual(targets)
+  expect(interfacePlan(directions, snapshot()).steps).toEqual(targets.map((go) => ({ go })))
+  expect(interfacePlan('右边这栏改成工作页签', snapshot()).steps).toEqual([{ go: { kind: 'tab', tab: 'work' } }])
+  for (const phrase of [
+    directions + '再把右侧栏',
+    directions + '，而且发出去',
+    directions + '吗',
+    '左下栏展开，左上栏收起来',
+    '把右边改成工作计划那个页签',
+    '刚才右边切换到文件页签',
+  ])
+    expect(shellChanges(phrase), phrase).toBeUndefined()
 })
 
 it('requires two matching, fully parsed panel commands and preflights every target', async () => {

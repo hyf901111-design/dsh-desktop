@@ -287,6 +287,26 @@ it('disambiguates homophones of a numeric request only when two complete request
   expect(board.state.artifacts[1]?.width).toBe(300)
 })
 
+it('repairs an inverted vocative only with its original first segment and the exact remaining board instruction', () => {
+  const src = '德赛。奥。将。左。下位置的标题改成分组明细'
+  const witness = '奥德赛将左下位置的标题改成分组明细。'
+  const evidence = new DirectionEvidence()
+  evidence.observe('奥。')
+  expect(evidence.reconcile(src, witness)).toBe(src)
+  evidence.observe('德赛。奥。')
+  expect(evidence.reconcile(src, witness)).toBe('奥德赛，将左下位置的标题改成分组明细')
+  for (const other of [
+    witness.replace('左', '右'),
+    witness.replace('分组', '小组'),
+    witness + '不对',
+    witness.slice(3),
+    witness.replace('分组', '分 组'),
+  ])
+    expect(evidence.reconcile(src, other)).toBe(src)
+  expect(evidence.reconcile(src + '，作罢', witness.slice(0, -1) + '，作罢')).toBe(src + '，作罢')
+  expect(new DirectionEvidence().reconcile(src, witness)).toBe(src)
+})
+
 it('never transposes text, opposing directions, or disputed measurements',()=>{
   const evidence=new DirectionEvidence()
   const raw='下角。左。卡片宽度调到310像素'
@@ -475,6 +495,32 @@ it('uses an acoustic location only for paired read questions and never upgrades 
   await expect(run(a,'右下现在还在选中状态吗')).rejects.toThrow()
   await expect(run('又上宽调到310像素','右上宽调到310像素')).rejects.toThrow()
   expect(board.calls.every(x=>x.method==='inspect')).toBe(true)
+})
+
+it('resolves read-only references to a past edit by field and version independently of the current selection', async () => {
+  const { board, run } = setup()
+  const question = '刚才更名的那一张，看看它的高度对不对？'
+  await expect(run(question)).rejects.toThrow()
+  await run('把门店客流改成进店人数吧')
+  expect(await run(question)).toMatch(/进店人数.*260/)
+  expect(await run('刚改名那张看看宽高是多少？', '刚刚明那张看看他的宽高对不对哈。')).toMatch(/进店人数.*380.*260/)
+  await expect(run('刚调过高度的那张尺寸是多少？')).rejects.toThrow()
+  await expect(run(question + '把它改成120')).rejects.toThrow()
+  board.state.artifacts[0]!.height += 12
+  await expect(run(question)).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(1)
+})
+
+it('accepts a standalone demonstrative after a unique title and rejects another matching literal', async () => {
+  const { board, run } = setup()
+  const phrase = '把上周汇总这一张的宽度设为298像素'
+  expect(await run(phrase)).toMatch(/上周汇总.*298/)
+  expect(await run('我刚才设置的那个宽度撤回，其他的修改留着')).toContain('撤销')
+  expect(board.state.artifacts[2]!.width).toBe(340)
+  board.state.artifacts[0]!.title = '上周汇总这一张'
+  await expect(run(phrase)).rejects.toThrow()
+  await expect(run('把上周那张的宽度设为298像素')).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(1)
 })
 
 it('grounds unqualified property requests in the active board, distinguishing name, selection and edit history',async()=>{

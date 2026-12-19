@@ -4,7 +4,7 @@ import { boardRequest, cornerUndo, geometry, pairedGeometry, spatialReference, t
 import { isDeepStrictEqual } from 'node:util'
 import { spokenOrdinal } from '../../shared/command-navigation'
 import { sameBinding, type WorkBinding } from './workspace-intent'
-import { recalledDimension, boardMeasurement, protectedInterfaceRead, undoBoard, undoTarget, sameLabel } from './interface-speech'
+import { recentCardQuestion, recalledDimension, boardMeasurement, protectedInterfaceRead, undoBoard, undoTarget, sameLabel } from './interface-speech'
 import type { InterfaceCommand } from './interface-native'
 import type { WorkLease } from './workspace'
 
@@ -59,10 +59,10 @@ function recentProperty(text:string) {
 
 export function boardCandidate(raw:string) {
   const text=raw.replace(/[\s，,。]+/gu,'')
-  if(namedMeasurement(text)||undoBoard(text)||implicitTitle(text)||comparesCards(text)||recentProperty(text)||selectedProperty(text))return true
+  if(recentCardQuestion(text)||namedMeasurement(text)||undoBoard(text)||implicitTitle(text)||comparesCards(text)||recentProperty(text)||selectedProperty(text))return true
   return (board.test(text)||directProperty(text)||spatialReference(text)||!!possibleCorner(text)||/^(?:请|帮我|给我|麻烦|把)*(?:选中|选的|被选中|当前选中)(?:的|这)[个张块]/u.test(text))&&
     !/侧[边栏屏]|侧面板|会话列表|定时任务|插件|知识库|浏览器|切换到|进入|新建|创建|打开看板|回到/u.test(text)&&
-    (asking.test(text)||action.test(text)||spatialReference(text)&&/没错|正确|对吗|确认/u.test(text)||!!boardMeasurement(text)||!!undoTarget(text))
+    (asking.test(text)||action.test(text)||spatialReference(text)&&/没错|正确|对吗|确认|核实|宽高/u.test(text)||!!boardMeasurement(text)||!!undoTarget(text))
 }
 
 async function inspect(lease:WorkLease):Promise<Board>{
@@ -219,7 +219,7 @@ function overlapReport(view:Board){
   return count?'当前有 '+count+' 组卡片重叠，'+pairs.join('、'):'当前看板的卡片没有重叠'
 }
 
-const wantsOverlap=/重叠|遮挡|叠[在到]|盖住/u
+const wantsOverlap=/重叠|遮挡|叠[在到压]|相叠|盖[住着]/u
 function attributes(view:Board,card:Card,size:boolean,selection:boolean){
   return label(card)+(size?'，宽 '+card.bounds.width+'、高 '+card.bounds.height+' 像素':'')+
     (selection?(view.selectedIds.includes(card.id)?'，已选中':'，未选中'):'')
@@ -435,9 +435,14 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
   // Without a role, ordinal or live selection the complete literal
   // subject must match the card title. Do not shorten a qualifier.
   if(!implicit&&!selection&&!board.test(address)&&!spatialReference(address)&&directProperty(compact)){
-    const named=address.replace(/^(?:请你?|麻烦你?|帮我|先|给我|再){0,4}(?:把|将)/u,'')
-      .replace(/的$/u,'').replace(/^[“"「《]|[”"」》]$/gu,'')
-    if(!matches[0]!.title||normal(matches[0]!.title)!==normal(named))throw Error(unique)
+    const subject = address.replace(/^(?:请你?|麻烦你?|帮我|先|给我|再){0,4}(?:把|将)/u, '').replace(/的$/u, '')
+    const unquote = (name: string) => normal(name.replace(/^[“"「《]|[”"」》]$/gu, ''))
+    const bare = subject.replace(/[这那]一?[张个块]$/u, '')
+    // A demonstrative may itself be part of a literal title. Demand a
+    // unique exact match across both readings, never a title fragment.
+    const labels = new Set([unquote(subject), unquote(bare)])
+    const exact = view.nodes.filter((n) => n.title && labels.has(normal(n.title)))
+    if (exact.length !== 1 || exact[0]!.id !== matches[0]!.id) throw Error(unique)
   }
   const node=matches[0]!
   const field=match[2]!.startsWith('宽')?'width':match[2]!.startsWith('高')?'height':'title'

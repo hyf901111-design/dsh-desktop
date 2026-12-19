@@ -17,7 +17,7 @@ it('keeps the vocative local until the user asks for a bound action',()=>{
 })
 
 it('removes only a spoken client address before a real request and preserves dictated names',()=>{
-  for (const name of ['奥德赛，','你好，奥德赛','EWork Odyssey: ','Odyssey ','Siren，奥德赛，']){
+  for (const name of ['奥德赛，','奥德。赛。','奥。德。赛，','你好，奥德赛','EWork Odyssey: ','Odyssey ','Siren，奥德赛，']){
     const body='把标题改成奥德赛回忆录'
     expect(withoutAddress(name+body,true)).toBe(body)
   }
