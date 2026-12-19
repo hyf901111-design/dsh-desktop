@@ -164,9 +164,12 @@ const replaceStyle=/(?:恢复|还原|改回|调回|复原|重置|套[回用]|按
 const styleRequest=/(?:字体|字重|字号|字型|颜色|样式|格式|风格|规范|默认|母版|模板)/u
 const restoreOnly=(text:string)=>replaceStyle.test(text)&&styleRequest.test(text)&&
  !/改成|换成|翻译|润色|重写|加[上个一]|追加|同时|并且|改文字|调整文字内容/u.test(text)
-const additional=/新增|添加|加[一上个]|插入|再补|补一|创建|新建|另[外添]|备注|文本框|讲稿/u
+const additional=/新增|添加|加(?:[上个]|一(?![倍成]))|插入|再补|补一|创建|新建|另[外添]|备注|文本框|讲稿/u
 export function presentationActions(text:string,actions:string[]){
-  if(!requestedRoles(text).size||filename.test(text)||additional.test(text)||!replace.test(text)&&!restoreOnly(text))return actions
+  if(!requestedRoles(text).size||filename.test(text)||additional.test(text))return actions
+  // The speaker named a field in an existing document. A transformation
+  // must address that field, never overlay another box or rename the file.
+  if(!actions.some(a=>a==='addText'||a==='text')&&!replace.test(text)&&!restoreOnly(text))return actions
   if(actions.every(a=>a==='rename'||a==='addText'||a==='text'))return ['text']
   return actions
 }
@@ -312,8 +315,22 @@ export async function singleFieldPlan(doc:WorkDocument,scope:WorkScope,text:stri
   if(scope.intent!=='edit'||scope.actions.length!==1||scope.actions[0]!=='text'||doc.pages.size!==1||
      filename.test(text)||additional.test(text)||/分别|全部|所有|两[栏边个]|每[个页张]|都改|同时|顺便|然后|再把.+再把/u.test(text))return
   const roles=requestedRoles(text)
-  if(roles.size>1)return
   const [slideId,page]=[...doc.pages][0]!
+  // A literal exchange uses the two saved fields verbatim. Sending the
+  // slide back for free-form rewriting risks changing figures or spelling.
+  if(roles.size===2&&!scope.selected&&/对调|互换|交换/u.test(text)&&
+      !/位置|(?:互换|交换|对调)(?:一下|两个|各自的)?(?:样式|字体|格式)|的(?:样式|字体|格式)(?:互换|对调)|移动|挪|翻译|润色|精简|替换|改成|补充|同时|调整/u.test(text)){
+    const fields=[...roles].map(role=>{
+      const choices=fieldChoices(page.elements,role,text)
+      if(choices.length>1)clarify(role,choices)
+      const field=choices[0]
+      if(!field?.style||field.locked||!field.text.trim())throw Error('未定位到两个可互换的文字字段')
+      return field
+    })
+    return {operations:fields.map((el,i)=>({op:'text',slideId,elementId:slideId+'E'+(page.elements.indexOf(el)+1),
+      text:fields[1-i]!.text}))}
+  }
+  if(roles.size>1)return
   const role=[...roles][0]
   const choices=role?fieldChoices(page.elements,role,text):visualFields(page.elements,text)??(scope.selected?page.elements:[])
   if(choices.length>1&&role)clarify(role,choices)

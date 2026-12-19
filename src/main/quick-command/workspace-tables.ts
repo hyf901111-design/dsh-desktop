@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto'
 import {spokenOrdinal} from '../../shared/command-navigation'
 import {parseRange, rangeAddress} from '../../shared/spreadsheet/workbook'
 import type {WorkScope} from './workspace'
@@ -59,6 +60,42 @@ export function describeTable(sample:Sample,instruction:string):Table|undefined{
   return score(a)>score(b)?a:b
 }
 
+const chartTypes:Record<string,string>={
+  柱状图:'bar',条形图:'horizontal',折线图:'line',面积图:'area',饼图:'pie',环形图:'donut',圆环图:'donut'
+}
+function namedMeasures(table:Table,text:string){
+  return table.measures.filter(m=>text.includes(m.name)&&
+    !table.measures.some(other=>other!==m&&other.name.includes(m.name)&&!text.replaceAll(other.name,'').includes(m.name)))
+}
+
+// After the scoped planner has authorized only addChart, a fully named
+// relation is enough to construct the operation. Never guess a range from
+// an example, the previous action or the position of the real pointer.
+export function tableChart(doc:WorkDocument,scope:WorkScope,text:string) {
+  if(scope.intent!=='edit'||scope.actions.length!==1||scope.actions[0]!=='addChart'||scope.selected||
+      scope.ranges.length||doc.view.sheets.length!==1||limited.test(text))return
+  const [tab]=doc.view.sheets
+  const table:Table|undefined=tab.table
+  if(!table||tab.truncated||table.records>120||!text.includes(table.category.name))return
+  const label=/(?:标题|图(?:表)?的?名字|图名)(?:就)?(?:叫|是|为|定为|用)[：:，,\s]*[“「"]?([^，,。；;”」"\n]{1,64})[”」"]?[。]?$/u.exec(text)
+  if(!label)return
+  const request=text.slice(0,label.index)
+  if(/排序|倒序|降序|升序|合计|总计|平均|排名|筛|分组|图例|轴|百分比|配色|数据标签|横向|竖向|转置|按行|按列|重叠|对数|累计|显示|同比|环比|汇总|前几|最后|[a-z]+\d+/iu.test(request))return
+  const keys=Object.keys(chartTypes).filter(k=>request.includes(k))
+  const measures=namedMeasures(table,request)
+  if(keys.length!==1||measures.length!==1)return
+  const byRow=table.seriesBy==='rows',m=measures[0]!
+  const cat=parseRange(table.category.range)
+  const data=parseRange(m.range)
+  const index=byRow?cat.c0:cat.r0
+  const sample=tab.samples[0] as Sample
+  const names=byRow?sample.cells[0]!.slice(1):sample.cells.slice(1).map(row=>row[0])
+  if(!index||names.some(cell=>value(cell)!=null&&String(value(cell)).trim()&&request.includes(String(value(cell)))))return
+  const range=rangeAddress({r0:cat.r0-(byRow?0:1),c0:cat.c0-(byRow?1:0),r1:data.r1,c1:data.c1})
+  return {operations:[{op:'addChart',sheetId:tab.sheetId,chartId:randomUUID(),title:label[1]!.trim(),
+    kind:chartTypes[keys[0]!],range,headers:true,seriesBy:table.seriesBy,category:0,series:[m.index]}]}
+}
+
 // Normalize chart semantics before the host sees the write. Only change
 // axes inside the requested rectangle, never grow it past the bound range.
 export function checkTablePlan(doc:WorkDocument,scope:WorkScope,text:string,ops:Data[]){
@@ -90,8 +127,7 @@ export function checkTablePlan(doc:WorkDocument,scope:WorkScope,text:string,ops:
     const start=byRow?source.c0:source.r0
     const end=start+table.records-1
     const axis=byRow?source.r0:source.c0
-    const metrics=table.measures.filter(m=>text.includes(m.name)&&
-      !table.measures.some(other=>other!==m&&other.name.includes(m.name)&&!text.replaceAll(other.name,'').includes(m.name)))
+    const metrics=namedMeasures(table,text)
     if(metrics.length&&!/(?:按行|按列|行系列|列系列|行列互换|转置)/u.test(text)){
       for(const op of changes.filter(o=>o.op==='addChart'&&o.kind!=='scatter')){
         const b=parseRange(op.range)

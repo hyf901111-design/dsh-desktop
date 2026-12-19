@@ -632,9 +632,9 @@ it('does not commit a partial multi-field swap or write into the wrong role',asy
   const f=existingTemplate()
   const bad={operations:[{op:'text',slideId:'P2',elementId:'P2E1',text:'野外安排'}]}
   const before=f.presentation.read(key)
-  await expect(f.run('把第二页的主标题和副标题对调',writeField,bad)).rejects.toThrow('全部指定')
+  await expect(f.run('同时改第二页的主标题和副标题，语言更生动',writeField,bad)).rejects.toThrow('全部指定')
   const other={operations:[...bad.operations,{op:'text',slideId:'P2',elementId:'P2E3',text:'野外安排'}]}
-  await expect(f.run('把第二页的主标题和副标题对调',writeField,other)).rejects.toThrow('匹配')
+  await expect(f.run('同时改第二页的主标题和副标题，语言更生动',writeField,other)).rejects.toThrow('匹配')
   expect(f.presentation.read(key)).toEqual(before)
 })
 
@@ -662,4 +662,31 @@ it('keeps the caption role when punctuation and the original label change, witho
   await f.run('把这页的图注换成本月采样',writeField)
   expect(f.view(2).find(e=>e.id==='source')).toMatchObject({role:'caption',text:'本月采样'})
   expect(f.after().slides[2]!.elements.slice(0,-1)).toEqual(slide.elements.slice(0,-1))
+})
+
+it('swaps two real fields without regenerating them, even within the same imported shape',async()=>{
+  const f=existingTemplate()
+  const original=f.view(1)
+  await f.run('把封面的标题和副标题两段文字互换，样式保留',writeField)
+  expect(f.view(1).map(e=>e.style)).toEqual(original.map(e=>e.style))
+  expect(f.view(1).map(e=>e.text)).toEqual([original[1]!.text,original[0]!.text,original[2]!.text,original[3]!.text])
+  expect(f.model).toHaveBeenCalledTimes(1)
+})
+
+it('transforms a named body in place even if a classifier proposed an overlay',async()=>{
+  const f=existingTemplate()
+  const before=f.view(2)
+  await f.run('第三页左栏正文，负责的人员增加一倍，其他的照旧',{intent:'edit',actions:['addText']},
+    {text:'由两位同事检查工具'})
+  expect(f.view(2)).toHaveLength(before.length)
+  expect(f.view(2).slice(0,4)).toEqual(before.slice(0,4))
+  expect(f.view(2).at(-1)?.text).toBe('由两位同事检查工具')
+})
+
+it('compiles named categorical charts locally from the editor schema after intent authorization',async()=>{
+  const f=fixture('spreadsheet')
+  await f.run('请插入环形图对比各代号的件数，图名叫本日库存。',{intent:'edit',actions:['addChart']})
+  expect(f.spreadsheet.load(key).workbook!.charts![0]).toMatchObject({range:'A1:B3',title:'本日库存',
+    kind:'donut',headers:true,seriesBy:'columns',series:[1],category:0})
+  expect(f.model).toHaveBeenCalledTimes(1)
 })

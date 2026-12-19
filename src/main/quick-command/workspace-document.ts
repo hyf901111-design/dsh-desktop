@@ -1,4 +1,4 @@
-import { checkTablePlan, describeTable } from './workspace-tables'
+import { checkTablePlan, describeTable, tableChart } from './workspace-tables'
 import { orderedThemes, missingThemes, requestedSlideCount, compileTemplateSlide, presentationTemplate, singleFieldPlan, templateGuide, addressablePage, bindPresentationFields, fieldGuide, requestedSlides, styleAnswer } from './workspace-presentation'
 import { address, parseRange, rangeAddress, safeFormula, type Range } from '../../shared/spreadsheet/workbook'
 import { capabilityArgumentIssue } from '../../../packages/dsh-research-task-runtime/client-capabilities.js'
@@ -253,7 +253,8 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
     !author?'只处理 instruction。lastTargets 只用来理解指代，勿重复之前的操作。truncated 表示数据不全，不能推断未读内容或按局部样本计算整体。':'',
     JSON.stringify(author?{instruction}:{instruction,lastTargets:doc.mode!=='spreadsheet'||/刚才|刚刚|刚做|上一步|上一条|前面|那[个张行列页块]|刚加|上次|之前|刚写|刚改|刚生成|previous|last edit/iu.test(instruction)?previous:undefined,mode:doc.mode,selectedOnly:scope.selected,document:doc.view})
   ].join('\n')
-  const local=doc.mode==='presentation'?await singleFieldPlan(doc,scope,instruction,ask):undefined
+  const local=doc.mode==='presentation'?await singleFieldPlan(doc,scope,instruction,ask):
+    doc.mode==='spreadsheet'?tableChart(doc,scope,instruction):undefined
   let raw=local?JSON.stringify(local):await ask(prompt)
   for(let pass=0;pass<2;pass++){
     const result=compilePlan(modelObject(raw),doc,scope,author,write,instruction)
