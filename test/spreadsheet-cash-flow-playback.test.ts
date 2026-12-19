@@ -115,7 +115,7 @@ it.each([true,false])('maintains the right chat and can import with the knowledg
   await adapter.runStep('import-file')
   expect(imported).toBe(true)
   expect(dropTarget.querySelector('[data-knowledge-drop-mask][hidden]')).toBeTruthy()
-  expect(importWorkbook).toHaveBeenCalledExactlyOnceWith({id:fileId,label:'三家公司季度财报.xlsx'})
+  expect(importWorkbook).toHaveBeenCalledExactlyOnceWith({id:fileId,label:'三家公司季度财报.xlsx'},true)
   expect(chatTab!.getAttribute('aria-selected')).toBe('true')
   expect(openLibrary).toHaveBeenCalledTimes(hasLibrary?0:1)
   expect(point.mock.calls.find(([action])=>action.action==='drag')?.[0]).toMatchObject({target:dropTarget,fromTarget:file})
