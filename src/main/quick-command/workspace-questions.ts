@@ -23,7 +23,7 @@ export function calculationQuestion(text:string,partial=false){
 // in this exact sheet session before the microphone can forward it.
 const sounds=new Set([...'个项组家行列笔类次场道种条位批站轮台'].map(c=>pinyin('哪'+c,{toneType:'none'})))
 const rank=/^哪[一1]?[个项组家行列笔类次场道种条位批站轮台]([\p{Script=Han}A-Za-z]{2,22})最([高低多少大小])(?:[?？]?(?:还[有剩]|[一总]共(?:是|有)?|有|大概|具体是?|大约|是|剩(?:下)?)?(?:多少|几|多大|多高|多低|多长)[^?？]{0,16})?[?？。]?$/u
-const total=/^(?:顺便|先|再|接着|另外|然后|你|您)*(?:请你?|麻烦你?|帮我|替我|给我|劳驾)+(?:算|统计|计算|核对|看|查).{1,50}(?:总共|一共|总计|合计|加在一起|加起来|平均).{0,28}(?:多少|几[个人项家件笔]).{0,8}$/u
+const total=/^(?:顺便|先|再|接着|另外|然后|你|您)*(?:请你?|麻烦你?|帮我|帮忙|替我|给我|劳驾)+(?:算|统计|计算|核对|看|查).{1,50}(?:总共|一共|总计|合计|加在一起|加起来|平均).{0,28}(?:多少|几[个人项家件笔]).{0,8}$/u
 function inspectionText(text:string){
   if(text.length>112)return ''
   const s=text.replace(/[\s，,。]/gu,'')
@@ -115,6 +115,6 @@ export function totalQuestion(text:string){
   const words=inspectionText(protectedTableRead(text)??text)
   // Allow the same complete question with a polite address. Do not
   // admit a fragment, a range qualifier or a second request as a unit.
-  const body=words.replace(/^(?:顺便|先|再|另外|你|您)*(?:请你?|麻烦你?|帮我|替我|给我|劳驾)+(?:算算?|计算|统计|核对|看看?|查查?|找找?)(?:一下|一遍)?/u,'')
+  const body=words.replace(/^(?:顺便|先|再|另外|你|您)*(?:请你?|麻烦你?|帮我|帮忙|替我|给我|劳驾)+(?:算算?|计算|统计|核对|看看?|查查?|找找?)(?:一下|一遍)?/u,'')
   return total.test(words)||grouped.test(body)||groupRank.test(body)||body!==words&&rank.test(body)
 }

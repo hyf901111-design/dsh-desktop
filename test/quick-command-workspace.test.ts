@@ -1732,3 +1732,27 @@ it('binds polite, field-first speaker reminders without rewriting numbers or cal
   expect(f.after().slides[2]!.remark).toContain('记得预留4分钟供提问')
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it('separates completed actions from their units in both quantitative questions and chart projections',async()=>{
+  const {metricAnswer,completedMeasure}=await import('../src/main/quick-command/workspace-metrics')
+  const {tableChart}=await import('../src/main/quick-command/workspace-tables')
+  const {totalQuestion}=await import('../src/main/quick-command/workspace-questions')
+  const sample={range:'A1:D4',cells:[['馆名','样品','已寄','已退回'],['北店',45,7,0],['东店',34,11,4],['南店',21,6,2]]}
+  const question='帮忙算一下这些店一共寄了多少件样品？',other=question.replace('寄了','记了')
+  const table=describeTable(sample,question)!
+  const doc={view:{sheets:[{sheetId,table,metrics:metricContext(table,sample,''),samples:[sample]}]}} as unknown as Parameters<typeof metricAnswer>[0]
+  expect(totalQuestion(question)).toBe(true)
+  const ask=vi.fn()
+  expect(await metricAnswer(doc,other,ask,question)).toBe('已寄合计 24')
+  expect(await metricAnswer(doc,'各家店的样品一共有多少件？',ask,question.replace('寄了','有'))).toBe('样品合计 100')
+  const command='画条形图，对比各馆名寄出去的样品，图名写物流情况'
+  const scope={intent:'edit',actions:['addChart'],ranges:[],chartLocal:command} as unknown as Parameters<typeof tableChart>[1]
+  expect(tableChart(doc,scope,command)?.operations[0]).toMatchObject({title:'物流情况',series:[2],kind:'horizontal'})
+  expect(completedMeasure(table,other,other)).toBeNull()
+  expect(await metricAnswer(doc,question,ask,question.replace('寄了','退回了'))).toBeUndefined()
+  expect(await metricAnswer(doc,other,ask,other)).toBeUndefined()
+  expect(completedMeasure(table,question,question.replace('寄了','退回了'))).toBeNull()
+  expect(completedMeasure(table,question,question.replace('寄了','没寄了'))).toBeNull()
+  expect(completedMeasure({...table,measures:[...table.measures,{...table.measures[1]!,name:'已记'}]},question,other)).toBeNull()
+  expect(ask).not.toHaveBeenCalled()
+})

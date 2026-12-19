@@ -1,4 +1,4 @@
-import {resolveSpokenLabel,spokenHeaders,verifyHeader} from './workspace-metrics'
+import {completedMeasure,resolveSpokenLabel,spokenHeaders,verifyHeader} from './workspace-metrics'
 import {randomUUID} from 'node:crypto'
 import {pinyin} from 'pinyin-pro'
 import {spokenOrdinal} from '../../shared/command-navigation'
@@ -88,7 +88,7 @@ const chartTypes:Record<string,string>={
 // Match the requested shape before the chart title. A quoted title can
 // itself contain another chart type or field. Never rewrite its contents.
 function chartRequest(text:string){
-  const label=/(?:标题|图(?:表)?的?名字|图名)(?:就)?(?:叫|是|为|定为|用)[：:，,\s]*[“「"]?([^，,。；;”」"\n]{1,64})[”」"]?[。]?$/u.exec(text)
+  const label=/(?:标题|图(?:表)?的?名字|图名)(?:就)?(?:叫|是|为|定为|写成?|用)[：:，,\s]*[“「"]?([^，,。；;”」"\n]{1,64})[”」"]?[。]?$/u.exec(text)
   const request=(label?text.slice(0,label.index):text).replace(/(?<=\p{Script=Han})[。\s]+(?=\p{Script=Han})/gu,'')
   const names=Object.keys(chartTypes).filter(k=>request.includes(k))
   const keys=names.filter(k=>!names.some(other=>other!==k&&other.includes(k)&&!request.replaceAll(other,'').includes(k)))
@@ -144,7 +144,9 @@ export function tableChart(doc:WorkDocument,scope:WorkScope,text:string) {
   if(!label&&(!/(?:和|与|、|跟|对比|对照|这[两2][行列]|作为|做[横纵]轴)/u.test(request)||
      /标题|图名|名字|图叫|命名|不要|空白|留空|颜色|[红蓝绿黄黑白]色|划分|计算|求和|分布|单独|分别|差值|差额|相减|差异率|差距图|取前|按大小|占比|求|标注/u.test(request)))return
   if(/排序|倒序|降序|升序|合计|总计|平均|排名|筛|分组|图例|轴|百分比|配色|数据标签|横向|竖向|转置|按行|按列|重叠|对数|累计|显示|同比|环比|汇总|前几|最后|[a-z]+\d+/iu.test(request))return
-  const measures=namedMeasures(table,request)
+  const completed=scope.chartLocal&&completedMeasure(table,request,chartRequest(scope.chartLocal).request)
+  if(completed===null)throw Error('没有确认要画的指标，请说出完整表头')
+  const measures=completed?[completed]:namedMeasures(table,request)
   if(measures.length!==1||!request.replaceAll(measures[0]!.name,'').includes(table.category.name))return
   const byRow=table.seriesBy==='rows',m=measures[0]!
   if(scope.directChart){
