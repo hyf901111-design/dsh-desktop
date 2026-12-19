@@ -2,7 +2,7 @@ import { spokenDestination } from './workspace-tables'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
 import { modelObject, deniedWork, explicitPages, inquiryOnly, namedModes, sameBinding, workMode, type WorkBinding, type WorkMode, type WorkRequest } from './workspace-intent'
-import { presentationAgreement, FieldQuestion, presentationActions, matchesPresentationUndo } from './workspace-presentation'
+import { directStyleLookup, presentationAgreement, FieldQuestion, presentationActions, matchesPresentationUndo } from './workspace-presentation'
 import { readDocument, planChanges, savedTargets, verifyChanges, workActions } from './workspace-document'
 
 export type EditorPosition = {revision?:number; sheetId?:string; range?:string; slideId?:string
@@ -27,6 +27,7 @@ export type WorkScope = {
   ranges:string[]
   actions:string[]
   formulas:boolean
+  styleLookup?:boolean
 }
 type LastEdit = {binding: WorkBinding; revision: string|number; actionId?:string; summary:string; sheetId?:string
   actions:string[]; fields:string[]; pageCount?:number}
@@ -119,6 +120,14 @@ export class WorkspaceRunner {
     const undo=[request.text,request.local??request.text].every(s=>directUndo.test(s.replace(/\s/g,'')))
     if(undo)return parseScope('{"intent":"undo"}',request)
     const mode=request.binding?.mode
+    // An explicit style question needs only the editor. Both transcripts
+    // still have to agree on the target. This path never grants write access
+    // and does not fall back to forwarding document text to a model.
+    if(mode==='presentation'&&request.local&&directStyleLookup(request.text)&&directStyleLookup(request.local)&&
+        presentationAgreement(request.text,request.local)){
+      const result=parseScope('{"intent":"read"}',request)
+      if(result)return {...result,styleLookup:true}
+    }
     const readOnly=inquiryOnly(request)
     const help=mode==='spreadsheet'?'写单元格和公式用 write，改样式或数字格式用 format，插入新图表用 addChart。注意复合意图，写入与格式化可同时请求，逐项列齐。':
       mode==='presentation'?'文件名才用 rename。页内的文字、标题、副标题、栏目、正文、标题样式都用 text。新增整页包含标题和正文只用 addSlide，演讲备注才用 notes。明确说选中时 selected=true。封面、封底和当前页均由客户端定位，不猜页码。':''

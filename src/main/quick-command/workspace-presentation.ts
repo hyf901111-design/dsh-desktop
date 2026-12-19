@@ -1,3 +1,4 @@
+import { pinyin } from 'pinyin-pro'
 import { matchesPresentationTextRange } from '../../shared/presentation-element-text'
 import { spokenOrdinal } from '../../shared/command-navigation'
 import { templateStyle, type TemplatePage } from '../presentation/voice-template'
@@ -63,8 +64,11 @@ export function missingThemes(themes:string[],ops:Data[]){
 // Neither text in the deck nor keys in the model reply may request a file.
 export function presentationTemplate(instruction:string,active?:string):Brand|undefined{
   if(active==='efund'||active==='efund-classic')return active
-  const compact=instruction.replace(/\s+/g,'')
-  if(/(?:易方达|efund)(?:基金)?(?:的|公司|标准|新版|经典|V[56]|版){0,3}(?:模板|母[板版]|版式)|(?:用|套用|按|照着)(?:一下|那个)?(?:易方达|efund).{0,12}(?:演示|ppt|幻灯片)/iu.test(compact))
+  // Match pronunciation only at the name slot of a known template.
+  // Never autocorrect the speaker's titles, data, names or body copy.
+  const compact=instruction.replace(/\s+/g,'').replace(/[\p{Script=Han}]{3}(?=(?:基金)?(?:的|公司|标准|新版|经典|旧版|V[56]|版|PPT|演示){0,4}(?:模板|母[板版]|版式))/giu,
+    name=>pinyin(name,{toneType:'none'})==='yi fang da'?'易方达':name)
+  if(/(?:易方达|efund)(?:基金)?(?:的|公司|标准|新版|经典|旧版|V[56]|版|PPT|演示){0,4}(?:模板|母[板版]|版式)|(?:用|套用|按|照着)(?:一下|那个)?(?:易方达|efund).{0,12}(?:演示|ppt|幻灯片)/iu.test(compact))
     return /(?:经典|旧版|V5)/iu.test(compact)?'efund-classic':'efund'
 }
 
@@ -157,13 +161,13 @@ const names:Record<string,string>={title:'页标题',heading:'栏目小标题',s
   caption:'图注',date:'日期',byline:'署名',kicker:'章节编号',footer:'页脚'}
 const roles:[string,RegExp][]=[
   ['subtitle',/副标[题提]|副题|\bsubtitle\b/iu],
-  ['chartTitle',/(?:图表?|柱状图|饼图|折线图)的?标题|chart title/iu],
+  ['chartTitle',/(?:图表?|柱状图|饼图|折线图)(?:上[方面边]?)?(?:那[个行])?的?(?:小?标题|题目)|图题|chart title/iu],
   ['heading',/小标题|栏[目框]?名|栏(?:目)?的?标题|内文标题|模块标题|分标题|段落标题|\bheading\b/iu],
   ['kicker',/章节(?:号|编号)|章号/iu],
   ['footer',/页脚|页面底部|footer/iu],
   ['date',/日期|汇报时间|落款时间|\bdate\b/iu],
   ['byline',/署名|汇报人|报告人|演讲人|作者|\bauthor\b/iu],
-  ['caption',/图注|表注|图例说明|来源说明|\bcaption\b/iu],
+  ['caption',/图注|表注|图表?(?:下方|下面|底下)(?:的|那行)?(?:来源|注释|说明)|图例说明|来源说明|\bcaption\b/iu],
   ['body',/正文|内文(?!标题)|段落(?!标题)|\bbody\b/iu],
   ['title',/标题|题目|\btitle\b/iu]
 ]
@@ -270,9 +274,38 @@ const clarify=(role:string,choices:Data[])=>{
 
 // Use a concrete local read for typography. This also avoids sending a
 // slide's contents to a model just to look up the point size of a title.
+export function directStyleLookup(text:string){
+  return /字号|几号字|字多大|几磅|多少磅|字体|字重|颜色|样式|格式|规范|对齐方式/u.test(text)&&
+    /[?？]|查一下|查查|告诉我|核对|检查|几个|几号|多大|多少|什么|几磅|是否符合/u.test(text)&&
+    !/改|换|写|做|用.{0,4}模板做|恢复|复原|重置|还原|调[回为整]|加[上粗个一]|新增|插入|怎么|为什么|帮我把|应用到|设成|设为|按.{0,12}排版|能不能|可不可以|提取|输出|生成|比较|对比|建议|分析|翻译|汇总|总结/u.test(text)
+}
+
+function templateSummary(brand:Brand,roles:Set<string>){
+  const prefix=brand==='efund'?'易方达 V6':'易方达经典版'
+  const guide:[string,string,string,number?][]=[
+    ['封面主标题','title','cover'],['封面副标题','subtitle','cover'],
+    ['内容页标题','title','content'],['栏目小标题','heading','content'],
+    ['通栏正文','body','content',15],['分栏正文','body','content',12],
+    ['图表标题','chartTitle','content'],['图注','caption','content',7],
+    ['署名','byline','cover'],['日期','date','cover']
+  ]
+  const entries=guide.flatMap(([label,role,kind,pt],i)=>{
+    if(roles.size?!roles.has(role)&&!(roles.has('title')&&role==='heading'):i>=6)return []
+    const layout=kind==='cover'?(brand==='efund'?'v6-1':'master-1'):(brand==='efund'?'v6-3':'master-3')
+    const spec=templateStyle(role,kind,layout,pt)
+    if(!spec)return []
+    return [label+' '+spec.pt+' 磅'+(spec.bold?'加粗':'')+' '+spec.color]
+  })
+  return entries.length?prefix+' 新建页 · 华文黑体_易方达。'+entries.join('，'):undefined
+}
+
 export function styleAnswer(doc:WorkDocument,instruction:string){
-  const standard=/规范|标准|原本|是否符合|应该用|默认/u.test(instruction)
-  if(!standard&&!/字体|几号字|字号|多少磅|字多大|几磅|字[号体]大小|什么颜色|对齐方式|样式|font size/iu.test(instruction)||
+  const brand=presentationTemplate(instruction,doc.view.template)
+  if(brand&&/模板|母版|版式/u.test(instruction)&&/规范|标准|分别|应该|默认|用什么|多大|几号|多少磅/u.test(instruction)&&
+    !/当前|现在|符合|一致|这页|这.{0,2}页|第.{1,3}页|对不对|原本|偏差|我这|幕上|封面|封底/u.test(instruction))
+    return templateSummary(brand,requestedRoles(instruction))
+  const standard=/规范|标准|原本|是否符合|应该用|默认|符合模板|跟模板.{0,4}一致/u.test(instruction)
+  if(!standard&&!/字体|几号字|字号|多少磅|字多大|几磅|字[号体]大小|颜色|字重|对齐方式|样式|格式|font size/iu.test(instruction)||
     /比较|不同|建议|分析|怎么|原因|为什么|汇总|总结/u.test(instruction))return
   const roles=requestedRoles(instruction)
   const details=[]
@@ -283,7 +316,7 @@ export function styleAnswer(doc:WorkDocument,instruction:string){
     for(const el of matches){
       if(!el.style||!el.style.pt||!el.style.font)return
       const {style,role,area}=el
-      const side=matches.filter(m=>m.role===role).length>1?sides[area]:''
+      const side=['heading','body'].includes(role)&&['left','right'].includes(area)||matches.filter(m=>m.role===role).length>1?sides[area]:''
       const format=(s:Data)=>{
         const alignment=({center:'居中',left:'左对齐',right:'右对齐',justify:'两端对齐'} as Record<string,string>)[s.align]??''
         return [s.font,s.pt+' 磅',s.bold?'加粗':'常规',s.color,alignment].filter(Boolean).join('，')
@@ -365,7 +398,7 @@ export function bindPresentationFields(doc:WorkDocument,scope:WorkScope,instruct
            op.start!==undefined||op.quote!==undefined)throw Error('文字编辑的目标或内容不明确')
         seen.add(element)
         if(element.role&&element.style){
-          if(roles.size===1&&!roles.has(element.role)&&!scope.selected)
+          if(roles.size&&!roles.has(element.role)&&!scope.selected)
             throw Error('没有匹配到指定的'+names[[...roles][0]!])
           if(roles.size===1&&!scope.selected){
             const choices=fieldChoices(page.elements,element.role,instruction)
@@ -382,6 +415,9 @@ export function bindPresentationFields(doc:WorkDocument,scope:WorkScope,instruct
     }
     op.slideId=page.id
   }
+  if(!scope.selected&&fields.size&&roles.size>1&&/(?:同时|各自|对调|互换|分别)/u.test(instruction)&&
+      !ops.some(op=>op.op!=='text')&&[...roles].some(role=>![...fields.values()].some(el=>el.role===role)))
+    throw Error('没有覆盖全部指定字段，原文未动')
   // Editing a lower paragraph first keeps the ranges of earlier fields
   // stable when the number of paragraphs in a body changes.
   const groups=new Map<string,number[]>()

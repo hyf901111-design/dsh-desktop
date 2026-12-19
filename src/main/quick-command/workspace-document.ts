@@ -232,6 +232,7 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
   if(!write&&doc.mode==='presentation'){
     const answer=styleAnswer(doc,instruction)
     if(answer)return {answer}
+    if(scope.styleLookup)throw Error('没有定位到明确样式，请说出页码、字段或所在位置')
   }
   // A new deck has no addressable elements. Request content only, and
   // compile it into the same native operations as an edit to an open deck.

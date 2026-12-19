@@ -625,6 +625,28 @@ test('separates a withdrawn clause from the next instruction but waits for a mis
   native.cancel(id)
 })
 
+test('ends a complete read question despite lagging words without splitting a pending object',async()=>{
+  for (const [partial,final,expected] of [
+    ['帮我核对一下，第六列是多少，符合刚才的','帮我核对一下，第六列是多少，符合刚才的要求吗？',1],
+    ['帮我核对一下，第六列是多少，再改成原来的','帮我核对一下，第六列是多少，再改成原来的格式',0],
+    ['请打开上次看的','请打开上次看的那份笔记',0]
+  ]){
+    const id='command-cloud-question-'+partial.length
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    const old=events.filter(e=>e.type==='command-end').length
+    native.__testCommandAudio(48000,Buffer.from(Float32Array.from({length:16800},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000)).buffer))
+    native.__testResult(id,partial,false,false)
+    native.__testCommandAudio(48000,Buffer.alloc(48*590*4))
+    native.__testTick(id,1,.59,true,0)
+    await flush()
+    assert.equal(events.filter(e=>e.type==='command-end').length-old,expected,partial)
+    native.__testResult(id,final,true,false)
+    native.cancel(id)
+    await flush()
+  }
+})
+
 test('separates rapid pane commands on a sampled pause without splitting unfinished speech', async()=>{
   const id='command-cloud-navigation'
   native.start(id,'zh-CN')

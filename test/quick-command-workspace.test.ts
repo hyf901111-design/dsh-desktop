@@ -612,3 +612,28 @@ it('honors a spoken destination over inferred selection but never an occupied bl
   await expect(f.run(task,infer,{operations:[fill]})).rejects.toThrow(/已有内容/)
   expect(f.onChange).toHaveBeenCalledTimes(1)
 })
+
+it('uses a read-only local typography lookup when both readings explicitly ask about the same fields',async()=>{
+  const f=existingTemplate()
+  const run=(text:string,local=text)=>f.runner.run({text,local,binding:f.runner.current()},f.abort.signal,vi.fn())
+  const inspect=await run('第三页的页标题和右边小标题分别是几号字？','第三页的页标题和右边小标题分别是几号字')
+  expect(inspect).toContain('右栏栏目小标题')
+  expect(inspect).toContain('15 磅')
+  expect(inspect).toContain('23 磅')
+  const summary=await run('麻烦查一下易方达模板的标题和正文分别应该用什么字号？')
+  expect(summary).toContain('封面主标题 28 磅')
+  expect(summary).toContain('通栏正文 15 磅')
+  expect(summary).toContain('分栏正文 12 磅')
+  expect(f.model).not.toHaveBeenCalled()
+  expect(f.presentation.read(key).revision).toBe(2)
+})
+
+it('does not commit a partial multi-field swap or write into the wrong role',async()=>{
+  const f=existingTemplate()
+  const bad={operations:[{op:'text',slideId:'P2',elementId:'P2E1',text:'野外安排'}]}
+  const before=f.presentation.read(key)
+  await expect(f.run('把第二页的主标题和副标题对调',writeField,bad)).rejects.toThrow('全部指定')
+  const other={operations:[...bad.operations,{op:'text',slideId:'P2',elementId:'P2E3',text:'野外安排'}]}
+  await expect(f.run('把第二页的主标题和副标题对调',writeField,other)).rejects.toThrow('匹配')
+  expect(f.presentation.read(key)).toEqual(before)
+})

@@ -945,7 +945,15 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       const BOOL trailingParticle = needsObject && [clause hasSuffix:@"的"] &&
         [clause rangeOfString:@"打开|查看|进入|回到|切换|选择|搜索|查找|新建|创建|输入|点击|关闭|第|[这那]个|我[想要]|帮我|给我"
                       options:NSRegularExpressionSearch].location == NSNotFound;
-      const bool softPause = completeBlank || trailingParticle || (punctuation && !needsObject);
+      // An on-device partial can still end with 的 while the speaker has
+      // finished a longer read-only question. Keep the full window for
+      // unfinished commands, especially ordinals, targets and writes.
+      const BOOL queryTail = needsObject && [clause hasSuffix:@"的"] &&
+        [clause rangeOfString:@"^(?:先|再|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我|我想知道)*(?:看|查|比较|对比|核对|检查|读|告诉我).{3,}(?:什么|多少|几[个号磅行列]|哪[个家页]|是否).{1,}的$"
+                      options:NSRegularExpressionSearch].location != NSNotFound &&
+        [clause rangeOfString:@"改|写|填|补|加|做|建|生成|输入|开[启关]|打开|关闭|选中|点击|发送|删除"
+                      options:NSRegularExpressionSearch].location == NSNotFound;
+      const bool softPause = completeBlank || trailingParticle || queryTail || (punctuation && !needsObject);
       if (silence >= (softPause ? .53 : needsObject ? .85 : .43)) {
         [self rotateCommand:session submit:YES];
         return;
