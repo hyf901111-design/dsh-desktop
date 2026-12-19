@@ -248,7 +248,7 @@ export function sheetUndoKind(text:string){
       noun=>['公式','数据','数字'].find(field=>pinyin(noun,{toneType:'num'})===pinyin(field,{toneType:'num'}))??noun)
   // The recognizer sometimes punctuates a spoken “吧” as a question.
   // Only accept this medial break before a complete preservation clause.
-  const head=words.replace(/(?:[，,]|(?<=吧)[?？])?(?:表格?里?的?)?(?:数[字据]|原始数据|单元格|公式|其他内容|(?:刚才|刚刚|上一步)?(?:加|算|填|写)(?:出来|上|入)?的(?:[那这]?(?:一|几)?[行列]|[那这]些))(?:都|要|还|照样)*(?:留着|保留|保持原样|照旧)[。.!！]*$/u,'')
+  const head=words.replace(/(?:[，,]|(?<=吧)[?？])?(?:表格?里?的?)?(?:(?:前面|之前|先前|原来|原有)的)?(?:数[字据]|原始数据|单元格|公式|其他内容|(?:刚才|刚刚|上一步)?(?:加|算|填|写)(?:出来|上|入)?的(?:[那这]?(?:一|几)?[行列]|[那这]些))(?:都|要|还|照样)*(?:留着|保留|保持原样|照旧)[。.!！]*$/u,'')
   const topic=/^(?:请你?|麻烦你?|帮我|替我|给我|把)*(?:刚才|刚刚|刚(?=添?加|插入|做|画|设置|调整|改)|上一次|上一步|最后一步|最后(?=[那这][张个]图))(?:添加|插入|做|画|设置|调整|加(?!粗)|改)?的?(?:[这那](?:张|个|次|项))?(.{1,5}?)(?:还是|先|给我|帮我)*(?:撤销|还原|退回|撤了)(?:一下)?(?:吧|了)?[。.!！]*$/u.exec(head)
   // Recover the short time qualifier only between an explicit undo
   // and an explicit operation. Do not repair the verb or its object.

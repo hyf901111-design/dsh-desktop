@@ -90,6 +90,15 @@ export function parseScope(answer:string,request:WorkRequest):WorkScope|undefine
     if(selected || /当前|这[个张份页]|选中|原来|上面|选区|已有|原表|刚才/.test(text)) return
   } else if(mode!==request.binding?.mode) return
   if(intent==='undo' && !/撤销|撤回|还原|退回|undo/iu.test(text)&&!(mode==='spreadsheet'&&sheetUndoKind(text)))return
+  if(intent==='undo'&&mode==='spreadsheet'){
+    // Two unknown objects are not a match. A model may not turn a
+    // qualified undo into permission to undo an unrelated saved edit.
+    const counterpart=request.local??text
+    if(![text,counterpart].every(simpleSheetUndo)){
+      const kind=sheetUndoKind(text)
+      if(!kind||kind!==sheetUndoKind(counterpart))return
+    }
+  }
   if(intent!=='read'&&inquiryOnly(request))return
   const destination=mode==='spreadsheet'&&intent==='edit'&&requested.includes('write')?spokenDestination(text):undefined
   const heard=destination&&request.local?spokenDestination(request.local):undefined
@@ -112,6 +121,9 @@ export function parseScope(answer:string,request:WorkRequest):WorkScope|undefine
 }
 
 const directUndo = /^(?:请你?|帮我|麻烦你?|给我)*(?:撤销|还原|退回)(?:(?:刚才的?)?(?:上一步|上一次|最后一步))?(?:操作|修改|更改)?[。.!！]*$/u
+const simpleSheetUndo=(s:string)=>directUndo.test(s.replace(/\s/gu,''))||
+  /^(?:请你?|帮我|麻烦你?|给我)*(?:撤销|撤回|还原|退回)(?:一下)?(?:刚才|刚刚|上一步|上一次|最后一步)的?(?:操作|修改|更改)?(?:吧)?[。.!！]*$/u.test(s.trim())||
+  /^(?:please )?undo(?: (?:the )?(?:last|previous) (?:edit|change|action))?[.!]*$/iu.test(s.trim())
 export type WorkspaceControl = Pick<WorkspaceRunner,'current'|'run'> & Partial<Pick<WorkspaceRunner,'prepare'|'invalidateUndo'|'acceptsChoice'|'clearChoice'>>
 export class WorkspaceRunner {
   private last?: LastEdit
@@ -149,6 +161,7 @@ export class WorkspaceRunner {
        confirmedTemplateBrief(request.text,request.local))
       return parseScope('{"intent":"create","mode":"presentation"}',request)
     if(mode==='spreadsheet'){
+      if([request.text,request.local??request.text].every(simpleSheetUndo))return parseScope('{"intent":"undo"}',request)
       const kind=sheetUndoKind(request.text)
       if(kind&&(!request.local||kind===sheetUndoKind(request.local)))return parseScope('{"intent":"undo"}',request)
     }
