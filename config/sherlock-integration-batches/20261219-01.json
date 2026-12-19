@@ -1,0 +1,554 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261219-01",
+  "branch": "codex/integration/20261219-01",
+  "baseMainCommit": "9adc5d63a85a405ca1ac035461271e50e57f986d",
+  "expectedMainCommit": "9adc5d63a85a405ca1ac035461271e50e57f986d",
+  "createdAt": "2026-12-19T14:57:53.111Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "从普通对话发布和更新本地应用、右侧快捷入口、可排序导航、聊天检索与应用管理会话",
+        "branch": "codex/feat/chat-app-publish-20261219",
+        "baseCommit": "1f0dd1e337420f7f33b2e23eba8f4b9858914c9b",
+        "tipCommit": "d3d6fb6eef34ec92c6e18e92f6cba2149b307fd1",
+        "commits": [
+          {
+            "commit": "0a3a8c00f68d51055700b16266b654381bc45f25",
+            "parents": [
+              "1f0dd1e337420f7f33b2e23eba8f4b9858914c9b"
+            ],
+            "subject": "支持横竖侧栏拖动应用排序，取消固定数量限制并将超出空间的入口收入更多"
+          },
+          {
+            "commit": "b2194fa505b6e2ef3226c259f064fe52928453d5",
+            "parents": [
+              "0a3a8c00f68d51055700b16266b654381bc45f25"
+            ],
+            "subject": "在全局和聊天最近会话中搜索本机消息并定位原文，支持查找联系人"
+          },
+          {
+            "commit": "ccc1700ce8822a916dc842b6c3e8449ce701e894",
+            "parents": [
+              "b2194fa505b6e2ef3226c259f064fe52928453d5"
+            ],
+            "subject": "识别普通对话的发布请求并按账号保存应用来源与可恢复的版本关联"
+          },
+          {
+            "commit": "d31fe2c257e2fcf91b04fc07341ee9d7c70f8e6f",
+            "parents": [
+              "ccc1700ce8822a916dc842b6c3e8449ce701e894"
+            ],
+            "subject": "从对话文件、预览和互动组件发布本机应用并在原对话更新版本"
+          },
+          {
+            "commit": "95ee223b580c4965d1dbb2c89b7ecde56b899e66",
+            "parents": [
+              "d31fe2c257e2fcf91b04fc07341ee9d7c70f8e6f"
+            ],
+            "subject": "按确认把自建应用加入右侧加号菜单，支持移除入口和从原对话删除项目"
+          },
+          {
+            "commit": "b0916cd236f756902cbab9642af9e698f805c17a",
+            "parents": [
+              "95ee223b580c4965d1dbb2c89b7ecde56b899e66"
+            ],
+            "subject": "让定时任务右侧会话读写中间表单、检查执行记录、授权工具并确认运行或删除"
+          },
+          {
+            "commit": "ec46200adbdd6b08c02a8ccc43e096a16fb48326",
+            "parents": [
+              "b0916cd236f756902cbab9642af9e698f805c17a"
+            ],
+            "subject": "在插件管理中创建和修订个人技能，保留资源与开关并校验自建插件清单"
+          },
+          {
+            "commit": "5d1a3fc92a400763409c24a9a9935ccc17a3479a",
+            "parents": [
+              "ec46200adbdd6b08c02a8ccc43e096a16fb48326"
+            ],
+            "subject": "将插件表单与右侧会话绑定，保护未保存内容和凭据并校验视图版本"
+          },
+          {
+            "commit": "d881fabea828edd83d19d9b226dcc093d574e75a",
+            "parents": [
+              "5d1a3fc92a400763409c24a9a9935ccc17a3479a"
+            ],
+            "subject": "接通插件右侧会话的应用、插件、技能与 MCP 创建、配置、权限和市场操作"
+          },
+          {
+            "commit": "951ec64c3d7edae2cd4a878bdba27171f63f5a33",
+            "parents": [
+              "d881fabea828edd83d19d9b226dcc093d574e75a"
+            ],
+            "subject": "区分填写与保存任务草稿，核对当前选择并避免将询问当成立即运行"
+          },
+          {
+            "commit": "00f58909cc93db170e64c1c1648235afdfde27e4",
+            "parents": [
+              "951ec64c3d7edae2cd4a878bdba27171f63f5a33"
+            ],
+            "subject": "合并应用改版与添加右侧菜单的确认，移除入口和删应用只走原生弹窗"
+          },
+          {
+            "commit": "b91b18cdc7e94fb988cd43d60198744d9ea246e6",
+            "parents": [
+              "00f58909cc93db170e64c1c1648235afdfde27e4"
+            ],
+            "subject": "兼容旧文件编辑菜单升级，确保发布应用入口只安装一次"
+          },
+          {
+            "commit": "d3d6fb6eef34ec92c6e18e92f6cba2149b307fd1",
+            "parents": [
+              "b91b18cdc7e94fb988cd43d60198744d9ea246e6"
+            ],
+            "subject": "识别右侧「＋」菜单原文和简短的添加移除指令，避免误删应用"
+          }
+        ],
+        "files": [
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/chat-app-publication.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/client-capabilities.d.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/client-capabilities.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/client-mode-profile.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/session-completion-notifications.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/conversation-components.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/deliverable-cards.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/figma-native-file-menu.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/knowledge-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/patch-sherlock-better-sidebar.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/research-tab-icons.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/spreadsheet-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-factory-build.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-factory-bundles.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-factory-projects.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/chat-app-reviews.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/chat-app-source.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/integrations/service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/integrations/skill-import.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/store.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/native-file-menu.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/scheduled/task-runner.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/scheduled/task-store.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/state/integration-authoring.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/state/integration-capabilities.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/management-capabilities.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/state/management-helpers.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/state/management-workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/research-context-bridge.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/state/scheduled-capabilities.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/catalog.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/chat-publication.css"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/chat-publication.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/panel.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/projects.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-refinements.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/integration-ui-copy.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/integrations/connection-form-controller.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/integrations/view.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/management-workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/conversation.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/navigation-shortcuts.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/navigation-shortcuts.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-boards-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/scheduled/view.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/sidebar-session-search.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/sidebar-session-switcher.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/app-factory-catalog.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/shared/chat-app-publication.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/integration-ui.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/shared/management-workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/messaging.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/navigation-shortcuts.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/research-boards.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-unpublish.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/chat-app-links.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/chat-app-publication-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/chat-app-publication.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/chat-app-review.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/chat-app-source.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/client-capabilities.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/client-capability-service.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/client-mode-profile.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/conversation-component-interaction.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/deliverable-cards.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/figma-native-file-menu.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/figma-panel-motion-runtime.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/integration-english-ui.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/integration-legacy-service.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/integration-legacy-view.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/integration-managed-authoring.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/integration-view.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/management-integrations.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/management-workspace.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-desktop.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/messaging-search-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/messaging-search.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-workspace-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/native-file-menu.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/navigation-shortcuts.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/scheduled-task-view.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/scheduled-tasks.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/session-completion-bridge.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/sidebar-app-order-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/sidebar-session-switcher-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/workspace-mode-welcome.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "--testTimeout",
+              "60000",
+              "--maxWorkers=4",
+              "test/chat-app-publication-browser.test.ts",
+              "test/chat-app-publication.test.js",
+              "test/chat-app-links.test.ts",
+              "test/chat-app-source.test.ts",
+              "test/chat-app-review.test.ts",
+              "test/figma-panel-motion-runtime.test.ts",
+              "test/figma-native-file-menu.test.js",
+              "test/sidebar-app-order-browser.test.ts",
+              "test/navigation-shortcuts.test.ts",
+              "test/messaging-search.test.ts",
+              "test/messaging-search-browser.test.ts",
+              "test/management-workspace.test.ts",
+              "test/management-integrations.test.ts",
+              "test/integration-managed-authoring.test.ts",
+              "test/integration-view.test.ts",
+              "test/client-capability-service.test.ts",
+              "test/scheduled-task-view.test.ts",
+              "test/session-completion-bridge.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "对话发布与版本、右侧菜单、双向导航、消息与联系人检索、插件及定时任务工作区聚焦检查通过",
+            "verifiedCommit": "d3d6fb6eef34ec92c6e18e92f6cba2149b307fd1",
+            "completedAt": "2026-12-19T14:57:31Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过",
+            "verifiedCommit": "d3d6fb6eef34ec92c6e18e92f6cba2149b307fd1",
+            "completedAt": "2026-12-19T14:57:48Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "使用 Chrome、原生渲染器补丁、临时 SQLite 项目和隔离插件服务验证多份发布、版本切换、确认与取消、横竖拖动、聊天定位及工作区表单。真实共享客户端在集成工作树构建后单独验收。"
+        },
+        "acceptanceCriteria": [
+          "对话指令与成果菜单均能预览和发布本地应用，原会话改版保留入口、版本和数据",
+          "右侧加号入口支持确认添加及移除，永久删除另行确认并保留原会话源文件",
+          "展开及折叠侧栏都能拖动换序，超出可用宽高的固定项可从更多访问",
+          "全局查询本账号聊天记录和联系人，最近会话入口能定位原消息",
+          "右侧会话能读写插件、应用、MCP、技能及定时任务，遵守当前账号、草稿版本和原生确认"
+        ],
+        "risks": [
+          "仅限本机构建，不做线上迁移、发版或自动推广。",
+          "本地发布需要可独立运行的前端或可在客户端隔离构建的项目。外部 OAuth 和实际发信、定时执行不使用用户账号测试。"
+        ],
+        "generatedAt": "2026-12-19T14:57:51Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npx",
+        "vitest",
+        "run",
+        "--testTimeout",
+        "60000",
+        "test/workspace-mode-welcome.test.js",
+        "test/client-mode-profile.test.js",
+        "test/client-capabilities.test.js",
+        "test/knowledge-composer.test.js"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}
