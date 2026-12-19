@@ -34,6 +34,8 @@ export type InterfaceSnapshot = {
   busy?:boolean
   facts:Partial<Record<InterfaceFact,string>>
   groups?:Record<string,InterfaceList>
+  // Stable selection IDs only. Never expose the contents of the search input.
+  selected?:Partial<Record<InterfaceField,string>>
   fields:Partial<Record<InterfaceField|'search',readonly string[]>>
 }
 export type InterfaceRequest = { token?:string; change?:InterfaceChange }

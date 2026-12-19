@@ -200,8 +200,9 @@ function observe(doc:Document,host:InterfaceHost):State{
     const items=[...root.querySelectorAll('.knowledge-file-list .knowledge-file-title')]
     if(items.length)list(facts,items,':scope > span:first-child')
   }
-  const selected=(Object.keys(handles) as (keyof typeof handles)[]).filter(f=>f!=='search')
-    .map(field=>option(field,handles[field]!.value))
+  const active=(Object.keys(handles) as (keyof typeof handles)[]).filter(f=>f!=='search')
+  data.selected=Object.fromEntries(active.map(field=>[field,handles[field]!.value]))
+  const selected=active.map(field=>option(field,handles[field]!.value))
   if(selected.length)facts.filters='当前选择'+selected.join('、')
   return data
 }
@@ -274,7 +275,7 @@ export function commandInterface(doc:Document,host:InterfaceHost) {
     }
     const next=win.crypto.randomUUID()
     last={token:next,state,owner}
-    return {token:next,surface:state.surface,busy:state.busy,fields:state.fields,facts:state.facts,groups:state.groups}
+    return {token:next,surface:state.surface,busy:state.busy,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups}
   }
   return {inspect,invalidate}
 }

@@ -673,3 +673,57 @@ it('corroborates an unchanged inspection across a disrupted protective lead-in, 
   expect(pairedInspection(clean+'改名叫展厅',clean)).toBeUndefined()
   expect(pairedInspection('看板别动啊，把这个卡片宽度改为290像素',clean)).toBeUndefined()
 })
+
+it('resolves control captions before answering on the replaced list and never changes feature switches', async () => {
+  const {page,run,state}=await fixture('plugin')
+  try {
+    const receipt=await run('麻烦切到应用那个分类，里面第一个是什么来着？')
+    expect(receipt).toContain('产品目录')
+    expect(receipt).not.toContain('地图检索')
+    await run('换分类到 MCP。哈。')
+    expect(await run('这下面两条叫什么？再把启用状态逐条告诉我。')).toMatch(/报表工具.*已启用.*档案工具.*未启用/u)
+    expect(await run('切回机能液铅，顺便看看启用和关闭的各有多少。','窃回技能夜迁，顺便看看启用和关闭的各有多少。')).toMatch(/已启用 3 项.*未启用 1 项/u)
+    expect(await run('用列表的搜索栏查一下手册。','用列表的搜索蓝茶一下手册。')).toContain('1 项')
+    expect(await run('念一下当前结果的名字和开关状态')).toMatch(/手册排版.*已启用/u)
+    expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft',text:'保留原稿'})
+  } finally { await page.close() }
+})
+
+it('blocks mismatched targets before consulting any previous list or applying unconfirmed input',async()=>{
+  const {page,run,get}=await fixture('plugin')
+  try {
+    await expect(run('换到插件分类，第一条叫什么？','换到应用分类，第一条叫什么？')).rejects.toThrow()
+    await expect(run('用搜索框查一下差旅','用搜索框查一下茶旅')).rejects.toThrow()
+    expect((await get({})).facts).toMatchObject({filters:'当前选择插件',search:'搜索框为空'})
+  } finally {await page.close()}
+})
+
+it('keeps a named task facet, reads the two boundaries in display order and scopes follow-up filters',async()=>{
+  const {page,get,run,state}=await fixture('scheduled')
+  try{
+    await run('只留暂停的任务')
+    expect(await run('范围缩到全局那类的，办完的没办完的都给我列出来啊。')).toMatch(/全局任务.*4 条任务.*西区晨报.*供应商核验/)
+    expect(await run('就按现在这列表的顺序，把开头和结尾那两项的名字还有执行状态都读下呗')).toMatch(/西区晨报.*已开启.*供应商核验.*已暂停/)
+    expect(await run('就刚才那范围里再加点条件，只看暂停的任务，把它们的名字列出来。')).toMatch(/全局任务.*1 条任务.*供应商核验/)
+    await run('把我刚。加的。状态条件。撤。掉。恢复成全部类型的，还是全局任务哈。','把我刚家的状态条件撤掉恢复成全部类型的还是全局任务哈。')
+    expect((await get({})).facts.filters).toMatch(/全部、全局任务/u)
+    await run('按现在的范围搜一下排班')
+    expect(await run('不用打开任务，就把刚才搜索后排在第一条的任务名字报给我，还有它现在是不是开启的状态啊')).toMatch(/校对排班.*已开启/u)
+    expect(await run('把状态、类型还有搜索的限制都撤了，现在总数是多少啊？')).toContain('6 条任务')
+    expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft',text:'保留原稿'})
+  }finally{await page.close()}
+})
+
+it('treats retained selections as preconditions and fails closed on an unexpected page or scope',async()=>{
+  const {page,get,run}=await fixture('plugin')
+  try{
+    await run('搜索地图')
+    await expect(run('把刚才的检索词清掉就行，还在技能分类，告诉我现在的选中分类。')).rejects.toThrow()
+    expect((await get({})).facts).toMatchObject({search:'已输入搜索词',filters:'当前选择插件'})
+    await run('切回技能页签')
+    await run('搜一下手册')
+    expect(await run('把现在筛出来的技能的名字和开关状态读一下，别改')).toMatch(/手册排版.*已启用/u)
+    expect(await run('把刚才的检索词清掉就行，还在技能分类，告诉我现在的选中分类。')).toMatch(/当前选择技能|搜索框为空/u)
+    expect((await get({})).facts).toMatchObject({search:'搜索框为空',filters:'当前选择技能'})
+  }finally{await page.close()}
+})

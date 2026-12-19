@@ -8,8 +8,8 @@ import { withdrawnRequest } from '../../shared/spoken-navigation'
 // remains read-only even if the second recognizer omits the qualification.
 const surface = /已(?:暂停|开启|完成|启用)|看板|画板|画布|卡片|组件|页签|侧栏|侧屏|边栏|面板|标签页|页面|界面|应用|任务|插件|技能|知识库|文件|结果|筛选|条件|匹配项|排序|当前页|分类|列表|分组|条目|状态|类型|主题|会话|工作区|(?:按|依照).{1,6}(?:时间|最近|分组)/u
 const question = /什么|哪[个一几里儿种类页些]|啥|多少|几[条项个类种份]|是否|是不是|有没有|还是|怎么排|怎么分|还[有剩]|[吗呢][呀啊]?[?？]?$|读[给出一下]|念[给一出下]|名字|名称|报一下|列出|数量|状态|排序方向/u
-const protection = /(?:请|也|就|先)?(?:别|不用|不要)(?:给我)?(?:改动?|动|修改|变动|更改|换|切换?|跳转)(?:(?:当前|现在|刚才|原来|已有|现有|我)的?)?(?:页(?:面|签)?|界面|见面|设置|筛选(?:条件)?|条件|状态|排序|分类|列表|选项|主题|内容|位置|标签页|什么|啥)(?:哈|啊|哦|了|呀|吧)?/u
-const danger = /(?<![分差类级特区识个])别(?!的|为)|不要|不许|禁止|先不|没让|如果|要不要|假如|说过|[他她我你]说|转述|有人|同事|算了|等等|等一|稍等|打住|撤回|取消|不对|改主意|先停|密码|验证码|密钥|隐私|付款|支付|转账|发[送给到]|授权|安装|下载|上传(?!的|过的|来源|文件)|保存|提交|复制|粘贴|写入|填入|修改|改成|换到|切换|打开|关闭|点开|点击|展开一下|收起来|清空|删|新建|创建|切到|执行|启动|添加|移动|挪|操作|只看|只显示|只留|筛出|筛一下|搜一下|输入/u
+const protection = /(?:请|也|就|先)?(?:别|不用|不要|不想)(?:给我)?(?:改动?|动|修改|变动|更改|换|切换?|跳转)(?:(?:当前|现在|刚才|原来|已有|现有|我)的?)?(?:页(?:面|签)?|界面|见面|设置|筛选(?:条件)?|条件|状态|排序|分类|列表|选项|主题|内容|位置|标签页|什么|啥)(?:哈|啊|哦|了|呀|吧)?/u
+const danger = /(?<![分差类级特区识个])别(?!的|为)|不要|不许|禁止|先不|没让|如果|要不要|假如|说过|[他她我你]说|转述|有人|同事|算了|等等|等一|稍等|打住|撤回|取消|不对|改主意|先停|密码|验证码|密钥|隐私|付款|支付|转账|发[送给到]|授权|安装|下载|上传(?!的|过的|来源|文件)|保存|提交|复制|粘贴|写入|填入|修改|改成|换到|切换|打开|关闭|点开|点击|展开一下|收起来|清空|删|新建|创建|切到|执行|启动|添加|移动|挪|操作|只看|只显示|只留|筛出(?!来?的)|筛一下|搜一下|输入/u
 export function protectedInterfaceRead(raw:string,partial=false):string|undefined {
   // Seed can segment one spoken qualifier into several fragments. This
   // normalization is limited to a read-only question, never literal input.
@@ -18,6 +18,8 @@ export function protectedInterfaceRead(raw:string,partial=false):string|undefine
   // Scope “tell me” to a question. Never grant write authority because
   // speech-to-text interpreted an address as reported speech or vice versa.
   const inspection=text
+    .replace(/^(?:请|先)?(?:不用|不要|别)(?:点开|打开|展开|进去)(?:这(?:个|条)|任何|那个)?(?:任务|文件|项目|页面|详情|条目|插件|技能)(?:详情)?(?=.{0,42}(?:名字|名称|状态|几条|多少|第[一二三四五六\d]))/u,'')
+    .replace(/(?:刚才|之前|刚刚)?(?:搜索|筛选)(?:完|之后|后)(?:的)?(?=排在|列表|结果|第|中|里)/gu,'当前结果')
     .replace(/^(?:先|请)?(?:别|不要|不用)(?:乱)?(?:改动?|动|换|操作)[呀啊哈哦]?(?=(?:只|就|告诉|帮我|跟我|给我|替我|我只|我想|我就))/u,'')
     .replace(/(?:给我|跟我|帮我|替我)说(?:下|一下|说)/gu,'报一下')
     .replace(/(?<=(?:个|条|项|份|张)(?:的)?)他(?=叫(?:什么|啥)|的?(?:名字|状态|名称))/gu,'它')
@@ -27,7 +29,7 @@ export function protectedInterfaceRead(raw:string,partial=false):string|undefine
     .replace(/(?:页面|界面|筛选|列表|条件|屏幕|窗口)?(?:请|也|就|先)?(?:别乱(?:动|改|碰)|别动(?:它们?|他们?|这些)|(?:就|只)(?:看看|查查|问问|看一下)(?:先)?(?:不|别|不要|不用)(?:操作|动它们?|动手))(?:啊|了|呀|哈)?[?？]?$/u,'')
     .replace(/(没(?:有)?|未)打开的/gu,'$1启用的')
     .replace(/(?:有没[有]?|是否)打开/gu,'是否开着')
-  const body=inspection.replace(protection,'').replace(/(?:可|请|先|你)?(?:别|不用|不要)(?:给我)?(?:切换|改动|更改|移动)(?:了|咯|哦|哈|啊|呀|下)?[?？]?$/u,'')
+  const body=inspection.replace(protection,'').replace(/(?:可|请|先|你)?(?:别|不用|不要)(?:给我)?(?:切换|改动?|更改|移动)(?:了|咯|哦|哈|啊|呀|下)?[?？]?$/u,'')
   if(body!==text && surface.test(body)&&question.test(body)&&!danger.test(body)&&!withdrawnRequest(body))return body
   // An explicit comparison can end with a prohibition to switch the
   // current display. Keep this strictly read-only, even with a truncated
@@ -101,7 +103,7 @@ export function pendingViewQualifier(text:string){
     const stem=words.replace(/(?:别|不要|不用)(?:改|换|切换?|动)?(?:分|分类|页|类|状|排)?$/u,'')
     if(scopedQuery(stem+'别换分类'))return true
   }
-  const incomplete=/^(.{1,85}?)(?:请|先)?(?:别|不用|不要)(?:给我)?(?:改动?|动|修改|变动|更改|换|切换?|跳转)(?:(?:当|当前|现|现在|刚|刚才|之前|原|原来|已|已有|现有)的?)?(?:页|界|设|筛|筛选条?|状|排|分|列|选|主|内|位|标|标签)?$/u.exec(words)
+  const incomplete=/^(.{1,85}?)(?:请|先)?(?:别|不用|不要|不想)(?:给我)?(?:改动?|动|修改|变动|更改|换|切换?|跳转)(?:(?:当|当前|现|现在|刚|刚才|之前|原|原来|已|已有|现有)的?)?(?:页|界|设|筛|筛选条?|状|排|分|列|选|主|内|位|标|标签)?$/u.exec(words)
   if(incomplete&&!withdrawnRequest(incomplete[1]!)&&surface.test(incomplete[1]!)&&question.test(incomplete[1]!)&&!danger.test(incomplete[1]!))return true
   const check=/^(.{1,55}?)(?<!不)对不对(?:还|以|(?:还有|跟|以及|或)[左右边侧栏面板屏部底下是否也开着有没有打当前的那块]{0,14})$/u.exec(words)
   if(check&&!withdrawnRequest(check[1]!)&&surface.test(check[1]!)&&/核对|确认|查|检查/u.test(check[1]!)&&!danger.test(check[1]!))return true
@@ -203,8 +205,9 @@ export function viewDirective(text:string) {
   const tail=/[，,。]?(?:顺便|然后|接着|并且|同时|并|再|也|之后)?(?:再|也)?(?:帮我|给我)?(?:告诉我|看看|看下|看一下|看一眼|瞅瞅|瞧瞧|(?:报|数|说)一?下|数数|念[一给下出]?|读[一给下出]?|列[出一]|就想看|我想看|想知道|剩(?:下|余)?|筛完(?:还|剩下)?|还剩|现在还剩|还有|共|一共|总共)(?=.{0,24}(?:几[个条项份]|多少|数量|名字|名称|叫啥|叫什么|哪些|第一|前[一两二三四五\d]))/gu
   // ASR may omit a comma, invert verb and object, or split the
   // sentence. A conjunction followed by a report is still one request.
+  const projection=/[，,。]?(?:(?:把|将)(?:它们?|他们?|这些|那些|结果|任务)(?:的)?(?:名字|名称|状态|类型)|(?:现在|目前|这时)?(?:总数|总共|一共|合计)(?:是|有)?(?:多少|几))/gu
   const conjunction=/(?:[，,。]?(?:顺便|然后|接着|并且|同时|之后))(?=.{0,35}(?:告诉|报[下给一]|说[下给一]|念|读|剩几|多少|几[个条项]|名称|名字|列出|数一))/gu
-  for(const m of [...text.matchAll(tail),...text.matchAll(conjunction)].sort((a,b)=>a.index!-b.index!)){
+  for(const m of [...text.matchAll(tail),...text.matchAll(conjunction),...text.matchAll(projection)].sort((a,b)=>a.index!-b.index!)){
     const head=text.slice(0,m.index)
     const report=text.slice(m.index)
     if(!directive.test(head)||/[?？]|假如|如果|问一下|是不是|可不可以只查|怎么|想知道|看看当前|什么|啥|是否/u.test(head))continue

@@ -4,7 +4,8 @@ import { spokenOrdinal } from '../../shared/command-navigation'
 
 const ordinal=/(倒数第?|最后|第|头|前)([1-9]\d?|[一二两三四五六七八九十]{1,3})(?:个|项|条|份|名|张|篇)/gu
 function ordinalText(text:string) {
-  return text.replace(/(?:最前[面边]?|开头)(?:的)?(?:那|这)?(?=[一二两三四五六七八九十1-9])/gu,'前')
+  return text.replace(/(?:开头|头一[个项条]|最前[面边]?|第一[项条个])(?:和|跟|以及|还有|与)(?:最后|末尾|结尾|最末)(?:(?:的)?(?:那|这)?[两2]?[项条个])?/gu,'第一个和最后一个')
+    .replace(/(?:最前[面边]?|开头)(?:的)?(?:那|这)?(?=[一二两三四五六七八九十1-9])/gu,'前')
     .replace(/(?:最末|最后[面边]?)(?:的)?(?:那|这)?(?=[个项条份张篇])/gu,'最后一')
 }
 export function asksPosition(text:string){
@@ -42,9 +43,9 @@ export function positionedNames(text:string,group:InterfaceList){
 // a question about that row to its attributes. "全局任务的第二个是否暂停"
 // asks for the second global task, not the second paused global task.
 const attribute = /启用|起用|开启|打开|[开关](?:着|的)|运行|暂停|完成|全局|组件|状态|类型|种类|开关|开没开|停着/u
-const detail = /属于|分别|各自|还是|有没|是否|是不是|开没开|开着没|启用没|现在是|哪[类种个]|什么|啥|[吗么呢?？]|状态|类型/u
-const inquiry = /查|看|确认|告诉|核对|念|报|说说|问|什么|啥|分别|哪|是|没|叫|各自|咋样|[吗么呢?？]/u
-const instruction = /(?:请|把|给|帮我|先|再|去|马上|直接|现在)(?:给我|帮我|把|去|就)?(?:开[启关]|暂停|启用|停用|关闭|运行|执行|清除|重置|搜|切换)|改成|设为|改为|关掉|换到|只看|只留|仅显示|筛出/u
+const detail = /逐[一项个条]|(?:名字|名称)(?:还有|以及|和|跟|与)(?:开关|启用|状态|类型)|属于|分别|各自|还是|有没|是否|是不是|开没开|开着没|启用没|现在是|哪[类种个]|什么|啥|[吗么呢?？]|状态|类型/u
+const inquiry = /读|查|看|确认|告诉|核对|念|报|说说|问|什么|啥|分别|哪|是|没|叫|各自|咋样|[吗么呢?？]/u
+const instruction = /(?:请|把|给|帮我|先|再|去|马上|直接|现在)(?:给我|帮我|把|去|就)?(?:开[启关]|暂停|启用|停用|关闭|运行|执行|清除|重置|搜|切换)|改成|设为|改为|关掉|换到|只看|只留|仅显示|筛出(?!来?的)/u
 
 function prefixGroup(prefix: string, surface: string) {
   if (surface === 'scheduled') {
@@ -52,6 +53,7 @@ function prefixGroup(prefix: string, surface: string) {
     if (keys.length > 1) throw Error('请说清楚是哪个范围里的序号')
     return keys[0]
   }
+  prefix=prefix.replace(/(?:启用|开启|打开|开关)(?:的)?(?:状态|情况)/gu,'')
   const off = /(?:未|没(?:有)?|不)启用|关着|停用|禁用/u
   if (off.test(prefix)) return 'off'
   if (/启用|开启|开着/u.test(prefix)) return 'on'
@@ -60,7 +62,7 @@ function prefixGroup(prefix: string, surface: string) {
 const canon = (text: string) => text.normalize('NFKC').replace(/\s+/gu, '').toLowerCase()
 
 export function rowQuestion(text: string) {
-  return attribute.test(text) && detail.test(text) && inquiry.test(text) && !instruction.test(text)
+  return attribute.test(text) && detail.test(text) && inquiry.test(text) && !instruction.test(text.replace(/(?:开关|启用|开启|执行|运行)状态/gu,'状态'))
 }
 
 export function readRowAttributes(view: InterfaceSnapshot, raw: string) {
@@ -94,7 +96,7 @@ export function readRowAttributes(view: InterfaceSnapshot, raw: string) {
       // Project columns onto the same result rows. Separate aggregate
       // questions ("how many are paused?") must retain their group counts.
       if(!/(?:状态|类型|种类|开关|是否启用)/u.test(text) ||
-         !/(?:各自|各个|每[个项条]|分别|都(?:念|读|告诉|说)|逐[一项个条]|一条条)/u.test(text) ||
+         !/(?:各自|各个|每[个项条]|分别|都(?:念|读|告诉|说)|逐[一项个条]|一条条|(?:名字|名称)(?:还有|以及|和|跟|与)(?:开关|启用|状态|类型))/u.test(text) ||
          /多少|几[个项条]|总数|数量|一共|哪[些个]|共计|能不能/u.test(text))return
       scope=prefixGroup(text,view.surface)??scope
       const group=groups[scope]

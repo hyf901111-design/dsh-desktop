@@ -1,3 +1,4 @@
+import { controlCandidate } from './interface-controls'
 import { extractQuery, spokenQuery } from './interface-query'
 import { asksCapabilities } from './interface-catalog'
 import { asksPosition, rowQuestion } from './interface-rows'
@@ -31,7 +32,7 @@ const compact=(text:string)=>text.normalize('NFKC').replace(/\s+/gu,'').trim()
 export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   const text=interfaceLabels(compact(raw))
   if(!text||text.length>240||other.test(text))return false
-  if(asksCapabilities(raw)||nativeCandidate(text,mode))return true
+  if(asksCapabilities(raw)||nativeCandidate(text,mode)||controlCandidate(raw,mode))return true
   if(/^(?:先|请你?|给我|再|帮我|把|将){1,5}[左右底](?:边|侧|下|部|手边)?(?:的|那|这|一|整|大|小|块|个){0,5}(?:面板|侧栏|栏|侧屏|抽屉)\p{Script=Han}{2,5}[。！!]?$/u.test(text))return true
   if(doc.test(text)&&!/最近项目|项目列表|会话搜索|搜索结果/u.test(text))return false
   if((mode==='scheduled'||mode==='integrations')&&rowQuestion(text))return true
@@ -65,7 +66,7 @@ const distribution = /状态|暂停|完成|开[着启]|启用|停用|禁用|没�
 const group = /分类|类别|哪些类|几类|几种|哪几类|每类|各类|分.{0,2}类|栏目|分成|类型|选项|分了|有哪.{0,8}(?:页签|标签|栏)/u
 const searchField = /搜索|关键词|关键字|搜的|搜了|搜过|搜出来|查找框|查询词|搜一下|搜下|搜搜|搜一搜/u
 const pick = /(?:停在|选的|选择|选中|现在|当前|刚才|正在|还是|筛选|条件|过滤|哪[一几种类]|什么|啥)/u
-function factsFor(text:string,view:InterfaceSnapshot){
+export function factsFor(text:string,view:InterfaceSnapshot){
   const result=new Set<InterfaceFact>()
   if(/主题|深色|浅色|暗色|明暗/u.test(text))result.add('theme')
   if(order.test(text))result.add('order')
@@ -94,7 +95,7 @@ function factsFor(text:string,view:InterfaceSnapshot){
   return [...result]
 }
 
-const reset = /重置|清[空除理掉了]|清一下|抹掉|去掉|撤[掉下]|恢复|还原|取消|拿掉|关掉|移除|全部显示|显示全部|看全部|不限|不过滤|不筛选/u
+const reset = /重置|清[空除理掉了]|清一下|抹掉|去掉|撤[掉下了]|恢复|还原|取消|拿掉|关掉|移除|全部显示|显示全部|看全部|不限|不过滤|不筛选/u
 const restrictive = /(?:定时任务|任务中心|插件中心)(?:那边|那里|里|页面|中)?(?:去)?[，,]?看(?=.{0,6}(?:全局|组件|开启|暂停|完成|技能|分类|应用|MCP))|(?:范围)?(?:限定|限制)(?:为|在|到)|调整(?:为|成)|(?:仅|光|只|就)(?:想|要|给我|让我|帮我|留|显示|留下|看|保留|要看)|筛(?!选条件|选项|选器|选框)[选一出下到]|过滤[出到]|状态(?:选|用|改|切|调|设|换)|类型(?:选|用|改|切|调|设|换)|显示.{0,7}的任务|调出|挑[出一]|选(?:成|一下|中)|切(?:换)?(?:成|到)|换(?:成|到)|改(?:成|为)|调(?:成|到)|设(?:为|成)/u
 const reveal = /调整(?:为|成)|打开|调出|进到?|切[回到换]|换到|转到|(?<!回|收|藏|缩|退)去到?|回到|带我去|点开|切成|选中|展开|跳到|切一下|显示/u
 const close = /收[到起一掉]|收回|收收|合[上拢]|折叠|隐藏|藏[起一掉]|关[闭掉上]|缩[小回]|藏起来|叠起来/u
@@ -142,7 +143,8 @@ function localPlan(text:string,view:InterfaceSnapshot):InterfacePlan {
   // A polite request for a named category still has an explicit target.
   const tabRequest=/^(?:请你?|麻烦你?|帮我|能不能帮我)(?:切到|切换到|换到|转到)(?:技能|应用|插件|MCP)(?:那个|这个|那一|这一)?(?:分类|页签|栏目|栏)[，,。]?(?:行不|行不行|可以吗|好不好|行吗)[啊呀]?[?？]?$/iu.test(body)
   const imperative=(polite||tabRequest?body.replace(/(?:可以|好|行)?吗[呀啊]?[?？]?$/u,'').replace(/[?？]$/u,''):body).replace(/^(?:你|您)?(?:能不能|可不可以|能否)(?:帮我|替我)?/u,'').replace(/(?:吧|呗|可以吗|行吗|好不好|好吗)[?？]?$/u,'')
-  if(asksPosition(imperative)||askOnly.test(imperative)||/[?？]|(?:想知道|看看现在|看看当前|核对|确认一下|告诉我|读出|列出|念一下|是开|开着|开没|有没有|了没|了没有|哪种)/u.test(imperative))return readOnly
+  const objective=imperative.replace(/(类型|状态|搜索框?|关键词|条件)还有(?=状态|类型|搜索|关键词)/gu,'$1和')
+  if(asksPosition(imperative)||askOnly.test(objective)||/[?？]|(?:想知道|看看现在|看看当前|核对|确认一下|告诉我|读出|列出|念一下|是开|开着|开没|有没有|了没|了没有|哪种)/u.test(imperative))return readOnly
   // "搜索结果" names the displayed rows. It is not a request to type,
   // even when speech recognition drops the final question mark.
   const isSearch=/搜(?!索?结果|(?:索)?(?:出来|到|的|过)(?:的|过)?(?:列表|结果|内容|项目|东西))|查找(?!结果)|输入|填入/u.test(body)
@@ -150,7 +152,7 @@ function localPlan(text:string,view:InterfaceSnapshot):InterfacePlan {
   const changing=restrictive.test(body)
   // Past state in a relative clause identifies the panel. Demand an
   // independent action after the subject ("刚才关上的右侧屏再打开").
-  const actions=body.replace(/^(?:请你?|帮我|给我|你|把|将|嗯|先|再|[，,])*(?:之前|刚才|原先|刚刚|刚)(?:收起[来了]?|折叠了?|关上了?|隐藏了?|打开了?|展开了?)的(?=.{0,8}(?:左[边侧]|右[边侧]|底[部下]).{0,16}(?:展开|收起|打开|关闭|折叠|隐藏))/u,'')
+  const actions=body.replace(/^(?:请你?|帮我|给我|你|把|将|嗯|先|再|[，,])*(?:之前|刚才|原先|刚刚|刚)(?:收起[来了]?|折叠了?|关[上掉]了?|隐藏了?|打开了?|展开了?)的(?=.{0,8}(?:左[边侧]|右[边侧]|底[部下]).{0,16}(?:展开|收起|打开|关闭|折叠|隐藏))/u,'')
   const opening=reveal.test(actions)
   const hiding=close.test(actions)
   if(!isSearch&&!opening&&!clearing&&!changing&&!hiding)return readOnly

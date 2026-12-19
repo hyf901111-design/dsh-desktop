@@ -1,0 +1,198 @@
+import {
+  interfaceFields,
+  safeInterfaceQuery,
+  type InterfaceChange,
+  type InterfaceSnapshot,
+} from '../../shared/command-interface'
+import { sameLabel } from './interface-speech'
+
+// A first-party control can be named by its caption, a role ("分类") and
+// a follow-up question. Resolve these separately. Do not feed a subsequent
+// question back into the planner for the page that is about to be replaced.
+const compact = (text: string) => text.normalize('NFKC').replace(/\s+/gu, '')
+const lead =
+  /^(?:嗯|哎|唉|那|请你?|麻烦你?|再|先|就|现在|把|给我|帮我|替我|你|我想|直接|当前|这里的|这个|到|在|用){0,6}/u
+const particles = /(?:就行|即可|一下|吧|呗|啊|哈|啦|哦|呀|[。!，,])+$/u
+const nextQuestion =
+  /^(?:顺便|然后|再|同时|接着|帮我|告诉|看一下|报一下|念|读|里面|这(?:里|个分类|下面)|第|前[一二两三四五六\d]|倒数|末尾|最后|开头|都[有是]|总[共数]|剩|有几|有多少|一共|哪[些几])/u
+const reporting = /[?？]|名称|名字|多少|数量|几[项个类条]|叫|状态|哪[些几]|读|念|开关|分别|有哪些|第.{1,4}[项条个]/u
+const secondEdit =
+  /切[换到回]|换到|改|选择|选中|只[显示看留]|再(?:去|把|来|搜)|清|查找|搜索|筛|跳|启动|打开(?!的)|关[上掉]|关闭(?!的)|(?:停|启|禁)用(?:它|这|那|所有|全部|第)|执行|运行(?:它|这|那|所有|全部|第)|输入|删除|添加|安装|发给|下载|上传|保存|提交|取消|点[开击]|还原|重置|展开|收起/u
+const verbs = [
+  '切到',
+  '切回',
+  '切换到',
+  '换到',
+  '转到',
+  '换成',
+  '调到',
+  '选中',
+  '选择',
+  '换分类到',
+  '切换分类到',
+  '分类切到',
+  '分类换成',
+  '分类改为',
+  '分类改成',
+  '页签切换到',
+]
+const tabRoles = ['分类', '页签', '标签页', '选项卡', '列表', '栏目', '栏', '分区']
+type Category = { value: keyof typeof interfaceFields.category; report: string; verb: boolean; label: boolean }
+const normalized = (text: string) => compact(text).replace(/[。!]/gu, '')
+const stripPolite = (text: string) => text.replace(lead, '')
+function sound(value: string, word: string) {
+  return value.length === word.length && sameLabel(value.toLowerCase(), word.toLowerCase())
+}
+function category(raw: string): Category | undefined {
+  if (
+    raw.length > 90 ||
+    /不|别(?!的)|吗|呢|要是|听说|刚才|昨天|如果|说过|怎么|能否|应该|考虑|建议|上次|本来|也许|叫我|教我|什么叫/u.test(
+      raw,
+    )
+  )
+    return
+  const text = stripPolite(normalized(raw))
+  for (const verb of verbs) {
+    const verbText = text.slice(0, verb.length)
+    if (!sound(verbText, verb)) continue
+    const subject = text.slice(verb.length).replace(/^(?:插件中心的|当前的|那个|这个|一下|回到|到|分类中的?)/u, '')
+    for (const value of Object.keys(interfaceFields.category) as Category['value'][]) {
+      const name = interfaceFields.category[value]
+      const chunk = subject.slice(0, name.length)
+      if (!sound(chunk, name)) continue
+      let rest = subject.slice(name.length).replace(/^(?:那个|这个|那一|这一|那|这)/u, '')
+      const role = tabRoles.find((w) => sound(rest.slice(0, w.length), w))
+      if (role) rest = rest.slice(role.length)
+      if (!role && value !== 'mcp' && !verb.includes('分类') && !verb.includes('页签')) continue
+      const report = rest.replace(/^[,，啊呀哈哦呗吧]+/u, '').replace(particles, '')
+      if (report && (!nextQuestion.test(report) || !reporting.test(report) || secondEdit.test(report))) continue
+      return { value, report, verb: verbText === verb, label: chunk.toLowerCase() === name.toLowerCase() }
+    }
+  }
+}
+
+type Slot = { change: InterfaceChange; report: string; then?: InterfaceChange }
+
+// A query is data. Resolve a bounded widget prefix by sound, then require
+// exact agreement on the literal. Never extend a repair through user text.
+function queryBox(raw: string) {
+  const text = compact(raw)
+  if (text.length > 84 || /[?？]|[。!].+|不|想|如果|哪|说|考虑|什么|应该/u.test(text)) return
+  const target = stripPolite(text).replace(/^(?:页面|列表|当前页|这个分类|这页)(?:的|里|上|上面的)?/u, '')
+  for (const box of ['搜索栏', '搜索框', '查找框', '检索栏', '检索框']) {
+    if (!sound(target.slice(0, box.length), box)) continue
+    const rest = target.slice(box.length).replace(/^(?:里|中|内|那儿|里面)/u, '')
+    for (const verb of ['查一下', '搜一下', '输入', '填入', '搜一搜', '查找', '搜索', '查', '搜']) {
+      if (!sound(rest.slice(0, verb.length), verb)) continue
+      const value = rest
+        .slice(verb.length)
+        .replace(/[。!]$/u, '')
+        .replace(/^[「“《"]|[」”》"]$/gu, '')
+      if (
+        !safeInterfaceQuery(value) ||
+        !value ||
+        /[，,。;；、]|然后|顺便|接着|再把|执行|添加|点击|打开|切换|查找|搜索|筛选|发送|授权|填入|删除|提交|多少|几个|有没有|结果|相关|这些|个字|这个词|关键[字词]|就行|一下|[吧呀哦哈]$/u.test(
+          value,
+        )
+      )
+        return
+      return { value, exact: target.startsWith(box) && rest.startsWith(verb) }
+    }
+  }
+}
+
+export function controlCandidate(text: string, mode?: string) {
+  return (mode === 'integrations' && !!category(text)) || (mode === 'scheduled' && !!inclusiveTaskType(text))
+}
+
+export function resolveControl(first: string, local: string | undefined, view: InterfaceSnapshot): Slot | undefined {
+  if (view.surface === 'scheduled' || view.surface === 'integrations') {
+    const primary = scopedReset(first),
+      secondary = local ? scopedReset(local) : primary
+    if (primary || secondary) {
+      if (
+        !primary ||
+        !secondary ||
+        JSON.stringify(primary) !== JSON.stringify(secondary) ||
+        primary.field === primary.reset.field ||
+        view.selected?.[primary.field] !== primary.value
+      )
+        throw Error((view.facts.filters ?? '未确认当前范围') + '。与要求保留的范围不符，未调整筛选')
+      return { change: primary.reset, report: '当前筛选条件' }
+    }
+  }
+  if (view.surface === 'scheduled') {
+    const a = inclusiveTaskType(first),
+      b = local ? inclusiveTaskType(local) : a
+    if (a || b) {
+      if (!a || !b || a.type !== b.type) throw Error('未确认要保留的任务类型')
+      return {
+        change: { field: 'type', value: a.type },
+        then: { field: 'status', value: 'all' },
+        report: a.list ? '列出名字' : '',
+      }
+    }
+  }
+  if (view.surface === 'integrations' && view.fields.category) {
+    const a = category(first),
+      b = local ? category(local) : a
+    if (a && b) {
+      if (a.value !== b.value || !(a.verb || b.verb) || !(a.label || b.label) || !!a.report !== !!b.report)
+        throw Error('未能确认目标分类和追问，请重新指定')
+      if (!view.fields.category.includes(a.value)) throw Error('当前列表没有这个分类')
+      return { change: { field: 'category', value: a.value }, report: a.report }
+    }
+  }
+  if (!view.fields.search || !['integrations', 'scheduled'].includes(view.surface)) return
+  const a = queryBox(first),
+    b = local ? queryBox(local) : a
+  if (a && b) {
+    if (a.value !== b.value || !(a.exact || b.exact)) throw Error('两次识别的搜索词不同，请再说一次')
+    return { change: { field: 'search', value: a.value }, report: '' }
+  }
+}
+
+// Treat “remain in …” as a precondition, never as an instruction to
+// silently select a different group to make the request appear to work.
+function scopedReset(raw: string) {
+  const s = stripPolite(normalized(raw)).replace(/[,，、]/gu, '')
+  const split = /^(.{2,40}?)(?:仍然|继续|还是|依然|保持|留在|还在|仍在)(?:在|看|是|显示)?(.{2,32})$/u.exec(s)
+  if (!split) return
+  const [, , scope] = split
+  const change =
+    /^(?:我|现在|刚才|刚刚|刚|之前|的|加|家|设|选|上|好|最后|原来|只|就|这一项|那个|任务){0,10}(搜索|检索|查找|关键字|关键词|状态|类型)(?:框|栏|词|条件|筛选|限制)?(?:给我|给|都|就)?(?:去掉|清掉|清除|清空|移除|撤掉|撤了|重置|拿掉)(?:就好|就行|即可|恢复成?全部(?:类型|状态)?的?)?$/u.exec(
+      split[1]!,
+    )
+  if (!change) return
+  const keep = scope!
+    .replace(/(?:吧|哈|呀|啊|呢|哦|嘛|啦|[?？])+$/u, '')
+    .replace(
+      /(?:然后|顺便|并且|再)?(?:告诉我|报一下|念一下|看看)(?:现在|目前|当前)?的?(?:选中|选择|选的|正在用的|所在)?(?:的)?(?:分类|类型|状态|筛选条件|条件)$/u,
+      '',
+    )
+  for (const field of ['category', 'status', 'type'] as const) {
+    const left = change[1] === '状态' ? 'status' : change[1] === '类型' ? 'type' : 'search'
+    for (const [value, name] of Object.entries(interfaceFields[field])) {
+      const stem = keep.replace(/(?:这个|那个|这|那)?(?:分类|类别|下面|这个范围|那一栏|里面|里|页签|状态)$/u, '')
+      if (stem.toLowerCase() !== name.toLowerCase() && !(field === 'status' && stem === name + '任务')) continue
+      const reset: InterfaceChange =
+        left === 'search' ? { field: 'search', value: '' } : { field: left, value: 'all' }
+      return { field, value, reset }
+    }
+  }
+}
+
+// A positive and its matching negative explicitly joined by “都” cover
+// the entire state dimension. A lone negative is not a supported filter.
+function inclusiveTaskType(raw: string) {
+  const body = stripPolite(normalized(raw))
+    .replace(/[,，、]/gu, '')
+    .replace(particles, '')
+  const match =
+    /^(?:(?:任务)?范围(?:缩小?|划|限制|限定|收窄|调整)(?:在|到|为|成)|仅显示|只看|只留|只显示|只保留)(全局|组件)(?:那|这|的)?(?:一?类|任务|类型)?的?(完成|办完|做完|结束|开启|暂停|运行)(?:了)?的(?:还有|和|以及|跟)?(?:还?没(?:有)?|未)\2(?:了)?的(?:任务)?(?:全|都|一并|一块|一起)(?:要|给我|要给我|帮我)?(显示|列出(?:来)?|保留|留着|看|有|要)$/u.exec(
+      body,
+    )
+  if (!match) return
+  const type: 'global' | 'component' = match[1] === '全局' ? 'global' : 'component'
+  return { type, list: match[3]!.startsWith('列') }
+}

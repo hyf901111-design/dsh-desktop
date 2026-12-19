@@ -1,3 +1,4 @@
+import { resolveControl } from './interface-controls'
 import { countedViewSearch } from './interface-query'
 import { asksCapabilities, describeCapabilities } from './interface-catalog'
 import { positionedNames, readRowAttributes } from './interface-rows'
@@ -5,7 +6,7 @@ import { BoardControls } from './interface-board'
 import { taskGroups, groupLabels } from './interface-facets'
 import { interfaceFacts, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
-import { interfacePlan, interfaceVeto, type InterfacePlan, type InterfaceNavigation, type InterfaceStep } from './interface-intent'
+import { factsFor, interfacePlan, interfaceVeto, type InterfacePlan, type InterfaceNavigation, type InterfaceStep } from './interface-intent'
 
 import { nativeCandidate, runNativeView, type InterfaceCommand, type ViewPort, type LibraryHistory } from './interface-native'
 export type { InterfaceCommand } from './interface-native'
@@ -46,7 +47,7 @@ function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[]
   if(view.surface==='scheduled')keys.push(...taskGroups(text))
   if(view.surface==='integrations'){
     const summary=/(?:启用|起用|开关|开启)(?:的)?(?:情况|状态)|是否启用|启用了没|开没开|各自.{0,4}(?:状态|情况)/u.test(text)
-    const withoutDisabled=text.replace(/(?:未|还?没(?:有)?|不)(?:启用|开)|禁用|停用|关着/gu,'')
+    const withoutDisabled=text.replace(/(?:未|还?没(?:有)?|不)(?:启用|开)|禁用|停用|关着|关闭的/gu,'')
     if(summary||/启用|开着|哪(?:个|些)(?:还|已经|现在)?(?:能用|可用)/u.test(withoutDisabled))keys.push('on')
     if(summary||withoutDisabled!==text)keys.push('off')
   }
@@ -56,7 +57,7 @@ function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[]
     return
   }
   if(keys.some(key=>!groups[key]))return
-  const context=/(?:当前|这|那)(?:个|一)?(?:分类|栏目|标签页|结果)|(?:搜|筛)出来的(?:结果|项目)/u.test(text)
+  const context=/(?:当前|刚才|之前|现在)(?:列表|显示|看到|筛选|条件|范围)|(?:当前|这|那)(?:个|一)?(?:分类|栏目|标签页|结果)|(?:搜|筛)出来的(?:结果|项目)/u.test(text)
   const prefix=afterChange?'':(context&&view.facts.filters?view.facts.filters+'。':'')+
     (/总数|一共|总共|合计|总量/u.test(text)&&view.facts.count?view.facts.count+'。':'')
   return prefix+keys.map(key=>{
@@ -140,17 +141,21 @@ export class ClientInterface {
       check()
       return response
     }
+    const slot=request.readOnly||protectedInterfaceRead(text)||local&&protectedInterfaceRead(local)
+      ? undefined : resolveControl(text,local,view)
     const query=protectedInterfaceRead(text)??text
     const head=viewDirective(query)
-    const followUp=head===query?'':query.slice(head.length)
-    const attrs=followUp?undefined:readRowAttributes(view,query)
-    if(attrs)return attrs
-    const option=local&&!request.readOnly&&!protectedInterfaceRead(text)&&!protectedInterfaceRead(local)?
+    const followUp=slot?.report??(head===query?'':query.slice(head.length))
+    const attrs=slot||followUp?undefined:readRowAttributes(view,query)
+    if(attrs)return (view.facts.filters?view.facts.filters+'。':'')+attrs
+    const option=!slot&&local&&!request.readOnly&&!protectedInterfaceRead(text)&&!protectedInterfaceRead(local)?
       spokenOption(text,local,view):undefined
     const counted=local&&!request.readOnly&&['scheduled','integrations'].includes(view.surface)&&view.fields.search&&
         countedViewSearch(text,local,view.groups?.results?.names??[])
     const clear=local&&!request.readOnly&&clearInCurrentGroup(text,local,view)
-    const {steps,facts,needsOption}:InterfacePlan=counted||clear
+    const {steps,facts,needsOption}:InterfacePlan=slot
+      ? {steps:slot.then?[slot.change,slot.then]:[slot.change],facts:slot.report?factsFor(interfaceLabels(slot.report),view):[]}
+      : counted||clear
       ? {steps:[{field:'search',value:counted||''}],facts:clear?['filters']:[]}
       : interfacePlan(option?.explicit??text,view)
     // A corroborated verb still has to resolve to exactly the agreed
@@ -175,7 +180,7 @@ export class ClientInterface {
       return reply(await this.probe({token:view.token},signal),fields)
     }
     if(request.readOnly)throw Error('上一步未确认，已跳过界面变更')
-    if(local&&!needsOption&&!option&&!counted&&!clear){
+    if(local&&!needsOption&&!option&&!counted&&!clear&&!slot){
       if(protectedInterfaceRead(local))throw Error(rejected)
       const other=interfacePlan(local,view).steps
       const only=steps.length===1&&steps[0]
