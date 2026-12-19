@@ -47,3 +47,17 @@ it('round trips live form values only to the matching app',async()=>{
   unbind()
   expect(emitter.size).toBe(0)
 })
+
+it('routes integration commands only to the live integration view', async()=>{
+  const {main,invoke,webContents}=harness()
+  const emitter=new Map<string,Function>()
+  const renderer={on:(name:string,fn:Function)=>emitter.set(name,fn),removeListener:(name:string)=>emitter.delete(name),invoke:async(...args:[string,...unknown[]])=>invoke(...args)}
+  webContents.send.mockImplementation((name:string,id:string)=>emitter.get(name)?.({},id))
+  const scheduled=vi.fn()
+  const integrations=vi.fn(async()=>({page:'list',tab:'mcp' as const,query:'',dirty:false,revision:'1',snapshotRevision:1}))
+  const unbind=bindManagementWorkspace(renderer,{active:()=>'integrations',scheduled,integrations})
+  expect(await main({app:'integrations',action:'list',tab:'mcp'},()=>true)).toMatchObject({page:'list',tab:'mcp'})
+  expect(integrations).toHaveBeenCalledExactlyOnceWith({action:'list',tab:'mcp'})
+  expect(scheduled).not.toHaveBeenCalled()
+  unbind()
+})

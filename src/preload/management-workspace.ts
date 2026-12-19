@@ -1,4 +1,4 @@
-import type {ManagementWorkspaceCommand,TaskWorkspaceCommand,TaskWorkspaceState} from '../shared/management-workspace'
+import type {IntegrationWorkspaceCommand,IntegrationWorkspaceState,ManagementWorkspaceCommand,TaskWorkspaceCommand,TaskWorkspaceState} from '../shared/management-workspace'
 
 type Handler=(event:unknown,id:string)=>void
 type Renderer={
@@ -9,6 +9,7 @@ type Renderer={
 type Surfaces={
   active():string|undefined
   scheduled(command:TaskWorkspaceCommand):TaskWorkspaceState
+  integrations?(command:IntegrationWorkspaceCommand):Promise<IntegrationWorkspaceState>
 }
 export function bindManagementWorkspace(ipc:Renderer,views:Surfaces){
   let live=true
@@ -16,9 +17,17 @@ export function bindManagementWorkspace(ipc:Renderer,views:Surfaces){
     try{
       const request:ManagementWorkspaceCommand|undefined=await ipc.invoke('management:take',id)
       if(!request)return
-      const {app,...command}=request
-      if(!live||views.active()!==app)throw Error('工作区已切换，请回到原应用。')
-      const data=views.scheduled(command)
+      if(!live||views.active()!==request.app)throw Error('工作区已切换，请回到原应用。')
+      let data
+      if(request.app==='integrations'){
+        if(!views.integrations)throw Error('插件工作区暂不可用。')
+        const {app:_,...command}=request
+        data=await views.integrations(command)
+      }else{
+        const {app:_,...command}=request
+        data=views.scheduled(command)
+      }
+      if(!live||views.active()!==request.app)throw Error('工作区已切换。')
       await ipc.invoke('management:reply',id,{data})
     }catch(error){
       await ipc.invoke('management:reply',id,{error:error instanceof Error?error.message:'无法打开工作区。'}).catch(()=>{})

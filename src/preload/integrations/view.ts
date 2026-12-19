@@ -1,3 +1,4 @@
+import { connectionOutline,publicOrigin,type IntegrationWorkspaceCommand,type IntegrationWorkspaceState } from '../../shared/management-workspace';
 import { WorkspaceSurfaceHost } from '../workspace-surface-host';
 import { workspaceBackButton, mountWorkspaceTopbarStyles, workspaceAppHeading } from '../workspace-topbar';
 import { type IntegrationBridge, type IntegrationCommand, type IntegrationReply, type IntegrationSnapshot, type IntegrationRow, type IntegrationTab, type MarketEntry, type Mutation, type ConnectionDraft, type SkillPreview, type UiOperation, emptyConnectionDraft } from './bridge';
@@ -24,6 +25,8 @@ type IntegrationHistoryEntry = IntegrationRoute & {
     query?: string;
     category?: MarketCategory;
     scrollTop?: number;
+    dirty?:boolean;
+    baseRevision?:number;
 };
 const tabs: IntegrationTab[] = ['plugins', 'apps', 'mcp', 'skills'];
 const addMenuButton = () => `<button type="button" class="ig-button ig-primary ig-add-trigger" data-action="add" aria-haspopup="menu" aria-expanded="false">添加${icon('chevron')}</button>`;
@@ -131,6 +134,126 @@ export class IntegrationView {
         this.legacyItems=[];this.legacyPreviewSeq++;
         this.render();if(this.host.current()?.surface==='integrations')void this.refresh();
     }
+    private workspaceState(): IntegrationWorkspaceState {
+        const route = this.route;
+        const editor = route.page === 'connection';
+        const selection = this.toolGrantDraft;
+        const unsavedTools = !!selection && (selection.granted.size !== selection.selected.size || [...selection.selected].some(id => !selection.granted.has(id)));
+        const state: IntegrationWorkspaceState = {
+            page: route.page, tab: 'tab' in route ? route.tab : editor ? (this.draft.type.startsWith('mcp') ? 'mcp' : 'apps') : undefined,
+            query:this.query, selectedId:route.page === 'detail' || editor ? route.id : undefined,
+            revision:[this.epoch,this.draftVersion,this.snapshot.revision,route.page].join('-'),
+            snapshotRevision:this.snapshot.revision,
+            dirty:!!route.dirty || unsavedTools || (editor && this.connectionEditor.editingManualTool),
+            ...(selection && {selectedToolIds:[...selection.selected]}),
+            ...(this.busy && this.operation && {operationId:this.operation.id}),
+        };
+        if (editor) state.draft=connectionOutline(this.draft);
+        if ('kind' in route) state.marketKind=route.kind;
+        if (route.page === 'create-plugin') {
+            try {
+                const data = JSON.parse(this.manifest);
+                if (typeof data?.name === 'string') state.pluginName=data.name.slice(0,120);
+                if (typeof data?.id === 'string') state.packageId=data.id.slice(0,120);
+            } catch {}
+        }
+        if (route.page === 'add-source') state.sourceOrigin=publicOrigin(this.sourceUrl);
+        if (route.page === 'skill-import' && this.preview) {
+            const {name,description,warnings}=this.preview;
+            state.preview={name,description,warnings};
+        }
+        return state;
+    }
+
+    /** One-shot commands from the active right-hand session. A form submission
+     * reuses the same local controls so credentials never pass through the model. */
+    async workspace(command:IntegrationWorkspaceCommand): Promise<IntegrationWorkspaceState> {
+        const active=()=>this.host.current()?.surface==='integrations';
+        if (!active()) throw Error('插件工作区已切换。');
+        const before=this.workspaceState();
+        if (command.action==='inspect') return before;
+        if (this.busy || this.dialogId || this.pendingActions.size) throw Error('插件页面仍在处理操作，请完成后重试。');
+        const route=this.route;
+        const editing=command.action==='fill' || command.action==='submit';
+        if ((editing || command.revision !== undefined) && before.revision !== command.revision)
+            throw Error('中间表单已变化，请重新查看后再修改。');
+        if (!editing && before.dirty) throw Error('中间区有未保存的修改，请先保存或返回。');
+        if (editing && this.connectionEditor.editingManualTool && route.page==='connection')
+            throw Error('手动添加的工具尚未完成，请先保存或取消这个工具。');
+        if (editing && route.baseRevision !== undefined && route.baseRevision !== this.meta(before.selectedId).expectedRevision)
+            throw Error('项目版本已变化，请重新打开编辑器。');
+        if (command.action==='submit') {
+            const action = route.page==='connection' ? 'save-connection' : route.page==='create-plugin' ? 'create-plugin'
+                : route.page==='add-source' ? 'save-source' : route.page==='skill-import' && this.preview ? 'import-skill'
+                : route.page==='detail' && this.toolGrantDraft ? 'grant-tools' : undefined;
+            if (!action) throw Error('当前没有可提交的表单。');
+            const mode=this.root?.querySelector<HTMLSelectElement>('[name=importMode]');
+            if (action==='import-skill' && mode && command.mode) mode.value=command.mode;
+            const prior=this.operation?.id;
+            await this.performAction(action);
+            if (!active()) throw Error('插件工作区已切换。');
+            if (!this.operation || this.operation.id===prior) throw Error('提交未完成，请检查中间区中的必填项。');
+            return {...this.workspaceState(),operationId:this.operation.id};
+        }
+        if (command.action==='fill') {
+            if (route.page==='connection' && command.draft) {
+                if (command.draft.id || (command.draft.type && command.draft.type!==this.draft.type))
+                    throw Error('请保持当前连接的类型。');
+                const {secret,id}=this.draft;
+                Object.assign(this.draft,command.draft,{secret,id});
+                if (command.showTools && this.draft.type==='api') this.connectionEditor.showTools();
+            } else if (route.page==='create-plugin' && command.manifest!==undefined) this.manifest=command.manifest;
+            else if (route.page==='add-source' && command.sourceUrl!==undefined) this.sourceUrl=command.sourceUrl;
+            else throw Error('填写内容与当前表单不匹配。');
+            route.dirty=true;
+            this.draftVersion++;
+            this.render();
+            return this.workspaceState();
+        }
+        const tab=command.tab ?? before.tab ?? 'plugins';
+        switch (command.action) {
+            case 'list':
+                this.navigate({page:'list',tab,query:command.query??''});
+                this.history=[this.route];
+                break;
+            case 'market':
+                this.navigate({page:'market',kind:marketKinds[tab],focusEntryId:command.entryId});
+                break;
+            case 'detail': {
+                const row=this.snapshot.rows.find(row=>row.id===command.id);
+                if (!row) throw Error('所选项目已变化，请刷新插件页面。');
+                this.navigate({page:'detail',tab:row.tab,id:row.id});
+                if (row.kind==='connection' && command.showTools) {this.toolsExpanded=true;this.render();}
+                break;
+            }
+            case 'connection': {
+                const data=command.draft;
+                if (!data?.type) throw Error('请选择连接类型。');
+                const row=data.id?this.snapshot.rows.find(item=>item.id===data.id && item.kind==='connection'):undefined;
+                if (data.id && (!row || row.configurable===false || command.entityRevision!==row.revision)) throw Error('连接版本已变化或不可编辑。');
+                this.draft={...emptyConnectionDraft(data.type),...data,secret:''};
+                this.connectionEditor.reset();
+                if (command.showTools && data.type==='api') this.connectionEditor.showTools();
+                this.draftVersion++;
+                this.navigate({page:'connection',type:data.type,id:data.id,dirty:!data.id && !!data.name});
+                break;
+            }
+            case 'plugin':
+                this.manifest=command.manifest??'';
+                this.navigate({page:'create-plugin',dirty:!!this.manifest});
+                break;
+            case 'source':
+                this.sourceUrl=command.sourceUrl??'';
+                this.navigate({page:'add-source',kind:marketKinds[tab],dirty:!!this.sourceUrl});
+                break;
+            case 'skill-import':
+                this.preview=command.preview;
+                this.navigate({page:'skill-import',dirty:!!command.preview});
+                break;
+        }
+        return this.workspaceState();
+    }
+
     private showOperationEntity(tab:IntegrationTab) {
         const entity=this.snapshot.rows.find(row=>row.id===this.operation?.entityId);
         this.history=[{page:'list',tab:entity?.tab || tab}];
@@ -172,7 +295,10 @@ export class IntegrationView {
     private showError(error: unknown) { this.message='';let message = (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method ['"][^'"]+['"]:\s*/,'').replace(/^(?:IntegrationError|Error):\s*/,''); if (this.draft.secret)
         message = message.split(this.draft.secret).join('••••••'); this.error = message; this.renderFeedback(); }
     private scrollToTop() { const scroll=this.root?.querySelector<HTMLElement>('.ig-scroll');if(scroll)scroll.scrollTop=0; }
-    private navigate(route: IntegrationRoute) {
+    private navigate(route: IntegrationHistoryEntry) {
+        if (['connection','create-plugin','add-source','skill-import'].includes(route.page)) {
+            route.baseRevision=this.meta(route.page==='connection' ? route.id : undefined).expectedRevision;
+        }
         this.route.scrollTop = this.root?.querySelector<HTMLElement>('.ig-scroll')?.scrollTop;
         this.clearSkillDetail();
         this.closeMenu();
@@ -508,7 +634,10 @@ export class IntegrationView {
         } else existing?.remove();
     }
     private onInput = (event: Event) => { const target = event.target as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement; if (!target.name)
-        return; if(target.name==='toolGrant' && this.route.page==='detail' && this.toolsExpanded){
+        return;
+    if (['connection','create-plugin','add-source','skill-import'].includes(this.route.page)) this.route.dirty=true;
+    if (['manifest','sourceUrl','importMode','toolGrant','query'].includes(target.name)) this.draftVersion++;
+    if(target.name==='toolGrant' && this.route.page==='detail' && this.toolsExpanded){
         const row=this.snapshot.rows.find(item=>item.id===this.routeId());
         if(row?.kind==='connection' && row.tools?.some(tool=>tool.id===target.value)){const selected=this.toolSelections(row);if((target as HTMLInputElement).checked)selected.add(target.value);else selected.delete(target.value);this.syncToolSelectAll(row);}
         return;
@@ -592,7 +721,7 @@ export class IntegrationView {
     private async performAction(action: string) {
         if(this.route.page==='connection') {
             const result=this.connectionEditor.action(action,this.draft);
-            if(result.handled){this.draftVersion++;this.error=result.error||'';this.message='';this.render();if(['form-next','form-previous','form-manual','form-manual-cancel','form-manual-save'].includes(action))this.scrollToTop();return;}
+            if(result.handled){if(result.changed)this.route.dirty=true;this.draftVersion++;this.error=result.error||'';this.message='';this.render();if(['form-next','form-previous','form-manual','form-manual-cancel','form-manual-save'].includes(action))this.scrollToTop();return;}
         }
         const route = this.route, row = this.snapshot.rows.find(r => r.id === this.routeId());
         switch (action) {
@@ -743,6 +872,7 @@ export class IntegrationView {
             case 'toggle-all-tools':
                 if(row?.kind==='connection' && !row.toolsReadonly && this.toolsExpanded && row.tools?.length){
                     const selected=this.toolSelections(row);
+                    this.draftVersion++;
                     const selectAll=row.tools.some(tool=>!selected.has(tool.id));
                     for(const tool of row.tools)if(selectAll)selected.add(tool.id);else selected.delete(tool.id);
                     this.root?.querySelectorAll<HTMLInputElement>('input[name=toolGrant]').forEach(input=>{input.checked=selected.has(input.value)});
@@ -847,7 +977,7 @@ export class IntegrationView {
         const reply = await this.request({ type: 'preview-skill',...(path?{path}:{}) }, 'preview');
         if (epoch !== this.epoch)
             return;
-        this.message='';if(reply.preview) this.preview = reply.preview;
+        this.message='';if(reply.preview) {this.preview = reply.preview;this.route.dirty=true;this.draftVersion++;}
         this.render();
     }
     catch (error) {

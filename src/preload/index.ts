@@ -837,7 +837,8 @@ function initializeUi(): void {
   scheduledView.mount()
   const unbindManagement=bindManagementWorkspace(ipcRenderer,{
     active:()=>workspaceSurfaceHost.current()?.surface,
-    scheduled:command=>scheduledView.workspace(command)
+    scheduled:command=>scheduledView.workspace(command),
+    integrations:command=>integrationView.workspace(command)
   })
   const refreshManagement = (_event: unknown, app: string, saved?:{id:string;draftRevision?:string}) => {
     if (app !== workspaceSurfaceHost.current()?.surface) return

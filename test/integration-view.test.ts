@@ -425,3 +425,45 @@ it('keeps built-in skills enabled through list, busy refresh, menus, and detail 
  f.click('[data-more=skill-1]');f.click('[data-menu-action=detail]');await f.settle();const detail=f.doc.querySelector<HTMLButtonElement>('[data-action=toggle-detail]')!;expect(detail.disabled).toBe(true);expect(detail.title).toBe('内置技能，保持启用');expect(detail.getAttribute('aria-label')).toContain('内置技能，保持启用');expect(f.doc.querySelector('[data-action=request-uninstall]')).toBeNull();
  detail.disabled=false;detail.click();await f.settle();expect(f.calls.filter(c=>c.type==='set-enabled'&&c.id==='skill-1')).toHaveLength(0);f.view.dispose();
 });
+
+it('reads and fills the real plugin workspace while keeping credentials in the editor and checking stale versions',async()=>{
+  const f=await fixture()
+  try {
+    expect(await f.view.workspace({action:'inspect'})).toMatchObject({page:'list',tab:'plugins',dirty:false})
+    expect(await f.view.workspace({action:'list',tab:'skills',query:'研究'})).toMatchObject({page:'list',query:'研究'})
+    expect(f.doc.querySelector<HTMLInputElement>('[name="query"]')!.value).toBe('研究')
+    expect(await f.view.workspace({action:'detail',id:'plugin-1'})).toMatchObject({selectedId:'plugin-1',page:'detail',tab:'plugins'})
+    const draft=await f.view.workspace({action:'connection',draft:{type:'mcp-http',name:'知识 MCP',url:'https://example.com/private-url',authType:'bearer'}})
+    expect(draft).toMatchObject({page:'connection',draft:{name:'知识 MCP',type:'mcp-http',origin:'https://example.com'}})
+    expect(f.doc.querySelector<HTMLInputElement>('[name="name"]')!.value).toBe('知识 MCP')
+    f.fill('secret','my-private-secret')
+    const entered=await f.view.workspace({action:'inspect'})
+    expect(entered).toMatchObject({dirty:true,draft:{secretEntered:true}})
+    expect(JSON.stringify(entered)).not.toMatch(/my-private-secret|private-url/)
+    await expect(f.view.workspace({action:'fill',revision:draft.revision,draft:{name:'旧修改'}})).rejects.toThrow(/变化/)
+    await expect(f.view.workspace({action:'list',tab:'apps'})).rejects.toThrow(/未保存/)
+    const ready=await f.view.workspace({action:'fill',revision:entered.revision,draft:{name:'新知识 MCP'}})
+    expect(ready.draft?.name).toBe('新知识 MCP')
+    await expect(f.view.workspace({action:'submit',revision:entered.revision})).rejects.toThrow(/变化/)
+    const submitted=await f.view.workspace({action:'submit',revision:ready.revision})
+    expect(submitted.operationId).toBe('op')
+    expect(JSON.stringify(submitted)).not.toContain('my-private-secret')
+    expect(f.calls.find(call=>call.type==='save-connection')).toMatchObject({draft:{secret:'my-private-secret',name:'新知识 MCP'}})
+  } finally { f.view.dispose() }
+})
+it('protects an unfinished manifest and a private stdio setup during right panel edits',async()=>{
+  const f=await fixture()
+  try{
+    const state=await f.view.workspace({action:'plugin',manifest:'{"name":"示例"}'})
+    expect(f.doc.querySelector<HTMLTextAreaElement>('[name=manifest]')!.value).toBe('{"name":"示例"}')
+    f.fill('manifest','{"name":"手动修改"}')
+    await expect(f.view.workspace({action:'fill',manifest:'{}',revision:state.revision})).rejects.toThrow(/变化/)
+    f.view.resetIdentity()
+    const stdio=await f.view.workspace({action:'connection',draft:{type:'mcp-stdio',name:'本机',command:'/secret-dir/run',args:'["private-args"]',env:'TOKEN='}})
+    expect(stdio.draft).toMatchObject({type:'mcp-stdio',envNames:['TOKEN']})
+    f.fill('env','TOKEN=private-token')
+    expect(JSON.stringify(await f.view.workspace({action:'inspect'}))).not.toMatch(/secret-dir|private-args|private-token/)
+    f.view.close()
+    await expect(f.view.workspace({action:'inspect'})).rejects.toThrow(/切换/)
+  }finally{f.view.dispose()}
+})
