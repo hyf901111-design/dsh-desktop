@@ -1771,6 +1771,13 @@ it('separates completed actions from their units in both quantitative questions 
   expect(ask).not.toHaveBeenCalled()
 })
 
+it('rejects a negated operation before a matching formula can be planned',async()=>{
+  const {deniedWork}=await import('../src/main/quick-command/workspace-intent')
+  for(const prefix of ['别','勿','不准','先不','不必再','别帮我'])
+    expect(deniedWork('在最右边'+prefix+'加一列开销，用公式逐行算出成本加上运费'),prefix).toBe(true)
+  expect(deniedWork('请在两个栏目中分别写出各自的特点')).toBe(false)
+})
+
 it('binds an implicit label only between the new axis and two confirmed operands',async()=>{
   const sample={range:'A1:C3',cells:[['仓库','库存','已寄'],['东',81,2],['西',40,9]]}
   const words='在最右边加一列现货，用库存减去已记，每行都要有公式。'

@@ -489,6 +489,31 @@ export function confirmsSeries(text:string,local:string){
   if(matches.length===1&&newSeries(local.replace(matches[0]![0],target))===axis)return axis
 }
 
+// For transcription review only. Never treat an approximate verb as
+// authority to write. The authenticated request must supply the verb.
+export function reviewSeriesCue(text:string){
+  if(!text.includes('公式')||text.length>180||operators(text).length!==1)return false
+  const words=formulaWords(text)
+  const insertion=/(\p{Script=Han})(?=[一1][行列])/u.exec(words)
+  if(!insertion||/[否非无不没别勿停撤或未]/u.test(words))return false
+  const verb=Array.from('添补加开建增').find(c=>pinyin(c,{toneType:'num'})===pinyin(insertion[0],{toneType:'num'}))
+  return !!verb&&verb!==insertion[0]&&!!newSeries(words.slice(0,insertion.index)+verb+words.slice(insertion.index+1))
+}
+
+// At the cloud/local admission boundary only the insertion syllables
+// may differ. Require the same complete operands, count, direction and
+// instruction. Keep both original transcripts for the real planner.
+export function matchingSeriesCue(text:string,local:string){
+  const compact=(s:string)=>s.replace(/[\s，,。]/gu,'')
+  if(!text.includes('公式')||!local.includes('公式')||!confirmsSeries(text,local))return false
+  const a=compact(text),b=compact(local)
+  if(a.length!==b.length||/[否非无不没别勿停撤或未]/u.test(a+b))return false
+  const match=/\p{Script=Han}{2}(?=[一1][行列])/u.exec(a)
+  if(!match||a.slice(0,match.index)!==b.slice(0,match.index)||a.slice(match.index+2)!==b.slice(match.index+2))return false
+  const other=b.slice(match.index,match.index+2)
+  return match[0]!==other&&pinyin(match[0],{toneType:'num'})===pinyin(other,{toneType:'num'})
+}
+
 // Bind a literal field name and a binary operation locally only when
 // both decoders identify the same two operands in the same order. Keep
 // unfamiliar sentences on the semantic planner. An ambiguous name is
