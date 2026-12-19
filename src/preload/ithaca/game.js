@@ -10,6 +10,7 @@ import chest from './chest.webp?inline'
 import { collection, rank, settle, openChest, owned, usableDeck, MAX_LEVEL } from './progress.js'
 import { cards, factions, meanCost, defaultDeck } from './cards.js'
 import { ROUND, EXTRA, DT, battle, deploy, tick, refusal, score, clamp } from './battle.js'
+import { rivals } from './rivals.js'
 import { arena, figurine, W, H, point } from './render.js'
 import { lyre } from './audio.js'
 import { icon } from './glyphs.js'
@@ -84,6 +85,7 @@ export function mountIthaca(shadow, storage) {
   doc.fonts.add(face)
   void face.load().catch(() => {})
   const setting = readSettings(storage),
+    opponents = rivals(),
     audio = lyre()
   const atlas = [portraits, legends, homecoming].map((url) => {
     const img = new Image()
@@ -424,8 +426,8 @@ export function mountIthaca(shadow, storage) {
     sheet(
       'intel',
       `<h2>${f.name}</h2><h3>${f.map} · ${f.level}　${setting.victories[setting.level]} 胜</h3>
-      <p>${f.desc}</p><div class="bar">${icon('cards', 17)}对手的卡组</div>
-      ${pack(f.deck, '')}${action('close', '返回', '返回', 'heroButton')}`,
+      <p>${f.desc}</p><div class="bar">${icon('cards', 17)}本局对手卡组</div>
+      ${pack(opponents.scout(setting.level).deck, '')}${action('close', '返回', '返回', 'heroButton')}`,
       true,
       'replace',
     )
@@ -691,7 +693,8 @@ export function mountIthaca(shadow, storage) {
     leave()
     if (!usableDeck(setting.progress, setting.deck)) setting.deck = defaultDeck.slice()
     mode = 'match'
-    g = battle(setting.deck, setting.level, Date.now() >>> 0)
+    const rival = opponents.draw(setting.level)
+    g = battle(setting.deck, setting.level, rival.seed, rival.deck)
     const f = factions[g.level]
     screen.className = 'screen match'
     screen.innerHTML = `<header class="matchhead"><div class="portrait" ${portrait(f.id)}></div>

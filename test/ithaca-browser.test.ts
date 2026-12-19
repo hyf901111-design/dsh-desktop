@@ -175,6 +175,20 @@ it('keeps the game inside the panel, follows the client, and isolates deck and c
     await click('rank')
     expect(await action('knock').count()).toBe(0)
     await click('close')
+    const scout = async () => {
+      await click('intel')
+      const names = await page.locator('.panel .pack .name').allTextContents()
+      await click('close')
+      return names
+    }
+    const rival = await scout()
+    expect(new Set(rival).size).toBe(8)
+    await click('next')
+    expect(await scout()).not.toEqual(rival)
+    await click('prev')
+    await click('edit')
+    await click('back')
+    expect(await scout()).toEqual(rival)
     await click('go')
     await page.keyboard.press('1')
     const field = await page.locator('.field').boundingBox()
@@ -189,6 +203,8 @@ it('keeps the game inside the panel, follows the client, and isolates deck and c
     await page.keyboard.press('Escape')
     await click('retreat')
     await click('home')
+    const next = await scout()
+    expect(next.filter((name: string) => rival.includes(name)).length).toBeLessThanOrEqual(4)
     for (const [width, height] of [
       [340, 790],
       [668, 802],

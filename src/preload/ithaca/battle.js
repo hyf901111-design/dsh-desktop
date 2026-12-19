@@ -1,4 +1,5 @@
 import { cards, defaultDeck, factions, isDeck } from './cards.js'
+import { rivalDeck, seededRandom } from './rivals.js'
 
 export const WIDTH = 18.8,
   LENGTH = 26,
@@ -13,7 +14,6 @@ export const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x))
 const laneSign = (x) => (x < 0 ? -1 : 1)
 export const between = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
 const homeY = (side, y) => (side === 1 ? y : LENGTH - y)
-const shuffleSeed = (seed) => () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
 const fortress = [
   {
     id: -2,
@@ -83,20 +83,20 @@ function actor(g, c, side, x, y, lane = 0) {
 function captain(deck) {
   return { hand: deck.slice(0, 4), queue: deck.slice(4), energy: 6, spent: 0, plays: 0 }
 }
-export function battle(deck = defaultDeck, level = 0, seed = 1) {
-  if (!isDeck(deck) || !factions[level]) throw Error('Invalid match setup')
+export function battle(deck = defaultDeck, level = 0, seed = Date.now() >>> 0, rival) {
+  if (!isDeck(deck) || !factions[level] || (rival !== undefined && !isDeck(rival))) throw Error('Invalid match setup')
   const g = {
     time: 0,
     level,
     sequence: 0,
     seed,
-    rand: shuffleSeed(seed),
+    rand: seededRandom(seed),
     ents: [],
     forts: [],
     zones: [],
     events: [],
     missiles: [],
-    sides: { 1: captain(deck), '-1': captain(factions[level].deck) },
+    sides: { 1: captain(deck), '-1': captain(rival ?? rivalDeck(level, seed)) },
     think: [3.75, 2.8, 2.2][level],
     overtime: false,
     result: null,
@@ -194,6 +194,7 @@ function heal(g, e, n) {
 }
 function interrupt(e, seconds) {
   e.stun = Math.max(e.stun, seconds)
+  e.target = null
   e.wind = 0
   e.locked = null
 }
@@ -236,6 +237,7 @@ function impact(g, src, target, n, magic) {
       const distance = between(src, target) || 1
       target.x += ((target.x - src.x) * 1.12) / distance
       target.y += ((target.y - src.y) * 1.12) / distance
+      interrupt(target, 0)
       bound(target)
       break
     }
@@ -356,6 +358,29 @@ function spells(g, dt) {
 function viable(e, t) {
   return living(t) && t.side !== e.side && (!e.c.siege || !mobile(t)) && (e.c.air || ground(t))
 }
+const inRange = (e, t) => between(e, t) <= e.c.range + e.r + t.r
+const onBridge = (e) => Math.abs(e.y - MID) < BANK
+
+// Use the same bridge entrances for sight and movement. A short straight line
+// over open water is a valid shot, but is not a short walk for a swordsman.
+function approach(e, t) {
+  if (!ground(e)) return t
+  const here = onBridge(e),
+    there = onBridge(t)
+  const dir = laneSign(t.y - e.y)
+  if (there && !ground(t) && !here) return { x: t.x, y: MID - dir * (BANK + 0.04) }
+  if (here && there) return t
+  if (!here && !there && (e.y - MID) * (t.y - MID) > 0) return t
+  const bridge = laneSign(there ? t.x : e.x) * BRIDGE
+  if (!here && Math.abs(e.x - bridge) > 0.92) {
+    const y = MID - dir * (BANK + 0.06)
+    const rest = there ? Math.hypot(t.x - bridge, t.y - y) : 2 * BANK + Math.hypot(t.x - bridge, t.y - MID - dir * BANK)
+    return { x: bridge, y, rest }
+  }
+  if (there || Math.abs(t.x - bridge) <= 1) return t
+  const y = MID + dir * (BANK + 0.06)
+  return { x: bridge, y, rest: Math.hypot(t.x - bridge, t.y - y) }
+}
 function choose(g, e) {
   const c = e.c
   if (mobile(e) && c.heal) {
@@ -367,27 +392,42 @@ function choose(g, e) {
         e.side === t.side &&
         living(t) &&
         t.hp < t.max &&
-        between(e, t) < c.range + t.r &&
+        inRange(e, t) &&
         (!friend || t.hp / t.max < friend.hp / friend.max)
       )
         friend = t
     if (friend) return friend
   }
-  if (e.target && viable(e, e.target) && between(e, e.target) <= c.range + e.r + e.target.r + 0.12) return e.target
-  const sense = mobile(e) ? Math.max(4.45, c.range + 0.92) : c.range + e.r
+  // Once fighting, finish the duel even if another unit passes closer. Stuns,
+  // knockback, leaving range and death all give the defender a chance to pull.
+  if (e.target && viable(e, e.target) && inRange(e, e.target)) return e.target
+  const walking = mobile(e)
+  const sight = walking ? Math.max(c.siege ? 5.45 : 4.35, c.range + 0.85) : c.range
   let near = null,
-    best = sense
+    best = Infinity
   for (const t of g.ents) {
     if (!viable(e, t)) continue
-    const d = between(e, t) - t.r
-    if (d <= best) {
+    const gap = between(e, t) - e.r - t.r
+    const chasing = walking && e.target === t && !atHome(t)
+    const underFire = walking && mobile(t) && t.target === e && inRange(t, e)
+    const reach = (underFire ? Math.max(sight, t.c.range) : sight) + (chasing ? 0.7 : 0)
+    if (gap > reach) continue
+    let distance = gap
+    if (gap > c.range && ground(e)) {
+      const waypoint = approach(e, t)
+      if (waypoint !== t) distance = between(e, waypoint) + (waypoint.rest || 0) - e.r - t.r
+      if (distance > reach) continue
+    }
+    // Hysteresis applies only during pursuit. A close blocker or a newly
+    // placed building can still intercept the march before the first swing.
+    const priority = distance - (chasing ? 0.74 : 0) - (underFire ? 0.36 : 0) + (walking && atHome(t) ? 0.55 : 0)
+    if (priority < best) {
       near = t
-      best = d
+      best = priority
     }
   }
-  if (near || !mobile(e)) return near
-  const lane = laneSign(e.x)
-  return aliveFort(g, -e.side, lane) || aliveFort(g, -e.side, 0)
+  if (near || !walking) return near
+  return aliveFort(g, -e.side, laneSign(e.x)) || aliveFort(g, -e.side, 0)
 }
 function bound(e) {
   e.x = clamp(e.x, -EDGE, EDGE)
@@ -399,20 +439,7 @@ function bound(e) {
   }
 }
 function advance(e, target, dt) {
-  let tx = target.x,
-    ty = target.y
-  const dir = laneSign(ty - e.y)
-  if (ground(e) && Math.abs(e.y - MID) < BANK + 0.03 && Math.abs(e.x - laneSign(e.x) * BRIDGE) < 1.65) {
-    // Leave a causeway before turning toward a distant target on the beach.
-    if (Math.abs(ty - MID) > BANK) {
-      tx = laneSign(e.x) * BRIDGE
-      ty = MID + dir * (BANK + 0.52)
-    }
-  } else if (ground(e) && ((e.y - MID) * (ty - MID) <= 0 || Math.abs(ty - MID) < BANK)) {
-    tx = laneSign(Math.abs(ty - MID) < BANK ? target.x : e.x) * BRIDGE
-    ty = MID - dir * (BANK + 0.1)
-    if (Math.abs(e.x - tx) < 0.86) ty = MID + dir * (BANK + 0.37)
-  }
+  const { x: tx, y: ty } = approach(e, target)
   const d = Math.hypot(tx - e.x, ty - e.y) || 1
   const dist = Math.min(d, dt * e.c.speed * (e.slow > 0 ? 0.47 : 1) * (e.frenzy > 0 ? 1.32 : 1))
   e.x += ((tx - e.x) * dist) / d
@@ -470,8 +497,7 @@ function unit(g, e, dt) {
   }
   const target = (e.target = choose(g, e))
   if (!target) return
-  const far = between(e, target) > e.c.range + e.r + target.r
-  if (far) {
+  if (!inRange(e, target)) {
     if (mobile(e)) advance(e, target, dt)
     return
   }
@@ -565,6 +591,43 @@ export function tick(g, ai = true) {
   finish(g)
 }
 
+function spellPlan(c, side, allies, enemies, full, propose) {
+  if (c.friendly) {
+    const troops = allies.filter(mobile)
+    for (const target of troops) {
+      const value = troops.reduce((sum, e) => {
+        if (between(target, e) > c.radius) return sum
+        if (c.id === 25) return sum + Math.min(c.power, e.max - e.hp) / c.power
+        if (c.id === 26) return sum + Math.max(0, c.power - e.shield) / c.power
+        return sum + (e.frenzy <= 0 && enemies.some((t) => between(t, e) <= e.c.range + 3) ? 1 : 0)
+      }, 0)
+      if (value >= 0.7) propose(target.x, homeY(side, target.y), Math.min(9, value * 3.6))
+    }
+    return
+  }
+  if (c.release) {
+    // Send reinforcements beside a threatened tower, not into its footprint.
+    for (const fort of enemies.filter(atHome)) {
+      const pushed = allies.some((e) => mobile(e) && between(e, fort) < 6)
+      if (pushed || full || fort.hp < fort.max * 0.45)
+        propose(fort.x, homeY(side, fort.y) - fort.r - 0.65, 2 + (pushed ? 4 : 0) + (1 - fort.hp / fort.max) * 3)
+    }
+    return
+  }
+  const targets = enemies.filter((e) => (c.air || ground(e)) && (c.id !== 11 || mobile(e)))
+  for (const target of targets) {
+    const y = homeY(side, target.y)
+    const value = targets.reduce((sum, e) => {
+      if (between(target, e) > c.radius) return sum
+      if (atHome(e)) return sum + (e.hp <= (c.id === 24 ? 147 : Math.round(c.power * 0.25)) ? 12 : 0.62)
+      if (!mobile(e)) return sum + (c.id === 24 ? 3 : 1.22)
+      return sum + (e.hp <= c.power ? 1.95 : 1.31)
+    }, 0)
+    if (value > 1.75 || (full && value > 0.51))
+      propose(target.x, y - (mobile(target) && y > 1 && c.id !== 11 ? 0.5 : 0), value * 2.5 + (y < MID ? 1.1 : 0))
+  }
+}
+
 // The AI knows the board and its own hand only. It uses the exact same energy,
 // territory and cooldown rules as a human player.
 export function plan(g, side, skill, focus, rng) {
@@ -582,18 +645,7 @@ export function plan(g, side, skill, focus, rng) {
         attacks.push({ slot, x, y: grounded, rank: weight + rng() * (4.6 - skill * 1.84) })
     }
     if (c.type === 'spell') {
-      for (const target of enemies) {
-        const x = target.x,
-          y = homeY(side, target.y)
-        const n = enemies.reduce((sum, e) => {
-          if (between(target, e) > c.radius) return sum
-          if (atHome(e)) return sum + (c.id === 11 ? 0 : e.hp <= Math.round(c.power * 0.25) ? 12 : 0.62)
-          if (!mobile(e)) return sum + (c.id === 11 ? 0 : 1.22)
-          return sum + (e.hp <= c.power ? 1.95 : 1.31)
-        }, 0)
-        if (n > 1.75 || (p.energy > 9.35 && n > 0.51))
-          propose(x, y - (mobile(target) && y > 1 && c.id !== 11 ? 0.5 : 0), n * 2.5 + (y < MID ? 1.1 : 0))
-      }
+      spellPlan(c, side, allies, enemies, p.energy > 9.35, propose)
       continue
     }
     for (const sign of [focus, -focus]) {
@@ -609,11 +661,17 @@ export function plan(g, side, skill, focus, rng) {
       if (c.type === 'building') {
         if (allies.some((e) => e.c.id === c.id)) continue
         if (c.id === 15 && !attack.length && !escort) continue
+        if ((c.id === 31 || c.id === 46) && !attack.length) continue
+        if (c.id === 44 || c.id === 47) {
+          if (!attack.length) propose(x * 0.82, 2.47, weight + 1.6)
+          continue
+        }
         if (c.id === 13 && !attack.length && p.energy < 8) continue
+        const artillery = c.range >= 8
         propose(
           x * 0.78,
-          c.id === 14 ? 10.79 : 9.2,
-          weight + (siege ? 5 : 0) + (flying && c.air ? 3 : 0) + (c.id === 14 ? 2.3 : 0),
+          artillery ? 10.79 : 9.2,
+          weight + (siege ? 5 : 0) + (flying && c.air ? 3 : 0) + (artillery ? 2.3 : 0),
         )
         continue
       }
@@ -626,9 +684,14 @@ export function plan(g, side, skill, focus, rng) {
       } else if (!attack.length) {
         weight += c.siege ? 3.3 : c.hp > 750 ? 2.7 : 1
         if (c.range > 2 && escort) weight += 3
-        if (c.id === 9 && !escort) weight -= 3
+        if (c.heal && !escort) weight -= 3
+      }
+      if (c.id === 33) {
+        const ally = allies.find((e) => mobile(e) && laneSign(e.x) === sign && e.shield < 161 && homeY(side, e.y) < MID)
+        if (ally) propose(ally.x, clamp(homeY(side, ally.y) - 1.2, 1, 10.6), weight + 2.5)
       }
       if (c.id === factions[g.level].id && p.plays === 0) weight += 4
+      if (skill === 2 && !attack.length && escort && (c.count > 1 || c.escort || c.air)) weight += 1.65
       const frontline = attack.length ? Math.min(...attack.map((e) => homeY(side, e.y))) : MID
       const y =
         attack.length && !c.siege
@@ -659,6 +722,8 @@ function opponent(g) {
   const p = g.sides[-1]
   const urgent = g.ents.some((e) => e.side === 1 && e.y > MID && mobile(e))
   const wait = [6.72, 1.77, 0.68][level] + random() * [2.64, 1.58, 0.56][level]
+  const pushing = level > 0 && g.ents.find((e) => e.side === -1 && mobile(e) && e.hp > 530)
+  if (pushing && !urgent) g.focus = laneSign(pushing.x)
   const reserve = urgent && level > 0 ? 2 : level === 0 ? 5.6 : level === 1 ? 4.7 : 4.1
   g.think = 0.42 + random() * 0.18
   if (p.energy < reserve) return
