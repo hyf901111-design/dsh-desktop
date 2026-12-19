@@ -1,3 +1,4 @@
+import { asksCapabilities, describeCapabilities } from './interface-catalog'
 import { positionedNames } from './interface-rows'
 import { BoardControls } from './interface-board'
 import { taskGroups, groupLabels } from './interface-facets'
@@ -113,6 +114,13 @@ export class ClientInterface {
     progress('正在核对当前页面')
     let view=await this.probe({},signal)
     check()
+    if(asksCapabilities(text)||local&&asksCapabilities(local)){
+      const guide=await describeCapabilities(view,request,this.port,signal)
+      check()
+      await this.probe({token:view.token},signal)
+      check()
+      return guide
+    }
     if(this.port&&request.binding&&nativeCandidate(text,request.binding.mode)){
       const response=await runNativeView(this.port,request,view,signal,this.board)
       check()

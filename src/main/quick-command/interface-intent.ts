@@ -1,4 +1,5 @@
 import { extractQuery, spokenQuery } from './interface-query'
+import { asksCapabilities } from './interface-catalog'
 import { asksPosition } from './interface-rows'
 import { taskFacets } from './interface-facets'
 import { optionPhrase } from './interface-choice'
@@ -30,7 +31,7 @@ const compact=(text:string)=>text.normalize('NFKC').replace(/\s+/gu,'').trim()
 export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   const text=interfaceLabels(compact(raw))
   if(!text||text.length>240||other.test(text))return false
-  if(nativeCandidate(text,mode))return true
+  if(asksCapabilities(raw)||nativeCandidate(text,mode))return true
   if(doc.test(text)&&!/最近项目|项目列表|会话搜索|搜索结果/u.test(text))return false
   if(asksPosition(text)&&/项目|结果|列表|任务|插件|技能|会话/u.test(text))return true
   const simple=clientCommands(raw,true,{list:'projects'})
