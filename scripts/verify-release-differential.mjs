@@ -19,14 +19,22 @@ if (args.has('--channel') && !['standard', 'legacy'].includes(args.get('--channe
 const output = path.resolve(args.get('--output'))
 try { await access(output); throw Error(`Output already exists: ${output}`) } catch (error) { if (error.code !== 'ENOENT') throw error }
 const archive = args.get('--channel') === 'legacy' ? 'sherlock-mac-arm64-legacy.zip' : 'sherlock-mac-arm64.zip'
-const urlFor = version => `https://updates.evanarts.com/releases/v${version}/${archive}`
+const urlFor = key => {
+  const revision = args.get(key + '-revision')
+  if (args.has(key + '-revision') && !/^r[1-9]\d*$/.test(revision)) throw Error('Invalid packaging revision for ' + key)
+  const name = revision ? archive.replace('.zip', '-' + revision + '.zip') : archive
+  return 'https://updates.evanarts.com/releases/v' + args.get(key) + '/' + name
+}
 const hash = data => createHash('sha512').update(data).digest('base64')
 const target = await readFile(args.get('--new-file'))
 await access(args.get('--old-file'))
+const mapBytes = {}
 const maps = await Promise.all(['--from', '--to'].map(async key => {
-  const response = await fetch(`${urlFor(args.get(key))}.blockmap`, { signal: AbortSignal.timeout(60000) })
+  const response = await fetch(`${urlFor(key)}.blockmap`, { signal: AbortSignal.timeout(60000) })
   if (!response.ok) throw Error(`Blockmap unavailable: ${response.status}`)
-  return JSON.parse(gunzipSync(Buffer.from(await response.arrayBuffer())))
+  const data = Buffer.from(await response.arrayBuffer())
+  mapBytes[key] = data.length
+  return JSON.parse(gunzipSync(data))
 }))
 const logger = { info: console.log, warn() {}, error: console.error }
 const operations = computeOperations(maps[0], maps[1], logger)
@@ -48,10 +56,17 @@ executor.createRequest = (options, callback) => {
 }
 await new GenericDifferentialDownloader({ size: target.length, sha512: hash(target) }, executor, {
   oldFile: path.resolve(args.get('--old-file')), newFile: output,
-  newUrl: new URL(urlFor(args.get('--to'))), isUseMultipleRangeRequest: false,
+  newUrl: new URL(urlFor('--to')), isUseMultipleRangeRequest: false,
   cancellationToken: new CancellationToken(), requestHeaders: null, logger
 }).download(...maps)
 if (hash(await readFile(output)) !== hash(target)) throw Error('Reconstructed archive SHA-512 mismatch')
-const report = { from: args.get('--from'), to: args.get('--to'), archive, fullBytes: target.length, deltaBytes, transferredBytes, requests, reusedBytes: target.length - deltaBytes, sha512: hash(target), verified: true }
+if (transferredBytes !== deltaBytes) throw Error('Actual transfer length differs from differential plan')
+const report = {
+  from: args.get('--from'), to: args.get('--to'), archive: path.basename(urlFor('--to')),
+  previousBlockmapUrl: urlFor('--from') + '.blockmap', toUrl: urlFor('--to'), fullBytes: target.length, deltaBytes, transferredBytes,
+  newBlockmapBytes: mapBytes['--to'], previousBlockmapBytes: mapBytes['--from'],
+  withNewBlockmapBytes: transferredBytes + mapBytes['--to'],
+  requests, reusedBytes: target.length - deltaBytes, sha512: hash(target), verified: true
+}
 await writeFile(`${output}.json`, JSON.stringify(report, null, 2))
 console.log(JSON.stringify(report, null, 2))

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { stringify } from 'yaml'
 import { preflightProductionPublication } from '../scripts/publish-cloudflare-release.mjs'
 import { normalizeZipTimestamps } from '../scripts/lib/normalize-zip-timestamps.mjs'
+import { runMacZipTask } from '../scripts/lib/mac-zip-runtime.mjs'
 
 const require = createRequire(import.meta.url)
 const { buildBlockMap } = require('app-builder-lib/out/targets/blockmap/blockmap')
@@ -60,7 +61,7 @@ async function fixture({ rawChannel } = {}) {
     if (oldMaps.has(key)) return new Response(oldMaps.get(key), { headers: header })
     return new Response(null, { status: 404, headers: header })
   })
-  return { plan, fetchPublic, archives, oldMaps }
+  return { plan, fetchPublic, archives, oldMaps, feeds }
 }
 
 it.each(channels)('blocks a raw ZIP for %s before making network requests', async (feed, archive) => {
@@ -79,9 +80,11 @@ it('reports exact differential and archive bytes for both channels from their cu
   const report = vi.spyOn(console, 'error').mockImplementation(() => {})
   for (const { source } of archives.values()) await chmod(source, 0o444)
   await preflightProductionPublication(plan, { version }, fetchPublic)
-  for (const { archive, size, difference } of archives.values()) {
-    const line = report.mock.calls.flat().find(value => value.includes(archive))
-    expect(line).toContain(`${difference}/${size} bytes`)
+  for (const { archive, size, difference, sourceMap } of archives.values()) {
+    const line = report.mock.calls.flat().find(value => value.startsWith('macOS differential ' + archive + ' '))
+    expect(line).toContain(difference + '/' + size + ' bytes')
+    const indexBytes = (await readFile(sourceMap)).length
+    expect(line).toContain((difference + indexBytes) + ' bytes with target blockmap')
     expect(fetchPublic.mock.calls.some(([url]) => url.pathname === `/releases/v${previous}/${archive}.blockmap`)).toBe(true)
   }
 })
@@ -108,4 +111,54 @@ it('blocks when the computed difference would require a full download', async ()
   oldMap.files[0].checksums.fill('AAAAAAAAAAAAAAAAAAAAAAAA')
   oldMaps.set(key, gzipSync(JSON.stringify(oldMap)))
   await expect(preflightProductionPublication(plan, { version }, fetchPublic)).rejects.toThrow(/no reusable blocks/i)
+})
+
+it('uses the selected ZIP revision for each channel and rejects mismatched paths', async () => {
+  const { plan, fetchPublic, oldMaps, feeds } = await fixture()
+  for (const [feed, archive] of channels) {
+    const revised = archive.replace('.zip', '-r1.zip')
+    feeds.set(feed, feeds.get(feed).replace(archive, revised))
+    const key = 'releases/v' + previous + '/' + archive + '.blockmap'
+    oldMaps.set(key.replace(archive, revised), oldMaps.get(key))
+    oldMaps.delete(key)
+  }
+  await preflightProductionPublication(plan, { version }, fetchPublic)
+  for (const [, archive] of channels) {
+    const expected = archive.replace('.zip', '-r1.zip.blockmap')
+    expect(fetchPublic.mock.calls.some(([url]) => url.pathname.endsWith('/' + expected))).toBe(true)
+  }
+  const feed = channels[1][0]
+  const valid = feeds.get(feed)
+  for (const path of ['https://other.invalid/releases/', '/releases/v9.9.9/', '/releases/../wrong/']) {
+    feeds.set(feed, valid.replace('/releases/', path))
+    await expect(preflightProductionPublication(plan, { version }, fetchPublic)).rejects.toThrow(/previous archive/)
+  }
+})
+
+it('refuses to upload a normalized ZIP encoded with a different compression layout', async () => {
+  const { plan, archives, fetchPublic } = await fixture()
+  const { source } = archives.get(channels[0][0])
+  const root = path.dirname(source)
+  const name = 'Resources/app/out/main/index.js'
+  await mkdir(path.dirname(path.join(root, name)), { recursive: true })
+  await writeFile(path.join(root, name), 'const a = "release verification";\n'.repeat(25000))
+  execFileSync('/usr/bin/zip', ['-q', '-9', source, name], { cwd: root })
+  await normalizeZipTimestamps(source)
+  await expect(preflightProductionPublication(plan, { version }, fetchPublic)).rejects.toThrow(/Noncanonical macOS ZIP compression/)
+  expect(fetchPublic).not.toHaveBeenCalled()
+  await runMacZipTask('prepare', source)
+  await runMacZipTask('verify', source)
+})
+
+it('fails before modifying a ZIP when the selected runtime is missing', async () => {
+  const { archives } = await fixture()
+  const { source } = archives.get(channels[0][0])
+  const before = await readFile(source)
+  vi.stubEnv('SHERLOCK_MAC_ZIP_NODE', path.join(path.dirname(source), 'missing-node'))
+  try {
+    await expect(runMacZipTask('prepare', source)).rejects.toThrow(/SHERLOCK_MAC_ZIP_NODE/)
+  } finally {
+    vi.unstubAllEnvs()
+  }
+  expect(await readFile(source)).toEqual(before)
 })

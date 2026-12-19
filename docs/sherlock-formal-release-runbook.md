@@ -94,6 +94,8 @@ npm version 0.6.4 --no-git-tag-version
 
 npm test -- test/update-release-notes.test.ts -t "ships the current package version"
 
+npm test -- test/macos-dual-release-archive.test.ts test/macos-release-preflight.test.js
+
 npm test -- \
   test/app-identity.test.ts \
   test/update.test.ts \
@@ -126,6 +128,8 @@ git tag -a V1.0.0 -m "Sherlock V1.0.0"
 增加本次源码改动直接涉及的测试，但不运行全功能测试。任何失败都应先定位修复并重跑相关检查，不能带失败继续发布。
 
 ## 3. 正式打包与签名验证
+
+每次正式发布都执行[macOS 归档稳定性检查](sherlock-differential-packaging.md#macos-归档稳定性)。标准和兼容 ZIP 必须使用输出指纹匹配的压缩器。在覆盖本地 `dist-release` 前，按公开清单中的实际文件名、大小和 SHA-512 保存上一版 ZIP 及配套 blockmap。若存在多个压缩修订，分别保留。`SHERLOCK_MAC_ZIP_NODE` 可指定压缩用的 Node 绝对路径。
 
 ```bash
 ./script/build_and_run.sh --formal
@@ -300,6 +304,8 @@ node scripts/verify-release-differential.mjs \
 ```
 
 脚本从公开版本目录获取新旧 blockmap，调用实际 electron-updater 差分下载器，只允许单段 Range/206；复用旧包数据后验证合成 ZIP 与签名构建产物的 SHA-512 完全一致。报告实际传输量、复用量及请求数。若无可复用数据或校验失败，停止并报告，不发起全量回退。兼容通道可额外指定 `--channel legacy`，使用对应旧桥 ZIP 和新桥 ZIP；不再运行旧客户端全量升级。
+
+当旧版清单引用 `-r1.zip` 时，用修订版归档和 `--from-revision r1` 验证，同时为持有初版缓存的用户用原始归档再跑一次。每次使用不同的输出路径。核对两种下载量、SHA-512 和最终签名。版本化的归档和索引只能新增，严禁改写已发布 URL 的内容。
 
 DSH 共存必须使用两个不同哨兵：DSH Desktop 保持 `dsh-desktop`，Sherlock 保持 `sherlock-desktop`，两个进程同时存在且互不改写对方哨兵。
 
