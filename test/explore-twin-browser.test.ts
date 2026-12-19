@@ -1,0 +1,221 @@
+import { expect, it } from 'vitest'
+import { createExploreBrowserFixture } from './helpers/explore-menu-browser-fixture'
+import { MESSAGING_ATHENA } from '../src/shared/messaging'
+
+const ui = createExploreBrowserFixture(process.env.SHERLOCK_EXPLORE_EVIDENCE ?? '/tmp/sherlock-explore-twin')
+
+async function launch(options: Parameters<typeof ui.fixture>[0] = {}) {
+  const fixture = await ui.fixture({ width: 1380, height: 900, ...options })
+  const { page, errors } = fixture
+  page.setDefaultTimeout(4500)
+  page.on('console', (message: any) => {
+    if (message.type() === 'error' || message.type() === 'warning') errors.push(message.text())
+  })
+  await page.addStyleTag({ path: 'src/preload/messaging/workspace.css' })
+  await page.evaluate(() => {
+    const w = window as any
+    const api = w.twin = {
+      requests: [] as any[],
+      profile: { name: 'Athena', character: 'athena', persona: '作为我的研究助理，先给结论，再列依据。',
+        skillIds: ['builtin:docs', 'builtin:data'], groupSharedMemory: '不展示在概览里的群聊内容' },
+      memory: { enabled: true, hash: 'rev-1', content: '偏好简洁的中文周报，重要数据保留出处。',
+        rows: [{ id: '1', kind: 'preference', title: '周报格式', content: '偏好简洁的中文周报，重要数据保留出处。', lastConfirmedAt: 1000 }] },
+      snapshot: { accountId: 'qa-owner', directory: { cloudKnowledge: true }, assistantAccountSync: { status: 'synced', revision: 1 } }
+    }
+    w.twinSource = {
+      getSnapshot: () => api.snapshot,
+      subscribe: (notify: () => void) => { w.notifyTwin = notify; return () => { delete w.notifyTwin } },
+      async request(input: any) {
+        api.requests.push(input)
+        if (input.accountId !== 'qa-owner' || (input.assistantId && input.assistantId !== 'athena:personal')) throw Error('Wrong owner or assistant')
+        switch (input.action) {
+          case 'athena-profile':
+            if (w.failProfile) throw Error('offline')
+            if (w.holdProfile) await new Promise(resolve => { w.resume = resolve })
+            return structuredClone(api.profile)
+          case 'athena-memory':
+            if (w.failMemory) throw Error('offline')
+            if (input.command.type === 'settings') api.memory.enabled = input.command.use
+            if (input.command.type === 'document-save') {
+              api.memory.content = api.memory.rows[0]!.content = input.command.content
+              api.memory.hash = 'rev-2'
+            }
+            return structuredClone(api.memory)
+          case 'athena-models': return []
+          case 'athena-knowledge-folders': return [{ id: 'notes', name: '调研笔记' }]
+          case 'athena-skills': return [{ id: 'builtin:docs', name: '文档分析', enabled: true, description: '文档分析' },
+            { id: 'builtin:data', name: '数据整理', enabled: true, description: '数据整理' }]
+          case 'save-athena-profile': api.profile = input.profile; return api.profile
+          default: throw Error('Unexpected action')
+        }
+      }
+    }
+    w.fixture.restart()
+  })
+  await ui.open(page)
+  const tab = page.getByRole('tab', { name: '我的分身', exact: true })
+  const panel = page.locator('#odyssey-explore-twin')
+  const card = panel.locator('.odyssey-twin-card')
+  const requests = () => page.evaluate(() => (window as any).twin.requests)
+  return { ...fixture, tab, panel, card, requests }
+}
+
+it('shows the primary agent, live Chat face and branded badge within the Explore viewport', async () => {
+  const { page, tab, panel, card, requests, errors, close } = await launch({ reduced: false })
+  try {
+    expect(await requests()).toEqual([])
+    await tab.click()
+    await ui.uiExpect(card).toBeVisible()
+    await ui.uiExpect(panel).toContainText('文档分析、数据整理')
+    await ui.uiExpect(panel).toContainText('重要数据保留出处')
+    await ui.uiExpect(panel).not.toContainText('不展示在概览里的群聊内容')
+    expect((await requests()).filter((r: any) => ['athena-profile', 'athena-memory'].includes(r.action)).map((r: any) => r.assistantId))
+      .toEqual([MESSAGING_ATHENA, MESSAGING_ATHENA])
+    const face = card.locator('.im-athena-face')
+    expect(await face.evaluate((el: HTMLElement) => el.getAnimations({ subtree: true }).map(a => (a as CSSAnimation).animationName)))
+      .toContain('im-athena-blink')
+    await ui.uiExpect(panel.locator('.odyssey-twin-strap > span img')).toHaveAttribute('src', /^data:image\/svg/)
+    await expect.poll(() => card.evaluate((node: HTMLElement) => node.style.getPropertyValue('--twin-light')), { timeout: 5000 }).toBe('45%')
+    expect(await panel.locator('img').evaluateAll((imgs: HTMLImageElement[]) => imgs.every(img => img.naturalWidth > 0))).toBe(true)
+    await page.screenshot({ path: ui.evidence + '/twin-dark.png' })
+    await card.click()
+    await ui.uiExpect(card).toHaveAttribute('data-flipped', 'true')
+    await card.locator('.odyssey-twin-faces').evaluate((el: HTMLElement) => Promise.allSettled(el.getAnimations().map(a => a.finished)))
+    await page.screenshot({ path: ui.evidence + '/twin-back.png' })
+    await card.press('Space')
+    await ui.uiExpect(card).toHaveAttribute('data-flipped', 'false')
+    await expect.poll(() => card.evaluate((node: HTMLElement) => node.style.getPropertyValue('--twin-light')), { timeout: 5000 }).toBe('45%')
+    const box = await card.boundingBox()
+    const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    await page.mouse.move(center.x, center.y)
+    await page.mouse.down()
+    await page.mouse.move(center.x + 155, center.y - 24, { steps: 15 })
+    expect((await card.boundingBox()).x).toBeGreaterThan(box.x + 8)
+    await page.screenshot({ path: ui.evidence + '/twin-drag.png' })
+    await page.mouse.up()
+    await ui.uiExpect(card).toHaveAttribute('data-flipped', 'false')
+    await expect.poll(async () => Math.abs((await card.boundingBox()).x - box.x), { timeout: 5000 }).toBeLessThan(1)
+    await ui.uiExpect(panel).toBeVisible()
+    expect(errors).toEqual([])
+  } finally { await close() }
+}, 25000)
+
+it('edits only the requested section, restores focus and refreshes the summary on return', async () => {
+  const { page, tab, panel, card, requests, errors, close } = await launch()
+  try {
+    await tab.click()
+    const role = panel.getByRole('button', { name: '编辑设定' })
+    const modal = page.locator('.odyssey-twin-editor dialog')
+    await role.click()
+    await ui.uiExpect(modal).toHaveAccessibleName('角色设定')
+    await ui.uiExpect(modal.locator('.im-assistant-resources')).toHaveCount(0)
+    await modal.getByLabel('助手名称').fill('奥德赛')
+    await modal.getByRole('textbox', { name: '角色设定' }).fill('整理项目会议纪要并注明负责人。')
+    await page.screenshot({ path: ui.evidence + '/twin-role.png' })
+    await modal.getByRole('button', { name: '保存', exact: true }).click()
+    await ui.uiExpect(card).toContainText('奥德赛')
+    await ui.uiExpect(panel).toContainText('并注明负责人')
+    await ui.uiExpect(role).toBeFocused()
+    await panel.getByRole('button', { name: '管理记忆' }).click()
+    await modal.getByRole('switch', { name: '使用记忆' }).click()
+    await ui.uiExpect(modal.getByRole('switch')).toHaveAttribute('aria-checked', 'false')
+    await modal.getByRole('button', { name: '返回分身' }).click()
+    await ui.uiExpect(panel).toContainText('记忆已关闭')
+    await ui.uiExpect(panel).not.toContainText('重要数据保留出处')
+    await panel.getByRole('button', { name: '调整能力' }).click()
+    await ui.uiExpect(modal).toHaveAccessibleName('知识与技能')
+    await ui.uiExpect(modal.getByLabel('助手名称')).toHaveCount(0)
+    await ui.uiExpect(modal.locator('option[value=notes]')).toHaveCount(1)
+    await page.screenshot({ path: ui.evidence + '/twin-capabilities.png' })
+    await modal.locator('select').selectOption('notes')
+    await modal.getByRole('button', { name: '保存', exact: true }).click()
+    await ui.uiExpect(panel).toContainText('调研笔记')
+    expect((await requests()).filter((r: any) => r.action === 'save-athena-profile').at(-1).profile).toMatchObject({
+      name: '奥德赛', knowledgeFolderId: 'notes', skillIds: ['builtin:docs', 'builtin:data'], groupSharedMemory: '不展示在概览里的群聊内容'
+    })
+    await role.click()
+    await ui.uiExpect(modal).toBeVisible()
+    await page.keyboard.press('Escape')
+    await ui.uiExpect(modal).toHaveCount(0)
+    await ui.uiExpect(panel).toBeVisible()
+    expect(errors).toEqual([])
+  } finally { await close() }
+}, 20000)
+
+it('contains the badge, summaries and actions in the same viewport as Applications at every window size', async () => {
+  const { page, tab, panel, card, errors, close } = await launch({ dark: false })
+  try {
+    await page.getByRole('tab', { name: '应用程序' }).click()
+    const viewport = page.locator('.odyssey-explore-viewport')
+    const bounds = await viewport.boundingBox()
+    await tab.click()
+    await ui.uiExpect(card).toBeVisible()
+    expect(await panel.boundingBox()).toEqual(bounds)
+    await page.screenshot({ path: ui.evidence + '/twin-light.png' })
+    await page.evaluate(() => {
+      const w = window as any
+      w.twin.profile = { ...w.twin.profile, name: '这是一位有很长名字的专业知识助手', persona: '协助审阅调研记录、分析会议主题和整理日程。'.repeat(25), character: 'hermes' }
+      w.twin.snapshot = { ...w.twin.snapshot, assistantAccountSync: { revision: 2 } }
+      w.notifyTwin()
+    })
+    await ui.uiExpect(card.locator('.im-assistant-face')).toBeVisible()
+    for (const [width, height] of [[800,640], [850,600], [600,700], [390,844], [1200,840]] as const) {
+      if (width === 600) await page.evaluate(() => { document.documentElement.dataset.odysseyLocale = 'en' })
+      await page.setViewportSize({ width, height })
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+      expect(await panel.boundingBox()).toEqual(await viewport.boundingBox())
+      const spill = await panel.evaluate((el: HTMLElement) => {
+        const box = el.getBoundingClientRect()
+        return [...el.querySelectorAll<HTMLElement>('h3,i,p,button,.odyssey-twin-hint,.odyssey-twin-strap img')].filter(node => {
+          const r = node.getBoundingClientRect()
+          return r.width && (r.left < box.left - 1 || r.right > box.right + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1)
+        }).map(node => node.className || node.tagName)
+      })
+      await page.screenshot({ path: ui.evidence + '/twin-' + width + '.png' })
+      expect(spill, 'viewport ' + width).toEqual([])
+    }
+    await ui.uiExpect(page.getByRole('tab', { name: 'My twin' })).toHaveAttribute('aria-selected', 'true')
+    await ui.uiExpect(panel).toContainText('Edit capabilities')
+    await ui.uiExpect(card).toHaveAttribute('title', '这是一位有很长名字的专业知识助手')
+    expect(errors).toEqual([])
+  } finally { await close() }
+}, 20000)
+
+it('isolates errors and discards late responses when the tab closes or the account signs out', async () => {
+  const { page, tab, panel, card, requests, errors, close } = await launch()
+  try {
+    await page.evaluate(() => { (window as any).failProfile = true })
+    await tab.click()
+    await ui.uiExpect(panel).toContainText('暂时无法读取主智能体')
+    await page.evaluate(() => {
+      const w = window as any
+      w.failProfile = false
+      w.failMemory = true
+      w.twin.profile.persona = ''
+      w.twin.profile.skillIds = []
+      w.twin.profile.knowledgeFolderId = 'missing'
+    })
+    await panel.getByRole('button', { name: '重试' }).click()
+    await ui.uiExpect(panel).toContainText('暂时无法读取记忆')
+    await ui.uiExpect(panel).toContainText('本机不可用')
+    await ui.uiExpect(panel).toContainText('可以写下分身')
+    await ui.uiExpect(panel).toContainText('添加常用技能')
+    await page.getByRole('tab', { name: '应用程序' }).click()
+    await ui.uiExpect(card).toHaveCount(0)
+    await page.evaluate(() => { (window as any).holdProfile = true })
+    await tab.click()
+    await page.waitForFunction(() => !!(window as any).resume)
+    await page.getByRole('button', { name: '研究员，打开账户菜单' }).click()
+    await page.getByRole('menuitem', { name: '退出登录' }).click()
+    await ui.uiExpect(page.locator('dialog.odyssey-explore')).not.toBeVisible()
+    await page.evaluate(() => (window as any).resume())
+    expect(await page.evaluate(() => !!(window as any).notifyTwin)).toBe(false)
+    const before = (await requests()).length
+    await ui.open(page)
+    await tab.click()
+    await ui.uiExpect(panel).toContainText('登录后查看')
+    await ui.uiExpect(card).toHaveCount(0)
+    expect((await requests()).length).toBe(before)
+    expect(errors).toEqual([])
+  } finally { await close() }
+}, 20000)

@@ -779,6 +779,7 @@ function initializeUi(): void {
     }
   })
   const disposeHomeOperations = useOdysseyShell ? mountExploreMenu(document, {
+    assistant: messaging.assistant,
     themeController: getHomeThemeController(document)!,
     onOpenApp: (app, signal) => openNavigationApp(app, signal),
     onBeforeOpen: () => homeGuides.pause(),

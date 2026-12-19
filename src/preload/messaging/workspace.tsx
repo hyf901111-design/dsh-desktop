@@ -136,6 +136,10 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
   sidebar.dataset.messagingSidebar = ''
   const listeners = new Set<() => void>()
   let recent: QuickSessions | undefined
+  const subscribe = (refresh: () => void) => {
+    listeners.add(refresh)
+    return () => { listeners.delete(refresh) }
+  }
   let quickReception = false
   let rail: HTMLElement | null = null
   let disposeQuickSwitcher: (() => void) | undefined
@@ -181,10 +185,7 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
           if (status === 'signed-out') return english ? 'Sign in to use Chat' : '登录后使用聊天'
           return english ? 'No conversations yet' : '暂无会话'
         },
-        subscribe(refresh) {
-          listeners.add(refresh)
-          return () => { listeners.delete(refresh) }
-        },
+        subscribe,
         async open(item) {
           if (!recent?.snapshot.conversations.some(conversation => conversation.id === item.sessionId)) return
           show(false)
@@ -209,6 +210,8 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
     }
   }
   return {
+    // Explore can use the existing account snapshot without opening a conversation.
+    assistant: { request: bridge.request, getSnapshot: () => recent?.snapshot, subscribe },
     open() { show(true) },
     openConversation(_event: unknown, target: MessagingNotificationTarget) {
       show(true)

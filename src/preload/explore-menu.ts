@@ -1,5 +1,7 @@
 import styles from './explore-menu.css?raw'
 import {createExploreApps} from './explore-apps'
+import {createExploreTwin, type TwinSource} from './explore-twin'
+import twinStyles from './explore-twin/style.css?raw'
 import {homeAppLabel} from './home-apps'
 import cyclopsScenes from './cyclops/scenes.png?inline'
 import sirensCover from './sirens/cover.png?inline'
@@ -23,7 +25,7 @@ import chatIcon from './explore-assets/chat.svg?inline'
 import sunIcon from './explore-assets/sun.svg?inline'
 import moonIcon from './explore-assets/moon.svg?inline'
 
-type Options={onOpenApp(app:HomeApp,signal:AbortSignal):Promise<void>;themeController:HomeThemeController;onBeforeOpen?():void;onToggleAppearance():Promise<void>;onAction(card:HomeOperationCard,context:HomeOperationActionContext):Promise<void>;onExample(card:HomeOperationExample,context:HomeOperationActionContext):Promise<void>}
+type Options={assistant?:TwinSource;onOpenApp(app:HomeApp,signal:AbortSignal):Promise<void>;themeController:HomeThemeController;onBeforeOpen?():void;onToggleAppearance():Promise<void>;onAction(card:HomeOperationCard,context:HomeOperationActionContext):Promise<void>;onExample(card:HomeOperationExample,context:HomeOperationActionContext):Promise<void>}
 const cards:HomeOperationCard[]=['board','note','ppt','report'],examples=HOME_OPERATION_EXAMPLES
 const mounted=new WeakMap<Document,()=>void>()
 const homeAppearanceIcon=(dark:boolean)=>dark?sunIcon:moonIcon
@@ -32,7 +34,7 @@ const homeAppearanceIcon=(dark:boolean)=>dark?sunIcon:moonIcon
 export function mountExploreMenu(doc:Document,options:Options){
   if(mounted.has(doc))return mounted.get(doc)!
   const win=doc.defaultView!,reduced=win.matchMedia('(prefers-reduced-motion: reduce)')
-  const style=doc.createElement('style');style.dataset.exploreStyle='';style.textContent=RESEARCH_COMPONENT_DIN_FACES+styles;doc.head.append(style)
+  const style=doc.createElement('style');style.dataset.exploreStyle='';style.textContent=RESEARCH_COMPONENT_DIN_FACES+styles+twinStyles;doc.head.append(style)
   const dialog=doc.createElement('dialog');dialog.className='odyssey-explore';dialog.dataset.exploreMenu='';dialog.setAttribute('aria-label','探索')
   const edge=doc.createElement('div');edge.className='odyssey-explore-edge';edge.setAttribute('aria-hidden','true')
   const windowDrag=doc.createElement('div');windowDrag.className='odyssey-explore-window-drag';windowDrag.dataset.exploreWindowDrag='';windowDrag.setAttribute('aria-hidden','true')
@@ -43,12 +45,12 @@ export function mountExploreMenu(doc:Document,options:Options){
   const tools=doc.createElement('div');tools.className='odyssey-explore-tools'
   const image=(src:string,width=20,height=width)=>{const img=doc.createElement('img');img.src=src;img.alt='';img.width=width;img.height=height;img.draggable=false;return img}
   const button=(label:string,src:string,onClick:()=>void,width=20)=>{const node=doc.createElement('button');node.type='button';node.className='odyssey-explore-tool';node.setAttribute('aria-label',label);node.title=label;node.append(image(src,width));node.onclick=onClick;return node}
-  let disposed=false,opened=false,closing:Promise<void>|undefined,caseIndex=0,tab:'quick'|'apps'|'wallpapers'|'usage'='quick',category='all',searching=false,busy=false,appearanceBusy=false
+  let disposed=false,opened=false,closing:Promise<void>|undefined,caseIndex=0,tab:'quick'|'apps'|'twin'|'wallpapers'|'usage'='quick',category='all',searching=false,busy=false,appearanceBusy=false
   let accountOwner:string|null|undefined;let quota:ExploreQuota|undefined,quotaLoading=false;let focusBefore:HTMLElement|null=null,action:AbortController|undefined,requestId='',openRequest='',results:ExploreResult[]=[],activeResult=-1
   let outgoingTab:HTMLElement|undefined,tabAnimations:Animation[]=[],tabMotion=0,ownedDemoClose=false
   let dragOrigin=false,dragRelease:number|undefined,backdropPressed=false
   const foreground = 'button, input, a, .odyssey-explore-brand, .odyssey-operations-usecase, .odyssey-explore-search-control, ' +
-    '.odyssey-explore-results, .odyssey-explore-quota-card, .odyssey-explore-quota-status, .odyssey-explore-feedback, [data-explore-account-menu]'
+    '.odyssey-explore-results, .odyssey-twin-info, .odyssey-twin-hint, .odyssey-explore-quota-card, .odyssey-explore-quota-status, .odyssey-explore-feedback, [data-explore-account-menu]'
   const isBackdrop = (target:EventTarget|null) => target instanceof win.Element && dialog.contains(target) &&
     target !== windowDrag && !target.closest(foreground)
   const resetDrag=()=>{dragOrigin=false;backdropPressed=false;if(dragRelease!==undefined){win.clearTimeout(dragRelease);dragRelease=undefined}}
@@ -82,7 +84,8 @@ export function mountExploreMenu(doc:Document,options:Options){
   const settings=button('设置',settingsIcon,()=>{void close(false).then(()=>win.dispatchEvent(new win.CustomEvent('sherlock:settings-open')))});tools.append(searchWrap,settings);header.append(brand,tools)
   const tabs=doc.createElement('div');tabs.className='odyssey-explore-tabs';tabs.role='tablist'
   const quickTab=doc.createElement('button'),appsTab=doc.createElement('button'),wallpaperTab=doc.createElement('button'),usageTab=doc.createElement('button')
-  const tabItems=[[quickTab,'quick'],[appsTab,'apps'],[wallpaperTab,'wallpapers'],[usageTab,'usage']] as const
+  const twinTab=doc.createElement('button')
+  const tabItems=[[quickTab,'quick'],[appsTab,'apps'],[twinTab,'twin'],[wallpaperTab,'wallpapers'],[usageTab,'usage']] as const
   for(const [node,key] of tabItems){
     node.type='button';node.role='tab';node.id='odyssey-explore-'+key+'-tab'
     node.setAttribute('aria-controls','odyssey-explore-'+key);node.onclick=()=>selectTab(key)
@@ -106,6 +109,9 @@ export function mountExploreMenu(doc:Document,options:Options){
   const apps=doc.createElement('div')
   apps.className='odyssey-explore-apps';apps.id='odyssey-explore-apps';apps.role='tabpanel';apps.setAttribute('aria-labelledby',appsTab.id)
   const applications=createExploreApps(apps,app=>{void launchApp(app)})
+  const twin=doc.createElement('div')
+  twin.className='odyssey-explore-twin';twin.id='odyssey-explore-twin';twin.role='tabpanel';twin.setAttribute('aria-labelledby',twinTab.id)
+  const digitalTwin=createExploreTwin(twin,options.assistant)
   async function launchApp(app:HomeApp){
     if(!opened||busy)return
     const controller=new win.AbortController()
@@ -201,7 +207,7 @@ export function mountExploreMenu(doc:Document,options:Options){
     if (!picker.hidden) renderGame()
     renderExploreQuota(details, quota, quotaLoading ? 'loading' : 'unavailable', en)
   }
-  const panels={quick,apps,wallpapers,usage}
+  const panels={quick,apps,twin,wallpapers,usage}
   const gallery=createHomeThemeGallery(doc,options.themeController,{fitHeight:true,livePreview:true,paged:true});wallpapers.append(gallery.element)
   const searchPanel=doc.createElement('section');searchPanel.className='odyssey-explore-results';searchPanel.setAttribute('aria-label','搜索结果');searchPanel.hidden=true
   const categories=doc.createElement('div');categories.className='odyssey-explore-categories';categories.role='tablist'
@@ -209,7 +215,7 @@ export function mountExploreMenu(doc:Document,options:Options){
   for(const key of ['all','board','session','note']){const node=doc.createElement('button');node.type='button';node.role='tab';node.onclick=()=>{category=key;activeResult=-1;renderResults()};node.onkeydown=event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const nodes=[...categoryButtons.values()],index=nodes.indexOf(node),next=event.key==='Home'?0:event.key==='End'?nodes.length-1:(index+(event.key==='ArrowLeft'?-1:1)+nodes.length)%nodes.length;nodes[next]?.click();nodes[next]?.focus()};categoryButtons.set(key,node);categories.append(node)}
   const list=doc.createElement('div');list.className='odyssey-explore-result-list';list.role='listbox';list.setAttribute('aria-label','会话搜索结果');searchPanel.append(categories,list)
   const feedback=doc.createElement('p');feedback.className='odyssey-explore-feedback';feedback.role='status';feedback.hidden=true
-  viewport.append(quick,apps,wallpapers,usage,searchPanel);body.append(header,navigation,viewport,feedback);dialog.append(edge,windowDrag,system,body);doc.body.append(dialog)
+  viewport.append(quick,apps,twin,wallpapers,usage,searchPanel);body.append(header,navigation,viewport,feedback);dialog.append(edge,windowDrag,system,body);doc.body.append(dialog)
   const dark=()=>doc.body.hasAttribute('data-ds-dark-theme')
   let quotaRefreshTimer: number | undefined
   const requestUsage = () => win.dispatchEvent(new win.CustomEvent('sherlock:ai-quota-request'))
@@ -229,13 +235,15 @@ export function mountExploreMenu(doc:Document,options:Options){
   function showError(error:unknown){if(disposed)return;const message=error instanceof Error?error.message:text('暂时无法完成，请稍后重试。','Please try again.');if(opened){feedback.hidden=false;feedback.textContent=message}else{const toast=doc.createElement('p');toast.className='odyssey-explore-toast';toast.role='alert';toast.textContent=message;doc.body.append(toast);win.setTimeout(()=>toast.remove(),6000)}}
   function syncTabPanels(){
     for(const [key,panel] of Object.entries(panels)){
-      const available=key!=='usage'||!!accountOwner&&!searching
+      const available=key==='twin'?!searching:key!=='usage'||!!accountOwner&&!searching
       panel.hidden=!available||(tab!==key&&outgoingTab!==panel)
       panel.inert=tab!==key||searching||!available
       panel.setAttribute('aria-hidden',String(panel.inert))
     }
+    digitalTwin.sync(opened&&!twin.hidden,accountOwner,english(),dark())
   }
   function labels(){
+    twinTab.textContent=text('我的分身','My twin')
     name.textContent=text('探索','Explore');dialog.setAttribute('aria-label',name.textContent);quickTab.textContent=copy().heading;appsTab.textContent=text('应用程序','Applications');wallpaperTab.textContent=copy().wallpapers;usageTab.textContent=text('管理用量','Usage');usageTab.hidden=!accountOwner
     input.hidden=!searching;collapseSearch.hidden=!searching
     searchPanel.setAttribute('aria-label',text('搜索结果','Search results'));list.setAttribute('aria-label',text('会话搜索结果','Conversation search results'))
@@ -379,6 +387,7 @@ export function mountExploreMenu(doc:Document,options:Options){
   doc.addEventListener('visibilitychange', quotaVisibilityChanged)
   const cleanup = () => {
     win.clearInterval(quotaRefreshTimer)
+    digitalTwin.dispose()
     applications.dispose()
     win.removeEventListener(factoryCatalogChanged,applications.refresh)
     doc.removeEventListener('visibilitychange', quotaVisibilityChanged)

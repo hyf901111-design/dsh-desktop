@@ -9,7 +9,7 @@ import { Avatar, IconButton, Modal } from './components'
 import { MessagingIcon } from './icons'
 
 type ProfileAction = 'athena-skills' | 'athena-profile' | 'save-athena-profile' | 'athena-models' | 'athena-knowledge-folders' | 'athena-memory' | 'create-assistant'
-type ProfileRequest = <Action extends ProfileAction>(command: MessagingRequest<Action>) => Promise<MessagingResult<Action>>
+export type ProfileRequest = <Action extends ProfileAction>(command: MessagingRequest<Action>) => Promise<MessagingResult<Action>>
 
 const avatarsPerPage = 12
 const groupPermissionFields: [keyof AthenaGroupPermissions, string][] = [
@@ -276,12 +276,13 @@ function AssistantPermissionMenu({ permissions, mentionEnabled, contactChat, tog
 
 const memoryKindLabels = { preference: '偏好', background: '背景', decision: '约定', progress: '进度' }
 
-function AssistantMemorySettings({ accountId, assistantId, request, accountSync, back }: {
+export function AssistantMemorySettings({ accountId, assistantId, request, accountSync, back, backLabel = '返回设置' }: {
   accountId: string
   assistantId: string
   request: ProfileRequest
   accountSync?: MessagingSnapshot['assistantAccountSync']
   back(): void
+  backLabel?: string
 }) {
   const [memory, setMemory] = useState<AssistantMemoryDocument>()
   const [draft, setDraft] = useState<string>()
@@ -365,21 +366,21 @@ function AssistantMemorySettings({ accountId, assistantId, request, accountSync,
           <button type="button" className="im-secondary" disabled={working} onClick={() => { setDraft(undefined); setError('') }}>取消编辑</button>
           <button type="submit" className="im-primary" disabled={working || draft === memory.content}>{working ? '正在保存…' : '保存记忆'}</button>
         </> : <>
-          <button type="button" className="im-secondary" disabled={working} onClick={close}>返回设置</button>
+          <button type="button" className="im-secondary" disabled={working} onClick={close}>{backLabel}</button>
           <button type="button" className="im-primary" disabled={working} onClick={() => { setError(''); setDraft(memory.content) }}>编辑</button>
         </>}
       </footer>
     </form> : <>
       <p className={error ? 'im-contact-error' : 'im-dialog-text'} role={error ? 'alert' : 'status'}>{error || '正在读取记忆…'}</p>
       <footer>
-        <button type="button" className="im-secondary" onClick={close}>返回设置</button>
+        <button type="button" className="im-secondary" onClick={close}>{backLabel}</button>
         {error && <button type="button" className="im-primary" onClick={retry}>重试</button>}
       </footer>
     </>}
   </Modal>
 }
 
-export function AssistantSettings({ accountId, assistantId, request, accountSync, cloudKnowledgeAvailable, skillCatalog, primaryAssistantName, dismiss, remove, saved }: {
+export function AssistantSettings({ accountId, assistantId, request, accountSync, cloudKnowledgeAvailable, skillCatalog, primaryAssistantName, dismiss, remove, saved, section }: {
   accountId: string
   assistantId?: string
   request: ProfileRequest
@@ -387,6 +388,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
   cloudKnowledgeAvailable: boolean
   skillCatalog?: MessagingDirectory['assistantSkillCatalog']
   primaryAssistantName: string
+  section?: 'profile' | 'capabilities'
   dismiss: () => void
   remove?: () => void
   saved: (created?: MessagingConversation) => void
@@ -404,12 +406,13 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
   const [folderAttempt, setFolderAttempt] = useState(0)
   const knowledgeHint = useId()
   useEffect(() => {
+    if (section === 'profile') return
     let current = true
     void request({ action: 'athena-knowledge-folders', accountId }).then(value => {
       if (current) setFolders(value)
     }, () => { if (current) setFolderError(true) })
     return () => { current = false }
-  }, [accountId, folderAttempt, request])
+  }, [accountId, folderAttempt, request, section])
   useEffect(() => {
     if (creating) return
     let current = true
@@ -431,7 +434,8 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
   const skillCount = new Set([...(profile?.skillIds ?? []), ...published]).size
   const allKnowledge = !profile?.cloudKnowledge && !profile?.knowledgeFolderId
   const knowledgeShared = profile?.shareGroupKnowledge === true
-  return <Modal name={creating ? '创建智能体' : '助手设置'} className="im-assistant-settings" dismiss={close}>
+  const title = section === 'profile' ? '角色设定' : section === 'capabilities' ? '知识与技能' : creating ? '创建智能体' : '助手设置'
+  return <Modal name={title} className="im-assistant-settings" dismiss={close}>
     {profile ? <form onSubmit={async event => {
       event.preventDefault()
       if (saving) return
@@ -453,7 +457,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
           ? '智能体资料正在等待账号同步。'
           : '智能体资料和长期记忆随账号同步。'}</p>}
         <fieldset disabled={saving}>
-          <AssistantAvatarPicker character={profile.character} onSelect={role => {
+          {section !== 'capabilities' && <><AssistantAvatarPicker character={profile.character} onSelect={role => {
             if (profile.character !== role.key) setProfile({ ...profile, character: role.key, name: role.englishName })
           }} />
           <label>
@@ -462,8 +466,8 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
               onChange={event => setProfile({ ...profile, name: event.target.value })} />
           </label>
           <AssistantModelSelect accountId={accountId} request={request} model={profile.model}
-            onChange={model => setProfile(current => current && { ...current, model })} />
-          <div className="im-assistant-resources">
+            onChange={model => setProfile(current => current && { ...current, model })} /></>}
+          {section !== 'profile' && <><div className="im-assistant-resources">
             <label>
               <span id={`${knowledgeHint}-label`}>知识库</span>
               <AssistantSelect aria-labelledby={`${knowledgeHint}-label`} aria-describedby={knowledgeHint}
@@ -483,7 +487,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
                 {folders?.map(folder => <option value={folder.id} key={folder.id}>{`${folder.name}（需主人在线）`}</option>)}
               </AssistantSelect>
             </label>
-            {!creating && <div className="im-assistant-resource-field">
+            {!creating && !section && <div className="im-assistant-resource-field">
               <span>记忆</span>
               <button type="button" aria-label="查看与编辑记忆" aria-haspopup="dialog" onClick={() => setShowMemory(true)}>
                 <span>查看与编辑</span> <MessagingIcon name="right" />
@@ -518,16 +522,16 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
             : knowledgeShared ? '群成员可通过 @ 查询，群聊回复可能引用相关原文。' : '可在群聊权限中允许群成员查阅，群聊回复可能引用相关原文。'}</p>
           {folderError && <div className="im-assistant-model-status" role="status">暂时无法加载知识库
             <button type="button" onClick={() => { setFolderError(false); setFolderAttempt(value => value + 1) }}>重试</button>
-          </div>}
-          <label>
+          </div>}</>}
+          {section !== 'capabilities' && <><label>
             <span>角色设定</span>
             <textarea value={profile.persona} rows={3} maxLength={ATHENA_PERSONA_LIMIT}
               placeholder="例如：作为我的研究助理，先给结论，再列依据。"
               aria-describedby="im-assistant-persona-hint"
               onChange={event => setProfile({ ...profile, persona: event.target.value })} />
           </label>
-          <p id="im-assistant-persona-hint">助手优先按这里的设定组织回复。</p>
-          {(cloudKnowledgeAvailable || profile.groupSharedMemory) && <details>
+          <p id="im-assistant-persona-hint">助手优先按这里的设定组织回复。</p></>}
+          {section !== 'profile' && (cloudKnowledgeAvailable || profile.groupSharedMemory) && <details>
             <summary>群聊共享记忆</summary>
             <label>
               <span>记忆内容</span>
