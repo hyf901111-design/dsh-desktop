@@ -872,3 +872,34 @@ it('constrains a semantic comparison to named group ids and rechecks the snapsho
     expect(navigate).not.toHaveBeenCalled()
   }finally{await page.close()}
 })
+
+it('interprets a tab, a query literal and a trailing verification as a single scoped request',async()=>{
+  const {page,run,state,get}=await fixture('plugin')
+  try{
+    const a=await run('切换到技能，先清掉搜索再搜“翻译”，然后看条目状态和分类总数',
+      '切换到技能先清掉搜索再搜翻译然后看条目状态和分类总数')
+    expect(a).toMatch(/技能.*1 项.*中英翻译.*已启用.*技能.*4 项/)
+    expect((await get({})).facts.names).toBe('名称为中英翻译')
+    const b=await run('切回插件搜日历，看日历和会议的状态','窃回插件搜日历看日历和会议的状态')
+    expect(b).toMatch(/1 项.*日历桥接.*未启用.*会议记录.*已启用/)
+    expect((await get({})).facts.names).toBe('名称为日历桥接')
+    expect(await run('换到 MCP，不搜，看看工具的状态和总数')).toMatch(/2 项.*报表工具.*已启用.*档案工具.*未启用/)
+    expect((await get({})).facts.search).toBe('搜索框为空')
+    expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft',text:'保留原稿'})
+  }finally{await page.close()}
+})
+it('fails closed before the first tab when a compound search is disputed or contains a further edit',async()=>{
+  const {page,run,get,state}=await fixture('plugin')
+  try{
+    const ok='切到技能，搜排版，看看状态和总数'
+    for (const other of [
+      '切到技能，搜编排，看看状态和总数','切到技能，不搜，看看状态和总数','切到MCP，搜排版，看看状态和总数',
+      '切到技能，搜排版，看看状态再把第一个关掉','切到技能，搜排版，看看结果然后打开第三个',
+      '刚才小严说切到技能搜排版看看状态和总数','切到技能搜排版是个什么操作？',
+    ]){
+      await expect(run(ok,other),other).rejects.toThrow()
+      expect((await get({})).selected.category).toBe('plugins')
+    }
+    expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
+  }finally{await page.close()}
+})

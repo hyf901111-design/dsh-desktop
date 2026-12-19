@@ -1,4 +1,5 @@
 import { analysisCandidate, analyzeList } from './interface-analysis'
+import { listReceipt } from './interface-list-receipt'
 import { resolveControl } from './interface-controls'
 import { countedViewSearch } from './interface-query'
 import { asksCapabilities, describeCapabilities } from './interface-catalog'
@@ -211,6 +212,7 @@ export class ClientInterface {
       }
     }
     fieldScope(view,steps)
+    let beforeSearch:InterfaceSnapshot|undefined
     const completed:InterfaceFact[]=[]
     try{
       for(const step of steps){
@@ -235,6 +237,7 @@ export class ClientInterface {
             if(view.surface!==surface)throw Error(blocked)
           }
         }else{
+          if(slot?.listReceipt&&step.field==='search')beforeSearch=view
           const before=view.surface
           view=await this.probe({token:view.token,change:step},signal)
           if(view.surface!==before)throw Error(blocked)
@@ -246,6 +249,7 @@ export class ClientInterface {
       if(!completed.length||signal.aborted)throw error
       throw Error('只完成部分操作，已停止。'+reply(view,completed))
     }
+    if(slot?.listReceipt&&beforeSearch&&followUp)return listReceipt(view,followUp,beforeSearch)
     if(followUp && view.groups && steps.some(step=>'field' in step||typeof step.go==='string')){
       const observed=interfaceLabels(followUp)
       const receipt=reply(view,[...completed,...facts.filter(f=>f!=='names'&&f!=='breakdown')])

@@ -4,6 +4,7 @@ import {
   type InterfaceChange,
   type InterfaceSnapshot,
 } from '../../shared/command-interface'
+import { searchLiteral, splitReadback } from './interface-clauses'
 import { sameLabel } from './interface-speech'
 
 // A first-party control can be named by its caption, a role ("分类") and
@@ -43,7 +44,7 @@ const stripPolite = (text: string) => text.replace(lead, '')
 function sound(value: string, word: string) {
   return value.length === word.length && sameLabel(value.toLowerCase(), word.toLowerCase())
 }
-function category(raw: string): Category | undefined {
+function category(raw: string, withQuery = false): Category | undefined {
   if (
     raw.length > 90 ||
     /不|别(?!的)|吗|呢|要是|听说|刚才|昨天|如果|说过|怎么|能否|应该|考虑|建议|上次|本来|也许|叫我|教我|什么叫/u.test(
@@ -63,7 +64,7 @@ function category(raw: string): Category | undefined {
       let rest = subject.slice(name.length).replace(/^(?:那个|这个|那一|这一|那|这)/u, '')
       const role = tabRoles.find((w) => sound(rest.slice(0, w.length), w))
       if (role) rest = rest.slice(role.length)
-      if (!role && value !== 'mcp' && !verb.includes('分类') && !verb.includes('页签')) continue
+      if (!withQuery && !role && value !== 'mcp' && !verb.includes('分类') && !verb.includes('页签')) continue
       const report = rest.replace(/^[,，啊呀哈哦呗吧]+/u, '').replace(particles, '')
       if (report && (!nextQuestion.test(report) || !reporting.test(report) || secondEdit.test(report))) continue
       return { value, report, verb: verbText === verb, label: chunk.toLowerCase() === name.toLowerCase() }
@@ -71,7 +72,7 @@ function category(raw: string): Category | undefined {
   }
 }
 
-type Slot = { change: InterfaceChange; report: string; then?: InterfaceChange }
+type Slot = { change: InterfaceChange; report: string; then?: InterfaceChange; listReceipt?: true }
 
 // A query is data. Resolve a bounded widget prefix by sound, then require
 // exact agreement on the literal. Never extend a repair through user text.
@@ -102,7 +103,10 @@ function queryBox(raw: string) {
 }
 
 export function controlCandidate(text: string, mode?: string) {
-  return (mode === 'integrations' && !!category(text)) || (mode === 'scheduled' && !!inclusiveTaskType(text))
+  return (
+    (mode === 'integrations' && (!!category(text) || !!categorySearch(text))) ||
+    (mode === 'scheduled' && !!inclusiveTaskType(text))
+  )
 }
 
 export function resolveControl(first: string, local: string | undefined, view: InterfaceSnapshot): Slot | undefined {
@@ -135,6 +139,32 @@ export function resolveControl(first: string, local: string | undefined, view: I
     }
   }
   if (view.surface === 'integrations' && view.fields.category) {
+    // Resolve the entire sequence before touching the selected tab. Do
+    // not let a partial match fall back to a tab change or a broad clear.
+    const query = categorySearch(first, true),
+      witness = local ? categorySearch(local, true) : query
+    if (query || witness) {
+      if (
+        !query ||
+        !witness ||
+        query.value !== witness.value ||
+        query.term !== witness.term ||
+        !(query.label || witness.label) ||
+        !(query.verb || witness.verb) ||
+        !view.fields.category.includes(query.value) ||
+        !view.fields.search ||
+        !safeInterfaceQuery(query.term) ||
+        !!query.report !== !!witness.report ||
+        (!local && !(query.verb && query.label))
+      )
+        throw Error('未确认分类、搜索词或核对范围，未切换页面')
+      return {
+        change: { field: 'category', value: query.value },
+        then: { field: 'search', value: query.term },
+        report: query.report,
+        listReceipt: true,
+      }
+    }
     const a = category(first),
       b = local ? category(local) : a
     if (a && b) {
@@ -176,8 +206,7 @@ function scopedReset(raw: string) {
     for (const [value, name] of Object.entries(interfaceFields[field])) {
       const stem = keep.replace(/(?:这个|那个|这|那)?(?:分类|类别|下面|这个范围|那一栏|里面|里|页签|状态)$/u, '')
       if (stem.toLowerCase() !== name.toLowerCase() && !(field === 'status' && stem === name + '任务')) continue
-      const reset: InterfaceChange =
-        left === 'search' ? { field: 'search', value: '' } : { field: left, value: 'all' }
+      const reset: InterfaceChange = left === 'search' ? { field: 'search', value: '' } : { field: left, value: 'all' }
       return { field, value, reset }
     }
   }
@@ -199,13 +228,46 @@ function inclusiveTaskType(raw: string) {
   // in at least one transcript. The other must confirm one whole label
   // and at least one syllable of the other, never a different status.
   const states = ['完成', '办完', '做完', '结束', '开启', '暂停', '运行']
-  const positive = match[2]!, negative = match[3]!
-  const state = states.find(value => sameLabel(value, positive) || sameLabel(value, negative))
+  const positive = match[2]!,
+    negative = match[3]!
+  const state = states.find((value) => sameLabel(value, positive) || sameLabel(value, negative))
   if (!state) return
   for (const part of [positive, negative]) {
     if (sameLabel(part, state)) continue
-    if (states.some(other => sameLabel(part, other)) || /[禁停否别无除不未没勿]/u.test(part)) return
+    if (states.some((other) => sameLabel(part, other)) || /[禁停否别无除不未没勿]/u.test(part)) return
     if (!sameLabel(part[0]!, state[0]!) && !sameLabel(part[1]!, state[1]!)) return
   }
   return { type, state, exact: positive === state && negative === state, list: match[4]!.startsWith('列') }
+}
+
+// On this page the tabs own independent lists. Replacing the query also
+// clears the old one. A single final value avoids a transient empty filter.
+function categorySearch(raw: string, strict = false) {
+  if (raw.length > 135) return
+  const check = splitReadback(raw)
+  const head = compact(check?.head ?? raw).replace(/[。!]/gu, '')
+  const marker = /(?:先|再|然后|接着)?(?:清[除空掉]|去掉|抹掉|不搜|搜|查找)/u.exec(head)
+  if (!marker || !marker.index) return
+  const target = category(head.slice(0, marker.index).replace(/[，,]+$/u, ''), true)
+  if (!target || target.report) return
+  let query = head.slice(marker.index)
+  const noQuery = /^(?:先)?不搜(?:索)?(?:了)?$/u.test(query)
+  if (noQuery && !check) return
+  // When two short “搜” syllables join, one can belong to the preceding
+  // reset. Preserve the search verb and never trim the actual value.
+  query = query.replace(
+    /^(?:先)?(?:清[除空掉]|去掉|抹掉)(?:原[先来]的?)?(?:(?:搜索框|搜索词|关键词|搜索|搜)(?=[，,]*(?:然后|接着|再)?(?:搜|查找)))?[，,]*/u,
+    '',
+  )
+  const term = noQuery ? '' : searchLiteral(query)
+  if (
+    term === undefined ||
+    (!check && /看.{0,25}(?:状态|条目|总数)|关掉|打开|启用|启动|关闭|再把|算了|稍等/u.test(query)) ||
+    /[?？]|吗$|是不是|对不对/u.test(query)
+  ) {
+    if (strict && (check || /清[除空掉]|不搜|[,，]看|看.{0,25}(?:状态|条目|总数)/u.test(query)))
+      throw Error('请分开说明搜索内容和要检查的项目')
+    return
+  }
+  return { ...target, term, report: check?.report ?? '' }
 }
