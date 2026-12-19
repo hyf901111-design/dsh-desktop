@@ -1756,3 +1756,81 @@ it('separates completed actions from their units in both quantitative questions 
   expect(completedMeasure({...table,measures:[...table.measures,{...table.measures[1]!,name:'已记'}]},question,other)).toBeNull()
   expect(ask).not.toHaveBeenCalled()
 })
+
+it('matches a clock time only inside a named period and preserves the spoken minute',async()=>{
+  const {agreedFieldText,conflictingQuantities}=await import('../src/main/quick-command/workspace-fields')
+  const {protectedCover}=await import('../src/main/quick-command/workspace-fields')
+  expect(protectedCover('封面主标题改成Night Watch，副标题不要改。')?.instruction).toBe('封面主标题改成Night Watch')
+  const a='封面的副标题改为傍晚6点25分开场'
+  const b='封面的副标题改为傍晚 6:25 开场'
+  expect(agreedFieldText(a,b)).toBe(a)
+  expect(conflictingQuantities(a,b)).toBe(false)
+  expect(conflictingQuantities(a,b.replace('25','05'))).toBe(true)
+  expect(agreedFieldText(a,b.replace('傍晚','早上'))).toBeUndefined()
+  expect(agreedFieldText(a.replace('傍晚','比分'),b.replace('傍晚','比分'))).toBeUndefined()
+  expect(agreedFieldText('副标题改为上午9点半开始','副标题改为上午9:00开始')).toBeUndefined()
+  const f=existingTemplate()
+  await f.runner.run({binding:f.runner.current(),text:a,local:b},f.abort.signal,vi.fn())
+  expect(f.view(1)[1]?.text).toBe('傍晚6点25分开场')
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('matches two-digit quantities with classifiers in place, without crossing number boundaries',async()=>{
+  const {sourceFragment}=await import('../src/main/quick-command/workspace-fields')
+  const {protectedColumn}=await import('../src/main/quick-command/workspace-visual')
+  expect(sourceFragment('配发六十二台设备。','62台','19台')?.text).toBe('配发十九台设备。')
+  expect(sourceFragment('留下 16 台','十六台','三十台')?.text).toBe('留下 30 台')
+  expect(sourceFragment('三十台，30台','30台','九台')?.multiple).toBe(true)
+  for(const s of ['三百六十二台','162台','0.62台','一点六十二台','062台'])
+    expect(sourceFragment(s,'62台','十台')).toBeUndefined()
+  const raw='把第三页左侧的正文里的 16 台改成 13 台，右侧的别改。'
+  expect(protectedColumn(raw)?.instruction).toBe('把第三页左侧的正文里的 16 台改成 13 台')
+  expect(protectedColumn(raw.replace('左侧','右侧'))).toBeUndefined()
+  expect(protectedColumn('同事说'+raw)).toBeUndefined()
+  expect(protectedColumn(raw+'等等')).toBeUndefined()
+  const f=existingTemplate()
+  const say=(text:string,local=text)=>f.runner.run({binding:f.runner.current(),text,local},f.abort.signal,vi.fn())
+  const edit='把第三页左边的正文里检查改成清点，右边的不用碰。'
+  await expect(say(edit,edit.replace('右边','左边'))).rejects.toThrow()
+  expect(f.after()).toEqual(f.deck)
+  await say(edit)
+  expect(f.view(2).map(e=>e.text)).toContain('清点工具')
+  expect(f.view(2).map(e=>e.text)).toContain('穿戴救生衣')
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('explains rejected numbers even if a classifier was swallowed by ASR',async()=>{
+  const f=existingTemplate()
+  const text='把第三页左边正文里的42改成15，把右边的别碰。'
+  const local='把第三页左边正文里的40把改成15把右边的别碰'
+  await expect(f.runner.run({binding:f.runner.current(),text,local},f.abort.signal,vi.fn())).rejects.toThrow(/数字不一致/)
+  expect(f.after()).toEqual(f.deck)
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('reads the two real fields once, including a polite read confirmed by the planner',async()=>{
+  const f=existingTemplate()
+  const local='能不能读一遍第三页的两个小标题？'
+  const say=(text:string)=>f.runner.run({binding:f.runner.current(),text,local},f.abort.signal,vi.fn())
+  const answer=await say(local)
+  expect(answer).toMatch(/左栏.*出发前[\s\S]*右栏.*进入前/)
+  expect(answer.match(/出发前|进入前/gu)).toHaveLength(2)
+  expect(f.model).not.toHaveBeenCalled()
+  f.model.mockResolvedValueOnce('{"intent":"read","pages":[3]}')
+  expect(await say(local.replace('读','度'))).toBe(answer)
+  expect(f.model).toHaveBeenCalledTimes(1)
+  expect(f.after()).toEqual(f.deck)
+})
+
+it('retains witnessed colloquial syllables in slide copy and checks disputed note words with tone',async()=>{
+  const {sameReminder}=await import('../src/main/quick-command/workspace-speech')
+  expect(sameReminder('记得提醒后排人员核对座次','记得提醒后排人员合队座次')).toBe(true)
+  expect(sameReminder('记得提醒后排人员核对座次','记得提醒后排人员回到座次')).toBe(false)
+  expect(sameReminder('记得提醒后排人员等两分钟','记得提醒后排人员等三分钟')).toBe(false)
+  const f=existingTemplate()
+  const text='第三页顶部那行主标题改成从这开始'
+  const local='第三页顶部那型主标题改成从这儿开始'
+  await f.runner.run({binding:f.runner.current(),text,local},f.abort.signal,vi.fn())
+  expect(f.view(2).find(x=>x.role==='title')?.text).toBe('从这儿开始')
+  expect(f.model).not.toHaveBeenCalled()
+})

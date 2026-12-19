@@ -1,5 +1,5 @@
 import { bodyDictation, type Dictation, controlWords, directedNote, noteAddresses, sameReminder, styleInstruction, styleProperties } from './workspace-speech'
-import { agreedFieldText, agreedQuote, quotedChange, alignSpokenTarget, corroborateField, pageAddress, pairedRoles, preservesOtherFields, protectedCover, readingRoles } from './workspace-fields'
+import { disputedEditNumbers, agreedFieldText, agreedQuote, quotedChange, alignSpokenTarget, corroborateField, pageAddress, pairedRoles, preservesOtherFields, protectedCover, readingRoles } from './workspace-fields'
 import { explicitMove, layoutQuestion } from './workspace-layout'
 import { calculationQuestion, rankingDimension, recentMeasure, savedMeasureQuestion, totalQuestion } from './workspace-questions'
 import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
@@ -7,7 +7,7 @@ import { chartAgreement, spokenChart, sheetUndoKind, sheetUndoKinds, spokenDesti
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
 import { modelObject, deniedWork, explicitPages, inquiryOnly, namedModes, sameBinding, workMode, type WorkBinding, type WorkMode, type WorkRequest } from './workspace-intent'
-import { protectedAssignment, visualAssignment } from './workspace-visual'
+import { protectedAssignment, protectedColumn, visualAssignment } from './workspace-visual'
 import { confirmedTemplateBrief, directStyleLookup, literalRead, presentationAgreement, FieldQuestion, presentationActions, matchesPresentationUndo } from './workspace-presentation'
 import { readDocument, planChanges, savedTargets, verifyChanges, workActions } from './workspace-document'
 
@@ -154,8 +154,11 @@ export class WorkspaceRunner {
     }
     // Resolve only matching editor requests locally. A move still needs an
     // unambiguous pair of objects and a safe destination in the live deck.
-    const first=protectedCover(request.text),second=protectedCover(request.local??'')
+    const protectedEdit=(s:string)=>protectedCover(s)??protectedColumn(s)
+    const first=protectedEdit(request.text),second=protectedEdit(request.local??'')
     if(first||second){
+      // Reject an uncorroborated restriction even when the opposite
+      // transcript looks like a complete edit.
       if(mode!=='presentation'||!first||!second||first.protected!==second.protected||
          (!first.exact&&!second.exact)||!agreedFieldText(first.instruction,second.instruction))return
       request={...request,text:first.instruction,local:second.instruction}
@@ -270,6 +273,19 @@ export class WorkspaceRunner {
     }),signal)
     signal.throwIfAborted()
     const scope=parseScope(answer,request)
+    // Once the model independently confirms a read, a single disputed
+    // verb needn't turn an exact field lookup into generated copy. Require
+    // the entire page/field description to match, not just the role.
+    if(scope?.mode==='presentation'&&scope.intent==='read'&&readOnly&&!scope.selected&&
+       request.local&&scope.pages.length<=1){
+      const clean=(s:string)=>s.replace(/[\s，,。?？]/gu,'')
+      const a=clean(request.text),b=clean(request.local)
+      const literal=literalRead(a)?a:literalRead(b)?b:''
+      const form=/^(能不能|可不可以|能否)(\p{Script=Han})(一遍第.{1,5}页.+)$/u
+      const x=form.exec(a),y=form.exec(b)
+      if(literal&&x&&y&&x[1]===y[1]&&x[3]===y[3]&&readingRoles(literal).size)
+        return {...scope,editorText:literal,editorLookup:true}
+    }
     if(scope?.mode==='spreadsheet'&&scope.intent==='edit'&&scope.actions.join()==='format'&&request.local&&
        !scope.selected&&!scope.ranges.length&&condition)
       return {...scope,conditionLocal:request.local,conditionFields:modelObject(answer).conditionFields}
@@ -330,6 +346,8 @@ export class WorkspaceRunner {
     this.pending.delete(request)
     const scope=pendingChoice?.scope??await (prepared??this.classify(request,leaseSignal))
     guard()
+    if(!scope&&binding?.mode==='presentation'&&request.local&&disputedEditNumbers(request.text,request.local))
+      throw Error('两次识别的数字不一致，原稿未改。请重说原文和要替换的数字')
     if(!scope) throw Error('没有确认要操作的文档或范围，请说清要改哪里')
     if(scope.editorText&&!pendingChoice)request={...request,text:scope.editorText}
     if(scope.intent==='read'&&epoch===this.undoEpoch)this.last=last
