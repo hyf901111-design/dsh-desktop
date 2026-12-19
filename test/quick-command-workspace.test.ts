@@ -1570,7 +1570,16 @@ it('requires two supported matching axes and a clear verb to draw, and never und
   await say(text,text)
   await say(directive,witness)
   await say(text,text)
-  await say(keep,keep.replace("，",""))
+  await say(keep,keep.replace('，',''))
+  const comparison='麻烦做一张折线图，比较各个代号的件数，图名叫货运情况。'
+  expect(chartAgreement(comparison,comparison.replace('折线图','柱状图'))).toBe(false)
+  expect(chartAgreement(comparison,comparison.replace('件数','金额'))).toBe(false)
+  expect(chartAgreement(comparison,comparison.replace('代号','地点'))).toBe(false)
+  expect(chartAgreement(comparison,comparison.replace('货运情况','发货量'))).toBe(false)
+  await say(comparison)
+  const plot=f.spreadsheet.load(key).workbook!.charts
+  expect(plot).toMatchObject([{title:'货运情况',kind:'line',category:0,series:[1]}])
+  await say(keep)
   expect(f.spreadsheet.load(key).workbook!.sheets).toEqual(saved.workbook!.sheets)
   expect(f.model).not.toHaveBeenCalled()
 })
@@ -1807,7 +1816,7 @@ it('uses the category relation to corroborate a full spoken chart field includin
   const tab={sheetId,table:describeTable(sample,command)!,samples:[sample]}
   const doc={view:{sheets:[tab]}} as unknown as Parameters<typeof tableChart>[0]
   const compare=(text:string,chartLocal:string)=>tableChart(doc,
-    {intent:'edit',actions:['addChart'],ranges:[],chartLocal} as unknown as Parameters<typeof tableChart>[1],text)
+    {intent:'edit',actions:['addChart'],ranges:[],chartLocal,directChart:true} as unknown as Parameters<typeof tableChart>[1],text)
   const other=command.replace('已受','一受')
   expect(compare(command,other)?.operations[0]).toMatchObject({title:'采购对照',kind:'horizontal',series:[2]})
   expect(()=>compare(command,other.replace('一受','员工人数'))).toThrow(/指标/)
