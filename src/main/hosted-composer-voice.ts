@@ -108,6 +108,7 @@ export class HostedCommandStream {
   private drain: Promise<void>
   private sent = false
   private reserved = false
+  private readyAt?: number
   private bytes = 0
   private timer?: ReturnType<typeof setTimeout>
   private resolve!: (text: string | undefined) => void
@@ -120,6 +121,13 @@ export class HostedCommandStream {
   }
 
   get closed() { return this.lifetime.signal.aborted }
+
+  // A local reservation buys the gate some time, but cannot extend
+  // the upstream recognizer's silent socket lifetime. Recheck immediately
+  // before dispatch, never reconnect or replay after sending audio.
+  get idleExpired() {
+    return !this.bytes && this.readyAt!==undefined && Date.now()-this.readyAt>=5000
+  }
 
   // A connection warmed by the previous command can be nearly five
   // seconds old when the next utterance begins. Give the local gate one
@@ -142,6 +150,7 @@ export class HostedCommandStream {
     if (this.closed) return connection?.close()
     if (!connection) return this.complete(undefined)
     this.connection = connection
+    this.readyAt = Date.now()
     // Authentication should not consume the ready socket's idle budget.
     if (!this.bytes) this.deadline(5000)
   }

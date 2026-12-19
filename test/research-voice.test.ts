@@ -925,6 +925,28 @@ it('keeps the previous final in flight when just the next phrase is incomplete',
   await vi.waitFor(() => expect(f.run.mock.calls.map(([words]) => words)).toEqual(['打开表格','打开插件']))
 })
 
+it('replaces a long-reserved idle socket once before sending the first approved frame', async()=>{
+  const f=commandCapture()
+  startPhrase(f,'嗯')
+  await Promise.resolve()
+  const stale=f.turns[0]!
+  const now=Date.now()
+  const clock=vi.spyOn(Date,'now').mockReturnValue(now+5500)
+  try {
+    expect(f.turns).toHaveLength(1)
+    f.emit({type:'partial',text:'帮我打开笔记'})
+    expect(stale.signal.aborted).toBe(true)
+    expect(stale.frames).toEqual([])
+    expect(f.turns).toHaveLength(3) // expired, active, one fresh spare
+    pause(f,'帮我打开笔记')
+    await vi.waitFor(()=>expect(f.turns[1]!.finished).toBe(true))
+    expect(f.turns[1]!.frames.map(b=>b[0])).toEqual([1,3])
+    expect(f.turns[2]!.frames).toEqual([])
+    f.turns[1]!.receive({type:'final',text:'帮我打开笔记'})
+    await vi.waitFor(()=>expect(f.run).toHaveBeenCalledOnce())
+  } finally { clock.mockRestore() }
+})
+
 it('keeps streaming on the authenticated socket while a failed spare is backing off', async () => {
   const f = commandCapture({failSpare:true})
   startPhrase(f, '打开表格')

@@ -58,6 +58,11 @@ export class CommandVoice {
   }
 
   private take() {
+    if (this.spare?.idleExpired) {
+      this.sockets.delete(this.spare)
+      this.spare.cancel()
+      this.spare = undefined
+    }
     this.prepare()
     const stream = this.spare?.closed ? undefined : this.spare
     this.spare = undefined
