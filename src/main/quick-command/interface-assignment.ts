@@ -5,7 +5,7 @@ import {
   type InterfaceSnapshot,
 } from '../../shared/command-interface'
 import { reviewPhrase, searchLiteral } from './interface-clauses'
-import { sameLabel } from './interface-speech'
+import { corroborateQuery, sameLabel } from './interface-speech'
 
 // Bind a property, a value, and a requested result independently. Only a
 // property exposed by the active surface can be assigned. Treat “把任务
@@ -89,8 +89,18 @@ function assignment(raw: string): Evidence | undefined {
     }
     return { changes, report, exact }
   }
-  if (!frame || !/(?:标题|名称|名字|文件名)(?:里|里面|中|上)?(?:带|戴|有|含|包含)/u.test(head)) return
-  const text = head.replace(/((?:标题|名称|名字|文件名)(?:里面|里|中|上)?)戴/u, '$1带')
+  const column = /^按(?:照)?(?:名称|名字|标题)(?:搜|查找)/u.test(head)
+  // Normalize a verb only inside a closed containment phrase, never
+  // letters of a proper name. The peer must still have the exact verb.
+  const text = head.replace(
+    /^((?:搜索?|查找)(?:一下|下)?(?:标题|名称|名字|文件名)(?:里面|里|中|上)?)[，,。]?(\p{Script=Han})/u,
+    (_, prefix: string, verb: string) => prefix + (sameLabel(verb, '带') ? '带' : verb),
+  )
+  const predicate =
+    /^(?:搜索?|查找)(?:一下|下)?(?:标题|名称|名字|文件名)(?:里面|里|中|上)?(?:带|有|含|包含).+的(?:那[几些]|这[几些])?(?:(?:定时)?任务|条目|结果)?(?:给我|就好|就行)?$/u.test(
+      text,
+    )
+  if (!column && !predicate) return
   const term = searchLiteral(text)
   if (term && safeInterfaceQuery(term))
     return { changes: [{ field: 'search', value: term }], report, exact: text === head }
@@ -105,6 +115,12 @@ export function assignedFields(raw: string, local: string | undefined, view: Int
   const a = assignment(raw),
     b = local ? assignment(local) : a
   if (!a && !b) return
+  const first = a?.changes[0],
+    second = b?.changes[0]
+  if (first?.field === 'search' && second?.field === 'search' && first.value !== second.value) {
+    const query = corroborateQuery(first.value, second.value, view)
+    if (query !== undefined) first.value = second.value = query
+  }
   if (
     !a ||
     !b ||

@@ -125,7 +125,7 @@ function clearScope(body:string){
   // requested for deletion ("清掉…，仍然看原来的类型").
   const action=target.split(/[，,]?(?:再|继续|接着|仍然|照常|还是|依旧)(?:用|看|显示|照|按)(?:之前|原来|先前|刚才|原先|当前)(?:的)?/u,1)[0]!
   const named=fields(action)
-  const all=/(?:全部|所有|整个|一切)(?:的)?(?:筛选|过滤|条件|限制)|(?:筛选|过滤)(?:条件)?(?:都|全部|全都|统统)|清空全部|恢复默认/u.test(action)
+  const all=/(?:全部|所有|整个|一切)(?:的)?(?:筛选|过滤|条件|限制)|(?:筛选|过滤)(?:条件)?(?:都|全部|全都|统统)|清空全部|恢复默认|(?:恢复|还原|重置)(?:到|为|成)?(?:全部|所有)(?:的)?(?:定时)?任务/u.test(action)
   if(!named.length&&!all&&!/筛选|条件|过滤|全部|恢复|重置|不限/u.test(target))throw Error('请说明想清除哪项条件')
   const result=new Set((all||!named.length?keys:named).filter(f=>!preserve.has(f)))
   if(!result.size||!all&&named.some(f=>preserve.has(f)))throw Error('要清除和要保留的条件有冲突')

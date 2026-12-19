@@ -1193,3 +1193,29 @@ it('subtracts a single named facet on inspection only, keeping the actual filter
     expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
   }finally{await page.close()}
 })
+
+it('separates the field name, complete search literal, attribute projection and requested reset',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    expect(await run('只看组件类型的任务')).toMatch(/组件任务/)
+    expect(await run('按名称搜“夜间”，核对一下结果数量','按名称搜夜间核对一下结果数量')).toMatch(/1 条/)
+    expect((await get({})).groups.results.names).toEqual(['夜间潮汐'])
+    await expect(run('删掉搜索结果里的所有任务')).rejects.toThrow()
+    expect(await run('把搜索词清掉，恢复所有任务')).toMatch(/6 条/)
+    expect((await get({})).selected).toMatchObject({status:'all',type:'all'})
+    const s='搜一下名称里带“晨报”的定时任务给我'
+    const voice='搜一下名称里带晨报的定时任务给我。'
+    expect(interfaceCandidate(s,'scheduled')).toBe(true)
+    expect(await run('搜一下名称里，待尘暴的定时任务给我',voice)).toMatch(/2 条/)
+    expect(await run(s,voice)).toMatch(/2 条/)
+    expect((await get({})).groups.results.names).toEqual(['东区晨报','西区晨报'])
+    expect(await run('这两条晨报任务分别是全局还是组件类型')).toMatch(/东区晨报.*组件任务.*西区晨报.*全局任务/)
+    await expect(run('这三条晨报任务分别是什么状态？')).rejects.toThrow()
+    await expect(run('这两条排班任务分别是什么类型？')).rejects.toThrow()
+    for(const [x,y] of [[s,voice.replace('晨报','夜间')],['按名称搜晨报，然后启动定时任务',voice],['按标题搜晨报，同事说先等等',voice]]){
+      await expect(run(x!,y!)).rejects.toThrow()
+    }
+    expect((await get({})).groups.results.names).toEqual(['东区晨报','西区晨报'])
+    expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
+  }finally{await page.close()}
+})

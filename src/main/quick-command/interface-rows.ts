@@ -65,6 +65,21 @@ export function rowQuestion(text: string) {
   return attribute.test(text) && detail.test(text) && inquiry.test(text) && !instruction.test(text.replace(/(?:开关|启用|开启|执行|运行)状态/gu,'状态'))
 }
 
+// In "these three ... — what type is each one?" the number and
+// descriptor identify a set of actual rows. The statuses or types after
+// the question are alternative column values, not further filters.
+function identifiedRows(text:string,group:InterfaceList){
+  const span=/(?:这|那)(?:里|边)?(?:的)?([一二三四五六两1-6])(?:个|条|项)(.{0,48}?)(?:分别|各(?:自|是)|逐[一条项个]|都是|的(?:开关|状态|类型))/u.exec(text)
+  if(!span)return
+  const size=spokenOrdinal(span[1]!)
+  const descriptor=span[2]!.replace(/[,，]/gu,'').replace(/^(?:名(?:字|称)|标题)?(?:里|中)?(?:包含|含有|带有|带|有)/u,'')
+    .replace(/(?:的)?(?:定时任务|任务|插件|技能|应用|条目|记录|工具|结果)?(?:的)?$/u,'').replace(/["“”'‘’「」]/gu,'')
+  if(group.count!==group.names.length)throw Error('请先缩小范围，才能核对这些条目')
+  const indexes=group.names.flatMap((label,i)=>!descriptor||canon(label).includes(descriptor)?[i]:[])
+  if(indexes.length!==size||!size)throw Error('这些条目的名称或数量与当前结果不符，请重新指定')
+  return indexes
+}
+
 export function readRowAttributes(view: InterfaceSnapshot, raw: string) {
   const groups = view.groups
   // Some recognizers insert a full stop after each word. Collapse it
@@ -73,8 +88,9 @@ export function readRowAttributes(view: InterfaceSnapshot, raw: string) {
   if (!groups?.results?.attributes || !rowQuestion(text)) return
   const position = text.search(ordinal)
   let scope = 'results'
-  let indexes: number[] | undefined
+  let indexes=identifiedRows(text,groups.results)
   if (position >= 0) {
+    if(indexes)throw Error('请只指定一组条目')
     const prefix = text.slice(0, position)
     const after = text.slice(position)
     if (!attribute.test(after) && !/(?:状态|类型|开关|种类)/u.test(prefix)) return
@@ -85,7 +101,7 @@ export function readRowAttributes(view: InterfaceSnapshot, raw: string) {
     const group = groups[scope]
     if (!group) throw Error('无法确认这个范围里的条目')
     indexes = positionsFor(text, group)
-  } else {
+  } else if(!indexes){
     // Match a name only against the labels already read in this snapshot.
     // Identical titles must not be resolved by taking the first occurrence.
     const matches = groups.results.names.flatMap((name, i) => {
