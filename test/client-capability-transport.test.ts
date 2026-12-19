@@ -2,7 +2,6 @@ import {it,expect} from 'vitest'
 import {ResearchContextBridge} from '../src/main/state/research-context-bridge'
 import {ClientCapabilityService} from '../src/main/state/client-capability-service'
 import {CanvasActionBridge} from '../src/main/state/canvas-action-bridge'
-// @ts-expect-error Existing JS canvas protocol has no declaration file.
 import {createCanvasActionController} from '../packages/dsh-research-task-runtime/canvas-actions.js'
 import {registerClientTools} from '../packages/dsh-research-task-runtime/client-tools.js'
 import {Context} from '@deepseek-ai/cordis'

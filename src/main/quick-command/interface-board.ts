@@ -1,0 +1,225 @@
+import { isDeepStrictEqual } from 'node:util'
+import { spokenOrdinal } from '../../shared/command-navigation'
+import { sameBinding, type WorkBinding } from './workspace-intent'
+import { protectedInterfaceRead, undoBoard } from './interface-speech'
+import type { InterfaceCommand } from './interface-native'
+import type { WorkLease } from './workspace'
+
+import type { CanvasBounds as Bounds, CanvasInspection as Board, CanvasNodeSummary as Card } from '../../../packages/dsh-research-task-runtime/canvas-actions.js'
+type BoardEdit =
+  | { op:'arrange'|'undo' }
+  | { op:'update'; id:string; selection?:string[]; fields:{title?:string; width?:number; height?:number} }
+
+const board=/看板|画布|画板|卡片|组件|卡块/u
+const action=/改|调|换|设[为成置]|变成|命名|改名|整理|排版|排一下|重新排|撤[销消]/u
+const asking=/哪里|哪[个张几些一]|几个|几[张块条]|多少|多大|多高|多宽|是啥|什么|叫啥|标题|名称|读|念|报[出一给]|选中|重叠|遮挡|能编辑|锁定|只读|尺寸|位置|有没|列出|看看|检查|查[一查下]|[?？吗呢]/u
+const cannot='请说清要操作的卡片和字段，未更改看板'
+const unique='没有唯一对应的卡片，请指定完整标题、序号或选中一张'
+const actual='画布已变化，请重新指定组件'
+
+export function boardCandidate(raw:string) {
+  const text=raw.replace(/\s+/gu,'')
+  return (board.test(text)||/^(?:请|帮我|给我|麻烦|把)*(?:选中|选的|被选中|当前选中)(?:的|这)[个张块]/u.test(text))&&
+    !/侧[边栏屏]|侧面板|会话列表|定时任务|插件|知识库|浏览器|切换到|进入|新建|创建|打开看板|回到/u.test(text)&&
+    (asking.test(text)||action.test(text))
+}
+
+async function inspect(lease:WorkLease):Promise<Board>{
+  const value=await lease.invoke('canvas.inspect',{})
+  if(!value.revision||!Array.isArray(value.nodes)||!Array.isArray(value.operations)||
+    value.total!==value.nodes.length||value.nodes.length>1000||!Array.isArray(value.selectedIds))throw Error(actual)
+  const seen=new Set<string>()
+  for(const node of value.nodes){
+    const box=node?.bounds
+    if(!node?.id||typeof node.id!=='string'||seen.has(node.id)||!box||
+      ![box.x,box.y,box.width,box.height].every(Number.isFinite)||box.width<=0||box.height<=0)throw Error(actual)
+    seen.add(node.id)
+  }
+  // Do not sort the document's own array. Visual order is independent of
+  // insertion order, including files mixed with generated cards.
+  const nodes=[...value.nodes].sort((a,b)=>a.bounds.y-b.bounds.y||a.bounds.x-b.bounds.x)
+  return {...value,nodes} as Board
+}
+const label=(n:Card)=>typeof n.title==='string'&&n.title.trim()?n.title.replace(/\s+/gu,' ').trim().slice(0,90):'未命名组件'
+const sameOrigin=(a:Card,b:Card)=>a.bounds.x===b.bounds.x&&a.bounds.y===b.bounds.y
+const position=/(倒数第?|第)([1-9]\d?|[一二两三四五六七八九十]{1,3})(?:个|块|张|项)/u
+const corner=/([左右])([上下])(?:方|角|边)?/u
+const extreme=/最([上下左右宽高窄矮])(?:方|面|边|侧|头)?/u
+const chosen=/选中|选的|圈选/u
+const normal=(v:string)=>v.normalize('NFKC').replace(/\s+/gu,'').toLocaleLowerCase()
+function reference(s:string) {
+  return s.replace(/^(?:(?:请你?|麻烦你?|帮我|给我|替我|一下|再|先|你|把|将|给|看下|看看|查一下|告诉我|读出|念下|念一遍|报一下|报出|在|当前|现在|这[个张]|的|从|[，,])|(?:研究)?(?:看板|画布|画板)(?:上|里|中|内)?)+/u,'')
+    .replace(/(?:的|那|这|那一|这一|那[一张个块]|这[一张个块]|[张个块]|组件|卡片|卡块|上面|上)+$/u,'')
+}
+function candidates(view:Board,raw:string,write:boolean):{matches:Card[];selection?:string[]}{
+  const target=reference(raw)
+  const {nodes}=view
+  const selected=chosen.test(target)
+  const p=position.exec(raw)
+  const edge=extreme.exec(target)
+  const dir=corner.exec(target)
+  // An address has to consume the entire target. "A 和 B", an
+  // unsupported qualifier, or two competing coordinates cannot collapse
+  // into an update to just one of them.
+  if(selected&&/^(?:现[在有]|当前|已|我|被|刚|刚才|刚刚|正|手动)*(?:选中的?|选的|圈选的?)$/u.test(target)){
+    const ids=new Set(view.selectedIds)
+    if(!ids.size)throw Error('看板上没有选中的卡片')
+    return {matches:nodes.filter(n=>ids.has(n.id)),selection:[...ids]}
+  }
+  if(p&&target===reference(p[0])){
+    const index=spokenOrdinal(p[2]!)
+    const n=index&&nodes[p[1]==='第'?index-1:nodes.length-index]
+    if(!n||nodes.some(v=>n!==v&&sameOrigin(v,n)))throw Error(unique)
+    return {matches:[n]}
+  }
+  if(target==='最后'||target==='最后一'||target==='末尾'||target==='头一'){
+    const n=target==='头一'?nodes[0]:nodes.at(-1)
+    if(!n||nodes.some(v=>n!==v&&sameOrigin(v,n)))throw Error(unique)
+    return {matches:[n]}
+  }
+  if(dir&&dir[0]===target||edge&&edge[0]===target){
+    const at=(cards:Card[],key:string)=>{
+      const axes:Record<string,keyof Bounds>={左:'x',右:'x',上:'y',下:'y',宽:'width',窄:'width',高:'height',矮:'height'}
+      const axis=axes[key]!
+      const values=cards.map(n=>n.bounds[axis])
+      const goal=/左|上|窄|矮/u.test(key)?Math.min(...values):Math.max(...values)
+      return cards.filter(n=>n.bounds[axis]===goal)
+    }
+    return {matches:dir?at(at(nodes,dir[2]!),dir[1]!):at(nodes,edge![1]!)}
+  }
+  const name=target.replace(/^(?:名字|标题|名称)?(?:叫做?|为|是|名为)/u,'').replace(/^[“"'「《]|[”"'」》]$/gu,'')
+  if(name.length>=2){
+    const matches=nodes.filter(n=>typeof n.title==='string'&&normal(n.title)===normal(name))
+    if(matches.length)return {matches}
+  }
+  if(write||target)throw Error(unique)
+  return {matches:nodes}
+}
+
+function overlaps(a:Bounds,b:Bounds){
+  return a.x < b.x+b.width && b.x < a.x+a.width && a.y < b.y+b.height && b.y < a.y+a.height
+}
+function read(view:Board,raw:string) {
+  const text=raw.replace(/[\s，,。？?！!]/gu,'')
+  if(/重叠|遮挡|叠[在到]|盖住/u.test(text)){
+    const pairs:string[]=[]
+    let count=0
+    for(const [i,a] of view.nodes.entries()){
+      for(let j=i+1;j<view.nodes.length;j++){
+        const b=view.nodes[j]!
+        if(overlaps(a.bounds,b.bounds)){
+          count++
+          if(count<=4)pairs.push(label(a)+'和'+label(b))
+        }
+      }
+    }
+    return count?'当前有 '+count+' 组卡片重叠，'+pairs.join('、'):'当前看板的卡片没有重叠'
+  }
+  const result:string[]=[]
+  if(/能编辑|可编辑|可写|只读|锁定|能改/u.test(text))result.push(view.writable?'看板可编辑':'看板当前只读')
+  if(/几[个张块]|多少|数量|总共|一共|总数/u.test(text))result.push('看板共 '+view.nodes.length+' 张卡片')
+  const size=/宽|高|尺寸|大小|多大/u.test(text)
+  const titles=/标题|名称|名字|叫|念|读|哪些|哪张|哪个|都[有是]|选中|列出/u.test(text)
+  const ref=position.exec(text)??corner.exec(text)??extreme.exec(text)
+  const appointed=!!ref||chosen.test(text)
+  const explicit=/(?:叫做?|名为|题为|名字是|标题为|标题是|名称为)[“"《「]?(.{2,78}?)[”"》」]?(?:的|那[个张块]|这[个张块])?(?:卡片|组件)/u.exec(text)?.[1]
+  const target=explicit??ref?.[0]??(chosen.test(text)?'选中':'')
+  if(!target&&size&&view.nodes.length>1)throw Error(unique)
+  const {matches}=target?candidates(view,target,false):{matches:view.nodes}
+  if(explicit&&matches.length!==1)throw Error(unique)
+  if(titles||appointed||size||explicit){
+    if(matches.length)result.push((chosen.test(text)?'选中 '+matches.length+' 张，':matches.length>6?'前六张为':'')+
+      matches.slice(0,6).map(n=>label(n)+(size?'，宽 '+n.bounds.width+'、高 '+n.bounds.height+' 像素':'')).join('、'))
+    else result.push('当前看板暂无卡片')
+  }
+  if(!result.length)throw Error('可查询看板的卡片数量、标题、尺寸、选中项和重叠情况')
+  return result.join('。')
+}
+
+// Accept complete units and integers, never a fragment of a decimal,
+// an increment or a percentage.
+function dimension(value:string){
+  const s=value.replace(/\s+/gu,'').replace(/(?:个)?(?:像素|px)$/iu,'')
+  if(/^[1-9]\d{0,4}$/u.test(s))return Number(s)
+  const parts=/^(?:([一二两三四五六七八九])千)?(?:零?([一二两三四五六七八九])百)?(零?[一二两三四五六七八九十]{1,3})?$/u.exec(s)
+  if(!parts)return NaN
+  const [,thousands,hundreds,rest]=parts
+  // Bare “三百五” is colloquial, but not unambiguous in a size field.
+  if(thousands&&!hundreds&&rest&&!rest.startsWith('零')||hundreds&&rest&&rest.length===1)return NaN
+  const remainder=rest?spokenOrdinal(rest.replace(/^零/u,'')):0
+  if(rest&&!remainder)return NaN
+  return (thousands?1000*spokenOrdinal(thousands):0)+(hundreds?100*spokenOrdinal(hundreds):0)+remainder
+}
+function plan(view:Board,raw:string):BoardEdit|undefined {
+  if(undoBoard(raw))return {op:'undo'}
+  if(protectedInterfaceRead(raw))return
+  const text=raw.trim().replace(/[。!！]+$/u,'')
+  const compact=text.replace(/[\s，,]/gu,'')
+  if(/想问|想知道|有没有|如何|什么|怎么|可不可以|能不能|能编辑|是啥|吗|呢|[？?]|看下|看看|检查|只读|核对一下|列出|告诉我|读出|念一下|已经|好像|建议/u.test(compact))return
+  if(!action.test(compact))return
+  const order=compact.replace(/^(?:请你?|能否|麻烦你?|帮我|给我|替我|你|把|将|一下|再|先|自动|重新|这[个张]|当前|现在|的)+/u,'')
+    .replace(/(?:下|一下|吧|呗|哈|就行|谢谢)+$/u,'')
+  if(/^(?:(?:整理|排版|重排|排一排|排一下)(?:下|一下|好)?(?:这[个张]|当前|现在|的|整[个张])*(?:研究)?(?:看板|画布|画板)(?:上?的?(?:所有|全部)?(?:卡片|组件))?|(?:研究)?(?:画板|看板|画布)(?:上?的?(?:所有|全部)?(?:卡片|组件))?(?:都|再|给我|自动|重新|统一|一下)*(?:整理|排版|重排|排一排|排))$/u.test(order))return {op:'arrange'}
+  const match=/^(.{2,102}?)(主?标题|名字|名称|宽度?|高度?)\s*(?:给我|帮我)?\s*(?:更改|修改|改|替换|换|调|调整|变|设置|设)(?:成|为|到)\s*[，,:：]?\s*(.+)$/u.exec(text)
+  if(!match)throw Error(cannot)
+  const {matches,selection}=candidates(view,match[1]!.replace(/[\s，,]/gu,''),true)
+  if(matches.length!==1)throw Error(unique)
+  const node=matches[0]!
+  const field=match[2]!.startsWith('宽')?'width':match[2]!.startsWith('高')?'height':'title'
+  const schema=node.capabilities?.fields?.[field]
+  const value=match[3]!.trim().replace(/^(?:“(.+)”|"(.+)"|「(.+)」|《(.+)》)$/u,'$1$2$3$4')
+  if(!schema||!value||/[\u0000-\u001F]|然后|顺便|再把|并且|接着|同时|另外|一起|再改|也要|再加|再发|改成|换成|改为|替换|不要|就行|我说|重排|新建|关闭|打[开印]/u.test(value))throw Error(cannot)
+  if(field==='title'){
+    if(schema.type!=='string'||value.length>Math.min(90,schema.maxLength??90)||/^[啊哈哦吧呀呢]$/u.test(value))throw Error(cannot)
+    return {op:'update',id:node.id,selection,fields:{title:value}}
+  }
+  const n=dimension(value)
+  if(schema.type!=='number'||!Number.isInteger(n)||n<(schema.minimum??80)||n>(schema.maximum??4096))throw Error('请指定卡片支持的完整像素尺寸')
+  const changed={...node.bounds,[field]:n}
+  if(n>node.bounds[field]&&view.nodes.some(v=>v.id!==node.id&&overlaps(v.bounds,changed)))throw Error('调整后会与其他组件重叠，请先整理看板或减小尺寸')
+  return {op:'update',id:node.id,selection,fields:{[field]:n}}
+}
+
+export class BoardControls {
+  private previous?:{binding:WorkBinding;revision:string;actionId:string}
+  async run(lease:WorkLease,request:InterfaceCommand,signal:AbortSignal) {
+    const {binding,local,text}=request
+    if(!binding||binding.mode!=='research'||!lease.capabilities.has('canvas.inspect'))throw Error('当前画布不可用')
+    const before=await inspect(lease)
+    signal.throwIfAborted()
+    const step=plan(before,text)
+    if(!step)return read(before,protectedInterfaceRead(text)??text)
+    if(request.readOnly||local&&!isDeepStrictEqual(plan(before,local),step))throw Error('两次识别的对象或修改不一致，已保留原看板')
+    if(!before.writable)throw Error('看板已锁定或没有编辑权限')
+    const {revision}=before
+    const previous=this.previous
+    if(step.op==='undo'){
+      if(!previous||!sameBinding(previous.binding,binding)||previous.revision!==revision||
+         previous.actionId!==before.undoActionId)throw Error('当前看板没有可安全撤销的 Siren 操作')
+    }else if(!before.operations.includes(step.op))throw Error(cannot)
+    signal.throwIfAborted()
+    const result=step.op==='undo'?
+      await lease.invoke('canvas.undo',{revision,actionId:previous!.actionId}):
+      await lease.invoke('canvas.apply',{revision,
+        ...(step.op==='update'&&step.selection?{expectedSelection:step.selection}:{}),
+        operations:[step.op==='update'?{op:step.op,id:step.id,fields:step.fields}:{op:step.op}]})
+    if(result.status==='unchanged')return '看板已是这个状态'
+    this.previous=undefined
+    signal.throwIfAborted()
+    const after=await inspect(lease)
+    signal.throwIfAborted()
+    if(result.status!=='applied'||after.revision!==result.revision||revision===after.revision)
+      throw Error('未确认看板的最终状态，请先检查当前画布')
+    let message=step.op==='undo'?'已撤销上次看板操作':'已整理看板，共 '+after.nodes.length+' 张卡片'
+    if(step.op==='update'){
+      const changed=after.nodes.find(n=>n.id===step.id)
+      if(!changed||Object.entries(step.fields).some(([key,val])=>val!==(key==='title'?changed.title:changed.bounds[key as 'width'|'height'])))
+        throw Error('看板回读与目标不一致，请检查卡片')
+      message=step.fields.title?'组件标题已改为'+label(changed):
+        label(changed)+'，宽 '+changed.bounds.width+'、高 '+changed.bounds.height+' 像素'
+    }
+    if(step.op!=='undo'&&result.canUndo&&result.actionId&&result.actionId===after.undoActionId)
+      this.previous={binding,revision:after.revision,actionId:result.actionId}
+    return message
+  }
+}

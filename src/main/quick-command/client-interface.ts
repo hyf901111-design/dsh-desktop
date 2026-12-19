@@ -1,4 +1,5 @@
 import { positionedNames } from './interface-rows'
+import { BoardControls } from './interface-board'
 import { taskGroups, groupLabels } from './interface-facets'
 import { interfaceFacts, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { corroborateQuery, interfaceLabels, protectedInterfaceRead } from './interface-speech'
@@ -95,6 +96,7 @@ async function resolveFacts(text:string,view:InterfaceSnapshot,interpret:Interpr
 }
 
 export class ClientInterface {
+  private readonly board=new BoardControls()
   constructor(private probe:InterfaceProbe,private navigate:Navigate,private current:()=>boolean,private interpret?:Interpret,private port?:ViewPort){}
 
   async run(request:InterfaceCommand,signal:AbortSignal,progress:(label:string)=>void){
@@ -109,7 +111,7 @@ export class ClientInterface {
     let view=await this.probe({},signal)
     check()
     if(this.port&&request.binding&&nativeCandidate(text,request.binding.mode)){
-      const response=await runNativeView(this.port,request,view,signal)
+      const response=await runNativeView(this.port,request,view,signal,this.board)
       check()
       return response
     }

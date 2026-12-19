@@ -16,7 +16,8 @@ export function createWorkHost({capabilities:client,model,undoPresentation}:Depe
   return {model,current,async acquire(binding,text,id,signal){
     const conversation=client.currentVisibleContext()
     const {mode,ownerAccountId:owner,sessionId,generation}=binding
-    const view=mode==='messaging'?['messaging.draft.inspect','messaging.draft.write']:
+    const view=mode==='research'?['canvas.inspect','canvas.apply','canvas.undo']:
+      mode==='messaging'?['messaging.draft.inspect','messaging.draft.write']:
       mode==='knowledge'?['knowledge.inspect','knowledge.filter','knowledge.filter.undo']:undefined
     const check=()=>{
       signal.throwIfAborted()
@@ -27,8 +28,9 @@ export function createWorkHost({capabilities:client,model,undoPresentation}:Depe
     const source={sessionId:conversation!.sessionId,turnId:'siren:'+id,expectedMode:mode,
       authorityId:id,authoritySeq:0,sourceInstruction:text}
     const close=()=>client.finishSirenTurn(id,owner)
+    const request=(input:Record<string,unknown>)=>mode==='research'?client.request(input,signal,'siren'):client.request(input,signal)
     try{
-      const result=await client.request({...source,method:'catalog'},signal)
+      const result=await request({...source,method:'catalog'})
       check()
       const ns=mode==='notes'?'notes.blocks':mode
       const allowed=new Set(view??[ns+(mode==='notes'?'.read':'.inspect'),ns+'.apply',ns+'.undo'])
@@ -44,7 +46,7 @@ export function createWorkHost({capabilities:client,model,undoPresentation}:Depe
         if(mode==='presentation'&&capability==='presentation.undo'&&capabilities.has('presentation.apply')&&Number.isSafeInteger(args.revision))
           return undoPresentation(sessionId,generation,owner,Number(args.revision))
         if(!capabilities.has(capability))throw Error('文档已锁定或操作不可用')
-        const receipt=await client.request({...source,method:'execute',call:{capability,arguments:args,requestId:randomUUID()}},signal)
+        const receipt=await request({...source,method:'execute',call:{capability,arguments:args,requestId:randomUUID()}})
         check()
         if(receipt.status!=='succeeded')throw Error(receipt.message||'编辑器未确认操作')
         if(receipt.effect?.kind==='native-blocks')return {...receipt.data,revision:receipt.effect.revision,

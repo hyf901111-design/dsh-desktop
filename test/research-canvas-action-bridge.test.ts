@@ -74,3 +74,33 @@ it('carries refresh origin without marking ordinary scheduled canvas edits as da
  }
  bridge.dispose()
 })
+
+it('binds Siren to the visible research header without borrowing or replacing saved conversation references',async()=>{
+ const lease=new AbortController()
+ const sent:any[]=[]
+ const bridge=new CanvasActionBridge({send:v=>sent.push(v),canRead:id=>id!=='hidden',
+   residentLease:(chat,doc)=>chat==='chat'&&doc==='shown'?lease.signal:undefined})
+ try{
+  const inspect=()=>bridge.executeVisible('chat','shown','inspect',{})
+  await expect(bridge.executeVisible('chat','hidden','inspect',{})).rejects.toThrow()
+  await expect(bridge.executeVisible('chat','shown','use',{})).rejects.toThrow()
+  expect(sent).toHaveLength(0)
+  const current=inspect()
+  expect(sent[0]).toMatchObject({sessionId:'shown',liveSelection:true,selectedIds:[]})
+  expect(bridge.isAvailable('shown')).toBe(false)
+  bridge.respond({...sent[0],result:{selectedIds:['fresh']}})
+  expect(await current).toEqual({selectedIds:['fresh']})
+  bridge.bind({sessionId:'shown',selectedIds:['attachment']})
+  const live=inspect()
+  const conversation=bridge.execute({sessionId:'shown',method:'inspect',args:{}})
+  expect(sent[1]).toMatchObject({sessionId:'shown',liveSelection:true,selectedIds:[]})
+  expect(sent[2].liveSelection).toBeUndefined()
+  expect(sent[2].selectedIds).toEqual(['attachment'])
+  lease.abort()
+  await expect(live).rejects.toThrow(/取消/)
+  expect(sent[3]).toMatchObject({requestId:sent[1].requestId,cancel:true})
+  bridge.respond({...sent[2],result:{selectedIds:['attachment']}})
+  expect(await conversation).toEqual({selectedIds:['attachment']})
+  await expect(inspect()).rejects.toThrow()
+ }finally{bridge.dispose()}
+})

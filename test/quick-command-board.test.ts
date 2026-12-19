@@ -1,0 +1,117 @@
+import { it, expect, vi } from 'vitest'
+import { ClientCapabilityService } from '../src/main/state/client-capability-service'
+import { ClientInterface } from '../src/main/quick-command/client-interface'
+import { interfaceCandidate } from '../src/main/quick-command/interface-intent'
+import { createWorkHost } from '../src/main/quick-command/workspace-host'
+import { boardFixture } from './fixtures/siren-board'
+
+function setup(){
+  const board=boardFixture()
+  const svc=new ClientCapabilityService({
+    owner:()=> 'fixture',canRead:()=>true,canWrite:()=>true,scheduled:()=>false,
+    window:vi.fn(),send:vi.fn(),canvasAvailable:()=>board.available,
+    canvas:async(_id:string,method:string,args:object)=>board.request(method,args)
+  })
+  svc.bind({active:true,sessionId:'board',mode:'research'})
+  const model=vi.fn(),navigate=vi.fn()
+  const port=createWorkHost({capabilities:svc,model,undoPresentation:vi.fn()})
+  const binding=port.current()!
+  const client=new ClientInterface(async()=>({token:'r',surface:'research',facts:{page:'研究看板'},fields:{}}),navigate,()=>true,model,port)
+  const run=(text:string,local=text,readOnly=false)=>client.run({text,local,readOnly,binding},new AbortController().signal,vi.fn())
+  return {board,run,svc,model,navigate}
+}
+it('reads and edits the current board through the active capability catalog, using visual order instead of storage order',async()=>{
+  const {board,run,navigate,model}=setup()
+  const ask='研究看板上总共有多少张卡片，按顺序念一下标题'
+  expect(interfaceCandidate(ask,'research')).toBe(true)
+  expect(await run(ask)).toMatch(/4.*门店客流.*退货原因.*上周汇总.*本周汇总/)
+  expect(await run('给我看看左上角那张卡片有多宽')).toMatch(/门店客流.*380/)
+  expect(await run('第二个组件叫什么来着')).toContain('退货原因')
+  expect(await run('现在选中的是哪张卡片')).toContain('退货原因')
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+  expect(await run('把选中这张卡片的标题改成售后反馈')).toContain('售后反馈')
+  expect(board.state.artifacts[1]).toMatchObject({title:'售后反馈',excerpt:'原始内容b'})
+  expect(await run('把画布上售后反馈这张卡片的宽度调成三百五十像素','把画布上售后反馈这张卡片的宽度调成350像素')).toContain('350')
+  expect(board.state.artifacts[1]!.width).toBe(350)
+  expect(await run('撤销刚才那次看板修改')).toContain('撤销')
+  expect(board.state.artifacts[1]).toMatchObject({width:320,title:'售后反馈'})
+  expect(await run('帮我整理一下当前看板')).toContain('整理')
+  expect(board.state.artifacts[0]!.x).toBe(20)
+  expect(await run('撤销上一步画布操作')).toContain('撤销')
+  expect(board.state.artifacts[0]!.x).toBe(840)
+  expect(navigate).not.toHaveBeenCalled()
+  expect(model).not.toHaveBeenCalled()
+})
+it('keeps inspection, unsupported operations, inconsistent transcripts and ambiguous references read-only',async()=>{
+  const {board,run}=setup()
+  const title='把右上角的组件标题换成账目核对'
+  await expect(run(title,title.replace('右','左'))).rejects.toThrow()
+  await expect(run(title,title.replace('核对','核算'))).rejects.toThrow()
+  await expect(run(title,title,true)).rejects.toThrow()
+  await expect(run(title,'看看右上角的组件用的什么标题？')).rejects.toThrow()
+  for(const text of ['改一下卡片的标题','帮我把第一张卡片宽度改成七百','把第二张卡片的宽度调成二十像素',
+    '整理一下看板然后删掉第二个组件','把最左边那张卡片的标题改成异议','把右上角那个卡片的标题改成新方案再发给小王',
+    '如果我说整理画布会怎么样','把第一张卡片改成快报，不对，取消','把第一张卡片改成快报，第三张也要改',
+    '把标题叫汇总的组件改成新数据','把卡片中的上周汇总这个标题改成今年，顺便调大一点']){
+    await run(text).catch(()=>undefined)
+    expect(board.calls.every(c=>c.method==='inspect'),text).toBe(true)
+  }
+  board.state.selection.selectedNodeIds=['a','b']
+  await expect(run('给选中的卡片换个标题叫全国汇总')).rejects.toThrow()
+  board.writable=false
+  await expect(run(title)).rejects.toThrow()
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+})
+it('checks ownership and the last Siren receipt when undoing and refuses a stale or changed selection',async()=>{
+  const {board,run,svc}=setup()
+  const rename='把第一张卡片的标题改成达成率'
+  const undo='撤销刚才的看板操作'
+  await expect(run(undo)).rejects.toThrow()
+  await run(rename)
+  board.state.artifacts[1]!.title='人工调整'
+  await expect(run(undo)).rejects.toThrow()
+  expect(board.state.artifacts[1]!.title).toBe('人工调整')
+  board.beforeCommit=()=>{board.state.selection.selectedNodeIds=['c']}
+  await expect(run('把选中的卡片标题改成流水')).rejects.toThrow(/选区/)
+  expect(board.state.artifacts[1]!.title).toBe('人工调整')
+  board.beforeCommit=()=>{board.state.artifacts[0]!.width+=10}
+  await expect(run('把右上角的卡片标题改成流水')).rejects.toThrow()
+  expect(board.state.artifacts[1]!.title).toBe('人工调整')
+  svc.bind({active:true,sessionId:'elsewhere',mode:'research'})
+  await expect(run(rename)).rejects.toThrow()
+})
+it('handles a locked, unsupported or absent field before a write and never resubmits an unsynced mutation',async()=>{
+  const {board,run}=setup()
+  const rename='把第一张卡片的标题改成入住趋势'
+  board.available=false
+  await expect(run(rename)).rejects.toThrow()
+  board.available=true
+  board.field='caption'
+  await expect(run(rename)).rejects.toThrow()
+  board.field='title'
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+  board.sync=false
+  await expect(run(rename)).rejects.toThrow(/同步/)
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+})
+
+it('opens the visible board lease only from the in-process host, before any chat attachment exists',async()=>{
+  const board=boardFixture()
+  const legacy=vi.fn()
+  const visible=vi.fn(async(_chat:string,_doc:string,method:string,args:object)=>board.request(method,args))
+  const svc=new ClientCapabilityService({
+    owner:()=> 'fixture',canRead:()=>true,canWrite:()=>true,scheduled:()=>false,
+    window:vi.fn(),send:vi.fn(),canvasAvailable:()=>false,canvas:legacy,visibleCanvas:visible
+  })
+  svc.bind({active:true,sessionId:'doc',mode:'research'})
+  const fake={sessionId:'doc',turnId:'siren:prefix',authorityId:'prefix',authoritySeq:0,sourceInstruction:'读取看板',expectedMode:'research',method:'catalog'}
+  const regular=await svc.request(fake)
+  expect(regular.capabilities.some((c:{id:string;available:boolean})=>c.id==='canvas.inspect'&&c.available)).toBe(false)
+  await expect(svc.request({...fake,source:'siren'})).rejects.toThrow()
+  const host=createWorkHost({capabilities:svc,model:vi.fn(),undoPresentation:vi.fn()})
+  const client=new ClientInterface(async()=>({token:'r',surface:'research',facts:{},fields:{}}),vi.fn(),()=>true,vi.fn(),host)
+  expect(await client.run({text:'读一下看板上的组件名称',binding:host.current()},new AbortController().signal,vi.fn())).toContain('退货原因')
+  expect(visible).toHaveBeenCalledOnce()
+  expect(visible.mock.calls[0]!.slice(0,3)).toEqual(['doc','doc','inspect'])
+  expect(legacy).not.toHaveBeenCalled()
+})

@@ -62,7 +62,7 @@ export type ClientCapabilityArguments={
  'spreadsheet.apply':{revision:number;createName?:string;operations:Record<string,any>[]}
  'spreadsheet.undo':{revision:number;actionId:string}
  'canvas.inspect':{ids?:string[]}
- 'canvas.apply':{revision:string;operations:Array<{op:'remove'|'update'|'arrange'|'presentation';id?:string;ids?:string[];fields?:Record<string,any>}>}
+ 'canvas.apply':{revision:string;expectedSelection?:string[];operations:Array<{op:'remove'|'update'|'arrange'|'presentation';id?:string;ids?:string[];fields?:Record<string,any>}>}
  'canvas.undo':{revision:string;actionId:string}
  'ui.zoom.in':Record<string,never>
  'ui.zoom.out':Record<string,never>

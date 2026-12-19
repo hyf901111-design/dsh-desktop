@@ -1,3 +1,4 @@
+import { boardCandidate, type BoardControls } from './interface-board'
 import { extractQuery, spokenQuery } from './interface-query'
 import { fileFacets, fileGroups } from './interface-files'
 import { randomUUID } from 'node:crypto'
@@ -24,6 +25,7 @@ const draftAction=/写|追加|加上|补上|填入|起草|改成|改为|改写|�
 // Only the page that owns this lease may interpret an elliptical query.
 // A file name or a control name on another page cannot opt it into editing.
 export function nativeCandidate(text:string,mode?:string){
+  if(mode==='research')return boardCandidate(text)
   if(mode==='messaging')return draft.test(text)&&(draftAction.test(text)||question.test(text))
   if(mode!=='knowledge'||control.test(text))return false
   return (documents.test(text)||/剩[多几下]|匹配|只看|有几份|多少份|大到小|小到大|最新的/u.test(text))&&(cmd.test(text)||question.test(text))
@@ -177,7 +179,7 @@ async function chat(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal)
 
 // Reuse the current conversation's capability catalog, actor and revision
 // checks. No generic RPC, desktop, clipboard or "send" operation exists here.
-export async function runNativeView(port:ViewPort,command:InterfaceCommand,view:InterfaceSnapshot,signal:AbortSignal){
+export async function runNativeView(port:ViewPort,command:InterfaceCommand,view:InterfaceSnapshot,signal:AbortSignal,board:BoardControls){
   const binding=port.current()
   const {text,local}=command
   if(!binding||binding.mode!==view.surface||!sameBinding(command.binding,binding))throw Error(changed)
@@ -185,7 +187,7 @@ export async function runNativeView(port:ViewPort,command:InterfaceCommand,view:
   if([text,local].some(words=>words&&(concern.test(binding.mode==='knowledge'?onlyFormats(words)??words:words)||!nativeCandidate(words,binding.mode))))throw Error('没有确认当前页面的操作')
   const lease=await port.acquire(binding,text,randomUUID(),signal)
   try{
-    const result=binding.mode==='knowledge'?await files(lease,command,signal):await chat(lease,command,signal)
+    const result=binding.mode==='research'?await board.run(lease,command,signal):binding.mode==='knowledge'?await files(lease,command,signal):await chat(lease,command,signal)
     signal.throwIfAborted()
     if(!sameBinding(binding,port.current()))throw Error(changed)
     return result

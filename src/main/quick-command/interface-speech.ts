@@ -6,7 +6,7 @@ import { withdrawnRequest } from '../../shared/spoken-navigation'
 // The only exception to the general speech veto is a question with an
 // explicit "keep the screen as it is" qualification. An admitted request
 // remains read-only even if the second recognizer omits the qualification.
-const surface = /页签|侧栏|侧屏|边栏|面板|标签页|页面|界面|应用|任务|插件|技能|知识库|文件|结果|筛选|条件|匹配项|排序|当前页|分类|列表|分组|条目|状态|类型|主题|会话|工作区|(?:按|依照).{1,6}(?:时间|最近|分组)/u
+const surface = /看板|画板|画布|卡片|组件|页签|侧栏|侧屏|边栏|面板|标签页|页面|界面|应用|任务|插件|技能|知识库|文件|结果|筛选|条件|匹配项|排序|当前页|分类|列表|分组|条目|状态|类型|主题|会话|工作区|(?:按|依照).{1,6}(?:时间|最近|分组)/u
 const question = /什么|哪[个一几里儿种类页些]|啥|多少|几[条项个类种份]|是否|是不是|有没有|还是|怎么排|怎么分|还[有剩]|[吗呢][呀啊]?[?？]?$|读[给出一下]|念[给一出下]|名字|名称|报一下|列出/u
 const protection = /(?:请|也|就|先)?(?:别|不用|不要)(?:给我)?(?:改动?|动|修改|变动|更改|换|切换?|跳转)(?:(?:当前|现在|刚才|原来|已有|现有|我)的?)?(?:页(?:面|签)?|界面|见面|设置|筛选(?:条件)?|条件|状态|排序|分类|列表|选项|主题|内容|位置|标签页|什么|啥)(?:哈|啊|哦|了|呀|吧)?/u
 const danger = /别(?!的|为)|不要|不许|禁止|先不|没让|如果|要不要|假如|说过|[他她我你]说|转述|有人|同事|算了|等等|等一|稍等|打住|撤回|取消|不对|改主意|先停|密码|验证码|密钥|隐私|付款|支付|转账|发[送给到]|授权|安装|下载|上传(?!的|过的|来源|文件)|保存|提交|复制|粘贴|写入|填入|修改|改成|换到|切换|打开|关闭|点开|点击|展开一下|收起来|清空|删|新建|创建|切到|执行|启动|添加|移动|挪|操作|只看|只显示|只留|筛出|筛一下|搜一下|输入/u
@@ -107,7 +107,8 @@ function preserveTaskFacet(text:string){
     if(match[2]==='状态'?types.length===1&&!states.length:states.length===1&&!types.length)return match[1]
   }catch{return}
 }
-export const qualifiedInterface=(text:string,partial=false)=>protectedInterfaceRead(text,partial)??clearOnly(text)??preserveTaskFacet(text)??onlyFormats(text)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
+export const undoBoard=(text:string)=>/^(?:请你?|帮我|给我|再|把|就)*(?:撤销|撤消)(?:上一步|上一次|刚刚|刚才)(?:的|那次的?)?(?:研究)?(?:看板|画布|画板)(?:的)?(?:修改|变更|操作|调整|整理)[吧啊呀哈]?[。!！]*$/u.test(text.replace(/\s+/gu,''))
+export const qualifiedInterface=(text:string,partial=false)=>protectedInterfaceRead(text,partial)??clearOnly(text)??preserveTaskFacet(text)??onlyFormats(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
 
 // A single view edit followed by an inspection. Only detach a trailing
 // report from a positive directive. Nothing resembling a second operation,
