@@ -1,7 +1,7 @@
 import { matchingFormat,metricAnswer,metricContext,planSeries,summarizeMetric } from './workspace-metrics'
 import { relativeLayout } from './workspace-layout'
 import { checkTablePlan, describeTable, projectChartRanges, tableChart } from './workspace-tables'
-import { orderedThemes, missingThemes, requestedSlideCount, compileTemplateSlide, presentationTemplate, singleFieldPlan, templateGuide, addressablePage, bindPresentationFields, fieldGuide, requestedSlides, styleAnswer, literalAnswer } from './workspace-presentation'
+import { IncompleteSlide, templateRequirements, orderedThemes, missingThemes, requestedSlideCount, compileTemplateSlide, presentationTemplate, singleFieldPlan, templateGuide, addressablePage, bindPresentationFields, fieldGuide, requestedSlides, styleAnswer, literalAnswer } from './workspace-presentation'
 import { address, parseRange, rangeAddress, safeFormula, type Range } from '../../shared/spreadsheet/workbook'
 import { capabilityArgumentIssue } from '../../../packages/dsh-research-task-runtime/client-capabilities.js'
 import { modelObject } from './workspace-intent'
@@ -280,7 +280,17 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
   if(scope.editorText&&!local)throw Error('无法确认所指文字，已保留原稿')
   let raw=local?JSON.stringify(local):await ask(prompt)
   for(let pass=0;pass<2;pass++){
-    const result=compilePlan(modelObject(raw),doc,scope,author,write,instruction)
+    let result:ReturnType<typeof compilePlan>
+    try{
+      result=compilePlan(modelObject(raw),doc,scope,author,write,instruction)
+    }catch(error){
+      // A syntactically valid, incomplete authoring response can be
+      // regenerated once, within the same budget as page/theme repair.
+      // Never retry declined requests, writes, or scope violations.
+      if(pass||!author||!(error instanceof IncompleteSlide))throw error
+      raw=await ask(prompt+'\n上一版'+error.message+'。所有必填项都要有具体内容。请重新返回完整文稿。')
+      continue
+    }
     if('answer' in result)return result
     const actual=result.args.operations.filter(op=>op.op==='addSlide').length
     if(expected&&actual!==expected){
@@ -289,6 +299,7 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
       continue
     }
     const missing=missingThemes(themes,result.args.operations)
+    if(author)missing.push(...templateRequirements(instruction,result.args.operations))
     if(missing.length){
       if(pass)throw Error('生成的文稿未按要求分开主题，未写入文稿')
       raw=await ask(prompt+'\n请按每页主题重新生成完整文稿。'+missing.join('。'))

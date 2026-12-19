@@ -1490,3 +1490,37 @@ it('permits only contested homophones in dictated body sentences and keeps forma
   expect(f.view(2)[4]?.text).toBe(expected.replace('电','水'))
   expect(f.model).toHaveBeenCalledTimes(5)
 })
+
+it('uses a confirmed authoring brief as scope and checks explicit page contracts before the only save',async()=>{
+  const {confirmedTemplateBrief,templateRequirements}=await import('../src/main/quick-command/workspace-presentation')
+  const text='请用易方达的模板制作三页演示，封面标题叫临时港口，第二页做成两栏，第三页说说备份。'
+  const local=text.replace('易方达的模板','一方达的母板').replace(/，/gu,'')
+  expect(confirmedTemplateBrief(text,local)).toBe(true)
+  for(const other of [local+'吗',local.replace('三页演示','四页演示'),local.replace('一方达','船长'),local.replace('制作','检查')])
+    expect(confirmedTemplateBrief(text,other)).toBe(false)
+  const f=fixture('presentation')
+  const brief={text,local,binding:f.runner.current()}
+  const good={...museum,slides:[{...museum.slides[0],title:'临时港口'},...museum.slides.slice(1)]}
+  const wrong={...museum,slides:[museum.slides[0],museum.slides[2],museum.slides[2]]}
+  f.answers.push(wrong,good)
+  await f.runner.run(brief,f.abort.signal,vi.fn())
+  expect(f.model).toHaveBeenCalledTimes(2)
+  expect(f.model.mock.calls[1]![0]).toContain('第2页必须')
+  expect(f.model.mock.calls[1]![0]).toContain('封面主标题原样')
+  expect(f.presentation.read(key).revision).toBe(2)
+  const ops=[{op:'addSlide',title:'晚风，停一下',data:{template:'efund',layout:'cover'}}]
+  expect(templateRequirements('封面叫《晚风，停一下》',ops)).toEqual([])
+})
+
+it('repairs missing template copy before saving and does not silently accept a second incomplete deck',async()=>{
+  const task='用易方达模板做三页演示，讲船舶入港的程序'
+  const bad={...museum,slides:[{...museum.slides[0],subtitle:' '},...museum.slides.slice(1)]}
+  const f=fixture('presentation')
+  await expect(f.run(task,makeTemplate,bad,bad)).rejects.toThrow(/副标题/)
+  expect(f.model).toHaveBeenCalledTimes(3)
+  expect(f.presentation.read(key).revision).toBe(1)
+  await f.run(task,makeTemplate,bad,museum)
+  expect(f.model.mock.calls.at(-1)?.[0]).toContain('缺少封面副标题')
+  expect(f.presentation.read(key).revision).toBe(2)
+  expect(f.presentation.read(key).deck?.slides).toHaveLength(3)
+})

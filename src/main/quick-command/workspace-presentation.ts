@@ -75,7 +75,40 @@ export function presentationTemplate(instruction:string,active?:string):Brand|un
     return /(?:经典|旧版|V5)/iu.test(compact)?'efund-classic':'efund'
 }
 
-export const templateGuide='使用易方达内置母版。仅输出 {"name":"文稿名","slides":[{"layout":"cover","title":"主题","subtitle":"补充说明"},{"layout":"columns","title":"比较主题","columns":[{"heading":"左栏小标题","text":"左栏正文"},{"heading":"右栏小标题","text":"右栏正文"}]},{"layout":"content","title":"本页标题","text":"正文"}]}。这是字段示例，按用户指定的实际页数和顺序设计，不照搬示例。首张封面 cover 需要副标题 subtitle。仅在用户给出时填日期 date、署名 byline。对照、左右分栏用 columns，必须给左右两栏。普通内容页 content，章节 section 和结束页 closing 只写 title 和 text。每页一个简洁标题，正文换行分两到四点，通栏不超过100字，每栏不超过65字。所有内容是可编辑纯文字，不能写样式或占位符，勿编造数据。'
+// A complete creation brief already specifies the action and app. A new
+// blank session still has to be acquired and checked by WorkspaceRunner.
+export function confirmedTemplateBrief(text:string,local:string){
+  const brand=presentationTemplate(text)
+  if(!brand||brand!==presentationTemplate(local))return false
+  const count=requestedSlideCount(text,true)
+  if(!count||count>24||count!==requestedSlideCount(local,true))return false
+  const clean=(s:string)=>s.replace(/[\s，,。.、：:！!]/gu,'')
+  const command=/^(?:请你?|你?帮我|替我|给我|麻烦你?)+(?:用|套用|按|按照)[\p{Script=Han}a-z\d]{3,12}(?:模板|母[版板]|版式)(?:给我|帮我)?(?:新建|制作|做|生成|创建|写)(?:个|一份|一个|一套)?[一二三四五六七八九十两\d]+页的?(?:演示|幻灯片|ppt|汇报稿)/iu
+  if(![text,local].every(s=>s.length<=240&&command.test(clean(s))&&
+      !/[?？吗呢]|能不能|是否|怎么|如何|为何|为什么|如果|比如|假如|例子|示例|修改|替换|取消|不用|别做|等一下|算了|改成|打开|切换|加一页|选中|现在的|这份|原来|已有|确认后|说过|没让|分享|先别|不想|然后再|顺便/u.test(s)))return false
+  const phonetic=(s:string)=>pinyin(clean(s),{toneType:'none'})
+  return phonetic(text)===phonetic(local)
+}
+
+// Verify simple structural constraints independently of the authoring
+// model. A repair must still return a complete plan before anything saves.
+export function templateRequirements(text:string,ops:Data[]){
+  const pages=ops.filter(o=>o.op==='addSlide')
+  if(!pages.length||!pages[0]?.data?.template)return []
+  const missing:string[]=[]
+  const spoken=text.replace(/[\t ]+/gu,' ')
+  const cover=/封面(?:的)?(?:主?标题)?(?:就)?(?:叫做?|写成|定为|取名为|题为)[：: ]*(?:[「“《"]([^」”》"]{1,48})[」”》"]|([^，,。！!?；;：:\n]{1,36}?)(?=[，,。！!；;\n]|第[二三四五六七八九十\d]+页|$))/u.exec(spoken)
+  const title=(cover?.[1]??cover?.[2])?.trim()
+  if(title&&!/^(?:一个|什么|哪|做|上)|之类|就好|就行|感觉|然后|还有|副标题|不要|两栏|换成|如何|的话|怎么样|可以/u.test(title)&&
+      (pages[0].data.layout!=='cover'||pages[0].title!==title))missing.push('封面主标题原样写作'+JSON.stringify(title))
+  for(const m of spoken.matchAll(/第([一二三四五六七八九十两\d]+)页[，, ]*(?:要|请|用|做成|排成|分成|分为|分|采用|使用)*(?:左右|双|两|2)栏/gu)){
+    const n=spokenOrdinal(m[1]!)
+    if(n&&pages[n-1]?.data?.layout!=='columns')missing.push('第'+n+'页必须用 columns 分左右两栏')
+  }
+  return missing
+}
+
+export const templateGuide='使用易方达内置母版。仅输出 {"name":"文稿名","slides":[{"layout":"cover","title":"主题","subtitle":"补充说明"},{"layout":"columns","title":"比较主题","columns":[{"heading":"左栏小标题","text":"左栏正文"},{"heading":"右栏小标题","text":"右栏正文"}]},{"layout":"content","title":"本页标题","text":"正文"}]}。这是字段示例，按用户指定的实际页数和顺序设计，不照搬示例。封面 cover 必须有非空的 subtitle。用户未口述副标题时，根据主题拟一句简短说明，不得留空。仅在用户给出时填日期 date、署名 byline。对照、左右分栏用 columns，必须给左右两栏。普通内容页 content，章节 section 和结束页 closing 只写 title 和 text。每页一个简洁标题，正文换行分两到四点，通栏不超过100字，每栏不超过65字。所有内容是可编辑纯文字，不能写样式或占位符，勿编造数据。'
 
 function paragraphList(value:unknown) {
   if(typeof value!=='string')throw Error('缺少完整的正文')
@@ -87,6 +120,8 @@ function paragraphList(value:unknown) {
   }).join('\n')
 }
 
+export class IncompleteSlide extends Error {}
+
 export function compileTemplateSlide(s:Data,template:Brand) {
   const layout=s.layout??'content'
   if(!['cover','columns','content','section','closing'].includes(layout)||typeof s.title!=='string'||!s.title.trim())
@@ -94,17 +129,17 @@ export function compileTemplateSlide(s:Data,template:Brand) {
   const data:TemplatePage={template,layout}
   if(layout==='cover'){
     data.subtitle=s.subtitle??s.text
-    if(typeof data.subtitle!=='string'||!data.subtitle.trim())throw Error('缺少封面副标题')
+    if(typeof data.subtitle!=='string'||!data.subtitle.trim())throw new IncompleteSlide('缺少封面副标题')
     if(s.date)data.date=s.date
     if(s.byline)data.byline=s.byline
   }
   if(layout==='columns'){
     if(!Array.isArray(s.columns)||s.columns.length!==2||s.columns.some((v:Data)=>!v||
         typeof v.heading!=='string'||typeof v.text!=='string'||!v.heading.trim()||!v.text.trim()))
-      throw Error('两栏的栏目名和正文没有完整生成')
+      throw new IncompleteSlide('两栏的栏目名和正文没有完整生成')
     data.columns=s.columns.map(({heading,text}:Data)=>({heading:heading.trim(),text:paragraphList(text)}))
   }
-  if(layout==='content'&&(typeof s.text!=='string'||!s.text.trim()))throw Error('没有生成本页正文')
+  if(layout==='content'&&(typeof s.text!=='string'||!s.text.trim()))throw new IncompleteSlide('没有生成本页正文')
   return {op:'addSlide',title:s.title.trim(),text:layout==='cover'||layout==='columns'?'':paragraphList(s.text??''),data}
 }
 const currentPage=/这(?:一|张|个)?页|本页|这一张|这张(?:幻灯|演示)|当前(?:页|这一|这张|幻灯|演示页)|眼前这张|屏幕上这张|\bthis slide\b/iu

@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
 import { modelObject, deniedWork, explicitPages, inquiryOnly, namedModes, sameBinding, workMode, type WorkBinding, type WorkMode, type WorkRequest } from './workspace-intent'
 import { protectedAssignment, visualAssignment } from './workspace-visual'
-import { directStyleLookup, literalRead, presentationAgreement, FieldQuestion, presentationActions, matchesPresentationUndo } from './workspace-presentation'
+import { confirmedTemplateBrief, directStyleLookup, literalRead, presentationAgreement, FieldQuestion, presentationActions, matchesPresentationUndo } from './workspace-presentation'
 import { readDocument, planChanges, savedTargets, verifyChanges, workActions } from './workspace-document'
 
 export type EditorPosition = {revision?:number; sheetId?:string; range?:string; slideId?:string
@@ -142,6 +142,10 @@ export class WorkspaceRunner {
     const undo=[request.text,request.local??request.text].every(s=>directUndo.test(s.replace(/\s/g,'')))
     if(undo)return parseScope('{"intent":"undo"}',request)
     const mode=request.binding?.mode
+    if(request.local&&!request.readOnly&&!inquiryOnly(request)&&
+       namedModes(request.text).join()==='presentation'&&namedModes(request.local).join()==='presentation'&&
+       confirmedTemplateBrief(request.text,request.local))
+      return parseScope('{"intent":"create","mode":"presentation"}',request)
     if(mode==='spreadsheet'){
       const kind=sheetUndoKind(request.text)
       if(kind&&(!request.local||kind===sheetUndoKind(request.local)))return parseScope('{"intent":"undo"}',request)
