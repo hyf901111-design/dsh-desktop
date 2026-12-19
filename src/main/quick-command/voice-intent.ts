@@ -65,6 +65,12 @@ function clientPrefix(input: string, recent: boolean) {
 export function focusedNavigation(text:string) {
   if (!text || text.length>90 || vetoSpeech(text) || /(?:输入|复制|修改|填写|搜索|查找|发送|提交|打开名为|标题|叫做|浏览器|网页|网址|网站|桌面|系统|微信|钉钉|飞书|外部|[「」“”《》"']|[a-z])/iu.test(text)) return false
   const body = text.replace(polite,'')
+  // Keep unresolved panel combinations inside Odyssey, including speech
+  // in which recognition inserted a pause between a verb and its object.
+  const panel = body.replace(/[\s，,。]/gu,'')
+  if (/^(?:把|将)?(?:[左右](?:手边|面|边|侧)|底部|下方|底下)(?:的?[那这]一?[个块条列]|的?(?:屏|面板|栏|侧栏|边栏))/u.test(panel) &&
+      /(?:标签|页签|侧栏|底栏|面板|右侧|左侧|底部)/u.test(panel) &&
+      /(?:调出|拉出|展开|收回|收起|收掉|打开|关闭|换成|换到|切换|切到)/u.test(panel)) return true
   if (/^(?:先|再)?(?:把|将)?(?:左|右)(?:边|侧|手边)(?:的|那|这|那个|这个)?(?:栏|侧栏|面板|屏)(?:给我|帮我|先|再|[，,])?(?:打开|展开|关掉|关闭|收起|隐藏|切到|切回)/u.test(body)) return true
   return /^(?:把|将)?(?:切换?到|切回|换到|转到|去|进入|打开|回到|展开|收起|关闭)?(?:一下|一?下子)?(?:工作首页|工作主页|插件中心|研究看板|定时任务|图像工厂|知识库|应用程序|管理我的应用|主题壁纸|管理用量|最近项目|左侧栏|右侧栏|底部面板|右侧屏|聊天|笔记|表格|演示文稿)(?:[，,。]|那边|这里|这边|那儿|去|吧|页|我|帮我|给我|先|再|$)/u.test(body)
 }
@@ -149,6 +155,9 @@ export function confirmedTranscript(local: string, final: string, preferClient: 
     ?? clientCommands(text,preferClient,{list:'projects'})
   const before = compare(local)
   const after = compare(words)
+  // Locally detected in-app controls cannot be repurposed into an
+  // unrelated desktop task just because the cloud result was fluent.
+  if (preferClient && !after && (focusedNavigation(local) || focusedNavigation(words))) return
   if (before && !after) return
   // A single harmless destination may be corrected. In a sequence the
   // preceding steps own later references such as 'current' or 'second'.
@@ -202,6 +211,14 @@ export class VoiceIntent {
         /^(?:请你?|劳驾|麻烦你?|帮我|替我|给我|带我|让我|我想|我要)(?:先|再|直接|顺便|帮我|给我|过去|回去)*(?:换到|切回|转到|去|看一下|瞧瞧|看看|拉开|调出|合上|藏起|收起|展开|切到|回到|进入|打开)(?:工作[首主]|定时|[左右]侧|右边栏|左边栏|底部|知[识事]|最近项|笔记|研究|看板|演示|图像|表格|聊天|设置|应用程|管理我|管理用|探索|插件|主题壁|[主首]页)/u.test(request) &&
         !/问|觉得|听|会不会|(?:过去|以后|过会|等会|稍后|待会)再|要是|如果|是否|手机|号码|密钥|证件/u.test(body)) return true
     if (preferClient && (completeClientRequest(request,recent) || clientPrefix(body,recent) || clientSpeechAttempt(request) || canPlanClient(request))) return true
+    // A neutral spelling rollback can hold the last audio frame. Apply
+    // the same bounded panel normalization as the local final before
+    // discarding the held tail. Never repair a veto, title or query.
+    if (preferClient && /[蓝拦兰绘]/u.test(body)) {
+      const repaired = clientTranscript(request,true)
+      if (repaired!==request && clientCommands(repaired,true)?.every(({target}) =>
+        typeof target==='object' && ['panel','tab','order'].includes(target.kind))) return true
+    }
     if (question.test(body) || narration.test(body)) return false
     return /^(?:在?奥德赛|打开|切换|展开|折叠|收起|收集(?=(?:左|右)侧栏|侧边栏|底部面板)|关闭|回到|返回|新建|创建|进入|按时间|按工作区|搜索|查找|查看|启动|点开|管理我的应用|(?:显示|隐藏|点击|点一下|点|选|选择)(?:按钮|控件)?编号|(?:点|点击|选|选择)?第[一二三四五六七八九十\d]|open\b|switch to\b|go to\b)/iu.test(body)
   }

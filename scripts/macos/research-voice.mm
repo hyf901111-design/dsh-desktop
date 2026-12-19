@@ -32,6 +32,10 @@ static double Now() {
 // question mark, but it must not exempt another reading or a withdrawal.
 static bool CommandCaution(NSString *words) {
   if (!words.length) return false;
+  // On-device recognition may put whitespace between a modal and its
+  // punctuation, or even between syllables of a withdrawal.
+  words = [[words componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
+      componentsJoinedByString:@""];
   if ([words rangeOfString:@"不要|不许|禁止|别点|别开|别展开|别收起|别切换|别新建|不需要|先别|没让|他说|她说|你说|我说|说过|是不是|要不要|会不会|如果|假如|的时候|怎么|是否|为什么|算了|不对"
                   options:NSRegularExpressionSearch].location != NSNotFound) return true;
   if ([words rangeOfString:@"[?？]" options:NSRegularExpressionSearch].location == NSNotFound) return false;

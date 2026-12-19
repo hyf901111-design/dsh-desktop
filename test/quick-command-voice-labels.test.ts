@@ -81,3 +81,19 @@ it('keeps phonetic agreement away from actions, private content, titles, selecti
     '打开独眼巨人','打开塞壬之歌','打开微信','打开浏览器访问网址','打开豆瓣网','打开笔记？'
   ]) expect(agreeOnNavigation(text,text+'。'),text).toBeUndefined()
 })
+
+it('requires a full label and phonetic agreement for an adjacent two-character rewrite',()=>{
+  expect(agreeOnNavigation('先收起右侧栏再回工作首页','先收起右侧栏再回宫做首页')).toBe('先收起右侧栏再回工作首页')
+  expect(agreeOnNavigation('切换到电子表格','切换到电字表阁')).toBeUndefined()
+  expect(agreeOnNavigation('请打开工作首页','请打开宫做主页')).toBeUndefined()
+  expect(agreeOnNavigation('搜索会话工作首页','搜索会话宫做首页')).toBeUndefined()
+  expect(agreeOnNavigation('新建空白电子表格','新建空白电字表阁')).toBeUndefined()
+})
+
+it('does not abandon a stream on a neutral label spelling or dispatch an unrecognized window action',()=>{
+  const intent=new VoiceIntent()
+  for(let i=0;i<5;i++)intent.level(.4)
+  expect(intent.canStream('底部面板收回去左边的兰再放回来',true)).toBe(true)
+  expect(intent.canStream('底部面板收回去，先别把左边的兰放回来',true)).toBe(false)
+  expect(confirmedTranscript('把右手边那块拉出来，换成标签','把文件移动到桌面',true)).toBeUndefined()
+})

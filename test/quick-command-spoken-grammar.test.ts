@@ -110,3 +110,35 @@ it('separates a brief purpose from an explicit destination without dropping othe
     expect(targets(text),text).toBeUndefined()
   }
 })
+
+it('retains each pane owner and rejects a dangling or contradictory tail',()=>{
+  for (const [prefix,first] of [['左边那栏','left'],['底下这块','bottom']] as const) {
+    for (const [object,tab] of [['工作','work'],['文件','files']] as const) {
+      for (const join of ['，','然后','']) {
+        const open='把右手边那块拉出来'+join+'落在'+object+'那个标签上'
+        expect(targets(open),open).toEqual([{kind:'panel',panel:'right',open:true},{kind:'tab',tab}])
+        expect(targets(open+'，然后点错的那个')).toBeUndefined()
+      }
+    }
+    expect(targets('把'+prefix+'和右侧栏一起藏起来')).toEqual([
+      {kind:'panel',panel:first,open:false},{kind:'panel',panel:'right',open:false}])
+  }
+})
+
+it('resolves the requested subsection without opening its parent as a separate step',()=>{
+  for (const [label,result] of [
+    ['插件中心里的应用列表',{kind:'plugin',page:'apps'}],
+    ['插件中心里面的技能列表',{kind:'plugin',page:'skills'}],
+    ['知识库下面的经验记忆',{kind:'knowledge',section:'memory'}],
+    ['知识库里的文件资料',{kind:'knowledge',section:'files'}],
+    ['挑壁纸的那个页面',{kind:'explore',page:'wallpapers'}],
+    ['制作幻灯片的那个工具','presentation'],
+  ]) {
+    const text='麻烦你切到'+label
+    expect(targets(text),text).toEqual([result])
+    for(const wrapper of ['同事说','不好意思先别','如果','请在消息框里输入'])
+      expect(targets(wrapper+text)).toBeUndefined()
+  }
+  expect(targets('翻一翻对话，搜一搜月球漫游车')).toEqual([{kind:'search',query:'月球漫游车'}])
+  expect(targets('去插件中心里的技能列表帮我点开然后删了第五个')).toBeUndefined()
+})

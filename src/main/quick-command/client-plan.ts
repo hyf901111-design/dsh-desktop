@@ -136,8 +136,16 @@ function choices(text: string) {
 export function clientSpeechAttempt(text: string) {
   if (!text || text.length>160 || withdrawnRequest(text)) return false
   const words = text.normalize('NFKC').replace(/\s+/gu,'')
-  if (discussion.test(words) || unsafe.test(words) || content.test(words.replace(/空白/g,'')) ||
+  if (discussion.test(words) || unsafe.test(words) ||
       /要不|先等|同事|大家|等我|算了|会议上|开会|[“”「」"《》]|[a-z]{7,}/iu.test(words)) return false
+  // A homophone of 会话 following a browsing verb can be reviewed by
+  // Seed. It cannot by itself turn an art request into session search.
+  const lookup = /^(?:请你?|麻烦你?|帮我|替我|给我)(?:翻一?翻|打开)(?:历史)?绘画(?:列表)?[,、]?(?:搜|查找|检索)(?:一下|下)?([^,。；;、]+)[。!]?$/u.exec(words)
+  if (lookup && !content.test(lookup[1]!)) {
+    const plan = clientCommands(words.replace('绘画','会话'),true)
+    if (plan?.length===1 && typeof plan[0]!.target==='object' && plan[0]!.target.kind==='search') return true
+  }
+  if (content.test(words.replace(/空白/g,''))) return false
   const address = /(?:帮我|给我|替我|请你|麻烦你?|劳驾|带我|让我|我要|我想)(?:先|再|把|将|去|用|看|瞧|打开|开|进|回|切|换|起|建|新|到|做|调|收|展|关|转|按|找|拉|藏|点|选|显示|隐藏|跳|弄|来)/u
   if (address.test(words) && /帮我|给我|替我|请你|麻烦|劳驾|带我/.test(words)) return true
   const hasObject = Object.values(actions).some(([,cue])=>cue.test(words)) || /空白|右[侧边]|工作[首主]|最近项目|会话|面板/.test(words)

@@ -7,9 +7,10 @@ const labels = [
   '工作主页','工作首页','主界面','研究看板','演示文稿','电子表格','图像工厂','知识库','资料库',
   '笔记','演示','表格','研究','聊天','浏览器','定时任务','插件','设置','探索','主题壁纸','应用程序',
   '管理用量','管理我的应用','最近项目','文件资料','经验记忆','右侧屏','底部面板','侧边栏','面板',
-  '底下','左边栏','右边栏','左侧栏','右侧栏','底栏','工作区','页签','看板','幻灯片'
+  '底下','左边栏','右边栏','左侧栏','右侧栏','底栏','工作区','页签','看板','幻灯片',
+  '额度','用量','五小时','文件','技能','插件中心','壁纸'
 ]
-const excluded = /[a-z0-9「」“”《》"'？?]|不|别|取消|错了|算了|没|如果|假如|说|让他|是否|怎么|搜索?|查找|名为|叫做?|标题|输入|编辑|填入|复制|粘贴|打字|修改|提交|发送|支付|确认|删除|转账|安装|新建|新开|创建|空白|第|编号|密码|验证码/iu
+const excluded = /[a-z0-9「」“”《》"'？?]|不|别|取消|错了|算了|没|如果|假如|说|让他|是否|怎么|搜索?|查找|名为|叫(?!出)做?|标题|输入|编辑|填入|复制|粘贴|打字|修改|提交|发送|支付|确认|删除|转账|安装|新建|新开|创建|空白|第|编号|密码|验证码/iu
 const syllables = (s:string) => pinyin(s,{toneType:'none',type:'array',nonZh:'consecutive'})
 let vocabulary: Map<string,string[]> | undefined
 
@@ -69,9 +70,16 @@ export function agreeOnNavigation(local: string, cloud: string): string | undefi
     : ['panel','order','explore','tab','knowledge','settings','plugin','recent-projects'].includes(target.kind))) return
   if (first && second && JSON.stringify(first.map(s => s.target)) !== JSON.stringify(second.map(s => s.target))) return
   if (a !== b) {
-    // One spelling difference at most, with exactly equal syllables.
-    // Never use edit distance to infer a missing or contradictory step.
-    if (Array.from(a).filter((ch,i) => ch !== b[i]).length !== 1) return
+    // Two adjacent homophones must be confined to a long, canonical
+    // UI label present in one complete reading. Never fill in a missing
+    // verb or step, or use an approximate phonetic match.
+    const mismatch = Array.from(a).flatMap((ch,i) => ch === b[i] ? [] : [i])
+    if (mismatch.length !== 1) {
+      if (mismatch.length!==2 || mismatch[1]!==mismatch[0]!+1) return
+      const exact = second ? b : a
+      if (!labels.some(label => label.length >= 4 && exact.includes(label) &&
+          exact.indexOf(label) <= mismatch[0]! && exact.indexOf(label)+label.length > mismatch[1]!)) return
+    }
     const left = syllables(a), right = syllables(b)
     if (left.length !== a.length || right.length !== b.length || left.some((p,i) => p !== right[i])) return
   }

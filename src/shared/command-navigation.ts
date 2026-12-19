@@ -210,11 +210,11 @@ export function clientTranscript(text: string, preferClient: boolean) {
     .replace(/^((?:打开|进入|切换到)探索)业(?=的?(?:应用程序|快速开始|主题壁纸|管理用量)[。！!]?$)/u, '$1页')
   if (fixed !== text && clientCommands(fixed,preferClient)) return fixed
   if (preferClient && !/[「“《"]|输入|搜索|查找|标题|名为|编辑|作画|画图/u.test(text)) {
-    const controls = text.replace(/([左右](?:侧|边|手边))蓝(?=收|折|展开|隐藏|打|关|拉|显示)/gu,'$1栏')
+    const controls = text.replace(/([左右](?:侧|边|手边)的?)[蓝拦兰](?=(?:给我?|再|先)?(?:收|折|展开|隐藏|打|关|拉|显示|放回))/gu,'$1栏')
       .replace(/绘画(?=.*按(?:照)?(?:时间|工作区|最近|目录))/u,'会话')
       .replace(/(按(?:照)?(?:时间|工作区|最近|目录).{0,12}(?:左侧|左边)的?)绘画/u,'$1会话')
     if (controls !== text && clientCommands(controls,true)?.every(step=>typeof step.target==='object' &&
-      (step.target.kind==='order' || step.target.kind==='panel'))) return controls
+      (step.target.kind==='order' || step.target.kind==='panel' || step.target.kind==='tab'))) return controls
   }
   if (!/绘画|工作曲|侧蓝/u.test(text) || /[「“《"]|名为|叫做?|标题为|输入|填入|粘贴|这(?:个|份|篇|张)(?:研究看板|看板|笔记|表格|演示)/u.test(text)) return text
   if (clientCommands(text, preferClient)) return text
