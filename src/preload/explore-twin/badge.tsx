@@ -21,7 +21,9 @@ function ribbonPath({ nodes }: Lanyard['front']) {
     length += Math.hypot(b.x - a.x, b.y - a.y)
     if (i > 1) d += ' Q' + a.x + ' ' + a.y + ' ' + (a.x + b.x) / 2 + ' ' + (a.y + b.y) / 2
   }
-  return { d: d + ' L' + end.x + ' ' + end.y, length }
+  const tangent = nodes[1]!
+  const angle = Math.atan2(tangent.y - start.y, tangent.x - start.x) * 180 / Math.PI
+  return { d: d + ' L' + end.x + ' ' + end.y, length, fade: 'translate(' + start.x + ' 0) rotate(' + angle + ')' }
 }
 
 function Strap() {
@@ -34,25 +36,31 @@ function Strap() {
           <path d="M0 0L3 3" stroke="#ffffff18" strokeWidth=".75" />
           <path d="M3 0L0 3" stroke="#0007" strokeWidth=".85" />
         </pattern>
-        <radialGradient id={id + '-fade'} gradientUnits="userSpaceOnUse" cx="0" cy="0" r="33">
-          <stop offset=".19" stopColor="black" />
-          <stop offset="1" stopColor="white" />
-        </radialGradient>
-        <mask id={id + '-anchor'} maskUnits="userSpaceOnUse" x="-100vw" y="-100vh" width="200vw" height="200vh">
-          <rect x="-100vw" y="-100vh" width="200vw" height="200vh" fill={'url(#' + id + '-fade)'} />
-        </mask>
+        {['back', 'front'].map(side => {
+          const key = id + '-' + side
+          return <React.Fragment key={key}>
+            <path id={key} data-band={side} />
+            <linearGradient id={key + '-fade'} data-fade={side} gradientUnits="userSpaceOnUse" x2="9" y2="0">
+              <stop stopColor="black" />
+              <stop offset="1" stopColor="white" />
+            </linearGradient>
+            <mask id={key + '-anchor'} maskUnits="userSpaceOnUse" x="-100vw" y="-100vh" width="200vw" height="200vh">
+              <rect x="-100vw" y="-100vh" width="200vw" height="200vh" fill={'url(#' + key + '-fade)'} />
+            </mask>
+          </React.Fragment>
+        })}
         <linearGradient id={id + '-light'} x2="65%" y2="85%">
           <stop stopOpacity=".25" />
           <stop offset=".34" stopColor="white" stopOpacity=".07" />
           <stop offset=".75" stopOpacity=".18" />
           <stop offset="1" stopColor="white" stopOpacity=".04" />
         </linearGradient>
-        <path id={id + '-front'} data-band="front" />
-        <path id={id + '-back'} data-band="back" />
       </defs>
-      <g mask={'url(#' + id + '-anchor)'}>
+      <g mask={'url(#' + id + '-back-anchor)'}>
         <use href={'#' + id + '-back'} stroke="#0e0e0f" />
         <use href={'#' + id + '-back'} stroke={'url(#' + id + '-weave)'} strokeOpacity=".48" className="twin-weave" />
+      </g>
+      <g mask={'url(#' + id + '-front-anchor)'}>
         <use href={'#' + id + '-front'} stroke="#101012" />
         <use href={'#' + id + '-front'} stroke="#49494b" className="twin-seam" />
         <use href={'#' + id + '-front'} stroke={'url(#' + id + '-weave)'} className="twin-weave" />
@@ -69,8 +77,18 @@ function Strap() {
 
 function attachLanyard(stage: HTMLElement, button: HTMLButtonElement, flip: () => void) {
   const win = stage.ownerDocument.defaultView!
-  const front = stage.querySelector<SVGPathElement>('[data-band=front]')!
-  const back = stage.querySelector<SVGPathElement>('[data-band=back]')!
+  const bindRibbon = (side: 'front' | 'back') => {
+    const path = stage.querySelector<SVGPathElement>('[data-band=' + side + ']')!
+    const gradient = stage.querySelector<SVGLinearGradientElement>('[data-fade=' + side + ']')!
+    return (ribbon: Lanyard['front']) => {
+      const curve = ribbonPath(ribbon)
+      path.setAttribute('d', curve.d)
+      gradient.setAttribute('gradientTransform', curve.fade)
+      return curve
+    }
+  }
+  const drawFront = bindRibbon('front')
+  const drawBack = bindRibbon('back')
   const print = stage.querySelector<HTMLElement>('.odyssey-twin-strap > span')!
   const clasp = stage.querySelector<HTMLElement>('.odyssey-twin-clip')!
   const reduced = win.matchMedia('(prefers-reduced-motion: reduce)')
@@ -88,9 +106,8 @@ function attachLanyard(stage: HTMLElement, button: HTMLButtonElement, flip: () =
     button.style.transform = offset + ' rotateZ(' + band.rotation + 'rad) perspective(1300px) rotateY(' + tilt + 'deg) rotateX(' + lift * 6 + 'deg)'
     button.style.setProperty('--twin-light', (45 - tilt * 3) + '%')
     clasp.style.transform = offset + ' rotate(' + swivel + 'rad)'
-    const { d, length } = ribbonPath(band.front)
-    front.setAttribute('d', d)
-    back.setAttribute('d', ribbonPath(band.back).d)
+    drawBack(band.back)
+    const { d, length } = drawFront(band.front)
     print.style.setProperty('--twin-print-path', 'path("' + d + '")')
     print.style.setProperty('--twin-repeat', String(clamp(length / Math.max(1, card) - 2.9, 0, .78)))
     print.style.setProperty('--twin-print', clamp(length - .103 * card, 0, .27 * card) + 'px')
