@@ -70,7 +70,7 @@ export function knowledgeSummary(profile: AthenaProfile, folders: KnowledgeFolde
 export function skillSummary(profile: AthenaProfile, skills: AssistantSkill[] | null | undefined, en: boolean) {
   const selected = profile.skillIds ?? []
   const published = new Map(profile.instructionSkills?.map(skill => [skill.id, skill.name]))
-  if (!selected.length && !published.size) return en ? 'Choose the skills you use most.' : '还可以为分身添加常用技能。'
+  if (!selected.length && !published.size) return en ? 'Can draft documents and open apps. Add your go-to skills.' : '可新建文档、打开应用，还可以添加常用技能。'
   if (selected.length && skills === undefined) return en ? 'Reading skills…' : '正在读取技能…'
   if (selected.length && skills === null) return en ? 'Couldn’t check local skills.' : '暂时无法读取本机技能。'
   const local = new Map(skills?.filter(skill => skill.enabled).map(skill => [skill.id, skill.name]))

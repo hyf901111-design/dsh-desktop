@@ -60,6 +60,7 @@ function Twin({ doc, source, accountId, en, dark }: {
   }, [accountId, request, revision, editor, sync?.revision, current?.assistant?.name, current?.assistant?.character])
 
   function dismiss() {
+    if (editor === 'memory') setMemory(undefined)
     setEditor(undefined)
     doc.defaultView!.requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }))
   }

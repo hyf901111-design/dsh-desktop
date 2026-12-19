@@ -58,7 +58,7 @@ function setup(
   root: string,
   identity: ReturnType<typeof account>,
   fetch: MessagingTransport,
-  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'readKnowledgeAttachment' | 'saveFile' | 'openFile' | 'revealFile' | 'capture' | 'received' | 'foreground' | 'unreadChanged' | 'athena' | 'assistantMemories'>> = {}
+  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'readKnowledgeAttachment' | 'saveFile' | 'openFile' | 'revealFile' | 'capture' | 'received' | 'foreground' | 'unreadChanged' | 'athena' | 'assistantMemories' | 'interpretBrief'>> = {}
 ) {
   const service = new MessagingService({
     root,
@@ -677,6 +677,52 @@ describe('desktop messaging', () => {
     await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(3))
     expect(run.mock.calls[2]![0].sessionId).not.toBe(old.sessionId)
     expect(personalTurn(run.mock.calls[2]![0]).searchHistory('合成测试')).toEqual([])
+  })
+
+  it('plans without writing, keeps catalogs and memories out of the prompt and revalidates before saving', async () => {
+    const root = makeRoot(), identity = account(), accountId = identity.accountId
+    const folder = { id: 'a'.repeat(32), name: '本机资料甲' }
+    const skill = { id: 'notes', name: '会议纪要', description: '本地技能内容', enabled: true }
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test',
+      skills: () => [skill], knowledgeFolders: async () => [folder],
+      retrieve: async () => ({}), navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false,
+      workspace: async () => ({}), insertImage: async () => ({}) })
+    const interpretBrief = vi.fn(async (_prompt: string, _signal: AbortSignal) => JSON.stringify({
+      skills: ['会议纪要'], knowledge: ['本机资料甲'], name: '不要覆盖原名'
+    }))
+    const read = vi.fn(async () => ({ content: '不可发送的私人偏好', enabled: true, rows: [{}] }))
+    const assistantMemories = { request: read, clear: async () => {} } as unknown as
+      NonNullable<ConstructorParameters<typeof MessagingService>[0]['assistantMemories']>
+    const service = setup(root, identity, async () => Response.json(directory(accountId)), { athena, interpretBrief, assistantMemories })
+    const draft = { name: 'Athena', character: 'athena' }
+    const brief = { role: '项目助理', capabilities: '整理例会要点，不要记住信息' }
+    const command = { action: 'plan-assistant', accountId, assistantId: MESSAGING_ATHENA, brief, draft }
+    await expect(service.request({ ...command, accountId: 'other' })).rejects.toThrow('切换')
+    await expect(service.request({ ...command, assistantId: 'athena:' + randomUUID() })).rejects.toThrow('找不到')
+    expect(interpretBrief).not.toHaveBeenCalled()
+    const plan = await service.request(command) as import('../src/shared/assistant-plan').AssistantPlan
+    expect(plan.settings).toMatchObject({ ...draft, skillIds: ['notes'], knowledgeFolderId: folder.id })
+    expect(plan.memory).toEqual({ enabled: true, count: 1, change: false })
+    expect(read).toHaveBeenCalledWith(accountId, MESSAGING_ATHENA, expect.any(Function), { type: 'document-read' })
+    const prompt = interpretBrief.mock.calls[0]![0]
+    expect(prompt).toContain(brief.capabilities)
+    expect(prompt).not.toMatch(/本机资料甲|不可发送的私人偏好|本地技能内容|Athena/u)
+    expect(JSON.stringify(plan)).not.toContain('不可发送的私人偏好')
+    await expect(service.request({ action: 'athena-profile', accountId })).resolves.toEqual({ ...draft, persona: '' })
+    const save = { action: 'save-athena-profile', accountId, profile: plan.settings }
+    skill.enabled = false
+    await expect(service.request(save)).rejects.toThrow('停用')
+    skill.enabled = true
+    await expect(service.request(save)).resolves.toEqual(plan.settings)
+    const child = await service.request({ action: 'create-assistant', accountId, profile: { ...draft, persona: '', name: '项目小助理' } }) as MessagingConversation
+    await service.request({ ...command, assistantId: child.id, draft: { ...draft, name: '项目小助理' } })
+    expect(read).toHaveBeenLastCalledWith(accountId, child.id, expect.any(Function), { type: 'document-read' })
+    interpretBrief.mockImplementationOnce(async (_prompt, signal) => {
+      identity.switchTo('another')
+      signal.throwIfAborted()
+      return '{}'
+    })
+    await expect(service.request(command)).rejects.toThrow()
   })
 
   it('keeps skill choices scoped to each local assistant and validates newly selected skills', async () => {

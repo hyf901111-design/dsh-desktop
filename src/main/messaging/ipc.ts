@@ -62,6 +62,10 @@ export function registerMessaging(options: {
     account,
     athena: options.athena,
     assistantMemories: options.assistantMemories,
+    interpretBrief: async (prompt, signal) => {
+      const model = await account.factoryAiModel(signal)
+      return (await account.completeFactoryAi(prompt, model, signal)).text
+    },
     received: options.received,
     readKnowledgeAttachment: options.readKnowledgeAttachment,
     cloud: new MessagingCloud((route, init, signal) => account.messagingRequest(route, init, signal)),

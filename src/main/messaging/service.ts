@@ -25,6 +25,8 @@ import { asksGroupCapabilities, fallbackGroupSummary, groupContextMode, groupEvi
 import { readGroupTaskFiles } from './group-task-files'
 import { syncMessagingHistory } from './history-sync'
 import { syncAccountAssistants } from './assistant-sync'
+import { interpretAssistantBrief, proposeAssistant, type InterpretBrief } from './assistant-plan'
+import { assistantPersona, assistantPlanDraft } from '../../shared/assistant-plan'
 import type { MessagingCapabilityScope } from './capabilities'
 
 type PrivateWork = { id: string; revision?: AssistantWorkRevision; finalizing?: true }
@@ -83,6 +85,7 @@ type Options = {
   }
   athena?: import('./athena').AthenaService
   assistantMemories?: import('../memory/assistant-memories').AssistantMemories
+  interpretBrief?: InterpretBrief
   cloud: MessagingCloud
   changed(): void
   unreadChanged?(count: number): void
@@ -2084,6 +2087,34 @@ export class MessagingService {
         const bytes = await this.options.cloud.avatar(session.abort.signal, personId, revision)
         this.current(session)
         return bytes && visible() ? { image: 'data:image/png;base64,' + bytes.toString('base64') } : {}
+      }
+      case 'plan-assistant': {
+        if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新打开助手设置。')
+        const { assistantId, brief, draft } = request
+        const creating = assistantId === undefined
+        const existing = !creating && isMessagingAssistant(assistantId) ? store.athenaProfile(assistantId) : undefined
+        if (!creating && !existing) throw Error('找不到该智能体。')
+        const athena = this.options.athena
+        if (!athena) throw Error('个人助手当前不可用。')
+        normalizeAthenaProfile({ ...assistantPlanDraft(draft), persona: assistantPersona(brief) })
+        const signal = AbortSignal.any([session.abort.signal, AbortSignal.timeout(15_000)])
+        const [intent, folders, memory] = await Promise.all([
+          interpretAssistantBrief(brief, this.options.interpretBrief, signal),
+          athena.knowledgeFolders(session.accountId, signal).catch(() => undefined),
+          creating ? { enabled: true, count: 0 } : this.options.assistantMemories?.request(session.accountId, assistantId,
+            () => this.assistantMemoryAvailable(session, assistantId), { type: 'document-read' })
+            .then(value => value.error ? undefined : { enabled: value.enabled, count: value.rows.length }).catch(() => undefined)
+        ])
+        this.current(session)
+        if (!creating && !isDeepStrictEqual(existing, store.athenaProfile(assistantId)))
+          throw Error('智能体设置已变更，请重新打开设置。')
+        let skills
+        try { skills = athena.skills(session.accountId) } catch { /* preserve the selection if the local catalog is offline */ }
+        return proposeAssistant(brief, draft, {
+          creating, primary: assistantId === MESSAGING_ATHENA, folders, skills, memory,
+          cloudAvailable: !!store.directory()?.cloudKnowledge,
+          published: existing?.instructionSkills?.map(({ id, name }) => ({ id, name })) ?? []
+        }, intent)
       }
       case 'athena-memory': {
         if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新打开助手设置。')
