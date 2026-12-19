@@ -988,3 +988,37 @@ it('keeps the right face per script on new and rewritten E Fund text without cha
   expect(f.after().slides[2]!.elements.find(e=>e.id==='title')!.content).toMatch(/font-family:Arial[^>]*>2028</)
   expect(f.after().slides[2]!.elements.find(e=>e.id==='west')).toEqual(left)
 })
+
+it('uses both document readings to constrain properties, exact page nouns, and appending rather than overwriting notes',async()=>{
+  const f=existingTemplate()
+  const deck=f.after()
+  const target=deck.slides[2]!.elements.find(s=>s.id==='title')!
+  target.content=target.content!.replace('30.67px','24px').replace('#FFFFFF','#990011').replace('bold','normal')
+  deck.slides[2]!.remark='<p><strong>先检查扩音器。</strong></p>'
+  f.presentation.save(key,2,deck,true)
+  const say=(text:string,local=text)=>f.runner.run({text,local,binding:f.runner.current()},f.abort.signal,vi.fn())
+  const info=await say('你查一下第三页的大标题是不是符合模板字号？')
+  expect(info).toContain('18 磅')
+  expect(info).toContain('23 磅')
+  const page=f.after().slides[2]
+  await say('把第三页标题的字号恢复到模板标准，别改文字。')
+  const field=()=>f.view(2).find(e=>e.role==='title')
+  expect(field()).toMatchObject({text:'先看风向',style:{pt:23,color:'#990011',bold:false}})
+  await say('把第三页标题颜色还原到模板标准，别改内容。')
+  expect(field()!.style).toMatchObject({pt:23,color:'#FFFFFF',bold:false})
+  await say('请给最后一页写一句讲者备注，提醒我试音的时候打开备用话筒。').catch(()=>{})
+  expect(f.after().slides[2]!.remark).toBe(page!.remark)
+  await say('请在。最后一页加一条讲者备注，提醒我试音的时候别忘了走到最后一排。','请在最后一页加一条奖者备注提醒我试音的时候别忘了走到最后一排')
+  expect(f.after().slides[2]!.remark).toContain('<strong>先检查扩音器。</strong>')
+  expect(f.presentation.inspect(key,page!.id).currentSlide!.notes).toBe('先检查扩音器。\n提醒我试音的时候别忘了走到最后一排。')
+  await say('封面副标题麻烦写成2028年春季版。','丰棉赋标题麻烦写成 2028年春季版。')
+  expect(f.view(1).find(e=>e.role==='subtitle')?.text).toBe('2028年春季版')
+  const revision=f.presentation.read(key).revision
+  for(const [spoken,local] of [
+    ['请把第三页的标题字重改回模板标准，别改内容','请把第三页的标题字号改回模板标准，别改内容'],
+    ['请把第三页标题字号恢复到模板标准，算了','请把第三页标题字号恢复到模板标准'],
+    ['封面副标题麻烦写成秋天','封底副标题麻烦写成秋天'],
+    ['请给第三页加个备注，提醒我值班的时候调试两台机器','请给第三页加个备注，提醒我值班的时候调试三台机器']
+  ])await expect(say(spoken!,local!)).rejects.toThrow()
+  expect(f.presentation.read(key).revision).toBe(revision)
+})

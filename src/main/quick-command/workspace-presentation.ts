@@ -1,3 +1,4 @@
+import { styleProperties } from './workspace-speech'
 import { fieldEdits, fieldPair, fieldTarget, names, pairedRoles, readingRoles, requestedRoles } from './workspace-fields'
 import { pinyin } from 'pinyin-pro'
 import { matchesPresentationTextRange } from '../../shared/presentation-element-text'
@@ -374,6 +375,12 @@ function literalBatch(doc:WorkDocument,text:string){
 // that plan locally after the scope check. Leave transformations and
 // compound requests to the planner, without silently dropping a clause.
 export async function singleFieldPlan(doc:WorkDocument,scope:WorkScope,text:string,ask:(prompt:string)=>Promise<string>){
+  if(scope.editorNote){
+    if(doc.pages.size!==1||scope.selected||scope.actions.join()!=='notes')throw Error('请指定一张幻灯片')
+    const [slideId,page]=[...doc.pages][0]!
+    const prior=page.notes??''
+    return {operations:[{op:'notes',slideId,text:prior+(prior?'\n':'')+scope.editorNote}]}
+  }
   if(scope.intent!=='edit'||scope.actions.length!==1||scope.actions[0]!=='text'||doc.pages.size!==1||
      filename.test(text)||additional.test(text))return
   if(!scope.selected){
@@ -499,7 +506,7 @@ export function bindPresentationFields(doc:WorkDocument,scope:WorkScope,instruct
           }
           if(element.selectedText)Object.assign(op,element.selectedText)
           else op.data={field:{role:element.role,...element.section?{section:element.section}:{}},
-            ...restoreOnly(instruction)?{restore:true}:{}}
+            ...restoreOnly(instruction)?{restore:true,properties:styleProperties(instruction)}:{}}
           fields.set(op,element)
         }
       }

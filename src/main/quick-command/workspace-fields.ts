@@ -111,7 +111,7 @@ export function fieldEdits(raw:string):FieldEdit[]|undefined{
     const [target,payload,...more]=part.split(assignment)
     if(!target||!payload||more.length)return
     const areaName=column.exec(target)?.[1]
-    const targetWords=target.replace(column,'').replace(/^(?:页内|页|大|主)(?=标题)/u,'')
+    const targetWords=target.replace(column,'').replace(/(?:麻烦你?|请你?|帮我|替我|给我)$/u,'').replace(/^(?:页内|页|大|主)(?=标题)/u,'')
     const [label,from,...surplus]=targetWords.split(/(?:里面?|当中|中)的?/u)
     const role=roles.find(([,r])=>label?.match(r)?.[0]===label)?.[0]
     if(!role||surplus.length||from!==undefined&&(!from.trim()||from.length>35))return
@@ -123,6 +123,22 @@ export function fieldEdits(raw:string):FieldEdit[]|undefined{
     result.push({role,area:areaName==='左'?'left':areaName==='右'?'right':undefined,from,to})
   }
   return result
+}
+
+// When the verb and the dictated text agree exactly, compare a closed
+// vocabulary of bound page/field nouns by sound. Never repair a number,
+// a direction, arbitrary prose, or a disagreement between actual fields.
+export function alignSpokenTarget(cloud:string,local:string){
+  if(cloud===local||cloud.length>180||!assignment.test(cloud)||!fieldEdits(cloud))return local
+  const compact=(s:string)=>s.replace(/\s+/gu,'').replace(/[。.]$/u,'')
+  const a=compact(cloud),b=compact(local)
+  const loc=/^(?:请你?|麻烦你?|帮我|给我|替我|把|将)*((?:封面|封底|首页)的?(?:主标题|大标题|副标题|标题|日期|署名))(?=(?:麻烦你?|请你?|帮我|给我|替我)?(?:写成|换成|改为|改成|替换为|修改为))/u.exec(a)
+  if(!loc||a.length!==b.length)return local
+  const start=a.indexOf(loc[1]!),end=start+loc[1]!.length
+  if(a.slice(0,start)!==b.slice(0,start)||a.slice(end)!==b.slice(end))return local
+  const word=b.slice(start,end)
+  if(!/^\p{Script=Han}+$/u.test(word)||pinyin(word,{toneType:'none'})!==pinyin(loc[1]!,{toneType:'none'}))return local
+  return b.slice(0,start)+loc[1]+b.slice(end)
 }
 
 // Both readings must retain the literal values. Only editor position nouns

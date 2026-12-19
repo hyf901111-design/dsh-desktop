@@ -113,13 +113,40 @@ export function inspectPageFields(deck:Deck,page:Page,design:ReturnType<typeof p
 function declarations(s:TextStyle,width:number) {
   return 'font-family:'+s.font+';font-size:'+(s.pt!*width/720).toFixed(2)+'px;color:'+s.color+';font-weight:'+(s.bold?'bold':'normal')
 }
-export function restoreFieldStyle(html:string,field:SlideField,style:TextStyle,width:number){
+export function restoreFieldStyle(html:string,field:SlideField,style:TextStyle,width:number,properties:string[]=[]){
   if(!comparable(style))throw Error('该字体或字号无法安全复用')
   const $=load(html,null,false)
   const paragraphs=$('p').slice(field.section?.from??0,field.section?.to)
   if(!paragraphs.length)throw Error('无法定位要恢复样式的段落')
   paragraphs.each((_,node)=>{
     const p=$(node)
+    if(properties.length){
+      // A request for a single property must not reset local emphasis,
+      // links, or spacing. Do not reconstruct the paragraph from text.
+      const settings:Record<string,[string,string]>={
+        size:['font-size',(style.pt!*width/720).toFixed(2)+'px'],
+        weight:['font-weight',style.bold?'bold':'normal'],
+        color:['color',style.color!],align:['text-align',style.align],font:['font-family',style.font!]
+      }
+      if(properties.some(k=>!Object.hasOwn(settings,k)))throw Error('未识别要修改的样式')
+      const keys=properties.map(k=>settings[k]![0])
+      const patch=(el:typeof p,paragraph:boolean)=>{
+        const old=(el.attr('style')??'').split(';').filter(t=>t.trim()&&!keys.includes(t.split(':')[0]!.trim().toLowerCase()))
+        for(const prop of properties){
+          if((prop==='align')!==paragraph)continue
+          old.push(settings[prop]!.join(':'))
+        }
+        if(old.length)el.attr('style',old.join(';'))
+        else el.removeAttr('style')
+      }
+      patch(p,true)
+      if(properties.some(k=>k!=='align')){
+        if(!p.find('span').length)p.wrapInner('<span></span>')
+        p.find('span,b,strong,em,i,a').each((_,run)=>{patch($(run),false)})
+        if(properties.includes('font')&&style.font===chineseFace)applyBrandFonts($,p)
+      }
+      return
+    }
     const retain=(s:string)=>s.split(';').filter(v=>v.trim()&&!/^\s*(?:font(?:-family|-weight|-size)?|color|text-align)\s*:/i.test(v)).join(';')
     p.attr('style',retain(p.attr('style')??'')+';text-align:'+style.align)
     p.find('span,b,strong').each((_,run)=>{

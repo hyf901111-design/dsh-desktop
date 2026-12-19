@@ -57,14 +57,22 @@ static bool CommandCaution(NSString *words) {
       componentsJoinedByString:@""];
   // “帮我检查这页是不是…” asks for a document inspection. Keep all the
   // other vetoes; in particular an embedded cancellation still wins.
-  if ([words rangeOfString:@"^(?:先|再|在|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我)+(?:看|查|核对|检查|读).{0,32}(?:页|幻灯片|表格|行|列|单元格|正文|标题|图表|图注|栏)"
+  if ([words rangeOfString:@"^(?:先|再|在|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我|你(?=看一下|看下|看看|查一下|查查|核对|检查))+(?:看|查|核对|检查|读).{0,32}(?:页|幻灯片|表格|行|列|单元格|正文|标题|图表|图注|栏)"
                   options:NSRegularExpressionSearch].location != NSNotFound &&
       [words rangeOfString:@"(?:修改|改成|替换|换成|填入|打开|关闭|挪到|移到|点击|生成|添加|写入|发送|提交|转发|删除|清空|付款|支付|购买|安装|授权|密码|验证码)"
                   options:NSRegularExpressionSearch].location == NSNotFound) {
     if ([words hasPrefix:@"在帮我"]) words = [words substringFromIndex:1];
+    if ([words hasPrefix:@"你看"] || [words hasPrefix:@"你查"] ||
+        [words hasPrefix:@"你核对"] || [words hasPrefix:@"你检查"])
+      words = [@"请" stringByAppendingString:words];
     words = [[words stringByReplacingOccurrencesOfString:@"是不是" withString:@"是"]
         stringByReplacingOccurrencesOfString:@"是否" withString:@"是"];
   }
+  // A temporal expression can be the literal content of a speaker note.
+  // Only remove this one narration cue. All withdrawals still win.
+  if ([words rangeOfString:@"^(?:请你?|麻烦你?|替我|帮我|给我|先|再|接着)*(?:为|往|在|给)?(?:最后一页|末页|这一?页|当前页|本页|第[一二三四五六七八九十两0-9]+页|封面|封底).{0,6}(?:添|补|加|写).{0,8}备注[，,：:]*(?:提醒|记得|别忘|注意|务必)"
+                  options:NSRegularExpressionSearch].location != NSNotFound)
+    words = [words stringByReplacingOccurrencesOfString:@"的时候" withString:@"时"];
   if ([words rangeOfString:@"不要|不许|禁止|别点|别开|别展开|别收起|别切换|别新建|不需要|先别|没让|他说|她说|你说|我说|说过|是不是|要不要|会不会|如果|假如|的时候|算了|不对|等等|等一等|稍等|打住|改主意|撤回|别动|停在这|先停"
                   options:NSRegularExpressionSearch].location != NSNotFound) return true;
   // Questions can be the content of an authored page, note or cell. Keep

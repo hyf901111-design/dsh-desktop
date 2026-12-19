@@ -1,4 +1,5 @@
-import { agreedFieldText, pairedRoles, preservesOtherFields, readingRoles } from './workspace-fields'
+import { controlWords, directedNote, styleInstruction, styleProperties } from './workspace-speech'
+import { agreedFieldText, alignSpokenTarget, pairedRoles, preservesOtherFields, readingRoles } from './workspace-fields'
 import { explicitMove, layoutQuestion } from './workspace-layout'
 import { calculationQuestion } from './workspace-questions'
 import { confirmsSeries, headerSpan, newSeries } from './workspace-metrics'
@@ -34,6 +35,7 @@ export type WorkScope = {
   editorLookup?:boolean
   editorMove?:boolean
   editorText?:string
+  editorNote?:string
   append?:'行'|'列'
   appendLocal?:string
 }
@@ -137,8 +139,26 @@ export class WorkspaceRunner {
     }
     // Resolve only matching editor requests locally. A move still needs an
     // unambiguous pair of objects and a safe destination in the live deck.
-    if(mode==='presentation'&&request.local&&presentationAgreement(request.text,request.local)){
-      const {text,local}=request
+    if(mode==='presentation'&&request.local){
+      const text=request.text,local=alignSpokenTarget(text,request.local)
+      if(!presentationAgreement(text,local))return
+      if(local!==request.local)request={...request,local}
+      const note=directedNote(text),otherNote=directedNote(local)
+      if(note||otherNote){
+        const compact=(s:string)=>s.replace(/[，,。.!！\s]/gu,'')
+        if(!note||!otherNote||compact(note.text)!==compact(otherNote.text)||inquiryOnly(request))return
+        const result=parseScope('{"intent":"edit","actions":["notes"]}',request)
+        if(result&&!result.selected&&result.pages.length<=1)return {...result,editorNote:note.text}
+        return
+      }
+      const restore=styleInstruction(text),otherStyle=styleInstruction(local)
+      if(restore&&otherStyle&&!inquiryOnly(request)){
+        if(styleProperties(restore).join()!==styleProperties(otherStyle).join()||
+           readingRoles(restore).size!==1||[...readingRoles(restore)].join()!==[...readingRoles(otherStyle)].join())return
+        const result=parseScope('{"intent":"edit","actions":["text"]}',request)
+        if(result)return {...result,editorText:restore}
+      }
+      if(controlWords(text)||controlWords(local))return
       const exchange=pairedRoles(text)
       const editorText=!inquiryOnly(request)&&(exchange&&exchange===pairedRoles(local)?text:agreedFieldText(text,local))
       if(!editorText&&(preservesOtherFields(text)||preservesOtherFields(local)))return

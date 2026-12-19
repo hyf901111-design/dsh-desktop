@@ -1180,3 +1180,33 @@ it('allows content questions in an active workbook and stops late results after 
   expect(f.draw.mock.calls.some(([s])=>s.message.includes('不应显示'))).toBe(false)
   expect(f.run).not.toHaveBeenCalled()
 })
+
+it('holds an unfinished preservation clause locally and never resumes a real withdrawal',async()=>{
+  const binding={mode:'presentation',sessionId:'deck',ownerAccountId:'qa',generation:'live'}
+  const stem='请把第二页标题的字号改回模板标准'
+  for(const tail of ['别改文字','别改了','别改文字，等一下，算了']){
+    const run=vi.fn(async()=> 'done')
+    const f=commandCapture({workspace:{current:()=>binding,run}})
+    startPhrase(f,stem)
+    const first=f.turns[0]!
+    await vi.waitFor(()=>expect(first.frames).toHaveLength(1))
+    f.emit({type:'partial',text:stem+'，别改'})
+    f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
+    expect(first.frames).toHaveLength(1)
+    expect(first.signal.aborted).toBe(false)
+    const text=stem+'，'+tail
+    f.emit({type:'partial',text})
+    pause(f,text)
+    if(tail==='别改文字'){
+      await vi.waitFor(()=>expect(first.finished).toBe(true))
+      expect(run).not.toHaveBeenCalled()
+      first.receive({type:'final',text})
+      await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+    }else{
+      await vi.waitFor(()=>expect(first.signal.aborted).toBe(true))
+      expect(run).not.toHaveBeenCalled()
+    }
+    expect(f.run).not.toHaveBeenCalled()
+    f.panel.dispose()
+  }
+})

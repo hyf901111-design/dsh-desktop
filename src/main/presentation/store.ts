@@ -415,6 +415,11 @@ export class PresentationStore {
           if (selected.length && partial && (before || after) && preservesContext)
             throw Error('text 已包含选区外上下文。如提交完整备注，请省略 quote 和 start；局部替换只填写选区内的新文字。')
           slide.remark = paragraphs(partial ? before + text + after : text)
+        } else if(style==='siren'&&original&&text.startsWith(original+'\n')){
+          // An append keeps the source HTML (including emphasis and links).
+          // Only the new plain-text tail is converted into paragraphs.
+          slide.remark=(slide.remark??'')+paragraphs(text.slice(original.length+1))
+          if(visibleText(slide.remark)!==text)throw Error('无法在保留原备注的情况下追加文字')
         } else slide.remark = paragraphs(text)
         continue
       }
@@ -442,8 +447,11 @@ export class PresentationStore {
           if (op.data.restore === true) {
             const spec = design.template ? templateStyle(role, design.kind, slide.odysseyLayoutId, field.style?.pt, field) : field.reference?.style
             if (!spec || field.text !== content) throw Error('无法确认该字段应使用的模板样式')
-            checkFieldFit({ ...field, style: spec, text: '' }, content, deck.viewportSize, true)
-            target.content = restoreFieldStyle(target.content ?? '', field, spec, deck.viewportSize)
+            const properties=op.data.properties??[]
+            if(!Array.isArray(properties))throw Error('无效的格式范围')
+            if(!properties.length||properties.includes('size'))
+              checkFieldFit({ ...field, style: spec, text: '' }, content, deck.viewportSize, true)
+            target.content = restoreFieldStyle(target.content ?? '', field, spec, deck.viewportSize, properties)
             continue
           }
           checkFieldFit(field, content, deck.viewportSize, !!design.template)

@@ -5,6 +5,7 @@ import { clientCommands, spokenOrdinal } from '../../shared/command-navigation'
 import { calculationQuestion } from './workspace-questions'
 import { confirmsSeries, newSeries } from './workspace-metrics'
 import { fieldTarget, hasPresentationField } from './workspace-fields'
+import { controlWords } from './workspace-speech'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 
 export const workModes = ['presentation', 'spreadsheet', 'notes'] as const
@@ -61,12 +62,13 @@ const blocked = /密码|口令|私钥|密钥|令牌|验证码|身份证|银行�
 
 // An explicit inspection can contain “是不是”. It still has read-only
 // authority, and neither transcript may carry a second, mutating clause.
-const inspection=/^(?:先|再|在(?=帮我)|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我)+(?:看|查|核对|检查|读).{0,32}(?:页|幻灯片|表格|行|列|单元格|正文|标题|图表|图注|栏)/u
+const inspection=/^(?:先|再|在(?=帮我)|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我|你(?=看一下|看下|看看|查一下|查查|核对|检查))+(?:看|查|核对|检查|读).{0,32}(?:页|幻灯片|表格|行|列|单元格|正文|标题|图表|图注|栏)/u
 export function deniedWork(text:string) {
   if(!text||text.length>1500||withdrawnRequest(text)||blocked.test(text))return true
   const words=text.replace(/\s+/gu,'')
   if(calculationQuestion(words))return incidental.test(words.replace('不许','').replace('不要','').replace('不能',''))
-  return incidental.test(inspection.test(words)&&!change.test(words)?words.replaceAll('是不是','是否'):words)
+  const action=controlWords(words)??words
+  return incidental.test(inspection.test(action)&&!change.test(action)?action.replaceAll('是不是','是否'):action)
 }
 
 export function workCandidate(raw:string, mode?:string) {
@@ -74,7 +76,7 @@ export function workCandidate(raw:string, mode?:string) {
   if (!words || words.length>1500) return false
   // An explicit analytical question in the open editor can name the data
   // itself. Its nouns need not occur in a dictionary of UI controls.
-  const analysis=workMode(mode)&&directive.test(words)&&inquiryOnly({text:words})
+  const analysis=workMode(mode)&&(directive.test(words)||inspection.test(words))&&inquiryOnly({text:words})
   if (!analysis&&!task.test(words)&&!(directive.test(words)&&(target.test(words)||namedModes(words).length))) return false
   if (clientCommands(words,true,{list:'projects'})) return false
   // Never reinterpret field dictation, a URL, an app switch or a pointer
@@ -101,7 +103,7 @@ export function inquiryOnly(request:WorkRequest) {
   if(calculationQuestion(request.text)||request.local&&calculationQuestion(request.local))return true
   const append=request.local?confirmsSeries(request.text,request.local):newSeries(request.text)
   return [request.text,request.local??request.text].some(text=>{
-    const words=text.replace(/\s+/gu,'')
+    const words=(controlWords(text)??text).replace(/\s+/gu,'')
     if(/只读|只查|只看|只要(?:结果|答案)|不要修改|^(?:请问|告诉我|我想知道|帮我看看)?(?:能不能|如何|怎么样?|为什么|可不可以|可否|是否)|(?:如何|怎么).{0,5}(?:画|做|生成|制作|插入|添加|创建|填入|写入)|(?:图|表|公式)[吗呢][？?。！!]*$/u.test(words))return true
     if(append)return false
     if(inspection.test(words)&&!change.test(words))return true
