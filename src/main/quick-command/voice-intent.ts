@@ -24,8 +24,8 @@ const english = /^(?:open|launch|visit|go to|click|double click|select|type|ente
 // transcription. A late clip must not bypass an earlier privacy check.
 const privateSpeech = /密码(?!管理器)|验证码|助记词|口令|私钥|密钥|银行卡号|身份证号|(?:password|secret|api[ _-]?key)\b/iu
 const addressedToOthers = /^(?:大家好|同事们|你们|同学们|各位|(?:老|小)[\p{Script=Han}]{1,2})[，,、]?(?:请你?|麻烦你?|帮我|给我)/u
-const reported = /(?:有人|别人|同事|[他她])(?:刚刚?|曾经)?(?:说|问|让|叫|请|要求|建议)|(?:说|问|要求|建议|叫)(?:我|你|他|她|大家)(?:能|可|要|帮|给|把|去|先|再|打开|关闭)|(?:我听|听见|听到|转述|你觉得|他说|她说|我说|你说|说过|说了|的时候)/u
-const retract = /(?:^|[，,。；;、]|然后|接着)(?:先|暂时)?(?:别(?!太)|不要|不对|不必|不是|不想|不许|取消刚才|等一下|算了)|(?:先别|别动|改口|说错了|口误)/u
+const reported = /(?:有人|别人|同事|[他她])(?:刚刚?|曾经)?(?:说|问|让|叫|请|要求|建议)|(?:说|问|要求|建议|叫)(?:我|你|他|她|大家)(?:能|可|要|帮|给|把|去|先|再|打开|关闭)|(?:(?<![念读]给)我听|听见|听到|转述|你觉得|他说|她说|我说|你说|说过|说了|的时候)/u
+const retract = /(?:^|[，,。；;、]|然后|接着)(?:先|暂时)?(?:别(?!太|的(?:都)?(?:照旧|保持原样|不变|原封不动))|不要|不对|不必|不是|不想|不许|取消刚才|等一下|算了)|(?:先别|别动|改口|说错了|口误)/u
 function vetoSpeech(body: string) {
   if (privateSpeech.test(body)) return true
   // Words after a field verb are literal dictation, not a retraction.
@@ -204,7 +204,7 @@ export class VoiceIntent {
     const recent = this.last > 0 && Date.now()-this.last < 30_000
     if (this.peaks[0]! < Math.max(.08,recent ? this.reference * .38 : 0)) return false
     if (vetoSpeech(body) || physical.test(body) ||
-        /不要|不用|(?<![分差类级特区识个])别(?!太)|(?<!能)不能|禁止|如果|不许|密码|验证码|支付|删除|发送|授权|转账|提交/u.test(body)) return false
+        /不要|不用|(?<![分差类级特区识个])别(?!太|的(?:都)?(?:照旧|保持原样|不变|原封不动))|(?<!能)不能|禁止|如果|不许|密码|验证码|支付|删除|发送|授权|转账|提交/u.test(body)) return false
     if(preferClient && work?.(request))return true
     // Start sending speech while the named destination is still forming.
     // Do not relax the local veto or accept a partial as an instruction.

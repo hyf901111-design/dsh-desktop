@@ -3,7 +3,7 @@ import { withdrawnRequest } from '../../shared/spoken-navigation'
 
 // All audio stays in the main process until the local prefix and level checks
 // pass. A less certain phrase is held for the normal final intent check.
-const veto = /不|(?<![分差类级特区识个])别(?!太|$)|取消|等等|算了|说|刚才|如何|怎么|假如|如果|禁止|[?？吗呢]|密码|验证码|转账|付款|支付|提交|删除|授权|发送|确认|停止|结束监听/u
+const veto = /不|(?<![分差类级特区识个])别(?!太|$|的(?:都)?(?:照旧|保持原样|不变|原封不动|照?$))|取消|等等|算了|说|刚才|如何|怎么|假如|如果|禁止|[?？吗呢]|密码|验证码|转账|付款|支付|提交|删除|授权|发送|确认|停止|结束监听/u
 
 // Never wait for a future frame. When the prefix check has already held
 // several frames, let the transport re-packetize that backlog into 200 ms

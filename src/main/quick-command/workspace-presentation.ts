@@ -1,4 +1,4 @@
-import { fieldTarget, names, readingRoles, requestedRoles } from './workspace-fields'
+import { fieldEdits, fieldTarget, names, readingRoles, requestedRoles } from './workspace-fields'
 import { pinyin } from 'pinyin-pro'
 import { matchesPresentationTextRange } from '../../shared/presentation-element-text'
 import { spokenOrdinal } from '../../shared/command-navigation'
@@ -207,6 +207,8 @@ export function matchesPresentationUndo(text:string, pages:number[],last:{
 const sides:Record<string,string>={left:'左栏',right:'右栏',center:'中栏',full:'通栏'}
 function fieldChoices(els:Data[],role:string,text:string){
   let choices=els.filter(e=>e.role===role)
+  const edits=fieldEdits(text)?.filter(e=>e.role===role)
+  if(edits?.length)return choices.filter(f=>edits.some(e=>(!e.area||e.area===f.area)&&(!e.from||f.text.includes(e.from))))
   const reference=fieldTarget(text)
   const left=/左(?:侧|面|边|手|栏|列|半)|\bleft\b/iu.test(reference)
   const right=/右(?:侧|面|边|手|栏|列|半)|\bright\b/iu.test(reference)
@@ -256,7 +258,7 @@ const clarify=(role:string,choices:Data[])=>{
 // Use a concrete local read for typography. This also avoids sending a
 // slide's contents to a model just to look up the point size of a title.
 export function directStyleLookup(text:string){
-  return /字号|几号字|字多大|几磅|多少磅|字体|字重|颜色|样式|格式|规范|对齐方式/u.test(text)&&
+  return /(?:模板|母[版板]).{0,8}(?:多大|多粗|多宽)|字号|几号字|字多大|几磅|多少磅|字体|字重|颜色|样式|格式|规范|对齐方式/u.test(text)&&
     /[?？]|查一下|查查|告诉我|核对|检查|几个|几号|多大|多少|什么|几磅|是否符合/u.test(text)&&
     !/改|换|写|做|用.{0,4}模板做|恢复|复原|重置|还原|调[回为整]|加[上粗个一]|新增|插入|怎么|为什么|帮我把|应用到|设成|设为|按.{0,12}排版|能不能|可不可以|提取|输出|生成|比较|对比|建议|分析|翻译|汇总|总结/u.test(text)
 }
@@ -264,7 +266,7 @@ export function directStyleLookup(text:string){
 // Resolve an explicit read-back in the live editor. A request to explain
 // or summarize what the author meant still belongs to the account model.
 export function literalRead(text:string){
-  return /^(?:再|先|接着)?(?:请你?|麻烦你?|帮我|替我|给我|帮忙)*(?:念|读|朗读|复述)/u.test(text.replace(/\s+/gu,''))&&
+  return /^(?:再|先|接着)?(?:请你?|麻烦你?|你?帮我|替我|给我|帮忙)*(?:(?:把|将)[^，。？！]{1,30})?(?:念|读|朗读|复述)/u.test(text.replace(/\s+/gu,''))&&
     !/然后|再把|顺便|改|写|总结|看看|说说|分析|讲讲|翻译|解释|概括|第.{1,3}[行段句字]|前.{1,3}个字|最后.{1,3}个字|每一|所有|几号|什么|多少|谁|哪个|为何|整个|全文/u.test(text)
 }
 export function literalAnswer(doc:WorkDocument,instruction:string){
@@ -275,8 +277,12 @@ export function literalAnswer(doc:WorkDocument,instruction:string){
   const rows=[]
   for(const role of roles){
     const fields=fieldChoices(page.elements,role,instruction)
-    if(fields.length!==1||!fields[0]!.text.trim())return
-    rows.push((roles.size>1?names[role]+'：':'')+fields[0]!.text)
+    if(fields.length===2&&bothColumns(instruction)&&fields.some(e=>e.area==='left')&&fields.some(e=>e.area==='right')){
+      for(const side of ['left','right'])rows.push(sides[side]!+names[role]!+'：'+fields.find(e=>e.area===side)!.text)
+    }else{
+      if(fields.length!==1||!fields[0]!.text.trim())return
+      rows.push((roles.size>1?names[role]+'：':'')+fields[0]!.text)
+    }
   }
   const answer=rows.join('\n')
   if(answer.length<=220)return answer
@@ -306,11 +312,11 @@ export function styleAnswer(doc:WorkDocument,instruction:string){
   if(brand&&/模板|母版|版式/u.test(instruction)&&/规范|标准|分别|应该|默认|用什么|多大|几号|多少磅/u.test(instruction)&&
     !/当前|现在|符合|一致|这页|这.{0,2}页|第.{1,3}页|对不对|原本|偏差|我这|幕上|封面|封底/u.test(instruction))
     return templateSummary(brand,readingRoles(instruction))
-  const standard=/规范|标准|原本|是否符合|应该用|默认|符合模板|跟模板.{0,4}一致/u.test(instruction)
+  const standard=/按(?:照)?(?:模板|母[版板])|规范|标准|原本|是否符合|应该用|默认|符合模板|跟模板.{0,4}一致/u.test(instruction)
   if(!standard&&!/字体|几号字|字号|多少磅|字多大|几磅|字[号体]大小|颜色|字重|对齐方式|样式|格式|font size/iu.test(instruction)||
     /比较|不同|建议|分析|怎么|原因|为什么|汇总|总结/u.test(instruction))return
   const roles=readingRoles(instruction)
-  const details=[]
+  const details:string[]=[]
   for(const [page,value] of doc.pages){
     const matches=roles.size?[...roles].flatMap(role=>fieldChoices(value.elements,role,instruction)):
       visualFields(value.elements,instruction)??value.elements.filter(e=>e.style)
@@ -326,10 +332,39 @@ export function styleAnswer(doc:WorkDocument,instruction:string){
       const spec=standard&&(value.design?.template?templateStyle(role,value.design.kind,value.design.layoutId,style.pt):el.reference?.style)
       const basis=value.design?.template?'模板':'另 '+el.reference?.pages+' 页同位置文字的样式'
       const suffix=!standard?'':!spec?'。没有可核对的模板标准':format(spec)===format(style)?'，符合'+basis:'。'+basis+'为 '+format(spec)
-      details.push((doc.pages.size>1?'第'+page.slice(1)+'页':'')+(side??'')+(names[role]??'文字')+' '+format(style)+suffix)
+      const prefix=doc.pages.size>1?'第'+page.slice(1)+'页':''
+      const detail=(names[role]??'文字')+' '+format(style)+suffix
+      const other=side==='左栏'?'右栏':side==='右栏'?'左栏':undefined
+      const twin=other?details.indexOf(prefix+other+detail):-1
+      if(twin>=0)details[twin]=prefix+'左右栏'+detail
+      else details.push(prefix+(side??'')+detail)
     }
   }
   if(details.length&&details.length<=4)return details.join('。')
+}
+
+function bothColumns(text:string){
+  return /左右|两[边栏侧]|左[侧边栏].{0,32}右[侧边栏]|右[侧边栏].{0,32}左[侧边栏]/u.test(fieldTarget(text))
+}
+
+// Bind each assignment independently and save as a single editor batch.
+// A fragment is a selector and a precondition, never a whole-field value.
+function literalBatch(doc:WorkDocument,text:string){
+  const edits=fieldEdits(text)
+  if(!edits)return
+  const [slideId,page]=[...doc.pages][0]!
+  const operations=edits.map(({role,area,from,to})=>{
+    const choices=page.elements.filter(e=>e.role===role&&(!area||e.area===area)&&(!from||e.text.includes(from)))
+    if(choices.length>1)clarify(role,choices)
+    const target=choices[0]
+    if(!target||!target.style||target.locked||target.selectedText)
+      throw Error('没有唯一匹配的'+names[role]+'或该内容受保护，请核对原文和位置')
+    if(from&&target.text.indexOf(from)!==target.text.lastIndexOf(from))
+      throw Error('原文出现了多次，请说明具体位置')
+    return {op:'text',slideId,elementId:slideId+'E'+(page.elements.indexOf(target)+1),
+      text:from?target.text.replace(from,()=>to):to}
+  })
+  return {operations}
 }
 
 // A literal edit of one named field is already a complete plan. Constrain
@@ -337,7 +372,15 @@ export function styleAnswer(doc:WorkDocument,instruction:string){
 // compound requests to the planner, without silently dropping a clause.
 export async function singleFieldPlan(doc:WorkDocument,scope:WorkScope,text:string,ask:(prompt:string)=>Promise<string>){
   if(scope.intent!=='edit'||scope.actions.length!==1||scope.actions[0]!=='text'||doc.pages.size!==1||
-     filename.test(text)||additional.test(text)||/分别|全部|所有|两[栏边个]|每[个页张]|都改|同时|顺便|然后|再把.+再把/u.test(text))return
+     filename.test(text)||additional.test(text))return
+  if(!scope.selected){
+    const batch=literalBatch(doc,text)
+    if(batch)return batch
+  }
+  // A qualified fragment or a second explicit destination must not reach
+  // the whole-field shortcut if the exact local grammar was insufficient.
+  if((text.match(/改成|换成|写成|替换为|改为|修改为/gu)?.length??0)>1||bothColumns(text))return
+  if(/分别|全部|所有|两[栏边个]|每[个页张]|都改|同时|顺便|然后|再把.+再把/u.test(text))return
   const roles=requestedRoles(text)
   const [slideId,page]=[...doc.pages][0]!
   // A literal exchange uses the two saved fields verbatim. Sending the
@@ -379,7 +422,7 @@ export async function singleFieldPlan(doc:WorkDocument,scope:WorkScope,text:stri
   }
   if(!value||!restore&&/简短|精简|凝练|生动|正式|简洁|类似|一点|一些|那种|风格|字以内|字左右|中文|英文|英语|语气|调整|改成|增加|改为|换成|保持|保留|不要|的意思|第.+页|帮我|用一句|换个|把它|给我|行[文字]|(?:标题|正文)的|一样|加上|改掉|然后|一下|并[把将且加]|再[加补改把换]|顺[便手]|格式|呼应|参考|根据/u.test(value))value=undefined
   if(!restore&&(el.role==='body'&&el.text.includes('\n')&&!/整[段块个]|全部|全文/u.test(text)||
-     /第.{1,3}[行句段字]|前.{1,3}个字|后.{1,3}个字|一部分|里面的|其中的/u.test(text)))value=undefined
+     /第.{1,3}[行句段字]|前.{1,3}个字|后.{1,3}个字|一部分|里面的|其中的|(?:标题|题目|正文|内文|图注|署名|日期)(?:里|中|当中).+(?:改[成为]|换成|替换|写成)/u.test(text)))value=undefined
   if(!value){
     const reply=modelObject(await ask([
       '目标由编辑器确认，你仅提供该字段的完整替换文字。只返回 {"text":"新内容"}。不能完整处理或有歧义时返回 {"skip":true}。',
@@ -440,7 +483,7 @@ export function bindPresentationFields(doc:WorkDocument,scope:WorkScope,instruct
           if(roles.size===1&&!scope.selected){
             const choices=fieldChoices(page.elements,element.role,instruction)
             if(!choices.includes(element))throw Error('没有匹配到指定位置的文字')
-            if(choices.length>1&&!/每个|全部|所有|分别|各[栏个自]|都改|一起改/u.test(instruction))clarify(element.role,choices)
+            if(choices.length>1&&!bothColumns(instruction)&&!/每个|全部|所有|分别|各[栏个自]|都改|一起改/u.test(instruction))clarify(element.role,choices)
           }
           if(element.selectedText)Object.assign(op,element.selectedText)
           else op.data={field:{role:element.role,...element.section?{section:element.section}:{}},
@@ -455,6 +498,13 @@ export function bindPresentationFields(doc:WorkDocument,scope:WorkScope,instruct
   if(!scope.selected&&fields.size&&roles.size>1&&/(?:同时|各自|对调|互换|分别)/u.test(instruction)&&
       !ops.some(op=>op.op!=='text')&&[...roles].some(role=>![...fields.values()].some(el=>el.role===role)))
     throw Error('没有覆盖全部指定字段，原文未动')
+  if(!scope.selected&&roles.size===1&&bothColumns(instruction)&&ops.every(op=>op.op==='text')){
+    for(const page of doc.pages.values()){
+      const addresses=page.elements.filter(e=>roles.has(e.role)&&['left','right'].includes(e.area))
+      if(addresses.length!==2||new Set(addresses.map(e=>e.area)).size!==2||!addresses.every(e=>seen.has(e)))
+        throw Error('没有同时定位到左右两栏，原文未动')
+    }
+  }
   // Editing a lower paragraph first keeps the ranges of earlier fields
   // stable when the number of paragraphs in a body changes.
   const groups=new Map<string,number[]>()

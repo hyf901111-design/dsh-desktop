@@ -289,3 +289,15 @@ it('starts a directed foreground preview without admitting ordinary trips and qu
     expect(gate.canStream(text,true),text).toBe(false)
   }
 })
+
+it('keeps a preservation clause or readback separate from a retraction and reported conversation',()=>{
+  for(const text of ['麻烦把正文里周三改成周五，别的照旧。','你帮我把这页左右两个小标题都念给我听一下。']){
+    const intent=new VoiceIntent()
+    for(let i=0;i<8;i++)intent.level(.6)
+    expect(intent.canStream(text,true,()=>true),text).toBe(true)
+    expect(intent.accept(text,0,undefined,true,undefined,true,()=>true),text).toBeTruthy()
+  }
+  for(const text of ['把正文改成秋天，别改了。','把正文改成秋天，别的照旧，等等别动。','我听他说把第三页标题改成东山']){
+    expect(new VoiceIntent().accept(text,0,undefined,true,undefined,true,()=>true),text).toBeUndefined()
+  }
+})

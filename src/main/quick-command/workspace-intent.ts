@@ -89,7 +89,7 @@ export function workAdmission(text:string,mode?:string) {
 // These are permission boundaries, not a grammar for generating operations.
 // An analysis request does not authorize adding a result column, even if
 // the planner finds that convenient. Both transcripts must authorize edits.
-const inquiry = /只读|只查|只看|先查|先看|看一下|看看|告诉我|说一下|比较|对比|分析|解释|总结|概括|查一下|查查|核对|检查|帮我看|读一下|谁|哪[个家一几]|多少|差额|几页|什么|[?？]|\b(?:what|which|how|read|summari[sz]e|explain|compare|check)\b/iu
+const inquiry = /只读|只查|只看|先查|先看|看一下|看看|告诉我|说一下|比较|对比|分析|解释|总结|概括|查一下|查查|核对|检查|帮我看|读一下|(?:念|读)(?:一下)?给我听|谁|哪[个家一几]|多少|差额|几页|什么|[?？]|\b(?:what|which|how|read|summari[sz]e|explain|compare|check)\b/iu
 const change = /写|做|起草|制[作成]|创建|新建|建一|生成|设计|修改|改[成为下]|改一|调[为成整]|排版|对齐|换[成为个]|替换|插入|加粗|增加|加[个一上到进]|补[个上一充]|添[上加]|追加|设[置为成]|放[到在进]|填[写上入充]|标[成注红为出记]|高亮|画[个一张图]|绘制|合并|转成|变成|翻译|润色|扩写|挪|移[到动]|撤销|还原|复原|重置|恢复|对调|互换|退回|回退|\b(?:make|build|write|create|format|add|change|insert|rewrite|undo|update)\b/iu
 // An explicit destination or deliverable can follow an analysis request.
 // Questions about the process and read-only limits always win.

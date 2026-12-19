@@ -20,11 +20,13 @@ const roles:[string,RegExp][]=[
 // Keep all clauses of a compound request for the scoped planner.
 export function fieldTarget(text:string){
   const rest=text.replace(/[“「《"][^”」》"]*[”」》"]/gu,'')
-  if(/分别|同时|[，,](?:再|把|并|还|顺便|然后|给|将|为|接着)/u.test(rest))return rest
+  if((rest.match(/改成|换成|写成|替换为|改为|修改为/gu)?.length??0)>1||/分别|同时|[，,](?:再|把|并|还|顺便|然后|给|将|为|接着)/u.test(rest))return rest
   return rest.split(/改成|换成|写成|替换为|改为|命名为|改叫|改名叫|修改为|更名为/u,1)[0]!
 }
 
 export function requestedRoles(text:string){
+  const edits=fieldEdits(text)
+  if(edits)return new Set(edits.map(e=>e.role))
   let rest=fieldTarget(text)
   const wanted=new Set<string>()
   for(const [role,pattern] of roles){
@@ -55,4 +57,71 @@ export function readingRoles(text:string){
     else resolved+=words[i++]
   }
   return requestedRoles(resolved)
+}
+
+// Parse complete literal assignments, not arbitrary editing instructions.
+// A repeated column address starts a new clause. Quoted prose and requests
+// to transform text remain the planner's responsibility.
+export type FieldEdit={role:string;area?:'left'|'right';from?:string;to:string}
+const assignment=/改成|换成|写成|替换为|修改为|改为/u
+const column=/^([左右])(?:栏|边|手边|列|侧|半边)的?/u
+const preservation=/[，, ]*(?:其余|其他|其它|别的|剩下的)(?:都|的|内容|部分|文字|就|保持|照样)*(?:原样|不变|原封不动|照旧|维持原样)$/u
+
+export function fieldEdits(raw:string):FieldEdit[]|undefined{
+  if(raw.length>250||!assignment.test(raw)||/[《》？?!！]|顺便|如果|假如|等一下|所有|分别|选择|选中|字号|样式|正文格式|加粗|然后|一起|同时|语气|翻译|润色|撤销|只读|新增/u.test(raw))return
+  const plain=raw.replace(/[“「"]([^“”「」"。，,；;]{1,48})[”」"]/gu,(all,phrase)=>assignment.test(phrase)?all:phrase)
+  if(/[“”「」"]/u.test(plain))return
+  const words=plain.trim().replace(/[。.]\s*$/u,'').replace(preservation,'')
+    .replace(/^(?:请你?|你帮我|帮我|麻烦你?|替我|给我|先|再|接着|，|,| )*(?:把|将)?(?:这(?:一|张)?页|当前页|本页|第[零一二两三四五六七八九十\d]+页|封面|封底)?的?/u,'')
+  // ASR may omit every comma, including the one between complete
+  // left/right addresses. Never split on a position noun in the value alone.
+  const clauses=words.replace(/((?:改成|换成|写成|替换为|修改为|改为)[^，,；;]{1,50}?)(?=[左右](?:栏|侧|边|手边|半边|列)的?[\p{Script=Han}]{2,6}(?:改成|换成|写成|替换为|修改为|改为))/gu,'$1，')
+  const parts=clauses.split(/[，,；;]\s*(?=(?:再|并|把|将)*(?:[左右](?:栏|边|手边|列|侧|半边)的?)?[\p{Script=Han}]{2,7}(?:改成|换成|写成|替换为|修改为|改为))/u)
+  if(!parts.length||parts.length>6)return
+  const result:FieldEdit[]=[]
+  for(let i=0;i<parts.length;i++){
+    const part=i?parts[i]!.replace(/^(?:再|并)?(?:把|将)?/u,''):parts[i]!
+    const [target,payload,...more]=part.split(assignment)
+    if(!target||!payload||more.length)return
+    const areaName=column.exec(target)?.[1]
+    const targetWords=target.replace(column,'').replace(/^(?:页内|页|大|主)(?=标题)/u,'')
+    const [label,from,...surplus]=targetWords.split(/(?:里面?|当中|中)的?/u)
+    const role=roles.find(([,r])=>label?.match(r)?.[0]===label)?.[0]
+    if(!role||surplus.length||from!==undefined&&(!from.trim()||from.length>35))return
+    const to=payload.trim().replace(/^[，,：:]\s*/u,'')
+    if(!to||to.length>50||/[，,。；;\n]|改一下|增加|标红|设为|格式|简短|排版|扩写|精简|风格|语气|翻译|缩写|更[加好有像]|适合|能不能|可以吗|简洁|精炼|概括|更短|简练|风趣|专业|醒目|一句|建议|突出|原来|形式|一样|正式|一点|一些|字以|左右$|保留|保持|照旧|不动|不变|帮我|改掉|就行|再[给把将加换改]|并[且把将加]|对齐|不要|别动|删|原文|的意思|换个|跟.+一样|中英文|中文|英文|同样/u.test(to))return
+    // Never reinterpret a paragraph rewrite as permission to clear all
+    // existing body lines, or a source attribution as arbitrary title text.
+    if(!from&&!['title','heading','subtitle','chartTitle','date','byline'].includes(role))return
+    result.push({role,area:areaName==='左'?'left':areaName==='右'?'right':undefined,from,to})
+  }
+  return result
+}
+
+// Both readings must retain the literal values. Only editor position nouns
+// may have different homophones. A page mismatch is checked in parseScope.
+export function agreedFieldText(cloud:string,local:string){
+  // A pause can produce a comma inside a short, unquoted heading. Only
+  // discard it if the other reading supplied the identical uninterrupted
+  // phrase. This never removes a dictated character, number or quote.
+  const phrase=fieldEdits(cloud)?cloud:cloud.replace(/((?:改成|修改为|写成|换成|改为)[，,：: ]*)([\p{Script=Han}]{1,10})[，,]([\p{Script=Han}]{1,10})([。.]?)$/u,
+    (all,verb,a,b,end)=>a.length+b.length<=12&&local.includes(a+b)&&a.length!==b.length?verb+a+b+end:all)
+  const fields=fieldEdits(phrase)
+  if(!fields||phrase!==cloud&&(fields.length!==1||fields[0]?.from||
+     !['title','subtitle','heading','chartTitle'].includes(fields[0]!.role)))return
+  // parseScope independently compares the actual page numbers. Do not
+  // normalize digits inside the new words or a quoted source fragment.
+  const compact=(value:string)=>value.replace(/[\s，,。；;：:.]/gu,'')
+    .replace(/^((?:请你?|你帮我|帮我|替我|麻烦你?|给我|先|接着|再)*(?:把|将)?第)[一二两三四五六七八九十\d]+页/u,'$1#页')
+  const a=compact(phrase),b=compact(local)
+  if(a===b)return phrase
+  const parts=cloud.split(assignment)
+  if(parts.length!==fields.length+1)return
+  let pos=0
+  for(const m of a.matchAll(/[左右]栏(?=的?(?:小标题|正文|标题|图注|内文|图表标题))/gu)){
+    const start=m.index!
+    if(a.slice(pos,start+1)!==b.slice(pos,start+1)||pinyin(b[start+1]??'',{toneType:'none'})!=='lan')return
+    pos=start+2
+  }
+  if(pos>0&&a.slice(pos)===b.slice(pos))return phrase
 }

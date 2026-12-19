@@ -259,6 +259,7 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
   ].join('\n')
   const local=doc.mode==='presentation'?await singleFieldPlan(doc,scope,instruction,ask):
     doc.mode==='spreadsheet'?tableChart(doc,scope,instruction):undefined
+  if(scope.editorText&&!local)throw Error('无法确认所指文字，已保留原稿')
   let raw=local?JSON.stringify(local):await ask(prompt)
   for(let pass=0;pass<2;pass++){
     const result=compilePlan(modelObject(raw),doc,scope,author,write,instruction)

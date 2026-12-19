@@ -1,4 +1,4 @@
-import { readingRoles } from './workspace-fields'
+import { agreedFieldText, readingRoles } from './workspace-fields'
 import { explicitMove, layoutQuestion } from './workspace-layout'
 import { spokenDestination } from './workspace-tables'
 import { randomUUID } from 'node:crypto'
@@ -31,6 +31,7 @@ export type WorkScope = {
   formulas:boolean
   editorLookup?:boolean
   editorMove?:boolean
+  editorText?:string
 }
 type LastEdit = {binding: WorkBinding; revision: string|number; actionId?:string; summary:string; sheetId?:string
   actions:string[]; fields:string[]; pageCount?:number}
@@ -129,6 +130,11 @@ export class WorkspaceRunner {
     // unambiguous pair of objects and a safe destination in the live deck.
     if(mode==='presentation'&&request.local&&presentationAgreement(request.text,request.local)){
       const {text,local}=request
+      const editorText=!inquiryOnly(request)&&agreedFieldText(text,local)
+      if(editorText){
+        const result=parseScope('{"intent":"edit","actions":["text"]}',request)
+        if(result)return {...result,editorText}
+      }
       if(!inquiryOnly(request)&&explicitMove(text,local)){
         const result=parseScope('{"intent":"edit","actions":["move"]}',request)
         if(result)return {...result,editorMove:true}
@@ -202,6 +208,7 @@ export class WorkspaceRunner {
     const scope=pendingChoice?.scope??await (prepared??this.classify(request,leaseSignal))
     guard()
     if(!scope) throw Error('没有确认要操作的文档或范围，请说清要改哪里')
+    if(scope.editorText&&!pendingChoice)request={...request,text:scope.editorText}
     if(scope.intent==='read'&&epoch===this.undoEpoch)this.last=last
     if(request.readOnly&&scope.intent!=='read')throw Error('上一步未完成，已跳过后续修改')
     const open=async()=>{

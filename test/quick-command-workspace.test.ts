@@ -775,3 +775,54 @@ it('compiles named categorical charts locally from the editor schema after inten
     kind:'donut',headers:true,seriesBy:'columns',series:[1],category:0})
   expect(f.model).toHaveBeenCalledTimes(1)
 })
+
+it('uses both explicit field addresses in one batch and resolves an original fragment inside a shared body',async()=>{
+  const f=existingTemplate()
+  const say=(text:string,local=text)=>f.runner.run({binding:f.runner.current(),text,local},f.abort.signal,vi.fn())
+  await say('把这页左栏的小标题改成退潮右栏的小标题改成涨潮，别的照旧。',
+    '把这页左蓝的小标题改成退潮右蓝的小标题改成涨潮别的照旧')
+  expect(f.view(2).filter(e=>e.role==='heading').map(e=>e.text)).toEqual(['涨潮','退潮'])
+  expect(await say('你帮我把这页左右两个小标题都念给我听一下。')).toMatch(/左栏.*退潮[\s\S]*右栏.*涨潮/)
+  await say('麻烦把第三页正文里“救生衣”换成“雨衣”，其他保持原样。')
+  expect(f.view(2).filter(e=>e.role==='body').map(e=>e.text)).toEqual(['穿戴雨衣','检查工具'])
+  await say('撤销上一步')
+  expect(f.view(2).find(e=>e.area==='right'&&e.role==='body')?.text).toBe('穿戴救生衣')
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('never replaces an entire field when a quoted fragment was missing, duplicated or on the other side',async()=>{
+  const f=existingTemplate()
+  const before=f.after()
+  for(const text of ['把右栏的正文里工具换成器材','把这页的正文里头盔改为安全帽','把这页小标题里的前换成后']){
+    await expect(f.run(text,writeField)).rejects.toThrow()
+    expect(f.after()).toEqual(before)
+  }
+  await expect(f.run('把左右两个小标题都改成冬天',writeField,{operations:[
+    {op:'text',slideId:'P3',elementId:'P3E1',text:'冬天'}
+  ]})).rejects.toThrow()
+  expect(f.after()).toEqual(before)
+})
+
+it('summarizes identical styles across columns and distinguishes the template from actual sizes',async()=>{
+  const f=existingTemplate()
+  const text='麻烦说一下这页顶上的白色标题、蓝色小标题和正文按模板分别该多大？'
+  const answer=await f.runner.run({text,local:text,binding:f.runner.current()},f.abort.signal,vi.fn())
+  for(const size of ['23 磅','15 磅','12 磅'])expect(answer).toContain(size)
+  expect(answer).toContain('模板')
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('distinguishes a pause in a short heading from agreed punctuation or a page number in the copy',async()=>{
+  const f=existingTemplate()
+  const say=(text:string,local:string)=>f.runner.run({text,local,binding:f.runner.current()},f.abort.signal,vi.fn())
+  await say('把第3页的标题改成候鸟，过境之前。','把第三页的标题改成候鸟过境之前')
+  expect(f.view(2).find(e=>e.role==='title')?.text).toBe('候鸟过境之前')
+  await say('把第3页的标题改成，回到第一页。','把第三页的标题改成回到第一页')
+  expect(f.view(2).find(e=>e.role==='title')?.text).toBe('回到第一页')
+  await expect(say('把这页小标题改成登机牌','把这页小标题改成登机牌')).rejects.toThrow('左栏还是右栏')
+  await say('右边那个','右边那个')
+  expect(f.view(2).filter(e=>e.role==='heading').map(e=>e.text)).toEqual(['登机牌','出发前'])
+  expect(f.model).not.toHaveBeenCalled()
+  await f.run('把第3页的标题改成候鸟，飞过这里。',writeField)
+  expect(f.view(2).find(e=>e.role==='title')?.text).toBe('候鸟，飞过这里')
+})
