@@ -559,6 +559,16 @@ test('keeps audio for polite requests but vetoes a revised question or negation'
   native.cancel(id)
 })
 
+test('keeps a scoped tab restriction only for a corroborated literal prefix',()=>{
+  const head='换右侧的知识库叶签，别打开整个知'
+  const full='换右侧的知识库页签，别打开整个知识库应用。'
+  assert.equal(native.__testConflict(head,full),false)
+  for(const other of [full+'算了',full.replace('整个知识库','整个文件'),full.replace('右侧','左侧'),full+'然后打开工作',head]){
+    assert.equal(native.__testConflict(head,other),true)
+  }
+  assert.equal(native.__testConflict(head+'，算了',full),true)
+})
+
 test('admits client state questions without treating a new action or cancellation as an inspection', async()=>{
   let id
   const frame=Buffer.from(Float32Array.from({length:4800},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000)).buffer)

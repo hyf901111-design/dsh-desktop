@@ -85,6 +85,12 @@ static bool PendingObjection(NSString *words) {
                  options:NSRegularExpressionSearch].location != NSNotFound;
 }
 
+static bool KeepRightTabOnly(NSString *intent) {
+  return intent.length <= 64 &&
+      [intent rangeOfString:@"^(?:请你?|先|再|帮我|给我|替我|把|将){0,5}(?:换到?|切换?到|切回|选中|调出|显示|打开)(?:右侧|右边|右手边)(?:栏|面板|屏)?的?(知识库|文件|工作)(?:这个|那个)?(?:[页叶]签|标签页|标签|选项卡)(?:就行|就好)?(?:不要|别|不用)(?:打开|跳到|换到|切到|进入)(?:整个|完整的?|全部的?)?\\1(?:模式|应用|界面|页面|主页)?(?:啊|呀|哈|就行)?$"
+                   options:NSRegularExpressionSearch].location != NSNotFound;
+}
+
 static bool CommandCaution(NSString *words) {
   if (!words.length) return false;
   // On-device recognition may put whitespace between a modal and its
@@ -155,9 +161,7 @@ static bool CommandCaution(NSString *words) {
                    options:NSRegularExpressionSearch].location != NSNotFound)) return false;
   // A tab with an explicit "stay out of the full app" constraint.
   // The main process must still verify the same two labels and context.
-  if (intent.length <= 64 &&
-      [intent rangeOfString:@"^(?:请你?|先|再|帮我|给我|替我|把|将){0,5}(?:换到?|切换?到|切回|选中|调出|显示|打开)(?:右侧|右边|右手边)(?:栏|面板|屏)?的?(知识库|文件|工作)(?:这个|那个)?(?:[页叶]签|标签页|标签|选项卡)(?:就行|就好)?(?:不要|别|不用)(?:打开|跳到|换到|切到|进入)(?:整个|完整的?|全部的?)?\\1(?:模式|应用|界面|页面|主页)?(?:啊|呀|哈|就行)?$"
-                   options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  if (KeepRightTabOnly(intent)) return false;
   // Page-state questions are answered by the client. This gate admits
   // audio only; both transcripts must still pass the controller's vetoes.
   NSString *uiQuestion = [words stringByReplacingOccurrencesOfString:
@@ -283,6 +287,16 @@ static bool ConflictingCommand(NSString *text, NSString *witness) {
   NSCharacterSet *breaks = [NSCharacterSet characterSetWithCharactersInString:@"，, \t\n"];
   NSString *s = [[text componentsSeparatedByCharactersInSet:breaks] componentsJoinedByString:@""];
   NSString *other = [[witness componentsSeparatedByCharactersInSet:breaks] componentsJoinedByString:@""];
+  // At a pause the live reading may still be a strict prefix of the
+  // high-confidence analysis. Preserve the stream only if the latter is
+  // a complete scoped tab request, with an identical, truncated qualifier.
+  if (other.length <= 68 && [s rangeOfString:@"(?:别|不用|不要)(?:打开|切到|换到|跳到|进入)" options:NSRegularExpressionSearch].location != NSNotFound) {
+    NSString *full = [[other stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"。！!"]]
+      stringByReplacingOccurrencesOfString:@"叶签" withString:@"页签"];
+    NSString *prefix = [s stringByReplacingOccurrencesOfString:@"叶签" withString:@"页签"];
+    if (full.length > prefix.length && full.length - prefix.length <= 9 && [full hasPrefix:prefix] &&
+        KeepRightTabOnly(full)) return false;
+  }
   NSRange verb = [s rangeOfString:@"换乘"];
   if (verb.location == NSNotFound || !verb.location) return true;
   NSString *address = [s substringToIndex:verb.location];
@@ -1504,6 +1518,15 @@ static napi_value TestAuthorize(napi_env env, napi_callback_info info) {
   return Undefined(env);
 }
 
+static napi_value TestConflictingCommand(napi_env env, napi_callback_info info) {
+  napi_value values[2]; if (!Arguments(env, info, 2, values)) return nullptr;
+  NSString *draft = StringArgument(env, values[0], "draft", 512); if (!draft) return nullptr;
+  NSString *witness = StringArgument(env, values[1], "witness", 512); if (!witness) return nullptr;
+  napi_value result;
+  napi_get_boolean(env, ConflictingCommand(draft, witness), &result);
+  return result;
+}
+
 static napi_value TestResult(napi_env env, napi_callback_info info) {
   napi_value values[4]; if (!Arguments(env, info, 4, values)) return nullptr;
   NSString *requestID = StringArgument(env, values[0], "requestId", 256); if (!requestID) return nullptr;
@@ -1618,6 +1641,7 @@ static napi_value Register(napi_env env, napi_value exports) {
     {"dispose", nullptr, Dispose, nullptr, nullptr, nullptr, napi_default, nullptr},
 #if SHERLOCK_VOICE_TESTING
     {"__testAuthorize", nullptr, TestAuthorize, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"__testConflict", nullptr, TestConflictingCommand, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testResult", nullptr, TestResult, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testCommandAudio", nullptr, TestCommandAudio, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testTick", nullptr, TestTick, nullptr, nullptr, nullptr, napi_default, nullptr},
