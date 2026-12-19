@@ -111,10 +111,23 @@ export function tableSubjects(previous:string){
   return terms
 }
 const groupRank=/^这(?:几[家组个条项座次批位站]|些)[\p{Script=Han}]{1,9}?[里中]哪[家组个条项座次批位站]的?[\p{Script=Han}A-Za-z]{2,16}最[高低多少大小][啊呀呢]?[？?]?(?:还有|有|大概|是)?(?:多少|几)[\p{Script=Han}]{0,5}[？?]?$/u
+// “Which … the most? How many did they …?” can repeat the same
+// predicate. Treat it as one reduction only when the second verb is
+// already in the first clause. Keep both clauses for header binding.
+function repeatedPredicate(words:string){
+  const m=/^(.*最[高低多少大小])[？?]?(\p{Script=Han}{1,4})了(?:多少|几)[\p{Script=Han}]{0,4}[?？]?$/u.exec(words)
+  if(!m||!rank.test(m[1]!))return false
+  const verb=m[2]!
+  return Array.from(m[1]!.matchAll(/出去的|出来的|掉的|完的/gu)).some(hit=>{
+    const word=m[1]!.slice(Math.max(0,hit.index-verb.length),hit.index)
+    return word.length===verb.length&&pinyin(word,{toneType:'num'})===pinyin(verb,{toneType:'num'})
+  })
+}
+
 export function totalQuestion(text:string){
   const words=inspectionText(protectedTableRead(text)??text)
   // Allow the same complete question with a polite address. Do not
   // admit a fragment, a range qualifier or a second request as a unit.
   const body=words.replace(/^(?:顺便|先|再|另外|你|您)*(?:请你?|麻烦你?|帮我|帮忙|替我|给我|劳驾)+(?:算算?|计算|统计|核对|看看?|查查?|找找?)(?:一下|一遍)?/u,'')
-  return total.test(words)||grouped.test(body)||groupRank.test(body)||body!==words&&rank.test(body)
+  return total.test(words)||grouped.test(body)||groupRank.test(body)||body!==words&&(rank.test(body)||repeatedPredicate(body))
 }

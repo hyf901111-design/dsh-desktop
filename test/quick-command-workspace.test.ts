@@ -1748,6 +1748,15 @@ it('separates completed actions from their units in both quantitative questions 
   const command='画条形图，对比各馆名寄出去的样品，图名写物流情况'
   const scope={intent:'edit',actions:['addChart'],ranges:[],chartLocal:command} as unknown as Parameters<typeof tableChart>[1]
   expect(tableChart(doc,scope,command)?.operations[0]).toMatchObject({title:'物流情况',series:[2],kind:'horizontal'})
+  const rank='请查一下哪家店寄出去的样品最多，寄了多少？'
+  const asr=rank.replace('寄出去','记出去')
+  const witness=asr.replace('寄了','记了')
+  expect(totalQuestion(asr)).toBe(true)
+  expect(totalQuestion(witness)).toBe(true)
+  expect(totalQuestion(rank.replace('寄了','坏了'))).toBe(false)
+  expect(totalQuestion(rank.replace('寄了','损失了'))).toBe(false)
+  expect(await metricAnswer(doc,asr,ask,witness)).toBe('东店的已寄最高，为 11')
+  expect(await metricAnswer(doc,witness,ask,witness)).toBeUndefined()
   expect(completedMeasure(table,other,other)).toBeNull()
   expect(await metricAnswer(doc,question,ask,question.replace('寄了','退回了'))).toBeUndefined()
   expect(await metricAnswer(doc,other,ask,other)).toBeUndefined()
