@@ -101,6 +101,7 @@ export class TwinSummaries {
   private pending?: { key: string; controller: AbortController; result: Promise<TwinSummary | null> }
   private failed?: { key: string; retryAt: number; delay: number }
   private timer?: NodeJS.Timeout
+  private nextAt?: number
   private revision = 0
 
   constructor(private readonly options: Options) {
@@ -134,12 +135,19 @@ export class TwinSummaries {
   private schedule(delay: number) {
     clearTimeout(this.timer)
     if (this.options.signal.aborted || !this.locale) return
+    this.nextAt = Date.now() + delay
     this.timer = setTimeout(() => {
+      this.nextAt = undefined
       void this.get(this.locale!).then(() => {
         if (!this.options.signal.aborted) this.options.changed()
       }).catch(() => this.schedule(retryDelay))
     }, delay)
     this.timer.unref()
+  }
+
+  // A laptop can sleep through a deadline without advancing the timer.
+  checkNow() {
+    if (this.nextAt !== undefined && this.nextAt <= Date.now() && !this.pending) this.schedule(0)
   }
 
   invalidate() {

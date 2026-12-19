@@ -101,6 +101,22 @@ it('rechecks live settings before accepting a reply and never reuses disabled me
   expect(complete).toHaveBeenCalledTimes(4)
 })
 
+it('catches up once after sleep without charging for every focus event', async () => {
+  const { twin, complete, changed } = setup()
+  twin.checkNow()
+  expect(complete).not.toHaveBeenCalled()
+  await twin.get('zh')
+  vi.setSystemTime(Date.now() + 2 * day)
+  twin.checkNow()
+  twin.checkNow()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(complete).toHaveBeenCalledTimes(2)
+  expect(changed).toHaveBeenCalledOnce()
+  twin.checkNow()
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(complete).toHaveBeenCalledTimes(2)
+})
+
 it('falls back only to a matching summary, backs off malformed replies, and retries', async () => {
   const { twin, complete, sources, store } = setup()
   await twin.get('zh')

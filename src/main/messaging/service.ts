@@ -285,6 +285,7 @@ export class MessagingService {
   }
 
   checkNow() {
+    this.session?.twin?.checkNow()
     this.schedule(0)
   }
 
