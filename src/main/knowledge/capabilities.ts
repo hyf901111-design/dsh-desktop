@@ -138,9 +138,12 @@ export function knowledgeCapabilityHandlers(store: KnowledgeStore, sharing: Know
           nextOffset: end < matches.length ? end : null }
       }
     },
-    inspectKnowledge: async (_args, _context, signal) => {
+    inspectKnowledge: async ({ nameContains }, _context, signal) => {
       check(signal)
-      const state = await view.run({ action: 'inspect' }, signal)
+      if (nameContains !== undefined && (typeof nameContains !== 'string' || !nameContains.trim() ||
+          nameContains.length > 80 || /\p{C}/u.test(nameContains))) throw Error('请指定一个文件名片段。')
+      const state = await view.run(nameContains === undefined ? { action: 'inspect' } :
+        { action: 'inspect', nameContains: nameContains.trim() }, signal)
       check(signal)
       return { status: 'succeeded', data: state }
     },

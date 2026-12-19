@@ -5,7 +5,7 @@ import { analysisCandidate } from './interface-analysis'
 import { boardCandidate, type BoardControls } from './interface-board'
 import { sameSpokenViewCommand } from './interface-choice'
 import { extractQuery, spokenQuery } from './interface-query'
-import { fileFacets, fileGroups, filePositions, positiveFileScope } from './interface-files'
+import { fileNameScope, fileFacets, fileGroups, filePositions, positiveFileScope } from './interface-files'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { knowledgeCategories, knowledgeFormat, knowledgeFormats, knowledgeSources, type KnowledgeFilter } from '../../shared/knowledge-library'
@@ -35,7 +35,7 @@ export function nativeCandidate(text:string,mode?:string){
   if(mode!=='knowledge')return false
   if(formCandidate(text,mode)||fileField(text)||/(?:切换|切|改|设)(?:为|到|成)[a-z]{2,12}(?:文件)?格式/iu.test(text))return true
   if(control.test(text))return false
-  if(fileFilterStatus(text)||undoFileFilter(text)||onlyFormats(text)||analysisCandidate(text,mode))return true
+  if(fileNameScope(text)||fileFilterStatus(text)||undoFileFilter(text)||onlyFormats(text)||analysisCandidate(text,mode))return true
   return (documents.test(text)||/剩[多几下]|匹配|只看|有几份|多少份|大到小|小到大|最新的/u.test(text))&&(cmd.test(text)||question.test(text)||filterAction.test(text)||orderBy.test(text)||undoFileFilter(text))
 }
 
@@ -178,14 +178,25 @@ function withoutOrder(filter:KnowledgeFilter){
   return rest
 }
 async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal,history:LibraryHistory){
-  const read=async()=>{
-    const state=await lease.invoke('knowledge.inspect',{}) as KnowledgeViewResult
+  const read=async(nameContains?:string)=>{
+    const state=await lease.invoke('knowledge.inspect',nameContains?{nameContains}:{}) as KnowledgeViewResult
     if(!state?.revision||!state.filter||!Array.isArray(state.documents)||!Number.isSafeInteger(state.count)||state.section!=='files')
       throw Error('请先打开知识库文件资料列表')
     return state
   }
-  const before=await read()
   const {text,local}=command
+  const scope=fileNameScope(text)
+  const device=local?fileNameScope(local):scope
+  if(scope||device){
+    if(!scope||!device||scope.limit!==device.limit||scope.value.toLowerCase()!==device.value.toLowerCase())throw Error('请确认要核对的文件名片段')
+    const result=await read(scope.value)
+    if(result.nameContains!==scope.value||result.count<result.documents.length||
+      result.documents.some(d=>!d.name.normalize('NFKC').toLowerCase().includes(scope.value.toLowerCase())))throw Error('未核实文件名筛选范围')
+    const names=result.documents.slice(0,scope.limit).map(d=>d.name.replace(/\p{C}/gu,' ').slice(0,62))
+    return '当前列表里文件名含“'+scope.value+'”的共 '+result.count+' 份'+(names.length?
+      (names.length===result.count?'，分别为':'，前 '+names.length+' 份为')+names.join('、'):'')
+  }
+  const before=await read()
   if(fileFilterStatus(text)){
     const f=before.filter
     const missing=[f.formats?.length?'':'不限格式',f.sources?.length?'':'不限来源'].filter(Boolean)

@@ -615,9 +615,15 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
             }
           })
           const committed = filterState.current
-          const { snapshot, rows: matches, section: committedSection } = viewRead.current
+          const { snapshot, rows, section: committedSection } = viewRead.current
+          // Project the current React result before truncating the IPC
+          // preview. This must never install a filter, or touch its undo slot.
+          const nameContains = request.action === 'inspect' ? request.nameContains : undefined
+          if (nameContains !== undefined && committedSection !== 'files') throw Error('请打开文件资料列表。')
+          const key = nameContains?.normalize('NFKC').toLowerCase()
+          const matches = key ? rows.filter(row => row.name.normalize('NFKC').toLowerCase().includes(key)) : rows
           bridge.reply?.({ id, result: { revision: committed.revision, filter: committed.filter, section: committedSection,
-            count: matches.length, totals: knowledgeTotals(matches), documents: matches.slice(0, 40), folders: snapshot.folders } })
+            ...(nameContains ? { nameContains } : {}), count: matches.length, totals: knowledgeTotals(matches), documents: matches.slice(0, 40), folders: snapshot.folders } })
         } catch (error) {
           if (pending.has(id)) bridge.reply?.({ id, error: message(error) })
         } finally { pending.delete(id) }

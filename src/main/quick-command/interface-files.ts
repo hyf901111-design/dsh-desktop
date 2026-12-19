@@ -1,3 +1,4 @@
+import { safeInterfaceQuery } from '../../shared/command-interface'
 import {
   knowledgeFormat, knowledgeFormats, knowledgeSources, knowledgeTotals,
   type KnowledgeDocument, type KnowledgeFormat, type KnowledgeSource, type KnowledgeTotals
@@ -16,6 +17,24 @@ const formats:Record<KnowledgeFormat,RegExp>={
 // Exclusions describe a constraint, not an extra checked box. Refuse
 // negative-only requests or a contradiction, even in the presence of
 // another valid format or search condition.
+// A question about file names is a projection of the active list, not
+// permission to overwrite its search box. Metadata predicates are parsed
+// separately so “手动上传的资料” cannot become a literal name filter.
+export function fileNameScope(raw:string) {
+  const text=raw.normalize('NFKC').replace(/\s+/gu,'').replace(/[!?。啊呀嘛呗吗呢吧]+$/u,'')
+  if(text.length>144||/改|切换|不要|转述|取消|算了|搜索|撤销|输入|筛|创建|删除|点开|打开|写入|发送|清空|只看|只留|同事|说过|然后|顺便|再把|点击|另存|保存|重命名/u.test(text))return
+  const term=text.replace(/^(?:请你?|先|再|帮我|麻烦你?|告诉我|报一下|看一下|看下|看看|核对一下|念一下|读一下|列出|数一下|目前|现在|当前|列表[里中]?|这些|结果[里中]?|知识库[中里]?|,){0,8}/u,'')
+  const name=/^(?:(?:前|头)([一二两三四五1-5])(?:个|份|项|条|名))?(?:文件名(?:称)?|名字|名称|标题)?(?:里面?|中)?(含有?|包含|带有?|有|叫|关于|有关)?[“「《"']?([\p{L}\d_.&+-]{1,48}?)[”」》"']?(?:这[一二三四五六两1-6]个字)?(?:相关)?的(?:文件|文档|资料)(?:名(?:字|称)?|标题)?(?:,)?((?:(?:总共|一共|合计|现在|目前)?(?:还)?(?:有|剩下?)?(?:多少|几)[份个条项]?|分别叫(?:什么|啥)|有?哪些|有?哪几[份个项]))?$/iu.exec(term)
+  if(!name||!name[1]&&!name[4]||!name[2]&&!name[4]||!name[2]&&name[3]!.length<2)return
+  const value=name[3]!
+  if(!safeInterfaceQuery(value)||/^(?:那|这|第|当前|最新|刚|上次|有|几个|还有|已选|列表)|[、或]|以及|还有|另一个|前[一二两三四五1-5]|[一二两三四五1-5][份个]|筛选|全[部选]|显示|最近|手动|匹配|来源|类型|结果|格式|会话|共享|收藏|所有|更新|排序|大小|上传|生成|保存|打开/u.test(value))return
+  const {selected,sources}=fileFacets(value)
+  if(!name[2]&&(selected.length||sources.length))return
+  const requested=name[1]?Number(name[1])||'〇一二三四五'.indexOf(name[1].replace('两','二')):0
+  const limit=requested||(/哪|叫/u.test(name[4]??'')?5:0)
+  return {value,limit}
+}
+
 export function positiveFileScope(text:string){
   const tail=/[，,]?(?:其中|那些)?((?:手动)?上传|我传|(?:会话|对话|绘画)?生成)(?:的|过的)?(?:文件|那些)?(?:都|就|一律)?(?:不算|不包括|不计入|不包含)(?:了|哈|啊|吧|呀|就行)?[。!！]*$/u.exec(text)
   const include=tail?text.slice(0,tail.index):text
