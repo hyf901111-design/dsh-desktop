@@ -196,6 +196,9 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     const ui=new ClientInterface(probe,navigate,()=>true,model,port)
     const run=(text:string,local=text)=>ui.run({text,local,binding},new AbortController().signal,vi.fn())
     expect(await run('现在这些文件有多少份？')).toContain('共 72 个文件')
+    expect(await run('文件按格式看哪类数量最多？')).toMatch(/PDF 24 份.*各组相同.*相差 0 份/)
+    expect(await run('这批文件里 PDF 的占比是多少？')).toMatch(/PDF 24 份.*当前结果共 72 份.*33.33%/)
+    expect(await run('文件按来源比较哪个占用空间更多，相差多少？')).toMatch(/共 [\d.]+ MB.*最多.*相差 [\d.]+ KB/)
     expect(await run('知识库文件列表总大小，还有PDF和Excel各有几份')).toMatch(/整个列表，共 [\d.]+ MB.*PDF 24 份.*Excel 24 份/)
     expect(await run('只留PDF和Excel文件')).toMatch(/48 个文件/)
     expect(await run('只保留会话生成的那些文件','只保留绘画生成的那些文件')).toMatch(/会话生成.*24 个文件/)
@@ -806,4 +809,66 @@ it('resolves the side and exact target from both transcripts even if the tab rol
   await expect(say('把右边的标签页切到文件','把右边的标签页切到工作')).rejects.toThrow()
   await expect(say('把右边的页签切到文件','把右边的页签切到文件，算了')).rejects.toThrow()
   expect(navigate.mock.calls.map(([action])=>action)).toEqual([{kind:'tab',tab:'files'},{kind:'tab',tab:'work'}])
+})
+
+it('computes scoped shares, ties and differences from live buckets without moving a filter',async()=>{
+  const {page,get,state,run}=await fixture('scheduled')
+  try{
+    const checks=[
+      ['任务按类型看哪种最多，差几条啊？',/全局任务 4 条.*组件任务 2 条.*全局任务最多.*相差 2 条/u],
+      ['全局任务里暂停的占比是多少？',/已暂停全局任务 1 条.*全局任务共 4 条.*25%/u],
+      ['暂停的任务里面，全局和组件各占多少？',/已暂停共 3 条.*33.33%.*66.67%/u],
+      ['当前任务按状态分布，最多的比最少的多几条？',/已开启 2 条.*已暂停 3 条.*已完成 1 条.*相差 2 条/u],
+      ['已暂停的全局任务和已完成的全局任务数量一样多吗？还要名字',/供应商核验.*展厅清点.*相同.*0 条/u]
+    ] as const
+    for(const [text,expected] of checks){
+      expect(interfaceCandidate(text,'scheduled'),text).toBe(true)
+      expect(await run(text),text).toMatch(expected)
+    }
+    expect((await get({})).selected).toMatchObject({status:'all',type:'all'})
+    await run('只看组件任务')
+    expect(await run('已暂停的任务占多少？')).toMatch(/当前结果共 2 条.*100%/)
+    await run('搜索不存在')
+    expect(await run('当前任务里面暂停状态的比例呢？')).toContain('为空')
+    expect((await get({})).selected).toMatchObject({status:'all',type:'component'})
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',hovered:true,violations:[]})
+  }finally{await page.close()}
+})
+
+it('aggregates enablement on the active tab without confusing a count with an authorization',async()=>{
+  const {page,run,state,get}=await fixture('plugin')
+  try{
+    expect(await run('插件中心哪个分类最多，和最少的差几项？')).toMatch(/插件 3 项.*技能 4 项.*技能最多.*应用最少.*相差 3 项/)
+    expect(await run('插件和技能这两类相差多少项？')).toMatch(/技能最多.*相差 1 项/)
+    await expect(run('插件和技能已启用的哪一类更多？')).rejects.toThrow()
+    expect(await run('插件里启用和没启用的哪边更多，差多少，名字也列出来')).toMatch(/已启用 2 项.*地图检索.*未启用 1 项.*日历桥接.*相差 1 项/)
+    await run('切到技能页签')
+    expect(await run('现在这些里面已启用的占比呢？')).toMatch(/已启用 3 项.*当前结果共 4 项.*75%/)
+    expect((await get({})).selected).toMatchObject({category:'skills'})
+    expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
+  }finally{await page.close()}
+})
+
+it('constrains a semantic comparison to named group ids and rechecks the snapshot after model latency',async()=>{
+  const {page,probe,navigate}=await fixture('scheduled')
+  try{
+    const interpret=vi.fn()
+      .mockResolvedValueOnce('["enabled","completed"]')
+      .mockResolvedValueOnce('["results","paused"]')
+      .mockResolvedValueOnce('[{"field":"type","value":"all"}]')
+      .mockResolvedValueOnce('["enabled","component"]')
+    const call=vi.fn(probe)
+    const ui=new ClientInterface(call,navigate,()=>true,interpret)
+    const text='任务里正忙活的跟已经交差的哪头更多？'
+    const run=()=>ui.run({text,local:text},new AbortController().signal,()=>{})
+    const reply=await run()
+    expect(reply).toMatch(/已开启 2 条.*已完成 1 条.*相差 1 条/u)
+    expect(interpret.mock.calls[0]![0]).not.toMatch(/晨报|清点|排班|核验|条任务|搜索框为空/u)
+    expect(call.mock.calls.at(-1)?.[0].token).toBeTruthy()
+    for(let i=0;i<3;i++)await expect(run()).rejects.toThrow()
+    interpret.mockImplementationOnce(async()=>{await probe({},new AbortController().signal);return '["paused","enabled"]'})
+    await expect(run()).rejects.toThrow()
+    expect(call.mock.calls.every(([r])=>!r.change)).toBe(true)
+    expect(navigate).not.toHaveBeenCalled()
+  }finally{await page.close()}
 })

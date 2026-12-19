@@ -3,6 +3,7 @@ import {
   type KnowledgeDocument, type KnowledgeFormat, type KnowledgeSource, type KnowledgeTotals
 } from '../../shared/knowledge-library'
 import type { KnowledgeViewResult } from '../knowledge/view-bridge'
+import { compareBuckets, statisticQuestion, type Bucket } from './interface-analysis'
 import { positionedNames } from './interface-rows'
 import { sameLabel } from './interface-speech'
 
@@ -38,12 +39,13 @@ export function fileFacets(text:string){
   return {selected,sources,saved:/收藏(?:过|的|文件)|已收藏/u.test(text)}
 }
 
-function describeBytes(bytes:number){
+function fileSize(bytes:number){
   const unit=['字节','KB','MB','GB','TB']
   let scale=0
   while(bytes>=1024 && scale<unit.length-1){bytes/=1024;scale++}
-  return '，共 '+Number(bytes.toFixed(2))+' '+unit[scale]
+  return Number(bytes.toFixed(2))+' '+unit[scale]
 }
+const describeBytes=(n:number)=>'，共 '+fileSize(n)
 
 // Inspect subsets of the visible result without changing the view, undo
 // history, or the library scope. Use the preview for *names only*. For
@@ -68,9 +70,11 @@ export function fileGroups(view:KnowledgeViewResult,text:string,limit:number,wit
       for(const key of other.selected)if(!selected.includes(key))selected.push(key)
     }
   }
-  const bySize=/占(?:用|了)|多大|(?:各自|分别|总|合计|共计|各)的?(?:体积|大小)|合计.{0,6}(?:大小|多大)|加起来.{0,6}多大|总体积/u.test(text)
-  const byFormat=/(?:各|每|不同).{0,3}(?:格式|类型)|按(?:文件)?格式/u.test(text)
-  const bySource=/(?:各|每|不同).{0,3}来源|按来源/u.test(text)
+  const analysis=statisticQuestion(text)&&!/排序|升序|降序|放最?[前后]|排(?:到|在)/u.test(text)
+  const sizeComparison=analysis&&/体积|空间|容量|大小|字节|占地/u.test(text)&&!/份数|数量|几份/u.test(text)
+  const bySize=sizeComparison||/占(?:用|了)|多大|(?:各自|分别|总|合计|共计|各)的?(?:体积|大小)|合计.{0,6}(?:大小|多大)|加起来.{0,6}多大|总体积/u.test(text)
+  const byFormat=analysis&&/格式|文件类型/u.test(text)||/(?:各|每|不同).{0,3}(?:格式|类型)|按(?:文件)?格式/u.test(text)
+  const bySource=analysis&&/来源/u.test(text)||/(?:各|每|不同).{0,3}来源|按来源/u.test(text)
   if(!selected.length&&!sources.length&&!saved&&!bySize&&!byFormat&&!bySource)return
   if(/排除|除了|以外|不含|除外|未收藏|没(?:有)?收藏|不算|不是|非(?:PDF|PPT|Excel|Word)/iu.test(text))
     throw Error('请说明想统计的文件格式、来源或收藏范围')
@@ -81,6 +85,7 @@ export function fileGroups(view:KnowledgeViewResult,text:string,limit:number,wit
   if(selected.length>1&&sources.length>1&&!/交叉|分别按|分来源|分格式/u.test(text))
     throw Error('请说明希望分别统计哪些格式和来源')
   const details:string[]=[]
+  const buckets:Bucket[]=[]
   // A list-wide total and per-format counts are independent projections.
   // The preview page alone cannot supply either value for large lists.
   if(bySize&&(selected.length||sources.length||saved)&&
@@ -94,6 +99,7 @@ export function fileGroups(view:KnowledgeViewResult,text:string,limit:number,wit
       const count=groups.reduce((sum,bucket)=>sum+bucket.count,0)
       const bytes=groups.reduce((sum,bucket)=>sum+bucket.bytes,0)
       const title=[saved?'已收藏':'',source&&knowledgeSources[source],format&&knowledgeFormats[format]].filter(Boolean).join('')||'当前结果'
+      buckets.push({label:title,count:sizeComparison?bytes:count})
       let label=title+' '+count+' 份'
       if(bySize)label+=describeBytes(bytes)
       if(limit&&count){
@@ -107,6 +113,12 @@ export function fileGroups(view:KnowledgeViewResult,text:string,limit:number,wit
       }
       details.push(label)
     }
+  }
+  if(analysis){
+    const total=sizeComparison?totals.reduce((sum,item)=>sum+item.bytes,0):view.count
+    const summary=compareBuckets(text,buckets,{label:sizeComparison?'当前结果占用空间':'当前结果',count:total},
+      sizeComparison?fileSize:n=>n+' 份')
+    if(summary)details.push(summary)
   }
   return details.join('。')
 }

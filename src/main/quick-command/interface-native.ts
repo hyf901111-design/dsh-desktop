@@ -1,3 +1,4 @@
+import { analysisCandidate } from './interface-analysis'
 import { boardCandidate, type BoardControls } from './interface-board'
 import { sameSpokenViewCommand } from './interface-choice'
 import { extractQuery, spokenQuery } from './interface-query'
@@ -29,7 +30,7 @@ export function nativeCandidate(text:string,mode?:string){
   if(mode==='research')return boardCandidate(text)
   if(mode==='messaging')return draft.test(text)&&(draftAction.test(text)||question.test(text))
   if(mode!=='knowledge'||control.test(text))return false
-  if(undoFileFilter(text)||onlyFormats(text))return true
+  if(undoFileFilter(text)||onlyFormats(text)||analysisCandidate(text,mode))return true
   return (documents.test(text)||/剩[多几下]|匹配|只看|有几份|多少份|大到小|小到大|最新的/u.test(text))&&(cmd.test(text)||question.test(text)||filterAction.test(text)||orderBy.test(text)||undoFileFilter(text))
 }
 
@@ -44,7 +45,7 @@ function filterPlan(raw:string,base:KnowledgeFilter){
   const scoped=clearOnly(text)
   if(scoped&&scoped!=='清空搜索词')throw Error('请说明要清除的文件筛选条件')
   const body=spokenQuery(viewDirective(scoped??onlyFormats(text)??text))
-  const read=protect||question.test(body)||/(?:看看|看一下|看下|检查).{0,10}(?:有|是|现在|当前)/u.test(body)
+  const read=protect||analysisCandidate(body,'knowledge')||question.test(body)||/(?:看看|看一下|看下|检查).{0,10}(?:有|是|现在|当前)/u.test(body)
   if(read)return
   if(/(?:恢复|还原|退回)(?:到)?(?:刚才|上一步|上一组|上次)(?:的)?(?:文件)?筛选/u.test(body))return 'undo'
   if(/撤|(?:恢复|还原).{0,10}(?:之前|原先|刚才|原来)|(?:恢复|还原).{0,6}(?:搜|查找)|不要|别(?!的)|只读|别动|无需|不用|不变|除了|而非|不看|去掉.{1,8}(?:文件|资料|文档)|(?:标为|设为|设成|标成)/u.test(body))throw Error('请明确要保留和调整的文件条件')
@@ -132,7 +133,7 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
   const paired=local&&sameSpokenViewCommand(text,local,'library')
   const plan=filterPlan(paired?text.replace(/[?？]$/u,''):text,before.filter)
   if(!plan){
-    if(!question.test(text)&&!protectedInterfaceRead(text))throw Error('请明确要查阅或调整的文件条件')
+    if(!question.test(text)&&!protectedInterfaceRead(text)&&!analysisCandidate(text,'knowledge'))throw Error('请明确要查阅或调整的文件条件')
     return fileReply(before,text,true,local)
   }
   if(command.readOnly||local&&!paired&&!isDeepStrictEqual(plan,filterPlan(local,before.filter)))throw Error(conflict)

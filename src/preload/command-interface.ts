@@ -186,6 +186,10 @@ function observe(doc:Document,host:InterfaceHost):State{
     const rows=[...root.querySelectorAll('.ig-list .ig-row')]
     list(facts,rows,'.ig-row-main strong')
     group(data,'results',rows,'.ig-row-main strong')
+    for(const tab of tabs??[]){
+      const count=label(tab.querySelector('small'))
+      if(/^\d{1,8}$/u.test(count))data.groups!['category.'+tab.dataset.tab]={count:Number(count),names:[]}
+    }
     const enabled=rows.filter(r=>r.querySelector('.ig-row-meta [data-enabled=true]')).length
     const off=rows.filter(r=>r.querySelector('.ig-row-meta [data-enabled=false]')).length
     if(enabled+off===rows.length){

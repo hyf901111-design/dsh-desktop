@@ -1,3 +1,4 @@
+import { analysisCandidate, analyzeList } from './interface-analysis'
 import { resolveControl } from './interface-controls'
 import { countedViewSearch } from './interface-query'
 import { asksCapabilities, describeCapabilities } from './interface-catalog'
@@ -146,6 +147,18 @@ export class ClientInterface {
     const query=protectedInterfaceRead(text)??text
     const head=viewDirective(query)
     const followUp=slot?.report??(head===query?'':query.slice(head.length))
+    // Give a comparison its own read-only path before word matching can
+    // mistake a state for an instruction. A model can select group IDs
+    // only. Validate the original snapshot again after an async read.
+    if(!slot&&!followUp&&analysisCandidate(query,view.surface)){
+      const analysis=await analyzeList(interfaceLabels(query),view,local&&interfaceLabels(protectedInterfaceRead(local)??local),this.interpret,signal)
+      if(analysis){
+        check()
+        await this.probe({token:view.token},signal)
+        check()
+        return analysis
+      }
+    }
     const attrs=slot||followUp?undefined:readRowAttributes(view,query)
     if(attrs)return (view.facts.filters?view.facts.filters+'。':'')+attrs
     const option=!slot&&local&&!request.readOnly&&!protectedInterfaceRead(text)&&!protectedInterfaceRead(local)?
