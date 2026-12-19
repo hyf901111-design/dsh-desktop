@@ -467,3 +467,14 @@ it('protects an unfinished manifest and a private stdio setup during right panel
     await expect(f.view.workspace({action:'inspect'})).rejects.toThrow(/切换/)
   }finally{f.view.dispose()}
 })
+
+it('selects a newly saved integration after a right chat write and preserves a draft made in the meantime',async()=>{
+  const f=await fixture()
+  try{
+    await f.view.refreshManaged({id:'plugin-1'})
+    expect(await f.view.workspace({action:'inspect'})).toMatchObject({page:'detail',selectedId:'plugin-1'})
+    await f.view.workspace({action:'connection',draft:{type:'api',name:'草稿'}})
+    await f.view.refreshManaged({id:'plugin-1'})
+    expect(await f.view.workspace({action:'inspect'})).toMatchObject({page:'connection',draft:{name:'草稿'}})
+  }finally{f.view.dispose()}
+})

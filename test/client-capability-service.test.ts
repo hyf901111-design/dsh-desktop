@@ -411,3 +411,27 @@ it('manages task history, workspace form, explicit grants, run and delete throug
   expect(store.list()).toHaveLength(0)
  }finally{await rm(root,{recursive:true,force:true})}
 })
+
+it('binds plugin authoring to the actual right panel request, blocks accidental edits and returns a verified row',async()=>{
+  const h=harness(),changed=vi.fn(),review=vi.fn(async()=>true)
+  const rows:any[]=[]
+  const integrations=vi.fn(async(command:any)=>{
+    if(command.type==='snapshot')return {type:'snapshot',snapshot:{rows,revision:rows.length}}
+    expect(command.type).toBe('save-skill')
+    expect(command.content).toContain('整理记录')
+    rows.push({id:'mine',name:'周报',enabled:true,revision:1,kind:'skill',tab:'skills'})
+    return {type:'operation',operation:{status:'succeeded',entityId:'mine',id:'installed'}}
+  })
+  h.o.management=(instruction:string,current:()=>boolean)=>managementCapabilities({tasks:vi.fn(),integrations:integrations as any,changed,review},instruction,current)
+  h.bind('integrations')
+  const args={name:'周报',body:'整理记录',description:'写周报'}
+  const read=managementTurn(h,'integrations','请列出技能，不要创建')
+  expect((await read('integrations.save_skill',args)).status).toBe('failed')
+  expect(review).not.toHaveBeenCalled()
+  const write=managementTurn(h,'integrations','请创建一个周报技能','2')
+  expect(await write('integrations.save_skill',args)).toMatchObject({status:'succeeded',data:{id:'mine',name:'周报'}})
+  expect(changed).toHaveBeenCalledWith('integrations',{id:'mine'})
+  expect(rows).toHaveLength(1)
+  h.bind('scheduled')
+  await expect(write('integrations.list')).rejects.toThrow()
+})

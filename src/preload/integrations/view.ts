@@ -55,6 +55,7 @@ export class IntegrationView {
     private preview?: SkillPreview;
     private operation?: UiOperation;
     private operationTimer?: ReturnType<typeof setTimeout>;
+    private formWaitUntil = 0;
     private snapshotTimer?: ReturnType<typeof setInterval>;
     private busy = false;
     private busyCommand?: {type: IntegrationCommand['type']; id?: string};
@@ -190,7 +191,11 @@ export class IntegrationView {
             const mode=this.root?.querySelector<HTMLSelectElement>('[name=importMode]');
             if (action==='import-skill' && mode && command.mode) mode.value=command.mode;
             const prior=this.operation?.id;
-            await this.performAction(action);
+            // Most local writes finish immediately. Let the regular operation
+            // callback refresh the editor before the next right-panel command.
+            this.formWaitUntil=Date.now()+1800;
+            try { await this.performAction(action); }
+            finally { this.formWaitUntil=0; }
             if (!active()) throw Error('插件工作区已切换。');
             if (!this.operation || this.operation.id===prior) throw Error('提交未完成，请检查中间区中的必填项。');
             return {...this.workspaceState(),operationId:this.operation.id};
@@ -333,6 +338,20 @@ export class IntegrationView {
         this.history.pop();
         this.render(this.route.scrollTop ?? 0);
     }
+    async refreshManaged(saved?:{id:string}) {
+        const epoch=this.epoch, version=this.draftVersion;
+        await this.refresh(true);
+        if (epoch!==this.epoch || version!==this.draftVersion || this.host.current()?.surface!=='integrations' ||
+            this.busy || this.dialogId || this.pendingActions.size || this.workspaceState().dirty) return;
+        const entity=saved && this.snapshot.rows.find(row=>row.id===saved.id);
+        if (entity) {
+            this.history=[{page:'list',tab:entity.tab}];
+            this.navigate({page:'detail',tab:entity.tab,id:entity.id});
+        } else if (this.route.page==='detail' && !this.snapshot.rows.some(row=>row.id===this.routeId())) {
+            this.navigate({page:'list',tab:this.route.tab});
+            this.history=[this.route];
+        }
+    }
     async refresh(quiet = false) { const epoch = this.epoch, seq = ++this.refreshSeq; if(!quiet){this.loading = true; this.render();} try {
         const reply = await this.request({ type: 'snapshot' }, 'snapshot');
         if (epoch !== this.epoch || seq !== this.refreshSeq)
@@ -389,11 +408,19 @@ export class IntegrationView {
         this.updateBusy();
         this.renderFeedback();
     } }
-    private async followOperation(epoch: number, done?: () => void, mutationSeq = this.mutationSeq) { if (mutationSeq !== this.mutationSeq) return; if (epoch !== this.epoch) {
+    private async followOperation(epoch: number, done?: () => void, mutationSeq = this.mutationSeq): Promise<void> { if (mutationSeq !== this.mutationSeq) return; if (epoch !== this.epoch) {
         this.busy = false;this.message='';this.updateBusy();this.renderFeedback();
         return;
     } const op = this.operation; if (!op)
         return; this.message = op.message || (op.status === 'succeeded' ? '操作已完成' : '正在处理…'); this.renderFeedback(); if (op.status === 'pending' || op.status === 'running') {
+        if (this.formWaitUntil>Date.now()) {
+            await new Promise(resolve=>setTimeout(resolve,50));
+            if (mutationSeq!==this.mutationSeq || epoch!==this.epoch) return this.followOperation(epoch,done,mutationSeq);
+            const next=await this.request({type:'operation',id:op.id},'operation');
+            if (mutationSeq!==this.mutationSeq || epoch!==this.epoch) return this.followOperation(epoch,done,mutationSeq);
+            this.operation=next.operation;
+            return this.followOperation(epoch,done,mutationSeq);
+        }
         this.operationTimer = setTimeout(() => { void (async () => { try {
             const next = await this.request({ type: 'operation', id: op.id }, 'operation');
             if (mutationSeq !== this.mutationSeq) return;

@@ -843,7 +843,7 @@ function initializeUi(): void {
   const refreshManagement = (_event: unknown, app: string, saved?:{id:string;draftRevision?:string}) => {
     if (app !== workspaceSurfaceHost.current()?.surface) return
     if (app === 'scheduled') void scheduledView.refresh(saved)
-    if (app === 'integrations') void integrationView.refresh(true)
+    if (app === 'integrations') void integrationView.refreshManaged(saved)
   }
   ipcRenderer.on('management:changed',refreshManagement)
   window.addEventListener('unload',()=>{unbindManagement();ipcRenderer.removeListener('management:changed',refreshManagement)},{once:true})
