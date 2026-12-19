@@ -52,12 +52,20 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     const host = parent
     const openedFromClient = parent.isFocused()
     driver.warm()
+    let anchor: ReturnType<typeof commandBounds> | undefined
+    let location = ''
     const placement = () => {
       const host = parent.getBounds()
       const display = screen.getDisplayNearestPoint({
         x:host.x+Math.floor(host.width/2), y:host.y+Math.floor(host.height/2)
       })
-      return commandBounds(display)
+      const {x,y,width,height} = display.workArea
+      const key = [display.id,x,y,width,height].join('/')
+      if (!anchor || key!==location) {
+        anchor=commandBounds(display,screen.getCursorScreenPoint())
+        location=key
+      }
+      return anchor
     }
     const {width,x,y} = placement()
     const webPreferences = { preload:join(import.meta.dirname, '../preload/quick-command.cjs'),
@@ -268,6 +276,9 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
       window.webContents.send('quick-command:shortcut', bound ? 'Fn + 空格' :
         fallback ? 'Ctrl + Alt + 空格' : '', voice.commandCloudAvailable)
       contents.send('quick-command:shown', true)
+      // Loading the renderer can take long enough for the user to move.
+      // Sample once at reveal, then keep it stable on host resizes.
+      anchor = undefined
       place()
       window.showInactive()
       if (listen) controller.microphone()

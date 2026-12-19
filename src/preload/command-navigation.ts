@@ -1,5 +1,5 @@
 import type { ClientControl, ClientTarget, ProjectApp } from '../shared/command-navigation'
-import { pointAtCommand } from './command-pointer'
+import { ownsCommandPreview, pointAtCommand } from './command-pointer'
 import { openSidebarAppSession } from './sidebar-app-sessions'
 import { findWorkspaceSession } from './workspace-view-shortcuts'
 import { requestWorkspaceProjects } from './workspace-welcome'
@@ -20,6 +20,22 @@ const titleKey = (value: string) => value.normalize('NFKC').trim().toLowerCase()
 // an empty dialog block every subsequent app switch or hide its result.
 // Ownership ends on the first edit, even if the original text is restored.
 const commandQueries = new WeakMap<HTMLInputElement, string>()
+// Changing applications after a spoken Explore preview should not require
+// a separate close command. A manually opened or touched preview stays put.
+// Never dismiss an overlay to reach a relative target underneath it.
+export async function prepareClientNavigation(doc: Document, action: ClientTarget, signal: AbortSignal) {
+  if (!prepareSearchNavigation(doc, action, signal)) return false
+  const preview = doc.querySelector<HTMLDialogElement>('dialog[data-explore-menu][open]')
+  if (!preview || typeof action === 'object' && action.kind === 'explore') return true
+  if (!ownsCommandPreview(preview) || doc.querySelector('.VOzbGW_overlay,dialog[open]:not([data-explore-menu])')) return false
+  if (typeof action !== 'string' && !['knowledge','plugin','factory','search','settings'].includes(action.kind)) return false
+  if (!pointAtCommand(preview.querySelector<HTMLElement>('[data-explore-close]'),true)) return false
+  const until = Date.now()+800
+  while (!signal.aborted && preview.open && Date.now()<until)
+    await new Promise(resolve=>doc.defaultView!.setTimeout(resolve,20))
+  return !signal.aborted && !preview.open && !doc.querySelector('dialog[open],.VOzbGW_overlay')
+}
+
 export function prepareSearchNavigation(doc: Document, action: ClientTarget, signal: AbortSignal) {
   if (signal.aborted) return false
   const dialog = doc.querySelector<HTMLDialogElement>('dialog.srb-session-search[open]')

@@ -8,15 +8,28 @@ beforeAll(async()=>{
   const pw=await import(process.env.PLAYWRIGHT_MODULE_PATH?pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href:'playwright')
   const result=await build({bundle:true,write:false,format:'iife',loader:{'.css':'text','.svg':'dataurl'},stdin:{
     resolveDir:process.cwd(),contents:`
-    import {pointAtCommand, pointAtShortcut, watchCommandInput,commandNavigating} from './src/preload/command-pointer'
+    import {pointAtCommand, pointAtShortcut, watchCommandInput,commandNavigating,openCommandPreview} from './src/preload/command-pointer'
     import {commandNumbers} from './src/preload/command-numbers'
-    import {runClientControl,prepareSearchNavigation} from './src/preload/command-navigation'
+    import {runClientControl,prepareClientNavigation} from './src/preload/command-navigation'
     import {showSidebarSessionSearch} from './src/preload/sidebar-session-search'
     import {clientCommands} from './src/shared/command-navigation'
     const $=selector=>document.querySelector(selector)
     const ledger=window.ledger={physical:[],virtual:[],opened:[],takeovers:0}
     const input=watchCommandInput(document,()=>ledger.takeovers++)
     const numbers=commandNumbers(document)
+    window.preflight=(target)=>prepareClientNavigation(document,target,new AbortController().signal)
+    window.preview=()=>{
+      let dialog=$('dialog[data-explore-menu]')
+      if (!dialog) {
+        dialog=document.createElement('dialog')
+        dialog.dataset.exploreMenu=''
+        dialog.innerHTML='<button data-explore-close>收起</button><button id=manualPick>切换</button>'
+        dialog.firstChild.onclick=()=>dialog.close()
+        document.body.append(dialog)
+      }
+      openCommandPreview(dialog)
+      return dialog
+    }
     window.shortcut=target=>pointAtShortcut(document,target)
     const observation=window.observe=()=>({
       ...ledger,focus:document.activeElement?.id,selection:window.getSelection()?.toString(),
@@ -52,7 +65,7 @@ beforeAll(async()=>{
             action=numbers.take(action.value)
             if(!action)return false
           }
-          if(!prepareSearchNavigation(document,action,abort.signal))return false
+          if(!await prepareClientNavigation(document,action,abort.signal))return false
           const ok=await runClientControl(document,action,abort.signal,async()=>{throw Error('unexpected fallback')})
           if(abort.signal.aborted)return 'interrupted'
           if(!ok)return false
@@ -208,5 +221,26 @@ it('distinguishes a shortcut hidden in More from a visible app obscured by anoth
     expect(await page.evaluate('shortcut("home")')).toBe(false)
     await page.evaluate(`document.querySelector('#a').hidden=true;document.querySelector('#a').style.display='none'`)
     expect(await page.evaluate('shortcut("home")')).toBe(true)
+  })
+})
+
+it('does not close an Explore preview after manual takeover, even on a rapid close and reopen',async()=>{
+  await fixture(async(page)=>{
+    await page.locator('#manual').focus()
+    await page.evaluate('preview().close();preview();void 0')
+    await page.waitForTimeout(30)
+    expect(await page.evaluate("preflight({kind:'pick',list:'projects',position:1})")).toBe(false)
+    expect(await page.evaluate("preflight('messaging')")).toBe(true)
+    expect(await page.locator('dialog[open]').count()).toBe(0)
+    expect(await page.evaluate('observe().focus')).toBe('manual')
+    await page.evaluate('preview();void 0')
+    await page.locator('#manualPick').click()
+    expect(await page.evaluate("preflight('research')")).toBe(false)
+    expect(await page.locator('dialog[open]').count()).toBe(1)
+    await page.keyboard.press('Escape')
+    expect(await page.locator('dialog[open]').count()).toBe(0)
+    await page.evaluate("document.querySelector('dialog').showModal()")
+    expect(await page.evaluate("preflight('home')")).toBe(false)
+    expect(await page.locator('dialog:modal').count()).toBe(1)
   })
 })

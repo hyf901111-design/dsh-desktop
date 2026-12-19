@@ -90,7 +90,7 @@ import { mountFigmaMotionController } from './figma-motion-controller'
 import { getFactoryProfile, getFactoryApp, setFactoryCatalogStorage, setFactoryProfile } from './app-factory/catalog'
 import { mountHomeAppShortcuts } from './home-app-shortcuts'
 import { mountNavigationShortcuts } from './navigation-shortcuts'
-import { prepareSearchNavigation, runClientControl } from './command-navigation'
+import { prepareClientNavigation, runClientControl } from './command-navigation'
 import { clearCommandPointer, pointAtShortcut, watchCommandInput } from './command-pointer'
 import { commandNumbers } from './command-numbers'
 import { onSidebarAppSession } from './sidebar-app-sessions'
@@ -1052,7 +1052,7 @@ function initializeUi(): void {
       const origin = workspaceSurfaceHost.current()
       const previous = commandBrowser
       commandBrowser = undefined
-      if (!prepareSearchNavigation(document, app, task.signal)) return
+      if (!await prepareClientNavigation(document, app, task.signal) || task.signal.aborted) return
       if (typeof app === 'string' || app.kind === 'factory') {
         if (document.querySelector('.VOzbGW_overlay,dialog[open]')) return
         if (!pointAtShortcut(document, typeof app === 'string' ? app : app.page) || task.signal.aborted) return

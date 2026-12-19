@@ -18,3 +18,18 @@ it('shows on the bar and stays visible through the protruding close button only 
   expect(overCommand(rect,{x:4620,y:82},true)).toBe(false)
   expect(overCommand({...rect,height:134},{x:4620,y:82},false)).toBe(true)
 })
+
+it('keeps the bubble and overhanging close button off a parked pointer on either display',()=>{
+  for (const width of [280,410,1024,3008]) for (const offset of [-width,0]) {
+    const bounds={x:offset,y:-770,width,height:760}
+    const display={bounds,workArea:{...bounds,y:-728,height:718}}
+    const base=commandBounds(display)
+    for (const dx of [-5,0,10,60,120,239]) {
+      const pointer={x:base.x+dx,y:base.y+(dx<=0?-4:14)}
+      const next=commandBounds(display,pointer)
+      expect(overCommand({...next,height:36},pointer,true)).toBe(false)
+      expect(next.x).toBeGreaterThanOrEqual(offset+5)
+      expect(next.x+next.width+5).toBeLessThanOrEqual(offset+width)
+    }
+  }
+})

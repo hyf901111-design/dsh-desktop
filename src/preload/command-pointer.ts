@@ -82,12 +82,25 @@ export function pointAtShortcut(doc: Document, destination: string) {
   return !visible
 }
 
+// A subsequent page change may dismiss only an untouched, voice-owned
+// preview. DOM attributes are styling, never proof of ownership.
+const previews = new WeakMap<HTMLDialogElement, AbortController>()
+const untouched = new WeakSet<HTMLDialogElement>()
+export const ownsCommandPreview = (dialog: HTMLDialogElement) =>
+  untouched.has(dialog) && dialog.open && !dialog.matches(':modal')
+
 // Both show() and showModal() run the browser's focusing steps. For a
 // spoken preview, use the non-modal open state without moving the caret.
 // A physical click can still enter the preview and type normally.
 export function openCommandPreview(dialog: HTMLDialogElement) {
   const doc = dialog.ownerDocument
   const win = doc.defaultView!
+  // close events are queued. A closed and immediately reused dialog must
+  // neither lose its new escape handler nor retain the previous one.
+  previews.get(dialog)?.abort()
+  const current = new win.AbortController()
+  previews.set(dialog,current)
+  untouched.add(dialog)
   const dismiss = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.key !== 'Escape' || event.isComposing ||
         !dialog.open || !dialog.isConnected || doc.querySelector('dialog:modal')) return
@@ -96,13 +109,16 @@ export function openCommandPreview(dialog: HTMLDialogElement) {
     if (dialog.dispatchEvent(cancel)) dialog.close()
   }
   const cleanup = () => {
-    win.removeEventListener('keydown',dismiss)
+    if (dialog.open) return
+    current.abort()
+    previews.delete(dialog)
+    untouched.delete(dialog)
     delete dialog.dataset.sirenPreview
   }
   dialog.dataset.sirenPreview = ''
   dialog.open = true
-  win.addEventListener('keydown',dismiss)
-  dialog.addEventListener('close',cleanup,{once:true})
+  win.addEventListener('keydown',dismiss,{signal:current.signal})
+  dialog.addEventListener('close',cleanup,{signal:current.signal})
 }
 
 // Track physical input even before the first command. A gesture may have
@@ -114,6 +130,7 @@ export function watchCommandInput(doc: Document, onTakeOver?: () => void) {
   let dragging = false
   let edited: Element | null = null
   const takeOver = () => {
+    for (const dialog of doc.querySelectorAll<HTMLDialogElement>('dialog[open]')) untouched.delete(dialog)
     clearCommandPointer(doc)
     navigation.get(doc)?.abort()
     onTakeOver?.()
