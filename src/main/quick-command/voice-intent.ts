@@ -58,6 +58,16 @@ function clientPrefix(input: string, recent: boolean) {
     recent && /^(?:就)?(?:点|选|看|把)?第[一二三四五六七八九十0-9]/u.test(body)
 }
 
+// A navigation verb plus a built-in destination can resemble a generic
+// desktop task when an ASR omits the pause before a short explanation.
+// Do not require a screen-reading model or permit arbitrary UI clicks for
+// these. Keep external apps and explicit user-content operations separate.
+export function focusedNavigation(text:string) {
+  if (!text || text.length>90 || vetoSpeech(text) || /(?:输入|复制|修改|填写|搜索|查找|发送|提交|打开名为|标题|叫做|浏览器|网页|网址|网站|桌面|系统|微信|钉钉|飞书|外部|[「」“”《》"']|[a-z])/iu.test(text)) return false
+  const body = text.replace(polite,'')
+  return /^(?:把|将)?(?:切换?到|切回|换到|转到|去|进入|打开|回到|展开|收起|关闭)?(?:一下|一?下子)?(?:工作首页|工作主页|插件中心|研究看板|定时任务|图像工厂|知识库|应用程序|管理我的应用|主题壁纸|管理用量|最近项目|左侧栏|右侧栏|底部面板|右侧屏|聊天|笔记|表格|演示文稿)(?:[，,。]|那边|这里|这边|那儿|去|吧|页|我|帮我|给我|先|再|$)/u.test(body)
+}
+
 // Only repair the command boundary, never the contents of a field or query.
 // Don't infer a click, send or deletion from a similar-sounding verb.
 function commandTranscript(text:string, recent:boolean) {
@@ -185,6 +195,11 @@ export class VoiceIntent {
     if (this.peaks[0]! < Math.max(.08,recent ? this.reference * .38 : 0)) return false
     if (vetoSpeech(body) || physical.test(body) ||
         /不要|不用|别|(?<!能)不能|禁止|如果|不许|密码|验证码|支付|删除|发送|授权|转账|提交/u.test(body)) return false
+    // Start sending speech while the named destination is still forming.
+    // Do not relax the local veto or accept a partial as an instruction.
+    if (preferClient && !question.test(body) && !narration.test(body) &&
+        /^(?:请你?|劳驾|麻烦你?|帮我|替我|给我|带我|让我|我想|我要)(?:先|再|直接|顺便|帮我|给我|过去|回去)*(?:换到|切回|转到|去|看一下|瞧瞧|看看|拉开|调出|合上|藏起|收起|展开|切到|回到|进入|打开)(?:工作[首主]|定时|[左右]侧|右边栏|左边栏|底部|知[识事]|最近项|笔记|研究|看板|演示|图像|表格|聊天|设置|应用程|管理我|管理用|探索|插件|主题壁|[主首]页)/u.test(request) &&
+        !/问|觉得|听|会不会|(?:过去|以后|过会|等会|稍后|待会)再|要是|如果|是否|手机|号码|密钥|证件/u.test(body)) return true
     if (preferClient && (completeClientRequest(request,recent) || clientPrefix(body,recent) || clientSpeechAttempt(request) || canPlanClient(request))) return true
     if (question.test(body) || narration.test(body)) return false
     return /^(?:在?奥德赛|打开|切换|展开|折叠|收起|收集(?=(?:左|右)侧栏|侧边栏|底部面板)|关闭|回到|返回|新建|创建|进入|按时间|按工作区|搜索|查找|查看|启动|点开|管理我的应用|(?:显示|隐藏|点击|点一下|点|选|选择)(?:按钮|控件)?编号|(?:点|点击|选|选择)?第[一二三四五六七八九十\d]|open\b|switch to\b|go to\b)/iu.test(body)

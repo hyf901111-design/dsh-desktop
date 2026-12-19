@@ -1,6 +1,6 @@
 // Produce candidates, never actions. The regular command parser still has
 // to resolve every UI label and check ownership of each list selection.
-const qualifier = /^(?:(?:嗯|呃|啊|哎|那个|那就|那咱们|咱们|那(?=去|先|再|给|帮|开|回|把|切|进|看|换)|还是(?=给我|帮我|请|麻烦)|直接|好[的了]?|行了|现在|然后|接着|接下来|先|再|就|也|还要|顺便|顺手|请你?|麻烦你?|劳驾|你帮我|你给我|帮忙|帮我|给我|替我|带我|让我|我想要?|我需要|我要|我先|我再|从这[儿里])[，,、\s]*)+/u
+const qualifier = /^(?:(?:嗯|呃|啊|哎|那个|那就|那咱们|咱们|这就|这[次回](?:可以|先|咱们)|接下去|那(?=去|先|再|给|帮|开|回|把|切|进|看|换)|还是(?=给我|帮我|请|麻烦)|直接|好[的了]?|行了|现在|然后|接着|接下来|先|再|就|也|还要|顺便|顺手|请你?|麻烦你?|劳驾|你帮我|你给我|帮忙|帮我|给我|替我|带我|让我|我想要?|我需要|我要|我先|我再|从这[儿里])[，,、\s]*)+/u
 const request = /^(?:请问)?(?:你|您)?(?:可不可以|能不能|能否|可以|能|方便)(?:请你)?/u
 const tag = /[，,]?(?:好不好|行不行|好[吗么]|行[吗么]|可以[吗么]|成吗|成不成|可以不|行不)[呀啊]?[?？]?$/u
 const suffix = /(?:一下下?|一下子|(?<!底)下)?(?:吧|啊|呀|啦|呗|哈|哦|噢|嘛)?(?:[，,]?谢谢你?)?$/u
@@ -49,7 +49,7 @@ function controlNoun(raw: string) {
   const noun = raw.replace(/^(?:用来|可以)?(?:做|写|记|制作)(演示文稿|演示|幻灯片|表格|笔记|PPT)的(?:地方|界面|页面)$/iu,'$1')
     .replace(/^(?:[这那]一?[个项块栏]|一[个份篇张]|屏幕上面?的?|界面上的?)/u,'')
     .replace(/(?:的?那一?个|[这那]一?[块项栏]|[这那]个地方|这部分|那部分)$/u,'')
-    .replace(/(?:那页|这页|那边|这边|那里|这里|里边|里面|那儿|这儿|里|那一页|这一页|[这那]个(?:页面|模式|应用|界面|功能))$/u,'')
+    .replace(/(?:那页|这页|那边|这边|那里|这里|里边|里面|那儿|这儿|里|[这那]一?(?:页|项|栏)|[这那]个(?:页面|模式|应用|界面|功能))$/u,'')
   const side = /^(左|右)(?:侧|边|面|手边|手侧|方)?的?(?:这|那)?(?:一?[个块条列排溜])?(?:侧边栏|侧栏|边栏|栏|侧面板|面板|工具条|工具栏|导航栏|菜单栏|菜单|导航|会话列表|列表|边的栏|窗口|栏位|对话框)?$/u.exec(noun)
   if (side && noun.length>1) return side[1]+'侧栏'
   if (/^(?:底部|底下|下面|下方|下边|最下方|最下面)的?(?:那|这)?(?:一?[个块条排])?(?:面板|栏|工具栏|工具条|窗口|底栏|抽屉)?$/u.test(noun)) return '底部面板'
@@ -77,7 +77,7 @@ function lookup(words: string) {
 }
 
 function ordering(words: string) {
-  const order = /^(?:把|将)?(?:左边|左侧栏?|侧边栏?|侧栏|左边栏)?(?:里|上)?的?(?:这些|那些)?(?:会话列表|对话列表|会话|对话|列表)?(?:还是)?(?:给我|帮我)?(?:切换|换|改|切)?(?:成|到|回)?按(?:照)?(时间(?:顺序|先后)?|最近(?:用|使用|打开|访问)?过?的?(?:时间)?|工作区|目录|项目)(?:来)?(?:排一排|排列|排序|排|分开看|分开显示|显示|展示|分组|分类|归类|分一下组|视图)(?:会话|对话)?$/u.exec(words)
+  const order = /^(?:把|将)?(?:左边|左侧栏?|侧边栏?|侧栏|左边栏)?(?:里|上)?的?(?:这些|那些)?(?:会话列表|对话列表|会话|对话|列表)?(?:还是|我想|就)?(?:给我|帮我)?(?:切换|换|改|切)?(?:成|到|回)?按(?:照)?(时间(?:顺序|先后)?|最近(?:用|使用|打开|访问)?过?的?(?:时间)?|工作区|目录|项目)(?:来)?(?:排一排|排列|排序|排|分开看|分开显示|显示|展示|分组|分类|归类|分一下组|视图)(?:会话|对话)?$/u.exec(words)
   if (order) return /工作区|目录|项目/u.test(order[1]!) ? '按工作区显示' : '按时间显示'
   if (/^(?:把|将)?(?:左侧栏|左边栏|左栏|侧边栏|会话列表|会话)?(?:切换|换|改|切)(?:成|到|回)(?:按)?(?:时间|最近会话|最近使用|工作区|目录|项目)(?:视图|模式|分组)?$/u.test(words))
     return /工作区|目录|项目/u.test(words) ? '按工作区显示' : '按时间显示'
@@ -94,7 +94,7 @@ function numbering(words: string) {
 // A bare document type opens its app. Only a creation verb and an
 // explicit blank modifier may produce a document. Never derive its type
 // from a classifier (一张 could mean a board or a sheet).
-const makeVerb = /新建|创建|新开|起草|起|建|开|来|弄|做/
+const makeVerb = /新建|创建|新开|新起草?|起草|起|建|开|来|弄|做/
 const unit = /(?:一|1)?[个张篇份本项段场套页块幅册]/
 const blank = /(?:纯)?空白的?|空的?/
 const makeDocument = new RegExp('^('+makeVerb.source+')('+unit.source+')?(?:全?新的?)?('+blank.source+')?(.*)$','u')
@@ -131,7 +131,7 @@ const close = [
   /(?:收|缩|折叠|折|叠|藏|隐藏|合)(?:起来|起|回去|回|好|掉|上|拢|一收|了)?/,
   /关(?:闭|掉|上|了|回去|起来)?|退出|退掉|退出来|撤掉|去掉/,
 ]
-const move = /(?:切换|切|换|跳转|跳|转|返回|回|进|退回|前往|去|到)(?:回到|回去|回来|过去|过来|回|到|成|去)?/
+const move = /(?:切换|切|换|跳转|跳|转|返回|回|进|退回|前往|去一?趟|去|到)(?:回到|回去|回来|过去|过来|回|到|成|去)?/
 const view = /(?:看一看|瞧一瞧|瞅一瞅|看看|瞧瞧|瞅瞅|[看瞧瞅](?:一?眼|一遍|一会儿?)?|查看|逛逛|翻翻|用一下|用用)/
 const pick = /点击|点选|点|选中|选择|选/
 const pattern = (verbs: RegExp[]) => '(?:'+verbs.map(verb=>verb.source).join('|')+')'
@@ -152,10 +152,10 @@ const onlyVerb = new RegExp('^'+action+'$','u')
 // Keep the right pane as the owner when a location and tab surround
 // the action. The same tab names with no owner have different meanings.
 const rightPane = /^(?:把|将|在|到|去)?右(?:边|侧|手边)的?(?:[这那]个)?(?:侧边栏|边栏|栏|屏|面板|工作栏|窗口)?(?:里(?:面)?|那边|这边)?$/u
-const tabName = /^(文件|知识库|对话|聊天|工作)(?:页签|标签页|一栏|列表|[这那]一?页|[这那]一?栏|面板|页)?$/u
+const tabName = /^(文件|知识库|对话|聊天|工作)(?:页签|标签页|一栏|列表|[这那]一?[页项栏]|面板|页)?$/u
 function tabRequest(words: string) {
   const located = /^(.*?)(?:切换|换|切|改|看|打开|点开)(?:回|到|成|一下|一看|看)?(?:那个|这个)?(.+)$/u.exec(words)
-  if (!located || !rightPane.test(located[1]!.replace(/(?:给我|帮我|先|再)+$/u,''))) return
+  if (!located || !rightPane.test(located[1]!.replace(/(?:呢|啊|[,，]|给我|帮我|我想|先|再)+$/u,''))) return
   const tab = tabName.exec(located[2]!)?.[1]
   if (tab) return '打开右侧'+(tab==='聊天'?'对话':tab)
 }
@@ -265,6 +265,14 @@ function context(words:string) {
   if (head && !otherIntent.test(head[1]!) &&
       !/等|过会|待会|之后|一会|明天|晚点|过后|再来|搜|查|切|觉得|知道|曾|本来|同事|有人|请|麻烦|[?？]|编号|第|转发|上传|下载|复制|修改|编辑/u.test(head[1]!) &&
       (!head[1]!.includes('找') || /^(?:请|麻烦|帮我|替我|给我|带我)/u.test(head[2]!))) words = head[2]!
+  // A purpose can follow the destination even when ASR omitted a
+  // comma. Only collapse a self-contained, first-person or time-bounded
+  // reason. Preserve any extra operation, named item, or alternative.
+  const purpose = /^([^，,。]+?)[，,。]?((?:留(?:着|给我)|用来|拿来|方便|好让|这样|等会儿?|一会儿?|下午|上午|中午|明早|晚上|今天|明天|我(?:还要|想|得|要|来|自己|先|再)?(?:查|找|对|核对|对照|翻|读|补|看|写|记))[^，,。]{1,14})$/u.exec(words)
+  if (purpose && !/(?:给|帮|替|带|让)$/u.test(purpose[1]!) &&
+      !otherIntent.test(purpose[2]!) && !/去|屏|切|搜|换|过会|操作|过后|再|[?？]|他|同事|密码|号码|创建|分享|点开|删除|改|转发|复制|安装|下载|上传|发给/u.test(purpose[2]!) &&
+      /(?:用|看|一下|资料|材料|内容|情况|数据|文件|开会|记录|东西|记录下|讨论|结果|信息|细节|清楚|方便)(?:点|些|一下|的)?$/u.test(purpose[2]!) &&
+      !/找|搜|查|检索|编号|序号|第|转发|上传|下载|复制|保存|修改|编辑/u.test(purpose[1]!)) words = purpose[1]!
   if (/找|搜|查|检索|编号|序号|第|[?？]|转发|上传|下载|输入|复制|保存|填入|修改|编辑/u.test(words)) return words
   // Keep an explicit blank-document action separate from its setup.
   // Neither an unspecified file nor an implicit create is inferred here.

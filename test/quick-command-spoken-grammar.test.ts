@@ -95,3 +95,18 @@ it('keeps the app binding through history and selection and rejects unrelated qu
   for(const text of ['我想听他说，给我切换到幻灯片','我想告诉你，帮我开设置','给我开表格，我想转发给同事','我想下次再看，先不用帮我开笔记'])
     expect(targets(text),text).toBeUndefined()
 })
+
+it('separates a brief purpose from an explicit destination without dropping other actions',()=>{
+  for(const label of ['研究看板','知识库','演示文稿','插件中心']) {
+    for(const reason of ['留着晚上开会用','我找份材料','我先对照数据','方便下午讨论']) {
+      const cmd='帮我去一趟'+label
+      expect(targets(cmd),cmd).toBeDefined()
+      expect(targets(cmd+'，'+reason)).toEqual(targets(cmd))
+      expect(targets(cmd+reason)).toEqual(targets(cmd))
+    }
+  }
+  for (const text of ['去一趟表格，留着删除文件','去知识库，我想打开你的资料','去研究看板，我要先搜索结果',
+    '去一趟设置，我先不看','打开插件中心，方便转发资料','去一趟笔记，等会儿再看']) {
+    expect(targets(text),text).toBeUndefined()
+  }
+})

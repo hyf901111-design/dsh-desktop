@@ -45,3 +45,35 @@ export function repairVoiceLabel(text:string) {
   }
   return fixed ?? text
 }
+
+// Agreement may select an existing final, never invent an action or extract
+// a command from a question, a title or a quoted piece of speech.
+const unsafeAgreement = /[吗嘛呢么问点]|能否|选择|选中|按下|键入|口令|助记词|私钥|密钥|证件|银行卡|授权|付款|购买|清空|转发|分享|下载|上传|保存|导入|导出|生成|发布|外部|桌面|网址|网站|链接|退出登录|告诉|别人|刚才|等等|等一下|改口|还是|或者|要是|比如|禁止|要求|建议|已经|的时候/u
+const implicitCreation = /新(?:工作|会话|对话)|(?<!打)开(?:一个|个)?(?:对话|工作|会话)$/u
+function comparisonText(text: string) {
+  if (text.length > 72 || !/^[\p{Script=Han} ，,、。.!！；;]+$/u.test(text)) return
+  const words = text.replace(/[，,、 ](?:嗯+|呃+|啊+)(?=[，,、 ])/gu,'').replace(/[ ，,、。.!！；;]/gu,'')
+  if (excluded.test(words) || unsafeAgreement.test(words) || implicitCreation.test(words)) return
+  // Only isolated or edge fillers can be dropped. Preserve every verb, object, direction
+  // and conjunction, including the order of the clauses.
+  return words.replace(/^[嗯呃哦噢]+/u,'').replace(/[吧呀啊啦呗哈哦噢]+$/u,'')
+}
+
+export function agreeOnNavigation(local: string, cloud: string): string | undefined {
+  const a = comparisonText(local), b = comparisonText(cloud)
+  if (!a || !b || a.length !== b.length) return
+  const first = clientCommands(local,true), second = clientCommands(cloud,true)
+  const plan = second ?? first
+  if (!plan?.length || !plan.every(({target}) => typeof target === 'string'
+    ? !target.startsWith('odyssey-')
+    : ['panel','order','explore','tab','knowledge','settings','plugin','recent-projects'].includes(target.kind))) return
+  if (first && second && JSON.stringify(first.map(s => s.target)) !== JSON.stringify(second.map(s => s.target))) return
+  if (a !== b) {
+    // One spelling difference at most, with exactly equal syllables.
+    // Never use edit distance to infer a missing or contradictory step.
+    if (Array.from(a).filter((ch,i) => ch !== b[i]).length !== 1) return
+    const left = syllables(a), right = syllables(b)
+    if (left.length !== a.length || right.length !== b.length || left.some((p,i) => p !== right[i])) return
+  }
+  return second ? cloud : local
+}

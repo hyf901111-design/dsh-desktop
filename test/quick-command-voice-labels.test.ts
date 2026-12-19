@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { repairVoiceLabel } from '../src/main/quick-command/voice-labels'
+import { agreeOnNavigation, repairVoiceLabel } from '../src/main/quick-command/voice-labels'
 import { confirmedTranscript, VoiceIntent } from '../src/main/quick-command/voice-intent'
 import { clientCommands } from '../src/shared/command-navigation'
 
@@ -40,4 +40,44 @@ it('separates the purpose of a request from a second instruction and respects in
     '给我建个空白工作簿，我要你再打开它','帮我调出表格，我要改成英文','打开笔记，我还没决定','把右侧栏展开切换到未知页面']) {
     expect(targets(bad),bad).toBeUndefined()
   }
+})
+
+it('retains a complete navigation reading when the other only differs in pauses, particles or a syllable spelling', () => {
+  for (const [complete,alternate] of [
+    ['收起左侧栏','嗯，收起左，侧拦呀。'],
+    ['打开右侧文件页签','打开右侧文，件页签。'],
+    ['切到定时任务','切到定时任物'],
+    ['打开快速开始','呃，打开快、速开始啦'],
+    ['展开底部面板','展开底部面版'],
+    ['打开插件市场','打开，呃，插件市场'],
+    ['打开知识库然后收起右侧屏','打开知识，库然后收起右侧屏']
+  ] as const) {
+    expect(clientCommands(complete,true)).toBeDefined()
+    expect(clientCommands(alternate,true),alternate).toBeUndefined()
+    expect(agreeOnNavigation(complete,alternate)).toBe(complete)
+    expect(agreeOnNavigation(alternate,complete)).toBe(complete)
+  }
+})
+
+it('does not infer a verb, target, direction, clause or intent from a contradictory reading', () => {
+  for (const [first,second] of [
+    ['打开知识库','知识库'], ['打开知识库','打开知'], ['打开知事库','打开智识库'],
+    ['收起左侧栏','展开左侧栏'], ['关闭右侧栏','关闭左侧栏'],
+    ['打开笔记','打开表格'], ['打开表格','打开表格然后回到首页'],
+    ['打开表格再展开右侧屏','展开右侧屏再打开表格'],
+    ['打开笔记','打开笔记吗'], ['切到表格','切到表格？'], ['打开笔记','打开笔记，还是算了'],
+    ['打开笔记','先别打开笔记'], ['打开笔记','她说打开笔记'], ['打开知识库','打开知识库之后删除文件']
+  ] as const) {
+    expect(agreeOnNavigation(first,second),second).toBeUndefined()
+    expect(agreeOnNavigation(second,first),first).toBeUndefined()
+  }
+})
+
+it('keeps phonetic agreement away from actions, private content, titles, selections and outside navigation', () => {
+  for (const text of [
+    '打开编号三','显示编号','打开第二个项目','点击知识库','点开插件','打开应用工厂','打开管理我的应用',
+    '打开会话搜索','关闭会话搜索','搜索会话预算','新建表格','创建一张空白表格','新建当前应用会话','开一个工作','开个新对话',
+    '打开名为工作总结的笔记','打开“表格”','输入打开笔记','打开笔记然后发送密码',
+    '打开独眼巨人','打开塞壬之歌','打开微信','打开浏览器访问网址','打开豆瓣网','打开笔记？'
+  ]) expect(agreeOnNavigation(text,text+'。'),text).toBeUndefined()
 })

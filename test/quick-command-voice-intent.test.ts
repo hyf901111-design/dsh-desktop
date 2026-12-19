@@ -263,3 +263,12 @@ it('keeps external sites and desktop controls out of client-only fallback during
     expect(plan).not.toHaveBeenCalled()
   } finally { panel.dispose() }
 })
+
+it('starts a directed foreground preview without admitting ordinary trips and questions',()=>{
+  const gate=new VoiceIntent()
+  for(let i=0;i<6;i++) gate.level(.35)
+  expect(gate.canStream('帮我调出定时',true)).toBe(true)
+  for (const text of ['我要去超市','我想去图书馆','我想看看今天的天气','帮我看看验证码','我刚刚去过设置']) {
+    expect(gate.canStream(text,true),text).toBe(false)
+  }
+})

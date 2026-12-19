@@ -1053,3 +1053,20 @@ it('releases an ignored local final immediately so a paused listener can preconn
   await vi.waitFor(()=>expect(f.run.mock.calls.map(([words])=>words)).toEqual(['打开插件']))
   f.panel.dispose()
 })
+
+it('keeps a clear two-reading navigation out of the desktop agent and preserves real questions',async()=>{
+  const plan=vi.fn(async()=> '[]')
+  const f=commandCapture({plan})
+  for(const [i,[audio,text]] of [
+    ['去插件中心吧','去插件中心吧？'],
+    ['收起左侧栏','收起左侧栏吗？'],
+    ['去表格','去表格，算了'],
+    ['进入知识库','进入知事库。'],
+  ].entries()){
+    f.speak(audio!)
+    await vi.waitFor(()=>expect(f.turns[i]?.finished).toBe(true))
+    f.turns[i]!.receive({type:'final',text:text!})
+  }
+  await vi.waitFor(()=>expect(f.run.mock.calls.map(([x])=>x)).toEqual(['去插件中心吧','进入知识库。']))
+  expect(plan).not.toHaveBeenCalled()
+})

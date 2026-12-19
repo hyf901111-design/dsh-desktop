@@ -3,10 +3,11 @@ import type { CommandTranscriber } from '../hosted-composer-voice'
 import type { ResearchVoiceController } from '../state/research-voice'
 import type { ResearchVoiceEvent, ResearchVoiceRequest, ResearchVoiceState } from '../../shared/research-voice'
 import type { CommandExecution } from './execution'
-import { canPlanClient, clientSpeechAttempt, clientPlanPrompt, parseClientPlan } from './client-plan'
+import { agreeOnNavigation } from './voice-labels'
+import { deterministicClientPlan, canPlanClient, clientSpeechAttempt, clientPlanPrompt, parseClientPlan } from './client-plan'
 import { clientCommands } from '../../shared/command-navigation'
 import { cleanSpeech, stopCommand } from './utterance'
-import { confirmedTranscript, endListening, sendRequestKey, VoiceIntent, withoutAddress } from './voice-intent'
+import { confirmedTranscript, focusedNavigation, endListening, sendRequestKey, VoiceIntent, withoutAddress } from './voice-intent'
 import { GameControls, type GameTarget } from './game'
 
 export type PlanNavigation = (prompt:string, signal:AbortSignal)=>Promise<string>
@@ -167,6 +168,8 @@ export class CommandController {
           this.abortRecognition()
           this.executeSpoken(text,preferClient)
         } else if (transcribe || this.recognition) {
+          if (preferClient && transcribe && !reviewOnly && focusedNavigation(text) &&
+              !clientCommands(text,true,{list:'projects'})) reviewOnly = true
           this.recognize(text, preferClient, transcribe, reviewOnly)
         } else {
           if (this.view.recognition !== 'local') this.update({recognition:'fallback'})
@@ -215,11 +218,24 @@ export class CommandController {
       if (cloud === undefined) this.update({recognition:this.view.recognition === 'local' ? 'local' : 'fallback'})
       else if (cloud) this.update({recognition:'cloud',cloudTurn:turn,cloudResults:(this.view.cloudResults ?? 0)+1})
       let text = cloud === undefined ? (reviewOnly ? undefined : local) : confirmedTranscript(local,cloud,preferClient)
-      if (reviewOnly && cloud && !(text && (stopCommand(text) || endListening(text) ||
-          (this.execution.clientFocused?.() && clientCommands(text,true))))) {
-        text = await this.resolveNavigation(local,cloud,revision,signal)
-        if (signal.aborted || this.disposed) return
+      const resolved = text && (stopCommand(text) || endListening(text) || clientCommands(text,preferClient))
+      if (cloud && preferClient && !resolved && this.execution.clientFocused?.()) {
+        // A broad verb can also look like an external desktop task. If both
+        // readings agree on explicit Odyssey controls, resolve those before
+        // handing the user's words to a general-purpose agent.
+        // ASR sometimes inserts a question mark after the imperative
+        // particle 吧/呗. Require the other reading to independently
+        // resolve it. Never strip a question word or relax creation.
+        const reading = cloud.replace(/(?<=[吧呗])[?？]/gu,'，').replace(/，$/u,'')
+        const agreed = agreeOnNavigation(local,reading) ?? deterministicClientPlan(local,reading)
+        if (agreed && independentNavigation({text:agreed,preferClient})) text = agreed
+        else if (reviewOnly) {
+          text = await this.resolveNavigation(local,cloud,revision,signal)
+          if (signal.aborted || this.disposed) return
+        }
       }
+      if (reviewOnly && text && !stopCommand(text) && !endListening(text) &&
+          (!this.execution.clientFocused?.() || !clientCommands(text,true))) text = undefined
       const current = revision === this.previewRevision
       if (!text) {
         // Briefly show the disputed reading in the panel so the user can
