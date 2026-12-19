@@ -310,7 +310,7 @@ async function generateAnswer(db, inference, task) {
       : task.kind === 'contribution' ? '直接完成受托的部分并报告具体结果与依据。把原始请求当作目标背景。'
         : identity ? '直接回答当前提问者。' : '直接完成当前群成员的请求。'
   const skill = !collaborators.length && task.kind !== 'contribution' && selectCloudSkill(profile, task.question)
-  const instruction = !collaborators.length && selectInstructionSkill(profile, task.question)
+  const instruction = !collaborators.length && selectInstructionSkill(profile, task.question, !!skill)
   const directSkill = !!task.contactChat && !!instruction && !skill
   if (instruction) references.instructionSkill = { name: instruction.name, instructions: instruction.instructions }
   const role = [
