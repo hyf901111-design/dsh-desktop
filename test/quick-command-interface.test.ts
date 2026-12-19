@@ -776,3 +776,22 @@ it('buffers a partial readback or tab restriction but never grants a partial per
   expect(pendingViewQualifier('打开网页，别打开完整的文')).toBe(false)
   expect(pendingViewQualifier('刚才叫你给看板改名，哎不对不')).toBe(false)
 })
+
+it('requires a full complementary pair and corroborated scope before expanding task statuses',async()=>{
+  const {page,run,get}=await fixture('scheduled')
+  try {
+    await run('只看暂停的任务')
+    const original='只保留组件任务，完成的和未完成的都列出来'
+    for(const phrase of ['只保留组件任务，结束的和没结束的都列出来',
+      '只保留全局任务，完成的和没完成的都列出来',
+      '只保留组件任务，开启的和没完成的都列出来',
+      '只保留组件任务，完成的和没上架的都列出来',
+      '只保留组件任务，完成的和没完成的都留着']){
+      await expect(run(phrase,original)).rejects.toThrow()
+    }
+    expect((await get({})).selected).toMatchObject({status:'paused',type:'all'})
+    expect(await run('只保留组件任务，完城的和没完成的都列出来。',original)).toMatch(/全部、组件任务.*2 条任务.*夜间潮汐/)
+    expect(await run('范围。缩到全局那类的，泛玩的、没办玩的都给我列出来啊。',
+       '范围缩到全局那类的办完的没办完的都给我列出来啊。')).toMatch(/全局任务.*4 条任务/)
+  } finally {await page.close()}
+})

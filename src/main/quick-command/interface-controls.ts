@@ -125,7 +125,8 @@ export function resolveControl(first: string, local: string | undefined, view: I
     const a = inclusiveTaskType(first),
       b = local ? inclusiveTaskType(local) : a
     if (a || b) {
-      if (!a || !b || a.type !== b.type) throw Error('未确认要保留的任务类型')
+      if (!a || !b || a.type !== b.type || a.state !== b.state || !(a.exact || b.exact) || a.list !== b.list)
+        throw Error('未确认要保留的任务类型及状态范围')
       return {
         change: { field: 'type', value: a.type },
         then: { field: 'status', value: 'all' },
@@ -189,10 +190,22 @@ function inclusiveTaskType(raw: string) {
     .replace(/[,，、]/gu, '')
     .replace(particles, '')
   const match =
-    /^(?:(?:任务)?范围(?:缩小?|划|限制|限定|收窄|调整)(?:在|到|为|成)|仅显示|只看|只留|只显示|只保留)(全局|组件)(?:那|这|的)?(?:一?类|任务|类型)?的?(完成|办完|做完|结束|开启|暂停|运行)(?:了)?的(?:还有|和|以及|跟)?(?:还?没(?:有)?|未)\2(?:了)?的(?:任务)?(?:全|都|一并|一块|一起)(?:要|给我|要给我|帮我)?(显示|列出(?:来)?|保留|留着|看|有|要)$/u.exec(
+    /^(?:(?:任务)?范围(?:缩小?|划|限制|限定|收窄|调整)(?:在|到|为|成)|仅显示|只看|只留|只显示|只保留)(全局|组件)(?:那|这|的)?(?:一?类|任务|类型)?的?(\p{Script=Han}{2})(?:了)?的(?:还有|和|以及|跟)?(?:还?没(?:有)?|未)(\p{Script=Han}{2})(?:了)?的(?:任务)?(?:全|都|一并|一块|一起)(?:要|给我|要给我|帮我)?(显示|列出(?:来)?|保留|留着|看|有|要)$/u.exec(
       body,
     )
   if (!match) return
   const type: 'global' | 'component' = match[1] === '全局' ? 'global' : 'component'
-  return { type, list: match[3]!.startsWith('列') }
+  // A complementary pair has four syllables. Require a literal pair
+  // in at least one transcript. The other must confirm one whole label
+  // and at least one syllable of the other, never a different status.
+  const states = ['完成', '办完', '做完', '结束', '开启', '暂停', '运行']
+  const positive = match[2]!, negative = match[3]!
+  const state = states.find(value => sameLabel(value, positive) || sameLabel(value, negative))
+  if (!state) return
+  for (const part of [positive, negative]) {
+    if (sameLabel(part, state)) continue
+    if (states.some(other => sameLabel(part, other)) || /[禁停否别无除不未没勿]/u.test(part)) return
+    if (!sameLabel(part[0]!, state[0]!) && !sameLabel(part[1]!, state[1]!)) return
+  }
+  return { type, state, exact: positive === state && negative === state, list: match[4]!.startsWith('列') }
 }
