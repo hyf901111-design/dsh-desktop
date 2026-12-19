@@ -1,6 +1,6 @@
 export type ChatAppSource = {kind:'file'|'component'; value:string}
 export type ChatAppOrigin = ChatAppSource & {sessionId:string}
-export type ChatAppPublication = {intent:'publish'|'update'|'new'|'panel-add'|'panel-remove'|'delete'; sources:ChatAppSource[]; targetName?:string}
+export type ChatAppPublication = {intent:'publish'|'update'|'new'|'panel-add'|'panel-remove'|'delete'; sources:ChatAppSource[]; targetName?:string; addToPanel?:true}
 export type ChatAppLink = {id:string; source:ChatAppSource; versionId:string}
 export type ChatAppCandidate = {
   source:ChatAppSource
@@ -24,7 +24,8 @@ export function validChatSource(value:unknown):value is ChatAppSource {
 export function validChatPublication(value:unknown):value is ChatAppPublication {
   const request=value as Partial<ChatAppPublication>|undefined
   return !!request && ['publish','new','update','panel-add','panel-remove','delete'].includes(request.intent ?? '') &&
-    Object.keys(request).every(key=>['intent','sources','targetName'].includes(key)) &&
+    Object.keys(request).every(key=>['intent','sources','targetName','addToPanel'].includes(key)) &&
+    (request.addToPanel===undefined || request.addToPanel===true && ['publish','update','new'].includes(request.intent??'')) &&
     (request.targetName===undefined || typeof request.targetName==='string' && /^[^\x00-\x1f\x7f]{1,128}$/u.test(request.targetName)) &&
     Array.isArray(request.sources) && request.sources.length<=16 && request.sources.every(validChatSource)
 }

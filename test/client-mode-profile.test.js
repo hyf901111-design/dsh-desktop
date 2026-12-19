@@ -524,3 +524,12 @@ it('offers native creation and management operations with the plugin workspace a
   expect(prompt).toContain('草稿')
   expect(prompt).not.toContain('才能更改开关')
 })
+
+it('leaves permanent deletion and menu removal to the native confirmation dialog, with file editing still available when publishing',()=>{
+  for(const prompt of ['删掉这个应用','从右侧屏的加号移除这个应用']){
+    const {turn,wire}=route('conversation',prompt)
+    expect(names(wire)).toEqual([])
+    expect(disallowedModeTool(turn,'Bash',{command:'date'})).toBeTruthy()
+  }
+  expect(names(route('conversation','把应用改成深色，发布新版本并放进右边栏').wire)).toContain('Bash')
+})

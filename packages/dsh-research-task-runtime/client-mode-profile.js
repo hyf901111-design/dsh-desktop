@@ -1,4 +1,4 @@
-import {chatAppGuidance} from './chat-app-publication.js'
+import {chatAppGuidance,chatAppIntent} from './chat-app-publication.js'
 import {appFactoryTurnId} from './app-factory-turn.js'
 import {allowsWorkspaceAttachment,workspaceAttachmentTool,assetLookupGuidance, authoredInstruction, isExternalLookup, permittedWebReferences, permitsWebCall, publicWebTools, requestsPublicAssetLookup, scopedWebTool, requestsWebLookup, restrictsWebLookup} from './client-web-scope.js'
 import {isLostViewResult,isVisibleCapabilityTool} from './client-visible-binding.js'
@@ -157,6 +157,10 @@ export function clientModeTurn(session) {
     ...(mode === 'athena' && { athenaGroupTools: groupToolsFor(session, message.id) }),
     ...(welcome ? {welcome, welcomeHelp:welcomeHelpQuestion.test(text.trim())} : {}),
     ...(mode==='conversation' && appFactoryTurnId(message) ? {appFactory:true} : {})}
+  // Removing a published app or its shortcut has one owner: the native review.
+  // In particular a shell tool must never delete the source workspace for it.
+  if(stamp==='conversation' && !state.profile.appFactory && !state.profile.quickCommand &&
+     ['panel-remove','delete'].includes(chatAppIntent(text)))state.profile.noTools=true
   return state.profile
 }
 

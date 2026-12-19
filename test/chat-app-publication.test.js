@@ -65,3 +65,15 @@ it('routes right panel installation and removal separately from permanent deleti
     expect(await packet([start,human(prompt)]),prompt).toBeUndefined()
   }
 })
+
+it('reviews an explicit combined release and panel request as one transaction and accepts common plus menu wordings',async()=>{
+  for(const prompt of ['改好后发布新版本并加入右侧屏的加号菜单','发布更新版本，同时添加到右边的＋菜单','Publish a new version and pin to the right sidebar']){
+    const rows=[start,human(prompt),answer('[项目](./timer.html)')]
+    expect(await packet(rows),prompt).toMatchObject({intent:'update',addToPanel:true,sources:[{kind:'file',value:'timer.html'}]})
+    expect(modeProfilePrompt(clientModeTurn({id:'chat',events:rows}))).toContain('发布预览')
+  }
+  expect(await packet([start,human('把这个应用放进右侧屏的加号中')])).toMatchObject({intent:'panel-add'})
+  expect(await packet([start,human('把它发布为新应用并添加到右侧栏')])).toMatchObject({intent:'new',addToPanel:true})
+  expect(await packet([start,human('把刚才的小工具发布到我的应用，再放进右侧的加号菜单')])).toMatchObject({intent:'publish',addToPanel:true})
+  expect(await packet([start,human('取消固定右侧栏中的应用')])).toMatchObject({intent:'panel-remove'})
+})

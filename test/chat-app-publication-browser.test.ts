@@ -32,6 +32,7 @@ it('previews without writes, publishes from a card and then updates the same app
     const file={kind:'file',value:'timer.html'}
     window.fromCard=()=>review.publish('s1',file)
     window.fromChat=(intent='update',targetName)=>window.routes['app-factory:chat-review'](null,{intent,owner:'owner',sessionId:'s1',sources:[file],targetName})
+    window.updateAndPin=()=>window.routes['app-factory:chat-review'](null,{intent:'update',addToPanel:true,owner:'owner',sessionId:'s1',sources:[file]})
     window.fromComponent=()=>review.publish('s1',{kind:'component',value:'widget'})
     window.list=listFactoryApps
     window.listing=getFactoryAppListing
@@ -115,6 +116,13 @@ it('previews without writes, publishes from a card and then updates the same app
       await review.locator('[data-chat-confirm]').click()
       await review.waitFor({state:'detached'})
     }
+    await page.evaluate(()=>(window as any).updateAndPin())
+    await expect.poll(()=>submit.isEnabled()).toBe(true)
+    expect(await review.locator('input[name=rightPanel]').isChecked()).toBe(true)
+    expect(await review.locator('select[name=target]').inputValue()).toBe(id)
+    expect(await submit.textContent()).toContain('发布并添加')
+    await review.getByRole('button',{name:'取消',exact:true}).click()
+    expect(store.request('versions','owner',id)).toHaveLength(1)
     await manage('panel-add')
     expect(await tabTitles()).toEqual([])
     await review.getByRole('button',{name:'取消',exact:true}).click()

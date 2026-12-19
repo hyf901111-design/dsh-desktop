@@ -6,13 +6,13 @@ import {parseConversationComponentManifest} from './conversation-component-contr
 import {deliveryPathsFromFinalText} from './delivery-file-model.js'
 
 // A request can only open a review. Publishing always takes a separate click.
-export function chatAppIntent(text) {
+export function chatAppIntent(text,{ignorePanel=false}={}) {
   const prompt = authoredInstruction(text?.replace(/[「“"]((?:我的)?应用(?:程序)?)[」”"]/gu,'$1'))
     .replace(/^\s*>.*$|[\x60][^\x60\n]*[\x60]/gmu,' ').trim()
   if (!prompt || /(?:如何|怎么|怎样|能否|是否|为什么|介绍|示例|比如|举例|什么意思|能不能|[了么]吗|[？?]$)|(?:别|勿|禁止|不用|无需|暂不|不要|不必|取消|停止|先不|不想)[^，。！？\n]{0,20}(?:发布|上架|添加|放到|保存|安装)|(?:应用商店|正式版|外网|公网|推送到|全公司|所有人|全员|对外发布)|\b(?:github|npm|vercel|cloudflare|app store|google play|how to|how (?:do|can)|don't|do not|never|without|example)\b/iu.test(prompt)) return
   if (/(?:别|不要|不用|勿|不必|先不|不想|无需|请勿)[^，。\n]{0,36}(?:移除|删除|删掉|卸载|固定|加入|加到|添加)|别把|删除按钮|移除按钮|删除功能/u.test(prompt)) return
   const right=/(?:右侧|右边)(?:栏|屏|面板|边栏|窗口|区|的?\s*[＋+]|的?加号|的?菜单)|右栏|\bright[- ](?:side(?:bar)?|panel|pane|drawer)\b/iu.test(prompt)
-  if(right) {
+  if(right && !ignorePanel) {
     if(/取消.{0,15}固定|(?:移除|删除|删掉|去掉|拿掉|取消固定|撤下|卸载)(?:吧|。|$|.{0,12}(?:这个|入口|菜单|应用|工具|右侧|右边))|\b(?:unpin|remove|delete)\b/iu.test(prompt))return 'panel-remove'
     if(/(?:加(?:入|上)?|添加|固定|放|安装|发布|保存|移动)(?:一下)?(?:到|至|在|进|入).{0,16}右|右(?:侧|边).{0,16}(?:添加|加入|固定|安装|放入).{0,10}(?:这个|应用|工具)|\b(?:add|pin|install|put|save)\b.{0,80}\bright\b/iu.test(prompt))return 'panel-add'
   }
@@ -22,13 +22,24 @@ export function chatAppIntent(text) {
   if (/(?:发布|上架|安装|添加|放|加入|保存|加)(?:一下)?(?:为|成|到|至|进|入)(?:一个)?(?:我[的]?|本地|这个|当前|客户端|EWork|Odyssey|个人|桌面|里|的|\s)*(?:应用(?:程序)?|apps?\b)|发布(?:一下)?(?:这个|当前|刚才的|我的|该)?(?:小)?应用(?:程序)?(?:吧|一下|。|$)|(?:把|将).{0,30}(?:工具|应用|网页|组件|小程序).{0,8}(?:发布|上架)(?:吧|一下|。|$)|\b(?:publish|save|add|install)\b.{0,80}\b(?:as (?:an? )?app|(?:to|in) (?:my |the )?(?:ework |odyssey )?apps|this app)\b/iu.test(prompt)) return 'publish'
 }
 
+function publicationPlan(text) {
+  const intent=chatAppIntent(text)
+  if(!intent)return
+  if(intent==='panel-add' && /发布|上架|另存为|我的应用|\b(?:publish|republish|my apps)\b/iu.test(text)) {
+    const release=chatAppIntent(text,{ignorePanel:true})
+    if(['new','update','publish'].includes(release))return {intent:release,addToPanel:true}
+  }
+  return {intent}
+}
+
 export function chatAppGuidance(turn) {
   if (turn.mode !== 'conversation' || turn.appFactory || turn.backgroundWork || turn.quickCommand || turn.welcome) return ''
-  const intent=chatAppIntent(turn.text)
-  if (!intent)return ''
+  const plan=publicationPlan(turn.text)
+  if (!plan)return ''
+  const {intent,addToPanel}=plan
   if (intent==='delete'||intent==='panel-remove')return '\n【管理本机应用】本轮结束后客户端会弹窗，请用户确认'+(intent==='delete'?'永久删除应用及其项目、版本和运行数据':'仅移除右侧「＋」菜单入口，保留应用和数据')+'。不得自行删除文件、执行删除命令、编辑数据库或宣称已完成。'
   if (intent==='panel-add')return '\n【添加右侧应用】本轮结束后客户端会弹窗确认添加至右侧「＋」菜单。已有发布版时直接沿用。首次发布请提供当前项目 HTML、package.json 的 Markdown 链接或沿用可运行的对话 HTML 组件，供用户预览并确认发布。不要自行编辑客户端配置或宣称已添加。'
-  return '\n【发布到本机应用】本轮成功结束后客户端会打开发布预览，由用户确认。已有可运行成果时沿用原文件或对话 HTML 组件，无需重写。若同时要求修改，先按要求改完原项目并验证。只有代码片段时在当前工作区保存为独立 HTML，内联脚本、样式和资源，保留原有 localStorage 键。多文件项目提供 index.html 或含依赖锁的 Vite / Next.js 项目的 package.json。在最终答复中用 Markdown 链接标明实际入口文件，组件可直接沿用。说明需要用户核对预览后确认，不要宣称已经发布、上传代码或操作客户端数据库。'
+  return '\n【发布到本机应用】本轮成功结束后客户端会打开发布预览，由用户确认。'+(addToPanel?'同一弹窗会一并确认添加到右侧「＋」菜单。':'')+'已有可运行成果时沿用原文件或对话 HTML 组件，无需重写。若同时要求修改，先按要求改完原项目并验证。只有代码片段时在当前工作区保存为独立 HTML，内联脚本、样式和资源，保留原有 localStorage 键。多文件项目提供 index.html 或含依赖锁的 Vite / Next.js 项目的 package.json。在最终答复中用 Markdown 链接标明实际入口文件，组件可直接沿用。说明需要用户核对预览后确认，不要宣称已经发布、上传代码或操作客户端数据库。'
 }
 
 function componentFromResult(message,sessionId,turn) {
@@ -64,8 +75,9 @@ export function chatAppPublication(session,endSeq) {
       /^(?:quick-command|athena|scheduled)-/.test(id)) return
   const text=canvasHumanText(request.content.filter(part=>part.type==='text').map(part=>part.text).join('\n')
     .replace(/<browser-source>[\s\S]*?<\/browser-source>|<group-work-context>[\s\S]*?<\/group-work-context>/gu,''))
-  const intent=chatAppIntent(text)
-  if (!intent) return
+  const plan=publicationPlan(text)
+  if (!plan) return
+  const {intent}=plan
   const sources=[], seen=new Set(), succeeded=new Set()
   let bytes=0, completed=true, final=true
   function add(kind,value) {
@@ -103,5 +115,5 @@ export function chatAppPublication(session,endSeq) {
   sources.sort((a,b)=>Number(named(b))-Number(named(a)))
   const targetName=/^(?:delete|panel-)/.test(intent) && [...text.matchAll(/[「“《"]([^」”》"\x00-\x1f]{1,128})[」”》"]/gu)]
     .map(m=>m[1].trim()).find(name=>name&&!/^(?:[+＋]|我的应用|应用|加号|右侧屏)$/u.test(name))
-  return {intent,sources,...(targetName&&{targetName})}
+  return {...plan,sources,...(targetName&&{targetName})}
 }

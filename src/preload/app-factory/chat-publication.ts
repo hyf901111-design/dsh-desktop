@@ -43,7 +43,7 @@ export function mountChatAppPublication(doc:Document, openApp:(id:FactoryAppId)=
   const style=doc.createElement('style')
   style.textContent=styles
   doc.head.append(style)
-  function show({sessionId,owner,sources,intent,targetName}:ReviewRequest) {
+  function show({sessionId,owner,sources,intent,targetName,addToPanel}:ReviewRequest) {
     if (busy || !owner || owner!==getFactoryProfile() || !validChatSession(sessionId)) return
     dismiss?.()
     const english = doc.documentElement.dataset.odysseyLocale==='en'
@@ -134,7 +134,7 @@ export function mountChatAppPublication(doc:Document, openApp:(id:FactoryAppId)=
       pick('.cp-icon-choice').hidden=!!destination
       const installed=!!destination?.listing.rightPanel
       pick('.cp-panel').hidden=destination?.listing.listed===false
-      rightPanel.checked=installed || (intent==='panel-add' && !pick('.cp-panel').hidden)
+      rightPanel.checked=installed || ((intent==='panel-add' || addToPanel===true) && !pick('.cp-panel').hidden)
       rightPanel.disabled=installed
       confirmLabel()
       if(destination) {
