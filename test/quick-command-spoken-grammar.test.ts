@@ -2,6 +2,39 @@ import { expect, it } from 'vitest'
 import { clientCommands } from '../src/shared/command-navigation'
 
 const targets = (words: string) => clientCommands(words,true)?.map(step=>step.target)
+
+it('composes presentation fillers, chained movement verbs and app descriptions without guessing a file',()=>{
+  for(const [noun,app] of [['做投研的工作台','research'],['制表的工具','spreadsheet'],['做演示的页面','presentation'],['写笔记的工具','note']]) {
+    for(const verb of ['切到','带我去瞧一眼','给我转过去看看','跳到','进到']) {
+      for (const intro of ['这一回，','另外，麻烦你','我有点事要处理，帮我','收尾了，现在']) {
+        const text=intro+verb+noun+'吧'
+        expect.soft(targets(text),text).toEqual([app])
+        expect(clientCommands(text,false)).toBeUndefined()
+      }
+    }
+  }
+  for (const [label,target] of [['设置窗口',{kind:'settings',open:false}],['探索面板',{kind:'explore',page:'close'}]] as const) {
+    for (const verb of ['先从'+label+'退出来','退出这个'+label,'把'+label+'关掉了吧']) {
+      expect.soft(targets(verb),verb).toEqual([target])
+    }
+  }
+  for(const unsafe of ['他刚才提到','老板要我','下班之后','会议上我们在讨论','是不是','他告诉我','我已经','我准备明天','文档里写着','听见你说']) {
+    const text=unsafe+'，带我去瞧一眼写笔记的工具'
+    expect(targets(text),text).toBeUndefined()
+  }
+})
+
+it('keeps a blank request intact beside a separate statement of who will fill it',()=>{
+  for (const [noun,app] of [['表格','spreadsheet'],['看板','research'],['演示文稿','presentation'],['笔记','note']]) {
+    for (const suffix of ['，内容我来填','我自己来写内容','，咱们从头做起','，数据我自己录入']) {
+      const words='另外，帮我再起个空白的'+noun+suffix
+      expect.soft(targets(words),words).toEqual([{kind:'blank',app}])
+    }
+    for (const tail of ['，然后填内容','，先拷贝旧数据','，发给我自己','，替我录入数据','，发给他','，我来填，帮我导出']) {
+      expect(targets('开一份空白的'+noun+tail)).toBeUndefined()
+    }
+  }
+})
 it('independently varies pauses, direction, word order and speaker address', () => {
   for (const [label,panel] of [['左侧的导航菜单','left'],['下边那条工具栏','bottom'],['右手边这个面板','right']]) {
     for (const verb of ['拉出来','展开来','调出来','显示出来','收回去','合上','折叠起来','藏起来']) {

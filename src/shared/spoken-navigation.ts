@@ -53,8 +53,16 @@ const aliases: [RegExp,string][] = [
 function controlNoun(raw: string): string {
   // A location may be a description of the tool ("写…的地方"), not a
   // document. Keep the entire noun bounded, including the trailing head.
-  const tool = /^(?:用来|可以)?(?:做|写|记|制作|编辑|处理|画|搞|管|挑|选)(研究看板|看板|演示文稿|演示|幻灯片|表格|电子表格|笔记|壁纸|图片|PPT)的?(?:那|这)?一?(?:个)?(?:地方|应用|工具|界面|页面|功能|入口|模块)$/iu.exec(raw)
-  if (tool) return controlNoun(tool[1]!)
+  const tool = /^(?:用来|可以)?(?:做|写|记|制作|编辑|处理|画|搞|管|挑|选|搭建|开发)?(做表|制表|记事|研究看板|研究|投研|看板|演示文稿|演示|幻灯片|表格|电子表格|笔记|壁纸|图片|PPT|应用)的(?:那|这)?一?个?(?:看板|工作台)?(?:地方|应用|工具|界面|页面|功能|入口|模块|工作台|看板)$/iu.exec(raw)
+  if (tool) {
+    const name = tool[1]!
+    if (name==='应用') return /^(?:用来)?(?:做|制作|搭建|开发)应用/u.test(raw) ? '创建应用' : raw
+    if (name==='记事') return '笔记'
+    return controlNoun(name)
+  }
+  if (/^(?:我(?:自己)?)?(?:装好|安装好|已安装|装过)的?(?:那些|这些|所有)?(?:插件|扩展)(?:列表)?$/u.test(raw)) return '已安装插件'
+  if (/^我(?:自己)?(?:创建|开发|制作|做|搭建)(?:过|好)?的(?:那些|这些|所有)?应用(?:程序)?(?:列表|都?有哪些)?$/u.test(raw)) return '管理我的应用'
+  if (/^探索(?:页面?|面板|界面|业)?(?:里面?|中|下)的?(?:有(?:些)?什么|有哪些|全部|所有)?应用程序$/u.test(raw)) return '应用程序'
   // A child of a named section is more specific than its container.
   // Do this before stripping suffixes such as "页签" or "那一栏".
   const sectionName = raw.replace(/(?:[这那]一?[个项栏页]|[这那]一?个(?:标签|页面|入口|选项|页签)|页签|页面|标签页)$/u,'')
@@ -71,10 +79,13 @@ function controlNoun(raw: string): string {
   if (/^(?:[这那]个|写|记|做)?(?:笔记|表格|研究看板|幻灯片|演示文稿|演示|知识库|定时任务|设置|插件中心|管理我的应用|主题壁纸)[这那]一?个(?:页面|标签|页签|应用|选项|地方|功能|界面)$/u.test(raw))
     return raw.replace(/^(?:[这那]个|写|记|做)/u,'').replace(/[这那]一?个.+$/u,'')
   const noun = raw.replace(/^(?:奥德赛|EWork|Odyssey)(?:里面?|中)?的?/iu,'')
+    .replace(/^(?:最初|最开始|原来|起初)的?(?=[这那]一?个(?:工作)?[主首]页)/u,'')
     .replace(/^(?:[这那]一?[个项块栏]|一[个份篇张]|屏幕上面?的?|界面上的?)/u,'')
     .replace(/(?:的?那一?个|[这那]一?[块项栏]|[这那]个地方|这部分|那部分)$/u,'')
     .replace(/(?:那页|这页|那边|这边|那里|这里|里边|里面|那儿|这儿|里|[这那]一?(?:页|项|栏)|[这那]个(?:页面|模式|应用|界面|功能))$/u,'')
   if (/^(?:偏好|应用)?设置(?:页面?|面板|窗口|界面|选项)?$/u.test(noun)) return '设置'
+  if (/^探索(?:界面|页面?|菜单|面板|窗口)$/u.test(noun)) return '探索'
+  if (/^[左右]侧[屏平]$/u.test(noun)) return noun[0]+'侧栏'
   const side = /^(左|右)(?:侧|边|面|手边|手侧|手|方)?的?(?:这|那)?(?:一?长?[个块条列排溜摊])?(?:侧边栏|侧栏|边栏|栏|侧面板|面板|工具条|工具栏|导航栏|菜单栏|菜单|导航|会话列表|列表|边的栏|窗口|栏位|对话框)?$/u.exec(noun)
   if (side && noun.length>1) return side[1]+'侧栏'
   if (/^(?:最)?(?:底部|底下|下面|下方|下边)的?(?:那|这)?(?:一?[个块条排])?(?:面板|栏|工具栏|工具条|窗口|底栏|抽屉)?$/u.test(noun)) return '底部面板'
@@ -185,7 +196,7 @@ function tabRequest(words: string) {
   if (explicit) return '打开右侧'+explicit[1]
   const located = /^(.*?)(?:切换|换|切|改|看|打开|点开)(?:回|到|成|一下|一看|看)?(?:那个|这个)?(.+)$/u.exec(words)
   if (!located || !rightPane.test(located[1]!.replace(/(?:呢|啊|[,，]|给我|帮我|我想|先|再)+$/u,''))) return
-  const tab = tabName.exec(located[2]!)?.[1]
+  const tab = tabName.exec(located[2]!.replace(/^(?:跟|和)(?:助手|智能体)(?:聊(?:天)?|对话)的(?:地方|页签|窗口)$/u,'对话'))?.[1]
   if (tab) return '打开右侧'+(tab==='聊天'?'对话':tab)
 }
 
@@ -242,7 +253,13 @@ function clause(input: string) {
   if (!phrase || /[?？]/u.test(phrase)) return
   const search = lookup(phrase) ?? lookup(phrase.replace(suffix,''))
   if (search) return search
+  // Process a chain of movement and viewing verbs as one request. Both
+  // directions retain a noun, so "去看看板" cannot lose the 看 in 看板.
   const words = phrase.replace(/\s+/gu,'').replace(suffix,'')
+    .replace(/^(?:去|进(?:去)?|过去|过来|回来|(?:[切转跳换]换?)(?:回去|回来|过去|过来))(?=(?:[瞄描瞅瞧看]一?眼|看一看|瞅瞅|瞧瞧|看看(?!板)|查看|逛逛|用用))/u,'')
+    .replace(/^(?:从)(.+?)(?:里|中)?(?=退出来?$)/u,'$1')
+    .replace(/(退出来?|关掉|关上|合上|收起来|藏起来)了$/u,'$1')
+    .replace(/(?:[，,]?(?:我想|让我|给我))?[瞄描]一?眼$/u,'看一眼')
   // Routing to a management page does not run, create or edit any task.
   if (/^(?:找一?下|看一?下|看看|调出|切到|打开)(?:每天|每周|每月|定期)(?:自动)?(?:执行|运行|跑)的(?:定时任务|计划任务)(?:列表|页面)?(?:带我过去|给我看看|让我看看)?$/u.test(words)) return '打开定时任务'
   if (position.test(words)) return words
@@ -305,10 +322,10 @@ const otherIntent = /否|或者|要么|能不能|如何|反悔|而是|保存|发
 function context(words:string) {
   // These are complete discourse markers. Do not discard arbitrary text
   // before an imperative: a quote, deferment or previous operation matters.
-  words = words.replace(/^(?:(?:[哎诶嗨嗯哦噢啊]+|对了|好嘞|行|好了|好的|那行|行吧|好吧|接下来|现在|直接|先|这[次回]|那咱们|咱们|顺手|顺便)[，,、。\s]*)+/u,'')
+  words = words.replace(/^(?:(?:[哎诶嗨嗯哦噢啊]+|对了|好嘞|行|好了|好的|那行|行吧|好吧|另外|接下来|现在|直接|先|这一?[次回]|那咱们|咱们|顺手|顺便)[，,、。\s]*)+/u,'')
     .replace(/^(?:重新|从头|从零|另起)(?:来过?|开始|做起|再来|一?[张页]白纸|一?[个页]空白页)[吧啊了]?[，,。]?(?=(?:帮我|给我|先|再|请|直接|另外)*(?:新建|新开|创建|建|开).{0,6}空白)/u,'')
     .replace(/^(?:[这那]几个|它们|这些|[这那]几条)(?:名字|标题)?(?:都|全)?(?:叫)?(?:一样|同名|一个名|一模一样|重复)的?[，,。]?(?=(?:帮我|给我|麻烦|请|先|就)*(?:打开|选|进|点|看)第)/u,'')
-    .replace(/^(?:已经)?(?:[看弄做用听写选算]够了|忙完了|准备好了|搞定了)[，,。]?(?=现在|去|先|再|直接|带我|帮我|请|给我|把|将|切|换)/u,'')
+    .replace(/^(?:已经)?(?:[看弄做用听写选算]够了|忙完了|收尾了|准备好了|搞定了)[，,。]?(?=现在|去|先|再|直接|带我|帮我|请|给我|把|将|切|换)/u,'')
     .replace(/^(?:还是)(?=把(?:刚|最近|最后).{0,10}(?:排|放|挪))/u,'')
     .replace(/[，,。]?(?:谢谢你?|多谢|辛苦了)[啊啦]?$/u,'')
     .replace(/^(?:[绕转逛跑]了一?圈|[绕转逛跑]一圈)?(?:又|终于)?(?:回来了|回来啦|回到这儿了)[，,。]?(?=带我|给我|帮我|麻烦|请|现在)/u,'')
@@ -318,7 +335,10 @@ function context(words:string) {
   // A preamble may describe the user's own task. Keep the full request
   // following a direct address. Do not extract actions from reported,
   // hypothetical, deferred or negative speech, title or query content.
-  const head = /^((?:我(?:得|还|也|先|想|要|有|需要|正|准备)|还有|还得|正好要|接下来要|现在要|这[次回]|[看写做用弄核改]完了|[弄做选收]好了)[^，,。]{0,18}?)\s*[，,。]?\s*((?:麻烦|请|劳驾|帮我|替我|给我|带我|现在|把|将|直接).+)$/u.exec(words)
+  if (words.includes('空白')) {
+    words = words.replace(/[，,。]?(?:(?:数据|内容|正文|数字|文字|标题)?我(?:自己)?(?:会|来|再)?(?:填|录入|输入|整理|补|写|改)(?:数据|内容|正文)?|(?:我们|咱们|我)?(?:重新|从零|从头)(?:来过?|开始|做起))了?[吧啊]?$/u,'')
+  }
+  const head = /^((?:我(?:得|还|也|先|想|要|有|需要|正|准备)|有(?:个|点|件|一|些|笔)|还有|还得|正好要|接下来要|现在要|这[次回]|[看写做用弄核改]完了|[弄做选收]好了)[^，,。]{0,18}?)\s*[，,。]?\s*((?:麻烦|请|劳驾|帮我|替我|给我|带我|现在|把|将|直接).+)$/u.exec(words)
   if (head && !otherIntent.test(head[1]!) &&
       !/等|过会|待会|之后|一会|明天|晚点|过后|再来|搜|查|切|觉得|知道|曾|本来|同事|有人|请|麻烦|[?？]|编号|第|转发|上传|下载|复制|修改|编辑/u.test(head[1]!) &&
       (!head[1]!.includes('找') || /^(?:请|麻烦|帮我|替我|给我|带我)/u.test(head[2]!))) words = head[2]!
