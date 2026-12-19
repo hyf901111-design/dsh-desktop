@@ -1,8 +1,9 @@
+import { scopedListReading } from './interface-scope'
 import { observed } from './interface-series'
 import { ListInspection } from './interface-slice'
 import { analysisCandidate, analyzeList } from './interface-analysis'
 import { listReceipt, countAllTasks } from './interface-list-receipt'
-import { resolveControl } from './interface-controls'
+import { resolveControl, controlCandidate } from './interface-controls'
 import { countedViewSearch } from './interface-query'
 import { asksCapabilities, describeCapabilities } from './interface-catalog'
 import { asksPosition, positionedNames, readRowAttributes } from './interface-rows'
@@ -137,6 +138,9 @@ export class ClientInterface {
     progress('正在核对当前页面')
     let view=await this.probe(inspection?.prior?{token:inspection.prior.token}:{},signal)
     check()
+    const scoped=['scheduled','integrations'].includes(view.surface)&&
+      !controlCandidate(text,view.surface)&&scopedListReading(view,text,local)
+    if(scoped)return scoped
     if(inspection&&['scheduled','integrations'].includes(view.surface)){
       const answer=await this.list.read(inspection,view,()=>this.probe({token:view.token},signal),this.interpret,signal)
       check()

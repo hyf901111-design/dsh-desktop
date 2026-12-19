@@ -1157,3 +1157,39 @@ it('binds independent shell commands and readbacks to the client, without treati
   await expect(run('先把左边栏收起来，然后收起右边栏')).rejects.toThrow()
   expect(navigate).toHaveBeenCalledTimes(1)
 })
+
+it('answers from the named category rather than the visible one and never borrows its rows',async()=>{
+  const {page,run,get,state}=await fixture('plugin')
+  try{
+    await run('切到应用分类')
+    expect(await run('MCP 分类现在总共几项？')).toMatch(/MCP.*2 项/)
+    expect(await run('技能有多少条目了')).toMatch(/技能.*4 项/)
+    for(const s of ['插件里排第二那个是什么状态','MCP 中开着几个','技能下面那个手册排版开着吗？','帮我念一下MCP里的名字']){
+      await expect(run(s)).rejects.toThrow(/当前|分类/)
+    }
+    await expect(run('MCP 分类总数有多少','技能分类总数有多少')).rejects.toThrow()
+    expect((await get({})).selected.category).toBe('apps')
+    await run('切到插件分类')
+    expect(await run('会议记录现在开还是关呀')).toMatch(/会议记录.*已启用/)
+    expect((await get({})).selected.category).toBe('plugins')
+    expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
+  }finally{await page.close()}
+})
+
+it('subtracts a single named facet on inspection only, keeping the actual filter and intersection',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    expect(await run('现在总共有多少任务还没做完')).toMatch(/未完成.*5 条/)
+    expect(await run('全局里头还有几个没完成的任务？')).toMatch(/全局.*未完成.*3 条/)
+    expect(await run('组件任务里除了已暂停的之外还剩几条')).toMatch(/组件.*0 条/)
+    expect(await run('除了已完成的，其他任务叫什么？')).toMatch(/东区晨报.*夜间潮汐.*西区晨报/)
+    await run('只看组件任务')
+    expect(await run('当前结果里还有几项没做完？')).toMatch(/未完成.*2 条/)
+    expect(await run('所有任务里还没完成的有几个？')).toMatch(/未完成.*5 条.*2 条/)
+    for(const s of ['把状态筛成未完成','只看没完成的任务','除了暂停还没完成的任务有多少？']){
+      await expect(run(s)).rejects.toThrow()
+    }
+    expect((await get({})).selected).toMatchObject({status:'all',type:'component'})
+    expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
+  }finally{await page.close()}
+})

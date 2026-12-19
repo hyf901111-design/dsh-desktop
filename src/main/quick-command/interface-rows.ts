@@ -42,7 +42,7 @@ export function positionedNames(text:string,group:InterfaceList){
 // Bind predicates before the ordinal to the list, and predicates in
 // a question about that row to its attributes. "全局任务的第二个是否暂停"
 // asks for the second global task, not the second paused global task.
-const attribute = /启用|起用|开启|打开|[开关](?:着|的)|运行|暂停|完成|全局|组件|状态|类型|种类|开关|开没开|停着/u
+const attribute = /(?:开|关)(?:着|的)?还是(?:关|开)|启用|起用|开启|打开|[开关](?:着|的)|运行|暂停|完成|全局|组件|状态|类型|种类|开关|开没开|停着/u
 const detail = /逐[一项个条]|(?:名字|名称)(?:还有|以及|和|跟|与|[，,、])?(?:开关|启用|状态|类型)|属于|分别|各自|还是|有没|是否|是不是|开没开|是[开关]的|开关|开着没|启用没|现在是|哪[类种个]|什么|啥|[吗么呢?？]|状态|类型/u
 const inquiry = /读|查|看|确认|告诉|核对|念|报|说说|问|什么|啥|分别|哪|是|没|叫|各自|咋样|[吗么呢?？]/u
 const instruction = /(?:请|把|给|帮我|先|再|去|马上|直接|现在)(?:给我|帮我|把|去|就)?(?:开[启关]|暂停|启用|停用|关闭|运行|执行|清除|重置|搜|切换)|改成|设为|改为|关掉|换到|只看|只留|仅显示|筛出(?!来?的)/u
