@@ -7,7 +7,7 @@ import {
   messagingConversationId, messagingDirectContacts, messagingRoomAssistantPeople, refreshDraftMentions, recalledMessagingMessage, isMessagingAssistant, isMessagingGroupAssistant, MESSAGING_ATHENA, MESSAGING_ATTACHMENT_COUNT, MESSAGING_GROUP_MEMBER_LIMIT,
   type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft, type MessagingGroupMemberNotice, type MessagingReaction, type MessagingReactionState,
   MESSAGING_STICKER_COUNT, type MessagingMessage, type MessagingPerson, type MessagingRoom, type MessagingSticker,
-  type MessagingStickerImage, type MessagingThread, type MessagingWireMessage
+  type MessagingStickerImage, type MessagingThread, type MessagingWireMessage, type MessagingSearchPage
 } from '../../shared/messaging'
 import { assignedGroupTask, isGroupSummaryTask } from './group-assistant-turn'
 import type { AssistantMemoryUpload, AssistantSyncCheckpoint, AssistantSyncKind } from './assistant-sync'
@@ -18,6 +18,11 @@ type Cursor = { createdAt: number; id: string }
 const threadPage = 100
 const athenaIndexSource = `coalesce(json_extract(payload, '$.text'), '') || ' ' || coalesce(
   (SELECT group_concat(json_extract(value, '$.name'), ' ') FROM json_each(json_extract(payload, '$.attachments'))), '')`
+// Index only user-visible labels and message content. Attachment paths, identifiers
+// and the structured wire representation must never appear in search snippets.
+const chatIndexSource = `coalesce(json_extract(payload, '$.senderName'), '') || ' ' || ${athenaIndexSource} || ' ' ||
+  coalesce((SELECT group_concat(json_extract(value, '$.senderName') || ' ' || json_extract(value, '$.text'), ' ')
+    FROM json_each(payload, '$.forwarded.messages')), '')`
 const athenaIndexCondition = `status = 'sent' AND coalesce(json_extract(payload, '$.recalled'), 0) = 0`
 const athenaKey = (key: string, id: string) => id === MESSAGING_ATHENA ? key : `${key}:${id}`
 
@@ -80,8 +85,9 @@ export class MessagingStore {
       );
     `)
     this.installHistorySync()
-    this.installAthenaSearch(true)
-    this.installAthenaSearch(false)
+    this.installMessageSearch('athena_search')
+    this.installMessageSearch('athena_child_search')
+    this.installMessageSearch('chat_search')
   }
 
   private installHistorySync() {
@@ -206,23 +212,23 @@ export class MessagingStore {
     return true
   }
 
-  private installAthenaSearch(primary: boolean) {
-    const index = primary ? 'athena_search' : 'athena_child_search'
-    const key = primary ? 'athena-search-v1' : 'athena-child-search-v1'
-    const matches = (column: string) => primary ? `${column} = '${MESSAGING_ATHENA}'`
+  private installMessageSearch(index: 'athena_search' | 'athena_child_search' | 'chat_search') {
+    const key = index.replaceAll('_', '-') + '-v1'
+    const source = index === 'chat_search' ? chatIndexSource : athenaIndexSource
+    const matches = (column: string) => index === 'chat_search' ? '1' : index === 'athena_search' ? `${column} = '${MESSAGING_ATHENA}'`
       : `${column} GLOB 'athena:*' AND ${column} <> '${MESSAGING_ATHENA}'`
     this.transaction(() => {
       const installed = this.db.prepare('SELECT 1 FROM settings WHERE key=?').get(key)
       if (installed) return
       this.db.exec(`
         CREATE VIRTUAL TABLE ${index} USING fts5(body, tokenize='trigram');
-        INSERT INTO ${index}(rowid, body) SELECT rowid, ${athenaIndexSource} FROM messages WHERE ${matches('conversation')} AND ${athenaIndexCondition};
+        INSERT INTO ${index}(rowid, body) SELECT rowid, ${source} FROM messages WHERE ${matches('conversation')} AND ${athenaIndexCondition};
         CREATE TRIGGER ${index}_insert AFTER INSERT ON messages WHEN ${matches('new.conversation')} BEGIN
-          INSERT INTO ${index}(rowid, body) SELECT rowid, ${athenaIndexSource} FROM messages WHERE rowid=new.rowid AND ${athenaIndexCondition};
+          INSERT INTO ${index}(rowid, body) SELECT rowid, ${source} FROM messages WHERE rowid=new.rowid AND ${athenaIndexCondition};
         END;
         CREATE TRIGGER ${index}_update AFTER UPDATE OF payload, status ON messages WHEN ${matches('new.conversation')} BEGIN
           DELETE FROM ${index} WHERE rowid=old.rowid;
-          INSERT INTO ${index}(rowid, body) SELECT rowid, ${athenaIndexSource} FROM messages WHERE rowid=new.rowid AND ${athenaIndexCondition};
+          INSERT INTO ${index}(rowid, body) SELECT rowid, ${source} FROM messages WHERE rowid=new.rowid AND ${athenaIndexCondition};
         END;
         CREATE TRIGGER ${index}_delete AFTER DELETE ON messages WHEN ${matches('old.conversation')} BEGIN
           DELETE FROM ${index} WHERE rowid=old.rowid;
@@ -721,6 +727,57 @@ export class MessagingStore {
       return { id: message.id, sender: message.senderId === assistantId ? name ?? message.senderName : '我', createdAt: message.createdAt,
         text: message.text.slice(0, 1200), attachments: message.attachments.map(file => file.name) }
     })
+  }
+
+  searchChat(query: string, contacts: boolean, before?: Cursor): MessagingSearchPage {
+    const terms = [...new Set(query.trim().toLowerCase().split(/\s+/u).filter(Boolean))].slice(0, 8)
+    const page: MessagingSearchPage = {items: []}
+    if (!terms.length) return page
+    const accountId = this.owner
+    if (!before) {
+      const matches = (text: string) => terms.every(term => text.toLowerCase().includes(term))
+      const directory = contacts ? this.directory() : null
+      const matched = new Set<string>()
+      if (directory) {
+        for (const person of [directory.self, ...messagingDirectContacts(directory), ...(directory.personalContacts ?? [])]) {
+          if (matched.has(person.id) || !matches(person.name)) continue
+          page.items.push({ kind: 'contact', accountId, id: person.id, title: person.name, createdAt: 0 })
+          matched.add(person.id)
+        }
+      }
+      for (const row of this.db.prepare('SELECT id, updated_at, json_extract(payload, \'$.title\') AS title FROM conversations ORDER BY updated_at DESC, id').iterate()) {
+        const id = String(row.id), title = String(row.title)
+        if (!matches(title) || (id.startsWith('direct:') && matched.has(id.slice(7)))) continue
+        page.items.push({ kind: 'conversation', accountId, id, title, conversationId: id, createdAt: Number(row.updated_at) })
+      }
+    }
+    // Trigram MATCH needs at least three characters. For common one- and
+    // two-character Chinese words, scan the already projected text instead.
+    const indexed = terms.filter(term => [...term].length >= 3)
+    const short = terms.filter(term => !indexed.includes(term))
+    const match = indexed.map(term => '"' + term.replaceAll('"', '""') + '"').join(' AND ')
+    const size = 30
+    const rows = this.db.prepare(`
+      SELECT m.id, m.conversation, m.created_at, json_extract(c.payload, '$.title') AS title, s.body
+      FROM chat_search s JOIN messages m ON m.rowid=s.rowid JOIN conversations c ON m.conversation=c.id
+      WHERE m.status='sent' AND coalesce(json_extract(m.payload,'$.recalled'),0)=0
+        ${match ? 'AND chat_search MATCH ?' : ''}
+        ${short.map(() => 'AND instr(lower(s.body), ?) > 0').join(' ')}
+        ${before ? 'AND (m.created_at, m.id) < (?, ?)' : ''}
+      ORDER BY m.created_at DESC, m.id DESC LIMIT ?
+    `).all(...(match ? [match] : []), ...short, ...(before ? [before.createdAt, before.id] : []), size + 1)
+    for (const row of rows.slice(0, size)) {
+      const body = String(row.body).replace(/\s+/gu, ' ').trim()
+      const start = Math.max(0, body.toLowerCase().indexOf(terms[0]!) - 45)
+      const snippet = (start ? '…' : '') + body.slice(start, start + 170) + (body.length > start + 170 ? '…' : '')
+      page.items.push({ kind: 'message', accountId, id: String(row.id), conversationId: String(row.conversation),
+        title: String(row.title), snippet, createdAt: Number(row.created_at) })
+    }
+    if (rows.length > size) {
+      const last = rows[size - 1]!
+      page.before = { id: String(last.id), createdAt: Number(last.created_at) }
+    }
+    return page
   }
 
   searchMessages(query: string, title?: string, offset = 0, assistantId = MESSAGING_ATHENA) {

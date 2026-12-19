@@ -211,6 +211,19 @@ export type MessagingThread = {
 export type MessagingPreview = { attachment: MessagingAttachment; bytes: Uint8Array | null }
 export type MessagingTarget = { conversationId?: string | null }
 export type MessagingNotificationTarget = { accountId: string; conversationId: string }
+export type MessagingSearchCursor = { createdAt: number; id: string }
+export type MessagingSearchHit = {
+  accountId: string
+  id: string
+  title: string
+  snippet?: string
+  createdAt: number
+} & ({ kind: 'contact' } | { kind: 'conversation' | 'message'; conversationId: string })
+export type MessagingSearchPage = { items: MessagingSearchHit[]; before?: MessagingSearchCursor }
+export type MessagingSearchBridge = {
+  search(query: string, before?: MessagingSearchCursor): Promise<MessagingSearchPage>
+  open(hit: MessagingSearchHit): Promise<void>
+}
 export const MESSAGING_STICKER_SIZE = 144
 export const MESSAGING_STICKER_COUNT = 60
 export const MESSAGING_STICKER_BYTES = 96 * 1024
@@ -255,7 +268,8 @@ export type MessagingRequests = {
   'contact-avatar': [{ accountId: string; personId: string; revision: string }, { image?: string }]
   'lookup-contact': [{ publicId: string }, MessagingContactMatch]
   'add-contact': [{ publicId: string; contactId: string }, MessagingContactMatch]
-  'create-direct': [{ userId: string }, MessagingConversation]
+  'create-direct': [{ userId: string; accountId?: string }, MessagingConversation]
+  'search-chat': [{ accountId: string; query: string; contacts: boolean; before?: MessagingSearchCursor }, MessagingSearchPage]
   'open-contact-assistant': [{ accountId: string; ownerId: string }, MessagingConversation]
   'create-group': [{ title: string; userIds: string[]; assistantIds?: string[] }, MessagingConversation]
   'manage-group': [{ conversationId: string; change: MessagingGroupChange }, MessagingRoom | null]

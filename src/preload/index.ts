@@ -138,6 +138,7 @@ if (process.platform === 'darwin') {
     document.documentElement?.toggleAttribute('data-native-fullscreen', fullscreen)
   })
 }
+let messagingSearch: import('../shared/messaging').MessagingSearchBridge | undefined
 let appFactory:ReturnType<typeof mountAppFactory>|undefined
 let presentationView:ReturnType<typeof mountPresentation>|undefined
 let spreadsheetView:ReturnType<typeof mountSpreadsheet>|undefined
@@ -384,6 +385,7 @@ function initializeUi(): void {
     filePath: file => safePathForFile(file, webUtils.getPathForFile),
     copyText: text => navigator.clipboard.writeText(text),
   })
+  messagingSearch = messaging.search
   ipcRenderer.on(MESSAGING_CHANGED, messaging.changed)
   ipcRenderer.on(MESSAGING_OPEN_CONVERSATION, messaging.openConversation)
   ipcRenderer.on('messaging:ai-draft-ready', messaging.aiDraftReady)
@@ -1416,7 +1418,13 @@ contextBridge.exposeInMainWorld(
         return ()=>ipcRenderer.removeListener('conversation:browser',listener)
       }
     }),
-    researchBoards: createResearchBoardsBridge(ipcRenderer),
+    researchBoards: Object.freeze({
+      ...createResearchBoardsBridge(ipcRenderer),
+      messagingSearch: {
+        search: (query, before) => messagingSearch?.search(query, before) ?? Promise.resolve({items: []}),
+        open: hit => messagingSearch?.open(hit) ?? Promise.reject(Error('暂时无法打开聊天。'))
+      } satisfies import('../shared/messaging').MessagingSearchBridge
+    }),
     submitSessionFeedback: createComposerFeedbackSubmitter(document, createResearchBoardsBridge(ipcRenderer)),
     homeGuideAssets: Object.freeze({ request: (input: unknown) => ipcRenderer.invoke('home-guide:assets', input) }),
     showComponentContextMenu: (input: unknown): Promise<string | null> => ipcRenderer.invoke('ui:component-context-menu',input),
