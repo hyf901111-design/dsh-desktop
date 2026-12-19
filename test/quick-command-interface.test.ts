@@ -9,7 +9,7 @@ import { pairedInspection,clearInCurrentGroup,corroborateQuery, pendingViewQuali
 import { countedViewSearch } from '../src/main/quick-command/interface-query'
 import { sameSpokenViewCommand } from '../src/main/quick-command/interface-choice'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
-import { interfaceCandidate, interfacePlan } from '../src/main/quick-command/interface-intent'
+import { interfaceCandidate, interfacePlan, interfaceVeto } from '../src/main/quick-command/interface-intent'
 import { CommandExecution } from '../src/main/quick-command/execution'
 import { CommandController } from '../src/main/quick-command/controller'
 import type { InterfaceProbe, InterfaceRequest, InterfaceSnapshot } from '../src/shared/command-interface'
@@ -894,6 +894,28 @@ it('requires a full complementary pair and corroborated scope before expanding t
     expect(await run('范围。缩到全局那类的，泛玩的、没办玩的都给我列出来啊。',
        '范围缩到全局那类的办完的没办完的都给我列出来啊。')).toMatch(/全局任务.*4 条任务/)
   } finally {await page.close()}
+})
+
+it('maps paired UI questions to current shell facts without turning observations into clicks',async()=>{
+  const snapshot:InterfaceSnapshot={token:'s',surface:'home',fields:{},facts:{
+    page:'当前在首页',theme:'浅色主题',order:'工作区排序',bottom:'下方已开',right:'右侧已开',tabs:'文件、笔记、知识库'
+  }}
+  const navigate=vi.fn()
+  const ui=new ClientInterface(async()=>snapshot,navigate,()=>true)
+  for(const [speech,device,pattern] of [
+    ['请核对下当前页面和界面主题，对不对呀？','请核对下当前页面和界面主题对不对呀',/浅色主题.*首页|首页.*浅色主题/],
+    ['帮我看下底部和右边平的开合现状呀？','帮我看下底部和右边屏的开合现状呀',/下方已开.*右侧已开|右侧已开.*下方已开/],
+    ['确认左边绘画目前的显示方式是啥？','确认左边会话目前的显示方式是啥',/工作区排序/],
+    ['帮我看下右边已经打开的那些页签的名称','帮我看下右边已经打开的那些叶签的名称。',/文件、笔记、知识库/]
+  ] as const){
+    for(const phrase of [speech,device]){
+      expect(interfaceCandidate(phrase,'home'),phrase).toBe(true)
+      expect(interfaceVeto(phrase),phrase).toBe(false)
+    }
+    expect(await ui.run({text:speech,local:device},new AbortController().signal,vi.fn())).toMatch(pattern)
+  }
+  expect(navigate).not.toHaveBeenCalled()
+  expect(interfaceVeto('刚才看看右边的页签，不对，算了')).toBe(true)
 })
 
 it('resolves the side and exact target from both transcripts even if the tab role is a homophone',async()=>{

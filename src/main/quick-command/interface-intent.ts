@@ -42,6 +42,7 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   if(doc.test(text)&&!/最近项目|项目列表|会话搜索|搜索结果/u.test(text))return false
   if((mode==='scheduled'||mode==='integrations')&&rowQuestion(text))return true
   if(asksPosition(text)&&/项目|结果|列表|任务|插件|技能|会话/u.test(text))return true
+  if(/左[边侧].{0,4}会话.{0,8}显示方式|右[边侧].{0,15}页签.{0,4}(?:名[称字]|数量)|(?:底[部下]|[左右][边侧]).{0,12}(?:开合|展开|折叠).{0,4}(?:现状|状态|情况)/u.test(text)&&read.test(text))return true
   if(previousShellFields(text)||shellTheme(text)||shellSequence(text)||panelPhrase(text))return true
   if(/左[边侧]|侧边栏|会话列表/u.test(text)&&/分组|最近使用|目录视图/u.test(text)&&
      /怎么|是不是|是否|现在|哪[种个]|目前|看|核对|确认|切换|改成|换成|调成|模式/u.test(text))return true
@@ -79,7 +80,7 @@ export function factsFor(text:string,view:InterfaceSnapshot){
   if(/主题|深色|浅色|暗色|明暗/u.test(text))result.add('theme')
   if(order.test(text))result.add('order')
   if(tab.test(text)||/开.{0,4}哪些标签/u.test(text)){
-    const multiple=/哪些|几个|所有|哪几个|都有|那几|这几|都叫|其他|还(?:有|开着)|别的/u.test(text)
+    const multiple=/哪些|几个|所有|哪几个|都有|那几|这几|那些|这些|总共|都叫|其他|还(?:有|开着)|别的/u.test(text)
     if(!multiple||/选中|当前是|哪一个|停在|选的是/u.test(text))result.add('tab')
     if(multiple)result.add('tabs')
   }

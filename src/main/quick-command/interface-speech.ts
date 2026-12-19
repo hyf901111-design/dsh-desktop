@@ -45,7 +45,7 @@ export function protectedInterfaceRead(raw:string,partial=false):string|undefine
     .replace(/(?<=(?:个|条|项|份|张)(?:的)?)他(?=叫(?:什么|啥)|的?(?:名字|状态|名称))/gu,'它')
     .replace(/^((?:研究)?(?:画布|看板|画板|卡片|列表|页面|屏幕|界面|筛选|分类|排序|内容|条件))(?:先|请)?(?:别|不要|不用)(?:乱)?(?:改动?|动|变化?|碰)[啊呀哈哦]?/u,'$1')
     .replace(/((?:念|读)(?:一下|一遍|给)?)(?:我听听?|给我听听?)/gu,'读出')
-    .replace(/(?<!不)对不对(?=.{0,12}(?:或|还有|以及)|[?？呀啊]?$)/gu,'是否正确')
+    .replace(/(?<!不)对不对(?=.{0,12}(?:或|还有|以及)|[呀啊哈]?[?？]?$)/gu,'是否正确')
     .replace(/(?:页面|界面|筛选|列表|条件|屏幕|窗口)?(?:请|也|就|先)?(?:别乱(?:动|改|碰)|别动(?:它们?|他们?|这些)|(?:就|只)(?:看看|查查|问问|看一下)(?:先)?(?:不|别|不要|不用)(?:操作|动它们?|动手))(?:啊|了|呀|哈)?[?？]?$/u,'')
     .replace(/(没(?:有)?|未)打开的/gu,'$1启用的')
     .replace(/(?:有没[有]?|是否)打开/gu,'是否开着')
@@ -371,7 +371,7 @@ export function interfaceLabels(text:string){
   }
   // Homophones are usable as control labels only in a UI collocation.
   // Keep all raw search terms intact.
-  head=head.replace(/([左右](?:[侧边面]|手边).{0,10}?)(\p{Script=Han}{2})(?=都|上|换|转|切|显示|选中|[，,。？?]|$)/gu,
+  head=head.replace(/([左右](?:[侧边面]|手边).{0,10}?)(\p{Script=Han}{2})(?=都|上|换|转|切|显示|选中|的?(?:名[称字]|数量)|[，,。？?]|$)/gu,
     (raw,prefix,word)=>sameLabel(word,'页签')?prefix+'页签':raw)
     .replace(/\p{Script=Han}{2}(?=(?:的)?(?:那|这)?(?:个|一块)?(?:面板|窗口|栏|抽屉))/gu,
       word=>sameLabel(word,'底部')?'底部':word)
@@ -379,12 +379,17 @@ export function interfaceLabels(text:string){
   // Side, role and context must agree. Never repair a command verb, a
   // general occurrence of “绘画”, or any user supplied search keyword.
   head=head.replace(/下[方面](?:的)?(?=面板)/gu,'底部')
-    .replace(/(左[侧边](?:的)?)(\p{Script=Han}{2})(?=.{0,9}(?:分组|最近使用|工作区|目录视图|排序))/gu,
+    .replace(/(左[侧边](?:的)?)(\p{Script=Han}{2})(?=.{0,9}(?:分组|最近使用|工作区|目录视图|排序|显示方式))/gu,
       (raw,side,word)=>sameLabel(word,'会话')?side+'会话':raw)
     .replace(/右侧\p{Script=Han}{3}(?=.{0,12}(?:选中|开了|开着|显示|页签))/gu,
       word=>sameLabel(word,'右侧屏现在')?'右侧屏现在':word)
     .replace(/右侧\p{Script=Han}(?=页签|标签页|现在|当前|选中|哪|都开)/gu,
       word=>sameLabel(word,'右侧屏')?'右侧屏':word)
+  if(!marker&&/(?:看[看下]|看看|核对|确认|说说|现状|状态|现在|目前|当前|哪些|哪几个)/u.test(head)&&
+    !/把|打开(?!的)|点击|改成|设为|调整|关掉|切换|输入|写入|搜索|换成/u.test(head)){
+    head=head.replace(/右边\p{Script=Han}(?=的?(?:开合|状态|现状|是否|现在|目前|选中|显示|激活|页签))/gu,word=>sameLabel(word,'右边屏')?'右侧屏':word)
+      .replace(/(右[边侧].{0,5}?)已经?打开的(?=(?:那|这|所有|全部|几|哪些|些|个){0,4}(?:页签|标签页|选项卡))/gu,'$1开着的')
+  }
   // Only combine two independent phonetic anchors in a tab question.
   // Neither a switch target nor any dictation is inferred from sound.
   if(!marker&&!/(?:切|换|改|选到|打开|关闭|跳转)/u.test(head)){
