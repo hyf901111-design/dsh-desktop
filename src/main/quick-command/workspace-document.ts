@@ -1,6 +1,6 @@
 import { matchingFormat,metricAnswer,metricContext,planSeries,summarizeMetric } from './workspace-metrics'
 import { relativeLayout } from './workspace-layout'
-import { checkTablePlan, describeTable, projectChartRanges, tableChart } from './workspace-tables'
+import { checkTablePlan, describeTable, projectChartRanges, spokenTableChart } from './workspace-tables'
 import { IncompleteSlide, templateRequirements, orderedThemes, missingThemes, requestedSlideCount, compileTemplateSlide, presentationTemplate, singleFieldPlan, templateGuide, addressablePage, bindPresentationFields, fieldGuide, requestedSlides, styleAnswer, literalAnswer } from './workspace-presentation'
 import { address, parseRange, rangeAddress, safeFormula, type Range } from '../../shared/spreadsheet/workbook'
 import { capabilityArgumentIssue } from '../../../packages/dsh-research-task-runtime/client-capabilities.js'
@@ -274,7 +274,7 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
   const local=scope.conditionLocal?await matchingFormat(doc,instruction,scope.conditionLocal,scope.directCondition?undefined:ask,scope.conditionFields):
     scope.append?await planSeries(doc,scope.append,instruction,async p=>modelObject(await ask(p)),scope.appendLocal):
     doc.mode==='presentation'?await singleFieldPlan(doc,scope,instruction,ask):
-    doc.mode==='spreadsheet'?tableChart(doc,scope,instruction):undefined
+    doc.mode==='spreadsheet'?await spokenTableChart(doc,scope,instruction,async p=>modelObject(await ask(p))):undefined
   if(scope.directChart&&!local)throw Error('请明确指定图表的分类和数值表头，原数据未改动')
   if(scope.directCondition&&!local)throw Error('请用表头指定筛选条件和需要标记的字段')
   if(scope.editorText&&!local)throw Error('无法确认所指文字，已保留原稿')

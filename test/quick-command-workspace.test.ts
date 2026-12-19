@@ -1141,6 +1141,36 @@ it('limits corrections of a spoken computed label to characters heard in the two
   await expect(correct('在站人数合计')).rejects.toThrow(/表头/)
 })
 
+it('accepts the formula qualifier after both bound operands without loosening agreement',async()=>{
+  const sample={range:'A1:C3',cells:[['站点','大件','小件'],['东',81,2],['西',40,9]]}
+  const words='在右边加一列叫收件总数，大件加上小件，每组都用公式'
+  const tab={sheetId,table:describeTable(sample,words),samples:[sample],lastUsedColumn:3,lastUsedRow:3}
+  const doc={view:{sheets:[tab]}} as unknown as Parameters<typeof planSeries>[0]
+  const ask=vi.fn()
+  const result=await planSeries(doc,'列',words,ask,words.replaceAll('，',''))
+  expect(result.operations[0]).toMatchObject({range:'D1:D3',
+    cells:[['收件总数'],[{formula:'=B2+C2'}],[{formula:'=B3+C3'}]]})
+  await expect(planSeries(doc,'列',words,ask,words.replace('加上','减掉'))).rejects.toThrow(/算式/)
+  expect(ask).not.toHaveBeenCalled()
+})
+
+it('uses title context solely for disputed homophones, never for values or confirmed characters',async()=>{
+  const {resolveSpokenLabel}=await import('../src/main/quick-command/workspace-metrics')
+  const sample={range:'A1:C3',cells:[['站点','卸货','发货'],['保密行名',81,2],['西',40,9]]}
+  const tab={sheetId,table:describeTable(sample,'卸货'),samples:[sample],lastUsedColumn:3,lastUsedRow:3}
+  const doc={view:{name:'码头周转',sheets:[tab]}} as unknown as Parameters<typeof planSeries>[0]
+  const pick=(name:string)=>resolveSpokenLabel(doc,'各马头卸货','各玛头卸货',async p=>{
+    expect(p).not.toContain('保密行名')
+    return {name,op:'setCells'}
+  })
+  expect(await pick('各码头卸货')).toBe('各码头卸货')
+  await expect(pick('各码头发货')).rejects.toThrow(/图表标题/)
+  await expect(pick('各妈头卸货')).rejects.toThrow(/图表标题/)
+  const ask=vi.fn()
+  expect(await resolveSpokenLabel(doc,'第一组卸货','第壹组卸货',ask)).toBe('第一组卸货')
+  expect(ask).not.toHaveBeenCalled()
+})
+
 it('only accepts a protected total as an inspection and validates both readings against one saved measure',async()=>{
   const {matchesTopic,totalQuestion,savedMeasureQuestion,tableSubjects}=await import('../src/main/quick-command/workspace-questions')
   const question='这几座仓库的运费一共是多少元？先别改表里的数值。'

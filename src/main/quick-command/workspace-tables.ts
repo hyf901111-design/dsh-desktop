@@ -1,4 +1,4 @@
-import {spokenHeaders,verifyHeader} from './workspace-metrics'
+import {resolveSpokenLabel,spokenHeaders,verifyHeader} from './workspace-metrics'
 import {randomUUID} from 'node:crypto'
 import {spokenOrdinal} from '../../shared/command-navigation'
 import {parseRange, rangeAddress} from '../../shared/spreadsheet/workbook'
@@ -160,6 +160,16 @@ export function tableChart(doc:WorkDocument,scope:WorkScope,text:string) {
   const range=rangeAddress({r0:cat.r0-(byRow?0:1),c0:cat.c0-(byRow?1:0),r1:data.r1,c1:data.c1})
   return {operations:[{op:'addChart',sheetId:tab.sheetId,chartId:randomUUID(),title:label?.[1]?.trim()??m.name,
     kind,range,headers:true,seriesBy:table.seriesBy,category:0,series:[m.index]}]}
+}
+
+export async function spokenTableChart(doc:WorkDocument,scope:WorkScope,text:string,
+  ask:(p:string)=>Promise<Record<string,unknown>>){
+  const plan=tableChart(doc,scope,text)
+  const op=plan?.operations[0]
+  if(!op||!scope.chartLocal||/[“「"]/u.test(text))return plan
+  const other=chartRequest(scope.chartLocal).label?.[1]?.trim()
+  if(other&&chartRequest(text).label)op.title=await resolveSpokenLabel(doc,op.title,other,ask)
+  return plan
 }
 
 // The chart store takes one rectangle plus an explicit projection. A

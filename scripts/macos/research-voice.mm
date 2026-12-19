@@ -125,7 +125,7 @@ static bool CommandCaution(NSString *words) {
                    options:NSRegularExpressionSearch].location != NSNotFound) return false;
   // Short quantitative follow-ups may omit “please check”. Only the
   // controller may admit them, with a matching recent sheet context.
-  if ([words rangeOfString:@"^哪[一1]?[个项组家行列笔类次场道种条位批站轮台][^?？]{1,24}最[高低多少大小][^?？]{0,22}[?？]$"
+  if ([words rangeOfString:@"^(?:(?:请你?|麻烦你?|帮我|替我)(?:找找|找一下|找)[，,]?)?哪[一1]?[个项组家行列笔类次场道种条位批站轮台][^?？]{1,24}最[高低多少大小][^?？]{0,22}[?？]$"
                   options:NSRegularExpressionSearch].location != NSNotFound &&
       [words rangeOfString:@"改|做|写|算了|开|关|点|剪|建|设|挪|切换|发|提交|删|清空|支付|安装|授权|密码|验证码|隐私|告诉|他说|有人"
                   options:NSRegularExpressionSearch].location == NSNotFound) return false;
