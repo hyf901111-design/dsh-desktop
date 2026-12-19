@@ -60,9 +60,32 @@ it('reads task facets, changes only filters and validates state while the draft 
     expect((await state()).violations).toEqual([])
   }finally{await page.close()}
 })
+it('binds keyword assignments to the active list and reads the columns of the actual results',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    const request='现在再加个名称关键词筛选，就设成晨报哈。'
+    expect(interfaceCandidate(request,'scheduled')).toBe(true)
+    expect(await run(request,'加一个名称，关键词筛选设成晨报')).toContain('2 条任务')
+    expect((await get({})).facts.names).toMatch(/东区晨报.*西区晨报/)
+    const before=await get({})
+    expect(await run('现在搜出来的这两条任务，类型和状态分别是啥？')).toMatch(/东区晨报.*组件任务、已暂停.*西区晨报.*全局任务、已开启/)
+    for(const [one,two] of [
+      ['把名称过滤条件设为展厅','把名称过滤条件设为展台'],
+      ['再加个关键词设置成供应商，顺便清掉类型筛选'],
+      ['把筛选关键词设为海报，算了'],
+      ['关键字设成华东，然后暂停第一项'],
+    ])await expect(run(one!,two??one)).rejects.toThrow()
+    expect((await get({})).facts).toEqual(before.facts)
+    expect(await run('把名称过滤条件换成排班')).toContain('1 条任务')
+    expect(await state()).toMatchObject({text:'保留原稿',hovered:true,focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
 it('uses trusted plugin and skill controls across re-renders without touching switches',async()=>{
   const {page,run,state}=await fixture('plugin')
   try{
+    expect(interfaceCandidate('看看全部类都有啥，每类多少个','integrations')).toBe(true)
+    expect(await run('看看全部类都有啥，每类多少个？')).toContain('技能 4 项')
     expect(await run('插件中心一共有哪些分类，各有多少？')).toContain('技能 4 项')
     expect(await run('报一下已启用和没启用的插件数')).toContain('已启用 2 项。未启用 1 项')
     expect(await run('切换到技能列表，搜索中英翻译')).toContain('1 项')
@@ -684,6 +707,9 @@ it('projects the attributes of a row in a live group before checking its predica
     expect(await run('全局任务里面第二条是不是暂停了？')).toMatch(/全局任务中，.*第 2 项展厅清点.*全局任务、已完成/)
     expect(await run('第一条和最后那个任务分别是什么状态呀？')).toMatch(/第 1 项东区晨报.*组件任务、已暂停.*第 6 项供应商核验.*全局任务、已暂停/)
     expect(await run('西区晨报是组件任务还是全局任务？')).toMatch(/西区晨报.*全局任务、已开启/)
+    expect(await run('当前任务首尾两条叫什么？')).toMatch(/第 1 项为东区晨报.*第 6 项为供应商核验/)
+    expect(await run('头尾两项分别是什么类型和状态？')).toMatch(/第 1 项东区晨报.*组件任务、已暂停.*第 6 项供应商核验.*全局任务、已暂停/)
+    await expect(run('现在搜出来的这两条任务类型和状态分别是啥？')).rejects.toThrow(/数量/)
     expect(await run('暂停的第二个任务叫啥？')).toContain('夜间潮汐')
     expect((await get({})).facts).toEqual(before.facts)
     expect(await state()).toMatchObject({ violations: [], hovered: true, focus: 'draft' })
@@ -866,6 +892,11 @@ it('distinguishes tabs and preserved panels from global app switches',async()=>{
 })
 
 it('buffers a partial readback or tab restriction but never grants a partial permission to act',()=>{
+  for(const lead of ['按文件体积从大到小排，其他都不','我刚才改的高度撤销，别的不']){
+    expect(pendingViewQualifier(lead)).toBe(true)
+    expect(qualifiedInterface(lead)).toBeUndefined()
+    expect(pendingViewQualifier(lead+'对，先停')).toBe(false)
+  }
   const head='帮我切到右侧面板的文件标签页，'
   const other='换到右边的工作叶签，'
   for(const tail of ['别打','不要切到整','不用打开完整的文','别打开全部文件主']){

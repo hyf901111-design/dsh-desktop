@@ -5,7 +5,8 @@ import { spokenOrdinal } from '../../shared/command-navigation'
 
 const ordinal=/(倒数第?|最后|第|头|前)([1-9]\d?|[一二两三四五六七八九十]{1,3})(?:个|项|条|份|名|张|篇)/gu
 function ordinalText(text:string) {
-  return text.replace(/(倒数第?|第)([一二两三四五六七八九十1-9]\d?)(?:的)?(?:那|这)(?:一)?(?=[个条项份张篇])/gu, '$1$2')
+  return text.replace(/(?:首尾|头尾|第一(?:项|条|个)?和末尾)(?:的)?(?:那|这)?(?:两|二|2)?(?:个|项|条|份|名|张|篇)/gu,'第一个和最后一个')
+    .replace(/(倒数第?|第)([一二两三四五六七八九十1-9]\d?)(?:的)?(?:那|这)(?:一)?(?=[个条项份张篇])/gu, '$1$2')
     .replace(/(?:开头|头一[个项条]|最前[面边]?|第一[项条个])(?:和|跟|以及|还有|与)(?:最后|末尾|结尾|最末)(?:(?:的)?(?:那|这)?[两2]?[项条个])?/gu,'第一个和最后一个')
     .replace(/(?:最前[面边]?|开头)(?:的)?(?:那|这)?(?=[一二两三四五六七八九十1-9])/gu,'前')
     .replace(/(?:最末|最后[面边]?)(?:的)?(?:那|这)?(?=[个项条份张篇])/gu,'最后一')
@@ -47,7 +48,7 @@ export function positionedNames(text:string,group:InterfaceList){
 const attribute = /(?:开|关)(?:着|的)?还是(?:关|开)|启用|起用|开启|打开|[开关](?:着|的)|运行|暂停|完成|全局|组件|状态|类型|种类|开关|开没开|停着/u
 const detail = /逐[一项个条]|(?:名字|名称)(?:还有|以及|和|跟|与|[，,、])?(?:开关|启用|状态|类型)|属于|分别|各自|还是|有没|是否|是不是|开没开|是[开关]的|开关|开着没|启用没|现在是|哪[类种个]|什么|啥|[吗么呢?？]|状态|类型/u
 const inquiry = /读|查|看|确认|告诉|核对|念|报|说说|问|什么|啥|分别|哪|是|没|叫|各自|咋样|[吗么呢?？]/u
-const instruction = /(?:请|把|给|帮我|先|再|去|马上|直接|现在)(?:给我|帮我|把|去|就)?(?:开[启关]|暂停|启用|停用|关闭|运行|执行|清除|重置|搜|切换)|改成|设为|改为|关掉|换到|只看|只留|仅显示|筛出(?!来?的)/u
+const instruction = /(?:请|把|给|帮我|先|再|去|马上|直接|现在)(?:给我|帮我|把|去|就)?(?:开[启关]|暂停|启用|停用|关闭|运行|执行|清除|重置|搜(?!索?(?:出来|到|完|出)的)|切换)|改成|设为|改为|关掉|换到|只看|只留|仅显示|筛出(?!来?的)/u
 
 function prefixGroup(prefix: string, surface: string) {
   if (surface === 'scheduled') {
@@ -74,7 +75,11 @@ function identifiedRows(text:string,group:InterfaceList){
   const span=/(?:这|那)(?:里|边)?(?:的)?([一二三四五六两1-6])(?:个|条|项)(.{0,48}?)(?:分别|各(?:自|是)|逐[一条项个]|都是|的(?:开关|状态|类型))/u.exec(text)
   if(!span)return
   const size=spokenOrdinal(span[1]!)
-  const descriptor=span[2]!.replace(/[,，]/gu,'').replace(/^(?:名(?:字|称)|标题)?(?:里|中)?(?:包含|含有|带有|带|有)/u,'')
+  // Separate projected column names from a literal name predicate.
+  // "these two tasks, type and status respectively" has no name clause.
+  const before=span[2]!.replace(/[,，]/gu,'')
+  const prefix=before.replace(/^((?:定时任务|任务|插件|技能|应用|条目|记录|工具|结果)?)(?:的)?(?:类型|种类|开关|状态|启用状态|名字|名称)(?:(?:和|与|以及|跟|、)?(?:类型|种类|开关|状态|启用状态|名字|名称)){0,2}$/u,'$1')
+  const descriptor=prefix.replace(/^(?:名(?:字|称)|标题)?(?:里|中)?(?:包含|含有|带有|带|有)/u,'')
     .replace(/(?:的)?(?:定时任务|任务|插件|技能|应用|条目|记录|工具|结果)?(?:的)?$/u,'').replace(/["“”'‘’「」]/gu,'')
   if(group.count!==group.names.length)throw Error('请先缩小范围，才能核对这些条目')
   const indexes=group.names.flatMap((label,i)=>!descriptor||canon(label).includes(descriptor)?[i]:[])

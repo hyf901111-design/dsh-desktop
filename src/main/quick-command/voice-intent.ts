@@ -211,6 +211,11 @@ export class VoiceIntent {
   // The full text and relative level are checked again at the actual pause.
   canStream(raw: string, preferClient = false, work?:(text:string)=>boolean) {
     const request = withoutAddress(cleanSpeech(raw),preferClient)
+    // An unconsumed address can itself match the broad client scope.
+    // Hold it until the request can be separated, or navigation has a
+    // concrete target. The local final is still checked independently.
+    if (/^(?:在)?(?:奥德赛|EWork|Odyssey)(?![a-z])/iu.test(request) &&
+        !(preferClient && clientCommands(request,true)?.length)) return false
     const body = request.replace(polite,'')
     const recent = this.last > 0 && Date.now()-this.last < 30_000
     if (this.peaks[0]! < Math.max(.08,recent ? this.reference * .38 : 0)) return false
@@ -237,7 +242,10 @@ export class VoiceIntent {
         typeof target==='object' && ['panel','tab','order'].includes(target.kind))) return true
     }
     if (question.test(body) || narration.test(body)) return false
-    return /^(?:在?奥德赛|打开|切换|展开|折叠|收起|收集(?=(?:左|右)侧栏|侧边栏|底部面板)|关闭|回到|返回|新建|创建|进入|按时间|按工作区|搜索|查找|查看|启动|点开|管理我的应用|(?:显示|隐藏|点击|点一下|点|选|选择)(?:按钮|控件)?编号|(?:点|点击|选|选择)?第[一二三四五六七八九十\d]|open\b|switch to\b|go to\b)/iu.test(body)
+    // A client name on its own (or in the title of a card) isn't a
+    // command. Let an actual verb or a bound client request start the
+    // stream, keeping the preceding frames buffered until then.
+    return /^(?:打开|切换|展开|折叠|收起|收集(?=(?:左|右)侧栏|侧边栏|底部面板)|关闭|回到|返回|新建|创建|进入|按时间|按工作区|搜索|查找|查看|启动|点开|管理我的应用|(?:显示|隐藏|点击|点一下|点|选|选择)(?:按钮|控件)?编号|(?:点|点击|选|选择)?第[一二三四五六七八九十\d]|open\b|switch to\b|go to\b)/iu.test(body)
   }
 
   // Partial text belongs to the display only. Execution requires a

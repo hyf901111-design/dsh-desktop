@@ -2,6 +2,20 @@ import { it, expect, vi } from 'vitest'
 import { VoiceIntent, directedSpeech, confirmedTranscript, withoutAddress } from '../src/main/quick-command/voice-intent'
 import { CommandController } from '../src/main/quick-command/controller'
 
+it('keeps the vocative local until the user asks for a bound action',()=>{
+  for(const prefer of [false,true]){
+    const gate=new VoiceIntent()
+    for(let i=0;i<9;i++)gate.level(.86)
+    for(const text of ['奥德赛','奥德赛，','在奥德赛','奥德赛我刚才','奥德赛图鉴','奥德赛，帮我确认']){
+      expect(gate.canStream(text,prefer,()=>false),text).toBe(false)
+    }
+    for(const fragment of ['奥德赛看','奥德赛，我刚才改','奥德赛，帮我'])
+      expect(gate.canStream(fragment,prefer,()=>true),fragment).toBe(false)
+    expect(gate.canStream('奥德赛，看看刚才改的尺寸有没有生效',prefer,t=>t==='看看刚才改的尺寸有没有生效')).toBe(prefer)
+    expect(gate.canStream('奥德赛，撤销刚才的看板修改，不对，算了',prefer,()=>true)).toBe(false)
+  }
+})
+
 it('removes only a spoken client address before a real request and preserves dictated names',()=>{
   for (const name of ['奥德赛，','你好，奥德赛','EWork Odyssey: ','Odyssey ','Siren，奥德赛，']){
     const body='把标题改成奥德赛回忆录'

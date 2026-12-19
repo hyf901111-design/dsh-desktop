@@ -131,6 +131,10 @@ export function pendingViewQualifier(text:string){
       }
     }
   }
+  // A trailing negative can qualify an explicit field edit. Keep it
+  // private only while the remainder can still complete that constraint.
+  if (/(?:别的|其[他它](?:的|条件|筛选|设置|内容|字段)?|剩下的)(?:都|先|保持)?不$/u.test(words) &&
+      (knowledgeFormPreview(words+'变') || undoTarget(words+'动'))) return true
   // A field limit, named undo or initial "leave this screen alone" can
   // span several recognition frames. Only buffer audio here. The final
   // must independently resolve the exact operation and both transcripts.

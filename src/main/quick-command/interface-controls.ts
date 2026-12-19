@@ -134,10 +134,19 @@ function scopedBox(raw: string, view: InterfaceSnapshot, spoken:boolean) {
   return {...box,scope:label}
 }
 
+// In task and extension lists, a name/keyword constraint is the
+// first-party search box. Only translate an explicit field assignment;
+// never convert a question, a value, or a status filter into typing.
+const keywordField=/^(?:(?:再)?(?:加|添加|增加|叠加)(?:一?个|一?项|一?条)?)?(?:按)?(?:名(?:称|字)的?[,，]?)?(?:(?:搜索)?关键[字词](?:的?(?:筛选|过滤)(?:条件)?)?|(?:名称|名字)(?:的)?(?:筛选|过滤)(?:条件)?)[,，]?(?:就|给我|再)?(?:设(?:置)?[成为]|改[成为]|换成|填入|输入)(?=.)/u
+
+function boxTarget(raw:string) {
+  return stripPolite(compact(raw)).replace(/^(?:页面|列表|当前页|这个分类|这页)(?:的|里|上|上面的)?/u, '')
+}
+
 function queryBox(raw: string, spoken=false) {
   const text = compact(raw)
   if (text.length > 105 || /[?？]|[。!].+|不|想|如果|哪|说|考虑|什么|应该/u.test(text)) return
-  const target = stripPolite(text).replace(/^(?:页面|列表|当前页|这个分类|这页)(?:的|里|上|上面的)?/u, '')
+  const target = boxTarget(text).replace(keywordField,'搜索框输入')
   for (const box of ['搜索栏', '搜索框', '查找栏', '查找框', '检索栏', '检索框']) {
     if (!sound(target.slice(0, box.length), box)) continue
     const rest = target.slice(box.length).replace(/^(?:里面|里|中|内|那儿)/u, '')
@@ -216,6 +225,7 @@ export function controlCandidate(text: string, mode?: string) {
   return (
     (mode === 'integrations' && (!!category(text) || !!categorySearch(text))) ||
     (mode === 'scheduled' && !!inclusiveTaskType(text)) ||
+    ((mode==='scheduled'||mode==='integrations') && keywordField.test(boxTarget(text))) ||
     assignmentCandidate(text, mode) ||
     formCandidate(text, mode)
   )
@@ -269,6 +279,15 @@ function tabAndReport(first: string, local: string | undefined, view: InterfaceS
 }
 
 export function resolveControl(first: string, local: string | undefined, view: InterfaceSnapshot): Slot | undefined {
+  // Once an assignment starts, the field owns the entire utterance.
+  // A rejected literal must not fall through to a reset in its suffix.
+  if ((view.surface==='scheduled'||view.surface==='integrations') &&
+      (keywordField.test(boxTarget(first)) || local && keywordField.test(boxTarget(local)))) {
+    const a=queryBox(first,!!local), b=local?queryBox(local,true):a
+    if(!view.fields.search || !a || !b || !a.box || !b.box || !a.verb || !b.verb || a.value!==b.value)
+      throw Error('未核实完整的名称筛选，已保留原有条件')
+    return {change:{field:'search',value:a.value}, report:''}
+  }
   const tabRead = tabAndReport(first, local, view)
   if (tabRead) return tabRead
   if (view.surface === 'scheduled' || view.surface === 'integrations') {
