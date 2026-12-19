@@ -401,6 +401,20 @@ function initializeUi(): void {
   ipcRenderer.on(OPEN_NOTIFICATION_CENTER, (_event, target) => {
     document.dispatchEvent(new CustomEvent(OPEN_NOTIFICATION_CENTER, { detail: target }))
   })
+  const rememberFileUse = (source: FileEditorSource) => {
+    if ('id' in source && !/^[a-f0-9-]{36}$/u.test(source.id)) return
+    void ipcRenderer.invoke('knowledge:request', 'remember-file-use', source).catch(() => {})
+  }
+  // Track explicit opens, including reselecting an existing tab. Restoring a
+  // background tab or polling file status must not reorder the recent files.
+  document.addEventListener('sherlock:knowledge-preview-reopen', event => {
+    const id = (event as CustomEvent).detail
+    if (typeof id === 'string') rememberFileUse({ id })
+  })
+  document.addEventListener('sherlock:delivery-file-opened', event => {
+    const { sessionId, path } = (event as CustomEvent).detail ?? {}
+    if (typeof path === 'string' && typeof sessionId === 'string') rememberFileUse({ path, sessionId })
+  })
   openFileInEditor = async (source, mode, current = () => true) => {
     try {
       const locale = document.documentElement.dataset.odysseyLocale
@@ -422,6 +436,7 @@ function initializeUi(): void {
       if (!await openKnowledgeSession(document, session.id, session.mode, 'imported')) {
         throw Error('文件已导入，请从工作区打开对应会话。')
       }
+      if (!('pick' in source)) rememberFileUse(source)
       if (workspaceSurfaceHost.current()) workspaceSurfaceHost.revealConversation()
     } catch (error) { throw Error(knowledgeRequestError(error)) }
   }
@@ -450,8 +465,9 @@ function initializeUi(): void {
       ipcRenderer.invoke('knowledge:request', 'open-image-project', { id, restore })
     const open = async (project: Project) => {
       if (workspaceSurfaceHost.current() !== origin) return
-      return imageFactory.openSessionCanvas(project.id, () =>
+      await imageFactory.openSessionCanvas(project.id, () =>
         openKnowledgeSession(document, project.id, 'chat', project.restored ? 'imported' : undefined), project.canvasId)
+      rememberFileUse({ id })
     }
     try {
       const project = await resolve()
@@ -781,6 +797,10 @@ function initializeUi(): void {
   })
   const disposeHomeOperations = useOdysseyShell ? mountExploreMenu(document, {
     assistant: messaging.assistant,
+    recentFiles: {
+      list: () => ipcRenderer.invoke('knowledge:request', 'recent-files'),
+      resolve: id => requestKnowledgePreview('file-preview-status', { id })
+    },
     themeController: getHomeThemeController(document)!,
     onOpenApp: (app, signal) => openNavigationApp(app, signal),
     onBeforeOpen: () => homeGuides.pause(),

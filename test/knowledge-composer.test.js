@@ -278,6 +278,34 @@ it.each(['research', 'notes', 'spreadsheet'])('opens Knowledge %s with the desti
   } finally { disposeNavigation(); disposeSidebar(); await window.happyDOM.abort() }
 })
 
+it('reactivates an existing recent file in a collapsed compact panel on each explicit open', async () => {
+  const window = new Window(), { document } = window
+  window.dshDesktop = { knowledgeFilePreview: vi.fn() }
+  document.body.innerHTML = '<div data-odyssey-panel-compact="true"><button data-odyssey-panel-entry="right" aria-expanded="false"></button></div>'
+  const reveal = vi.fn(), reopened = vi.fn(event => event.detail)
+  document.querySelector('button').onclick = reveal
+  document.addEventListener('sherlock:knowledge-preview-reopen', reopened)
+  const service = { registerTab: () => () => {}, getSnapshot: () => ({ sessionId: 'project' }),
+    openTab: vi.fn(), activateTab: vi.fn(), setPanelState: vi.fn() }
+  const dispose = installKnowledgeSidebar({ service, document })
+  try {
+    const id = '9b16d009-02fa-451e-bc54-f6fbf6d243ad'
+    for (const name of ['记录.md', '改名后的记录.md']) {
+      const event = new window.CustomEvent('sherlock:knowledge-preview-file', { cancelable: true, detail: { id, name } })
+      expect(document.dispatchEvent(event)).toBe(false)
+      expect(service.openTab).toHaveBeenLastCalledWith(expect.objectContaining({
+        id: 'knowledge-file:' + id, title: name, type: 'editor', path: 'knowledge/' + id + '/' + name
+      }), { sessionId: 'project' })
+    }
+    expect(service.activateTab).toHaveBeenCalledTimes(2)
+    expect(service.activateTab).toHaveBeenLastCalledWith('knowledge-file:' + id, { sessionId: 'project' })
+    expect(service.setPanelState).toHaveBeenLastCalledWith({ open: true }, { sessionId: 'project' })
+    expect(reveal).toHaveBeenCalledTimes(2)
+    expect(reopened).toHaveBeenCalledTimes(2)
+    expect(reopened).toHaveReturnedWith(id)
+  } finally { dispose(); await window.happyDOM.abort() }
+})
+
 it('opens the single game tab in the current right panel from a draft or an existing session', async () => {
   const window = new Window(), { document } = window
   let sessionId

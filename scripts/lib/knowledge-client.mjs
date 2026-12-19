@@ -366,20 +366,16 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
   const native=typeof doc.defaultView?.dshDesktop?.knowledgeFilePreview==='function'
   const target=scope()
   if(cloud&&(!native||!validCloudName(detail.name)))return
-  service.openTab({id:'knowledge-file:'+detail.id,type:native?'editor':'sherlock-knowledge-file',title:detail.name,
+  const tabId='knowledge-file:'+detail.id
+  service.openTab({id:tabId,type:native?'editor':'sherlock-knowledge-file',title:detail.name,
    ...(native?{path:'knowledge/'+detail.id+'/'+detail.name}:{}),meta:{fileId:detail.id,sherlockPanel:'right',treeOpen:false}},target)
-  if(cloud){
-   const tabId='knowledge-file:'+detail.id
+  if(native){
    service.activateTab?.(tabId,target)
-   cloudTabs.set(JSON.stringify([target.sessionId,tabId]),{fileId:detail.id,tabId,target})
-   revealNativeToggle()
+   if(cloud)cloudTabs.set(JSON.stringify([target.sessionId,tabId]),{fileId:detail.id,tabId,target})
+   doc.dispatchEvent(new win.CustomEvent('sherlock:knowledge-preview-reopen',{detail:detail.id}))
   }
-  if(native)doc.dispatchEvent(new doc.defaultView.CustomEvent('sherlock:knowledge-preview-reopen',{detail:detail.id}))
-  if(typeof service.setPanelState==='function')service.setPanelState({open:true},target)
-  else {
-   const toggle=doc.querySelector('[data-odyssey-panel-entry="right"]')
-   if(toggle?.getAttribute('aria-expanded')==='false')toggle.click()
-  }
+  service.setPanelState?.({open:true},target)
+  revealNativeToggle()
   event.preventDefault()
  }
  const activate=()=>service.activateTab?.('sherlock-research-conversation',scope())

@@ -23,7 +23,7 @@ export type ClientControl =
   | { kind: 'sidebar-row'; key: string }
   | { kind: 'blank'; app: ProjectApp | 'current' }
   | ({ kind: 'pick'; position: number } & ClientList)
-  | { kind: 'explore'; page: 'quick' | 'apps' | 'wallpapers' | 'usage' | 'close' }
+  | { kind: 'explore'; page: 'quick' | 'apps' | 'recent' | 'wallpapers' | 'usage' | 'close' }
   | { kind: 'settings'; open: boolean }
   | { kind: 'factory'; page: 'manage-apps' | 'app-factory' }
   | { kind: 'panel'; panel: 'left' | 'bottom' | 'right'; open: boolean }
@@ -80,7 +80,10 @@ const panels = {
 const pluginPages = {'插件市场':'market/plugin','技能':'skills','技能列表':'skills','MCP':'mcp','已安装插件':'plugins','插件列表':'plugins','应用列表':'apps'} as const
 const tabs = {'工作':'work','对话':'work','文件':'files','知识库':'knowledge'} as const
 
-const explorePages = {'探索':'quick','快速开始':'quick','应用程序':'apps','主题壁纸':'wallpapers','管理用量':'usage','用量管理':'usage'} as const
+const explorePages = {
+  '探索':'quick','快速开始':'quick','应用程序':'apps','最近使用':'recent','最近文件':'recent','最近使用的文件':'recent',
+  '主题壁纸':'wallpapers','管理用量':'usage','用量管理':'usage'
+} as const
 
 export function listAfter(target?: ClientTarget): ClientList | undefined {
   if (typeof target !== 'object') return

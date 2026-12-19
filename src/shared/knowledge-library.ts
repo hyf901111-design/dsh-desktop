@@ -71,6 +71,16 @@ export interface KnowledgeSnapshot {
   sessionShares?: Record<string, KnowledgeSessionShare>
 }
 
+/** Only the fields needed by Explore. Never hand out a filesystem path. */
+export interface RecentKnowledgeFile {
+  id: string
+  name: string
+  usedAt: number
+  location?: string
+}
+
+export const recentKnowledgeFileLimit = 8
+
 export interface KnowledgeFilter {
   query?: string
   category?: KnowledgeCategory

@@ -108,6 +108,12 @@ export function installKnowledgeIpc({
       }
       case 'reference': return resolveKnowledgeReference(input, { store, sharing, content, owner: identity })
       case 'snapshot': return store.snapshot()
+      case 'recent-files': return store.recentFiles()
+      case 'remember-file-use': {
+        const target = args.id === undefined ? await workspaceFile(args.sessionId, args.path) : id(args.id)
+        check()
+        return store.rememberFileUse(target)
+      }
       case 'find-preview-by-name': {
         const name = args.name
         if (typeof name !== 'string' || name.length > 255 || !name.trim() ||
@@ -448,6 +454,7 @@ export function installKnowledgeIpc({
         try {
           const preview = await content.read(file.document, 'data' in file ? file.data : file.path)
           check()
+          if (!received) void store.rememberFileUse(file.document.id).catch(() => {})
           return { document: file.document, ...preview }
         } catch (error) {
           check()
@@ -496,11 +503,13 @@ export function installKnowledgeIpc({
       }
       case 'open':
       case 'reveal': {
-        const { path } = await store.file(id(args.id))
+        const { path, document } = await store.file(id(args.id))
         check()
         if (method === 'reveal') return shell.showItemInFolder(path)
         const error = await shell.openPath(path)
         if (error) throw Error('系统无法打开此文件。')
+        check()
+        void store.rememberFileUse(document.id).catch(() => {})
         return
       }
       default: throw Error('未知知识库操作。')

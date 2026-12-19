@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { link, mkdir, open, readFile, realpath, rename, rm, stat } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join } from 'node:path'
-import { canAutomaticallyCollect, knowledgeFormat, maxEditableKnowledgeBytes, type KnowledgeDocument, type KnowledgeEdit, type KnowledgeFolder, type KnowledgeImportProgress, type KnowledgeImportResult, type KnowledgeSnapshot } from '../../shared/knowledge-library'
+import { canAutomaticallyCollect, knowledgeFormat, maxEditableKnowledgeBytes, recentKnowledgeFileLimit, type KnowledgeDocument, type KnowledgeEdit, type KnowledgeFolder, type KnowledgeImportProgress, type KnowledgeImportResult, type KnowledgeSnapshot, type RecentKnowledgeFile } from '../../shared/knowledge-library'
 import { atomicWrite } from '../integrations/store'
 import { isHomeGuideSessionTitle } from '../../../packages/dsh-research-task-runtime/home-guide-session-titles.js'
 import type { KnowledgeSessionShare } from '../../shared/knowledge-sessions'
@@ -30,6 +30,25 @@ const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u
 const initialState = (): LibraryState => ({ version: 1, documents: [], folders: [], excludedOrigins: [] })
 const digest = (text: string) => createHash('sha256').update(text).digest('hex')
 const hashBytes = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
+const generatedOrigin = (sessionId: string, source: string) => digest(JSON.stringify([sessionId, source]))
+const fileUseHistoryLimit = 64
+const validTime = (time: number) => Number.isFinite(time) && time > 0 && time <= 8.64e15
+
+// Keep opens out of catalog.json. They must never change document revisions,
+// trigger a re-index, or cause other open previews to reload.
+async function readFileUses(directory: string) {
+  const uses = new Map<string, number>()
+  try {
+    const data: unknown = JSON.parse(await readFile(join(directory, 'recent-files.json'), 'utf8'))
+    if (Array.isArray(data)) {
+      for (const row of data.slice(0, fileUseHistoryLimit)) {
+        if (typeof row?.id === 'string' && uuid.test(row.id) && validTime(row.usedAt))
+          uses.set(row.id, row.usedAt)
+      }
+    }
+  } catch { /* A missing or damaged history should not hide the library. */ }
+  return uses
+}
 
 async function generatedVersion(path: string) {
   const info = await stat(path)
@@ -160,6 +179,55 @@ export class KnowledgeStore {
 
   async recentSearches(): Promise<string[]> {
     return this.run(async state => [...(state.recentSearches ?? [])])
+  }
+
+  rememberFileUse(target: string | { sessionId: string; path: string }): Promise<void> {
+    return this.run(async (state, directory, current) => {
+      const origin = typeof target === 'string' ? undefined : generatedOrigin(target.sessionId, target.path)
+      const row = state.documents.find(item => origin ? item.origin === origin : item.id === target)
+      if (!row) return
+      const uses = await readFileUses(directory)
+      const usedAt = Date.now()
+      const history = [{ id: row.id, usedAt }]
+      const available = new Set(state.documents.map(item => item.id))
+      for (const [id, time] of uses) {
+        if (id !== row.id && available.has(id)) history.push({ id, usedAt: time })
+        if (history.length >= fileUseHistoryLimit) break
+      }
+      current()
+      await atomicWrite(join(directory, 'recent-files.json'), JSON.stringify(history))
+    })
+  }
+
+  recentFiles(): Promise<RecentKnowledgeFile[]> {
+    return this.run(async (state, directory, current) => {
+      const uses = await readFileUses(directory)
+      const folders = new Map(state.folders.map(item => [item.id, item.name]))
+      // The journal is newest first, even for opens within the same millisecond.
+      const order = new Map([...uses.keys()].map((id, index) => [id, index]))
+      // A non-session upload with an origin is a bundled guide. Installing it
+      // in the background does not count as using it.
+      const candidates = state.documents
+        .filter(doc => uses.has(doc.id) || !(doc.source === 'upload' && doc.origin))
+        .map(doc => ({ doc, usedAt: Math.max(uses.get(doc.id) ?? 0, validTime(doc.updatedAt) ? doc.updatedAt : 0) }))
+        .filter(row => row.usedAt > 0)
+        .sort((a, b) => b.usedAt - a.usedAt || (order.get(a.doc.id) ?? uses.size) - (order.get(b.doc.id) ?? uses.size))
+      const result: RecentKnowledgeFile[] = []
+      for (let start = 0; start < candidates.length && result.length < recentKnowledgeFileLimit; start += recentKnowledgeFileLimit) {
+        const batch = candidates.slice(start, start + recentKnowledgeFileLimit)
+        const available = await Promise.all(batch.map(({ doc }) =>
+          stat(join(directory, 'files', doc.id, doc.storageName)).then(info => info.isFile(), () => false)))
+        current()
+        for (const [index, { doc, usedAt }] of batch.entries()) {
+          if (!available[index]) continue
+          const location = folders.get(doc.folderId ?? '') ?? doc.sessionTitle
+          result.push({ id: doc.id, name: doc.name, usedAt, ...(location ? { location } : {}) })
+          if (result.length === recentKnowledgeFileLimit) break
+        }
+      }
+      current()
+      return result
+    })
   }
 
   async rememberSearch(input: string): Promise<string[]> {
@@ -490,7 +558,7 @@ export class KnowledgeStore {
       current()
       const name = basename(path)
       findFolder(state, options.folderId)
-      const origin = options.sessionId ? digest(JSON.stringify([options.sessionId, source])) : undefined
+      const origin = options.sessionId ? generatedOrigin(options.sessionId, source) : undefined
       if (origin && !options.saved && (!canAutomaticallyCollect(name) || state.excludedOrigins.includes(origin))) return
       const existing = origin ? state.documents.find(row => row.origin === origin) : undefined
       const id = existing?.id ?? randomUUID()

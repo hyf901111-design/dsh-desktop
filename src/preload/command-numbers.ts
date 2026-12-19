@@ -42,7 +42,7 @@ function actionFor(node: HTMLElement): Target | undefined {
   if (node.hasAttribute('data-workspace-app-recent')) return {kind:'recent-projects'}
   if (node.hasAttribute('data-workspace-app-back')) return {kind:'back-to-welcome'}
   if (node.hasAttribute('data-explore-close')) return {kind:'explore',page:'close'}
-  for (const page of ['apps','quick','usage','wallpapers'] as const)
+  for (const page of ['apps','quick','recent','usage','wallpapers'] as const)
     if (node.id === 'odyssey-explore-'+page+'-tab') return {kind:'explore',page}
   if (data.sessionResult) {
     const list = node.closest('.srb-session-search-results')

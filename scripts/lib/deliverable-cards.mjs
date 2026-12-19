@@ -102,6 +102,9 @@ function DeliveryFileCard({path,sessionId,sessionTitle,openFile,openSystemFile,c
    else if(action==='open-editor'&&editorMode)await window.dshDesktop.openFileInEditor(path,sessionId,editorMode)
    else if(action==='default-app')await openSystemFile(path)
    else if(action==='finder')await window.dshDesktop.showItemInFolder(path)
+   if(active()&&collectFile&&(action==='open-side'||action==='default-app')){
+    document.dispatchEvent(new window.CustomEvent('sherlock:delivery-file-opened',{detail:{sessionId,path}}))
+   }
   }catch(error){tell(error?.message||(en?'Unable to open this file. Please try again.':'文件暂时无法打开，请重试。'),true)}
   finally{if(owner.abort===controller){owner.busy=false;if(current())setBusy(false)}}
  }

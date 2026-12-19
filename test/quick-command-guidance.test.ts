@@ -28,6 +28,9 @@ it('compiles spoken lists, navigation, and explicit blank creation without reint
     {kind:'explore',page:'quick'},{kind:'explore',page:'apps'},{kind:'explore',page:'close'}
   ])
   expect(targets('打开管理用量')).toEqual([{kind:'explore',page:'usage'}])
+  expect(targets('打开探索页的最近使用')).toEqual([{kind:'explore',page:'recent'}])
+  expect(targets('查看最近使用的文件')).toEqual([{kind:'explore',page:'recent'}])
+  expect(targets('查看最近使用的会话')).toEqual([{kind:'order',recent:true}])
 })
 
 it.each(['第一个','点击第二个','搜索会话“研究，然后打开第一个”','别新建空白表格',

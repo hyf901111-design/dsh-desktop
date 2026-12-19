@@ -1,6 +1,8 @@
 import {commandNavigating,openCommandPreview} from './command-pointer'
 import styles from './explore-menu.css?raw'
 import {createExploreApps} from './explore-apps'
+import {createExploreRecentFiles, type RecentFileSource} from './explore-recent-files'
+import recentStyles from './explore-recent-files.css?raw'
 import {createExploreTwin, type TwinSource} from './explore-twin'
 import twinStyles from './explore-twin/style.css?raw'
 import {homeAppLabel} from './home-apps'
@@ -26,7 +28,7 @@ import chatIcon from './explore-assets/chat.svg?inline'
 import sunIcon from './explore-assets/sun.svg?inline'
 import moonIcon from './explore-assets/moon.svg?inline'
 
-type Options={assistant?:TwinSource;onOpenApp(app:HomeApp,signal:AbortSignal):Promise<void>;themeController:HomeThemeController;onBeforeOpen?():void;onToggleAppearance():Promise<void>;onAction(card:HomeOperationCard,context:HomeOperationActionContext):Promise<void>;onExample(card:HomeOperationExample,context:HomeOperationActionContext):Promise<void>}
+type Options={recentFiles?:RecentFileSource;assistant?:TwinSource;onOpenApp(app:HomeApp,signal:AbortSignal):Promise<void>;themeController:HomeThemeController;onBeforeOpen?():void;onToggleAppearance():Promise<void>;onAction(card:HomeOperationCard,context:HomeOperationActionContext):Promise<void>;onExample(card:HomeOperationExample,context:HomeOperationActionContext):Promise<void>}
 const cards:HomeOperationCard[]=['board','note','ppt','report'],examples=HOME_OPERATION_EXAMPLES
 const mounted=new WeakMap<Document,()=>void>()
 const homeAppearanceIcon=(dark:boolean)=>dark?sunIcon:moonIcon
@@ -35,7 +37,7 @@ const homeAppearanceIcon=(dark:boolean)=>dark?sunIcon:moonIcon
 export function mountExploreMenu(doc:Document,options:Options){
   if(mounted.has(doc))return mounted.get(doc)!
   const win=doc.defaultView!,reduced=win.matchMedia('(prefers-reduced-motion: reduce)')
-  const style=doc.createElement('style');style.dataset.exploreStyle='';style.textContent=RESEARCH_COMPONENT_DIN_FACES+styles+twinStyles;doc.head.append(style)
+  const style=doc.createElement('style');style.dataset.exploreStyle='';style.textContent=RESEARCH_COMPONENT_DIN_FACES+styles+twinStyles+recentStyles;doc.head.append(style)
   const dialog=doc.createElement('dialog');dialog.className='odyssey-explore';dialog.dataset.exploreMenu='';dialog.setAttribute('aria-label','探索')
   const edge=doc.createElement('div');edge.className='odyssey-explore-edge';edge.setAttribute('aria-hidden','true')
   const windowDrag=doc.createElement('div');windowDrag.className='odyssey-explore-window-drag';windowDrag.dataset.exploreWindowDrag='';windowDrag.setAttribute('aria-hidden','true')
@@ -46,12 +48,12 @@ export function mountExploreMenu(doc:Document,options:Options){
   const tools=doc.createElement('div');tools.className='odyssey-explore-tools'
   const image=(src:string,width=20,height=width)=>{const img=doc.createElement('img');img.src=src;img.alt='';img.width=width;img.height=height;img.draggable=false;return img}
   const button=(label:string,src:string,onClick:()=>void,width=20)=>{const node=doc.createElement('button');node.type='button';node.className='odyssey-explore-tool';node.setAttribute('aria-label',label);node.title=label;node.append(image(src,width));node.onclick=onClick;return node}
-  let disposed=false,opened=false,closing:Promise<void>|undefined,caseIndex=0,tab:'quick'|'apps'|'twin'|'wallpapers'|'usage'='quick',category='all',searching=false,busy=false,appearanceBusy=false
+  let disposed=false,opened=false,closing:Promise<void>|undefined,caseIndex=0,tab:'quick'|'apps'|'recent'|'twin'|'wallpapers'|'usage'='quick',category='all',searching=false,busy=false,appearanceBusy=false
   let accountOwner:string|null|undefined;let quota:ExploreQuota|undefined,quotaLoading=false;let focusBefore:HTMLElement|null=null,action:AbortController|undefined,requestId='',openRequest='',results:ExploreResult[]=[],activeResult=-1
   let outgoingTab:HTMLElement|undefined,tabAnimations:Animation[]=[],tabMotion=0,ownedDemoClose=false
   let dragOrigin=false,dragRelease:number|undefined,backdropPressed=false
   const foreground = 'button, input, a, .odyssey-explore-brand, .odyssey-operations-usecase, .odyssey-explore-search-control, ' +
-    '.odyssey-explore-results, .odyssey-twin-info, .odyssey-explore-quota-card, .odyssey-explore-quota-status, .odyssey-explore-feedback, [data-explore-account-menu]'
+    '.odyssey-explore-results, .odyssey-recent-heading, .odyssey-recent-status, .odyssey-twin-info, .odyssey-explore-quota-card, .odyssey-explore-quota-status, .odyssey-explore-feedback, [data-explore-account-menu]'
   const isBackdrop = (target:EventTarget|null) => target instanceof win.Element && dialog.contains(target) &&
     target !== windowDrag && !target.closest(foreground)
   const resetDrag=()=>{dragOrigin=false;backdropPressed=false;if(dragRelease!==undefined){win.clearTimeout(dragRelease);dragRelease=undefined}}
@@ -85,8 +87,8 @@ export function mountExploreMenu(doc:Document,options:Options){
   const settings=button('设置',settingsIcon,()=>{void close(false).then(()=>win.dispatchEvent(new win.CustomEvent('sherlock:settings-open')))});tools.append(searchWrap,settings);header.append(brand,tools)
   const tabs=doc.createElement('div');tabs.className='odyssey-explore-tabs';tabs.role='tablist'
   const quickTab=doc.createElement('button'),appsTab=doc.createElement('button'),wallpaperTab=doc.createElement('button'),usageTab=doc.createElement('button')
-  const twinTab=doc.createElement('button')
-  const tabItems=[[quickTab,'quick'],[appsTab,'apps'],[twinTab,'twin'],[wallpaperTab,'wallpapers'],[usageTab,'usage']] as const
+  const twinTab=doc.createElement('button'),recentTab=doc.createElement('button')
+  const tabItems=[[quickTab,'quick'],[appsTab,'apps'],[recentTab,'recent'],[twinTab,'twin'],[wallpaperTab,'wallpapers'],[usageTab,'usage']] as const
   for(const [node,key] of tabItems){
     node.type='button';node.role='tab';node.id='odyssey-explore-'+key+'-tab'
     node.setAttribute('aria-controls','odyssey-explore-'+key);node.onclick=()=>selectTab(key)
@@ -110,16 +112,32 @@ export function mountExploreMenu(doc:Document,options:Options){
   const apps=doc.createElement('div')
   apps.className='odyssey-explore-apps';apps.id='odyssey-explore-apps';apps.role='tabpanel';apps.setAttribute('aria-labelledby',appsTab.id)
   const applications=createExploreApps(apps,app=>{void launchApp(app)})
+  const recent=doc.createElement('div')
+  recent.className='odyssey-explore-recent';recent.id='odyssey-explore-recent';recent.role='tabpanel';recent.setAttribute('aria-labelledby',recentTab.id)
+  const recentFiles=createExploreRecentFiles(recent,options.recentFiles,{
+    manage:()=>void launch(async signal=>{
+      await options.onOpenApp('knowledge',signal)
+      if(!signal.aborted)doc.dispatchEvent(new win.CustomEvent('sherlock:knowledge-show-section',{detail:'home'}))
+    }),
+    preview:file=>{
+      if(tab!=='recent'||searching)return
+      void launch(()=>{
+        const event=new win.CustomEvent('sherlock:knowledge-preview-file',{detail:{id:file.id,name:file.name},cancelable:true})
+        if(doc.dispatchEvent(event))throw Error(text('文件预览暂不可用。','File preview unavailable.'))
+      })
+    }
+  })
   const twin=doc.createElement('div')
   twin.className='odyssey-explore-twin';twin.id='odyssey-explore-twin';twin.role='tabpanel';twin.setAttribute('aria-labelledby',twinTab.id)
   const digitalTwin=createExploreTwin(twin,options.assistant)
-  async function launchApp(app:HomeApp){
+  function launchApp(app:HomeApp){return launch(signal=>options.onOpenApp(app,signal))}
+  async function launch(open:(signal:AbortSignal)=>Promise<void>|void){
     if(!opened||busy)return
     const controller=new win.AbortController()
     action=controller;busy=true
     try {
       await close(false,true)
-      if(!controller.signal.aborted)await options.onOpenApp(app,controller.signal)
+      if(!controller.signal.aborted)await open(controller.signal)
     } catch(error){if(!controller.signal.aborted)showError(error)}
     finally {if(action===controller){action=undefined;busy=false;labels()}}
   }
@@ -208,7 +226,7 @@ export function mountExploreMenu(doc:Document,options:Options){
     if (!picker.hidden) renderGame()
     renderExploreQuota(details, quota, quotaLoading ? 'loading' : 'unavailable', en)
   }
-  const panels={quick,apps,twin,wallpapers,usage}
+  const panels={quick,apps,recent,twin,wallpapers,usage}
   const gallery=createHomeThemeGallery(doc,options.themeController,{fitHeight:true,livePreview:true,paged:true});wallpapers.append(gallery.element)
   const searchPanel=doc.createElement('section');searchPanel.className='odyssey-explore-results';searchPanel.setAttribute('aria-label','搜索结果');searchPanel.hidden=true
   const categories=doc.createElement('div');categories.className='odyssey-explore-categories';categories.role='tablist'
@@ -216,7 +234,7 @@ export function mountExploreMenu(doc:Document,options:Options){
   for(const key of ['all','board','session','note']){const node=doc.createElement('button');node.type='button';node.role='tab';node.onclick=()=>{category=key;activeResult=-1;renderResults()};node.onkeydown=event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const nodes=[...categoryButtons.values()],index=nodes.indexOf(node),next=event.key==='Home'?0:event.key==='End'?nodes.length-1:(index+(event.key==='ArrowLeft'?-1:1)+nodes.length)%nodes.length;nodes[next]?.click();nodes[next]?.focus()};categoryButtons.set(key,node);categories.append(node)}
   const list=doc.createElement('div');list.className='odyssey-explore-result-list';list.role='listbox';list.setAttribute('aria-label','会话搜索结果');searchPanel.append(categories,list)
   const feedback=doc.createElement('p');feedback.className='odyssey-explore-feedback';feedback.role='status';feedback.hidden=true
-  viewport.append(quick,apps,twin,wallpapers,usage,searchPanel);body.append(header,navigation,viewport,feedback);dialog.append(edge,windowDrag,system,body);doc.body.append(dialog)
+  viewport.append(quick,apps,recent,twin,wallpapers,usage,searchPanel);body.append(header,navigation,viewport,feedback);dialog.append(edge,windowDrag,system,body);doc.body.append(dialog)
   const dark=()=>doc.body.hasAttribute('data-ds-dark-theme')
   let quotaRefreshTimer: number | undefined
   const requestUsage = () => win.dispatchEvent(new win.CustomEvent('sherlock:ai-quota-request'))
@@ -236,15 +254,19 @@ export function mountExploreMenu(doc:Document,options:Options){
   function showError(error:unknown){if(disposed)return;const message=error instanceof Error?error.message:text('暂时无法完成，请稍后重试。','Please try again.');if(opened){feedback.hidden=false;feedback.textContent=message}else{const toast=doc.createElement('p');toast.className='odyssey-explore-toast';toast.role='alert';toast.textContent=message;doc.body.append(toast);win.setTimeout(()=>toast.remove(),6000)}}
   function syncTabPanels(){
     for(const [key,panel] of Object.entries(panels)){
-      const available=key==='twin'?!searching:key!=='usage'||!!accountOwner&&!searching
+      const available=!searching&&(key!=='usage'||!!accountOwner)
       panel.hidden=!available||(tab!==key&&outgoingTab!==panel)
       panel.inert=tab!==key||searching||!available
       panel.setAttribute('aria-hidden',String(panel.inert))
     }
     digitalTwin.sync(opened&&!twin.hidden,accountOwner,english(),dark())
+    // Keep the outgoing frame during the close animation, but never start a
+    // new history request after closing or clearing the current account.
+    if(opened||!dialog.open)recentFiles.sync(opened&&!recent.hidden,english())
   }
   function labels(){
     twinTab.textContent=text('我的分身','My twin')
+    recentTab.textContent=text('最近使用','Recent')
     name.textContent=text('探索','Explore');dialog.setAttribute('aria-label',name.textContent);quickTab.textContent=copy().heading;appsTab.textContent=text('应用程序','Applications');wallpaperTab.textContent=copy().wallpapers;usageTab.textContent=text('管理用量','Usage');usageTab.hidden=!accountOwner
     input.hidden=!searching;collapseSearch.hidden=!searching
     searchPanel.setAttribute('aria-label',text('搜索结果','Search results'));list.setAttribute('aria-label',text('会话搜索结果','Conversation search results'))
@@ -287,7 +309,11 @@ export function mountExploreMenu(doc:Document,options:Options){
     ]
     void Promise.allSettled(tabAnimations.map(animation=>animation.finished)).then(()=>{if(epoch!==tabMotion)return;settleTabMotion();syncTabPanels()})
   }
-  function layout(){deck.layout();applications.refresh();if(opened&&tab==='wallpapers')gallery.layout(Math.max(1,wallpapers.clientWidth-8),Math.max(1,wallpapers.clientHeight-8));}
+  function layout(){
+    deck.layout();applications.refresh()
+    if(opened&&tab==='wallpapers')gallery.layout(Math.max(1,wallpapers.clientWidth-8),Math.max(1,wallpapers.clientHeight-8))
+    if(opened&&!recent.inert&&recent.contains(doc.activeElement))doc.activeElement?.scrollIntoView({block:'nearest',inline:'nearest'})
+  }
   function cancelOpenResult(){if(openRequest)doc.dispatchEvent(new win.CustomEvent('sherlock:explore-search-request',{detail:{requestId:openRequest,action:'cancel'}}));openRequest='';list.removeAttribute('aria-busy')}
   function setSearch(next:boolean,restoreFocus=true){if(!opened||busy)return;settleTabMotion();if(!next)cancelOpenResult();searching=next;body.dataset.exploreSearching=String(next);searchPanel.hidden=!next;searchButton.setAttribute('aria-expanded',String(next));input.tabIndex=next?0:-1;collapseSearch.tabIndex=next?0:-1;brand.hidden=next;settings.inert=next;appearance.inert=next;navigation.inert=next;feedback.hidden=true;labels();if(next){input.focus({preventScroll:true});query()}else{input.value='';results=[];requestId='';if(restoreFocus)searchButton.focus({preventScroll:true})}}
   function query(){if(!opened||!searching)return;const id=win.crypto.randomUUID();requestId=id;doc.dispatchEvent(new win.CustomEvent('sherlock:explore-search-request',{detail:{requestId:id,action:'search',query:input.value}}))}
@@ -303,7 +329,7 @@ export function mountExploreMenu(doc:Document,options:Options){
   input.oninput=()=>{activeResult=-1;query()};input.onfocus=()=>{activeResult=-1;for(const item of list.querySelectorAll('button'))item.setAttribute('aria-selected','false')};input.onkeydown=event=>{if(event.isComposing)return;if(event.key==='Escape'){event.preventDefault();event.stopPropagation();setSearch(false);return}const rows=[...list.querySelectorAll<HTMLButtonElement>('button')];if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();activeResult=event.key==='ArrowDown'?0:rows.length-1;rows[activeResult]?.focus()}else if(event.key==='Enter'){event.preventDefault();rows[Math.max(0,activeResult)]?.click()}}
   searchPanel.onkeydown=event=>{if(event.key==='ArrowDown'||event.key==='ArrowUp'){const rows=[...list.querySelectorAll<HTMLButtonElement>('button')];event.preventDefault();rows[Math.max(0,Math.min(rows.length-1,activeResult+(event.key==='ArrowDown'?1:-1)))]?.focus()}}
   const accountState=(event:Event)=>{const state=(event as CustomEvent).detail;if(!state||typeof state.username!=='string')return;const owner=typeof state.accountId==='string'?state.accountId:null;if(accountOwner!==owner){
-    if(accountOwner!==undefined)void close(false)
+    if(accountOwner!==undefined){recentFiles.dispose();void close(false)}
     accountOwner=owner;quota=undefined;quotaLoading=false
     if(!owner&&tab==='usage'){tab='quick';body.dataset.exploreTab=tab}
     labels()
@@ -392,10 +418,14 @@ export function mountExploreMenu(doc:Document,options:Options){
   const dispose=()=>{if(disposed)return;disposed=true;resetDrag();settleTabMotion();cancelOpenResult();action?.abort();deck.dispose();gallery.dispose();observer.disconnect();resize.disconnect();win.removeEventListener('sherlock:explore-open',openEvent);win.removeEventListener('sherlock:explore-close',closeEvent);win.removeEventListener('sherlock:account-state',accountState);win.removeEventListener('sherlock:ai-quota-state',quotaState);doc.removeEventListener('sherlock:explore-search-reply',searchReply);doc.removeEventListener('sherlock:explore-search-changed',changed);win.removeEventListener('sherlock:skill-menu-reset',reset);win.removeEventListener('pointerdown',dragStart,true);win.removeEventListener('pointerup',dragEnd,true);win.removeEventListener('pointercancel',resetDrag,true);win.removeEventListener('blur',resetDrag);dialog.remove();style.remove();delete doc.body.dataset.exploreOpen;mounted.delete(doc)}
   win.addEventListener(factoryCatalogChanged,applications.refresh)
   doc.addEventListener('visibilitychange', quotaVisibilityChanged)
+  const clearRecent=()=>{recentFiles.dispose();if(tab==='recent')reset()}
+  doc.addEventListener('sherlock:knowledge-account-changed',clearRecent)
   const cleanup = () => {
     win.clearInterval(quotaRefreshTimer)
     digitalTwin.dispose()
+    recentFiles.dispose()
     applications.dispose()
+    doc.removeEventListener('sherlock:knowledge-account-changed',clearRecent)
     win.removeEventListener(factoryCatalogChanged,applications.refresh)
     doc.removeEventListener('visibilitychange', quotaVisibilityChanged)
     dispose()

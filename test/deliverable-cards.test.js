@@ -260,6 +260,27 @@ it('upgrades the exact legacy delivery accumulator once and rejects unknown or d
  expect(()=>patchDeliverableCards(patched.replace('name:match.event.data.name','name:"pretend-tool"'))).toThrow(/drifted/)
 })
 
+it('reports only successful explicit delivery opens to recent files', async () => {
+ const path = '/work/报告.pdf'
+ const opened = vi.fn(event => event.detail)
+ document.addEventListener('sherlock:delivery-file-opened', opened)
+ try {
+  window.dshDesktop = {
+   collectKnowledgeFile: async () => ({ id: 'row' }), researchFilesAvailable: async () => [true],
+   showFileContextMenu: async () => 'default-app'
+  }
+  const openFile = vi.fn().mockRejectedValueOnce(Error('暂不可用')).mockResolvedValue(undefined)
+  const el = await render({ matched:[path], cwd:'/work', sessionId:'s1', openFile, openSystemFile:vi.fn() })
+  expect(opened).not.toHaveBeenCalled()
+  await click(el.querySelector('.ew-delivery-open'))
+  expect(opened).not.toHaveBeenCalled()
+  await click(el.querySelector('.ew-delivery-open'))
+  expect(opened).toHaveReturnedWith({sessionId:'s1',path})
+  await click(el.querySelector('.ew-delivery-options'))
+  expect(opened).toHaveBeenCalledTimes(2)
+ } finally { document.removeEventListener('sherlock:delivery-file-opened', opened) }
+})
+
 it('automatically collects a primary deliverable and offers the explicit Knowledge Base favorite action', async () => {
  const report = '/work/outputs/行业研究.md'
  const collectKnowledgeFile = vi.fn(async (_sessionId, _path, saved) => ({ id: 'row', saved }))
