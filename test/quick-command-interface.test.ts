@@ -1324,6 +1324,23 @@ it('distinguishes a polite instruction to select a named right tab from a questi
   expect(go).not.toHaveBeenCalled()
 })
 
+it('reads the destination tab instead of dropping a follow-up about row state',async()=>{
+  const {page,run,get,state}=await fixture('plugin')
+  try{
+    expect(await run('窃盗应用分类，看看有没有其他工具箱。','切到应用分类看看有没有其他工具像。')).toMatch(/应用.*产品目录/)
+    expect(await run('幻区 MC p 分类和对那两个工具的状态。','换取 MCP分类和对那两个工具的状态')).toMatch(/报表工具.*已启用.*档案工具.*未启用/)
+    expect(await run('切到技能分类，茶排版剪辑的开关。','切到技能分类茶排版剪辑的开关')).toMatch(/手册排版.*已启用.*图文排版.*未启用/)
+    for (const [a,b] of [
+      ['换取 MCP分类核对当前开关','换取 MCP分类核对当前开关'],
+      ['幻区 MCP分类核对开关','换取应用分类核对开关'],
+      ['幻区 MCP分类核对状态','换取 MCP分类搜索报表'],
+      ['幻区 MCP分类核对状态并启用它','换取 MCP分类核对状态并启用它'],
+    ] as const)await run(a,b).catch(()=>{})
+    expect((await get({})).selected.category).toBe('skills')
+    expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
+  }finally{await page.close()}
+})
+
 it('corroborates spoken tab changes and visible list questions without guessing between named rows',async()=>{
   const {page,run,get,state}=await fixture('plugin')
   try{

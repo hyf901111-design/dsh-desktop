@@ -6,7 +6,7 @@ import {
 } from '../../shared/command-interface'
 import { formCandidate, viewForm } from './interface-form'
 import { assignedFields, assignmentCandidate } from './interface-assignment'
-import { searchLiteral, splitReadback } from './interface-clauses'
+import { safeViewReport, searchLiteral, splitReadback } from './interface-clauses'
 import { sameLabel } from './interface-speech'
 
 // A first-party control can be named by its caption, a role ("分类") and
@@ -17,8 +17,9 @@ const lead =
   /^(?:嗯|哎|唉|那|请你?|麻烦你?|再|先|就|现在|把|给我|帮我|替我|你|我想|直接|当前|这里的|这个|到|在|用){0,6}/u
 const particles = /(?:就行|即可|一下|吧|呗|啊|哈|啦|哦|呀|[。!，,])+$/u
 const nextQuestion =
-  /^(?:顺便|然后|再|同时|接着|帮我|告诉|看一下|报一下|念|读|里面|这(?:里|个分类|下面)|第|前[一二两三四五六\d]|倒数|末尾|最后|开头|都[有是]|总[共数]|剩|有几|有多少|一共|哪[些几])/u
-const reporting = /[?？]|名称|名字|多少|数量|几[项个类条]|叫|状态|哪[些几]|读|念|开关|分别|有哪些|第.{1,4}[项条个]/u
+  /^(?:顺便|然后|再|同时|接着|帮我|告诉|看看|看一下|查看|查|核对|确认|检查|报一下|念|读|里面|这(?:里|个分类|下面)|第|前[一二两三四五六\d]|倒数|末尾|最后|开头|都[有是]|总[共数]|剩|有几|有多少|一共|哪[些几])/u
+const reporting =
+  /[?？]|名称|名字|多少|数量|几[项个类条]|叫|状态|哪[些几]|读|念|开关|分别|有没有|是否|有哪些|第.{1,4}[项条个]/u
 const secondEdit =
   /切[换到回]|换到|改|选择|选中|只[显示看留]|再(?:去|把|来|搜)|清|查找|搜索|筛|跳|启动|打开(?!的)|关[上掉]|关闭(?!的)|(?:停|启|禁)用(?:它|这|那|所有|全部|第)|执行|运行(?:它|这|那|所有|全部|第)|输入|删除|添加|安装|发给|下载|上传|保存|提交|取消|点[开击]|还原|重置|展开|收起/u
 const verbs = [
@@ -29,6 +30,7 @@ const verbs = [
   '切回',
   '切换到',
   '换到',
+  '换去',
   '转到',
   '换成',
   '调到',
@@ -43,7 +45,13 @@ const verbs = [
   '页签切换到',
 ]
 const tabRoles = ['分类', '页签', '标签页', '选项卡', '列表', '栏目', '栏', '分区']
-type Category = { value: keyof typeof interfaceFields.category; report: string; verb: boolean; label: boolean }
+type Category = {
+  value: keyof typeof interfaceFields.category
+  report: string
+  verb: boolean
+  label: boolean
+  witnessed?: string
+}
 const normalized = (text: string) => compact(text).replace(/[。!]/gu, '')
 const stripPolite = (text: string) => text.replace(lead, '')
 function sound(value: string, word: string) {
@@ -72,9 +80,16 @@ function category(raw: string, withQuery = false): Category | undefined {
       if (!withQuery && !role && value !== 'mcp' && !verb.includes('分类') && !verb.includes('页签')) continue
       const tail = rest.replace(/^[,，啊呀哈哦呗吧]+/u, '').replace(particles, '')
       // A bare invitation to look carries no request for a second action.
-      const report = !withQuery && role && /^(?:继续|先|再)?(?:看[看下]?|瞅[瞅下]?|瞧[瞧下]?)$/u.test(tail) ? '' : tail
+      let report = !withQuery && role && /^(?:继续|先|再)?(?:看[看下]?|瞅[瞅下]?|瞧[瞧下]?)$/u.test(tail) ? '' : tail
+      // Once both a tab and its role have been consumed, a readback
+      // prefix is never a second command. Preserve every literal after it.
+      if (!withQuery && role && /状态|开关|有没有|是否/u.test(report)) {
+        const cue = ['核对', '检查', '查看', '看看', '确认', '查'].find((w) => sound(report.slice(0, w.length), w))
+        if (cue) report = cue + report.slice(cue.length)
+      }
       if (report && (!nextQuestion.test(report) || !reporting.test(report) || secondEdit.test(report))) continue
-      return { value, report, verb: verbText === verb, label: chunk.toLowerCase() === name.toLowerCase() }
+      const witnessed = role && rest.length && subject.slice(name.length).startsWith(role) ? verbText : undefined
+      return { value, report, verb: verbText === verb, label: chunk.toLowerCase() === name.toLowerCase(), witnessed }
     }
   }
 }
@@ -146,7 +161,44 @@ export function controlCandidate(text: string, mode?: string) {
   )
 }
 
+// Resolve a status question against the destination list. If the two
+// readings agree on a literal tab + role + readback, a homophone in a
+// switching verb may be witnessed by an independent literal verb stem.
+// This cannot authorize a search, operation on a row, or scope reset.
+function tabAndReport(first: string, local: string | undefined, view: InterfaceSnapshot): Slot | undefined {
+  if (view.surface !== 'integrations' || !view.fields.category) return
+  const a = category(first),
+    b = local ? category(local) : a
+  const rowQuestion = (r: string) =>
+    /^(?:核对|检查|查看|看看|确认|查)/u.test(r) &&
+    /状态|开关|有没有|是否/u.test(r) &&
+    !/(?:多少|几[个条项]|各有|分别有|数量|占比)/u.test(r) &&
+    safeViewReport(r)
+  if (!a || !b || !a.report || !b.report || !rowQuestion(a.report) || !rowQuestion(b.report)) return
+  const whole = a.verb || b.verb
+  const corroborated =
+    a.label &&
+    b.label &&
+    a.witnessed &&
+    b.witnessed &&
+    a.witnessed !== b.witnessed &&
+    sameLabel(a.witnessed, b.witnessed) &&
+    [a.witnessed, b.witnessed].some((v) => /^[切换转]/u.test(v)) &&
+    a.witnessed.length === 2 &&
+    a.report === b.report
+  if (
+    a.value !== b.value ||
+    !view.fields.category.includes(a.value) ||
+    !(a.label || b.label) ||
+    !(whole || corroborated)
+  )
+    throw Error('未能确认目标分类和追问，请重新指定')
+  return { change: { field: 'category', value: a.value }, report: a.report, listReceipt: true }
+}
+
 export function resolveControl(first: string, local: string | undefined, view: InterfaceSnapshot): Slot | undefined {
+  const tabRead = tabAndReport(first, local, view)
+  if (tabRead) return tabRead
   if (view.surface === 'scheduled' || view.surface === 'integrations') {
     const form = viewForm(first, local, view.surface)
     if (form) {
