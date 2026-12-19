@@ -6,6 +6,10 @@ import portraits from './cards.webp?inline'
 import shore from './shore.webp?inline'
 import legends from './legends.webp?inline'
 import homecoming from './return.webp?inline'
+import acropolis from './acropolis.webp?inline'
+import trireme from './trireme.webp?inline'
+import west from './west.webp?inline'
+import east from './east.webp?inline'
 import chest from './chest.webp?inline'
 import { collection, rank, settle, openChest, owned, usableDeck, MAX_LEVEL } from './progress.js'
 import { cards, factions, meanCost, defaultDeck } from './cards.js'
@@ -93,7 +97,9 @@ export function mountIthaca(shadow, storage) {
     return img
   })
   if (setting.mute) audio.mute(true)
-  shadow.innerHTML = `<style>${style}</style><section class="stage" tabindex="0" aria-label="伊萨卡之战">
+  shadow.innerHTML = `<style>${style}</style>
+    <div class="frieze" aria-hidden="true"><i class="zenith"></i><i class="harbour"></i><i class="west"></i><i class="east"></i></div>
+    <section class="stage" tabindex="0" aria-label="伊萨卡之战">
     <div class="screen"></div><div class="layer modal" hidden></div><div class="notice" role="status" hidden></div><div class="saveAlert" role="alert" hidden>未能保存进度，请检查本地存储</div></section>`
   const $ = (s) => shadow.querySelector(s)
   const stage = $('.stage'),
@@ -110,6 +116,9 @@ export function mountIthaca(shadow, storage) {
     chest,
   }))
     stage.style.setProperty('--' + k, 'url("' + src + '")')
+  const frieze = $('.frieze')
+  for (const [key, src] of Object.entries({ acropolis, trireme, west, east }))
+    frieze.style.setProperty('--' + key, 'url("' + src + '")')
   const size = new ResizeObserver(() => {
     const scale = Math.min(shell.clientWidth / 396, shell.clientHeight / 704)
     stage.style.transform = 'scale(' + scale + ')'

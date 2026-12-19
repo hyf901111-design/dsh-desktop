@@ -4,6 +4,7 @@
   inset: 0;
   overflow: hidden;
   isolation: isolate;
+  container-type: size;
   --ink: #080808;
   --paper: #f6f6f3;
   --tone: #bcbcbc;
@@ -65,6 +66,71 @@ button.card:focus-visible .cardFace {
   outline-offset: 2px;
   z-index: 20;
 }
+/* The four margins are independent of the fixed 9:16 stage. A flush
+   edge collapses to zero, so a dragged card never lands on scenery. */
+.frieze {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template: 1fr min(100cqh, 1600cqw / 9) 1fr / 1fr min(100cqw, 56.25cqh) 1fr;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+  --relief: 0.44;
+}
+:host([data-scheme='light']) .frieze {
+  --relief: 0.32;
+}
+.frieze > i {
+  position: relative;
+  container-type: size;
+  overflow: hidden;
+}
+.frieze > i::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--panorama) no-repeat left center / cover;
+  filter: var(--art);
+  opacity: var(--relief);
+  mask-image: linear-gradient(to right, #000 10%, #000b 65%, transparent);
+}
+.zenith {
+  grid-area: 1 / 2;
+  --panorama: var(--acropolis);
+  --anchor: 81%;
+  --fade: to bottom;
+}
+.harbour {
+  grid-area: 3 / 2;
+  --panorama: var(--trireme);
+  --anchor: 1.3%;
+  --fade: to top;
+}
+.west {
+  grid-area: 2 / 1;
+  --panorama: var(--west);
+}
+.east {
+  grid-area: 2 / 3;
+  --panorama: var(--east);
+  transform: scaleX(-1);
+}
+.frieze > :is(.zenith, .harbour)::before {
+  background-size: max(100%, min(850cqh, 205%), 289cqh) auto;
+  background-position: center var(--anchor);
+  mask-image: linear-gradient(var(--fade), #000 71%, transparent);
+}
+@container (aspect-ratio > 8.5) {
+  .frieze > :is(.zenith, .harbour)::before {
+    background-size: 100% auto;
+    background-position: 50% 44%;
+  }
+  .frieze > .harbour::before {
+    background-position: center 62%;
+  }
+}
+
 .stage {
   position: absolute;
   left: 50%;

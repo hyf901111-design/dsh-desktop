@@ -214,6 +214,9 @@ it('keeps the game inside the panel, follows the client, and isolates deck and c
     expect(next.filter((name: string) => rival.includes(name)).length).toBeLessThanOrEqual(4)
     for (const [width, height] of [
       [340, 790],
+      [400, 912],
+      [396, 704],
+      [460, 870],
       [668, 802],
       [870, 475],
     ] as const) {
@@ -223,6 +226,25 @@ it('keeps the game inside the panel, follows the client, and isolates deck and c
         .toBe(Math.round(Math.min(width, (height * 9) / 16)))
       const box = await stage.boundingBox()
       expect(box.width / box.height).toBeCloseTo(9 / 16, 3)
+      const margins = page.locator('.frieze i')
+      const regions = await margins.evaluateAll((elements: HTMLElement[]) =>
+        elements.map((el) => {
+          const frame = el.getBoundingClientRect()
+          const style = getComputedStyle(el, '::before')
+          return {
+            width: frame.width,
+            height: frame.height,
+            inert: style.pointerEvents === 'none',
+            drawn: style.backgroundImage.startsWith('url("data:image/webp') && Number(style.opacity) > 0,
+          }
+        }),
+      )
+      expect(regions).toHaveLength(4)
+      for (const [i, margin] of regions.entries()) {
+        expect(margin.inert && margin.drawn).toBe(true)
+        expect(margin.width).toBeCloseTo(i < 2 ? box.width : box.x, 1)
+        expect(margin.height).toBeCloseTo(i < 2 ? box.y : box.height, 1)
+      }
       expect(
         await stage.evaluate((root: HTMLElement) => {
           const rect = root.getBoundingClientRect()
