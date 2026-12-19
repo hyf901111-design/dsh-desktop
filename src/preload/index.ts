@@ -10,6 +10,7 @@ import { assistantImages } from './messaging/assistant-images'
 import {bindFactoryGoalRequests} from './app-factory/goal'
 import { configureFactoryAssetStorage } from './app-factory/board'
 import { createNativeFactoryAssetStorage } from './app-factory/native-asset-storage'
+import { factoryPanelIcon, factoryPanelTabs, mountFactoryPanelApps } from './app-factory/panel'
 import { mountChatAppPublication } from './app-factory/chat-publication'
 import { mountAppFactory } from './app-factory/workspace'
 import { mountKnowledgeAppDrop } from './knowledge/app-drop'
@@ -1316,6 +1317,7 @@ function initializeUi(): void {
       ipcRenderer.sendSync('navigation-shortcuts:set', { key: shortcutProfile, config })),
     open: openNavigationApp
   })
+  const disposeFactoryPanels=mountFactoryPanelApps(document)
   chatPublication = mountChatAppPublication(document, id=>navigationShortcuts?.openSidebar(id))
   const openAppWelcomeFromHome = (event: Event) => {
     const app = (event as CustomEvent<unknown>).detail
@@ -1324,7 +1326,7 @@ function initializeUi(): void {
   }
   document.addEventListener('sherlock:workspace-app-welcome', openAppWelcomeFromHome)
   window.addEventListener('unload', () => {
-    disposeHistoryIndexProgress(); chatPublication?.dispose(); navigationShortcuts?.dispose(); disposeHomeAppShortcuts(); disposeSessionWorkspaceViews(); disposeWorkspaceViewCustomization(); disposeWorkspaceContent(); imageFactory.dispose()
+    disposeHistoryIndexProgress(); disposeFactoryPanels(); chatPublication?.dispose(); navigationShortcuts?.dispose(); disposeHomeAppShortcuts(); disposeSessionWorkspaceViews(); disposeWorkspaceViewCustomization(); disposeWorkspaceContent(); imageFactory.dispose()
     document.removeEventListener(sessionWorkspaceViewEvent, onSessionWorkspaceView)
     document.removeEventListener('sherlock:workspace-app-welcome', openAppWelcomeFromHome)
     window.removeEventListener(imageFactoryOpenEvent, openImageFactory)
@@ -1386,6 +1388,8 @@ contextBridge.exposeInMainWorld(
   'dshDesktop',
   Object.freeze({
     retrySessionRead:(method:string, sessionId:string)=>ipcRenderer.invoke('conversation:retry-session-read',method,sessionId),
+    appFactoryPanelTabs:factoryPanelTabs,
+    appFactoryPanelIcon:factoryPanelIcon,
     publishChatApp:(sessionId:string,source:import('../shared/chat-app-publication').ChatAppSource)=>chatPublication?.publish(sessionId,source),
     appFactoryPrepare:(sessionId:string,prompt:string,previewMarks?:FactoryPreviewMarkSubmission)=>{if(!appFactory)throw Error('「创建新应用」尚未就绪。');return appFactory.prepare(sessionId,prompt,previewMarks)},
     appFactoryPreviewMarkStorage:(projectId:string,value:FactoryPreviewMarkStorageRequest)=>{

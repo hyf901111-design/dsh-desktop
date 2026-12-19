@@ -185,7 +185,7 @@ export function publishFactoryRelease(input: FactoryAppInput, listed: boolean, e
 export function saveFactoryAppListing(input: FactoryAppInput, listed: boolean, expected: FactoryAppListing | undefined, expectedProfile: string): void {
   const { key, win } = catalogOwner(expectedProfile)
   if (typeof listed !== 'boolean') throw Error('应用上架状态无效。')
-  const app = parseFactoryAppListing({ ...input, listed }, icon => normalizeFactoryIcon(icon, win))
+  const app = parseFactoryAppListing({ ...input, rightPanel:input.rightPanel ?? expected?.rightPanel, listed }, icon => normalizeFactoryIcon(icon, win))
   if (!app?.releaseId) throw Error('应用名称、图标或发布版本无效。')
   if (expected && (expected.id !== app.id || (expected.releaseId && expected.releaseId !== app.releaseId))) {
     throw Error('发布版本已更新，请重新打开应用管理。')

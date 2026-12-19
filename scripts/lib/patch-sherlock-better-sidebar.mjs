@@ -1532,6 +1532,13 @@ function patchRightPanel(source) {
     panel = replaceExact(panel, 'const showBottomToggle = !scheduledPanel.active && !workspacePanel.active && !narrow',
       'const showBottomToggle = (!scheduledPanel.active || workspacePanel.active) && !narrow', 'management bottom pane toggle')
   }
+  // The service's tab registry can now change after first paint (publish,
+  // rename, remove, account switch), independent of the session split tree.
+  if(panel.includes('function Sidebar(props) {')&&!panel.includes('/* odyssey:live-tab-registry */'))
+    panel=replaceExact(panel,'function Sidebar(props) {',`function Sidebar(props) {
+      /* odyssey:live-tab-registry */
+      const [,refreshTabs]=react.useReducer(value=>value+1,0)
+      react.useLayoutEffect(()=>props.ctx.betterSidebar?.subscribe?.(refreshTabs),[props.ctx.betterSidebar])`, 'dynamic tab options')
   return patchPendingConversationPanel(panel)
 }
 
@@ -1593,7 +1600,7 @@ function patchBetterSidebarLayout(source) {
     recorded.startsWith('function Sidebar(props) {') && source.includes('/* sherlock:management-pane:v1 */')
       ? patchManagementPane(recorded) : recorded)
   if(source.includes('/* sherlock:native-knowledge-editor:v1 */'))
-    return patchSidebarPptxToolbar(patchRightPanel(patchResidentConversationTab(patchSidebarSystemTitles(patchResearchTabIcons(source)))))
+    return patchSidebarPptxToolbar(patchRightPanel(patchResidentConversationTab(patchSidebarSystemTitles(patchResearchTabIcons(patchFigmaNativeFileMenu(source))))))
   source = patchSubagentAvatars(source, 'task-tree')
   source = patchSidebarPptxToolbar(source)
   source = patchResearchTabIcons(source)
