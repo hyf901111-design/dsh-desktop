@@ -101,6 +101,31 @@
           "本地发布需要可独立运行的前端或可在客户端隔离构建的项目。外部 OAuth 和实际发信、定时执行不使用用户账号测试。"
         ],
         "generatedAt": "2026-12-19T15:24:42Z"
+      },
+      "merged": {
+        "mergeCommit": "7b08871657300b6cc4ca42d0a2ee4d6eb276df59",
+        "verificationCommit": "7b08871657300b6cc4ca42d0a2ee4d6eb276df59",
+        "checks": [
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "--testTimeout",
+              "60000",
+              "test/workspace-mode-welcome.test.js",
+              "test/client-mode-profile.test.js",
+              "test/client-capabilities.test.js",
+              "test/knowledge-composer.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run --testTimeout 60000 test/workspace-mode-welcome.test.js test/client-mode-profile.test.js test/client-capabilities.test.js test/knowledge-composer.test.js",
+            "verifiedCommit": "7b08871657300b6cc4ca42d0a2ee4d6eb276df59",
+            "completedAt": "2026-12-19T15:25:25.165Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-12-19T15:25:25.165Z"
       }
     }
   ],
