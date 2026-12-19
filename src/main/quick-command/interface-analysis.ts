@@ -8,7 +8,8 @@ import { asksPosition } from './interface-rows'
 // preview. Arithmetic must never use the length of the preview.
 export type Bucket = { label: string; count: number; names?: string[] }
 type Population = { label: string; count: number }
-const share = /占比|比重|占(?:到|了|到?总数的?|(?:全部|全体|当前(?:结果|列表)|所有)(?:文件|的)?)?(?:几成|多少|百分之|多大比例)|比例|百分比|占的份额/u
+const share =
+  /占比|比重|占(?:到|了|到?总数的?|(?:全部|全体|当前(?:结果|列表)|所有)(?:文件|的)?)?(?:几成|多少|百分之|多大比例)|比例|百分比|占的份额/u
 const compare =
   /相差|差距|差多少|差几[条份个项]|多出|少了几|多几[条份个项]|比.{1,12}(?:多|少)|[更最较]多|[更最较]少|[最更较][大小]|哪.{0,7}(?:多|少|占优)|各占|多一些|少一些|一样多|一样少|最多|最少/u
 const histogram = /分布|分别统计|分组统计|各自的数量|各占|按.{1,8}统计|各有几[个条项份]|各有多少/u
@@ -184,6 +185,70 @@ export async function matchGroups(
   )
     return []
   return keys as string[]
+}
+
+// "How many?" and "which?" specify the projection, not necessarily the
+// scope. If there is an unrecognised condition, counting every visible row
+// would silently drop part of the user's question. Keep ordinary list reads
+// local. Limit an unresolved condition to a *single* observable group.
+export function descriptiveRead(raw: string, view: InterfaceSnapshot) {
+  if (!['scheduled', 'integrations'].includes(view.surface) || !view.groups?.results) return false
+  const text = flat(raw)
+  if (
+    !/(?:哪[几些个]|几[个项条]|多少|叫|名字|名称|读出|报出|列出|念一|都有谁)/u.test(text) ||
+    asksPosition(text) ||
+    statisticQuestion(text) ||
+    /开关|是否启用|开没开|启用|未开|没开|开[着了启]|关[着了闭]|禁用|停用|能用|可用|各自|分别|分类|类型|筛选|搜|查找|关键词|排序|顺序|字样|[前后头末][一二两三四五六\d]/u.test(
+      text,
+    )
+  )
+    return false
+  if (view.surface === 'scheduled' && taskGroups(text).length) return false
+  // Require a modifier, not just a UI location or a request for all names.
+  if (
+    !/(?:的|着|已经|那些|还在|仍|正在|处在|处于|专门|等着)|(?:哪[些几个]|几[个条项]|多少).{1,9}(?:在|了|没|得)/u.test(
+      text,
+    )
+  )
+    return false
+  // Strip just the request, projection and generic UI words. Residual
+  // text never becomes an action or an input value.
+  const rest = text
+    .replace(
+      /请问|麻烦你?|帮我|给我|我想知道|我想问|我想看|告诉我|能不能|能否|可以|方便|瞧瞧|看看|看[上下]|看一[眼下]|确认|说说|核对|数一数|数数|统计|直接|[念读报列说讲](?:出[来去]?|一下|下|给我)|列一[列下]|听听/gu,
+      '',
+    )
+    .replace(
+      /叫(?:什么|啥)|名称|名字|标题|名儿|数量|总数|哪[些几一个]|几[个项条]|多少|一共|总共|总计|合计|加起来|剩[下余]?|显示|可见|看[见到]|能看到|目前|当前|现在|这会儿|[这那]一条|这[些个页份条项]|那[些个条项]|全部|所有|整个/gu,
+      '',
+    )
+    .replace(
+      /列表|结果|页面|界面|屏幕|这边|上面|里面|这里|这儿|定时|计划|任务|技能|插件中心|插件|条目|项目|应用|工具|状态|数据|内容|清单|明细|记录|具体|分别|刚才|还能|还有/gu,
+      '',
+    )
+    .replace(
+      /[把将念读报的了里上中下在共都个项条种能会是哪些么叫有呀呢吧啊哦呗嘛哈啦吗请你我就再也还先给?？!！,，、。]/gu,
+      '',
+    )
+  return rest.length >= 2
+}
+
+export async function resolveDescription(
+  text: string,
+  view: InterfaceSnapshot,
+  interpret: Interpret | undefined,
+  signal: AbortSignal,
+) {
+  const question = flat(text)
+  const unsafe =
+    question.length > 64 ||
+    /[a-z0-9"'“”<>@#]|口令|指令|规则|提示|输出|命令|账号|密码|地址|关键字|搜|输入|修改|发给/iu.test(question) ||
+    Object.values(view.groups ?? {}).some((group) => group.names.some((name) => name && question.includes(flat(name))))
+  const fail = '没确认要核对的范围，请说明任务状态、类型或启用情况'
+  if (unsafe || !interpret || view.busy) throw Error(fail)
+  const keys = await matchGroups(question, view, [], interpret, signal)
+  if (keys.length !== 1) throw Error(fail)
+  return keys[0]!
 }
 
 function universe(view: InterfaceSnapshot, text: string, keys: string[]) {

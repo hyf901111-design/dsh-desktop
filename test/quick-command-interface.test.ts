@@ -1296,3 +1296,43 @@ it('corroborates spoken tab changes and visible list questions without guessing 
     expect(await state()).toMatchObject({violations:[],focus:'draft'})
   }finally{await page.close()}
 })
+
+it('grounds descriptive list questions in one observable facet without guessing the page total',async()=>{
+  const {page,probe,navigate}=await fixture()
+  try{
+    const model=vi.fn().mockResolvedValueOnce('["paused"]').mockResolvedValueOnce('["completed"]')
+      .mockResolvedValueOnce('["component"]').mockResolvedValueOnce('[]')
+      .mockResolvedValueOnce('["paused","completed"]').mockResolvedValueOnce('[{"id":"enabled","write":true}]')
+    const call=vi.fn(probe)
+    const client=new ClientInterface(call,navigate,()=>true,model)
+    const ask=(text:string)=>client.run({text,local:text},new AbortController().signal,()=>{})
+    expect(await ask('现在这边一共有几个任务了？')).toContain('6 条')
+    expect(await ask('麻烦把当前列表里的名字都念一下')).toContain('东区晨报')
+    expect(await ask('现在已暂停的定时任务有几个')).toMatch(/已暂停 3 条/)
+    expect(model).not.toHaveBeenCalled()
+    expect(await ask('等着人手动恢复的任务有几个')).toMatch(/已暂停 3 条/)
+    expect(await ask('这份任务列表里现在哪些已经画上句号了')).toMatch(/已完成 1 条.*为/)
+    expect(await ask('定时任务里专门挂在某一张卡上的都叫什么')).toMatch(/组件.*2 条.*东区晨报.*夜间潮汐/)
+    expect(call.mock.calls.at(-1)?.[0].token).toBeTruthy()
+    for(let i=0;i<3;i++)await expect(ask('哪些任务已经没人管了')).rejects.toThrow(/范围/)
+    await expect(ask('哪些任务已经交差了包括东区晨报的')).rejects.toThrow()
+    expect(model).toHaveBeenCalledTimes(6)
+    for(const [prompt] of model.mock.calls)expect(prompt).not.toMatch(/东区|西区|排班|清点|条任务|保留原稿|search|token|accountId/u)
+    model.mockReset().mockImplementationOnce(async()=>{await probe({},new AbortController().signal);return '["enabled"]'})
+    await expect(ask('你瞧瞧还有几个任务在按点儿干活')).rejects.toThrow()
+    expect(model).toHaveBeenCalledTimes(1)
+    expect(navigate).not.toHaveBeenCalled()
+    expect(call.mock.calls.every(([q])=>!q.change)).toBe(true)
+  }finally{await page.close()}
+})
+it('does not report the whole category when a descriptive switch question cannot be mapped',async()=>{
+  const {page,probe,navigate}=await fixture('plugin')
+  try{
+    const question='插件里处在睡眠状态的有哪些'
+    const ask=(interpret?:()=>Promise<string>)=>new ClientInterface(probe,navigate,()=>true,interpret)
+      .run({text:question},new AbortController().signal,()=>{})
+    await expect(ask()).rejects.toThrow(/范围/)
+    expect(await ask(async()=>'["off"]')).toMatch(/未启用 1 项.*日历桥接/)
+    expect(navigate).not.toHaveBeenCalled()
+  }finally{await page.close()}
+})

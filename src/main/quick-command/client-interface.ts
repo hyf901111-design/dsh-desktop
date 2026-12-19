@@ -2,7 +2,7 @@ import { confirmPanel, panelPhrase } from './interface-panel'
 import { scopedListReading } from './interface-scope'
 import { observed } from './interface-series'
 import { ListInspection } from './interface-slice'
-import { analysisCandidate, analyzeList } from './interface-analysis'
+import { analysisCandidate, analyzeList, descriptiveRead, resolveDescription } from './interface-analysis'
 import { listReceipt, countAllTasks } from './interface-list-receipt'
 import { resolveControl, controlCandidate } from './interface-controls'
 import { countedViewSearch } from './interface-query'
@@ -46,12 +46,13 @@ function fieldScope(view:InterfaceSnapshot,steps:InterfaceStep[]){
 
 // Apply a read lens locally. Counting paused tasks must not select the
 // paused tab, and asking for their names must not include other rows.
-function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[],afterChange=false,remember?:(key:string)=>void){
+function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[],afterChange=false,remember?:(key:string)=>void,matched?:string){
   if(!view.groups||!requested.some(f=>f==='names'||f==='count'||f==='breakdown'))return
   const groups=view.groups
   const keys:string[]=[]
-  if(view.surface==='scheduled')keys.push(...taskGroups(text))
-  if(view.surface==='integrations'){
+  if(matched)keys.push(matched)
+  else if(view.surface==='scheduled')keys.push(...taskGroups(text))
+  else if(view.surface==='integrations'){
     const summary=/(?:启用|起用|开关|开启)(?:的)?(?:情况|状态)|是否启用|启用了没|开没开|各自.{0,4}(?:状态|情况)/u.test(text)
     const withoutDisabled=text.replace(/(?:未|还?没(?:有)?|不)(?:启用|开)|禁用|停用|关着|关闭的/gu,'')
     if(summary||/启用|开着|哪(?:个|些)(?:还|已经|现在)?(?:能用|可用)/u.test(withoutDisabled))keys.push('on')
@@ -218,7 +219,20 @@ export class ClientInterface {
       panelConfirmed=true
     }
     if(!steps.length){
-      if(facts.length)return readSubset(view,interfaceLabels(protectedInterfaceRead(text)??text),facts,false,remember)??reply(view,facts)
+      if(facts.length){
+        const read=interfaceLabels(query)
+        if(facts.some(key=>key==='count'||key==='names')&&descriptiveRead(read,view)){
+          progress('正在核对当前列表中的范围')
+          const group=await resolveDescription(read,view,this.interpret,signal)
+          check()
+          view=await this.probe({token:view.token},signal)
+          check()
+          const answer=readSubset(view,read,facts,false,remember,group)
+          if(!answer)throw Error(blocked)
+          return answer
+        }
+        return readSubset(view,read,facts,false,remember)??reply(view,facts)
+      }
       const fields=await resolveFacts(text,view,this.interpret,signal)
       if(!fields.length)throw Error(unknown)
       check()
