@@ -3,20 +3,37 @@ import { interfaceFields } from '../../shared/command-interface'
 // Match a state and a kind in the same clause before expanding any
 // shared modifier. “暂停的全局任务和完成的组件任务” has two answers,
 // while “全局任务里暂停和完成的” shares one scope.
+// The same lifecycle describes a count, a list of names, and a view
+// filter. "执行完" is a result, "正在执行" is an ongoing process. Never
+// infer a task operation from either predicate.
 const states = {
-  enabled: /(?:正在|在|还在)?运行(?:中|的|着|和|[啊呀呢吗？?]|$)|在运行|在跑|开着|开启|启用|进行中|(?:在|处于)工作状态|打开的|生效/u,
-  paused: /暂停|已停|停着/u,
-  completed: /完成|做完|干完|结束|跑完/u
+  enabled: /运行(?:中|的|着|和|[啊呀呢吗？?]|$)|在(?:正常)?(?:运转|工作(?!区)|进行|执行|运行|跑)(?!完|结束|完毕)|开着|开启|启用|(?:进行|运转|执行)中|(?:在|处于)工作状态|打开的|生效/u,
+  paused: /暂停|已停|停着|搁置|暂(?:时)?(?:中断|中止|停下|停了|停用)|暂缓|被挂起/u,
+  completed: /完成|办妥|收工|结[束项]|完结|(?:做|办|处理)好|(?:做|办|干|跑|执行|处理|运行|办理|收尾)完(?:成|毕)?/u
 }
+// These constraints have no matching controls. Reject the entire filter
+// before applying a supported subset or falling back to the page total.
+const unsupported=/卡[住死]|故障|异常|失败|出(?:了)?错|报错|过期|逾期|超时|到期|撤销|取消|归档|删除|回收站|已关|已禁用|已停用|已终止|排队|上次|(?:昨|今|明|前|后)天|[上下这本](?:个)?[周月季年]|星期[一二三四五六天日]|周[一二三四五六天日]|[零一二两三四五六七八九十百数几0-9]+(?:个)?(?:点|小时|天|分钟|个月|周|年)(?:以前|之前|之后|后|前|内|之内|里|半|钟)|将要|即将|快要|才[会能]|预计|打算|差点|来得及|之前|之后/u
 const types = { global: /全局/u, component: /组件/u }
-const negative = /(?:(?:没(?:有)?|未|不|非|排除|除去)(?:在|处于|已|正在|再)?(?:暂停|开启|运行|完成|结束|做完|跑完|组件|全局|生效|启用|开着|停着)|以外|除外|除了|之外)/u
+function excludesFacet(text:string) {
+  if(/以外|除外|除了|之外/u.test(text))return true
+  const words=text.replace(/有没有|是不是|对不对/gu,'')
+  for(const clause of words.split(/[,，、。；;？?]|(?:还有|以及|和|跟|与|对比|相比)/u)){
+    const exclusion=/(?:没|未|不(?!同|变|对)|非|排除|除去)(.+)/u.exec(clause)?.[1]
+    if(exclusion&&[...Object.values(states),...Object.values(types)].some(pattern=>pattern.test(exclusion)))return true
+  }
+  return false
+}
 
 function matches<K extends string>(patterns: Record<K,RegExp>, text: string) {
   return (Object.keys(patterns) as K[]).filter(key=>patterns[key].test(text))
 }
 
 export function taskFacets(text:string) {
-  if(negative.test(text))throw Error('当前列表不支持反选，请指定要查看的状态或类型')
+  if(unsupported.test(text))throw Error('当前列表仅支持任务状态和类型，无法确认其他条件')
+  if(excludesFacet(text))throw Error('当前列表不支持反选，请指定要查看的状态或类型')
+  // “已暂停运行” is a single status, not a union of paused and running.
+  text=text.replace(/(暂停|结束|停止|中断|完成|暂缓)(?:了)?(?:运行|执行)/gu,'$1')
   return {states: matches(states,text), types: matches(types,text)}
 }
 

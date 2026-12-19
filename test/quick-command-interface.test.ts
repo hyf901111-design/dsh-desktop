@@ -258,11 +258,11 @@ it('reads both sides of a facet and uses dictated character counts only as a bou
 
 it('uses the active view as the vocabulary for unfamiliar option labels and validates the result locally',async()=>{
   const {page,probe,navigate,state}=await fixture()
-  const model=vi.fn().mockResolvedValue('{"id":"status.completed","quote":"收工"}')
+  const model=vi.fn().mockResolvedValue('{"id":"status.completed","quote":"画上句号"}')
   const ui=new ClientInterface(probe,navigate,()=>true,model)
   const run=(text:string,local=text)=>ui.run({text,local},new AbortController().signal,vi.fn())
   try{
-    const text='定时任务里只留收工的那批，顺便念一下名字'
+    const text='定时任务里只留画上句号的那批，顺便念一下名字'
     expect(await run(text)).toMatch(/已完成.*1 条任务.*展厅清点/)
     expect(model).toHaveBeenCalledOnce()
     expect(model.mock.calls[0]![0]).toMatch(/status.completed/)
@@ -448,4 +448,30 @@ it('grounds a disputed Chinese search spelling only in one visible candidate and
   expect(corroborateQuery('扬帆','杨凡',fixture('杨凡项目','扬帆出海'))).toBeUndefined()
   expect(corroborateQuery('扬帆','杨凡',fixture('羊凡'))).toBeUndefined()
   expect(corroborateQuery('扬帆','央房',fixture('扬帆出海'))).toBeUndefined()
+})
+
+it('uses the same task lifecycle for local inspection and reversible filtering and rejects unresolved time and scope',async()=>{
+  const {page,probe,navigate,state}=await fixture()
+  const classify=vi.fn()
+  const ui=new ClientInterface(probe,navigate,()=>true,classify)
+  const run=(text:string,local=text)=>ui.run({text,local},new AbortController().signal,vi.fn())
+  try{
+    for(const [word,description] of [
+      ['还在运转','已开启 2 项'],['正在进行','已开启 2 项'],
+      ['暂时中断','已暂停 3 项'],['搁置','已暂停 3 项'],['已经办完','已完成 1 项'],
+      ['处理完毕','已完成 1 项'],['早就收工','已完成 1 项'],['刚执行完','已完成 1 项']
+    ] as const){
+      expect(await run('现在'+word+'的任务有几条？'),word).toContain(description)
+    }
+    expect(await run('任务里有没有暂停运行的？')).toMatch(/已暂停 3 项/)
+    expect((await state()).filter).toBe('all')
+    expect(await run('只保留已经结束了的任务')).toContain('已完成')
+    expect(await run('只看暂时搁置的','只看赞是搁置的')).toContain('已暂停')
+    expect(await run('筛出仍然在运转的')).toContain('已开启')
+    for(const text of ['只看还没收工的任务','只看下周才能办完的','只留搁置的或者收工的','只保留办完之前的任务','只看还没来得及处理完的','只看早已经过期的','只看出了错的全局任务','只显示失败的组件任务','只看三天前已经做完的任务','只看卡住的任务']){
+      await expect(run(text)).rejects.toThrow()
+    }
+    expect(classify).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({filter:'enabled',text:'保留原稿',hovered:true,focus:'draft',violations:[]})
+  }finally{await page.close()}
 })
