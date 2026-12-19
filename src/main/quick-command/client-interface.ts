@@ -4,7 +4,7 @@ import { observed } from './interface-series'
 import { ListInspection } from './interface-slice'
 import { analysisCandidate, analyzeList, descriptiveRead, resolveDescription } from './interface-analysis'
 import { listReceipt, countAllTasks } from './interface-list-receipt'
-import { resolveControl, controlCandidate } from './interface-controls'
+import { resolveControl, controlCandidate, assertDirectoryTarget } from './interface-controls'
 import { countedViewSearch } from './interface-query'
 import { asksCapabilities, describeCapabilities } from './interface-catalog'
 import { asksPosition, positionedNames, readRowAttributes } from './interface-rows'
@@ -144,6 +144,8 @@ export class ClientInterface {
     const category=readCategory(text,local)
     let view=await this.probe(inspection?.prior?{token:inspection.prior.token}:category?{readCategory:category}:{},signal)
     check()
+    assertDirectoryTarget(view,text)
+    if(local)assertDirectoryTarget(view,local)
     const past=previousShellFields(text)
     const priorLocal=local?previousShellFields(local):undefined
     if(past||priorLocal){

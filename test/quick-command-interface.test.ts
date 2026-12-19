@@ -1296,6 +1296,21 @@ it('distinguishes a category as a scope from the columns a user wants to hear',a
   }finally{await page.close()}
 })
 
+it('never substitutes navigating to a parent for an unsupported switch or missing destination',async()=>{
+  const {page,run,get}=await fixture('plugin')
+  try{
+    await run('切到应用分类')
+    for(const text of ['把技能里手册排版的开关切到开的就行','把MCP里面档案工具的开关改成关的','会议记录和日历桥接都改成开的状态','把地图检索的开关关上','切换插件分类到视频翻译那一栏看看']){
+      await expect(run(text)).rejects.toThrow(/开关|分类|未确认/)
+      expect((await get({})).selected.category).toBe('apps')
+    }
+    await expect(run('切换到技能分类','把技能里的开关切到开')).rejects.toThrow()
+    expect((await get({})).selected.category).toBe('apps')
+    expect(await run('切到技能分类，看看手册排版的开关')).toMatch(/手册排版.*已启用/)
+    expect((await get({})).selected.category).toBe('skills')
+  }finally{await page.close()}
+})
+
 it('answers from the named category rather than the visible one and never borrows its rows',async()=>{
   const {page,run,get,state}=await fixture('plugin')
   try{

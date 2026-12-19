@@ -173,6 +173,26 @@ function queryBox(raw: string) {
   }
 }
 
+// A directory tab is not a switch on a tool inside it. Check both
+// transcripts before any resolver (including the option classifier) can
+// reduce a nested request to a successful, but unrelated, tab change.
+export function assertDirectoryTarget(view: InterfaceSnapshot, raw: string) {
+  const text = compact(raw)
+  if (view.surface !== 'integrations' && !/插件中心|管理插件|插件页/u.test(text)) return
+  if (
+    /(?:开关|开闭|启用状态|启停状态|开关状态)(?:都|给我|直接|先|[，,]){0,4}(?:切换?|打开|关[上掉闭]|调[为成到]|改[为成到]|设[为置成])|(?:切换?|调整?|改|设(?:置)?|变)(?:到|为|成)(?:全[部都]?|都|已|未|暂时)?(?:开|关|启用|禁用)(?:[的着了吧哈呀哦，,。!！]|状态|$)|(?:打开|关闭|切换|点开|关掉|关上|开启)(?:这|那|它|该|这个|那个|.{1,30}的)?开关/u.test(
+      text,
+    )
+  ) throw Error('可以查看工具的启用状态，开关请在插件中心手动更改。当前分类未变')
+  // Treat the noun before 到/为 as the field being set. It cannot also
+  // supply the value when the actual destination is absent from the view.
+  const target = /(?:应用|工具|插件|技能|MCP)(?:的)?(?:分类|页签|选项卡|栏目)(?:切换?|换|更改|改|转)?(?:成|到|为)(.{1,32})/iu.exec(text)
+  if (!target) return
+  const value = target[1]!.replace(/^(?:这个|那个|这|那)/u, '').toLowerCase()
+  if (!Object.values(interfaceFields.category).some((name) => value.startsWith(name.toLowerCase())))
+    throw Error('没有找到目标分类。可选分类有' + Object.values(interfaceFields.category).join('、'))
+}
+
 export function controlCandidate(text: string, mode?: string) {
   return (
     (mode === 'integrations' && (!!category(text) || !!categorySearch(text))) ||
