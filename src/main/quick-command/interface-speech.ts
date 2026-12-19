@@ -3,7 +3,7 @@ import { cornerUndo } from './interface-spatial'
 import { reviewPhrase, splitReadback } from './interface-clauses'
 import { taskFacets } from './interface-facets'
 import { sameLabel, syllables } from './interface-sounds'
-import { knowledgeFormPreview,previousFileCount } from './interface-form'
+import { knowledgeFormPreview,previousFileCount,undoSortField } from './interface-form'
 export { sameLabel } from './interface-sounds'
 import { interfaceFields, type InterfaceSnapshot } from '../../shared/command-interface'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
@@ -441,6 +441,7 @@ export function recalledDimension(raw:string){
 }
 
 export function undoTarget(raw:string) {
+  if(undoSortField(raw))return 'sort'
   const restored=recalledDimension(raw)
   if(restored)return restored.field
   const address=cornerUndo(raw)

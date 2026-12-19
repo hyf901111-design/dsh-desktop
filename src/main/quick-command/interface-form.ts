@@ -234,7 +234,7 @@ function enumSelection(text: string, schema: Schema): Reading | undefined {
 
 const sortFields = {
   updatedAt: ['更新时间', '更新日期', '修改时间', '日期', '时间'],
-  size: ['文件大小', '大小'],
+  size: ['文件大小', '大小', '文件体积', '体积'],
   name: ['文件名称', '文件名', '名称'],
 }
 const sortDirections = {
@@ -242,6 +242,25 @@ const sortDirections = {
   size: ['从小到大', '从大到小', '由小到大', '由大到小'],
   name: [] as string[],
 }
+// A spoken "keep the rest" is an invariant on one field assignment,
+// not a global retraction. Parse a complete order and direction, never
+// remove the suffix from a general instruction.
+function retainedOrder(raw:string):Reading|undefined {
+  const text=raw.normalize('NFKC').replace(/[\s，,。！!]/gu,'').replace(fillers,'')
+  const m=/^(?:文件|列表)?(?:排序(?:方式)?(?:换成|改成|改为|换乘|调成|切到))?按(?:照)?(.{2,6}?)([升降]序|从.到.|由.到.)排(?:序|列|一下)?(?:别的|其[他它](?:的|条件|筛选|设置)?|剩下的)(?:都|先|保持)?(?:不动|不变|保持不变|照旧|保留|别动)(?:哈|哦|啊|就好|就行)?$/u.exec(text)
+  if(!m)return
+  const result=ordered('改为按'+m[1]+m[2]+'排序')
+  return result&&{...result,exact:!text.includes('换乘')}
+}
+
+// The sort key in an undo is a precondition on the last receipt,
+// never an instruction to choose a new direction.
+export function undoSortField(raw:string){
+  const text=raw.normalize('NFKC').replace(/[\s，,。！!]/gu,'')
+  const m=/^(?:请你?|麻烦你?|帮我|给我|把|将|就|先){0,5}(?:上次|刚才|刚刚|上一步)的?按(?:照)?(.{2,6}?)(?:排序|排列)(?:的)?(?:操作|那步|那一步|调整)?(?:给我|给)?(?:撤销|撤回|撤掉|还原)(?:掉|一下)?(?:哈|吧|哦|呀)?$/u.exec(text)
+  return m&&(Object.keys(sortFields) as (keyof typeof sortFields)[]).find(field=>sortFields[field].includes(m[1]!))
+}
+
 function ordered(text: string): Reading | undefined {
   const sort =
     /^(?:换|改|切换|调|选择|采用|使用)(?:一?个|为|成|到)?(.)照?(.{1,9})(从.{1,2}到.|由.到.|升序|降序)(?:的)?(?:排(?:序|列)|顺序)(?:方式)?$/u.exec(
@@ -271,7 +290,7 @@ function parse(raw: string, surface: string): Reading | undefined {
     .replace(/[。.!！]+$/u, '')
     .replace(fillers, '')
   text = text.replace(/(?:的)?(?:试试(?:看)?|试一下|试试看|就行|就好|吧|哈|一下)$/u, '')
-  const selection = enumSelection(text, schema) ?? (schema === knowledge ? ordered(text) : undefined)
+  const selection = enumSelection(text, schema) ?? (schema === knowledge ? retainedOrder(raw) ?? ordered(text) : undefined)
   if (selection) return selection
   if (!text || !/分类|标签页|页签|选项卡|栏目|分区|类型|状态|来源|格式|排序|文件|PDF|PPT|手动|会话|演示/iu.test(text))
     return
@@ -333,6 +352,7 @@ export function formCandidate(raw: string, surface?: string) {
 // "手动上传" is a source label in this specific position. Keep the
 // complete follow-up for the normal risk and cancellation checks.
 export function knowledgeFormPreview(raw: string) {
+  if(raw.length<=125&&retainedOrder(raw))return '调整文件排序'
   if (!raw.includes('手动上传')) return
   const form = parse(raw, 'knowledge')
   if (form?.cells.some((c) => c.field === 'sources' && c.id === 'upload'))

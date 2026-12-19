@@ -1,4 +1,4 @@
-import { beginsAssignment, formCandidate, formFilter, knowledgeFormPreview, viewForm } from './interface-form'
+import { beginsAssignment, formCandidate, formFilter, knowledgeFormPreview, undoSortField, viewForm } from './interface-form'
 import { boardRequest } from './interface-spatial'
 import { searchLiteral } from './interface-clauses'
 import { analysisCandidate } from './interface-analysis'
@@ -216,6 +216,9 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
   if(plan==='undo'){
     const previous=history.last
     const field=undoTarget(text)
+    const requested=undoSortField(text)
+    if((requested&&before.filter.sort!==requested)||(local&&requested!==undoSortField(local)))
+      throw Error('当前排序字段和指定的不符，已保留筛选与顺序')
     if(!previous||!sameBinding(previous.binding,command.binding)||previous.revision!==before.revision||
         local&&undoTarget(local)!==field||field==='sort'&&!previous.sortOnly)
       throw Error('没有可核对的上一次 Siren 文件操作，当前筛选保持不变')
