@@ -202,6 +202,10 @@ static bool CommandCaution(NSString *words) {
       withString:@"报一下" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(?<!不)对不对(?=.{0,12}(?:或|还有|以及)|[?？呀啊]?$)"
       withString:@"是否正确" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  // In a retrospective check, the adjustment describes a completed action.
+  // Limit the rewrite to a named setting followed by a check of its result.
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(排序|分组|筛选|主题|分类|尺寸|高度|宽度)调整[得的地]?(?=是否正确)"
+      withString:@"$1" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(?:没(?:有)?|未)打开的|(?:有没[有]?|是否)打开"
       withString:@"是否开着" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"^(?:请|先)?(?:不用|不要|别)(?:点开|打开|展开|进去)(?:这(?:个|条)|任何|那个)?(?:任务|项目|文件|条目|页面|详情|插件|技能)(?:详情)?(?=.{0,42}(?:名字|名称|状态|多少|第))"
@@ -331,6 +335,21 @@ static bool ConflictingCommand(NSString *text, NSString *witness) {
   NSCharacterSet *breaks = [NSCharacterSet characterSetWithCharactersInString:@"，, \t\n"];
   NSString *s = [[text componentsSeparatedByCharactersInSet:breaks] componentsJoinedByString:@""];
   NSString *other = [[witness componentsSeparatedByCharactersInSet:breaks] componentsJoinedByString:@""];
+  // During the pause the short on-device reading can stop inside a
+  // read-only boundary. Both readings must name the same question, and
+  // the longer one must end at the complete boundary, not an instruction.
+  if (other.length <= 96 && [s rangeOfString:@"(?:别|不用|不要)改[界见页筛条]?$"
+      options:NSRegularExpressionSearch].location != NSNotFound &&
+      [other rangeOfString:@"(?:多少|几[项条个]|哪[些几]|名称|名字|状态|数量|什么|啥)[呀啊哈哦]?(?:别|不用|不要)改(?:界面|见面|页面|筛选(?:条件)?|条件)[呀啊哈哦]?[。!！?？]*$"
+      options:NSRegularExpressionSearch].location != NSNotFound &&
+      [other rangeOfString:@"设为|改成|切到|清空|启动|打开|关闭|撤销|不要查|别查|不想|算了|先停|取消|撤回|发送|提交"
+      options:NSRegularExpressionSearch].location == NSNotFound && !CommandCaution(other)) {
+    auto question = [](NSString *value) {
+      NSString *normalized = [value stringByReplacingOccurrencesOfString:@"以完成" withString:@"已完成"];
+      return [normalized stringByReplacingOccurrencesOfString:@"改见" withString:@"改界"];
+    };
+    if ([question(other) hasPrefix:question(s)]) return false;
+  }
   if ([s hasSuffix:@"别的"] && [other hasPrefix:s] && ConstrainedDimensionUndo(other)) return false;
   // At a pause the live reading may still be a strict prefix of the
   // high-confidence analysis. Preserve the stream only if the latter is
