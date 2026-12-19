@@ -440,14 +440,14 @@ export class PresentationStore {
           if (!field || field.locked || op.quote !== undefined || op.start !== undefined || !content.trim())
             throw Error('目标段落已变化或不可改写')
           if (op.data.restore === true) {
-            const spec = design.template ? templateStyle(role, design.kind, slide.odysseyLayoutId, field.style?.pt) : field.reference?.style
+            const spec = design.template ? templateStyle(role, design.kind, slide.odysseyLayoutId, field.style?.pt, field) : field.reference?.style
             if (!spec || field.text !== content) throw Error('无法确认该字段应使用的模板样式')
             checkFieldFit({ ...field, style: spec, text: '' }, content, deck.viewportSize, true)
             target.content = restoreFieldStyle(target.content ?? '', field, spec, deck.viewportSize)
             continue
           }
           checkFieldFit(field, content, deck.viewportSize, !!design.template)
-          target.content = rewriteField(target.content ?? '', field, content)
+          target.content = rewriteField(target.content ?? '', field, content, !!design.template)
           rememberFieldRoles(el, fields, field, content)
           continue
         }

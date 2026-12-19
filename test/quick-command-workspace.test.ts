@@ -952,3 +952,39 @@ it('only undoes a named table change when it describes the whole preceding saved
   await expect(say('撤销刚才的加粗')).rejects.toThrow(/不同/)
   expect(f.cells('A2')[0]![0]!.format?.bold).toBe(true)
 })
+
+it('answers comparisons using the actual roles and the undamaged master size, including a horizontal body',async()=>{
+  const f=fixture('presentation')
+  await f.run('用易方达的模板做一个三页演示文稿',makeTemplate,museum)
+  const {revision,deck}=f.presentation.read(key)
+  const slide=deck!.slides[2]!
+  const body=slide.elements.find(e=>e.odysseyVoiceRole==='body')!
+  body.content=body.content!.replace(/font-size:[\d.]+px/g,'font-size:'+(17*deck!.viewportSize/720)+'px')
+  f.presentation.save(key,revision,deck!,true)
+  const read={intent:'read'}
+  const check=await f.run('按模板第三页正文字号是否符合规范？',read)
+  expect(check).toContain('17 磅')
+  expect(check).toContain('15 磅')
+  const answer=await f.run('按模板第二页左边的栏目小标题和正文的字号一样吗？',read)
+  expect(answer).toContain('字号不同')
+  expect(answer).toContain('15 磅')
+  expect(answer).toContain('12 磅')
+  await f.run('把第三页的正文样式恢复成易方达模板的规范',writeField)
+  const saved=f.presentation.inspect(key,slide.id,undefined,undefined,'siren').currentSlide!.fields!
+  expect(saved.find(el=>el.role==='body')).toMatchObject({text:'核对名册\n值班交接',style:{pt:15}})
+})
+it('keeps the right face per script on new and rewritten E Fund text without changing other runs',async()=>{
+  const g=fixture('presentation')
+  await g.run('用易方达的模板做一页演示文稿',makeTemplate,{name:'演练',slides:[{layout:'cover',title:'AI 2027 船舶调度',subtitle:'交班手册'}]})
+  const frame=g.presentation.read(key).deck!.slides[0]!.elements.find(el=>el.odysseyVoiceRole==='title')!
+  expect(frame.content).toMatch(/font-family:Arial[^>]*>AI 2027/)
+  const f=existingTemplate()
+  const left=f.after().slides[2]!.elements.find(e=>e.id==='west')!
+  await f.run('把第三页的标题换成2028年首班船',writeField)
+  const result=f.after().slides[2]!.elements.find(e=>e.id==='title')!
+  expect(result.content).toMatch(/font-family:Arial[^>]*>2028</)
+  expect(f.view(2).find(e=>e.role==='title')).toMatchObject({text:'2028年首班船',style:{font:'华文黑体_易方达',pt:23,bold:true,latinFont:'Arial'}})
+  await f.run('把第三页的标题样式改回易方达模板的规范',writeField)
+  expect(f.after().slides[2]!.elements.find(e=>e.id==='title')!.content).toMatch(/font-family:Arial[^>]*>2028</)
+  expect(f.after().slides[2]!.elements.find(e=>e.id==='west')).toEqual(left)
+})

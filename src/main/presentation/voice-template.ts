@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { load } from 'cheerio'
 import { applyMaster, updatePageNumbers } from '../../../packages/presentation-editor/overlay/apply-layout.js'
 import layouts from '../../../packages/presentation-editor/overlay/efund-layouts.json'
-import { checkFieldFit, pageDesign, pageFields, type Role, type TextStyle, type SlideField } from './voice-fields'
+import { applyBrandFonts, chineseFace, checkFieldFit, pageDesign, pageFields, type Role, type TextStyle, type SlideField } from './voice-fields'
 import type { Deck } from './store'
 
 type Page=Deck['slides'][number]
@@ -23,10 +23,15 @@ const masters={
 // Point sizes for a new field in a ten-inch E Fund deck. The editor
 // catalog carries explicit master sizes; the V6 "title and content" generic
 // placeholder lacks them, so use its authored body-page heading style.
-export function templateStyle(role:string,kind:string,layoutId?:string,bodyPt?:number):TextStyle|undefined {
+export function templateStyle(role:string,kind:string,layoutId?:string,bodyPt?:number,
+  field?:{area?:string;layoutSlot?:string;authored?:boolean;text?:string}):TextStyle|undefined {
   const layout=layouts.find(l=>l.id===layoutId)
   const slot=layout?.slots.find(s=>s.role===(kind==='section'?'body':'title'))
-  const style=(pt:number,color:string,bold=false,font='华文黑体_易方达'):TextStyle=>({pt,color,bold,font,align:'left'})
+  const latin=!!field?.text&&/[a-zA-Z0-9]/u.test(field.text)
+  const mixed=latin&&/\p{Script=Han}/u.test(field!.text!)
+  const style=(pt:number,color:string,bold=false,font=chineseFace):TextStyle=>({
+    pt,color,bold,font:latin&&!mixed?'Arial':font,...mixed?{latinFont:'Arial'}:{},align:'left'
+  })
   if(role==='title'){
     if(slot && 'size' in slot&&slot.size&&slot.color&&kind!=='section'&&kind!=='agenda')
       return style(Math.round(slot.size*720),slot.color,!!slot.bold,slot.font)
@@ -42,9 +47,18 @@ export function templateStyle(role:string,kind:string,layoutId?:string,bodyPt?:n
     const contact=layout?.slots.find(slot=>slot.role==='body')
     return contact?.size?style(Math.round(contact.size*720),contact.color??blue,!!contact.bold,contact.font):style(12,blue)
   }
-  if(role==='body')return style(bodyPt===15?15:12,gray)
+  if(role==='body'){
+    // A genuine placeholder inherits its master. For generated text use its
+    // layout, never the (potentially damaged) point size as the target.
+    const body=layout?.slots.find(s=>s.role==='body')
+    const size=body?.size?Math.round(body.size*720):15
+    if(field?.layoutSlot==='body'&&body?.size)return style(size,body.color??gray,!!body.bold,body.font)
+    if(field?.authored)return style(field.area==='full'?size:12,gray)
+    if(field?.area==='full'&&body?.size&&![10,11,12].includes(bodyPt??0))return style(size,gray)
+    return style(bodyPt&&[10,11,12,15].includes(bodyPt)?bodyPt:12,gray)
+  }
   if(role==='chartTitle')return {...style(10,blue),align:'center'}
-  if(role==='caption')return style(bodyPt===7?7:8,gray)
+  if(role==='caption')return style(bodyPt===7||bodyPt===9?bodyPt:8,gray)
 }
 
 // Imported presentations may have no named master. A style inferred from
@@ -113,6 +127,7 @@ export function restoreFieldStyle(html:string,field:SlideField,style:TextStyle,w
       el.attr('style',retain(el.attr('style')??'')+';'+declarations(style,width))
     })
     if(!p.find('span').length)p.wrapInner('<span style="'+declarations(style,width)+'"></span>')
+    if(style.font===chineseFace)applyBrandFonts($,p)
   })
   return $.html()
 }
@@ -130,11 +145,12 @@ function element(role:Role,value:string,kind:Layout,width:number,box:[number,num
     const p=$('<p></p>').attr('style','text-align:'+style.align)
     $('<span></span>').attr('style',declarations(style,width)).text(row).appendTo(p)
     $.root().append(p)
+    if(style.font===chineseFace)applyBrandFonts($,p)
   }
   const [left,top,w,h]=box.map(n=>n*width/960) as [number,number,number,number]
   return {type:'text',id:randomUUID(),left,top,width:w,height:h,rotate:0,fixedHeight:true,
     odysseyVoiceRole:role,defaultFontName:style.font,defaultColor:style.color,content:$.html(),vAlign:'top',
-    lineHeight:role==='body'?1.65:1.2,inset:[0,0,0,0],paragraphSpace:role==='body'?10*width/960:0}
+    lineHeight:role==='body'?1.5:1.2,inset:[0,0,0,0],paragraphSpace:role==='body'?10*width/960:0}
 }
 
 export function templatePage(deck:Deck,index:number,title:string,body:string,data:TemplatePage,artDir?:string):Page {

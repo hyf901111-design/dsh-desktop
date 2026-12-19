@@ -7,10 +7,10 @@ type Page = Deck['slides'][number]
 type Element = Page['elements'][number]
 export type Section = { from: number; to: number }
 export type Role = 'title'|'subtitle'|'heading'|'body'|'date'|'byline'|'caption'|'kicker'|'footer'|'chartTitle'|'label'
-export type TextStyle = { font?: string; pt?: number; color?: string; bold: boolean; align: string }
+export type TextStyle = { font?: string; latinFont?:string; pt?: number; color?: string; bold: boolean; align: string }
 export type Field = { role: Role; style: TextStyle; text: string; section?: Section }
 export type SlideField = Pick<Element,'id'|'type'|'left'|'top'|'width'|'height'> & {
-  role:string; area:string; locked:boolean; text:string; style?:TextStyle; section?:Section
+  role:string; area:string; layoutSlot?:string; authored?:boolean; locked:boolean; text:string; style?:TextStyle; section?:Section
   reference?:{style:TextStyle; pages:number}
 }
 const catalog = new Map(layouts.map(layout => [layout.id, layout]))
@@ -59,7 +59,47 @@ export function pageDesign(page:Page, w:number, ratio:number, index:number) {
 }
 type Design = ReturnType<typeof pageDesign>
 
-function paragraphStyle($:CheerioAPI, p:ReturnType<CheerioAPI>, e:Element, width:number):TextStyle {
+// Match the typeface to the script of each run. A date or an acronym at
+// the beginning of a line must not identify the entire field as Latin.
+export const chineseFace='华文黑体_易方达'
+function fontName(value:string){
+  return value.split(',')[0]?.replace(/["']/g,'').trim().slice(0,60)
+}
+function scriptRuns($:CheerioAPI,p:ReturnType<CheerioAPI>,fallback:string,
+  visit:(node:ReturnType<CheerioAPI>,text:string,font:string)=>void){
+  p.find('*').addBack().contents().each((_,n)=>{
+    if(n.type!=='text'||!n.data.trim())return
+    const node=$(n)
+    const attr=node.parents().toArray().map(parent=>css($(parent).attr('style')??'','font-family')).find(Boolean)
+    visit(node,n.data,fontName(attr||fallback)??'')
+  })
+}
+
+// Escape words as text. Only wrap runs whose script changes, inheriting
+// size, weight, links and color from the original paragraph.
+export function applyBrandFonts($:CheerioAPI,p:ReturnType<CheerioAPI>,before?:Map<object,string>){
+  const original=p.text()
+  scriptRuns($,p,chineseFace,(node,text,font)=>{
+    if(before?.get(node[0]!)===text||![chineseFace,'Arial'].includes(font))return
+    const pieces=text.split(/([a-zA-Z0-9]+(?:[ .:/,+%-]+[a-zA-Z0-9]+)*%?)/u)
+    const runs=pieces.flatMap((part,i)=>part?[{part,face:i%2?'Arial':/\p{Script=Han}/u.test(part)?chineseFace:font}]:[])
+    if(runs.every(r=>r.face===font))return
+    const parent=node.parent()
+    if(runs.length===1&&parent.is('span')&&parent.contents().length===1){
+      const css=(parent.attr('style')??'').split(';').filter(v=>v&&!/^\s*font-family\s*:/iu.test(v))
+      parent.attr('style',['font-family:'+runs[0]!.face,...css].join(';'))
+      return
+    }
+    node.replaceWith(runs.map(({face,part})=>{
+      const span=$('<span></span>').text(part)
+      if(face!==font)span.attr('style','font-family:'+face)
+      return span[0]!
+    }))
+  })
+  if(p.text()!==original)throw Error('中英文字体分段后文字有变化，已保留原稿')
+}
+
+function paragraphStyle($:CheerioAPI, p:ReturnType<CheerioAPI>, e:Element, width:number,branded:boolean):TextStyle {
   // Read the ancestry of the first visible character, skipping empty
   // formatting runs left by a previous edit (including nested font spans).
   let lead=p
@@ -71,8 +111,15 @@ function paragraphStyle($:CheerioAPI, p:ReturnType<CheerioAPI>, e:Element, width
   const chain=[lead,...lead.parents().toArray().map(node=>$(node)),p]
   const value=(name:string)=>chain.map(node=>css(node.attr('style')??'',name)).find(Boolean)
   const style = e.type==='shape'?e.text as Record<string,any>:e
-  const font = (value('font-family')||style.defaultFontName||'').split(',')[0]?.replace(/["']/g,'').trim().slice(0,60)
-  return {font:font||undefined,pt:measured(value('font-size'),width),color:colorOf(value('color')||style.defaultColor),
+  const font=fontName(value('font-family')||style.defaultFontName||'')
+  let han:string|undefined,latin:string|undefined
+  if(branded&&/[a-zA-Z0-9]/u.test(p.text())){
+    scriptRuns($,p,style.defaultFontName??'',(_,text,face)=>{
+      if(/\p{Script=Han}/u.test(text))han||=face
+      if(/[a-zA-Z0-9]/u.test(text))latin||=face
+    })
+  }
+  return {font:han||font||undefined,...han&&latin?{latinFont:latin}:{},pt:measured(value('font-size'),width),color:colorOf(value('color')||style.defaultColor),
     bold:value('font-weight')?/bold|^[6-9]00$/i.test(value('font-weight')!):chain.some(el=>el.is('strong,b')),
     align:value('text-align')??'left'}
 }
@@ -85,7 +132,7 @@ function parts(e:Element,w:number,h:number,design:Design,primary:boolean):Field[
   const lines=(paragraphs.length?paragraphs.toArray():[$.root()[0]!]).map(node=>{
     const p=$(node)
     const text=presentationTextSegments(node).map(s=>s.text).join('')
-    return {text,style:paragraphStyle($,p,e,w)}
+    return {text,style:paragraphStyle($,p,e,w,!!design.template)}
   })
   const whole=lines.map(l=>l.text).join('\n')
   const fields:Field[]=[]
@@ -162,7 +209,9 @@ export function pageFields(page:Page,w:number,ratio:number,design:Design) {
       if(overChart)fields[0]!.role='chartTitle'
       else if(e.type==='shape' && e.width<w*.3 && e.fill)fields[0]!.role='label'
     }
-    return fields.map(part=>({...geometry,...part,locked:locked||part.role==='footer'}))
+    return fields.map(part=>({...geometry,...part,
+      ...e.odysseyLayoutSlot?{layoutSlot:e.odysseyLayoutSlot}:{},
+      ...e.odysseyVoiceRole?{authored:true}:{},locked:locked||part.role==='footer'}))
   })
 }
 
@@ -234,7 +283,7 @@ export function rememberFieldRoles(el:Element, fields:SlideField[], field:SlideF
 
 // Replace one logical field (possibly one of several in a shape). Reuse
 // the matching paragraphs, runs and list items instead of rebuilding HTML.
-export function rewriteField(html:string, field:Pick<SlideField,'section'|'text'|'role'>, content:string) {
+export function rewriteField(html:string, field:Pick<SlideField,'section'|'text'|'role'>, content:string,branded=false) {
   const $=load(html,null,false)
   const ps=$('p')
   const {from,to}=field.section??{from:0,to:ps.length}
@@ -275,7 +324,9 @@ export function rewriteField(html:string, field:Pick<SlideField,'section'|'text'
         continue
       }
     }
+    const before=branded?new Map<object,string>(presentationTextSegments(p[0]!).flatMap(s=>s.node?[[s.node,s.text] as const]:[])):undefined
     rewriteLine($,p,line)
+    if(branded)applyBrandFonts($,p,before)
   }
   return $.html()
 }

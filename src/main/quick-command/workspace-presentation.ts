@@ -304,7 +304,7 @@ function templateSummary(brand:Brand,roles:Set<string>){
     if(!spec)return []
     return [label+' '+spec.pt+' 磅'+(spec.bold?'加粗':'')+' '+spec.color]
   })
-  return entries.length?prefix+' 新建页 · 华文黑体_易方达。'+entries.join('，'):undefined
+  return entries.length?prefix+' 新建页 · 中文华文黑体_易方达，英文和数字 Arial。'+entries.join('，'):undefined
 }
 
 export function styleAnswer(doc:WorkDocument,instruction:string){
@@ -317,6 +317,7 @@ export function styleAnswer(doc:WorkDocument,instruction:string){
     /比较|不同|建议|分析|怎么|原因|为什么|汇总|总结/u.test(instruction))return
   const roles=readingRoles(instruction)
   const details:string[]=[]
+  const sizes:number[]=[]
   for(const [page,value] of doc.pages){
     const matches=roles.size?[...roles].flatMap(role=>fieldChoices(value.elements,role,instruction)):
       visualFields(value.elements,instruction)??value.elements.filter(e=>e.style)
@@ -327,9 +328,10 @@ export function styleAnswer(doc:WorkDocument,instruction:string){
       const side=['heading','body'].includes(role)&&['left','right'].includes(area)||matches.filter(m=>m.role===role).length>1?sides[area]:''
       const format=(s:Data)=>{
         const alignment=({center:'居中',left:'左对齐',right:'右对齐',justify:'两端对齐'} as Record<string,string>)[s.align]??''
-        return [s.font,s.pt+' 磅',s.bold?'加粗':'常规',s.color,alignment].filter(Boolean).join('，')
+        return [s.font,s.latinFont?'英文和数字 '+s.latinFont:'',s.pt+' 磅',s.bold?'加粗':'常规',s.color,alignment].filter(Boolean).join('，')
       }
-      const spec=standard&&(value.design?.template?templateStyle(role,value.design.kind,value.design.layoutId,style.pt):el.reference?.style)
+      const spec=standard&&(value.design?.template?templateStyle(role,value.design.kind,value.design.layoutId,style.pt,el):el.reference?.style)
+      if(!standard||spec)sizes.push(spec?spec.pt:style.pt)
       const basis=value.design?.template?'模板':'另 '+el.reference?.pages+' 页同位置文字的样式'
       const suffix=!standard?'':!spec?'。没有可核对的模板标准':format(spec)===format(style)?'，符合'+basis:'。'+basis+'为 '+format(spec)
       const prefix=doc.pages.size>1?'第'+page.slice(1)+'页':''
@@ -340,7 +342,11 @@ export function styleAnswer(doc:WorkDocument,instruction:string){
       else details.push(prefix+(side??'')+detail)
     }
   }
-  if(details.length&&details.length<=4)return details.join('。')
+  if(details.length&&details.length<=4){
+    const compare=sizes.length>1&&/字号|几号字|字多大/u.test(instruction)&&/一样|相同|相等|一样大/u.test(instruction)
+    const verdict=compare?(new Set(sizes).size===1?'字号相同。':'字号不同。'):''
+    return verdict+details.join('。')
+  }
 }
 
 
