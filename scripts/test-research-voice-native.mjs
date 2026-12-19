@@ -542,7 +542,9 @@ test('keeps audio for polite requests but vetoes a revised question or negation'
     '麻烦找一下，哪家店回收最多，一共多少件？','帮我找找哪条线最高，发给我？',
     '第四页的两个栏目标题，现在分别叫什么？','第四页的两个栏目标题都不要动，叫什么？',
     '把封免主标题改成冬日集市，副标题不要改。','把封面主标题改成冬日集市，主标题不要改。',
-    '请将封面副标题换成班组例会主标题不要动','把封面副标题换成班组例会，主标题不要动，算了']) {
+    '请将封面副标题换成班组例会主标题不要动','把封面副标题换成班组例会，主标题不要动，算了',
+    '想请教一下，第四页白色标题比黄色的那行差多少磅？','请问第四页修改成多少磅？',
+    '我想问一下，左边的正文分几栏？','我想问，第四页几行，帮我发给他？']) {
     for (let i=0;i<5;i++) {
       native.__testCommandAudio(48000,frame)
       native.__testTick(id,time+=.1,0,true,.2)
@@ -553,7 +555,7 @@ test('keeps audio for polite requests but vetoes a revised question or negation'
     await flush()
   }
   assert.deepEqual(events.map(e=>e.type).filter(t=>['command-end','command-reset'].includes(t)),
-    Array(26).fill(['command-end','command-reset']).flat())
+    Array(28).fill(['command-end','command-reset']).flat())
   native.cancel(id)
 })
 

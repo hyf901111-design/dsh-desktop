@@ -1,5 +1,5 @@
 import { bodyDictation, type Dictation, controlWords, directedNote, noteAddresses, sameReminder, styleInstruction, styleProperties } from './workspace-speech'
-import { disputedEditNumbers, agreedFieldText, agreedQuote, quotedChange, alignSpokenTarget, corroborateField, pageAddress, pairedRoles, preservesOtherFields, protectedCover, readingRoles } from './workspace-fields'
+import { disputedEditNumbers, agreedFieldText, agreedQuote, quotedChange, alignSpokenTarget, corroborateField, pageAddress, pairedRoles, preservesOtherFields, protectedCover, protectedField, hasFieldFence, readingRoles } from './workspace-fields'
 import { explicitMove, layoutQuestion } from './workspace-layout'
 import { calculationQuestion, rankingDimension, recentMeasure, savedMeasureQuestion, totalQuestion } from './workspace-questions'
 import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
@@ -167,9 +167,9 @@ export class WorkspaceRunner {
     }
     // Resolve only matching editor requests locally. A move still needs an
     // unambiguous pair of objects and a safe destination in the live deck.
-    const protectedEdit=(s:string)=>protectedCover(s)??protectedColumn(s)
+    const protectedEdit=(s:string)=>protectedCover(s)??protectedColumn(s)??protectedField(s)
     const first=protectedEdit(request.text),second=protectedEdit(request.local??'')
-    if(first||second){
+    if(first||second||hasFieldFence(request.text)||hasFieldFence(request.local??'')){
       // Reject an uncorroborated restriction even when the opposite
       // transcript looks like a complete edit.
       if(mode!=='presentation'||!first||!second||first.protected!==second.protected||

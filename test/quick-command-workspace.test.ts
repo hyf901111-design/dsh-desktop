@@ -1902,3 +1902,39 @@ it('retains witnessed colloquial syllables in slide copy and checks disputed not
   expect(f.view(2).find(x=>x.role==='title')?.text).toBe('从这儿开始')
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it('separates collateral fields from a replacement in a compound text box and fails closed on a conflicting fence',async()=>{
+  const f=existingTemplate()
+  const say=(text:string,local=text)=>f.runner.run({text,local,binding:f.runner.current()},f.abort.signal,vi.fn())
+  const clip='把第三页左边正文里的工具换成仪表'
+  const guard='别把小标题也改了'
+  const before=f.after()
+  for(const [text,local] of [
+    [clip+guard,clip],
+    [clip,clip+guard],
+    [clip+guard,clip+'别把图注也改了'],
+    [clip+'别把正文给换了',clip+'别把正文给换了'],
+    [clip+guard+'，算了',clip+guard],
+    [clip+guard+'，再加两张图',clip+guard+'，再加两张图']
+  ] as const)await expect(say(text,local)).rejects.toThrow()
+  expect(f.after()).toEqual(before)
+  await say(clip+'，'+guard+'。',clip+guard)
+  expect(f.view(2).map(e=>e.text)).toEqual(['进入前','穿戴救生衣','先看风向','出发前','检查仪表'])
+  expect(f.view(2)[3]!.style?.pt).toBe(15)
+  expect(f.view(2)[4]!.style?.pt).toBe(12)
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('compares visible roles and treats interrogative copy as literal only after an unambiguous field address',async()=>{
+  const f=existingTemplate()
+  const say=(text:string,local=text)=>f.runner.run({text,local,binding:f.runner.current()},f.abort.signal,vi.fn())
+  const before=f.after()
+  expect(await say('想请教一下，第三页最上头那行和蓝色小标题差多少磅？')).toContain('页标题比栏目小标题大 8 磅')
+  expect(f.after()).toEqual(before)
+  await say('第三页右侧那个小标题，换成救生衣怎么穿？','第三页右侧那个小标题换成救生衣怎么穿')
+  expect(f.view(2).map(e=>e.text)).toEqual(['救生衣怎么穿？','穿戴救生衣','先看风向','出发前','检查工具'])
+  expect(f.model).not.toHaveBeenCalled()
+  const {fieldEdits}=await import('../src/main/quick-command/workspace-fields')
+  for(const request of ['把主标题改成红色吗？','图表标题换成谁来负责可以吗？','我能把小标题改成为什么吗？','把副标题改成明年？','标题怎么换成这样？'])
+    expect(fieldEdits(request)).toBeUndefined()
+})

@@ -269,7 +269,7 @@ function visualFields(els:Data[],text:string){
     constrained=true
     choices=choices.filter(e=>inkFamily(e.style.color)===reference.ink&&(!reference.area||e.area===reference.area))
   }
-  if(/最大(?:的|那|字号|字)|字号最大|最[上顶](?:面|端|边|部|上)/u.test(text)){
+  if(/最大(?:的|那|字号|字)|字号最大|最[上顶](?:面|端|边|部|上|头)/u.test(text)){
     constrained=true
     const measure=/最大/u.test(text)?(e:Data)=>e.style.pt??0:(e:Data)=>-e.top
     const best=Math.max(...choices.map(measure))

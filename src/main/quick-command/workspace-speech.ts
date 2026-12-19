@@ -2,7 +2,7 @@ import { pinyin } from 'pinyin-pro'
 import { protectedTableRead } from './workspace-questions'
 import { sheetUndoKind } from './workspace-tables'
 import { protectedColumn } from './workspace-visual'
-import { hasPresentationField, protectedCover, requestedRoles } from './workspace-fields'
+import { hasPresentationField, protectedCover, protectedField, requestedRoles } from './workspace-fields'
 
 // Parse a narrow, typed envelope around a document command. At admission
 // time it separates a document address from a preservation clause or note.
@@ -29,7 +29,8 @@ export function styleInstruction(raw:string){
 // If the local recognizer has only reached "别改…" hold the audio
 // locally. Only the *complete* qualification can authorize a stream.
 export function unfinishedQualification(raw:string){
-  if(raw.length>150)return false
+  if(raw.length>200)return false
+  if(protectedField(raw,true))return true
   const words=compact(raw)
   const keep=/(?:[，,]?)((?:刚才|刚刚|上一步)(?:[加算填写](?:出|出来|上|入)?(?:的[那这]?(?:一|几)?[\p{Script=Han}]?(?:留|保|保留)?)?)?)$/u.exec(words)
   if(keep&&sheetUndoKind(words.slice(0,keep.index))==='addChart')return true
@@ -113,7 +114,7 @@ export function directedNote(raw:string){
 // Only syntactic control words are returned. The original utterance still
 // goes through withdrawal, privacy and dual-recognition checks.
 export function controlWords(raw:string){
-  const protectedEdit=protectedCover(raw)??protectedColumn(raw)
+  const protectedEdit=protectedCover(raw)??protectedColumn(raw)??protectedField(raw)
   if(protectedEdit)return protectedEdit.instruction
   const question=protectedTableRead(raw)
   if(question)return question

@@ -213,6 +213,38 @@ export function protectedCover(raw:string,partial=false){
   return {instruction,exact:field[2]==='封面',protected:guard[1]}
 }
 
+
+// A speaker may fence off another semantic role at the end of a literal
+// command. Only the part preceding that fence is editable. Never use the
+// fenced-off noun as the target, or feed an unresolved fence to a planner.
+const fieldFence=/(?:别|不要|不用)(?:把|将)/u
+export function hasFieldFence(text:string){
+  return fieldFence.test(text)&&assignment.test(text)
+}
+export function protectedField(raw:string,partial=false){
+  if(raw.length>200||!assignment.test(raw))return
+  const tail=/[，,。 ]*((?:别|不(?:要|用)?)\s*[^，,。！？?!]{0,24})[。.]*$/u.exec(raw)
+  if(!tail)return
+  const instruction=raw.slice(0,tail.index).trim()
+  if(/[不别]|等等|稍等|算了|停止|取消|顺便|如果|假如|说|支付|发送|密码|删除|授权|提交/u.test(instruction))return
+  const edits=fieldEdits(instruction)
+  if(edits?.length!==1)return
+  const guard=tail[1]!.replace(/\s+/gu,'')
+  const match=/^(?:别|不用|不要)(?:把|将)([\p{Script=Han}]{2,8}?)(?:也|一起|一并|都|给)*(?:修改|改动|改|换|动|碰)(?:掉|了|掉了)?$/u.exec(guard)
+  const label=match?.[1]
+  const role=label&&roles.find(([,r])=>r.exec(label)?.[0]===label)?.[0]
+  if(role){
+    const edited=edits[0]!.role
+    if(role===edited||role==='title'&&['heading','chartTitle','subtitle'].includes(edited))return
+    return {instruction,protected:'role:'+role,exact:true}
+  }
+  // While the address is incomplete buffer locally, never send the tail
+  // or treat a prefix as permission. The final check always requires a role.
+  if(partial&&/^(?:别|不[要用]?)(?:[把将][\p{Script=Han}]{0,12})?$/u.test(guard)&&
+     !/别动|别再|取消|算了|等等|密码|发送|删除|支付|执行/u.test(guard))
+    return {instruction,protected:'',exact:false}
+}
+
 // A "leave the rest alone" clause can narrow an already complete literal
 // assignment. It cannot make an arbitrary negative sentence a command.
 export function preservesOtherFields(raw:string,partial=false){
@@ -262,6 +294,13 @@ export function agreedQuote(primary:string,local:string){
 }
 
 export function fieldEdits(raw:string):FieldEdit[]|undefined{
+  if(hasFieldFence(raw))return
+  if(raw.length<=250&&/[?？]$/u.test(raw)&&/(?:标题|题目)[，,\s]*(?:改成|换成|写成|改为|修改为|替换为)[^?？吗呢，,。；;]{0,20}(?:怎么|为什么|哪[里个儿]|什么|多少|如何|谁|何时)[^?？吗呢，,。；;]{0,20}[?？]$/u.test(raw)){
+    const edits=fieldEdits(raw.slice(0,-1))
+    if(edits?.length===1&&!edits[0]!.from&&['heading','title','subtitle','chartTitle'].includes(edits[0]!.role))
+      return [{...edits[0]!,to:edits[0]!.to+raw.slice(-1)}]
+    return
+  }
   if(raw.length>250||!assignment.test(raw)||/[《》？?!！]|顺便|如果|假如|等一下|所有|分别|选择|选中|字号|样式|正文格式|加粗|然后|一起|同时|语气|翻译|润色|撤销|只读|新增/u.test(raw))return
   const plain=raw.replace(/[“「"]([^“”「」"。，,；;]{1,48})[”」"]/gu,(all,phrase)=>assignment.test(phrase)?all:phrase)
   if(/[“”「」"]/u.test(plain))return
@@ -279,7 +318,7 @@ export function fieldEdits(raw:string):FieldEdit[]|undefined{
     const [target,payload,...more]=part.split(assignment)
     if(!target||!payload||more.length)return
     const areaName=column.exec(target)?.[1]
-    const targetWords=target.replace(column,'')
+    const targetWords=target.replace(/[，, ]+$/u,'').replace(column,'')
       .replace(/^(?:顶部|上面|上方|上边)(?:那|这)(?:一|1)?(?:行|排)的?(?=[大主页]标题$)/u,'')
       .replace(/(?:麻烦你?|请你?|帮我|替我|给我)$/u,'').replace(/^(?:页内|页|大|主)(?=标题)/u,'')
     // In a spoken quotation, the old copy can itself contain "中", a
@@ -354,6 +393,8 @@ export function agreedFieldText(cloud:string,local:string){
     .replace(/^((?:请你?|你帮我|帮我|替我|麻烦你?|给我|先|接着|再)*(?:把|将)?第)[一二两三四五六七八九十\d]+页/u,'$1#页')
   const a=compact(phrase),b=compact(local)
   if(a===b)return phrase
+  if(fields.length===1&&/[?？]/u.test(phrase+local)&&fieldEdits(local)?.length===1&&
+     a.replace(/[?？]$/u,'')===b.replace(/[?？]$/u,''))return phrase
   // One recognizer may suppress a spoken 儿 suffix in demonstratives.
   // Keep a witnessed syllable in literal copy, never in a selector.
   if(fields.length===1&&!fields[0]!.from&&fieldEdits(local)?.length===1){
