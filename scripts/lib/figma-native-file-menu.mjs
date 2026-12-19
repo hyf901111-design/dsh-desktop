@@ -1,5 +1,32 @@
 import {fileEditorLabel,fileEditorMode} from '../../src/shared/file-editor.mjs'
 
+export function chatAppPreviewAction({sessionId,path,ready,managedId,dirty,english,publish}){
+  if(!sessionId || !ready || managedId || typeof publish!=='function' || !/\.html?$/i.test(path)) return null
+  return {
+    type:'button',
+    label:dirty ? english?'Save before publishing':'保存后可发布' : english?'Publish as app':'发布为应用',
+    disabled:!!dirty,
+    onClick:()=>{if(!dirty)publish(sessionId,{kind:'file',value:path})}
+  }
+}
+
+// Apply once the editor has distinguished session files from managed files.
+export function patchChatAppPreview(source) {
+  const marker='/* odyssey:chat-app-preview */'
+  if(source.includes(marker))return source
+  const anchor='!managedId && toolbar?.downloadUrl !== void 0'
+  const editor='function EditorHost(props) {'
+  if(source.split(anchor).length!==2 || source.split(editor).length!==2)throw Error('HTML app publishing toolbar anchor drifted')
+  const render=`(() => {
+            const action=chatAppPreviewAction({sessionId:scope.sessionId,path,ready:!showEmpty && load.status==='ready',managedId,dirty:toolbar?.dirty,
+              english:document.documentElement.dataset.odysseyLocale==='en',publish:window.dshDesktop?.publishChatApp})
+            return action && react_jsx_runtime.jsx(PptxToolbarAction,{...action,hint:true,className:sidebar_module_css_default.iconButton,
+              'data-chat-app-preview-action':'', children:react_jsx_runtime.jsx('svg',{width:16,height:16,viewBox:'0 0 16 16',fill:'none',stroke:'currentColor',strokeWidth:1.4,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true,
+                children:react_jsx_runtime.jsx('path',{d:'M8 10V2m-3 3 3-3 3 3M2 8v4a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8'})})})
+          })(),`
+  return source.replace(editor,marker+'\n'+chatAppPreviewAction.toString()+'\n'+editor).replace(anchor,render+anchor)
+}
+
 function SherlockNativeFileMenu(props) {
   const bridge = window.dshDesktop?.showFileContextMenu;
   const latest = react.useRef(props);
@@ -34,11 +61,18 @@ export function patchFigmaNativeFileMenu(source) {
   const select = 'if (id === "open-new-tab") {';
   if (tree.split(items).length !== 2 || tree.split(select).length !== 2) throw Error('File editor menu anchors changed');
   tree = tree.replace(items, `items: [
+            ...(rowMenu?.isDir === false && sessionId && window.dshDesktop?.publishChatApp && /(?:[.]html?|(?:^|[/\\\\])package[.]json)$/i.test(rowMenu.path)
+              ? [{id:'publish-app',label:document.documentElement.dataset.odysseyLocale==='en'?'Publish as app':'发布为应用'}]
+              : []),
             ...(rowMenu?.isDir === false && sessionId && window.dshDesktop?.openFileInEditor && fileEditorMode(rowMenu.path)
               ? [{id:'open-editor',label:fileEditorLabel(fileEditorMode(rowMenu.path),document.documentElement.dataset.odysseyLocale==='en')}]
               : []),
             ...rowMenu?.isDir === false`);
-  tree = tree.replace(select, `if (id === "open-editor") {
+  tree = tree.replace(select, `if (id === "publish-app") {
+              window.dshDesktop.publishChatApp(sessionId,{kind:'file',value:target.path});
+              return;
+            }
+            if (id === "open-editor") {
               void window.dshDesktop.openFileInEditor(target.path,sessionId,fileEditorMode(target.path)).catch(error=>setEditorOpenError(error.message));
               return;
             }

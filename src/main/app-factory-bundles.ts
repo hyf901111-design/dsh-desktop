@@ -74,6 +74,13 @@ export class FactoryBundleRegistry {
     if(nodePath)this.runtime=new FactoryNextRuntime(nodePath,host=>this.bindings.get(host)?.owner===this.currentOwner() && this.bindings.has(host))
   }
   dispose(){this.runtime?.dispose();this.bindings.clear()}
+  releaseDraft(owner:string, projectId:string) {
+    for (const [host, binding] of this.bindings) {
+      if (binding.owner!==owner || binding.request.projectId!==projectId || binding.request.scope!=='draft') continue
+      this.runtime?.close(host)
+      this.bindings.delete(host)
+    }
+  }
   async open(value:FactoryBundleRequest):Promise<FactoryBundleAddress> {
     const ref=normalizeFactoryBundle(value?.ref)
     if(!ref || !isFactoryAppId(value.projectId) || typeof value.owner!=='string' || !value.owner || value.owner!==this.currentOwner() ||

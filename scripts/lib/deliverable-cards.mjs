@@ -50,6 +50,7 @@ function DeliveryFileCard({path,sessionId,sessionTitle,openFile,openSystemFile,c
  const current=()=>alive.current&&latest.current===owner&&!owner.abort.signal.aborted
  const absolute=/^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(path)
  const canCheck=localFiles&&absolute&&path.length<=512
+ const canPublish=localFiles&&sessionId&&typeof window.dshDesktop?.publishChatApp==='function'&&/(?:\.html?|^package\.json)$/i.test(name)
  const editorMode=localFiles&&absolute&&sessionId&&typeof window.dshDesktop?.openFileInEditor==='function'?fileEditorMode(name):undefined
  const collectFile=canCheck&&sessionId&&window.dshDesktop?.collectKnowledgeFile
  react.useEffect(()=>{
@@ -89,6 +90,7 @@ function DeliveryFileCard({path,sessionId,sessionTitle,openFile,openSystemFile,c
   if(!current()||owner.busy)return
   setMenu(null);setNotice(null);const controller=owner.abort,active=()=>current()&&owner.abort===controller,tell=(...args)=>{if(active())report(...args)};owner.busy=true;setBusy(true)
   try {
+   if(action==='publish-app'&&canPublish){window.dshDesktop.publishChatApp(sessionId,{kind:'file',value:path});return}
    if(action==='save-knowledge'){
     const row=await collectFile(sessionId,path,true,sessionTitle)
     if(active()&&row){setCollection({path,saved:row.saved});tell(en?'Saved to Knowledge Base':'已收藏至知识库')}
@@ -109,6 +111,7 @@ function DeliveryFileCard({path,sessionId,sessionTitle,openFile,openSystemFile,c
   finally{if(owner.abort===controller){owner.busy=false;if(current())setBusy(false)}}
  }
  const items=[
+  ...(canPublish?[{id:'publish-app',label:en?'Publish as app':'发布为应用'}]:[]),
   ...(collectFile?[{id:'save-knowledge',label:en?'Save to Knowledge Base':'收藏至知识库'}]:[]),
   {id:'open-side',label:en?'Preview in EWork':'在客户端中预览'},
   ...(editorMode?[{id:'open-editor',label:fileEditorLabel(editorMode,en)}]:[]),

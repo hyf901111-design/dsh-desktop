@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { describe, expect, it, vi } from 'vitest'
-import { patchFigmaNativeFileMenu } from '../scripts/lib/figma-native-file-menu.mjs'
+import { chatAppPreviewAction, patchChatAppPreview, patchFigmaNativeFileMenu } from '../scripts/lib/figma-native-file-menu.mjs'
 
 const source = await readFile(new URL('../build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js', import.meta.url), 'utf8')
 const patched = patchFigmaNativeFileMenu(source)
@@ -18,6 +18,25 @@ describe('native file menu renderer adapter', () => {
     expect(() => new Function(patched)).not.toThrow()
     expect(patched).toContain('onOpenFileNewTab?.(target.path)')
     expect(patched).toContain('downloadFile(target.path)')
+    expect(patched).toContain("publishChatApp(sessionId,{kind:'file',value:target.path})")
+  })
+  it('shows the app action only in a local HTML preview and publishes the saved version',()=>{
+    const publish=vi.fn()
+    const input={sessionId:'original',path:'/project/index.HTML',ready:true,publish}
+    expect(chatAppPreviewAction({...input,managedId:'private'})).toBeNull()
+    expect(chatAppPreviewAction({...input,path:'/file.pdf'})).toBeNull()
+    expect(chatAppPreviewAction({...input,ready:false})).toBeNull()
+    const dirty=chatAppPreviewAction({...input,dirty:true})
+    expect(dirty.disabled).toBe(true)
+    expect(dirty.label).toContain('保存')
+    const action=chatAppPreviewAction(input)
+    expect(action.label).toBe('发布为应用')
+    action.onClick()
+    expect(publish).toHaveBeenCalledExactlyOnceWith('original',{kind:'file',value:'/project/index.HTML'})
+    const preview=patchChatAppPreview(patched)
+    expect(patchChatAppPreview(preview)).toBe(preview)
+    expect(preview).toContain('data-chat-app-preview-action')
+    expect(()=>new Function(preview)).not.toThrow()
   })
   it('dispatches native selection to the existing callback and strips renderer objects', async () => {
     const onSelect = vi.fn(), onClose = vi.fn()

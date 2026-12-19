@@ -6,7 +6,7 @@ import { patchSidebarFileRefresh, patchSidebarRefreshFeedback } from './sidebar-
 import { patchSubagentPanelDestination, patchSubagentPanelEntry } from './figma-subagent-panel.mjs'
 import {patchSubagentAvatars} from './subagent-avatars.mjs'
 import { patchFigmaTaskTabIcon } from './figma-task-tab-icon.mjs'
-import { patchFigmaNativeFileMenu } from './figma-native-file-menu.mjs'
+import { patchChatAppPreview, patchFigmaNativeFileMenu } from './figma-native-file-menu.mjs'
 import { readFile, writeFile, stat, mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { patchSidebarPdfPreview } from './sidebar-pdf-preview.mjs'
@@ -1832,7 +1832,7 @@ export async function patchBetterSidebarPackage(packageRoot) {
   if (serverPatched !== serverSource) await writeFile(serverPath, serverPatched, 'utf8')
   const clientPath = path.join(packageRoot, 'lib', 'client.js')
   const source = await readFile(clientPath, 'utf8')
-  const patched = patchSidebarKnowledgePreview(patchBetterSidebarClient(source))
+  const patched = patchChatAppPreview(patchSidebarKnowledgePreview(patchBetterSidebarClient(source)))
   if (patched !== source) await writeFile(clientPath, patched, 'utf8')
   const terminalPath = path.join(packageRoot, 'lib', 'client-terminal.js')
   const terminal = await readFile(terminalPath, 'utf8')

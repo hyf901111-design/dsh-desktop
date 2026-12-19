@@ -59,6 +59,9 @@ import { GoogleCalendarAdapter } from './integrations/adapters/google-calendar'
 import { NotionAdapter } from './integrations/adapters/notion'
 import { IntegrationError } from '../shared/integrations'
 import { ScheduledComponentExecutor } from './scheduled/component-executor'
+import {ChatAppReviews} from './chat-app-reviews'
+import {prepareChatApp} from './chat-app-source'
+import type {ChatAppSource} from '../shared/chat-app-publication'
 import { managementCapabilities, taskRevision, type TaskRequest } from './state/management-capabilities'
 import { validateTask, type ScheduledTask } from '../shared/scheduled-tasks'
 import { generateTaskTitle } from './scheduled/task-title'
@@ -927,7 +930,12 @@ function restartHarness(): Promise<void> {
 let scheduledRunner: TaskRunner | undefined
 
 let flushResearchNativeWeb:(()=>Promise<void>)|undefined
-function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, imageCanvases: ImageFactoryCanvases): void {
+const navigationOwner = () => accountService?.authenticated ? accountService.accountId ?? null : 'local'
+const factoryProfile = () => {
+  const owner = navigationOwner()
+  return owner === null ? null : createHash('sha256').update(owner).digest('hex')
+}
+function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, imageCanvases: ImageFactoryCanvases, chatReviews:ChatAppReviews): void {
   const userData = app.getPath('userData')
   const wallpapers = new CustomHomeWallpaperStore(userData)
   registerHomeThemePreferences(ipcMain, () => mainWindow, userData, id => wallpapers.has(id))
@@ -945,18 +953,13 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
     await mkdir(output)
     return output
   })
-  const navigationOwner = () => accountService?.authenticated ? accountService.accountId ?? null : 'local'
-  const factoryProfile = () => {
-    const owner = navigationOwner()
-    return owner === null ? null : createHash('sha256').update(owner).digest('hex')
-  }
   ipcMain.removeAllListeners('ithaca:record')
   registerTrustedMainWindowListener(ipcMain, 'ithaca:record', () => mainWindow,
     (_event, update?: unknown) => ithacaRecord(userData, factoryProfile(), update), null)
   ipcMain.removeAllListeners('cyclops:record')
   registerTrustedMainWindowListener(ipcMain, 'cyclops:record', () => mainWindow,
     (_event, hard: unknown, score?: unknown) => cyclopsRecord(userData, factoryProfile(), hard, score), null)
-  const factoryProjects = registerFactoryProjects(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
+  const factoryProjects = registerFactoryProjects(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile, chatReviews)
   athenaFactory = factoryProjects
   registerFactoryAi(ipcMain, () => mainWindow, () => accountService, factoryProjects.allowsAi)
   registerTrustedMainWindowHandler(ipcMain, 'app-factory:document-compare-template', () => mainWindow, () =>
@@ -979,7 +982,8 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
   registerFactoryPreviewLibraries(ipcMain,()=>mainWindow,desktopResourcePath('app-factory-libraries'))
   registerAppFactoryAssets(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
   const bundleRoot = join(app.getPath('userData'), 'app-factory', 'bundles')
-  factoryBundles = registerFactoryBundles(ipcMain, protocol, () => mainWindow, bundleRoot, factoryProfile, factoryProjects.allowsBundle, bundledNodePath())
+  factoryBundles = registerFactoryBundles(ipcMain, protocol, () => mainWindow, bundleRoot, factoryProfile,
+    request => factoryProjects.allowsBundle(request) || chatReviews.allowsBundle(request), bundledNodePath())
   app.once('before-quit',()=>factoryBundles?.dispose())
   registerFactoryDeployments(ipcMain, () => mainWindow, factoryProfile, bundleRoot, bundledNodePath())
   ipcMain.removeHandler('harness:restart')
@@ -1888,11 +1892,17 @@ async function bootstrap(): Promise<void> {
     researchPdf: (html, signal) => researchPdfRenderer.render(html, signal),
     scheduledTask: value => scheduledTaskRequest(value),
     clientCapability:(value,signal)=>clientCapabilities.request(value,signal),
-    sessionCompleted: ({ sessionId, seq, title, preview }) => {
+    sessionCompleted: ({ sessionId, seq, title, preview, publication }) => {
       if (sessionId.startsWith('athena-') || isScheduledSession(sessionId) || seq <= (notifiedSessionTurns.get(sessionId) ?? -1)) return
       queueKnowledgeHistory(sessionId)
       notifiedSessionTurns.delete(sessionId)
       notifiedSessionTurns.set(sessionId, seq)
+      if (publication) {
+        const visible = clientCapabilities.currentVisibleContext()
+        if (visible?.mode==='conversation' && visible.sessionId===sessionId && visible.ownerAccountId===navigationOwner() &&
+            !researchBoardsService?.isSharedSession(sessionId) && mainWindow && !mainWindow.isDestroyed())
+          mainWindow.webContents.send('app-factory:chat-review', {sessionId,owner:factoryProfile(),...publication})
+      }
       if (notifiedSessionTurns.size > 1000) notifiedSessionTurns.delete(notifiedSessionTurns.keys().next().value!)
       const english = harnessLocale() === 'en'
       sessionNotifications.show(title || (english ? 'Session task completed' : '会话任务已完成'),
@@ -2769,7 +2779,14 @@ async function bootstrap(): Promise<void> {
       }
     }
   })
-  registerHarnessHandlers(researchCanvasStorage, factoryCanvases)
+  const chatReviews=new ChatAppReviews((owner,id)=>{
+    const visible=clientCapabilities.currentVisibleContext()
+    if (visible?.mode==='conversation' && visible.sessionId===id && visible.ownerAccountId===navigationOwner() &&
+        owner===factoryProfile() && !isScheduledSession(id) && !researchBoardsService?.isSharedSession(id) && canReadNoteSession(id))
+      return visible.generation
+  },(owner,id)=>factoryBundles?.releaseDraft(owner,id))
+  app.once('before-quit',()=>chatReviews.cancel())
+  registerHarnessHandlers(researchCanvasStorage, factoryCanvases, chatReviews)
   const scheduledStore = new TaskStore(join(app.getPath('userData'), 'scheduled-tasks.json'), Date.now, prompt => generateTaskTitle(runtime.snapshot().url, prompt))
   isScheduledSession = id => scheduledStore.list().some(task => task.sessionId === id || task.runs.some(run => run.sessionId === id))
   let scheduledLoadError: unknown
@@ -2871,6 +2888,27 @@ async function bootstrap(): Promise<void> {
     clipboard:()=>researchClipboardService,library:()=>noteComponentLibrary,exportFiles:componentExportFiles
   })
   app.once('before-quit',installConversationComponentHandlers({ipcMain,getWindow:()=>mainWindow,service:conversationComponentsService}))
+  registerTrustedMainWindowHandler(ipcMain,'app-factory:chat-cancel',()=>mainWindow,(_event,id:string)=>{
+    if (isFactoryAppId(id)) chatReviews.cancel(id)
+  })
+  registerTrustedMainWindowHandler(ipcMain,'app-factory:chat-prepare',()=>mainWindow,
+    (_event,owner:string,sessionId:string,id:string,source:ChatAppSource)=>
+      chatReviews.prepare(owner,sessionId,id,signal=>prepareChatApp({
+        owner,sessionId,signal,nodePath:bundledNodePath(),bundleRoot:join(app.getPath('userData'),'app-factory','bundles'),
+        resolveRoot:()=>new HarnessWorkspaceFileResolver(dshHome).resolveRoot(sessionId),
+        component:async componentId=>{
+          if (!conversationComponentsReady || !conversationComponentsService) throw Error('对话组件服务不可用。')
+          const view=await conversationComponentsService.read({sessionId,componentId})
+          const spec=view.node.containerSpec
+          if (view.readOnly || !spec || typeof spec!=='object' || Array.isArray(spec) || spec.type!=='html' || typeof spec.html!=='string')
+            throw Error('请选择可编辑的 HTML 组件。')
+          return {title:typeof view.node.title==='string' ? view.node.title : undefined,html:spec.html}
+        },
+        onProgress:text=>{
+          if(!signal.aborted && mainWindow && !mainWindow.isDestroyed())
+            mainWindow.webContents.send('app-factory:chat-progress',id,text.slice(0,160))
+        }
+      },source)))
   await installCalendarService({shared:researchBoardsService?new SharedCalendarStore(researchBoardsService):undefined,getWindow:()=>mainWindow,ensureWindow:async()=>{const url=runtime.snapshot().url;if(url)await openHarness(url)},isShared:id=>researchBoardsService?.isSharedSession(id)===true,english:()=>harnessLocale()==='en',exists:target=>{
     if(readStoredResearchCanvas(researchCanvasStorage,target.sessionId).artifacts.some((n:any)=>n.id===target.nodeId&&n.containerSpec?.type==='calendar-tool'))return true
     try{return canReadNoteSession(target.sessionId)&&findNoteComponent(calendarNotes.load(integrationOwner()||'local',target.sessionId).saved.blocks,target.nodeId)?.containerSpec?.type==='calendar-tool'}catch{return false}

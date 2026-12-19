@@ -1,3 +1,4 @@
+import type {ChatAppReviews} from './chat-app-reviews'
 import {validChatSource, validChatSession, type ChatAppOrigin} from '../shared/chat-app-publication'
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
@@ -16,7 +17,7 @@ import { downloadFactoryAsset,downloadFactoryModel } from './app-factory-models'
 import { FactoryConversations } from './app-factory-conversations'
 
 type ReleaseDetails = Pick<ProjectDraft, 'name' | 'description' | 'icon'>
-type SavedVersion = Pick<ProjectVersion, 'createdAt'|'versionId'|'label'> & {publish?:boolean|'pending'; details?:ReleaseDetails; chatSource?:ChatAppOrigin}
+type SavedVersion = Pick<ProjectVersion, 'createdAt'|'versionId'|'label'> & {publish?:boolean|'pending'; details?:ReleaseDetails; chatSource?:ChatAppOrigin; previewId?:string}
 type Save = { project:ProjectDraft; expected:number; snapshot?:SavedVersion }
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i
 const decode = (row?: Record<string,unknown>) => row ? JSON.parse(String(row.payload)) : undefined
@@ -283,7 +284,7 @@ export class FactoryProjectStore {
   }
   close(){this.database.close()}
 }
-export function registerFactoryProjects(ipc:IpcMain,getWindow:()=>TrustedWindow|undefined,userData:string,getProfile:()=>string|null) {
+export function registerFactoryProjects(ipc:IpcMain,getWindow:()=>TrustedWindow|undefined,userData:string,getProfile:()=>string|null,reviews?:ChatAppReviews) {
   let store:FactoryProjectStore|undefined
   const checkOwner = (owner: string) => {
     if(!owner || owner!==getProfile())throw Error('当前账户已切换，请重新打开项目。')
@@ -291,6 +292,10 @@ export function registerFactoryProjects(ipc:IpcMain,getWindow:()=>TrustedWindow|
   const projects = () => store ??= new FactoryProjectStore(join(userData,'app-factory'),checkOwner)
   registerTrustedMainWindowHandler(ipc,'app-factory:project',getWindow,(_e,method:string,owner:string,id?:string,value?:unknown,catalogReleaseId?:string)=>{
     checkOwner(owner)
+    const save=method==='save' ? value as Save | undefined : undefined
+    const snapshot=save?.snapshot
+    if (snapshot?.chatSource && !reviews?.canPublish(owner,snapshot.previewId??'',snapshot.chatSource,save!.project?.html))
+      throw Error('应用预览已过期，请在原对话重新发布。')
     return projects().request(method,owner,id,value,catalogReleaseId)
   })
   const imports = new Map<string,AbortController>()
