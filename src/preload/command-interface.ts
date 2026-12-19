@@ -1,5 +1,6 @@
 import { interfaceFields, safeInterfaceQuery, type InterfaceAttribute, type InterfaceChange, type InterfaceField, type InterfaceRequest,
   type InterfaceSnapshot } from '../shared/command-interface'
+import { inspectCategory } from './integrations/list-inspection'
 import { allTaskCounts } from './scheduled/list-totals'
 import { rememberCommandResults } from './command-navigation'
 import { pointAtCommand } from './command-pointer'
@@ -252,7 +253,8 @@ export function commandInterface(doc:Document,host:InterfaceHost) {
     let state=observe(doc,host)
     const expected=last
     last=undefined
-    const {change,token}=request
+    const {change,token,readCategory}=request
+    if(readCategory && (change || !Object.hasOwn(interfaceFields.category,readCategory)))return
     if((token||change)&&(!expected||token!==expected.token||owner!==expected.owner||!matches(state,expected.state)))return
     if(change){
       const {field,value}=change
@@ -296,9 +298,13 @@ export function commandInterface(doc:Document,host:InterfaceHost) {
       if(!projects||state.busy)return
       rememberCommandResults(projects)
     }
+    const categoryPreview=readCategory && state.surface==='integrations' && state.root && !state.busy &&
+      state.selected?.category!==readCategory && state.fields.category?.includes(readCategory)
+        ? inspectCategory(one(state.root,'.ig-tabs'),readCategory,state.groups?.['category.'+readCategory]?.count)
+        : undefined
     const next=win.crypto.randomUUID()
     last={token:next,state,owner}
-    return {token:next,surface:state.surface,busy:state.busy,shell:state.shell,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups,taskTotals:state.taskTotals}
+    return {token:next,...(categoryPreview?{categoryPreview}:{}),surface:state.surface,busy:state.busy,shell:state.shell,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups,taskTotals:state.taskTotals}
   }
   return {inspect,invalidate}
 }

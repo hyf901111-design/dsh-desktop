@@ -22,6 +22,9 @@ export function extractQuery(text:string){
   // Discard a discourse particle only after an explicit literal delimiter.
   text=text.replace(/(这个词|这组词|[一二三四五六七八九两1-9俩]个?字|[”’」》"'])[，,]?(?:哈|啊|呀|呗|吧|哦)[。!！]*$/u,'$1')
   if(/(?:这?[一二三四五六七八九两1-9]个?|俩)字(?:就行了?|就好|即可|吧|啊)?[。!！]*$/u.test(text))return countedQuery(text)
+  // An unclear widget label is not part of a keyword. Named widgets
+  // with a dictation verb are validated as a whole by resolveControl.
+  if (/(?:搜索|查找|检索)(?:[栏框]|[蓝兰拦矿旷筐](?:里|内|中|填|输|书|写|搜|查|茶))|(?:过滤|筛选?)(?:一下|下)/u.test(text))return
   const m=/(?:搜索框(?:中|里)?(?:输入|填入|写入)|搜索词(?:为|是|叫)?|搜(?:索|一搜|搜)?|查找|查一下|查查|输入|填入)(?:一下|一下子|下|关键词(?:为|是)?|关键字(?:为|是)?|包含|名字里有|带有)?[，,:：]*[「“《"']?(.{1,80}?)["'》”」]?(?:这[一二三四五两12345]个字|这个词|相关的|相关|吧|一下|就行|谢谢)?[。!，,.]*$/u.exec(text)
   if(!m)return
   let value=m[1]!.replace(/^(?:索框(?:中|里)?(?:输入|填入|写入)|关键词(?:为|是)?|关键字(?:为|是)?|一下|下|搜|查|有没有|包含|名叫|带有|叫做?)[，,:：]*/u,'')

@@ -1,4 +1,5 @@
 import { connectionOutline,publicOrigin,type IntegrationWorkspaceCommand,type IntegrationWorkspaceState } from '../../shared/management-workspace';
+import { registerCategoryList } from './list-inspection';
 import { WorkspaceSurfaceHost } from '../workspace-surface-host';
 import { workspaceBackButton, mountWorkspaceTopbarStyles, workspaceAppHeading } from '../workspace-topbar';
 import { type IntegrationBridge, type IntegrationCommand, type IntegrationReply, type IntegrationSnapshot, type IntegrationRow, type IntegrationTab, type MarketEntry, type Mutation, type ConnectionDraft, type SkillPreview, type UiOperation, emptyConnectionDraft } from './bridge';
@@ -508,6 +509,13 @@ export class IntegrationView {
         const subtitle = route.page === 'list' ? subtitles[route.tab] : route.page === 'market' ? '为研究、写作与日常协作添加能力' : route.page === 'detail' ? (currentRow?.kind === 'connection' ? '管理这条连接的使用范围、凭据和工具' : currentRow?.description || '') : route.page === 'market-detail' ? '了解能力与权限，选择适合你的工作方式' : route.page === 'connection' ? this.connectionEditor.subtitle(this.draft) : route.page === 'skill-import' ? '把已有的工作方法添加到 EWork' : route.page === 'create-plugin' ? '将技能与连接组合成一套可复用的能力' : route.page === 'add-source' ? '从团队或组织维护的目录中发现插件' : '';
         const actions = route.page === 'list' ? `${button('market', marketNames[marketKinds[route.tab]])}${addMenuButton()}` : route.page === 'market' ? button('add-source','添加来源') : '';
         this.root.innerHTML = `<header class="ig-chrome workspace-app-topbar">${route.page === 'list' ? '' : workspaceBackButton('','previous-page')}${workspaceAppHeading('plugin')}</header><div class="ig-scroll"><div class="ig-content"><header class="ig-heading"><div>${route.page === 'list' ? '' : `<h1 ${route.page==='detail' && currentRow?.kind!=='plugin'?'data-ui-preserve':''}>${esc(this.title())}</h1>`}${subtitle ? `<p class="ig-subtitle" ${route.page==='detail' && currentRow?.kind!=='connection'?'data-ui-preserve':''}>${esc(subtitle)}</p>` : ''}</div><div class="ig-actions">${actions}</div></header><div class="ig-error" role="alert"></div><div class="ig-live" role="status" aria-live="polite" aria-atomic="true"></div><div class="ig-page">${this.content()}</div></div></div>`;
+        if (route.page === 'list') {
+            const nav = this.root.querySelector('.ig-tabs'), rendered = this.snapshot;
+            if (nav) registerCategoryList(nav, () =>
+                this.mounted && this.route.page === 'list' && this.snapshot === rendered &&
+                !this.loading && !this.busy && !this.pendingActions.size && !this.error
+                    ? rendered.rows : undefined);
+        }
         this.root.querySelector<HTMLElement>('.ig-scroll')!.scrollTop=skillPage?0:pageScroll;
         if(skillPage){const preview=this.root.querySelector<HTMLElement>('[data-skill-detail]');if(preview)preview.scrollTop=previewScroll;}
         this.renderFeedback();

@@ -1,5 +1,5 @@
 import { confirmPanel, panelPhrase } from './interface-panel'
-import { scopedListReading } from './interface-scope'
+import { scopedListReading, readCategory } from './interface-scope'
 import { observed } from './interface-series'
 import { ListInspection } from './interface-slice'
 import { analysisCandidate, analyzeList, descriptiveRead, resolveDescription } from './interface-analysis'
@@ -138,11 +138,26 @@ export class ClientInterface {
     check()
     if(interfaceVeto(text)||local&&interfaceVeto(local))throw Error('未确认客户端操作，已跳过')
     progress('正在核对当前页面')
-    let view=await this.probe(inspection?.prior?{token:inspection.prior.token}:{},signal)
+    const category=readCategory(text,local)
+    let view=await this.probe(inspection?.prior?{token:inspection.prior.token}:category?{readCategory:category}:{},signal)
     check()
     const scoped=['scheduled','integrations'].includes(view.surface)&&
       !controlCandidate(text,view.surface)&&scopedListReading(view,text,local)
-    if(scoped)return scoped
+    if(typeof scoped==='string')return scoped
+    if(scoped){
+      const {projection,prefix,text:body,witness}=scoped
+      const attrs=readRowAttributes(projection,body,witness)
+      if(attrs)return prefix+attrs
+      const fields=factsFor(body,projection).filter(f=>f==='names'||f==='count'||f==='breakdown')
+      if(/念|读|名称|名字|叫什么|哪些|哪几/u.test(body)&&!fields.includes('names'))fields.push('names')
+      const summary=/几个|几项|多少|各有|一共|总数|分别|各自|都[是有]|哪些|哪几|启用情况/u.test(body)
+      if((!summary&&/启用|状态|开着|开没|关着|开关|关闭/u.test(body))||!fields.length)
+        throw Error('请指定要核对的分类条目或序号')
+      const selected=readSubset(projection,body,fields)
+      if(selected&&fields.includes('names')&&projection.groups!.results!.count>6)
+        throw Error('该分类超过六项，请切换分类后核对分组名称')
+      return prefix+(selected??reply(projection,fields))
+    }
     if(inspection&&['scheduled','integrations'].includes(view.surface)){
       const answer=await this.list.read(inspection,view,()=>this.probe({token:view.token},signal),this.interpret,signal)
       check()

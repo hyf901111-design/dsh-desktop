@@ -1175,13 +1175,24 @@ it('answers from the named category rather than the visible one and never borrow
     await run('切到应用分类')
     expect(await run('MCP 分类现在总共几项？')).toMatch(/MCP.*2 项/)
     expect(await run('技能有多少条目了')).toMatch(/技能.*4 项/)
-    for(const s of ['插件里排第二那个是什么状态','MCP 中开着几个','技能下面那个手册排版开着吗？','帮我念一下MCP里的名字']){
-      await expect(run(s)).rejects.toThrow(/当前|分类/)
-    }
+    expect(await run('插件里排第二那个是什么状态')).toMatch(/插件.*日历桥接.*未启用/)
+    expect(await run('MCP 中开着几个')).toMatch(/MCP.*已启用 1 项/)
+    expect(await run('技能下面那个手册排版开着吗？')).toMatch(/技能.*手册排版.*已启用/)
+    expect(await run('帮我念一下MCP里的名字')).toMatch(/MCP.*报表工具.*档案工具/)
+    expect(await run('M. CP 里的档案工具开关显示是开着的。','MCP里的档案工具开关显示是开着的。')).toMatch(/MCP.*档案工具.*未启用/)
+    await expect(run('技能里未知条目开着吗')).rejects.toThrow()
+    const snapshot=await get({readCategory:'mcp'})
+    expect(snapshot.categoryPreview).toMatchObject({id:'mcp',results:{count:2,names:['报表工具','档案工具']},enabled:1})
+    expect(JSON.stringify(snapshot)).not.toMatch(/手册排版|地图检索|sample-|description|tokenValue/)
+    expect(await get({token:snapshot.token,readCategory:'mcp',change:{field:'category',value:'skills'}})).toBeUndefined()
+    expect((await get({})).categoryPreview).toBeUndefined()
     await expect(run('MCP 分类总数有多少','技能分类总数有多少')).rejects.toThrow()
     expect((await get({})).selected.category).toBe('apps')
     await run('切到插件分类')
     expect(await run('会议记录现在开还是关呀')).toMatch(/会议记录.*已启用/)
+    expect(await run('应用分类的产品目录确实是开启状态，对吧？')).toMatch(/应用.*产品目录.*已启用/)
+    await page.evaluate(()=>{const nav=document.querySelector('.ig-tabs')!;nav.replaceWith(nav.cloneNode(true))})
+    await expect(run('应用分类的产品目录确实是开启状态，对吧？')).rejects.toThrow(/分类/)
     expect((await get({})).selected.category).toBe('plugins')
     expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
   }finally{await page.close()}
@@ -1338,5 +1349,25 @@ it('does not report the whole category when a descriptive switch question cannot
     await expect(ask(async()=>'["paused"]')).rejects.toThrow()
     expect(interfaceCandidate('这一页里头任务一共有多少条','scheduled')).toBe(true)
     expect(navigate).not.toHaveBeenCalled()
+  }finally{await page.close()}
+})
+
+it('separates a spoken search widget and purpose from the data, requiring independent evidence for repairs',async()=>{
+  const {page,get,run,state}=await fixture('plugin')
+  try{
+    await run('切换到技能分类')
+    expect(await run('搜索框书手册排版过滤下内容。','搜索旷书手册排版过滤下内容。')).toContain('1 项')
+    expect((await get({})).groups.results.names).toEqual(['手册排版'])
+    await run('清空搜索框')
+    for(const [a,b] of [
+      ['搜索框书手册过滤下内容','搜索旷书手册过滤下内容'],
+      ['搜索框输图文排版筛选下列表','搜索框输手册排版筛选下列表'],
+      ['搜索框输入手册再去切到应用','搜索框输入手册再去切到应用'],
+      ['搜索框书未知文档','搜索框书未知文档']
+    ] as const)await expect(run(a,b)).rejects.toThrow()
+    expect((await get({})).facts.search).toBe('搜索框为空')
+    await run('请在查找框里面填上“年度 Q4 过滤下内容”')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('年度 Q4 过滤下内容')
+    expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
   }finally{await page.close()}
 })

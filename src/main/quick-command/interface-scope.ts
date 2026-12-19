@@ -1,8 +1,11 @@
-import { interfaceFields, type InterfaceSnapshot } from '../../shared/command-interface'
+import { interfaceFields, type CategoryId, type InterfaceSnapshot } from '../../shared/command-interface'
 import { groupLabels, taskFacets } from './interface-facets'
 import { interfaceLabels } from './interface-speech'
 
-const words = (s: string) => interfaceLabels(s.normalize('NFKC').replace(/[\s，,。]/gu, '')).toUpperCase()
+const words = (s: string) =>
+  interfaceLabels(s.normalize('NFKC').replace(/[\s，,。]/gu, ''))
+    .toUpperCase()
+    .replace(/M\.?C\.?P/gu, 'MCP')
 const count = /几[个条项份种]|多少|总数|数量|条数|数清|数一?下|总共|一共/u
 const read =
   /[?？]|哪|有没|叫|什么|咋|啥|吗|呢|是不是|怎么|开着|关着|开关|状态|念|读|报[出一下给]|看[一看下]|查[一查下]|告诉|核对|确认|列出|名字|名称|标题|各自|分别|序号|第[一二三四五六七八九十\d]/u
@@ -18,9 +21,62 @@ function categories(text: string) {
   return labels.filter(([, label]) => subject.includes(label))
 }
 
-// Tab badges are counts of the entire category. Rows and switch states
-// belong to just the currently displayed category, possibly filtered.
-// Never satisfy a failed navigation by reporting an unrelated list.
+const otherColumns =
+  /启用|停用|开[着的没关]|关[着的]|是[开关]|开启|状态|禁用|关闭|名字|名称|叫什么|列出|读|念|分别|哪些|哪几|都有啥|都有什么|列一下|第|排在|查[一查下]|有没|结果|筛选|搜索|匹配|关键词|(?:第|前|后|倒数)[一二三四五六七八九十两0-9]|占[比了]|百分|比例|可用|运行|安装/u
+
+function inspectionScope(raw: string) {
+  const text = words(raw)
+  if (
+    raw.length > 100 ||
+    write.test(text) ||
+    !read.test(text) ||
+    !otherColumns.test(text) ||
+    /搜索|筛选|关键词|匹配|过滤|结果/u.test(text)
+  )
+    return
+  const named = categories(text)
+  return named.length === 1 ? (named[0]![0] as CategoryId) : undefined
+}
+
+// The request itself must name one category. No off-tab search,
+// speculative prefetch or interpretation of a hidden control.
+export function readCategory(raw: string, local?: string) {
+  const id = inspectionScope(raw)
+  return id && (!local || inspectionScope(local) === id) ? id : undefined
+}
+
+function projectCategory(view: InterfaceSnapshot, key: string, total?: number): InterfaceSnapshot | undefined {
+  const preview = view.categoryPreview
+  if (!preview || preview.id !== key || preview.results.count !== total || !view.fields.category?.includes(key)) return
+  const { results, enabled } = preview
+  if (
+    !Number.isSafeInteger(enabled) ||
+    enabled < 0 ||
+    enabled > total ||
+    results.names.length !== Math.min(6, total) ||
+    results.attributes?.length !== results.names.length
+  )
+    return
+  const group = (state: 'on' | 'off', count: number) => {
+    const names = results.names.filter((_, i) => results.attributes![i]?.[0] === state)
+    return { count, names, attributes: names.map(() => [state]) }
+  }
+  const facts: InterfaceSnapshot['facts'] = {
+    count: '共 ' + total + ' 项',
+    breakdown: '已启用 ' + enabled + ' 项，未启用 ' + (total - enabled) + ' 项',
+  }
+  if (results.names.length) facts.names = (total > 6 ? '前 6 项为' : '名称为') + results.names.join('、')
+  return {
+    token: view.token,
+    surface: view.surface,
+    fields: {},
+    facts,
+    groups: { results, on: group('on', enabled), off: group('off', total - enabled) },
+  }
+}
+
+// Badges count the entire tab. A separate list projection can answer
+// off-tab questions but must not inherit the active tab's text filter.
 function categoryRead(view: InterfaceSnapshot, text: string, witness?: string) {
   const selected = view.selected?.category
   if (!selected || !Object.hasOwn(interfaceFields.category, selected)) return
@@ -32,10 +88,16 @@ function categoryRead(view: InterfaceSnapshot, text: string, witness?: string) {
   if (mentioned.length && mentioned.every(([id]) => id !== key)) throw Error('两次识别的分类不同，请指定一个分类')
   if (key === selected) return
   const total = view.groups?.['category.' + key]?.count
-  const otherColumns =
-    /启用|停用|开[着的没关]|关[着的]|是[开关]|开启|状态|禁用|关闭|名字|名称|叫什么|列出|读|念|分别|哪些|查[一查下]|有没|结果|筛选|搜索|匹配|关键词|(?:第|前|后|倒数)[一二三四五六七八九十两0-9]|占[比了]|百分|比例|可用|运行|安装/u
   if (total !== undefined && count.test(text) && !otherColumns.test(text)) {
     return label + '分类共 ' + total + ' 项（当前显示' + current + '）'
+  }
+  const projection = projectCategory(view, key, total)
+  if (
+    projection &&
+    readCategory(text, witness) === key &&
+    !/比[率例较]|百分|占[比了]|安装|运行|可用性|更多|更少|多几|少几/u.test(text)
+  ) {
+    return { projection, prefix: label + '分类（当前显示' + current + '）。', text, witness }
   }
   throw Error('当前显示的是' + current + '分类，请先切到' + label + '再核对明细')
 }

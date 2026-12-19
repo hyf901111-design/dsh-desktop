@@ -28,6 +28,8 @@ export type InterfaceList = {
   // Aligned with names including any untitled rows, not inferred by title.
   attributes?: InterfaceAttribute[][]
 }
+export type CategoryId = keyof typeof interfaceFields.category
+export type CategoryPreview = { id:CategoryId; results:InterfaceList; enabled:number }
 export type InterfaceSnapshot = {
   token:string
   surface:string
@@ -35,12 +37,14 @@ export type InterfaceSnapshot = {
   shell?:{left?:boolean;right?:boolean;bottom?:boolean;recent?:boolean;tab?:'work'|'files'|'knowledge'|'other'}
   facts:Partial<Record<InterfaceFact,string>>
   groups?:Record<string,InterfaceList>
+  // One named, already loaded category only. This is not a control.
+  categoryPreview?:CategoryPreview
   taskTotals?:Readonly<Record<string,number>>
   // Stable selection IDs only. Never expose the contents of the search input.
   selected?:Partial<Record<InterfaceField,string>>
   fields:Partial<Record<InterfaceField|'search',readonly string[]>>
 }
-export type InterfaceRequest = { token?:string; change?:InterfaceChange }
+export type InterfaceRequest = { token?:string; change?:InterfaceChange; readCategory?:CategoryId }
 export type InterfaceProbe = (request:InterfaceRequest,signal:AbortSignal)=>Promise<InterfaceSnapshot>
 
 export function safeInterfaceQuery(value:unknown):value is string {

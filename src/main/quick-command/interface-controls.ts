@@ -85,26 +85,54 @@ type Slot = { change: InterfaceChange; report: string; then?: InterfaceChange; l
 // exact agreement on the literal. Never extend a repair through user text.
 function queryBox(raw: string) {
   const text = compact(raw)
-  if (text.length > 84 || /[?？]|[。!].+|不|想|如果|哪|说|考虑|什么|应该/u.test(text)) return
+  if (text.length > 105 || /[?？]|[。!].+|不|想|如果|哪|说|考虑|什么|应该/u.test(text)) return
   const target = stripPolite(text).replace(/^(?:页面|列表|当前页|这个分类|这页)(?:的|里|上|上面的)?/u, '')
-  for (const box of ['搜索栏', '搜索框', '查找框', '检索栏', '检索框']) {
+  for (const box of ['搜索栏', '搜索框', '查找栏', '查找框', '检索栏', '检索框']) {
     if (!sound(target.slice(0, box.length), box)) continue
-    const rest = target.slice(box.length).replace(/^(?:里|中|内|那儿|里面)/u, '')
-    for (const verb of ['查一下', '搜一下', '输入', '填入', '搜一搜', '查找', '搜索', '查', '搜']) {
+    const rest = target.slice(box.length).replace(/^(?:里面|里|中|内|那儿)/u, '')
+    for (const verb of [
+      '查一下',
+      '搜一下',
+      '输入',
+      '填入',
+      '填上',
+      '写入',
+      '写上',
+      '搜一搜',
+      '查找',
+      '搜索',
+      '查',
+      '搜',
+      '输',
+      '填',
+      '写',
+    ]) {
       if (!sound(rest.slice(0, verb.length), verb)) continue
-      const value = rest
+      const data = rest
         .slice(verb.length)
         .replace(/[。!]$/u, '')
-        .replace(/^[「“《"]|[」”》"]$/gu, '')
+        .replace(
+          /[,，]?(?:过滤|筛选?)(?:一下|下)(?:当前|这页|这些)?(?:列表|内容|结果|条目|项目|任务|插件|技能)?(?:吧|就行|试试)?$/u,
+          '',
+        )
+      // Keep whitespace and Unicode inside a delimited literal. Never
+      // treat "filter this list" *inside* the quotes as an instruction.
+      const quoted = /[「“《‘"']([^「“《‘"'」”》’]+)[」”》’"']/u.exec(raw)
+      if (quoted && compact(quoted[0]) !== data) return
+      const value = quoted?.[1] ?? data
       if (
         !safeInterfaceQuery(value) ||
-        !value ||
-        /[，,。;；、]|然后|顺便|接着|再把|执行|添加|点击|打开|切换|查找|搜索|筛选|发送|授权|填入|删除|提交|多少|几个|有没有|结果|相关|这些|个字|这个词|关键[字词]|就行|一下|[吧呀哦哈]$/u.test(
+        !value.trim() ||
+        /[「“《‘"'」”》’，,。;；、]|然后|顺便|接着|再把|执行|添加|点击|打开|切换|查找|搜索|发送|授权|填入|删除|提交|并且|同时|清空|重置|关闭|切到|不要|再去/u.test(
           value,
-        )
+        ) ||
+        (!quoted &&
+          /筛|过滤|多少|几个|有没有|结果|相关|这些|个字|(?:[一二两三四五六七八九俩1-9]字)$|这个词|关键[字词]|就行|一下|[吧呀哦哈]$/u.test(
+            value,
+          ))
       )
         return
-      return { value, exact: target.startsWith(box) && rest.startsWith(verb) }
+      return { value, box: target.startsWith(box), verb: rest.startsWith(verb) }
     }
   }
 }
@@ -206,8 +234,17 @@ export function resolveControl(first: string, local: string | undefined, view: I
   if (!view.fields.search || !['integrations', 'scheduled'].includes(view.surface)) return
   const a = queryBox(first),
     b = local ? queryBox(local) : a
-  if (a && b) {
-    if (a.value !== b.value || !(a.exact || b.exact)) throw Error('两次识别的搜索词不同，请再说一次')
+  if (a || b) {
+    // A homophone in both verb readings needs a literal on-screen
+    // witness. It can never authorize a free-text replacement.
+    if (
+      !a ||
+      !b ||
+      a.value !== b.value ||
+      !(a.box || b.box) ||
+      !(a.verb || b.verb || (local && view.groups?.results?.names.filter((name) => name === a.value).length === 1))
+    )
+      throw Error('未能核对搜索框和关键词，请再说一次')
     return { change: { field: 'search', value: a.value }, report: '' }
   }
 }
