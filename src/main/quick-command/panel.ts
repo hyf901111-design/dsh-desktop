@@ -155,6 +155,10 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
           else if (typeof app === 'object' && app.kind === 'project') reject(Error('未能打开唯一匹配的项目，请在最近项目中核对名称'))
           else if (typeof app === 'object' && app.kind === 'pick') reject(Error('未打开该项，请核对当前列表和序号'))
           else if (typeof app === 'object' && app.kind === 'blank') reject(Error('未确认新建成功，请先查看当前应用'))
+          else if (typeof app === 'object' && app.kind === 'panel' && app.panel === 'bottom')
+            reject(Error('当前页面无法切换底部面板。请先打开项目，或说「新建空白看板，展开底部面板」'))
+          else if (typeof app === 'object' && app.kind === 'tab' && app.tab === 'work')
+            reject(Error('当前页面未找到右侧工作页签。请先打开会话，或说「打开会话搜索」'))
           else reject(Error(typeof app === 'string' ? '客户端页面未打开，请检查当前工作区' : '当前页面无法完成此操作，请检查工作区'))
         }
         function abort() {

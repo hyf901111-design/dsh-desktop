@@ -96,6 +96,17 @@ function page(html: string) {
   return doc
 }
 const signal=new AbortController().signal
+it('does not open an unrelated side tab or invent a project on a landing page',async()=>{
+  const doc=page('<section class="wSkVaW_root" data-odyssey-page="home"><nav data-home-app-shortcuts></nav></section><button data-odyssey-panel-entry="right" aria-expanded="false"></button>')
+  const click=vi.spyOn(doc.querySelector('button')!,'click')
+  const go=vi.fn()
+  expect(await runClientControl(doc,{kind:'tab',tab:'work'},signal,go)).toBe(false)
+  doc.body.dataset.workspaceSurface='app-welcome'
+  expect(await runClientControl(doc,{kind:'panel',panel:'bottom',open:true},signal,go)).toBe(false)
+  expect(click).not.toHaveBeenCalled()
+  expect(go).not.toHaveBeenCalled()
+})
+
 it('requests clarification about ambiguous digits and creation instead of sending them to the desktop',async()=>{
   const rpc = vi.fn(),go = vi.fn()
   const execution=new CommandExecution(rpc,'unused',undefined,undefined,undefined,go,undefined,()=>true)

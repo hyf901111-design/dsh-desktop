@@ -22,6 +22,7 @@ export async function runClientControl(doc: Document, action: Control, signal: A
   const win = doc.defaultView!
   const body = doc.body.dataset
   const rail = () => doc.querySelector<HTMLElement>('[data-dsh-sidebar-root]')
+  const home = () => !body.workspaceSurface && !!doc.querySelector('.wSkVaW_root[data-odyssey-page=home] [data-home-app-shortcuts]')
   const search = () => doc.querySelector<HTMLInputElement>(searchInput)
   const kind = typeof action === 'string' ? undefined : action.kind
   const explore = () => doc.querySelector<HTMLDialogElement>('dialog[data-explore-menu][open]')
@@ -136,7 +137,10 @@ export async function runClientControl(doc: Document, action: Control, signal: A
         doc.removeEventListener('sherlock:search-session-opened',accept)
       }
     }
-    case 'panel': return panel(action.panel, action.open)
+    case 'panel':
+      if (action.panel === 'bottom' && (home() || body.workspaceSurface === 'app-welcome') &&
+          !doc.querySelector('[data-odyssey-panel-entry=bottom]')) return !action.open
+      return panel(action.panel, action.open)
     case 'order': {
       if (!await panel('left', true)) return false
       const toggle = () => rail()?.querySelector<HTMLButtonElement>('[data-sidebar-session-view]')
@@ -145,6 +149,7 @@ export async function runClientControl(doc: Document, action: Control, signal: A
       return ready() || (click(toggle()) && wait(ready))
     }
     case 'tab': {
+      if (action.tab === 'work' && home() && !doc.querySelector(tabSelectors.work)) return false
       if (!await panel('right', true)) return false
       const tab = () => doc.querySelector<HTMLElement>('.t8lSSG_panel:not(.t8lSSG_panelHidden) ' + tabSelectors[action.tab])
       const ready = () => tab()?.getAttribute('aria-selected') === 'true'
