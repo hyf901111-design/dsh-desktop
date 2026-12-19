@@ -1,6 +1,7 @@
 import { interfaceFields, type InterfaceSnapshot } from '../../shared/command-interface'
 import { classify, type Interpret } from './interface-choice'
 import { groupLabels, taskFacets, taskGroups } from './interface-facets'
+import { sameLabel } from './interface-speech'
 import { asksPosition } from './interface-rows'
 
 // The UI supplies counts of *all* matching rows and a bounded, optional
@@ -76,7 +77,7 @@ export function compareBuckets(text: string, buckets: Bucket[], population: Popu
 }
 
 const statuses = ['enabled', 'paused', 'completed']
-const kinds = ['global', 'component']
+const kinds: string[] = ['global', 'component']
 const onOff = ['on', 'off']
 const heading = (key: string) =>
   key
@@ -205,7 +206,19 @@ export async function analyzeList(
   signal: AbortSignal,
 ) {
   if (!view.groups?.results || !['scheduled', 'integrations'].includes(view.surface)) return
-  const text = flat(raw)
+  // Recover a dropped short classification only for aggregate reads.
+  // One recognizer must explicitly supply the label and the other must
+  // contain the same syllables in a grouping context. No title rewriting.
+  let text = flat(raw)
+  if (view.surface === 'scheduled' && local && /分类|分组|类型|各有|各自|分别|对比|比较/u.test(text)) {
+    for (const id of kinds) {
+      const label = groupLabels[id]!.replace(/任务$/u, '')
+      if (!local.includes(label) || text.includes(label)) continue
+      text = text.replace(/\p{Script=Han}{2}(?=任务|类型|和|跟|以及|各有|与|、|各占)/gu, (word) =>
+        sameLabel(word, label) ? label : word,
+      )
+    }
+  }
   if (!analysisCandidate(text, view.surface)) return
   if (view.busy) throw Error('列表仍在加载，请稍后再查')
   if (local && otherAction.test(flat(local))) throw Error('无法确认是提问还是操作，请再说一次')

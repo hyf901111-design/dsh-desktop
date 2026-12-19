@@ -1,5 +1,5 @@
 import { interfaceFields, type InterfaceList, type InterfaceSnapshot } from '../../shared/command-interface'
-import { groupLabels } from './interface-facets'
+import { groupLabels, taskGroups } from './interface-facets'
 import { asksPosition, readRowAttributes, positionedNames } from './interface-rows'
 
 // Pair row labels with their own state. Titles are display data only and
@@ -51,4 +51,41 @@ export function listReceipt(view: InterfaceSnapshot, request: string, before?: I
     }
   }
   return result.filter(Boolean).join('。')
+}
+
+// "All tasks" and "these results" can be different populations. For
+// explicit, read-only count questions show both, without temporarily
+// clearing the user's filters. No hidden titles are available here.
+export function countAllTasks(view: InterfaceSnapshot, text: string, local?: string) {
+  if (view.surface !== 'scheduled' || !view.taskTotals || !view.groups?.results || view.busy) return
+  const requested = (raw: string) => {
+    const s = raw.replace(/[\s，,。？！!?]/gu, '')
+    return (
+      /所有.{0,12}任务|全部任务|筛选前|过滤前|未筛选时/u.test(s) &&
+      /多少|几条|几个|数量|总数|任务数|数数|数清|一共/u.test(s) &&
+      !/当前|这[个些批]|筛选后|筛出来|搜出|结果里|这里|里面的|名称|名字|哪个|哪些|各自|状态分布|占比|比例|比较|相差|只[看显留]|仅显示|重置|清空|清除(?!总共)|启动|执行|停用|关掉|撤销|选择|切到|改[成为]|排序|先把|清掉|打开|搜索|筛[出下]/u.test(
+        s,
+      )
+    )
+  }
+  if (!requested(text) || (local && !requested(local))) return
+  const pick = (s: string) => taskGroups(s).sort()
+  const keys = pick(text)
+  if (local && keys.join() !== pick(local).join()) throw Error('未确认要统计的任务范围')
+  const all = view.taskTotals
+  if (!keys.length) keys.push('results')
+  const phrase = (key: string) =>
+    key === 'results'
+      ? '全部任务'
+      : key
+          .split('.')
+          .map((id) => groupLabels[id])
+          .join('')
+  const values = keys.map((key) => {
+    const n = all[key],
+      visible = view.groups?.[key]?.count
+    if (n == null || visible == null || !Number.isSafeInteger(n) || n < visible) throw Error('任务总数仍在刷新')
+    return phrase(key) + ' ' + n + ' 条' + (visible < n ? '（当前筛选结果内 ' + visible + ' 条）' : '')
+  })
+  return '按全部任务统计，' + values.join('，')
 }

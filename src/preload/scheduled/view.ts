@@ -1,3 +1,4 @@
+import { observeTaskCounts } from './list-totals'
 import { isFactoryAppId, type FactoryAppDestination, type NavigationShortcut, type SidebarItem } from '../../shared/navigation-shortcuts'
 import { navigationAppIconSource } from '../home-apps'
 import { factoryCatalogChanged, factoryManagementIcon, factoryPlusIcon, listFactoryApps } from '../app-factory/catalog'
@@ -861,6 +862,7 @@ export class ScheduledTaskView {
   private renderList() {
     const list = this.root?.querySelector('.st-list')
     if (!list || this.menuAnchor?.closest('.st-row')) return
+    observeTaskCounts(list,this.tasks)
     const tasks = this.tasks.filter(
       (t) =>
         (this.filter === 'all' || t.state === this.filter) &&

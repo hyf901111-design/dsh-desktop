@@ -930,3 +930,19 @@ it('does not turn doubts, a quoted filter or a withdrawn postcondition into edit
     expect(await state()).toMatchObject({filter:'all',violations:[],focus:'draft'})
   }finally{await page.close()}
 })
+
+it('can count all tasks while keeping the active keyword and without exposing off-list content',async()=>{
+  const {page,run,state,get}=await fixture()
+  try{
+    await run('在任务列表里搜索晨报')
+    const view=await get({})
+    expect(JSON.stringify(view)).not.toMatch(/供应商核验|展厅清点|internal task instructions/)
+    expect(view.taskTotals).toMatchObject({paused:3,results:6,global:4,component:2})
+    expect(await run('数一下所有暂停的任务有多少条？')).toMatch(/全部任务.*已暂停 3 条.*当前筛选结果内 1 条/)
+    expect(await run('所有已暂停的全局任务有几条？')).toMatch(/已暂停全局任务 1 条.*当前筛选结果内 0 条/)
+    expect(await run('当前结果里暂停的任务有多少条？')).toContain('已暂停 1 条')
+    expect(await run('按类型比较，组建和全局任务各有多少条？','按类型比较组件和全局任务各有多少条')).toMatch(/全局任务 1 条.*组件任务 1 条|组件任务 1 条.*全局任务 1 条/)
+    expect((await get({})).facts.names).toEqual(view.facts.names)
+    expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
+  }finally{await page.close()}
+})

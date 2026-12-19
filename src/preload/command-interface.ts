@@ -1,5 +1,6 @@
 import { interfaceFields, safeInterfaceQuery, type InterfaceAttribute, type InterfaceChange, type InterfaceField, type InterfaceRequest,
   type InterfaceSnapshot } from '../shared/command-interface'
+import { allTaskCounts } from './scheduled/list-totals'
 import { rememberCommandResults } from './command-navigation'
 import { pointAtCommand } from './command-pointer'
 import { workspaceColorScheme, type WorkspaceSurfaceHost } from './workspace-surface-host'
@@ -169,6 +170,7 @@ function observe(doc:Document,host:InterfaceHost):State{
     const rows=[...root.querySelectorAll<HTMLElement>('.st-list .st-row[data-state]')]
     if(!label(root.querySelector('.st-error'))&&(rows.length||root.querySelector('.st-list .st-empty'))){
       const title='.st-task-title strong'
+      data.taskTotals=allTaskCounts(one(root,'.st-list')!)
       list(facts,rows,title,'条任务')
       group(data,'results',rows,title)
       for(const status of ['enabled','paused','completed']){
@@ -213,7 +215,7 @@ function observe(doc:Document,host:InterfaceHost):State{
 
 type InterfaceHost = Pick<WorkspaceSurfaceHost,'current'|'currentElement'>
 function matches(a:State,b:State){
-  if(a.busy!==b.busy||a.surface!==b.surface||a.root!==b.root||JSON.stringify(a.groups)!==JSON.stringify(b.groups)||JSON.stringify(a.facts)!==JSON.stringify(b.facts)||
+  if(a.busy!==b.busy||a.surface!==b.surface||a.root!==b.root||JSON.stringify(a.taskTotals)!==JSON.stringify(b.taskTotals)||JSON.stringify(a.groups)!==JSON.stringify(b.groups)||JSON.stringify(a.facts)!==JSON.stringify(b.facts)||
       JSON.stringify(a.fields)!==JSON.stringify(b.fields))return false
   return (Object.keys(a.handles) as (keyof State['handles'])[]).every(key=>{
     const x=a.handles[key]!,y=b.handles[key]
@@ -279,7 +281,7 @@ export function commandInterface(doc:Document,host:InterfaceHost) {
     }
     const next=win.crypto.randomUUID()
     last={token:next,state,owner}
-    return {token:next,surface:state.surface,busy:state.busy,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups}
+    return {token:next,surface:state.surface,busy:state.busy,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups,taskTotals:state.taskTotals}
   }
   return {inspect,invalidate}
 }

@@ -1,5 +1,5 @@
 import { analysisCandidate, analyzeList } from './interface-analysis'
-import { listReceipt } from './interface-list-receipt'
+import { listReceipt, countAllTasks } from './interface-list-receipt'
 import { resolveControl } from './interface-controls'
 import { countedViewSearch } from './interface-query'
 import { asksCapabilities, describeCapabilities } from './interface-catalog'
@@ -143,6 +143,8 @@ export class ClientInterface {
       check()
       return response
     }
+    const totals=countAllTasks(view,text,local)
+    if(totals)return totals
     const slot=request.readOnly||protectedInterfaceRead(text)||local&&protectedInterfaceRead(local)
       ? undefined : resolveControl(text,local,view)
     const query=protectedInterfaceRead(text)??text
