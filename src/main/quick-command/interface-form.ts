@@ -55,7 +55,7 @@ const effect =
 const followEdit =
   /[改换切调](?:动|成|为|到|下|回|排序|来源|格式|分类)|设为|选[择到上]|重置|恢复|撤|搜|排序为|只看|只留|筛出|筛选出|清除|清空|点击|输入|调整|开启一下|下载|上传|写入|同步|打开|运行一下|创建|删除|暂停一下|[关开]掉|把.+?设/u
 type Cell = { field: string; id: string; direction?: string }
-type Reading = { cells: Cell[]; report: string; exact: boolean }
+type Reading = { cells: Cell[]; report: string; exact: boolean; from?: string }
 const verbs = ['切换', '换', '调', '切', '改', '设', '设置', '调整', '选择', '选']
 const prepare = /^(?:至|成|到|回|为|选到|改为|换成|设为|切到|切回|调成|选择|选)/u
 // A homophone may corroborate the same complete action from the other
@@ -122,17 +122,22 @@ function next(text: string, schema: Schema) {
 // the view, optionally qualified by a field. Bare "全部" is ambiguous.
 function enumValue(raw: string, schema: Schema) {
   const text = raw.toUpperCase()
-  const matches: Cell[] = []
+  const matches: { cell: Cell; exact: boolean }[] = []
   for (const [field, { roles, values }] of Object.entries(schema)) {
     if (field === 'sort') continue
     for (const { id, name } of values) {
       if (id === 'all') continue
       const literal = name.toUpperCase()
-      if (
-        text === literal ||
-        roles.some((role) => text === literal + role || text === literal + '的' + role || text === role + literal)
-      ) {
-        matches.push({ field, id })
+      const cell = { field, id }
+      if (text === literal) matches.push({ cell, exact: true })
+      // A role can be corroborated phonetically by the other reading.
+      // The option itself must be literal. Neither transcript may invent
+      // a source, a filter or a value beyond the schema.
+      for (const role of roles) {
+        const suffix = text.startsWith(literal) ? text.slice(literal.length).replace(/^的/u, '') : ''
+        const prefix = text.endsWith(literal) ? text.slice(0, -literal.length) : ''
+        if (sameLabel(suffix, role) || sameLabel(prefix, role))
+          matches.push({ cell, exact: suffix === role || prefix === role })
       }
     }
   }
@@ -140,13 +145,13 @@ function enumValue(raw: string, schema: Schema) {
 }
 
 function replacement(text: string) {
-  return /^(?:去掉|除去|排除|撤掉)(.{1,16}?)(?:的?任务|筛选)?[,，。]?(?:改成|再|然后)?(?:仅|只)(?:显示|看|保留|留下?)(.{1,16}?)(?:的?任务)?(?:吧|就行)?$/u.exec(
-    text,
+  return /^(?:去掉|除去|排除|撤掉)(.{1,16}?)(?:的?任务|筛选)?(?:改成|再|然后)?(?:仅|只)(?:显示|看|保留|留下?)(.{1,16}?)(?:的?任务)?(?:吧|就行)?$/u.exec(
+    text.replace(/[,，。]/gu, ''),
   )
 }
 
 const jointSelection =
-  /^(?:同时|一起|一并)?(?:选[择中]?|筛选|筛出|勾选)(.{1,55}?)(?:来筛选?|来过滤|进行筛选|进行过滤|作为筛选条件|筛选出来|一起筛选?)$/u
+  /^(?:(?:同时|一起|一并)[,，。]?)?(?:选[择中]?|筛选|筛出|勾选)(.{1,55}?)(?:来筛选?|来过滤|进行筛选|进行过滤|作为筛选条件|筛选出来|一起筛选?)$/u
 
 function enumSelection(text: string, schema: Schema): Reading | undefined {
   // Removing an old radio choice and making a new one is a single
@@ -155,23 +160,31 @@ function enumSelection(text: string, schema: Schema): Reading | undefined {
   if (replace) {
     const before = enumValue(replace[1]!, schema),
       after = enumValue(replace[2]!, schema)
-    if (!before || !after || before.field !== after.field || before.id === after.id) return
-    return { cells: [after], report: '', exact: true }
+    if (!before || !after || before.cell.field !== after.cell.field || before.cell.id === after.cell.id) return
+    return { cells: [after.cell], from: before.cell.id, report: '', exact: before.exact && after.exact }
   }
-  // A shared predicate may cover several fields. Only genuine
-  // multi-select controls allow repeated values on the same axis.
   if (schema === integrations) return
   const joint = jointSelection.exec(text)
   if (!joint) return
-  const pieces = joint[1]!.split(/[,，、]|以及|还有|并且|跟|和|与|加上/u)
-  if (pieces.length > 6) return
+  // Prefer list separators. Only collapse ASR pauses inside a single
+  // closed-set operand when they cannot delineate separate options.
   const cells: Cell[] = []
-  for (const part of pieces) {
-    const cell = enumValue(part, schema)
-    if (!cell || cells.some((c) => c.field === cell.field && (schema !== knowledge || c.id === cell.id))) return
-    cells.push(cell)
+  let exact = true
+  for (const operand of joint[1]!.split(/、|以及|还有|并且|跟|和|与|加上/u)) {
+    let parts = operand.split(/[,，。]/u).map((p) => enumValue(p, schema))
+    if (parts.length > 1 && parts.some((p) => !p)) parts = [enumValue(operand.replace(/[,，。]/gu, ''), schema)]
+    for (const part of parts) {
+      if (
+        !part ||
+        cells.length === 6 ||
+        cells.some((c) => c.field === part.cell.field && (schema !== knowledge || c.id === part.cell.id))
+      )
+        return
+      cells.push(part.cell)
+      exact = exact && part.exact
+    }
   }
-  return { cells, exact: true, report: '' }
+  return { cells, exact, report: '' }
 }
 
 const sortFields = {
@@ -283,6 +296,7 @@ export function viewForm(raw: string, local: string | undefined, surface: string
     !a ||
     !b ||
     !(a.exact || b.exact) ||
+    a.from !== b.from ||
     !!a.report !== !!b.report ||
     JSON.stringify(a.cells) !== JSON.stringify(b.cells)
   )
