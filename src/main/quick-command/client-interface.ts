@@ -179,7 +179,7 @@ export class ClientInterface {
         return analysis
       }
     }
-    const attrs=slot||followUp?undefined:readRowAttributes(view,query)
+    const attrs=slot||followUp?undefined:readRowAttributes(view,query,local)
     if(attrs)return (view.facts.filters?view.facts.filters+'。':'')+attrs
     const option=!slot&&local&&!request.readOnly&&!protectedInterfaceRead(text)&&!protectedInterfaceRead(local)?
       spokenOption(text,local,view):undefined

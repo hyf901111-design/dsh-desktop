@@ -1281,3 +1281,18 @@ it('distinguishes a polite instruction to select a named right tab from a questi
   await run('我刚才是切到右边那个文件页签了吗？').catch(()=>{})
   expect(go).not.toHaveBeenCalled()
 })
+
+it('corroborates spoken tab changes and visible list questions without guessing between named rows',async()=>{
+  const {page,run,get,state}=await fixture('plugin')
+  try{
+    await run('在切去 MCP 分类瞅瞅。','再切取 MCP分类瞅瞅')
+    expect((await get({})).selected.category).toBe('mcp')
+    expect(await run('那 MCP 里爆表工具是不是开着的？','那 MCP里报表工具是不是开着的')).toMatch(/报表工具.*已启用/)
+    await expect(run('报表工具现在开着吗','档案工具现在开着吗')).rejects.toThrow(/条目/)
+    await run('切回插件分类，继续看吧。','七回插件分类继续看吧')
+    expect((await get({})).selected.category).toBe('plugins')
+    await expect(run('切去应用分类看看并且禁用它','切去应用分类看看并且禁用它')).rejects.toThrow()
+    expect((await get({})).selected.category).toBe('plugins')
+    expect(await state()).toMatchObject({violations:[],focus:'draft'})
+  }finally{await page.close()}
+})

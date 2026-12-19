@@ -1,3 +1,4 @@
+import { sameLabel } from './interface-sounds'
 import { groupLabels, taskGroups } from './interface-facets'
 import type { InterfaceList, InterfaceSnapshot } from '../../shared/command-interface'
 import { spokenOrdinal } from '../../shared/command-navigation'
@@ -80,7 +81,30 @@ function identifiedRows(text:string,group:InterfaceList){
   return indexes
 }
 
-export function readRowAttributes(view: InterfaceSnapshot, raw: string) {
+// A second reading may disambiguate an existing *visible* row in a
+// question. Require a literal match, an otherwise identical question and
+// identical syllables at that position. Never infer a new title or value.
+function namedRows(group: InterfaceList, text: string, local?: string) {
+  const names = group.names.map(canon)
+  const indices = (s: string) => names.flatMap((label, i) => label.length >= 2 && s.includes(label) ? [i] : [])
+  const found = indices(text)
+  if (!local || local.length > 96) return found
+  const clean = (s: string) => canon(s).replace(/[，,。!！?？]/gu, '')
+  const x = clean(text), y = clean(local)
+  if (x === y || !rowQuestion(canon(local))) return found
+  const witness = indices(y)
+  if (found.length && witness.length && found.join(',') !== witness.join(',')) {
+    throw Error('两次识别指向不同条目，请指定列表中的序号')
+  }
+  if (found.length || witness.length !== 1 || x.length !== y.length) return found
+  const label = names[witness[0]!]!
+  const start = y.indexOf(label), end = start + label.length
+  if (/^\p{Script=Han}{2,16}$/u.test(label) && x.slice(0,start) === y.slice(0,start) &&
+      x.slice(end) === y.slice(end) && sameLabel(x.slice(start,end),label)) return witness
+  return found
+}
+
+export function readRowAttributes(view: InterfaceSnapshot, raw: string, local?: string) {
   const groups = view.groups
   // Some recognizers insert a full stop after each word. Collapse it
   // only for a read projection, never inside an input value or an edit.
@@ -104,10 +128,7 @@ export function readRowAttributes(view: InterfaceSnapshot, raw: string) {
   } else if(!indexes){
     // Match a name only against the labels already read in this snapshot.
     // Identical titles must not be resolved by taking the first occurrence.
-    const matches = groups.results.names.flatMap((name, i) => {
-      const value = canon(name)
-      return value.length >= 2 && text.includes(value) ? [i] : []
-    })
+    const matches = namedRows(groups.results, text, local)
     if (!matches.length) {
       // Project columns onto the same result rows. Separate aggregate
       // questions ("how many are paused?") must retain their group counts.

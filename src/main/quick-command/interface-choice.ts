@@ -97,7 +97,7 @@ export async function selectOption(text:string,local:string|undefined,view:Inter
 // transcript must contain an exact imperative. The other must contain the
 // same literal option, its control noun, and the same short sound pattern.
 // No inferred search values, navigation, toggles or document edits.
-const switchVerbs=['切到','切换到','换到','换成','切成','调到','转到','进入','转去','再去']
+const switchVerbs=['切到','切去','切回','切换到','换到','换成','切成','调到','转到','进入','转去','再去']
 function choiceFrame(utterance:string,view:InterfaceSnapshot){
   const raw=utterance.normalize('NFKC').replace(/[\s，,。！!.]/gu,'')
   if(raw.length>68||/没|别|未|如果|假如|怎么|什么|不是|算了|哪|是否|是不是|删除|登录|兑换|签(?:名|约)|打开|关闭|生效|点击|发送|执行|保存|清空|修改|发布|停用|禁用|输入|安装|搜|开关|设置/u.test(raw))return
@@ -114,7 +114,7 @@ function choiceFrame(utterance:string,view:InterfaceSnapshot){
     if(!noun)continue
     if(change.field==='status'?noun[1]!=='状态':change.field==='type'?noun[1]!=='类型':/状态|类型/u.test(noun[1]!))continue
     const tail=noun[2]!.replace(/[?？]$/u,'')
-    const confirm=/^(?:吧|呀|哈|呗|啊|行不行|行吗|好吗|好不好|可以吗|好么|行不|可以不)?$/u.test(tail)||sameLabel(tail,'行不')
+    const confirm=/^(?:(?:继续|先|再)?(?:看[看下]?|瞅[瞅下]?|瞧[瞧下]?))?(?:吧|呀|哈|呗|啊|行不行|行吗|好吗|好不好|可以吗|好么|行不|可以不)?$/u.test(tail)||sameLabel(tail,'行不')
     const report=/^(?:去)?(?:瞅瞅|瞧瞧|看一眼|看看|看一下|数一数|告诉我|报一下)(?:总共|一共|里面|现在|这儿|还|有|剩|剩下|含有)*(?:多少|几)(?:个|项|条)?(?:插件|项目|结果|应用|技能|任务|文件|条目)?[啊呀哈呢]?$/u.test(tail)
     if(!confirm&&!report||!tail&&/[?？]$/u.test(raw))continue
     frames.push({verb,report,change,noun:noun[1]})

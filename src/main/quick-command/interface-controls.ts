@@ -23,6 +23,9 @@ const secondEdit =
   /切[换到回]|换到|改|选择|选中|只[显示看留]|再(?:去|把|来|搜)|清|查找|搜索|筛|跳|启动|打开(?!的)|关[上掉]|关闭(?!的)|(?:停|启|禁)用(?:它|这|那|所有|全部|第)|执行|运行(?:它|这|那|所有|全部|第)|输入|删除|添加|安装|发给|下载|上传|保存|提交|取消|点[开击]|还原|重置|展开|收起/u
 const verbs = [
   '切到',
+  '切去',
+  '转去',
+  '切回到',
   '切回',
   '切换到',
   '换到',
@@ -67,7 +70,9 @@ function category(raw: string, withQuery = false): Category | undefined {
       const role = tabRoles.find((w) => sound(rest.slice(0, w.length), w))
       if (role) rest = rest.slice(role.length)
       if (!withQuery && !role && value !== 'mcp' && !verb.includes('分类') && !verb.includes('页签')) continue
-      const report = rest.replace(/^[,，啊呀哈哦呗吧]+/u, '').replace(particles, '')
+      const tail = rest.replace(/^[,，啊呀哈哦呗吧]+/u, '').replace(particles, '')
+      // A bare invitation to look carries no request for a second action.
+      const report = !withQuery && role && /^(?:继续|先|再)?(?:看[看下]?|瞅[瞅下]?|瞧[瞧下]?)$/u.test(tail) ? '' : tail
       if (report && (!nextQuestion.test(report) || !reporting.test(report) || secondEdit.test(report))) continue
       return { value, report, verb: verbText === verb, label: chunk.toLowerCase() === name.toLowerCase() }
     }
