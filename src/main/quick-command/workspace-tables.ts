@@ -107,7 +107,23 @@ export function spokenChart(text:string){
   return {fields:cue[1]!,verb:cue[2]!,kind,title:label[1]!.trim()}
 }
 
+// Parse the inverse order too: a single named chart, then a categorical
+// comparison. Capture the two labels independently of any workbook.
+// They still need to resolve against the inspected sheet at execution.
+function chartComparison(text:string){
+  if(text.length>180||!text.includes('图')||limited.test(text)||
+      /[?？]|要不要|能不能|怎么|如果|能否|还是|分别|再把|然后|顺便|另外|同时|以及|改成|排序|选中|筛选|撤销/u.test(text))return
+  const {request,kind,label}=chartRequest(text)
+  if(!kind||!label)return
+  const parts=/^(?:请你?|麻烦你?|替我|帮我|给我|先|再)*(?:画|绘制|做|生成|创建|插入)(?:出)?[一1]?[个张幅]?(\p{Script=Han}{1,4}图)(?:用来|来)?(?:对比|比较|对照)(?:每个|各个|各|每家)?([\p{Script=Han}A-Za-z]{2,15}?)的([\p{Script=Han}A-Za-z]{2,18})$/u.exec(request.replace(/[\s，,。、]/gu,''))
+  if(!parts||chartTypes[parts[1]!]!==kind)return
+  return {kind,category:parts[2]!,measure:parts[3]!,title:label[1]!.trim()}
+}
+
 export function chartAgreement(text:string,local:string){
+  const x=chartComparison(text),y=chartComparison(local)
+  if(x||y)return !!x&&!!y&&!!x.title&&x.kind===y.kind&&x.title===y.title&&x.category===y.category&&
+    (x.measure===y.measure||x.measure.length===y.measure.length&&pinyin(x.measure,{toneType:'none'})===pinyin(y.measure,{toneType:'none'}))
   const a=spokenChart(text),b=spokenChart(local)
   return !!a&&!!b&&a.kind===b.kind&&a.title===b.title&&a.fields===b.fields&&
     (a.verb!=='化'&&b.verb!=='化'||a.verb==='画'||b.verb==='画')
@@ -154,13 +170,16 @@ export function tableChart(doc:WorkDocument,scope:WorkScope,text:string) {
   if(!table||tab.truncated||table.records>120)return
   const {request:raw,label,kind}=chartRequest(text)
   if(!kind)return
-  let request=raw,alternate=''
+  let request=raw,alternate='',confirmedAxes=false
   if(scope.chartLocal){
     const witness=chartRequest(scope.chartLocal)
     if(witness.kind&&witness.kind!==kind)throw Error('两次识别的图表类型不一致，请确认图形')
     alternate=witness.request
     const axes=witness.kind===kind&&tab.samples?.[0]&&chartAxes(table,raw,alternate,tab.samples[0])
-    if(axes)[request,alternate]=axes
+    if(axes){
+      [request,alternate]=axes
+      confirmedAxes=true
+    }
     for(const {spoken,name} of spokenHeaders(table,raw)){
       if(!axes&&spoken&&witness.request.includes(name)&&raw.split(spoken).length===2)
         request=request.replace(spoken,name)
@@ -178,9 +197,15 @@ export function tableChart(doc:WorkDocument,scope:WorkScope,text:string) {
   if(measures.length!==1||!request.replaceAll(measures[0]!.name,'').includes(table.category.name))return
   const byRow=table.seriesBy==='rows',m=measures[0]!
   if(scope.directChart){
-    const pair=spokenChart(text)?.fields
-    const a=table.category.name.replace(/\s+/gu,''),b=m.name.replace(/\s+/gu,'')
-    if(!pair||!['和','跟','与'].some(c=>pair===a+c+b||pair===b+c+a))return
+    const comparison=chartComparison(text)
+    if(comparison){
+      if(!confirmedAxes||comparison.category!==table.category.name||!scope.chartLocal||
+          !chartAgreement(text,scope.chartLocal))return
+    }else{
+      const pair=spokenChart(text)?.fields
+      const a=table.category.name.replace(/\s+/gu,''),b=m.name.replace(/\s+/gu,'')
+      if(!pair||!['和','跟','与'].some(c=>pair===a+c+b||pair===b+c+a))return
+    }
   }
   const cat=parseRange(table.category.range)
   const data=parseRange(m.range)
@@ -248,7 +273,7 @@ export function sheetUndoKind(text:string){
       noun=>['公式','数据','数字'].find(field=>pinyin(noun,{toneType:'num'})===pinyin(field,{toneType:'num'}))??noun)
   // The recognizer sometimes punctuates a spoken “吧” as a question.
   // Only accept this medial break before a complete preservation clause.
-  const head=words.replace(/(?:[，,]|(?<=吧)[?？])?(?:表格?里?的?)?(?:数[字据]|原始数据|单元格|公式|其他内容|(?:刚才|刚刚|上一步)?(?:加|算|填|写)(?:出来|上|入)?的(?:[那这]?(?:一|几)?[行列]|[那这]些))(?:都|要|还|照样)*(?:留着|保留|保持原样|照旧)[。.!！]*$/u,'')
+  const head=words.replace(/(?:[，,]|(?<=吧)[?？])?(?:表格?里?的?)?(?:(?:前面|之前|先前|原来|原有)的)?(?:数[字据]|原始数据|单元格|公式|其他内容|(?:刚才|刚刚|上一步)?(?:加|算|填|写)(?:出来|上|入)?的(?:[那这]?(?:一|几)?[行列]|[那这]些))(?:都|要|还|照样)*(?:留着|保留|保持原样|照旧)[。.!！]*$/u,'')
   const topic=/^(?:请你?|麻烦你?|帮我|替我|给我|把)*(?:刚才|刚刚|刚(?=添?加|插入|做|画|设置|调整|改)|上一次|上一步|最后一步|最后(?=[那这][张个]图))(?:添加|插入|做|画|设置|调整|加(?!粗)|改)?的?(?:[这那](?:张|个|次|项))?(.{1,5}?)(?:还是|先|给我|帮我)*(?:撤销|还原|退回|撤了)(?:一下)?(?:吧|了)?[。.!！]*$/u.exec(head)
   // Recover the short time qualifier only between an explicit undo
   // and an explicit operation. Do not repair the verb or its object.

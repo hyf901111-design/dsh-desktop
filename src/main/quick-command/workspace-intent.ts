@@ -70,6 +70,7 @@ export function deniedWork(text:string) {
   if(/(?:我|我们)(?:还|还要|还得|还想|得|要|先)(?:再|跟.{1,10})?(?:商量|讨论|确认一下|考虑一下|想想)|还没(?:确定|决定|想好)/u.test(words))return true
   if(calculationQuestion(words))return incidental.test(words.replace('不许','').replace('不要','').replace('不能',''))
   const action=controlWords(words)??(preservesOtherFields(words)?words.replace(/别(?:碰|改|修改)[。.]?$/u,''):words)
+  if(/(?:(?<![分特类识区鉴辨性])别|勿|不必|不准|请勿|先不)(?:再|去|帮我|给我|替我|在.{0,8})?(?:添|新增|加|建|补|写|填|放|画|做|算|插入|创建|生成|替换|修改|移动|调整|撤销)/u.test(action.replace(/[，,。]/gu,'')))return true
   return incidental.test(inspection.test(action)&&!change.test(action)?action.replaceAll('是不是','是否'):action)
 }
 

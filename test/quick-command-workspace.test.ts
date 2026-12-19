@@ -1545,6 +1545,11 @@ it('requires two supported matching axes and a clear verb to draw, and never und
   expect(sheetUndoKind(witness)).toBe('addChart')
   expect(sheetUndoKind(directive.replace('刚做','昨天做'))).toBeFalsy()
   expect(sheetUndoKind('撤销刚加的公式，表里的数字照旧。')).toBeFalsy()
+  const keep='撤销上一步插入的图表，先前的数据都留着。'
+  expect(sheetUndoKind(keep)).toBe('addChart')
+  expect(sheetUndoKind(keep.replace('图表','公式'))).toBeFalsy()
+  for(const text of ['撤销之前做的第二张图','撤销上一步的图表和数据','撤销上一步的图表，接着修改进货单'])
+    expect(parseScope('{"intent":"undo"}',{binding:f.runner.current(),text,local:text})).toBeUndefined()
   const {sheetUndoKinds}=await import('../src/main/quick-command/workspace-tables')
   expect(sheetUndoKinds([{op:'addChart'},{op:'addChart'}])).toEqual([])
   expect(sheetUndoKinds([{op:'addChart'},{op:'write'}])).toEqual([])
@@ -1564,6 +1569,17 @@ it('requires two supported matching axes and a clear verb to draw, and never und
   await say(cloud,undo)
   await say(text,text)
   await say(directive,witness)
+  await say(text,text)
+  await say(keep,keep.replace('，',''))
+  const comparison='麻烦做一张折线图，比较各个代号的件数，图名叫货运情况。'
+  expect(chartAgreement(comparison,comparison.replace('折线图','柱状图'))).toBe(false)
+  expect(chartAgreement(comparison,comparison.replace('件数','金额'))).toBe(false)
+  expect(chartAgreement(comparison,comparison.replace('代号','地点'))).toBe(false)
+  expect(chartAgreement(comparison,comparison.replace('货运情况','发货量'))).toBe(false)
+  await say(comparison)
+  const plot=f.spreadsheet.load(key).workbook!.charts
+  expect(plot).toMatchObject([{title:'货运情况',kind:'line',category:0,series:[1]}])
+  await say(keep)
   expect(f.spreadsheet.load(key).workbook!.sheets).toEqual(saved.workbook!.sheets)
   expect(f.model).not.toHaveBeenCalled()
 })
@@ -1757,6 +1773,11 @@ it('separates completed actions from their units in both quantitative questions 
   expect(totalQuestion(rank.replace('寄了','损失了'))).toBe(false)
   expect(await metricAnswer(doc,asr,ask,witness)).toBe('东店的已寄最高，为 11')
   expect(await metricAnswer(doc,witness,ask,witness)).toBeUndefined()
+  const named=witness.replace('哪家店','哪个馆名')
+  expect(await metricAnswer(doc,named,ask,named)).toBe('东店的已寄最高，为 11')
+  expect(completedMeasure(table,named,named)).toBeNull()
+  expect(completedMeasure(table,named,named,['记'])).toBeNull()
+  expect(completedMeasure({...table,measures:[...table.measures,{...table.measures[1]!,name:'已记'}]},named,named,[])).toBeNull()
   expect(completedMeasure(table,other,other)).toBeNull()
   expect(await metricAnswer(doc,question,ask,question.replace('寄了','退回了'))).toBeUndefined()
   expect(await metricAnswer(doc,other,ask,other)).toBeUndefined()
@@ -1764,6 +1785,13 @@ it('separates completed actions from their units in both quantitative questions 
   expect(completedMeasure(table,question,question.replace('寄了','没寄了'))).toBeNull()
   expect(completedMeasure({...table,measures:[...table.measures,{...table.measures[1]!,name:'已记'}]},question,other)).toBeNull()
   expect(ask).not.toHaveBeenCalled()
+})
+
+it('rejects a negated operation before a matching formula can be planned',async()=>{
+  const {deniedWork}=await import('../src/main/quick-command/workspace-intent')
+  for(const prefix of ['别','勿','不准','先不','不必再','别帮我'])
+    expect(deniedWork('在最右边'+prefix+'加一列开销，用公式逐行算出成本加上运费'),prefix).toBe(true)
+  expect(deniedWork('请在两个栏目中分别写出各自的特点')).toBe(false)
 })
 
 it('binds an implicit label only between the new axis and two confirmed operands',async()=>{
@@ -1788,7 +1816,7 @@ it('uses the category relation to corroborate a full spoken chart field includin
   const tab={sheetId,table:describeTable(sample,command)!,samples:[sample]}
   const doc={view:{sheets:[tab]}} as unknown as Parameters<typeof tableChart>[0]
   const compare=(text:string,chartLocal:string)=>tableChart(doc,
-    {intent:'edit',actions:['addChart'],ranges:[],chartLocal} as unknown as Parameters<typeof tableChart>[1],text)
+    {intent:'edit',actions:['addChart'],ranges:[],chartLocal,directChart:true} as unknown as Parameters<typeof tableChart>[1],text)
   const other=command.replace('已受','一受')
   expect(compare(command,other)?.operations[0]).toMatchObject({title:'采购对照',kind:'horizontal',series:[2]})
   expect(()=>compare(command,other.replace('一受','员工人数'))).toThrow(/指标/)

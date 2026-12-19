@@ -246,6 +246,17 @@ it('bounds a short voice follow-up to the same spoken subject, lifetime and work
     await ask(protectedRead)
     expect(workspace.run).toHaveBeenLastCalledWith(expect.objectContaining({text:protectedRead,binding}),expect.anything(),expect.anything())
     expect(await ask(protectedRead+'然后发给群')).not.toHaveBeenCalled()
+
+    const confirmed='在表的右侧再添一列余量，拿库存减掉损耗，每一行都要有公式。'
+    const heard=confirmed.replace('再添','在天').replaceAll('，','')
+    expect(await ask(heard,confirmed)).toHaveBeenCalled()
+    expect(workspace.run).toHaveBeenLastCalledWith(expect.objectContaining({text:confirmed,local:heard,binding,readOnly:false}),expect.anything(),expect.anything())
+    const count=workspace.run.mock.calls.length
+    await ask(heard.replace('每一行','每一列'),confirmed)
+    await ask(heard.replace('在天','别添'),confirmed)
+    await ask(heard.replace('在天','随便'),confirmed)
+    await ask(heard.replace('库存','销量'),confirmed)
+    expect(workspace.run).toHaveBeenCalledTimes(count)
     expect(run).not.toHaveBeenCalled()
   }finally{controller.dispose();vi.useRealTimers()}
 })

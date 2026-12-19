@@ -10,6 +10,7 @@ import { cleanSpeech, stopCommand } from './utterance'
 import { confirmedTranscript, focusedNavigation, endListening, sendRequestKey, VoiceIntent, withoutAddress } from './voice-intent'
 import { GameControls, type GameTarget } from './game'
 import { deniedWork, inquiryOnly, namedModes, sameBinding, workAdmission, workCandidate, type WorkRequest, type WorkTransition } from './workspace-intent'
+import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
 import type { WorkspaceControl } from './workspace'
 
@@ -214,7 +215,9 @@ export class CommandController {
         let reviewOnly = false
         const review = preferClient && transcribe ? (words:string) => {
           reviewOnly = (clientSpeechAttempt(words) || canPlanClient(words) ||
-            !!this.workspace && this.admitsWork(words,this.workContext().mode)) && !clientCommands(words,true,{list:'projects'})
+            !!this.workspace && (this.admitsWork(words,this.workContext().mode)||
+              this.workContext().mode==='spreadsheet'&&!deniedWork(words)&&reviewSeriesCue(words))) &&
+            !clientCommands(words,true,{list:'projects'})
           return reviewOnly
         } : undefined
         const text = this.intent.accept(event.text,Date.now(),message=>{ignored=message},event.clearSpeech,
@@ -333,11 +336,13 @@ export class CommandController {
         return
       }
       if(workspace&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
-          (topicRead||workCandidate(local,mode)||workspace.acceptsChoice?.(local)||spoken&&(this.followsTable(spoken,mode)||workCandidate(spoken,mode)||workspace.acceptsChoice?.(spoken)))){
+          (topicRead||workCandidate(local,mode)||mode==='spreadsheet'&&reviewSeriesCue(local)||workspace.acceptsChoice?.(local)||spoken&&(this.followsTable(spoken,mode)||workCandidate(spoken,mode)||workspace.acceptsChoice?.(spoken)))){
         // Content cannot fall through to generic desktop automation, even
         // after a failed recognition, a changed target or a disputed verb.
+        const corroborated=spoken&&mode==='spreadsheet'&&binding?.mode===mode&&!following&&!lateRead&&
+          !deniedWork(local)&&sameBinding(binding,workspace.current())&&matchingSeriesCue(spoken,local)
         if(!spoken||!this.execution.clientFocused?.()||
-            !this.admitsWork(local,mode)||!this.admitsWork(spoken,mode)){
+            (!this.admitsWork(local,mode)&&!corroborated)||!this.admitsWork(spoken,mode)){
           this.unconfirmedEdit(local,mode)
           if(!deniedWork(local))this.failureRevision++
           if(revision===this.previewRevision)this.displaySpeech('','未确认文档操作，已跳过',1800)
