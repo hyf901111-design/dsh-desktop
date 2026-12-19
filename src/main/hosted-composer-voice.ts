@@ -95,6 +95,10 @@ export type CommandTranscriber = {
   discard?: () => void
 }
 
+// Keep this in sync with CommandAudio::prepare, including pre-roll and silence.
+const commandAudioSeconds = 30
+export const maxCommandAudioBytes = commandAudioSeconds * 32_000
+
 // One authenticated socket per utterance. Audio may arrive before the
 // handshake. Serialize writes and finish behind them, never behind the
 // previous command's recognition. An empty result or cancellation is a veto.
@@ -160,8 +164,8 @@ export class HostedCommandStream {
 
   write(pcm: Uint8Array) {
     if (this.closed) return
-    if (!pcm.byteLength || pcm.byteLength % 2 || this.bytes + pcm.byteLength > 12 * 32_000) return this.cancel()
-    if (!this.bytes) this.deadline(13_000)
+    if (!pcm.byteLength || pcm.byteLength % 2 || this.bytes + pcm.byteLength > maxCommandAudioBytes) return this.cancel()
+    if (!this.bytes) this.deadline((commandAudioSeconds+1)*1000)
     this.bytes += pcm.byteLength
     this.drain = this.drain.then(async () => {
       const socket = this.connection
@@ -197,7 +201,7 @@ export class HostedCommandStream {
 
 export function transcribeCommand(pcm: Uint8Array, open: OpenHostedVoice | HostedCommandStream, signal: AbortSignal): Promise<string | undefined> {
   if (signal.aborted) return Promise.resolve('')
-  if (!pcm.byteLength || pcm.byteLength % 2 || pcm.byteLength > 12 * 32_000) return Promise.resolve(undefined)
+  if (!pcm.byteLength || pcm.byteLength % 2 || pcm.byteLength > maxCommandAudioBytes) return Promise.resolve(undefined)
   const stream = typeof open === 'function' ? new HostedCommandStream(open) : open
   stream.write(pcm)
   stream.finish()

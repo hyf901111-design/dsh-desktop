@@ -16,7 +16,9 @@ struct CommandAudio {
 
   void prepare(double hz) {
     rate = hz;
-    ring.resize(static_cast<size_t>(hz * 12));
+    // Match the hosted command limit. A short navigation can be followed
+    // by a paragraph of instructions for the active document in one breath.
+    ring.resize(static_cast<size_t>(hz * 30));
   }
   void reset() {
     total = first = last = voiced = 0;

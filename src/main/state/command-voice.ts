@@ -1,4 +1,4 @@
-import { HostedCommandStream, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
+import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 
 // All audio stays in the main process until the local prefix and level checks
@@ -72,7 +72,7 @@ export class CommandVoice {
   frame(pcm: Uint8Array | undefined, last: boolean) {
     if (this.invalid || this.ended) return
     if ((!last || pcm !== undefined) && (!(pcm instanceof Uint8Array) || !pcm.length || pcm.length%2 ||
-        this.bytes+pcm.length > 12*32_000)) {
+        this.bytes+pcm.length > maxCommandAudioBytes)) {
       this.reset()
       this.invalid = true
       return
@@ -129,7 +129,7 @@ export class CommandVoice {
   // result, in utterance order, after accepting the local final transcript.
   detach(finalText: string, clip?: Uint8Array): CommandTranscriber | undefined {
     // Native builds predating live frames only attach PCM to the final event.
-    const legacy = !this.bytes && clip instanceof Uint8Array && clip.length && !(clip.length%2) && clip.length <= 12*32_000
+    const legacy = !this.bytes && clip instanceof Uint8Array && clip.length && !(clip.length%2) && clip.length <= maxCommandAudioBytes
     const stream = this.current, frames = legacy ? [clip] : this.frames
     const valid = (legacy || (this.ended && this.bytes > 0)) && !this.invalid
     // Native command-end precedes the final local transcript. Check it

@@ -45,6 +45,8 @@ test('command audio retains soft tails, counts real silence and never decodes a 
         feed(.0001,25);
         assert(a.eligible() && a.quiet()==.5);
         feed(.01,620);
+        assert(a.eligible());
+        feed(.01,900);
         assert(!a.eligible());
         a.reset();
         assert(!a.eligible() && a.quiet()==0);
@@ -453,7 +455,7 @@ test('only a hosted command emits bounded mono 16k frames, never silence or an o
   const phrase = '打开研究看板'
   for (const [id,rate,seconds,audible,expected] of [
     ['command-local',48000,1,true,false], ['command-cloud-silent',44100,1,false,false],
-    ['command-cloud-long',48000,14,true,false], ['command-cloud-44',44100,1,true,true],
+    ['command-cloud-detailed',48000,18,true,true], ['command-cloud-long',48000,31,true,false], ['command-cloud-44',44100,1,true,true],
     ['command-cloud-16',16000,1,true,true], ['command-cloud-48',48000,1,true,true]
   ]) {
     native.start(id,'zh-CN')
@@ -471,7 +473,7 @@ test('only a hosted command emits bounded mono 16k frames, never silence or an o
     if (expected) {
       const pcm = Buffer.concat(frames.map(e=>e.commandPcm ?? Buffer.alloc(0)))
       assert.equal(frames.at(-1).type,'command-end')
-      assert.ok(Math.abs(pcm.length-32000)<200)
+      assert.ok(Math.abs(pcm.length-32000*seconds)<200)
       assert.ok(pcm.readInt16LE(3000)!==0 || pcm.readInt16LE(3002)!==0)
     }
     assert.equal(events.some(e=>!['command-frame','command-end'].includes(e.type) && e.commandPcm),false)

@@ -90,6 +90,19 @@ it('sends one complete bounded clip in order, ignores partials and resolves on t
   await expect.poll(()=>server.sockets.clients.size).toBe(0)
 })
 
+it('keeps a spoken document brief intact and never transcribes a suffix past the command limit',async()=>{
+  const write=vi.fn(), close=vi.fn()
+  const signal=new AbortController().signal
+  const audio=new Uint8Array(32_000*30)
+  const text=await transcribeCommand(audio,async(_,receive)=>({write,close,
+    finish:()=>receive({type:'final',text:'新建一份演示并按顺序写三页'})}),signal)
+  expect(text).toContain('按顺序')
+  expect(write).toHaveBeenCalledTimes(150)
+  const connect=vi.fn()
+  await expect(transcribeCommand(new Uint8Array(audio.length+2),connect,signal)).resolves.toBeUndefined()
+  expect(connect).not.toHaveBeenCalled()
+})
+
 it('allows fallback for unavailable or stalled service but never after cancellation or an empty final',async()=>{
   const pcm=new Uint8Array(6400), capture=new AbortController()
   const close=vi.fn(), write=vi.fn()
