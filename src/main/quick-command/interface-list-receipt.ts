@@ -58,21 +58,31 @@ export function listReceipt(view: InterfaceSnapshot, request: string, before?: I
 // clearing the user's filters. No hidden titles are available here.
 export function countAllTasks(view: InterfaceSnapshot, text: string, local?: string) {
   if (view.surface !== 'scheduled' || !view.taskTotals || !view.groups?.results || view.busy) return
-  const detail = /列[一出下]?|名称|名字|哪些|哪几|念|叫什么|读出/u
+  const detail = /列[一出下]?|名称|名字|哪些|哪几|念|叫什么|读出(?!.*(?:数量|总数|多少|几个|几条))/u
+  // A filter on an orthogonal dimension still applies. A *contradictory*
+  // single-choice dimension, e.g. asking for completed items in the paused
+  // tab, makes "0" ambiguous. Give both counts, never silently widen a
+  // question about the visible subset or return hidden titles.
   const requested = (raw: string) => {
     const s = raw.replace(/[\s，,。？！!?]/gu, '')
-    return (
-      /所有.{0,12}任务|全部任务|筛选前|过滤前|未筛选时/u.test(s) &&
-      (/多少|几条|几个|数量|总数|任务数|数数|数清|一共/u.test(s)||detail.test(s)) &&
-      !/当前|这[个些批]|筛选后|筛出来|搜出|结果里|这里|里面的|哪个|各自|状态分布|占比|比例|比较|相差|只[看显留]|仅显示|重置|清空|清除(?!总共)|启动|执行|停用|关掉|撤销|选择|切到|改[成为]|排序|先把|清掉|打开|搜索|筛[出下]/u.test(
-        s,
-      )
-    )
+    const count = /多少|几条|几个|数量|总数|任务数|数数|数清|一共/u.test(s)
+    if ((!count && !detail.test(s)) ||
+        /当前|这[个些批]|筛选后|筛出来|搜出|结果里|这里|里面的|哪个|各自|状态分布|占比|比例|比较|相差|只[看显留]|仅显示|重置|清空|清除(?!总共)|启动|执行|停用|关掉|撤销|选择|切到|改[成为]|排序|先把|清掉|打开|搜索|筛[出下]/u.test(s)) return
+    if (/所有.{0,12}任务|全部任务|筛选前|过滤前|未筛选时/u.test(s)) return 'all'
+    if (!count || !s.includes('任务') ||
+        /列表|名[称字]|标题|含|有字|带|结尾|开头|顺序|[前后第]|关键词|本页|这[里边儿页次]|此处|刚才|结果|选中|筛|查询|[“”「」"]|和|以及|与|[各每]有|分[别组]|多少[天时分秒]|频率|时间/u.test(s)) return
+    const keys = taskGroups(s)
+    if (keys.length !== 1) return
+    const ids = keys[0]!.split('.')
+    for (const field of ['type', 'status'] as const) {
+      const selected = view.selected?.[field]
+      if (selected && selected !== 'all' && ids.some(id => Object.hasOwn(interfaceFields[field], id) && id !== selected)) return 'both'
+    }
   }
-  if (!requested(text) || (local && !requested(local))) return
-  const pick = (s: string) => taskGroups(s).sort()
-  const keys = pick(text)
-  if (local && keys.join() !== pick(local).join()) throw Error('未确认要统计的任务范围')
+  const scope = requested(text)
+  if (!scope || (local && scope !== requested(local))) return
+  const keys = taskGroups(text).sort()
+  if (local && keys.join() !== taskGroups(local).sort().join()) throw Error('未确认要统计的任务范围')
   const all = view.taskTotals
   if (!keys.length) keys.push('results')
   const phrase = (key: string) =>
@@ -86,7 +96,7 @@ export function countAllTasks(view: InterfaceSnapshot, text: string, local?: str
     const n = all[key],
       visible = view.groups?.[key]?.count
     if (n == null || visible == null || !Number.isSafeInteger(n) || n < visible) throw Error('任务总数仍在刷新')
-    const heading=phrase(key)+' '+n+' 条'+(visible<n?'（当前筛选结果内 '+visible+' 条）':'')
+    const heading=phrase(key)+' '+n+' 条'+(visible<n || scope === 'both'?'（当前筛选结果内 '+visible+' 条）':'')
     if(!detail.test(text)||!n)return heading
     if(visible<n)return heading+'。当前筛选隐藏了部分任务，清除筛选后才能列全名称'
     const group=view.groups![key]!

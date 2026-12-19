@@ -1003,6 +1003,22 @@ it('can count all tasks while keeping the active keyword and without exposing of
   }finally{await page.close()}
 })
 
+it('separates an explicitly conflicting task scope from the filtered list without changing it',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    await run('只看组件任务')
+    const before=await get({})
+    expect(await run('读出全局任务里处于开启状态的数量')).toMatch(/已开启全局任务 2 条.*当前筛选结果内 0 条/)
+    expect(await run('统计一下全局任务共有几条？')).toMatch(/全局任务 4 条.*当前筛选结果内 0 条/)
+    expect(await run('当前结果里有多少条全局任务？')).toMatch(/全局任务 0 条/)
+    expect(await run('里面暂停的任务有几个？')).toMatch(/已暂停 2 条/)
+    expect((await get({})).selected).toEqual(before.selected)
+    await run('只看已暂停的任务')
+    expect(await run('有多少个已完成的任务？')).toMatch(/已完成 1 条.*当前筛选结果内 0 条/)
+    expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
+  }finally{await page.close()}
+})
+
 it('uses the side and control role to ground a view change with a follow-up question',()=>{
   const view={surface:'home',fields:{},facts:{}} as unknown as InterfaceSnapshot
   for(const [spoken,go] of [
