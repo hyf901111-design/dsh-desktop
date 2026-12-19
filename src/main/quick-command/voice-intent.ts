@@ -1,3 +1,4 @@
+import { preservesOtherFields } from './workspace-fields'
 import { calculationQuestion } from './workspace-questions'
 import { cleanSpeech, stopCommand } from './utterance'
 import { clientCommands, clientTranscript } from '../../shared/command-navigation'
@@ -205,6 +206,7 @@ export class VoiceIntent {
     const recent = this.last > 0 && Date.now()-this.last < 30_000
     if (this.peaks[0]! < Math.max(.08,recent ? this.reference * .38 : 0)) return false
     if(preferClient&&calculationQuestion(request)&&work?.(request)&&!physical.test(body)&&!vetoSpeech(body,true))return true
+    if(preferClient&&preservesOtherFields(request)&&work?.(request)&&!physical.test(body)&&!vetoSpeech(body))return true
     if (vetoSpeech(body) || physical.test(body) ||
         /不要|不用|(?<![分差类级特区识个])别(?!太|的(?:都)?(?:照旧|保持原样|不变|原封不动))|(?<!能)不能|禁止|如果|不许|密码|验证码|支付|删除|发送|授权|转账|提交/u.test(body)) return false
     if(preferClient && work?.(request))return true

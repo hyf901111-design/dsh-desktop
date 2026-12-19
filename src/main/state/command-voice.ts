@@ -1,10 +1,15 @@
 import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
+import { preservesOtherFields } from '../quick-command/workspace-fields'
 import { calculationQuestion } from '../quick-command/workspace-questions'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 
 // All audio stays in the main process until the local prefix and level checks
 // pass. A less certain phrase is held for the normal final intent check.
 const veto = /不|(?<![分差类级特区识个])别(?!太|$|的(?:都)?(?:照旧|保持原样|不变|原封不动|照?$))|取消|等等|算了|说|刚才|如何|怎么|假如|如果|禁止|[?？吗呢]|密码|验证码|转账|付款|支付|提交|删除|授权|发送|确认|停止|结束监听/u
+
+function vetoTail(text:string,partial=false){
+  return withdrawnRequest(text)||veto.test(text)&&!calculationQuestion(text,partial)&&!preservesOtherFields(text,partial)
+}
 
 // Never wait for a future frame. When the prefix check has already held
 // several frames, let the transport re-packetize that backlog into 200 ms
@@ -58,7 +63,7 @@ export class CommandVoice {
 
   partial(text: string) {
     this.prefix = text
-    if (this.ended && this.held && (veto.test(text)&&!calculationQuestion(text,true) || withdrawnRequest(text))) this.current?.cancel()
+    if (this.ended && this.held && vetoTail(text,true)) this.current?.cancel()
     this.flush()
     if (!this.liveText) return false
     // Local recognition may be a few syllables ahead of the cloud. Extend
@@ -101,7 +106,7 @@ export class CommandVoice {
         // A revised syllable or a new, unfinished clause may no longer
         // match a command prefix. Buffer locally until re-approved, never
         // send the held tail on a pause, and never revive a withdrawal.
-        if ((!veto.test(this.prefix)||calculationQuestion(this.prefix,true)) && !withdrawnRequest(this.prefix)) { this.held = true; return }
+        if (!vetoTail(this.prefix,true)) { this.held = true; return }
         this.current.cancel()
         this.frames = []
       }
@@ -137,7 +142,7 @@ export class CommandVoice {
     // before the controller consumes the level samples, but keep the tail
     // private until the accepted utterance actually requests its result.
     const held = this.held
-    if (held && (!finalText || veto.test(finalText)&&!calculationQuestion(finalText) || withdrawnRequest(finalText) || !this.canStream(finalText))) stream?.cancel()
+    if (held && (!finalText || vetoTail(finalText) || !this.canStream(finalText))) stream?.cancel()
     if (valid) this.current = undefined
     this.reset()
     if (!valid) return

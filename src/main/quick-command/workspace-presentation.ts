@@ -1,4 +1,4 @@
-import { fieldEdits, fieldTarget, names, readingRoles, requestedRoles } from './workspace-fields'
+import { fieldEdits, fieldPair, fieldTarget, names, pairedRoles, readingRoles, requestedRoles } from './workspace-fields'
 import { pinyin } from 'pinyin-pro'
 import { matchesPresentationTextRange } from '../../shared/presentation-element-text'
 import { spokenOrdinal } from '../../shared/command-navigation'
@@ -277,7 +277,7 @@ export function literalAnswer(doc:WorkDocument,instruction:string){
   const rows=[]
   for(const role of roles){
     const fields=fieldChoices(page.elements,role,instruction)
-    if(fields.length===2&&bothColumns(instruction)&&fields.some(e=>e.area==='left')&&fields.some(e=>e.area==='right')){
+    if(fields.length===2&&fieldPair(instruction)&&fields.some(e=>e.area==='left')&&fields.some(e=>e.area==='right')){
       for(const side of ['left','right'])rows.push(sides[side]!+names[role]!+'：'+fields.find(e=>e.area===side)!.text)
     }else{
       if(fields.length!==1||!fields[0]!.text.trim())return
@@ -312,7 +312,7 @@ export function styleAnswer(doc:WorkDocument,instruction:string){
   if(brand&&/模板|母版|版式/u.test(instruction)&&/规范|标准|分别|应该|默认|用什么|多大|几号|多少磅/u.test(instruction)&&
     !/当前|现在|符合|一致|这页|这.{0,2}页|第.{1,3}页|对不对|原本|偏差|我这|幕上|封面|封底/u.test(instruction))
     return templateSummary(brand,readingRoles(instruction))
-  const standard=/按(?:照)?(?:模板|母[版板])|规范|标准|原本|是否符合|应该用|默认|符合模板|跟模板.{0,4}一致/u.test(instruction)
+  const standard=/按(?:照)?(?:这[套份个张])?(?:模板|母[版板])|规范|标准|原本|是否符合|应该用|默认|符合模板|跟模板.{0,4}一致/u.test(instruction)
   if(!standard&&!/字体|几号字|字号|多少磅|字多大|几磅|字[号体]大小|颜色|字重|对齐方式|样式|格式|font size/iu.test(instruction)||
     /比较|不同|建议|分析|怎么|原因|为什么|汇总|总结/u.test(instruction))return
   const roles=readingRoles(instruction)
@@ -343,9 +343,6 @@ export function styleAnswer(doc:WorkDocument,instruction:string){
   if(details.length&&details.length<=4)return details.join('。')
 }
 
-function bothColumns(text:string){
-  return /左右|两[边栏侧]|左[侧边栏].{0,32}右[侧边栏]|右[侧边栏].{0,32}左[侧边栏]/u.test(fieldTarget(text))
-}
 
 // Bind each assignment independently and save as a single editor batch.
 // A fragment is a selector and a precondition, never a whole-field value.
@@ -376,10 +373,19 @@ export async function singleFieldPlan(doc:WorkDocument,scope:WorkScope,text:stri
   if(!scope.selected){
     const batch=literalBatch(doc,text)
     if(batch)return batch
+    const role=pairedRoles(text)
+    if(role){
+      const [slideId,page]=[...doc.pages][0]!
+      const candidates=fieldChoices(page.elements,role,text)
+      if(candidates.length!==2||candidates.some(e=>!e.style||e.selectedText||e.locked||!e.text.trim()))
+        throw Error('请指定恰好两个可互换的'+names[role])
+      return {operations:candidates.map((el,i)=>({op:'text',slideId,
+        elementId:slideId+'E'+(page.elements.indexOf(el)+1),text:candidates[1-i]!.text}))}
+    }
   }
   // A qualified fragment or a second explicit destination must not reach
   // the whole-field shortcut if the exact local grammar was insufficient.
-  if((text.match(/改成|换成|写成|替换为|改为|修改为/gu)?.length??0)>1||bothColumns(text))return
+  if((text.match(/改成|换成|写成|替换为|改为|修改为/gu)?.length??0)>1||fieldPair(text))return
   if(/分别|全部|所有|两[栏边个]|每[个页张]|都改|同时|顺便|然后|再把.+再把/u.test(text))return
   const roles=requestedRoles(text)
   const [slideId,page]=[...doc.pages][0]!
@@ -483,7 +489,7 @@ export function bindPresentationFields(doc:WorkDocument,scope:WorkScope,instruct
           if(roles.size===1&&!scope.selected){
             const choices=fieldChoices(page.elements,element.role,instruction)
             if(!choices.includes(element))throw Error('没有匹配到指定位置的文字')
-            if(choices.length>1&&!bothColumns(instruction)&&!/每个|全部|所有|分别|各[栏个自]|都改|一起改/u.test(instruction))clarify(element.role,choices)
+            if(choices.length>1&&!fieldPair(instruction)&&!/每个|全部|所有|分别|各[栏个自]|都改|一起改/u.test(instruction))clarify(element.role,choices)
           }
           if(element.selectedText)Object.assign(op,element.selectedText)
           else op.data={field:{role:element.role,...element.section?{section:element.section}:{}},
@@ -498,7 +504,7 @@ export function bindPresentationFields(doc:WorkDocument,scope:WorkScope,instruct
   if(!scope.selected&&fields.size&&roles.size>1&&/(?:同时|各自|对调|互换|分别)/u.test(instruction)&&
       !ops.some(op=>op.op!=='text')&&[...roles].some(role=>![...fields.values()].some(el=>el.role===role)))
     throw Error('没有覆盖全部指定字段，原文未动')
-  if(!scope.selected&&roles.size===1&&bothColumns(instruction)&&ops.every(op=>op.op==='text')){
+  if(!scope.selected&&roles.size===1&&fieldPair(instruction)&&ops.every(op=>op.op==='text')){
     for(const page of doc.pages.values()){
       const addresses=page.elements.filter(e=>roles.has(e.role)&&['left','right'].includes(e.area))
       if(addresses.length!==2||new Set(addresses.map(e=>e.area)).size!==2||!addresses.every(e=>seen.has(e)))

@@ -891,3 +891,30 @@ it('resolves only unique header sounds and never guesses the results of unsuppor
   expect(()=>verifyHeader(sample,[{op:'format',range:'B1:D1'}],request)).not.toThrow()
   for(const range of ['A1:D1','C1:D1','B1:D2'])expect(()=>verifyHeader(sample,[{op:'format',range}],request)).toThrow()
 })
+
+it('binds an explicit pair to the two live fields and reads them in page order, preserving the bodies and master',async()=>{
+  const f=existingTemplate()
+  const say=(text:string,local=text)=>f.runner.run({binding:f.runner.current(),text,local},f.abort.signal,vi.fn())
+  const before=f.view(2)
+  await say('麻烦你把这一页两个蓝色的栏目名交换一下，别的照旧。')
+  expect(f.view(2).filter(e=>e.role==='heading').map(e=>e.text)).toEqual(['出发前','进入前'])
+  expect(f.view(2).filter(e=>e.role!=='heading')).toEqual(before.filter(e=>e.role!=='heading'))
+  expect(await say('帮忙读一下本页的标题和两个小标题。')).toMatch(/左栏.*进入前[\s\S]*右栏.*出发前/)
+  expect(f.model).not.toHaveBeenCalled()
+  await say('请把右侧的正文里救生衣换成保暖衣，其他文字不用改。')
+  expect(f.view(2).find(e=>e.role==='body'&&e.area==='right')?.text).toBe('穿戴保暖衣')
+  await say('把右栏正文里保暖衣换成五件雨衣，其他字不用动。')
+  await say('把右栏正文里5件换成6件，其他不用改。','把右栏正文里五件换成六件其他不用改。')
+  expect(f.view(2).find(e=>e.role==='body'&&e.area==='right')?.text).toBe('穿戴六件雨衣')
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('requires both readings to retain a complete narrow edit when there is a negative caveat',async()=>{
+  const f=existingTemplate()
+  const text='请帮我把右栏正文里救生衣换成雨衣，其他内容不用碰。'
+  for(const local of [text.replace('雨衣','雨伞'),text.replace('不用碰','不用碰，算了')]){
+    await expect(f.runner.run({binding:f.runner.current(),text,local},f.abort.signal,vi.fn())).rejects.toThrow()
+  }
+  expect(f.view(2).find(e=>e.role==='body'&&e.area==='right')?.text).toBe('穿戴救生衣')
+  expect(f.model).not.toHaveBeenCalled()
+})

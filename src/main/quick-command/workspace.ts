@@ -1,4 +1,4 @@
-import { agreedFieldText, readingRoles } from './workspace-fields'
+import { agreedFieldText, pairedRoles, preservesOtherFields, readingRoles } from './workspace-fields'
 import { explicitMove, layoutQuestion } from './workspace-layout'
 import { calculationQuestion } from './workspace-questions'
 import { confirmsSeries, headerSpan, newSeries } from './workspace-metrics'
@@ -134,7 +134,9 @@ export class WorkspaceRunner {
     // unambiguous pair of objects and a safe destination in the live deck.
     if(mode==='presentation'&&request.local&&presentationAgreement(request.text,request.local)){
       const {text,local}=request
-      const editorText=!inquiryOnly(request)&&agreedFieldText(text,local)
+      const exchange=pairedRoles(text)
+      const editorText=!inquiryOnly(request)&&(exchange&&exchange===pairedRoles(local)?text:agreedFieldText(text,local))
+      if(!editorText&&(preservesOtherFields(text)||preservesOtherFields(local)))return
       if(editorText){
         const result=parseScope('{"intent":"edit","actions":["text"]}',request)
         if(result)return {...result,editorText}

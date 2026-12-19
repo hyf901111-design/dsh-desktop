@@ -53,7 +53,7 @@ const domains: Record<WorkMode,RegExp> = {
 export const namedModes = (words:string) => workModes.filter(mode=>domains[mode].test(words))
 const task = /编写|写|做|起草|拟|制作|整理|归纳|改|修|调整|排版|对齐|换成|改成|替换|插入|加|补|添加|追加|建|生成|设计|弄|放[到在进]|设[为成]|设置为|填|算|统计|标|高亮|汇总|合计|分组|排序|汇报|合并|转成|变成|翻译|润色|压缩|精简|扩写|挪到|移到|移动|复原|撤销|撤回|回退|读|分析|比较|对比|找出|检查|核对|提取|回答|查出|总结|解释|列出|\b(?:make|build|write|create|calculate|format|add|change|sum|insert|rewrite|undo|summarize|compare|update)\b/iu
 const target = /[页行列格段图表标题栏]|单元|公式|选[中区]|数据|备注|正文|内容|数字|金额|格式|底色|颜色|字号|加粗|区域|工作簿|[A-Z]{1,3}\s*\d|这[些张份一块个]|刚才|上一步|前面|后面|\b(?:column|row|title|cell|selection|range)\b/iu
-const directive = /(?:请你?|劳驾|帮我|替我|给我|麻烦你?|我要|我想|咱们|请把|把|将|先|再|接着|顺手|继续|另外|能不能|可以帮|请用|按|根据|照着|这里|这[张页份个几些一组]|选中的|当前|第[一二三四五六七八九十\d]|左边的|用这|\bplease\b)/iu
+const directive = /(?:请你?|劳驾|帮我|帮忙|替我|给我|麻烦你?|我要|我想|咱们|请把|把|将|先|再|接着|顺手|继续|另外|能不能|可以帮|请用|按|根据|照着|这里|这[张页份个几些一组]|选中的|当前|第[一二三四五六七八九十\d]|左边的|用这|\bplease\b)/iu
 const incidental = /(?:^|[，,。])(?:他|她|他们|她们|别人|有人|老师|领导|同事|客户|老板|大家|小[\p{Script=Han}])(?:刚才|刚刚|之前|曾经)?(?:让我|告诉|说|问|建议|请|让|要)|(?:正在|是在|我在)念|(?:在说|提到)(?:要|让|想|请|把)|(?:我可?|我们)(?:还)?没(?:答应|同意|确定)|^(?:我|我们)(?:以前|昨天|今天|上周|那天|刚刚|刚才|之前|已经|曾经|正在)(?!.*(?:请你|帮我|替我))|没把|没让|我(?:以前|昨天|刚才|之前|已经|曾经|刚刚|在|正在)?(?:写过|做过|改过|写了|做了|改了)|说过|说了|他说|她说|你说|我说|转述|听说|如果|假如|要是|比如说|举个例子|我(?:是|在)?开玩笑|开玩笑(?:的|了)?[。！!]?$|会不会|是不是|要不要|怎么(?:做|操作|才能|改|加|填|算)|能否教|教我|教程|等我|先等|待会|以后再|别动|先别|不要|别给|别改|不许|不需要|暂时不|(?<!能)不能|并非|没有让|哪天|刚才在|^[“「《"']|\b(?:don't|do not|he said|she said|if|would you mind explaining)\b/iu
 // Keep credentials, sharing, destructive and external actions off this path.
 // Content is only ever provided to an account model by the work runner.

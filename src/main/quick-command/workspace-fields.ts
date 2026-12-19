@@ -65,7 +65,34 @@ export function readingRoles(text:string){
 export type FieldEdit={role:string;area?:'left'|'right';from?:string;to:string}
 const assignment=/改成|换成|写成|替换为|修改为|改为/u
 const column=/^([左右])(?:栏|边|手边|列|侧|半边)的?/u
-const preservation=/[，, ]*(?:其余|其他|其它|别的|剩下的)(?:都|的|内容|部分|文字|就|保持|照样)*(?:原样|不变|原封不动|照旧|维持原样)$/u
+const preservation=/[，, ]*(?:其余|其他|其它|别的|剩下的)(?:的|内容|部分|文字|字|段落|行|栏目|对象|格式|都|就|保持|照样)*(?:原样|不变|原封不动|照旧|维持原样|不用(?:碰|动|改|修改))$/u
+
+// A "leave the rest alone" clause can narrow an already complete literal
+// assignment. It cannot make an arbitrary negative sentence a command.
+export function preservesOtherFields(raw:string,partial=false){
+  if(raw.length>250||!raw.includes('不'))return false
+  let text=raw.replace(/\s+/gu,'').replace(/[。.]$/u,'')
+  if(partial)text=text.replace(/不(?:用)?$/u,'不用动')
+  const instruction=text.replace(preservation,'')
+  return instruction!==text&&!/不|别|取消|等等|算了|停止|发送|密码|验证码|支付|删除|授权|转账|提交/u.test(instruction)&&
+    !!fieldEdits(instruction)
+}
+
+// An exact pair of fields is a content exchange. Leave shape moves,
+// formatting, partial selections and further instructions to their own scopes.
+export function pairedRoles(text:string){
+  if(text.length>130||!/对调|交换|互换/u.test(text)||
+    /位置|布局|顺序|移动|挪|排列|然后|顺便|接着|(?:同时|再|并)(?:把|将|改|换|调|加|补)|除非|还是|吗|呢|[?？]|选中|选区|改成|修改|替换|翻译|润色|新建|添加|补充|加粗|调整|颜色|大小|字号|字体|格式|样式/u.test(text))return
+  const before=text.split(/对调|交换|互换/u)[0]!
+  const after=text.slice(before.length+2).replace(/[\s，,。.！!]/gu,'')
+  if(!/^(?:一下|下)?(?:文字|文本|内容)?(?:(?:其余|其他|别的|上面|下面|底下|下方|上方|剩下)的?(?:内容|文字|部分|正文|图形|图表)?(?:都)?(?:留在原地|原封不动|不变|照旧|保持原样))?$/u.test(after))return
+  const roles=requestedRoles(before)
+  if(roles.size!==1||!fieldPair(before))return
+  return [...roles][0]
+}
+export function fieldPair(text:string){
+  return /(?:两个|2个|两块|两行|2行|两处|两段|两条|那俩)(?:[黑白蓝红绿灰]色?的?)?(?:[主副小]?标题|栏目名|内文标题|正文|图题|图表标题|图注|表注|段落|内文)|左右|两[边栏侧]|左[侧边栏].{0,32}右[侧边栏]|右[侧边栏].{0,32}左[侧边栏]/u.test(fieldTarget(text))
+}
 
 export function fieldEdits(raw:string):FieldEdit[]|undefined{
   if(raw.length>250||!assignment.test(raw)||/[《》？?!！]|顺便|如果|假如|等一下|所有|分别|选择|选中|字号|样式|正文格式|加粗|然后|一起|同时|语气|翻译|润色|撤销|只读|新增/u.test(raw))return
@@ -115,6 +142,13 @@ export function agreedFieldText(cloud:string,local:string){
     .replace(/^((?:请你?|你帮我|帮我|替我|麻烦你?|给我|先|接着|再)*(?:把|将)?第)[一二两三四五六七八九十\d]+页/u,'$1#页')
   const a=compact(phrase),b=compact(local)
   if(a===b)return phrase
+  // Seed may return digits for a spoken count. Only accept another
+  // rendering if both readings agree about the count and its unit and
+  // there is an existing phrase to match inside the document.
+  const normalizeCount=(s:string)=>s.replace(/(?<![零一二两三四五六七八九十百\d])[零一二两三四五六七八九](?=[个台件份家本条张次人支只位班])/gu,
+    d=>d==='两'?'2':String('零一二三四五六七八九'.indexOf(d)))
+  if(fields.length===1&&fields[0]?.from&&normalizeCount(a)===normalizeCount(b)&&fieldEdits(local)?.[0]?.from)
+    return local
   const parts=cloud.split(assignment)
   if(parts.length!==fields.length+1)return
   let pos=0

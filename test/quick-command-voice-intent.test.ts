@@ -301,3 +301,14 @@ it('keeps a preservation clause or readback separate from a retraction and repor
     expect(new VoiceIntent().accept(text,0,undefined,true,undefined,true,()=>true),text).toBeUndefined()
   }
 })
+
+it('only admits a complete preservation qualification in a confirmed document',()=>{
+  const intent=new VoiceIntent()
+  for(let i=0;i<8;i++)intent.level(.6)
+  const edit='请把正文里邮箱换成信箱，其他文字不用动。'
+  expect(intent.canStream(edit,true,()=>true)).toBe(true)
+  expect(intent.canStream(edit,false,()=>true)).toBe(false)
+  expect(intent.canStream(edit,true,()=>false)).toBe(false)
+  for(const text of [edit+'算了',edit+'等等',edit.replace('邮箱','密码'),edit.replace('其他文字',''),edit.replace('信箱','')])
+    expect(intent.canStream(text,true,()=>true),text).toBe(false)
+})
