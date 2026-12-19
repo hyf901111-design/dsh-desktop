@@ -6,16 +6,19 @@ import { build } from 'esbuild'
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { hash } from '../services/accounts/auth.js'
+import { selectInstructionSkill } from '../services/messaging/cloud-skills.js'
 import { AssistantMemories } from '../src/main/memory/assistant-memories'
+import { syncAccountAssistants } from '../src/main/messaging/assistant-sync'
 import { MessagingCloud } from '../src/main/messaging/cloud'
 import { AthenaService } from '../src/main/messaging/athena'
 import { MessagingService } from '../src/main/messaging/service'
 import { MessagingStore } from '../src/main/messaging/store'
 import { assistantGroupPermissions } from '../src/shared/athena-profile'
+import { restoreGuideSelections, skillsForCatalog } from '../src/shared/assistant-guides'
 
 const native = ['builtin:efund-ppt-maker', 'builtin:ework-equity-research']
 const skill = { id: 'skill-0123456789abcdef01234567', name: '会议小结', description: '整理会议纪要', instructions: '按决策和行动两段输出。' }
-const accounts = { owner: '1'.repeat(64), other: '2'.repeat(64), migration: '3'.repeat(64) }
+const accounts = { owner: '1'.repeat(64), other: '2'.repeat(64), migration: '3'.repeat(64), guides: '4'.repeat(64) }
 const profile = { name: '评审助手', character: 'athena', persona: '记录明确的偏好并给出出处。',
   model: { provider: 'ework-ark', model: 'deepseek-v4.1-flash' }, knowledgeFolderId: 'a'.repeat(32) }
 const memory = { enabled: false, records: [{
@@ -115,6 +118,66 @@ describe('account-bound assistant sync', () => {
     await json(put(path, 2, { ...profile, instructionSkills: [] }))
     expect((await json(request(path))).value.instructionSkills).toEqual([])
     await json(put(path, 3, null))
+  })
+
+  it('keeps edited instructions separate from built-ins and checks combined limits before synchronization', () => {
+    const guide = 'builtin:ework-free-data-sources'
+    const snapshot = skillsForCatalog({ ...profile, skillIds: [guide, ...native] }, []).instructionSkills
+    expect(snapshot).toHaveLength(1)
+    const altered = { ...snapshot[0], instructions: '与内置指令不同的个人说明' }
+    expect(restoreGuideSelections({ ...profile, instructionSkills: [altered] }, [guide])).toMatchObject({
+      upgrade: false, profile: { skillIds: [], instructionSkills: [altered] }
+    })
+    const many = Array.from({ length: 32 }, (_, i) => ({ ...skill, id: 'skill-' + i }))
+    const full = { ...profile, skillIds: [guide], instructionSkills: many }
+    expect(() => skillsForCatalog(full, native)).toThrow(/32/)
+    expect(skillsForCatalog(full, [guide])).toEqual({ skillIds: [guide], instructionSkills: many })
+  })
+
+  it('sends text guides through an instruction-capable catalog and upgrades to native dispatch without duplicates', async () => {
+    const guides = ['builtin:ework-finance-analysis', 'builtin:ework-free-data-sources', 'builtin:ework-workbench-components']
+    const all = [...native, ...guides]
+    const dir = await mkdtemp(join(tmpdir(), 'ework-skill-guide-sync-'))
+    const first = new MessagingStore(join(dir, 'first'), 'guides')
+    const second = new MessagingStore(join(dir, 'second'), 'guides')
+    const cloud = new MessagingCloud((route, init, signal) => request(route, 'guides', { ...init, signal }))
+    const sync = (store, nativeSkills) => syncAccountAssistants({
+      owner: 'guides', store, nativeSkills, cloud, signal: new AbortController().signal, current() {}, changed() {}
+    })
+    const read = () => json(request(syncPath('profile'), 'guides'))
+    try {
+      first.saveAthenaProfile({ ...profile, skillIds: [...all, 'builtin:unknown'], instructionSkills: [skill] })
+      await sync(first, native)
+      const before = await read()
+      expect(before.value.skillIds).toEqual(native)
+      expect(before.value.instructionSkills).toHaveLength(4)
+      for (const [name, text] of [['基础金融分析逻辑', '分析这份财报'], ['基础数据源', '核对数据来源'], ['工作台组件生成', '设计一个看板']]) {
+        const guide = selectInstructionSkill(before.value, text)
+        expect(guide.name).toBe(name)
+        expect(guide.id).not.toMatch(/^builtin:/)
+        expect(Object.keys(guide).sort()).toEqual(['description', 'id', 'instructions', 'name'])
+        expect(selectInstructionSkill(before.value, '请使用「' + name + '」')).toEqual(guide)
+      }
+      await sync(second, native)
+      expect(second.athenaProfile()).toMatchObject({ skillIds: all, instructionSkills: [skill] })
+      await sync(second, native)
+      expect(await read()).toEqual(before)
+      second.saveAthenaProfile({ ...second.athenaProfile(), skillIds: all.slice(0, -1) })
+      await sync(second, native)
+      expect(selectInstructionSkill((await read()).value, '请使用工作台组件生成')).toBeUndefined()
+      await sync(first, native)
+      expect(first.athenaProfile().skillIds).toEqual([...all.slice(0, -1), 'builtin:unknown'])
+      await sync(first, all)
+      const upgraded = await read()
+      expect(upgraded.value).toMatchObject({ skillIds: all.slice(0, -1), instructionSkills: [skill] })
+      await sync(second, all)
+      expect(await read()).toEqual(upgraded)
+      expect(second.athenaProfile().instructionSkills).toEqual([skill])
+    } finally {
+      first.close()
+      second.close()
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 
   it('atomically rejects stale writes, cascades deletion to memory and prevents resurrection', async () => {

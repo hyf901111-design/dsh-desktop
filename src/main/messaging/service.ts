@@ -27,6 +27,7 @@ import { syncMessagingHistory } from './history-sync'
 import { syncAccountAssistants } from './assistant-sync'
 import { interpretAssistantBrief, proposeAssistant, type InterpretBrief } from './assistant-plan'
 import { assistantPersona, assistantPlanDraft } from '../../shared/assistant-plan'
+import { skillsForCatalog } from '../../shared/assistant-guides'
 import type { MessagingCapabilityScope } from './capabilities'
 
 type PrivateWork = { id: string; revision?: AssistantWorkRevision; finalizing?: true }
@@ -2199,6 +2200,10 @@ export class MessagingService {
           this.current(session)
         }
         if (published.length) profile.instructionSkills = published
+        // Include the portable guides when checking the service's size and
+        // count limits, before persisting the profile or creating an agent.
+        const syncCatalog = store.directory()?.assistantSkillCatalog
+        if (syncCatalog) skillsForCatalog(profile, syncCatalog.native)
         const previous = creating ? undefined : existing?.model
         const model = profile.model
         if (model && (model.provider !== previous?.provider || model.model !== previous.model)) {

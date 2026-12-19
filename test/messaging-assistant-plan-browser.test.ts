@@ -109,8 +109,16 @@ it('shows all five built-in skills with short searchable uses and keeps the loca
     await search.fill('图表')
     expect(await list.getByRole('switch').count()).toBe(1)
     expect(await list.innerText()).toContain('工作台组件生成')
+    await list.getByRole('switch').click()
+    const help = page.locator('.im-assistant-skills p')
+    expect(await help.innerText()).toContain('保存后自动同步技能')
+    expect(await help.innerText()).not.toMatch(/暂时只能|尚不支持|云端/)
     await search.fill('指定格式')
     expect(await list.getByRole('switch').count()).toBe(5)
+    // The fixture service lacks a native report renderer. A file skill
+    // cannot silently be replaced by a plain text instruction.
+    await list.getByRole('switch', { name: '研报写作' }).click()
+    expect(await help.innerText()).toContain('尚不支持「研报写作」')
   } finally { await close() }
 }, 12000)
 

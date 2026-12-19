@@ -1,5 +1,6 @@
 import React from 'react'
 import { assistantBrief, type AssistantBrief, type AssistantPlan } from '../../shared/assistant-plan'
+import { assistantGuideIds } from '../../shared/assistant-guides'
 import { assistantGroupPermissions, ATHENA_PERSONA_LIMIT } from '../../shared/athena-profile'
 import type { MessagingDirectory } from '../../shared/messaging'
 import { Avatar } from './components'
@@ -33,7 +34,7 @@ export function SkillSyncNote({ catalog, selected, shared }: {
   catalog: SkillCatalog; selected: { id: string; name: string }[]; shared: boolean
 }) {
   if (!catalog?.instructions) return <p>当前服务暂不支持技能同步，所选技能会先保存在本机。</p>
-  const pending = selected.filter(item => item.id.startsWith('builtin:') && !catalog.native.includes(item.id))
+  const pending = selected.filter(item => item.id.startsWith('builtin:') && !catalog.native.includes(item.id) && !assistantGuideIds.includes(item.id))
   return <p>
     保存后自动同步技能。{shared ? '能与它聊天的人也可以调用。' : '当前仅你可以调用。'}
     自装技能只同步名称、说明和指令。
