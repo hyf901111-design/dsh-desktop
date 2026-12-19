@@ -1,6 +1,7 @@
 import display from './ithaca-display.woff2?inline'
 import style from './frame.css?raw'
 import voyage from './voyage.webp?inline'
+import day from './day.webp?inline'
 import portraits from './cards.webp?inline'
 import shore from './shore.webp?inline'
 import legends from './legends.webp?inline'
@@ -14,7 +15,7 @@ import { lyre } from './audio.js'
 import { icon } from './glyphs.js'
 
 const storageKey = 'odyssey.ithaca.v1'
-const PAGE_SIZE = 12
+const PAGE_SIZE = 8
 const categories = { all: '全部', unit: '角色', spell: '法术', building: '建筑' }
 const SLOTS = defaultDeck.length
 function readSettings(storage) {
@@ -41,32 +42,26 @@ const portrait = (id) =>
   `style="--x:${((id % 4) * 100) / 3}%;--y:${(Math.floor((id % 16) / 4) * 100) / 3}%;--atlas:var(--sheet${Math.floor(id / 16)})"`
 const stats = (items) =>
   '<div class="stats">' + items.map(([a, b]) => `<div><small>${a}</small><b>${b}</b></div>`).join('') + '</div>'
-function card(id, act = '', index = -1, selected = false, locked = false, recent = false) {
-  if (id == null) return `<div class="card empty" aria-label="空位 ${index + 1}"></div>`
+function card(id, act = '', index = -1, locked = false, recent = false) {
   const c = cards[id],
     name = c.name
   const content =
     `<span class="picture"><span class="portrait" ${portrait(id)}></span></span>
     <span class="cost">${c.cost}</span><span class="name">${c.label}</span>` +
-    (locked
-      ? `<i>${icon('lock', 13)}</i>`
-      : recent && !selected
-        ? '<i class="new">新</i>'
-        : selected
-          ? `<i>${icon('check', 14)}</i>`
-          : '')
-  const cls = 'card ' + c.type + (selected ? ' selected' : '') + (locked ? ' locked' : '')
+    (locked ? `<i>${icon('lock', 13)}</i>` : recent ? '<i class="new">新</i>' : '')
+  const cls = 'card ' + c.type + (locked ? ' locked' : '')
   if (!act) return `<div class="${cls}">${content}</div>`
-  const prefix = act === 'drop' ? '移出' : act === 'replace' ? '替换' : act === 'slot' ? '手牌 ' + (index + 1) + ' ' : '查看'
+  const prefix =
+    act === 'pick' && !locked
+      ? index < 0
+        ? '候选 '
+        : '出战第 ' + (index + 1) + ' 张 '
+      : act === 'slot'
+        ? '手牌 ' + (index + 1) + ' '
+        : '查看'
   return action(
     act,
-    prefix +
-      name +
-      (name === c.label ? '' : '，' + c.label) +
-      '，' +
-      c.cost +
-      ' 神力' +
-      (locked ? '，未解锁' : selected ? '，已出战' : ''),
+    prefix + name + (name === c.label ? '' : '，' + c.label) + '，' + c.cost + ' 神力' + (locked ? '，未解锁' : ''),
     content,
     cls,
     `data-id="${id}" data-at="${index}" title="${name} · ${c.text}"`,
@@ -77,11 +72,13 @@ function pack(deck, act) {
 }
 const caption = (deck) =>
   `<strong>出战卡组</strong><span class="avg" title="平均神力">${icon('crystal', 13)}${deck.length ? meanCost(deck) : '—'}</span>`
-const hint = (title, body, symbol) => `<div class="tips">${icon(symbol, 23)}<div><h3>${title}</h3><p>${body}</p></div></div>`
+const hint = (title, body, symbol) =>
+  `<div class="tips">${icon(symbol, 23)}<div><h3>${title}</h3><p>${body}</p></div></div>`
 
 export function mountIthaca(shadow, storage) {
   const shell = shadow.host,
     doc = shell.ownerDocument
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
   const face = new FontFace('Ithaca Display', 'url("' + display + '") format("woff2")')
   doc.fonts.add(face)
   void face.load().catch(() => {})
@@ -100,7 +97,15 @@ export function mountIthaca(shadow, storage) {
     screen = $('.screen'),
     modal = $('.modal'),
     notice = $('.notice')
-  for (const [k, src] of Object.entries({ sheet0: portraits, sheet1: legends, sheet2: homecoming, voyage, shore, chest }))
+  for (const [k, src] of Object.entries({
+    sheet0: portraits,
+    sheet1: legends,
+    sheet2: homecoming,
+    voyage,
+    day,
+    shore,
+    chest,
+  }))
     stage.style.setProperty('--' + k, 'url("' + src + '")')
   const size = new ResizeObserver(() => {
     const scale = Math.min(shell.clientWidth / 396, shell.clientHeight / 704)
@@ -183,8 +188,10 @@ export function mountIthaca(shadow, storage) {
   function dismiss() {
     screen.inert = false
     close()
+    if (mode === 'lobby') weather()
   }
   function leave() {
+    releaseCard()
     cancelAnimationFrame(frame)
     clearTimeout(ending)
     view?.dispose()
@@ -193,7 +200,8 @@ export function mountIthaca(shadow, storage) {
     field = null
     paused = false
     resetAim()
-    dismiss()
+    screen.inert = false
+    close()
     message('')
   }
   function journey() {
@@ -229,7 +237,8 @@ export function mountIthaca(shadow, storage) {
               '每升一级，获得一个宝箱',
               '每箱必得 2 张未拥有的牌。赢下初阵、进阶、艰险对战，分别获得 110、135、160 点经验。',
               'cards',
-            ) + hint('打完对战才有经验', '出牌至少 2 次，战败或平局也有经验。中途退出没有奖励。进度保存在本机。', 'twin')
+            ) +
+            hint('打完对战才有经验', '出牌至少 2 次，战败或平局也有经验。中途退出没有奖励。进度保存在本机。', 'twin')
       }
       ${action('close', '知道了', '知道了', 'heroButton')}`,
     )
@@ -259,7 +268,7 @@ export function mountIthaca(shadow, storage) {
     chest.querySelectorAll('i')[taps - 1].classList.add('lit')
     chest.querySelector('b').textContent = '再点 ' + (3 - taps) + ' 次'
     if (taps < 3) {
-      audio.play('knock')
+      audio.play('knock', {}, taps)
       if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
         chest
           .querySelector('.chestIcon')
@@ -306,6 +315,9 @@ export function mountIthaca(shadow, storage) {
     draft = setting.deck.slice()
     filter = 'all'
     page = 0
+    audio.score('home')
+    history = []
+    picked = null
     latest = recent
     forge()
   }
@@ -313,37 +325,88 @@ export function mountIthaca(shadow, storage) {
   function lobby() {
     leave()
     mode = 'lobby'
+    audio.score('home')
+    if (active && doc.hasFocus()) audio.resume()
     screen.className = 'screen lobby'
     screen.innerHTML = `<header class="lobbyHead">
-      <h1>伊萨卡之战</h1>${journey()}${round('rules', '对战规则', 'help')}${soundKey()}
+      <b lang="en">ODYSSEY · III</b>${journey()}${round('rules', '对战规则', 'help')}${soundKey()}
     </header>
-    <div class="opponent"></div>
-    <div class="inner">
-      <div class="bar"><strong>出战卡组</strong>${action('edit', '编辑卡组', '编辑卡组' + icon('next', 15))}</div>
-      ${pack(setting.deck, 'info')}
-      <div class="launch">${action('go', '开始对战', '开始对战', 'heroButton')}</div>
+    <div class="cover bordered">
+      <h1 lang="en" aria-label="伊萨卡之战">Battle for Ithaca</h1>
+      <button type="button" data-do="intel" class="illustration" aria-label="查看对手卡组" tabindex="-1"></button><canvas class="weather" width="376" height="500" aria-hidden="true"></canvas>
+      <i class="corners"></i>
+    </div>
+    <div class="menu bordered">
+      <div class="opponent"></div>
+      <div class="actions">${action('go', '开始对战', '开始对战', 'heroButton')}
+        <div class="deckPeek">${action('edit', '编辑卡组', '编辑卡组', 'secondary')}
+        <div class="fan" aria-label="出战卡组预览">${setting.deck.map((id, i) => card(id, 'info', i)).join('')}</div></div>
+      </div>
     </div>`
     opponent()
+    weather()
   }
   function opponent() {
     const { level } = setting,
       f = factions[level]
+    $('.illustration').style.setProperty('--scene', level * 50 + '%')
+    if (!reduced.matches)
+      $('.illustration').animate([{ opacity: 0.1 }, { opacity: 1 }], { duration: 380, easing: 'steps(8)' })
     $('.opponent').innerHTML =
+      action('prev', '上一位对手', icon('back', 21)) +
       action(
         'intel',
         '了解对手' + f.name,
-        `<span class="panorama" style="--scene:${level * 50}%"></span>
-        <span class="opName"><strong>${f.name}</strong><small>${f.level}</small></span>`,
+        `<span class="opName"><strong>${f.name}</strong><small>${f.level}</small></span>
+         <span class="story">${['他举起巨石，挡住了归乡的船。', '酒已倒满。别让你的战士饮下它。', '浪头越过城墙，海神正在索债。'][level]}</span>`,
         'faction',
       ) +
-      `<div class="arrows">${action('prev', '上一位对手', icon('back', 21))}${action('next', '下一位对手', icon('next', 21))}</div>`
+      action('next', '下一位对手', icon('next', 21))
   }
+  function weather(t = 0) {
+    cancelAnimationFrame(frame)
+    if (mode !== 'lobby' || disposed || !active || dialog || doc.hidden || reduced.matches) return
+    if (!t || t - start > 62) {
+      start = t
+      const c = $('.weather').getContext('2d'),
+        night = setting.level,
+        time = t * 0.001
+      c.clearRect(0, 0, 376, 500)
+      c.fillStyle = '#fff'
+      for (let i = 0; i < 66; i++) {
+        const speed = night === 2 ? 2.53 : 1
+        const beat = (time * (0.15 + (i % 6) * 0.054) * speed + i * 0.637) % 1
+        const x =
+          (i * 109 + Math.round(beat * (night === 2 ? -79 : 42) + 9 * Math.sin(time * (1 + (i % 3) * 0.5) + i)) + 376) %
+          376
+        const y = Math.round(night === 2 ? beat * 510 : (i * 77 + 520 - beat * (night === 1 ? 122 : 68)) % 500)
+        if (beat < 0.08 || beat > 0.9 || y < 18) continue
+        if (night === 2) {
+          for (let k = 0; k < 5; k++) c.fillRect(x - (k >> 1), y + k, 1, 1)
+        } else {
+          c.fillRect(x, y, i % 6 ? 1 : 2, 1)
+          if (i % 4 === 0 && beat > 0.4 && beat < 0.52) {
+            c.fillRect(x - 2, y, 5, 1)
+            c.fillRect(x, y - 2, 1, 5)
+          }
+        }
+      }
+      for (let i = 0; i < 30; i++) {
+        const phase = (time * 0.71 + i * 0.789) % 1
+        const x = ((i * 67) % 376) + Math.round(phase * 16)
+        const y = 464 + ((i * 5) % 36) + Math.round(3 * Math.sin(phase * 6.28))
+        c.fillRect(x, y, Math.round(6 * Math.sin(phase * Math.PI)), 1)
+      }
+    }
+    frame = requestAnimationFrame(weather)
+  }
+
   function rules() {
     sheet(
       'rules',
       `<h2>对战规则</h2>
-      ${hint('摧毁红方王宫', '你守蓝方。打掉敌方王宫即刻获胜。先破一座哨塔，就能在那一路过桥部署。', 'castle')}
-      ${hint('组建 8 张牌的队伍', '前 4 张是起手牌。打出一张，下一张补入手中。点击卡牌查看能力，左右切换电脑对手。', 'cards')}
+      ${hint('摧毁对岸的王宫', '我方在下，实心血条。敌方在上，斜纹血条。攻破一座哨塔，就能在这条路过桥部署。', 'castle')}
+      ${hint('组建 8 张牌的队伍', '前 4 张是起手牌。打出一张，下一张补入手中。在卡组里点两次牌查看能力。', 'cards')}
       ${hint('花费神力出牌', '把手牌拖到场内，也可以点牌后再点位置。角色自动进攻，法术可打全场。神力最多 10 点。', 'crystal')}
       ${hint('两分钟决胜', '最后 30 秒神力加速。时间到，存活据点多的一方胜。持平则加时 30 秒，先破塔者胜，仍平则比据点总生命。', 'twin')}
       ${hint('升级开箱', '升一级就能开一个宝箱，必得两张新牌。点大厅顶部的等级查看进度。', 'crown')}
@@ -361,47 +424,207 @@ export function mountIthaca(shadow, storage) {
       'replace',
     )
   }
+  let picked = null,
+    history = [],
+    handDrag = null,
+    lastWheel = -Infinity
+
+  function candidates() {
+    const p = setting.progress
+    const newest = p.earned.slice().reverse()
+    return newest
+      .map((id) => cards[id])
+      .concat(cards.filter((c) => !newest.includes(c.id)))
+      .filter((c) => !draft.includes(c.id) && (filter === 'all' || filter === c.type))
+  }
   function forge() {
     dismiss()
     mode = 'forge'
     screen.className = 'screen forge'
-    const p = setting.progress
-    const displayed = [...p.earned]
-      .reverse()
-      .map((id) => cards[id])
-      .concat(cards.filter((c) => !p.earned.includes(c.id)))
-      .filter((c) => filter === 'all' || filter === c.type)
-    const pages = Math.ceil(displayed.length / PAGE_SIZE)
+    const p = setting.progress,
+      displayed = candidates()
+    const pages = Math.max(1, Math.ceil(displayed.length / PAGE_SIZE))
     page = clamp(page, 0, pages - 1)
     const items = displayed.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
     const pager =
       pages === 1
-        ? '<span>共 ' + displayed.length + ' 张</span>'
-        : action('minus', '上一页卡牌', icon('back', 19), '', page ? '' : 'disabled') +
+        ? ''
+        : action('minus', '上一页卡牌', icon('back', 20), '', page ? '' : 'disabled') +
           Array.from({ length: pages }, (_, i) =>
             action(
               'page',
               '第 ' + (i + 1) + ' 页卡牌',
-              String(i + 1),
+              '<i></i>',
               page === i ? 'current' : '',
               `data-at="${i}"${page === i ? ' aria-current="page"' : ''}`,
             ),
           ).join('') +
-          action('plus', '下一页卡牌', icon('next', 19), '', page + 1 < pages ? '' : 'disabled')
-    screen.innerHTML = `<header class="cap">${action('back', '返回', icon('back', 21) + '返回')}<h2>编辑卡组</h2>
-      ${action('default', '恢复默认卡组', icon('reset', 15) + '默认')}</header>
-      <div class="bar">${caption(draft)}<b>${draft.length} / 8</b></div>${pack(draft, 'drop')}
+          action('plus', '下一页卡牌', icon('next', 20), '', page + 1 < pages ? '' : 'disabled')
+    screen.innerHTML = `<header class="cap">${action('back', '返回', icon('back', 22) + '返回')}<h2 lang="en">War Deck</h2>
+      ${action('undo', '撤销上次换牌', icon('reset', 16) + '撤销', '', history.length ? '' : 'disabled')}</header>
+      <div class="bar">${caption(draft)}<small class="instruction">首行是起手牌</small></div>${pack(draft, 'pick')}
+      <div class="guide bordered" aria-live="polite"></div>
       <div class="filter"><strong>卡牌库 <small>${rank(p).owned} / ${cards.length}</small></strong>
       ${Object.entries(categories)
         .map(([v, name]) =>
-          action('filter', name, name, filter === v ? 'active' : '', `data-group="${v}" aria-pressed="${filter === v}"`),
+          action(
+            'filter',
+            name,
+            name,
+            filter === v ? 'active' : '',
+            `data-group="${v}" aria-pressed="${filter === v}"`,
+          ),
         )
         .join('')}</div>
-      <div class="pool pack">${items.map((c) => card(c.id, 'info', c.id, draft.includes(c.id), !owned(p, c.id), latest && p.earned.slice(-2).includes(c.id))).join('')}</div>
+      <div class="pool pack">${items.map((c) => card(c.id, 'pick', -1, !owned(p, c.id), latest && p.earned.slice(-2).includes(c.id))).join('') || '<p>这类卡牌已全部上阵</p>'}</div>
       <nav class="pager" aria-label="卡牌翻页">${pager}</nav>
-      <div class="save"><p>${draft.length < 8 ? '再选 ' + (8 - draft.length) + ' 张即可出战' : '前 4 张为起手牌'}<br>上方移出，下方选牌</p>
-      ${action('save', '保存卡组', '保存卡组', 'heroButton', usableDeck(p, draft) ? '' : 'disabled')}</div>`
+      <div class="save">${action('default', '恢复默认卡组', '恢复默认', 'secondary', draft.join() === defaultDeck.join() ? 'disabled' : '')}
+        ${action('save', '保存卡组', '保存卡组', 'heroButton', usableDeck(p, draft) ? '' : 'disabled')}</div>`
+    selection()
   }
+  function selection() {
+    for (const btn of screen.querySelectorAll('[data-do="pick"]')) {
+      const chosen = picked === Number(btn.dataset.id)
+      btn.classList.toggle('chosen', chosen)
+      btn.setAttribute('aria-pressed', String(chosen))
+    }
+    const c = cards[picked]
+    $('.instruction').textContent = c ? (draft.includes(c.id) ? '选一张牌互换' : '选择要替换的出战牌') : '首行是起手牌'
+    $('.guide').innerHTML = c
+      ? `<div><strong>${c.name}</strong><small>${c.role}${c.air && c.type === 'unit' ? ' · 可对空' : ''}</small><p>${c.text.split(/[。；]/)[0]}</p></div>
+      ${action('info', '查看' + c.name + '详情', '详情' + icon('next', 14), 'read', `data-id="${c.id}"`)}`
+      : `<div class="intro">${icon('cards', 22)}<div><b>把下方的牌拖进卡组</b><p>也可以各点一张互换，点两次查看详情</p></div></div>`
+  }
+  function clearPick() {
+    picked = null
+    if (mode === 'forge' && $('.guide')) selection()
+  }
+  function adjust(next, undo = false) {
+    if (!usableDeck(setting.progress, next) || draft.join() === next.join()) return
+    if (!undo) {
+      history.push(draft)
+      if (history.length > 32) history.shift()
+    }
+    const focus = shadow.activeElement?.matches(':focus-visible') ? shadow.activeElement.dataset.id : null
+    const prior = draft
+    const before = new Map(
+      [...screen.querySelectorAll('[data-do="pick"]')].map((el) => [el.dataset.id, el.getBoundingClientRect()]),
+    )
+    draft = next
+    picked = null
+    forge()
+    if (focus) screen.querySelector('[data-id="' + focus + '"]')?.focus({ preventScroll: true })
+    audio.play('swap')
+    if (reduced.matches) return
+    // Reuse actual positions so animation follows a swap even in a resized panel.
+    const scale = stage.getBoundingClientRect().width / W
+    if (!scale) return
+    for (const el of screen.querySelectorAll('[data-do="pick"]')) {
+      const from = before.get(el.dataset.id),
+        to = el.getBoundingClientRect()
+      if (!from || Math.abs(from.top - to.top) + Math.abs(from.left - to.left) < 2) continue
+      const x = (from.left - to.left) / scale,
+        y = (from.top - to.top) / scale
+      const moves = prior.includes(+el.dataset.id) || draft.includes(+el.dataset.id)
+      el.animate(
+        [
+          { transform: `translate(${x}px,${y}px)`, zIndex: moves ? 8 : 0 },
+          {
+            transform: `translate(${x * 0.43}px,${y * 0.43 - (moves ? 12 : 0)}px) rotate(${moves ? Math.sign(y || x) * 4 : 0}deg)`,
+            zIndex: moves ? 8 : 0,
+            offset: 0.47,
+          },
+          { transform: 'none', zIndex: moves ? 8 : 0 },
+        ],
+        { duration: moves ? 286 : 174, easing: 'cubic-bezier(.21,.63,.28,1)' },
+      )
+    }
+  }
+  function swap(a, b) {
+    if (!owned(setting.progress, a) || !owned(setting.progress, b) || a === b) return false
+    if (!draft.includes(a) && !draft.includes(b)) return false
+    adjust(draft.map((id) => (id === a ? b : id === b ? a : id)))
+    return true
+  }
+  function pick(id) {
+    if (!owned(setting.progress, id) || id === picked) {
+      examine(id)
+      return
+    }
+    if (picked !== null && swap(picked, id)) return
+    picked = id
+    selection()
+  }
+  function grip(e) {
+    const button = e.target.closest('[data-do="pick"]:not(.locked)')
+    if (!active || dialog || !button || !e.isPrimary || e.button !== 0) return
+    releaseCard()
+    audio.wake()
+    // Capture only after the pointer crosses the drag threshold. Normal
+    // clicks, pen taps and keyboard activation all use the same pick path.
+    handDrag = { button, id: +button.dataset.id, pointer: e.pointerId, x: e.clientX, y: e.clientY }
+  }
+  function moveCard(e) {
+    const grip = handDrag
+    if (grip.pointer !== e.pointerId) return
+    if (!e.buttons) {
+      releaseCard()
+      return
+    }
+    if (!grip.ghost) {
+      if (Math.hypot(e.clientX - grip.x, e.clientY - grip.y) < 5) return
+      stage.setPointerCapture(grip.pointer)
+      const ghost = doc.createElement('div')
+      ghost.className = 'lift'
+      ghost.setAttribute('aria-hidden', 'true')
+      ghost.innerHTML = card(grip.id)
+      grip.ghost = ghost
+      grip.button.classList.add('held')
+      stage.append(ghost)
+      audio.play('deal')
+    }
+    const box = stage.getBoundingClientRect(),
+      scale = box.width / W
+    if (scale <= 0) return
+    grip.ghost.style.transform = `translate(${(e.clientX - box.left) / scale - 42}px,${(e.clientY - box.top) / scale - 59}px) rotate(-5deg)`
+    const candidate = shadow.elementFromPoint(e.clientX, e.clientY)?.closest('[data-do="pick"]:not(.locked)')
+    const target =
+      candidate && candidate !== grip.button && (draft.includes(grip.id) || draft.includes(+candidate.dataset.id))
+        ? candidate
+        : null
+    if (target !== grip.target) {
+      grip.target?.classList.remove('landing')
+      target?.classList.add('landing')
+      grip.target = target
+    }
+  }
+  function releaseCard(e) {
+    const grip = handDrag
+    if (!grip || (e && e.pointerId !== grip.pointer)) return
+    handDrag = null
+    grip.ghost?.remove()
+    grip.button.classList.remove('held')
+    grip.target?.classList.remove('landing')
+    if (stage.hasPointerCapture(grip.pointer)) stage.releasePointerCapture(grip.pointer)
+    if (e?.type === 'pointerup' && grip.ghost && grip.target) swap(grip.id, +grip.target.dataset.id)
+  }
+  function turnPage(change) {
+    const target = clamp(page + change, 0, Math.max(0, Math.ceil(candidates().length / PAGE_SIZE) - 1))
+    if (page === target) return
+    if (!draft.includes(picked)) picked = null
+    page = target
+    forge()
+    audio.play('deal')
+    if (!reduced.matches)
+      $('.pool').animate(
+        [
+          { transform: `translateX(${18 * Math.sign(change)}px)`, opacity: 0.28 },
+          { transform: 'none', opacity: 1 },
+        ],
+        { duration: 190 },
+      )
+  }
+
   function attributes(c) {
     if (c.type === 'spell') {
       const trait = { 25: '治疗', 26: '护盾', 42: '召唤数', 43: '持续秒数' }[c.id] || '总伤害'
@@ -428,10 +651,9 @@ export function mountIthaca(shadow, storage) {
     const c = cards[id],
       deck = mode === 'lobby' ? setting.deck : draft
     const flag = deck.includes(id),
-      full = deck.length === 8,
       locked = !owned(setting.progress, id)
     const extra = `data-id="${id}"`
-    const label = mode === 'lobby' ? '编辑卡组' : flag ? '移出卡组' : full ? '替换上阵' : '加入卡组'
+    const label = mode === 'lobby' ? '编辑卡组' : flag ? '选择这张出战牌' : '选择替换位置'
     const preview = rotate
       ? '<div class="model"><canvas aria-label="旋转查看模型"></canvas><small>拖动旋转</small></div>'
       : `<div class="artwork portrait" ${portrait(id)}></div>`
@@ -444,13 +666,7 @@ export function mountIthaca(shadow, storage) {
       ${
         locked
           ? '<div class="lockNotice">' + icon('lock', 16) + '战斗升级后，开启卡牌宝箱解锁</div>'
-          : action(
-              mode === 'lobby' ? 'edit' : flag ? 'drop' : full ? 'which' : 'add',
-              label,
-              label,
-              'heroButton' + (flag && mode !== 'lobby' ? ' remove' : ''),
-              extra,
-            )
+          : action(mode === 'lobby' ? 'edit' : 'equip', label, label, 'heroButton', extra)
       }`,
       true,
       'detail',
@@ -465,17 +681,6 @@ export function mountIthaca(shadow, storage) {
     }
   }
 
-  function which(id) {
-    sheet(
-      'which',
-      `<h2>替换上阵</h2><p>选择一张出战牌，换成<strong>${cards[id].name}</strong></p>
-      <div data-new="${id}">${pack(draft, 'replace')}</div>
-      ${action('close', '取消替换', '取消替换', 'secondary')}`,
-      true,
-      'replace',
-    )
-  }
-
   function begin() {
     leave()
     if (!usableDeck(setting.progress, setting.deck)) setting.deck = defaultDeck.slice()
@@ -486,7 +691,7 @@ export function mountIthaca(shadow, storage) {
     screen.innerHTML = `<header class="matchhead"><div class="portrait" ${portrait(f.id)}></div>
       <span class="enemy">${f.name}</span>
       <div class="clock">02:00</div>${soundKey()}${round('pause', '暂停游戏')}</header>
-      <div class="field" role="application" aria-label="伊萨卡战场，选择手牌后在下方蓝色领地部署">
+      <div class="field" role="application" aria-label="伊萨卡战场，选择手牌后在下方领地部署">
         <canvas data-ground></canvas><canvas data-world></canvas><canvas data-vfx></canvas>
       </div>
       <div class="rack"><div class="energy">${icon('crystal', 21)}<span class="power">6</span>
@@ -500,18 +705,33 @@ export function mountIthaca(shadow, storage) {
     paint(0)
     start = performance.now()
     bank = 0
-    audio.reset()
+    audio.score('march', setting.level)
     audio.play('start')
-    message('拖动手牌到下方领地，进攻红方王宫', '', 3450)
+    message('拖动手牌到下半场，攻占对岸王宫', '', 3450)
     stage.focus({ preventScroll: true })
     frame = requestAnimationFrame(loop)
   }
-  function drawCards() {
+  function drawCards(dealt = -1) {
     const p = g.sides[1]
     $('.hand').innerHTML =
       `<div class="next"><small>下一张</small>${card(p.queue[0])}</div>` +
       p.hand.map((id, slot) => card(id, 'slot', slot)).join('')
     handTone()
+    if (dealt !== -1 && !reduced.matches) {
+      const next = $('.next').getBoundingClientRect(),
+        slot = $('[data-do="slot"][data-at="' + dealt + '"]'),
+        rect = slot.getBoundingClientRect(),
+        scale = stage.getBoundingClientRect().width / W
+      if (scale)
+        slot.animate(
+          [
+            { transform: 'translateX(' + (next.left - rect.left) / scale + 'px) scale(.58)', opacity: 0.56 },
+            { transform: 'translateY(-6px)', opacity: 1, offset: 0.78 },
+            { transform: 'none' },
+          ],
+          { duration: 258, easing: 'cubic-bezier(.2,.8,.38,1)' },
+        )
+    }
   }
   function handTone() {
     const p = g.sides[1]
@@ -566,21 +786,19 @@ export function mountIthaca(shadow, storage) {
     }
     $('.charge>div').style.transform = 'scaleX(' + player.energy / 10 + ')'
     const events = g.events.splice(0)
-    let spawn = false
     for (const ev of events) {
-      if (ev.type === 'double') $('.energy .label').textContent = '神力 ×2'
+      if (ev.type === 'double') {
+        $('.energy .label').textContent = '神力 ×2'
+        audio.score('rush')
+      }
       if (ev.type === 'overtime' || ev.type === 'double') {
         message(ev.type === 'double' ? '神力加倍' : '加时 · 先破塔者胜', 'banner')
         audio.play('start')
       }
-      if (ev.type === 'fall' && ev.id === -1) message(ev.side === 1 ? '我方哨塔陷落' : '破塔 · 该路可过桥部署', 'banner')
-      if (ev.type === 'spawn') {
-        spawn = true
-        continue
-      }
-      audio.play(ev.type)
+      if (ev.type === 'fall' && ev.id === -1)
+        message(ev.side === 1 ? '我方哨塔陷落' : '破塔 · 该路可过桥部署', 'banner')
+      audio.play(ev.type, ev)
     }
-    if (spawn) audio.play('spawn')
     view.draw(g, aim, dt, events)
   }
   function loop(t) {
@@ -596,7 +814,6 @@ export function mountIthaca(shadow, storage) {
       tick(g)
       bank -= DT
     }
-    audio.pulse(g.time, g.double)
     paint(dt)
     if (g.result) {
       resetAim()
@@ -605,9 +822,21 @@ export function mountIthaca(shadow, storage) {
       summary = settle(setting.progress, g)
       setting.progress = summary.progress
       save()
+      audio.score('rest')
       audio.play(g.result.winner === 1 ? 'win' : 'loss')
-      ending = setTimeout(result, 470)
+      finish(t)
     } else frame = requestAnimationFrame(loop)
+  }
+  function finish(t) {
+    // Hold the board while the last volley lands so the keep can crumble.
+    const aftermath = (now) => {
+      if (!g?.result || disposed || !active) return
+      view.draw(g, aim, Math.min(0.06, (now - start) * 0.001), [])
+      start = now
+      if (now - t < 820) frame = requestAnimationFrame(aftermath)
+    }
+    if (!reduced.matches) frame = requestAnimationFrame(aftermath)
+    ending = setTimeout(result, reduced.matches ? 160 : 850)
   }
   function result() {
     if (!g?.result || disposed) return
@@ -690,7 +919,24 @@ export function mountIthaca(shadow, storage) {
       return
     }
     if (!paused) audio.wake()
-    if (!['go', 'advance', 'pause', 'retreat', 'resume', 'knock'].includes(act)) audio.play('select')
+    if (
+      ![
+        'go',
+        'advance',
+        'pause',
+        'retreat',
+        'resume',
+        'knock',
+        'minus',
+        'plus',
+        'page',
+        'save',
+        'undo',
+        'default',
+        'home',
+      ].includes(act)
+    )
+      audio.play('select')
     switch (act) {
       case 'prev':
       case 'next':
@@ -726,20 +972,22 @@ export function mountIthaca(shadow, storage) {
         edit()
         break
       case 'minus':
-        page--
-        forge()
+        turnPage(-1)
         break
       case 'plus':
-        page++
-        forge()
+        turnPage(1)
         break
       case 'page':
-        page = Number(btn.dataset.at)
-        forge()
+        turnPage(Number(btn.dataset.at) - page)
+        break
+      case 'pick':
+        pick(id)
+        break
+      case 'undo':
+        if (history.length) adjust(history.pop(), true)
         break
       case 'default':
-        draft = defaultDeck.slice()
-        forge()
+        adjust(defaultDeck.slice())
         break
       case 'back':
         if (setting.deck.join(',') === draft.join(',')) lobby()
@@ -751,26 +999,16 @@ export function mountIthaca(shadow, storage) {
           )
         break
       case 'filter':
+        if (!draft.includes(picked)) picked = null
         filter = btn.dataset.group
         page = 0
         forge()
         break
-      case 'which':
-        if (owned(setting.progress, id)) which(id)
-        break
-      case 'replace':
-        draft[Number(btn.dataset.at)] = Number(btn.closest('[data-new]').dataset.new)
-        audio.play('swap')
-        forge()
-        break
-      case 'drop':
-        draft = draft.filter((v) => v !== id)
-        forge()
-        break
-      case 'add':
-        if (owned(setting.progress, id) && draft.length < 8 && !draft.includes(id)) draft.push(id)
-        audio.play('swap')
-        forge()
+      case 'equip':
+        if (!owned(setting.progress, id)) return
+        dismiss()
+        picked = id
+        selection()
         break
       case 'save':
         if (!usableDeck(setting.progress, draft)) return
@@ -803,7 +1041,7 @@ export function mountIthaca(shadow, storage) {
   }
 
   function worldPoint(e) {
-    const box = field.getBoundingClientRect()
+    const box = field.querySelector('[data-ground]').getBoundingClientRect()
     if (
       !box.width ||
       !box.height ||
@@ -816,6 +1054,10 @@ export function mountIthaca(shadow, storage) {
     return point(((e.clientX - box.left) * W) / box.width, ((e.clientY - box.top) * H) / box.height, g, aim.slot)
   }
   function pointerDown(e) {
+    if (mode === 'forge') {
+      grip(e)
+      return
+    }
     if (!g || g.result || paused || !active || !e.isPrimary || e.button !== 0 || drag) return
     const btn = e.target.closest('[data-do="slot"]')
     if (!btn && !field.contains(e.target)) return
@@ -836,10 +1078,18 @@ export function mountIthaca(shadow, storage) {
     aim.pointer = worldPoint(e)
   }
   function pointerMove(e) {
+    if (handDrag) {
+      moveCard(e)
+      return
+    }
     if (!g || paused || g.result || aim.slot < 0 || !e.isPrimary || (drag && drag.id !== e.pointerId)) return
     aim.pointer = worldPoint(e)
   }
   function pointerUp(e) {
+    if (handDrag) {
+      releaseCard(e)
+      return
+    }
     if (!drag || e.pointerId !== drag.id) return
     const { card, repeat } = drag
     drag = null
@@ -859,9 +1109,10 @@ export function mountIthaca(shadow, storage) {
       return
     }
     if (deploy(g, 1, aim.slot, p.x, p.y)) {
+      const slot = aim.slot
       resetAim()
       message('')
-      drawCards()
+      drawCards(slot)
       paint(0)
     }
   }
@@ -880,7 +1131,9 @@ export function mountIthaca(shadow, storage) {
     if (e.repeat) return
     if (e.key === 'Escape') {
       e.preventDefault()
-      if (paused) resume()
+      if (handDrag) releaseCard()
+      else if (mode === 'forge' && picked !== null && !dialog) clearPick()
+      else if (paused) resume()
       else if (['unseal', 'reward'].includes(dialog)) lobby()
       else if (dialog && dialog !== 'result') dismiss()
       else if (g && !g.result) {
@@ -891,23 +1144,50 @@ export function mountIthaca(shadow, storage) {
       } else if (mode === 'forge' && !dialog) $('[data-do="back"]').click()
       return
     }
-    if (dialog || drag) return
+    if (dialog || drag || handDrag) return
+    if (mode === 'forge' && ['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+      e.preventDefault()
+      turnPage(e.key === 'ArrowLeft' ? -1 : 1)
+      return
+    }
     if (g && !g.result && /^[1-4]$/.test(e.key)) {
       audio.wake()
       choose(Number(e.key) - 1)
     }
   }
   function freeze() {
+    releaseCard()
+    cancelAnimationFrame(frame)
     pause()
     audio.quiet()
   }
   function suspend() {
     if (doc.hidden) freeze()
+    else if (active) focus()
     model?.visible(active && !doc.hidden)
   }
+  function focus() {
+    if (!active || disposed || doc.hidden) return
+    if (mode === 'lobby') weather()
+    if (!paused) audio.resume()
+  }
   function pointerCancel(e) {
+    releaseCard(e)
     if (drag && e.pointerId === drag.id) resetAim()
   }
+  stage.addEventListener(
+    'wheel',
+    (e) => {
+      if (!active || mode !== 'forge' || dialog || handDrag || !e.target.closest('.pool,.pager') || e.ctrlKey) return
+      e.preventDefault()
+      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
+      if (Math.abs(delta) > 3 && e.timeStamp - lastWheel > 320) {
+        turnPage(Math.sign(delta))
+        lastWheel = e.timeStamp
+      }
+    },
+    { passive: false },
+  )
   stage.addEventListener('keydown', keyboard)
   stage.addEventListener('click', perform)
   stage.addEventListener('pointerdown', pointerDown)
@@ -917,18 +1197,26 @@ export function mountIthaca(shadow, storage) {
   stage.addEventListener('lostpointercapture', pointerCancel)
   stage.addEventListener('pointerleave', () => {
     if (!drag) aim.pointer = null
+    if (handDrag && !handDrag.ghost) releaseCard()
   })
   stage.addEventListener('contextmenu', (e) => {
     e.preventDefault()
     if (g) resetAim()
+    if (mode === 'forge' && active && !dialog) {
+      releaseCard()
+      const el = e.target.closest('[data-do=pick]')
+      if (el) examine(+el.dataset.id)
+    }
   })
   window.addEventListener('blur', freeze)
+  window.addEventListener('focus', focus)
   doc.addEventListener('visibilitychange', suspend)
   lobby()
   return {
     visible(flag) {
       active = flag
       if (!active) freeze()
+      else if (doc.hasFocus()) focus()
       model?.visible(active && !doc.hidden)
     },
     dispose() {
@@ -938,6 +1226,7 @@ export function mountIthaca(shadow, storage) {
       size.disconnect()
       audio.dispose()
       window.removeEventListener('blur', freeze)
+      window.removeEventListener('focus', focus)
       doc.removeEventListener('visibilitychange', suspend)
       doc.fonts.delete(face)
       shadow.replaceChildren()

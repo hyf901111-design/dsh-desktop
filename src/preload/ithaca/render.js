@@ -40,7 +40,6 @@ export function point(x, y, g, slot) {
   return hit ? { x: hit.x, y: hit.y } : target
 }
 
-const pigment = (s) => (s === 1 ? '#5beaff' : '#ff5840')
 const height = (e) =>
   e.hex > 0
     ? 1.12
@@ -63,20 +62,14 @@ const height = (e) =>
 export function scene(canvas) {
   let renderer
   try {
-    const gl = canvas.getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'low-power' })
+    const gl = canvas.getContext('webgl2', { alpha: true, antialias: false, powerPreference: 'low-power' })
     if (!gl) return
-    renderer = new T.WebGLRenderer({ canvas, context: gl, alpha: true, antialias: true })
+    renderer = new T.WebGLRenderer({ canvas, context: gl, alpha: true, antialias: false })
   } catch {
     return
   }
   const scene = new T.Scene()
-  scene.add(new T.HemisphereLight(0xfff3ea, 0x754e6b, 1.06))
-  const key = new T.DirectionalLight(0xffe4b9, 2.63)
-  key.position.set(-8, 9, 7)
-  scene.add(key)
-  const rim = new T.DirectionalLight(0xaadfff, 2.77)
-  rim.position.set(4, 6, -9)
-  scene.add(rim)
+
   const models = sculptures()
   return {
     scene,
@@ -170,229 +163,276 @@ function line(c, x, y, ex, ey, color, size) {
   c.lineTo(ex, ey)
   c.stroke()
 }
-function glow(c, x, y, r, color) {
-  const f = c.createRadialGradient(x, y, 0, x, y, r)
-  f.addColorStop(0, color)
-  f.addColorStop(1, color.slice(0, 7) + '00')
-  c.fillStyle = f
-  c.fillRect(x - r, y - r, r * 2, r * 2)
+const ink = '#000',
+  white = '#fff'
+function star(c, x, y, r, color = white) {
+  c.fillStyle = color
+  c.fillRect(Math.round(x - r), Math.round(y), Math.round(r * 2 + 1), 1)
+  c.fillRect(Math.round(x), Math.round(y - r), 1, Math.round(r * 2 + 1))
+  if (r > 2) c.fillRect(Math.round(x - 1), Math.round(y - 1), 3, 3)
 }
-function ground(c, g, aim, t, forts) {
-  // Small moving wavelets over the painted strait, and four oil lamps.
-  c.save()
-  c.beginPath()
-  for (const [x, w] of [
-    [0, 84],
-    [124, 148],
-    [312, 84],
-  ])
-    c.rect(x, mid - 30, w, 60)
-  c.clip()
-  for (let i = 0; i < 64; i++) {
-    const x = ((i * 127 + 8 * t) % 440) - 24,
-      y = mid + sin(i * 62) * 20 + 2 * sin(0.91 * t + i),
-      r = 4 + 3 * sin(t * 3 + i)
-    c.globalAlpha = 0.135 + 0.112 * sin(i * 2 + t * 3)
-    line(c, x, y, x + r, y - 0.8, '#a0ffff', 1.23)
+function cut(c, x, y, ex, ey, w = 1) {
+  line(c, x, y, ex, ey, ink, w + 2)
+  line(c, x, y, ex, ey, white, w)
+}
+function flame(c, x, y, t, k) {
+  const phase = Math.floor(t * 9 + 4 * k)
+  for (let i = 0; i < 3; i++) {
+    const h = 3 + Math.round(2 * sin(phase + i * 2.77))
+    c.fillStyle = i === 1 ? white : ink
+    c.fillRect(x + i * 2 - 2, y - h, 2, h + 2)
+    c.fillStyle = white
+    c.fillRect(x + i * 2 - 2, y - h - 1, 1, 2)
+    const p = (t * 1.4 + i * 0.31 + k) % 1
+    c.fillRect(Math.round(x + 3 * sin(5 * p + i + k)), Math.round(y - p * 12), 1, 1)
   }
-  c.restore()
-  for (const [x, y] of [
-    [24, 171],
-    [371, 171],
-    [28, 273],
-    [367, 273],
-    [29, 461],
-    [368, 461],
-    [85, 200],
-    [124, 200],
-    [272, 200],
-    [309, 200],
-    [84, 267],
-    [124, 267],
-    [272, 267],
-    [310, 267],
-  ]) {
-    const k = x * 0.6 + y
-    glow(c, x, y, 22 + 4 * sin(k + 7 * t), '#ff8d0277')
-    for (let i = 0; i < 4; i++) {
-      const p = (t * 0.84 + i * 0.28 + k) % 1
-      fill(c, x + 3.5 * sin(k + t * 5 + 7 * i), y - 16 * p, 1 - p * 0.6, 1.8 - p, '#ffdd8b')
+}
+function strait(c, t) {
+  // Stone chips at the edges of the approaches leave the main lanes quiet.
+  c.fillStyle = white
+  c.globalAlpha = 0.46
+  for (let i = 0; i < 136; i++) {
+    const x = 46 + ((i * 167) % 296),
+      y = 58 + ((i * 151) % 418)
+    if (Math.abs(y - mid) < 42 || Math.abs(x - half) < 35 || i % 7 === 0) continue
+    c.fillRect(x, y, (i % 3) + 1, 0.75)
+    if (i % 4 === 0) c.fillRect(x + 5, y - 1, 2, 0.7)
+  }
+  c.globalAlpha = 1
+  for (let i = 0; i < 79; i++) {
+    const x = Math.floor(((i * 139 + t * 16) % 418) - 13)
+    if (Math.abs(Math.abs(x - half) - 94) < 23) continue
+    const y = Math.floor(mid + sin(i * 62) * 24 + 2 * sin(t * 3 + i))
+    const r = 2 + Math.round(2 * sin(t * 3 + i))
+    c.fillStyle = i % 3 === 0 ? ink : white
+    c.fillRect(x, y, r * 2, 1)
+    c.fillRect(x + r * 2, y - 1, r, 1)
+  }
+  for (const x of [87, 121, 273, 307]) {
+    flame(c, x, mid - 41, t, x)
+    flame(c, x, mid + 27, t, x + 2)
+  }
+  for (const x of [24, 372]) for (const y of [163, 446]) flame(c, x, y, t, x + y)
+}
+function territory(c, g, id) {
+  if (id === undefined || cards[id].type === 'spell') return
+  c.fillStyle = '#000b'
+  c.fillRect(0, 0, W, H)
+  for (const lane of [-1, 1]) {
+    const front = Y(limit(g, 1, lane))
+    const x = lane < 0 ? X(-EDGE) : half,
+      w = EDGE * S
+    for (const [a, b] of [
+      [Y(MID - BANK - 0.09), Y(0.6)],
+      [front, Y(MID + BANK + 0.09)],
+    ]) {
+      if (b <= a) continue
+      c.clearRect(x, a, w, b - a)
+      c.fillStyle = '#fff6'
+      for (let i = 6; i < w; i += 12)
+        for (let j = 6; j < b - a; j += 12) c.fillRect(Math.round(x + i), Math.round(a + j), 1, 1)
+      line(c, x, a, x + w, a, white, 1.5)
+      c.setLineDash([4, 4])
+      const edge = lane < 0 ? x : x + w
+      line(c, edge, a, edge, b, white, 1)
+      c.setLineDash([])
     }
   }
-  const id = g.sides[1].hand[aim.slot]
-  if (id !== undefined && cards[id].type !== 'spell') {
-    c.fillStyle = '#41060f77'
-    c.fillRect(0, 0, W, H)
-    for (const lane of [-1, 1]) {
-      const top = Y(limit(g, 1, lane)),
-        bank = Y(MID - BANK - 0.09),
-        far = Y(MID + BANK + 0.09),
-        x = lane < 0 ? X(-EDGE) : half
-      const w = EDGE * S
-      for (const [a, b] of [
-        [bank, Y(0.6)],
-        [top, far],
-      ]) {
-        if (b <= a) continue
-        c.clearRect(x, a, w, b - a)
-        c.fillStyle = '#00bdeb2a'
-        c.fillRect(x, a, w, b - a)
-        line(c, x, a, x + w, a, '#89f1ff', 1.5)
-      }
-      if (top < far) line(c, half, top, half, far, '#89f1ff', 1.5)
+  for (const e of g.ents)
+    if (e.c.type !== 'unit') {
+      const r = (e.r + cards[id].r + 0.1) * S
+      ring(c, X(e.x), Y(e.y), r, r * tilt, ink, 2.8)
+      c.setLineDash([2, 3])
+      ring(c, X(e.x), Y(e.y), r, r * tilt, white, 1)
+      c.setLineDash([])
     }
-    for (const e of g.ents)
-      if (e.c.type !== 'unit') {
-        const r = (e.r + cards[id].r + 0.1) * S
-        fill(c, X(e.x), Y(e.y), r, r * tilt, '#db274354')
-      }
+}
+function rubble(c, x, y, r) {
+  fill(c, x, y, r * 1.36, r, ink)
+  for (let i = 0; i < 18; i++) {
+    const a = Math.round(x + sin(i * 14) * r * 0.86),
+      b = Math.round(y + cos(i * 9) * r * 0.56)
+    c.fillStyle = ink
+    c.fillRect(a - 4, b - 3, 8, 7)
+    line(c, a - 4, b - 3, a + 3, b - 4, white, 1)
+    line(c, a - 4, b - 3, a - 5, b + 1, white, 1)
+    if (i % 4 === 0) c.fillRect(a, b, 2, 2)
   }
-  for (const f of g.forts)
-    if (f.hp <= 0) {
-      const x = X(f.x),
-        y = Y(f.y),
-        r = f.r * S
-      fill(c, x, y, r * 1.36, r, '#211714aa')
-      for (let i = 0; i < 16; i++) {
-        const a = x + sin(i * 14) * r * 0.76,
-          b = y + cos(i * 9) * r * 0.63
-        c.fillStyle = i % 2 ? '#322e33' : '#645348'
-        c.fillRect(a - 4, b - 3, 9, 8)
-        line(c, a - 4, b - 3, a + 6, b - 3, '#ab9079', 1)
-        if (i % 4 === 0) glow(c, a, b, 4 + sin(t * 3 + i), '#ff9d25d3')
-      }
-    }
+}
+function zones(c, g, t) {
   for (const z of g.zones) {
     const x = X(z.x),
       y = Y(z.y),
-      r = z.c.radius * S,
-      tint = pigment(z.side)
-    fill(c, x, y, r, r * tilt, tint + '20')
-    ring(c, x, y, r, r * tilt, tint, 1.22)
+      r = z.c.radius * S
+    if (z.side === -1) c.setLineDash([4, 3])
+    ring(c, x, y, r, r * tilt, ink, 3)
+    ring(c, x, y, r, r * tilt, white, 1)
+    c.setLineDash([])
     if (z.wait > 0) {
-      const radius = r * clamp(z.wait / z.c.delay, 0, 1)
-      ring(c, x, y, radius, radius * tilt, '#fff3b1', 2.5)
-    } else if (z.c.id === 40) {
-      fill(c, x, y, r, r * tilt, '#c3371077')
-      for (let i = 0; i < 22; i++) {
-        const k = r * Math.sqrt(i / 23),
-          u = x + k * sin(i * 2.4),
-          v = y + k * tilt * cos(i * 2.4),
-          phase = (i * 0.23 + t * 1.6) % 1
-        glow(c, u, v, 12, '#f66a1dad')
-        line(c, u, v, u + 2 * sin(i + t * 7), v - 11 * phase, '#ffcb56', 2.5 * (1 - phase))
+      const a = r * clamp(z.wait / z.c.delay, 0, 1)
+      ring(c, x, y, a, a * tilt, white, 1.5)
+      if (z.c.id === 12) {
+        for (let i = 0; i < 11; i++) {
+          const dx = r * 0.9 * cos(i * 2.4) * Math.sqrt(i / 11),
+            dy = r * 0.73 * sin(i * 2.4) * Math.sqrt(i / 11)
+          const h = clamp((z.wait - 0.015 * i) * 316, 0, 180)
+          cut(c, x + dx + h * 0.48, y + dy - h, x + dx + h * 0.48 + 6, y + dy - h - 12, 1.7)
+          star(c, x + dx, y + dy, 1)
+        }
       }
-    } else {
-      fill(c, x, y, r, r * tilt, '#00547299')
+    } else if (z.c.id === 40) {
+      for (let i = 0; i < 23; i++) {
+        const k = r * Math.sqrt(i / 23)
+        flame(c, Math.round(x + k * sin(i * 2.4)), Math.round(y + k * tilt * cos(i * 2.4)), t * 1.52, i)
+      }
+    } else if (z.c.id === 11) {
+      fill(c, x, y, r * 0.33, r * tilt * 0.33, ink)
       for (let i = 0; i < 5; i++) {
         c.beginPath()
-        for (let j = 0; j <= 20; j++) {
-          const a = (i * tau) / 5 + 0.12 * j + t * 6,
-            k = (r * j) / 20
+        for (let j = 0; j <= 28; j++) {
+          const a = (i * tau) / 5 + 0.172 * j + t * 5,
+            k = (r * (j + 2)) / 30
           c.lineTo(x + sin(a) * k, y + cos(a) * k * tilt)
         }
-        c.lineWidth = 2.5
-        c.strokeStyle = i % 2 ? '#36e8ffb0' : '#67caffbd'
+        c.strokeStyle = ink
+        c.lineWidth = 4
+        c.stroke()
+        c.strokeStyle = white
+        c.lineWidth = 1.45
         c.stroke()
       }
     }
   }
+}
+function ground(c, g, aim, t, forts) {
+  strait(c, t)
+  territory(c, g, g.sides[1].hand[aim.slot])
+  for (const f of g.forts) if (!f.hp) rubble(c, X(f.x), Y(f.y), f.r * S)
+  zones(c, g, t)
   for (const e of g.ents) {
-    const x = X(e.x),
-      y = Y(e.y),
-      r = (e.r + 0.116) * S,
-      color = pigment(e.side)
-    fill(c, x + 3, y + 3, r * 1.4, r * 1.05, '#12081340')
-    fill(c, x + 1, y + 2, r * 1.16, r * 0.86, '#0c081585')
-    if (e.c.type === 'fort' && forts.naturalWidth) {
-      const palace = e.c.id === -2,
-        k = forts.naturalWidth / 1254
-      const w = palace ? 86 : 45,
-        h = palace ? 72 : 56,
-        top = y - (palace ? 46 : 38)
-      // Permanent citadels are painted directly onto the board. The moving
-      // troops and player-deployed buildings are independent, animated meshes.
-      fill(c, x + 1, y + 4, w * 0.53, h * 0.36, '#0a090e8f')
-      c.save()
-      c.shadowColor = '#0c0713c4'
-      c.shadowOffsetX = 4
-      c.shadowOffsetY = 6
-      c.shadowBlur = 9
-      c.drawImage(
-        forts,
-        (palace ? 28 : 742) * k,
-        (e.side === 1 ? 626 : 0) * k,
-        (palace ? 638 : 460) * k,
-        622 * k,
-        x - w / 2,
-        top,
-        w,
-        h,
-      )
-      c.restore()
-      const beacon = top + (palace ? 6 : 12)
-      const fire = 1 + sin(t * 6 + e.key) * 0.14
-      glow(c, x, beacon, (e.attack > 0 ? 29 : 16) * fire, color + 'c6')
-      fill(c, x, beacon, 1.4, 2.5 * fire, '#fff4dc')
-      if (e.flash > 0) glow(c, x, y - 9, 32, '#ffa442c1')
-    } else if (e.c.type !== 'fort') {
-      fill(c, x, y, r, r * 0.78, color + '68')
-      ring(c, x, y, r, r * 0.78, '#171424', 3.4)
-      ring(c, x, y, r, r * 0.78, color, 1.6)
+    const x = Math.round(X(e.x)),
+      y = Math.round(Y(e.y)),
+      r = (e.r + 0.15) * S
+    if (e.c.type === 'fort') {
+      const palace = e.c.id === -2
+      const w = palace ? 76 : 45,
+        h = palace ? 65 : 54
+      const top = Math.round(y - (palace ? 43 : 34) + (e.flash > 0 ? 2 : 0))
+      fill(c, x, y + 3, w * 0.56, h * 0.35, ink)
+      if (forts.naturalWidth) {
+        const source = palace ? [4, 174] : [190, 136]
+        c.drawImage(forts, source[0], e.side === 1 ? 170 : 0, source[1], 170, x - Math.floor(w / 2), top, w, h)
+      }
+      if (!palace) flame(c, x, top + 9, t * 1.5, e.key)
+      if (e.attack > 0) star(c, x, top + 7, 1 + 5 * sin(PI * e.attack * 4))
+      if (e.hp < e.max * 0.5) flame(c, x - 11, top + 33, t, e.key)
+      if (e.hp < e.max * 0.25) flame(c, x + 9, top + 18, t, e.key + 3)
+      continue
+    }
+    fill(c, x, y + 1, r * 1.2, r * 0.68, ink)
+    c.lineWidth = 1.35
+    if (e.side < 0) c.setLineDash([3.5, 3])
+    ring(c, x, y + 1, r, r * 0.67, white, 1.32)
+    c.setLineDash([])
+    if (e.moving && !e.c.flying) {
+      for (let i = 0; i < 4; i++) {
+        const p = (t * 1.6 + i * 0.27) % 1
+        c.fillStyle = white
+        c.fillRect(
+          Math.round(x + cos(2 * i) * 6 - sin(e.yaw) * p * 10),
+          Math.round(y + cos(e.yaw) * p * 10 - p * 3),
+          2 - p,
+          1,
+        )
+      }
     }
   }
 }
-
-function indicators(c, e) {
-  if (e.c.type === 'unit' && e.hp === e.max && !e.shield && !e.stun && !e.frenzy && !e.slow && !e.poison && !e.delay) return
-  const x = X(e.x),
-    y = Y(e.y),
-    top = Y(e.y, height(e))
+// Prefer a small horizontal adjustment to stacking bars over a nearby unit.
+// prettier-ignore
+const labelOffsets = [[0, 0], [-6, 0], [6, 0], [-13, 0], [13, 0], [0, -8], [0, 8], [-9, -8], [9, -8], [0, -16], [0, 16]]
+function indicators(c, e, bars) {
   const fort = e.c.type === 'fort',
     wide = e.c.id === -2
-  const w = wide ? 58 : fort ? 44 : e.c.id === 5 ? 13 : e.c.id === 2 ? 27 : 19,
-    h = fort ? 5 : 2.5
-  const a = Math.round(x - w / 2),
-    b = Math.max(fort ? 14 : 3, Math.round(top - h - (fort ? 3 : e.c.id === 5 ? 5 : 10)))
-  const color = pigment(e.side)
-  if (fort) {
-    c.font = '11.5px "Ithaca Display", system-ui, sans-serif'
-    c.textAlign = 'center'
-    c.lineWidth = 3.2
-    c.strokeStyle = '#1a0e15'
-    c.fillStyle = '#fff6da'
-    const txt = String(Math.ceil(e.hp))
-    c.strokeText(txt, x, b - 3)
-    c.fillText(txt, x, b - 3)
-    if (wide) {
-      const k = e.side === 1 ? 1 : -1
-      glow(c, x + k * 12, y - 12, 17, '#ffc25538')
+  const x = Math.round(X(e.x)),
+    y = Math.round(Y(e.y)),
+    top = Y(e.y, height(e))
+  const w = wide ? 58 : fort ? 45 : e.c.id === 5 ? 13 : e.c.id === 2 ? 28 : 20
+  const h = fort ? 5 : 4
+  let a = x - Math.floor(w / 2)
+  let b = Math.max(fort ? 17 : 6, Math.round(top - h - (fort ? 5 : e.c.id === 5 ? 8 : 11)))
+  // Keep the short bars of a pack separate even when all three take the same bridge.
+  // Fortifications are first in the entity list. Reserve their numbers as well.
+  const extra = fort ? 16 : e.shield > 0 ? 6 : 2
+  const inset = e.side < 0 ? 8 : 2
+  if (!fort) {
+    for (const [dx, dy] of labelOffsets) {
+      const left = a + dx - inset,
+        right = a + dx + w + 2
+      const top = b + dy - extra,
+        bottom = b + dy + h + 2
+      if (top < 0 || bottom > H) continue
+      if (bars.some((r) => r.left < right && left < r.right && top < r.bottom && bottom > r.top)) continue
+      a += dx
+      b += dy
+      break
     }
   }
-  c.fillStyle = '#120f19'
-  c.fillRect(a - 1.25, b - 1.2, w + 2.5, h + 2.4)
-  c.fillStyle = color
-  c.fillRect(a, b, (w * e.hp) / e.max, h)
-  c.fillStyle = '#ffffff82'
-  c.fillRect(a, b, (w * e.hp) / e.max, 1)
+  bars.push({ left: a - inset, right: a + w + 2, top: b - extra, bottom: b + h + 2 })
+  c.fillStyle = ink
+  c.fillRect(a - 2, b - 2, w + 4, h + 4)
+  if (fort) {
+    c.font = '600 13px "Cave Pixel", monospace'
+    c.textAlign = 'center'
+    c.lineWidth = 3
+    c.strokeStyle = ink
+    c.fillStyle = white
+    const txt = String(Math.ceil(e.hp))
+    c.strokeText(txt, x, b - 4)
+    c.fillText(txt, x, b - 4)
+  }
+  c.fillStyle = '#555'
+  c.fillRect(a, b, w, h)
+  const left = Math.ceil((e.hp / e.max) * w)
+  c.fillStyle = white
+  c.fillRect(a, b, left, h)
+  if (e.side < 0) {
+    c.save()
+    c.beginPath()
+    c.rect(a, b, left, h)
+    c.clip()
+    for (let i = 0; i < left + h; i += 5) line(c, a + i, b, a + i - h, b + h, ink, 1.7)
+    c.restore()
+    c.beginPath()
+    c.moveTo(a - 7, b - 1)
+    c.lineTo(a - 1, b - 1)
+    c.lineTo(a - 4, b + 4)
+    c.closePath()
+    c.strokeStyle = ink
+    c.lineWidth = 2
+    c.stroke()
+    c.fill()
+  }
   if (e.shield > 0) {
-    c.fillStyle = '#fff4a4'
-    c.fillRect(a, b - 2.7, (w * e.shield) / e.maxShield, 2)
-    ring(c, x, y - 13, 16, 18, '#fff0b066')
+    c.fillStyle = ink
+    c.fillRect(a - 1, b - 5, w + 2, 4)
+    c.fillStyle = white
+    c.fillRect(a, b - 4, Math.ceil((w * e.shield) / e.maxShield), 2)
+    if (e.flash > 0) ring(c, x, y - 13, 17, 21, white, 1.6)
   }
   if (e.poison > 0 || e.frenzy > 0 || e.slow > 0) {
-    const tint = e.poison ? '#a3f929' : e.frenzy ? '#ffb125' : '#7cdfff'
     for (let i = 0; i < 4; i++) {
-      const phase = (e.age + i * 0.25) % 1
-      fill(c, x + 10 * cos(i * 4 + e.age * 3), y - phase * 26, 1.6, 1.6, tint)
+      const phase = (e.age + i * 0.25) % 1,
+        u = x + 10 * cos(i * 4 + e.age * 3)
+      if (e.frenzy) cut(c, u, y - phase * 24, u, y - phase * 24 - 4, 1.5)
+      else if (e.poison) ring(c, u, y - phase * 26, 1.7, 1.7, white, 1)
+      else star(c, u, y - phase * 27, 1)
     }
   }
-  if (e.stun > 0) {
-    for (let i = 0; i < 3; i++)
-      fill(c, x + 10 * cos(e.age * 9 + i * 2.1), b - 5 + 2 * sin(e.age * 9 + i * 2.1), 1.72, 1.72, '#ffdf46')
-  }
-  if (e.delay > 0) ring(c, x, y, 16, 12, '#fff9d4', 1)
+  if (e.stun > 0)
+    for (let i = 0; i < 3; i++) star(c, x + 10 * cos(e.age * 9 + i * 2.1), b - 6 + 2 * sin(e.age * 9 + i * 2.1), 2)
 }
+
 function missiles(c, g) {
   for (const m of g.missiles) {
     if (m.travel < 0) continue
@@ -400,172 +440,216 @@ function missiles(c, g) {
       a = m.src,
       b = m.target,
       kind = a.c.shot
-    const tint =
-      a.side === b.side
-        ? '#64ffb7'
-        : {
-            spark: '#99baff',
-            wind: '#d2f5ff',
-            fire: '#ff982f',
-            hex: '#9dff54',
-            song: '#fa78ff',
-            tide: '#56ecff',
-            thread: '#ffde54',
-          }[kind]
     const sx = X(m.x),
-      sy = Y(m.y, height(a) * 0.73),
-      dx = X(b.x) - sx,
+      sy = Y(m.y, height(a) * 0.7)
+    const dx = X(b.x) - sx,
       dy = Y(b.y, height(b) * 0.55) - sy
-    const pos = (p) => [sx + dx * p, sy + dy * p - 13 * sin(PI * p)]
-    const [x, y] = pos(t),
-      [tx, ty] = pos(Math.max(0, t - 0.24))
-    if (tint) {
-      line(c, tx, ty, x, y, tint + '88', 3)
-      glow(c, x, y, kind === 'tide' ? 18 : 12, tint)
-      fill(c, x, y, kind === 'tide' ? 5 : 3, 3, '#fff4d1')
+    const bow = ['arrow', 'bolt', 'spear'].includes(kind)
+    const arc = bow ? 15 : 9
+    const pos = (p) => [sx + dx * p, sy + dy * p - arc * sin(PI * p)]
+    const [x, y] = pos(t)
+    c.save()
+    c.translate(x, y)
+    c.rotate(Math.atan2(dy - arc * PI * cos(PI * t), dx))
+    if (bow) {
+      const len = kind === 'spear' ? 25 : kind === 'bolt' ? 20 : 14
+      cut(c, -len, 0, 0, 0, kind === 'arrow' ? 1.2 : 1.9)
+      cut(c, -4, -2, 0, 0)
+      cut(c, -4, 2, 0, 0)
+      if (kind === 'arrow') {
+        line(c, -len, -2, -len + 3, 0, white, 1)
+        line(c, -len, 2, -len + 3, 0, white, 1)
+      }
     } else {
-      line(c, tx, ty, x, y, '#372111', 3.1)
-      line(c, tx, ty, x, y, kind === 'bolt' ? '#ffb638' : '#ffefc5', 1.63)
-      fill(c, x, y, 1.73, 1.73, '#ffffff')
+      for (let i = 0; i < 5; i++) {
+        const pulse = i * 0.71 + g.time * 17
+        const u = kind === 'thread' ? 1 : 3
+        star(c, -i * 4, u * sin(pulse), i === 0 ? 3 : 1)
+      }
+      if (kind === 'song' || kind === 'hex') ring(c, 0, 0, 6, 6, white, 1)
+      if (kind === 'tide' || kind === 'wind') {
+        c.beginPath()
+        c.arc(-6, 0, 10, -1.36, 1.36)
+        c.strokeStyle = ink
+        c.lineWidth = 5
+        c.stroke()
+        c.strokeStyle = white
+        c.lineWidth = 2.25
+        c.stroke()
+      }
+      if (kind === 'fire') flame(c, 1, 0, g.time, a.key)
     }
+    c.restore()
   }
 }
-
-const tintFor = (e) =>
-  e.type === 'spell'
-    ? {
-        10: '#dbacff',
-        12: '#ff892c',
-        24: '#d28448',
-        25: '#77efc4',
-        26: '#ffec9c',
-        27: '#aff6ff',
-        40: '#ff7826',
-        41: '#a0b2ff',
-        42: '#f2cd7b',
-        43: '#ffbd38',
-      }[e.id] || '#48cfff'
-    : e.type === 'protect' || e.type === 'frenzy'
-      ? '#ffcc44'
-      : e.type === 'splash'
-        ? '#6ff3ff'
-        : e.type === 'heal'
-          ? '#7bffb0'
-          : e.type === 'hex'
-            ? '#c9ff41'
-            : e.type === 'fall'
-              ? '#ffbd52'
-              : pigment(e.side)
-
+// Repeated lightning strokes fork along a fixed path, so the eye can
+// follow each discharge through a group of targets.
+function bolt(c, x, y, endX, endY, weight, seed) {
+  const pieces = Math.max(3, Math.ceil(Math.hypot(x - endX, y - endY) / 12))
+  c.beginPath()
+  c.moveTo(x, y)
+  for (let i = 1; i <= pieces; i++) {
+    const t = i / pieces,
+      wobble = sin(t * PI)
+    c.lineTo(
+      x + (endX - x) * t + sin(i * 19.7 + seed) * 10 * wobble,
+      y + (endY - y) * t + sin(i * 8 + seed) * 8 * wobble,
+    )
+  }
+  c.strokeStyle = ink
+  c.lineWidth = weight + 2
+  c.stroke()
+  c.strokeStyle = white
+  c.lineWidth = weight
+  c.stroke()
+}
+function shards(c, x, y, n, p, size, gravity = 0) {
+  for (let i = 0; i < n; i++) {
+    const a = i * 2.3999,
+      r = size * (0.33 + ((i * 17) % 23) / 32)
+    const u = x + sin(a) * r * p,
+      v = y + cos(a) * r * 0.8 * p + gravity * (p * p - 0.83 * p)
+    const k = (1 - p) * (0.16 * r + 1)
+    if (gravity) {
+      const w = Math.max(1, Math.round(0.63 * k))
+      c.fillStyle = ink
+      c.fillRect(Math.round(u - w / 2) - 1, Math.round(v) - 1, w + 2, w + 2)
+      c.fillStyle = white
+      c.fillRect(Math.round(u - w / 2), Math.round(v), w, w / 2)
+    } else cut(c, u, v, u + sin(a) * k, v + cos(a) * k, 1.3)
+  }
+}
 function effect(c, f) {
-  const color = tintFor(f),
+  const p = f.p,
     x = X(f.x),
     y = Y(f.y),
-    p = f.p,
-    spell = f.type === 'spell',
-    fall = f.type === 'fall'
-  const radius = spell
-    ? cards[f.id].radius * S
-    : f.radius
-      ? f.radius * S
-      : fall && f.id < 0
-        ? 36
-        : f.type === 'heal'
-          ? 10
-          : 17
+    r = (cards[f.id]?.radius || f.radius || 1) * S
   c.save()
-  c.globalAlpha = Math.min(1, 2 - 2 * p)
-  if (f.type === 'chain') {
-    let ax = X(f.fromX),
-      ay = Y(f.fromY) - 11
-    for (let i = 1; i <= 7; i++) {
-      const k = i / 7,
-        bx = X(f.fromX) * (1 - k) + x * k + sin(i * 4 + p * 14) * 4,
-        by = Y(f.fromY) * (1 - k) + y * k - 11 + cos(i * 7) * 4
-      line(c, ax, ay, bx, by, '#5f75ff88', 7)
-      line(c, ax, ay, bx, by, '#e2f7ff', 1.75)
-      ax = bx
-      ay = by
-    }
-  }
-  if (f.type === 'energy') {
-    c.font = '15px "Ithaca Display", system-ui, sans-serif'
-    c.textAlign = 'center'
-    c.fillStyle = '#aff6ff'
-    c.fillText('+1', x, y - 30 - 19 * p)
-  }
-  if (spell && f.id === 24) {
-    for (let j = 0; j < 7; j++) {
-      let ax = x,
-        ay = y
-      for (let i = 1; i <= 6; i++) {
-        const a = (j * tau) / 7 + sin(i * 2.8) * 0.08,
-          dist = radius * i * 0.17
-        const bx = x + cos(a) * dist,
-          by = y + sin(a) * dist * tilt
-        line(c, ax, ay, bx, by, '#2c1910', 5 - i * 0.4)
-        line(c, ax, ay, bx, by, '#ffcd58', 1)
-        ax = bx
-        ay = by
+  switch (f.type) {
+    case 'spawn':
+      for (let i = 0; i < 6; i++) {
+        const a = (i * tau) / 6 + p,
+          dx = x + cos(a) * (17 - p * 9),
+          dy = y + sin(a) * 9
+        cut(c, dx, dy - 24 * p, dx, dy - 32 * p + 8 * p * p)
       }
+      break
+    case 'strike': {
+      const angle = Math.atan2(Y(f.ty) - y, X(f.tx) - x)
+      c.translate(x, y - 14)
+      c.rotate(angle)
+      const reach = f.id === 2 ? 36 : 23
+      c.beginPath()
+      const start = -1.19 + p * p * 2.31
+      c.arc(0, 0, reach, start, start + sin(PI * p) * 1.39)
+      c.strokeStyle = ink
+      c.lineWidth = 5
+      c.stroke()
+      c.strokeStyle = white
+      c.lineWidth = 3.3 * (1 - p)
+      c.stroke()
+      break
     }
-  }
-  if (spell && f.id === 10) {
-    for (let j = 0; j < 3; j++) {
-      let px = x,
-        py = y
-      for (let i = 1; i <= 16; i++) {
-        const xx = x + sin(113 * i * (j + 1) + Math.floor(p * 8) * 91) * (i + 5) + i * (j - 1) * 3,
-          yy = y - i * 29
-        line(c, px, py, xx, yy, '#c566ff52', 10)
-        line(c, px, py, xx, yy, '#ffedfb', j ? 1 : 3.1)
-        px = xx
-        py = yy
+    case 'impact': {
+      const v = y - (f.id < 0 ? 19 : 13)
+      if (f.block > 0) {
+        c.beginPath()
+        c.arc(x, v, 19, f.side === 1 ? -2.64 : 0.5, f.side === 1 ? -0.5 : 2.64)
+        c.lineWidth = 4 * (1 - p)
+        c.strokeStyle = white
+        c.stroke()
       }
+      if (p < 0.48) star(c, x, v, 5 * (1 - p))
+      shards(c, x, v, f.block ? 10 : 6, p, Math.min(28, 11 + f.damage * 0.04))
+      break
     }
-  }
-  if (spell && f.id === 12) {
-    for (let i = 0; i < 22; i++) {
-      const xx = x + radius * sin(i * 74) * cos(i),
-        yy = y + radius * 0.8 * cos(i * 74),
-        z = Math.max(0, (0.37 - p + i * 0.016) * 160)
-      line(c, xx + z * 0.4, yy - z, xx + (0.4 * z + 7), yy - z - 17, '#ff7706', 2.8)
-      line(c, xx + z * 0.4, yy - z, xx + (0.4 * z + 4), yy - z - 11, '#ffdf7a', 1.45)
-      glow(c, xx + z * 0.4, yy - z, 11, '#ff7812')
-    }
-  }
-  const r = radius * (0.28 + 0.82 * Math.sqrt(p))
-  glow(c, x, y - 7, r * 1.48, color + 'b3')
-  ring(c, x, y, r, r * tilt, color, 2.7 * (1 - p) + 0.26)
-  for (let i = 0; i < (spell ? 22 : 9); i++) {
-    const a = i * 2.4,
-      k = 0.46 + 0.61 * Math.abs(sin(34 * i))
-    const xx = x + r * cos(a) * k,
-      yy = y + r * 0.61 * sin(a) * k - (12 + 22 * k) * (fall ? sin(p * PI) : p)
-    c.fillStyle = i % 2 ? color : '#fffad4'
-    c.fillRect(xx, yy, 1.9, 2.45)
+    case 'fall':
+      if (f.id < 0) {
+        if (p < 0.56) rubble(c, x, y - 19 + p * 35, 34 * (1 - p))
+        shards(c, x, y - 14, 31, p, 54, 117)
+        for (let i = 0; i < 7; i++)
+          if (p < 0.6) flame(c, Math.round(x + sin(i * 19) * 18), Math.round(y + cos(i) * 8), p * 2, i)
+      } else {
+        shards(c, x, y - 11, 13, p, 23, 30)
+      }
+      break
+    case 'spell':
+      if (f.id === 10 || f.id === 41) {
+        if (p < 0.7) {
+          const branch = Math.floor(p * 6)
+          bolt(c, x + 22, Math.max(-4, y - 210), x, y, 3.8 * (1 - p), branch)
+          bolt(c, x + 13, y - 93, x - 38, y - 13, 1.5 * (1 - p), branch + 19)
+          bolt(c, x + 9, y - 65, x + 29, y - 18, 1.3 * (1 - p), branch + 5)
+        }
+        if (p < 0.42) star(c, x, y, (0.42 - p) * 39)
+        shards(c, x, y, 18, p, r)
+      } else if (f.id === 27) {
+        for (let i = 0; i < 17; i++) {
+          const a = i * 2.4,
+            u = x + (r * sin(a) * i) / 17,
+            v = y + (r * tilt * cos(a) * i) / 17
+          star(c, u, v - 9 * p, 4 * sin(PI * p))
+        }
+      } else if (f.id === 24 || f.id === 12) {
+        shards(c, x, y, 24, p, r, 67)
+        if (f.id === 24)
+          for (let i = 0; i < 8; i++)
+            bolt(c, x, y, x + r * cos(i * 0.785) * p, y + r * tilt * sin(i * 0.785) * p, 2 * (1 - p), i)
+      } else if (f.id !== 11 && f.id !== 40) {
+        for (let i = 0; i < 16; i++) {
+          const a = i * 2.4 + p * 0.48
+          star(c, x + (r * sin(a) * i) / 16, y + (r * tilt * cos(a) * i) / 16 - 21 * p, 3 * sin(p * PI))
+        }
+      }
+      break
+    case 'chain':
+      if (p < 0.82) bolt(c, X(f.fromX), Y(f.fromY) - 12, x, y - 12, 2.35 * (1 - p), f.id)
+      break
+    case 'energy':
+    case 'protect':
+    case 'frenzy':
+    case 'heal':
+    case 'hex':
+      for (let i = 0; i < 4; i++)
+        star(c, x + 11 * cos(i * 1.57 + p), y - 33 * p + 9 * sin(i * 1.57 + p), 3 * sin(p * PI))
+      break
+    default:
+      shards(c, x, y - 7, 9, p, r)
   }
   c.restore()
 }
-
+const life = {
+  spawn: 0.51,
+  strike: 0.19,
+  impact: 0.19,
+  fall: 0.42,
+  spell: 0.56,
+  chain: 0.42,
+  splash: 0.26,
+  heal: 0.47,
+  hex: 0.41,
+  protect: 0.35,
+  frenzy: 0.35,
+  energy: 0.54,
+}
 function token(c, atlas, id, side, x, y, r) {
   c.save()
-  fill(c, x, y, r + 2, r + 2, '#19101d')
-  ring(c, x, y, r, r, pigment(side), 2.4)
+  fill(c, x, y, r + 2, r + 2, ink)
+  if (side < 0) c.setLineDash([3, 2])
+  ring(c, x, y, r, r, white, 1.5)
   c.beginPath()
   c.arc(x, y, r - 1, 0, tau)
   c.clip()
   const sheet = atlas[id >> 4]
   if (id >= 0 && sheet?.naturalWidth) {
-    const w = sheet.naturalWidth / 4
-    c.drawImage(sheet, (id % 4) * w, (id % 16 >> 2) * w, w, w, x - r, y - r, r * 2, r * 2)
+    const w = sheet.naturalWidth / 4,
+      h = sheet.naturalHeight / 4
+    c.drawImage(sheet, (id % 4) * w, Math.floor((id % 16) / 4) * h + h * 0.071, w, w, x - r, y - r, r * 2, r * 2)
   } else {
-    c.fillStyle = side === 1 ? '#0d5388' : '#8b172d'
-    c.fillRect(x - r, y - r, 2 * r, 2 * r)
-    c.fillStyle = '#ffda92'
+    c.fillStyle = white
     c.font = 'bold ' + r * 1.35 + 'px system-ui,sans-serif'
     c.textAlign = 'center'
-    c.fillText(id === -2 ? '♛' : id === -3 ? '✦' : '♜', x, y + r * 0.49)
+    c.fillText(id === -3 ? '✦' : '♜', x, y + r * 0.49)
   }
   c.restore()
 }
@@ -575,31 +659,33 @@ function preview(c, aim, g, atlas) {
     card = cards[g.sides[1].hand[aim.slot]]
   const a = X(x),
     b = Y(y),
-    error = refusal(g, 1, aim.slot, x, y),
-    tint = error ? '#ff725d' : card.friendly ? '#85ffc3' : '#87f8ff'
-  const distance = card.radius || card.range
-  const r = distance * S
+    error = refusal(g, 1, aim.slot, x, y)
+  const distance = card.radius || card.range,
+    r = distance * S
   if (distance > 1) {
-    fill(c, a, b, r, r * tilt, tint + '29')
-    ring(c, a, b, r, r * tilt, tint, 1.6)
+    fill(c, a, b, r, r * tilt, '#fff2')
+    ring(c, a, b, r, r * tilt, ink, 3)
+    if (error) c.setLineDash([3, 4])
+    ring(c, a, b, r, r * tilt, white, 1.5)
+    c.setLineDash([])
   }
-  if (!card.radius) {
-    c.globalAlpha = 0.88
-    token(c, atlas, card.id, error ? -1 : 1, a, b - 16, 16)
-    c.globalAlpha = 1
-  }
-  ring(c, a, b, 8, 6, tint, 2)
-  fill(c, a, b, 2.2, 2, tint)
+  if (!card.radius) token(c, atlas, card.id, error ? -1 : 1, a, b - 20, 17)
   if (error) {
-    const xx = clamp(a, 62, W - 62),
-      yy = clamp(b - 48, 22, H - 27)
+    cut(c, a - 5, b - 5, a + 5, b + 5, 2)
+    cut(c, a - 5, b + 5, a + 5, b - 5, 2)
+    const u = clamp(a, 71, W - 71),
+      v = clamp(b - 48, 22, H - 27)
     c.textAlign = 'center'
-    c.font = 'bold 12px system-ui'
+    c.font = 'bold 13px system-ui'
     c.lineWidth = 4
-    c.strokeStyle = '#240d11'
-    c.strokeText(error, xx, yy)
-    c.fillStyle = '#ffe1d7'
-    c.fillText(error, xx, yy)
+    c.strokeStyle = ink
+    c.strokeText(error, u, v)
+    c.fillStyle = white
+    c.fillText(error, u, v)
+  } else {
+    ring(c, a, b, 8, 6, ink, 4)
+    ring(c, a, b, 8, 6, white, 1.5)
+    fill(c, a, b, 2.5, 2.5, white)
   }
 }
 
@@ -612,6 +698,7 @@ export function arena(el, atlas) {
     node.height = H * 2
     const c = node.getContext('2d')
     c.scale(2, 2)
+    c.imageSmoothingEnabled = false
     c.lineCap = 'round'
     return c
   }
@@ -656,12 +743,19 @@ export function arena(el, atlas) {
           token(c, atlas, e.hex > 0 ? -3 : e.c.id, e.side, X(e.x), Y(e.y, height(e) * 0.4), S * e.r + 3)
     }
     missiles(c, g)
-    for (const e of events)
-      if (['fall', 'spawn', 'hex', 'heal', 'splash', 'spell', 'chain', 'energy', 'protect', 'frenzy'].includes(e.type))
-        sparks.push({ ...e, p: 0, duration: e.type === 'spell' || e.type === 'fall' ? 0.56 : 0.34 })
+    for (const e of events) {
+      if (
+        !life[e.type] ||
+        (e.type === 'strike' && (e.id < 0 || cards[e.id].shot)) ||
+        (e.type === 'impact' && e.damage + e.block < 3)
+      )
+        continue
+      sparks.push({ ...e, p: 0, duration: e.type === 'fall' && e.id < 0 ? 0.8 : life[e.type] })
+    }
     sparks = sparks.filter((f) => (f.p += dt / f.duration) < 1)
     for (const f of sparks) effect(c, f)
-    for (const e of g.ents) indicators(c, e)
+    const bars = []
+    for (const e of g.ents) indicators(c, e, bars)
     preview(c, aim, g, atlas)
   }
   return {

@@ -16,7 +16,7 @@ const leather = '#562b1d',
   skin = '#e99250',
   hair = '#401d15'
 const sides = [-1, 1]
-const colors = (side) => (side === 1 ? ['#306496', '#99e2fa', '#102942'] : ['#a7332d', '#ff9f79', '#571b20'])
+const colors = (side) => (side === 1 ? ['#e0e0e0', '#fff', '#6a6a6a'] : ['#373737', '#ccc', '#161616'])
 const { sin, cos, PI } = Math
 
 function batch(mat) {
@@ -197,7 +197,8 @@ function outpost(root, id, side, mat) {
       box(marble, x, 2.54, z, r * 0.45, 0.097, r * 0.41, 0, a)
     }
     cone(leather, 0, 2.53, 0, 0.48, 0.24, 0.58)
-    for (let i = -1; i <= 1; i++) gem(i === 0 ? '#ffeb5b' : '#ff6a16', i * 0.24, 2.86, 0, 0.25, 0.62, 0.18, 0, 0, -0.36 * i)
+    for (let i = -1; i <= 1; i++)
+      gem(i === 0 ? '#ffeb5b' : '#ff6a16', i * 0.24, 2.86, 0, 0.25, 0.62, 0.18, 0, 0, -0.36 * i)
     root.scale.setScalar(0.83)
   }
   b.mesh('body', root)
@@ -1103,8 +1104,13 @@ function hero(root, variant, side, mat) {
       else if (s === 1) equipment(tool, id, side)
       else lionShield(tool, team, glow)
       const mesh = tool.mesh('gear', arm, fist[0], fist[1], fist[2] + (s < 0 ? 0.121 : 0))
-      mesh.rotation.set(s === 1 ? 0.06 : -0.114, s === 1 ? -0.146 : -0.424, s === 1 ? (id === 2 ? -0.557 : -0.134) : 0.079)
-      if (weapon === 'axe' || weapon === 'blade' || weapon === 'blood' || weapon === 'knives') mesh.rotation.z = s * -0.524
+      mesh.rotation.set(
+        s === 1 ? 0.06 : -0.114,
+        s === 1 ? -0.146 : -0.424,
+        s === 1 ? (id === 2 ? -0.557 : -0.134) : 0.079,
+      )
+      if (weapon === 'axe' || weapon === 'blade' || weapon === 'blood' || weapon === 'knives')
+        mesh.rotation.z = s * -0.524
       if (variant === 17 && s === -1) {
         mesh.position.set(0.09, -0.947, 0.642)
         mesh.rotation.x = -0.05
@@ -1438,31 +1444,46 @@ function structure(root, id, side, mat) {
 
 export function sculptures() {
   const shapes = new Map()
-  const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.642, metalness: 0.164 })
-  // A fine stipple on the sculpt rather than screen-space noise. Fade it out
-  // on distant figures to avoid shimmer as pieces march across the board.
-  mat.onBeforeCompile = (shader) => {
-    shader.vertexShader =
-      'varying vec3 carving;\n' +
-      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ncarving=position;')
-    shader.fragmentShader =
-      'varying vec3 carving;\n' +
-      shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `
-      #include <color_fragment>
-      vec3 grain=fract(floor(carving*34.0)*vec3(0.1523,0.1079,0.1312));
-      grain+=dot(grain,grain.yzx+19.17);
-      float detail=1.0-smoothstep(0.017,0.05,length(fwidth(carving)));
-      float wear=fract((grain.x+grain.y)*grain.z);
-      diffuseColor.rgb*=mix(1.0,0.82+wear*0.34,detail);
-    `,
-      )
-  }
-
+  // Light the carved volumes in view space. Quantise *after* lighting so
+  // even metallic trim and hit highlights use the same two inks as the map.
+  const mat = new T.ShaderMaterial({
+    vertexColors: true,
+    uniforms: { hit: { value: 0 } },
+    vertexShader: `
+      varying vec3 surface;
+      varying vec3 pos;
+      varying float albedo;
+      void main() {
+        surface=normalize(normalMatrix*normal);
+        pos=position;
+        albedo=sqrt(dot(color,vec3(.25,.62,.13)));
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader: `
+      uniform float hit;
+      varying vec3 surface;
+      varying vec3 pos;
+      varying float albedo;
+      void main() {
+        vec3 n=normalize(surface);
+        float front=max(0.,dot(n,normalize(vec3(-.61,.78,.42))));
+        float edge=pow(1.-abs(n.z),3.);
+        float reverse=max(0.,dot(n,normalize(vec3(.8,.44,-.31))));
+        // Raked cuts stay on the object on a rotating figurine. At board
+        // scale use broad facets and a sparse ordered screen instead.
+        float detail=1.-smoothstep(.022,.055,length(fwidth(pos)));
+        float cuts=fract(dot(pos,vec3(12.,23.,8.)));
+        vec2 px=mod(floor(gl_FragCoord.xy),2.);
+        float stipple=(2.*px.x+3.*px.y-4.*px.x*px.y)/4.;
+        float hatch=mix(stipple,cuts,detail);
+        float light=albedo*(.48+.49*front)+.24*front+.47*reverse+.69*edge+.069*(1.-detail);
+        float ink=step(.28+.39*hatch,light+hit);
+        gl_FragColor=vec4(vec3(ink),1.);
+      }`,
+  })
   const flash = mat.clone()
-  flash.onBeforeCompile = mat.onBeforeCompile
-  flash.emissive.set('#b66526')
+  flash.uniforms.hit.value = 0.26
+
   const get = (id, side) => {
     const key = (id + 4) * 2 + (side === 1 ? 1 : 0)
     if (!shapes.has(key)) {
@@ -1486,35 +1507,66 @@ export function sculptures() {
 }
 
 export function pose(root, e, t, dt, models) {
-  const mob = e.c.type === 'unit',
+  const mobile = e.c.type === 'unit',
     pig = e.hex > 0,
-    walk = e.moving ? Math.sin(e.walk * 6) : 0
-  const wind = e.wind > 0 ? -Math.min(e.wind * 6, 1) : Math.sin(e.attack * PI * 4)
-  const yaw = mob || [14, 28, 45].includes(e.c.id) ? PI - e.yaw : e.side === 1 ? PI : 0
+    id = e.c.id
+  const giant = id === 2 && !pig,
+    bow = e.c.shot === 'arrow'
+  const step = e.walk * (giant ? 4.7 : id === 5 ? 8.35 : 6.1)
+  const walk = e.moving ? sin(step) : 0
+  const wind = e.wind > 0 ? Math.sin(PI * 0.5 * (1 - Math.min(1, e.wind / (giant ? 0.39 : 0.15)))) : 0
+  const strike = e.attack > 0 ? Math.sin(PI * Math.sqrt(1 - e.attack * 4)) : 0
+  const swing = strike - wind,
+    hit = Math.max(0, e.flash * 9)
+  const yaw = mobile || [14, 28, 45].includes(id) ? PI - e.yaw : e.side === 1 ? PI : 0
   if (!root.userData.set) {
     root.rotation.y = yaw
     root.userData.set = true
+    if (mobile) root.scale.multiplyScalar(giant ? 1.03 : 1.09)
   }
   const delta = yaw - root.rotation.y
   root.rotation.y += Math.atan2(sin(delta), cos(delta)) * Math.min(1, dt * 18)
-  const bob = mob ? 0.062 * Math.sin(2.8 * t + e.key) + Math.abs(walk) * 0.107 : 0
-  const flight = e.c.flying && !pig ? 0.66 + 0.138 * sin(t * 4 + e.key) : 0
-  const rise = e.delay > 0 ? 1 - (e.delay / 0.51) ** 2 : 1
-  root.position.set(e.x, flight + bob - (1 - rise) * 1.61, -e.y)
-  root.rotation.z = mob ? walk * 0.064 : 0
-  root.rotation.x = mob && wind ? wind * 0.15 : 0
+  const forward = mobile ? (e.c.shot ? -0.076 : giant ? 0.39 : 0.27) * strike - 0.1 * wind - 0.085 * hit : 0
+  const side = mobile && e.moving ? 0.044 * cos(step) : 0
+  const bob = mobile ? 0.043 * sin(2.8 * t + e.key) + Math.abs(walk) * 0.117 - 0.066 * wind : 0
+  const flight = e.c.flying && !pig ? 0.66 + 0.164 * sin(t * 4 + e.key) : 0
+  const rise = e.delay > 0 ? Math.min(1, e.delay / 0.51) ** 2 : 0
+  root.position.set(
+    e.x + sin(e.yaw) * forward + cos(e.yaw) * side,
+    flight + bob - rise * 1.57,
+    -e.y - cos(e.yaw) * forward + sin(e.yaw) * side,
+  )
+  root.rotation.order = 'YXZ'
+  root.rotation.z = mobile ? walk * 0.067 + (bow ? -0.048 : 0.073) * swing : 0
+  root.rotation.x = mobile ? swing * (giant ? 0.221 : bow ? 0.041 : 0.117) + Math.abs(walk) * 0.055 - hit * 0.106 : 0
+  const material = e.flash > 0.038 ? models.flash : models.mat
   for (const m of root.children) {
-    m.material = e.flash > 0 ? models.flash : models.mat
-    if (m.name === 'head') m.rotation.x = -wind * 0.152 + 0.026 * cos(3 * t + e.key)
-    if (m.name === 'lever') m.rotation.x = wind * 0.923
-    if (m.name.startsWith('jaw')) {
-      m.rotation.x = sin(3.1 * t + (m.position.x || Number(m.name.slice(3))) * 9) * 0.078 + wind * 0.139
-      if (m.children[0]) m.children[0].material = m.material
+    m.material = material
+    if (m.children.length) m.children[0].material = material
+    if (m.name === 'head') {
+      m.rotation.x = -swing * 0.152 + 0.035 * cos(3 * t + e.key)
+      m.rotation.y = 0.084 * walk + 0.11 * swing
     }
-    if (m.name === 'left' || m.name === 'right') m.rotation.x = walk * 0.831 * (m.name === 'left' ? 1 : -1)
-    if (m.name === 'weapon' || m.name === 'arm')
-      m.rotation.x = wind * (m.name === 'arm' ? 0.684 : 1.08) + walk * 0.291 * (m.name === 'arm' ? 1 : -1) - 0.176
+    if (m.name === 'lever') m.rotation.x = swing * 1.265
+    if (m.name.startsWith('jaw')) {
+      m.rotation.x = sin(3.1 * t + (m.position.x || Number(m.name.slice(3))) * 9) * 0.093 + swing * 0.264
+    }
+    if (m.name === 'left' || m.name === 'right') m.rotation.x = walk * 0.8 * (m.name === 'left' ? 1 : -1)
+    if (m.name === 'weapon' || m.name === 'arm') {
+      const main = m.name === 'weapon'
+      if (bow) {
+        m.rotation.x = main ? -0.58 - 0.54 * wind + 0.16 * strike : -0.22 - 0.51 * wind - 0.38 * strike
+        m.rotation.y = main ? wind * 0.56 : -wind * 0.26
+      } else {
+        m.rotation.x = main
+          ? -0.195 - (giant ? 1.76 : 1.12) * wind + 0.72 * strike
+          : -0.21 + (giant ? -0.75 : 0.29) * wind - 0.29 * strike
+        m.rotation.z = (main ? 1 : -1) * (0.11 + 0.33 * wind)
+        m.rotation.y = main ? 0.56 * swing : 0
+      }
+      m.rotation.x += walk * (main ? -0.32 : 0.32)
+    }
     if (m.name === 'wingR' || m.name === 'wingL')
-      m.rotation.y = (m.name === 'wingL' ? 1 : -1) * (0.439 + 0.61 * sin(t * 10 + e.key))
+      m.rotation.y = (m.name === 'wingL' ? 1 : -1) * (0.44 + 0.69 * sin(t * 10 + e.key))
   }
 }

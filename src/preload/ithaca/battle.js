@@ -15,8 +15,30 @@ export const between = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
 const homeY = (side, y) => (side === 1 ? y : LENGTH - y)
 const shuffleSeed = (seed) => () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
 const fortress = [
-  { id: -2, type: 'fort', name: '王宫', hp: 2370, r: 1.29, power: 102, range: 5.18, period: 1.05, air: true, shot: 'fire' },
-  { id: -1, type: 'fort', name: '哨塔', hp: 1430, r: 0.94, power: 70, range: 4.87, period: 0.98, air: true, shot: 'arrow' },
+  {
+    id: -2,
+    type: 'fort',
+    name: '王宫',
+    hp: 2370,
+    r: 1.29,
+    power: 102,
+    range: 5.18,
+    period: 1.05,
+    air: true,
+    shot: 'fire',
+  },
+  {
+    id: -1,
+    type: 'fort',
+    name: '哨塔',
+    hp: 1430,
+    r: 0.94,
+    power: 70,
+    range: 4.87,
+    period: 0.98,
+    air: true,
+    shot: 'arrow',
+  },
 ]
 export const atHome = (e) => e.c.type === 'fort'
 const ground = (e) => !e.c.flying
@@ -160,6 +182,7 @@ function hit(g, e, amount) {
   const damage = Math.min(e.hp, amount - block)
   e.shield -= block
   e.hp -= damage
+  fx(g, 'impact', e, { damage, block })
   e.flash = 0.105
   if (!e.hp) fall(g, e)
   return damage
@@ -235,14 +258,15 @@ function attack(g, src, target) {
   if (
     mobile(src) &&
     g.ents.some(
-      (t) => t !== src && t.c.id === 35 && t.side === src.side && living(t) && !t.delay && !t.hex && between(t, src) <= 3.5,
+      (t) =>
+        t !== src && t.c.id === 35 && t.side === src.side && living(t) && !t.delay && !t.hex && between(t, src) <= 3.5,
     )
   )
     power *= 1.25
   const magic = c.id === 3 ? src.skill <= 0 && mobile(target) : (c.id === 21 || c.id === 29) && third
   if (magic && c.id === 3) src.skill = 6
   src.attack = 0.25
-  fx(g, 'strike', src, { to: target.key })
+  fx(g, 'strike', src, { to: target.key, tx: target.x, ty: target.y, volley: c.id === 0 && third })
   const targets = [target]
   if (c.multi) {
     const others = g.ents.filter((t) => t !== target && viable(src, t) && between(src, t) <= c.range + src.r + t.r)
@@ -404,7 +428,8 @@ function operate(g, e) {
   if (c.id === 15) {
     for (const t of g.ents) if (mobile(t) && t.side === e.side && between(e, t) <= c.range) heal(g, t, c.heal)
   } else if (c.id === 31) {
-    for (const t of g.ents) if (mobile(t) && t.side !== e.side && between(e, t) <= c.range) t.slow = Math.max(t.slow, 0.53)
+    for (const t of g.ents)
+      if (mobile(t) && t.side !== e.side && between(e, t) <= c.range) t.slow = Math.max(t.slow, 0.53)
   } else if (c.id === 44) {
     summon(g, [34], { x: e.x, y: e.y + e.side * 1.12, side: e.side })
   } else if (c.id === 47) {
@@ -454,7 +479,8 @@ function unit(g, e, dt) {
   if (e.cd <= 0) {
     e.wind = e.c.id === 2 ? 0.39 : 0.15
     e.locked = target
-    e.cd = e.c.period * (e.slow > 0 ? 1.4 : 1) * (e.frenzy > 0 ? 0.74 : 1) * (e.c.id === 16 && e.hp <= e.max * 0.5 ? 0.6 : 1)
+    e.cd =
+      e.c.period * (e.slow > 0 ? 1.4 : 1) * (e.frenzy > 0 ? 0.74 : 1) * (e.c.id === 16 && e.hp <= e.max * 0.5 ? 0.6 : 1)
   }
 }
 function collisions(g) {

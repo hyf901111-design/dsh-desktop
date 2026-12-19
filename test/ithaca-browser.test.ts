@@ -10,7 +10,7 @@ it('keeps the game inside the panel, follows the client, and isolates deck and c
     bundle: true,
     write: false,
     minify: true,
-    loader: { '.webp': 'dataurl', '.woff2': 'dataurl', '.css': 'text' },
+    loader: { '.webp': 'dataurl', '.woff2': 'dataurl', '.mp3': 'dataurl', '.css': 'text' },
     stdin: {
       resolveDir: process.cwd(),
       contents: `
@@ -44,6 +44,23 @@ it('keeps the game inside the panel, follows the client, and isolates deck and c
     await page.setContent(
       '<!doctype html><html data-odyssey-theme="light"><body data-account="a"><aside data-ithaca-panel="active" style="position:fixed;inset:0"></aside></body></html>',
     )
+    await page.evaluate(() => {
+      // Observe real decoded samples, not the much shorter noise buffer used for transients.
+      const start = AudioBufferSourceNode.prototype.start
+      let active: BaseAudioContext | undefined
+      AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
+        if (this.buffer && this.buffer.duration > 60 && active !== this.context) {
+          const ctx = this.context
+          active = ctx
+          const capture = () => {
+            if (active === ctx) document.body.dataset.audio = ctx.state
+          }
+          ctx.addEventListener('statechange', capture)
+          capture()
+        }
+        start.apply(this, args)
+      }
+    })
     await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
     const aside = page.locator('aside')
     const action = (a: string) => page.locator('[data-do="' + a + '"]').first()
@@ -67,19 +84,50 @@ it('keeps the game inside the panel, follows the client, and isolates deck and c
       ),
     ).toBe(true)
     expect(await page.locator('aside > section').getAttribute('data-scheme')).toBe('light')
+    const cover = () =>
+      page.locator('.illustration').evaluate((el: HTMLElement) => getComputedStyle(el).backgroundImage)
+    const day = await cover()
+    expect(day.startsWith('url("data:image/webp')).toBe(true)
     await page.evaluate(() => (document.documentElement.dataset.odysseyTheme = 'dark'))
     await expect.poll(() => page.locator('aside > section').getAttribute('data-scheme')).toBe('dark')
+    expect((await cover()) === day).toBe(false)
+    const sound = () => page.locator('body').getAttribute('data-audio')
+    await click('next')
+    await expect.poll(sound).toBe('running')
+    await click('mute')
+    await expect.poll(sound).toBe('suspended')
+    await click('mute')
+    await expect.poll(sound).toBe('running')
+    await click('prev')
     await click('edit')
     expect(await page.locator('.filter small').textContent()).toBe('16 / 48')
+    const equipped = page.locator('.forge > .pack:not(.pool) button')
+    const candidate = page.locator('.pool [data-id="3"]')
+    const first = () => equipped.first().getAttribute('data-id')
+    expect(await equipped.count()).toBe(8)
+    expect(await first()).toBe('1')
+    await candidate.dragTo(equipped.first())
+    expect(await first()).toBe('3')
+    expect(await candidate.count()).toBe(0)
+    await click('undo')
+    expect(await first()).toBe('1')
+    await equipped.nth(1).click()
+    await equipped.first().click()
+    expect(await first()).toBe('0')
+    await click('undo')
+    expect(await first()).toBe('1')
     await click('plus')
     await page.locator('.pool [data-id="16"]').click()
     expect(await page.locator('.lockNotice').count()).toBe(1)
-    expect(await action('which').count()).toBe(0)
+    expect(await action('equip').count()).toBe(0)
     await click('close')
     await click('minus')
-    await page.locator('.pool [data-id="3"]').click()
-    await click('which')
-    await click('replace')
+    await candidate.click()
+    await candidate.click()
+    expect(await page.locator('.detail .artwork').count()).toBe(1)
+    await click('equip')
+    await equipped.first().click()
+    expect(await first()).toBe('3')
     await click('save')
     await lifecycle('dispose')
     expect(await stage.count()).toBe(0)
@@ -109,8 +157,10 @@ it('keeps the game inside the panel, follows the client, and isolates deck and c
     await expect.poll(() => action('slot').getAttribute('data-id')).toBe('2')
     await aside.evaluate((host: HTMLElement) => (host.dataset.ithacaPanel = 'hidden'))
     await expect.poll(() => action('resume').count()).toBe(1)
+    await expect.poll(sound).toBe('suspended')
     await aside.evaluate((host: HTMLElement) => (host.dataset.ithacaPanel = 'active'))
     await click('resume')
+    await expect.poll(sound).toBe('running')
     await page.keyboard.press('Escape')
     await click('retreat')
     await click('home')

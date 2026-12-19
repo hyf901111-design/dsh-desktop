@@ -7,6 +7,50 @@ import { cards, defaultDeck, factions, isDeck } from '../src/preload/ithaca/card
 import { battle, deploy, tick, DT, ROUND, EXTRA, MID, aliveFort, refusal, EDGE } from '../src/preload/ithaca/battle'
 import { collection, MAX_LEVEL, openChest, rank, settle, usableDeck } from '../src/preload/ithaca/progress'
 import { sculptures, pose } from '../src/preload/ithaca/models'
+import { scoreBar } from '../src/preload/ithaca/score'
+import cues from '../src/preload/ithaca/ensemble.json'
+
+it('plays complete score phrases from non-overlapping samples for all three opponents', () => {
+  let end = 0
+  for (const [, offset, span, trim] of Object.values(cues)
+    .flat()
+    .sort((a, b) => a[1] - b[1])) {
+    expect(offset).toBeGreaterThanOrEqual(end)
+    expect(Math.min(span, trim)).toBeGreaterThan(0)
+    end = offset + span
+  }
+  const scores = factions.map((_, level) => {
+    const arrangement = []
+    for (const [scene, count, seconds] of [
+      ['home', 32, 48],
+      ['march', 48, ROUND - 30],
+      ['rush', 36, 30 + EXTRA],
+    ]) {
+      let duration = 0
+      for (let bar = 0; bar < count; bar++) {
+        const events = []
+        const length = scoreBar(scene, bar, level, (...event) => events.push(event))
+        expect(events.length).toBeGreaterThan(0)
+        const invalid = events.filter(
+          ([name, pitch, delay, span, gain, pan]) =>
+            !cues[name]?.length ||
+            ![pitch, delay, span, gain, pan].every(Number.isFinite) ||
+            delay < 0 ||
+            delay >= length ||
+            span <= 0 ||
+            gain <= 0 ||
+            Math.abs(pan) > 1,
+        )
+        expect(invalid).toEqual([])
+        duration += length
+        if (scene === 'march') arrangement.push(...events.map(([name]) => name))
+      }
+      expect(duration).toBeCloseTo(seconds)
+    }
+    return arrangement.join()
+  })
+  expect(new Set(scores).size).toBe(factions.length)
+})
 
 function advance(game, seconds) {
   const ticks = Math.ceil(seconds / DT)
@@ -57,7 +101,12 @@ it('keeps local records by account across launches, rejects stale, malformed and
   try {
     const a = 'a'.repeat(64),
       b = 'b'.repeat(64)
-    const next = JSON.stringify({ deck: defaultDeck, level: 0, victories: [1, 0, 0], progress: { xp: 110, earned: [] } })
+    const next = JSON.stringify({
+      deck: defaultDeck,
+      level: 0,
+      victories: [1, 0, 0],
+      progress: { xp: 110, earned: [] },
+    })
     const initial = ithacaRecord(dir, a)
     expect(ithacaRecord(dir, '../escape')).toBeNull()
     expect(ithacaRecord(dir, null)).toBeNull()
