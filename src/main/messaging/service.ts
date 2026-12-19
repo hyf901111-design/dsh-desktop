@@ -26,6 +26,7 @@ import { readGroupTaskFiles } from './group-task-files'
 import { syncMessagingHistory } from './history-sync'
 import { syncAccountAssistants } from './assistant-sync'
 import { interpretAssistantBrief, proposeAssistant, type InterpretBrief } from './assistant-plan'
+import { TwinSummaries, type TwinModel } from './twin-summary'
 import { assistantPersona, assistantPlanDraft } from '../../shared/assistant-plan'
 import { skillsForCatalog } from '../../shared/assistant-guides'
 import type { MessagingCapabilityScope } from './capabilities'
@@ -62,6 +63,8 @@ type Session = {
   assistantSyncStatus?: 'pending' | 'synced'
   assistantSyncQueued?: boolean
   assistantSyncRevision?: number
+  twin?: TwinSummaries
+  twinSummaryRevision?: number
   reactionRevision?: number
   reactionUnavailableUntil?: number
   assistantTurns: Map<string, { abort: AbortController; tail: Promise<void>; progress?: string; work?: PrivateWork }>
@@ -87,6 +90,7 @@ type Options = {
   athena?: import('./athena').AthenaService
   assistantMemories?: import('../memory/assistant-memories').AssistantMemories
   interpretBrief?: InterpretBrief
+  twin?: TwinModel
   cloud: MessagingCloud
   changed(): void
   unreadChanged?(count: number): void
@@ -393,6 +397,27 @@ export class MessagingService {
     if (this.options.athena) session.store.openConversation({
       id: MESSAGING_ATHENA, kind: 'direct', title: session.store.athenaProfile().name, memberIds: [account.accountId, ATHENA_PERSON.id]
     }, 0)
+    const { athena, assistantMemories, twin } = this.options
+    if (athena && twin) session.twin = new TwinSummaries({
+      ...twin, store: session.store, signal: session.abort.signal,
+      load: async signal => {
+        this.current(session)
+        const profile = session.store.athenaProfile()
+        const [memory, folders] = await Promise.all([
+          assistantMemories?.request(session.accountId, MESSAGING_ATHENA,
+            () => this.assistantMemoryAvailable(session, MESSAGING_ATHENA), { type: 'document-read' }).catch(() => undefined),
+          profile.cloudKnowledge ? undefined : athena.knowledgeFolders(session.accountId, signal).catch(() => undefined)
+        ])
+        this.current(session)
+        let skills
+        try { if (profile.skillIds?.length) skills = athena.skills(session.accountId) } catch { /* offline catalog */ }
+        return { profile, memory, folders, skills, cloudAvailable: !!session.store.directory()?.cloudKnowledge }
+      },
+      changed: () => {
+        session.twinSummaryRevision = (session.twinSummaryRevision ?? 0) + 1
+        this.options.changed()
+      }
+    })
     this.publishUnread(session)
     return session
   }
@@ -617,6 +642,7 @@ export class MessagingService {
       unread: conversations.reduce((total, conversation) => total + conversation.unread, 0),
       refreshedAt: session.refreshedAt,
       ...(this.options.athena ? { assistant: { character, name }, subAssistants: session.store.subAssistants() } : {}),
+      ...(session.twinSummaryRevision && { twinSummaryRevision: session.twinSummaryRevision }),
       ...(directory?.assistantSync && this.options.athena ? {
         assistantAccountSync: { status: session.assistantSyncStatus ?? 'pending', revision: session.assistantSyncRevision ?? 0 }
       } : {}),
@@ -2089,6 +2115,13 @@ export class MessagingService {
         this.current(session)
         return bytes && visible() ? { image: 'data:image/png;base64,' + bytes.toString('base64') } : {}
       }
+      case 'athena-twin-summary': {
+        if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新打开分身。')
+        if (request.locale !== 'zh' && request.locale !== 'en') throw Error('不支持的分身语言。')
+        const result = await session.twin?.get(request.locale)
+        this.current(session)
+        return result ?? null
+      }
       case 'plan-assistant': {
         if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新打开助手设置。')
         const { assistantId, brief, draft } = request
@@ -2127,7 +2160,10 @@ export class MessagingService {
         const document = await memories.request(session.accountId, assistantId,
           () => this.assistantMemoryAvailable(session, assistantId), command)
         this.current(session)
-        if (command.type !== 'document-read') this.queueAssistantSync(session)
+        if (command.type !== 'document-read') {
+          if (assistantId === MESSAGING_ATHENA) session.twin?.invalidate()
+          this.queueAssistantSync(session)
+        }
         return document
       }
       case 'athena-profile':
@@ -2233,6 +2269,7 @@ export class MessagingService {
         if (!latest) throw Error('找不到该智能体。')
         if (!isDeepStrictEqual(latest, existing)) throw Error('其他设备更新了智能体设置，请再次保存以合并修改。')
         store.saveAthenaProfile(profile, assistantId)
+        if (assistantId === MESSAGING_ATHENA && !isDeepStrictEqual(latest, profile)) session.twin?.invalidate()
         if (!isDeepStrictEqual(latest.skillIds, profile.skillIds) || latest.knowledgeFolderId !== profile.knowledgeFolderId || !!latest.cloudKnowledge !== !!profile.cloudKnowledge)
           store.athenaSessionId('fresh', assistantId)
         this.queueAssistantSync(session)

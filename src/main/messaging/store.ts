@@ -576,6 +576,17 @@ export class MessagingStore {
     `).all(topicId, assistantId, threadPage).reverse().map(row => this.unpack<MessagingMessage>(row)!)
   }
 
+  // Device-local, encrypted by the caller. Never part of assistant sync.
+  twinSummaryCache() {
+    const row = this.db.prepare("SELECT payload FROM settings WHERE key='twin-summary'").get()
+    return typeof row?.payload === 'string' ? row.payload : undefined
+  }
+
+  saveTwinSummaryCache(ciphertext?: string) {
+    if (ciphertext) this.db.prepare("INSERT OR REPLACE INTO settings VALUES ('twin-summary', ?)").run(ciphertext)
+    else this.db.prepare("DELETE FROM settings WHERE key='twin-summary'").run()
+  }
+
   athenaProfile(): AthenaProfile
   athenaProfile(assistantId: string): AthenaProfile | undefined
   athenaProfile(assistantId = MESSAGING_ATHENA) {

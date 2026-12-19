@@ -187,6 +187,7 @@ export type MessagingSnapshot = {
   unread: number
   refreshedAt: number | null
   assistant?: AthenaIdentity
+  twinSummaryRevision?: number
   subAssistants?: Array<AthenaIdentity & { id: string }>
   assistantAccountSync?: { status: 'pending' | 'synced'; revision: number }
   recording?: true
@@ -229,11 +230,19 @@ export type AssistantMemoryDocument = {
   rows: { id: string; title: string; content: string; kind: MemoryKind; lastConfirmedAt: number }[]
 }
 
+export type TwinSummary = {
+  profile: string
+  memory: string
+  capabilities: string
+  updatedAt: number
+}
+
 export type MessagingRequests = {
   snapshot: [{}, MessagingSnapshot]
   'primary-assistant-identity': [{}, AthenaIdentity | null]
   refresh: [{}, MessagingSnapshot]
   'athena-profile': [{ accountId: string; assistantId?: string }, AthenaProfile]
+  'athena-twin-summary': [{ accountId: string; locale: 'zh' | 'en' }, TwinSummary | null]
   'athena-models': [{ accountId: string }, ModelProviderGroup[]]
   'athena-skills': [{ accountId: string }, AssistantSkill[]]
   'athena-knowledge-folders': [{ accountId: string }, KnowledgeFolder[]]

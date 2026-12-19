@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { createExploreBrowserFixture } from './helpers/explore-menu-browser-fixture'
-import { MESSAGING_ATHENA } from '../src/shared/messaging'
+import { MESSAGING_ATHENA, type TwinSummary } from '../src/shared/messaging'
 
 const ui = createExploreBrowserFixture(process.env.SHERLOCK_EXPLORE_EVIDENCE ?? '/tmp/sherlock-explore-twin')
 
@@ -16,6 +16,7 @@ async function launch(options: Parameters<typeof ui.fixture>[0] = {}) {
     const w = window as any
     const api = w.twin = {
       requests: [] as any[],
+      summary: null as TwinSummary | null,
       profile: { name: 'Athena', character: 'athena', persona: '作为我的研究助理，先给结论，再列依据。',
         skillIds: ['builtin:docs', 'builtin:data'], groupSharedMemory: '不展示在概览里的群聊内容' },
       memory: { enabled: true, hash: 'rev-1', content: '偏好简洁的中文周报，重要数据保留出处。',
@@ -33,6 +34,12 @@ async function launch(options: Parameters<typeof ui.fixture>[0] = {}) {
             if (w.failProfile) throw Error('offline')
             if (w.holdProfile) await new Promise(resolve => { w.resume = resolve })
             return structuredClone(api.profile)
+          case 'athena-twin-summary': {
+            if (w.failSummary) throw Error('offline')
+            const value = structuredClone(api.summary ?? null)
+            if (w.holdSummary) await new Promise(resolve => { w.resumeSummary = resolve })
+            return value
+          }
           case 'athena-memory':
             if (w.failMemory) throw Error('offline')
             if (input.command.type === 'settings') api.memory.enabled = input.command.use
@@ -147,6 +154,65 @@ it('lets the badge follow a pointer across the entire window without a caption o
     expect(await card.boundingBox()).toEqual(box)
     await card.click()
     await ui.uiExpect(card).toHaveAttribute('data-flipped', 'true')
+    expect(errors).toEqual([])
+  } finally { await close() }
+}, 15000)
+
+it('updates all three summaries in place after model refreshes, edits and offline recovery', async () => {
+  const { page, tab, panel, card, requests, errors, close } = await launch()
+  const generated = panel.locator('[data-summary-source=model]')
+  try {
+    await page.evaluate(() => {
+      const w = window as any
+      w.holdSummary = true
+      w.twin.summary = { profile: '旧角色总结', memory: '旧记忆总结', capabilities: '旧能力总结', updatedAt: Date.now() }
+    })
+    await tab.click()
+    await page.waitForFunction(() => !!(window as any).resumeSummary)
+    await ui.uiExpect(card).toBeVisible()
+    await ui.uiExpect(panel).toContainText('重要数据保留出处')
+    const box = await card.boundingBox()
+    await page.evaluate(() => {
+      const w = window as any
+      w.holdSummary = false
+      w.twin.summary = { profile: '我擅长梳理调研线索，先说核心判断。', memory: '我会按你喜欢的格式整理每周动态。',
+        capabilities: '我能把调研数据整理成图表，帮你快速对比。', updatedAt: Date.now() }
+      w.twin.snapshot = { ...w.twin.snapshot, twinSummaryRevision: 1 }
+      w.notifyTwin()
+    })
+    await ui.uiExpect(generated).toHaveCount(3)
+    await page.evaluate(() => (window as any).resumeSummary())
+    await ui.uiExpect(panel).toContainText('我擅长梳理调研线索')
+    await ui.uiExpect(panel).toContainText('喜欢的格式整理每周动态')
+    await ui.uiExpect(panel).toContainText('帮你快速对比')
+    await ui.uiExpect(panel).not.toContainText('旧角色总结')
+    await ui.uiExpect(generated.first().locator('p')).toHaveAttribute('title', /AI 总结/)
+    expect(await card.boundingBox()).toEqual(box)
+    await page.screenshot({ path: ui.evidence + '/twin-ai.png' })
+    await panel.getByRole('button', { name: '编辑设定' }).click()
+    const dialog = page.getByRole('dialog', { name: '角色设定' })
+    await dialog.getByRole('textbox', { name: '角色设定' }).fill('请直接标出本周变化。')
+    await page.evaluate(() => { (window as any).twin.summary.profile = '我会优先指出本周的重要变化。' })
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await ui.uiExpect(panel).toContainText('优先指出本周的重要变化')
+    const calls = (await requests()).filter((r: any) => r.action === 'athena-twin-summary')
+    expect(calls.at(-1)).toEqual({ action: 'athena-twin-summary', accountId: 'qa-owner', locale: 'zh' })
+    await page.evaluate(() => {
+      const w = window as any
+      w.failSummary = true
+      w.twin.snapshot = { ...w.twin.snapshot, twinSummaryRevision: 2 }
+      w.notifyTwin()
+    })
+    await ui.uiExpect(panel.locator('[data-summary-source=local][aria-busy=false]')).toHaveCount(3)
+    await ui.uiExpect(panel).toContainText('请直接标出本周变化')
+    await page.evaluate(() => {
+      const w = window as any
+      w.failSummary = false
+      w.twin.summary.profile = '我会先列出一周内值得关注的变化。'
+      w.twin.snapshot = { ...w.twin.snapshot, twinSummaryRevision: 3 }
+      w.notifyTwin()
+    })
+    await ui.uiExpect(panel).toContainText('一周内值得关注的变化')
     expect(errors).toEqual([])
   } finally { await close() }
 }, 15000)

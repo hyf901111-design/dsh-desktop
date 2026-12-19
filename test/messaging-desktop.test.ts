@@ -58,7 +58,7 @@ function setup(
   root: string,
   identity: ReturnType<typeof account>,
   fetch: MessagingTransport,
-  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'readKnowledgeAttachment' | 'saveFile' | 'openFile' | 'revealFile' | 'capture' | 'received' | 'foreground' | 'unreadChanged' | 'athena' | 'assistantMemories' | 'interpretBrief'>> = {}
+  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'readKnowledgeAttachment' | 'saveFile' | 'openFile' | 'revealFile' | 'capture' | 'received' | 'foreground' | 'unreadChanged' | 'athena' | 'assistantMemories' | 'interpretBrief' | 'twin'>> = {}
 ) {
   const service = new MessagingService({
     root,
@@ -677,6 +677,46 @@ describe('desktop messaging', () => {
     await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(3))
     expect(run.mock.calls[2]![0].sessionId).not.toBe(old.sessionId)
     expect(personalTurn(run.mock.calls[2]![0]).searchHistory('合成测试')).toEqual([])
+  })
+
+  it('summarizes only the current primary twin, refreshes saved edits and cancels on account changes', async () => {
+    const root = makeRoot(), identity = account(), accountId = identity.accountId
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test',
+      knowledgeFolders: async () => [{ id: 'selected', name: '调研资料' }],
+      retrieve: async () => ({}), navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false,
+      workspace: async () => ({}), insertImage: async () => ({}) })
+    const response = { profile: '擅长调研', memory: '按你的偏好先给结论。', capabilities: '整理调研笔记。' }
+    const complete = vi.fn(async (_prompt: string, _signal: AbortSignal) => JSON.stringify(response))
+    const read = vi.fn(async () => ({ enabled: true, content: '整份原文',
+      rows: [{ title: '风格', content: '先给结论', kind: 'preference' }] }))
+    const assistantMemories = { request: read, clear: async () => {} } as unknown as
+      NonNullable<ConstructorParameters<typeof MessagingService>[0]['assistantMemories']>
+    const service = setup(root, identity, async () => Response.json(directory(accountId)), { athena, assistantMemories, twin: { complete } })
+    const query = { action: 'athena-twin-summary', accountId, locale: 'zh' }
+    await expect(service.request({ ...query, accountId: 'someone-else' })).rejects.toThrow('切换')
+    await expect(service.request({ ...query, locale: 'other' })).rejects.toThrow('语言')
+    expect(complete).not.toHaveBeenCalled()
+    await expect(service.request(query)).resolves.toMatchObject(response)
+    expect(read).toHaveBeenCalledWith(accountId, MESSAGING_ATHENA, expect.any(Function), { type: 'document-read' })
+    const raw = complete.mock.calls[0]![0]
+    expect(raw).not.toContain('整份原文')
+    expect(raw).toContain('调研资料')
+    expect(raw).toContain('先给结论')
+    await service.request(query)
+    expect(complete).toHaveBeenCalledOnce()
+    const profile = { character: 'athena', name: 'Athena', persona: '只讲关键变化' }
+    await service.request({ action: 'save-athena-profile', accountId, profile })
+    await service.request(query)
+    expect(complete.mock.calls[1]![0]).toContain(profile.persona)
+    await service.request({ action: 'athena-memory', accountId, assistantId: MESSAGING_ATHENA, command: { type: 'settings', use: false } })
+    complete.mockImplementationOnce(async () => {
+      identity.switchTo('account-b')
+      return JSON.stringify(response)
+    })
+    await expect(service.request(query)).rejects.toThrow('切换')
+    expect(complete.mock.calls[2]![1].aborted).toBe(true)
+    await expect(service.request({ ...query, accountId: identity.accountId })).resolves.toMatchObject(response)
+    expect(complete.mock.calls[3]![0]).not.toContain(profile.persona)
   })
 
   it('plans without writing, keeps catalogs and memories out of the prompt and revalidates before saving', async () => {

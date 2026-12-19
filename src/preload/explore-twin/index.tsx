@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
-import { MESSAGING_ATHENA, type MessagingSnapshot } from '../../shared/messaging'
+import { MESSAGING_ATHENA, type MessagingRequest, type MessagingSnapshot, type TwinSummary } from '../../shared/messaging'
 import type { AssistantSkill, AthenaProfile } from '../../shared/athena-profile'
 import type { KnowledgeFolder } from '../../shared/knowledge-library'
 import { AssistantMemorySettings, AssistantSettings, type ProfileRequest } from '../messaging/assistant-settings'
@@ -12,8 +12,8 @@ import { Badge } from './badge'
 import { knowledgeSummary, memorySummary, previewMemory, skillSummary, type MemoryPreview } from './summary'
 
 export type TwinSource = {
-  request: ProfileRequest
-  getSnapshot(): Pick<MessagingSnapshot, 'accountId' | 'assistant' | 'assistantAccountSync' | 'directory'> | undefined
+  request: ProfileRequest & ((command: MessagingRequest<'athena-twin-summary'>) => Promise<TwinSummary | null>)
+  getSnapshot(): Pick<MessagingSnapshot, 'accountId' | 'assistant' | 'assistantAccountSync' | 'twinSummaryRevision' | 'directory'> | undefined
   subscribe(listener: () => void): () => void
 }
 type Section = 'profile' | 'memory' | 'capabilities'
@@ -30,6 +30,7 @@ function Twin({ doc, source, accountId, en, dark }: {
   const [memory, setMemory] = useState<MemoryPreview | null>()
   const [skills, setSkills] = useState<AssistantSkill[] | null>()
   const [folders, setFolders] = useState<KnowledgeFolder[] | null>()
+  const [summary, setSummary] = useState<TwinSummary | null>()
   const [editor, setEditor] = useState<Section>()
   const [revision, setRevision] = useState(0)
   const trigger = useRef<HTMLButtonElement | null>(null)
@@ -38,11 +39,15 @@ function Twin({ doc, source, accountId, en, dark }: {
   useEffect(() => {
     if (editor) return
     let active = true
+    setSummary(undefined)
     const target = { accountId, assistantId: MESSAGING_ATHENA }
     // Read only this account's primary assistant. Slow or failed resources never block its badge.
     void request({ action: 'athena-profile', ...target }).then(next => {
       if (!active) return
       setProfile(next)
+      // Local facts are immediately usable, including when the model is offline.
+      void request({ action: 'athena-twin-summary', accountId, locale: en ? 'en' : 'zh' })
+        .catch(() => null).then(value => { if (active) setSummary(value) })
       if (next.knowledgeFolderId) {
         void request({ action: 'athena-knowledge-folders', accountId }).catch(() => null).then(value => {
           if (active) setFolders(value)
@@ -57,9 +62,11 @@ function Twin({ doc, source, accountId, en, dark }: {
     void request({ action: 'athena-memory', ...target, command: { type: 'document-read' } })
       .then(previewMemory).catch(() => null).then(value => { if (active) setMemory(value) })
     return () => { active = false }
-  }, [accountId, request, revision, editor, sync?.revision, current?.assistant?.name, current?.assistant?.character])
+  }, [accountId, request, revision, editor, en, sync?.revision, current?.twinSummaryRevision,
+    current?.directory?.cloudKnowledge, current?.assistant?.name, current?.assistant?.character])
 
   function dismiss() {
+    setSummary(undefined)
     if (editor === 'memory') setMemory(undefined)
     setEditor(undefined)
     doc.defaultView!.requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }))
@@ -76,26 +83,40 @@ function Twin({ doc, source, accountId, en, dark }: {
   const persona = profile.persona.replace(/\s+/gu, ' ').trim() ||
     text('可以写下分身的工作方式，比如「先给结论，再列依据」。', 'Describe how to help you, such as “Lead with the answer, then give the evidence.”')
   const count = memory?.count ? text(memory.count + ' 条', memory.count === 1 ? '1 memory' : memory.count + ' memories') : ''
+  const updated = summary ? text('AI 总结 · ', 'AI summary · ') + new Date(summary.updatedAt).toLocaleString(en ? 'en' : 'zh-CN',
+    { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : undefined
+  const localStatus = summary !== undefined
+    ? text('AI 总结暂不可用，当前显示本机信息。', 'AI summary unavailable. Showing local details.')
+    : text('正在更新 AI 总结…', 'Updating AI summary…')
+  const knowledge = knowledgeSummary(profile, folders, cloudAvailable, en)
+  const capabilities = skillSummary(profile, skills, en)
+  const knowledgeUnavailable = profile.cloudKnowledge ? !cloudAvailable :
+    profile.knowledgeFolderId && folders !== undefined && !folders?.some(folder => folder.id === profile.knowledgeFolderId)
   const rows = [
-    { section: 'profile', heading: text('角色设定', 'Role'), action: text('编辑设定', 'Edit role'), lines: [persona] },
+    { section: 'profile', heading: text('角色设定', 'Role'), action: text('编辑设定', 'Edit role'),
+      generated: summary?.profile, fallback: [persona] },
     { section: 'memory', heading: text('长期记忆', 'Long-term memory'), action: text('管理记忆', 'Manage memory'),
-      lines: memorySummary(memory, en).split('\n') },
+      generated: memory ? summary?.memory : undefined, fallback: memorySummary(memory, en).split('\n') },
     { section: 'capabilities', heading: text('知识与技能', 'Knowledge & skills'), action: text('调整能力', 'Edit capabilities'),
-      lines: [knowledgeSummary(profile, folders, cloudAvailable, en), skillSummary(profile, skills, en)] }
+      generated: summary?.capabilities, fallback: [knowledge, capabilities] }
   ] as const
   const shared = { accountId, assistantId: MESSAGING_ATHENA, request, accountSync: sync }
   return <>
     <Badge profile={profile} memory={memory} en={en} />
     <div className="odyssey-twin-info">
-      {rows.map(({ section, heading, action, lines }) => <section key={section} data-twin-section={section}>
+      {rows.map(({ section, heading, action, generated, fallback }) => <section key={section} data-twin-section={section}>
         <i aria-hidden="true" style={{ maskImage: icons[section] }} />
         <h3>{heading}{section === 'memory' && count && <small>{count}</small>}</h3>
         <button type="button" className="odyssey-twin-action" aria-haspopup="dialog" onClick={event => {
           trigger.current = event.currentTarget
           setEditor(section)
         }}>{action}</button>
-        <div className="odyssey-twin-summary">
-          {lines.map((line, index) => <p key={index} title={line}>{line}</p>)}
+        <div className="odyssey-twin-summary" aria-busy={summary === undefined}
+          data-summary-source={generated ? 'model' : 'local'} aria-description={generated ? updated : localStatus}>
+          {generated ? <>
+            <p title={[generated, section === 'capabilities' && fallback.join(' · '), updated].filter(Boolean).join('\n')}>{generated}</p>
+            {section === 'capabilities' && knowledgeUnavailable && <p title={knowledge}>{knowledge}</p>}
+          </> : fallback.map((line, index) => <p key={index} title={line + '\n' + localStatus}>{line}</p>)}
         </div>
       </section>)}
     </div>
