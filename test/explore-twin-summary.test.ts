@@ -39,5 +39,5 @@ it('reports actual knowledge scope and distinguishes offline, unavailable and sy
   expect(skillSummary(profile, [
     { id: 'custom:two', name: '表格', enabled: true, description: '' },
     { id: 'custom:old', name: '已删除', enabled: false, description: '' }
-  ], false)).toBe('摘要（云端指令）、表格 · 1 项技能在本机不可用')
+  ], false)).toBe('摘要、表格 · 1 项技能在本机不可用')
 })

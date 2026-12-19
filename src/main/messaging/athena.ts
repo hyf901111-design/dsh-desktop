@@ -187,6 +187,7 @@ export class AthenaService {
     retrieve(source: ExternalSource, query: string, offset: number, sessionId: string, signal: AbortSignal): Promise<unknown>
     skills?(owner: string): AssistantSkill[]
     readSkill?(owner: string, id: string, work?: { sessionId: string; workspaceId: string }): Promise<{ content: string; directory?: string }>
+    readSkillInstructions?(owner: string, id: string): Promise<{ content: string }>
     knowledgeFolders?(owner: string, signal: AbortSignal): Promise<KnowledgeFolder[]>
     searchKnowledgeFolder?(folderId: string, query: string, offset: number, owner: string, signal: AbortSignal): ReturnType<KnowledgeSearch['search']>
     readKnowledgeFolder?(folderId: string, id: string, offset: number, owner: string, signal: AbortSignal): Promise<unknown>
@@ -226,11 +227,16 @@ export class AthenaService {
       const prior = previous.find(item => item.id === id)
       if (prior) { snapshots.push(prior); continue }
       const skill = this.skills(owner).find(item => item.id === id)
-      if (!selected.includes(id) || !skill?.enabled || !skill.portableInstructions || !this.options.readSkill)
+      const readInstructions = this.options.readSkillInstructions ?? this.options.readSkill
+      if (!selected.includes(id) || !skill?.enabled || !skill.portableInstructions || !readInstructions)
         throw Error('请先选择可同步的本机技能。')
-      const { content } = await this.options.readSkill(owner, id)
+      const { content } = await readInstructions(owner, id)
       const instructions = content.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/u, '').trim()
-      snapshots.push({ id, name: skill.name, description: skill.description, instructions })
+      try {
+        snapshots.push(...readInstructionSkills([{ id, name: skill.name, description: skill.description, instructions }]))
+      } catch (error) {
+        throw Error('「' + skill.name + '」' + (error instanceof Error ? error.message : '未能同步，请检查技能内容。'))
+      }
     }
     return readInstructionSkills(snapshots)
   }

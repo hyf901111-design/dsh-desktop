@@ -6,7 +6,7 @@ import type { MessagingDirectory, AssistantMemoryCommand, AssistantMemoryDocumen
 import { MESSAGING_ATHENA } from '../../shared/messaging'
 import { cloudKnowledgeDisplayName } from '../../shared/cloud-knowledge'
 import { assistantBrief, assistantPersona, assistantPlanDraft, type AssistantBrief, type AssistantPlan } from '../../shared/assistant-plan'
-import { PlanPreview, SimpleBrief } from './assistant-simple'
+import { PlanPreview, SimpleBrief, SkillSyncNote } from './assistant-simple'
 import { Avatar, IconButton, Modal } from './components'
 import { MessagingIcon } from './icons'
 
@@ -183,8 +183,9 @@ function AssistantResourceMenu({ label, title, action, caption, children }: {
   </div>
 }
 
-function AssistantSkillList({ accountId, request, selected, change, skillCatalog, published, publish, snapshots }: {
+function AssistantSkillList({ accountId, request, selected, change, skillCatalog, published, publish, snapshots, shared }: {
   skillCatalog: MessagingDirectory['assistantSkillCatalog']
+  shared: boolean
   published: string[]; publish(ids: string[]): void; snapshots: AthenaProfile['instructionSkills']
   accountId: string; request: ProfileRequest; selected: string[]; change(ids: string[]): void
 }) {
@@ -201,7 +202,7 @@ function AssistantSkillList({ accountId, request, selected, change, skillCatalog
   }, [accountId, request, attempt])
   if (failed) return <button type="button" onClick={() => { setFailed(false); setAttempt(attempt + 1) }}>技能加载失败，点击重试</button>
   if (!catalog) return <p role="status">正在加载技能…</p>
-  const missing = [...new Set([...selected, ...published])].filter(id => !catalog.some(item => item.id === id))
+  const missing = [...new Set([...selected, ...published, ...(snapshots ?? []).map(item => item.id)])].filter(id => !catalog.some(item => item.id === id))
   const items = [...missing.map(id => ({ id, name: snapshots?.find(s => s.id === id)?.name ?? '已移除的技能', description: snapshots?.find(s => s.id === id)?.description ?? '', enabled: false, portableInstructions: false })), ...catalog]
   const results = items.filter(item => (item.name + ' ' + item.description).toLowerCase().includes(query.trim().toLowerCase()))
   return <div className="im-assistant-skills">
@@ -210,35 +211,33 @@ function AssistantSkillList({ accountId, request, selected, change, skillCatalog
       onKeyDown={event => { if (event.key === 'Enter') event.preventDefault() }} />
     <div className="im-assistant-skill-list" style={{ minHeight: 'min(' + Math.max(1, items.length) * 57 + 'px, 260px, 32dvh)' }}>
       {results.map(item => {
-        const checked = selected.includes(item.id)
-        const shared = published.includes(item.id)
-        const native = skillCatalog?.native.includes(item.id)
-        const canPublish = skillCatalog?.instructions && item.portableInstructions && item.enabled
-        const setShared = (on: boolean) => publish(on ? [...published, item.id] : published.filter(id => id !== item.id))
+        const synced = published.includes(item.id)
+        const checked = selected.includes(item.id) || synced
+        const snapshot = snapshots?.find(skill => skill.id === item.id)
+        const unavailable = !item.enabled && !snapshot
         return <div key={item.id} className="im-skill-option">
           <button type="button" role="switch" className="im-group-permission-row"
-            aria-checked={checked} disabled={!checked && !item.enabled} title={item.description} aria-description={item.description}
+            aria-checked={checked} disabled={!checked && unavailable} title={item.description} aria-description={item.description}
             onClick={() => {
-              change(checked ? selected.filter(id => id !== item.id) : [...selected, item.id])
-              if (checked && shared) setShared(false)
+              if (checked) {
+                if (selected.includes(item.id)) change(selected.filter(id => id !== item.id))
+                if (synced) publish(published.filter(id => id !== item.id))
+              } else {
+                if (item.enabled) change([...selected, item.id])
+                if (snapshot || item.portableInstructions) publish([...published, item.id])
+              }
             }}>
             <span className="im-skill-description">
-              <span>{item.name}{native && <small> · 云端可用</small>}{!item.enabled && '（本机不可用）'}</span>
+              <span>{item.name}{unavailable && '（已停用）'}</span>
               {item.description && <small aria-hidden="true">{item.description}</small>}
             </span>
             <span className="im-assistant-switch" aria-hidden="true" />
           </button>
-          {skillCatalog?.instructions && (shared || (checked && canPublish)) && <button type="button" className="im-skill-share"
-            aria-label={item.name + '同步指令到云端'} aria-pressed={shared} onClick={() => setShared(!shared)}>
-            {shared ? '已同步到云端 · 改为仅本机' : '仅本机 · 同步到云端'}
-          </button>}
         </div>
       })}
       {!results.length && <p role="status">{items.length ? '没有匹配的技能' : '暂无技能，请先在插件中添加。'}</p>}
     </div>
-    <p>{skillCatalog?.instructions && items.some(item => published.includes(item.id) || (selected.includes(item.id) && item.portableInstructions))
-      ? '同步后，云端会保存技能名称、说明和指令正文，其他能与它聊天的人也可以使用。脚本只在本机运行。'
-      : skillCatalog?.native.length ? '开启需要的技能即可。标有「云端可用」的技能在本机离线时也能使用。' : '开启需要的技能后，它就可以在这台电脑上使用。'}</p>
+    <SkillSyncNote catalog={skillCatalog} selected={items.filter(item => selected.includes(item.id))} shared={shared} />
   </div>
 }
 
@@ -488,8 +487,8 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
     [knowledgeShared && '群成员', profile.shareContactCloudKnowledge && '联系人'].filter(Boolean)
   const proposed: AthenaProfile = plan ? { ...plan.settings, model: profile.model,
     groupSharedMemory: profile.groupSharedMemory, instructionSkills: profile.instructionSkills } : profile
-  const keepSkill = (id: string) => !plan || !profile.skillIds?.includes(id) || !!plan.settings.skillIds?.includes(id)
-  const proposedPublishIds = plan && publishSkillIds ? publishSkillIds.filter(keepSkill) : publishSkillIds
+  const keepSkill = (id: string) => !plan || plan.skills.some(skill => skill.id === id)
+  const proposedPublishIds = plan && published.some(id => !keepSkill(id)) ? published.filter(keepSkill) : publishSkillIds
   const input = brief ?? assistantBrief(profile.persona)
   const busy = saving || planning
 
@@ -526,7 +525,8 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
       setPlanning(true)
       try {
         assistantPersona(input)
-        const result = await request({ action: 'plan-assistant', accountId, assistantId, brief: input, draft: assistantPlanDraft(proposed) })
+        const result = await request({ action: 'plan-assistant', accountId, assistantId, brief: input,
+          draft: assistantPlanDraft(proposed), retainedSkillIds: publishSkillIds })
         if (mounted.current) setPlan(result)
       } catch (failure) {
         setError(settingsError(failure, '暂时无法生成配置，请重试。'))
@@ -565,7 +565,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
         {accountSync?.status === 'pending' && <p className="im-dialog-text" role="status">智能体资料正在等待账号同步。</p>}
         <fieldset disabled={busy}>
           {simple ? plan ? <PlanPreview plan={plan} primary={assistantId === MESSAGING_ATHENA}
-            cloudSkills={[...(skillCatalog?.native ?? []), ...published.filter(keepSkill)]} /> :
+            skillCatalog={skillCatalog} /> :
             <SimpleBrief value={input} change={setBrief} loading={planning} /> : <>
             {section !== 'capabilities' && <>
               <div className="im-assistant-identity">
@@ -623,7 +623,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
                 </div>}
                 <AssistantResourceMenu label="技能" title="智能体技能" action="设置技能"
                   caption={skillCount ? '已选 ' + skillCount + ' 项' : '设置技能'}>
-                  <AssistantSkillList skillCatalog={skillCatalog} snapshots={profile.instructionSkills}
+                  <AssistantSkillList skillCatalog={skillCatalog} snapshots={initialProfile?.instructionSkills} shared={profile.groupMentionEnabled !== false}
                     published={published} publish={setPublishSkillIds} accountId={accountId} request={request} selected={profile.skillIds ?? []}
                     change={skillIds => setProfile({ ...profile, skillIds })} />
                 </AssistantResourceMenu>

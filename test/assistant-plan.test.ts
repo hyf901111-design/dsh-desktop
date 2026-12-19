@@ -77,6 +77,9 @@ describe('assistant plan', () => {
     expect(result.skills.map(skill => skill.name)).not.toContain('会议小结')
     expect(result.notices[0]).toContain('将取消选用会议小结')
     expect(proposeAssistant({ ...brief, capabilities: '关闭所有技能' }, current, resources).settings.skillIds).toEqual([])
+    expect(proposeAssistant(brief, draft, resources).skills).toEqual([])
+    expect(proposeAssistant({ ...brief, capabilities: '撰写文案' }, draft, resources).skills)
+      .toEqual([{ id: 'notes', name: '会议小结', available: true }])
   })
 
   it('flags explicit unavailable or ambiguous restrictions and keeps the previously chosen scope', () => {

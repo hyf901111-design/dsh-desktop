@@ -27,7 +27,7 @@ beforeAll(async () => {
       switch (command.action) {
         case 'athena-profile': return state.profile
         case 'athena-skills': return state.skills
-        case 'athena-models': return []
+        case 'athena-models': return [{ id: 'my-model', name: '个人模型', models: [{ id: 'preview', name: '研究助手模型' }] }]
         case 'athena-knowledge-folders': return state.folders
         case 'plan-assistant':
           if (state.fail) throw Error('暂时无法生成配置。')
@@ -55,7 +55,7 @@ beforeAll(async () => {
 
 afterAll(async () => browser?.close())
 
-async function launch(id?: string, dark = false) {
+async function launch(id?: string, dark = false, onOtherDevice = false) {
   const page = await browser.newPage({ viewport: { width: 940, height: 720 }, reducedMotion: 'reduce' })
   page.setDefaultTimeout(3500)
   const errors: string[] = []
@@ -63,15 +63,16 @@ async function launch(id?: string, dark = false) {
   page.on('console', (message: any) => { if (['warning','error'].includes(message.type())) errors.push(message.text()) })
   await page.setContent('<!doctype html><style>body{font:14px system-ui}</style><main class="im-workspace" style="inset:0" data-dark="' + dark + '"></main>')
   await page.addStyleTag({ path: 'src/preload/messaging/workspace.css' })
-  const state = { id, folders, skills, child, requests: [], profile: {
-    character: 'hermes', name: '项目小助理', persona: '协助团队整理会议。', groupSharedMemory: '原有的群聊说明', skillIds: ['notes'],
+  const state = { id, folders, skills: onOtherDevice ? [] : skills, child, requests: [], profile: {
+    character: 'hermes', name: '项目小助理', persona: '协助团队整理会议。', groupSharedMemory: '原有的群聊说明', skillIds: onOtherDevice ? [] : ['notes'],
     model: { provider: 'my-model', model: 'preview' },
     instructionSkills: [{ id: 'notes', name: '会议小结', instructions: '私人说明', description: '会议纪要' }]
   } }
   await page.evaluate((value: any) => { (window as any).state = value }, state)
   await page.exposeFunction('plan', (command: MessagingRequest<'plan-assistant'>) => proposeAssistant(
-    command.brief, command.draft, { creating: !id, primary: id === MESSAGING_ATHENA, cloudAvailable: true, skills, folders,
-      memory: { enabled: true, count: id ? 3 : 0 }, published: id ? state.profile.instructionSkills : [] },
+    command.brief, command.draft, { creating: !id, primary: id === MESSAGING_ATHENA, cloudAvailable: true, skills: state.skills, folders,
+      memory: { enabled: true, count: id ? 3 : 0 }, published: id ? state.profile.instructionSkills.filter(item =>
+        !command.retainedSkillIds || command.retainedSkillIds.includes(item.id)) : [] },
     id ? undefined : { name: '会议助理', knowledge: [], skills: ['会议纪要', '幻灯片'] }))
   await page.addScriptTag({ content: script })
   const button = (name: string) => page.getByRole('button', { name, exact: true })
@@ -85,6 +86,48 @@ async function launch(id?: string, dark = false) {
   await button('简单模式').waitFor()
   return { page, button, field, stateNow, change, capture, close }
 }
+
+it('uses one skill switch to add instructions on save with no separate cloud control', async () => {
+  const { page, button, stateNow, close } = await launch()
+  try {
+    await button('设置技能').click()
+    const row = page.getByRole('switch', { name: '会议小结' })
+    await row.click()
+    expect(await row.getAttribute('aria-checked')).toBe('true')
+    expect(await page.getByRole('group', { name: '智能体技能' }).innerText()).not.toMatch(/云端|仅本机/)
+    expect((await stateNow()).requests.some((r: any) => r.action === 'create-assistant')).toBe(false)
+    await page.keyboard.press('Escape')
+    await button('添加').click()
+    await expect.poll(async () => (await stateNow()).result).toBe(child)
+    expect((await stateNow()).requests.find((r: any) => r.action === 'create-assistant')).toMatchObject({
+      publishSkillIds: ['notes'], profile: { skillIds: ['notes'] }
+    })
+  } finally { await close() }
+}, 12000)
+
+it('uses one skill switch to withdraw a synced skill even without a local package', async () => {
+  const { page, button, field, stateNow, close } = await launch(child, false, true)
+  try {
+    await button('设置技能').click()
+    const row = page.getByRole('switch', { name: '会议小结' })
+    await row.waitFor()
+    for (const expected of ['false', 'true', 'false']) {
+      await row.click()
+      expect(await row.getAttribute('aria-checked')).toBe(expected)
+    }
+    await page.keyboard.press('Escape')
+    await button('简单模式').click()
+    await field('希望它具备的能力').fill('帮我排日程。')
+    await button('智能配置').click()
+    await button('保存并应用').waitFor()
+    expect(await page.locator('dl').innerText()).not.toContain('会议小结')
+    await button('保存并应用').click()
+    await expect.poll(async () => (await stateNow()).result).toBe('saved')
+    expect((await stateNow()).requests.find((r: any) => r.action === 'save-athena-profile')).toMatchObject({
+      publishSkillIds: [], profile: { skillIds: [] }
+    })
+  } finally { await close() }
+}, 12000)
 
 it('creates a private agent from only two fields, previews before writing and retries memory without a duplicate', async () => {
   const { page, button, field, stateNow, change, capture, close } = await launch(undefined, true)
@@ -101,6 +144,8 @@ it('creates a private agent from only two fields, previews before writing and re
     await button('确认添加').waitFor()
     expect(await page.locator('dl').innerText()).toMatch(/本机 · 项目复盘/)
     expect(await page.locator('dl').innerText()).toContain('会议小结')
+    expect(await page.locator('dl').innerText()).not.toMatch(/云端可用|仅本机|同步到云端/)
+    expect(await page.locator('.im-plan-preview').innerText()).toContain('保存后自动同步技能')
     expect(await page.locator('dl').innerText()).toContain('将关闭')
     expect(await page.locator('dl').innerText()).toContain('仅自己')
     await capture('preview')

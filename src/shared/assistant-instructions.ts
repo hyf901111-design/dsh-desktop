@@ -12,12 +12,12 @@ export function readInstructionSkills(value: unknown): InstructionSkill[] {
         typeof item.name !== 'string' || !item.name.trim() || item.name.length > 100 ||
         typeof item.description !== 'string' || item.description.length > 2000 ||
         typeof item.instructions !== 'string' || !item.instructions.trim() || item.instructions.length > 16000)
-      throw Error('技能格式无效或正文超过 16000 字，请精简后重试，或仅在本机使用。')
+      throw Error('技能格式无效或正文超过 16000 字，请精简后重试或取消选择。')
     const { id, name, description, instructions } = item
     const text = [id, name, description, instructions].join('\n')
     if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(text) ||
         /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-|gh[pousr]_|github_pat_|AKIA)[\w-]{12,}|\bBearer\s+[\w.-]{12,}|(?:api[_-]?key|secret|password|token|密码|密钥)["']?\s*[:=]\s*["']?[\w.-]{6,}|\/(?:Users|home)\/[^\s/]+\/|[a-z]:\\Users\\/iu.test(text))
-      throw Error('技能含疑似凭据或本机路径，请移除敏感信息，或仅在本机使用。')
+      throw Error('技能含疑似凭据或本机路径，请移除敏感信息或取消选择。')
     seen.add(id)
     return { id, name, description, instructions }
   })

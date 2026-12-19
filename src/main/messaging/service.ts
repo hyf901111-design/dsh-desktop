@@ -2113,7 +2113,8 @@ export class MessagingService {
         return proposeAssistant(brief, draft, {
           creating, primary: assistantId === MESSAGING_ATHENA, folders, skills, memory,
           cloudAvailable: !!store.directory()?.cloudKnowledge,
-          published: existing?.instructionSkills?.map(({ id, name }) => ({ id, name })) ?? []
+          published: existing?.instructionSkills?.filter(({ id }) => !request.retainedSkillIds || request.retainedSkillIds.includes(id))
+            .map(({ id, name }) => ({ id, name })) ?? []
         }, intent)
       }
       case 'athena-memory': {
@@ -2171,21 +2172,30 @@ export class MessagingService {
                 : (isDeepStrictEqual(profile[key], before[key]) ? existing[key] : profile[key])])
           ))
         }
-        const addedSkills = profile.skillIds?.filter(id => creating || !existing?.skillIds?.includes(id))
-        if (addedSkills?.length) {
-          const catalog = this.options.athena.skills(session.accountId)
-          if (addedSkills.some(id => !catalog.some(skill => skill.id === id && skill.enabled)))
-            throw Error('所选技能已停用或移除，请重新选择。')
-        }
-        // Renderer input cannot supply instruction content or grant a skill to another device.
+        // A selection has the same meaning in both editors. Only the main process can
+        // read a newly selected package, and only approved text can leave this device.
+        const addedSkills = profile.skillIds?.filter(id => creating || !existing?.skillIds?.includes(id)) ?? []
+        const catalog = addedSkills.length ? this.options.athena.skills(session.accountId) : []
+        const additions = addedSkills.map(id => {
+          const skill = catalog.find(item => item.id === id && item.enabled)
+          if (!skill) throw Error('所选技能已停用或移除，请重新选择。')
+          return skill
+        })
         delete profile.instructionSkills
         const prior = existing?.instructionSkills ?? []
-        let published = prior.filter(s => !existing?.skillIds?.includes(s.id) || profile.skillIds?.includes(s.id))
-        if (request.publishSkillIds !== undefined) {
-          if (!store.directory()?.assistantSkillCatalog?.instructions) throw Error('服务暂不支持同步指令技能。')
+        // Keep existing snapshots on devices without the package. Editing a role or
+        // avatar alone must never publish an old, explicitly local selection.
+        const retained = prior.filter(s => !existing?.skillIds?.includes(s.id) || profile.skillIds?.includes(s.id))
+        const selectedInstructions = request.publishSkillIds ?? retained.map(item => item.id)
+        if (!Array.isArray(selectedInstructions) || new Set(selectedInstructions).size !== selectedInstructions.length)
+          throw Error('技能选择无效，请重新选择。')
+        const publishIds = new Set(selectedInstructions)
+        for (const skill of additions) if (skill.portableInstructions) publishIds.add(skill.id)
+        let published = prior
+        if (!isDeepStrictEqual([...publishIds], prior.map(item => item.id))) {
           if (!creating && request.initialProfile && !isDeepStrictEqual(request.initialProfile.instructionSkills ?? [], prior))
-            throw Error('其他设备已修改云端技能，请重新打开设置。')
-          published = await this.options.athena.publishSkills(session.accountId, profile.skillIds ?? [], request.publishSkillIds, prior)
+            throw Error('其他设备已修改技能，请重新打开设置。')
+          published = await this.options.athena.publishSkills(session.accountId, profile.skillIds ?? [], [...publishIds], prior)
           this.current(session)
         }
         if (published.length) profile.instructionSkills = published

@@ -193,6 +193,11 @@ describe('account-bound assistant sync', () => {
       expect(legacy.athenaProfile(assistant.id).skillIds).toEqual(['builtin:report'])
       legacy.restoreAthenaProfile(assistant.id, portable, native)
       expect(legacy.athenaProfile(assistant.id)).toEqual(local)
+      legacy.saveAthenaProfile({ ...local, skillIds: [...local.skillIds, skill.id], instructionSkills: [skill] }, assistant.id)
+      legacy.restoreAthenaProfile(assistant.id, { ...portable, instructionSkills: [skill] }, native)
+      expect(legacy.athenaProfile(assistant.id).skillIds).toContain(skill.id)
+      legacy.restoreAthenaProfile(assistant.id, portable, native)
+      expect(legacy.athenaProfile(assistant.id)).toEqual(local)
       legacy.close()
       const first = newDevice('first', owner)
       const session = 'athena-' + 'a'.repeat(64)
@@ -221,7 +226,8 @@ describe('account-bound assistant sync', () => {
         .toMatchObject({ enabled: false, rows: [expect.objectContaining({ content: '先写结果再写背景。' })] })
 
       const save = { action: 'save-athena-profile', accountId: owner, assistantId: assistant.id }
-      await first.service.request({ ...save, profile: { ...local, skillIds: [...local.skillIds, skill.id] }, publishSkillIds: [skill.id] })
+      // Either editor can send an ordinary selection. No additional cloud toggle is required.
+      await first.service.request({ ...save, profile: { ...local, skillIds: [...local.skillIds, skill.id] } })
       const readRemote = async () => (await json(request(syncPath('profile', assistant.id), owner))).value
       await vi.waitFor(async () => expect(await readRemote()).toEqual({ ...portable, instructionSkills: [skill] }))
       const third = newDevice('third', owner)

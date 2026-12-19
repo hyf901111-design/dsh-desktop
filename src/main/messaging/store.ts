@@ -629,7 +629,12 @@ export class MessagingStore {
   restoreAthenaProfile(assistantId: string, profile: PortableAthenaProfile, native: string[] | undefined) {
     const existing = this.athenaProfile(assistantId)
     const groupPermissions = existing?.groupPermissions
-    const localSkills = existing?.skillIds?.filter(id => !native?.includes(id)) ?? []
+    // A single switch now controls both the local selection and its shared
+    // instructions. A revocation on another device must clear that switch here.
+    // Keep unrelated device-only choices, including when talking to an old server.
+    const withdrawn = new Set(native ? existing?.instructionSkills?.filter(item =>
+      !profile.instructionSkills?.some(incoming => incoming.id === item.id)).map(item => item.id) : [])
+    const localSkills = existing?.skillIds?.filter(id => !native?.includes(id) && !withdrawn.has(id)) ?? []
     const skillIds = [...(profile.skillIds ?? []), ...localSkills]
     this.transaction(() => {
       this.writeAthenaProfile({ ...profile,

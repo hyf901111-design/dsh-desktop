@@ -1157,7 +1157,6 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-skill-description small { font-size: 11px; color: var(--im-muted); }
 .im-skill-description > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .im-skill-option + .im-skill-option { border-top: 1px solid var(--im-line); }
-.im-skill-option .im-skill-share { justify-self: start; font-size: 12px; margin: 0 4px 7px; padding: 2px 4px; color: var(--im-accent); }
 .im-assistant-skill-list .im-group-permission-row { width: 100%; min-width: 0; overflow-wrap: anywhere; }
 .im-assistant-skill-list .im-group-permission-row:hover:enabled { background: var(--im-active); }
 .im-assistant-resource-field { display: grid; gap: 6px; min-width: 0; }

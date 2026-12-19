@@ -1978,6 +1978,10 @@ async function bootstrap(): Promise<void> {
       if (!integrationService) throw Error('技能服务尚未就绪。')
       return integrationService.readAssistantSkill(owner, id, work)
     },
+    async readSkillInstructions(owner, id) {
+      if (!integrationService) throw Error('技能服务尚未就绪。')
+      return integrationService.readAssistantSkillInstructions(owner, id)
+    },
     async knowledgeFolders(owner, signal) {
       const check = assistantKnowledgeGuard(owner, signal)
       const { folders } = await knowledge.snapshot()

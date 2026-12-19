@@ -91,7 +91,7 @@ function chooseSkills(resources: Resources, current: string[], text: string, den
   const removals = denied.filter(line => /关闭|停用|禁用|移除|去掉|不用|不使用|不要使用|disable|remove/iu.test(line) &&
     !/分享|共享|发送|同步|share/iu.test(line)).map(normalize)
   const removed: string[] = []
-  for (const id of selected) {
+  for (const id of new Set([...selected, ...published.keys()])) {
     const name = names.get(id) ?? published.get(id)
     if (removeAll || (name && removals.some(line => line.includes(normalize(name))))) {
       selected.delete(id)
@@ -99,16 +99,16 @@ function chooseSkills(resources: Resources, current: string[], text: string, den
       removed.push(name ?? '已停用的技能')
     }
   }
-  if (removed.length) notices.push('将取消选用' + removed.join('、') + '，相关的云端指令也会停止使用。')
+  if (removed.length) notices.push('将取消选用' + removed.join('、') + '，其他人也将无法通过它调用这些技能。')
   if (!resources.skills) notices.push('暂时无法核对本机技能。')
   else if (!removeAll) {
     const matches = matchedSkills(resources.skills, text, normalize(denied.join(' ')), intent)
-    const additions = matches.filter(({ skill, score }) => skill.enabled && !selected.has(skill.id) && (score > 20 || matches.length === 1))
+    const additions = matches.filter(({ skill, score }) => skill.enabled && !selected.has(skill.id) && !published.has(skill.id) && (score > 20 || matches.length === 1))
     for (const { skill } of additions.slice(0, Math.max(0, Math.min(6, 128 - selected.size)))) selected.add(skill.id)
     if (matches.some(row => !row.skill.enabled)) notices.push('已跳过停用的技能，可在插件中启用。')
   }
   const skills = [...new Set([...selected, ...published.keys()])].map(id => ({
-    id, name: names.get(id) ?? published.get(id) ?? '原技能', available: names.has(id)
+    id, name: names.get(id) ?? published.get(id) ?? '原技能', available: names.has(id) || published.has(id)
   }))
   return { ids: [...selected], skills }
 }

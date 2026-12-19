@@ -829,9 +829,19 @@ export class IntegrationService {
         return skills.concat(Object.values(state.skills).filter(owned)).map(skill => {
             const plugin = skill.ownerPluginId && state.plugins[skill.ownerPluginId];
             return { id: skill.id, name: skill.name, description: skill.description,
-                portableInstructions: ['managed', 'managed-plugin'].includes(skill.provider) && !skill.connectionRequirements.length,
+                portableInstructions: ['managed', 'managed-plugin'].includes(skill.provider),
                 enabled: skill.enabled && (!skill.ownerPluginId || !!plugin && plugin.enabled && owned(plugin)) };
         });
+    }
+    // Export only the managed skill text. A dependency on a private connector
+    // must never export that connector, authorize a tool call or grant a workspace.
+    async readAssistantSkillInstructions(owner: string, id: string) {
+        if (owner !== this.owner()) throw new IntegrationError('ACCESS_DENIED', '账户已切换');
+        const skill = this.entity('skill', id) as SkillInstall;
+        if (!['managed', 'managed-plugin'].includes(skill.provider)) throw new IntegrationError('ACCESS_DENIED', '此技能不能同步指令');
+        const detail = await this.skillDetail({ type: 'skill-detail', id, revision: skill.revision });
+        if (!detail.enabled || detail.usable === false) throw new IntegrationError('ACCESS_DENIED', '技能已停用或移除');
+        return { content: detail.content };
     }
     async readAssistantSkill(owner: string, id: string, work?: { sessionId: string; workspaceId: string }) {
         if (owner !== this.owner()) throw new IntegrationError('ACCESS_DENIED', '账户已切换');

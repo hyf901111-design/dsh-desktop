@@ -1,6 +1,7 @@
 import React from 'react'
 import { assistantBrief, type AssistantBrief, type AssistantPlan } from '../../shared/assistant-plan'
 import { assistantGroupPermissions, ATHENA_PERSONA_LIMIT } from '../../shared/athena-profile'
+import type { MessagingDirectory } from '../../shared/messaging'
 import { Avatar } from './components'
 
 export function SimpleBrief({ value, change, loading }: {
@@ -26,7 +27,21 @@ export function SimpleBrief({ value, change, loading }: {
   </div>
 }
 
-export function PlanPreview({ plan, primary, cloudSkills }: { plan: AssistantPlan; primary: boolean; cloudSkills: string[] }) {
+type SkillCatalog = MessagingDirectory['assistantSkillCatalog']
+
+export function SkillSyncNote({ catalog, selected, shared }: {
+  catalog: SkillCatalog; selected: { id: string; name: string }[]; shared: boolean
+}) {
+  if (!catalog?.instructions) return <p>当前服务暂不支持技能同步，所选技能会先保存在本机。</p>
+  const pending = selected.filter(item => item.id.startsWith('builtin:') && !catalog.native.includes(item.id))
+  return <p>
+    保存后自动同步技能。{shared ? '能与它聊天的人也可以调用。' : '当前仅你可以调用。'}
+    自装技能只同步名称、说明和指令。
+    {!!pending.length && <>当前服务尚不支持「{pending.map(item => item.name).join('」「')}」，暂时只能在本机使用。</>}
+  </p>
+}
+
+export function PlanPreview({ plan, primary, skillCatalog }: { plan: AssistantPlan; primary: boolean; skillCatalog: SkillCatalog }) {
   const { settings, memory } = plan
   const access = assistantGroupPermissions(settings)
   const group = settings.groupMentionEnabled !== false
@@ -36,8 +51,7 @@ export function PlanPreview({ plan, primary, cloudSkills }: { plan: AssistantPla
   const use = memory.change ?? memory.enabled
   const memoryLabel = use === undefined ? '保持原设置' : (memory.change !== undefined ? '将' : '') + (use ? '开启' : '关闭')
   const { role, capabilities } = assistantBrief(settings.persona)
-  const skills = plan.skills.map(skill => skill.name + (cloudSkills.includes(skill.id)
-    ? '（云端可用）' : skill.available ? '（仅本机）' : '（本机不可用）'))
+  const skills = plan.skills.map(skill => skill.name + (skill.available ? '' : '（已停用）'))
   const rows = [
     ['知识库', plan.knowledge + (readers.length ? ' · ' + readers.join('和') + '也可查阅' :
       settings.cloudKnowledge || settings.knowledgeFolderId ? ' · 仅自己可查' : '')],
@@ -61,5 +75,6 @@ export function PlanPreview({ plan, primary, cloudSkills }: { plan: AssistantPla
       {plan.reviewRequired && <strong>请修改描述，或切到标准模式核对知识库后再保存。</strong>}
     </div>}
     <dl>{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd data-ui-preserve="">{value}</dd></div>)}</dl>
+    {!!skills.length && <SkillSyncNote catalog={skillCatalog} selected={plan.skills} shared={group} />}
   </div>
 }

@@ -80,7 +80,7 @@ export function skillSummary(profile: AthenaProfile, skills: AssistantSkill[] | 
     const name = selected.includes(id) && local.get(id)
     const copy = published.get(id)
     if (name) names.push(name)
-    else if (copy) names.push(copy + (en ? ' (cloud instructions)' : '（云端指令）'))
+    else if (copy) names.push(copy)
     else unavailable++
   }
   const summary = names.slice(0, 3).join(en ? ', ' : '、') + (names.length > 3

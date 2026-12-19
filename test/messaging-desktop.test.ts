@@ -725,6 +725,38 @@ describe('desktop messaging', () => {
     await expect(service.request(command)).rejects.toThrow()
   })
 
+  it('automatically prepares only selected instructions at confirmation and refuses secrets or stale approval', async () => {
+    const root = makeRoot(), identity = account(), accountId = identity.accountId
+    const skill = { id: 'notes', name: '会议小结', description: '整理会议纪要', enabled: true, portableInstructions: true }
+    const other = { ...skill, id: 'other', name: '我的文稿', description: '起草回复' }
+    const readSkillInstructions = vi.fn(async (_owner: string, id: string) => ({
+      content: id === 'notes' ? '---\nname: secret-header\n---\n列出下一步。' : 'API_KEY=synthetic-test-secret'
+    }))
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test', skills: () => [skill, other],
+      readSkillInstructions, retrieve: async () => ({}), navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false,
+      workspace: async () => ({}), insertImage: async () => ({}) })
+    const service = setup(root, identity, async () => Response.json(directory(accountId)), { athena })
+    const draft = { name: 'Athena', character: 'athena' }
+    const brief = { role: '项目助理', capabilities: '整理会议纪要。' }
+    const plan = await service.request({ action: 'plan-assistant', accountId, brief, draft }) as import('../src/shared/assistant-plan').AssistantPlan
+    expect(readSkillInstructions).not.toHaveBeenCalled()
+    const created = await service.request({ action: 'create-assistant', accountId, profile: plan.settings }) as MessagingConversation
+    expect(readSkillInstructions.mock.calls).toEqual([[accountId, skill.id]])
+    const read = { action: 'athena-profile', accountId, assistantId: created.id }
+    const first = await service.request(read) as import('../src/shared/athena-profile').AthenaProfile
+    expect(first.instructionSkills).toEqual([{ id: skill.id, name: skill.name, description: skill.description, instructions: '列出下一步。' }])
+    const save = { ...read, action: 'save-athena-profile', initialProfile: first }
+    await expect(service.request({ ...save, profile: { ...first, skillIds: [skill.id, other.id] } })).rejects.toThrow(/我的文稿.*凭据/)
+    await expect(service.request(read)).resolves.toEqual(first)
+    const renamed = await service.request({ ...save, profile: { ...first, name: '助理 A' } })
+    expect(renamed).toMatchObject({ name: '助理 A', instructionSkills: first.instructionSkills })
+    expect(readSkillInstructions).toHaveBeenCalledTimes(2)
+    await service.request({ ...save, profile: { ...first, skillIds: [] } })
+    await expect(service.request(read)).resolves.not.toHaveProperty('instructionSkills')
+    await expect(service.request({ ...save, profile: first, publishSkillIds: [skill.id] })).rejects.toThrow('其他设备')
+    await expect(service.request({ ...read, assistantId: MESSAGING_ATHENA })).resolves.not.toHaveProperty('instructionSkills')
+  })
+
   it('keeps skill choices scoped to each local assistant and validates newly selected skills', async () => {
     const root = makeRoot(), identity = account(), accountId = identity.accountId
     const skills = ['report', 'analysis', 'disabled'].map(id => ({ id, name: id, enabled: id !== 'disabled', description: '' }))
