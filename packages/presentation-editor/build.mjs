@@ -134,7 +134,20 @@ edit('src/hooks/useImport.ts', [
   ["videoMode: 'blob'", "videoMode: 'base64'"],
   ["audioMode: 'blob'", "audioMode: 'base64'"]
 ])
+// PowerPoint wrap="none" is imported as white-space: pre. ProseMirror
+// otherwise drops it when a shape enters the editable canvas, turning a
+// single byline into two lines and pushing the date into the footer.
+edit('src/utils/prosemirror/schema/nodes.ts', [
+  ['const paragraph: NodeSpec = {\n  attrs: {', 'const paragraph: NodeSpec = {\n  attrs: {\n    noWrap: { default: false },'],
+  ['return { align, indent, textIndent: textIndentLevel }',
+    "return { align, indent, textIndent: textIndentLevel, noWrap: (dom as HTMLElement).style.whiteSpace === 'pre' }"],
+  ["const { align, indent, textIndent } = node.attrs\n    let style = ''",
+    "const { align, indent, textIndent } = node.attrs\n    let style = node.attrs.noWrap ? 'white-space: pre;' : ''"]
+])
 edit('src/hooks/useExport.ts', [
+  ["import pptxgen from 'pptxgenjs'", "import pptxgen from 'pptxgenjs'\nimport { officeNoWrap } from '@/office-no-wrap'"],
+  ['valign: el.vAlign || \'top\',', "valign: el.vAlign || 'top', wrap: !officeNoWrap(el.content),"],
+  ['valign: el.text.align,', 'valign: el.text.align, wrap: !officeNoWrap(el.text.content),'],
   // Decimal editor pixels carry the template's point sizes. Dropping the
   // fraction turns a 23 pt title into 22.5 pt when exporting a 960 px slide.
   [
