@@ -901,9 +901,17 @@ test('a silent terminal request can recover without submitting or looping on err
   assert.equal(events.at(-1).type, 'error')
 })
 
+test('preserves a withheld instruction even after the other stream has a complete client request',()=>{
+  for(const tail of ['我暂时不打算下达指令','我就不发操作指令了哈','现在不发出任何语音命令']){
+    assert.equal(native.__testConflict('切换到笔记。'+tail,'切换到笔记'),true,tail)
+    assert.equal(native.__testConflict('打开浏览器。'+tail,'打开浏览器'),true,tail)
+  }
+})
 test('retains bounded state questions and the control result but drops reversals in either stream',()=>{
   for(const text of [
     '那 MCP 里面快捷报表是不是开着的？','左边侧边拦和右边平现在都是展开的对吧？',
+    '在这儿用语音控制都能干些什么？','筛出来那三项各自什么状态？','刚才搜到的那个开没开，启用了没？','排最后的那份叫什么？',
+    '刚刚修改完的那张现在多大？会不会挡住旁边？','那三张宽和高分别是多少？','几个分类分别多少项，别切叶啊？',
     '两侧面板现在都收起来了吗？','这些组件尺寸会不会有遮挡？','核对一下刚调整的两张卡片状态对不对，有没有问题',
     '把状态改成已开启，看看是不是只有一项。','确认插件里面两项是开的对吧？'
   ]){

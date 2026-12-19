@@ -109,6 +109,8 @@ static bool CommandCaution(NSString *words) {
   intent = [intent stringByReplacingOccurrencesOfString:@"[，,。！？!?、；;]" withString:@""
       options:NSRegularExpressionSearch range:NSMakeRange(0, intent.length)];
   if (PendingObjection(words)) return true;
+  if ([intent rangeOfString:@"(?:没(?:有)?|不(?:打算|准备|是要)?)(?:发出?|发送|下达|下|给你下|提)(?:任何|什么|这个|这条)?(?:操作|控制|执行|语音)?(?:指令|命令)"
+                    options:NSRegularExpressionSearch].location != NSNotFound) return true;
   // Preserve an independent stop after a complete question. It must
   // not disappear when the following word looks like a field guard.
   if ([words rangeOfString:@"[?？][，,]?(?:先)?别动[啊呀哈。！!]*$" options:NSRegularExpressionSearch].location != NSNotFound) return true;
@@ -187,7 +189,7 @@ static bool CommandCaution(NSString *words) {
   // Page-state questions are answered by the client. This gate admits
   // audio only; both transcripts must still pass the controller's vetoes.
   NSString *uiQuestion = [words stringByReplacingOccurrencesOfString:
-      @"(?:请|也|就|先)?(?:别|不用|不要|不想)(?:给我)?(?:改动?|动|修改|变动|更改|换|切换?|跳转)(?:(?:当前|现在|刚才|原来|已有|现有|我)的?)?(?:页(?:面|签)?|界面|见面|设置|筛选(?:条件)?|条件|状态|排序|分类|列表|选项|主题|内容|位置|标签页|什么|啥)(?:哈|啊|哦|了|呀|吧)?"
+      @"(?:请|也|就|先)?(?:别|不用|不要|不想)(?:给我)?(?:改动?|动|修改|变动|更改|换|切换?|跳转)(?:(?:当前|现在|刚才|原来|已有|现有|我)的?)?(?:页(?:面|签)?|(?<=切)叶|界面|见面|设置|筛选(?:条件)?|条件|状态|排序|分类|列表|选项|主题|内容|位置|标签页|什么|啥)(?:哈|啊|哦|了|呀|吧)?"
       withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0, words.length)];
   // The on-device prefix may end halfway through a read-only qualifier.
   // A complete final still has to be admitted by the controller.
@@ -225,6 +227,13 @@ static bool CommandCaution(NSString *words) {
   // "刚调整的…" is an antecedent for inspection, not a second edit.
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"刚(?:才|刚)?(?:调(?:整)?|改|修改)(?:好|过|完)?的(?=(?:那|这)?(?:些|[一二三四五六两1-6]?[个块张])?(?:卡片|组件|条目)(?:的)?(?:状态|尺寸|标题|大小|位置))"
       withString:@"当前的" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  // Result references name a set that is already displayed. The main
+  // process checks the ordinal and the exact cardinality in that window.
+  // Do this only inside the question gate, leaving every veto intact.
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(?:搜(?:索)?|筛选?|查找?|检索|过滤)(?:出来的?|到了?的?|出的)[，,]?(?:这|那)(?:[一二两三四五六1-6])?[个项条]"
+      withString:@"结果" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"刚(?:才|刚)?(?:调整?|改|修改)(?:好|过|完)?的(?=(?:那|这)(?:些|[一二三四五六两1-6]?[张个块])(?:现在|目前|当前)?(?:多大|尺寸|大小|宽|高|占用|标题|位置))"
+      withString:@"卡片的" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
   // The local recognizer can stop on the first syllable of the noun.
   // Treat state verification separately from a standalone correction.
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"((?:卡片|组件|看板|张卡).{0,38}?)会不会(?=有?(?:重|遮|叠|盖))"
@@ -245,9 +254,9 @@ static bool CommandCaution(NSString *words) {
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"((?:都|是|已经|现在|是否))收起来了(?=吗|没|对吧)" withString:@"$1折叠了"
       options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
   if (words.length <= 96 &&
-      [uiQuestion rangeOfString:@"(?:刚才|刚刚|上一句)(?:你|报|读|念|过|提|出|列|到|的|了){0,7}(?:那|这)?[一二三四五六两1-6几]?(?:条|项|个|些)|(?:前|后|头)(?:面|边|头|排)?的?那?[一二三四五六两1-6][条项个](?:当中|里|中)|(?:名称|标题|名字)(?:里[头边面]?|中|上)?(?:是)?(?:带|含|包含|有|以).{1,28}的|[左右][上下].{0,32}(?:选中|像素|尺寸|宽|高|标题|名称)|右侧[平评屏](?:(?:现|线)在.{0,12}|(?:当前|目前)?)(?:选中|开了|显示|停在|激活)|侧边栏|边栏|面板|左右两?[边侧]|[左右](?:边|侧|手边|面)(?:那块|那栏|面板|当前|现在|正|开着|显示|停在)|[左右底](?:边|侧|部|下|手边?)(?:的)?(?:[栏蓝兰拦]|屏|面板|窗口|那块)|[页夜叶]签|标签页|[左右](?:侧|边)(?:的|现在|当前)?选中|(?:用量|配额|额度)(?=.{0,15}(?:重置|恢复|刷新|到期))|会话列表|页面|界面|应用|任务|插件|技能|(?i:MCP)|侧边[兰蓝拦]|知识库|文件|资料(?=.{0,8}(?:多少|几份|哪些|有没有|几条))|卡片|张卡|卡的?(?:宽高|尺寸|高度|宽度)|看板|画板|画布|组件|结果|条件|匹配项|排序|分类|条目|筛选|状态|类型|主题|会话|工作区|深色|浅色|当前页|几类|列表|(?:这里|这边|当前|总共|一共).{0,12}几[条项个].{0,5}(?:启用|停用|禁用|开着|关着|开关)的|已(?:暂停|完成|开启|启用)|按.{0,6}(?:排|分组)"
+      [uiQuestion rangeOfString:@"(?:刚才|刚刚|上一句)(?:你|报|读|念|过|提|出|列|到|的|了){0,7}(?:那|这)?[一二三四五六两1-6几]?(?:条|项|个|些)|(?:前|后|头)(?:面|边|头|排)?的?那?[一二三四五六两1-6][条项个](?:当中|里|中)|(?:名称|标题|名字)(?:里[头边面]?|中|上)?(?:是)?(?:带|含|包含|有|以).{1,28}的|[左右][上下].{0,32}(?:选中|像素|尺寸|宽|高|标题|名称)|右侧[平评屏](?:(?:现|线)在.{0,12}|(?:当前|目前)?)(?:选中|开了|显示|停在|激活)|侧边栏|边栏|面板|语音(?:指令|控制)(?=.{0,16}(?:能|支持|可以).{0,8}(?:做|干|些|什么|啥))|左右两?[边侧]|[左右](?:边|侧|手边|面)(?:那块|那栏|面板|当前|现在|正|开着|显示|停在)|[左右底](?:边|侧|部|下|手边?)(?:的)?(?:[栏蓝兰拦]|屏|面板|窗口|那块)|[页夜叶]签|标签页|[左右](?:侧|边)(?:的|现在|当前)?选中|(?:用量|配额|额度)(?=.{0,15}(?:重置|恢复|刷新|到期))|会话列表|页面|界面|应用|任务|插件|技能|(?i:MCP)|侧边[兰蓝拦]|知识库|文件|资料(?=.{0,8}(?:多少|几份|哪些|有没有|几条))|卡片|张卡|卡的?(?:宽高|尺寸|高度|宽度)|看板|画板|画布|组件|结果|条件|匹配项|排序|分类|条目|筛选|状态|类型|主题|会话|工作区|深色|浅色|当前页|几类|列表|(?:排在?|位于)(?:第[一二三四五六七八九十两0-9]{1,3}|最后|最前)(?:面)?的?[这那]?[项份个条]|(?:这|那)[一二三四五六两1-6]?张(?:现在|当前|目前)?(?:宽|高|标题|尺寸)|(?:这里|这边|当前|总共|一共).{0,12}几[条项个].{0,5}(?:启用|停用|禁用|开着|关着|开关)的|已(?:暂停|完成|开启|启用)|按.{0,6}(?:排|分组)"
                   options:NSRegularExpressionSearch].location != NSNotFound &&
-      [uiQuestion rangeOfString:@"(?:[是事][开关]的|(?:展开|收起|折叠|合上|隐藏)(?:着|了|的|状态)*)对吧|没错吧|什么|何时|多久|几点|哪天|哪[个一几里儿种类页些条项]|啥|多少|几[条项个类种份]|是否|是不是|有没有|怎么排|怎么分|还[有剩]|开着|还是|展开了没|收起来了没|收好(?:了)?[没不]|名字|名称|数量|排序方向|读[给一出下]|念[给一出下]|报一下|列出|(?:帮我|请|替我|给我)(?:看看|看下|检查|核对)|[吗呢][呀啊]?[?？]$"
+      [uiQuestion rangeOfString:@"(?:[是事][开关]的|(?:展开|收起|折叠|合上|隐藏)(?:着|了|的|状态)*)对吧|没错吧|什么|何时|多久|几点|哪天|哪[个一几里儿种类页些条项]|啥|多少|几[条项个类种份]|是否|是不是|有没有|怎么排|怎么分|还[有剩]|开着|还是|展开了没|收起来了没|收好(?:了)?[没不]|名字|名称|数量|排序方向|(?:启用|开启|完成|暂停|运行)了?没|多大|会不会(?:重叠|压到|挡住)|读[给一出下]|念[给一出下]|报一下|列出|(?:帮我|请|替我|给我)(?:看看|看下|检查|核对)|[吗呢][呀啊]?[?？]$"
                   options:NSRegularExpressionSearch].location != NSNotFound &&
       [uiQuestion rangeOfString:@"整理|调整|改名|重命名|变成|调成|调到|重排|(?<![分差类级特区识个])别(?!的|为)|不要|不许|禁止|先不|没让|如果|要不要|假如|说过|他说|她说|我说|你说|转述|有人|同事|算了|等等|等一|稍等|打住|撤回|取消|不对|改主意|先停|密码|验证码|密钥|隐私|付款|支付|转账|发[送给到]|授权|安装|下载|上传(?!的|过的|来源|文件)|保存|提交|复制|粘贴|写入|填入|修改|改成|换到|切换|打开|关闭|点开|点击|展开一下|收起来|清空|删|新建|创建|切到|执行|启动|添加|移动|挪|操作|只看|只显示|只留|筛出(?!来?的)|筛一下|搜一下|输入"
                   options:NSRegularExpressionSearch].location == NSNotFound) return false;
