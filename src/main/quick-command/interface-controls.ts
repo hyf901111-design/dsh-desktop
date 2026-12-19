@@ -57,6 +57,21 @@ const stripPolite = (text: string) => text.replace(lead, '')
 function sound(value: string, word: string) {
   return value.length === word.length && sameLabel(value.toLowerCase(), word.toLowerCase())
 }
+// Inspect a named row after a tab switch. The suffix is only a reference
+// into a fresh snapshot, never an action or a search. Both readings must
+// agree verbatim and no term is passed to the application as input.
+function inspectReference(text: string) {
+  if (
+    reporting.test(text) ||
+    !safeViewReport(text) ||
+    secondEdit.test(text) ||
+    /再|然后|并且|接着|的第|前[一二三四五六]|退出|刷新|重启|切回|把|点|所有|全部|排序|扩大|缩小|跳到|保存|启动|提交|登陆|登录|授权|发送|更新|移出|卸载|怎么|要不要|是否/u.test(
+      text,
+    )
+  )
+    return
+  return /^(?:看看|看下|看一下|查看|核对|检查)([\p{Script=Han}a-zA-Z0-9]{2,20})$/u.exec(text)?.[1]
+}
 function category(raw: string, withQuery = false): Category | undefined {
   if (
     raw.length > 90 ||
@@ -87,7 +102,13 @@ function category(raw: string, withQuery = false): Category | undefined {
         const cue = ['核对', '检查', '查看', '看看', '确认', '查'].find((w) => sound(report.slice(0, w.length), w))
         if (cue) report = cue + report.slice(cue.length)
       }
-      if (report && (!nextQuestion.test(report) || !reporting.test(report) || secondEdit.test(report))) continue
+      if (
+        report &&
+        (!nextQuestion.test(report) ||
+          (!reporting.test(report) && !(role && !withQuery && inspectReference(report))) ||
+          secondEdit.test(report))
+      )
+        continue
       const witnessed = role && rest.length && subject.slice(name.length).startsWith(role) ? verbText : undefined
       return { value, report, verb: verbText === verb, label: chunk.toLowerCase() === name.toLowerCase(), witnessed }
     }
@@ -174,7 +195,15 @@ function tabAndReport(first: string, local: string | undefined, view: InterfaceS
     /状态|开关|有没有|是否/u.test(r) &&
     !/(?:多少|几[个条项]|各有|分别有|数量|占比)/u.test(r) &&
     safeViewReport(r)
-  if (!a || !b || !a.report || !b.report || !rowQuestion(a.report) || !rowQuestion(b.report)) return
+  const named = a?.report && inspectReference(a.report)
+  if (!a || !b || !a.report || !b.report) {
+    if (named || (b?.report && inspectReference(b.report))) throw Error('没有确认完整的目标分类和条目，未切换分类')
+    return
+  }
+  if (!rowQuestion(a.report) || !rowQuestion(b.report)) {
+    if (!named && !inspectReference(b.report)) return
+    if (!named || named !== inspectReference(b.report)) throw Error('两次识别的条目不同，未切换分类')
+  }
   const whole = a.verb || b.verb
   const corroborated =
     a.label &&
@@ -193,7 +222,11 @@ function tabAndReport(first: string, local: string | undefined, view: InterfaceS
     !(whole || corroborated)
   )
     throw Error('未能确认目标分类和追问，请重新指定')
-  return { change: { field: 'category', value: a.value }, report: a.report, listReceipt: true }
+  return {
+    change: { field: 'category', value: a.value },
+    report: named ? '核对' + named + '的状态' : a.report,
+    listReceipt: true,
+  }
 }
 
 export function resolveControl(first: string, local: string | undefined, view: InterfaceSnapshot): Slot | undefined {

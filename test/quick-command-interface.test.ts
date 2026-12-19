@@ -1253,6 +1253,27 @@ it('binds independent shell commands and readbacks to the client, without treati
   expect(navigate.mock.calls.map(([t])=>t)).toEqual([{kind:'order',recent:true},{kind:'panel',panel:'bottom',open:true}])
 })
 
+it('distinguishes a category as a scope from the columns a user wants to hear',async()=>{
+  const {page,run,get,state}=await fixture('plugin')
+  try{
+    expect(await run('现在看下插件中心的所有分类和工具状态哈')).toMatch(/插件 3 项.*MCP 2 项.*当前列表.*地图检索.*已启用.*日历桥接.*未启用/)
+    expect(await run('应用分类里有啥工具来着？')).toMatch(/应用.*产品目录/)
+    expect(await run('技能分类现在有几个工具是开的？')).toMatch(/技能.*已启用 3 项/)
+    expect((await get({})).selected.category).toBe('plugins')
+    await run('切到应用分类')
+    expect(await run('应用分类里有什么工具')).toContain('产品目录')
+    await run('切到技能分类')
+    expect(await run('技能分类有几个是关的？')).toMatch(/未启用 1 项/)
+    expect(await run('技能分类现在有几个工具是开的？')).toMatch(/已启用 3 项/)
+    await expect(run('切回插件分类，看看会议记录','切回插件分类，看看日历桥接')).rejects.toThrow()
+    expect((await get({})).selected.category).toBe('skills')
+    expect(await run('切到 mc p 分类，看看报表工具。','窃盗 MCP分类看看报表工具')).toMatch(/MCP.*报表工具.*已启用/)
+    expect(await run('档案工具现在是关的，对吧？')).toMatch(/档案工具.*未启用/)
+    expect((await get({})).selected.category).toBe('mcp')
+    expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
+  }finally{await page.close()}
+})
+
 it('answers from the named category rather than the visible one and never borrows its rows',async()=>{
   const {page,run,get,state}=await fixture('plugin')
   try{

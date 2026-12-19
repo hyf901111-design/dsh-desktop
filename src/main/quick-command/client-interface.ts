@@ -54,8 +54,8 @@ function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[]
   else if(view.surface==='scheduled')keys.push(...taskGroups(text))
   else if(view.surface==='integrations'){
     const summary=/(?:启用|起用|开关|开启)(?:的)?(?:情况|状态)|是否启用|启用了没|开没开|各自.{0,4}(?:状态|情况)/u.test(text)
-    const withoutDisabled=text.replace(/(?:未|还?没(?:有)?|不)(?:启用|开)|禁用|停用|关着|关闭的/gu,'')
-    if(summary||/启用|开着|哪(?:个|些)(?:还|已经|现在)?(?:能用|可用)/u.test(withoutDisabled))keys.push('on')
+    const withoutDisabled=text.replace(/(?:未|还?没(?:有)?|不)(?:启用|开)|禁用|停用|关着|关闭的|是关的|关着的/gu,'')
+    if(summary||/启用|开着|是开的|哪(?:个|些)(?:还|已经|现在)?(?:能用|可用)/u.test(withoutDisabled))keys.push('on')
     if(summary||withoutDisabled!==text)keys.push('off')
   }
   if(!keys.length){
@@ -153,7 +153,7 @@ export class ClientInterface {
       if(attrs)return prefix+attrs
       const fields=factsFor(body,projection).filter(f=>f==='names'||f==='count'||f==='breakdown')
       if(/念|读|名称|名字|叫什么|哪些|哪几/u.test(body)&&!fields.includes('names'))fields.push('names')
-      const summary=/几个|几项|多少|各有|一共|总数|分别|各自|都[是有]|哪些|哪几|启用情况/u.test(body)
+      const summary=/几个|几项|多少|各有|一共|总数|分别|各自|都[是有]|有啥|有什么|哪些|哪几|启用情况/u.test(body)
       if((!summary&&/启用|状态|开着|开没|关着|开关|关闭/u.test(body))||!fields.length)
         throw Error('请指定要核对的分类条目或序号')
       const selected=readSubset(projection,body,fields)

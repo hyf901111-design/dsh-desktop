@@ -1,5 +1,6 @@
 import { interfaceFields, type CategoryId, type InterfaceSnapshot } from '../../shared/command-interface'
 import { groupLabels, taskFacets } from './interface-facets'
+import { listReceipt } from './interface-list-receipt'
 import { interfaceLabels } from './interface-speech'
 
 const words = (s: string) =>
@@ -22,14 +23,14 @@ function categories(text: string) {
 }
 
 const otherColumns =
-  /启用|停用|开[着的没关]|关[着的]|是[开关]|开启|状态|禁用|关闭|名字|名称|叫什么|列出|读|念|分别|哪些|哪几|都有啥|都有什么|列一下|第|排在|查[一查下]|有没|结果|筛选|搜索|匹配|关键词|(?:第|前|后|倒数)[一二三四五六七八九十两0-9]|占[比了]|百分|比例|可用|运行|安装/u
+  /启用|停用|开[着的没关]|关[着的]|是[开关]|开启|状态|禁用|关闭|名字|名称|叫什么|列出|读|念|分别|哪些|哪几|有啥|有什么|列一下|第|排在|查[一查下]|有没|结果|筛选|搜索|匹配|关键词|(?:第|前|后|倒数)[一二三四五六七八九十两0-9]|占[比了]|百分|比例|可用|运行|安装/u
 
 function inspectionScope(raw: string) {
   const text = words(raw)
   if (
     raw.length > 100 ||
     write.test(text) ||
-    !read.test(text) ||
+    (!read.test(text) && !count.test(text)) ||
     !otherColumns.test(text) ||
     /搜索|筛选|关键词|匹配|过滤|结果/u.test(text)
   )
@@ -82,6 +83,19 @@ function categoryRead(view: InterfaceSnapshot, text: string, witness?: string) {
   if (!selected || !Object.hasOwn(interfaceFields.category, selected)) return
   const current = interfaceFields.category[selected as keyof typeof interfaceFields.category]
   const matches = categories(text)
+  // Directory totals and row states have different populations. A request
+  // for both is answered in two parts. Never project unseen row switches
+  // from a tab badge, or silently activate each tab to collect them.
+  if (
+    !matches.length &&
+    view.facts.choices &&
+    /(?:所有|全部|各个|每个)(?:分类|类别|栏目)/u.test(text) &&
+    /工具|条目|开关/u.test(text) &&
+    /状态|开关|启用/u.test(text) &&
+    !/多少|几个|几项|哪[个些]|占比|比较|最多|最少/u.test(text)
+  ) {
+    return view.facts.choices + '。以下开关仅限当前列表。' + listReceipt(view, text)
+  }
   if (matches.length !== 1) return
   const [key, label] = matches[0]!
   const mentioned = witness ? categories(witness) : []

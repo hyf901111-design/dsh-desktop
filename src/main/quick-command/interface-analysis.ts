@@ -97,7 +97,7 @@ function categorySummary(text: string, view: InterfaceSnapshot) {
   const mentioned = all.filter(([, label]) => body.includes(label))
   const categories = /哪.{0,4}(类|页签|栏)|类别|分类|页签|分区/u.test(body)
   if (!categories && mentioned.length < 2) return
-  const states = /启用|停用|开关|关闭|打开|没开|开着|关着|禁用|状态/u.test(body)
+  const states = /启用|停用|开关|关闭|打开|没开|开着|关着|是[开关]的|禁用|状态/u.test(body)
   if (states && mentioned.length < 2) return
   if (states || /搜|筛|结果/u.test(body)) throw Error('不同分类的开关和搜索结果需要进入各分类核对')
   if (nameRequest.test(body)) throw Error('当前只能比较分类总数，请进入相应分类查看名称')
