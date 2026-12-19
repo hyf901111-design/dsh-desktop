@@ -92,6 +92,7 @@ function filterPlan(raw:string,base:KnowledgeFilter){
   if(reset.test(body)){
     if(/关键词|搜索|关键字/u.test(body))delete filter.query
     else if(/格式|类型/u.test(body))delete filter.formats
+    else if(/来源/u.test(body))delete filter.sources
     else if(/排序/u.test(body)){delete filter.sort;delete filter.ascending}
     else if(/筛选|条件|过滤|所有文件|全部文件/u.test(body)){
       delete filter.query;delete filter.formats;delete filter.sources;delete filter.savedOnly
@@ -121,9 +122,9 @@ function filterPlan(raw:string,base:KnowledgeFilter){
   if(sort){
     const size=/大小|体积|从[大小]到|最大|最小/u.test(object)
     const name=/文件名|名称|名字/u.test(object)
-    const date=/时间|日期|从[新旧]到|最新|最近更新/u.test(object)
-    const ascending=/升序|小到大|旧到新|最小/u.test(object)
-    const descending=/降序|大到小|新到旧|最大|最近更新|最新/u.test(object)
+    const date=/时间|日期|[从由][新旧早晚]到|最新|最近更新/u.test(object)
+    const ascending=/升序|小到大|旧到新|早到晚|最小/u.test(object)
+    const descending=/降序|大到小|新到旧|晚到早|最大|最近更新|最新/u.test(object)
     if(Number(size)+Number(name)+Number(date)>1 || ascending&&descending)throw Error('请明确一个文件排序方式')
     filter.sort=size?'size':name?'name':date?'updatedAt':base.sort??'updatedAt'
     filter.ascending=ascending||(!descending&&filter.sort==='name')

@@ -4,8 +4,8 @@ import { safeViewReport } from './interface-clauses'
 import { sameLabel } from './interface-sounds'
 
 // The vocabulary is provided by the client, not learned from the current
-// document, a row title or a model response. Every assignment must include
-// a named field, a positive action and an offered value. The parser consumes
+// document, a row title or a model response. Each positive assignment
+// must resolve to one field and an offered value. The parser consumes
 // the entire edit prefix; optional readback cannot supply a missing field.
 type Option = { name: string; id: string }
 type Field = { roles: string[]; values: Option[]; clear?: boolean }
@@ -29,9 +29,13 @@ const integrations = {
   category: { roles: ['分类', '标签页', '选项卡', '页签', '栏目', '分区'], values: options(interfaceFields.category) },
 }
 const knowledge = {
-  sources: { roles: ['文件来源', '来源筛选', '来源'], values: [...options(knowledgeSources), ...all], clear: true },
+  sources: {
+    roles: ['文件来源', '来源筛选项', '来源筛选', '来源'],
+    values: [...options(knowledgeSources), ...all],
+    clear: true,
+  },
   formats: {
-    roles: ['文件格式', '格式筛选', '格式'],
+    roles: ['文件格式', '格式筛选项', '格式筛选', '格式'],
     values: [...options(knowledgeFormats), ...options({ excel: '表格', ppt: '演示文稿' }), ...all],
     clear: true,
   },
@@ -79,7 +83,7 @@ function next(text: string, schema: Schema) {
         const middle = first ? undefined : at(text, verb.end, role)
         const pos = middle?.end ?? verb.end
         const literal = text.slice(pos).match(prepare)?.[0]
-        const prep=literal??['为','成','到'].find(token=>sameLabel(text.slice(pos,pos+1),token))
+        const prep = literal ?? ['为', '成', '到'].find((token) => sameLabel(text.slice(pos, pos + 1), token))
         // "改格式为 PDF", "格式选 PDF", "切到 PDF 格式".
         if (!prep && !/选|切/u.test(word)) continue
         for (const { name, id } of values) {
@@ -103,7 +107,7 @@ function next(text: string, schema: Schema) {
           matches.push({
             cell: { field, id, ...(direction ? { direction } : {}) },
             end,
-            exact: verb.exact && bound.exact && value.exact && prep===literal,
+            exact: verb.exact && bound.exact && value.exact && prep === literal,
           })
         }
       }
@@ -114,14 +118,103 @@ function next(text: string, schema: Schema) {
     return
   return top
 }
+// Resolve an option by a literal label in the closed set exposed by
+// the view, optionally qualified by a field. Bare "全部" is ambiguous.
+function enumValue(raw: string, schema: Schema) {
+  const text = raw.toUpperCase()
+  const matches: Cell[] = []
+  for (const [field, { roles, values }] of Object.entries(schema)) {
+    if (field === 'sort') continue
+    for (const { id, name } of values) {
+      if (id === 'all') continue
+      const literal = name.toUpperCase()
+      if (
+        text === literal ||
+        roles.some((role) => text === literal + role || text === literal + '的' + role || text === role + literal)
+      ) {
+        matches.push({ field, id })
+      }
+    }
+  }
+  return matches.length === 1 ? matches[0] : undefined
+}
+
+function replacement(text: string) {
+  return /^(?:去掉|除去|排除|撤掉)(.{1,16}?)(?:的?任务|筛选)?[,，。]?(?:改成|再|然后)?(?:仅|只)(?:显示|看|保留|留下?)(.{1,16}?)(?:的?任务)?(?:吧|就行)?$/u.exec(
+    text,
+  )
+}
+
+const jointSelection =
+  /^(?:同时|一起|一并)?(?:选[择中]?|筛选|筛出|勾选)(.{1,55}?)(?:来筛选?|来过滤|进行筛选|进行过滤|作为筛选条件|筛选出来|一起筛选?)$/u
+
+function enumSelection(text: string, schema: Schema): Reading | undefined {
+  // Removing an old radio choice and making a new one is a single
+  // assignment. Never simulate it by clearing unrelated fields.
+  const replace = schema === tasks && replacement(text)
+  if (replace) {
+    const before = enumValue(replace[1]!, schema),
+      after = enumValue(replace[2]!, schema)
+    if (!before || !after || before.field !== after.field || before.id === after.id) return
+    return { cells: [after], report: '', exact: true }
+  }
+  // A shared predicate may cover several fields. Only genuine
+  // multi-select controls allow repeated values on the same axis.
+  if (schema === integrations) return
+  const joint = jointSelection.exec(text)
+  if (!joint) return
+  const pieces = joint[1]!.split(/[,，、]|以及|还有|并且|跟|和|与|加上/u)
+  if (pieces.length > 6) return
+  const cells: Cell[] = []
+  for (const part of pieces) {
+    const cell = enumValue(part, schema)
+    if (!cell || cells.some((c) => c.field === cell.field && (schema !== knowledge || c.id === cell.id))) return
+    cells.push(cell)
+  }
+  return { cells, exact: true, report: '' }
+}
+
+const sortFields = {
+  updatedAt: ['更新时间', '更新日期', '修改时间', '日期', '时间'],
+  size: ['文件大小', '大小'],
+  name: ['文件名称', '文件名', '名称'],
+}
+const sortDirections = {
+  updatedAt: ['从早到晚', '从晚到早', '从旧到新', '从新到旧', '由早到晚', '由晚到早'],
+  size: ['从小到大', '从大到小', '由小到大', '由大到小'],
+  name: [] as string[],
+}
+function ordered(text: string): Reading | undefined {
+  const sort =
+    /^(?:换|改|切换|调|选择|采用|使用)(?:一?个|为|成|到)?(.)照?(.{1,9})(从.{1,2}到.|由.到.|升序|降序)(?:的)?(?:排(?:序|列)|顺序)(?:方式)?$/u.exec(
+      text,
+    )
+  if (!sort || !sameLabel(sort[1]!, '按')) return
+  for (const id of Object.keys(sortFields) as (keyof typeof sortFields)[]) {
+    if (!sortFields[id].includes(sort[2]!)) continue
+    const direction = sort[3]!
+    if (!/^[升降]序$/u.test(direction) && !sortDirections[id].includes(direction)) return
+    const ascending = /升序|早到晚|旧到新|小到大/u.test(direction)
+    return {
+      cells: [{ field: 'sort', id, direction: ascending ? '升序' : '降序' }],
+      exact: sort[1] === '按',
+      report: '',
+    }
+  }
+}
+
 function parse(raw: string, surface: string): Reading | undefined {
   const schema = Object.hasOwn(schemas, surface) ? schemas[surface] : undefined
-  if (!schema || raw.length > 125 || unsafe.test(raw) || !/切|调|改|设|选|重置|换/u.test(raw)) return
+  if (!schema || raw.length > 125 || unsafe.test(raw) || !/切|调|改|设|选|重置|换|筛|过滤|排|去掉|除去|撤掉/u.test(raw))
+    return
   let text = raw
     .normalize('NFKC')
     .replace(/\s+/gu, '')
     .replace(/[。.!！]+$/u, '')
     .replace(fillers, '')
+  text = text.replace(/(?:的)?(?:试试(?:看)?|试一下|试试看|就行|就好|吧|哈|一下)$/u, '')
+  const selection = enumSelection(text, schema) ?? (schema === knowledge ? ordered(text) : undefined)
+  if (selection) return selection
   if (!text || !/分类|标签页|页签|选项卡|栏目|分区|类型|状态|来源|格式|排序|文件|PDF|PPT|手动|会话|演示/iu.test(text))
     return
   const cells: Cell[] = []
@@ -148,10 +241,13 @@ function parse(raw: string, surface: string): Reading | undefined {
   return { cells, exact, report: text }
 }
 
-export function beginsAssignment(raw:string,surface:string){
-  if(raw.length>190||!Object.hasOwn(schemas,surface))return false
-  const start=raw.normalize('NFKC').replace(/[\s,，。]/gu,'').replace(fillers,'')
-  return !!next(start,schemas[surface]!)
+export function beginsAssignment(raw: string, surface: string) {
+  if (raw.length > 190 || !Object.hasOwn(schemas, surface)) return false
+  const start = raw
+    .normalize('NFKC')
+    .replace(/[\s,，。]/gu, '')
+    .replace(fillers, '')
+  return !!next(start, schemas[surface]!)
 }
 
 export function formCandidate(raw: string, surface?: string) {
@@ -169,7 +265,20 @@ export function knowledgeFormPreview(raw: string) {
 export function viewForm(raw: string, local: string | undefined, surface: string) {
   const a = parse(raw, surface)
   const b = local ? parse(local, surface) : a
-  if (!a && !b) return
+  if (!a && !b) {
+    const unresolved = (s: string) => {
+      const head = s
+        .normalize('NFKC')
+        .replace(/\s+/gu, '')
+        .replace(fillers, '')
+        .replace(/[。!！]+$/u, '')
+      return (
+        (surface === 'scheduled' && !!replacement(head)) || (surface !== 'integrations' && jointSelection.test(head))
+      )
+    }
+    if (unresolved(raw) || (local && unresolved(local))) throw Error('没有确认完整的筛选条件，已保留当前选择')
+    return
+  }
   if (
     !a ||
     !b ||
@@ -182,14 +291,16 @@ export function viewForm(raw: string, local: string | undefined, surface: string
 }
 export function formFilter(base: KnowledgeFilter, cells: Cell[]): KnowledgeFilter {
   const filter = { ...base }
+  if (cells.some((c) => c.field === 'formats')) delete filter.formats
+  if (cells.some((c) => c.field === 'sources')) delete filter.sources
   for (const { field, id, direction } of cells) {
     if (field === 'formats') {
       if (id === 'all') delete filter.formats
-      else if (Object.hasOwn(knowledgeFormats, id)) filter.formats = [id as keyof typeof knowledgeFormats]
+      else if (Object.hasOwn(knowledgeFormats, id)) (filter.formats ??= []).push(id as keyof typeof knowledgeFormats)
       else throw Error('未识别文件格式')
     } else if (field === 'sources') {
       if (id === 'all') delete filter.sources
-      else if (Object.hasOwn(knowledgeSources, id)) filter.sources = [id as keyof typeof knowledgeSources]
+      else if (Object.hasOwn(knowledgeSources, id)) (filter.sources ??= []).push(id as keyof typeof knowledgeSources)
       else throw Error('未识别文件来源')
     } else if (field === 'sort') {
       if (id === 'all') {
