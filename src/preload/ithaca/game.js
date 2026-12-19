@@ -13,7 +13,7 @@ import { ROUND, EXTRA, DT, battle, deploy, tick, refusal, score, clamp } from '.
 import { rivals } from './rivals.js'
 import { arena, figurine, W, H, point } from './render.js'
 import { lyre } from './audio.js'
-import { icon } from './glyphs.js'
+import { crest, icon } from './glyphs.js'
 
 const storageKey = 'odyssey.ithaca.v1'
 const PAGE_SIZE = 8
@@ -66,7 +66,7 @@ function card(id, act = '', index = -1, locked = false, recent = false) {
     prefix + name + (name === c.label ? '' : '，' + c.label) + '，' + c.cost + ' 神力' + (locked ? '，未解锁' : ''),
     content,
     cls,
-    `data-id="${id}" data-at="${index}" title="${name} · ${c.text}"`,
+    `data-id="${id}" data-at="${index}" aria-description="${c.text}"`,
   )
 }
 function pack(deck, act) {
@@ -181,7 +181,7 @@ export function mountIthaca(shadow, storage) {
     model = null
     dialog = kind
     message('')
-    modal.innerHTML = `<div class="panel ${cls}" role="dialog" aria-modal="true" aria-labelledby="ith-title">${closable ? round('close', '关闭', 'close', 'close') : ''}${content}</div>`
+    modal.innerHTML = `<div class="panel ${cls}" data-sheet="${kind}" role="dialog" aria-modal="true" aria-labelledby="ith-title">${closable ? round('close', '关闭', 'close', 'close') : ''}${content}</div>`
     modal.hidden = false
     screen.inert = true
     const title = modal.querySelector('h2')
@@ -214,7 +214,6 @@ export function mountIthaca(shadow, storage) {
       pending ? '打开卡牌宝箱，剩余 ' + pending + ' 个' : '查看升级进度',
       icon('chest', 20) + (pending ? '开箱 ×' + pending : '等级 ' + level),
       'journey' + (pending ? ' ready' : ''),
-      'title="战斗升级，开启卡牌宝箱"',
     )
   }
   function meter() {
@@ -233,17 +232,8 @@ export function mountIthaca(shadow, storage) {
         ['待开启', pending],
         ['最高等级', MAX_LEVEL],
       ])}
-      ${
-        complete
-          ? '<p>你已收齐全部卡牌。自由组合你的 8 张牌，挑战不同的对手。</p>'
-          : hint(
-              '每升一级，获得一个宝箱',
-              '每箱必得 2 张未拥有的牌。赢下初阵、进阶、艰险对战，分别获得 110、135、160 点经验。',
-              'cards',
-            ) +
-            hint('打完对战才有经验', '出牌至少 2 次，战败或平局也有经验。中途退出没有奖励。进度保存在本机。', 'twin')
-      }
-      ${action('close', '知道了', '知道了', 'heroButton')}`,
+      ${complete ? '<p>全卡收集</p>' : '<p>每升一级，开箱获得两张新牌。</p>'}
+      ${action('close', '返回', '返回', 'heroButton')}`,
     )
   }
   let taps = 0
@@ -257,8 +247,7 @@ export function mountIthaca(shadow, storage) {
     sheet(
       'unseal',
       `<h2>卡牌宝箱</h2><p>等级 ${level}　·　待开启 ${pending} 个</p>
-      ${action('knock', '敲击宝箱', `<span class="chestIcon"></span><span class="locks">${'<i></i>'.repeat(3)}</span><b>点按宝箱 3 次</b>`, 'knock')}
-      <p>必得两张新卡牌</p>
+      ${action('knock', '敲击宝箱', `<span class="chestIcon"></span><span class="locks">${'<i></i>'.repeat(3)}</span><b>敲击三次</b>`, 'knock')}
       ${action('home', '稍后开启', '稍后开启', 'secondary')}`,
       false,
       'treasury',
@@ -305,7 +294,7 @@ export function mountIthaca(shadow, storage) {
       `<h2>获得新卡牌</h2>
       <div class="unlocked">${reward.drawn.map((id) => `<div>${card(id)}<small>${cards[id].name === cards[id].label ? cards[id].role : cards[id].name}</small></div>`).join('')}</div>
       <div class="lid"><div class="chestIcon"></div>${gems}</div>
-      <p>已收集 ${rank(setting.progress).owned} / ${cards.length} 张卡牌</p>
+      <p>${rank(setting.progress).owned} / ${cards.length}</p>
       ${remaining ? action('rank', '继续开箱', '继续开箱 · ' + remaining, 'heroButton') : ''}
       ${action('newCards', '编入卡组', '编入卡组', remaining ? 'secondary' : 'heroButton')}
       ${action('home', '返回大厅', '返回大厅', 'secondary')}`,
@@ -335,14 +324,14 @@ export function mountIthaca(shadow, storage) {
       <b lang="en">ODYSSEY · III</b>${journey()}${round('rules', '对战规则', 'help')}${soundKey()}
     </header>
     <div class="cover bordered">
-      <h1 lang="en" aria-label="伊萨卡之战">Battle for Ithaca</h1>
+      <h1 lang="en" aria-label="伊萨卡之战"><span>BATTLE FOR</span>${crest}</h1>
       <button type="button" data-do="intel" class="illustration" aria-label="查看对手卡组" tabindex="-1"></button><canvas class="weather" width="376" height="500" aria-hidden="true"></canvas>
       <i class="corners"></i>
     </div>
     <div class="menu bordered">
       <div class="opponent"></div>
-      <div class="actions">${action('go', '开始对战', '开始对战', 'heroButton')}
-        <div class="deckPeek">${action('edit', '编辑卡组', '编辑卡组', 'secondary')}
+      <div class="actions">${action('go', '开始对战', icon('twin', 18) + '开始对战', 'heroButton')}
+        <div class="deckPeek">${action('edit', '编辑卡组', icon('cards', 18) + '编辑卡组', 'secondary')}
         <div class="fan" aria-label="出战卡组预览">${setting.deck.map((id, i) => card(id, 'info', i)).join('')}</div></div>
       </div>
     </div>`
@@ -365,8 +354,7 @@ export function mountIthaca(shadow, storage) {
       action(
         'intel',
         '了解对手' + f.name,
-        `<span class="opName"><strong>${f.name}</strong><small>${f.level}</small></span>
-         <span class="story">${['他举起巨石，挡住了归乡的船。', '酒已倒满。别让你的战士饮下它。', '浪头越过城墙，海神正在索债。'][level]}</span>`,
+        `<span class="opName"><strong>${f.name}</strong><small>${f.level}</small></span>`,
         'faction',
       ) +
       action('next', '下一位对手', icon('next', 21))
@@ -413,21 +401,22 @@ export function mountIthaca(shadow, storage) {
     sheet(
       'rules',
       `<h2>对战规则</h2>
-      ${hint('摧毁对岸的王宫', '我方在下，实心血条。敌方在上，斜纹血条。攻破一座哨塔，就能在这条路过桥部署。', 'castle')}
-      ${hint('组建 8 张牌的队伍', '前 4 张是起手牌。打出一张，下一张补入手中。在卡组里点两次牌查看能力。', 'cards')}
-      ${hint('花费神力出牌', '把手牌拖到场内，也可以点牌后再点位置。角色自动进攻，法术可打全场。神力最多 10 点。', 'crystal')}
-      ${hint('两分钟决胜', '最后 30 秒神力加速。时间到，存活据点多的一方胜。持平则加时 30 秒，先破塔者胜，仍平则比据点总生命。', 'twin')}
-      ${hint('升级开箱', '升一级就能开一个宝箱，必得两张新牌。点大厅顶部的等级查看进度。', 'crown')}
-      ${action('close', '知道了', '知道了', 'heroButton')}`,
+      ${hint('攻陷王宫', '破塔后，可在该路对岸部署。', 'castle')}
+      ${hint('组牌', '首行起手。拖动换牌，连点看详情。', 'cards')}
+      ${hint('出战', '拖牌出战，或按 1–4 选牌再点地面。Esc 取消或暂停。', 'twin')}
+      ${hint('决胜', '两分钟后比塔数。平局加时，先破塔者胜，仍平比总生命。', 'crystal')}
+      ${hint('战利品', '至少出两张牌，完赛得经验。每升一级开箱得两张新牌。', 'crown')}
+      ${action('close', '返回', '返回', 'heroButton')}`,
     )
   }
   function intel() {
-    const f = factions[setting.level]
+    const f = factions[setting.level],
+      deck = opponents.scout(setting.level).deck
     sheet(
       'intel',
       `<h2>${f.name}</h2><h3>${f.map} · ${f.level}　${setting.victories[setting.level]} 胜</h3>
-      <p>${f.desc}</p><div class="bar">${icon('cards', 17)}本局对手卡组</div>
-      ${pack(opponents.scout(setting.level).deck, '')}${action('close', '返回', '返回', 'heroButton')}`,
+      <div class="bar">${icon('cards', 17)}本局卡组 <span class="avg">${icon('crystal', 13)}${meanCost(deck)}</span></div>
+      ${pack(deck, '')}${action('close', '返回', '返回', 'heroButton')}`,
       true,
       'replace',
     )
@@ -470,8 +459,8 @@ export function mountIthaca(shadow, storage) {
           action('plus', '下一页卡牌', icon('next', 20), '', page + 1 < pages ? '' : 'disabled')
     screen.innerHTML = `<header class="cap">${action('back', '返回', icon('back', 22) + '返回')}<h2 lang="en">War Deck</h2>
       ${action('undo', '撤销上次换牌', icon('reset', 16) + '撤销', '', history.length ? '' : 'disabled')}</header>
-      <div class="bar">${caption(draft)}<small class="instruction">首行是起手牌</small></div>${pack(draft, 'pick')}
-      <div class="guide bordered" aria-live="polite"></div>
+      <div class="bar">${caption(draft)}</div>${pack(draft, 'pick')}
+      <div class="guide" aria-live="polite"></div>
       <div class="filter"><strong>卡牌库 <small>${rank(p).owned} / ${cards.length}</small></strong>
       ${Object.entries(categories)
         .map(([v, name]) =>
@@ -497,11 +486,10 @@ export function mountIthaca(shadow, storage) {
       btn.setAttribute('aria-pressed', String(chosen))
     }
     const c = cards[picked]
-    $('.instruction').textContent = c ? (draft.includes(c.id) ? '选一张牌互换' : '选择要替换的出战牌') : '首行是起手牌'
     $('.guide').innerHTML = c
-      ? `<div><strong>${c.name}</strong><small>${c.role}${c.air && c.type === 'unit' ? ' · 可对空' : ''}</small><p>${c.text.split(/[。；]/)[0]}</p></div>
+      ? `<strong>${c.name}</strong><small>${c.role}${c.air && c.type === 'unit' ? ' · 对空' : ''}</small>
       ${action('info', '查看' + c.name + '详情', '详情' + icon('next', 14), 'read', `data-id="${c.id}"`)}`
-      : `<div class="intro">${icon('cards', 22)}<div><b>把下方的牌拖进卡组</b><p>也可以各点一张互换，点两次查看详情</p></div></div>`
+      : `<div class="divider" aria-hidden="true">${icon('twin', 19)}</div>`
   }
   function clearPick() {
     picked = null
@@ -661,19 +649,19 @@ export function mountIthaca(shadow, storage) {
     const flag = deck.includes(id),
       locked = !owned(setting.progress, id)
     const extra = `data-id="${id}"`
-    const label = mode === 'lobby' ? '编辑卡组' : flag ? '选择这张出战牌' : '选择替换位置'
+    const label = mode === 'lobby' ? '编辑卡组' : flag ? '换下' : '编入卡组'
     const preview = rotate
-      ? '<div class="model"><canvas aria-label="旋转查看模型"></canvas><small>拖动旋转</small></div>'
+      ? '<div class="model"><canvas aria-label="旋转查看模型"></canvas></div>'
       : `<div class="artwork portrait" ${portrait(id)}></div>`
     sheet(
       'detail',
       `<h2>${c.name}</h2><div class="features">${preview}</div>
-      ${c.type === 'spell' ? '' : action(rotate ? 'info' : 'rotate', rotate ? '查看原画' : '查看 3D 模型', icon(rotate ? 'cards' : 'reset', 15) + (rotate ? '查看原画' : '查看 3D 模型'), 'modeSwitch', extra)}
+      ${c.type === 'spell' ? '' : action(rotate ? 'info' : 'rotate', rotate ? '原画' : '3D 模型', icon(rotate ? 'cards' : 'reset', 15) + (rotate ? '原画' : '3D 模型'), 'modeSwitch', extra)}
       <div class="classification">${icon('crystal', 15)} ${c.cost}　${categories[c.type]} · ${c.role}${c.air && c.type !== 'spell' ? ' · 可对空' : ''}${c.count > 1 ? ' · ' + c.count + ' 个单位' : ''}</div>
       ${stats(attributes(c))}<p>${c.text}</p>
       ${
         locked
-          ? '<div class="lockNotice">' + icon('lock', 16) + '战斗升级后，开启卡牌宝箱解锁</div>'
+          ? '<div class="lockNotice">' + icon('lock', 16) + '开箱解锁</div>'
           : action(mode === 'lobby' ? 'edit' : 'equip', label, label, 'heroButton', extra)
       }`,
       true,
@@ -705,7 +693,7 @@ export function mountIthaca(shadow, storage) {
       </div>
       <div class="rack"><div class="energy">${icon('crystal', 21)}<span class="power">6</span>
         <div class="charge" role="meter" aria-label="神力" aria-valuemin="0" aria-valuemax="10"><div></div></div>
-        <span class="label">神力</span></div><div class="hand"></div></div>`
+        <span class="label"></span></div><div class="hand"></div></div>`
     field = $('.field')
     view = arena(field, atlas)
     lastPower = -1
@@ -716,7 +704,6 @@ export function mountIthaca(shadow, storage) {
     bank = 0
     audio.score('march', setting.level)
     audio.play('start')
-    message('拖动手牌到下半场，攻占对岸王宫', '', 3450)
     stage.focus({ preventScroll: true })
     frame = requestAnimationFrame(loop)
   }
@@ -759,6 +746,19 @@ export function mountIthaca(shadow, storage) {
     aim.pointer = null
     if (field) handTone()
   }
+  function insufficient() {
+    audio.play('no')
+    if (!reduced.matches)
+      $('.energy').animate(
+        [
+          { transform: 'translateX(0)' },
+          { transform: 'translateX(-3px)' },
+          { transform: 'translateX(3px)' },
+          { transform: 'translateX(0)' },
+        ],
+        { duration: 160, iterations: 2, easing: 'steps(3)' },
+      )
+  }
   function choose(slot) {
     if (slot === aim.slot) {
       resetAim()
@@ -770,13 +770,9 @@ export function mountIthaca(shadow, storage) {
     aim.slot = slot
     aim.pointer = null
     handTone()
-    if (card.cost > player.energy) {
-      message('神力不足 · 需要 ' + card.cost + ' 点', 'warn', 1050)
-      audio.play('no')
-    } else {
-      message(card.name + ' · ' + card.role, '', 1200)
-      audio.play('select')
-    }
+    message('')
+    if (card.cost > player.energy) insufficient()
+    else audio.play('select')
   }
   function paint(dt) {
     const player = g.sides[1]
@@ -797,15 +793,10 @@ export function mountIthaca(shadow, storage) {
     const events = g.events.splice(0)
     for (const ev of events) {
       if (ev.type === 'double') {
-        $('.energy .label').textContent = '神力 ×2'
+        $('.energy .label').textContent = '×2'
         audio.score('rush')
       }
-      if (ev.type === 'overtime' || ev.type === 'double') {
-        message(ev.type === 'double' ? '神力加倍' : '加时 · 先破塔者胜', 'banner')
-        audio.play('start')
-      }
-      if (ev.type === 'fall' && ev.id === -1)
-        message(ev.side === 1 ? '我方哨塔陷落' : '破塔 · 该路可过桥部署', 'banner')
+      if (ev.type === 'overtime' || ev.type === 'double') audio.play('start')
       audio.play(ev.type, ev)
     }
     view.draw(g, aim, dt, events)
@@ -856,18 +847,18 @@ export function mountIthaca(shadow, storage) {
       b = score(g, -1)
     const hp = g.result.reason === '据点总生命' ? ' · ' + Math.round(a.health) + ' 比 ' + Math.round(b.health) : ''
     const { pending, complete, level } = rank(setting.progress)
-    const gained = summary.gained ? '经验 +' + summary.gained : complete ? '已满级' : '出牌不足 2 次，本局无经验'
+    const gained = summary.gained ? '经验 +' + summary.gained : complete ? '已满级' : '经验 +0'
     sheet(
       'result',
       `<div class="sigil">${icon(win ? 'crown' : 'twin', 45)}</div>
       <h2 class="metal">${title}</h2><p>${factions[g.level].map} · ${g.result.reason}${hp}</p>
       ${stats([
-        ['我方 / 敌方据点', a.towers + ' / ' + b.towers],
+        ['据点比', a.towers + ' / ' + b.towers],
         ['用时', clock(Math.round(g.time))],
         ['出牌', player.plays],
       ])}
       <div class="gained">${summary.levels ? '升至 ' + level + ' 级　·　' : ''}${gained}</div>${meter()}
-      ${pending ? action('rank', '开启卡牌宝箱', '开启卡牌宝箱' + (pending > 1 ? ' ×' + pending : ''), 'heroButton earn') : ''}
+      ${pending ? action('rank', '开启卡牌宝箱', '开启宝箱' + (pending > 1 ? ' ×' + pending : ''), 'heroButton earn') : ''}
       ${win && g.level < 2 ? action('advance', '挑战下一位对手', '挑战' + factions[g.level + 1].name, pending ? 'secondary' : 'heroButton') : ''}
       ${action('go', '再战一局', '再战一局', pending || (win && g.level < 2) ? 'secondary' : 'heroButton')}
       ${action('home', '返回大厅', '返回大厅', 'secondary')}`,
@@ -885,8 +876,6 @@ export function mountIthaca(shadow, storage) {
     sheet(
       'pause',
       `<h2>已暂停</h2>
-      ${hint('战场指令', '按 1–4 选牌，点击或拖到场上部署。按 Esc 取消选择或暂停。', 'cards')}
-      ${hint('战术建议', factions[g.level].desc, 'twin')}
       ${action('resume', '继续对战', icon('play') + '继续对战', 'heroButton')}
       ${action('retreat', '退出对战', '退出对战', 'secondary')}`,
       false,
@@ -904,7 +893,7 @@ export function mountIthaca(shadow, storage) {
   function confirmLeave() {
     sheet(
       'retreat',
-      `<h2>退出本局？</h2><p>本局进度将丢失。出战卡组和已有胜场会保留。</p>
+      `<h2>退出本局？</h2><p>本局不计入战绩。</p>
       ${action('resume', '继续对战', '继续对战', 'heroButton')}
       ${action('home', '确认退出', '确认退出', 'secondary')}`,
       false,
@@ -1003,7 +992,7 @@ export function mountIthaca(shadow, storage) {
         else
           sheet(
             'back',
-            `<h2>放弃本次调整？</h2><p>返回后仍使用上一次保存的卡组。</p>
+            `<h2>放弃修改？</h2>
           ${action('close', '继续编辑', '继续编辑', 'heroButton')}${action('home', '放弃调整', '放弃调整', 'secondary')}`,
           )
         break
@@ -1079,7 +1068,6 @@ export function mountIthaca(shadow, storage) {
       repeat = slot === aim.slot
       if (!repeat) choose(slot)
     } else if (aim.slot < 0) {
-      message('先选一张手牌')
       return
     }
     drag = { id: e.pointerId, card: !!btn, repeat }
@@ -1113,8 +1101,11 @@ export function mountIthaca(shadow, storage) {
     }
     const reason = refusal(g, 1, aim.slot, p.x, p.y)
     if (reason) {
-      message(reason, 'warn', 1250)
-      audio.play('no')
+      if (reason === '神力不足') insufficient()
+      else {
+        message(reason, 'warn', 900)
+        audio.play('no')
+      }
       return
     }
     if (deploy(g, 1, aim.slot, p.x, p.y)) {

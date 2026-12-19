@@ -382,7 +382,7 @@ function indicators(c, e, bars) {
   c.fillStyle = ink
   c.fillRect(a - 2, b - 2, w + 4, h + 4)
   if (fort) {
-    c.font = '600 13px "Cave Pixel", monospace'
+    c.font = '12px "Ithaca Display", monospace'
     c.textAlign = 'center'
     c.lineWidth = 3
     c.strokeStyle = ink
@@ -673,15 +673,6 @@ function preview(c, aim, g, atlas) {
   if (error) {
     cut(c, a - 5, b - 5, a + 5, b + 5, 2)
     cut(c, a - 5, b + 5, a + 5, b - 5, 2)
-    const u = clamp(a, 71, W - 71),
-      v = clamp(b - 48, 22, H - 27)
-    c.textAlign = 'center'
-    c.font = 'bold 13px system-ui'
-    c.lineWidth = 4
-    c.strokeStyle = ink
-    c.strokeText(error, u, v)
-    c.fillStyle = white
-    c.fillText(error, u, v)
   } else {
     ring(c, a, b, 8, 6, ink, 4)
     ring(c, a, b, 8, 6, white, 1.5)

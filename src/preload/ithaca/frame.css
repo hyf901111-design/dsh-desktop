@@ -75,14 +75,32 @@ button.card:focus-visible .cardFace {
   transform-origin: center center;
   background: var(--ink);
   color: var(--paper);
-  font:
-    500 14px/1.35 'Cave Pixel',
-    'Noto Sans SC',
-    system-ui,
-    sans-serif;
-  --display: 'Ithaca Display', 'Noto Sans SC', system-ui, sans-serif;
+  --display: 'Ithaca Display', system-ui, sans-serif;
   --title: 'Cave Blackletter', fantasy;
-  --pixel: 'Cave Pixel', monospace;
+  font: 400 14px/1.45 var(--display);
+  font-synthesis: none;
+  --cut: polygon(
+    0 6px,
+    3px 6px,
+    3px 3px,
+    6px 3px,
+    6px 0,
+    calc(100% - 6px) 0,
+    calc(100% - 6px) 3px,
+    calc(100% - 3px) 3px,
+    calc(100% - 3px) 6px,
+    100% 6px,
+    100% calc(100% - 6px),
+    calc(100% - 3px) calc(100% - 6px),
+    calc(100% - 3px) calc(100% - 3px),
+    calc(100% - 6px) calc(100% - 3px),
+    calc(100% - 6px) 100%,
+    6px 100%,
+    6px calc(100% - 3px),
+    3px calc(100% - 3px),
+    3px calc(100% - 6px),
+    0 calc(100% - 6px)
+  );
   outline: 0;
   overflow: hidden;
   user-select: none;
@@ -101,7 +119,7 @@ button.card:focus-visible .cardFace {
 .save,
 .actions,
 .guide,
-.intro,
+.divider,
 .pager,
 .levelMeter,
 .lockNotice,
@@ -128,34 +146,72 @@ small {
 }
 h2,
 h3,
-strong {
-  font-family: var(--display);
-  font-weight: 700;
+strong,
+b {
+  font-weight: 400;
+  -webkit-text-stroke: 0.3px;
 }
 h2 {
   font-size: 22px;
+  -webkit-text-stroke: 0.58px;
 }
 h3 {
-  font-size: 15px;
+  font-size: 16px;
 }
 .heroButton,
 .secondary {
-  min-height: 39px;
-  padding: 2px 20px 3px;
-  font: 700 15px/1 var(--display);
-  color: var(--paper);
-  border: 1px solid transparent;
-  transition: background-color 0.1s;
-}
-.heroButton {
+  position: relative;
+  min-height: 40px;
+  padding: 0 20px 1px;
+  font-size: 17px;
+  line-height: 1;
+  letter-spacing: 1px;
+  -webkit-text-stroke: 0.33px;
+  gap: 8px;
+  isolation: isolate;
+  clip-path: var(--cut);
   background: var(--paper);
   color: var(--ink);
 }
-.heroButton:enabled:hover {
-  outline: 1px solid var(--paper);
-  outline-offset: 2px;
+.heroButton:before,
+.secondary:before {
+  content: '';
+  z-index: -1;
+  position: absolute;
+  inset: 3px;
+  border: 1px solid var(--ink);
+  clip-path: var(--cut);
+}
+.secondary {
+  background: var(--tone);
+  color: var(--paper);
+}
+.secondary:before {
+  inset: 2px;
+  background: var(--ink);
+}
+.heroButton:after,
+.secondary:after {
+  content: '';
+  position: absolute;
+  inset: 0 9px;
+  background:
+    linear-gradient(currentColor 0 0) left center/3px 3px no-repeat,
+    linear-gradient(currentColor 0 0) right center/3px 3px no-repeat;
+}
+.heroButton:enabled:hover:before,
+.heroButton:focus-visible:before {
+  border-width: 2px;
 }
 .secondary:enabled:hover,
+.secondary:focus-visible {
+  background: var(--paper);
+}
+.secondary:enabled:hover:before,
+.secondary:focus-visible:before {
+  inset: 3px;
+  background: color-mix(in srgb, var(--ink) 86%, var(--paper));
+}
 .round:hover,
 .arrows button:hover,
 .cap button:enabled:hover,
@@ -215,7 +271,7 @@ h3 {
   flex: none;
 }
 .lobbyHead > b {
-  font: 650 14px var(--pixel);
+  font: 400 15px var(--display);
   letter-spacing: 2px;
   margin-right: auto;
 }
@@ -223,7 +279,7 @@ h3 {
   height: 31px;
   padding: 0 6px;
   gap: 6px;
-  font-size: 13px;
+  font-size: 14px;
 }
 .journey.ready {
   color: var(--ink);
@@ -272,15 +328,35 @@ h3 {
   top: -24px;
   left: 50%;
   transform: translateX(-50%);
-  white-space: nowrap;
+  display: grid;
+  place-items: center;
+  gap: 1px;
   z-index: 4;
   color: var(--paper);
   background: var(--ink);
   border: 3px double var(--paper);
-  outline: 2px solid var(--ink);
-  padding: 1px 15px 4px;
-  font: 400 35px/1.12 var(--title);
+  outline: 3px solid var(--ink);
+  padding: 4px 14px 6px;
   pointer-events: none;
+}
+.cover h1 span {
+  font: 400 12px/1 var(--display);
+  letter-spacing: 3px;
+  white-space: nowrap;
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+.cover h1 span:before,
+.cover h1 span:after {
+  content: '';
+  width: 27px;
+  height: 2px;
+  background: var(--paper);
+}
+.cover h1 svg {
+  width: 202px;
+  height: 36px;
 }
 .cover h1:after {
   content: '';
@@ -319,7 +395,7 @@ h3 {
   flex-direction: column;
   align-items: stretch;
   justify-content: center;
-  gap: 11px;
+  gap: 6px;
   --span: 374px;
 }
 .opponent,
@@ -331,20 +407,15 @@ h3 {
 }
 .opponent {
   justify-content: space-between;
-  padding: 0 10px;
+  padding: 0 17px;
 }
 .opponent > button:not(.faction) {
   width: 40px;
-  height: 43px;
-}
-.opponent > button:not(.faction) svg {
-  stroke-width: 2.4;
+  height: 36px;
 }
 .faction {
-  display: flex;
-  flex-direction: column;
   min-width: 225px;
-  gap: 5px;
+  min-height: 36px;
 }
 .opName {
   display: flex;
@@ -352,24 +423,24 @@ h3 {
   gap: 9px;
 }
 .opName strong {
-  font-size: 18px;
+  font-size: 21px;
+  -webkit-text-stroke: 0.55px;
   line-height: 1.2;
   letter-spacing: 1px;
 }
-.opName small:before {
-  content: '·';
-  margin-right: 9px;
-}
-.story {
-  font-size: 13.5px;
+.opName small {
+  font-size: 15px;
+  letter-spacing: 1px;
+  padding: 1px 5px;
+  border: 1px solid var(--fine);
 }
 .faction:hover .opName strong {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 .actions button:not(.card) {
-  min-width: 119px;
-  height: 37px;
+  min-width: 149px;
+  height: 42px;
   min-height: 0;
 }
 .deckPeek {
@@ -505,14 +576,31 @@ h3 {
   min-width: 21px;
   height: 24px;
   line-height: 21px;
-  font-family: var(--pixel);
+  font-family: var(--display);
   font-size: 17px;
   text-align: center;
-  font-weight: 700;
-  clip-path: polygon(0 0, 100% 0, 100% 80%, 50% 100%, 0 80%);
+  font-weight: 400;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% 85%,
+    75% 85%,
+    75% 93%,
+    59% 93%,
+    59% 100%,
+    41% 100%,
+    41% 93%,
+    25% 93%,
+    25% 85%,
+    0 85%
+  );
+}
+.fan .card .name {
+  font-size: 14px;
 }
 .card .name {
-  font: 700 13.5px/22px var(--display);
+  font: 400 15px/21px var(--display);
+  -webkit-text-stroke: 0.15px;
   height: 21px;
   display: block;
   text-align: center;
@@ -530,7 +618,7 @@ h3 {
   height: 21px;
   display: grid;
   place-items: center;
-  font: 700 13px var(--display);
+  font: 400 13px var(--display);
 }
 .card i.new {
   background: var(--paper);
@@ -587,58 +675,57 @@ button.card:hover .cardFace {
 }
 .bar strong,
 .filter strong {
-  font-size: 16px;
+  font-size: 17px;
+  letter-spacing: 1px;
 }
 .avg {
-  font: 600 14px var(--pixel);
+  font: 400 14px var(--display);
   padding-left: 3px;
 }
 .avg svg {
   margin: 0 3px 1px 0;
 }
-.forge .bar small {
-  margin-left: auto;
-}
 .forge > .pack {
-  height: 212px;
-  grid-template-rows: 102px 102px;
+  height: 228px;
+  grid-template-rows: 110px 110px;
   flex: none;
+}
+.forge .card {
+  height: 110px;
 }
 .forge .card:not(.locked) {
   cursor: grab;
 }
 .guide {
-  height: 60px;
-  margin-top: 14px;
-  padding: 6px 12px;
-  justify-content: space-between;
-  gap: 5px;
-  --span: 374px;
-}
-.guide .intro {
-  gap: 13px;
-  font-weight: 500;
-}
-.intro b,
-.guide strong {
-  font-size: 14px;
-}
-.guide small {
-  margin-left: 8px;
-}
-.guide p {
-  margin: 3px 0 0;
-  font-size: 12.9px;
-  line-height: 1.19;
-  color: var(--tone);
-}
-.read {
+  height: 42px;
   flex: none;
+  gap: 8px;
+  padding-top: 5px;
+}
+.divider {
+  width: 100%;
+  gap: 10px;
+}
+.divider:before,
+.divider:after {
+  content: '';
+  flex: 1;
+  height: 5px;
+  background:
+    linear-gradient(var(--fine) 0 0) left center/100% 1px no-repeat,
+    linear-gradient(currentColor 0 0) right center/4px 4px no-repeat;
+}
+.divider:after {
+  transform: rotate(180deg);
+}
+.guide strong {
+  font-size: 16px;
 }
 .read {
-  font-size: 13px;
-  height: 36px;
-  padding: 0 4px;
+  margin-left: auto;
+  font-size: 14px;
+  height: 32px;
+  padding: 0 5px;
 }
 .filter {
   gap: 0;
@@ -652,31 +739,22 @@ button.card:hover .cardFace {
   gap: 6px;
 }
 .filter strong small {
-  font: 600 14px var(--pixel);
+  font: 400 14px var(--display);
 }
 .filter button {
-  font-size: 13.5px;
+  font-size: 14px;
   color: var(--tone);
-  padding: 3px 9px;
+  padding: 4px 9px;
   position: relative;
 }
-.filter button:last-child {
-  padding-right: 5px;
-}
-.filter button.active,
 .filter button:hover {
   color: var(--paper);
 }
 .filter button.active {
-  font-weight: 750;
-}
-.filter button.active:after {
-  content: '';
-  position: absolute;
-  width: 23px;
-  height: 2px;
-  bottom: -1px;
-  background: currentColor;
+  color: var(--ink);
+  background: var(--paper);
+  clip-path: var(--cut);
+  -webkit-text-stroke: 0.24px;
 }
 .pool p {
   grid-column: 1 / -1;
@@ -732,23 +810,49 @@ button.card:hover .cardFace {
 .panel {
   position: relative;
   text-align: center;
-  width: 354px;
+  width: 346px;
   max-height: 660px;
   overflow: auto;
-  padding: 19px 19px 17px;
-  background: var(--ink);
-  border: 3px double var(--paper);
-  outline: 4px solid var(--ink);
+  padding: 21px 19px;
+  background:
+    linear-gradient(var(--paper) 0 0) top left / 7px 7px no-repeat,
+    linear-gradient(var(--paper) 0 0) top right / 7px 7px no-repeat,
+    linear-gradient(var(--paper) 0 0) bottom left / 7px 7px no-repeat,
+    linear-gradient(var(--paper) 0 0) bottom right / 7px 7px no-repeat,
+    var(--ink);
+  border: 2px solid var(--paper);
+  box-shadow:
+    inset 0 0 0 3px var(--ink),
+    inset 0 0 0 4px var(--fine),
+    0 0 0 4px var(--ink),
+    0 6px 0 2px #0007;
+  scrollbar-width: thin;
   animation: turn 0.21s steps(7) both;
 }
 .panel h2 {
   margin: 1px 22px 14px;
-  letter-spacing: 1px;
+  letter-spacing: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.panel h2:before,
+.panel h2:after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  transform: rotate(45deg);
+  background: currentColor;
+}
+.panel:is([data-sheet='pause'], [data-sheet='retreat']) {
+  width: 272px;
+  padding: 20px 24px 24px;
 }
 .close {
   position: absolute;
-  right: 5px;
-  top: 8px;
+  right: 9px;
+  top: 10px;
 }
 .panel > p {
   font-size: 14px;
@@ -778,7 +882,7 @@ button.card:hover .cardFace {
 }
 .tips p {
   line-height: 1.6;
-  font-size: 13.6px;
+  font-size: 14px;
   margin-top: 4px;
   color: var(--tone);
 }
@@ -791,7 +895,7 @@ button.card:hover .cardFace {
   padding: 1px;
 }
 .stats b {
-  font: 600 16px var(--pixel);
+  font: 400 16px var(--display);
   display: block;
   margin-top: 4px;
 }
@@ -825,14 +929,6 @@ button.card:hover .cardFace {
 }
 .model canvas:active {
   cursor: grabbing;
-}
-.model small {
-  position: absolute;
-  bottom: 0;
-  right: 0;
-  left: 0;
-  pointer-events: none;
-  color: var(--paper);
 }
 .modeSwitch {
   margin-top: 11px;
@@ -1034,7 +1130,7 @@ button.card:hover .cardFace {
 }
 .gained {
   margin: 20px auto 9px;
-  font-weight: bold;
+  -webkit-text-stroke: 0.3px;
 }
 .result .levelMeter {
   margin-bottom: 13px;
@@ -1054,7 +1150,8 @@ button.card:hover .cardFace {
   height: 36px;
 }
 .matchhead .enemy {
-  font: 700 15px var(--display);
+  font: 400 16px var(--display);
+  -webkit-text-stroke: 0.25px;
   margin-left: 3px;
   max-width: 106px;
 }
@@ -1065,7 +1162,7 @@ button.card:hover .cardFace {
   display: flex;
   align-items: center;
   gap: 6px;
-  font: 650 22px var(--pixel);
+  font: 400 23px/1 var(--display);
 }
 .clock.ot {
   color: var(--ink);
@@ -1073,7 +1170,7 @@ button.card:hover .cardFace {
   padding: 0 5px;
 }
 .clock em {
-  font-size: 11px;
+  font-size: 13px;
   font-style: normal;
 }
 .matchhead [data-do='mute'] {
@@ -1136,9 +1233,12 @@ button.card:hover .cardFace {
   width: 17px;
 }
 .power {
-  font: 700 17px var(--pixel);
-  width: 21px;
+  font: 400 17px var(--display);
+  width: 24px;
   text-align: center;
+}
+.energy .label:empty {
+  display: none;
 }
 .charge {
   height: 14px;
@@ -1222,37 +1322,24 @@ button.card:hover .cardFace {
 .saveAlert {
   position: absolute;
   z-index: 45;
-  bottom: 205px;
+  bottom: 175px;
   left: 50%;
   transform: translateX(-50%);
   padding: 6px 14px;
   background: var(--ink);
   border: 1px solid var(--paper);
   color: var(--paper);
-  box-shadow: 0 0 0 2px var(--ink);
-  font:
-    600 13px/1.4 'Noto Sans SC',
-    system-ui,
-    sans-serif;
-  letter-spacing: 0.15px;
+  box-shadow:
+    0 0 0 2px var(--ink),
+    0 0 0 3px var(--paper);
+  font-size: 14px;
+  letter-spacing: 0.25px;
   pointer-events: none;
   text-align: center;
   white-space: nowrap;
 }
 .saveAlert {
   bottom: 17px;
-}
-.notice.banner {
-  bottom: 383px;
-  font-size: 17px;
-  padding: 9px 18px;
-  animation: banner 0.19s steps(4);
-}
-@keyframes banner {
-  from {
-    opacity: 0;
-    transform: translate(-50%, 8px);
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   *,
