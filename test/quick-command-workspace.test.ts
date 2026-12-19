@@ -1022,3 +1022,80 @@ it('uses both document readings to constrain properties, exact page nouns, and a
   ])await expect(say(spoken!,local!)).rejects.toThrow()
   expect(f.presentation.read(key).revision).toBe(revision)
 })
+
+it('uses a grammatical brief to write a question rather than dictating editing instructions into a title',async()=>{
+  const f=existingTemplate()
+  const original=f.view(2)
+  const text='第三页的标题太平淡了，改成一个反问句，想表达的是潮汐不会停。'
+  await f.run(text,writeField,{text:'潮汐真的会停吗？'})
+  const fields=f.view(2)
+  expect(fields.find(e=>e.role==='title')).toMatchObject({text:'潮汐真的会停吗？',style:original.find(e=>e.role==='title')!.style})
+  expect(fields.filter(e=>e.role!=='title')).toEqual(original.filter(e=>e.role!=='title'))
+  for(const copy of ['一个反问句，想表达的是潮汐不会停？','没有停下来的潮汐。']){
+    const trial=existingTemplate()
+    await expect(trial.run(text,writeField,{text:copy})).rejects.toThrow('改写结果')
+    expect(trial.view(2)).toEqual(original)
+  }
+})
+
+it('edits a spoken count in a single addressed fragment and keeps the existing digit and space convention',async()=>{
+  const f=existingTemplate()
+  const say=(text:string,local=text)=>f.runner.run({binding:f.runner.current(),text,local},f.abort.signal,vi.fn())
+  await say('把右栏正文里救生衣换成 2 件备用雨衣。')
+  const task='请把第三页右侧那段正文里的两件备用雨衣改成四件备用雨衣，其他别改。'
+  expect(workAdmission(task,'presentation')).toBe(true)
+  await say(task.replace('四件','4。件'),task.replace('两件','2件').replace('，',''))
+  expect(f.view(2).find(e=>e.role==='body'&&e.area==='right')?.text).toBe('穿戴4 件备用雨衣')
+  for(const other of [task.replace('四件','九件'),task.replace('其他别改','算了别改'),task.replace('右侧','左侧')]){
+    await expect(say(task,other)).rejects.toThrow()
+  }
+  for(const [cloud,local] of [['补给 2.5 吨','补给 25 吨'],['3箱证物','九箱证物'],['下调 15%','下调 15']]){
+    await expect(say('把这页的标题改成'+cloud,'把这页的标题改成'+local)).rejects.toThrow()
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  const {sourceFragment}=await import('../src/main/quick-command/workspace-fields')
+  for(const number of ['12','十二','1.2','一点二'])expect(sourceFragment(number+' 台','两台','三台')).toBeUndefined()
+  for(const amount of ['112','12.5','0.12'])expect(sourceFragment(amount,'12','16')).toBeUndefined()
+  expect(sourceFragment('两台，2 台','两台','三台')?.multiple).toBe(true)
+  expect(sourceFragment('核对 2 副眼镜和号码。','两副眼镜','三副眼镜')?.text).toBe('核对 3 副眼镜和号码。')
+})
+
+it('accepts a topical undo only when the whole last saved batch matches',async()=>{
+  const f=fixture('spreadsheet')
+  const say=(text:string,local=text)=>f.runner.run({binding:f.runner.current(),text,local},f.abort.signal,vi.fn())
+  const text='上一步加的那个图表先撤销吧，原始数据都留着。'
+  const chart='请插入环形图对比各代号的件数，图名叫库存。'
+  await f.run(chart,{intent:'edit',actions:['addChart']})
+  const prior=f.cells('A1:B3')
+  expect(await say(text,text.replace('，',''))).toContain('已撤销')
+  expect(f.spreadsheet.load(key).workbook!.charts??[]).toHaveLength(0)
+  expect(f.cells('A1:B3')).toEqual(prior)
+  await f.run('帮我把第二行第一列标成红色',{intent:'edit',actions:['format']},{operations:[mark]})
+  await expect(say(text)).rejects.toThrow('不同')
+  expect(f.model).toHaveBeenCalledTimes(3)
+})
+
+it('projects nonadjacent chart axes without using metrics in between, vertically and horizontally',async()=>{
+  const {projectChartRanges,tableChart}=await import('../src/main/quick-command/workspace-tables')
+  const prompt='按日期和温差这两列做一张折线图'
+  const scope={mode:'spreadsheet' as const,intent:'edit' as const,selected:false,pages:[],ranges:[],actions:['addChart'],formulas:false}
+  const cells=[['日期','高温','低温','温差'],['周一',23,15,8],['周二',27,16,11]]
+  for(const rows of [false,true]){
+    const range=rows?'A1:C4':'A1:D3'
+    const sample={range,cells:rows?cells[0]!.map((_,i)=>cells.map(row=>row[i])):cells}
+    const doc={view:{sheets:[{sheetId,table:describeTable(sample,prompt),samples:[sample]}]}} as any
+    const projection={seriesBy:rows?'rows':'columns',category:0,headers:true,range,series:[3]}
+    const task=rows?prompt.replace('两列','两行'):prompt
+    expect(tableChart(doc,scope,task)?.operations[0]).toMatchObject({...projection,kind:'line',title:'温差'})
+    const split={op:'addChart',sheetId,kind:'line',range:rows?'A1:C1,A4:C4':'A1:A3,D1:D3'}
+    const op={...split}
+    projectChartRanges(doc,scope,task,op)
+    expect(op).toMatchObject(projection)
+    for(const [edited,utterance,selected] of [[split.range,task,true],[split.range,task.replace('温差','高温'),false],
+      [rows?'A1:C1,A4:B4':'A1:A3,D1:D2',task,false],[rows?'A1:C1,A3:C4':'A1:A3,C1:D3',task,false]] as const){
+      const candidate={...split,range:edited}
+      projectChartRanges(doc,{...scope,selected},utterance,candidate)
+      expect(candidate).toEqual({...split,range:edited})
+    }
+  }
+})

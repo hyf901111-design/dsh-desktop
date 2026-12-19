@@ -96,12 +96,15 @@ export function tableChart(doc:WorkDocument,scope:WorkScope,text:string) {
   const table:Table|undefined=tab.table
   if(!table||tab.truncated||table.records>120||!text.includes(table.category.name))return
   const label=/(?:标题|图(?:表)?的?名字|图名)(?:就)?(?:叫|是|为|定为|用)[：:，,\s]*[“「"]?([^，,。；;”」"\n]{1,64})[”」"]?[。]?$/u.exec(text)
-  if(!label)return
-  const request=text.slice(0,label.index)
+  const request=label?text.slice(0,label.index):text
+  // If the chart is not explicitly named, require the two axes to be
+  // identified together. Do not turn a request for analysis into a chart.
+  if(!label&&(!/(?:和|与|、|跟|对比|对照|这[两2][行列]|作为|做[横纵]轴)/u.test(request)||
+     /标题|图名|名字|图叫|命名|不要|空白|留空|颜色|[红蓝绿黄黑白]色|划分|计算|求和|分布|单独|分别|差值|差额|相减|差异率|差距图|取前|按大小|占比|求|标注/u.test(request)))return
   if(/排序|倒序|降序|升序|合计|总计|平均|排名|筛|分组|图例|轴|百分比|配色|数据标签|横向|竖向|转置|按行|按列|重叠|对数|累计|显示|同比|环比|汇总|前几|最后|[a-z]+\d+/iu.test(request))return
-  const keys=Object.keys(chartTypes).filter(k=>request.includes(k))
+  const keys=Object.keys(chartTypes).filter(k=>request.includes(k)&&!Object.keys(chartTypes).some(other=>other!==k&&other.includes(k)&&request.includes(other)))
   const measures=namedMeasures(table,request)
-  if(keys.length!==1||measures.length!==1)return
+  if(keys.length!==1||measures.length!==1||!request.replaceAll(measures[0]!.name,'').includes(table.category.name))return
   const byRow=table.seriesBy==='rows',m=measures[0]!
   const cat=parseRange(table.category.range)
   const data=parseRange(m.range)
@@ -110,8 +113,38 @@ export function tableChart(doc:WorkDocument,scope:WorkScope,text:string) {
   const names=byRow?sample.cells[0]!.slice(1):sample.cells.slice(1).map(row=>row[0])
   if(!index||names.some(cell=>value(cell)!=null&&String(value(cell)).trim()&&request.includes(String(value(cell)))))return
   const range=rangeAddress({r0:cat.r0-(byRow?0:1),c0:cat.c0-(byRow?1:0),r1:data.r1,c1:data.c1})
-  return {operations:[{op:'addChart',sheetId:tab.sheetId,chartId:randomUUID(),title:label[1]!.trim(),
+  return {operations:[{op:'addChart',sheetId:tab.sheetId,chartId:randomUUID(),title:label?.[1]?.trim()??m.name,
     kind:chartTypes[keys[0]!],range,headers:true,seriesBy:table.seriesBy,category:0,series:[m.index]}]}
+}
+
+// The chart store takes one rectangle plus an explicit projection. A
+// planner can instead return disjoint axes. Join only complete, parallel
+// axes of this inspected table, with every series authorized by name.
+// Cell writes and format operations must never use this representation.
+export function projectChartRanges(doc:WorkDocument,scope:WorkScope,text:string,op:Data){
+  if(op.op!=='addChart'||op.kind==='scatter'||typeof op.range!=='string'||!/[，,、]/u.test(op.range)||
+      scope.selected||scope.ranges.length||limited.test(text))return
+  const tab=doc.view.sheets.find((s:Data)=>s.sheetId===op.sheetId)
+  const table:Table|undefined=tab?.table
+  if(!table||tab.truncated||!text.includes(table.category.name))return
+  const measures=namedMeasures(table,text)
+  if(!measures.length||(['pie','donut'].includes(op.kind)&&measures.length>1))return
+  const parts=op.range.split(/[，,、]/u)
+  if(parts.length!==1+measures.length)return
+  const boxes=parts.map((part:string)=>parseRange(part.trim()))
+  const first=boxes[0]!
+  const rows=table.seriesBy==='rows'
+  const axes=[table.category,...measures].map(a=>parseRange(a.range))
+  const head=axes[0]!
+  const lead=(rows?head.c0:head.r0)-(rows?first.c0:first.r0)
+  if(lead!==0&&lead!==1)return
+  for(const axis of axes){
+    if(!boxes.some((b:typeof head)=>b.r0===axis.r0-(rows?0:lead)&&b.c0===axis.c0-(rows?lead:0)&&
+        b.r1===axis.r1&&b.c1===axis.c1))return
+  }
+  const last=axes.at(-1)!
+  Object.assign(op,{range:rangeAddress({r0:head.r0-(rows?0:lead),c0:head.c0-(rows?lead:0),r1:last.r1,c1:last.c1}),
+    headers:!!lead,seriesBy:table.seriesBy,category:0,series:measures.map(m=>m.index)})
 }
 
 // Keep just the kind of the previous verified batch. An undo of one
@@ -120,6 +153,14 @@ const undoKinds:Record<string,string>={加粗:'bold',斜体:'italic',底色:'bac
   字色:'color',文字颜色:'color',字号:'fontSize',对齐:'align',边框:'border',数字格式:'numberFormat',
   格式:'format',样式:'format',表头格式:'header',表头样式:'header',图表:'addChart',公式:'formula'}
 export function sheetUndoKind(text:string){
+  // An object can precede the verb. “Keep the data” constrains chart
+  // undo to a batch containing only an insertion, never a cell write.
+  const topic=/^(?:请你?|麻烦你?|帮我|替我|给我|把)*(?:刚才|刚刚|上一次|上一步|最后一步)(?:添加|插入|做|画|设置|调整|加|改)?的?(?:[这那](?:张|个|次|项))?(.{1,5}?)(?:还是|先|给我|帮我)*(?:撤销|还原|退回)(?:一下)?(?:吧|了)?(?:[，,]?(?:表格?里?的?)?(?:数[字据]|原始数据|单元格|公式|其他内容)(?:都|要|还|照样)*(?:留着|保留|保持原样|照旧))?[。.!！]*$/u.exec(text.replace(/\s+/gu,''))
+  if(topic){
+    const name=topic[1]==='图'?'图表':topic[1]!
+    const kind=Object.hasOwn(undoKinds,name)?undoKinds[name]:undefined
+    return kind==='addChart'||!/(?:留着|保留|保持原样|照旧)/u.test(text)?kind:undefined
+  }
   const m=/^(?:请你?|麻烦你?|帮我|替我|给我)*(?:撤销|还原|退回)(?:一下)?(?:刚才|刚刚|上一次|上一步|最后一步)?的?(?:设置|修改|调整|插入|添加|写入)?(.{2,5}?)(?:的?(?:操作|设置|修改|调整))?[。.!！]*$/u.exec(text.replace(/\s+/gu,''))
   return m&&Object.hasOwn(undoKinds,m[1]!)?undoKinds[m[1]!] : undefined
 }

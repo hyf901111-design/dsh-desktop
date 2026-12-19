@@ -59,20 +59,80 @@ export function readingRoles(text:string){
   return requestedRoles(resolved)
 }
 
+// A grammatical brief describes the desired result. It must never be
+// pasted verbatim just because it follows “改成”. Quoted copy is explicit.
+const interrogative=/(?:疑问句|设问句?|反问句?|问句|提问的?(?:形式|语气)|(?:一个|一句)问题)/u
+export function describesRewrite(payload:string){
+  if(/^[“「"][^”」"]+[”」"]$/u.test(payload.trim()))return false
+  return interrogative.test(payload)||/(?:陈述|肯定|否定|祈使|感叹|倒装|排比|被动|主动)句|(?:意思|含义|大意|主题|核心|重点|想表达的?)(?:大概|就|主要)?是|(?:表达|体现|突出|强调|传达|围绕|说明)(?:出|一下|的是)|(?:简洁|通俗|口语|书面|有力|吸引人|更短)(?:化|点|一些|一点|的)?(?:表达|说法|形式|语气|文字|措辞|标题)|(?:一[种句个段]|用)[^，。]{0,12}(?:说法|写法|表述|口吻|文案)|[一二两三四五六七八九十百\d]+个?字(?:以内|左右|以下|的)/u.test(payload)
+}
+
+export function validateRewrittenCopy(instruction:string,value:string){
+  const brief=instruction.split(assignment).at(-1)?.trim().replace(/[。.！!]$/u,'')
+  if(!brief||!describesRewrite(brief))return
+  const result=value.trim()
+  if(describesRewrite(result)||/^(?:改成|改为|换成|修改为|新标题[：:]|可以改|建议改|我(?:将|会|已))/u.test(result)||
+    interrogative.test(brief)&&!/[?？][”」"]?$/u.test(result))
+    throw Error('改写结果仍含指令或不符合要求，已保留原文')
+}
+
+const digits='零一二三四五六七八九'
+const count=/(?<![零一二两三四五六七八九十百千万\d.点])([零一二两三四五六七八九\d])([ \t\u00a0]*)(?=[个台件份家本条张次人支只位班把副辆艘间套名根箱瓶册组场座枚项批])/gu
+const numberOf=(d:string)=>d==='两'?'2':/\d/u.test(d)?d:String(digits.indexOf(d))
+const normalizeCount=(s:string)=>s.replace(count,(_,d)=>numberOf(d))
+
+// When streaming ASR terminates a sentence between a digit and its
+// classifier, join only two corresponding counts, never free prose.
+function countPair(a:string,b:string){
+  const join=(s:string)=>s.replace(/(?<=[零一二两三四五六七八九\d])[，,。]\s*(?=\p{Script=Han})/gu,'')
+  const left=join(a),right=join(b)
+  if(left===a&&right===b)return
+  if(!/^[零一二两三四五六七八九\d]/u.test(left)||!left.match(count)||left.replace(count,'#')!==right.replace(count,'#'))return
+  return {left,right}
+}
+
+// Only single counts with an explicit classifier can have two spellings.
+// Match against the original UTF-16 offsets, keep the document's number
+// convention and spacing, and reject repeated or partial numbers.
+export function sourceFragment(source:string,from:string,to:string){
+  const escape=(s:string)=>s.replace(/[.*+?^$(){}|[\]\\]/gu,'\\$&')
+  const counts=[...from.matchAll(count)]
+  if(!from)return
+  // An exact amount is still a token. Don't splice 12 or 0.4 out of 112,
+  // 12.5, 10.4 or a longer identifier made up of digits.
+  let pattern=/^\d/u.test(from)?'(?<![\\d.点])':'',offset=0
+  for(const match of counts){
+    const n=numberOf(match[1]!)
+    pattern+=escape(from.slice(offset,match.index))+String.raw`(?<![零一二两三四五六七八九十百千万\d.点])`+
+      '(['+n+digits[Number(n)]+(n==='2'?'两':'')+'])([ \\t\\u00a0]*)'
+    offset=match.index!+match[0].length
+  }
+  pattern+=escape(from.slice(offset))
+  if(/\d$/u.test(from))pattern+='(?!\\d|[.点]\\d)'
+  const re=new RegExp(pattern,'gu')
+  const hit=re.exec(source)
+  if(!hit)return
+  re.lastIndex=hit.index+1
+  if(re.exec(source))return {multiple:true,text:source}
+  const replacement=counts.length===1&&to.replace(count,'#')===from.replace(count,'#')
+    ?to.replace(count,(_,d)=>(/\d/u.test(hit[1]!)?numberOf(d):/\d/u.test(d)?digits[Number(d)]!:d)+hit[2]!):to
+  return {multiple:false,text:source.slice(0,hit.index)+replacement+source.slice(hit.index+hit[0].length)}
+}
+
 // Parse complete literal assignments, not arbitrary editing instructions.
 // A repeated column address starts a new clause. Quoted prose and requests
 // to transform text remain the planner's responsibility.
 export type FieldEdit={role:string;area?:'left'|'right';from?:string;to:string}
 const assignment=/改成|换成|写成|替换为|修改为|改为/u
-const column=/^([左右])(?:栏|边|手边|列|侧|半边)的?/u
-const preservation=/[，, ]*(?:其余|其他|其它|别的|剩下的)(?:的|内容|部分|文字|字|段落|行|栏目|对象|格式|都|就|保持|照样)*(?:原样|不变|原封不动|照旧|维持原样|不用(?:碰|动|改|修改))$/u
+const column=/^([左右])(?:栏|边|手边|列|侧|半边)的?(?:(?:这|那)(?:一|1)?[段行个块栏])?/u
+const preservation=/[，, ]*(?:其余|其他|其它|别的|剩下的)(?:的|内容|部分|文字|字|段落|行|栏目|对象|格式|都|就|保持|照样)*(?:原样|不变|原封不动|照旧|维持原样|(?:不用|别)(?:碰|动|改|修改))$/u
 
 // A "leave the rest alone" clause can narrow an already complete literal
 // assignment. It cannot make an arbitrary negative sentence a command.
 export function preservesOtherFields(raw:string,partial=false){
-  if(raw.length>250||!raw.includes('不'))return false
+  if(raw.length>250||!/[不别]/u.test(raw))return false
   let text=raw.replace(/\s+/gu,'').replace(/[。.]$/u,'')
-  if(partial)text=text.replace(/不(?:用)?$/u,'不用动')
+  if(partial)text=text.replace(/(?:不(?:用)?|别)$/u,'不用动')
   const instruction=text.replace(preservation,'')
   return instruction!==text&&!/不|别|取消|等等|算了|停止|发送|密码|验证码|支付|删除|授权|转账|提交/u.test(instruction)&&
     !!fieldEdits(instruction)
@@ -112,11 +172,13 @@ export function fieldEdits(raw:string):FieldEdit[]|undefined{
     if(!target||!payload||more.length)return
     const areaName=column.exec(target)?.[1]
     const targetWords=target.replace(column,'').replace(/(?:麻烦你?|请你?|帮我|替我|给我)$/u,'').replace(/^(?:页内|页|大|主)(?=标题)/u,'')
-    const [label,from,...surplus]=targetWords.split(/(?:里面?|当中|中)的?/u)
+    const [label,fragment,...surplus]=targetWords.split(/(?:里面?|当中|中)的?/u)
     const role=roles.find(([,r])=>label?.match(r)?.[0]===label)?.[0]
-    if(!role||surplus.length||from!==undefined&&(!from.trim()||from.length>35))return
-    const to=payload.trim().replace(/^[，,：:]\s*/u,'')
-    if(!to||to.length>50||/[，,。；;\n]|改一下|增加|标红|设为|格式|简短|排版|扩写|精简|风格|语气|翻译|缩写|更[加好有像]|适合|能不能|可以吗|简洁|精炼|概括|更短|简练|风趣|专业|醒目|一句|建议|突出|原来|形式|一样|正式|一点|一些|字以|左右$|保留|保持|照旧|不动|不变|帮我|改掉|就行|再[给把将加换改]|并[且把将加]|对齐|不要|别动|删|原文|的意思|换个|跟.+一样|中英文|中文|英文|同样/u.test(to))return
+    if(!role||surplus.length||fragment!==undefined&&(!fragment.trim()||fragment.length>35))return
+    const value=payload.trim().replace(/^[，,：:]\s*/u,'')
+    const pair=fragment?countPair(fragment,value):undefined
+    const from=pair?.left??fragment,to=pair?.right??value
+    if(!to||to.length>50||describesRewrite(to)||/[，,。；;\n]|改一下|增加|标红|设为|格式|简短|排版|扩写|精简|风格|语气|翻译|缩写|更[加好有像]|适合|能不能|可以吗|简洁|精炼|概括|更短|简练|风趣|专业|醒目|一句|建议|突出|原来|形式|一样|正式|一点|一些|字以|左右$|保留|保持|照旧|不动|不变|帮我|改掉|就行|再[给把将加换改]|并[且把将加]|对齐|不要|别动|删|原文|的意思|换个|跟.+一样|中英文|中文|英文|同样/u.test(to))return
     // Never reinterpret a paragraph rewrite as permission to clear all
     // existing body lines, or a source attribution as arbitrary title text.
     if(!from&&!['title','heading','subtitle','chartTitle','date','byline'].includes(role))return
@@ -143,6 +205,16 @@ export function alignSpokenTarget(cloud:string,local:string){
 
 // Both readings must retain the literal values. Only editor position nouns
 // may have different homophones. A page mismatch is checked in parseScope.
+export function conflictingQuantities(cloud:string,local:string){
+  const a=fieldEdits(cloud),b=fieldEdits(local)
+  if(!a||!b||a.length!==b.length)return false
+  const quantities=(value:string)=>normalizeCount(value).match(/[-−]?\d+(?:[.．]\d+)?%?/gu)??[]
+  return a.some((e,i)=>[e.from??'',e.to].some((part,k)=>{
+    const first=quantities(part),second=quantities(k?b[i]!.to:b[i]!.from??'')
+    return first.length&&second.length&&first.join()!==second.join()
+  }))
+}
+
 export function agreedFieldText(cloud:string,local:string){
   // A pause can produce a comma inside a short, unquoted heading. Only
   // discard it if the other reading supplied the identical uninterrupted
@@ -154,15 +226,13 @@ export function agreedFieldText(cloud:string,local:string){
      !['title','subtitle','heading','chartTitle'].includes(fields[0]!.role)))return
   // parseScope independently compares the actual page numbers. Do not
   // normalize digits inside the new words or a quoted source fragment.
-  const compact=(value:string)=>value.replace(/[\s，,。；;：:.]/gu,'')
+  const compact=(value:string)=>value.replace(/(?<=\d)[.．](?=\d)/gu,'点').replace(/[\s，,。；;：:.]/gu,'')
     .replace(/^((?:请你?|你帮我|帮我|替我|麻烦你?|给我|先|接着|再)*(?:把|将)?第)[一二两三四五六七八九十\d]+页/u,'$1#页')
   const a=compact(phrase),b=compact(local)
   if(a===b)return phrase
   // Seed may return digits for a spoken count. Only accept another
   // rendering if both readings agree about the count and its unit and
   // there is an existing phrase to match inside the document.
-  const normalizeCount=(s:string)=>s.replace(/(?<![零一二两三四五六七八九十百\d])[零一二两三四五六七八九](?=[个台件份家本条张次人支只位班])/gu,
-    d=>d==='两'?'2':String('零一二三四五六七八九'.indexOf(d)))
   if(fields.length===1&&fields[0]?.from&&normalizeCount(a)===normalizeCount(b)&&fieldEdits(local)?.[0]?.from)
     return local
   const parts=cloud.split(assignment)

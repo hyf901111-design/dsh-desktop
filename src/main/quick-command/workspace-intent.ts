@@ -4,7 +4,7 @@
 import { clientCommands, spokenOrdinal } from '../../shared/command-navigation'
 import { calculationQuestion } from './workspace-questions'
 import { confirmsSeries, newSeries } from './workspace-metrics'
-import { fieldTarget, hasPresentationField } from './workspace-fields'
+import { fieldTarget, hasPresentationField, preservesOtherFields } from './workspace-fields'
 import { controlWords } from './workspace-speech'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 
@@ -67,7 +67,7 @@ export function deniedWork(text:string) {
   if(!text||text.length>1500||withdrawnRequest(text)||blocked.test(text))return true
   const words=text.replace(/\s+/gu,'')
   if(calculationQuestion(words))return incidental.test(words.replace('不许','').replace('不要','').replace('不能',''))
-  const action=controlWords(words)??words
+  const action=controlWords(words)??(preservesOtherFields(words)?words.replace(/别(?:碰|改|修改)[。.]?$/u,''):words)
   return incidental.test(inspection.test(action)&&!change.test(action)?action.replaceAll('是不是','是否'):action)
 }
 
