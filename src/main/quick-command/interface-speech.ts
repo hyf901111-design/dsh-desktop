@@ -309,6 +309,14 @@ export function interfaceLabels(text:string){
   const marker=/搜(?:索|搜|一搜)?|查找|填入|输入/u.exec(text)
   const end=marker?marker.index+(/^(?:搜索.|搜.词|搜.框)/u.test(text.slice(marker.index))?3:marker[0].length):text.length
   let head=text.slice(0,end)
+  // Speech models can insert a full stop inside a sidebar control name.
+  // Join segments only for a closed command with no free-form fields.
+  const joined=head.replace(/[,，。]/gu,'')
+  if(!marker&&/工作区|最近使用|目录视图/u.test(joined)){
+    const action=reviewPhrase(joined)?.head??joined
+    const setting=/^(?:请你?|帮我|先|再|把|将){0,4}(?:左侧|左边)?(?:的)?(\p{Script=Han}{2})(?:列表)?(?:改为|改成|换到|切换到|切到|切回|换回|按)(?:按)?(?:工作区|目录|最近使用|时间)(?:分组|视图|排序|显示)?[!！]?$/u.exec(action)
+    if(setting&&sameLabel(setting[1]!,'会话'))head=joined
+  }
   for(const label of terms){
     if(!head.includes(label[0]!)&&!head.includes(label.at(-1)!))continue
     for(let i=0;i<=head.length-label.length;i++){

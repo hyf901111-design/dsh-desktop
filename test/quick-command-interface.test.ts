@@ -952,6 +952,8 @@ it('uses the side and control role to ground a view change with a follow-up ques
   for(const [spoken,go] of [
     ['把下方的面板展开，状态是不是变了？',{kind:'panel',panel:'bottom',open:true}],
     ['左侧会话改成工作区分组，设置对不？',{kind:'order',recent:false}],
+    ['左边。绘画改成工作区分组设置，对不？',{kind:'order',recent:false}],
+    ['左边绘画切回，最近使用确认没问题吧？',{kind:'order',recent:true}],
     ['左边绘画切回最近使用确认没问题吧。',{kind:'order',recent:true}],
     ['把右侧平叶迁切到文件，确认选中了没？',{kind:'tab',tab:'files'}],
   ] as const){
