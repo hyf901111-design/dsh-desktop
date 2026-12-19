@@ -56,29 +56,34 @@ function observation(result, request) {
       request.app_target !== 'PID:'+target.pid || request.window_id !== target.window_id ||
       !result.content?.some(part => part.type === 'image')) return
   const ids = result.content.flatMap(part => part.type === 'text'
-    ? [...part.text.matchAll(/^Snapshot ID: (ps1_\w+)$/gm)].map(match => match[1]) : [])
+    ? [...part.text.matchAll(/^Snapshot ID: (ps1_[A-Za-z0-9_-]+)$/gm)].map(match => match[1]) : [])
   const reference = meta.coordinate_context?.reference_id
   if (ids.length > 1 || (ids.length && reference && ids[0] !== reference)) return
   const snapshot = reference ?? ids[0]
-  if (typeof snapshot === 'string' && snapshot.length) return {snapshot, target}
+  if (typeof snapshot === 'string' && /^ps1_[A-Za-z0-9_-]+$/.test(snapshot)) return {snapshot, target}
 }
 
 // Both tool discovery and dispatch enforce the same narrowed contract.
 // Snapshot ownership ends on the first input, even on a thrown/uncertain
-// result. A tool's automatic readback is not a reusable input capability.
+// result. Only a new, verified observation can authorize the next input.
 export function commandBackend(backend, driver) {
   const tools = driver.tools.map(tool => project(tool,backend)).filter(Boolean)
-  let latest, turn
+  let latest, turn, revision = 0
   return {
     tools, guidance,
     get connected() { return driver.connected },
     close: () => driver.close(),
     async call(name, raw, signal, context) {
-      signal?.throwIfAborted()
-      if (turn !== context?.commandRpcId) {
+      const ticket = ++revision
+      // A late observation, even in the same turn, cannot refresh permission
+      // after a subsequent request, cancellation or ownership change.
+      const stillCurrent = () => ticket === revision && !signal?.aborted
+      if (signal?.aborted || turn !== context?.commandRpcId) {
         latest = undefined
         turn = context?.commandRpcId
       }
+      signal?.throwIfAborted()
+      if (!context?.command || typeof turn !== 'string' || !turn.trim()) refused()
       const schema = tools.find(tool => tool.name === name)?.inputSchema
       if (!schema || !raw || typeof raw !== 'object' || Array.isArray(raw)) refused()
       const args = {...raw}
@@ -86,11 +91,25 @@ export function commandBackend(backend, driver) {
       if (Object.keys(args).some(key => !Object.hasOwn(schema.properties,key)) ||
           schema.required.some(key => !Object.hasOwn(args,key))) refused()
       if (backend !== 'peekaboo') {
-        if (!reads.has(name)) {
-          if (backend !== 'cua-linux' || !linuxActions.has(name)) refused()
-          if (name === 'press_key' && !keys.test(args.key)) refused()
-          args.delivery_mode = 'background'
+        const view = latest
+        latest = undefined
+        if (reads.has(name)) {
+          const result = await driver.call(name,args,signal,context)
+          signal?.throwIfAborted()
+          const state = result?.structuredContent
+          if (backend === 'cua-linux' && name === 'get_window_state' && stillCurrent() &&
+              !result?.isError && positive(state?.pid) && positive(state?.window_id) &&
+              state.pid === args.pid && state.window_id === args.window_id)
+            latest = {pid:state.pid,window_id:state.window_id}
+          return result
         }
+        // The Linux adapter also checks the image bounds / element token.
+        // Its cached window alone cannot establish ownership across turns.
+        const target = name === 'set_value' ? args : args.target
+        if (backend !== 'cua-linux' || !linuxActions.has(name) || !view ||
+            target?.pid !== view.pid || target?.window_id !== view.window_id) refused()
+        if (name === 'press_key' && (typeof args.key !== 'string' || !keys.test(args.key))) refused()
+        args.delivery_mode = 'background'
         return driver.call(name,args,signal,context)
       }
       if (name === 'see') {
@@ -99,7 +118,7 @@ export function commandBackend(backend, driver) {
         args.fresh = true
         const result = await driver.call(name,args,signal,context)
         signal?.throwIfAborted()
-        latest = observation(result,args)
+        if (stillCurrent()) latest = observation(result,args)
         return result
       }
       if (name === 'app' || name === 'window' || name === 'permissions') {
@@ -129,7 +148,7 @@ export function commandBackend(backend, driver) {
       // The adapter may append a fresh, explicitly identified readback.
       // A search can use that new observation to press its submit button.
       const readback = result?._meta?.post_observation
-      if (readback && !result.isError) {
+      if (stillCurrent() && readback && !result.isError) {
         const next = observation({...result,_meta:readback}, {
           app_target:'PID:'+view.target.pid, window_id:view.target.window_id
         })

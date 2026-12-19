@@ -313,3 +313,43 @@ it('uses Linux window-local delivery exclusively and never promotes a rejected g
   await expect(backend.call('click',args,undefined,sirenContext)).rejects.toThrow()
   expect(fixture.call).toHaveBeenCalledTimes(2)
 })
+it.each(['changed turn','no turn','intervening list','aborted','same PID, other window'])(
+  'does not reuse a Linux capture across a handoff (%s)',async reason=>{
+    linuxFixture()
+    const backend=await createBackend('cua-linux',{nativeDirectory:'/native',commandOnly:true})
+    const scene={pid:42,window_id:901}
+    const args={target:{kind:'window',...scene},x:100,y:160,capture_id:'A'}
+    fixture.call.mockResolvedValue({content:[{type:'image',data:'AA==',mimeType:'image/png'}],
+      structuredContent:{...scene,capture_id:'A',screenshot_frame_valid:true,screenshot_width:400,screenshot_height:300}})
+    await backend.call('get_window_state',scene,undefined,sirenContext)
+    if(reason==='intervening list')await backend.call('list_windows',{},undefined,sirenContext)
+    if(reason==='aborted')await expect(backend.call('list_windows',{},AbortSignal.abort(),sirenContext)).rejects.toThrow()
+    if(reason==='same PID, other window')args.target.window_id++
+    const context=reason==='changed turn'?{...sirenContext,commandRpcId:'B'}:reason==='no turn'?{command:true}:sirenContext
+    await expect(backend.call('click',args,undefined,context)).rejects.toThrow()
+    await expect(backend.call('click',{...args,target:{kind:'window',...scene}},undefined,sirenContext)).rejects.toThrow()
+    expect(fixture.call.mock.calls.some(([input])=>input.name==='click')).toBe(false)
+  })
+it('ignores a late Mac observation even if the conversation goes A → B → A',async()=>{
+  const backend=await voiceDriver()
+  let arrive
+  fixture.call.mockReturnValueOnce(new Promise(resolve=>{arrive=resolve})).mockResolvedValueOnce(frame('ps1_B'))
+  const pending=backend.call('see',scene,undefined,sirenContext)
+  const next={...sirenContext,commandRpcId:'spoken-b'}
+  await backend.call('see',scene,undefined,next)
+  arrive(frame())
+  await pending
+  const click={on:'elem_1',snapshot:'ps1_A'}
+  await expect(backend.call('click',click,undefined,next)).rejects.toThrow()
+  await expect(backend.call('click',click,undefined,sirenContext)).rejects.toThrow()
+  expect(fixture.call).toHaveBeenCalledTimes(2)
+})
+it('keeps Windows system injection out of Siren even if a driver advertises foreground tools',async()=>{
+  const {commandBackend}=await import('../packages/dsh-computer-backends/command.js')
+  const driver={call:vi.fn(),tools:['list_windows','click','drag','type_text','press_key','bring_to_front','get_window_state']
+    .map(name=>({name,inputSchema:{properties:{pid:{},window_id:{},delivery_mode:{}}}}))}
+  const backend=commandBackend('cua-windows',driver)
+  expect(backend.tools.map(t=>t.name)).toEqual(['list_windows','get_window_state'])
+  for(const {name} of driver.tools.slice(1,-1))await expect(backend.call(name,{},undefined,sirenContext)).rejects.toThrow()
+  expect(driver.call).not.toHaveBeenCalled()
+})
