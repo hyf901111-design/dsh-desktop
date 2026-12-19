@@ -56,6 +56,7 @@ export async function describeCapabilities(view: InterfaceSnapshot, command: Int
   if (view.busy) return page + (surface === 'messaging' ? '输入框正在编辑，先保留手动输入' : '正在加载，稍后再查询可用操作')
   const read: string[] = []
   const change: string[] = []
+  if (view.usageVisible) read.push('5 小时及周剩余额度和重置时间')
   const { binding } = command
   const native = supported.get(surface)
   if (port && native && binding && binding.mode === surface) {

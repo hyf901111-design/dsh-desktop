@@ -8,6 +8,8 @@ import { formCandidate, viewForm } from './interface-form'
 import { assignedFields, assignmentCandidate } from './interface-assignment'
 import { safeViewReport, searchLiteral, splitReadback } from './interface-clauses'
 import { sameLabel } from './interface-speech'
+import { relatedLabel } from './interface-rows'
+import { adjacentLabel } from './interface-sounds'
 
 // A first-party control can be named by its caption, a role ("分类") and
 // a follow-up question. Resolve these separately. Do not feed a subsequent
@@ -23,6 +25,9 @@ const reporting =
 const secondEdit =
   /切[换到回]|换到|改|选择|选中|只[显示看留]|再(?:去|把|来|搜)|清|查找|搜索|筛|跳|启动|打开(?!的)|关[上掉]|关闭(?!的)|(?:停|启|禁)用(?:它|这|那|所有|全部|第)|执行|运行(?:它|这|那|所有|全部|第)|输入|删除|添加|安装|发给|下载|上传|保存|提交|取消|点[开击]|还原|重置|展开|收起/u
 const verbs = [
+  '进到',
+  '进入',
+  '跳到',
   '切到',
   '切去',
   '转去',
@@ -44,7 +49,7 @@ const verbs = [
   '分类改成',
   '页签切换到',
 ]
-const tabRoles = ['分类', '页签', '标签页', '选项卡', '列表', '栏目', '栏', '分区']
+const tabRoles = ['分类', '页签', '标签页', '选项卡', '列表', '栏目', '栏', '分区', '类别', '类']
 type Category = {
   value: keyof typeof interfaceFields.category
   report: string
@@ -91,7 +96,9 @@ function category(raw: string, withQuery = false): Category | undefined {
       if (!sound(chunk, name)) continue
       let rest = subject.slice(name.length).replace(/^(?:那个|这个|那一|这一|那|这)/u, '')
       const role = tabRoles.find((w) => sound(rest.slice(0, w.length), w))
-      if (role) rest = rest.slice(role.length)
+      const exactRole = role && rest.startsWith(role)
+      if (role) rest = rest.slice(role.length).replace(/^(?:里面|里|中)(?=[，,]|顺便|然后|帮我|看看|查|核对|再|$)/u, '')
+      if (!role && /^(?:进|跳)/u.test(verb)) continue
       if (!withQuery && !role && value !== 'mcp' && !verb.includes('分类') && !verb.includes('页签')) continue
       const tail = rest.replace(/^[,，啊呀哈哦呗吧]+/u, '').replace(particles, '')
       // A bare invitation to look carries no request for a second action.
@@ -109,7 +116,7 @@ function category(raw: string, withQuery = false): Category | undefined {
           secondEdit.test(report))
       )
         continue
-      const witnessed = role && rest.length && subject.slice(name.length).startsWith(role) ? verbText : undefined
+      const witnessed = exactRole && rest.length ? verbText : undefined
       return { value, report, verb: verbText === verb, label: chunk.toLowerCase() === name.toLowerCase(), witnessed }
     }
   }
@@ -231,23 +238,74 @@ export function controlCandidate(text: string, mode?: string) {
   )
 }
 
-// Resolve a status question against the destination list. If the two
-// readings agree on a literal tab + role + readback, a homophone in a
-// switching verb may be witnessed by an independent literal verb stem.
-// This cannot authorize a search, operation on a row, or scope reset.
+// A tab name, an explicit tab role and the trailing read request can
+// independently corroborate a short misheard switch verb. Only the
+// device-side witness can be aligned, never the primary action or label.
+// No search, row selection, plugin toggle or other write is eligible.
+function readbackWitness(primary: Category|undefined, local: string) {
+  const literal=category(local)
+  if(literal||!primary?.verb||!primary.label||!primary.report||
+      !primary.witnessed||!/^[切转换进跳][到回去]$/u.test(primary.witnessed))return literal
+  const text=stripPolite(normalized(local)), verb=primary.witnessed, heard=text.slice(0,verb.length)
+  if(heard.length!==2||!sound(heard[1]!,verb[1]!)||!adjacentLabel(verb,heard)||/[别不等停说没]/u.test(heard))return
+  const other=category(verb+text.slice(verb.length))
+  if (!other?.witnessed || !other.label || other.value !== primary.value ||
+      !safeViewReport(primary.report) || !safeViewReport(other.report)) return
+  // Neither the noun being inspected nor the qualification (first,
+  // enabled, etc.) may differ. Never repair a dictated name by sound.
+  const subject = inspectReference(primary.report)
+  const scope = (s: string) => s.replace(/^(核对|确认|检查)一下/u, '$1下')
+    .replace(/里边/u, '里面').replace(/(状态|开关)为$/u, '$1')
+  if (subject ? inspectReference(other.report) !== subject :
+      (!/多少|几[个条项]|数量|状态|开关/u.test(primary.report) ||
+        scope(other.report) !== scope(primary.report))) return
+  return {...other,verb:false}
+}
+
 function tabAndReport(first: string, local: string | undefined, view: InterfaceSnapshot): Slot | undefined {
   if (view.surface !== 'integrations' || !view.fields.category) return
   const a = category(first),
-    b = local ? category(local) : a
+    b = local ? readbackWitness(a,local) : a
   const rowQuestion = (r: string) =>
     /^(?:核对|检查|查看|看看|确认|查)/u.test(r) &&
     /状态|开关|有没有|是否/u.test(r) &&
     !/(?:多少|几[个条项]|各有|分别有|数量|占比)/u.test(r) &&
     safeViewReport(r)
+  const related = a?.report && relatedLabel(a.report)
+  const otherLabel = b?.report && relatedLabel(b.report)
+  if (related || otherLabel) {
+    if (
+      !a ||
+      !b ||
+      related !== otherLabel ||
+      !a.verb ||
+      !a.label ||
+      !b.label ||
+      !b.verb ||
+      a.value !== b.value ||
+      !view.fields.category.includes(a.value)
+    )
+      throw Error('请核对分类和要查看的名称，未切换分类')
+    return { change: { field: 'category', value: a.value }, report: a.report, listReceipt: true }
+  }
   const named = a?.report && inspectReference(a.report)
   if (!a || !b || !a.report || !b.report) {
     if (named || (b?.report && inspectReference(b.report))) throw Error('没有确认完整的目标分类和条目，未切换分类')
     return
+  }
+  if (
+    a.verb &&
+    a.label &&
+    !!a.witnessed &&
+    !b.verb &&
+    b.label &&
+    b.witnessed === a.witnessed &&
+    a.value === b.value &&
+    view.fields.category.includes(a.value) &&
+    /多少|几[项个条]|数量/u.test(a.report) &&
+    !/哪些|状态|开关|启用|名字|名称|分别|第|几[种类]|各有|几[个条项]是/u.test(a.report)
+  ) {
+    return { change: { field: 'category', value: a.value }, report: a.report, listReceipt: true }
   }
   if (!rowQuestion(a.report) || !rowQuestion(b.report)) {
     if (!named && !inspectReference(b.report)) return

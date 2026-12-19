@@ -1,3 +1,4 @@
+import { usageQuestion, type UsageTarget } from './interface-usage'
 import { panelPhrase } from './interface-panel'
 import { shellSequence } from './interface-series'
 import { analysisCandidate } from './interface-analysis'
@@ -14,8 +15,9 @@ import { withdrawnRequest } from '../../shared/spoken-navigation'
 import { rowSlice } from './interface-slice-language'
 import { type InterfaceChange, type InterfaceFact, type InterfaceSnapshot } from '../../shared/command-interface'
 
-export type InterfaceNavigation = 'scheduled'|'plugin'|'knowledge'|Extract<ClientControl,{kind:'panel'|'tab'|'order'}>
-export type InterfaceStep = { go:InterfaceNavigation } | InterfaceChange
+export type ViewNavigation = 'scheduled'|'plugin'|'knowledge'|Extract<ClientControl,{kind:'panel'|'tab'|'order'}>
+export type InterfaceNavigation = ViewNavigation | UsageTarget
+export type InterfaceStep = { go:ViewNavigation } | InterfaceChange
 export type InterfacePlan = { steps:InterfaceStep[]; facts:InterfaceFact[]; needsOption?:true }
 
 const scope = /奥德[赛塞]|客户端|E\s*Work|Odyssey/iu
@@ -37,7 +39,7 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   const text=interfaceLabels(compact(raw))
   if(!text||text.length>240||other.test(text))return false
   if((mode==='scheduled'||mode==='integrations')&&rowSlice(raw))return true
-  if(asksCapabilities(raw)||nativeCandidate(text,mode)||controlCandidate(raw,mode)||analysisCandidate(text,mode))return true
+  if(usageQuestion(raw)||asksCapabilities(raw)||nativeCandidate(text,mode)||controlCandidate(raw,mode)||analysisCandidate(text,mode))return true
   if(/^(?:先|请你?|给我|再|帮我|把|将){1,5}[左右底](?:边|侧|下|部|手边)?(?:的|那|这|一|整|大|小|块|个){0,5}(?:面板|侧栏|栏|侧屏|抽屉)\p{Script=Han}{2,5}[。！!]?$/u.test(text))return true
   if(doc.test(text)&&!/最近项目|项目列表|会话搜索|搜索结果/u.test(text))return false
   if((mode==='scheduled'||mode==='integrations')&&rowQuestion(text))return true
@@ -175,9 +177,15 @@ function localPlan(text:string,view:InterfaceSnapshot):InterfacePlan {
   const preserve=/[，,。]?(左[侧边]|右[侧边]|底[部下])(?:屏|面板|侧栏|栏)?(?:就|先|都)?(?:留着|照旧|保持原样|保持不变|不动)(?:就好|就行|即可|吧|啊|哈)?[。!！]*$/u.exec(controls)
   const targetBody=preserve?controls.slice(0,preserve.index):controls
   const panel=unique([ [left,'left'], [right,'right'], [bottom,'bottom'] ],targetBody)
+  // A shared predicate is handled by shellSequence only after it has
+  // accounted for every subject. Don't let a panel in a mixed utterance
+  // eclipse an unmatched file, external window or second action.
+  if(panel && (opening || hiding) &&
+     /还有|以及|一并|一起|同时|顺便|并且|另[外一]|或者|文档|幻灯片|表格|[、和跟与]|接着|然后|全都/u.test(targetBody))
+    throw Error('没确认所有操作对象，请逐个说明要调整的面板')
   if(preserve&&(!panel||({left:left,right:right,bottom:bottom}[panel]).test(preserve[1]!)))
     throw Error('没确认需要保留的面板，已保持界面不变')
-  const navigate=(go:InterfaceNavigation)=>steps.push({go})
+  const navigate=(go:ViewNavigation)=>steps.push({go})
   const panels=panel&&(anatomy.test(controls)||/[左右][边侧].{0,8}(?:文件|知识库|会话|工作|收|合|关|展)|收.{0,5}[左右][边侧]|右[边侧]/u.test(controls))
   if(panels&&panel==='right'&&!hiding){
     const tabId=unique([[/文件/u,'files'],[/知识库/u,'knowledge'],[/工作(?!区)|对话/u,'work']],controls)

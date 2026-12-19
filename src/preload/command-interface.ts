@@ -1,7 +1,8 @@
 import { interfaceFields, safeInterfaceQuery, type InterfaceAttribute, type InterfaceChange, type InterfaceField, type InterfaceRequest,
   type InterfaceSnapshot } from '../shared/command-interface'
+import { displayedUsage, displayedRingHint } from './explore-quota'
 import { inspectCategory } from './integrations/list-inspection'
-import { allTaskCounts } from './scheduled/list-totals'
+import { allTaskCounts, inspectTaskGroup } from './scheduled/list-totals'
 import { rememberCommandResults } from './command-navigation'
 import { pointAtCommand } from './command-pointer'
 import { workspaceColorScheme, type WorkspaceSurfaceHost } from './workspace-surface-host'
@@ -94,7 +95,8 @@ function observe(doc:Document,host:InterfaceHost):State{
     const current=tabs.find(node=>node.getAttribute('aria-selected')==='true')
     facts.page='探索'+(current?' · '+label(current):'')
     if(tabs.length)facts.choices='探索分类有'+tabs.map(label).join('、')
-    return {...data,surface:'explore',root:explore}
+    const panel=current?.id==='odyssey-explore-usage-tab' && one(explore,'#odyssey-explore-usage[role=tabpanel]')
+    return {...data,surface:'explore',root:explore,...(panel?{usageVisible:true}:{} )}
   }
   const surface=body.workspaceSurface
   const header=one(doc,'[data-srb-session-header]')
@@ -233,7 +235,7 @@ function observe(doc:Document,host:InterfaceHost):State{
 
 type InterfaceHost = Pick<WorkspaceSurfaceHost,'current'|'currentElement'>
 function matches(a:State,b:State){
-  if(JSON.stringify(a.shell)!==JSON.stringify(b.shell)||a.busy!==b.busy||a.surface!==b.surface||a.root!==b.root||JSON.stringify(a.taskTotals)!==JSON.stringify(b.taskTotals)||JSON.stringify(a.groups)!==JSON.stringify(b.groups)||JSON.stringify(a.facts)!==JSON.stringify(b.facts)||
+  if(JSON.stringify(a.shell)!==JSON.stringify(b.shell)||a.busy!==b.busy||a.usageVisible!==b.usageVisible||a.surface!==b.surface||a.root!==b.root||JSON.stringify(a.taskTotals)!==JSON.stringify(b.taskTotals)||JSON.stringify(a.groups)!==JSON.stringify(b.groups)||JSON.stringify(a.facts)!==JSON.stringify(b.facts)||
       JSON.stringify(a.fields)!==JSON.stringify(b.fields))return false
   return (Object.keys(a.handles) as (keyof State['handles'])[]).every(key=>{
     const x=a.handles[key]!,y=b.handles[key]
@@ -253,8 +255,22 @@ export function commandInterface(doc:Document,host:InterfaceHost) {
     let state=observe(doc,host)
     const expected=last
     last=undefined
-    const {change,token,readCategory}=request
-    if(readCategory && (change || !Object.hasOwn(interfaceFields.category,readCategory)))return
+    const { change, token, readCategory, readTaskGroup } = request
+    // Cross-filter previews are token-bound and mutually exclusive with
+    // both writes and other non-default projections.
+    if ([change, readCategory, request.readUsage, readTaskGroup].filter(Boolean).length > 1) return
+    if (readCategory && !Object.hasOwn(interfaceFields.category, readCategory)) return
+    if (
+      readTaskGroup &&
+      (typeof readTaskGroup !== 'string' ||
+        !token ||
+        !expected ||
+        expected.state.taskTotals !== state.taskTotals ||
+        state.surface !== 'scheduled' ||
+        !state.root ||
+        state.busy)
+    )
+      return
     if((token||change)&&(!expected||token!==expected.token||owner!==expected.owner||!matches(state,expected.state)))return
     if(change){
       const {field,value}=change
@@ -302,9 +318,24 @@ export function commandInterface(doc:Document,host:InterfaceHost) {
       state.selected?.category!==readCategory && state.fields.category?.includes(readCategory)
         ? inspectCategory(one(state.root,'.ig-tabs'),readCategory,state.groups?.['category.'+readCategory]?.count)
         : undefined
+    const taskPreview = readTaskGroup
+      ? inspectTaskGroup(one(state.root ?? null, '.st-list'), state.taskTotals, readTaskGroup)
+      : undefined
+    if (readTaskGroup && !taskPreview) return
+    const card =
+      request.readUsage &&
+      state.usageVisible &&
+      state.root &&
+      one(state.root, '#odyssey-explore-usage .odyssey-explore-quota-details > .odyssey-explore-quota-card')
+    const usage = card ? displayedUsage(card) : undefined
+    const trigger =
+      request.readUsage &&
+      !doc.querySelector('dialog[open],.VOzbGW_overlay') &&
+      one(doc, '[data-dsh-sidebar-root] button[data-explore-trigger][data-quota-available]')
+    const fiveHourHint = trigger ? displayedRingHint(trigger) : undefined
     const next=win.crypto.randomUUID()
     last={token:next,state,owner}
-    return {token:next,...(categoryPreview?{categoryPreview}:{}),surface:state.surface,busy:state.busy,shell:state.shell,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups,taskTotals:state.taskTotals}
+    return {token:next,...(taskPreview?{taskPreview}:{}),...(fiveHourHint?{fiveHourHint}:{}),...(state.usageVisible?{usageVisible:true as const}:{}),...(usage?{usage}:{}),...(categoryPreview?{categoryPreview}:{}),surface:state.surface,busy:state.busy,shell:state.shell,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups,taskTotals:state.taskTotals}
   }
   return {inspect,invalidate}
 }

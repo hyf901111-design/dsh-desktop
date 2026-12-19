@@ -1,14 +1,19 @@
-// The current task page already owns the unfiltered collection. Publish
-// only counts, never identifiers, prompts, dates or hidden row titles.
-// Bind to the mounted list, not the window or account, so a replacement
-// list cannot inherit a previous session's data.
-const totalsByList = new WeakMap<Element, Readonly<Record<string, number>>>()
+import type { InterfaceAttribute, InterfaceSnapshot } from '../../shared/command-interface'
 
-export function observeTaskCounts(list: Element, tasks: ReadonlyArray<{ state: string; component?: unknown }>) {
-  const totals: Record<string, number> = { results: tasks.length, global: 0, component: 0 }
+// Ordinary observations expose counts only. Keep at most the first six
+// display labels per group on the live list, never a task reference, ID,
+// prompt, schedule or account. Replacing the element revokes this view.
+type Task = { state: string; component?: unknown; title?: string }
+type Row = { title: string; attributes: InterfaceAttribute[] }
+type Population = { counts: Readonly<Record<string, number>>; groups: Map<string, Row[]> }
+const totalsByList = new WeakMap<Element, Population>()
+
+export function observeTaskCounts(list: Element, tasks: readonly Task[]) {
+  const counts: Record<string, number> = { results: 0, global: 0, component: 0 }
   for (const status of ['paused', 'enabled', 'completed']) {
-    totals[status] = totals[status + '.global'] = totals[status + '.component'] = 0
+    counts[status] = counts[status + '.global'] = counts[status + '.component'] = 0
   }
+  const groups = new Map<string, Row[]>()
   for (const task of tasks) {
     const state = task.state
     if (state !== 'paused' && state !== 'enabled' && state !== 'completed') {
@@ -16,11 +21,39 @@ export function observeTaskCounts(list: Element, tasks: ReadonlyArray<{ state: s
       return
     }
     const type = task.component ? 'component' : 'global'
-    for (const key of [state, type, state + '.' + type]) totals[key] = totals[key]! + 1
+    let row: Row | undefined
+    for (const key of ['results', state, type, state + '.' + type]) {
+      counts[key] = counts[key]! + 1
+      if (counts[key]! > 6 || typeof task.title !== 'string') continue
+      row ??= {
+        title: task.title
+          .replace(/[\p{C}\s]+/gu, ' ')
+          .trim()
+          .slice(0, 52),
+        attributes: [type, state],
+      }
+      const preview = groups.get(key)
+      if (preview) preview.push(row)
+      else groups.set(key, [row])
+    }
   }
-  totalsByList.set(list, Object.freeze(totals))
+  totalsByList.set(list, { counts: Object.freeze(counts), groups })
 }
 
 export function allTaskCounts(list: Element) {
-  return totalsByList.get(list)
+  return totalsByList.get(list)?.counts
+}
+
+export function inspectTaskGroup(
+  list: Element | undefined,
+  counts: InterfaceSnapshot['taskTotals'],
+  key: string,
+): InterfaceSnapshot['taskPreview'] {
+  if (!list?.isConnected || !counts || !Object.hasOwn(counts, key)) return
+  const scope = totalsByList.get(list)
+  if (!scope || scope.counts !== counts) return
+  const rows = scope.groups.get(key)
+  const count = counts[key]!
+  if (!rows || rows.length !== Math.min(count, 6)) return
+  return { key, results: { count, names: rows.map((r) => r.title), attributes: rows.map((r) => [...r.attributes]) } }
 }

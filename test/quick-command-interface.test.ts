@@ -1,3 +1,4 @@
+import { viewForm } from '../src/main/quick-command/interface-form'
 import { ClientCapabilityService } from '../src/main/state/client-capability-service'
 import { knowledgeCapabilityHandlers } from '../src/main/knowledge/capabilities'
 import { KnowledgeViewBridge } from '../src/main/knowledge/view-bridge'
@@ -8,6 +9,7 @@ import { beforeAll, afterAll, expect, it, vi } from 'vitest'
 import { pairedInspection,clearInCurrentGroup,corroborateQuery, pendingViewQualifier, qualifiedInterface } from '../src/main/quick-command/interface-speech'
 import { countedViewSearch } from '../src/main/quick-command/interface-query'
 import { sameSpokenViewCommand } from '../src/main/quick-command/interface-choice'
+import { pairedPanel } from '../src/main/quick-command/interface-series'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import { interfaceCandidate, interfacePlan, interfaceVeto } from '../src/main/quick-command/interface-intent'
 import { CommandExecution } from '../src/main/quick-command/execution'
@@ -162,8 +164,14 @@ it('prioritizes UI facts in an editor, and retains the actual document and navig
   controller.submit('帮我看一下右边现在显示哪个页签？')
   await vi.waitFor(()=>expect(ui.run).toHaveBeenCalledOnce())
   expect(workspace.run).not.toHaveBeenCalled()
+  controller.submit('我五个小时的用量还剩多少？')
+  await vi.waitFor(()=>expect(ui.run).toHaveBeenCalledTimes(2))
+  expect(workspace.run).not.toHaveBeenCalled()
   controller.submit('帮我看一下第六页的正文用了什么字体？')
   await vi.waitFor(()=>expect(workspace.run).toHaveBeenCalledOnce())
+  controller.submit('把第六页的标题换成“我的用量还剩多少”')
+  await vi.waitFor(()=>expect(workspace.run).toHaveBeenCalledTimes(2))
+  expect(ui.run).toHaveBeenCalledTimes(2)
   controller.submit('打开知识库')
   await vi.waitFor(()=>expect(execution.run).toHaveBeenCalledOnce())
   expect(interfaceCandidate('把第六页的小标题换成我的任务列表','presentation')).toBe(false)
@@ -294,6 +302,7 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     await expect(run('切换来源为手动上传，然后把文件上传到网站')).rejects.toThrow()
     await expect(run('切换为XDF文件格式')).rejects.toThrow()
     expect(await run('切换格式为PDF，核对下文件数准不准？','切换格式为TEDF核对下文件数准不准。')).toMatch(/PDF.*24 个文件/)
+    expect(await run('再切来，原为手动上传，看看 PDF 里手动的有多少？','再切来原尾手动上传看看 PDF里手动的有多少。')).toMatch(/手动上传.*12 个文件/)
     expect(await run('再切来源为手动上传，看看PDF里手动的有多少','再切来原尾手动上传看看PDF里手动的有多少')).toMatch(/手动上传.*12 个文件/)
     expect(await run('重置所有文件筛选')).toContain('72 个文件')
     expect(await run('搜索带“清单”的，看看有多少文件结果','搜索带清单的看看有多少文件结果')).toContain('24 个文件')
@@ -590,6 +599,14 @@ it('limits provisional inspection handling to a reversible prefix, never treatin
     else expect(pendingViewQualifier(phrase)).toBe(true)
     expect(qualifiedInterface(phrase)).toBeUndefined()
   }
+  const undo = '我想撤销刚才知识库的排序'
+  expect(pendingViewQualifier(undo + '，到')).toBe(true)
+  expect(qualifiedInterface(undo + '，到')).toBeUndefined()
+  expect(pendingViewQualifier(undo + '，到一半，算了')).toBe(false)
+  for (const tail of ['有', '有没']) expect(pendingViewQualifier('再看看刚调的这些卡片状态对不对' + tail)).toBe(true)
+  expect(pendingViewQualifier('确认左上卡片和右下的那个是不是选')).toBe(true)
+  for (const text of ['看看右上那个算了是不是选', '确认卡片状态对不对有没，算了', '别改标题，确认卡片是不是选'])
+    expect(pendingViewQualifier(text), text).toBe(false)
   for(const tail of ['还','还有左侧栏有','跟右边有没有','以及']) {
     const s='核对一下刚才列表排序调得对不对，'+tail
     expect(pendingViewQualifier(s)).toBe(true)
@@ -698,6 +715,39 @@ it('requires an explicit switch and the exact same live option when one spoken v
     expect(await run('载具技能分类瞅瞅，总共有多少个插件啊？','再去技能分类瞅瞅总共有多少个插件啊？')).toMatch(/技能.*4 项/)
     expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
   }finally{await page.close()}
+})
+
+it('a restatement can constrain undo to one step and cannot request multiple changes', () => {
+  for (const [name, noun] of [
+    ['知识库', '筛选'],
+    ['研究看板', '修改'],
+  ] as const) {
+    const head = '撤销上一步的' + name + noun
+    expect(qualifiedInterface(head + '，把之前那一步恢复回来就好')).toBeTruthy()
+    for (const tail of [
+      '再恢复前两步',
+      '把上上一步恢复',
+      '并删除上一项',
+      '不要还原了',
+      '把之前那一步恢复回来就好，算了',
+    ])
+      expect(qualifiedInterface(head + tail)).toBeUndefined()
+  }
+})
+
+it('keeps a pointed status follow-up in the visible list without probing a similarly named tab', async () => {
+  const { page, run, get, state } = await fixture('plugin')
+  try {
+    await run('切换到MCP分类')
+    expect(await run('对了，现在这个分类里没启用的插件是哪些啊？就看看不操作哈。')).toMatch(/当前选择MCP.*档案工具/)
+    expect(await run('那没启用的插件名字有啥？')).toMatch(/当前选择MCP.*档案工具/)
+    expect(await run('这里开着的插件有哪些？')).toMatch(/当前选择MCP.*报表工具/)
+    expect(await run('那插件分类里没启用的是哪个？')).toMatch(/插件分类.*日历桥接/)
+    expect((await get({})).selected.category).toBe('mcp')
+    expect(await state()).toMatchObject({ text: '保留原稿', focus: 'draft', violations: [] })
+  } finally {
+    await page.close()
+  }
 })
 
 it('projects the attributes of a row in a live group before checking its predicate', async () => {
@@ -1075,6 +1125,47 @@ it('grounds assignments and explicit postconditions by their field, not the keyw
     expect(await state()).toMatchObject({filter:'completed',violations:[],hovered:true,focus:'draft'})
   }finally{await page.close()}
 })
+it('requires the literal option and agreement on the entire command to corroborate a field', () => {
+  const direct = '再切来，原为手动上传，看看 PDF 里手动的有多少？'
+  const witness = '再切来原尾手动上传看看 PDF里手动的有多少。'
+  for (const [a, b] of [
+    [direct, direct],
+    [witness, witness],
+    [direct, witness.replace('手动上传', '会话生成')],
+    [direct, witness.replace('切', '选')],
+    [direct, witness.replace('来原尾', '来原倒')],
+    [direct, witness.replace('来原尾', '文件来原尾')],
+    [direct, witness + '然后点开第一条'],
+  ] as const) {
+    expect(() => viewForm(a, b, 'knowledge'), b).toThrow()
+  }
+  expect(viewForm('切来原为全部', '切来原尾全部', 'knowledge')).toBeUndefined()
+  expect(viewForm('改格事为演示文稿，来源为手动上传', '改格事尾演示文稿，来源为手动上传', 'knowledge')).toBeUndefined()
+  expect(viewForm('改格事为演示文稿', '改格事尾演示文稿', 'knowledge')?.cells).toEqual([
+    { field: 'formats', id: 'ppt' },
+  ])
+})
+
+it('separates the confirmation cue from the setting and still requires a complete literal reading', async () => {
+  const { page, run, state } = await fixture()
+  try {
+    const target = '再把筛选状态设成已开启核对下显示的任务，对不对？'
+    const witness = '再把筛选状态设程已开启和对下显示的任务对不对 ？'
+    for (const other of [
+      witness,
+      witness.replace('已开启', '已完成'),
+      witness.replace('显示的任务', '取消并关掉这个任务'),
+    ]) {
+      await expect(run(other === witness ? witness : target, other)).rejects.toThrow()
+      expect((await state()).filter).toBe('all')
+    }
+    expect(await run(target, witness)).toMatch(/已开启/)
+    expect(await state()).toMatchObject({ filter: 'enabled', violations: [], focus: 'draft' })
+  } finally {
+    await page.close()
+  }
+})
+
 it('does not turn doubts, a quoted filter or a withdrawn postcondition into edits',async()=>{
   const {page,state,run}=await fixture()
   try{
@@ -1100,6 +1191,62 @@ it('can count all tasks while keeping the active keyword and without exposing of
     expect((await get({})).facts.names).toEqual(view.facts.names)
     expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
   }finally{await page.close()}
+})
+
+it('projects names for exactly one explicitly requested task population without switching filters', async () => {
+  const { page, run, state, get } = await fixture()
+  try {
+    await run('筛选类型切全局，状态选已暂停，然后念名字和类型')
+    const before = await get({})
+    expect(JSON.stringify(before)).not.toMatch(/东区晨报|夜间潮汐/)
+    const whole = '现在所有已暂停的任务列名字和类型。'
+    const spoken = await run(whole, '现在。所有已暂停的任务列名字和类型。')
+    expect(spoken).toMatch(/已暂停 3 条.*当前筛选结果内 1 条.*东区晨报.*夜间潮汐.*供应商核验/)
+    expect(spoken).not.toMatch(/展厅清点|校对排班|internal/)
+    expect(await run('告诉我所有已暂停的任务有多少条')).not.toMatch(/东区晨报/)
+    expect(await run('列出当前结果里暂停的任务名和类型')).not.toMatch(/东区晨报|夜间潮汐/)
+    for (const other of ['现在所有已完成的任务列名字和类型', '所有已暂停的任务有多少条', '先别列名字，算了']) {
+      await expect(run(whole, other)).rejects.toThrow()
+    }
+    const after = await get({})
+    expect(after.selected).toEqual(before.selected)
+    expect(after.facts).toEqual(before.facts)
+    expect(JSON.stringify(after)).not.toMatch(/东区晨报|夜间潮汐|taskPreview|internal task/)
+    expect(await state()).toMatchObject({ filter: 'paused', violations: [], focus: 'draft', hovered: true })
+  } finally {
+    await page.close()
+  }
+})
+
+it('binds every off-list projection to a fresh observation and refuses mixed requests', async () => {
+  const { page, run, state, get } = await fixture()
+  try {
+    await run('在任务列表里搜索晨报')
+    const readTaskGroup = 'paused'
+    expect(await get({ readTaskGroup })).toBeUndefined()
+    const token = (await get({})).token
+    const preview = await get({ token, readTaskGroup })
+    expect(preview.taskPreview).toMatchObject({ key: 'paused', results: { count: 3 } })
+    expect(JSON.stringify(preview)).not.toMatch(/instructions|展厅清点|校对排班/)
+    expect(await get({ token, readTaskGroup })).toBeUndefined()
+    for (const request of [
+      { readTaskGroup: '__proto__' },
+      { readTaskGroup: 'other' },
+      { readTaskGroup, change: { field: 'search', value: '' } },
+      { readTaskGroup, readUsage: true },
+      { readTaskGroup, readCategory: 'skills' },
+    ] as const) {
+      const next = (await get({})).token
+      expect(await get({ token: next, ...request })).toBeUndefined()
+      expect(await get({ token: next, readTaskGroup })).toBeUndefined()
+    }
+    const stale = await get({})
+    await page.evaluate(() => (window as any).land('scheduled'))
+    expect(await get({ token: stale.token, readTaskGroup })).toBeUndefined()
+    expect(await state()).toMatchObject({ violations: [], focus: 'draft' })
+  } finally {
+    await page.close()
+  }
 })
 
 it('separates an explicitly conflicting task scope from the filtered list without changing it',async()=>{
@@ -1281,7 +1428,7 @@ it('binds a set of spoken assignments to the open page and only reads back verif
   try{
     expect(await run('筛选类型切全局，状态选已暂停，然后念名字和类型')).toMatch(/已暂停.*全局任务.*供应商核验/)
     await expect(run('状态改成已完成，类型选组件','状态改成已完成，类型选全局')).rejects.toThrow()
-    expect(await run('列出所有已暂停的任务名和类型')).toMatch(/已暂停 3 条.*当前筛选结果内 1 条.*清除筛选后/)
+    expect(await run('列出所有已暂停的任务名和类型')).toMatch(/已暂停 3 条.*当前筛选结果内 1 条.*东区晨报.*组件任务.*夜间潮汐.*供应商核验.*全局任务/)
     expect(await state()).toMatchObject({filter:'paused',violations:[],focus:'draft'})
   }finally{await page.close()}
 })
@@ -1313,6 +1460,27 @@ it('binds independent shell commands and readbacks to the client, without treati
   })
   const ui=new ClientInterface(probe,navigate,()=>true)
   const run=(text:string,local=text)=>ui.run({text,local},new AbortController().signal,()=>{})
+  for (const text of ['帮我调整一下左侧栏还有底部面板，想多腾点空间', '帮我整理一下左右两边面板，界面太挤了']) {
+    expect(interfaceCandidate(text), text).toBe(true)
+    expect(await run(text)).toMatch(/未调整.*可以说.*收起左侧栏/)
+    expect(navigate).not.toHaveBeenCalled()
+  }
+  expect(await run('底部面板跟左边栏都展开一下吧')).toMatch(/底部面板已展开.*左侧栏已展开/)
+  expect(await run('请把左边侧栏、右侧屏和底部面板一并收起')).toMatch(/左侧栏已收起.*右侧屏已收起.*底部面板已收起/)
+  expect(await run('展开左侧栏，再展开右侧屏')).toMatch(/左侧栏已展开.*右侧屏已展开/)
+  navigate.mockClear()
+  for (const mixed of [
+    '把左侧栏和底部面板都关掉，再删了对话',
+    '左侧栏、左侧栏和右侧屏收起',
+    '看看左侧栏跟右侧栏能否都收起来',
+    '把右侧屏和底部面板都收起，左侧栏别动',
+    '把左侧栏和我的文档都收起来',
+  ]) {
+    await run(mixed).catch(() => {})
+    expect(navigate, mixed).not.toHaveBeenCalled()
+  }
+  await expect(run('左侧栏和底部面板都收起', '右侧栏和底部面板都收起')).rejects.toThrow()
+  expect(navigate).not.toHaveBeenCalled()
   expect(await run('先把左侧栏收起来，再把底部面板展开')).toMatch(/左侧栏已收起.*底部面板已展开/)
   expect(navigate.mock.calls.map(([t])=>typeof t!=='string'&&t.kind==='panel'&&t.panel)).toEqual(['left','bottom'])
   navigate.mockClear()
@@ -1419,11 +1587,52 @@ it('answers from the named category rather than the visible one and never borrow
     await run('切到插件分类')
     expect(await run('会议记录现在开还是关呀')).toMatch(/会议记录.*已启用/)
     expect(await run('应用分类的产品目录确实是开启状态，对吧？')).toMatch(/应用.*产品目录.*已启用/)
+    expect(await run('应用分类里产品目录现在是关的，没错吧？','应用分类里产品目录现在事关的没错吧。')).toMatch(/产品目录.*已启用/)
     await page.evaluate(()=>{const nav=document.querySelector('.ig-tabs')!;nav.replaceWith(nav.cloneNode(true))})
     await expect(run('应用分类的产品目录确实是开启状态，对吧？')).rejects.toThrow(/分类/)
     expect((await get({})).selected.category).toBe('plugins')
     expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
   }finally{await page.close()}
+})
+
+it('requires the claimed name and the ordinal to agree, including after a failed category switch', async () => {
+  const { page, run, get } = await fixture('plugin')
+  try {
+    const question = '现在显示的第二项是档案工具，它的开关状态咋样？'
+    await expect(run(question)).rejects.toThrow(/名称|序号/)
+    expect((await get({})).selected.category).toBe('plugins')
+    await run('切换到MCP分类')
+    await expect(run(question, question.replace('档案工具', '报表工具'))).rejects.toThrow(/名称|序号/)
+    await expect(run('第一项叫档案工具，它现在启用了没？')).rejects.toThrow(/名称|序号/)
+    expect(await run(question)).toMatch(/第 2 项档案工具.*未启用/)
+    expect(await run('当前第一项是开启还是关闭状态？')).toMatch(/报表工具.*已启用/)
+  } finally {
+    await page.close()
+  }
+})
+
+it('verifies every named row before claiming two switches or tasks share a state', async () => {
+  const { page, run, state, get } = await fixture()
+  try {
+    expect(await run('东区晨报和夜间潮汐现在都是暂停的，对吧？')).toMatch(/东区晨报.*已暂停.*夜间潮汐.*已暂停/)
+    expect(await run('西区晨报和供应商核验这俩都开着是不')).toMatch(/西区晨报.*已开启.*供应商核验.*已暂停/)
+    await expect(run('东区晨报和夜间潮汐都是暂停的对吧', '东区晨报和校对排班都是暂停的对吧')).rejects.toThrow(
+      /名称|条目/,
+    )
+    await run('筛选类型为全局任务')
+    const before = await get({})
+    for (const question of [
+      '东区晨报和夜间潮汐都是暂停的对吧？',
+      '东区晨报、夜间潮汐和西区晨报这三个都是暂停的吗？',
+      '西区晨报和刚才的报告这俩现在都开着是不？',
+    ]) {
+      await expect(run(question), question).rejects.toThrow(/当前|名称|条目/)
+    }
+    expect((await get({})).facts).toEqual(before.facts)
+    expect(await state()).toMatchObject({ violations: [], focus: 'draft' })
+  } finally {
+    await page.close()
+  }
 })
 
 it('subtracts a single named facet on inspection only, keeping the actual filter and intersection',async()=>{
@@ -1633,4 +1842,176 @@ it('replaces one radio choice, keeping independent filters and rejecting unrelat
     expect((await get({})).selected).toMatchObject({status:'enabled',type:'component'})
     expect(await state()).toMatchObject({focus:'draft',hovered:true,violations:[]})
   }finally{await page.close()}
+})
+
+it('checks the requested tab as well as its contents when a user enters a category to hear a report', async () => {
+  const { page, get, run, state } = await fixture('plugin')
+  try {
+    for (const [text, id, pattern] of [
+      ['先进到技能那个分类里，然后把里面的名字都告诉我哈。', 'skills', /中英翻译.*播客剪辑/],
+      ['跳到应用那一栏中看看有哪些名字', 'apps', /产品目录/],
+      ['进入 MCP 那类里帮我查一下有几项', 'mcp', /2 项/],
+    ] as const) {
+      expect(interfaceCandidate(text, 'integrations')).toBe(true)
+      expect(await run(text, text)).toMatch(pattern)
+      expect((await get({})).selected.category).toBe(id)
+    }
+    for (const quote of [
+      '你刚才为什么进到技能分类里了',
+      '如果进入应用分类里能看见什么',
+      '进入插件类里帮我打开里面所有的开关',
+    ]) {
+      await run(quote, quote).catch(() => {})
+      expect((await get({})).selected.category).toBe('mcp')
+    }
+    expect(await state()).toMatchObject({ violations: [] })
+  } finally {
+    await page.close()
+  }
+})
+
+it('reads title matches under an explicitly chosen tab without typing a query or changing switches', async () => {
+  const { page, run, state, get } = await fixture('plugin')
+  try {
+    const check = '切到技能分类，看看和手册相关的工具开了没。'
+    await expect(run(check, check.replace('手册', '排版'))).rejects.toThrow()
+    expect((await get({})).selected.category).toBe('plugins')
+    for (const ambiguous of [
+      check + '然后把它关掉',
+      check.replace('手册', '手册和图文'),
+      check.replace('手册', '手册，顺便切换到应用'),
+      check.replace('看看', '别看'),
+      '假设我要' + check,
+      '她说' + check,
+      check + '算了',
+    ]) {
+      await run(ambiguous).catch(() => {})
+      expect((await get({})).selected.category, ambiguous).toBe('plugins')
+    }
+    const summary = await run(check, '切到技能分类看看和手册相关的工具开了没 ？')
+    expect(summary).toMatch(/名称含“手册”.*手册排版.*已启用/)
+    expect(summary).not.toMatch(/图文排版|中英翻译/)
+    const both = await run('切到技能分类，检查名称带排版的工具现在的开关状态')
+    expect(both).toMatch(/手册排版.*已启用.*图文排版.*未启用/)
+    expect((await get({})).facts.search).toMatch(/空/)
+    expect(await state()).toMatchObject({ violations: [], focus: 'draft' })
+  } finally {
+    await page.close()
+  }
+})
+
+it('requires a matching literal role, tab and readback intent when the second switch verb is approximate', async () => {
+  const { page, get, run, state } = await fixture('plugin')
+  try {
+    await run('换分类到 应用哈。', '换分类到 应用。哈。')
+    expect((await get({})).selected.category).toBe('apps')
+    for (const peer of [
+      '祈祷MCP核对当前状态',
+      '祈祷MCP分类看看有多少个',
+      '祈祷技能分类核对当前状态',
+      '别到MCP分类核对当前状态',
+      '祈祷MCP分类核对下第二项启用状态',
+      '祈祷MCP分类核对下报表的启用状态',
+      '祈祷MCP分类核对状态并关掉它',
+      '祈祷MCP分类先别切了，核对状态',
+    ]) {
+      await run('切到 MCP 分类核对下这里的启用状态呗', peer).catch(() => {})
+      expect((await get({})).selected.category, peer).toBe('apps')
+    }
+    expect(await run('切到 MC p 分类核对下这里的启用状态呗。', '祈祷 MCP分类核对一下这里的启用状态为。')).toMatch(
+      /报表工具.*已启用.*档案工具.*未启用/,
+    )
+    expect(await run('切到技能那类里帮我数下里面有多少个', '祈祷技能那类里帮我数下里边有多少个呗')).toMatch(/4 项/)
+    expect((await get({})).selected.category).toBe('skills')
+    await expect(run('切到MCP分类看看报表工具', '祈祷MCP分类看看档案工具')).rejects.toThrow()
+    expect((await get({})).selected.category).toBe('skills')
+    expect(await run('切到MCP分类看看报表工具', '祈祷MCP分类看看报表工具')).toMatch(/报表工具.*已启用/)
+    expect(await state()).toMatchObject({ violations: [] })
+  } finally {
+    await page.close()
+  }
+})
+
+it('reads only the requested live meters, never opens Usage implicitly and waits for the actual first load', async () => {
+  const { page, get, probe, state } = await fixture()
+  const show = (phase: string) => page.evaluate((phase: string) => (window as any).meters(phase), phase)
+  const nav = vi.fn(async () => show('delayed'))
+  const interpret = vi.fn()
+  const reader = new ClientInterface(probe, nav, () => true, interpret)
+  const run = (text: string, local = text, readOnly = false) =>
+    reader.run({ text, local, readOnly }, new AbortController().signal, () => {})
+  try {
+    const open = '帮我打开管理用量，顺便告诉我五小时和这周的额度还剩多少呀？'
+    const read = '我现在五小时的额度还剩多少？'
+    for (const words of [read, open, '这周的用量还要多久重置', '查查我在奥德赛的剩余额度'])
+      expect(interfaceCandidate(words)).toBe(true)
+    await expect(run(read)).rejects.toThrow('没有显示')
+    await expect(run(open, read)).rejects.toThrow()
+    await expect(run(open, open, true)).rejects.toThrow()
+    expect(nav).not.toHaveBeenCalled()
+    expect(JSON.stringify(await run(open))).toMatch(/5 小时用量剩余 47%.*开始计时.*周用量剩余 99%.*2 小时后重置/)
+    expect(nav).toHaveBeenCalledWith({ kind: 'explore', page: 'usage' }, expect.anything())
+    expect((await get({})).usage).toBeUndefined()
+    expect(JSON.stringify(await get({ readUsage: true }))).not.toMatch(/947601|2000000|subscription|resetAt|reserved/i)
+    expect(await run(read)).not.toMatch(/周用量|99%/)
+    for (const words of ['五小时还剩几成', '这周还要多久重置']) expect(interfaceCandidate(words)).toBe(true)
+    expect(await run('五小时还剩几成')).toMatch(/^5 小时用量剩余 47%/)
+    expect(await run('这周还要多久重置')).toMatch(/^周用量剩余 99%/)
+    await show('paused')
+    expect(await run('我这周的额度还有多少')).toMatch(/^周用量剩余 99%.*已暂停$/)
+    await show('english')
+    expect(await run(read)).toMatch(/5-hour usage remaining 47%.*Starts/)
+    await show('hidden')
+    await expect(run(read)).rejects.toThrow('没有显示')
+    expect(nav).toHaveBeenCalledTimes(1)
+    expect(interpret).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({ focus: 'draft', text: '保留原稿', violations: [] })
+  } finally {
+    await page.close()
+  }
+})
+
+it('buffers a partial no-change qualifier on a state question without authorizing a retracted utterance', () => {
+  for (const head of ['帮我看看现在装的插件里还没打开的都叫啥', '列表里没打开的都叫什么']) {
+    expect(pendingViewQualifier(head + '别乱')).toBe(true)
+    expect(qualifiedInterface(head + '别乱动')).toBeTruthy()
+    for (const tail of ['别乱动，算了', '先别查了', '别乱动然后打开插件', '别乱，取消']) {
+      expect(pendingViewQualifier(head + tail)).toBe(false)
+      expect(qualifiedInterface(head + tail)).toBeUndefined()
+    }
+  }
+})
+
+it('requires two matching, fully parsed panel commands and preflights every target', async () => {
+  const command = '把底部面板展开，右边屏给我收起来哦。'
+  const noisy = '巴蒂波面板展开右边屏给我收起来哦。'
+  const pair = pairedPanel(noisy, command)!
+  expect(interfaceCandidate(pair, 'conversation', true)).toBe(true)
+  expect(interfacePlan(pair, snapshot()).steps).toEqual([
+    { go: { kind: 'panel', panel: 'bottom', open: true } },
+    { go: { kind: 'panel', panel: 'right', open: false } },
+  ])
+  expect(pairedPanel('把底部那块儿给我收回去哈。', '巴蒂波纳，块给我收回去哈。')).toBe('把底部那块给我收回去哈')
+  for (const wrong of [
+    '把左边面板展开，右边屏给我收起来哦',
+    '把底部面板展开',
+    '把底部面板展开右边屏给我放出来哦',
+    '不要' + noisy,
+    noisy + '先别动',
+    noisy + '我还在想',
+    noisy + '发给他',
+    '把底部面板展开右边屏给我收起来哦？',
+    '把顶部面板展开，右边屏给我收起来哦。',
+    '巴蒂波面板展开左边屏给我收起来哦。',
+  ])
+    expect(pairedPanel(command, wrong), wrong).toBeUndefined()
+  expect(pairedPanel('把底部面板标题改成今日', '巴蒂波面板标题改成今日')).toBeUndefined()
+  const navigate = vi.fn()
+  const ui = new ClientInterface(
+    async () => ({ ...snapshot(), shell: { bottom: false } }),
+    navigate,
+    () => true,
+  )
+  await expect(ui.run({ text: pair, local: pair }, new AbortController().signal, vi.fn())).rejects.toThrow()
+  expect(navigate).not.toHaveBeenCalled()
 })

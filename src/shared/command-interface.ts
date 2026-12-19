@@ -31,20 +31,32 @@ export type InterfaceList = {
 export type CategoryId = keyof typeof interfaceFields.category
 export type CategoryPreview = { id:CategoryId; results:InterfaceList; enabled:number }
 export type InterfaceSnapshot = {
-  token:string
-  surface:string
-  busy?:boolean
-  shell?:{left?:boolean;right?:boolean;bottom?:boolean;recent?:boolean;tab?:'work'|'files'|'knowledge'|'other'}
-  facts:Partial<Record<InterfaceFact,string>>
-  groups?:Record<string,InterfaceList>
+  token: string
+  surface: string
+  busy?: boolean
+  shell?: {
+    left?: boolean
+    right?: boolean
+    bottom?: boolean
+    recent?: boolean
+    tab?: 'work' | 'files' | 'knowledge' | 'other'
+  }
+  facts: Partial<Record<InterfaceFact, string>>
+  groups?: Record<string, InterfaceList>
   // One named, already loaded category only. This is not a control.
-  categoryPreview?:CategoryPreview
-  taskTotals?:Readonly<Record<string,number>>
+  categoryPreview?: CategoryPreview
+  taskTotals?: Readonly<Record<string, number>>
+  // Only the explicitly requested group on the mounted task list.
+  taskPreview?: { key: string; results: InterfaceList }
+  usageVisible?: true
+  fiveHourHint?: string
+  // Only an explicit query can request the two visible, rounded meter readings.
+  usage?: Readonly<Record<'fiveHour' | 'week', string>>
   // Stable selection IDs only. Never expose the contents of the search input.
-  selected?:Partial<Record<InterfaceField,string>>
-  fields:Partial<Record<InterfaceField|'search',readonly string[]>>
+  selected?: Partial<Record<InterfaceField, string>>
+  fields: Partial<Record<InterfaceField | 'search', readonly string[]>>
 }
-export type InterfaceRequest = { token?:string; change?:InterfaceChange; readCategory?:CategoryId }
+export type InterfaceRequest = { token?:string; change?:InterfaceChange; readCategory?:CategoryId; readUsage?:true; readTaskGroup?:string }
 export type InterfaceProbe = (request:InterfaceRequest,signal:AbortSignal)=>Promise<InterfaceSnapshot>
 
 export function safeInterfaceQuery(value:unknown):value is string {

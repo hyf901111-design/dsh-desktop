@@ -55,7 +55,7 @@ const effect =
 const followEdit =
   /[改换切调](?:动|成|为|到|下|回|排序|来源|格式|分类)|设为|选[择到上]|重置|恢复|撤|搜|排序为|只看|只留|筛出|筛选出|清除|清空|点击|输入|调整|开启一下|下载|上传|写入|同步|打开|运行一下|创建|删除|暂停一下|[关开]掉|把.+?设/u
 type Cell = { field: string; id: string; direction?: string }
-type Reading = { cells: Cell[]; report: string; exact: boolean; from?: string; requiresPeerConnector?: boolean }
+type Reading = { cells: Cell[]; report: string; exact: boolean; witness?: AssignmentWitness; from?: string; requiresPeerConnector?: boolean }
 const verbs = ['筛选', '筛', '切换', '换', '调', '切', '改', '设', '设置', '调整', '选择', '选']
 const prepare = /^(?:至|成|到|回|为|选到|改为|换成|设为|切到|切回|调成|选择|选)/u
 // A homophone may corroborate the same complete action from the other
@@ -67,7 +67,11 @@ function at(text: string, offset: number, name: string) {
     return { end: offset + name.length, exact: false }
 }
 
-type Match = { cell: Cell; end: number; exact: boolean }
+// In a radio group, a literal option can itself identify the field. Keep
+// this proof separate from an exact match. It cannot authorize a typed
+// command, a reset, a compound instruction or a dictated string.
+type AssignmentWitness = { literal: string; explicit: boolean }
+type Match = { cell: Cell; end: number; exact: boolean; witness?: AssignmentWitness }
 
 function next(text: string, schema: Schema) {
   const matches: Match[] = []
@@ -105,7 +109,19 @@ function next(text: string, schema: Schema) {
           )
             continue
           if (direction) end += direction.length
+          const identifiesField =
+            !bound.exact &&
+            verb.exact &&
+            value.exact &&
+            !!prep &&
+            !direction &&
+            id !== 'all' &&
+            name.length >= 2 &&
+            !Object.entries(schema).some(
+              ([other, group]) => other !== field && group.values.some((option) => sameLabel(option.name, name)),
+            )
           matches.push({
+            ...(identifiesField && { witness: { literal: [role, first ? 'before' : middle ? 'after' : 'last', word, prep, name].join(':'), explicit: !!literal } }),
             cell: { field, id, ...(direction ? { direction } : {}) },
             end,
             exact: verb.exact && bound.exact && value.exact && prep === literal,
@@ -289,13 +305,14 @@ function parse(raw: string, surface: string): Reading | undefined {
     .replace(/\s+/gu, '')
     .replace(/[。.!！]+$/u, '')
     .replace(fillers, '')
-  text = text.replace(/(?:的)?(?:试试(?:看)?|试一下|试试看|就行|就好|吧|哈|一下)$/u, '')
+  text = text.replace(/(?:的)?(?:试试(?:看)?|试一下|试试看|就行|就好|吧|哈|一下)$/u, '').replace(/[。.!！,，]+$/u, '')
   const selection = enumSelection(text, schema) ?? (schema === knowledge ? retainedOrder(raw) ?? ordered(text) : undefined)
   if (selection) return selection
   if (!text || !/分类|标签页|页签|选项卡|栏目|分区|类型|状态|来源|格式|排序|文件|PDF|PPT|手动|会话|演示/iu.test(text))
     return
   const cells: Cell[] = []
   let exact = true
+  let witness: AssignmentWitness | undefined
   while (text && cells.length < Object.keys(schema).length) {
     if (cells.length && effect.test(text)) break
     text = text.replace(/^(?:[，,。、;；]|然后|接着|同时|还有|并且|以及|再|之后|和|也|把|将|先){0,6}/u, '')
@@ -306,16 +323,29 @@ function parse(raw: string, surface: string): Reading | undefined {
     if (!top || cells.some((c) => c.field === top.cell.field)) return
     cells.push(top.cell)
     exact = exact && top.exact
+    witness = top.witness
     let offset = 0
     for (let i = 0; i < top.end; i++) {
       while (/[,，。]/u.test(text[offset]!)) offset++
       offset++
     }
     text = text.slice(offset)
+    // A readback after a complete assignment has no write authority.
+    // A homophone at that boundary is only evidence for the other reading.
+    const cue = text.match(/^[,，。!?！;；、]*/u)![0]
+    const lead = text.slice(cue.length, cue.length + 2)
+    if (!effect.test(text) && /^(?:一下|下|[这那]|现|当|总|剩|第|前|有几)/u.test(text.slice(cue.length + 2))) {
+      const word = ['核对', '确认', '检查', '查看', '核实'].find((w) => at(lead, 0, w))
+      if (word) {
+        text = cue + word + text.slice(cue.length + 2)
+        exact = false
+        witness = undefined
+      }
+    }
     if (!text || effect.test(text)) break
   }
   if (!cells.length || (text && (!effect.test(text) || followEdit.test(text) || !safeViewReport(text)))) return
-  return { cells, exact, report: text }
+  return { cells, exact, report: text, ...(cells.length === 1 && witness && { witness }) }
 }
 
 // A question about a completed filter is not a request to apply it.
@@ -377,10 +407,16 @@ export function viewForm(raw: string, local: string | undefined, surface: string
     if (unresolved(raw) || (local && unresolved(local))) throw Error('没有确认完整的筛选条件，已保留当前选择')
     return
   }
+  const backedByOption =
+    a?.witness &&
+    b?.witness &&
+    a.witness.literal === b.witness.literal &&
+    a.witness.explicit !== b.witness.explicit &&
+    a.report.replace(/[\s,，。?？!！]/gu, '') === b.report.replace(/[\s,，。?？!！]/gu, '')
   if (
     !a ||
     !b ||
-    !(a.exact || b.exact) ||
+    !(a.exact || b.exact || backedByOption) ||
     ((a.requiresPeerConnector || b.requiresPeerConnector) &&
       a.requiresPeerConnector !== false &&
       b.requiresPeerConnector !== false) ||

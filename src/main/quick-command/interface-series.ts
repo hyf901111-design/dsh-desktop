@@ -1,5 +1,6 @@
 import { clientCommands, type ClientControl } from '../../shared/command-navigation'
 import type { InterfaceSnapshot } from '../../shared/command-interface'
+import { adjacentLabel } from './interface-sounds'
 import { splitReadback } from './interface-clauses'
 
 type Control = Extract<ClientControl, { kind: 'panel' | 'order' | 'tab' }>
@@ -56,6 +57,68 @@ function displaySeries(text: string) {
   return result
 }
 
+type Edge = Extract<Control, { kind: 'panel' }>['panel']
+const panelNames = { left: '左侧栏', right: '右侧屏', bottom: '底部面板' } as const
+
+// A shared predicate applies only to an exhaustive list of client
+// panels. Never infer an unmentioned edge, a tab or a document.
+function panelList(raw: string): Control[] | undefined {
+  const text = raw.replace(/\s+/gu, '').replace(/^(?:麻烦你?|请你?|帮我|给我|把|将|先|再){0,5}/u, '')
+  const tail =
+    /(?:都|一并|一块儿?|一起|同时|麻烦|给我|先|再){0,4}(收起(?:来)?|折叠(?:起来)?|收了|展开|打开)(?:一下|吧|哈|[，,。!！])*$/u.exec(
+      text,
+    )
+  if (!tail) return
+  const subject = text.slice(0, tail.index)
+  const open = tail[1] === '展开' || tail[1] === '打开'
+  const edges: Edge[] = []
+  if (/^(?:左右)?两[侧边](?:的)?(?:边栏|栏|面板|侧栏)?$/u.test(subject)) edges.push('left', 'right')
+  else {
+    const parts = subject.split(/还有|以及|跟|和|与|、|，|,/u)
+    if (parts.length < 2 || parts.length > 3) return
+    for (const part of parts) {
+      if (/^左(?:边的?)?(?:侧栏|侧边栏|边栏|栏|侧面板)$/u.test(part)) edges.push('left')
+      else if (/^右(?:边的?)?(?:侧屏|侧边栏|侧栏|边栏|屏|侧面板)$/u.test(part)) edges.push('right')
+      else if (/^(?:底部|底下|下方)(?:的)?面板$/u.test(part)) edges.push('bottom')
+      else return
+    }
+  }
+  return edges.map((panel) => ({ kind: 'panel', panel, open }))
+}
+
+// A goal such as a less crowded workspace supplies no assignment.
+// Offer one fully spelled-out command, only for panels already open.
+// It must go through normal recognition as a new command.
+export function layoutSuggestion(text: string, view: InterfaceSnapshot) {
+  if (
+    !view.shell ||
+    text.length > 95 ||
+    /调整?到|怎么|刚才|是不是|是否|还原|恢复|已经|打开|展开|收起|折叠|隐藏|(?:之前|刚刚)|搜索|筛选|新建|分组|排序/u.test(
+      text,
+    )
+  )
+    return
+  const both = /左右两[边侧]|两[侧边]的?(?:面板|侧栏|栏)/u.test(text)
+  const edges: Edge[] = []
+  if (both || /左[侧边]|左栏/u.test(text)) edges.push('left')
+  if (both || /右[侧边]|右屏/u.test(text)) edges.push('right')
+  if (/底部|下方面板|底下面板/u.test(text)) edges.push('bottom')
+  if (edges.length < 2 || !/腾|空间|清爽|太挤|整[理顿]|布局|调整|同时调/u.test(text)) return
+  const active = edges.filter((edge) => view.shell![edge] === true)
+  const status = edges
+    .map((edge) => view.facts[edge])
+    .filter(Boolean)
+    .join('。')
+  if (!active.length) return
+  return (
+    '未调整界面。' +
+    (status ? status + '。' : '') +
+    '想给中间留出空间，可以说“' +
+    active.map((edge) => '收起' + panelNames[edge]).join('，再') +
+    '”'
+  )
+}
+
 // A shell operation changes a known presentation state in the current
 // window. A page change, row click, input or document operation requires
 // a different owner. Never silently drop one from a compound request.
@@ -66,21 +129,8 @@ export function shellSequence(text: string) {
   if (/要是|哪|还是|或者|好像|上次|有人|确认|请问|是不是|是否|只读|查看|先看|看一下|告诉|[?？吗呢]/u.test(head)) return
   const layouts = displaySeries(head)
   if (layouts && !layouts.length) return { targets: [], report: '', conflicts: true }
-  let actions = clientCommands(head, true, { list: 'projects' })
-  if (!actions) {
-    // Two coordinated subjects with a shared predicate. Do not read
-    // "都" in an unrelated sentence as an implicit request to operate.
-    const coordinated =
-      /^(?:麻烦你?|请你?|帮我|给我|把|将|先|再){0,5}(?:左右)?两[侧边](?:的)?(?:边栏|栏|面板|侧栏)?(?:都|一块儿?|一起|同时|麻烦|给我|先|再){0,4}(收起(?:来)?|折叠(?:起来)?|收了|展开|打开)(?:一下|吧|哈|[，,。!！])*$/u.exec(
-        head.replace(/\s+/gu, ''),
-      )
-    if (coordinated)
-      actions = clientCommands(
-        /展开|打开/u.test(coordinated[1]!) ? '展开左侧栏，再展开右侧屏' : '收起左侧栏，再收起右侧屏',
-        true,
-      )
-  }
-  const targets = layouts ?? actions?.map((step) => step.target)
+  const targets =
+    layouts ?? panelList(head) ?? clientCommands(head, true, { list: 'projects' })?.map((step) => step.target)
   if (
     !targets?.length ||
     targets.length > 4 ||
@@ -106,4 +156,43 @@ export function observed(view: InterfaceSnapshot, target: Control): boolean | un
     return actual[target.panel] === undefined ? undefined : actual[target.panel] === target.open
   if (target.kind === 'order') return actual.recent === undefined ? undefined : actual.recent === target.recent
   return actual.tab === undefined ? undefined : actual.tab === target.tab
+}
+
+// Align only a *leading panel subject*. The complete imperative following
+// the subject must be identical in the two final readings. It is parsed by
+// the normal client grammar, which must account for every clause. Neither
+// a title, a keyword nor any later operation can be edited here.
+function panelSubject(plain: string, noisy: string) {
+  const head =
+    /^(?:把|将)(?:[左右][侧边]|底[部下]|下[方面])(?:的)?(?:这|那)?(?=一?块|侧栏|边栏|栏|面板|抽屉|屏|窗口)/u.exec(
+      plain,
+    )?.[0]
+  if (!head || plain.length !== noisy.length || !noisy.endsWith(plain.slice(head.length))) return
+  const heard = noisy.slice(0, head.length)
+  if (/[别没停等不莫让问谁说吗呢请仿像改写删发勿退]/u.test(heard) || !adjacentLabel(head, heard)) return
+  const direction = /[左右上下底]/u.exec(heard)?.[0]
+  if (direction && !head.includes(direction)) return
+  const commands = clientCommands(plain, true)
+  if (
+    !commands?.length ||
+    commands.length > 3 ||
+    commands.some((step) => typeof step.target === 'string' || step.target.kind !== 'panel')
+  )
+    return
+  return plain
+}
+
+export function pairedPanel(cloud: string, local: string) {
+  if (
+    cloud === local ||
+    cloud.length > 66 ||
+    local.length > 66 ||
+    /[?？“”"「」]|如果|算了|不对|取消|先停|不要|别|我说|[他她]说|要不|或者|重来|能否/u.test(local + cloud)
+  )
+    return
+  const clean = (text: string) => text.replace(/[\s,，。!！]/gu, '').replace(/块儿/gu, '块')
+  const a = clean(cloud),
+    b = clean(local)
+  if (a === b) return
+  return panelSubject(a, b) ?? panelSubject(b, a)
 }

@@ -180,10 +180,24 @@ export async function runClientControl(doc: Document, action: Control, signal: A
     case 'explore': {
       if (action.page === 'close') return closeExplore()
       if (!explore() && !click(rail()?.querySelector('button[data-explore-trigger]'))) return false
-      const tab = () => explore()?.querySelector<HTMLButtonElement>('#odyssey-explore-'+action.page+'-tab')
-      if (!await wait(() => !!tab())) return false
-      const ready = () => !!tab() && !tab()!.hidden && tab()?.getAttribute('aria-selected') === 'true'
-      return ready() || (click(tab()) && wait(ready))
+      // Opening the dialog and changing its panes both fade from zero
+      // opacity. Wait for the owned tab before a single virtual click, then
+      // for its pane before the next command can inspect the page.
+      if (!(await wait(() => !!explore()))) return false
+      const dialog = explore()!
+      const key = 'odyssey-explore-' + action.page
+      const tab = dialog.querySelector<HTMLButtonElement>('#' + key + '-tab')
+      if (!tab) return false
+      const visible = (node: HTMLElement | null) =>
+        !!node &&
+        dialog === explore() &&
+        dialog.contains(node) &&
+        !node.closest('[hidden],[inert],[aria-hidden=true]') &&
+        node.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+      if (!(await wait(() => visible(tab)))) return false
+      const selected = () => tab.getAttribute('aria-selected') === 'true'
+      if (!selected() && !click(tab)) return false
+      return wait(() => selected() && visible(tab) && visible(dialog.querySelector<HTMLElement>('#' + key)))
     }
     case 'blank': {
       if (!create) return false

@@ -1,3 +1,4 @@
+import { renderExploreQuota } from '../../src/preload/explore-quota'
 import { showSidebarSessionSearch } from '../../src/preload/sidebar-session-search'
 import { mountWorkspaceAppWelcome } from '../../src/preload/workspace-welcome'
 import { sampleLibrary } from './siren-library'
@@ -42,6 +43,25 @@ function directory(surface:string){
   }finally{input.end(task)}
 }
 Object.assign(window,{
+  meters(phase:'delayed'|'hidden'|'paused'|'ready'|'english'){
+    let dialog=document.querySelector<HTMLDialogElement>('dialog[data-explore-menu]')
+    if(!dialog){
+      dialog=document.createElement('dialog')
+      dialog.setAttribute('data-explore-menu','')
+      dialog.innerHTML='<div class="odyssey-explore-tabs"><button id="odyssey-explore-usage-tab" aria-selected="true">管理用量</button></div>'+
+        '<div id="odyssey-explore-usage" role="tabpanel"><div class="odyssey-explore-quota-details"></div></div>'
+      document.body.append(dialog)
+      dialog.open=true
+    }
+    document.querySelector<HTMLElement>('#odyssey-explore-usage')!.inert=phase==='hidden'
+    const details=dialog.querySelector<HTMLElement>('.odyssey-explore-quota-details')!
+    const fill=()=>renderExploreQuota(details,{paused:phase==='paused',fiveHour:{limit:2000000,remaining:947601,resetAt:null},
+      week:{limit:1000,remaining:999,resetAt:Math.ceil(Date.now()/1000)+7260}},'loading',phase==='english')
+    if(phase==='delayed'){
+      renderExploreQuota(details,undefined,'loading',false)
+      window.setTimeout(fill,165)
+    }else fill()
+  },
   async inspect(request:InterfaceRequest){
     const task=new AbortController()
     if(!input.begin(task))return

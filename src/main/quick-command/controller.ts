@@ -13,6 +13,7 @@ import { deniedWork, inquiryOnly, namedModes, sameBinding, workAdmission, workCa
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
 import type { ClientInterface, InterfaceCommand } from './client-interface'
+import { pairedPanel } from './interface-series'
 import { pairedInspection } from './interface-speech'
 import { interfaceCandidate, interfaceVeto } from './interface-intent'
 import type { WorkspaceControl } from './workspace'
@@ -347,16 +348,18 @@ export class CommandController {
       }
       // Keep UI queries out of the document and external desktop planners.
       // Both readings are independently parsed against the same live view.
+      const panel=this.clientUI&&preferClient&&!lateRead&&spoken&&
+        !interfaceVeto(spoken)&&!interfaceVeto(local)&&pairedPanel(spoken,local)
       if(this.clientUI&&preferClient&&!lateRead&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
-          (this.admitsUI(local,mode)||spoken&&this.admitsUI(spoken,mode))){
+          (panel||this.admitsUI(local,mode)||spoken&&this.admitsUI(spoken,mode))){
         const read=spoken&&pairedInspection(spoken,local)
-        if(!spoken||!this.execution.clientFocused?.()||!this.admitsUI(local,mode,true)||!this.admitsUI(read||spoken,mode,true)){
+        if(!spoken||!this.execution.clientFocused?.()||!this.admitsUI(panel||local,mode,true)||!this.admitsUI(panel||read||spoken,mode,true)){
           this.failureRevision++
           if(revision===this.previewRevision)this.displaySpeech('','未确认客户端操作，已跳过',1800)
           return
         }
         if(revision===this.previewRevision)this.displaySpeech(spoken,undefined,240)
-        this.dispatch(spoken,true,true,undefined,{text:read||spoken,local,readOnly:!!read||failureRevision!==this.failureRevision,binding})
+        this.dispatch(spoken,true,true,undefined,{text:panel||read||spoken,local:panel||local,readOnly:!!read||failureRevision!==this.failureRevision,binding})
         return
       }
       if(workspace&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&

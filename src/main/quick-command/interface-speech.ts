@@ -112,6 +112,13 @@ export function pendingViewQualifier(text:string){
   const stem=words.replace(/[。！!]/gu,'')
   if(pendingRowSlice(stem))return true
   if(stem.endsWith('对不')&&protectedInterfaceRead(stem+'对'))return true
+  // A second state question can start mid-syllable. Keep the audio
+  // private until the read is complete. A cancelled command never resumes.
+  if(/对不对有没?$/u.test(stem) && protectedInterfaceRead(stem.replace(/有没?$/u,'有没有')))return true
+  if(/^(?:请你?|帮我|再|先){0,4}(?:确认|检查|核对|看[看下]).{0,20}(?:[左右][上下]|卡片|组件|看板|画布).{0,48}是不是选$/u.test(stem)){
+    const head=stem.slice(0,-4)
+    if(!withdrawnRequest(head)&&!danger.test(head))return true
+  }
   // An action followed by an unfinished inspection is neither a
   // withdrawal nor permission to execute. Only defer the stream decision
   // for suffixes that can still complete a valid, grounded review.
@@ -147,6 +154,9 @@ export function pendingViewQualifier(text:string){
   // Hold an unfinished complement only after a complete, bounded
   // question or request. A retraction still invalidates the whole stream.
   const inspection=/^(.{2,88}?)(?:先)?(?:别乱|别动[它他这]|(?:就|只)(?:看看|查查|问问|看一下)先?不操?)$/u.exec(words)
+  // Reuse the read-only gate for e.g. the state of an unopened item.
+  // This can hold an incomplete stream but cannot start or commit one.
+  if(inspection && stem.endsWith('别乱') && protectedInterfaceRead(stem+'动'))return true
   if(inspection&&surface.test(inspection[1]!)&&question.test(inspection[1]!)&&
       !withdrawnRequest(inspection[1]!)&&!danger.test(inspection[1]!))return true
   // The recognizer can split both 当前 and 筛选条件 in the middle.
@@ -166,7 +176,8 @@ export function pendingViewQualifier(text:string){
   if(withdrawnRequest(words))return false
   // A trailing return-to-previous clause has no authority until the
   // complete named undo is checked against the actual change receipt.
-  const returning=/^(.{3,64}?)(?:回|恢|还|(?:回到|恢复到?|还原)[之前的排列顺序原来样子刚才]{0,12})$/u.exec(words)
+  // A partial can drop 回 for one frame at a comma, emitting 到 alone.
+  const returning=/^(.{3,64}?)(?:回|到|恢|还|(?:回到|恢复到?|还原)[之前的排列顺序原来样子刚才]{0,12})$/u.exec(words)
   if(returning&&undoTarget(returning[1]!)==='sort')return true
   if(/^(?:就|在|先|再|请|把|帮我|给我|刚才|那些|这些|结果|列表|里边|里面){1,6}(?:只|仅)(?:留|保留|要|显示|看)\p{Script=Han}{0,8}$/u.test(words)&&
     !/不|别|如果|停|取消|发送|密码|支付|删除|授权|执行|提交|打开|说|输入|搜/u.test(words))return true
@@ -228,7 +239,7 @@ function lastChange(text:string,scope:'board'|'library'){
   const regret='(?:刚(?:刚|才)?'+end+'完(?:感觉|有点)?后悔了?)?'
   const previous=scope==='board'?'(?:排法|布局|位置|排版|样子|状态)':'(?:筛选|筛选条件|条件|列表|样子|状态)'
   const target=when+noun
-  const restore='(?:(?:我要|帮我|给我|把)?(?:恢复到?|还原到?)?(?:先前|之前|刚才|原来|原先|搜索之前|上一步|那一组)(?:的)?'+previous+'?(?:恢复)?(?:回来)?(?:就好|就行)?)?'
+  const restore='(?:(?:我要|帮我|给我|把)?(?:恢复到?|还原到?)?(?:先前|之前|刚才|原来|原先|搜索之前|上一步|那一组)(?:的)?(?:那一?步|'+previous+')?(?:恢复)?(?:回来)?(?:就好|就行)?)?'
   return new RegExp('^'+actor+'*'+regret+actor+'*(?:'+action+'(?:把)?'+target+'|'+target+'(?:给我|帮我)?'+action+')'+restore+'[吧啊呀哈]?$','u').test(body)
 }
 export const undoFileFilter=(text:string)=>lastChange(text,'library')||undoTarget(text)==='sort'

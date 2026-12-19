@@ -1,6 +1,6 @@
 import { interfaceFields, type InterfaceList, type InterfaceSnapshot } from '../../shared/command-interface'
 import { groupLabels, taskGroups } from './interface-facets'
-import { asksPosition, readRowAttributes, positionedNames } from './interface-rows'
+import { asksPosition, matchingLabels, readRowAttributes, positionedNames } from './interface-rows'
 
 // Pair row labels with their own state. Titles are display data only and
 // the preview is bounded independently of the count of the full list.
@@ -17,7 +17,9 @@ export function listReceipt(view: InterfaceSnapshot, request: string, before?: I
   const result = [view.facts.filters, view.facts.count]
   const details = /状态|类型|启用|打开|关闭|开关|情况|是[开关]的|开了|开着|没开|跑着|暂停|完成|运行/u.test(request)
   const names = details || /条目|任务名|任务是|工具是|有什么|名[字称]|哪些|哪几|都有谁|有没有|叫|是不是|读|念|列出|分别是/u.test(request)
-  if (asksPosition(request)) {
+  const related = matchingLabels(view,request)
+  if (related) result.push(related)
+  else if (asksPosition(request)) {
     const specific = readRowAttributes(view, request) ?? positionedNames(request, match)
     if (specific) result.push(specific)
   } else if (names && match.count) {
@@ -53,12 +55,31 @@ export function listReceipt(view: InterfaceSnapshot, request: string, before?: I
   return result.filter(Boolean).join('。')
 }
 
+// A bare count, reference to “the list”, or a question about visible
+// results cannot ask the renderer for hidden names. Require one explicit
+// population and the names column in *both* readings. Other conditions
+// (a date, keyword, negative or second group) are outside this projection.
+export function taskNameScope(view: InterfaceSnapshot, text: string, local?: string) {
+  if (view.surface !== 'scheduled' || view.busy || !view.taskTotals || !view.groups) return
+  const identify = (raw: string) => {
+    const s = raw.normalize('NFKC').replace(/[\s，,。！!？?、]/gu, '')
+    if (s.length > 90 || !/名字|名称|任务名|叫什么|标题/u.test(s)) return
+    if (!/^(?:现在|请你?|帮我|麻烦你?|给我|我想知道|想看|把|先|念出?|读出?|列出?|报出?|看一?下|看看|查一?下|一下|下){0,6}(?:全部|所有)(?:的)?(?:(?:已?(?:开启|暂停|完成)|组件|全局)的?){0,2}(?:定时)?任务(?:的|都|各自|分别|叫|什么|名[字称]?|标题|状态|类型|和|及|跟|与|还有|列出?|给我|读出?|念出?|报出?|告诉我|一下|下|一遍|吧|呀|啊|哈|呗){1,14}$/u.test(s)) return
+    const keys = taskGroups(s)
+    if (keys.length <= 1) return keys[0] ?? 'results'
+  }
+  const key = identify(text)
+  const peer = local ? identify(local) : key
+  if (key !== peer) throw Error('没有确认要列出名称的任务范围')
+  if (key && Object.hasOwn(view.taskTotals, key) && (view.groups[key]?.count ?? Infinity) < view.taskTotals[key]!) return key
+}
+
 // "All tasks" and "these results" can be different populations. For
 // explicit, read-only count questions show both, without temporarily
-// clearing the user's filters. No hidden titles are available here.
+// clearing the user's filters. Names require a separate group request.
 export function countAllTasks(view: InterfaceSnapshot, text: string, local?: string) {
   if (view.surface !== 'scheduled' || !view.taskTotals || !view.groups?.results || view.busy) return
-  const detail = /列[一出下]?|名称|名字|哪些|哪几|念|叫什么|读出(?!.*(?:数量|总数|多少|几个|几条))/u
+  const detail = /列[一出下]?|任务名|标题|名称|名字|哪些|哪几|念|叫什么|读出(?!.*(?:数量|总数|多少|几个|几条))/u
   // A filter on an orthogonal dimension still applies. A *contradictory*
   // single-choice dimension, e.g. asking for completed items in the paused
   // tab, makes "0" ambiguous. Give both counts, never silently widen a
@@ -98,7 +119,13 @@ export function countAllTasks(view: InterfaceSnapshot, text: string, local?: str
     if (n == null || visible == null || !Number.isSafeInteger(n) || n < visible) throw Error('任务总数仍在刷新')
     const heading=phrase(key)+' '+n+' 条'+(visible<n || scope === 'both'?'（当前筛选结果内 '+visible+' 条）':'')
     if(!detail.test(text)||!n)return heading
-    if(visible<n)return heading+'。当前筛选隐藏了部分任务，清除筛选后才能列全名称'
+    if (visible < n) {
+      const rows = view.taskPreview?.key === key ? view.taskPreview.results : undefined
+      if (!rows || rows.count !== n || rows.names.length !== Math.min(n, 6))
+        return heading + '。当前筛选隐藏了部分任务，清除筛选后才能列全名称'
+      const prefix = n > rows.names.length ? '前 ' + rows.names.length + ' 条为' : ''
+      return heading + '，' + prefix + describe(rows, /类型|状态|种类/u.test(text)).join('、')
+    }
     const group=view.groups![key]!
     return heading+'，'+(group.names.length<visible?'当前可读到的前 '+group.names.length+' 项为':'')+describe(group,/类型|状态|种类/u.test(text)).join('、')
   })

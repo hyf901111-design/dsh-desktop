@@ -46,7 +46,7 @@ export function positionedNames(text:string,group:InterfaceList){
 // a question about that row to its attributes. "全局任务的第二个是否暂停"
 // asks for the second global task, not the second paused global task.
 const attribute = /(?:开|关)(?:着|的)?还是(?:关|开)|启用|起用|开启|打开|[开关](?:着|的)|运行|暂停|完成|全局|组件|状态|类型|种类|开关|开没开|停着/u
-const detail = /逐[一项个条]|(?:名字|名称)(?:还有|以及|和|跟|与|[，,、])?(?:开关|启用|状态|类型)|属于|分别|各自|还是|有没|是否|是不是|开没开|是[开关]的|开关|开着没|启用没|现在是|哪[类种个]|什么|啥|[吗么呢?？]|状态|类型/u
+const detail = /逐[一项个条]|(?:名字|名称)(?:还有|以及|和|跟|与|[，,、])?(?:开关|启用|状态|类型)|属于|分别|各自|还是|有没|是否|是不是|开没开|是[开关]的|开关|开着没|启用了?没|是不$|对吧|没错吧|现在是|哪[类种个]|什么|啥|[吗么呢?？]|状态|类型/u
 const inquiry = /读|查|看|确认|告诉|核对|念|报|说说|问|什么|啥|分别|哪|是|没|叫|各自|咋样|[吗么呢?？]/u
 const instruction = /(?:请|把|给|帮我|先|再|去|马上|直接|现在)(?:给我|帮我|把|去|就)?(?:开[启关]|暂停|启用|停用|关闭|运行|执行|清除|重置|搜(?!索?(?:出来|到|完|出)的)|切换)|改成|设为|改为|关掉|换到|只看|只留|仅显示|筛出(?!来?的)/u
 
@@ -65,7 +65,7 @@ function prefixGroup(prefix: string, surface: string) {
 const canon = (text: string) => text.normalize('NFKC').replace(/\s+/gu, '').toLowerCase()
 
 export function rowQuestion(text: string) {
-  return attribute.test(text) && detail.test(text) && inquiry.test(text) && !instruction.test(text.replace(/(?:开关|启用|开启|执行|运行)状态/gu,'状态'))
+  return attribute.test(text) && detail.test(text) && inquiry.test(text) && !instruction.test(text.replace(/(?:开关|启用|开启|执行|运行)(?:状态|了没)/gu,'状态'))
 }
 
 // In "these three ... — what type is each one?" the number and
@@ -110,12 +110,73 @@ function namedRows(group: InterfaceList, text: string, local?: string) {
   return found
 }
 
+// Report only titles containing the requested word. Do not infer a
+// tool's function from the word or change a filter to answer a question.
+export function relatedLabel(raw: string) {
+  const text = raw.normalize('NFKC').replace(/[\s,。?!]/gu,'')
+  const lead = /^(?:请你?|帮我|给我|顺便|再|然后|先|就|看看|确认|核对|看一?下|查一?下|检查){0,6}/u
+  const end = /的?(?:那[个些])?(?:工具|插件|技能|应用|项)(?:现在|是|的|各自|是否|都|有没|有没有|已经){0,4}(?:开了没|开着|开没开|启用|开启|开关状态|启用状态|状态)(?:了没|了|吗|有|如何|怎样|是啥|怎么样|啊|呢|吧|呀|哈){0,3}$/u
+  if (text.length > 75 || /别|先不|不对|取消|算了|打开|关闭|切换|删除|执行|运行|搜索|安装|卸载|输入|改动|改成|启用它|停用它/u.test(text) || !end.test(text)) return
+  const subject = text.replace(lead,'').replace(end,'')
+  const label = /^(?:和|与|跟)([\p{Script=Han}a-zA-Z0-9]{2,16})(?:相关|有关)$/u.exec(subject)?.[1] ??
+    /^(?:名字|名称|标题)(?:里|中)?(?:有|包含|带)([\p{Script=Han}a-zA-Z0-9]{2,16})$/u.exec(subject)?.[1]
+  if(label && /以及|还有|或者|同时|然后|并且|相关|有关|和|与|跟|或|再把/u.test(label))throw Error('请指定一个要核对的关键词')
+  return label
+}
+
+export function matchingLabels(view: InterfaceSnapshot, raw: string, local?: string) {
+  if (view.surface !== 'integrations') return
+  const name = relatedLabel(raw)
+  if (!name) return
+  if (local && name !== relatedLabel(local)) throw Error('请确认想核对的名称')
+  const list = view.groups?.results
+  if (!list?.attributes || view.busy) throw Error('当前分类还在加载')
+  const found = list.names.flatMap((title,i) => {
+    if (!title.includes(name)) return []
+    const tag = list.attributes?.[i]?.[0]
+    if (tag !== 'on' && tag !== 'off') throw Error('无法核对开关状态')
+    return [title+'（'+groupLabels[tag]+'）']
+  })
+  const limit = list.count > list.names.length ? '当前可读的前 '+list.names.length+' 项中，' : '当前列表中，'
+  return limit+(found.length ? '名称含“'+name+'”的有'+found.join('、') : '没有找到名称含“'+name+'”的条目')
+}
+
+// Treat "A and B are both on, right?" as an assertion about named
+// rows. A count or a state filter cannot answer it. No missing row
+// may be silently dropped, even when a sibling is a perfect match.
+function namedSet(text:string) {
+  if (text.length>120 || !/[和跟与、]|以及/u.test(text) || !/都|这俩|这两|这三个/u.test(text)) return
+  const head = text.replace(/^(?:帮我|请你?|确认|核对|看一?下|看看|查下|一下|下|问一?下){0,5}/u,'')
+  const suffix = /[,，]?(?:(?:这|那)(?:俩|[两二三四五六2-6](?:条|个|项)(?:任务|工具|插件)?))?(?:现在|目前)?(?:是不是|不是|是否|是)?都(?:是|在|已经|还)?(?:开着|关着|开启|启用|运行|暂停|完成|停用|已暂停|已完成|已开启|没开|开的|关的)(?:了|的|着|在|吗|呢|吧|么|没|呀|啊|哈|,|对吧|没错吧|对不对|是不|[?!]){0,8}$/u.exec(head)
+  if (!suffix) return
+  const names = head.slice(0,suffix.index).split(/以及|[和跟与、]/u)
+  if (names.length<2 || names.some(s=>s.length<2 || s.length>52 ||
+      /^(?:全局|组件|开启|暂停|完成|已开启|已暂停|已完成)(?:任务)?$|第[一二三四五六0-9]|分类|筛选|关键词/u.test(s)))return
+  return names
+}
+
 export function readRowAttributes(view: InterfaceSnapshot, raw: string, local?: string) {
+  const picked = matchingLabels(view, raw, local)
+  if (picked) return picked
   const groups = view.groups
   // Some recognizers insert a full stop after each word. Collapse it
   // only for a read projection, never inside an input value or an edit.
   const text = ordinalText(canon(raw).replace(/。/gu, ''))
   if (!groups?.results?.attributes || !rowQuestion(text)) return
+  const requested = namedSet(text)
+  if (requested) {
+    const names = groups.results.names.map(canon)
+    if (
+      requested.length > 6 ||
+      new Set(requested).size !== requested.length ||
+      requested.some((label) => names.filter((n) => n === label).length !== 1)
+    )
+      throw Error('当前列表里没有逐一核对上这些名称，请检查筛选或用序号指定')
+    if (local) {
+      const peer = namedSet(canon(local).replace(/。/gu, ''))
+      if (!peer || peer.join('\n') !== requested.join('\n')) throw Error('两次识别的条目不一致，请核对名称')
+    }
+  }
   const position = text.search(ordinal)
   let scope = 'results'
   let indexes=identifiedRows(text,groups.results)
@@ -131,6 +192,28 @@ export function readRowAttributes(view: InterfaceSnapshot, raw: string, local?: 
     const group = groups[scope]
     if (!group) throw Error('无法确认这个范围里的条目')
     indexes = positionsFor(text, group)
+    if (indexes?.length === 1) {
+      const i = indexes[0]!
+      // The asserted label and the position form one reference. A
+      // positional lookup alone can leak the state of an unrelated
+      // entry after a failed filter or category change.
+      const title = canon(group.names[i] ?? '')
+      for (const reading of [text, local && canon(local).replace(/。/gu, '')]) {
+        if (!reading) continue
+        const rest = reading.match(
+          /(?:倒数第?|第|最后)[一二三四五六七八九十两0-9]{1,3}[个条项](?:工具|任务|插件)?(?:的?名(?:字|称))?(?:是|叫做?|为)(.{1,70})$/u,
+        )?.[1]
+        if (!rest) continue
+        const claimed = rest.match(
+          /^([^,，!?？]{2,52}?)(?:[,，]?(?:它|他|这个工具|这条任务)(?:的|现在|目前|开|启|关|是|在))/u,
+        )?.[1]
+        const other = group.names
+          .map(canon)
+          .some((n) => n !== title && n.length >= 2 && rest.startsWith(n) && !rest.startsWith(title))
+        if (other || (claimed && claimed.replace(/[“”「」"]/gu, '') !== title))
+          throw Error('序号和名称没有指向同一项，请先核对当前列表')
+      }
+    }
   } else if(!indexes){
     // Match a name only against the labels already read in this snapshot.
     // Identical titles must not be resolved by taking the first occurrence.

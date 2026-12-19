@@ -1,9 +1,10 @@
+import { usageAnswer, usageQuestion } from './interface-usage'
 import { confirmPanel, panelPhrase } from './interface-panel'
 import { scopedListReading, readCategory } from './interface-scope'
-import { observed } from './interface-series'
+import { layoutSuggestion, observed } from './interface-series'
 import { ListInspection } from './interface-slice'
 import { analysisCandidate, analyzeList, descriptiveRead, resolveDescription } from './interface-analysis'
-import { listReceipt, countAllTasks } from './interface-list-receipt'
+import { listReceipt, countAllTasks, taskNameScope } from './interface-list-receipt'
 import { resolveControl, controlCandidate, assertDirectoryTarget } from './interface-controls'
 import { countedViewSearch } from './interface-query'
 import { asksCapabilities, describeCapabilities } from './interface-catalog'
@@ -12,7 +13,7 @@ import { BoardControls } from './interface-board'
 import { taskGroups, groupLabels } from './interface-facets'
 import { interfaceFacts, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
-import { factsFor, interfacePlan, interfaceVeto, previousShellFields, type InterfacePlan, type InterfaceNavigation, type InterfaceStep } from './interface-intent'
+import { factsFor, interfacePlan, interfaceVeto, previousShellFields, type InterfacePlan, type InterfaceNavigation, type ViewNavigation, type InterfaceStep } from './interface-intent'
 
 import { nativeCandidate, runNativeView, type InterfaceCommand, type ViewPort, type LibraryHistory } from './interface-native'
 export type { InterfaceCommand } from './interface-native'
@@ -28,7 +29,7 @@ function ready(view:InterfaceSnapshot,step:InterfaceStep){
   const fields=view.fields[step.field]
   return !!fields&&(step.field==='search'||fields.includes(step.value))
 }
-function destination(go:InterfaceNavigation){
+function destination(go:ViewNavigation){
   if(typeof go==='string')return go==='plugin'?'integrations':go
 }
 
@@ -37,6 +38,8 @@ function fieldScope(view:InterfaceSnapshot,steps:InterfaceStep[]){
   const first=steps[0]
   const target=first&&'go'in first?destination(first.go):undefined
   for(const step of steps){
+    if(steps.length>1&&view.shell&&'go'in step&&typeof step.go!=='string'&&step.go.kind==='panel'&&
+        observed(view,step.go)===undefined)throw Error(blocked)
     if(target&&'field'in step){
       const available=target==='scheduled'?['status','type','search']:target==='integrations'?['category','search']:['library','search']
       if(!available.includes(step.field))throw Error(unknown)
@@ -64,7 +67,8 @@ function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[]
     return
   }
   if(keys.some(key=>!groups[key]))return
-  const context=/(?:当前|刚才|之前|现在)(?:列表|显示|看到|筛选|条件|范围)|(?:当前|这|那)(?:个|一)?(?:分类|栏目|标签页|结果)|(?:搜|筛)出来的(?:结果|项目)/u.test(text)
+  const context=(view.surface==='integrations' && view.selected?.category!=='plugins' && text.includes('插件')) ||
+    /(?:当前|刚才|之前|现在)(?:列表|显示|看到|筛选|条件|范围)|(?:当前|这|那)(?:个|一)?(?:分类|栏目|标签页|结果)|(?:搜|筛)出来的(?:结果|项目)/u.test(text)
   const prefix=afterChange?'':(context&&view.facts.filters?view.facts.filters+'。':'')+
     (/总数|一共|总共|合计|总量/u.test(text)&&view.facts.count?view.facts.count+'。':'')
   if(keys.length===1&&!asksPosition(text))remember?.(keys[0]!)
@@ -144,6 +148,22 @@ export class ClientInterface {
     const category=readCategory(text,local)
     let view=await this.probe(inspection?.prior?{token:inspection.prior.token}:category?{readCategory:category}:{},signal)
     check()
+    const ask = usageQuestion(text)
+    const secondary = local ? usageQuestion(local) : ask
+    if (ask || secondary) {
+      if (
+        !ask ||
+        !secondary ||
+        ask.visibleOnly !== secondary.visibleOnly ||
+        ask.open !== secondary.open ||
+        ask.fiveHour !== secondary.fiveHour ||
+        ask.week !== secondary.week ||
+        ask.reset !== secondary.reset ||
+        (request.readOnly && ask.open && !view.usageVisible)
+      )
+        throw Error(rejected)
+      return usageAnswer(ask, view, this.probe, this.navigate, signal, check)
+    }
     assertDirectoryTarget(view,text)
     if(local)assertDirectoryTarget(view,local)
     const past=previousShellFields(text)
@@ -160,8 +180,9 @@ export class ClientInterface {
       const attrs=readRowAttributes(projection,body,witness)
       if(attrs)return prefix+attrs
       const fields=factsFor(body,projection).filter(f=>f==='names'||f==='count'||f==='breakdown')
-      if(/念|读|名称|名字|叫什么|哪些|哪几/u.test(body)&&!fields.includes('names'))fields.push('names')
-      const summary=/几个|几项|多少|各有|一共|总数|分别|各自|都[是有]|有啥|有什么|哪些|哪几|启用情况/u.test(body)
+      const identify=/(?:启用|开启|开着|关着|停用|禁用)的(?:条目|工具|那个)?(?:是|有)?哪[个项条]/u.test(body)
+      if((identify||/念|读|名称|名字|叫什么|哪些|哪几/u.test(body))&&!fields.includes('names'))fields.push('names')
+      const summary=identify||/几个|几项|多少|各有|一共|总数|分别|各自|都[是有]|有啥|有什么|哪些|哪几|启用情况/u.test(body)
       if((!summary&&/启用|状态|开着|开没|关着|开关|关闭/u.test(body))||!fields.length)
         throw Error('请指定要核对的分类条目或序号')
       const selected=readSubset(projection,body,fields)
@@ -187,6 +208,13 @@ export class ClientInterface {
       return response
     }
     const remember=(key:string)=>this.list.remember(request,view,key)
+    const readTaskGroup = taskNameScope(view, text, local)
+    if (readTaskGroup) {
+      view = await this.probe({ token: view.token, readTaskGroup }, signal)
+      check()
+      if (view.surface !== 'scheduled' || view.taskPreview?.key !== readTaskGroup)
+        throw Error('任务列表已变化，请重新核对')
+    }
     const totals=countAllTasks(view,text,local)
     if(totals)return totals
     const slot=request.readOnly||protectedInterfaceRead(text)||local&&protectedInterfaceRead(local)
@@ -245,6 +273,8 @@ export class ClientInterface {
       panelConfirmed=true
     }
     if(!steps.length){
+      const guide=layoutSuggestion(text,view) || local && layoutSuggestion(local,view)
+      if(guide)return guide
       if(facts.length){
         const read=interfaceLabels(query)
         if(facts.some(key=>key==='count'||key==='names')&&descriptiveRead(read,view)){

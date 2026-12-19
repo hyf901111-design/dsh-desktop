@@ -7,12 +7,13 @@ import {createRequire} from 'node:module'
 const require=createRequire(import.meta.url)
 
 // Register this suite's lifecycle only when explicitly requested by a test file.
-export function createExploreBrowserFixture(evidence=process.env.SHERLOCK_EXPLORE_EVIDENCE??'/tmp/sherlock-explore-hover-20261031/browser'){
+export function createExploreBrowserFixture(evidence=process.env.SHERLOCK_EXPLORE_EVIDENCE??'/tmp/sherlock-explore-hover-20261031/browser',siren=false){
 let browser:any,script:string
 let uiExpect:any
 beforeAll(async()=>{
  await mkdir(evidence,{recursive:true})
  const result=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+ ${siren?"import './test/fixtures/siren-usage'":''}
  import{mountUiLocalization}from'./src/preload/ui-localization';mountUiLocalization(document);
  import{mountDesktopMenuMaterial}from'./src/preload/desktop-menu-material';mountDesktopMenuMaterial(document);
  import{prepareWallpaperArtwork,createCustomWallpaperSurface}from'./src/preload/custom-wallpaper-renderer';
