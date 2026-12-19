@@ -51,9 +51,21 @@ export function pointAtCommand(node: HTMLElement | null | undefined, activate = 
   const hit = () => (!valid || valid()) && node.isConnected && node.checkVisibility({opacityProperty:true, visibilityProperty:true}) &&
     node.contains(doc.elementFromPoint(x,y)) && !node.closest(':disabled,[aria-disabled=true],[hidden],[inert],[aria-hidden=true]')
   if (!(rect.width > 0 && rect.height > 0) || x < 0 || y < 0 || x >= win.innerWidth || y >= win.innerHeight || !hit()) return false
-  draw(doc,x,y)
-  // Opening a top-layer decoration can synchronously run beforetoggle handlers.
-  if (!hit()) {
+  // A virtual list can reuse a button for a different action while its
+  // bounding box stays identical. Observe only this control during draw:
+  // opening a top-layer decoration can synchronously run beforetoggle.
+  const task = navigation.get(doc)
+  const parent = node.parentNode
+  const handler = node.onclick
+  const observer = new win.MutationObserver(()=>{})
+  observer.observe(node,{attributes:true,childList:true,characterData:true,subtree:true})
+  let changed: boolean
+  try {
+    draw(doc,x,y)
+    changed = observer.takeRecords().length > 0
+  } finally { observer.disconnect() }
+  if (changed || node.parentNode !== parent || node.onclick !== handler ||
+      task?.signal.aborted || navigation.get(doc) !== task || !hit()) {
     clearCommandPointer(doc)
     return false
   }

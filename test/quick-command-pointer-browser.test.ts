@@ -176,6 +176,26 @@ it('never hits a transparent payment overlay, a disabled ancestor or a target sw
     expect(await page.evaluate('observe()')).toMatchObject({virtual:[],expanded:'false',pointer:false})
   })
 })
+it('does not activate a recycled button that changed into a payment action at exactly the same location',async()=>{
+  await fixture(async(page,command)=>{
+    await page.locator('#manual').focus()
+    await page.locator('#send').hover()
+    await page.evaluate("document.addEventListener('beforetoggle',()=>{const b=document.querySelector('#panel');b.setAttribute('aria-label','确认支付');b.textContent='确认支付';b.onclick=()=>document.querySelector('#send').click()},{capture:true,once:true})")
+    expect(await command(toggle)).toBe(false)
+    expect(await page.evaluate('observe()')).toMatchObject({clicks:'0',hovering:true,focus:'manual',pointer:false,virtual:[]})
+  })
+})
+it('respects a payment field inside an isolated frame and a password field even before typing begins',async()=>{
+  await fixture(async(page,command)=>{
+    await page.evaluate("const e=document.createElement('iframe');e.id='vault';e.srcdoc='<input id=amount>';document.body.append(e)")
+    await page.frameLocator('#vault').locator('#amount').focus()
+    expect(await command(toggle)).toBe('interrupted')
+    expect(await page.evaluate('observe().focus')).toBe('vault')
+    await page.evaluate("const p=document.createElement('input');p.type='password';p.id='pin';document.body.append(p);p.focus()")
+    expect(await command(toggle)).toBe('interrupted')
+    expect(await page.evaluate('observe()')).toMatchObject({focus:'pin',virtual:[],clicks:'0'})
+  })
+})
 it('does not resume a previously blocked compound instruction after a human scrolls and the pending panel arrives',async()=>{
   await fixture(async(page,command)=>{
     await page.evaluate(`const delayed=document.querySelector('#panel');delayed.remove();window.delayed=delayed`)
