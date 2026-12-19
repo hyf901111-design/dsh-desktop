@@ -5,7 +5,7 @@ export type AppFactoryStorageChange =
 
 export type AppFactoryStorage = {
   initial:Record<string,string>
-  apply:(change:AppFactoryStorageChange)=>void
+  apply:(change:AppFactoryStorageChange)=>void|Promise<void>
 }
 
 // Serialized into the opaque document as well as used by its owner. Always

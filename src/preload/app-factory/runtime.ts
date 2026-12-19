@@ -10,7 +10,7 @@ import {installPreviewMarkInspection} from './preview-mark-frame'
 import {createPreviewMarkInspector, type FactoryPreviewMarkInspector} from './preview-mark-inspector'
 import {FACTORY_BUNDLE_SCHEME,parseFactoryBundle, type FactoryBundleAddress, type FactoryBundleRequest, type FactoryBundleScope} from '../../shared/app-factory-bundle'
 import {factoryAssetId,glbMimeType} from '../../shared/app-factory-models'
-import { installAppFactoryStorage } from './storage'
+import { installAppFactoryStorage, joinPublishedStorage } from './storage'
 import { installFactoryLegacyColors } from './legacy-theme'
 import {createPreviewLibraries} from './preview-library'
 import nativeUi from './native-ui.css?raw'
@@ -77,13 +77,15 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   const compareDrop = documentCompare && !!readCompareKnowledgeFile
   const unmountCompareDrop = compareDrop ? mountCompareKnowledgeDrop(frame, frameNonce, readCompareKnowledgeFile) : undefined
   let storageState:Record<string,string>=Object.create(null), storageRevision=0
+  const sharedStorage=!bundle && storage && bundleHost?.scope==='published' ? bundleHost : undefined
+  let connection:ReturnType<typeof joinPublishedStorage>|undefined
   if (!bundle) {
     const policy = "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data: blob:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'"
     for(const [key,value] of Object.entries(storage?.initial??{}))
       storageState=applyAppFactoryStorageChange(storageState,{op:'set',key,value})
     // Treat stored values as data even when they contain HTML/script delimiters.
     const serialized=JSON.stringify(Object.entries(storageState)).replace(/</g,'\\u003c').replace(/>/g,'\\u003e')
-    const storageBootstrap='('+installAppFactoryStorage.toString()+')('+serialized+','+JSON.stringify(frameNonce)+','+applyAppFactoryStorageChange.toString()+');'
+    const storageBootstrap='('+installAppFactoryStorage.toString()+')('+serialized+','+JSON.stringify(frameNonce)+','+applyAppFactoryStorageChange.toString()+','+Boolean(sharedStorage)+');'
     const bootstrap = [
       storageBootstrap,
       '(' + installPreviewControls.toString() + ')(' + JSON.stringify(frameNonce) + ',' + installPreviewMarkInspection.toString() + ',' + createPreviewLibraries.toString() + ',' + Boolean(completeAi && interactive) + ')',
@@ -208,6 +210,11 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
       doc.dispatchEvent(new win.Event('sherlock:workspace-pointerdown'))
       return
     }
+    if (event.data?.channel==='odyssey:app-storage-join') {
+      if(!sharedStorage || connection || !event.isTrusted || event.data.nonce!==frameNonce || event.ports.length!==1)return
+      connection=joinPublishedStorage(doc,sharedStorage.owner,sharedStorage.projectId,event.ports[0]!)
+      return
+    }
     if (event.data?.channel==='odyssey:app-storage') {
       const {nonce,revision,delta}=event.data
       if (bundle || !storage || nonce!==frameNonce || !Number.isSafeInteger(revision) || revision!==storageRevision+1) return
@@ -218,9 +225,16 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
         else if (typeof delta.value==='string' && delta.value.length<=262144)change={op:'set',key:delta.key,value:delta.value}
         else return
       } else return
-      try {storageState=applyAppFactoryStorageChange(storageState,change)} catch {return}
+      const peer=connection
+      // The iframe checks its synchronous mirror. For shared views the main
+      // process applies the aggregate quota to the latest committed data,
+      // including other writers, inside the same operation as the save.
+      if(!peer) {
+        try {storageState=applyAppFactoryStorageChange(storageState,change)} catch {return}
+      }
       storageRevision=revision
-      storage.apply(change)
+      const saved=storage.apply(change)
+      if(peer)void Promise.resolve(saved).then(()=>peer.saved(revision,change),()=>peer.saved(revision))
       return
     }
     if (event.data?.channel !== 'odyssey:app-preview-result') return
@@ -299,6 +313,7 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
     settleDisplay()
     aiAbort?.abort()
     unmountCompareDrop?.()
+    connection?.dispose()
     marks?.dispose()
     themes.disconnect()
     frame.removeEventListener('load', sendTheme)

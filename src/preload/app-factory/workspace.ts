@@ -378,6 +378,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       preview=mountAppFactoryPreview(frameHost,displayHtml,{initial,apply:change=>{
         const write=storageQueue.then(()=>projects.updateData(p.owner,p.id,scope,change))
         storageQueue=write.catch(e=>{if(current(p))report(e)})
+        return write
       }}, {owner:p.owner,projectId:p.id,scope,open:openFactoryBundle}, assetReader(p,scope), readFactoryPreviewLibrary, true,
         { readCompareKnowledgeFile,
           takeDemoAnalysis() {

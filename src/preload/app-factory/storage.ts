@@ -4,13 +4,17 @@ import type { AppFactoryStorageChange } from '../../shared/app-factory-storage'
 // Only bounded deltas travel to the account/project store in the outer document.
 export function installAppFactoryStorage(
   initial:[string,string][], nonce:string,
-  apply:(entries:Record<string,string>,change:AppFactoryStorageChange)=>Record<string,string>
+  apply:(entries:Record<string,string>,change:AppFactoryStorageChange)=>Record<string,string>,
+  shared=false
 ) {
   let entries:Record<string,string>=Object.create(null),revision=0
   for(const [key,value] of initial)entries=apply(entries,{op:'set',key,value})
+  const pending=new Map<number,AppFactoryStorageChange>()
   function change(delta:AppFactoryStorageChange) {
     entries=apply(entries,delta)
-    parent.postMessage({channel:'odyssey:app-storage',nonce,revision:++revision,delta},'*')
+    revision++
+    if(shared)pending.set(revision,delta)
+    parent.postMessage({channel:'odyssey:app-storage',nonce,revision,delta},'*')
   }
   const methods={
     getItem(key:unknown) {return Object.hasOwn(entries,String(key)) ? entries[String(key)] : null},
@@ -38,4 +42,59 @@ export function installAppFactoryStorage(
       {value:entries[key],enumerable:true,writable:true,configurable:true}:undefined
   })
   Object.defineProperty(window,'localStorage',{configurable:false,enumerable:true,value:storage})
+  if(!shared)return
+
+  // Use a dedicated port. A later navigation of this opaque iframe must not
+  // receive the original app's storage values via window.postMessage('*').
+  const channel=new MessageChannel()
+  let committed=entries
+  channel.port1.onmessage=({data}:{data:{ack?:number;ok?:boolean;delta?:AppFactoryStorageChange}})=>{
+    const {ack,ok}=data
+    const delta=ack ? ok && pending.get(ack) : data.delta
+    if(ack)pending.delete(ack)
+    if(delta)committed=apply(committed,delta)
+    if(ack && delta)return // already applied synchronously by this document
+    const before=entries
+    entries=committed
+    // Rebase in-flight writes on the committed state without echoing them.
+    for(const local of pending.values()) {
+      try {entries=apply(entries,local)} catch { /* The host will reject over-quota writes. */ }
+    }
+    if(ack || !delta)return
+    const key=delta.op==='clear'?null:delta.key
+    const oldValue=key===null?null:before[key]??null
+    const newValue=key===null?null:entries[key]??null
+    if(key===null?!Object.keys(before).length:oldValue===newValue)return
+    const event=new StorageEvent('storage',{key,oldValue,newValue,url:location.href})
+    Object.defineProperty(event,'storageArea',{value:storage})
+    window.dispatchEvent(event)
+  }
+  parent.postMessage({channel:'odyssey:app-storage-join',nonce},'*',[channel.port2])
+}
+
+const publishedViews=new WeakMap<Document,Map<string,Set<MessagePort>>>()
+
+// Only the trusted host supplies the sharing coordinates. Never join a preview,
+// a draft, or a multi-file bundle (which has native origin-scoped storage).
+export function joinPublishedStorage(doc:Document, owner:string, projectId:string, port:MessagePort) {
+  const key=JSON.stringify([owner,projectId])
+  let groups=publishedViews.get(doc)
+  if(!groups)publishedViews.set(doc,groups=new Map())
+  let group=groups.get(key)
+  if(!group)groups.set(key,group=new Set())
+  const peers=group
+  peers.add(port)
+  return {
+    saved(ack:number,delta?:AppFactoryStorageChange) {
+      for(const peer of peers) {
+        if(peer===port)peer.postMessage({ack,ok:!!delta})
+        else if(delta)peer.postMessage({delta})
+      }
+    },
+    dispose(){
+      port.close()
+      peers.delete(port)
+      if(!peers.size)groups.delete(key)
+    }
+  }
 }

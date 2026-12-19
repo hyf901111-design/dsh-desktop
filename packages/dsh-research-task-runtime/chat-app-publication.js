@@ -41,7 +41,7 @@ export function chatAppGuidance(turn) {
   const {intent,addToPanel}=plan
   if (intent==='delete'||intent==='panel-remove')return '\n【管理本机应用】本轮结束后客户端会弹窗，请用户确认'+(intent==='delete'?'永久删除应用及其项目、版本和运行数据':'仅移除右侧「＋」菜单入口，保留应用和数据')+'。不得自行删除文件、执行删除命令、编辑数据库或宣称已完成。'
   if (intent==='panel-add')return '\n【添加右侧应用】本轮结束后客户端会弹窗确认添加至右侧「＋」菜单。已有发布版时直接沿用。首次发布请提供当前项目 HTML、package.json 的 Markdown 链接或沿用可运行的对话 HTML 组件，供用户预览并确认发布。不要自行编辑客户端配置或宣称已添加。'
-  return '\n【发布到本机应用】本轮成功结束后客户端会打开发布预览，由用户确认。'+(addToPanel?'同一弹窗会一并确认添加到右侧「＋」菜单。':'')+'已有可运行成果时沿用原文件或对话 HTML 组件，无需重写。若同时要求修改，先按要求改完原项目并验证。只有代码片段时在当前工作区保存为独立 HTML，内联脚本、样式和资源，保留原有 localStorage 键。多文件项目提供 index.html 或含依赖锁的 Vite / Next.js 项目的 package.json。在最终答复中用 Markdown 链接标明实际入口文件，组件可直接沿用。说明需要用户核对预览后确认，不要宣称已经发布、上传代码或操作客户端数据库。'
+  return '\n【发布到本机应用】本轮成功结束后客户端会打开发布预览，由用户确认。'+(addToPanel?'同一弹窗会一并确认添加到右侧「＋」菜单。':'')+'已有可运行成果时沿用原文件或对话 HTML 组件，无需重写。若同时要求修改，先按要求改完原项目并验证。只有代码片段时在当前工作区保存为独立 HTML，内联脚本、样式和资源，保留原有 localStorage 键。新写或改动持久化逻辑时，监听 storage 事件以刷新同时打开的另一处视图，写入前读取最新数据。多文件项目提供 index.html 或含依赖锁的 Vite / Next.js 项目的 package.json。在最终答复中用 Markdown 链接标明实际入口文件，组件可直接沿用。说明需要用户核对预览后确认，不要宣称已经发布、上传代码或操作客户端数据库。'
 }
 
 function componentFromResult(message,sessionId,turn) {
