@@ -83,3 +83,20 @@ it('reviews an explicit combined release and panel request as one transaction an
   expect(await packet([start,human('把刚才的小工具发布到我的应用，再放进右侧的加号菜单')])).toMatchObject({intent:'publish',addToPanel:true})
   expect(await packet([start,human('取消固定右侧栏中的应用')])).toMatchObject({intent:'panel-remove'})
 })
+
+it('resolves the last human request before runtime context and the skill catalog in a live turn',async()=>{
+  const context=(kind,text)=>({type:'user/message',data:{role:'user',source:{kind},content:[{type:'text',text}]}})
+  const injected=[
+    context('plugin','Current runtime context. 请在预览中确认 [说明](./other.html)'),
+    context('skill-catalog','<system-reminder>可用技能</system-reminder>')
+  ]
+  const requested=human('把刚做好的蓝莓计数器发布到我的应用，并加入右侧屏的加号菜单')
+  const reply=answer('请核对 [蓝莓计数器](./index.html) 的预览。')
+  expect(await packet([start,requested,...injected,reply])).toEqual({
+    intent:'publish',addToPanel:true,sources:[{kind:'file',value:'index.html'}]
+  })
+  expect(await packet([start,human('删掉这个应用'),...injected,reply])).toMatchObject({intent:'delete'})
+  expect(await packet([start,requested,human('先不用了'),...injected,reply])).toBeUndefined()
+  expect(await packet([start,human('介绍应用'),context('plugin','删掉这个应用'),reply])).toBeUndefined()
+  expect(await packet([start,requested,reply,end,start,...injected,reply])).toBeUndefined()
+})

@@ -71,9 +71,11 @@ export function chatAppPublication(session,endSeq) {
   for (let i=cursor;i>=0;i--) {
     const row=events[i]
     if (row.type==='turn/start' || row.type==='turn/end') break
-    if (row.type==='user/message') {request=row.data; break}
+    // Runtime context and the skill catalog are also user/message events.
+    // Only a human instruction can request a review or supersede an earlier one.
+    if (row.type==='user/message' && row.data?.source?.kind==='user') {request=row.data; break}
   }
-  if (request?.source?.kind!=='user' || request.source.clientMode!=='conversation' || appFactoryTurnId(request) ||
+  if (request?.source.clientMode!=='conversation' || appFactoryTurnId(request) ||
       /^(?:quick-command|athena|scheduled)-/.test(id)) return
   const text=canvasHumanText(request.content.filter(part=>part.type==='text').map(part=>part.text).join('\n')
     .replace(/<browser-source>[\s\S]*?<\/browser-source>|<group-work-context>[\s\S]*?<\/group-work-context>/gu,''))
