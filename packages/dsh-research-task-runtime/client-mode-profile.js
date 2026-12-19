@@ -1,3 +1,4 @@
+import {chatAppGuidance} from './chat-app-publication.js'
 import {appFactoryTurnId} from './app-factory-turn.js'
 import {allowsWorkspaceAttachment,workspaceAttachmentTool,assetLookupGuidance, authoredInstruction, isExternalLookup, permittedWebReferences, permitsWebCall, publicWebTools, requestsPublicAssetLookup, scopedWebTool, requestsWebLookup, restrictsWebLookup} from './client-web-scope.js'
 import {isLostViewResult,isVisibleCapabilityTool} from './client-visible-binding.js'
@@ -415,7 +416,7 @@ function layoutScope(turn) {
 
 export function modeProfilePrompt(turn) {
   const welcome = welcomePages[turn.welcome]
-  return '【本轮应用】' + modes[turn.mode] +
+  return '【本轮应用】' + modes[turn.mode] + chatAppGuidance(turn) +
     (turn.omitCanvas ? '用户已关闭画板参考，本轮不要使用、推断或查找当前画板内容。' : '') +
     (layoutScope(turn)?.prompt ?? '') +
     (welcome ? '\n【发送时的主区】'+welcome+' 主区目前显示该应用的启动界面，包括欢迎页或最近项目列表。用户只问「这个功能是干嘛的」等泛指问题时，先直接用用户的语言解释当前应用的用途和入口。若明确问到某个具体控件且现有信息无法定位，再询问具体位置。' : '') +

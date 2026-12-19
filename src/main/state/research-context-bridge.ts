@@ -1,3 +1,4 @@
+import {validChatPublication,validChatSession,type ChatAppPublication} from '../../shared/chat-app-publication'
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { parseResearchHtmlArtifact, researchHtmlText } from '../../../packages/dsh-research-task-runtime/html-artifact.js'
 import { homeWorkbenchStudyText } from '../../../packages/dsh-research-task-runtime/home-workbench-study-contract.js'
@@ -18,7 +19,7 @@ type Source = ResearchContextSource
 type Canvas = { files: unknown[]; artifacts: unknown[] }
 type Capture = { sessionId: string; documentSessionId: string; createdAt: number; sources: Source[]; bytes: number }
 type Options = {
-  sessionCompleted?(value: { sessionId: string; seq: number; title: string; preview: string }): void
+  sessionCompleted?(value: { sessionId: string; seq: number; title: string; preview: string; publication?:ChatAppPublication }): void
   appFactoryGoal?(sessionId:string,signal:AbortSignal):Promise<{projectId:string|null;turnId?:string}>
   canvasAction?(value: unknown,signal?:AbortSignal): Promise<unknown>
   athenaAction?(value: unknown, signal: AbortSignal): Promise<unknown>
@@ -207,7 +208,12 @@ export class ResearchContextBridge {
         }
         if (req.url === '/session-completed') {
           if (!id(raw?.sessionId) || !Number.isSafeInteger(raw?.seq) || raw.seq < 0 || typeof raw?.title !== 'string' || raw.title.length > 160 || (raw.preview !== undefined && (typeof raw.preview !== 'string' || raw.preview.length > 242))) return send(400, { error: 'Invalid completion' })
-          this.options.sessionCompleted?.({ sessionId: raw.sessionId, seq: raw.seq, title: raw.title, preview: raw.preview ?? '' })
+          const publication = raw.publication
+          if (publication !== undefined && (!validChatPublication(publication) || !validChatSession(raw.sessionId) ||
+              this.options.isSharedSession?.(raw.sessionId) || this.options.canReadSession?.(raw.sessionId) === false))
+            return send(400, {error:'Invalid app review'})
+          this.options.sessionCompleted?.({ sessionId: raw.sessionId, seq: raw.seq, title: raw.title, preview: raw.preview ?? '',
+            ...(publication && {publication}) })
           return send(200, { ok: true })
         }
         if(req.url==='/canvas-actions'||req.url==='/client-capabilities') {

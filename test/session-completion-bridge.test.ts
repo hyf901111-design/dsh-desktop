@@ -14,5 +14,10 @@ it('accepts only authenticated, validated completion notices', async () => {
     expect((await post({sessionId:'s1',seq:4,title:'Example',preview:'回答摘要'})).status).toBe(200)
     expect(notify).toHaveBeenLastCalledWith({sessionId:'s1',seq:4,title:'Example',preview:'回答摘要'})
     expect((await post({sessionId:'s1',seq:5,title:'Example',preview:'x'.repeat(243)})).status).toBe(400)
+    const publication={intent:'update',sources:[{kind:'file',value:'工具/index.html'}]}
+    expect((await post({sessionId:'s1',seq:6,title:'Example',publication})).status).toBe(200)
+    expect(notify).toHaveBeenLastCalledWith({sessionId:'s1',seq:6,title:'Example',preview:'',publication})
+    for(const source of [{kind:'file',value:'../secret.html'},{kind:'file',value:'x/.env'},{kind:'file',value:'C:/root/a.htm'},{kind:'component',value:''}])
+      expect((await post({sessionId:'s1',seq:7,title:'Example',publication:{intent:'update',sources:[source]}})).status).toBe(400)
   } finally { await bridge.stop() }
 })
