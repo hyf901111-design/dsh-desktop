@@ -94,6 +94,11 @@ export function pendingViewQualifier(text:string){
   // command. Require a bounded, already identifiable action or read.
   const stem=words.replace(/[。！!]/gu,'')
   if(stem.endsWith('对不')&&protectedInterfaceRead(stem+'对'))return true
+  // An action followed by an unfinished inspection is neither a
+  // withdrawal nor permission to execute. Only defer the stream decision
+  // for suffixes that can still complete a valid, grounded review.
+  if(/(?:核对|确认|看看|检查|状态|设置)(?:下|一下)?(?:是|是不|对不|选中|有没有|有没有选|没问)?$/u.test(stem)&&
+      !withdrawnRequest(stem)&&['结果','是不是正确','对'].some(end=>checkedAction(stem+end)))return true
   const tabTail=/^(.{3,40}?(?:页签|叶签|标签页?|选项卡)(?:就行|就好)?)(别|不要|不用)(.{0,15})$/u.exec(stem)
   if(tabTail){
     if(sideTabOnly(stem.replace('叶签','页签')))return true
@@ -320,6 +325,17 @@ export function interfaceLabels(text:string){
     .replace(/\p{Script=Han}{2}(?=(?:的)?(?:那|这)?(?:个|一块)?(?:面板|窗口|栏|抽屉))/gu,
       word=>sameLabel(word,'底部')?'底部':word)
     .replace(/\p{Script=Han}(?=(?:有)?启用的)/gu,word=>sameLabel(word,'没')?'没':word)
+  // Side, role and context must agree. Never repair a command verb, a
+  // general occurrence of “绘画”, or any user supplied search keyword.
+  head=head.replace(/下[方面](?:的)?(?=面板)/gu,'底部')
+    .replace(/(左[侧边](?:的)?)(\p{Script=Han}{2})(?=.{0,9}(?:分组|最近使用|工作区|目录视图|排序))/gu,
+      (raw,side,word)=>sameLabel(word,'会话')?side+'会话':raw)
+    .replace(/右侧\p{Script=Han}{3}(?=.{0,12}(?:选中|开了|开着|显示|页签))/gu,
+      word=>sameLabel(word,'右侧屏现在')?'右侧屏现在':word)
+    .replace(/右侧\p{Script=Han}(?=页签|标签页|现在|当前|选中|哪|都开)/gu,
+      word=>sameLabel(word,'右侧屏')?'右侧屏':word)
+  if(/右[边侧].{0,18}(?:哪[些个]|几个|开了)/u.test(head))head=head.replace(/([哪几][些个])[。?？]?(\p{Script=Han}{2})(?=[？?。！!]*$)/u,
+    (raw,which,word)=>sameLabel(word,'页签')?which+'页签':raw)
   // Two-syllable labels need an explicit local control frame. The
   // initiating verb and any literal search payload are not repaired.
   const categories=Object.values(interfaceFields.category)

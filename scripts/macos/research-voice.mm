@@ -204,7 +204,7 @@ static bool CommandCaution(NSString *words) {
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"打开的(?=是|哪|什么|啥)|打开了没(?:有)?" withString:@"显示的"
       options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
   if (words.length <= 96 &&
-      [uiQuestion rangeOfString:@"侧边栏|边栏|面板|左右两?[边侧]|[左右](?:边|侧|手边|面)(?:那块|那栏|面板|当前|现在|正|开着|显示|停在)|[左右底](?:边|侧|部|下|手边?)(?:的)?(?:[栏蓝兰拦]|屏|面板|窗口|那块)|页签|标签页|会话列表|页面|界面|应用|任务|插件|技能|知识库|文件|卡片|看板|画板|画布|组件|结果|条件|匹配项|排序|分类|条目|筛选|状态|类型|主题|会话|工作区|深色|浅色|当前页|几类|列表|已(?:暂停|完成|开启|启用)|按.{0,6}(?:排|分组)"
+      [uiQuestion rangeOfString:@"右侧[平评屏](?:现|线)在.{0,12}(?:选中|开了|显示)|侧边栏|边栏|面板|左右两?[边侧]|[左右](?:边|侧|手边|面)(?:那块|那栏|面板|当前|现在|正|开着|显示|停在)|[左右底](?:边|侧|部|下|手边?)(?:的)?(?:[栏蓝兰拦]|屏|面板|窗口|那块)|页签|标签页|会话列表|页面|界面|应用|任务|插件|技能|知识库|文件|卡片|看板|画板|画布|组件|结果|条件|匹配项|排序|分类|条目|筛选|状态|类型|主题|会话|工作区|深色|浅色|当前页|几类|列表|已(?:暂停|完成|开启|启用)|按.{0,6}(?:排|分组)"
                   options:NSRegularExpressionSearch].location != NSNotFound &&
       [uiQuestion rangeOfString:@"什么|哪[个一几里儿种类页些]|啥|多少|几[条项个类种份]|是否|是不是|有没有|怎么排|怎么分|还[有剩]|开着|还是|展开了没|收起来了没|收好(?:了)?[没不]|名字|名称|数量|排序方向|读[给一出下]|念[给一出下]|报一下|列出|(?:帮我|请|替我|给我)(?:看看|看下|检查|核对)|[吗呢][呀啊]?[?？]$"
                   options:NSRegularExpressionSearch].location != NSNotFound &&
@@ -227,9 +227,9 @@ static bool CommandCaution(NSString *words) {
   // check its postcondition. Mask only the interrogative inside that
   // suffix. In particular, a standalone “不对” must still cancel the turn.
   if (intent.length <= 110 &&
-      [intent rangeOfString:@"筛选|类型|任务|列表|搜索|全局|组件|[左右][上下].{0,20}[宽高]|卡片|标题|面板|侧屏|侧栏|页签|分类|工作区|知识库|格式|文件|排序"
+      [intent rangeOfString:@"筛选|类型|任务|列表|搜索|全局|组件|[左右][上下].{0,20}[宽高]|卡片|标题|面板|侧屏|侧栏|页签|分类|工作区|知识库|格式|文件|排序|最近使用"
                     options:NSRegularExpressionSearch].location != NSNotFound &&
-      [intent rangeOfString:@"(?:筛|清空|重置|搜索|调[成为到]|[宽高]调|改成|切[换回到]|换到|设[成为]|打开|展开|收起|排序|关闭).{0,35}(?:核对|和对|和对象|检查|看看|看下|确认|验证|状态是不是).{1,35}$"
+      [intent rangeOfString:@"(?:筛|清空|重置|搜索|调[成为到]|[宽高]调|改成|切[换回到]|换到|设[成为]|打开|展开|收起|排序|关闭).{0,35}(?:(?:核对|和对|和对象|检查|看看|看下|确认|验证|状态是不是).{1,35}|设置对[不部][?？。!！]*)$"
                     options:NSRegularExpressionSearch].location != NSNotFound &&
       [intent rangeOfString:@"建议|能不能|密码|验证码|许可|允许|转账|假如|如果|[他她我你]说|上次说|别人|付款|提交|支付|发送|授权|改口|取消|口误|停一下|先停|等一等|怎么|为什么"
                     options:NSRegularExpressionSearch].location == NSNotFound) {

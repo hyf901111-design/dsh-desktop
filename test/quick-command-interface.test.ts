@@ -946,3 +946,25 @@ it('can count all tasks while keeping the active keyword and without exposing of
     expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
   }finally{await page.close()}
 })
+
+it('uses the side and control role to ground a view change with a follow-up question',()=>{
+  const view={surface:'home',fields:{},facts:{}} as unknown as InterfaceSnapshot
+  for(const [spoken,go] of [
+    ['把下方的面板展开，状态是不是变了？',{kind:'panel',panel:'bottom',open:true}],
+    ['左侧会话改成工作区分组，设置对不？',{kind:'order',recent:false}],
+    ['左边绘画切回最近使用确认没问题吧。',{kind:'order',recent:true}],
+    ['把右侧平叶迁切到文件，确认选中了没？',{kind:'tab',tab:'files'}],
+  ] as const){
+    expect(interfaceCandidate(spoken,'conversation',true),spoken).toBe(true)
+    expect(interfacePlan(spoken,view).steps).toEqual([{go}])
+    expect(()=>interfacePlan(spoken+'不对先停',view)).toThrow()
+  }
+  expect(pendingViewQualifier('把右侧页签切到文件，确认')).toBe(true)
+  expect(pendingViewQualifier('把右侧页签切到文件，取消，确认')).toBe(false)
+  for(const [text,key] of [['右侧平现在都开了哪些？叶谦。','tabs'],['右侧平线在选中的是哪个叶签？','tab']] as const){
+    expect(interfaceCandidate(text,'conversation')).toBe(true)
+    const plan=interfacePlan(text,view)
+    expect(plan.steps).toEqual([])
+    expect(plan.facts).toContain(key)
+  }
+})
