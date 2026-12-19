@@ -3,7 +3,7 @@ import { ClientCapabilityService } from '../src/main/state/client-capability-ser
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import { interfaceCandidate } from '../src/main/quick-command/interface-intent'
 import { createWorkHost } from '../src/main/quick-command/workspace-host'
-import { DirectionEvidence } from '../src/main/quick-command/interface-speech'
+import { DirectionEvidence, pairedInspection } from '../src/main/quick-command/interface-speech'
 import { boardFixture } from './fixtures/siren-board'
 
 function setup(){
@@ -504,6 +504,15 @@ it('resolves read-only references to a past edit by field and version independen
   await run('把门店客流改成进店人数吧')
   expect(await run(question)).toMatch(/进店人数.*260/)
   expect(await run('刚改名那张看看宽高是多少？', '刚刚明那张看看他的宽高对不对哈。')).toMatch(/进店人数.*380.*260/)
+  const local = '刚刚明那张看看他的宽高对不对哈。'
+  const final = '刚。更名。那章。看看他的宽高，对不对哈？'
+  const verified = pairedInspection(final, local, 'research')
+  expect(verified).toBe(local)
+  expect(await run(verified!, local, true)).toMatch(/进店人数.*380.*260/)
+  for (const mismatch of [final.replace('宽高','标题'), final.replace('更名','改宽度'), final+'先等一下', final+'改成210像素'])
+    expect(pairedInspection(mismatch, local, 'research')).toBeUndefined()
+  expect(pairedInspection(final, final.replaceAll('。',''), 'research')).toBeUndefined()
+  expect(pairedInspection(final,local,'presentation')).toBeUndefined()
   await expect(run('刚调过高度的那张尺寸是多少？')).rejects.toThrow()
   await expect(run(question + '把它改成120')).rejects.toThrow()
   board.state.artifacts[0]!.height += 12

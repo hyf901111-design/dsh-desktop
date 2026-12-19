@@ -1,3 +1,4 @@
+import { pairedUsageInspection } from './interface-usage'
 import { shellFacts } from './interface-shell'
 import { rowSlice, pendingRowSlice } from './interface-slice-language'
 import { cornerUndo } from './interface-spatial'
@@ -512,8 +513,28 @@ export function boardMeasurement(raw:string) {
 // A leading protection can sound different between the on-device and
 // cloud finals. Both must still contain the exact same scope and question.
 // The UI controller always demotes this route to an inspection.
-export function pairedInspection(cloud:string,local:string) {
-  if(cloud===local||cloud.length>120||local.length>120||!local.includes('别'))return
+export function pairedInspection(cloud:string,local:string,mode?:string) {
+  if(cloud===local||cloud.length>120||local.length>120)return
+  // A classifier can be homophonous with a document unit (e.g. 张/章).
+  // Repair only the classifier in a board receipt question, only when
+  // the other reading names an actual card unit and both questions
+  // independently resolve to the same edit field and requested field.
+  if(mode==='research'){
+    const compact=(s:string)=>s.replace(/[\s，,。！!]/gu,'')
+    const verified=recentCardQuestion(compact(local))
+    if(verified){
+      const aligned=compact(cloud).replace(/([那这]一?)(\p{Script=Han})/u,(whole,prefix,unit)=>{
+        const label=['张','块','个'].find(value=>sameLabel(value,unit))
+        return label?prefix+label:whole
+      })
+      if(recentCardQuestion(aligned)===verified)return local
+    }
+  }
+  if(/额度|配额|用量/u.test(local)){
+    const read=pairedUsageInspection(cloud,local)
+    if(read)return read
+  }
+  if(!local.includes('别'))return
   const words=(s:string)=>s.replace(/[\s，,。！!？?]/gu,'')
   const a=words(local), b=words(cloud)
   const stem=/^((?:研究)?(?:画布|看板|画板|卡片|列表|页面|屏幕|界面|筛选|分类|排序|内容|条件)(?:请|先)?别)(动|碰|改)[啊呀哦哈]?(.{6,90})$/u.exec(a)

@@ -352,7 +352,7 @@ export class CommandController {
         !interfaceVeto(spoken)&&!interfaceVeto(local)&&pairedPanel(spoken,local)
       if(this.clientUI&&preferClient&&!lateRead&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
           (panel||this.admitsUI(local,mode)||spoken&&this.admitsUI(spoken,mode))){
-        const read=spoken&&pairedInspection(spoken,local)
+        const read=spoken&&pairedInspection(spoken,local,mode)
         if(!spoken||!this.execution.clientFocused?.()||!this.admitsUI(panel||local,mode,true)||!this.admitsUI(panel||read||spoken,mode,true)){
           this.failureRevision++
           if(revision===this.previewRevision)this.displaySpeech('','未确认客户端操作，已跳过',1800)

@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { pairedInspection } from '../src/main/quick-command/interface-speech'
 import { usageQuestion } from '../src/main/quick-command/interface-usage'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import type { InterfaceRequest } from '../src/shared/command-interface'
@@ -86,4 +87,14 @@ it('never interprets quoted text, a different quota or a second instruction as a
     '我只是想问用量管理在哪里',
   ])
     expect(usageQuestion(text), text).toBeUndefined()
+})
+
+it('corroborates meter labels only inside an explicit current-page reading', () => {
+  const literal='本页的周额度什么时候重置？'
+  const sound='哎，这夜的周恶度啥时候重置来着？'
+  expect(usageQuestion(pairedInspection(sound, literal)!)).toEqual(usageQuestion(literal))
+  for (const unsafe of [sound, '这页的五小时额度什么时候重置？', '这页的周额度还剩多少？', '打开管理用量念一下本周额度', '周额度什么时候重置？'])
+    expect(pairedInspection(sound, unsafe)).toBeUndefined()
+  for (const input of ['打开管理用量，周恶度何时重置？', sound+'写到第一行', sound+'不查了', sound.replace('周','五小时')])
+    expect(pairedInspection(input, literal)).toBeUndefined()
 })

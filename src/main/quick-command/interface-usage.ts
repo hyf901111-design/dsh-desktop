@@ -47,6 +47,27 @@ export function usageQuestion(raw: string) {
   return { visibleOnly, open: rest !== text, fiveHour: short || !week, week: week || !short, reset: reset.test(rest) }
 }
 
+// Only a visible counter can supply a follow-up. A meter homophone
+// must have a literal witness, matching period and requested property.
+// This path cannot authorize navigation or reading a hidden account.
+export function pairedUsageInspection(cloud: string, local: string) {
+  const witness = usageQuestion(local)
+  if (!witness?.visibleOnly || witness.open || !meterName.test(local)) return
+  const aligned = cloud.replace(
+    /((?:周|星期|小时|七天|7天)的?)(\p{Script=Han}{2})/gu,
+    (whole, prefix, word) => {
+      const name = ['额度', '配额', '用量'].find(value => local.includes(value) && sameLabel(word, value))
+      return name ? prefix + name : whole
+    },
+  )
+  if (aligned === cloud) return
+  const ask = usageQuestion(aligned)
+  if (
+    ask?.visibleOnly && !ask.open && ask.reset === witness.reset &&
+    ask.week === witness.week && ask.fiveHour === witness.fiveHour
+  ) return aligned
+}
+
 export async function usageAnswer(
   ask: NonNullable<ReturnType<typeof usageQuestion>>,
   view: InterfaceSnapshot,
