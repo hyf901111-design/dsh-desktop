@@ -1,3 +1,4 @@
+import { confirmPanel, panelPhrase } from './interface-panel'
 import { scopedListReading } from './interface-scope'
 import { observed } from './interface-series'
 import { ListInspection } from './interface-slice'
@@ -204,6 +205,18 @@ export class ClientInterface {
       if(!change)throw Error('没有找到唯一匹配的筛选选项，请再说具体一点')
       steps.push(change)
     }
+    let panelConfirmed=false
+    if(!steps.length&&!request.readOnly&&!protectedInterfaceRead(text)&&panelPhrase(text)){
+      if(!this.interpret||local&&protectedInterfaceRead(local))throw Error(unknown)
+      progress('正在核对面板动作')
+      const panel=await confirmPanel(text,local,view,this.interpret,signal)
+      check()
+      if(!panel)throw Error(unknown)
+      view=await this.probe({token:view.token},signal)
+      check()
+      steps.push({go:panel})
+      panelConfirmed=true
+    }
     if(!steps.length){
       if(facts.length)return readSubset(view,interfaceLabels(protectedInterfaceRead(text)??text),facts,false,remember)??reply(view,facts)
       const fields=await resolveFacts(text,view,this.interpret,signal)
@@ -212,7 +225,7 @@ export class ClientInterface {
       return reply(await this.probe({token:view.token},signal),fields)
     }
     if(request.readOnly)throw Error('上一步未确认，已跳过界面变更')
-    if(local&&!needsOption&&!option&&!counted&&!clear&&!slot){
+    if(local&&!needsOption&&!option&&!counted&&!clear&&!slot&&!panelConfirmed){
       if(protectedInterfaceRead(local))throw Error(rejected)
       const other=interfacePlan(local,view).steps
       const only=steps.length===1&&steps[0]

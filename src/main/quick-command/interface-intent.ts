@@ -1,3 +1,4 @@
+import { panelPhrase } from './interface-panel'
 import { shellSequence } from './interface-series'
 import { analysisCandidate } from './interface-analysis'
 import { controlCandidate } from './interface-controls'
@@ -41,7 +42,7 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   if(doc.test(text)&&!/最近项目|项目列表|会话搜索|搜索结果/u.test(text))return false
   if((mode==='scheduled'||mode==='integrations')&&rowQuestion(text))return true
   if(asksPosition(text)&&/项目|结果|列表|任务|插件|技能|会话/u.test(text))return true
-  if(shellSequence(text))return true
+  if(shellSequence(text)||panelPhrase(text))return true
   const simple=clientCommands(raw,true,{list:'projects'})
   if(simple)return allowSimple&&simple.length===1&&typeof simple[0]!.target!=='string'&&['panel','tab','order'].includes(simple[0]!.target.kind)
   const strong=/(?:曾经|刚才|之前|刚刚|刚).{0,7}(?:左[边侧]|右[边侧]|底[部下]).{0,8}(?:恢复|复原|展开|收起)/u.test(text)||anatomy.test(text)||lists.test(text)||scope.test(text)||!!protectedInterfaceRead(text)
@@ -76,7 +77,7 @@ export function factsFor(text:string,view:InterfaceSnapshot){
   if(/主题|深色|浅色|暗色|明暗/u.test(text))result.add('theme')
   if(order.test(text))result.add('order')
   if(tab.test(text)||/开.{0,4}哪些标签/u.test(text)){
-    const multiple=/哪些|几个|所有|哪几个|都有|那几|这几|都叫/u.test(text)
+    const multiple=/哪些|几个|所有|哪几个|都有|那几|这几|都叫|其他|还(?:有|开着)|别的/u.test(text)
     if(!multiple||/选中|当前是|哪一个|停在|选的是/u.test(text))result.add('tab')
     if(multiple)result.add('tabs')
   }
@@ -147,7 +148,8 @@ function localPlan(text:string,view:InterfaceSnapshot):InterfacePlan {
   const polite=/^(?:请问)?(?:你|您)?(?:能不能|可不可以|能否|能|可以|方便)(?:帮我|替我|给我|把)/u.test(body)
   // A polite request for a named category still has an explicit target.
   const tabRequest=/^(?:请你?|麻烦你?|帮我|能不能帮我)(?:切到|切换到|换到|转到)(?:技能|应用|插件|MCP)(?:那个|这个|那一|这一)?(?:分类|页签|栏目|栏)[，,。]?(?:行不|行不行|可以吗|好不好|行吗)[啊呀]?[?？]?$/iu.test(body)
-  const imperative=(polite||tabRequest?body.replace(/(?:可以|好|行)?吗[呀啊]?[?？]?$/u,'').replace(/[?？]$/u,''):body).replace(/^(?:你|您)?(?:能不能|可不可以|能否)(?:帮我|替我)?/u,'').replace(/(?:吧|呗|可以吗|行吗|好不好|好吗)[?？]?$/u,'')
+  const namedPanelTab=/^(?:请你?|帮我|给我|先|再|麻烦你?){0,4}(?:切到|切换到|切回|换到|切去|转到)(?:右边|右侧|右手边)(?:的|那|这|一|个|栏|侧屏|屏|面板){0,6}(?:知识库|文件|工作|对话)(?:的)?(?:页签|标签页|选项卡)[，,。]?(?:行不行|行不|可以不|可以吗|好不好|好吗|行吗)[呀啊]?[。?？]?$/u.test(body)
+  const imperative=(polite||tabRequest||namedPanelTab?body.replace(/(?:可以|好|行)?吗[呀啊]?[?？]?$/u,'').replace(/[?？]$/u,''):body).replace(/^(?:你|您)?(?:能不能|可不可以|能否)(?:帮我|替我)?/u,'').replace(/(?:吧|呗|可以吗|行吗|好不好|好吗)[?？]?$/u,'')
   const objective=imperative.replace(/(类型|状态|搜索框?|关键词|条件)还有(?=状态|类型|搜索|关键词)/gu,'$1和')
   if(asksPosition(imperative)||askOnly.test(objective)||/[?？]|(?:想知道|看看现在|看看当前|核对|确认一下|告诉我|读出|列出|念一下|是开|开着|开没|有没有|了没|了没有|哪种)/u.test(imperative))return readOnly
   // "搜索结果" names the displayed rows. It is not a request to type,

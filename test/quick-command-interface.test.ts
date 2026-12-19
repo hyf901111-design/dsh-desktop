@@ -1230,3 +1230,54 @@ it('separates the field name, complete search literal, attribute projection and 
     expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
   }finally{await page.close()}
 })
+
+it('narrows a novel panel verb to the single observed role, with fresh state and no generated targets',async()=>{
+  let view:InterfaceSnapshot={surface:'research',token:'t',fields:{},facts:{left:'左侧栏已展开',bottom:'底部面板已收起',names:'业务标题不能出现在提示里'},shell:{bottom:false,left:true}}
+  const probe=vi.fn(async(req:InterfaceRequest)=>{
+    if(req.token&&req.token!==view.token)throw Error('expired')
+    return structuredClone(view)
+  })
+  const nav=vi.fn(async(target:any)=>{
+    if(target.kind==='panel')view={...view,shell:{...view.shell,[target.panel]:target.open},facts:{...view.facts,bottom:'底部面板已展开'}}
+  })
+  const language=vi.fn().mockResolvedValue('["expand"]')
+  const ui=new ClientInterface(probe,nav,()=>true,language)
+  const run=(text:string,local=text)=>ui.run({text,local},new AbortController().signal,vi.fn())
+  const ask='麻烦把下面那块还收着的面板帮我拽出来吧'
+  expect(interfaceCandidate(ask,'research')).toBe(true)
+  expect(await run(ask)).toMatch(/底部面板已展开/)
+  expect(nav).toHaveBeenCalledWith({kind:'panel',panel:'bottom',open:true},expect.any(AbortSignal))
+  expect(language).toHaveBeenCalledOnce()
+  expect(language.mock.calls[0]![0]).not.toMatch(/业务标题|左侧栏|底部面板已收起/)
+  nav.mockClear()
+  language.mockClear()
+  for(const utterance of ['要不要把下面那块面板拽出来','帮我把左边的侧栏现在是啥状态说一下','把下面这块面板拽出来，然后帮我发给他','把底下的面板变透明','把下方面板拽出来，等我回来再弄','把左栏收起来还是打开好']){
+    await run(utterance).catch(()=>{})
+    expect(nav,utterance).not.toHaveBeenCalled()
+  }
+  await expect(run(ask,'把左边那块面板拽出来')).rejects.toThrow()
+  expect(nav).not.toHaveBeenCalled()
+  view={...view,shell:{bottom:false,left:true}}
+  for(const json of ['["collapse"]','[{"panel":"left","open":true}]','["expand","collapse"]','[]']){
+    language.mockResolvedValueOnce(json)
+    await expect(run(ask)).rejects.toThrow()
+  }
+  language.mockImplementationOnce(async()=>{view={...view,token:'other'};return '["expand"]'})
+  await expect(run(ask)).rejects.toThrow()
+  expect(nav).not.toHaveBeenCalled()
+})
+
+it('distinguishes a polite instruction to select a named right tab from a question about open tabs',async()=>{
+  const home:InterfaceSnapshot={surface:'home',token:'one',fields:{},facts:{tab:'当前页签为工作',tabs:'右侧已打开工作、文件、知识库',right:'右侧屏已展开'}}
+  const go=vi.fn()
+  const ui=new ClientInterface(async()=>home,go,()=>true)
+  const run=(text:string,local=text)=>ui.run({text,local},new AbortController().signal,vi.fn())
+  await run('请切到右边那个文件的页签，行不？','请切到右边那个文件的页签行部。')
+  expect(go.mock.calls.map(([target])=>target)).toEqual([{kind:'tab',tab:'files'}])
+  go.mockClear()
+  for(const q of ['右侧现在还开着其他什么页签？','右边还有别的选项卡吗？']){
+    expect(await run(q)).toMatch(/工作、文件、知识库/)
+  }
+  await run('我刚才是切到右边那个文件页签了吗？').catch(()=>{})
+  expect(go).not.toHaveBeenCalled()
+})
