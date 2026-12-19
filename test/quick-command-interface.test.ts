@@ -546,7 +546,7 @@ it('requires an explicit switch and the exact same live option when one spoken v
       await run(given,local).catch(()=>{})
       expect((await get({})).facts,given).toEqual(all.facts)
     }
-    expect(await run('麻烦切到MCP那个分类行不？','麻烦签到MCP那个分类型不？')).toMatch(/MCP.*2 项/)
+    expect(await run('麻烦切到 MC p 那个分类，行不？','麻烦签到MCP那个分类型不？')).toMatch(/MCP.*2 项/)
     expect(await run('这个分类里没启用的是哪个名字？')).toMatch(/MCP.*档案工具/)
     expect(await run('载具技能分类瞅瞅，总共有多少个插件啊？','再去技能分类瞅瞅总共有多少个插件啊？')).toMatch(/技能.*4 项/)
     expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})

@@ -137,7 +137,7 @@ function localPlan(text:string,view:InterfaceSnapshot):InterfacePlan {
   const body=spokenQuery(viewDirective(text))
   const polite=/^(?:请问)?(?:你|您)?(?:能不能|可不可以|能否|能|可以|方便)(?:帮我|替我|给我|把)/u.test(body)
   // A polite request for a named category still has an explicit target.
-  const tabRequest=/^(?:请你?|麻烦你?|帮我|能不能帮我)(?:切到|切换到|换到|转到)(?:技能|应用|插件|MCP)(?:那个|这个|那一|这一)?(?:分类|页签|栏目|栏)(?:行不|行不行|可以吗|好不好|行吗)[啊呀]?[?？]?$/iu.test(body)
+  const tabRequest=/^(?:请你?|麻烦你?|帮我|能不能帮我)(?:切到|切换到|换到|转到)(?:技能|应用|插件|MCP)(?:那个|这个|那一|这一)?(?:分类|页签|栏目|栏)[，,。]?(?:行不|行不行|可以吗|好不好|行吗)[啊呀]?[?？]?$/iu.test(body)
   const imperative=(polite||tabRequest?body.replace(/(?:可以|好|行)?吗[呀啊]?[?？]?$/u,'').replace(/[?？]$/u,''):body).replace(/^(?:你|您)?(?:能不能|可不可以|能否)(?:帮我|替我)?/u,'').replace(/(?:吧|呗|可以吗|行吗|好不好|好吗)[?？]?$/u,'')
   if(asksPosition(imperative)||askOnly.test(imperative)||/[?？]|(?:想知道|看看现在|看看当前|核对|确认一下|告诉我|读出|列出|念一下|是开|开着|开没|有没有|了没|了没有|哪种)/u.test(imperative))return readOnly
   // "搜索结果" names the displayed rows. It is not a request to type,
