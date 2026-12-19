@@ -4,7 +4,8 @@ import { commandWebsite } from './web'
 
 // Classify locally, before creating a session or forwarding a new step. Never
 // extract an imperative from the middle of a conversation or quoted speech.
-const address = /^(?:你好[，, ]*)?(?:随声助手|电脑助手|freefall|free fall)[，,：: ]*/iu
+const address = /^(?:(?:你好|嗨|hey)[，, ]*)?(?:随声助手|电脑助手|freefall|free fall|siren(?![a-z])|塞壬(?!之歌))[，,：: ]*/iu
+export const withoutAddress = (text: string) => text.replace(address,'').trim()
 const polite = /^(?:(?:请你?|麻烦你?|你帮我|帮我|帮忙|给我|替我|现在|先|再|然后|接着|继续|在后台|后台|please\b)[，, ]*)+/iu
 const question = /[?？]|(?:吗|嘛|呢|了没|没有|好不好|行不行|对不对|是不是|怎么样|怎么办|怎么弄|对吧|是吧|对吗|知道吧|了吗)[呀啊吧]?$|^(?:怎么|如何|为什么|有没有|要不要|能不能|是不是|你|他|她|我们|刚才|听说|比如|假如|如果)/iu
 const narration = /^(?:打开|关闭|点击|输入|搜索|保存|下载|安装|发送|删除|选择|复制|粘贴)(?:了|过|的是|的|完了|不了|不到|不动|以后|之后)|(?:以后就|之后就|的时候|这句话|这条指令|这个命令|就可以了|就行了|会不会|能不能|是不是|已经|我说|他说|她说|你说|刚才|昨天|刚刚|说过|说了|你看|你觉得|咱们|你们|我们|要不然)/u
@@ -19,6 +20,9 @@ const english = /^(?:open|launch|visit|go to|click|double click|select|type|ente
 // Only repair the command boundary, never the contents of a field or query.
 // Don't infer a click, send or deletion from a similar-sounding verb.
 function commandTranscript(text:string, recent:boolean) {
+  // Mandarin speech sometimes yields 三人 for 塞壬. It is not a wake word.
+  // During an active exchange only, allow inert labels and immediate stop.
+  if (recent) text = text.replace(/^三人[，, ]*(?=(?:停一下|显示编号|隐藏编号)[。！!]?$)/u,'')
   const prefix = text.match(polite)?.[0] ?? ''
   const words = text.slice(prefix.length)
   if (question.test(words) || narration.test(words) || /不要|别|不许|取消|禁止|如果|先不|暂时|等我/u.test(words)) return text
@@ -81,7 +85,18 @@ export function confirmedTranscript(local: string, final: string, preferClient: 
   const words = clientTranscript(commandTranscript(cleanSpeech(final).replace(address,'').trim(), true), preferClient)
   if (stopCommand(words) || endListening(words)) return words
   if (!words || !directedSpeech(words, true, preferClient)) return
-  if (clientCommands(local,preferClient) && !clientCommands(words,preferClient)) return
+  // Use a list here only for comparison of standalone ordinal follow-ups.
+  // Execution still requires a real, unexpired and visible list.
+  const compare = (text:string) => clientCommands(text,preferClient)
+    ?? clientCommands(text,preferClient,{list:'projects'})
+  const before = compare(local)
+  const after = compare(words)
+  if (before && !after) return
+  // Cloud punctuation can differ. Do not accept a different number, or
+  // turn navigation into the creation of a document on a second reading.
+  const protectedSteps = (steps: typeof before) => steps?.map(s=>s.target).filter(t =>
+    typeof t === 'object' && (t.kind === 'blank' || t.kind === 'numbers' || t.kind === 'pick' || t.kind === 'factory')) ?? []
+  if (JSON.stringify(protectedSteps(before)) !== JSON.stringify(protectedSteps(after))) return
   for (const action of ['发送','提交','删除','支付','转账','购买','卸载','安装','授权','确认','清空','密码','验证码']) {
     if ((words.includes(action) || local.includes(action)) &&
         words.replace(/[\p{P}\s]/gu,'') !== local.replace(/[\p{P}\s]/gu,'')) return
@@ -117,7 +132,7 @@ export class VoiceIntent {
     if (this.peaks[0]! < Math.max(.08,recent ? this.reference * .38 : 0)) return false
     if (question.test(body) || narration.test(body) || physical.test(body) ||
         /不要|不用|别|不能|禁止|如果|不许|密码|验证码|支付|删除|发送|授权|转账|提交/u.test(body)) return false
-    return /^(?:在?奥德赛|打开|切换|展开|折叠|收起|收集(?=(?:左|右)侧栏|侧边栏|底部面板)|关闭|回到|返回|新建|进入|按时间|按工作区|搜索|查看|启动|点开|open\b|switch to\b|go to\b)/iu.test(body)
+    return /^(?:在?奥德赛|打开|切换|展开|折叠|收起|收集(?=(?:左|右)侧栏|侧边栏|底部面板)|关闭|回到|返回|新建|创建|进入|按时间|按工作区|搜索|查找|查看|启动|点开|管理我的应用|(?:显示|隐藏|点击|点一下|点|选|选择)(?:按钮|控件)?编号|(?:点|点击|选|选择)?第[一二三四五六七八九十\d]|open\b|switch to\b|go to\b)/iu.test(body)
   }
 
   // Partial text belongs to the display only. Execution requires a

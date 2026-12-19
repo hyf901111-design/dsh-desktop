@@ -53,7 +53,7 @@ export function showSidebarSessionSearch(doc: Document, source: { results(query:
     const success = await ui.run(async () => { await source.open(result); return true }, '正在打开…')
     opening = false
     if (success) {
-      doc.dispatchEvent(new (doc.defaultView!.CustomEvent)('sherlock:search-session-opened', { detail: { sessionId: result.area === 'workspaces' ? result.sessionId : undefined } }))
+      doc.dispatchEvent(new (doc.defaultView!.CustomEvent)('sherlock:search-session-opened', { detail: { key: result.key, sessionId: result.area === 'workspaces' ? result.sessionId : undefined } }))
       ui.close()
     }
   }
@@ -72,6 +72,7 @@ export function showSidebarSessionSearch(doc: Document, source: { results(query:
         group.append(heading); list.append(group)
       }
       const row = doc.createElement('button'), title = doc.createElement('span')
+      row.dataset.sessionResult = result.key
       row.type = 'button'; title.dataset.uiPreserve = ''; title.textContent = result.title; title.title = result.title
       row.append(title)
       if (result.snippet) {
@@ -93,6 +94,7 @@ export function showSidebarSessionSearch(doc: Document, source: { results(query:
     if (rows.length < results.length && list.scrollTop + list.clientHeight >= list.scrollHeight - 80) appendPage()
   }, { passive: true })
   const render = (resetSelection = false) => {
+    list.setAttribute('aria-busy', String(searching))
     const focused = rows.indexOf(doc.activeElement as HTMLButtonElement)
     const previous = resetSelection ? undefined : results[active]?.key
     const next = source.results(input.value)
@@ -111,6 +113,7 @@ export function showSidebarSessionSearch(doc: Document, source: { results(query:
       return old && r.key === old.key && r.area === old.area && r.title === old.title && r.sessionId === old.sessionId && r.boardId === old.boardId && r.snippet === old.snippet
     })
     results = grouped
+    list.dataset.resultCount = String(results.length)
     if (same && size) { if (resetSelection) select(0); return }
     group = area = undefined; rows = []; list.replaceChildren()
     appendPage(size)

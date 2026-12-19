@@ -5,7 +5,7 @@ import type { ResearchVoiceEvent, ResearchVoiceRequest, ResearchVoiceState } fro
 import type { CommandExecution } from './execution'
 import { clientCommands } from '../../shared/command-navigation'
 import { cleanSpeech, stopCommand } from './utterance'
-import { confirmedTranscript, endListening, sendRequestKey, VoiceIntent } from './voice-intent'
+import { confirmedTranscript, endListening, sendRequestKey, VoiceIntent, withoutAddress } from './voice-intent'
 import { GameControls, type GameTarget } from './game'
 
 export type CommandView = {
@@ -41,7 +41,7 @@ export class CommandController {
 
   constructor(private voice: Pick<ResearchVoiceController, 'startCommand' | 'stop' | 'cancel'>,
     private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer' | 'clientFocused'>>, private draw: (state: CommandView) => void,
-    bindGame:()=>GameTarget|undefined=()=>undefined) {
+    bindGame:()=>GameTarget|undefined=()=>undefined, private onStop:()=>void=()=>{}) {
     this.game=new GameControls(bindGame,message=>this.update({message}))
   }
 
@@ -213,7 +213,7 @@ export class CommandController {
   }
 
   submit(value: string) {
-    if (!this.capture) this.dispatch(value.trim(),false)
+    if (!this.capture) this.dispatch(withoutAddress(value.trim()),false)
   }
 
   gameRejected() {
@@ -242,6 +242,7 @@ export class CommandController {
     }
     if (stopCommand(text)) {
       this.cancelTasks()
+      this.onStop()
       this.update({running:false, message:'已停止', error:false})
       return
     }
@@ -298,6 +299,7 @@ export class CommandController {
     this.endListening()
     this.pressed = false
     this.cancelTasks()
+    this.onStop()
     this.update({running:false, message:'已停止', error:false})
   }
 

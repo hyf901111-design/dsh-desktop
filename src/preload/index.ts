@@ -90,6 +90,7 @@ import { getFactoryProfile, getFactoryApp, setFactoryCatalogStorage, setFactoryP
 import { mountHomeAppShortcuts } from './home-app-shortcuts'
 import { mountNavigationShortcuts } from './navigation-shortcuts'
 import { runClientControl } from './command-navigation'
+import { commandNumbers } from './command-numbers'
 import { onSidebarAppSession } from './sidebar-app-sessions'
 import { defaultNavigationShortcuts, isFactoryAppId, type HomeApp, type NavigationRegion, type NavigationShortcut } from '../shared/navigation-shortcuts'
 import { mountImageGenerationFlow } from './image-generation-flow'
@@ -610,7 +611,12 @@ function initializeUi(): void {
   }
   ipcRenderer.on('quick-command:meter', (_, speech, level) => commandMotion.update(speech,level))
   window.addEventListener('pagehide', commandMotion.dispose, {once:true})
-  ipcRenderer.on('quick-command:shown', (_, shown) => command.setAttribute('aria-pressed', String(shown)))
+  const numbers = commandNumbers(document)
+  ipcRenderer.on('quick-command:shown', (_, shown) => {
+    if (!shown) numbers.clear()
+    command.setAttribute('aria-pressed', String(shown))
+  })
+  ipcRenderer.on('quick-command:clear-numbers',numbers.clear)
   mountAccountUi(document, async (action, input) => {
     if (['login', 'register', 'logout', 'password'].includes(action)) {
       await flushBeforeCreate()
@@ -1020,9 +1026,25 @@ function initializeUi(): void {
     commandNavigation.set(id, task)
     let ok = false
     try {
+      if (typeof app === 'object' && app.kind === 'numbers') {
+        if (app.value === 'show') { ok = numbers.show(); return }
+        if (app.value === 'hide') { numbers.clear(); ok = true; return }
+        const target = numbers.take(app.value)
+        if (!target) return
+        app = target
+      } else numbers.clear()
       const origin = workspaceSurfaceHost.current()
       const previous = commandBrowser
       commandBrowser = undefined
+      if (typeof app === 'object' && app.kind === 'factory') {
+        if (document.querySelector('.VOzbGW_overlay,dialog[open]')) return
+        await openNavigationApp(app.page,task.signal,'side')
+        const current = workspaceSurfaceHost.current()
+        ok = current?.surface === 'app-factory' && (app.page === 'manage-apps'
+          ? current.route === 'manage-apps'
+          : current.route !== 'manage-apps' && !!document.body.dataset.appFactoryProject)
+        return
+      }
       if (typeof app !== 'string' || app === 'home' || app === 'research' || app === 'note' || app === 'spreadsheet' || app === 'presentation') {
         ok = await runClientControl(document, app, task.signal, async (target, page) => {
           if (target !== 'home' && target !== 'plugin') return openNavigationApp(target, task.signal, 'side')
@@ -1031,7 +1053,7 @@ function initializeUi(): void {
           if (target === 'plugin') void integrationView.open('integrations/' + page).catch(() => {})
           else document.querySelector('[data-dsh-sidebar-root]')?.dispatchEvent(
             new CustomEvent('sherlock:sidebar-show-home', { bubbles: true, cancelable: true }))
-        })
+        }, launchWorkspaceProject)
         return
       }
       const surface = app === 'plugin' ? 'integrations' : app

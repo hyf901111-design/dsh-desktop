@@ -14,7 +14,14 @@ const destinations = {
 } as const
 export type ProjectApp = typeof projects[keyof typeof projects]
 export type CommandDestination = typeof destinations[keyof typeof destinations]
+export type ClientList = { list: 'projects' } | { list: 'search'; query?: string }
 export type ClientControl =
+  | { kind: 'numbers'; value: 'show' | 'hide' | number }
+  | { kind: 'blank'; app: ProjectApp }
+  | ({ kind: 'pick'; position: number } & ClientList)
+  | { kind: 'explore'; page: 'quick' | 'apps' | 'wallpapers' | 'usage' | 'close' }
+  | { kind: 'settings'; open: boolean }
+  | { kind: 'factory'; page: 'manage-apps' | 'app-factory' }
   | { kind: 'panel'; panel: 'left' | 'bottom' | 'right'; open: boolean }
   | { kind: 'order'; recent: boolean }
   | { kind: 'new-session' | 'recent-projects' | 'back-to-welcome' | 'close-search' }
@@ -28,7 +35,7 @@ type Step = { target: ClientTarget; message: string }
 
 const client = /^(?:(?:E\s*Work\s*)?(?:Odyssey|奥德赛|奥德塞|奥迪赛)(?:\s*客户端)?|E\s*Work(?:\s*客户端)?|当前客户端|客户端|应用内|内置)\s*(?:里面|里边|里|当中|中|内)?的?[，,:：\s]*/iu
 const polite = /^(?:(?:请你?|麻烦你?|你帮我|帮我|给我|帮忙|替我|先|再|接着|然后|现在)[，,\s]*)+/u
-const verb = /^(?:打开|进入|切换到|切到|启动|回到|返回到?|转到|显示|查看|前往|去)(?:一下)?\s*/u
+const verb = /^(?:打开|进入|切换到|切到|启动|回到|返回到?|转到|显示|查看|前往|去|点开|点击|点一下)(?:一下)?\s*/u
 const forbidden = /[\r\n?？]|^(?:不|别|如果|假如|比如|他说|她说|刚才|听说|我说|能否|你能)|(?:吗|呢|了没|好不好|行不行|是不是|怎么样|怎么办)[呀啊吧]?[。！!]?$/u
 
 // Accept the client name before or after the verb. A bare destination is
@@ -69,8 +76,60 @@ const panels = {
 const pluginPages = {'插件市场':'market/plugin','技能':'skills','技能列表':'skills','MCP':'mcp','已安装插件':'plugins','插件列表':'plugins','应用列表':'apps'} as const
 const tabs = {'工作':'work','对话':'work','文件':'files','知识库':'knowledge'} as const
 
-function control(words:string): Step | undefined {
+const explorePages = {'探索':'quick','快速开始':'quick','应用程序':'apps','主题壁纸':'wallpapers','管理用量':'usage','用量管理':'usage'} as const
+
+export function listAfter(target?: ClientTarget): ClientList | undefined {
+  if (typeof target !== 'object') return
+  if (target.kind === 'search') return {list:'search', query:target.query}
+  if (target.kind === 'recent-projects') return {list:'projects'}
+}
+
+function ordinal(value: string) {
+  const digit = (x: string) => '一二三四五六七八九'.indexOf(x)+1
+  if (/^[1-9]\d?$/u.test(value)) return Number(value)
+  if (value === '两') return 2
+  if (/^[一二三四五六七八九]?十[一二三四五六七八九]?$/u.test(value)) {
+    const [tens,ones] = value.split('十')
+    return (tens ? digit(tens) : 1)*10 + (ones ? digit(ones) : 0)
+  }
+  return value.length === 1 ? digit(value) : 0
+}
+
+// A short "the second one" only belongs to a list opened by this command
+// or by the last confirmed navigation. Never turn an ordinal into a selector.
+function selection(words: string, owner?: ClientList): Step | undefined {
+  const match = /^(打开|点开|点击|点一下|点|选择|选中|选|进入)?(?:一下)?(?:列表里?的?)?(?:第([1-9]\d?|[一二两三四五六七八九十]{1,3})|(最后一))[个条项份张篇](搜索结果|结果|会话|最近项目|项目)?$/u.exec(words)
+  if (!match) return
+  const [,verb,number,last,name] = match
+  if (!owner && !(name && verb)) return
+  const list: ClientList | undefined = !name ? owner : name.endsWith('项目') ? {list:'projects'} : {list:'search'}
+  if (!list || (owner && list.list !== owner.list)) return
+  const position = last ? -1 : ordinal(number!)
+  if (!position) return
+  return {target:{kind:'pick',position,...(owner ?? list)},message:'已打开'+(last?'最后一项':'第'+position+'项')}
+}
+
+function control(words:string, owner?: ClientList): Step | undefined {
   const compact = words.replace(/\s+/gu,'')
+  if (/^(?:显示|展开|打开|标出|标记)(?:屏幕|控件|按钮|界面)?编号$/u.test(compact))
+    return {target:{kind:'numbers',value:'show'},message:'说「点击编号三」选择，或说「隐藏编号」'}
+  if (/^(?:隐藏|关闭|收起|取消)(?:屏幕|控件|按钮|界面)?编号$/u.test(compact))
+    return {target:{kind:'numbers',value:'hide'},message:'已隐藏编号'}
+  const numbered = /^(?:点|点击|点一下|选择|选|打开)编号([一二两三四五六七八九十\d]{1,3})$/u.exec(compact)
+  if (numbered) return {target:{kind:'numbers',value:ordinal(numbered[1]!)},message:'已按编号打开'}
+  const pick = selection(compact,owner)
+  if (pick) return pick
+  if (/^(?:收起|关闭|退出)探索(?:页|面板)?$/u.test(compact))
+    return {target:{kind:'explore',page:'close'},message:'已关闭探索'}
+  if (/^(?:关闭|退出)设置(?:页|面板)?$/u.test(compact))
+    return {target:{kind:'settings',open:false},message:'已关闭设置'}
+  if (/^(?:(?:进入|打开|点击|点开|前往|切换到|查看)?管理我的应用|打开应用管理)$/u.test(compact))
+    return {target:{kind:'factory',page:'manage-apps'},message:'已打开管理我的应用'}
+  if (/^(?:打开|点击|进入|点开)?(?:创建|新建)(?:一个|个)?新?应用$/u.test(compact))
+    return {target:{kind:'factory',page:'app-factory'},message:'已打开创建应用页面'}
+  const blank = /^(?:点击|点开|点一下)?(?:新建|创建)(?:一[个份张篇本]|个)?空白的?(.+)$/u.exec(compact)?.[1]?.toUpperCase()
+  if (blank && Object.hasOwn(projects,blank))
+    return {target:{kind:'blank',app:projects[blank as keyof typeof projects]},message:'已新建空白'+blank}
   const direct = /^(展开|打开|显示|收起|折叠|隐藏|关闭|关掉)(?:一下)?(.+)$/u.exec(compact)
   const reverse = /^(?:把|将)(.+?)(展开|打开|收起来?|折叠|隐藏|关闭|关掉)$/u.exec(compact)
   const panel = direct?.[2] ?? reverse?.[1]
@@ -98,6 +157,11 @@ function control(words:string): Step | undefined {
   }
   if (!verb.test(compact)) return
   const name = compact.replace(verb,'')
+  const section = /^探索(?:页|面板)?$/u.test(name) ? '探索' : name.replace(/^探索(?:页|面板)?(?:的|里的)?/u,'')
+  if (Object.hasOwn(explorePages,section))
+    return {target:{kind:'explore',page:explorePages[section as keyof typeof explorePages]},message:'已打开'+section}
+  if (/^(?:客户端)?设置(?:页|面板)?$/u.test(name))
+    return {target:{kind:'settings',open:true},message:'已打开设置'}
   if (/^(?:最近项目|最近的项目|项目列表)$/u.test(name)) return {target:{kind:'recent-projects'},message:'已打开最近项目'}
   if (/^(?:应用首页|当前应用首页|欢迎页)$/u.test(name)) return {target:{kind:'back-to-welcome'},message:'已返回应用首页'}
   if (/^(?:会话搜索|搜索会话|对话搜索)$/u.test(name)) return {target:{kind:'search',query:''},message:'已打开会话搜索'}
@@ -137,6 +201,14 @@ export function clientTranscript(text: string, preferClient: boolean) {
   if (fixed !== text && clientCommands(fixed,preferClient)) return fixed
   if (!/绘画|工作曲|侧蓝/u.test(text) || /[「“《"]|名为|叫做?|标题为|输入|填入|粘贴|这(?:个|份|篇|张)(?:研究看板|看板|笔记|表格|演示)/u.test(text)) return text
   if (clientCommands(text, preferClient)) return text
+  // 会话 and 绘画 are homophones. Only resolve a search preamble in
+  // Odyssey with a document label or an explicit result selection.
+  if (preferClient && /^(?:搜索|查找)(?:一下)?\s*(?:历史)?绘画/u.test(text) &&
+      (/^(?:搜索|查找)(?:一下)?\s*(?:历史绘画|绘画\s*新(?:笔记|表格|演示|看板|工作|对话))/u.test(text) ||
+       /(?:然后|接着|再|[，,])\s*(?:打开|选|点击)(?:第[一二两三四五六七八九十\d]+|最后一)[条项个](?:搜索结果|结果)?[。！!]?$/u.test(text))) {
+    const candidate = text.replace('绘画','会话')
+    if (clientCommands(candidate,true)) return candidate
+  }
   const field = /^(在(?:历史)?)绘画((?:里|中)(?:搜索|查找).+)$/u.exec(text)
   if (field) {
     const candidate = field[1] + '会话' + field[2]
@@ -153,7 +225,7 @@ export function clientTranscript(text: string, preferClient: boolean) {
 
 // Compile every step before moving the UI. A failed or interrupted step
 // cannot fall through into a desktop click in a different application.
-export function clientCommands(text:string, preferClient=false): Step[] | undefined {
+export function clientCommands(text:string, preferClient=false, previousList?: ClientList): Step[] | undefined {
   if (text.length>360 || forbidden.test(text.trim())) return
   // Quoted project names and search text must never emit additional steps.
   if (/[「“《"].*(?:然后|接着|并且|[，,。；;]|再|并).*[」”》"]/u.test(text)) return
@@ -161,14 +233,14 @@ export function clientCommands(text:string, preferClient=false): Step[] | undefi
   // The on-device recognizer often omits a pause between expanding the
   // sidebar and choosing its order. Keep this boundary out of queries.
   const sequence = scoped.words.replace(/^((?:展开|打开)(?:左侧栏|左侧边栏|侧边栏))\s*(?=按(?:工作区|时间))/u, '$1，')
-  const parts = sequence.split(/(?:[，,。；;]\s*)?(?:然后|接着|并且|(?:并|再)(?=打开|切|展|收|显|关|看|进|新建|回到|返回|搜索|按|把|将))\s*[，,]?\s*|[，,；;。]\s*(?=打开|切换到|展开|收起|关闭|进入|回到|新建|按时间|按工作区)/u)
+  const parts = sequence.split(/(?:[，,。；;]\s*)?(?:然后|接着|并且|(?:并|再)(?=打开|切|展|收|显|关|看|进|新建|回到|返回|搜索|按|把|将|选|点|查看|创建))\s*[，,]?\s*|[，,；;。]\s*(?=打开|切换到|展开|收起|关闭|进入|回到|新建|按时间|按工作区|选|点|查看|创建|返回|折叠|切到|显示|搜索|查找)/u)
   // A fast speaker may omit the separator. Only split fixed navigation
   // nouns. Literal titles, search terms and dictation must stay intact.
   const commands = parts.flatMap(part => {
     // Opening or dismissing the search panel takes no literal query.
     const label = part.replace(/(?:打开|关闭)(?:会话|对话)搜索$/u,'')
     if (/[「“《"]|名为|叫做?|标题为|输入|搜索|查找|填入|粘贴|这(?:个|份|篇|张)|^[把将]/u.test(label)) return [part]
-    return part.split(/(?<=\S)\s*(?=打开|进入|切换到|展开|收起|折叠|回到|返回|关闭(?:会话|对话)搜索$)/u)
+    return part.split(/(?<=最近的?项目|项目列表)\s*(?=(?:选中?|选择|点(?:击)?)(?:第|最后))|(?<=\S)\s*(?=打开|进入|切换到|展开|收起|折叠|回到|返回|查看最近的?项目|关闭(?:会话|对话)搜索$)/u)
   })
   if (commands.length>5) return
   const steps:Step[]=[]
@@ -180,7 +252,7 @@ export function clientCommands(text:string, preferClient=false): Step[] | undefi
     if (!allowed && target?.app!=='odyssey-cyclops' && target?.app!=='odyssey-sirens') return
     if (target) steps.push({target:target.app,message:'已打开客户端'+target.label})
     else {
-      const step=control(words)
+      const step=control(words,steps.length ? listAfter(steps.at(-1)?.target) : previousList)
       if (!step) return
       steps.push(step)
     }

@@ -3,7 +3,7 @@ import { openSidebarAppSession } from './sidebar-app-sessions'
 import { findWorkspaceSession } from './workspace-view-shortcuts'
 import { requestWorkspaceProjects } from './workspace-welcome'
 
-type Control = ClientControl | ProjectApp | 'home'
+type Control = Exclude<ClientControl,{kind:'factory'|'numbers'}> | ProjectApp | 'home'
 type Panel = Extract<ClientControl, { kind: 'panel' }>['panel']
 type Open = (app: ProjectApp | 'home' | 'knowledge' | 'plugin', page?: string) => Promise<void>
 const tabSelectors = {
@@ -17,13 +17,20 @@ const titleKey = (value: string) => value.normalize('NFKC').trim().toLowerCase()
 
 // Each step acknowledges a specific UI state. Never retry a toggle or choose
 // a similarly named control when its owner is not mounted.
-export async function runClientControl(doc: Document, action: Control, signal: AbortSignal, open: Open) {
+export async function runClientControl(doc: Document, action: Control, signal: AbortSignal, open: Open,
+  create?: (app: ProjectApp, signal: AbortSignal) => Promise<string>) {
   const win = doc.defaultView!
   const body = doc.body.dataset
   const rail = () => doc.querySelector<HTMLElement>('[data-dsh-sidebar-root]')
   const search = () => doc.querySelector<HTMLInputElement>(searchInput)
-  const blocked = () => signal.aborted || !!doc.querySelector('.VOzbGW_overlay,dialog[open]:not(.srb-session-search)') ||
-    (!!search() && (typeof action === 'string' || action.kind !== 'search' && action.kind !== 'close-search'))
+  const kind = typeof action === 'string' ? undefined : action.kind
+  const explore = () => doc.querySelector<HTMLDialogElement>('dialog[data-explore-menu][open]')
+  const settings = () => doc.querySelector<HTMLElement>('.VOzbGW_panel')
+  const blocked = () => signal.aborted || !!doc.querySelector('dialog[open]:not(.srb-session-search,[data-explore-menu])') ||
+    (kind !== 'settings' && !!doc.querySelector('.VOzbGW_overlay')) ||
+    (kind !== 'explore' && kind !== 'settings' && !!explore()) ||
+    (!!search() && !(kind === 'search' || kind === 'close-search' ||
+      typeof action === 'object' && action.kind === 'pick' && action.list === 'search'))
   const wait = async (ready: () => boolean) => {
     const until = Date.now() + 2800
     while (!blocked()) {
@@ -54,6 +61,16 @@ export async function runClientControl(doc: Document, action: Control, signal: A
     if (!await wait(() => onWelcome(app))) return false
     return closeList()
   }
+  const projectReady = (app: ProjectApp, id: string) => {
+    const header = findWorkspaceSession(doc)
+    if (!id || header?.dataset.eworkNotesSession !== id) return false
+    if (app === 'note' && body.workspaceSurface === 'notes') return true
+    const mode = app === 'note' ? 'notes' : app
+    return !body.workspaceSurface && (header.querySelector<HTMLElement>('[data-conversation-view-id][aria-selected=true]')?.dataset.conversationViewId === mode ||
+      header.closest<HTMLElement>('[data-odyssey-page]')?.dataset.odysseyPage === mode)
+  }
+  const closeExplore = () => !explore() ||
+    (click(explore()?.querySelector('[data-explore-close]')) && wait(() => !explore()))
   if (blocked()) return false
   if (action === 'home') {
     await open('home')
@@ -61,6 +78,57 @@ export async function runClientControl(doc: Document, action: Control, signal: A
   }
   if (typeof action === 'string') return showWelcome(action)
   switch (action.kind) {
+    case 'settings': {
+      if (!await closeExplore() || blocked()) return false
+      if (action.open) {
+        if (!settings()) win.dispatchEvent(new win.Event('sherlock:settings-open'))
+        return wait(() => !!settings())
+      }
+      return !settings() || (click(settings()?.querySelector('.VOzbGW_close')) && wait(() => !settings()))
+    }
+    case 'explore': {
+      if (action.page === 'close') return closeExplore()
+      if (!explore() && !click(rail()?.querySelector('button[data-explore-trigger]'))) return false
+      const tab = () => explore()?.querySelector<HTMLButtonElement>('#odyssey-explore-'+action.page+'-tab')
+      if (!await wait(() => !!tab())) return false
+      const ready = () => !!tab() && !tab()!.hidden && tab()?.getAttribute('aria-selected') === 'true'
+      return ready() || (click(tab()) && wait(ready))
+    }
+    case 'blank': {
+      if (!create || !await showWelcome(action.app) || blocked() || !onWelcome(action.app)) return false
+      const id = await create(action.app,signal)
+      return wait(() => projectReady(action.app,id))
+    }
+    case 'pick': {
+      if (action.list === 'projects') {
+        const app = body.workspaceWelcomeApp
+        if (body.workspaceSurface !== 'app-welcome' || !app ||
+          !(app === 'research' || app === 'note' || app === 'spreadsheet' || app === 'presentation')) return false
+        const list = doc.querySelector(projectList)
+        if (!list || !await wait(() => !!list.querySelector('button[data-workspace-app-project]'))) return false
+        if (list !== doc.querySelector(projectList) || body.workspaceWelcomeApp !== app || body.workspaceSurface !== 'app-welcome') return false
+        const rows = list.querySelectorAll<HTMLButtonElement>('button[data-workspace-app-project]')
+        const row = rows[action.position < 0 ? rows.length - 1 : action.position - 1]
+        const id = row?.dataset.workspaceAppProject
+        return !!id && click(row) && wait(() => projectReady(app,id))
+      }
+      const field = search()
+      const list = field?.closest('dialog')?.querySelector<HTMLElement>('.srb-session-search-results')
+      if (!field || !list || !await wait(() => list.getAttribute('aria-busy') !== 'true')) return false
+      if (field !== search() || !list.isConnected || (action.query !== undefined && action.query !== field.value)) return false
+      const rows = list.querySelectorAll<HTMLButtonElement>('button[data-session-result]')
+      const row = rows[action.position < 0 ? Number(list.dataset.resultCount) - 1 : action.position - 1]
+      const key = row?.dataset.sessionResult
+      if (!key) return false
+      let opened = false
+      const accept = (event: Event) => { if ((event as CustomEvent).detail?.key === key) opened = true }
+      doc.addEventListener('sherlock:search-session-opened',accept)
+      try {
+        return click(row) && await wait(() => opened && !search())
+      } finally {
+        doc.removeEventListener('sherlock:search-session-opened',accept)
+      }
+    }
     case 'panel': return panel(action.panel, action.open)
     case 'order': {
       if (!await panel('left', true)) return false
@@ -106,8 +174,12 @@ export async function runClientControl(doc: Document, action: Control, signal: A
         (click(doc.querySelector<HTMLElement>('[data-workspace-app-recent]')) && wait(() => !!doc.querySelector(projectList))))
     case 'project': {
       if (!await showWelcome(action.app)) return false
-      const catalog = requestWorkspaceProjects(doc, action.app)
-      if (!catalog || catalog.loading || blocked()) return false
+      let catalog = requestWorkspaceProjects(doc, action.app)
+      if (catalog?.loading && !await wait(() => {
+        catalog = requestWorkspaceProjects(doc, action.app)
+        return !catalog?.loading
+      })) return false
+      if (!catalog || catalog.loading || blocked() || !onWelcome(action.app)) return false
       const matches = catalog.projects.filter(row => row.title && titleKey(row.title) === titleKey(action.title))
       const id = matches[0]?.id
       if (!id || matches.length !== 1) {
@@ -115,14 +187,7 @@ export async function runClientControl(doc: Document, action: Control, signal: A
         return false
       }
       await openSidebarAppSession(doc, action.app, id)
-      return wait(() => {
-        const header = findWorkspaceSession(doc)
-        if (header?.dataset.eworkNotesSession !== id) return false
-        if (action.app === 'note' && body.workspaceSurface === 'notes') return true
-        const mode = action.app === 'note' ? 'notes' : action.app
-        return !body.workspaceSurface && (header.querySelector<HTMLElement>('[data-conversation-view-id][aria-selected=true]')?.dataset.conversationViewId === mode ||
-          header.closest<HTMLElement>('[data-odyssey-page]')?.dataset.odysseyPage === mode)
-      })
+      return wait(() => projectReady(action.app,id))
     }
     case 'back-to-welcome':
     case 'new-session': {

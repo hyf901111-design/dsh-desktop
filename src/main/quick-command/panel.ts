@@ -151,7 +151,10 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
           if (request !== id || !isTrustedMainWindowEvent(event, host)) return
           cleanup()
           if (ok === true) resolve()
+          else if (typeof app === 'object' && app.kind === 'numbers') reject(Error('未找到可操作的编号，请在当前界面重新说「显示编号」'))
           else if (typeof app === 'object' && app.kind === 'project') reject(Error('未能打开唯一匹配的项目，请在最近项目中核对名称'))
+          else if (typeof app === 'object' && app.kind === 'pick') reject(Error('未打开该项，请核对当前列表和序号'))
+          else if (typeof app === 'object' && app.kind === 'blank') reject(Error('未确认新建成功，请先查看当前应用'))
           else reject(Error(typeof app === 'string' ? '客户端页面未打开，请检查当前工作区' : '当前页面无法完成此操作，请检查工作区'))
         }
         function abort() {
@@ -203,7 +206,10 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
         metering = !!state.speech
       }
       if (!window.isDestroyed()) window.webContents.send('quick-command:state', state)
-    },bindGame)
+    },bindGame,()=>{
+      execution.clearContext()
+      if (!contents.isDestroyed()) contents.send('quick-command:clear-numbers')
+    })
     const chord = 'Control+Alt+Space'
     let fallback = false
     function navigation(_: unknown, _url: string, inPlace: boolean, top: boolean) {

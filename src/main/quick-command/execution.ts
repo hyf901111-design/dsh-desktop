@@ -1,4 +1,4 @@
-import { clientCommands, type ClientTarget } from '../../shared/command-navigation'
+import { clientCommands, listAfter, type ClientList, type ClientTarget } from '../../shared/command-navigation'
 import { applicationRequest, selectWindow } from '../../../packages/dsh-research-task-runtime/quick-command-observation.js'
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
@@ -38,7 +38,7 @@ function claim(active: ActiveCommand, index: number) {
 export class CommandExecution {
   private workspace?: Promise<string>
   private session?: string
-  private recent?: { at: number; page?: Page; window?: WindowTarget; clientBrowser?:boolean }
+  private recent?: { at: number; page?: Page; window?: WindowTarget; clientBrowser?:boolean; list?:ClientList }
   private running?: ActiveCommand
   private readonly lifetime = new AbortController()
 
@@ -63,6 +63,7 @@ export class CommandExecution {
   }
 
   dispose() { this.lifetime.abort() }
+  clearContext() { this.recent = undefined }
 
   signalFor(sessionId: string, signal: AbortSignal) {
     if (!this.running || this.running.sessionId !== sessionId) throw Error('当前指令已停止')
@@ -256,7 +257,8 @@ export class CommandExecution {
     signal.throwIfAborted()
     const previous = this.recent
     this.recent = undefined
-    const local = this.navigate && clientCommands(text, preferClient)
+    const lastList = previous?.list && Date.now()-previous.at < 30_000 ? previous.list : undefined
+    const local = this.navigate && clientCommands(text, preferClient, lastList)
     const browser = !local && this.navigate ? clientBrowserRequest(text) : undefined
     const followBrowser = previous?.clientBrowser && Date.now()-previous.at<180_000
     const input = browser ?? (!local && followBrowser ? clientBrowserInput(text) : undefined)
@@ -273,7 +275,10 @@ export class CommandExecution {
         await this.navigate('browser',signal,input.address)
         signal.throwIfAborted()
       }
-      if (local?.at(-1)?.target==='browser' || input) this.recent = {at:Date.now(),clientBrowser:true}
+      const lastTarget = local?.at(-1)?.target
+      const list = listAfter(lastTarget)
+      if (list) this.recent = {at:Date.now(),list}
+      else if (lastTarget==='browser' || input) this.recent = {at:Date.now(),clientBrowser:true}
       if (input) return input.query ? '已在客户端浏览器请求搜索「'+input.query+'」' : '已在客户端浏览器请求打开 '+new URL(input.address).hostname
       return local!.map(step=>step.message).join('，')
     }
