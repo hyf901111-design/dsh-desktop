@@ -57,7 +57,7 @@ export function normalizeNavigationShortcuts(value: unknown): NavigationShortcut
   return {
     top: slots(record?.top, defaultNavigationShortcuts.top,
       (app): app is TopShortcut => app === 'messaging' || isNavigationApp(app)),
-    side: compactSidebar(slots(record?.side, defaultNavigationShortcuts.side, isNavigationShortcut))
+    side: compactSidebar(slots(record?.side, defaultNavigationShortcuts.side, isNavigationApp))
   }
 }
 
@@ -112,7 +112,7 @@ export function replaceNavigationShortcut(
     const top = Array.from({length: topShortcutCount}, (_, position) => ordered[position] ?? null)
     return top.every((slot, position) => value.top[position] === slot) ? value : { ...value, top }
   }
-  if (app === 'messaging') return value
+  if (app === 'messaging' || app === 'new-chat') return value
   const slots = value.side
   if (slots[index] === app) return value
   const next = [...slots]

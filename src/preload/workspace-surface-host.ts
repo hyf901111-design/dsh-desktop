@@ -301,11 +301,15 @@ export class WorkspaceSurfaceHost {
     };
     private onNavigate = (event: Event) => {
         const target = event.target as Element;
-        if(target?.closest?.('[data-sidebar-home],[data-sidebar-chat-entry],[data-sidebar-session-view],[data-sidebar-creation],[data-sidebar-add-workspace]')) return;
+        if(target?.closest?.('[data-sidebar-home],[data-sidebar-chat-entry],[data-sidebar-session-view],[data-sidebar-add-workspace]')) return;
         if (this.document.documentElement.dataset.sidebarFilter && target?.closest?.('[data-srb-workspace-list],[data-srb-section-header]')) return;
         if(this.departure && target?.closest?.('[data-dsh-sidebar-root] button,[data-dsh-sidebar-root] [role=row],.VOzbGW_trigger')) this.closeAll();
         if (!this.current())return;
-        if (this.current()?.surface === 'image-factory' && target?.closest?.('[data-sidebar-research-entry]')) return;
+        // History preflight snapshots the current canvas before it dispatches
+        // sidebar-document-will-open. Closing here would record the chat behind it.
+        if (this.current()?.surface === 'image-factory' && target?.closest?.(
+            '[data-sidebar-research-entry], [data-srb-workspace-list] [role=treeitem][aria-selected], .srb-board-title'
+        )) return;
         if (this.current()?.surface === 'notes' && target?.closest?.('[data-srb-tabs] [data-conversation-view-id]:not([data-conversation-view-id="notes"])')) { this.closeAll(); return; }
         // Account/settings entries ultimately click this existing native trigger.
         // Release inert and cancel the active surface before React mounts settings.

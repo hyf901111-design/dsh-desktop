@@ -488,38 +488,3 @@ button[data-messaging-entry] > [data-messaging-glyph] {
   width: var(--odyssey-sidebar-content-width);
   box-sizing: border-box;
 }
-
-/* Home's new conversation action moves into More in the expanded sidebar. */
-[data-sidebar-creation] {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: 5px;
-  padding-top: 7px;
-  border-top: 1px solid color-mix(in srgb,currentColor 12%,transparent);
-  align-items: center;
-  -webkit-app-region: no-drag;
-}
-[data-sidebar-creation]:not(:has(button:not([hidden]))) { display: none }
-[data-sidebar-creation] button {
-  width: 36px;
-  height: 36px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary, #888);
-  padding: 0;
-  cursor: pointer;
-}
-[data-sidebar-creation] button:not([hidden]) { display: grid; place-items: center }
-[data-sidebar-creation] button::before {
-  content: '';
-  width: 21px;
-  height: 21px;
-  background: currentColor;
-  mask: var(--navigation-glyph) center / contain no-repeat;
-}
-[data-sidebar-creation] button:is(:hover,:focus-visible) {
-  color: var(--dsw-alias-label-primary, inherit);
-  background: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb,currentColor 13%,transparent));
-}

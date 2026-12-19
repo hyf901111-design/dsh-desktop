@@ -27,3 +27,16 @@ it('keeps edge handles alive when the app replaces body contents, and removes th
   expect(win.document.querySelector('[data-odyssey-window-resize]')).toBeNull()
   await win.happyDOM.abort()
 })
+
+it('mounts X11 resize handles without claiming the native drag regions', async () => {
+  const { Window } = await import('happy-dom')
+  const { mountWindowResize } = await import('../src/preload/window-resize')
+  const win = new Window()
+  const doc = win.document as unknown as Document
+  const dispose = mountWindowResize(doc, () => {}, 'edges-only')
+  expect(doc.querySelector('[data-odyssey-window-resize]')).not.toBeNull()
+  expect(doc.documentElement.hasAttribute('data-odyssey-native-window-move')).toBe(false)
+  dispose()
+  expect(doc.querySelector('[data-odyssey-window-resize]')).toBeNull()
+  await win.happyDOM.abort()
+})

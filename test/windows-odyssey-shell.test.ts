@@ -24,7 +24,7 @@ describe('Windows Odyssey shell', () => {
     expect(preload).toContain("const useDesktopWindowControls = process.platform === 'linux' || process.platform === 'win32'")
     expect(preload).toContain("const useOdysseyShell = process.platform === 'darwin' || useDesktopWindowControls")
     expect(preload).toContain('useOdysseyShell ? mountExploreMenu')
-    expect(preload).toContain('{ explore: useOdysseyShell }')
+    expect(preload).toMatch(/\{ explore: useOdysseyShell(?:,| \})/)
     expect(preload).toContain('mountHomeThemes(document,')
   })
 
