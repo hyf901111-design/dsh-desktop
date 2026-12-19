@@ -314,6 +314,18 @@ export class IntegrationService {
         switch (command.type) {
             case 'snapshot': return { type: 'snapshot', snapshot: this.snapshot() };
             case 'skill-detail': return this.skillDetail(command);
+            case 'plugin-manifest': {
+                const plugin = this.entity('plugin', command.id) as PluginInstall;
+                if (plugin.ownerAccountId !== this.owner() || plugin.owner !== 'user' || plugin.sourceId !== 'local')
+                    throw new IntegrationError('ACCESS_DENIED', '只可读取当前账号自建的插件清单');
+                if (plugin.revision !== command.revision) throw new IntegrationError('VERSION_CONFLICT', '插件版本已变化');
+                const root = await assertManagedPackagePath(join(this.options.root, 'packages'), plugin.packageRoot);
+                const manifest = (await readSkillResource(root, 'manifest.json')).toString('utf8');
+                const current = this.entity('plugin', command.id) as PluginInstall;
+                if (current.revision !== plugin.revision || current.packageRoot !== root || manifestDigest(JSON.parse(manifest)) !== current.digest)
+                    throw new IntegrationError('VERSION_CONFLICT', '插件内容已变化，请重新检查');
+                return {type:'plugin-manifest',manifest};
+            }
             case 'connection-draft': return { type: 'draft', draft: this.draft(this.connection(command.id)) };
             case 'operation': return { type: 'operation', operation: this.operation(command.id) };
             case 'cancel-operation':
@@ -381,12 +393,40 @@ export class IntegrationService {
                 const preview = await this.skills.previewSkillImport(text(path, 4096)).catch(error => { throw new IntegrationError('INVALID_CONFIG', skillImportErrorMessage(error)); });
                 return { type: 'preview', preview: { previewId: preview.previewId, name: preview.name, description: preview.description, content: preview.bodyPreview, files: preview.files.map(file => file.path), warnings: preview.conflicts.map(conflict => `已有同名技能「${conflict.name}」，请明确选择替换或另存`) } };
             }
-            case 'import-skill': return this.mutate(command.type, command.meta, undefined, undefined, async (_target, signal) => {
+            case 'save-skill':
+            case 'import-skill': {
+              const editId = command.type === 'save-skill' ? command.id : undefined;
+              const owner = this.owner();
+              return this.mutate(command.type, command.meta, editId ? 'skill' : undefined, editId, async (_target, signal) => {
                 signal.throwIfAborted();
                 const manager = this.skills;
-                const receipt = await manager.commitSkillImport(command.previewId, command.mode).catch(error => { throw new IntegrationError('INVALID_CONFIG', skillImportErrorMessage(error)); });
+                const previous = editId ? this.entity('skill', editId) as SkillInstall : undefined;
+                if (previous) {
+                    if (previous.provider !== 'managed' || previous.ownerPluginId || previous.ownerAccountId !== owner)
+                        throw new IntegrationError('ACCESS_DENIED', '只能直接修改当前账号的个人技能。插件技能请在所属插件中更新。');
+                    await assertManagedPackagePath(join(this.options.root, 'skills'), previous.resourceRoot);
+                }
+                const receipt = await (command.type === 'save-skill'
+                    ? manager.saveDocument(command.content, previous)
+                    : manager.commitSkillImport(command.previewId, command.mode))
+                    .catch(error => { throw new IntegrationError('INVALID_CONFIG', skillImportErrorMessage(error)); });
                 try {
-                    await this.store.change(state => { signal.throwIfAborted(); const old = state.skills[receipt.id]; state.skills[receipt.id] = { id: receipt.id, name: receipt.name, description: receipt.description, provider: 'managed', source: '个人导入', sourceId: receipt.sourceId, version: String(receipt.version), ownerAccountId: this.owner(), enabled: true, revision: (old?.revision ?? 0) + 1, bodyDigest: receipt.digest, resourceRoot: receipt.installPath, connectionRequirements: receipt.dependencies, createdAt: old?.createdAt ?? Date.now() }; });
+                    await this.store.change(state => {
+                        signal.throwIfAborted();
+                        const old = state.skills[receipt.id];
+                        if (owner !== this.owner() || (old && old.ownerAccountId !== owner))
+                            throw new IntegrationError('ACCESS_DENIED', '当前账号已变化，请重新操作');
+                        if (previous && (old?.revision !== command.meta.expectedRevision || old.resourceRoot !== previous.resourceRoot))
+                            throw new IntegrationError('VERSION_CONFLICT', '技能已变化，请刷新后重试');
+                        state.skills[receipt.id] = {
+                            id: receipt.id, name: receipt.name, description: receipt.description, provider: 'managed',
+                            source: old?.source ?? (command.type === 'save-skill' ? '个人创建' : '个人导入'),
+                            sourceId: receipt.sourceId, version: String(receipt.version), ownerAccountId: owner,
+                            enabled: old?.enabled ?? true, revision: (old?.revision ?? 0) + 1,
+                            bodyDigest: receipt.digest, resourceRoot: receipt.installPath,
+                            connectionRequirements: receipt.dependencies, createdAt: old?.createdAt ?? Date.now()
+                        };
+                    });
                     manager.finalizeSkillImport(receipt);
                 }
                 catch (error) {
@@ -395,7 +435,8 @@ export class IntegrationService {
                 }
                 await this.refreshSkillSources();
                 return receipt.id;
-            });
+              });
+            }
             case 'dependencies': {
                 this.entity(command.kind, command.id);
                 const impact = await new DependencyIndex(this.store).impact(command.id);
@@ -789,7 +830,7 @@ export class IntegrationService {
             }
             for (const p of Object.values(state.plugins))
                 if ((!p.ownerAccountId || p.ownerAccountId === owner) && p.catalogKind !== 'skill')
-                    rows.push({ id: p.id, kind: 'plugin', tab: 'plugins', name: p.name, description: p.description, enabled: p.enabled, status: p.enabled ? '已启用' : '已停用', source: p.owner === 'bundled' ? 'EWork 内置' : '个人插件', revision: p.revision, removable: p.owner !== 'bundled', canRollback: !!p.previousVersion, marketEntryId: p.catalogEntryId, detail: `版本 ${p.version} · ${p.skillIds.length} 项技能` });
+                    rows.push({ id: p.id, kind: 'plugin', tab: 'plugins', name: p.name, description: p.description, enabled: p.enabled, status: p.enabled ? '已启用' : '已停用', source: p.owner === 'bundled' ? 'EWork 内置' : '个人插件', revision: p.revision, removable: p.owner !== 'bundled', canRollback: !!p.previousVersion, marketEntryId: p.catalogEntryId, ...(p.sourceId === 'local' && p.ownerAccountId === owner ? {editableContent:true,localPackageId:p.packageId} : {}), detail: `版本 ${p.version} · ${p.skillIds.length} 项技能` });
             for (const c of Object.values(state.connections))
                 if (c.ownerAccountId === owner) {
                     const tools = Object.values(state.tools).filter(tool => tool.connectionId === c.id);
@@ -814,7 +855,7 @@ export class IntegrationService {
             for (const skill of Object.values(state.skills))
                 if (!skill.ownerAccountId || skill.ownerAccountId === owner) {
                     const plugin = skill.ownerPluginId ? state.plugins[skill.ownerPluginId] : undefined;
-                    rows.push({ id: skill.id, kind: 'skill', tab: 'skills', name: skill.name, description: skill.description, enabled: skill.enabled, status: skill.enabled && (!plugin || plugin.enabled) ? '已启用' : '已停用', source: plugin ? `来自${plugin.name}` : skill.source, revision: skill.revision, invocationName:`ework-skill-${createHash('sha256').update(skill.id).digest('hex').slice(0,16)}`,invocationLabel:skillEnglishName('',skill.id,skill.name),removable: true });
+                    rows.push({ id: skill.id, kind: 'skill', tab: 'skills', name: skill.name, description: skill.description, enabled: skill.enabled, status: skill.enabled && (!plugin || plugin.enabled) ? '已启用' : '已停用', source: plugin ? `来自${plugin.name}` : skill.source, revision: skill.revision, ...(skill.ownerPluginId ? {ownerPluginId:skill.ownerPluginId} : skill.provider==='managed' && skill.ownerAccountId===owner ? {editableContent:true} : {}), invocationName:`ework-skill-${createHash('sha256').update(skill.id).digest('hex').slice(0,16)}`,invocationLabel:skillEnglishName('',skill.id,skill.name),removable: true });
                 }
         }
         return { revision: state.revision, ownerAccountId:owner??'',rows, historicalToolLabels: rows.filter(row=>row.kind==='connection'&&isBundledDatayesId(row.id)).flatMap(row=>datayesHistoricalTools.map(tool=>({wireName:`ework__t_${hash([row.id,tool.name]).slice(0,32)}`,label:row.name+' · '+tool.name}))),taskCapabilities: projectTaskCapabilities(state, owner), compatibilityStatus: owner ? this.compatibility.get(owner) : undefined, runtimeStatus: !owner ? '等待账户身份确认' : Date.now() - this.runtimeSeenAt < 30000 ? '运行时已连接' : '运行时尚未连接' };
