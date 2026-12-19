@@ -1,6 +1,6 @@
 import { spreadsheetOpeningGrid, spreadsheetOpeningParts } from '../workspace-opening-markup'
 import {address,blankSheet,parseRange,safeFormula,sheetName,label,validatedChart,workbookHasContent,workbookChartKinds,workbookChartPalettes,DEFAULT_WORKBOOK_CHART_PALETTE,SHEET_ROW_HEADER_WIDTH,SHEET_COLUMN_HEADER_HEIGHT,MAX_COLUMNS,MAX_ROWS,MAX_SHEETS,type Workbook,type WorkbookChart,type WorkbookChartLayout,type WorkbookComponent,type WorkbookComponentPlacement} from '../../shared/spreadsheet/workbook'
-import {chartKindLabels,escapeSheetText as text,inferChartFields,spreadsheetChartData,spreadsheetChartSvg} from './chart'
+import {automaticChartBox,chartDataBlock,chartKindLabels,escapeSheetText as text,inferChartFields,spreadsheetChartData,spreadsheetChartSvg} from './chart'
 import type {WorkbookRecord} from '../../main/spreadsheet/store'
 import type {SheetContextCommand,SheetEngine} from './engine'
 import {HorizontalAlign,isNullCell} from '@univerjs/core'
@@ -1387,16 +1387,20 @@ class SpreadsheetView{
   if(chart.layout)return this.sheetLayout(chart.layout)
   const previous=this.chartDefaults.get(chart.chartId)
   if(previous)return previous
-  const index=this.record.workbook?.charts?.filter(item=>item.sheetId===chart.sheetId).findIndex(item=>item.chartId===chart.chartId)??0
-  const offset=Math.max(0,index)%8*18,{r0,c0,r1,c1}=parseRange(chart.range)
+  const book=this.record.workbook
+  const siblings=(book?.charts??[]).flatMap(item=>{
+   if(item.sheetId!==chart.sheetId||item.chartId===chart.chartId)return []
+   const box=item.layout?this.sheetLayout(item.layout):this.chartDefaults.get(item.chartId)
+   return box?[box]:[]
+  })
+  const {r0,c0,r1,c1}=chartDataBlock(book?.sheets[chart.sheetId],parseRange(chart.range))
   const view=this.engine?.objectViewport(),current=this.current()?.getSheetId()===chart.sheetId
   const source=current&&this.engine?.objectRange({startRow:r0,startColumn:c0,endRow:r1,endColumn:c1})
   // Agent-created charts have no manual layout. Anchor to their data, so
   // opening the workbook at a different scroll position cannot move them.
-  const next=source&&view?this.clampObject({
-   x:Math.min(source.right+12,this.grid.clientWidth/view.zoom-view.headerX-416)+offset,
-   y:source.y+12+offset,width:400,height:278,space:'sheet'
-  }):this.initialObjectLayout(chart.sheetId,chart.range,400,278,offset)
+  const next=source&&view?this.clampObject(automaticChartBox(source,{
+   width:(this.grid.clientWidth-16)/view.zoom-view.headerX,height:(this.grid.clientHeight-16)/view.zoom-view.headerY
+  },siblings)):this.initialObjectLayout(chart.sheetId,chart.range,400,278)
   if(source&&view)this.chartDefaults.set(chart.chartId,next)
   return next
  }
