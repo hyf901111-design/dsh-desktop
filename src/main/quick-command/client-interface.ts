@@ -4,7 +4,7 @@ import { positionedNames, readRowAttributes } from './interface-rows'
 import { BoardControls } from './interface-board'
 import { taskGroups, groupLabels } from './interface-facets'
 import { interfaceFacts, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
-import { corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
+import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
 import { interfacePlan, interfaceVeto, type InterfacePlan, type InterfaceNavigation, type InterfaceStep } from './interface-intent'
 
 import { nativeCandidate, runNativeView, type InterfaceCommand, type ViewPort, type LibraryHistory } from './interface-native'
@@ -149,8 +149,9 @@ export class ClientInterface {
       spokenOption(text,local,view):undefined
     const counted=local&&!request.readOnly&&['scheduled','integrations'].includes(view.surface)&&view.fields.search&&
         countedViewSearch(text,local,view.groups?.results?.names??[])
-    const {steps,facts,needsOption}:InterfacePlan=counted
-      ? {steps:[{field:'search',value:counted}],facts:[]}
+    const clear=local&&!request.readOnly&&clearInCurrentGroup(text,local,view)
+    const {steps,facts,needsOption}:InterfacePlan=counted||clear
+      ? {steps:[{field:'search',value:counted||''}],facts:clear?['filters']:[]}
       : interfacePlan(option?.explicit??text,view)
     // A corroborated verb still has to resolve to exactly the agreed
     // on-screen option. The normal planner cannot add a second step.
@@ -174,7 +175,7 @@ export class ClientInterface {
       return reply(await this.probe({token:view.token},signal),fields)
     }
     if(request.readOnly)throw Error('上一步未确认，已跳过界面变更')
-    if(local&&!needsOption&&!option&&!counted){
+    if(local&&!needsOption&&!option&&!counted&&!clear){
       if(protectedInterfaceRead(local))throw Error(rejected)
       const other=interfacePlan(local,view).steps
       const only=steps.length===1&&steps[0]

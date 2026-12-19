@@ -5,7 +5,7 @@ import { createWorkHost } from '../src/main/quick-command/workspace-host'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { beforeAll, afterAll, expect, it, vi } from 'vitest'
-import { corroborateQuery, pendingViewQualifier, qualifiedInterface } from '../src/main/quick-command/interface-speech'
+import { pairedInspection,clearInCurrentGroup,corroborateQuery, pendingViewQualifier, qualifiedInterface } from '../src/main/quick-command/interface-speech'
 import { countedViewSearch } from '../src/main/quick-command/interface-query'
 import { sameSpokenViewCommand } from '../src/main/quick-command/interface-choice'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
@@ -645,6 +645,10 @@ it('requires a literal character count and visible evidence before using a short
     expect(await run('现。在这俩任务的状态分别咋样啊，各自名字也说下')).toMatch(/东区晨报.*已暂停.*夜间潮汐.*已暂停/)
     expect(await run(a,b)).toMatch(/1 条任务/)
     expect(await run('当前这些结果的名称、任务类型还有状态都念下呗')).toMatch(/夜间潮汐.*组件任务/)
+    const clear='就把搜索词清掉就行，还是只看组建任务？'
+    const local='就把搜索词清掉就行，还是之看组建任务。'
+    expect(clearInCurrentGroup(clear,local,{...snapshot(),surface:'scheduled',fields:{search:[]},facts:{filters:'当前选择全部、全局任务'}})).toBe(false)
+    expect(await run(clear,local)).toMatch(/搜索框为空.*2 条任务.*组件任务/)
     expect(await state()).toMatchObject({focus:'draft',hovered:true,text:'保留原稿',violations:[]})
   }finally{await page.close()}
 })
@@ -656,4 +660,16 @@ it('reads activation per selected row, retaining both positive and negative subs
     await run('搜一下排版')
     expect(await run('看刚才搜出来的结果，哪些能用，哪些没启用，顺便说下名字')).toMatch(/手册排版.*图文排版/)
   }finally{await page.close()}
+})
+
+it('corroborates an unchanged inspection across a disrupted protective lead-in, never a different object or act',()=>{
+  const tail='最右边的卡片有多宽，叫什么名字？'
+  const clean='看板别动啊，'+tail
+  expect(pairedInspection('看板，别逗吗？'+tail,clean)).toBe(clean)
+  for(const prefix of ['看板别读啊','列表别动啊','看板不对','看板不看啦','看板别问','看板别等','看板别动，打开设置','看板别显示']){
+    expect(pairedInspection(prefix+tail,clean),prefix).toBeUndefined()
+  }
+  expect(pairedInspection(clean.replace('右','左'),clean)).toBeUndefined()
+  expect(pairedInspection(clean+'改名叫展厅',clean)).toBeUndefined()
+  expect(pairedInspection('看板别动啊，把这个卡片宽度改为290像素',clean)).toBeUndefined()
 })

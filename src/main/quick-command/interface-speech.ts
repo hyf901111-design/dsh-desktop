@@ -105,6 +105,9 @@ export function pendingViewQualifier(text:string){
   if(incomplete&&!withdrawnRequest(incomplete[1]!)&&surface.test(incomplete[1]!)&&question.test(incomplete[1]!)&&!danger.test(incomplete[1]!))return true
   const check=/^(.{1,55}?)(?<!不)对不对(?:还|以|(?:还有|跟|以及|或)[左右边侧栏面板屏部底下是否也开着有没有打当前的那块]{0,14})$/u.exec(words)
   if(check&&!withdrawnRequest(check[1]!)&&surface.test(check[1]!)&&/核对|确认|查|检查/u.test(check[1]!)&&!danger.test(check[1]!))return true
+  const protectedFormat=words.replace(/(?:其[他余它]?|别的?)(?:的)?(?:格|类|格式|类型)?(?:暂时|就|都|先)?(?:不|不用|不要)?$/u,'')
+  if(protectedFormat!==words&&onlyFormats(protectedFormat+'别的不用管'))return true
+  if(/就$/u.test(words)&&undoTarget(words.slice(0,-1)))return true
   if(withdrawnRequest(words))return false
   // A trailing return-to-previous clause has no authority until the
   // complete named undo is checked against the actual change receipt.
@@ -116,12 +119,17 @@ export function pendingViewQualifier(text:string){
   if(continuation&&(undoBoard(continuation[1]!)||undoFileFilter(continuation[1]!)))return true
   const remainder=/^(.{3,78}?)(?:其他?|其它?|其余|别的?)(?:的|条件)?(?:就|都)?(?:不|不用|不要|别)?(?:再)?$/u.exec(words)
   if(remainder&&scopedQuery(remainder[1]!+'别的不用加'))return true
-  if(/删$/u.test(words)&&singleClear(words+'掉')==='搜索词')return true
+  if(/删$/u.test(words)&&clearOnly(words+'掉')==='清空搜索词')return true
+  // A past-tense reference to the search box often arrives a word at a
+  // time. Only hold an unfinished label. No text following it is a query.
+  const pendingSearch=/^(?:把|将|请你?|帮我|再|先|给我){0,5}(?:刚才|之前|刚刚)(?:的)?搜索(?:(\p{Script=Han})\p{Script=Han}{0,3}的?(?:内|内容|字|文字|关键词)?)?$/u.exec(words)
+  if(pendingSearch&&(!pendingSearch[1]||sameLabel('框',pendingSearch[1])||sameLabel('栏',pendingSearch[1]))&&
+     !/不|别|输入|密码|取消|删除|发给|提交|停|算了/u.test(words))return true
   if(/就$/u.test(words)&&singleClear(words+'行')==='搜索词')return true
   const clear=/^(.{3,50}?)(?:现|当|刚|之|(?:(?:现在|当前|之前|刚才)的?)?(?:任|任务)?(?:状|状态|类|类型|分|分类|排|排序|页|页签|格|格式)?(?:先|也|都)?(?:别|不|不用|不要)?)$/u.exec(words)
-  if(clear&&clear[1]!.length<words.length&&singleClear(clear[1]!)==='搜索词')return true
+  if(clear&&clear[1]!.length<words.length&&clearOnly(clear[1]!)==='清空搜索词')return true
   const prefix=words.replace(/(?:先)?(?:别|不用|不要)(?:改动?|动|修改|换|切换?)?(?:(?:现在|原来|当前|刚才)的?)?(?:其|其他|其他筛|其他条|状|类|分|排|页)?$/u,'')
-  if(prefix!==words&&singleClear(prefix))return true
+  if(prefix!==words&&clearOnly(prefix))return true
   if(/(?:状态|类型)(?:就|先|都|暂时)?(?:不|不用|别|不要?)$/u.test(words)&&/(?:只|仅)(?:看|显示|留|保留)|筛选?出/u.test(words))return true
   return words.length<=90&&!withdrawnRequest(words)&&
     /(?:只|仅)(?:看|显示|保留|留|筛出)(?:PDF|PPTX?|Excel|Word|Markdown|表格|文档|幻灯片|图片|照片|视频|音频|和|跟|以及|、|与|的|文件)+(?:就行|即可)?[其别的它他格件类型式文暂时先都就一律不用要显示列出来源现]{1,16}$/iu.test(words)
@@ -291,4 +299,40 @@ export function boardMeasurement(raw:string) {
   if(text.length>96)return
   const match=/^((?:请你?|先|麻烦你?|帮我|把|给我|将|当前|现在|我|刚才){0,6}(?:选中的?|选的|圈选的?|[左右][上下]角?|第[一二两三四五六七八九十0-9]{1,3})(?:那|这)?(?:个|张|块)?(?:组件|卡片)的?(?:宽度?|高度?)(?:帮我|给我)?(?:调|调整|改|变|设|设置)(?:成|到|为)(?:[1-9]\d{0,4}|[一二两三四五六七八九十百千零]{1,9})(?:个)?)(\p{Script=Han}{2}|px)(?:就好|就行|即可)?(?:(?:其它|其他|其余|别的)(?:的|部分|地方|内容)?(?:都)?(?:不变|照旧|不用改动?|别动|不要动|保持原样))?[哈啊吧呀]?$/iu.exec(text)
   if(match&&(/^(?:px|像素)$/iu.test(match[2]!)||sameLabel(match[2]!,'像素')))return match[1]+'像素'
+}
+
+// A leading protection can sound different between the on-device and
+// cloud finals. Both must still contain the exact same scope and question.
+// The UI controller always demotes this route to an inspection.
+export function pairedInspection(cloud:string,local:string) {
+  if(cloud===local||cloud.length>120||local.length>120||!local.includes('别'))return
+  const words=(s:string)=>s.replace(/[\s，,。！!？?]/gu,'')
+  const a=words(local), b=words(cloud)
+  const stem=/^((?:研究)?(?:画布|看板|画板|卡片|列表|页面|屏幕|界面|筛选|分类|排序|内容|条件)(?:请|先)?别)(动|碰|改)[啊呀哦哈]?(.{6,90})$/u.exec(a)
+  if(!stem||!b.startsWith(stem[1]!)||!b.endsWith(stem[3]!))return
+  const sound=b.slice(stem[1]!.length,-stem[3]!.length)
+  if(!/^\p{Script=Han}[啊呀哦哈吗嘛]?$/u.test(sound)||/等|停|走|干|删|发|点|做|写|说|算|撤|不|关|开|转|换/u.test(sound))return
+  if(syllables(stem[2]!).slice(0,2)!==syllables(sound[0]!).slice(0,2))return
+  if(!protectedInterfaceRead(local)||!question.test(stem[3]!)||danger.test(stem[3]!)||withdrawnRequest(stem[3]!))return
+  return local
+}
+
+// "Clear the query and keep showing this subset" is a single mutation.
+// The named facet must already be active. A discrepancy cannot add or
+// change a second filter, even when its label happens to sound similar.
+export function clearInCurrentGroup(primary:string,other:string,view:InterfaceSnapshot){
+  if(view.surface!=='scheduled'||!view.facts.filters||!view.fields.search)return false
+  const split=(text:string)=>/^(.{2,36}?)(还是|继续|照旧|依然)(.{4,13}?)$/u.exec(text.replace(/[\s，,。！!]/gu,'').replace(/[?？]$/u,''))
+  const x=split(primary),y=split(other)
+  if(!x||!y||/[?？]$/u.test(primary)&&/[?？]$/u.test(other)||
+      clearOnly(x[1]!)!=='清空搜索词'||clearOnly(y[1]!)!=='清空搜索词')return false
+  const active=view.facts.filters.replace(/^当前选择/u,'').split('、')
+  for(const name of [...Object.values(interfaceFields.type),...Object.values(interfaceFields.status)]){
+    if(!active.includes(name)||name.startsWith('全部'))continue
+    const label=name.endsWith('任务')?name:name+'任务'
+    for(const verb of ['只看','只留','仅显示','只显示','只保留']){
+      if(x[3]!.startsWith(verb)&&sameLabel(x[3]!,verb+label)&&sameLabel(y[3]!,verb+label))return true
+    }
+  }
+  return false
 }

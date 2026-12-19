@@ -1291,10 +1291,13 @@ it('refreshes at speech onset if the preconnected stream has too little silence 
 it('buffers a partial view qualification on device until it is complete, including a retraction and a missing syllable',async()=>{
   for(const [mode,stem,interim,tail] of [
     ['knowledge','列表只显示PDF和Word','别格式暂时别','别的格式暂时别出来'],
+    ['knowledge','这些文件里就留表格','别的先不','别的先不管'],
+    ['knowledge','我想撤销刚才知识库的排序','回到之前的排列就','回到之前的排列就行'],
     ['integrations','把搜索词清掉','别换分','别换分类'],
     ['scheduled','暂停的组件任务有哪些','页面别乱','页面别乱动'],
     ['integrations','在当前技能分类里搜一下通告这个关键词','别的不用','别的不用加'],
     ['integrations','把之前搜的关键词删掉','现在的分类别','现在的分类别动'],
+    ['integrations','把刚才搜索框里的内容','删','删掉，分类不用动哈'],
     ['research','撤销上一步画布操作','我要恢','我要恢复之前的布局'],
     ['research','把选中的卡片宽度调成300像素','别的别','别的别动'],
     ['research','请撤回刚才给卡片改标题','的那一','的那一步操作'],
@@ -1312,7 +1315,7 @@ it('buffers a partial view qualification on device until it is complete, includi
       await vi.waitFor(()=>expect(first.frames).toHaveLength(1))
       f.emit({type:'partial',text:stem+'，'+interim})
       f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,3)})
-      expect(first.signal.aborted).toBe(false)
+      expect(first.signal.aborted,stem+'，'+interim).toBe(false)
       expect(first.frames).toHaveLength(1)
       const text=stem+'，'+(withdrawn?'别操作，算了':tail)
       f.emit({type:'partial',text})
@@ -1329,4 +1332,23 @@ it('buffers a partial view qualification on device until it is complete, includi
       expect(f.run).not.toHaveBeenCalled()
     }finally{f.panel.dispose()}
   }
+})
+
+it('routes noisy leading UI protection only as a read, even with a usable cloud result',async()=>{
+  const binding={mode:'research',sessionId:'board',ownerAccountId:'qa',generation:'fixture'}
+  const run=vi.fn(async(_command:unknown)=> '卡片已读取')
+  const editor=vi.fn(async()=> 'document changed')
+  const f=commandCapture({workspace:{current:()=>binding,run:editor},ui:{run}})
+  try{
+    const text='看板别动啊，现在还选中的那张叫啥来着还有宽度多少？'
+    startPhrase(f,text)
+    await vi.waitFor(()=>expect(f.turns[0]?.frames).toHaveLength(1))
+    pause(f,text)
+    await vi.waitFor(()=>expect(f.turns[0]?.finished).toBe(true))
+    f.turns[0]!.receive({type:'final',text:text.replace('看板别动啊，','看板，别逗吗？')})
+    await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+    expect(run.mock.calls[0]?.[0]).toMatchObject({readOnly:true,binding})
+    expect(f.run).not.toHaveBeenCalled()
+    expect(editor).not.toHaveBeenCalled()
+  }finally{f.panel.dispose()}
 })
