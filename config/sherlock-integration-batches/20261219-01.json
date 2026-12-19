@@ -11,21 +11,45 @@
         "schemaVersion": 1,
         "featureName": "从普通对话发布和更新本地应用、右侧快捷入口、可排序导航、聊天检索与应用管理会话",
         "branch": "codex/feat/chat-app-publish-20261219",
-        "baseCommit": "65df356181935df3c28da8522d50ebb344b39676",
-        "tipCommit": "bb16f7972a2c5eac9bf850ec80b551c88ed23624",
+        "baseCommit": "bb16f7972a2c5eac9bf850ec80b551c88ed23624",
+        "tipCommit": "15b2fa50573116127179892b5bf1295028a44882",
         "commits": [
           {
-            "commit": "bb16f7972a2c5eac9bf850ec80b551c88ed23624",
+            "commit": "15b2fa50573116127179892b5bf1295028a44882",
             "parents": [
-              "65df356181935df3c28da8522d50ebb344b39676"
+              "bb16f7972a2c5eac9bf850ec80b551c88ed23624"
             ],
-            "subject": "在真实对话含插件上下文与技能目录时定位最后一条用户发布指令"
+            "subject": "同步中间区和右侧屏同一应用的已保存数据并隔离失败写入、草稿和账号"
           }
         ],
         "files": [
           {
             "status": "M",
             "path": "packages/dsh-research-task-runtime/chat-app-publication.js"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/panel.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/runtime.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/storage.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/app-factory-storage.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-storage-browser.test.ts"
           },
           {
             "status": "M",
@@ -64,12 +88,13 @@
               "test/app-factory-models.test.ts",
               "test/app-factory-bundle-electron.test.ts",
               "test/app-factory-bundles.test.ts",
-              "test/sidebar-search-readability-browser.test.ts"
+              "test/sidebar-search-readability-browser.test.ts",
+              "test/app-factory-storage-browser.test.ts"
             ],
             "outcome": "passed",
             "summary": "对话发布与版本、右侧菜单、双向导航、消息与联系人检索、插件及定时任务工作区聚焦检查通过",
-            "verifiedCommit": "bb16f7972a2c5eac9bf850ec80b551c88ed23624",
-            "completedAt": "2026-12-19T15:29:22Z",
+            "verifiedCommit": "15b2fa50573116127179892b5bf1295028a44882",
+            "completedAt": "2026-12-19T15:56:14Z",
             "timeoutMs": 240000
           },
           {
@@ -80,8 +105,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "bb16f7972a2c5eac9bf850ec80b551c88ed23624",
-            "completedAt": "2026-12-19T15:29:39Z",
+            "verifiedCommit": "15b2fa50573116127179892b5bf1295028a44882",
+            "completedAt": "2026-12-19T15:56:34Z",
             "timeoutMs": 300000
           }
         ],
@@ -90,7 +115,7 @@
           "summary": "使用 Chrome、原生渲染器补丁、临时 SQLite 项目和隔离插件服务验证多份发布、版本切换、确认与取消、横竖拖动、聊天定位及工作区表单。真实共享客户端在集成工作树构建后单独验收。"
         },
         "acceptanceCriteria": [
-          "对话指令与成果菜单均能预览和发布本地应用，原会话改版保留入口、版本和数据",
+          "对话指令与成果菜单均能预览和发布本地应用，原会话改版保留入口、版本和数据，同一账号已发布单页应用在中间和右侧之间接收存储更新",
           "右侧加号入口支持确认添加及移除，永久删除另行确认并保留原会话源文件",
           "展开及折叠侧栏都能拖动换序，超出可用宽高的固定项可从更多访问",
           "全局查询本账号聊天记录和联系人，最近会话入口能定位原消息，深浅色搜索文字与消息摘要清晰可读",
@@ -100,32 +125,7 @@
           "仅限本机构建，不做线上迁移、发版或自动推广。",
           "本地发布需要可独立运行的前端或可在客户端隔离构建的项目。外部 OAuth 和实际发信、定时执行不使用用户账号测试。"
         ],
-        "generatedAt": "2026-12-19T15:29:48Z"
-      },
-      "merged": {
-        "mergeCommit": "78820408b64e3e030549f03bcf47dedd004c0522",
-        "verificationCommit": "78820408b64e3e030549f03bcf47dedd004c0522",
-        "checks": [
-          {
-            "argv": [
-              "npx",
-              "vitest",
-              "run",
-              "--testTimeout",
-              "60000",
-              "test/workspace-mode-welcome.test.js",
-              "test/client-mode-profile.test.js",
-              "test/client-capabilities.test.js",
-              "test/knowledge-composer.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npx vitest run --testTimeout 60000 test/workspace-mode-welcome.test.js test/client-mode-profile.test.js test/client-capabilities.test.js test/knowledge-composer.test.js",
-            "verifiedCommit": "78820408b64e3e030549f03bcf47dedd004c0522",
-            "completedAt": "2026-12-19T15:30:08.810Z",
-            "timeoutMs": 240000
-          }
-        ],
-        "recordedAt": "2026-12-19T15:30:08.810Z"
+        "generatedAt": "2026-12-19T15:56:38Z"
       }
     }
   ],
