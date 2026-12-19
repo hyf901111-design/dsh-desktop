@@ -242,3 +242,69 @@ it('reads both sides of a facet and uses dictated character counts only as a bou
     expect(await state()).toMatchObject({text:'保留原稿',hovered:true,focus:'draft',violations:[]})
   }finally{await page.close()}
 })
+
+it('uses the active view as the vocabulary for unfamiliar option labels and validates the result locally',async()=>{
+  const {page,probe,navigate,state}=await fixture()
+  const model=vi.fn().mockResolvedValue('{"id":"status.completed","quote":"收工"}')
+  const ui=new ClientInterface(probe,navigate,()=>true,model)
+  const run=(text:string,local=text)=>ui.run({text,local},new AbortController().signal,vi.fn())
+  try{
+    const text='定时任务里只留收工的那批，顺便念一下名字'
+    expect(await run(text)).toMatch(/已完成.*1 条任务.*展厅清点/)
+    expect(model).toHaveBeenCalledOnce()
+    expect(model.mock.calls[0]![0]).toMatch(/status.completed/)
+    expect(model.mock.calls[0]![0]).not.toMatch(/西区|晨报|展厅|清点|status.all|脚本|command:|search|category/)
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({filter:'completed',text:'保留原稿',hovered:true,focus:'draft',violations:[]})
+    for(const [a,b] of [[text,'只留跟进中的任务'],[text,'只看开启的任务'],['只看还没完成的任务'],['只看已完成的或暂停的'],[text+'，我说错了算了']]){
+      await expect(run(a!,b)).rejects.toThrow()
+    }
+    expect(model).toHaveBeenCalledOnce()
+    expect(await state()).toMatchObject({filter:'completed',violations:[]})
+  }finally{await page.close()}
+})
+
+it('never grants the model search, navigation, missing choices, compound writes, or a stale view',async()=>{
+  const probe=vi.fn(async(_request:InterfaceRequest)=>snapshot())
+  const navigate=vi.fn()
+  const model=vi.fn()
+  const ui=new ClientInterface(probe,navigate,()=>true,model)
+  const text='只看挂起的任务'
+  const run=(readOnly=false)=>ui.run({text,local:text,readOnly},new AbortController().signal,vi.fn())
+  await expect(run(true)).rejects.toThrow()
+  expect(model).not.toHaveBeenCalled()
+  for(const output of [
+    'null','{}','[]','{"id":"search","quote":"挂起"}','{"id":"type.component","quote":"挂起"}',
+    '{"id":"status.paused","quote":"挂起来的"}','{"id":"status.all","quote":"挂起"}',
+    '{"id":"status.paused","quote":"挂起","go":"plugin"}','{"id":"status.paused","quote":"任务"}',
+  ]){
+    model.mockResolvedValueOnce(output)
+    await expect(run()).rejects.toThrow(/唯一/)
+  }
+  expect(navigate).not.toHaveBeenCalled()
+  expect(probe.mock.calls.every(([r])=>!r.change)).toBe(true)
+  const {page,probe:live,state}=await fixture()
+  try{
+    const controller=new ClientInterface(live,navigate,()=>true,async()=>{
+      await page.evaluate(()=>(window as any).land('plugin'))
+      return '{"id":"status.paused","quote":"挂起"}'
+    })
+    await expect(controller.run({text},new AbortController().signal,vi.fn())).rejects.toThrow()
+    expect(await state()).toMatchObject({violations:[]})
+  }finally{await page.close()}
+})
+
+it('releases the command queue after cancellation even when an interpreter stalls',async()=>{
+  const probe=vi.fn(async()=>snapshot())
+  const navigate=vi.fn()
+  const signal=new AbortController()
+  const model=vi.fn(()=>new Promise<string>(()=>{}))
+  const ui=new ClientInterface(probe,navigate,()=>true,model)
+  const pending=ui.run({text:'只看挂起的任务'},signal.signal,vi.fn())
+  await Promise.resolve()
+  expect(model).toHaveBeenCalledOnce()
+  signal.abort(Error('用户接管'))
+  await expect(pending).rejects.toThrow('用户接管')
+  expect(probe).toHaveBeenCalledOnce()
+  expect(navigate).not.toHaveBeenCalled()
+})

@@ -1,3 +1,4 @@
+import { optionPhrase } from './interface-choice'
 import { nativeCandidate } from './interface-native'
 import { protectedInterfaceRead, qualifiedInterface, interfaceLabels, sameLabel, viewDirective } from './interface-speech'
 import { clientCommands, type ClientControl } from '../../shared/command-navigation'
@@ -6,7 +7,7 @@ import { safeInterfaceQuery, type InterfaceChange, type InterfaceFact, type Inte
 
 export type InterfaceNavigation = 'scheduled'|'plugin'|'knowledge'|Extract<ClientControl,{kind:'panel'|'tab'|'order'}>
 export type InterfaceStep = { go:InterfaceNavigation } | InterfaceChange
-export type InterfacePlan = { steps:InterfaceStep[]; facts:InterfaceFact[] }
+export type InterfacePlan = { steps:InterfaceStep[]; facts:InterfaceFact[]; needsOption?:true }
 
 const scope = /奥德[赛塞]|客户端|E\s*Work|Odyssey/iu
 const other = /微信|飞书|钉钉|企业微|邮件|网页|网站|网址|浏览器里|浏览器中|Safari|Chrome|https?:|(?:外部|系统)(?:工具|应用|窗口|设置)|桌面上|Finder|访达/iu
@@ -16,7 +17,7 @@ const lists = /(?:按|依照)(?:最近|时间|工作区|目录)|任务(?:列表|
 const related = /(?:结果|条目|清掉|拿掉|抹掉|搜|查找|筛|过滤|只看|只显示|只留|仅显示|只要|切到|清除|清空|取消筛选|去掉).{0,44}|剩(?:下|余)?(?:了|有)?几[个项条]|(?:列出|念|读|报).{0,12}(?:名称|名字|结果)|(?:已经?|没|未|正在)(?:开[着启]|启用|停用|暂停|运行|完成)|(?:当前|现在|这会儿?|刚才).{0,8}(?:左[边侧]|右[边侧]|底下|底部|下面|有多少[条项]|选的|在哪|看的是)/u
 const doc = /标题|正文|单元格|公式|图表|备注|第[一二两三四五六七八九十0-9]+[行列页]|封面|排版成|这页的字|幻灯片|文稿里|文档里|(?:笔记|演示|表格).{0,8}(?:加|换|改|删|写|建|做|查|画|插|筛选)/u
 const read = /想问|还是|[?？]|几[个条项种页]|多[少大]|哪些|哪[个一几种里儿页边]|什么|啥|怎么|是不是|是否|没有|吗|呢|没[呀啊]?$|看(?:一下|下|看)|查(?:一下|下|查)|核对|读[一给下]|告诉|说说|数数|数一下|念|列出|能看到|汇报|检查|瞧|瞅|想知道|问一下|确认一下/u
-const direct = /请|帮我|麻烦|替我|给我|我想|把|将|让我|先|再|开|调|换|切|看|收|合|展|搜|找|查|筛|选|恢复|重置|显示|留|去掉|清|点|列|进|回到|转到|藏|隐藏|关|取消|过滤|报一下/u
+const direct = /请|帮我|麻烦|替我|给我|我想|只要|我要|把|将|让我|先|再|开|调|换|切|看|收|合|展|搜|找|查|筛|选|恢复|重置|显示|留|去掉|清|点|列|进|回到|转到|藏|隐藏|关|取消|过滤|报一下/u
 const risky = /密码|验证码|私钥|密钥|token|password|api[ _-]?key|支付|转账|购买|删[掉除]?|卸载|(?<!已)安装(?!的|了几)|发送|发给|发群|授权|提交|发布|上传(?!的|过的|来源|文件)|同步到|复制|写入|粘贴|改名|重命名|新建|创建|把.{0,14}发到|启动任务|运行任务|执行任务|恢复运行|全部启用|一键|点击确认|关闭账号/iu
 const withheld = /如果|假如|假设|要是|比如|举例|为什么|怎么做|怎么办|应该怎么|怎么才能|教我|算了|算啦|撤[销回]|不想|不要|先不|(?<![分特识区级差])别(?!的)|(?<!是)不是|没让|不许|不用|不需要|不必|缓一缓|等会|先等等|暂时不|打住|口误|听说|有人|同事|[他她你我]说|说让我|让你帮|等我|再说|先放|没同意|没答应|取消刚才|取消上|的时候|[你您]们/u
 const compact=(text:string)=>text.normalize('NFKC').replace(/\s+/gu,'').trim()
@@ -185,11 +186,13 @@ function localPlan(text:string,view:InterfaceSnapshot):InterfacePlan {
   const surface=current??view.surface
   if(surface==='scheduled'){
     if(changing&&!clearing){
+      if(/(?:(?:没[有]?|未|不|非|排除|除去)(?:在|处于|已|正在|再)?(?:暂停|开启|运行|完成|结束|做完|跑完|组件|全局|生效)|以外|除外|或者|除了|之外)/u.test(controls))
+        throw Error('当前列表只支持单选，请明确要显示的状态或类型')
       const status=unique([[/启用|开启|进行中|运行中|打开的|生效|在跑/u,'enabled'],[/暂停|已停|停着/u,'paused'],[/完成|结束|做完|跑完/u,'completed']],controls)
       const type=unique([[/组件/u,'component'],[/全局/u,'global']],controls)
       if(status)steps.push({field:'status',value:status})
       if(type)steps.push({field:'type',value:type})
-      if(!status&&!type)throw Error('请说明要看的任务状态或类型')
+      if(!status&&!type&&(steps.length||isSearch||!optionPhrase(text,view)))throw Error('请说明要看的任务状态或类型')
     }
     if(clearing){
       const scope=clearScope(body)
@@ -211,11 +214,15 @@ function localPlan(text:string,view:InterfaceSnapshot):InterfacePlan {
     if(!query)throw Error('请说清要查找的关键词')
     steps.push({field:'search',value:query})
   }
-  if(steps.length&&steps.some(s=>'field'in s))return {steps,facts:['filters','search','count',...(facts.includes('names')?['names' as const]:[])]}
+  const summary:InterfaceFact[]=['filters','search','count']
+  if(facts.includes('names'))summary.push('names')
+  if(steps.some(s=>'field'in s))return {steps,facts:summary}
+  if(!steps.length&&changing&&!clearing&&!isSearch&&optionPhrase(text,view))
+    return {steps,facts:summary,needsOption:true}
   return {steps,facts}
 }
 
-export function interfacePlan(text:string,view:InterfaceSnapshot){
+export function interfacePlan(text:string,view:InterfaceSnapshot):InterfacePlan{
   if(interfaceVeto(text))throw Error('未确认客户端操作，已跳过')
   const qualified=protectedInterfaceRead(text)
   const body=interfaceLabels(compact(qualifiedInterface(text)??text))

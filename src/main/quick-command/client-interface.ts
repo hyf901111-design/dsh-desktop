@@ -4,7 +4,7 @@ import { interfacePlan, interfaceVeto, type InterfaceNavigation, type InterfaceS
 
 import { nativeCandidate, runNativeView, type InterfaceCommand, type ViewPort } from './interface-native'
 export type { InterfaceCommand } from './interface-native'
-type Interpret = (prompt:string,signal:AbortSignal)=>Promise<string>
+import { classify, selectOption, type Interpret } from './interface-choice'
 type Navigate = (target:InterfaceNavigation, signal:AbortSignal)=>Promise<void>
 
 const unknown='没找到对应的客户端控件，请说一下页面或想查看的内容'
@@ -86,11 +86,8 @@ async function resolveFacts(text:string,view:InterfaceSnapshot,interpret:Interpr
   const prompt='你只负责理解奥德赛客户端内的只读问题。把说话人的意思对应到当前可查的字段，选择能回答问题的最少字段。'+
     '用户要执行动作、表达不清、谈论他人或当前页没有答案时返回 []。仅输出 JSON 字符串数组，不能回答问题、编造值、生成指令或调用工具。'+
     JSON.stringify({page:view.surface,options,utterance:text})
-  const deadline=AbortSignal.any([signal,AbortSignal.timeout(6500)])
-  try{
-    const result=JSON.parse((await interpret(prompt,deadline)).trim()) as unknown
-    if(!deadline.aborted && Array.isArray(result)&&result.length<=5&&result.every(id=>typeof id==='string'&&ids.includes(id as InterfaceFact)))return result as InterfaceFact[]
-  }catch{signal.throwIfAborted()}
+  const result=await classify(interpret,prompt,signal)
+  if(Array.isArray(result)&&result.length<=5&&result.every(id=>typeof id==='string'&&ids.includes(id as InterfaceFact)))return result as InterfaceFact[]
   return []
 }
 
@@ -113,7 +110,17 @@ export class ClientInterface {
       check()
       return response
     }
-    const {steps,facts}=interfacePlan(text,view)
+    const {steps,facts,needsOption}=interfacePlan(text,view)
+    if(needsOption){
+      // Only a positively identified filter request on the already open
+      // surface gets this fallback. It cannot redirect a document request.
+      if(request.readOnly||!this.interpret||local&&!interfacePlan(local,view).needsOption)throw Error(unknown)
+      progress('正在匹配当前列表的筛选选项')
+      const change=await selectOption(text,local,view,this.interpret,signal)
+      check()
+      if(!change)throw Error('没有找到唯一匹配的筛选选项，请再说具体一点')
+      steps.push(change)
+    }
     if(!steps.length){
       if(facts.length)return readSubset(view,interfaceLabels(text),facts)??reply(view,facts)
       const fields=await resolveFacts(text,view,this.interpret,signal)
@@ -122,7 +129,7 @@ export class ClientInterface {
       return reply(await this.probe({token:view.token},signal),fields)
     }
     if(request.readOnly)throw Error('上一步未确认，已跳过界面变更')
-    if(local){
+    if(local&&!needsOption){
       if(protectedInterfaceRead(local))throw Error(rejected)
       const other=interfacePlan(local,view).steps
       if(other.length!==steps.length)throw Error(rejected)

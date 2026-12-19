@@ -10,7 +10,9 @@ const question = /什么|哪[个一几里儿种类页些]|啥|多少|几[条项�
 const protection = /(?:请|也|就|先)?(?:别|不用|不要)(?:给我)?(?:改动?|动|修改|变动|更改|换|切换?|跳转)(?:(?:当前|现在|刚才|原来|已有|现有|我)的?)?(?:页(?:面|签)?|界面|见面|设置|筛选(?:条件)?|状态|排序|分类|列表|选项|主题|内容|位置|标签页|什么|啥)(?:哈|啊|哦|了|呀|吧)?/u
 const danger = /别(?!的|为)|不要|不许|禁止|先不|没让|如果|要不要|假如|说过|[他她我你]说|转述|有人|同事|算了|等等|等一|稍等|打住|撤回|取消|不对|改主意|先停|密码|验证码|密钥|隐私|付款|支付|转账|发[送给到]|授权|安装|下载|上传|保存|提交|复制|粘贴|写入|填入|修改|改成|换到|切换|打开|关闭|点开|点击|展开一下|收起来|清空|删|新建|创建|切到|执行|启动|添加|移动|挪|操作|只看|只显示|只留|筛出|筛一下|搜一下|输入/u
 export function protectedInterfaceRead(raw:string,partial=false):string|undefined {
-  const text=raw.replace(/\s+/gu,'')
+  // Seed can segment one spoken qualifier into several fragments. This
+  // normalization is limited to a read-only question, never literal input.
+  const text=raw.replace(/[\s，,。！!]+/gu,'')
   if(text.length>240)return
   const body=text.replace(protection,'')
   if(body!==text && surface.test(body)&&question.test(body)&&!danger.test(body)&&!withdrawnRequest(body))return body
