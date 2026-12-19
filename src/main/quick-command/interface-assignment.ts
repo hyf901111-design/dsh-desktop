@@ -92,7 +92,11 @@ function assignment(raw: string): Evidence | undefined {
   const column = /^按(?:照)?(?:名称|名字|标题)(?:搜|查找)/u.test(head)
   // Normalize a verb only inside a closed containment phrase, never
   // letters of a proper name. The peer must still have the exact verb.
-  const text = head.replace(
+  const input = head.replace(
+    /^(?:(?:加上|追加|再加)(?:一个)?筛选(?:条件)?[,，。]?)?(?:只显示|仅显示|只看|只留|筛选出|过滤出)(?=(?:标题|名称|名字)(?:里面|里|中|上)?.+的(?:定时)?任务$)/u,
+    '搜索',
+  )
+  const text = input.replace(
     /^((?:搜索?|查找)(?:一下|下)?(?:标题|名称|名字|文件名)(?:里面|里|中|上)?)[，,。]?(\p{Script=Han})/u,
     (_, prefix: string, verb: string) => prefix + (sameLabel(verb, '带') ? '带' : verb),
   )
@@ -103,7 +107,7 @@ function assignment(raw: string): Evidence | undefined {
   if (!column && !predicate) return
   const term = searchLiteral(text)
   if (term && safeInterfaceQuery(term))
-    return { changes: [{ field: 'search', value: term }], report, exact: text === head }
+    return { changes: [{ field: 'search', value: term }], report, exact: text === input }
 }
 
 export function assignmentCandidate(raw: string, mode?: string) {

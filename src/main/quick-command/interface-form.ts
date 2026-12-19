@@ -55,8 +55,8 @@ const effect =
 const followEdit =
   /[改换切调](?:动|成|为|到|下|回|排序|来源|格式|分类)|设为|选[择到上]|重置|恢复|撤|搜|排序为|只看|只留|筛出|筛选出|清除|清空|点击|输入|调整|开启一下|下载|上传|写入|同步|打开|运行一下|创建|删除|暂停一下|[关开]掉|把.+?设/u
 type Cell = { field: string; id: string; direction?: string }
-type Reading = { cells: Cell[]; report: string; exact: boolean; from?: string }
-const verbs = ['切换', '换', '调', '切', '改', '设', '设置', '调整', '选择', '选']
+type Reading = { cells: Cell[]; report: string; exact: boolean; from?: string; requiresPeerConnector?: boolean }
+const verbs = ['筛选', '筛', '切换', '换', '调', '切', '改', '设', '设置', '调整', '选择', '选']
 const prepare = /^(?:至|成|到|回|为|选到|改为|换成|设为|切到|切回|调成|选择|选)/u
 // A homophone may corroborate the same complete action from the other
 // transcript. It can never authorize a change on its own.
@@ -78,7 +78,8 @@ function next(text: string, schema: Schema) {
       }
       const first = at(text, 0, role)
       for (const word of verbs) {
-        const verb = at(text, first?.end ?? 0, word)
+        const posAfterRole = first?.end ?? 0
+        const verb = at(text, first && text.startsWith('先', posAfterRole) ? posAfterRole + 1 : posAfterRole, word)
         if (!verb) continue
         const middle = first ? undefined : at(text, verb.end, role)
         const pos = middle?.end ?? verb.end
@@ -153,6 +154,46 @@ function replacement(text: string) {
 const jointSelection =
   /^(?:(?:同时|一起|一并)[,，。]?)?(?:选[择中]?|筛选|筛出|勾选)(.{1,55}?)(?:来筛选?|来过滤|进行筛选|进行过滤|作为筛选条件|筛选出来|一起筛选?)$/u
 
+const formatAndSource =
+  /^(?:(?:同时|一起|一并)[,，。]?)?(?:筛选?|过滤)(?:成|为|出)(.{1,55}?)(?:的(?:资料|文件)?|文件)?$/u
+
+// A task type and a state are independent radio groups on a single page.
+// Permit connectors between them only inside an explicit filter command.
+// A sounded label requires its literal counterpart on the other transcript.
+function taskSelection(text: string): Reading | undefined {
+  const target = /^(?:切换|切|换)(.{0,3}?)到(.{4,11})$/u.exec(text)
+  if (target && ['', '功能页', '页面', '列表'].some((key) => sameLabel(target[1]!, key))) {
+    for (const label of ['视图界面', '视图', '列表', '页面']) {
+      const tail = target[2]!.slice(-label.length)
+      if (!sameLabel(tail, label)) continue
+      const option = enumValue(target[2]!.slice(0, -label.length).replace(/的$/u, ''), tasks)
+      if (option)
+        return {
+          cells: [option.cell],
+          report: '',
+          exact: option.exact && ['', '功能页', '页面', '列表'].includes(target[1]!) && label === tail,
+        }
+    }
+  }
+  const match =
+    /^(?:筛选出?|筛出|只看|只显示|仅显示|过滤出)(.{2})(?:类(?:别)?|任务)?(\p{Script=Han})(?:面|的)?(?:现在|目前|当前)?(?:处于|是|为|在)?(?:已)?(开启|暂停|完成)(?:状态)?(?:的)?(?:定时)?任务$/u.exec(
+      text,
+    )
+  if (!match) return
+  const type = tasks.type.values.find(({ id, name }) => id !== 'all' && sameLabel(match[1]!, name))
+  const status = tasks.status.values.find(({ name }) => name === '已' + match[3])
+  if (!type || !status || !['里', '中', '内'].some((key) => sameLabel(match[2]!, key))) return
+  return {
+    cells: [
+      { field: 'type', id: type.id },
+      { field: 'status', id: status.id },
+    ],
+    report: '',
+    exact: type.name === match[1],
+    requiresPeerConnector: !['里', '中', '内'].includes(match[2]!),
+  }
+}
+
 function enumSelection(text: string, schema: Schema): Reading | undefined {
   // Removing an old radio choice and making a new one is a single
   // assignment. Never simulate it by clearing unrelated fields.
@@ -164,7 +205,11 @@ function enumSelection(text: string, schema: Schema): Reading | undefined {
     return { cells: [after.cell], from: before.cell.id, report: '', exact: before.exact && after.exact }
   }
   if (schema === integrations) return
-  const joint = jointSelection.exec(text)
+  if (schema === tasks) {
+    const selection = taskSelection(text)
+    if (selection) return selection
+  }
+  const joint = jointSelection.exec(text) ?? (schema === knowledge ? formatAndSource.exec(text) : null)
   if (!joint) return
   // Prefer list separators. Only collapse ASR pauses inside a single
   // closed-set operand when they cannot delineate separate options.
@@ -304,7 +349,9 @@ export function viewForm(raw: string, local: string | undefined, surface: string
         .replace(fillers, '')
         .replace(/[。!！]+$/u, '')
       return (
-        (surface === 'scheduled' && !!replacement(head)) || (surface !== 'integrations' && jointSelection.test(head))
+        (surface === 'scheduled' && !!replacement(head)) ||
+        (surface !== 'integrations' && jointSelection.test(head)) ||
+        (surface === 'knowledge' && formatAndSource.test(head))
       )
     }
     if (unresolved(raw) || (local && unresolved(local))) throw Error('没有确认完整的筛选条件，已保留当前选择')
@@ -314,6 +361,9 @@ export function viewForm(raw: string, local: string | undefined, surface: string
     !a ||
     !b ||
     !(a.exact || b.exact) ||
+    ((a.requiresPeerConnector || b.requiresPeerConnector) &&
+      a.requiresPeerConnector !== false &&
+      b.requiresPeerConnector !== false) ||
     a.from !== b.from ||
     !!a.report !== !!b.report ||
     JSON.stringify(a.cells) !== JSON.stringify(b.cells)

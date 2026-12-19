@@ -204,6 +204,13 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     }
     expect(await run('刚才筛完 PDF 剩下的文件是多少份？','刚才塞完PDF剩下的文件是多少份？')).toMatch(/所有文件.*72 个文件.*PDF 24 份/)
     expect(await run('现在这些文件有多少份？')).toContain('共 72 个文件')
+    expect(await run('把文件格式先筛成演示文稿')).toMatch(/PPT.*24 个文件/)
+    expect(await run('同时筛成PDF和会话生成的文件')).toMatch(/PDF.*会话生成.*12 个文件/)
+    expect(await run('一起筛成演示文稿和手动上传的')).toMatch(/PPT.*手动上传.*12 个文件/)
+    await expect(run('同时筛成PDF和未知来源的文件')).rejects.toThrow()
+    await expect(run('同时筛成表格和手动上传的','同时筛成表格和会话生成的')).rejects.toThrow()
+    expect(await run('现在这些文件有多少份？')).toMatch(/PPT.*手动上传.*12 个文件/)
+    await run('重置所有文件筛选')
     await expect(run('同时选表格和未审核的来源来筛选')).rejects.toThrow()
     await expect(run('把文件按大小从早到晚排')).rejects.toThrow()
     expect(await run('请把来源筛选项设成手动上传的试试')).toMatch(/手动上传.*36 个文件/)
@@ -1015,6 +1022,29 @@ it('separates an explicitly conflicting task scope from the filtered list withou
     expect((await get({})).selected).toEqual(before.selected)
     await run('只看已暂停的任务')
     expect(await run('有多少个已完成的任务？')).toMatch(/已完成 1 条.*当前筛选结果内 0 条/)
+    expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
+  }finally{await page.close()}
+})
+
+it('keeps a spoken name predicate read-only until a filter is explicitly requested',async()=>{
+  const {page,run,state,get}=await fixture()
+  try{
+    const names=(await get({})).groups.results.names
+    const result=await run('读出带晨报的任务当前的状态分别是啥？')
+    expect(result).toMatch(/东区晨报.*已暂停.*西区晨报.*已开启/)
+    expect(result).not.toMatch(/展厅清点|夜间潮汐|供应商核验/)
+    expect((await get({})).groups.results.names).toEqual(names)
+    await expect(run('只显示名称带晨报的任务','只显示名称带排班的任务')).rejects.toThrow()
+    expect((await get({})).groups.results.names).toEqual(names)
+    expect(await run('加上筛选只显示名称带晨报的任务','加上筛选只显示名称代晨报的任务')).toMatch(/2 条/)
+    expect((await get({})).groups.results.names).toEqual(['东区晨报','西区晨报'])
+    await run('切换功能页到全局任务的视图界面','切换功能业到全局任务的试图界面')
+    expect((await get({})).groups.results.names).toEqual(['西区晨报'])
+    await run('筛选组建类里当前处于暂停状态的任务','筛选组件类力当前处于暂停状态的任务')
+    expect((await get({})).groups.results.names).toEqual(['东区晨报'])
+    expect((await get({})).selected).toMatchObject({status:'paused',type:'component'})
+    await expect(run('筛选组建类里当前处于完成状态的任务')).rejects.toThrow()
+    expect((await get({})).selected).toMatchObject({status:'paused',type:'component'})
     expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
   }finally{await page.close()}
 })
