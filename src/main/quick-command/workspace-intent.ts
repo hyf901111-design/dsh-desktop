@@ -32,7 +32,7 @@ export function workMode(mode?: string): mode is WorkMode {
 // particular the last page can change while a previous request is saving.
 export function explicitPages(text:string){
   const indices:number[]=[]
-  for(const match of fieldTarget(text).replace(/\s+/gu,'').matchAll(/(倒数)?第([一二两三四五六七八九十\d]+)页|最后一页|末页|封面|首页/gu)){
+  for(const match of fieldTarget(text).replace(/\s+/gu,'').matchAll(/(倒数)?第([一二两三四五六七八九十\d]+)页|最后[那这]?(?:一|1)?页|末页|封面|首页/gu)){
     if(!match[2])indices.push(/最后|末页/u.test(match[0])?-1:1)
     else {
       const n=spokenOrdinal(match[2])

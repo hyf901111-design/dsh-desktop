@@ -218,21 +218,37 @@ export function protectedCover(raw:string,partial=false){
 // command. Only the part preceding that fence is editable. Never use the
 // fenced-off noun as the target, or feed an unresolved fence to a planner.
 const fieldFence=/(?:别|不要|不用)(?:把|将)/u
+// The speaker can reserve a field for manual work. Detect the ownership
+// clause independently of ASR punctuation; derive its noun from the same
+// role vocabulary used by the editor, not the presentation's text.
+const manualEnd=/(?:(?:那|这)(?:一|1)?[行栏块项段])?(?:由|留给|交给)?我(?:自己(?:来)?|来)(?:填[写上]?|改|修改|写|补[上充]?|处理|调整)(?:吧|就行)?[。.]*$/u
+function reservedRole(raw:string){
+  const end=manualEnd.exec(raw)
+  if(!end)return
+  const source=raw.slice(0,end.index)
+  for(const [role,pattern] of roles){
+    const noun=new RegExp('(?:'+pattern.source+')$','iu').exec(source)
+    if(!noun)continue
+    const start=role==='title'?source.slice(0,noun.index).replace(/[大主页]$/u,''):source.slice(0,noun.index)
+    return {instruction:start.replace(/[，,。；; ]+$/u,''),role}
+  }
+}
 export function hasFieldFence(text:string){
-  return fieldFence.test(text)&&assignment.test(text)
+  return assignment.test(text)&&(fieldFence.test(text)||manualEnd.test(text))
 }
 export function protectedField(raw:string,partial=false){
   if(raw.length>200||!assignment.test(raw))return
   const tail=/[，,。 ]*((?:别|不(?:要|用)?)\s*[^，,。！？?!]{0,24})[。.]*$/u.exec(raw)
-  if(!tail)return
-  const instruction=raw.slice(0,tail.index).trim()
+  const reserved=manualEnd.test(raw)&&reservedRole(raw)
+  if(!tail&&!reserved)return
+  const instruction=reserved?reserved.instruction:raw.slice(0,tail!.index).trim()
   if(/[不别]|等等|稍等|算了|停止|取消|顺便|如果|假如|说|支付|发送|密码|删除|授权|提交/u.test(instruction))return
   const edits=fieldEdits(instruction)
   if(edits?.length!==1)return
-  const guard=tail[1]!.replace(/\s+/gu,'')
+  const guard=tail?.[1]?.replace(/\s+/gu,'')??''
   const match=/^(?:别|不用|不要)(?:把|将)([\p{Script=Han}]{2,8}?)(?:也|一起|一并|都|给)*(?:修改|改动|改|换|动|碰)(?:掉|了|掉了)?$/u.exec(guard)
   const label=match?.[1]
-  const role=label&&roles.find(([,r])=>r.exec(label)?.[0]===label)?.[0]
+  const role=reserved?reserved.role:label&&roles.find(([,r])=>r.exec(label)?.[0]===label)?.[0]
   if(role){
     const edited=edits[0]!.role
     if(role===edited||role==='title'&&['heading','chartTitle','subtitle'].includes(edited))return

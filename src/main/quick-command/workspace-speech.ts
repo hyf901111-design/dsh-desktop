@@ -73,6 +73,18 @@ export function sameReminder(main:string,local:string){
   return diff.length===1&&protectedPart(x)===protectedPart(y)
 }
 
+// A polite particle after an unquoted dictated question belongs to the
+// command only if both final readings place it after the same field verb.
+// Preserve quoted text, proper nouns ending in 吧, and yes/no proposals.
+export function titleRequest(text:string,witness:string){
+  if(text.length>180||witness.length>180||/[「“"《」”》]|原样|照写|逐字|撤回|算了/u.test(text+witness))return text
+  const parse=(s:string)=>/(标题|题目)[，, ]*(改成|写成|换成|改为|替换为)[，,：: ]*([^，,。！？?!]{2,38}了)吧[?？。.！! ]*$/u.exec(s)
+  const a=parse(text),b=parse(witness)
+  if(!a||!b||a[1]!==b[1]||a[2]!==b[2]||a[3]!.length!==b[3]!.length||
+      !/哪|何时|为什么|怎么|如何|谁|什么|多少/u.test(a[3]!)||/能否|可以吗|是否|好不好/u.test(a[3]!))return text
+  return text.replace(/吧([?？。.！! ]*)$/u,'$1')
+}
+
 // A note can be named before its verb. Rearrange only a closed page
 // address plus an independently witnessed note verb into the same form
 // used by directedNote. Neither reading supplies the other one's payload.

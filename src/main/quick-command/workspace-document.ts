@@ -1,7 +1,7 @@
 import { matchingFormat,metricAnswer,metricContext,planSeries,summarizeMetric } from './workspace-metrics'
 import { relativeLayout } from './workspace-layout'
 import { checkTablePlan, describeTable, projectChartRanges, spokenTableChart } from './workspace-tables'
-import { IncompleteSlide, templateRequirements, orderedThemes, missingThemes, requestedSlideCount, compileTemplateSlide, presentationTemplate, singleFieldPlan, templateGuide, addressablePage, bindPresentationFields, fieldGuide, requestedSlides, styleAnswer, literalAnswer } from './workspace-presentation'
+import { IncompleteSlide, templateRequirements, orderedThemes, missingThemes, requestedSlideCount, compileTemplateSlide, presentationTemplate, singleFieldPlan, templateGuide, addressablePage, bindPresentationFields, fieldGuide, requestedSlides, styleAnswer, literalAnswer, slideQuery } from './workspace-presentation'
 import { address, parseRange, rangeAddress, safeFormula, type Range } from '../../shared/spreadsheet/workbook'
 import { capabilityArgumentIssue } from '../../../packages/dsh-research-task-runtime/client-capabilities.js'
 import { modelObject } from './workspace-intent'
@@ -247,7 +247,7 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
     return {answer}
   }
   if(!write&&doc.mode==='presentation'){
-    const answer=styleAnswer(doc,instruction)??literalAnswer(doc,instruction)
+    const answer=slideQuery(instruction)?literalAnswer(doc,instruction):styleAnswer(doc,instruction)??literalAnswer(doc,instruction)
     if(answer)return {answer}
     if(scope.editorLookup)throw Error('没有定位到唯一的字段，请说出页码和具体位置')
   }
