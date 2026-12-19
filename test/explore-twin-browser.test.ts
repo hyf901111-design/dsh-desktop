@@ -74,7 +74,7 @@ it('shows the primary agent, live Chat face and branded badge within the Explore
     const face = card.locator('.im-athena-face')
     expect(await face.evaluate((el: HTMLElement) => el.getAnimations({ subtree: true }).map(a => (a as CSSAnimation).animationName)))
       .toContain('im-athena-blink')
-    await ui.uiExpect(panel.locator('.odyssey-twin-strap > span img')).toHaveAttribute('src', /^data:image\/svg/)
+    await ui.uiExpect(panel.locator('.odyssey-twin-strap img:visible')).toHaveAttribute('src', /^data:image\/svg/)
     await expect.poll(() => card.evaluate((node: HTMLElement) => node.style.getPropertyValue('--twin-light')), { timeout: 5000 }).toBe('45%')
     expect(await panel.locator('img').evaluateAll((imgs: HTMLImageElement[]) => imgs.every(img => img.naturalWidth > 0))).toBe(true)
     await page.screenshot({ path: ui.evidence + '/twin-dark.png' })
@@ -95,11 +95,27 @@ it('shows the primary agent, live Chat face and branded badge within the Explore
     expect((await card.boundingBox()).x).toBeGreaterThan(box.x + 500)
     expect(await card.evaluate((node: HTMLElement, point: any) =>
       node.contains(document.elementFromPoint(point.x, point.y)), grip)).toBe(true)
+    // No more pointer events: the middle of the woven strip should still
+    // move, and the two curved paths must meet at the same metal ring.
+    await page.waitForFunction(() => {
+      const path = document.querySelector<SVGPathElement>('[data-band=front]')!
+      const length = path.getTotalLength()
+      const a = path.getPointAtLength(0), b = path.getPointAtLength(length)
+      return path.getPointAtLength(length / 2).y - (a.y + b.y) / 2 > 36
+    })
+    const joint = await panel.locator('[data-band]').evaluateAll((paths: SVGPathElement[]) => paths.map(path => {
+      const end = path.getPointAtLength(path.getTotalLength())
+      return [end.x, end.y]
+    }))
+    expect(joint).toHaveLength(2)
+    expect(joint[0]).toEqual(joint[1])
+    await ui.uiExpect(panel.locator('.odyssey-twin-strap img:visible')).toHaveCount(3)
     await page.screenshot({ path: ui.evidence + '/twin-drag.png' })
     await page.mouse.up()
     await ui.uiExpect(card).toHaveAttribute('data-flipped', 'false')
     await ui.uiExpect(page.getByRole('dialog', { name: '角色设定' })).toHaveCount(0)
-    await expect.poll(async () => Math.abs((await card.boundingBox()).x - box.x), { timeout: 5000 }).toBeLessThan(1)
+    await page.waitForFunction(() => !document.querySelector('.odyssey-twin-stage[data-free]'))
+    expect(await card.boundingBox()).toEqual(box)
     await ui.uiExpect(panel).toBeVisible()
     expect(errors).toEqual([])
   } finally { await close() }

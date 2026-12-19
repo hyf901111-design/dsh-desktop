@@ -2,6 +2,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react'
 import { deepSeekFlash } from '../../../packages/dsh-research-task-runtime/deepseek-flash.js'
 import type { AthenaProfile } from '../../shared/athena-profile'
 import { Avatar } from '../messaging/components'
+import { Lanyard } from './lanyard'
 import { knowledgeSharing, type MemoryPreview } from './summary'
 import logo from '../../../build/sherlock-logo.svg?inline'
 import stock from './badge.webp?inline'
@@ -9,69 +10,119 @@ import clip from './clip.webp?inline'
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
 
-// Inspired by React Bits Lanyard (https://reactbits.dev/components/lanyard).
-// A damped pendulum with an elastic tether. Keeping the two faces in
-// the DOM lets the real Chat avatar animate, and avoids a second WebGL context.
+// Quadratic segments share tangents at the midpoints. The last segment
+// always ends at the ring, even while the two layers are moving apart.
+function ribbonPath({ nodes }: Lanyard['front']) {
+  const start = nodes[0]!, end = nodes[nodes.length - 1]!
+  let d = 'M' + start.x + ' ' + start.y
+  let length = 0
+  for (let i = 1; i < nodes.length; i++) {
+    const a = nodes[i - 1]!, b = nodes[i]!
+    length += Math.hypot(b.x - a.x, b.y - a.y)
+    if (i > 1) d += ' Q' + a.x + ' ' + a.y + ' ' + (a.x + b.x) / 2 + ' ' + (a.y + b.y) / 2
+  }
+  return { d: d + ' L' + end.x + ' ' + end.y, length }
+}
+
+function Strap() {
+  const id = React.useId().replaceAll(':', '')
+  return <span className="odyssey-twin-strap" aria-hidden="true">
+    <svg width="1" height="1" fill="none" strokeLinejoin="round">
+      <defs>
+        <pattern id={id + '-weave'} width="3" height="3" patternUnits="userSpaceOnUse">
+          <rect width="3" height="3" fill="#27272a" />
+          <path d="M0 0L3 3" stroke="#ffffff18" strokeWidth=".75" />
+          <path d="M3 0L0 3" stroke="#0007" strokeWidth=".85" />
+        </pattern>
+        <radialGradient id={id + '-fade'} gradientUnits="userSpaceOnUse" cx="0" cy="0" r="33">
+          <stop offset=".19" stopColor="black" />
+          <stop offset="1" stopColor="white" />
+        </radialGradient>
+        <mask id={id + '-anchor'} maskUnits="userSpaceOnUse" x="-100vw" y="-100vh" width="200vw" height="200vh">
+          <rect x="-100vw" y="-100vh" width="200vw" height="200vh" fill={'url(#' + id + '-fade)'} />
+        </mask>
+        <linearGradient id={id + '-light'} x2="65%" y2="85%">
+          <stop stopOpacity=".25" />
+          <stop offset=".34" stopColor="white" stopOpacity=".07" />
+          <stop offset=".75" stopOpacity=".18" />
+          <stop offset="1" stopColor="white" stopOpacity=".04" />
+        </linearGradient>
+        <path id={id + '-front'} data-band="front" />
+        <path id={id + '-back'} data-band="back" />
+      </defs>
+      <g mask={'url(#' + id + '-anchor)'}>
+        <use href={'#' + id + '-back'} stroke="#0e0e0f" />
+        <use href={'#' + id + '-back'} stroke={'url(#' + id + '-weave)'} strokeOpacity=".48" className="twin-weave" />
+        <use href={'#' + id + '-front'} stroke="#101012" />
+        <use href={'#' + id + '-front'} stroke="#49494b" className="twin-seam" />
+        <use href={'#' + id + '-front'} stroke={'url(#' + id + '-weave)'} className="twin-weave" />
+        <use href={'#' + id + '-front'} stroke={'url(#' + id + '-light)'} />
+      </g>
+    </svg>
+    <span>
+      <img src={logo} alt="" draggable={false} />
+      <img src={logo} alt="" draggable={false} />
+      <img src={logo} alt="" draggable={false} />
+    </span>
+  </span>
+}
+
 function attachLanyard(stage: HTMLElement, button: HTMLButtonElement, flip: () => void) {
   const win = stage.ownerDocument.defaultView!
-  const straps = stage.querySelectorAll<HTMLElement>('.odyssey-twin-strap')
+  const front = stage.querySelector<SVGPathElement>('[data-band=front]')!
+  const back = stage.querySelector<SVGPathElement>('[data-band=back]')!
+  const print = stage.querySelector<HTMLElement>('.odyssey-twin-strap > span')!
   const clasp = stage.querySelector<HTMLElement>('.odyssey-twin-clip')!
   const reduced = win.matchMedia('(prefers-reduced-motion: reduce)')
-  let width = 0, height = 0, card = 0, pivot = 0
-  let x = 0, y = 0, vx = 0, vy = 0, twist = 0, spin = 0
+  const band = new Lanyard()
   let frame = 0, lastTime = 0
   let drag: { id: number; startX: number; startY: number; pointerX: number; pointerY: number
-    gripX: number; gripY: number; angle: number; scale: number; time: number; moved: boolean } | undefined
+    gripX: number; gripY: number; twist: number; scale: number; time: number; moved: boolean } | undefined
   let suppressClick = false
 
-  const rotation = (offset: number) => (4 + clamp(twist - offset * .055, -18, 13)) * Math.PI / 180
   function paint() {
+    const { x, y, twist, card, swivel } = band
     const lift = Math.min(1, (Math.abs(x) + Math.abs(y)) / 75)
-    const tilt = clamp(x * .045 + twist * .7, -12, 12)
+    const tilt = clamp(x * .035 - twist * .42, -12, 12)
     const offset = 'translate3d(' + x + 'px,' + y + 'px,0)'
-    button.style.transform = offset + ' rotateZ(' + rotation(x) + 'rad) perspective(1300px) rotateY(' + tilt + 'deg) rotateX(' + lift * 6 + 'deg)'
+    button.style.transform = offset + ' rotateZ(' + band.rotation + 'rad) perspective(1300px) rotateY(' + tilt + 'deg) rotateX(' + lift * 6 + 'deg)'
     button.style.setProperty('--twin-light', (45 - tilt * 3) + '%')
-    // The clip swivels around the slot. Both sides of the strap have their
-    // own fixed anchor and meet at the clip, even above or behind the card.
-    const angle = clamp(Math.atan2(width * .028 - x, Math.max(45, pivot + y)), -1.1, 1.1)
-    clasp.style.transform = offset + ' rotate(' + angle + 'rad)'
-    const hookX = x + Math.sin(angle) * card * .207
-    const hookY = pivot + y - Math.cos(angle) * card * .207
-    straps.forEach((strap, index) => {
-      const anchor = width * (index ? .028 : -.035)
-      const turn = Math.atan2(anchor - hookX, hookY)
-      strap.style.height = Math.hypot(anchor - hookX, hookY) + 'px'
-      strap.style.transform = 'translateX(' + anchor + 'px) rotate(' + turn + 'rad)'
-      if (index) strap.style.setProperty('--twin-logo-angle', turn < -.7 ? '90deg' : '-90deg')
-    })
+    clasp.style.transform = offset + ' rotate(' + swivel + 'rad)'
+    const { d, length } = ribbonPath(band.front)
+    front.setAttribute('d', d)
+    back.setAttribute('d', ribbonPath(band.back).d)
+    print.style.setProperty('--twin-print-path', 'path("' + d + '")')
+    print.style.setProperty('--twin-repeat', String(clamp(length / Math.max(1, card) - 2.9, 0, .78)))
+    print.style.setProperty('--twin-print', clamp(length - .103 * card, 0, .27 * card) + 'px')
   }
   function measure() {
-    width = stage.clientWidth
-    height = stage.clientHeight
-    card = Math.min(height * .49, width * .69)
-    pivot = (height - card * 1.36) * .79
-    stage.style.setProperty('--twin-width', card + 'px')
-    stage.style.setProperty('--twin-pivot', pivot + 'px')
+    band.width = stage.clientWidth
+    const height = stage.clientHeight
+    band.card = Math.min(height * .49, band.width * .69)
+    band.pivot = (height - band.card * 1.36) * .79
+    stage.style.setProperty('--twin-width', band.card + 'px')
+    stage.style.setProperty('--twin-pivot', band.pivot + 'px')
+    band.advance(0, true, true)
     paint()
   }
   function settle() {
     win.cancelAnimationFrame(frame)
     delete stage.dataset.free
-    frame = lastTime = x = y = vx = vy = twist = spin = 0
+    frame = lastTime = 0
+    band.reset()
     paint()
   }
   function tick(time: number) {
-    const dt = Math.min((time - lastTime) / 1000, 1 / 30)
+    const dt = clamp((time - lastTime) / 1000, 0, 1 / 20)
     lastTime = time
-    // Gravity returns the card, while the shorter vertical spring and swivelling clip settle independently.
-    vx -= (62 * x + 7.6 * vx) * dt
-    vy -= (124 * y + 12 * vy) * dt
-    spin -= (95 * twist + 6.6 * spin + .95 * vx) * dt
-    x += vx * dt
-    y += vy * dt
-    twist += spin * dt
-    if (Math.abs(x) + Math.abs(y) + Math.abs(twist) + .1 * (Math.abs(vx) + Math.abs(vy) + Math.abs(spin)) < .12) return settle()
+    band.advance(dt, !!drag)
+    if (!drag && band.resting) return settle()
     paint()
+    frame = drag && band.bandStill ? 0 : win.requestAnimationFrame(tick)
+  }
+  function animate() {
+    if (frame || reduced.matches) return
+    lastTime = win.performance.now()
     frame = win.requestAnimationFrame(tick)
   }
   function release() {
@@ -79,54 +130,59 @@ function attachLanyard(stage: HTMLElement, button: HTMLButtonElement, flip: () =
     drag = undefined
     delete button.dataset.dragging
     if (reduced.matches) return settle()
-    win.cancelAnimationFrame(frame)
-    lastTime = win.performance.now()
-    frame = win.requestAnimationFrame(tick)
+    animate()
   }
   button.onpointerdown = event => {
     if (drag || !event.isPrimary || event.button !== 0) return
-    win.cancelAnimationFrame(frame)
     const rect = stage.getBoundingClientRect()
-    const scale = rect.width / width || 1
-    drag = { id: event.pointerId, startX: x, startY: y, pointerX: event.clientX, pointerY: event.clientY, scale,
-      gripX: (event.clientX - rect.left) / scale - width / 2 - x,
-      gripY: (event.clientY - rect.top) / scale - pivot - y, angle: rotation(x), time: event.timeStamp, moved: false }
+    const scale = rect.width / band.width || 1
+    drag = { id: event.pointerId, startX: band.x, startY: band.y, pointerX: event.clientX, pointerY: event.clientY, scale,
+      gripX: (event.clientX - rect.left) / scale - band.width / 2 - band.x,
+      gripY: (event.clientY - rect.top) / scale - band.pivot - band.y, twist: band.twist, time: event.timeStamp, moved: false }
     suppressClick = false
     button.setPointerCapture(event.pointerId)
     button.dataset.dragging = ''
-    vx = vy = spin = 0
+    band.vx = band.vy = band.spin = 0
   }
   button.onpointermove = event => {
     if (!drag || event.pointerId !== drag.id) return
     const dx = (event.clientX - drag.pointerX) / drag.scale
     const dy = (event.clientY - drag.pointerY) / drag.scale
-    if (!drag.moved && Math.hypot(dx, dy) < 4) return
+    const travel = Math.hypot(dx, dy)
+    if (!drag.moved && travel < 4) return
     if (!drag.moved) stage.dataset.free = ''
     drag.moved = true
-    // Keep the point under the pointer as the card rotates. No tab-sized
-    // position clamp: pointer capture lasts across the entire client window.
+    // Keep the grabbed point under the pointer, even beyond the tab.
     const rawX = drag.startX + dx
-    twist = clamp(-.027 * rawX, -6, 6)
-    const delta = rotation(rawX) - drag.angle
+    const pull = -15 * Math.atan2(rawX, Math.max(.42 * band.card, band.pivot + drag.startY + dy))
+    const twist = drag.twist + (pull - drag.twist) * Math.min(1, travel / 95)
+    const delta = (twist - drag.twist) * Math.PI / 180
     const nextX = rawX + drag.gripX * (1 - Math.cos(delta)) + drag.gripY * Math.sin(delta)
     const nextY = drag.startY + dy + drag.gripY * (1 - Math.cos(delta)) - drag.gripX * Math.sin(delta)
-    const dt = Math.max(8, event.timeStamp - drag.time) / 1000
-    vx = clamp((nextX - x) / dt, -410, 410)
-    vy = clamp((nextY - y) / dt, -230, 230)
-    x = nextX
-    y = nextY
+    // Use a short velocity history so a single coalesced pointer event
+    // doesn't decide the direction and speed of a throw.
+    const dt = clamp((event.timeStamp - drag.time) / 1000, 1 / 240, .05)
+    const mix = 1 - Math.exp(-dt / .024)
+    band.vx += mix * (clamp((nextX - band.x) / dt, -980, 980) - band.vx)
+    band.vy += mix * (clamp((nextY - band.y) / dt, -620, 620) - band.vy)
+    band.spin += mix * (clamp((twist - band.twist) / dt, -100, 100) - band.spin)
+    band.twist = twist
+    band.x = nextX
+    band.y = nextY
     drag.time = event.timeStamp
+    band.advance(0, true, reduced.matches)
     paint()
+    animate()
   }
   button.onpointerup = button.onpointercancel = button.onlostpointercapture = event => {
     if (drag?.id !== event.pointerId) return
-    if (event.timeStamp - drag.time > 64) vx = vy = 0
+    if (event.timeStamp - drag.time > 64) band.vx = band.vy = band.spin = 0
     release()
   }
   button.onclick = event => {
     if (event.detail && suppressClick) return
     flip()
-    if (!reduced.matches) { spin = 32; release() }
+    if (!reduced.matches) { band.spin = 32; release() }
   }
   const cancel = () => {
     if (drag && button.hasPointerCapture(drag.id)) button.releasePointerCapture(drag.id)
@@ -140,9 +196,9 @@ function attachLanyard(stage: HTMLElement, button: HTMLButtonElement, flip: () =
   reduced.addEventListener('change', cancel)
   win.addEventListener('blur', cancel)
   if (!reduced.matches) {
-    x = -24
-    y = -14
-    twist = 5
+    band.x = -24
+    band.y = -14
+    band.twist = 5
     release()
   }
   return () => {
@@ -167,10 +223,7 @@ export function Badge({ profile, memory, en }: { profile: AthenaProfile; memory?
   const nameWidth = Array.from(profile.name).reduce((n, char) => n + (char.charCodeAt(0) > 255 ? 1 : .58), 0)
   return <div className="odyssey-twin-badge">
     <div className="odyssey-twin-stage" ref={stage}>
-      <span className="odyssey-twin-strap" aria-hidden="true" />
-      <span className="odyssey-twin-strap" aria-hidden="true">
-        <span><img src={logo} alt="" draggable={false} /></span>
-      </span>
+      <Strap />
       <img className="odyssey-twin-clip" src={clip} alt="" draggable={false} />
       <button ref={badge} className="odyssey-twin-card" type="button" aria-pressed={flipped}
         aria-label={profile.name + ' · ' + role + (en ? ' · Flip badge' : ' · 翻转工卡')} data-flipped={flipped}
