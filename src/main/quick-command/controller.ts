@@ -12,6 +12,11 @@ import { GameControls, type GameTarget } from './game'
 
 export class ManualTakeover extends Error {}
 
+// A delayed result can arrive after the user has moved on to another
+// control. Bound the wait from the pause (including the queue), cancel
+// only this recording, and never replay an expired local hypothesis.
+const recognitionWindow = 3000
+
 export type PlanNavigation = (prompt:string, signal:AbortSignal)=>Promise<string>
 
 export type CommandView = {
@@ -223,14 +228,31 @@ export class CommandController {
     const turn = this.view.turn
     queue.count++
     const signal = queue.abort.signal
+    const expires = new AbortController()
+    const timeout = setTimeout(()=>expires.abort(),recognitionWindow)
+    const reading = AbortSignal.any([signal,expires.signal])
     const result = queue.lanes.shift()!.then(async () => {
-      if (signal.aborted || this.disposed) { transcribe?.discard?.(); return }
-      try { return await transcribe?.(signal) } catch { return undefined }
+      if (reading.aborted || this.disposed) { transcribe?.discard?.(); return }
+      if (!transcribe) return
+      // A transport which ignores abort must not block the next sentence.
+      let cancel!: () => void
+      const stopped = new Promise<undefined>(resolve => { cancel = () => resolve(undefined) })
+      reading.addEventListener('abort',cancel,{once:true})
+      try { return await Promise.race([transcribe(reading),stopped]) }
+      catch { return undefined }
+      finally { reading.removeEventListener('abort',cancel) }
     })
     queue.lanes.push(result.then(() => {}))
     queue.tail = queue.tail.then(async () => {
       const cloud = await result
       if (signal.aborted || this.disposed) return
+      if (expires.signal.aborted) {
+        this.execution.clearContext?.()
+        this.failureRevision++
+        if (revision===this.previewRevision) this.displaySpeech('', '识别超时，已跳过这句话', 1800)
+        return
+      }
+      clearTimeout(timeout)
       if (cloud === undefined) this.update({recognition:this.view.recognition === 'local' ? 'local' : 'fallback'})
       else if (cloud) this.update({recognition:'cloud',cloudTurn:turn,cloudResults:(this.view.cloudResults ?? 0)+1})
       let text = cloud === undefined ? (reviewOnly ? undefined : local) : confirmedTranscript(local,cloud,preferClient)
@@ -267,6 +289,7 @@ export class CommandController {
       }
       this.executeSpoken(text,preferClient,current)
     }).finally(() => {
+      clearTimeout(timeout)
       queue.count--
       if (!queue.count && this.recognition === queue) this.recognition = undefined
     })

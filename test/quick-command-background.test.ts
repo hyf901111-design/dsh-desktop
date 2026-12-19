@@ -152,3 +152,30 @@ it.each(['manual-interruption','renderer-refusal','no-partial'])('drops pending 
     expect(voice.cancel).not.toHaveBeenCalled()
   }finally{controller.dispose()}
 })
+
+it('skips a stale cloud turn and dependent picks but preserves the next independent request', async()=>{
+  vi.useFakeTimers()
+  const feed=new EventEmitter(),clear=vi.fn(),run=vi.fn(async(text:string)=>text)
+  const voice={startCommand:vi.fn((req,send)=>{
+    send({...req,type:'state',state:'listening'})
+    feed.on('phrase',(text,read)=>send({...req,type:'utterance',text},read))
+    return {ok:true as const, source:'cloud' as const}
+  }),stop:vi.fn(),cancel:vi.fn()}
+  const controller=new CommandController(voice,{clientFocused:()=>true,clearContext:clear,run,dispose:vi.fn()},vi.fn())
+  let respond!:(text:string)=>void, first!:AbortSignal
+  try {
+    controller.microphone()
+    feed.emit('phrase','打开会话搜索',(signal:AbortSignal)=>new Promise(resolve=>{first=signal;respond=resolve}))
+    await vi.advanceTimersByTimeAsync(1100)
+    feed.emit('phrase','打开第二项',async()=>'打开第二项')
+    await vi.advanceTimersByTimeAsync(1100)
+    feed.emit('phrase','调出知识库',async()=>'调出知识库')
+    await vi.advanceTimersByTimeAsync(810)
+    expect(first.aborted).toBe(true)
+    expect(clear).toHaveBeenCalled()
+    expect(run.mock.calls.map(([text])=>text)).toEqual(['调出知识库'])
+    respond('打开会话搜索')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(run).toHaveBeenCalledTimes(1)
+  } finally {controller.dispose();vi.useRealTimers()}
+})
