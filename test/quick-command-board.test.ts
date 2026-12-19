@@ -221,7 +221,9 @@ it('disambiguates homophones of a numeric request only when two complete request
   await expect(run(size+'就行',size.replace('300','310')+'就行')).rejects.toThrow()
   await expect(run(size+'就行',size.replace('右','左')+'就行')).rejects.toThrow()
   expect(board.state.artifacts[1]?.width).toBe(320)
-  expect(await run(size+'就行。',size.replace('掉到','。掉到')+'就行')).toContain('300')
+  await expect(run(size.replace('像素','像速')+'就行',size.replace('像素','像速')+'就行')).rejects.toThrow()
+  await expect(run(size+'就行',size.replace('像素','毫米')+'就行')).rejects.toThrow()
+  expect(await run(size+'就行。',size.replace('掉到','。掉到').replace('像素','像速')+'就行')).toContain('300')
   expect(board.state.artifacts[1]?.width).toBe(300)
 })
 

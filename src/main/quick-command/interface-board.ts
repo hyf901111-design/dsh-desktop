@@ -285,7 +285,7 @@ export class BoardControls {
       // measurement. Accept it only with an explicit request in both
       // full readings, agreeing on subject, dimension, value and unit.
       const words=readings.map(t=>t.replace(/[\s，,。！!]/gu,''))
-      const directive=words.every(t=>!!boardMeasurement(t)&&/(?:像素|px)(?:就好|就行|即可)[哈啊吧呀]?$/iu.test(t)&&t.includes('掉到'))
+      const directive=words.every(t=>!!boardMeasurement(t)&&/(?:就好|就行|即可)[哈啊吧呀]?$/u.test(t)&&t.includes('掉到'))
       if(!words.some(t=>/(?:像素|px)/iu.test(t))||
           !directive&&!words.some(t=>/(?:调|调整|改|变|设|设置)(?:成|到|为)/u.test(t)))throw Error(cannot)
     }
