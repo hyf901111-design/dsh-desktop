@@ -4,7 +4,7 @@
 import { clientCommands, spokenOrdinal } from '../../shared/command-navigation'
 import { calculationQuestion, protectedTableRead } from './workspace-questions'
 import { confirmsSeries, newSeries } from './workspace-metrics'
-import { fieldTarget, hasPresentationField, preservesOtherFields } from './workspace-fields'
+import { fieldTarget, hasPresentationField, preservesOtherFields, quotedChange } from './workspace-fields'
 import { sheetUndoKind, spokenChart } from './workspace-tables'
 import { controlWords } from './workspace-speech'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
@@ -80,6 +80,7 @@ export function workCandidate(raw:string, mode?:string) {
   // itself. Its nouns need not occur in a dictionary of UI controls.
   const analysis=workMode(mode)&&(directive.test(words)||inspection.test(words))&&inquiryOnly({text:words})
   if(protectedTableRead(words))return mode==='spreadsheet'
+  if(mode==='presentation'&&quotedChange(words))return true
   const sheetTask=mode==='spreadsheet'&&(artifact.test(words)||spokenChart(words)||sheetUndoKind(words))
   if (!analysis&&!sheetTask&&!task.test(words)&&!(directive.test(words)&&(target.test(words)||namedModes(words).length))) return false
   if (clientCommands(words,true,{list:'projects'})) return false

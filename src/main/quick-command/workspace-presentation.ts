@@ -352,6 +352,35 @@ function templateSummary(brand:Brand,roles:Set<string>){
   return entries.length?prefix+' 新建页 · 中文华文黑体_易方达，英文和数字 Arial。'+entries.join('，'):undefined
 }
 
+// In a comparison, a visual reference can name one side without a
+// semantic role. Resolve each side independently; two instances of the
+// same style in adjacent columns must never become the two operands.
+function styleComparison(elements:Data[],text:string){
+  if(!/磅|字号|几号字|字多大/u.test(text))return
+  const parts=text.split(/(?<!对)比(?!例)|笔(?=.{1,28}(?:几|多少)磅)|以及|和|跟|与|、/u)
+  if(parts.length!==2||!parts.some(part=>inkReference(part)))return
+  const groups=parts.map(part=>{
+    const roles=readingRoles(part)
+    const styled=visualFields(elements,part)
+    const matches=roles.size?[...roles].flatMap(role=>fieldChoices(elements,role,part))
+      .filter(el=>!styled||styled.includes(el)):styled??[]
+    return matches
+  })
+  const [first,second]=groups
+  if(!first?.length||!second?.length||first.some(el=>second.includes(el)))return null
+  const resolved=new Map<Data,string>()
+  const roleNames=groups.map(group=>new Set(group.map(el=>el.role)))
+  for(const [i,group] of groups.entries()){
+    if(roleNames[i]!.size!==1)return null
+    const role=group[0]!.role
+    const sameRole=roleNames[1-i]!.has(role)
+    const side=sameRole&&group.length===1?sides[group[0]!.area]:undefined
+    if(sameRole&&!side)return null
+    for(const el of group)resolved.set(el,(side??'')+(names[role]??'文字'))
+  }
+  return new Set(resolved.values()).size===2?resolved:null
+}
+
 export function styleAnswer(doc:WorkDocument,instruction:string){
   const brand=presentationTemplate(instruction,doc.view.template)
   if(brand&&/模板|母版|版式/u.test(instruction)&&/规范|标准|分别|应该|默认|用什么|多大|几号|多少磅/u.test(instruction)&&
@@ -365,7 +394,9 @@ export function styleAnswer(doc:WorkDocument,instruction:string){
   const sizes:number[]=[]
   const perField=new Map<string,Set<number>>()
   for(const [page,value] of doc.pages){
-    const matches=roles.size?[...roles].flatMap(role=>fieldChoices(value.elements,role,instruction)):
+    const groups=doc.pages.size===1?styleComparison(value.elements,instruction):undefined
+    if(groups===null)return
+    const matches=groups?[...groups.keys()]:roles.size?[...roles].flatMap(role=>fieldChoices(value.elements,role,instruction)):
       visualFields(value.elements,instruction)??value.elements.filter(e=>e.style)
     if(!matches.length || roles.size&&[...roles].some(role=>!matches.some(m=>m.role===role)))return
     for(const el of matches){
@@ -380,7 +411,7 @@ export function styleAnswer(doc:WorkDocument,instruction:string){
       if(!standard||spec){
         const size=spec?spec.pt:style.pt
         sizes.push(size)
-        const group=roles.size>1?names[role]:doc.pages.size>1?'第'+page.slice(1)+'页':side
+        const group=groups?.get(el)??(roles.size>1?names[role]:doc.pages.size>1?'第'+page.slice(1)+'页':side)
         if(group)perField.set(group,(perField.get(group)??new Set()).add(size))
       }
       const basis=value.design?.template?'模板':'另 '+el.reference?.pages+' 页同位置文字的样式'
@@ -443,6 +474,18 @@ export async function singleFieldPlan(doc:WorkDocument,scope:WorkScope,text:stri
   }
   if(scope.intent!=='edit'||scope.actions.length!==1||scope.actions[0]!=='text'||doc.pages.size!==1||
      filename.test(text))return
+  if(scope.quotedEdit){
+    const [slideId,page]=[...doc.pages][0]!
+    const {from,to}=scope.quotedEdit
+    const matches=page.elements.flatMap((el:Data,i:number)=>{
+      const hit=el.role&&el.style&&sourceFragment(el.text,from,to)
+      return hit?[{el,i,hit}]:[]
+    })
+    const only=matches[0]
+    if(!only||matches.length!==1||only.hit.multiple||only.el.locked||only.el.selectedText)
+      throw Error('原文没有唯一匹配，请指明页码、栏目和要改的文字')
+    return {operations:[{op:'text',slideId,elementId:slideId+'E'+(only.i+1),text:only.hit.text}]}
+  }
   if(additional.test(text)){
     // A verb quoted from the old field is data. The literal edit still
     // has to find it exactly once, and may never absorb a second action.

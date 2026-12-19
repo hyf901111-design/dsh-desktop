@@ -1330,9 +1330,32 @@ it('uses sound only to corroborate an existing exact match, and never to choose 
   await expect(read('票价',a,b.replace('标数','倍数'))).rejects.toThrow()
 })
 
+it('finds quoted copy in a live field and preserves the independent part of the same text box',async()=>{
+  const f=existingTemplate()
+  const say=(text:string,local=text)=>f.runner.run({text,local,binding:f.runner.current()},f.abort.signal,vi.fn())
+  const request='封面上，四月的暴风雪这几个字换成雪季演练。'
+  const witness=request.replace('换成雪季','换乘雪记')
+  expect(workAdmission(witness,'presentation')).toBe(true)
+  expect(workAdmission(witness,'spreadsheet')).toBe(false)
+  await expect(say(witness)).rejects.toThrow()
+  await expect(say(request,witness.replace('四月','三月'))).rejects.toThrow()
+  await expect(say(request,witness.replace('雪记','台风'))).rejects.toThrow()
+  await say(request,witness)
+  expect(f.view(1).find(el=>el.role==='title')).toMatchObject({text:'雪季演练',style:{pt:28}})
+  expect(f.view(1).find(el=>el.role==='subtitle')).toMatchObject({text:'外勤准备',style:{pt:18}})
+  await expect(say(request,witness)).rejects.toThrow(/唯一匹配/)
+  expect(f.model).not.toHaveBeenCalled()
+})
+
 it('compares physical point sizes and uses the actual larger role even if the question assumes the reverse',async()=>{
   const f=existingTemplate()
   const say=(text:string)=>f.runner.run({text,local:text,binding:f.runner.current()},f.abort.signal,vi.fn())
+  expect(await say('第三页那行白字比两个蓝色小标题大多少磅？')).toContain('页标题比栏目小标题大 8 磅')
+  expect(await say('蓝色的两栏小标题跟白色的字相差几磅？')).toContain('页标题比栏目小标题大 8 磅')
+  const comparison='我想确认一下，第三页的白字比两边的蓝色小标题大几磅？'
+  expect(await f.runner.run({text:comparison.replace('比','笔'),local:comparison,binding:f.runner.current()},f.abort.signal,vi.fn()))
+    .toContain('页标题比栏目小标题大 8 磅')
+  await expect(say('本页红字比两个蓝色小标题大多少磅？')).rejects.toThrow(/定位/)
   expect(await say('你帮我看看第三页，正文比栏目小标题大多少磅？')).toContain('栏目小标题比正文大 3 磅')
   expect(await say('封面的主标题和副标题相差几磅？')).toContain('页标题比副标题大 10 磅')
   const text='封面主标题比副标题大几磅？'
@@ -1357,6 +1380,17 @@ it('identifies an ordinal in the address despite a syllable attached to the head
   expect(agreedFieldText(pair,'第一页主标题换乘山谷副标题写成日出十分')).toBeUndefined()
   expect(agreedFieldText(pair,'第一页主标题换乘山谷副标题写成日出石分')).toBe(pair)
   expect(agreedFieldText(pair,'第一页主标题换乘山谷主标题写成日出石分')).toBeUndefined()
+})
+
+it('resolves a note address before its verb when both readings identify the same last slide',async()=>{
+  const f=existingTemplate()
+  const text='最后一。在。页的演讲备注里加一句提醒我检查气压。'
+  const local='在最后一页的演讲备注李嘉一句提醒我检查气压'
+  const run=(local:string)=>f.runner.run({text,local,binding:f.runner.current()},f.abort.signal,vi.fn())
+  await run(local)
+  expect(f.after().slides[2]!.remark).toContain('提醒我检查气压')
+  expect(f.after().slides[1]!.remark??'').not.toContain('检查')
+  expect(f.model).not.toHaveBeenCalled()
 })
 
 it('treats time-qualified speaker notes as quoted copy only under an explicit notes request',async()=>{

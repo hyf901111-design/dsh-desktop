@@ -190,6 +190,27 @@ export function fieldPair(text:string){
   return /(?:两个|2个|两块|两行|2行|两处|两段|两条|那俩)(?:[黑白蓝红绿灰]色?的?)?(?:[主副小]?标题|栏目名|内文标题|正文|图题|图表标题|图注|表注|段落|内文)|左右|两[边栏侧]|左[侧边栏].{0,32}右[侧边栏]|右[侧边栏].{0,32}左[侧边栏]/u.test(fieldTarget(text))
 }
 
+// Quoting a piece of existing copy is also an address. No field
+// classification is inferred until that fragment resolves in the editor.
+export function quotedChange(raw:string){
+  if(raw.length>140||/然后|顺便|(?:再|同时|并)把|选中|确认|还是|所有|如果|替换所有|全部|吗|[?？]/u.test(raw))return
+  const clean=raw.replace(/[\s，,。]/gu,'')
+  const match=/^(?:请你?|你?帮我|麻烦你?|给我|把|将|在)*((?:这[一张]?页|本页|当前页|封面|封底|第[一二三四五六七八九十两\d]+页))(?:上|里)?(?:的|把|将)?[“「"]?([\p{Script=Han}A-Za-z\d]{2,32}?)[”」"]?[这那](?:几个字|个词|句话|一行|段话)(换成|换乘|改成|改为|替换为)[“「"]?([\p{Script=Han}A-Za-z\d]{1,48})[”」"]?$/u.exec(clean)
+  if(!match||assignment.test(match[2]!+match[4]!)||describesRewrite(match[4]!)||
+     hasPresentationField(match[2]!)||/[左右](?:栏|边|侧|手|面)|帮我|把|替我|给我/u.test(match[2]!)||
+     /[A-Za-z]\s+[A-Za-z]|(?:换成|换乘|改成|改为|替换为)[，,。 ]*[^，,。]+[，,。].+/u.test(raw))return
+  return {page:match[1]!,from:match[2]!,verb:match[3]!,to:match[4]!}
+}
+
+export function agreedQuote(primary:string,local:string){
+  const a=quotedChange(primary),b=quotedChange(local)
+  if(!a||!b||a.verb==='换乘'||a.page!==b.page||a.from!==b.from||
+     a.verb!==b.verb&&!(a.verb==='换成'&&b.verb==='换乘'))return
+  if(a.to!==b.to&&(!/^\p{Script=Han}+$/u.test(a.to+b.to)||a.to.length!==b.to.length||
+     pinyin(a.to,{toneType:'num'})!==pinyin(b.to,{toneType:'num'})))return
+  return {from:a.from,to:a.to}
+}
+
 export function fieldEdits(raw:string):FieldEdit[]|undefined{
   if(raw.length>250||!assignment.test(raw)||/[《》？?!！]|顺便|如果|假如|等一下|所有|分别|选择|选中|字号|样式|正文格式|加粗|然后|一起|同时|语气|翻译|润色|撤销|只读|新增/u.test(raw))return
   const plain=raw.replace(/[“「"]([^“”「」"。，,；;]{1,48})[”」"]/gu,(all,phrase)=>assignment.test(phrase)?all:phrase)

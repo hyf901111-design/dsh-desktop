@@ -1,5 +1,5 @@
-import { bodyDictation, type Dictation, controlWords, directedNote, sameReminder, styleInstruction, styleProperties } from './workspace-speech'
-import { agreedFieldText, alignSpokenTarget, corroborateField, pageAddress, pairedRoles, preservesOtherFields, readingRoles } from './workspace-fields'
+import { bodyDictation, type Dictation, controlWords, directedNote, noteAddresses, sameReminder, styleInstruction, styleProperties } from './workspace-speech'
+import { agreedFieldText, agreedQuote, quotedChange, alignSpokenTarget, corroborateField, pageAddress, pairedRoles, preservesOtherFields, readingRoles } from './workspace-fields'
 import { explicitMove, layoutQuestion } from './workspace-layout'
 import { calculationQuestion, rankingDimension, recentMeasure, savedMeasureQuestion, totalQuestion } from './workspace-questions'
 import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
@@ -42,6 +42,7 @@ export type WorkScope = {
   editorLookup?:boolean
   editorMove?:boolean
   editorText?:string
+  quotedEdit?:{from:string;to:string}
   editorNote?:string
   dictation?:Dictation
   append?:'行'|'列'
@@ -153,11 +154,19 @@ export class WorkspaceRunner {
     // Resolve only matching editor requests locally. A move still needs an
     // unambiguous pair of objects and a safe destination in the live deck.
     if(mode==='presentation'&&request.local){
-      const main=pageAddress(request.text,request.local),witness=pageAddress(request.local,request.text)
+      const [primary,secondaryNote]=noteAddresses(request.text,request.local)
+      const main=pageAddress(primary,secondaryNote),witness=pageAddress(secondaryNote,primary)
       const text=protectedAssignment(corroborateField(main,witness))
       const local=protectedAssignment(alignSpokenTarget(text,corroborateField(witness,text)))
       if(!presentationAgreement(text,local))return
       if(text!==request.text||local!==request.local)request={...request,text,local}
+      if(quotedChange(text)||quotedChange(local)){
+        const quotedEdit=agreedQuote(text,local)
+        if(!quotedEdit||inquiryOnly(request))return
+        const result=parseScope('{"intent":"edit","actions":["text"]}',request)
+        if(result&&!result.selected&&result.pages.length<=1)return {...result,quotedEdit}
+        return
+      }
       const note=directedNote(text),otherNote=directedNote(local)
       if(note||otherNote){
         if(!note||!otherNote||!sameReminder(note.text,otherNote.text)||inquiryOnly(request))return

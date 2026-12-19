@@ -58,6 +58,22 @@ export function sameReminder(main:string,local:string){
   return diff.length===1&&protectedPart(x)===protectedPart(y)
 }
 
+// A note can be named before its verb. Rearrange only a closed page
+// address plus an independently witnessed note verb into the same form
+// used by directedNote. Neither reading supplies the other one's payload.
+export function noteAddresses(text:string,local:string){
+  const parse=(s:string)=>/^((?:在|给|往)?(?:最后一|末|当前|本|这[一张]?|第[一二三四五六七八九十两\d]+)页)的?([\p{Script=Han}]{0,4})备注([\p{Script=Han}]{1,3})((?:一|1)(?:段|条|句))(.*)$/u
+    .exec(s.replace(/^.{1,46}?备注/u,part=>part.replace(/[\s，,。]/gu,'')).replace(/备注[，,。 ]*/u,'备注'))
+  let first=text
+  const moved=/^((?:最后一|第[一二三四五六七八九十两\d]+))[，,。 ]*在[，,。 ]*页/u.exec(text)
+  if(moved&&local.startsWith('在'+moved[1]+'页'))first='在'+moved[1]+'页'+text.slice(moved[0].length)
+  const a=parse(first),b=parse(local)
+  if(!a||!b||a[1]!==b[1]||a[2]!==b[2]||a[4]!==b[4]||!/^(?:里|中)?(?:加|添|补|写|追加)$/u.test(a[3]!)||
+     pinyin(a[3]!,{toneType:'none'})!==pinyin(b[3]!,{toneType:'none'}))return [text,local] as const
+  const target=a[1]+a[3]!.replace(/^[里中]/u,'')+a[4]+a[2]+'备注'
+  return [target+a[5],target+b[5]] as const
+}
+
 export function directedNote(raw:string){
   if(raw.length>360||!raw.includes('备注'))return
   // A short pause between the verb and the page number can look like a
