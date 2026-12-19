@@ -135,6 +135,13 @@ edit('src/hooks/useImport.ts', [
   ["audioMode: 'blob'", "audioMode: 'base64'"]
 ])
 edit('src/hooks/useExport.ts', [
+  // Decimal editor pixels carry the template's point sizes. Dropping the
+  // fraction turns a 23 pt title into 22.5 pt when exporting a 960 px slide.
+  [
+    "parseInt(styleObj['font-size']) / ratioPx2Pt.value",
+    "Math.round(parseFloat(styleObj['font-size']) / ratioPx2Pt.value * 100) / 100"
+  ],
+  ['parseInt(cell.style?.fontsize)', 'parseFloat(cell.style?.fontsize)'],
   ['const exportPPTX = (_slides: Slide[], masterOverwrite: boolean, ignoreMedia: boolean)', 'const exportPPTX = (_slides: Slide[], masterOverwrite: boolean, ignoreMedia: boolean, bytesOnly = false)'],
   ['    setTimeout(() => {\n      pptx.writeFile({ fileName: `${title.value}.pptx` }).then(() => exporting.value = false)', '    if (bytesOnly) return pptx.write({ outputType: "arraybuffer" }).finally(() => { exporting.value = false })\n    setTimeout(() => {\n      pptx.writeFile({ fileName: `${title.value}.pptx` }).then(() => exporting.value = false)'],
   ['for (const slide of _slides) {\n      const pptxSlide = pptx.addSlide()',
