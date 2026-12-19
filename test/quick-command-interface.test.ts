@@ -521,6 +521,28 @@ it('reports both the current tab and the other open tabs when asked without allo
   expect(go).not.toHaveBeenCalled()
 })
 
+it('reads the live shell after a previous gesture even without question punctuation',async()=>{
+  const current={token:'latest',surface:'work',fields:{},facts:{
+    left:'左侧栏已收起',order:'会话按工作区分组',right:'右侧屏已展开',tab:'当前页签为文件',bottom:'底部面板已收起',theme:'浅色主题'
+  },shell:{left:false,recent:false,right:true,bottom:false,tab:'files'}}
+  const probe=vi.fn().mockResolvedValue(current)
+  const go=vi.fn(),model=vi.fn()
+  const ui=new ClientInterface(probe,go,()=>true,model)
+  for(const [text,answer] of [
+    ['刚才切左侧显示后的状态咋样了','左侧栏已收起。会话按工作区分组'],
+    ['那之前切右侧页签之后现在是哪个呀','右侧屏已展开。当前页签为文件'],
+    ['刚刚打开底部面板后的情况如何','底部面板已收起'],
+    ['当前工作页面的主题名是啥来着','浅色主题'],
+    ['现在右侧评选中的是哪个叶千呀','当前页签为文件']
+  ] as const){
+    expect(interfaceCandidate(text,'conversation'),text).toBe(true)
+    expect(await ui.run({text,local:text},new AbortController().signal,vi.fn()),text).toBe(answer)
+  }
+  expect(await ui.run({text:'展开左侧栏',local:'刚才展开左侧栏后的状态怎么样'},new AbortController().signal,vi.fn())).toContain('已收起')
+  expect(go).not.toHaveBeenCalled()
+  expect(model).not.toHaveBeenCalled()
+})
+
 it('limits provisional inspection handling to a reversible prefix, never treating a cancellation as a final question',()=>{
   for (const end of ['别改当','不要改之前的筛选条','不要跳转到其','别切换原来','别动当前的排','别动原来的标']) {
     const phrase='列表里有几条啊？'+end

@@ -42,7 +42,7 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   if(doc.test(text)&&!/最近项目|项目列表|会话搜索|搜索结果/u.test(text))return false
   if((mode==='scheduled'||mode==='integrations')&&rowQuestion(text))return true
   if(asksPosition(text)&&/项目|结果|列表|任务|插件|技能|会话/u.test(text))return true
-  if(shellSequence(text)||panelPhrase(text))return true
+  if(previousShellFields(text)||shellTheme(text)||shellSequence(text)||panelPhrase(text))return true
   if(/左[边侧]|侧边栏|会话列表/u.test(text)&&/分组|最近使用|目录视图/u.test(text)&&
      /怎么|是不是|是否|现在|哪[种个]|目前|看|核对|确认|切换|改成|换成|调成|模式/u.test(text))return true
   const simple=clientCommands(raw,true,{list:'projects'})
@@ -247,6 +247,24 @@ function localPlan(text:string,view:InterfaceSnapshot):InterfacePlan {
 
 // Resolve speech act before looking up action words. Expected states
 // occur in questions even when they disagree with the current UI.
+// A question about the result of an earlier gesture has no write.
+// "显示" can mean either visibility or the selected view. Read both live
+// properties of that region instead of relying on a remembered command.
+function shellTheme(text:string) {
+  return /(?:工作(?:首页|主页|页面)|客户端|奥德[赛塞]|当前界面|这个界面|工作区)(?:上|里|中|当前|现在|用的|使用的|的|页面){0,4}(?:界面)?主题(?:色|名[字称]?)?(?:是|叫|用|什么|啥|哪|怎么|深色|浅色)/u.test(text)
+}
+export function previousShellFields(raw:string): InterfaceFact[]|undefined {
+  const text=interfaceLabels(compact(raw))
+  if(text.length>86 || !/(?:刚才|刚刚|上次|之前|前面|方才|刚).{0,26}(?:切|改|调|选|展开|收起|打开|合上|隐藏|显示|关上|折叠|排序|换|设置|操作|分组)/u.test(text))return
+  const ending=/(?:完|后|了|过|现在|目前|当前|的).{0,12}(?:怎么样|如何|怎样|咋样|什么|啥|哪[个种样一]|对不对|有没有变化|生效了?吗|变了?吗|对吧|吗|呢)(?:样子?|了|的|呢|呀|啊|来着|模式|状态|方式|排序|显示|[？?。!！]){0,5}$/u
+  if(!ending.test(text)||/然后|顺便|再[切换选把展开关收调设]|回到|恢复|不要|先别|搜索|清空|文件名|发送|撤销|删除|内容|消息|幻灯片|引用|[他我你她]说|假设|如果|算了/u.test(text))return
+  const fields:InterfaceFact[]=[]
+  if(left.test(text)||(/会话/u.test(text)&&order.test(text)))fields.push('left','order')
+  if(right.test(text))fields.push('right','tab')
+  if(bottom.test(text))fields.push('bottom')
+  return fields.length?fields:undefined
+}
+
 function observesShell(text:string){
   if(!anatomy.test(text)&&!left.test(text)&&!right.test(text)&&!bottom.test(text))return false
   const first=text.search(/展开|打开|收起|折叠|关闭|显示|隐藏|切换|切到|切回|选中|改成|换到/u)
@@ -260,6 +278,8 @@ export function interfacePlan(text:string,view:InterfaceSnapshot):InterfacePlan{
   if(interfaceVeto(text))throw Error('未确认客户端操作，已跳过')
   const qualified=protectedInterfaceRead(text)
   const body=interfaceLabels(compact(qualifiedInterface(text)??text))
+  const past=previousShellFields(text)
+  if(past)return {steps:[],facts:past}
   const series=!qualified&&shellSequence(interfaceLabels(compact(text)))
   if(series){
     if(series.conflicts)throw Error('这组操作的目标冲突，请一次指定每个面板的最终状态')

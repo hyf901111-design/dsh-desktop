@@ -12,7 +12,7 @@ import { BoardControls } from './interface-board'
 import { taskGroups, groupLabels } from './interface-facets'
 import { interfaceFacts, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
-import { factsFor, interfacePlan, interfaceVeto, type InterfacePlan, type InterfaceNavigation, type InterfaceStep } from './interface-intent'
+import { factsFor, interfacePlan, interfaceVeto, previousShellFields, type InterfacePlan, type InterfaceNavigation, type InterfaceStep } from './interface-intent'
 
 import { nativeCandidate, runNativeView, type InterfaceCommand, type ViewPort, type LibraryHistory } from './interface-native'
 export type { InterfaceCommand } from './interface-native'
@@ -144,6 +144,12 @@ export class ClientInterface {
     const category=readCategory(text,local)
     let view=await this.probe(inspection?.prior?{token:inspection.prior.token}:category?{readCategory:category}:{},signal)
     check()
+    const past=previousShellFields(text)
+    const priorLocal=local?previousShellFields(local):undefined
+    if(past||priorLocal){
+      if(past&&priorLocal&&past.join()!==priorLocal.join())throw Error(rejected)
+      return reply(view,past??priorLocal!)
+    }
     const scoped=['scheduled','integrations'].includes(view.surface)&&
       !controlCandidate(text,view.surface)&&scopedListReading(view,text,local)
     if(typeof scoped==='string')return scoped
