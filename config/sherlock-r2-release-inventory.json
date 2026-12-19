@@ -2,155 +2,219 @@
   "schemaVersion": 1,
   "releases": {
     "1.7.5": [
+      "releases/v1.7.5/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.7.5/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.7.5/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.7.5/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.8.0": [
+      "releases/v1.8.0/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.8.0/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.8.0/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.8.0/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.8.1": [
+      "releases/v1.8.1/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.8.1/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.8.1/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.8.1/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.8.2": [
+      "releases/v1.8.2/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.8.2/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.8.2/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.8.2/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.8.3": [
+      "releases/v1.8.3/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.8.3/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.8.3/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.8.3/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.8.4": [
+      "releases/v1.8.4/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.8.4/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.8.4/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.8.4/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.8.5": [
+      "releases/v1.8.5/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.8.5/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.8.5/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.8.5/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.8.6": [
+      "releases/v1.8.6/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.8.6/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.8.6/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.8.6/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.8.7": [
       "releases/v1.8.7/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v1.8.7/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.8.7/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.8.7/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.8.7/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.8.8": [
       "releases/v1.8.8/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v1.8.8/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.8.8/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.8.8/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.8.8/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.8.9": [
       "releases/v1.8.9/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v1.8.9/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.8.9/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.8.9/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.8.9/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.9.0": [
       "releases/v1.9.0/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v1.9.0/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.9.0/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.9.0/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.9.0/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.9.1": [
       "releases/v1.9.1/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v1.9.1/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.9.1/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.9.1/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.9.1/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.9.2": [
       "releases/v1.9.2/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v1.9.2/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.9.2/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.9.2/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.9.2/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.9.4": [
       "releases/v1.9.4/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v1.9.4/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.9.4/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.9.4/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.9.4/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.9.5": [
       "releases/v1.9.5/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v1.9.5/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.9.5/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.9.5/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.9.5/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.9.6": [
       "releases/v1.9.6/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v1.9.6/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.9.6/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.9.6/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.9.6/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.9.7": [
       "releases/v1.9.7/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v1.9.7/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.9.7/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.9.7/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.9.7/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.9.8": [
       "releases/v1.9.8/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v1.9.8/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.9.8/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.9.8/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.9.8/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.9.9": [
       "releases/v1.9.9/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v1.9.9/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.9.9/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.9.9/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.9.9/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.9.10": [
       "releases/v1.9.10/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v1.9.10/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.9.10/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.9.10/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.9.10/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.9.11": [
       "releases/v1.9.11/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v1.9.11/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.9.11/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.9.11/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.9.11/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.9.12": [
       "releases/v1.9.12/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v1.9.12/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.9.12/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.9.12/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.9.12/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.9.13": [
       "releases/v1.9.13/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v1.9.13/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.9.13/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.9.13/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.9.13/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.9.14": [
       "releases/v1.9.14/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v1.9.14/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.9.14/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.9.14/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.9.14/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.9.15": [
       "releases/v1.9.15/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v1.9.15/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.9.15/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.9.15/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.9.15/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.9.16": [
       "releases/v1.9.16/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v1.9.16/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.9.16/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.9.16/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.9.16/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.9.17": [
       "releases/v1.9.17/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v1.9.17/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.9.17/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.9.17/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.9.17/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.9.18": [
       "releases/v1.9.18/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v1.9.18/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v1.9.18/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.9.18/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v1.9.18/sherlock-mac-arm64.zip.blockmap"
     ],
     "2.0.0": [
       "releases/v2.0.0/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v2.0.0/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v2.0.0/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v2.0.0/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v2.0.0/sherlock-mac-arm64.zip.blockmap"
     ],
     "2.0.1": [
       "releases/v2.0.1/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v2.0.1/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v2.0.1/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v2.0.1/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v2.0.1/sherlock-mac-arm64.zip.blockmap"
     ],
     "2.0.2": [
       "releases/v2.0.2/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v2.0.2/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v2.0.2/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v2.0.2/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v2.0.2/sherlock-mac-arm64.zip.blockmap"
     ],
     "2.0.3": [
@@ -160,8 +224,12 @@
       "releases/v2.0.3/sherlock-linux-arm64.deb",
       "releases/v2.0.3/sherlock-linux-x64.AppImage",
       "releases/v2.0.3/sherlock-linux-x64.deb",
+      "releases/v2.0.3/sherlock-mac-arm64-legacy-r1.zip",
+      "releases/v2.0.3/sherlock-mac-arm64-legacy-r1.zip.blockmap",
       "releases/v2.0.3/sherlock-mac-arm64-legacy.zip",
       "releases/v2.0.3/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v2.0.3/sherlock-mac-arm64-r1.zip",
+      "releases/v2.0.3/sherlock-mac-arm64-r1.zip.blockmap",
       "releases/v2.0.3/sherlock-mac-arm64.dmg",
       "releases/v2.0.3/sherlock-mac-arm64.zip",
       "releases/v2.0.3/sherlock-mac-arm64.zip.blockmap"
