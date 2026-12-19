@@ -101,7 +101,7 @@ function observe(doc:Document,host:InterfaceHost):State{
   }
   const root=surface==='scheduled'?one(doc,'.st-root[data-workspace-surface=scheduled]'):
     surface==='integrations'?one(doc,'.ig-root[data-workspace-surface=integrations]'):
-    surface==='knowledge'?one(doc,'[data-workspace-surface=knowledge]'):undefined
+    surface==='knowledge'?one(doc,'.knowledge-workspace[data-workspace-surface=knowledge]'):undefined
   if(!root || host.currentElement()!==root || root.querySelector('[aria-modal=true],.st-detail,.ig-connection-form,[role=menu]:not([hidden])'))return data
   data.root=root
   function buttons(field:InterfaceField,selector:string,property:string){

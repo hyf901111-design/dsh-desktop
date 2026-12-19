@@ -185,6 +185,7 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
   })
   try{
     await page.locator('.knowledge-file-title').first().waitFor({timeout:3500})
+    expect((await probe({},new AbortController().signal)).fields).toMatchObject({library:['files','memory'],search:[]})
     client.bind({sessionId:'library-session',mode:'knowledge',active:true})
     const model=vi.fn()
     const port=createWorkHost({capabilities:client,model,undoPresentation:vi.fn()})
@@ -192,16 +193,52 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     const ui=new ClientInterface(probe,navigate,()=>true,model,port)
     const run=(text:string,local=text)=>ui.run({text,local,binding},new AbortController().signal,vi.fn())
     expect(await run('现在这些文件有多少份？')).toContain('共 72 个文件')
+    expect(await run('只显示Excel和PPT，别的格式先不要显示')).toMatch(/PPT、Excel.*48 个文件/)
+    expect(await run('撤销上次的文件筛选')).toContain('72 个文件')
+    await expect(run('只显示PPT，其他格式不要显示，算了')).rejects.toThrow()
     expect(await run('只看PDF和PPT，按大小从大到小排序')).toMatch(/PDF、PPT.*大小降序.*48 个文件/)
     expect(await run('读出当前列表前几个文件的名字')).toContain('远航71.pptx、远航70.pdf')
+    const first=await run('告诉我排在第一的文件名和数量')
+    expect(first).toContain('第一项为远航71.pptx')
+    expect(first).not.toContain('远航70.pdf')
     await expect(run('只看PDF','只看Excel')).rejects.toThrow()
     expect(await run('只看手动上传的文件')).toMatch(/PDF、PPT.*手动上传.*24 个文件/)
     expect(await run('还原上一步筛选')).toContain('48 个文件')
     expect(await run('搜索清单')).toContain('0 个文件')
-    expect(await run('清除文件搜索词')).toContain('48 个文件')
+    expect(await run('清除文件搜索词，其他条件保留，然后报一下数量')).toMatch(/PDF、PPT.*大小降序.*48 个文件/)
     client.bind({sessionId:'another-library',mode:'knowledge',active:true})
     await expect(run('改为只看Excel文件')).rejects.toThrow(/会话/)
     expect(await state()).toMatchObject({hovered:true,focus:'draft',text:'保留原稿',violations:[]})
     expect(model).not.toHaveBeenCalled()
   }finally{client.dispose();await page.close()}
 },16000)
+
+it('keeps post-action reports separate from edits and scopes a clear to the named control',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    const byStatus=await run('在运行的全局任务和暂停的全局任务各叫什么名字？请别切换页面')
+    expect(byStatus).toMatch(/已开启全局任务 2 项.*已暂停全局任务 1 项/)
+    expect(await run('只留暂停的组件任务，顺便读出它们的名字')).toMatch(/东区晨报、夜间潮汐/)
+    expect(await run('搜一下东区，把关键词填上这两个字就行')).toContain('1 条任务')
+    expect(await run('读给我听结果的名称，别动什么')).toContain('东区晨报')
+    expect(await run('把搜索那两个字清掉，继续看原来的任务类型')).toContain('2 条任务')
+    expect((await get({})).facts.filters).toContain('已暂停、组件任务')
+    expect(await run('清空所有筛选条件，接着念一下总共有多少条')).toContain('6 条任务')
+    for(const text of ['搜索那张单据这俩字','只看暂停的任务，告诉我数量，算了','清空关键词，别改分类，再把所有任务执行一遍']){
+      await expect(run(text)).rejects.toThrow()
+    }
+    expect(await state()).toMatchObject({text:'保留原稿',hovered:true,focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
+it('reads both sides of a facet and uses dictated character counts only as a bounded check',async()=>{
+  const {page,run,state}=await fixture('integrations')
+  try{
+    expect(await run('切到插件的技能分类，再报一下总共有多少项')).toContain('4 项')
+    expect(await run('搜索框里填排版这两个字','搜索框里填排版这俩字')).toContain('2 项')
+    expect(await run('结果里开着的和关着的名称分别是什么')).toMatch(/已启用 1 项.*手册排版.*未启用 1 项.*图文排版/)
+    expect(await run('清掉关键词，不要切换分类')).toMatch(/4 项.*技能/)
+    await expect(run('清掉关键词，不要切换分类，等一下')).rejects.toThrow()
+    expect(await state()).toMatchObject({text:'保留原稿',hovered:true,focus:'draft',violations:[]})
+  }finally{await page.close()}
+})

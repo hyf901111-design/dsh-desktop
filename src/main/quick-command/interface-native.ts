@@ -5,14 +5,14 @@ import type { KnowledgeViewResult } from '../knowledge/view-bridge'
 import { safeInterfaceQuery, type InterfaceSnapshot } from '../../shared/command-interface'
 import type { WorkLease,WorkPort } from './workspace'
 import { sameBinding,type WorkBinding } from './workspace-intent'
-import { protectedInterfaceRead } from './interface-speech'
+import { protectedInterfaceRead, onlyFormats, sameLabel, undoFileFilter, viewDirective } from './interface-speech'
 
 export type ViewPort=Pick<WorkPort,'current'|'acquire'>
 export type InterfaceCommand={text:string;local?:string;readOnly?:boolean;binding?:WorkBinding}
 const changed='当前会话或视图已变更，请重新指定'
 const conflict='两次识别结果不同，没有更改当前内容'
 const documents=/知识库|文件|文档|资料|目录|文件夹|格式|PDF|PPT|Word|Excel|图片|表格|视频|音频|报告|Markdown|收藏|星标|筛选|排序|当前列表|搜索框|关键词|搜索词|搜|查找/iu
-const control=/右[侧边手]|左[侧边手]|底[部下]|会话列表|页签|面板|主题|侧栏|搜索会话|切到|切换到|打开|经验记忆|记忆库/u
+const control=/右[侧边手]|左[侧边手]|底[部下]|会话列表|页签|面板|主题|侧栏|搜索会话|定时任务|任务中心|插件中心|切到|切换到|打开|经验记忆|记忆库/u
 const question=/只读|只问|查查|只查|想知道|看看现在|目前是|查一下|告诉我|问一下|多少|哪|几[份个项条种类]|什么|啥|怎么|是不是|是否|有没有|还剩|名称|名字|列出|读出|念|没[呀啊]?$|吗|呢|[？?]/u
 const concern=/如果|假如|会不会|要不要|建议|应该|可能|要是|怎么做|听说|记得|据说|先不|别再|不对|算了|假设|一会儿|等会儿|先等等|说过|当时|之前(?:曾|把|已经|让)|[昨前]天|以前|假使|打算|口误|点击|新建|添加|创建|上传(?!的|过的|来源|文件)|删除|粘贴|复制|重命名|改名|移动到|发[给送到]|转发|转账|短信|支付|密码|验证码|共享给/u
 const cmd=/筛|只[看留要]|仅[看显]|排|排序|搜|查找|显示|清[空除掉理]|还原|恢复|重置|按.{0,12}(?:大小|名称|时间)|从[大小新旧]到/u
@@ -39,7 +39,8 @@ const words=(raw:string)=>raw.normalize('NFKC').replace(/\s+/gu,'')
 function filterPlan(raw:string,base:KnowledgeFilter){
   const text=words(raw)
   const protect=!!protectedInterfaceRead(text)
-  const body=text.replace(/[,，。]?(?:然后|再|并)?(?:告诉我|看看|报一下|读出|念一下|说一下|剩下|还剩|一共|总共).{0,16}(?:多少|几[项份个]|名字|名称).{0,8}$/u,'')
+  if(undoFileFilter(text))return 'undo'
+  const body=viewDirective(onlyFormats(text)??text)
   const read=protect||question.test(body)||/(?:看看|看一下|看下|检查).{0,10}(?:有|是|现在|当前)/u.test(body)
   if(read)return
   if(/(?:恢复|还原|退回)(?:到)?(?:刚才|上一步|上一组|上次)(?:的)?(?:文件)?筛选/u.test(body))return 'undo'
@@ -65,7 +66,7 @@ function filterPlan(raw:string,base:KnowledgeFilter){
   if(filtering){
     const selected=(Object.keys(formats) as KnowledgeFormat[]).filter(key=>formats[key].test(object))
     const generated=/会话生成|对话生成|(?:生成|产出)的|生成文件/u.test(object)
-    const upload=/手动上传|上传的|我传的|本地导入/u.test(object)
+    const upload=/手动上传|上传的|我传的|本地导入/u.test(object)||Array.from(object.matchAll(/(?:自己|亲自|手动)(\p{Script=Han})(?=的|过的|上来)/gu),m=>m[1]!).some(word=>sameLabel(word,'传'))
     const saved=/收藏(?:过|的|文件)|已收藏/u.test(object)
     if(selected.length)filter.formats=selected
     if(generated||upload)filter.sources=[...generated?['generated' as const]:[],...upload?['upload' as const]:[]]
@@ -95,10 +96,13 @@ function fileReply(state:KnowledgeViewResult,text:string){
     f.savedOnly?'仅收藏':'', f.query?'有搜索词':'',
     '按'+({size:'大小',name:'名称',updatedAt:'更新时间'})[sort]+((f.ascending??sort==='name')?'升序':'降序')
   ]
-  const names=state.documents.slice(0,5).map(row=>row.name.replace(/[\p{C}]+/gu,' ').slice(0,62))
-  const list=/读|念|叫什么|哪些|哪几|名字|名称|列出|标题|排在前|第一个|有哪些/u.test(text)
+  const top=/(?:排(?:在)?|开头|最前面)?(?:第[一1](?![0-9一二三四五六七八九十])|头一|最前面(?:那)?[一1]?)(?:[份个项条名]|的)?(?:文件|文档|资料|结果|叫)|第一个/u.test(text)
+  const first=/前([一二两三四五1-5])(?:个|份|项|条|名)/u.exec(text)?.[1]
+  const limit=top?1:first?(Number(first)||'〇一二三四五'.indexOf(first.replace('两','二'))):5
+  const names=state.documents.slice(0,limit).map(row=>row.name.replace(/[\p{C}]+/gu,' ').slice(0,62))
+  const list=top||first||/读出|读给|念|叫什么|哪些|哪几|名字|名称|文件名(?:是|为|叫)|列出|标题|排在前|有哪些/u.test(text)
   return sections.filter(Boolean).join('，')+'。共 '+state.count+' 个文件'+(list&&names.length?
-    (names.length<state.count?'，前 '+names.length+' 个为':'，分别为')+names.join('、'):'')
+    (top?'，第一项为':names.length<state.count?'，前 '+names.length+' 个为':'，分别为')+names.join('、'):'')
 }
 
 async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal){
@@ -178,7 +182,7 @@ export async function runNativeView(port:ViewPort,command:InterfaceCommand,view:
   const {text,local}=command
   if(!binding||binding.mode!==view.surface||!sameBinding(command.binding,binding))throw Error(changed)
   if(view.surface==='messaging'&&view.busy)throw Error('聊天输入框正在编辑，请先完成手动输入')
-  if([text,local].some(words=>words&&(concern.test(words)||!nativeCandidate(words,binding.mode))))throw Error('没有确认当前页面的操作')
+  if([text,local].some(words=>words&&(concern.test(binding.mode==='knowledge'?onlyFormats(words)??words:words)||!nativeCandidate(words,binding.mode))))throw Error('没有确认当前页面的操作')
   const lease=await port.acquire(binding,text,randomUUID(),signal)
   try{
     const result=binding.mode==='knowledge'?await files(lease,command,signal):await chat(lease,command,signal)

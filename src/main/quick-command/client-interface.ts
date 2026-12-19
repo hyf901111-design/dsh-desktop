@@ -40,7 +40,7 @@ function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[]
   const keys:string[]=[]
   const labels:Record<string,string>={...interfaceFields.status,...interfaceFields.type,on:'已启用',off:'未启用'}
   if(view.surface==='scheduled'){
-    const states=['enabled','paused','completed'].filter((_,i)=>[/运行中|在跑|开着|已?开启|启用/u,/暂停|停着/u,/完成|做完|结束|跑完/u][i]!.test(text))
+    const states=['enabled','paused','completed'].filter((_,i)=>[/运行(?:中|的|着|和)|正在运行|在跑|开着|已?开启|启用/u,/暂停|停着/u,/完成|做完|结束|跑完/u][i]!.test(text))
     const types=['component','global'].filter((_,i)=>[/组件/u,/全局/u][i]!.test(text))
     if(states.length&&types.length)for(const state of states)for(const type of types)keys.push(state+'.'+type)
     else keys.push(...states,...types)

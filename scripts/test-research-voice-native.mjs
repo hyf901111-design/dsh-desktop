@@ -573,7 +573,12 @@ test('admits client state questions without treating a new action or cancellatio
     '别切页，报一下插件分类的数量有多少？','别切页，给我把插件都卸载了，要不要？',
     '右边现在开的是哪个叶？','右侧现在显示哪张？先别动',
     '左右两边是展开还是收着？','你说要不要把左右两边都收起来？',
-    '插件里面哪些是启用的？','如果把插件全删了，还剩几个？']) {
+    '插件里面哪些是启用的？','如果把插件全删了，还剩几个？',
+    '别动现在的列表，读下结果里的名字？','先别动现在的列表，读下结果，然后打开文件？',
+    '目前是浅色还是深色主题？','如果是深色主题，要不要改成浅色？',
+    '筛选条件是啥类型？别动当前的筛选','帮我看看条目名称，别动设置，等等',
+    '右边打开的是哪一个？底部还开着吗？','右边打开设置？底部展开一下？',
+    '别动原来的筛选条件，帮我看看状态和类型','先别动任务列表，帮我看看，还得打开它']) {
     for (let i=0;i<5;i++) {
       native.__testCommandAudio(48000,frame)
       native.__testTick(id,time+=.1,0,true,.2)
@@ -584,7 +589,7 @@ test('admits client state questions without treating a new action or cancellatio
     await flush()
   }
   assert.deepEqual(events.map(e=>e.type).filter(t=>['command-end','command-reset'].includes(t)),
-    Array(8).fill(['command-end','command-reset']).flat())
+    Array(13).fill(['command-end','command-reset']).flat())
   native.cancel(id)
 })
 
