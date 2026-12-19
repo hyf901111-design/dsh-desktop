@@ -10,6 +10,8 @@ import { cleanSpeech, stopCommand } from './utterance'
 import { confirmedTranscript, focusedNavigation, endListening, sendRequestKey, VoiceIntent, withoutAddress } from './voice-intent'
 import { GameControls, type GameTarget } from './game'
 
+export class ManualTakeover extends Error {}
+
 export type PlanNavigation = (prompt:string, signal:AbortSignal)=>Promise<string>
 
 export type CommandView = {
@@ -40,6 +42,7 @@ export class CommandController {
   private capture?: ResearchVoiceRequest
   private readonly intent = new VoiceIntent()
   private recognition?: { abort: AbortController; tail: Promise<void>; lanes: Promise<void>[]; count: number }
+  private utterance: 'partial' | 'cancelled' | undefined
   private failureRevision = 0
   private previewRevision = 0
   private pressed = false
@@ -55,7 +58,7 @@ export class CommandController {
   private view: CommandView = { partial:'', level:0, running:false, message:'', error:false }
 
   constructor(private voice: Pick<ResearchVoiceController, 'startCommand' | 'stop' | 'cancel'>,
-    private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer' | 'clientFocused'>>, private draw: (state: CommandView) => void,
+    private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer' | 'clientFocused' | 'clearContext'>>, private draw: (state: CommandView) => void,
     bindGame:()=>GameTarget|undefined=()=>undefined, private onStop:()=>void=()=>{},
     private planNavigation?: PlanNavigation) {
     this.game=new GameControls(bindGame,message=>this.update({message}))
@@ -95,6 +98,7 @@ export class CommandController {
       this.update({message:''})
     }
     this.capture = undefined
+    this.utterance = undefined
     this.abortRecognition()
     this.intent.reset()
     this.loudFrames = 0
@@ -118,6 +122,7 @@ export class CommandController {
       case 'input-stalled':
       case 'input-restored':
       case 'input-incomplete':
+        this.utterance = undefined
         this.game.release()
         if (event.type !== 'input-incomplete') this.abortRecognition()
         this.intent.reset()
@@ -133,10 +138,19 @@ export class CommandController {
           this.displaySpeech('', '正在聆听…', 1200)
         this.update({level:event.level})
         break
-      case 'partial': this.displaySpeech(this.intent.preview(event.text),undefined,undefined,event.source === 'cloud'); break
+      case 'partial':
+        if (this.utterance === 'cancelled') return
+        this.utterance = 'partial'
+        this.displaySpeech(this.intent.preview(event.text),undefined,undefined,event.source === 'cloud'); break
       case 'error': this.clearSpeech(event.message); break
       case 'cancelled': this.clearSpeech(); break
       case 'utterance': {
+        const cancelled = this.utterance === 'cancelled'
+        this.utterance = undefined
+        if (cancelled && !stopCommand(event.text) && !endListening(event.text)) {
+          transcribe?.discard?.()
+          return
+        }
         let ignored: string | undefined
         const preferClient = this.execution.clientFocused?.() ?? false
         // A missed local transcription may be reviewed by the authenticated
@@ -178,7 +192,7 @@ export class CommandController {
         break
       }
       case 'final': {
-        const text = cleanSpeech(event.text)
+        const text = this.utterance === 'cancelled' ? '' : cleanSpeech(event.text)
         this.clearSpeech(text ? undefined : '没听清，请再说一次')
         if (text) this.submit(text)
         break
@@ -286,6 +300,19 @@ export class CommandController {
     if (!this.capture) this.dispatch(withoutAddress(value.trim()),false)
   }
 
+  // Manual input owns the client. Cancel late cloud finals, queued steps
+  // and list references together, but continue listening for a new request.
+  takeOver() {
+    const busy = this.task || this.pending.length || this.recognition || this.utterance === 'partial'
+    if (this.utterance === 'partial') this.utterance = 'cancelled'
+    this.execution.clearContext?.()
+    if (!busy) return
+    this.cancelTasks()
+    this.onStop()
+    this.displaySpeech('', '检测到手动操作，已让出控制', 1400)
+    this.update({running:false,error:false,message:''})
+  }
+
   gameRejected() {
     if (this.game.active) {
       this.game.release()
@@ -333,7 +360,7 @@ export class CommandController {
     if (!this.task || this.task.signal.aborted) return
     while (this.pending.length) {
       const { text, preferClient } = this.pending[0]!
-      if (clientCommands(text, preferClient) || !this.execution.steer?.(text)) break
+      if (clientCommands(text, preferClient) || !this.execution.steer?.(text,preferClient)) break
       this.pending.shift()
     }
   }
@@ -351,6 +378,7 @@ export class CommandController {
           if (!task.signal.aborted && !this.pending.length) this.update({running:false, message:result, error:false})
         } catch (error) {
           if (!task.signal.aborted) {
+            if (error instanceof ManualTakeover) { this.takeOver(); continue }
             this.failureRevision++
             this.pending = this.pending.filter(independentNavigation)
             this.lastSend = ''

@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { createLinuxBackend } from './linux.js'
 import { createWindowsBackend } from './windows.js'
+import { commandBackend } from './command.js'
 
 const allowed = {
   peekaboo: new Set(['permissions', 'app', 'window', 'dock', 'paste', 'see', 'image', 'click', 'type', 'press', 'scroll', 'drag', 'set_value', 'select_text', 'action', 'menu', 'dialog'])
@@ -14,13 +15,18 @@ export const guidance = {
 }
 
 /** Pinned drivers only. No model-provided executable, environment or shell command. */
-export async function createBackend(id, { nativeDirectory, signal, hostPid } = {}) {
+export async function createBackend(id, options = {}) {
+  const driver = await openBackend(id, options)
+  return options.commandOnly ? commandBackend(id,driver) : driver
+}
+
+async function openBackend(id, { nativeDirectory, signal, hostPid, commandOnly }) {
   if (id === 'cua-windows') return createWindowsBackend({ nativeDirectory, signal, hostPid })
   if (id === 'cua-linux') return createLinuxBackend({ nativeDirectory, signal })
   if (id !== 'peekaboo') throw Error('未知电脑控制方案')
   const transport = new StdioClientTransport({
     command: join(nativeDirectory, 'peekaboo'),
-    args: ['mcp', 'serve', '--allow-foreground', '--no-remote'],
+    args: ['mcp', 'serve', ...(commandOnly ? [] : ['--allow-foreground']), '--no-remote'],
     stderr: 'pipe'
   })
   // Native logs may contain application contents; do not forward them to model or product logs.
@@ -75,7 +81,7 @@ export async function createBackend(id, { nativeDirectory, signal, hostPid } = {
           return see(args)
         }
         let result
-        if (command && webControl) {
+        if (command && webControl && (!commandOnly || name==='set_value')) {
           const receipt = captures.get(args.snapshot)
           const {bundle,pid,windowId,document,on,role,label,frame} = webControl
           const press = name==='action' && args.action==='AXPress' &&

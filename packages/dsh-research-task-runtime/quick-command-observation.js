@@ -65,8 +65,8 @@ function commandReader(ctx, agent, signal, isCurrent) {
   }
 }
 
-// Resolve a standalone foreground request against the driver's *current*
-// process list. Never pass dictated names, paths or arguments to launch.
+// Select a running application without activating it. Only read windows
+// for the single matching process. Never launch a second copy or raise it.
 export function applicationRequest(text) {
   if (restricted.test(text) || /后台|终端|脚本|控制台|钥匙串|terminal|iterm|console|shell|warp|ghostty|password|keychain|EWork|客户端|然后|之后|接着|搜索|点击|发送|输入|填写|不要|取消|关闭|删除|付款|登录|并且/iu.test(text)) return
   const match = /^(?:请你?|麻烦你?)?\s*(?:帮我|给我|帮忙)?\s*(?:打开|启动|切换到|切到)(?:一下)?\s*([\p{L}\p{N}][\p{L}\p{N} _-]{0,47}?)吧?[。！!]?$/u.exec(text.trim())
@@ -80,8 +80,8 @@ export async function planApplication(ctx, agent, signal, text, isCurrent) {
     const apps = await commandReader(ctx,agent,signal,isCurrent)('app',{action:'list'})
     const app = apps && selectApp(apps.output,label)
     if (!app || app.name.toLowerCase()!==label.toLowerCase() || !Number.isSafeInteger(app.pid)) return
-    return {id:'call_'+crypto.randomUUID().replaceAll('-',''),kind:'launch',name:'app',label:app.name,pid:app.pid,
-      args:{action:'launch',name:'PID:'+app.pid,foreground:true}}
+    return {id:'call_'+crypto.randomUUID().replaceAll('-',''),kind:'locate',name:'window',label:app.name,pid:app.pid,
+      args:{action:'list',app:'PID:'+app.pid}}
   } catch {
     signal.throwIfAborted()
     // A missing or ambiguous match leaves normal tool discovery available.

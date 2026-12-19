@@ -1,3 +1,4 @@
+import { commandNavigating } from './command-pointer'
 import {projectSkillText} from '../shared/skill-display.mjs'
 import {hasSavedSpreadsheetDraft} from '../shared/spreadsheet/session-draft.mjs'
 import { boardDialog } from './research-board-dialogs'
@@ -161,6 +162,6 @@ export function showSidebarSessionSearch(doc: Document, source: { results(query:
   const labels=(doc.defaultView as any)?.__eworkSkillPresentationV1
   const offLabels=labels?.subscribe(refresh)
   ui.dialog.addEventListener('close', ()=>{searchId++;clearTimeout(searchTimer);off();offLabels?.()}, { once: true })
-  render(); input.focus()
+  render(); if (!commandNavigating(doc)) input.focus()
   return ui
 }

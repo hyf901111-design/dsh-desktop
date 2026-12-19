@@ -201,3 +201,115 @@ it('requests fast fresh pixels only for the exact voice target and never retries
   fixture.call.mockResolvedValueOnce({...image,_meta:{target_receipt:{pid:42,window_id:8}}})
   await expect(backend.call('see',args,undefined,{command:true})).rejects.toThrow('窗口')
 })
+
+const sirenContext = {command:true,commandRpcId:'spoken-a'}
+const scene = {app_target:'PID:42',window_id:7}
+function frame(id='ps1_A',pid=42,window_id=7) {
+  return {
+    content:[{type:'text',text:'Snapshot ID: '+id},{type:'image',data:'AA==',mimeType:'image/png'}],
+    _meta:{target_receipt:{pid,window_id,process_start_identity_decimal:'120900'},
+      coordinate_context:{reference_id:id},used_cache:false}
+  }
+}
+function voiceDriver() {
+  const tool = (name,fields,required=[])=>({name,inputSchema:{type:'object',required,properties:Object.fromEntries(
+    fields.split(' ').map(field=>[field,{type:'string'}]))}})
+  fixture.tools=[
+    tool('app','action name foreground',['action']),tool('window','action app foreground',['action']),
+    tool('see','app_target window_id fresh path capture_focus web_focus'),
+    tool('click','snapshot on foreground background pid coords coordinate_reference coordinate_space'),
+    tool('drag','snapshot from to to_app foreground'),tool('action','action on snapshot',['action','on']),
+    tool('scroll','direction on snapshot foreground',['direction']),tool('press','key keys snapshot pid window_id modifiers'),
+    tool('type','on text snapshot clear foreground'),tool('set_value','on value snapshot',['on','value']),
+    tool('dock','action app'),tool('paste','text'),tool('dialog','action'),tool('menu','action')
+  ]
+  return createBackend('peekaboo',{nativeDirectory:'/native',commandOnly:true})
+}
+it('uses a separate background-only transport and drops all foreground and clipboard capabilities',async()=>{
+  const voice = await voiceDriver()
+  expect(fixture.transport.mock.calls[0][0].args).toEqual(['mcp','serve','--no-remote'])
+  const names=voice.tools.map(tool=>tool.name)
+  for(const blocked of ['dock','paste','dialog','menu'])expect(names).not.toContain(blocked)
+  for(const {name,inputSchema} of voice.tools) {
+    expect(Object.keys(inputSchema.properties)).not.toContain('foreground')
+    expect(inputSchema.additionalProperties).toBe(false)
+    if(['app','window'].includes(name)) expect(inputSchema.properties.action.enum).toEqual(['list'])
+  }
+  const element={on:'elem_1',snapshot:'ps1_A'}
+  const bad=[
+    ['app',{action:'launch',name:'PID:42',foreground:true}],['window',{action:'restore',app:'PID:42'}],
+    ['window',{action:'list',app:'frontmost'}],['dock',{action:'launch'}],['paste',{text:'secret'}],
+    ['see',{...scene,capture_focus:true}],['see',{...scene,web_focus:true}],['see',{...scene,app_target:'frontmost'}],
+    ['see',{...scene,window_id:0}],['see',{...scene,path:'elsewhere'}],
+    ['click',{...element,foreground:true}],['click',{...element,background:false}],
+    ['click',{...element,pid:45}],['click',{...element,on:'frontmost'}],
+    ['action',{...element,action:'AXRaise'}],['action',{...element,action:'AXShowMenu'}],
+    ['drag',{from:'elem_4',to:'elem_9',to_app:'Other',snapshot:'ps1_A'}],
+    ['type',{text:'over the active editor',snapshot:'ps1_A'}],
+    ['press',{snapshot:'ps1_A',key:'cmd+tab'}],['press',{snapshot:'ps1_A',key:'return',modifiers:['cmd']}]
+  ]
+  fixture.call.mockResolvedValueOnce(frame())
+  await voice.call('see',scene,undefined,sirenContext)
+  for(const [name,args] of bad) await expect(voice.call(name,args,undefined,sirenContext),name).rejects.toThrow()
+  expect(fixture.call).toHaveBeenCalledOnce()
+  const normal=await createBackend('peekaboo',{nativeDirectory:'/native'})
+  expect(fixture.transport.mock.calls.at(-1)[0].args).toContain('--allow-foreground')
+  expect(normal.tools.map(t=>t.name)).toContain('dock')
+})
+it.each(['wrong pid','wrong window','cached','no image','conflicting receipt','new turn','aborted'])(
+  'refuses to act on an unowned observation (%s)',async reason=>{
+    const backend=await voiceDriver()
+    const shot=frame()
+    if(reason==='cached') shot._meta.used_cache=true
+    if(reason==='wrong pid') shot._meta.target_receipt.pid=53
+    if(reason==='wrong window') shot._meta.target_receipt.window_id=8
+    if(reason==='no image') shot.content.pop()
+    if(reason==='conflicting receipt') shot.content.push({type:'text',text:'Snapshot ID: ps1_other'})
+    fixture.call.mockResolvedValue(shot)
+    await backend.call('see',scene,undefined,sirenContext).catch(()=>{})
+    const signal=reason==='aborted'?AbortSignal.abort():undefined
+    const turn=reason==='new turn'?{...sirenContext,commandRpcId:'second'}:sirenContext
+    await expect(backend.call('click',{on:'elem_1',snapshot:'ps1_A'},signal,turn)).rejects.toThrow()
+    expect(fixture.call.mock.calls.every(([request])=>request.name==='see')).toBe(true)
+  })
+it('uses an element-local click for AXPress and consumes a fresh readback for exactly one follow-up',async()=>{
+  const voice=await voiceDriver()
+  const call=(name,args)=>voice.call(name,args,undefined,sirenContext)
+  const first=frame(),next=frame('ps1_B')
+  const sent={content:[],_meta:{target_receipt:first._meta.target_receipt,mutation_dispatched:true}}
+  fixture.call.mockResolvedValueOnce(first).mockResolvedValueOnce(sent).mockResolvedValueOnce(next)
+  await call('see',scene)
+  const args={on:'elem_99',snapshot:'ps1_A',action:'AXPress'}
+  await call('action',args)
+  expect(fixture.call.mock.calls.map(([input])=>input.name)).toEqual(['see','click','see'])
+  expect(fixture.call.mock.calls[1][0].arguments).toEqual({on:'elem_99',snapshot:'ps1_A'})
+  await expect(call('action',args)).rejects.toThrow()
+  await call('press',{snapshot:'ps1_B',key:'Return'})
+  expect(fixture.call.mock.lastCall[0].arguments).toEqual({snapshot:'ps1_B',key:'Return'})
+  await expect(call('press',{snapshot:'ps1_B',key:'Return'})).rejects.toThrow()
+  expect(fixture.call).toHaveBeenCalledTimes(4)
+})
+it('does not replay a timed-out drag or upgrade it to shared input',async()=>{
+  const backend=await voiceDriver()
+  const call=(name,args)=>backend.call(name,args,undefined,sirenContext)
+  fixture.call.mockResolvedValueOnce(frame()).mockRejectedValueOnce(Error('connection lost'))
+  await call('see',scene)
+  const args={from:'elem_4',to:'elem_9',snapshot:'ps1_A'}
+  await expect(call('drag',args)).rejects.toThrow(/connection lost/)
+  await expect(call('drag',args)).rejects.toThrow(/snapshot/)
+  expect(fixture.call.mock.calls.map(([input])=>input.name)).toEqual(['see','drag'])
+})
+it('uses Linux window-local delivery exclusively and never promotes a rejected gesture',async()=>{
+  linuxFixture()
+  const backend=await createBackend('cua-linux',{nativeDirectory:'/native',commandOnly:true})
+  expect(backend.tools.map(t=>t.name)).not.toContain('bring_to_front')
+  const args={target:{kind:'window',pid:42,window_id:901},x:100,y:160,capture_id:'observed-capture'}
+  fixture.call.mockResolvedValueOnce({content:[{type:'image',data:'AA==',mimeType:'image/png'}],
+    structuredContent:{pid:42,window_id:901,capture_id:'observed-capture',screenshot_frame_valid:true,screenshot_width:400,screenshot_height:300}})
+  await backend.call('get_window_state',{pid:42,window_id:901},undefined,sirenContext)
+  await expect(backend.call('click',{...args,delivery_mode:'foreground'},undefined,sirenContext)).rejects.toThrow()
+  await backend.call('click',args,undefined,sirenContext)
+  expect(fixture.call.mock.lastCall[0].arguments.delivery_mode).toBe('background')
+  await expect(backend.call('click',args,undefined,sirenContext)).rejects.toThrow()
+  expect(fixture.call).toHaveBeenCalledTimes(2)
+})

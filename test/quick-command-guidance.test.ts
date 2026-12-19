@@ -1,4 +1,5 @@
 import { Window } from 'happy-dom'
+import { mockControlLayout } from './helpers/command-layout'
 import { afterEach, expect, it, vi } from 'vitest'
 import { clientCommands, type ClientTarget } from '../src/shared/command-navigation'
 import { VoiceIntent, confirmedTranscript } from '../src/main/quick-command/voice-intent'
@@ -123,6 +124,7 @@ afterEach(async()=>{await win?.happyDOM.close();vi.restoreAllMocks()})
 function page(html: string) {
   win=new Window()
   const doc=win.document as unknown as Document
+  mockControlLayout(doc)
   doc.body.innerHTML=html
   return doc
 }

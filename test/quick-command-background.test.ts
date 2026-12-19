@@ -1,0 +1,152 @@
+import {EventEmitter} from 'node:events'
+import {mkdtemp,rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {afterEach,expect,it,vi} from 'vitest'
+import {CommandController,ManualTakeover} from '../src/main/quick-command/controller'
+
+vi.mock('electron',async()=>{
+  const {EventEmitter}=await import('node:events')
+  const windows:any[]=[]
+  const app=Object.assign(new EventEmitter(),{getPath:vi.fn()})
+  const ipcMain=Object.assign(new EventEmitter(),{handle:vi.fn((name,fn)=>ipcMain.on(name,fn))})
+  const screen=Object.assign(new EventEmitter(),{
+    getDisplayNearestPoint:()=>({bounds:{x:0,width:1200},workArea:{x:0,y:0,width:1200}}),
+    getCursorScreenPoint:vi.fn(()=>({x:0,y:400}))
+  })
+  class BrowserWindow extends EventEmitter {
+    webContents=Object.assign(new EventEmitter(),{
+      mainFrame:{processId:100,routingId:windows.length},send:vi.fn(),isDestroyed:()=>false,
+      setWindowOpenHandler:vi.fn(),focus:vi.fn(),sendInputEvent:vi.fn()
+    })
+    event={sender:this.webContents,senderFrame:this.webContents.mainFrame}
+    visible=false
+    focused=false
+    destroyed=false
+    constructor(readonly options:any) {super();windows.push(this)}
+    isFocused=()=>this.focused
+    isFocusable=()=>this.options.focusable
+    setFocusable=vi.fn((yes:boolean)=>this.options.focusable=yes)
+    isVisible=()=>this.visible
+    isDestroyed=()=>this.destroyed
+    setAlwaysOnTop=vi.fn()
+    setVisibleOnAllWorkspaces=vi.fn()
+    setPosition=vi.fn()
+    setBounds=vi.fn()
+    getBounds=()=>this.options
+    destroy=()=>{this.destroyed=true}
+    showInactive=vi.fn(()=>{this.visible=true})
+    show=vi.fn()
+    restore=vi.fn()
+    moveTop=vi.fn()
+    focus=vi.fn()
+    loadURL=async()=>{}
+  }
+  return {app,windows,BrowserWindow,screen,ipcMain,powerMonitor:new EventEmitter(),
+    globalShortcut:{register:vi.fn(()=>false),unregister:vi.fn()}}
+})
+import {registerCommandPanel} from '../src/main/quick-command/panel'
+
+let cleanup=async()=>{}
+afterEach(async()=>{await cleanup()})
+
+it.each(['sidebar','shortcut'])('keeps both windows inactive after %s opening, app switching, spoofed replies and close',async origin=>{
+  const {BrowserWindow,ipcMain,screen,app,windows,powerMonitor}=await import('electron') as any
+  const path=await mkdtemp(join(tmpdir(),'voice-panel-'))
+  windows.length=0
+  app.getPath.mockReturnValue(path)
+  const host=new BrowserWindow({x:0,y:0,width:800,height:500})
+  host.focused=origin==='sidebar'
+  let shortcut!: (down:boolean)=>void
+  let utter!:(text:string)=>void
+  const voice:any={
+    bindCommandKey:vi.fn(fn=>{shortcut=fn;return true}),cancel:vi.fn(),stop:vi.fn(),commandCloudAvailable:true,
+    startCommand:vi.fn((req,send)=>{
+      send({...req,type:'state',state:'listening'})
+      utter=text=>send({...req,type:'utterance',text},async()=>text)
+      return {ok:true,source:'cloud'}
+    })
+  }
+  const rpc=vi.fn(async(method:string)=>{if(method==='workspace.create')return {workspace:{workspaceId:'local'}};throw Error('unexpected external call')})
+  const panel=registerCommandPanel(()=>host,voice,rpc as any,()=>undefined,async()=>'ready',{warm:vi.fn(),cool:vi.fn()})
+  cleanup=async()=>{
+    panel.close()
+    for (const bus of [ipcMain,screen,app,powerMonitor])bus.removeAllListeners()
+    await rm(path,{recursive:true,force:true})
+  }
+  if(origin==='sidebar')ipcMain.emit('quick-command:toggle',host.event)
+  else {
+    if(process.platform!=='darwin')return
+    shortcut(true)
+  }
+  await vi.waitFor(()=>expect(windows[1].isVisible()).toBe(true))
+  const [,bubble,dismiss]=windows
+  expect(bubble.isFocusable()).toBe(false)
+  expect(dismiss.isFocusable()).toBe(false)
+  expect(bubble.showInactive).toHaveBeenCalledOnce()
+  if(origin==='sidebar')ipcMain.emit('quick-command:action',bubble.event,'mic')
+  expect(voice.startCommand).toHaveBeenCalledOnce()
+  host.focused=false
+  const navigations=()=>host.webContents.send.mock.calls.filter(([name]:any)=>name==='quick-command:navigate')
+  utter('打开奥德赛的笔记')
+  await vi.waitFor(()=>expect(navigations()).toHaveLength(1))
+  const [,id,target]=navigations()[0]
+  expect(target).toBe('note')
+  ipcMain.emit('quick-command:navigated',bubble.event,id,true)
+  ipcMain.emit('quick-command:navigated',host.event,'other-id',true)
+  expect(ipcMain.listenerCount('quick-command:navigated')).toBe(1)
+  ipcMain.emit('quick-command:navigated',host.event,id,true)
+  expect(ipcMain.listenerCount('quick-command:navigated')).toBe(0)
+  await vi.waitFor(()=>expect(bubble.webContents.send.mock.calls.at(-1)[1]).toMatchObject({running:false,cloudResults:1,error:false}))
+  utter('打开奥德赛的表格')
+  await vi.waitFor(()=>expect(navigations()).toHaveLength(2))
+  ipcMain.emit('quick-command:takeover',host.event)
+  expect(host.webContents.send).toHaveBeenCalledWith('quick-command:cancel-navigation',navigations()[1][1])
+  ipcMain.emit('quick-command:navigated',host.event,navigations()[1][1],true)
+  powerMonitor.emit('lock-screen')
+  expect(bubble.destroyed && dismiss.destroyed).toBe(true)
+  for(const surface of windows)for(const risky of [surface.focus,surface.moveTop,surface.restore,surface.show,surface.webContents.focus,surface.webContents.sendInputEvent,surface.setFocusable])
+    expect(risky).not.toHaveBeenCalled()
+  expect(rpc.mock.calls.map(([name])=>name)).toEqual(['workspace.create'])
+})
+
+it.each(['manual-interruption','renderer-refusal'])('drops pending speech, latent cloud results and an unfinished phrase at %s without losing the next utterance',async mode=>{
+  const feed=new EventEmitter(),clear=vi.fn(),draw=vi.fn()
+  let reject!:(error:Error)=>void,deliver!:(text:string)=>void
+  const run=vi.fn(async(text:string,_signal:AbortSignal)=>{
+    if(text==='打开笔记')return new Promise<string>((_,fail)=>{reject=fail})
+    return '完成'
+  })
+  const voice={startCommand:vi.fn((req,send)=>{
+    send({...req,type:'state',state:'listening'})
+    feed.on('phrase',(text,read)=>send({...req,type:'utterance',text},read))
+    feed.on('partial',text=>send({...req,type:'partial',text}))
+    return {ok:true as const,source:'cloud' as const}
+  }),cancel:vi.fn(),stop:vi.fn()}
+  const controller=new CommandController(voice,{run,clearContext:clear,clientFocused:()=>true,dispose:vi.fn()},draw)
+  try{
+    controller.microphone()
+    feed.emit('phrase','打开笔记',async()=>'打开笔记')
+    await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+    feed.emit('phrase','打开管理用量',async()=>'打开管理用量')
+    feed.emit('phrase','新建空白表格',()=>new Promise<string>(resolve=>{deliver=resolve}))
+    await vi.waitFor(()=>expect(deliver).toBeDefined())
+    feed.emit('partial','打开会话')
+    if(mode==='manual-interruption'){
+      controller.takeOver()
+      reject(Error('old server reply'))
+    }else reject(new ManualTakeover())
+    await vi.waitFor(()=>expect(clear).toHaveBeenCalled())
+    expect(run.mock.calls[0]![1].aborted).toBe(true)
+    deliver('新建空白表格')
+    const stale=Object.assign(vi.fn(async()=>'打开会话搜索'),{discard:vi.fn()})
+    feed.emit('phrase','打开会话搜索',stale)
+    expect(stale.discard).toHaveBeenCalledOnce()
+    expect(stale).not.toHaveBeenCalled()
+    feed.emit('phrase','打开插件中心',async()=>'打开插件中心')
+    await vi.waitFor(()=>expect(run.mock.calls.map(([text])=>text)).toEqual(['打开笔记','打开插件中心']))
+    expect(draw.mock.calls.at(-1)?.[0]).toMatchObject({running:false,error:false,speech:'listening',message:'完成'})
+    expect(voice.startCommand).toHaveBeenCalledOnce()
+    expect(voice.cancel).not.toHaveBeenCalled()
+  }finally{controller.dispose()}
+})

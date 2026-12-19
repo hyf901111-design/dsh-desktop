@@ -65,6 +65,7 @@ function clientPrefix(input: string, recent: boolean) {
 export function focusedNavigation(text:string) {
   if (!text || text.length>90 || vetoSpeech(text) || /(?:输入|复制|修改|填写|搜索|查找|发送|提交|打开名为|标题|叫做|浏览器|网页|网址|网站|桌面|系统|微信|钉钉|飞书|外部|[「」“”《》"']|[a-z])/iu.test(text)) return false
   const body = text.replace(polite,'')
+  if (/^(?:先|再)?(?:把|将)?(?:左|右)(?:边|侧|手边)(?:的|那|这|那个|这个)?(?:栏|侧栏|面板|屏)(?:给我|帮我|先|再|[，,])?(?:打开|展开|关掉|关闭|收起|隐藏|切到|切回)/u.test(body)) return true
   return /^(?:把|将)?(?:切换?到|切回|换到|转到|去|进入|打开|回到|展开|收起|关闭)?(?:一下|一?下子)?(?:工作首页|工作主页|插件中心|研究看板|定时任务|图像工厂|知识库|应用程序|管理我的应用|主题壁纸|管理用量|最近项目|左侧栏|右侧栏|底部面板|右侧屏|聊天|笔记|表格|演示文稿)(?:[，,。]|那边|这里|这边|那儿|去|吧|页|我|帮我|给我|先|再|$)/u.test(body)
 }
 

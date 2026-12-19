@@ -1,4 +1,5 @@
 import { Window } from 'happy-dom'
+import { mockControlLayout } from './helpers/command-layout'
 import { afterEach, expect, it, vi } from 'vitest'
 import { clientCommands, clientTranscript, type ClientTarget, type CommandDestination } from '../src/shared/command-navigation'
 import { CommandController } from '../src/main/quick-command/controller'
@@ -150,6 +151,7 @@ afterEach(async () => { await win?.happyDOM.close(); win = undefined })
 function fixture(markup: string) {
   win = new Window()
   const doc = win.document as unknown as Document
+  mockControlLayout(doc)
   doc.body.innerHTML = markup
   const signal = new AbortController().signal
   const open = vi.fn(async (app: CommandDestination) => {

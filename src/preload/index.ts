@@ -90,6 +90,7 @@ import { getFactoryProfile, getFactoryApp, setFactoryCatalogStorage, setFactoryP
 import { mountHomeAppShortcuts } from './home-app-shortcuts'
 import { mountNavigationShortcuts } from './navigation-shortcuts'
 import { prepareSearchNavigation, runClientControl } from './command-navigation'
+import { clearCommandPointer, pointAtCommand, watchCommandInput } from './command-pointer'
 import { commandNumbers } from './command-numbers'
 import { onSidebarAppSession } from './sidebar-app-sessions'
 import { defaultNavigationShortcuts, isFactoryAppId, type HomeApp, type NavigationRegion, type NavigationShortcut } from '../shared/navigation-shortcuts'
@@ -612,11 +613,15 @@ function initializeUi(): void {
   ipcRenderer.on('quick-command:meter', (_, speech, level) => commandMotion.update(speech,level))
   window.addEventListener('pagehide', commandMotion.dispose, {once:true})
   const numbers = commandNumbers(document)
+  const clearHints = () => {
+    numbers.clear()
+    clearCommandPointer(document)
+  }
   ipcRenderer.on('quick-command:shown', (_, shown) => {
-    if (!shown) numbers.clear()
+    if (!shown) clearHints()
     command.setAttribute('aria-pressed', String(shown))
   })
-  ipcRenderer.on('quick-command:clear-numbers',numbers.clear)
+  ipcRenderer.on('quick-command:clear-numbers',clearHints)
   mountAccountUi(document, async (action, input) => {
     if (['login', 'register', 'logout', 'password'].includes(action)) {
       await flushBeforeCreate()
@@ -1018,14 +1023,22 @@ function initializeUi(): void {
     await openNavigationApp(app, new AbortController().signal, 'top', sessionId)
   })
   window.addEventListener('unload', disposeSidebarAppSessions, { once:true })
+  const commandInput = watchCommandInput(document, () => {
+    if (command.getAttribute('aria-pressed') === 'true') ipcRenderer.send('quick-command:takeover')
+  })
+  window.addEventListener('unload', commandInput.dispose, {once:true})
   const commandNavigation = new Map<string, AbortController>()
   let commandBrowser: {view:ReturnType<typeof workspaceSurfaceHost.current>; tab:string} | undefined
-  ipcRenderer.on('quick-command:cancel-navigation', (_, id: string) => commandNavigation.get(id)?.abort())
+  ipcRenderer.on('quick-command:cancel-navigation', (_, id: string) => {
+    commandNavigation.get(id)?.abort()
+    clearCommandPointer(document)
+  })
   ipcRenderer.on('quick-command:navigate', async (_, id: string, app: import('../shared/command-navigation').ClientTarget, address?:string) => {
     const task = new AbortController()
     commandNavigation.set(id, task)
     let ok = false
     try {
+      if (!commandInput.begin(task)) return
       if (typeof app === 'object' && app.kind === 'numbers') {
         if (app.value === 'show') { ok = numbers.show(); return }
         if (app.value === 'hide') { numbers.clear(); ok = true; return }
@@ -1037,8 +1050,14 @@ function initializeUi(): void {
       const previous = commandBrowser
       commandBrowser = undefined
       if (!prepareSearchNavigation(document, app, task.signal)) return
-      if (typeof app === 'object' && app.kind === 'factory') {
+      if (typeof app === 'string' || app.kind === 'factory') {
         if (document.querySelector('.VOzbGW_overlay,dialog[open]')) return
+        const destination = typeof app === 'string' ? app : app.page
+        const selector = destination === 'home' ? '[data-sidebar-home]' : destination === 'messaging' ? '[data-messaging-entry]' :
+          '[data-navigation-rail] [data-navigation-app="' + destination + '"],[data-home-app-shortcuts] button[data-home-app="' + destination + '"]'
+        for (const node of document.querySelectorAll<HTMLElement>(selector)) if (pointAtCommand(node)) break
+      }
+      if (typeof app === 'object' && app.kind === 'factory') {
         await openNavigationApp(app.page,task.signal,'side')
         const current = workspaceSurfaceHost.current()
         ok = current?.surface === 'app-factory' && (app.page === 'manage-apps'
@@ -1065,7 +1084,6 @@ function initializeUi(): void {
         for (let frame=0;frame<45 && !task.signal.aborted;frame++) {
           const game = document.querySelector(panel + ' > section')?.shadowRoot?.querySelector('canvas')
           if (game?.getClientRects().length) {
-            game.focus({preventScroll:true})
             ok=true
             break
           }
@@ -1097,7 +1115,8 @@ function initializeUi(): void {
     } catch { /* Report a failed navigation without retrying in another app. */ }
     finally {
       commandNavigation.delete(id)
-      if (!task.signal.aborted) ipcRenderer.send('quick-command:navigated', id, ok)
+      commandInput.end(task)
+      ipcRenderer.send('quick-command:navigated', id, task.signal.aborted ? 'interrupted' : ok)
     }
   })
   let athenaLocation: { token: string; surface: ReturnType<typeof workspaceSurfaceHost.current>; sessionId?: string } | undefined

@@ -1,4 +1,5 @@
 import type { ClientControl, ClientTarget, ProjectApp } from '../shared/command-navigation'
+import { pointAtCommand } from './command-pointer'
 import { openSidebarAppSession } from './sidebar-app-sessions'
 import { findWorkspaceSession } from './workspace-view-shortcuts'
 import { requestWorkspaceProjects } from './workspace-welcome'
@@ -85,9 +86,7 @@ export async function runClientControl(doc: Document, action: Control, signal: A
     return false
   }
   const click = (node?: HTMLElement | null) => {
-    if (blocked() || !node?.isConnected || node.matches(':disabled,[aria-disabled=true]') || node.closest('[hidden],[inert]')) return false
-    node.click()
-    return true
+    return !blocked() && pointAtCommand(node,true)
   }
   const panel = async (id: Panel, expanded: boolean) => {
     const button = () => id === 'left' ? rail()?.querySelector<HTMLButtonElement>('.hHd-Xa_toggle')
@@ -149,6 +148,8 @@ export async function runClientControl(doc: Document, action: Control, signal: A
       if (!create) return false
       const app = action.app === 'current' ? visibleWelcomeApp(doc) : action.app
       if (!app || (action.app !== 'current' && !await showWelcome(app)) || blocked() || !onWelcome(app)) return false
+      const createButton = doc.querySelector<HTMLElement>('button[data-workspace-app-create]')
+      if (createButton && !pointAtCommand(createButton)) return false
       const id = await create(app,signal)
       return wait(() => projectReady(app,id))
     }
@@ -199,7 +200,11 @@ export async function runClientControl(doc: Document, action: Control, signal: A
       const tab = () => doc.querySelector<HTMLElement>('.t8lSSG_panel:not(.t8lSSG_panelHidden) ' + tabSelectors[action.tab])
       const ready = () => tab()?.getAttribute('aria-selected') === 'true'
       if (!await wait(() => !!tab())) return false
-      if (!ready()) tab()?.dispatchEvent(new win.Event('sherlock:command-panel-tab', { bubbles: true }))
+      if (!ready()) {
+        const target = tab()
+        if (!pointAtCommand(target)) return false
+        target?.dispatchEvent(new win.Event('sherlock:command-panel-tab', { bubbles: true }))
+      }
       return wait(ready)
     }
     case 'close-search':
@@ -212,6 +217,8 @@ export async function runClientControl(doc: Document, action: Control, signal: A
       const field = search()!
       const owned = !current || (current === field && commandQueries.get(field) === field.value)
       if (action.query) {
+        if (field !== current && current || !owned && field.value && field.value !== action.query) return false
+        if (!owned && field.value === action.query) return true
         field.value = action.query
         field.dispatchEvent(new win.Event('input', { bubbles: true }))
       }
@@ -219,7 +226,6 @@ export async function runClientControl(doc: Document, action: Control, signal: A
         commandQueries.set(field, field.value)
         field.addEventListener('input', () => commandQueries.delete(field), { once: true })
       }
-      field.focus()
       return field.isConnected && (!action.query || field.value === action.query)
     }
     case 'plugin':

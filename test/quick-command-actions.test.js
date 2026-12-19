@@ -107,7 +107,7 @@ it('uses host authorization and metadata, never page text, to verify submitted s
   }
   expect(planCommand('在这个页面的个人备注输入，周五去图书馆不要保存',shot(page.replace('搜索','个人备注')),target)?.args.value).toEqual('周五去图书馆')
 })
-it.runIf(process.platform==='darwin')('launches only through the live tool, correlates window confirmation, and never replays an uncertain launch',async()=>{
+it.runIf(process.platform==='darwin')('locates the unique background window and never launches the app or replays an uncertain lookup',async()=>{
   const hooks=new Map(), external=vi.fn()
   const packet=data=>[{type:'text',text:JSON.stringify({data})}]
   const execute=vi.fn(async({arguments:args})=>{
@@ -126,16 +126,17 @@ it.runIf(process.platform==='darwin')('launches only through the live tool, corr
   try{
     const first=await wire([human])
     const plan=first[commandStep]
-    expect(plan).toMatchObject({kind:'launch',name:'app',pid:42,label:'示例程序'})
+    expect(plan).toMatchObject({kind:'locate',name:'window',pid:42,label:'示例程序'})
     const events=await Array.fromAsync(hooks.get('llm/stream')({...first,signal},external))
-    expect(JSON.parse(events[2].block.arguments).name).toBe('app')
+    expect(JSON.parse(events[2].block.arguments).name).toBe('window')
     expect((await wire([human]))[commandStep]).toBeUndefined()
     const reply=async data=>(await wire([human,{role:'assistant'},...answer(plan,packet(data))]))[commandStep]
-    const metadata={mutation_dispatched:true,effect:'confirmed',target_receipt:{pid:42}}
-    expect(await reply({isError:false,metadata,commandWindow:7})).toBe('已打开「示例程序」')
-    expect(await reply({isError:false,metadata})).toContain('未确认唯一')
-    expect(await reply({isError:true,metadata})).toContain('未确认是否')
-    expect(await reply({isError:false,metadata:{...metadata,target_receipt:{pid:43}},commandWindow:7})).toContain('未确认是否')
+    const verified={isError:false,commandPid:42,commandWindow:7}
+    expect(await reply(verified)).toBe('已在后台定位「示例程序」')
+    expect(await reply({...verified,commandWindow:undefined})).toContain('唯一可用窗口')
+    expect(await reply({...verified,isError:true})).toContain('未确认')
+    expect(await reply({...verified,commandPid:43})).toContain('未确认')
+    expect(await reply({...verified,commandWindow:-1})).toContain('唯一可用窗口')
     expect(execute).toHaveBeenCalledTimes(2)
     expect(external).not.toHaveBeenCalled()
   }finally{dispose()}

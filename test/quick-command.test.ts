@@ -101,15 +101,14 @@ it('keeps a dedicated session and does not retry an ambiguous prompt acknowledge
   } finally { exec.dispose(); await rm(path,{recursive:true}) }
 })
 
-it.runIf(process.platform==='darwin').each(['visible','hidden','mismatch','interrupted'])('only binds a verified launch to later speech (%s)',async scenario=>{
+it.runIf(process.platform==='darwin').each(['visible','hidden','mismatch','interrupted'])('only binds a verified background lookup to later speech (%s)',async scenario=>{
   const path=await mkdtemp(join(tmpdir(),'command-'))
-  let id='',target:unknown,launchResult:any,exec:CommandExecution
+  let id='',target:unknown,lookupResult:any,exec:CommandExecution
   const stop=new AbortController()
   const tool=vi.fn(async (_signal:AbortSignal,input:any)=>{
     if(input.op==='tools')return {data:{}}
-    if(input.name==='app')return {data:{isError:false,metadata:{mutation_dispatched:true,effect:'confirmed',target_receipt:{pid:42}}}}
     expect(input).toMatchObject({name:'window',arguments:{action:'list',app:'PID:42'},commandRpcId:id})
-    if(scenario==='interrupted')throw Error('lost')
+    if(scenario==='interrupted')return {data:{isError:true}}
     const bounds=scenario==='hidden'?'0×0':'450×300'
     const text='[ok] Found 1 window for 示例程序 (qa) - PID: '+(scenario==='mismatch'?43:42)+'\nWindows:\n1. "标题" [ID: 7, ON-SCREEN, Bounds: 12, 0 '+bounds+', Observation: combined_eligible]'
     return {data:{isError:false,content:[{type:'text',text}]}}
@@ -120,8 +119,8 @@ it.runIf(process.platform==='darwin').each(['visible','hidden','mismatch','inter
     if(method==='session.models')return {current:{provider:'p',model:'m'},groups:[]}
     if(method==='session.prompt'){
       id=rpcId!
-      if(args.content[0].text==='打开示例程序') launchResult=await exec.runTool(args.sessionId,stop.signal,
-        {op:'call',name:'app',arguments:{action:'launch',name:'PID:42',foreground:true},commandRpcId:id},tool)
+      if(args.content[0].text==='打开示例程序') lookupResult=await exec.runTool(args.sessionId,stop.signal,
+        {op:'call',name:'window',arguments:{action:'list',app:'PID:42'},commandRpcId:id},tool)
       else target=(await exec.runTool(args.sessionId,stop.signal,{op:'tools',commandRpcId:id},tool) as any).data.commandTarget
     }
     if(method==='session.history')return {events:[{event:{seq:1,type:'user/message',data:{source:{rpcId:id}}}},
@@ -131,10 +130,10 @@ it.runIf(process.platform==='darwin').each(['visible','hidden','mismatch','inter
   try {
     await exec.run('打开示例程序',stop.signal,vi.fn())
     await exec.run('点击帮助',stop.signal,vi.fn())
-    expect(launchResult.data.commandWindow).toBe(scenario==='visible'?7:undefined)
+    expect(lookupResult.data.commandWindow).toBe(scenario==='visible'?7:undefined)
     if(scenario==='visible') expect(target).toMatchObject({pid:42,windowId:7})
     else expect(target).toBeUndefined()
-    expect(tool.mock.calls.map(([,call])=>call.name??call.op)).toEqual(['app','window','tools'])
+    expect(tool.mock.calls.map(([,call])=>call.name??call.op)).toEqual(['window','tools'])
   }finally{exec.dispose();await rm(path,{recursive:true})}
 })
 

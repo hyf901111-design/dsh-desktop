@@ -1,3 +1,4 @@
+import { commandNavigating } from './command-pointer'
 import styles from '../shared/workspace-welcome-dots.css?raw'
 import emptyStyles from '../shared/workspace-empty.css?raw'
 import launchStyles from './workspace-app-welcome.css?raw'
@@ -324,9 +325,9 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
     welcomeTopbar.hidden = true
     projects.hidden = false
     showProjects()
-    back.focus({ preventScroll: true })
+    if (!commandNavigating(doc)) back.focus({ preventScroll: true })
   }
-  back.onclick = () => { reset(); recent.focus({ preventScroll: true }) }
+  back.onclick = () => { reset(); if (!commandNavigating(doc)) recent.focus({ preventScroll: true }) }
   search.oninput = () => renderProjects()
   const observer = new win.MutationObserver(translate)
   observer.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-odyssey-locale'] })
@@ -351,7 +352,7 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
       root.style.setProperty('--ew-app-welcome-glyph', navigationAppIcon(next))
       translate()
       host.open('app-welcome', next)
-      create.focus({ preventScroll: true })
+      if (!commandNavigating(doc)) create.focus({ preventScroll: true })
     },
     reset() {
       reset()

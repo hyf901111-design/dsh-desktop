@@ -171,7 +171,7 @@ export function createComputerCandidates({
       if (platform !== 'darwin' || !candidate || busy || ending || child || locked) return
       try {
         const idle = start(undefined, candidate.id)
-        idle.stdin.write(JSON.stringify({op:'tools',id:randomUUID(),backend:candidate.backend})+'\n')
+        idle.stdin.write(JSON.stringify({op:'tools',id:randomUUID(),backend:candidate.backend,warmCommand:true})+'\n')
         idleDriver = setTimeout(() => {
           if (child === idle && !owner) void cancel(false)
         }, 20_000)

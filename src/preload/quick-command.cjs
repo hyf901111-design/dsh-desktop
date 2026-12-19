@@ -64,8 +64,10 @@ window.addEventListener('DOMContentLoaded', () => {
     dispatch('submit', input.value)
     input.value = ''
     render()
-    input.focus()
   }
+  input.addEventListener('pointerdown', event => {
+    if (event.isTrusted && !input.readOnly && event.button === 0) dispatch('edit')
+  })
   input.oninput = render
   $('send').onclick = submit
   $('mic').onclick = () => dispatch('mic')
@@ -87,7 +89,6 @@ window.addEventListener('DOMContentLoaded', () => {
     shortcut = value
     cloud = useCloud === true
     render()
-    input.focus()
   })
   ipcRenderer.on('quick-command:state', (_, next) => {
     const previous = state

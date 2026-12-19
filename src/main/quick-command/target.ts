@@ -166,7 +166,7 @@ export class PageControl {
           next = {...call, name:'scroll', scrollTarget:{...this.target,bundle:this.page.site.bundle},
             arguments:{snapshot,on:on ?? this.area,direction,amount:args.amount ?? 5}}
         } else if (name==='press' && /^(?:return|enter|tab|escape|down|up)$/i.test(String(args.key))) {
-          next = {...call,arguments:{snapshot,pid,window_id:windowId,key:args.key}}
+          next = {...call,arguments:{snapshot,key:args.key}}
         } else throw Error('仅使用当前网页新观察中的元素编号，输入用 set_value，单击用 action AXPress')
         const item = on && this.visible.get(on)
         if (on && item && (next.name==='action' && (item.role==='AXLink' || this.search?.button===on) ||
