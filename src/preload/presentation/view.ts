@@ -532,6 +532,15 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       if (!e?.ready || e.sessionId !== sessionId) return
       await flushEditor(e)
     },
+    sirenFrame(sessionId:string) {
+      if(current?.sessionId===sessionId && current.ready) return current.frame
+    },
+    async sirenPosition(sessionId:string,generation:string) {
+      const e=current
+      if(!e?.ready||e.sessionId!==sessionId||e.generation!==generation||switching||e.opening||e.failure)return
+      if(e.documentId)await flushEditor(e)
+      if(current===e&&!e.failure&&!switching)return {revision:e.revision,slideId:e.slideId}
+    },
     async flushForAthena(sessionId: string, signal: AbortSignal) {
       while (!signal.aborted) {
         const e = current

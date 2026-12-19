@@ -562,7 +562,7 @@ it('makes a command clip available once after sign-in, never to a renderer or a 
   }
 })
 
-function commandCapture(options: { failSpare?: boolean; plan?: PlanNavigation } = {}) {
+function commandCapture(options: { failSpare?: boolean; plan?: PlanNavigation; workspace?:import('../src/main/quick-command/workspace').WorkspaceControl } = {}) {
   let available = true
   const turns: Array<{signal:AbortSignal,receive:(event:HostedVoiceEvent)=>void,frames:Buffer[],finished:boolean}> = []
   const open=vi.fn(async (signal:AbortSignal,receive:(event:HostedVoiceEvent)=>void)=>{
@@ -576,7 +576,7 @@ function commandCapture(options: { failSpare?: boolean; plan?: PlanNavigation } 
   })
   const f=setup('darwin',{cloudAvailable:()=>available,openComposerCloud:open})
   const run=vi.fn(async (text:string)=>text), draw=vi.fn()
-  const panel=new CommandController(f.controller,{run,dispose:vi.fn(),clientFocused:()=>true},draw,undefined,undefined,options.plan)
+  const panel=new CommandController(f.controller,{run,dispose:vi.fn(),clientFocused:()=>true},draw,undefined,undefined,options.plan,options.workspace)
   cleanup.push(()=>panel.dispose())
   panel.microphone()
   const speak=(text:string,level=.32)=>{
@@ -703,6 +703,46 @@ function startPhrase(f: ReturnType<typeof commandCapture>, text: string, level =
   f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,1)})
   f.emit({type:'partial',text})
 }
+
+it('streams document instructions through word boundaries, then waits for a signed-in final',async()=>{
+  const binding={mode:'presentation',sessionId:'plan',ownerAccountId:'qa',generation:'live'}
+  const run=vi.fn(async(_request:import('../src/main/quick-command/workspace-intent').WorkRequest)=>'done')
+  const f=commandCapture({workspace:{current:()=>binding,run}})
+  startPhrase(f,'帮我做一份演示')
+  const first=f.turns[0]!
+  await vi.waitFor(()=>expect(first.frames).toHaveLength(1))
+  f.emit({type:'partial',text:'帮我做一份演示三页分别'})
+  f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
+  f.emit({type:'command-end'})
+  f.emit({type:'state',state:'transcribing'})
+  const text='帮我做一份演示三页分别讲成本定价和利润'
+  f.emit({type:'utterance',text})
+  await vi.waitFor(()=>expect(first.finished).toBe(true))
+  expect(first.frames).toHaveLength(2)
+  expect(run).not.toHaveBeenCalled()
+  first.receive({type:'final',text})
+  await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+  expect(run.mock.calls[0]![0]).toMatchObject({binding,text,local:text})
+  expect(f.run).not.toHaveBeenCalled()
+})
+
+it('never lets an interrupted, conflicting or offline edit become a desktop command',async()=>{
+  const binding={mode:'spreadsheet',ownerAccountId:'lab',generation:'g',sessionId:'s'}
+  const run=vi.fn(async()=>'unexpected')
+  const f=commandCapture({workspace:{current:()=>binding,run}})
+  startPhrase(f,'把第三列填上公式')
+  const first=f.turns[0]!
+  await vi.waitFor(()=>expect(first.frames).toHaveLength(1))
+  f.emit({type:'partial',text:'把第三列填上公式先别改'})
+  await vi.waitFor(()=>expect(first.signal.aborted).toBe(true))
+  f.emit({type:'command-end'})
+  f.emit({type:'state',state:'transcribing'})
+  f.emit({type:'utterance',text:'把第三列填上公式'})
+  first.receive({type:'final',text:'把第三列填上公式'})
+  await new Promise(resolve=>setTimeout(resolve,15))
+  expect(run).not.toHaveBeenCalled()
+  expect(f.run).not.toHaveBeenCalled()
+})
 
 it('catches up a long local prefix in bounded packets, then immediately streams single new frames',async()=>{
   const f=commandCapture()

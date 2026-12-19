@@ -354,7 +354,13 @@ export class PresentationStore {
     if (!existing && !args.createName) throw Error('空工作区需要指定 createName。')
     const deck = existing ?? blankDeck(validText(args.createName, '文稿名称', 256))
     if (!Array.isArray(args.operations) || args.operations.length > 200) throw Error('操作数量无效。')
-    let firstNewSlide = !existing
+    // A freshly opened blank project already has one empty page. When
+    // authoring a named deck, fill that placeholder instead of retaining
+    // an empty cover. Imported or annotated pages must never be replaced.
+    const first=existing?.slides[0]
+    let firstNewSlide = !existing || !!(args.createName && first && existing.slides.length===1 &&
+      first.elements.length===0 && Object.keys(first).every(key=>key==='id'||key==='elements') &&
+      args.operations.find(op=>op.op!=='rename')?.op==='addSlide')
     for (const op of args.operations) {
       if (op.op === 'rename') {
         deck.title = validText(op.text, '文稿名称', 256)

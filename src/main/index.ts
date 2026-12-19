@@ -225,6 +225,7 @@ import {LinuxLidGuard, linuxSleepPreventionSafe} from './power/linux-lid-guard'
 import {MacOSLidGuard} from './power/macos-lid-guard'
 import {registerPowerSettingsIpc} from './power/ipc'
 import { registerCommandPanel } from './quick-command/panel'
+import { createWorkHost } from './quick-command/workspace-host'
 import { ResearchVoiceController, registerResearchVoiceHandlers } from './state/research-voice'
 import { ResearchCanvasClipboard, registerResearchClipboardHandlers } from './state/research-canvas-clipboard'
 import { CanvasActionBridge, registerCanvasActionHandlers } from './state/canvas-action-bridge'
@@ -2418,7 +2419,13 @@ async function bootstrap(): Promise<void> {
       if (!account?.accountId) return ''
       const model = await account.factoryAiModel(signal)
       return (await account.completeFactoryAi(prompt,model,signal)).text
-    })
+    },createWorkHost({
+      capabilities:clientCapabilities,undoPresentation:presentation.undoSiren,
+      model:async(prompt,signal)=>{
+        if(!accountService?.accountId)throw Error('请先登录后再使用 Siren 编辑文档')
+        return accountService.completeSirenWork(prompt,signal)
+      }
+    }))
   localSearchRuntime = await startLocalSearchRuntime({
     createWindow: createLocalSearchWindow,
     searchHosted: (query, maxResults, signal) => accountService!.searchHosted(query, maxResults, signal),

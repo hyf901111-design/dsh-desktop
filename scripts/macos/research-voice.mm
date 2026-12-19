@@ -39,6 +39,10 @@ static bool CommandCaution(NSString *words) {
   if ([words rangeOfString:@"不要|不许|禁止|别点|别开|别展开|别收起|别切换|别新建|不需要|先别|没让|他说|她说|你说|我说|说过|是不是|要不要|会不会|如果|假如|的时候|怎么|是否|为什么|算了|不对|等等|等一等|稍等|打住|改主意|撤回|别动|停在这|先停"
                   options:NSRegularExpressionSearch].location != NSNotFound) return true;
   if ([words rangeOfString:@"[?？]" options:NSRegularExpressionSearch].location == NSNotFound) return false;
+  // A direct request for information can end with a question mark. Keep
+  // all preceding withdrawal checks and both independent local readings.
+  if ([words rangeOfString:@"^(?:先|再|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我)(?:帮我)?(?:看|查|分析|比较|对比|核对|检查|总结|概括|解释|读)[^?？]+[?？]$"
+                   options:NSRegularExpressionSearch].location != NSNotFound) return false;
   return [words rangeOfString:@"^(?:(?:请问)?(?:你|您)?(?:能不能|可不可以|能否|能|可以|方便)(?:帮我|给我|替我|把|打开|切换|去|看|收起|展开|进入)[^?？]+|[^?？]+(?:好吗|行吗|好不好|行不行|可以吗))[?？]$"
                       options:NSRegularExpressionSearch].location == NSNotFound;
 }

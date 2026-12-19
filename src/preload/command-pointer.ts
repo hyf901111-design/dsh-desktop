@@ -199,13 +199,13 @@ export function watchCommandInput(doc: Document, onTakeOver?: () => void) {
     'drop','compositionstart','compositionend','keydown','beforeinput','input','wheel','focusout','blur','pagehide']
   for (const event of events) win.addEventListener(event,observe,{capture:true,passive:true})
   return {
-    begin(task: AbortController) {
+    begin(task: AbortController, editor?:HTMLIFrameElement) {
       navigation.get(doc)?.abort()
       const focus = focused()
       const field = focus?.matches('input,textarea') ? focus as HTMLInputElement : undefined
       const selection = win.getSelection()
       if (task.signal.aborted || pressed.size || dragging || composing && composing === focus ||
-          selection && !selection.isCollapsed || focus?.matches('iframe,webview,input[type=password]') ||
+          selection && !selection.isCollapsed || focus !== editor && focus?.matches('iframe,webview,input[type=password]') ||
           field && (field.selectionStart !== field.selectionEnd || field === edited && field.value.length > 0) ||
           focus && focus === edited && focus.isContentEditable && focus.textContent?.trim()) {
         task.abort()

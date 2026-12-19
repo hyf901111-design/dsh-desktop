@@ -107,6 +107,16 @@ const definitions=[
 // Validate without coercion, defaults or property removal: model arguments are never rewritten.
 const validator=new Ajv({strict:true,coerceTypes:false,useDefaults:false,removeAdditional:false})
 const validators=new Map(definitions.map(d=>[d.id,validator.compile(d.parameters)]))
+// Pure preflight for local planners. Does not acquire a turn, create a
+// receipt or make the subsequent execute-time validation optional.
+export function capabilityArgumentIssue(id,args){
+ const validate=validators.get(id)
+ if(!validate)return 'unknown capability'
+ if(validate(args))return undefined
+ const issue=validate.errors.filter(e=>e.keyword!=='const'&&e.keyword!=='oneOf')
+  .sort((a,b)=>b.instancePath.length-a.instancePath.length)[0]
+ return issue?(issue.instancePath||'arguments')+' '+issue.message:'invalid arguments'
+}
 /** Registry owns semantic schemas; transports never become model-callable names. */
 export function createClientCapabilityRegistry(handlers={}){
  const entries=new Map(definitions.map(d=>[d.id,d]))
@@ -118,13 +128,9 @@ export function createClientCapabilityRegistry(handlers={}){
    const d=entries.get(call.capability)
    if(!d||!available(d,context))return {status:'unavailable',message:'当前上下文中该客户端能力不可用。'}
    if(d.id==='conversation.components.create')normalizeConversationComponentArtifact(call.arguments)
-   const validate=validators.get(d.id)
-   if(!validate(call.arguments)){
-    if(d.sheet){
-     const details=validate.errors.filter(error=>error.keyword!=='const'&&error.keyword!=='oneOf')
-     const issue=details.sort((a,b)=>b.instancePath.length-a.instancePath.length)[0]
-     if(issue)throw Error('表格能力参数无效，'+(issue.instancePath||'arguments')+' '+issue.message+'。修正后使用新的 requestId 重试。')
-    }
+   const issue=capabilityArgumentIssue(d.id,call.arguments)
+   if(issue){
+    if(d.sheet&&issue!=='invalid arguments')throw Error('表格能力参数无效，'+issue+'。修正后使用新的 requestId 重试。')
     throw Error('客户端能力参数无效。')
    }
    if(d.id==='notes.components.style'){

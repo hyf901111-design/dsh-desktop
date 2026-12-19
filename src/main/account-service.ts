@@ -363,13 +363,20 @@ export class AccountService {
     return model
   }
   async completeFactoryAi(prompt: string, model: { id: string; name: string }, signal: AbortSignal) {
+    return this.completeClientText(prompt,model,signal,768)
+  }
+  async completeSirenWork(prompt:string, signal:AbortSignal) {
+    const model=await this.factoryAiModel(signal)
+    return (await this.completeClientText(prompt,model,signal,4096)).text
+  }
+  private async completeClientText(prompt:string,model:{id:string;name:string},signal:AbortSignal,maxTokens:number) {
     if (!this.accountId) throw Error('请登录 EWork 后使用应用的 AI 功能。')
     signal.throwIfAborted()
     const generation = this.generation
     const requestId = randomUUID()
     try {
       const response = await this.hostedRequest('chat/completions', signal, Buffer.from(JSON.stringify({
-        model: model.id, stream: true, max_tokens: 768, messages: [{ role: 'user', content: prompt }],
+        model: model.id, stream: true, max_tokens: maxTokens, messages: [{ role: 'user', content: prompt }],
         thinking: { type: 'disabled' }
       })), requestId)
       if (!response.ok) {

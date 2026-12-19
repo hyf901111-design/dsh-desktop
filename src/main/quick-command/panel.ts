@@ -12,6 +12,8 @@ import type { Rpc } from '../scheduled/task-runner'
 import { CommandController, ManualTakeover, type PlanNavigation } from './controller'
 import type { GameTarget } from './game'
 import { CommandExecution, type RefreshModels } from './execution'
+import { WorkspaceRunner, type EditorPosition } from './workspace'
+import type { WorkHost } from './workspace-host'
 import html from './panel.html?raw'
 import closeHtml from './close.html?raw'
 import mark from '../../shared/command-mark.svg?raw'
@@ -19,7 +21,7 @@ import { commandBounds, overCommand, rowHeight, closeSize, overlap } from './pla
 
 export function registerCommandPanel(main: () => BrowserWindow | undefined, voice: ResearchVoiceController,
   rpc: Rpc, owner: () => string | undefined, refreshModels: RefreshModels, driver: {warm():void; cool():void},
-  planNavigation?: PlanNavigation) {
+  planNavigation?: PlanNavigation, work?:WorkHost) {
   let active: { window: BrowserWindow; controller: CommandController; execution: CommandExecution; dispose(): void } | undefined
   function close() { active?.dispose() }
 
@@ -215,6 +217,40 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
           close(){gameInput({op:'close'})}}
       } catch { return }
     }
+    const workspace=work && new WorkspaceRunner({...work,
+      async create(mode,signal){
+        const app={notes:'笔记',presentation:'演示文稿',spreadsheet:'表格'}[mode]
+        await execution.run('新建空白'+app,signal,()=>{},undefined,true)
+      },
+      async editor(binding,signal){
+        const id=randomUUID()
+        const wait=AbortSignal.any([signal,AbortSignal.timeout(7000)])
+        wait.throwIfAborted()
+        if(locked||host.isDestroyed()||main()!==host||contents.isDestroyed())throw Error('当前窗口已切换')
+        const channel='quick-command:editor-result'
+        return new Promise<EditorPosition>((resolve,reject)=>{
+          function cleanup(){
+            ipcMain.off(channel,receive)
+            wait.removeEventListener('abort',abort)
+          }
+          function receive(event:Electron.IpcMainEvent,request:string,value?:EditorPosition){
+            if(request!==id||!isTrustedMainWindowEvent(event,host))return
+            cleanup()
+            if(value&&!locked&&main()===host)resolve(value)
+            else reject(new ManualTakeover('编辑器忙或检测到手动操作，已让出控制'))
+          }
+          function abort(){
+            cleanup()
+            if(!contents.isDestroyed())contents.send('quick-command:cancel-navigation',id)
+            reject(Error('未确认当前文档，请稍后重试'))
+          }
+          ipcMain.on(channel,receive)
+          wait.addEventListener('abort',abort,{once:true})
+          try{contents.send('quick-command:editor',id,binding.mode,binding.sessionId,binding.generation)}
+          catch{abort()}
+        })
+      }
+    })
     const controller = new CommandController(voice, execution, state => {
       if (state.partial && !speaking && !state.running) driver.warm()
       speaking = !!state.partial
@@ -227,7 +263,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     },bindGame,()=>{
       execution.clearContext()
       if (!contents.isDestroyed()) contents.send('quick-command:clear-numbers')
-    },planNavigation)
+    },planNavigation,workspace)
     const chord = 'Control+Alt+Space'
     let fallback = false
     function navigation(_: unknown, _url: string, inPlace: boolean, top: boolean) {

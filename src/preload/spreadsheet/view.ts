@@ -1553,6 +1553,13 @@ class SpreadsheetView{
   const sheet=this.current(),range=this.selected()
   return sheet&&range?{sheetId:sheet.getSheetId(),range:range.getA1Notation()}:undefined
  }
+ async sirenPosition(generation:string){
+  const idle=()=>this.ready&&!this.busy&&!this.disposed&&!this.switchingMode&&!this.writingUser&&
+    this.generation===generation&&!this.formulaDirty&&!this.engine?.model.isCellEditing()
+  if(!idle())return
+  await this.flush(false)
+  if(idle())return {revision:this.record.revision,...this.currentSelection()}
+ }
  private selectionDescription(target:Selection){
   return text((this.record.workbook?.sheets[target.sheetId]?.name??'')+'!'+target.range)
  }
@@ -2458,6 +2465,7 @@ export function mountSpreadsheet(doc:Document,bridge:Bridge,takeWelcome?: (id:st
   if(doc.body.dataset.eworkSpreadsheetSession!==id||!view)throw Error('当前表格已切换。')
   return view.admit(prompt,references,useWorkbook)
  },
+  sirenPosition:(id:string,generation:string)=>doc.body.dataset.eworkSpreadsheetSession===id?view?.sirenPosition(generation):undefined,
   cashFlowGuideView:(id:string)=>doc.body.dataset.eworkSpreadsheetSession===id&&view?.cashFlowGuideReady?view:undefined,
   flush:(id:string)=>doc.body.dataset.eworkSpreadsheetSession===id&&view?view.flush():Promise.resolve(),
   dispose:()=>{disposed=true;delete doc.body.dataset.eworkSpreadsheetMode;observer.disconnect();off.forEach(fn=>fn());view?.dispose();style.remove()}}

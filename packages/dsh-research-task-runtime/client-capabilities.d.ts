@@ -60,6 +60,7 @@ export type ClientCapabilityArguments={
  'ui.zoom.reset':Record<string,never>
 }
 export type ClientCapabilityId=keyof ClientCapabilityArguments
+export function capabilityArgumentIssue(id:string,args:unknown):string|undefined
 export type CapabilityCall={[K in ClientCapabilityId]:{requestId:string;capability:K;arguments:ClientCapabilityArguments[K]}}[ClientCapabilityId]
 export type CapabilityStyleEffect={state:'applied'|'saved';changedBlockIds:string[];kind?:'alignment'|'content'|'layout'}
 export type CapabilityExportEffect={state:'writing'|'saved';path:string}

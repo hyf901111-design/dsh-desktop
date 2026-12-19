@@ -119,7 +119,13 @@ export class ClientCapabilityService{
   if(turn?.generation===binding.generation)turn.acceptAthenaImageDocument?.(documentId)
  }
  finishAthenaTurn(id:string,owner:string){
-  const belongs=(key:string)=>{const [account,,turn]=JSON.parse(key);return account===owner&&turn==='athena:'+id}
+  this.finishLocalTurn('athena:'+id,owner)
+ }
+ finishSirenTurn(id:string,owner:string){
+  this.finishLocalTurn('siren:'+id,owner)
+ }
+ private finishLocalTurn(turnId:string,owner:string){
+  const belongs=(key:string)=>{const [account,,turn]=JSON.parse(key);return account===owner&&turn===turnId}
   for(const [key,turn] of this.turns) if(belongs(key)){turn.notes?.dispose();this.turns.delete(key)}
   for(const key of this.authorities.keys()) if(belongs(key))this.authorities.delete(key)
  }

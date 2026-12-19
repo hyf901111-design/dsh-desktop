@@ -88,7 +88,7 @@ export function listAfter(target?: ClientTarget): ClientList | undefined {
   if (target.kind === 'recent-projects') return {list:'projects'}
 }
 
-function ordinal(value: string) {
+export function spokenOrdinal(value: string) {
   const digit = (x: string) => '一二三四五六七八九'.indexOf(x)+1
   if (/^[1-9]\d?$/u.test(value)) return Number(value)
   if (value === '两') return 2
@@ -108,7 +108,7 @@ function selection(words: string, owner?: ClientList): Step | undefined {
   if (!owner && !(name && verb)) return
   const list: ClientList | undefined = !name ? owner : name.endsWith('项目') ? {list:'projects'} : {list:'search'}
   if (!list || (owner && list.list !== owner.list)) return
-  const position = last ? -1 : ordinal(number!)
+  const position = last ? -1 : spokenOrdinal(number!)
   if (!position) return
   return {target:{kind:'pick',position,...(owner ?? list)},message:'已打开'+(last?'最后一项':'第'+position+'项')}
 }
@@ -121,7 +121,7 @@ function control(words:string, owner?: ClientList): Step | undefined {
     return {target:{kind:'numbers',value:'hide'},message:'已隐藏编号'}
   const numbered = /^(?:点|点击|点一下|选择|选|打开)编号([一二两三四五六七八九十\d]{1,3})$/u.exec(compact)
   if (numbered) {
-    const value = ordinal(numbered[1]!)
+    const value = spokenOrdinal(numbered[1]!)
     if (value) return {target:{kind:'numbers',value},message:'已按编号打开'}
   }
   const pick = selection(compact,owner)

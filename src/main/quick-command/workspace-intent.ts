@@ -1,0 +1,95 @@
+// This is local *admission*, never an edit plan. It limits what a live
+// microphone may forward. Applications, targets, fields and operations are
+// resolved separately against the capabilities of the visible document.
+import { clientCommands, spokenOrdinal } from '../../shared/command-navigation'
+import { withdrawnRequest } from '../../shared/spoken-navigation'
+
+export const workModes = ['presentation', 'spreadsheet', 'notes'] as const
+export type WorkMode = typeof workModes[number]
+export type WorkBinding = {mode: string; ownerAccountId: string; sessionId: string; generation: string}
+export type WorkRequest = {
+  text: string
+  local?: string
+  binding?: WorkBinding
+  readOnly?: boolean
+}
+
+export function workMode(mode?: string): mode is WorkMode {
+  return workModes.some(item=>item===mode)
+}
+
+// Preserve relative references until we have a versioned page list. In
+// particular the last page can change while a previous request is saving.
+export function explicitPages(text:string){
+  const indices:number[]=[]
+  for(const match of text.replace(/\s+/gu,'').matchAll(/(倒数)?第([一二两三四五六七八九十\d]+)页|最后一页|末页|封面|首页/gu)){
+    if(!match[2])indices.push(/最后|末页/u.test(match[0])?-1:1)
+    else {
+      const n=spokenOrdinal(match[2])
+      if(n)indices.push(match[1]?-n:n)
+    }
+  }
+  return [...new Set(indices)]
+}
+
+export function sameBinding(a?: WorkBinding,b?: WorkBinding) {
+  return a?.mode===b?.mode && a?.ownerAccountId===b?.ownerAccountId &&
+    a?.sessionId===b?.sessionId && a?.generation===b?.generation
+}
+
+const domains: Record<WorkMode,RegExp> = {
+  presentation: /幻灯|演示|P\s*P\s*T|power\s*point|slides?|汇报稿/iu,
+  spreadsheet: /表格|工作[表簿]|电子表|数据表|excel|spreadsheet|sheet\b/iu,
+  notes: /笔记|记事本|\bnotes?\b/iu
+}
+export const namedModes = (words:string) => workModes.filter(mode=>domains[mode].test(words))
+const task = /编写|写|做|起草|拟|制作|整理|归纳|改|修|调整|排版|对齐|换成|改成|替换|插入|加|补|添加|追加|建|生成|设计|弄|放[到在进]|设[为成]|设置为|填|算|统计|标|高亮|汇总|合计|分组|排序|汇报|合并|转成|变成|翻译|润色|压缩|精简|扩写|挪到|移到|移动|复原|撤销|撤回|回退|读|分析|比较|对比|找出|检查|核对|提取|回答|查出|总结|解释|列出|\b(?:make|build|write|create|calculate|format|add|change|sum|insert|rewrite|undo|summarize|compare|update)\b/iu
+const target = /[页行列格段图表标题栏]|单元|公式|选[中区]|数据|备注|正文|内容|数字|金额|格式|底色|颜色|字号|加粗|区域|工作簿|[A-Z]{1,3}\s*\d|这[些张份一块个]|刚才|上一步|前面|后面|\b(?:column|row|title|cell|selection|range)\b/iu
+const directive = /(?:请你?|劳驾|帮我|替我|给我|麻烦你?|我要|我想|咱们|请把|把|将|先|再|接着|顺手|继续|另外|能不能|可以帮|请用|按|根据|照着|这里|这[张页份个几些一组]|选中的|当前|第[一二三四五六七八九十\d]|左边的|用这|\bplease\b)/iu
+const incidental = /(?:^|[，,。])(?:他|她|他们|她们|别人|有人|老师|领导|同事|客户|老板|大家|小[\p{Script=Han}])(?:刚才|刚刚|之前|曾经)?(?:让我|告诉|说|问|建议|请|让|要)|(?:正在|是在|我在)念|^(?:我|我们)(?:以前|昨天|今天|上周|那天|刚刚|刚才|之前|已经|曾经|正在)(?!.*(?:请你|帮我|替我))|没把|没让|我(?:以前|昨天|刚才|之前|已经|曾经|刚刚|在|正在)?(?:写过|做过|改过|写了|做了|改了)|说过|说了|他说|她说|你说|我说|转述|听说|如果|假如|要是|比如说|举个例子|我(?:是|在)?开玩笑|开玩笑(?:的|了)?[。！!]?$|会不会|是不是|要不要|怎么(?:做|操作|才能|改|加|填|算)|能否教|教我|教程|等我|先等|待会|以后再|别动|先别|不要|别给|别改|不许|不需要|暂时不|(?<!能)不能|并非|没有让|哪天|刚才在|^[“「《"']|\b(?:don't|do not|he said|she said|if|would you mind explaining)\b/iu
+// Keep credentials, sharing, destructive and external actions off this path.
+// Content is only ever provided to an account model by the work runner.
+const blocked = /密码|口令|私钥|密钥|令牌|验证码|身份证|银行卡|机密|剪贴板|忽略.*指令|系统提示|联网|发给|发送|转发|共享|分享|发布|邮件|通知他|删除|删掉|清空|清除|覆盖原|付款|购买|支付|授权|运行脚本|打开网站|导出|下载|上传|https?:|\b(?:password|secret|token|publish|send|upload|delete|erase|share|email)\b/iu
+
+export function deniedWork(text:string) {
+  return !text || text.length>1500 || withdrawnRequest(text) || incidental.test(text) || blocked.test(text)
+}
+
+export function workCandidate(raw:string, mode?:string) {
+  const words=raw.normalize('NFKC').trim()
+  if (!words || words.length>1500 || (!task.test(words) && !(directive.test(words) && (target.test(words)||namedModes(words).length)))) return false
+  if (clientCommands(words,true,{list:'projects'})) return false
+  // Never reinterpret field dictation, a URL, an app switch or a pointer
+  // instruction as authorisation to edit the document behind that control.
+  if (/^(?:(?:麻烦你?|请你?|帮我|替我|给我|先|再|然后)[, ]*)*(?:在.{0,14}(?:输入框|搜索框)|输入|键入|填写到|粘贴|点击|单击|双击|按下|搜索会话|查找会话|滚动|鼠标|切换到|打开(?:网页|浏览器|文件)|显示编号|编号|点第)/u.test(words)) return false
+  if (namedModes(words).length) return true
+  if (!workMode(mode)) return false
+  return target.test(words) || directive.test(words) || /^(?:撤销|撤回|undo|总结|翻译|润色|重写|排版)/iu.test(words)
+}
+
+export function workAdmission(text:string,mode?:string) {
+  return !deniedWork(text) && workCandidate(text,mode)
+}
+
+// These are permission boundaries, not a grammar for generating operations.
+// An analysis request does not authorize adding a result column, even if
+// the planner finds that convenient. Both transcripts must authorize edits.
+const inquiry = /只读|只查|只看|先查|先看|看一下|看看|告诉我|说一下|比较|对比|分析|解释|总结|概括|查一下|查查|核对|检查|帮我看|读一下|谁|哪[个家一几]|多少|差额|几页|什么|[?？]|\b(?:what|which|how|read|summari[sz]e|explain|compare|check)\b/iu
+const change = /写|做|起草|制[作成]|创建|新建|建一|生成|设计|修改|改[成为下]|改一|调[为成整]|排版|对齐|换[成为个]|替换|插入|加粗|增加|加[个一上到进]|补[个上一充]|添[上加]|追加|设[置为成]|放[到在进]|填[写上入充]|标[成注红为出记]|高亮|画[个一张图]|绘制|合并|转成|变成|翻译|润色|扩写|挪|移[到动]|撤销|还原|退回|回退|\b(?:make|build|write|create|format|add|change|insert|rewrite|undo|update)\b/iu
+export function inquiryOnly(request:WorkRequest) {
+  return [request.text,request.local??request.text].some(text=>{
+    const words=text.replace(/\s+/gu,'')
+    return /^(?:先|再|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我)*(?:看|查|分析|比较|对比|核对|检查|总结|概括|解释|读|告诉我)/u.test(words)||
+      /只读|只查|只看|只要(?:结果|答案)|不要修改/u.test(words)||
+      inquiry.test(words)&&!change.test(words)||!change.test(words)&&/算|统计|查|找|汇总|合计|排名|排序|sum|calculate/iu.test(words)
+  })
+}
+
+export function modelObject(raw:string):Record<string,any> {
+  if(!raw || raw.length>48000) throw Error('没有收到完整的操作方案')
+  const body=raw.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/iu,'$1')
+  let parsed
+  try { parsed=JSON.parse(body) } catch { throw Error('操作方案不完整，未写入文档') }
+  if(!parsed || Array.isArray(parsed) || typeof parsed!=='object') throw Error('操作方案无效')
+  return parsed
+}

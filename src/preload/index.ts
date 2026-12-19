@@ -1031,6 +1031,28 @@ function initializeUi(): void {
   })
   window.addEventListener('unload', commandInput.dispose, {once:true})
   const commandNavigation = new Map<string, AbortController>()
+  // Cross-origin editor events do not bubble to the top-level document.
+  // The editor bridge authenticates the source frame before forwarding them.
+  document.addEventListener('sherlock:workspace-pointerdown',()=>{
+    if(command.getAttribute('aria-pressed')==='true')ipcRenderer.send('quick-command:takeover')
+  })
+  ipcRenderer.on('quick-command:editor',async(_event,id:string,mode:string,session:string,generation:string)=>{
+    const task=new AbortController()
+    commandNavigation.set(id,task)
+    let result:unknown
+    try{
+      const frame=mode==='presentation'?presentationView?.sirenFrame(session):undefined
+      if(!commandInput.begin(task,frame)||document.querySelector('.VOzbGW_overlay,dialog[open]'))return
+      if(mode==='presentation')result=await presentationView?.sirenPosition(session,generation)
+      if(mode==='spreadsheet')result=await spreadsheetView?.sirenPosition(session,generation)
+      if(mode==='notes')result={}
+    }catch{ /* A busy or stale editor is never permission to act. */ }
+    finally{
+      commandNavigation.delete(id)
+      commandInput.end(task)
+      ipcRenderer.send('quick-command:editor-result',id,task.signal.aborted?undefined:result)
+    }
+  })
   let commandBrowser: {view:ReturnType<typeof workspaceSurfaceHost.current>; tab:string} | undefined
   ipcRenderer.on('quick-command:cancel-navigation', (_, id: string) => {
     commandNavigation.get(id)?.abort()

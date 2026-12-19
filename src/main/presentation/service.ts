@@ -330,6 +330,14 @@ export function installPresentation(options: {
   const admissionFor = (key: Key, instruction: string, digest?: string) =>
     admissions.get(who(key))?.get(digest ?? hash(canvasHumanText(instruction) ?? instruction))
   return {
+    undoSiren(sessionId:string,generation:string,owner:string,revision:number) {
+      const {key}=scope(sessionId,generation,true)
+      if(key.owner!==owner)throw Error('账号已切换')
+      const next=store.undo(key,revision)
+      retain(key,store.recent(key)[0]?.title)
+      notify(key)
+      return {revision:next,saved:true}
+    },
     createAthenaPresentation(sessionId: string, generation: string, owner: string, title: string, signal: AbortSignal) {
       signal.throwIfAborted()
       const { key } = scope(sessionId, generation, true)
