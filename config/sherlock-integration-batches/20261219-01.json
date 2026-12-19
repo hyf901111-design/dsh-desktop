@@ -11,41 +11,25 @@
         "schemaVersion": 1,
         "featureName": "从普通对话发布和更新本地应用、右侧快捷入口、可排序导航、聊天检索与应用管理会话",
         "branch": "codex/feat/chat-app-publish-20261219",
-        "baseCommit": "d3d6fb6eef34ec92c6e18e92f6cba2149b307fd1",
-        "tipCommit": "14f561fdd970c72dfe3ad7f62eaed8c273a5769d",
+        "baseCommit": "14f561fdd970c72dfe3ad7f62eaed8c273a5769d",
+        "tipCommit": "65df356181935df3c28da8522d50ebb344b39676",
         "commits": [
           {
-            "commit": "14f561fdd970c72dfe3ad7f62eaed8c273a5769d",
+            "commit": "65df356181935df3c28da8522d50ebb344b39676",
             "parents": [
-              "d3d6fb6eef34ec92c6e18e92f6cba2149b307fd1"
+              "14f561fdd970c72dfe3ad7f62eaed8c273a5769d"
             ],
-            "subject": "删除应用时撤销运行入口并清理隔离存储，仅回收无其他项目引用的本地构建"
+            "subject": "提高全局与聊天搜索框的文字对比度和字号，修复命中摘要被裁切"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "src/main/app-factory-bundles.ts"
+            "path": "src/preload/figma-refinements.css"
           },
           {
-            "status": "M",
-            "path": "src/main/app-factory-projects.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/index.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-bundles.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-project-removal.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/fixtures/app-factory-bundle-electron.ts"
+            "status": "A",
+            "path": "test/sidebar-search-readability-browser.test.ts"
           }
         ],
         "checks": [
@@ -79,12 +63,13 @@
               "test/app-factory-project-assets.test.ts",
               "test/app-factory-models.test.ts",
               "test/app-factory-bundle-electron.test.ts",
-              "test/app-factory-bundles.test.ts"
+              "test/app-factory-bundles.test.ts",
+              "test/sidebar-search-readability-browser.test.ts"
             ],
             "outcome": "passed",
             "summary": "对话发布与版本、右侧菜单、双向导航、消息与联系人检索、插件及定时任务工作区聚焦检查通过",
-            "verifiedCommit": "14f561fdd970c72dfe3ad7f62eaed8c273a5769d",
-            "completedAt": "2026-12-19T15:12:41Z",
+            "verifiedCommit": "65df356181935df3c28da8522d50ebb344b39676",
+            "completedAt": "2026-12-19T15:24:22Z",
             "timeoutMs": 240000
           },
           {
@@ -95,8 +80,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "14f561fdd970c72dfe3ad7f62eaed8c273a5769d",
-            "completedAt": "2026-12-19T15:13:01Z",
+            "verifiedCommit": "65df356181935df3c28da8522d50ebb344b39676",
+            "completedAt": "2026-12-19T15:24:38Z",
             "timeoutMs": 300000
           }
         ],
@@ -108,39 +93,14 @@
           "对话指令与成果菜单均能预览和发布本地应用，原会话改版保留入口、版本和数据",
           "右侧加号入口支持确认添加及移除，永久删除另行确认并保留原会话源文件",
           "展开及折叠侧栏都能拖动换序，超出可用宽高的固定项可从更多访问",
-          "全局查询本账号聊天记录和联系人，最近会话入口能定位原消息",
+          "全局查询本账号聊天记录和联系人，最近会话入口能定位原消息，深浅色搜索文字与消息摘要清晰可读",
           "右侧会话能读写插件、应用、MCP、技能及定时任务，遵守当前账号、草稿版本和原生确认"
         ],
         "risks": [
           "仅限本机构建，不做线上迁移、发版或自动推广。",
           "本地发布需要可独立运行的前端或可在客户端隔离构建的项目。外部 OAuth 和实际发信、定时执行不使用用户账号测试。"
         ],
-        "generatedAt": "2026-12-19T15:13:04Z"
-      },
-      "merged": {
-        "mergeCommit": "a418618bceef4f5c0696905d15e54e782fb72a86",
-        "verificationCommit": "a418618bceef4f5c0696905d15e54e782fb72a86",
-        "checks": [
-          {
-            "argv": [
-              "npx",
-              "vitest",
-              "run",
-              "--testTimeout",
-              "60000",
-              "test/workspace-mode-welcome.test.js",
-              "test/client-mode-profile.test.js",
-              "test/client-capabilities.test.js",
-              "test/knowledge-composer.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npx vitest run --testTimeout 60000 test/workspace-mode-welcome.test.js test/client-mode-profile.test.js test/client-capabilities.test.js test/knowledge-composer.test.js",
-            "verifiedCommit": "a418618bceef4f5c0696905d15e54e782fb72a86",
-            "completedAt": "2026-12-19T15:14:15.173Z",
-            "timeoutMs": 240000
-          }
-        ],
-        "recordedAt": "2026-12-19T15:14:15.173Z"
+        "generatedAt": "2026-12-19T15:24:42Z"
       }
     }
   ],
