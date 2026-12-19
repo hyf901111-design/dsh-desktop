@@ -1295,3 +1295,47 @@ it('uses sound only to corroborate an existing exact match, and never to choose 
   expect((await read('票价',near,b,'票数'))?.operations.map(o=>o.range)).toEqual(['A2'])
   await expect(read('票价',a,b.replace('标数','倍数'))).rejects.toThrow()
 })
+
+it('compares physical point sizes and uses the actual larger role even if the question assumes the reverse',async()=>{
+  const f=existingTemplate()
+  const say=(text:string)=>f.runner.run({text,local:text,binding:f.runner.current()},f.abort.signal,vi.fn())
+  expect(await say('你帮我看看第三页，正文比栏目小标题大多少磅？')).toContain('栏目小标题比正文大 3 磅')
+  expect(await say('封面的主标题和副标题相差几磅？')).toContain('页标题比副标题大 10 磅')
+  const text='封面主标题比副标题大几磅？'
+  expect(await f.runner.run({text,local:text.replace('几磅？','几棒。'),binding:f.runner.current()},f.abort.signal,vi.fn()))
+    .toContain('页标题比副标题大 10 磅')
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('identifies an ordinal in the address despite a syllable attached to the heading, leaving quoted page names alone',async()=>{
+  const f=existingTemplate()
+  const say=(text:string,local=text)=>f.runner.run({text,local,binding:f.runner.current()},f.abort.signal,vi.fn())
+  await say('第二，业主标题换成第五夜，副标题写成旅途。','第二夜主标题换成第五夜，副标题写成旅途。')
+  expect(f.view(1).slice(0,2).map(e=>e.text)).toEqual(['第五夜','旅途'])
+  await say('麻烦。在第三页的正文里，把救生衣换成荧光背心','麻烦在第三页的正文里把救生衣换成荧光背心')
+  expect(f.view(2).find(e=>e.role==='body'&&e.area==='right')?.text).toBe('穿戴荧光背心')
+  expect(f.model).not.toHaveBeenCalled()
+  const {pageAddress}=await import('../src/main/quick-command/workspace-fields')
+  expect(pageAddress('第三夜标题换成黄昏','第四页标题换成黄昏')).toBe('第三夜标题换成黄昏')
+  expect(pageAddress('第三夜的风景','第三页的风景')).toBe('第三夜的风景')
+  const {agreedFieldText}=await import('../src/main/quick-command/workspace-fields')
+  const pair='第一页主标题换成山谷，副标题写成日出时分'
+  expect(agreedFieldText(pair,'第一页主标题换乘山谷副标题写成日出十分')).toBeUndefined()
+  expect(agreedFieldText(pair,'第一页主标题换乘山谷副标题写成日出石分')).toBe(pair)
+  expect(agreedFieldText(pair,'第一页主标题换乘山谷主标题写成日出石分')).toBeUndefined()
+})
+
+it('treats time-qualified speaker notes as quoted copy only under an explicit notes request',async()=>{
+  const {directedNote,sameReminder}=await import('../src/main/quick-command/workspace-speech')
+  const f=existingTemplate()
+  const text='给第三页写一条讲者备注，讲到备用站的时候，记得等大家举手。'
+  const say=(local:string)=>f.runner.run({text,local,binding:f.runner.current()},f.abort.signal,vi.fn())
+  const note=directedNote(text)!.text
+  expect(sameReminder(note,note.replace('等','让'))).toBe(false)
+  expect(sameReminder(note,note.replace('站','三'))).toBe(false)
+  expect(directedNote(text.replace('记得等','打开'))).toBeUndefined()
+  expect(directedNote('讲到下面的时候，记得把话筒传给主持人')).toBeUndefined()
+  await say(text.replace('备用站','备用战'))
+  expect(f.after().slides[2]!.remark).toContain('讲到备用站的时候')
+  expect(f.model).not.toHaveBeenCalled()
+})

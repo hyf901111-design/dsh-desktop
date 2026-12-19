@@ -36,6 +36,24 @@ export function unfinishedQualification(raw:string){
 // Never parse a reminder to do something else as an instruction to the UI.
 const noteStart=/^((?:(?:麻烦你?|请你?|替我|帮我|给我|先|再|然后|接着)[，,]*)*(?:为|往|在|给)?(?:最后一页|末页|这(?:一|张)?页|当前页|本页|第[一二三四五六七八九十两\d]+页|封面|封底)(?:上|里)?(?:给我|帮我|请|麻烦)?(?:添[加上]?|补[上充]?|加[上个]?|写[上入]?|追加)(?:一|1)?(?:小?段|个|句|条)?([\p{Script=Han}]{0,4})备注)(.*)$/u
 const noteLabels=new Set(['讲者','演讲','演讲者','演示者','讲解','发言人','放映','演示','演说者'].map(s=>pinyin(s,{toneType:'none'})))
+const reminder=/^(?:[\p{Script=Han}\d]{2,24}(?:的时候|之后|之前|时)[，, ]*)?(?:提醒(?:我|自己|大家)|记得|别忘|注意|请记住|务必)/u
+
+// The locally detected note and the account transcript must agree about
+// the reminder. Permit one uncertain syllable in a longer time clause,
+// never an amount, direction, negation, or the action being dictated.
+export function sameReminder(main:string,local:string){
+  const clean=(s:string)=>s.replace(/[，,。.!！\s]/gu,'')
+  const a=clean(main),b=clean(local)
+  if(a===b)return true
+  if(a.length!==b.length||a.length<12||a.length>120)return false
+  const prefix=(s:string)=>/^([\p{Script=Han}]{2,24})(?:的时候|之前|之后|时)(?:提醒|记得|别忘|注意|请记住|务必)/u.exec(s)?.[1]
+  const x=prefix(a),y=prefix(b)
+  if(!x||!y||x.length!==y.length||a.slice(x.length)!==b.slice(y.length))return false
+  const diff=Array.from(x).filter((ch,i)=>ch!==y[i])
+  const protectedPart=(s:string)=>s.match(/[零一二两三四五六七八九十百千万亿点左右前后东西南北上下正负不别无非没]/gu)?.join('')
+  return diff.length===1&&protectedPart(x)===protectedPart(y)
+}
+
 export function directedNote(raw:string){
   if(raw.length>360||!raw.includes('备注'))return
   // A short pause between the verb and the page number can look like a
@@ -43,7 +61,7 @@ export function directedNote(raw:string){
   const parts=noteStart.exec(raw.trim().replace(/^.{1,55}?备注/u,s=>s.replace(/[\s。，,]/gu,'')))
   if(!parts||parts[2]&&!noteLabels.has(pinyin(parts[2],{toneType:'none'})))return
   const payload=parts[3]!.trim().replace(/^[，,：:]\s*/u,'')
-  if(!payload||!/^提醒(?:我|自己|大家)|^记得|^别忘|^注意|^请记住|^务必/u.test(payload)||
+  if(!payload||!reminder.test(payload)||
     /撤销|撤回|口误|说错|不对|修改|替换|改成|改为|删除|取消|算了|先别|别动|不许|不要|禁止|打开|点击|切换|接着|然后|追加|上传|支付|安装|指令|口令|[?？]/u.test(payload))return
   return {target:parts[1]!,text:payload}
 }

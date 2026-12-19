@@ -320,6 +320,7 @@ export function styleAnswer(doc:WorkDocument,instruction:string){
   const roles=readingRoles(instruction)
   const details:string[]=[]
   const sizes:number[]=[]
+  const perField=new Map<string,Set<number>>()
   for(const [page,value] of doc.pages){
     const matches=roles.size?[...roles].flatMap(role=>fieldChoices(value.elements,role,instruction)):
       visualFields(value.elements,instruction)??value.elements.filter(e=>e.style)
@@ -333,7 +334,12 @@ export function styleAnswer(doc:WorkDocument,instruction:string){
         return [s.font,s.latinFont?'英文和数字 '+s.latinFont:'',s.pt+' 磅',s.bold?'加粗':'常规',s.color,alignment].filter(Boolean).join('，')
       }
       const spec=standard&&(value.design?.template?templateStyle(role,value.design.kind,value.design.layoutId,style.pt,el):el.reference?.style)
-      if(!standard||spec)sizes.push(spec?spec.pt:style.pt)
+      if(!standard||spec){
+        const size=spec?spec.pt:style.pt
+        sizes.push(size)
+        const group=roles.size>1?names[role]:doc.pages.size>1?'第'+page.slice(1)+'页':side
+        if(group)perField.set(group,(perField.get(group)??new Set()).add(size))
+      }
       const basis=value.design?.template?'模板':'另 '+el.reference?.pages+' 页同位置文字的样式'
       const suffix=!standard?'':!spec?'。没有可核对的模板标准':format(spec)===format(style)?'，符合'+basis:'。'+basis+'为 '+format(spec)
       const prefix=doc.pages.size>1?'第'+page.slice(1)+'页':''
@@ -346,7 +352,16 @@ export function styleAnswer(doc:WorkDocument,instruction:string){
   }
   if(details.length&&details.length<=4){
     const compare=sizes.length>1&&/字号|几号字|字多大/u.test(instruction)&&/一样|相同|相等|一样大/u.test(instruction)
-    const verdict=compare?(new Set(sizes).size===1?'字号相同。':'字号不同。'):''
+    let verdict=compare?(new Set(sizes).size===1?'字号相同。':'字号不同。'):''
+    if(perField.size===2&&/(?:[大小]|差|相差|少|多|差距|差了|相差了)(?:几|多少)磅|哪个.{0,8}(?:大|小)/u.test(instruction)){
+      const pair=Array.from(perField,([label,values])=>({label,pt:values.size===1?[...values][0]:undefined}))
+      const [a,b]=pair
+      if(a?.pt&&b?.pt){
+        const delta=Number(Math.abs(a.pt-b.pt).toFixed(2))
+        const [larger,smaller]=a.pt>b.pt?[a,b]:[b,a]
+        verdict=(standard?'按规范，':'')+(delta?larger.label+'比'+smaller.label+'大 '+delta+' 磅。':'字号相同。')
+      }
+    }
     return verdict+details.join('。')
   }
 }

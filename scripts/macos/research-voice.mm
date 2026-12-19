@@ -74,7 +74,7 @@ static bool CommandCaution(NSString *words) {
   }
   // A temporal expression can be the literal content of a speaker note.
   // Only remove this one narration cue. All withdrawals still win.
-  if ([words rangeOfString:@"^(?:请你?|麻烦你?|替我|帮我|给我|先|再|接着)*(?:为|往|在|给)?(?:最后一页|末页|这一?页|当前页|本页|第[一二三四五六七八九十两0-9]+页|封面|封底).{0,6}(?:添|补|加|写).{0,8}备注[，,：:]*(?:提醒|记得|别忘|注意|务必)"
+  if ([words rangeOfString:@"^(?:请你?|麻烦你?|替我|帮我|给我|先|再|接着)*(?:为|往|在|给)?(?:最后一页|末页|这一?页|当前页|本页|第[一二三四五六七八九十两0-9]+页|封面|封底).{0,6}(?:添|补|加|写).{0,8}备注[，,：:]*(?:[\\p{Han}0-9]{2,24}(?:的时候|之后|之前|时)[，,]*)?(?:提醒|记得|别忘|注意|请记住|务必)"
                   options:NSRegularExpressionSearch].location != NSNotFound)
     words = [words stringByReplacingOccurrencesOfString:@"的时候" withString:@"时"];
   if ([words rangeOfString:@"不要|不许|禁止|别点|别开|别展开|别收起|别切换|别新建|不需要|先别|没让|他说|她说|你说|我说|说过|是不是|要不要|会不会|如果|假如|的时候|算了|不对|等等|等一等|稍等|打住|改主意|撤回|别动|停在这|先停"
@@ -95,7 +95,7 @@ static bool CommandCaution(NSString *words) {
                    options:NSRegularExpressionSearch].location != NSNotFound) return false;
   // Short quantitative follow-ups may omit “please check”. Only the
   // controller may admit them, with a matching recent sheet context.
-  if ([words rangeOfString:@"^哪[一1]?[个项组家行列笔类次场][^?？]{1,24}最[高低多少大小][^?？]{0,22}[?？]$"
+  if ([words rangeOfString:@"^哪[一1]?[个项组家行列笔类次场道种条位批站轮台][^?？]{1,24}最[高低多少大小][^?？]{0,22}[?？]$"
                   options:NSRegularExpressionSearch].location != NSNotFound &&
       [words rangeOfString:@"改|做|写|算了|开|关|点|剪|建|设|挪|切换|发|提交|删|清空|支付|安装|授权|密码|验证码|隐私|告诉|他说|有人"
                   options:NSRegularExpressionSearch].location == NSNotFound) return false;

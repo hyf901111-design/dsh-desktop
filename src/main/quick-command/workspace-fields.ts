@@ -24,6 +24,17 @@ export function fieldTarget(text:string){
   return rest.split(/改成|换成|写成|替换为|改为|命名为|改叫|改名叫|修改为|更名为/u,1)[0]!
 }
 
+// Recover an ordinal page address before a field, never inside the
+// dictated replacement. Agreement does not provide a page the speaker
+// did not name. Downstream parsing still verifies the actual page list.
+export function pageAddress(text:string,witness:string){
+  const prefix=/^((?:(?:麻烦你?|请你?|帮我|给我|替我|先|再|把|将|在|给|[，, ])*)(?:倒数)?第([零一二两三四五六七八九十\d]+))[，, ]*(\p{Script=Han})[，, ]*(?=的?(?:[左右](?:栏|边|侧|列)的?)?(?:[主副大小页]?标题|正文|内文|图题|图注|日期|署名|栏目|备注|演讲备注))/u
+  const a=prefix.exec(text),b=prefix.exec(witness)
+  if(!a||!b||a[2]!==b[2]||a[1]!.includes('倒数')!==b[1]!.includes('倒数')||
+     ![a,b].every(m=>pinyin(m[3]!,{toneType:'num'})==='ye4'))return text
+  return a[1]+'页'+text.slice(a[0].length)
+}
+
 // Use the second reading only as evidence for a complete field address.
 // Both transcripts must pronounce the same word at the same position.
 // No change to quoted text, left/right, numbers, or the dictated payload.
@@ -184,11 +195,12 @@ export function fieldEdits(raw:string):FieldEdit[]|undefined{
   const plain=raw.replace(/[“「"]([^“”「」"。，,；;]{1,48})[”」"]/gu,(all,phrase)=>assignment.test(phrase)?all:phrase)
   if(/[“”「」"]/u.test(plain))return
   const words=plain.trim().replace(/[。.]\s*$/u,'').replace(preservation,'')
-    .replace(/^(?:请你?|你帮我|帮我|麻烦你?|替我|给我|先|再|接着|，|,| )*(?:把|将)?(?:这(?:一|张)?页|当前页|本页|第[零一二两三四五六七八九十\d]+页|封面|封底)?的?/u,'')
+    .replace(/^(?:请你?|你帮我|帮我|麻烦你?|替我|给我|先|再|接着|，|,|。| )*(?:把|将)?(?:在(?=(?:这(?:一|张)?页|当前页|本页|第[零一二两三四五六七八九十\d]+页|封面|封底)))?(?:这(?:一|张)?页|当前页|本页|第[零一二两三四五六七八九十\d]+页|封面|封底)?的?/u,'')
   // ASR may omit every comma, including the one between complete
   // left/right addresses. Never split on a position noun in the value alone.
   const clauses=words.replace(/((?:改成|换成|写成|替换为|修改为|改为)[^，,；;]{1,50}?)(?=[左右](?:栏|侧|边|手边|半边|列)的?[\p{Script=Han}]{2,6}(?:改成|换成|写成|替换为|修改为|改为))/gu,'$1，')
-  const parts=clauses.split(/[，,；;]\s*(?![这那](?:一句|句|个词|几个字|段|行))(?=(?:再|并|把|将)*(?:[左右](?:栏|边|手边|列|侧|半边)的?)?[\p{Script=Han}]{2,7}(?:改成|换成|写成|替换为|修改为|改为))/u)
+  // In a single assignment a pause before “把” belongs to the address.
+  const parts=clauses.split(assignment).length===2?[clauses]:clauses.split(/[，,；;]\s*(?![这那](?:一句|句|个词|几个字|段|行))(?=(?:再|并|把|将)*(?:[左右](?:栏|边|手边|列|侧|半边)的?)?[\p{Script=Han}]{2,7}(?:改成|换成|写成|替换为|修改为|改为))/u)
   if(!parts.length||parts.length>6)return
   const result:FieldEdit[]=[]
   for(let i=0;i<parts.length;i++){
@@ -200,7 +212,8 @@ export function fieldEdits(raw:string):FieldEdit[]|undefined{
     // In a spoken quotation, the old copy can itself contain "中", a
     // quantity or an action verb. Bind it as a literal precondition.
     const quote=/^([^，,]{2,12}?)(?:(?:里面?|当中|中)的?|[，, ]*(?:帮我|请你?|替我|麻烦你?|给我)?(?:把|将))([^，,；;]{1,35}?)[，, ]*(?:这|那)(?:一句话?|句话?|个词|几个字|段话?|行字)$/u.exec(targetWords)
-    const [label,fragment,...surplus]=quote?quote.slice(1):targetWords.split(/(?:里面?|当中|中)的?/u)
+    const scoped=/^([^，,]{2,12}?)(?:里面?|当中|中)[，, ]*(?:帮我|请你?|替我|麻烦你?|给我)?(?:把|将)([^，,；;]{1,35})$/u.exec(targetWords)
+    const [label,fragment,...surplus]=(quote??scoped)?.slice(1)??targetWords.split(/(?:里面?|当中|中)的?/u)
     const role=roles.find(([,r])=>label?.match(r)?.[0]===label)?.[0]
     if(!role||surplus.length||fragment!==undefined&&(!fragment.trim()||fragment.length>35))return
     const value=payload.trim().replace(/^[，,：:]\s*/u,'')
@@ -258,6 +271,22 @@ export function agreedFieldText(cloud:string,local:string){
     .replace(/^((?:请你?|你帮我|帮我|替我|麻烦你?|给我|先|接着|再)*(?:把|将)?第)[一二两三四五六七八九十\d]+页/u,'$1#页')
   const a=compact(phrase),b=compact(local)
   if(a===b)return phrase
+  // A missing pause between *two complete* title assignments is common.
+  // Match both field addresses literally and every syllable with its tone.
+  // Use the primary spelling intact. Never guess quantities or directions.
+  if(fields.length===2&&new Set(fields.map(e=>e.role)).size===2&&
+     fields.every(e=>!e.area&&!e.from&&['title','subtitle','chartTitle','heading'].includes(e.role))&&
+     a.length===b.length&&a.length<112&&/^[\p{Script=Han}#]+$/u.test(a+b)){
+    const diffs=[...a].flatMap((ch,i)=>ch===b[i]?[]:[ch,b[i]!])
+    if(diffs.length<=4&&!/[零一二三四五六七八九十两百千万亿左中右上下东西南北不没别无非]/u.test(diffs.join(''))&&
+       !/[前后](?:面|方|页|栏|段|侧|边|列|行|者|移)|[向往][前后]/u.test(a+b)&&
+       pinyin(a,{toneType:'num'})===pinyin(b,{toneType:'num'})){
+      const labels=a.split(assignment)
+      const boundary=labels[1]?.slice(fields[0]!.to.length)
+      if(labels[0]&&boundary&&b.startsWith(labels[0])&&
+          b.startsWith(boundary,labels[0].length+2+fields[0]!.to.length))return phrase
+    }
+  }
   // Seed may return digits for a spoken count. Only accept another
   // rendering if both readings agree about the count and its unit and
   // there is an existing phrase to match inside the document.

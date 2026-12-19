@@ -1,5 +1,5 @@
-import { controlWords, directedNote, styleInstruction, styleProperties } from './workspace-speech'
-import { agreedFieldText, alignSpokenTarget, corroborateField, pairedRoles, preservesOtherFields, readingRoles } from './workspace-fields'
+import { controlWords, directedNote, sameReminder, styleInstruction, styleProperties } from './workspace-speech'
+import { agreedFieldText, alignSpokenTarget, corroborateField, pageAddress, pairedRoles, preservesOtherFields, readingRoles } from './workspace-fields'
 import { explicitMove, layoutQuestion } from './workspace-layout'
 import { calculationQuestion, rankingDimension, totalQuestion } from './workspace-questions'
 import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
@@ -146,14 +146,14 @@ export class WorkspaceRunner {
     // Resolve only matching editor requests locally. A move still needs an
     // unambiguous pair of objects and a safe destination in the live deck.
     if(mode==='presentation'&&request.local){
-      const text=corroborateField(request.text,request.local)
-      const local=alignSpokenTarget(text,corroborateField(request.local,text))
+      const main=pageAddress(request.text,request.local),witness=pageAddress(request.local,request.text)
+      const text=corroborateField(main,witness)
+      const local=alignSpokenTarget(text,corroborateField(witness,text))
       if(!presentationAgreement(text,local))return
       if(text!==request.text||local!==request.local)request={...request,text,local}
       const note=directedNote(text),otherNote=directedNote(local)
       if(note||otherNote){
-        const compact=(s:string)=>s.replace(/[，,。.!！\s]/gu,'')
-        if(!note||!otherNote||compact(note.text)!==compact(otherNote.text)||inquiryOnly(request))return
+        if(!note||!otherNote||!sameReminder(note.text,otherNote.text)||inquiryOnly(request))return
         const result=parseScope('{"intent":"edit","actions":["notes"]}',request)
         if(result&&!result.selected&&result.pages.length<=1)return {...result,editorNote:note.text}
         return
@@ -180,7 +180,10 @@ export class WorkspaceRunner {
       const agrees=(check:(input:string)=>boolean)=>check(text)&&check(local)
       const readBack=inquiryOnly(request)&&(agrees(literalRead)||agrees(layoutQuestion))
       const roles=readBack&&readingRoles(text)
-      if(agrees(directStyleLookup)||roles&&roles.size&&[...roles].sort().join()===[...readingRoles(local)].sort().join()){
+      // Only the authenticated reading can supply the unit. A near-sounding
+      // unit on the secondary path does not justify a document model call.
+      const styleRead=directStyleLookup(text)&&directStyleLookup(local.replace(/(几|多少)棒/gu,'$1磅'))
+      if(styleRead||roles&&roles.size&&[...roles].sort().join()===[...readingRoles(local)].sort().join()){
         const result=parseScope('{"intent":"read"}',request)
         if(result)return {...result,editorLookup:true}
       }
