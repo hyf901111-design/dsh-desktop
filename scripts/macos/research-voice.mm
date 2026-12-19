@@ -907,7 +907,13 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       os_unfair_lock_unlock(&session->audioLock);
       const BOOL completeBlank = unfinished && [words rangeOfString:@"(?:空白|空)的$"
         options:NSRegularExpressionSearch].location != NSNotFound;
-      if (silence >= (completeBlank ? .59 : unfinished ? .85 : .43)) {
+      // 的 can also end a statement. A pause after unrelated speech
+      // should not swallow the next command. Keep the longer deadline
+      // for an incomplete operation or a reference awaiting its noun.
+      const BOOL trailingParticle = unfinished && [words hasSuffix:@"的"] &&
+        [words rangeOfString:@"打开|查看|进入|回到|切换|选择|搜索|查找|新建|创建|输入|点击|关闭|第|[这那]个|我[想要]|帮我|给我"
+                      options:NSRegularExpressionSearch].location == NSNotFound;
+      if (silence >= (completeBlank || trailingParticle ? .59 : unfinished ? .85 : .43)) {
         [self rotateCommand:session submit:YES];
         return;
       }

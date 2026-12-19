@@ -124,12 +124,12 @@ export function clientSpeechAttempt(text: string) {
   const words = text.normalize('NFKC').replace(/\s+/gu,'')
   if (discussion.test(words) || unsafe.test(words) || content.test(words.replace(/空白/g,'')) ||
       /要不|先等|同事|大家|等我|算了|会议上|开会|[“”「」"《》]|[a-z]{7,}/iu.test(words)) return false
-  const address = /(?:帮我|给我|替我|请你|麻烦你?|劳驾|带我|让我|我要|我想)(?:先|再|把|将|去|用|看|瞧|开|进|回|切|换|起|建|新|到|做|调|收|展|关|转|按|找|拉|藏|点|选|显示|隐藏|跳|弄|来)/u
+  const address = /(?:帮我|给我|替我|请你|麻烦你?|劳驾|带我|让我|我要|我想)(?:先|再|把|将|去|用|看|瞧|打开|开|进|回|切|换|起|建|新|到|做|调|收|展|关|转|按|找|拉|藏|点|选|显示|隐藏|跳|弄|来)/u
   if (address.test(words) && /帮我|给我|替我|请你|麻烦|劳驾|带我/.test(words)) return true
   const hasObject = Object.values(actions).some(([,cue])=>cue.test(words)) || /空白|右[侧边]|工作[首主]|最近项目|会话|面板/.test(words)
   if (!hasObject) return false
   return address.test(words) || /(?:帮我|给我|替我|请你|麻烦|带我|劳驾)/.test(words) ||
-    /^(?:嗯|好[的了]?|现在|再|先|接着|然后|,)*(?:回|转|切|换|进|到|去|开|拉|调|瞧|看|收|折|展|建|起草|新建|新开|按|找)/.test(words) ||
+    /^(?:嗯|好[的了]?|现在|再|先|接着|然后|那就?|咱们|,)*(?:回|转|切|换|进|到|去|开|拉|调|瞧|看|收|折|展|建|起草|新建|新开|按|找)/.test(words) ||
     /(?:左|右|上面|下方|底部|侧栏|面板|窗口|页面|那页|这页|工作区|设置|探索).{0,8}(?:开|调|收|关|换|切|展|藏|折|拉|按|显示|排|转)/.test(words)
 }
 

@@ -827,14 +827,14 @@ it('holds audio during a partial rollback and resumes only after the prefix is a
   await vi.waitFor(() => expect(f.run.mock.calls.map(([words]) => words)).toEqual(['打开笔记']))
 })
 
-it('does not revive a withdrawn stream or submit a partial rollback at the pause', async () => {
-  for (const revision of ['不要打开表格','打开表格吗','打']) {
+it('does not revive a withdrawn stream even when the final loses the withdrawal', async () => {
+  for (const revision of ['不要打开表格','打开表格吗']) {
     const f = commandCapture()
     startPhrase(f, '打开表格')
     const stream = f.turns[0]!
     await vi.waitFor(() => expect(stream.frames).toHaveLength(1))
     f.emit({type:'partial',text:revision})
-    if (revision !== '打') f.emit({type:'partial',text:'打开表格'})
+    f.emit({type:'partial',text:'打开表格'})
     pause(f, '打开表格')
     await vi.waitFor(() => expect(f.draw.mock.lastCall?.[0].speechHint).toBe('未确认指令，未执行'))
     expect(stream.signal.aborted).toBe(true)
@@ -985,4 +985,71 @@ it('lets a signed-in final resolve an addressed but incomplete UI request, never
     expect(f.run).toHaveBeenCalledTimes(final==='麻烦调出表格'?1:0)
     f.panel.dispose()
   }
+})
+
+it('holds a neutral revision at the pause until the approved local final and the hosted final arrive', async () => {
+  const f = commandCapture()
+  startPhrase(f, '打开表格')
+  const stream = f.turns[0]!
+  await vi.waitFor(() => expect(stream.frames).toHaveLength(1))
+  f.emit({type:'partial',text:'打'})
+  f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
+  f.emit({type:'command-end',commandPcm:Buffer.alloc(600,3)})
+  f.emit({type:'state',state:'transcribing'})
+  await Promise.resolve()
+  expect(stream.frames).toHaveLength(1)
+  expect(stream.finished).toBe(false)
+  expect(stream.signal.aborted).toBe(false)
+  f.emit({type:'utterance',text:'打开笔记'})
+  await vi.waitFor(() => expect(stream.finished).toBe(true))
+  expect(stream.frames.map(frame => frame[0])).toEqual([1,2,3])
+  expect(f.run).not.toHaveBeenCalled()
+  startPhrase(f, '打开插件')
+  pause(f, '打开插件')
+  await vi.waitFor(() => expect(f.turns[1]?.finished).toBe(true))
+  f.turns[1]!.receive({type:'final',text:'打开插件'})
+  await Promise.resolve()
+  expect(f.run).not.toHaveBeenCalled()
+  stream.receive({type:'final',text:'打开笔记'})
+  await vi.waitFor(() => expect(f.run.mock.calls.map(([text]) => text)).toEqual(['打开笔记','打开插件']))
+})
+
+it('discards the held tail when the final stays incomplete, is withdrawn, or arrives after cancellation', async () => {
+  for (const final of ['打','不要打开笔记','打开笔记吗','']) {
+    const f = commandCapture()
+    startPhrase(f, '打开笔记')
+    const stream = f.turns[0]!
+    await vi.waitFor(() => expect(stream.frames).toHaveLength(1))
+    f.emit({type:'partial',text:'打'})
+    f.emit({type:'command-end',commandPcm:Buffer.alloc(600,2)})
+    f.emit({type:'state',state:'transcribing'})
+    if (!final) f.emit({type:'input-incomplete'})
+    f.emit({type:'utterance',text:final || '打开笔记'})
+    expect(stream.signal.aborted).toBe(true)
+    stream.receive({type:'final',text:'打开笔记'})
+    expect(stream.frames).toHaveLength(1)
+    expect(stream.finished).toBe(false)
+    expect(f.run).not.toHaveBeenCalled()
+    f.panel.dispose()
+  }
+})
+
+it('releases an ignored local final immediately so a paused listener can preconnect again', async () => {
+  const f = commandCapture()
+  startPhrase(f, '打开表格')
+  const first = f.turns[0]!
+  await vi.waitFor(() => expect(first.frames.length).toBe(1))
+  f.emit({type:'partial',text:'打'})
+  pause(f, '打开')
+  expect(first.signal.aborted).toBe(true)
+  expect(first.frames.length).toBe(1)
+  expect(first.finished).toBe(false)
+  expect(f.run).not.toHaveBeenCalled()
+  first.receive({type:'final',text:'打开表格'})
+  startPhrase(f,'打开插件')
+  pause(f,'打开插件')
+  await vi.waitFor(()=>expect(f.turns[1]?.finished).toBe(true))
+  f.turns[1]!.receive({type:'final',text:'打开插件'})
+  await vi.waitFor(()=>expect(f.run.mock.calls.map(([words])=>words)).toEqual(['打开插件']))
+  f.panel.dispose()
 })

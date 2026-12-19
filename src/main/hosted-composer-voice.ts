@@ -89,7 +89,11 @@ export async function connectHostedComposerVoice(options: {
 export type OpenHostedVoice = (
   signal: AbortSignal, receive: (event: HostedVoiceEvent) => void
 ) => Promise<HostedComposerVoice | undefined>
-export type CommandTranscriber = (signal: AbortSignal) => Promise<string | undefined>
+export type CommandTranscriber = {
+  (signal: AbortSignal): Promise<string | undefined>
+  // Release a speculative socket without invoking transcription.
+  discard?: () => void
+}
 
 // One authenticated socket per utterance. Audio may arrive before the
 // handshake. Serialize writes and finish behind them, never behind the

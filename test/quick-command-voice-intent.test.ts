@@ -1,5 +1,5 @@
 import { it, expect, vi } from 'vitest'
-import { VoiceIntent, directedSpeech } from '../src/main/quick-command/voice-intent'
+import { VoiceIntent, directedSpeech, confirmedTranscript } from '../src/main/quick-command/voice-intent'
 import { CommandController } from '../src/main/quick-command/controller'
 
 it('repairs dictated control labels only at the boundary of the instruction',()=>{
@@ -200,4 +200,66 @@ it('keeps natural client requests streaming as polite prefixes grow but not afte
     expect(gate.canStream(sample,true),sample).toBe(true)
   for(const sample of ['左边的人在开会','知识库有很多资料','告诉我怎么切换到表格','打开空调','能不能别打开表格？','我想看看笔记，算了','打开笔记了吗？','他说要去插件市场'])
     expect(gate.canStream(sample,true),sample).toBe(false)
+})
+
+it('uses a complete, focused UI request for both streaming and final admission',()=>{
+  for (const text of ['咱们去设置瞅一眼吧', '帮我看看刚才编辑过的项目', '查一下我们以前聊过的资产配置的会话',
+    '你给我开个空白笔记', '笔记本，您可不可以替我切过去吗？']) {
+    const gate=new VoiceIntent()
+    for(let i=0;i<6;i++) gate.level(.4)
+    expect(gate.canStream(text,true),text).toBe(true)
+    const review=vi.fn(()=>true)
+    expect(gate.accept(text,1000,undefined,true,undefined,true,review),text).toBe(text)
+    expect(review).not.toHaveBeenCalled()
+    expect(confirmedTranscript(text,text,true),text).toBe(text)
+  }
+  expect(directedSpeech('咱们去设置瞅一眼吧',false,false)).toBe(false)
+  expect(directedSpeech('搜索会话“昨天 研究”',false,true)).toBe(true)
+})
+
+it('vetoes reported, withdrawn and private speech even when late review is available',()=>{
+  for (const text of [
+    '大家好帮我打开笔记', '小李，帮我打开表格', '有人让我把日历打开', '别人说先把左栏收掉',
+    '打开设置，别动了', '打开表格，不是，我想打开日历', '打开设置，算了',
+    '输入我的验证码', '打开笔记然后填入密钥', '在备忘录里输入身份证号码',
+  ]) {
+    const gate=new VoiceIntent()
+    for(let i=0;i<6;i++) gate.level(.4)
+    const review=vi.fn(()=>true)
+    expect(gate.canStream(text,true),text).toBe(false)
+    expect(gate.accept(text,1000,undefined,true,undefined,true,review),text).toBeUndefined()
+    expect(review).not.toHaveBeenCalled()
+  }
+  expect(directedSpeech('输入“他说过，算了”',true,true)).toBe(true)
+})
+
+it('preserves the whole ordered target sequence and accepts safe single-step corrections',()=>{
+  for (const [local,cloud] of [
+    ['打开笔记，然后新建一份空白的','打开表格，然后新建一份空白的'],
+    ['进入表格并打开最近项目','进入表格'],
+    ['打开笔记','打开笔记然后展开右侧栏'],
+    ['打开笔记然后打开最近项目选第二个','打开演示然后打开最近项目选第二个'],
+    ['打开知识库然后打开笔记','打开笔记然后打开知识库'],
+  ] as const) expect(confirmedTranscript(local,cloud,true),local).toBeUndefined()
+  const equivalent='切到演示文稿，然后查看最近的项目。'
+  expect(confirmedTranscript('打开演示再查看最近项目',equivalent,true)).toBe(equivalent)
+  expect(confirmedTranscript('打开插件','打开插件市场',true)).toBe('打开插件市场')
+})
+
+it('keeps external sites and desktop controls out of client-only fallback during cloud review',async()=>{
+  let speak!: (words:string,cloud?:string)=>void
+  const run=vi.fn(async (text:string)=>text),plan=vi.fn(async()=> '["browser"]')
+  const panel=new CommandController({startCommand(request,send) {
+    speak=(text,cloud)=>send({...request,type:'utterance',text},async()=>cloud)
+    return {ok:true,source:'cloud'}
+  },cancel:vi.fn(),stop:vi.fn()},{run,dispose:vi.fn(),clientFocused:()=>true},vi.fn(),undefined,undefined,plan)
+  try {
+    panel.microphone()
+    const external=['帮我打开谷歌浏览器','帮我打开百度网页','请在浏览器里打开知乎','帮我切换到微信','帮我关掉网易云音乐']
+    for(const text of external) speak(text,text)
+    await vi.waitFor(()=>expect(run.mock.calls.map(([text])=>text)).toEqual(external))
+    speak('麻烦你把日历打开')
+    await vi.waitFor(()=>expect(run.mock.calls.at(-1)?.[0]).toBe('麻烦你把日历打开'))
+    expect(plan).not.toHaveBeenCalled()
+  } finally { panel.dispose() }
 })

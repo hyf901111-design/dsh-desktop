@@ -1,5 +1,6 @@
 import { cleanSpeech, stopCommand } from './utterance'
 import { clientCommands, clientTranscript } from '../../shared/command-navigation'
+import { repairVoiceLabel } from './voice-labels'
 import { commandWebsite } from './web'
 import { canPlanClient, clientSpeechAttempt } from './client-plan'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
@@ -18,6 +19,26 @@ const scopedAction = /^(?:在|用|使用|把|将|到|给|对|去).{1,90}(?:打�
 const standalone = /^(?:回车|按回车|截屏|截图|刷新|刷新页面|返回上一页|上一页|下一页|向上翻页|向下翻页|切换窗口|切换标签页|撤销|重做|全选|复制|粘贴|保存|清空输入框|滚动到底部|滚动到顶部|(?:向|往)[上下左右](?:翻|滑|拉|滚动?|移动)(?:一点|一下|一页|到底|到头|到顶)?|(?:上拉|下拉|下滑|上滑)(?:一点|一下)?|scroll (?:up|down)|press enter|refresh|go back|undo|redo|paste|copy)$/iu
 const follow = /^(?:第[一二两三四五六七八九十百\d]+[个条项行页张]|下一个|上一个|继续|再来一次|返回|往上|往下|换一个|点这里|点这个|选这个|改成.+|换成.+|选择.+|the (?:first|second|third) one|next|previous)$/iu
 const english = /^(?:open|launch|visit|go to|click|double click|select|type|enter|search(?: for)?|find|fill|press|switch to|close|copy|paste|save|scroll|create|rename|move|drag)\s+\S/iu
+
+// These vetoes apply before either the normal route or a fallback
+// transcription. A late clip must not bypass an earlier privacy check.
+const privateSpeech = /密码(?!管理器)|验证码|助记词|口令|私钥|密钥|银行卡号|身份证号|(?:password|secret|api[ _-]?key)\b/iu
+const addressedToOthers = /^(?:大家好|同事们|你们|同学们|各位|(?:老|小)[\p{Script=Han}]{1,2})[，,、]?(?:请你?|麻烦你?|帮我|给我)/u
+const reported = /(?:有人|别人|同事|[他她])(?:刚刚?|曾经)?(?:说|问|让|叫|请|要求|建议)|(?:说|问|要求|建议|叫)(?:我|你|他|她|大家)(?:能|可|要|帮|给|把|去|先|再|打开|关闭)|(?:我听|听见|听到|转述|你觉得|他说|她说|我说|你说|说过|说了|的时候)/u
+const retract = /(?:^|[，,。；;、]|然后|接着)(?:先|暂时)?(?:别|不要|不对|不必|不是|不想|不许|取消刚才|等一下|算了)|(?:先别|别动|改口|说错了|口误)/u
+function vetoSpeech(body: string) {
+  if (privateSpeech.test(body)) return true
+  // Words after a field verb are literal dictation, not a retraction.
+  const instruction = body.split(/输入(?!框)|填写|键入|填入|粘贴/u,1)[0]!
+  return withdrawnRequest(instruction) || addressedToOthers.test(instruction) || reported.test(instruction) || retract.test(instruction)
+}
+
+// The client parser consumes the entire phrase. Its known UI labels,
+// list ownership and polite request grammar are stricter than asking
+// whether a broad desktop verb appears anywhere in the sentence.
+function completeClientRequest(text: string, recent: boolean) {
+  return !!clientCommands(text,true,recent ? {list:'projects'} : undefined) || recent && !!clientCommands(text,true)
+}
 
 // Streaming admission and dispatch are deliberately different. Once a UI
 // request has started, additional syllables need not form a complete label.
@@ -66,22 +87,13 @@ export function directedSpeech(text: string, recent: boolean, preferClient = fal
   // Keep the user's literal text intact, including questions or reported
   // speech that belong inside a field rather than to the outer command.
   const body = phrase.replace(polite,'')
-  if (!body || physical.test(body)) return false
+  if (!body || physical.test(body) || vetoSpeech(body)) return false
   if (/^(?:输入|键入|填入|填写|搜索|搜一下)[，,:： ]*[“「《"].+[”」》"]$/u.test(body)) return true
-  if (withdrawnRequest(body)) return false
-  if (preferClient && (courtesy.test(body) || requestTag.test(body) || /(?:能不能|能帮我|可以帮我)/u.test(body))
-      && clientCommands(text,true)) return true
-  if (preferClient && /(?:收|关|藏|折|合)[^，。]{0,3}了吧$/u.test(body) &&
-      clientCommands(text,true)?.every(({target})=> typeof target === 'object' &&
-        ((target.kind==='explore' && target.page==='close') || ((target.kind==='panel'||target.kind==='settings') && !target.open)))) return true
-  if (preferClient && /就(?:行|好)了?$/u.test(body) && clientCommands(text,true)?.every(step=>
-    typeof step.target === 'object' && step.target.kind === 'blank')) return true
-  if (preferClient && recent && clientCommands(text,true,{list:'projects'})?.some(step=>
-    typeof step.target === 'object' && step.target.kind === 'pick')) return true
+  if (preferClient && completeClientRequest(text,recent)) return true
   if (/^(?:不要|不用|并非|不想|不要再|别|不许|没让|暂时不|先别|有人|听到|听见|要是|假设|比如说)|(?:告诉我|说过|说要|说让|说应该|的时候|就好了|就可以|就行[啦啊吧]?$|来着|对不对|了吧|了吗|要不要|能不能|行吗|好不好|是吗)/u.test(body)) return false
   if (question.test(body) || narration.test(body) ||
       /^(?:打不开|没打开|搜不到|搜索结果|输入框|点击率|下载速度|安装不了|发送失败)/u.test(body) && !scopedAction.test(body)) return false
-  if (clientCommands(text, preferClient) || commandWebsite(text)) return true
+  if ((!preferClient && clientCommands(text,false)) || commandWebsite(text)) return true
   if (/^在.{0,32}(?:输入|填写|填入|键入|搜一下|搜索)[，,：: 。]*$/u.test(body)) return false
   if (/^(?:点击|点一下|点开|单击|选择|打开|点)第[一二两三四五六七八九十\d]*$/u.test(body)) return false
   if (/^(?:点击|点一下|点|单击)发送(?:后|之后|然后|再|并|并且|后关闭|后关掉)$/u.test(body.replace(/[，, 。]/gu,''))) return false
@@ -109,10 +121,15 @@ export function sendRequestKey(text: string) {
   return match ? '发送' + match[1]!.replace(/^(?:然后|之后|后|再|并)?(?:关闭|关掉)/u,'关闭') : ''
 }
 
+function finalReading(raw:string, recent:boolean, preferClient:boolean) {
+  const text = clientTranscript(commandTranscript(cleanSpeech(raw).replace(address,'').trim(),recent),preferClient)
+  return preferClient && !vetoSpeech(text) ? repairVoiceLabel(text) : text
+}
+
 // Both reads must be directed speech. Never escalate a local navigation
 // request into desktop automation, or introduce a new consequential action.
 export function confirmedTranscript(local: string, final: string, preferClient: boolean) {
-  const words = clientTranscript(commandTranscript(cleanSpeech(final).replace(address,'').trim(), true), preferClient)
+  const words = finalReading(final,true,preferClient)
   if (stopCommand(words) || endListening(words)) return words
   if (!words || !directedSpeech(words, true, preferClient)) return
   // Use a list here only for comparison of standalone ordinal follow-ups.
@@ -122,6 +139,11 @@ export function confirmedTranscript(local: string, final: string, preferClient: 
   const before = compare(local)
   const after = compare(words)
   if (before && !after) return
+  // A single harmless destination may be corrected. In a sequence the
+  // preceding steps own later references such as 'current' or 'second'.
+  // Reject missing, added, reordered or retargeted steps before dispatch.
+  if (((before?.length ?? 0) > 1 || (after?.length ?? 0) > 1) &&
+      JSON.stringify(before?.map(step=>step.target)) !== JSON.stringify(after?.map(step=>step.target))) return
   // Cloud punctuation can differ. Do not accept a different number, or
   // turn navigation into the creation of a document on a second reading.
   const protectedSteps = (steps: typeof before) => steps?.map(s=>s.target).filter(t =>
@@ -161,11 +183,10 @@ export class VoiceIntent {
     const body = request.replace(polite,'')
     const recent = this.last > 0 && Date.now()-this.last < 30_000
     if (this.peaks[0]! < Math.max(.08,recent ? this.reference * .38 : 0)) return false
-    if (withdrawnRequest(body) || physical.test(body) ||
+    if (vetoSpeech(body) || physical.test(body) ||
         /不要|不用|别|(?<!能)不能|禁止|如果|不许|密码|验证码|支付|删除|发送|授权|转账|提交/u.test(body)) return false
-    if (preferClient && (clientPrefix(body,recent) || clientSpeechAttempt(request) || canPlanClient(request))) return true
+    if (preferClient && (completeClientRequest(request,recent) || clientPrefix(body,recent) || clientSpeechAttempt(request) || canPlanClient(request))) return true
     if (question.test(body) || narration.test(body)) return false
-    if (preferClient && clientCommands(body,true)) return true
     return /^(?:在?奥德赛|打开|切换|展开|折叠|收起|收集(?=(?:左|右)侧栏|侧边栏|底部面板)|关闭|回到|返回|新建|创建|进入|按时间|按工作区|搜索|查找|查看|启动|点开|管理我的应用|(?:显示|隐藏|点击|点一下|点|选|选择)(?:按钮|控件)?编号|(?:点|点击|选|选择)?第[一二三四五六七八九十\d]|open\b|switch to\b|go to\b)/iu.test(body)
   }
 
@@ -178,7 +199,7 @@ export class VoiceIntent {
   accept(raw: string, now = Date.now(), ignored?: (message:string)=>void, clearSpeech = false,
     game?: (text:string)=>boolean|undefined, preferClient = false, review?: (text:string)=>boolean) {
     const recent = this.last > 0 && now-this.last < 30_000
-    const text = clientTranscript(commandTranscript(cleanSpeech(raw).replace(address,'').trim(), recent), preferClient)
+    const text = finalReading(raw,recent,preferClient)
     const peak = this.peaks[0]!
     const measured = this.frames >= 4
     this.frames = 0
@@ -188,7 +209,8 @@ export class VoiceIntent {
       return text
     }
     const gameInput = game?.(text)
-    if (gameInput===false || (!gameInput && !directedSpeech(text,recent,preferClient) && !review?.(text))) {
+    if (gameInput===false || (!gameInput && !directedSpeech(text,recent,preferClient) &&
+        (!review || vetoSpeech(text.replace(polite,'')) || !review(text)))) {
       if (text) ignored?.('未识别为指令')
       return
     }

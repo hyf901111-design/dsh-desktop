@@ -252,3 +252,31 @@ it('discards dependent navigation after failure but keeps a separately spoken de
   await vi.waitFor(()=>expect(run.mock.calls.map(args=>args[0])).toEqual(['打开最近项目','返回工作主页']))
   c.dispose()
 })
+
+it('keeps late cloud navigation after a failed action without replaying dependent voice input',async()=>{
+  let speak!: (text:string,read:()=>Promise<string>)=>void
+  let fail!: (e:Error)=>void
+  let release!: (text:string)=>void
+  const run=vi.fn(async(text:string)=>{
+    if (text==='打开最近项目') return new Promise<string>((_,reject)=>{fail=reject})
+    return '完成'
+  })
+  const draw=vi.fn()
+  const c=new CommandController({startCommand(req,send){
+    speak=(text,read)=>send({...req,type:'utterance',text},read)
+    return {ok:true,source:'cloud'}
+  },cancel:vi.fn(),stop:vi.fn()},{run,clientFocused:()=>true,dispose:vi.fn()},draw)
+  try {
+    c.microphone()
+    speak('打开最近项目',async()=>'打开最近项目')
+    await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+    speak('新建空白表格',()=>new Promise<string>(resolve=>{release=resolve}))
+    speak('打开插件中心',async()=>'打开插件中心')
+    await vi.waitFor(()=>expect(release).toBeDefined())
+    fail(Error('项目列表加载失败'))
+    await vi.waitFor(()=>expect(draw.mock.calls.at(-1)?.[0].error).toBe(true))
+    release('新建空白表格')
+    await vi.waitFor(()=>expect(run.mock.calls.map(call=>call[0])).toEqual(['打开最近项目','打开插件中心']))
+    expect(draw.mock.calls.at(-1)?.[0]).toMatchObject({cloudResults:3,error:false})
+  } finally { c.dispose() }
+})

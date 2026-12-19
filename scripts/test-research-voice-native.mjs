@@ -538,7 +538,7 @@ test('ends a conversational cloud turn on sampled silence even after a late tran
   native.__testAuthorize(id)
   const tone=Float32Array.from({length:12000},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000))
   const silence=ms=>native.__testCommandAudio(48000,Buffer.alloc(48*ms*4))
-  const endings=['麻烦调出资料库','进入应用之后再','我要新开一个空白的']
+  const endings=['麻烦调出资料库','进入应用之后再','我要新开一个空白的','今天出发还挺早的','点开排第二的']
   for (const [i,words] of endings.entries()) {
     native.__testCommandAudio(48000,Buffer.from(tone.buffer))
     native.__testResult(id,words.slice(0,-1),false,false)
@@ -552,7 +552,7 @@ test('ends a conversational cloud turn on sampled silence even after a late tran
     await flush()
     assert.equal(events.filter(e=>e.type==='command-end').length,i===0 ? 1 : i)
     if (i) {
-      const extra=i===1 ? 450 : 170
+      const extra=i===1 || i===4 ? 450 : 170
       silence(extra)
       native.__testTick(id,1.06+extra/1000,.46+extra/1000,true,0)
       await flush()

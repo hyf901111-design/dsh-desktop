@@ -440,8 +440,10 @@ export class ResearchVoiceController {
       if (!capture.commands?.partial(event.text)) this.send(capture.active, { ...identity, type: 'partial', text: event.text.slice(0, 12_000) })
     } else if ((event.type === 'input-stalled' || event.type === 'input-restored' || event.type === 'input-incomplete') && capture.active.command) {
       // Only this phrase is incomplete. Earlier detached finals can still arrive.
-      if (event.type === 'input-incomplete') capture.commands?.reset()
-      else capture.commands?.dispose()
+      if (event.type === 'input-incomplete') {
+        capture.state = 'listening'
+        capture.commands?.reset()
+      } else capture.commands?.dispose()
       this.send(capture.active, { ...identity, type: event.type })
     } else if (event.type === 'level' && Number.isFinite(event.level)) {
       this.send(capture.active, { ...identity, type: 'level', level: Math.max(0, Math.min(1, event.level)) })
@@ -450,14 +452,20 @@ export class ResearchVoiceController {
       const utterance = { ...identity, type: 'utterance' as const, text: event.text.trim().slice(0, 12_000),
         ...(event.clearSpeech === true && {clearSpeech:true}) }
       // Neither PCM nor the authenticated socket can reach a renderer.
-      const read = capture.commands?.detach(event.commandPcm)
+      const read = capture.commands?.detach(utterance.text, event.commandPcm)
       if (read) {
         let used = false
-        capture.active.command(utterance, signal => {
+        const consume: CommandTranscriber = signal => {
           if (used || this.capture !== capture || !this.currentActive(capture.active)) return Promise.resolve('')
           used = true
           return read(signal)
-        })
+        }
+        consume.discard = () => {
+          if (used) return
+          used = true
+          void read(AbortSignal.abort())
+        }
+        capture.active.command(utterance, consume)
       } else this.send(capture.active, utterance)
     } else if (event.type === 'final' && typeof event.text === 'string') {
       this.capture = undefined

@@ -13,6 +13,7 @@ export class CommandVoice {
   private frames: Uint8Array[] = []
   private bytes = 0
   private ended = false
+  private held = false
   private invalid = false
   private liveText = ''
 
@@ -47,6 +48,7 @@ export class CommandVoice {
 
   partial(text: string) {
     this.prefix = text
+    if (this.ended && this.held && veto.test(text)) this.current?.cancel()
     this.flush()
     if (!this.liveText) return false
     // Local recognition may be a few syllables ahead of the cloud. Extend
@@ -71,12 +73,12 @@ export class CommandVoice {
       this.frames.push(pcm)
       this.bytes += pcm.length
     }
-    this.flush(last)
+    this.flush()
     this.ended = last
-    if (last) this.current?.finish()
+    if (last && !this.held) this.current?.finish()
   }
 
-  private flush(last = false) {
+  private flush() {
     if (this.ended || !this.bytes || this.invalid) return
     if (!this.active()) { this.reset(); this.invalid = true; return }
     if (this.current?.closed) { this.frames = []; return }
@@ -86,7 +88,7 @@ export class CommandVoice {
         // A revised syllable or a new, unfinished clause may no longer
         // match a command prefix. Buffer locally until re-approved, never
         // send the held tail on a pause, and never revive a withdrawal.
-        if (!last && !veto.test(this.prefix)) return
+        if (!veto.test(this.prefix)) { this.held = true; return }
         this.current.cancel()
         this.frames = []
       }
@@ -106,23 +108,36 @@ export class CommandVoice {
       this.prepare()
     }
     this.approvedPrefix = this.prefix
+    this.held = false
     for (const frame of this.frames) this.current.write(frame)
     this.frames = []
   }
 
   // Detach before the next utterance. Only the controller can consume the
   // result, in utterance order, after accepting the local final transcript.
-  detach(clip?: Uint8Array): CommandTranscriber | undefined {
+  detach(finalText: string, clip?: Uint8Array): CommandTranscriber | undefined {
     // Native builds predating live frames only attach PCM to the final event.
     const legacy = !this.bytes && clip instanceof Uint8Array && clip.length && !(clip.length%2) && clip.length <= 12*32_000
     const stream = this.current, frames = legacy ? [clip] : this.frames
     const valid = (legacy || (this.ended && this.bytes > 0)) && !this.invalid
+    // Native command-end precedes the final local transcript. Check it
+    // before the controller consumes the level samples, but keep the tail
+    // private until the accepted utterance actually requests its result.
+    const held = this.held
+    if (held && (!finalText || veto.test(finalText) || !this.canStream(finalText))) stream?.cancel()
     if (valid) this.current = undefined
     this.reset()
     if (!valid) return
     return async signal => {
       if (signal.aborted) { stream?.cancel(); return '' }
-      if (stream) return stream.read(signal)
+      if (stream) {
+        if (held) {
+          if (stream.closed) return ''
+          for (const frame of frames) stream.write(frame)
+          stream.finish()
+        }
+        return stream.read(signal)
+      }
       if (!this.active()) return undefined
       const late = this.take()
       if (!late) return undefined
@@ -136,7 +151,7 @@ export class CommandVoice {
     this.frames = []
     this.bytes = 0
     this.prefix = this.approvedPrefix = ''
-    this.ended = this.invalid = false
+    this.ended = this.held = this.invalid = false
     this.liveText = ''
   }
 

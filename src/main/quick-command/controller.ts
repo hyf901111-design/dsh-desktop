@@ -26,11 +26,20 @@ export type CommandView = {
   error: boolean
 }
 
+// A failed navigation invalidates clicks, ordinals, document creation and
+// desktop automation that assumed it had worked. A separately spoken,
+// self-contained navigation can still run, even if its ASR final is late.
+function independentNavigation({text,preferClient}: {text:string;preferClient?:boolean}) {
+  return preferClient && clientCommands(text,true)?.every(({target}) => typeof target === 'string' ||
+    ['panel','explore','tab','order','settings','knowledge','plugin'].includes(target.kind))
+}
+
 export class CommandController {
   private readonly sessionId = randomUUID()
   private capture?: ResearchVoiceRequest
   private readonly intent = new VoiceIntent()
   private recognition?: { abort: AbortController; tail: Promise<void>; lanes: Promise<void>[]; count: number }
+  private failureRevision = 0
   private previewRevision = 0
   private pressed = false
   private previewTimer?: ReturnType<typeof setTimeout>
@@ -131,26 +140,33 @@ export class CommandController {
         const preferClient = this.execution.clientFocused?.() ?? false
         // A missed local transcription may be reviewed by the authenticated
         // stream. It is never a license for desktop automation or dictation.
-        const review = preferClient && transcribe ?
-          (words:string) => (clientSpeechAttempt(words) || canPlanClient(words)) && !clientCommands(words,true,{list:'projects'}) : undefined
+        // Mark only requests admitted by the fallback. A partial client
+        // phrase can also match an ordinary desktop or website command.
+        let reviewOnly = false
+        const review = preferClient && transcribe ? (words:string) => {
+          reviewOnly = (clientSpeechAttempt(words) || canPlanClient(words)) && !clientCommands(words,true,{list:'projects'})
+          return reviewOnly
+        } : undefined
         const text = this.intent.accept(event.text,Date.now(),message=>{ignored=message},event.clearSpeech,
           speech=>this.game.recognizes(speech) ? true : this.game.active ? false : undefined, preferClient, review)
         this.loudFrames = 0
         this.update({speech:'listening', level:0, turn:(this.view.turn ?? 0)+1})
         if (!text) {
+          transcribe?.discard?.()
           this.displaySpeech('',ignored,1400)
           break
         }
         if (endListening(text)) {
+          transcribe?.discard?.()
           this.endListening()
           return
         }
         // Stop, cancel and game commands must not wait for a network turn.
         if (stopCommand(text) || this.game.active || this.game.recognizes(text)) {
+          transcribe?.discard?.()
           this.abortRecognition()
           this.executeSpoken(text,preferClient)
         } else if (transcribe || this.recognition) {
-          const reviewOnly = review?.(text)
           this.recognize(text, preferClient, transcribe, reviewOnly)
         } else {
           if (this.view.recognition !== 'local') this.update({recognition:'fallback'})
@@ -178,16 +194,18 @@ export class CommandController {
     const queue = this.recognition ??= {abort:new AbortController(), tail:Promise.resolve(),
       lanes:[Promise.resolve(), Promise.resolve()], count:0}
     if (queue.count >= 5) {
+      transcribe?.discard?.()
       this.displaySpeech('', '语音识别繁忙，请稍后再说', 1400)
       return
     }
     this.displaySpeech(local)
     const revision = this.previewRevision
+    const failureRevision = this.failureRevision
     const turn = this.view.turn
     queue.count++
     const signal = queue.abort.signal
     const result = queue.lanes.shift()!.then(async () => {
-      if (signal.aborted || this.disposed) return
+      if (signal.aborted || this.disposed) { transcribe?.discard?.(); return }
       try { return await transcribe?.(signal) } catch { return undefined }
     })
     queue.lanes.push(result.then(() => {}))
@@ -211,6 +229,10 @@ export class CommandController {
       }
       if (stopCommand(text) || endListening(text)) this.abortRecognition()
       if (endListening(text)) return this.endListening()
+      if (failureRevision !== this.failureRevision && !stopCommand(text) && !independentNavigation({text,preferClient})) {
+        if (current) this.displaySpeech('', '上一步未完成，请重新指定目标', 1800)
+        return
+      }
       this.executeSpoken(text,preferClient,current)
     }).finally(() => {
       queue.count--
@@ -313,14 +335,11 @@ export class CommandController {
           if (!task.signal.aborted && !this.pending.length) this.update({running:false, message:result, error:false})
         } catch (error) {
           if (!task.signal.aborted) {
-            // A missing target invalidates dependent steps, not a later,
-            // independently spoken destination. Never replay a creation,
-            // ordinal, click or desktop task after failure.
-            const independent = this.pending.filter(item => item.preferClient &&
-              clientCommands(item.text,true)?.every(({target}) => typeof target === 'string' ||
-                ['panel','explore','tab','order','settings','knowledge','plugin'].includes(target.kind)))
-            this.cancelTasks()
-            this.pending = independent
+            this.failureRevision++
+            this.pending = this.pending.filter(independentNavigation)
+            this.lastSend = ''
+            this.intent.reset()
+            task.abort()
             if (this.pending.length) {
               this.update({running:true, error:false, message:this.pending[0]!.text})
               continue
