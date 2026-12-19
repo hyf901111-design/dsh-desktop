@@ -2404,6 +2404,11 @@ async function bootstrap(): Promise<void> {
         } catch { /* disabled or still starting */ }
       },
       cool() { desktopComputer?.coolCommand() }
+    }, async (prompt,signal) => {
+      const account = accountService
+      if (!account?.accountId) return ''
+      const model = await account.factoryAiModel(signal)
+      return (await account.completeFactoryAi(prompt,model,signal)).text
     })
   localSearchRuntime = await startLocalSearchRuntime({
     createWindow: createLocalSearchWindow,

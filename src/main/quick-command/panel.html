@@ -28,6 +28,9 @@ button svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8
 #mic{background:var(--well)}
 #mic:hover{background:var(--hover)}
 #mic.active{background:none}
+#mic[data-source="streaming"]{color:light-dark(#08785c,#73e0c4)}
+#mic[data-source="fallback"]{color:light-dark(#985200,#ffc582)}
+#status[data-result="error"]{color:light-dark(#a1342b,#ffb1a7)}
 #mic.active>.mic-glyph,#mic:not(.active) #mark{display:none}
 #mark svg{width:22px;height:22px;overflow:visible}
 #send,#stop{color:Canvas;background:var(--ink)}

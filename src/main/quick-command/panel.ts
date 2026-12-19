@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import type { ResearchVoiceController } from '../state/research-voice'
 import { isTrustedMainWindowEvent, registerTrustedMainWindowHandler } from '../ipc-trust'
 import type { Rpc } from '../scheduled/task-runner'
-import { CommandController } from './controller'
+import { CommandController, type PlanNavigation } from './controller'
 import type { GameTarget } from './game'
 import { CommandExecution, type RefreshModels } from './execution'
 import html from './panel.html?raw'
@@ -18,7 +18,8 @@ import mark from '../../shared/command-mark.svg?raw'
 import { commandBounds, overCommand, rowHeight, closeSize, overlap } from './placement'
 
 export function registerCommandPanel(main: () => BrowserWindow | undefined, voice: ResearchVoiceController,
-  rpc: Rpc, owner: () => string | undefined, refreshModels: RefreshModels, driver: {warm():void; cool():void}) {
+  rpc: Rpc, owner: () => string | undefined, refreshModels: RefreshModels, driver: {warm():void; cool():void},
+  planNavigation?: PlanNavigation) {
   let active: { window: BrowserWindow; controller: CommandController; execution: CommandExecution; dispose(): void } | undefined
   function close() { active?.dispose() }
 
@@ -213,7 +214,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     },bindGame,()=>{
       execution.clearContext()
       if (!contents.isDestroyed()) contents.send('quick-command:clear-numbers')
-    })
+    },planNavigation)
     const chord = 'Control+Alt+Space'
     let fallback = false
     function navigation(_: unknown, _url: string, inPlace: boolean, top: boolean) {

@@ -7,6 +7,7 @@ export class CommandVoice {
   private spare?: HostedCommandStream
   private current?: HostedCommandStream
   private prefix = ''
+  private approvedPrefix = ''
   private frames: Uint8Array[] = []
   private bytes = 0
   private ended = false
@@ -15,14 +16,17 @@ export class CommandVoice {
 
   constructor(
     private open: OpenHostedVoice,
-    private available: () => boolean,
+    private active: () => boolean,
+    private canConnect: () => boolean,
     private canStream: (text: string) => boolean,
     private preview: (text: string) => void
   ) {}
 
   // At most one silent preconnection. Never renew it on an idle timer.
   prepare() {
-    if ((this.spare && !this.spare.closed) || this.sockets.size >= 2 || !this.available()) return
+    // Backoff after a failed spare handshake only gates new connections.
+    // Each authenticated stream is already cancelled on account changes.
+    if ((this.spare && !this.spare.closed) || this.sockets.size >= 2 || !this.active() || !this.canConnect()) return
     const stream = this.spare = new HostedCommandStream(this.open)
     this.sockets.add(stream)
     void stream.result.then(() => {
@@ -65,20 +69,23 @@ export class CommandVoice {
       this.frames.push(pcm)
       this.bytes += pcm.length
     }
-    this.flush()
+    this.flush(last)
     this.ended = last
     if (last) this.current?.finish()
   }
 
-  private flush() {
-    if (this.ended || !this.bytes || !this.prefix || this.invalid) return
-    if (!this.available()) { this.reset(); this.invalid = true; return }
-    if (!this.canStream(this.prefix)) {
-      // A local revision may turn an imperative into a question. Stop the
-      // upload and never treat a partial cloud transcript as confirmation.
+  private flush(last = false) {
+    if (this.ended || !this.bytes || this.invalid) return
+    if (!this.active()) { this.reset(); this.invalid = true; return }
+    if (this.current?.closed) { this.frames = []; return }
+    if (!this.prefix || !this.canStream(this.prefix)) {
       if (this.current) {
-        this.current.cancel()
         this.liveText = ''
+        // Speech may temporarily truncate an approved phrase while revising
+        // its ending. Hold new frames locally. Any other rejected revision
+        // (including a question or withdrawal) irrevocably vetoes this turn.
+        if (!last && this.prefix.length < this.approvedPrefix.length && this.approvedPrefix.startsWith(this.prefix)) return
+        this.current.cancel()
         this.frames = []
       }
       return
@@ -88,7 +95,7 @@ export class CommandVoice {
       if (!stream) return
       this.current = stream
       stream.partial = text => {
-        if (text && this.current === stream && !this.ended && this.available()) {
+        if (text && this.current === stream && this.prefix === this.approvedPrefix && !this.ended && this.active()) {
           const previous = this.liveText || this.prefix
           this.liveText = previous.startsWith(text) ? previous : text
           this.preview(this.liveText)
@@ -96,6 +103,7 @@ export class CommandVoice {
       }
       this.prepare()
     }
+    this.approvedPrefix = this.prefix
     for (const frame of this.frames) this.current.write(frame)
     this.frames = []
   }
@@ -113,7 +121,7 @@ export class CommandVoice {
     return async signal => {
       if (signal.aborted) { stream?.cancel(); return '' }
       if (stream) return stream.read(signal)
-      if (!this.available()) return undefined
+      if (!this.active()) return undefined
       const late = this.take()
       if (!late) return undefined
       return transcribeCommand(frames.length === 1 ? frames[0]! : Buffer.concat(frames), late, signal)
@@ -125,7 +133,7 @@ export class CommandVoice {
     this.current = undefined
     this.frames = []
     this.bytes = 0
-    this.prefix = ''
+    this.prefix = this.approvedPrefix = ''
     this.ended = this.invalid = false
     this.liveText = ''
   }

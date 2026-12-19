@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { CommandController } from '../src/main/quick-command/controller'
+import { CommandController, type PlanNavigation } from '../src/main/quick-command/controller'
 import { confirmedTranscript } from '../src/main/quick-command/voice-intent'
 import type { HostedVoiceEvent } from '../src/main/hosted-composer-voice'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -562,16 +562,21 @@ it('makes a command clip available once after sign-in, never to a renderer or a 
   }
 })
 
-function commandCapture() {
+function commandCapture(options: { failSpare?: boolean; plan?: PlanNavigation } = {}) {
+  let available = true
   const turns: Array<{signal:AbortSignal,receive:(event:HostedVoiceEvent)=>void,frames:Buffer[],finished:boolean}> = []
   const open=vi.fn(async (signal:AbortSignal,receive:(event:HostedVoiceEvent)=>void)=>{
     const turn = {signal,receive,frames:[] as Buffer[],finished:false}
     turns.push(turn)
+    if (options.failSpare && turns.length === 2) {
+      available = false // AccountService backs off after an unsuccessful handshake.
+      return undefined
+    }
     return {write:(pcm:Uint8Array)=>turn.frames.push(Buffer.from(pcm)),close:vi.fn(),finish:()=>{turn.finished=true}}
   })
-  const f=setup('darwin',{cloudAvailable:()=>true,openComposerCloud:open})
+  const f=setup('darwin',{cloudAvailable:()=>available,openComposerCloud:open})
   const run=vi.fn(async (text:string)=>text), draw=vi.fn()
-  const panel=new CommandController(f.controller,{run,dispose:vi.fn(),clientFocused:()=>true},draw)
+  const panel=new CommandController(f.controller,{run,dispose:vi.fn(),clientFocused:()=>true},draw,undefined,undefined,options.plan)
   cleanup.push(()=>panel.dispose())
   panel.microphone()
   const speak=(text:string,level=.32)=>{
@@ -582,6 +587,37 @@ function commandCapture() {
   }
   return {...f,turns,run,draw,panel,speak}
 }
+
+it('resolves indirect client requests only after cloud confirmation, in spoken order',async()=>{
+  let resolve!: (answer:string)=>void
+  const plan=vi.fn(()=>new Promise<string>(r=>{resolve=r}))
+  const f=commandCapture({plan})
+  const words='帮我去写东西的界面'
+  f.speak(words)
+  f.speak('打开表格')
+  await vi.waitFor(()=>expect(f.turns).toHaveLength(2))
+  expect(plan).not.toHaveBeenCalled()
+  f.turns[1]!.receive({type:'final',text:'打开表格。'})
+  f.turns[0]!.receive({type:'final',text:words+'。'})
+  await vi.waitFor(()=>expect(plan).toHaveBeenCalledOnce())
+  expect(f.run).not.toHaveBeenCalled()
+  resolve('["note"]')
+  await vi.waitFor(()=>expect(f.run.mock.calls.map(([t])=>t)).toEqual(['打开笔记','打开表格。']))
+})
+
+it.each(['outage','withdrawal','unknown','cancel'])('never forwards uncertain navigation to desktop control (%s)',async scenario=>{
+  const plan=vi.fn(async()=> '["note","leftOff"]')
+  const f=commandCapture({plan})
+  const words='帮我去写东西的界面'
+  f.speak(words)
+  await vi.waitFor(()=>expect(f.turns[0]?.finished).toBe(true))
+  if (scenario==='cancel') f.speak('停止')
+  f.turns[0]!.receive(scenario==='outage'?{type:'error',code:'broken',message:'断线'}:
+    {type:'final',text:scenario==='withdrawal' ? words+'，说错了' : words})
+  await new Promise(resolve=>setTimeout(resolve,20))
+  expect(plan).toHaveBeenCalledTimes(scenario==='unknown'?1:0)
+  expect(f.run).not.toHaveBeenCalled()
+})
 
 it('executes only signed-in final commands in order while keeping the next live subtitle visible',async()=>{
   const f=commandCapture()
@@ -769,6 +805,82 @@ it('does not cross command boundaries when two streamed results arrive out of or
   expect(f.run).not.toHaveBeenCalled()
   f.turns[0]!.receive({type:'final',text:'打开表格'})
   await vi.waitFor(()=>expect(f.run.mock.calls.map(([words])=>words)).toEqual(['打开表格','打开笔记']))
+})
+
+it('holds audio during a partial rollback and resumes only after the prefix is approved again', async () => {
+  const f = commandCapture()
+  startPhrase(f, '打开表格')
+  const stream = f.turns[0]!
+  await vi.waitFor(() => expect(stream.frames).toHaveLength(1))
+  f.emit({type:'partial',text:'打'})
+  f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
+  stream.receive({type:'partial',text:'打开表格'})
+  await Promise.resolve()
+  expect(f.draw.mock.lastCall?.[0].partial).toBe('打')
+  expect(stream.frames).toHaveLength(1)
+  f.emit({type:'partial',text:'打开笔记'})
+  await vi.waitFor(() => expect(stream.frames).toHaveLength(2))
+  pause(f, '打开笔记')
+  await vi.waitFor(() => expect(stream.finished).toBe(true))
+  expect(stream.frames.map(frame => frame[0])).toEqual([1,2,3])
+  stream.receive({type:'final',text:'打开笔记'})
+  await vi.waitFor(() => expect(f.run.mock.calls.map(([words]) => words)).toEqual(['打开笔记']))
+})
+
+it('does not revive a withdrawn stream or submit a partial rollback at the pause', async () => {
+  for (const revision of ['不要打开表格','打开表格吗','打']) {
+    const f = commandCapture()
+    startPhrase(f, '打开表格')
+    const stream = f.turns[0]!
+    await vi.waitFor(() => expect(stream.frames).toHaveLength(1))
+    f.emit({type:'partial',text:revision})
+    if (revision !== '打') f.emit({type:'partial',text:'打开表格'})
+    pause(f, '打开表格')
+    await vi.waitFor(() => expect(f.draw.mock.lastCall?.[0].speechHint).toBe('未确认指令，未执行'))
+    expect(stream.signal.aborted).toBe(true)
+    expect(f.turns.flatMap(t => t.frames)).toHaveLength(1)
+    expect(f.run).not.toHaveBeenCalled()
+    f.panel.dispose()
+  }
+})
+
+it('keeps the previous final in flight when just the next phrase is incomplete', async () => {
+  const f = commandCapture()
+  startPhrase(f, '打开表格')
+  pause(f, '打开表格')
+  await vi.waitFor(() => expect(f.turns[0]?.finished).toBe(true))
+  startPhrase(f, '打开笔记')
+  await vi.waitFor(() => expect(f.turns[1]?.frames).toHaveLength(1))
+  f.emit({type:'state',state:'transcribing'})
+  f.emit({type:'input-incomplete'})
+  expect(f.turns[1]!.signal.aborted).toBe(true)
+  expect(f.turns[0]!.signal.aborted).toBe(false)
+  f.turns[1]!.receive({type:'final',text:'打开笔记'})
+  f.turns[0]!.receive({type:'final',text:'打开表格'})
+  await vi.waitFor(() => expect(f.run.mock.calls.map(([words]) => words)).toEqual(['打开表格']))
+  startPhrase(f, '打开插件')
+  pause(f, '打开插件')
+  await vi.waitFor(() => expect(f.turns[2]?.finished).toBe(true))
+  f.turns[2]!.receive({type:'final',text:'打开插件'})
+  await vi.waitFor(() => expect(f.run.mock.calls.map(([words]) => words)).toEqual(['打开表格','打开插件']))
+})
+
+it('keeps streaming on the authenticated socket while a failed spare is backing off', async () => {
+  const f = commandCapture({failSpare:true})
+  startPhrase(f, '打开表格')
+  await vi.waitFor(() => expect(f.turns[1]?.signal.aborted).toBe(true))
+  const first = f.turns[0]!
+  first.receive({type:'partial',text:'打开表格'})
+  expect(f.draw.mock.lastCall?.[0].streaming).toBe(true)
+  f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
+  pause(f, '打开表格')
+  await vi.waitFor(() => expect(first.finished).toBe(true))
+  expect(first.frames.map(frame => frame[0])).toEqual([1,2,3])
+  first.receive({type:'final',text:'打开表格'})
+  await vi.waitFor(() => expect(f.run).toHaveBeenCalledOnce())
+  expect(f.draw.mock.lastCall?.[0]).toMatchObject({recognition:'cloud',cloudResults:1})
+  startPhrase(f, '打开插件')
+  expect(f.turns).toHaveLength(2)
 })
 
 it('discards truncated and cancelled live results and falls back locally on a transport error',async()=>{

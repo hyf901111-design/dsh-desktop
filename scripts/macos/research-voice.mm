@@ -28,6 +28,17 @@ static double Now() {
   return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+// Keep each local reading independent. A polite request can end in a
+// question mark, but it must not exempt another reading or a withdrawal.
+static bool CommandCaution(NSString *words) {
+  if (!words.length) return false;
+  if ([words rangeOfString:@"不要|不许|禁止|别点|别开|别展开|别收起|别切换|别新建|不需要|先别|没让|他说|她说|你说|我说|说过|是不是|要不要|会不会|如果|假如|的时候|怎么|是否|为什么|算了|不对"
+                  options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  if ([words rangeOfString:@"[?？]" options:NSRegularExpressionSearch].location == NSNotFound) return false;
+  return [words rangeOfString:@"^(?:(?:请问)?(?:你|您)?(?:能不能|可不可以|能否|能|可以|方便)(?:帮我|给我|替我|把|打开|切换|去|看|收起|展开|进入)[^?？]+|[^?？]+(?:好吗|行吗|好不好|行不行|可以吗))[?？]$"
+                      options:NSRegularExpressionSearch].location == NSNotFound;
+}
+
 struct VoiceEvent {
   std::string type, requestID, state, text, code, message;
   double level = 0;
@@ -514,11 +525,8 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 #if SV_ANALYZER
   [session.analyzer cancel];
 #endif
-  NSString *heard = session.transcript;
-  if (session.candidate.length && session.confidence >= .60)
-    heard = [heard stringByAppendingFormat:@"\n%@",session.candidate];
-  session.caution = submit && [heard rangeOfString:@"不要|不许|禁止|别点|别开|别展开|别收起|别切换|别新建|不需要|先别|没让|他说|她说|你说|我说|说过|是不是|要不要|会不会|如果|假如|的时候|[?？]"
-                                        options:NSRegularExpressionSearch].location != NSNotFound;
+  session.caution = submit && (CommandCaution(session.transcript) ||
+      (session.confidence >= .60 && CommandCaution(session.candidate)));
   session.candidate = nil;
   session.confidence = 0;
   session.clearSpeech = NO;

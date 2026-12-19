@@ -41,11 +41,14 @@ window.addEventListener('DOMContentLoaded', () => {
     $('stop').hidden = !(state.speech || state.running)
     $('send').title = state.running ? '停止当前任务并发送新指令' : '发送指令'
     $('mic').classList.toggle('active', !!state.speech)
+    // A previous cloud result does not establish the next phrase's source.
+    $('mic').dataset.source = !state.speech ? '' : state.streaming ? 'streaming' : state.recognition || ''
     const recognition = state.recognition === 'cloud' ? ' · 豆包 Seed ASR 已返回 ' + state.cloudResults + ' 次结果'
       : state.recognition === 'waiting' ? ' · 等待豆包识别结果' : state.recognition === 'fallback' ? ' · 本次使用本机识别' : ''
     $('mic').title = state.speech ? '停止监听' + recognition + (state.streaming ? ' · 豆包 Seed ASR 流式识别中' : '') :
       (shortcut ? '连续语音控制 · '+shortcut : '快捷键被占用，点击说话') + (cloud ? ' · 登录后使用豆包 Seed ASR 识别指令' : '')
     $('status').textContent = message
+    $('status').dataset.result = message && !state.speechHint && state.error ? 'error' : ''
     $('status').classList.toggle('busy', !!state.running)
     $('more').hidden = true
     $('more').hidden = !!state.speechHint || !message || $('status').scrollWidth <= $('status').clientWidth
@@ -99,7 +102,7 @@ window.addEventListener('DOMContentLoaded', () => {
       input.value = state.partial
       input.scrollLeft = input.scrollWidth
     }
-    if (state.streaming === previous.streaming && state.recognition === previous.recognition && state.cloudResults === previous.cloudResults && !!state.partial === !!previous.partial && state.speechHint === previous.speechHint && state.message === previous.message && state.speech === previous.speech && state.running === previous.running) return
+    if (state.error === previous.error && state.streaming === previous.streaming && state.recognition === previous.recognition && state.cloudResults === previous.cloudResults && !!state.partial === !!previous.partial && state.speechHint === previous.speechHint && state.message === previous.message && state.speech === previous.speech && state.running === previous.running) return
     expand(false)
     render()
   })

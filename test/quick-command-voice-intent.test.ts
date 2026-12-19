@@ -192,3 +192,12 @@ it('shows new speech over progress, forwards one verified transcript and restore
     expect(run).toHaveBeenCalledOnce()
   } finally { c.dispose();vi.useRealTimers() }
 })
+
+it('keeps natural client requests streaming as polite prefixes grow but not after withdrawal',()=>{
+  const gate=new VoiceIntent()
+  for(let i=0;i<6;i++) gate.level(.4)
+  for(const sample of ['麻烦切到笔记','麻烦切到笔记那','麻烦切到笔记那边看看','你能不能帮我展开右侧栏？'])
+    expect(gate.canStream(sample,true),sample).toBe(true)
+  for(const sample of ['左边的人在开会','知识库有很多资料','告诉我怎么切换到表格','打开空调','能不能别打开表格？','我想看看笔记，算了','打开笔记了吗？','他说要去插件市场'])
+    expect(gate.canStream(sample,true),sample).toBe(false)
+})

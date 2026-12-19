@@ -18,6 +18,24 @@ const standalone = /^(?:回车|按回车|截屏|截图|刷新|刷新页面|返�
 const follow = /^(?:第[一二两三四五六七八九十百\d]+[个条项行页张]|下一个|上一个|继续|再来一次|返回|往上|往下|换一个|点这里|点这个|选这个|改成.+|换成.+|选择.+|the (?:first|second|third) one|next|previous)$/iu
 const english = /^(?:open|launch|visit|go to|click|double click|select|type|enter|search(?: for)?|find|fill|press|switch to|close|copy|paste|save|scroll|create|rename|move|drag)\s+\S/iu
 
+// Streaming admission and dispatch are deliberately different. Once a UI
+// request has started, additional syllables need not form a complete label.
+// A question, change of mind or sensitive action still vetoes the stream.
+const courtesy = /^(?:请问)?(?:你|您)?(?:可不可以|能不能|能否|可以|能|方便)(?:请你)?/u
+const requestTag = /[，,]?(?:好不好|行不行|好[吗么]|行[吗么]|可以[吗么]|成吗)[呀啊]?[?？]?$/u
+function clientPrefix(input: string, recent: boolean) {
+  let body = input.replace(/^(?:(?:嗯+|呃+|好的?|那个|行了|先|再|然后|接着)[，,、 ]*)+/u,'').replace(requestTag,'')
+  if (courtesy.test(body)) body = body.replace(courtesy,'').replace(/(?:吗|么|嘛)?[呀啊]?[?？]?$/u,'')
+  body = body.replace(polite,'').replace(/^(?:我想要?|我要|带我|让我|劳驾)[，, ]*/u,'').replace(polite,'')
+  if (!body || physical.test(body) || question.test(body) || narration.test(body) ||
+      /怎么|为什么|是否|如果|假如|告诉|没让|不想|(?:问|说|让)我|不对|先不|不用/u.test(body)) return false
+  // A bare UI noun could just be a mention. Wait for a verb.
+  return /^(?:切到|切回|切换|换到|回到|回去|返回|转到|前往|展开|隐藏|收起|折叠|关掉|拉开|点开|新建|创建|新开|查找|搜索|搜一下|找一下|打开|进入|按时间|按工作区|显示编号|查看)/u.test(body) ||
+    /^(?:把|将|去|看看?|找|查|搜|调|建|开|来|给|到|在)(?:一下|下|一?[份张篇个本]|空白的?|新的?)?(?:[左右](?:侧|手边|边)|底部|下方|侧边栏|会话|对话|工作区|首页|主页|工作首|工作主|知识库|插件|研究看板|定时任务|最近项目|探索|用量|额度|设置页|应用程序|管理我的应用)/u.test(body) ||
+    /^(?:去|看|找|查|搜|调|建|开|来|给|到|在|把|将).{0,8}(?:笔记|看板|表格|表单|演示|幻灯片|图像|聊天|浏览器|设置|编号|面板)/u.test(body) ||
+    recent && /^(?:就)?(?:点|选|看|把)?第[一二三四五六七八九十0-9]/u.test(body)
+}
+
 // Only repair the command boundary, never the contents of a field or query.
 // Don't infer a click, send or deletion from a similar-sounding verb.
 function commandTranscript(text:string, recent:boolean) {
@@ -50,9 +68,10 @@ export function directedSpeech(text: string, recent: boolean, preferClient = fal
   if (!body || physical.test(body)) return false
   if (/^(?:输入|键入|填入|填写|搜索|搜一下)[，,:： ]*[“「《"].+[”」》"]$/u.test(body)) return true
   if (withdrawnRequest(body)) return false
-  if (preferClient && /^(?:能|可以|能不能)(?:请你)?(?:帮我|替我|给我)/u.test(body) && clientCommands(text,true)) return true
-  if (preferClient && recent && /^(?:就)?(?:看|选|把|打开|点)?(?:第|最后一)/u.test(body) &&
-      clientCommands(text,true,{list:'projects'})) return true
+  if (preferClient && (courtesy.test(body) || requestTag.test(body) || /(?:能不能|能帮我|可以帮我)/u.test(body))
+      && clientCommands(text,true)) return true
+  if (preferClient && recent && clientCommands(text,true,{list:'projects'})?.some(step=>
+    typeof step.target === 'object' && step.target.kind === 'pick')) return true
   if (/^(?:不要|不用|并非|不想|不要再|别|不许|没让|暂时不|先别|有人|听到|听见|要是|假设|比如说)|(?:告诉我|说过|说要|说让|说应该|的时候|就好了|就可以|就行[啦啊吧]?$|来着|对不对|了吧|了吗|要不要|能不能|行吗|好不好|是吗)/u.test(body)) return false
   if (question.test(body) || narration.test(body) ||
       /^(?:打不开|没打开|搜不到|搜索结果|输入框|点击率|下载速度|安装不了|发送失败)/u.test(body) && !scopedAction.test(body)) return false
@@ -100,7 +119,7 @@ export function confirmedTranscript(local: string, final: string, preferClient: 
   // Cloud punctuation can differ. Do not accept a different number, or
   // turn navigation into the creation of a document on a second reading.
   const protectedSteps = (steps: typeof before) => steps?.map(s=>s.target).filter(t =>
-    typeof t === 'object' && (t.kind === 'blank' || t.kind === 'numbers' || t.kind === 'pick' || t.kind === 'factory')) ?? []
+    typeof t === 'object' && (t.kind === 'blank' || t.kind === 'numbers' || t.kind === 'pick' || t.kind === 'factory' || t.kind === 'new-session')) ?? []
   if (JSON.stringify(protectedSteps(before)) !== JSON.stringify(protectedSteps(after))) return
   for (const action of ['发送','提交','删除','支付','转账','购买','卸载','安装','授权','确认','清空','密码','验证码']) {
     if ((words.includes(action) || local.includes(action)) &&
@@ -135,8 +154,10 @@ export class VoiceIntent {
     const body = cleanSpeech(raw).replace(address,'').replace(polite,'')
     const recent = this.last > 0 && Date.now()-this.last < 30_000
     if (this.peaks[0]! < Math.max(.08,recent ? this.reference * .38 : 0)) return false
-    if (withdrawnRequest(body) || question.test(body) || narration.test(body) || physical.test(body) ||
-        /不要|不用|别|不能|禁止|如果|不许|密码|验证码|支付|删除|发送|授权|转账|提交/u.test(body)) return false
+    if (withdrawnRequest(body) || physical.test(body) ||
+        /不要|不用|别|(?<!能)不能|禁止|如果|不许|密码|验证码|支付|删除|发送|授权|转账|提交/u.test(body)) return false
+    if (preferClient && clientPrefix(body,recent)) return true
+    if (question.test(body) || narration.test(body)) return false
     if (preferClient && clientCommands(body,true)) return true
     return /^(?:在?奥德赛|打开|切换|展开|折叠|收起|收集(?=(?:左|右)侧栏|侧边栏|底部面板)|关闭|回到|返回|新建|创建|进入|按时间|按工作区|搜索|查找|查看|启动|点开|管理我的应用|(?:显示|隐藏|点击|点一下|点|选|选择)(?:按钮|控件)?编号|(?:点|点击|选|选择)?第[一二三四五六七八九十\d]|open\b|switch to\b|go to\b)/iu.test(body)
   }
@@ -148,7 +169,7 @@ export class VoiceIntent {
   }
 
   accept(raw: string, now = Date.now(), ignored?: (message:string)=>void, clearSpeech = false,
-    game?: (text:string)=>boolean|undefined, preferClient = false) {
+    game?: (text:string)=>boolean|undefined, preferClient = false, review?: (text:string)=>boolean) {
     const recent = this.last > 0 && now-this.last < 30_000
     const text = clientTranscript(commandTranscript(cleanSpeech(raw).replace(address,'').trim(), recent), preferClient)
     const peak = this.peaks[0]!
@@ -160,7 +181,7 @@ export class VoiceIntent {
       return text
     }
     const gameInput = game?.(text)
-    if (gameInput===false || (!gameInput && !directedSpeech(text,recent,preferClient))) {
+    if (gameInput===false || (!gameInput && !directedSpeech(text,recent,preferClient) && !review?.(text))) {
       if (text) ignored?.('未识别为指令')
       return
     }

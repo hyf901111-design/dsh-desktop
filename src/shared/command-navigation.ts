@@ -51,7 +51,7 @@ function scope(text: string) {
   const action = words.match(verb)?.[0] ?? words.match(/^(?:把|将|新建|创建|展开|收起|折叠|隐藏|关闭|关掉|搜索|查找)(?:一下)?\s*/u)?.[0]
   const after = action && words.slice(action.length).match(client)?.[0]
   if (action && after) words = action + words.slice(action.length+after.length)
-  return { words: words.replace(/\s+/gu,' ').trim(), explicit: !!(location || after) }
+  return { words: words.trim(), explicit: !!(location || after) }
 }
 function destination(words: string) {
   if (/^[把将].+打开(?:一下)?$/u.test(words)) words='打开'+words.slice(1).replace(/打开(?:一下)?$/u,'')
@@ -119,7 +119,10 @@ function control(words:string, owner?: ClientList): Step | undefined {
   if (/^(?:隐藏|关闭|收起|取消)(?:屏幕|控件|按钮|界面)?编号$/u.test(compact))
     return {target:{kind:'numbers',value:'hide'},message:'已隐藏编号'}
   const numbered = /^(?:点|点击|点一下|选择|选|打开)编号([一二两三四五六七八九十\d]{1,3})$/u.exec(compact)
-  if (numbered) return {target:{kind:'numbers',value:ordinal(numbered[1]!)},message:'已按编号打开'}
+  if (numbered) {
+    const value = ordinal(numbered[1]!)
+    if (value) return {target:{kind:'numbers',value},message:'已按编号打开'}
+  }
   const pick = selection(compact,owner)
   if (pick) return pick
   if (/^(?:收起|关闭|退出)探索(?:页|面板)?$/u.test(compact))
@@ -238,7 +241,7 @@ export function clientCommands(text:string, preferClient=false, previousList?: C
   const exact = compileCommands(text,preferClient,previousList)
   if (exact || !preferClient) return exact
   const spoken = spokenNavigation(text)
-  if (spoken && spoken !== text) return compileCommands(spoken,true,previousList)
+  if (spoken) return compileSteps(spoken,true,previousList)
 }
 
 function compileCommands(text:string, preferClient:boolean, previousList?: ClientList): Step[] | undefined {
@@ -260,9 +263,12 @@ function compileCommands(text:string, preferClient:boolean, previousList?: Clien
     if (/[「“《"]|名为|叫做?|标题为|输入|搜索|查找|填入|粘贴|这(?:个|份|篇|张)|^[把将]/u.test(label)) return [part]
     return part.split(/(?<=最近的?项目|项目列表)\s*(?=(?:选中?|选择|点(?:击)?)(?:第|最后))|(?<=\S)\s*(?=打开|进入|切换到|切到|展开|收起|折叠|回到|返回|查看最近的?项目|关闭(?:会话|对话)搜索$)/u)
   })
+  return compileSteps(commands,preferClient || scoped.explicit,previousList)
+}
+
+function compileSteps(commands: string[], allowed: boolean, previousList?: ClientList): Step[] | undefined {
   if (commands.length>5) return
   const steps:Step[]=[]
-  let allowed=preferClient || scoped.explicit
   for (const part of commands) {
     const {words,explicit}=scope(part)
     if (explicit) allowed=true

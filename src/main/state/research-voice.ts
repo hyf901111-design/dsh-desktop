@@ -287,7 +287,8 @@ export class ResearchVoiceController {
     const capture: Capture = { ...value, nativeRequestId: prefix + randomUUID(), active, state: 'authorizing' }
     if (hosted && this.options.openComposerCloud) {
       capture.commands = new CommandVoice(this.options.openComposerCloud,
-        () => this.capture === capture && this.currentActive(active) && this.commandCloudAvailable,
+        () => this.capture === capture && this.currentActive(active),
+        () => this.commandCloudAvailable,
         active.canStream ?? (() => false),
         text => this.send(active, { ...value, type:'partial', source:'cloud', text:text.slice(0,12_000) }))
     }
@@ -423,7 +424,9 @@ export class ResearchVoiceController {
     } else if (event.type === 'partial' && typeof event.text === 'string') {
       if (!capture.commands?.partial(event.text)) this.send(capture.active, { ...identity, type: 'partial', text: event.text.slice(0, 12_000) })
     } else if ((event.type === 'input-stalled' || event.type === 'input-restored' || event.type === 'input-incomplete') && capture.active.command) {
-      capture.commands?.dispose()
+      // Only this phrase is incomplete. Earlier detached finals can still arrive.
+      if (event.type === 'input-incomplete') capture.commands?.reset()
+      else capture.commands?.dispose()
       this.send(capture.active, { ...identity, type: event.type })
     } else if (event.type === 'level' && Number.isFinite(event.level)) {
       this.send(capture.active, { ...identity, type: 'level', level: Math.max(0, Math.min(1, event.level)) })

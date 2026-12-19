@@ -511,6 +511,27 @@ test('delivers consecutive audio during speech and resets at a negation without 
   native.cancel(id)
 })
 
+test('keeps audio for polite requests but vetoes a revised question or negation', async()=>{
+  const id='command-cloud-courtesy'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  const frame=Buffer.from(Float32Array.from({length:4800},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000)).buffer)
+  let time = 0
+  for (const phrase of ['能不能帮我切到表格？','打开表格了吗？','你能帮我打开笔记吗？','能不能帮我不要打开设置？']) {
+    for (let i=0;i<5;i++) {
+      native.__testCommandAudio(48000,frame)
+      native.__testTick(id,time+=.1,0,true,.2)
+    }
+    native.__testResult(id,phrase,false,false)
+    native.__testTick(id,time+=1,.95,true,0)
+    native.__testResult(id,phrase,true,false)
+    await flush()
+  }
+  assert.deepEqual(events.map(e=>e.type).filter(t=>['command-end','command-reset'].includes(t)),
+    ['command-end','command-reset','command-end','command-reset'])
+  native.cancel(id)
+})
+
 test('separates rapid pane commands on a sampled pause without splitting unfinished speech', async()=>{
   const id='command-cloud-navigation'
   native.start(id,'zh-CN')

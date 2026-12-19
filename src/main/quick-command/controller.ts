@@ -3,10 +3,13 @@ import type { CommandTranscriber } from '../hosted-composer-voice'
 import type { ResearchVoiceController } from '../state/research-voice'
 import type { ResearchVoiceEvent, ResearchVoiceRequest, ResearchVoiceState } from '../../shared/research-voice'
 import type { CommandExecution } from './execution'
+import { canPlanClient, clientPlanPrompt, parseClientPlan } from './client-plan'
 import { clientCommands } from '../../shared/command-navigation'
 import { cleanSpeech, stopCommand } from './utterance'
 import { confirmedTranscript, endListening, sendRequestKey, VoiceIntent, withoutAddress } from './voice-intent'
 import { GameControls, type GameTarget } from './game'
+
+export type PlanNavigation = (prompt:string, signal:AbortSignal)=>Promise<string>
 
 export type CommandView = {
   speech?: ResearchVoiceState
@@ -41,7 +44,8 @@ export class CommandController {
 
   constructor(private voice: Pick<ResearchVoiceController, 'startCommand' | 'stop' | 'cancel'>,
     private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer' | 'clientFocused'>>, private draw: (state: CommandView) => void,
-    bindGame:()=>GameTarget|undefined=()=>undefined, private onStop:()=>void=()=>{}) {
+    bindGame:()=>GameTarget|undefined=()=>undefined, private onStop:()=>void=()=>{},
+    private planNavigation?: PlanNavigation) {
     this.game=new GameControls(bindGame,message=>this.update({message}))
   }
 
@@ -103,7 +107,7 @@ export class CommandController {
       case 'input-restored':
       case 'input-incomplete':
         this.game.release()
-        this.abortRecognition()
+        if (event.type !== 'input-incomplete') this.abortRecognition()
         this.intent.reset()
         this.loudFrames = 0
         this.update({level:0})
@@ -123,8 +127,12 @@ export class CommandController {
       case 'utterance': {
         let ignored: string | undefined
         const preferClient = this.execution.clientFocused?.() ?? false
+        // A missed local transcription may be reviewed by the authenticated
+        // stream. It is never a license for desktop automation or dictation.
+        const review = preferClient && transcribe && this.planNavigation ?
+          (words:string) => canPlanClient(words) && !clientCommands(words,true,{list:'projects'}) : undefined
         const text = this.intent.accept(event.text,Date.now(),message=>{ignored=message},event.clearSpeech,
-          speech=>this.game.recognizes(speech) ? true : this.game.active ? false : undefined, preferClient)
+          speech=>this.game.recognizes(speech) ? true : this.game.active ? false : undefined, preferClient, review)
         this.loudFrames = 0
         this.update({speech:'listening', level:0})
         if (!text) {
@@ -140,7 +148,8 @@ export class CommandController {
           this.abortRecognition()
           this.executeSpoken(text,preferClient)
         } else if (transcribe || this.recognition) {
-          this.recognize(text, preferClient, transcribe)
+          const reviewOnly = review?.(text)
+          this.recognize(text, preferClient, transcribe, reviewOnly)
         } else {
           if (this.view.recognition !== 'local') this.update({recognition:'fallback'})
           this.executeSpoken(text, preferClient)
@@ -161,7 +170,7 @@ export class CommandController {
     this.recognition = undefined
   }
 
-  private recognize(local: string, preferClient: boolean, transcribe?: CommandTranscriber) {
+  private recognize(local: string, preferClient: boolean, transcribe?: CommandTranscriber, reviewOnly = false) {
     // Overlap at most two commands, but always consume final results
     // in speech order. Cancellation applies to both sockets and waiting clips.
     const queue = this.recognition ??= {abort:new AbortController(), tail:Promise.resolve(),
@@ -184,7 +193,11 @@ export class CommandController {
       if (signal.aborted || this.disposed) return
       if (cloud === undefined) this.update({recognition:this.view.recognition === 'local' ? 'local' : 'fallback'})
       else if (cloud) this.update({recognition:'cloud',cloudResults:(this.view.cloudResults ?? 0)+1})
-      const text = cloud === undefined ? local : confirmedTranscript(local,cloud,preferClient)
+      let text = cloud === undefined ? (reviewOnly ? undefined : local) : confirmedTranscript(local,cloud,preferClient)
+      if (reviewOnly && cloud && !(text && (stopCommand(text) || endListening(text) || clientCommands(text,true)))) {
+        text = await this.resolveNavigation(local,cloud,revision,signal)
+        if (signal.aborted || this.disposed) return
+      }
       const current = revision === this.previewRevision
       if (!text) {
         // Briefly show the disputed reading in the panel so the user can
@@ -199,6 +212,21 @@ export class CommandController {
       queue.count--
       if (!queue.count && this.recognition === queue) this.recognition = undefined
     })
+  }
+
+  // A planner can only select commands grounded in both readings. The
+  // answer itself must never reach the execution or desktop control path.
+  private async resolveNavigation(local:string, cloud:string, revision:number, signal:AbortSignal) {
+    const prompt = clientPlanPrompt(cloud)
+    if (!prompt || !this.planNavigation || !this.execution.clientFocused?.()) return
+    if (revision === this.previewRevision) this.update({partial:'',speechHint:'正在理解操作…'})
+    const limit = AbortSignal.any([signal, AbortSignal.timeout(2500)])
+    try {
+      const answer = await this.planNavigation(prompt, limit)
+      if (limit.aborted || !this.execution.clientFocused?.()) return
+      const command = parseClientPlan(cloud,answer)
+      if (command && command === parseClientPlan(local,answer)) return command
+    } catch { /* An unavailable planner is not permission to guess. */ }
   }
 
   private executeSpoken(text: string, preferClient: boolean, preview = true) {
