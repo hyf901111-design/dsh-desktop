@@ -68,6 +68,22 @@ describe('assistant plan', () => {
     expect(plan('群里允许我读取本地文件，不要截图或操作电脑。').settings.groupPermissions).toEqual({ ...closed, readFiles: true })
   })
 
+  it('reopens chat without restoring dormant library or device grants on older private profiles', () => {
+    const existing = { ...draft, cloudKnowledge: true, groupMentionEnabled: false, shareGroupKnowledge: true, shareContactCloudKnowledge: true }
+    const plan = (capabilities: string, groupMentionEnabled = false, primary = true) =>
+      proposeAssistant({ role: '答疑助手', capabilities }, { ...existing, groupMentionEnabled }, { ...catalogs, creating: false, primary })
+    expect(plan('允许群成员 @ 它。').settings).toMatchObject({
+      groupMentionEnabled: true, groupPermissions: closed, shareGroupKnowledge: false, shareContactCloudKnowledge: false
+    })
+    expect(plan('允许我在群里操作浏览器。').settings.groupPermissions).toEqual({ ...closed, device: true })
+    expect(plan('在群里答疑，不使用任何本机能力。', true).settings.groupPermissions).toEqual(closed)
+    expect(plan('在群里只回复问题。', true).settings.groupPermissions).toEqual(closed)
+    expect(plan('允许群成员 @，禁止联系人私聊。', false, false).settings.groupMentionEnabled).toBe(true)
+    const incompatible = plan('允许群成员 @，禁止联系人私聊。')
+    expect(incompatible.settings.groupMentionEnabled).toBe(false)
+    expect(incompatible.notices.join('')).toContain('同一开关')
+  })
+
   it('distinguishes describing a feature from granting access and keeps unrelated audiences intact', () => {
     const existing = { ...draft, cloudKnowledge: true, groupMentionEnabled: true, shareGroupKnowledge: true, shareContactCloudKnowledge: true }
     const plan = (capabilities: string) => proposeAssistant({ role: '答疑助手', capabilities }, existing,

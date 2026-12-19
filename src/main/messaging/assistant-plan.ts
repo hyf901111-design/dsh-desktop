@@ -181,13 +181,16 @@ export function proposeAssistant(brief: AssistantBrief, draft: AssistantPlanDraf
   })
   const groupShare = !privacy && shareRequest(/群员|群成员|群友|团队成员|群里的人|群内成员|群聊成员|(?:群内|群里|群聊)(?=共享|开放)|group members/iu)
   const contactShare = !privacy && shareRequest(contact)
-  const chat = /@|回答|回复|私聊|对话|提及|问答|使用智能体|参与群聊|在群里|可用|mention|reply/iu
-  const disableChat = privacy || denied.some(line => (group.test(line) || contact.test(line)) && chat.test(line) && !library.test(line))
+  const chat = /@|回答|回复|私聊|对话|提及|问答|答疑|使用智能体|参与群聊|在群里|可用|mention|reply/iu
+  const addressesOthers = (line: string) => group.test(line) || (primary && contact.test(line))
+  const disableChat = privacy || denied.some(line => addressesOthers(line) && chat.test(line) && !library.test(line))
   const ownerAction = (topic: RegExp) => positive.some(line => group.test(line) && topic.test(line) &&
     !(topic === permissionTopics.readFiles && library.test(line) && !/本机|本地|电脑/u.test(line)) &&
     /允许我|我(?:在|要求|让|发起|指示)|按我|帮我|为我|应我|when i|let me/iu.test(line))
   const enableChat = groupShare || (contactShare && primary) || Object.values(permissionTopics).some(ownerAction) ||
-    positive.some(line => (group.test(line) || (primary && contact.test(line))) && chat.test(line))
+    positive.some(line => addressesOthers(line) && chat.test(line))
+  if (primary && enableChat && disableChat && !privacy)
+    notices.push('主智能体的群聊提及和联系人私聊使用同一开关。要求有冲突，已设为仅自己使用。')
   if (disableChat) settings.groupMentionEnabled = false
   else if (enableChat) settings.groupMentionEnabled = true
   else if (creating && settings.groupMentionEnabled === undefined) settings.groupMentionEnabled = false
@@ -225,7 +228,10 @@ export function proposeAssistant(brief: AssistantBrief, draft: AssistantPlanDraf
   const folder = folders?.find(item => item.id === settings.knowledgeFolderId)
   const canShare = settings.cloudKnowledge ? cloudAvailable && wantsCloud : !!folder && matched.direct
   const chatEnabled = settings.groupMentionEnabled !== false
-  const canKeep = !changed && !creating && chatEnabled && !privacy
+  // Older profiles can carry dormant grants while private. Opening chat
+  // must not silently reactivate those grants or legacy device defaults.
+  const reopening = chatEnabled && draft.groupMentionEnabled === false
+  const canKeep = !changed && !creating && chatEnabled && !reopening
   const blockSharing = (audience: RegExp) => denied.some(line => (audience.test(line) || (!group.test(line) && !contact.test(line)))
     && sharing.test(line) && (library.test(line) || /查库|共享资料|分享资料|对外开放/u.test(line)))
   settings.shareGroupKnowledge = !blockSharing(group) && chatEnabled &&
@@ -237,11 +243,13 @@ export function proposeAssistant(brief: AssistantBrief, draft: AssistantPlanDraf
   const knowledge = settings.cloudKnowledge ? '云端知识库' : settings.knowledgeFolderId
     ? (folder ? '本机 · ' + folder.name : '原文件夹暂不可用') : '全部知识库（仅本人私聊）'
 
-  const permissions = creating && !draft.groupPermissions
+  const noLocalActions = disableChat || forbids(/(?:本机|本地|设备)(?:操作|能力|权限)|local actions/iu) ||
+    positive.some(line => group.test(line) && /(?:只|仅)(?:能|允许|负责)?(?:聊天|对话|回复|回答|问答|答疑)/u.test(line))
+  const permissions = reopening || (creating && !draft.groupPermissions)
     ? { readFiles: false, device: false, share: false, screenshot: false } : { ...assistantGroupPermissions(original) }
   for (const key of Object.keys(permissionTopics) as (keyof AthenaGroupPermissions)[]) {
     const topic = permissionTopics[key]
-    if (forbids(topic) || privacy) permissions[key] = false
+    if (forbids(topic) || noLocalActions) permissions[key] = false
     else if (chatEnabled && ownerAction(topic)) permissions[key] = true
   }
   settings.groupPermissions = permissions
