@@ -6,7 +6,7 @@ type Slide = { id: string; kind?: string }
 const noTarget = '没有找到可核对的页面或字段，请说明页码和位置'
 export function checkedPages(q: DeckCheck, slides: Slide[], current: number) {
   if (q.type === 'count') return []
-  if (q.type === 'duplicates') {
+  if (q.type === 'duplicates' || q.type === 'lengths') {
     if (slides.length > 24) throw Error('一次最多核对 24 页的标题')
     return slides.map((_, i) => i + 1)
   }
@@ -34,7 +34,8 @@ export async function checkFields(doc: WorkDocument, query: DeckCheck, ask: (pro
       answer: prefix + '当前在第 ' + currentPage + ' 页' + (cover ? '（封面）' : '') + '，共 ' + slideCount + ' 页',
     }
   }
-  if (query.type === 'duplicates') {
+  if (query.type === 'duplicates' || query.type === 'lengths') {
+    const counts: { page: number; count: number }[] = []
     const titles = new Map<string, number[]>()
     const missing: number[] = []
     for (const [id, page] of doc.pages) {
@@ -45,9 +46,29 @@ export async function checkFields(doc: WorkDocument, query: DeckCheck, ask: (pro
         continue
       }
       const key = items[0]!.text.normalize('NFKC').replace(/\s+/gu, '').toLowerCase()
+      counts.push({ page: n, count: Array.from(items[0]!.text.replace(/\s/gu, '')).length })
       titles.set(key, [...(titles.get(key) ?? []), n])
     }
     if (!titles.size) throw Error(noTarget)
+    if (query.type === 'lengths') {
+      const failed = query.limit ? counts.filter((item) => item.count > query.limit!) : []
+      const verdict = query.limit
+        ? failed.length
+          ? '第 ' + failed.map((x) => x.page).join('、') + ' 页超过 ' + query.limit + ' 字'
+          : '已统计的标题均不超过 ' + query.limit + ' 字'
+        : query.check
+          ? '没有指定字数上限，暂不能判断是否超出'
+          : '主标题字数'
+      const summary = counts.map(({ page, count }) => page + '页 ' + count + '字').join('、')
+      return {
+        answer:
+          verdict +
+          '。' +
+          summary +
+          '（含标点，不计空白）' +
+          (missing.length ? '。第 ' + missing.join('、') + ' 页无唯一主标题，未计入' : ''),
+      }
+    }
     const pairs = [...titles.values()].filter((nums) => nums.length > 1)
     return {
       answer:
@@ -92,10 +113,28 @@ export async function checkFields(doc: WorkDocument, query: DeckCheck, ask: (pro
     const title = page.elements.filter((e) => e.role === 'title' && e.text?.trim())
     if (
       values.length !== 1 ||
-      lines.length !== query.items.count ||
+      !lines.length ||
+      (query.items.count !== undefined && lines.length !== query.items.count) ||
       (subject && (title.length !== 1 || !title[0]!.text.includes(subject)))
     )
       throw Error('条目数量或主题和这一页不一致，请核对页码')
+    if (query.alignment) {
+      const e = page.elements.find((e) => e.role === 'body' && e.text?.trim() === values[0]?.text)
+      const layout = e?.layout
+      if (!layout || layout.count !== lines.length || e?.rotated) throw Error('没有足够的分段信息核实对齐方式')
+      const direction = (
+        { left: '左对齐', right: '右对齐', center: '居中', justify: '两端对齐' } as Record<string, string>
+      )[layout.direction]
+      if (!direction) throw Error('未能核实文本的对齐方式')
+      return {
+        answer:
+          pageName +
+          '，' +
+          lines.length +
+          ' 条' +
+          (layout.consistent ? '的对齐方式和缩进一致，均为' + direction : '的对齐方式或缩进不一致'),
+      }
+    }
   }
   if (query.review) {
     const objective =

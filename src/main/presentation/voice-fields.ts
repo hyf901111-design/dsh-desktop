@@ -8,9 +8,10 @@ type Element = Page['elements'][number]
 export type Section = { from: number; to: number }
 export type Role = 'title'|'subtitle'|'heading'|'body'|'date'|'byline'|'caption'|'kicker'|'footer'|'chartTitle'|'label'
 export type TextStyle = { font?: string; latinFont?:string; pt?: number; lineHeight?: number; color?: string; bold: boolean; align: string }
-export type Field = { role: Role; style: TextStyle; text: string; section?: Section }
+type ParagraphLayout = { count: number; consistent: boolean; direction: string }
+export type Field = { layout?: ParagraphLayout; role: Role; style: TextStyle; text: string; section?: Section }
 export type SlideField = Pick<Element,'id'|'type'|'left'|'top'|'width'|'height'> & {
-  role:string; area:string; layoutSlot?:string; authored?:boolean; locked:boolean; text:string; style?:TextStyle; section?:Section
+  layout?:ParagraphLayout; role:string; area:string; layoutSlot?:string; authored?:boolean; locked:boolean; text:string; style?:TextStyle; section?:Section
   reference?:{style:TextStyle; pages:number}
 }
 const catalog = new Map(layouts.map(layout => [layout.id, layout]))
@@ -190,6 +191,24 @@ function parts(e:Element,w:number,h:number,design:Design,primary:boolean):Field[
       last.text+='\n'+line.text
       last.section!.to=i+1
     }else fields.push({...line,role,section:{from:i,to:i+1}})
+  }
+  // Compare actual paragraph formatting within this logical field. Do
+  // not extrapolate the style of the first row to the rest of the list
+  // or put the presentation's HTML in the spoken answer.
+  for (const field of fields) {
+    const range = field.section!
+    if (range.to - range.from < 2 || range.to - range.from > 60) continue
+    const keys: string[] = []
+    for (let i = range.from; i < range.to; i++) {
+      const line = lines[i]!
+      if (!line.text.trim()) continue
+      const parent = paragraphs.eq(i)
+      const cssAt = (name: string) => css(parent.attr('style') ?? '', name) || ''
+      const offset = ['margin', 'margin-left', 'padding', 'padding-left', 'text-indent', 'direction'].map(cssAt)
+      keys.push(JSON.stringify([line.style.align, offset, parent.parents('li').length]))
+    }
+    if (keys.length > 1)
+      field.layout = { count: keys.length, consistent: new Set(keys).size === 1, direction: field.style.align }
   }
   if(fields.length===1){fields[0]!.text=whole;delete fields[0]!.section}
   return fields

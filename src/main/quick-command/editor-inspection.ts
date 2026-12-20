@@ -13,6 +13,7 @@ type Area = 'left' | 'right' | 'both'
 type Field = 'title' | 'subtitle' | 'body' | 'heading'
 export type DeckCheck =
   | { type: 'count' | 'duplicates' }
+  | { type: 'lengths'; limit?: number; check: boolean }
   | { type: 'position'; page?: Page }
   | {
       type: 'fields'
@@ -23,7 +24,8 @@ export type DeckCheck =
       bound?: number
       review?: boolean
       lens?: 'spelling' | 'suitability'
-      items?: { count: number; subject: string }
+      items?: { count?: number; subject: string }
+      alignment?: boolean
     }
 
 const preface =
@@ -76,6 +78,16 @@ export function deckCheck(raw: string): DeckCheck | undefined {
   const text = aliases(clean(raw))
     .replace(/^在(?=核对|核实|检查|确认|查看|查查|看看)/u, '再')
     .replace(/(?:就[好行]|即可|就可以)$/u, '')
+  const position =
+    /^(?:我|页面|画面|屏幕)?(?:当前|现在|目前)(?:显示的?是|停留?在|是在|在|是)(.{1,12}?)(?:帮我|请你?|麻烦你?)?(?:看|查|确认|核对|核实)(?:一?下)?(?:当前|现在)?(?:页码|页面|这一页|页数|位置|页码位置|页面位置)(?:对不对|对|有没有错|是否正确|对了没)$/u.exec(
+      text,
+    )
+  if (position) {
+    const where = place.exec(position[1]!)
+    const page = where && where[0] === position[1] && pageOf(where)
+    if (page && page !== 'current') return { type: 'position', page }
+    return
+  }
   const prefix = preface.exec(text)![0]
   const asking =
     /(?:[?？吗呢]|什么|怎样|多少|几[页张]|对不对|是否|是不是|有没有|哪[页张]|啥)/u.test(raw) ||
@@ -103,6 +115,16 @@ export function deckCheck(raw: string): DeckCheck | undefined {
     /各页|整|文稿|幻灯片|所有|演示|全部|ppt/iu.test(raw)
   )
     return { type: 'duplicates' }
+  const lengths =
+    /^(?:(?:所有|全部)(?:页面|页|幻灯片)?|每[张页]|各页)(?:上)?的?(?:页|主)?标题的?(?:字数|长度|多少字|有几个字|有多少字)(?:(?:各自|分别|都)?(?:有多少|是多少|多少|几个字|分别是多少)|((?:有没有|是否|有无|会不会)?(?:都|各自)?(?:超过?|达标|合规|在|控制在|符合)(?:要求|限制|上限|规定|标准|标|(?:[一二三四五六七八九十两百\d]+)个?字(?:以内|之内|内)?)?))?$/u.exec(
+      part,
+    )
+  if (lengths) {
+    const digits = /([一二三四五六七八九十两百\d]+)个?字/u.exec(lengths[1] ?? '')
+    const limit = digits ? spokenOrdinal(digits[1]!) : undefined
+    if (digits && (!limit || limit > 9999)) return
+    return { type: 'lengths', check: !!lengths[1], ...(limit ? { limit } : {}) }
+  }
   const at = part
     .replace(
       /^(?:我|页面|画面|屏幕)?(?:现在|当前|这会儿)?(?:是不是|是否|还是|还|已经)?(?:停留?|停着|显示的|显示|处|落)?(?:是在|在|到|是)/u,
@@ -116,13 +138,18 @@ export function deckCheck(raw: string): DeckCheck | undefined {
     const page = pageOf(where)
     if (page !== undefined && page !== 'current') return { type: 'position', page }
   }
-  let tail = part
+  let tail = part.replace(/^(?:当前|现在|目前)(?=封面|首页|第|最后|末页)/u,'')
   const target = place.exec(tail)
   const page = target ? pageOf(target) : 'current'
   if (!page) return
   if (target) tail = tail.slice(target[0].length)
   const implicitColumns = !target && /^(?:[左右]|左右|两|2)栏/u.test(tail)
   if (!target && !implicitColumns && !/本页|这一页|这页|幻灯片|演示/u.test(rest)) return
+  const alignment =
+    /(?:有没(?:有)?|是不是|是否|有无)(?:已经|全部|全|都|互相)?(?:对齐|对好了|对齐了|对齐一致|对齐方式一致|统一对齐)$/u.exec(
+      tail,
+    )
+  if (alignment) tail = tail.slice(0, alignment.index)
   const bound =
     /(?:是否|是不是|有没有)?(?:各自|分别|都)?(?:控制)?(?:在|小于等于|不超过)?([一二两三四五六七八九十百\d]+)(?:个)?(?:字|字符)(?:以内|之内|内|以下)$/u.exec(
       tail,
@@ -132,7 +159,7 @@ export function deckCheck(raw: string): DeckCheck | undefined {
   const review =
     /(?:搭不搭|匹配不匹配|是否匹配|是否一致|是否协调|合不合拍|搭配得怎么样|合适不合适|合不合适|说得通吗|有没有冲突|吻合不吻合)$/u
   const critique =
-    /(?:是不是|是否|有无|有没有|会不会|有没)(?:都|各自)?(错字|错别字|写错|出错|错误|笔误|合适|妥当|恰当|合理|得体)(?:的地方)?$/u.exec(
+    /(?:是不是|是否|有无|有没有|会不会|有没)(?:都|各自)?(错|错字|错别字|写错|出错|错误|笔误|合适|妥当|恰当|合理|得体)(?:的地方)?$/u.exec(
       tail,
     )
   const lens = critique ? (/错|误/u.test(critique[1]!) ? 'spelling' : 'suitability') : undefined
@@ -145,21 +172,22 @@ export function deckCheck(raw: string): DeckCheck | undefined {
   // A counted set is constrained by the live paragraph count. If it
   // includes a topic, confirm it against a visible title before review.
   const numbered =
-    /^(?:这|那|共|一共)?([一二三四五六七八九十两\d]+)[条项点]([\p{Script=Han}]{0,10}?)(?:要点|内容|提示|说明|事项|建议|注意事项|安排|提醒|要求|步骤|问题|结论)?$/u.exec(
+    /^(?:这|那|共|一共)?([一二三四五六七八九十两\d]+|几)[条项点]([\p{Script=Han}]{0,10}?)(?:要点|内容|提示|说明|事项|建议|注意事项|安排|提醒|要求|步骤|问题|结论)?$/u.exec(
       label,
     )
-  const count = numbered && spokenOrdinal(numbered[1]!)
+  const count = numbered && numbered[1]!=='几' ? spokenOrdinal(numbered[1]!) : undefined
   const subject = numbered?.[2] ?? ''
   if (
     numbered &&
-    (!count ||
-      count > 24 ||
-      /备注|讲稿|标题|图表|密码|操作|发送|发布|点击|删|改|写|撤|打开|关闭|分享|另外|然后|顺便|新建|提交|转账|授权|支付|再|不|别|先|代替/u.test(
+    ((!count && numbered[1]!=='几') ||
+      (count && count > 24) ||
+      /备注|讲稿|标题|图表|密码|操作|发送|发布|点击|删|改|写|撤|打开|关闭|分享|另外|然后|顺便|新建|提交|转账|授权|支付|再|不|别|先|代替|有没有|是否|对齐|统一|一致|居中|对照|间距|字号|颜色|错字/u.test(
         subject,
       ))
   )
     return
-  const items = count ? { count, subject } : undefined
+  const items = numbered ? { ...(count&&{count}), subject } : undefined
+  if(alignment&&(!items||bound||assess))return
   const words = (items ? '条目' : label)
     .replace(/((?:副|小|主)?标题)的?(?:文字|内容|文本)$/u, '$1')
     .replace(/的/gu, '')
@@ -195,6 +223,7 @@ export function deckCheck(raw: string): DeckCheck | undefined {
     area,
     bound: size || undefined,
     review: assess || undefined,
+    ...(alignment?{alignment:true}:{}),
     ...(implicitColumns ? { implicitColumns: true } : {}),
     ...(items ? { items } : {}),
     ...(lens ? { lens } : {}),

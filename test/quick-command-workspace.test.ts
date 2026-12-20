@@ -3566,3 +3566,27 @@ it('applies a spoken classifier to both arguments, retaining predicate and measu
   await expect(f.say(question, question.replace('不到六', '不足四'))).rejects.toThrow()
   expect(f.snapshot()).toEqual(before)
 })
+
+it('checks a real list paragraph by paragraph including a later change in indentation', async () => {
+  const f = trainingSlides()
+  const before = f.after()
+  expect(await f.say('检查第四页这三项巡检要求是否都对齐')).toContain('左对齐')
+  await expect(f.say('看看第四页这两条巡检要求是不是对齐了')).rejects.toThrow()
+  expect(f.after()).toEqual(before)
+  const e = before.slides[3]!.elements.find((e) => e.id === 'tasks')!
+  e.content = e.content!.replace(/<p>(?=[\s\S]*?<\/p>$)(?![\s\S]*?<p>)/u, '<p style="margin-left:10pt">')
+  f.presentation.save(key, f.presentation.read(key).revision, before, true)
+  expect(await f.say('确认第四页那几条巡检要求是不是对齐方式一致')).toContain('不一致')
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('reports actual heading lengths and a missing threshold instead of assuming a rule', async () => {
+  const f = trainingSlides(),
+    before = f.after()
+  const report = await f.say('能不能帮我看看每页主标题的长度有没有超过五个字')
+  expect(report).toContain('2 页超过 5 字')
+  expect(report).toContain('4页 4字')
+  expect(await f.say('核对下所有页的标题字数是否合规')).toContain('没有指定字数上限')
+  expect(await f.say('当前在第三页，请确认一下页面位置是否正确')).toMatch(/否.*第 2 页/u)
+  expect(f.after()).toEqual(before)
+  expect(f.model).not.toHaveBeenCalled()
+})
