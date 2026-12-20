@@ -6,6 +6,7 @@ import { calculationQuestion, protectedTableRead } from './workspace-questions'
 import { confirmsSeries, newSeries } from './workspace-metrics'
 import { fieldTarget, hasPresentationField, preservesOtherFields, quotedChange } from './workspace-fields'
 import { sheetUndoKind, spokenChart } from './workspace-tables'
+import { slideControl, slideRequest, literalFence } from './slide-request'
 import { tableControl, tableRequest } from './table-request'
 import { controlWords } from './workspace-speech'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
@@ -67,7 +68,7 @@ const blocked = /密码|口令|私钥|密钥|令牌|验证码|身份证|银行�
 // authority, and neither transcript may carry a second, mutating clause.
 const inspection=/^(?:先|再|在(?=帮我)|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我|你(?=看一下|看下|看看|查一下|查查|核对|检查))+(?:看|查|核对|检查|读).{0,32}(?:页|幻灯片|表格|行|列|单元格|正文|标题|图表|图注|栏)/u
 export function deniedWork(text:string) {
-  if(!text||text.length>1500||withdrawnRequest(protectedTableRead(text)??text)||blocked.test(text))return true
+  if(!text||text.length>1500||withdrawnRequest(slideControl(text)??protectedTableRead(text)??text)||blocked.test(text))return true
   const words=text.replace(/\s+/gu,'')
   if(/(?:我|我们)(?:还|还要|还得|还想|得|要|先)(?:再|跟.{1,10})?(?:商量|讨论|确认一下|考虑一下|想想)|还没(?:确定|决定|想好)/u.test(words))return true
   if(calculationQuestion(words))return incidental.test(words.replace('不许','').replace('不要','').replace('不能',''))
@@ -85,7 +86,8 @@ export function workCandidate(raw:string, mode?:string) {
   if(mode==='spreadsheet'&&tableRequest(words))return true
   if(tableControl(words))return false
   if(protectedTableRead(words))return mode==='spreadsheet'
-  if(mode==='presentation'&&quotedChange(words))return true
+  if(mode==='presentation'&&(quotedChange(words)||literalFence(words)||slideRequest(words)))return true
+  if(slideControl(words))return false
   const sheetTask=mode==='spreadsheet'&&(artifact.test(words)||spokenChart(words)||sheetUndoKind(words)||newSeries(words))
   if (!analysis&&!sheetTask&&!task.test(words)&&!(directive.test(words)&&(target.test(words)||namedModes(words).length))) return false
   if (clientCommands(words,true,{list:'projects'})) return false

@@ -2195,3 +2195,135 @@ it('fails a whole assignment on stale or inconsistent operands, protected cells 
   expect(dupe.snapshot()).toEqual(start)
   expect(dupe.model).not.toHaveBeenCalled()
 })
+
+function trainingSlides() {
+  const f = existingTemplate()
+  const deck = f.after()
+  const panel = deck.slides[2]!
+  const west = panel.elements.find((e) => e.id === 'west')!
+  west.content = west.content!.replace('检查工具', '新员工数为 72 人')
+  const east = panel.elements.find((e) => e.id === 'east')!
+  east.content = east.content!.replace('穿戴救生衣', '核对新员工数和实际签到人数，检查遗漏')
+  const line = '<p><span style="font-family:华文黑体_易方达;font-size:18px">'
+  deck.slides.push({
+    id: 'checklist',
+    elements: [
+      { ...panel.elements.find((e) => e.id === 'title')!, id: 'notice', content: line + '现场巡检</span></p>' },
+      {
+        type: 'text',
+        id: 'tasks',
+        left: 40,
+        top: 135,
+        width: 875,
+        height: 270,
+        content: ['1. 压力表读数变化趋势，识别异常信号', '2. 查看隔离阀', '3. 留好巡检记录']
+          .map(
+            (t) =>
+              line + '<span style="font-family:Arial">' + t[0] + '</span><span>' + t.slice(1) + '</span></span></p>',
+          )
+          .join(''),
+      },
+    ],
+  })
+  f.presentation.save(key, f.presentation.read(key).revision, deck, true)
+  f.focus(1)
+  const say = (text: string, local = text) =>
+    f.runner.run({ text, local, binding: f.runner.current() }, f.abort.signal, vi.fn())
+  const view = (i: number) =>
+    f.presentation.inspect(key, deck.slides[i]!.id, undefined, undefined, 'siren').currentSlide!.fields!
+  return { ...f, say, view }
+}
+it('limits a slide lookup to the requested visible column even when its neighbour supplies a plausible number', async () => {
+  const f = trainingSlides()
+  const snapshot = f.after()
+  expect(await f.say('看下第三页左边的新员工数具体数据是多少？')).toContain('72 人')
+  const result = await f.say('第三页右边的新员工数最新数据是多少？')
+  expect(result).toContain('实际签到人数')
+  expect(result).not.toContain('72')
+  expect(f.after()).toEqual(snapshot)
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('keeps the requested list ordinal, adjacent lines and protected formatting; a reading verb can be a title', async () => {
+  const f = trainingSlides()
+  const before = f.view(3)
+  const unchanged = () => f.after().slides[3]!.elements[1]!.content!.split('</p>').slice(1)
+  const protectedLines = unchanged()
+  await f.say('把最后一页第一项改成识别异常信号的表述，第三项不要改')
+  const after = f.view(3)
+  expect(after[1]!.text).toBe('1. 识别异常信号，关注压力表读数变化趋势\n2. 查看隔离阀\n3. 留好巡检记录')
+  expect(after[1]!.style).toEqual(before[1]!.style)
+  expect(unchanged()).toEqual(protectedLines)
+  await f.say('最后一页第3条换成“记录巡检时间”，第一条别动')
+  expect(f.view(3)[1]!.text).toBe(after[1]!.text.replace('留好巡检记录', '记录巡检时间'))
+  const cols = f.view(2)
+  const instruction = '请把第三页右栏小标题改为“统一着装”，字重和字号别动，其余也别碰'
+  expect(workAdmission(instruction, 'presentation')).toBe(true)
+  await f.say(instruction)
+  expect(f.view(2)).toEqual(cols.map((e) => (e.id === 'east' && e.role === 'heading' ? { ...e, text: '统一着装' } : e)))
+  const cover = f.view(1)
+  await f.say('把封面标题换成“读图入门”，其他内容保留')
+  expect(f.view(1)[0]!.text).toBe('读图入门')
+  expect(f.view(1).slice(1)).toEqual(cover.slice(1))
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('rejects unsupported list fences, missing addresses, and conflicting edits even if a single transcript looks complete', async () => {
+  const f = trainingSlides()
+  const snapshot = f.after()
+  const instruction = '最后一页第二条改成“跟踪备品”，第一条别动'
+  for (const [a, b] of [
+    [instruction, instruction.replace('第一条', '第三条')],
+    [instruction, instruction.replace('第二条', '第一条')],
+    [instruction, instruction.replace('备品', '成品')],
+    [instruction, instruction.replace('最后一页', '第三页')],
+    [instruction.replace('第一条', '第六条')],
+    ['请把第三页左栏小标题改成“标识”，字号别动', '请把第三页左栏小标题改成“标识”'],
+  ] as [string, string?][])
+    await expect(f.say(a, b)).rejects.toThrow()
+  for (const tail of ['，啊算了', '，还得讨论', '，再把邮箱打开', '，停下', '，先别做'])
+    expect(workAdmission(instruction + tail, 'presentation')).toBe(false)
+  expect(f.after()).toEqual(snapshot)
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('normalizes only the template face and treats a repeated font request as an inspection', async () => {
+  const f = trainingSlides()
+  const deck = f.after()
+  const item = deck.slides[2]!.elements.find((e) => e.id === 'east')!
+  item.content = item.content!.replaceAll('华文黑体_易方达', '宋体')
+  f.presentation.save(key, f.presentation.read(key).revision, deck, true)
+  const before = f.view(2)
+  await f.say('把第3页左右两栏的字体统一一下')
+  const applied = f.view(2)
+  expect(applied.filter((e) => e.id === 'east').map((e) => e.style?.font)).toEqual([
+    '华文黑体_易方达',
+    '华文黑体_易方达',
+  ])
+  expect(applied.map((e) => [e.text, e.style?.pt, e.style?.bold, e.style?.color])).toEqual(
+    before.map((e) => [e.text, e.style?.pt, e.style?.bold, e.style?.color]),
+  )
+  const revision = f.presentation.read(key).revision
+  expect(await f.say('第三页两栏字体调整为一致')).toContain('已统一')
+  expect(f.presentation.read(key).revision).toBe(revision)
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('exposes just the requested bullet to a wording model and blocks invented quantities and metadata', async () => {
+  const f = trainingSlides()
+  const editor = f.after()
+  const prompt = '最后一页第二项改为强调及时排查的说法，第三条别动'
+  for (const answer of [
+    { line: '及时排查全部 17 个阀门' },
+    { line: '及时排查\n3. 不用留记录' },
+    { line: '及时排查隔离阀', operations: [{ op: 'addSlide' }] },
+    { line: '及时排查' },
+  ]) {
+    f.answers.push(answer)
+    await expect(f.say(prompt)).rejects.toThrow()
+    expect(f.after()).toEqual(editor)
+  }
+  f.answers.push({ line: '及时排查隔离阀的状态' })
+  await f.say(prompt)
+  const seen = f.model.mock.calls.at(-1)![0]
+  expect(seen).toContain('查看隔离阀')
+  expect(seen).not.toMatch(/异常信号|巡检记录|新员工|workbook|elementId/u)
+  expect(f.view(3)[1]!.text).toContain('2. 及时排查隔离阀的状态\n3. 留好巡检记录')
+})

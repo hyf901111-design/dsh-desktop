@@ -354,6 +354,8 @@ function slideFacts(doc:WorkDocument,text:string){
 // Resolve an explicit read-back in the live editor. A request to explain
 // or summarize what the author meant still belongs to the account model.
 export function literalRead(text:string){
+  // A reading verb inside the replacement (e.g. a book title) is data.
+  if(/换成|换为|替换|写成|修改|改[为成]|更新为/u.test(text))return false
   // A field can come before the verb. Read only its saved contents.
   const compact=text.replace(/[\s，,。]/gu,'').replace(/(?:啊|吧|呢|呀)?[?？]?$/u,'')
   const subject=compact.replace(/(?:分别|都)?(?:念|读|朗读|复述)(?:一遍|一下)?给我听听?$|(?:写的|写着|写了|说的|内容)是?什么(?:内容)?$|(?:分别|各自|都)?叫(?:做)?(?:什么|啥)$/u,'')
@@ -699,7 +701,8 @@ export function bindPresentationFields(doc:WorkDocument,scope:WorkScope,instruct
           }
           if(element.selectedText)Object.assign(op,element.selectedText)
           else op.data={field:{role:element.role,...element.section?{section:element.section}:{}},
-            ...restoreOnly(instruction)?{restore:true,properties:styleProperties(instruction)}:{}}
+            ...scope.slideRequest?.kind==='font'?{restore:true,properties:['font']}:
+              restoreOnly(instruction)?{restore:true,properties:styleProperties(instruction)}:{}}
           fields.set(op,element)
         }
       }

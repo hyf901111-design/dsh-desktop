@@ -1,0 +1,131 @@
+import { spokenOrdinal } from '../../shared/command-navigation'
+import { fieldEdits } from './workspace-fields'
+
+// No page numbers or slide IDs are invented here. explicitPages and
+// requestedSlides still resolve the address against the active deck.
+type Location = { page: string; area?: 'left' | 'right' }
+export type SlideRequest = Location &
+  (
+    | { kind: 'quantity' | 'relation'; subject: string }
+    | { kind: 'audience'; subject: string; purpose: string }
+    | { kind: 'font' }
+    | { kind: 'point'; index: number; protect?: number; value: string; rewrite: boolean }
+  )
+const prefix =
+  /^(?:麻烦你?|请你?|帮我|替我|给我|先|再|那|顺便|在|把|将|核对(?:一下)?|查(?:一下|下|查)?|看(?:一下|下|看)?|告诉我){0,6}/u
+const position =
+  /^(第[一二两三四五六七八九十\d]+页|这(?:一|张)?页|当前页|本页|首页|末页|封面|最后[那这]?(?:一|1)?页|倒数第[一二两三四五六七八九十\d]+页)(?:上|里)?的?(?:把|将)?(?:([左右])(?:手边|边|侧|栏|半边|列)的?)?/u
+const unsafe =
+  /有人|同事说|听说|叫我|让我|希望|例子|据说|转述|我说|他说|她说|想想|再说|要不要|先不|先别|算了|取消|撤回|停下|等[等下]|不要了|不行|不对|暂[停时]|如果|要是|以后|顺手|上传|支付|授权|发送|转账|导出|下载|提交|剪贴板|复制|清空|点击|删除|按下|读一下密码|验证码|打开|输入|退出|切换|搜索|搜索框|重新生成|接着|再把|然后|新增|另[外存]|选区|选中|光标|鼠标/u
+const neg =
+  /(?<![识辨鉴区类特性差甄级分])别|[未勿]|不[要用能是改许必换做动碰该准可]|或者|还是|说过|确认后|错了|不想|等一|稍等/u
+const edit =
+  /调[整高低]|修改|改[成为动]|改写|重写|换成|替换|写成|加[个上粗]|翻译|设置|插入|删[掉改]|润色|总结|补充|标出|标记|缩小|放大|移[到动]|保留/u
+const point =
+  /^第([一二两三四五六七八九十\d]+)(?:条|点|项)(?:内容|文字|正文)?(?:改成|改为|修改为|换成|写成|替换为)(.+?)(?:[,;]?(?:但|同时|不过)?第([一二两三四五六七八九十\d]+)(?:条|点|项)(?:内容|文字)?(?:别(?:动|碰|改)|不要(?:动|改)|不变|保持原样))?$/u
+const quote = /^(?:“([^“”]+)”|「([^「」]+)」|"([^"]+)")$/u
+const opFont =
+  /^(?:左右(?:两|二|2)?(?:栏|列|边|侧)|两(?:栏|列|边|侧))(?:的)?(?:字体|字型)(?:给我)?(?:调整[成为]?|设为|改成|弄成|调成|保持|变成)?(?:统一|一致)(?:的|起来|一下)?(?:,?(?:看起来)?(?:自然(?:一?点|些)|别太突兀))?$/u
+
+export function slideRequest(raw: string): SlideRequest | undefined {
+  if (!raw || raw.length > 150 || /[\r\n]/u.test(raw)) return
+  const compact = raw
+    .normalize('NFKC')
+    .replace(/\s/gu, '')
+    .replace(/[。!啊吧呀哈啦]+$/u, '')
+  if (unsafe.test(compact)) return
+  const words = compact.replace(prefix, '')
+  const hit = position.exec(words)
+  if (!hit) return
+  const page = hit[1]!
+  const area = hit[2] === '左' ? ('left' as const) : hit[2] === '右' ? ('right' as const) : undefined
+  const tail = words.slice(hit[0].length)
+  if (!tail) return
+  const reading =
+    /查看|核对|告诉我|查|看|[?？吗呢]|能否|能不能|如何|是否|可否|怎样|打算|假如/u.test(
+      compact.slice(0, compact.length - words.length),
+    ) || /[?？吗呢]/u.test(tail)
+  if (!reading && !area && opFont.test(tail)) return { kind: 'font', page }
+  const line = !reading && point.exec(tail)
+  if (line) {
+    const index = spokenOrdinal(line[1]!),
+      protect = line[3] ? spokenOrdinal(line[3]) : undefined
+    if (!index || (line[3] && (!protect || protect === index))) return
+    const quoted = quote.exec(line[2]!)?.slice(1).find(Boolean)
+    const topic = /^(?:突出|强调|体现|围绕)?([\p{L}\d·]{3,32})的(?:表述|说法|表达(?:方式)?|措辞)$/u.exec(line[2]!)?.[1]
+    const value = quoted ?? topic
+    if (
+      !value ||
+      !raw.includes(value) ||
+      value.length > 72 ||
+      neg.test(value) ||
+      edit.test(value) ||
+      /[<>]|第.{1,3}[页条]|其[他余]都|重新|保密|密码|指令|模板|标题|字号|颜色|样式|正文|给我|可不可以|顺便|请你|换个|能不能/u.test(
+        value,
+      )
+    )
+      return
+    return { kind: 'point', page, area, index, protect, value, rewrite: !quoted }
+  }
+  if (neg.test(tail) || edit.test(tail) || /[,:;]/u.test(tail)) return
+  const query = tail.replace(/[?]+$/u, '')
+  const audience =
+    /^(?:封面的?)?([\p{Script=Han}]{0,8}?)(?:对象|受众|听众)(?:确实|真(?:的)?)?(?:是|为|针对|面向)([\p{L}\d]{2,20})(?:吗|对吗)$/u.exec(
+      query,
+    )
+  if (audience && !area) return { kind: 'audience', page, purpose: audience[1]!, subject: audience[2]! }
+  const fact =
+    /^([\p{L}\d·._%]{2,42}?)(?:的)?(?:最新的?)?(?:具体的?|实际的?)?(?:数值|数字|金额|数据|结果|比例|比率)(?:(?:是|有|为)?(?:多少|什么|怎样的?|几成|几|怎么样|啥)|如何)?$/u.exec(
+      query,
+    )
+  if (
+    fact &&
+    !/格式|字体|颜色|标题|正文|备注|字数|共有|几个|全部|样式|图表|字号|来源|单位|比较|分析|介绍|解释|为什么|预测|是多少|增长了|哪个|一共/u.test(
+      fact[1]!,
+    )
+  )
+    return { kind: 'quantity', page, area, subject: fact[1]! }
+  const relation =
+    /^([\p{L}\d·.]{2,18})(?:和|与|跟|及)([\p{L}\d·.]{2,18})的?(匹配度|关系|相关性|差异|关联|对比|区别|一致性)(?:是)?(?:如何|怎样|怎么样|什么|多少)$/u.exec(
+      query,
+    )
+  if (relation)
+    return {
+      kind: 'relation',
+      page,
+      area,
+      subject: relation[1] + '与' + relation[2]!.replace(/的$/u, '') + relation[3],
+    }
+}
+
+// A constraint must close the whole utterance. Strip it only when
+// the remaining request is a single editor literal, never a free prompt.
+const holdStyle =
+  /[,，;； ]*((?:字号|样式|格式|字体|字重|颜色|排版|位置|版式)(?:和(?:字号|样式|格式|字体|字重|颜色|排版|位置|版式))?(?:都)?(?:别动|别改|不动|不变|不要改|保持原样)(?:[,，;； ]*(?:其他|其余|其它|别的)(?:的|内容|文字)?(?:也|都|也都)?(?:别改|别动|别碰|不动|不变|保留|保持原样))?)[。.]?$/u
+export function literalFence(raw: string) {
+  if (!raw || raw.length > 170 || unsafe.test(raw.replace(/\s/gu, ''))) return
+  const end = holdStyle.exec(raw)
+  if (!end) return
+  const instruction = raw.slice(0, end.index).trim()
+  if (
+    neg.test(instruction) ||
+    /如果|假如|问|说|等等|取消|[?？吗]|怎么|想要|顺便|指令|举例|试试看|可能|能否|需要|暂时|按键|密码/u.test(
+      instruction,
+    ) ||
+    fieldEdits(instruction)?.length !== 1
+  )
+    return
+  return { instruction, protected: 'style:' + end[1]!.replace(/[,，;； ]/gu, ''), exact: true }
+}
+export function slideControl(raw: string) {
+  if (!raw || raw.length > 170 || !/[别不]|统一|一致/u.test(raw)) return
+  const literal = literalFence(raw)
+  if (literal) return literal.instruction
+  const request = slideRequest(raw)
+  if (request?.kind === 'point' && request.protect)
+    return raw.replace(
+      /[,，;；]?第[一二两三四五六七八九十\d]+(?:条|点|项)(?:内容|文字)?(?:别(?:动|碰|改)|不要(?:动|改)|不变|保持原样)[。!！ ]*$/u,
+      '',
+    )
+  if (request?.kind === 'font') return raw.replace(/[,，]?别太突兀[。!！ ]*$/u, '')
+}

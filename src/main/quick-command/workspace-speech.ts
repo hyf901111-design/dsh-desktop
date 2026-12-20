@@ -1,3 +1,4 @@
+import { slideControl } from './slide-request'
 import { tableControl } from './table-request'
 import { pinyin } from 'pinyin-pro'
 import { protectedTableRead } from './workspace-questions'
@@ -127,6 +128,8 @@ export function directedNote(raw:string){
 // Only syntactic control words are returned. The original utterance still
 // goes through withdrawal, privacy and dual-recognition checks.
 export function controlWords(raw:string){
+  const slide=slideControl(raw)
+  if(slide)return slide
   const table=tableControl(raw)
   if(table)return table
   const protectedEdit=protectedCover(raw)??protectedColumn(raw)??protectedField(raw)

@@ -4,6 +4,7 @@ import { explicitMove, layoutQuestion } from './workspace-layout'
 import { calculationQuestion, rankingDimension, recentMeasure, savedMeasureQuestion, totalQuestion } from './workspace-questions'
 import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
 import { chartAgreement, spokenChart, sheetUndoKind, sheetUndoKinds, spokenDestination } from './workspace-tables'
+import { slideControl, literalFence, slideRequest, type SlideRequest } from './slide-request'
 import { tableControl, tableRequest, type TableRequest } from './table-request'
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
@@ -30,6 +31,8 @@ export type WorkLease = {
   close():void
 }
 export type WorkScope = {
+  protectSlide?:boolean
+  slideRequest?:SlideRequest
   tableRequest?:TableRequest
   office?:OfficeReference
   mode:WorkMode
@@ -218,7 +221,25 @@ export class WorkspaceRunner {
     }
     // Resolve only matching editor requests locally. A move still needs an
     // unambiguous pair of objects and a safe destination in the live deck.
-    const protectedEdit=(s:string)=>protectedCover(s)??protectedColumn(s)??protectedField(s)
+    if (mode !== 'presentation' && (slideControl(request.text) || slideControl(request.local ?? ''))) return
+    if (mode === 'presentation') {
+      const section = slideRequest(request.text)
+      const other = slideRequest(request.local ?? '')
+      if (section || other) {
+        const write = section?.kind === 'point' || section?.kind === 'font'
+        if (
+          !section ||
+          ((write || request.local) && !isDeepStrictEqual(section, other)) ||
+          (write && (request.readOnly || inquiryOnly(request)))
+        )
+          return
+        const scope = parseScope(write ? '{"intent":"edit","actions":["text"]}' : '{"intent":"read"}', request)
+        if (scope && scope.intent === (write ? 'edit' : 'read') && !scope.selected && scope.pages.length <= 1)
+          return { ...scope, slideRequest: section }
+        return
+      }
+    }
+    const protectedEdit = (s: string) => literalFence(s) ?? protectedCover(s) ?? protectedColumn(s) ?? protectedField(s)
     const first=protectedEdit(request.text),second=protectedEdit(request.local??'')
     if(first||second||hasFieldFence(request.text)||hasFieldFence(request.local??'')){
       // Reject an uncorroborated restriction even when the opposite
@@ -282,7 +303,7 @@ export class WorkspaceRunner {
       if(!editorText&&(preservesOtherFields(text)||preservesOtherFields(local)))return
       if(editorText){
         const result=parseScope('{"intent":"edit","actions":["text"]}',request)
-        if(result)return {...result,editorText}
+        if(result)return {...result,editorText,...(first||/保留[。.]?$/u.test(text)?{protectSlide:true}:{})}
       }
       if(!inquiryOnly(request)&&explicitMove(text,local)){
         const result=parseScope('{"intent":"edit","actions":["move"]}',request)

@@ -318,9 +318,10 @@ export function fieldEdits(raw:string):FieldEdit[]|undefined{
     return
   }
   if(raw.length>250||!assignment.test(raw)||/[《》？?!！]|顺便|如果|假如|等一下|所有|分别|选择|选中|字号|样式|正文格式|加粗|然后|一起|同时|语气|翻译|润色|撤销|只读|新增/u.test(raw))return
-  const plain=raw.replace(/[“「"]([^“”「」"。，,；;]{1,48})[”」"]/gu,(all,phrase)=>assignment.test(phrase)?all:phrase)
+  const plain=raw.replace(/(?:[，,；;]|(?<=[”」"]))\s*(?:其他|其余|其它)(?:内容|文字|部分|格式|样式)?(?:都)?保留[。.]*$/u,'').replace(/[“「"]([^“”「」"。，,；;]{1,48})[”」"]/gu,(all,phrase)=>assignment.test(phrase)?all:phrase)
   if(/[“”「」"]/u.test(plain))return
   const words=plain.trim().replace(/[。.]\s*$/u,'').replace(preservation,'')
+    .replace(/第[一1]页的?封面(?=的?[主副]?标题)/u,'封面')
     .replace(/^(?:请你?|你帮我|帮我|麻烦你?|替我|给我|先|再|接着|，|,|。| )*(?:把|将)?(?:在(?=(?:这(?:一|张)?页|当前页|本页|第[零一二两三四五六七八九十\d]+页|封面|封底)))?(?:这(?:一|张)?页|当前页|本页|第[零一二两三四五六七八九十\d]+页|封面|封底)?的?/u,'')
   // ASR may omit every comma, including the one between complete
   // left/right addresses. Never split on a position noun in the value alone.

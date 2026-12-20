@@ -1,3 +1,4 @@
+import { referenceFont, resolveSlideRequest } from './workspace-passages'
 import { resolveTableRequest, type CellProof } from './workspace-cells'
 import { matchingFormat,metricAnswer,metricContext,planSeries,summarizeMetric } from './workspace-metrics'
 import { relativeLayout } from './workspace-layout'
@@ -10,7 +11,7 @@ import { modelObject } from './workspace-intent'
 import type { EditorPosition, WorkLease, WorkScope } from './workspace'
 
 type Data = Record<string,any>
-type Plan = {cellProof?:CellProof;args:{operations:Data[];createName?:string}}
+type Plan = {protectSlide?:boolean;cellProof?:CellProof;args:{operations:Data[];createName?:string}}
 type Area = {sheetId:string; range:string}
 type Page = {id:string;elements:Data[];notes?:string;design?:Data}
 type Tab = {sheetId:string;name:string;lastUsedRow:number;lastUsedColumn:number}
@@ -235,6 +236,12 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
   ask:(prompt:string)=>Promise<string>,previous?:string):Promise<Plan|{answer:string}>{
   const write=scope.intent!=='read'
   if(write&&!lease.capabilities.has(doc.apply))throw Error('当前文档只读或已锁定')
+  if (scope.slideRequest) {
+    const result = await resolveSlideRequest(doc, scope.slideRequest, ask)
+    if ('answer' in result) return result
+    if (!write) deny()
+    return compilePlan(result, doc, scope, false, true, instruction)
+  }
   if (scope.tableRequest) {
     const result = resolveTableRequest(doc, scope.tableRequest)
     if ('answer' in result) return result
@@ -400,7 +407,7 @@ function compilePlan(data:Data,doc:WorkDocument,scope:WorkScope,author:boolean,w
   const name=ops.find(item=>item.op==='rename'||item.op==='renameWorkbook')
   const createName=doc.missing||doc.mode==='presentation'&&doc.blank&&ops.some(op=>op.op==='addSlide')?
     (name?.text??name?.name??doc.view.title??'新文档'):undefined
-  return {args:{operations:ops,...createName?{createName}:{}}}
+  return {...(scope.protectSlide||scope.slideRequest?{protectSlide:true}:{}),args:{operations:ops,...createName?{createName}:{}}}
 }
 
 export async function verifyChanges(doc:WorkDocument,plan:Plan,revision:unknown,lease:WorkLease) {
@@ -438,6 +445,38 @@ export async function verifyChanges(doc:WorkDocument,plan:Plan,revision:unknown,
           if(after?.text?.trim()!==op.text.trim())deny()
         }else if(op.quote!==undefined?element?.text?.slice(op.start,op.start+op.text.length)!==op.text:
           element?.text?.trim()!==op.text.trim())deny()
+      }
+    }
+    if (plan.protectSlide) {
+      for (const [id, after] of targets) {
+        const before = [...doc.pages.values()].find((p) => p.id === id)
+        const fields = (after as Data).fields
+        if (
+          !before ||
+          !Array.isArray(fields) ||
+          before.elements.length !== fields.length ||
+          before.notes !== after?.notes
+        )
+          return deny()
+        for (const field of before.elements) {
+          const next = fields.find(
+            (f: Data) => f.id === field.id && f.role === field.role && f.section?.from === field.section?.from,
+          )
+          const edit = ops.find(
+            (op) =>
+              op.slideId === id &&
+              op.elementId === field.id &&
+              op.data?.field?.role === field.role &&
+              op.data.field.section?.from === field.section?.from,
+          )
+          if (!next || next.text !== (edit?.text ?? field.text)) deny()
+          if (!edit && !same(next.style, field.style)) deny()
+          if (edit) {
+            const ref = edit.data.restore ? referenceFont(before, field) : undefined
+            if (ref && next.style?.font !== ref.font) deny()
+            if (['pt', 'bold', 'color', 'align'].some((k) => field.style?.[k] !== next.style?.[k])) deny()
+          }
+        }
       }
     }
     for(const [i,slide] of add.entries()){
