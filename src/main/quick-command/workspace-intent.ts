@@ -1,6 +1,8 @@
 // This is local *admission*, never an edit plan. It limits what a live
 // microphone may forward. Applications, targets, fields and operations are
 // resolved separately against the capabilities of the visible document.
+import { isDeepStrictEqual } from 'node:util'
+import { pairedCopy } from './spoken-copy'
 import {valueCheck} from './table-receipt'
 import { gridInspection } from './grid-inspection'
 import { deckCheck } from './editor-inspection'
@@ -154,4 +156,68 @@ export function modelObject(raw:string):Record<string,any> {
   try { parsed=JSON.parse(body) } catch { throw Error('操作方案不完整，未写入文档') }
   if(!parsed || Array.isArray(parsed) || typeof parsed!=='object') throw Error('操作方案无效')
   return parsed
+}
+
+// Only thrown before any editor acquisition. An uncertain save, switch or
+// cancelled recognition must never be mistaken for a missed classification.
+export class UnresolvedWorkScope extends Error {}
+
+// An unrelated, fully specified assignment after a miss still goes
+// through normal classification, live target resolution and verification.
+export function independentWork(request: WorkRequest, previous: WorkBinding | undefined) {
+  const { text, local, binding, observed } = request
+  if (
+    !binding ||
+    !previous ||
+    !sameBinding(binding, previous) ||
+    !local ||
+    request.readOnly ||
+    request.opening ||
+    request.following ||
+    (observed && (observed.office || !sameBinding(binding, observed.binding))) ||
+    deniedWork(text) ||
+    deniedWork(local) ||
+    inquiryOnly(request)
+  )
+    return false
+  if (
+    [text, local].some((s) =>
+      /如果|要是|接着|然后|再|继续|刚|那|这|之前|先前|上次|上一步|前一|指定|选[区中]|所选|上一|下一|同[一上样]|照着|按照|原[来先]|剩下|上面|下面|它|其[他余]|也|还是|成功|完成|失败|撤|相同|前面|一起|都|等|保留|除了|另外|类似|一样|换回|改回|以此|对应|另一个|刚说|新[的建]/u.test(
+        s,
+      ),
+    )
+  )
+    return false
+  if (binding.mode === 'spreadsheet') {
+    const plan = tableRequest(text)
+    if (
+      plan?.kind !== 'numbers' ||
+      plan.protect ||
+      plan.changes.length !== 1 ||
+      !isDeepStrictEqual(plan, tableRequest(local))
+    )
+      return false
+    const change = plan.changes[0]!
+    return change.op === 'set' && !change.limit && /^[\p{L}\d]{2,18}的[\p{L}\d]{2,18}$/u.test(change.target)
+  }
+  if (binding.mode !== 'presentation') return false
+  const a = explicitPages(text), b = explicitPages(local)
+  if (
+    a.length !== 1 ||
+    a[0]! <= 0 ||
+    !isDeepStrictEqual(a, b) ||
+    ![text, local].every((s) => /第[一二两三四五六七八九十\d]+页/u.test(s))
+  )
+    return false
+  const point = slideRequest(text)
+  if (point)
+    return (
+      point.kind === 'point' &&
+      !point.rewrite &&
+      point.index > 0 &&
+      !point.protect &&
+      isDeepStrictEqual(point, slideRequest(local))
+    )
+  const copy = pairedCopy(text, local)
+  return !!copy && !copy.implicitColumns && !copy.pairedColumns && copy.words === copy.other
 }

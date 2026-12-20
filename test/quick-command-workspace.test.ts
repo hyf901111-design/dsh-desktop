@@ -3432,3 +3432,17 @@ it('does not turn a shorthand request for a rewrite or a correction into literal
     expect(slideRequest('第三页最后一条' + verb)).toBeUndefined()
   }
 })
+
+it('distinguishes a failed scope check from an editor or save failure', async () => {
+  const { UnresolvedWorkScope } = await import('../src/main/quick-command/workspace-intent')
+  const f = trainingSlides(),
+    snapshot = f.after()
+  await expect(f.say('请把第三页左栏小标题改成备用物资', '请把第三页右栏小标题改成备用物资')).rejects.toBeInstanceOf(
+    UnresolvedWorkScope,
+  )
+  expect(f.editor).not.toHaveBeenCalled()
+  const result = await f.say('把第七页的主标题改成出勤登记').catch((e) => e)
+  expect(result).toBeInstanceOf(Error)
+  expect(result).not.toBeInstanceOf(UnresolvedWorkScope)
+  expect(f.after()).toEqual(snapshot)
+})

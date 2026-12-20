@@ -19,7 +19,7 @@ import { rankWitness, tableControl, tableRequest, type TableRequest } from './ta
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
-import { modelObject, deniedWork, explicitPages, inquiryOnly, namedModes, sameBinding, workMode, type WorkBinding, type WorkMode, type WorkRequest } from './workspace-intent'
+import { UnresolvedWorkScope, modelObject, deniedWork, explicitPages, inquiryOnly, namedModes, sameBinding, workMode, type WorkBinding, type WorkMode, type WorkRequest } from './workspace-intent'
 import { protectedAssignment, protectedColumn, visualAssignment } from './workspace-visual'
 import { pairedCopy, type SpokenCopy } from './spoken-copy'
 import { confirmedTemplateBrief, directStyleLookup, literalRead, slideQuery, presentationAgreement, FieldQuestion, presentationActions, matchesPresentationUndo } from './workspace-presentation'
@@ -542,7 +542,7 @@ export class WorkspaceRunner {
     guard()
     if(!scope&&binding?.mode==='presentation'&&request.local&&disputedEditNumbers(request.text,request.local))
       throw Error('两次识别的数字不一致，原稿未改。请重说原文和要替换的数字')
-    if(!scope) throw Error('没有确认要操作的文档或范围，请说清要改哪里')
+    if(!scope) throw new UnresolvedWorkScope('没有确认要操作的文档或范围，请说清要改哪里')
     // A speculative column synonym must not monopolise the serial
     // command queue. Share one budget across all predicates, even when
     // the account transport takes extra time to honour cancellation.

@@ -13,7 +13,7 @@ import { gridInspection } from './grid-inspection'
 import { alignTableNames } from './table-agreement'
 import { inspectionProof, sameDeckCheck } from './editor-inspection'
 import { tableRequest } from './table-request'
-import { deniedWork, inquiryOnly, namedModes, sameBinding, workAdmission, workCandidate, type WorkRequest, type WorkTransition } from './workspace-intent'
+import { independentWork, UnresolvedWorkScope, deniedWork, inquiryOnly, namedModes, sameBinding, workAdmission, workCandidate, type WorkRequest, type WorkTransition } from './workspace-intent'
 import { preservesOtherFields } from './workspace-fields'
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
@@ -80,6 +80,7 @@ export class CommandController {
   private editorAtSpeech?:WorkRequest['observed']
   private markedAt?:number
   private failureRevision = 0
+  private scopeMiss?:{revision:number; binding:WorkRequest['binding']}
   private previewRevision = 0
   private pressed = false
   private previewTimer?: ReturnType<typeof setTimeout>
@@ -559,7 +560,11 @@ export class CommandController {
         const modes=namedModes(spoken)
         const opening:WorkTransition|undefined=!following&&modes.length===1&&modes[0]!==binding?.mode?
           {mode:modes[0]!,source:binding}:undefined
-        this.dispatch(spoken,true,true,{text:spoken,local,binding,opening,following,observed,readOnly:topicRead||lateRead||failureRevision!==this.failureRevision})
+        const next:WorkRequest={text:spoken,local,binding,opening,following,observed,readOnly:!!(topicRead||lateRead)}
+        if(failureRevision!==this.failureRevision&&
+           !(this.scopeMiss?.revision===this.failureRevision&&failureRevision+1===this.failureRevision&&
+             sameBinding(binding,workspace.current())&&independentWork(next,this.scopeMiss.binding)))next.readOnly=true
+        this.dispatch(spoken,true,true,next)
         return
       }
       let text = cloud === undefined ? (reviewOnly ? undefined : local) : confirmedTranscript(local,cloud,preferClient)
@@ -774,11 +779,19 @@ export class CommandController {
           if (!task.signal.aborted) {
             if (error instanceof ManualTakeover) { this.takeOver(); continue }
             this.failureRevision++
-            // A separate question can still inspect the bound document.
-            // Never apply a queued change or undo after a failed dependency.
+            // Only a scope miss before acquiring an editor may leave a
+            // separately addressed assignment eligible. Never release an
+            // existing read-only restriction or a failed save/transition.
+            this.scopeMiss = error instanceof UnresolvedWorkScope && work?.binding && !work.readOnly &&
+              !work.opening && !work.following && !work.observed?.office &&
+              sameBinding(work.binding,this.workspace?.current())
+              ? {revision:this.failureRevision,binding:work.binding} : undefined
             this.pending = this.pending.filter(item=>{
               if(item.ui){item.ui.readOnly=true;return true}
-              if(work && item.work){item.work.readOnly=true;return true}
+              if(work && item.work){
+                if(!this.scopeMiss||!independentWork(item.work,this.scopeMiss.binding))item.work.readOnly=true
+                return true
+              }
               return independentNavigation(item)
             })
             this.lastSend = ''

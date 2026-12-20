@@ -455,3 +455,91 @@ it('suspends a quoted change before it can reach either the office or UI planner
   expect(withdrawnRequest('查一下 Holdings 的数量')).toBe(false)
   expect(withdrawnRequest('在备注输入前面的操作不算数了')).toBe(false)
 })
+
+it.each(['early', 'late', 'save', 'dependent'] as const)(
+  'bounds recovery to an independently addressed queue item after a scope miss (%s)',
+  async (when) => {
+    const { UnresolvedWorkScope } = await import('../src/main/quick-command/workspace-intent')
+    const binding = { mode: 'presentation', sessionId: 'open', ownerAccountId: 'user', generation: 'v1' }
+    let speak!: (text: string, tail?: Promise<void>) => void, fail!: () => void, release!: () => void
+    const ready = new Promise<void>((resolve) => {
+      fail = resolve
+    })
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const desktop = vi.fn(async () => '')
+    const work = vi.fn(async (r: { text: string; readOnly?: boolean }) => {
+      if (r.text.includes('茶园')) {
+        await ready
+        if (when === 'save') throw Error('回执未确认')
+        throw new UnresolvedWorkScope('未确认操作范围')
+      }
+      return 'ok'
+    })
+    const prepare = vi.fn()
+    const panel = new CommandController(
+      {
+        startCommand(request, send) {
+          speak = (text, tail) =>
+            send({ ...request, type: 'utterance', text }, async () => {
+              if (tail) await tail
+              return text
+            })
+          return { ok: true, source: 'cloud' }
+        },
+        stop: vi.fn(),
+        cancel: vi.fn(),
+      },
+      { clientFocused: () => true, run: desktop, dispose: vi.fn() },
+      vi.fn(),
+      undefined,
+      undefined,
+      undefined,
+      { current: () => binding, run: work, prepare },
+    )
+    try {
+      panel.microphone()
+      speak('把第三页的标题改成茶园管理')
+      await vi.waitFor(() => expect(work).toHaveBeenCalledTimes(1))
+      speak(
+        when === 'dependent' ? '把这页的标题改成园艺实习' : '把第四页的标题改成园艺实习',
+        when === 'late' ? pending : undefined,
+      )
+      if (when !== 'late') await vi.waitFor(() => expect(prepare).toHaveBeenCalledTimes(1))
+      fail()
+      await new Promise((r) => setTimeout(r, 10))
+      release()
+      await vi.waitFor(() => expect(work).toHaveBeenCalledTimes(2))
+      expect(!!work.mock.calls[1]![0].readOnly).toBe(when === 'dependent' || when === 'save')
+      expect(desktop).not.toHaveBeenCalled()
+    } finally {
+      fail()
+      release()
+      panel.dispose()
+    }
+  },
+)
+it('requires a fixed document and an absolute corroborated destination after an unresolved request', async () => {
+  const { independentWork } = await import('../src/main/quick-command/workspace-intent')
+  const binding = { mode: 'spreadsheet', sessionId: 'page', generation: 'v1', ownerAccountId: 'one' }
+  const text = '把南郊区的到货量改成二十'
+  const q = { binding, text, local: '把南郊区的到货量改成20。' }
+  expect(independentWork(q, binding)).toBe(true)
+  for (const a of [
+    { ...q, readOnly: true },
+    { ...q, local: q.local.replace('20', '21') },
+    { ...q, local: q.local.replace('南', '北') },
+    { ...q, observed: { at: 100, binding: { ...binding, generation: 'v2' } } },
+    { ...q, binding: { ...binding, sessionId: 'elsewhere' } },
+  ])
+    expect(independentWork(a, binding)).toBe(false)
+  for (const bad of [
+    '把那里的到货量改成二十',
+    '把南郊区的到货量再加五',
+    '把上一行的到货量改成七',
+    '只读一下南郊区的到货量',
+    '把南郊区的到货量改成二十然后再关掉窗口',
+  ])
+    expect(independentWork({ binding, text: bad, local: bad }, binding)).toBe(false)
+})
