@@ -1,0 +1,137 @@
+import { safeInterfaceQuery, type InterfaceChange } from '../../shared/command-interface'
+import { searchLiteral, splitReadback } from './interface-clauses'
+import { syllables } from './interface-sounds'
+
+type Scope = 'scheduled' | 'integrations' | 'knowledge'
+type Facet = 'status' | 'type'
+type Search = { literal: string; reset: Facet[]; exact: boolean; scope?: Scope }
+const invalid = '未能核对完整的搜索范围和关键词，请在当前列表重新指定'
+const quoted = /^(?:“([^”]+)”|「([^」]+)」|‘([^’]+)’|"([^"]+)"|'([^']+)'|《([^》]+)》)$/u
+const fieldNames = { 状态: 'status', 类型: 'type' } as const
+const known = Object.keys(fieldNames) as (keyof typeof fieldNames)[]
+const labelSounds = (s: string) =>
+  syllables(s)
+    .replace(/(^|\.)n/gu, '$1l')
+    .replace(/([aei]n)g(?=\.|$)/gu, '$1')
+// The two facet labels are a closed set. A second recording must
+// identify BOTH fields literally. Never apply this to search data.
+function resetPair(raw: string) {
+  const pair =
+    /^(?:任务)?(\p{Script=Han}{2})(?:和|跟|、|及|与)?(?:任务)?(\p{Script=Han}{2})(?:这两[个项])?(?:都|全|一起|全部)?(?:调|改|切|设|换|设置|恢复|还原)(?:到|成|回|为)?[，,。]?(?:全部|所有|不限)[，,。]?(?:再|然后|接着|并|顺便)?/u.exec(
+      raw,
+    )
+  if (!pair) return
+  const heard = [pair[1]!, pair[2]!]
+  const names = heard.map((s) => known.find((n) => n === s || labelSounds(n) === labelSounds(s)))
+  if (!names[0] || !names[1] || names[0] === names[1]) throw Error(invalid)
+  return { length: pair[0].length, exact: heard.every((word, i) => word === names[i]) }
+}
+function literal(text: string) {
+  const raw = text.trim().replace(/^[，,：:]+|[，,。]+$/gu, '')
+  const quotedWord = quoted.exec(raw)?.slice(1).find(Boolean)
+  const term = quotedWord ?? raw
+  if (
+    !safeInterfaceQuery(term) ||
+    !term.trim() ||
+    term.length > 52 ||
+    (!quotedWord &&
+      /[，,。！!？?；;「」《》‘’“”"']|然后|同时|还要|取消|顺便|再[给把搜改查]|看看|剩几|多少|几[条项份个]|别[动改切]|执行|条件|筛选|搜索|关键[词字]|改[成为]|输入|提交|发送|删除|清空|打开|查找|搜索框|^([啊呀吧哈呗哦]|一下|一搜|现在|这个|什么)$/u.test(
+        term,
+      ))
+  )
+    throw Error(invalid)
+  return term
+}
+
+// Bind a complete noun phrase before processing individual control
+// labels. "用 … 搜" and "搜 …" have opposite literal boundaries. The
+// grammatical head of "含 X 的文件" is 文件, not part of the keyword.
+export function scopedSearch(raw: string): Search | undefined {
+  if (raw.length > 140 || !/(?:搜|查找|检索)/u.test(raw)) return
+  const text = raw
+    .trim()
+    .replace(/^(?:请你?|帮我|替我|麻烦你?|给我|就|在|先|再|这里|这儿|[，,\s]){0,6}/u, '')
+    .replace(/[。!！\s]+$/u, '')
+  // Do not leave a second directive for a looser parser to execute on
+  // its own when the first clause could not be bound in its entirety.
+  const structured =
+    /^(?:(?:用|拿|以)(?![^，,。]{0,16}(?:搜索|查找|检索)(?:框|栏)).{1,68}?(?:搜|查找|检索)|(?:搜(?:索|一搜|搜)?|查找|检索)(?:一?下)?(?:名(?:字|称)里?|文件名里?)?(?:带|含|包含))/u.test(
+      text,
+    )
+  const observation = structured && splitReadback(text)
+  if (observation && searchLiteral(observation.head)) return // existing search + readback path
+  if (
+    /[？?]|[吗嘛呢]$|能否|如果|假设|假如|要不要|是否|不对|等一下|算了|刚才说|转述|比如|说明|叫什么|是什么/u.test(text)
+  ) {
+    if (structured) throw Error(invalid)
+    return
+  }
+  const keep =
+    /^(?:(?:按照|按|沿用|保持|在)?(?:当前|现在|此时|目前|现有|已有|原来|这个)(?:的|这批|这些|这个)?(?:筛选条件|条件|范围|列表|结果|分类)(?:不变|下|之内|里|内|中)?[，,。]?(?:再|就|继续|帮我)?)/u.exec(
+      text,
+    )
+  const pair = keep ? undefined : resetPair(text)
+  const body = text.slice(pair?.length ?? keep?.[0].length ?? 0).trim()
+  const target =
+    /(?:[，,。])?(?:就|仅|只)?(?:用|在|通过)(?:当前|这个|这里|本)(分类|列表|页面)?的?(?:搜索|查找|检索)(?:框|栏)(?:里|中)?[哈啊哦吧呗]?$/u.exec(
+      body,
+    )
+  const words = target ? body.slice(0, target.index).trim() : body
+  const front =
+    /^(?:用|拿|以)(?:关键[词字])?[：:]?(.{1,68}?)(?:这[个组]词|作为关键[字词]|这个关键[字词])?[，,。]?(?:来|去|给我)?(?:搜索|搜一搜|搜搜|搜|查找|检索)(?:一?下)?(?:就好|就行|谢谢)?[哈啊哦吧呗呀]?$/u.exec(
+      words,
+    )
+  const contains =
+    /^(?:搜(?:索|一搜|搜)?|查找|检索)(?:一下|下)?(?:名(?:字|称)里?|文件名里?)?(?:带有?|含有?|包含)(.{1,62}?)的(?:那些|那几[个份])?(文件|资料|文档|任务|工具|条目|结果)?(?:就好|就行)?[啊哈吧哦呀呗]?$/u.exec(
+      words,
+    )
+  const ordinary =
+    pair && /^(?:搜(?:索|一搜|搜)?|查找|检索)(?:一?下)?(?:关键[词字])?(.+?)(?:就好|就行)?[啊哈吧哦呀呗]?$/u.exec(words)
+  if (!front && !contains && !ordinary) {
+    const incomplete = structured && /再|然后|并|顺便|同时|清[除空]|[改切换调设][成到为回]|重置|取消|恢复|筛选|只看|打开|收起|展开/u.test(words)
+    if (incomplete || pair || (target && /^(?:搜|查找|检索|用)/u.test(words))) throw Error(invalid)
+    return
+  }
+  const term = literal((front ?? contains ?? ordinary)![1]!)
+  const noun = contains?.[2]
+  const scope =
+    noun === '任务'
+      ? 'scheduled'
+      : noun === '工具' || target?.[1] === '分类' || keep?.[0].includes('分类')
+        ? 'integrations'
+        : noun && ['文件', '文档', '资料'].includes(noun)
+          ? 'knowledge'
+          : undefined
+  if (scope && pair && scope !== 'scheduled') throw Error(invalid)
+  if (contains && term.length === 1 && !quoted.test(contains[1]!)) throw Error('请说清要查找的原词')
+  return {
+    literal: term,
+    scope: scope ?? (pair ? 'scheduled' : undefined),
+    reset: pair ? ['status', 'type'] : [],
+    exact: pair?.exact ?? true,
+  }
+}
+
+export function checkedSearch(
+  primary: string,
+  local: string | undefined,
+  surface: string,
+  resolve: (a: string, b: string) => string | undefined,
+): InterfaceChange[] | undefined {
+  if (surface !== 'scheduled' && surface !== 'integrations') return
+  const a = scopedSearch(primary)
+  const b = local ? scopedSearch(local) : a
+  if (!a && !b) return
+  if (
+    !a ||
+    !b ||
+    (a.scope && a.scope !== surface) ||
+    (b.scope && b.scope !== surface) ||
+    a.reset.join() !== b.reset.join() ||
+    (!a.exact && !b.exact)
+  )
+    throw Error(invalid)
+  const value = a.literal === b.literal ? a.literal : a.reset.length ? undefined : resolve(a.literal, b.literal)
+  if (!value) throw Error(invalid)
+  return [...a.reset.map((field): InterfaceChange => ({ field, value: 'all' })), { field: 'search', value }]
+}

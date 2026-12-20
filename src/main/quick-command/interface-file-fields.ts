@@ -15,7 +15,7 @@ export interface FileReference {
 }
 
 const fieldNames = {
-  name: /名字|名称|文件名|叫|标题/u,
+  name: /全名|名字|名称|文件名|叫|标题/u,
   bytes: /体积|大小|多大|字节|占(?:用|了)|容量/u,
   source: /来源|哪来的|哪儿来的/u,
   format: /格式|类型|后缀|扩展名/u,
@@ -40,7 +40,7 @@ export function fileQuestion(raw: string) {
   if (!previous && !ordinal.test(s)) return
   if (
     !previous &&
-    !/什么|啥|多少|叫|多大|哪|谁|几|名字|名称|念|读|讲|说|告诉|来源|何时|[吗呢]|看一?下|报一?下/u.test(s)
+    !/什么|啥|多少|叫|多大|哪|谁|几|名字|名称|全名|念|读|讲|说|告诉|来源|何时|[吗呢]|看一?下|报(?:给我|我|一)?下/u.test(s)
   )
     return
   return { s, previous, fields }

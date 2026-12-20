@@ -1,6 +1,7 @@
 import { beginsAssignment, formCandidate, formFilter, knowledgeFormPreview, undoSortField, viewForm } from './interface-form'
 import { fileQuestion,fileRead,type FileReference } from './interface-file-fields'
 import { boardRequest } from './interface-spatial'
+import { scopedSearch } from './interface-search'
 import { spokenKeyword } from './interface-list-action'
 import { searchLiteral } from './interface-clauses'
 import { analysisCandidate } from './interface-analysis'
@@ -68,6 +69,12 @@ function filterPlan(raw:string,base:KnowledgeFilter){
   const text=words(raw)
   const protect=!!protectedInterfaceRead(text)
   if(undoFileFilter(text))return 'undo'
+  const phrase = !protect && scopedSearch(raw)
+  if (phrase) {
+    if ((phrase.scope && phrase.scope !== 'knowledge') || phrase.reset.length)
+      throw Error('当前是知识库，请确认搜索范围')
+    return { ...base, query: phrase.literal }
+  }
   const choice=fileField(text)
   if(choice&&!protect){
     const {selected,sources}=fileFacets(choice.value)

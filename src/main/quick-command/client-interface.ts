@@ -16,6 +16,7 @@ import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterf
 import { factsFor, interfacePlan, interfaceVeto, previousShellFields, type InterfacePlan, type InterfaceNavigation, type ViewNavigation, type InterfaceStep } from './interface-intent'
 
 import { fileQuestion } from './interface-file-fields'
+import { checkedSearch } from './interface-search'
 import { nativeCandidate, runNativeView, type InterfaceCommand, type ViewPort, type LibraryHistory } from './interface-native'
 export type { InterfaceCommand } from './interface-native'
 import { classify, selectOption, spokenOption, sameSpokenViewCommand, type Interpret } from './interface-choice'
@@ -220,8 +221,14 @@ export class ClientInterface {
     }
     const totals=countAllTasks(view,text,local)
     if(totals)return totals
-    const slot=request.readOnly||protectedInterfaceRead(text)||local&&protectedInterfaceRead(local)
-      ? undefined : resolveControl(text,local,view)
+    const readOnly = request.readOnly || protectedInterfaceRead(text) || (local && protectedInterfaceRead(local))
+    const scopedTerms = readOnly
+      ? undefined
+      : checkedSearch(text, local, view.surface, (a, b) => corroborateQuery(a, b, view))
+    // A whole, corroborated option has stronger evidence than a
+    // partially heard assignment. It is still checked against the plan.
+    const option = !readOnly && !scopedTerms && local ? spokenOption(text, local, view) : undefined
+    const slot = readOnly || scopedTerms || option ? undefined : resolveControl(text, local, view)
     const query=protectedInterfaceRead(text)??text
     const head=viewDirective(query)
     const followUp=slot?.report??(head===query?'':query.slice(head.length))
@@ -239,12 +246,10 @@ export class ClientInterface {
     }
     const attrs=slot||followUp?undefined:readRowAttributes(view,query,local)
     if(attrs)return (view.facts.filters?view.facts.filters+'。':'')+attrs
-    const option=!slot&&local&&!request.readOnly&&!protectedInterfaceRead(text)&&!protectedInterfaceRead(local)?
-      spokenOption(text,local,view):undefined
     const counted=local&&!request.readOnly&&['scheduled','integrations'].includes(view.surface)&&view.fields.search&&
         countedViewSearch(text,local,view.groups?.results?.names??[])
     const clear=local&&!request.readOnly&&clearInCurrentGroup(text,local,view)
-    const {steps,facts,needsOption}:InterfacePlan=slot
+    const {steps,facts,needsOption}:InterfacePlan=scopedTerms?{steps:scopedTerms,facts:['filters','count','search']}:slot
       ? {steps:slot.then?[slot.change,slot.then]:[slot.change],facts:slot.report?factsFor(interfaceLabels(slot.report),view):[]}
       : counted||clear
       ? {steps:[{field:'search',value:counted||''}],facts:clear?['filters']:[]}
@@ -298,7 +303,7 @@ export class ClientInterface {
       return reply(await this.probe({token:view.token},signal),fields)
     }
     if(request.readOnly)throw Error('上一步未确认，已跳过界面变更')
-    if(local&&!needsOption&&!option&&!counted&&!clear&&!slot&&!panelConfirmed){
+    if(local&&!needsOption&&!option&&!counted&&!clear&&!slot&&!scopedTerms&&!panelConfirmed){
       if(protectedInterfaceRead(local))throw Error(rejected)
       const other=interfacePlan(local,view).steps
       const only=steps.length===1&&steps[0]

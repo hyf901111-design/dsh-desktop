@@ -1,6 +1,6 @@
 import { interfaceFields } from '../../shared/command-interface'
 import { knowledgeFormats, knowledgeSources, type KnowledgeFilter } from '../../shared/knowledge-library'
-import { safeViewReport } from './interface-clauses'
+import { safeViewReport, splitReadback } from './interface-clauses'
 import { sameLabel, syllables } from './interface-sounds'
 
 // The vocabulary is provided by the client, not learned from the current
@@ -301,14 +301,18 @@ export function retainedSortUndo(raw: string) {
     /^(.)?(?:撤[销掉回]|还原|恢复)(?:一下)?(?:最近|刚才|刚刚|刚|上次|上一步)(?:改|换|切|调|设置|调整)?(?:过|好|完)?的?(?:文件|列表)?(?:排序|顺序)(?:调整|动作|操作|变动|改动)?/u.exec(
       text,
     )
-  if (!undo || (undo[1] && !sameLabel(undo[1], '只'))) return false
-  const guard = text.slice(undo[0].length).replace(/[呀哦哈啊呗吧]$/u, '')
+  if (!undo || (undo[1] && undo[1] !== '就' && !sameLabel(undo[1], '只'))) return false
+  const guard = text
+    .slice(undo[0].length)
+    .replace(/^(?:就行|即可|就好)/u, '')
+    .replace(/^(?:之前|刚才|原先|现有|目前)的?(?=筛选|过滤|格式|来源|搜索词)/u, '')
+    .replace(/[呀哦哈啊呗吧]$/u, '')
   const keep =
     /^(?:把)?((?:其[他它]|别的|原来|当前)?(?:选[好中]的?)?(?:条件|筛选条件|筛选|范围|格式|来源|类型|搜索词)(?:.(?:格式|来源|类型|搜索词))?)(?:的|要|得|都|给我|继续|先){0,3}(.+)$/u.exec(
       guard,
     )
   if (!keep) return false
-  const fields = keep[1]!.match(/(?:格式|来源|类型|搜索词)(.)(?:格式|来源|类型|搜索词)/u)
+  const fields = keep[1]!.match(/(?:筛选条件|筛选|格式|来源|类型|搜索词)(.)(?:格式|来源|类型|搜索词)/u)
   if (fields && !['和', '与', '及', '跟', '、'].some((s) => sameLabel(s, fields[1]!))) return false
   if (!fields && /(?:条件|筛选|范围).+(?:格式|来源|类型|搜索词)/u.test(keep[1]!)) return false
   return /^(?:不动|不变|保持不变|照旧|保留|留着|别动)$/u.test(keep[2]!) || sameLabel(keep[2]!, '留着')
@@ -341,6 +345,38 @@ function ordered(text: string): Reading | undefined {
   }
 }
 
+// A filtering verb followed by a visible radio label is a field
+// assignment even without a spoken field name. A trailing count is a
+// postcondition, never permission to skip the assignment.
+function directFilter(raw:string,schema:Schema):Reading|undefined{
+  if(schema===integrations||!raw.includes('筛'))return
+  const parts=splitReadback(raw)
+  if(parts&&(followEdit.test(parts.report)||!safeViewReport(parts.report)))return
+  const head=(parts?.head??raw).replace(/[\s,，。！!]/gu,'').replace(fillers,'')
+  const match=/^(.{0,1})(?:筛选出|筛选|筛出|筛)(.+?)(?:哈|啊|哦|呀|就好|就行)?$/u.exec(head)
+  if(!match)return
+  const prefix=match[1]!
+  const exact=['','只','仅','就'].includes(prefix)
+  if(!exact&&!sameLabel(prefix,'只'))return
+  if(schema===knowledge) {
+    // Two different facets can qualify one noun. Bind both independently
+    // to literal menu choices, regardless of their order in speech.
+    const words=match[2]!.replace(/(?:(?:所有|两个|这两个|全部)?(?:过滤|筛选)条件(?:都|一起|同时)?(?:给我|要)?(?:生效|用上|应用))$/u,'').replace(/(?:的?文件|文档)$/u,'')
+    const pair=words.split(/的|和|以及|跟|与/u)
+    if(pair.length!==2)return
+    const values=pair.map((word)=>enumValue(word,schema))
+    const cells=values.flatMap(v=>v?.exact?[v.cell]:[])
+    if(cells.length!==2||cells[0]!.field===cells[1]!.field){
+      if(words.includes('的')&&cells.some(c=>c.field==='formats'))throw Error('请按列表中的来源和格式重新指定，已保留当前筛选')
+      return
+    }
+    return {cells:cells.sort((a,b)=>a.field.localeCompare(b.field)),exact,report:parts?.report??''}
+  }
+  const label=match[2]!.replace(/^(已开启|已完成|已暂停)的?任务$/u,'$1')
+  const bound=enumValue(label,schema)
+  if(!bound||bound.cell.id==='all'||!bound.exact)return
+  return {cells:[bound.cell],exact,report:parts?.report??''}
+}
 function parse(raw: string, surface: string): Reading | undefined {
   const schema = Object.hasOwn(schemas, surface) ? schemas[surface] : undefined
   if (!schema || raw.length > 125) return
@@ -351,6 +387,8 @@ function parse(raw: string, surface: string): Reading | undefined {
     if (pinned) return pinned
   }
   if (unsafe.test(raw) || !/切|调|改|设|选|重置|换|筛|过滤|排|去掉|除去|撤掉/u.test(raw)) return
+  const filter=directFilter(raw,schema)
+  if(filter)return filter
   let text = raw
     .normalize('NFKC')
     .replace(/\s+/gu, '')

@@ -64,6 +64,51 @@ it('reads task facets, changes only filters and validates state while the draft 
     expect((await state()).violations).toEqual([])
   }finally{await page.close()}
 })
+it('keeps the current results as the referent and verifies both fields before applying compound search', async () => {
+  const { page, run, get, state } = await fixture()
+  try {
+    expect(await run('仅筛全局任务，报一下现在还有几条')).toMatch(/全局任务.*条任务/)
+    expect(await run('列表只显示已开启的全局任务')).toMatch(/已开启、全局任务.*2 条任务/)
+    const snapshot = (await get({})).facts
+    for (const [a, b] of [
+      ['类型状态都改回全部，用排班搜', '状态都改回全部，用排班搜'],
+      ['类型状态都改回全部，用排班搜', '类型状态都改回全部，用晨报搜'],
+      ['用排班搜，顺便清空类型', '用排班搜，顺便清空类型'],
+      ['状态状态都调成全部，用排班搜', '状态状态都调成全部，用排班搜'],
+      ['搜含晨报的文件', '搜含晨报的文件'],
+      ['搜带晨报的任务吗', '搜带晨报的任务吗'],
+      ['用灯光搜哦，算了', '用灯光搜哦，算了'],
+    ]) {
+      await run(a!, b!).catch(() => {})
+      expect((await get({})).facts, a).toEqual(snapshot)
+    }
+    expect(await run('状态和类型都恢复全部，拿排班来搜一下')).toMatch(/全部、全部类型.*1 条任务/)
+    expect((await get({})).facts.names).toBe('名称为校对排班')
+    expect(await state()).toMatchObject({
+      text: '保留原稿',
+      hovered: true,
+      focus: 'draft',
+      visible: true,
+      filter: 'all',
+      violations: [],
+    })
+  } finally {
+    await page.close()
+  }
+})
+it('distinguishes the noun describing a search result from permission to search again', async () => {
+  const { page, run, get, state } = await fixture('plugin')
+  try {
+    expect(await run('切到 MCP 分类')).toMatch(/MCP.*2 项/)
+    expect(await run('搜下带档案的，用当前分类的搜索框')).toMatch(/1 项.*MCP/)
+    const before = (await get({})).facts
+    expect(await run('刚搜的那项启用了没，报它全名')).toMatch(/档案工具.*未启用/)
+    expect((await get({})).facts).toEqual(before)
+    expect(await state()).toMatchObject({ text: '保留原稿', hovered: true, focus: 'draft', violations: [] })
+  } finally {
+    await page.close()
+  }
+})
 it('binds keyword assignments to the active list and reads the columns of the actual results',async()=>{
   const {page,run,get,state}=await fixture()
   try{
@@ -241,6 +286,11 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     await expect(run('文件名含清单或者远航的有几份')).rejects.toThrow()
     expect(await run('当前筛选条件是什么')).toMatch(/所有文件.*共 72 个文件/)
     await expect(run('文件名带清单的资料有几份','文件名带远航的资料有几份')).rejects.toThrow()
+    expect(await run('只筛选手动上传的Excel文件，两个过滤条件都生效')).toMatch(/Excel.*手动上传.*12 个文件/)
+    expect(await run('筛 PDF 的会话生成')).toMatch(/PDF.*会话生成.*12 个文件/)
+    await expect(run('筛绘画生成的Excel，所有过滤条件都给我生效')).rejects.toThrow()
+    expect(await run('当前筛选条件是什么')).toMatch(/PDF.*会话生成.*12 个文件/)
+    await run('重置所有文件筛选')
     expect(await run('现在筛选出来的PDF文件有多少份？')).toMatch(/共 72 个文件.*PDF 24 份/)
     expect(await run('当前筛的是手动传还是会话生成的？','当前筛的是手动船还是会画生成的')).toMatch(/不限格式.*不限来源/)
     expect(await run('现在是按文件名称排序的吗？')).toMatch(/按更新时间降序/)

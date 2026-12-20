@@ -5,7 +5,9 @@ import { spokenOrdinal } from '../../shared/command-navigation'
 
 const ordinal=/(倒数第?|最后|第|头|前)([1-9]\d?|[一二两三四五六七八九十]{1,3})(?:个|项|条|份|名|张|篇)/gu
 function ordinalText(text:string) {
-  return text.replace(/[。\s]/gu,'').replace(/(?:首尾|头尾|第一(?:项|条|个)?和末尾)(?:的)?(?:那|这)?(?:两|二|2)?(?:个|项|条|份|名|张|篇)/gu,'第一个和最后一个')
+  return text.replace(/[。\s]/gu,'')
+    .replace(/(?:首尾|头尾)(?=的?(?:任务|工具|项目|文件|组件|技能|插件|应用|记录))/gu,'第一个和最后一个')
+    .replace(/(?:首尾|头尾|第一(?:项|条|个)?和末尾)(?:的)?(?:那|这)?(?:两|二|2)?(?:个|项|条|份|名|张|篇)/gu,'第一个和最后一个')
     .replace(/(倒数第?|第)([一二两三四五六七八九十1-9]\d?)(?:的)?(?:那|这)(?:一)?(?=[个条项份张篇])/gu, '$1$2')
     .replace(/(?:开头|首[个项条]|头一[个项条]|最前[面边]?|第一[项条个])(?:和|跟|以及|还有|与)(?:最后|[末莫]尾|末[个项条]|结尾|最末)(?:(?:的)?(?:那|这)?(?:[两2]?[项条个]|俩))?/gu,'第一个和最后一个')
     .replace(/(?:最前[面边]?|开头)(?:的)?(?:那|这)?(?=[一二两三四五六七八九十1-9])/gu,'前')
@@ -87,8 +89,18 @@ const canon = (text: string) => text.normalize('NFKC').replace(/\s+/gu, '').toLo
 // Completed searches identify a set in the current snapshot. The
 // classifier and the projector must interpret that set the same way.
 // A leading imperative ("筛出已暂停的...") is still an instruction.
-const currentResult = /(?:搜(?:索)?|查找?|检索|筛选?|过滤)(?:出来的?|到了?的?|出的)[,，]?(?:这|那)(?:[一二两三四五六1-6])?[条项个]/u
+const currentResult = /(?:搜(?:索)?|查找?|检索|筛选?|过滤)(?:出来的?|到了?的?|出的|过?的)[,，]?(?:这|那)(?:[一二两三四五六1-6])?[条项个]/u
 const statusQuestion = /(?:开关|启用|开启|暂停|完成|执行|运行)(?:状态|了?没(?:有)?|了?吗|了?么|着没)/gu
+
+// Completed-action modifiers ("我刚刚查的那条") bind to
+// existing rows. They may never create a new search or change a state.
+export function resultObservation(raw:string) {
+  const text=canon(raw).replace(/[。,!?、]/gu,'')
+  if(text.length>100||!currentResult.test(text)||!rowQuestion(text))return
+  const rest=text.replace(currentResult,'结果').replace(statusQuestion,'状态')
+  if(/刚才说|假如|如果|别人|同事|取消|不要|不对|算了|别(?!的|为)|提交|密码|验证|私钥|删除|授权|支付|转账|上传|下载|发送|粘贴|点击|重置|改|再搜|再查|输入|运行|执行|清空|设置|切换|关掉|打开|开[启关]|暂停|启用|停用|关闭|把|动手|只看|只留/u.test(rest))return
+  return text.replace(/^(?:我|刚才|刚刚|刚|上次|这次|之前|现在|当前|给我|帮我|替我|你){0,5}(?=(?:搜|查|检索|筛|过滤))/u,'')
+}
 
 export function rowQuestion(text: string) {
   if(!attribute.test(text)||!detail.test(text)||!inquiry.test(text))return false

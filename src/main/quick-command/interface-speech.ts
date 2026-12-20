@@ -1,5 +1,5 @@
 import { pairedUsageInspection } from './interface-usage'
-import { positionQuestion } from './interface-rows'
+import { positionQuestion,resultObservation } from './interface-rows'
 import { shellFacts, pendingShellRead } from './interface-shell'
 import { rowSlice, pendingRowSlice } from './interface-slice-language'
 import { sizeRelation } from './interface-board-relation'
@@ -25,6 +25,8 @@ const danger = /(?<![分差类级特区识个])别(?!的|为)|不要|不许|禁�
 // the ASR spelling of the alternatives is uncertain. No option is set.
 export function fileFilterStatus(raw:string){
   const text=raw.replace(/[\s，,。！!]+/gu,'')
+  const facet=/^(?:请你?|麻烦你?|帮我|给我|看一?下|看看|查一?下|核对一?下|告诉我){0,4}(?:目前|当前|现在)?(?:知识库的?)?(?:文件|文件列表|资料)的?(来源|格式)(?:和|跟|、|以及|与)?(来源|格式)(?:都|现在|目前|当前)?(?:有什么|有哪些|有啥|什么)?(?:限制|条件|筛选|选项)(?:是什么|有啥|是啥|有哪些)?(?:还有|以及|顺便|和|再)?(?:目前|现在|当前)?(?:一共|总共|还剩|还有|有)?(?:多少|几)[份项个条](?:文件|资料)?(?:呢|呀|啊|哦|来着|[?？]){0,2}$/u.exec(text)
+  if(facet&&facet[1]!==facet[2])return true
   return /^(?:请|帮我|看看|核对一下|查一下|告诉我){0,4}(?:现在|当前|目前)(?:知识库|文件列表|文件|资料)?(?:的)?(?:筛选?的|选[中择]?的|筛选条件|筛选范围|文件来源|格式筛选|来源筛选)(?:是|到底是|算是)?(?:什么|啥|哪种|哪些|哪一项|哪个|(?:手动|会话|文件|上传|生成|全部|所有|收藏|PDF|Excel|Word|PPT|演示|表格|图片)[\p{Script=Han}A-Za-z]{0,10}还是[\p{Script=Han}A-Za-z]{1,12})(?:的|呢|了|呀|啊|吧|吗|嘛|[？?]){0,4}$/iu.test(text)&&
     !/取消|发送|删|执行|说|打开|改|切换|不要|等等|算了|不用|如果|撤销|新建|别|再把|保存|下载|提交|密码|授权/u.test(text)
 }
@@ -64,6 +66,8 @@ export function recentCardQuestion(text:string){
 
 export function protectedInterfaceRead(raw:string,partial=false):string|undefined {
   if(shellFacts(raw))return '查询当前界面的显示状态'
+  const observation=resultObservation(raw)
+  if(observation)return observation
   if(positionQuestion(raw))return raw.trim()
   // Seed can segment one spoken qualifier into several fragments. This
   // normalization is limited to a read-only question, never literal input.
