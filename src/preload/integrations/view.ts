@@ -1,4 +1,5 @@
 import { connectionOutline,publicOrigin,type IntegrationWorkspaceCommand,type IntegrationWorkspaceState } from '../../shared/management-workspace';
+import { bindNames, inspectNames } from '../command-row-inspection';
 import { registerCategoryList } from './list-inspection';
 import { WorkspaceSurfaceHost } from '../workspace-surface-host';
 import { workspaceBackButton, mountWorkspaceTopbarStyles, workspaceAppHeading } from '../workspace-topbar';
@@ -11,6 +12,9 @@ import { integrationStyles } from './style';
 import { renderSkillMarkdown } from './skill-markdown';
 import { legacyPreviewMarkup, legacyPreviewStyles } from './legacy-view';
 import type { LegacySkillPreviewItem } from '../../shared/integration-ui';
+function matchesIntegration(row:IntegrationRow, query:string) {
+    return (row.name + ' ' + row.description).toLocaleLowerCase().includes(query.toLocaleLowerCase());
+}
 const icons = {
     more: '<circle cx="4" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="10" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="16" cy="10" r="1" fill="currentColor" stroke="none"/>',
     chevron: '<path d="m5 8 5 5 5-5"/>',
@@ -511,6 +515,12 @@ export class IntegrationView {
         this.root.innerHTML = `<header class="ig-chrome workspace-app-topbar">${route.page === 'list' ? '' : workspaceBackButton('','previous-page')}${workspaceAppHeading('plugin')}</header><div class="ig-scroll"><div class="ig-content"><header class="ig-heading"><div>${route.page === 'list' ? '' : `<h1 ${route.page==='detail' && currentRow?.kind!=='plugin'?'data-ui-preserve':''}>${esc(this.title())}</h1>`}${subtitle ? `<p class="ig-subtitle" ${route.page==='detail' && currentRow?.kind!=='connection'?'data-ui-preserve':''}>${esc(subtitle)}</p>` : ''}</div><div class="ig-actions">${actions}</div></header><div class="ig-error" role="alert"></div><div class="ig-live" role="status" aria-live="polite" aria-atomic="true"></div><div class="ig-page">${this.content()}</div></div></div>`;
         if (route.page === 'list') {
             const nav = this.root.querySelector('.ig-tabs'), rendered = this.snapshot;
+            if (nav) bindNames(nav, (term, query) => {
+                if (!this.mounted || this.route.page !== 'list' || this.route.tab !== route.tab ||
+                    this.snapshot !== rendered || this.loading || this.busy || this.pendingActions.size ||
+                    this.error || this.query !== query) return;
+                return inspectNames(rendered.rows.filter(row=>row.tab===route.tab), term, query, row=>row.name, matchesIntegration);
+            });
             if (nav) registerCategoryList(nav, () =>
                 this.mounted && this.route.page === 'list' && this.snapshot === rendered &&
                 !this.loading && !this.busy && !this.pendingActions.size && !this.error
@@ -535,7 +545,7 @@ export class IntegrationView {
         }
     }
     private listContent(tab: IntegrationTab) { if (this.loading)
-        return '<p class="ig-empty" role="status">正在加载…</p>'; const all = this.snapshot.rows.filter(row => row.tab === tab), rows = all.filter(row => (row.name + ' ' + row.description).toLocaleLowerCase().includes(this.query.toLocaleLowerCase())); if (!rows.length)
+        return '<p class="ig-empty" role="status">正在加载…</p>'; const all = this.snapshot.rows.filter(row => row.tab === tab), rows = all.filter(row => matchesIntegration(row, this.query)); if (!rows.length)
         return `<div class="ig-empty"><h2>${this.query ? '没有匹配的结果' : `还没有${tabNames[tab]}`}</h2><p>${this.query ? '试试其他名称或关键词。' : tab === 'skills' ? '导入技能，或从技能市场寻找可复用的工作方法。' : `从${marketNames[marketKinds[tab]]}添加，或连接你自己的工具。`}</p>${this.query ? '' : addMenuButton()}</div>`; return `<div class="ig-list-heading"><span>${tab === 'apps' ? '连接' : tab === 'mcp' ? '服务器' : '已安装'}</span><span>${all.length} 项 · ${all.filter(row => row.enabled).length} 项已启用</span></div>${rows.map(row => `<article class="ig-row" data-row-id="${esc(row.id)}"><button class="ig-row-main" ${row.id.startsWith('builtin:')?'':'data-ui-preserve'} data-detail="${esc(row.id)}"><strong title="${esc(row.name)}">${esc(row.name)}</strong><span title="${esc(row.description)}">${esc(row.description)}</span></button><div class="ig-row-meta"><span data-enabled="${row.enabled}">${esc(row.status)}</span><span title="${esc(row.source)}">${esc(row.source)}${typeof row.toolCount === 'number' ? ` · ${row.toolCount} 个工具` : ''}</span></div><button type="button" role="switch" aria-checked="${row.enabled}" aria-label="${row.enabled ? '停用' : '启用'}${esc(row.name)}${row.toggleable===false?`，${esc(this.toggleDisabledReason(row))}`:''}" class="ig-toggle" data-toggle="${esc(row.id)}" ${row.toggleable===false?`disabled data-toggle-locked="true" title="${esc(this.toggleDisabledReason(row))}"`:''} data-mutation></button><button class="ig-more" data-more="${esc(row.id)}" aria-label="${esc(row.name)}的更多操作" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></article>`).join('')}`; }
     private toggleDisabledReason(row: IntegrationRow) { return row.toggleDisabledReason || '内置技能，保持启用'; }
     private detailToggleButton(row: IntegrationRow, primary = false) {

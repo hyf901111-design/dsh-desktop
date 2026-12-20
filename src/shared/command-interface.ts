@@ -9,7 +9,7 @@ export const interfaceFields = {
   library: { files:'文件资料', memory:'经验记忆' }
 } as const
 export type InterfaceField = keyof typeof interfaceFields
-export type InterfaceChange = { field: 'search'; value: string } | {
+export type InterfaceChange = { field: 'search'; value: string; matchedNames?:number } | {
   [K in InterfaceField]: { field: K; value: keyof typeof interfaceFields[K] }
 }[InterfaceField]
 
@@ -34,7 +34,9 @@ export type CategoryId = keyof typeof interfaceFields.category
 export type CategoryPreview = { id:CategoryId; results:InterfaceList; enabled:number }
 // Only fixed UI enumeration IDs. No search strings, row names or DOM handles.
 export type ControlSelection = { field:InterfaceField; selected:string; options:string[] }
+export type NameProjection={total:number;count:number;names:string[];equivalent:boolean;hasQuery:boolean}
 export type InterfaceSnapshot = {
+  matchedNames?:NameProjection
   token: string
   // List identity for conversational context only. Never a write token.
   listRevision?:string
@@ -69,7 +71,7 @@ export type InterfaceSnapshot = {
   selected?: Partial<Record<InterfaceField, string>>
   fields: Partial<Record<InterfaceField | 'search', readonly string[]>>
 }
-export type InterfaceRequest = { appearance?:'dark'|'light'; matchSearch?: string; requirePoint?:GuideReference; readTargets?:true;reference?:GuideReference;indicate?:number;token?:string; change?:InterfaceChange; readCategory?:CategoryId; readUsage?:true; readTaskGroup?:string }
+export type InterfaceRequest = { appearance?:'dark'|'light'; matchSearch?: string; readName?:string; requirePoint?:GuideReference; readTargets?:true;reference?:GuideReference;indicate?:number;token?:string; change?:InterfaceChange; readCategory?:CategoryId; readUsage?:true; readTaskGroup?:string }
 export type InterfaceProbe = (request:InterfaceRequest,signal:AbortSignal)=>Promise<InterfaceSnapshot>
 
 export function safeInterfaceQuery(value:unknown):value is string {

@@ -2950,3 +2950,41 @@ it('keeps the actual list distinct from intended results across turns even after
     await page.close()
   }
 })
+
+it.each([
+  ['scheduled', '任务', '晨报', '夜间', '2', '6'],
+  ['integrations', '插件项', '检索', '日历', '1', '3'],
+])(
+  'matches names on the owning %s list without leaking text from secondary fields',
+  async (surface, noun, term, alternate, n, total) => {
+    const { page, run, get, state } = await fixture(surface)
+    try {
+      const start = await get({})
+      expect(start.groups.results.count).toBe(+total)
+      const inspect = '核对一下名称包含' + term + '的' + noun + '有哪些？'
+      const filter = '帮我找出所有名称里带' + term + '的' + noun
+      const masked = await get({ token: start.token, readName: 'internal' })
+      expect(masked.matchedNames).toMatchObject({ count: 0, equivalent: false })
+      expect(JSON.stringify(masked)).not.toContain('internal')
+      expect(
+        await get({ token: start.token, change: { field: 'search', value: term, matchedNames: Number(n) } }),
+      ).toBeFalsy()
+      const live = await get({})
+      expect(
+        await get({ token: live.token, change: { field: 'search', value: 'internal', matchedNames: 1 } }),
+      ).toBeFalsy()
+      expect(await run(inspect)).toMatch(new RegExp(term + '.*' + n + ' 项.*' + term))
+      await expect(run(filter, filter.replace(term, alternate))).rejects.toThrow()
+      await expect(run(filter, inspect)).rejects.toThrow()
+      await expect(run(filter.replace(term, 'internal'))).rejects.toThrow(/其他字段/)
+      expect((await get({})).groups.results.count).toBe(+total)
+      expect(await run(filter)).toContain('已筛选')
+      expect((await get({})).groups.results.count).toBe(+n)
+      await expect(run(filter.replace(term, alternate))).rejects.toThrow(/已有内容/)
+      expect((await get({})).groups.results.count).toBe(+n)
+      expect(await state()).toMatchObject({ text: '保留原稿', hovered: true, focus: 'draft', violations: [] })
+    } finally {
+      await page.close()
+    }
+  },
+)

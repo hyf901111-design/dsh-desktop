@@ -1,5 +1,6 @@
 import { interfaceFields, safeInterfaceQuery, type InterfaceAttribute, type InterfaceChange, type InterfaceField, type InterfaceRequest,
   type InterfaceSnapshot } from '../shared/command-interface'
+import { projectNames } from './command-row-inspection'
 import { toggleHomeAppearance } from './home-theme-controls'
 import { displayedUsage, displayedRingHint } from './explore-quota'
 import { inspectCategory } from './integrations/list-inspection'
@@ -261,7 +262,7 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
     let state=observe(doc,host)
     const expected=last
     last=undefined
-    const { change, token, readCategory, readTaskGroup, matchSearch } = request
+    const { change, token, readCategory, readTaskGroup, matchSearch, readName } = request
     // Cross-filter previews are token-bound and mutually exclusive with
     // both writes and other non-default projections.
     if (
@@ -272,6 +273,7 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
         request.readUsage,
         readTaskGroup,
         matchSearch !== undefined,
+        readName !== undefined,
         request.readTargets,
         request.indicate !== undefined,
       ].filter(Boolean).length > 1
@@ -361,6 +363,19 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
         }
       }
     }
+    const project = (term: string) => {
+      if (!token || !state.root || state.busy || !state.handles.search || !term.trim() || !safeInterfaceQuery(term))
+        return
+      const anchor =
+        state.surface === 'integrations'
+          ? one(state.root, '.ig-tabs')
+          : state.surface === 'scheduled'
+            ? one(state.root, '.st-list')
+            : undefined
+      return projectNames(anchor, term, state.handles.search.value, state.groups?.results?.count)
+    }
+    const named = readName !== undefined && typeof readName === 'string' ? project(readName) : undefined
+    if (readName !== undefined && !named) return
     if(change){
       // A guide token can never write. A new command needs a fresh
       // ordinary view token and a second, live check at the control.
@@ -371,13 +386,20 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
       const { field, value } = change
       const handle = state.handles[field]
       if (!handle || (field === 'search' ? !safeInterfaceQuery(value) : !handle.options.includes(value))) return
+      const proof = field === 'search' ? change.matchedNames : undefined
+      const verified = () => {
+        if (proof === undefined) return true
+        const result = project(value)
+        return proof > 0 && !!result?.equivalent && result.count === proof
+      }
+      if (!verified()) return
       if (handle.value !== value) {
         const { node, kind, buttons, options } = handle
         const target = buttons ? buttons[options.indexOf(value)] : node
         const valid = () => {
           flush?.()
           return (
-            !signal.aborted && (!link || link.valid()) && owner === host.current() && matches(state, observe(doc, host))
+            !signal.aborted && (!link || link.valid()) && owner === host.current() && matches(state, observe(doc, host)) && verified()
           )
         }
         if (!target || !pointAtCommand(target, kind === 'button', valid)) return
@@ -459,7 +481,7 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
     const reference=request.reference&&anchors?guide.references.bind(request.reference,anchors):undefined
     if(!request.reference||reference)last={token:next,listRevision,state,owner,anchors,reference}
     if(anchors)return {token:next,...(reference?{referent:reference.index}:{}),targets:anchors.map(item=>item.slot),surface:state.surface,busy:state.busy,facts:{},fields:{}}
-    return {token:next,...(listRevision?{listRevision}:{}),...(matchSearch!==undefined?{searchMatches:state.handles.search?.value===matchSearch}:{}),...(taskPreview?{taskPreview}:{}),...(fiveHourHint?{fiveHourHint}:{}),...(state.usageVisible?{usageVisible:true as const}:{}),...(usage?{usage}:{}),...(categoryPreview?{categoryPreview}:{}),surface:state.surface,busy:state.busy,appearance:state.appearance,shell:state.shell,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups,taskTotals:state.taskTotals}
+    return {token:next,...(named?{matchedNames:named}:{}),...(listRevision?{listRevision}:{}),...(matchSearch!==undefined?{searchMatches:state.handles.search?.value===matchSearch}:{}),...(taskPreview?{taskPreview}:{}),...(fiveHourHint?{fiveHourHint}:{}),...(state.usageVisible?{usageVisible:true as const}:{}),...(usage?{usage}:{}),...(categoryPreview?{categoryPreview}:{}),surface:state.surface,busy:state.busy,appearance:state.appearance,shell:state.shell,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups,taskTotals:state.taskTotals}
   }
   return {inspect,invalidate,clearGuide:guide.clear,references:guide.references.listen,targets:()=>guide.inspect().map(entry=>entry.slot)}
 }

@@ -26,6 +26,7 @@ import { canvasIntent } from './canvas-intent'
 import { draftGuide,showGuide } from './interface-guide'
 import { factsFor, interfacePlan, interfaceVeto, previousShellFields, type InterfacePlan, type InterfaceNavigation, type ViewNavigation, type InterfaceStep } from './interface-intent'
 
+import {inspectListNames} from './inspect-names'
 import { fileQuestion } from './interface-file-fields'
 import { checkedSearch } from './interface-search'
 import { nativeCandidate, runNativeView, type InterfaceCommand, type ViewPort, type LibraryHistory } from './interface-native'
@@ -287,6 +288,15 @@ export class ClientInterface {
     if(past||priorLocal){
       if(past&&priorLocal&&past.join()!==priorLocal.join())throw Error(rejected)
       return reply(view,past??priorLocal!)
+    }
+    const reading = inspectListNames(request, view, this.probe, signal, check)
+    if (reading) {
+      const named=await reading
+      if (named.applied) {
+        this.results.clear()
+        this.list.remember(request,named.receipt,'results')
+      }
+      return named.message
     }
     const plan=listBatch(text, local, view)
     if (this.retained) {

@@ -1,3 +1,4 @@
+import {sameLabel} from './interface-sounds'
 import { safeInterfaceQuery } from '../../shared/command-interface'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 
@@ -58,7 +59,10 @@ export function namePredicate(raw: string, page: Page) {
   )
     return
   const tail = parts[3]!.replace(/^(?:所有|全部)(?:的)?/u, '')
-  const noun = scopes[page].exec(tail)
+  // Only the generic unit after a full, literal noun may be a homophone.
+  // Never repair the keyword or infer a category change.
+  const unit = page === 'integrations' && /^插件\p{Script=Han}(?=就|即|$)/u.test(tail) && sameLabel(tail[2]!, '项')
+  const noun = scopes[page].exec(unit ? '插件项' + tail.slice(3) : tail)
   const rest = tail.slice(noun?.[0].length ?? 0).replace(/^,/u, '')
   if (count.test(rest) || listing.test(rest))
     return { kind: 'inspect' as const, term: value, limit: count.test(rest) ? 0 : 5 }

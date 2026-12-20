@@ -1,3 +1,4 @@
+import { bindNames, inspectNames } from '../command-row-inspection'
 import { observeTaskCounts } from './list-totals'
 import { isFactoryAppId, type FactoryAppDestination, type NavigationShortcut, type SidebarItem } from '../../shared/navigation-shortcuts'
 import { navigationAppIconSource } from '../home-apps'
@@ -22,6 +23,8 @@ import {
 import { icons } from './icons'
 import { scheduledStyles } from './style'
 import { prepareBrowserOverlay } from '../browser/overlay-preflight'
+const matchesTask=(task:ScheduledTask,query:string)=>
+  (task.title + ' ' + task.prompt).toLowerCase().includes(query.toLowerCase())
 const escape = (s: unknown) =>
   String(s ?? '').replace(
     /[&<>"']/g,
@@ -863,14 +866,14 @@ export class ScheduledTaskView {
     const list = this.root?.querySelector('.st-list')
     if (!list || this.menuAnchor?.closest('.st-row')) return
     observeTaskCounts(list,this.tasks)
-    const tasks = this.tasks.filter(
-      (t) =>
-        (this.filter === 'all' || t.state === this.filter) &&
-        (this.typeFilter === 'all' || (t.component ? 'component' : 'global') === this.typeFilter) &&
-        `${t.title} ${t.prompt}`
-          .toLowerCase()
-          .includes(this.query.toLowerCase()),
-    )
+    const included=(t:ScheduledTask)=>
+      (this.filter === 'all' || t.state === this.filter) &&
+      (this.typeFilter === 'all' || (t.component ? 'component' : 'global') === this.typeFilter)
+    const tasks = this.tasks.filter(t=>included(t)&&matchesTask(t,this.query))
+    bindNames(list,(term,query)=>{
+      if(this.query!==query||this.root?.querySelector('.st-list')!==list)return
+      return inspectNames(this.tasks.filter(included),term,query,t=>t.title,matchesTask)
+    })
     const signature = JSON.stringify([
       this.selected,
       this.query,
