@@ -1,4 +1,5 @@
 import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
+import { recentText } from '../quick-command/recent-text'
 import { slideRequest } from '../quick-command/slide-request'
 import { officeReference } from '../quick-command/office-reference'
 import {listEnvelope, finishesListGuard} from '../quick-command/list-envelope'
@@ -49,6 +50,8 @@ function sceneProof(raw: string) {
     )
   )
     return 'guide:' + String(guideReference(raw))
+  const check=recentText(raw,true)
+  if(check)return JSON.stringify(check)
   const point=numberedRead(raw)
   if(point)return JSON.stringify(point)
   const guardedList=listEnvelope(raw)
@@ -78,7 +81,7 @@ function numberedRead(text: string) {
   return req?.kind === 'readPoint' ? req : undefined
 }
 function vetoTail(text:string,partial=false){
-  if(numberedRead(text))return false
+  if(numberedRead(text)||recentText(text,true))return false
   if(officeReference(text)||guideIntent(text)||canvasIntent(text)||partial&&(pendingCanvasGuard(text)||canvasHistoryRead(text,true))||qualifiedInterface(text,partial)||partial&&pendingViewQualifier(text))return false
   if(protectedTableRead(text)||recentMeasure(text)||partial&&pendingTableRead(text))return false
   if(withdrawnRequest(text))return true

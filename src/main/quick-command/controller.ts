@@ -10,6 +10,7 @@ import { cleanSpeech, stopCommand } from './utterance'
 import { confirmedTranscript, focusedNavigation, endListening, sendRequestKey, VoiceIntent, withoutAddress, type PrefixSyntax } from './voice-intent'
 import { GameControls, type GameTarget } from './game'
 import { deniedWork, inquiryOnly, namedModes, sameBinding, workAdmission, workCandidate, type WorkRequest, type WorkTransition } from './workspace-intent'
+import { preservesOtherFields } from './workspace-fields'
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
 import type { ClientInterface, InterfaceCommand } from './client-interface'
@@ -155,7 +156,8 @@ export class CommandController {
       !/标题|改名|名字|名称|宽|高|尺寸|大小|增大|缩小|拉长|改[为成]|调整|布局|撤|移动|选中|切换|位置|上一步|停一下|停一停|取消|我来|接管/u.test(text)
     this.clientUI?.clearChoice?.(unrelated)
     this.clientUI?.unconfirmedList?.(text,this.workspace?.current())
-    if(workAdmission(text,mode)&&!inquiryOnly({text}))this.workspace?.invalidateUndo?.()
+    if ((workAdmission(text, mode) && !inquiryOnly({text})) ||
+      (mode === 'presentation' && preservesOtherFields(text))) this.workspace?.invalidateUndo?.()
   }
 
   // Keep only receipts, in memory, for the current burst. A later queued

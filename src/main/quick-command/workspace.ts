@@ -6,6 +6,7 @@ import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSerie
 import { chartAgreement, spokenChart, sheetUndoKind, sheetUndoKinds, spokenDestination } from './workspace-tables'
 import { corroboratingColumnRead, slideControl, literalFence, slideRequest, type SlideRequest } from './slide-request'
 import { attemptedHeader } from './table-constraints'
+import { recentText, type TextReceipt, type TextCheck } from './recent-text'
 import { rankWitness, tableControl, tableRequest, type TableRequest } from './table-request'
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
@@ -32,6 +33,8 @@ export type WorkLease = {
   close():void
 }
 export type WorkScope = {
+  recentCheck?:TextCheck
+  textReceipt?:TextReceipt
   protectSlide?:boolean
   slideRequest?:SlideRequest
   tableRequest?:TableRequest
@@ -59,7 +62,7 @@ export type WorkScope = {
   append?:'行'|'列'
   appendLocal?:string
 }
-type LastEdit = {binding: WorkBinding; revision: string|number; actionId?:string; summary:string; sheetId?:string
+type LastEdit = {textReceipt?:TextReceipt; binding: WorkBinding; revision: string|number; actionId?:string; summary:string; sheetId?:string
   actions:string[]; fields:string[]; chartId?:string; series?:string; pageCount?:number; undoKinds?:string[]}
 const editorSelection=/选区|选中的?|框选|圈选|选定|\bselect(?:ion|ed)\b/iu
 const previousEdit=/刚才|刚刚|刚做|上一步|上一条|\b(?:just (?:added|created)|previous edit)\b/iu
@@ -233,6 +236,14 @@ export class WorkspaceRunner {
     // unambiguous pair of objects and a safe destination in the live deck.
     if (mode !== 'presentation' && (slideControl(request.text) || slideControl(request.local ?? ''))) return
     if (mode === 'presentation') {
+      const check=recentText(request.text)
+      const alternate=recentText(request.local??'',true)
+      if(check||alternate||recentText(request.text,true)){
+        if(!check||request.local&&!isDeepStrictEqual(check,alternate))return
+        const scope=parseScope('{"intent":"read"}',request)
+        if(scope&&!scope.pages.length&&!scope.selected)return {...scope,recentCheck:check}
+        return
+      }
       const section = slideRequest(request.text)
       const other = slideRequest(request.local ?? '')??corroboratingColumnRead(section,request.local??'')
       if (section || other) {
@@ -574,7 +585,15 @@ export class WorkspaceRunner {
         }
         const recent=scope.metricQuestion&&last?.chartId&&last.sheetId===position.sheetId&&epoch===this.undoEpoch?
           {chartId:last.chartId,revision:last.revision}:undefined
+        if(scope.recentCheck){
+          const ref=last?.textReceipt
+          if(!ref||!last||ref.selection!==position.selectionVersion||epoch!==this.undoEpoch||Date.now()>=ref.expires)
+            throw Error('没有可确认的最近文字修改，请说出页码和字段名')
+          scope.textReceipt=ref
+        }
         const doc=await readDocument(scope,effective,lease,request.text,recent)
+        if(scope.recentCheck&&(!last||last.revision!==doc.revision||epoch!==this.undoEpoch))
+          throw Error('文稿已变化，请重新指定要核对的文字')
         if((scope.conditionLocal||scope.metricQuestion)&&last?.series&&last.sheetId===position.sheetId&&last.revision===doc.revision&&epoch===this.undoEpoch)
           doc.recentSeries=last.series
         if(scope.mode==='spreadsheet'&&(recentMeasure(request.text)||recentMeasure(request.local??''))){
@@ -663,6 +682,11 @@ export class WorkspaceRunner {
             guard()
             const single=plan.args.operations.length===1?plan.args.operations[0]:undefined
             if(single&&this.last&&this.last.revision===receipt.revision&&epoch===this.undoEpoch){
+              if(single.op==='text'&&scope.mode==='presentation'&&single.slideId&&single.elementId){
+                this.last.textReceipt={slideId:single.slideId,elementId:single.elementId,
+                  role:single.data?.field?.role,from:single.data?.field?.section?.from,
+                  selection:position.selectionVersion,expires:Date.now()+30_000}
+              }
               if(single.op==='addChart')this.last.chartId=single.chartId
               if(scope.append&&single.op==='write'&&typeof single.cells?.[0]?.[0]==='string')
                 this.last.series=single.cells[0][0]

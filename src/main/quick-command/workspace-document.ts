@@ -1,5 +1,6 @@
 import { referenceFont, resolveSlideRequest } from './workspace-passages'
 import { resolveTableRequest, type CellProof } from './workspace-cells'
+import { receiptText } from './recent-text'
 import { matchingFormat,metricAnswer,metricContext,planSeries,summarizeMetric } from './workspace-metrics'
 import { relativeLayout } from './workspace-layout'
 import { officeResult } from './office-result'
@@ -49,7 +50,8 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
     doc.blank=doc.missing||result.pristine===true
     if(scope.intent==='create'&&!doc.blank)return doc
     const current=list.findIndex(s=>s.id===(position.slideId??result.currentSlide?.id))+1
-    const indices=requestedSlides(scope,position,list,current,instruction)
+    const indices=scope.textReceipt?[list.findIndex(p=>p.id===scope.textReceipt!.slideId)+1]:
+      requestedSlides(scope,position,list,current,instruction)
     const pages=[]
     for(const n of new Set(indices)){
       const id=list[n-1]?.id
@@ -241,6 +243,10 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
   ask:(prompt:string)=>Promise<string>,previous?:string):Promise<Plan|{answer:string}>{
   const write=scope.intent!=='read'
   if(write&&!lease.capabilities.has(doc.apply))throw Error('当前文档只读或已锁定')
+  if(scope.recentCheck){
+    if(!scope.textReceipt||write)throw Error('没有可核对的文字修改')
+    return receiptText(doc,scope.textReceipt,scope.recentCheck)
+  }
   if (scope.slideRequest) {
     const result = await resolveSlideRequest(doc, scope.slideRequest, ask)
     if ('answer' in result) return result

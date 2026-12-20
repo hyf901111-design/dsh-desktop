@@ -2525,3 +2525,23 @@ it('resolves a literal direction and numbered agenda item as a read, never moves
   expect(f.after()).toEqual(before)
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it('checks the exact saved text field on a different page and expires its receipt on revision changes', async () => {
+  const f = trainingSlides()
+  const phrase = '刚改的那行还有18磅吗？'
+  await expect(f.say(phrase)).rejects.toThrow(/没有可确认/)
+  await f.say('请把封面副标题改成春季集训，主标题不要改。')
+  const saved = f.after()
+  expect(await f.say(phrase, '刚改的那型还有十八磅吗')).toMatch(/是，.*18 磅/)
+  expect(await f.say('刚刚换好的那句字体是什么？')).toContain('华文黑体')
+  expect(await f.say('刚改的那行还是20磅吗？')).toMatch(/不是，.*18 磅/)
+  expect(f.after()).toEqual(saved)
+  await expect(f.say('把封面副标题换成学习计划，其他别动', '把封面副标题换成实习计划，其他别动')).rejects.toThrow()
+  await expect(f.say(phrase)).rejects.toThrow(/没有可确认/)
+  await f.say('请把封面副标题改成春季登山，主标题不要改。')
+  const data = f.after()
+  data.title = '用户修改'
+  f.presentation.save(key, f.presentation.read(key).revision, data, true)
+  await expect(f.say(phrase)).rejects.toThrow(/变化/)
+  expect(f.model).not.toHaveBeenCalled()
+})
