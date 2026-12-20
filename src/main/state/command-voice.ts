@@ -1,5 +1,6 @@
 import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
 import { canvasIntent, pendingCanvasGuard } from '../quick-command/canvas-intent'
+import { pointedChoice } from '../quick-command/interface-point'
 import { guideIntent, guideReference, pendingGuideQualifier } from '../quick-command/guide-intent'
 import { preservesOtherFields, protectedCover } from '../quick-command/workspace-fields'
 import { controlWords, unfinishedQualification } from '../quick-command/workspace-speech'
@@ -16,7 +17,12 @@ function vetoTail(text:string,partial=false){
   if(protectedTableRead(text)||recentMeasure(text)||partial&&pendingTableRead(text))return false
   if(withdrawnRequest(text))return true
   if(partial&&(unfinishedQualification(text)||protectedCover(text,true)))return false
-  return veto.test(controlWords(text)??text)&&!calculationQuestion(text,partial)&&!preservesOtherFields(text,partial)
+  if (pointedChoice(text)) return false
+  // "Just now" describes the previous highlight. Only hold an unfinished
+  // extension locally. Any other veto (including a late retraction) wins.
+  const body = controlWords(text) ?? text
+  const guarded = partial && guideReference(text) === 'highlight' ? body.replace('刚才', '') : body
+  return veto.test(guarded) && !calculationQuestion(text, partial) && !preservesOtherFields(text, partial)
 }
 
 // Never wait for a future frame. When the prefix check has already held

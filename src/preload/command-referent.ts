@@ -26,8 +26,8 @@ export function guideReferences(doc: Document, owner: () => unknown, at: (node: 
 
   function point(target: EventTarget | null) {
     const next = target instanceof win.Element ? at(target) : undefined
-    if (next && hover && same(next, hover) && hover.page === owner()) return
-    hover = next && { ...next, since: Date.now(), page: owner(), state:choiceState(next) }
+    if (next && hover && same(next, hover) && hover.page === owner() && hover.state === choiceState(next)) return
+    hover = next && { ...next, since: Date.now(), page: owner(), state: choiceState(next) }
   }
   function stillOver(anchor: Anchor) {
     // Chromium may not maintain :hover for elements without hover CSS.
@@ -41,6 +41,12 @@ export function guideReferences(doc: Document, owner: () => unknown, at: (node: 
     if (event.type !== 'pointermove') point(event.type === 'pointerout' ? event.relatedTarget : event.target)
     hit = hover ? { x: event.clientX, y: event.clientY } : undefined
   }
+  // An option can change while the physical pointer stays still. The
+  // previous explanation no longer binds, even after A -> B -> A.
+  function changed(event: Event) {
+    if (recent && event.target === recent.node && recent.state !== choiceState(recent)) recent = undefined
+    if (hover && event.target === hover.node && hover.state !== choiceState(hover)) point(hover.node)
+  }
   function leave() {
     hover = hit = undefined
   }
@@ -49,17 +55,19 @@ export function guideReferences(doc: Document, owner: () => unknown, at: (node: 
     doc.addEventListener('pointerover', move, true)
     doc.addEventListener('pointermove', move, true)
     doc.addEventListener('pointerout', move, true)
+    doc.addEventListener('change', changed, true)
     win.addEventListener('blur', leave)
     return () => {
       doc.removeEventListener('pointerover', move, true)
       doc.removeEventListener('pointermove', move, true)
       doc.removeEventListener('pointerout', move, true)
+      doc.removeEventListener('change', changed, true)
       win.removeEventListener('blur', leave)
       hover = recent = hit = undefined
     }
   }
   function mark(anchor: Anchor) {
-    recent = { ...anchor, since: Date.now(), page: owner(), state:choiceState(anchor) }
+    recent = { ...anchor, since: Date.now(), page: owner(), state: choiceState(anchor) }
   }
   function forget() {
     recent = undefined
@@ -80,7 +88,7 @@ export function guideReferences(doc: Document, owner: () => unknown, at: (node: 
         at <= now &&
         now - at < expires &&
         target.node.isConnected &&
-        target.state===choiceState(target)&&
+        target.state === choiceState(target) &&
         target.page === owner() &&
         (ref.kind === 'hover'
           ? hover === target && stillOver(target)

@@ -124,8 +124,9 @@ it('uses the open application as a container and never substitutes controls acro
   const { ask, probe } = exercise([{ area: 'rail', name: 'scheduled' }, query, { area: 'center', name: 'type' }])
   expect(await ask('诶，中间的定时任务里，搜索输入框在哪儿啊？先别帮我点。')).toContain('中间工作区的“搜索框”')
   expect(await ask('指下任务里面的那个下拉框，我想自己来')).toContain('任务类型')
+  expect(await ask('你帮我指一下能选任务类型的地方在哪', '你帮我指一下能选任物类型的地方在哪儿')).toContain('任务类型')
   await expect(ask('现在知识库的搜索框在哪儿？')).rejects.toThrow('没找到')
-  expect(probe.mock.calls.filter(([r]) => r.indicate !== undefined)).toHaveLength(2)
+  expect(probe.mock.calls.filter(([r]) => r.indicate !== undefined)).toHaveLength(3)
 })
 it('can reconcile an explanation and a location request but refuses to cross over to activation', async () => {
   const t = exercise()
@@ -207,6 +208,9 @@ it('reads live choices by key and requires an independent, fully specified view 
     '鼠标指的这个按钮设为全局任务',
     '同事说把鼠标指着的这个换成组件任务',
     '把刚才圈出来的这个下拉框换成已暂停',
+    '他们说把刚才圈出来的那个调成组件任务',
+    '把刚才你圈出来的那个改成组建任务哦，先别动',
+    '把刚才你圈出来的那个改成组建人物',
   ]) {
     await expect(act(line)).rejects.toThrow()
   }
@@ -216,8 +220,12 @@ it('reads live choices by key and requires an independent, fully specified view 
     token: 'fresh',
     facts: {},
     fields: { type: ['global', 'component'] },
-    selected: { type: req.change ? 'global' : 'component' },
+    selected: { type: req.change?.value ?? 'component' },
   }))
+  const homophone = '把刚才你圈出来的那个改成组建任务'
+  expect(await act(homophone, homophone.replace('组建', '组件'))).toContain('当前已是组件任务')
+  expect(probe.mock.calls.at(-1)?.[0].change).toEqual({ field: 'type', value: 'component' })
+  probe.mockClear()
   expect(await act(request)).toContain('已选择全局任务')
   expect(probe.mock.calls.map(([q]) => q)).toEqual([
     {},

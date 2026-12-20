@@ -6,6 +6,7 @@ import {
   type InterfaceProbe,
 } from '../../shared/command-interface'
 import type { GuideSlot } from '../../shared/command-guide'
+import { pinyin } from 'pinyin-pro'
 import { guideReference } from './guide-intent'
 import type { InterfaceCommand } from './interface-native'
 
@@ -39,16 +40,29 @@ export function pointedChoice(raw: string) {
       s,
     )
   if (!m) return
-  const found: InterfaceChange[] = []
+  const heard = m[2]!
+  const found: {change: InterfaceChange; label:string}[] = []
   for (const field of fields) {
     for (const [key, label] of Object.entries(interfaceFields[field])) {
-      if (label.toLowerCase() !== m[2]!.toLowerCase()) continue
+      // A long, closed label with identical Mandarin syllables *and tones*
+      // can be a transcription variant. No edit distance, open-ended names,
+      // phonetic verbs, short alternatives or guessed words.
+      if (
+        label.toLowerCase() !== heard.toLowerCase() &&
+        !(
+          label.length >= 4 &&
+          label.length === heard.length &&
+          /^\p{Script=Han}+$/u.test(label + heard) &&
+          pinyin(label, { toneType: 'num' }) === pinyin(heard, { toneType: 'num' })
+        )
+      )
+        continue
       if ((m[1] === '下拉框' || m[1] === '下拉菜单') && field !== 'type') continue
       if (m[1] && /按钮|标签|分类|页签/u.test(m[1]) && field === 'type') continue
-      found.push({ field, value: key } as InterfaceChange)
+      found.push({ change: { field, value: key } as InterfaceChange, label })
     }
   }
-  if (found.length === 1) return { kind, change: found[0]!, label: m[2]! } as const
+  if (found.length === 1) return { kind,...found[0]! } as const
 }
 
 const stale = '没有确认当前指向的控件和选项，请重新指定'

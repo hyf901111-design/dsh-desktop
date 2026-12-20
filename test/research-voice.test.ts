@@ -1684,6 +1684,8 @@ it('waits for the hosted final and preserves the first pointing time on an expli
     const at = Date.now()
     startPhrase(f, prefix)
     const after = Date.now()
+    f.emit({type:'partial',text:prefix+'换成组'})
+    f.emit({type:'partial',text:prefix+'换成组件'})
     const stream = f.turns[0]!
     f.emit({ type: 'partial', text })
     pause(f, text)

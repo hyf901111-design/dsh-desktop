@@ -1,7 +1,7 @@
 // Explicit teaching or locating is a read-only channel. It cannot be
 // upgraded to a click, even when the request quotes an imperative.
 const refusal =
-  /别(?:标|指|圈|教)|不用(?:标|指|圈|教)|不要(?:标|指|圈|教)|无需(?:标|指|圈|教)|算了|等一下|等会|稍后|待会|下次|打住|取消刚才|说错|撤回|随后|停止|[他她]说|转述|听说|如果|假如|假设|比如|有人|同事|[“”「」"《》]|口述|输入(?!框|筛选条件|过滤条件)|说过(?!滤)|她问|他问|没有让|先不|算啦|正文|标题|单元格|稿子里|写入|改为|改成|关键字|关键词|搜索词|示例|举例|别人|对他说|人家说|你刚说|怎么说|不需要|不想|不必|先不|别再|别帮我(?:指|圈|标|教)|禁止|等会儿|别告诉|别给我(?:指|圈|标|教)|不要给我(?:指|圈|标|教)|不要告诉|不许|暂停操作|先停|我没让你|撤销|取消|放弃|打款|确认|发送|付款|账号|删掉|秘密/u
+  /别(?:标|指|圈|教)|不用(?:标|指|圈|教)|不要(?:标|指|圈|教)|无需(?:标|指|圈|教)|算了|等一下|等会|稍后|待会|下次|打住|取消刚才|说错|撤回|随后|停止|[他她]们?说|转述|听说|如果|假如|假设|比如|有人|同事|[“”「」"《》]|口述|输入(?!框|筛选条件|过滤条件)|说过(?!滤)|她问|他问|没有让|先不|算啦|正文|标题|单元格|稿子里|写入|改为|改成|关键字|关键词|搜索词|示例|举例|别人|对他说|人家说|你刚说|怎么说|不需要|不想|不必|先不|别再|别帮我(?:指|圈|标|教)|禁止|等会儿|别告诉|别给我(?:指|圈|标|教)|不要给我(?:指|圈|标|教)|不要告诉|不许|暂停操作|先停|我没让你|撤销|取消|放弃|打款|确认|发送|付款|账号|删掉|秘密/u
 const outside =
   /密码|验证码|支付|提交|群发|转账|授权|删除|卸载|发给|发送|密钥|口令|银行卡|身份证|助记词|脚本|命令行|网址|https?:|网页|桌面|飞书|微信|钉钉|Safari|Chrome|系统设置|password|secret|token|api.?key/iu
 // "去哪儿看电影" and "帮我指个路" need a UI referent too.
@@ -82,5 +82,5 @@ export function guideIntent(raw: string): GuideRequest | undefined {
     return
   if (inventory.test(text)) return 'inventory'
   if (explain.test(text)) return 'explain'
-  if (locate.test(text) && contextual.test(text)) return 'locate'
+  if (locate.test(text) && (contextual.test(text)||/(?:可以|能)(?:选|筛|调|切换|搜).{2,15}(?:地方|位置|那里|在哪)/u.test(text))) return 'locate'
 }

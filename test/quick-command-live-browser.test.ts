@@ -349,8 +349,21 @@ it('reacquires a bounded control for a separate spoken choice and refuses stale 
     const stale = await mark()
     await pick.evaluate((s: HTMLSelectElement) => s.replaceWith(s.cloneNode(true)))
     expect(await probe({ token: (await probe({})).token, requirePoint: stale, change: choice })).toBeUndefined()
+    const oldMark = await mark()
+    await pick.hover()
+    const before = { kind: 'hover', heardAt: await page.evaluate(() => Date.now()) }
+    await pick.evaluate((s: HTMLSelectElement) => {
+      for (const value of ['global', 'all']) {
+        s.value = value
+        s.dispatchEvent(new Event('change', { bubbles: true }))
+      }
+    })
+    expect((await probe({ readTargets: true, reference: before })).referent).toBeUndefined()
+    expect((await probe({ readTargets: true, reference: oldMark })).referent).toBeUndefined()
     const valid = await mark()
     const result = await probe({ token: (await probe({})).token, requirePoint: valid, change: choice })
+    const hovering=await probe({readTargets:true,reference:{kind:'hover',heardAt:await page.evaluate(()=>Date.now())}})
+    expect(hovering.targets[hovering.referent].name).toBe('type')
     expect(result?.selected.type).toBe('component')
     expect(await pick.inputValue()).toBe('component')
     expect(await page.locator('.st-search input').inputValue()).toBe('不该被采集的查询')
