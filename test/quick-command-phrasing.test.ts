@@ -229,3 +229,13 @@ it('allows an editor to resolve heard wording but not omit, invent or reverse it
   expect(modelReplacement('把主标题改成适合投资者的说法', '把主标题改成适合投资者的说法')).toBeUndefined()
   expect(modelReplacement('把上面的文案改成一句疑问句', '把上面的文案改成一句疑问句')).toBeUndefined()
 })
+
+it('keeps pauses at creation word boundaries separate from punctuation in the topic', async () => {
+  const { pairedCreation } = await import('../src/main/quick-command/spoken-deck-brief')
+  const a = '从0。制作。一份5页的易方达模板演示，主题就是茶馆与酒吧。'
+  const b = '从头帮我做五叶的一方达母版演示主题是茶馆与酒吧'
+  expect(pairedCreation(a,b,true)).toBe('用易方达模板创建5页演示文稿，主题是茶馆与酒吧')
+  expect(pairedCreation(a,b.replace('茶馆','剧院'),true)).toBeUndefined()
+  expect(pairedCreation(a.replace('。制作','。算了制作'),b,true)).toBeUndefined()
+  expect(pairedCreation(a.replace('5页','5。1页'),b,true)).toBeUndefined()
+})

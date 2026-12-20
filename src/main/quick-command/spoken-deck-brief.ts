@@ -7,7 +7,7 @@ import { sameLabel } from './interface-sounds'
 // command. Only the closed product words have pronunciation variants.
 // Names, titles and the topic itself are never fixed up with this map.
 const begin =
-  /^(?:请你?|劳驾|麻烦你?|帮我|替我|给我|我想|我要|你帮我|先|从(?:头|零|0|头开始|零开始|0开始)){0,5}(新建|生成|创建|写|制作|做|设计|建|起草)(?:个|一份|一个|一套|出|一下)?([一二两三四五六七八九十\d]{1,3})(\p{Script=Han})的?(.+)$/u
+  /^(?:请你?|劳驾|麻烦你?|帮我|替我|给我|我想|我要|你帮我|先|从(?:头|零|0|头开始|零开始|0开始)){0,5}[,。]?(新建|生成|创建|写|制作|做|设计|建|起草)[,。]?(?:个|一份|一个|一套|出|一下)?([一二两三四五六七八九十\d]{1,3})(\p{Script=Han})的?(.+)$/u
 // An introductory template phrase changes only the order, not the
 // contract. Keep salutations out of the subject and validate the actual
 // design and product again after reordering.
@@ -17,7 +17,7 @@ const products = ['演示文稿', '演示稿', '演示', '幻灯片', '汇报稿
 const types = ['模板', '母版', '母板', '版式']
 const subjectFirst = /^(?:关于|介绍|围绕|讲述|讲)(.{2,70}?)的(演示文稿|演示稿|演示|幻灯片|汇报稿|PPT|PowerPoint)$/iu
 const brief =
-  /^(.*?)(?:,)?(?:主题(?:是|为|叫)?|介绍(?:一下)?|内容(?:是|为)|关于|围绕|讲讲|讲的是|说的是)(?:[:,])?(.{2,90})$/u
+  /^(.*?)(?:,)?(?:主题(?:就是|就叫|是|为|叫)?|介绍(?:一下)?|内容(?:是|为)|关于|围绕|讲讲|讲的是|说的是)(?:[:,])?(.{2,90})$/u
 const mark =
   /^(?:用|按|套用)?([\p{Script=Han}]{3}|efund)(?:基金)?的?((?:经典|旧版|新版|标准|V[56])?)(\p{Script=Han}{2})的?(.*)$/iu
 const unsafe =
@@ -106,7 +106,7 @@ export function creationBrief(raw: string) {
   if (!product && !implicit && !shortForm) return
   const design = template ? '易方达' + (template[2]?.toUpperCase() ?? '') + '模板' : ''
   return {
-    topic: clause[2]!,
+    topic: clause[2]!.replace(/(?<=.{2})(?:,[呀哦吧啦哈啊]|哦)$/u, ''),
     count,
     design,
     named: !template || types.includes(template[3]!),
