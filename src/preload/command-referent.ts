@@ -1,7 +1,16 @@
 import type { GuideReference, GuideSlot } from '../shared/command-guide'
 
 export type Anchor = { node: HTMLElement; slot: GuideSlot }
-type Trace = Anchor & { since: number; page: unknown }
+type Trace = Anchor & { since: number; page: unknown; state: string | null }
+// Track only the fixed choice state; never inspect an input or its text.
+function choiceState(anchor: Anchor) {
+  const node = anchor.node
+  if (anchor.slot.name === 'type' && node.tagName === 'SELECT') {
+    const select = node as HTMLSelectElement
+    return JSON.stringify([select.value, ...Array.from(select.options, (o) => [o.value, o.disabled])])
+  }
+  return node.getAttribute('aria-selected') ?? node.getAttribute('aria-current')
+}
 const same = (a: Anchor, b: Anchor) => a.node === b.node && a.slot.area === b.slot.area && a.slot.name === b.slot.name
 const expires = 20_000
 
@@ -18,7 +27,7 @@ export function guideReferences(doc: Document, owner: () => unknown, at: (node: 
   function point(target: EventTarget | null) {
     const next = target instanceof win.Element ? at(target) : undefined
     if (next && hover && same(next, hover) && hover.page === owner()) return
-    hover = next && { ...next, since: Date.now(), page: owner() }
+    hover = next && { ...next, since: Date.now(), page: owner(), state:choiceState(next) }
   }
   function stillOver(anchor: Anchor) {
     // Chromium may not maintain :hover for elements without hover CSS.
@@ -50,7 +59,7 @@ export function guideReferences(doc: Document, owner: () => unknown, at: (node: 
     }
   }
   function mark(anchor: Anchor) {
-    recent = { ...anchor, since: Date.now(), page: owner() }
+    recent = { ...anchor, since: Date.now(), page: owner(), state:choiceState(anchor) }
   }
   function forget() {
     recent = undefined
@@ -71,6 +80,7 @@ export function guideReferences(doc: Document, owner: () => unknown, at: (node: 
         at <= now &&
         now - at < expires &&
         target.node.isConnected &&
+        target.state===choiceState(target)&&
         target.page === owner() &&
         (ref.kind === 'hover'
           ? hover === target && stillOver(target)

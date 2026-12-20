@@ -315,3 +315,44 @@ it('rejects pointer drift even if the user returns to the same element before th
     expect((await ask()).referent).toBeUndefined()
     expect(await page.locator('[data-siren-guide]').count()).toBe(0)
   }))
+
+it('reacquires a bounded control for a separate spoken choice and refuses stale or mismatched references', async () =>
+  run(async (page) => {
+    await page.evaluate(() => {
+      const parent = document.querySelector('.st-center')!
+      const box = document.createElement('div')
+      box.className = 'st-type-filter'
+      box.innerHTML =
+        '<select><option value="all">All</option><option value="global">Global</option><option value="component">Component</option></select>'
+      parent.prepend(box)
+    })
+    const pick = page.locator('select')
+    const probe = (request: any) => page.evaluate((req: any) => (window as any).inspect(req), request)
+    const choice = { field: 'type', value: 'component' }
+    const mark = async () => {
+      const inventory = await probe({ readTargets: true })
+      const index = inventory.targets.findIndex((s: any) => s.name === 'type')
+      const receipt = await probe({ token: inventory.token, indicate: index })
+      expect(receipt.control).toEqual({ field: 'type', selected: 'all', options: ['all', 'global', 'component'] })
+      expect(JSON.stringify(receipt)).not.toContain('不该')
+      return { kind: 'highlight', heardAt: await page.evaluate(() => Date.now()) }
+    }
+    const ref = await mark()
+    const inventory = await probe({ readTargets: true, reference: ref })
+    expect(await probe({ token: inventory.token, requirePoint: ref, change: choice })).toBeUndefined()
+    expect(
+      await probe({ token: (await probe({})).token, requirePoint: ref, change: { field: 'search', value: 'bad' } }),
+    ).toBeUndefined()
+    await pick.evaluate((s: HTMLSelectElement) => (s.value = 'global'))
+    expect(await probe({ token: (await probe({})).token, requirePoint: ref, change: choice })).toBeUndefined()
+    await pick.evaluate((s: HTMLSelectElement) => (s.value = 'all'))
+    const stale = await mark()
+    await pick.evaluate((s: HTMLSelectElement) => s.replaceWith(s.cloneNode(true)))
+    expect(await probe({ token: (await probe({})).token, requirePoint: stale, change: choice })).toBeUndefined()
+    const valid = await mark()
+    const result = await probe({ token: (await probe({})).token, requirePoint: valid, change: choice })
+    expect(result?.selected.type).toBe('component')
+    expect(await pick.inputValue()).toBe('component')
+    expect(await page.locator('.st-search input').inputValue()).toBe('不该被采集的查询')
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe('draft')
+  }))

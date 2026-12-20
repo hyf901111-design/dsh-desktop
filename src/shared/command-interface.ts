@@ -32,12 +32,15 @@ export type InterfaceList = {
 }
 export type CategoryId = keyof typeof interfaceFields.category
 export type CategoryPreview = { id:CategoryId; results:InterfaceList; enabled:number }
+// Only fixed UI enumeration IDs. No search strings, row names or DOM handles.
+export type ControlSelection = { field:InterfaceField; selected:string; options:string[] }
 export type InterfaceSnapshot = {
   token: string
   // Only returned on a request to locate or explain a control.
   targets?: GuideSlot[]
   referent?:number
   indicated?: GuideSlot
+  control?:ControlSelection
   surface: string
   busy?: boolean
   shell?: {
@@ -62,7 +65,7 @@ export type InterfaceSnapshot = {
   selected?: Partial<Record<InterfaceField, string>>
   fields: Partial<Record<InterfaceField | 'search', readonly string[]>>
 }
-export type InterfaceRequest = { readTargets?:true;reference?:GuideReference;indicate?:number;token?:string; change?:InterfaceChange; readCategory?:CategoryId; readUsage?:true; readTaskGroup?:string }
+export type InterfaceRequest = { requirePoint?:GuideReference; readTargets?:true;reference?:GuideReference;indicate?:number;token?:string; change?:InterfaceChange; readCategory?:CategoryId; readUsage?:true; readTaskGroup?:string }
 export type InterfaceProbe = (request:InterfaceRequest,signal:AbortSignal)=>Promise<InterfaceSnapshot>
 
 export function safeInterfaceQuery(value:unknown):value is string {

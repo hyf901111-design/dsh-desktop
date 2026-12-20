@@ -179,3 +179,54 @@ it('will not substitute an available role for a vanished anchor', async () => {
   expect(guideIntent('同事说鼠标指着的开关干嘛用的')).toBeUndefined()
   expect(guideIntent('你帮我点下鼠标停在的这里')).toBeUndefined()
 })
+
+it('reads live choices by key and requires an independent, fully specified view change', async () => {
+  const { ask, ui, probe, navigate, model } = exercise([{ area: 'center', name: 'type' }], '{}', 0)
+  const run = probe.getMockImplementation()!
+  probe.mockImplementation(async (req) => {
+    const view = await run(req)
+    if (req.indicate !== undefined)
+      view.control = { field: 'type', selected: 'component', options: ['all', 'global', 'component'] }
+    return view
+  })
+  expect(await ask('我鼠标指着的这个框现在选的啥，还有哪些可以选？')).toMatch(
+    /当前为组件任务.*全部类型、全局任务、组件任务.*没有点击/,
+  )
+  const request = '那就把刚才你圈出来的那个换成全局任务吧'
+  const heardAt = Date.now()
+  const act = (text: string, local = text, readOnly = false) =>
+    ui.run({ text, local, readOnly, heardAt }, new AbortController().signal, () => {})
+  probe.mockClear()
+  await expect(act(request, request, true)).rejects.toThrow()
+  await expect(act(request, request.replace('全局', '组件'))).rejects.toThrow()
+  await expect(act(request, '把鼠标指着的这个换成全局任务')).rejects.toThrow()
+  for (const line of [
+    '点一下刚才你标出的那个',
+    '别把刚才你标出来的这个设为组件任务',
+    '刚才你圈出来的那个切到全局任务，再删除一条',
+    '鼠标指的这个按钮设为全局任务',
+    '同事说把鼠标指着的这个换成组件任务',
+    '把刚才圈出来的这个下拉框换成已暂停',
+  ]) {
+    await expect(act(line)).rejects.toThrow()
+  }
+  expect(probe).not.toHaveBeenCalled()
+  probe.mockImplementation(async (req) => ({
+    surface: 'scheduled',
+    token: 'fresh',
+    facts: {},
+    fields: { type: ['global', 'component'] },
+    selected: { type: req.change ? 'global' : 'component' },
+  }))
+  expect(await act(request)).toContain('已选择全局任务')
+  expect(probe.mock.calls.map(([q]) => q)).toEqual([
+    {},
+    {
+      token: 'fresh',
+      requirePoint: { kind: 'highlight', heardAt },
+      change: { field: 'type', value: 'global' },
+    },
+  ])
+  expect(navigate).not.toHaveBeenCalled()
+  expect(model).not.toHaveBeenCalled()
+})

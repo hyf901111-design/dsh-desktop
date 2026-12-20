@@ -1,3 +1,4 @@
+import { controlDescription } from './interface-point'
 import { guideAreas, guideNames, type GuideSlot, type GuideArea, type GuideName } from '../../shared/command-guide'
 import type { InterfaceProbe, InterfaceSnapshot } from '../../shared/command-interface'
 import { syllables } from './interface-sounds'
@@ -232,5 +233,6 @@ export async function showGuide(
   const result = await probe({ token: view.token, indicate: i }, signal)
   check()
   if (!result.indicated || !slotsEqual(slot, result.indicated)) throw Error(changed)
-  return '已标出' + label(slot) + '，' + tips[slot.name] + '。没有点击'
+  const setting=controlDescription(slot,result.control)
+  return '已标出' + label(slot) + '，' + tips[slot.name] + (setting?'。'+setting:'') + '。没有点击'
 }

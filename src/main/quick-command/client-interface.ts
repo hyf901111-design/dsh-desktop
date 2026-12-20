@@ -15,6 +15,7 @@ import { BoardControls } from './interface-board'
 import { taskGroups, groupLabels, switchGroups } from './interface-facets'
 import { interfaceFacts, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
+import { applyPointedChoice } from './interface-point'
 import { guideIntent, guideReference } from './guide-intent'
 import { LiteralQuestion } from './literal-question'
 import { canvasIntent } from './canvas-intent'
@@ -178,6 +179,10 @@ export class ClientInterface {
       const view = await this.probe({ readTargets: true,...(kind?{reference:{kind,heardAt:request.heardAt}}:{}) }, signal)
       check()
       return showGuide(guide, text, local, request.preview, view, this.probe, this.interpret, signal, check)
+    }
+    if (guideReference(text) || (local && guideReference(local))) {
+      progress('正在重新核对指向的控件和选项')
+      return applyPointedChoice(request, this.probe, signal, check)
     }
     if (request.binding?.mode === 'research' && (canvasIntent(text) || (local && canvasIntent(local)))) {
       if (!this.port || !canvasIntent(text) || (local && !canvasIntent(local)))

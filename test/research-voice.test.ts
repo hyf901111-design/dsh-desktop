@@ -1673,3 +1673,34 @@ it('buffers a courtesy fragment after a pointing reference until it is an explan
     }
   }
 })
+
+it('waits for the hosted final and preserves the first pointing time on an explicitly named choice', async () => {
+  const binding = { mode: 'scheduled', generation: '1', sessionId: 'tests', ownerAccountId: 'trial' }
+  const run = vi.fn(async () => 'ok')
+  const f = commandCapture({ workspace: { current: () => binding, run: vi.fn() }, ui: { run } })
+  try {
+    const text = '那把你刚才圈出来的那个换成组件任务吧'
+    const prefix = '那把你刚才圈出来的那个'
+    const at = Date.now()
+    startPhrase(f, prefix)
+    const after = Date.now()
+    const stream = f.turns[0]!
+    f.emit({ type: 'partial', text })
+    pause(f, text)
+    await vi.waitFor(() => expect(stream.finished).toBe(true))
+    expect(run).not.toHaveBeenCalled()
+    stream.receive({ type: 'final', text })
+    await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({ text, local: text, readOnly: false, binding }),
+      expect.anything(),
+      expect.anything(),
+    )
+    const captured = vi.mocked(run).mock.calls[0] as unknown as [{ heardAt: number }]
+    expect(captured[0].heardAt).toBeGreaterThanOrEqual(at)
+    expect(captured[0].heardAt).toBeLessThanOrEqual(after)
+    expect(f.run).not.toHaveBeenCalled()
+  } finally {
+    f.panel.dispose()
+  }
+})

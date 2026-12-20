@@ -69,7 +69,17 @@ export function guideIntent(raw: string): GuideRequest | undefined {
   if(raw.length>240)return
   const text = guidanceBody(raw)
   if (text.length > 112 || refusal.test(text) || outside.test(text)) return
-  if (guideReference(text)&&purpose.test(text))return 'explain'
+  if (
+    guideReference(text) &&
+    (purpose.test(text) ||
+      (/(?:选[了的中项]|可选|能选|有哪些|有几个|备选|候选|可以选|当前值|现在是|目前是)/u.test(text) &&
+        /哪|什么|有哪些|啥|几个|多少|[?？]|吗|呢/u.test(text)))
+  )
+    return 'explain'
+  // “Previously highlighted” is an address. Its past-tense verb does
+  // not by itself ask for another highlight.
+  if (guideReference(text) && /(?:改|换|设|调)[到成为置]|切换?到|选择|选中|点[击下]|点一下|帮我选|把.+选/u.test(text))
+    return
   if (inventory.test(text)) return 'inventory'
   if (explain.test(text)) return 'explain'
   if (locate.test(text) && contextual.test(text)) return 'locate'

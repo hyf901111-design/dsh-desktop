@@ -4,6 +4,7 @@ import { displayedUsage, displayedRingHint } from './explore-quota'
 import { inspectCategory } from './integrations/list-inspection'
 import { allTaskCounts, inspectTaskGroup } from './scheduled/list-totals'
 import { rememberCommandResults } from './command-navigation'
+import { controlSetting } from './command-bound-control'
 import { commandGuide } from './command-guide'
 import { nextControlRender } from './command-live'
 import { pointAtCommand } from './command-pointer'
@@ -263,6 +264,7 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
     // both writes and other non-default projections.
     if ([change, readCategory, request.readUsage, readTaskGroup,request.readTargets,request.indicate!==undefined].filter(Boolean).length > 1) return
     if(request.reference&&!request.readTargets)return
+    if(request.requirePoint&&(!change||!token||!Number.isSafeInteger(request.requirePoint.heardAt)))return
     if(token&&(request.readTargets||expected?.anchors&&request.indicate===undefined))return
     if(request.indicate!==undefined&&(!token||!Number.isInteger(request.indicate)||!expected?.anchors))return
     if (readCategory && !Object.hasOwn(interfaceFields.category, readCategory)) return
@@ -289,51 +291,66 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
         return
       }
       // A hint consumes the observation, it does not create an action handle.
-      return { token: win.crypto.randomUUID(), surface: state.surface, facts: {}, fields: {}, indicated }
+      const control=controlSetting(expected.anchors[request.indicate],state.handles)
+      return { token: win.crypto.randomUUID(), surface: state.surface, facts: {}, fields: {}, indicated, ...(control?{control}:{}) }
     }
     if(change){
-      guide.clear()
-      const {field,value}=change
-      const handle=state.handles[field]
-      if(!handle || (field==='search'?!safeInterfaceQuery(value):!handle.options.includes(value)))return
-      if(handle.value!==value){
-        const {node,kind,buttons,options}=handle
-        const target=buttons?buttons[options.indexOf(value)]:node
+      // A guide token can never write. A new command needs a fresh
+      // ordinary view token and a second, live check at the control.
+      const anchors = request.requirePoint ? guide.inspect() : []
+      const link = request.requirePoint && guide.references.bind(request.requirePoint, anchors)
+      if (request.requirePoint && (!link || !controlSetting(anchors[link.index], state.handles, change))) return
+      if (!link) guide.clear()
+      const { field, value } = change
+      const handle = state.handles[field]
+      if (!handle || (field === 'search' ? !safeInterfaceQuery(value) : !handle.options.includes(value))) return
+      if (handle.value !== value) {
+        const { node, kind, buttons, options } = handle
+        const target = buttons ? buttons[options.indexOf(value)] : node
         const valid = () => {
           flush?.()
-          return !signal.aborted && owner === host.current() && matches(state, observe(doc, host))
+          return (
+            !signal.aborted && (!link || link.valid()) && owner === host.current() && matches(state, observe(doc, host))
+          )
         }
-        if(!target || !pointAtCommand(target,kind==='button',valid))return
-        if(kind!=='button'){
-          if(!valid())return
+        if (!target || !pointAtCommand(target, kind === 'button', valid)) return
+        if (kind !== 'button') {
+          if (!valid()) return
           // Use the native setter so React also sees the change. Do not
           // focus, select, synthesize keys, submit forms or use the clipboard.
-          const proto=kind==='input'?win.HTMLInputElement.prototype:win.HTMLSelectElement.prototype
-          const set=Object.getOwnPropertyDescriptor(proto,'value')?.set
-          if(!set)return
-          set.call(node,value)
-          node.dispatchEvent(new win.Event(kind==='input'?'input':'change',{bubbles:true}))
+          const proto = kind === 'input' ? win.HTMLInputElement.prototype : win.HTMLSelectElement.prototype
+          const set = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+          if (!set) return
+          set.call(node, value)
+          node.dispatchEvent(new win.Event(kind === 'input' ? 'input' : 'change', { bubbles: true }))
         }
-        const until=Date.now()+1300
+        const until = Date.now() + 1300
         await Promise.resolve()
-        for(;;){
+        for (;;) {
           flush?.()
           signal.throwIfAborted()
-          if(owner!==host.current())return
-          const result=observe(doc,host)
-          if(result.root!==state.root||result.surface!==state.surface)return
+          if (owner !== host.current()) return
+          const result = observe(doc, host)
+          if (result.root !== state.root || result.surface !== state.surface) return
           // A task search must not reset its filter chips (or vice
           // versa). Fail closed if a view re-render changes the scope.
-          if(state.surface==='scheduled'&&(['status','type','search'] as const).some(f=>f!==field&&state.handles[f]?.value!==result.handles[f]?.value))return
-          if(result.handles[field]?.value===value){
-            state=result
+          if (
+            state.surface === 'scheduled' &&
+            (['status', 'type', 'search'] as const).some(
+              (f) => f !== field && state.handles[f]?.value !== result.handles[f]?.value,
+            )
+          )
+            return
+          if (result.handles[field]?.value === value) {
+            state = result
             break
           }
-          if(!state.root||Date.now()>=until)return
-          await nextControlRender(state.root,until,signal)
+          if (!state.root || Date.now() >= until) return
+          await nextControlRender(state.root, until, signal)
         }
       }
     }
+    if(request.requirePoint)guide.clear()
     if(change&&state.root?.matches('.ew-app-welcome[data-project-list]')){
       const projects=one(state.root,'#ew-app-welcome-recent')
       if(!projects||state.busy)return

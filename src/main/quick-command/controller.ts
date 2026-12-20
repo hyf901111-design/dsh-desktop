@@ -13,6 +13,7 @@ import { deniedWork, inquiryOnly, namedModes, sameBinding, workAdmission, workCa
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
 import type { ClientInterface, InterfaceCommand } from './client-interface'
+import { pointedChoice } from './interface-point'
 import { guideIntent,guideReference,interruptPrefix } from './guide-intent'
 import { pairedPanel } from './interface-series'
 import { pairedInspection, protectedInterfaceRead } from './interface-speech'
@@ -120,7 +121,7 @@ export class CommandController {
     return matchesTopic(text,topic.subjects)&&!deniedWork(text)&&inquiryOnly({text})
   }
   private admitsUI(text:string,mode?:string,allowSimple=false){
-    return !!this.clientUI && (this.clientUI.acceptsChoice?.(text) || !!guideIntent(text) || mode==='research'&&!!canvasIntent(text) || interfaceCandidate(text,mode,allowSimple) && !interfaceVeto(text))
+    return !!this.clientUI && (this.clientUI.acceptsChoice?.(text) || !!guideIntent(text) || !!pointedChoice(text) || mode==='research'&&!!canvasIntent(text) || interfaceCandidate(text,mode,allowSimple) && !interfaceVeto(text))
   }
   private admitsWork(text:string,mode?:string){
     if(recentMeasure(text))return this.followsTable(text,mode)
@@ -409,11 +410,12 @@ export class CommandController {
       // Keep UI queries out of the document and external desktop planners.
       // Both readings are independently parsed against the same live view.
       const guiding=!!(guideIntent(local)||spoken&&guideIntent(spoken))
-      const panel=!guiding&&this.clientUI&&preferClient&&!lateRead&&spoken&&
+      const pointing=!!(guideReference(local)||spoken&&guideReference(spoken))
+      const panel=!guiding&&!pointing&&this.clientUI&&preferClient&&!lateRead&&spoken&&
         !interfaceVeto(spoken)&&!interfaceVeto(local)&&pairedPanel(spoken,local)
       if(this.clientUI&&preferClient&&!lateRead&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
           (panel||this.admitsUI(local,mode)||spoken&&this.admitsUI(spoken,mode))){
-            const read = !guiding && spoken && pairedInspection(spoken, local, mode)
+            const read = !guiding && !pointing && spoken && pairedInspection(spoken, local, mode)
             if (
               !spoken ||
               !this.execution.clientFocused?.() ||
@@ -437,7 +439,7 @@ export class CommandController {
               text: panel || read || spoken,
               local: panel || local,
               preview,
-              ...(guiding?{heardAt}:{}),
+              ...(guiding||pointing?{heardAt}:{}),
               readOnly,
               binding,
             })
