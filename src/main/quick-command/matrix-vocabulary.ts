@@ -114,3 +114,33 @@ export function namedTerm(
   const [i] = matches
   return names[axis][i!]
 }
+
+// Units remain part of the agreement right up to the live cell. A
+// number in hours must never be written to a minutes column, even if
+// that is the only duration column. Bare headers are not evidence of
+// a scale. Do not infer units from magnitude or perform conversions.
+export function bindUnit(input: TableRequest, headers: string[]): TableRequest {
+  if (input.kind !== 'numbers' || !input.unit) return input
+  const unit = input.unit
+  const integral = /^(人|件|台|份|张|套|箱|单|辆|名|本|次|位|席)$/u.test(unit)
+  const token = (u: string) => (u === '名' || u === '位' ? '人' : u)
+  const changes = input.changes.map((change) => {
+    const [record, measure, ...more] = change.target.split('的')
+    const fail = () => {
+      throw Error('请核对单位「' + unit + '」和表头，整组未修改')
+    }
+    if (!record || !measure || more.length || (integral && !Number.isSafeInteger(change.amount))) return fail()
+    const candidates = headers.filter((raw) => {
+      const name = raw.normalize('NFKC').trim().toLowerCase()
+      const tagged = /^(.{2,30}?)\s*(?:\(([^()]{1,6})\)|[\/／]([^()\/]{1,6}))$/u.exec(name)
+      if (tagged) return token(tagged[2] ?? tagged[3]!) === token(unit) && (tagged[1] === measure || name === measure)
+      if (measure !== name) return false
+      if (token(unit) === '人') return /(?:人数|队员数|员工数|学员数|成员数|学生数|顾客数|乘客数|报名者数)$/u.test(name)
+      if (integral && name.endsWith(unit + '数')) return true
+      return false
+    })
+    if (candidates.length !== 1) return fail()
+    return { ...change, target: record + '的' + candidates[0]! }
+  })
+  return { ...input, changes }
+}

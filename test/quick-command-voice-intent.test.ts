@@ -585,10 +585,10 @@ it.each(['question', 'failed-save', 'qualified', 'other-operand', 'read-late'] a
       panel.microphone()
       speak('确认一下生产部门的平均人数是多少')
       await vi.waitFor(() => expect(work).toHaveBeenCalledTimes(1))
-      const s = '把码头和船坞的用工人数各加两个'
+      const s = '把码头和船坞的用工人数各加两人'
       speak(
-        mode === 'qualified' ? '再把码头和船坞的用工人数各加两个' : s,
-        mode === 'other-operand' ? s.replace('两个', '三个') : undefined,
+        mode === 'qualified' ? '再把码头和船坞的用工人数各加两人' : s,
+        mode === 'other-operand' ? s.replace('两人', '三人') : undefined,
         mode === 'read-late' ? later : undefined,
       )
       if (mode !== 'read-late') await vi.waitFor(() => expect(prepare).toHaveBeenCalled())

@@ -3729,3 +3729,42 @@ it('recognizes only a verified failed lookup as an unanswered read', async () =>
   expect(x).not.toBeInstanceOf(UnansweredRead)
   expect(f.snapshot()).toEqual(snap)
 })
+
+it.each([false, true])('uses explicit units only with matching live columns, transpose %s', async (transpose) => {
+  const f = spokenMatrix(
+    [
+      ['班组', '实到人数', '巡检用时（分钟）', '预算（万元）'],
+      ['质检组', 18, 60, 102],
+      ['分拣组', 30, 98, 120],
+      ['包装组', 23, 85, 160],
+    ],
+    transpose,
+  )
+  const op = '把质检组和分拣组的实到人数各加两人'
+  expect(await f.say(op, op.replace('两人', '2人'))).toMatch(/20.*32/)
+  expect(await f.say('把包装组的巡检用时减十五分钟')).toContain('70')
+  expect(await f.say('把质检组的预算改成九十万元')).toContain('90')
+  const before = f.snapshot()
+  for (const [s, t] of [
+    ['把包装组的巡检用时减十小时'],
+    ['把分拣组的预算改为一百二十二元'],
+    ['把质检组的预算改成二十四万元', '把质检组的预算改成二十四元'],
+    ['把包装组的巡检用时减少五分钟', '把包装组的巡检用时减少五'],
+    ['把质检组的实到人数加一点五人'],
+    ['把包装组的实到人数改为七箱'],
+  ] as const)
+    await expect(f.say(s, t ?? s), s).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('never guesses the scale of money, weight or duration from raw numbers', async () => {
+  const f = spokenMatrix([
+    ['展品', '毛重', '装箱工时', '估价'],
+    ['丝巾', 8, 12, 300],
+    ['花瓶', 21, 1, 450],
+  ])
+  const before = f.snapshot()
+  for (const s of ['把丝巾的毛重增加五克', '把花瓶的估价改成十五万元', '把丝巾的装箱工时减一小时'])
+    await expect(f.say(s)).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+})

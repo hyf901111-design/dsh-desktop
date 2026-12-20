@@ -17,7 +17,7 @@ export type TableRequest =
   | Inquiry
   | { kind: 'value' | 'history' | 'sum' | 'ascending' | 'descending'; target: string; population?: 'today' }
   | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column' }
-  | { kind: 'numbers'; changes: Change[]; protect?: string; distribution?: 'individual'|'shared' }
+  | { kind: 'numbers'; changes: Change[]; unit?: string; protect?: string; distribution?: 'individual'|'shared' }
 
 const interrupt =
   /别了|先别|别再|说|让我|让你|建议|要求|叫我|同事|要不要|算了|取消|撤|停[下止一]|不是|不对|不必|不许|不想|不要了|等等|等会|如果|要是|可能|以后|未必|暂[停时]|不动了|选择|选中|选区|筛选|汇率|除外|粘贴|复制|删除|提交|发送|付款|转账|导出|保存|打开|切换|输入|插入|创建|新建|启动|图表|作图|做图|生成|折线图|柱状图|工作表|页签|标题|公式栏|当前行|鼠标|光标|刚才|上次|[a-z]{1,3}[1-9]\d*[:：]/iu
@@ -237,7 +237,11 @@ export function tableRequest(input: string): TableRequest | undefined {
   const guard = restriction.exec(compact)
   const boundary=!guard&&/^([^,;]+)[,;](?:只要|但|不过|要求)?(.+?)(?:就(?:可以|行|好))?$/u.exec(compact)
   const limit=boundary?numberLimit(boundary[2]!):undefined
-  const content = guard ? compact.slice(0, guard.index) : limit&&boundary?boundary[1]!:assignment
+  const original = guard ? compact.slice(0, guard.index) : limit&&boundary?boundary[1]!:assignment
+  const unit = !limit && !guard && !/分别|依次|然后|再把|同时|第二|另一个|换算|等于/u.test(original)
+    ? /(?<=[零一二三四五六七八九十百千两\d])(?:名|位|人|件|台|份|张|套|箱|单|辆|本|次|席|小时|分钟|秒钟?|天|千元|万元|元|克|公斤|千克|吨|米|厘米|千米|公里|平方米|升|毫升)$/u.exec(original)?.[0]
+    : undefined
+  const content = unit ? original.slice(0, -unit.length) : original
   if (reject.test(guard?.[1] ?? '') || /(?<!分)别|不|勿|公式/u.test(content)) return
   // Keep arithmetic ("X 加三") separate from commands to change X.
   // Only a spoken imperative, a named intersection, a scalar operand
@@ -255,10 +259,10 @@ export function tableRequest(input: string): TableRequest | undefined {
       )
     : content
   const group = !limit && distribute(values)
-  if (group) return {kind:'numbers', ...group, ...(guard && {protect:guard[1]})}
+  if (group) return {kind:'numbers', ...group, ...(unit && {unit}), ...(guard && {protect:guard[1]})}
   if(content.includes('别'))return
   const parts = assignments(values)
-  if (!parts.length || parts.length > 6 || limit&&parts.length!==1) return
+  if (!parts.length || parts.length > 6 || (limit||unit)&&parts.length!==1) return
   const changes: Change[] = []
   for (const part of parts) {
     const m = numeric.exec(part)
@@ -276,5 +280,5 @@ export function tableRequest(input: string): TableRequest | undefined {
     changes.push({ target: m[1]!, op, amount, ...limit&&{limit} })
   }
   if (!guard && changes.length === 1 && !changes[0]!.target.includes('的')) return
-  return { kind: 'numbers', changes, ...(guard && { protect: guard[1] }) }
+  return { kind: 'numbers', changes, ...(unit && {unit}), ...(guard && { protect: guard[1] }) }
 }

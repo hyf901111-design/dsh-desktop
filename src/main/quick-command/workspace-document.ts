@@ -142,7 +142,11 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
           : typed?.kind === 'inquiry'
           ? [...typed.measures,...(typed.selection.by==='predicate'?typed.selection.conditions.map(c=>c.field):[])].join(' ')
           : typed?.kind === 'numbers'
-            ? typed.changes.map((c) => c.target.split('的').at(-1)).join(' ')
+            ? typed.changes.map((c) => {
+                const key = c.target.split('的').at(-1)!
+                const u = typed.unit
+                return u ? [key,key+'（'+u+'）',key+'('+u+')',key+'/'+u].join(' ') : key
+              }).join(' ')
             : typed?.kind === 'value' || typed?.kind === 'history'
               ? typed.target.split('的').at(-1)
               : undefined

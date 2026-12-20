@@ -1,3 +1,4 @@
+import { bindUnit } from './matrix-vocabulary'
 import type {CellDelta} from './table-receipt'
 import { alignTableNames } from './table-agreement'
 import { evaluateInquiry, type ReadSet } from './table-inquiry'
@@ -127,14 +128,15 @@ export async function resolveTableRequest(
     tab.metrics,
     sample,
   )
-  const request = witness
+  const aligned = witness
     ? alignTableNames(primary, witness, {
         records: rows.map((r) => r.key),
         measures: allHeaders,
         category: key(tab.table.category.name),
       })
     : primary
-  if (!request) throw Error(missing)
+  if (!aligned) throw Error(missing)
+  const request = bindUnit(aligned, allHeaders)
   const proof: CellProof = { sheetId: tab.sheetId, range: sample.range, formulas: [], message: '' }
   if (request.kind === 'cellStyle') {
     const axis = tab.table.seriesBy === 'rows' ? '列' : '行'
