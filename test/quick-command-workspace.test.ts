@@ -4857,15 +4857,81 @@ it('commits a dictated cover update and its sizing gesture together without leak
   const before = f.view(1)
   const target = before.find((e) => e.role === 'subtitle')!
   await f.say('把封面副标题改成春季招募指南字体放大些。', '把峰面副标题改成春季招募指南字体放大些')
-  expect(f.view(1)).toEqual(before.map(e => e === target ? { ...e, text: '春季招募指南', style: { ...e.style, pt: e.style!.pt! + 1 } } : e))
+  expect(f.view(1)).toEqual(
+    before.map((e) => (e === target ? { ...e, text: '春季招募指南', style: { ...e.style, pt: e.style!.pt! + 1 } } : e)),
+  )
   expect(f.model).not.toHaveBeenCalled()
 })
 it('never saves a disagreement or unresolved typography gesture as part of a field', async () => {
-  const f = trainingSlides(), old = f.after()
+  const f = trainingSlides(),
+    old = f.after()
   const s = '把封面标题改成山地马拉松字体调大一点'
-  for (const other of [s.replace('大', '小'), s.replace('封面', '末页'), s.replace('山地','水上')])
+  for (const other of [s.replace('大', '小'), s.replace('封面', '末页'), s.replace('山地', '水上')])
     await expect(f.say(s, other)).rejects.toThrow()
   const unknown = '把封面标题改成山地马拉松字体调得醒目些'
   await expect(f.say(unknown, unknown)).rejects.toThrow()
   expect(f.after()).toEqual(old)
+})
+
+it.each([false, true])(
+  'grounds a population-scoped total and named reads against live axes, rotated %s',
+  async (rotate) => {
+    const f = spokenMatrix(
+      [
+        ['类别项', '报名费', '人数', '余票'],
+        ['老剧场', 50, 18, 0],
+        ['城北', 60, 28, 10],
+        ['南桥', 45, 13, 0],
+      ],
+      rotate,
+    )
+    const before = f.snapshot()
+    expect(await f.say('帮我算下所有类别里报名费超过四十五的总人数。')).toContain('46')
+    expect(await f.say('统计余票为零的类别有几个')).toMatch(/共 2 项/)
+    expect(await f.say('那老剧场和南桥的人数加起来是多少？')).toContain('31')
+    await expect(f.say('查一下余票是零的部门有几个')).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  },
+)
+it('does not autocorrect a named entity that could itself be a discourse lead-in', async () => {
+  const f = spokenMatrix([
+    ['车站', '进站量'],
+    ['那金桥', 15],
+    ['金桥', 3],
+    ['河滩', 9],
+  ])
+  await expect(f.say('那金桥和河滩的进站量加起来是多少？')).rejects.toThrow()
+})
+it.each([false, true])('checks a spoken change against its stated final value, rotated %s', async (rotate) => {
+  const f = spokenMatrix(
+    [
+      ['展馆', '人数'],
+      ['东区', 90],
+      ['南楼', 30],
+    ],
+    rotate,
+  )
+  const before = f.snapshot()
+  await expect(f.say('把南楼的人数加十五改为四十')).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  await f.say('把南。楼的人数加十五改为四十五。', '把南楼的人数加15改为45')
+  expect(await f.say('南楼的人数现在是多少')).toContain('45')
+  expect(await f.say('东区的人数现在是多少')).toContain('90')
+})
+
+it('binds a heard row locator only with a literal axis and no conflicting live record', async () => {
+  const run = (f: ReturnType<typeof spokenMatrix>) => f.say('把布料那行的余量改成八', '把布料纳型的余量改成八')
+  const rows = [
+    ['类别', '余量'],
+    ['布料', 9],
+    ['沙发', 3],
+  ]
+  const f = spokenMatrix(rows)
+  await run(f)
+  expect(await f.say('布料的余量是多少')).toContain('8')
+  for (const x of [spokenMatrix(rows, true), spokenMatrix([...rows, ['布料纳型', 2]])]) {
+    const before = x.snapshot()
+    await expect(run(x)).rejects.toThrow()
+    expect(x.snapshot()).toEqual(before)
+  }
 })

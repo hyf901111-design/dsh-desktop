@@ -167,9 +167,13 @@ export function evaluateInquiry(request: Inquiry, matrix: Matrix, previous?: Rea
     if (selection.expected !== undefined && selection.expected !== hits.length)
       throw Error('当前范围有 ' + hits.length + ' 项，与所说的 ' + selection.expected + ' 项不符，请指定记录')
   } else {
-    hits = selection.labels.map((name) => {
+    hits = selection.labels.map((name, i) => {
       const token = normalized(name)
-      const exact = rows.filter((r) => r.key === token)
+      // The beginning of a coordinated question can be a lead-in or
+      // part of a proper name. Resolve against both spellings, read-only.
+      const spoken = i === 0 && selection.labels.length > 1
+        ? token.replace(/^(?:那现在|那再|那|现在|再)(?=.{2,})/u, '') : token
+      const exact = rows.filter((r) => r.key === token || r.key === spoken)
       // Abbreviations are read-only and may omit only the actual common
       // category suffix, never an arbitrary substring of a person's name.
       const shortened =

@@ -314,7 +314,7 @@ function parseTableRequest(input: string): TableRequest | undefined {
   )
   // A redundant destination is a postcondition, never a second assignment.
   const checked =
-    /^([\p{L}\d·_.-]{2,36}的[\p{L}\d·_.-]{2,32}?)(加上?|增加|减去?|减少|减掉)([零一二三四五六七八九十两百千点\d.]+),?(?:刚好|正好)?(补到|凑成|凑到|提到|涨到|降到|减到|变成|达到|到)([负零一二三四五六七八九十两百千点\d.-]+)$/u.exec(
+    /^([\p{L}\d·_.-]{2,36}的[\p{L}\d·_.-]{2,32}?)(加上?|增加|减去?|减少|减掉)([零一二三四五六七八九十两百千点\d.]+),?(?:刚好|正好)?(补到|凑成|凑到|提到|涨到|降到|减到|变成|达到|调整到|改为|改成|改到|到)([负零一二三四五六七八九十两百千点\d.-]+)$/u.exec(
       assignment,
     )
   if (checked) {

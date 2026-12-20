@@ -14,7 +14,7 @@ const quantity = '[负零一二三四五六七八九十两百千点\\d.\\-]{1,17
 const unit = '[个件家名次人本条份笔台张批辆箱吨天分秒元米克只册套座包间单趟封枚支块组]?'
 // Prefix and postfix bounds stay distinct from strict inequalities.
 const before = new RegExp(
-  '^(.{1,30}?)(不低于|至少|不少于|达到|不满|满|不高于|不超过?|不多于|不小于|不大于|不够|最多|大于等于|小于等于|超过?|高于|大于|多于|低于|小于|少于|等于|不足|不到)(' +
+  '^(.{1,30}?)(不低于|至少|不少于|达到|不满|满|不高于|不超过?|不多于|不小于|不大于|不够|最多|大于等于|小于等于|超过?|高于|大于|多于|低于|小于|少于|等于|是|为|不足|不到)(' +
     quantity +
     ')(' +
     unit +
@@ -33,7 +33,7 @@ function clause(raw: string): Test | undefined {
   )
     return
   const limit = a
-    ? numberLimit((['不到', '不够', '不满'].includes(a[2]!) ? '不足' : a[2] === '满' ? '至少' : a[2]!) + a[3])
+    ? numberLimit((['不到', '不够', '不满'].includes(a[2]!) ? '不足' : a[2] === '满' ? '至少' : /^[是为]$/u.test(a[2]!) ? '等于' : a[2]!) + a[3])
     : b
       ? numberLimit((b[4]!.endsWith('上') ? '至少' : '不超过') + b[2])
       : undefined
@@ -119,7 +119,7 @@ export function spokenGrid(text: string): Inquiry | undefined {
   if (
     text.length > 116 ||
     refuse.test(text) ||
-    !/(?:以上|以下|以内|至少|满|低于|不足|不够|超|高于|小于|大于|多于|少于|不到|达到|等于|不小于|不大于|平均|均值|加一?加|(?:哪个|哪一个|谁)[更要最]?[大小高低多少])/u.test(
+    !/(?:以上|以下|以内|至少|满|低于|不足|不够|超|高于|小于|大于|多于|少于|不到|达到|等于|[是为](?=[负零一二三四五六七八九十两百千\d])|不小于|不大于|平均|均值|加一?加|(?:哪个|哪一个|谁)[更要最]?[大小高低多少])/u.test(
       text,
     )
   )
@@ -152,6 +152,18 @@ export function spokenGrid(text: string): Inquiry | undefined {
         measures: [terms[1]!],
         op: /高|大|多/u.test(cmp[1]!) ? 'max' : 'min',
       }
+    return
+  }
+  const population = /^(?:所有|全部)([\p{Script=Han}]{2,12}?)(?:里|中)(?:面)?(.{2,44}?)的(.{2,32})$/u.exec(body)
+  if (population) {
+    const [, dimension, predicate, projection] = population
+    const tests = gridConditions(predicate!)
+    const result = aggregate(projection!)
+    if (!tests?.length) return
+    if (result && !result.label) return cohort(tests, dimension!, result.op, result.field)
+    // Keep the dimension and full filter when "total" modifies a field.
+    const sum = /^总(?!计|共|和)([\p{Script=Han}]{2,18}?)(?:是多少|多少)?$/u.exec(projection!)
+    if (sum) return cohort(tests, dimension!, 'sum', sum[1])
     return
   }
   const all = /^(?:这|那)?(?:所有|每个|全部|各个?)(.{1,14}?)的(.+)$/u.exec(body)

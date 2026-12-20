@@ -14,6 +14,7 @@ const words = new Intl.Segmenter('zh-Hans', { granularity: 'word' })
 // A query may use the head noun of a compound dimension. This is
 // separate from record addressing and cannot disambiguate an edit.
 export function queryDimension(name: string, label: string) {
+  if (/^(?:分类|类别|品类|种类|类型|组别|名称)$/u.test(label) && name === label + '项') return true
   if (!label || label.length < 2 || label.length >= name.length || !name.endsWith(label) || name.length > 24)
     return false
   // Classifier suffixes can cross a word boundary in a longer compound.

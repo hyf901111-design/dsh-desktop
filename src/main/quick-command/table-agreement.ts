@@ -68,12 +68,14 @@ function transform(input: TableRequest, visit: Visitor): TableRequest {
 // axis for find(), which checks both the physical orientation and collisions
 // with a longer literal name. A homophone never supplies this qualifier by itself.
 function locator(left: string, right: string) {
-  const a = /^(.{1,32})([这那](?:一|1)?)([行列型形航])$/u.exec(left)
-  const b = /^(.{1,32})([这那](?:一|1)?)([行列型形航])$/u.exec(right)
-  if (!a || !b || a[2] !== b[2]) return
+  const a = /^(.{1,32})([这那纳娜](?:一|1)?)([行列型形航])$/u.exec(left)
+  const b = /^(.{1,32})([这那纳娜](?:一|1)?)([行列型形航])$/u.exec(right)
+  if (!a || !b || a[2]!.slice(1) !== b[2]!.slice(1)) return
+  const particle = [a, b].find(m => /^[那这]/u.test(m[2]!) && /[行列]/u.test(m[3]!))?.[2]
+  if (!particle || (a[2] !== b[2] && [a, b].some(m => m[2]!.startsWith('这')))) return
   const word = [a[3], b[3]].find((c) => c === '行' || c === '列')
   if (!word || (word === '列' && a[3] !== b[3]) || (word === '行' && (a[3] === '列' || b[3] === '列'))) return
-  return { left: a[1]!, right: b[1]!, suffix: a[2]! + word }
+  return { left: a[1]!, right: b[1]!, suffix: particle + word }
 }
 // A descriptive cell read has two independent, named coordinates.
 // "That row/column" can be conversational shorthand in a rotated
@@ -134,6 +136,9 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
     first.selection.by === 'predicate' &&
     second.selection.by === 'predicate'
   ) {
+    if (names && [first.selection.category, second.selection.category].some(
+      word => word && word !== names.category && (names.measures.includes(word) || names.records.includes(word)),
+    )) return
     const left = first.selection.category,
       right = second.selection.category
     if (left && right && left !== right && gridSound(left,false) && gridSound(left,false) === gridSound(right,false)) {

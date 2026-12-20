@@ -11,7 +11,7 @@ export function scalarGrouping(input: string) {
 }
 export function numericSubject(input: string) {
   const m =
-    /^([\p{L}·_.，,。-]{2,57}的[\p{L}·_.，,。-]{1,35})(?=改[为成到]|设[为成]|调[整至到]|换成|增[加大]|减少|加上|减去|补到|凑成|降到|提到)/u.exec(
+    /^([\p{L}·_.，,。-]{2,57}的[\p{L}·_.，,。-]{1,35})(?=改[为成到]|设[为成]|调[整至到]|换成|增[加大]|减少|加上|减去|[加减](?=[零一二三四五六七八九十两百千\d])|补到|凑成|降到|提到)/u.exec(
       input,
     )
   if (
