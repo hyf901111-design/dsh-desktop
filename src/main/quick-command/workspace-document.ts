@@ -12,6 +12,7 @@ import { planAdjustment } from './slide-adjustment'
 import {verifyFormatting} from '../presentation/voice-format'
 import { checkFields, checkedPages } from './inspect-presentation'
 import { IncompleteSlide, templateRequirements, orderedThemes, missingThemes, requestedSlideCount, compileTemplateSlide, presentationTemplate, singleFieldPlan, templateGuide, addressablePage, bindPresentationFields, fieldGuide, requestedSlides, styleAnswer, literalAnswer, slideQuery } from './workspace-presentation'
+import { checkFormulaReferences } from './formula-references'
 import { address, parseRange, rangeAddress, safeFormula, type Range } from '../../shared/spreadsheet/workbook'
 import { capabilityArgumentIssue } from '../../../packages/dsh-research-task-runtime/client-capabilities.js'
 import { modelObject } from './workspace-intent'
@@ -289,6 +290,13 @@ function validateSheet(doc:WorkDocument,ops:Data[],scope:WorkScope){
         }
       }
     }
+  }
+  if (scope.formulas) {
+    const writes = ops.filter((op) => op.op === 'write')
+    checkFormulaReferences(
+      doc.view.sheets ?? [],
+      writes.map(({ sheetId, range, cells }) => ({ sheetId, range, cells })),
+    )
   }
 }
 

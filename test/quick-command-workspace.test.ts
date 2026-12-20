@@ -4018,3 +4018,32 @@ it('does not discard a homophonous qualifier that is part of another record or c
   await expect(f.say('念一下港区二的盐度', '念一下港区2的盐度')).rejects.toThrow()
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it.each(['=C2-8', '=SUM($B$2:$D$4)', '=MEDIAN(C:C)', '=SUM(1:3)', '=C3+1'])(
+  'withholds a circular formula %s and the rest of a batch before applying changes',
+  async (formula) => {
+    const f = fixture('spreadsheet')
+    const before = f.spreadsheet.load(key)
+    await expect(
+      f.run(
+        '在第三列用公式写件数的两倍，首个代号加粗标红',
+        { ...edit, formulas: true },
+        { operations: [mark, { ...fill, cells: [formula, '=$C$2/2'] }] },
+      ),
+    ).rejects.toThrow('循环引用')
+    expect(f.spreadsheet.load(key)).toEqual(before)
+  },
+)
+it('checks the currently visible dependency chain, respecting overwritten formulas, text and sheet qualifiers', async () => {
+  const { checkFormulaReferences: check } = await import('../src/main/quick-command/formula-references')
+  const tab = {
+    sheetId: 'j',
+    name: '场站 A',
+    samples: [{ range: 'C2:D2', cells: [[{ formula: '=D2/2' }, { formula: '=SUM(B2:$B$5)' }]] }],
+  }
+  const write = (expr: string) => ({ sheetId: 'j', range: 'B4', cells: [[{ formula: expr }]] })
+  expect(() => check([tab], [write("='场站 A'!C2-1")])).toThrow('循环引用')
+  expect(() => check([tab], [write('=C2-1'), { sheetId: 'j', range: 'D2', cells: [[11]] }])).not.toThrow()
+  expect(() => check([tab], [write('=IF(A3=1,"B4 is a name","none")')])).not.toThrow()
+  expect(() => check([tab, { name: '测试', sheetId: 'k', samples: [] }], [write('=测试!B4+2')])).not.toThrow()
+})
