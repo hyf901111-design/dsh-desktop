@@ -67,6 +67,10 @@ function aliases(s: string) {
       (_, lead, v) => lead + label(v, ['核对', '核实', '确认', '检查', '查看']),
     )
     .replace(/演示\p{Script=Han}/gu, (v) => label(v, ['演示稿']))
+    // Closed-vocabulary side inside an explicit slide address. No
+    // recovery in free text, names, quotations or instructions to edit.
+    .replace(/((?:第[一二三四五六七八九十百两\d]{1,4}[页张]|这一页|本页|当前页|最后一页)的?)(\p{Script=Han}{2})(?=的?(?:小标题|文字|正文|内容|标题))/gu,
+      (_, page, side) => page + (['左栏', '右栏', '两栏'].find(candidate => gridSound(candidate) === gridSound(side)) ?? side))
     .replace(/(?:[左右两]\p{Script=Han})(?=的|小标题|标题|正文|内容|字|$)/gu, (v) =>
       label(v, ['左栏', '右栏', '两栏', '左侧', '右侧', '两侧']),
     )
@@ -155,6 +159,8 @@ export function deckCheck(raw: string): DeckCheck | undefined {
   )
     return
   const text = aliases(clean(raw))
+    .replace(/^(?:好的?|那就|那么|接下来|接着|然后|另外|最后|顺带|还有){1,4}(?=再|先|麻烦|帮我|请|核对|查看|检查|念|读|看)/u, '')
+    .replace(/(?<=正文|内容|文字|标题|备注)我(?:自己)?(?:听听|听下|看一?下|看看|核对下?|确认下?|对照下?)$/u, '是什么')
     .replace(/^在(?=核对|核实|检查|确认|查看|查查|看看)/u, '再')
     .replace(/(?:就[好行]|即可|就可以)$/u, '')
   const position =

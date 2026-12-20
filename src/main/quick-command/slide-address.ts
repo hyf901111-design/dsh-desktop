@@ -13,6 +13,9 @@ const subject =
 const secondPage = /(?:第.{1,4}|[上下这](?:一|1)?|最后一?)[页张]|封面|封底|本页|末页/u
 const address = (raw: string) => {
   if (raw.length > 210) return
+  // Discourse markers live outside the address. A precise page and
+  // field still have to follow; never rewrite text after the verb.
+  raw = raw.replace(/^(?:嗯+|好[的吧]?|行|那(?:么|就)?|对了|接下来|接着|然后|另外|最后|现在|顺带|顺便|还有|[，, ]){1,7}(?=请|麻烦|把|将|再|帮我|给我|替我|先|查|看|读|念|核对|确认)/u, '')
   const lead = prefix.exec(raw)![0]
   const read = reading.exec(raw.slice(lead.length))?.[0]
   const rest = raw.slice(lead.length + (read?.length ?? 0))

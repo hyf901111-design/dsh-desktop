@@ -4465,3 +4465,16 @@ it.each([false, true])('keeps inclusive and exclusive quantities separate from a
   expect(f.snapshot()).toEqual(before)
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it('treats conversational transitions and listener cues outside slide addresses as speech only', async () => {
+  const f = trainingSlides()
+  const before = f.after()
+  const result = await f.say('接下来请看看第三页右栏的正文内容对不对', '看看第3页又蓝的正文内容对不对')
+  expect(result).toContain('实际签到人数')
+  expect(await f.say('最后念一下第3页左栏的正文，我核对一下')).toContain('72')
+  await expect(f.say('看看第3页右栏的正文内容对不对', '看看第3页左蓝的正文内容对不对')).rejects.toThrow()
+  expect(f.after()).toEqual(before)
+  await f.say('那就再把第三页左栏的正文改成接下来继续集合', '接着再把第3页左栏的正文改成接下来继续集合')
+  expect(f.view(2).find((e) => e.role === 'body' && e.area === 'left')?.text).toBe('接下来继续集合')
+  expect(f.model).not.toHaveBeenCalled()
+})
