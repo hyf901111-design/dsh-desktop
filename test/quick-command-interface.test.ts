@@ -7,7 +7,7 @@ import { createWorkHost } from '../src/main/quick-command/workspace-host'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { beforeAll, afterAll, expect, it, vi } from 'vitest'
-import { pairedInspection,clearInCurrentGroup,corroborateQuery, pendingViewQualifier, qualifiedInterface } from '../src/main/quick-command/interface-speech'
+import { completedViewGuard, unfinishedViewGuard, pairedInspection,clearInCurrentGroup,corroborateQuery, pendingViewQualifier, qualifiedInterface } from '../src/main/quick-command/interface-speech'
 import { countedViewSearch } from '../src/main/quick-command/interface-query'
 import { sameSpokenViewCommand } from '../src/main/quick-command/interface-choice'
 import { shellFacts, shellChanges } from '../src/main/quick-command/interface-shell'
@@ -1064,6 +1064,18 @@ it('buffers a partial readback or tab restriction but never grants a partial per
   }
   const head='帮我切到右侧面板的文件标签页，'
   const other='换到右边的工作叶签，'
+  const undo = '只撤回上一步给左下角调宽高的动作'
+  expect(pendingViewQualifier(undo.slice(0, -1))).toBe(true)
+  for (const part of ['别', '别的', '别的都', '别的都保']) {
+    const prefix = unfinishedViewGuard(undo + part)
+    expect(prefix).toBeTruthy()
+    expect(completedViewGuard(prefix!, undo)).toBe(false)
+    expect(completedViewGuard(prefix!, undo + '，别的都保留')).toBe(true)
+    expect(completedViewGuard(prefix!, undo + '，别动了')).toBe(false)
+  }
+  const card = '刚才改名的那张卡现在叫什么？'
+  for (const fragment of ['宽', '宽度', '宽度多', '高度多']) expect(pendingViewQualifier(card + fragment)).toBe(true)
+  for (const tail of ['别再改', '高度改到', '宽度多少，算了']) expect(pendingViewQualifier(card + tail)).toBe(false)
   for(const tail of ['别打','不要切到整','不用打开完整的文','别打开全部文件主']){
     expect(pendingViewQualifier(head+tail)).toBe(true)
     expect(qualifiedInterface(head+tail)).toBeUndefined()

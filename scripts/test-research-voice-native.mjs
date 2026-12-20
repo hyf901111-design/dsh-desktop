@@ -559,6 +559,17 @@ test('keeps audio for polite requests but vetoes a revised question or negation'
   native.cancel(id)
 })
 
+test('admits an interrupted property list only with a matching complete read of the previous edit',()=>{
+  const subject='刚才改名的那张卡现在叫啥'
+  const witness=subject+'宽度多少啊'
+  for(const part of ['宽','宽度','宽度多']){
+    assert.equal(native.__testConflict(subject+'？'+part,witness),false)
+  }
+  for(const invalid of [witness+'改到三百',witness+'算了',witness.replace('宽度','高度'),'打开右侧文件页签']) {
+    assert.equal(native.__testConflict(subject+'？宽度多',invalid),true,invalid)
+  }
+})
+
 test('a result check attached to a scoped control is distinct from retracting it',()=>{
   const query='定时任务列表里已暂停和以完成的各有多少'
   const completeRead=query.replace('以完成','已完成')+'别改见面哦。'

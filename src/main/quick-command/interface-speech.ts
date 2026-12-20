@@ -160,10 +160,18 @@ export function clearOnly(text:string){
 // must never revive it. Require the complete boundary in the final.
 const compactBoundary=(s:string)=>s.replace(/[\s，,。!！]/gu,'')
 export function unfinishedViewGuard(raw:string) {
-  if(raw.length>128)return
-  const text=compactBoundary(raw)
-  const match=/^(.{3,76}?)(别[改碰动]|不要动|不改|不用动)(?:原|原来|之|之前|现|当|现在|当前)?的?(?:格[式]?|来[源]?|分[类]?|排[序]?|状[态]?|类[型]?|搜[索]?词?){0,2}$/u.exec(text)
-  if(match&&(clearOnly(match[1]!)||knowledgeFormPreview(match[1]!)||orderedFiles(match[1]!)))return match[1]!+match[2]!
+  if (raw.length > 128) return
+  const text = compactBoundary(raw)
+  // A rollback from “别…” to the bare undo may have dropped a veto.
+  // Keep the boundary until the complementary set is fully specified.
+  const exclude = /^(.{5,76}?)(别)(?:的(?:修改|改动|内容)?(?:全都?|都|全部)?(?:保|不)?)?$/u.exec(text)
+  if (exclude && cornerUndo(exclude[1]!)) return exclude[1]! + exclude[2]!
+  const match =
+    /^(.{3,76}?)(别[改碰动]|不要动|不改|不用动)(?:原|原来|之|之前|现|当|现在|当前)?的?(?:格[式]?|来[源]?|分[类]?|排[序]?|状[态]?|类[型]?|搜[索]?词?){0,2}$/u.exec(
+      text,
+    )
+  if (match && (clearOnly(match[1]!) || knowledgeFormPreview(match[1]!) || orderedFiles(match[1]!)))
+    return match[1]! + match[2]!
 }
 export function completedViewGuard(prefix:string,raw:string){
   const text=compactBoundary(raw)
@@ -180,6 +188,14 @@ export function pendingViewQualifier(text:string){
   // command. Require a bounded, already identifiable action or read.
   const stem=words.replace(/[。！!]/gu,'')
   if (pendingRowSlice(stem) || unfinishedViewGuard(stem)) return true
+  // A question mark can arrive while the speaker is still listing fields.
+  // A completion here holds frames locally. Only the real final wording
+  // is admitted, and can only read the verified edit receipt.
+  if (/[?？]/u.test(stem) && /刚才|刚刚|上次|上一步/u.test(stem) &&
+      ['宽度是多少','高度是多少','度是多少','是多少','多少','少','大'].some(end=>recentCardQuestion(stem+end)))
+    return true
+  if(/撤[销回消掉]|还原/u.test(stem)&&/(?:操|调|改|修|动|其他|其余|其|保|留下?)$/u.test(stem)&&
+      ['作','整','动','改','留','他保留','保留','留其他','其他'].some(end=>cornerUndo(stem+end)))return true
   // Protect the recording across any syllable of a preservation clause.
   // Test the *head* against an existing, complete role, never substitute
   // the suggested completion into the command or send audio on its basis.

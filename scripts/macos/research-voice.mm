@@ -96,6 +96,20 @@ static bool ConstrainedDimensionUndo(NSString *words) {
       options:NSRegularExpressionSearch].location!=NSNotFound;
 }
 
+static bool RecentObjectCheck(NSString *uiQuestion) {
+  if (!uiQuestion.length || uiQuestion.length > 98) return false;
+  // A recent edit may identify an object while the user is checking
+  // another field. Only classify the fully closed question as a read.
+  // An explicit question can project several fields from one receipt.
+  // Only simplify the question for audio admission, never the edit verb.
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"([那这]一?[张个块])(?:卡片|卡|组件|卡块)?(?:它|他|的|目前|现在|当前)*(?:叫啥|叫什么|标题是啥|名字是什么)(?:名字)?[?？,，。]*(?:还有|和|以及|跟|它|它的){0,3}(?=(?:宽度?|高度?|尺寸|大小))" withString:@"$1卡片的"
+      options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  // Preserve the original transcript for the receipt and revision checks.
+  return uiQuestion.length <= 82 &&
+      [uiQuestion rangeOfString:@"^(?:我|请你?|帮我|给我|麻烦你?|看看|确认一?下|检查|核对一?下){0,5}(?:刚(?:刚|才)?|上次|上一步)(?:我|你|帮我|给我|已经|才|被){0,3}(?:更名|改名|重命名|改过名|[刚更][明名]|改(?:过|了)?(?:标题|名称|名字|宽度?|高度?)|调整?(?:过|了)?(?:宽度?|高度?)|编辑|调整|修改|改)(?:的|好|完|过|了){0,3}(?:那|这)一?[张个块](?:组件|卡片|卡块)?[，,]?(?:你|请|帮我|给我|核对一?下|看看|看一?下|检查一?下|确认一?下|查一下|[它他]|的|现在|目前|当前){0,6}(?:宽度?|高度?|宽高|尺寸|大小|标题|名称|名字)(?:现在|是不是|是|有|改得|改的)?(?:对不对|正确吗|没错吧|是多少|多少|多大|多高|多宽|叫什么|是什么|怎么样|合适吗|核对一下)(?:呢|吧|呀|哦|呗|哈|啊|[。？?！!]){0,4}$"
+          options:NSRegularExpressionSearch].location != NSNotFound;
+}
+
 static bool CommandCaution(NSString *words) {
   if (!words.length) return false;
   // On-device recognition may put whitespace between a modal and its
@@ -265,16 +279,7 @@ static bool CommandCaution(NSString *words) {
       withString:@"$1是否" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"((?:卡片|组件|看板|列表|面板|条目|任务|工具).{0,28}?(?:状态|结果|尺寸|位置|类型|数量|设置))对不对(?=[，,。]*(?:有没有|是否|还有|[。?？]*$))"
       withString:@"$1是否正确" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
-  // A recent edit may identify an object while the user is checking
-  // another field. Only classify the fully closed question as a read.
-  // An explicit question can project several fields from one receipt.
-  // Only simplify the question for audio admission, never the edit verb.
-  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"([那这]一?[张个块])(?:卡片|卡|组件|卡块)?(?:它|他|的|目前|现在|当前)*(?:叫啥|叫什么|标题是啥|名字是什么)(?:名字)?[?？,，。]*(?:还有|和|以及|跟|它|它的){0,3}(?=(?:宽度?|高度?|尺寸|大小))" withString:@"$1卡片的"
-      options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
-  // Preserve the original transcript for the receipt and revision checks.
-  if (uiQuestion.length <= 82 &&
-      [uiQuestion rangeOfString:@"^(?:我|请你?|帮我|给我|麻烦你?|看看|确认一?下|检查|核对一?下){0,5}(?:刚(?:刚|才)?|上次|上一步)(?:我|你|帮我|给我|已经|才|被){0,3}(?:更名|改名|重命名|改过名|[刚更][明名]|改(?:过|了)?(?:标题|名称|名字|宽度?|高度?)|调整?(?:过|了)?(?:宽度?|高度?)|编辑|调整|修改|改)(?:的|好|完|过|了){0,3}(?:那|这)一?[张个块](?:组件|卡片|卡块)?[，,]?(?:你|请|帮我|给我|核对一?下|看看|看一?下|检查一?下|确认一?下|查一下|[它他]|的|现在|目前|当前){0,6}(?:宽度?|高度?|宽高|尺寸|大小|标题|名称|名字)(?:现在|是不是|是|有|改得|改的)?(?:对不对|正确吗|没错吧|是多少|多少|多大|多高|多宽|叫什么|是什么|怎么样|合适吗|核对一下)(?:呢|吧|呀|哦|呗|哈|啊|[。？?！!]){0,4}$"
-          options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  if (RecentObjectCheck(uiQuestion)) return false;
   // Distinguish an observed state from an imperative to open a panel.
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"打开的(?=是|哪|什么|啥)|打开了没(?:有)?" withString:@"显示的"
       options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
@@ -397,8 +402,8 @@ static bool ConflictingCommand(NSString *text, NSString *witness) {
   // observations. An action, quoted request or objection never qualifies.
   if (s.length <= 86 && other.length <= 98 &&
       [s rangeOfString:@"[?？]" options:NSRegularExpressionSearch].location != NSNotFound &&
-      [other rangeOfString:@"^(?:当前|目前|现在|请问|看看|核对|查一下){0,3}(?:[左右][上下](?:方|角|边)?的?[那这]?一?[个张块]?(?:卡片|卡|组件)?的?(?:叫啥|叫什么|名字|标题|名称|宽度?|高度?|尺寸|大小)(?:呢|啊|多少|是多少|是啥)?[?？]?){2,3}(?:对不对|是多少|分别是多少|是什么|多少|叫什么)?[?？。]*$"
-          options:NSRegularExpressionSearch].location != NSNotFound && !CommandCaution(other)) {
+      (RecentObjectCheck(other) || [other rangeOfString:@"^(?:当前|目前|现在|请问|看看|核对|查一下){0,3}(?:[左右][上下](?:方|角|边)?的?[那这]?一?[个张块]?(?:卡片|卡|组件)?的?(?:叫啥|叫什么|名字|标题|名称|宽度?|高度?|尺寸|大小)(?:呢|啊|多少|是多少|是啥)?[?？]?){2,3}(?:对不对|是多少|分别是多少|是什么|多少|叫什么)?[?？。]*$"
+          options:NSRegularExpressionSearch].location != NSNotFound) && !CommandCaution(other)) {
     NSCharacterSet *pauses = [NSCharacterSet characterSetWithCharactersInString:@"?？。"];
     NSString *draft = [[s componentsSeparatedByCharactersInSet:pauses] componentsJoinedByString:@""];
     NSString *full = [[other componentsSeparatedByCharactersInSet:pauses] componentsJoinedByString:@""];
