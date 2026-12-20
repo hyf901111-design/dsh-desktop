@@ -3960,6 +3960,10 @@ it('compiles an explicit creation brief in product-first or quantity-first order
   const text = '帮我建三叶一方达模板幻灯片，主题是港湾志愿者培训'
   const local = '请给我新建3页易方达模板演饰文稿，介绍港湾志愿者培训'
   const f = fixture('presentation')
+  const alternative = local.replace('模板', '木板')
+  expect(pairedCreation(text, alternative)).toBe(pairedCreation(text, local))
+  expect(pairedCreation(text.replace('模板', '木板'), alternative)).toBeUndefined()
+  expect(pairedCreation(text, alternative.replace('木板', '海报'))).toBeUndefined()
   expect(pairedCreation(text, local)).toBe('用易方达模板创建3页演示文稿，主题是港湾志愿者培训')
   for (const other of [
     local.replace('3页', '2页'),

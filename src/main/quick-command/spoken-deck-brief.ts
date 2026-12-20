@@ -10,7 +10,7 @@ const begin =
 const brief =
   /^(.*?)(?:,)?(?:主题(?:是|为|叫)?|介绍(?:一下)?|内容(?:是|为)|关于|围绕|讲讲|讲的是|说的是)(?:[:,])?(.{2,90})$/u
 const mark =
-  /^(?:用|按|套用)?([\p{Script=Han}]{3}|efund)(?:基金)?的?((?:经典|旧版|新版|标准|V[56])?)(?:模板|母[版板]|版式)的?(.+)$/iu
+  /^(?:用|按|套用)?([\p{Script=Han}]{3}|efund)(?:基金)?的?((?:经典|旧版|新版|标准|V[56])?)(\p{Script=Han}{2})的?(.+)$/iu
 const unsafe =
   /[?？;；!\n\r]|[吗呢]|怎么|可以|假如|假设|同事|以后|稍后|接着|而已|顺便|暂时|开玩笑|先别|没让|是否|取消|撤|确认|修改|不用|不要|不想|别[做写建]|停[一下止]|算了|选[中区]|替换|已有|新开|添加|删除|然后|再[给改做]|打开|调整|切换|传到|另存|保存|导出|新建|发送|发布|密码|贴到|上传|共享|登录|点击|设为|文件名|网址|命令|第.{1,3}页|封面|标题(?:叫|是|写|用)|照抄|一字/u
 export function creationBrief(raw: string) {
@@ -27,7 +27,11 @@ export function creationBrief(raw: string) {
   if (!clause || unsafe.test(parts[4]!) || !clause[1] || /^[,。!]/u.test(clause[2]!)) return
   const template = mark.exec(clause[1]!)
   if (template && !sameLabel('易方达', template[1]!) && !/^efund$/iu.test(template[1]!)) return
-  const phrase = template?.[3] ?? clause[1]!
+  // A named built-in design provides a finite vocabulary. A sound-alike
+  // template noun needs a second, literal observation of that same design.
+  const types = ['模板', '母版', '母板', '版式']
+  if (template && !types.some((type) => sameLabel(type, template[3]!))) return
+  const phrase = template?.[4] ?? clause[1]!
   const product = ['演示文稿', '演示', '幻灯片', '汇报稿', 'PPT', 'PowerPoint'].find(
     (s) => s.toLowerCase() === phrase.toLowerCase() || sameLabel(s, phrase),
   )
@@ -37,6 +41,7 @@ export function creationBrief(raw: string) {
     topic: clause[2]!,
     count,
     design,
+    named: !template || types.includes(template[3]!),
     unit: /[页张]/u.test(parts[3]!),
     literal: phrase.toLowerCase() === product.toLowerCase(),
   }
@@ -49,6 +54,7 @@ export function pairedCreation(text: string, witness: string) {
     !a ||
     !b ||
     a.design !== b.design ||
+    (!a.named && !b.named) ||
     a.count !== b.count ||
     (!a.literal && !b.literal) ||
     (!a.unit && !b.unit && !a.design) ||
