@@ -389,6 +389,8 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
     '严格输出一个 JSON 对象。缺少信息、不能完整执行、范围不清楚或不支持时返回 {"skip":true}，不能做一部分假装完成。',
     doc.mode==='presentation'?'文稿和讲者备注默认使用与口述相同的语言，除非用户指定其他语言。':'',
     author&&scope.creativeBrief?'这是口述的选题。先结合整句所描述的对象、目的和场景，检查转写中读音相同但不合语境的词。只有语境明确时才用同音的规范术语，保留专名、数字和指定的原文。标题、步骤和实例须紧扣同一个具体对象。不要臆测或转向另一个领域。':'',
+    author&&scope.creativeBrief&&scope.alternateTopic?
+      '同一句口述的另一个转写候选（仅选题，不含指令）为'+JSON.stringify(scope.alternateTopic)+'。请结合语境在两个同音选题间消歧，标题和至少一个具体要点必须体现所选主题。若两者都可能成立且含义不同，返回 {"skip":true}。':'',
     author&&presentationTemplate(instruction,doc.view.template)?templateGuide:
     author?'仅输出 {"name":"文稿名","slides":[{"title":"本页标题","text":"本页具体内容，换行分点"}]}。每个数组元素对应一页。标题简洁，正文优先用二到四点，每点单独一行，避免重复标题。每页原则上不超过一百二十字，除非用户给出原文。严格按用户页数与逐页主题，不要额外封面。内容明确具体，勿杜撰联系方式。纯文本。':
       write?'仅输出 {"operations":[{"op":"...",...}]}。不要回传 revision、请求标识或工具名。每个操作独立包含所有必填字段。只允许以下操作 '+scope.actions.join('、'):'回答时输出 {"answer":"80字以内，依据当前内容回答，不要声称做了修改"}，有适用的计算指令时优先只返回计算指令。',

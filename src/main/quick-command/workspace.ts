@@ -47,6 +47,7 @@ export type WorkLease = {
 }
 export type WorkScope = {
   creativeBrief?:string
+  alternateTopic?:string
   adjustment?:SlideAdjustment
   recentCheck?:TextCheck
   textReceipt?:TextReceipt
@@ -249,7 +250,13 @@ export class WorkspaceRunner {
         text: normalized,
         local: normalized,
       })
-      if (intent?.intent === 'create') return { ...intent, creativeBrief: normalized }
+      if (intent?.intent === 'create') {
+        const topic = creationBrief(request.local)?.topic
+        return {
+          ...intent, creativeBrief: normalized,
+          alternateTopic: topic && topic !== creationBrief(request.text)?.topic ? topic : undefined,
+        }
+      }
       return
     }
     if(request.local&&!request.readOnly&&!inquiryOnly(request)&&

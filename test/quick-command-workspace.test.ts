@@ -4589,3 +4589,54 @@ it.each([true, false])(
     expect(f.model).not.toHaveBeenCalled()
   },
 )
+
+it('binds spoken subjects before the product without dropping the template or inferring extra editing rights', async () => {
+  const { pairedCreation, creationBrief } = await import('../src/main/quick-command/spoken-deck-brief')
+  const message = '麻烦从头开始做一份七页的易方达模板的航海档案演示文稿'
+  const other = '请给我建七叶一方达木板航海档案的演饰文稿'
+  const explicit = '用易方达模板创建7页演示文稿，主题是航海档案'
+  expect(pairedCreation(message, other, true)).toEqual(explicit)
+  expect(pairedCreation('先给我写七页航海档案的幻灯片', '制作7页幻灯片介绍航海档案')).toEqual(
+    '创建7页演示文稿，主题是航海档案',
+  )
+  for (const s of [
+    '帮我做两页某某模板档案PPT',
+    '制作五页空白模板的地质报告幻灯片',
+    '请制作六页培训再发给学员的PPT',
+    '做三页培训选中这行的演示文稿',
+    '新建两页培训还是团建的PPT',
+    '写四页的旧版幻灯片',
+    '做三页演示第2页添加航海PPT',
+  ])
+    expect(creationBrief(s), s).toBeUndefined()
+  for (const s of [
+    other.replace('七', '五'),
+    other.replace('航海', '航运'),
+    other.replace('木板', '海报'),
+    other.replace('木板', '经典木板'),
+  ])
+    expect(pairedCreation(message, s, true)).toBeUndefined()
+})
+it('only offers homophones as creative topic alternatives after agreeing on a fresh deck, never as literal edits', async () => {
+  const { pairedCreation } = await import('../src/main/quick-command/spoken-deck-brief')
+  const text = '麻烦请用易方达模板做三页演示，主题是航海档案'
+  const local = '建三页一方达母版演示文稿，主题是行海档案'
+  const witness = local.replace('行海', '杭海')
+  expect(pairedCreation(text, local, true)).toBeUndefined()
+  expect(pairedCreation(text, witness, false)).toBeUndefined()
+  expect(pairedCreation(text, witness, true)).toContain('主题是航海档案')
+  for (const s of [
+    witness.replace('杭海', '杭外'),
+    witness.replace('杭海', '不做'),
+    witness + '，不要写了',
+    witness + '名称',
+    witness.replace('档案', '档案二'),
+  ])
+    expect(pairedCreation(text, s, true), s).toBeUndefined()
+  const f = fixture('presentation')
+  f.answers.push(museum)
+  await f.runner.run({ binding: f.runner.current(), text, local: witness }, f.abort.signal, vi.fn())
+  expect(f.model).toHaveBeenCalledTimes(1)
+  expect(f.model.mock.calls[0]![0]).toContain('杭海档案')
+  expect(JSON.stringify(f.presentation.read(key).deck?.slides[0]?.elements)).toContain('航海档案')
+})
