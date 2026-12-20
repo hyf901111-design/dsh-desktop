@@ -100,6 +100,64 @@ export function fileProjection(raw: string): Projection | undefined {
   const output = amount.test(result[0]) ? 'bytes' : list.test(result[0]) ? 'names' : 'count'
   const limit = output === 'names' ? (result[1] ? spokenOrdinal(result[1]) : 5) : 0
   text = text.slice(0, result.index) + ',' + text.slice(result.index + result[0].length)
+  const conditions = readConditions(text)
+  if (!bytes && !Object.keys(conditions.subset).length) return
+  if (
+    !validKnowledgeSubset(conditions.subset) ||
+    (named.test(raw) && !conditions.nameContains) ||
+    (bytes && conditions.subset.minBytes === undefined && conditions.subset.maxBytes === undefined)
+  )
+    throw Error(unsupported)
+  return { ...conditions, output, limit }
+}
+
+// An ordinary keyword ("带…的") can be applied together with categorical
+// filters in one revision. An explicit *file name* still needs the separate
+// whole-result equality proof and is never mapped to a general keyword.
+export function keywordConditions(raw: string) {
+  if (
+    raw.length > 90 ||
+    !/(?:含|带)/u.test(raw) ||
+    !/(?:筛|显示|保留|只看)/u.test(raw) ||
+    /[a-z0-9]\s+[a-z0-9]/iu.test(raw)
+  )
+    return
+  const text = raw
+    .normalize('NFKC')
+    .replace(/\s+/gu, '')
+    .replace(/[。!,呀啊吧哈哦]+$/u, '')
+  if (named.test(text) || dimension.test(text)) return
+  const request =
+    /^(?:请你?|帮我|替我|麻烦你?|先|再|那|现在|这边){0,5}(?:筛选?出?|只显示|只看|只留|保留)(.{2,70}?)(?:,?(?:就好|就行|别弄错|别错))?$/u.exec(
+      text,
+    )
+  if (!request) return
+  const keyword = /(?:带有?|包含|含有?)(?:[“「"]([^"”」]{1,24})[”」"]|([\p{L}\d_.+-]{1,24}?))的/u.exec(request[1]!)
+  if (!keyword) return
+  const query = keyword[1] ?? keyword[2]!
+  if (
+    !safeInterfaceQuery(query) ||
+    /和|或|不|别|改|算了|取消|说|之前|再|查|搜|上传|生成|文件|标题|删除|打开|清空|播放|执行|发送|登录|输入|激活|点击|助手|密码|原来|同事|先停|等等|打住|暂停|然后|接着|小于|大于/u.test(
+      query,
+    )
+  )
+    return
+  try {
+    const { nameContains, subset } = readConditions(request[1]!.replace(keyword[0], ''))
+    if (
+      nameContains ||
+      !validKnowledgeSubset(subset) ||
+      subset.saved !== undefined ||
+      (!subset.format && !subset.source)
+    )
+      return
+    return { query, format: subset.format, source: subset.source }
+  } catch {
+    return
+  }
+}
+
+function readConditions(text: string) {
   const subset: KnowledgeSubset = {}
   let nameContains: string | undefined
   const fail = () => {
@@ -156,14 +214,7 @@ export function fileProjection(raw: string): Projection | undefined {
     put('format', format[1])
     text = text.replace(format[0], '')
   }
-  if (!bytes && !Object.keys(subset).length) return
-  if (
-    !validKnowledgeSubset(subset) ||
-    (named.test(raw) && !nameContains) ||
-    (bytes && subset.minBytes === undefined && subset.maxBytes === undefined)
-  )
-    fail()
-  return { ...(nameContains ? { nameContains } : {}), subset, output, limit }
+  return { ...(nameContains ? { nameContains } : {}), subset }
 }
 
 // Display a round exclusive boundary as such. Rounding 10 MB + 1 byte

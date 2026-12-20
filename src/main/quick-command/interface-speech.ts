@@ -30,11 +30,27 @@ const danger = /(?<![分差类级特区识个])别(?!的|为)|不要|不许|禁�
 // *matching* each alternative. Return all live filter values, even when
 // the ASR spelling of the alternatives is uncertain. No option is set.
 export function fileFilterStatus(raw:string){
-  const text=raw.replace(/[\s，,。！!]+/gu,'')
-  const facet=/^(?:请你?|麻烦你?|帮我|给我|看一?下|看看|查一?下|核对一?下|告诉我){0,4}(?:目前|当前|现在)?(?:知识库的?)?(?:文件|文件列表|资料)的?(来源|格式)(?:和|跟|、|以及|与)?(来源|格式)(?:都|现在|目前|当前)?(?:有什么|有哪些|有啥|什么)?(?:限制|条件|筛选|选项)(?:是什么|有啥|是啥|有哪些)?(?:还有|以及|顺便|和|再)?(?:目前|现在|当前)?(?:一共|总共|还剩|还有|有)?(?:多少|几)[份项个条](?:文件|资料)?(?:呢|呀|啊|哦|来着|[?？]){0,2}$/u.exec(text)
-  if(facet&&facet[1]!==facet[2])return true
-  return /^(?:请|帮我|看看|核对一下|查一下|告诉我){0,4}(?:现在|当前|目前)(?:知识库|文件列表|文件|资料)?(?:的)?(?:筛选?的|选[中择]?的|筛选条件|筛选范围|文件来源|格式筛选|来源筛选)(?:是|到底是|算是)?(?:什么|啥|哪种|哪些|哪一项|哪个|(?:手动|会话|文件|上传|生成|全部|所有|收藏|PDF|Excel|Word|PPT|演示|表格|图片)[\p{Script=Han}A-Za-z]{0,10}还是[\p{Script=Han}A-Za-z]{1,12})(?:的|呢|了|呀|啊|吧|吗|嘛|[？?]){0,4}$/iu.test(text)&&
+  // An alleged sort key in a verification question is a hypothesis.
+  // Report the committed ordering, regardless of whether it matches.
+  const order = raw.normalize('NFKC').replace(/[\s,。!?]/gu, '')
+  if (
+    /^(?:请|帮我|麻烦你?|确认一?下|核对一?下|看看?|这边|目前|现在|当前){0,6}(?:(?:文件|资料|列表)(?:列表)?)?(?:是不是|是否|还在|还是|现在还|还)(?:还|在|按|按照){0,3}(?:文件)?(?:时间|更新时间|更新日期|名称|名字|大小|体积)(?:升序|降序|从大到小|从小到大|从新到旧|从旧到新)?(?:排序|排|排列|显示)?(?:着|呢|吗|的|啊|呀|吧|哈){0,3}(?:(?:请|麻烦你?|帮我|给我){0,3}(?:确认|核对|看)一?下)?$/u.test(
+      order,
+    )
+  )
+    return true
+  const text = raw.replace(/[\s，,。！!]+/gu, '')
+  const facet =
+    /^(?:请你?|麻烦你?|帮我|给我|看一?下|看看|查一?下|核对一?下|告诉我){0,4}(?:目前|当前|现在)?(?:知识库的?)?(?:文件|文件列表|资料)的?(来源|格式)(?:和|跟|、|以及|与)?(来源|格式)(?:都|现在|目前|当前)?(?:有什么|有哪些|有啥|什么)?(?:限制|条件|筛选|选项)(?:是什么|有啥|是啥|有哪些)?(?:还有|以及|顺便|和|再)?(?:目前|现在|当前)?(?:一共|总共|还剩|还有|有)?(?:多少|几)[份项个条](?:文件|资料)?(?:呢|呀|啊|哦|来着|[?？]){0,2}$/u.exec(
+      text,
+    )
+  if (facet && facet[1] !== facet[2]) return true
+  return (
+    /^(?:请|帮我|看看|核对一下|查一下|告诉我){0,4}(?:现在|当前|目前)(?:知识库|文件列表|文件|资料)?(?:的)?(?:筛选?的|选[中择]?的|筛选条件|筛选范围|文件来源|格式筛选|来源筛选)(?:是|到底是|算是)?(?:什么|啥|哪种|哪些|哪一项|哪个|(?:手动|会话|文件|上传|生成|全部|所有|收藏|PDF|Excel|Word|PPT|演示|表格|图片)[\p{Script=Han}A-Za-z]{0,10}还是[\p{Script=Han}A-Za-z]{1,12})(?:的|呢|了|呀|啊|吧|吗|嘛|[？?]){0,4}$/iu.test(
+      text,
+    ) &&
     !/取消|发送|删|执行|说|打开|改|切换|不要|等等|算了|不用|如果|撤销|新建|别|再把|保存|下载|提交|密码|授权/u.test(text)
+  )
 }
 // Resolve anaphora from the verified edit, independent of selection.
 // Keep the identifying field ("renamed") separate from the property

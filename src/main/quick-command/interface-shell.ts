@@ -5,7 +5,7 @@ import { sameLabel } from './interface-sounds'
 type ShellChange = Extract<ClientControl, { kind: 'panel' | 'tab' }>
 const clean = (raw: string) => raw.normalize('NFKC').replace(/[\s，,。！!]/gu, '')
 const opening = /^(?:嗯|哦|行|好[的啊]?|对了|唉|哎|来|请你?|帮我|替我|给我|麻烦你?|先|现在|这会儿|再){0,6}/u
-const end = /(?:就好|就行|一下|下|吧|呗|哈|哦|啊|呀|呢|啦|来着){0,3}$/u
+const end = /(?:就好|就行|一下|下|吧|呗|哈|哦|啊|呀|呢|啦|咯|来着){0,3}$/u
 const tabNames = { 工作: 'work', 对话: 'work', 知识库: 'knowledge', 文件: 'files' } as const
 const rightSide = /^右(?:侧|边|面|手边|手侧)(?:的)?(?:(?:这|那)(?:一)?(?:个|块)?)?(?:侧边栏|面板|侧屏|侧栏|栏|屏|块)?/u
 const tabRole = /(?:页签|标签页?|选项卡)/u
@@ -78,7 +78,18 @@ export function isolatedOrder(raw:string) {
 // A status question may contain imperative-looking words ("展开收起").
 // It can project observations, never authorize even one action.
 export function shellFacts(raw: string): InterfaceFact[] | undefined {
-  if (raw.length > 105 || !/[左右底下侧]|界面|外观|主题/u.test(raw)) return
+  if (raw.length > 105) return
+  const where = clean(raw)
+    .replace(opening, '')
+    .replace(/[?？]$/u, '')
+    .replace(end, '')
+  if (
+    /^(?:确认|看看?|核对|查查?|告诉我|瞧瞧|想知道)?(?:一?下)?(?:咱们|我(?:们)?|这里|这边)?(?:现在|目前|当前|此刻)?(?:是否|是不是|还|已经|正)?(?:在|处在|处于|打开的是|显示的是|用的是|停在)(?:哪(?:一?[个张])?(?:页面|页|应用|模式|位置|里)|哪儿|(?:工作|应用|客户端)?(?:主|首)页|(?:研究看板|研究|演示|表格|笔记|图像|聊天|浏览器|定时任务|插件|知识库)(?:页面|模式|首页|里|页)?)(?:吗|没|对不对|对吧)?$/u.test(
+      where,
+    )
+  )
+    return ['page']
+  if (!/[左右底下侧]|界面|外观|主题/u.test(raw)) return
   const text = clean(raw)
     .replace(/[？?]/gu, '')
     .replace(opening, '')
@@ -228,9 +239,28 @@ function tabPrefix(words:string){
   if(!assignment || !(assignment[2] ? ['标签','标签页','选项卡','页签','页'].some(label=>sameLabel(assignment[2]!,label)) : explicit))return
   return {tab:tabNames[assignment[1] as keyof typeof tabNames],rest:rest.slice(assignment[0].length)}
 }
+// A resident name on the left of a transition names the *origin*.
+// Complete transitions are handled by layoutProgram. If one is still
+// unresolved, never select a known word from inside its target label.
+export function incompleteTabChange(raw:string) {
+  const words=clean(raw).replace(opening,'').replace(end,'').replace(/^(?:把|将)/u,'')
+  if(!/^右(?:栏|屏|侧|边|手边)|^(?:从)?(?:工作|对话|知识库|文件)(?:页签|选项卡|标签页)/u.test(words))return false
+  const action=/(?:切换?|调|改|换|转|跳)(?:成|到|去|回|为)/u.exec(words)
+  if(!action)return false
+  const from=words.slice(0,action.index),to=words.slice(action.index+action[0].length)
+  if(/工作|对话|知识库|文件/u.test(from))return true
+  if (/^按?(?:最近使用|工作区|目录|时间)/u.test(to)&&!/标签|页签|选项卡/u.test(words))return false
+  return /页签|标签|选项卡|页$|文件|知识库|工作|对话/u.test(words)&&
+    !/^(?:打开|显示|看)?(?:一下)?(?:工作|对话|知识库|文件)(?:这|那)?(?:一个)?(?:标签页?|选项卡|页签|页)?(?:,?(?:确认|核对)(?:一下)?(?:选中|切换|切过去|切好)(?:了|好)?(?:没|没有|吗|不)[?？]?)?$/u.test(to)
+}
+
 export function shellChanges(raw: string): ShellChange[] | undefined {
   if (raw.length > 96 || !/[左右底下]/u.test(raw) || /[?？吗呢]/u.test(raw)) return
-  let text = clean(raw).replace(opening, '').replace(end, '')
+  const literal = clean(raw).replace(opening, '').replace(end, '')
+  let text = literal
+    .replace(/(底部|底下|下方|下面)的?(?:这|那)?一?排(?:控制|工具|操作)栏/u, '$1面板')
+    .replace(/(左(?:边|侧))的?(?:最近使用的?|最近的?)?会话(?:列表|栏)/u, '$1栏')
+  const described = text !== literal
   if (!text || /还是|算了|想问|能否|请问|能不能|可以|别|过|假如|不要|之前|先不|是否|[吗呢]/u.test(text)) return
   // The right-hand target is a closed tab label. Accept a homophone of
   // the structural noun only with an explicit edge, assignment and label.
@@ -265,5 +295,5 @@ export function shellChanges(raw: string): ShellChange[] | undefined {
     commands.push({ kind: 'panel', panel, open })
     text = text.slice(head[0].length)
   }
-  return !text && (commands.length >= 2||commands[0]?.kind==='tab') ? commands : undefined
+  return !text && (commands.length >= 2||commands[0]?.kind==='tab'||described&&commands.length===1) ? commands : undefined
 }

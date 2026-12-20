@@ -6,6 +6,7 @@ import {
 } from '../../shared/command-interface'
 import type { KnowledgeFilter } from '../../shared/knowledge-library'
 import { splitConstraint,politeStart } from './scene-constraints'
+import { keywordConditions } from './interface-projection'
 import { envelopePlan } from './list-envelope'
 import { formFilter, relativeOrder, retainedOrder, spokenFields } from './interface-form'
 import { sameLabel, syllables } from './interface-sounds'
@@ -154,6 +155,11 @@ function parseAtom(raw: string, surface: string): Atom | undefined {
       .replace(/^只筛选出/u,'筛选出')
   if (!body) return
   if (surface === 'knowledge' && /^按/u.test(body)) {
+    const keyOnly = /^按(?:照)?(?:文件)?(大小|体积|更新日期|更新时间|名称|文件名)(?:进行)?(?:排列|排序|排)$/u.exec(body)
+    if (keyOnly) {
+      const id = /大小|体积/u.test(keyOnly[1]!) ? 'size' : /日期|时间/u.test(keyOnly[1]!) ? 'updatedAt' : 'name'
+      return { cell: { field: 'sort', id }, exact: true }
+    }
     // Normalize complete order clauses, including direction pairs.
     // Reject incompatible comparisons (for example sorting names by size).
     const natural =
@@ -475,7 +481,7 @@ function fileAssignment(raw:string){
   const insert=/^(?:加上|再加|加一?个|增加|添加)(手动上传|会话生成|[a-zA-Z]{2,14}|图片|音频|视频)的?(来源|格式)(?:筛选|条件|过滤){0,2}$/u.exec(head)
   const clear=/^(?:清空|清除|去掉|移除|重置)(?:文件)?(来源|格式)的?(?:筛选|条件|限制|过滤){0,2}$/u.exec(head)
   const expr=insert?insert[2]+'改成'+insert[1]:clear?clear[1]+'改成全部':head.replace(/^(?:文件|列表)?排序(?:方式|顺序)?(?:改|换|设置?|调整?)(?:成|回|为|到)(?=按)/u,'')
-  const action=parseAtom(expr,'knowledge')
+  const action=parseAtom(expr.replace(/^筛选(?=(?:来源|格式)(?:只留|只看|只要|改成|换成))/u,''),'knowledge')
   if(!action?.exact||action.cell.keep||!['sources','formats','sort'].includes(action.cell.field))return
   const field=action.cell.field
   if(insert && (field!==(insert[2]==='来源'?'sources':'formats')||action.cell.id==='all'))return
@@ -496,6 +502,7 @@ function applyFileAssignment(change:NonNullable<ReturnType<typeof fileAssignment
 }
 
 export function constrainedFiles(raw:string) {
+  if(keywordConditions(raw))return '按关键词和文件属性筛选当前列表'
   if(fileAssignment(raw))return '更改文件的单项显示条件'
   if(raw.length>110||!fileConstraint.test(raw.replace(/[\s,，。！!]/gu,'')))return
   const terms=scan(raw,'knowledge')
@@ -504,6 +511,19 @@ export function constrainedFiles(raw:string) {
 }
 
 export function libraryBatch(raw: string, local: string | undefined, base: KnowledgeFilter) {
+  const keyword = keywordConditions(raw)
+  const witness = local ? keywordConditions(local) : keyword
+  if (keyword || witness) {
+    if (
+      !keyword ||
+      !witness ||
+      JSON.stringify(keyword) !== JSON.stringify(witness) ||
+      (base.query && base.query !== keyword.query)
+    )
+      throw Error(noScope)
+    const { query, format, source } = keyword
+    return { ...base, query, ...(format && { formats: [format] }), ...(source && { sources: [source] }) }
+  }
   const single = fileAssignment(raw)
   const peer = local ? fileAssignment(local) : single
   if (single || peer) {

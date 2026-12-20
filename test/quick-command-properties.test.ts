@@ -104,3 +104,38 @@ describe('grounded scene properties', () => {
     expect(navigate).not.toHaveBeenCalled()
   })
 })
+
+describe('grounded panel and tab requests', () => {
+  it('executes complete panel descriptions in either direction and ignores retractions', async () => {
+    const { run, navigate, scene } = harness()
+    expect(await run('把下面这排工具栏先给我藏起来呀')).toContain('底部面板已收起')
+    expect(await run('左侧的最近会话列表给我展开一下')).toContain('左侧栏已展开')
+    expect(scene.shell).toMatchObject({ left: true, bottom: false, tab: 'files', right: true, recent: false })
+    await expect(run('我本来是要展开底部那排控制栏的，还是算了')).rejects.toThrow()
+    expect(navigate).toHaveBeenCalledTimes(2)
+  })
+  it('does not treat a tab of origin or a substring of the requested title as a target', async () => {
+    const { run, navigate, scene } = harness()
+    for (const raw of [
+      '右栏知识库页签切换到便笺页',
+      '右侧把工作页签换到文件系统页面',
+      '右边切换到私人知识库页签',
+      '右侧屏把当前文件页签调到火山工作页',
+    ]) {
+      await expect(run(raw), raw).rejects.toThrow()
+    }
+    expect(navigate).not.toHaveBeenCalled()
+    expect(scene.shell?.tab).toBe('files')
+    expect(await run('右栏文件页签换到知识库页签')).toContain('知识库')
+    expect(navigate).toHaveBeenCalledTimes(1)
+  })
+  it('reads the actual surface and protects grouped properties and compound guards', async () => {
+    const { run, navigate, scene } = harness()
+    scene.facts.page = '文件列表'
+    expect(await run('查一下我们现在是不是在研究看板？')).toBe('文件列表')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await run('切到知识库页，底部面板别乱改啊')).toContain('知识库')
+    await expect(run('切到文件页，左右两边的面板都不要变')).rejects.toThrow()
+    expect(navigate).toHaveBeenCalledTimes(1)
+  })
+})

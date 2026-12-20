@@ -13,12 +13,12 @@ const roles = {
   sort: /^(?:文件|列表)?排序(?:方式)?$/u,
   sources: /^(?:文件)?来源(?:筛选)?$/u,
   formats: /^(?:文件)?格式(?:筛选)?$/u,
-  list: /^(?:(?:刚才|之前|现有|当前|原来)的?)?(?:筛选|过滤)(?:条件|设置)?$/u,
+  list: /^(?:(?:刚才|之前|现有|当前|现在|原来)的?)?(?:筛选|过滤)(?:条件|设置)?$/u,
   query: /^(?:搜索词|搜索内容|关键词|搜索框里的内容)$/u,
-  other: /^(?:其他|其它|其余|别的)(?:设置|条件|属性|字段|地方|部分)?$/u,
+  other: /^(?:其他|其它|其余|别的)(?:设置|条件|属性|字段|地方|部分|内容)?$/u,
 }
 export type Property = keyof typeof roles
-const keep = '(?:别|不要|不用|不)(?:动|去动|改动?|去改|更改|调整|碰|变|变化|换|清空|清掉|重置|管|关闭)'
+const keep = '(?:别|不要|不用|不)(?:动|去动|改动?|去改|更改|乱(?:动|改|碰)|调整|碰|变|变化|换|清空|清掉|重置|管|关闭)'
 const same =
   '(?:(?:就|还)?(?:维持|按|保持)(?:现在的?|目前的?|原来(?:的)?|当前的?|不变|原样|现状|原状|原值|原样不变)|照旧|不变)'
 const unchanged = '(?:也|都|先|就|暂时|一律){0,2}(?:' + same + '(?:' + keep + ')?|' + keep + ')'
@@ -32,7 +32,11 @@ const forbidden =
 function guards(raw: string): Property[] | undefined {
   const subject = after.exec(raw)?.[1] ?? before.exec(raw)?.[1]
   if (!subject) return
-  const names = subject.split(/(?:和|与|以及|还有|、)/u)
+  const names = subject.split(/(?:和|与|以及|还有|、)/u).flatMap((name) => {
+    if (/^(?:左右(?:两[边侧])?|两[边侧])的?(?:侧栏|栏|面板|侧边栏)$/u.test(name)) return ['左侧栏', '右侧栏']
+    if (/^(?:宽高|高宽|宽度高度|高度宽度|尺寸)$/u.test(name)) return ['宽度', '高度']
+    return [name]
+  })
   const keys = Object.keys(roles) as Property[]
   const field = (name: string) => keys.find((k) => roles[k].test(name))
   const props = names.map(

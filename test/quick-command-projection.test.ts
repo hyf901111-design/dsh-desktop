@@ -1,3 +1,5 @@
+import { libraryBatch } from '../src/main/quick-command/interface-batch'
+import { fileFilterStatus } from '../src/main/quick-command/interface-speech'
 import { expect, it } from 'vitest'
 import {
   knowledgeTotals,
@@ -104,4 +106,16 @@ it('does not allow the metadata predicate to request a different scope', () => {
     { maxBytes: Number.MAX_SAFE_INTEGER + 1 },
   ])
     expect(validKnowledgeSubset(value)).toBe(false)
+})
+
+it('applies a verified ordinary keyword and independent facets without resetting the current scope', () => {
+  const current = { formats: ['pdf' as const], sort: 'size' as const, folderId: 'local', ascending: true }
+  const t = '只显示手动上传的、带码头的表格文件'
+  expect(libraryBatch(t, t, current)).toEqual({ ...current, formats: ['excel'], sources: ['upload'], query: '码头' })
+  expect(libraryBatch(t.replace('码头', '码头，算了先停'), undefined, current)).toBeUndefined()
+  expect(() => libraryBatch(t, t.replace('码头', '滩头'), current)).toThrow()
+  expect(() => libraryBatch(t, t, { ...current, query: '已有搜索' })).toThrow()
+  expect(libraryBatch('按文件名排序，别动现在的筛选条件', undefined, current)).toEqual({ ...current, sort: 'name' })
+  expect(fileFilterStatus('我想把文件按大小排序')).toBe(false)
+  expect(fileFilterStatus('现在还是按大小升序排着吗？')).toBe(true)
 })

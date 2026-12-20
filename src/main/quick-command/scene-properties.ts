@@ -29,13 +29,13 @@ export function appearanceRequest(raw: string) {
     .replace(/^(?:请你?|帮我|给我|麻烦你?|先|把|将|现在|这个|当前的?){0,7}/u, '')
     .replace(/(?:一下|就行|就好|吧|呗|哈|呀|啊|哦|[被背]$){1,2}$/u, '')
   const target =
-    /^(客户端|界面|奥德赛)?的?(深色|暗色|浅色|亮色)?(主题|外观|模式)?(?:给我|帮我)?(?:切换?|改|换|调|设(?:置)?)(?:到|成|为|回)(深色|暗色|浅色|亮色)的?(主题|外观|模式)?$/u.exec(
+    /^(客户端|界面|奥德赛|页面)?的?(深色|暗色|浅色|亮色)?(主题|外观|模式)?(?:给我|帮我)?(?:切换?|改|换|调|设(?:置)?)(?:到|成|为|回)(深色|暗色|浅色|亮色)的?(主题|外观|模式)?$/u.exec(
       text,
     )
   if (!target || !(target[1] || target[3] || target[5])) return
   const from = colors.get(target[2] ?? ''),
     to = colors.get(target[4]!)!
-  if (from === to) return
+  if (from === to || (target[1]==='页面' && !locked)) return
   return { from, to,locked }
 }
 
@@ -44,8 +44,8 @@ type Setting = Extract<ClientControl, { kind: 'panel' | 'tab' | 'order' }>
 type Resident = Extract<Setting, {kind:'tab'}>['tab']
 type Program = { actions: Setting[]; keep: Edge[]; from?: Resident; retain?: Resident[];locked?:Locks;source?:{field:Edge|'recent';value:boolean} }
 const panes = {
-  left: ['左侧', '左边', '左手边'],
-  right: ['右侧', '右边', '右手边'],
+  left: ['左侧', '左边', '左手边', '左栏'],
+  right: ['右侧', '右边', '右手边', '右栏', '右屏'],
   bottom: ['底部', '底下', '下方', '下面', '下边'],
 } as const
 const resident = { 知识库: 'knowledge', 工作: 'work', 对话: 'work', 文件: 'files' } as const
@@ -155,8 +155,8 @@ function guardedLayout(raw: string): Program | undefined {
     const locked = preserve(parsed?.keep ?? [], touched)
     if (locked) return { actions: [action], keep: [], locked, source }
   }
-  const orderOnly=isolatedOrder(raw)
-  if(orderOnly&&parsed?.keep.length===1&&parsed.keep[0]==='other')return setting(orderOnly,['recent'])
+  const orderOnly = isolatedOrder(raw)
+  if (orderOnly && parsed?.keep.length === 1 && parsed.keep[0] === 'other') return setting(orderOnly, ['recent'])
   if (subject) {
     const { side, rest } = subject
     const visibility =
@@ -191,6 +191,11 @@ function guardedLayout(raw: string): Program | undefined {
       }
     }
   }
+  // A qualified resident page is a right-panel tab. A bare app name
+  // still belongs to navigation and must not become a tab assignment.
+  const residentPage = /^(?:切换?|换|转|跳)(?:去|到|回)(工作|对话|知识库|文件)(?:页签|标签页|选项卡|页)$/u.exec(body)
+  if (residentPage && parsed)
+    return setting({ kind: 'tab', tab: resident[residentPage[1] as keyof typeof resident] }, ['right', 'tab'])
   const target =
     /^(?:(?:切换?|换|转|跳)(?:到|回|成)右[侧边](?:栏|屏|面板)?的?|右[侧边](?:栏|屏|面板)?(?:切换?|换|转|跳)(?:到|回|成))(工作|对话|知识库|文件)(?:标签页?|页签|选项卡)$/u.exec(
       body,

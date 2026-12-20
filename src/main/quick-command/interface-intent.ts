@@ -21,7 +21,7 @@ import { type InterfaceChange, type InterfaceFact, type InterfaceSnapshot } from
 
 import { scopedSearch } from './interface-search'
 import { appearanceRequest,layoutProgram } from './scene-properties'
-import { shellFacts } from './interface-shell'
+import { incompleteTabChange, shellFacts } from './interface-shell'
 export type ViewNavigation = 'scheduled'|'plugin'|'knowledge'|Extract<ClientControl,{kind:'panel'|'tab'|'order'}>
 export type InterfaceNavigation = ViewNavigation | UsageTarget
 export type InterfaceStep = { go:ViewNavigation } | InterfaceChange
@@ -346,6 +346,7 @@ export function interfacePlan(text:string,view:InterfaceSnapshot):InterfacePlan{
     if(series.conflicts)throw Error('这组操作的目标冲突，请一次指定每个面板的最终状态')
     return {steps:series.targets.map(go=>({go})),facts:series.report?factsFor(interfaceLabels(series.report),view):[]}
   }
+  if(incompleteTabChange(interfaceLabels(compact(text))))throw Error('未找到指定的目标页签，请核对右侧页签名称')
   if(observesShell(interfaceLabels(compact(text))))return {steps:[],facts:factsFor(body,view)} as InterfacePlan
   const direct=clientCommands(body,true,{list:'projects'})
   const target=direct?.length===1&&direct[0]!.target
