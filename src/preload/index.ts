@@ -1075,6 +1075,8 @@ function initializeUi(): void {
   let scene: ReturnType<typeof watchCommandScene> | undefined
   ipcRenderer.on('quick-command:observe', (_, watch?: string) => {
     scene?.dispose()
+    presentationView?.sirenWatch(!!watch)
+    spreadsheetView?.sirenWatch(!!watch)
     scene = watch
       ? watchCommandScene(
           document,
@@ -1110,15 +1112,15 @@ function initializeUi(): void {
       ipcRenderer.send('quick-command:interface-result',id,task.signal.aborted?'interrupted':result)
     }
   })
-  ipcRenderer.on('quick-command:editor',async(_event,id:string,mode:string,session:string,generation:string)=>{
+  ipcRenderer.on('quick-command:editor',async(_event,id:string,mode:string,session:string,generation:string,probe?:import('../shared/command-office').OfficeProbe)=>{
     const task=new AbortController()
     commandNavigation.set(id,task)
     let result:unknown
     try{
       const frame=mode==='presentation'?presentationView?.sirenFrame(session):undefined
       if(!commandInput.begin(task,frame)||document.querySelector('.VOzbGW_overlay,dialog[open]'))return
-      if(mode==='presentation')result=await presentationView?.sirenPosition(session,generation)
-      if(mode==='spreadsheet')result=await spreadsheetView?.sirenPosition(session,generation)
+      if(mode==='presentation')result=await presentationView?.sirenPosition(session,generation,probe)
+      if(mode==='spreadsheet')result=await spreadsheetView?.sirenPosition(session,generation,probe)
       if(mode==='notes')result={}
     }catch{ /* A busy or stale editor is never permission to act. */ }
     finally{

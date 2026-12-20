@@ -227,7 +227,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
         const app={notes:'笔记',presentation:'演示文稿',spreadsheet:'表格'}[mode]
         await execution.run('新建空白'+app,signal,()=>{},undefined,true)
       },
-      async editor(binding,signal){
+      async editor(binding,signal,probe){
         const id=randomUUID()
         const wait=AbortSignal.any([signal,AbortSignal.timeout(7000)])
         wait.throwIfAborted()
@@ -251,7 +251,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
           }
           ipcMain.on(channel,receive)
           wait.addEventListener('abort',abort,{once:true})
-          try{contents.send('quick-command:editor',id,binding.mode,binding.sessionId,binding.generation)}
+          try{contents.send('quick-command:editor',id,binding.mode,binding.sessionId,binding.generation,probe)}
           catch{abort()}
         })
       }

@@ -1,3 +1,5 @@
+import { OfficePointer, type OfficeProbe } from '../../shared/command-office'
+import { officeCell } from './command-cell'
 import { CommandSelection } from '../command-selection'
 import { spreadsheetOpeningGrid, spreadsheetOpeningParts } from '../workspace-opening-markup'
 import {address,blankSheet,parseRange,safeFormula,sheetName,label,validatedChart,workbookHasContent,workbookChartKinds,workbookChartPalettes,DEFAULT_WORKBOOK_CHART_PALETTE,SHEET_ROW_HEADER_WIDTH,SHEET_COLUMN_HEADER_HEIGHT,MAX_COLUMNS,MAX_ROWS,MAX_SHEETS,type Workbook,type WorkbookChart,type WorkbookChartLayout,type WorkbookComponent,type WorkbookComponentPlacement} from '../../shared/spreadsheet/workbook'
@@ -609,6 +611,8 @@ class SpreadsheetView{
   this.closeMenu()
   const same=this.record.workbook?.id===record.workbook?.id
   if(!same)this.clearSelectionPreview()
+  const recheck=same&&!position?this.pointer?.beforeGridRebuild():undefined
+  if(!same||position)this.pointer?.clear()
   const oldCharts=new Set(this.record.workbook?.charts?.map(chart=>chart.chartId))
   const added=record.workbook?.charts?.find(chart=>!oldCharts.has(chart.chartId))
   if(!same){
@@ -656,6 +660,9 @@ class SpreadsheetView{
    }
    this.paint();this.readSelection();this.renderChart();this.renderComponent()
    if(added&&same&&this.chartCards.has(added.chartId))this.selectChart(added.chartId)
+   if(recheck)this.win.requestAnimationFrame(()=>this.win.requestAnimationFrame(()=>{
+    if(!this.disposed&&token===this.modeToken)recheck()
+   }))
   }catch(error){if(!this.disposed&&token===this.modeToken)this.say('表格引擎无法启动：'+errorMessage(error),true)}
   finally{loadingGrid?.remove();if(!this.disposed&&token===this.modeToken)this.grid.removeAttribute('aria-busy')}
  }
@@ -1560,7 +1567,16 @@ class SpreadsheetView{
   const sheet=this.current(),range=this.selected()
   return sheet&&range?{sheetId:sheet.getSheetId(),range:range.getA1Notation()}:undefined
  }
- async sirenPosition(generation:string){
+ private pointer?:OfficePointer
+ sirenWatch(active:boolean){
+  this.pointer?.watch(false)
+  this.pointer=active?new OfficePointer(this.doc,(x,y)=>{
+   if(!this.ready||this.disposed||this.switchingMode||!this.engine||this.menu||!this.grid?.isConnected)return
+   return officeCell(this.grid,this.engine,x,y)
+  }):undefined
+  this.pointer?.watch(true)
+ }
+ async sirenPosition(generation:string,probe?:OfficeProbe){
   const idle=()=>this.ready&&!this.busy&&!this.disposed&&!this.switchingMode&&!this.writingUser&&
     this.generation===generation&&!this.formulaDirty&&!this.engine?.model.isCellEditing()
   if(!idle())return
@@ -1568,7 +1584,8 @@ class SpreadsheetView{
   if(idle()){
    const selection=this.currentSelection()
    this.selectionClock.observe(selection?.sheetId,selection?.range)
-   return {revision:this.record.revision,...this.selectionClock.snapshot(),...selection}
+   const spot=probe&&this.pointer?.probe(probe)
+   return {revision:this.record.revision,...this.selectionClock.snapshot(),...selection,...(spot?{spot}:{})}
   }
  }
  private selectionDescription(target:Selection){
@@ -2431,6 +2448,7 @@ class SpreadsheetView{
   this.doc.removeEventListener('sherlock:spreadsheet-component-reload',this.componentReload)
   this.componentThemeObserver.disconnect()
   this.clearSelectionPreview()
+  this.sirenWatch(false)
   this.disposed=true;this.clearMenuHover();this.win.clearTimeout(this.timer);this.win.clearTimeout(this.updateTimer)
   this.doc.removeEventListener('keydown',this.gridPaste,true);this.doc.removeEventListener('pointerdown',this.outside,true);this.ribbonObserver.disconnect();this.toolbarCopyObserver.disconnect()
   this.win.removeEventListener('keydown',this.gridHistory,true)
@@ -2449,6 +2467,7 @@ class SpreadsheetView{
 
 export function mountSpreadsheet(doc:Document,bridge:Bridge,takeWelcome?: (id:string)=>OfficeWelcomeLaunch|undefined){
  let view:SpreadsheetView|undefined,anchor:HTMLElement|undefined,sessionId:string|undefined,queued=false,disposed=false
+ let watchSiren=false
  const openSheets=new Map<string,OpenSheet>()
  mountWorkspaceWelcomeStyles(doc)
  const style=doc.createElement('style');style.id='ework-spreadsheet-style';style.textContent=css;doc.head.append(style)
@@ -2461,6 +2480,7 @@ export function mountSpreadsheet(doc:Document,bridge:Bridge,takeWelcome?: (id:st
   if(sessionId&&openSheet)openSheets.set(sessionId,openSheet)
   view?.dispose();anchor=next;sessionId=nextSession
   view=next&&sessionId?new SpreadsheetView(next,sessionId,bridge,false,openSheets.get(sessionId),takeWelcome?.(sessionId)):undefined
+  if(watchSiren)view?.sirenWatch(true)
   if(view)doc.body.dataset.eworkSpreadsheetMode='true';else delete doc.body.dataset.eworkSpreadsheetMode
  }
  const schedule=()=>{if(!queued){queued=true;queueMicrotask(scan)}}
@@ -2476,7 +2496,8 @@ export function mountSpreadsheet(doc:Document,bridge:Bridge,takeWelcome?: (id:st
   if(doc.body.dataset.eworkSpreadsheetSession!==id||!view)throw Error('当前表格已切换。')
   return view.admit(prompt,references,useWorkbook)
  },
-  sirenPosition:(id:string,generation:string)=>doc.body.dataset.eworkSpreadsheetSession===id?view?.sirenPosition(generation):undefined,
+  sirenWatch:(active:boolean)=>{watchSiren=active;view?.sirenWatch(active)},
+  sirenPosition:(id:string,generation:string,probe?:OfficeProbe)=>doc.body.dataset.eworkSpreadsheetSession===id?view?.sirenPosition(generation,probe):undefined,
   cashFlowGuideView:(id:string)=>doc.body.dataset.eworkSpreadsheetSession===id&&view?.cashFlowGuideReady?view:undefined,
   flush:(id:string)=>doc.body.dataset.eworkSpreadsheetSession===id&&view?view.flush():Promise.resolve(),
   dispose:()=>{disposed=true;delete doc.body.dataset.eworkSpreadsheetMode;observer.disconnect();off.forEach(fn=>fn());view?.dispose();style.remove()}}

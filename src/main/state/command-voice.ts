@@ -1,4 +1,5 @@
 import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
+import { officeReference } from '../quick-command/office-reference'
 import { canvasIntent, canvasHistoryRead, pendingCanvasGuard } from '../quick-command/canvas-intent'
 import { pointedChoice } from '../quick-command/interface-point'
 import { guideIntent, guideReference, pendingGuideQualifier } from '../quick-command/guide-intent'
@@ -30,7 +31,7 @@ function possibleRevision(text:string) {
     !/不对/u.test(plain.replace(/对不对/gu,''))
 }
 function vetoTail(text:string,partial=false){
-  if(guideIntent(text)||canvasIntent(text)||partial&&(pendingCanvasGuard(text)||canvasHistoryRead(text,true))||qualifiedInterface(text,partial)||partial&&pendingViewQualifier(text))return false
+  if(officeReference(text)||guideIntent(text)||canvasIntent(text)||partial&&(pendingCanvasGuard(text)||canvasHistoryRead(text,true))||qualifiedInterface(text,partial)||partial&&pendingViewQualifier(text))return false
   if(protectedTableRead(text)||recentMeasure(text)||partial&&pendingTableRead(text))return false
   if(withdrawnRequest(text))return true
   if(partial&&(unfinishedQualification(text)||protectedCover(text,true)))return false

@@ -2039,3 +2039,82 @@ it('rejects an intervening change of slide, quote, or workspace even before the 
   await expect(act()).rejects.toThrow(/选区/)
   expect(f.after()).toEqual(initial)
 })
+
+function pointing(f: ReturnType<typeof fixture>, text: string, local = text) {
+  const binding = f.runner.current()
+  return f.runner.run({ text, local, binding, observed: { binding, at: Date.now() } }, f.abort.signal, vi.fn())
+}
+it('binds a pointed template field by ID and role and keeps other paragraphs, styles and selection intact', async () => {
+  const f = existingTemplate()
+  const element = { slideId: 'cover', id: 'name' }
+  const spot = { unit: 'cover', key: 'dual', token: 'abc' }
+  f.editor.mockImplementation(async () => ({
+    revision: f.presentation.read(key).revision,
+    slideId: 'cover',
+    element,
+    spot,
+  }))
+  const origin = f.view(1)
+  const heard = await pointing(f, '帮我看看我鼠标指着的文本框里副标题写的什么，字号是多少？')
+  expect(heard).toContain('外勤准备')
+  expect(heard).toContain('18')
+  await pointing(f, '把刚才你圈出来的副标题改成观测安排')
+  const after = f.view(1)
+  expect(after.find((e) => e.role === 'subtitle')?.text).toBe('观测安排')
+  expect(after.find((e) => e.role === 'subtitle')?.style).toEqual(origin.find((e) => e.role === 'subtitle')?.style)
+  expect(after.filter((e) => e.role !== 'subtitle')).toEqual(origin.filter((e) => e.role !== 'subtitle'))
+  await expect(pointing(f, '把刚才你圈出来的副标题改成夜间观测')).rejects.toThrow()
+  await expect(pointing(f, '把我鼠标指着的文本框改成不要写错地方')).rejects.toThrow()
+  await expect(pointing(f, '把我鼠标指着的正文改成林场')).rejects.toThrow()
+  for (const value of [
+    '深蓝色',
+    '二十二磅',
+    '居中对齐',
+    '四季然后导出',
+    '四季好不好',
+    '四季，等一下',
+    '四季还是风景',
+    '四季再帮我发群里',
+  ]) {
+    await expect(pointing(f, '把我指着的副标题改成' + value)).rejects.toThrow()
+  }
+  await expect(pointing(f, '把我指着的主标题副标题换成会议')).rejects.toThrow()
+  expect(f.view(1)).toEqual(after)
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('uses a pointed cell rather than the selection, checks both transcripts, refuses a changed target or formula', async () => {
+  const f = fixture('spreadsheet')
+  let n = 0
+  let change = false
+  const spot = { unit: sheetId, key: 'B3', token: 'abc' }
+  f.editor.mockImplementation(async () => ({
+    revision: f.spreadsheet.load(key).revision,
+    sheetId,
+    range: 'A1',
+    spot: change && ++n > 1 ? { ...spot, token: 'recycled' } : spot,
+  }))
+  const first = await pointing(f, '读一下鼠标指的这个单元格里的数值')
+  expect(first).toContain('B3')
+  expect(first).toContain('27')
+  await pointing(f, '把刚才圈出来的那一格改成59', '把刚才圈出来的那一格改成五十九')
+  expect(f.cells('B3')[0]?.[0]?.value).toBe(59)
+  expect(f.cells('A1')[0]?.[0]?.value).toBe('代号')
+  const edit = '把我鼠标指着的这个格子改成七十'
+  await expect(pointing(f, edit, edit.replace('七十', '七'))).rejects.toThrow()
+  await expect(pointing(f, edit, edit.replace('鼠标指着', '选中'))).rejects.toThrow()
+  change = true
+  await expect(pointing(f, edit)).rejects.toThrow()
+  change = false
+  expect(f.cells('B3')[0]?.[0]?.value).toBe(59)
+  await f.run(
+    '把C2和C3写入B列两倍的公式',
+    { intent: 'edit', actions: ['write'], formulas: true },
+    { operations: [fill] },
+  )
+  spot.key = 'C2'
+  const formula = await pointing(f, '看看我指着的这个格子是什么公式')
+  expect(formula).toContain('=B2*2')
+  await expect(pointing(f, edit)).rejects.toThrow(/公式/)
+  expect(f.cells('C2')[0]?.[0]?.formula).toBe('=B2*2')
+  expect(f.model).toHaveBeenCalledTimes(2)
+})

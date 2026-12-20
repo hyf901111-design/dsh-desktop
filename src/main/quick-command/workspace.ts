@@ -11,12 +11,14 @@ import { protectedAssignment, protectedColumn, visualAssignment } from './worksp
 import { confirmedTemplateBrief, directStyleLookup, literalRead, slideQuery, presentationAgreement, FieldQuestion, presentationActions, matchesPresentationUndo } from './workspace-presentation'
 import { readDocument, planChanges, savedTargets, verifyChanges, workActions } from './workspace-document'
 
-export type EditorPosition = {selectionVersion?:number;selectionChangedAt?:number;revision?:number; sheetId?:string; range?:string; slideId?:string
+import { sameOfficeTarget, type OfficeProbe, type OfficeTarget } from '../../shared/command-office'
+import { officeAttempt, officeAgreement, type OfficeReference } from './office-reference'
+export type EditorPosition = {spot?:OfficeTarget;selectionVersion?:number;selectionChangedAt?:number;revision?:number; sheetId?:string; range?:string; slideId?:string
   element?:{slideId:string; id:string; quote?:string; start?:number}}
 export type WorkPort = {
   current(): WorkBinding | undefined
   model(prompt:string, signal:AbortSignal): Promise<string>
-  editor(binding:WorkBinding,signal:AbortSignal): Promise<EditorPosition>
+  editor(binding:WorkBinding,signal:AbortSignal,probe?:OfficeProbe): Promise<EditorPosition>
   create(mode:WorkMode,signal:AbortSignal): Promise<void>
   acquire(binding:WorkBinding,text:string,id:string,signal:AbortSignal):Promise<WorkLease>
 }
@@ -26,6 +28,7 @@ export type WorkLease = {
   close():void
 }
 export type WorkScope = {
+  office?:OfficeReference
   mode:WorkMode
   intent:'create'|'edit'|'read'|'undo'
   selected:boolean
@@ -127,13 +130,14 @@ const simpleSheetUndo=(s:string)=>directUndo.test(s.replace(/\s/gu,''))||
 export type WorkspaceControl = Pick<WorkspaceRunner,'current'|'run'> & Partial<Pick<WorkspaceRunner,'prepare'|'invalidateUndo'|'acceptsChoice'|'clearChoice'>>
 export class WorkspaceRunner {
   private last?: LastEdit
+  private marked?:{binding:WorkBinding;revision:number;selection?:number;spot:OfficeTarget;expires:number}
   private question?:{target:WorkBinding; position:EditorPosition; scope:WorkScope; request:string;
     question:FieldQuestion; expires:number}
   private undoEpoch=0
   private readonly pending=new WeakMap<WorkRequest,Promise<WorkScope|undefined>>()
   constructor(private readonly port:WorkPort){}
   current(){ return this.port.current() }
-  clearChoice(){this.question=undefined}
+  clearChoice(){this.question=undefined;this.marked=undefined}
   acceptsChoice(text:string){
     const pending=this.question
     if(!pending)return false
@@ -152,7 +156,23 @@ export class WorkspaceRunner {
   private async classify(request:WorkRequest,signal:AbortSignal){
     signal.throwIfAborted()
     if(request.observed&&!request.following&&!sameBinding(request.observed.binding,request.binding))return
-    if(!sameBinding(request.binding,this.current())||deniedWork(request.text)||request.local&&deniedWork(request.local))return
+    if (!sameBinding(request.binding, this.current())) return
+    if (request.observed?.office || officeAttempt(request.text) || officeAttempt(request.local ?? '')) {
+      const office = officeAgreement(request)
+      if (!office || request.following || request.opening || !request.observed) return
+      const write = office.value !== undefined
+      return {
+        office,
+        mode: office.mode,
+        intent: write ? 'edit' : 'read',
+        selected: true,
+        pages: [],
+        ranges: [],
+        actions: write ? [office.mode === 'presentation' ? 'text' : 'write'] : [],
+        formulas: false,
+      } as WorkScope
+    }
+    if (deniedWork(request.text) || (request.local && deniedWork(request.local))) return
     const initialText=request.text
     const undo=[request.text,request.local??request.text].every(s=>directUndo.test(s.replace(/\s/g,'')))
     if(undo)return parseScope('{"intent":"undo"}',request)
@@ -335,6 +355,7 @@ export class WorkspaceRunner {
     const observed=request.following?undefined:request.observed
     if(observed&&!sameBinding(observed.binding,request.binding))
       throw Error('说话期间工作区已切换，请在目标文档重新下达指令')
+    const mark=this.marked
     const pendingChoice=this.acceptsChoice(request.text)?this.question:undefined
     this.clearChoice()
     if(pendingChoice){
@@ -360,7 +381,7 @@ export class WorkspaceRunner {
     // An attempted change is a boundary for undo, even when it fails
     // before a receipt. A pure question may retain the prior edit.
     this.last=undefined
-    if(deniedWork(request.text)||request.local&&deniedWork(request.local)) throw Error('未确认文档操作，已跳过')
+    if((deniedWork(request.text)||request.local&&deniedWork(request.local))&&!officeAgreement(request)) throw Error('未确认文档操作，已跳过')
     progress('正在确认工作范围')
     // The first pass sees only the command and app name. No document data
     // leaves the client on an ambiguous request or a failed consent check.
@@ -401,8 +422,37 @@ export class WorkspaceRunner {
       guard()
       if(!binding||scope.mode!==binding.mode)throw Error('请先打开文档')
       const target=binding
-      const position=await this.port.editor(target,leaseSignal)
+      let probe: OfficeProbe | undefined
+      if (scope.office) {
+        const source = scope.office.source
+        if (
+          !observed ||
+          fresh ||
+          (source === 'mark' && (!mark || !sameBinding(target, mark.binding) || Date.now() >= mark.expires))
+        )
+          throw Error('之前的标记已失效，请重新指一下')
+        probe = { source, heardAt: observed.at, ...(source === 'mark' ? { expected: mark!.spot } : {}) }
+      }
+      const position = await this.port.editor(target, leaseSignal, probe)
       guard()
+      if (probe) {
+        const hit = position.spot
+        if (
+          !hit ||
+          !hit.token ||
+          !hit.key ||
+          !hit.unit ||
+          !position.revision ||
+          (scope.mode === 'presentation'
+            ? hit.unit !== position.slideId
+            : hit.unit !== position.sheetId || !/^[A-Z]{1,3}[1-9]\d{0,5}$/u.test(hit.key)) ||
+          (probe.source === 'mark' &&
+            (!sameOfficeTarget(mark?.spot, hit) ||
+              position.revision !== mark?.revision ||
+              position.selectionVersion !== mark.selection))
+        )
+          throw Error('没有确认指向的对象，请把鼠标停在一个可见文本框或单元格里再说')
+      }
       if(!fresh&&observed&&position.selectionChangedAt&&position.selectionChangedAt>=observed.at)
         throw Error('说话期间页码或选区已变化，请在当前选区重新下达指令')
       if(pendingChoice&&(!sameBinding(target,pendingChoice.target)||!position.revision||
@@ -416,10 +466,19 @@ export class WorkspaceRunner {
         progress('正在读取当前文档')
         // The UI cursor hasn't moved. When a follow-up targets the last
         // saved cells, use their receipt instead of the user's cursor.
-        const refersToSaved=scope.mode==='spreadsheet'&&scope.intent==='edit'&&scope.selected&&
+        const refersToSaved=!scope.office&&scope.mode==='spreadsheet'&&scope.intent==='edit'&&scope.selected&&
           !scope.ranges.length&&previousEdit.test(request.text)&&!editorSelection.test(request.text)&&
           !editorSelection.test(request.local??'')
+        // Project the verified address into the existing selection-scoped
+        // reader without ever selecting, scrolling or focusing in the UI.
         let effective=position
+        if (probe && position.spot) {
+          const { unit, key } = position.spot
+          effective =
+            scope.mode === 'presentation'
+              ? { ...position, element: { slideId: unit, id: key } }
+              : { ...position, range: key }
+        }
         if(refersToSaved){
           if(!last?.summary||last.summary.includes('、')||!position.sheetId||
               position.sheetId!==last.sheetId||last.revision!==position.revision)
@@ -443,8 +502,10 @@ export class WorkspaceRunner {
         } else {
           const confirm=async()=>{
             guard()
-            const current=await this.port.editor(target,leaseSignal)
+            const current=await this.port.editor(target,leaseSignal,probe&&{...probe,expected:position.spot,indicate:scope.intent==='read'})
             guard()
+            if(probe&&(!sameOfficeTarget(position.spot,current.spot)||current.revision!==position.revision||
+              epoch!==this.undoEpoch))throw Error('所指对象已变化，已停止')
             if(current.revision!==undefined&&current.revision!==doc.revision ||
               position.selectionVersion!==current.selectionVersion||
               position.sheetId!==current.sheetId||position.range!==current.range||position.slideId!==current.slideId||
@@ -483,7 +544,17 @@ export class WorkspaceRunner {
               throw error
             })
           await confirm()
-          if('answer' in plan) return plan.answer
+          if ('answer' in plan) {
+            if (probe && position.spot && position.revision && epoch === this.undoEpoch)
+              this.marked = {
+                binding: target,
+                spot: position.spot,
+                revision: position.revision,
+                selection: position.selectionVersion,
+                expires: Date.now() + 20000,
+              }
+            return plan.answer
+          }
           progress('正在保存并核对')
           const receipt=await lease.invoke(doc.apply,{revision:doc.revision,...plan.args})
           if(receipt.pendingPreview) return '已准备修改预览，请在文档中确认'

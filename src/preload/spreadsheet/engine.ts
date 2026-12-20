@@ -333,6 +333,18 @@ export function createSheetEngine(host:HTMLElement,workbook:Workbook,editable:bo
    injector.get(IUniverInstanceService).focusUnit(model.getId())
    return action==='undo'?api.undo():api.redo()
   },
+  pointViewport:(x:number,y:number)=>{
+   const render=renders.getRenderUnitById(model.getId()),sheet=model.getActiveSheet()
+   const skeleton=sheet&&render?.with(SheetSkeletonManagerService).getSkeleton(sheet.getSheetId())
+   if(!render||!sheet||!skeleton)return
+   const cells=new Set<string>([SHEET_VIEWPORT_KEY.VIEW_MAIN,SHEET_VIEWPORT_KEY.VIEW_MAIN_LEFT_TOP,
+    SHEET_VIEWPORT_KEY.VIEW_MAIN_TOP,SHEET_VIEWPORT_KEY.VIEW_MAIN_LEFT])
+   const views=render.scene.getViewports().filter(v=>cells.has(v.viewportKey)&&v.isActive&&
+    v.left<x&&v.top<y&&v.left+(v.width??0)>x&&v.top+(v.height??0)>y)
+   if(views.length!==1)return
+   return {view:views[0]!,sheet,zoom:sheet.getZoom(),headerX:skeleton.rowHeaderWidth,headerY:skeleton.columnHeaderHeight,
+    rows:skeleton.rowHeightAccumulation,columns:skeleton.columnWidthAccumulation}
+  },
   objectViewport:()=>{
    const render=renders.getRenderUnitById(model.getId()),sheet=model.getActiveSheet()
    const view=render?.scene.getViewport(SHEET_VIEWPORT_KEY.VIEW_MAIN)

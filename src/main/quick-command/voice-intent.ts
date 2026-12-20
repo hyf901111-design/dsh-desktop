@@ -1,3 +1,4 @@
+import { officeReference } from './office-reference'
 import { canvasIntent } from './canvas-intent'
 import { guideIntent,guidanceBody,guidePrefix } from './guide-intent'
 import { controlWords } from './workspace-speech'
@@ -226,7 +227,7 @@ export class VoiceIntent {
     const recent = this.last > 0 && Date.now()-this.last < 30_000
     if (this.peaks[0]! < Math.max(.08,recent ? this.reference * .38 : 0)) return false
     const control=preferClient&&controlWords(request)
-    if(preferClient&&(qualifiedInterface(request)||guideSpeech(request)||canvasIntent(request))&&work?.(request)&&!physical.test(body)&&!privateSpeech.test(body))return true
+    if(preferClient&&(officeReference(request)||qualifiedInterface(request)||guideSpeech(request)||canvasIntent(request))&&work?.(request)&&!physical.test(body)&&!privateSpeech.test(body))return true
     if(control&&work?.(request)&&!physical.test(body)&&!vetoSpeech(control)&&!privateSpeech.test(body))return true
     if(preferClient&&calculationQuestion(request)&&work?.(request)&&!physical.test(body)&&!vetoSpeech(body,true))return true
     if(preferClient&&preservesOtherFields(request)&&work?.(request)&&!physical.test(body)&&!vetoSpeech(body))return true

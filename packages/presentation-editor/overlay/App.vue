@@ -324,6 +324,7 @@ import usePasteEvent from '@/hooks/usePasteEvent'
 import emitter, { EmitterEvents } from '@/utils/emitter'
 import { slideTitle } from './presentation-slide-title'
 import { editorLocale, editorText as t, setEditorLocale } from './editor-locale'
+import { OfficePointer } from './command-office'
 import { presentationTextSegments } from './presentation-element-text'
 import {restoreOfficeFormatting, trimEmptyOfficeSublists} from './office-import'
 import { upgradeEfundTemplate } from './legacy-office'
@@ -602,6 +603,23 @@ function setEditMode(value) {
   main.setEditorareaFocus(false)
   notice.value = editable.value ? '已保存' : '已锁定'
 }
+// Only the central, live artboard may resolve a voice reference. A
+// thumbnail of the same slide, a master decoration and a covering
+// toolbar must never become a text-edit target.
+const officePointer = new OfficePointer(document, (x, y) => {
+  if (!ready.value || !slide.value || !stage.value || loading || importing) return
+  // PPTist's editable-element wrapper has zero height; its absolutely
+  // positioned content box owns the actual scaled hit area.
+  const node = document.elementFromPoint(x, y)?.closest('.viewport [data-pptx-node-id] .element-content')
+  const key = node?.closest('[data-pptx-node-id]')?.dataset.pptxNodeId
+  if (!key || !stage.value.contains(node) || !node.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return
+  const matches = slide.value.elements.filter(e => e.id === key)
+  if (matches.length !== 1 || matches[0].type !== 'text') return
+  const { left, top, width, height } = node.getBoundingClientRect()
+  if (width <= 0 || height <= 0 || !node.contains(document.elementFromPoint(left + width / 2, top + height / 2))) return
+  return { unit: slide.value.id, key, node, left, top, width, height }
+})
+
 function receive(event) {
   if (
     event.source !== parent ||
@@ -610,6 +628,16 @@ function receive(event) {
   )
     return
   const d = event.data
+  if (d.type === 'siren-watch' && origin !== '*') {
+    officePointer.watch(d.active === true)
+    return
+  }
+  if (d.type === 'siren-probe' && origin !== '*') {
+    const spot = d.documentId === docId.value && d.slideId === slide.value?.id && d.probe
+      ? officePointer.probe(d.probe) : undefined
+    send('siren-target', { id: d.id, spot, center: spot && officePointer.center(d.probe.source) })
+    return
+  }
   if (d.type === 'narration-result') {
     pendingSpeech.get(d.id)?.(d)
     return
@@ -973,6 +1001,7 @@ function textReference() {
 watch(
   () => slide.value?.id,
   (id) => {
+    officePointer.clear()
     reference()
     if (id) send('position', { documentId: docId.value, slideId: id })
     nextTick(() => markViewer?.redraw())
@@ -1288,6 +1317,7 @@ onMounted(() => {
   send('ready')
 })
 onUnmounted(() => {
+  officePointer.watch(false)
   narrator.stop()
   thumbnailObserver.disconnect()
   markViewer?.destroy()

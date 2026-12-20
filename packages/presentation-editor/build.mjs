@@ -273,6 +273,7 @@ cpSync(join(project, 'src/shared/workspace-empty.css'), join(work, 'src/workspac
 cpSync(join(project, 'src/shared/workspace-welcome-dots.css'), join(work, 'src/workspace-welcome-dots.css'))
 cpSync(join(project, 'src/shared/presentation-slide-title.ts'), join(work, 'src/presentation-slide-title.ts'))
 cpSync(join(project, 'src/shared/presentation-element-text.ts'), join(work, 'src/presentation-element-text.ts'))
+cpSync(join(project, 'src/shared/command-office.ts'), join(work, 'src/command-office.ts'))
 cpSync(join(source, 'overlay'), join(work, 'src'), { recursive: true })
 const appIcon = 'build/brand/odyssey-app-presentation.svg'
 cpSync(join(project, appIcon), join(work, 'src/presentation-app.svg'))
@@ -305,6 +306,7 @@ execFileSync('tar', [
   'src/shared/workspace-empty.css',
   'src/shared/workspace-welcome-dots.css',
   'src/shared/presentation-slide-title.ts',
+  'src/shared/command-office.ts',
   'scripts/lib/pptx-annotation-viewer.mjs',
   'scripts/lib/image-factory-web-font.mjs',
   'src/preload/pptx-annotations.css',

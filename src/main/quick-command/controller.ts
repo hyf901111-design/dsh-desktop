@@ -14,6 +14,7 @@ import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
 import type { ClientInterface, InterfaceCommand } from './client-interface'
 import { pointedChoice } from './interface-point'
+import { officeAttempt, officeAgreement, officeReference } from './office-reference'
 import { guideIntent,guideReference,interruptPrefix } from './guide-intent'
 import { pairedPanel } from './interface-series'
 import { pairedInspection, protectedInterfaceRead } from './interface-speech'
@@ -121,10 +122,12 @@ export class CommandController {
     return matchesTopic(text,topic.subjects)&&!deniedWork(text)&&inquiryOnly({text})
   }
   private admitsUI(text:string,mode?:string,allowSimple=false){
+    if(officeAttempt(text))return false
     return !!this.clientUI && (this.clientUI.acceptsChoice?.(text) || !!guideIntent(text) || !!pointedChoice(text) || mode==='research'&&!!canvasIntent(text) || interfaceCandidate(text,mode,allowSimple) && !interfaceVeto(text))
   }
   private admitsWork(text:string,mode?:string){
     if(recentMeasure(text))return this.followsTable(text,mode)
+    if(officeAttempt(text))return !!mode&&officeReference(text)?.mode===mode
     return workAdmission(text,mode)||!!this.workspace?.acceptsChoice?.(text)||this.followsTable(text,mode)
   }
   private unconfirmedEdit(text:string,mode?:string){
@@ -238,6 +241,7 @@ export class CommandController {
         // A previous turn may finish marking a control during a filler
         // such as “嗯，那…”. Bind to the first actual reference to the
         // mark, while a moving mouse stays bound to the entire utterance.
+        if(this.editorAtSpeech&&officeAttempt(event.text))this.editorAtSpeech.office=true
         if(this.markedAt===undefined&&guideReference(event.text)==='highlight')this.markedAt=Date.now()
         if (this.utterance !== 'interrupted') this.utterance = 'partial'
         // While listening, narrow only against the visible, fixed-role index.
@@ -298,10 +302,17 @@ export class CommandController {
           transcribe?.discard?.()
           this.abortRecognition()
           this.executeSpoken(text,preferClient)
+        } else if (observed?.office && (!preferClient || !transcribe)) {
+          transcribe?.discard?.()
+          this.unconfirmedEdit(text,observed.binding?.mode)
+          this.displaySpeech('','未确认当前文档对象，已跳过',1800)
         } else if (transcribe || this.recognition) {
           if (preferClient && transcribe && !reviewOnly && focusedNavigation(text) &&
               !clientCommands(text,true,{list:'projects'})) reviewOnly = true
           this.recognize(text, preferClient, transcribe, reviewOnly,preview,heardAt,observed)
+        } else if(preferClient&&officeAttempt(text)){
+          this.unconfirmedEdit(text,this.workContext().mode)
+          this.displaySpeech('','请登录后用语音确认所指内容',1800)
         } else if(preferClient&&this.admitsUI(text,this.workContext().mode)){
           this.dispatch(text,true,true,undefined,{text,readOnly:true,preview,heardAt,binding:this.workspace?.current()})
         } else if(preferClient&&this.workspace&&(workCandidate(text,this.workContext().mode)||this.workspace.acceptsChoice?.(text))){
@@ -409,6 +420,21 @@ export class CommandController {
       if(lateRead&&(!spoken||!sameBinding(binding,workspace.current())||!this.admitsWork(spoken,mode)||
          !inquiryOnly({text:spoken})||following)){
         if(revision===this.previewRevision)this.displaySpeech('','未确认只读请求，已跳过',1800)
+        return
+      }
+      // A referenced document object cannot fall through to a toolbar,
+      // the editor's unrelated selection or external desktop automation.
+      if(observed?.office||preferClient&&(officeAttempt(local)||officeAttempt(spoken||''))){
+        const work:WorkRequest={text:spoken||'',local,binding,observed,readOnly:lateRead||failureRevision!==this.failureRevision}
+        if(!workspace||!observed||!spoken||!this.execution.clientFocused?.()||following||
+          !sameBinding(binding,workspace.current())||!officeAgreement(work)){
+          this.unconfirmedEdit(local,mode)
+          this.failureRevision++
+          if(revision===this.previewRevision)this.displaySpeech('','未确认同一个文档对象或内容，已跳过',1800)
+          return
+        }
+        if(revision===this.previewRevision)this.displaySpeech(spoken,undefined,240)
+        this.dispatch(spoken,true,true,work)
         return
       }
       // Keep UI queries out of the document and external desktop planners.
@@ -626,7 +652,7 @@ export class CommandController {
     if(!spoken && preferClient && this.admitsUI(text,this.workContext().mode))ui={text,binding:this.workspace?.current()}
     if(!spoken && preferClient && this.workspace && !ui) {
       const binding=this.workspace.current()
-      if(workCandidate(text,binding?.mode)||this.workspace.acceptsChoice?.(text))work={text,binding}
+      if(officeAttempt(text)||workCandidate(text,binding?.mode)||this.workspace.acceptsChoice?.(text))work={text,binding}
     }
     if(!work)this.workspace?.clearChoice?.()
     if(!ui)this.clientUI?.clearChoice?.()

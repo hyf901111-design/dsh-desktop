@@ -296,3 +296,46 @@ it('keeps a read-only blank session untouched and rejects an invalid PowerPoint 
     await expect(readDroppedPresentation({ name: title, size: 16 }, title, Buffer.from('PK unrelated archive'))).rejects.toThrow('损坏')
   } finally { await page.close() }
 }, 20000)
+
+it('reads a pointed slide text box without touching the editor selection or a matching thumbnail', async () => {
+  const session='office-spot',key={owner:'reader',sessionId:session},deck=blankDeck('应急演练')
+  deck.slides[0].elements=['原先选中','月度演练时间表'].map((label,i)=>({
+    id:'text-'+i,type:'text',left:80,top:65+i*150,width:480,height:70,rotate:0,
+    content:'<p style="font-size:28px">'+label+'</p>',defaultFontName:'Arial',defaultColor:'#222222'
+  }))
+  decks.save(key,0,deck,true)
+  const {page,frame}=await openPage(session,true,'zh')
+  const spot=probe=>page.evaluate(([id,probe])=>window.presentation.sirenPosition(id,'1',probe),[session,probe])
+  const node=i=>frame.locator('.slide-area .viewport [data-pptx-node-id="text-'+i+'"] .element-content')
+  try{
+    await page.evaluate(()=>window.presentation.sirenWatch(true))
+    page.setDefaultTimeout(2500)
+    await node(0).click()
+    await expect.poll(async()=>(await spot()).element?.id).toBe('text-0')
+    const original=await spot()
+    await frame.locator('.page-detail .thumb').first().hover()
+    expect((await spot({source:'point',heardAt:Date.now()+5})).spot).toBeUndefined()
+    await node(1).hover()
+    const request={source:'point',heardAt:Date.now()+5}
+    const pointed=await spot(request)
+    expect(pointed.spot?.key).toBe('text-1')
+    expect(pointed.element).toEqual(original.element)
+    const indicate={...request,expected:pointed.spot,indicate:true}
+    expect((await spot(indicate)).spot).toEqual(pointed.spot)
+    expect(await frame.locator('[data-siren-pointer=office]').count()).toBe(1)
+    await node(0).hover({force:true})
+    const mark={source:'mark',expected:pointed.spot,heardAt:Date.now()+5}
+    expect((await spot(mark)).spot).toEqual(pointed.spot)
+    const cover=await page.evaluateHandle(()=>{
+      const cover=document.createElement('div')
+      cover.style.cssText='position:fixed;inset:0;z-index:9999999'
+      document.body.append(cover)
+      return cover
+    })
+    expect((await spot(mark)).spot).toBeUndefined()
+    await cover.evaluate(el=>el.remove())
+    await page.evaluate(()=>window.presentation.sirenWatch(false))
+    expect((await spot(mark)).spot).toBeUndefined()
+    expect(await spot()).toEqual(original)
+  }finally{await page.close()}
+},20000)

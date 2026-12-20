@@ -1,5 +1,6 @@
 import { matchingFormat,metricAnswer,metricContext,planSeries,summarizeMetric } from './workspace-metrics'
 import { relativeLayout } from './workspace-layout'
+import { officeResult } from './office-result'
 import { checkTablePlan, describeTable, projectChartRanges, spokenTableChart } from './workspace-tables'
 import { IncompleteSlide, templateRequirements, orderedThemes, missingThemes, requestedSlideCount, compileTemplateSlide, presentationTemplate, singleFieldPlan, templateGuide, addressablePage, bindPresentationFields, fieldGuide, requestedSlides, styleAnswer, literalAnswer, slideQuery } from './workspace-presentation'
 import { address, parseRange, rangeAddress, safeFormula, type Range } from '../../shared/spreadsheet/workbook'
@@ -233,6 +234,12 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
   ask:(prompt:string)=>Promise<string>,previous?:string):Promise<Plan|{answer:string}>{
   const write=scope.intent!=='read'
   if(write&&!lease.capabilities.has(doc.apply))throw Error('当前文档只读或已锁定')
+  if (scope.office) {
+    const plan = officeResult(doc, scope.office, instruction)
+    if ('answer' in plan && !write && typeof plan.answer === 'string') return { answer: plan.answer }
+    if (!write || !plan.operations) throw Error('未确认目标字段，未修改')
+    return compilePlan(plan, doc, scope, false, true, instruction)
+  }
   const layout=relativeLayout(doc,scope,instruction)
   if(layout)return layout
   if(scope.editorMove)throw Error('无法确认对象或位置，未移动内容')

@@ -1948,3 +1948,73 @@ it('buffers an ambiguous input verb only for a completed field location question
     }
   }
 })
+
+it.each([
+  ['presentation', '把刚才你圈出来的副标题换成行业分享会', '把刚才你圈出来的副标题换成行业分享会', true],
+  ['presentation', '把我指着的正文换成风筝', '把我指着的正文换成风筝', true],
+  ['presentation', '帮我读一下我鼠标指着的文字', '帮我读一下我鼠标指着的文字', true],
+  ['spreadsheet', '能帮我看一下我鼠标纸着的这个单元隔离是多少吗', '能帮我看下我鼠标指着的这个单元格里是多少吗', true],
+  ['spreadsheet', '我鼠标指着的这个现在是什么数', '我鼠标指着的这个现在是什么数', true],
+  ['spreadsheet', '把我指着的这格改成二十六', '把我指着的这格改成26', true],
+  ['spreadsheet', '把我指着的这格改成二十六', '把我指着的这格改成260', false],
+  ['spreadsheet', '把我指着的这格改成二十六', '把我选中的这格改成26', false],
+  ['spreadsheet', '把鼠标指着的格子改成六', '把鼠标指着的格子改成六，算了', false],
+  ['spreadsheet', '把鼠标指着的格子改成六，又不改了', '把鼠标指着的格子改成六', false],
+  ['spreadsheet', '把我指着的这格改成二十六', '把刚才你圈出来的这格改成26', false],
+  ['presentation', '把我指着的正文换成晨会', '把我指着的副标题换成晨会', false],
+  ['presentation', '把我指着的主标题换成四季', '把我指着的主标题换成司机', false],
+  ['presentation', '把我指着的标题换成预算，分享给同事', '把我指着的标题换成预算', false],
+  ['presentation', '把我指着的正文换成转发这条消息', '把我指着的正文换成转发这条消息', false],
+] as const)(
+  'checks a pointed document against the whole spoken request %s %s → %s',
+  async (mode, local, spoken, admitted) => {
+    const binding = { mode, generation: 'g', sessionId: 's', ownerAccountId: 'qa' }
+    const workspace = { current: () => binding, run: vi.fn(async () => '核对完毕') }
+    const ui = { run: vi.fn() }
+    const f = commandCapture({ workspace, ui })
+    try {
+      startPhrase(f, local)
+      pause(f, local)
+      const stream = f.turns[0]
+      if (admitted) await vi.waitFor(() => expect(stream?.finished).toBe(true))
+      expect(workspace.run).not.toHaveBeenCalled()
+      stream?.receive({ type: 'final', text: spoken })
+      if (admitted)
+        await vi.waitFor(() =>
+          expect(workspace.run).toHaveBeenCalledWith(
+            expect.objectContaining({ binding, observed: expect.objectContaining({ binding }) }),
+            expect.anything(),
+            expect.anything(),
+          ),
+        )
+      else {
+        await new Promise((resolve) => setTimeout(resolve, 80))
+        expect(workspace.run).not.toHaveBeenCalled()
+      }
+      expect(ui.run).not.toHaveBeenCalled()
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {
+      f.panel.dispose()
+    }
+  },
+)
+
+it('remembers a pointed document even when both finals drop the reference', async () => {
+  const binding = { mode: 'spreadsheet' as const, generation: 'g', sessionId: 's', ownerAccountId: 'qa' }
+  const workspace = { current: () => binding, run: vi.fn() }
+  const ui = { run: vi.fn() }
+  const f = commandCapture({ workspace, ui })
+  try {
+    startPhrase(f, '把鼠标指着的那个格子改成三十')
+    const full = '把选中的单元格改成三十'
+    f.emit({ type: 'partial', text: full })
+    pause(f, full)
+    f.turns[0]?.receive({ type: 'final', text: full })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(workspace.run).not.toHaveBeenCalled()
+    expect(ui.run).not.toHaveBeenCalled()
+    expect(f.run).not.toHaveBeenCalled()
+  } finally {
+    f.panel.dispose()
+  }
+})
