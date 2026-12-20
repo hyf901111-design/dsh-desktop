@@ -1,5 +1,5 @@
 import { matrixQuery,numberLimit,quotedHeader,literalHeader,type Limit,type MatrixQuery } from './table-constraints'
-import { spokenOrdinal } from '../../shared/command-navigation'
+import { officeQuantity } from './office-numbers'
 
 // This phase does not know any cell address or workbook contents. Keep
 // the complete subject for the live resolver; never extract an arbitrary
@@ -22,7 +22,7 @@ const reject =
 const readForm =
   /^(.*?)(?:(最近|最后|刚|之前|刚刚)(?:一?次)?(?:有没[有]?|是否)?(?:被|又)?(?:改动|修改|调过|改过)(?:过|了)?|(?:降序|从大到小|从高到低)(?:排(?:序|列)?)?(?:的?结果)?|(?:升序|从小到大|从低到高)(?:排(?:序|列)?)?(?:的?结果)?|(?:总和|合计|总计|加起来|一共)(?:是|有)?(?:多少|几)?|(?:具体)?(?:的?数字|数值|结果)?(?:是|有|等于)?多少|(?:(?:的?具体)?的?数值|是什么数|是多少钱))$/u
 const numeric =
-  /^([\p{L}\d·_+.-]{2,56}?)(?:的?值)?(改成|改到|改为|修改为|换成|设为|设成|设置为|调至|改|调大|调高|加上|增加|调小|调低|减去|减少|减掉)(-?(?:0|[1-9]\d{0,10})(?:\.\d{1,5})?|[零一二三四五六七八九十两]{1,3})$/u
+  /^([\p{L}\d·_+.-]{2,56}?)(?:的?值)?(改成|改到|改为|修改为|换成|设为|设成|设置为|调至|改|调大|调高|加上|增加|调小|调低|减去|减少|减掉)([负零一二三四五六七八九十两百千点\d.-]{1,17})$/u
 const restriction =
   /(?:[,;]?(?:同时|其他的?|但是?|不过)?(?:请)?(?:别|不要)(?:改动?|修改|变动|碰|动)(?:这[一条列]的?)?([\p{L}\d·_.-]{0,36}?)(?:的)?公式)$/u
 const rename =
@@ -42,10 +42,6 @@ export function tableControl(raw: string) {
       .replace(restriction, '')
 }
 
-function scalar(s: string) {
-  if (/^-?\d/u.test(s)) return Number(s)
-  return s === '零' ? 0 : spokenOrdinal(s)
-}
 // 那 and 哪 can sound alike. The local version is only a witness for
 // an independently confirmed ranking question, never a standalone query.
 export function rankWitness(input: string) {
@@ -152,7 +148,7 @@ export function tableRequest(input: string): TableRequest | undefined {
     )
       return
     const op = /调[大高]|加上|增加/u.test(m[2]!) ? 'add' : /调[小低]|减[去少掉]/u.test(m[2]!) ? 'subtract' : 'set'
-    const amount = scalar(m[3]!)
+    const amount = officeQuantity(m[3]!)
     if (amount === undefined || (op !== 'set' && amount <= 0)) return
     changes.push({ target: m[1]!, op, amount, ...limit&&{limit} })
   }

@@ -1,3 +1,4 @@
+import { officeQuantity } from './office-numbers'
 import { spokenOrdinal } from '../../shared/command-navigation'
 import { enclosed, onlyCourtesy } from './spoken-literal'
 
@@ -11,7 +12,7 @@ export type MatrixQuery =
   | { kind:'whichMatch'; conditions:Test[] }
 
 const relation =
-  /^(不少于|不低于|至少|大于等于|不小于|达到|不超(?:过)?|不高于|最多|不多于|不大于|小于等于|超过?|大于|高于|多于|低于|小于|少于|不足|等于)(-?(?:0|[1-9]\d{0,10})(?:\.\d{1,5})?)$/u
+  /^(不少于|不低于|至少|大于等于|不小于|达到|不超(?:过)?|不高于|最多|不多于|不大于|小于等于|超过?|大于|高于|多于|低于|小于|少于|不足|等于)([负零一二三四五六七八九十两百千点\d.-]{1,17})$/u
 const comparison = new RegExp('^(.{1,40}?)(' + relation.source.slice(1, -1) + ')$', 'u')
 export function numberLimit(raw: string): Limit | undefined {
   const m = relation.exec(raw)
@@ -26,7 +27,8 @@ export function numberLimit(raw: string): Limit | undefined {
         : word === '等于'
           ? 'eq'
           : 'lt'
-  return { op, value: Number(m[2]) }
+  const value = officeQuantity(m[2]!)
+  if (value !== undefined) return { op, value }
 }
 export function satisfies(x: number, b: Limit) {
   switch (b.op) {
@@ -46,26 +48,12 @@ export function satisfies(x: number, b: Limit) {
 const unsafe =
   /然后|再把|保留|新增|撤回|放弃|改[成为]|删|替换|写入|点击|执行|打开|生成|发送|如果|取消|别|选择|否定|公式|修改|加载|列宽|粘贴|更新|不想|不要|算了|第[一二三四五六七八九\d]+[行列]|所有工作表/u
 const term = /^[\p{L}\d·_.-]{1,40}$/u
-// Accept unambiguous spoken integers in read-only comparisons. Do not
-// guess colloquial ellipses (一百二) or rewrite digit strings in names.
-function threshold(part: string) {
-  const m = /([一二三四五六七八九两十百零]{1,6})$/u.exec(part)
-  if (!m) return part
-  const pair =
-    /^([一二三四五六七八九两])百(?:(零[一二三四五六七八九])|([一二三四五六七八九]十[一二三四五六七八九]?))?$/u.exec(
-      m[1]!,
-    )
-  const n = pair
-    ? 100 * spokenOrdinal(pair[1]!) + (pair[2] ? spokenOrdinal(pair[2].slice(1)) : pair[3] ? spokenOrdinal(pair[3]) : 0)
-    : spokenOrdinal(m[1]!)
-  return n ? part.slice(0, m.index) + n : part
-}
 function predicates(raw: string) {
   const parts = raw.split(/,?(?:并且|并要求|同时|而且|且|以及|和),?/u)
   if (!parts.length || parts.length > 5) return
   const conditions: Test[] = []
   for (const part of parts) {
-    const parsed = comparison.exec(threshold(part))
+    const parsed = comparison.exec(part)
     if (!parsed || !term.test(parsed[1]!)) return
     const limit = numberLimit(parsed[2]!)
     if (!limit) return
