@@ -175,3 +175,42 @@ it('reads a complete class suffix without expanding a record name', async () => 
   expect(queryDimension('独立工位名称', '工位')).toBe(false)
   expect(dimensions('养护品类')).not.toContain('品类')
 })
+
+it('requires a full presentation name to corroborate a shortened product with the same named design and topic', async () => {
+  const { pairedCreation } = await import('../src/main/quick-command/spoken-deck-brief')
+  const a = '请创建五页易方达模板的消防通道巡检稿'
+  const b = '我想做五页一方达母板的消防通道巡检演示稿'
+  expect(pairedCreation(a, b, true)).toContain('5页演示文稿，主题是消防通道巡检')
+  expect(pairedCreation(b, a, true)).toContain('5页演示文稿')
+  expect(pairedCreation(a, b, false)).toBeUndefined()
+  for (const other of [
+    a,
+    b.replace('五', '三'),
+    b.replace('消防', '检修'),
+    b.replace('演示', '发言'),
+    b.replace('一方达', '另一款'),
+  ])
+    expect(pairedCreation(a, other, true)).toBeUndefined()
+})
+
+it('checks generated logistics against the visible source and separates numbers from layout hints', async () => {
+  const { unsupportedSlideFacts: missing } = await import('../src/main/quick-command/slide-facts')
+  const copy = ['场地：待确认', '下午四点半集合，费用：60元', '接待地点：北广场']
+  const instruction = '新增一页，写三点须知，字号18，免费停车到17:45'
+  expect(missing(instruction, copy, ['第一点，下午四点半集合', '停车到17:45', '费用：60元', '地点：待确认'])).toBe(
+    false,
+  )
+  for (const s of [
+    '下午四点集合',
+    '下午五点到场',
+    '地点：东广场',
+    '18元',
+    '16:00签到',
+    '6元',
+    '7月21日',
+    '优惠 30%',
+    '咨询 010-62999999',
+    'mail@unit.invalid',
+  ])
+    expect(missing(instruction, copy, [s]), s).toBe(true)
+})

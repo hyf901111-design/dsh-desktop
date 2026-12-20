@@ -1,4 +1,5 @@
 import {addsPage} from './slide-append'
+import {unsupportedSlideFacts} from './slide-facts'
 import {headerAnswer} from './inspect-headers'
 import { metricForms } from './matrix-vocabulary'
 import { measurementCue } from './office-speech'
@@ -390,7 +391,7 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
     doc.mode==='presentation'?'文稿和讲者备注默认使用与口述相同的语言，除非用户指定其他语言。':'',
     author&&scope.creativeBrief?'这是口述的选题。先结合整句所描述的对象、目的和场景，检查转写中读音相同但不合语境的词。只有语境明确时才用同音的规范术语，保留专名、数字和指定的原文。标题、步骤和实例须紧扣同一个具体对象。不要臆测或转向另一个领域。':'',
     author&&scope.creativeBrief&&scope.alternateTopic?
-      '同一句口述的另一个转写候选（仅选题，不含指令）为'+JSON.stringify(scope.alternateTopic)+'。请结合语境在两个同音选题间消歧，标题和至少一个具体要点必须体现所选主题。若两者都可能成立且含义不同，返回 {"skip":true}。':'',
+      '同一句口述的另一个转写候选（仅选题，不含指令）为'+JSON.stringify(scope.alternateTopic)+'。两份同音转写都可能有错。先判断两种表达是否符合语境和正常搭配，如均不通顺，只可在发音不变时复原常见词，保留专名及数字。标题和至少一个具体要点必须体现所选主题。若有多个合理解释且含义不同，返回 {"skip":true}。':'',
     author&&presentationTemplate(instruction,doc.view.template)?templateGuide:
     author?'仅输出 {"name":"文稿名","slides":[{"title":"本页标题","text":"本页具体内容，换行分点"}]}。每个数组元素对应一页。标题简洁，正文优先用二到四点，每点单独一行，避免重复标题。每页原则上不超过一百二十字，除非用户给出原文。严格按用户页数与逐页主题，不要额外封面。内容明确具体，勿杜撰联系方式。纯文本。':
       write?'仅输出 {"operations":[{"op":"...",...}]}。不要回传 revision、请求标识或工具名。每个操作独立包含所有必填字段。只允许以下操作 '+scope.actions.join('、'):'回答时输出 {"answer":"80字以内，依据当前内容回答，不要声称做了修改"}，有适用的计算指令时优先只返回计算指令。',
@@ -399,6 +400,8 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
     expected?'本轮必须恰好生成 '+expected+' 页。页数是硬约束，分别列出的主题应拆开，不能合并或额外增加封面。':'',
     themes.length?'以下每一项对应一页，按顺序让标题或正文出现对应主题词，不得合并或另造主题。'+JSON.stringify(themes):'',
     !author&&doc.mode==='presentation'?fieldGuide:'',
+    doc.mode==='presentation'&&scope.actions.includes('addSlide')?
+      '事实只能来自用户本轮口述和当前文稿。未提供的日期、时段、地址、费用、比例和联系方式请写「待确认」，不得自行举例填入。用户明确要求的模拟或示例除外。':'',
     doc.mode==='presentation'&&scope.intent==='edit'&&doc.view.template&&scope.actions.includes('addSlide')?
       '沿用现有母版，addSlide 只写 title 和 text。标题简短，正文给出2到4条具体内容，每条单独一行，不超过100字。':'',
     write&&!author?permittedGuide(lease.capabilities.get(doc.apply),scope):'',
@@ -519,6 +522,30 @@ function compilePlan(data:Data,doc:WorkDocument,scope:WorkScope,author:boolean,w
         if(op.data!==undefined)deny()
         return template?compileTemplateSlide({title:op.title,text:op.text},template):op
       })
+    }
+    if (
+      !scope.appendedPage &&
+      !/(?:模拟|虚构|假设|示例)(?:数据|内容|案例|情景|数值|场景|时间|安排)/u.test(instruction)
+    ) {
+      const authored: string[] = []
+      for (const op of ops) {
+        if (op.op !== 'addSlide') continue
+        const parts = [op.title, op.text, op.data?.subtitle]
+        if (Array.isArray(op.data?.columns))
+          for (const column of op.data.columns) parts.push(column?.heading, column?.text)
+        authored.push(...parts.filter((part) => typeof part === 'string'))
+      }
+      if (
+        authored.length &&
+        unsupportedSlideFacts(
+          instruction,
+          [...doc.pages.values()].flatMap((page) =>
+            page.elements.map((el) => (typeof el.text === 'string' ? el.text : '')),
+          ),
+          authored,
+        )
+      )
+        throw new IncompleteSlide('缺少时间、费用或联系方式等具体信息的依据，请在未指定处写「待确认」')
     }
     bindPresentationFields(doc,scope,instruction,ops)
   }

@@ -13,9 +13,9 @@ const begin =
 // design and product again after reordering.
 const lead =
   /^(?:请你?|劳驾|麻烦你?|帮我|替我|给我|我想|我要|你帮我|先|,){0,5}(?:拿|用|套用|按|按照)((?:\p{Script=Han}{3}|efund)(?:基金)?的?(?:经典|旧版|新版|标准|V[56])?\p{Script=Han}{2})[,。]?(.+)$/iu
-const products = ['演示文稿', '演示', '幻灯片', '汇报稿', 'PPT', 'PowerPoint']
+const products = ['演示文稿', '演示稿', '演示', '幻灯片', '汇报稿', 'PPT', 'PowerPoint']
 const types = ['模板', '母版', '母板', '版式']
-const subjectFirst = /^(?:关于|介绍|围绕|讲述|讲)(.{2,70}?)的(演示文稿|演示|幻灯片|汇报稿|PPT|PowerPoint)$/iu
+const subjectFirst = /^(?:关于|介绍|围绕|讲述|讲)(.{2,70}?)的(演示文稿|演示稿|演示|幻灯片|汇报稿|PPT|PowerPoint)$/iu
 const brief =
   /^(.*?)(?:,)?(?:主题(?:是|为|叫)?|介绍(?:一下)?|内容(?:是|为)|关于|围绕|讲讲|讲的是|说的是)(?:[:,])?(.{2,90})$/u
 const mark =
@@ -33,9 +33,12 @@ function subjectBeforeProduct(tail: string) {
   const suffix = products.find(
     (p) => p.toLowerCase() === body.slice(-p.length).toLowerCase() || sameLabel(p, body.slice(-p.length)),
   )
-  if (!suffix) return
+  // A generic “稿” is not a product. It may only corroborate a full
+  // product heard on the other channel, with a named template in view.
+  const ending = suffix ?? (template && body.endsWith('稿') ? '稿' : undefined)
+  if (!ending) return
   const topic = body
-    .slice(0, -suffix.length)
+    .slice(0, -ending.length)
     .replace(/^(?:介绍|关于|围绕|讲述|讲)/u, '')
     .replace(/的$/u, '')
   if (
@@ -45,7 +48,7 @@ function subjectBeforeProduct(tail: string) {
     )
   )
     return
-  return [tail, tail.slice(0, tail.length - body.length) + body.slice(-suffix.length), topic]
+  return [tail, tail.slice(0, tail.length - body.length) + body.slice(-ending.length), topic]
 }
 
 // An alternative spelling may inform drafting a new presentation. It
@@ -99,7 +102,8 @@ export function creationBrief(raw: string) {
   // explicit page count can stand for the omitted product. The paired
   // contract below still requires a literal template and page witness.
   const implicit = !!template && !phrase
-  if (!product && !implicit) return
+  const shortForm = !!template && phrase === '稿'
+  if (!product && !implicit && !shortForm) return
   const design = template ? '易方达' + (template[2]?.toUpperCase() ?? '') + '模板' : ''
   return {
     topic: clause[2]!,
@@ -108,6 +112,7 @@ export function creationBrief(raw: string) {
     named: !template || types.includes(template[3]!),
     unit: /[页张]/u.test(parts[3]!),
     implicit,
+    shortForm,
     literal: !!product && phrase.toLowerCase() === product.toLowerCase(),
   }
 }
@@ -120,6 +125,7 @@ export function pairedCreation(text: string, witness: string, inDeck = false) {
     !b ||
     a.design !== b.design ||
     (!a.named && !b.named) ||
+    ((a.shortForm || b.shortForm) && (!inDeck || !(a.literal || b.literal) || !a.unit || !b.unit || a.topic !== b.topic)) ||
     a.count !== b.count ||
     (a.implicit || b.implicit ? !inDeck || (!a.unit && !b.unit) : !a.literal && !b.literal) ||
     (!a.unit && !b.unit && !a.design) ||
