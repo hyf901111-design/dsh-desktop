@@ -645,35 +645,68 @@ export function boardMeasurement(raw:string) {
 // cloud finals. Both must still contain the exact same scope and question.
 // The UI controller always demotes this route to an inspection.
 export function pairedInspection(cloud:string,local:string,mode?:string) {
-  if(cloud===local||cloud.length>120||local.length>120)return
+  if (cloud === local || cloud.length > 120 || local.length > 120) return
   // A classifier can be homophonous with a document unit (e.g. 张/章).
   // Repair only the classifier in a board receipt question, only when
   // the other reading names an actual card unit and both questions
   // independently resolve to the same edit field and requested field.
-  if(mode==='research'){
-    const compact=(s:string)=>s.replace(/[\s，,。！!]/gu,'')
-    const verified=recentCardQuestion(compact(local))
-    if(verified){
-      const aligned=compact(cloud).replace(/([那这]一?)(\p{Script=Han})/u,(whole,prefix,unit)=>{
-        const label=['张','块','个'].find(value=>sameLabel(value,unit))
-        return label?prefix+label:whole
+  if (mode === 'research') {
+    const compact = (s: string) => s.replace(/[\s，,。！!]/gu, '')
+    const verified = recentCardQuestion(compact(local))
+    if (verified) {
+      const aligned = compact(cloud).replace(/([那这]一?)(\p{Script=Han})/u, (whole, prefix, unit) => {
+        const label = ['张', '块', '个'].find((value) => sameLabel(value, unit))
+        return label ? prefix + label : whole
       })
-      if(recentCardQuestion(aligned)===verified)return local
+      if (recentCardQuestion(aligned) === verified) return local
     }
   }
-  if(/额度|配额|用量/u.test(local)){
-    const read=pairedUsageInspection(cloud,local)
-    if(read)return read
+  // A metric has a short, closed vocabulary. Repair only a homophonic
+  // suffix of an otherwise identical inspection. The exact reading must
+  // independently be read-only. Never repair a name, an action or a veto.
+  if ((mode === 'scheduled' || mode === 'integrations') && protectedInterfaceRead(local)) {
+    const fold = (s: string) => s.replace(/[\s，,。？！!?]/gu, '')
+    const a = fold(local),
+      b = fold(cloud)
+    const metric =
+      /(占几成|占多少|百分比|有几个|有几条|有几项|各多少|各几个|差多少|差几个|差几条|差几项)(?=(?:你说(?:下|一下|说))?[呗哈啊哦吧]?$)/u.exec(
+        a,
+      )
+    if (metric && a.length === b.length && /任务|插件|技能|条目|列表|结果/u.test(a) && !withdrawnRequest(b)) {
+      const i = metric.index,
+        j = i + metric[0].length
+      const fragment = b.slice(i, j)
+      if (
+        a.slice(0, i) === b.slice(0, i) &&
+        a.slice(j) === b.slice(j) &&
+        !danger.test(fragment) &&
+        sameLabel(metric[0], fragment)
+      )
+        return local
+    }
   }
-  if(!local.includes('别'))return
-  const words=(s:string)=>s.replace(/[\s，,。！!？?]/gu,'')
-  const a=words(local), b=words(cloud)
-  const stem=/^((?:研究)?(?:画布|看板|画板|卡片|列表|页面|屏幕|界面|筛选|分类|排序|内容|条件)(?:请|先)?别)(动|碰|改)[啊呀哦哈]?(.{6,90})$/u.exec(a)
-  if(!stem||!b.startsWith(stem[1]!)||!b.endsWith(stem[3]!))return
-  const sound=b.slice(stem[1]!.length,-stem[3]!.length)
-  if(!/^\p{Script=Han}[啊呀哦哈吗嘛]?$/u.test(sound)||/等|停|走|干|删|发|点|做|写|说|算|撤|不|关|开|转|换/u.test(sound))return
-  if(syllables(stem[2]!).slice(0,2)!==syllables(sound[0]!).slice(0,2))return
-  if(!protectedInterfaceRead(local)||!question.test(stem[3]!)||danger.test(stem[3]!)||withdrawnRequest(stem[3]!))return
+  if (/额度|配额|用量/u.test(local)) {
+    const read = pairedUsageInspection(cloud, local)
+    if (read) return read
+  }
+  if (!local.includes('别')) return
+  const words = (s: string) => s.replace(/[\s，,。！!？?]/gu, '')
+  const a = words(local),
+    b = words(cloud)
+  const stem =
+    /^((?:研究)?(?:画布|看板|画板|卡片|列表|页面|屏幕|界面|筛选|分类|排序|内容|条件)(?:请|先)?别)(动|碰|改)[啊呀哦哈]?(.{6,90})$/u.exec(
+      a,
+    )
+  if (!stem || !b.startsWith(stem[1]!) || !b.endsWith(stem[3]!)) return
+  const sound = b.slice(stem[1]!.length, -stem[3]!.length)
+  if (
+    !/^\p{Script=Han}[啊呀哦哈吗嘛]?$/u.test(sound) ||
+    /等|停|走|干|删|发|点|做|写|说|算|撤|不|关|开|转|换/u.test(sound)
+  )
+    return
+  if (syllables(stem[2]!).slice(0, 2) !== syllables(sound[0]!).slice(0, 2)) return
+  if (!protectedInterfaceRead(local) || !question.test(stem[3]!) || danger.test(stem[3]!) || withdrawnRequest(stem[3]!))
+    return
   return local
 }
 

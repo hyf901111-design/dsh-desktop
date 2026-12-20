@@ -62,10 +62,20 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   const strong=/(?:曾经|刚才|之前|刚刚|刚).{0,7}(?:左[边侧]|右[边侧]|底[部下]).{0,8}(?:恢复|复原|展开|收起)/u.test(text)||anatomy.test(text)||lists.test(text)||scope.test(text)||!!protectedInterfaceRead(text)
   // In a bound list, ordinary requests to read titles or compare results
   // should not need to repeat the app's name on every turn.
-  if(mode&&['scheduled','integrations','knowledge'].includes(mode)&&
-     (/任务|分类|每类|各类|类别|列表|结果|匹配(?:项|的)|条件|插件|技能|总数|名称|名字|文件|条目/u.test(text)||
-       mode==='integrations'&&/(?:这[里边]|当前|总共|一共).{0,16}(?:启用|停用|禁用|开着|关着|开关)/u.test(text))&&
-     /念|读|报|数一|看看|说说|几个|几[条项份]|多少[个条项份]?|哪些|什么|哪种|啥|分别|有没有/u.test(text))return true
+  if (
+    mode &&
+    ['scheduled', 'integrations', 'knowledge'].includes(mode) &&
+    (/任务|分类|每类|各类|类别|列表|结果|匹配(?:项|的)|条件|插件|技能|总数|名称|名字|文件|条目/u.test(text) ||
+      // "These few" binds to the visible collection only. Ask for a
+      // projection and let the live bucket classifier confirm the meaning.
+      ((mode === 'scheduled' || mode === 'integrations') &&
+        /(?:这几[条项]|眼前这些|这批|面前这些|屏幕上这些|这里面|眼下这些)/u.test(text) &&
+        /(?:多少|几[个条项]|哪[些几]|叫[什啥]|念给|读出)/u.test(text) &&
+        !/(?:只看|只留|仅|搜|筛|改|换|切|设[为成]|把|将|点|清|打开|关掉|删|更新|安装|新建|操作)/u.test(text)) ||
+      (mode === 'integrations' && /(?:这[里边]|当前|总共|一共).{0,16}(?:启用|停用|禁用|开着|关着|开关)/u.test(text))) &&
+    /念|读|报|数一|看看|说说|几个|几[条项份]|多少[个条项份]?|哪些|什么|哪种|啥|分别|有没有/u.test(text)
+  )
+    return true
   if(!strong && (mode && !['integrations','scheduled','knowledge'].includes(mode) || !related.test(text)))return false
   return read.test(text)||direct.test(text)
 }

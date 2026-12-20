@@ -2016,6 +2016,42 @@ it('corroborates spoken tab changes and visible list questions without guessing 
   }finally{await page.close()}
 })
 
+it('binds a spoken subject to the open list and reads a closed state without changing a filter', async () => {
+  const { page, probe, navigate } = await fixture('scheduled')
+  try {
+    const model = vi.fn().mockResolvedValue('["completed"]')
+    const ui = new ClientInterface(probe, navigate, () => true, model)
+    for (const text of ['再看看现在这几条，有多少个是已经做完的？', '眼前这些里头已经收工的有几条呀？']) {
+      expect(interfaceCandidate(text, 'scheduled')).toBe(true)
+      expect(interfaceCandidate(text, 'presentation')).toBe(false)
+      const answer = await ui.run({ text, local: text }, new AbortController().signal, () => {})
+      expect(answer).toContain('已完成 1 条')
+    }
+    expect(model).not.toHaveBeenCalled()
+    const text = '眼前这些里头已经画上句号的有几条呀？'
+    expect(interfaceCandidate(text, 'scheduled')).toBe(true)
+    expect(await ui.run({ text, local: text }, new AbortController().signal, () => {})).toContain('已完成 1 条')
+    expect(model).toHaveBeenCalledOnce()
+    expect(JSON.stringify(model.mock.calls)).not.toContain('东区晨报')
+    expect((await probe({}, new AbortController().signal)).selected).toMatchObject({ status: 'all', type: 'all' })
+  } finally {
+    await page.close()
+  }
+})
+it('can corroborate a metric but never substitutes another scope, operation or retraction', () => {
+  const local = '还有哦 ，现在这些任务里组建任务的名字是啥占几成你说下'
+  const cloud = '还有。哦。现在。这些任务。里。组建任务的名字是啥？战戟城，你说下。'
+  expect(pairedInspection(cloud, local, 'scheduled')).toBe(local)
+  for (const other of [
+    cloud.replace('组建', '全局'),
+    cloud + '算了',
+    cloud.replace('战戟城', '按一下'),
+    cloud.replace('说下', '说过'),
+  ])
+    expect(pairedInspection(other, local, 'scheduled')).toBeUndefined()
+  expect(pairedInspection(cloud, local, 'presentation')).toBeUndefined()
+})
+
 it('grounds descriptive list questions in one observable facet without guessing the page total',async()=>{
   const {page,probe,navigate}=await fixture()
   try{
