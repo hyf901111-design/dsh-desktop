@@ -2058,3 +2058,70 @@ it('holds an explicit panel protection until it has a subject and a complete fin
     }
   }
 })
+
+it.each([
+  'exact',
+  'read',
+  'question',
+  'noun',
+  'changed',
+  'missing',
+  'revised',
+  'stopped',
+  'cloud',
+  'dissent',
+  'sensitive',
+  'corrupt',
+])('reconciles a native objection against the whole bounded interface request %s', async (variant) => {
+  const binding = { mode: 'home', sessionId: 'checking', generation: '23', ownerAccountId: 'test' }
+  const run = vi.fn(async () => 'observed')
+  const f = commandCapture({ workspace: { current: () => binding, run: vi.fn() }, ui: { run } })
+  const read = variant === 'read'
+  const head = read ? '我看看底部面板是开着还是关着' : '收起底部面板，展开左侧栏'
+  const phrase =
+    variant === 'question'
+      ? '我确认下右侧还在文件页面对吧？'
+      : variant === 'noun'
+        ? '打开左侧栏，下面那栏不用动'
+        : read
+          ? head + '？'
+          : head + '，右边保持不变'
+  try {
+    startPhrase(f, phrase)
+    const stream = f.turns[0]!
+    await vi.waitFor(() => expect(stream.frames).toHaveLength(1))
+    const witness =
+      variant === 'stopped' ? phrase + '，不对停下' : variant === 'sensitive' ? phrase + '，提交验证码' : phrase
+    const peer =
+      variant === 'question'
+        ? phrase.slice(0, -3)
+        : variant === 'noun'
+          ? phrase.replace('那栏', '纳兰')
+          : variant === 'dissent'
+            ? phrase + '别操作'
+            : variant === 'changed'
+              ? phrase.replace('收起', '打开')
+              : witness
+    const reviewTail = Buffer.alloc(variant === 'corrupt' ? 3 : 3200, 3)
+    f.emit({ type: 'command-reset', witness, peer: variant === 'missing' ? undefined : peer, reviewTail })
+    expect(stream.finished).toBe(false)
+    expect(stream.frames).toHaveLength(1)
+    f.emit({ type: 'state', state: 'transcribing' })
+    f.emit({ type: 'utterance', text: variant === 'revised' ? head : phrase })
+    if (['exact', 'question', 'noun', 'read', 'cloud'].includes(variant)) {
+      await vi.waitFor(() => expect(stream.finished).toBe(true))
+      expect(stream.frames).toHaveLength(2)
+      expect(run).not.toHaveBeenCalled()
+      stream.receive({ type: 'final', text: variant === 'cloud' ? head : phrase })
+      if (variant !== 'cloud') await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+      else await new Promise((r) => setTimeout(r, 75))
+    } else {
+      await vi.waitFor(() => expect(stream.signal.aborted).toBe(true))
+      expect(stream.frames).toHaveLength(1)
+    }
+    if (!['exact', 'question', 'noun', 'read'].includes(variant)) expect(run).not.toHaveBeenCalled()
+    expect(f.run).not.toHaveBeenCalled()
+  } finally {
+    f.panel.dispose()
+  }
+})

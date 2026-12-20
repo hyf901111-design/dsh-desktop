@@ -7,6 +7,7 @@ import { preservesOtherFields, protectedCover } from '../quick-command/workspace
 import { controlWords, unfinishedQualification } from '../quick-command/workspace-speech'
 import { calculationQuestion, pendingTableRead, protectedTableRead, recentMeasure } from '../quick-command/workspace-questions'
 import { guardedListInspection, DirectionEvidence, qualifiedInterface, pendingViewQualifier, unfinishedViewGuard, completedViewGuard } from '../quick-command/interface-speech'
+import { layoutProgram } from '../quick-command/scene-properties'
 import { layoutReview, shellFacts } from '../quick-command/interface-shell'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 
@@ -29,6 +30,30 @@ function possibleRevision(text:string) {
   return plain.length<=96&&!withdrawnRequest(plain)&&
     !/别|不要|不必|不用|不想|先不|没让|稍等|等下|暂停|打住|停一|算了|取消|撤回|说|转述|有人|如果|假如|切换|换成|改成|发给|提交|支付|密码|授权|点击|删除|写入|输入/u.test(plain)&&
     !/不对/u.test(plain.replace(/对不对/gu,''))
+}
+// A provisional objection is binding. Only a fully parsed, bounded
+// observation or assignment with an explicit untouched region can prove
+// that the apparent objection belongs to a property of the scene. Do not
+// admit open dictation, document edits or control names supplied by a model.
+function sceneProof(raw: string) {
+  if (typeof raw !== 'string' || !raw || raw.length > 120) return
+  const layout = layoutProgram(raw)
+  if (layout?.keep.length) return JSON.stringify(layout)
+  const facts = shellFacts(raw)
+  if (facts?.length && possibleRevision(raw)) return JSON.stringify(facts)
+}
+// The short on-device reading may end just before a question tag.
+// This can only corroborate an actual, closed observation in the other
+// recognizer. Never append words or allow a truncated action.
+function reviewProof(witness:string, peer:string){
+  if(!witness||witness.length>120 || peer.length>120)return
+  const first=sceneProof(witness), other=sceneProof(peer)
+  if(!peer || first===other)return first
+  const [short,long]=first?[peer,witness]:[witness,peer]
+  if(first&&other || !shellFacts(long) || !possibleRevision(short))return
+  const plain=(s:string)=>s.replace(/[\s，,。？！!?]/gu,'')
+  if(!plain(long).startsWith(plain(short)) || !/^(?:吗|呢|吧|呀|啊|嘛|对吧|是吧|对吗|对不对)$/u.test(plain(long).slice(plain(short).length)))return
+  return first || other
 }
 function vetoTail(text:string,partial=false){
   if(officeReference(text)||guideIntent(text)||canvasIntent(text)||partial&&(pendingCanvasGuard(text)||canvasHistoryRead(text,true))||qualifiedInterface(text,partial)||partial&&pendingViewQualifier(text))return false
@@ -64,10 +89,12 @@ export class CommandVoice {
   private held = false
   private guard?: string
   private guideHold?: ReturnType<typeof pendingGuideQualifier>
-  private reading?:ReturnType<typeof observation>
+  private reading?: ReturnType<typeof observation>
+  private proof?: string
   private approvedGuide(text: string) {
-    if(this.reading&&observation(text)!==this.reading)return false
-    if(this.guideHold==='input-control')return guideIntent(text)==='locate'&&/(?:输入|搜索|检索)框/u.test(text.replace(/\s+/gu,''))
+    if (this.reading && observation(text) !== this.reading) return false
+    if (this.guideHold === 'input-control')
+      return guideIntent(text) === 'locate' && /(?:输入|搜索|检索)框/u.test(text.replace(/\s+/gu, ''))
     return !this.guideHold || (guideReference(text) === this.guideHold && guideIntent(text) === 'explain')
   }
   private invalid = false
@@ -114,10 +141,17 @@ export class CommandVoice {
 
   partial(text: string) {
     this.prefix = text
-    this.reading ??= observation(text,true)
+    this.reading ??= observation(text, true)
     this.guard ??= unfinishedViewGuard(text)
     this.guideHold ??= pendingGuideQualifier(text)
-    if (this.ended && this.held && !(this.reading&&possibleRevision(text)) && !pendingGuideQualifier(text) && vetoTail(text, true)) this.current?.cancel()
+    if (
+      this.ended &&
+      this.held &&
+      !(this.reading && possibleRevision(text)) &&
+      !pendingGuideQualifier(text) &&
+      vetoTail(text, true)
+    )
+      this.current?.cancel()
     this.flush()
     if (!this.liveText) return false
     // Local recognition may be a few syllables ahead of the cloud. Extend
@@ -127,6 +161,22 @@ export class CommandVoice {
       this.preview(text)
     }
     return true
+  }
+
+  review(witness: string, peer: string, tail?: Uint8Array) {
+    const proof = reviewProof(witness, peer)
+    if (
+      !proof ||
+      this.vetoed ||
+      this.invalid ||
+      this.ended ||
+      (!tail?.length && !this.bytes) ||
+      !this.canStream(sceneProof(witness) ? witness : peer)
+    )
+      return this.reset(true)
+    this.proof = proof
+    this.held = true
+    this.frame(tail, true)
   }
 
   frame(pcm: Uint8Array | undefined, last: boolean) {
@@ -151,7 +201,7 @@ export class CommandVoice {
       this.frames.push(pcm)
       this.bytes += pcm.length
     }
-    this.flush()
+    if (!this.proof) this.flush()
     this.ended = last
     if (last && this.current && !this.held && !this.current.closed) {
       this.current.finish()
@@ -185,7 +235,11 @@ export class CommandVoice {
         // A revised syllable or a new, unfinished clause may no longer
         // match a command prefix. Buffer locally until re-approved, never
         // send the held tail on a pause, and never revive a withdrawal.
-        if ((this.reading&&possibleRevision(this.prefix)) || pendingGuideQualifier(this.prefix) || !vetoTail(this.prefix, true)) {
+        if (
+          (this.reading && possibleRevision(this.prefix)) ||
+          pendingGuideQualifier(this.prefix) ||
+          !vetoTail(this.prefix, true)
+        ) {
           this.held = true
           return
         }
@@ -220,7 +274,8 @@ export class CommandVoice {
     // A native reset can be followed by the (revised) same-phrase
     // transcript. It is a withdrawn clip, not a network failure. Returning
     // no transcriber would silently grant it local execution instead.
-    if (this.vetoed || this.invalid) {
+    const proof = this.proof
+    if (this.vetoed || this.invalid || (proof && (proof !== sceneProof(finalText) || !this.canStream(finalText)))) {
       this.reset()
       return async () => ''
     }
@@ -249,6 +304,7 @@ export class CommandVoice {
     if (valid) this.current = undefined
     this.reset()
     if (!valid) return
+    const verified = (text?: string) => (proof && (!text || sceneProof(text) !== proof) ? '' : text)
     return async (signal) => {
       if (signal.aborted) {
         stream?.cancel()
@@ -260,12 +316,12 @@ export class CommandVoice {
           writeReady(stream, frames)
           stream.finish()
         }
-        return evidence.reconcile(await stream.read(signal), finalText)
+        return verified(evidence.reconcile(await stream.read(signal), finalText))
       }
-      if (!this.active()) return undefined
+      if (!this.active()) return verified()
       const late = this.take()
-      if (!late) return undefined
-      return transcribeCommand(frames.length === 1 ? frames[0]! : Buffer.concat(frames), late, signal)
+      if (!late) return verified()
+      return verified(await transcribeCommand(frames.length === 1 ? frames[0]! : Buffer.concat(frames), late, signal))
     }
   }
 
@@ -278,6 +334,7 @@ export class CommandVoice {
     this.guard = undefined
     this.guideHold = undefined
     this.reading = undefined
+    this.proof = undefined
     this.prefix = this.approvedPrefix = ''
     this.directions = new DirectionEvidence()
     this.ended = this.held = this.invalid = false

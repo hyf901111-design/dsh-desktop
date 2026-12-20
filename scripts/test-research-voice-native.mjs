@@ -556,6 +556,10 @@ test('keeps audio for polite requests but vetoes a revised question or negation'
   }
   assert.deepEqual(events.map(e=>e.type).filter(t=>['command-end','command-reset'].includes(t)),
     Array(28).fill(['command-end','command-reset']).flat())
+  const objections = events.filter(e=>e.type==='command-reset')
+  assert.ok(objections.some(e=>e.witness==='打开表格了吗？' && typeof e.peer==='string'))
+  assert.equal(objections.some(e=>e.commandPcm),false)
+  assert.equal(events.some(e=>e.type!=='command-reset' && (e.witness || e.reviewTail)),false)
   native.cancel(id)
 })
 

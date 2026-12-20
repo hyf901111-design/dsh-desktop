@@ -570,7 +570,7 @@ static bool ConflictingCommand(NSString *text, NSString *witness) {
 }
 
 struct VoiceEvent {
-  std::string type, requestID, state, text, code, message;
+  std::string type, requestID, state, text, code, message, witness, peer;
   double level = 0;
   bool clearSpeech = false;
   std::vector<int16_t> commandPcm;
@@ -591,10 +591,14 @@ static void DeliverEvent(napi_env env, napi_value callback, void *, void *data) 
   if (!event->requestID.empty()) SetString(env, object, "requestId", event->requestID);
   if (event->type == "state") SetString(env, object, "state", event->state);
   if (event->type == "partial" || event->type == "final" || event->type == "utterance") SetString(env, object, "text", event->text);
+  if (!event->witness.empty()) {
+    SetString(env, object, "witness", event->witness);
+    SetString(env, object, "peer", event->peer);
+  }
   if (!event->commandPcm.empty()) {
     napi_value bytes;
     if (napi_create_buffer_copy(env, event->commandPcm.size()*sizeof(int16_t), event->commandPcm.data(), nullptr, &bytes) == napi_ok)
-      napi_set_named_property(env,object,"commandPcm",bytes);
+      napi_set_named_property(env,object,event->witness.empty() ? "commandPcm" : "reviewTail",bytes);
   }
   if (event->clearSpeech) {
     napi_value clear;
@@ -715,6 +719,7 @@ struct CommandSpeech {
 @property(nonatomic) BOOL clearSpeech;
 @property(nonatomic) BOOL caution;
 @property(nonatomic) BOOL calculationOnly;
+@property(nonatomic,copy) NSString *reviewPeer;
 @property(nonatomic,copy) NSString *limitDraft;
 @property(nonatomic,copy) NSString *limitAlternate;
 @property(nonatomic, copy) NSString *state;
@@ -1003,6 +1008,14 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   if (session->streamFailed || (samples.empty() && !last)) return;
   VoiceEvent event;
   event.type = last ? "command-end" : "command-frame";
+  if (last && session.caution) {
+    // This is still a reset. Only the main process can validate a closed
+    // client grammar against *both* on-device readings. Never finish a
+    // normal stream here or expose the held PCM to a renderer.
+    event.type = "command-reset";
+    event.witness = session.transcript.UTF8String;
+    if (session.reviewPeer.length) event.peer = session.reviewPeer.UTF8String;
+  }
   event.requestID = session.requestID.UTF8String;
   @try {
     const double rate = session->clip.rate;
@@ -1070,13 +1083,16 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   session.limitDraft = warned ? PendingCanvasLimit(session.transcript) : nil;
   session.limitAlternate = alternate ? PendingCanvasLimit(session.candidate) : nil;
   session.caution = (warned && !session.limitDraft) || (alternate && !session.limitAlternate);
+  session.reviewPeer = session.caution && session.confidence >= .60 ? session.candidate : nil;
   session.candidate = nil;
   session.confidence = 0;
   session.clearSpeech = NO;
   session->analyzed = 0;
   SFSpeechAudioBufferRecognitionRequest *next = [self newAudioRequest:session];
   SFSpeechAudioBufferRecognitionRequest *previous = session.request;
-  const bool collect = submit && !session.caution && [session.requestID hasPrefix:@"command-cloud-"];
+  const bool review = session.caution && session.transcript.length && session.transcript.length <= 120 &&
+      session.reviewPeer.length <= 120 && !session.limitDraft && !session.limitAlternate && !session.calculationOnly;
+  const bool collect = submit && (!session.caution || review) && [session.requestID hasPrefix:@"command-cloud-"];
   std::vector<float> samples;
   os_unfair_lock_lock(&session->audioLock);
   session.request = next;
@@ -1087,6 +1103,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   session->soundRunSeconds = 0;
   os_unfair_lock_unlock(&session->audioLock);
   if (eligible) [self commandFrame:samples session:session last:YES];
+  session.reviewPeer = nil;
   if ((!eligible && session->streamed) || session->streamFailed) {
     VoiceEvent reset;
     reset.type = "command-reset"; reset.requestID = session.requestID.UTF8String;

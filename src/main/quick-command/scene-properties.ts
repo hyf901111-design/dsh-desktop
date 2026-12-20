@@ -47,7 +47,11 @@ function edge(text: string) {
     if (!alias) continue
     const head = text.slice(alias.length).replace(/^(?:的|这|那|一|个|块|儿){0,4}/u, '')
     const role = /^(侧边栏|侧栏|侧屏|边栏|面板|抽屉|栏|屏)/u.exec(head)?.[0]
-    return { side, rest: head.slice(role?.length ?? (sameLabel(head.slice(0, 1), '栏') ? 1 : 0)) }
+    // Speech sometimes joins a demonstrative and its noun. Phonetic
+    // matching is confined to this slot after a literal edge. Verbs,
+    // constraints and sides must still parse word for word.
+    const pair = !role && ['那栏', '这栏', '面板'].some((label) => sameLabel(head.slice(0, 2), label))
+    return { side, rest: head.slice(role?.length ?? (pair ? 2 : sameLabel(head.slice(0, 1), '栏') ? 1 : 0)) }
   }
 }
 
