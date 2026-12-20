@@ -4820,3 +4820,34 @@ it('rejects an ambiguous literal label even when the cloud recognized an exact m
   await expect(f.say('读一下仁兴店的总收入', '读一下人心电的总收入')).rejects.toThrow()
   await expect(f.say('读一下明仁店的总收入', '读一下民仁店的总收入')).rejects.toThrow()
 })
+
+it.each([false, true])(
+  'pairs the spoken adjustment with its destination and every following delta, transpose %s',
+  async (transpose) => {
+    const f = spokenMatrix(
+      [
+        ['航站', '接机数', '送机数', '值班人数'],
+        ['河东区', 24, 18, 6],
+        ['松石区', 12, 7, 5],
+      ],
+      transpose,
+    )
+    await f.say('河东区的接机数调整一下，改到28', '河东区的接机数调整一下改到二十八')
+    await f.say('把松石区的值班人数改成六，送机数减二', '把松石区的值班人数改成6送机数减2')
+    await f.say('河东区的送机数改一下，减三变成十五', '河东区的送机数改一下减3变成15')
+    const after = f.snapshot()
+    const data = after.workbook!.sheets[sheetId]!.cellData!
+    const read = (r: number, c: number) => data[transpose ? c : r]?.[transpose ? r : c]?.v
+    expect([read(1, 1), read(1, 2), read(1, 3)]).toEqual([28, 15, 6])
+    expect([read(2, 1), read(2, 2), read(2, 3)]).toEqual([12, 5, 6])
+    for (const [x, y] of [
+      ['把松石区的值班人数改成七，送机数减二', '把松石区的值班人数改成七送机数加二'],
+      ['河东区的送机数改一下，减三变成二十', '河东区的送机数改一下减3变成20'],
+      ['河东区的送机数改一下，减三变成十二吗', '河东区的送机数改一下减三变成十二吗'],
+      ['把河东区的值班人数改成六，送机数减二', '把河东区的值班人数改成六'],
+      ['河东区的送机数改一下，不改了', '河东区的送机数改一下不改了'],
+    ] as const)
+      await expect(f.say(x, y)).rejects.toThrow()
+    expect(f.snapshot()).toEqual(after)
+  },
+)

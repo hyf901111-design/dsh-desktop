@@ -305,7 +305,13 @@ function parseTableRequest(input: string): TableRequest | undefined {
       value: name[4]!,
       axis: name[2]!.startsWith('行') ? 'row' : name[2]!.startsWith('列') ? 'column' : undefined,
     }
-  const assignment = numericSubject(compact)
+  // A request to adjust the value often precedes the precise instruction.
+  // Only collapse that marker between one named intersection and a
+  // fully specified verb. Preserve every number and any target check.
+  const assignment = numericSubject(compact).replace(
+    /^([\p{Script=Han}\d]{2,24}的[\p{Script=Han}]{2,20}?)(?:调|改|修改|调整)(?:一下|下),?(?=(?:调到|改到|改为|改成|设为|加上?|减去?|增加|减少)[负零一二三四五六七八九十两百千点\d.-])/u,
+    '$1',
+  )
   // A redundant destination is a postcondition, never a second assignment.
   const checked =
     /^([\p{L}\d·_.-]{2,36}的[\p{L}\d·_.-]{2,32}?)(加上?|增加|减去?|减少|减掉)([零一二三四五六七八九十两百千点\d.]+),?(?:刚好|正好)?(补到|凑成|凑到|提到|涨到|降到|减到|变成|达到|到)([负零一二三四五六七八九十两百千点\d.-]+)$/u.exec(
@@ -340,18 +346,30 @@ function parseTableRequest(input: string): TableRequest | undefined {
   // Keep arithmetic ("X 加三") separate from commands to change X.
   // Only a spoken imperative, a named intersection, a scalar operand
   // and no question / expression can supply an elided second syllable.
+  const imperative = /^(?:请你?|帮我|替我|给我|麻烦你?|先|再|那|现在|然后|另外|接着|最后)*[把将]/u.test(words)
   const bare =
-    /^(?:请你?|帮我|替我|给我|麻烦你?|先|再|那|现在|然后|另外|接着|最后)*[把将]/u.test(words) &&
+    imperative &&
     !limit &&
     !guard &&
     !/算|统计|等于|比较|结果|合计|总和|[=+*%]|求和|差值/u.test(content) &&
     /^[\p{L}·_.、\d]{2,36}的[\p{L}·_.\d]{2,32}?[加减][零一二三四五六七八九十两百千点\d.]{1,17}个?$/u.test(content)
+  // A clipped second verb may follow a complete reset in the same row.
+  // Restore only the verb, leaving both clauses to the normal paired
+  // parser and the all-or-nothing check against the actual cells.
+  const paired =
+    imperative && !unit && !limit && !guard && !/算|公式|比较|结果|总和|差值|求和|等于/.test(content)
+      ? content.replace(
+          /^([\p{Script=Han}\d]{2,26}的\p{Script=Han}{2,20}?(?:改成|改为|调到|设为)[零一二三四五六七八九十两百千\d]{1,15}),?(?:同时|然后|再)?((?![零一二三四五六七八九十两百千万亿负点]|不要|别|不|其中|或者|如果)\p{Script=Han}{2,20}?)([加减])([零一二三四五六七八九十两百千\d]{1,15})$/u,
+          (_, first: string, next: string, op: string, value: string) =>
+            first + ',' + next + (op === '加' ? '加上' : '减去') + value,
+        )
+      : content
   const values = bare
     ? content.replace(
         /([加减])([零一二三四五六七八九十两百千点\d.]{1,17})个?$/u,
         (_m, op: string, n: string) => (op === '加' ? '加上' : '减去') + n,
       )
-    : content
+    : paired
   // "个" can follow a fully articulated delta as well as a short one.
   // Require a whole named intersection. Preserve actual units and scales.
   const counted = !unit && !guard && !limit &&
