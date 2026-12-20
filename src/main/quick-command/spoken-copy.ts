@@ -1,5 +1,5 @@
 import { pinyin } from 'pinyin-pro'
-import { fieldEdits } from './workspace-fields'
+import { describesRewrite, fieldEdits } from './workspace-fields'
 
 // Both recognizers must finish a complete, single-destination utterance.
 // Keep the page and the verb out of copy matching. parseScope separately
@@ -165,4 +165,44 @@ export function groundedWords(copy: SpokenCopy, previous: string) {
     chars[i] = [...found][0]!
   }
   return chars.join('')
+}
+
+// The model sometimes has to find a field by its meaning. Finding the
+// field does not grant permission to paraphrase a dictated replacement.
+export type ReplacementEvidence = { primary: string; witness: string }
+const plainText = (s: string) => s.normalize('NFKC').replace(/[\s，,。!！、；;:“”「」"]/gu, '')
+function replacement(text: string) {
+  const parts = text.trim().split(/(?:改成|改为|换成|修改为|替换为|写成)/u)
+  if (parts.length !== 2 || !/(?:标题|页|内容|文案|文字|正文|小标|栏|内文|条|要点|句子|说明)/u.test(parts[0]!)) return
+  const next = parts[1]!.trim().replace(/[。.!！]$/u, '')
+  if (
+    !next ||
+    describesRewrite(next) ||
+    /^[这那]句|保持|保留|不动|润色|压缩|精简|改写|换个|翻译|用一句|个字|字左右|排版|字号|字体|加粗|颜色|居中|风格|格式|意思|语气|说法|更.{0,8}[些点]|然后|同时|顺便|再把|其他|其余|分别|只改|不用|别改|段落/u.test(
+      next,
+    )
+  )
+    return
+  const value = content(plainText(next))
+  if (/^[\p{Script=Han}\d]{3,60}$/u.test(value)) return value
+}
+export function modelReplacement(primary: string, local: string): ReplacementEvidence | undefined {
+  const a = replacement(primary),
+    b = replacement(local)
+  if (a && b) return { primary: a, witness: b }
+}
+export function checkReplacement({ primary, witness }: ReplacementEvidence, result: unknown) {
+  const text = typeof result === 'string' ? plainText(result) : ''
+  if (
+    !text ||
+    text.length !== primary.length ||
+    text.length !== witness.length ||
+    [...text].some((ch, i) => {
+      const a = primary[i]!,
+        b = witness[i]!
+      if (a === b) return ch !== a
+      return protectedWord.test(a + b) || (ch !== a && ch !== b) || phone(a, 'none') !== phone(b, 'none')
+    })
+  )
+    throw Error('生成的文字与口述不一致，已保留原文。请再说一遍要替换的内容')
 }

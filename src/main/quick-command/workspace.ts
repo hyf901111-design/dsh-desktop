@@ -26,7 +26,7 @@ import { setTimeout as pause } from 'node:timers/promises'
 import { clearQuestion, UnansweredRead, UnappliedField, UnresolvedWorkScope, modelObject, deniedWork, explicitPages, inquiryOnly, namedModes, sameBinding, workMode, type WorkBinding, type WorkMode, type WorkRequest } from './workspace-intent'
 import { protectedAssignment, protectedColumn, visualAssignment } from './workspace-visual'
 import { parallelAssignments } from './spoken-assignment'
-import { pairedCopy, type SpokenCopy } from './spoken-copy'
+import { modelReplacement, pairedCopy, type SpokenCopy, type ReplacementEvidence } from './spoken-copy'
 import { confirmedTemplateBrief, directStyleLookup, literalRead, slideQuery, presentationAgreement, FieldQuestion, presentationActions, matchesPresentationUndo } from './workspace-presentation'
 import { readDocument, planChanges, savedTargets, verifyChanges, workActions } from './workspace-document'
 
@@ -83,6 +83,7 @@ export type WorkScope = {
   editorMove?:boolean
   editorText?:string
   copy?:SpokenCopy
+  replacement?:ReplacementEvidence
   copies?: SpokenCopy[]
   quotedEdit?:{from:string;to:string}
   editorNote?:string
@@ -594,6 +595,17 @@ export class WorkspaceRunner {
     }),signal,8_500,()=>new UnresolvedWorkScope('操作判断超时，未执行。请说明要操作的对象'))
     signal.throwIfAborted()
     const scope=parseScope(answer,request)
+    if (
+      scope?.mode === 'presentation' &&
+      scope.intent === 'edit' &&
+      scope.actions.join() === 'text' &&
+      request.local &&
+      !scope.selected &&
+      scope.pages.length <= 1
+    ) {
+      const proof = modelReplacement(request.text, request.local)
+      if (proof) scope.replacement = proof
+    }
     // Once the model independently confirms a read, a single disputed
     // verb needn't turn an exact field lookup into generated copy. Require
     // the entire page/field description to match, not just the role.

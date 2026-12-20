@@ -1,4 +1,5 @@
 import {addsPage} from './slide-append'
+import { checkReplacement } from './spoken-copy'
 import {unsupportedSlideFacts} from './slide-facts'
 import {headerAnswer} from './inspect-headers'
 import { metricForms } from './matrix-vocabulary'
@@ -397,6 +398,7 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
       write?'仅输出 {"operations":[{"op":"...",...}]}。不要回传 revision、请求标识或工具名。每个操作独立包含所有必填字段。只允许以下操作 '+scope.actions.join('、'):'回答时输出 {"answer":"80字以内，依据当前内容回答，不要声称做了修改"}，有适用的计算指令时优先只返回计算指令。',
     author&&scope.creativeBrief&&expected&&expected>1&&presentationTemplate(instruction,doc.view.template)?
       '总页数内第一张用 cover。只写标题和一句不超过32个字的副标题，不得在封面列条目。把细节和编号分点留给后面的内容页。':'',
+    scope.replacement?'这是逐字替换。只修改指定的一个文本框，保留口述的每个字。同音字仅可在以下两份转写的同一字位结合文档选用。不得增删改写。'+JSON.stringify(scope.replacement):'',
     expected?'本轮必须恰好生成 '+expected+' 页。页数是硬约束，分别列出的主题应拆开，不能合并或额外增加封面。':'',
     themes.length?'以下每一项对应一页，按顺序让标题或正文出现对应主题词，不得合并或另造主题。'+JSON.stringify(themes):'',
     !author&&doc.mode==='presentation'?fieldGuide:'',
@@ -546,6 +548,10 @@ function compilePlan(data:Data,doc:WorkDocument,scope:WorkScope,author:boolean,w
         )
       )
         throw new IncompleteSlide('缺少时间、费用或联系方式等具体信息的依据，请在未指定处写「待确认」')
+    }
+    if (scope.replacement) {
+      if (ops.length !== 1 || ops[0]!.op !== 'text') deny()
+      checkReplacement(scope.replacement, ops[0]!.text)
     }
     bindPresentationFields(doc,scope,instruction,ops)
   }

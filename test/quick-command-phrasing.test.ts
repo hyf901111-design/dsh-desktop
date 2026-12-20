@@ -214,3 +214,18 @@ it('checks generated logistics against the visible source and separates numbers 
   ])
     expect(missing(instruction, copy, [s]), s).toBe(true)
 })
+
+it('allows an editor to resolve heard wording but not omit, invent or reverse it', async () => {
+  const { modelReplacement, checkReplacement } = await import('../src/main/quick-command/spoken-copy')
+  const proof = modelReplacement(
+    '请把第3页的说明内容改成按季查看场地损耗。',
+    '请把第三页的说明内容改成按季查看场地笋耗',
+  )
+  expect(proof).toBeDefined()
+  expect(() => checkReplacement(proof!, '按季查看场地损耗')).not.toThrow()
+  for (const text of ['按季查看场损耗', '按季查看场地的损耗', '按季查看场地情况', '按季查看场地损耗并签字'])
+    expect(() => checkReplacement(proof!, text)).toThrow()
+  expect(() => checkReplacement(modelReplacement('把标题换成禁止离场', '把标题换成仅止离场')!, '仅止离场')).toThrow()
+  expect(modelReplacement('把主标题改成适合投资者的说法', '把主标题改成适合投资者的说法')).toBeUndefined()
+  expect(modelReplacement('把上面的文案改成一句疑问句', '把上面的文案改成一句疑问句')).toBeUndefined()
+})
