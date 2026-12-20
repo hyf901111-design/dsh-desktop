@@ -1,3 +1,4 @@
+import { fileNameFilter } from './name-filter'
 import { batchCandidate, libraryBatch } from './interface-batch'
 import { canvasIntent } from './canvas-intent'
 import { beginsAssignment, formCandidate, formFilter, knowledgeFormPreview, undoSortField, viewForm } from './interface-form'
@@ -223,7 +224,8 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
     throw Error('未核实文件名范围，请说明名称里要包含哪些字')
   const query=fileQuestion(text)
   const before=await read(undefined,query?.previous?history.reference?.rank:query?.rank)
-  const addressed=fileRead(before,command.binding,text,local,history.reference)
+  const byName=await fileNameFilter(command,before,read)
+  const addressed=byName?undefined:fileRead(before,command.binding,text,local,history.reference)
   history.reference=addressed?.next
   if(addressed)return addressed.reply
   if(fileFilterStatus(text)){
@@ -232,7 +234,7 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
     return [fileReply(before,''),...missing].join('，')
   }
   if(local&&fileFilterStatus(local))throw Error(conflict)
-  const batch=libraryBatch(text,local,before.filter)
+  const batch=byName?.filter??libraryBatch(text,local,before.filter)
   const form=batch||local&&sameFormatChoice(text,local)?undefined:viewForm(text,local,'knowledge')
   const paired=local&&sameSpokenViewCommand(text,local,'library')
   const respond=(state:KnowledgeViewResult)=>form?.report?fileReply(state,form.report,true):fileReply(state,text)
@@ -287,6 +289,7 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
     revision:before.revision,...plan==='undo'?{}:{filter:plan}
   })
   const after=await read()
+  if(byName&&(after.count!==byName.count||after.documents.some(d=>!d.name.normalize('NFKC').toLowerCase().includes(byName.filter.query.toLowerCase()))))throw Error('文件名与搜索结果不一致，请核对当前列表')
   if(receipt.revision!==after.revision||receipt.count!==after.count||!isDeepStrictEqual(receipt.filter,after.filter)||
     plan!=='undo'&&(!receipt.applied||!isDeepStrictEqual(after.filter,plan)))throw Error('筛选回执与当前视图不一致，请检查文件列表')
   if(plan!=='undo'&&command.binding&&before.revision!==after.revision){

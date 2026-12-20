@@ -14,7 +14,7 @@ export class LiteralQuestion extends Error {
     private readonly binding: WorkBinding,
     private readonly target: Target,
     private readonly alternatives: readonly [string, string],
-    words: readonly [string, string],
+    private readonly words: readonly [string, string],
   ) {
     super(
       (target.field === 'canvas.title' ? '标题' : '关键词') +
@@ -46,6 +46,16 @@ export class LiteralQuestion extends Error {
       (request.local !== undefined && LiteralQuestion.index(request.local) !== index)
     )
       throw Error(expired)
+    if (this.target.field === 'library.query') {
+      // Never turn a word extracted from a filename into a command. Replay
+      // the speaker's original request, with the choice carried as data.
+      return {
+        ...request,
+        text: this.alternatives[0],
+        local: this.alternatives[1],
+        confirmed: { ...this.target, term: this.words[index] },
+      }
+    }
     const text = this.alternatives[index]
     return { ...request, text, local: request.local === undefined ? undefined : text, confirmed: this.target }
   }
@@ -53,4 +63,4 @@ export class LiteralQuestion extends Error {
     return one !== two && one.length >= 2 && one.length <= 32 && sameLabel(one, two)
   }
 }
-export type LiteralTarget = Target
+export type LiteralTarget = Extract<Target,{field:'canvas.title'}> | (Extract<Target,{field:'library.query'}> & {term:string})

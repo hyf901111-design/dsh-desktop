@@ -12,6 +12,9 @@ export interface KnowledgeViewResult {
   section: 'files' | 'memory'
   count: number
   nameContains?: string
+  // True only if applying the ordinary search would select the very
+  // same rows as the requested name predicate, across the whole list.
+  nameQueryExact?: boolean
   ranked?: RankedDocument
   totals?: KnowledgeTotals[]
   documents: KnowledgeDocument[]
