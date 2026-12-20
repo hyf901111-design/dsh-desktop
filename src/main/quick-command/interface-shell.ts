@@ -22,7 +22,12 @@ function withTabRole(text: string) {
 // control has a complete property. No verb for a write can pass here.
 export function pendingShellRead(raw: string) {
   if (raw.length > 100) return false
-  const tabs = clean(raw).replace(/[?？]$/u, '')
+  // ASR sometimes echoes the boundary syllable while revising a partial.
+  // Collapse duplicate layout nouns for *holding* an existing stream
+  // only. Never normalize a final, a negation or an action this way.
+  const tabs = clean(raw)
+    .replace(/[?？]$/u, '')
+    .replace(/([栏屏面板侧边部核对签页])\1(?=[左右侧边部面屏栏是有开下对选中]|$)/gu, '$1')
   if (
     rightSide.test(tabs) &&
     /(?:其他|别)的?(?:标|标签|页|选项?)?$/u.test(tabs) &&

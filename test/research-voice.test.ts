@@ -1771,3 +1771,48 @@ it('drops a pending sidebar change if a partial objection disappears from the lo
     f.panel.dispose()
   }
 })
+
+it.each([
+  [
+    [
+      '帮我确认下左侧和右侧是不是',
+      '帮我确认下左侧和右侧侧是不是都展开',
+      '帮我确认一下左侧和右侧是不是都展开底部面板是开还',
+    ],
+    '帮我确认下左侧和右侧是不是都展开底部面板是开还是关了',
+  ],
+  [
+    ['看看刚才改的有没有生效', '看看刚才改的有没有生效核核对下', '看看刚才改的有没有生效核对下左侧和右侧选的'],
+    '看看刚才改的有没有生效核对下左侧和右侧选的页签对不对',
+  ],
+] as const)(
+  'keeps a repeated boundary syllable provisional until an intact readback arrives %s',
+  async (parts, full) => {
+    const binding = { mode: 'home', generation: '1', sessionId: 'tests', ownerAccountId: 'trial' }
+    const run = vi.fn(async () => 'ok')
+    const f = commandCapture({ workspace: { current: () => binding, run: vi.fn() }, ui: { run } })
+    try {
+      startPhrase(f, parts[0])
+      const stream = f.turns[0]!
+      for (const partial of parts) {
+        f.emit({ type: 'partial', text: partial })
+        expect(stream.signal.aborted).toBe(false)
+      }
+      f.emit({ type: 'partial', text: full })
+      pause(f, full)
+      await vi.waitFor(() => expect(stream?.finished).toBe(true))
+      expect(run).not.toHaveBeenCalled()
+      stream.receive({ type: 'final', text: full })
+      await vi.waitFor(() =>
+        expect(run).toHaveBeenCalledWith(
+          expect.objectContaining({ readOnly: true, binding }),
+          expect.anything(),
+          expect.anything(),
+        ),
+      )
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {
+      f.panel.dispose()
+    }
+  },
+)
