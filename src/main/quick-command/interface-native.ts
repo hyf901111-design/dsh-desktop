@@ -1,3 +1,4 @@
+import {noDependency} from './result-context'
 import { fileNameFilter } from './name-filter'
 import { batchCandidate, libraryBatch } from './interface-batch'
 import { canvasIntent } from './canvas-intent'
@@ -23,7 +24,7 @@ import { sameBinding,type WorkBinding } from './workspace-intent'
 import { similarSearchTerms, fileFilterStatus, fileField, undoTarget, clearOnly, protectedInterfaceRead, onlyFormats, undoFileFilter, undoSearchChange, viewDirective } from './interface-speech'
 
 export type ViewPort=Pick<WorkPort,'current'|'acquire'>
-export type InterfaceCommand={text:string;heardAt?:number;confirmed?:import('./literal-question').LiteralTarget;preview?:import('../../shared/command-guide').GuideSlot;local?:string;readOnly?:boolean;binding?:WorkBinding}
+export type InterfaceCommand={text:string;heardAt?:number;confirmed?:import('./literal-question').LiteralTarget;preview?:import('../../shared/command-guide').GuideSlot;local?:string;readOnly?:boolean;binding?:WorkBinding;unconfirmedList?:boolean}
 const changed='当前会话或视图已变更，请重新指定'
 const conflict='两次识别结果不同，没有更改当前内容'
 const documents=/知识库|文件|文档|资料|目录|文件夹|格式|PDF|PPT|Word|Excel|图片|表格|视频|音频|报告|Markdown|收藏|星标|筛选|排序|当前列表|搜索框|关键词|搜索词|搜|查找/iu
@@ -226,6 +227,7 @@ function fileReply(state:KnowledgeViewResult,text:string,inspecting=false,witnes
 // Keep only the handle for our own verified change. An intervening
 // manual/assistant update, account change or another session invalidates it.
 export type LibraryHistory = {
+  applied?: string
   reference?: FileReference
   last?: { binding: WorkBinding; revision: string; sortOnly: boolean; queryOnly: boolean; priorOrder?:Pick<KnowledgeFilter,'sort'|'ascending'> }
 }
@@ -271,7 +273,7 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
   const observation=!byName&&query?.other?{...before,paired:await read(undefined,query.other)}:before
   const addressed=byName?undefined:fileRead(observation,command.binding,text,local,history.reference)
   history.reference=addressed?.next
-  if(addressed)return addressed.reply
+  if(addressed)return (command.unconfirmedList?fileReply(before,'')+'。':'') + addressed.reply
   if(fileFilterStatus(text)){
     const f=before.filter
     const missing=[f.formats?.length?'':'不限格式',f.sources?.length?'':'不限来源'].filter(Boolean)
@@ -290,7 +292,7 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
       throw Error('搜索框现在为空，请先确认想搜索的关键词')
     return fileReply(before,text,true,local)
   }
-  if(command.readOnly)throw Error(conflict)
+  if(command.readOnly)throw Error(command.unconfirmedList?noDependency:conflict)
   if(local&&!batch&&!form&&!paired&&!sameFormatChoice(text,local)){
     const device=filterPlan(local,before.filter)
     if(!isDeepStrictEqual(plan,device)){
@@ -337,7 +339,10 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
       plan = { ...withoutOrder(before.filter), ...previous.priorOrder }
     }
   }
-  if(isDeepStrictEqual(before.filter,plan))return respond(before)
+  if (isDeepStrictEqual(before.filter, plan)) {
+    history.applied = before.revision
+    return respond(before)
+  }
   history.last=undefined
   signal.throwIfAborted()
   // The client bridge applies all fields in one revision-checked update.
@@ -357,6 +362,7 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
       queryOnly:queryChange(before.filter,after.filter),
       sortOnly:isDeepStrictEqual(withoutOrder(before.filter),withoutOrder(after.filter))}
   }
+  history.applied=after.revision
   return respond(after)
 }
 

@@ -15,6 +15,7 @@ import { asksCapabilities, describeCapabilities } from './interface-catalog'
 import { asksPosition, positionedNames, readRowAttributes } from './interface-rows'
 import { BoardControls } from './interface-board'
 import { taskGroups, groupLabels, switchGroups } from './interface-facets'
+import {ResultContext,uncertainScope,noDependency} from './result-context'
 import { groundQuery, confirmedSearch } from './scene-query'
 import { interfaceFacts, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
@@ -127,6 +128,7 @@ async function resolveFacts(text:string,view:InterfaceSnapshot,interpret:Interpr
 export class ClientInterface {
   private readonly board=new BoardControls()
   private readonly list=new ListInspection()
+  private readonly results=new ResultContext()
   private retained?:ReturnType<typeof confirmedSearch>
   private readonly library:LibraryHistory={}
   constructor(private probe:InterfaceProbe,private navigate:Navigate,private current:()=>boolean,private interpret?:Interpret,private port?:ViewPort,private live?:LiveScene){}
@@ -138,7 +140,11 @@ export class ClientInterface {
     expires:number
     expected:Parameters<typeof observed>[1][]
   }
+  unconfirmedList(text:string,binding?:InterfaceCommand['binding']){
+    this.results.lost({text,binding})
+  }
   clearChoice(retainBoard=false){
+    if(!retainBoard)this.results.clear()
     this.retained=undefined
     this.question=undefined
     this.layout=undefined
@@ -166,7 +172,9 @@ export class ClientInterface {
       if(question&&(LiteralQuestion.index(request.text)!==undefined||
         request.local&&LiteralQuestion.index(request.local)!==undefined))request=question.bind(request)
       else if(question?.applies(request.binding)&&(question.depends(request.text)||request.local&&question.depends(request.local)))throw question
+      request=this.results.prepare(request)
       const reply=await this.execute(request,signal,progress)
+      if(request.unconfirmedList)return uncertainScope+reply
       return request.confirmed?.field==='list.query'?'已按所选的「'+request.confirmed.term+'」搜索。'+reply:reply
     } catch(error) {
       // A rejected utterance can fail before the board bridge is acquired.
@@ -175,6 +183,7 @@ export class ClientInterface {
       // entire edit chain. A failed observation does not invalidate
       // those receipts by itself.
       if(error instanceof LiteralQuestion&&!signal.aborted&&this.current()&&error.applies(this.port?.current()))this.question=error
+      if(!signal.aborted&&this.current()&&!(error instanceof LiteralQuestion))this.results.lost(request)
       this.layout=undefined
       this.retained=undefined
       this.board.forgetTarget()
@@ -328,8 +337,10 @@ export class ClientInterface {
       return guide
     }
     if(this.port&&request.binding&&nativeCandidate(text,request.binding.mode)){
+      this.library.applied=undefined
       const response=await runNativeView(this.port,request,view,signal,this.board,this.library)
       check()
+      if(this.library.applied)this.results.clear()
       return response
     }
     const remember=(key:string)=>this.list.remember(request,view,key)
@@ -432,7 +443,7 @@ export class ClientInterface {
       check()
       return reply(await this.probe({token:view.token},signal),fields)
     }
-    if(request.readOnly)throw Error('上一步未确认，已跳过界面变更')
+    if(request.readOnly)throw Error(request.unconfirmedList?noDependency:'上一步未确认，已跳过界面变更')
     if(local&&!needsOption&&!option&&!counted&&!clear&&!slot&&!scopedTerms&&!panelConfirmed){
       if(protectedInterfaceRead(local))throw Error(rejected)
       const other=interfacePlan(local,view).steps
@@ -548,6 +559,7 @@ export class ClientInterface {
         if(matchSearch!==undefined&&!view.searchMatches)throw Error(blocked)
         if(matchSearch!==undefined)this.retained=confirmedSearch(request,view)
       }
+      if(steps.some(s=>'field'in s))this.results.clear()
     }catch(error){
       if(!completed.length||signal.aborted)throw error
       const confirmed = completed.some(field=>view.facts[field]) ? reply(view,completed) : '无法确认列表当前状态'

@@ -304,7 +304,14 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     const extremes = '这边文件还剩几份，最大的和最小的都叫什么名字？'
     expect(interfaceCandidate(extremes, 'knowledge')).toBe(true)
     expect(await run(extremes)).toMatch(/共 72 份.*最大.*清单72.xlsx.*最小.*1\./)
+    await expect(run('只保留图片文件', '只保留表格文件')).rejects.toThrow()
+    const missed = await run('这批文件里最小的是哪份？')
+    expect(missed).toMatch(/上次筛选或排序未确认.*72 个文件.*最小/u)
+    const intact = await bridge.run({ action: 'inspect' })
+    await expect(run('在这些里面只保留 PDF')).rejects.toThrow()
+    expect((await bridge.run({ action: 'inspect' })).revision).toBe(intact.revision)
     expect(await run('搜索带“清单”的，看看有多少文件结果')).toContain('24 个文件')
+    expect(await run(extremes)).not.toContain('未确认')
     expect(await run(extremes)).toMatch(/共 24 份.*最大.*清单72.xlsx.*最小.*清单3\./)
     expect(interfaceCandidate('撤销刚才的搜索', 'knowledge')).toBe(true)
     await expect(run('撤销刚才的搜索', '撤销刚才的筛选')).rejects.toThrow()
@@ -2903,6 +2910,29 @@ it('keeps a list reference separate from one-use action tokens and invalidates i
       el.replaceWith(el.cloneNode(true))
     })
     expect((await get({})).listRevision).not.toBe(c.listRevision)
+  } finally {
+    await page.close()
+  }
+})
+
+it('keeps the actual list distinct from intended results across turns even after an admission failure', async () => {
+  const { page, state, get, probe, navigate } = await fixture()
+  try {
+    const binding = { mode: 'scheduled', sessionId: 'test', generation: '1', ownerAccountId: 'qa' }
+    const ui = new ClientInterface(probe, navigate, () => true)
+    const run = (text: string, local = text, b = binding) =>
+      ui.run({ text, local, binding: b }, new AbortController().signal, () => {})
+    ui.unconfirmedList('只看组件任务', binding)
+    expect(await run('我想核对一下这些任务的数量')).toMatch(/上次筛选或排序未确认.*6 条/u)
+    await expect(run('这些里面只看已完成的任务')).rejects.toThrow()
+    expect((await get({})).selected).toMatchObject({ type: 'all', status: 'all' })
+    expect(await run('只看全局任务')).toContain('全局')
+    expect(await run('现在这些任务一共几条')).not.toContain('未确认')
+    await expect(run('只看已完成的任务', '只看已暂停的任务')).rejects.toThrow()
+    expect(await run('这些任务一共几条')).toContain('上次筛选或排序未确认')
+    const t = '这些任务一共几条'
+    expect(await run(t, t, { ...binding, generation: '2' })).not.toContain('上次筛选或排序未确认')
+    expect(await state()).toMatchObject({ text: '保留原稿', focus: 'draft', hovered: true, violations: [] })
   } finally {
     await page.close()
   }

@@ -149,7 +149,8 @@ export function fileRead(
       next: undefined,
     }
   }
-  return fileFields(state, binding, target, device, reference, now)
+  const result=fileFields(state, binding, target, device, reference, now)
+  return target.rank && state.count?{...result,reply:rankedLabels[target.rank]+'，'+result.reply}:result
 }
 
 type FileQuestion = NonNullable<ReturnType<typeof fileQuestion>>

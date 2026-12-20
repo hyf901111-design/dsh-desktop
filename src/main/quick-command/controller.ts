@@ -95,7 +95,7 @@ export class CommandController {
     private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer' | 'clientFocused' | 'clearContext'>>, private draw: (state: CommandView) => void,
     bindGame:()=>GameTarget|undefined=()=>undefined, private onStop:()=>void=()=>{},
     private planNavigation?: PlanNavigation, private workspace?:WorkspaceControl,
-    private clientUI?:Pick<ClientInterface,'run'>&Partial<Pick<ClientInterface,'anticipate'|'acceptsChoice'|'clearChoice'>>) {
+    private clientUI?:Pick<ClientInterface,'run'>&Partial<Pick<ClientInterface,'anticipate'|'acceptsChoice'|'clearChoice'|'unconfirmedList'>>) {
     this.game=new GameControls(bindGame,message=>this.update({message}))
   }
 
@@ -137,6 +137,7 @@ export class CommandController {
     const unrelated = mode === 'research' && !!text.trim() &&
       !/标题|改名|名字|名称|宽|高|尺寸|大小|增大|缩小|拉长|改[为成]|调整|布局|撤|移动|选中|切换|位置|上一步|停一下|停一停|取消|我来|接管/u.test(text)
     this.clientUI?.clearChoice?.(unrelated)
+    this.clientUI?.unconfirmedList?.(text,this.workspace?.current())
     if(workAdmission(text,mode)&&!inquiryOnly({text}))this.workspace?.invalidateUndo?.()
   }
 
@@ -453,6 +454,7 @@ export class CommandController {
               !this.admitsUI(panel || read || spoken, mode, true)
             ) {
               this.failureRevision++
+              this.clientUI.unconfirmedList?.(local,binding)
               if (revision === this.previewRevision) this.displaySpeech('', '未确认客户端操作，已跳过', 1800)
               return
             }
