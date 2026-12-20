@@ -2420,3 +2420,21 @@ it('checks the computed bound at the destination and disallows partial or disput
   expect(f.cells('D3')[0]?.[0]?.formula).toBe('=B3-C3')
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it.each([true, false])('checks deictic axis qualifiers against orientation, transposed %s', async (transpose) => {
+  const f = shipmentTable(transpose)
+  const axis = transpose ? '列' : '行'
+  const inverse = transpose ? '行' : '列'
+  await expect(f.say('请把华柳区那一' + inverse + '的返工量改为9')).rejects.toThrow()
+  await expect(f.say('请把华柳区那组的返工量改为9')).rejects.toThrow()
+  await expect(f.say('请把华柳区那一' + axis + '的交付量改为9')).rejects.toThrow(/公式/)
+  expect(await f.say('华柳区那一' + axis + '的返工量麻烦改为9')).toContain('9')
+  expect(await f.say('查一下华柳区的交付量有多少')).toContain('交付量 12')
+  const before = f.snapshot()
+  const rename = '把返工量这' + inverse + '的' + inverse + '名换成重制量'
+  await expect(f.say(rename, rename.replace('制', '置'))).rejects.toThrow(/没听准/)
+  await expect(f.say(rename, rename.replace('换成', '换乘'))).rejects.toThrow(/没听准/)
+  expect(f.snapshot()).toEqual(before)
+  expect(await f.say(rename)).toContain('重制量')
+  expect(f.model).not.toHaveBeenCalled()
+})

@@ -76,6 +76,31 @@ export function matrixQuery(raw: string): MatrixQuery | undefined {
   return { kind: 'match', category: match[2]!, count: /有几个|有多少|几条|共有多少/u.test(match[3] ?? ''), conditions }
 }
 
+// Speech usually has no quotation marks. Only accept a fully delimited
+// old label + axis + literal new label. Disagreements must never be
+// delegated to a planner that might silently pick a homophone.
+export const attemptedHeader = (text: string) =>
+  /(?:表头|列名|行名|列标签|行标签)(?:麻烦你?|请你?|帮我)?(?:改|重命名|替换|换|叫|变|设置)/u.test(
+    text.replace(/\s+/gu, ''),
+  )
+export function literalHeader(line: string) {
+  const parts =
+    /^([\p{L}\d·_.-]{2,36}?)(?:这|那)(?:一|1)?(栏|列|行)的(表头|列名|行名|列标签|行标签)(?:改成|改为|换成|替换成)(\p{L}[\p{L}\d·_.-]{1,35})$/u.exec(
+      line,
+    )
+  if (
+    !parts ||
+    unsafe.test(parts[1]! + parts[4]!) ||
+    /红色|颜色|色$|字体|加粗|斜体|字号|高亮|对齐|格式|像素|磅$|换行|保留|公式|排序|筛选|缩小|放大|之前|以后|不变|原值|原样|一样|其他|再加|样式|上次|然后|接着|给我|改|换|再|撤|别|勿|不要|执行|原来|刚才|刚刚|叫|还是|重命名|^(?:这个|当前|上面|第[一二三四五六七八九十\d])|一下|[呢吗呀吧呗啊]$/u.test(
+      parts[1]! + parts[4]!,
+    )
+  )
+    return
+  const axis = parts[2] === '行' ? ('row' as const) : ('column' as const)
+  if ((axis === 'row') !== parts[3]!.startsWith('行')) return
+  return { kind: 'label' as const, target: parts[1]!, value: parts[4]!, axis }
+}
+
 export function quotedHeader(raw: string) {
   const parts = enclosed(raw)
   if (parts?.length !== 2) return

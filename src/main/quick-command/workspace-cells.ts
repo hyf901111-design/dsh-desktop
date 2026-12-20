@@ -47,19 +47,35 @@ function resolve(tab: Tab, table: Data, metrics: Metrics, sample: Sample) {
   const allHeaders = headers.map((c) => label(cell(c).value))
   const unique = (f: Field) => allHeaders.filter((h) => h === f.key).length === 1
   const fields = (s: string) => metricsByName.filter((x) => unique(x) && x.key === key(s))
-  const find = (target: string, prior?: Field, descriptive=false) => {
+  const category = key(table.category.name)
+  const unit = /^\p{Script=Han}次$/u.test(category) ? category.slice(0, -1) : undefined
+  // Resolve deictic and courtesy words against the complete axes. Do
+  // not strip them before checking for a second, literal cell address.
+  const refers = (head: string, row: string) => {
+    if (!head.startsWith(row)) return false
+    const qualifier = head.slice(row.length)
+    if (qualifier === '' || qualifier === '的') return true
+    const noun = /^[这那](?:一|1)?(.{1,16})的$/u.exec(qualifier)?.[1]
+    return !!noun && (noun === category || noun === unit || noun === (byRow ? '列' : '行'))
+  }
+  const find = (target: string, prior?: Field, descriptive = false) => {
     const word = key(target)
-    const choices = metricsByName.flatMap((m) => {
-      if (!word.endsWith(m.key)) return []
-      const head = word.slice(0, -m.key.length)
-      const matches = head
-        ? rows.filter((r) => r.key && (head === r.key || head === r.key + '的'||descriptive&&head===r.key+key(table.category.name)+'的'))
-        : prior
-          ? [prior]
-          : []
-      return matches.map((r) => ({ row: r, field: m, ...spot(r.index, m.index) }))
-    })
+    const subjects = descriptive ? [word] : [...new Set([word, word.replace(/(?:请你?|麻烦你?|帮我|替我|给我)$/u, '')])]
+    const choices = subjects.flatMap((word) =>
+      metricsByName.flatMap((m) => {
+        if (!word.endsWith(m.key)) return []
+        const head = word.slice(0, -m.key.length)
+        const matches = head
+          ? rows.filter((r) => r.key && (refers(head, r.key) || (descriptive && head === r.key + category + '的')))
+          : prior
+            ? [prior]
+            : []
+        return matches.map((r) => ({ row: r, field: m, ...spot(r.index, m.index) }))
+      }),
+    )
     const resolved = one(choices)
+    if (subjects.length > 1 && !word.endsWith(resolved.field.key) && allHeaders.some((h) => h && word.endsWith(h)))
+      throw Error(missing)
     if (!unique(resolved.field)) throw Error(missing)
     return resolved
   }

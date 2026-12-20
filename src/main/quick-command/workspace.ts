@@ -5,6 +5,7 @@ import { calculationQuestion, rankingDimension, recentMeasure, savedMeasureQuest
 import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
 import { chartAgreement, spokenChart, sheetUndoKind, sheetUndoKinds, spokenDestination } from './workspace-tables'
 import { slideControl, literalFence, slideRequest, type SlideRequest } from './slide-request'
+import { attemptedHeader } from './table-constraints'
 import { tableControl, tableRequest, type TableRequest } from './table-request'
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
@@ -195,6 +196,13 @@ export class WorkspaceRunner {
       const other = request.local ? tableRequest(request.local) : undefined
       const edits = (q?: TableRequest) => q?.kind === 'label' || q?.kind === 'numbers'
       const write = edits(candidate) || edits(other)
+      if (
+        request.local &&
+        (attemptedHeader(request.text) || attemptedHeader(request.local)) &&
+        (!candidate || !isDeepStrictEqual(candidate, other)) &&
+        !inquiryOnly(request)
+      )
+        throw Error('表头或行列名没听准，未修改。请再说一次原名和新名称')
       if (
         write || candidate?.kind==='match'||candidate?.kind==='countedSum'||other?.kind==='match'||other?.kind==='countedSum'||
         ((candidate || other) &&

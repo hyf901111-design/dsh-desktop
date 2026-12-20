@@ -1,4 +1,4 @@
-import { matrixQuery,numberLimit,quotedHeader,type Limit,type MatrixQuery } from './table-constraints'
+import { matrixQuery,numberLimit,quotedHeader,literalHeader,type Limit,type MatrixQuery } from './table-constraints'
 import { spokenOrdinal } from '../../shared/command-navigation'
 
 // This phase does not know any cell address or workbook contents. Keep
@@ -107,6 +107,8 @@ export function tableRequest(input: string): TableRequest | undefined {
     )
   )
     return
+  const axisName=literalHeader(words.replace(/[!。]+$/u,'').replace(preface,''))
+  if(axisName&&!reject.test(axisName.target+axisName.value))return axisName
   const name = rename.exec(compact)
   if (
     name &&
