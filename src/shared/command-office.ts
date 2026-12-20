@@ -67,6 +67,15 @@ export class OfficePointer {
       return undefined
     }
   }
+  // A small value refresh keeps the canvas. Reissue a point only if
+  // the same visible cell is still under the pointer. No previous mark
+  // or authorization handle may be carried across the revision.
+  afterValuesChanged() {
+    const old = this.contact
+    this.clear()
+    if (!this.tracking || !old || !this.current(old) || !old.hit.node.matches(':hover')) return
+    this.contact = { ...old, since: Date.now(), token: this.win.crypto.randomUUID() }
+  }
   // Saving rebuilds the canvas. Re-observe on the new canvas only if the
   // browser still reports hover at the same visible cell. No old request
   // (or flag to follow the previous mark) survives this revision boundary.

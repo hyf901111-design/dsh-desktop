@@ -7,16 +7,34 @@ it('projects Shift + arrows from the native workbook into the chat and restores 
   const bundle = await build({
     stdin: { resolveDir: process.cwd(), contents: `
       import {mountSpreadsheet} from './src/preload/spreadsheet/view'
-      import {blankWorkbook} from './src/shared/spreadsheet/workbook'
+      import {blankWorkbook,applyOperations} from './src/shared/spreadsheet/workbook'
       import {installSpreadsheetReferences} from './scripts/lib/spreadsheet-inline-references.mjs'
-      const sessionId='keyboard-reference',record={revision:1,workbook:blankWorkbook('book')}
+      const sessionId='keyboard-reference'
+      const setCells=(book,range,cells)=>applyOperations(book,[{op:'write',sheetId:'sheet-1',range,cells}])
+      let record={revision:1,workbook:setCells(blankWorkbook('book'),'B3:C3',[[43,{formula:'=B3*2'}]])}
+      window.saved=[]
       const shell={snapshot:{draft:'',draftRev:0,phase:'plain',occurrences:[]}}
       const sessions={list:{getSnapshot:()=>({current:sessionId}),subscribe:()=>()=>{}}}
       installSpreadsheetReferences({win:window,doc:document,sessions,getInput:()=>shell})
       window.sheetView=mountSpreadsheet(document,{
-        request:async method=>method==='load'?{owner:'test',generation:'1',editable:true,recent:[],record}:record,
+        request:async (method,args)=>{
+          if(method==='load')return {owner:'test',generation:'1',editable:true,recent:[],record}
+          if(['save','refresh-calculations'].includes(method)){
+            const row=args.workbook.sheets['sheet-1'].cellData[2]
+            window.saved.push({method,revision:args.revision,input:row?.[1]?.v,total:row?.[2]?.v})
+          }
+          return record
+        },
         subscribe:(key,fn)=>{
-          if(key==='changed')window.refreshGrid=()=>fn({owner:'test',sessionId,record:{...record,revision:2}})
+          if(key!=='changed')return
+          window.updateValue=()=>{
+            record={revision:2,lastAction:'test',workbook:setCells(record.workbook,'B3',[[51]])}
+            fn({owner:'test',sessionId,record})
+          }
+          window.refreshGrid=()=>{
+            record={...record,revision:3,lastAction:undefined}
+            fn({owner:'test',sessionId,record})
+          }
           return ()=>{}
         }
       })
@@ -94,9 +112,26 @@ it('projects Shift + arrows from the native workbook into the chat and restores 
     expect((await inspect(previous)).spot).toEqual(first.spot)
     await grid.hover({position:point})
     expect((await inspect({...pointer,expected:first.spot})).spot).toBeUndefined()
+    // A value-only revision must not dispose the native grid or enqueue
+    // a second user save. Check the actual recalculated formula on it.
+    const before = await inspect({source:'point',heardAt:Date.now()+5})
+    expect(before.spot.key).toBe('B3')
+    const canvas = await grid.elementHandle()
+    await page.evaluate(() => window.updateValue())
+    await expect.poll(async () => (await readCursor())?.revision).toBe(2)
+    const current = await inspect({source:'point',heardAt:Date.now()+5})
+    expect(current.range).toBe('A1')
+    expect(current.spot?.key).toBe('B3')
+    expect(current.spot?.token).not.toBe(before.spot.token)
+    expect(await canvas.evaluate(el => el.isConnected)).toBe(true)
+    expect(await page.evaluate(() => document.activeElement===window.beforeSpot)).toBe(true)
+    expect((await inspect(previous)).spot).toBeUndefined()
+    await expect.poll(() => page.evaluate(() => window.saved.some(x=>x.method==='refresh-calculations'&&x.revision===2&&x.input===51&&x.total===102))).toBe(true)
+    expect(await page.evaluate(() => window.saved.some(x=>x.method==='save'))).toBe(false)
     // A persisted edit can replace the canvas while the mouse is still
     // over B3. Do not reuse a pre-save contact or require another move.
     await page.evaluate(() => window.refreshGrid())
+    await expect.poll(() => canvas.evaluate(el => el.isConnected)).toBe(false)
     await expect.poll(async () => (await inspect({source:'point',heardAt:Date.now()+5}))?.spot?.key).toBe(first.spot.key)
     expect((await inspect({...pointer,expected:first.spot})).spot).toBeUndefined()
     expect((await inspect(previous)).spot).toBeUndefined()

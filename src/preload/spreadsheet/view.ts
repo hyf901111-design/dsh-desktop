@@ -778,7 +778,13 @@ class SpreadsheetView{
    return
   }
   const refresh=row.workbook?.id!==this.record.workbook?.id||row.workbook?.name!==this.record.workbook?.name
-  await this.install(row,position)
+  if(this.pointer&&!position&&!this.incoming&&!this.preview&&!this.writing&&this.record.workbook&&row.workbook&&
+    row.lastAction&&row.revision===this.record.revision+1&&this.engine?.syncValues(this.record.workbook,row.workbook)){
+   this.record=row
+   this.pointer.afterValuesChanged()
+   markWorkspaceProjectEdited(this.doc,this.sessionId)
+   this.readSelection();this.renderChart();this.renderComponent()
+  }else await this.install(row,position)
   if(refresh){await this.refreshRecent();if(!this.record.workbook)this.paint()}
   if(!this.disposed&&this.record.revision===row.revision)this.say(row.lastAction?'AI 修改已保存':'工作簿已更新')
  }
