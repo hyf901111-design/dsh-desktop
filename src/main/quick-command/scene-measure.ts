@@ -10,7 +10,7 @@ import { sceneObjects, type ObjectPhrase } from './scene-objects'
 
 type Subject = ObjectPhrase<Card>
 type Axis = 'width' | 'height'
-type Reading = { read: string; ids: string[] } | { step: BoardEdit }
+type Reading = { read: string; ids: string[];corroboration?:string } | { step: BoardEdit }
 type Measure = { op: 'read'; axis: Axis | 'both' } | { op: 'set'; axis: Axis; size: number }
 const conflict = '两次识别没有确认同一组完整名称、操作和数值，未改动画布'
 const subject = '◉(?:(?:这|那)?[一1]?[个张块]?(?:卡片|组件|卡块|卡))?'
@@ -166,6 +166,7 @@ export async function namedMeasures(
   interpret: Interpret | undefined,
   signal: AbortSignal,
   recheck: () => Promise<Board>,
+  selectedEcho?:string,
 ): Promise<Reading | undefined> {
   if (!/[宽高大小]|像素|px|卡片|组件|看板|画布|张卡|尺寸/iu.test(text)) return
   const scene = sceneObjects(board.nodes, (n) => n.title)
@@ -184,8 +185,25 @@ export async function namedMeasures(
   const cards = primary.subjects
   if (a) {
     if (!isDeepStrictEqual(a, measure(peer, number))) throw Error(conflict)
-    if (a.op === 'read') return { read: render(cards, a.axis), ids: names(primary) }
-    if (!primary.literal || !peer.literal || (!primary.continuous && !peer.continuous)) throw Error(conflict)
+    // A homophone cannot point a write at a card. The sole manual
+    // selection can: require its exact name in two cloud turns, and
+    // the identical second transcription (including tone) in the
+    // immediately preceding inspection and this entire assignment.
+    const selected =
+      primary.literal &&
+      primary.continuous &&
+      cards.length === 1 &&
+      isDeepStrictEqual(names(primary), board.selectedIds) &&
+      !!peer.corroboration
+    if (a.op === 'read')
+      return {
+        read: render(cards, a.axis),
+        ids: names(primary),
+        corroboration: selected ? peer.corroboration : undefined,
+      }
+    const matchedSelection = selected && selectedEcho === peer.corroboration
+    if (!primary.literal || (!peer.literal && !matchedSelection) || (!primary.continuous && !peer.continuous))
+      throw Error(conflict)
     const changes = cards.map((n) => {
       const schema = n.capabilities?.fields?.[a.axis]
       if (
@@ -197,7 +215,13 @@ export async function namedMeasures(
         throw Error('尺寸不在卡片允许范围，未改动画布')
       return { id: n.id, fields: { [a.axis]: a.size } }
     })
-    return { step: { op: 'dimensions', changes: validateProposed(board, changes) } }
+    return {
+      step: {
+        op: 'dimensions',
+        changes: validateProposed(board, changes),
+        ...(matchedSelection && { selection: [...board.selectedIds] }),
+      },
+    }
   }
   if (!interpret || !frame || frame.replace(/[?]$/u, '') !== relation(peer)?.replace(/[?]$/u, '')) return
   const key = await classify(

@@ -1,10 +1,11 @@
+import { pinyin } from 'pinyin-pro'
 import { sameLabel } from './interface-sounds'
 
 // Ground a noun in this inspection before parsing properties. For
 // instance, "height" or "status" in a card title is data, not a field
 // request. The symbol never comes from the utterance or a caption.
 export const objectSlot = '◉'
-export type ObjectPhrase<T> = { frame: string; subjects: T[]; literal: boolean; continuous: boolean }
+export type ObjectPhrase<T> = { frame: string; subjects: T[]; literal: boolean; continuous: boolean; corroboration?:string }
 const compact = (s: string) =>
   s
     .normalize('NFKC')
@@ -66,6 +67,7 @@ export function sceneObjects<T>(items: readonly T[], title: (v: T) => string | u
     if (!raw || raw.length > 158 || raw.includes(objectSlot) || items.length > 1000) return
     const text = compact(raw)
     const hits = literal(text)
+    let corroboration:string|undefined
     let exact = !/[0-9零一二三四五六七八九十百千][,，。！!、]+[0-9零一二三四五六七八九十百千]/u.test(raw)
     if (!hits.length && primary?.literal && primary.subjects.length === 1 && items.length <= 80 && text.length <= 74) {
       const slot = items.indexOf(primary.subjects[0]!)
@@ -76,6 +78,19 @@ export function sceneObjects<T>(items: readonly T[], title: (v: T) => string | u
         if (!sameLabel(name, text.slice(i, i + name.length))) continue
         if (hits.length) return
         hits.push({ slot, index: i, end: i + name.length })
+        const heard = text.slice(i, i + name.length)
+        if (
+          exact &&
+          name.length >= 3 &&
+          name.length <= 12 &&
+          !excluded.test(heard) &&
+          !/取消|撤|算了|别|不|停|等一下|如果|说|没有|发送|安全|确认|命令|打开|关闭|修改|指令|不要/u.test(
+            heard + name,
+          ) &&
+          raw.includes(heard) &&
+          pinyin(heard) === pinyin(name)
+        )
+          corroboration = heard
         exact = false
       }
     }
@@ -103,7 +118,7 @@ export function sceneObjects<T>(items: readonly T[], title: (v: T) => string | u
       subjects.push(subject)
     }
     frame = quoted(frame + text.slice(at))
-    return { subjects, frame, literal: exact, continuous }
+    return { subjects, frame, literal: exact, continuous,corroboration }
   }
   return { resolve }
 }

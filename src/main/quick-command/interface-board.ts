@@ -484,9 +484,9 @@ export class BoardControls {
   private readonly history=new BoardHistory()
   private lastEdit?:LastEdit
   private previous?:{binding:WorkBinding;revision:string;actionId:string;op:'arrange'|'update'|'dimensions';fields:string[];originals:Map<string,Card>}
-  private focus?:{binding:WorkBinding;revision:string;selection:string[];ids:string[];at:number}
-  private remember(binding:WorkBinding,view:Board,ids:string[]){
-    if(ids.length&&ids.length<=6)this.focus={binding,ids,revision:view.revision,selection:[...view.selectedIds],at:Date.now()}
+  private focus?:{binding:WorkBinding;revision:string;selection:string[];ids:string[];at:number;corroboration?:string}
+  private remember(binding:WorkBinding,view:Board,ids:string[],corroboration?:string){
+    if(ids.length&&ids.length<=6)this.focus={binding,ids,corroboration,revision:view.revision,selection:[...view.selectedIds],at:Date.now()}
   }
   forgetTarget(){this.lastEdit=undefined;this.focus=undefined}
   leave(){this.forgetTarget();this.history.clear();this.previous=undefined}
@@ -507,7 +507,7 @@ export class BoardControls {
       isDeepStrictEqual(focus.selection, before.selectedIds)
     const projected =
       readLastGroup(before, text, local, sameView ? focus.ids : undefined) ??
-      (await namedMeasures(before, text, local, dimension, this.interpret, signal, () => inspect(lease))) ??
+      (await namedMeasures(before, text, local, dimension, this.interpret, signal, () => inspect(lease),sameView?focus.corroboration:undefined)) ??
       resolveCanvas(
         before,
         text,
@@ -539,7 +539,7 @@ export class BoardControls {
     )
       throw Error('画布或选区已变化，请重新指定名称')
     if (projected && 'read' in projected) {
-      this.remember(binding, before, projected.ids)
+      this.remember(binding, before, projected.ids,projected.corroboration)
       return projected.read
     }
     // Only an exact, entire second reading may corroborate a homophone

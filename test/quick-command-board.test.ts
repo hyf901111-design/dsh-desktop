@@ -1093,3 +1093,31 @@ it('keeps a verified group for a follow-up inspection, never retargets an edit t
   await expect(run(next)).rejects.toThrow()
   expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(1)
 })
+
+it('grounds a repeated spoken alias in independent evidence of the sole selection for one dimension only', async () => {
+  const { board, run } = setup()
+  const node = board.state.artifacts[1]!
+  node.title = '巡检进度'
+  const read = () => run('查一下巡检进度这个卡片现在的宽度是多少', '查一下巡检近度这个卡片现在的宽度是多少')
+  const edit = (word = '近', size = '360') =>
+    run('把巡检进度的宽度设成360像素', '把巡检' + word + '度的宽度设成' + size + '像素')
+  await expect(edit()).rejects.toThrow()
+  expect(await read()).toMatch(/巡检进度.*320/)
+  await expect(edit('劲')).rejects.toThrow()
+  await read()
+  await expect(edit('近', '370')).rejects.toThrow()
+  await read()
+  board.state.selection.selectedNodeIds = ['d']
+  await expect(edit()).rejects.toThrow()
+  await read()
+  await expect(edit()).rejects.toThrow()
+  board.state.selection.selectedNodeIds = ['b']
+  await read()
+  node.y += 1
+  await expect(edit()).rejects.toThrow()
+  await read()
+  expect(await edit()).toMatch(/巡检进度.*360/)
+  await expect(edit()).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(1)
+  expect(board.state.artifacts[1]).toMatchObject({ title: '巡检进度', width: 360, height: 240 })
+})

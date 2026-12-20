@@ -106,7 +106,7 @@ function locate({ nodes, selectedIds }: Board, address: Address, origin?: Card, 
   return rows
 }
 type Last = { fresh: boolean; fields: string[]; originals: Map<string, Card> }
-type Resolution = { read: string; ids: string[] } | { step: BoardEdit }
+type Resolution = { read: string; ids: string[]; corroboration?:string } | { step: BoardEdit }
 const one = (cards: Card[]) => {
   if (cards.length !== 1) throw Error(ambiguous)
   return cards[0]!
