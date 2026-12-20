@@ -149,7 +149,7 @@ const guidance: Record<WorkScope['mode'],Record<string,string>>={
     rename:'rename(text) 改文稿名称。',
     addSlide:'addSlide(title,text) 在末尾添加完整一页，标题与正文在同一个操作里。正文用换行分点，不改已有页。',
     text:'text(slideId,elementId,text) 修改已有文本框。',
-    notes:'notes(slideId,text) 写讲者可直接说出的话。',
+    notes:'notes(slideId,text) 写讲者可直接说出的话。增补备注只提交新增的文字，客户端自动保留原有备注。',
     addText:'addText(slideId,text) 增加文本框。',
     move:'move(slideId,elementId,left,top) 移动元素。'
   },

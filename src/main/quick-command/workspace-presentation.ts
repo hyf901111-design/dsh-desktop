@@ -687,6 +687,22 @@ export function bindPresentationFields(doc:WorkDocument,scope:WorkScope,instruct
     const page=doc.pages.get(op.slideId)
     if(!page)throw Error('演示页标识已失效')
     if(page.design?.legal)throw Error('该页是模板风险或免责声明，已保留原文')
+    if (op.op === 'notes' && page.notes) {
+      // Notes are one HTML field in the editor. When adding copy, a
+      // planner may supply the new sentence or the full extended note.
+      // Never let a new sentence implicitly replace the old remarks.
+      const prior = page.notes
+      const command = instruction.replace(/\s/gu, '')
+      const replace = /(?:备注|讲稿).{0,8}(?:改为|改成|换成|替换|改写|重写)|(?:替换|重写|改写|修改).{0,10}(?:备注|讲稿)/u.test(command)
+      if (!replace) {
+        if (typeof op.text !== 'string' || !op.text.trim() || op.quote !== undefined || op.start !== undefined ||
+            ops.filter(note => note.op === 'notes' && note.slideId === op.slideId).length !== 1)
+          throw Error('无法确认新增的备注内容，已保留原备注')
+        const text = op.text.trim()
+        if (text.includes(prior) && !text.startsWith(prior + '\n')) throw Error('备注与原文重复，请只说要补充的话')
+        op.text = text.startsWith(prior + '\n') ? text : prior + '\n' + text
+      }
+    }
     if(['addText','move'].includes(op.op)&&page.design?.template)throw Error('为保护母版，请指定要编辑的标题或正文')
     if(op.elementId!==undefined||op.op==='text'){
       const element=page.elements.find((_,i)=>op.elementId===op.slideId+'E'+(i+1))

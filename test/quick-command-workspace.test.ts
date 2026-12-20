@@ -2861,3 +2861,29 @@ it('retains punctuation and initial function words inside dictated slide fields'
   expect(page.fields!.find((field) => field.role === 'body')?.text).toContain('用户离场时，请登记')
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it('preserves rich speaker notes when a planner returns only the new reminder', async () => {
+  const f = trainingSlides()
+  const deck = f.after()
+  const source = '<p><strong>先确认机位。</strong></p>'
+  deck.slides[2]!.remark = source
+  f.presentation.save(key, f.presentation.read(key).revision, deck, true)
+  await f.run(
+    '在第三页增补演讲备注，讲一下入口位置',
+    { intent: 'edit', actions: ['notes'] },
+    { operations: [{ op: 'notes', slideId: 'P3', text: '入口就在前方。' }] },
+  )
+  expect(f.after().slides[2]!.remark).toBe(source + '<p>入口就在前方。</p>')
+  expect(f.after().slides[2]!.elements).toEqual(deck.slides[2]!.elements)
+})
+it('never attributes the visible page style to an unconfirmed or mismatched previous edit', async () => {
+  const f = trainingSlides()
+  const query = '查一下刚才修改的那个小标题用的什么字体'
+  await expect(f.say(query)).rejects.toThrow(/没有可确认/)
+  await f.say('第三页左栏小标题改成巡检细节')
+  expect(await f.say('你刚才改的那个小标题多大字号')).toContain('15 磅')
+  await expect(f.say('你刚才改的那个副标题多大字号')).rejects.toThrow(/字段|不符/)
+  await expect(f.say('请把第三页右栏小标题改成准备活动', '请把第二页右栏小标题改成准备活动')).rejects.toThrow()
+  await expect(f.say('你刚才改的那个小标题多大字号')).rejects.toThrow(/没有可确认/)
+  expect(f.model).not.toHaveBeenCalled()
+})
