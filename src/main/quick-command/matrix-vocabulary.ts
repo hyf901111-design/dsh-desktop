@@ -18,6 +18,11 @@ export function queryDimension(name: string, label: string) {
   return Array.from(words.segment(name)).at(-1)?.segment === label
 }
 export function metricForms(name: string, category: string | undefined, readOnly: boolean) {
+  // Count nouns with no written classifier are common column names.
+  // Only allow the optional classifier for a read, retaining the full
+  // suffix in the ambiguity check if a second column spells it out.
+  if(readOnly && /^[\p{Script=Han}]{1,17}(?:品|件|单|册|货|项|艇|座|台|辆|箱|设备|名额|订单|工单|人员|访客|观众|志愿者)$/u.test(name))
+    return [name,name+'数',name+'数量',name+'数目']
   if (name.length < 3 || name.length > 24 || !/数(?:量|目)?$/u.test(name)) return [name]
   const pieces = Array.from(words.segment(name))
   const suffix = pieces.at(-1)
@@ -143,4 +148,54 @@ export function bindUnit(input: TableRequest, headers: string[]): TableRequest {
     return { ...change, target: record + '的' + candidates[0]! }
   })
   return { ...input, changes }
+}
+
+// A row can be spoken as an ordinal identifier or with an explicit
+// axis suffix. Compare the entire label, never a bag of matching words.
+// Do not let the measurement corroborate itself: a contested change
+// needs independent, exact evidence for the column, verb and operand.
+function recordKey(s: string) {
+  if (!s || s.length > 26) return
+  const compact = s.replace(/(?<=\p{Script=Han})[1-9]$/u, (d) => '零一二三四五六七八九'[Number(d)]!)
+  return gridSound(compact, false)
+}
+export function recordAgreement(left: string, right: string, records: string[], write: boolean, anchored: boolean) {
+  if (!records.length || records.length > 256 || left.length < 3 || left.length > 26 || right.length > 26) return
+  const endings = (s: string) => s.match(/([\p{Script=Han}]{2})$/u)?.[1]
+  const key = recordKey(left),
+    other = recordKey(right)
+  const exact = (word: string) => word === left || word === right
+  if (!key || key !== other) return
+  // Include alternative spoken locators in the collision check. A real
+  // label ending in an axis word is never shortened unconditionally.
+  const tail = endings(left)
+  const axis = !write && tail && ['那行', '这行', '这列', '那列'].find((s) => recordKey(s) === recordKey(tail))
+  const short = axis ? recordKey(left.slice(0, -2)) : undefined
+  const names = records.filter((s) => {
+    if (exact(s)) return true
+    const k = recordKey(s)
+    return !!k && (k === key || k === short)
+  })
+  if (names.length > 1) return null
+  const name = names[0]
+  if (!name || exact(name)) return
+  const suffix = short && recordKey(name) === short ? axis : ''
+  if ([left, right].some((s) => s.length !== name.length + (suffix?.length ?? 0))) return
+  // A single lost character in a compound name can be confirmed
+  // against its shared written stem and a different, literal field.
+  // Short personal names, directional pairs and numbers stay literal.
+  const risky =
+    /[不非無无未没是否勿零一二两三四五六七八九十百千万亿\d东西南北左右上下前后新旧大小高低甲乙丙丁男女正反首尾]/u
+  const witness = (s: string) => {
+    const term = s.slice(0, name.length)
+    const diff = Array.from(name).flatMap((v, i) => (v === term[i] ? [] : [i]))
+    if (write)
+      return anchored && name.length >= 4 && diff.length === 1 && !risky.test(name[diff[0]!]! + term[diff[0]!]!)
+    return (
+      name.length >= 3 &&
+      diff.length <= Math.floor(name.length / 2) &&
+      diff.every((i) => !risky.test(name[i]! + term[i]!) || (i === name.length - 1 && /[1-9]/u.test(name[i]!)))
+    )
+  }
+  if (witness(left) && witness(right)) return name + (suffix || '')
 }

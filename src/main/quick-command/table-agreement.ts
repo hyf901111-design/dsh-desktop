@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { adjacentLabel } from './interface-sounds'
 import { gridSound, numericLabel } from './office-speech'
-import { namedTerm, restoreGroup, type MatrixVocabulary as Names } from './matrix-vocabulary'
+import { recordAgreement, namedTerm, restoreGroup, type MatrixVocabulary as Names } from './matrix-vocabulary'
 import type { TableRequest } from './table-request'
 
 type Axis = 'records' | 'measures'
@@ -140,7 +140,34 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
     }
     if (axis === 'records') literalRow = left === right && !!names?.records.includes(left)
     const qualified = (s: string) => s + (place?.suffix ?? '')
+    if (names && place && !editing) {
+      if (names.records.includes(slot.name) || names.records.includes(name)) valid = false
+      const found = recordAgreement(left, right, names.records, false, false)
+      if (found === null) valid = false
+      if (found) {
+        chosen.push(qualified(found))
+        return '#'
+      }
+    }
     if (names && !place && names[axis].length <= 256 && (axis === 'records' || first.kind !== 'cellStyle')) {
+      if (axis === 'records') {
+        const index = chosen.length + 1
+        const field = slots[index]
+        const backup = second.kind === 'numbers' ? second.changes[chosen.length / 2]?.target.split('的')[1] : undefined
+        const anchor =
+          first.kind === 'numbers' &&
+          first.changes.length === 1 &&
+          field?.axis === 'measures' &&
+          field.name === backup &&
+          names.measures.filter((m) => m === field.name).length === 1
+        const result = recordAgreement(left, right, names.records, editing, anchor)
+        if (result === null) valid = false
+        if (result) {
+          literalRow = false
+          chosen.push(result)
+          return '#'
+        }
+      }
       const resolved = namedTerm(axis, left, right, names, editing, literalRow)
       if (resolved === null) valid = false
       if (resolved) {

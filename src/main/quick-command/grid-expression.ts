@@ -71,6 +71,10 @@ export function gridExpression(text: string): Inquiry | undefined {
       return
     s = '所有' + cohort[2] + '的' + cohort[3]
   }
+  // A quantifier can modify the measure directly, without an
+  // intervening category. Never steal the noun of "all X's Y".
+  if (/^(?:全部|所有)(?=.{2,24}?(?:的)?(?:总[和值数计共量]|平均|均值|合计|加起来|最高|最低))/u.test(s) &&
+      !/^(?:全部|所有).{1,24}?(?:的|里|中)(?!总[和值数计共量]|平均|均值|合计|加起来|最高|最低)/u.test(s))s='全表'+s.slice(2)
   const whole = all.exec(s),
     which = !whole && ask.exec(s)
   let category = whole?.[1] || (which ? which[1] : '')

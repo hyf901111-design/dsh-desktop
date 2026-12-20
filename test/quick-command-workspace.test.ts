@@ -3815,3 +3815,39 @@ it('reads a full visible page, both captions or only the corroborated body witho
   expect(f.model).not.toHaveBeenCalled()
   expect(f.after()).toEqual(before)
 })
+
+it.each([false, true])(
+  'uses the two axes as independent evidence for compound record names, transpose %s',
+  async (transpose) => {
+    const rows = [
+      ['展架名称', '合规品', '陈列量', '滞留时间'],
+      ['橡木吊饰', 31, 7, 41],
+      ['藤编篮子', 17, 10, 42],
+      ['轮班3', 26, 11, 43],
+    ]
+    const f = spokenMatrix(rows, transpose)
+    expect(await f.say('帮我看看藤编篮子的合规品数是多少', '帮我看看藤编蓝子的合规品数是多少')).toContain('17')
+    expect(await f.say('把橡木吊事的陈列量调整为二十', '把橡木吊市的陈列量调整为20')).toContain('20')
+    expect(await f.say('现在全部陈列量的总数是多少')).toContain('41')
+    const suffix = transpose ? '那列' : '那行'
+    expect(await f.say('查下轮班三' + suffix + '的陈列量是多少')).toContain('11')
+    const before = f.snapshot()
+    await expect(f.say('把橡木吊事的橙列量改为二十')).rejects.toThrow()
+    await expect(f.say('把橡木吊事的陈列量改为二十', '把橡木吊事的陈列量改为二十一')).rejects.toThrow()
+    await expect(f.say('把轮班三的陈列量增加三')).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  },
+)
+it('withholds a homophone repair if the table itself has a competing spelling or a competing classifier', async () => {
+  const f = spokenMatrix([
+    ['货架', '残次品', '残次品数', '入馆量'],
+    ['橡木吊饰', 31, 33, 41],
+    ['橡木吊市', 17, 19, 42],
+    ['丝绒布袋', 26, 27, 43],
+  ])
+  const before = f.snapshot()
+  await expect(f.say('把橡木吊事的入馆量减两个')).rejects.toThrow()
+  await expect(f.say('丝绒布袋的残次品数是多少', '丝绒布袋的残次品是多少')).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+})

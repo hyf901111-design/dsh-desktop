@@ -278,7 +278,7 @@ export class WorkspaceRunner {
           return
         const scope = parseScope(write ? JSON.stringify({intent:'edit',actions:[candidate.kind==='cellStyle'?'format':'write']}) : '{"intent":"read"}', request)
         if (scope && scope.intent === (write ? 'edit' : 'read') && !scope.selected && !scope.ranges.length)
-          return { ...scope, tableRequest: candidate, ...(other && (disagreement || candidate.kind === 'inquiry' || candidate.kind === 'numbers' || candidate.kind === 'value') && { tableWitness:other }) }
+          return { ...scope, tableRequest: candidate, ...(other && (disagreement || candidate.kind === 'inquiry' || candidate.kind === 'numbers' || candidate.kind === 'value' || candidate.kind === 'lookup') && { tableWitness:other }) }
         return
       }
       if ([request.text, request.local ?? request.text].every(simpleSheetUndo))
