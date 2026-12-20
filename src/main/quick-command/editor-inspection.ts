@@ -83,7 +83,7 @@ function aliases(s: string) {
 // role/column labels. No generative planner is needed to look up a
 // caption, enumerate text or compare a proposed title to the document.
 function pageReading(raw: string, prefix: string): DeckCheck | undefined {
-  const tail = raw.slice(prefix.length)
+  const tail = raw.slice(prefix.length).replace(/^(?:当前|现在|目前)(?=封面|首页|第|最后|末页)/u,'')
   const rest = place.test(tail) ? tail : tail.replace(deck, '')
   const at = place.exec(rest),
     page = at && pageOf(at)
@@ -97,6 +97,8 @@ function pageReading(raw: string, prefix: string): DeckCheck | undefined {
   // Scope a read to the spoken page before interpreting the role.
   // The speech matcher validates the same field on both transcripts.
   if (/[读念]/u.test(prefix)) {
+    const pair = /^(主副标题|主标题(?:和|与|及|还有)副标题|副标题(?:和|与|及|还有)主标题)(?:的?(?:内容|文字|文本))?$/u.exec(subject)
+    if (pair) return {type:'fields', page, fields:pair[1]!.startsWith('副') ? ['subtitle','title'] : ['title','subtitle']}
     const column = /^(左|右)(?:栏|列|侧|边)的?(正文|内文|小标题|栏标题|标题)(?:的?(?:内容|文字|文本))?$/u.exec(subject)
     if (column)
       return {

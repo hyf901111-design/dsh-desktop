@@ -4694,3 +4694,60 @@ it('cannot turn a translation into a filter or operation or choose either axis o
   await expect(alt.say('水温高于十的站点，降雨量一共多少')).rejects.toThrow()
   expect(alt.model).not.toHaveBeenCalled()
 })
+
+it('rewrites every named text slot with a single bounded decision while preserving its neighbours and numbers', async () => {
+  const f = trainingSlides()
+  const before = f.after()
+  const ask = '麻烦把第三页左栏的小标和正文改成更适合实习生的表述'
+  const local = '把第3页左兰的小彪和正文改成更适合实习生的表述。'
+  f.answers.push({ texts: ['入职准备', '准备迎接 72 位新员工'] })
+  await f.say(ask, local)
+  expect(f.model).toHaveBeenCalledTimes(1)
+  const prompt = f.model.mock.calls[0]![0]
+  expect(prompt).toContain('新员工数为 72 人')
+  expect(prompt).not.toMatch(/核对新员工数|外勤准备|后勤组/)
+  const after = f.after()
+  const row = (p: TestDeck, id: string) => p.slides[2]!.elements.find((e) => e.id === id)
+  expect(row(before, 'east')).toEqual(row(after, 'east'))
+  expect(row(after, 'west')?.content).toContain('入职准备')
+  expect(row(after, 'west')?.content?.replace(/<[^>]*>/gu, '')).toContain('准备迎接 72 位新员工')
+  expect(row(after, 'west')?.content).toContain('华文黑体_易方达')
+  expect(after.slides[1]).toEqual(before.slides[1])
+})
+it('rejects incomplete, literal, invented or disputed copy on compound rewriting requests', async () => {
+  const ask = '把第三页左栏的小标题和正文改成更适合家长的说法'
+  for (const plan of [
+    { texts: ['单条文字'] },
+    { texts: ['预备', '更适合家长的说法'] },
+    { texts: ['集合', '人数 32'] },
+    { texts: ['集合', '新员工有 72 人'], operations: [] },
+    { operations: [{ op: 'text', slideId: 'P3', elementId: 'P3E1', text: '集合' }] },
+  ]) {
+    const f = trainingSlides()
+    const before = f.after()
+    f.answers.push(plan)
+    await expect(f.say(ask)).rejects.toThrow()
+    expect(f.after()).toEqual(before)
+  }
+  const f = trainingSlides()
+  for (const other of [
+    '把第三页右栏的小标题和正文改成更适合家长的说法',
+    ask.replace('和正文', ''),
+    ask + '，等下先别动',
+    ask.replace('第三页', '第二页'),
+  ])
+    await expect(f.say(ask, other)).rejects.toThrow()
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('reads both cover roles under one compound noun without mistaking the second for the full answer', async () => {
+  const f = trainingSlides()
+  const before = f.after()
+  for (const t of ['请读一遍封面的主副标题', '帮我念下当前封面主标题和副标题的内容', '念一下第二页主副标题的文字']) {
+    const answer = await f.say(t, t.replace('主副', '嘱咐'))
+    expect(answer).toContain('四月的暴风雪')
+    expect(answer).toContain('外勤准备')
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  expect(f.after()).toEqual(before)
+})

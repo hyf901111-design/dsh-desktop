@@ -1,3 +1,4 @@
+import { rewordFields } from './slide-rewording'
 import { groundedWords } from './spoken-copy'
 import { inkFamily,inkReference,visualAssignment } from './workspace-visual'
 import { styleProperties, verifiedDictation } from './workspace-speech'
@@ -532,6 +533,7 @@ export async function singleFieldPlan(doc:WorkDocument,scope:WorkScope,text:stri
   }
   if(scope.intent!=='edit'||scope.actions.length!==1||scope.actions[0]!=='text'||doc.pages.size!==1||
      filename.test(text))return
+  if(scope.rewording)return rewordFields(doc,scope.rewording,ask)
   const copies = scope.copies ?? (scope.copy ? [scope.copy] : undefined)
   if (copies) {
     const [slideId, page] = [...doc.pages][0]!
@@ -695,7 +697,7 @@ export function bindPresentationFields(doc:WorkDocument,scope:WorkScope,instruct
   if (!scope.adjustment && !restoreOnly(instruction) && ops.some(op=>op.op==='text') &&
       /(?:标题|正文|内文|文字|字体|文本|字号).{0,10}(?:加粗|下划线|居中|[左右]对齐|[黑宋楷仿隶圆粗斜]体|微软雅黑|等线|字间距|行距|字号)(?:样式|格式)?(?:$|[，,。！\s]|并|和|还|再|顺便|调)/u.test(instruction))
     throw Error('没能确认文字样式和范围，原文未改')
-  const roles=scope.copies?new Set(scope.copies.map(copy=>copy.role)):scope.adjustment?new Set([scope.adjustment.role]):requestedRoles(instruction)
+  const roles=scope.rewording?new Set<string>(scope.rewording.roles):scope.copies?new Set(scope.copies.map(copy=>copy.role)):scope.adjustment?new Set([scope.adjustment.role]):requestedRoles(instruction)
   const seen=new Set<Data>()
   const fields=new Map<Data,Data>()
   for(const op of ops){
@@ -738,12 +740,12 @@ export function bindPresentationFields(doc:WorkDocument,scope:WorkScope,instruct
       if(op.op==='text'){
         if(seen.has(element)||typeof op.text!=='string'||!op.text.trim()||op.data!==undefined||
            op.start!==undefined||op.quote!==undefined)throw Error('文字编辑的目标或内容不明确')
-        if(ops.length===1&&!restoreOnly(instruction))validateRewrittenCopy(instruction,op.text)
+        if(!restoreOnly(instruction) && (ops.length===1 || scope.rewording))validateRewrittenCopy(instruction,op.text)
         seen.add(element)
         if(element.role&&element.style){
           if(roles.size&&!roles.has(element.role)&&!scope.selected)
             throw Error('没有匹配到指定的'+names[[...roles][0]!])
-          if(roles.size===1&&!scope.selected&&!scope.adjustment&&!scope.copies){
+          if(roles.size===1&&!scope.selected&&!scope.adjustment&&!scope.copies&&!scope.rewording){
             const choices=fieldChoices(page.elements,element.role,instruction)
             if(!choices.includes(element))throw Error('没有匹配到指定位置的文字')
             if(choices.length>1&&!fieldPair(instruction)&&!/每个|全部|所有|分别|各[栏个自]|都改|一起改/u.test(instruction))clarify(element.role,choices)
@@ -759,7 +761,7 @@ export function bindPresentationFields(doc:WorkDocument,scope:WorkScope,instruct
     }
     op.slideId=page.id
   }
-  if(!scope.selected&&fields.size&&roles.size>1&&/(?:同时|各自|对调|互换|分别)/u.test(instruction)&&
+  if(!scope.selected&&fields.size&&roles.size>1&&(scope.rewording||/(?:同时|各自|对调|互换|分别)/u.test(instruction))&&
       !ops.some(op=>op.op!=='text')&&[...roles].some(role=>![...fields.values()].some(el=>el.role===role)))
     throw Error('没有覆盖全部指定字段，原文未动')
   if(!scope.selected&&roles.size===1&&fieldPair(instruction)&&ops.every(op=>op.op==='text')){

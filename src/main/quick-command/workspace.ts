@@ -16,6 +16,7 @@ import { recentText, type TextReceipt, type TextCheck } from './recent-text'
 import { cellStyle } from './table-appearance'
 import {headerRead,type HeaderRead} from './inspect-headers'
 import { answerChange, valueCheck, valueProof, type ValueCheck, type ValueReceipt } from './table-receipt'
+import { pairedRewording, type Rewording } from './slide-rewording'
 import { creationBrief, pairedCreation } from './spoken-deck-brief'
 import { adjustmentCue, pairedAdjustment, type SlideAdjustment } from './slide-adjustment'
 import { possessiveWitness, rankWitness, readWitness, tableControl, tableRequest, type TableRequest } from './table-request'
@@ -48,6 +49,7 @@ export type WorkLease = {
 export type WorkScope = {
   creativeBrief?:string
   alternateTopic?:string
+  rewording?:Rewording
   adjustment?:SlideAdjustment
   recentCheck?:TextCheck
   textReceipt?:TextReceipt
@@ -346,6 +348,16 @@ export class WorkspaceRunner {
           return { ...scope, deckCheck }
         }
         return
+      }
+      if (request.local && !inquiryOnly(request)) {
+        const rewording = pairedRewording(request.text,request.local)
+        if(rewording !== undefined) {
+          if(!rewording || request.readOnly || request.following) return
+          const scope=parseScope('{"intent":"edit","actions":["text"]}',request)
+          if(scope?.intent==='edit'&&!scope.selected&&scope.pages.length===1&&scope.pages[0]===rewording.page&&scope.actions.join()==='text')
+            return {...scope,rewording,editorText:request.text,protectSlide:true}
+          return
+        }
       }
       const copies = parallelAssignments(request.text, request.local ?? '')
       if (copies !== undefined && !inquiryOnly(request)) {
