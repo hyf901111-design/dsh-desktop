@@ -1,6 +1,7 @@
 import { pairedUsageInspection } from './interface-usage'
 import { positionQuestion,resultObservation } from './interface-rows'
 import { opensListForCount } from './interface-list-action'
+import { canvasIntent, pendingCanvasGuard } from './canvas-intent'
 import { shellFacts, pendingShellRead, shellChanges } from './interface-shell'
 import { rowSlice, pendingRowSlice } from './interface-slice-language'
 import { sizeRelation } from './interface-board-relation'
@@ -162,6 +163,8 @@ const compactBoundary=(s:string)=>s.replace(/[\s，,。!！]/gu,'')
 export function unfinishedViewGuard(raw:string) {
   if (raw.length > 128) return
   const text = compactBoundary(raw)
+  const canvas=pendingCanvasGuard(text)
+  if(canvas)return canvas
   // A rollback from “别…” to the bare undo may have dropped a veto.
   // Keep the boundary until the complementary set is fully specified.
   const exclude = /^(.{5,76}?)(别)(?:的(?:修改|改动|内容)?(?:全都?|都|全部)?(?:保|不)?)?$/u.exec(text)
@@ -175,7 +178,7 @@ export function unfinishedViewGuard(raw:string) {
 }
 export function completedViewGuard(prefix:string,raw:string){
   const text=compactBoundary(raw)
-  return text.length>prefix.length&&text.startsWith(prefix)&&!!qualifiedInterface(raw)
+  return text.length>prefix.length&&text.startsWith(prefix)&&!!(qualifiedInterface(raw)||canvasIntent(raw))
 }
 
 // Local partials often retract a syllable (e.g. after “别的格式”).

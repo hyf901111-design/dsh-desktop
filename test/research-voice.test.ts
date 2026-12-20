@@ -1486,3 +1486,44 @@ it('does not treat a native withdrawal as local permission even when the last te
   await vi.waitFor(() => expect(f.run).toHaveBeenCalledTimes(1))
   expect(f.run.mock.calls[0]![0]).toContain('演示')
 })
+
+it('holds incomplete clauses for measured canvas requests and never drops a protected field at commit', async () => {
+  const binding = { mode: 'research', sessionId: 'canvas', ownerAccountId: 'qa', generation: 'live' }
+  for (const [prefix, guard, ending, expectRun] of [
+    ['把左上那张加高22个像素', '宽度可别', '变啊', true],
+    ['把右边这两张的宽度调成跟左上角一样', '纵向不用', '动', true],
+    ['看看上面一排的三张高度', '是不是一', '样', true],
+    ['把下面两张加宽30个像素', '纵向不', '要动，算了别执行', false],
+    ['把右上角加宽十五像素', '高度别', '', false],
+  ] as const) {
+    const run = vi.fn(async () => 'verified')
+    const f = commandCapture({ workspace: { current: () => binding, run: vi.fn() }, ui: { run } })
+    try {
+      const full = prefix + guard + ending
+      startPhrase(f, guard.startsWith('是') ? '看看上面一排的三张尺寸' : prefix)
+      const stream = f.turns[0]!
+      await vi.waitFor(() => expect(stream.frames).toHaveLength(1))
+      for (let i = guard.search(/[不别]/u) + 1; i <= guard.length; i++) {
+        f.emit({ type: 'partial', text: prefix + guard.slice(0, i) })
+        f.emit({ type: 'command-frame', commandPcm: Buffer.alloc(3200, 2) })
+        expect(stream.signal.aborted, full).toBe(false)
+        expect(stream.frames, full).toHaveLength(1)
+      }
+      const final = ending ? full : prefix
+      f.emit({ type: 'partial', text: final })
+      pause(f, final)
+      if (expectRun) {
+        await vi.waitFor(() => expect(stream.finished, full).toBe(true))
+        expect(run).not.toHaveBeenCalled()
+        stream.receive({ type: 'final', text: final })
+        await vi.waitFor(() => expect(run, full).toHaveBeenCalledOnce())
+      } else {
+        await vi.waitFor(() => expect(stream.signal.aborted, full).toBe(true))
+        expect(run).not.toHaveBeenCalled()
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {
+      f.panel.dispose()
+    }
+  }
+})

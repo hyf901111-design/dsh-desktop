@@ -1,4 +1,4 @@
-import { sameLabel } from './interface-sounds'
+import { sameLabel, syllables } from './interface-sounds'
 import { spokenOrdinal } from '../../shared/command-navigation'
 
 // Descriptions contain no document IDs. The same description must resolve
@@ -72,6 +72,11 @@ export function canvasIntent(raw: string): CanvasIntent | undefined {
   if (reading) {
     const body = words
       .slice(reading[0].length)
+      // A streaming segment can put a coordinating word after the
+      // question mark. Only restore it in a read between two anchored
+      // subjects. The witness and the measured relative side still have
+      // to match. Never rearrange a mutation or a free-form value.
+      .replace(/^([他她它])([上下左右](?:面|方|边|侧).{2,45}的?[宽高]度?比哪.{1,24})(跟|与|和)$/u, '$1$3$2')
       .replace(/(?<=[这那][一二两三四五六1-6])\p{Script=Han}(?=的?(?:名称|标题|宽度|高度|尺寸))/gu, (word) =>
         sameLabel(word, '张') ? '张' : word,
       )
@@ -115,6 +120,7 @@ export function canvasIntent(raw: string): CanvasIntent | undefined {
   const guard = protectedScope.exec(words)
   const targetPhrase = guard ? words.slice(0, guard.index) : words
   const head = targetPhrase.replace(tail, '').replace(/^(?:把|将)/u, '')
+    .replace(/(?<=像素)\p{Script=Han}$/u,(sound)=>guard&&/^h(?:a|an|ang)$/u.test(syllables(sound))?'':sound)
   if (/不|没|别|取消|重新|再把|然后|接着|如果|顺便|同时|错误|等会|算了|撤回|停一停/u.test(head)) return
   const protectedField =
     guard && (/宽|高|向/u.test(guard[1]!) ? axis(guard[1]!) : /名|标题/u.test(guard[1]!) ? 'title' : undefined)
@@ -169,4 +175,18 @@ export function canvasIntent(raw: string): CanvasIntent | undefined {
     const subject = target(name[1]!)
     if (subject?.kind === 'selection' && (subject.count ?? 1) === 1) return { op: 'rename', subject, value: name[2]! }
   }
+}
+
+// Keep uncertain samples on-device until the qualifier is finished.
+// Reuse the object resolver's grammar to prove a completion is possible.
+// No partial prefixes can be dispatched and a lost objection stays lost.
+export function pendingCanvasGuard(raw:string){
+ if(raw.length>160)return
+ const plain=raw.replace(/[\s，,。!！]/gu,'')
+ const unfinished=/(?:是不(?:是(?:一|相|等)?)?|(?:纵向|横向|宽度?|高度?|位置|标题|名字|名称|其它|其它的|其他|其他的|其余)(?:内容|字段|卡片)?(?:可|也|全|都|啥|什么){0,3}(?:别|不[用必许要]?|无需)|(?:就|先)不再?)$/u.exec(plain)
+ if(!unfinished)return
+ for(const tail of ['是一样','相同','样','同','高','宽','用动','动','改','保留','变']){
+   const possible=canvasIntent(plain+tail)
+   if(possible&&!canvasIntent(plain))return plain
+ }
 }

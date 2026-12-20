@@ -1,5 +1,5 @@
 import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
-import { canvasIntent } from '../quick-command/canvas-intent'
+import { canvasIntent, pendingCanvasGuard } from '../quick-command/canvas-intent'
 import { guideIntent } from '../quick-command/guide-intent'
 import { preservesOtherFields, protectedCover } from '../quick-command/workspace-fields'
 import { controlWords, unfinishedQualification } from '../quick-command/workspace-speech'
@@ -12,7 +12,7 @@ import { withdrawnRequest } from '../../shared/spoken-navigation'
 const veto = /不|(?<![分差类级特区识个])别(?!太|$|的(?:都)?(?:照旧|保持原样|不变|原封不动|照?$))|取消|等等|算了|说|刚才|如何|怎么|假如|如果|禁止|[?？吗呢]|密码|验证码|转账|付款|支付|提交|删除|授权|发送|确认|停止|结束监听/u
 
 function vetoTail(text:string,partial=false){
-  if(guideIntent(text)||canvasIntent(text)||qualifiedInterface(text,partial)||partial&&pendingViewQualifier(text))return false
+  if(guideIntent(text)||canvasIntent(text)||partial&&pendingCanvasGuard(text)||qualifiedInterface(text,partial)||partial&&pendingViewQualifier(text))return false
   if(protectedTableRead(text)||recentMeasure(text)||partial&&pendingTableRead(text))return false
   if(withdrawnRequest(text))return true
   if(partial&&(unfinishedQualification(text)||protectedCover(text,true)))return false
