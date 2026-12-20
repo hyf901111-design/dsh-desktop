@@ -13,7 +13,7 @@ import { extractQuery, spokenQuery } from './interface-query'
 import { fileNameScope, fileFacets, fileGroups, filePositions, positiveFileScope } from './interface-files'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { knowledgeCategories, knowledgeFormat, knowledgeFormats, knowledgeSources, type KnowledgeFilter } from '../../shared/knowledge-library'
+import { knowledgeCategories, knowledgeFormat, knowledgeFormats, knowledgeSources, type KnowledgeRank, type KnowledgeFilter } from '../../shared/knowledge-library'
 import type { KnowledgeViewResult } from '../knowledge/view-bridge'
 import { safeInterfaceQuery, type InterfaceSnapshot } from '../../shared/command-interface'
 import type { WorkLease,WorkPort } from './workspace'
@@ -198,8 +198,8 @@ function withoutOrder(filter:KnowledgeFilter){
   return rest
 }
 async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal,history:LibraryHistory){
-  const read=async(nameContains?:string)=>{
-    const state=await lease.invoke('knowledge.inspect',nameContains?{nameContains}:{}) as KnowledgeViewResult
+  const read=async(nameContains?:string,rank?:KnowledgeRank)=>{
+    const state=await lease.invoke('knowledge.inspect',{...(nameContains?{nameContains}:{}),...(rank?{rank}:{})}) as KnowledgeViewResult
     if(!state?.revision||!state.filter||!Array.isArray(state.documents)||!Number.isSafeInteger(state.count)||state.section!=='files')
       throw Error('请先打开知识库文件资料列表')
     return state
@@ -220,7 +220,8 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
   // can't be resolved. An exact file title may itself contain a command.
   if([text,local].some(t=>t&&/(?:文件名(?:称)?|文件的名[称字])(?:里[面头]?|中)?(?:含|包含|带|叫).{1,48}(?:多少|几份|几项|几条|哪些|哪几)/u.test(words(t))))
     throw Error('未核实文件名范围，请说明名称里要包含哪些字')
-  const before=await read()
+  const query=fileQuestion(text)
+  const before=await read(undefined,query?.previous?history.reference?.rank:query?.rank)
   const addressed=fileRead(before,command.binding,text,local,history.reference)
   history.reference=addressed?.next
   if(addressed)return addressed.reply

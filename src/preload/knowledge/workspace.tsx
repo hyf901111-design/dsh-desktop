@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState
 import { createPortal, flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import {
-  canOpenKnowledgeImage, knowledgeCategories, knowledgeFormat, knowledgeFormats, knowledgeSources, knowledgeSharedCategories, knowledgeSharedCatalogError, knowledgeTotals, listKnowledgeDocuments,
+  canOpenKnowledgeImage, knowledgeCategories, knowledgeFormat, knowledgeFormats, knowledgeSources, knowledgeSharedCategories, knowledgeSharedCatalogError, knowledgeRank, knowledgeTotals, listKnowledgeDocuments,
   type KnowledgeCategory, type KnowledgeDocument, type KnowledgeEdit, type KnowledgeFilter,
   type KnowledgeImportProgress, type KnowledgeSnapshot
 } from '../../shared/knowledge-library'
@@ -619,10 +619,12 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
           // Project the current React result before truncating the IPC
           // preview. This must never install a filter, or touch its undo slot.
           const nameContains = request.action === 'inspect' ? request.nameContains : undefined
-          if (nameContains !== undefined && committedSection !== 'files') throw Error('请打开文件资料列表。')
+          const rank = request.action === 'inspect' ? request.rank : undefined
+          if ((nameContains !== undefined || rank !== undefined) && committedSection !== 'files') throw Error('请打开文件资料列表。')
           const key = nameContains?.normalize('NFKC').toLowerCase()
           const matches = key ? rows.filter(row => row.name.normalize('NFKC').toLowerCase().includes(key)) : rows
           bridge.reply?.({ id, result: { revision: committed.revision, filter: committed.filter, section: committedSection,
+            ...(rank ? { ranked: knowledgeRank(matches, rank) } : {}),
             ...(nameContains ? { nameContains } : {}), count: matches.length, totals: knowledgeTotals(matches), documents: matches.slice(0, 40), folders: snapshot.folders } })
         } catch (error) {
           if (pending.has(id)) bridge.reply?.({ id, error: message(error) })

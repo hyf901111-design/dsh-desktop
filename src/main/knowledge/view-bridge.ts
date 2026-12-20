@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import type { KnowledgeDocument, KnowledgeFilter, KnowledgeFolder, KnowledgeTotals } from '../../shared/knowledge-library'
+import type { KnowledgeDocument, KnowledgeFilter, KnowledgeFolder, KnowledgeTotals, KnowledgeRank, RankedDocument } from '../../shared/knowledge-library'
 
 export type KnowledgeViewAction =
-  | { action: 'inspect'; nameContains?: string }
+  | { action: 'inspect'; nameContains?: string; rank?: KnowledgeRank }
   | { action: 'filter'; revision: string; filter: KnowledgeFilter }
   | { action: 'undo'; revision: string }
 
@@ -12,6 +12,7 @@ export interface KnowledgeViewResult {
   section: 'files' | 'memory'
   count: number
   nameContains?: string
+  ranked?: RankedDocument
   totals?: KnowledgeTotals[]
   documents: KnowledgeDocument[]
   folders: KnowledgeFolder[]

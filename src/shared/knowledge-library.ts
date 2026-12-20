@@ -149,6 +149,40 @@ export function listKnowledgeDocuments<T extends KnowledgeDocument>(
   })
 }
 
+export const knowledgeRanks = ['first', 'last', 'largest', 'smallest', 'newest', 'oldest'] as const
+export type KnowledgeRank = (typeof knowledgeRanks)[number]
+export interface RankedDocument {
+  rank: KnowledgeRank
+  index: number
+  ties: number
+  document: Pick<KnowledgeDocument, 'id' | 'name' | 'size' | 'updatedAt' | 'source'>
+}
+
+// The renderer owns the complete, committed ordering. Keep it intact, even when
+// a spoken question singles out a document beyond the first IPC page.
+export function knowledgeRank(rows: readonly KnowledgeDocument[], rank: KnowledgeRank): RankedDocument | undefined {
+  if (!rows.length || !knowledgeRanks.includes(rank)) return
+  let index = rank === 'last' ? rows.length - 1 : 0
+  let ties = 1
+  if (rank !== 'first' && rank !== 'last') {
+    const field = rank === 'largest' || rank === 'smallest' ? 'size' : 'updatedAt'
+    const ascending = rank === 'smallest' || rank === 'oldest'
+    for (const [i, row] of rows.entries()) {
+      const value = row[field]
+      if (!Number.isSafeInteger(value) || value < 0 || (field === 'updatedAt' && !value)) return
+      if (!i) continue
+      const best = rows[index]![field]
+      if (value === best) ties++
+      else if (ascending ? value < best : value > best) {
+        index = i
+        ties = 1
+      }
+    }
+  }
+  const { id, name, size, updatedAt, source } = rows[index]!
+  return { rank, index, ties, document: { id, name, size, updatedAt, source } }
+}
+
 export interface KnowledgeTotals {
   format: KnowledgeFormat
   source: KnowledgeSource

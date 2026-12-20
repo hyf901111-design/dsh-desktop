@@ -34,7 +34,7 @@ export type ClientCapabilityArguments={
  'knowledge.shared.read':{id:string;offset?:number}
  'history.search':{query:string;scope?:'project'|'visible';limit?:number}
  'knowledge.local.search':{query:string;limit?:number;offset?:number;scope?:'metadata'|'content'}
- 'knowledge.inspect':{nameContains?:string}
+ 'knowledge.inspect':{nameContains?:string;rank?:'first'|'last'|'largest'|'smallest'|'newest'|'oldest'}
  'knowledge.filter':{revision:string;filter:KnowledgeFilter}
  'knowledge.filter.undo':{revision:string}
  'knowledge.file.read':{id:string;offset?:number}
