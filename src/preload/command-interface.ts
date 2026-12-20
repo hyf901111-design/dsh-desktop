@@ -4,6 +4,7 @@ import { displayedUsage, displayedRingHint } from './explore-quota'
 import { inspectCategory } from './integrations/list-inspection'
 import { allTaskCounts, inspectTaskGroup } from './scheduled/list-totals'
 import { rememberCommandResults } from './command-navigation'
+import { nextControlRender } from './command-live'
 import { pointAtCommand } from './command-pointer'
 import { workspaceColorScheme, type WorkspaceSurfaceHost } from './workspace-surface-host'
 
@@ -245,7 +246,7 @@ function matches(a:State,b:State){
 
 // A token is bound to this renderer, the top surface object and its live
 // controls. Invalidate on manual input, remount or any different observation.
-export function commandInterface(doc:Document,host:InterfaceHost) {
+export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void) {
   const win=doc.defaultView!
   let last:{token:string;state:State;owner:ReturnType<InterfaceHost['current']>}|undefined
   function invalidate(){last=undefined}
@@ -279,7 +280,10 @@ export function commandInterface(doc:Document,host:InterfaceHost) {
       if(handle.value!==value){
         const {node,kind,buttons,options}=handle
         const target=buttons?buttons[options.indexOf(value)]:node
-        const valid=()=>!signal.aborted && owner===host.current() && matches(state,observe(doc,host))
+        const valid = () => {
+          flush?.()
+          return !signal.aborted && owner === host.current() && matches(state, observe(doc, host))
+        }
         if(!target || !pointAtCommand(target,kind==='button',valid))return
         if(kind!=='button'){
           if(!valid())return
@@ -292,8 +296,9 @@ export function commandInterface(doc:Document,host:InterfaceHost) {
           node.dispatchEvent(new win.Event(kind==='input'?'input':'change',{bubbles:true}))
         }
         const until=Date.now()+1300
+        await Promise.resolve()
         for(;;){
-          await new Promise(resolve=>win.setTimeout(resolve,30))
+          flush?.()
           signal.throwIfAborted()
           if(owner!==host.current())return
           const result=observe(doc,host)
@@ -305,7 +310,8 @@ export function commandInterface(doc:Document,host:InterfaceHost) {
             state=result
             break
           }
-          if(Date.now()>=until)return
+          if(!state.root||Date.now()>=until)return
+          await nextControlRender(state.root,until,signal)
         }
       }
     }

@@ -1,0 +1,131 @@
+import { it, expect, vi } from 'vitest'
+import { ClientLive } from '../src/main/quick-command/client-live'
+import { ClientInterface } from '../src/main/quick-command/client-interface'
+import { CommandController, type CommandView } from '../src/main/quick-command/controller'
+import type { InterfaceSnapshot } from '../src/shared/command-interface'
+import type { CommandTranscriber } from '../src/main/hosted-composer-voice'
+
+it('wakes even if the notification arrived during a probe, drops duplicates and brakes for a gap', async () => {
+  const live = new ClientLive()
+  live.setActive(true)
+  const signal = new AbortController()
+  const first = live.sequence
+  live.receive({ serial: 1, changed: ['page'] })
+  await live.wait(first, Date.now() + 9000, signal.signal)
+  const mark = live.sequence
+  live.receive({ serial: 1, changed: ['page'] })
+  expect(live.sequence).toBe(mark)
+  const wait = live.wait(mark, Date.now() + 9000, signal.signal)
+  expect(live.receive({ serial: 3, changed: ['controls'] })).toBe('moved')
+  await wait
+  const cancelled = live.wait(live.sequence, Date.now() + 9000, signal.signal)
+  signal.abort(new Error('stop'))
+  await expect(cancelled).rejects.toThrow('stop')
+  live.setActive(false)
+  const idle = live.sequence
+  live.receive({ serial: 4, changed: ['page'] })
+  expect(live.sequence).toBe(idle)
+})
+
+it('waits for the first actual task count after a page acknowledgment and never reopens the page', async () => {
+  const live = new ClientLive()
+  live.setActive(true)
+  let surface = 'home',
+    loaded = false
+  const probe = vi.fn(
+    async (): Promise<InterfaceSnapshot> => ({
+      surface,
+      fields: {},
+      token: 'T',
+      facts: { page: surface === 'home' ? '首页' : '定时任务', ...(loaded ? { count: '列表 17 条' } : {}) },
+    }),
+  )
+  const nav = vi.fn(async () => {
+    surface = 'scheduled'
+  })
+  const client = new ClientInterface(probe, nav, () => true, undefined, undefined, live)
+  const text = '打开定时任务，然后告诉我任务总数'
+  const running = client.run({ text, local: text }, new AbortController().signal, () => {})
+  await vi.waitFor(() => expect(nav).toHaveBeenCalledTimes(1))
+  const before = probe.mock.calls.length
+  await new Promise((resolve) => setTimeout(resolve, 86))
+  expect(probe.mock.calls.length).toBe(before)
+  loaded = true
+  live.receive({ serial: 1, changed: ['results'] })
+  await expect(running).resolves.toContain('17 条')
+  expect(nav).toHaveBeenCalledTimes(1)
+  expect(probe.mock.calls.length).toBe(before + 1)
+})
+
+function control() {
+  let emit!: (value: object, tx?: CommandTranscriber) => void
+  let state: CommandView | undefined
+  let running: AbortSignal | undefined
+  const run = vi.fn(async (_text: string, signal: AbortSignal) => {
+    running = signal
+    await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }))
+    return 'late'
+  })
+  const c = new CommandController(
+    {
+      startCommand(request, send) {
+        emit = (value, tx) => send({ ...request, ...value } as Parameters<typeof send>[0], tx)
+        return { ok: true }
+      },
+      cancel: vi.fn(),
+      stop: vi.fn(),
+    },
+    { run, clientFocused: () => true, dispose: vi.fn() },
+    (next) => {
+      state = next
+    },
+  )
+  c.microphone()
+  function speak(text: string, tx?: CommandTranscriber) {
+    for (let i = 0; i < 6; i++) emit({ type: 'level', level: 0.68 })
+    emit({ type: 'utterance', text }, tx)
+  }
+  return { c, run, emit, speak, state: () => state, running: () => running }
+}
+
+it.each(['先停一下', '等一下，我想自己来', 'stop now', '别动了！'])(
+  'brakes on explicit partial %s before the cloud final and discards dictated continuations',
+  async (phrase) => {
+    const t = control()
+    try {
+      t.speak('打开研究看板')
+      await vi.waitFor(() => expect(t.running()?.aborted).toBe(false))
+      for (const text of ['停', '暂停', '取消', '他说先停一下', '输入等一下我就来', '把标题改成停一下']) {
+        t.emit({ type: 'partial', text })
+        expect(t.running()?.aborted).toBe(false)
+      }
+      t.emit({ type: 'partial', text: phrase, source: 'cloud' })
+      expect(t.running()?.aborted).toBe(true)
+      expect(t.state()?.running).toBe(false)
+      t.speak('打开表格')
+      expect(t.run).toHaveBeenCalledTimes(1)
+      t.speak('打开定时任务')
+      await vi.waitFor(() => expect(t.run).toHaveBeenCalledTimes(2))
+      expect(t.run.mock.calls[1]![0]).toContain('定时任务')
+    } finally {
+      t.c.dispose()
+    }
+  },
+)
+
+it('discards a late ASR final after a transient overlay, then accepts fresh speech', async () => {
+  const t = control()
+  let release!: (text: string) => void
+  try {
+    t.speak('打开研究看板', async () => await new Promise<string>((resolve) => (release = resolve)))
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+    t.c.sceneChanged('obscured')
+    expect(t.state()?.speechHint).toContain('弹窗')
+    release('打开研究看板')
+    t.speak('打开定时任务')
+    await vi.waitFor(() => expect(t.run).toHaveBeenCalledTimes(1))
+    expect(t.run.mock.calls[0]![0]).toContain('定时任务')
+  } finally {
+    t.c.dispose()
+  }
+})

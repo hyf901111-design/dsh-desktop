@@ -135,7 +135,7 @@ export function openCommandPreview(dialog: HTMLDialogElement) {
 
 // Track physical input even before the first command. A gesture may have
 // begun before speech or while a remote transcript was still in flight.
-export function watchCommandInput(doc: Document, onTakeOver?: () => void) {
+export function watchCommandInput(doc: Document, onTakeOver?: () => void, movingDuringCommand?:()=>boolean) {
   const win = doc.defaultView!
   const pressed = new Set<number>()
   let composing: Element | null = null
@@ -169,7 +169,13 @@ export function watchCommandInput(doc: Document, onTakeOver?: () => void) {
         pressed.delete(pointer.pointerId)
         return
       case 'pointermove':
-        if (!pointer.buttons) { pressed.delete(pointer.pointerId); return }
+        if (!pointer.buttons) {
+          pressed.delete(pointer.pointerId)
+          // The browser may deliver pointermove after a layout change
+          // under a stationary pointer. Yield only to real displacement.
+          if ((pointer.movementX || pointer.movementY) && movingDuringCommand?.()) takeOver()
+          return
+        }
         if (pressed.has(pointer.pointerId)) return
         pressed.add(pointer.pointerId)
         break

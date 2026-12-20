@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises'
+import type { LiveScene } from '../../shared/command-live'
 import { sameLabel } from './interface-sounds'
 import type { InterfaceProbe, InterfaceSnapshot } from '../../shared/command-interface'
 
@@ -75,6 +76,7 @@ export async function usageAnswer(
   navigate: (target: UsageTarget, signal: AbortSignal) => Promise<void>,
   signal: AbortSignal,
   check: () => void,
+  live?: LiveScene,
 ) {
   if (!view.usageVisible) {
     if (!ask.open) {
@@ -97,13 +99,18 @@ export async function usageAnswer(
   }
   // Only the active usage pane can supply a receipt. During the first
   // request its labels can be visible before the meters have loaded.
-  for (let pass = 0; pass < 12; pass++) {
+  const deadline = Date.now() + 1320
+  for (let pass = 0; ; pass++) {
+    const mark = live?.sequence
+    const final = live ? Date.now() >= deadline : pass >= 11
     const next = await probe({ token: view.token, readUsage: true }, signal)
     check()
     if (next.surface !== 'explore' || !next.usageVisible) throw Error('管理用量已切换，已停止读取')
     if (next.usage) return [ask.fiveHour && next.usage.fiveHour, ask.week && next.usage.week].filter(Boolean).join('。')
     view = next
-    if (pass < 11) await delay(120, undefined, { signal })
+    if (final) break
+    if (live && mark !== undefined) await live.wait(mark, deadline, signal)
+    else await delay(120, undefined, { signal })
     check()
   }
   throw Error('管理用量暂时没有显示可用数据，请稍后再查')

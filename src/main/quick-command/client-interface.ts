@@ -1,3 +1,4 @@
+import type { LiveScene } from '../../shared/command-live'
 import { usageAnswer, usageQuestion } from './interface-usage'
 import { confirmPanel, panelPhrase } from './interface-panel'
 import { scopedListReading, readCategory } from './interface-scope'
@@ -120,7 +121,7 @@ export class ClientInterface {
   private readonly board=new BoardControls()
   private readonly list=new ListInspection()
   private readonly library:LibraryHistory={}
-  constructor(private probe:InterfaceProbe,private navigate:Navigate,private current:()=>boolean,private interpret?:Interpret,private port?:ViewPort){}
+  constructor(private probe:InterfaceProbe,private navigate:Navigate,private current:()=>boolean,private interpret?:Interpret,private port?:ViewPort,private live?:LiveScene){}
 
   async run(request:InterfaceCommand,signal:AbortSignal,progress:(label:string)=>void){
     if(request.binding?.mode!=='research')this.board.leave()
@@ -166,7 +167,7 @@ export class ClientInterface {
         (request.readOnly && ask.open && !view.usageVisible)
       )
         throw Error(rejected)
-      return usageAnswer(ask, view, this.probe, this.navigate, signal, check)
+      return usageAnswer(ask, view, this.probe, this.navigate, signal, check,this.live)
     }
     assertDirectoryTarget(view,text)
     if(local)assertDirectoryTarget(view,local)
@@ -339,6 +340,7 @@ export class ClientInterface {
           const surface=destination(step.go)
           const shell=typeof step.go==='string'?undefined:step.go
           const owner=view.surface
+          let mark=this.live?.sequence
           if(shell&&steps.length>1){
             if(!view.shell)throw Error(blocked)
             // A user or another task may have changed the window since
@@ -359,13 +361,21 @@ export class ClientInterface {
             // list has rendered. Wait for its actual controls, never retry
             // navigation or send an action to the previous page.
             const until=Date.now()+2300
-            const next=steps[1]
-            while(view.surface===surface&&next&&!ready(view,next)&&Date.now()<until){
-              await new Promise(resolve=>setTimeout(resolve,65))
+            const next = steps[steps.indexOf(step) + 1]
+            const needsRows =
+              !!this.live &&
+              ['integrations', 'scheduled'].includes(surface) &&
+              (facts.some((key) => ['count', 'breakdown', 'names'].includes(key)) || !!next)
+            const loading = () => view.busy || (next && !ready(view, next)) || (needsRows && !view.facts.count)
+            while (view.surface === surface && loading() && Date.now() < until) {
+              if (this.live && mark !== undefined) await this.live.wait(mark, until, signal)
+              else await new Promise((resolve) => setTimeout(resolve, 65))
               check()
-              view=await this.probe({},signal)
+              mark = this.live?.sequence
+              view = await this.probe({}, signal)
             }
             if(view.surface!==surface)throw Error(blocked)
+            if(loading())throw Error('页面尚未就绪，已停止后续操作')
           }
         }else{
           if(slot?.listReceipt&&step.field==='search')beforeSearch=view

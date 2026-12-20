@@ -95,6 +95,7 @@ import { mountHomeAppShortcuts } from './home-app-shortcuts'
 import { mountNavigationShortcuts } from './navigation-shortcuts'
 import { prepareClientNavigation, runClientControl } from './command-navigation'
 import { commandInterface } from './command-interface'
+import { watchCommandScene } from './command-live'
 import type { InterfaceRequest, InterfaceSnapshot } from '../shared/command-interface'
 import { clearCommandPointer, pointAtShortcut, watchCommandInput } from './command-pointer'
 import { commandNumbers } from './command-numbers'
@@ -1060,13 +1061,31 @@ function initializeUi(): void {
     await openNavigationApp(app, new AbortController().signal, 'top', sessionId)
   })
   window.addEventListener('unload', disposeSidebarAppSessions, { once:true })
-  const commandUI = commandInterface(document,workspaceSurfaceHost)
+  const commandUI = commandInterface(document,workspaceSurfaceHost,()=>scene?.flush())
+  let commandInFlight = false
+  ipcRenderer.on('quick-command:in-flight',(_,active)=>{commandInFlight=active===true})
   const commandInput = watchCommandInput(document, () => {
     commandUI.invalidate()
     if (command.getAttribute('aria-pressed') === 'true') ipcRenderer.send('quick-command:takeover')
-  })
+  },()=>commandInFlight)
   window.addEventListener('unload', commandInput.dispose, {once:true})
   const commandNavigation = new Map<string, AbortController>()
+  let scene: ReturnType<typeof watchCommandScene> | undefined
+  ipcRenderer.on('quick-command:observe', (_, watch?: string) => {
+    scene?.dispose()
+    scene = watch
+      ? watchCommandScene(
+          document,
+          workspaceSurfaceHost,
+          (pulse) => ipcRenderer.send('quick-command:scene', watch, pulse),
+          () => {
+            commandUI.invalidate()
+            for (const task of commandNavigation.values()) task.abort()
+          },
+        )
+      : undefined
+  })
+  window.addEventListener('unload', () => scene?.dispose(), { once: true })
   // Cross-origin editor events do not bubble to the top-level document.
   // The editor bridge authenticates the source frame before forwarding them.
   document.addEventListener('sherlock:workspace-pointerdown',()=>{
@@ -1078,6 +1097,7 @@ function initializeUi(): void {
     let result:InterfaceSnapshot|undefined
     try{
       if(!commandInput.begin(task))return
+      scene?.flush()
       result=await commandUI.inspect(request,task.signal)
     }catch{ /* A stale control or unmounted surface cannot be retried by coordinates. */ }
     finally{
@@ -1112,6 +1132,7 @@ function initializeUi(): void {
     const task = new AbortController()
     commandNavigation.set(id, task)
     let ok = false
+    let endSceneNavigation:(()=>void)|undefined
     try {
       if (!commandInput.begin(task)) return
       if (typeof app === 'object' && app.kind === 'numbers') {
@@ -1121,6 +1142,8 @@ function initializeUi(): void {
         if (!target) return
         app = target
       } else numbers.clear()
+      endSceneNavigation=scene?.navigation(app)
+      if(task.signal.aborted)return
       const origin = workspaceSurfaceHost.current()
       const previous = commandBrowser
       commandBrowser = undefined
@@ -1186,6 +1209,7 @@ function initializeUi(): void {
       if (ok && app==='browser' && tab && !task.signal.aborted) commandBrowser = {view,tab}
     } catch { /* Report a failed navigation without retrying in another app. */ }
     finally {
+      endSceneNavigation?.()
       commandNavigation.delete(id)
       commandInput.end(task)
       ipcRenderer.send('quick-command:navigated', id, task.signal.aborted ? 'interrupted' : ok)

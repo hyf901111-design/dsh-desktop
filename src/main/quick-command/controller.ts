@@ -51,6 +51,14 @@ function independentNavigation({text,preferClient}: {text:string;preferClient?:b
     ['panel','explore','tab','order','settings','knowledge','plugin'].includes(target.kind))
 }
 
+// A partial can revoke permission but never grant it. Short prefixes
+// like “停”, “取消”, “暂停” can start ordinary filter questions. Dictation,
+// quoted text and negative qualifiers later in the same sentence are data.
+function interruptAtStart(raw: string) {
+  const s=withoutAddress(cleanSpeech(raw),true).normalize('NFKC').trim()
+  return /^(?:麻烦你?|请你?|你)?(?:先)?(?:停一下|停下来|别动了?|别再点了?|打住|等一下|等等|停止操作|不要继续|别继续|别往下做|stop(?: now| it)?|hold on)(?:$|[\s,!。！？、，.吧啊呀])/iu.test(s)
+}
+
 export class CommandController {
   private readonly sessionId = randomUUID()
   private capture?: ResearchVoiceRequest
@@ -202,12 +210,13 @@ export class CommandController {
         break
       case 'partial':
         if (this.utterance === 'cancelled') return
+        if (this.brakeOnSpeech(event.text)) return
         this.utterance = 'partial'
         this.displaySpeech(this.intent.preview(event.text),undefined,undefined,event.source === 'cloud'); break
       case 'error': this.clearSpeech(event.message); break
       case 'cancelled': this.clearSpeech(); break
       case 'utterance': {
-        const cancelled = this.utterance === 'cancelled'
+        const cancelled = this.utterance === 'cancelled' || this.brakeOnSpeech(event.text)
         this.utterance = undefined
         if (cancelled && !stopCommand(event.text) && !endListening(event.text)) {
           this.loudFrames = 0
@@ -271,6 +280,19 @@ export class CommandController {
         break
       }
     }
+  }
+
+  private brakeOnSpeech(words:string) {
+    if (this.game.active || !(this.task || this.recognition || this.pending.length) ||
+        !this.execution.clientFocused?.() || !interruptAtStart(words)) return false
+    this.utterance='cancelled'
+    this.workspace?.invalidateUndo?.()
+    this.tableTopic=undefined
+    this.cancelTasks()
+    this.onStop()
+    this.update({running:false,message:'已停止',error:false})
+    this.displaySpeech('','已停止，继续聆听',1400)
+    return true
   }
 
   private abortRecognition() {
@@ -470,10 +492,16 @@ export class CommandController {
 
   // Manual input owns the client. Cancel late cloud finals, queued steps
   // and list references together, but continue listening for a new request.
-  takeOver() {
+  sceneChanged(reason: 'obscured'|'moved') {
+    if (!this.task && !this.pending.length && !this.recognition && this.utterance !== 'partial' &&
+      this.view.speech !== 'transcribing' && this.loudFrames < 2) return
+    this.takeOver(reason==='obscured'?'检测到弹窗，已停止操作':'当前页面已切换，请重新指定目标')
+  }
+
+  takeOver(hint = '检测到手动操作，已让出控制') {
     // A short command can reach the end-of-speech state before its first
     // partial. Its delayed transcript still belongs to the old interaction.
-    const phrase = this.utterance === 'partial' ||
+    const phrase = this.utterance === 'partial' || this.loudFrames>=2 ||
       (this.view.speech === 'transcribing' && this.utterance !== 'cancelled')
     const busy = this.task || this.pending.length || this.recognition || phrase
     if (phrase) this.utterance = 'cancelled'
@@ -484,7 +512,7 @@ export class CommandController {
     if (!busy) return
     this.cancelTasks()
     this.onStop()
-    this.displaySpeech('', '检测到手动操作，已让出控制', 1400)
+    this.displaySpeech('', hint, 1600)
     this.update({running:false,error:false,message:''})
   }
 

@@ -1,0 +1,172 @@
+import { build } from 'esbuild'
+import { pathToFileURL } from 'node:url'
+import { afterAll, beforeAll, expect, it } from 'vitest'
+import type { ScenePulse } from '../src/shared/command-live'
+
+let browser: any
+let bundle: string
+beforeAll(async () => {
+  const pw = await import(
+    process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright'
+  )
+  bundle = (
+    await build({
+      bundle: true,
+      write: false,
+      format: 'iife',
+      loader: { '.css': 'text', '.svg': 'text', '.png': 'dataurl' },
+      stdin: {
+        resolveDir: process.cwd(),
+        contents: outlook(),
+      },
+    })
+  ).outputFiles[0]!.text
+  browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH, headless: true })
+}, 20000)
+afterAll(async () => browser?.close())
+
+function outlook() {
+  return String.raw`
+    import { watchCommandScene } from './src/preload/command-live'
+    import { commandInterface } from './src/preload/command-interface'
+    import { watchCommandInput, pointAtCommand } from './src/preload/command-pointer'
+    const $ = (selector)=>document.querySelector(selector)
+    const log=window.log={frames:[],blocked:0,takeovers:0,clicks:0}
+    const host={current:()=>undefined,currentElement:()=>$('.st-root')}
+    const ui=commandInterface(document,host)
+    const input=watchCommandInput(document,()=>{log.takeovers++;ui.invalidate()},()=>window.armed)
+    const scene=window.scene=watchCommandScene(document,host,p=>log.frames.push(p),()=>{log.blocked++;ui.invalidate()})
+    window.inspect=async req=>{scene.flush();return ui.inspect(req,new AbortController().signal)}
+    window.point=()=>pointAtCommand($('#go'),true)
+    $('#go').onclick=()=>log.clicks++
+    $('#draft').focus()
+    $('#draft').setSelectionRange(3,3)
+  `
+}
+async function run(test: (page: any) => Promise<void>) {
+  const page = await browser.newPage({ viewport: { width: 950, height: 560 } })
+  const errors: string[] = []
+  page.on('pageerror', (error: Error) => errors.push(error.message))
+  try {
+    await page.route('https://siren.invalid/**', (route: any) =>
+      route.fulfill({ contentType: 'text/html', body: '<body></body>' }),
+    )
+    await page.goto('https://siren.invalid/')
+    await page.setContent(
+      '<body data-workspace-surface=scheduled><textarea id=draft>不该被采集的草稿</textarea><button id=go>QA</button><aside id=other></aside><main class=st-root data-workspace-surface=scheduled><section class=st-center><div class=st-search><input type=search value=不该被采集的查询></div><div class=st-list><div class=st-row data-state=paused data-task-type=global><div class=st-task-title><strong>不该被采集的名称</strong></div></div></div></section></main></body>',
+    )
+    await page.addScriptTag({ content: bundle })
+    await test(page)
+    expect(errors).toEqual([])
+  } finally {
+    await page.close()
+  }
+}
+
+it('invalidates the old token even if a dialog opens and closes again between consecutive reads', async () =>
+  run(async (page) => {
+    const result = await page.evaluate(async () => {
+      const s = window as any
+      const view = await s.inspect({})
+      const notice = document.createElement('dialog')
+      document.body.append(notice)
+      notice.showModal()
+      notice.close()
+      notice.remove()
+      const ret = await s.inspect({ token: view.token, change: { field: 'search', value: '危险写入' } })
+      return { allowed: !!ret, fields: view.fields, query: document.querySelector('input')!.value, log: s.log }
+    })
+    expect(result.fields).toHaveProperty('search')
+    expect(result.allowed).toBe(false)
+    expect(result.query).toContain('不该被采集')
+    expect(result.log.frames.at(-1).interrupt).toBe('obscured')
+    expect(result.log.blocked).toBe(1)
+  }))
+
+it('reports structural deltas only, coalesces redraws and stops when listening ends', async () =>
+  run(async (page) => {
+    const frames: ScenePulse[] = await page.evaluate(async () => {
+      const s = window as any
+      const original = document.querySelector('.st-task-title strong')!
+      const tick = () => new Promise((resolve) => setTimeout(resolve, 65))
+      for (let i = 0; i < 250; i++) {
+        original.textContent = '敏感词' + i
+        document.getElementById('other')!.textContent = '草稿' + i
+      }
+      await tick()
+      s.scene.dispose()
+      original.textContent = '已结束'
+      await tick()
+      return s.log.frames
+    })
+    expect(frames).toEqual([
+      { serial: 1, changed: ['page'] },
+      { serial: 2, changed: ['results', 'controls'] },
+    ])
+  }))
+
+it('allows a requested transition but catches a different layer arriving in the middle of it', async () =>
+  run(async (page) => {
+    const log = await page.evaluate(() => {
+      const s = window as any
+      const done = s.scene.navigation({ kind: 'explore', page: 'usage' })
+      const dialog = document.createElement('dialog')
+      dialog.dataset.exploreMenu = ''
+      document.body.append(dialog)
+      dialog.showModal()
+      done()
+      const end = s.scene.navigation('scheduled')
+      const other = document.createElement('dialog')
+      document.body.append(other)
+      other.showModal()
+      other.close()
+      other.remove()
+      end()
+      return s.log
+    })
+    expect(log.blocked).toBe(1)
+    expect(log.frames.map((f: ScenePulse) => f.interrupt ?? '-')).toEqual(['-', '-', 'obscured'])
+  }))
+
+it('reports transient route changes without treating a purposeful page switch as a manual takeover', async () =>
+  run(async (page) => {
+    const frames = await page.evaluate(() => {
+      const s = window as any
+      const done = s.scene.navigation('plugin')
+      document.body.dataset.workspaceSurface = 'integrations'
+      done()
+      document.body.dataset.workspaceSurface = 'notes'
+      document.body.dataset.workspaceSurface = 'integrations'
+      s.scene.flush()
+      return s.log.frames
+    })
+    expect(frames[1]).toEqual({ serial: 2, changed: ['page'] })
+    expect(frames[2].interrupt).toBe('moved')
+  }))
+
+it('only a physical displacement during a command triggers takeover, never the synthetic pointer or ordinary passive motion', async () =>
+  run(async (page) => {
+    await page.mouse.move(124, 114)
+    const before = await page.evaluate(async () => {
+      const s = window as any
+      s.armed = true
+      document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, movementX: 7 }))
+      s.point()
+      s.scene.flush()
+      return s.log
+    })
+    expect(before).toMatchObject({ clicks: 1, blocked: 0, takeovers: 0 })
+    await page.mouse.move(225, 126)
+    await page.waitForFunction(() => (window as any).log.takeovers > 0)
+    expect(
+      await page.evaluate(() => {
+        const draft = document.getElementById('draft') as HTMLTextAreaElement
+        return [
+          draft === document.activeElement,
+          draft.value,
+          draft.selectionStart,
+          !!document.querySelector('[data-siren-pointer]'),
+        ]
+      }),
+    ).toEqual([true, '不该被采集的草稿', 3, false])
+  }))

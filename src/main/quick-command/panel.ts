@@ -13,6 +13,8 @@ import { CommandController, ManualTakeover, type PlanNavigation } from './contro
 import type { GameTarget } from './game'
 import { CommandExecution, type RefreshModels } from './execution'
 import { ClientInterface } from './client-interface'
+import { ClientLive } from './client-live'
+import type { ScenePulse } from '../../shared/command-live'
 import type { InterfaceSnapshot } from '../../shared/command-interface'
 import { WorkspaceRunner, type EditorPosition } from './workspace'
 import type { WorkHost } from './workspace-host'
@@ -253,6 +255,26 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
         })
       }
     })
+    const live = new ClientLive()
+    let watch: string | undefined
+    let inFlight = false
+    function armPointer(active: boolean) {
+      if (inFlight === active) return
+      inFlight = active
+      if (!contents.isDestroyed()) contents.send('quick-command:in-flight', active)
+    }
+    function observeScene(enabled: boolean) {
+      if (!!watch === enabled) return
+      live.setActive(enabled)
+      watch = enabled ? randomUUID() : undefined
+      if (!contents.isDestroyed()) contents.send('quick-command:observe', watch)
+    }
+    function onScene(event: Electron.IpcMainEvent, id: string, pulse: ScenePulse) {
+      if (!watch || watch !== id || main() !== host || !isTrustedMainWindowEvent(event, host)) return
+      const reason = live.receive(pulse)
+      if (reason && execution.clientFocused()) controller.sceneChanged(reason)
+    }
+    ipcMain.on('quick-command:scene', onScene)
     const clientUI=new ClientInterface(async(request,signal)=>{
       const id=randomUUID()
       const wait=AbortSignal.any([signal,AbortSignal.timeout(3200)])
@@ -282,10 +304,14 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
         try{contents.send('quick-command:interface',id,request)}
         catch{abort()}
       })
-    },(target,signal)=>execution.control(target,signal),execution.clientFocused,planNavigation,work)
+    },(target,signal)=>execution.control(target,signal),execution.clientFocused,planNavigation,work,live)
     const controller = new CommandController(voice, execution, state => {
       if (state.partial && !speaking && !state.running && !execution.clientFocused()) driver.warm()
       speaking = !!state.partial
+      if (active?.window === window) {
+        observeScene(!!(state.speech || state.running || state.recognition))
+        armPointer(state.running || !!state.partial || state.speech === 'transcribing')
+      }
       // The sidebar receives only the capture phase and normalized volume.
       if (active?.window === window && !contents.isDestroyed() && (state.speech || metering)) {
         contents.send('quick-command:meter', state.speech, state.level)
@@ -308,6 +334,9 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
       clearTimeout(hoverCheck)
       unfollowHost()
       unfollowDisplays()
+      ipcMain.off('quick-command:scene',onScene)
+      observeScene(false)
+      armPointer(false)
       controller.dispose()
       driver.cool()
       if (fallback) globalShortcut.unregister(chord)
