@@ -181,3 +181,67 @@ it('needs all attached counts for an unqualified exact lookup, including duplica
   delete groups['category.apps']
   expect(() => inspectInventoryReading(state, s, s, probe, signal)).toThrow(/变化/)
 })
+
+it('returns bounded results across the mounted tabs for name and status, without entering a search', async () => {
+  const anchor = { isConnected: true } as Element
+  const rows = [
+    { tab: 'apps' as const, name: '招录', enabled: true },
+    { tab: 'skills' as const, name: '速录', enabled: false },
+    { tab: 'plugins' as const, name: '速记', enabled: false },
+    { tab: 'mcp' as const, name: '视频录制', enabled: false },
+  ]
+  const groups = { ...view.groups }
+  for (const k of view.fields.category!) groups['category.' + k] = { count: 1, names: [] }
+  const state = { ...view, groups }
+  registerCategoryList(anchor, () => rows)
+  const probe: InterfaceProbe = async (req) => {
+    const q = req.readInventory
+    if (!q || q.kind !== 'matchingTools' || req.change || req.token !== 'first') throw Error()
+    return { ...state, inventory: inspectInventory(anchor, q, (k) => groups['category.' + k]?.count) }
+  }
+  const text = '找没启用并且名称含「录」字样的工具有几项？'
+  const plain = '查未启用且带录字的插件数量多少？'
+  expect(inventoryReading(text)).toEqual({ query: { kind: 'matchingTools', name: '录', enabled: false } })
+  expect(await inspectInventoryReading(state, text, plain, probe, signal)).toBe(
+    '所有分类中，名称含「录」且未启用的有 2 项。MCP里有视频录制，技能里有速录',
+  )
+  expect(
+    await inspectInventoryReading(state, '帮我搜索包含“速”字样的插件给我看看', undefined, probe, signal),
+  ).toContain('2 项。插件里有速记，技能里有速录')
+  expect(() => inspectInventoryReading(state, text, plain.replace('未启用', '已启用'), probe, signal)).toThrow(/条件/)
+  await expect(
+    inspectInventoryReading(
+      state,
+      text,
+      undefined,
+      async () => ({ ...state, inventory: { matchesByTab: [] } }),
+      signal,
+    ),
+  ).rejects.toThrow(/变化/)
+  rows.pop()
+  await expect(inspectInventoryReading(state, text, text, probe, signal)).rejects.toThrow(/变化/)
+  for (const q of [
+    text.replace('」', '”'),
+    text + '再打开它',
+    text.replace('没启用', '没有关闭'),
+    plain.replace('录', '录或者记'),
+    '先别' + text,
+    '搜索带“红”字和“蓝”字的插件',
+    '搜索带“密码”字的插件',
+    '搜索带“白 云”字样的插件',
+  ])
+    expect(inventoryReading(q)).toBeUndefined()
+})
+it('keeps existential questions separate from disabled counts and requires an independent verification request', () => {
+  expect(inventoryReading('应用里面有没有启用的工具呀？总数是多少？')).toEqual({
+    query: { kind: 'members', category: 'apps', enabled: true },
+  })
+  const report = '他们说技能关着的比应用少'
+  expect(inventoryReading(report)).toBeUndefined()
+  expect(inventoryReading(report + '，帮我核实一下')).toEqual({
+    query: { kind: 'counts', categories: ['skills', 'apps'] },
+    metric: 'off',
+    compare: '少',
+  })
+  expect(inventoryReading(report + '，帮我核实一下再启用')).toBeUndefined()
+})

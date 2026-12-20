@@ -44,8 +44,10 @@ export type InventoryQuery =
   | { kind: 'tool'; category: CategoryId; name: string }
   | { kind: 'counts'; categories: CategoryId[] }
   | { kind: 'uniqueTool'; name: string }
+  | { kind: 'matchingTools'; name: string; enabled?: boolean }
   | { kind: 'members'; category: CategoryId; enabled: boolean }
 export type InventoryResult =
+  | { matchesByTab: { category: CategoryId; count: number; names: string[] }[] }
   | { matches: number; attributes?: InterfaceAttribute[]; category?: CategoryId }
   | { category: CategoryId; enabled: boolean; total: number; names: string[] }
   | { counts: { category: CategoryId; total: number; enabled: number }[] }

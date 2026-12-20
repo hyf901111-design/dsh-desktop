@@ -66,14 +66,35 @@ export function inspectInventory(nav:Element|undefined|null,
   const source = lists.get(nav)?.()
   if (!source) return
   // No active search text, IDs, source URLs or descriptions cross this boundary.
-  // An unqualified exact name is only answerable after checking *all* tabs.
-  if (query.kind === 'uniqueTool') {
+  // An unqualified name is only answerable after checking *all* tabs.
+  if (query.kind === 'uniqueTool' || query.kind === 'matchingTools') {
+    const matchesByTab = []
+    let remaining = 5
+    if (query.kind === 'matchingTools' && query.enabled !== undefined && typeof query.enabled !== 'boolean') return
     let matches = 0,
       hit: InventoryResult | undefined
     if (!query.name || typeof query.name !== 'string') return
+    const key = query.name.trim().normalize('NFKC').toLowerCase()
+    if (!key) return
     for (const category of Object.keys(interfaceFields.category) as CategoryId[]) {
       const rows = source.filter((r) => r.tab === category)
       if (rows.length !== count(category) || rows.some((r) => typeof r.enabled !== 'boolean')) return
+      if (query.kind === 'matchingTools') {
+        const subset = rows.filter(
+          (r) =>
+            (query.enabled === undefined || r.enabled === query.enabled) &&
+            r.name.normalize('NFKC').toLowerCase().includes(key),
+        )
+        const names = subset.slice(0, remaining).map((r) =>
+          r.name
+            .replace(/[\p{C}\s]+/gu, ' ')
+            .trim()
+            .slice(0, 52),
+        )
+        remaining -= names.length
+        matchesByTab.push({ category, count: subset.length, names })
+        continue
+      }
       const result = exactStatus(
         rows,
         query.name,
@@ -84,6 +105,7 @@ export function inspectInventory(nav:Element|undefined|null,
       matches += result.matches
       if (result.matches === 1) hit = { ...result, category }
     }
+    if (query.kind === 'matchingTools') return { matchesByTab }
     return matches === 1 ? hit : { matches }
   }
   if (query.kind === 'members') {

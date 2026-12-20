@@ -326,7 +326,7 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
         inventoryQuery.kind !== 'counts' &&
         inventoryQuery.kind !== 'members' &&
         (!safeInterfaceQuery(inventoryQuery.name) ||
-          inventoryQuery.name.trim().length < 2 ||
+          inventoryQuery.name.trim().length < (inventoryQuery.kind === 'matchingTools' ? 1 : 2) ||
           inventoryQuery.name.length > 52)
       )
         return

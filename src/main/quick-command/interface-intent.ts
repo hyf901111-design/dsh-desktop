@@ -1,3 +1,4 @@
+import {inventoryReading,verifyComparison,toolPredicate} from './interface-inventory'
 import {namePredicate} from './name-predicate'
 import {listEnvelope} from './list-envelope'
 import { batchCandidate } from './interface-batch'
@@ -49,6 +50,7 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   const text=interfaceLabels(compact(raw))
   if(!text||text.length>240||other.test(text))return false
   if(mode==='scheduled'||mode==='integrations'){
+    if(mode==='integrations'&&(toolPredicate(raw)||verifyComparison(raw)||inventoryReading(raw)))return true
     if(namePredicate(raw,mode)||listEnvelope(raw)||batchCandidate(raw,mode)||rowSlice(raw))return true
     // Classification is not permission. An incomplete compound edit
     // still belongs to the client and must not reach desktop automation.
@@ -91,6 +93,7 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
 }
 
 export function interfaceVeto(raw:string){
+  if (verifyComparison(raw)) return false
   if(/^(?:刚才|刚刚|方才|昨天|之前|我听)[\p{Script=Han}]{1,7}(?:说|提到|讲)[，,]?要?(?:把|将|切换|打开|展开|关闭|收起)/u.test(compact(raw)))return true
   const plain = compact(qualifiedInterface(raw) ?? raw)
   const text = plain.replace(

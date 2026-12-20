@@ -3,7 +3,7 @@ import type { LiveScene } from '../../shared/command-live'
 import { usageAnswer, usageQuestion } from './interface-usage'
 import { batchWitness, listBatch, assertSearchLiteral, assertRetainedQuery } from './interface-batch'
 import { confirmPanel, panelPhrase } from './interface-panel'
-import { inspectInventoryReading,inventoryReading } from './interface-inventory'
+import { inspectInventoryReading,inventoryReading,toolPredicate } from './interface-inventory'
 import { scopedListReading, readCategory } from './interface-scope'
 import { layoutSuggestion, observed } from './interface-series'
 import { isolatedOrder, layoutReview } from './interface-shell'
@@ -356,6 +356,8 @@ export class ClientInterface {
         return answer
       }
     }
+    if (view.surface === 'integrations' && (toolPredicate(text) || (local && toolPredicate(local))))
+      throw Error('没有听清名称和查询条件，已保留当前搜索')
     const reading = inspectListNames(request, view, this.probe, signal, check)
     if (reading) {
       const named=await reading
