@@ -58,7 +58,8 @@ function option(text: string, surface: string): Atom | undefined {
     if (field === 'status') value = value.replace(/(?:的?任务|的)$/u, '')
     if (field === 'type') value = value.replace(/^(全部|所有)状态$/u, '$1')
     if (field === 'category') value = value.replace(/(?:这|那)?一?(?:分类|类|栏|页签|选项卡)$/u, '')
-    if (field === 'formats' || field === 'sources') value = value.replace(/的?(?:文件|资料|文档)$/u, '')
+    if ((field === 'formats' || field === 'sources') && !definition.values.some(item=>item.name===value))
+      value = value.replace(/的?(?:文件|资料|文档)$/u, '')
     if (field === 'sources') value = value.replace(/^(?:用户|我)?(?:自己|亲自|手动)(?=上传$)/u, '手动')
     if (field === 'status' && Object.hasOwn(statusWords, value))
       value = interfaceFields.status[statusWords[value]! as keyof typeof interfaceFields.status]
@@ -208,7 +209,21 @@ function splitRequirements(text: string, surface: string) {
         '，',
       )
   }
-  if(surface==='knowledge')return describedFiles(text)??text
+  if (surface === 'knowledge') {
+    const natural = describedFiles(text)
+    if (natural) return natural
+    // A boundary is legal only between a complete facet and a complete
+    // order clause. Neither a name literal nor a search term can split.
+    const index = text.indexOf('按')
+    if (index > 0 && !/名称|标题|搜索|查找|关键词|["“”]/u.test(text)) {
+      const left = text.slice(0, index),
+        right = text.slice(index)
+      const field = parseAtom(left, surface)?.cell.field
+      if ((field === 'sources' || field === 'formats') && parseAtom(right, surface)?.cell.field === 'sort')
+        return left + '，' + right
+    }
+    return text
+  }
   if (surface !== 'scheduled' && surface !== 'integrations') return text
   return (
     text

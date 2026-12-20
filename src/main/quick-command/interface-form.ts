@@ -36,7 +36,7 @@ const knowledge = {
   },
   formats: {
     roles: ['文件格式', '格式筛选项', '格式筛选', '格式'],
-    values: [...options(knowledgeFormats), ...options({ excel: '表格', ppt: '演示文稿' }), ...all],
+    values: [...options(knowledgeFormats), ...options({ excel: '表格', ppt: '演示文稿' }), {id:'ppt',name:'演示文档'}, {id:'ppt',name:'幻灯片'}, ...all],
     clear: true,
   },
   sort: {
@@ -58,7 +58,7 @@ const effect =
 const followEdit =
   /[改换切调](?:动|成|为|到|下|回|排序|来源|格式|分类)|设为|选[择到上]|重置|恢复|撤|搜|排序为|只看|只留|筛出|筛选出|清除|清空|点击|输入|调整|开启一下|下载|上传|写入|同步|打开|运行一下|创建|删除|暂停一下|[关开]掉|把.+?设/u
 type Cell = { field: string; id: string; direction?: string }
-type Reading = { cells: Cell[]; report: string; exact: boolean; witness?: AssignmentWitness; from?: string; requiresPeerConnector?: boolean }
+type Reading = { cells: Cell[]; report: string; exact: boolean; witness?: AssignmentWitness; from?: string; requiresPeerConnector?: boolean; verifiedOption?:string }
 const verbs = ['筛选', '筛', '切换', '换', '调', '切', '改', '设', '设置', '调整', '选择', '选']
 const prepare = /^(?:(?:至|成|到|回|为)(?:(?:只|仅)(?:选择?|看|保留|留下?))?|选到|改为|换成|设为|切到|切回|调成|选择|选)/u
 // A homophone may corroborate the same complete action from the other
@@ -367,18 +367,66 @@ function directFilter(raw:string,schema:Schema):Reading|'unbound'|undefined{
   const exact=['','只','仅','就'].includes(prefix)
   if(!exact&&!sameLabel(prefix,'只'))return
   if(schema===knowledge) {
+    // "All files where X is Y" quantifies matching rows, it does not
+    // request clearing the other facet or selecting the "all" option.
+    // Roles and values must belong to the same client field.
+    const descriptor = match[2]!
+      .replace(/^(?:所有|全部)(?:的)?/u, '')
+      .replace(/的?(?:知识库(?:中的?|里面?的?)?)?(?:文件|文档|资料)$/u, '')
+    const eq = /^(.*?)(?:为|是|等于|属于)(.+)$/u.exec(descriptor)
+    const term = enumValue(eq?.[2] ?? descriptor, schema)
+    if (term?.exact && (!eq || !eq[1] || schema[term.cell.field]!.roles.includes(eq[1])))
+      return { cells: [term.cell], exact, report: parts?.report ?? '' }
+    // A long spoken option can land on the same homophone twice. Only
+    // compare whole labels in a closed choice with an explicit predicate.
+    // Require a literal connector and the same full second reading. Short
+    // media nouns, keywords, and free-form fields are never corrected here.
+    if (exact && /的(?:知识库)?(?:文件|文档|资料)$/u.test(match[2]!)) {
+      const matches = Object.entries(schema).flatMap(([field, definition]) =>
+        field === 'sort'
+          ? []
+          : definition.values.flatMap(({ id, name }) => {
+              if (name.length < 4 || !/^\p{Script=Han}+$/u.test(name)) return []
+              const spoken = descriptor.slice(-name.length),
+                connector = descriptor.at(-name.length - 1)
+              const role = descriptor.slice(0, -name.length - 1)
+              if (
+                !connector ||
+                (role && !definition.roles.includes(role)) ||
+                !['是', '为'].some((c) => sameLabel(c, connector)) ||
+                !name.endsWith(spoken.slice(-2)) ||
+                !sameLabel(name, spoken)
+              )
+                return []
+              return [{ field, id, spoken, connector }]
+            }),
+      )
+      if (matches.length === 1) {
+        const { field, id, spoken, connector } = matches[0]!
+        return {
+          cells: [{ field, id }],
+          exact: false,
+          verifiedOption: spoken,
+          requiresPeerConnector: !['是', '为'].includes(connector),
+          report: parts?.report ?? '',
+        }
+      }
+    }
+    if (eq && eq[1]) return 'unbound'
     // Two different facets can qualify one noun. Bind both independently
     // to literal menu choices, regardless of their order in speech.
-    const words=match[2]!.replace(/(?:(?:所有|两个|这两个|全部)?(?:过滤|筛选)条件(?:都|一起|同时)?(?:给我|要)?(?:生效|用上|应用))$/u,'').replace(/(?:的?文件|文档)$/u,'')
-    const pair=words.split(/的|和|以及|跟|与/u)
-    if(pair.length!==2)return
-    const values=pair.map((word)=>enumValue(word,schema))
-    const cells=values.flatMap(v=>v?.exact?[v.cell]:[])
-    if(cells.length!==2||cells[0]!.field===cells[1]!.field){
-      if(words.includes('的')&&cells.length)return 'unbound'
+    const words = match[2]!
+      .replace(/(?:(?:所有|两个|这两个|全部)?(?:过滤|筛选)条件(?:都|一起|同时)?(?:给我|要)?(?:生效|用上|应用))$/u, '')
+      .replace(/(?:的?文件|文档)$/u, '')
+    const pair = words.split(/的|和|以及|跟|与/u)
+    if (pair.length !== 2) return
+    const values = pair.map((word) => enumValue(word, schema))
+    const cells = values.flatMap((v) => (v?.exact ? [v.cell] : []))
+    if (cells.length !== 2 || cells[0]!.field === cells[1]!.field) {
+      if (words.includes('的') && cells.length) return 'unbound'
       return
     }
-    return {cells:cells.sort((a,b)=>a.field.localeCompare(b.field)),exact,report:parts?.report??''}
+    return { cells: cells.sort((a, b) => a.field.localeCompare(b.field)), exact, report: parts?.report ?? '' }
   }
   const label=match[2]!.replace(/^(已开启|已完成|已暂停)的?任务$/u,'$1')
   const bound=enumValue(label,schema)
@@ -529,10 +577,11 @@ export function viewForm(raw: string, local: string | undefined, surface: string
     a.witness.literal === b.witness.literal &&
     a.witness.explicit !== b.witness.explicit &&
     a.report.replace(/[\s,，。?？!！]/gu, '') === b.report.replace(/[\s,，。?？!！]/gu, '')
+  const closedLabel=!!local && a?.verifiedOption && a.verifiedOption===b?.verifiedOption
   if (
     !a ||
     !b ||
-    !(a.exact || b.exact || backedByOption) ||
+    !(a.exact || b.exact || backedByOption||closedLabel) ||
     ((a.requiresPeerConnector || b.requiresPeerConnector) &&
       a.requiresPeerConnector !== false &&
       b.requiresPeerConnector !== false) ||

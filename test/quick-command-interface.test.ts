@@ -335,6 +335,13 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     await expect(run('只搜文件名里有青丹三个字的文件')).rejects.toThrow()
     expect(await run('只搜文件名里面有远航俩字的文件')).toContain('共 48 个文件')
     expect(await run('撤销刚才的筛选')).toContain('共 72 个文件')
+    expect(await run('请筛选出所有格式为 PDF 的知识库文档')).toContain('24 个文件')
+    expect(await run('筛选所有来源是手动上传的文件')).toMatch(/PDF.*手动上传.*12 个文件/)
+    await expect(run('筛选出来源为表格的知识库文件')).rejects.toThrow()
+    await expect(run('筛选出来源是绘画生成的资料', '筛选出来源是手动上传的资料')).rejects.toThrow()
+    expect(await run('筛选出所有是绘画生成的文件', '筛选出所有式绘画生成的文件')).toMatch(/PDF.*会话生成.*12 个文件/)
+    expect(await run('只看演示文档，然后按照文件大小，从小到大排')).toMatch(/PPT.*会话生成.*大小升序.*12 个文件/)
+    expect(await run('把所有筛选重置，回到最开始的列表样子')).toMatch(/更新时间降序.*72 个文件/)
     const listBefore = await bridge.run({ action: 'inspect' })
     for (const ask of [
       '请查一下知识库文件中包含“清单”的有多少个？',
