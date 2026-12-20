@@ -9,6 +9,8 @@ import { clientCommands } from '../../shared/command-navigation'
 import { cleanSpeech, stopCommand } from './utterance'
 import { confirmedTranscript, focusedNavigation, endListening, sendRequestKey, VoiceIntent, withoutAddress, type PrefixSyntax } from './voice-intent'
 import { GameControls, type GameTarget } from './game'
+import { gridInspection } from './grid-inspection'
+import { alignTableNames } from './table-agreement'
 import { inspectionProof, sameDeckCheck } from './editor-inspection'
 import { tableRequest } from './table-request'
 import { deniedWork, inquiryOnly, namedModes, sameBinding, workAdmission, workCandidate, type WorkRequest, type WorkTransition } from './workspace-intent'
@@ -484,8 +486,11 @@ export class CommandController {
       // document. A different intent on either path cannot turn it into a click.
       const check = preferClient && inspectionProof(local)
       if (check || (preferClient && spoken && inspectionProof(spoken))) {
+        const sheet = mode==='spreadsheet' && gridInspection(local)
+        const other = sheet && spoken && gridInspection(spoken)
+        const agreement = sheet && other && alignTableNames(other,sheet)
         if (!workspace || !spoken || !this.execution.clientFocused?.() ||
-            !sameBinding(binding,workspace.current()) || (!check || check !== inspectionProof(spoken)) && !sameDeckCheck(spoken,local) ||
+            !sameBinding(binding,workspace.current()) || (!check || check !== inspectionProof(spoken)) && !sameDeckCheck(spoken,local) && !agreement ||
             !this.admitsWork(local, mode) || !this.admitsWork(spoken, mode)) {
           if (revision===this.previewRevision) this.displaySpeech('','未确认同一个文档问题，请重说',1800)
           return

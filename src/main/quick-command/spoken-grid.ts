@@ -5,7 +5,7 @@ import type { Inquiry } from './table-inquiry'
 // and an aggregate. No nouns from the workbook are known here. All names
 // (including the category) are verified again against the live matrix.
 const prefix =
-  /^(?:[嗯哎,]|请你?|麻烦你?|帮忙|劳驾|帮我|给我|替我|现在|接下来|顺便|顺手|再|先|那就|那么|我想知道|告诉我|查一?查|看一?看|找一?找|比一?比|算一?算|核对|对比|比较|统计|计算|[比查找看算]|一下|下(?=这|那|所有|全部)|当前这张表[中里]?|表格?[中里]|把|将){0,12}/u
+  /^(?:[嗯哎,]|请你?|麻烦你?|帮忙|劳驾|帮我|给我|替我|现在|接下来|顺便|顺手|再|先|那就|那么|我想知道|告诉我|查一?查|看一?看|找一?找|比一?比|算一?算|核对|对比|比较|统计|计算|数一?数|数下|[比查找看算]|一下|下(?=这|那|所有|全部)|当前这张表[中里]?|表格?[中里]|把|将){0,12}/u
 const refuse =
   /[;:：\n]|写入|填|筛选|选[区中]|格式|高亮|标[出注记]|新建|创建|生成|替换|改|设置|上一|其他|其它|除[了去]|加上|减[少掉去]|增加|然后|顺带|点击|打开|删除|清空|选择|保留|操作|换成|撤|(?<![分识类])别|不要|不想|暂停|等一|算了|如果|或者|还是|问我|刚才|告诉他|曾经|说|明天|昨天|今天|排序|前[一二三四五六七八九十\d]|公式|第.{1,4}[行列]|图表|百分[之点]|金额单位|换算|[a-z]\d/iu
 const noun = /^[\p{L}\d_·.-]{1,32}$/u
@@ -13,14 +13,14 @@ const quantity = '[负零一二三四五六七八九十两百千点\\d.\\-]{1,17
 const unit = '[个件家名次人本条份笔台张批辆箱吨天分秒元米克只册套座包间单趟封枚支块组]?'
 // Prefix and postfix bounds stay distinct from strict inequalities.
 const before = new RegExp(
-  '^(.{1,30}?)(不低于|至少|不少于|达到|不高于|不超过?|不多于|不小于|不大于|最多|大于等于|小于等于|超过?|高于|大于|多于|低于|小于|少于|等于|不足|不到)(' +
+  '^(.{1,30}?)(不低于|至少|不少于|达到|不高于|不超过?|不多于|不小于|不大于|不够|最多|大于等于|小于等于|超过?|高于|大于|多于|低于|小于|少于|等于|不足|不到)(' +
     quantity +
     ')(' +
     unit +
     ')$',
   'u',
 )
-const after = new RegExp('^(.{1,30}?)(?:在)?(' + quantity + ')(' + unit + ')(以上|及以上|以下|及以下|以内)$', 'u')
+const after = new RegExp('^(.{1,30}?)(?:在|够|有)?(' + quantity + ')(' + unit + ')(以上|及以上|以下|及以下|以内)$', 'u')
 function clause(raw: string): Test | undefined {
   const a = before.exec(raw),
     b = a ? null : after.exec(raw)
@@ -32,18 +32,20 @@ function clause(raw: string): Test | undefined {
   )
     return
   const limit = a
-    ? numberLimit((a[2] === '不到' ? '不足' : a[2]!) + a[3])
+    ? numberLimit((a[2] === '不到' || a[2] === '不够' ? '不足' : a[2]!) + a[3])
     : b
       ? numberLimit((b[4]!.endsWith('上') ? '至少' : '不超过') + b[2])
       : undefined
   const classifier = a ? a[4] : b ? b[3] : undefined
   // Never silently drop units. The resulting noun must be a real header.
   const field =
-    classifier && !label.endsWith(classifier + '数') && !label.endsWith(classifier) ? label + classifier + '数' : label
+    classifier && classifier !== '个' && !label.endsWith(classifier + '数') && !label.endsWith(classifier)
+      ? label + classifier + '数'
+      : label
   if (limit) return { field, limit }
 }
 export function gridConditions(words: string) {
-  const parts = words.split(/(?:并且|同时|而且|且|还(?:要)?|并|以及|和)/u)
+  const parts = words.split(/(?:并且|同时|而且|且|还(?:要)?|并|以及|和|、)/u)
   if (parts.length < 1 || parts.length > 4) return
   const conditions: Test[] = []
   for (const term of parts) {
@@ -93,7 +95,7 @@ export function spokenGrid(text: string): Inquiry | undefined {
   if (
     text.length > 116 ||
     refuse.test(text) ||
-    !/(?:以上|以下|以内|至少|低于|不足|超|高于|小于|大于|多于|少于|不到|达到|等于|不小于|不大于|平均|均值|谁[更要最]?[大小高低多少])/u.test(
+    !/(?:以上|以下|以内|至少|低于|不足|不够|超|高于|小于|大于|多于|少于|不到|达到|等于|不小于|不大于|平均|均值|谁[更要最]?[大小高低多少])/u.test(
       text,
     )
   )
@@ -151,6 +153,8 @@ export function spokenGrid(text: string): Inquiry | undefined {
   }
   const count = counting.exec(rest)
   if (count) return cohort(conditions, rest.slice(0, count.index), 'count')
+  const beforeLabel = /^(?:有|是)?(?:哪些|哪几个|哪几项|哪几种)(.{1,16})$/u.exec(rest)
+  if (beforeLabel) return cohort(conditions, beforeLabel[1]!, 'list')
   const names = rest.replace(/(?:有|是)?(?:哪几[个家种项条]|哪些|谁|名单|名称)$/u, '')
   if (names !== rest || /找|[看查]|列出|列一下|帮我/u.test(words)) return cohort(conditions, names, 'list')
 }

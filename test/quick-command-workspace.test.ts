@@ -3192,3 +3192,23 @@ it('keeps the service spelling for a new title phrase only with a stable old ter
   expect(groundedWords(r, '园区全景')).toBe('园区花景')
   expect(pairedCopy(make('开会后接人'), make('开会前接人'))).toBeUndefined()
 })
+
+it.each([false, true])(
+  'computes the derived measure within each record before ranking, transposed %s',
+  async (transpose) => {
+    const f = shipmentTable(transpose)
+    const before = f.snapshot()
+    expect(await f.say('查查计划量减去返工量结果最大的是谁')).toMatch(/计划量−返工量最高 16，华柳区/)
+    expect(await f.say('哪家车间的返工量减去计划量最高')).toMatch(/最高 -8，紫竹区/)
+    expect(await f.say('每个车间的计划量加返工量合计多少')).toContain('合计 40')
+    expect(await f.say('核实下所有车间的返工量乘交付量的平均数')).toContain('平均 52')
+    expect(await f.say('读一下各车间对应的返工量数值')).toMatch(/紫竹区 3.*华柳区 5/)
+    expect(await f.say('数数计划量十个以上、交付量小于十三的车间有几个')).toContain('共 1 项')
+    expect(await f.say('看看交付量不够十的有哪些车间')).toContain('紫竹区')
+    await expect(f.say('找计划量除以交付量最高的是谁', '找交付量除以计划量最高的是谁')).rejects.toThrow()
+    await expect(f.say('查一下每个车间的计划量乘返工量最低', '查一下每个车间的计划量减返工量最低')).rejects.toThrow()
+    await expect(f.say('读一下所有项目的返工量')).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  },
+)

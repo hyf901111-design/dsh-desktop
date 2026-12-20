@@ -1,3 +1,4 @@
+import { gridInspection, pendingGridInspection } from './grid-inspection'
 import { isDeepStrictEqual } from 'node:util'
 import { corroboratingColumnRead, slideRequest } from './slide-request'
 import { sameLabel } from './interface-sounds'
@@ -150,6 +151,8 @@ export function sameDeckCheck(raw: string, witness: string) {
 export function inspectionProof(raw: string) {
   const check = deckCheck(raw)
   if (check) return 'presentation:' + JSON.stringify(check)
+  const grid=gridInspection(raw)
+  if(grid)return 'spreadsheet:'+JSON.stringify(grid)
 }
 
 // The native recognizer may flag punctuation, a verification tag, or a
@@ -187,6 +190,7 @@ export function finishesInspection(short: string, full: string) {
 // This is a buffering rule only. A partial cannot authorize streaming,
 // document access or an answer. If a retraction arrives, discard the turn.
 export function pendingInspection(raw: string) {
+  if(pendingGridInspection(raw))return true
   if (!raw || raw.length > 82) return false
   const s = clean(raw)
   if (

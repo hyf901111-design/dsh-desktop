@@ -7,7 +7,13 @@ type Selection =
   | { by: 'predicate'; conditions: Test[]; category?: string }
   | { by: 'previous' }
 
-export type Inquiry = { kind: 'inquiry'; selection: Selection; measures: string[]; op: Reduction }
+export type Inquiry = {
+  kind: 'inquiry'
+  selection: Selection
+  measures: string[]
+  op: Reduction
+  project?: 'minus' | 'plus' | 'product' | 'quotient'
+}
 // Opaque ordinals only. A receipt is usable only in the same editor,
 // worksheet, orientation, selection and revision as the observed read.
 export type ReadSet = { seriesBy: 'columns' | 'rows'; indices: number[] }
@@ -15,7 +21,7 @@ export type ReadSet = { seriesBy: 'columns' | 'rows'; indices: number[] }
 const invalid =
   /刚才改|改[到动成为]|调[高低整]|发送|删|添加|加[一上个]|写|插入|生成|放到|替换|复制|设置|填|创建|选[中取区]|筛选|排序|保留|日期|昨天|今天|上周|刚改|画图|公式|如果|不要|先别|停下|说|等一下|取消|行号|高亮|标[记出]|底色|图表|百分|单位|粘贴|新建|点击|打开|按下/u
 const preamble =
-  /^(?:嗯,?|那(?=[,这请帮麻])|请你?|麻烦你?|劳驾|给我|替我|帮我|咱们|顺便|再|先|那就|帮忙|接下来|接着|查一?查|看一?看|我想知道|告诉我|对比|比较|核对|算一?算|计算|算|查|看|只看|统计|一下|当前这张表[中里]?|表格?[中里]|把|将|,){0,9}/u
+  /^(?:嗯,?|那(?=[,这请帮麻])|请你?|麻烦你?|劳驾|给我|替我|帮我|咱们|顺便|再|先|那就|帮忙|接下来|接着|查一?查|看一?看|我想知道|告诉我|对比|比较|核对|算一?算|计算|算|查|看|只看|统计|一下|(?<=[看算查比对找])下|当前这张表[中里]?|表格?[中里]|把|将|,){0,9}/u
 const term = /^[\p{L}\d_.·-]{1,36}$/u
 const separator = /、|以及|还有|和|与|跟|,/u
 const operators = [
@@ -102,8 +108,26 @@ export function evaluateInquiry(request: Inquiry, matrix: Matrix, previous?: Rea
       throw Error(bad)
     return data
   }
-  const columns = request.measures.map(numeric)
+  let columns = request.measures.map(numeric)
   if (new Set(columns.map((c) => c.name)).size !== columns.length) throw Error(bad)
+  if (request.project) {
+    if (columns.length !== 2) throw Error(bad)
+    const [a, b] = columns as [(typeof columns)[number], (typeof columns)[number]]
+    const operator = request.project
+    const sign = { minus: '−', plus: '+', product: '×', quotient: '÷' }[operator]
+    columns = [
+      {
+        name: a.name + sign + b.name,
+        values: a.values.map((x, i) => {
+          const y = b.values[i]!
+          if (operator === 'quotient' && y === 0) throw Error('有记录的分母为零，无法比较')
+          return number(
+            operator === 'minus' ? x - y : operator === 'plus' ? x + y : operator === 'product' ? x * y : x / y,
+          )
+        }),
+      },
+    ]
+  }
   let hits: Member[]
   if (selection.by === 'previous') {
     if (!previous || previous.seriesBy !== seriesBy || !previous.indices.length)
@@ -116,7 +140,15 @@ export function evaluateInquiry(request: Inquiry, matrix: Matrix, previous?: Rea
     hits = rows.filter((r) => tests.every((t) => satisfies(t.data.values[r.index - 1]!, t.limit)))
   } else {
     hits = selection.labels.map((name) => {
-      const row = rows.find((r) => r.key === normalized(name))
+      const token = normalized(name)
+      const exact = rows.filter((r) => r.key === token)
+      // Abbreviations are read-only and may omit only the actual common
+      // category suffix, never an arbitrary substring of a person's name.
+      const shortened =
+        token.length >= 2 && rows.every((r) => r.key.endsWith(category))
+          ? rows.filter((r) => r.key === token + category)
+          : []
+      const row = exact.length + shortened.length === 1 ? (exact[0] ?? shortened[0]) : undefined
       if (!row) throw Error(bad)
       return row
     })

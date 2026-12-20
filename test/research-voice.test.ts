@@ -2408,3 +2408,49 @@ it('does not bind an incomplete position question to the app bar when the full q
     }
   }
 })
+
+it('admits a native-held matrix check only with matching local and hosted operations in the active workbook', async () => {
+  for (const variant of ['read', 'different aggregate', 'change', 'withdrawn', 'another editor']) {
+    const binding = {
+      mode: variant === 'another editor' ? 'notes' : 'spreadsheet',
+      sessionId: 'lesson',
+      ownerAccountId: 'qa',
+      generation: 'live',
+    }
+    const run = vi.fn(async (_input: any) => 'Inspected')
+    const f = commandCapture({ workspace: { current: () => binding, run } })
+    try {
+      const short = '核对一下全部班级的出勤人数总和'
+      const full = short + '对不对？'
+      const local = variant === 'withdrawn' ? full + '先别查了' : full
+      startPhrase(f, short)
+      const stream = f.turns[0]!
+      f.emit({ type: 'partial', text: short + '对不' })
+      f.emit({ type: 'command-reset', witness: full, peer: local, reviewTail: Buffer.alloc(1600) })
+      f.emit({ type: 'state', state: 'transcribing' })
+      f.emit({ type: 'utterance', text: local })
+      if (variant !== 'withdrawn' && variant !== 'another editor') {
+        await vi.waitFor(() => expect(stream.finished).toBe(true))
+        stream.receive({
+          type: 'final',
+          text:
+            variant === 'read'
+              ? full
+              : variant === 'change'
+                ? '把三年三班的出勤人数改到三十'
+                : full.replace('总和', '平均数'),
+        })
+      }
+      if (variant === 'read') {
+        await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+        expect(run.mock.calls[0]![0]).toMatchObject({ binding, readOnly: true })
+      } else {
+        await new Promise((r) => setTimeout(r, 65))
+        expect(run).not.toHaveBeenCalled()
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {
+      f.panel.dispose()
+    }
+  }
+})
