@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { adjacentLabel, sameLabel } from './interface-sounds'
 import { gridSound, numericLabel } from './office-speech'
-import { splitProjection, recordKey, recordAgreement, namedTerm, restoreGroup, type MatrixVocabulary as Names } from './matrix-vocabulary'
+import { splitProjection, sameIndex, recordKey, recordAgreement, namedTerm, restoreGroup, type MatrixVocabulary as Names } from './matrix-vocabulary'
 import type { TableRequest } from './table-request'
 
 type Axis = 'records' | 'measures'
@@ -182,10 +182,11 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
       if (axis === 'records') {
         const index = chosen.length + 1
         const field = slots[index]
-        const backup = second.kind === 'numbers' ? second.changes[chosen.length / 2]?.target.split('的')[1] : undefined
+        const backup = second.kind === 'numbers'
+          ? second.changes[chosen.length / 2]?.target.split('的')[1]
+          : second.kind === 'value' ? second.target.split('的')[1] : undefined
         const anchor =
-          first.kind === 'numbers' &&
-          first.changes.length === 1 &&
+          (first.kind === 'value' || (first.kind === 'numbers' && first.changes.length === 1)) &&
           field?.axis === 'measures' &&
           field.name === backup &&
           names.measures.filter((m) => m === field.name).length === 1
@@ -208,7 +209,8 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
     const exact = left === right
     if (!exact || (names && axis === 'measures' && !names.measures.includes(left))) {
       const phrase = gridSound(left, false)
-      const agreesOnIndex = addressed && !names && recordKey(left) && recordKey(left) === recordKey(right)
+      const agreesOnIndex = !names && axis === 'records' &&
+        (sameIndex(left, right) || (addressed && recordKey(left) && recordKey(left) === recordKey(right)))
       if (!agreesOnIndex && (!phrase || phrase !== gridSound(right, false))) {
         // An adjacent vowel can confirm a fully literal header only in
         // a read. Two different existing columns must never coalesce.

@@ -269,10 +269,11 @@ export function tableRequest(input: string): TableRequest | undefined {
   const boundary=!guard&&/^([^,;]+)[,;](?:只要|但|不过|要求)?(.+?)(?:就(?:可以|行|好))?$/u.exec(compact)
   const limit=boundary?numberLimit(boundary[2]!):undefined
   const original = guard ? compact.slice(0, guard.index) : limit&&boundary?boundary[1]!:assignment
-  const unit = !limit && !guard && !/分别|依次|然后|再把|同时|第二|另一个|换算|等于/u.test(original)
-    ? /(?<=[零一二三四五六七八九十百千两\d])(?:名|位|人|件|台|份|张|套|箱|单|辆|本|次|席|小时|分钟|秒钟?|天|千元|万元|元|克|公斤|千克|吨|米|厘米|千米|公里|平方米|升|毫升)$/u.exec(original)?.[0]
+  const spokenUnit = !limit && !guard && !/分别|依次|然后|再把|同时|第二|另一个|换算|等于/u.test(original)
+    ? /(?<=[零一二三四五六七八九十百千两\d])(?:个人|名|位|人|件|台|份|张|套|箱|单|辆|本|次|席|户|间|批|包|组|册|条|座|所|家|场|趟|桌|队|小时|分钟|秒钟?|天|千元|万元|元|克|公斤|千克|吨|米|厘米|千米|公里|平方米|升|毫升)$/u.exec(original)?.[0]
     : undefined
-  const content = unit ? original.slice(0, -unit.length) : original
+  const unit = spokenUnit === '个人' ? '人' : spokenUnit
+  const content = spokenUnit ? original.slice(0, -spokenUnit.length) : original
   if (reject.test(guard?.[1] ?? '') || /(?<!分)别|不|勿|公式/u.test(content)) return
   // Keep arithmetic ("X 加三") separate from commands to change X.
   // Only a spoken imperative, a named intersection, a scalar operand

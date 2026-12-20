@@ -153,7 +153,7 @@ export function namedTerm(
 export function bindUnit(input: TableRequest, headers: string[]): TableRequest {
   if (input.kind !== 'numbers' || !input.unit) return input
   const unit = input.unit
-  const integral = /^(个|人|件|台|份|张|套|箱|单|辆|名|本|次|位|席)$/u.test(unit)
+  const integral = /^(个|人|件|台|份|张|套|箱|单|辆|名|本|次|位|席|户|间|批|包|组|册|条|座|所|家|场|趟|桌|队)$/u.test(unit)
   const token = (u: string) => (u === '名' || u === '位' ? '人' : u)
   const changes = input.changes.map((change) => {
     const [record, measure, ...more] = change.target.split('的')
@@ -182,8 +182,20 @@ export function bindUnit(input: TableRequest, headers: string[]): TableRequest {
 // axis suffix. Compare the entire label, never a bag of matching words.
 // Do not let the measurement corroborate itself: a contested change
 // needs independent, exact evidence for the column, verb and operand.
-const spokenIndex = (s: string) =>
-  s.replace(/(?<=\p{Script=Han})[1-9]$/u, (d) => '零一二三四五六七八九'[Number(d)]!)
+// Normalize only one ordinal in a Chinese name. Codes with padding,
+// decimals, dates, ranges and different ordinals stay distinct.
+function spokenIndex(s: string) {
+  const group = /^(\p{Script=Han}+)([1-9]\d?)(\p{Script=Han}*)$/u.exec(s)
+  if (!group || /[零一二三四五六七八九十百千两]$/u.test(group[1]!) ||
+      /^[零一二三四五六七八九十百千两点年月日]/u.test(group[3]!)) return s
+  const num = Number(group[2])
+  const digits = '零一二三四五六七八九'
+  const rank = num < 10 ? '' : (num < 20 ? '' : digits[Math.floor(num / 10)]!) + '十'
+  return group[1]! + rank + (num % 10 ? digits[num % 10]! : '') + group[3]!
+}
+export function sameIndex(left: string, right: string) {
+  return left !== right && spokenIndex(left) === spokenIndex(right)
+}
 export function recordKey(s: string) {
   if (!s || s.length > 26) return
   return gridSound(spokenIndex(s), false)
@@ -208,7 +220,11 @@ export function recordAgreement(left: string, right: string, records: string[], 
   if (names.length > 1) return null
   const name = names[0]
   if (!name) return
-  if (!write && spokenIndex(name) === spokenIndex(left) && spokenIndex(name) === spokenIndex(right)) return name
+  if (
+    (!write || (anchored && exact(name))) &&
+    spokenIndex(name) === spokenIndex(left) &&
+    spokenIndex(name) === spokenIndex(right)
+  ) return name
   if (exact(name)) return
   const suffix = axis && short && recordKey(name) === short ? axis : ''
   if ([left, right].some((s) => s.length !== name.length + suffix.length)) return
@@ -224,7 +240,8 @@ export function recordAgreement(left: string, right: string, records: string[], 
       return anchored && name.length >= 4 && diff.length === 1 && !risky.test(name[diff[0]!]! + term[diff[0]!]!)
     return (
       name.length >= 3 &&
-      diff.length <= Math.floor(name.length / 2) &&
+      (diff.length <= Math.floor(name.length / 2) ||
+        (anchored && gridSound(name) === gridSound(term))) &&
       diff.every((i) => !risky.test(name[i]! + term[i]!) || (i === name.length - 1 && /[1-9]/u.test(name[i]!)))
     )
   }

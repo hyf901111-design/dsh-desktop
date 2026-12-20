@@ -4404,3 +4404,45 @@ it('keeps an append after a missing deck and an extra bullet from creating a sur
   expect(f.presentation.read(key)).toEqual(saved)
   expect(saved.deck?.slides).toHaveLength(1)
 })
+
+it.each([false, true])('checks both the identifier and count unit against the live table, transpose %s', async (transpose) => {
+  const f = spokenMatrix([
+    ['组别', '签约户数', '留守人数', '总产量'],
+    ['三台12组', 20, 45, 19],
+    ['西沙七队', 23, 32, 17],
+  ], transpose)
+  expect(await f.say('把三台十二组的签约户数减三户', '把三台12组的签约户数减3户')).toContain('17')
+  expect(await f.say('把西沙七队的留守人数加一个人', '把西沙7队的留守人数加1人')).toContain('33')
+  expect(await f.say('三台十二组的签约户数是多少')).toContain('17')
+  const before = f.snapshot()
+  await expect(f.say('把三台十三组的签约户数减三户', '把三台12组的签约户数减3户')).rejects.toThrow()
+  await expect(f.say('把三台012组的签约户数减三户', '把三台12组的签约户数减3户')).rejects.toThrow()
+  await expect(f.say('把西沙七队的留守人数增加十户')).rejects.toThrow()
+  await expect(f.say('把西沙七队的签约户数增加三点五户')).rejects.toThrow()
+  await expect(f.say('把三台12组的总产量减少九箱')).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('refuses equivalent spoken indices when two spellings identify separate records', async () => {
+  const f = spokenMatrix([
+    ['部位', '台数', '工时'],
+    ['东楼九区', 12, 45],
+    ['东楼9区', 43, 85],
+  ])
+  const before = f.snapshot()
+  await expect(f.say('把东楼九区的台数增加三台', '把东楼9区的台数增加3台')).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+})
+
+it('corroborates a fully homophonous record only on a unique measurement read', async () => {
+  const f = spokenMatrix([
+    ['示范区', '原料使用量', '时长'],
+    ['流星雨', 23, 25],
+    ['蕨类园', 16, 8],
+  ])
+  const before = f.snapshot()
+  expect(await f.say('刘兴宇的原料使用量是多少', '留星宇的原料使用量是多少')).toContain('23')
+  await expect(f.say('把刘兴宇的原料使用量增加三', '把留星宇的原料使用量增加3')).rejects.toThrow()
+  await expect(f.say('刘兴宇的原料食用量是多少', '留星宇的原料食用量是多少')).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+})
