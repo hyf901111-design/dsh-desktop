@@ -1,10 +1,12 @@
+import { matrixQuery,numberLimit,quotedHeader,type Limit,type MatrixQuery } from './table-constraints'
 import { spokenOrdinal } from '../../shared/command-navigation'
 
 // This phase does not know any cell address or workbook contents. Keep
 // the complete subject for the live resolver; never extract an arbitrary
 // substring as a row/column. Do not ask a model to repair an unmatched edit.
-type Change = { target: string; op: 'set' | 'add' | 'subtract'; amount: number }
+type Change = { target: string; op: 'set' | 'add' | 'subtract'; amount: number; limit?:Limit }
 export type TableRequest =
+  | MatrixQuery
   | { kind: 'value' | 'history' | 'sum' | 'ascending' | 'descending'; target: string; population?: 'today' }
   | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column' }
   | { kind: 'numbers'; changes: Change[]; protect?: string }
@@ -18,7 +20,7 @@ const valid = /^[\p{L}\d·_+.-]{2,52}$/u
 const reject =
   /别|不要|先不|不改|勿|按下|点击|调成|改[成到为]|换成|替换|变更|设置|调[整到小低高大]|设[成为]|加上|减掉|写入|执行|重置|清空|交给/u
 const readForm =
-  /^(.*?)(?:(最近|最后|刚|之前|刚刚)(?:一?次)?(?:有没[有]?|是否)?(?:被|又)?(?:改动|修改|调过|改过)(?:过|了)?|(?:降序|从大到小|从高到低)(?:排(?:序|列)?)?(?:的?结果)?|(?:升序|从小到大|从低到高)(?:排(?:序|列)?)?(?:的?结果)?|(?:总和|合计|总计|加起来|一共)(?:是|有)?(?:多少|几)?|(?:具体)?(?:的?数字|数值|结果)?(?:是|有|等于)?多少|(?:的?数值|是什么数|是多少钱))$/u
+  /^(.*?)(?:(最近|最后|刚|之前|刚刚)(?:一?次)?(?:有没[有]?|是否)?(?:被|又)?(?:改动|修改|调过|改过)(?:过|了)?|(?:降序|从大到小|从高到低)(?:排(?:序|列)?)?(?:的?结果)?|(?:升序|从小到大|从低到高)(?:排(?:序|列)?)?(?:的?结果)?|(?:总和|合计|总计|加起来|一共)(?:是|有)?(?:多少|几)?|(?:具体)?(?:的?数字|数值|结果)?(?:是|有|等于)?多少|(?:(?:的?具体)?的?数值|是什么数|是多少钱))$/u
 const numeric =
   /^([\p{L}\d·_+.-]{2,56}?)(?:的?值)?(改成|改到|改为|修改为|换成|设为|设成|设置为|调至|改|调大|调高|加上|增加|调小|调低|减去|减少|减掉)(-?(?:0|[1-9]\d{0,10})(?:\.\d{1,5})?|[零一二三四五六七八九十两]{1,3})$/u
 const restriction =
@@ -68,7 +70,11 @@ export function tableRequest(input: string): TableRequest | undefined {
       return
     return { kind: 'value', target: correction[1]! }
   }
+  const readMatrix=matrixQuery(words)
+  if(readMatrix)return readMatrix
   if (interrupt.test(words)) return
+  const header=quotedHeader(input)
+  if(header)return header
   const compact = words.replace(/[!。啊吧呀哈哦]+$/u, '').replace(preface, '')
   const query = compact
     .replace(inspect, '')
@@ -115,10 +121,12 @@ export function tableRequest(input: string): TableRequest | undefined {
       axis: name[2]!.startsWith('行') ? 'row' : name[2]!.startsWith('列') ? 'column' : undefined,
     }
   const guard = restriction.exec(compact)
-  const content = guard ? compact.slice(0, guard.index) : compact
+  const boundary=!guard&&/^([^,;]+)[,;](?:只要|但|不过|要求)?(.+?)(?:就(?:可以|行|好))?$/u.exec(compact)
+  const limit=boundary?numberLimit(boundary[2]!):undefined
+  const content = guard ? compact.slice(0, guard.index) : limit&&boundary?boundary[1]!:compact
   if (reject.test(guard?.[1] ?? '') || /别|不|勿|公式/u.test(content)) return
   const parts = content.split(/[,;、](?:并且|然后|另外|同时|再)?(?:把|将)?/u)
-  if (!parts.length || parts.length > 6) return
+  if (!parts.length || parts.length > 6 || limit&&parts.length!==1) return
   const changes: Change[] = []
   for (const part of parts) {
     const m = numeric.exec(part)
@@ -133,7 +141,7 @@ export function tableRequest(input: string): TableRequest | undefined {
     const op = /调[大高]|加上|增加/u.test(m[2]!) ? 'add' : /调[小低]|减[去少掉]/u.test(m[2]!) ? 'subtract' : 'set'
     const amount = scalar(m[3]!)
     if (amount === undefined || (op !== 'set' && amount <= 0)) return
-    changes.push({ target: m[1]!, op, amount })
+    changes.push({ target: m[1]!, op, amount, ...limit&&{limit} })
   }
   if (!guard && changes.length === 1 && !changes[0]!.target.includes('的')) return
   return { kind: 'numbers', changes, ...(guard && { protect: guard[1] }) }

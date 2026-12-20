@@ -196,7 +196,7 @@ export class WorkspaceRunner {
       const edits = (q?: TableRequest) => q?.kind === 'label' || q?.kind === 'numbers'
       const write = edits(candidate) || edits(other)
       if (
-        write ||
+        write || candidate?.kind==='match'||candidate?.kind==='countedSum'||other?.kind==='match'||other?.kind==='countedSum'||
         ((candidate || other) &&
           ![request.text, request.local ?? request.text].some(
             (t) => totalQuestion(t) || calculationQuestion(t) || recentMeasure(t),

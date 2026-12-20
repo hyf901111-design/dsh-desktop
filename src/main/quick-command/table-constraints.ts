@@ -1,0 +1,104 @@
+import { spokenOrdinal } from '../../shared/command-navigation'
+import { enclosed, onlyCourtesy } from './spoken-literal'
+
+export type Limit = { op: 'lt' | 'le' | 'gt' | 'ge' | 'eq'; value: number }
+type Test = { field: string; limit: Limit }
+export type MatrixQuery =
+  | { kind: 'match'; category: string; conditions: Test[]; count: boolean }
+  | { kind: 'countedSum'; target: string; category: string; size: number }
+
+const relation =
+  /^(不少于|不低于|至少|大于等于|不小于|达到|不超(?:过)?|不高于|最多|不多于|不大于|小于等于|超过?|大于|高于|多于|低于|小于|少于|不足|等于)(-?(?:0|[1-9]\d{0,10})(?:\.\d{1,5})?)$/u
+const comparison = new RegExp('^(.{1,40}?)(' + relation.source.slice(1, -1) + ')$', 'u')
+export function numberLimit(raw: string): Limit | undefined {
+  const m = relation.exec(raw)
+  if (!m) return
+  const word = m[1]!
+  const op = /^(?:不少于|不低于|至少|大于等于|不小于|达到)$/u.test(word)
+    ? 'ge'
+    : /^(?:不|最多|小于等于)/u.test(word)
+      ? 'le'
+      : /^(?:超|大于|高于|多于)/u.test(word)
+        ? 'gt'
+        : word === '等于'
+          ? 'eq'
+          : 'lt'
+  return { op, value: Number(m[2]) }
+}
+export function satisfies(x: number, b: Limit) {
+  switch (b.op) {
+    case 'gt':
+      return x > b.value
+    case 'lt':
+      return x < b.value
+    case 'ge':
+      return x >= b.value
+    case 'le':
+      return x <= b.value
+    case 'eq':
+      return x === b.value
+  }
+}
+
+const unsafe =
+  /然后|再把|保留|新增|撤回|放弃|改[成为]|删|替换|写入|点击|执行|打开|生成|发送|如果|取消|别|选择|否定|公式|修改|加载|列宽|粘贴|更新|不想|不要|算了|第[一二三四五六七八九\d]+[行列]|所有工作表/u
+const term = /^[\p{L}\d·_.-]{1,40}$/u
+export function matrixQuery(raw: string): MatrixQuery | undefined {
+  if (unsafe.test(raw)) return
+  const line = raw
+    .replace(/^(?:(?:请你?|麻烦你?|帮我|能不能|替我|给我|先|再|那)){0,5}/u, '')
+    .replace(/[啊吧哈呗呀哦?。!]+$/u, '')
+  const total =
+    /^(?:算算?|计算|汇总|看|查|核对|统计)(?:一下)?(?:刚才|刚刚|刚|当前|这)?(?:看到?|查到?|列出|读到|显示)?的?([一二三四五六七八九十两\d]{1,3})(?:个|条|家|处|位|名|座|组|项)([\p{L}]{1,15})的([\p{L}\d·_]{1,32}?)(?:的)?(?:总和|合计|总计|加起来)(?:(?:是|有)?多少)?$/u.exec(
+      line,
+    )
+  if (total) {
+    const size = spokenOrdinal(total[1]!)
+    if (size) return { kind: 'countedSum', size, category: total[2]!, target: total[3]! }
+  }
+  if (/刚才|之前|上次|刚刚|昨天|今天|选中|筛选|排序|前[一二三四五六七八九\d]/u.test(line)) return
+  // Leave the first character of the field intact (e.g. 查 + 下单金额).
+  const match =
+    /^(?:查|找|看|列|报|显示|告诉我|列出|找出|看看|查查)(?:一下|一遍)?(.+?)的(?:所有)?([\p{L}\d_.-]{1,20}?)(有哪些|是哪些|有几个|有多少|是哪几个|有几条|共有多少个|名单|名称)?$/u.exec(
+      line,
+    )
+  if (!match) return
+  const parts = match[1]!.split(/,?(?:并且|并要求|同时|而且|且|以及|和),?/u)
+  if (!parts.length || parts.length > 5) return
+  const conditions: Test[] = []
+  for (const part of parts) {
+    const parsed = comparison.exec(part)
+    if (!parsed || !term.test(parsed[1]!)) return
+    const limit = numberLimit(parsed[2]!)
+    if (!limit) return
+    conditions.push({ field: parsed[1]!, limit })
+  }
+  return { kind: 'match', category: match[2]!, count: /有几个|有多少|几条|共有多少/u.test(match[3] ?? ''), conditions }
+}
+
+export function quotedHeader(raw: string) {
+  const parts = enclosed(raw)
+  if (parts?.length !== 2) return
+  const [from, to] = parts
+  if (
+    !from ||
+    !to ||
+    !onlyCourtesy(to.after) ||
+    !term.test(from.value) ||
+    !term.test(to.value) ||
+    unsafe.test(from.value + to.value)
+  )
+    return
+  const squash = (s: string) => s.replace(/[\s，,]/gu, '')
+  const label =
+    /^(?:麻烦你?|帮我|请你?|替我|先|把|将){1,5}(?:这张表的?)?(列表头|列名|表头|行标签|行名|行标题|列标题)的?$/u.exec(
+      squash(from.before),
+    )
+  if (!label || !/^(?:改成|修改为|改为|重命名为|替换为|换成)$/u.test(squash(from.after))) return
+  return {
+    kind: 'label' as const,
+    target: from.value,
+    value: to.value,
+    axis: label[1]!.startsWith('行') ? ('row' as const) : ('column' as const),
+  }
+}

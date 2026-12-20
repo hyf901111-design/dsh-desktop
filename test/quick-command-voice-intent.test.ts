@@ -1,5 +1,8 @@
 import { it, expect, vi } from 'vitest'
 import { VoiceIntent, directedSpeech, confirmedTranscript, withoutAddress } from '../src/main/quick-command/voice-intent'
+import { withdrawnRequest } from '../src/shared/spoken-navigation'
+import { workAdmission } from '../src/main/quick-command/workspace-intent'
+import { interfaceVeto } from '../src/main/quick-command/interface-intent'
 import { CommandController } from '../src/main/quick-command/controller'
 
 it('keeps the vocative local until the user asks for a bound action',()=>{
@@ -437,4 +440,18 @@ it('streams a closed, deictic client prefix without admitting it as an operation
     ).toBe(false)
   }
   expect(s.accept(q, 1000, undefined, false, undefined, true, () => false)).toBeUndefined()
+})
+
+it('suspends a quoted change before it can reach either the office or UI planner', () => {
+  for (const text of [
+    '先 Hold 住刚才那个筛选',
+    'hold 一下表格里刚才改过的编号',
+    '把类别筛成全局，前一个操作现在不算数了啊',
+  ]) {
+    expect(withdrawnRequest(text)).toBe(true)
+    expect(interfaceVeto(text)).toBe(true)
+    expect(workAdmission(text, 'spreadsheet')).toBe(false)
+  }
+  expect(withdrawnRequest('查一下 Holdings 的数量')).toBe(false)
+  expect(withdrawnRequest('在备注输入前面的操作不算数了')).toBe(false)
 })

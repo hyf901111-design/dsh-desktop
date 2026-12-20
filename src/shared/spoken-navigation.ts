@@ -18,6 +18,15 @@ export function withdrawnRequest(text: string) {
   // reported speech. ASR can insert punctuation inside even a short veto.
   const compact = request.replace(/[，,。！？!?、；;]/gu,'')
   if (/(?:我(?:们)?|这回|这次|现在)?(?:就|先|还|暂时)?(?:没(?:有)?|不(?:打算|准备|是要)?)(?:发出?|发送|下达|下|给你下|提)(?:任何|什么|这个|这条)?(?:操作|控制|执行|语音)?(?:指令|命令)/u.test(compact)) return true
+  // A spoken suspension and a retraction at the end of an instruction
+  // must both reach the same gate, including on the document path.
+  if (
+    /^(?:请|麻烦|帮我|先|稍微|暂时|给我|你){0,4}hold(?:住|一下|一会儿?|on|$)/iu.test(compact) ||
+    /(?:操作|指令|修改|命令|改动|要求|说的|那句|这句|刚才的|那个)(?:现在|刚才|先|就|都|暂时){0,3}(?:不算数|不作数|作废)(?:了|啦|吧|啊|哦|哈){0,3}$/u.test(
+      compact,
+    )
+  )
+    return true
   // An imperative attributed to another speaker may survive as a clean
   // command in one transcript. Check attribution before routing or review.
   if (/(?:说|讲|提到|表示)(?:过|了)?(?:他|她|自己|对方|他们|她们)(?:刚才|现在|还|也)?(?:想|打算|要|希望|准备|要求|让)/u.test(compact)) return true

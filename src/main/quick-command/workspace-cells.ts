@@ -1,5 +1,6 @@
 import { address, parseRange } from '../../shared/spreadsheet/workbook'
 import type { WorkDocument } from './workspace-document'
+import { satisfies } from './table-constraints'
 import type { TableRequest } from './table-request'
 import type { describeTable } from './workspace-tables'
 import type { metricContext } from './workspace-metrics'
@@ -46,13 +47,13 @@ function resolve(tab: Tab, table: Data, metrics: Metrics, sample: Sample) {
   const allHeaders = headers.map((c) => label(cell(c).value))
   const unique = (f: Field) => allHeaders.filter((h) => h === f.key).length === 1
   const fields = (s: string) => metricsByName.filter((x) => unique(x) && x.key === key(s))
-  const find = (target: string, prior?: Field) => {
+  const find = (target: string, prior?: Field, descriptive=false) => {
     const word = key(target)
     const choices = metricsByName.flatMap((m) => {
       if (!word.endsWith(m.key)) return []
       const head = word.slice(0, -m.key.length)
       const matches = head
-        ? rows.filter((r) => r.key && (head === r.key || head === r.key + '的'))
+        ? rows.filter((r) => r.key && (head === r.key || head === r.key + '的'||descriptive&&head===r.key+key(table.category.name)+'的'))
         : prior
           ? [prior]
           : []
@@ -102,6 +103,52 @@ export function resolveTableRequest(
     sample,
   )
   const proof: CellProof = { sheetId: tab.sheetId, range: sample.range, formulas: [], message: '' }
+  if (request.kind === 'match' || request.kind === 'countedSum') {
+    const category = key(tab.table.category.name)
+    if (
+      !category ||
+      key(request.category) !== category ||
+      allHeaders.filter((h) => h === category).length !== 1 ||
+      !rows.length ||
+      rows.some((row) => !row.key) ||
+      new Set(rows.map((row) => row.key)).size !== rows.length
+    )
+      throw Error(missing)
+    if (request.kind === 'countedSum') {
+      if (rows.length !== request.size) throw Error('当前表共 ' + rows.length + ' 项，与提到的数量不符，请明确求和范围')
+      const field = one(fields(request.target))
+      return {
+        answer:
+          '当前表 ' +
+          rows.length +
+          ' 个' +
+          tab.table.category.name +
+          '，' +
+          field.name +
+          '合计 ' +
+          calculate(field).total,
+      }
+    }
+    // Only evaluate predicates on complete, uniquely named series. A
+    // missing value is unknown rather than zero or a negative result.
+    const tests = request.conditions.map(({ field, limit }) => {
+      const metric = one(fields(field))
+      const { values } = calculate(metric)
+      if (values.length !== rows.length || rows.some((r) => !Number.isFinite(values[r.index - 1]))) throw Error(missing)
+      return { name: metric.name, values, limit }
+    })
+    const hits = rows.filter((row) => tests.every((t) => satisfies(t.values[row.index - 1]!, t.limit)))
+    const total = '符合条件的' + tab.table.category.name + '共 ' + hits.length + ' 项'
+    if (!hits.length || request.count) return { answer: total }
+    const names = hits
+      .slice(0, 8)
+      .map(
+        (row) =>
+          row.name +
+          (hits.length === 1 ? '（' + tests.map((t) => t.name + ' ' + t.values[row.index - 1]).join('，') + '）' : ''),
+      )
+    return { answer: total + (hits.length > 8 ? '，前 8 项' : '') + '，' + names.join('、') }
+  }
   if (request.kind === 'label') {
     const rowsAcross = tab.table.seriesBy === 'rows'
     const names = [
@@ -150,6 +197,7 @@ export function resolveTableRequest(
         Math.abs(result - value) > Number.EPSILON * Math.abs(result)
       )
         throw Error('不能精确表示修改后的数字，未修改')
+      if(change.limit&&!satisfies(value,change.limit))throw Error('结果不满足指定的数值限制，整组未修改')
       return write(ref, value)
     })
     if (request.protect !== undefined) {
@@ -167,7 +215,7 @@ export function resolveTableRequest(
     return { operations, proof }
   }
   if (request.kind === 'value' || request.kind === 'history') {
-    const { row, field, ref } = find(request.target)
+    const { row, field, ref } = find(request.target,undefined,true)
     const value = calculate(field).values[row.index - 1]
     if (value === undefined) throw Error('未读到可确认的数值')
     const reply = row.name + '，' + field.name + ' ' + value + '（' + ref + '）'

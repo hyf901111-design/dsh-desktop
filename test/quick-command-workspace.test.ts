@@ -2382,3 +2382,36 @@ it('cites a verified excerpt or checks an existing numbered requirement without 
   expect(f.after()).toEqual(before)
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it.each([false, true])(
+  'intersects numeric conditions from two named axes without changing the sheet, transposed %s',
+  async (transpose) => {
+    const f = shipmentTable(transpose)
+    const before = f.snapshot()
+    expect(await f.say('读一下华柳区车间的交付量具体数值')).toMatch(/交付量 16/)
+    expect(await f.say('查计划量超过11且交付量至少16的车间')).toMatch(/华柳区.*21.*16/)
+    expect(await f.say('找计划量超过11且交付量不超过8的车间')).toContain('共 0 项')
+    expect(await f.say('找计划量不少于11且返工量小于等于5的车间有几个')).toContain('共 2 项')
+    expect(await f.say('汇总刚才看的两个车间的交付量总和')).toContain('交付量合计 24')
+    await expect(f.say('汇总刚才看的三个车间的交付量总和')).rejects.toThrow(/数量/)
+    await expect(f.say('查计划量超12且库存数量超3的车间')).rejects.toThrow()
+    await expect(f.say('查计划量超12的车间', '查计划量超13的车间')).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  },
+)
+it('checks the computed bound at the destination and disallows partial or disputed limits', async () => {
+  const f = shipmentTable()
+  const before = f.snapshot()
+  const a = '把华柳区的返工量改成6，不超5就行'
+  await expect(f.say(a)).rejects.toThrow(/数值限制/)
+  await expect(f.say('把华柳区的返工量增加1，最多5')).rejects.toThrow(/数值限制/)
+  await expect(f.say(a, a.split('，')[0]!)).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  await f.say('把华柳区的返工量调低2，至少3')
+  await f.say('把列表头的『返工量』改为“返工件数”吧')
+  expect(f.cells('C1')[0]?.[0]?.value).toBe('返工件数')
+  expect(f.cells('C3')[0]?.[0]?.value).toBe(3)
+  expect(f.cells('D3')[0]?.[0]?.formula).toBe('=B3-C3')
+  expect(f.model).not.toHaveBeenCalled()
+})
