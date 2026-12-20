@@ -1,11 +1,12 @@
 import { predicates, satisfies, type Test } from './table-constraints'
 import { queryDimension } from './matrix-vocabulary'
+import { matchesDimensionLabel, matchesLabel, type LiveFilter } from './table-filter'
 import { categories } from './table-question'
 
 type Reduction = 'sum' | 'mean' | 'gap' | 'values' | 'min' | 'max' | 'count' | 'list' | 'share'
 type Selection =
   | { by: 'names'; labels: string[] }
-  | { by: 'predicate'; conditions: Test[]; category?: string; expected?: number }
+  | { by: 'predicate'; conditions: Test[]; category?: string; expected?: number; filter?: LiveFilter }
   | { by: 'previous' }
 
 export type Inquiry = {
@@ -131,6 +132,7 @@ export function evaluateInquiry(request: Inquiry, matrix: Matrix, previous?: Rea
     ]
   }
   let hits: Member[]
+  let basis = ''
   if (selection.by === 'previous') {
     if (!previous || previous.seriesBy !== seriesBy || !previous.indices.length)
       throw Error('刚才的结果范围已失效，请重新说出条件')
@@ -139,12 +141,27 @@ export function evaluateInquiry(request: Inquiry, matrix: Matrix, previous?: Rea
   } else if (selection.by === 'predicate') {
     if (
       selection.category &&
+      !(selection.filter && (selection.category === (seriesBy === 'columns' ? '行' : '列') || selection.category === '记录')) &&
       !categories(category).includes(normalized(selection.category)) &&
       !queryDimension(category, normalized(selection.category))
     )
       throw Error(bad)
     const tests = selection.conditions.map((c) => ({ data: numeric(c.field), limit: c.limit }))
-    hits = rows.filter((r) => tests.every((t) => satisfies(t.data.values[r.index - 1]!, t.limit)))
+    // Evaluate relative limits against the whole original population,
+    // including records that a second condition will later exclude.
+    const { filter } = selection
+    let include = (_: Member) => true
+    if (filter?.by === 'mean') {
+      const data = numeric(filter.field)
+      const threshold = number(data.values.reduce((sum, x) => sum + x, 0) / rows.length)
+      tests.push({ data, limit: { op: filter.op, value: threshold } })
+      basis = data.name + '全表平均 ' + threshold + '，'
+    } else if (filter?.by === 'label') {
+      if (!matchesDimensionLabel(category, normalized(filter.dimension)) || rows.some((r) => !r.key))
+        throw Error(bad)
+      include = (row) => matchesLabel(filter, row.key)
+    }
+    hits = rows.filter((r) => include(r) && tests.every((t) => satisfies(t.data.values[r.index - 1]!, t.limit)))
     if (selection.expected !== undefined && selection.expected !== hits.length)
       throw Error('当前范围有 ' + hits.length + ' 项，与所说的 ' + selection.expected + ' 项不符，请指定记录')
   } else {
@@ -164,10 +181,10 @@ export function evaluateInquiry(request: Inquiry, matrix: Matrix, previous?: Rea
     if (new Set(hits).size !== hits.length) throw Error(bad)
   }
   if (op === 'list' || op === 'count' || op === 'share') {
-    if (selection.by !== 'predicate' || !selection.conditions.length || columns.length || !rows.length) throw Error(bad)
-    const result = '符合条件的' + category + '共 ' + hits.length + ' 项'
+    if (selection.by !== 'predicate' || (!selection.conditions.length && !selection.filter) || columns.length || !rows.length) throw Error(bad)
+    const result = basis + '符合条件的' + category + '共 ' + hits.length + ' 项'
     const details =
-      hits.length === 1 && op === 'list'
+      hits.length === 1 && op === 'list' && selection.conditions.length > 0
         ? '（' +
           selection.conditions
             .map((test) => {

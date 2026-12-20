@@ -41,7 +41,11 @@ function transform(input: TableRequest, visit: Visitor): TableRequest {
           selection.by === 'names'
             ? { ...selection, labels: selection.labels.map(record) }
             : selection.by === 'predicate'
-              ? { ...selection, conditions: selection.conditions.map((c) => ({ ...c, field: measure(c.field) })) }
+              ? {
+                  ...selection,
+                  conditions: selection.conditions.map((c) => ({ ...c, field: measure(c.field) })),
+                  ...(selection.filter?.by === 'mean' && { filter: { ...selection.filter, field: measure(selection.filter.field) } }),
+                }
               : selection,
       }
     }

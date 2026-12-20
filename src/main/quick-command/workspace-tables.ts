@@ -35,7 +35,8 @@ export function spokenDestination(raw:string) {
 
 // Rows and columns are symmetric. Choose an orientation by matching the
 // requested measures to actual headers. No application-specific column names.
-export function describeTable(sample:Sample,instruction:string,chartAxis?:Table['seriesBy'], measureCue?:(name:string,category:string)=>boolean):Table|undefined{
+export function describeTable(sample:Sample,instruction:string,chartAxis?:Table['seriesBy'], measureCue?:(name:string,category:string)=>boolean,
+  recordCue?:(name:string)=>boolean):Table|undefined{
   const {cells}=sample
   const origin=parseRange(sample.range)
   if(cells.length<2||!cells[0]||cells[0].length<2)return
@@ -60,6 +61,15 @@ export function describeTable(sample:Sample,instruction:string,chartAxis?:Table[
   // In a follow-up to a verified plot, record labels can also look like
   // headers in a transposed view. Keep the orientation of the plot.
   if(chartAxis==='columns'||chartAxis==='rows')return chartAxis==='columns'?a:b
+  if (recordCue) {
+    // A query solely about names has no numeric header to score. Look
+    // for positive evidence on one axis, never infer it from a zero hit.
+    const matches = (t: Table) => Array.from({ length: t.records }, (_, i) =>
+      value(t.seriesBy === 'columns' ? cells[i + 1]![0] : cells[0]![i + 1]),
+    ).some((v) => typeof v === 'string' && recordCue(v))
+    const candidates = [a, b].filter(matches)
+    return candidates.length === 1 ? candidates[0] : undefined
+  }
   const score=(t:Table)=>t.measures.reduce((n,m)=>n+(instruction.includes(m.name)?m.name.length:0),0)
   if(score(a)!==score(b))return score(a)>score(b)?a:b
   // A row label can look exactly like a column label. Use the orientation

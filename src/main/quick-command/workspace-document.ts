@@ -12,6 +12,7 @@ import { planAdjustment } from './slide-adjustment'
 import {verifyFormatting} from '../presentation/voice-format'
 import { checkFields, checkedPages } from './inspect-presentation'
 import { IncompleteSlide, templateRequirements, orderedThemes, missingThemes, requestedSlideCount, compileTemplateSlide, presentationTemplate, singleFieldPlan, templateGuide, addressablePage, bindPresentationFields, fieldGuide, requestedSlides, styleAnswer, literalAnswer, slideQuery } from './workspace-presentation'
+import { matchesLabel } from './table-filter'
 import { checkFormulaReferences } from './formula-references'
 import { address, parseRange, rangeAddress, safeFormula, type Range } from '../../shared/spreadsheet/workbook'
 import { capabilityArgumentIssue } from '../../../packages/dsh-research-task-runtime/client-capabilities.js'
@@ -141,7 +142,8 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
         typed?.kind === 'cellStyle'
           ? typed.conditions.map(c=>c.field).join(' ')
           : typed?.kind === 'inquiry'
-          ? [...typed.measures,...(typed.selection.by==='predicate'?typed.selection.conditions.map(c=>c.field):[])].join(' ')
+          ? [...typed.measures,...(typed.selection.by==='predicate'?typed.selection.conditions.map(c=>c.field):[]),
+              ...(typed.selection.by==='predicate'&&typed.selection.filter?.by==='mean'?[typed.selection.filter.field]:[])].join(' ')
           : typed?.kind === 'numbers'
             ? typed.changes.map((c) => {
                 const key = c.target.split('的').at(-1)!
@@ -152,6 +154,8 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
               ? typed.target.split('的').at(-1)
               : undefined
       const byMeasure = [scope.tableRequest, scope.tableWitness].map(metricNames).filter(Boolean).join(' ')
+      const selection = scope.tableRequest?.kind === 'inquiry' && scope.tableRequest.selection
+      const search = selection && selection.by === 'predicate' && selection.filter
       const table =
         !scope.selected && samples[0]
           ? describeTable(
@@ -162,6 +166,7 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
                 ? (name, category) =>
                     metricForms(name, category, scope.intent === 'read').some((form) => measurementCue(byMeasure, form))
                 : undefined,
+              search && search.by === 'label' && !byMeasure.trim() ? (s) => matchesLabel(search, s) : undefined,
             )
           : undefined
       const truncated=!scope.selected&&(width<cols||height<rows)

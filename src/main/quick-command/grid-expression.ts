@@ -1,4 +1,5 @@
 import { spokenOrdinal } from '../../shared/command-navigation'
+import { filterPrompt } from './table-filter'
 import { gridConditions } from './spoken-grid'
 import type { Inquiry } from './table-inquiry'
 
@@ -124,6 +125,16 @@ export function gridExpression(text: string): Inquiry | undefined {
 // clauses separately so "filter by X, then sum Y" never operates the
 // filter toolbar or accidentally reduces the whole sheet.
 export function subsetProjection(raw: string): Inquiry | undefined {
+  const contextual = filterPrompt(raw)
+  if (contextual) {
+    const { selection, projection, op } = contextual
+    if (!projection) return { kind: 'inquiry', selection, op, measures: [] }
+    const q = gridExpression('计算' + projection)
+    if (q?.selection.by === 'predicate' && !q.selection.category && !q.selection.conditions.length &&
+        !q.selection.expected && !q.selection.filter && !q.project && q.measures.length === 1)
+      return { ...q, selection }
+    return
+  }
   const projected=matrixProjection(raw)
   if(projected)return projected
   if (

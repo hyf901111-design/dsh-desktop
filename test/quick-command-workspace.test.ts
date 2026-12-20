@@ -4082,3 +4082,43 @@ it('does not silently choose a stock measure when the same item has another colu
   expect(f.snapshot()).toEqual(before)
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it.each([false, true])(
+  'binds a whole-table benchmark and a literal name filter without changing the view, rotated %s',
+  async (rotated) => {
+    const f = spokenMatrix(
+      [
+        ['库区名称', '存放时间', '到货批次', '清点数'],
+        ['云冈北库', 11, 1, 4],
+        ['云冈南库', 20, 5, 3],
+        ['临江北库', 40, 1, 10],
+        ['站前东库', 1, 7, 8],
+      ],
+      rotated,
+    )
+    const before = f.snapshot()
+    expect(await f.say('看看存放时间比平均高的库区是哪几个')).toMatch(/平均 18.*2 项.*云冈南库、临江北库/)
+    expect(await f.say('帮我统计存放时间超过平均值且到货批次至少三的库区有几个')).toContain('共 1 项')
+    expect(await f.say('筛选出名称中带北的库区，算它们的清点数总和')).toContain('14')
+    expect(await f.say('找出库区名称以云冈开头的记录有哪些')).toContain('云冈北库、云冈南库')
+    expect(await f.say('帮我算名称以南库结尾的记录有几条')).toContain('共 1 项')
+    await expect(f.say('找出名称中带北的记录有哪些', '找出名称中带南的记录有哪些')).rejects.toThrow()
+    await expect(f.say('看看存放时间高于平均的库区有哪些', '看看存放时间低于平均的库区有哪些')).rejects.toThrow()
+    await expect(f.say('统计名字里含北的港口有几个')).rejects.toThrow()
+    await expect(f.say('筛出货物名称带北的库区，算它们的清点数总和')).rejects.toThrow()
+    expect(f.model).not.toHaveBeenCalled()
+    expect(f.snapshot()).toEqual(before)
+  },
+)
+it('keeps name filters and statistical comparisons out of destructive, reported or compound editing instructions', async () => {
+  const { filterPrompt } = await import('../src/main/quick-command/table-filter')
+  for (const s of [
+    '查下名称中不带东的门店有几家',
+    '他说看看人数比平均值高的学校有哪些',
+    '筛出时间高于平均值的工单再填入表尾',
+    '标记均价比平均低的店铺',
+    '统计产量低于平均值或成本超过八的企业有几家',
+    '看看产品中带甲的是哪些算了',
+  ])
+    expect(filterPrompt(s), s).toBeUndefined()
+})
