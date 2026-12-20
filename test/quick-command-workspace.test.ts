@@ -3899,3 +3899,18 @@ it('preserves the numeral style and refuses partial, duplicated, decimal and typ
   ])
     expect(replaceCount(s, 36, 13), s).toBeUndefined()
 })
+
+it('marks a refused text plan as unchanged only before apply, then verifies a named list item with a spoken count', async () => {
+  const f = trainingSlides(),
+    before = f.after()
+  const { UnappliedField } = await import('../src/main/quick-command/workspace-intent')
+  await expect(f.say('第三页左侧正文里的外勤改成值班')).rejects.toBeInstanceOf(UnappliedField)
+  expect(f.after()).toEqual(before)
+  const items = f.view(3)
+  await f.say('请把第四页最后一条换成备好32箱物资', '第四页最后一条换成备好三十二箱物资')
+  expect(f.view(3)).toEqual(items.map((e) => ({ ...e, text: e.text.replace('留好巡检记录', '备好32箱物资') })))
+  const updated = f.after()
+  await expect(f.say('第四页最后一条换成备好 42 箱物资', '第四页最后一条换成备好四十箱物资')).rejects.toThrow()
+  expect(f.after()).toEqual(updated)
+  expect(f.model).not.toHaveBeenCalled()
+})

@@ -622,3 +622,19 @@ it('does not accept a second operation, private content or an indirect reference
     expect(deckCheck(phrase), phrase).toBeUndefined()
   }
 })
+
+it('resolves an end-relative list position only in a verified unchanged presentation with an absolute page and agreed copy', async () => {
+  const { independentWork } = await import('../src/main/quick-command/workspace-intent')
+  const binding = { mode: 'presentation', ownerAccountId: 'u', generation: 'g', sessionId: 's' }
+  const text = '请把第四页最后一条换成备好32箱物资'
+  const req = { binding, text, local: '第四页最后一条换成备好三十二箱物资' }
+  expect(independentWork(req, binding)).toBe(false)
+  expect(independentWork(req, binding, false, true)).toBe(true)
+  for (const q of [
+    { ...req, readOnly: true },
+    { ...req, local: req.local.replace('十二', '十') },
+    { ...req, local: text.replace('第四', '第二') },
+    { ...req, local: '这页最后一条改成备好32箱物资', text: '这页最后一条改成备好32箱物资' },
+  ])
+    expect(independentWork(q, binding, false, true)).toBe(false)
+})

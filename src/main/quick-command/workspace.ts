@@ -4,7 +4,7 @@ import { explicitMove, layoutQuestion } from './workspace-layout'
 import { calculationQuestion, rankingDimension, recentMeasure, savedMeasureQuestion, totalQuestion } from './workspace-questions'
 import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
 import { chartAgreement, spokenChart, sheetUndoKind, sheetUndoKinds, spokenDestination } from './workspace-tables'
-import { corroboratingColumnRead, slideControl, literalFence, slideRequest, type SlideRequest } from './slide-request'
+import { corroboratingColumnRead, slideControl, literalFence, slideRequest, sameSection, type SlideRequest } from './slide-request'
 import { slideAddress } from './slide-address'
 import { deckCheck, sameDeckCheck, type DeckCheck } from './editor-inspection'
 import { dictatedPage } from './slide-append'
@@ -20,7 +20,7 @@ import { possessiveWitness, rankWitness, tableControl, tableRequest, type TableR
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
-import { clearQuestion, UnansweredRead, UnresolvedWorkScope, modelObject, deniedWork, explicitPages, inquiryOnly, namedModes, sameBinding, workMode, type WorkBinding, type WorkMode, type WorkRequest } from './workspace-intent'
+import { clearQuestion, UnansweredRead, UnappliedField, UnresolvedWorkScope, modelObject, deniedWork, explicitPages, inquiryOnly, namedModes, sameBinding, workMode, type WorkBinding, type WorkMode, type WorkRequest } from './workspace-intent'
 import { protectedAssignment, protectedColumn, visualAssignment } from './workspace-visual'
 import { pairedCopy, type SpokenCopy } from './spoken-copy'
 import { confirmedTemplateBrief, directStyleLookup, literalRead, slideQuery, presentationAgreement, FieldQuestion, presentationActions, matchesPresentationUndo } from './workspace-presentation'
@@ -351,7 +351,7 @@ export class WorkspaceRunner {
         const write = section?.kind === 'point' || section?.kind === 'font' || section?.kind === 'fieldCopy' || section?.kind==='order'
         if (
           !section ||
-          ((write || request.local) && !isDeepStrictEqual(section, other)) ||
+          ((write || request.local) && !sameSection(section,other)) ||
           (write && (request.readOnly || inquiryOnly(request)))
         )
           return
@@ -827,6 +827,32 @@ export class WorkspaceRunner {
                 // preserve an independent assignment later in the queue.
                 await confirm()
                 if(epoch===this.undoEpoch) throw new UnansweredRead(error.message)
+              }
+              // planChanges has no write capability. A declined field
+              // replacement is distinct from a lost save receipt. Never
+              // carry page-relative, creation or selection state across it.
+              if (
+                scope.intent === 'edit' &&
+                !scope.selected &&
+                !scope.relativePage &&
+                !probe &&
+                !pendingChoice &&
+                !request.following &&
+                !request.opening &&
+                !request.readOnly &&
+                request.local &&
+                ((scope.mode === 'presentation' && scope.actions.join() === 'text') ||
+                  (scope.mode === 'spreadsheet' &&
+                    scope.actions.join() === 'write' &&
+                    scope.tableRequest?.kind === 'numbers')) &&
+                position.revision !== undefined &&
+                position.revision === doc.revision &&
+                epoch === this.undoEpoch &&
+                error instanceof Error &&
+                error.constructor === Error
+              ) {
+                await confirm()
+                if (epoch === this.undoEpoch) throw new UnappliedField(error.message)
               }
               // A short follow-up can only pick one of the two offered fields
               // in this exact document. Never cache a generated write or data.

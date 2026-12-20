@@ -11,7 +11,7 @@ import { calculationQuestion, protectedTableRead } from './workspace-questions'
 import { confirmsSeries, newSeries } from './workspace-metrics'
 import { fieldTarget, hasPresentationField, preservesOtherFields, quotedChange } from './workspace-fields'
 import { sheetUndoKind, spokenChart } from './workspace-tables'
-import { slideControl, slideRequest, literalFence } from './slide-request'
+import { slideControl, slideRequest, sameSection, literalFence } from './slide-request'
 import { recentText } from './recent-text'
 import { cellStyle } from './table-appearance'
 import { adjustmentCue } from './slide-adjustment'
@@ -164,6 +164,10 @@ export function modelObject(raw:string):Record<string,any> {
 // cancelled recognition must never be mistaken for a missed classification.
 export class UnresolvedWorkScope extends Error {}
 
+// An in-place assignment rejected before apply, with a verified unchanged
+// revision. Distinguish from an uncertain receipt or a failed transition.
+export class UnappliedField extends Error {}
+
 // This is only raised for an unanswered read with no mutation. It
 // cannot be used to authorise a relative edit after an uncertain save.
 export class UnansweredRead extends Error {}
@@ -180,7 +184,7 @@ export function clearQuestion(request: WorkRequest) {
 
 // An unrelated, fully specified assignment after a miss still goes
 // through normal classification, live target resolution and verification.
-export function independentWork(request: WorkRequest, previous: WorkBinding | undefined, afterQuestion = false) {
+export function independentWork(request: WorkRequest, previous: WorkBinding | undefined, afterQuestion = false, fixedFields = false) {
   const { text, local, binding, observed } = request
   if (
     !binding ||
@@ -233,9 +237,9 @@ export function independentWork(request: WorkRequest, previous: WorkBinding | un
     return (
       point.kind === 'point' &&
       !point.rewrite &&
-      point.index > 0 &&
+      (point.index > 0 || ((afterQuestion || fixedFields) && point.index < 0)) &&
       !point.protect &&
-      isDeepStrictEqual(point, slideRequest(local))
+      sameSection(point, slideRequest(local))
     )
   const copy = pairedCopy(text, local)
   return !!copy && !copy.implicitColumns && !copy.pairedColumns && copy.words === copy.other

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { spokenOrdinal } from '../../shared/command-navigation'
 import { fieldCommand, type FieldCommand } from './slide-fields'
 import { syllables } from './interface-sounds'
@@ -66,6 +67,22 @@ function order(tail: string) {
 const quote = /^(?:“([^“”]+)”|「([^「」]+)」|"([^"]+)")$/u
 const opFont =
   /^(?:左右(?:两|二|2)?(?:栏|列|边|侧)|两(?:栏|列|边|侧))(?:的)?(?:字体|字型)(?:给我)?(?:调整[成为]?|设为|改成|弄成|调成|保持|变成)?(?:统一|一致)(?:的|起来|一下)?(?:,?(?:看起来)?(?:自然(?:一?点|些)|别太突兀))?$/u
+
+// Numbered fields may use either spelling of the same small count.
+// Preserve the cloud copy verbatim. Compare *all* text, the unit and
+// every coordinate, and never normalize an ID, a date or an ordinal.
+function countedCopy(input: string) {
+  return input.replace(
+    /(?<![第点.零一二两三四五六七八九十百千万\d])([一二两三四五六七八九]?十[一二三四五六七八九]?|[1-9]\d?|[一二两三四五六七八九])(?=分钟|小时|公里|千克|公斤|[个台份次张人位根桶箱天件周])/gu,
+    (s) => String(spokenOrdinal(s) ?? s),
+  )
+}
+export function sameSection(a: SlideRequest, b: SlideRequest | undefined) {
+  if (isDeepStrictEqual(a, b)) return true
+  if (a.kind !== 'point' || b?.kind !== 'point' || a.rewrite || b.rewrite || !/\d/u.test(a.value + b.value))
+    return false
+  return isDeepStrictEqual({ ...a, value: countedCopy(a.value) }, { ...b, value: countedCopy(b.value) })
+}
 
 export function slideRequest(raw: string): SlideRequest | undefined {
   if (!raw || raw.length > 150 || /[\r\n]/u.test(raw)) return
@@ -155,13 +172,14 @@ export function slideRequest(raw: string): SlideRequest | undefined {
     if (!index || (line[3] && (!protect || protect === index))) return
     const quoted = quote.exec(line[2]!)?.slice(1).find(Boolean)
     const topic = /^(?:突出|强调|体现|围绕)?([\p{L}\d·]{3,32})的(?:表述|说法|表达(?:方式)?|措辞)$/u.exec(line[2]!)?.[1]
-    const literal = /^\p{Script=Han}{3,40}$/u.test(line[2]!) && !describesRewrite(line[2]!) &&
+    const literal = /^[\p{Script=Han}\d]{3,40}$/u.test(line[2]!) && /\p{Script=Han}{2}/u.test(line[2]!) &&
+      !/\d{5}|\d\s+\d/u.test(raw) && !/\d(?!\d|分钟|小时|公里|千克|公斤|[个台份次张人位根桶箱天件周])/u.test(line[2]!) && !describesRewrite(line[2]!) &&
       !/表达|说法|措辞|描述|换个|^更|口语|扩写|缩写|客观|有趣|文案|正式|简练|简单|一点|版本|适合|润色|概括|归纳|关于|一[段句个]|更[加短好]|原文|精简|突出|强调|重点|简洁|简短|意思|一下|一些|一点|尽量|翻译|内容|围绕|表述|改写|口吻|语气|风格|具体|专业|活泼|文字|例子|保持|不动|不变|[吗呢吧啊]$/u.test(line[2]!)
       ? line[2] : undefined
     const value = quoted ?? topic ?? literal
     if (
       !value ||
-      !raw.includes(value) ||
+      !(literal === value && /\d/u.test(value) ? raw.replace(/[ \t]+/gu,'').includes(value) : raw.includes(value)) ||
       value.length > 72 ||
       neg.test(value) ||
       edit.test(value) ||
