@@ -20,6 +20,26 @@ export function stripCategory(subject: string, category: string) {
   return tails[0]!
 }
 
+// Turn a counted verb phrase into a candidate metric, keeping the entire
+// noun: "寄出了多少封信" and "寄出信数". It can match only a *count*, never a
+// price, net amount, forecast or arbitrary substring in a longer header.
+function countStem(phrase: string, spoken = false) {
+  const question =
+    spoken &&
+    /^(\p{Script=Han}{1,6}?)(?:(?<=[出进回去])[去来])?了?多少[个条座组处项件笔张趟批台只包份箱部套本封辆单枚间名家位](\p{Script=Han}{1,9}?)(?:了|呢)?$/u.exec(
+      phrase,
+    )
+  const label = question ? question[1]! + question[2]! : /^(\p{Script=Han}{2,16}?)(?:数量|数)$/u.exec(phrase)?.[1]
+  if (
+    !label ||
+    /待|未|不|没|想|要|需|计划|预计|超过|不足|前天|昨天|今天|明天|上次|一共|合计|净额|金额|价格|单价|成本|收入|比例|百分|利率/u.test(
+      label,
+    )
+  )
+    return
+  return label.replace(/^(?:销售|售出|卖出|卖)(?=.)/u, '售').replace(/^(?:采购|购买|买入|购入|买)(?=.)/u, '购')
+}
+
 export async function readMeasure<T extends Field>(
   phrase: string,
   fields: T[],
@@ -33,6 +53,16 @@ export async function readMeasure<T extends Field>(
   if (all.includes(direct) || !direct || !plain.test(phrase)) throw Error(missing)
   const simple = fields.filter((f) => f.key.replace(/(?:数量|数|量)$/u, '') === direct)
   if (simple.length === 1 && unique(simple[0]!)) return simple[0]!
+  const subject = countStem(direct, true)
+  if (subject) {
+    const hits = all.filter((h) => countStem(h) === subject)
+    if (hits.length > 1) throw Error(missing)
+    if (hits.length === 1) {
+      const hit = fields.find((f) => f.key === hits[0])
+      if (!hit) throw Error(missing)
+      return hit
+    }
+  }
   // Do not use a language model to choose between duplicate columns,
   // merge two different questions, or compute a missing quantity.
   if (

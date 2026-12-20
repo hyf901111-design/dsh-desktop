@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from 'node:fs'
+import { readMeasure } from '../src/main/quick-command/table-question'
 import { CommandSelection } from '../src/preload/command-selection'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -2472,3 +2473,40 @@ it.each([false, true])(
     expect(f.snapshot()).toEqual(initial)
   },
 )
+
+it('resolves counted objects in multiple domains without confusing quantity, direction, or monetary values', async () => {
+  const ask = vi.fn(async () => '{"skip":true}')
+  const question = (phrase: string, heads: string[]) =>
+    readMeasure(
+      phrase,
+      heads.map((name) => ({ key: name, name })),
+      heads,
+      ask,
+    )
+  const labels = ['寄出信数', '寄回信数', '购书金额', '购书数', '售房数', '售房总额']
+  for (const [spoken, name] of [
+    ['寄出去了多少封信', '寄出信数'],
+    ['买了多少本书', '购书数'],
+    ['卖出去多少套房了', '售房数'],
+    ['购买书数', '购书数'],
+  ] as const) {
+    expect((await question(spoken, labels)).name).toBe(name)
+  }
+  await expect(question('买进多少本书', ['买进书数', '买进书数量'])).rejects.toThrow(/表头/)
+  expect(ask).not.toHaveBeenCalled()
+  await expect(question('买了多少本书', ['购书金额', '预计购书数'])).rejects.toThrow()
+})
+
+it('releases a slow read-only field guess before a later exact request, even if transport ignores abort', async () => {
+  const f = shipmentTable()
+  const initial = f.snapshot()
+  let observed: AbortSignal | undefined
+  f.model.mockImplementationOnce(async (_, signal) => {
+    observed = signal
+    return new Promise<string>(() => {})
+  })
+  await expect(f.say('紫竹区这一行重新做了多少件？')).rejects.toThrow(/匹配指标超时/)
+  expect(observed?.aborted).toBe(true)
+  expect(await f.say('表里哪一个车间返工最多？')).toContain('华柳区')
+  expect(f.snapshot()).toEqual(initial)
+})

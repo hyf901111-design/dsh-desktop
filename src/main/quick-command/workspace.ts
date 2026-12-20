@@ -431,12 +431,6 @@ export class WorkspaceRunner {
       leaseSignal.throwIfAborted()
       if(!sameBinding(binding,this.current()))throw Error('工作区已切换，已停止操作')
     }
-    const ask=async(prompt:string)=>{
-      guard()
-      const result=await this.port.model(prompt,leaseSignal)
-      guard()
-      return result
-    }
     guard()
     const last=this.last&&sameBinding(binding,this.last.binding)?this.last:undefined
     // An attempted change is a boundary for undo, even when it fails
@@ -453,6 +447,38 @@ export class WorkspaceRunner {
     if(!scope&&binding?.mode==='presentation'&&request.local&&disputedEditNumbers(request.text,request.local))
       throw Error('两次识别的数字不一致，原稿未改。请重说原文和要替换的数字')
     if(!scope) throw Error('没有确认要操作的文档或范围，请说清要改哪里')
+    // A speculative column synonym must not monopolise the serial
+    // command queue. Share one budget across all predicates, even when
+    // the account transport takes extra time to honour cancellation.
+    let fieldDeadline: number | undefined
+    const ask = async (prompt: string) => {
+      guard()
+      if (!scope.tableRequest || scope.intent !== 'read') {
+        const result = await this.port.model(prompt, leaseSignal)
+        guard()
+        return result
+      }
+      const left = (fieldDeadline ??= Date.now() + 3200) - Date.now()
+      const clarify = () => Error('匹配指标超时，请直接说表头名称')
+      if (left <= 0) throw clarify()
+      const call = new AbortController()
+      const signal = AbortSignal.any([leaseSignal, call.signal])
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        const timeout = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            const error = clarify()
+            reject(error)
+            call.abort(error)
+          }, left)
+        })
+        const result = await Promise.race([this.port.model(prompt, signal), timeout])
+        guard()
+        return result
+      } finally {
+        clearTimeout(timer)
+      }
+    }
     if(scope.editorText&&!pendingChoice)request={...request,text:scope.editorText}
     if(scope.intent==='read'&&epoch===this.undoEpoch)this.last=last
     if(request.readOnly&&scope.intent!=='read')throw Error('上一步未完成，已跳过后续修改')
