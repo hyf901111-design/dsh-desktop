@@ -194,14 +194,19 @@ export function tableRequest(input: string): TableRequest | undefined {
   const header=quotedHeader(input)
   if(header)return header
   const compact = words.replace(/,?(?:[!。啊吧呀哈哦]+)$/u, '').replace(preface, '')
-  const query = compact
+  // "…现在的用量" and "…的用量现在是多少" both address the
+  // present snapshot. Limit tense markers to a single read intersection.
+  const readingText = compact
+    .replace(/^([^的,]{2,42}?)(?:目前|现在|眼下)的(?=[^的,]{2,38}$)/u, '$1的')
+    .replace(/^([^的,]{2,40}的[^的,]{2,30}?)(?:目前|现在|眼下)(?=(?:是|有)?多少)/u, '$1')
+  const query = readingText
     .replace(inspect, '')
     .replace(/[?]+$/u, '')
     .replace(/(?<=多少|几|数值|数字)(?:了|啦|呀|啊|哈|哇|嘛|来着)$/u,'')
     .replace(/(?:有吗|了吗|来着|吗|呢|呗)$/u, '')
   const reading = readForm.exec(query)
   if (!reading) {
-    const intersection = cellReading(compact)
+    const intersection = cellReading(readingText)
     if (intersection) return { kind: 'value', target: intersection }
   }
   if (reading) {

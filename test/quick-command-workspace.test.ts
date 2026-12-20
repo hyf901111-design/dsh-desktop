@@ -4446,3 +4446,22 @@ it('corroborates a fully homophonous record only on a unique measurement read', 
   await expect(f.say('刘兴宇的原料食用量是多少', '留星宇的原料食用量是多少')).rejects.toThrow()
   expect(f.snapshot()).toEqual(before)
 })
+
+it.each([false, true])('keeps inclusive and exclusive quantities separate from an earlier interrogative, transpose %s', async (transpose) => {
+  const f = spokenMatrix([
+    ['车间', '产能', '返厂台数'],
+    ['红松', 20, 11],
+    ['乌桕', 31, 24],
+    ['黄栌', 19, 19],
+  ], transpose)
+  const before = f.snapshot()
+  expect(await f.say('查一下产能满二十的车间总共有多少返厂台数', '查一下产能至少20的车间返厂台数合计是多少')).toContain('35')
+  expect(await f.say('查下产能不满二十的车间有哪些')).toContain('黄栌')
+  expect(await f.say('看看所有车间的返厂台数加一加总和是多少')).toContain('54')
+  expect(await f.say('那乌桕现在的返厂台数是多少', '乌桕的返厂台数目前是多少')).toContain('24')
+  expect(await f.say(transpose ? '第三行的表头名字是什么' : '第三列的表头名称是什么')).toContain('返厂台数')
+  await expect(f.say('产能不满二十的车间有几个', '产能满20的车间有几个')).rejects.toThrow()
+  await expect(f.say('查下产能满20的车间总共有多少产能', '查下产能满20的车间总共有多少返厂台数')).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  expect(f.model).not.toHaveBeenCalled()
+})

@@ -14,7 +14,7 @@ const quantity = '[负零一二三四五六七八九十两百千点\\d.\\-]{1,17
 const unit = '[个件家名次人本条份笔台张批辆箱吨天分秒元米克只册套座包间单趟封枚支块组]?'
 // Prefix and postfix bounds stay distinct from strict inequalities.
 const before = new RegExp(
-  '^(.{1,30}?)(不低于|至少|不少于|达到|不高于|不超过?|不多于|不小于|不大于|不够|最多|大于等于|小于等于|超过?|高于|大于|多于|低于|小于|少于|等于|不足|不到)(' +
+  '^(.{1,30}?)(不低于|至少|不少于|达到|不满|满|不高于|不超过?|不多于|不小于|不大于|不够|最多|大于等于|小于等于|超过?|高于|大于|多于|低于|小于|少于|等于|不足|不到)(' +
     quantity +
     ')(' +
     unit +
@@ -33,7 +33,7 @@ function clause(raw: string): Test | undefined {
   )
     return
   const limit = a
-    ? numberLimit((a[2] === '不到' || a[2] === '不够' ? '不足' : a[2]!) + a[3])
+    ? numberLimit((['不到', '不够', '不满'].includes(a[2]!) ? '不足' : a[2] === '满' ? '至少' : a[2]!) + a[3])
     : b
       ? numberLimit((b[4]!.endsWith('上') ? '至少' : '不超过') + b[2])
       : undefined
@@ -85,6 +85,12 @@ const suffix = new RegExp(
 )
 const head = new RegExp('^(.*?)(' + avg + '|' + total + ')(.+?)(?:为|是|有)?(?:多少|几)?$', 'u')
 function aggregate(raw: string) {
+  // The interrogative may precede the projection. A trailing
+  // interrogative with no projection still counts matching records.
+  const leading = /^(.*?)(?:总共|合计|一共|总计)(?:有|是)?多少([\p{L}·_]{2,30})$/u.exec(raw)
+  if (leading && !/平均|合计|总[计共和]|[高低大小最多]|[个家条种项]$/u.test(leading[2]!))
+    return { op: 'sum', field: leading[2]!, label: leading[1] } as const
+  raw = raw.replace(/加一?加(?=(?:的)?(?:总和|合计|一共|总计|总共|之和))/u, '')
   const end = suffix.exec(raw),
     start = !end && head.exec(raw)
   const expr = end || start
@@ -113,7 +119,7 @@ export function spokenGrid(text: string): Inquiry | undefined {
   if (
     text.length > 116 ||
     refuse.test(text) ||
-    !/(?:以上|以下|以内|至少|低于|不足|不够|超|高于|小于|大于|多于|少于|不到|达到|等于|不小于|不大于|平均|均值|(?:哪个|哪一个|谁)[更要最]?[大小高低多少])/u.test(
+    !/(?:以上|以下|以内|至少|满|低于|不足|不够|超|高于|小于|大于|多于|少于|不到|达到|等于|不小于|不大于|平均|均值|加一?加|(?:哪个|哪一个|谁)[更要最]?[大小高低多少])/u.test(
       text,
     )
   )
@@ -175,6 +181,6 @@ export function spokenGrid(text: string): Inquiry | undefined {
   if (count) return cohort(conditions, rest.slice(0, count.index), 'count')
   const beforeLabel = /^(?:有|是)?(?:哪些|哪几个|哪几项|哪几种)(.{1,16})$/u.exec(rest)
   if (beforeLabel) return cohort(conditions, beforeLabel[1]!, 'list')
-  const names = rest.replace(/(?:有|是)?(?:哪几[个家种项条]|哪些|谁|名单|名称)$/u, '')
+  const names = rest.replace(/(?:有|是)?(?:哪几[个家种项条]|哪些|谁|名单|名称|啥|什么)$/u, '')
   if (names !== rest || /找|[看查]|列出|列一下|帮我/u.test(words)) return cohort(conditions, names, 'list')
 }

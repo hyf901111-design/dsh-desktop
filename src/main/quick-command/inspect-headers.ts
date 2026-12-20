@@ -19,7 +19,7 @@ export function headerRead(raw: string): HeaderRead | undefined {
   )
   if (text === phrase && !/知道|告诉|[读念看查报]|核对|确认|列出|说/u.test(words)) return
   const one =
-    /^(?:第([一二三四五六七八九十两零\d]{1,4})|([a-zA-Z]))([行列])(?:(?:的)?(表头|[行列](?:名(?:称|字)?|标题)|名称|名字|标题))?$/u.exec(
+    /^(?:第([一二三四五六七八九十两零\d]{1,4})|([a-zA-Z]))([行列])(?:(?:的)?(表头(?:名[称字]?|标题)?|[行列](?:名(?:称|字)?|标题)|名称|名字|标题))?$/u.exec(
       phrase,
     )
   if (one) {
