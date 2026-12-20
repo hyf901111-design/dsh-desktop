@@ -335,6 +335,19 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     await expect(run('只搜文件名里有青丹三个字的文件')).rejects.toThrow()
     expect(await run('只搜文件名里面有远航俩字的文件')).toContain('共 48 个文件')
     expect(await run('撤销刚才的筛选')).toContain('共 72 个文件')
+    const listBefore = await bridge.run({ action: 'inspect' })
+    for (const ask of [
+      '请查一下知识库文件中包含“清单”的有多少个？',
+      '在资料里带清单的有哪些',
+      '现在文档里含有清单的还有几份',
+    ]) {
+      expect(await run(ask)).toMatch(/文件名含“清单”的共 24 份/u)
+    }
+    await expect(run('资料里带清单的还有几份？', '文件中含远航的有多少个')).rejects.toThrow()
+    await expect(run('知识库文件里带清单或者远航的有哪些')).rejects.toThrow()
+    expect((await bridge.run({ action: 'inspect' })).revision).toBe(listBefore.revision)
+    expect(await run('麻烦你找出名称里带清单的全部文档')).toContain('共 24 个文件')
+    expect(await run('撤销刚才的筛选')).toContain('共 72 个文件')
     expect(await run('现在远航的资料总共有多少份呀？')).toMatch(/文件名含“远航”的共 48 份/)
     expect(await run('文件名里包含远航1的文档有几份')).toContain('共 8 份')
     expect(await run('看下前三个带清单的文件名称吧')).toMatch(/共 24 份.*清单72.*清单69.*清单66/)

@@ -1,3 +1,4 @@
+import {namePredicate} from './name-predicate'
 import { safeInterfaceQuery } from '../../shared/command-interface'
 import {
   knowledgeFormat, knowledgeFormats, knowledgeSources, knowledgeTotals,
@@ -21,6 +22,8 @@ const formats:Record<KnowledgeFormat,RegExp>={
 // permission to overwrite its search box. Metadata predicates are parsed
 // separately so “手动上传的资料” cannot become a literal name filter.
 export function fileNameScope(raw:string) {
+  const named=namePredicate(raw,'knowledge')
+  if(named?.kind==='inspect')return {value:named.term,limit:named.limit,exact:true}
   const text=raw.normalize('NFKC').replace(/\s+/gu,'')
     .replace(/[!?。啊呀嘛呗吗呢吧哈哦]+$/u,'')
     .replace(/[,。!?啊哈哦呀]*(?:请|先|也|就)?(?:别|不用|不要)(?:动|改|改动|修改)(?:当前|这[个儿])?(?:页面|界面|列表|筛选(?:条件)?|搜索框)$/u,'')

@@ -1,3 +1,4 @@
+import {mentionsNameTest,namePredicate} from './name-predicate'
 import {noDependency} from './result-context'
 import { fileNameFilter } from './name-filter'
 import { batchCandidate, libraryBatch } from './interface-batch'
@@ -45,7 +46,7 @@ export function nativeCandidate(text:string,mode?:string){
   // option label is also a document type or its transcript is incomplete.
   if(batchCandidate(text,mode)||beginsAssignment(text,mode)||formCandidate(text,mode)||fileField(text)||/(?:切换|切|改|设)(?:为|到|成)[a-z]{2,12}(?:文件)?格式/iu.test(text))return true
   if(control.test(text))return false
-  if(fileQuestion(text)||fileNameScope(text)||fileFilterStatus(text)||undoFileFilter(text)||onlyFormats(text)||analysisCandidate(text,mode))return true
+  if(namePredicate(text,'knowledge')||fileQuestion(text)||fileNameScope(text)||fileFilterStatus(text)||undoFileFilter(text)||onlyFormats(text)||analysisCandidate(text,mode))return true
   return (documents.test(text)||/剩[多几下]|匹配|只看|有几份|多少份|大到小|小到大|最新的/u.test(text))&&(cmd.test(text)||question.test(text)||filterAction.test(text)||orderBy.test(text)||undoFileFilter(text))
 }
 
@@ -286,6 +287,7 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
   const respond=(state:KnowledgeViewResult)=>form?.report?fileReply(state,form.report,true):fileReply(state,text)
   let plan:KnowledgeFilter|'undo'|undefined=batch??(form?formFilter(before.filter,form.cells):filterPlan(paired?text.replace(/[?？]$/u,''):text,before.filter))
   if(!plan){
+    if([text,local].some(s=>s&&mentionsNameTest(s)))throw Error('未核实文件名范围，请说明名称里要包含哪些字')
     if(beginsAssignment(text,'knowledge')||local&&beginsAssignment(local,'knowledge'))throw Error(conflict)
     if(!question.test(text)&&!protectedInterfaceRead(text)&&!analysisCandidate(text,'knowledge'))throw Error('请明确要查阅或调整的文件条件')
     if(!before.filter.query&&/(?:刚才|现在|刚|目前|刚刚)?搜(?:索)?(?:出来|到了?|出的)(?:的)?(?:有|还|剩|一共|总共|多少|几|那|这|结果)/u.test(words(text)))

@@ -1,3 +1,4 @@
+import { namePredicate } from './name-predicate'
 import { isDeepStrictEqual } from 'node:util'
 import type { KnowledgeViewResult } from '../knowledge/view-bridge'
 import type { InterfaceCommand } from './interface-native'
@@ -24,7 +25,11 @@ export function fileNameAssignment(raw: string) {
     /^(?:请你?|嗯|给我|麻烦你?|帮我|把|先|那|再|继续|现在){0,6}(?:(?:刚才|之前|原来|现有|当前)的?(?:限制|条件|筛选|排序)(?:继续|都)?(?:保持|保留|不变|别动)(?:不变)?[呀哦哈]?)?(?:再?加(?:上)?一?个条件)?((?![搜查筛保])\p{Script=Han})?(?:搜(?:索|一下|搜)?|查找|筛出|筛选出?|保留)(?:一下)?(?:文件的?)?(?:名字|名称|文件名|标题)(?:里(?:面|头)?|中|上)?(?:有|带有?|包含|含有?)(?:[“「"]([^”」"]+)[”」"]|(.{1,20}?)这?([一二两俩三四五六七八九1-9])个?字)的?(?:那些)?(?:文件|资料|文档|项目|结果)?(?:就好|就行)?[呀啊吧哈哦呗]*$/u.exec(
       text,
     )
-  if (!hit) return
+  if (!hit) {
+    const predicate = namePredicate(raw, 'knowledge')
+    if (predicate?.kind === 'show' && safe(predicate.term)) return { term: predicate.term, literalVerb: true }
+    return
+  }
   const literalVerb = !hit[1] || hit[1] === '只' || hit[1] === '仅'
   if (!literalVerb && !sameLabel(hit[1]!, '只')) throw Error(unclear)
   const term = hit[2] ?? hit[3]!
