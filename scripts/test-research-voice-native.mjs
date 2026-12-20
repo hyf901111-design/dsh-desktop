@@ -829,6 +829,9 @@ test('ends a complete read question despite lagging words without splitting a pe
   for (const [partial,final,expected] of [
     ['帮我核对一下，第六列是多少，符合刚才的','帮我核对一下，第六列是多少，符合刚才的要求吗？',1],
     ['帮我核对一下，第六列是多少，再改成原来的','帮我核对一下，第六列是多少，再改成原来的格式',0],
+    ['我鼠标指着的这个按钮是用来干嘛的','我鼠标指着的这个按钮是用来干嘛的啊',1],
+    ['上次你圈起来的那个开关是干什么的','上次你圈起来的那个开关是干什么的呀',1],
+    ['帮我打开刚才圈起来的','帮我打开刚才圈起来的那一项',0],
     ['请打开上次看的','请打开上次看的那份笔记',0]
   ]){
     const id='command-cloud-question-'+partial.length
@@ -952,7 +955,7 @@ test('uses a longer same-question observation only for a matching truncated live
 })
 
 test('keeps UI guidance audio and courtesy questions distinct from commands withdrawn at the end',()=>{
-  for(const words of ['我鼠标正指着的这个是什么用的啊，先别点','你刚才圈起来的这个怎么用，别替我点','把右侧调到工作页签行不？','教我怎么用这个下拉框，别帮我点啊','我想自己来，哪个按钮管左侧栏？','帮我圈一下管理用量的入口，别点进去','哎，停一下，教我怎么选任务类型，我自己来','能说过滤条件的那个搜索框在哪儿']) {
+  for(const words of ['还有哦 ，现在这些任务里组建任务的名字是啥占几成你说下。','现在这些任务里，组件任务的名字是啥，占几成，你说下。','我鼠标正指着的这个是什么用的啊，先别点','你刚才圈起来的这个怎么用，别替我点','把右侧调到工作页签行不？','教我怎么用这个下拉框，别帮我点啊','我想自己来，哪个按钮管左侧栏？','帮我圈一下管理用量的入口，别点进去','哎，停一下，教我怎么选任务类型，我自己来','能说过滤条件的那个搜索框在哪儿']) {
     assert.equal(native.__testConflict(words,words),false,words)
     for(const prefix of ['朋友说','不用了算了','我没让你'])assert.equal(native.__testConflict(prefix+words,words),true,prefix+words)
   }

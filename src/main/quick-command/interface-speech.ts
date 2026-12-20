@@ -1,6 +1,7 @@
 import { pairedUsageInspection } from './interface-usage'
 import { positionQuestion,resultObservation } from './interface-rows'
 import { opensListForCount } from './interface-list-action'
+import { guideIntent } from './guide-intent'
 import { canvasIntent, pendingCanvasGuard } from './canvas-intent'
 import { shellFacts, pendingShellRead, shellChanges } from './interface-shell'
 import { rowSlice, pendingRowSlice } from './interface-slice-language'
@@ -166,9 +167,14 @@ const compactBoundary=(s:string)=>s.replace(/[\s，,。!！]/gu,'')
 export function unfinishedViewGuard(raw:string) {
   if (raw.length > 128) return
   const text = compactBoundary(raw)
-  if (/你说(?:一)?$/u.test(text) && protectedInterfaceRead(text + '下')) return text.slice(0,text.lastIndexOf('你说')+2)
-  const canvas=pendingCanvasGuard(text)
-  if(canvas)return canvas
+  if (/你说(?:一)?$/u.test(text) && protectedInterfaceRead(text + '下'))
+    return text.slice(0, text.lastIndexOf('你说') + 2)
+  // In a request to point, a provisional 说过 may end inside a word.
+  // Keep the unapproved audio local. A quote, a withdrawal, or loss
+  // of this prefix in the final cannot be reinterpreted as an action.
+  if (/说过$/u.test(text) && guideIntent(text.slice(0, -2)) === 'locate') return text
+  const canvas = pendingCanvasGuard(text)
+  if (canvas) return canvas
   // A rollback from “别…” to the bare undo may have dropped a veto.
   // Keep the boundary until the complementary set is fully specified.
   const exclude = /^(.{5,76}?)(别)(?:的(?:修改|改动|内容)?(?:全都?|都|全部)?(?:保|不)?)?$/u.exec(text)
@@ -182,7 +188,24 @@ export function unfinishedViewGuard(raw:string) {
 }
 export function completedViewGuard(prefix:string,raw:string){
   const text=compactBoundary(raw)
-  return text.length>prefix.length&&text.startsWith(prefix)&&!!(qualifiedInterface(raw)||canvasIntent(raw))
+  if (text.length <= prefix.length) return false
+  if (prefix.endsWith('说过')) return text.startsWith(prefix) && guideIntent(raw) === 'locate'
+  if (text.startsWith(prefix)) return !!(qualifiedInterface(raw) || canvasIntent(raw))
+  // A revision of the provisional *name* is not a change to a restriction.
+  // Re-parse the two complete requests. Require identical context on both
+  // sides of one homophonic literal, including every guard syllable. Neither
+  // spelling here is a choice or permission to bypass the two final readings.
+  const live = canvasIntent(text)
+  if (live?.op !== 'rename' || !pendingCanvasGuard(prefix)) return false
+  const candidate = prefix + text.slice(prefix.length)
+  const old = canvasIntent(candidate)
+  if (old?.op !== 'rename' || !sameLabel(old.value, live.value) || old.value === live.value) return false
+  const pos = candidate.lastIndexOf(old.value)
+  return (
+    pos >= 0 &&
+    pos + old.value.length <= prefix.length &&
+    candidate.slice(0, pos) + live.value + candidate.slice(pos + old.value.length) === text
+  )
 }
 
 // Local partials often retract a syllable (e.g. after “别的格式”).

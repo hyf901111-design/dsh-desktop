@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { CommandController, type PlanNavigation } from '../src/main/quick-command/controller'
+import { completedViewGuard,unfinishedViewGuard } from '../src/main/quick-command/interface-speech'
 import { confirmedTranscript } from '../src/main/quick-command/voice-intent'
 import type { HostedVoiceEvent } from '../src/main/hosted-composer-voice'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -1559,6 +1560,65 @@ it('defers the attribution boundary until a trailing spoken-answer request is co
         expect(run).not.toHaveBeenCalled()
       }
       expect(f.run).not.toHaveBeenCalled()
+    } finally {
+      f.panel.dispose()
+    }
+  }
+})
+
+it('keeps the object and entire constraint across a correction of the provisional spelling only', () => {
+  const prefix = unfinishedViewGuard('把选中的这个名字改成换乘示意，就行哈，其他的都别')
+  expect(prefix).toBeTruthy()
+  const full = '把选中的这个名字改成焕乘示意，就行哈，其他的都别动'
+  expect(completedViewGuard(prefix!, full)).toBe(true)
+  for (const altered of [
+    full.replace('焕乘', '换车'),
+    full.replace('选中的', '左上的'),
+    full.replace('其他的', '宽度'),
+    full.replace('其他的都别动', ''),
+    full.replace('别动', '改掉'),
+    full + '，算了',
+  ])
+    expect(completedViewGuard(prefix!, altered), altered).toBe(false)
+})
+
+it('buffers a possible attribution inside a guidance request without accepting a dropped qualifier or a quote', async () => {
+  const binding = { mode: 'integrations', sessionId: 'lens', ownerAccountId: 'qa', generation: 'seen' }
+  const start = '帮我指一下中间面板里'
+  for (const ending of [
+    '能说过滤条件的那个搜索框在哪儿哈',
+    '能说过就直接点',
+    '那个搜索框在哪儿',
+    '能说过滤条件的那个搜索框在哪，算了',
+  ]) {
+    const run = vi.fn(async () => '已标出')
+    const f = commandCapture({ workspace: { current: () => binding, run: vi.fn() }, ui: { run } })
+    try {
+      startPhrase(f, start)
+      const stream = f.turns[0]!
+      await vi.waitFor(() => expect(stream.frames).toHaveLength(1))
+      f.emit({ type: 'partial', text: start + '能说过' })
+      f.emit({ type: 'command-frame', commandPcm: Buffer.alloc(3200, 2) })
+      expect(stream.frames).toHaveLength(1)
+      expect(stream.signal.aborted).toBe(false)
+      const final = start + ending
+      f.emit({ type: 'partial', text: final })
+      pause(f, final)
+      if (ending.endsWith('哈')) {
+        await vi.waitFor(() => expect(stream.finished).toBe(true))
+        expect(run).not.toHaveBeenCalled()
+        stream.receive({ type: 'final', text: final.replace('能说', '能输') })
+        await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+        expect(run).toHaveBeenCalledWith(
+          expect.objectContaining({ readOnly: true }),
+          expect.anything(),
+          expect.anything(),
+        )
+      } else {
+        await vi.waitFor(() => expect(stream.signal.aborted).toBe(true))
+        expect(stream.frames).toHaveLength(1)
+        expect(run).not.toHaveBeenCalled()
+      }
     } finally {
       f.panel.dispose()
     }

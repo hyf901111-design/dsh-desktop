@@ -315,7 +315,7 @@ static bool CommandCaution(NSString *words) {
       withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
   // A trailing request for a spoken answer is not attribution. No action
   // suffix is accepted and the ordinary question exclusions still apply.
-  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"((?:多少(?:[个项份条张页]|字节)?|几[个项条份成张页]|什么|啥|哪些|名称|名字|比例|占比)(?:插件|文件|技能|任务|条目|结果|卡片|文档|资料)?)[呢呀啊]?你说(?:下|一下|说)(?:呗|吧|哈|呀|啊)?[?？]?$"
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"((?:多少(?:[个项份条张页]|字节)?|几[个项条份成张页]|什么|啥|哪些|名称|名字|比例|占比)(?:插件|文件|技能|任务|条目|结果|卡片|文档|资料)?)[呢呀啊]?[，,]?你说(?:下|一下|说)(?:呗|吧|哈|呀|啊)?[。！!?？]?$"
       withString:@"$1报一下" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(?:给我|跟我|帮我|替我)说(?:下|一下|说)"
       withString:@"报一下" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
@@ -1430,7 +1430,15 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       // the next sentence. Close through the usual final/caution gate,
       // never submit an earlier valid-looking prefix.
       const bool guardedTail = needsObject && silence >= .55 && PendingObjection(clause);
-      const bool softPause = completeBlank || trailingParticle || guardedTail || queryTail || (punctuation && !needsObject);
+      // The final 的 in a complete question about a control predicates
+      // its purpose. It does not introduce the next sentence's object.
+      const bool purposeTail = needsObject && [clause hasSuffix:@"的"] &&
+        [clause rangeOfString:@"(?:干(?:什么|嘛|啥)|做(?:什么|啥)|(?:有|是|派)(?:什么|啥)用)的$"
+                      options:NSRegularExpressionSearch].location != NSNotFound &&
+        [clause rangeOfString:@"(?:打开|关掉|关闭|点[击开下]|按下|选中|输入(?!框)|切换到|改成|改为|然后|接着|不要|不是)"
+                      options:NSRegularExpressionSearch].location == NSNotFound &&
+        ClientObservationCandidate(clause);
+      const bool softPause = completeBlank || trailingParticle || guardedTail || queryTail || purposeTail || (punctuation && !needsObject);
       if (silence >= (softPause ? .53 : needsObject ? .85 : .43)) {
         [self rotateCommand:session submit:YES];
         return;
