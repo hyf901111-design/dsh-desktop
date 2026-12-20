@@ -916,3 +916,43 @@ it('ties a homophone clarification to one object, one revision and two matching 
   expect(model).not.toHaveBeenCalled()
   expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(1)
 })
+
+it('invalidates a spoken choice when the user changes boards and when returning to the same one', async () => {
+  for (const back of [false, true]) {
+    const { run, svc, board } = setup()
+    await expect(run('把选中这一张的名称改成边界设定', '把选中这一张的名称改成边界设订')).rejects.toThrow(/两种听法/)
+    svc.bind({ active: true, sessionId: 'anotherBoard', mode: 'research' })
+    if (back) svc.bind({ active: true, sessionId: 'board', mode: 'research' })
+    await expect(run('用第二个')).rejects.toThrow()
+    expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(0)
+  }
+})
+
+it('reads a live selection in either word order and never treats that as permission to type', async () => {
+  const { board, run } = setup()
+  expect(await run('查一下我选的卡片叫什么名字')).toBe('退货原因')
+  expect(await run('请把刚才选中的卡片名称和宽高都读出来')).toMatch(/退货原因.*320.*240/)
+  expect(board.calls.some((c) => c.method === 'apply')).toBe(false)
+  board.state.selection.selectedNodeIds = []
+  await expect(run('我选中的标题是什么？')).rejects.toThrow()
+})
+it('requires a literal geometric command in one reading, an identical address and the same measurement', async () => {
+  const { board, run } = setup()
+  board.state.artifacts[0]!.x = 460
+  const exact = '右边两张高度统一改成跟左上角一致，宽度保持不变'
+  const echo = exact.replace('改成', '盖成')
+  await expect(run(echo)).rejects.toThrow()
+  await expect(run(exact, echo.replace('左上', '左下'))).rejects.toThrow()
+  await expect(run(exact, echo.replace('高度', '宽度'))).rejects.toThrow()
+  expect(board.calls.some((c) => c.method === 'apply')).toBe(false)
+  await run(exact, echo)
+  const dims = new Map(board.state.artifacts.map((n) => [n.id, [n.width, n.height]]))
+  expect(dims.get('b')).toEqual([320, 260])
+  expect(dims.get('d')).toEqual([260, 260])
+})
+it('resolves title alternatives through the same selection even without a retention clause', async () => {
+  const { run, board } = setup()
+  await expect(run('把选中这一张的名称改成边界设定', '把选中这一张的名称改成边界设订')).rejects.toThrow(/两种听法/)
+  await run('用第一个')
+  expect(board.state.artifacts[1]!.title).toBe('边界设定')
+})

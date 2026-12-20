@@ -124,6 +124,7 @@ function resolve(board: Board, intent: CanvasIntent, number: (raw: string) => nu
       if (group.includes(other)) throw Error(ambiguous)
       group.push(other)
     }
+    if (intent.op==='inspect' && intent.titleOnly) return {read:group.map(caption).join('、')}
     const field = intent.field
     const details = group
       .map((n) => caption(n) + '，宽 ' + n.bounds.width + '、高 ' + n.bounds.height + ' 像素')
@@ -180,6 +181,17 @@ function resolve(board: Board, intent: CanvasIntent, number: (raw: string) => nu
   }
 }
 
+// Both the object grammar and the general canvas editor can resolve
+// selected-card renames. Offer a choice only for the exact same sole
+// selection, never when the two readings picked different controls.
+export function clarifySelectedTitle(board:Board, ask:WorkBinding, a:BoardEdit, b:BoardEdit, text:string, local:string){
+  if (a.op!=='update'||b.op!=='update'||a.id!==b.id||board.selectedIds.length!==1||board.selectedIds[0]!==a.id||
+      !isDeepStrictEqual(a.selection,board.selectedIds)||!isDeepStrictEqual(b.selection,board.selectedIds)||
+      Object.keys(a.fields).length!==1||Object.keys(b.fields).length!==1||!a.fields.title||!b.fields.title||
+      !LiteralQuestion.literals(a.fields.title,b.fields.title)) return
+  throw new LiteralQuestion(ask, {field:'canvas.title',revision:board.revision,id:a.id},[text,local],[a.fields.title,b.fields.title])
+}
+
 export function resolveCanvas(
   board: Board,
   text: string,
@@ -191,32 +203,17 @@ export function resolveCanvas(
   const primary = canvasIntent(text),
     secondary = local ? canvasIntent(local) : primary
   if (!primary && !secondary) return
-  if (!primary || !secondary || primary.op !== secondary.op) throw Error(conflict)
+  if (!primary || !secondary || primary.op !== secondary.op || primary.witnessOnly && secondary.witnessOnly) throw Error(conflict)
   const resolved = resolve(board, primary, number, previous)
   if (local) {
     const witness = resolve(board, secondary, number, previous)
-    if (
-      ask &&
-      primary.op === 'rename' &&
-      secondary.op === 'rename' &&
-      isDeepStrictEqual(primary.subject, secondary.subject) &&
-      LiteralQuestion.literals(primary.value, secondary.value) &&
-      'step' in resolved &&
-      'step' in witness &&
-      resolved.step.op === 'update' &&
-      witness.step.op === 'update' &&
-      resolved.step.id === witness.step.id
-    ) {
-      throw new LiteralQuestion(
-        ask,
-        { field: 'canvas.title', revision: board.revision, id: resolved.step.id },
-        [text, local],
-        [primary.value, secondary.value],
-      )
-    }
+    if (ask && primary.op==='rename' && secondary.op==='rename' && isDeepStrictEqual(primary.subject,secondary.subject) &&
+        'step' in resolved && 'step' in witness)
+      clarifySelectedTitle(board,ask,resolved.step,witness.step,text,local)
     // Equivalent numbers are permitted, implicit changes of field,
     // reference or direction are not, even when two cards have equal sizes.
-    const normalize = (i: CanvasIntent) => (i.op === 'delta' ? { ...i, amount: number(i.amount) } : i)
+    const normalize = ({witnessOnly: _witness, ...i}: CanvasIntent) =>
+      i.op === 'delta' ? { ...i, amount: number(i.amount) } : i
     if (!isDeepStrictEqual(normalize(primary), normalize(secondary)) || !isDeepStrictEqual(resolved, witness))
       throw Error(conflict)
   }

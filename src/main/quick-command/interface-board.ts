@@ -1,4 +1,4 @@
-import { resolveCanvas } from './canvas-address'
+import { clarifySelectedTitle, resolveCanvas } from './canvas-address'
 import { boardRename,boardFieldCheck,boardRanking,projectRank,receiptQuestion,boundedTitle,groupUndo } from './interface-board-scope'
 import { matchSize, sizeRelation } from './interface-board-relation'
 import { BoardHistory, pointedCard, compareCards, comparesCards } from './interface-board-history'
@@ -503,11 +503,8 @@ export class BoardControls {
       answer &&
       (answer.field !== 'canvas.title' ||
         before.revision !== answer.revision ||
-        !projected ||
-        !('step' in projected) ||
-        projected.step.op !== 'update' ||
-        projected.step.id !== answer.id ||
-        !projected.step.fields.title)
+        before.selectedIds.length !== 1 ||
+        before.selectedIds[0] !== answer.id)
     )
       throw Error('画布或选区已变化，请重新指定名称')
     if(projected&&'read'in projected)return projected.read
@@ -529,6 +526,8 @@ export class BoardControls {
     const matched=local&&pairedGeometry(text,local,sameLabel)
     const step=projected?.step??(restore?validatedDimension(before,restore.current,restore.field,restore.original):
       plan(before,matched||text,!!local))
+    if(answer && (step?.op!=='update'||step.id!==answer.id||!step.fields.title||!isDeepStrictEqual(step.selection,before.selectedIds)))
+      throw Error('画布或选区已变化，请重新指定名称')
     const verifiedReport=boardRequest(text)?.report??(matched&&local?boardRequest(local)?.report:'')??''
     if(!projected&&matched&&step?.op!=='dimensions')throw Error(cannot)
     if(!step){
@@ -585,7 +584,9 @@ export class BoardControls {
       }
     }
     this.lastEdit=undefined
-    if(request.readOnly||local&&!projected&&!restore&&!isDeepStrictEqual(plan(before,matched||local,true),step)||
+    const proof=local&&!projected&&!restore&&!request.readOnly?plan(before,matched||local,true):undefined
+    if (local && proof && !answer && before.writable) clarifySelectedTitle(before,binding,step,proof,text,local)
+    if(request.readOnly||local&&!projected&&!restore&&!isDeepStrictEqual(proof,step)||
       step.op==='arrange'&&!/画布|画板|看板/u.test(text+(local??'')))throw Error('两次识别的对象或修改不一致，已保留原看板')
     if(!projected&&(step.op==='update'||step.op==='dimensions')&&(boardMeasurement(text)||local&&boardMeasurement(local))){
       const readings=[text,local??'']

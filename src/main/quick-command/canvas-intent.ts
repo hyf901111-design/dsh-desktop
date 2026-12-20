@@ -12,13 +12,15 @@ export type Address =
   | { kind: 'all'; count?: number }
   | { kind: 'name'; name: string; side?: Side }
 type Dimension = { field: Axis; direction: 1 | -1 }
-export type CanvasIntent =
-  | { op: 'inspect'; subject: Address; field?: Axis }
+type Action =
+  | { op: 'inspect'; subject: Address; field?: Axis; titleOnly?: true }
   | { op: 'compare'; subject: Address; other: Address; field: Axis }
   | { op: 'match'; subject: Address; other: Address; field: Axis }
   | { op: 'rename'; subject: Address; value: string }
   | ({ op: 'delta'; subject: Address; amount: string } & Dimension)
   | ({ op: 'revert' } & Dimension)
+
+export type CanvasIntent = Action & { witnessOnly?:true }
 
 const sideWords = /^([左右上下])(?:边|侧|手边|头|面|方|端)?(?:的)?(?:(?:这|那)?[一1]?(列|行|排))?$/u
 const counted = /(?:这|那)?(?:(俩|[1-9一二两三四五六])(?:[个张块]|张卡片?|块卡片?|个组件)?|[张个块])$/u
@@ -28,7 +30,7 @@ function target(s: string, read = false): Address | undefined {
   const number = counted.exec(address)
   const count = number?.[1] === '俩' ? 2 : number?.[1] ? spokenOrdinal(number[1]) : number ? 1 : undefined
   const key = (number ? address.slice(0, number.index) : address).replace(/的$/u, '')
-  if (/^(?:当前|我|已|刚刚|刚才|现在|手动){0,4}(?:选中|圈选|选定)(?:项|的)?$/u.test(key))
+  if (/^(?:当前|我|已|刚刚|刚才|现在|手动){0,4}(?:选中|圈选|选定|我选|手选)(?:项|的)?$/u.test(key))
     return { kind: 'selection', count }
   if (read && /^(?:[它他她]|这张|这一个)$/u.test(s)) return { kind: 'selection', count: 1 }
   if (read && /^(?:所有|全部|每一?|各|一共|总共|这|那)?$/u.test(key) && (count || key)) return { kind: 'all', count }
@@ -55,7 +57,7 @@ const protectedScope =
 
 // A preservation clause can narrow a fully specified request. It cannot
 // supply the missing action or turn a withdrawal into permission to edit.
-export function canvasIntent(raw: string): CanvasIntent | undefined {
+function literalIntent(raw: string): Action | undefined {
   if (
     !raw ||
     raw.length > 172 ||
@@ -68,6 +70,16 @@ export function canvasIntent(raw: string): CanvasIntent | undefined {
     .replace(/[\s，、,。！？!?]/gu, '')
     .replace(lead, '')
     .replace(tail, '')
+  // A spoken selection can precede or follow its reporting verb. Accept
+  // only an anchored set of fields and keep this path strictly read-only.
+  const selected = words.match(
+    /^(?:(?:请|帮我)?(?:看一?下|看看|念|读|查|核对|说|报|告诉我)(?:一下|下|一遍|出来)?(?:把|将)?|把|将)?(.{2,27}?)(?:的|叫(?:什么|啥)?)?((?:名称|标题|名字|宽高|高度|宽度|尺寸)(?:(?:和|跟|以及|还有|与)?(?:名称|标题|名字|宽高|高度|宽度|尺寸)){0,3})(?:各自|分别|都)?(?:念|读|报|核对|说|告诉我|是(?:啥|什么)|有多[宽高大])?(?:出来|一下|一遍|给我|下)?$/u,
+  )
+  if (selected && /看|查|核对|报|念|读|说|告诉我|叫什么|叫啥|是啥|是什么|有多/u.test(words)) {
+    const subject = target(selected[1]!, true)
+    if (subject?.kind === 'selection')
+      return { op: 'inspect', subject, ...(!/宽|高|尺寸/u.test(selected[2]!) && { titleOnly: true as const }) }
+  }
   const reading = /^(?:看[一]?看|看|查查|查|核[对实]|确认|检查|报|念|说|读)(?:一下|下|一遍)?/u.exec(words)
   if (reading) {
     const body = words
@@ -117,10 +129,17 @@ export function canvasIntent(raw: string): CanvasIntent | undefined {
       words,
     )
   if (inverse) return { op: 'revert', ...diff(inverse[1]!) }
+  const previous =
+    /^(?:上次|上一步|刚刚|刚才|刚才那次)(?:的|把卡片)?(加高|拉高|增高|加宽|增宽|变窄|缩窄|降低|变矮)(?:的)?(?:操作|这一步|那一步)?(?:还是|帮我|给我|请)?(?:撤回|退回|还原|撤销|撤消)(?:掉)?$/u.exec(
+      words,
+    )
+  if (previous) return { op: 'revert', ...diff(previous[1]!) }
   const guard = protectedScope.exec(words)
   const targetPhrase = guard ? words.slice(0, guard.index) : words
-  const head = targetPhrase.replace(tail, '').replace(/^(?:把|将)/u, '')
-    .replace(/(?<=像素)\p{Script=Han}$/u,(sound)=>guard&&/^h(?:a|an|ang)$/u.test(syllables(sound))?'':sound)
+  const head = targetPhrase
+    .replace(tail, '')
+    .replace(/^(?:把|将)/u, '')
+    .replace(/(?<=像素)\p{Script=Han}$/u, (sound) => (guard && /^h(?:a|an|ang)$/u.test(syllables(sound)) ? '' : sound))
   if (/不|没|别|取消|重新|再把|然后|接着|如果|顺便|同时|错误|等会|算了|撤回|停一停/u.test(head)) return
   const protectedField =
     guard && (/宽|高|向/u.test(guard[1]!) ? axis(guard[1]!) : /名|标题/u.test(guard[1]!) ? 'title' : undefined)
@@ -174,6 +193,33 @@ export function canvasIntent(raw: string): CanvasIntent | undefined {
       return
     const subject = target(name[1]!)
     if (subject?.kind === 'selection' && (subject.count ?? 1) === 1) return { op: 'rename', subject, value: name[2]! }
+  }
+}
+
+// In a fixed geometry command a recognition may spell an operation with
+// a homophone. Keep it eligible for review only. Require a literal verb
+// in the other stream, and resolve both complete frames against the same
+// board before allowing a mutation. Never change names, addresses or data.
+export function canvasIntent(raw:string):CanvasIntent|undefined{
+  const literal=literalIntent(raw)
+  if(literal)return literal
+  if(!raw||raw.length>150||!/(?:宽|高|尺寸|像素)/u.test(raw)||
+      /别想|等等|不对|没|不是|标题|名称|名字|如果|刚才|有人|他说|她说|我说|别把|别将|不要把|算了|删|发给|怎么|[?？]/u.test(raw))return
+  const frame=raw.replace(/[\s，,。！!]/gu,'')
+  const match=/(?:宽度?|高度?)(?:都|统一|全部|一起|也)?(\p{Script=Han}{2})(?=[跟与和])/u.exec(frame)
+  const lead=/^(\p{Script=Han}{2})(?=[上下左右])/u.exec(frame)
+  const candidates:[RegExpExecArray|null,string[]][]=[
+    [match,['改成','改为','设为','设成','调成','调到','变为']],
+    [lead,['只把','只将','先把','请把','帮我','给我']]
+  ]
+  for(const [hit,words] of candidates){
+    if(!hit)continue
+    const sound=hit[1]!
+    const canonical=words.filter(token=>sameLabel(token,sound))
+    if(canonical.length!==1||canonical[0]===sound)continue
+    const end=hit.index+hit[0].length
+    const step=literalIntent(frame.slice(0,end-sound.length)+canonical[0]+frame.slice(end))
+    if(step&&(step.op==='match'||step.op==='delta'))return {...step,witnessOnly:true}
   }
 }
 
