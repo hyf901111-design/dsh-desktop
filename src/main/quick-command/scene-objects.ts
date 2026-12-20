@@ -56,7 +56,7 @@ export function sceneObjects<T>(items: readonly T[], title: (v: T) => string | u
               tail,
             )))
       )
-        throw Error('没有唯一对应的名称，请明确对象或位置')
+        throw Error('匹配到多个名称，请明确对象或位置')
     }
     return kept
   }

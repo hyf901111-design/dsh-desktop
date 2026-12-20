@@ -2995,3 +2995,39 @@ it.each([
     }
   },
 )
+
+it('keeps an unknown named subject from turning into a global count, and resolves each full title against the current list', async () => {
+  const { page, run, state } = await fixture()
+  try {
+    await expect(run('展台清点的任务类型和完成情况，麻烦说下')).rejects.toThrow(/展厅清点/)
+    await expect(run('展厅清点的任务类型和完成情况麻烦说下', '校对排班的任务类型和完成情况麻烦说下')).rejects.toThrow()
+    expect(await run('展厅清点的任务类型和完成情况，麻烦说下')).toMatch(/展厅清点.*已完成/)
+    expect(await run('请查一下校对排班跟展厅清点各自的状态')).toMatch(/校对排班.*已开启.*展厅清点.*已完成/)
+    expect(await state()).toMatchObject({ focus: 'draft', hovered: true, violations: [] })
+  } finally {
+    await page.close()
+  }
+})
+
+it('maps the visible results back to one active search without clearing category, task filters or draft', async () => {
+  const { page, run, state, get } = await fixture()
+  try {
+    await run('只看已开启的任务')
+    await run('在任务列表里搜索排班')
+    const again = '刚刚的检索结果麻烦帮我清掉一下吧'
+    await expect(run(again, '把全部任务都清空一下吧')).rejects.toThrow()
+    expect((await get({})).facts.search).toBe('已输入搜索词')
+    await run(again)
+    expect((await get({})).facts.search).toBe('搜索框为空')
+    expect(await state()).toMatchObject({
+      filter: 'enabled',
+      text: '保留原稿',
+      hovered: true,
+      focus: 'draft',
+      violations: [],
+    })
+    await expect(run(again)).rejects.toThrow()
+  } finally {
+    await page.close()
+  }
+})

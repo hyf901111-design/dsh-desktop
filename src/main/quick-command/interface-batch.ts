@@ -372,8 +372,29 @@ export function assertRetainedQuery(raw:string,local:string|undefined,expectedQu
 
 export function listBatch(raw: string, local: string | undefined, view: InterfaceSnapshot) {
   if (view.surface !== 'scheduled' && view.surface !== 'integrations') return
-  const guarded=envelopePlan(raw,local,view)
-  if(guarded)return {...guarded,expectedQuery:undefined}
+  // Clearing results is a reversible change to the active query only.
+  // Do not replace a result set, reset unrelated filters or choose a field
+  // on a page that no longer has the search the user referred to.
+  const discard = (value: string) =>
+    /^(?:刚才|刚刚|这次|这回|上次|现在|当前)?的?(?:搜索|检索|查询)(?:结果|条件|关键词|词|框里的内容)(?:麻烦你?|请你?|再|就|给我|帮我){0,4}(?:清空|清除|清掉)(?:一下|下)?$/u.test(
+      value
+        .replace(/[\s，,。！!]/gu, '')
+        .replace(start, '')
+        .replace(tail, ''),
+    )
+  if (discard(raw) || (local && discard(local))) {
+    if (
+      !discard(raw) ||
+      (local && !discard(local)) ||
+      view.busy ||
+      !view.fields.search ||
+      view.facts.search !== '已输入搜索词'
+    )
+      throw Error(noScope)
+    return { steps: [{ field: 'search', value: '' } as InterfaceChange], expectedQuery: undefined }
+  }
+  const guarded = envelopePlan(raw, local, view)
+  if (guarded) return { ...guarded, expectedQuery: undefined }
   const cells = combine(raw, local, view.surface, view)
   if (!cells) {
     if ([raw, local ?? ''].some((s) => /(?:状态|分类|类型)(?:再|先|都)?[改调切换设][到为成回]/u.test(s)))

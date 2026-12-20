@@ -89,6 +89,9 @@ export class ListInspection {
       )
     )
       return
+    this.rememberPositions(command,view,positions)
+  }
+  rememberPositions(command:InterfaceCommand,view:InterfaceSnapshot,positions:number[]){
     this.last = { binding: command.binding, token: view.token, surface: view.surface, positions, at: Date.now() }
   }
   begin(command: InterfaceCommand) {

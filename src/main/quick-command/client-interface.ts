@@ -6,6 +6,7 @@ import { scopedListReading, readCategory } from './interface-scope'
 import { layoutSuggestion, observed } from './interface-series'
 import { isolatedOrder, layoutReview } from './interface-shell'
 import { sameBinding } from './workspace-intent'
+import { recordDetails } from './scene-records'
 import { ListInspection } from './interface-slice'
 import { analysisCandidate, analyzeList, descriptiveRead, resolveDescription, statisticQuestion } from './interface-analysis'
 import { listReceipt, countAllTasks, taskNameScope } from './interface-list-receipt'
@@ -306,6 +307,13 @@ export class ClientInterface {
     const batch=plan?.steps
     if(batch||request.confirmed?.field==='list.query')view=await groundQuery(request,batch,view,this.probe,signal,check)
     const verify=batch&&batchWitness(batch,view)
+    if (!batch && !inspection && (!request.binding || request.binding.mode === view.surface)) {
+      const details = recordDetails(view, text, local)
+      if (details) {
+        this.list.rememberPositions(request, view, details.positions)
+        return details.answer
+      }
+    }
     const scoped=!batch&&!inspection&&['scheduled','integrations'].includes(view.surface)&&
       !controlCandidate(text,view.surface)&&scopedListReading(view,text,local)
     if(typeof scoped==='string')return scoped
