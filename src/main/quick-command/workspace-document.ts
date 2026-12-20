@@ -445,7 +445,7 @@ function compilePlan(data:Data,doc:WorkDocument,scope:WorkScope,author:boolean,w
   return {...(scope.protectSlide||scope.slideRequest?{protectSlide:true}:{}),args:{operations:ops,...createName?{createName}:{}}}
 }
 
-export async function verifyChanges(doc:WorkDocument,plan:Plan,revision:unknown,lease:WorkLease) {
+export async function verifyChanges(doc:WorkDocument,plan:Plan,revision:unknown,lease:WorkLease,onInitialSlide?:(id:string)=>void) {
   const ops=plan.args.operations
   const read=async(args:Data={})=>{
     const data=await lease.invoke(doc.read,args)
@@ -525,6 +525,7 @@ export async function verifyChanges(doc:WorkDocument,plan:Plan,revision:unknown,
       }
       if([slide.title,slide.text].some(t=>t&&!page.elements.some(e=>e.text?.replace(/\s/g,'')===t.replace(/\s/g,''))))deny()
     }
+    if(doc.blank&&add.length&&typeof meta.slides[0]?.id==='string')onInitialSlide?.(meta.slides[0].id)
     return '演示已保存 · 共 '+meta.slides.length+' 页'
   }
   const ranges=ops.filter(op=>op.op==='write'||op.op==='format')

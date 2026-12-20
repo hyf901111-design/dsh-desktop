@@ -74,7 +74,8 @@ export type WorkScope = {
   append?:'行'|'列'
   appendLocal?:string
 }
-type LastEdit = {textReceipt?:TextReceipt; binding: WorkBinding; revision: string|number; actionId?:string; summary:string; sheetId?:string
+type FirstSlide = {id:string; selection:number; submitted:number; verified:number}
+type LastEdit = {initial?:FirstSlide;textReceipt?:TextReceipt; binding: WorkBinding; revision: string|number; actionId?:string; summary:string; sheetId?:string
   actions:string[]; fields:string[]; chartId?:string; series?:string; pageCount?:number; undoKinds?:string[]}
 const editorSelection=/选区|选中的?|框选|圈选|选定|\bselect(?:ion|ed)\b/iu
 const previousEdit=/刚才|刚刚|刚做|上一步|上一条|\b(?:just (?:added|created)|previous edit)\b/iu
@@ -602,8 +603,30 @@ export class WorkspaceRunner {
         )
           throw Error('没有确认指向的对象，请把鼠标停在一个可见文本框或单元格里再说')
       }
-      if(!fresh&&observed&&position.selectionChangedAt&&position.selectionChangedAt>=observed.at)
-        throw Error('说话期间页码或选区已变化，请在当前选区重新下达指令')
+      if (!fresh && observed && position.selectionChangedAt && position.selectionChangedAt >= observed.at) {
+        // A blank deck is replaced by its real first slide on save. A
+        // concurrent whole-deck read is independent of the old cursor.
+        // Keep the selection clock strict for writes, deictic reads,
+        // additional transitions (including A → B → A) and other revisions.
+        const first = last?.initial
+        const global = scope.deckCheck?.type === 'count' || scope.deckCheck?.type === 'duplicates'
+        if (
+          !first ||
+          !global ||
+          scope.intent !== 'read' ||
+          epoch !== this.undoEpoch ||
+          scope.selected ||
+          scope.office ||
+          position.revision !== last.revision ||
+          position.slideId !== first.id ||
+          position.element ||
+          position.selectionVersion !== first.selection ||
+          position.selectionChangedAt < first.submitted ||
+          observed.at > first.verified ||
+          Date.now() - first.verified > 15_000
+        )
+          throw Error('说话期间页码或选区已变化，请在当前选区重新下达指令')
+      }
       if(pendingChoice&&(!sameBinding(target,pendingChoice.target)||!position.revision||
          position.selectionVersion!==pendingChoice.position.selectionVersion||
          position.revision!==pendingChoice.position.revision||position.slideId!==pendingChoice.position.slideId||
@@ -724,6 +747,7 @@ export class WorkspaceRunner {
             return plan.answer
           }
           progress('正在保存并核对')
+          const submitted=Date.now()
           const receipt=await lease.invoke(doc.apply,{revision:doc.revision,...plan.args})
           if(receipt.pendingPreview) return '已准备修改预览，请在文档中确认'
           if(receipt.changed===false)return '文档内容没有变化'
@@ -740,8 +764,12 @@ export class WorkspaceRunner {
               sheetId:plan.args.operations.every(op=>!op.range||op.sheetId===position.sheetId)?position.sheetId:undefined}
           guard()
           try {
-            const message=await verifyChanges(doc,plan,receipt.revision,lease)
+            let firstId:string|undefined
+            const message=await verifyChanges(doc,plan,receipt.revision,lease,id=>{firstId=id})
             guard()
+            if(firstId && firstId!==position.slideId && position.selectionVersion!==undefined &&
+               this.last && this.last.revision===receipt.revision && epoch===this.undoEpoch)
+              this.last.initial={id:firstId,selection:position.selectionVersion+1,submitted,verified:Date.now()}
             const single=plan.args.operations.length===1?plan.args.operations[0]:undefined
             if(single&&this.last&&this.last.revision===receipt.revision&&epoch===this.undoEpoch){
               if(single.op==='text'&&scope.mode==='presentation'&&single.slideId&&single.elementId){

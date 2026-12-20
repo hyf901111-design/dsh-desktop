@@ -2993,3 +2993,36 @@ it('keeps distinct populations, operators and units out of an agreed computation
   expect(f.snapshot()).toEqual(initial)
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it('lets an overlapping deck-wide question follow exactly one verified initial page swap', async () => {
+  const f = fixture('presentation')
+  const first = f.presentation.read(key).deck!.slides[0]!.id
+  let version = 1,
+    changedAt = 0
+  f.editor.mockImplementation(async () => {
+    const latest = f.presentation.read(key)
+    return {
+      revision: latest.revision,
+      slideId: latest.deck!.slides[0]!.id,
+      selectionVersion: version,
+      selectionChangedAt: changedAt,
+    }
+  })
+  const t = Date.now()
+  const req = (text: string) =>
+    f.runner.run(
+      { text, local: text, binding: f.runner.current(), observed: { at: t, binding: f.runner.current() } },
+      f.abort.signal,
+      vi.fn(),
+    )
+  f.answers.push(museum)
+  await req('请用易方达模板做三页演示，介绍航海档案，第二页做成左右两栏')
+  expect(f.presentation.read(key).deck!.slides[0]!.id).not.toBe(first)
+  version++
+  changedAt = Date.now()
+  expect(await req('现在这套一共有几页')).toContain('3')
+  await expect(req('这页的标题是什么')).rejects.toThrow(/说话期间/)
+  version += 2
+  await expect(req('整个演示稿有几页')).rejects.toThrow(/说话期间/)
+  expect(f.presentation.read(key).revision).toBe(2)
+})
