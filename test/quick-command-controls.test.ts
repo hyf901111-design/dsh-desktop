@@ -175,3 +175,40 @@ it('requires at least one exact limiting verb for each constraint', () => {
   expect(() => listBatch(a, undefined, tasks)).toThrow()
   expect(listBatch(b, a, tasks)).toEqual(listBatch(b, b, tasks))
 })
+
+it('compiles allowed fields and resident conditions, rejecting the whole change on conflicts', () => {
+  const plugins: InterfaceSnapshot = {
+    surface: 'integrations',
+    token: 'r',
+    facts: { search: '搜索框为空' },
+    fields: { category: ['apps', 'plugins', 'skills'], search: [] },
+    selected: { category: 'skills' },
+  }
+  const clear = '请把关键词清掉，继续留在技能这页，别动开关'
+  expect(listBatch(clear, clear, plugins)?.steps).toEqual([{ field: 'search', value: '' }])
+  expect(() => listBatch(clear, clear, { ...plugins, selected: { category: 'apps' } })).toThrow()
+  const pick = '只换分类，麻烦切到插件这一栏，不要碰开关'
+  expect(listBatch(pick, pick, plugins)?.steps).toEqual([{ field: 'category', value: 'plugins' }])
+  expect(() => listBatch(pick, pick, { ...plugins, facts: { search: '已输入搜索词' } })).toThrow()
+  const reset = '帮我把搜索和筛选条件一起重置，原始任务不要改动'
+  expect(listBatch(reset, reset, tasks)?.steps).toEqual([
+    { field: 'status', value: 'all' },
+    { field: 'type', value: 'all' },
+    { field: 'search', value: '' },
+  ])
+  for (const conflict of [
+    reset + '，不对',
+    reset + '然后给我删掉',
+    reset.replace('原始任务', '任务类型'),
+    reset.slice(0, 12),
+    reset.replace('原始任务', ''),
+  ])
+    expect(() => listBatch(reset, conflict, tasks)).toThrow()
+  for (const conflict of [
+    clear + '，切到插件',
+    pick + '，再切到应用',
+    pick.replace('开关', '分类'),
+    pick.replace('插件', '应用'),
+  ])
+    expect(() => listBatch(pick, conflict, plugins)).toThrow()
+})

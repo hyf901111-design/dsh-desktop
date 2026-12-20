@@ -5,6 +5,7 @@ import {
   type InterfaceSnapshot,
 } from '../../shared/command-interface'
 import type { KnowledgeFilter } from '../../shared/knowledge-library'
+import { envelopePlan } from './list-envelope'
 import { formFilter, relativeOrder, spokenFields } from './interface-form'
 import { sameLabel, syllables } from './interface-sounds'
 
@@ -356,6 +357,8 @@ export function assertRetainedQuery(raw:string,local:string|undefined,expectedQu
 
 export function listBatch(raw: string, local: string | undefined, view: InterfaceSnapshot) {
   if (view.surface !== 'scheduled' && view.surface !== 'integrations') return
+  const guarded=envelopePlan(raw,local,view)
+  if(guarded)return {...guarded,expectedQuery:undefined}
   const cells = combine(raw, local, view.surface, view)
   if (!cells) {
     if ([raw, local ?? ''].some((s) => /(?:状态|分类|类型)(?:再|先|都)?[改调切换设][到为成回]/u.test(s)))

@@ -2155,3 +2155,43 @@ it('keeps self-service guidance in the observation channel on a native objection
     }
   }
 })
+
+it('never releases a partial exclusion until both finals corroborate the same protected fields', async () => {
+  for (const mode of ['ok', 'wrong-view', 'different-field', 'loss', 'stop', 'drop']) {
+    const binding = { mode: 'integrations', sessionId: 'checks', generation: '14', ownerAccountId: 'user' }
+    const run = vi.fn(async () => 'ok')
+    const f = commandCapture({ workspace: { current: () => binding, run: vi.fn() }, ui: { run } })
+    try {
+      const action = '清空搜索框'
+      const full = action + '，留在应用页，别切换分类'
+      startPhrase(f, action)
+      const stream = f.turns[0]!
+      await vi.waitFor(() => expect(stream.frames).toHaveLength(1))
+      const witness = full.slice(0, -1)
+      const peer = mode === 'stop' ? full + '，别操作了' : mode === 'drop' ? action : full
+      f.emit({ type: 'partial', text: witness })
+      f.emit({ type: 'command-reset', witness, peer, reviewTail: Buffer.alloc(1600) })
+      f.emit({ type: 'state', state: 'transcribing' })
+      f.emit({ type: 'utterance', text: mode === 'loss' ? action : peer })
+      if (['stop', 'drop', 'loss'].includes(mode)) await vi.waitFor(() => expect(stream.signal.aborted).toBe(true))
+      else {
+        await vi.waitFor(() => expect(stream.finished).toBe(true))
+        stream.receive({
+          type: 'final',
+          text:
+            mode === 'wrong-view'
+              ? full.replace('应用', '插件')
+              : mode === 'different-field'
+                ? full.replace('分类', '开关')
+                : full,
+        })
+        if (mode === 'ok') await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+        else await new Promise((r) => setTimeout(r, 75))
+      }
+      if (mode !== 'ok') expect(run).not.toHaveBeenCalled()
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {
+      f.panel.dispose()
+    }
+  }
+})

@@ -11,6 +11,7 @@ import { reviewPhrase, splitReadback } from './interface-clauses'
 import { taskFacets } from './interface-facets'
 import { boardRename,boardFieldCheck,boardRanking,receiptQuestion,boundedTitle,groupUndo } from './interface-board-scope'
 import { adjacentLabel, sameLabel, syllables } from './interface-sounds'
+import {listEnvelope, pendingListGuard,finishesListGuard} from './list-envelope'
 import { layoutProgram,pendingLayoutGuard } from './scene-properties'
 import { constrainedFiles } from './interface-batch'
 import { knowledgeFormPreview,previousFileCount,undoSortField,retainedSortUndo } from './interface-form'
@@ -244,7 +245,7 @@ const compactBoundary=(s:string)=>s.replace(/[\s，,。!！]/gu,'')
 export function unfinishedViewGuard(raw:string) {
   if (raw.length > 128) return
   const text = compactBoundary(raw)
-  if(pendingLayoutGuard(text))return text
+  if(pendingLayoutGuard(text)||pendingListGuard(text))return text
   if (/你说(?:一)?$/u.test(text) && protectedInterfaceRead(text + '下'))
     return text.slice(0, text.lastIndexOf('你说') + 2)
   // In a request to point, a provisional 说过 may end inside a word.
@@ -268,6 +269,7 @@ export function unfinishedViewGuard(raw:string) {
 }
 export function completedViewGuard(prefix:string,raw:string){
   const text=compactBoundary(raw)
+  if(finishesListGuard(prefix,raw))return true
   if (text.length <= prefix.length) return false
   if(pendingLayoutGuard(prefix))return text.startsWith(prefix)&&!!layoutProgram(text)?.keep.length
   if (prefix.endsWith('说过')) return text.startsWith(prefix) && guideIntent(raw) === 'locate'
@@ -559,7 +561,7 @@ function checkedAction(text:string){
   const turn=reviewPhrase(text)
   if(turn&&!withdrawnRequest(turn.checked))return turn.checked
 }
-export const qualifiedInterface=(text:string,partial=false)=>(layoutProgram(text)?'调整当前面板布局':undefined)??boardRename(text)??sizeRelation(text)?.checked??protectedInterfaceRead(text,partial)??(rowSlice(text)?.scope.kind==='previous'?'核对上次读到的列表条目':undefined)??(isolatedOrder(text)?'切换左侧会话的排列方式':undefined)??sideTabOnly(text)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boundedTitle(text)??boardMeasurement(text)??knowledgeFormPreview(text)??constrainedFiles(text)??fileField(text)?.checked??checkedAction(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
+export const qualifiedInterface=(text:string,partial=false)=>(listEnvelope(text)?'调整当前列表条件':undefined)??(layoutProgram(text)?'调整当前面板布局':undefined)??boardRename(text)??sizeRelation(text)?.checked??protectedInterfaceRead(text,partial)??(rowSlice(text)?.scope.kind==='previous'?'核对上次读到的列表条目':undefined)??(isolatedOrder(text)?'切换左侧会话的排列方式':undefined)??sideTabOnly(text)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boundedTitle(text)??boardMeasurement(text)??knowledgeFormPreview(text)??constrainedFiles(text)??fileField(text)?.checked??checkedAction(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
 
 // A single view edit followed by an inspection. Only detach a trailing
 // report from a positive directive. Nothing resembling a second operation,

@@ -1,5 +1,6 @@
 import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
 import { officeReference } from '../quick-command/office-reference'
+import {listEnvelope, finishesListGuard} from '../quick-command/list-envelope'
 import { canvasIntent, canvasHistoryRead, pendingCanvasGuard } from '../quick-command/canvas-intent'
 import { pointedChoice } from '../quick-command/interface-point'
 import { guideIntent, guideReference, pendingGuideQualifier } from '../quick-command/guide-intent'
@@ -47,6 +48,8 @@ function sceneProof(raw: string) {
     )
   )
     return 'guide:' + String(guideReference(raw))
+  const guardedList=listEnvelope(raw)
+  if(guardedList?.keep.length)return JSON.stringify(guardedList)
   const layout = layoutProgram(raw)
   if (layout?.keep.length) return JSON.stringify(layout)
   const facts = shellFacts(raw)
@@ -60,6 +63,7 @@ function reviewProof(witness:string, peer:string){
   const first=sceneProof(witness), other=sceneProof(peer)
   if(!peer || first===other)return first
   const [short,long]=first?[peer,witness]:[witness,peer]
+  if(!(first&&other)&&finishesListGuard(short,long))return first||other
   if(first&&other || !shellFacts(long) || !possibleRevision(short))return
   const plain=(s:string)=>s.replace(/[\s，,。？！!?]/gu,'')
   if(!plain(long).startsWith(plain(short)) || !/^(?:吗|呢|吧|呀|啊|嘛|对吧|是吧|对吗|对不对)$/u.test(plain(long).slice(plain(short).length)))return

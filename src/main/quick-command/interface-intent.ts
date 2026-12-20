@@ -1,3 +1,4 @@
+import {listEnvelope} from './list-envelope'
 import { batchCandidate } from './interface-batch'
 import { usageQuestion, type UsageTarget } from './interface-usage'
 import { panelPhrase } from './interface-panel'
@@ -44,7 +45,7 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   const text=interfaceLabels(compact(raw))
   if(!text||text.length>240||other.test(text))return false
   if(mode==='scheduled'||mode==='integrations'){
-    if(batchCandidate(raw,mode)||rowSlice(raw))return true
+    if(listEnvelope(raw)||batchCandidate(raw,mode)||rowSlice(raw))return true
     // Classification is not permission. An incomplete compound edit
     // still belongs to the client and must not reach desktop automation.
     try{ if(scopedSearch(raw)||listAction(raw,mode))return true }catch{return true}

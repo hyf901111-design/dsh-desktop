@@ -2811,3 +2811,43 @@ it('binds homophone resolution to the unmodified list and never replays a follow
     await page.close()
   }
 })
+
+it('limits a list edit to the approved controls under real renderer side effects', async () => {
+  for (const [kind, mode] of [
+    ['plugin', 'integrations'],
+    ['scheduled', 'scheduled'],
+  ] as const) {
+    const { page, probe, navigate, state } = await fixture(kind)
+    const binding = { mode, sessionId: 'copy', generation: 's', ownerAccountId: 'usr' }
+    const ui = new ClientInterface(probe, navigate, () => true, undefined, { current: () => binding } as any)
+    const run = (text: string, local = text) => ui.run({ text, local, binding }, new AbortController().signal, () => {})
+    try {
+      if (kind === 'plugin') {
+        const pick = '请切换到应用这栏，只改分类，不要动开关'
+        const tab = () => page.locator('.ig-tabs [aria-selected=true]').getAttribute('data-tab')
+        const search = page.locator('.ig-search input[name=query]')
+        await run('切到技能分类然后搜索排版')
+        expect(await tab()).toBe('skills')
+        await expect(run(pick)).rejects.toThrow(/清空/u)
+        await expect(run('把关键词清掉，停在插件这页，别换地方')).rejects.toThrow()
+        expect(await search.inputValue()).toBe('排版')
+        expect(await tab()).toBe('skills')
+        await run('把关键词清掉，留在技能这页，别换地方')
+        expect(await search.inputValue()).toBe('')
+        await run(pick)
+        expect(await tab()).toBe('apps')
+      } else {
+        await run('类型调成组件任务，然后状态设为已暂停，接着搜索展厅')
+        const reset = '把这些筛选和搜索一起清空，再还原为全部任务列表，任务本身别改'
+        await run(reset)
+        expect(await page.locator('.st-type-filter select').inputValue()).toBe('all')
+        expect(await page.locator('.st-search input').inputValue()).toBe('')
+        expect((await state()).filter).toBe('all')
+      }
+      expect(await state()).toMatchObject({ text: '保留原稿', focus: 'draft', hovered: true, violations: [] })
+      expect(navigate).not.toHaveBeenCalled()
+    } finally {
+      await page.close()
+    }
+  }
+})
