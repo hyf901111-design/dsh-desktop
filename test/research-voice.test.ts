@@ -2254,3 +2254,37 @@ it('invalidates an older text receipt and explains a blocked assignment without 
     f.panel.dispose()
   }
 })
+
+it('keeps the complete subject of an addressed read when only the trailing syllable was pending', async () => {
+  for (const mode of ['ok', 'withdrawal', 'page', 'topic', 'short', 'peer', 'write']) {
+    const binding = { mode: 'presentation', sessionId: 'rehearsal', ownerAccountId: 'qa', generation: 'live' }
+    const run = vi.fn(async () => 'Read only')
+    const f = commandCapture({ workspace: { current: () => binding, run } })
+    try {
+      const short = '第三页第一条讲的是哪种染色'
+      const peer = short + '剂'
+      const witness = mode === 'page' ? short.replace('三', '二') : mode === 'peer' ? peer : short
+      const next = mode === 'withdrawal' ? peer + '，停下' : mode === 'peer' ? short : peer
+      startPhrase(f, '第三页第一条')
+      const stream = f.turns[0]!
+      await vi.waitFor(() => expect(stream.frames).toHaveLength(1))
+      f.emit({ type: 'partial', text: witness })
+      f.emit({ type: 'command-reset', witness, peer: next, reviewTail: Buffer.alloc(1600) })
+      f.emit({ type: 'state', state: 'transcribing' })
+      f.emit({ type: 'utterance', text: mode === 'short' ? short : next })
+      if (['page', 'withdrawal', 'short', 'peer'].includes(mode)) {
+        await vi.waitFor(() => expect(stream.signal.aborted).toBe(true))
+      } else {
+        await vi.waitFor(() => expect(stream.finished).toBe(true))
+        const text = mode === 'write' ? '第三页第一条改成荧光粉' : mode === 'topic' ? short + '机' : '第3页第1条讲的是哪种染色剂？'
+        stream.receive({ type: 'final', text })
+        if (mode === 'ok') await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+        else await new Promise((r) => setTimeout(r, 80))
+      }
+      if (mode !== 'ok') expect(run).not.toHaveBeenCalled()
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {
+      f.panel.dispose()
+    }
+  }
+})

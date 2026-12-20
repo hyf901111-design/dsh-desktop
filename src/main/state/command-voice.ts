@@ -68,6 +68,21 @@ function reviewProof(witness:string, peer:string){
   if(!witness||witness.length>120 || peer.length>120)return
   const first=sceneProof(witness), other=sceneProof(peer)
   if(!peer || first===other)return first
+  // Only the newer on-device reading can finish a pending noun. Both
+  // parses must already be closed, addressed, read-only questions. Keep
+  // the longer proof for exact equality with both final transcripts.
+  if (first && other) {
+    const a = numberedRead(witness)
+    const b = numberedRead(peer)
+    if (
+      a?.topic && b?.topic && a.topic.length >= 2 && b.topic.length === a.topic.length + 1 &&
+      b.topic.startsWith(a.topic) && a.index === b.index && a.page === b.page && a.area === b.area &&
+      !veto.test(b.topic) && !withdrawnRequest(b.topic) &&
+      !/隐私|密钥|口令|保密|停|等|再|删|发|改|写|退|撤|给|打|否|算|转|换|问|点|付|做|关|填|传/u.test(b.topic) &&
+      witness.replace(/\s/gu, '').endsWith(a.topic) &&
+      peer.replace(/[\s？?。]/gu, '') === witness.replace(/\s/gu, '') + b.topic.slice(-1)
+    ) return other
+  }
   const [short,long]=first?[peer,witness]:[witness,peer]
   if(!(first&&other)&&finishesListGuard(short,long))return first||other
   if(first&&other || !shellFacts(long) || !possibleRevision(short))return
