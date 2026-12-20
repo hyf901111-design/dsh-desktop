@@ -69,7 +69,15 @@ export function createCanvasActionController(adapter) {
         if (!await adapter.undo()) fail('当前操作无法撤销。')
         lastAction=null
       } else {
-        if(Object.keys(args).some(k=>!['requestId','revision','changes'].includes(k)) || !Array.isArray(args.changes) || !args.changes.length || args.changes.length>1000) fail('变更列表无效。')
+        if(Object.keys(args).some(k=>!['requestId','revision','changes','expectedSelection'].includes(k)) || !Array.isArray(args.changes) || !args.changes.length || args.changes.length>1000) fail('变更列表无效。')
+        // A selection change doesn't affect the document revision.
+        // Verify the optional selection precondition after adapter.ready().
+        if (Object.hasOwn(args,'expectedSelection')) {
+          const ids=args.expectedSelection, selected=new Set(before.selection.selectedNodeIds)
+          if (!Array.isArray(ids) || !ids.length || ids.length!==selected.size ||
+              new Set(ids).size!==ids.length || !ids.every(key=>id(key)&&selected.has(key)))
+            fail('画布选区已变化，请重新指定组件。')
+        }
         if (args.changes.some(change => change?.op === 'arrange') && args.changes.length !== 1)
           fail('自动整理不能与坐标、尺寸或内容修改同批执行；请只提交 arrange，或只提交明确的更新。')
         const presentationChange=args.changes.find(change=>change?.op==='presentation')

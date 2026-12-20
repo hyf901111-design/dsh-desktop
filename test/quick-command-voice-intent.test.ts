@@ -1,6 +1,54 @@
 import { it, expect, vi } from 'vitest'
-import { VoiceIntent, directedSpeech } from '../src/main/quick-command/voice-intent'
+import { VoiceIntent, directedSpeech, confirmedTranscript, withoutAddress } from '../src/main/quick-command/voice-intent'
+import { withdrawnRequest } from '../src/shared/spoken-navigation'
+import { workAdmission } from '../src/main/quick-command/workspace-intent'
+import { interfaceVeto } from '../src/main/quick-command/interface-intent'
 import { CommandController } from '../src/main/quick-command/controller'
+
+it('keeps the vocative local until the user asks for a bound action',()=>{
+  for(const prefer of [false,true]){
+    const gate=new VoiceIntent()
+    for(let i=0;i<9;i++)gate.level(.86)
+    for(const text of ['奥德赛','奥德赛，','在奥德赛','奥德赛我刚才','奥德赛图鉴','奥德赛，帮我确认']){
+      expect(gate.canStream(text,prefer,()=>false),text).toBe(false)
+    }
+    for(const fragment of ['奥德赛看','奥德赛，我刚才改','奥德赛，帮我'])
+      expect(gate.canStream(fragment,prefer,()=>true),fragment).toBe(false)
+    expect(gate.canStream('奥德赛，看看刚才改的尺寸有没有生效',prefer,t=>t==='看看刚才改的尺寸有没有生效')).toBe(prefer)
+    expect(gate.canStream('奥德赛，撤销刚才的看板修改，不对，算了',prefer,()=>true)).toBe(false)
+  }
+})
+
+it('removes only a spoken client address before a real request and preserves dictated names',()=>{
+  for (const name of ['奥德赛，','奥德。赛。','奥。德。赛，','你好，奥德赛','EWork Odyssey: ','Odyssey ','Siren，奥德赛，']){
+    const body='把标题改成奥德赛回忆录'
+    expect(withoutAddress(name+body,true)).toBe(body)
+  }
+  for (const text of ['奥德赛图鉴的宽度是多少','在奥德赛里查一下任务','奥德赛的文档是哪个','奥德赛我说的是昨天的事','EWorker 把侧栏关掉'])
+    expect(withoutAddress(text,true)).toBe(text)
+  expect(withoutAddress('奥德赛，我刚才改的那高度撤回，别的不动',true)).toBe('我刚才改的那高度撤回，别的不动')
+  expect(withoutAddress('奥德赛，打开页面',false)).toBe('奥德赛，打开页面')
+  const gate=new VoiceIntent()
+  for(let i=0;i<8;i++)gate.level(.8)
+  expect(gate.accept('奥德赛，帮我核对选中的卡片，算了',1000,undefined,true,undefined,true,()=>true)).toBeUndefined()
+})
+
+it('vetoes a spoken retraction across ASR spacing and prevents a desktop fallback',()=>{
+  for (const action of ['打开偏好设置','把右边栏展开','点一下发送','给我打开编号三']) {
+    for (const tail of [' 等 等 ，我改主意了','啊，打住','，都别动','，撤回刚才那句话','，先不要了','不对不对','，停在这儿','，并没有让你点','，这回咱不操作哈','，当 我 没 说','我反悔了','，不。执 行这一步','，现在取消了，不弄了','我就不发操作指令了哈','我没有下达任何控制命令']) {
+      const words = action + tail
+      const intent = new VoiceIntent()
+      for (let i=0;i<8;i++) intent.level(.5)
+      expect(intent.canStream(words,true),words).toBe(false)
+      expect(intent.accept(words,0,undefined,true,undefined,true,()=>true),words).toBeUndefined()
+      expect(confirmedTranscript(words,action,true),words).toBeUndefined()
+      expect(confirmedTranscript(action,words,true),words).toBeUndefined()
+    }
+  }
+  for (const text of ['撤销','输入“等等，先不要了”','在搜索框里输入撤回这条消息','输入等一下我就来']) {
+    expect(directedSpeech(text,true,true),text).toBe(true)
+  }
+})
 
 it('repairs dictated control labels only at the boundary of the instruction',()=>{
   const gate = new VoiceIntent()
@@ -110,7 +158,7 @@ it('does not forward conversation to a running model, interrupt it or filter typ
   expect(steer).not.toHaveBeenCalled()
   expect(run.mock.calls[0]![1].aborted).toBe(false)
   say('点击第二个')
-  expect(steer).toHaveBeenCalledExactlyOnceWith('点击第二个')
+  expect(steer).toHaveBeenCalledExactlyOnceWith('点击第二个',false)
   say('停止监听')
   release()
   c.submit('这个网页讲的是什么')
@@ -174,7 +222,7 @@ it('shows new speech over progress, forwards one verified transcript and restore
     expect(view().partial).toBe('点发')
     expect(steer).not.toHaveBeenCalled()
     speak('点击发送后，关闭豆包')
-    expect(steer).toHaveBeenCalledExactlyOnceWith('点击发送后，关闭豆包')
+    expect(steer).toHaveBeenCalledExactlyOnceWith('点击发送后，关闭豆包',false)
     speak('点发送关掉豆包')
     expect(view().speechHint).toContain('未重复')
     expect(steer).toHaveBeenCalledOnce()
@@ -191,4 +239,462 @@ it('shows new speech over progress, forwards one verified transcript and restore
     expect(view()).toMatchObject({partial:'',speechHint:undefined,message:'操作结束'})
     expect(run).toHaveBeenCalledOnce()
   } finally { c.dispose();vi.useRealTimers() }
+})
+
+it('keeps natural client requests streaming as polite prefixes grow but not after withdrawal',()=>{
+  const gate=new VoiceIntent()
+  for(let i=0;i<6;i++) gate.level(.4)
+  for(const sample of ['麻烦切到笔记','麻烦切到笔记那','麻烦切到笔记那边看看','你能不能帮我展开右侧栏？'])
+    expect(gate.canStream(sample,true),sample).toBe(true)
+  for(const sample of ['左边的人在开会','知识库有很多资料','告诉我怎么切换到表格','打开空调','能不能别打开表格？','我想看看笔记，算了','打开笔记了吗？','他说要去插件市场'])
+    expect(gate.canStream(sample,true),sample).toBe(false)
+})
+
+it('uses a complete, focused UI request for both streaming and final admission',()=>{
+  for (const text of ['咱们去设置瞅一眼吧', '帮我看看刚才编辑过的项目', '查一下我们以前聊过的资产配置的会话',
+    '你给我开个空白笔记', '笔记本，您可不可以替我切过去吗？']) {
+    const gate=new VoiceIntent()
+    for(let i=0;i<6;i++) gate.level(.4)
+    expect(gate.canStream(text,true),text).toBe(true)
+    const review=vi.fn(()=>true)
+    expect(gate.accept(text,1000,undefined,true,undefined,true,review),text).toBe(text)
+    expect(review).not.toHaveBeenCalled()
+    expect(confirmedTranscript(text,text,true),text).toBe(text)
+  }
+  expect(directedSpeech('咱们去设置瞅一眼吧',false,false)).toBe(false)
+  expect(directedSpeech('搜索会话“昨天 研究”',false,true)).toBe(true)
+})
+
+it('vetoes reported, withdrawn and private speech even when late review is available',()=>{
+  for (const text of [
+    '大家好帮我打开笔记', '小李，帮我打开表格', '有人让我把日历打开', '别人说先把左栏收掉',
+    '打开设置，别动了', '打开表格，不是，我想打开日历', '打开设置，算了',
+    '输入我的验证码', '打开笔记然后填入密钥', '在备忘录里输入身份证号码',
+  ]) {
+    const gate=new VoiceIntent()
+    for(let i=0;i<6;i++) gate.level(.4)
+    const review=vi.fn(()=>true)
+    expect(gate.canStream(text,true),text).toBe(false)
+    expect(gate.accept(text,1000,undefined,true,undefined,true,review),text).toBeUndefined()
+    expect(review).not.toHaveBeenCalled()
+  }
+  expect(directedSpeech('输入“他说过，算了”',true,true)).toBe(true)
+})
+
+it('preserves the whole ordered target sequence and accepts safe single-step corrections',()=>{
+  for (const [local,cloud] of [
+    ['打开笔记，然后新建一份空白的','打开表格，然后新建一份空白的'],
+    ['进入表格并打开最近项目','进入表格'],
+    ['打开笔记','打开笔记然后展开右侧栏'],
+    ['打开笔记然后打开最近项目选第二个','打开演示然后打开最近项目选第二个'],
+    ['打开知识库然后打开笔记','打开笔记然后打开知识库'],
+  ] as const) expect(confirmedTranscript(local,cloud,true),local).toBeUndefined()
+  const equivalent='切到演示文稿，然后查看最近的项目。'
+  expect(confirmedTranscript('打开演示再查看最近项目',equivalent,true)).toBe(equivalent)
+  expect(confirmedTranscript('打开插件','打开插件市场',true)).toBe('打开插件市场')
+})
+
+it('isolates an interpretation failure from later utterances on the same live queue', async () => {
+  let speak!: (text: string, fail?: boolean) => void
+  const clientFocused = vi.fn(() => true)
+  const run = vi.fn(async () => ''),
+    clearContext = vi.fn()
+  const ui = vi.fn(async (_: { text: string; readOnly?: boolean }) => '已读取')
+  const panel = new CommandController(
+    {
+      startCommand(request, send) {
+        speak = (text, fail) =>
+          send({ ...request, type: 'utterance', text }, async () => {
+            if (fail)
+              clientFocused.mockImplementationOnce(() => {
+                throw Error('stale page')
+              })
+            return text
+          })
+        return { ok: true, source: 'cloud' }
+      },
+      stop: vi.fn(),
+      cancel: vi.fn(),
+    },
+    { clientFocused, run, dispose: vi.fn(), clearContext },
+    vi.fn(),
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { run: ui },
+  )
+  try {
+    panel.microphone()
+    speak('帮我看下底部面板目前的开合状态', true)
+    speak('右侧栏现在展开还是收起来了？')
+    await vi.waitFor(() => expect(ui).toHaveBeenCalledTimes(1))
+    expect(clearContext).toHaveBeenCalled()
+    expect(ui.mock.calls[0]![0]).toMatchObject({ text: expect.stringMatching(/右侧/), readOnly: true })
+    speak('工作区目前的主题是深色还是浅色')
+    await vi.waitFor(() => expect(ui).toHaveBeenCalledTimes(2))
+    expect(run).not.toHaveBeenCalled()
+  } finally {
+    panel.dispose()
+  }
+})
+
+it('keeps external sites and desktop controls out of client-only fallback during cloud review',async()=>{
+  let speak!: (words:string,cloud?:string)=>void
+  const run=vi.fn(async (text:string)=>text),plan=vi.fn(async()=> '["browser"]')
+  const panel=new CommandController({startCommand(request,send) {
+    speak=(text,cloud)=>send({...request,type:'utterance',text},async()=>cloud)
+    return {ok:true,source:'cloud'}
+  },cancel:vi.fn(),stop:vi.fn()},{run,dispose:vi.fn(),clientFocused:()=>true},vi.fn(),undefined,undefined,plan)
+  try {
+    panel.microphone()
+    const external=['帮我打开谷歌浏览器','帮我打开百度网页','请在浏览器里打开知乎','帮我切换到微信','帮我关掉网易云音乐']
+    for(const text of external) speak(text,text)
+    await vi.waitFor(()=>expect(run.mock.calls.map(([text])=>text)).toEqual(external))
+    speak('麻烦你把日历打开')
+    await vi.waitFor(()=>expect(run.mock.calls.at(-1)?.[0]).toBe('麻烦你把日历打开'))
+    expect(plan).not.toHaveBeenCalled()
+  } finally { panel.dispose() }
+})
+
+it('starts a directed foreground preview without admitting ordinary trips and questions',()=>{
+  const gate=new VoiceIntent()
+  for(let i=0;i<6;i++) gate.level(.35)
+  expect(gate.canStream('帮我调出定时',true)).toBe(true)
+  for (const text of ['我要去超市','我想去图书馆','我想看看今天的天气','帮我看看验证码','我刚刚去过设置']) {
+    expect(gate.canStream(text,true),text).toBe(false)
+  }
+})
+
+it('keeps a preservation clause or readback separate from a retraction and reported conversation',()=>{
+  for(const text of ['麻烦把正文里周三改成周五，别的照旧。','你帮我把这页左右两个小标题都念给我听一下。']){
+    const intent=new VoiceIntent()
+    for(let i=0;i<8;i++)intent.level(.6)
+    expect(intent.canStream(text,true,()=>true),text).toBe(true)
+    expect(intent.accept(text,0,undefined,true,undefined,true,()=>true),text).toBeTruthy()
+  }
+  for(const text of ['把正文改成秋天，别改了。','把正文改成秋天，别的照旧，等等别动。','我听他说把第三页标题改成东山']){
+    expect(new VoiceIntent().accept(text,0,undefined,true,undefined,true,()=>true),text).toBeUndefined()
+  }
+})
+
+it('only admits a complete preservation qualification in a confirmed document',()=>{
+  const intent=new VoiceIntent()
+  for(let i=0;i<8;i++)intent.level(.6)
+  const edit='请把正文里邮箱换成信箱，其他文字不用动。'
+  expect(intent.canStream(edit,true,()=>true)).toBe(true)
+  expect(intent.canStream(edit,false,()=>true)).toBe(false)
+  expect(intent.canStream(edit,true,()=>false)).toBe(false)
+  for(const text of [edit+'算了',edit+'等等',edit.replace('邮箱','密码'),edit.replace('其他文字',''),edit.replace('信箱','')])
+    expect(intent.canStream(text,true,()=>true),text).toBe(false)
+})
+
+it('requires a complete preservation clause protecting a different document field',()=>{
+  const intent=new VoiceIntent()
+  for(let i=0;i<8;i++)intent.level(.6)
+  const command='帮我将第四页左栏正文里的胶水换成胶带，'
+  for(const tail of ['别把小标题给改了','别将图注也改了','不要把日期也换掉']){
+    expect(intent.canStream(command+tail,true,()=>true),tail).toBe(true)
+    expect(intent.canStream(command+tail,false,()=>true)).toBe(false)
+  }
+  for(const tail of ['别','别把正文改了','别把小标','别把小标题改了，算了','别把标题改了，打开文件','别把文件发出去'])
+    expect(intent.canStream(command+tail,true,()=>true),tail).toBe(false)
+})
+
+it('keeps instructions attributed to another speaker outside client review', () => {
+  for (const text of [
+    '嗯，刚才小陈说右侧屏现在打开了什么呀',
+    '之前，林经理跟我说去知识库只看表格',
+    '小宋。问。插件里的几个工具各有什么用',
+    '那位同事建议先把任务筛到已完成',
+  ]) {
+    const review=vi.fn(() => true)
+    const intent=new VoiceIntent()
+    for(let i=0; i<12; i++)intent.level(.6)
+    expect(intent.canStream(text,true,review),text).toBe(false)
+    expect(intent.accept(text,Date.now(),vi.fn(),true,undefined,true,review),text).toBeUndefined()
+    expect(review).not.toHaveBeenCalled()
+  }
+})
+
+it('streams a closed, deictic client prefix without admitting it as an operation or accepting arbitrary continuations', () => {
+  const s = new VoiceIntent()
+  for (let i = 0; i < 6; i++) s.level(0.7)
+  const q = '我鼠标指着的这个按钮'
+  expect(s.canStream(q, true, () => false)).toBe(true)
+  expect(s.canStream('刚才你圈出来的那个', true, () => false)).toBe(true)
+  for (const text of [q, '你刚才标出的这个图标']) {
+    expect(s.canStream(text, false, () => false)).toBe(false)
+  }
+  for (const text of [
+    q + '后面是验证码',
+    '他叫我看' + q,
+    '先别管' + q,
+    '我鼠标刚动了一下',
+    '那刚才你说的是什么',
+    '要是' + q + '坏了咋办',
+  ]) {
+    expect(
+      s.canStream(text, true, () => false),
+      text,
+    ).toBe(false)
+  }
+  expect(s.accept(q, 1000, undefined, false, undefined, true, () => false)).toBeUndefined()
+})
+
+it('suspends a quoted change before it can reach either the office or UI planner', () => {
+  for (const text of [
+    '先 Hold 住刚才那个筛选',
+    'hold 一下表格里刚才改过的编号',
+    '把类别筛成全局，前一个操作现在不算数了啊',
+  ]) {
+    expect(withdrawnRequest(text)).toBe(true)
+    expect(interfaceVeto(text)).toBe(true)
+    expect(workAdmission(text, 'spreadsheet')).toBe(false)
+  }
+  expect(withdrawnRequest('查一下 Holdings 的数量')).toBe(false)
+  expect(withdrawnRequest('在备注输入前面的操作不算数了')).toBe(false)
+})
+
+it.each(['early', 'late', 'save', 'dependent', 'field-note', 'field-relative', 'lost-note'] as const)(
+  'bounds recovery to an independently addressed queue item after a scope miss (%s)',
+  async (when) => {
+    const { UnresolvedWorkScope, UnappliedField } = await import('../src/main/quick-command/workspace-intent')
+    const binding = { mode: 'presentation', sessionId: 'open', ownerAccountId: 'user', generation: 'v1' }
+    let speak!: (text: string, tail?: Promise<void>) => void, fail!: () => void, release!: () => void
+    const ready = new Promise<void>((resolve) => {
+      fail = resolve
+    })
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const desktop = vi.fn(async () => '')
+    const work = vi.fn(async (r: { text: string; readOnly?: boolean }) => {
+      if (r.text.includes('茶园')) {
+        await ready
+        if (when === 'save' || when === 'lost-note') throw Error('回执未确认')
+        if (when.startsWith('field-')) throw new UnappliedField('校验未通过，未写入')
+        throw new UnresolvedWorkScope('未确认操作范围')
+      }
+      return 'ok'
+    })
+    const prepare = vi.fn()
+    const panel = new CommandController(
+      {
+        startCommand(request, send) {
+          speak = (text, tail) =>
+            send({ ...request, type: 'utterance', text }, async () => {
+              if (tail) await tail
+              return text
+            })
+          return { ok: true, source: 'cloud' }
+        },
+        stop: vi.fn(),
+        cancel: vi.fn(),
+      },
+      { clientFocused: () => true, run: desktop, dispose: vi.fn() },
+      vi.fn(),
+      undefined,
+      undefined,
+      undefined,
+      { current: () => binding, run: work, prepare },
+    )
+    try {
+      panel.microphone()
+      speak('把第三页的标题改成茶园管理')
+      await vi.waitFor(() => expect(work).toHaveBeenCalledTimes(1))
+      speak(
+        when === 'field-note' || when === 'lost-note' ? '给封面页加个备注写上带好工具' :
+        when === 'field-relative' ? '给当前页加个备注写上带好工具' :
+        when === 'dependent' ? '把这页的标题改成园艺实习' : '把第四页的标题改成园艺实习',
+        when === 'late' ? pending : undefined,
+      )
+      if (when !== 'late') await vi.waitFor(() => expect(prepare).toHaveBeenCalledTimes(1))
+      fail()
+      await new Promise((r) => setTimeout(r, 10))
+      release()
+      await vi.waitFor(() => expect(work).toHaveBeenCalledTimes(2))
+      expect(!!work.mock.calls[1]![0].readOnly).toBe(['dependent', 'save', 'field-relative', 'lost-note'].includes(when))
+      expect(desktop).not.toHaveBeenCalled()
+    } finally {
+      fail()
+      release()
+      panel.dispose()
+    }
+  },
+)
+it('requires a fixed document and an absolute corroborated destination after an unresolved request', async () => {
+  const { independentWork } = await import('../src/main/quick-command/workspace-intent')
+  const binding = { mode: 'spreadsheet', sessionId: 'page', generation: 'v1', ownerAccountId: 'one' }
+  const text = '把南郊区的到货量改成二十'
+  const q = { binding, text, local: '把南郊区的到货量改成20。' }
+  expect(independentWork(q, binding)).toBe(true)
+  for (const a of [
+    { ...q, readOnly: true },
+    { ...q, local: q.local.replace('20', '21') },
+    { ...q, local: q.local.replace('南', '北') },
+    { ...q, observed: { at: 100, binding: { ...binding, generation: 'v2' } } },
+    { ...q, binding: { ...binding, sessionId: 'elsewhere' } },
+  ])
+    expect(independentWork(a, binding)).toBe(false)
+  for (const bad of [
+    '把那里的到货量改成二十',
+    '把南郊区的到货量再加五',
+    '把上一行的到货量改成七',
+    '只读一下南郊区的到货量',
+    '把南郊区的到货量改成二十然后再关掉窗口',
+  ])
+    expect(independentWork({ binding, text: bad, local: bad }, binding)).toBe(false)
+})
+
+it.each(['question', 'typed-question', 'failed-save', 'qualified', 'other-operand', 'read-late'] as const)(
+  'keeps independent, complete commands after a nonmutating lookup failure only %s',
+  async (mode) => {
+    const { UnansweredRead } = await import('../src/main/quick-command/workspace-intent')
+    const binding = { mode: 'spreadsheet', sessionId: 'd', generation: '19', ownerAccountId: 'u' }
+    let speak!: (s: string, b?: string, delay?: Promise<void>) => void, stop!: () => void, go!: () => void
+    const wait = new Promise<void>((resolve) => (stop = resolve))
+    const later = new Promise<void>((resolve) => (go = resolve))
+    const desktop = vi.fn(async () => '')
+    const work = vi.fn(async (r: { text: string; readOnly?: boolean }) => {
+      if (r.text.includes('平均')) {
+        if (mode === 'typed-question') expect(r.readOnly).toBe(true)
+        await wait
+        throw mode === 'failed-save' ? Error('编辑状态变化') : new UnansweredRead('没有匹配的范围')
+      }
+      return 'ok'
+    })
+    const prepare = vi.fn()
+    const panel = new CommandController(
+      {
+        startCommand(req, send) {
+          speak = (text, other, delay) =>
+            send({ ...req, type: 'utterance', text }, async () => {
+              await delay
+              return other ?? text
+            })
+          return { ok: true, source: 'cloud' }
+        },
+        stop: vi.fn(),
+        cancel: vi.fn(),
+      },
+      { clientFocused: () => true, run: desktop, dispose: vi.fn() },
+      vi.fn(),
+      undefined,
+      undefined,
+      undefined,
+      { current: () => binding, run: work, prepare },
+    )
+    try {
+      panel.microphone()
+      speak(mode === 'typed-question' ? '统计下所有小组的人数平均是多少' : '确认一下生产部门的平均人数是多少')
+      await vi.waitFor(() => expect(work).toHaveBeenCalledTimes(1))
+      const s = '把码头和船坞的用工人数各加两人'
+      speak(
+        mode === 'qualified' ? '再把码头和船坞的用工人数各加两人' : s,
+        mode === 'other-operand' ? s.replace('两人', '三人') : undefined,
+        mode === 'read-late' ? later : undefined,
+      )
+      if (mode !== 'read-late') await vi.waitFor(() => expect(prepare).toHaveBeenCalled())
+      stop()
+      await new Promise((r) => setTimeout(r, 10))
+      go()
+      await vi.waitFor(() => expect(work).toHaveBeenCalledTimes(2))
+      expect(!!work.mock.calls[1]![0].readOnly).toBe(mode !== 'question' && mode !== 'typed-question' && mode !== 'read-late')
+      expect(desktop).not.toHaveBeenCalled()
+    } finally {
+      go()
+      stop()
+      panel.dispose()
+    }
+  },
+)
+
+it('does not accept a second operation, private content or an indirect reference as page text', async () => {
+  const { inspectionProof, deckCheck } = await import('../src/main/quick-command/editor-inspection')
+  expect(inspectionProof('查一下当前页所有文字')).toMatch(/^presentation:/)
+  for (const phrase of [
+    '检查一下第四页所有文字顺便发给小张',
+    '昨天同事说读一下第一页内容',
+    '看下第二页的标题是不是密码',
+    '第二页是不是要把这些内容改了',
+    '核对封面主标题然后打开设置',
+    '先别查第三页所有内容',
+    '看看第二页右栏的备注正文内容',
+    '核对一下这页标题是不是需要改成秋季班',
+  ]) {
+    expect(deckCheck(phrase), phrase).toBeUndefined()
+  }
+})
+
+it('resolves an end-relative list position only in a verified unchanged presentation with an absolute page and agreed copy', async () => {
+  const { independentWork } = await import('../src/main/quick-command/workspace-intent')
+  const binding = { mode: 'presentation', ownerAccountId: 'u', generation: 'g', sessionId: 's' }
+  const text = '请把第四页最后一条换成备好32箱物资'
+  const req = { binding, text, local: '第四页最后一条换成备好三十二箱物资' }
+  expect(independentWork(req, binding)).toBe(false)
+  expect(independentWork(req, binding, false, true)).toBe(true)
+  for (const q of [
+    { ...req, readOnly: true },
+    { ...req, local: req.local.replace('十二', '十') },
+    { ...req, local: text.replace('第四', '第二') },
+    { ...req, local: '这页最后一条改成备好32箱物资', text: '这页最后一条改成备好32箱物资' },
+  ])
+    expect(independentWork(q, binding, false, true)).toBe(false)
+})
+
+it('gives a paired slide creation contract priority over navigation on both readings', async () => {
+  const binding = { mode: 'presentation', ownerAccountId: 'one', sessionId: 'dd', generation: '1' }
+  const run = vi.fn(async (_request: { text: string }) => 'ok'),
+    ui = vi.fn(async () => 'ok'),
+    desktop = vi.fn(async () => '')
+  const text = '请做三页易方达模板演示文稿主题是港湾志愿者培训'
+  let say!: () => void
+  const c = new CommandController(
+    {
+      startCommand(req, send) {
+        say = () =>
+          send(
+            { ...req, type: 'utterance', text: '给我做三业一方达模板演饰文稿，主题是港湾志愿者培训' },
+            async () => text,
+          )
+        return { ok: true, source: 'cloud' }
+      },
+      stop: vi.fn(),
+      cancel: vi.fn(),
+    },
+    { clientFocused: () => true, run: desktop, dispose: vi.fn() },
+    vi.fn(),
+    undefined,
+    undefined,
+    undefined,
+    { current: () => binding, run },
+    { run: ui },
+  )
+  try {
+    c.microphone()
+    say()
+    await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+    expect(run.mock.calls[0]?.[0]).toMatchObject({ text, binding })
+    expect(ui).not.toHaveBeenCalled()
+    expect(desktop).not.toHaveBeenCalled()
+  } finally {
+    c.dispose()
+  }
+})
+
+it('only resumes absolute native style changes after confirmed read failures, never after a failed save', async () => {
+  const { independentWork, clearQuestion } = await import('../src/main/quick-command/workspace-intent')
+  const binding = { mode: 'presentation', sessionId: 'q', generation: '17', ownerAccountId: 'u' }
+  const prompt = '看一下第二页的备注内容'
+  expect(clearQuestion({ text: prompt, local: prompt, binding, readOnly: true })).toBe(true)
+  const command = '把第三页的左栏小标题加粗'
+  const eligible = (text: string, local = text, question = true) =>
+    independentWork({ binding, text, local }, binding, question)
+  expect(eligible(command)).toBe(true)
+  expect(eligible(command, command, false)).toBe(false)
+  expect(eligible(command, command.replace('左', '右'))).toBe(false)
+  expect(eligible('把这页的左栏小标题加粗')).toBe(false)
+  expect(eligible('把第三页的左栏小标题字号调大一点')).toBe(false)
+  expect(eligible('按照刚才的样式把第三页的左栏小标题加粗')).toBe(false)
 })

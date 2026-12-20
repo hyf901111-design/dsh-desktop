@@ -74,6 +74,8 @@ interface CurrentSkill {
   ownerAccountId?: string
 }
 
+type AuthoredSkill = { content: Buffer; source: Snapshot; id?: string }
+
 interface Snapshot {
   root: string
   sourceId: string
@@ -231,6 +233,11 @@ function parseSkill(content: Buffer): Pick<Snapshot, 'name' | 'description' | 'b
   return { name: name.trim(), description: description.trim(), body, dependencies: [...new Set(dependencies as string[])] }
 }
 
+function digestFiles(files: SkillImportFile[]) {
+  files.sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0)
+  return hash(JSON.stringify(files.map(({ path, bytes, digest }) => ({ path, bytes, digest }))))
+}
+
 async function snapshot(sourcePath: string): Promise<Snapshot> {
   const requested = resolve(sourcePath)
   const entry = await lstat(requested)
@@ -267,10 +274,9 @@ async function snapshot(sourcePath: string): Promise<Snapshot> {
       }
     }
   }
-  files.sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0)
   const main = files.find(file => file.path === 'SKILL.md')
   if (!main) fail('INVALID_SKILL', '所选目录中没有 SKILL.md。')
-  const digest = hash(JSON.stringify(files.map(({ path, bytes, digest }) => ({ path, bytes, digest }))))
+  const digest = digestFiles(files)
   try {
     const content=await readSafeFile(root,join(root,'SKILL.md'))
     if(hash(content)!==main.digest)fail('SOURCE_CHANGED','技能正文在预览时发生变化，请重新检查。')
@@ -301,7 +307,7 @@ export class SkillImportManager {
   private readonly ownerAccountId?: string
   private readonly now: () => number
   private readonly previewTtlMs: number
-  private readonly previews = new Map<string, { preview: SkillImportPreview; sourceRoot: string }>()
+  private readonly previews = new Map<string, { preview: SkillImportPreview; sourceRoot: string; authored?: AuthoredSkill }>()
   private readonly rollbacks = new Map<string, { current: CurrentSkill; previous?: CurrentSkill }>()
   private queue: Promise<void> = Promise.resolve()
 
@@ -316,7 +322,34 @@ export class SkillImportManager {
   }
 
   async previewSkillImport(sourcePath: string): Promise<SkillImportPreview> {
-    const source = await snapshot(sourcePath)
+    return this.preview(await snapshot(sourcePath))
+  }
+
+  /** Use the ordinary, rollback-capable import path without writing a temporary SKILL.md
+   * or treating an editor-provided path as a trusted source of resources. */
+  async saveDocument(text: string, previous?: {id: string; resourceRoot: string; bodyDigest: string; sourceId: string}) {
+    if (typeof text !== 'string' || !text.trim()) fail('INVALID_SKILL', '技能正文不能为空。')
+    const content = Buffer.from(text, 'utf8')
+    const original = previous ? await snapshot(previous.resourceRoot) : undefined
+    if (previous && original?.digest !== previous.bodyDigest) fail('SOURCE_CHANGED', '原技能资源已发生变化，请重新检查。')
+    const files = original?.files.filter(file => file.path !== 'SKILL.md') ?? []
+    files.push({path:'SKILL.md', bytes:content.length, digest:hash(content)})
+    const source: Snapshot = {
+      root:original?.root ?? '', sourceId:previous?.sourceId ?? 'local:' + hash(randomUUID()),
+      files, totalBytes:files.reduce((sum, file) => sum + file.bytes, 0),
+      digest:digestFiles(files), ...parseSkill(content)
+    }
+    const preview = await this.preview(source, {content, source, id:previous?.id})
+    try {
+      if (previous && !preview.conflicts.some(item => item.id === previous.id && item.sameSource && item.digest === previous.bodyDigest))
+        fail('PREVIEW_STALE', '要修改的技能版本已变化。')
+      if (preview.conflicts.some(item => item.id !== previous?.id && item.name === source.name))
+        fail('SOURCE_CONFLICT', '已有同名技能，请修改名称或明确选择原技能更新。')
+      return await this.commitSkillImport(preview.previewId, 'replace')
+    } finally { this.previews.delete(preview.previewId) }
+  }
+
+  private async preview(source: Snapshot, authored?: AuthoredSkill): Promise<SkillImportPreview> {
     const current = await this.installed()
     for (const [id, stored] of this.previews) if (stored.preview.expiresAt <= this.now()) this.previews.delete(id)
     while (this.previews.size >= 64) this.previews.delete(this.previews.keys().next().value!)
@@ -328,7 +361,7 @@ export class SkillImportManager {
       conflicts: current.filter(item => item.sourceId === source.sourceId || item.name === source.name)
         .map(item => ({ id: item.id, name: item.name, sourceId: item.sourceId, sameSource: item.sourceId === source.sourceId, version: item.version, digest: item.digest }))
     }
-    this.previews.set(preview.previewId, { preview, sourceRoot: source.root })
+    this.previews.set(preview.previewId, { preview, sourceRoot: source.root, authored })
     return structuredClone(preview)
   }
 
@@ -340,11 +373,11 @@ export class SkillImportManager {
         this.previews.delete(previewId)
         fail('PREVIEW_EXPIRED', '技能预览已过期，请重新选择文件。')
       }
-      const source = await snapshot(stored.sourceRoot)
+      const source = stored.authored?.source ?? await snapshot(stored.sourceRoot)
       const preview = stored.preview
       if (source.digest !== preview.sourceDigest || source.sourceId !== preview.sourceId) fail('SOURCE_CHANGED', '技能文件已修改，请重新预览。')
       const current = await this.installed()
-      const sourceBaseId = baseId(source.sourceId, this.ownerAccountId)
+      const sourceBaseId = stored.authored?.id ?? baseId(source.sourceId, this.ownerAccountId)
       const sameSource = current.find(item => item.id === sourceBaseId)
       const previous = mode === 'replace' ? sameSource : undefined
       if (mode === 'replace') {
@@ -376,8 +409,12 @@ export class SkillImportManager {
           await mkdir(dirname(target), { recursive: true, mode: 0o700 })
           const handle = await open(target, 'wx', 0o600)
           try {
-            const copied=await streamSafeFile(source.root,join(source.root,...safeRelativePath(file.path)),chunk=>handle.writeFile(chunk))
-            if(copied.bytes!==file.bytes||copied.digest!==file.digest)fail('SOURCE_CHANGED','技能资源在安装时发生变化，请重新预览。',{resourcePath:file.path})
+            if (stored.authored && file.path === 'SKILL.md') {
+              await handle.writeFile(stored.authored.content)
+            } else {
+              const copied=await streamSafeFile(source.root,join(source.root,...safeRelativePath(file.path)),chunk=>handle.writeFile(chunk))
+              if(copied.bytes!==file.bytes||copied.digest!==file.digest)fail('SOURCE_CHANGED','技能资源在安装时发生变化，请重新预览。',{resourcePath:file.path})
+            }
             await handle.sync()
           } finally { await handle.close() }
         }

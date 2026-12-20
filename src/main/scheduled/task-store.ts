@@ -151,8 +151,9 @@ export class TaskStore {
       t.nextRun = next
     })
   }
-  claim(id: string, automatic: boolean): Promise<ScheduledTask | null> {
+  claim(id: string, automatic: boolean, assertCurrent?:()=>void): Promise<ScheduledTask | null> {
     return this.change((tasks) => {
+      assertCurrent?.()
       const t = tasks.find((t) => t.id === id && !t.deletedAt)
       if (!t || t.runs.some((r) => r.status === 'running')) return null
       if (

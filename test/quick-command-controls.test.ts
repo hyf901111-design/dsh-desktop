@@ -1,0 +1,214 @@
+import { it, expect, vi } from 'vitest'
+import { interfaceFields, type InterfaceSnapshot } from '../src/shared/command-interface'
+import { listBatch, libraryBatch } from '../src/main/quick-command/interface-batch'
+import { ClientInterface } from '../src/main/quick-command/client-interface'
+
+const tasks: InterfaceSnapshot = {
+  surface: 'scheduled',
+  token: 'seed',
+  facts: {},
+  fields: {
+    status: Object.keys(interfaceFields.status),
+    type: Object.keys(interfaceFields.type),
+    search: [],
+  },
+  selected: { status: 'all', type: 'all' },
+}
+const sentence = '把类型调成全局任务，然后状态设为已暂停，接着搜索月结'
+
+it('binds combinations and different spoken orders to the actual available radio values', () => {
+  for (const [status, s] of Object.entries(interfaceFields.status)) {
+    for (const [type, t] of Object.entries(interfaceFields.type)) {
+      const a = { field: 'status', value: status },
+        b = { field: 'type', value: type }
+      const first = '任务状态设为' + s,
+        second = '任务类型改成' + t
+      const search = { field: 'search', value: '月结' }
+      for (const [text, cells] of [
+        [first + '，接着' + second + '，然后检索月结', [a, b, search]],
+        [second + '，同时' + first, [b, a]],
+        ['先搜一下月结两个字，再把' + second + '，然后' + first, [search, b, a]],
+      ] as const) {
+        expect(listBatch(text, text, tasks)?.steps, text).toEqual(cells)
+      }
+    }
+  }
+})
+it('requires both readings, unique labels and complete controls before any change', () => {
+  for (const view of [
+    { ...tasks, busy: true },
+    { ...tasks, fields: { ...tasks.fields, type: ['component'] } },
+    { ...tasks, fields: { ...tasks.fields, search: undefined } },
+  ]) {
+    expect(() => listBatch(sentence, sentence, view)).toThrow()
+  }
+  for (const disagree of [
+    sentence.replace('月结', '月饼'),
+    sentence.replace('全局', '组件'),
+    sentence.replace('已暂停', '已完成'),
+    sentence.replace('设为', '别设为'),
+    sentence + '但先别动',
+    sentence + '然后转账',
+    sentence + '同时输入密码',
+    sentence.replace('月结', '月结三个字'),
+    '把类型调成全局任务',
+    '有人说' + sentence,
+  ]) {
+    expect(() => listBatch(sentence, disagree, tasks)).toThrow()
+  }
+  expect(listBatch('类型设为组建同时状态保持全部', '类型设为组件同时状态保持全部', tasks)?.steps[0]).toEqual({
+    field: 'type',
+    value: 'component',
+  })
+  expect(() => listBatch('类型设为组建同时状态保持全部', undefined, tasks)).toThrow()
+})
+
+it('applies compound library constraints together and preserves the directory and other fields', () => {
+  const base = { folderId: 'keep', query: '上半年', savedOnly: true }
+  const change = '只显示会话生成的文件，然后按更新时间升序排序'
+  expect(libraryBatch(change, change, base)).toEqual({
+    ...base,
+    sources: ['generated'],
+    sort: 'updatedAt',
+    ascending: true,
+  })
+  const second = '继续限定为自己上传的文件，然后按文件大小把最小的放最后'
+  expect(libraryBatch(second, second, base)).toEqual({ ...base, sources: ['upload'], sort: 'size', ascending: false })
+  expect(() => libraryBatch(second, second.replace('小', '大'), base)).toThrow()
+})
+
+it('stops when a change silently resets an earlier field and never applies the search', async () => {
+  const probe = vi.fn(async ({ change }) => {
+    const next = change?.field === 'type' ? { type: 'global', status: 'all' } : { type: 'all', status: 'paused' }
+    return change ? { ...tasks, selected: next, token: 't' + change.field } : tasks
+  })
+  const client = new ClientInterface(probe, vi.fn(), () => true)
+  await expect(client.run({ text: sentence, local: sentence }, new AbortController().signal, vi.fn())).rejects.toThrow(
+    /只完成部分/,
+  )
+  expect(probe.mock.calls.flatMap(([req]) => (req.change ? [req.change.field] : []))).toEqual(['type', 'status'])
+})
+
+it('requires live evidence and two independent constraints for an unclear search verb', () => {
+  const typed = {
+    ...tasks,
+    facts: { search: '搜索框为空' },
+    groups: { results: { count: 2, names: ['东湖演示', '东湖三期'] } },
+  }
+  const a = '仅搜东湖的，类型和状态都保持全部'
+  const b = a.replace('仅搜', '紧走')
+  expect(listBatch(b, a, typed)?.steps).toEqual([{ field: 'search', value: '东湖' }])
+  for (const bad of [
+    a.replace('仅搜', '不搜'),
+    b.replace('东湖', '东胡'),
+    b + '再点开',
+    b.replace('保持', '调到'),
+    b.replace('走', '看'),
+  ]) {
+    expect(() => listBatch(bad, a, typed)).toThrow()
+  }
+  expect(() => listBatch(b, a, tasks)).toThrow()
+  expect(() => listBatch(b, a, { ...typed, selected: { status: 'paused', type: 'all' } })).toThrow()
+  expect(() => listBatch(b, a, { ...typed, groups: { results: { names: ['东胡演示'], count: 1 } } })).toThrow()
+})
+
+it('checks named scopes as preconditions without expanding a file result', () => {
+  const base = { folderId: 'quarterly', query: '路演', savedOnly: true, formats: ['pdf' as const] }
+  const change = '按当前的PDF范围，来源换成会话生成的，按更新时间从旧到新排'
+  expect(libraryBatch(change, change.replaceAll('，', ''), base)).toEqual({
+    ...base,
+    sources: ['generated'],
+    sort: 'updatedAt',
+    ascending: true,
+  })
+  for (const alt of [
+    change.replace('旧到新', '新到旧'),
+    change.replace('PDF', 'Word'),
+    change.replace('会话生成', '手动上传'),
+    change.replace('旧到新', '小到大'),
+  ]) {
+    expect(() => libraryBatch(change, alt, base), alt).toThrow()
+  }
+  for (const formats of [[], ['word' as const], ['pdf' as const, 'word' as const]]) {
+    expect(() => libraryBatch(change, change, { ...base, formats })).toThrow()
+  }
+})
+
+it('binds the complete file description to source, format and sort without widening the scope', () => {
+  const before = {
+    query: '三份合同',
+    sources: ['generated'],
+    formats: ['ppt'],
+    sort: 'updatedAt',
+    ascending: true,
+  } as const
+  const base = { ...before, formats: [...before.formats], sources: [...before.sources] }
+  for (const [a, b, sources, formats] of [
+    ['来源是手动上传的表格找出来，按大小从小到大排', '把来源是手动上传的表格找出来按大小从小到大排', 'upload', 'excel'],
+    ['把会话生成的PDF文件筛出来然后按大小从小到大排', '只看绘画生成的PDF文件，按大小从小到大排', 'generated', 'pdf'],
+    ['找出我手动上传的演示文稿，按大小从小到大排', '找出手动上传的演示文稿按大小从小到大排', 'upload', 'ppt'],
+  ]) {
+    expect(libraryBatch(a!, b!, base)).toEqual({
+      query: before.query,
+      sources: [sources],
+      formats: [formats],
+      sort: 'size',
+      ascending: true,
+    })
+  }
+  const want = '把来源是会话生成的PDF文件找出来，按文件大小从大到小排'
+  for (const other of [
+    '只按文件大小从大到小排',
+    want.replace('PDF', 'PPT'),
+    want.replace('会话生成', '手动上传'),
+    want.replace('PDF', '不确定哪种'),
+    want.replace('找出来', '发给我'),
+  ]) {
+    expect(() => libraryBatch(want, other, base)).toThrow()
+  }
+})
+
+it('requires at least one exact limiting verb for each constraint', () => {
+  const a = '之显示全局任务，还要检索展亭的内容'
+  const b = '只显示全局任务，还要检索展亭的内容'
+  expect(() => listBatch(a, a, tasks)).toThrow()
+  expect(() => listBatch(a, undefined, tasks)).toThrow()
+  expect(listBatch(b, a, tasks)).toEqual(listBatch(b, b, tasks))
+})
+
+it('compiles allowed fields and resident conditions, rejecting the whole change on conflicts', () => {
+  const plugins: InterfaceSnapshot = {
+    surface: 'integrations',
+    token: 'r',
+    facts: { search: '搜索框为空' },
+    fields: { category: ['apps', 'plugins', 'skills'], search: [] },
+    selected: { category: 'skills' },
+  }
+  const clear = '请把关键词清掉，继续留在技能这页，别动开关'
+  expect(listBatch(clear, clear, plugins)?.steps).toEqual([{ field: 'search', value: '' }])
+  expect(() => listBatch(clear, clear, { ...plugins, selected: { category: 'apps' } })).toThrow()
+  const pick = '只换分类，麻烦切到插件这一栏，不要碰开关'
+  expect(listBatch(pick, pick, plugins)?.steps).toEqual([{ field: 'category', value: 'plugins' }])
+  expect(() => listBatch(pick, pick, { ...plugins, facts: { search: '已输入搜索词' } })).toThrow()
+  const reset = '帮我把搜索和筛选条件一起重置，原始任务不要改动'
+  expect(listBatch(reset, reset, tasks)?.steps).toEqual([
+    { field: 'status', value: 'all' },
+    { field: 'type', value: 'all' },
+    { field: 'search', value: '' },
+  ])
+  for (const conflict of [
+    reset + '，不对',
+    reset + '然后给我删掉',
+    reset.replace('原始任务', '任务类型'),
+    reset.slice(0, 12),
+    reset.replace('原始任务', ''),
+  ])
+    expect(() => listBatch(reset, conflict, tasks)).toThrow()
+  for (const conflict of [
+    clear + '，切到插件',
+    pick + '，再切到应用',
+    pick.replace('开关', '分类'),
+    pick.replace('插件', '应用'),
+  ])
+    expect(() => listBatch(pick, conflict, plugins)).toThrow()
+})

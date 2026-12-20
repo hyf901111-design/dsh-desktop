@@ -106,7 +106,7 @@ it.each([
   ['在 EWork Odyssey 客户端里，打开一下知识库','knowledge'],['请把客户端里的插件中心打开','plugin'],
   ['帮我切换到 EWork 里面的定时任务','scheduled'],['进入当前客户端内的消息','messaging'],
   ['打开内置的图片工厂','image-factory'],['打开独眼巨人','odyssey-cyclops'],['打开奥德赛里的独眼巨人游戏','odyssey-cyclops'],
-  ['打开塞壬之歌','odyssey-sirens']
+  ['打开塞壬之歌','odyssey-sirens'],['打开伊萨卡之战','odyssey-ithaca']
 ])('routes spoken navigation without any model, screen or desktop call: %s',async (words,dest)=>{
   const rpc=vi.fn(),external=vi.fn(),navigate=vi.fn()
   const exec=new CommandExecution(rpc,'unused',undefined,external,undefined,navigate)

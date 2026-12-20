@@ -162,7 +162,7 @@ it('warms only discovery, hands the same process to one authorized owner and res
   host.warmCommand()
   host.warmCommand()
   expect(processes).toHaveLength(1)
-  expect(processes[0]!.requests).toEqual([{op:'tools',id:expect.any(String),backend:'peekaboo'}])
+  expect(processes[0]!.requests).toEqual([{op:'tools',id:expect.any(String),backend:'peekaboo',warmCommand:true}])
   const signal=new AbortController().signal
   const running=host.run(request(),signal)
   host.coolCommand()

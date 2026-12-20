@@ -1,10 +1,12 @@
-import { clientCommands, type ClientTarget } from '../../shared/command-navigation'
+import { clientCommands, listAfter, type ClientList, type ClientTarget } from '../../shared/command-navigation'
 import { applicationRequest, selectWindow } from '../../../packages/dsh-research-task-runtime/quick-command-observation.js'
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import { PageChanged, PageControl, resolvePage, type InspectBrowser, type MonitorWindow, type Observation, type Page, type WindowTarget } from './target'
 import { clientBrowserInput, clientBrowserRequest, commandWebsite, isContinuation, searchQuery, websiteSearch, websiteSequence, type WebTarget } from './web'
+import type { InterfaceNavigation } from './interface-intent'
+import { focusedNavigation } from './voice-intent'
 import { sendThenClose, SendThenClose } from './send-then-close'
 import type { Rpc } from '../scheduled/task-runner'
 
@@ -14,6 +16,27 @@ type History = { events: Array<{ event: { type: string; seq: number; data: Messa
 } } }> }
 export type RefreshModels = (signal: AbortSignal) => Promise<string>
 type CommandInput = {id:string; query?:string; application?:string; follow:boolean; sentAt?:number}
+
+// Reject ambiguous, client-specific speech before the desktop agent can
+// act on it. Never guess a missing digit or infer document creation.
+function incompleteControl(text: string) {
+  const words = text.replace(/\s+/gu,'')
+  if (focusedNavigation(text)) return '未确认客户端内的操作，请重新指定页面或控件'
+  if (clientCommands(text,true,{list:'projects'})?.some(({target})=>typeof target==='object' && target.kind==='pick'))
+    return '请先打开最近项目或搜索结果，再选择其中一项'
+  if (/^(?:请|帮我)?(?:点击?|点一下|选择?|打开)编号.{0,4}$/u.test(words))
+    return '请重说编号，例如「点击编号三」'
+  if (/^(?:新建|创建)[a-z]+空白(?:笔记|演示文稿|表格|看板)[。！!]?$/iu.test(words))
+    return '请重说要新建的内容，例如「新建空白演示文稿」'
+}
+// The client is the default owner. Only an explicit external destination
+// may start a desktop session from Odyssey. Never infer it from a UI label,
+// an unresolved follow-up, a punctuation error or a document title.
+function externalDestination(text:string){
+  if(/奥德[赛塞]|客户端|E\s*Work|Odyssey|应用内|侧边栏|面板|页签|工作区|当前页|当前窗口/iu.test(text))return false
+  return /^(?:(?:请你?|麻烦你?|帮我|给我|替我|先|然后|再)\s*)*(?:在|用|去|到|通过|打开|切换到|切到|启动|让)?\s*(?:外部(?:应用|窗口|浏览器)|桌面上的?|系统(?:设置|浏览器)|微信|企业微信|微信读书|飞书|钉钉|访达|备忘录|日历|计算器|邮件|预览|Safari|Chrome|Google Chrome|Finder|Keynote|PowerPoint|Excel|Word|Pages|Numbers|Slack|Zoom|Outlook|Telegram|QQ|WPS|Visual Studio Code|VS ?Code)(?![a-z])/iu.test(text)
+}
+
 type ActiveCommand = {
   cancel: AbortController; signal: AbortSignal; progress: (label: string) => void
   page?: PageControl; window?: WindowTarget; sessionId: string
@@ -38,7 +61,7 @@ function claim(active: ActiveCommand, index: number) {
 export class CommandExecution {
   private workspace?: Promise<string>
   private session?: string
-  private recent?: { at: number; page?: Page; window?: WindowTarget; clientBrowser?:boolean }
+  private recent?: { at: number; page?: Page; window?: WindowTarget; clientBrowser?:boolean; list?:ClientList }
   private running?: ActiveCommand
   private readonly lifetime = new AbortController()
 
@@ -63,6 +86,7 @@ export class CommandExecution {
   }
 
   dispose() { this.lifetime.abort() }
+  clearContext() { this.recent = undefined }
 
   signalFor(sessionId: string, signal: AbortSignal) {
     if (!this.running || this.running.sessionId !== sessionId) throw Error('当前指令已停止')
@@ -86,7 +110,22 @@ export class CommandExecution {
     if (op === 'tools') active.progress('正在读取电脑工具')
     // A web element hint is derived only from a freshly verified PageControl
     // observation, never from the tool request or the model.
-    const {webControl: _ignored, ...request} = input as {name:string; arguments?:Record<string,unknown>; webControl?:unknown}
+    const {webControl: _ignored, scrollTarget: _scroll, ...rest} = input as {
+      name:string; arguments?:Record<string,unknown>; webControl?:unknown; scrollTarget?:unknown
+    }
+    // The host owns the voice-only driver selection across every readback.
+    const request = rest
+    const dispatch = async (call: {name?:string; arguments?:Record<string,unknown>}) => {
+      current.throwIfAborted()
+      if (commandRpcId && active.inputs[active.current]?.id !== commandRpcId) throw Error('当前指令已变化')
+      const args = call.arguments
+      if (op==='call' && (['dock','paste','bring_to_front','launch_app','hotkey','select_text','dialog','menu'].includes(call.name ?? '') ||
+          (call.name==='app' || call.name==='window') && args?.action!=='list' ||
+          args && ('foreground' in args || 'background' in args || 'capture_focus' in args || 'web_focus' in args ||
+            'delivery_mode' in args && args.delivery_mode!=='background')))
+        throw Error('Siren 仅支持后台操作，请指定可用的窗口')
+      return run(current,{...call,agentSessionId:sessionId})
+    }
     // Window titles are already returned in the Mac list. The driver
     // rejects "title" as a value for its optional detail selector.
     if (process.platform==='darwin' && op==='call' && name==='window' &&
@@ -97,7 +136,6 @@ export class CommandExecution {
     const args = request.arguments
     const application = active.inputs[active.current]?.application
     if (op === 'call') active.progress(name === 'see' ? '正在观察目标窗口' :
-      name === 'app' && args?.action==='launch' && application ? '正在打开'+application :
       name === 'app' || name === 'window' ? '正在定位窗口' : '正在操作电脑')
     // The Mac driver uses "text" for type, but "value" for set_value.
     // Normalize this one unambiguous spelling before the first dispatch.
@@ -116,12 +154,12 @@ export class CommandExecution {
     }
     const result = active.page && op==='call'
       ? await (combine
-        ? active.page.searchOnce(call,current,next=>run(current,next),()=>active.inputs.at(-1)?.id===commandRpcId)
-        : active.page.execute(call,current,next=>run(current,next))).catch(error=>{
+        ? active.page.searchOnce(call,current,dispatch,()=>active.inputs.at(-1)?.id===commandRpcId)
+        : active.page.execute(call,current,dispatch)).catch(error=>{
         if (error instanceof PageChanged) active.cancel.abort(error)
         throw error
       })
-      : await run(current,checked).catch(error=>{
+      : await dispatch(checked).catch(error=>{
         // Invalid input from the planner must not trigger an unlimited series
         // of retries. A fresh observation or a new utterance resets this.
         current.throwIfAborted()
@@ -142,22 +180,14 @@ export class CommandExecution {
     }
     const meta = shot?.data?.metadata
     const receipt = meta?.post_observation?.target_receipt ?? meta?.target_receipt
-    if (op==='call' && name==='app' && args?.action==='launch' && application && !active.page &&
-        receipt && args.name==='PID:'+receipt.pid && Number.isSafeInteger(receipt.pid) && receipt.pid>0 &&
-        shot.data?.isError===false && meta?.mutation_dispatched && meta.effect==='confirmed') {
-      active.window = undefined
-      // Focus success alone does not prove a usable window. Check the
-      // returned PID under the same lease without capturing desktop pixels.
-      const listed = await run(current,{...request,name:'window',arguments:{action:'list',app:args.name}})
-        .catch(()=>undefined) as Observation | undefined
-      current.throwIfAborted()
-      const text = listed?.data?.content?.map(part=>part.text).join('\n')
-      const windowId = text && listed?.data?.isError===false && !listed.data.metadata?.used_cache
-        ? selectWindow(text,{name:application,pid:receipt.pid}) : undefined
-      if (windowId && active.inputs[active.current]?.id===commandRpcId) {
-        active.window = {pid:receipt.pid,windowId}
-        return {...shot,data:{...shot.data,commandWindow:windowId}}
-      }
+    if (op==='call' && name==='window' && args?.action==='list' && application && !active.page &&
+        typeof args.app==='string' && /^PID:[1-9]\d*$/.test(args.app) &&
+        active.inputs[active.current]?.id===commandRpcId && shot?.data?.isError===false && !meta?.used_cache) {
+      const pid = Number(args.app.slice(4))
+      const text = shot.data.content?.map(part=>part.text).join('\n')
+      const windowId = text && Number.isSafeInteger(pid) && selectWindow(text,{name:application,pid})
+      active.window = windowId ? {pid,windowId} : undefined
+      return {...shot,data:{...shot.data,commandPid:pid,commandWindow:windowId || undefined}}
     }
     if (receipt && shot?.screenshots?.length && !active.page && Number.isSafeInteger(receipt.pid) &&
         Number.isSafeInteger(receipt.window_id) && receipt.pid>0 && receipt.window_id>0)
@@ -239,9 +269,19 @@ export class CommandExecution {
     })
   }
 
-  steer(text: string) {
+  async control(target:InterfaceNavigation,signal:AbortSignal){
+    signal.throwIfAborted()
+    if(!this.navigate||!this.clientFocused())throw Error('当前窗口已切换')
+    this.clearContext()
+    this.session=undefined
+    await this.navigate(target,signal)
+    signal.throwIfAborted()
+  }
+
+  steer(text: string, preferClient = this.clientFocused()) {
     const active = this.running
-    if (!active || active.signal.aborted || clientCommands(text,this.clientFocused()) || clientBrowserRequest(text) ||
+    if (!active || active.signal.aborted || clientCommands(text,preferClient) ||
+      preferClient || clientBrowserRequest(text) ||
       commandWebsite(text) || websiteSequence(text)) return false
     // A send and close pair needs its own fresh observation and receipt.
     if (active.delivery || process.platform==='darwin' && sendThenClose(text)) return false
@@ -256,8 +296,17 @@ export class CommandExecution {
     signal.throwIfAborted()
     const previous = this.recent
     this.recent = undefined
-    const local = this.navigate && clientCommands(text, preferClient)
-    const browser = !local && this.navigate ? clientBrowserRequest(text) : undefined
+    const lastList = previous?.list && Date.now()-previous.at < 30_000 ? previous.list : undefined
+    const local = this.navigate && clientCommands(text, preferClient, lastList)
+    if (!local && this.navigate && preferClient) {
+      const problem = incompleteControl(text)
+      if (problem) throw Error(problem)
+    }
+    // Windows and Linux shell URL handlers can activate another application.
+    // Use the embedded browser for unqualified links on those platforms.
+    const embedded = process.platform !== 'darwin' && !/默认浏览器/u.test(text) && commandWebsite(text)
+    const browser = !local && this.navigate ? clientBrowserRequest(text) ??
+      (embedded ? {address:embedded.url,query:undefined} : undefined) : undefined
     const followBrowser = previous?.clientBrowser && Date.now()-previous.at<180_000
     const input = browser ?? (!local && followBrowser ? clientBrowserInput(text) : undefined)
     if (this.navigate && (local || input)) {
@@ -273,12 +322,19 @@ export class CommandExecution {
         await this.navigate('browser',signal,input.address)
         signal.throwIfAborted()
       }
-      if (local?.at(-1)?.target==='browser' || input) this.recent = {at:Date.now(),clientBrowser:true}
+      const lastTarget = local?.at(-1)?.target
+      const list = listAfter(lastTarget)
+      if (list) this.recent = {at:Date.now(),list}
+      else if (lastTarget==='browser' || input) this.recent = {at:Date.now(),clientBrowser:true}
       if (input) return input.query ? '已在客户端浏览器请求搜索「'+input.query+'」' : '已在客户端浏览器请求打开 '+new URL(input.address).hostname
       return local!.map(step=>step.message).join('，')
     }
     const direct = this.openWebsite && commandWebsite(text)
     const website = direct ?? (this.openWebsite && this.inspectBrowser && websiteSequence(text))
+    if(!website && (preferClient && !externalDestination(text) || /奥德[赛塞]|客户端内|E\s*Work\s*Odyssey/iu.test(text))){
+      this.session=undefined
+      throw Error('未确认客户端内的目标，请说出页面、控件或要处理的内容')
+    }
     const follow = previous && Date.now()-previous.at<180_000 && isContinuation(text) ? previous : undefined
     let page: PageControl | undefined
     let window = follow?.window

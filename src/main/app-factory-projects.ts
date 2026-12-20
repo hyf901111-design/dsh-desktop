@@ -1,12 +1,14 @@
+import type {ChatAppReviews} from './chat-app-reviews'
+import {validChatSource, validChatSession, type ChatAppOrigin} from '../shared/chat-app-publication'
 import { DatabaseSync } from 'node:sqlite'
-import { existsSync, mkdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import type { FactoryAiProject } from '../shared/app-factory-ai'
 import type { IpcMain } from 'electron'
 import type { FactoryConversationLocation, ProjectDraft, ProjectVersion } from '../shared/app-factory-projects'
 import { applyAppFactoryStorageChange, type AppFactoryStorageChange } from '../shared/app-factory-storage'
-import { serializeFactoryBundle, type FactoryBundleRequest } from '../shared/app-factory-bundle'
+import { parseFactoryBundle, serializeFactoryBundle, type FactoryBundleRequest } from '../shared/app-factory-bundle'
 import { isFactoryAppId } from '../shared/navigation-shortcuts'
 import { registerTrustedMainWindowHandler, type TrustedWindow } from './ipc-trust'
 import { factoryPreviewMarkStorage } from './app-factory-preview-marks'
@@ -15,7 +17,7 @@ import { downloadFactoryAsset,downloadFactoryModel } from './app-factory-models'
 import { FactoryConversations } from './app-factory-conversations'
 
 type ReleaseDetails = Pick<ProjectDraft, 'name' | 'description' | 'icon'>
-type SavedVersion = Pick<ProjectVersion, 'createdAt'|'versionId'|'label'> & {publish?:boolean|'pending'; details?:ReleaseDetails}
+type SavedVersion = Pick<ProjectVersion, 'createdAt'|'versionId'|'label'> & {publish?:boolean|'pending'; details?:ReleaseDetails; chatSource?:ChatAppOrigin; previewId?:string}
 type Save = { project:ProjectDraft; expected:number; snapshot?:SavedVersion }
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i
 const decode = (row?: Record<string,unknown>) => row ? JSON.parse(String(row.payload)) : undefined
@@ -32,6 +34,10 @@ export class FactoryProjectStore {
     this.database=new DatabaseSync(join(root,'projects.sqlite'))
     this.database.exec(`
       PRAGMA journal_mode=WAL;
+      CREATE TABLE IF NOT EXISTS chat_publications(
+        owner TEXT, id TEXT, versionId TEXT, sessionId TEXT, kind TEXT, value TEXT, expected INTEGER, confirmed INTEGER DEFAULT 0,
+        PRIMARY KEY(owner,id,versionId));
+      CREATE INDEX IF NOT EXISTS chat_publication_session ON chat_publications(owner,sessionId,confirmed);
       CREATE TABLE IF NOT EXISTS projects(owner TEXT,id TEXT,name TEXT,updatedAt INTEGER,revision INTEGER,payload TEXT,PRIMARY KEY(owner,id));
       CREATE TABLE IF NOT EXISTS versions(owner TEXT,id TEXT,versionId TEXT,label TEXT,createdAt INTEGER,payload TEXT,PRIMARY KEY(owner,id,versionId));
       CREATE TABLE IF NOT EXISTS preview_marks(owner TEXT,projectId TEXT,sessionId TEXT,previewKey TEXT,markId TEXT,target TEXT,comment TEXT,removed INTEGER,PRIMARY KEY(owner,projectId,sessionId,previewKey,markId));
@@ -42,6 +48,20 @@ export class FactoryProjectStore {
   }
   request(method:string,owner:string,id?:string,value?:unknown,catalogReleaseId?:string): unknown {
     const db=this.database
+    // A regular chat can author several apps. It must never acquire a factory
+    // workspace binding or be redirected on a later history open.
+    if(method==='chatLinks' || method==='pendingChatLinks') {
+      if(!validChatSession(id))throw Error('对话来源无效。')
+      const rows=db.prepare(`SELECT id, kind, value, versionId FROM chat_publications
+        WHERE owner=? AND sessionId=? AND confirmed=? ORDER BY rowid DESC`).all(owner,id,method==='chatLinks'?1:0)
+      const seen=new Set<string>()
+      return rows.flatMap(row=>{
+        const projectId=String(row.id)
+        if(method==='chatLinks' && seen.has(projectId))return []
+        seen.add(projectId)
+        return [{id:projectId,source:{kind:row.kind,value:row.value},versionId:row.versionId}]
+      })
+    }
     if(method==='conversationLocation')return this.conversations.location(owner,id)
     if(method==='list') {
       const records = db.prepare(`
@@ -107,7 +127,10 @@ export class FactoryProjectStore {
       case 'discardRelease': {
         if (typeof value !== 'string' || !uuid.test(value)) throw Error('无效的应用版本。')
         if (method === 'confirmRelease') this.confirmRelease(owner,id,value)
-        else db.prepare("DELETE FROM versions WHERE owner=? AND id=? AND versionId=? AND json_extract(payload,'$.pendingReleaseNumber') IS NOT NULL").run(owner,id,value)
+        else {
+          db.prepare("DELETE FROM versions WHERE owner=? AND id=? AND versionId=? AND json_extract(payload,'$.pendingReleaseNumber') IS NOT NULL").run(owner,id,value)
+          db.prepare("DELETE FROM chat_publications WHERE owner=? AND id=? AND versionId=? AND confirmed=0").run(owner,id,value)
+        }
         return
       }
       case 'readData':case 'updateData':{
@@ -148,13 +171,60 @@ export class FactoryProjectStore {
       readExample:'const bytes = await window.odysseyApp.assets.readModel('+JSON.stringify(receipt.asset.id)+');'}
   }
   private confirmRelease(owner:string,id:string,versionId:string) {
-    this.database.prepare(`UPDATE versions SET payload = json_remove(
-      json_set(payload,'$.releaseNumber',json_extract(payload,'$.pendingReleaseNumber')),'$.pendingReleaseNumber')
-      WHERE owner=? AND id=? AND versionId=? AND json_extract(payload,'$.pendingReleaseNumber') IS NOT NULL`).run(owner,id,versionId)
+    const db=this.database
+    const pending=db.prepare(`SELECT payload FROM versions WHERE owner=? AND id=? AND versionId=?
+      AND json_extract(payload,'$.pendingReleaseNumber') IS NOT NULL`).get(owner,id,versionId)
+    if(!pending)return
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const source=db.prepare('SELECT expected FROM chat_publications WHERE owner=? AND id=? AND versionId=? AND confirmed=0').get(owner,id,versionId)
+      if(source) {
+        // Don't replace a separate draft that the user edited in App Factory.
+        const stored=decode(db.prepare('SELECT payload FROM projects WHERE owner=? AND id=?').get(owner,id))
+        const previous=db.prepare(`SELECT json_extract(payload,'$.html') AS html FROM versions WHERE owner=? AND id=?
+          AND json_extract(payload,'$.releaseNumber') IS NOT NULL ORDER BY rowid DESC LIMIT 1`).get(owner,id)
+        if((stored?.revision??0)===source.expected && (!stored || stored.html===previous?.html)) {
+          const {name,description,icon,html,board,updatedAt}=decode(pending)
+          const revision=Number(source.expected)+1
+          const draft={owner,id,name,description,icon,html,board,updatedAt,revision}
+          db.prepare('INSERT OR REPLACE INTO projects VALUES(?,?,?,?,?,?)').run(owner,id,name,updatedAt,revision,JSON.stringify(draft))
+        }
+        db.prepare('UPDATE chat_publications SET confirmed=1 WHERE owner=? AND id=? AND versionId=?').run(owner,id,versionId)
+      }
+      db.prepare(`UPDATE versions SET payload = json_remove(
+        json_set(payload,'$.releaseNumber',json_extract(payload,'$.pendingReleaseNumber')),'$.pendingReleaseNumber')
+        WHERE owner=? AND id=? AND versionId=?`).run(owner,id,versionId)
+      db.exec('COMMIT')
+    }catch(error){db.exec('ROLLBACK');throw error}
   }
   pendingReleaseNumber(owner:string,id:string,versionId:string): number | undefined {
     const row=this.database.prepare("SELECT json_extract(payload,'$.pendingReleaseNumber') AS n FROM versions WHERE owner=? AND id=? AND versionId=?").get(owner,id,versionId)
     return typeof row?.n === 'number' ? row.n : undefined
+  }
+  private exclusiveChatBuilds(owner:string,id:string) {
+    // Derive paths only from host-validated chat releases. A second app or
+    // an edited draft can still reference the same immutable build.
+    const builds=new Set<string>()
+    const localBuild=(html:unknown)=>{
+      const ref=parseFactoryBundle(html)
+      return ref && /^odyssey-local\/[0-9a-f]{40}$/.test(ref.repo) ? join('bundles',ref.repo,ref.commit) : undefined
+    }
+    for(const row of this.database.prepare(`SELECT json_extract(v.payload,'$.html') AS html
+      FROM versions v JOIN chat_publications c USING(owner,id,versionId) WHERE v.owner=? AND v.id=?`).iterate(owner,id)) {
+      const dir=localBuild(row.html)
+      if(dir)builds.add(dir)
+    }
+    if(builds.size) {
+      for(const row of this.database.prepare(`SELECT json_extract(payload,'$.html') AS html FROM versions
+        WHERE (owner<>? OR id<>?) AND instr(payload,'odyssey-factory-bundle-v1:')
+        UNION ALL SELECT json_extract(payload,'$.html') FROM projects
+        WHERE (owner<>? OR id<>?) AND instr(payload,'odyssey-factory-bundle-v1:')`).iterate(owner,id,owner,id)) {
+        const dir=localBuild(row.html)
+        if(dir)builds.delete(dir)
+        if(!builds.size)break
+      }
+    }
+    return builds
   }
   private remove(owner:string,id:string,revision:unknown) {
     const db=this.database
@@ -166,13 +236,15 @@ export class FactoryProjectStore {
       WHERE json_extract(item.value,'$.asset.id') IS NOT NULL
     `).all(owner,id,owner,id).map(row=>String(row.aid))
     db.exec('BEGIN IMMEDIATE')
-    let removable:string[]
+    let removable:string[], builds:Set<string>
     try {
       const row=db.prepare('SELECT revision FROM projects WHERE owner=? AND id=?').get(owner,id)
       if(!row){db.exec('COMMIT');return}
       if(row.revision!==revision)throw Error('项目已更新，请重新打开项目后删除。')
+      builds=this.exclusiveChatBuilds(owner,id)
       const own=assets('='),other=new Set(own.length?assets('<>'):[])
       removable=own.filter(a=>uuid.test(a)&&!other.has(a))
+      db.prepare('DELETE FROM chat_publications WHERE owner=? AND id=?').run(owner,id)
       db.prepare('DELETE FROM preview_marks WHERE owner=? AND projectId=?').run(owner,id)
       db.prepare('DELETE FROM project_models WHERE owner=? AND projectId=?').run(owner,id)
       db.prepare('DELETE FROM app_data WHERE owner=? AND id=?').run(owner,id)
@@ -184,6 +256,12 @@ export class FactoryProjectStore {
     } catch(e){db.exec('ROLLBACK');throw e}
     const dir=join(this.root,'assets',createHash('sha256').update(owner).digest('hex'))
     for(const asset of removable)rmSync(join(dir,asset.toLowerCase()+'.blob'),{force:true})
+    for(const relative of builds) {
+      try {
+        const path=join(realpathSync(this.root),relative)
+        if(existsSync(path) && realpathSync(path)===path)rmSync(path,{recursive:true,force:true})
+      } catch {console.warn('未能回收本地应用的构建缓存。')}
+    }
   }
   private save(owner:string,id:string,input:Save) {
     const p=input?.project, v=input?.snapshot
@@ -192,6 +270,9 @@ export class FactoryProjectStore {
       !Array.isArray(p.board?.items) || !p.board.viewport || !Number.isSafeInteger(p.updatedAt) ||
       (v && (!uuid.test(v.versionId) || typeof v.label!=='string' || v.label.length>256 || !Number.isSafeInteger(v.createdAt) ||
         (v.details && !validDetails(v.details)))))throw Error('项目资料无效。')
+    const source=v?.chatSource
+    if(source!==undefined && (v?.publish!=='pending' || !validChatSource(source) || !validChatSession(source.sessionId)))
+      throw Error('对话来源无效。')
     const revision=input.expected+1
     const payload=JSON.stringify({...p,revision})
     if(Buffer.byteLength(payload)>16*1024*1024)throw Error('单个项目过大，请减少画板内容。')
@@ -200,7 +281,14 @@ export class FactoryProjectStore {
     try{
       const stored=db.prepare('SELECT revision FROM projects WHERE owner=? AND id=?').get(owner,id)
       if((stored?.revision??0)!==input.expected)throw Error('项目已在其他窗口更新，请从最近项目重新打开。')
-      db.prepare('INSERT OR REPLACE INTO projects VALUES(?,?,?,?,?,?)').run(owner,id,p.name,p.updatedAt,revision,payload)
+      if(v?.publish && db.prepare('SELECT 1 FROM chat_publications WHERE owner=? AND id=? AND confirmed=0').get(owner,id))
+        throw Error('上一次对话发布尚未完成，请先回到原对话核对。')
+      if(source && v) {
+        if(stored && !db.prepare('SELECT 1 FROM chat_publications WHERE owner=? AND id=? AND sessionId=? AND confirmed=1').get(owner,id,source.sessionId))
+          throw Error('只能更新从当前对话发布的应用。')
+        db.prepare(`INSERT INTO chat_publications(owner,id,versionId,sessionId,kind,value,expected)
+          VALUES(?,?,?,?,?,?,?)`).run(owner,id,v.versionId,source.sessionId,source.kind,source.value,input.expected)
+      } else db.prepare('INSERT OR REPLACE INTO projects VALUES(?,?,?,?,?,?)').run(owner,id,p.name,p.updatedAt,revision,payload)
       if(v) {
         const releaseNumber=v.publish ? Number(db.prepare("SELECT COUNT(*) AS n FROM versions WHERE owner=? AND id=? AND json_extract(payload,'$.releaseNumber') IS NOT NULL").get(owner,id)?.n)+1 : undefined
         const details = v.details && {name:v.details.name,description:v.details.description,icon:v.details.icon}
@@ -228,7 +316,8 @@ export class FactoryProjectStore {
   }
   close(){this.database.close()}
 }
-export function registerFactoryProjects(ipc:IpcMain,getWindow:()=>TrustedWindow|undefined,userData:string,getProfile:()=>string|null) {
+export function registerFactoryProjects(ipc:IpcMain,getWindow:()=>TrustedWindow|undefined,userData:string,getProfile:()=>string|null,reviews?:ChatAppReviews,
+  onRemoved?:(owner:string,id:string)=>Promise<void>|undefined) {
   let store:FactoryProjectStore|undefined
   const checkOwner = (owner: string) => {
     if(!owner || owner!==getProfile())throw Error('当前账户已切换，请重新打开项目。')
@@ -236,7 +325,13 @@ export function registerFactoryProjects(ipc:IpcMain,getWindow:()=>TrustedWindow|
   const projects = () => store ??= new FactoryProjectStore(join(userData,'app-factory'),checkOwner)
   registerTrustedMainWindowHandler(ipc,'app-factory:project',getWindow,(_e,method:string,owner:string,id?:string,value?:unknown,catalogReleaseId?:string)=>{
     checkOwner(owner)
-    return projects().request(method,owner,id,value,catalogReleaseId)
+    const save=method==='save' ? value as Save | undefined : undefined
+    const snapshot=save?.snapshot
+    if (snapshot?.chatSource && !reviews?.canPublish(owner,snapshot.previewId??'',snapshot.chatSource,save!.project?.html))
+      throw Error('应用预览已过期，请在原对话重新发布。')
+    const result=projects().request(method,owner,id,value,catalogReleaseId)
+    if(method==='remove' && id && onRemoved)return onRemoved(owner,id)
+    return result
   })
   const imports = new Map<string,AbortController>()
   registerTrustedMainWindowHandler(ipc,'app-factory:model-cancel',getWindow,(_event,id:unknown)=>{

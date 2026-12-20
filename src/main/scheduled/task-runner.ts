@@ -93,7 +93,7 @@ export class TaskRunner {
       this.ticking = false
     }
   }
-  async run(id: string, automatic = false): Promise<void> {
+  async run(id: string, automatic = false, assertCurrent?:()=>void): Promise<void> {
     if (!this.ready()) throw new Error('执行服务未就绪')
     const target = this.store.list().find(task => task.id === id)
     if (target && !this.canRun(target)) {
@@ -103,7 +103,7 @@ export class TaskRunner {
     if (this.active.has(id)) throw new Error('任务正在运行')
     this.active.add(id)
     try {
-      const task = await this.store.claim(id, automatic)
+      const task = await this.store.claim(id, automatic, assertCurrent)
       if (!task) {
         if (!automatic) throw new Error('任务不存在或正在运行')
         return

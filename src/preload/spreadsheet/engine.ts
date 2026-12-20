@@ -8,8 +8,8 @@ import sortZh from '@univerjs/preset-sheets-sort/locales/zh-CN'
 import coreEn from '@univerjs/preset-sheets-core/locales/en-US'
 import filterEn from '@univerjs/preset-sheets-filter/locales/en-US'
 import sortEn from '@univerjs/preset-sheets-sort/locales/en-US'
-import {ThemeService,CommandType,Inject,Injector,Plugin,InterceptorEffectEnum,HorizontalAlign,VerticalAlign,EDITOR_ACTIVATED,IContextService,IUniverInstanceService,IUndoRedoService,type IRange,type IWorkbookData,type Worksheet} from '@univerjs/core'
-import {AFTER_CELL_EDIT,BEFORE_CELL_EDIT,ResetBackgroundColorCommand,SetHorizontalTextAlignCommand,SheetInterceptorService,INTERCEPTOR_POINT,InsertSheetMutation,SheetsSelectionsService} from '@univerjs/sheets'
+import {ThemeService,CommandType,Inject,Injector,Plugin,InterceptorEffectEnum,HorizontalAlign,VerticalAlign,EDITOR_ACTIVATED,IContextService,IUniverInstanceService,IUndoRedoService,ICommandService,type ICellData,type IRange,type IWorkbookData,type Worksheet} from '@univerjs/core'
+import {AFTER_CELL_EDIT,BEFORE_CELL_EDIT,ResetBackgroundColorCommand,SetHorizontalTextAlignCommand,SheetInterceptorService,INTERCEPTOR_POINT,InsertSheetMutation,SetRangeValuesMutation,SheetsSelectionsService} from '@univerjs/sheets'
 import {IRenderManagerService,ICanvasColorService,CanvasColorService,SHEET_VIEWPORT_KEY,type IRender} from '@univerjs/engine-render'
 import {ExpandSelectionCommand,MoveSelectionCommand,SHEET_VIEW_KEY,SheetPasteShortKeyCommand,ISheetClipboardService,SheetSkeletonManagerService,ScrollToRangeOperation} from '@univerjs/sheets-ui'
 import {OpenFilterPanelOperation,CloseFilterPanelOperation} from '@univerjs/sheets-filter-ui'
@@ -18,6 +18,7 @@ import coreCss from '@univerjs/preset-sheets-core/lib/index.css?raw'
 import filterCss from '@univerjs/preset-sheets-filter/lib/index.css?raw'
 import sortCss from '@univerjs/preset-sheets-sort/lib/index.css?raw'
 import {safeFormula,SHEET_ROW_HEADER_WIDTH,SHEET_COLUMN_HEADER_HEIGHT,type Workbook} from '../../shared/spreadsheet/workbook'
+import {visibleValues} from './command-values'
 import {bindHeaderResize} from './header-resize'
 import {createElement} from 'react'
 import {sheetIcon} from './icons'
@@ -260,6 +261,9 @@ export function createSheetEngine(host:HTMLElement,workbook:Workbook,editable:bo
   if(render&&host.clientWidth>0&&host.clientHeight>0)render.engine.resizeBySize(host.clientWidth,host.clientHeight)
  })
  resize.observe(host)
+ // An acknowledged, external revision already has an undo entry in the
+ // application store. Do not re-submit this exact mutation as user input.
+ let applyingValues=false
  const subs=[
   api.getFormula().calculationResultApplied(()=>{if(!disposed)change(true)}),
   api.addEvent(api.Event.BeforeSheetEditStart,event=>{if(!editingAllowed)event.cancel=true}),
@@ -294,6 +298,7 @@ export function createSheetEngine(host:HTMLElement,workbook:Workbook,editable:bo
      }
     }
    }
+   if(applyingValues&&event.id===SetRangeValuesMutation.id&&!event.options?.fromFormula&&!event.options?.applyFormulaCalculationResult)return
    if(event.options?.fromFormula===true||event.options?.applyFormulaCalculationResult===true){if(event.id==='sheet.mutation.set-range-values')change(true)}
    else if(event.id.startsWith('sheet.')&&(event.type===CommandType.MUTATION||/zoom|hide-grid|freeze/.test(event.id)))change(false,!event.id.includes('zoom'))
    const navigation=event.id===ExpandSelectionCommand.id?'expand':event.id===MoveSelectionCommand.id?'move':undefined
@@ -316,6 +321,31 @@ export function createSheetEngine(host:HTMLElement,workbook:Workbook,editable:bo
  doc.addEventListener('pointerdown',updateEditorFocus,true)
  requestAnimationFrame(()=>{if(!disposed){applyTheme();selection()}})
  return {api,model,
+  syncValues(previous:Workbook,next:Workbook){
+   if(disposed||sharedReadOnly||!editingAllowed||model.isCellEditing()||applyingValues)return false
+   try{
+    const sheet=model.getActiveSheet()
+    const subUnitId=sheet?.getSheetId(),unitId=model.getId()
+    if(!sheet||!subUnitId||unitId!==previous.id)return false
+    const {undos,redos}=injector.get(IUndoRedoService).getUndoRedoStatus(unitId)
+    if(undos||redos)return false
+    const changes=visibleValues(previous,next,subUnitId)
+    if(!changes)return false
+    const matrix:Record<number,Record<number,ICellData>>={}
+    const matches=(side:'before'|'after')=>changes.every(change=>{
+     const current=sheet.getSheet().getCellRaw(change.row,change.col)
+     return current&&!current.f&&!current.p&&!current.si&&current.v===change[side].v&&current.t===change[side].t
+    })
+    if(!matches('before'))return false
+    for(const {row,col,after} of changes)(matrix[row]??={})[col]={v:after.v,t:after.t}
+    applyingValues=true
+    const ok=injector.get(ICommandService).syncExecuteCommand(SetRangeValuesMutation.id,{unitId,subUnitId,cellValue:matrix})
+    if(!ok||!matches('after'))return false
+    sheet.refreshCanvas()
+    return true
+   }catch{return false}
+   finally{applyingValues=false}
+  },
   setEditable(value:boolean){
    editingAllowed=editable&&value
    if(!editingAllowed)headerResize?.cancel()
@@ -332,6 +362,18 @@ export function createSheetEngine(host:HTMLElement,workbook:Workbook,editable:bo
    context.setContextValue(EDITOR_ACTIVATED,false)
    injector.get(IUniverInstanceService).focusUnit(model.getId())
    return action==='undo'?api.undo():api.redo()
+  },
+  pointViewport:(x:number,y:number)=>{
+   const render=renders.getRenderUnitById(model.getId()),sheet=model.getActiveSheet()
+   const skeleton=sheet&&render?.with(SheetSkeletonManagerService).getSkeleton(sheet.getSheetId())
+   if(!render||!sheet||!skeleton)return
+   const cells=new Set<string>([SHEET_VIEWPORT_KEY.VIEW_MAIN,SHEET_VIEWPORT_KEY.VIEW_MAIN_LEFT_TOP,
+    SHEET_VIEWPORT_KEY.VIEW_MAIN_TOP,SHEET_VIEWPORT_KEY.VIEW_MAIN_LEFT])
+   const views=render.scene.getViewports().filter(v=>cells.has(v.viewportKey)&&v.isActive&&
+    v.left<x&&v.top<y&&v.left+(v.width??0)>x&&v.top+(v.height??0)>y)
+   if(views.length!==1)return
+   return {view:views[0]!,sheet,zoom:sheet.getZoom(),headerX:skeleton.rowHeaderWidth,headerY:skeleton.columnHeaderHeight,
+    rows:skeleton.rowHeightAccumulation,columns:skeleton.columnWidthAccumulation}
   },
   objectViewport:()=>{
    const render=renders.getRenderUnitById(model.getId()),sheet=model.getActiveSheet()

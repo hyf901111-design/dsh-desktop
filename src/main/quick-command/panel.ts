@@ -1,4 +1,4 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, powerMonitor, screen, shell } from 'electron'
+import { app, BrowserWindow, globalShortcut, ipcMain, powerMonitor, screen } from 'electron'
 import { createRequire } from 'node:module'
 import { monitorWindow } from '../computer/capture-stream'
 import type { InspectBrowser } from './target'
@@ -9,21 +9,35 @@ import { join } from 'node:path'
 import type { ResearchVoiceController } from '../state/research-voice'
 import { isTrustedMainWindowEvent, registerTrustedMainWindowHandler } from '../ipc-trust'
 import type { Rpc } from '../scheduled/task-runner'
-import { CommandController } from './controller'
+import { CommandController, ManualTakeover, type PlanNavigation } from './controller'
 import type { GameTarget } from './game'
 import { CommandExecution, type RefreshModels } from './execution'
+import { ClientInterface } from './client-interface'
+import { watchCommandBrake } from './client-brake'
+import { ClientLive } from './client-live'
+import type { ScenePulse } from '../../shared/command-live'
+import type { InterfaceSnapshot } from '../../shared/command-interface'
+import { WorkspaceRunner, type EditorPosition } from './workspace'
+import type { WorkHost } from './workspace-host'
 import html from './panel.html?raw'
+import replyHtml from './reply.html?raw'
+import { createReplyOverlay, replyBounds } from './reply-overlay'
 import closeHtml from './close.html?raw'
 import mark from '../../shared/command-mark.svg?raw'
 import { commandBounds, overCommand, rowHeight, closeSize, overlap } from './placement'
 
 export function registerCommandPanel(main: () => BrowserWindow | undefined, voice: ResearchVoiceController,
-  rpc: Rpc, owner: () => string | undefined, refreshModels: RefreshModels, driver: {warm():void; cool():void}) {
+  rpc: Rpc, owner: () => string | undefined, refreshModels: RefreshModels, driver: {warm():void; cool():void},
+  planNavigation?: PlanNavigation, work?:WorkHost) {
   let active: { window: BrowserWindow; controller: CommandController; execution: CommandExecution; dispose(): void } | undefined
   function close() { active?.dispose() }
 
   let locked = false
   let focusedGame:string|undefined
+  ipcMain.on('quick-command:takeover', event => {
+    const host=main()
+    if (active && host && isTrustedMainWindowEvent(event,host)) active.controller.takeOver()
+  })
   ipcMain.on('quick-command:game-focus',(event,id:unknown)=>{
     const host=main()
     if (host && isTrustedMainWindowEvent(event,host))
@@ -46,20 +60,29 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     const contents = parent.webContents
     const host = parent
     const openedFromClient = parent.isFocused()
-    driver.warm()
+    if(!openedFromClient)driver.warm()
+    let anchor: ReturnType<typeof commandBounds> | undefined
+    let location = ''
     const placement = () => {
       const host = parent.getBounds()
       const display = screen.getDisplayNearestPoint({
         x:host.x+Math.floor(host.width/2), y:host.y+Math.floor(host.height/2)
       })
-      return commandBounds(display)
+      const {x,y,width,height} = display.workArea
+      const key = [display.id,x,y,width,height].join('/')
+      if (!anchor || key!==location) {
+        anchor=commandBounds(display,screen.getCursorScreenPoint())
+        location=key
+      }
+      return anchor
     }
     const {width,x,y} = placement()
     const webPreferences = { preload:join(import.meta.dirname, '../preload/quick-command.cjs'),
       sandbox:true, contextIsolation:true, nodeIntegration:false, webSecurity:true, spellcheck:false }
     const window = new BrowserWindow({
       width, height:rowHeight, x, y,
-      title:'Siren beta', frame:false, show:false, transparent:true, resizable:false,
+      title:'Siren beta', frame:false, show:false, transparent:true, resizable:false, acceptFirstMouse:true,
+      focusable:false,
       minimizable:false, maximizable:false, fullscreenable:false, hasShadow:true, skipTaskbar:true, backgroundColor:'#00000000',
       ...(process.platform === 'darwin' ? {type:'panel', enableLargerThanScreen:true, vibrancy:'menu', visualEffectState:'active', roundedCorners:true} : {}),
       webPreferences
@@ -135,8 +158,8 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     }
     const execution = new CommandExecution(rpc, path, refreshModels, async ({url,bundle},signal) => {
       signal.throwIfAborted()
-      if (bundle) await promisify(execFile)('/usr/bin/open', ['-b', bundle, url], {signal, timeout:5000})
-      else await shell.openExternal(url)
+      if (process.platform !== 'darwin') throw Error('此平台不支持在后台打开外部浏览器')
+      await promisify(execFile)('/usr/bin/open', ['-g', ...(bundle ? ['-b',bundle] : []), url], {signal, timeout:5000})
     }, inspect, async (app,signal,address) => {
       const id = randomUUID()
       const wait = AbortSignal.any([signal, AbortSignal.timeout(5000)])
@@ -151,7 +174,15 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
           if (request !== id || !isTrustedMainWindowEvent(event, host)) return
           cleanup()
           if (ok === true) resolve()
+          else if (ok === 'interrupted') reject(new ManualTakeover('检测到手动操作，已让出控制，请完成后再说'))
+          else if (typeof app === 'object' && app.kind === 'numbers') reject(Error('未找到可操作的编号，请在当前界面重新说「显示编号」'))
           else if (typeof app === 'object' && app.kind === 'project') reject(Error('未能打开唯一匹配的项目，请在最近项目中核对名称'))
+          else if (typeof app === 'object' && app.kind === 'pick') reject(Error('未打开该项，请核对当前列表和序号'))
+          else if (typeof app === 'object' && app.kind === 'blank') reject(Error('未确认新建成功，请先查看当前应用'))
+          else if (typeof app === 'object' && app.kind === 'panel' && app.panel === 'bottom')
+            reject(Error('当前页面无法切换底部面板。请先打开项目，或说「新建空白看板，展开底部面板」'))
+          else if (typeof app === 'object' && app.kind === 'tab' && app.tab === 'work')
+            reject(Error('当前页面未找到右侧工作页签。请先打开会话，或说「打开会话搜索」'))
           else reject(Error(typeof app === 'string' ? '客户端页面未打开，请检查当前工作区' : '当前页面无法完成此操作，请检查工作区'))
         }
         function abort() {
@@ -164,7 +195,6 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
         try { contents.send('quick-command:navigate',id,app,address) }
         catch { abort() }
       })
-      if (!signal.aborted && !host.isDestroyed()) host.show()
     // A panel opened from Odyssey keeps its explicit client context across
     // focus changes. Global shortcuts still follow the foreground application.
     }, monitorWindow, () => !host.isDestroyed() && (host.isFocused() ||
@@ -194,28 +224,131 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
           close(){gameInput({op:'close'})}}
       } catch { return }
     }
+    const workspace=work && new WorkspaceRunner({...work,
+      async create(mode,signal){
+        const app={notes:'笔记',presentation:'演示文稿',spreadsheet:'表格'}[mode]
+        await execution.run('新建空白'+app,signal,()=>{},undefined,true)
+      },
+      async editor(binding,signal,probe){
+        const id=randomUUID()
+        const wait=AbortSignal.any([signal,AbortSignal.timeout(7000)])
+        wait.throwIfAborted()
+        if(locked||host.isDestroyed()||main()!==host||contents.isDestroyed())throw Error('当前窗口已切换')
+        const channel='quick-command:editor-result'
+        return new Promise<EditorPosition>((resolve,reject)=>{
+          function cleanup(){
+            ipcMain.off(channel,receive)
+            wait.removeEventListener('abort',abort)
+          }
+          function receive(event:Electron.IpcMainEvent,request:string,value?:EditorPosition){
+            if(request!==id||!isTrustedMainWindowEvent(event,host))return
+            cleanup()
+            if(value&&!locked&&main()===host)resolve(value)
+            else reject(new ManualTakeover('编辑器忙或检测到手动操作，已让出控制'))
+          }
+          function abort(){
+            cleanup()
+            if(!contents.isDestroyed())contents.send('quick-command:cancel-navigation',id)
+            reject(Error('未确认当前文档，请稍后重试'))
+          }
+          ipcMain.on(channel,receive)
+          wait.addEventListener('abort',abort,{once:true})
+          try{contents.send('quick-command:editor',id,binding.mode,binding.sessionId,binding.generation,probe)}
+          catch{abort()}
+        })
+      }
+    })
+    const live = new ClientLive()
+    let watch: string | undefined
+    let inFlight = false
+    function armPointer(active: boolean) {
+      if (inFlight === active) return
+      inFlight = active
+      if (!contents.isDestroyed()) contents.send('quick-command:in-flight', active)
+    }
+    function observeScene(enabled: boolean) {
+      if (!!watch === enabled) return
+      live.setActive(enabled)
+      watch = enabled ? randomUUID() : undefined
+      if (!contents.isDestroyed()) contents.send('quick-command:observe', watch)
+    }
+    function onScene(event: Electron.IpcMainEvent, id: string, pulse: ScenePulse) {
+      if (!watch || watch !== id || main() !== host || !isTrustedMainWindowEvent(event, host)) return
+      const reason = live.receive(pulse)
+      if (reason && execution.clientFocused()) controller.sceneChanged(reason)
+    }
+    ipcMain.on('quick-command:scene', onScene)
+    const clientUI=new ClientInterface(async(request,signal)=>{
+      const id=randomUUID()
+      const wait=AbortSignal.any([signal,AbortSignal.timeout(3200)])
+      wait.throwIfAborted()
+      const current=()=>!locked && main()===host && !host.isDestroyed() && !contents.isDestroyed() && execution.clientFocused()
+      if(!current())throw Error('当前窗口已切换')
+      const channel='quick-command:interface-result'
+      return new Promise<InterfaceSnapshot>((resolve,reject)=>{
+        function cleanup(){
+          ipcMain.off(channel,receive)
+          wait.removeEventListener('abort',abort)
+        }
+        function receive(event:Electron.IpcMainEvent,requestId:string,value?:InterfaceSnapshot|'interrupted'){
+          if(requestId!==id||!isTrustedMainWindowEvent(event,host))return
+          cleanup()
+          if(value==='interrupted')reject(new ManualTakeover('检测到手动操作，已让出控制'))
+          else if(value&&current())resolve(value)
+          else reject(Error('未能核对当前控件，请检查页面是否切换或被遮挡'))
+        }
+        function abort(){
+          cleanup()
+          if(!contents.isDestroyed())contents.send('quick-command:cancel-navigation',id)
+          reject(Error('未确认界面状态，已停止操作'))
+        }
+        ipcMain.on(channel,receive)
+        wait.addEventListener('abort',abort,{once:true})
+        try{contents.send('quick-command:interface',id,request)}
+        catch{abort()}
+      })
+    },(target,signal)=>execution.control(target,signal),execution.clientFocused,planNavigation,work,live)
+    const replies = createReplyOverlay(BrowserWindow, window, host, webPreferences, replyHtml, () => {
+      const display = screen.getDisplayMatching(window.getBounds())
+      return replyBounds(display.workArea, screen.getCursorScreenPoint())
+    })
     const controller = new CommandController(voice, execution, state => {
-      if (state.partial && !speaking && !state.running) driver.warm()
+      if (state.partial && !speaking && !state.running && !execution.clientFocused()) driver.warm()
       speaking = !!state.partial
+      if (active?.window === window) {
+        observeScene(!!(state.speech || state.running || state.recognition))
+        armPointer(state.running || !!state.partial || state.speech === 'transcribing')
+      }
       // The sidebar receives only the capture phase and normalized volume.
       if (active?.window === window && !contents.isDestroyed() && (state.speech || metering)) {
         contents.send('quick-command:meter', state.speech, state.level)
         metering = !!state.speech
       }
       if (!window.isDestroyed()) window.webContents.send('quick-command:state', state)
-    },bindGame)
+    },bindGame,()=>{
+      execution.clearContext()
+      if (!contents.isDestroyed()) contents.send('quick-command:clear-numbers')
+    },planNavigation,workspace,clientUI,replies.notify)
     const chord = 'Control+Alt+Space'
     let fallback = false
     function navigation(_: unknown, _url: string, inPlace: boolean, top: boolean) {
       if (top && !inPlace) { focusedGame=undefined; dispose() }
     }
+    const unwatchParent=watchCommandBrake(contents,dispose)
+    const unwatchCommand=watchCommandBrake(window.webContents,dispose)
     function dispose() {
       if (active?.window !== window) return
       active = undefined
+      unwatchParent()
+      unwatchCommand()
       clearTimeout(reposition)
       clearTimeout(hoverCheck)
       unfollowHost()
       unfollowDisplays()
+      ipcMain.off('quick-command:scene',onScene)
+      observeScene(false)
+      armPointer(false)
+      replies.close()
       controller.dispose()
       driver.cool()
       if (fallback) globalShortcut.unregister(chord)
@@ -236,6 +369,9 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     dismiss.once('closed', dispose)
     dismiss.webContents.once('render-process-gone', dispose)
     window.once('closed', dispose)
+    window.on('blur', () => {
+      if (!window.isDestroyed() && window.isFocusable()) window.setFocusable(false)
+    })
     window.webContents.once('render-process-gone', dispose)
     const dataUrl = (markup:string) => 'data:text/html;charset=utf-8,' + encodeURIComponent(markup)
     void Promise.all([
@@ -249,18 +385,16 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
       window.webContents.send('quick-command:shortcut', bound ? 'Fn + 空格' :
         fallback ? 'Ctrl + Alt + 空格' : '', voice.commandCloudAvailable)
       contents.send('quick-command:shown', true)
+      // Loading the renderer can take long enough for the user to move.
+      // Sample once at reveal, then keep it stable on host resizes.
+      anchor = undefined
       place()
-      if (listen) {
-        window.showInactive()
-        controller.microphone()
-      } else {
-        window.show()
-        window.focus()
-      }
+      window.showInactive()
+      if (listen) controller.microphone()
       window.webContents.send('quick-command:activate')
       place()
       schedulePlacement()
-      void execution.prepare()
+      if(!execution.clientFocused())void execution.prepare()
     }).catch(dispose)
   }
   ipcMain.on('quick-command:action', (event, action, value) => {
@@ -268,6 +402,12 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     const controller = active.controller
     if (action === 'expand') active.window.setSize(active.window.getBounds().width, value === true ? rowHeight + 98 : rowHeight)
     if (action === 'close') close()
+    // Only a deliberate click in the editable text field can opt into
+    // keyboard input. No voice event, acknowledgement or retry can do it.
+    if (action === 'edit' && !active.window.isFocusable()) {
+      active.window.setFocusable(true)
+      active.window.focus()
+    }
     if (action === 'mic') controller.microphone()
     if (action === 'stop') controller.stop()
     if (action === 'submit' && typeof value === 'string') controller.submit(value)

@@ -1,0 +1,658 @@
+import { interfaceFields } from '../../shared/command-interface'
+import { knowledgeFormats, knowledgeSources, type KnowledgeFilter } from '../../shared/knowledge-library'
+import { safeViewReport, splitReadback } from './interface-clauses'
+import { sameLabel, syllables } from './interface-sounds'
+
+// The vocabulary is provided by the client, not learned from the current
+// document, a row title or a model response. Each positive assignment
+// must resolve to one field and an offered value. The parser consumes
+// the entire edit prefix; optional readback cannot supply a missing field.
+type Option = { name: string; id: string }
+type Field = { roles: string[]; values: Option[]; clear?: boolean }
+type Schema = Record<string, Field>
+function options(labels: Record<string, string>) {
+  return Object.entries(labels).map(([id, name]) => ({ id, name }))
+}
+const all = [
+  { id: 'all', name: '全部' },
+  { id: 'all', name: '所有' },
+  { id: 'all', name: '不限' },
+]
+const tasks = {
+  type: {
+    roles: ['筛选类型', '任务类型', '类型筛选', '类型'],
+    values: [...options(interfaceFields.type), ...options({ component: '组件', global: '全局' }), ...all],
+  },
+  status: { roles: ['筛选状态', '状态筛选', '状态'], values: options(interfaceFields.status) },
+}
+const integrations = {
+  category: { roles: ['分类', '标签页', '选项卡', '页签', '栏目', '分区'], values: options(interfaceFields.category) },
+}
+const knowledge = {
+  sources: {
+    roles: ['文件来源', '来源筛选项', '来源筛选', '来源'],
+    values: [...options(knowledgeSources), ...all],
+    clear: true,
+  },
+  formats: {
+    roles: ['文件格式', '格式筛选项', '格式筛选', '格式'],
+    values: [...options(knowledgeFormats), ...options({ excel: '表格', ppt: '演示文稿' }), {id:'ppt',name:'演示文档'}, {id:'ppt',name:'幻灯片'}, ...all],
+    clear: true,
+  },
+  sort: {
+    roles: ['排序方式', '排序条件', '排序'],
+    values: options({ updatedAt: '更新时间', size: '文件大小', name: '文件名' }),
+    clear: true,
+  },
+}
+const schemas: Record<string, Schema> = { scheduled: tasks, integrations, knowledge }
+export function spokenFields(surface: string) {
+  return Object.hasOwn(schemas, surface) ? schemas[surface] : undefined
+}
+const fillers =
+  /^(?:请你?|先|再|麻烦你?|帮我|替我|给我|现在|当前|在|这[里儿]|这个|列表里|那|嗯|把|将|把这|任务列表里|知识库里|的|[，,。]){0,8}/u
+const unsafe =
+  /如果|假如|假设|[他她我你]说|之前|建议|怎么|教我|比如|不想|不要|先不|禁止|算了|取消|撤[回销]|等等|等下|(?<![分特识区级差])别(?!的)|删|执行|[发转][出去给到送]|打开|创建|修改|启用一下|暂停一下|安装|下载|更新一下|添加|密码|验证码|支付|授权|运行一下|提交|桌面|屏幕/u
+const effect =
+  /^(?:[,，。!?！;；、]*)(?:然后|之后|再|顺[便带]|并且|并|也|帮我|给我|替我|接着|请|最后){0,5}(?:读|看|查|数|念|报|说说|列|听|统计|告[诉知]|检查|核实|核对|确认|盘点|汇总|比较|显示|还有多少|有多少|多少|几[个份条项]|剩[几多]|是否|是不是)/u
+const followEdit =
+  /[改换切调](?:动|成|为|到|下|回|排序|来源|格式|分类)|设为|选[择到上]|重置|恢复|撤|搜|排序为|只看|只留|筛出|筛选出|清除|清空|点击|输入|调整|开启一下|下载|上传|写入|同步|打开|运行一下|创建|删除|暂停一下|[关开]掉|把.+?设/u
+type Cell = { field: string; id: string; direction?: string }
+type Reading = { cells: Cell[]; report: string; exact: boolean; witness?: AssignmentWitness; from?: string; requiresPeerConnector?: boolean; verifiedOption?:string }
+const verbs = ['筛选', '筛', '切换', '换', '调', '切', '改', '设', '设置', '调整', '选择', '选']
+const prepare = /^(?:(?:至|成|到|回|为)(?:(?:只|仅)(?:选择?|看|保留|留下?))?|选到|改为|换成|设为|切到|切回|调成|选择|选)/u
+// A homophone may corroborate the same complete action from the other
+// transcript. It can never authorize a change on its own.
+function at(text: string, offset: number, name: string) {
+  const actual = text.slice(offset, offset + name.length)
+  if (actual.toUpperCase() === name.toUpperCase()) return { end: offset + name.length, exact: true }
+  if (name.length >= 2 && actual.length === name.length && sameLabel(actual, name))
+    return { end: offset + name.length, exact: false }
+}
+
+// In a radio group, a literal option can itself identify the field. Keep
+// this proof separate from an exact match. It cannot authorize a typed
+// command, a reset, a compound instruction or a dictated string.
+type AssignmentWitness = { literal: string; explicit: boolean }
+type Match = { cell: Cell; end: number; exact: boolean; witness?: AssignmentWitness }
+
+function next(text: string, schema: Schema) {
+  const matches: Match[] = []
+  for (const [field, { roles, values, clear }] of Object.entries(schema)) {
+    for (const role of roles) {
+      if (clear && text.startsWith('重置' + role)) {
+        matches.push({ cell: { field, id: 'all' }, end: role.length + 2, exact: true })
+      }
+      const first = at(text, 0, role)
+      for (const word of verbs) {
+        const posAfterRole = first?.end ?? 0
+        const verb = at(text, first && text.startsWith('先', posAfterRole) ? posAfterRole + 1 : posAfterRole, word)
+        if (!verb) continue
+        const middle = first ? undefined : at(text, verb.end, role)
+        const pos = middle?.end ?? verb.end
+        const literal = text.slice(pos).match(prepare)?.[0]
+        const prep = literal ?? ['为', '成', '到'].find((token) => sameLabel(text.slice(pos, pos + 1), token))
+        // "改格式为 PDF", "格式选 PDF", "切到 PDF 格式".
+        if (!prep && !/选|切/u.test(word)) continue
+        for (const { name, id } of values) {
+          const value = at(text, pos + (prep?.length ?? 0), name)
+          if (!value) continue
+          const trailing = first || middle ? undefined : at(text, value.end, role)
+          const bound = first ?? middle ?? trailing
+          if (!bound) continue
+          let end = trailing?.end ?? value.end
+          const direction =
+            field === 'sort'
+              ? text.slice(end).match(/^(?:升序|降序|从大到小|从小到大|从新到旧|从旧到新)/u)?.[0]
+              : undefined
+          if (
+            direction &&
+            ((/大小|小到大|大到小/u.test(direction) && id !== 'size') ||
+              (/新|旧/u.test(direction) && id !== 'updatedAt'))
+          )
+            continue
+          if (direction) end += direction.length
+          const identifiesField =
+            !bound.exact &&
+            verb.exact &&
+            value.exact &&
+            !!prep &&
+            !direction &&
+            id !== 'all' &&
+            name.length >= 2 &&
+            !Object.entries(schema).some(
+              ([other, group]) => other !== field && group.values.some((option) => sameLabel(option.name, name)),
+            )
+          matches.push({
+            ...(identifiesField && { witness: { literal: [role, first ? 'before' : middle ? 'after' : 'last', word, prep, name].join(':'), explicit: !!literal } }),
+            cell: { field, id, ...(direction ? { direction } : {}) },
+            end,
+            exact: verb.exact && bound.exact && value.exact && prep === literal,
+          })
+        }
+      }
+    }
+  }
+  const top = matches.sort((a, b) => b.end - a.end || Number(b.exact) - Number(a.exact))[0]
+  if (!top || matches.some((m) => m.end === top.end && (m.cell.id !== top.cell.id || m.cell.field !== top.cell.field)))
+    return
+  return top
+}
+// Resolve an option by a literal label in the closed set exposed by
+// the view, optionally qualified by a field. Bare "全部" is ambiguous.
+function enumValue(raw: string, schema: Schema) {
+  const text = raw.toUpperCase()
+  const matches: { cell: Cell; exact: boolean }[] = []
+  for (const [field, { roles, values }] of Object.entries(schema)) {
+    if (field === 'sort') continue
+    for (const { id, name } of values) {
+      if (id === 'all') continue
+      const literal = name.toUpperCase()
+      const cell = { field, id }
+      if (text === literal) matches.push({ cell, exact: true })
+      // A role can be corroborated phonetically by the other reading.
+      // The option itself must be literal. Neither transcript may invent
+      // a source, a filter or a value beyond the schema.
+      for (const role of roles) {
+        const suffix = text.startsWith(literal) ? text.slice(literal.length).replace(/^的/u, '') : ''
+        const prefix = text.endsWith(literal) ? text.slice(0, -literal.length) : ''
+        if (sameLabel(suffix, role) || sameLabel(prefix, role))
+          matches.push({ cell, exact: suffix === role || prefix === role })
+      }
+    }
+  }
+  return matches.length === 1 ? matches[0] : undefined
+}
+
+function replacement(text: string) {
+  return /^(?:去掉|除去|排除|撤掉)(.{1,16}?)(?:的?任务|筛选)?(?:改成|再|然后)?(?:仅|只)(?:显示|看|保留|留下?)(.{1,16}?)(?:的?任务)?(?:吧|就行)?$/u.exec(
+    text.replace(/[,，。]/gu, ''),
+  )
+}
+
+const jointSelection =
+  /^(?:(?:同时|一起|一并)[,，。]?)?(?:选[择中]?|筛选|筛出|勾选)(.{1,55}?)(?:来筛选?|来过滤|进行筛选|进行过滤|作为筛选条件|筛选出来|一起筛选?)$/u
+
+const formatAndSource =
+  /^(?:(?:同时|一起|一并)[,，。]?)?(?:筛选?|过滤)(?:成|为|出(?!来?的))(.{1,55}?)(?:的(?:资料|文件)?|文件)?$/u
+
+// A task type and a state are independent radio groups on a single page.
+// Permit connectors between them only inside an explicit filter command.
+// A sounded label requires its literal counterpart on the other transcript.
+function taskSelection(text: string): Reading | undefined {
+  const target = /^(?:切换|切|换)(.{0,3}?)到(.{4,11})$/u.exec(text)
+  if (target && ['', '功能页', '页面', '列表'].some((key) => sameLabel(target[1]!, key))) {
+    for (const label of ['视图界面', '视图', '列表', '页面']) {
+      const tail = target[2]!.slice(-label.length)
+      if (!sameLabel(tail, label)) continue
+      const option = enumValue(target[2]!.slice(0, -label.length).replace(/的$/u, ''), tasks)
+      if (option)
+        return {
+          cells: [option.cell],
+          report: '',
+          exact: option.exact && ['', '功能页', '页面', '列表'].includes(target[1]!) && label === tail,
+        }
+    }
+  }
+  const match =
+    /^(?:筛选出?|筛出|只看|只显示|仅显示|过滤出)(.{2})(?:类(?:别)?|任务)?(\p{Script=Han})(?:面|的)?(?:现在|目前|当前)?(?:处于|是|为|在)?(?:已)?(开启|暂停|完成)(?:状态)?(?:的)?(?:定时)?任务$/u.exec(
+      text,
+    )
+  if (!match) return
+  const type = tasks.type.values.find(({ id, name }) => id !== 'all' && sameLabel(match[1]!, name))
+  const status = tasks.status.values.find(({ name }) => name === '已' + match[3])
+  if (!type || !status || !['里', '中', '内'].some((key) => sameLabel(match[2]!, key))) return
+  return {
+    cells: [
+      { field: 'type', id: type.id },
+      { field: 'status', id: status.id },
+    ],
+    report: '',
+    exact: type.name === match[1],
+    requiresPeerConnector: !['里', '中', '内'].includes(match[2]!),
+  }
+}
+
+function enumSelection(text: string, schema: Schema): Reading | undefined {
+  // Removing an old radio choice and making a new one is a single
+  // assignment. Never simulate it by clearing unrelated fields.
+  const replace = schema === tasks && replacement(text)
+  if (replace) {
+    const before = enumValue(replace[1]!, schema),
+      after = enumValue(replace[2]!, schema)
+    if (!before || !after || before.cell.field !== after.cell.field || before.cell.id === after.cell.id) return
+    return { cells: [after.cell], from: before.cell.id, report: '', exact: before.exact && after.exact }
+  }
+  if (schema === integrations) return
+  if (schema === tasks) {
+    const selection = taskSelection(text)
+    if (selection) return selection
+  }
+  const joint = jointSelection.exec(text) ?? (schema === knowledge ? formatAndSource.exec(text) : null)
+  if (!joint) return
+  // Prefer list separators. Only collapse ASR pauses inside a single
+  // closed-set operand when they cannot delineate separate options.
+  const cells: Cell[] = []
+  let exact = true
+  for (const operand of joint[1]!.split(/、|以及|还有|并且|跟|和|与|加上/u)) {
+    let parts = operand.split(/[,，。]/u).map((p) => enumValue(p, schema))
+    if (parts.length > 1 && parts.some((p) => !p)) parts = [enumValue(operand.replace(/[,，。]/gu, ''), schema)]
+    for (const part of parts) {
+      if (
+        !part ||
+        cells.length === 6 ||
+        cells.some((c) => c.field === part.cell.field && (schema !== knowledge || c.id === part.cell.id))
+      )
+        return
+      cells.push(part.cell)
+      exact = exact && part.exact
+    }
+  }
+  return { cells, exact, report: '' }
+}
+
+const sortFields = {
+  updatedAt: ['更新时间', '更新日期', '修改时间', '日期', '时间'],
+  size: ['文件大小', '大小', '文件体积', '体积'],
+  name: ['文件名称', '文件名', '名称'],
+}
+const sortDirections = {
+  updatedAt: ['从早到晚', '从晚到早', '从旧到新', '从新到旧', '由早到晚', '由晚到早'],
+  size: ['从小到大', '从大到小', '由小到大', '由大到小'],
+  name: [] as string[],
+}
+// A spoken "keep the rest" is an invariant on one field assignment,
+// not a global retraction. Parse a complete order and direction, never
+// remove the suffix from a general instruction.
+// Resolve a relative priority ("smallest last", "newer first") to one
+// existing field and direction. A stated key has to agree with the
+// comparison. Any extra predicate, question or action invalidates it.
+export function relativeOrder(text:string): Reading | undefined {
+  const match=/^(?:文件|列表)?(?:(?:排序|顺序)(?:方式)?(?:调一?下|调整一?下|换一?换|改一?改)?)?(?:按(?:照)?(?:文件)?(大小|体积|更新(?:时间)?|日期)(?:排序|排列|排)?)?(?:让|把|给我)?(?:文件)?(?:最|比较|更|较)?([大小新旧])(?:的)?(?:文件|资料|文档)?(?:优先)?(?:排|放|摆|靠)(?:在|到)?(?:最)?([前后])(?:面|边|头)?(?:去)?(?:[哈哦吧啊])?(?:(?:别的|其[他它余])(?:的)?(?:限制|筛选(?:条件)?|条件|选项)(?:都|先|也)?(?:不动|不变|保持不变|别动|别改|不要动|不用动|照旧|保留))?(?:哈|哦|啊|就好|就行)?$/u.exec(text)
+  if(!match||!/文件|文档|资料|排序|顺序|按/u.test(text))return
+  const size=/大|小/u.test(match[2]!)
+  if(match[1]&&/大小|体积/u.test(match[1])!==size)return
+  const ascending=/小|旧/u.test(match[2]!)===(match[3]==='前')
+  return {cells:[{field:'sort',id:size?'size':'updatedAt',direction:ascending?'升序':'降序'}],exact:true,report:''}
+}
+export function retainedOrder(raw: string): Reading | undefined {
+  const text = raw
+    .normalize('NFKC')
+    .replace(/[\s，,。！!]/gu, '')
+    .replace(fillers, '')
+  const relative=relativeOrder(text)
+  if(relative)return relative
+  const m =
+    /^(?:文件|列表)?(?:(?:排序|顺序)(?:方式)?(?:换成|改成|改为|换乘|调成|切到)(?:按(?:照)?)?|按(?:照)?)(.{2,6}?)(.序|从.到.|由.到.)(?:排(?:序|列|一下)?)?(?:别的|其[他它](?:的|条件|筛选|设置)?|剩下的)(?:都|先|保持)?(?:不动|不变|保持不变|照旧|保留|别动)(?:哈|哦|啊|就好|就行)?$/u.exec(
+      text,
+    )
+  if (!m) return
+  const direction = ['升序', '降序'].find((label) => sameLabel(m[2]!, label)) ?? m[2]!
+  const result = ordered('改为按' + m[1] + direction + '排序')
+  return result && { ...result, exact: m[2] === direction && !text.includes('换乘') }
+}
+
+// A scoped undo is independent of the sort key. Reversible only when
+// the current revision still matches a receipt with a verified prior order.
+export function retainedSortUndo(raw: string) {
+  if (raw.length > 96) return false
+  const text = raw
+    .normalize('NFKC')
+    .replace(/[\s，,。！!]/gu, '')
+    .replace(fillers, '')
+  // Both verb-first “撤回上一步的排序” and object-first “把上一步的排序撤掉”
+  // refer to a single field. No other words may be removed from the guard.
+  const normalized=text.replace(/^(?:把|将)?((?:上一步|上次|刚才|刚刚|最近)的?(?:文件|列表)?(?:排序|顺序)(?:调整|动作|操作|变动|改动)?)(?:给我|先|只)?(撤[销掉回]|还原|恢复)(?:掉)?/u,'$2$1')
+  const undo =
+    /^(.)?(?:撤[销掉回]|还原|恢复)(?:一下)?(?:最近|刚才|刚刚|刚|上次|上一步)(?:改|换|切|调|设置|调整)?(?:过|好|完)?的?(?:文件|列表)?(?:排序|顺序)(?:调整|动作|操作|变动|改动)?/u.exec(
+      normalized,
+    )
+  if (!undo || (undo[1] && undo[1] !== '就' && !sameLabel(undo[1], '只'))) return false
+  const guard = normalized
+    .slice(undo[0].length)
+    .replace(/^(?:就行|即可|就好)/u, '')
+    .replace(/^(?:之前|刚才|原先|现有|目前)的?(?=筛选|过滤|格式|来源|搜索词)/u, '')
+    .replace(/[呀哦哈啊呗吧]$/u, '')
+  const keep =
+    /^(?:把)?((?:其[他它]|别的|原来|当前)?(?:选[好中]的?)?(?:条件|筛选条件|筛选|范围|格式|来源|类型|搜索词)(?:.(?:格式|来源|类型|搜索词))?)(?:的?(?:筛选)?条件)?(?:的|要|得|都|给我|继续|先){0,3}(.+)$/u.exec(
+      guard,
+    )
+  if (!keep) return false
+  const fields = keep[1]!.match(/(?:筛选条件|筛选|格式|来源|类型|搜索词)(.)(?:格式|来源|类型|搜索词)/u)
+  if (fields && !['和', '与', '及', '跟', '、'].some((s) => sameLabel(s, fields[1]!))) return false
+  if (!fields && /(?:条件|筛选|范围).+(?:格式|来源|类型|搜索词)/u.test(keep[1]!)) return false
+  return /^(?:不动|不变|保持不变|照旧|保留|留着|别动)$/u.test(keep[2]!) || sameLabel(keep[2]!, '留着')
+}
+
+// The sort key in an undo is a precondition on the last receipt,
+// never an instruction to choose a new direction.
+export function undoSortField(raw:string){
+  const text=raw.normalize('NFKC').replace(/[\s，,。！!]/gu,'')
+  const m=/^(?:请你?|麻烦你?|帮我|给我|把|将|就|先){0,5}(?:上次|刚才|刚刚|上一步)的?按(?:照)?(.{2,6}?)(?:排序|排列)(?:的)?(?:操作|那步|那一步|调整)?(?:给我|给)?(?:撤销|撤回|撤掉|还原)(?:掉|一下)?(?:哈|吧|哦|呀)?$/u.exec(text)
+  return m&&(Object.keys(sortFields) as (keyof typeof sortFields)[]).find(field=>sortFields[field].includes(m[1]!))
+}
+
+function ordered(text: string): Reading | undefined {
+  const sort =
+    /^(?:换|改|切换|调|选择|采用|使用)(?:一?个|为|成|到)?(.)照?(.{1,9})(从.{1,2}到.|由.到.|升序|降序)(?:的)?(?:排(?:序|列)|顺序)(?:方式)?$/u.exec(
+      text,
+    )
+  if (!sort || !sameLabel(sort[1]!, '按')) return
+  for (const id of Object.keys(sortFields) as (keyof typeof sortFields)[]) {
+    if (!sortFields[id].includes(sort[2]!)) continue
+    const direction = sort[3]!
+    if (!/^[升降]序$/u.test(direction) && !sortDirections[id].includes(direction)) return
+    const ascending = /升序|早到晚|旧到新|小到大/u.test(direction)
+    return {
+      cells: [{ field: 'sort', id, direction: ascending ? '升序' : '降序' }],
+      exact: sort[1] === '按',
+      report: '',
+    }
+  }
+}
+
+// A filtering verb followed by a visible radio label is a field
+// assignment even without a spoken field name. A trailing count is a
+// postcondition, never permission to skip the assignment.
+// Partial ASR and the recording gate share this parser. An unbound field
+// is data, not a thrown exception until execution validates the full turn.
+function directFilter(raw:string,schema:Schema):Reading|'unbound'|undefined{
+  if(schema===integrations||!raw.includes('筛'))return
+  const parts=splitReadback(raw)
+  if(parts&&(followEdit.test(parts.report)||!safeViewReport(parts.report)))return
+  const head=(parts?.head??raw).replace(/[\s,，。！!]/gu,'').replace(fillers,'')
+  const match=/^(.{0,1})(?:筛选出|筛选|筛出|筛)(.+?)(?:哈|啊|哦|呀|就好|就行)?$/u.exec(head)
+  if(!match)return
+  const prefix=match[1]!
+  const exact=['','只','仅','就'].includes(prefix)
+  if(!exact&&!sameLabel(prefix,'只'))return
+  if(schema===knowledge) {
+    // "All files where X is Y" quantifies matching rows, it does not
+    // request clearing the other facet or selecting the "all" option.
+    // Roles and values must belong to the same client field.
+    const descriptor = match[2]!
+      .replace(/^(?:所有|全部)(?:的)?/u, '')
+      .replace(/的?(?:知识库(?:中的?|里面?的?)?)?(?:文件|文档|资料)$/u, '')
+    const eq = /^(.*?)(?:为|是|等于|属于)(.+)$/u.exec(descriptor)
+    const term = enumValue(eq?.[2] ?? descriptor, schema)
+    if (term?.exact && (!eq || !eq[1] || schema[term.cell.field]!.roles.includes(eq[1])))
+      return { cells: [term.cell], exact, report: parts?.report ?? '' }
+    // A long spoken option can land on the same homophone twice. Only
+    // compare whole labels in a closed choice with an explicit predicate.
+    // Require a literal connector and the same full second reading. Short
+    // media nouns, keywords, and free-form fields are never corrected here.
+    if (exact && /的(?:知识库)?(?:文件|文档|资料)$/u.test(match[2]!)) {
+      const matches = Object.entries(schema).flatMap(([field, definition]) =>
+        field === 'sort'
+          ? []
+          : definition.values.flatMap(({ id, name }) => {
+              if (name.length < 4 || !/^\p{Script=Han}+$/u.test(name)) return []
+              const spoken = descriptor.slice(-name.length),
+                connector = descriptor.at(-name.length - 1)
+              const role = descriptor.slice(0, -name.length - 1)
+              if (
+                !connector ||
+                (role && !definition.roles.includes(role)) ||
+                !['是', '为'].some((c) => sameLabel(c, connector)) ||
+                !name.endsWith(spoken.slice(-2)) ||
+                !sameLabel(name, spoken)
+              )
+                return []
+              return [{ field, id, spoken, connector }]
+            }),
+      )
+      if (matches.length === 1) {
+        const { field, id, spoken, connector } = matches[0]!
+        return {
+          cells: [{ field, id }],
+          exact: false,
+          verifiedOption: spoken,
+          requiresPeerConnector: !['是', '为'].includes(connector),
+          report: parts?.report ?? '',
+        }
+      }
+    }
+    if (eq && eq[1]) return 'unbound'
+    // Two different facets can qualify one noun. Bind both independently
+    // to literal menu choices, regardless of their order in speech.
+    const words = match[2]!
+      .replace(/(?:(?:所有|两个|这两个|全部)?(?:过滤|筛选)条件(?:都|一起|同时)?(?:给我|要)?(?:生效|用上|应用))$/u, '')
+      .replace(/(?:的?文件|文档)$/u, '')
+    const pair = words.split(/的|和|以及|跟|与/u)
+    if (pair.length !== 2) return
+    const values = pair.map((word) => enumValue(word, schema))
+    const cells = values.flatMap((v) => (v?.exact ? [v.cell] : []))
+    if (cells.length !== 2 || cells[0]!.field === cells[1]!.field) {
+      if (words.includes('的') && cells.length) return 'unbound'
+      return
+    }
+    return { cells: cells.sort((a, b) => a.field.localeCompare(b.field)), exact, report: parts?.report ?? '' }
+  }
+  const label=match[2]!.replace(/^(已开启|已完成|已暂停)的?任务$/u,'$1')
+  const bound=enumValue(label,schema)
+  if(!bound||bound.cell.id==='all'||!bound.exact)return
+  return {cells:[bound.cell],exact,report:parts?.report??''}
+}
+// Only remove a filter when the object is explicitly a filter, the
+// surviving dimension is different, and its value is a known option.
+// No file operation can be represented in the returned cells.
+function replaceFacet(raw: string): Reading | undefined {
+  if (raw.length > 100) return
+  const text = raw.normalize('NFKC').replace(/\s+/gu, '').replace(fillers, '')
+  const match =
+    /^(?:删掉|去掉|移除|清除|重置|撤掉)(?:文件)?(来源|格式)(?:的)?(?:筛选(?:条件)?|条件|过滤器?),?(?:再|然后)?(?:仅|只|就)(?:保留|留下?|看)(?:文件)?(来源|格式)(?:是|为|等于)([\p{L}]{2,14}?)(?:的?(?:条件|筛选))?(?:吧|呗|就好|就行)?[。!]?$/u.exec(
+      text,
+    )
+  if (!match || match[1] === match[2]) return
+  const dimension = match[2] === '格式' ? 'formats' : 'sources'
+  const entry = enumValue(match[3]!, knowledge)
+  if (!entry?.exact || entry.cell.field !== dimension) return
+  const reset = { field: dimension === 'formats' ? 'sources' : 'formats', id: 'all' }
+  return { cells: [entry.cell, reset].sort((a, b) => a.field.localeCompare(b.field)), exact: true, report: '' }
+}
+
+// An unsupported source is a request for clarification, even when a
+// later part of the utterance would be a perfectly valid sort.
+export function unsupportedFileSource(raw: string) {
+  if (raw.length > 116) return
+  const text = raw.normalize('NFKC').replace(/\s+/gu, '').replace(fillers, '')
+  const match =
+    /^(?:加(?:一个|上|个)|选(?:择|中)?|限定)?(?:文件)?来源(?:筛选)?(?:是|为|用|改成|设为|选为|换成)([\p{L}\d_-]{1,24}?)(?=,|然后|接着|再按|[。!]|$)/u.exec(
+      text,
+    )
+  if (!match) return
+  const value = match[1]!.replace(/(?:的?文件|吧|呗|就行)$/u, '')
+  if (
+    !value ||
+    /^(?:全部|不限|所有|上传|生成|自己上传|用户上传|对话生成|我上传的)$/u.test(value) ||
+    enumValue(value, knowledge)?.cell.field === 'sources'
+  )
+    return
+  return '文件来源可选' + Object.values(knowledgeSources).join('、') + '，当前筛选和排序已保留'
+}
+
+function parse(raw: string, surface: string): Reading | undefined {
+  const schema = spokenFields(surface)
+  if (!schema || raw.length > 125) return
+  // A fully parsed order ending in "其他条件别动" is a constraint.
+  // Do not exempt that suffix from the general veto in any other case.
+  if (schema === knowledge) {
+    const pinned = retainedOrder(raw) ?? replaceFacet(raw)
+    if (pinned) return pinned
+  }
+  if (unsafe.test(raw) || !/切|调|改|设|选|重置|换|筛|过滤|排|去掉|除去|撤掉/u.test(raw)) return
+  const filter=directFilter(raw,schema)
+  if(filter)return filter==='unbound'?undefined:filter
+  let text = raw
+    .normalize('NFKC')
+    .replace(/\s+/gu, '')
+    .replace(/[。.!！]+$/u, '')
+    .replace(fillers, '')
+  text = text.replace(/(?:的)?(?:试试(?:看)?|试一下|试试看|就行|就好|吧|哈|呗|哦|啊|呀|一下)$/u, '').replace(/[。.!！,，]+$/u, '')
+  const selection = enumSelection(text, schema) ?? (schema === knowledge ? ordered(text) : undefined)
+  if (selection) return selection
+  if (!text || !/分类|标签页|页签|选项卡|栏目|分区|类型|状态|来源|格式|排序|文件|PDF|PPT|手动|会话|演示/iu.test(text))
+    return
+  const cells: Cell[] = []
+  let exact = true
+  let witness: AssignmentWitness | undefined
+  while (text && cells.length < Object.keys(schema).length) {
+    if (cells.length && effect.test(text)) break
+    text = text.replace(/^(?:[，,。、;；]|然后|接着|同时|还有|并且|以及|再|之后|和|也|把|将|先){0,6}/u, '')
+    // ASR may insert a break between the role and the assignment.
+    // This normalization is confined to a closed, enumerated grammar.
+    const segment = text.replace(/[,，。]/gu, '')
+    const top = next(segment, schema)
+    if (!top || cells.some((c) => c.field === top.cell.field)) return
+    cells.push(top.cell)
+    exact = exact && top.exact
+    witness = top.witness
+    let offset = 0
+    for (let i = 0; i < top.end; i++) {
+      while (/[,，。]/u.test(text[offset]!)) offset++
+      offset++
+    }
+    text = text.slice(offset)
+    // A readback after a complete assignment has no write authority.
+    // A homophone at that boundary is only evidence for the other reading.
+    const cue = text.match(/^[,，。!?！;；、]*/u)![0]
+    const lead = text.slice(cue.length, cue.length + 2)
+    if (!effect.test(text) && /^(?:一下|下|[这那]|现|当|总|剩|第|前|有几)/u.test(text.slice(cue.length + 2))) {
+      const word = ['核对', '确认', '检查', '查看', '核实'].find((w) => at(lead, 0, w))
+      if (word) {
+        text = cue + word + text.slice(cue.length + 2)
+        exact = false
+        witness = undefined
+      }
+    }
+    if (!text || effect.test(text)) break
+  }
+  if (!cells.length || (text && (!effect.test(text) || followEdit.test(text) || !safeViewReport(text)))) return
+  return { cells, exact, report: text, ...(cells.length === 1 && witness && { witness }) }
+}
+
+// A question about a completed filter is not a request to apply it.
+// Do not assume the preceding action succeeded. The response is derived
+// from current filters and current totals, even if the speaker says it did.
+export function previousFileCount(raw: string) {
+  const text = raw.normalize('NFKC').replace(/[\s,，。！!]/gu, '')
+  const match =
+    /^(?:请(?:问)?|那|看一下|看看|帮我看一下){0,3}(?:刚才|刚刚|之前|上次)(?:[筛塞晒]选?|选|过滤)(?:过|完)(.{1,16}?)(?:以后|之后|后|还?剩下?的?|现在|当前|列表里|结果里|的|文件|资料|列表){0,6}(?:还有|一共|总共|共有|共|是|有){0,3}(?:多少|几)(?:个|份|项)?(?:文件|资料)?[啊呢呀吗]?\??$/u.exec(
+      text,
+    )
+  if (!match) return
+  const requested = enumValue(match[1]!, knowledge)
+  if (!requested?.exact) return
+  const { field, id } = requested.cell
+  if (field !== 'formats' && field !== 'sources') return
+  const label = (field === 'formats' ? knowledgeFormats : knowledgeSources) as Record<string, string>
+  return '当前文件列表里' + label[id] + (field === 'sources' ? '的文件' : '文件') + '有多少份'
+}
+
+export function beginsAssignment(raw: string, surface: string) {
+  if (raw.length > 190 || !Object.hasOwn(schemas, surface)) return false
+  const start = raw
+    .normalize('NFKC')
+    .replace(/[\s,，。]/gu, '')
+    .replace(fillers, '')
+  return !!next(start, schemas[surface]!)
+}
+
+export function formCandidate(raw: string, surface?: string) {
+  return !!surface && !!parse(raw, surface)
+}
+
+// "手动上传" is a source label in this specific position. Keep the
+// complete follow-up for the normal risk and cancellation checks.
+export function knowledgeFormPreview(raw: string) {
+  if(replaceFacet(raw))return '调整文件来源和格式筛选'
+  if(raw.length<=125&&retainedOrder(raw))return '调整文件排序'
+  if (!raw.includes('手动上传')) return
+  const form = parse(raw, 'knowledge')
+  if (form?.cells.some((c) => c.field === 'sources' && c.id === 'upload'))
+    return '选择文件来源为手动上传的文件' + form.report
+}
+// A local recognizer can spell a final unstressed particle as a noun.
+// Accept the echo only after the authenticated reading consumed one exact
+// enumerated assignment and both retained the complete same stem. It may
+// not corroborate a question, search, report, or a free-form value.
+function assignmentEcho(raw:string,local:string,surface:string,authoritative?:Reading){
+  if(!authoritative?.exact||authoritative.cells.length!==1||authoritative.report||/[?？]/u.test(raw+local))return
+  const strip=(s:string)=>s.normalize('NFKC').replace(/[\s,，。！!]/gu,'')
+  const a=strip(raw), b=strip(local)
+  if(a.length!==b.length||a.slice(0,-1)!==b.slice(0,-1)||!/[吧呗啊哈哦呀]$/u.test(a))return
+  const last=b.at(-1)!
+  if(!/^[啊呀哦哇阿压亚丫哈巴八贝喂位]$/u.test(last))return
+  // In sentence-final position 呗 is bei, not the dictionary's
+  // standalone reading bài.
+  const vowel=(s:string)=>(s==='呗'?'bei':syllables(s)).replace(/^[bwhy]/u,'')
+  if(vowel(last)!==vowel(a.at(-1)!))return
+  const echo=parse(b.slice(0,-1),surface)
+  return echo?.exact?echo:undefined
+}
+
+export function viewForm(raw: string, local: string | undefined, surface: string) {
+  const a = parse(raw, surface)
+  const b = local ? parse(local, surface) ?? assignmentEcho(raw,local,surface,a) : a
+  if (!a && !b) {
+    const unresolved = (s: string) => {
+      const head = s
+        .normalize('NFKC')
+        .replace(/\s+/gu, '')
+        .replace(fillers, '')
+        .replace(/[。!！]+$/u, '')
+      return (
+        (surface === 'scheduled' && !!replacement(head)) ||
+        (surface !== 'integrations' && jointSelection.test(head)) ||
+        (surface === 'knowledge' && (formatAndSource.test(head) || s.length <= 125 && directFilter(s,knowledge)==='unbound'))
+      )
+    }
+    if (unresolved(raw) || (local && unresolved(local))) throw Error('没有确认完整的筛选条件，已保留当前选择')
+    return
+  }
+  const backedByOption =
+    a?.witness &&
+    b?.witness &&
+    a.witness.literal === b.witness.literal &&
+    a.witness.explicit !== b.witness.explicit &&
+    a.report.replace(/[\s,，。?？!！]/gu, '') === b.report.replace(/[\s,，。?？!！]/gu, '')
+  const closedLabel=!!local && a?.verifiedOption && a.verifiedOption===b?.verifiedOption
+  if (
+    !a ||
+    !b ||
+    !(a.exact || b.exact || backedByOption||closedLabel) ||
+    ((a.requiresPeerConnector || b.requiresPeerConnector) &&
+      a.requiresPeerConnector !== false &&
+      b.requiresPeerConnector !== false) ||
+    a.from !== b.from ||
+    !!a.report !== !!b.report ||
+    JSON.stringify(a.cells) !== JSON.stringify(b.cells)
+  )
+    throw Error('没有核实完整的界面条件，已保留当前选择')
+  return a
+}
+export function formFilter(base: KnowledgeFilter, cells: Cell[]): KnowledgeFilter {
+  const filter = { ...base }
+  if (cells.some((c) => c.field === 'formats')) delete filter.formats
+  if (cells.some((c) => c.field === 'sources')) delete filter.sources
+  for (const { field, id, direction } of cells) {
+    if (field === 'formats') {
+      if (id === 'all') delete filter.formats
+      else if (Object.hasOwn(knowledgeFormats, id)) (filter.formats ??= []).push(id as keyof typeof knowledgeFormats)
+      else throw Error('未识别文件格式')
+    } else if (field === 'sources') {
+      if (id === 'all') delete filter.sources
+      else if (Object.hasOwn(knowledgeSources, id)) (filter.sources ??= []).push(id as keyof typeof knowledgeSources)
+      else throw Error('未识别文件来源')
+    } else if (field === 'sort') {
+      if (id === 'all') {
+        delete filter.ascending
+        delete filter.sort
+      } else if (id === 'name' || id === 'size' || id === 'updatedAt') {
+        filter.sort = id
+        filter.ascending = direction ? /升序|从小到大|从旧到新/u.test(direction) : id === 'name'
+      } else throw Error('无法确认文件排序')
+    } else throw Error('当前文件列表不支持这个选项')
+  }
+  return filter
+}

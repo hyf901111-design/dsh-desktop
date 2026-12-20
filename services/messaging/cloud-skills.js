@@ -4,6 +4,12 @@ import pptMeta from '../../skills/efund-ppt-maker/_meta.json' with { type: 'json
 import reportMeta from '../../skills/ework-equity-research/_meta.json' with { type: 'json' }
 import pptCloud from '../../skills/efund-ppt-maker/cloud.json' with { type: 'json' }
 import reportCloud from '../../skills/ework-equity-research/cloud.json' with { type: 'json' }
+import financeMeta from '../../skills/ework-finance-analysis/_meta.json' with { type: 'json' }
+import financeCloud from '../../skills/ework-finance-analysis/cloud.json' with { type: 'json' }
+import sourcesMeta from '../../skills/ework-free-data-sources/_meta.json' with { type: 'json' }
+import sourcesCloud from '../../skills/ework-free-data-sources/cloud.json' with { type: 'json' }
+import componentsMeta from '../../skills/ework-workbench-components/_meta.json' with { type: 'json' }
+import componentsCloud from '../../skills/ework-workbench-components/cloud.json' with { type: 'json' }
 import { reportDocument, presentationDocument } from './skill-office.js'
 
 // Server implementations use only the current turn's authorized evidence. Never
@@ -23,17 +29,28 @@ const registry = {
   }
 }
 
-export const nativeSkills = Object.keys(registry)
+// Text skills use reviewed server instructions. No client can override a built-in
+// with an uploaded SKILL.md or gain access to the owner's tools.
+const guides = [
+  [financeMeta, financeCloud, /金融分析|分析(?:这份|这家公司的)?财报|财务分析|财报分析|分析(?:一下)?(?:毛利率|利润率|现金流)|估值分析|financial analysis/iu],
+  [sourcesMeta, sourcesCloud, /数据源|数据来源|取数口径|公开数据库|查找数据|数据从哪(?:里|儿)来|data sources?/iu],
+  [componentsMeta, componentsCloud, /工作台(?:的)?组件|看板组件|工作台面板|生成看板|设计(?:一个|一张)?(?:交互)?看板|dashboard (?:widget|component)/iu]
+].map(([meta, cloud, matches]) => ({
+  id: 'builtin:' + meta.slug, name: meta.cnName, instructions: cloud.instructions.join('\n'), matches
+}))
+
+export const nativeSkills = [...Object.keys(registry), ...guides.map(skill => skill.id)]
 
 // Match only the author's own request. Never dispatch from history, evidence or a quoted example.
-export function selectInstructionSkill(profile, text) {
-  const skills = profile.instructionSkills
-  if (!skills?.length) return
+export function selectInstructionSkill(profile, text, artifact = false) {
+  const available = artifact ? [] : guides.filter(skill => profile.skillIds?.includes(skill.id))
+  const skills = [...(profile.instructionSkills ?? []), ...available]
+  if (!skills.length) return
   const normalize = value => value.normalize('NFKC').toLowerCase().trim()
   const request = authoredInstruction(text.replace(/(调用|使用|用|按|通过|use\s+|run\s+)\s*[「“"]([^”」"\n]+)[”」"]/giu,
     (full, verb, name) => skills.some(item => normalize(item.name) === normalize(name)) ? verb + name : full))
   const query = normalize(request).replace(/[@＠]\S+/gu, '')
-  if (!query || /不要|请勿|无需|不用|别用|禁止|怎么调用|如何使用|do not use|don't use|how to use/u.test(query)) return
+  if (!query || /不要|请勿|无需|不用|别用|禁止|不使用|不调用|怎么调用|如何使用|do not use|don't use|how to use/u.test(query)) return
   const named = skills.filter(({ name }) => {
     const key = normalize(name)
     return key && (query.includes(key) && (!/^[a-z0-9._-]+$/u.test(key) ||
@@ -44,6 +61,7 @@ export function selectInstructionSkill(profile, text) {
   const terms = [...query.matchAll(/(?=([\u3400-\u9fff]{4}))|[a-z]{4,}(?: [a-z]{4,})+/gu)]
     .slice(0, 128).map(m => m[1] ?? m[0])
   const matches = skills.filter(s => {
+    if (s.matches) return s.matches.test(query)
     const description = normalize(s.description)
     return terms.some(term => description.includes(term))
   })

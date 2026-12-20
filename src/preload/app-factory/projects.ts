@@ -1,4 +1,5 @@
 import { ipcRenderer } from 'electron'
+import type {ChatAppLink, ChatAppOrigin} from '../../shared/chat-app-publication'
 import type { ProjectDraft, ProjectInfo, FactoryReleaseInfo, ProjectVersion, VersionInfo, AppDataScope, FactoryConversationScope, FactoryConversationView, FactoryConversationLocation } from '../../shared/app-factory-projects'
 import type { FactoryAssetSummary,FactoryModelSummary } from '../../shared/app-factory-models'
 import type { AppFactoryStorageChange } from '../../shared/app-factory-storage'
@@ -38,8 +39,11 @@ export const factoryProjects = {
   version: (owner:string,id:string,versionId:string) => readProject<ProjectVersion | undefined>('version',owner,id,versionId),
   save: (project:ProjectDraft,expected:number,snapshot?:ProjectVersion,publish=false) =>
     request<number>('save',project.owner,project.id,{project,expected,snapshot:snapshot && {label:snapshot.label,versionId:snapshot.versionId,createdAt:snapshot.createdAt,publish}}),
-  stageRelease: (project:ProjectDraft, expected:number, versionId:string, details:Pick<ProjectDraft,'name'|'description'|'icon'>) =>
-    request<number>('save',project.owner,project.id,{project,expected,snapshot:{versionId,details,createdAt:project.updatedAt,label:'发布 · '+details.name,publish:'pending'}}),
+  chatLinks: (owner:string, sessionId:string, pending=false) =>
+    request<ChatAppLink[]>(pending?'pendingChatLinks':'chatLinks',owner,sessionId),
+  stageRelease: (project:ProjectDraft, expected:number, versionId:string, details:Pick<ProjectDraft,'name'|'description'|'icon'>,
+    chat?:{chatSource:ChatAppOrigin;previewId:string}) =>
+    request<number>('save',project.owner,project.id,{project,expected,snapshot:{versionId,details,createdAt:project.updatedAt,label:'发布 · '+details.name,publish:'pending',...chat}}),
   confirmRelease: (owner:string,id:string,versionId:string) => request<void>('confirmRelease',owner,id,versionId),
   discardRelease: (owner:string,id:string,versionId:string) => request<void>('discardRelease',owner,id,versionId),
   readData: (owner:string,id:string,scope:AppDataScope) => request<Record<string,string>>('readData',owner,id,{scope}),

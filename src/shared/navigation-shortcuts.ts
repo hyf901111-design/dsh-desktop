@@ -11,17 +11,25 @@ export type TopNavigationApp = typeof topNavigationApps[number] | FactoryAppId
 export function isTopNavigationApp(value: unknown): value is TopNavigationApp {
   return isFactoryAppId(value) || topNavigationApps.some(app => app === value)
 }
-export const sidebarShortcutCount = 6
+// Retain the original empty edit slots for existing preferences. Occupied pins are never truncated.
+const sidebarEditSlots = 6
 
 export type NavigationApp = typeof navigationApps[number] | FactoryAppId
 export type FactoryAppDestination = FactoryAppId | 'app-factory' | 'manage-apps'
-export type HomeApp = NavigationApp | FactoryAppDestination | 'messaging' | 'odyssey-cyclops' | 'odyssey-sirens'
+export const panelGames = ['odyssey-cyclops', 'odyssey-sirens', 'odyssey-ithaca'] as const
+export type PanelGame = typeof panelGames[number]
+export function isPanelGame(app: unknown): app is PanelGame {
+  return panelGames.some(game => game === app)
+}
+export type HomeApp = NavigationApp | FactoryAppDestination | 'messaging' | PanelGame
 export type NavigationShortcut = NavigationApp | 'new-chat'
+export type SidebarItem = NavigationShortcut | 'messaging'
 export type NavigationRegion = 'top' | 'side'
 type TopShortcut = NavigationApp | 'messaging'
 export type NavigationShortcuts = {
   top: readonly (TopShortcut | null)[]
   side: readonly (NavigationShortcut | null)[]
+  messagingIndex?: number
 }
 
 export const defaultNavigationShortcuts: NavigationShortcuts = {
@@ -37,13 +45,30 @@ export function isNavigationShortcut(value: unknown): value is NavigationShortcu
   return isNavigationApp(value) || value === 'new-chat'
 }
 
-function compactSidebar(slots: readonly (NavigationShortcut | null)[]) {
-  const occupied = slots.filter(app => app !== null)
-  return Array.from({ length: sidebarShortcutCount }, (_, index) => occupied[index] ?? null)
+function withSidebar(top: NavigationShortcuts['top'], slots: NavigationShortcuts['side'], position = 0): NavigationShortcuts {
+  const occupied = slots.filter(isNavigationShortcut)
+  const messagingIndex = Number.isInteger(position) ? Math.max(0, Math.min(occupied.length, position)) : 0
+  const side = Array.from({ length: Math.max(sidebarEditSlots, occupied.length) }, (_, index) => occupied[index] ?? null)
+  return messagingIndex ? { top, side, messagingIndex } : { top, side }
+}
+
+export function orderedSidebar(value: NavigationShortcuts): SidebarItem[] {
+  const items: SidebarItem[] = value.side.filter(isNavigationShortcut)
+  items.splice(value.messagingIndex ?? 0, 0, 'messaging')
+  return items
+}
+
+export function moveSidebarShortcut(value: NavigationShortcuts, app: SidebarItem, target: SidebarItem) {
+  const items = orderedSidebar(value)
+  const from = items.indexOf(app), to = items.indexOf(target)
+  if (from < 0 || to < 0 || from === to) return value
+  items.splice(from, 1)
+  items.splice(to, 0, app)
+  return withSidebar(value.top, items.filter(isNavigationShortcut), items.indexOf('messaging'))
 }
 
 export function normalizeNavigationShortcuts(value: unknown): NavigationShortcuts {
-  const record = value as Partial<Record<NavigationRegion, unknown>> | null
+  const record = value as Partial<NavigationShortcuts> | null
   function slots<App>(saved: unknown, defaults: readonly (App | null)[], valid: (app: unknown) => app is App) {
     if (!Array.isArray(saved)) return [...defaults]
     const used = new Set<App>()
@@ -54,11 +79,10 @@ export function normalizeNavigationShortcuts(value: unknown): NavigationShortcut
       return app
     })
   }
-  return {
-    top: slots(record?.top, defaultNavigationShortcuts.top,
-      (app): app is TopShortcut => app === 'messaging' || isNavigationApp(app)),
-    side: compactSidebar(slots(record?.side, defaultNavigationShortcuts.side, isNavigationApp))
-  }
+  const top = slots(record?.top, defaultNavigationShortcuts.top,
+    (app): app is TopShortcut => app === 'messaging' || isNavigationApp(app))
+  const side = Array.isArray(record?.side) ? [...new Set(record.side.filter(isNavigationApp))] : defaultNavigationShortcuts.side
+  return withSidebar(top, side, record?.messagingIndex)
 }
 
 /** Legacy native-only lists are packed. Published apps can occupy an explicitly chosen empty position. */
@@ -81,14 +105,16 @@ export function filterFactoryShortcuts(value: NavigationShortcuts, available: (i
     const occupied = cleaned.filter(app => app !== null)
     return Array.from({ length: slots.length }, (_, i) => occupied[i] ?? null)
   }
-  const top = filter(value.top, hasTopSlotGap(value.top)), side = filter(value.side)
-  return top === value.top && side === value.side ? value : { top, side }
+  const top = filter(value.top, hasTopSlotGap(value.top))
+  const items = orderedSidebar(value), kept = items.filter(keep)
+  if (kept.length === items.length) return top === value.top ? value : { ...value, top }
+  return withSidebar(top, kept.filter(isNavigationShortcut), kept.indexOf('messaging'))
 }
 
 export function replaceNavigationShortcut(
   value: NavigationShortcuts, region: NavigationRegion, index: number, app: NavigationShortcut | 'messaging' | null
 ): NavigationShortcuts {
-  if (!Number.isInteger(index) || index < 0 || index >= (region === 'side' ? sidebarShortcutCount : topShortcutCount)) return value
+  if (!Number.isInteger(index) || index < 0 || index >= (region === 'side' ? value.side.length + 1 : topShortcutCount)) return value
   if (region === 'top') {
     if (app !== null && !isTopNavigationApp(app)) return value
     const ordered = editableTopNavigationSlots(value.top)
@@ -114,10 +140,12 @@ export function replaceNavigationShortcut(
   }
   if (app === 'messaging' || app === 'new-chat') return value
   const slots = value.side
-  if (slots[index] === app) return value
+  if ((slots[index] ?? null) === app) return value
   const next = [...slots]
   const current = app === null ? -1 : slots.indexOf(app)
   if (current >= 0) next[current] = slots[index] ?? null
   next[index] = app
-  return { ...value, side: compactSidebar(next) }
+  const position = value.messagingIndex ?? 0
+  const removed = app === null ? index : !slots[index] ? current : -1
+  return withSidebar(value.top, next, removed >= 0 && removed < position ? position - 1 : position)
 }

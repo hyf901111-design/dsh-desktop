@@ -19,7 +19,7 @@ async function mutate(service, command, expectedRevision = service.store.snapsho
   await service.operations.wait(reply.operation.id)
   expect(await service.request({ type: 'operation', id: reply.operation.id })).toMatchObject({ operation: { status: 'succeeded' } })
 }
-async function fixture(imported = false) {
+async function fixture(imported = false, connectionRequirements = []) {
   const root = await mkdtemp(join(tmpdir(), 'ework-skill-detail-'))
   let owner = 'account-one'
   const service = await IntegrationService.open({ root: join(root, 'registry'), encryption, getOwnerId: () => owner })
@@ -29,7 +29,7 @@ async function fixture(imported = false) {
     const preview = await service.request({ type: 'preview-skill', path: source })
     await mutate(service, { type: 'import-skill', previewId: preview.preview.previewId, mode: 'copy' })
   } else {
-    const manifest = { schemaVersion: 1, id: 'test.skill-detail', name: '详情预览测试', description: '隔离测试插件', version: '1.0.0', skills: [{ id: 'verify', name: '中文资料核验', description: '核验已提供的测试资料', files: { 'SKILL.md': content } }] }
+    const manifest = { schemaVersion: 1, id: 'test.skill-detail', name: '详情预览测试', description: '隔离测试插件', version: '1.0.0', connectionRequirements, skills: [{ id: 'verify', name: '中文资料核验', description: '核验已提供的测试资料', files: { 'SKILL.md': content } }] }
     await mutate(service, { type: 'create-plugin', manifest: JSON.stringify(manifest) })
   }
   const skill = Object.values(service.store.snapshot().skills)[0]
@@ -38,6 +38,21 @@ async function fixture(imported = false) {
 }
 
 describe('installed skill detail from actual managed resources', () => {
+  it('shares the instructions of a connected skill without making its private tools available to chat', async () => {
+    const { service, skill, setOwner } = await fixture(false, ['private-connection'])
+    const readSkill = vi.fn((owner, id) => service.readAssistantSkill(owner, id))
+    const athena = new AthenaService({
+      skills: owner => service.assistantSkills(owner), readSkill,
+      readSkillInstructions: (owner, id) => service.readAssistantSkillInstructions(owner, id)
+    })
+    const result = await athena.publishSkills('account-one', [skill.id], [skill.id], [])
+    expect(result[0].instructions).toContain('保留原始引用与日期')
+    expect(JSON.stringify(result)).not.toMatch(/private-connection|resourceRoot|directory|connectionRequirements/)
+    expect(readSkill).not.toHaveBeenCalled()
+    await expect(service.readAssistantSkill('account-one', skill.id)).rejects.toMatchObject({ code: 'DEPENDENCY_BLOCKED' })
+    setOwner('account-two')
+    await expect(service.readAssistantSkillInstructions('account-one', skill.id)).rejects.toThrow('切换')
+  })
   it.each([false, true])('publishes only the selected managed instruction and refuses disabled or foreign imports (%s)', async imported => {
     const { service, skill, setOwner } = await fixture(imported)
     const athena = new AthenaService({

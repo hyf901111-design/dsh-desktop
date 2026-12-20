@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import type { KnowledgeDocument, KnowledgeFilter, KnowledgeFolder } from '../../shared/knowledge-library'
+import type { KnowledgeDocument, KnowledgeFilter, KnowledgeFolder, KnowledgeTotals, KnowledgeRank, KnowledgeSubset, RankedDocument } from '../../shared/knowledge-library'
 
 export type KnowledgeViewAction =
-  | { action: 'inspect' }
+  | { action: 'inspect'; subset?: KnowledgeSubset; nameContains?: string; rank?: KnowledgeRank; compareCounts?: boolean }
   | { action: 'filter'; revision: string; filter: KnowledgeFilter }
   | { action: 'undo'; revision: string }
 
@@ -11,6 +11,14 @@ export interface KnowledgeViewResult {
   filter: KnowledgeFilter
   section: 'files' | 'memory'
   count: number
+  fileCounts?: { scope: number; visible: number }
+  subset?: KnowledgeSubset
+  nameContains?: string
+  // True only if applying the ordinary search would select the very
+  // same rows as the requested name predicate, across the whole list.
+  nameQueryExact?: boolean
+  ranked?: RankedDocument
+  totals?: KnowledgeTotals[]
   documents: KnowledgeDocument[]
   folders: KnowledgeFolder[]
 }

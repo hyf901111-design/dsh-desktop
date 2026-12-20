@@ -1,7 +1,7 @@
 import type { KnowledgeSearch } from './search'
 import type { KnowledgeContent } from './content'
 import type { createClientCapabilityRegistry } from '../../../packages/dsh-research-task-runtime/client-capabilities.js'
-import { listKnowledgeDocuments, knowledgeFileCitationUrl, type KnowledgeDocument } from '../../shared/knowledge-library'
+import { validKnowledgeSubset, knowledgeRanks, listKnowledgeDocuments, knowledgeFileCitationUrl, type KnowledgeDocument } from '../../shared/knowledge-library'
 import type { KnowledgeSharing } from './sharing'
 import type { KnowledgeStore } from './store'
 import type { KnowledgeViewBridge } from './view-bridge'
@@ -138,9 +138,15 @@ export function knowledgeCapabilityHandlers(store: KnowledgeStore, sharing: Know
           nextOffset: end < matches.length ? end : null }
       }
     },
-    inspectKnowledge: async (_args, _context, signal) => {
+    inspectKnowledge: async ({ subset, nameContains, rank, compareCounts }, _context, signal) => {
       check(signal)
-      const state = await view.run({ action: 'inspect' }, signal)
+      if (nameContains !== undefined && (typeof nameContains !== 'string' || !nameContains.trim() ||
+          nameContains.length > 80 || /\p{C}/u.test(nameContains))) throw Error('请指定一个文件名片段。')
+      if (subset !== undefined && !validKnowledgeSubset(subset)) throw Error('请确认文件范围和大小条件。')
+      if (compareCounts !== undefined && (typeof compareCounts !== 'boolean' || (compareCounts && (nameContains || rank || subset)))) throw Error('请单独核对文件筛选前后数量。')
+      if (rank !== undefined && !knowledgeRanks.includes(rank)) throw Error('无法识别文件定位条件。')
+      const state = await view.run({ action: 'inspect',
+        ...(subset ? { subset } : {}), ...(compareCounts ? { compareCounts: true } : {}), ...(nameContains ? { nameContains: nameContains.trim() } : {}), ...(rank ? { rank } : {}) }, signal)
       check(signal)
       return { status: 'succeeded', data: state }
     },

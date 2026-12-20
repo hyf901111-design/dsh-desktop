@@ -4,13 +4,14 @@ import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef,
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_FORWARD_LIMIT, messagingContactOrganizations, messagingConversationId, messagingDirectContacts, messagingGroupContacts, messagingOrganizations, recalledMessagingMessage,
-  type MessagingAction, type MessagingAttachment, type MessagingContactAssistantChat, type MessagingConversation, type MessagingDraft,
+  type MessagingAction, type MessagingSearchBridge, type MessagingAttachment, type MessagingContactAssistantChat, type MessagingConversation, type MessagingDraft,
   type MessagingGroupChange, type MessagingMessage, type MessagingNotificationTarget, type MessagingPerson, type MessagingRequest,
   type MessagingResult, type MessagingSnapshot, type MessagingStickerImage, type MessagingThread } from '../../shared/messaging'
 import { KNOWLEDGE_FILE_DRAG_TYPE, readKnowledgeDrag } from '../../shared/knowledge-drag'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import { handleSegmentedTabKey, mountSegmentedTabStyles } from '../segmented-tabs'
 import { reserveWorkspaceRightControl } from '../workspace-topbar'
+import { showSidebarSessionSearch } from '../sidebar-session-search'
 import { mountSidebarSessionSwitcher, type SwitcherRowSlot } from '../sidebar-session-switcher'
 import { Avatar, ContactAssistantButton, IconButton, messageText, Modal, PersonRow, summary, timeLabel, type ThumbnailSizes } from './components'
 import { AssistantSettings } from './assistant-settings'
@@ -79,7 +80,7 @@ type QuickSessions = {
   sections: ReturnType<typeof groupRecents>
   snapshot: MessagingSnapshot
   current: string | null
-  select(id: string): Promise<void>
+  select(id: string, messageId?: string): Promise<void>
   setRowSlots(slots: SwitcherRowSlot[]): void
 }
 
@@ -136,6 +137,10 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
   sidebar.dataset.messagingSidebar = ''
   const listeners = new Set<() => void>()
   let recent: QuickSessions | undefined
+  const subscribe = (refresh: () => void) => {
+    listeners.add(refresh)
+    return () => { listeners.delete(refresh) }
+  }
   let quickReception = false
   let rail: HTMLElement | null = null
   let disposeQuickSwitcher: (() => void) | undefined
@@ -181,10 +186,7 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
           if (status === 'signed-out') return english ? 'Sign in to use Chat' : '登录后使用聊天'
           return english ? 'No conversations yet' : '暂无会话'
         },
-        subscribe(refresh) {
-          listeners.add(refresh)
-          return () => { listeners.delete(refresh) }
-        },
+        subscribe,
         async open(item) {
           if (!recent?.snapshot.conversations.some(conversation => conversation.id === item.sessionId)) return
           show(false)
@@ -198,7 +200,30 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
   observer.observe(doc.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-srb-navigation-scroll'] })
   host.register('messaging', scope)
   const root = createRoot(scope)
-  root.render(<Workspace bridge={bridge} sidebar={sidebar} doc={doc} updateQuickSessions={updateQuickSessions} />)
+  function searchBridge(contacts: boolean): MessagingSearchBridge {
+    return {
+      async search(query, before) {
+        const accountId = recent?.snapshot.accountId
+        if (!accountId) return {items: []}
+        const page = await bridge.request({ action: 'search-chat', query, accountId, before, contacts })
+        return accountId === recent?.snapshot.accountId ? page : {items: []}
+      },
+      async open(hit) {
+        if (!hit.accountId || recent?.snapshot.accountId !== hit.accountId) throw Error('登录账号已切换。')
+        const id = hit.kind === 'contact'
+          ? (await bridge.request({action: 'create-direct', userId: hit.id, accountId: hit.accountId})).id
+          : hit.conversationId
+        if (recent?.snapshot.accountId !== hit.accountId) throw Error('登录账号已切换。')
+        show(true)
+        if (host.current()?.surface !== 'messaging') throw Error('暂时无法打开聊天。')
+        void recent.select(id, hit.kind === 'message' ? hit.id : undefined)
+      }
+    }
+  }
+  const searchHistory = () => showSidebarSessionSearch(doc, {
+    chatOnly: true, messaging: searchBridge(false), results: () => [], subscribe: () => () => {}, open: async () => {}
+  })
+  root.render(<Workspace bridge={bridge} sidebar={sidebar} doc={doc} updateQuickSessions={updateQuickSessions} searchHistory={searchHistory} />)
   function show(expandSidebar: boolean) {
     const entering = host.current()?.surface !== 'messaging'
     host.open('messaging')
@@ -209,6 +234,9 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
     }
   }
   return {
+    search: searchBridge(true),
+    // Explore can use the existing account snapshot without opening a conversation.
+    assistant: { request: bridge.request, getSnapshot: () => recent?.snapshot, subscribe },
     open() { show(true) },
     openConversation(_event: unknown, target: MessagingNotificationTarget) {
       show(true)
@@ -224,7 +252,8 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
   }
 }
 
-function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
+function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }: {
+  searchHistory(): void
   bridge: MessagingBridge; sidebar: HTMLElement; doc: Document; updateQuickSessions(next: QuickSessions): void
 }) {
   const win = doc.defaultView!
@@ -239,6 +268,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const [view, setView] = useState<'recent' | 'contacts' | 'reception'>('recent')
   const [mode, setMode] = useState<'dialogue' | 'files'>('dialogue')
   const tabsId = useId()
+  const [searchTarget, setSearchTarget] = useState<{ id: string; conversationId: string }>()
   const contactSearchId = useId()
   const [contactQuery, setContactQuery] = useState<string | null>(null)
   const [collapsedOrganizations, setCollapsedOrganizations] = useState<Set<string>>(() => new Set())
@@ -287,9 +317,9 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   }, [selection])
 
   useLayoutEffect(() => {
-    updateQuickSessions({ snapshot, sections, current: active ? selection : null, setRowSlots: setQuickRows, select: id => {
+    updateQuickSessions({ snapshot, sections, current: active ? selection : null, setRowSlots: setQuickRows, select: (id, messageId) => {
       selectView(sections.reception.some(item => item.id === id) ? 'reception' : 'recent')
-      return select(id)
+      return select(id, messageId)
     } })
   }, [active, snapshot, sections, selection, updateQuickSessions])
 
@@ -495,7 +525,9 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       setAccountProfile(id ? { id, username: detail.username, displayName: detail.displayName,
         image: image?.startsWith('data:image/png;base64,') ? image : undefined } : undefined)
       if (account.current === id) return
+      doc.dispatchEvent(new win.Event('sherlock:messaging-account-changed'))
       account.current = id
+      setSearchTarget(undefined)
       accountEpoch.current++
       selected.current = null
       readingPositions.current.clear()
@@ -553,7 +585,9 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     return () => doc.removeEventListener('pointerdown', onOutside, true)
   }, [doc, menu])
 
-  async function select(id: string) {
+  async function select(id: string, messageId?: string) {
+    setSearchTarget(messageId ? { id: messageId, conversationId: id } : undefined)
+    if (messageId) setSelectedMessages(undefined)
     const epoch = accountEpoch.current
     const alreadySelected = selected.current === id
     const reading = readingPositions.current.get(id)
@@ -1180,6 +1214,9 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
           <button type="button" role="tab" aria-selected={view === 'contacts'} tabIndex={view === 'contacts' ? 0 : -1} onClick={() => selectView('contacts')}>联系人</button>
         </div>
         <div className="im-sidebar-actions">
+          {view === 'recent' && <IconButton icon="search"
+            label={doc.documentElement.dataset.odysseyLocale === 'en' ? 'Search chat history' : '搜索聊天记录'}
+            disabled={!accountId} onClick={searchHistory} />}
           {view === 'contacts' && <IconButton icon="search" label="搜索联系人" id={`${contactSearchId}-toggle`}
             aria-controls={contactSearchId} aria-expanded={searchOpen} onClick={() => setContactQuery(value => value === null ? '' : null)} />}
           <SidebarAddMenu disabled={!signedIn || snapshot.status === 'connecting'} canCreate={snapshot.status === 'online'}
@@ -1313,6 +1350,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
           {current && signedIn ? mode === 'dialogue' || contactChat ? <>
             <Messages key={`${accountId}:${current.id}`} messages={displayedMessages} accountId={snapshot.accountId ?? directory?.self.id}
               conversationId={current.id} group={current.kind === 'group' && !contactChat} people={allPeople} directory={directory}
+              searchTarget={searchTarget?.conversationId === current.id ? searchTarget : undefined}
+              onSearchHandled={() => setSearchTarget(undefined)}
               joinNotice={contactChat ? undefined : thread.joinNotice} joinNotices={thread.joinNotices}
               groupAssistantTyping={thread.groupAssistantTyping} groupAssistantProgress={thread.groupAssistantProgress}
               groupAssistantProgressById={thread.groupAssistantProgressById}

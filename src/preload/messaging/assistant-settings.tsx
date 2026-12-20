@@ -5,11 +5,13 @@ import { ATHENA_CHARACTERS, ATHENA_GROUP_MEMORY_LIMIT, ATHENA_NAME_LIMIT, ATHENA
 import type { MessagingDirectory, AssistantMemoryCommand, AssistantMemoryDocument, MessagingConversation, MessagingRequest, MessagingResult, MessagingSnapshot } from '../../shared/messaging'
 import { MESSAGING_ATHENA } from '../../shared/messaging'
 import { cloudKnowledgeDisplayName } from '../../shared/cloud-knowledge'
+import { assistantBrief, assistantPersona, assistantPlanDraft, type AssistantBrief, type AssistantPlan } from '../../shared/assistant-plan'
+import { PlanPreview, SimpleBrief, SkillSyncNote } from './assistant-simple'
 import { Avatar, IconButton, Modal } from './components'
 import { MessagingIcon } from './icons'
 
-type ProfileAction = 'athena-skills' | 'athena-profile' | 'save-athena-profile' | 'athena-models' | 'athena-knowledge-folders' | 'athena-memory' | 'create-assistant'
-type ProfileRequest = <Action extends ProfileAction>(command: MessagingRequest<Action>) => Promise<MessagingResult<Action>>
+type ProfileAction = 'athena-skills' | 'athena-profile' | 'save-athena-profile' | 'athena-models' | 'athena-knowledge-folders' | 'athena-memory' | 'create-assistant' | 'plan-assistant'
+export type ProfileRequest = <Action extends ProfileAction>(command: MessagingRequest<Action>) => Promise<MessagingResult<Action>>
 
 const avatarsPerPage = 12
 const groupPermissionFields: [keyof AthenaGroupPermissions, string][] = [
@@ -55,7 +57,7 @@ function AssistantAvatarPicker({ character, onSelect }: {
 function AssistantSelect({ compactLabel, ...props }: React.SelectHTMLAttributes<HTMLSelectElement> & { compactLabel?: string }) {
   return <span className="im-assistant-select">
     <select {...props} />
-    {compactLabel && <span className="im-assistant-select-caption" aria-hidden="true">{compactLabel}</span>}
+    {compactLabel && <span className="im-assistant-select-caption" aria-hidden="true"><span>{compactLabel}</span></span>}
     <MessagingIcon name="right" />
   </span>
 }
@@ -131,11 +133,14 @@ function AssistantResourceMenu({ label, title, action, caption, children }: {
       if (!panel.matches(':popover-open')) return
       const { right, top, bottom } = button.getBoundingClientRect()
       const below = bottom + gap
-      const above = top - gap - panel.offsetHeight
-      const maxTop = win.innerHeight - edge - panel.offsetHeight
+      const roomAbove = top - gap - edge
+      const roomBelow = win.innerHeight - edge - below
+      const space = Math.max(roomAbove, roomBelow)
+      panel.style.maxHeight = Math.max(80, space) + 'px'
+      const up = panel.offsetHeight > roomBelow && roomAbove >= roomBelow
       const maxLeft = win.innerWidth - edge - panel.offsetWidth
       panel.style.left = `${Math.max(edge, Math.min(maxLeft, right - panel.offsetWidth))}px`
-      panel.style.top = `${Math.max(edge, below > maxTop && above >= edge ? above : Math.min(below, maxTop))}px`
+      panel.style.top = `${Math.max(edge, up ? top - gap - panel.offsetHeight : below)}px`
       panel.style.visibility = 'visible'
     }
     const updateOpen = () => {
@@ -169,7 +174,7 @@ function AssistantResourceMenu({ label, title, action, caption, children }: {
     trigger.current?.focus({ preventScroll: true })
   }}>
     <span>{label}</span>
-    <button type="button" ref={trigger} aria-label={action} aria-expanded={open} aria-controls={id}>
+    <button type="button" ref={trigger} aria-label={action} aria-description={caption} aria-expanded={open} aria-controls={id}>
       <span>{caption}</span> <MessagingIcon name="right" />
     </button>
     <div ref={menu} id={id} className="im-group-permissions" role="group" aria-label={title}>
@@ -178,8 +183,18 @@ function AssistantResourceMenu({ label, title, action, caption, children }: {
   </div>
 }
 
-function AssistantSkillList({ accountId, request, selected, change, skillCatalog, published, publish, snapshots }: {
+// Keep the full catalog description available for search and on hover.
+const builtInUses = new Map([
+  ['builtin:efund-ppt-maker', '把汇报材料整理成可编辑的 PPT'],
+  ['builtin:ework-workbench-components', '设计工作台里的图表、表格和交互'],
+  ['builtin:ework-free-data-sources', '查找公开数据源，核对来源和口径'],
+  ['builtin:ework-finance-analysis', '分析财报，对比收益和风险'],
+  ['builtin:ework-equity-research', '把研究结论、依据和风险写成研报']
+])
+
+function AssistantSkillList({ accountId, request, selected, change, skillCatalog, published, publish, snapshots, shared }: {
   skillCatalog: MessagingDirectory['assistantSkillCatalog']
+  shared: boolean
   published: string[]; publish(ids: string[]): void; snapshots: AthenaProfile['instructionSkills']
   accountId: string; request: ProfileRequest; selected: string[]; change(ids: string[]): void
 }) {
@@ -196,42 +211,44 @@ function AssistantSkillList({ accountId, request, selected, change, skillCatalog
   }, [accountId, request, attempt])
   if (failed) return <button type="button" onClick={() => { setFailed(false); setAttempt(attempt + 1) }}>技能加载失败，点击重试</button>
   if (!catalog) return <p role="status">正在加载技能…</p>
-  const missing = [...new Set([...selected, ...published])].filter(id => !catalog.some(item => item.id === id))
-  const items = [...missing.map(id => ({ id, name: snapshots?.find(s => s.id === id)?.name ?? '已移除的技能', description: id, enabled: false, portableInstructions: false })), ...catalog]
-  const results = items.filter(item => (item.name + ' ' + item.description).toLowerCase().includes(query.trim().toLowerCase()))
+  const missing = [...new Set([...selected, ...published, ...(snapshots ?? []).map(item => item.id)])].filter(id => !catalog.some(item => item.id === id))
+  const items = [...missing.map(id => ({ id, name: snapshots?.find(s => s.id === id)?.name ?? '已移除的技能', description: snapshots?.find(s => s.id === id)?.description ?? '', enabled: false, portableInstructions: false })), ...catalog]
+  const term = query.trim().toLowerCase()
+  const results = items.filter(item => [item.name, item.description, builtInUses.get(item.id)].join(' ').toLowerCase().includes(term))
   return <div className="im-assistant-skills">
-    <input type="search" aria-label="搜索技能" placeholder="搜索技能" value={query}
+    <input type="search" aria-label="搜索技能" placeholder={items.length > 5 ? '按名称或用途搜索 ' + items.length + ' 项技能' : '按名称或用途搜索技能'} value={query}
       onChange={event => setQuery(event.currentTarget.value)}
       onKeyDown={event => { if (event.key === 'Enter') event.preventDefault() }} />
-    <div className="im-assistant-skill-list" style={{ height: Math.max(1, items.length) * 38 }}>
+    <div className="im-assistant-skill-list" style={{ height: Math.min(5, Math.max(1, items.length)) * 57 }}>
       {results.map(item => {
-        const checked = selected.includes(item.id)
-        const shared = published.includes(item.id)
-        const native = skillCatalog?.native.includes(item.id)
-        const canPublish = skillCatalog && item.portableInstructions && item.enabled
-        const setShared = (on: boolean) => publish(on ? [...published, item.id] : published.filter(id => id !== item.id))
+        const synced = published.includes(item.id)
+        const checked = selected.includes(item.id) || synced
+        const snapshot = snapshots?.find(skill => skill.id === item.id)
+        const unavailable = !item.enabled && !snapshot
+        const usage = builtInUses.get(item.id) ?? item.description
         return <div key={item.id} className="im-skill-option">
           <button type="button" role="switch" className="im-group-permission-row"
-            aria-checked={checked} disabled={!checked && !item.enabled} title={item.description}
+            aria-checked={checked} disabled={!checked && unavailable} title={item.description} aria-description={usage}
             onClick={() => {
-              change(checked ? selected.filter(id => id !== item.id) : [...selected, item.id])
-              if (checked && shared) setShared(false)
-              if (!checked && canPublish && !shared) setShared(true)
+              if (checked) {
+                if (selected.includes(item.id)) change(selected.filter(id => id !== item.id))
+                if (synced) publish(published.filter(id => id !== item.id))
+              } else {
+                if (item.enabled) change([...selected, item.id])
+                if (snapshot || item.portableInstructions) publish([...published, item.id])
+              }
             }}>
-            <span>{item.name}{native && <small> · 云端</small>}{!item.enabled && '（本机不可用）'}</span>
+            <span className="im-skill-description">
+              <span>{item.name}{unavailable && '（已停用）'}</span>
+              {usage && <small aria-hidden="true">{usage}</small>}
+            </span>
             <span className="im-assistant-switch" aria-hidden="true" />
           </button>
-          {skillCatalog && (shared || (checked && canPublish)) && <button type="button" className="im-skill-share"
-            aria-label={item.name + '同步指令到云端'} aria-pressed={shared} onClick={() => setShared(!shared)}>
-            {shared ? '云端指令 ✓' : '仅本机'}
-          </button>}
         </div>
       })}
       {!results.length && <p role="status">{items.length ? '没有匹配的技能' : '暂无技能，请先在插件中添加。'}</p>}
     </div>
-    <p>{skillCatalog
-      ? '自装技能默认同步名称、说明和 SKILL.md 正文，联系人和群友可离线调用。点「云端指令」可改为仅本机。请勿包含敏感信息。脚本和本机工具仅限本机。'
-      : '当前服务未提供云端技能目录，新增技能仅在本机使用。'}</p>
+    <SkillSyncNote catalog={skillCatalog} selected={items.filter(item => selected.includes(item.id))} shared={shared} />
   </div>
 }
 
@@ -246,42 +263,55 @@ function AssistantPermissionMenu({ permissions, mentionEnabled, contactChat, tog
   contactKnowledge: { enabled: boolean; available: boolean; toggle(): void }
   togglePermission(key: keyof AthenaGroupPermissions): void
 }) {
-  return <AssistantResourceMenu label="权限" title="群聊权限" action="设置群聊权限" caption="设置权限">
-    <button type="button" role="switch" className="im-group-permission-row" aria-checked={mentionEnabled} onClick={toggleMention}>
-      <span>{contactChat ? '允许被 @ 或私聊' : '允许群成员 @'}</span>
-      <span className="im-assistant-switch" aria-hidden="true" />
-    </button>
-    <button type="button" role="switch" className="im-group-permission-row" aria-checked={knowledgeShared}
-      disabled={!canToggleKnowledge} onClick={toggleKnowledge}>
-      <span>允许群成员查阅所选知识库</span>
-      <span className="im-assistant-switch" aria-hidden="true" />
-    </button>
-    {contactChat && <button type="button" role="switch" className="im-group-permission-row"
-      aria-checked={contactKnowledge.enabled} disabled={!contactKnowledge.available && !contactKnowledge.enabled}
-      title={contactKnowledge.available ? undefined : '请先选择可用的云端知识库'}
-      onClick={contactKnowledge.toggle}>
-      <span>允许联系人私聊查云端知识库</span>
-      <span className="im-assistant-switch" aria-hidden="true" />
-    </button>}
-    <p>以下权限仅在本机生效，只有你能发起。</p>
-    <div className="im-group-permission-list">
-      {groupPermissionFields.map(([key, label]) => <button key={key} type="button" role="switch"
-        className="im-group-permission-row" aria-checked={permissions[key]} onClick={() => togglePermission(key)}>
-        <span>{label}</span>
-        <span className="im-assistant-switch" aria-hidden="true" />
-      </button>)}
+  const count = groupPermissionFields.filter(([key]) => permissions[key]).length
+  const caption = !mentionEnabled ? '仅自己' : contactChat ? '群聊和私聊' : '可在群里 @'
+  return <AssistantResourceMenu label="使用范围" title="使用范围" action="设置使用范围" caption={caption}>
+    <div className="im-assistant-scope">
+      <strong>谁可以和它聊天</strong>
+      <PermissionSwitch label={contactChat ? '群成员可以 @，联系人可以私聊' : '群成员可以 @ 它'}
+        enabled={mentionEnabled} toggle={toggleMention} />
+      {!mentionEnabled ? <p>现在只有你可以使用，其他人无法通过它查资料。</p> : <>
+        <strong>谁还能查阅所选知识库</strong>
+        <PermissionSwitch label="群成员" enabled={knowledgeShared} disabled={!canToggleKnowledge} toggle={toggleKnowledge} />
+        {contactChat && <PermissionSwitch label="私聊的联系人" enabled={contactKnowledge.enabled}
+          disabled={!contactKnowledge.available && !contactKnowledge.enabled} toggle={contactKnowledge.toggle} />}
+        <p>{!canToggleKnowledge ? '全部知识库仅限你私聊时使用。要分享，请先选一个文件夹或云端知识库。'
+          : contactChat && !contactKnowledge.available ? '联系人只能查云端知识库。群聊查本机文件夹时，你的电脑需要在线。'
+          : '开启后，回复可能引用资料原文。'}</p>
+        <details>
+          <summary>我在群里可让它做什么<span>{count ? '已开 ' + count + ' 项' : '均已关闭'}</span></summary>
+          <p>只有你能发起这些本机操作，其他群成员不能控制你的电脑。</p>
+          <div className="im-group-permission-list">
+            {groupPermissionFields.map(([key, label]) => <PermissionSwitch key={key} label={label}
+              enabled={permissions[key]} toggle={() => togglePermission(key)} />)}
+          </div>
+        </details>
+      </>}
     </div>
   </AssistantResourceMenu>
 }
 
+function PermissionSwitch({ label, enabled, disabled, toggle }: {
+  label: string; enabled: boolean; disabled?: boolean; toggle(): void
+}) {
+  return <button type="button" role="switch" className="im-group-permission-row" aria-checked={enabled}
+    disabled={disabled} onClick={toggle}>
+    <span>{label}</span>
+    <span className="im-assistant-switch" aria-hidden="true" />
+  </button>
+}
+
 const memoryKindLabels = { preference: '偏好', background: '背景', decision: '约定', progress: '进度' }
 
-function AssistantMemorySettings({ accountId, assistantId, request, accountSync, back }: {
+export function AssistantMemorySettings({ accountId, assistantId, request, accountSync, back, backLabel = '返回设置', onToggle, onSaved }: {
   accountId: string
   assistantId: string
   request: ProfileRequest
   accountSync?: MessagingSnapshot['assistantAccountSync']
   back(): void
+  backLabel?: string
+  onToggle?(): void
+  onSaved?(document: AssistantMemoryDocument): void
 }) {
   const [memory, setMemory] = useState<AssistantMemoryDocument>()
   const [draft, setDraft] = useState<string>()
@@ -313,6 +343,8 @@ function AssistantMemorySettings({ accountId, assistantId, request, accountSync,
     try {
       const updated = await request({ action: 'athena-memory', accountId, assistantId, command })
       setMemory(updated)
+      if (!updated.error || command.type === 'settings') onSaved?.(updated)
+      if (command.type === 'settings') onToggle?.()
       if (command.type === 'document-save' && !updated.error) setDraft(undefined)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '暂时无法保存记忆。')
@@ -365,21 +397,21 @@ function AssistantMemorySettings({ accountId, assistantId, request, accountSync,
           <button type="button" className="im-secondary" disabled={working} onClick={() => { setDraft(undefined); setError('') }}>取消编辑</button>
           <button type="submit" className="im-primary" disabled={working || draft === memory.content}>{working ? '正在保存…' : '保存记忆'}</button>
         </> : <>
-          <button type="button" className="im-secondary" disabled={working} onClick={close}>返回设置</button>
+          <button type="button" className="im-secondary" disabled={working} onClick={close}>{backLabel}</button>
           <button type="button" className="im-primary" disabled={working} onClick={() => { setError(''); setDraft(memory.content) }}>编辑</button>
         </>}
       </footer>
     </form> : <>
       <p className={error ? 'im-contact-error' : 'im-dialog-text'} role={error ? 'alert' : 'status'}>{error || '正在读取记忆…'}</p>
       <footer>
-        <button type="button" className="im-secondary" onClick={close}>返回设置</button>
+        <button type="button" className="im-secondary" onClick={close}>{backLabel}</button>
         {error && <button type="button" className="im-primary" onClick={retry}>重试</button>}
       </footer>
     </>}
   </Modal>
 }
 
-export function AssistantSettings({ accountId, assistantId, request, accountSync, cloudKnowledgeAvailable, skillCatalog, primaryAssistantName, dismiss, remove, saved }: {
+export function AssistantSettings({ accountId, assistantId, request, accountSync, cloudKnowledgeAvailable, skillCatalog, primaryAssistantName, dismiss, remove, saved, section }: {
   accountId: string
   assistantId?: string
   request: ProfileRequest
@@ -387,13 +419,16 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
   cloudKnowledgeAvailable: boolean
   skillCatalog?: MessagingDirectory['assistantSkillCatalog']
   primaryAssistantName: string
+  section?: 'profile' | 'capabilities'
   dismiss: () => void
   remove?: () => void
   saved: (created?: MessagingConversation) => void
 }) {
   const creating = assistantId === undefined
   const [showMemory, setShowMemory] = useState(false)
-  const [profile, setProfile] = useState<AthenaProfile | undefined>(creating ? DEFAULT_ATHENA_PROFILE : undefined)
+  const [profile, setProfile] = useState<AthenaProfile | undefined>(creating ? {
+    ...DEFAULT_ATHENA_PROFILE, groupMentionEnabled: false, groupPermissions: { readFiles: false, device: false, share: false, screenshot: false }
+  } : undefined)
   const [publishSkillIds, setPublishSkillIds] = useState<string[]>()
   const [initialProfile, setInitialProfile] = useState<AthenaProfile>()
   const [loadAttempt, setLoadAttempt] = useState(0)
@@ -404,12 +439,13 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
   const [folderAttempt, setFolderAttempt] = useState(0)
   const knowledgeHint = useId()
   useEffect(() => {
+    if (section === 'profile') return
     let current = true
     void request({ action: 'athena-knowledge-folders', accountId }).then(value => {
       if (current) setFolders(value)
     }, () => { if (current) setFolderError(true) })
     return () => { current = false }
-  }, [accountId, folderAttempt, request])
+  }, [accountId, folderAttempt, request, section])
   useEffect(() => {
     if (creating) return
     let current = true
@@ -422,134 +458,245 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
     return () => { current = false }
   }, [accountId, assistantId, creating, loadAttempt, request])
 
-  if (showMemory && assistantId) return <AssistantMemorySettings
-    accountId={accountId} assistantId={assistantId} request={request} accountSync={accountSync} back={() => setShowMemory(false)} />
+  const [simple, setSimple] = useState(false)
+  const [brief, setBrief] = useState<AssistantBrief>()
+  const [planning, setPlanning] = useState(false)
+  const [plan, setPlan] = useState<AssistantPlan>()
+  const [pendingMemory, setPendingMemory] = useState<boolean>()
+  const [retryMemory, setRetryMemory] = useState<{ use: boolean; created?: MessagingConversation }>()
+  const [showAvatars, setShowAvatars] = useState(false)
+  const fields = useRef<HTMLDivElement>(null)
+  const avatarList = useId()
+  useLayoutEffect(() => { fields.current?.scrollTo(0, 0) }, [simple, plan])
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
-  const close = () => { if (!saving) dismiss() }
-  const selectedLocalFolder = profile?.knowledgeFolderId && folders?.some(folder => folder.id === profile.knowledgeFolderId)
-  const published = publishSkillIds ?? profile?.instructionSkills?.map(s => s.id) ?? []
-  const skillCount = new Set([...(profile?.skillIds ?? []), ...published]).size
-  const allKnowledge = !profile?.cloudKnowledge && !profile?.knowledgeFolderId
-  const knowledgeShared = profile?.shareGroupKnowledge === true
-  return <Modal name={creating ? '创建智能体' : '助手设置'} className="im-assistant-settings" dismiss={close}>
-    {profile ? <form onSubmit={async event => {
-      event.preventDefault()
-      if (saving) return
-      setSaving(true)
-      setError('')
-      try {
-        if (creating) saved(await request({ action: 'create-assistant', accountId, profile, publishSkillIds }))
-        else {
-          await request({ action: 'save-athena-profile', accountId, assistantId, profile, initialProfile, publishSkillIds })
-          saved()
-        }
-      } catch (error) {
-        setError(error instanceof Error ? error.message : creating ? '暂时无法添加智能体。' : '暂时无法保存助手设置。')
-        setSaving(false)
-      }
-    }}>
-      <div className="im-assistant-settings-fields">
-        {accountSync && <p className="im-dialog-text" role="status">{accountSync.status === 'pending'
-          ? '智能体资料正在等待账号同步。'
-          : '智能体资料和长期记忆随账号同步。'}</p>}
-        <fieldset disabled={saving}>
-          <AssistantAvatarPicker character={profile.character} onSelect={role => {
-            if (profile.character !== role.key) setProfile({ ...profile, character: role.key, name: role.englishName })
-          }} />
-          <label>
-            <span>助手名称</span>
-            <input value={profile.name} maxLength={ATHENA_NAME_LIMIT} placeholder={athenaCharacter(profile.character)?.englishName}
-              onChange={event => setProfile({ ...profile, name: event.target.value })} />
-          </label>
-          <AssistantModelSelect accountId={accountId} request={request} model={profile.model}
-            onChange={model => setProfile(current => current && { ...current, model })} />
-          <div className="im-assistant-resources">
-            <label>
-              <span id={`${knowledgeHint}-label`}>知识库</span>
-              <AssistantSelect aria-labelledby={`${knowledgeHint}-label`} aria-describedby={knowledgeHint}
-                compactLabel={allKnowledge ? '全部知识库' : undefined}
-                value={profile.cloudKnowledge ? 'cloud' : profile.knowledgeFolderId ?? ''} onChange={event => {
-                  const choice = event.currentTarget.value
-                  setProfile({ ...profile, cloudKnowledge: choice === 'cloud',
-                    knowledgeFolderId: choice && choice !== 'cloud' ? choice : undefined,
-                    shareContactCloudKnowledge: choice === 'cloud' ? profile.shareContactCloudKnowledge : undefined,
-                    shareGroupKnowledge: !!choice && (!(profile.cloudKnowledge || profile.knowledgeFolderId) || profile.shareGroupKnowledge !== false) })
-              }}>
-                <option value="">全部知识库（仅限本人私聊）</option>
-                {(cloudKnowledgeAvailable || profile.cloudKnowledge) &&
-                  <option value="cloud" disabled={!cloudKnowledgeAvailable}>{cloudKnowledgeDisplayName(primaryAssistantName)}{!cloudKnowledgeAvailable && '（暂不可用）'}</option>}
-                {profile.knowledgeFolderId && !selectedLocalFolder &&
-                  <option value={profile.knowledgeFolderId} disabled>{folders ? '已选文件夹在本机不可用' : '已选文件夹'}</option>}
-                {folders?.map(folder => <option value={folder.id} key={folder.id}>{`${folder.name}（需主人在线）`}</option>)}
-              </AssistantSelect>
-            </label>
-            {!creating && <div className="im-assistant-resource-field">
-              <span>记忆</span>
-              <button type="button" aria-label="查看与编辑记忆" aria-haspopup="dialog" onClick={() => setShowMemory(true)}>
-                <span>查看与编辑</span> <MessagingIcon name="right" />
-              </button>
-            </div>}
-            <AssistantResourceMenu label="技能" title="智能体技能" action="设置技能"
-              caption={skillCount ? `已选 ${skillCount} 项` : '设置技能'}>
-              <AssistantSkillList skillCatalog={skillCatalog} snapshots={profile.instructionSkills}
-                published={published} publish={setPublishSkillIds} accountId={accountId} request={request} selected={profile.skillIds ?? []}
-                change={skillIds => setProfile({ ...profile, skillIds })} />
-            </AssistantResourceMenu>
-            <AssistantPermissionMenu permissions={assistantGroupPermissions(profile)} mentionEnabled={profile.groupMentionEnabled !== false}
-              contactChat={assistantId === MESSAGING_ATHENA}
-              toggleMention={() => setProfile(current => current && { ...current, groupMentionEnabled: current.groupMentionEnabled === false })}
-              knowledgeShared={knowledgeShared} canToggleKnowledge={knowledgeShared || !!selectedLocalFolder || (!!profile.cloudKnowledge && cloudKnowledgeAvailable)}
-              toggleKnowledge={() => setProfile(current => current && { ...current, shareGroupKnowledge: current.shareGroupKnowledge !== true })}
-              contactKnowledge={{
-                enabled: profile.shareContactCloudKnowledge === true,
-                available: !!profile.cloudKnowledge && cloudKnowledgeAvailable,
-                toggle: () => setProfile(current => current && { ...current, shareContactCloudKnowledge: !current.shareContactCloudKnowledge })
-              }}
-              togglePermission={key => {
-              setProfile(current => {
-                if (!current) return current
-                const permissions = assistantGroupPermissions(current)
-                return { ...current, groupPermissions: { ...permissions, [key]: !permissions[key] } }
-              })
-            }} />
-          </div>
-          <p id={knowledgeHint}>{allKnowledge
-            ? '仅你与智能体私聊时可查阅全部知识库。联系人私聊和群聊均无法查阅。'
-            : knowledgeShared ? '群成员可通过 @ 查询，群聊回复可能引用相关原文。' : '可在群聊权限中允许群成员查阅，群聊回复可能引用相关原文。'}</p>
-          {folderError && <div className="im-assistant-model-status" role="status">暂时无法加载知识库
-            <button type="button" onClick={() => { setFolderError(false); setFolderAttempt(value => value + 1) }}>重试</button>
-          </div>}
-          <label>
-            <span>角色设定</span>
-            <textarea value={profile.persona} rows={3} maxLength={ATHENA_PERSONA_LIMIT}
-              placeholder="例如：作为我的研究助理，先给结论，再列依据。"
-              aria-describedby="im-assistant-persona-hint"
-              onChange={event => setProfile({ ...profile, persona: event.target.value })} />
-          </label>
-          <p id="im-assistant-persona-hint">助手优先按这里的设定组织回复。</p>
-          {(cloudKnowledgeAvailable || profile.groupSharedMemory) && <details>
-            <summary>群聊共享记忆</summary>
-            <label>
-              <span>记忆内容</span>
-              <textarea value={profile.groupSharedMemory ?? ''} rows={3} maxLength={ATHENA_GROUP_MEMORY_LIMIT}
-                aria-describedby="im-assistant-group-memory-hint"
-                onChange={event => setProfile({ ...profile, groupSharedMemory: event.currentTarget.value })} />
-            </label>
-            <p id="im-assistant-group-memory-hint">用于云端群聊回答，群成员可能在回复中看到这些内容。</p>
-          </details>}
-        </fieldset>
-      </div>
-      {error && <p className="im-contact-error" role="alert">{error}</p>}
-      <footer>
-        {remove && <button className="im-secondary im-assistant-remove" type="button" disabled={saving} onClick={remove}>
-          <MessagingIcon name="trash" />删除智能体
-        </button>}
-        <button className="im-secondary" type="button" disabled={saving} onClick={close}>取消</button>
-        <button className="im-primary" type="submit" disabled={saving}>{creating ? saving ? '正在添加…' : '添加' : saving ? '正在保存…' : '保存'}</button>
-      </footer>
-    </form> : error ? <>
+  if (showMemory && assistantId) return <AssistantMemorySettings
+    accountId={accountId} assistantId={assistantId} request={request} accountSync={accountSync}
+    onToggle={() => setPendingMemory(undefined)} back={() => setShowMemory(false)} />
+
+  const close = () => {
+    if (saving) return
+    if (retryMemory) saved(retryMemory.created)
+    else dismiss()
+  }
+  const title = section === 'profile' ? '角色设定' : section === 'capabilities' ? '知识与技能' : creating ? '创建智能体' : '助手设置'
+  if (!profile) return <Modal name={title} className="im-assistant-settings" dismiss={close}>
+    {error ? <>
       <p className="im-contact-error" role="alert">{error}</p>
       <footer><button className="im-secondary" type="button" onClick={() => { setError(''); setLoadAttempt(attempt => attempt + 1) }}>重试</button></footer>
     </> : <p className="im-dialog-text" role="status">正在读取设置…</p>}
   </Modal>
+
+  const selectedLocalFolder = profile.knowledgeFolderId ? folders?.find(folder => folder.id === profile.knowledgeFolderId) : undefined
+  const published = publishSkillIds ?? profile.instructionSkills?.map(s => s.id) ?? []
+  const skillCount = new Set([...(profile.skillIds ?? []), ...published]).size
+  const allKnowledge = !profile.cloudKnowledge && !profile.knowledgeFolderId
+  const knowledgeShared = profile.shareGroupKnowledge === true
+  const readers = profile.groupMentionEnabled === false ? [] :
+    [knowledgeShared && '群成员', profile.shareContactCloudKnowledge && '联系人'].filter(Boolean)
+  const proposed: AthenaProfile = plan ? { ...plan.settings, model: profile.model,
+    groupSharedMemory: profile.groupSharedMemory, instructionSkills: profile.instructionSkills } : profile
+  const keepSkill = (id: string) => !plan || plan.skills.some(skill => skill.id === id)
+  const proposedPublishIds = plan && published.some(id => !keepSkill(id)) ? published.filter(keepSkill) : publishSkillIds
+  const input = brief ?? assistantBrief(profile.persona)
+  const busy = saving || planning
+
+  function switchMode(next: boolean) {
+    if (simple === next || busy) return
+    if (plan) {
+      // Carry the preview into the standard form for fine tuning, without writing it yet.
+      setProfile({ ...proposed, instructionSkills: proposed.instructionSkills?.filter(skill => keepSkill(skill.id)) })
+      setPublishSkillIds(proposedPublishIds)
+      setPendingMemory(plan.memory.change)
+      setPlan(undefined)
+    }
+    setError('')
+    setSimple(next)
+  }
+  async function applyMemory(use: boolean, created?: MessagingConversation) {
+    const target = created?.id ?? assistantId
+    if (!target) return
+    try {
+      const updated = await request({ action: 'athena-memory', accountId, assistantId: target, command: { type: 'settings', use } })
+      if (updated.enabled !== use) throw Error('未更新')
+      if (mounted.current) saved(created)
+    } catch {
+      // The assistant may already exist. A retry must never create a second copy.
+      setRetryMemory({ use, created })
+      setSaving(false)
+    }
+  }
+  async function submit(event: React.FormEvent) {
+    event.preventDefault()
+    if (busy || plan?.reviewRequired) return
+    setError('')
+    if (simple && !plan) {
+      setPlanning(true)
+      try {
+        assistantPersona(input)
+        const result = await request({ action: 'plan-assistant', accountId, assistantId, brief: input,
+          draft: assistantPlanDraft(proposed), retainedSkillIds: publishSkillIds })
+        if (mounted.current) setPlan(result)
+      } catch (failure) {
+        setError(settingsError(failure, '暂时无法生成配置，请重试。'))
+      } finally { setPlanning(false) }
+      return
+    }
+    setSaving(true)
+    try {
+      const payload = { accountId, profile: proposed, publishSkillIds: proposedPublishIds }
+      const created = creating ? await request({ action: 'create-assistant', ...payload }) : undefined
+      if (!creating) await request({ action: 'save-athena-profile', assistantId, initialProfile, ...payload })
+      const memory = plan ? plan.memory.change : pendingMemory
+      if (memory !== undefined) await applyMemory(memory, created)
+      else if (mounted.current) saved(created)
+    } catch (failure) {
+      setError(settingsError(failure, creating ? '暂时无法添加智能体。' : '暂时无法保存助手设置。'))
+      setSaving(false)
+    }
+  }
+
+  if (retryMemory) return <Modal name={title} className="im-assistant-settings" dismiss={close}>
+    <p role="alert" className="im-dialog-text">智能体资料已保存，但长期记忆未能{retryMemory.use ? '开启' : '关闭'}。可单独重试，也可以稍后在记忆设置中调整。</p>
+    <footer>
+      <button type="button" className="im-secondary" disabled={saving} onClick={close}>完成</button>
+      <button type="button" className="im-primary" disabled={saving}
+        onClick={() => { setSaving(true); void applyMemory(retryMemory.use, retryMemory.created) }}>{saving ? '正在重试…' : '重试记忆设置'}</button>
+    </footer>
+  </Modal>
+  return <Modal name={title} className="im-assistant-settings" dismiss={close}>
+    {!section && <div className="im-assistant-mode" role="group" aria-label="配置模式">
+      <button type="button" aria-pressed={simple} disabled={busy} onClick={() => switchMode(true)}>简单模式</button>
+      <button type="button" aria-pressed={!simple} disabled={busy} onClick={() => switchMode(false)}>标准模式</button>
+    </div>}
+    <form onSubmit={submit}>
+      <div ref={fields} className="im-assistant-settings-fields">
+        {accountSync?.status === 'pending' && <p className="im-dialog-text" role="status">智能体资料正在等待账号同步。</p>}
+        <fieldset disabled={busy}>
+          {simple ? plan ? <PlanPreview plan={plan} primary={assistantId === MESSAGING_ATHENA}
+            skillCatalog={skillCatalog} /> :
+            <SimpleBrief value={input} change={setBrief} loading={planning} /> : <>
+            {section !== 'capabilities' && <>
+              <div className="im-assistant-identity">
+                <button type="button" className="im-change-avatar" aria-expanded={showAvatars} aria-controls={avatarList}
+                  onClick={() => setShowAvatars(!showAvatars)}>
+                  <Avatar athena name={profile.name} character={profile.character} />
+                  <span>{showAvatars ? '收起头像' : '更换头像'}</span>
+                </button>
+                <label>
+                  <span>助手名称</span>
+                  <input value={profile.name} maxLength={ATHENA_NAME_LIMIT} placeholder={athenaCharacter(profile.character)?.englishName}
+                    onChange={event => setProfile({ ...profile, name: event.target.value })} />
+                </label>
+                <AssistantModelSelect accountId={accountId} request={request} model={profile.model}
+                  onChange={model => setProfile(value => value && { ...value, model })} />
+              </div>
+              <div id={avatarList} hidden={!showAvatars}>
+                {showAvatars && <AssistantAvatarPicker character={profile.character} onSelect={role => {
+                  const customName = profile.name && profile.name !== athenaCharacter(profile.character)?.englishName
+                  setProfile({ ...profile, character: role.key, name: customName ? profile.name : role.englishName })
+                }} />}
+              </div>
+              <label>
+                <span>角色设定</span>
+                <textarea value={profile.persona} rows={4} maxLength={ATHENA_PERSONA_LIMIT}
+                  placeholder="例如，作为我的研究助理，先给结论，再列依据。"
+                  onChange={event => { setBrief(undefined); setProfile({ ...profile, persona: event.target.value }) }} />
+              </label>
+            </>}
+            {section !== 'profile' && <>
+              <div className="im-assistant-resources">
+                <label>
+                  <span id={knowledgeHint + '-label'}>知识库</span>
+                  <AssistantSelect aria-labelledby={knowledgeHint + '-label'} aria-describedby={knowledgeHint}
+                    compactLabel={allKnowledge ? '全部知识库' : selectedLocalFolder?.name} title={selectedLocalFolder?.name}
+                    value={profile.cloudKnowledge ? 'cloud' : profile.knowledgeFolderId ?? ''} onChange={event => {
+                      const choice = event.currentTarget.value
+                      setProfile({ ...profile, cloudKnowledge: choice === 'cloud',
+                        knowledgeFolderId: choice && choice !== 'cloud' ? choice : undefined,
+                        shareContactCloudKnowledge: false, shareGroupKnowledge: false })
+                    }}>
+                    <option value="">全部知识库（仅限本人私聊）</option>
+                    {(cloudKnowledgeAvailable || profile.cloudKnowledge) &&
+                      <option value="cloud" disabled={!cloudKnowledgeAvailable}>{cloudKnowledgeDisplayName(primaryAssistantName)}{!cloudKnowledgeAvailable && '（暂不可用）'}</option>}
+                    {profile.knowledgeFolderId && !selectedLocalFolder &&
+                      <option value={profile.knowledgeFolderId} disabled>{folders ? '已选文件夹在本机不可用' : '已选文件夹'}</option>}
+                    {folders?.map(folder => <option value={folder.id} key={folder.id}>{folder.name}（需主人在线）</option>)}
+                  </AssistantSelect>
+                </label>
+                {!creating && !section && <div className="im-assistant-resource-field">
+                  <span>长期记忆</span>
+                  <button type="button" aria-label="查看与编辑记忆" aria-haspopup="dialog" onClick={() => setShowMemory(true)}>
+                    <span>{pendingMemory === undefined ? '查看与编辑' : pendingMemory ? '待开启' : '待关闭'}</span> <MessagingIcon name="right" />
+                  </button>
+                </div>}
+                <AssistantResourceMenu label="技能" title="智能体技能" action="设置技能"
+                  caption={skillCount ? '已选 ' + skillCount + ' 项' : '设置技能'}>
+                  <AssistantSkillList skillCatalog={skillCatalog} snapshots={initialProfile?.instructionSkills} shared={profile.groupMentionEnabled !== false}
+                    published={published} publish={setPublishSkillIds} accountId={accountId} request={request} selected={profile.skillIds ?? []}
+                    change={skillIds => setProfile({ ...profile, skillIds })} />
+                </AssistantResourceMenu>
+                <AssistantPermissionMenu permissions={assistantGroupPermissions(profile)} mentionEnabled={profile.groupMentionEnabled !== false}
+                  contactChat={assistantId === MESSAGING_ATHENA}
+                  toggleMention={() => setProfile({ ...profile, groupMentionEnabled: profile.groupMentionEnabled === false,
+                    shareGroupKnowledge: false, shareContactCloudKnowledge: false })}
+                  knowledgeShared={knowledgeShared} canToggleKnowledge={knowledgeShared || !!selectedLocalFolder || (!!profile.cloudKnowledge && cloudKnowledgeAvailable)}
+                  toggleKnowledge={() => setProfile({ ...profile, shareGroupKnowledge: !knowledgeShared })}
+                  contactKnowledge={{
+                    enabled: profile.shareContactCloudKnowledge === true,
+                    available: !!profile.cloudKnowledge && cloudKnowledgeAvailable,
+                    toggle: () => setProfile({ ...profile, shareContactCloudKnowledge: !profile.shareContactCloudKnowledge })
+                  }}
+                  togglePermission={key => {
+                    const permissions = assistantGroupPermissions(profile)
+                    setProfile({ ...profile, groupPermissions: { ...permissions, [key]: !permissions[key] } })
+                  }} />
+              </div>
+              <p id={knowledgeHint}>{selectedLocalFolder && '查询本机资料需你的电脑在线。'}{allKnowledge
+                ? '仅你与智能体私聊时可查阅全部知识库。联系人私聊和群聊均无法查阅。'
+                : readers.length ? readers.join('和') + '也可以查询所选知识库，回复可能引用原文。' : '仅你可查阅所选资料。可在「使用范围」中调整。'}</p>
+              {folderError && <div className="im-assistant-model-status" role="status">暂时无法加载知识库
+                <button type="button" onClick={() => { setFolderError(false); setFolderAttempt(value => value + 1) }}>重试</button>
+              </div>}
+              {pendingMemory !== undefined && <div className="im-assistant-model-status">
+                保存时将{pendingMemory ? '开启' : '关闭'}长期记忆，已有记忆会保留。
+                <button type="button" onClick={() => setPendingMemory(undefined)}>撤销</button>
+              </div>}
+              {(cloudKnowledgeAvailable || profile.groupSharedMemory) && <details className="im-assistant-group-notes">
+                <summary>群聊共享记忆</summary>
+                <label>
+                  <span>记忆内容</span>
+                  <textarea value={profile.groupSharedMemory ?? ''} rows={3} maxLength={ATHENA_GROUP_MEMORY_LIMIT}
+                    aria-describedby={knowledgeHint + '-group-note'}
+                    onChange={event => setProfile({ ...profile, groupSharedMemory: event.currentTarget.value })} />
+                </label>
+                <p id={knowledgeHint + '-group-note'}>只填写可以公开的信息。群成员可能在回复里看到这些内容。</p>
+              </details>}
+            </>}
+          </>}
+        </fieldset>
+      </div>
+      {error && <p className="im-contact-error" role="alert">{error}</p>}
+      <footer>
+        {!simple && remove && <button className="im-secondary im-assistant-remove" type="button" disabled={busy} onClick={remove}>
+          <MessagingIcon name="trash" />删除智能体
+        </button>}
+        {plan ? <button className="im-secondary" type="button" disabled={busy}
+          onClick={() => { setPlan(undefined); setError('') }}>修改描述</button>
+          : <button className="im-secondary" type="button" disabled={saving} onClick={close}>取消</button>}
+        <button className="im-primary" type="submit" disabled={busy || plan?.reviewRequired || (simple && !plan && (!input.role.trim() || !input.capabilities.trim()))}>
+          {planning ? '正在配置…' : simple && !plan ? '智能配置' : saving ? '正在保存…' : creating ? plan ? '确认添加' : '添加' : plan ? '保存并应用' : '保存'}
+        </button>
+      </footer>
+    </form>
+  </Modal>
+}
+
+function settingsError(failure: unknown, fallback: string) {
+  const text = failure instanceof Error ? failure.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : ''
+  return text.length <= 140 && /[\p{Script=Han}]/u.test(text) ? text : fallback
 }

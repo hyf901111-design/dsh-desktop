@@ -1,3 +1,6 @@
+import { connectionOutline,publicOrigin,type IntegrationWorkspaceCommand,type IntegrationWorkspaceState } from '../../shared/management-workspace';
+import { bindNames, inspectNames } from '../command-row-inspection';
+import { registerCategoryList, shouldRememberSearch } from './list-inspection';
 import { WorkspaceSurfaceHost } from '../workspace-surface-host';
 import { workspaceBackButton, mountWorkspaceTopbarStyles, workspaceAppHeading } from '../workspace-topbar';
 import { type IntegrationBridge, type IntegrationCommand, type IntegrationReply, type IntegrationSnapshot, type IntegrationRow, type IntegrationTab, type MarketEntry, type Mutation, type ConnectionDraft, type SkillPreview, type UiOperation, emptyConnectionDraft } from './bridge';
@@ -9,6 +12,9 @@ import { integrationStyles } from './style';
 import { renderSkillMarkdown } from './skill-markdown';
 import { legacyPreviewMarkup, legacyPreviewStyles } from './legacy-view';
 import type { LegacySkillPreviewItem } from '../../shared/integration-ui';
+function matchesIntegration(row:IntegrationRow, query:string) {
+    return (row.name + ' ' + row.description).toLocaleLowerCase().includes(query.toLocaleLowerCase());
+}
 const icons = {
     more: '<circle cx="4" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="10" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="16" cy="10" r="1" fill="currentColor" stroke="none"/>',
     chevron: '<path d="m5 8 5 5 5-5"/>',
@@ -24,6 +30,8 @@ type IntegrationHistoryEntry = IntegrationRoute & {
     query?: string;
     category?: MarketCategory;
     scrollTop?: number;
+    dirty?:boolean;
+    baseRevision?:number;
 };
 const tabs: IntegrationTab[] = ['plugins', 'apps', 'mcp', 'skills'];
 const addMenuButton = () => `<button type="button" class="ig-button ig-primary ig-add-trigger" data-action="add" aria-haspopup="menu" aria-expanded="false">添加${icon('chevron')}</button>`;
@@ -35,6 +43,8 @@ export class IntegrationView {
     private host: WorkspaceSurfaceHost;
     private mounted = false;
     private snapshot: IntegrationSnapshot = { revision: 0, rows: [] };
+    // One-shot tab drafts exist only after an explicit preservation request.
+    private readonly retainedSearch = new Map<IntegrationTab, string>();
     private history: IntegrationHistoryEntry[] = [{ page: 'list', tab: 'plugins' }];
     private epoch = 0;
     private refreshSeq = 0;
@@ -52,6 +62,7 @@ export class IntegrationView {
     private preview?: SkillPreview;
     private operation?: UiOperation;
     private operationTimer?: ReturnType<typeof setTimeout>;
+    private formWaitUntil = 0;
     private snapshotTimer?: ReturnType<typeof setInterval>;
     private busy = false;
     private busyCommand?: {type: IntegrationCommand['type']; id?: string};
@@ -109,6 +120,7 @@ export class IntegrationView {
         this.error = '';
         this.message = '';
         if (path) {
+            this.retainedSearch.clear();
             this.clearToolGrantDraft();
             const route = parseIntegrationRoute(path);
             const parent = route.page === 'market' && tabs.find(tab => marketKinds[tab] === route.kind);
@@ -122,6 +134,7 @@ export class IntegrationView {
             await this.loadMarket();
     }
     resetIdentity() {
+        this.retainedSearch.clear();
         this.clearSkillDetail();
         this.epoch++;this.mutationSeq++;this.refreshSeq++;clearTimeout(this.operationTimer);
         this.closeMenu();this.closeDialog();this.busy=false;this.busyCommand=undefined;this.pendingActions.clear();this.loading=false;
@@ -131,13 +144,137 @@ export class IntegrationView {
         this.legacyItems=[];this.legacyPreviewSeq++;
         this.render();if(this.host.current()?.surface==='integrations')void this.refresh();
     }
+    private workspaceState(): IntegrationWorkspaceState {
+        const route = this.route;
+        const editor = route.page === 'connection';
+        const selection = this.toolGrantDraft;
+        const unsavedTools = !!selection && (selection.granted.size !== selection.selected.size || [...selection.selected].some(id => !selection.granted.has(id)));
+        const state: IntegrationWorkspaceState = {
+            page: route.page, tab: 'tab' in route ? route.tab : editor ? (this.draft.type.startsWith('mcp') ? 'mcp' : 'apps') : undefined,
+            query:this.query, selectedId:route.page === 'detail' || editor ? route.id : undefined,
+            revision:[this.epoch,this.draftVersion,this.snapshot.revision,route.page].join('-'),
+            snapshotRevision:this.snapshot.revision,
+            dirty:!!route.dirty || unsavedTools || (editor && this.connectionEditor.editingManualTool),
+            ...(selection && {selectedToolIds:[...selection.selected]}),
+            ...(this.busy && this.operation && {operationId:this.operation.id}),
+        };
+        if (editor) state.draft=connectionOutline(this.draft);
+        if ('kind' in route) state.marketKind=route.kind;
+        if (route.page === 'create-plugin') {
+            try {
+                const data = JSON.parse(this.manifest);
+                if (typeof data?.name === 'string') state.pluginName=data.name.slice(0,120);
+                if (typeof data?.id === 'string') state.packageId=data.id.slice(0,120);
+            } catch {}
+        }
+        if (route.page === 'add-source') state.sourceOrigin=publicOrigin(this.sourceUrl);
+        if (route.page === 'skill-import' && this.preview) {
+            const {name,description,warnings}=this.preview;
+            state.preview={name,description,warnings};
+        }
+        return state;
+    }
+
+    /** One-shot commands from the active right-hand session. A form submission
+     * reuses the same local controls so credentials never pass through the model. */
+    async workspace(command:IntegrationWorkspaceCommand): Promise<IntegrationWorkspaceState> {
+        const active=()=>this.host.current()?.surface==='integrations';
+        if (!active()) throw Error('插件工作区已切换。');
+        const before=this.workspaceState();
+        if (command.action==='inspect') return before;
+        if (this.busy || this.dialogId || this.pendingActions.size) throw Error('插件页面仍在处理操作，请完成后重试。');
+        const route=this.route;
+        const editing=command.action==='fill' || command.action==='submit';
+        if ((editing || command.revision !== undefined) && before.revision !== command.revision)
+            throw Error('中间表单已变化，请重新查看后再修改。');
+        if (!editing && before.dirty) throw Error('中间区有未保存的修改，请先保存或返回。');
+        if (editing && this.connectionEditor.editingManualTool && route.page==='connection')
+            throw Error('手动添加的工具尚未完成，请先保存或取消这个工具。');
+        if (editing && route.baseRevision !== undefined && route.baseRevision !== this.meta(before.selectedId).expectedRevision)
+            throw Error('项目版本已变化，请重新打开编辑器。');
+        if (command.action==='submit') {
+            const action = route.page==='connection' ? 'save-connection' : route.page==='create-plugin' ? 'create-plugin'
+                : route.page==='add-source' ? 'save-source' : route.page==='skill-import' && this.preview ? 'import-skill'
+                : route.page==='detail' && this.toolGrantDraft ? 'grant-tools' : undefined;
+            if (!action) throw Error('当前没有可提交的表单。');
+            const mode=this.root?.querySelector<HTMLSelectElement>('[name=importMode]');
+            if (action==='import-skill' && mode && command.mode) mode.value=command.mode;
+            const prior=this.operation?.id;
+            // Most local writes finish immediately. Let the regular operation
+            // callback refresh the editor before the next right-panel command.
+            this.formWaitUntil=Date.now()+1800;
+            try { await this.performAction(action); }
+            finally { this.formWaitUntil=0; }
+            if (!active()) throw Error('插件工作区已切换。');
+            if (!this.operation || this.operation.id===prior) throw Error('提交未完成，请检查中间区中的必填项。');
+            return {...this.workspaceState(),operationId:this.operation.id};
+        }
+        if (command.action==='fill') {
+            if (route.page==='connection' && command.draft) {
+                if (command.draft.id || (command.draft.type && command.draft.type!==this.draft.type))
+                    throw Error('请保持当前连接的类型。');
+                const {secret,id}=this.draft;
+                Object.assign(this.draft,command.draft,{secret,id});
+                if (command.showTools && this.draft.type==='api') this.connectionEditor.showTools();
+            } else if (route.page==='create-plugin' && command.manifest!==undefined) this.manifest=command.manifest;
+            else if (route.page==='add-source' && command.sourceUrl!==undefined) this.sourceUrl=command.sourceUrl;
+            else throw Error('填写内容与当前表单不匹配。');
+            route.dirty=true;
+            this.draftVersion++;
+            this.render();
+            return this.workspaceState();
+        }
+        const tab=command.tab ?? before.tab ?? 'plugins';
+        switch (command.action) {
+            case 'list':
+                this.navigate({page:'list',tab,query:command.query??''});
+                this.history=[this.route];
+                break;
+            case 'market':
+                this.navigate({page:'market',kind:marketKinds[tab],focusEntryId:command.entryId});
+                break;
+            case 'detail': {
+                const row=this.snapshot.rows.find(row=>row.id===command.id);
+                if (!row) throw Error('所选项目已变化，请刷新插件页面。');
+                this.navigate({page:'detail',tab:row.tab,id:row.id});
+                if (row.kind==='connection' && command.showTools) {this.toolsExpanded=true;this.render();}
+                break;
+            }
+            case 'connection': {
+                const data=command.draft;
+                if (!data?.type) throw Error('请选择连接类型。');
+                const row=data.id?this.snapshot.rows.find(item=>item.id===data.id && item.kind==='connection'):undefined;
+                if (data.id && (!row || row.configurable===false || command.entityRevision!==row.revision)) throw Error('连接版本已变化或不可编辑。');
+                this.draft={...emptyConnectionDraft(data.type),...data,secret:''};
+                this.connectionEditor.reset();
+                if (command.showTools && data.type==='api') this.connectionEditor.showTools();
+                this.draftVersion++;
+                this.navigate({page:'connection',type:data.type,id:data.id,dirty:!data.id && !!data.name});
+                break;
+            }
+            case 'plugin':
+                this.manifest=command.manifest??'';
+                this.navigate({page:'create-plugin',dirty:!!this.manifest});
+                break;
+            case 'source':
+                this.sourceUrl=command.sourceUrl??'';
+                this.navigate({page:'add-source',kind:marketKinds[tab],dirty:!!this.sourceUrl});
+                break;
+            case 'skill-import':
+                this.preview=command.preview;
+                this.navigate({page:'skill-import',dirty:!!command.preview});
+                break;
+        }
+        return this.workspaceState();
+    }
+
     private showOperationEntity(tab:IntegrationTab) {
         const entity=this.snapshot.rows.find(row=>row.id===this.operation?.entityId);
         this.history=[{page:'list',tab:entity?.tab || tab}];
         if(entity)this.history.push({page:'detail',id:entity.id,tab:entity.tab});
         this.render();
     }
-    close() { this.clearSkillDetail(); this.clearToolGrantDraft(); this.epoch++; this.closeMenu(); this.closeDialog(); this.host.close('integrations'); this.draft.secret = ''; clearTimeout(this.operationTimer); }
+    close() { this.retainedSearch.clear(); this.clearSkillDetail(); this.clearToolGrantDraft(); this.epoch++; this.closeMenu(); this.closeDialog(); this.host.close('integrations'); this.draft.secret = ''; clearTimeout(this.operationTimer); }
     dispose() { this.document.defaultView?.removeEventListener('resize',this.onMenuLayoutChanged);this.document.defaultView?.removeEventListener('sherlock:workspace-panel-state',this.onMenuLayoutChanged);clearInterval(this.snapshotTimer); this.close(); this.document.removeEventListener('keydown', this.onKey); this.document.removeEventListener('pointerdown', this.onOutside);this.document.removeEventListener('focusin',this.onFocusOutside); this.document.removeEventListener('sherlock:workspace-surface-change', this.onSurfaceChange); this.document.defaultView?.removeEventListener('sherlock:integrations-open', this.onOpen as EventListener);
         this.root?.remove(); if (this.ownHost)
         this.host.dispose(); this.mounted = false; }
@@ -157,6 +294,7 @@ export class IntegrationView {
             } else if (detail.back && this.route.page === 'detail') this.render();
             return;
         }
+        this.retainedSearch.clear();
         this.clearSkillDetail();
         this.epoch++;
         this.closeMenu();
@@ -172,7 +310,10 @@ export class IntegrationView {
     private showError(error: unknown) { this.message='';let message = (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method ['"][^'"]+['"]:\s*/,'').replace(/^(?:IntegrationError|Error):\s*/,''); if (this.draft.secret)
         message = message.split(this.draft.secret).join('••••••'); this.error = message; this.renderFeedback(); }
     private scrollToTop() { const scroll=this.root?.querySelector<HTMLElement>('.ig-scroll');if(scroll)scroll.scrollTop=0; }
-    private navigate(route: IntegrationRoute) {
+    private navigate(route: IntegrationHistoryEntry) {
+        if (['connection','create-plugin','add-source','skill-import'].includes(route.page)) {
+            route.baseRevision=this.meta(route.page==='connection' ? route.id : undefined).expectedRevision;
+        }
         this.route.scrollTop = this.root?.querySelector<HTMLElement>('.ig-scroll')?.scrollTop;
         this.clearSkillDetail();
         this.closeMenu();
@@ -206,6 +347,20 @@ export class IntegrationView {
         }
         this.history.pop();
         this.render(this.route.scrollTop ?? 0);
+    }
+    async refreshManaged(saved?:{id:string}) {
+        const epoch=this.epoch, version=this.draftVersion;
+        await this.refresh(true);
+        if (epoch!==this.epoch || version!==this.draftVersion || this.host.current()?.surface!=='integrations' ||
+            this.busy || this.dialogId || this.pendingActions.size || this.workspaceState().dirty) return;
+        const entity=saved && this.snapshot.rows.find(row=>row.id===saved.id);
+        if (entity) {
+            this.history=[{page:'list',tab:entity.tab}];
+            this.navigate({page:'detail',tab:entity.tab,id:entity.id});
+        } else if (this.route.page==='detail' && !this.snapshot.rows.some(row=>row.id===this.routeId())) {
+            this.navigate({page:'list',tab:this.route.tab});
+            this.history=[this.route];
+        }
     }
     async refresh(quiet = false) { const epoch = this.epoch, seq = ++this.refreshSeq; if(!quiet){this.loading = true; this.render();} try {
         const reply = await this.request({ type: 'snapshot' }, 'snapshot');
@@ -263,11 +418,19 @@ export class IntegrationView {
         this.updateBusy();
         this.renderFeedback();
     } }
-    private async followOperation(epoch: number, done?: () => void, mutationSeq = this.mutationSeq) { if (mutationSeq !== this.mutationSeq) return; if (epoch !== this.epoch) {
+    private async followOperation(epoch: number, done?: () => void, mutationSeq = this.mutationSeq): Promise<void> { if (mutationSeq !== this.mutationSeq) return; if (epoch !== this.epoch) {
         this.busy = false;this.message='';this.updateBusy();this.renderFeedback();
         return;
     } const op = this.operation; if (!op)
         return; this.message = op.message || (op.status === 'succeeded' ? '操作已完成' : '正在处理…'); this.renderFeedback(); if (op.status === 'pending' || op.status === 'running') {
+        if (this.formWaitUntil>Date.now()) {
+            await new Promise(resolve=>setTimeout(resolve,50));
+            if (mutationSeq!==this.mutationSeq || epoch!==this.epoch) return this.followOperation(epoch,done,mutationSeq);
+            const next=await this.request({type:'operation',id:op.id},'operation');
+            if (mutationSeq!==this.mutationSeq || epoch!==this.epoch) return this.followOperation(epoch,done,mutationSeq);
+            this.operation=next.operation;
+            return this.followOperation(epoch,done,mutationSeq);
+        }
         this.operationTimer = setTimeout(() => { void (async () => { try {
             const next = await this.request({ type: 'operation', id: op.id }, 'operation');
             if (mutationSeq !== this.mutationSeq) return;
@@ -355,6 +518,20 @@ export class IntegrationView {
         const subtitle = route.page === 'list' ? subtitles[route.tab] : route.page === 'market' ? '为研究、写作与日常协作添加能力' : route.page === 'detail' ? (currentRow?.kind === 'connection' ? '管理这条连接的使用范围、凭据和工具' : currentRow?.description || '') : route.page === 'market-detail' ? '了解能力与权限，选择适合你的工作方式' : route.page === 'connection' ? this.connectionEditor.subtitle(this.draft) : route.page === 'skill-import' ? '把已有的工作方法添加到 EWork' : route.page === 'create-plugin' ? '将技能与连接组合成一套可复用的能力' : route.page === 'add-source' ? '从团队或组织维护的目录中发现插件' : '';
         const actions = route.page === 'list' ? `${button('market', marketNames[marketKinds[route.tab]])}${addMenuButton()}` : route.page === 'market' ? button('add-source','添加来源') : '';
         this.root.innerHTML = `<header class="ig-chrome workspace-app-topbar">${route.page === 'list' ? '' : workspaceBackButton('','previous-page')}${workspaceAppHeading('plugin')}</header><div class="ig-scroll"><div class="ig-content"><header class="ig-heading"><div>${route.page === 'list' ? '' : `<h1 ${route.page==='detail' && currentRow?.kind!=='plugin'?'data-ui-preserve':''}>${esc(this.title())}</h1>`}${subtitle ? `<p class="ig-subtitle" ${route.page==='detail' && currentRow?.kind!=='connection'?'data-ui-preserve':''}>${esc(subtitle)}</p>` : ''}</div><div class="ig-actions">${actions}</div></header><div class="ig-error" role="alert"></div><div class="ig-live" role="status" aria-live="polite" aria-atomic="true"></div><div class="ig-page">${this.content()}</div></div></div>`;
+        if (route.page === 'list') {
+            const nav = this.root.querySelector('.ig-tabs'), rendered = this.snapshot;
+            if (nav) bindNames(nav, (term, query, describe) => {
+                if (!this.mounted || this.route.page !== 'list' || this.route.tab !== route.tab ||
+                    this.snapshot !== rendered || this.loading || this.busy || this.pendingActions.size ||
+                    this.error || this.query !== query) return;
+                return inspectNames(rendered.rows.filter(row=>row.tab===route.tab), term, query, row=>row.name, matchesIntegration,
+                    describe ? row => typeof row.enabled === 'boolean' ? [row.enabled ? 'on' : 'off'] : undefined : undefined);
+            });
+            if (nav) registerCategoryList(nav, () =>
+                this.mounted && this.route.page === 'list' && this.snapshot === rendered &&
+                !this.loading && !this.busy && !this.pendingActions.size && !this.error
+                    ? rendered.rows : undefined, () => [...this.retainedSearch.keys()]);
+        }
         this.root.querySelector<HTMLElement>('.ig-scroll')!.scrollTop=skillPage?0:pageScroll;
         if(skillPage){const preview=this.root.querySelector<HTMLElement>('[data-skill-detail]');if(preview)preview.scrollTop=previewScroll;}
         this.renderFeedback();
@@ -374,7 +551,7 @@ export class IntegrationView {
         }
     }
     private listContent(tab: IntegrationTab) { if (this.loading)
-        return '<p class="ig-empty" role="status">正在加载…</p>'; const all = this.snapshot.rows.filter(row => row.tab === tab), rows = all.filter(row => (row.name + ' ' + row.description).toLocaleLowerCase().includes(this.query.toLocaleLowerCase())); if (!rows.length)
+        return '<p class="ig-empty" role="status">正在加载…</p>'; const all = this.snapshot.rows.filter(row => row.tab === tab), rows = all.filter(row => matchesIntegration(row, this.query)); if (!rows.length)
         return `<div class="ig-empty"><h2>${this.query ? '没有匹配的结果' : `还没有${tabNames[tab]}`}</h2><p>${this.query ? '试试其他名称或关键词。' : tab === 'skills' ? '导入技能，或从技能市场寻找可复用的工作方法。' : `从${marketNames[marketKinds[tab]]}添加，或连接你自己的工具。`}</p>${this.query ? '' : addMenuButton()}</div>`; return `<div class="ig-list-heading"><span>${tab === 'apps' ? '连接' : tab === 'mcp' ? '服务器' : '已安装'}</span><span>${all.length} 项 · ${all.filter(row => row.enabled).length} 项已启用</span></div>${rows.map(row => `<article class="ig-row" data-row-id="${esc(row.id)}"><button class="ig-row-main" ${row.id.startsWith('builtin:')?'':'data-ui-preserve'} data-detail="${esc(row.id)}"><strong title="${esc(row.name)}">${esc(row.name)}</strong><span title="${esc(row.description)}">${esc(row.description)}</span></button><div class="ig-row-meta"><span data-enabled="${row.enabled}">${esc(row.status)}</span><span title="${esc(row.source)}">${esc(row.source)}${typeof row.toolCount === 'number' ? ` · ${row.toolCount} 个工具` : ''}</span></div><button type="button" role="switch" aria-checked="${row.enabled}" aria-label="${row.enabled ? '停用' : '启用'}${esc(row.name)}${row.toggleable===false?`，${esc(this.toggleDisabledReason(row))}`:''}" class="ig-toggle" data-toggle="${esc(row.id)}" ${row.toggleable===false?`disabled data-toggle-locked="true" title="${esc(this.toggleDisabledReason(row))}"`:''} data-mutation></button><button class="ig-more" data-more="${esc(row.id)}" aria-label="${esc(row.name)}的更多操作" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></article>`).join('')}`; }
     private toggleDisabledReason(row: IntegrationRow) { return row.toggleDisabledReason || '内置技能，保持启用'; }
     private detailToggleButton(row: IntegrationRow, primary = false) {
@@ -508,7 +685,10 @@ export class IntegrationView {
         } else existing?.remove();
     }
     private onInput = (event: Event) => { const target = event.target as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement; if (!target.name)
-        return; if(target.name==='toolGrant' && this.route.page==='detail' && this.toolsExpanded){
+        return;
+    if (['connection','create-plugin','add-source','skill-import'].includes(this.route.page)) this.route.dirty=true;
+    if (['manifest','sourceUrl','importMode','toolGrant','query'].includes(target.name)) this.draftVersion++;
+    if(target.name==='toolGrant' && this.route.page==='detail' && this.toolsExpanded){
         const row=this.snapshot.rows.find(item=>item.id===this.routeId());
         if(row?.kind==='connection' && row.tools?.some(tool=>tool.id===target.value)){const selected=this.toolSelections(row);if((target as HTMLInputElement).checked)selected.add(target.value);else selected.delete(target.value);this.syncToolSelectAll(row);}
         return;
@@ -548,7 +728,12 @@ export class IntegrationView {
         return;
     } if (target.dataset.tab) {
         this.clearToolGrantDraft();
-        this.history = [{ page: 'list', tab: target.dataset.tab as IntegrationTab }];
+        const tab = target.dataset.tab as IntegrationTab
+        if (this.route.page === 'list' && this.route.tab !== tab && this.query && shouldRememberSearch(target))
+          this.retainedSearch.set(this.route.tab, this.query)
+        const query = this.retainedSearch.get(tab)
+        this.retainedSearch.delete(tab)
+        this.history = [{ page: 'list', tab, ...(query ? { query } : {}) }]
         this.loading = false;
         this.epoch++;
         this.error = '';
@@ -592,7 +777,7 @@ export class IntegrationView {
     private async performAction(action: string) {
         if(this.route.page==='connection') {
             const result=this.connectionEditor.action(action,this.draft);
-            if(result.handled){this.draftVersion++;this.error=result.error||'';this.message='';this.render();if(['form-next','form-previous','form-manual','form-manual-cancel','form-manual-save'].includes(action))this.scrollToTop();return;}
+            if(result.handled){if(result.changed)this.route.dirty=true;this.draftVersion++;this.error=result.error||'';this.message='';this.render();if(['form-next','form-previous','form-manual','form-manual-cancel','form-manual-save'].includes(action))this.scrollToTop();return;}
         }
         const route = this.route, row = this.snapshot.rows.find(r => r.id === this.routeId());
         switch (action) {
@@ -743,6 +928,7 @@ export class IntegrationView {
             case 'toggle-all-tools':
                 if(row?.kind==='connection' && !row.toolsReadonly && this.toolsExpanded && row.tools?.length){
                     const selected=this.toolSelections(row);
+                    this.draftVersion++;
                     const selectAll=row.tools.some(tool=>!selected.has(tool.id));
                     for(const tool of row.tools)if(selectAll)selected.add(tool.id);else selected.delete(tool.id);
                     this.root?.querySelectorAll<HTMLInputElement>('input[name=toolGrant]').forEach(input=>{input.checked=selected.has(input.value)});
@@ -847,7 +1033,7 @@ export class IntegrationView {
         const reply = await this.request({ type: 'preview-skill',...(path?{path}:{}) }, 'preview');
         if (epoch !== this.epoch)
             return;
-        this.message='';if(reply.preview) this.preview = reply.preview;
+        this.message='';if(reply.preview) {this.preview = reply.preview;this.route.dirty=true;this.draftVersion++;}
         this.render();
     }
     catch (error) {

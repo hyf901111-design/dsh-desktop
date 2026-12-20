@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest'
 
 import { WorkspaceSurfaceHost } from '../src/preload/workspace-surface-host'
 import { IntegrationView } from '../src/preload/integrations/view'
+// @ts-expect-error The resident sidebar adapter is injected JavaScript.
+import { installFactorySidebarTabs } from '../scripts/lib/knowledge-client.mjs'
 import { patchBetterSidebarClient } from '../scripts/lib/patch-sherlock-better-sidebar.mjs'
 
 const requireModule = createRequire(import.meta.url)
@@ -20,7 +22,7 @@ const { createRoot } = requireModule('react-dom/client') as {
   createRoot(container: Element): { render(node: unknown): void; unmount(): void }
 }
 
-async function mountStatefulSidebar(desktop = false, noSession = false) {
+async function mountStatefulSidebar(desktop = false, noSession = false, liveRegistry=false) {
   const source = await readFile(new URL('../build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js', import.meta.url), 'utf8')
   const patched = patchBetterSidebarClient(source)
   expect(patchBetterSidebarClient(patched)).toBe(patched)
@@ -77,7 +79,9 @@ async function mountStatefulSidebar(desktop = false, noSession = false) {
   }
   const NullPrimitive = () => null
   const Tooltip = ({ children }: { children: unknown }) => children
-  const Menu = ({ anchor }: { anchor: unknown }) => anchor
+  const Menu = ({ anchor,open,items,onSelect,className }:any) =>
+    liveRegistry && open && className==='odyssey-file-new-tab-menu' ? createElement('div',{},anchor,...items.map((item:any)=>
+      createElement('button',{'data-new-tab':item.id,onClick:()=>onSelect(item.id),key:item.id},item.icon,item.label))) : anchor
   const client = descriptor.factory((id) => {
     if (id === 'react') return react
     if (id === 'react/jsx-runtime') return jsxRuntime
@@ -111,7 +115,7 @@ async function mountStatefulSidebar(desktop = false, noSession = false) {
     locale: { subscribe: () => () => {}, getSnapshot: () => ({ active: 'zh' }) },
     sessions: { list: { subscribe: (listener: () => void) => { sessionListeners.add(listener);return () => sessionListeners.delete(listener) },
       getSnapshot: () => sessionSnapshot } },
-    betterSidebar: {
+    betterSidebar: liveRegistry ? service : {
       getTabs: () => [{ id: 'probe', title: 'Motion probe', component: StatefulProbe }],
       getTab: (id: string) => id === 'probe' ? { id: 'probe', title: 'Motion probe', component: StatefulProbe } : service.getTab(id),
       isTabEnabled: (id: string) => id === 'probe',
@@ -309,6 +313,41 @@ describe('Figma panel production lifecycle', () => {
       expect(selection()?.textContent).toContain('文件')
       expect(panelChanges).toEqual([])
     } finally { await mounted.restore() }
+  })
+
+  it('refreshes the native plus menu on catalog changes and opens a single app on the right even after using the bottom pane',async()=>{
+    const {browserWindow,service,store,host,restore}=await mountStatefulSidebar(true,false,true)
+    const doc=browserWindow.document, id='factory-app-12345678-0000-4000-8000-000000000001'
+    const pane='#odyssey-right-workspace-panel '
+    let apps:any[]=[]
+    Object.assign((browserWindow as any).dshDesktop,{appFactoryPanelTabs:()=>apps,appFactoryPanelIcon:()=>'data:image/svg+xml,%3Csvg%2F%3E'})
+    const dispose=installFactorySidebarTabs({document:doc,service,React:react})
+    const change=()=>act(async()=>{browserWindow.dispatchEvent(new browserWindow.Event('odyssey:factory-catalog-changed'))})
+    const click=(selector:string)=>act(async()=>{(host.querySelector(pane+selector) as any).click()})
+    const item='[data-new-tab="odyssey-'+id+'"]'
+    try{
+      await act(async()=>{service.registerTab({id:'probe',title:'Probe',component:()=>null})
+        store.reduce((state:any)=>({...state,panelOpen:true,activePane:state.bottomSplits.id,
+          splits:{...state.splits,active:'initial',tabs:[{id:'initial',type:'probe',title:'初始页面'}]}}))})
+      await click('.t8lSSG_tabBarPlus')
+      expect(host.querySelector(pane+item)).toBeNull()
+      apps=[{id,name:'专注时钟'}]
+      await change()
+      expect(host.querySelector(pane+item)?.textContent).toBe('专注时钟')
+      await click(item)
+      const app=()=>host.querySelector(pane+'[data-factory-panel-app]')
+      expect(app()?.getAttribute('data-factory-panel-app')).toBe(id)
+      await click('.t8lSSG_tabBarPlus')
+      await click(item)
+      expect(host.querySelectorAll('[data-factory-panel-app]')).toHaveLength(1)
+      apps=[{id,name:'番茄钟'}]
+      await change()
+      expect(host.querySelector(pane+'[aria-selected=true]')?.textContent).toContain('番茄钟')
+      apps=[]
+      await change()
+      expect(app()).toBeNull()
+      expect(service.getTab('odyssey-'+id)).toBeUndefined()
+    }finally{await act(async()=>dispose());await restore()}
   })
 
   it('keeps the right panel new-tab menu without adding a second plus next to Work', async () => {

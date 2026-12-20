@@ -49,10 +49,14 @@ it('keeps Chinese IME composition and a typed draft separate from speech and mod
     expect(mark.update).toHaveBeenLastCalledWith('listening',.6)
     ipc.emit('quick-command:state',{}, {speech:'listening',partial:'打开窗口',level:.6,recognition:'waiting'})
     expect(mic.title).toContain('等待豆包识别结果')
+    ipc.emit('quick-command:state',{}, {speech:'listening',partial:'打开窗口',level:.6,recognition:'waiting',streaming:true})
+    expect(mic.dataset.source).toBe('streaming')
+    expect(mic.title).toContain('流式识别中')
     ipc.emit('quick-command:state',{}, {speech:'listening',partial:'打开窗口',level:.6,recognition:'cloud',cloudResults:1})
     expect(mic.title).toContain('豆包 Seed ASR 已返回 1 次结果')
     ipc.emit('quick-command:state',{}, {speech:'listening',partial:'打开窗口',level:.6,recognition:'fallback',cloudResults:1})
     expect(mic.title).toContain('本次使用本机识别')
+    expect(mic.dataset.source).toBe('fallback')
     expect(border.stop).toHaveBeenCalledOnce()
     ipc.emit('quick-command:state',{}, {speech:'transcribing',partial:'打开窗口',level:0})
     expect(mark.update).toHaveBeenLastCalledWith('transcribing',0)
@@ -91,5 +95,49 @@ it('keeps the dismiss circle outside the glass input and closes without mounting
   window.document.querySelector('button[aria-label="关闭 Siren beta"]').click()
   expect(close).toHaveBeenCalledOnce()
   close.mockRestore()
+  window.close()
+})
+
+it('makes short replies from an uninterrupted series readable without focusing the input',async()=>{
+  const read = name=>readFileSync(new URL(name,import.meta.url),'utf8')
+  const {window}=new JSDOM(read('../src/main/quick-command/panel.html'),{runScripts:'outside-only'})
+  const ipc=Object.assign(new EventEmitter(),{send:vi.fn()})
+  window.require=id=>id==='electron'?{ipcRenderer:ipc}:{
+    createCommandMarkMotion:()=>({update:vi.fn(),dispose:vi.fn()}),createCommandBorder:()=>({stop:vi.fn()})}
+  window.process={platform:'darwin'}
+  window.matchMedia=()=>({matches:false})
+  window.eval(read('../src/preload/quick-command.cjs'))
+  await new Promise(resolve=>window.addEventListener('DOMContentLoaded',resolve,{once:true}))
+  try{
+    const doc=window.document,more=doc.querySelector('#more'), full=doc.querySelector('#full')
+    const workResults=['演示已保存 · 共 4 页','合计 37']
+    ipc.emit('quick-command:state',{}, {speech:'listening',partial:'',level:0,message:workResults[0],workResults})
+    expect(more.hidden).toBe(false)
+    more.click()
+    expect(full.textContent).toBe(workResults.join('\n'))
+    expect(doc.activeElement).not.toBe(doc.querySelector('input'))
+    ipc.emit('quick-command:state',{}, {speech:'listening',partial:'',level:0,message:''})
+    expect(full.textContent).toBe('')
+    expect(more.hidden).toBe(true)
+  } finally{window.close()}
+})
+
+it('renders inert desktop replies as plain text without invoking any panel controls', () => {
+  const read = path => readFileSync(new URL(path,import.meta.url),'utf8')
+  const { window } = new JSDOM(read('../src/main/quick-command/reply.html'), { runScripts:'outside-only' })
+  const ipc = Object.assign(new EventEmitter(), {send:vi.fn()})
+  window.require = id=>id==='electron'?{ipcRenderer:ipc}:{}
+  window.eval(read('../src/preload/quick-command.cjs'))
+  window.dispatchEvent(new window.Event('DOMContentLoaded'))
+  const reply=window.document.querySelector('[role="status"]')
+  ipc.emit('quick-command:reply',{},'<img src=x onerror=alert(1)>')
+  expect(reply.textContent).toBe('<img src=x onerror=alert(1)>')
+  expect(window.document.querySelector('img,button,input,[tabindex]')).toBeNull()
+  expect(window.getComputedStyle(reply).pointerEvents).toBe('none')
+  expect(window.getComputedStyle(reply).backgroundColor).toBe('rgb(0, 0, 0)')
+  expect(window.getComputedStyle(reply).color).toBe('rgb(255, 255, 255)')
+  ipc.emit('quick-command:reply',{},'')
+  expect(reply.textContent).toBe('')
+  expect(ipc.send).not.toHaveBeenCalled()
   window.close()
 })

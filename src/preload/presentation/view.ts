@@ -1,3 +1,5 @@
+import type { OfficeProbe, OfficeTarget } from '../../shared/command-office'
+import { CommandSelection } from '../command-selection'
 import { presentationOpeningParts } from '../workspace-opening-markup'
 import type { IpcRenderer } from 'electron'
 import { mountPresentationKnowledgeDrop } from './knowledge-drop'
@@ -23,6 +25,8 @@ type Editor = {
   owner?: string
   documentId: string | null
   slideId?: string
+  selectionClock: CommandSelection
+  voiceSelection?: { slideId:string; id:string; quote?:string; start?:number }
   revision: number
   locked: boolean
   editable: boolean
@@ -171,6 +175,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
         e.editable = state.editable
         e.locked = !!state.locked
         e.slideId = state.slideId
+        e.selectionClock.observe(e.slideId,e.voiceSelection?.id)
         const launch = takeWelcome?.(e.sessionId)
         let record = state.record
         let launchError: string | undefined
@@ -216,6 +221,21 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
         await new Promise((resolve) => win.setTimeout(resolve, 80))
       }
     }
+  }
+  let watchSiren = false
+  const probes = new Map<string, (value?: OfficeTarget) => void>()
+  function officeProbe(e: Editor, probe: OfficeProbe) {
+    const id = win.crypto.randomUUID()
+    return new Promise<OfficeTarget | undefined>((resolve) => {
+      const timer = win.setTimeout(() => finish(), 800)
+      const finish = (value?: OfficeTarget) => {
+        probes.delete(id)
+        win.clearTimeout(timer)
+        resolve(value)
+      }
+      probes.set(id, finish)
+      post(e, 'siren-probe', { id, probe, documentId: e.documentId, slideId: e.slideId })
+    })
   }
   const barriers = new Map<string, (error?: string) => void>()
   async function editorCommand(e: Editor, type: string, data: Record<string, unknown>) {
@@ -287,6 +307,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       sessionId: host.dataset.eworkPresentationView,
       ready: false,
       narrationIds: new Set(),
+      selectionClock: new CommandSelection(),
       locked: false,
       editable: false,
       documentId: null,
@@ -347,7 +368,33 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       doc.dispatchEvent(new Event('sherlock:workspace-pointerdown'))
       return
     }
+    if (d.type === 'siren-target') {
+      const finish = probes.get(d.id)
+      if (!finish) return
+      const { spot, center } = d
+      const rect = e.frame.getBoundingClientRect()
+      if (
+        watchSiren &&
+        e.ready &&
+        !e.failure &&
+        spot?.unit === e.slideId &&
+        typeof spot?.key === 'string' &&
+        spot.key.length <= 256 &&
+        typeof spot.token === 'string' &&
+        spot.token.length <= 64 &&
+        center?.x > 0 &&
+        center.x < 1 &&
+        center.y > 0 &&
+        center.y < 1 &&
+        e.frame.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+        doc.elementFromPoint(rect.left + rect.width * center.x, rect.top + rect.height * center.y) === e.frame
+      )
+        finish({ unit: e.slideId!, key: spot.key, token: spot.token })
+      else finish()
+      return
+    }
     if (d.type === 'ready') {
+      if(watchSiren)post(e,'siren-watch',{active:true})
       post(e, 'locale', { locale: locale() })
       void load(e)
       return
@@ -387,6 +434,12 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       return
     }
     if (d.type === 'selection') {
+      const ref=d.reference
+      const prior=e.voiceSelection
+      e.voiceSelection=ref?.kind==='element' && typeof ref.id==='string' && typeof ref.slideId==='string'
+        ? {slideId:ref.slideId,id:ref.id,quote:ref.quote,start:ref.start} : undefined
+      e.selectionClock.observe(e.voiceSelection?.slideId??e.slideId,e.voiceSelection?.id,
+        prior?.start!==e.voiceSelection?.start||prior?.quote!==e.voiceSelection?.quote)
       publishSelection(e, d.reference)
       return
     }
@@ -395,8 +448,10 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       return
     }
     if (d.type === 'position') {
+      if (d.documentId!==e.documentId||d.slideId!==e.slideId) e.voiceSelection=undefined
       if (d.documentId === e.documentId && d.slideId) e.host.dataset.presentationDisplayedDocument = d.documentId
       e.slideId = d.slideId
+      e.selectionClock.observe(e.slideId,e.voiceSelection?.id)
       void request(e, 'position', { documentId: d.documentId, slideId: d.slideId }).catch(() => {})
       return
     }
@@ -532,6 +587,29 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       if (!e?.ready || e.sessionId !== sessionId) return
       await flushEditor(e)
     },
+    sirenFrame(sessionId: string) {
+      if (current?.sessionId === sessionId && current.ready) return current.frame
+    },
+    sirenWatch(active: boolean) {
+      watchSiren = active
+      for (const finish of probes.values()) finish()
+      if (current) post(current, 'siren-watch', { active })
+    },
+    async sirenPosition(sessionId: string, generation: string, probe?: OfficeProbe) {
+      const e = current
+      if (!e?.ready || e.sessionId !== sessionId || e.generation !== generation || switching || e.opening || e.failure)
+        return
+      if (e.documentId) await flushEditor(e)
+      const spot = probe && watchSiren && current === e ? await officeProbe(e, probe) : undefined
+      if (current === e && !e.failure && !switching)
+        return {
+          ...e.selectionClock.snapshot(),
+          revision: e.revision,
+          slideId: e.slideId,
+          ...(spot && spot.unit === e.slideId ? { spot } : {}),
+          element: e.voiceSelection?.slideId === e.slideId ? e.voiceSelection : undefined,
+        }
+    },
     async flushForAthena(sessionId: string, signal: AbortSignal) {
       while (!signal.aborted) {
         const e = current
@@ -540,7 +618,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
           return
         }
         if (e?.openFailed && e.sessionId === sessionId) break
-        await new Promise(resolve => win.setTimeout(resolve, 40))
+        await new Promise((resolve) => win.setTimeout(resolve, 40))
       }
       throw Error('演示编辑器尚未就绪。')
     },
@@ -562,7 +640,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
         slideId: e.slideId,
         prompt,
         references,
-        useSlide
+        useSlide,
       })
     },
     dispose() {
@@ -582,6 +660,6 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       reset()
       header.dispose()
       style.remove()
-    }
+    },
   }
 }

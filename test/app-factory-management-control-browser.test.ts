@@ -20,12 +20,16 @@ it('matches the native header action surface and workspace settings glyph on a p
       const entry={id,name:'应用示例',description:'测试',releaseId:id.slice(12),
         icon:'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="4"/></svg>')}
       setFactoryProfile(owner);writeFactoryApp(entry)
-      const release={...entry,owner,versionId:entry.releaseId,releaseNumber:1,createdAt:1,label:'v1',html:'<p>应用示例</p>',board:{items:[]}}
+      const release={...entry,owner,hideBackButton:true,versionId:entry.releaseId,releaseNumber:1,createdAt:1,label:'v1',html:'<p>应用示例</p>',board:{items:[]}}
       window.projectRequest=async method=>method==='readData'?{}:release
+      window.openWithDefaultNavigation=()=>{
+        delete release.hideBackButton
+        window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{appId:id}}))
+      }
       const host=new WorkspaceSurfaceHost(document)
       mountAppFactory(document,host,()=> '')
       mountWorkspaceTopbarStyles(document)
-      mountSessionWorkspaceViewShortcuts(document,()=>host.revealConversation(),()=>{})
+      mountSessionWorkspaceViewShortcuts(document,()=>host.revealConversation(),()=>{},()=>{})
       presentationHeader(document,{}).paint(document.querySelector('[data-ework-presentation-actions]'),{hasDeck:true,writable:true,locked:false,busy:false})
       window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{appId:id}}))
     `}, bundle:true,write:false,format:'iife',loader:{'.css':'text','.svg':'dataurl'},
@@ -46,7 +50,24 @@ it('matches the native header action surface and workspace settings glyph on a p
     const header = page.locator('.af-header.workspace-app-topbar')
     const manage = header.getByRole('button',{name:'应用管理'})
     const reference = page.getByRole('button',{name:'更多演示操作'})
+    await manage.waitFor()
+    expect(await header.locator('[data-workspace-origin-back]').count()).toBe(0)
+    const add = header.getByRole('button',{name:'新建应用会话'})
+    const rightGap = (node:HTMLElement) => node.parentElement!.getBoundingClientRect().right - node.getBoundingClientRect().right
+    expect(await manage.evaluate(rightGap)).toBeLessThanOrEqual(16)
+    await page.evaluate(()=>{document.body.dataset.eworkActiveConversationMode='app-factory'})
+    await add.waitFor()
+    const actionGap = () => header.evaluate((el:HTMLElement)=>{
+      const gear=el.querySelector('.af-manage-button')!.getBoundingClientRect()
+      return el.querySelector('.workspace-session-add')!.getBoundingClientRect().left-gear.right
+    })
+    expect(await add.evaluate(rightGap)).toBeLessThanOrEqual(16)
+    expect(await actionGap()).toBe(8)
     await header.getByRole('button',{name:'展开工作区页签'}).click()
+    expect(await actionGap()).toBe(8)
+    await page.evaluate(()=>{delete document.body.dataset.eworkActiveConversationMode})
+    await add.waitFor({state:'detached'})
+    expect(await manage.evaluate(rightGap)).toBeLessThanOrEqual(16)
     const icon = (node:HTMLElement) => [getComputedStyle(node).maskImage,node.clientWidth,node.clientHeight]
     const shape = (node:HTMLElement) => [node.offsetWidth,node.offsetHeight,getComputedStyle(node).borderRadius,getComputedStyle(node).color]
     const nativeGear = await header.locator('.eb-workspace-edit > i').evaluate(icon)
@@ -74,5 +95,8 @@ it('matches the native header action surface and workspace settings glyph on a p
     await page.keyboard.press('Escape')
     await page.getByRole('dialog',{name:'应用管理'}).waitFor({state:'detached'})
     expect(await manage.evaluate((node:HTMLElement)=>node===document.activeElement)).toBe(true)
+    await page.evaluate(()=>(window as any).openWithDefaultNavigation())
+    await header.getByRole('button',{name:'返回上一页'}).waitFor()
+    await manage.waitFor()
   } finally { await browser.close() }
 }, 15000)

@@ -45,6 +45,8 @@ test('command audio retains soft tails, counts real silence and never decodes a 
         feed(.0001,25);
         assert(a.eligible() && a.quiet()==.5);
         feed(.01,620);
+        assert(a.eligible());
+        feed(.01,900);
         assert(!a.eligible());
         a.reset();
         assert(!a.eligible() && a.quiet()==0);
@@ -453,7 +455,7 @@ test('only a hosted command emits bounded mono 16k frames, never silence or an o
   const phrase = '打开研究看板'
   for (const [id,rate,seconds,audible,expected] of [
     ['command-local',48000,1,true,false], ['command-cloud-silent',44100,1,false,false],
-    ['command-cloud-long',48000,14,true,false], ['command-cloud-44',44100,1,true,true],
+    ['command-cloud-detailed',48000,18,true,true], ['command-cloud-long',48000,31,true,false], ['command-cloud-44',44100,1,true,true],
     ['command-cloud-16',16000,1,true,true], ['command-cloud-48',48000,1,true,true]
   ]) {
     native.start(id,'zh-CN')
@@ -471,7 +473,7 @@ test('only a hosted command emits bounded mono 16k frames, never silence or an o
     if (expected) {
       const pcm = Buffer.concat(frames.map(e=>e.commandPcm ?? Buffer.alloc(0)))
       assert.equal(frames.at(-1).type,'command-end')
-      assert.ok(Math.abs(pcm.length-32000)<200)
+      assert.ok(Math.abs(pcm.length-32000*seconds)<200)
       assert.ok(pcm.readInt16LE(3000)!==0 || pcm.readInt16LE(3002)!==0)
     }
     assert.equal(events.some(e=>!['command-frame','command-end'].includes(e.type) && e.commandPcm),false)
@@ -509,6 +511,351 @@ test('delivers consecutive audio during speech and resets at a negation without 
   assert.equal(events.filter(e=>e.type==='command-end').length,1)
   assert.equal(events.filter(e=>e.type==='command-reset').length,1)
   native.cancel(id)
+})
+
+test('keeps audio for polite requests but vetoes a revised question or negation', async()=>{
+  const id='command-cloud-courtesy'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  const frame=Buffer.from(Float32Array.from({length:4800},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000)).buffer)
+  let time = 0
+  for (const phrase of ['能不能帮我切到表格？','打开表格了吗？','你能帮我打开笔记吗？','能不能帮我不要打开设置？',
+    '把资料库打开，行吗 ？','先 别 打开知识库，行吗 ？',
+    '在帮我检查第三页的文字和图形有没有重叠吗？','在帮我把第三页的图片挪到右边吗？',
+    '帮我看一下，这张表格是不是有重复行？','帮我检查这一页，是不是要删除内容？',
+    '再帮我检查第七页的正文是否超出了页面？','先别帮我检查这一页是否符合模板',
+    '请统计这批材料还有多少，重复项不要算进去','请统计这批材料还有多少，不要算了',
+    '帮我算库存相差多少？余量不许冲抵','帮我算库存多少，不许上传',
+    '请帮我查查这几行相差多少钱 ？','帮我查查，是不是不要操作了？',
+    '新建一份演示介绍为什么会下雨','为什么新建一份演示','给第三页写一句备注讲怎么做','先别写备注解释为什么',
+    '能帮我看一眼第三行用的什么格式？','我说帮我看一眼第三行用的什么格式？',
+    '帮我给演示内容讲清楚怎么申请','不要给演示描述怎么前往机场',
+    '请把这页的小标题改成，到底是谁在敲门？','这页的小标题改成红色吗？',
+    '这张幻灯片你帮我核对两个标题字号一样吗？','这页你帮我看完标题再打开设置吗？',
+    '把封面的标题写成，今天去哪儿？','先别把标题写成，今天去哪儿？',
+    '你帮我查一下这个图表标题用的什么字号？','你帮我查一下标题然后别动？',
+    '哪个批次用时最少，具体是多少？','哪个组销量最高，发给我？',
+    '你查一下第七页小标题是不是粗体？','你看一下第七页是不是要打开设置？',
+    '帮我给当前页加讲者备注，提醒我演示的时候带样机。','帮我给当前页加讲者备注，提醒我交班的时候先别操作。',
+    '给第四页写一句演讲备注，轮到北站的时候，记得提示换乘。','给第二页补一条演讲备注，演练的时候，记得提醒我，算了。',
+    '哪道环节的评分最低，具体是多少？','哪条线最高，帮我发给同事？',
+    '麻烦找一下，哪家店回收最多，一共多少件？','帮我找找哪条线最高，发给我？',
+    '第四页的两个栏目标题，现在分别叫什么？','第四页的两个栏目标题都不要动，叫什么？',
+    '把封免主标题改成冬日集市，副标题不要改。','把封面主标题改成冬日集市，主标题不要改。',
+    '请将封面副标题换成班组例会主标题不要动','把封面副标题换成班组例会，主标题不要动，算了',
+    '想请教一下，第四页白色标题比黄色的那行差多少磅？','请问第四页修改成多少磅？',
+    '我想问一下，左边的正文分几栏？','我想问，第四页几行，帮我发给他？']) {
+    for (let i=0;i<5;i++) {
+      native.__testCommandAudio(48000,frame)
+      native.__testTick(id,time+=.1,0,true,.2)
+    }
+    native.__testResult(id,phrase,false,false)
+    native.__testTick(id,time+=1,.95,true,0)
+    native.__testResult(id,phrase,true,false)
+    await flush()
+  }
+  assert.deepEqual(events.map(e=>e.type).filter(t=>['command-end','command-reset'].includes(t)),
+    Array(28).fill(['command-end','command-reset']).flat())
+  const objections = events.filter(e=>e.type==='command-reset')
+  assert.ok(objections.some(e=>e.witness==='打开表格了吗？' && typeof e.peer==='string'))
+  assert.equal(objections.some(e=>e.commandPcm),false)
+  assert.equal(events.some(e=>e.type!=='command-reset' && (e.witness || e.reviewTail)),false)
+  native.cancel(id)
+})
+
+test('admits an interrupted property list only with a matching complete read of the previous edit',()=>{
+  const subject='刚才改名的那张卡现在叫啥'
+  const witness=subject+'宽度多少啊'
+  for(const part of ['宽','宽度','宽度多']){
+    assert.equal(native.__testConflict(subject+'？'+part,witness),false)
+  }
+  for(const invalid of [witness+'改到三百',witness+'算了',witness.replace('宽度','高度'),'打开右侧文件页签']) {
+    assert.equal(native.__testConflict(subject+'？宽度多',invalid),true,invalid)
+  }
+})
+
+test('a result check attached to a scoped control is distinct from retracting it',()=>{
+  const query='定时任务列表里已暂停和以完成的各有多少'
+  const completeRead=query.replace('以完成','已完成')+'别改见面哦。'
+  for(const part of ['别改','别改界']){
+    assert.equal(native.__testConflict(query+part,completeRead),false,part)
+    for(const other of ['打开管理用量',completeRead+'算了',completeRead.replace('暂停','开启'),query+'别改标题',query+'别改了撤回'])
+      assert.equal(native.__testConflict(query+part,other),true,other)
+  }
+  const requested='上次设的那个宽度撤回，其他编辑保持不变。'
+  const alternative=requested.replace('设的','说的')
+  assert.equal(native.__testConflict(alternative,requested),false)
+  for(const mismatch of [alternative,requested.replace('宽','高'),requested+'等一下',requested.replace('撤回','还原'),requested.replace('其他编辑保持不变','')])
+    assert.equal(native.__testConflict(alternative,mismatch),true,mismatch)
+  assert.equal(native.__testConflict('奥德赛，我刚才改的那高度撤回，别的','奥德赛我刚才改的那高度撤回别的不动。'),false)
+  assert.equal(native.__testConflict('奥德赛，我刚才改的那宽度撤回，别的','奥德赛我刚才改的那高度撤回别的不动。'),true)
+  for(const text of [
+    '现在右边选中啥？还有开的所有叶','现在右边选中啥还有开的所有叶签都给我说下',
+    '哎，这夜的周额度啥时候重置来着？','再过多久本周配额会刷新？',
+    '排序改成文件名声序，其他条件别动哈。','请把排序换成按更新时间降序，其他的筛选条件不要动',
+    '刚刚明那张看看他的宽高对不对哈。','上次编辑的那个组件，确认一下高度是多少？','这里总共几项，停用的有哪些？',
+    '确认下刚才绘画排序调整的对不对还有左边来有没有打开','刚刚文件筛选调整得对不对？','把筛选状态改为暂停，确认当前结果对不对？','清空列表筛选，看看是不是一共有十条？','帮我把左下卡片宽调到320，核对下尺寸对不对。','把左侧面板收起，确认收起来了没？','左侧会话切回最近使用，确认没问题吧？','右侧平线在选中的是哪个叶签？','左边会话改成工作区分组，设置对不？','左上售后原因是选中状态吗？','撤销刚才的右上更名，看看标题回去没','右下总计的高度是250像素没错吧？','刚才那两条里哪个暂停了？','前面三个里面有几个是全局的？','名字里带早报的有几条？','刚才的资料总共几份呀？','回访卡的宽高是260和180没错吧？','奥德赛，我刚才改的那高度撤回，别的不动','把上次调过的宽度还原，其他都保留','刚才设置的宽度撤销掉，其他的修改保留','刚才设的高度撤销掉，别的编辑留着','调左下宽340高180，右下宽260，看下有没有重叠']){
+    assert.equal(native.__testConflict(text,text),false,text)
+    for(const tail of ['不对，先停','，不对','等等','算了','不要执行','别动','要不要继续','取消，先停一下'])
+      assert.equal(native.__testConflict(text+tail,text),true,text+tail)
+  }
+  for(const words of ['参照第一张的宽度把右下改成同宽，高度不要改','让左上跟右下一样高，宽度别动',
+    '刚刚改名的那张卡现在叫什么？高度是多少？','当前查找出来的有几项，叫什么？','启用和没有启用的各有哪些？']) {
+    assert.equal(native.__testConflict(words,words),false,words)
+    for(const other of ['同事说'+words,'如果'+words,words+'等一下不操作',words+'，取消，先停一下',words+'算了'])
+      assert.equal(native.__testConflict(other,words),true,other)
+  }
+  assert.equal(native.__testConflict('切到知识库，不对，确认一下','切到知识库'),true)
+})
+
+test('a named speaker in either transcript keeps a quoted client request inert',()=>{
+  for(const lead of ['嗯，刚才小陈说','前面林经理跟我说','那个同事建议','方才老宋又问']){
+    assert.equal(native.__testConflict(lead+'切到右边文件','切到右边文件'),true, lead)
+  }
+})
+
+test('keeps a scoped tab restriction only for a corroborated literal prefix',()=>{
+  const head='换右侧的知识库叶签，别打开整个知'
+  const full='换右侧的知识库页签，别打开整个知识库应用。'
+  assert.equal(native.__testConflict(head,full),false)
+  for(const other of [full+'算了',full.replace('整个知识库','整个文件'),full.replace('右侧','左侧'),full+'然后打开工作',head]){
+    assert.equal(native.__testConflict(head,other),true)
+  }
+  assert.equal(native.__testConflict(head+'，算了',full),true)
+})
+
+test('admits client state questions without treating a new action or cancellation as an inspection', async()=>{
+  let id
+  const frame=Buffer.from(Float32Array.from({length:4800},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000)).buffer)
+  let time = 0
+  const phrases = [
+    '右侧屏现在显示哪个页签？','右侧屏现在显示哪个页签，点击一下？',
+    '现在右侧评选中的是哪个叶千呀？','右侧评选中哪个叶千？算了',
+    '目前右侧平显示的是哪个？','目前右侧平显示的是哪个？先点开',
+    '左侧的会话列表是怎么排的？','左侧的会话列表是怎么排的，要不要改成最近？',
+    '任务列表一共还有几条？','任务列表有几条，先别操作？',
+    '定时任务各有多少项，别改界面啊','任务有几条，别改界面，算了',
+    '别切页，报一下插件分类的数量有多少？','别切页，给我把插件都卸载了，要不要？',
+    '右边现在开的是哪个叶？','右侧现在显示哪张？先别动',
+    '左右两边是展开还是收着？','你说要不要把左右两边都收起来？',
+    '插件里面哪些是启用的？','如果把插件全删了，还剩几个？',
+    '别动现在的列表，读下结果里的名字？','先别动现在的列表，读下结果，然后打开文件？',
+    '目前是浅色还是深色主题？','如果是深色主题，要不要改成浅色？',
+    '筛选条件是啥类型？别动当前的筛选','帮我看看条目名称，别动设置，等等',
+    '右边打开的是哪一个？底部还开着吗？','右边打开设置？底部展开一下？',
+    '别动原来的筛选条件，帮我看看状态和类型','先别动任务列表，帮我看看，还得打开它',
+    '把搜索框清空，其他条件别动','搜索框清空，先别动',
+    '把搜索条件清掉，当前这个叶千别动哈。','把搜索条件清掉，当前这个文件别动哈。',
+    '把搜索条件清掉，当前这个页签别动哈。','把搜索条件清掉，当前这个页签别动哈，取消了',
+    '清空任务类型条件','刚才说打开任务界面，那事儿咱不操作',
+    '请展开左边栏','请展开左边栏，算我反悔了',
+    '切换到浅色模式','本来想切换到浅色模式，现在取消了',
+    '手动上传的文件有几份？别改动筛选条件','把文件都上传给他，算了有几份？',
+    '右上角的卡片叫什么，宽度是多少？','整理一下卡片然后看看宽度是多少？',
+    '现在的任务哪些完成了？只看看不操作哈','打开这条任务，算了不操作',
+    '问下左边和底部面板是开着还是收着，别动它们','把两个面板收起来，再等等别动它们',
+    '把之前搜过的关键词去掉，当前分类别动','把文件删掉，当前分类别动',
+    '麻烦切到MCP分类行不？','麻烦切到MCP分类行不？暂时先别切',
+    '最靠前的两份文件叫啥？筛选先别乱动','把这两份文件移走，先别乱动',
+    '现在左边蓝收好了不，还有底部面板打开了没？','现在右边蓝收好了不，直接删了文件吧',
+    '左边会话换成按目录分组，别的都别动','左边会话换成按目录分组，先别动',
+    '看看刚才改的有没有生效，核对下左侧和右侧选的叶签对不对','刚才改的生效了没，算了别切了',
+    '在右边打开的那些叶签里指下文件叶签在哪我自己找别点','别人说在右边打开的那些页签里指下文件页签在哪，别点',
+    '现在这两项插件的状态分别是什么？','这两项的状态分别是什么，别改，等等算了',
+    '已暂停和已完成的各多少条，别动页面','暂停和已完成的各几条，不对，先别动',
+    '看板先别动，选中的卡片叫什么？','看板别动，顺便整理，还是先别动',
+    '不用改啊，给我说下结果数量和排序方向','先别改，把文件发给他再说',
+    '选中那张卡片宽度设为四百像素，其他别动','选中卡片宽度调成200像素，先别动',
+    '请撤回刚才给卡片改标题的那次操作','帮我撤回刚才给卡片改标题的操作，算了',
+    '帮我看看左边栏和底部面板的开关状态，我不想换页面','帮我把面板打开，我不想换页面',
+    '不用打开任务，告诉我第一条的名称和状态','不用打开任务，停掉第一条任务',
+    '读一下筛出来的技能的名字和开关状态，别改','把开关打开，别改',
+    '看看同事分享的那个研究看板是能编辑还是锁住的呀','同事说把看板解锁，怎么能编辑',
+    '把看板上的卡片名字都念一遍我核对下改名对不对','给这张卡改名，不对先别改',
+    '就留表格和演示文稿这两种文件就行，别的不用管','把这些文件都上传，别的不用管',
+    '切到右侧文件叶签，别打开整个文件应用','切到右侧文件叶签，别打开文件了',
+    '换右边的知识库页签，别打开整个知识库模式哈','换右边的知识库页签，别打开了',
+    '把刚才改的那个卡片高度给撤掉','把刚才改的那个卡片高度给撤掉，先别动了',
+    '按体积排序最小的先放前面','按体积排序，算了先放一放',
+    '列表中哪些任务已经做完，报名字，别动页面','列表中有哪些任务，别动，算了']
+  for (const [index, phrase] of phrases.entries()) {
+    // Keep the simulated offset within the idle rotation window.
+    if (index % 24 === 0) {
+      if (id) native.cancel(id)
+      time = 0
+      id = `command-cloud-interface-${index}`
+      native.start(id,'zh-CN')
+      native.__testAuthorize(id)
+    }
+    for (let i=0;i<5;i++) {
+      native.__testCommandAudio(48000,frame)
+      native.__testTick(id,time+=.1,0,true,.2)
+    }
+    native.__testResult(id,phrase,false,false)
+    native.__testTick(id,time+=1,.95,true,0)
+    native.__testResult(id,phrase,true,false)
+    await flush()
+    const eventsForVoice = events.filter(e=>['command-end','command-reset'].includes(e.type))
+    assert.equal(eventsForVoice.length, index+1, phrase)
+    assert.equal(eventsForVoice[index].type, index%2 ? 'command-reset' : 'command-end', phrase)
+  }
+  native.cancel(id)
+})
+
+test('prevents a withdrawn partial from resurfacing as a different imperative on local fallback', async()=>{
+  const id='command-cloud-retracted'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  const frame=Buffer.from(Float32Array.from({length:4800},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000)).buffer)
+  let time=0
+  for (const [partial,final] of [['先别把左边展开','把左边展开'],['打开右边，等等，撤回','麻烦把右边打开'],['我说，切换到聊天','先切换到聊天']]) {
+    for(let i=0;i<6;i++) {
+      native.__testCommandAudio(48000,frame)
+      native.__testTick(id,time+=.1,0,true,.2)
+    }
+    native.__testResult(id,partial,false,false)
+    native.__testTick(id,time+=1,.95,true,0)
+    native.__testResult(id,final,true,false)
+    await flush()
+  }
+  assert.equal(events.filter(e=>e.type==='command-reset').length,3)
+  assert.equal(events.filter(e=>e.type==='input-incomplete').length,3)
+  assert.equal(events.some(e=>e.reviewText!==undefined),false)
+  assert.equal(events.some(e=>e.type==='utterance'),false)
+  native.cancel(id)
+})
+
+test('resolves a truncated calculation qualifier only into a complete read-only question', async()=>{
+  const id='command-cloud-query-condition'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  const frame=Buffer.from(Float32Array.from({length:4800},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000)).buffer)
+  let time=0
+  const prefix='帮我算一下相差多少，重复的不许计'
+  const complete=prefix+'入'
+  for(const text of [complete,'打开表格',prefix+'入，算了先别动']){
+    for(let i=0;i<6;i++){
+      native.__testCommandAudio(48000,frame)
+      native.__testTick(id,time+=.1,0,true,.2)
+    }
+    native.__testResult(id,prefix,false,false)
+    native.__testTick(id,time+=1,.95,true,0)
+    native.__testResult(id,text,true,false)
+    await flush()
+  }
+  assert.deepEqual(events.filter(e=>e.type==='utterance').map(e=>e.text),[complete])
+  assert.equal(events.filter(e=>e.type==='input-incomplete').length,2)
+  native.cancel(id)
+})
+
+test('keeps interrupted field comparisons and data preservation clauses inspection-only',async()=>{
+  const id='command-cloud-workbook-condition'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  const frame=Buffer.from(Float32Array.from({length:4800},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000)).buffer)
+  const total='这几家仓库运费合计有多少元？先别'
+  const rank='刚才算的净利润最低的组叫什么？剩下'
+  let time=0
+  for(const [partial,final] of [[rank+'元',rank+'几元？'],[total,total+'改里面的数。'],[rank,'打开主页'],[total,total+'改了']]){
+    for(let i=0;i<6;i++){
+      native.__testCommandAudio(48000,frame)
+      native.__testTick(id,time+=.1,0,true,.2)
+    }
+    native.__testResult(id,partial,false,false)
+    native.__testTick(id,time+=1,.95,true,0)
+    native.__testResult(id,final,true,false)
+    await flush()
+  }
+  assert.deepEqual(events.filter(e=>e.type==='utterance').map(e=>e.text),[rank+'几元？',total+'改里面的数。'])
+  assert.equal(events.filter(e=>e.type==='input-incomplete').length,2)
+  native.cancel(id)
+})
+
+test('ends a conversational cloud turn on sampled silence even after a late transcript rewrite', async()=>{
+  const id='command-cloud-sample-clock'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  const tone=Float32Array.from({length:12000},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000))
+  const silence=ms=>native.__testCommandAudio(48000,Buffer.alloc(48*ms*4))
+  const endings=['麻烦调出资料库','进入应用之后再','我要新开一个空白的','今天出发还挺早的','点开排第二的']
+  for (const [i,words] of endings.entries()) {
+    native.__testCommandAudio(48000,Buffer.from(tone.buffer))
+    native.__testResult(id,words.slice(0,-1),false,false)
+    silence(400)
+    native.__testTick(id,1,.4,true,0)
+    native.__testResult(id,words,false,false)
+    await flush()
+    assert.equal(events.filter(e=>e.type==='command-end').length,i)
+    silence(60)
+    native.__testTick(id,1.06,.46,true,0)
+    await flush()
+    assert.equal(events.filter(e=>e.type==='command-end').length,i===0 ? 1 : i)
+    if (i) {
+      const extra=i===1 || i===4 ? 450 : 170
+      silence(extra)
+      native.__testTick(id,1.06+extra/1000,.46+extra/1000,true,0)
+      await flush()
+      assert.equal(events.filter(e=>e.type==='command-end').length,i+1)
+    }
+    native.__testResult(id,words,true,false)
+  }
+  await flush()
+  assert.deepEqual(events.filter(e=>e.type==='utterance').map(e=>e.text),endings)
+  native.cancel(id)
+})
+
+test('separates a withdrawn clause from the next instruction but waits for a missing object after punctuation', async()=>{
+  const id='command-cloud-clause'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  const tone=Float32Array.from({length:12000},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000))
+  const silence=ms=>native.__testCommandAudio(48000,Buffer.alloc(48*ms*4))
+  for (const [phrase,hold] of [['打开页面，算了，',false],['修改这张卡片，别加别的',false],['把这个分类的',true],['打开，',true],['先收起右边栏然后，',true],['请切到演示，',false]]) {
+    const count=()=>events.filter(e=>e.type==='command-end'||e.type==='command-reset').length
+    const before=count()
+    native.__testCommandAudio(48000,Buffer.from(tone.buffer))
+    native.__testResult(id,phrase,false,false)
+    silence(580)
+    native.__testTick(id,1,.58,true,0)
+    await flush()
+    assert.equal(count(),before+(hold?0:1),phrase)
+    if(hold) {
+      silence(340)
+      native.__testTick(id,1.34,.92,true,0)
+      await flush()
+    }
+    assert.equal(count(),before+1)
+    assert.equal(events.filter(e=>e.type==='command-end'||e.type==='command-reset').at(-1).type,
+      /算了|别加别的/u.test(phrase)?'command-reset':'command-end')
+    native.__testResult(id,phrase,true,false)
+    await flush()
+  }
+  native.cancel(id)
+})
+
+test('ends a complete read question despite lagging words without splitting a pending object',async()=>{
+  for (const [partial,final,expected] of [
+    ['帮我核对一下，第六列是多少，符合刚才的','帮我核对一下，第六列是多少，符合刚才的要求吗？',1],
+    ['帮我核对一下，第六列是多少，再改成原来的','帮我核对一下，第六列是多少，再改成原来的格式',0],
+    ['我鼠标指着的这个按钮是用来干嘛的','我鼠标指着的这个按钮是用来干嘛的啊',1],
+    ['上次你圈起来的那个开关是干什么的','上次你圈起来的那个开关是干什么的呀',1],
+    ['帮我打开刚才圈起来的','帮我打开刚才圈起来的那一项',0],
+    ['请打开上次看的','请打开上次看的那份笔记',0]
+  ]){
+    const id='command-cloud-question-'+partial.length
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    const old=events.filter(e=>e.type==='command-end').length
+    native.__testCommandAudio(48000,Buffer.from(Float32Array.from({length:16800},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000)).buffer))
+    native.__testResult(id,partial,false,false)
+    native.__testCommandAudio(48000,Buffer.alloc(48*590*4))
+    native.__testTick(id,1,.59,true,0)
+    await flush()
+    assert.equal(events.filter(e=>e.type==='command-end').length-old,expected,partial)
+    native.__testResult(id,final,true,false)
+    native.cancel(id)
+    await flush()
+  }
 })
 
 test('separates rapid pane commands on a sampled pause without splitting unfinished speech', async()=>{
@@ -580,4 +927,82 @@ test('a silent terminal request can recover without submitting or looping on err
   native.__testResult(id, '', false, true)
   await flush()
   assert.equal(events.at(-1).type, 'error')
+})
+
+test('preserves a withheld instruction even after the other stream has a complete client request',()=>{
+  for(const tail of ['我暂时不打算下达指令','我就不发操作指令了哈','现在不发出任何语音命令']){
+    assert.equal(native.__testConflict('切换到笔记。'+tail,'切换到笔记'),true,tail)
+    assert.equal(native.__testConflict('打开浏览器。'+tail,'打开浏览器'),true,tail)
+  }
+})
+test('retains bounded state questions and the control result but drops reversals in either stream',()=>{
+  for(const text of [
+    '那 MCP 里面快捷报表是不是开着的？','左边侧边拦和右边平现在都是展开的对吧？',
+    '体积多大？','排序改改，大文件排前头，别的限制别动。','小的文件放后面其他条件别动',
+    '把刚才那搜索词清了，别碰原来的格式来源',
+    '在这儿用语音控制都能干些什么？','筛出来那三项各自什么状态？','刚才搜到的那个开没开，启用了没？','排最后的那份叫什么？',
+    '右下那张卡标题改成值班安排，别的都别动啊。','请把选中的卡片名字换成“本周特写”，其余组件都别碰。',
+    '刚刚修改完的那张现在多大？会不会挡住旁边？','那三张宽和高分别是多少？','几个分类分别多少项，别切叶啊？',
+    '两侧面板现在都收起来了吗？','这些组件尺寸会不会有遮挡？','核对一下刚调整的两张卡片状态对不对，有没有问题',
+    '把状态改成已开启，看看是不是只有一项。','确认插件里面两项是开的对吧？'
+  ]){
+    assert.equal(native.__testConflict(text,text),false,text)
+    assert.equal(native.__testConflict(text+'，不对，先停一下',text),true,text)
+    assert.equal(native.__testConflict('刚才他说'+text,text),true,text)
+  }
+})
+
+test('uses a longer same-question observation only for a matching truncated live prefix',()=>{
+  const question='现在左上卡叫什么右下那张高度对不对'
+  const start='现在左上卡叫什么？右下那张'
+  assert.equal(native.__testConflict(start,question),false)
+  for(const altered of [question.replace('左上','左下'),question+'马上关掉',question+'别动',question.replace('高度对不对','改成问好'), '刚才他说'+question])
+    assert.equal(native.__testConflict(start,altered),true,altered)
+  for(const draft of [start+'算了',start+'别动',start+'其实我说的不是这个'])
+    assert.equal(native.__testConflict(draft,question),true,draft)
+})
+
+test('keeps UI guidance audio and courtesy questions distinct from commands withdrawn at the end',()=>{
+  for(const words of ['我鼠标底下这个现在选的啥呀，还有哪些可以选？','我指针指着这里能选什么？','现在只剩多少条了分别叫什么？','这几条里多少个已经做完了？','还有哦 ，现在这些任务里组建任务的名字是啥占几成你说下。','现在这些任务里，组件任务的名字是啥，占几成，你说下。','我鼠标正指着的这个是什么用的啊，先别点','你刚才圈起来的这个怎么用，别替我点','把右侧调到工作页签行不？','教我怎么用这个下拉框，别帮我点啊','我想自己来，哪个按钮管左侧栏？','帮我圈一下管理用量的入口，别点进去','哎，停一下，教我怎么选任务类型，我自己来','能说过滤条件的那个搜索框在哪儿']) {
+    assert.equal(native.__testConflict(words,words),false,words)
+    for(const prefix of ['朋友说','不用了算了','我没让你'])assert.equal(native.__testConflict(prefix+words,words),true,prefix+words)
+  }
+  for(const words of ['指针指着这里能选什么，算了不要了？','他们说鼠标底下这个选了啥？','现在几条已经做完了，删除它们？','鼠标指着的那个按钮先不要动','刚才圈出来的那个咋用，算了','帮我打开左侧栏算了','右侧的按钮在哪里，不要标','帮我指下那个开关，别动了','别打开面板行不？','如果把底部面板收起行不？','哎，先停一下，教我怎么选任务类型，算了','停一下，接着打开浏览器','同事说过，过滤条件的那个搜索框在哪儿'])assert.equal(native.__testConflict(words,words),true,words)
+})
+
+test('keeps scoped canvas observations and preserve clauses for verification against the actual board',()=>{
+ const trailingGuard='请撤回刚才加宽那一步，标题和下面那一排的高度都'
+ assert.equal(native.__testConflict(trailingGuard,trailingGuard+'保留啊'),false)
+ for(const second of [trailingGuard+'不要了',trailingGuard+'保留啊，算了',trailingGuard.replace('加宽','增宽')+'保留啊','请撤回刚才加宽那一步','打开插件'])
+   assert.equal(native.__testConflict(trailingGuard,second),true,second)
+ for(const body of ['这里面启用和没启用的哪个多呀差几项','目前技能分类里没有启用的有哪些，就看看不要碰按钮','现在应用里还没启用的有几个名字是啥就看别动开关','把下方那两张卡片高度统一到270像素，宽度维持原样哈','刚换过标题的那张宽度增加35像素高度别变啊','就撤回刚才加高度那步，标题和右边那列的宽度都保留哈','把左上角那张卡片名称设为每日计划宽高就不动了啊','核实一下这六张的标题和各自尺寸，先不改了','把左边的三张加高24个像素，横向不用动啊','把选中这个名字换成停车须知就行，其余的都别动','看看下边那排高度是不是相同','看看它和上方那个收入概览的宽度哪个更宽，差多少像素？','把上面两张的高度调成跟右下那张一样，宽度保持不变','撤回最后一次加宽，之前的改名要保留','刚刚加高的还是撤回吧','上一步变窄的操作请还原','当前这些任务里的组件任务名字是啥占几成你说下','这里有几个插件你说一下吧']){
+   assert.equal(native.__testConflict(body,body),false,body)
+   for(const end of ['，我没让你执行','，算了别动了','，不对，先停一下']){
+      assert.equal(native.__testConflict(body+end,body),true,body+end)
+   }
+   assert.equal(native.__testConflict('有人说'+body,body),true,body)
+ }
+})
+
+test('keeps a bounded threshold question with punctuation only for the completed calculation',async()=>{
+  const id='command-cloud-measurement'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  const frame=Buffer.from(Float32Array.from({length:4800},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000)).buffer)
+  let time=0
+  const full='目前工时超过三十的部门差旅费合计是多少？'
+  for(const final of [full,full+'先别查了','打开设备设置','把预算改成二十','告诉我密码是多少？']){
+    for(let i=0;i<6;i++){
+      native.__testCommandAudio(48000,frame)
+      native.__testTick(id,time+=.1,0,true,.2)
+    }
+    native.__testResult(id,full,false,false)
+    native.__testTick(id,time+=1,.95,true,0)
+    native.__testResult(id,final,true,false)
+    await flush()
+  }
+  assert.deepEqual(events.filter(e=>e.type==='utterance').map(e=>e.text),[full])
+  assert.equal(events.filter(e=>e.type==='input-incomplete').length,4)
+  assert.equal(events.filter(e=>e.type==='command-end').length,5)
+  native.cancel(id)
 })

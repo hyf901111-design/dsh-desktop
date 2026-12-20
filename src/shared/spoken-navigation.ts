@@ -1,0 +1,445 @@
+// Produce candidates, never actions. The regular command parser still has
+// to resolve every UI label and check ownership of each list selection.
+const qualifier = /^(?:(?:嗯|呃|啊|哎|那个|那就|那咱们|咱们|这就|这[次回](?:可以|先|咱们)|接下去|那(?=去|先|再|给|帮|开|回|把|切|进|看|换)|还是(?=给我|帮我|请|麻烦)|直接|好[的了]?|行了|现在|然后|接着|接下来|先|再|就|也|还要|顺便|顺手|请你?|麻烦你?|劳驾|你帮我|你给我|帮忙|帮我|给我|替我|带我|让我|我想要?|我需要|我要|我先|我再|从这[儿里])[，,、\s]*)+/u
+const request = /^(?:请问)?(?:你|您)?(?:可不可以|能不能|能否|可以|能|方便)(?:请你)?/u
+const tag = /[，,]?(?:好不好|行不行|好[吗么]|行[吗么]|可以[吗么]|成吗|成不成|可以不|行不)[呀啊]?[?？]?$/u
+const suffix = /(?:一下下?|一下子|(?<!底)下)?(?:吧|啊|呀|啦|呗|哈|哦|噢|嘛)?(?:[，,]?谢谢你?)?$/u
+const literal = /[「」“”《》"'\r\n]|名为|叫(?!出)做?|标题|输入|键入|填入|粘贴|写入|网址|https?:|发给|转发/u
+const unsafe = /不要|别|不想|不对|没让|没有|不许|不是|不必|不用再|用不着|禁止|算了|等等|等一下|如果|要是|假如|比如|刚才说|怎么|为什么|是否|告诉|他说|她说|我说|你说|的时候|然后再说|删除|清除|清空|提交|发送|付款|支付|转账|授权|密码|验证码/u
+
+// Recognize changes of mind before either a shortcut or the desktop fallback.
+// A dictated message or quoted passage can itself contain such language.
+export function withdrawnRequest(text: string) {
+  // Punctuation (including a missing comma) and segmentation are unstable
+  // while someone interrupts an instruction. Only a dictation payload can
+  // own the words after its field verb.
+  const request = text.replace(/\s+/gu,'').split(/输入(?!框)|填写|键入|填入|粘贴/u,1)[0]!
+  // The tail of a correction governs the whole instruction, including
+  // reported speech. ASR can insert punctuation inside even a short veto.
+  const compact = request.replace(/[，,。！？!?、；;]/gu,'')
+  if (/(?:我(?:们)?|这回|这次|现在)?(?:就|先|还|暂时)?(?:没(?:有)?|不(?:打算|准备|是要)?)(?:发出?|发送|下达|下|给你下|提)(?:任何|什么|这个|这条)?(?:操作|控制|执行|语音)?(?:指令|命令)/u.test(compact)) return true
+  // A spoken suspension and a retraction at the end of an instruction
+  // must both reach the same gate, including on the document path.
+  if (
+    /^(?:请|麻烦|帮我|先|稍微|暂时|给我|你){0,4}hold(?:住|一下|一会儿?|on|$)/iu.test(compact) ||
+    /(?:操作|指令|修改|命令|改动|要求|说的|那句|这句|刚才的|那个)(?:现在|刚才|先|就|都|暂时){0,3}(?:不算数|不作数|作废)(?:了|啦|吧|啊|哦|哈){0,3}$/u.test(
+      compact,
+    )
+  )
+    return true
+  // An imperative attributed to another speaker may survive as a clean
+  // command in one transcript. Check attribution before routing or review.
+  if (/(?:说|讲|提到|表示)(?:过|了)?(?:他|她|自己|对方|他们|她们)(?:刚才|现在|还|也)?(?:想|打算|要|希望|准备|要求|让)/u.test(compact)) return true
+  if (/(?:^(?:哎|啊|嗯|诶|那个|对了){0,3}|刚刚?|刚才|之前|方才|上次|昨天|上午|前面)(?:那个|这位|那位)?(?:(?:小|老)[\u3400-\u9fff]{1,2}|[\u3400-\u9fff]{0,3}(?:老师|经理|主管|同事|组长|总监|同学|主任|同伴|同桌|总)|有人|别人|对方)(?:刚才|刚刚?|还|又|特意|也|之前|曾经)?(?:跟[我你他她]|对[我你他她])?(?:说|问|要求|建议|提到|提议|让[我你]|叫[我你])/u.test(compact)) return true
+  if (/不(?:再|要再|用再|要|用)?(?:给我|帮我)?(?:操作|执行|动手|弄了|做了|干了|改了|换了|开了|去做)|(?:不必|不用|无需)(?:真的?|再)?(?:去|做|执行|处理)|(?:刚[刚才]|之前|方才|上次)(?:我们?|他说|她说|你)?说(?:过|的|要|让|把|帮|请|清|切|打|关|改|换|搜|收|删|设)|本来(?:想|是要|打算)|反悔|(?:当|就当)(?:我)?没说|没(?:有)?(?:叫|要求|同意|批准)(?:你|真|要|去|执行|操作)?|(?:先|现在|还是|这次|就)?取消(?:了|吧|哈|呗|命令|这次|刚刚|我的请求)|作废|收回(?:我|刚[刚才]|上[一条])/u.test(compact)) return true
+  if (/作罢|作废吧|先搁置|不弄了|先放一放|等等|等一等|稍等|打住|撤回(?:刚才|刚刚|上|这|前|$|[，,。!！])|改主意|不对|算了|停在这|先停|别动|不要了|没(?:有)?让你|先别|别再|别(?:执行|继续|操作|点击|发送|提交|动手)|(?:停下|取消)(?:操作|执行|刚才|这条)/u.test(request)) return true
+  if (literal.test(text)) return false
+  return /(?:算了|说错了|口误|等一等|等一下|先别|先不|别点|不要再|别打开|不对|还是不要|取消刚才|说反了|先等等|等会儿?再|先停一下)/u.test(text)
+}
+
+// Aliases are matched only against a complete UI noun, never inside a title,
+// a search term, or an application name when another window has the focus.
+const aliases: [RegExp,string][] = [
+  [/^(?:主界面|起始页|主屏|开始页|工作台首页|工作区首页|工作页|工作模式|工作)$/u,'工作首页'],
+  [/^(?:(?:当前|这个|本)应用的?(?:主页|首页|欢迎页)|应用主页)$/u,'应用首页'],
+  [/^(?:投研|研报看板|研究板|研究面板|投研看板|研究画布|投研工作台|研究工作区)$/u,'研究看板'],
+  [/^(?:笔记本|记笔记|写笔记|做笔记|随手记)$/u,'笔记'],
+  [/^(?:表|工作表|工作簿|电子表|做表格?|制表)$/u,'表格'],
+  [/^(?:演示稿|做演示(?:文稿)?|做幻灯片|做PPT|幻灯|幻灯片演示|PPT演示|PPT演示文稿)$/iu,'演示'],
+  [/^(?:(?:图片|图像)(?:生成|制作|编辑|画布)|生图|绘图|画图|图片工作台|作图)$/u,'图像工厂'],
+  [/^(?:消息中心|聊天消息|即时消息|消息列表|聊天窗口)$/u,'消息'],
+  [/^(?:网页浏览器|网页浏览|内置浏览器)$/u,'浏览器'],
+  [/^(?:任务计划|定时任务列表|定时任务管理|计划任务列表)$/u,'定时任务'],
+  [/^(?:插件管理|插件管理中心)$/u,'插件中心'],
+  [/^(?:已安装的插件|我的插件)$/u,'已安装插件'],
+  [/^(?:技能库|我的技能|插件技能)$/u,'技能列表'],
+  [/^(?:知识库记忆|经验和记忆|经验记忆)$/u,'经验记忆'],
+  [/^(?:知识库文件|知识库资料|知识库的文件|知识库里的文件)$/u,'文件资料'],
+  [/^(?:偏好设置|首选项|客户端设置|设置菜单|设置窗口)$/u,'设置'],
+  [/^(?:探索菜单|探索窗口|探索栏|探索中心|探索入口)$/u,'探索'],
+  [/^(?:应用中心|全部应用|所有应用|应用大全)$/u,'应用程序'],
+  [/^(?:快捷开始|快速入门)$/u,'快速开始'],
+  [/^(?:资料库|知识中心)$/u,'知识库'],
+  [/^(?:插件商店|扩展商店)$/u,'插件市场'],
+  [/^(?:壁纸|主题和壁纸|主题与壁纸|背景壁纸)$/u,'主题壁纸'],
+  [/^(?:应用管理|我的应用|管理应用|管理我的应用|我的应用管理)$/u,'管理我的应用'],
+  [/^(?:创建应用|新建应用|应用工厂)$/u,'创建应用'],
+  [/^(?:搜索|搜索框|搜索窗口|搜索栏|搜索面板|搜索对话框|(?:历史)?(?:会话|对话|聊天记录)(?:的)?搜索(?:框|窗口|栏|面板)?|搜索(?:会话|对话))$/u,'会话搜索'],
+  [/^(?:(?:(?:屏幕|控件|按钮|界面)(?:上的?)?)?(?:编号|序号|数字标记|数字编号|数字标签)|(?:屏幕|控件|按钮|界面)上的?数字)$/u,'编号'],
+]
+
+function controlNoun(raw: string): string {
+  // A location may be a description of the tool ("写…的地方"), not a
+  // document. Keep the entire noun bounded, including the trailing head.
+  const tool = /^(?:用来|可以)?(?:做|写|记|制作|编辑|处理|画|搞|管|挑|选|搭建|开发)?(做表|制表|记事|研究看板|研究|投研|看板|演示文稿|演示|幻灯片|表格|电子表格|笔记|壁纸|图片|PPT|应用)的(?:那|这)?一?个?(?:看板|工作台)?(?:地方|应用|工具|界面|页面|功能|入口|模块|工作台|看板)$/iu.exec(raw)
+  if (tool) {
+    const name = tool[1]!
+    if (name==='应用') return /^(?:用来)?(?:做|制作|搭建|开发)应用/u.test(raw) ? '创建应用' : raw
+    if (name==='记事') return '笔记'
+    return controlNoun(name)
+  }
+  if (/^(?:我(?:自己)?)?(?:装好|安装好|已安装|装过)的?(?:那些|这些|所有)?(?:插件|扩展)(?:列表)?$/u.test(raw)) return '已安装插件'
+  if (/^我(?:自己)?(?:创建|开发|制作|做|搭建)(?:过|好)?的(?:那些|这些|所有)?应用(?:程序)?(?:列表|都?有哪些)?$/u.test(raw)) return '管理我的应用'
+  if (/^探索(?:页面?|面板|界面|业)?(?:里面?|中|下)的?(?:有(?:些)?什么|有哪些|全部|所有)?应用程序$/u.test(raw)) return '应用程序'
+  // A child of a named section is more specific than its container.
+  // Do this before stripping suffixes such as "页签" or "那一栏".
+  const sectionName = raw.replace(/(?:[这那]一?[个项栏页]|[这那]一?个(?:标签|页面|入口|选项|页签)|页签|页面|标签页)$/u,'')
+  const integration = /^(?:插件|扩展)(?:中心)?(?:里面?|中|下(?:面)?)?的?(?:管理)?(市场|商店|技能(?:列表)?|MCP|应用(?:列表)?|已安装(?:的?插件)?)$/iu.exec(sectionName)
+  if (integration) {
+    const name = integration[1]!.toUpperCase()
+    return /^技能/u.test(name) ? '技能列表' : name==='MCP' ? 'MCP' : /^应用/u.test(name) ? '插件的应用列表' :
+      /^已安装/u.test(name) ? '已安装插件' : '插件市场'
+  }
+  const sectionTab = /^知识库(?:里面?|下面?|中|内)的?(文件(?:资料)?|资料|经验记忆|记忆)$/u.exec(sectionName)
+  if (sectionTab) return sectionTab[1]!.endsWith('记忆') ? '经验记忆' : '文件资料'
+  const explorer = sectionName.replace(/^探索(?:页面?|面板)?(?:那里|这里|里面?|下面|中|内)?的?(?:看一?看|瞧瞧|看看)?/u,'')
+  if (/^(?:我的?)?(?:本周|这周|今天|订阅|[五5]个?小时)的?(?:额度|用量|配额|余量|可用额度)(?:还剩多少|还剩多少了|剩多少|还有多少|用了多少|使用情况)?$/u.test(explorer)) return '管理用量'
+  if (/^(?:[这那]个|写|记|做)?(?:笔记|表格|研究看板|幻灯片|演示文稿|演示|知识库|定时任务|设置|插件中心|管理我的应用|主题壁纸)[这那]一?个(?:页面|标签|页签|应用|选项|地方|功能|界面)$/u.test(raw))
+    return raw.replace(/^(?:[这那]个|写|记|做)/u,'').replace(/[这那]一?个.+$/u,'')
+  const noun = raw.replace(/^(?:奥德赛|EWork|Odyssey)(?:里面?|中)?的?/iu,'')
+    .replace(/^(?:最初|最开始|原来|起初)的?(?=[这那]一?个(?:工作)?[主首]页)/u,'')
+    .replace(/^(?:[这那]一?[个项块栏]|一[个份篇张]|屏幕上面?的?|界面上的?)/u,'')
+    .replace(/(?:的?那一?个|[这那]一?[块项栏]|[这那]个地方|这部分|那部分)$/u,'')
+    .replace(/(?:那页|这页|那边|这边|那里|这里|里边|里面|那儿|这儿|里|[这那]一?(?:页|项|栏)|[这那]个(?:页面|模式|应用|界面|功能))$/u,'')
+  if (/^(?:偏好|应用)?设置(?:页面?|面板|窗口|界面|选项)?$/u.test(noun)) return '设置'
+  if (/^探索(?:界面|页面?|菜单|面板|窗口)$/u.test(noun)) return '探索'
+  if (/^[左右](?:侧[屏平]|边屏)$/u.test(noun)) return noun[0]+'侧栏'
+  const side = /^(左|右)(?:侧|边|面|手边|手侧|手|方)?的?(?:这|那)?(?:一?长?[个块条列排溜摊])?(?:侧边栏|侧栏|边栏|栏|侧面板|面板|工具条|工具栏|导航栏|菜单栏|菜单|导航|会话列表|列表|边的栏|窗口|栏位|对话框)?$/u.exec(noun)
+  if (side && noun.length>1) return side[1]+'侧栏'
+  if (/^(?:最)?(?:底部|底下|下面|下方|下边)的?(?:那|这)?(?:一?[个块条排])?(?:面板|栏|工具栏|工具条|窗口|底栏|抽屉)?$/u.test(noun)) return '底部面板'
+  const tab = /^右(?:侧|边|面|手边)(?:侧边栏|边栏|栏|屏|面板)?(?:里面|里)?的?(?:那个|这个)?(工作|文件|知识库|对话|聊天|会话|(?:跟|和)(?:助手|智能体)聊天)(?:的?地方|页签|标签页|面板|窗口|页|栏|列表|区|那一栏|这一栏|那边)?$/u.exec(noun)
+  if (tab) return '右侧'+(/聊|会话/u.test(tab[1]!)?'对话':tab[1])
+  if (/^(?:左边的?|左侧的?)?(?:导航栏|导航菜单|侧边菜单|边栏)$/u.test(noun)) return '左侧栏'
+  if (/^(?:对话|聊天)(?:面板|侧栏)$/u.test(noun)) return '右侧栏'
+  if (/^(?:我的?)?(?:最近|近期|之前|刚才)(?:打开|使用|做|编辑|用|访问)?过?的?(?:那些|所有)?(?:项目列表|项目清单|工作项目|项目有哪些|(?:都?有?哪些)?项目|项目记录|项目历史)$/u.test(noun)) return '最近项目'
+  if (/^(?:我的?)?(?:这周|本周|今天|本月|这个月|这星期|这礼拜)?的?(?:还剩多少|剩下的|剩余的?|剩下|还有多少|当前)?(?:额度|用量|配额|余量|可用额度|量)(?:还剩多少|剩多少|还有多少|使用情况|情况|余额|还够不够|用了多少|还剩多少了)?$/u.test(noun)) return '管理用量'
+  const section = noun.replace(/^探索(?:页|面板)?(?:里(?:面)?的?|的)(?=壁纸|主题|管理用量|应用程序|快速开始)/u,'')
+    .replace(/(?:的?(?:界面|页面|模式|模块|功能|选项卡|标签页|页签|入口)|[这那](?:个|一?)栏)$/u,'')
+    .replace(/^(设置|探索)业$/u,'$1页')
+  return aliases.find(([pattern])=>pattern.test(noun) || pattern.test(section))?.[1] ?? section
+}
+
+// A query is bounded either by a conversation label after it, or by an
+// explicit search location before it. Do not tokenize the captured text.
+function lookup(words: string) {
+  const directed = /^(?:(?:翻翻|翻一翻|找找|查一下|去看|打开|调出)(?:历史)?(?:会话|对话|聊天记录)(?:列表)?[，,、。]?\s*)(?:帮我|给我|再)?(?:搜一?搜|搜索|搜|找找|查找|查查|检索)(?:一下|下)?\s*(.+)$/u.exec(words)
+  const topic = /^(?:找一找|找找|找|搜一搜|搜搜|搜索|搜|查查|查找|查|检索|翻一翻|翻翻|翻出)(?:一下|下)?(?:(?:我们?|咱们)?(?:以前|之前|上次|历史)?(?:聊过?|讨论过?|有关|关于|提到过?|说过|谈到过?)的?)?\s*(.+?)的(?:那[条个次段份]|之前的)?(?:会话|对话|聊天|聊天记录|对话记录|会话记录)$/u.exec(words)
+  const located = /^(?:在|到|去)?(?:历史)?(?:会话|对话|聊天记录)(?:里面|中|里)(?:帮我|给我)?(?:找一找|找找|查找|找|搜一搜|搜搜|搜索|搜|查查|查|检索)(?:一下|下)?\s*(.+)$/u.exec(words)
+  const query = topic?.[1]?.trim().replace(/^(?:跟|和)(.+)(?:相关|有关)$/u,'$1') ?? located?.[1]?.trim() ?? directed?.[1]?.trim()
+  if (query && !/^(?:会话|对话)/u.test(query) && !/[，,、。；;！!？?]/u.test(query)) return '搜索会话“'+query+'”'
+}
+
+function ordering(words: string) {
+  const group = /^(?:把|将)?(?:左(?:边|上|侧|面|手边)(?:栏|角)?的?)?(?:[这那]一?[些堆批列排])?(?:会话|对话|记录|项目)(?:列表)?(?:给我|帮我)?按(?:照)?(?:所在|各自|所属)?的?(工作区|目录|时间|最近使用)(?:来)?(?:排一排|排下|排好|分一分|分下组|分个组|归个类|分组|分类|归类|排序|显示)$/u.exec(words)
+  if (group) return /工作区|目录/u.test(group[1]!) ? '按工作区显示' : '按时间显示'
+  if (/^(?:把|将)?(?:刚刚?|最近|最后)(?:用|打开|访问|看|使用)过?的?(?:那些|这些|会话|记录|项目)?(?:给我)?(?:排|放|挪)(?:到|在)?最?(?:上面|前面|前头|前边|前)$/u.test(words)) return '按时间显示'
+  const order = /^(?:把|将)?(?:左边|左侧栏?|侧边栏?|侧栏|左边栏)?(?:里|上)?的?(?:这些|那些)?(?:会话列表|对话列表|会话|对话|列表)?(?:还是|我想|就)?(?:给我|帮我)?(?:切换|换|改|切)?(?:成|到|回)?按(?:照)?(时间(?:顺序|先后)?|最近(?:用|使用|打开|访问)?过?的?(?:时间)?|工作区|目录|项目)(?:来)?(?:排一排|排列|排序|排|分开看|分开显示|显示|展示|分组|分类|归类|分一下组|视图)(?:会话|对话)?$/u.exec(words)
+  if (order) return /工作区|目录|项目/u.test(order[1]!) ? '按工作区显示' : '按时间显示'
+  if (/^(?:把|将)?(?:左侧栏|左边栏|左栏|侧边栏|会话列表|会话)?(?:切换|换|改|切)(?:成|到|回)(?:按)?(?:时间|最近会话|最近使用|工作区|目录|项目)(?:视图|模式|分组)?$/u.test(words))
+    return /工作区|目录|项目/u.test(words) ? '按工作区显示' : '按时间显示'
+}
+
+function numbering(words: string) {
+  if (words==='编号') return
+  const badge = /^(?:点开|点击|点|选择|选中|选)(?:一下|下)?(?:第|编号)?([一二两三四五六七八九十\d]{1,3})号(?:的)?(?:那个|这个)?(?:按钮|控件)?$/u.exec(words)
+  if (badge) return '点击编号'+badge[1]
+  if (/^(?:把|将)?(?:屏幕上|界面上)?的?(?:这些|那些)?(?:编号|数字|序号)(?:都)?(?:取消|去掉|撤掉|隐藏)$/u.test(words)) return '隐藏编号'
+  if (/^(?:给|把|将)?(?:屏幕上?|界面上?)?的?(?:所有|这些|那些)?(?:能点的|可以点击的|可点击的)?(?:按钮|控件|地方|位置|选项)?(?:全都|都|全部)?(?:标|标注|标出|显示|编|加)(?:一下|个|上)?(?:号|编号|序号|数字)(?:显示出来|标出来)?$/u.test(words)) return '显示编号'
+}
+
+// A bare document type opens its app. Only a creation verb and an
+// explicit blank modifier may produce a document. Never derive its type
+// from a classifier (一张 could mean a board or a sheet).
+const makeVerb = /新建|创建|新开|新起草?|起草|起|建|开|来|弄|做|整/
+const unit = /(?:一|1)?(?:[个张篇份本项段场套页块幅册]|片(?=空白的?笔记$))/
+const blank = /(?:纯)?空白的?|空的?/
+const makeDocument = new RegExp('^('+makeVerb.source+')('+unit.source+')?(?:全?新的?)?('+blank.source+')?(.*)$','u')
+function creation(words: string) {
+  const local = words.replace(/^(?:就)?在(?:这里|这儿|当前应用(?:里)?|这个应用里)/u,'')
+  const match = makeDocument.exec(local)
+  if (!match) return
+  const [,verb,measure,empty,label] = match
+  if (empty) {
+    if (!label || /^(?:项目|文档)$/u.test(label)) {
+      if (empty==='空' || !measure && !label && !empty.endsWith('的')) return
+      return '新建空白的'
+    }
+    if (/(?:模式|界面|首页|页面|应用|入口)$/u.test(label)) return
+    return '新建空白'+controlNoun(label)
+  }
+  if (!label) return
+  if (/^(?:会话|对话|工作|当前应用会话|本应用会话)$/u.test(label)) return '新建'+label
+  const noun = controlNoun(label)
+  if (noun === '应用') return '新建应用'
+  if (/^(?:新建|创建|新开|建|起草|起)$/u.test(verb!) || /^(?:开|来|弄|做)一?[个张篇份本]新/u.test(words)) return '新建'+noun
+}
+
+// A complete phrase must have an object and a predicate. Use the same
+// predicate before or after the object, including a result or direction
+// such as 收回去, 藏起来, 拉出来. A comma can separate either role.
+const open = [
+  /(?:打|点|展|拉|推|翻|切|调)开(?:来)?/,
+  /(?:拉|调|弹|找|翻|拿|放|呼|唤|列|叫|弄|亮|拽)出(?:来)?/,
+  /(?:唤|调|拉|打|开)起(?:来)?|(?:显示|展示|列|恢复)(?:出来)?/,
+  /开启|开|进入|进去|点进|启动|列一列|列给我|调到|调(?=一下)|露出来|放回来/,
+]
+const close = [
+  /(?:收|缩|折叠|折|叠|藏|隐藏|合)(?:起来|起|回去|回|好|掉|上|拢|一收|了)?/,
+  /关(?:闭|掉|上|了|回去|起来)?|退出|退掉|退出来|撤掉|去掉/,
+]
+const move = /(?:切换|切|换|跳转|跳|转|返回|回|进|退回|前往|去一?趟|去|到)(?:回到|回去|回来|过去|过来|回|到|成|去)?/
+const view = /(?:看一看|瞧一瞧|瞅一瞅|看看|瞧瞧|瞅瞅|[看瞧瞅](?:一?眼|一遍|一会儿?)?|查看|逛逛|翻翻|用一下|用用)/
+const pick = /点击|点选|点|选中|选择|选/
+const pattern = (verbs: RegExp[]) => '(?:'+verbs.map(verb=>verb.source).join('|')+')'
+const closing = pattern(close)
+const opening = pattern([...open, move, pick, view])
+const brief = '(?:一下下?|一下子|下(?!方|面|边)|一会儿?)?'
+const action = '(?:('+closing+')|'+opening+')'+brief
+const soft = '[，,、]?'
+const modal = '(?:你|您)?(?:能不能|可不可以|能否|方便|可以|能)'
+const helper = '(?:带我|直接|麻烦你?|请你?|你帮我|给我|替我|帮我|帮忙|让我|我想要?|顺便|先|再|也|都|重新|一起|同时|一块|全部|就|给|可以)'
+const requestAction = '(?:'+modal+')?(?:'+helper+soft+')*'
+const front = new RegExp('^(?:把|将)?([^，,、]+?)(?:呢|啊|呀|嘛)?'+soft+requestAction+'(?:把它|把这个|把那个)?'+action+'$','u')
+const direct = new RegExp('^'+action+soft+'(?:给我|一下)?([^，,、]+)$','u')
+const predicate = new RegExp('^'+requestAction+'(?:把它|把这个|把那个)?'+action+'$','u')
+const look = new RegExp('(?:给我|让我|去|来)?(?:'+view.source+')'+brief+'$','u')
+const onlyVerb = new RegExp('^'+action+'$','u')
+
+// Keep the right pane as the owner when a location and tab surround
+// the action. The same tab names with no owner have different meanings.
+const rightPane = /^(?:把|将|在|到|去)?右(?:边|侧|面|手边)?的?(?:[这那]一?[个块条])?(?:侧边栏|边栏|栏|屏|面板|工作栏|窗口)?(?:里(?:面)?|那边|这边)?$/u
+const tabName = /^(文件|知识库|对话|聊天|工作)(?:[这那]一?个)?(?:页签|标签页?|一栏|列表|[这那]一?[页项栏]|面板|页)?$/u
+function tabRequest(words: string) {
+  const explicit = /^(?:打开|选中?|切换?到|换[成回到]|切回|调到|挑|选择|落在)(工作|文件|对话)(?:[这那]一?个)?(?:页签|标签页?)上?$/u.exec(words)
+  if (explicit) return '打开右侧'+explicit[1]
+  const located = /^(.*?)(?:切换|换|切|改|看|打开|点开)(?:回|到|成|一下|一看|看)?(?:那个|这个)?(.+)$/u.exec(words)
+  if (!located || !rightPane.test(located[1]!.replace(/(?:呢|啊|[,，]|给我|帮我|我想|先|再)+$/u,''))) return
+  const tab = tabName.exec(located[2]!.replace(/^(?:跟|和)(?:助手|智能体)(?:聊(?:天)?|对话)的(?:地方|页签|窗口)$/u,'对话'))?.[1]
+  if (tab) return '打开右侧'+(tab==='聊天'?'对话':tab)
+}
+
+// A classifier left after the verb can refer to the document named
+// before it. Require an explicit blank modifier for immediate creation.
+const make = '(?:'+makeVerb.source+')'+unit.source+'(?:'+blank.source+')?'
+const makeAfter = new RegExp('^(.+?)(?:呢|啊|呀)?'+requestAction+'('+make+')$','u')
+function topicCreation(words: string) {
+  const parts = makeAfter.exec(words)
+  if (!parts || !/空白|空的/u.test(words)) return
+  return creation(parts[2]!+parts[1]!)
+}
+
+// A shared predicate expands into two ordinary controls. Require both
+// directions and an explicit panel noun, never a bare "两边" or a window.
+const bothPanels = /^(?:左右(?:两边|两侧|两[个条]?)?|两边|两侧|左(?:侧|边)?(?:和|跟)右(?:侧|边)?)(?:的)?(?:两[个条])?(?:侧边栏|边栏|侧栏|栏|面板)$/u
+const namedPanels = /^(?:左(?:侧|边)?(?:栏|侧边栏|面板)(?:和|跟)右(?:侧|边)?(?:栏|侧边栏|面板)|右(?:侧|边)?(?:栏|侧边栏|面板)(?:和|跟)左(?:侧|边)?(?:栏|侧边栏|面板))$/u
+const panelAction = new RegExp('^(?:'+pattern([...open,...close])+')'+brief+'$','u')
+function navigation(words: string) {
+  const behind = front.exec(words)
+  const ahead = behind ? undefined : direct.exec(words)
+  const object = behind?.[1] ?? ahead?.[2]
+  if (!object) return
+  const hide = !!(behind?.[2] || ahead?.[1])
+  const pair = object.split(/和|跟|以及/u)
+  if (pair.length===2 && pair.every(Boolean)) {
+    const panels = pair.map(controlNoun)
+    const verb = behind ? words.slice(words.indexOf(object)+object.length).replace(new RegExp('^'+requestAction,'u'),'') :
+      words.slice(0,words.length-object.length)
+    if (panelAction.test(verb) && panels[0]!==panels[1] && panels.every(name=>/^(?:[左右]侧栏|底部面板)$/u.test(name)))
+      return panels.map(name=>(hide?'关闭':'打开')+name)
+  }
+  if (bothPanels.test(object) || namedPanels.test(object)) {
+    const verb = behind ? words.slice(words.indexOf(object)+object.length).replace(new RegExp('^'+requestAction,'u'),'') :
+      words.slice(0,words.length-object.length)
+    if (!panelAction.test(verb)) return
+    const command = hide ? '关闭' : '打开'
+    return [command+'左侧栏',command+'右侧栏']
+  }
+  const noun = controlNoun(object)
+  if (!noun) return
+  if (hide) return '关闭'+noun
+  if (behind && /(?:点|点击|点选|选|选中|选择)$/u.test(words)) {
+    const badge = numbering('点'+noun)
+    if (badge) return badge
+  }
+  if (/^选/u.test(words) && !/^(?:第|最后一)/u.test(noun)) return
+  return '打开'+noun
+}
+
+const position = /^(?:第[一二两三四五六七八九十\d]{1,3}|最后一)[个条项份张篇]$/u
+function clause(input: string) {
+  const phrase = input.trim().replace(qualifier,'')
+  if (!phrase || /[?？]/u.test(phrase)) return
+  const search = lookup(phrase) ?? lookup(phrase.replace(suffix,''))
+  if (search) return search
+  // Process a chain of movement and viewing verbs as one request. Both
+  // directions retain a noun, so "去看看板" cannot lose the 看 in 看板.
+  const words = phrase.replace(/\s+/gu,'').replace(suffix,'')
+    .replace(/^(?:去|进(?:去)?|过去|过来|回来|(?:[切转跳换]换?)(?:回去|回来|过去|过来))(?=(?:[瞄描瞅瞧看]一?眼|看一看|瞅瞅|瞧瞧|看看(?!板)|查看|逛逛|用用))/u,'')
+    .replace(/^(?:从)(.+?)(?:里|中)?(?=退出来?$)/u,'$1')
+    .replace(/(退出来?|关掉|关上|合上|收起来|藏起来)了$/u,'$1')
+    .replace(/(?:[，,]?(?:我想|让我|给我))?[瞄描]一?眼$/u,'看一眼')
+  // Routing to a management page does not run, create or edit any task.
+  if (/^(?:找一?下|看一?下|看看|调出|切到|打开)(?:每天|每周|每月|定期)(?:自动)?(?:执行|运行|跑)的(?:定时任务|计划任务)(?:列表|页面)?(?:带我过去|给我看看|让我看看)?$/u.test(words)) return '打开定时任务'
+  if (position.test(words)) return words
+  // A section followed by a second generic "show it" still denotes only
+  // that section. Never remove a second label or a change of direction.
+  const repeat = /^(看一?下|看一?眼|瞧一?眼|瞅一?眼|看看|瞅瞅|瞧瞧|打开|去|进|进入|切到|换到)(.+?)(?:帮我|给我|替我|让我)?(?:调出来|拉出来|点开|打开|放出来|显示出来|瞄一眼|看一眼)$/u.exec(words)
+  if (repeat) return '打开'+controlNoun(repeat[2]!)
+  // A result complement can follow a command even when the speech
+  // recognizer punctuates it as a second clause.
+  const completed = /^(?:我想)?(?:看一?眼|看看|看一下|去)?(设置|探索|应用程序|主题壁纸|插件中心|管理用量|知识库|最近项目)[，,]?(?:帮我|给我)?(?:打开|开|点开|调出来|拉出来)(?:一下)?$/u.exec(words)
+  if (completed) return '打开'+completed[1]
+  const history = /^(?:查看|看看|看一下|找找|翻翻)(?:我|我都)?(?:最近|近期|之前)(?:都|有|都有哪些)?(?:做|写|用|编辑|建|开|打开)?过?的?(?:哪些|什么)?(笔记|表格|看板|演示文稿|幻灯片)$/u.exec(words)
+  if (history) return ['打开'+history[1], '打开最近项目']
+  // Relative positions only compile with a live list owner, just like ordinals.
+  const edge = /^(?:把|点开|打开|进|点|选中|选)?(?:排在?|在)?最(前|上|后|下)(?:面|边|头)?的?[那这]?(?:一|1)?[个条项份张篇](?:打开|点开|点|选中|选)?(?:给我)?(?:看看|瞅瞅|瞧瞧)?$/u.exec(words)
+  if (edge) return /前|上/u.test(edge[1]!) ? '第一项' : '最后一项'
+  const bySide = /^(?:看看|看一?眼|看下|打开|切换?到)(文件|对话|聊天|知识库|工作)(?:页|页签)?(?:就)?在(右边|右侧|右手边)(?:看|切换?|打开|显示)?$/u.exec(words)
+  if (bySide) return '打开右侧'+(bySide[1]==='聊天'?'对话':bySide[1])
+  const special = tabRequest(words) ?? ordering(words) ?? numbering(words) ?? creation(words) ?? topicCreation(words)
+  if (special) return special
+  // An optional final look is part of a movement to a location. It
+  // can also be the main predicate, in which case no action precedes it.
+  const shorter = words.replace(look,'')
+  if (shorter!==words && !onlyVerb.test(shorter) && !/[，,、]$/u.test(shorter)) {
+    const visit = navigation(shorter.replace(/(?<=[\p{Script=Han}])[那这]$/u,''))
+    if (visit) return visit
+  }
+  return navigation(words.replace(/^(回|返回|切到|切换到|转到|换到|进|去)(.+)去$/u,'$1$2'))
+}
+
+// A bare predicate or an addressed request can trail a topic. Only
+// join a pause when one side lacks its object. Never drop either side.
+function pauses(block: string) {
+  const pieces = block.split(/\s*[，,、]\s*/u)
+  const parts: string[] = []
+  for (const piece of pieces) {
+    const prior = parts.at(-1)
+    if (!prior || /(?:找|搜|查|检索)/u.test(prior) && lookup(prior.replace(qualifier,''))) {
+      parts.push(piece)
+      continue
+    }
+    const left = prior.replace(qualifier,'')
+    const right = piece.replace(suffix,'')
+    const hasTopic = /^(?:带我过去|带我进去|让我看看|给我看看)$/u.test(right) && !!clause(left+right) ||
+      /^(?:去|到|打开|进|进入)?探索(?:里|那里|这里|页面|里面|下面)?$/u.test(left) && !!clause(left+right) ||
+      predicate.test(right) || predicate.test(right.replace(look,'')) ||
+      !clause(left) && topicCreation(left+right) || rightPane.test(left) && tabRequest(left+right)
+    const hasOrder = /^(?:还是)?(?:帮我|给我)?按/u.test(right) && /(?:会话|列表|对话)$/u.test(left)
+    const needsObject = onlyVerb.test(left) || !left
+    if (hasTopic || hasOrder || needsObject) parts[parts.length-1] = prior+piece
+    else parts.push(piece)
+  }
+  return parts
+}
+
+// Explanations often precede the request or follow it as a reason. Strip
+// only first-person context with no other action, target, negation or quote.
+// Keep names, searches, questions and all other clauses intact.
+const otherIntent = /否|或者|要么|能不能|如何|反悔|而是|保存|发布|重命名|改成|分享|重做|撤销|新开|转到|收起|展开|切到|点开|退出|取消|撤|录音|停止|暂停|不|别|没|说|问|让|如果|比如|假如|应该|建议|听|刚才|之前|刚刚|昨天|打算|准备好后|告诉|打开|关闭|点击|切换|新建|创建|删除|发送|输入|搜索|查找|选择|然后|接着|帮我|给我|界面|首页|笔记|表格|演示|浏览器|插件|看板|图像|会话|聊天|知识库|设置|右边|左边|侧栏/u
+function context(words:string) {
+  // These are complete discourse markers. Do not discard arbitrary text
+  // before an imperative: a quote, deferment or previous operation matters.
+  words = words.replace(/^(?:(?:[哎诶嗨嗯哦噢啊]+|对了|好嘞|行|好了|好的|那行|行吧|好吧|另外|接下来|现在|直接|先|这一?[次回]|那咱们|咱们|顺手|顺便)[，,、。\s]*)+/u,'')
+    .replace(/^(?:重新|从头|从零|另起)(?:来过?|开始|做起|再来|一?[张页]白纸|一?[个页]空白页)[吧啊了]?[，,。]?(?=(?:帮我|给我|先|再|请|直接|另外)*(?:新建|新开|创建|建|开).{0,6}空白)/u,'')
+    .replace(/^(?:[这那]几个|它们|这些|[这那]几条)(?:名字|标题)?(?:都|全)?(?:叫)?(?:一样|同名|一个名|一模一样|重复)的?[，,。]?(?=(?:帮我|给我|麻烦|请|先|就)*(?:打开|选|进|点|看)第)/u,'')
+    .replace(/^(?:已经)?(?:[看弄做用听写选算]够了|忙完了|收尾了|准备好了|搞定了)[，,。]?(?=现在|去|先|再|直接|带我|帮我|请|给我|把|将|切|换)/u,'')
+    .replace(/^(?:还是)(?=把(?:刚|最近|最后).{0,10}(?:排|放|挪))/u,'')
+    .replace(/[，,。]?(?:谢谢你?|多谢|辛苦了)[啊啦]?$/u,'')
+    .replace(/^(?:[绕转逛跑]了一?圈|[绕转逛跑]一圈)?(?:又|终于)?(?:回来了|回来啦|回到这儿了)[，,。]?(?=带我|给我|帮我|麻烦|请|现在)/u,'')
+    .replace(/[，,。]?(?:看[得的]我(?:头晕|眼晕|眼花|头疼)|我(?:还要|得|想要?)接着(?:干|做)(?:别的|其他[事活])|我自己(?:来)?(?:填|整理|写|改)(?:数据|内容)?)了?$/u,'')
+  // A short spoken aside can describe layout or ordering. The words
+  // above are closed phrases, never free text, names or further commands.
+  // A preamble may describe the user's own task. Keep the full request
+  // following a direct address. Do not extract actions from reported,
+  // hypothetical, deferred or negative speech, title or query content.
+  if (words.includes('空白')) {
+    words = words.replace(/[，,。]?(?:(?:数据|内容|正文|数字|文字|标题)?我(?:自己)?(?:会|来|再)?(?:填|录入|输入|整理|补|写|改)(?:数据|内容|正文)?|(?:我们|咱们|我)?(?:重新|从零|从头)(?:来过?|开始|做起))了?[吧啊]?$/u,'')
+  }
+  const head = /^((?:我(?:得|还|也|先|想|要|有|需要|正|准备)|有(?:个|点|件|一|些|笔)|还有|还得|正好要|接下来要|现在要|这[次回]|[看写做用弄核改]完了|[弄做选收]好了)[^，,。]{0,18}?)\s*[，,。]?\s*((?:麻烦|请|劳驾|帮我|替我|给我|带我|现在|把|将|直接).+)$/u.exec(words)
+  if (head && !otherIntent.test(head[1]!) &&
+      !/等|过会|待会|之后|一会|明天|晚点|过后|再来|搜|查|切|觉得|知道|曾|本来|同事|有人|请|麻烦|[?？]|编号|第|转发|上传|下载|复制|修改|编辑/u.test(head[1]!) &&
+      (!head[1]!.includes('找') || /^(?:请|麻烦|帮我|替我|给我|带我)/u.test(head[2]!))) words = head[2]!
+  // A purpose can follow the destination even when ASR omitted a
+  // comma. Only collapse a self-contained, first-person or time-bounded
+  // reason. Preserve any extra operation, named item, or alternative.
+  const purpose = /^([^，,。]+?)[，,。]?((?:留(?:着|给我)|用来|拿来|方便|好让|这样|等会儿?|一会儿?|下午|上午|中午|明早|晚上|今天|明天|我(?:还要|想|得|要|来|自己|先|再)?(?:查|找|对|核对|对照|翻|读|补|看|写|记))[^，,。]{1,14})$/u.exec(words)
+  if (purpose && !/(?:给|帮|替|带|让)$/u.test(purpose[1]!) &&
+      !otherIntent.test(purpose[2]!) && !/去|屏|切|搜|换|过会|操作|过后|再|[?？]|他|同事|密码|号码|创建|分享|点开|删除|改|转发|复制|安装|下载|上传|发给/u.test(purpose[2]!) &&
+      /(?:用|看|一下|资料|材料|内容|情况|数据|文件|开会|记录|东西|记录下|讨论|结果|信息|细节|清楚|方便)(?:点|些|一下|的)?$/u.test(purpose[2]!) &&
+      !/找|搜|查|检索|编号|序号|第|转发|上传|下载|复制|保存|修改|编辑/u.test(purpose[1]!)) words = purpose[1]!
+  if (/找|搜|查|检索|编号|序号|第|[?？]|转发|上传|下载|输入|复制|保存|填入|修改|编辑/u.test(words)) return words
+  // Keep an explicit blank-document action separate from its setup.
+  // Neither an unspecified file nor an implicit create is inferred here.
+  words = words.replace(/^(?:[这那][回次]|现在|今天|接下来)?(?:咱们|我)?(?:从(?:头|零)(?:开始|来)|重新开始)[，,。]?(?=(?:再|先|直接|请|麻烦|帮我|给我)*(?:新开|新建|创建|建|开).{0,4}空白)/u,'')
+    .replace(/^(?:这[回次]|现在|今天)?(?:暂时|先)?不用(?:现成的?)?模板了?[，,。]?(?=(?:直接|请|麻烦|给我|帮我)*(?:新开|新建|创建|开|建).{0,4}空白)/u,'')
+  const tail = /^([^，,。]+?)[，,。]?((?:我(?:自己|再|来|想|从|好|先|可以|看看|瞧瞧|试试|核对|整理|检查|记|写|做|准备|得|需要|要|用|列|对比|算)|正好(?:我|把|用|可以)|这样|方便我|好让|留点|省点)[^，,。]{1,14})$/u.exec(words)
+  if (tail && !/(?:给|帮|替|带|让)$/u.test(tail[1]!) && !otherIntent.test(tail[2]!) && !/换|进|(?<![写记留做提加算看抄填])点|提交|并|再去|等|退出|取消/u.test(tail[2]!)) words=tail[1]!
+  return words
+}
+
+// Spoken commands may lack punctuation. Only infer a boundary where
+// both sides have a complete panel target and their own direction.
+// Tab choice inherits the preceding right pane within this utterance.
+function panelSequence(words:string):string[]|undefined {
+  if (!/[左右底下]/u.test(words) || /搜|找|查询|第|编号|新建|创建|选择|名为|标题/u.test(words)) return
+  const pieces = words.split(/[，,。；;、]|(?<=吧|了|起|开|下|来|去|好|掉|上)(?=(?:把|将)?(?:左|右|底部|底下|下方|下面)|切换?到|换成|落在)/u)
+  if (pieces.length!==2 || !pieces[0] || !pieces[1]) return
+  const first = clause(pieces[0])
+  if (typeof first!=='string' || !/^(?:打开|关闭)(?:[左右]侧栏|底部面板)$/u.test(first)) return
+  const second = pieces[1].replace(qualifier,'')
+  if (first==='打开右侧栏' && /^(?:(?:切换?|换|改)(?:到|成|回)|落在|停在|选中?|挑)/u.test(second)) {
+    const tab = tabRequest('右侧'+second.replace(suffix,'').replace(/^(?:落在|停在|挑|选中?)/u,'切到').replace(/上$/u,''))
+    if (tab) return [first,tab]
+  }
+  const next = clause(second)
+  if (typeof next==='string' && /^(?:打开|关闭)(?:[左右]侧栏|底部面板)$/u.test(next) &&
+      first.slice(2)!==next.slice(2)) return [first,next]
+}
+
+export function spokenNavigation(text: string) {
+  // A complete closing aside is not the start of "别…". Only this fixed
+  // reason may be elided, and only after closing a named client panel.
+  text = text.replace(/((?:设置|探索|[左右]侧栏|底部面板)(?:先)?(?:收起来?|关了|关掉|关上|关闭|隐藏))[，,。]?\s*我(?:还要|得|想要?)接着(?:干|做)(?:别的|其他[事活])了?[。！!]?$/u,'$1')
+  if (text.length > 240 || literal.test(text) || unsafe.test(text) || withdrawnRequest(text)) return
+  const trimmed = text.trim().replace(/[。！!]+$/u,'')
+  // Leave user data in a query intact, even when it contains action verbs.
+  const query = trimmed.replace(qualifier,'')
+  if (/^(?:翻翻|翻一翻|找找|查一下|去看|打开|调出)(?:历史)?(?:会话|对话|聊天记录)/u.test(query)) {
+    const command = lookup(query)
+    if (command && !/然后|接着|接下来|并且|之后|随后/u.test(query)) return [command]
+  }
+  const phrase = /搜|找|查|检索/u.test(trimmed) ? trimmed : trimmed.replace(/\s+/gu,'')
+  let words = context(phrase).replace(qualifier,'').replace(tag,'')
+  words = words.replace(/^(?:还是)?(按(?:照)?(?:时间|工作区|目录|最近)[^，,]*)[，,](?:左侧栏?|左边)?的?(?:会话|对话|列表)(?:列表)?$/u,'$1')
+    .replace(/^(?:还是)(?=按(?:照)?(?:工作区|目录|时间|最近))/u,'')
+    .replace(/^(?:这[儿里]的)(?=主题|壁纸|应用程序|管理用量)/u,'')
+    .replace(/^(?:已经)?(?:[看用弄做听写读]完|搞定|[做弄算选]好|[合对接]上)了[，,。]?(?=现在|帮我|请|把|给我|去)/u,'').replace(qualifier,'')
+    .replace(/^(.*?(?:新建|新开|创建|起草|开[一张个份篇]|建[一张个份篇]).*?空.*)就(?:行|好)了?$/u,'$1')
+  words = words.replace(/^(?:[这那]几?个)?(?:控件|按钮|图标|选项|字|文字)(?:我)?(?:都|太小)?(?:看不清|分不清|认不出|看不见)了?[，,]\s*(?=能不能|请|帮我|麻烦)/u,'')
+  if (request.test(words)) words = words.replace(request,'').replace(/(?:吗|么|嘛)?[呀啊]?[?？]?$/u,'').replace(qualifier,'')
+  else if (/[，,、]?(?:你|您)?(?:能不能|可不可以|可以|能否|能)(?:帮我|给我|替我)/u.test(words)) words = words.replace(/(?:吗|么|嘛)?[呀啊]?[?？]?$/u,'')
+  if (/[?？]/u.test(words)) return
+  words = words.replace(/(?:暂时)?不用了[，,]\s*(?=(?:帮我|给我)?(?:收|关|隐藏|折叠))/u,'')
+  if (!lookup(words)) words = words.replace(/[，,](?=(?:打开|点开)(?:给我|我)?(?:看看|瞅瞅|瞧瞧)$|(?:就)?在右(?:边|侧|手边)(?:切换?|打开|显示)?$)/u,'').replace(/(打开|点开)我(?=看看|瞅瞅|瞧瞧)/u,'$1')
+  if (lookup(words) && /然后|接着|接下来|并且|之后|随后/u.test(words)) return
+  const pair = panelSequence(words)
+  if (pair) return pair
+  const parts = words.split(/(?:[，,、。；;]?\s*(?:然后|接下来|接着|并且|之后|随后|完事(?:儿)?(?=回|去|再|切|打|进))\s*[，,、]?|[。；;])/u)
+    .flatMap(pauses)
+    .flatMap(part => {
+      const next = part.split(/再(?=打开|切|换|回|进|看|收|关|按|点|选|把|帮我|去|新建|创建)/u)
+      if (next.length===1 || !clause(next[0]!) || lookup(part.trim().replace(qualifier,''))) return [part]
+      return next
+    })
+  if (parts.length>5) return
+  const candidates: string[] = []
+  for (const part of parts) {
+    const candidate = clause(part)
+    if (!candidate) return
+    if (Array.isArray(candidate)) candidates.push(...candidate)
+    else candidates.push(candidate)
+    if (candidates.length>5) return
+  }
+  return candidates
+}

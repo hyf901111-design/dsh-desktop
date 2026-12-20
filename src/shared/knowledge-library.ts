@@ -71,6 +71,19 @@ export interface KnowledgeSnapshot {
   sessionShares?: Record<string, KnowledgeSessionShare>
 }
 
+/** Only the fields needed by Explore. Never hand out a filesystem path. */
+export interface RecentKnowledgeFile {
+  id: string
+  name: string
+  usedAt: number
+  location?: string
+}
+
+export const recentKnowledgePageSize = 8
+export const recentKnowledgePageCount = 3
+// The final slot takes the user to the full library.
+export const recentKnowledgeFileLimit = recentKnowledgePageSize * recentKnowledgePageCount - 1
+
 export interface KnowledgeFilter {
   query?: string
   category?: KnowledgeCategory
@@ -81,6 +94,35 @@ export interface KnowledgeFilter {
   savedOnly?: boolean
   sort?: 'name' | 'size' | 'updatedAt'
   ascending?: boolean
+}
+
+// This only narrows an already-authorized result. It cannot select
+// a folder or session, change a filter, or request file contents.
+export interface KnowledgeSubset {
+  format?: KnowledgeFormat
+  source?: KnowledgeSource
+  saved?: boolean
+  minBytes?: number
+  maxBytes?: number
+}
+
+export function validKnowledgeSubset(value: unknown): value is KnowledgeSubset {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const keys = Object.keys(value)
+  if (!keys.length || !keys.every(key => ['format','source','saved','minBytes','maxBytes'].includes(key))) return false
+  const {format,source,saved,minBytes,maxBytes}=value as KnowledgeSubset
+  const bound = (n: unknown) => typeof n==='number' && Number.isSafeInteger(n) && n>=0
+  return (!keys.includes('format') || typeof format==='string' && Object.hasOwn(knowledgeFormats,format)) &&
+    (!keys.includes('source') || typeof source==='string' && Object.hasOwn(knowledgeSources,source)) &&
+    (!keys.includes('saved') || typeof saved==='boolean') &&
+    (!keys.includes('minBytes') || bound(minBytes)) && (!keys.includes('maxBytes') || bound(maxBytes)) &&
+    (minBytes===undefined || maxBytes===undefined || minBytes<=maxBytes)
+}
+
+export function matchesKnowledgeSubset(row:KnowledgeDocument, subset:KnowledgeSubset) {
+  return (!subset.format || knowledgeFormat(row.name)===subset.format) &&
+    (!subset.source || row.source===subset.source) && (subset.saved===undefined || row.saved===subset.saved) &&
+    (subset.minBytes===undefined || row.size>=subset.minBytes) && (subset.maxBytes===undefined || row.size<=subset.maxBytes)
 }
 
 const extensions: Record<Exclude<KnowledgeFormat, 'other'>, string[]> = {
@@ -134,6 +176,64 @@ export function listKnowledgeDocuments<T extends KnowledgeDocument>(
     const order = sort === 'name' ? a.name.localeCompare(b.name, undefined, { numeric: true }) : a[sort] - b[sort]
     return order * direction || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
   })
+}
+
+export const knowledgeRanks = ['first', 'last', 'largest', 'smallest', 'newest', 'oldest'] as const
+export type KnowledgeRank = (typeof knowledgeRanks)[number]
+export interface RankedDocument {
+  rank: KnowledgeRank
+  index: number
+  ties: number
+  document: Pick<KnowledgeDocument, 'id' | 'name' | 'size' | 'updatedAt' | 'source'>
+}
+
+// The renderer owns the complete, committed ordering. Keep it intact, even when
+// a spoken question singles out a document beyond the first IPC page.
+export function knowledgeRank(rows: readonly KnowledgeDocument[], rank: KnowledgeRank): RankedDocument | undefined {
+  if (!rows.length || !knowledgeRanks.includes(rank)) return
+  let index = rank === 'last' ? rows.length - 1 : 0
+  let ties = 1
+  if (rank !== 'first' && rank !== 'last') {
+    const field = rank === 'largest' || rank === 'smallest' ? 'size' : 'updatedAt'
+    const ascending = rank === 'smallest' || rank === 'oldest'
+    for (const [i, row] of rows.entries()) {
+      const value = row[field]
+      if (!Number.isSafeInteger(value) || value < 0 || (field === 'updatedAt' && !value)) return
+      if (!i) continue
+      const best = rows[index]![field]
+      if (value === best) ties++
+      else if (ascending ? value < best : value > best) {
+        index = i
+        ties = 1
+      }
+    }
+  }
+  const { id, name, size, updatedAt, source } = rows[index]!
+  return { rank, index, ties, document: { id, name, size, updatedAt, source } }
+}
+
+export interface KnowledgeTotals {
+  format: KnowledgeFormat
+  source: KnowledgeSource
+  saved: boolean
+  count: number
+  bytes: number
+}
+
+// Count the committed result, including rows beyond the IPC preview. The
+// number of buckets is bounded by the format × source × saved vocabulary.
+// No file names, IDs, paths or text from additional rows cross the bridge.
+export function knowledgeTotals(rows: readonly KnowledgeDocument[]): KnowledgeTotals[] {
+  const groups = new Map<string, KnowledgeTotals>()
+  for (const { name, source, saved, size } of rows) {
+    const format = knowledgeFormat(name)
+    const key = [format, source, saved].join('.')
+    const bucket = groups.get(key) ?? { format, source, saved, count: 0, bytes: 0 }
+    bucket.count++
+    bucket.bytes += size
+    groups.set(key, bucket)
+  }
+  return [...groups.values()]
 }
 
 export type KnowledgeEdit =

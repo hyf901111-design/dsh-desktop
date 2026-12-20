@@ -42,6 +42,7 @@ type ResearchVoiceOptions = {
   loadLinux?(root: string): ResearchVoiceNative
   loadWindows?(root: string): ResearchVoiceNative
   cloudAvailable?(): boolean
+  commandSession?(): AbortSignal | undefined
   openComposerCloud?: OpenHostedVoice
 }
 
@@ -57,6 +58,7 @@ type Capture = ResearchVoiceRequest & {
   active: ActiveResearch
   state: ResearchVoiceState
   commands?: CommandVoice
+  detachSession?: () => void
   cloud?: { abort: AbortController; connection?: HostedComposerVoice }
 }
 const unavailable = (diagnostic?: string): ResearchVoiceResult => ({ ok: false, error: diagnostic || '此设备暂时无法使用语音识别。' })
@@ -110,7 +112,12 @@ export class ResearchVoiceController {
   }
 
   get commandCloudAvailable() {
-    return this.platform === 'darwin' && !!this.options.openComposerCloud && this.options.cloudAvailable?.() === true
+    return this.canCaptureCommands(this.options.commandSession?.())
+  }
+
+  private canCaptureCommands(session?: AbortSignal) {
+    return this.platform === 'darwin' && !!this.options.openComposerCloud &&
+      (this.options.commandSession ? session?.aborted === false : this.options.cloudAvailable?.() === true)
   }
 
   /** The main-process command panel owns this capture even when another app has focus. */
@@ -282,12 +289,21 @@ export class ResearchVoiceController {
     const native = this.ensureNative()
     if (!native) return unavailable(this.nativeFailure)
     // A private native ID prevents late callbacks from matching a reused renderer ID.
-    const hosted = active.command && this.commandCloudAvailable
+    // Bind the native capture to the signed-in session. A brief connection
+    // backoff only affects new sockets, not the lifetime of the microphone.
+    const session = active.command ? this.options.commandSession?.() : undefined
+    const hosted = active.command && this.canCaptureCommands(session)
     const prefix = hosted ? 'command-cloud-' : active.command ? 'command-' : ''
     const capture: Capture = { ...value, nativeRequestId: prefix + randomUUID(), active, state: 'authorizing' }
     if (hosted && this.options.openComposerCloud) {
+      if (session) {
+        const revoke = () => { if (this.capture === capture) this.cancelCapture() }
+        session.addEventListener('abort', revoke, { once: true })
+        capture.detachSession = () => session.removeEventListener('abort', revoke)
+      }
       capture.commands = new CommandVoice(this.options.openComposerCloud,
-        () => this.capture === capture && this.currentActive(active) && this.commandCloudAvailable,
+        () => this.capture === capture && this.currentActive(active),
+        () => this.options.cloudAvailable?.() === true,
         active.canStream ?? (() => false),
         text => this.send(active, { ...value, type:'partial', source:'cloud', text:text.slice(0,12_000) }))
     }
@@ -407,9 +423,20 @@ export class ResearchVoiceController {
     const capture = this.capture
     if (!capture || event.requestId !== capture.nativeRequestId || !this.currentActive(capture.active)) return
     const identity = { sessionId: capture.sessionId, requestId: capture.requestId }
+    // The native recognizer reports a clipped question as incomplete
+    // if the end-of-speech text loses its question mark. Keep it private
+    // unless the same document read was proved before the pause. detach
+    // must still confirm that read independently with the signed-in ASR.
+    if (event.type === 'input-incomplete' && capture.active.command && capture.state === 'transcribing' &&
+        typeof event.reviewText === 'string' && capture.commands?.matchesInspection(event.reviewText)) {
+      event = {type: 'utterance', requestId: event.requestId, text: event.reviewText}
+    }
     if (event.type === 'command-frame' || event.type === 'command-end' || event.type === 'command-reset') {
-      if (event.type === 'command-reset') capture.commands?.reset()
-      else if (capture.state === 'listening') capture.commands?.frame(event.commandPcm, event.type === 'command-end')
+      if (event.type === 'command-reset') {
+        if (capture.state === 'listening' && event.witness && typeof event.peer === 'string')
+          capture.commands?.review(event.witness, event.peer, event.reviewTail)
+        else capture.commands?.reset(true)
+      } else if (capture.state === 'listening') capture.commands?.frame(event.commandPcm, event.type === 'command-end')
       return
     }
     if (event.type === 'state') {
@@ -423,7 +450,11 @@ export class ResearchVoiceController {
     } else if (event.type === 'partial' && typeof event.text === 'string') {
       if (!capture.commands?.partial(event.text)) this.send(capture.active, { ...identity, type: 'partial', text: event.text.slice(0, 12_000) })
     } else if ((event.type === 'input-stalled' || event.type === 'input-restored' || event.type === 'input-incomplete') && capture.active.command) {
-      capture.commands?.dispose()
+      // Only this phrase is incomplete. Earlier detached finals can still arrive.
+      if (event.type === 'input-incomplete') {
+        capture.state = 'listening'
+        capture.commands?.reset()
+      } else capture.commands?.dispose()
       this.send(capture.active, { ...identity, type: event.type })
     } else if (event.type === 'level' && Number.isFinite(event.level)) {
       this.send(capture.active, { ...identity, type: 'level', level: Math.max(0, Math.min(1, event.level)) })
@@ -432,14 +463,20 @@ export class ResearchVoiceController {
       const utterance = { ...identity, type: 'utterance' as const, text: event.text.trim().slice(0, 12_000),
         ...(event.clearSpeech === true && {clearSpeech:true}) }
       // Neither PCM nor the authenticated socket can reach a renderer.
-      const read = capture.commands?.detach(event.commandPcm)
+      const read = capture.commands?.detach(utterance.text, event.commandPcm)
       if (read) {
         let used = false
-        capture.active.command(utterance, signal => {
+        const consume: CommandTranscriber = signal => {
           if (used || this.capture !== capture || !this.currentActive(capture.active)) return Promise.resolve('')
           used = true
           return read(signal)
-        })
+        }
+        consume.discard = () => {
+          if (used) return
+          used = true
+          void read(AbortSignal.abort())
+        }
+        capture.active.command(utterance, consume)
       } else this.send(capture.active, utterance)
     } else if (event.type === 'final' && typeof event.text === 'string') {
       this.capture = undefined
@@ -473,6 +510,7 @@ export class ResearchVoiceController {
   }
 
   private closeCloud(capture: Capture): void {
+    capture.detachSession?.()
     capture.commands?.dispose()
     capture.cloud?.abort.abort()
     try { capture.cloud?.connection?.close() } catch { /* The capture is already revoked. */ }

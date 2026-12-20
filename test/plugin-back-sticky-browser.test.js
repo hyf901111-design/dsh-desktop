@@ -22,15 +22,17 @@ async function fixture({ dark = false, width = 1280, sidebar = 280, right = 0 } 
   page.on('pageerror', error => errors.push(error.message))
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
   await page.route('**/*', route => route.abort())
-  await page.setContent(`<html data-navigation-sidebar-only style="--odyssey-right-occupancy:${right}px"><head><title>Plugin workspace native fixture</title><style>
+  await page.setContent(`<html data-navigation-sidebar-only style="--odyssey-right-occupancy:${right}px;--fixture-sidebar:${sidebar}px"><head><title>Plugin workspace native fixture</title><style>
     html,body{margin:0;height:100%;overflow:hidden}body{background:${dark ? '#0d0e0e' : '#e9e9e9'};color:${dark ? '#eee' : '#222'}}
     .pI_x6G_frame{position:fixed;inset:0;backdrop-filter:blur(1px)}
-    [data-dsh-sidebar-root]{position:fixed;inset:0 auto 0 0;width:${sidebar}px}
-    .pI_x6G_centerCol{position:fixed;inset:10px 10px 10px ${sidebar}px}
+    [data-dsh-sidebar-root]{position:fixed;inset:0 auto 0 0;width:var(--fixture-sidebar)}
+    .pI_x6G_centerCol{position:fixed;inset:10px calc(10px + var(--odyssey-right-occupancy)) 10px var(--fixture-sidebar)}
     [data-odyssey-panel-entry=right]{position:fixed;top:18px;right:calc(18px + var(--odyssey-right-occupancy));z-index:901;width:28px;height:28px}
     ${sharedStyles}</style></head><body ${dark ? 'data-ds-dark-theme' : ''}><div class="pI_x6G_frame">
     <aside data-dsh-sidebar-root aria-label="侧栏"></aside><main class="pI_x6G_centerCol"><textarea>保留的会话草稿</textarea></main>
-    <button data-odyssey-panel-entry="right" aria-label="展开右侧屏">▣</button></div></body></html>`)
+    </div><aside data-dsh-panel-host data-odyssey-panel-right="${right ? 'open' : 'closed'}">
+      <button data-odyssey-panel-entry="right" aria-label="展开右侧屏">▣</button>
+    </aside></body></html>`)
   await page.addScriptTag({ content: script })
   await page.locator('.ig-row').first().waitFor()
   await expect.poll(() => page.locator('.ig-root').getAttribute('data-dark')).toBe(String(dark))
@@ -41,11 +43,21 @@ async function geometry(page) {
     const root = document.querySelector('.ig-root'), back = root.querySelector('.workspace-back-button'), heading = root.querySelector('.ig-heading'), scroll = root.querySelector('.ig-scroll') || root
     const box = element => { const r = element.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height } }
     const track = document.querySelector('.odyssey-scroll-track[data-workspace-surface=integrations]:not([hidden])')
-    return { root: box(root), chrome: box(root.querySelector('.ig-chrome')), scroll: box(scroll), back: box(back), expand: box(document.querySelector('[data-odyssey-panel-entry=right]')), heading: box(heading), scrollTop: scroll.scrollTop, rootScrollTop: root.scrollTop,
+    const title = box(root.querySelector('.ig-chrome [data-workspace-app=plugin]'))
+    return { title, root: box(root), chrome: box(root.querySelector('.ig-chrome')), scroll: box(scroll), back: back && box(back), expand: box(document.querySelector('[data-odyssey-panel-entry=right]')), heading: box(heading), scrollTop: scroll.scrollTop, rootScrollTop: root.scrollTop,
       track: track && box(track), thumb: track && box(track.firstElementChild),
-      hit: document.elementFromPoint(back.getBoundingClientRect().x + 14, back.getBoundingClientRect().y + 14)?.closest('button')?.className }
+      titleVisible: !!document.elementFromPoint(title.x + 10, title.y + title.height / 2)?.closest('.ig-chrome') }
   })
 }
+async function leavePluginList(page) {
+  expect(await page.locator('.ig-chrome .workspace-back-button').count()).toBe(0)
+  // Top-level app pages leave via the host's sidebar navigation.
+  await page.evaluate(() => window.pluginBackFixture.host.back())
+  await expect.poll(() => page.locator('.ig-root').isVisible()).toBe(false)
+  expect(await page.locator('.pI_x6G_centerCol').evaluate(element => element.inert)).toBe(false)
+  expect(await page.locator('.pI_x6G_centerCol textarea:visible').inputValue()).toBe('保留的会话草稿')
+}
+
 async function scrollTo(page, value) {
   await page.locator('.ig-scroll').evaluate((scroll, value) => scroll.scrollTop = value, value)
   await page.waitForTimeout(40)
@@ -59,7 +71,8 @@ for (const dark of [false, true]) for (const sidebar of [88, 280]) {
       expect(await page.locator('.ig-chrome .workspace-app-title').textContent()).toBe('插件')
       const before = await geometry(page)
       expect(before.chrome.height).toBe(44)
-      expect(before.back.y).toBe(before.expand.y)
+      expect(before.back).toBeNull()
+      expect(before.title.y + before.title.height / 2).toBe(before.expand.y + before.expand.height / 2)
       expect(before.scroll.y).toBe(before.chrome.y + before.chrome.height)
       expect(before.track?.y).toBe(before.scroll.y)
       expect(before.thumb?.width).toBe(4)
@@ -73,12 +86,10 @@ for (const dark of [false, true]) for (const sidebar of [88, 280]) {
       expect(after.scrollTop).toBe(700)
       expect(after.rootScrollTop).toBe(0)
       expect(after.track.y).toBe(before.track.y)
-      expect(after.back.x).toBe(before.back.x)
-      expect(after.back.y).toBe(before.back.y)
-      expect(after.back.width).toBe(28)
-      expect(after.back.height).toBe(28)
+      expect(after.back).toBeNull()
+      expect(after.title).toEqual(before.title)
       expect(before.heading.y - after.heading.y).toBe(700)
-      expect(after.hit).toContain('workspace-back-button')
+      expect(after.titleVisible).toBe(true)
       await page.evaluate(() => window.pluginBackFixture.view.refresh(true))
       await expect.poll(() => page.locator('.ig-scroll').evaluate(scroll => scroll.scrollTop)).toBe(700)
       await expect.poll(() => page.locator('.odyssey-scroll-track[data-workspace-surface=integrations]:not([hidden])').count()).toBe(1)
@@ -91,20 +102,18 @@ for (const dark of [false, true]) for (const sidebar of [88, 280]) {
       const bottom = await geometry(page)
       expect(bottom.scrollTop).toBe(maximum)
       expect(bottom.back).toEqual(before.back)
-      expect(bottom.hit).toContain('workspace-back-button')
+      expect(bottom.title).toEqual(before.title)
+      expect(bottom.titleVisible).toBe(true)
       await writeFile(`${evidence}/${dark ? 'dark' : 'light'}-${sidebar}.json`, JSON.stringify({ before, after, bottom }, null, 2))
       await page.getByRole('button', { name: '展开右侧屏', exact: true }).click()
       expect(await page.evaluate(() => window.pluginBackFixture.paneClicks)).toBe(1)
-      await page.getByRole('button', { name: '返回上一页', exact: true }).click()
-      await expect.poll(() => page.locator('.ig-root').isVisible()).toBe(false)
-      expect(await page.locator('.pI_x6G_centerCol').evaluate(element => element.inert)).toBe(false)
-      expect(await page.locator('textarea').inputValue()).toBe('保留的会话草稿')
+      await leavePluginList(page)
       expect(errors).toEqual([])
     } finally { await page.evaluate(() => window.pluginBackFixture.dispose()); await page.close() }
   })
 }
 
-it('tracks sidebar and right-pane resizing without moving the back control vertically or pinning page headings', async () => {
+it('tracks sidebar and right-pane resizing without moving the app title vertically or pinning page headings', async () => {
   const { page, errors } = await fixture({ width: 1050, sidebar: 280, dark: true })
   try {
     await scrollTo(page, 400)
@@ -112,13 +121,13 @@ it('tracks sidebar and right-pane resizing without moving the back control verti
     await page.evaluate(() => { window.pluginBackFixture.setSidebar(88); window.pluginBackFixture.setRight(280) })
     await expect.poll(() => page.locator('.ig-root').evaluate(root => root.getBoundingClientRect().x)).toBe(88)
     await page.setViewportSize({ width: 720, height: 700 })
+    await expect.poll(async () => (await geometry(page)).root.width).toBe(342)
     const after = await geometry(page)
-    expect(after.root.width).toBe(342)
-    expect(after.back.x - after.root.x).toBe(before.back.x - before.root.x)
-    expect(after.back.y - after.root.y).toBe(8)
-    expect(after.back.y).toBe(after.expand.y)
+    expect(after.back).toBeNull()
+    expect(after.title.x - after.root.x).toBe(before.title.x - before.root.x)
+    expect(after.title.y + after.title.height / 2).toBe(after.expand.y + after.expand.height / 2)
     expect(after.track.y).toBe(after.chrome.y + after.chrome.height)
-    expect(after.back.y).toBe(before.back.y)
+    expect(after.title.y).toBe(before.title.y)
     expect(after.heading.y).toBeLessThan(after.root.y)
     await page.getByRole('button', { name: '展开右侧屏', exact: true }).click()
     expect(await page.evaluate(() => window.pluginBackFixture.paneClicks)).toBe(1)
@@ -148,6 +157,7 @@ it('preserves real nested-route back navigation and skill-document scrolling', a
     const before = await geometry(page)
     await page.locator('.ig-skill-document').evaluate(element => element.scrollTop = 600)
     const after = await geometry(page)
+    expect(before.back).toMatchObject({ y: before.expand.y, width: 28, height: 28 })
     expect(after.back).toEqual(before.back)
     expect(await page.locator('.ig-skill-document').evaluate(element => element.scrollTop)).toBe(600)
     await page.getByRole('button', { name: '返回上一页', exact: true }).click()
@@ -174,13 +184,12 @@ it('goes back from a marketplace item through its category to the filtered insta
     await back.click()
     expect(await filter.inputValue()).toBe('资料插件 12')
     expect(await page.locator('.ig-row').count()).toBe(1)
-    await back.click()
-    expect(await page.locator('.pI_x6G_centerCol textarea:visible').inputValue()).toBe('保留的会话草稿')
+    await leavePluginList(page)
     expect(errors).toEqual([])
   } finally { await page.evaluate(() => window.pluginBackFixture.dispose()); await page.close() }
 })
 
-it('keeps scrolled list controls and their menus clickable below the back-control gutter', async () => {
+it('keeps scrolled list controls and their menus clickable below the app header', async () => {
   const { page, errors } = await fixture({ width: 720, sidebar: 88, right: 280, dark: true })
   try {
     const filter = page.getByRole('textbox', {name:'搜索插件'})
@@ -200,8 +209,7 @@ it('keeps scrolled list controls and their menus clickable below the back-contro
     await back.press('Enter')
     expect(await filter.inputValue()).toBe('资料插件')
     await expect.poll(() => page.locator('.ig-scroll').evaluate(scroll => scroll.scrollTop)).toBe(maximum)
-    await back.click()
-    expect(await page.locator('.pI_x6G_centerCol textarea:visible').inputValue()).toBe('保留的会话草稿')
+    await leavePluginList(page)
     expect(errors).toEqual([])
   } finally { await page.evaluate(() => window.pluginBackFixture.dispose()); await page.close() }
 })

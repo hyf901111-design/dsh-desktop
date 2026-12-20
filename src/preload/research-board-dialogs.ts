@@ -1,3 +1,4 @@
+import { openCommandPreview } from './command-pointer'
 import { installSidebarScrollFade } from './sidebar-scroll-fade'
 import type { BoardsResult } from '../shared/research-boards'
 export type BoardAction = <T = unknown>(
@@ -195,7 +196,7 @@ export function boardRolePicker(doc: Document, label: string, value = 'editor') 
   })
   return picker
 }
-export function boardDialog(doc: Document, title: string) {
+export function boardDialog(doc: Document, title: string, preview = false) {
   const dialog = doc.createElement('dialog')
   dialog.className = 'srb-dialog'
   dialog.setAttribute('aria-label', title)
@@ -232,7 +233,10 @@ export function boardDialog(doc: Document, title: string) {
     if (pressedBackdrop && outside(event)) close()
     pressedBackdrop = false
   })
-  dialog.showModal()
+  if (preview) {
+    dialog.style.cssText = 'position:fixed;inset:0;margin:auto;z-index:2147483600'
+    openCommandPreview(dialog)
+  } else dialog.showModal()
   let running = false
   const run = async <T>(
     fn: () => Promise<T>,

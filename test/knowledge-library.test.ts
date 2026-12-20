@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -286,6 +286,62 @@ it('reports bytes while importing, cancels before publishing, and lets the same 
   const document = await store.importFile(source, undefined, { progress: value => completed.push(value) })
   expect(completed.at(-1)).toEqual({ copied: 512 * 1024, total: 512 * 1024 })
   expect((await store.snapshot()).documents.map(row => row.id)).toEqual([document.id])
+})
+
+it('keeps per-account opens across restarts without changing document revisions or exposing paths', async () => {
+  const { root, open, file, switchAccount } = await fixture()
+  const store = open()
+  const path = await file('研究材料.md')
+  const first = (await store.collectGenerated(path, { sessionId: 'one', sessionTitle: '会议', updatedAt: 10 }))!
+  const second = (await store.collectGenerated(path, { sessionId: 'two', sessionTitle: '项目', updatedAt: 20 }))!
+  const ids = async () => (await store.recentFiles()).map(row => row.id)
+  expect(await ids()).toEqual([second.id, first.id])
+  const before = await store.snapshot()
+  await store.rememberFileUse({ sessionId: 'one', path: await realpath(path) })
+  expect(await ids()).toEqual([first.id, second.id])
+  await Promise.all([second, first, first].map(row => store.rememberFileUse(row.id)))
+  expect(await store.snapshot()).toEqual(before)
+  expect(await open().recentFiles()).toEqual([
+    { id: first.id, name: first.name, location: '会议', usedAt: expect.any(Number) },
+    { id: second.id, name: second.name, location: '项目', usedAt: expect.any(Number) }
+  ])
+  const [dir] = await readdir(join(root, 'library'))
+  const history = join(root, 'library', dir!, 'recent-files.json')
+  expect(JSON.parse(await readFile(history, 'utf8'))).toEqual([first, second].map(row => ({
+    id: row.id, usedAt: expect.any(Number)
+  })))
+  await writeFile(history, 'partial')
+  expect(await ids()).toEqual([second.id, first.id])
+  const pending = store.rememberFileUse(first.id)
+  switchAccount()
+  await expect(pending).rejects.toThrow('当前账号已变化')
+  await store.rememberFileUse(first.id)
+  expect(await ids()).toEqual([])
+})
+
+it('fills three pages with 23 available files and leaves the final slot for the library', async () => {
+  const { open, file } = await fixture()
+  const store = open()
+  const rows = await Promise.all(Array.from({ length: 25 }, async (_, i) =>
+    (await store.collectGenerated(await file(i + '.md'), { sessionId: 's', updatedAt: i + 1 }))!))
+  const guide = await store.ensurePresentationGuideSource('资料.pdf', Buffer.from('%PDF-1.4'))
+  const ids = async () => (await store.recentFiles()).map(row => row.id)
+  expect(await ids()).toEqual(rows.slice(2).reverse().map(row => row.id))
+  await store.edit({ type: 'create-folder', name: '年报' })
+  const folderId = (await store.snapshot()).folders[0]!.id
+  const id = rows[0]!.id
+  await store.edit({ type: 'rename', id, name: '汇总.md' })
+  await store.edit({ type: 'move', id, folderId })
+  await store.edit({ type: 'star', id, value: true })
+  expect(await ids()).not.toContain(id)
+  await store.saveMarkdown(id, (await store.markdown(id)).revision, '新正文')
+  expect((await store.recentFiles())[0]).toMatchObject({ id, name: '汇总.md', location: '年报' })
+  await store.rememberFileUse(guide.fileId)
+  expect((await ids())[0]).toBe(guide.fileId)
+  await store.edit({ type: 'remove', id: guide.fileId })
+  await rm((await store.file(id)).path)
+  await store.edit({ type: 'remove', id: rows[24]!.id })
+  expect(await ids()).toEqual(rows.slice(1, 24).reverse().map(row => row.id))
 })
 
 it('persists a bounded and deduplicated recent search history for each account', async () => {

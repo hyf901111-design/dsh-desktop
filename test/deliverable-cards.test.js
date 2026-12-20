@@ -29,6 +29,17 @@ afterAll(()=>{dom?.window.close();for(const [key,value] of previousGlobals){if(v
 afterEach(async()=>{if(root)await act(()=>root.unmount());root=null;mount?.remove();delete window.dshDesktop;copied=true;vi.clearAllMocks()})
 async function render(props){mount=document.createElement('div');document.body.append(mount);root=createRoot(mount);await act(()=>root.render(React.createElement(plugin.ProducedFiles,{matched:[],openFile:()=>{},isLoopback:true,useHostDescription:()=>true,...props})));return mount}
 const click=async el=>{await act(()=>el.dispatchEvent(new MouseEvent('click',{bubbles:true})))}
+it.each(['report.html','tool.HTM','package.json','readme.txt','thing.package.json'])('opens the local app review only for supported %s deliveries',async name=>{
+ const path='/work/'+name, publishChatApp=vi.fn(), showFileContextMenu=vi.fn(async items=>items.find(action=>action.id==='publish-app')?.id??null)
+ window.dshDesktop={showFileContextMenu,publishChatApp}
+ const el=await render({matched:[path],sessionId:'origin',cwd:'/work'})
+ const details=el.querySelector('details')
+ if(details)await act(()=>{details.open=true;details.dispatchEvent(new window.Event('toggle'))})
+ await click(el.querySelector('.ew-delivery-options'))
+ expect(showFileContextMenu).toHaveBeenCalledOnce()
+ if(name==='readme.txt'||name==='thing.package.json')expect(publishChatApp).not.toHaveBeenCalled()
+ else expect(publishChatApp).toHaveBeenCalledExactlyOnceWith('origin',{kind:'file',value:path})
+})
 it('selects only completed turn files and merges explicit final links without losing seq isolation',()=>{
  const owner={cwd:'/work',seq:10,text:'[正式 PDF](<outputs/研究（完整版）.pdf>) [PPT](outputs/演示.pptx)',turn:{status:'closed',data:new Map([['deliverables',{produced:[{seq:9,path:'/work/outputs/研究（完整版）.pdf'},{seq:11,path:'later.pdf'}]}]])}}
  expect(selector(owner)).toEqual(['/work/outputs/研究（完整版）.pdf','/work/outputs/演示.pptx'])
@@ -258,6 +269,27 @@ it('upgrades the exact legacy delivery accumulator once and rejects unknown or d
  expect(patched.split(marker)).toHaveLength(2);expect(patchDeliverableCards(patched)).toBe(patched)
  expect(()=>patchDeliverableCards(patched.replace(marker,marker+marker))).toThrow(/drifted/)
  expect(()=>patchDeliverableCards(patched.replace('name:match.event.data.name','name:"pretend-tool"'))).toThrow(/drifted/)
+})
+
+it('reports only successful explicit delivery opens to recent files', async () => {
+ const path = '/work/报告.pdf'
+ const opened = vi.fn(event => event.detail)
+ document.addEventListener('sherlock:delivery-file-opened', opened)
+ try {
+  window.dshDesktop = {
+   collectKnowledgeFile: async () => ({ id: 'row' }), researchFilesAvailable: async () => [true],
+   showFileContextMenu: async () => 'default-app'
+  }
+  const openFile = vi.fn().mockRejectedValueOnce(Error('暂不可用')).mockResolvedValue(undefined)
+  const el = await render({ matched:[path], cwd:'/work', sessionId:'s1', openFile, openSystemFile:vi.fn() })
+  expect(opened).not.toHaveBeenCalled()
+  await click(el.querySelector('.ew-delivery-open'))
+  expect(opened).not.toHaveBeenCalled()
+  await click(el.querySelector('.ew-delivery-open'))
+  expect(opened).toHaveReturnedWith({sessionId:'s1',path})
+  await click(el.querySelector('.ew-delivery-options'))
+  expect(opened).toHaveBeenCalledTimes(2)
+ } finally { document.removeEventListener('sherlock:delivery-file-opened', opened) }
 })
 
 it('automatically collects a primary deliverable and offers the explicit Knowledge Base favorite action', async () => {

@@ -1,3 +1,7 @@
+import {formatProperties,verifyFormatting} from './voice-format'
+import { inspectPageFields, restoreFieldStyle, templatePage, templateStyle } from './voice-template'
+import { designBriefPage } from './brief-layout'
+import { checkFieldFit, pageDesign, pageFields, rememberFieldRoles, rewriteField } from './voice-fields'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -67,6 +71,13 @@ export function blankDeck(title = '未命名演示文稿'): Deck {
     viewportRatio: 9 / 16,
     slides: [{ id: randomUUID(), elements: [] }]
   }
+}
+// A slide with only a master, background or annotations can look empty in
+// the editable element index. It still belongs to the user.
+function pristineSlide(deck: Deck) {
+  const first = deck.slides[0]
+  return !!first && deck.slides.length === 1 && first.elements.length === 0 &&
+    Object.keys(first).every(key => key === 'id' || key === 'elements')
 }
 function validate(deck: Deck) {
   if (
@@ -151,7 +162,7 @@ export function fitPresentationPage(slide: Slide, from: Deck, to: Deck): Slide {
 
 export class PresentationStore {
   private db: DatabaseSync
-  constructor(root: string) {
+  constructor(root: string, private readonly artDir?: string) {
     mkdirSync(root, { recursive: true })
     this.db = new DatabaseSync(join(root, 'presentations.sqlite'))
     this.db.exec(`PRAGMA journal_mode=WAL;
@@ -293,7 +304,7 @@ export class PresentationStore {
     if (!row) throw Error('当前版本没有可撤销的 AI 修改。')
     return this.write(key, revision, JSON.parse(String(row.document)), false)
   }
-  inspect(key: Key, activeSlideId?: string, slideId?: string, startPage?: number) {
+  inspect(key: Key, activeSlideId?: string, slideId?: string, startPage?: number, style?: 'siren') {
     const { revision, deck } = this.read(key)
     if (!deck) return { revision, deck: null }
     const current =
@@ -316,20 +327,25 @@ export class PresentationStore {
       return { page: startPage + i, id: page.id, content: body.slice(0, 2400),
         notes: visibleText(page.remark).slice(0, 800), truncated: body.length > 2400 }
     })
+    const design = style === 'siren' ? pageDesign(current, deck.viewportSize, deck.viewportRatio, deck.slides.indexOf(current)) : undefined
     return {
       revision,
       documentId: deck.id,
+      pristine: style === 'siren' ? pristineSlide(deck) : undefined,
       pages: summaries,
       nextPage: summaries && startPage !== undefined ? (startPage + summaries.length <= deck.slides.length ? startPage + summaries.length : null) : undefined,
       title: deck.title,
-      slides: deck.slides.map((s) => ({
+      slides: deck.slides.map((s, i) => ({
         id: s.id,
+        kind: style === 'siren' ? pageDesign(s, deck.viewportSize, deck.viewportRatio, i).kind : undefined,
         title: slideTitle(s, deck.viewportSize, deck.viewportRatio, visibleText)
       })),
       viewportSize: deck.viewportSize,
       viewportRatio: deck.viewportRatio,
       currentSlide: {
         id: current.id,
+        design,
+        fields: design ? inspectPageFields(deck, current, design) : undefined,
         notes: visibleText(current.remark),
         marks: current.marks ?? [],
         elements: current.elements.filter(e=>!e.odysseyMaster).map((e) => ({
@@ -348,13 +364,17 @@ export class PresentationStore {
       }
     }
   }
-  apply(key: Key, args: { revision: number; operations: Record<string, any>[]; createName?: string }, references: readonly ReferenceRange[] = []) {
+  apply(key: Key, args: { revision: number; operations: Record<string, any>[]; createName?: string }, references: readonly ReferenceRange[] = [], style?: 'siren') {
     const { revision, deck: existing } = this.read(key)
     if (revision !== args.revision) throw Error('文稿版本已变化，请重新读取。')
     if (!existing && !args.createName) throw Error('空工作区需要指定 createName。')
     const deck = existing ?? blankDeck(validText(args.createName, '文稿名称', 256))
     if (!Array.isArray(args.operations) || args.operations.length > 200) throw Error('操作数量无效。')
-    let firstNewSlide = !existing
+    // A freshly opened blank project already has one empty page. When
+    // authoring a named deck, fill that placeholder instead of retaining
+    // an empty cover. Imported or annotated pages must never be replaced.
+    let firstNewSlide = !existing || !!(args.createName && pristineSlide(existing) &&
+      args.operations.find(op=>op.op!=='rename')?.op==='addSlide')
     for (const op of args.operations) {
       if (op.op === 'rename') {
         deck.title = validText(op.text, '文稿名称', 256)
@@ -363,7 +383,13 @@ export class PresentationStore {
       if (op.op === 'addSlide') {
         const title = validText(op.title ?? '', '标题'),
           body = validText(op.text ?? '', '正文')
-        const slide = authoredPresentationPage(title, body)
+        const branded = style === 'siren' && op.data?.template
+        const slide = branded ? templatePage(deck, firstNewSlide ? 0 : deck.slides.length, title, body, op.data, this.artDir)
+          : authoredPresentationPage(title, body)
+        if (!branded && style === 'siren' && deck.viewportSize === 1000 && deck.viewportRatio === 9 / 16 &&
+            (firstNewSlide || deck.slides.every(page => page.odysseyBrief))) {
+          designBriefPage(slide, firstNewSlide ? 0 : deck.slides.length, title, body)
+        }
         if (firstNewSlide) {
           deck.slides[0] = slide
           firstNewSlide = false
@@ -390,6 +416,11 @@ export class PresentationStore {
           if (selected.length && partial && (before || after) && preservesContext)
             throw Error('text 已包含选区外上下文。如提交完整备注，请省略 quote 和 start；局部替换只填写选区内的新文字。')
           slide.remark = paragraphs(partial ? before + text + after : text)
+        } else if(style==='siren'&&original&&text.startsWith(original+'\n')){
+          // An append keeps the source HTML (including emphasis and links).
+          // Only the new plain-text tail is converted into paragraphs.
+          slide.remark=(slide.remark??'')+paragraphs(text.slice(original.length+1))
+          if(visibleText(slide.remark)!==text)throw Error('无法在保留原备注的情况下追加文字')
         } else slide.remark = paragraphs(text)
         continue
       }
@@ -399,11 +430,54 @@ export class PresentationStore {
       }
       const el = slide.elements.find((e) => !e.odysseyMaster && e.id === op.elementId)
       if (!el) throw Error('找不到目标元素。')
+      if (style === 'siren' && (el.lock || el.odysseyPageNumber !== undefined)) throw Error('该对象已锁定')
       if (op.op === 'text') {
         const target = el.type === 'text' ? el : el.text
         if (!target) throw Error('此元素没有可编辑的文本。')
         const content = validText(op.text, '文本'),
           $ = load(target.content ?? '', null, false)
+        if (style === 'siren' && op.data?.field) {
+          const {role, section} = op.data.field
+          const design = pageDesign(slide, deck.viewportSize, deck.viewportRatio, deck.slides.indexOf(slide))
+          const fields = op.data.restore === true ? inspectPageFields(deck, slide, design) :
+            pageFields(slide, deck.viewportSize, deck.viewportRatio, design)
+          const field = fields.find(f =>
+            f.id === el.id && f.role === role && f.section?.from === section?.from && f.section?.to === section?.to)
+          if (!field || field.locked || op.quote !== undefined || op.start !== undefined || !content.trim())
+            throw Error('目标段落已变化或不可改写')
+          if (op.data.restore === true) {
+            const spec = design.template ? templateStyle(role, design.kind, slide.odysseyLayoutId, field.style?.pt, field) : field.reference?.style
+            if (!spec || field.text !== content) throw Error('无法确认该字段应使用的模板样式')
+            const properties=op.data.properties??[]
+            if(!Array.isArray(properties))throw Error('无效的格式范围')
+            if(!properties.length||properties.includes('size'))
+              checkFieldFit({ ...field, style: spec, text: '' }, content, deck.viewportSize, true)
+            target.content = restoreFieldStyle(target.content ?? '', field, spec, deck.viewportSize, properties)
+            continue
+          }
+          if (op.data.adjust !== undefined) {
+            const props = formatProperties(op.data.adjust)
+            if (!field.style || design.legal || content.split('\n').length !== field.text.split('\n').length)
+              throw Error('请逐段修改已定位的可编辑文字')
+            const adjusted = { ...field.style, ...op.data.adjust }
+            checkFieldFit(
+              { ...field, style: adjusted, text: props.includes('size') ? '' : field.text },
+              content,
+              deck.viewportSize,
+              true,
+            )
+            const html =
+              content === field.text
+                ? (target.content ?? '')
+                : rewriteField(target.content ?? '', field, content, !!design.template)
+            target.content = restoreFieldStyle(html, field, adjusted, deck.viewportSize, props)
+          } else {
+            checkFieldFit(field, content, deck.viewportSize, !!design.template)
+            target.content = rewriteField(target.content ?? '', field, content, !!design.template)
+          }
+          rememberFieldRoles(el, fields, field, content)
+          continue
+        }
         const selected = references.filter(ref => ref.kind === 'element' && ref.slideId === slide.id && ref.id === el.id && ref.quote !== undefined)
         const partial = op.quote !== undefined || op.start !== undefined
         if (selected.length || partial) {
@@ -502,6 +576,24 @@ export class PresentationStore {
         if (!Number.isInteger(op.row) || !Number.isInteger(op.column) || !cell) throw Error('单元格不存在。')
         cell.text = escape(validText(op.text, '单元格'))
       } else throw Error('不支持的演示编辑操作。')
+    }
+    // Validate the fully edited in-memory deck while the entire batch can
+    // still be discarded. Post-save readback separately checks persistence.
+    if (style === 'siren') {
+      const projected = new Map<string, ReturnType<typeof pageFields>>()
+      for (const op of args.operations) {
+        if (op.op !== 'text' || !op.data?.field) continue
+        const index = deck.slides.findIndex(s => s.id === op.slideId)
+        const page = deck.slides[index]!
+        if (!projected.has(page.id)) {
+          const design = pageDesign(page, deck.viewportSize, deck.viewportRatio, index)
+          projected.set(page.id, pageFields(page, deck.viewportSize, deck.viewportRatio, design))
+        }
+        const { role, section } = op.data.field
+        const result = projected.get(page.id)!.find(f => f.id === op.elementId && f.role === role && f.section?.from === section?.from)
+        if (!result || result.text.trim() !== op.text.trim()) throw Error('编辑后的字段与目标不符，原文未改动')
+        if(op.data.adjust!==undefined)verifyFormatting(result.style,op.data.adjust)
+      }
     }
     return { revision: this.write(key, revision, deck, !existing, true), documentId: deck.id, saved: true }
   }

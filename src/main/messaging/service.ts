@@ -25,6 +25,10 @@ import { asksGroupCapabilities, fallbackGroupSummary, groupContextMode, groupEvi
 import { readGroupTaskFiles } from './group-task-files'
 import { syncMessagingHistory } from './history-sync'
 import { syncAccountAssistants } from './assistant-sync'
+import { interpretAssistantBrief, proposeAssistant, type InterpretBrief } from './assistant-plan'
+import { TwinSummaries, type TwinModel } from './twin-summary'
+import { assistantPersona, assistantPlanDraft } from '../../shared/assistant-plan'
+import { skillsForCatalog } from '../../shared/assistant-guides'
 import type { MessagingCapabilityScope } from './capabilities'
 
 type PrivateWork = { id: string; revision?: AssistantWorkRevision; finalizing?: true }
@@ -59,6 +63,8 @@ type Session = {
   assistantSyncStatus?: 'pending' | 'synced'
   assistantSyncQueued?: boolean
   assistantSyncRevision?: number
+  twin?: TwinSummaries
+  twinSummaryRevision?: number
   reactionRevision?: number
   reactionUnavailableUntil?: number
   assistantTurns: Map<string, { abort: AbortController; tail: Promise<void>; progress?: string; work?: PrivateWork }>
@@ -83,6 +89,8 @@ type Options = {
   }
   athena?: import('./athena').AthenaService
   assistantMemories?: import('../memory/assistant-memories').AssistantMemories
+  interpretBrief?: InterpretBrief
+  twin?: TwinModel
   cloud: MessagingCloud
   changed(): void
   unreadChanged?(count: number): void
@@ -277,6 +285,7 @@ export class MessagingService {
   }
 
   checkNow() {
+    this.session?.twin?.checkNow()
     this.schedule(0)
   }
 
@@ -389,6 +398,27 @@ export class MessagingService {
     if (this.options.athena) session.store.openConversation({
       id: MESSAGING_ATHENA, kind: 'direct', title: session.store.athenaProfile().name, memberIds: [account.accountId, ATHENA_PERSON.id]
     }, 0)
+    const { athena, assistantMemories, twin } = this.options
+    if (athena && twin) session.twin = new TwinSummaries({
+      ...twin, store: session.store, signal: session.abort.signal,
+      load: async signal => {
+        this.current(session)
+        const profile = session.store.athenaProfile()
+        const [memory, folders] = await Promise.all([
+          assistantMemories?.request(session.accountId, MESSAGING_ATHENA,
+            () => this.assistantMemoryAvailable(session, MESSAGING_ATHENA), { type: 'document-read' }).catch(() => undefined),
+          profile.cloudKnowledge ? undefined : athena.knowledgeFolders(session.accountId, signal).catch(() => undefined)
+        ])
+        this.current(session)
+        let skills
+        try { if (profile.skillIds?.length) skills = athena.skills(session.accountId) } catch { /* offline catalog */ }
+        return { profile, memory, folders, skills, cloudAvailable: !!session.store.directory()?.cloudKnowledge }
+      },
+      changed: () => {
+        session.twinSummaryRevision = (session.twinSummaryRevision ?? 0) + 1
+        this.options.changed()
+      }
+    })
     this.publishUnread(session)
     return session
   }
@@ -613,6 +643,7 @@ export class MessagingService {
       unread: conversations.reduce((total, conversation) => total + conversation.unread, 0),
       refreshedAt: session.refreshedAt,
       ...(this.options.athena ? { assistant: { character, name }, subAssistants: session.store.subAssistants() } : {}),
+      ...(session.twinSummaryRevision && { twinSummaryRevision: session.twinSummaryRevision }),
       ...(directory?.assistantSync && this.options.athena ? {
         assistantAccountSync: { status: session.assistantSyncStatus ?? 'pending', revision: session.assistantSyncRevision ?? 0 }
       } : {}),
@@ -2085,6 +2116,42 @@ export class MessagingService {
         this.current(session)
         return bytes && visible() ? { image: 'data:image/png;base64,' + bytes.toString('base64') } : {}
       }
+      case 'athena-twin-summary': {
+        if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新打开分身。')
+        if (request.locale !== 'zh' && request.locale !== 'en') throw Error('不支持的分身语言。')
+        const result = await session.twin?.get(request.locale)
+        this.current(session)
+        return result ?? null
+      }
+      case 'plan-assistant': {
+        if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新打开助手设置。')
+        const { assistantId, brief, draft } = request
+        const creating = assistantId === undefined
+        const existing = !creating && isMessagingAssistant(assistantId) ? store.athenaProfile(assistantId) : undefined
+        if (!creating && !existing) throw Error('找不到该智能体。')
+        const athena = this.options.athena
+        if (!athena) throw Error('个人助手当前不可用。')
+        normalizeAthenaProfile({ ...assistantPlanDraft(draft), persona: assistantPersona(brief) })
+        const signal = AbortSignal.any([session.abort.signal, AbortSignal.timeout(15_000)])
+        const [intent, folders, memory] = await Promise.all([
+          interpretAssistantBrief(brief, this.options.interpretBrief, signal),
+          athena.knowledgeFolders(session.accountId, signal).catch(() => undefined),
+          creating ? { enabled: true, count: 0 } : this.options.assistantMemories?.request(session.accountId, assistantId,
+            () => this.assistantMemoryAvailable(session, assistantId), { type: 'document-read' })
+            .then(value => value.error ? undefined : { enabled: value.enabled, count: value.rows.length }).catch(() => undefined)
+        ])
+        this.current(session)
+        if (!creating && !isDeepStrictEqual(existing, store.athenaProfile(assistantId)))
+          throw Error('智能体设置已变更，请重新打开设置。')
+        let skills
+        try { skills = athena.skills(session.accountId) } catch { /* preserve the selection if the local catalog is offline */ }
+        return proposeAssistant(brief, draft, {
+          creating, primary: assistantId === MESSAGING_ATHENA, folders, skills, memory,
+          cloudAvailable: !!store.directory()?.cloudKnowledge,
+          published: existing?.instructionSkills?.filter(({ id }) => !request.retainedSkillIds || request.retainedSkillIds.includes(id))
+            .map(({ id, name }) => ({ id, name })) ?? []
+        }, intent)
+      }
       case 'athena-memory': {
         if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新打开助手设置。')
         const { assistantId, command } = request
@@ -2094,7 +2161,10 @@ export class MessagingService {
         const document = await memories.request(session.accountId, assistantId,
           () => this.assistantMemoryAvailable(session, assistantId), command)
         this.current(session)
-        if (command.type !== 'document-read') this.queueAssistantSync(session)
+        if (command.type !== 'document-read') {
+          if (assistantId === MESSAGING_ATHENA) session.twin?.invalidate()
+          this.queueAssistantSync(session)
+        }
         return document
       }
       case 'athena-profile':
@@ -2140,24 +2210,37 @@ export class MessagingService {
                 : (isDeepStrictEqual(profile[key], before[key]) ? existing[key] : profile[key])])
           ))
         }
-        const addedSkills = profile.skillIds?.filter(id => creating || !existing?.skillIds?.includes(id))
-        if (addedSkills?.length) {
-          const catalog = this.options.athena.skills(session.accountId)
-          if (addedSkills.some(id => !catalog.some(skill => skill.id === id && skill.enabled)))
-            throw Error('所选技能已停用或移除，请重新选择。')
-        }
-        // Renderer input cannot supply instruction content or grant a skill to another device.
+        // A selection has the same meaning in both editors. Only the main process can
+        // read a newly selected package, and only approved text can leave this device.
+        const addedSkills = profile.skillIds?.filter(id => creating || !existing?.skillIds?.includes(id)) ?? []
+        const catalog = addedSkills.length ? this.options.athena.skills(session.accountId) : []
+        const additions = addedSkills.map(id => {
+          const skill = catalog.find(item => item.id === id && item.enabled)
+          if (!skill) throw Error('所选技能已停用或移除，请重新选择。')
+          return skill
+        })
         delete profile.instructionSkills
         const prior = existing?.instructionSkills ?? []
-        let published = prior.filter(s => !existing?.skillIds?.includes(s.id) || profile.skillIds?.includes(s.id))
-        if (request.publishSkillIds !== undefined) {
-          if (!store.directory()?.assistantSkillCatalog?.instructions) throw Error('服务暂不支持同步指令技能。')
+        // Keep existing snapshots on devices without the package. Editing a role or
+        // avatar alone must never publish an old, explicitly local selection.
+        const retained = prior.filter(s => !existing?.skillIds?.includes(s.id) || profile.skillIds?.includes(s.id))
+        const selectedInstructions = request.publishSkillIds ?? retained.map(item => item.id)
+        if (!Array.isArray(selectedInstructions) || new Set(selectedInstructions).size !== selectedInstructions.length)
+          throw Error('技能选择无效，请重新选择。')
+        const publishIds = new Set(selectedInstructions)
+        for (const skill of additions) if (skill.portableInstructions) publishIds.add(skill.id)
+        let published = prior
+        if (!isDeepStrictEqual([...publishIds], prior.map(item => item.id))) {
           if (!creating && request.initialProfile && !isDeepStrictEqual(request.initialProfile.instructionSkills ?? [], prior))
-            throw Error('其他设备已修改云端技能，请重新打开设置。')
-          published = await this.options.athena.publishSkills(session.accountId, profile.skillIds ?? [], request.publishSkillIds, prior)
+            throw Error('其他设备已修改技能，请重新打开设置。')
+          published = await this.options.athena.publishSkills(session.accountId, profile.skillIds ?? [], [...publishIds], prior)
           this.current(session)
         }
         if (published.length) profile.instructionSkills = published
+        // Include the portable guides when checking the service's size and
+        // count limits, before persisting the profile or creating an agent.
+        const syncCatalog = store.directory()?.assistantSkillCatalog
+        if (syncCatalog) skillsForCatalog(profile, syncCatalog.native)
         const previous = creating ? undefined : existing?.model
         const model = profile.model
         if (model && (model.provider !== previous?.provider || model.model !== previous.model)) {
@@ -2187,6 +2270,7 @@ export class MessagingService {
         if (!latest) throw Error('找不到该智能体。')
         if (!isDeepStrictEqual(latest, existing)) throw Error('其他设备更新了智能体设置，请再次保存以合并修改。')
         store.saveAthenaProfile(profile, assistantId)
+        if (assistantId === MESSAGING_ATHENA && !isDeepStrictEqual(latest, profile)) session.twin?.invalidate()
         if (!isDeepStrictEqual(latest.skillIds, profile.skillIds) || latest.knowledgeFolderId !== profile.knowledgeFolderId || !!latest.cloudKnowledge !== !!profile.cloudKnowledge)
           store.athenaSessionId('fresh', assistantId)
         this.queueAssistantSync(session)
@@ -2209,11 +2293,22 @@ export class MessagingService {
           rooms: directory.rooms.filter(room => room.name.toLowerCase().includes(query))
         }
       }
+      case 'search-chat': {
+        if (request.accountId !== session.accountId) throw Error('登录账号已切换。')
+        const { query, before, contacts } = request
+        if (typeof query !== 'string' || query.length > 400 || query.includes('\0') || typeof contacts !== 'boolean')
+          throw Error('搜索内容无效。')
+        if (before !== undefined && (!before || !Number.isSafeInteger(before.createdAt) || before.createdAt < 0 || !validIdentifier(before.id)))
+          throw Error('消息分页位置无效。')
+        return store.searchChat(query, contacts, before)
+      }
       case 'create-direct': {
+        if (request.accountId !== undefined && request.accountId !== session.accountId) throw Error('登录账号已切换。')
         const userId = requireId(request.userId)
         const directory = store.directory()
         const self = userId === session.accountId
-        const person = self ? directory?.self ?? { id: userId, name: '我' } : messagingDirectContacts(directory).find(contact => contact.id === userId)
+        const person = self ? directory?.self ?? { id: userId, name: '我' }
+          : messagingDirectContacts(directory).find(contact => contact.id === userId) ?? directory?.personalContacts?.find(contact => contact.id === userId)
         if (!person || (!self && !directory?.organization)) throw Error('请先在通讯录中找到或添加联系人。')
         const id = messagingConversationId('direct', userId)
         const conversation = store.openConversation({ id, kind: 'direct', title: person.name, memberIds: self ? [userId] : [session.accountId, userId] }, Date.now())

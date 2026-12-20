@@ -1,4 +1,4 @@
-import { app, dialog, powerMonitor, shell, type BrowserWindow, type IpcMain } from 'electron'
+import { app, dialog, powerMonitor, safeStorage, shell, type BrowserWindow, type IpcMain } from 'electron'
 import { lstat, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -57,11 +57,17 @@ export function registerMessaging(options: {
       throw error
     }
   }
+  const completeAssistantText = async (prompt: string, signal: AbortSignal) => {
+    const model = await account.factoryAiModel(signal)
+    return (await account.completeFactoryAi(prompt, model, signal)).text
+  }
   const service = new MessagingService({
     root,
     account,
     athena: options.athena,
     assistantMemories: options.assistantMemories,
+    interpretBrief: completeAssistantText,
+    twin: { complete: completeAssistantText, encryption: safeStorage },
     received: options.received,
     readKnowledgeAttachment: options.readKnowledgeAttachment,
     cloud: new MessagingCloud((route, init, signal) => account.messagingRequest(route, init, signal)),

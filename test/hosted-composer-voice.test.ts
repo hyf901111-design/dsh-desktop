@@ -90,6 +90,19 @@ it('sends one complete bounded clip in order, ignores partials and resolves on t
   await expect.poll(()=>server.sockets.clients.size).toBe(0)
 })
 
+it('keeps a spoken document brief intact and never transcribes a suffix past the command limit',async()=>{
+  const write=vi.fn(), close=vi.fn()
+  const signal=new AbortController().signal
+  const audio=new Uint8Array(32_000*30)
+  const text=await transcribeCommand(audio,async(_,receive)=>({write,close,
+    finish:()=>receive({type:'final',text:'新建一份演示并按顺序写三页'})}),signal)
+  expect(text).toContain('按顺序')
+  expect(write).toHaveBeenCalledTimes(150)
+  const connect=vi.fn()
+  await expect(transcribeCommand(new Uint8Array(audio.length+2),connect,signal)).resolves.toBeUndefined()
+  expect(connect).not.toHaveBeenCalled()
+})
+
 it('allows fallback for unavailable or stalled service but never after cancellation or an empty final',async()=>{
   const pcm=new Uint8Array(6400), capture=new AbortController()
   const close=vi.fn(), write=vi.fn()
@@ -127,6 +140,26 @@ it('bounds the handshake and gives an idle preconnection five seconds from readi
     await vi.advanceTimersByTimeAsync(5001)
     await expect(stalled.result).resolves.toBeUndefined()
   } finally {vi.useRealTimers()}
+})
+
+it('reserves one quiet window for speech without extending a pending handshake or sending silence',async()=>{
+  vi.useFakeTimers()
+  try {
+    const write = vi.fn(), close = vi.fn()
+    const ready = new HostedCommandStream(async()=>({write,close,finish:vi.fn()}))
+    const stalled = new HostedCommandStream(()=>new Promise(()=>{}))
+    await vi.advanceTimersByTimeAsync(4200)
+    ready.reserveForSpeech()
+    stalled.reserveForSpeech()
+    await vi.advanceTimersByTimeAsync(1600)
+    expect(stalled.closed).toBe(true)
+    expect(ready.closed).toBe(false)
+    ready.reserveForSpeech()
+    await vi.advanceTimersByTimeAsync(3401)
+    expect(ready.closed).toBe(true)
+    expect(write).not.toHaveBeenCalled()
+    expect(close).toHaveBeenCalledTimes(1)
+  } finally { vi.useRealTimers() }
 })
 
 it('renders a live WebSocket partial before finish and drains all PCM before requesting the final',async()=>{

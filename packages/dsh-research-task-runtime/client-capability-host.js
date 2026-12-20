@@ -5,7 +5,7 @@ import {acceptArtifactOutput} from './artifact-output.js'
 export function createClientCapabilityHost({current,handlers={},canvas,window,navigate}){
  const runCanvas=async(method,args,context,signal,requestId)=>{
   signal?.throwIfAborted()
-  const input=method==='apply'?{requestId,revision:args.revision,changes:args.operations.map(change=>{
+  const input=method==='apply'?{requestId,revision:args.revision,...(args.expectedSelection!==undefined?{expectedSelection:args.expectedSelection}:{}),changes:args.operations.map(change=>{
    const spec=change.op==='update'?change.fields?.containerSpec:undefined
    if(!spec||!['market','kpi','chart','table'].includes(spec.type))return change
    const result=acceptArtifactOutput(JSON.stringify(spec));if(!result)throw Error('组件数据不符合现有模板。')

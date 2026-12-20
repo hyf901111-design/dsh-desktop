@@ -134,7 +134,27 @@ edit('src/hooks/useImport.ts', [
   ["videoMode: 'blob'", "videoMode: 'base64'"],
   ["audioMode: 'blob'", "audioMode: 'base64'"]
 ])
+// PowerPoint wrap="none" is imported as white-space: pre. ProseMirror
+// otherwise drops it when a shape enters the editable canvas, turning a
+// single byline into two lines and pushing the date into the footer.
+edit('src/utils/prosemirror/schema/nodes.ts', [
+  ['const paragraph: NodeSpec = {\n  attrs: {', 'const paragraph: NodeSpec = {\n  attrs: {\n    noWrap: { default: false },'],
+  ['return { align, indent, textIndent: textIndentLevel }',
+    "return { align, indent, textIndent: textIndentLevel, noWrap: (dom as HTMLElement).style.whiteSpace === 'pre' }"],
+  ["const { align, indent, textIndent } = node.attrs\n    let style = ''",
+    "const { align, indent, textIndent } = node.attrs\n    let style = node.attrs.noWrap ? 'white-space: pre;' : ''"]
+])
 edit('src/hooks/useExport.ts', [
+  ["import pptxgen from 'pptxgenjs'", "import pptxgen from 'pptxgenjs'\nimport { officeNoWrap } from '@/office-no-wrap'"],
+  ['valign: el.vAlign || \'top\',', "valign: el.vAlign || 'top', wrap: !officeNoWrap(el.content),"],
+  ['valign: el.text.align,', 'valign: el.text.align, wrap: !officeNoWrap(el.text.content),'],
+  // Decimal editor pixels carry the template's point sizes. Dropping the
+  // fraction turns a 23 pt title into 22.5 pt when exporting a 960 px slide.
+  [
+    "parseInt(styleObj['font-size']) / ratioPx2Pt.value",
+    "Math.round(parseFloat(styleObj['font-size']) / ratioPx2Pt.value * 100) / 100"
+  ],
+  ['parseInt(cell.style?.fontsize)', 'parseFloat(cell.style?.fontsize)'],
   ['const exportPPTX = (_slides: Slide[], masterOverwrite: boolean, ignoreMedia: boolean)', 'const exportPPTX = (_slides: Slide[], masterOverwrite: boolean, ignoreMedia: boolean, bytesOnly = false)'],
   ['    setTimeout(() => {\n      pptx.writeFile({ fileName: `${title.value}.pptx` }).then(() => exporting.value = false)', '    if (bytesOnly) return pptx.write({ outputType: "arraybuffer" }).finally(() => { exporting.value = false })\n    setTimeout(() => {\n      pptx.writeFile({ fileName: `${title.value}.pptx` }).then(() => exporting.value = false)'],
   ['for (const slide of _slides) {\n      const pptxSlide = pptx.addSlide()',
@@ -253,6 +273,7 @@ cpSync(join(project, 'src/shared/workspace-empty.css'), join(work, 'src/workspac
 cpSync(join(project, 'src/shared/workspace-welcome-dots.css'), join(work, 'src/workspace-welcome-dots.css'))
 cpSync(join(project, 'src/shared/presentation-slide-title.ts'), join(work, 'src/presentation-slide-title.ts'))
 cpSync(join(project, 'src/shared/presentation-element-text.ts'), join(work, 'src/presentation-element-text.ts'))
+cpSync(join(project, 'src/shared/command-office.ts'), join(work, 'src/command-office.ts'))
 cpSync(join(source, 'overlay'), join(work, 'src'), { recursive: true })
 const appIcon = 'build/brand/odyssey-app-presentation.svg'
 cpSync(join(project, appIcon), join(work, 'src/presentation-app.svg'))
@@ -285,6 +306,7 @@ execFileSync('tar', [
   'src/shared/workspace-empty.css',
   'src/shared/workspace-welcome-dots.css',
   'src/shared/presentation-slide-title.ts',
+  'src/shared/command-office.ts',
   'scripts/lib/pptx-annotation-viewer.mjs',
   'scripts/lib/image-factory-web-font.mjs',
   'src/preload/pptx-annotations.css',

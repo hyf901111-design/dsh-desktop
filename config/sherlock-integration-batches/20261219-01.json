@@ -1,0 +1,283 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261219-01",
+  "branch": "codex/integration/20261219-01",
+  "baseMainCommit": "9adc5d63a85a405ca1ac035461271e50e57f986d",
+  "expectedMainCommit": "839b6fa90f6ddef9e0c3d667d59ad896463d53e0",
+  "createdAt": "2026-12-19T14:57:53.111Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "从普通对话发布和更新本地应用、右侧快捷入口、可排序导航、聊天检索与应用管理会话",
+        "branch": "codex/feat/chat-app-publish-20261219",
+        "baseCommit": "bb16f7972a2c5eac9bf850ec80b551c88ed23624",
+        "tipCommit": "15b2fa50573116127179892b5bf1295028a44882",
+        "commits": [
+          {
+            "commit": "15b2fa50573116127179892b5bf1295028a44882",
+            "parents": [
+              "bb16f7972a2c5eac9bf850ec80b551c88ed23624"
+            ],
+            "subject": "同步中间区和右侧屏同一应用的已保存数据并隔离失败写入、草稿和账号"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/chat-app-publication.js"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/panel.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/runtime.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/storage.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/app-factory-storage.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-storage-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/chat-app-publication.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "--testTimeout",
+              "60000",
+              "--maxWorkers=4",
+              "test/chat-app-publication-browser.test.ts",
+              "test/chat-app-publication.test.js",
+              "test/chat-app-links.test.ts",
+              "test/chat-app-source.test.ts",
+              "test/chat-app-review.test.ts",
+              "test/figma-panel-motion-runtime.test.ts",
+              "test/figma-native-file-menu.test.js",
+              "test/sidebar-app-order-browser.test.ts",
+              "test/navigation-shortcuts.test.ts",
+              "test/messaging-search.test.ts",
+              "test/messaging-search-browser.test.ts",
+              "test/management-workspace.test.ts",
+              "test/management-integrations.test.ts",
+              "test/integration-managed-authoring.test.ts",
+              "test/integration-view.test.ts",
+              "test/client-capability-service.test.ts",
+              "test/scheduled-task-view.test.ts",
+              "test/session-completion-bridge.test.ts",
+              "test/app-factory-project-removal.test.ts",
+              "test/app-factory-project-assets.test.ts",
+              "test/app-factory-models.test.ts",
+              "test/app-factory-bundle-electron.test.ts",
+              "test/app-factory-bundles.test.ts",
+              "test/sidebar-search-readability-browser.test.ts",
+              "test/app-factory-storage-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "对话发布与版本、右侧菜单、双向导航、消息与联系人检索、插件及定时任务工作区聚焦检查通过",
+            "verifiedCommit": "15b2fa50573116127179892b5bf1295028a44882",
+            "completedAt": "2026-12-19T15:56:14Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过",
+            "verifiedCommit": "15b2fa50573116127179892b5bf1295028a44882",
+            "completedAt": "2026-12-19T15:56:34Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "使用 Chrome、原生渲染器补丁、临时 SQLite 项目和隔离插件服务验证多份发布、版本切换、确认与取消、横竖拖动、聊天定位及工作区表单。真实共享客户端在集成工作树构建后单独验收。"
+        },
+        "acceptanceCriteria": [
+          "对话指令与成果菜单均能预览和发布本地应用，原会话改版保留入口、版本和数据，同一账号已发布单页应用在中间和右侧之间接收存储更新",
+          "右侧加号入口支持确认添加及移除，永久删除另行确认并保留原会话源文件",
+          "展开及折叠侧栏都能拖动换序，超出可用宽高的固定项可从更多访问",
+          "全局查询本账号聊天记录和联系人，最近会话入口能定位原消息，深浅色搜索文字与消息摘要清晰可读",
+          "右侧会话能读写插件、应用、MCP、技能及定时任务，遵守当前账号、草稿版本和原生确认"
+        ],
+        "risks": [
+          "仅限本机构建，不做线上迁移、发版或自动推广。",
+          "本地发布需要可独立运行的前端或可在客户端隔离构建的项目。外部 OAuth 和实际发信、定时执行不使用用户账号测试。"
+        ],
+        "generatedAt": "2026-12-19T15:56:38Z"
+      },
+      "merged": {
+        "mergeCommit": "966a481b36a3d9a5dc5d1455a7544ed4326bb217",
+        "verificationCommit": "966a481b36a3d9a5dc5d1455a7544ed4326bb217",
+        "checks": [
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "--testTimeout",
+              "60000",
+              "test/workspace-mode-welcome.test.js",
+              "test/client-mode-profile.test.js",
+              "test/client-capabilities.test.js",
+              "test/knowledge-composer.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run --testTimeout 60000 test/workspace-mode-welcome.test.js test/client-mode-profile.test.js test/client-capabilities.test.js test/knowledge-composer.test.js",
+            "verifiedCommit": "966a481b36a3d9a5dc5d1455a7544ed4326bb217",
+            "completedAt": "2026-12-19T16:07:45.720Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-12-19T16:07:45.720Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npx",
+        "vitest",
+        "run",
+        "--testTimeout",
+        "60000",
+        "test/workspace-mode-welcome.test.js",
+        "test/client-mode-profile.test.js",
+        "test/client-capabilities.test.js",
+        "test/knowledge-composer.test.js"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": [
+    {
+      "previousMainCommit": "9adc5d63a85a405ca1ac035461271e50e57f986d",
+      "mainCommit": "848ff07d1d98b12efa64bbbeb0d37f740b87b945",
+      "mergeCommit": "a28a2c9c61d7058f8cedacc92d63c056c89300b6",
+      "verificationCommit": "a28a2c9c61d7058f8cedacc92d63c056c89300b6",
+      "checks": [
+        {
+          "argv": [
+            "npx",
+            "vitest",
+            "run",
+            "--testTimeout",
+            "60000",
+            "test/workspace-mode-welcome.test.js",
+            "test/client-mode-profile.test.js",
+            "test/client-capabilities.test.js",
+            "test/knowledge-composer.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npx vitest run --testTimeout 60000 test/workspace-mode-welcome.test.js test/client-mode-profile.test.js test/client-capabilities.test.js test/knowledge-composer.test.js",
+          "verifiedCommit": "a28a2c9c61d7058f8cedacc92d63c056c89300b6",
+          "completedAt": "2026-12-19T15:13:44.269Z",
+          "timeoutMs": 240000
+        }
+      ],
+      "recordedAt": "2026-12-19T15:13:44.269Z"
+    },
+    {
+      "previousMainCommit": "848ff07d1d98b12efa64bbbeb0d37f740b87b945",
+      "mainCommit": "ebfbd54d5faf6c605e887012196667939ac74279",
+      "mergeCommit": "187bb823e07abbfc9102646cb27349e6fa662d0e",
+      "verificationCommit": "187bb823e07abbfc9102646cb27349e6fa662d0e",
+      "checks": [
+        {
+          "argv": [
+            "npx",
+            "vitest",
+            "run",
+            "--testTimeout",
+            "60000",
+            "test/workspace-mode-welcome.test.js",
+            "test/client-mode-profile.test.js",
+            "test/client-capabilities.test.js",
+            "test/knowledge-composer.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npx vitest run --testTimeout 60000 test/workspace-mode-welcome.test.js test/client-mode-profile.test.js test/client-capabilities.test.js test/knowledge-composer.test.js",
+          "verifiedCommit": "187bb823e07abbfc9102646cb27349e6fa662d0e",
+          "completedAt": "2026-12-19T15:24:57.955Z",
+          "timeoutMs": 240000
+        }
+      ],
+      "recordedAt": "2026-12-19T15:24:57.955Z"
+    },
+    {
+      "previousMainCommit": "ebfbd54d5faf6c605e887012196667939ac74279",
+      "mainCommit": "7df574da7527f462840f1be6d3ab44851cbf5854",
+      "mergeCommit": "0d459bd062d0b382767767d1e4fc2cc6bc71ad30",
+      "verificationCommit": "0d459bd062d0b382767767d1e4fc2cc6bc71ad30",
+      "checks": [
+        {
+          "argv": [
+            "npx",
+            "vitest",
+            "run",
+            "--testTimeout",
+            "60000",
+            "test/workspace-mode-welcome.test.js",
+            "test/client-mode-profile.test.js",
+            "test/client-capabilities.test.js",
+            "test/knowledge-composer.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npx vitest run --testTimeout 60000 test/workspace-mode-welcome.test.js test/client-mode-profile.test.js test/client-capabilities.test.js test/knowledge-composer.test.js",
+          "verifiedCommit": "0d459bd062d0b382767767d1e4fc2cc6bc71ad30",
+          "completedAt": "2026-12-19T16:07:19.969Z",
+          "timeoutMs": 240000
+        }
+      ],
+      "recordedAt": "2026-12-19T16:07:19.969Z"
+    },
+    {
+      "previousMainCommit": "7df574da7527f462840f1be6d3ab44851cbf5854",
+      "mainCommit": "839b6fa90f6ddef9e0c3d667d59ad896463d53e0",
+      "mergeCommit": "cc136eb6ba0f99286973940640117a6448381af2",
+      "verificationCommit": "cc136eb6ba0f99286973940640117a6448381af2",
+      "checks": [
+        {
+          "argv": [
+            "npx",
+            "vitest",
+            "run",
+            "--testTimeout",
+            "60000",
+            "test/workspace-mode-welcome.test.js",
+            "test/client-mode-profile.test.js",
+            "test/client-capabilities.test.js",
+            "test/knowledge-composer.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npx vitest run --testTimeout 60000 test/workspace-mode-welcome.test.js test/client-mode-profile.test.js test/client-capabilities.test.js test/knowledge-composer.test.js",
+          "verifiedCommit": "cc136eb6ba0f99286973940640117a6448381af2",
+          "completedAt": "2026-12-19T16:39:44.457Z",
+          "timeoutMs": 240000
+        }
+      ],
+      "recordedAt": "2026-12-19T16:39:44.457Z"
+    }
+  ]
+}

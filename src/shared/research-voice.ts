@@ -20,13 +20,14 @@ type ResearchVoiceCaptureEvent =
   | { type: 'cancelled' }
 
 export type ResearchVoiceNativeEvent =
-  | { type: 'command-frame' | 'command-end' | 'command-reset'; requestId: string; commandPcm?: Uint8Array }
+  | { type: 'command-frame' | 'command-end'; requestId: string; commandPcm?: Uint8Array }
+  | { type: 'command-reset'; requestId: string; witness?: string; peer?: string; reviewTail?: Uint8Array }
   | { type: 'command-down'; requestId: string }
   | { type: 'command-up'; requestId: string }
   | { type: 'toggle' }
   | { type: 'hold-start' }
   | { type: 'finish' }
-  | (ResearchVoiceCaptureEvent & { requestId: string; commandPcm?: Uint8Array })
+  | (ResearchVoiceCaptureEvent & { requestId: string; commandPcm?: Uint8Array; reviewText?: string })
 
 export type ResearchVoiceEvent =
   | { type: 'toggle'; sessionId: string }

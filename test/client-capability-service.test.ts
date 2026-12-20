@@ -316,6 +316,7 @@ it('edits an isolated task through a bound right panel and rejects stale or cros
       if (method==='workspaces') return [{workspaceId:'w',title:'工作区',path:'/sensitive'}]
       if (method==='list') return store.list()
       if (method==='save') return store.save(args?.input,args?.id)
+      if(method==='run')throw Error('unexpected run')
       return store.action(args!.id!,method)
     }
     const h=harness(), changed=vi.fn()
@@ -366,4 +367,96 @@ it('returns only display fields for plugins and verifies switches against a new 
   expect((await toggle('integrations.set_enabled',{...args,revision:0},'old')).status).toBe('failed')
   expect(await toggle('integrations.set_enabled',args)).toMatchObject({status:'succeeded',data:{enabled:false,revision:2}})
   expect(changed).toHaveBeenCalledOnce()
+})
+
+it('manages task history, workspace form, explicit grants, run and delete through the scoped right chat',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'odyssey-management-test-'))
+ try{
+  const store=new TaskStore(join(root,'tasks.json'))
+  const ran=vi.fn(),review=vi.fn(async()=>true)
+  const tasks:TaskRequest=async(method,args,current)=>{
+    if(method==='workspaces')return [{workspaceId:'w',title:'示例',path:'/private'}]
+    if(method==='list')return store.list()
+    if(method==='save')return store.save(args?.input,args?.id)
+    if(method==='run'){ran(args?.id);return}
+    if(!current?.())throw Error('过期')
+    return store.action(args!.id!,method)
+  }
+  const tools=[{name:'读取日历',id:'today',allowed:true,effect:'read',schemaDigest:'b'.repeat(64)}]
+  const integrations=vi.fn(async():Promise<any>=>({type:'snapshot',snapshot:{rows:[],taskCapabilities:[{name:'日历',entityId:'calendar',kind:'connection',available:true,revision:3,tools}]}}))
+  const workspace=vi.fn(async(command:any)=>({revision:'view-1',selectedId:store.list()[0]?.id,query:command.query??'',state:'all',taskType:'all',dirty:false}))
+  const h=harness()
+  h.o.management=(instruction:string,current:()=>boolean)=>managementCapabilities({tasks,integrations,changed:vi.fn(),review,workspace},instruction,current)
+  h.bind('scheduled')
+  const create=managementTurn(h,'scheduled','创建工作日早报任务，在示例工作区读日历')
+  const submitted={title:'早报',prompt:'整理日历',workspaceId:'w',frequency:'weekdays',time:'09:00',bindings:[{kind:'connection',entityId:'calendar',revision:3,toolIds:['today']}]}
+  expect((await create('scheduled.list',{includeCapabilities:true})).data?.capabilities[0].tools[0].name).toBe('读取日历')
+  expect((await create('scheduled.save',{...submitted,bindings:[{...submitted.bindings[0],toolIds:['bad']}]},'invalid')).status).toBe('failed')
+  const saved=await create('scheduled.save',submitted)
+  expect(saved.status).toBe('succeeded')
+  expect(store.list()[0]?.integrationBindings?.[0]).toMatchObject({bindingRevision:3,allowWrite:false,schemaDigests:{today:'b'.repeat(64)}})
+  const {id,revision}=saved.data
+  expect((await create('scheduled.list',{id},'detail')).data.tasks[0].runs).toEqual([])
+  const action=managementTurn(h,'scheduled','选中早报任务并立即执行一次','2')
+  expect((await action('scheduled.workspace',{action:'select',id})).data?.selectedId).toBe(id)
+  expect((await action('scheduled.action',{id,revision,action:'run'})).status).toBe('succeeded')
+  expect(ran).toHaveBeenCalledExactlyOnceWith(id)
+  const read=managementTurn(h,'scheduled','查看这个任务，不要删除','3')
+  expect((await read('scheduled.action',{id,revision,action:'delete'})).status).toBe('failed')
+  const remove=managementTurn(h,'scheduled','删除当前选中的任务','4')
+  review.mockResolvedValueOnce(false)
+  expect((await remove('scheduled.action',{id,revision,action:'delete'})).status).toBe('cancelled')
+  expect(store.list()).toHaveLength(1)
+  expect((await remove('scheduled.action',{id,revision,action:'delete'},'confirmed')).status).toBe('succeeded')
+  expect(store.list()).toHaveLength(0)
+ }finally{await rm(root,{recursive:true,force:true})}
+})
+
+it('binds plugin authoring to the actual right panel request, blocks accidental edits and returns a verified row',async()=>{
+  const h=harness(),changed=vi.fn(),review=vi.fn(async()=>true)
+  const rows:any[]=[]
+  const integrations=vi.fn(async(command:any)=>{
+    if(command.type==='snapshot')return {type:'snapshot',snapshot:{rows,revision:rows.length}}
+    expect(command.type).toBe('save-skill')
+    expect(command.content).toContain('整理记录')
+    rows.push({id:'mine',name:'周报',enabled:true,revision:1,kind:'skill',tab:'skills'})
+    return {type:'operation',operation:{status:'succeeded',entityId:'mine',id:'installed'}}
+  })
+  h.o.management=(instruction:string,current:()=>boolean)=>managementCapabilities({tasks:vi.fn(),integrations:integrations as any,changed,review},instruction,current)
+  h.bind('integrations')
+  const args={name:'周报',body:'整理记录',description:'写周报'}
+  const read=managementTurn(h,'integrations','请列出技能，不要创建')
+  expect((await read('integrations.save_skill',args)).status).toBe('failed')
+  expect(review).not.toHaveBeenCalled()
+  const write=managementTurn(h,'integrations','请创建一个周报技能','2')
+  expect(await write('integrations.save_skill',args)).toMatchObject({status:'succeeded',data:{id:'mine',name:'周报'}})
+  expect(changed).toHaveBeenCalledWith('integrations',{id:'mine'})
+  expect(rows).toHaveLength(1)
+  h.bind('scheduled')
+  await expect(write('integrations.list')).rejects.toThrow()
+})
+
+it('distinguishes filling a task draft from saving it on a later turn and never runs a status question', async()=>{
+ const scheduled={id:'d',title:'周四早报',prompt:'查天气',workspaceId:'w',notification:'always',state:'enabled',schedule:{frequency:'daily',time:'09:00',timezone:'Asia/Shanghai'},runs:[]}
+ const form={selectedId:'d',revision:'form1',dirty:true,draft:{...scheduled,prompt:'查天气和交通',bindings:[]}}
+ const tasks=vi.fn(async(method:string,args?:any)=>{
+   if(method==='list')return [scheduled]
+   if(method==='workspaces')return [{workspaceId:'w',title:'示例'}]
+   if(method==='save'){Object.assign(scheduled,args.input);return scheduled}
+   throw Error('unexpected '+method)
+ })
+ const h=harness(),workspace=vi.fn(async()=>form),review=vi.fn(async()=>true)
+ h.o.management=(instruction:string,current:()=>boolean)=>managementCapabilities({tasks:tasks as any,integrations:vi.fn(),changed:vi.fn(),review,workspace:workspace as any},instruction,current)
+ h.bind('scheduled')
+ const fill=managementTurn(h,'scheduled','把任务内容填到草稿，先不要保存')
+ const {id,revision}=(await fill('scheduled.list')).data.tasks[0]
+ expect((await fill('scheduled.workspace',{action:'fill',revision:'form1',prompt:'查天气和交通'})).status).toBe('succeeded')
+ expect((await fill('scheduled.save',{id,revision,draftRevision:'form1'})).status).toBe('failed')
+ const save=managementTurn(h,'scheduled','保存草稿','2')
+ expect((await save('scheduled.save',{id,revision,draftRevision:'form1'})).status).toBe('succeeded')
+ expect(scheduled.prompt).toBe('查天气和交通')
+ const status=managementTurn(h,'scheduled','周四早报现在正常吗？','3')
+ const latest=(await status('scheduled.list')).data.tasks[0]
+ expect((await status('scheduled.action',{id,revision:latest.revision,action:'run'})).status).toBe('failed')
+ expect(review).not.toHaveBeenCalled()
 })

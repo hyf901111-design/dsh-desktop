@@ -1,3 +1,4 @@
+import { mountIthacaTabs } from './ithaca'
 import { mountSirensTabs } from './sirens'
 import { mountCyclopsTabs } from './cyclops'
 import { ATHENA_APPS, MESSAGING_CHANGED, MESSAGING_OPEN_CONVERSATION, MESSAGING_REQUEST, type MessagingResult } from '../shared/messaging'
@@ -9,6 +10,9 @@ import { assistantImages } from './messaging/assistant-images'
 import {bindFactoryGoalRequests} from './app-factory/goal'
 import { configureFactoryAssetStorage } from './app-factory/board'
 import { createNativeFactoryAssetStorage } from './app-factory/native-asset-storage'
+import { factoryPanelIcon, factoryPanelTabs, mountFactoryPanelApps } from './app-factory/panel'
+import { bindManagementWorkspace } from './management-workspace'
+import { mountChatAppPublication } from './app-factory/chat-publication'
 import { mountAppFactory } from './app-factory/workspace'
 import { mountKnowledgeAppDrop } from './knowledge/app-drop'
 import { dropKnowledgeOnResearchCanvas, writableResearchCanvas } from './research-knowledge-drop'
@@ -89,9 +93,14 @@ import { mountFigmaMotionController } from './figma-motion-controller'
 import { getFactoryProfile, getFactoryApp, setFactoryCatalogStorage, setFactoryProfile } from './app-factory/catalog'
 import { mountHomeAppShortcuts } from './home-app-shortcuts'
 import { mountNavigationShortcuts } from './navigation-shortcuts'
-import { runClientControl } from './command-navigation'
+import { prepareClientNavigation, runClientControl } from './command-navigation'
+import { commandInterface } from './command-interface'
+import { watchCommandScene } from './command-live'
+import type { InterfaceRequest, InterfaceSnapshot } from '../shared/command-interface'
+import { clearCommandPointer, pointAtShortcut, watchCommandInput } from './command-pointer'
+import { commandNumbers } from './command-numbers'
 import { onSidebarAppSession } from './sidebar-app-sessions'
-import { defaultNavigationShortcuts, isFactoryAppId, type HomeApp, type NavigationRegion, type NavigationShortcut } from '../shared/navigation-shortcuts'
+import { defaultNavigationShortcuts, isFactoryAppId, isPanelGame, type HomeApp, type NavigationRegion, type NavigationShortcut } from '../shared/navigation-shortcuts'
 import { mountImageGenerationFlow } from './image-generation-flow'
 import { imageFactoryOpenEvent, mountImageFactory } from './image-factory/view'
 import { mountImagePosterGuide } from './image-factory/poster-guide'
@@ -135,6 +144,8 @@ if (process.platform === 'darwin') {
     document.documentElement?.toggleAttribute('data-native-fullscreen', fullscreen)
   })
 }
+let messagingSearch: import('../shared/messaging').MessagingSearchBridge | undefined
+let chatPublication:ReturnType<typeof mountChatAppPublication>|undefined
 let appFactory:ReturnType<typeof mountAppFactory>|undefined
 let presentationView:ReturnType<typeof mountPresentation>|undefined
 let spreadsheetView:ReturnType<typeof mountSpreadsheet>|undefined
@@ -381,6 +392,7 @@ function initializeUi(): void {
     filePath: file => safePathForFile(file, webUtils.getPathForFile),
     copyText: text => navigator.clipboard.writeText(text),
   })
+  messagingSearch = messaging.search
   ipcRenderer.on(MESSAGING_CHANGED, messaging.changed)
   ipcRenderer.on(MESSAGING_OPEN_CONVERSATION, messaging.openConversation)
   ipcRenderer.on('messaging:ai-draft-ready', messaging.aiDraftReady)
@@ -397,6 +409,20 @@ function initializeUi(): void {
   mountResearchBoardNotifications(document, boards, () => workspaceSurfaceHost.revealConversation())
   ipcRenderer.on(OPEN_NOTIFICATION_CENTER, (_event, target) => {
     document.dispatchEvent(new CustomEvent(OPEN_NOTIFICATION_CENTER, { detail: target }))
+  })
+  const rememberFileUse = (source: FileEditorSource) => {
+    if ('id' in source && !/^[a-f0-9-]{36}$/u.test(source.id)) return
+    void ipcRenderer.invoke('knowledge:request', 'remember-file-use', source).catch(() => {})
+  }
+  // Track explicit opens, including reselecting an existing tab. Restoring a
+  // background tab or polling file status must not reorder the recent files.
+  document.addEventListener('sherlock:knowledge-preview-reopen', event => {
+    const id = (event as CustomEvent).detail
+    if (typeof id === 'string') rememberFileUse({ id })
+  })
+  document.addEventListener('sherlock:delivery-file-opened', event => {
+    const { sessionId, path } = (event as CustomEvent).detail ?? {}
+    if (typeof path === 'string' && typeof sessionId === 'string') rememberFileUse({ path, sessionId })
   })
   openFileInEditor = async (source, mode, current = () => true) => {
     try {
@@ -419,6 +445,7 @@ function initializeUi(): void {
       if (!await openKnowledgeSession(document, session.id, session.mode, 'imported')) {
         throw Error('文件已导入，请从工作区打开对应会话。')
       }
+      if (!('pick' in source)) rememberFileUse(source)
       if (workspaceSurfaceHost.current()) workspaceSurfaceHost.revealConversation()
     } catch (error) { throw Error(knowledgeRequestError(error)) }
   }
@@ -447,8 +474,9 @@ function initializeUi(): void {
       ipcRenderer.invoke('knowledge:request', 'open-image-project', { id, restore })
     const open = async (project: Project) => {
       if (workspaceSurfaceHost.current() !== origin) return
-      return imageFactory.openSessionCanvas(project.id, () =>
+      await imageFactory.openSessionCanvas(project.id, () =>
         openKnowledgeSession(document, project.id, 'chat', project.restored ? 'imported' : undefined), project.canvasId)
+      rememberFileUse({ id })
     }
     try {
       const project = await resolve()
@@ -610,7 +638,16 @@ function initializeUi(): void {
   }
   ipcRenderer.on('quick-command:meter', (_, speech, level) => commandMotion.update(speech,level))
   window.addEventListener('pagehide', commandMotion.dispose, {once:true})
-  ipcRenderer.on('quick-command:shown', (_, shown) => command.setAttribute('aria-pressed', String(shown)))
+  const numbers = commandNumbers(document)
+  const clearHints = () => {
+    numbers.clear()
+    clearCommandPointer(document)
+  }
+  ipcRenderer.on('quick-command:shown', (_, shown) => {
+    if (!shown) clearHints()
+    command.setAttribute('aria-pressed', String(shown))
+  })
+  ipcRenderer.on('quick-command:clear-numbers',clearHints)
   mountAccountUi(document, async (action, input) => {
     if (['login', 'register', 'logout', 'password'].includes(action)) {
       await flushBeforeCreate()
@@ -741,7 +778,7 @@ function initializeUi(): void {
         document.dispatchEvent(new CustomEvent('sherlock:knowledge-session-chat', { detail: { sessionId, preserveTab: true } }))
       }
       document.addEventListener('sherlock:sidebar-document-will-open', onOpen)
-      try { id = await openSidebarDocument(app) }
+      try { id = await openSidebarDocument(app,signal) }
       finally { document.removeEventListener('sherlock:sidebar-document-will-open', onOpen) }
     }
     return id
@@ -768,6 +805,11 @@ function initializeUi(): void {
     }
   })
   const disposeHomeOperations = useOdysseyShell ? mountExploreMenu(document, {
+    assistant: messaging.assistant,
+    recentFiles: {
+      list: () => ipcRenderer.invoke('knowledge:request', 'recent-files'),
+      resolve: id => requestKnowledgePreview('file-preview-status', { id })
+    },
     themeController: getHomeThemeController(document)!,
     onOpenApp: (app, signal) => openNavigationApp(app, signal),
     onBeforeOpen: () => homeGuides.pause(),
@@ -788,20 +830,26 @@ function initializeUi(): void {
     save: (input, id) => ipcRenderer.invoke('scheduled-tasks:request', 'save', { input, id }),
     action: (id, action) => ipcRenderer.invoke('scheduled-tasks:request', action, { id })
   }, workspaceSurfaceHost, { request: command => ipcRenderer.invoke('integrations:request', command) }, {newNote: () => openSidebarDocument('note'), newSpreadsheet: () => openSidebarDocument('spreadsheet'), newPresentation: () => openSidebarDocument('presentation'),
-    pinnedApps: () => navigationShortcuts?.sidebar() ?? defaultNavigationShortcuts.side,
-    visibleApps: () => navigationShortcuts?.visibleSidebar() ?? [],
-    sidebarFull: () => navigationShortcuts?.sidebarFull() ?? true,
+    pinnedApps: () => navigationShortcuts?.pinnedRail() ?? defaultNavigationShortcuts.side,
+    visibleApps: () => navigationShortcuts?.visibleRail() ?? [],
+    openMessaging: () => navigationShortcuts?.openMessaging(),
+    unpinApp: app => navigationShortcuts?.unpinSidebar(app),
     openFactoryApp: app => navigationShortcuts?.openSidebar(app),
     openWorkspaceApp: app => navigationShortcuts?.openSidebar(app),
     pinApp: app => navigationShortcuts?.pinSidebar(app)})
   scheduledView.mount()
-  const refreshManagement = (_event: unknown, app: string) => {
+  const unbindManagement=bindManagementWorkspace(ipcRenderer,{
+    active:()=>workspaceSurfaceHost.current()?.surface,
+    scheduled:command=>scheduledView.workspace(command),
+    integrations:command=>integrationView.workspace(command)
+  })
+  const refreshManagement = (_event: unknown, app: string, saved?:{id:string;draftRevision?:string}) => {
     if (app !== workspaceSurfaceHost.current()?.surface) return
-    if (app === 'scheduled') void scheduledView.refresh()
-    if (app === 'integrations') void integrationView.refresh(true)
+    if (app === 'scheduled') void scheduledView.refresh(saved)
+    if (app === 'integrations') void integrationView.refreshManaged(saved)
   }
   ipcRenderer.on('management:changed',refreshManagement)
-  window.addEventListener('unload',()=>ipcRenderer.removeListener('management:changed',refreshManagement),{once:true})
+  window.addEventListener('unload',()=>{unbindManagement();ipcRenderer.removeListener('management:changed',refreshManagement)},{once:true})
   if (process.platform === 'darwin') {
     const publishUsage = () => void ipcRenderer.invoke(MENU_BAR_RECENCY,
       Object.entries(sidebarUsageTimes()).sort(([, a], [, b]) => b - a).slice(0, 60)).catch(() => {})
@@ -864,6 +912,7 @@ function initializeUi(): void {
   const disposeSirens = mountSirensTabs(document,
     input => ipcRenderer.invoke('account:invoke', 'cyclops-chest', input))
   window.addEventListener('unload', disposeSirens, { once: true })
+  window.addEventListener('unload', mountIthacaTabs(document, update => ipcRenderer.sendSync('ithaca:record', update)), { once: true })
   mountWorkspaceTopbarStyles(document)
   const disposeWorkspaceViewCustomization = mountWorkspaceViewCustomization(document)
   let workspaceViewRequest = 0
@@ -889,8 +938,8 @@ function initializeUi(): void {
   }
   document.addEventListener(sessionWorkspaceViewEvent, onSessionWorkspaceView)
   const openNavigationApp = async (app: NavigationShortcut | HomeApp, signal: AbortSignal, region?: NavigationRegion | 'home', sessionId?: string) => {
-    if (app === 'odyssey-cyclops' || app === 'odyssey-sirens') {
-      const openPanel = app === 'odyssey-sirens' ? 'odyssey:open-sirens' : 'odyssey:open-cyclops'
+    if (isPanelGame(app)) {
+      const openPanel = app.replace('odyssey-', 'odyssey:open-')
       if (!signal.aborted && document.dispatchEvent(new Event(openPanel, { cancelable: true }))) {
         throw new Error(document.documentElement.dataset.odysseyLocale === 'en' ? 'Game panel unavailable' : '游戏页签暂时不可用')
       }
@@ -1012,17 +1061,112 @@ function initializeUi(): void {
     await openNavigationApp(app, new AbortController().signal, 'top', sessionId)
   })
   window.addEventListener('unload', disposeSidebarAppSessions, { once:true })
+  const commandUI = commandInterface(document,workspaceSurfaceHost,()=>scene?.flush())
+  ipcRenderer.on('quick-command:clear-numbers',commandUI.clearGuide)
+  ipcRenderer.on('quick-command:shown',(_,shown)=>{ if(!shown)commandUI.clearGuide() })
+  let commandInFlight = false
+  ipcRenderer.on('quick-command:in-flight',(_,active)=>{commandInFlight=active===true})
+  const commandInput = watchCommandInput(document, () => {
+    commandUI.invalidate()
+    if (command.getAttribute('aria-pressed') === 'true') ipcRenderer.send('quick-command:takeover')
+  },()=>commandInFlight)
+  window.addEventListener('unload', commandInput.dispose, {once:true})
   const commandNavigation = new Map<string, AbortController>()
+  let scene: ReturnType<typeof watchCommandScene> | undefined
+  ipcRenderer.on('quick-command:observe', (_, watch?: string) => {
+    scene?.dispose()
+    presentationView?.sirenWatch(!!watch)
+    spreadsheetView?.sirenWatch(!!watch)
+    scene = watch
+      ? watchCommandScene(
+          document,
+          workspaceSurfaceHost,
+          (pulse) => ipcRenderer.send('quick-command:scene', watch, pulse),
+          () => {
+            commandUI.invalidate()
+            for (const task of commandNavigation.values()) task.abort()
+          },
+          commandUI.targets,
+          commandUI.references,
+        )
+      : undefined
+  })
+  window.addEventListener('unload', () => scene?.dispose(), { once: true })
+  // Cross-origin editor events do not bubble to the top-level document.
+  // The editor bridge authenticates the source frame before forwarding them.
+  document.addEventListener('sherlock:workspace-pointerdown',()=>{
+    if(command.getAttribute('aria-pressed')==='true')ipcRenderer.send('quick-command:takeover')
+  })
+  ipcRenderer.on('quick-command:interface',async(_event,id:string,request:InterfaceRequest)=>{
+    const task=new AbortController()
+    commandNavigation.set(id,task)
+    let result:InterfaceSnapshot|undefined
+    try{
+      if(!commandInput.begin(task))return
+      scene?.flush()
+      result=await commandUI.inspect(request,task.signal)
+    }catch{ /* A stale control or unmounted surface cannot be retried by coordinates. */ }
+    finally{
+      commandNavigation.delete(id)
+      commandInput.end(task)
+      ipcRenderer.send('quick-command:interface-result',id,task.signal.aborted?'interrupted':result)
+    }
+  })
+  ipcRenderer.on('quick-command:editor',async(_event,id:string,mode:string,session:string,generation:string,probe?:import('../shared/command-office').OfficeProbe)=>{
+    const task=new AbortController()
+    commandNavigation.set(id,task)
+    let result:unknown
+    try{
+      const frame=mode==='presentation'?presentationView?.sirenFrame(session):undefined
+      if(!commandInput.begin(task,frame)||document.querySelector('.VOzbGW_overlay,dialog[open]'))return
+      if(mode==='presentation')result=await presentationView?.sirenPosition(session,generation,probe)
+      if(mode==='spreadsheet')result=await spreadsheetView?.sirenPosition(session,generation,probe)
+      if(mode==='notes')result={}
+    }catch{ /* A busy or stale editor is never permission to act. */ }
+    finally{
+      commandNavigation.delete(id)
+      commandInput.end(task)
+      ipcRenderer.send('quick-command:editor-result',id,task.signal.aborted?undefined:result)
+    }
+  })
   let commandBrowser: {view:ReturnType<typeof workspaceSurfaceHost.current>; tab:string} | undefined
-  ipcRenderer.on('quick-command:cancel-navigation', (_, id: string) => commandNavigation.get(id)?.abort())
+  ipcRenderer.on('quick-command:cancel-navigation', (_, id: string) => {
+    commandNavigation.get(id)?.abort()
+    clearCommandPointer(document)
+  })
   ipcRenderer.on('quick-command:navigate', async (_, id: string, app: import('../shared/command-navigation').ClientTarget, address?:string) => {
     const task = new AbortController()
     commandNavigation.set(id, task)
     let ok = false
+    let endSceneNavigation:(()=>void)|undefined
     try {
+      if (!commandInput.begin(task)) return
+      if (typeof app === 'object' && app.kind === 'numbers') {
+        if (app.value === 'show') { ok = numbers.show(); return }
+        if (app.value === 'hide') { numbers.clear(); ok = true; return }
+        const target = numbers.take(app.value)
+        if (!target) return
+        app = target
+      } else numbers.clear()
+      commandUI.clearGuide()
+      endSceneNavigation=scene?.navigation(app)
+      if(task.signal.aborted)return
       const origin = workspaceSurfaceHost.current()
       const previous = commandBrowser
       commandBrowser = undefined
+      if (!await prepareClientNavigation(document, app, task.signal) || task.signal.aborted) return
+      if (typeof app === 'string' || app.kind === 'factory') {
+        if (document.querySelector('.VOzbGW_overlay,dialog[open]')) return
+        if (!pointAtShortcut(document, typeof app === 'string' ? app : app.page) || task.signal.aborted) return
+      }
+      if (typeof app === 'object' && app.kind === 'factory') {
+        await openNavigationApp(app.page,task.signal,'side')
+        const current = workspaceSurfaceHost.current()
+        ok = current?.surface === 'app-factory' && (app.page === 'manage-apps'
+          ? current.route === 'manage-apps'
+          : current.route !== 'manage-apps' && !!document.body.dataset.appFactoryProject)
+        return
+      }
       if (typeof app !== 'string' || app === 'home' || app === 'research' || app === 'note' || app === 'spreadsheet' || app === 'presentation') {
         ok = await runClientControl(document, app, task.signal, async (target, page) => {
           if (target !== 'home' && target !== 'plugin') return openNavigationApp(target, task.signal, 'side')
@@ -1031,18 +1175,17 @@ function initializeUi(): void {
           if (target === 'plugin') void integrationView.open('integrations/' + page).catch(() => {})
           else document.querySelector('[data-dsh-sidebar-root]')?.dispatchEvent(
             new CustomEvent('sherlock:sidebar-show-home', { bubbles: true, cancelable: true }))
-        })
+        }, launchWorkspaceProject)
         return
       }
       const surface = app === 'plugin' ? 'integrations' : app
-      if (app==='odyssey-cyclops' || app==='odyssey-sirens') {
-        const panel = app==='odyssey-sirens' ? '[data-sirens-panel="active"]' : '[data-cyclops-panel="active"]'
+      if (isPanelGame(app)) {
+        const panel = '[data-' + app.slice('odyssey-'.length) + '-panel="active"]'
         await openNavigationApp(app,task.signal,'home')
         // The game opens in the side panel, not the current main surface.
         for (let frame=0;frame<45 && !task.signal.aborted;frame++) {
-          const game = document.querySelector(panel + ' > section')?.shadowRoot?.querySelector('canvas')
+          const game = document.querySelector(panel + ' > section')?.shadowRoot?.querySelector<HTMLElement>(app === 'odyssey-ithaca' ? '.stage' : 'canvas')
           if (game?.getClientRects().length) {
-            game.focus({preventScroll:true})
             ok=true
             break
           }
@@ -1073,8 +1216,10 @@ function initializeUi(): void {
       if (ok && app==='browser' && tab && !task.signal.aborted) commandBrowser = {view,tab}
     } catch { /* Report a failed navigation without retrying in another app. */ }
     finally {
+      endSceneNavigation?.()
       commandNavigation.delete(id)
-      if (!task.signal.aborted) ipcRenderer.send('quick-command:navigated', id, ok)
+      commandInput.end(task)
+      ipcRenderer.send('quick-command:navigated', id, task.signal.aborted ? 'interrupted' : ok)
     }
   })
   let athenaLocation: { token: string; surface: ReturnType<typeof workspaceSurfaceHost.current>; sessionId?: string } | undefined
@@ -1227,6 +1372,8 @@ function initializeUi(): void {
       ipcRenderer.sendSync('navigation-shortcuts:set', { key: shortcutProfile, config })),
     open: openNavigationApp
   })
+  const disposeFactoryPanels=mountFactoryPanelApps(document)
+  chatPublication = mountChatAppPublication(document, id=>navigationShortcuts?.openSidebar(id))
   const openAppWelcomeFromHome = (event: Event) => {
     const app = (event as CustomEvent<unknown>).detail
     if (app === 'note' || app === 'research' || app === 'spreadsheet' || app === 'presentation')
@@ -1234,7 +1381,7 @@ function initializeUi(): void {
   }
   document.addEventListener('sherlock:workspace-app-welcome', openAppWelcomeFromHome)
   window.addEventListener('unload', () => {
-    disposeHistoryIndexProgress(); navigationShortcuts?.dispose(); disposeHomeAppShortcuts(); disposeSessionWorkspaceViews(); disposeWorkspaceViewCustomization(); disposeWorkspaceContent(); imageFactory.dispose()
+    disposeHistoryIndexProgress(); disposeFactoryPanels(); chatPublication?.dispose(); navigationShortcuts?.dispose(); disposeHomeAppShortcuts(); disposeSessionWorkspaceViews(); disposeWorkspaceViewCustomization(); disposeWorkspaceContent(); imageFactory.dispose()
     document.removeEventListener(sessionWorkspaceViewEvent, onSessionWorkspaceView)
     document.removeEventListener('sherlock:workspace-app-welcome', openAppWelcomeFromHome)
     window.removeEventListener(imageFactoryOpenEvent, openImageFactory)
@@ -1296,6 +1443,9 @@ contextBridge.exposeInMainWorld(
   'dshDesktop',
   Object.freeze({
     retrySessionRead:(method:string, sessionId:string)=>ipcRenderer.invoke('conversation:retry-session-read',method,sessionId),
+    appFactoryPanelTabs:factoryPanelTabs,
+    appFactoryPanelIcon:factoryPanelIcon,
+    publishChatApp:(sessionId:string,source:import('../shared/chat-app-publication').ChatAppSource)=>chatPublication?.publish(sessionId,source),
     appFactoryPrepare:(sessionId:string,prompt:string,previewMarks?:FactoryPreviewMarkSubmission)=>{if(!appFactory)throw Error('「创建新应用」尚未就绪。');return appFactory.prepare(sessionId,prompt,previewMarks)},
     appFactoryPreviewMarkStorage:(projectId:string,value:FactoryPreviewMarkStorageRequest)=>{
       const owner=getFactoryProfile()
@@ -1331,7 +1481,13 @@ contextBridge.exposeInMainWorld(
         return ()=>ipcRenderer.removeListener('conversation:browser',listener)
       }
     }),
-    researchBoards: createResearchBoardsBridge(ipcRenderer),
+    researchBoards: Object.freeze({
+      ...createResearchBoardsBridge(ipcRenderer),
+      messagingSearch: {
+        search: (query, before) => messagingSearch?.search(query, before) ?? Promise.resolve({items: []}),
+        open: hit => messagingSearch?.open(hit) ?? Promise.reject(Error('暂时无法打开聊天。'))
+      } satisfies import('../shared/messaging').MessagingSearchBridge
+    }),
     submitSessionFeedback: createComposerFeedbackSubmitter(document, createResearchBoardsBridge(ipcRenderer)),
     homeGuideAssets: Object.freeze({ request: (input: unknown) => ipcRenderer.invoke('home-guide:assets', input) }),
     showComponentContextMenu: (input: unknown): Promise<string | null> => ipcRenderer.invoke('ui:component-context-menu',input),

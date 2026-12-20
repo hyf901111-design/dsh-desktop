@@ -909,11 +909,11 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       return toggle.getBoundingClientRect().left - title.getBoundingClientRect().right
     })
     const homeOffset = await toggleOffset(homeHeader)
-    expect(await entry.evaluate((node: HTMLElement) => node.previousElementSibling?.hasAttribute('data-sidebar-home'))).toBe(true)
+    expect(await entry.evaluate((node: HTMLElement) => node.matches('[data-sidebar-home] + [data-navigation-rail] > :first-child'))).toBe(true)
     const sidebarRail = page.locator('[data-dsh-sidebar-root]')
     const quickSessions = page.getByRole('navigation', { name: '切换聊天会话' })
     await sidebarRail.evaluate((node: HTMLElement) => { node.dataset.dshSidebarWide = 'false' })
-    await expect.poll(() => entry.evaluate((node: HTMLElement) => node.previousElementSibling?.hasAttribute('data-sidebar-home'))).toBe(true)
+    await expect.poll(() => entry.evaluate((node: HTMLElement) => node.matches('[data-sidebar-home] + [data-navigation-rail] > :first-child'))).toBe(true)
     await entry.hover()
     const quickGroup = quickSessions.getByRole('button', { name: '产品体验小组，1 条未读', exact: true })
     await quickGroup.hover()

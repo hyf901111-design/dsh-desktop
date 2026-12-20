@@ -400,7 +400,7 @@ async function buildFactoryWindowsNext() {
   await import(urls.pathToFileURL(process.argv[1]!).href)
 }
 
-async function build(input:FactoryBuildInput,tools:BuildTools,repository:string,commit:string,dir:string,signal:AbortSignal,progress:(s:string)=>void) {
+async function build(input:FactoryBuildInput,tools:BuildTools,repository:string,commit:string,dir:string,signal:AbortSignal,progress:(s:string)=>void,local?:ReadonlyMap<string,Buffer>) {
   const windowsHelper=process.platform==='win32'?factoryWindowsSandboxPath():undefined
   const compiler=windowsHelper?new FactoryWindowsSandbox(windowsHelper):undefined
   const exporter=windowsHelper?new FactoryWindowsSandbox(windowsHelper):undefined
@@ -419,8 +419,11 @@ async function build(input:FactoryBuildInput,tools:BuildTools,repository:string,
     await Promise.all(privateDirs.map(p=>mkdir(join(work,p),{mode:0o700})))
     if(compiler) await Promise.all(privateDirs.map(p=>compiler.grant(join(work,p),'write')))
     signal.throwIfAborted()
-    progress('正在下载 '+repository+' @ '+commit.slice(0,8))
-    await download(repository,commit,src,tools.request??fetch,signal,progress)
+    if (local) await writeLocalAppFiles(src, local, signal)
+    else {
+      progress('正在下载 '+repository+' @ '+commit.slice(0,8))
+      await download(repository,commit,src,tools.request??fetch,signal,progress)
+    }
     const {manager,next}=await packageManager(src)
     const require=createRequire(join(process.cwd(),'package.json'))
     let node=await realpath(input.nodePath??join(dirname(require.resolve('node/package.json')),'bin',windowsHelper?'node.exe':'node'))
@@ -496,6 +499,30 @@ async function build(input:FactoryBuildInput,tools:BuildTools,repository:string,
     const cleanup={recursive:true,force:true,maxRetries:compiler?4:0}
     await Promise.all([rm(work,cleanup),...(stage?[rm(stage,cleanup)]:[])])
   }
+}
+
+export async function writeLocalAppFiles(root: string, files: ReadonlyMap<string, Buffer>, signal: AbortSignal) {
+  for (const [name, data] of files) {
+    signal.throwIfAborted()
+    if (name.split('/').some(part => !part || part.startsWith('.') || part.includes('\\') || !windowsPathPart(part)))
+      throw Error('应用项目包含无效的文件路径。')
+    const file = join(root, name)
+    await mkdir(dirname(file), {recursive:true, mode:0o700})
+    await writeFile(file, data, {flag:'wx',mode:0o600,signal})
+  }
+}
+
+export type LocalAppBuild = FactoryBuildInput & {revision:string; files:ReadonlyMap<string,Buffer>}
+
+export async function buildLocalFactoryApp(input: LocalAppBuild, tools:BuildTools = {}) {
+  const {repository, revision, files} = input
+  if (!/^odyssey-local\/[a-f0-9]{40}$/.test(repository) || !shaPattern.test(revision) || !isAbsolute(input.bundleRoot))
+    throw Error('本地应用构建标识无效。')
+  const signal = AbortSignal.any([input.signal,AbortSignal.timeout(25*60*1000)])
+  signal.throwIfAborted()
+  const dir = join(input.bundleRoot, repository, revision)
+  return await cached(dir, repository, revision) ??
+    build(input, tools, repository, revision, dir, signal, input.onProgress ?? (()=>{}), files)
 }
 
 type BuildJob={controller:AbortController;listeners:Set<(s:string)=>void>;result:Promise<FactoryRepositoryBuild>}

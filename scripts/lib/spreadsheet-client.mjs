@@ -31,18 +31,18 @@ const modeWelcome={
    prompts:['Summarize the current webpage in a few sentences, then list its key points.','Look at the form on this page, ask me for the information it needs, then fill it in with my answers. Leave the completed form for me to review.','Extract the table from this webpage into a table I can copy. Keep the headings, units, and row and column order. If there are several tables, ask which one I want.']}
  },
  scheduled:{
-  zh:{heading:['安排任务，','按时执行。'],body:['我可以查看任务状态和执行时间，','也可以按你的要求新建、修改或暂停任务。'],
+  zh:{heading:['安排任务，','按时执行。'],body:['我可以查看执行记录、填写任务，','也能调整计划、暂停或立即运行。'],
    labels:['查看今天的任务','检查暂停的任务','安排每日任务'],
    prompts:['列出今天还要执行的定时任务。','哪些任务目前已暂停？','帮我新建一个每日任务，请先询问工作区、执行时间和任务内容。']},
-  en:{heading:['Plan your tasks,','stay on schedule.'],body:['Check task status and timing,','or create, update and pause tasks.'],
+  en:{heading:['Plan your tasks,','stay on schedule.'],body:['Check run history, fill in a task,','or reschedule, pause and run tasks.'],
    labels:['Review today’s tasks','Check paused tasks','Plan a daily task'],prompts:['List tasks due today.','List paused tasks.','Help me create a daily task. Ask for the workspace, time and instructions first.']}
  },
  integrations:{
-  zh:{heading:['查看插件，','管理开关。'],body:['我可以查看已安装的插件、技能和连接，','也可以按名称启用或停用。'],
-   labels:['查看已启用的插件','检查连接状态','列出可用技能'],
-   prompts:['列出已启用的插件。','检查连接状态，哪些需要处理？','有哪些可用的技能？']},
-  en:{heading:['Find plugins,','manage access.'],body:['Review plugins, skills and connections,','and enable or disable them by name.'],
-   labels:['Show enabled plugins','Check connections','List available skills'],prompts:['List enabled plugins.','Check the connection status.','Which skills are available?']}
+  zh:{heading:['创建插件，','连接应用。'],body:['我可以帮你编写技能、配置 MCP，','也能检查连接和调整工具权限。'],
+   labels:['创建个人插件','编写一个技能','配置应用或 MCP'],
+   prompts:['帮我创建个人插件，先问我希望它完成什么工作。','帮我写一个整理会议纪要的技能，列出结论、负责人和截止日期。','帮我配置应用或 MCP 连接，先问我要连接什么服务。']},
+  en:{heading:['Create plugins,','connect apps.'],body:['Write skills, configure MCP servers,','check connections and manage access.'],
+   labels:['Create a plugin','Write a skill','Connect an app or MCP server'],prompts:['Help me create a personal plugin. Ask what I want it to do first.','Write a skill that turns meeting notes into decisions, owners and deadlines.','Help me connect an app or MCP server. Ask which service I use first.']}
  },
  messaging:{
   zh:{heading:['整理消息，','起草回复。'],body:['我可以帮你总结当前会话，提取待办。','起草的回复会写入聊天输入框，等你确认发送。'],

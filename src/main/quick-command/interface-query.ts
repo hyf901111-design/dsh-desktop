@@ -1,0 +1,83 @@
+import { pinyin } from 'pinyin-pro'
+import { safeInterfaceQuery } from '../../shared/command-interface'
+import { sameLabel } from './interface-speech'
+
+function countedQuery(text:string) {
+  // Treat an explicitly dictated number of characters as a checksum.
+  // Match the UI prefix phonetically but extract the literal verbatim.
+  const match=/(?:搜索[框栏]?|搜搜|搜一搜|搜一下|查找|搜)(.{1,46}?)这?(?:([一二三四五六七八九两1-9])个?|([俩]))字(?:就行了?|就好|即可|吧|啊)?[。!！]*$/u.exec(text)
+  if(!match)return
+  const count=match[2]?(Number(match[2])||'〇一二三四五六七八九'.indexOf(match[2].replace('两','二'))):2
+  const value=match[1]!.replace(/[，,]?(?:(?:再|就)?把)?(?:搜索[框栏]|关键[词字])(?:里|中|内)?(?:填上|输入|填入|写上|写入|放上|留|放|填)$/u,'')
+    .replace(/["“”「」‘’']/gu,'')
+  const keyword=Array.from(value).slice(-count).join('')
+  const prefix=value.slice(0,-keyword.length)
+  if(Array.from(keyword).length!==count||!safeInterfaceQuery(keyword)||/[，,。?？:：]|然后|接着|清空|执行|点击|发送|打开|取消|筛选/u.test(keyword))return
+  if(!prefix||/^(?:里|中|的|里面|内)?(?:给我|帮我|就|只)?(?:填|输入|写上|填入|留下?|放|填上|查一下|找一下|搜一下|搜|下|一下|关键词)$/u.test(prefix))return keyword
+  for(const noun of ['框','栏'])for(const verb of ['就留','只留','就填','里填','填入','里输入','里写上']){
+    if(sameLabel(prefix,noun+verb))return keyword
+  }
+}
+export function extractQuery(text:string){
+  // Discard a discourse particle only after an explicit literal delimiter.
+  text=text.replace(/(这个词|这组词|[一二三四五六七八九两1-9俩]个?字|[”’」》"'])[，,]?(?:哈|啊|呀|呗|吧|哦)[。!！]*$/u,'$1')
+  if(/(?:这?[一二三四五六七八九两1-9]个?|俩)字(?:就行了?|就好|即可|吧|啊)?[。!！]*$/u.test(text))return countedQuery(text)
+  // An unclear widget label is not part of a keyword. Named widgets
+  // with a dictation verb are validated as a whole by resolveControl.
+  if (/(?:搜索|查找|检索)(?:[栏框]|[蓝兰拦矿旷筐](?:里|内|中|填|输|书|写|搜|查|茶))|(?:过滤|筛选?)(?:一下|下)/u.test(text))return
+  const m=/(?:搜索框(?:中|里)?(?:输入|填入|写入)|搜索词(?:为|是|叫)?|搜(?:索|一搜|搜)?|查找|查一下|查查|输入|填入)(?:一下|一下子|下|关键词(?:为|是)?|关键字(?:为|是)?|包含|名字里有|带有)?[，,:：]*[「“《"']?(.{1,80}?)["'》”」]?(?:这[一二三四五两12345]个字|这个词|相关的|相关|吧|一下|就行|谢谢)?[。!，,.]*$/u.exec(text)
+  if(!m)return
+  let value=m[1]!.replace(/^(?:索框(?:中|里)?(?:输入|填入|写入)|关键词(?:为|是)?|关键字(?:为|是)?|一下|下|搜|查|有没有|包含|名叫|带有|叫做?)[，,:：]*/u,'')
+    .replace(/^[「“《"']|["'》”」]$/gu,'')
+  const literal=/^(.+?)["'》”」]?([一二两三四五六七八九十1-9])个字$/u.exec(value)
+  if(literal){
+    const length=Number(literal[2])||'〇一二三四五六七八九十'.indexOf(literal[2]!.replace('两','二'))
+    if(Array.from(literal[1]!).length===length)value=literal[1]!
+  }
+  if(value&&safeInterfaceQuery(value)&&!/[?？,，。!;；]|然后|接着|再把|并且|顺便|同时|点击|打开|关掉|发给|替换|筛选|结果|框里|多少|几个|有几|剩几|名称|什么|哪些|叫啥/u.test(value))return value
+}
+
+// A search can carry its own explicit length and a request to retain
+// the rest of the filters. Only normalize the spoken delimiter. The
+// keyword itself must still agree across both final readings.
+const particles=new Set(['吧','啊','呗','呀','哈','哦'].flatMap(word=>pinyin(word,{toneType:'none',multiple:true,type:'array'})))
+export function spokenQuery(raw:string) {
+  if(!/搜|查找|关键[字词]/u.test(raw))return raw
+  const text=raw.replace(/(搜(?:索|一搜|一下|搜)?[^，,。?!！？]{1,60}?)(?:这个|这组|这两个|这两个字的)?关键[词字](?:呗|吧|哈|啊|就好|就行|呀|哦)?[。!！]*$/u,'$1')
+    .replace(/[，,]?(?:其他|其余|其它)(?:的)?(?:筛选|条件|筛选条件)(?:全都|都|全部)?(?:保留|照旧|不变|保持原样|维持不变)(?:吧|哈|就行)?[。!！]*$/u,'')
+  return text.replace(/(这(?:[一二两三四五六七八九1-9]个|俩))(\p{Script=Han})(\p{Script=Han})?[。!?！？]*$/u,
+    (raw,length,unit,tail)=>{
+      if(!sameLabel(unit,'字')||tail&&!particles.has(pinyin(tail,{toneType:'none'})))return raw
+      return length+'字'
+    })
+}
+
+// Reconcile a dropped syllable only for an explicit, length-qualified
+// search of rows on the current page. Never synthesize a keyword, infer
+// free text, or use a same-sounding title not present in either reading.
+export function countedViewSearch(first:string,second:string,names:string[]) {
+  const parse=(utterance:string)=>{
+    const match=/^(?:(?:刚才|刚刚|原来|现有|之前|当前)(?:的|筛的|筛选的|筛选条件|条件|分类|类型)(?:先|都)?(?:保持不变|保留|照旧)[啊哈吧]?)?(?:那|请你?|给我|帮我|把|到|在|再|就|先|这次){0,5}搜索([\p{Script=Han}]{2,5})(\p{Script=Han}{1,8})(?:这)?([二两三四五六七八2-8])个字[呀哈吧啊]?$/u
+    const text=utterance.replace(/[\s，,。！!「」“”"]/gu,'')
+    if(text.length>66||/[？?]|别|不要|如果|说过|是否|取消|删|发送|算了|然后|还有|顺便|输入密码|执行|打开|粘贴/u.test(text))return
+    const parts=match.exec(text)
+    if(!parts)return
+    const count=Number(parts[3])||'〇一二三四五六七八'.indexOf(parts[3]!.replace('两','二'))
+    const body=parts[1]!+parts[2]!
+    for(const noun of ['框','栏'])for(const verb of ['输入','填入','写入','输','填','写']){
+      for(const where of ['里','中','内','']){
+        const label=noun+where+verb
+        if(!sameLabel(label,body.slice(0,label.length)))continue
+        const value=body.slice(label.length)
+        if(!safeInterfaceQuery(value)||value.length<count-1||value.length>count)continue
+        return {count,value,exact:body.startsWith(label)}
+      }
+    }
+  }
+  const a=parse(first),b=parse(second)
+  if(!a||!b||a.count!==b.count||(!a.exact&&!b.exact)||a.value.length===b.value.length)return
+  const [full,part]=a.value.length>b.value.length?[a,b]:[b,a]
+  if(full.value.length!==full.count||!names.some(n=>n.includes(full.value))||names.some(n=>n.includes(part.value)&&!n.includes(full.value)))return
+  if(!Array.from(full.value).some((_,i)=>sameLabel(full.value.slice(0,i)+full.value.slice(i+1),part.value)))return
+  return full.value
+}

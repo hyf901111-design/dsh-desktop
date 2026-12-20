@@ -8,6 +8,21 @@ it('renders a static reply card with source and data date, no close, refresh, po
  expect(card.querySelector('[data-conversation-component-refresh],[data-financial-port],[data-workbench-drag-handle],[aria-label="移除组件"],[data-research-canvas]')).toBeNull()
  expect([...card.querySelector('header').children].map(el=>el.getAttribute('data-conversation-action')||el.tagName)).toEqual(['SPAN','reference','more'])
 })
+it.each([true,false])('publishes editable HTML components with their original conversation and component identity, readOnly=%s',async readOnly=>{
+ const view=snapshotView()
+ view.readOnly=readOnly
+ view.node.containerSpec={version:1,type:'html',title:'交互工具',html:'<button>运行</button>'}
+ current=await conversationComponentFixture(view)
+ const f=current,publishChatApp=vi.fn()
+ f.win.dshDesktop.publishChatApp=publishChatApp
+ await vi.waitFor(()=>expect(f.componentHost.querySelector('[data-conversation-action=more]')).toBeTruthy())
+ await f.event('click',f.componentHost.querySelector('[data-conversation-action=more]'))
+ const item=f.document.querySelector('[data-component-menu-action=publish-app]')
+ if(readOnly){expect(item).toBeNull();return}
+ expect(item?.textContent).toContain('发布为应用')
+ await f.event('click',item)
+ expect(publishChatApp).toHaveBeenCalledExactlyOnceWith('session-a',{kind:'component',value:'component-a'})
+})
 it('copy and save menu actions call only their Host methods and show visible feedback',async()=>{
  const f=await fixture();await f.event('click',f.componentHost.querySelector('[data-conversation-action=more]'))
  const copy=f.document.querySelector('[data-component-menu-surface=conversation] [data-component-menu-action=copy]');expect(copy).not.toBeNull();await f.event('click',copy)

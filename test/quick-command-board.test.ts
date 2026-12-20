@@ -1,0 +1,1268 @@
+import { it, expect, vi } from 'vitest'
+import {canvasIntent} from '../src/main/quick-command/canvas-intent'
+import { ClientCapabilityService } from '../src/main/state/client-capability-service'
+import { ClientInterface } from '../src/main/quick-command/client-interface'
+import { interfaceCandidate } from '../src/main/quick-command/interface-intent'
+import { createWorkHost } from '../src/main/quick-command/workspace-host'
+import { DirectionEvidence, pairedInspection } from '../src/main/quick-command/interface-speech'
+import { boardFixture } from './fixtures/siren-board'
+
+function setup(){
+  const board=boardFixture()
+  const svc=new ClientCapabilityService({
+    owner:()=> 'fixture',canRead:()=>true,canWrite:()=>true,scheduled:()=>false,
+    window:vi.fn(),send:vi.fn(),canvasAvailable:()=>board.available,
+    canvas:async(_id:string,method:string,args:object)=>board.request(method,args)
+  })
+  svc.bind({active:true,sessionId:'board',mode:'research'})
+  const model=vi.fn(),navigate=vi.fn()
+  const port=createWorkHost({capabilities:svc,model,undoPresentation:vi.fn()})
+  const binding=port.current()!
+  const client=new ClientInterface(async()=>({token:'r',surface:'research',facts:{page:'研究看板'},fields:{}}),navigate,()=>true,model,port)
+  const run=(text:string,local=text,readOnly=false)=>client.run({text,local,readOnly,binding},new AbortController().signal,vi.fn())
+  return {board,run,svc,model,navigate,client}
+}
+it('resolves a full demonstrative as the current selection before looking up partial card names',async()=>{
+  const {board,run}=setup()
+  await run('把刚才选中的那张卡片标题改成“巡检记录”哈','把刚才选中的那张卡片标题改成巡检记录哈')
+  expect(board.state.artifacts[1]).toMatchObject({title:'巡检记录',excerpt:'原始内容b'})
+  await run('现在选中的这个卡片标题，改成明日移交哈','现在选中的这个卡片标题改成明日移交哈。')
+  expect(board.state.artifacts[1]).toMatchObject({title:'明日移交',excerpt:'原始内容b'})
+  await expect(run('把刚才选中的那张门店客流卡片标题改成情况汇总')).rejects.toThrow()
+  board.state.selection.selectedNodeIds=['a','b']
+  await expect(run('把我选中的那张卡片宽度改成350像素')).rejects.toThrow()
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
+})
+
+it('binds paired measurement requests to both spoken names without borrowing another title',async()=>{
+  const {board,run}=setup()
+  expect(await run('帮我确认门店客流和退货原因各自宽度呗')).toMatch(/门店客流.*380.*退货原因.*320.*相差 60/)
+  await expect(run('核对门店客流和虚拟大屏各自的尺寸')).rejects.toThrow()
+  await expect(run('确认门店客流与退货原因分别的尺寸','确认门店客流与本周汇总分别的尺寸')).rejects.toThrow()
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(0)
+})
+
+it('checks selected roles against live selection and answers about a verified field only',async()=>{
+  const {board,run}=setup()
+  expect(await run('查下当前选中的标题还有实际宽高哈')).toMatch(/退货原因.*320.*240/)
+  await run('就把当前选中项的宽度改成355像素','就把当前选中向的宽度改成355像素。')
+  expect(await run('看看刚才改的宽度有没有生效呀？')).toMatch(/已核实.*退货原因.*355/)
+  await expect(run('核对刚刚修改的高度生效了吗')).rejects.toThrow()
+  await expect(run('把选中项的宽度改成375像素','把选中向的宽度改成325像素')).rejects.toThrow()
+  await run('把右下位置的标题改叫库存变化哈')
+  expect(board.state.artifacts.find(n=>n.id==='d')!.title).toBe('库存变化')
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
+})
+
+it('uses explicit board roles for unambiguous read-only measurements and preserves complete names for writes',async()=>{
+  const {board,run}=setup()
+  expect(interfaceCandidate('把门店客流卡的宽调到420试试','research')).toBe(true)
+  expect(await run('读一下客流卡的宽高，是320和240没错吧？')).toContain('门店客流，宽 380、高 260')
+  await expect(run('上周汇总卡片的宽高是多少')).resolves.toContain('上周汇总，宽 340')
+  await expect(run('核对汇总卡的尺寸是多少')).rejects.toThrow()
+  await expect(run('把客流卡的宽调到420')).rejects.toThrow()
+  await run('把门店客流卡的宽调到420，试试','把门店客流卡的宽调到420试试。')
+  expect(board.state.artifacts.find(n=>n.id==='a')!.width).toBe(420)
+  await run('把右下卡标题改为本月统计')
+  expect(board.state.artifacts.find(n=>n.id==='d')!.title).toBe('本月统计')
+  board.state.artifacts.find(n=>n.id==='c')!.title='本月统计卡'
+  await expect(run('把本月统计卡的高度改成250')).rejects.toThrow()
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
+})
+
+it('reads and edits the current board through the active capability catalog, using visual order instead of storage order',async()=>{
+  const {board,run,navigate,model}=setup()
+  const ask='研究看板上总共有多少张卡片，按顺序念一下标题'
+  expect(interfaceCandidate(ask,'research')).toBe(true)
+  expect(await run(ask)).toMatch(/4.*门店客流.*退货原因.*上周汇总.*本周汇总/)
+  expect(await run('给我看看左上角那张卡片有多宽')).toMatch(/门店客流.*380/)
+  expect(await run('第二个组件叫什么来着')).toContain('退货原因')
+  expect(await run('现在选中的是哪张卡片')).toContain('退货原因')
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+  expect(await run('把选中这张卡片的标题改成售后反馈')).toContain('售后反馈')
+  expect(board.state.artifacts[1]).toMatchObject({title:'售后反馈',excerpt:'原始内容b'})
+  expect(await run('把画布上售后反馈这张卡片的宽度调成三百五十像素','把画布上售后反馈这张卡片的宽度调成350像素')).toContain('350')
+  expect(board.state.artifacts[1]!.width).toBe(350)
+  expect(await run('撤销刚才那次看板修改')).toContain('撤销')
+  expect(board.state.artifacts[1]).toMatchObject({width:320,title:'售后反馈'})
+  expect(await run('帮我整理一下当前看板')).toContain('整理')
+  expect(board.state.artifacts[0]!.x).toBe(20)
+  expect(await run('撤销上一步画布操作')).toContain('撤销')
+  expect(board.state.artifacts[0]!.x).toBe(840)
+  expect(navigate).not.toHaveBeenCalled()
+  expect(model).not.toHaveBeenCalled()
+})
+it('keeps inspection, unsupported operations, inconsistent transcripts and ambiguous references read-only',async()=>{
+  const {board,run}=setup()
+  const title='把右上角的组件标题换成账目核对'
+  await expect(run(title,title.replace('右','左'))).rejects.toThrow()
+  await expect(run(title,title.replace('核对','核算'))).rejects.toThrow()
+  await expect(run(title,title,true)).rejects.toThrow()
+  await expect(run(title,'看看右上角的组件用的什么标题？')).rejects.toThrow()
+  for(const text of ['改一下卡片的标题','帮我把第一张卡片宽度改成七百','把第二张卡片的宽度调成二十像素',
+    '整理一下看板然后删掉第二个组件','把最左边那张卡片的标题改成异议','把右上角那个卡片的标题改成新方案再发给小王',
+    '如果我说整理画布会怎么样','把第一张卡片改成快报，不对，取消','把第一张卡片改成快报，第三张也要改',
+    '把标题叫汇总的组件改成新数据','把卡片中的上周汇总这个标题改成今年，顺便调大一点']){
+    await run(text).catch(()=>undefined)
+    expect(board.calls.every(c=>c.method==='inspect'),text).toBe(true)
+  }
+  board.state.selection.selectedNodeIds=['a','b']
+  await expect(run('给选中的卡片换个标题叫全国汇总')).rejects.toThrow()
+  board.writable=false
+  await expect(run(title)).rejects.toThrow()
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+})
+it('checks ownership and the last Siren receipt when undoing and refuses a stale or changed selection',async()=>{
+  const {board,run,svc}=setup()
+  const rename='把第一张卡片的标题改成达成率'
+  const undo='撤销刚才的看板操作'
+  await expect(run(undo)).rejects.toThrow()
+  await run(rename)
+  board.state.artifacts[1]!.title='人工调整'
+  await expect(run(undo)).rejects.toThrow()
+  expect(board.state.artifacts[1]!.title).toBe('人工调整')
+  board.beforeCommit=()=>{board.state.selection.selectedNodeIds=['c']}
+  await expect(run('把选中的卡片标题改成流水')).rejects.toThrow(/选区/)
+  expect(board.state.artifacts[1]!.title).toBe('人工调整')
+  board.beforeCommit=()=>{board.state.artifacts[0]!.width+=10}
+  await expect(run('把右上角的卡片标题改成流水')).rejects.toThrow()
+  expect(board.state.artifacts[1]!.title).toBe('人工调整')
+  svc.bind({active:true,sessionId:'elsewhere',mode:'research'})
+  await expect(run(rename)).rejects.toThrow()
+})
+it('handles a locked, unsupported or absent field before a write and never resubmits an unsynced mutation',async()=>{
+  const {board,run}=setup()
+  const rename='把第一张卡片的标题改成入住趋势'
+  board.available=false
+  await expect(run(rename)).rejects.toThrow()
+  board.available=true
+  board.field='caption'
+  await expect(run(rename)).rejects.toThrow()
+  board.field='title'
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+  board.sync=false
+  await expect(run(rename)).rejects.toThrow(/同步/)
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+})
+
+it('opens the visible board lease only from the in-process host, before any chat attachment exists',async()=>{
+  const board=boardFixture()
+  const legacy=vi.fn()
+  const visible=vi.fn(async(_chat:string,_doc:string,method:string,args:object)=>board.request(method,args))
+  const svc=new ClientCapabilityService({
+    owner:()=> 'fixture',canRead:()=>true,canWrite:()=>true,scheduled:()=>false,
+    window:vi.fn(),send:vi.fn(),canvasAvailable:()=>false,canvas:legacy,visibleCanvas:visible
+  })
+  svc.bind({active:true,sessionId:'doc',mode:'research'})
+  const fake={sessionId:'doc',turnId:'siren:prefix',authorityId:'prefix',authoritySeq:0,sourceInstruction:'读取看板',expectedMode:'research',method:'catalog'}
+  const regular=await svc.request(fake)
+  expect(regular.capabilities.some((c:{id:string;available:boolean})=>c.id==='canvas.inspect'&&c.available)).toBe(false)
+  await expect(svc.request({...fake,source:'siren'})).rejects.toThrow()
+  const host=createWorkHost({capabilities:svc,model:vi.fn(),undoPresentation:vi.fn()})
+  const client=new ClientInterface(async()=>({token:'r',surface:'research',facts:{},fields:{}}),vi.fn(),()=>true,vi.fn(),host)
+  expect(await client.run({text:'读一下看板上的组件名称',binding:host.current()},new AbortController().signal,vi.fn())).toContain('退货原因')
+  expect(visible).toHaveBeenCalledOnce()
+  expect(visible.mock.calls[0]!.slice(0,3)).toEqual(['doc','doc','inspect'])
+  expect(legacy).not.toHaveBeenCalled()
+})
+
+it('separates dictated card contents from the request and keeps homophones out of write addresses',async()=>{
+  const {board,run}=setup()
+  expect(await run('把选中的卡片标题改成退款进度哈。','把选中那张卡片的名字改成退款进度')).toContain('退款进度')
+  expect(board.state.artifacts[1]?.title).toBe('退款进度')
+  expect(await run('把第二张卡片名字改成“嘻哈”吧')).toContain('嘻哈')
+  expect(board.state.artifacts[1]?.title).toBe('嘻哈')
+  expect(await run('把左上角那张卡片的宽度准确地设为三百二十像素吧')).toContain('320')
+  expect(await run('又上脚那个组件叫什么，尺寸是多少？','又上缴的卡片有多宽多高')).toMatch(/嘻哈.*320.*240/)
+  for(const phrase of [
+    '把又上脚那个组件名字改成数据','看板上把左上角那张卡片标题改成反馈可以不',
+    '刚才把选中的卡片名字改成退款了对不对','把选中卡片的标题改成反馈，你怎么看',
+    '如果要把组件名称改为退款怎么办','把第一张卡片的标题改成新收入，第二张的宽度改到500',
+    '将第二个组件的标题改为测评行不行','把左上角卡片的标题改成总览再修改第三张',
+  ]){
+    const count=board.calls.filter(x=>x.method!=='inspect').length
+    await run(phrase).catch(()=>{})
+    expect(board.calls.filter(x=>x.method!=='inspect'),phrase).toHaveLength(count)
+  }
+})
+it('restores only the requested type of Siren board action and never an earlier edit',async()=>{
+  const {board,run}=setup()
+  await run('把第二张卡片标题改成退款')
+  const undo='刚刚整理完有点后悔，撤销上一次画布操作，恢复之前的布局'
+  await run(undo).catch(()=>{})
+  expect(board.state.artifacts[1]?.title).toBe('退款')
+  expect(await run('把看板里的所有组件统一整理一下','把看板里的所有组件统一整理一下')).toContain('整理')
+  expect(await run(undo)).toContain('撤销')
+  expect(board.state.artifacts[0]?.x).toBe(840)
+  expect(board.state.artifacts[1]?.title).toBe('退款')
+})
+
+it('compares all requested corners, carries a verified edit and scopes undo to that field',async()=>{
+  const {board,run}=setup()
+  expect(await run('左上角和右上角的卡片谁更宽，差多少？')).toMatch(/门店客流.*380.*退货原因.*320.*相差 60/)
+  const fresh='刚改好的那张卡片叫什么，宽度是多少？'
+  await expect(run(fresh)).rejects.toThrow(/确认/)
+  const width='现在选中的卡片，宽度给我调到290像素就行，别的别动哈'
+  await expect(run(width.replace('像素','像速'))).rejects.toThrow()
+  await expect(run(width,width.replace('290','390'))).rejects.toThrow()
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+  expect(await run(width,width.replace('像素','像速'))).toContain('290')
+  expect(await run(fresh)).toMatch(/退货原因.*290/)
+  await expect(run('撤回刚才给卡片改标题的那次操作')).rejects.toThrow(/字段/)
+  expect(board.state.artifacts[1]?.width).toBe(290)
+  expect(await run('请撤回刚才给卡片调宽度的那次操作')).toContain('撤销')
+  expect(board.state.artifacts[1]?.width).toBe(320)
+  await expect(run(fresh)).rejects.toThrow()
+})
+it('only undoes the exact dimension referenced by both transcripts while preserving the rest',async()=>{
+  const {board,run}=setup()
+  const revert='我刚才改的那高度撤回，别的不动'
+  const mismatch='把上次调过的宽度还原，其他都保留'
+  await run('把右上卡片高度改成230像素')
+  await expect(run(mismatch)).rejects.toThrow()
+  await expect(run(revert,mismatch)).rejects.toThrow()
+  await expect(run(revert+'，不对，先停')).rejects.toThrow()
+  expect(board.state.artifacts[1]?.height).toBe(230)
+  expect(await run(revert)).toContain('撤销')
+  expect(board.state.artifacts[1]?.height).toBe(240)
+})
+it('forgets a spoken reference after a failed mutation, an intervening edit or a long pause',async()=>{
+  const {board,run}=setup()
+  const fresh='刚改好的那张卡片叫什么？'
+  const clock=vi.spyOn(Date,'now')
+  try{
+    await run('把左上角卡片标题改成客流量')
+    expect(await run(fresh)).toContain('客流量')
+    await expect(run('把右上角卡片的宽度调成五百像素','改为四百像素')).rejects.toThrow()
+    await expect(run(fresh)).rejects.toThrow()
+    await run('把右上角卡片标题改成退换率')
+    expect(await run(fresh)).toContain('退换率')
+    board.state.artifacts[0]!.x=850
+    await expect(run(fresh)).rejects.toThrow()
+    await run('把左上角卡片标题改成到店人次')
+    clock.mockReturnValue(Date.now()+95_000)
+    await expect(run(fresh)).rejects.toThrow()
+  }finally{clock.mockRestore()}
+})
+
+it('locates groups from card geometry without treating band addresses as individual edit targets',async()=>{
+  const {board,run}=setup()
+  expect(await run('看看同事分享的那个研究看板，现在能编辑还是锁住的呀？我就看看哈')).toContain('看板可编辑')
+  expect(await run('想知道画布最底下那排左右两张卡片叫什么，谁更宽，宽多少啊？')).toMatch(/上周汇总.*本周汇总.*上周汇总更宽.*80 像素/)
+  expect(await run('最上面那一排两张卡片的标题都念一下')).toMatch(/门店客流.*退货原因/)
+  expect(await run('念念看板最左边这列上下两张卡片的名字，再对比下它们的高度')).toMatch(/门店客流.*上周汇总.*门店客流更高.*80 像素/)
+  await expect(run('看板下面那排三张卡片的宽度分别是什么')).rejects.toThrow()
+  await expect(run('同事说把画布最上面那排的标题改成某某')).rejects.toThrow()
+  await expect(run('把最下面那排两张卡片的高度调成210像素')).rejects.toThrow()
+  expect(board.state.artifacts[2]?.height).toBe(180)
+})
+
+it('ties dimensions and verb-final undo to the field in the last confirmed revision',async()=>{
+  const {board,run}=setup()
+  const edit='左下角那个卡片的高度，调到220像素就行'
+  const witness='左下角那个卡片的高度掉到 220像速就行。'
+  expect(interfaceCandidate(witness,'research')).toBe(true)
+  await expect(run(witness)).rejects.toThrow()
+  await expect(run(edit,witness.replace('220','280'))).rejects.toThrow()
+  expect(await run(edit,witness)).toContain('220')
+  expect(await run('之前改过高度的那张卡片，现在的尺寸和名字分别是啥呀？')).toMatch(/上周汇总.*340.*220/)
+  await expect(run('之前改过宽度的那张卡片现在什么名字？')).rejects.toThrow()
+  await expect(run('把刚才改的那个卡片宽度给撤掉')).rejects.toThrow()
+  expect(board.state.artifacts[2]?.height).toBe(220)
+  await run('把刚才改的那个卡片高度给撤掉')
+  expect(board.state.artifacts[2]?.height).toBe(180)
+  expect(await run('按版面顺序把这个看板所有卡片标题都念一遍，我核对下改名对不对')).toMatch(/门店客流.*退货原因.*上周汇总.*本周汇总/u)
+})
+
+it('disambiguates homophones of a numeric request only when two complete requests agree',async()=>{
+  const {board,run}=setup()
+  const size='右上角那块组件的宽度掉到300像素'
+  await expect(run(size,size)).rejects.toThrow()
+  await expect(run(size+'即可',size)).rejects.toThrow()
+  await expect(run(size+'就行',size.replace('300','310')+'就行')).rejects.toThrow()
+  await expect(run(size+'就行',size.replace('右','左')+'就行')).rejects.toThrow()
+  expect(board.state.artifacts[1]?.width).toBe(320)
+  await expect(run(size.replace('像素','像速')+'就行',size.replace('像素','像速')+'就行')).rejects.toThrow()
+  await expect(run(size+'就行',size.replace('像素','毫米')+'就行')).rejects.toThrow()
+  expect(await run(size+'就行。',size.replace('掉到','。掉到').replace('像素','像速')+'就行')).toContain('300')
+  expect(board.state.artifacts[1]?.width).toBe(300)
+})
+
+it('repairs an inverted vocative only with its original first segment and the exact remaining board instruction', () => {
+  const src = '德赛。奥。将。左。下位置的标题改成分组明细'
+  const witness = '奥德赛将左下位置的标题改成分组明细。'
+  const evidence = new DirectionEvidence()
+  evidence.observe('奥。')
+  expect(evidence.reconcile(src, witness)).toBe(src)
+  evidence.observe('德赛。奥。')
+  expect(evidence.reconcile(src, witness)).toBe('奥德赛，将左下位置的标题改成分组明细')
+  for (const other of [
+    witness.replace('左', '右'),
+    witness.replace('分组', '小组'),
+    witness + '不对',
+    witness.slice(3),
+    witness.replace('分组', '分 组'),
+  ])
+    expect(evidence.reconcile(src, other)).toBe(src)
+  expect(evidence.reconcile(src + '，作罢', witness.slice(0, -1) + '，作罢')).toBe(src + '，作罢')
+  expect(new DirectionEvidence().reconcile(src, witness)).toBe(src)
+})
+
+it('never transposes text, opposing directions, or disputed measurements',()=>{
+  const evidence=new DirectionEvidence()
+  const raw='下角。左。卡片宽度调到310像素'
+  const local='左下角卡片宽度调到310像素'
+  evidence.observe('左。')
+  expect(evidence.reconcile(raw,local)).toBe(raw)
+  evidence.observe('下角。左。卡片。')
+  expect(evidence.reconcile(raw,local)).toBe(local)
+  for(const other of ['右下角卡片宽度调到310像素','左上角卡片宽度调到310像素',
+    '左下角卡片高度调到310像素','左下角卡片宽度调到410像素',local+'，算了']){
+    expect(evidence.reconcile(raw,other)).toBe(raw)
+  }
+  const title='下角。左。卡片标题改成季度分析'
+  expect(evidence.reconcile(title,'左下角卡片标题改成季度分析')).toBe(title)
+  expect(new DirectionEvidence().reconcile(raw,local)).toBe(raw)
+})
+
+it('checks both the live title and its location, including a false premise about selection',async()=>{
+  const {board,run}=setup()
+  for(const question of ['现在右上退货原因是选中状态吗？','左下上周汇总的高是180像素没错吧？','右下本周汇总的高度是不是220？']){
+    expect(interfaceCandidate(question,'research'),question).toBe(true)
+  }
+  expect(await run('现在右上退货原因是选中状态吗？')).toContain('退货原因已选中')
+  expect(await run('左上门店客流现在选中了吗？')).toContain('门店客流未选中')
+  expect(await run('左下上周汇总的高是180像素没错吧？')).toContain('高 180 像素，与所说一致')
+  expect(await run('右下本周汇总的高度是不是220？')).toContain('高 180 像素，与所说不符')
+  await expect(run('现在右上门店客流是选中状态吗？')).rejects.toThrow()
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+  expect(await run('把左上门店客流宽调到380，帮我确认下尺寸对不对')).toMatch(/已是这个状态.*门店客流.*380/)
+  expect(await run('把右下本周汇总宽调270，帮我确认下没问题')).toMatch(/本周汇总.*270/)
+  expect(board.state.artifacts.find(n=>n.id==='d')?.width).toBe(270)
+})
+
+it('requires agreement on a named chart, replacement and address even for a scoped undo',async()=>{
+  const {board,run}=setup()
+  const rename='把右上退货原因改成退货分析，帮我看下标题'
+  const before=JSON.stringify(board.state)
+  await expect(run(rename,rename.replace('分析','耗时'))).rejects.toThrow()
+  await expect(run(rename,rename.replace('右上','左上'))).rejects.toThrow()
+  await expect(run(rename.replace('退货原因','上周汇总'))).rejects.toThrow()
+  await expect(run(rename.replace('退货原因',''))).rejects.toThrow()
+  expect(JSON.stringify(board.state)).toBe(before)
+  expect(await run('把。右上。退货原因改成退货分析，帮我看下标题。',rename)).toContain('退货分析')
+  const undo='撤销刚才的右上更名，看看标题回去没'
+  await expect(run(undo.replace('右上','左上'))).rejects.toThrow()
+  await expect(run(undo,undo.replace('右上','右下'))).rejects.toThrow()
+  expect(await run(undo)).toMatch(/已撤销.*退货原因/)
+  expect(JSON.stringify(board.state)).toBe(before)
+})
+it('checks the complete proposed layout before one revision-bound transaction and one undo',async()=>{
+  const {board,run}=setup()
+  const before=JSON.stringify(board.state)
+  for(const bad of [
+    '调左下宽340高180，右下宽4600，看下有没有重叠',
+    '调左下宽880高180，右下宽260，看下有没有重叠',
+    '调左下宽300高180，右下宽30%，看下有没有重叠',
+    '调左下宽300高180，左下宽320，看下有没有重叠',
+    '调左下宽300高180，帮我看下有没有重叠然后改右下宽260',
+    '调左下宽300高180，右下宽260然后删除顶部的组件'
+  ]){
+    await run(bad).catch(()=>undefined)
+    expect(board.calls.every(c=>c.method==='inspect'),bad).toBe(true)
+  }
+  const raw='调左下宽330高190，右下宽250，看下有没有重叠'
+  await expect(run(raw,raw.replace('250','260'))).rejects.toThrow()
+  const result=await run(raw)
+  expect(result).toMatch(/上周汇总.*330.*190.*本周汇总.*250.*没有重叠/)
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+  expect(board.state.artifacts.find(n=>n.id==='c')).toMatchObject({width:330,height:190})
+  expect(board.state.artifacts.find(n=>n.id==='d')?.width).toBe(250)
+  await expect(run('撤销刚才的右下宽度')).rejects.toThrow()
+  expect(await run('撤销上一步看板操作')).toContain('已撤销')
+  expect(JSON.stringify(board.state)).toBe(before)
+})
+
+it('corroborates a measured clause at the field boundary but never changes a title, unit or number',async()=>{
+  const {board,run}=setup()
+  const exact='把左上门店客流宽调到380，帮我确认下尺寸，对不对？'
+  expect(await run(exact,'马左上门店客流宽调到380帮我确认下尺寸对不对')).toMatch(/已是这个状态.*380/)
+  await expect(run(exact.replace('380','390'),'马左上门店客流宽调到390帮我确认下尺寸对不对')).rejects.toThrow()
+  expect(await run('调左下髋340，高180，右下髋260，看下有没有重叠。','调左下宽340高180，右下宽260，看下有没有重叠')).toMatch(/340.*180.*260.*没有重叠/)
+  expect(await run('左。下上。周。汇总的高是180像素没错吧？','左下上周汇总的高市180像素没错吧。')).toContain('高 180')
+  const spoken='把右下本周汇总宽调270，帮我确认下没问题'
+  const other='把右下，本周汇总宽条270帮我确认下，没问题。'
+  await run(other,spoken.replace('270','250')).catch(()=>undefined)
+  await run(other,spoken.replace('本周','本舟')).catch(()=>undefined)
+  await run(other,spoken.replace('270','270%')).catch(()=>undefined)
+  await run(other,other).catch(()=>undefined)
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+  expect(await run(other,spoken)).toContain('270')
+  expect(board.state.artifacts.find(n=>n.id==='d')?.width).toBe(270)
+})
+it('does not submit half of a size request when the live canvas changed',async()=>{
+  const {board,run}=setup()
+  board.beforeCommit=()=>{board.state.artifacts[2]!.title='手动更新'}
+  await expect(run('调左下宽300，右下宽210，帮我看看有没有重叠')).rejects.toThrow()
+  expect(board.state.artifacts[2]).toMatchObject({title:'手动更新',width:340})
+  expect(board.state.artifacts[0]?.width).toBe(260)
+})
+
+it('treats selected and overlapping as attributes when inspecting a collection, not as exclusive answers',async()=>{
+  const {run,board}=setup()
+  for(const text of [
+    '把整个看板里所有卡片的宽、高、标题和选中情况念一下，再看看有没有叠在一起',
+    '核实下四张卡的标题尺寸和选中状态，还要看看有没有重叠',
+    '看下每一块组件的名称，是否选中，多高多宽，互相遮挡吗？'
+  ]){
+    const reply=await run(text)
+    expect(reply,text).toMatch(/门店客流.*380.*260.*未选中.*退货原因.*320.*240.*已选中.*上周汇总.*本周汇总.*没有重叠/)
+  }
+  await expect(run('读出全部三张卡各自的尺寸和标题')).rejects.toThrow()
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+})
+
+it('resolves labels against the whole live board, keeping order, bounds, safety checks and a single undo',async()=>{
+  const {run,board}=setup()
+  const baseline=JSON.stringify(board.state)
+  const task='帮我调左上门店宽365高255，然后上周汇总宽332，右下高184，顺便核对尺寸和选中状态'
+  for (const t of [
+    '调左上退货宽365，右下高183，再看选中状态',
+    '调上周宽300，右下高183，再看选中状态',
+    '调左上门店宽365，门店客流高265，再看选中状态',
+    '调左上门店宽365，汇总宽230，再看选中状态',
+    '调左上宽365，随便一张宽190，右下高183，再看选中状态',
+    '调左上宽365，上周汇总宽250.5，再看选中状态',
+    '调左上宽365，上周汇总宽250%再看选中状态',
+    '调上周汇总宽910，右下高183，再看选中状态'
+  ]) {
+    await run(t).catch(()=>undefined)
+    expect(board.calls.every(c=>c.method==='inspect'),t).toBe(true)
+  }
+  await expect(run(task,task.replace('332','352'))).rejects.toThrow()
+  expect(JSON.stringify(board.state)).toBe(baseline)
+  const result=await run(task)
+  expect(result).toMatch(/门店客流.*365.*255.*未选中.*上周汇总.*332.*本周汇总.*184/)
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+  expect(await run('确认一下刚才改的那些卡片的尺寸和状态，有没有重叠')).toMatch(/门店客流.*365.*上周汇总.*332.*本周汇总.*184.*没有重叠/)
+  await expect(run('刚才调整的那张卡宽多少？')).rejects.toThrow()
+  expect(await run('撤销上一步看板操作')).toContain('已撤销')
+  expect(JSON.stringify(board.state)).toBe(baseline)
+})
+
+it('needs two matching measured directives and verifies follow-up state against the same revision',async()=>{
+  const {run,board}=setup()
+  const spoken='给我调左下高165右下宽273，核对状态'
+  const noisy=spoken.replace('调','钓，')
+  await run(noisy,noisy).catch(()=>undefined)
+  await run(noisy,spoken.replace('273','278')).catch(()=>undefined)
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+  expect(await run(noisy,spoken)).toMatch(/上周汇总.*165.*未选中.*本周汇总.*273.*未选中/)
+  expect(await run('看看刚调的这些卡片状态对不对，有没有问题')).toMatch(/上周汇总.*165.*未选中.*本周汇总.*273.*没有重叠/)
+  expect(await run('看下所有四张卡的选中、尺寸，会不会有重叠？')).toMatch(/退货原因.*已选中.*没有重叠/)
+})
+
+it('binds spoken addresses to one intersection, then projects the complement in display order',async()=>{
+  const {board,run,model}=setup()
+  for(const ask of [
+    '除了右上选中的那张，其他三张标题报下',
+    '看板上没选中的组件名称有哪些',
+    '除去退货原因以外，画布上剩下的三张都叫什么',
+    '先念下未选中那几张卡片的标题',
+    '右上那张卡片除外，其他的名字都念一下'
+  ]){
+    const result=await run(ask)
+    expect(result,ask).toMatch(/门店客流.*上周汇总.*本周汇总/)
+    expect(result,ask).not.toContain('退货原因')
+  }
+  expect(await run('看板上没选中的卡片有几张？')).toMatch(/3 张/)
+  expect(await run('右上那张退货原因的宽和高？')).toMatch(/退货原因.*320.*240/)
+  expect(await run('看板上右下本周汇总有没有选中？')).toContain('本周汇总未选中')
+  expect(await run('除了左下上周汇总和右下那张，画布上剩余两张的宽高？')).toMatch(/门店客流.*380.*退货原因.*320/)
+  for(const bad of ['除了左下选中的那张，其他三张卡片标题报下','除了左上那张，剩下两张卡片名称？','右上门店客流的卡片多宽？','除了尾盘预估，其他卡片叫什么？']){
+    await expect(run(bad),bad).rejects.toThrow()
+  }
+  expect(board.calls.every(x=>x.method==='inspect')).toBe(true)
+  expect(model).not.toHaveBeenCalled()
+})
+
+it('uses an acoustic location only for paired read questions and never upgrades one to an edit',async()=>{
+  const {board,run}=setup()
+  const a='又上，现在还在选中状态吗？'
+  expect(interfaceCandidate(a,'research')).toBe(true)
+  expect(interfaceCandidate(a,'spreadsheet')).toBe(false)
+  expect(await run(a,'右上现在还在选中状态吗')).toContain('退货原因已选中')
+  expect(await run('刚才又上已选中的退货原因，宽是多少？','刚才右上已选中的退货原因宽是多少')).toMatch(/退货原因.*320/)
+  await expect(run(a,'右下现在还在选中状态吗')).rejects.toThrow()
+  await expect(run('又上宽调到310像素','右上宽调到310像素')).rejects.toThrow()
+  expect(board.calls.every(x=>x.method==='inspect')).toBe(true)
+})
+
+it('resolves read-only references to a past edit by field and version independently of the current selection', async () => {
+  const { board, run } = setup()
+  const question = '刚才更名的那一张，看看它的高度对不对？'
+  await expect(run(question)).rejects.toThrow()
+  await run('把门店客流改成进店人数吧')
+  expect(await run(question)).toMatch(/进店人数.*260/)
+  expect(await run('刚改名那张看看宽高是多少？', '刚刚明那张看看他的宽高对不对哈。')).toMatch(/进店人数.*380.*260/)
+  const local = '刚刚明那张看看他的宽高对不对哈。'
+  const final = '刚。更名。那章。看看他的宽高，对不对哈？'
+  const verified = pairedInspection(final, local, 'research')
+  expect(verified).toBe(local)
+  expect(await run(verified!, local, true)).toMatch(/进店人数.*380.*260/)
+  for (const mismatch of [final.replace('宽高','标题'), final.replace('更名','改宽度'), final+'先等一下', final+'改成210像素'])
+    expect(pairedInspection(mismatch, local, 'research')).toBeUndefined()
+  expect(pairedInspection(final, final.replaceAll('。',''), 'research')).toBeUndefined()
+  expect(pairedInspection(final,local,'presentation')).toBeUndefined()
+  await expect(run('刚调过高度的那张尺寸是多少？')).rejects.toThrow()
+  await expect(run(question + '把它改成120')).rejects.toThrow()
+  board.state.artifacts[0]!.height += 12
+  await expect(run(question)).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(1)
+})
+
+it('accepts a standalone demonstrative after a unique title and rejects another matching literal', async () => {
+  const { board, run } = setup()
+  const phrase = '把上周汇总这一张的宽度设为298像素'
+  expect(await run(phrase)).toMatch(/上周汇总.*298/)
+  expect(await run('我刚才设置的那个宽度撤回，其他的修改留着')).toContain('撤销')
+  expect(board.state.artifacts[2]!.width).toBe(340)
+  board.state.artifacts[0]!.title = '上周汇总这一张'
+  await expect(run(phrase)).rejects.toThrow()
+  await expect(run('把上周那张的宽度设为298像素')).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(1)
+})
+
+it('grounds unqualified property requests in the active board, distinguishing name, selection and edit history',async()=>{
+  const {board,run,model,navigate}=setup()
+  for(const spoken of ['请把上周汇总的宽度设为350像素','结合当前选中的，把高度调到250像素','刚调的上周汇总宽度看起来合适不','撤销刚才那次不合适的布局调整','把退货原因的标题改成退货明细吧']){
+    expect(interfaceCandidate(spoken,'research'),spoken).toBe(true)
+  }
+  expect(await run('请把上周汇总的宽度设为350像素')).toMatch(/上周汇总.*350/)
+  expect(await run('刚调的上周汇总宽度看起来合适不')).toMatch(/上周汇总.*350.*没有重叠/)
+  expect(await run('钢条的上周汇总宽度看起来合适不？','刚调的上周汇总宽度看起来合适不')).toMatch(/上周汇总.*350.*没有重叠/)
+  await expect(run('钢条的本周汇总宽度多少？','刚调的上周汇总宽度多少')).rejects.toThrow()
+  await expect(run('钢条的上周汇总高度多少？','刚调的上周汇总宽度多少')).rejects.toThrow()
+  expect(await run('确认一下门店客流的高度是多少？')).toMatch(/门店客流.*260/)
+  await expect(run('门店客流的高度是多少？','本周汇总的高度是多少？')).rejects.toThrow()
+  expect(await run('撤销刚才那次不合适的布局调整')).toContain('撤销')
+  expect(board.state.artifacts[2]!.width).toBe(340)
+  expect(await run('把退货原因的标题改成退货明细吧')).toContain('退货明细')
+  await expect(run('撤销上一次布局调整')).rejects.toThrow()
+  expect(board.state.artifacts[1]!.title).toBe('退货明细')
+  expect(await run('结合当前选中的，把高度调到250像素','针对我选中的，将高度设为二百五十像素')).toMatch(/退货明细.*250/)
+  expect(board.calls.filter(c=>c.method==='apply').at(-1)!.args).toMatchObject({expectedSelection:['b']})
+  expect(await run('刚调的上周汇总宽度看起来合适不')).toMatch(/未核实.*上周汇总.*340/)
+  expect(await run('还原上次尺寸调整')).toContain('撤销')
+  expect(board.state.artifacts[1]!.height).toBe(240)
+  expect(model).not.toHaveBeenCalled()
+  expect(navigate).not.toHaveBeenCalled()
+})
+
+it('never resolves an unnamed property across ambiguous owners or a selection change',async()=>{
+  const {board,run}=setup()
+  const set='结合当前选中的，把高度调到250像素'
+  for(const [a,b] of [
+    ['把退货原因的标题改成整体趋势','把本周汇总的标题改成整体趋势'],
+    ['把退货原因的标题改成整体趋势','把退货原因的标题改成整体趋市'],
+    ['把汇总的标题改成整体趋势','把汇总的标题改成整体趋势'],
+    ['把当前门店客流的标题改成客流','把当前门店客流的标题改成客流'],
+    [set,'针对我选中的，将高度设为二百四十像素'],
+    [set,'针对我选中的，将高度设为二百五十像素，算了'],
+  ] as const)await expect(run(a,b)).rejects.toThrow()
+  board.state.selection.selectedNodeIds=['a','b']
+  await expect(run(set)).rejects.toThrow()
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+  board.state.selection.selectedNodeIds=['b']
+  board.beforeCommit=()=>{board.state.selection.selectedNodeIds=['a']}
+  await expect(run(set)).rejects.toThrow()
+  expect(board.state.artifacts[1]).toMatchObject({title:'退货原因',height:240})
+})
+
+it('binds spoken references to visible selection and reads a former name only within a verified sequence',async()=>{
+  const {board,run,model,navigate}=setup()
+  const resize='把这个退货卡片宽度调整到370'
+  const rename='把门店客流改成到访人数吧'
+  const compare='门店客流和退货卡片尺寸差多少？'
+  const recall='撤销刚才改的370宽度设置'
+  for(const spoken of [resize,rename,compare,recall])expect(interfaceCandidate(spoken,'research'),spoken).toBe(true)
+  expect(await run(resize)).toMatch(/退货原因.*370/)
+  expect(await run('门店客流、卡片当前的高度是多少？','门店客流卡片当前的高度是多少')).toMatch(/门店客流.*260/)
+  expect(await run(rename)).toContain('到访人数')
+  expect(await run('把本周汇总的高度设为200')).toContain('200')
+  await expect(run('查询一下不存在的卡片尺寸是多少？')).rejects.toThrow()
+  expect(await run(compare,compare.replace('尺寸','尺存'))).toMatch(/到访人数.*380.*退货原因.*370.*宽度相差 10.*高度相差 20/)
+  expect(await run(recall,'请还原之前宽度调到三百七十像素那次操作')).toMatch(/单独还原宽度.*退货原因.*320/)
+  expect(board.state.artifacts.map(n=>[n.title,n.width,n.height])).toEqual([
+    ['本周汇总',260,200],['退货原因',320,240],['上周汇总',340,180],['到访人数',380,260]
+  ])
+  await expect(run('把门店客流改成现场人数吧')).rejects.toThrow()
+  expect(model).not.toHaveBeenCalled()
+  expect(navigate).not.toHaveBeenCalled()
+})
+
+it('does not guess at shortened titles, stale numeric receipts, or a replacement title from one transcript',async()=>{
+  const {board,run}=setup()
+  for(const [a,b] of [
+    ['把门店改成客流量'],['把汇总改成周累计'],['把门店客流改成进场','把门店客流改成离场'],
+    ['把这个门店卡片宽度调到360'],['把汇总卡片宽度改成370'],
+    ['撤销刚才改的370宽度设置'],['撤销刚才改的320宽度设置'],
+    ['本周汇总和汇总卡片尺寸差多少'],['本周汇总和上周汇总的宽度差多少','本周汇总和退货原因的宽度差多少']
+  ] as const)await expect(run(a,b??a)).rejects.toThrow()
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+  board.beforeCommit=()=>{board.state.selection.selectedNodeIds=['a']}
+  await expect(run('把这张退货卡片宽度调到370')).rejects.toThrow()
+  expect(board.state.artifacts[1]!.width).toBe(320)
+})
+
+it('rejects partial restoration across repeated values, intervening edits or a changed board',async()=>{
+  for(const mode of ['other','changed','both','revised','readonly','disagree'] as const){
+    const {board,run}=setup()
+    const restore='撤销上次改的370宽度设置'
+    await run('把退货原因的宽度设为370')
+    if(mode==='other')await run('把退货原因的宽度设为380')
+    if(mode==='changed')board.state.artifacts[0]!.title='手动修改'
+    if(mode==='both')await run('把上周汇总的宽度设为370')
+    if(mode==='revised'){
+      await run('把退货原因的宽度设为380')
+      await run('把退货原因的宽度设为370')
+    }
+    const original=JSON.stringify(board.state.artifacts)
+    await expect(run(restore,mode==='disagree'?restore.replace('370','371'):restore,mode==='readonly'),mode).rejects.toThrow()
+    expect(JSON.stringify(board.state.artifacts)).toBe(original)
+  }
+})
+
+it('ranks the requested live set, keeps ties, and never treats the winners as an edit target', async () => {
+  const { board, run } = setup()
+  expect(await run('四张卡片里哪张最宽？它有多少宽来着？', '4张卡片离哪张最宽他有多少宽来着')).toMatch(
+    /宽度最大.*门店客流.*380 像素/,
+  )
+  expect(await run('画布上最矮的是哪张卡片？')).toMatch(/高度最小.*上周汇总.*本周汇总.*并列.*180/)
+  expect(await run('选中的卡片里面哪一张面积最大？')).toMatch(/退货原因.*76800 平方像素/)
+  await expect(run('三张卡片里哪张最高？')).rejects.toThrow(/数量/)
+  await expect(run('四张卡片里哪张最高？', '四张卡片里哪张最宽？')).rejects.toThrow()
+  await expect(run('把最矮卡片的宽度调成230像素')).rejects.toThrow()
+  expect(board.calls.every((c) => c.method === 'inspect')).toBe(true)
+})
+
+it('applies a vector to the selection and a shared dimension to an explicit set with one scoped undo', async () => {
+  const { board, run, model, navigate } = setup()
+  const pair = '正选中那张卡，调到宽361，高214像素哦。'
+  expect(await run(pair, '政选中那张卡调到宽361高214项缩')).toMatch(/退货原因.*361.*214/)
+  expect(board.calls.filter((c) => c.method === 'apply').at(-1)?.args).toMatchObject({
+    expectedSelection: ['b'],
+    changes: [{ op: 'update', id: 'b', fields: { width: 361, height: 214 } }],
+  })
+  expect(await run('刚才改完的那张现在多大，有没有压住其他的？')).toMatch(/退货原因.*361.*214.*没有重叠/)
+  expect(await run('右下那张卡标题改成“春季清单”，其他卡片都别动哈', '右下那张卡标题改成春季清单别的都别动')).toContain(
+    '春季清单',
+  )
+  const renamed = JSON.stringify(board.state)
+  const width = '左下和左上那两张宽度都调到356像素哦'
+  expect(await run(width)).toMatch(/上周汇总.*356.*门店客流.*356/)
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(3)
+  expect(await run('那两张现在宽和高各是多少来着？', '那两张现在宽和高个是多少来着')).toMatch(
+    /上周汇总.*356.*180.*门店客流.*356.*260/,
+  )
+  const changed = JSON.stringify(board.state)
+  const undo = '刚才那两张一起调宽的操作撤掉，之前改名别碰。'
+  for (const other of [undo.replace('两', '三'), undo.replace('宽', '高'), undo + '再改成300', undo + '，等等']) {
+    await expect(run(other)).rejects.toThrow()
+    expect(JSON.stringify(board.state)).toBe(changed)
+  }
+  expect(await run(undo, undo.replace('调宽', '掉宽'))).toMatch(/已撤销.*门店客流.*380.*上周汇总.*340/)
+  expect(JSON.stringify(board.state)).toBe(renamed)
+  expect(await run('右下卡片的名字，左下那张宽度对不对？')).toMatch(/春季清单.*上周汇总.*340/)
+  await expect(run(undo)).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method === 'undo')).toHaveLength(1)
+  expect(model).not.toHaveBeenCalled()
+  expect(navigate).not.toHaveBeenCalled()
+})
+
+it('rejects competing measurements, changing selections, overlapping targets, and extra actions before a batch', async () => {
+  const { board, run } = setup()
+  const single = '正选中那张卡调到宽360高220像素'
+  const pair = '左下和左上那两张宽度都调到330像素'
+  const bounded = '右下那张卡标题改成日清，其他的都别动'
+  const baseline = JSON.stringify(board.state)
+  for (const [a, b] of [
+    [single, single.replace('220', '2，20')],
+    [single, single.replace('220', '210')],
+    [single, single.replace('像素', '厘米')],
+    [single, single.replace('正选中', '右下')],
+    [single + '再打开浏览器'],
+    [single + '别动'],
+    [bounded + '，等等，取消'],
+    [bounded, bounded.replace('日清', '日报')],
+    [pair, pair.replace('左上', '右上')],
+    [pair.replace('左上', '左下')],
+    [pair.replace('330', '610')],
+    [pair.replace('330', '33')],
+    [pair.replace('两张', '三张')],
+    [pair + '，再改名'],
+  ]) {
+    await expect(run(a!, b), a).rejects.toThrow()
+    expect(JSON.stringify(board.state)).toBe(baseline)
+  }
+  board.state.selection.selectedNodeIds = ['a', 'b']
+  await expect(run(single)).rejects.toThrow()
+  expect(board.calls.every((c) => c.method === 'inspect')).toBe(true)
+  board.beforeCommit = () => {
+    board.state.selection.selectedNodeIds = ['c']
+  }
+  await expect(run('把选中的两张卡片一起调成宽320高210像素')).rejects.toThrow(/选区/)
+  expect(board.state.artifacts[1]).toMatchObject({ width: 320, height: 240 })
+})
+
+it('compares two live operands by selection, title or position and reports the direction as well as the delta', async () => {
+  const { run, board } = setup()
+  expect(await run('帮我比较一下选中的那张和左下的卡片，宽度差是多少？')).toMatch(
+    /退货原因.*上周汇总.*相差 20 像素.*上周汇总更宽/,
+  )
+  expect(await run('第一张和退货原因的高度相差多少')).toMatch(/相差 20 像素.*门店客流更高/)
+  expect(await run('左下角和右下角的高度相差多少')).toMatch(/相差 0 像素.*等高/)
+  await expect(run('第一张和退货原因的高度相差多少', '第一张和上周汇总的高度相差多少')).rejects.toThrow()
+  board.state.selection.selectedNodeIds = ['b', 'a']
+  await expect(run('选中卡片跟最后一张的高度差多少')).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method !== 'inspect')).toHaveLength(0)
+})
+
+it('matches dimensions using a live reference in either word order and undoes just that destination', async () => {
+  const { run, board } = setup()
+  const before = structuredClone(board.state.artifacts)
+  const answer = await run('请把左下的宽度调得和选中项一样，高度照旧', '以选中项的宽度为准，把左下设成同宽')
+  expect(answer).toMatch(/上周汇总.*320.*180/)
+  expect(board.state.artifacts).toEqual(before.map((n) => (n.id === 'c' ? { ...n, width: 320 } : n)))
+  expect(board.calls.filter((c) => c.method === 'apply')[0]?.args).toMatchObject({ expectedSelection: ['b'] })
+  await expect(run('撤销刚才给右下改尺寸的操作，保留其他修改')).rejects.toThrow()
+  expect(await run('只撤销刚才给左下改尺寸的操作，其他内容都保留')).toMatch(/上周汇总.*340.*180/)
+  expect(board.state.artifacts).toEqual(before)
+  expect(await run('让右上跟第三张一样高')).toMatch(/退货原因.*320.*180/)
+  expect(await run('把本周汇总调成和门店客流一样大')).toMatch(/本周汇总.*380.*260/)
+})
+
+it('does not infer consent, addresses, or the dimension to copy from the value alone', async () => {
+  const { run, board } = setup()
+  const before = structuredClone(board.state.artifacts)
+  const one = '把门店客流的高度调成和上周汇总一样'
+  await expect(run(one, one.replace('上周', '本周'))).rejects.toThrow()
+  await expect(run(one, one, true)).rejects.toThrow()
+  for (const raw of [
+    '把门店客流的高度调成和上周汇总一样，高度别动',
+    '把左上的宽度调到和右下的高度一样',
+    '让门店客流和汇总一样高',
+    '假如让上周汇总和本周汇总一样宽呢',
+    '让左上和右上一样高，别，算了',
+    '请让左上跟右上同宽，然后右下改名',
+    '把左上的高度调成和第一张一样',
+    '刚才说让第一张和第二张同高，没说要改',
+    '让左上和第二张同高吗', '把左上和右下一起调成一样宽', '把左上和右下改成一样宽',
+    '把选中项的标题改成雨水，等等不改了',
+  ]) {
+    await run(raw).catch(() => {})
+  }
+  expect(board.calls.filter((c) => c.method !== 'inspect')).toHaveLength(0)
+  expect(board.state.artifacts).toEqual(before)
+  board.state.artifacts[0]!.width = 620
+  await expect(run('让左上和右下一样宽')).rejects.toThrow(/重叠/u)
+  board.state.selection.selectedNodeIds = ['c', 'd']
+  await expect(run('以选中项的高度为准把左上改成同高')).rejects.toThrow()
+})
+
+it('keeps the requested name literal, then joins fields from exactly that receipt', async () => {
+  const { run, board } = setup()
+  expect(await run('麻烦把我选中那张卡重命名为“往年回访”')).toContain('往年回访')
+  expect(await run('刚刚重命名的那张卡目前叫什么？高度是多少呀？')).toMatch(/往年回访.*高 240/)
+  expect(board.state.artifacts[1]!.title).toBe('往年回访')
+  await expect(run('把选中的卡片改名叫春季', '把选中的卡片改名叫冬季')).rejects.toThrow()
+  await expect(run('上次改名的那个组件叫啥？宽度多少？')).rejects.toThrow()
+  await expect(run('把选中的卡片改名为归档，然后撤销上一次操作')).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(1)
+})
+
+it('checks both units, the entire source geometry and the complete last transaction', async () => {
+  const { board, run } = setup()
+  const edit = '把左下角的宽设325高设202像素'
+  expect(await run(edit, edit.replace('像素', '项苏'))).toMatch(/325.*202/)
+  await expect(run(edit, edit.replace('325', '335').replace('像素', '项苏'))).rejects.toThrow()
+  await expect(run(edit, edit.replace('像素', '厘米'))).rejects.toThrow()
+  await expect(run('真撤销刚才对左下改尺寸的操作')).rejects.toThrow()
+  const before = structuredClone(board.state.artifacts)
+  board.beforeCommit = () => {
+    board.state.selection.selectedNodeIds = ['d']
+  }
+  await expect(run('让左下跟选中项同宽')).rejects.toThrow()
+  expect(board.state.artifacts).toEqual(before)
+  board.beforeCommit = undefined
+  await run('把左上和右下的宽度都改为310像素')
+  await expect(run('撤销上次给左上调整尺寸的操作')).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method === 'undo')).toHaveLength(0)
+})
+
+
+it('builds the outer bands from the current bounds and checks the entire board after a chained change', async () => {
+  const { board, run, navigate, model } = setup()
+  const [d, b, c, a] = board.state.artifacts
+  d!.x = 460
+  await run('把选中那张的标题换成雨天预案，其他都保持不变')
+  expect(await run('看一下它跟左边那门店客流的宽度哪个更宽，差多少')).toMatch(/雨天预案.*门店客流.*门店客流最宽.*60/)
+  await run('帮我把下面的一排的两张的高度都调成和右上角一致，横向不用动')
+  expect([c!.id, d!.id].map((id) => board.state.artifacts.find((k) => k.id === id)!.height)).toEqual([240, 240])
+  await run('把左下那张加宽四十个像素，纵向不变', '把左下那张加宽40个像素，纵向不变')
+  expect(await run('核实下左边一列的这两张宽度相同吗')).toMatch(/门店客流.*380.*上周汇总.*380.*一致/)
+  await expect(run('退回刚才那次加高')).rejects.toThrow()
+  await run('只撤回刚才那次加宽吧')
+  const byID = new Map(board.state.artifacts.map((n) => [n.id, n]))
+  expect(byID.get(c!.id)).toMatchObject({ width: 340, height: 240 })
+  expect(byID.get(b!.id)).toMatchObject({ title: '雨天预案', height: 240 })
+  expect(byID.get(a!.id)).toMatchObject({ title: '门店客流', width: 380, height: 260 })
+  expect(await run('核对这四张的名称和各自的尺寸，就不再改了')).toMatch(/门店客流.*雨天预案.*上周汇总.*本周汇总/)
+  expect(model).not.toHaveBeenCalled()
+  expect(navigate).not.toHaveBeenCalled()
+})
+
+it('binds relative changes to a unique, complete band of an uneven 3 by 2 without selecting by insertion order', async () => {
+  const { board, run } = setup()
+  const rows = board.state.artifacts
+  rows[0]!.x = 460
+  rows.unshift(
+    { ...rows[0]!, id: 'new1', x: 1001, y: 13, title: '候选项', width: 410 },
+    { ...rows[2]!, id: 'new2', x: 1005, y: 323, title: '归档记录', width: 280 },
+  )
+  await run('上边一排三张宽度改成和右下角那张一样')
+  const current = board.state.artifacts
+  expect(current.filter((n) => n.y < 100).map((n) => n.width)).toEqual([280, 280, 280])
+  await run('把右边这两张各加高40像素')
+  expect(board.state.artifacts.filter((n) => n.x > 1000).map((n) => n.height)).toEqual([220, 220])
+  const before = board.calls.length
+  await expect(run('上面这两张高度都改成和左下角一样')).rejects.toThrow()
+  await expect(run('把右边两张加高三十像素', '把右边两张加高十三像素')).rejects.toThrow()
+  await expect(run('把右边两张加高三十像素', '把右边两张加宽三十像素')).rejects.toThrow()
+  await expect(run('把左边这俩加宽60像素', '把右边这俩加宽60像素')).rejects.toThrow()
+  await expect(run('把下面一排的三张宽度改成和左下角那张一样')).rejects.toThrow()
+  await expect(run('把左边两个加宽一千六百像素')).rejects.toThrow()
+  await expect(run('把左边两个加宽两百像素')).rejects.toThrow()
+  await expect(run('把左边这两张加宽三十像素', '把左边这两张加宽30像素', true)).rejects.toThrow()
+  expect(board.calls.slice(before).some((c) => c.method === 'apply')).toBe(false)
+})
+
+it('refuses staircases, selections changed at commit, reused receipts and repeated names', async () => {
+  const { board, run } = setup()
+  const [d, b, c] = board.state.artifacts
+  d!.x = 745
+  await expect(run('把右边两张都加宽二十像素')).rejects.toThrow()
+  d!.x = 460
+  c!.title = d!.title
+  await expect(run('看看选中这个跟本周汇总的宽度相差多少')).rejects.toThrow()
+  await expect(run('把选中的标题改成流量回顾，其它别动', '把选中的标题改成流量回购，其它别动')).rejects.toThrow()
+  board.beforeCommit = () => {
+    board.state.selection.selectedNodeIds = ['c']
+  }
+  await expect(run('把选中那张的名字改成当日客流，其它的都别改')).rejects.toThrow()
+  expect(board.state.artifacts.find((n) => n.id === b!.id)!.title).toBe('退货原因')
+  board.beforeCommit = undefined
+  await run('把左上加宽二十像素')
+  board.state.artifacts[0]!.title = '手动修改'
+  await expect(run('就回退最后一次加宽')).rejects.toThrow()
+  expect(board.state.artifacts[0]!.title).toBe('手动修改')
+})
+
+it('never turns an unqualified objection, protected field, conditional, or quoted suggestion into a change', () => {
+  for (const text of [
+    '如果把左上角加宽40像素就好了',
+    '有人建议把右边两张加宽五个像素',
+    '把选中的名字改成报表，别动',
+    '把左上角加宽10像素，宽度保持不变',
+    '把右边两张高度设成跟左上角宽度一样',
+    '把右上角加高50像素，算了',
+    '退出最后那次调整',
+    '把左边栏加宽35像素',
+    '我之前说要把左上角加宽二十像素的事，不做了',
+    '再把左上角加高10像素，再删掉其他卡片',
+    '把选中那张的标题改成大家别动，其他保持原样',
+    '把右下这张上下拉宽35个像素，其他不变',
+  ])
+    expect(canvasIntent(text), text).toBeUndefined()
+})
+
+it('ties a homophone clarification to one object, one revision and two matching replies', async () => {
+  const first = '帮我把选中这张的标题改成场次交接，其他都不用改'
+  const second = '帮我把选中这张的标题改成厂次交接，其他都不用改'
+  const { board, run, model } = setup()
+  await expect(run(first, second)).rejects.toThrow(/1「场次交接」.*2「厂次交接」/)
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(0)
+  await expect(run('刚改好标题的那张多大了')).rejects.toThrow(/两种听法/)
+  await expect(run('把刚改完名的那张加宽30像素')).rejects.toThrow(/两种听法/)
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(0)
+  await run('那就用第一个吧', '选第1个')
+  expect(board.state.artifacts[1]!.title).toBe('场次交接')
+  await expect(run('用第二个')).rejects.toThrow()
+  await expect(run(first, second)).rejects.toThrow(/两种听法/)
+  await expect(run('用第二个', '选第一项')).rejects.toThrow()
+  await expect(run(first, second)).rejects.toThrow(/两种听法/)
+  board.state.selection.selectedNodeIds = ['d']
+  await expect(run('选第二个')).rejects.toThrow(/选区/)
+  await expect(run(first, second)).rejects.toThrow(/两种听法/)
+  board.state.artifacts[1]!.title = '保留手动更名'
+  await expect(run('用第2个')).rejects.toThrow()
+  await expect(run(first, second)).rejects.toThrow(/两种听法/)
+  await run('看看这四张卡片的尺寸')
+  await expect(run('用第二个')).rejects.toThrow()
+  await expect(run(first, second)).rejects.toThrow(/两种听法/)
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 30000)
+  try {
+    await expect(run('用第二个')).rejects.toThrow()
+  } finally {
+    clock.mockRestore()
+  }
+  expect(model).not.toHaveBeenCalled()
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(1)
+})
+
+it('invalidates a spoken choice when the user changes boards and when returning to the same one', async () => {
+  for (const back of [false, true]) {
+    const { run, svc, board } = setup()
+    await expect(run('把选中这一张的名称改成边界设定', '把选中这一张的名称改成边界设订')).rejects.toThrow(/两种听法/)
+    svc.bind({ active: true, sessionId: 'anotherBoard', mode: 'research' })
+    if (back) svc.bind({ active: true, sessionId: 'board', mode: 'research' })
+    await expect(run('用第二个')).rejects.toThrow()
+    expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(0)
+  }
+})
+
+it('reads a live selection in either word order and never treats that as permission to type', async () => {
+  const { board, run } = setup()
+  expect(await run('查一下我选的卡片叫什么名字')).toBe('退货原因')
+  expect(await run('请把刚才选中的卡片名称和宽高都读出来')).toMatch(/退货原因.*320.*240/)
+  expect(board.calls.some((c) => c.method === 'apply')).toBe(false)
+  board.state.selection.selectedNodeIds = []
+  await expect(run('我选中的标题是什么？')).rejects.toThrow()
+})
+it('requires a literal geometric command in one reading, an identical address and the same measurement', async () => {
+  const { board, run } = setup()
+  board.state.artifacts[0]!.x = 460
+  const exact = '右边两张高度统一改成跟左上角一致，宽度保持不变'
+  const echo = exact.replace('改成', '盖成')
+  await expect(run(echo)).rejects.toThrow()
+  await expect(run(exact, echo.replace('左上', '左下'))).rejects.toThrow()
+  await expect(run(exact, echo.replace('高度', '宽度'))).rejects.toThrow()
+  expect(board.calls.some((c) => c.method === 'apply')).toBe(false)
+  await run(exact, echo)
+  const dims = new Map(board.state.artifacts.map((n) => [n.id, [n.width, n.height]]))
+  expect(dims.get('b')).toEqual([320, 260])
+  expect(dims.get('d')).toEqual([260, 260])
+})
+it('resolves title alternatives through the same selection even without a retention clause', async () => {
+  const { run, board } = setup()
+  await expect(run('把选中这一张的名称改成边界设定', '把选中这一张的名称改成边界设订')).rejects.toThrow(/两种听法/)
+  await run('用第一个')
+  expect(board.state.artifacts[1]!.title).toBe('边界设定')
+})
+
+it('separates the result of a verified edit from the current selection, including a scoped inverse', async () => {
+  const { board, run, navigate, model } = setup()
+  board.state.artifacts[0]!.x = 460
+  const row = (id: string) => board.state.artifacts.find((c) => c.id === id)!
+  await run(
+    '把上方这俩卡片的高度都统一到二百四十五像素，宽度就维持原样哈',
+    '把上方这俩卡片的高度都统一到245像素，宽度就维持原样哈',
+  )
+  expect([row('a').height, row('b').height, row('d').height]).toEqual([245, 245, 180])
+  expect([row('a').width, row('b').width]).toEqual([380, 320])
+  expect(
+    await run(
+      '现在右边这两张卡片，各自的宽度高度还有名字是多少，帮我瞅瞅',
+      '现在右边两张这卡片各自的宽度高度还有名字是多少帮我瞅瞅',
+    ),
+  ).toMatch(/退货原因.*320.*245.*本周汇总.*260.*180/)
+  await run('把右下角那张卡片名字改成降水预报，宽高就不动了啊')
+  expect(row('d')).toMatchObject({ title: '降水预报', height: 180, width: 260 })
+  expect(board.state.selection.selectedNodeIds).toEqual(['b'])
+  await run('刚改名字的那张卡片宽度加45像素，高度别变啊')
+  expect(row('d')).toMatchObject({ title: '降水预报', width: 305, height: 180 })
+  expect(row('b')).toMatchObject({ title: '退货原因', width: 320, height: 245 })
+  expect(await run('帮我看下刚调过宽度的那张，现在和之前的宽度分别是多少')).toMatch(/降水预报.*305.*260/)
+  await run(
+    '就撤回刚才加宽度那步，新名字和上方那排的高度都保留哈',
+    '就撤回刚才加宽度那步新名字和上方那牌的高度都保留哈',
+  )
+  expect(await run('核对下最后这右侧两张卡片的名字和实际尺寸对不对')).toMatch(/退货原因.*320.*245.*降水预报.*260.*180/)
+  expect(row('a').height).toBe(245)
+  expect(board.state.selection.selectedNodeIds).toEqual(['b'])
+  expect(navigate).not.toHaveBeenCalled()
+  expect(model).not.toHaveBeenCalled()
+})
+
+it.each(['cancel', 'manual', 'wrongField', 'wrongCount', 'unconfirmed', 'swapped', 'readOnly'])(
+  'rejects stale or disputed edit references: %s',
+  async (reason) => {
+    const { board, run, client } = setup()
+    board.state.artifacts[0]!.x = 460
+    await run('把左下角那张卡片名字改成市场观察，宽度和高度不变')
+    if (reason === 'manual') board.state.artifacts[3]!.width -= 2
+    if (reason === 'cancel') client.clearChoice()
+    if (reason === 'unconfirmed')
+      await expect(
+        run('把右下角那张卡片名字改成新闻，尺寸不动', '把右上角那张卡片名字改成新闻，尺寸不动'),
+      ).rejects.toThrow()
+    const before = structuredClone(board.state)
+    const text =
+      (reason === 'wrongField'
+        ? '刚调过高度的那张'
+        : reason === 'wrongCount'
+          ? '刚改过名字的两张'
+          : '刚改过名字的那张') + '卡片宽度增加60像素，高度保持原样'
+    await expect(
+      run(
+        text,
+        reason === 'swapped' ? '刚改过名字的那张卡片宽度增加16像素，高度保持原样' : text,
+        reason === 'readOnly',
+      ),
+    ).rejects.toThrow()
+    expect(board.state).toEqual(before)
+  },
+)
+
+it('grounds titles that contain property names, keeping phonetic evidence read-only and edits atomic', async () => {
+  const { run, board, model } = setup()
+  const node = (id: string) => board.state.artifacts.find((n) => n.id === id)!
+  node('a').title = '身高分布'
+  node('c').title = '载重'
+  expect(
+    await run('帮我看看身高分布这个卡片的当前宽度是多少呀？', '帮我看看身高分布这个卡片的当前宽度是多少呀'),
+  ).toMatch(/身高分布.*宽 380/)
+  expect(await run('查一下载重这张卡片现在的高度是多少', '查一下再种这张卡片现在的高度是多少')).toMatch(/载重.*高 180/)
+  await expect(run('把载重的高度调整到一百九十像素', '把再种的高度调整到190像素')).rejects.toThrow()
+  expect(node('c').height).toBe(180)
+  node('d').title = '再种'
+  await expect(run('查一下载重这张卡片现在的高度是多少', '查一下再种这张卡片现在的高度是多少')).rejects.toThrow()
+  await expect(run('把载重和身高分布的宽度都调到五百像素')).rejects.toThrow()
+  await expect(run('把载重和身高分布的宽度都调到410像素', '把载重的宽度都调到410像素')).rejects.toThrow()
+  await expect(
+    run('把载重和身高分布的宽度都调到410像素', '把载重和身高分布的宽度都调到410像素', true),
+  ).rejects.toThrow()
+  expect(await run('把载重和身高分布的宽度都调到410像素', '把载重和身高分布的宽度都调到四百一十像素')).toMatch(
+    /载重.*410.*身高分布.*410/,
+  )
+  expect([node('a').width, node('c').width]).toEqual([410, 410])
+  await expect(run('把载。重的高度改成200像素就可以了')).rejects.toThrow()
+  await expect(run('把载重的高度改成2，00像素')).rejects.toThrow()
+  expect(await run('把载。重的高度改成200像素就可以了', '把载重的高度改成200像素就可以了')).toMatch(/载重.*200/)
+  expect(node('c').height).toBe(200)
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(2)
+  expect(model).not.toHaveBeenCalled()
+})
+it('uses the interpreter for a masked spatial question only, calculates the answer locally and rechecks after inference', async () => {
+  const { run, board, model } = setup()
+  const question = '看板上门店客流和退货原因中间的空隙有多大啊？'
+  model.mockResolvedValueOnce('"gap"')
+  expect(await run(question)).toMatch(/门店客流.*退货原因.*70 像素/)
+  expect(model.mock.calls[0]![0]).not.toMatch(/门店客流|退货原因|380/)
+  model.mockResolvedValueOnce('{"op":"set","width":901}')
+  await expect(run(question)).rejects.toThrow()
+  model.mockImplementationOnce(async () => {
+    board.state.artifacts[1]!.x += 20
+    return '"alignment"'
+  })
+  await expect(run('这两张卡片门店客流和退货原因是不是对齐了？')).rejects.toThrow(/变化/)
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(0)
+})
+
+it('keeps a verified group for a follow-up inspection, never retargets an edit to the selection after a miss', async () => {
+  const { run, board } = setup()
+  expect(await run('看看左边这列两张卡片的尺寸')).toMatch(/门店客流.*上周汇总/)
+  expect(await run('刚才那两张卡片，标题分别是什么啊')).toBe('门店客流、上周汇总')
+  const primary = '下面那排的两张卡片宽度都设成380，高度保持原来的就行。'
+  const local = '下面那排的两张卡片宽度都设成380，高度保持原来的旧型'
+  expect(await run(primary, local)).toMatch(/上周汇总.*380.*本周汇总.*380/)
+  expect(board.state.selection.selectedNodeIds).toEqual(['b'])
+  const next = '刚才那两张卡片现在的宽度和高度分别是多少啊？'
+  expect(await run(next)).toMatch(/上周汇总.*380.*180.*本周汇总.*380.*180/)
+  await expect(run('刚才那两张卡片现在的宽度是多少，再改成四百')).rejects.toThrow()
+  await expect(run(next)).rejects.toThrow()
+  expect(await run('查一下退货原因这个卡片的高度是多少')).toMatch(/退货原因.*240/)
+  expect(await run('刚才那张卡片的高度是多少')).toMatch(/退货原因.*240/)
+  expect(await run('那它的高度的具体数值是多少来着？')).toMatch(/退货原因.*240/)
+  board.state.selection.selectedNodeIds = ['a']
+  await expect(run('它现在的宽度是多少')).rejects.toThrow()
+  expect(await run('查一下退货原因这个卡片的高度是多少')).toMatch(/退货原因.*240/)
+  board.state.artifacts[1]!.title = '现场改名'
+  await expect(run('刚才那张卡片的高度是多少')).rejects.toThrow()
+  await expect(run(primary.replace('高度保持原来的', '宽度保持原来的'))).rejects.toThrow()
+  await expect(run(primary, local.replace('下面', '上面'))).rejects.toThrow()
+  await expect(run(primary, local.replace('380', '390'))).rejects.toThrow()
+  await expect(run(local)).rejects.toThrow()
+  await expect(run(primary.replace('380', '380%'))).rejects.toThrow()
+  await expect(run(next)).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(1)
+})
+
+it('grounds a repeated spoken alias in independent evidence of the sole selection for one dimension only', async () => {
+  const { board, run } = setup()
+  const node = board.state.artifacts[1]!
+  node.title = '巡检进度'
+  const read = () => run('查一下巡检进度这个卡片现在的宽度是多少', '查一下巡检近度这个卡片现在的宽度是多少')
+  const edit = (word = '近', size = '360') =>
+    run('把巡检进度的宽度设成360像素', '把巡检' + word + '度的宽度设成' + size + '像素')
+  await expect(edit()).rejects.toThrow()
+  expect(await read()).toMatch(/巡检进度.*320/)
+  await expect(edit('劲')).rejects.toThrow()
+  await read()
+  await expect(edit('近', '370')).rejects.toThrow()
+  await read()
+  board.state.selection.selectedNodeIds = ['d']
+  await expect(edit()).rejects.toThrow()
+  await read()
+  await expect(edit()).rejects.toThrow()
+  board.state.selection.selectedNodeIds = ['b']
+  await read()
+  node.y += 1
+  await expect(edit()).rejects.toThrow()
+  await read()
+  expect(await edit()).toMatch(/巡检进度.*360/)
+  await expect(edit()).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(1)
+  expect(board.state.artifacts[1]).toMatchObject({ title: '巡检进度', width: 360, height: 240 })
+})
+
+it('uses one complete name and corroborates requested selection, direction and the locked dimension', async () => {
+  const { board, run } = setup()
+  expect(await run('帮我读下选中的退货原因现在的高度数值是多少？')).toContain('高 240')
+  const current = structuredClone(board.state.artifacts)
+  const ok = '把选中的退货原因的宽度调大到395，高度就按现在的别动'
+  await expect(run(ok, ok.replace('395', '385'))).rejects.toThrow()
+  await expect(run(ok, ok.replace('高度', '宽度'))).rejects.toThrow()
+  await expect(run(ok.replace('调大', '调小'))).rejects.toThrow()
+  await expect(run(ok.replace('退货原因', '门店客流'))).rejects.toThrow()
+  await expect(run(ok, ok, true)).rejects.toThrow()
+  expect(board.state.artifacts).toEqual(current)
+  expect(await run(ok)).toMatch(/宽 395.*高 240/)
+  expect(await run('把退货原因的高度调到205，宽度保持原样别改')).toMatch(/宽 395.*高 205/)
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(2)
+})
+
+it('grounds a relative resize, a verification and a title change against complete current card names', async () => {
+  const { board, run } = setup()
+  board.state.artifacts[0]!.title = '吊钩高度'
+  board.state.artifacts[1]!.title = '登机口宽度'
+  expect(await run('看看吊钩高度和登机口宽度的宽度差是多少？')).toMatch(/宽度相差 60 像素/)
+  expect(await run('把吊钩高度的宽度调小一点，高度别动')).toMatch(/宽 234.*高 180/)
+  expect(await run('把登机口宽度的高度往上调，别超过高度上限')).toMatch(/宽 320.*高 264/)
+  expect(await run('现在四个组件的高度是不是都在允许的范围内？')).toContain('4 张卡片高度均在允许范围内')
+  expect(await run('把吊钩高度的名称改成雨季汇总，宽高都别动')).toContain('雨季汇总')
+  expect(board.state.artifacts[0]).toMatchObject({ width: 234, height: 180, title: '雨季汇总', x: 840, y: 320 })
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(3)
+})
+it('verifies real bounds and intervening moves on a qualitative step', async () => {
+  const { board, run } = setup()
+  board.state.artifacts[1]!.height = 82
+  expect(await run('把退货原因的高度调小一点，别低于下限')).toContain('高 80')
+  await expect(run('把退货原因的高度再调小一点')).rejects.toThrow()
+  board.state.artifacts[1]!.x = 392
+  await expect(run('把门店客流的宽度往大调，高度保持不变')).rejects.toThrow(/重叠/)
+  board.state.artifacts[2]!.title = '退货原因'
+  await expect(run('把退货原因的高度调大一点')).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(1)
+})
+it('requires the same target, limits, guard and direction, even for small changes', async () => {
+  const { board, run } = setup()
+  const valid = '把退货原因的宽度调小一点，高度保持不变'
+  for (const other of [
+    valid.replace('高度', '宽度'),
+    valid.replace('小', '大'),
+    valid.replace('退货原因', '门店客流'),
+    '把退货原因的宽度调小一点，别低于300像素',
+    '把退货原因的宽度调小一点，我刚才说错了',
+    '把退货原因的宽度调小一点，别超过给定上限',
+    '把退货原因的宽度调小一点',
+  ])
+    await expect(run(valid, other), other).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(0)
+})
+
+it('clarifies an axis comparison without interpreting the two nouns as an edit', async () => {
+  const { run, board } = setup()
+  expect(await run('问问门店客流的卡片目前高度有多少像素？')).toContain('高 260')
+  const phrase = '对比一下退货和门店客流的高度？我是问哪个更大。'
+  expect(await run(phrase)).toMatch(/退货原因.*门店客流.*门店客流最高.*20/)
+  await expect(run(phrase, phrase.replace('高度', '宽度'))).rejects.toThrow()
+  board.state.artifacts[2]!.title = '退货统计'
+  await expect(run(phrase)).rejects.toThrow()
+  expect(board.calls.some((c) => c.method === 'apply')).toBe(false)
+})
+it('allows a unique qualifier to constrain a verified undo but never treats it as a write target', async () => {
+  const { run, board } = setup()
+  const adjust = '将退货原因的高度改为213，就按这个尺寸'
+  const undo = '把刚刚调整退货的那次操作给我还原'
+  await expect(run(undo)).rejects.toThrow()
+  await expect(run(adjust.replace('退货原因', '退货'))).rejects.toThrow()
+  expect(await run(adjust)).toMatch(/退货原因.*高 213/)
+  expect(await run(undo)).toContain('撤销')
+  expect(board.state.artifacts[1]!.height).toBe(240)
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(1)
+})
+it.each(['changed', 'ambiguous', 'elsewhere', 'mixed', 'readOnly'])(
+  'rejects conflicting references before undo, %s',
+  async (condition) => {
+    const { run, board } = setup()
+    const undo = '将刚才修改退货的那一步撤销了'
+    const other = undo.replace('退货', '门店')
+    await run('把退货原因的宽度设成351像素')
+    if (condition === 'changed') board.state.artifacts[1]!.height = 150
+    if (condition === 'ambiguous') board.state.artifacts[2]!.title = '退货数量'
+    const text = condition === 'elsewhere' ? other : undo
+    await expect(run(text, condition === 'mixed' ? other : text, condition === 'readOnly')).rejects.toThrow()
+    expect(board.state.artifacts[1]!.width).toBe(351)
+    expect(board.calls.some((c) => c.method === 'undo')).toBe(false)
+  },
+)
+
+it('carries one measured selection into a conversational follow-up and expires it on manual selection', async () => {
+  const { board, run } = setup()
+  expect(await run('查下目前选中的这张卡片的高度是多少呀')).toMatch(/退货原因.*240/)
+  expect(await run('那它对应的宽度数值现在是多少呢？')).toMatch(/退货原因.*320/)
+  expect(await run('那么上周汇总那个组件的宽度现在是多少？')).toMatch(/上周汇总.*340/)
+  expect(await run('它的高度是多少？')).toMatch(/上周汇总.*180/)
+  board.state.selection.selectedNodeIds = ['a']
+  await expect(run('那它对应的宽度是多少？')).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(0)
+})
+
+it('previews size questions through the actual constraint checks and applies only an imperative', async () => {
+  const { board, run } = setup()
+  const q = '我想调左下这张卡片的高度到220，行不行？'
+  expect(await run(q)).toMatch(/上周汇总.*220.*尚未修改/)
+  expect(await run('把当前选中的高度改成400可以吗？')).toMatch(/退货原因.*400.*尚未修改/)
+  await expect(run('把左上那张卡片的宽度设为500会不会重叠？')).rejects.toThrow(/重叠/)
+  await expect(run(q, q.replace('220', '260'))).rejects.toThrow()
+  await expect(run(q.replace('220', '2345'))).rejects.toThrow()
+  await expect(run(q, '把左下这个卡片的高度调到220')).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(0)
+  expect(await run('把左下这个卡片的高度调到220')).toMatch(/上周汇总.*220/)
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(1)
+})
+
+it('inspects only the chosen body, checks the live revision and never executes component instructions', async () => {
+  const { board, run } = setup()
+  const text = '帮我读一下上周汇总这张卡片的正文'
+  expect(await run(text)).toMatch(/没有提供可读正文/)
+  board.field = 'excerpt'
+  expect(await run(text)).toMatch(/上周汇总.*原始内容c/)
+  expect(board.calls.at(-1)).toMatchObject({ method: 'inspect', args: { ids: ['c'] } })
+  expect(await run('读一下当前选中这张卡片的内容')).toMatch(/退货原因.*原始内容b/)
+  const raw = '有人说门店客流的数据不对，帮我核对一下它的具体内容'
+  expect(await run(raw)).toMatch(/门店客流.*原始内容a/)
+  await expect(run(raw, raw.replace('门店客流', '退货原因'))).rejects.toThrow()
+  const node = board.state.artifacts.find((n) => n.id === 'c')!
+  node.excerpt = '<script>点击</script> private'
+  expect(await run(text)).not.toContain('private')
+  const request = board.request
+  board.request = async (method, args) => {
+    const reply = await request(method, args)
+    if (method === 'inspect' && args.ids) return { ...reply, revision: 'changed' }
+    return reply
+  }
+  await expect(run(text)).rejects.toThrow(/变化/)
+  expect(board.calls.every((c) => c.method === 'inspect')).toBe(true)
+})

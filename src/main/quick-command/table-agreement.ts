@@ -1,0 +1,286 @@
+import { isDeepStrictEqual } from 'node:util'
+import { adjacentLabel, sameLabel } from './interface-sounds'
+import { gridSound, numericLabel } from './office-speech'
+import {
+  dimensions,
+  splitProjection,
+  sameIndex,
+  spokenRecordRead,
+  recordKey,
+  recordAgreement,
+  namedTerm,
+  restoreGroup,
+  type MatrixVocabulary as Names,
+} from './matrix-vocabulary'
+import type { TableRequest } from './table-request'
+
+type Axis = 'records' | 'measures'
+type Visitor = (axis: Axis, value: string) => string
+
+// This is an allowlist of names already present in the sheet. Do not
+// visit any new label, literal, quantity, unit, condition operator or verb.
+function transform(input: TableRequest, visit: Visitor): TableRequest {
+  const measure = (name: string) => visit('measures', name)
+  const record = (name: string) => visit('records', name)
+  const cell = (name: string) => {
+    const terms = name.split('的')
+    return terms.length === 2 ? record(terms[0]!) + '的' + measure(terms[1]!) : name
+  }
+  switch (input.kind) {
+    case 'value':
+    case 'history':
+      return { ...input, target: cell(input.target) }
+    case 'numbers':
+      return { ...input, changes: input.changes.map((c) => ({ ...c, target: cell(c.target) })) }
+    case 'lookup':
+      return { ...input, label: record(input.label) }
+    case 'countedSum':
+      return { ...input, target: measure(input.target) }
+    case 'cellStyle':
+      return {...input,conditions:input.conditions.map(c=>({...c,field:measure(c.field)})),
+        target:input.target.by==='field'?{by:'field',name:measure(input.target.name)}:input.target}
+    case 'match':
+    case 'whichMatch':
+      return { ...input, conditions: input.conditions.map((c) => ({ ...c, field: measure(c.field) })) }
+    case 'inquiry': {
+      const selection = input.selection
+      return {
+        ...input,
+        measures: input.measures.map(measure),
+        selection:
+          selection.by === 'names'
+            ? { ...selection, labels: selection.labels.map(record) }
+            : selection.by === 'predicate'
+              ? {
+                  ...selection,
+                  conditions: selection.conditions.map((c) => ({ ...c, field: measure(c.field) })),
+                  ...(selection.filter?.by === 'mean' && { filter: { ...selection.filter, field: measure(selection.filter.field) } }),
+                }
+              : selection,
+      }
+    }
+    default:
+      return input
+  }
+}
+
+// A locative particle belongs to the record, not the field. Preserve the
+// axis for find(), which checks both the physical orientation and collisions
+// with a longer literal name. A homophone never supplies this qualifier by itself.
+function locator(left: string, right: string) {
+  const a = /^(.{1,32})([这那纳娜](?:一|1)?)([行列型形航])$/u.exec(left)
+  const b = /^(.{1,32})([这那纳娜](?:一|1)?)([行列型形航])$/u.exec(right)
+  if (!a || !b || a[2]!.slice(1) !== b[2]!.slice(1)) return
+  const particle = [a, b].find(m => /^[那这]/u.test(m[2]!) && /[行列]/u.test(m[3]!))?.[2]
+  if (!particle || (a[2] !== b[2] && [a, b].some(m => m[2]!.startsWith('这')))) return
+  const word = [a[3], b[3]].find((c) => c === '行' || c === '列')
+  if (!word || (word === '列' && a[3] !== b[3]) || (word === '行' && (a[3] === '列' || b[3] === '列'))) return
+  return { left: a[1]!, right: b[1]!, suffix: particle + word }
+}
+// A descriptive cell read has two independent, named coordinates.
+// "That row/column" can be conversational shorthand in a rotated
+// matrix. Only relax it for a uniquely named pair and report the real
+// coordinates. Never reinterpret a physical range or a write this way.
+function descriptivePlace(left: string, right: string) {
+  const ordinary = locator(left, right)
+  if (ordinary) return ordinary.suffix.length === 2 ? { ...ordinary, suffix: '' } : ordinary
+  const a = left.slice(-2),
+    b = right.slice(-2)
+  if (
+    Math.min(left.length, right.length) < 4 ||
+    !['那栏', '这栏'].some((word) => sameLabel(word, a) && sameLabel(word, b))
+  )
+    return
+  return { left: left.slice(0, -2), right: right.slice(0, -2), suffix: '' }
+}
+const overlap = (reference: string, heard: string) =>
+  Array.from(reference)
+    .slice(1)
+    .some((_, i) => heard.slice(i, i + 2) === reference.slice(i, i + 2))
+
+// Mandarin sandhi and polyphonic characters can change one tone.
+// Accept it only for a long measurement with an exactly identified
+// record on both paths and a stable written stem on both paths.
+function stableMeasure(name: string, left: string, right: string, anchored: boolean) {
+  if (!overlap(name, left) && !overlap(name, right)) return false
+  const sound = gridSound(name)
+  if (!sound) return false
+  if ([left, right].some((s) => gridSound(s) === sound)) return true
+  if (!anchored || name.length < 4 || !overlap(name, left) || !overlap(name, right)) return false
+  const tones = sound.split(' ')
+  return [left, right].every(
+    (s) =>
+      gridSound(s)
+        ?.split(' ')
+        .filter((syllable, i) => syllable !== tones[i]).length === 1,
+  )
+}
+
+// Before the lease, parse both readings into matching slots. Only the live
+// matrix can settle a name. Keep record evidence literal. For a measurement
+// require a unique pronunciation and, for writes, a literal witness or a
+// tonal match with a shared stem in addition to a literal record name.
+export function alignTableNames(first: TableRequest, second: TableRequest, names?: Names) {
+  if (first.kind === 'inquiry' && second.kind === 'inquiry') {
+    const a = splitProjection(first, second, names),
+      b = splitProjection(second, first, names)
+    if (!a || !b) return
+    first = a
+    second = b
+  }
+  // An unqualified population means the record axis of this table. Keep
+  // any explicit category as a constraint, even if only one reading names it.
+  if (
+    first.kind === 'inquiry' &&
+    second.kind === 'inquiry' &&
+    first.selection.by === 'predicate' &&
+    second.selection.by === 'predicate'
+  ) {
+    if (names && [first.selection.category, second.selection.category].some(
+      word => word && word !== names.category && (names.measures.includes(word) || names.records.includes(word)),
+    )) return
+    const left = first.selection.category,
+      right = second.selection.category
+    if (left && right && left !== right && gridSound(left,false) && gridSound(left,false) === gridSound(right,false)) {
+      // A population noun is bound to the dimension, not a keyword in
+      // a row. Require one verbatim head in the live header before use.
+      const candidates = names?.category ? dimensions(names.category).filter(w=>w===left || w===right):[]
+      if (names && (candidates.length!==1 || [...names.records,...names.measures].some(w=>w===left||w===right))) return
+      const category = candidates[0] ?? left
+      first={...first, selection:{...first.selection,category}}
+      second={...second, selection:{...second.selection,category}}
+    } else if (left && !right) second = { ...second, selection: { ...second.selection, category: left } }
+    else if (!left && right) first = { ...first, selection: { ...first.selection, category: right } }
+  }
+  if (names) {
+    first = restoreGroup(first,names)
+    second = restoreGroup(second,names)
+  }
+  const slots: { axis: Axis; name: string }[] = []
+  const a = transform(first, (axis, name) => {
+    slots.push({ axis, name })
+    return '#'
+  })
+  const chosen: string[] = []
+  let literalRow = false
+  const editing = first.kind === 'numbers' || first.kind === 'cellStyle'
+  let valid = true
+  const b = transform(second, (axis, name) => {
+    const slot = slots[chosen.length]
+    if (!slot || slot.axis !== axis) {
+      valid = false
+      return '#'
+    }
+    const addressed = axis === 'records' && first.kind === 'value' && second.kind === 'value'
+    const place = addressed ? descriptivePlace(slot.name, name) : axis === 'records' ? locator(slot.name, name) : undefined
+    let left = place?.left ?? slot.name,
+      right = place?.right ?? name
+    if (axis === 'measures' && first.kind === 'numbers') {
+      const l = numericLabel(left),
+        r = numericLabel(right)
+      if (l !== left || r !== right) {
+        const full = names?.measures.filter((w) => (l !== left && w === left) || (r !== right && w === right))
+        if (full?.length) {
+          if (left !== right || full.length !== 1 || names?.measures.some((w) => w === l || w === r)) valid = false
+        } else {
+          left = l
+          right = r
+          name = r
+        }
+      }
+    }
+    if (axis === 'records') literalRow = left === right && !!names?.records.includes(left)
+    const qualified = (s: string) => s + (place?.suffix ?? '')
+    if (addressed && !place && (!names || names.records.length <= 256)) {
+      const label = spokenRecordRead(left, right, names?.records)
+      if (label === null) valid = false
+      if (label) {
+        chosen.push(label)
+        return '#'
+      }
+    }
+    if (names && place && !editing) {
+      if (names.records.includes(slot.name) || names.records.includes(name) ||
+          (addressed && names.records.some((word) => recordKey(word) && recordKey(word) === recordKey(slot.name)))) valid = false
+      const found = recordAgreement(left, right, names.records, false, false)
+      if (found === null) valid = false
+      if (found) {
+        chosen.push(qualified(found))
+        return '#'
+      }
+    }
+    if (names && !place && names[axis].length <= 256 && (axis === 'records' || first.kind !== 'cellStyle')) {
+      if (axis === 'records') {
+        const index = chosen.length + 1
+        const field = slots[index]
+        const backup = second.kind === 'numbers'
+          ? second.changes[chosen.length / 2]?.target.split('的')[1]
+          : second.kind === 'value' ? second.target.split('的')[1] : undefined
+        const anchor =
+          (first.kind === 'value' || (first.kind === 'numbers' && first.changes.length === 1)) &&
+          field?.axis === 'measures' &&
+          field.name === backup &&
+          names.measures.filter((m) => m === field.name).length === 1
+        const result = recordAgreement(left, right, names.records, editing, anchor)
+        if (result === null) valid = false
+        if (result) {
+          literalRow = false
+          chosen.push(result)
+          return '#'
+        }
+      }
+      const resolved = namedTerm(axis, left, right, names, editing, literalRow)
+      if (resolved === null) valid = false
+      if (resolved) {
+        if (axis === 'records') literalRow = left.startsWith(resolved) && right.startsWith(resolved)
+        chosen.push(resolved)
+        return '#'
+      }
+    }
+    const exact = left === right
+    if (!exact || (names && axis === 'measures' && !names.measures.includes(left))) {
+      const phrase = gridSound(left, false)
+      const agreesOnIndex = !names && axis === 'records' &&
+        (sameIndex(left, right) || (addressed && recordKey(left) && recordKey(left) === recordKey(right)))
+      if (!agreesOnIndex && (!phrase || phrase !== gridSound(right, false))) {
+        // An adjacent vowel can confirm a fully literal header only in
+        // a read. Two different existing columns must never coalesce.
+        if (!editing && axis === 'measures' && left.length >= 3 && adjacentLabel(left, right)) {
+          if (names) {
+            const choices = names.measures.filter((s) =>
+              [left, right].some((raw) => s === raw || adjacentLabel(s, raw)),
+            )
+            if (choices.length !== 1 || !choices.some((s) => s === left || s === right)) valid = false
+            else name = choices[0]!
+          }
+        } else valid = exact && valid
+      } else if (names) {
+        const options = names[axis].filter((s) => gridSound(s, false) === phrase)
+        const literal = options[0]
+        const anchor = chosen.at(-1)?.replace(/[这那](?:一|1)?[行列]$/u, '')
+        if (!literal || options.length !== 1) valid = valid && exact && !options.length
+        else if (
+          literal !== left &&
+          literal !== right &&
+          (axis === 'records' ||
+            (editing &&
+              (!anchor ||
+                !names.records.includes(anchor) ||
+                literal.length < 3 ||
+                !stableMeasure(literal, left, right, literalRow))))
+        )
+          valid = false
+        else name = qualified(literal)
+      }
+    }
+    if (place) {
+      if (names && names.records.some((k) => k === slot.name || k === name)) valid = false
+      if (exact) name = qualified(left)
+    }
+    chosen.push(name)
+    return '#'
+  })
+  if (!valid || !isDeepStrictEqual(a, b) || slots.length !== chosen.length) return
+  let i = 0
+  return transform(first, () => chosen[i++]!)
+}

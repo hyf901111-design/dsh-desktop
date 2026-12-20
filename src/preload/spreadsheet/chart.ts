@@ -1,7 +1,7 @@
 import {advancedChartView} from '../../../packages/dsh-research-task-runtime/advanced-chart-view.js'
 import {cartesianChartSvg} from '../../../packages/dsh-research-task-runtime/cartesian-chart-artifact.js'
 import {specialChartView,type ChartGeometryNode} from '../../../packages/dsh-research-task-runtime/special-chart-view.js'
-import {address,chartSourceRows,parseRange,type WorkbookChart,type WorkbookChartKind} from '../../shared/spreadsheet/workbook'
+import {address,chartSourceRows,parseRange,type Cell,type Range,type Sheet,type WorkbookChartLayout,type WorkbookChart,type WorkbookChartKind} from '../../shared/spreadsheet/workbook'
 import type {SheetEngine} from './engine'
 
 export const chartKindLabels:Record<WorkbookChartKind,string>={
@@ -56,6 +56,23 @@ export function spreadsheetChartData(engine:SheetEngine|undefined,chart:Workbook
   displayedValues:values.map(row=>row.slice(1).map(cell=>cell.label||String(cell.raw)))}
 }
 type ChartData=NonNullable<ReturnType<typeof spreadsheetChartData>>
+// Standalone workbooks have no hover readout. For compact categories,
+// use the actual hit bands so a visible peak never loses its name.
+function categoryTicks(nodes:ChartGeometryNode[],labels:string[]){
+ const isTick=(v:ChartGeometryNode)=>typeof v!=='string'&&v.tag==='text'&&
+   typeof v.children[0]!=='string'&&v.children[0]?.tag==='title'&&v.attributes['text-anchor']==='middle'
+ const first=nodes.find(isTick)
+ if(!first||typeof first==='string')return nodes
+ const bands=nodes.flatMap(v=>typeof v!=='string'&&v.tag==='rect'&&v.attributes.class==='hit'?[v.attributes]:[])
+ if(bands.length!==labels.length||labels.some((s,i)=>!s||Array.from(s).length*12+12>Number(bands[i]?.width)))return nodes
+ const ticks:ChartGeometryNode[]=labels.map((text,i)=>{
+   const {x,width}=bands[i]!
+   return {tag:'text',attributes:{x:Number(x)+Number(width)/2,y:first.attributes.y!,'text-anchor':'middle'},
+     children:[{tag:'title',attributes:{},children:[text]},text]}
+ })
+ return nodes.flatMap(v=>v===first?ticks:isTick(v)?[]:[v])
+}
+
 export function spreadsheetChartSvg(chart:WorkbookChart,data:ChartData,width=540){
  let geometry
  if(chart.kind==='pie'||chart.kind==='donut'){
@@ -70,6 +87,7 @@ export function spreadsheetChartSvg(chart:WorkbookChart,data:ChartData,width=540
    data.xValues.map((x,index)=>({x,y:series.values[index]!,label:data.labels[index]!,group:series.name})))},width)
  }else{
   geometry=cartesianChartSvg(data,width)
+  if(chart.kind!=='horizontal'&&data.labels.length>5)geometry.elements=categoryTicks(geometry.elements,data.labels)
  }
  const elements=geometry.elements as ChartGeometryNode[]
  const markup=elements.filter(node=>typeof node==='string'||chart.gridlines!==false||node.attributes.class!=='grid').map(svgNode).join('')
@@ -92,4 +110,46 @@ export function spreadsheetChartSvg(chart:WorkbookChart,data:ChartData,width=540
  const left=yTitle?-19:0
  const height=geometry.height+(xTitle?18:0)
  return '<svg data-ui-preserve role="img" aria-label="'+escapeSheetText(chart.title)+'" viewBox="'+left+' 0 '+(geometry.width-left)+' '+height+'">'+markup+pointLabels+xTitle+yTitle+'</svg>'
+}
+
+// A chart can use just two columns of a wider table. Include adjacent
+// populated columns/rows for placement only, never in its data series.
+export function chartDataBlock(sheet:Sheet|undefined,source:Range):Range{
+ if(!sheet)return source
+ const {r0,c0}=source
+ let {r1,c1}=source
+ const used=(cell:Cell)=>!!cell.f||cell.v!=null&&cell.v!==''
+ const columns=new Set<number>()
+ for(let r=r0;r<=r1;r++){
+  const row=sheet.cellData[r]
+  if(row)for(const [col,cell] of Object.entries(row))if(+col>c1&&used(cell))columns.add(+col)
+ }
+ while(columns.has(c1+1))c1++
+ while(r1+1<sheet.rowCount){
+  const row=sheet.cellData[r1+1]
+  if(!row||!Object.entries(row).some(([col,cell])=>+col>=c0&&+col<=c1&&used(cell)))break
+  r1++
+ }
+ return {r0,c0,r1,c1}
+}
+
+// Anchor in sheet coordinates, independent of the current scroll offset.
+// In a narrow viewport use the space below the table rather than covering
+// the results. Do not change a chart with a user-saved layout.
+export function automaticChartBox(source:{x:number;y:number;right:number;bottom:number},
+  available:{width:number;height:number},siblings:WorkbookChartLayout[]):WorkbookChartLayout{
+ const margin=12,right=source.right+margin,below=source.bottom+margin
+ const sideWidth=available.width-right,underHeight=available.height-below
+ const beside={x:right,y:source.y+margin,width:Math.min(400,Math.max(260,sideWidth)),height:278,space:'sheet' as const}
+ const under={x:source.x+margin,y:below,width:Math.min(400,Math.max(260,available.width-source.x-margin)),
+  height:Math.min(278,Math.max(180,underHeight)),space:'sheet' as const}
+ const options=sideWidth>=260||underHeight<180&&sideWidth>underHeight?[beside,under]:[under,beside]
+ for(const box of options){
+  for(const other of [...siblings].sort((a,b)=>a.y-b.y)){
+   if(box.x<other.x+other.width+margin&&box.x+box.width+margin>other.x&&
+      box.y<other.y+other.height+margin&&box.y+box.height+margin>other.y)box.y=other.y+other.height+margin
+  }
+  if(box.x+box.width<=available.width&&box.y+box.height<=available.height)return box
+ }
+ return options[0]!
 }

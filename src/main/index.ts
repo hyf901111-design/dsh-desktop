@@ -59,6 +59,10 @@ import { GoogleCalendarAdapter } from './integrations/adapters/google-calendar'
 import { NotionAdapter } from './integrations/adapters/notion'
 import { IntegrationError } from '../shared/integrations'
 import { ScheduledComponentExecutor } from './scheduled/component-executor'
+import {ChatAppReviews} from './chat-app-reviews'
+import {prepareChatApp} from './chat-app-source'
+import type {ChatAppSource} from '../shared/chat-app-publication'
+import { installManagementWorkspace } from './state/management-workspace'
 import { managementCapabilities, taskRevision, type TaskRequest } from './state/management-capabilities'
 import { validateTask, type ScheduledTask } from '../shared/scheduled-tasks'
 import { generateTaskTitle } from './scheduled/task-title'
@@ -215,6 +219,7 @@ import { registerAppFactoryAssets } from './app-factory-assets'
 import { FACTORY_BUNDLE_SCHEME } from '../shared/app-factory-bundle'
 import { registerFactoryBundles } from './app-factory-bundles'
 import { registerFactoryDeployments } from './app-factory-deployment'
+import { ithacaRecord } from './ithaca-record'
 import { cyclopsRecord } from './cyclops-records'
 import { registerNavigationShortcutPreferences } from './navigation-shortcut-preferences'
 import { CustomHomeWallpaperStore, registerCustomHomeWallpapers } from './custom-home-wallpapers'
@@ -224,6 +229,7 @@ import {LinuxLidGuard, linuxSleepPreventionSafe} from './power/linux-lid-guard'
 import {MacOSLidGuard} from './power/macos-lid-guard'
 import {registerPowerSettingsIpc} from './power/ipc'
 import { registerCommandPanel } from './quick-command/panel'
+import { createWorkHost } from './quick-command/workspace-host'
 import { ResearchVoiceController, registerResearchVoiceHandlers } from './state/research-voice'
 import { ResearchCanvasClipboard, registerResearchClipboardHandlers } from './state/research-canvas-clipboard'
 import { CanvasActionBridge, registerCanvasActionHandlers } from './state/canvas-action-bridge'
@@ -326,6 +332,7 @@ const researchVoiceController = new ResearchVoiceController({
   appPath: app.getAppPath(),
   locale: 'zh-CN',
   cloudAvailable: () => accountService?.composerVoiceAvailable === true,
+  commandSession: () => accountService?.commandVoiceSession,
   openComposerCloud: (signal, receive) => accountService?.openComposerVoice(signal, receive) ?? Promise.resolve(undefined)
 })
 const researchLinkFrameRegistry = new ResearchLinkFrameRegistry()
@@ -924,7 +931,12 @@ function restartHarness(): Promise<void> {
 let scheduledRunner: TaskRunner | undefined
 
 let flushResearchNativeWeb:(()=>Promise<void>)|undefined
-function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, imageCanvases: ImageFactoryCanvases): void {
+const navigationOwner = () => accountService?.authenticated ? accountService.accountId ?? null : 'local'
+const factoryProfile = () => {
+  const owner = navigationOwner()
+  return owner === null ? null : createHash('sha256').update(owner).digest('hex')
+}
+function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, imageCanvases: ImageFactoryCanvases, chatReviews:ChatAppReviews): void {
   const userData = app.getPath('userData')
   const wallpapers = new CustomHomeWallpaperStore(userData)
   registerHomeThemePreferences(ipcMain, () => mainWindow, userData, id => wallpapers.has(id))
@@ -942,15 +954,17 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
     await mkdir(output)
     return output
   })
-  const navigationOwner = () => accountService?.authenticated ? accountService.accountId ?? null : 'local'
-  const factoryProfile = () => {
-    const owner = navigationOwner()
-    return owner === null ? null : createHash('sha256').update(owner).digest('hex')
-  }
+  ipcMain.removeAllListeners('ithaca:record')
+  registerTrustedMainWindowListener(ipcMain, 'ithaca:record', () => mainWindow,
+    (_event, update?: unknown) => ithacaRecord(userData, factoryProfile(), update), null)
   ipcMain.removeAllListeners('cyclops:record')
   registerTrustedMainWindowListener(ipcMain, 'cyclops:record', () => mainWindow,
     (_event, hard: unknown, score?: unknown) => cyclopsRecord(userData, factoryProfile(), hard, score), null)
-  const factoryProjects = registerFactoryProjects(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
+  const factoryProjects = registerFactoryProjects(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile, chatReviews,
+    (owner,id)=>factoryBundles?.releaseProject(owner,id,session.defaultSession,mainWindow?.webContents).catch(()=>{
+      // The project was already deleted. The catalog must still drop the entry.
+      console.warn('无法清理已删除应用的浏览器存储。')
+    }))
   athenaFactory = factoryProjects
   registerFactoryAi(ipcMain, () => mainWindow, () => accountService, factoryProjects.allowsAi)
   registerTrustedMainWindowHandler(ipcMain, 'app-factory:document-compare-template', () => mainWindow, () =>
@@ -973,7 +987,8 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
   registerFactoryPreviewLibraries(ipcMain,()=>mainWindow,desktopResourcePath('app-factory-libraries'))
   registerAppFactoryAssets(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
   const bundleRoot = join(app.getPath('userData'), 'app-factory', 'bundles')
-  factoryBundles = registerFactoryBundles(ipcMain, protocol, () => mainWindow, bundleRoot, factoryProfile, factoryProjects.allowsBundle, bundledNodePath())
+  factoryBundles = registerFactoryBundles(ipcMain, protocol, () => mainWindow, bundleRoot, factoryProfile,
+    request => factoryProjects.allowsBundle(request) || chatReviews.allowsBundle(request), bundledNodePath())
   app.once('before-quit',()=>factoryBundles?.dispose())
   registerFactoryDeployments(ipcMain, () => mainWindow, factoryProfile, bundleRoot, bundledNodePath())
   ipcMain.removeHandler('harness:restart')
@@ -1730,7 +1745,7 @@ async function bootstrap(): Promise<void> {
   registerTrustedMainWindowHandler(ipcMain, 'knowledge:view-reply', () => mainWindow, (_event, value) => knowledgeView.reply(value))
   const canWriteSpreadsheet=(sessionId:string)=>{try{researchBoardsService?.authorizeCanvasUse(sessionId,true);return true}catch{return false}}
   protocol.handle('odyssey-presentation', request=>handleEditorAsset(app.getAppPath(),request))
-  const presentationStore=new PresentationStore(join(app.getPath('userData'),'presentation-v1'))
+  const presentationStore=new PresentationStore(join(app.getPath('userData'),'presentation-v1'),join(app.getAppPath(),'out/presentation-editor/layout-art'))
   const calendarNotes = new NotesStore(join(app.getPath('userData'), 'workspace-notes'))
   const knowledgeWorkbooks = new SpreadsheetStore(app.getPath('userData'))
   const boardsStore = new ResearchBoardsStore(app.getPath('userData'))
@@ -1816,19 +1831,31 @@ async function bootstrap(): Promise<void> {
     updateNotifications.show(english ? 'Update available' : '发现新版本',
       english ? `EWork Odyssey ${version} is available.` : `EWork Odyssey ${version} 已可更新。`, () => openNotificationCenter())
   })
+  const workspaceRequest=installManagementWorkspace(ipcMain,()=>mainWindow)
   const clientCapabilities:ClientCapabilityService=new ClientCapabilityService({presentation,spreadsheet,
     management:(instruction,current) => managementCapabilities({
       tasks:workspaceTasks,
+      workspace:(command,signal)=>workspaceRequest(command,current,signal),
+      review:async request=>{
+        const host=mainWindow
+        if(!host||host.isDestroyed()||!current()) return false
+        const answer=await dialog.showMessageBox(host,{type:request.danger?'warning':'question',
+          message:request.title,detail:request.detail,buttons:[harnessLocale()==='en'?'Cancel':'取消',request.accept],
+          defaultId:0,cancelId:0,noLink:true})
+        return answer.response===1 && current() && host===mainWindow
+      },
       integrations:command => {
         if(!integrationService) throw Error('插件服务暂不可用。')
         return integrationService.request(command)
       },
-      changed:app => { if (current()) mainWindow?.webContents.send('management:changed',app) }
+      changed:(app,saved) => { if (current()) mainWindow?.webContents.send('management:changed',app,saved) }
     },instruction,current),
     messaging: id => messagingService?.capabilityScope(id),history: (query, sessionId, projectSessionId, scope, limit, signal) => {
     if (researchBoardsService?.isSharedSession(sessionId)) throw Error('共享会话无法读取个人聊天历史。')
     return historySearch.search(query, { currentId: sessionId, projectSessionId, projectOnly: scope === 'project', limit, waitForIndex: true }, signal)
-  },sharedKnowledge:(current,id)=>!accountService?.authenticated||researchBoardsService?.isSharedSession(id)?{}:sharedKnowledgeCapabilityHandlers(knowledgeShared,knowledgeContent,current),knowledge:(current,id)=>researchBoardsService?.isSharedSession(id)?{}:knowledgeCapabilityHandlers(knowledge,knowledgeShared,knowledgeContent,knowledgeView,current,knowledgeSearch),get conversationComponents(){return conversationComponentsReady?conversationComponentsService:undefined},notes:()=>notesDocumentAdapter,owner:()=>integrationOwner()||'local',windowIdentity:()=>mainWindow,canWrite:canWriteSpreadsheet,canRead:sessionId=>{try{if(researchBoardsService?.isSharedSession(sessionId))researchBoardsService.readSharedCanvas(sessionId);return true}catch{return false}},scheduled:id=>isScheduledSession(id),send:value=>{if(!mainWindow||mainWindow.isDestroyed())throw Error('客户端窗口不可用。');mainWindow.webContents.send('client-capabilities:navigate',value)},canvasAvailable:id=>canvasActions.isAvailable(id),canvas:(sessionId,method,args,signal)=>canvasActions.execute({sessionId,method,args},signal),window:clientWindowAction})
+  },sharedKnowledge:(current,id)=>!accountService?.authenticated||researchBoardsService?.isSharedSession(id)?{}:sharedKnowledgeCapabilityHandlers(knowledgeShared,knowledgeContent,current),knowledge:(current,id)=>researchBoardsService?.isSharedSession(id)?{}:knowledgeCapabilityHandlers(knowledge,knowledgeShared,knowledgeContent,knowledgeView,current,knowledgeSearch),get conversationComponents(){return conversationComponentsReady?conversationComponentsService:undefined},notes:()=>notesDocumentAdapter,owner:()=>integrationOwner()||'local',windowIdentity:()=>mainWindow,canWrite:canWriteSpreadsheet,canRead:sessionId=>{try{if(researchBoardsService?.isSharedSession(sessionId))researchBoardsService.readSharedCanvas(sessionId);return true}catch{return false}},scheduled:id=>isScheduledSession(id),send:value=>{if(!mainWindow||mainWindow.isDestroyed())throw Error('客户端窗口不可用。');mainWindow.webContents.send('client-capabilities:navigate',value)},canvasAvailable:id=>canvasActions.isAvailable(id),
+    visibleCanvas:(chat,id,method,args,signal)=>canvasActions.executeVisible(chat,id,method,args,signal),
+    canvas:(sessionId,method,args,signal)=>canvasActions.execute({sessionId,method,args},signal),window:clientWindowAction})
   app.once('before-quit',installClientCapabilityBinding({ipcMain,getWindow:()=>mainWindow,service:clientCapabilities}))
 
   const researchPdfRenderer = new ResearchPdfRenderer()
@@ -1882,11 +1909,17 @@ async function bootstrap(): Promise<void> {
     researchPdf: (html, signal) => researchPdfRenderer.render(html, signal),
     scheduledTask: value => scheduledTaskRequest(value),
     clientCapability:(value,signal)=>clientCapabilities.request(value,signal),
-    sessionCompleted: ({ sessionId, seq, title, preview }) => {
+    sessionCompleted: ({ sessionId, seq, title, preview, publication }) => {
       if (sessionId.startsWith('athena-') || isScheduledSession(sessionId) || seq <= (notifiedSessionTurns.get(sessionId) ?? -1)) return
       queueKnowledgeHistory(sessionId)
       notifiedSessionTurns.delete(sessionId)
       notifiedSessionTurns.set(sessionId, seq)
+      if (publication) {
+        const visible = clientCapabilities.currentVisibleContext()
+        if (visible?.mode==='conversation' && visible.sessionId===sessionId && visible.ownerAccountId===navigationOwner() &&
+            !researchBoardsService?.isSharedSession(sessionId) && mainWindow && !mainWindow.isDestroyed())
+          mainWindow.webContents.send('app-factory:chat-review', {sessionId,owner:factoryProfile(),...publication})
+      }
       if (notifiedSessionTurns.size > 1000) notifiedSessionTurns.delete(notifiedSessionTurns.keys().next().value!)
       const english = harnessLocale() === 'en'
       sessionNotifications.show(title || (english ? 'Session task completed' : '会话任务已完成'),
@@ -1972,6 +2005,10 @@ async function bootstrap(): Promise<void> {
     async readSkill(owner, id, work) {
       if (!integrationService) throw Error('技能服务尚未就绪。')
       return integrationService.readAssistantSkill(owner, id, work)
+    },
+    async readSkillInstructions(owner, id) {
+      if (!integrationService) throw Error('技能服务尚未就绪。')
+      return integrationService.readAssistantSkillInstructions(owner, id)
     },
     async knowledgeFolders(owner, signal) {
       const check = assistantKnowledgeGuard(owner, signal)
@@ -2404,7 +2441,18 @@ async function bootstrap(): Promise<void> {
         } catch { /* disabled or still starting */ }
       },
       cool() { desktopComputer?.coolCommand() }
-    })
+    }, async (prompt,signal) => {
+      const account = accountService
+      if (!account?.accountId) return ''
+      const model = await account.factoryAiModel(signal)
+      return (await account.completeFactoryAi(prompt,model,signal)).text
+    },createWorkHost({
+      capabilities:clientCapabilities,undoPresentation:presentation.undoSiren,
+      model:async(prompt,signal)=>{
+        if(!accountService?.accountId)throw Error('请先登录后再使用 Siren 编辑文档')
+        return accountService.completeSirenWork(prompt,signal)
+      }
+    }))
   localSearchRuntime = await startLocalSearchRuntime({
     createWindow: createLocalSearchWindow,
     searchHosted: (query, maxResults, signal) => accountService!.searchHosted(query, maxResults, signal),
@@ -2748,7 +2796,16 @@ async function bootstrap(): Promise<void> {
       }
     }
   })
-  registerHarnessHandlers(researchCanvasStorage, factoryCanvases)
+  const chatReviews=new ChatAppReviews((owner,id)=>{
+    const visible=clientCapabilities.currentVisibleContext()
+    if (visible?.mode==='conversation' && visible.sessionId===id && visible.ownerAccountId===navigationOwner() &&
+        owner===factoryProfile() && !isScheduledSession(id) && !researchBoardsService?.isSharedSession(id) && canReadNoteSession(id))
+      return visible.generation
+  },(owner,id)=>{
+    void factoryBundles?.releaseDraft(owner,id,session.defaultSession,mainWindow?.webContents)?.catch(()=>console.warn('无法清理临时应用预览。'))
+  })
+  app.once('before-quit',()=>chatReviews.cancel())
+  registerHarnessHandlers(researchCanvasStorage, factoryCanvases, chatReviews)
   const scheduledStore = new TaskStore(join(app.getPath('userData'), 'scheduled-tasks.json'), Date.now, prompt => generateTaskTitle(runtime.snapshot().url, prompt))
   isScheduledSession = id => scheduledStore.list().some(task => task.sessionId === id || task.runs.some(run => run.sessionId === id))
   let scheduledLoadError: unknown
@@ -2850,6 +2907,27 @@ async function bootstrap(): Promise<void> {
     clipboard:()=>researchClipboardService,library:()=>noteComponentLibrary,exportFiles:componentExportFiles
   })
   app.once('before-quit',installConversationComponentHandlers({ipcMain,getWindow:()=>mainWindow,service:conversationComponentsService}))
+  registerTrustedMainWindowHandler(ipcMain,'app-factory:chat-cancel',()=>mainWindow,(_event,id:string)=>{
+    if (isFactoryAppId(id)) chatReviews.cancel(id)
+  })
+  registerTrustedMainWindowHandler(ipcMain,'app-factory:chat-prepare',()=>mainWindow,
+    (_event,owner:string,sessionId:string,id:string,source:ChatAppSource)=>
+      chatReviews.prepare(owner,sessionId,id,signal=>prepareChatApp({
+        owner,sessionId,signal,nodePath:bundledNodePath(),bundleRoot:join(app.getPath('userData'),'app-factory','bundles'),
+        resolveRoot:()=>new HarnessWorkspaceFileResolver(dshHome).resolveRoot(sessionId),
+        component:async componentId=>{
+          if (!conversationComponentsReady || !conversationComponentsService) throw Error('对话组件服务不可用。')
+          const view=await conversationComponentsService.read({sessionId,componentId})
+          const spec=view.node.containerSpec
+          if (view.readOnly || !spec || typeof spec!=='object' || Array.isArray(spec) || spec.type!=='html' || typeof spec.html!=='string')
+            throw Error('请选择可编辑的 HTML 组件。')
+          return {title:typeof view.node.title==='string' ? view.node.title : undefined,html:spec.html}
+        },
+        onProgress:text=>{
+          if(!signal.aborted && mainWindow && !mainWindow.isDestroyed())
+            mainWindow.webContents.send('app-factory:chat-progress',id,text.slice(0,160))
+        }
+      },source)))
   await installCalendarService({shared:researchBoardsService?new SharedCalendarStore(researchBoardsService):undefined,getWindow:()=>mainWindow,ensureWindow:async()=>{const url=runtime.snapshot().url;if(url)await openHarness(url)},isShared:id=>researchBoardsService?.isSharedSession(id)===true,english:()=>harnessLocale()==='en',exists:target=>{
     if(readStoredResearchCanvas(researchCanvasStorage,target.sessionId).artifacts.some((n:any)=>n.id===target.nodeId&&n.containerSpec?.type==='calendar-tool'))return true
     try{return canReadNoteSession(target.sessionId)&&findNoteComponent(calendarNotes.load(integrationOwner()||'local',target.sessionId).saved.blocks,target.nodeId)?.containerSpec?.type==='calendar-tool'}catch{return false}
@@ -2953,6 +3031,13 @@ async function bootstrap(): Promise<void> {
       if (!messagingService || !accountService?.authenticated) throw Error('请先登录聊天。')
       return messagingService.groupReminder(input, owner, input.action === 'list' ? AbortSignal.timeout(2500) : undefined)
     }
+    const checkReminder=async()=>{
+      if(!current)return
+      const remote=await requestGroupReminder({action:'list'})
+      const task=remote?.tasks?.find(item=>item.id===payload.id)
+      if(!current() || owner!==(integrationOwner()||'local') || !task?.cloudGroupReminder || taskRevision(task)!==payload.expectedRevision)
+        throw Error('群聊提醒或账户已变化，请重新查看。')
+    }
     if (method === 'list') {
       const local = scheduledStore.list().filter(task => taskVisible(task, owner))
       const remote = await requestGroupReminder({ action: 'list' }).catch(() => undefined)
@@ -2964,6 +3049,7 @@ async function bootstrap(): Promise<void> {
       const target = typeof payload?.id === 'string' ? scheduledStore.list().find(task => task.id === payload.id) : undefined
       if (target && !taskVisible(target, owner)) throw Error('任务不存在或没有管理权限')
       if (!target && typeof payload?.id === 'string' && payload?.input?.cloudGroupReminder === true) {
+        await checkReminder()
         const result = await requestGroupReminder({
           action: 'save', id: payload.id, title: payload.input.title, body: payload.input.prompt, schedule: payload.input.schedule
         })
@@ -2989,12 +3075,12 @@ async function bootstrap(): Promise<void> {
     if (typeof payload?.id !== 'string') throw new Error('任务标识无效')
     const targetTask = scheduledStore.list().find(task => task.id === payload.id)
     if (targetTask && !taskVisible(targetTask, owner)) throw Error('任务不存在或没有管理权限')
-    if (current && !targetTask) throw Error('任务已发生变化，请重新读取列表。')
     if (!targetTask && ['run', 'pause', 'resume', 'delete'].includes(String(method))) {
+      await checkReminder()
       await requestGroupReminder({ action: method, id: payload.id, requestId: method === 'run' ? randomUUID() : undefined })
       return
     }
-    if (method === 'run') return scheduledRunner!.run(payload.id)
+    if (method === 'run') return scheduledRunner!.run(payload.id,false,checkTask)
     if (method === 'pause' || method === 'resume' || method === 'delete') {
       const component=scheduledStore.list().find(t=>t.id===payload.id)?.component
       const result = await scheduledStore.action(payload.id, method, checkTask)

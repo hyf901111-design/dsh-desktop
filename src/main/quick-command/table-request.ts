@@ -1,0 +1,400 @@
+import { matrixQuery,numberLimit,quotedHeader,literalHeader,type Limit,type MatrixQuery } from './table-constraints'
+import { gridExpression, subsetProjection } from './grid-expression'
+import { tableInquiry, type Inquiry } from './table-inquiry'
+import { distribute, operation } from './table-distribution'
+import { cellStyle, type CellStyleRequest } from './table-appearance'
+import { spokenGrid } from './spoken-grid'
+import { numericSubject, scalarGrouping } from './office-speech'
+import { sameLabel } from './interface-sounds'
+import { officeQuantity } from './office-numbers'
+
+// This phase does not know any cell address or workbook contents. Keep
+// the complete subject for the live resolver; never extract an arbitrary
+// substring as a row/column. Do not ask a model to repair an unmatched edit.
+type Change = { target: string; op: 'set' | 'add' | 'subtract'; amount: number; limit?:Limit }
+export type TableRequest =
+  | CellStyleRequest
+  | MatrixQuery
+  | Inquiry
+  | { kind: 'value' | 'history' | 'sum' | 'ascending' | 'descending'; target: string; population?: 'today' }
+  | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column' }
+  | { kind: 'numbers'; changes: Change[]; unit?: string; protect?: string; distribution?: 'individual'|'shared' }
+
+const interrupt =
+  /别了|先别|别再|说|让我|让你|建议|要求|叫我|同事|要不要|算了|取消|撤|停[下止一]|不是|不对|不必|不许|不想|不要了|等等|等会|如果|要是|可能|以后|未必|暂[停时]|不动了|选择|选中|选区|筛选|汇率|除外|粘贴|复制|删除|提交|发送|付款|转账|导出|保存|打开|切换|输入|插入|创建|新建|启动|图表|作图|做图|生成|折线图|柱状图|工作表|页签|标题|公式栏|当前行|鼠标|光标|刚才|上次|[a-z]{1,3}[1-9]\d*[:：]/iu
+const preface = /^(?:最后再?(?=把|将|请|帮我)|顺带(?=把|将)|请你?|麻烦你?|帮我|给我|替我|先|再|那|顺便|另外|接下来|接着|现在|然后|把|将){0,7}/u
+const inspect =
+  /^(?:(?:我想|能不能)?(?:知道|问一下|查查?|看看?|检查|核对|读|念|确认|报|告诉我|算算?|计算|统计|列出)(?:一?下|出来|给我听)?){1,2}/u
+const valid = /^[\p{L}\d·_+.-]{2,52}$/u
+const reject =
+  /别|不要|先不|不改|勿|按下|点击|调成|改[成到为]|换成|替换|变更|设置|调[整到小低高大]|设[成为]|加上|减掉|写入|执行|重置|清空|交给/u
+// Inspect negation on whole words only inside a fully qualified scalar
+// address. The resolver still sees both original labels. Never remove
+// a stand-alone veto or let this qualify a distribution / second verb.
+const segments = new Intl.Segmenter('zh-Hans', { granularity: 'word' })
+function checkAddress(address: string) {
+  if (!address.includes('别') || !/^[\p{L}\d·_.-]{2,34}的[\p{L}\d·_.-]{2,32}$/u.test(address))
+    return address
+  return Array.from(segments.segment(address), ({ segment }) =>
+    /^(?:[组级种性鉴识差区类派品队部职]别|别[墅针名称院馆])$/u.test(segment) ? segment.replace('别', '〇') : segment,
+  ).join('')
+}
+const readForm =
+  /^(.*?)(?:(最近|最后|刚|之前|刚刚)(?:一?次)?(?:有没[有]?|是否)?(?:被|又)?(?:改动|修改|调过|改过)(?:过|了)?|(?:降序|从大到小|从高到低)(?:排(?:序|列)?)?(?:的?结果)?|(?:升序|从小到大|从低到高)(?:排(?:序|列)?)?(?:的?结果)?|(?:总和|合计|总计|加起来|一共)(?:是|有)?(?:多少|几)?|(?:具体)?(?:的?数字|数值|结果)?(?:是|有|等于)?多少|(?:(?:的?具体)?的?数值|是什么数|是多少钱))$/u
+const numeric =
+  /^([\p{L}\d·_+.-]{2,56}?)(?:的?值)?(改成|改到|改为|修改为|换成|设为|设成|设置为|调至|调到|调整为|改|调大|调高|补到|凑成|凑到|提到|降到|加上|增加|调小|调低|减去|减少|减掉)([负零一二三四五六七八九十两百千点\d.-]{1,17})$/u
+const restriction =
+  /(?:[,;]?(?:同时|其他的?|但是?|不过)?(?:请)?(?:别|不要)(?:改动?|修改|变动|碰|动)(?:这[一条列]的?)?([\p{L}\d·_.-]{0,36}?)(?:的)?公式)$/u
+const rename =
+  /^([\p{L}\d·_.-]{2,36}?)(?:的)(?<axis>行名|列名|表头|行标签|列标签|标签|名称)(?:改为|改成|换成|替换成)([「“‘"'])([\p{L}\d·_.-]{1,36})([」”’"'])$/u
+
+// "Leave everything else alone" is a constraint on one closed write.
+// Never strip it from an unparsed request, a formula reference, or an
+// instruction to cancel. Keep the positive operation for both ASR gates.
+function confinedChange(raw: string) {
+  if (!raw || raw.length > 132 || /[\n\r]|\d\s+\d/u.test(raw)) return
+  const words = raw.normalize('NFKC').replace(/\s+/gu, '')
+  const tail =
+    /,?(?:(?:别|不要|不用)(?:改动?|动|变动?|修改|碰)(?:别的|其[他它]|其余)|(?:其[他它]|其余|别的)(?:的|部分|数据|地方|内容)?(?:都)?(?:不|别|不要|不用)(?:改动?|动|变动?|修改|碰))(?:的|部分|数据|地方|内容)?[呀吧啊哦。!]*$/u.exec(
+      words,
+    )
+  if (!tail) return
+  const target = words.slice(0, tail.index)
+  if (/[勿别不没]|撤销|取消|引用|如果|不要|[?;]|说|讨论|让|等下|算了/u.test(target)) return
+  const query = parseTableRequest(target)
+  const change = query?.kind === 'numbers' && query.changes.length === 1 && query.changes[0]
+  if (change && !change.limit && /^[\p{L}\d·_.-]{2,28}的[\p{L}\d·_.-]{2,28}$/u.test(change.target))
+    return { target, query }
+}
+
+// Pass only the positive part to generic veto checks. Never remove a
+// negation from anything other than this complete typed assignment.
+export function tableControl(raw: string) {
+  const bounded = confinedChange(raw)
+  if (bounded) return bounded.target
+  if (!raw.includes('公式') && !raw.includes('不是') && !raw.includes('分别')) return
+  const request = tableRequest(raw)
+  if (request?.kind === 'value' && raw.includes('不是')) return '查一下当前表格的数值'
+  if (request?.kind === 'numbers' && (request.distribution || request.protect !== undefined))
+    return raw
+      .normalize('NFKC')
+      .replace(/\s+/gu, '')
+      .replace(/[!。啊吧呀哈哦]+$/u, '')
+      .replace(restriction, '')
+      .replace(/分别(?=改|设|调|加|增|减)/u, '依次')
+}
+
+// An interrogative can sound like a demonstrative or a verb. Use a
+// closed grammatical slot only to confirm a complete cloud question.
+export function rankWitness(input: string) {
+  if (!input || input.length > 80) return
+  const body = input.normalize('NFKC').replace(/\s+/gu, '')
+  const revised = body.replace(/^((?:(?:当前)?表格?[里中上]面?)?)[那拿](?=[一1几些])/u, '$1哪')
+  if (revised === body) return
+  const candidate = matrixQuery(revised)
+  return candidate?.kind === 'which' || candidate?.kind === 'whichMatch' ? candidate : undefined
+}
+
+// A second transcript may corroborate an unstressed possessive, never
+// supply a number, insert a missing word or override an actual name.
+export function possessiveWitness(input: string, trusted?: TableRequest) {
+  if (trusted?.kind !== 'numbers' || !input || input.length > 120) return
+  const words = input.normalize('NFKC').replace(/\s+/gu, '')
+  if (words.includes('的') || words.match(/[地得]/gu)?.length !== 1) return
+  const candidate = tableRequest(words.replace(/[地得]/u, '的'))
+  if (
+    candidate?.kind === 'numbers' &&
+    candidate.changes.length === trusted.changes.length &&
+    candidate.changes.every((c, i) => c.target === trusted.changes[i]!.target)
+  )
+    return candidate
+}
+
+// Punctuation may disappear on one side of a live stream. A numeric
+// value ends a clause only in front of another complete subject, verb
+// and quantity. Never split a decimal, a list or an ordinal into cells.
+// Both transcripts still need to agree on *every* parsed assignment.
+const assignmentEnd =
+  /(?:改成|改为|改到|调到|调至|调整为|设为|设成|设置为|增加|加上|减去|减少|减掉)[负零一二三四五六七八九十两百千点\d.-]{1,17}(?=[^\d零一二三四五六七八九十两百千万亿点负.,%-])/gu
+function assignments(input: string) {
+  const boundary = /,(?:并且|然后|另外|同时|接着|再)?(?:把|将)?/u
+  return input
+    .replace(/[;、]/gu, ',')
+    .split(boundary)
+    .flatMap((part) => {
+      if (!part.includes('的')) return [part]
+      const joined = part.replace(assignmentEnd, '$&,')
+      if (joined === part) return [part]
+      const pieces = joined.split(boundary)
+      // Voice punctuation between two complete assignments is optional.
+      // Only the first clause may establish the record. A later bare
+      // measure must still resolve to a unique header with that prior
+      // record inside the same live sheet. Keep both actions and operands.
+      if (
+        !pieces.every((s, i) => {
+          const match = numeric.exec(s)
+          if (!match) return false
+          const target = match[1]!
+          if (target.includes('的')) return target.split('的').length === 2
+          return (
+            i > 0 &&
+            /^[\p{Script=Han}]{2,20}$/u.test(target) &&
+            !/^(?:另一个|但|先|或|第|其他|只|同样|这里|那里|还有|原来|将|把|所有|[那这]一)/u.test(target)
+          )
+        })
+      )
+        return [part]
+      return pieces
+    })
+}
+
+// "Read the west aisle's stock" names a single intersection, even
+// without a trailing question word. Strip only grammar at the boundary
+// between the two slots; never search a sheet for a loose phrase.
+function cellReading(compact: string) {
+  const start =
+    /^(?:查一下|查一查|查查|查下|查|看一下|看一看|看下|看看|核对一下|核对下|确认一下|确认下|报一下|念一下|读一下|读一读|念一念|读下|念下|读|念|告诉我|我想知道)/u
+  const end =
+    /,?(?:读给我听|念给我听|报给我听|告诉我|报一下|读一下|念一下|查一下|查下|看一眼|看一下|确认一下|报出来|查出来|读出来|念出来|读一读|念一念|报个数)(?:吧|嘛)?[?]?$/u
+  if (!start.test(compact) && !end.test(compact)) return
+  const target = compact
+    .replace(start, '')
+    .replace(end, '')
+    .replace(/^(?:把|将)/u, '')
+  if (
+    reject.test(target) ||
+    /我|你|他|谁|什么|哪里|多少|哪|怎么|不|没|最[近多少大小高低]|第|刚|明天|今天|昨天|前[后一天]|之前|上次|原来|[这那]些|和|且|以及|或|有无|情况|问题|是否|能否|隐私|账号|口令|密码|变化|改|填|增[长加]|减|相加|加[上个一]|删|求|算|比较|对比|平均|均值|合计|合并|总[和计共]|分别|所有|全部|排序|分析|统计|公式|条件|大于|小于|[高低]于|[读念报]给|是多少|有多少|几[个件家张份]|通过|点击/u.test(
+      target,
+    )
+  )
+    return
+  const address =
+    /^([\p{L}\d·_.-]{2,30}?)的,?(?:现在|目前|当前|眼下)?(?:的)?([\p{L}\d·_.-]{2,28}?)(?:的)?(?:数值|数字)?$/u.exec(
+      target,
+    )
+  if (!address || address[1]!.includes('的') || address[2]!.includes('的')) return
+  return address[1] + '的' + address[2]
+}
+// A short read verb can be lost to a homophone. Only the other path
+// having already parsed a cell read can supply that verb. Reparse the
+// whole address and leave every noun, qualifier and numeral untouched.
+export function readWitness(raw: string, other?: TableRequest) {
+  if (other?.kind !== 'value' || !other.target.includes('的') || raw.length > 132) return
+  const words = raw.normalize('NFKC').replace(/[ \t]/gu, '')
+  const at = preface.exec(words)?.[0].length ?? 0
+  const verb = ['读', '念', '查'].find((v) => sameLabel(v, words[at] ?? ''))
+  if (!verb || verb === words[at]) return
+  const request = tableRequest(words.slice(0, at) + verb + words.slice(at + 1))
+  if (request?.kind === 'value' && request.target.includes('的')) return request
+}
+export function tableRequest(input: string): TableRequest | undefined {
+  if (!input || input.length > 132) return
+  // Segmentation can insert full stops between spoken words. A recovered
+  // utterance can only become a typed lookup, never an assignment. Keep
+  // numeric boundaries, alternatives, interrupted and reported speech out.
+  if (
+    /(?:多少|几个|哪[个些]|总和|合计|平均|各自|分别)/u.test(input) &&
+    !/[\n\r“”「」"]|改|写|按下|执行|说|撤|取消|发给|删|打开|算了|别动|[零一二三四五六七八九十两百千万\d]\s*。\s*[零一二三四五六七八九十两百千万\d]/u.test(
+      input,
+    )
+  ) {
+    const joined = input
+      .replace(/(?<=[\p{Script=Han}\d])。\s*(?=[\p{Script=Han}\d])/gu, '')
+      .replace(/^(?:那|先|帮我)?现在[,，]?(?=(?:算|统计|查|核对|看看))/u, '')
+    if (joined !== input) {
+      const question = parseTableRequest(joined)
+      if (question && (question.kind === 'inquiry' || question.kind === 'value' || question.kind === 'sum'))
+        return question
+    }
+  }
+  return confinedChange(input)?.query ?? parseTableRequest(input)
+}
+
+function parseTableRequest(input: string): TableRequest | undefined {
+  if (!input || input.length > 132) return
+  const raw = input.normalize('NFKC').trim()
+  if (/[\r\n]|\d\s+\d/u.test(raw)) return
+  const words = scalarGrouping(raw.replace(/\s+/gu, ''))
+  // Resolve a corrected lookup only. An interrupted action or anything
+  // qualified with a second verb remains subject to the normal stop gate.
+  const correction =
+    /^(?:等下,?)?(?:(?:刚才|刚刚)?(?:要|想|我想)?(?:查|核对|读)(?:一下)?的是)([\p{L}\d·_.]{2,26}的[\p{L}\d·_.]{2,26}),?不是([\p{L}\d·_.]{2,26}?)的?[。!]?$/u.exec(
+      words,
+    )
+  if (correction) {
+    const subjects = correction[1]! + correction[2]!
+    if (
+      interrupt.test(subjects) ||
+      reject.test(subjects) ||
+      /不|改|动|然后|换|确认|就|再|抄|才|让|写|要|算|做|叫|退回|查|等|帮|给|停|加上|调整|减|增|按|调|填|拉/u.test(
+        subjects,
+      ) ||
+      correction[1]!.includes(correction[2]!)
+    )
+      return
+    return { kind: 'value', target: correction[1]! }
+  }
+  const formatting=cellStyle(words)
+  if(formatting)return formatting
+  const filtered=subsetProjection(words)
+  if(filtered)return filtered
+  const reduced=tableInquiry(words)
+  const expression=gridExpression(words)
+  if(expression)return expression
+  const inquiry = reduced?.selection.by==='predicate'&&reduced.selection.category ? reduced : spokenGrid(words) ?? reduced
+  if (inquiry) return inquiry
+  const readMatrix=matrixQuery(words)
+  if(readMatrix)return readMatrix
+  if (interrupt.test(words)) return
+  const header=quotedHeader(input)
+  if(header)return header
+  const compact = words.replace(/,?(?:[!。啊吧呀哈哦]+)$/u, '').replace(preface, '')
+  // "…现在的用量" and "…的用量现在是多少" both address the
+  // present snapshot. Limit tense markers to a single read intersection.
+  const readingText = compact
+    .replace(/^([^的,]{2,42}?)(?:目前|现在|眼下)的(?=[^的,]{2,38}$)/u, '$1的')
+    .replace(/^([^的,]{2,40}的[^的,]{2,30}?)(?:目前|现在|眼下)(?=(?:是|有)?多少)/u, '$1')
+  const query = readingText
+    .replace(inspect, '')
+    .replace(/[?]+$/u, '')
+    .replace(/(?<=多少|几|数值|数字)(?:了|啦|呀|啊|哈|哇|嘛|来着)$/u,'')
+    .replace(/(?:有吗|了吗|来着|吗|呢|呗)$/u, '')
+  const reading = readForm.exec(query)
+  if (!reading) {
+    const intersection = cellReading(readingText)
+    if (intersection) return { kind: 'value', target: intersection }
+  }
+  if (reading) {
+    const end = query.slice(reading[1]!.length)
+    const target = reading[1]!.replace(/的$/u, '')
+    if (reject.test(checkAddress(target)) || !valid.test(target)) return
+    if (reading[2]) return { kind: 'history', target }
+    if (/降序|升序|从[高低大小]到/u.test(end)) {
+      // A request to sort the sheet itself is not a question about rank.
+      if (!/结果|告诉我|看|查|列出|读|报|吗|\?/u.test(compact)) return
+      return { kind: /降序|从[高大]到/u.test(end) ? 'descending' : 'ascending', target }
+    }
+    if (/总和|合计|总计|加起来|一共/u.test(end))
+      return { kind: 'sum', target, ...(target.startsWith('今天') && { population: 'today' as const }) }
+    if (
+      !target.includes('的') ||
+      target.length < 5 ||
+      /现在|我[们的]|是不是|你的|谁的|觉得|天气|温度|明天|昨天/u.test(target)
+    )
+      return
+    return { kind: 'value', target }
+  }
+  if (
+    /[?？吗么]|试试|可以|如何|会不会|想要|想把|看下|打算|先不|我想|不做|能否|只读|想问|看看|多少|什么|是否|能不能|会吗|怎么|问一下/u.test(
+      compact,
+    )
+  )
+    return
+  const axisName=literalHeader(words.replace(/[!。]+$/u,'').replace(preface,''))
+  if(axisName&&!reject.test(axisName.target+axisName.value))return axisName
+  const name = rename.exec(compact)
+  if (
+    name &&
+    '「“‘"\''.indexOf(name[3]!) === '」”’"\''.indexOf(name[5]!) &&
+    raw.includes(name[4]!) &&
+    !reject.test(name[1]! + name[4]!)
+  )
+    return {
+      kind: 'label',
+      target: name[1]!,
+      value: name[4]!,
+      axis: name[2]!.startsWith('行') ? 'row' : name[2]!.startsWith('列') ? 'column' : undefined,
+    }
+  // A request to adjust the value often precedes the precise instruction.
+  // Only collapse that marker between one named intersection and a
+  // fully specified verb. Preserve every number and any target check.
+  const assignment = numericSubject(compact).replace(
+    /^([\p{Script=Han}\d]{2,24}的[\p{Script=Han}]{2,20}?)(?:调|改|修改|调整)(?:一下|下),?(?=(?:调到|改到|改为|改成|设为|加上?|减去?|增加|减少)[负零一二三四五六七八九十两百千点\d.-])/u,
+    '$1',
+  )
+  // A redundant destination is a postcondition, never a second assignment.
+  const checked =
+    /^([\p{L}\d·_.-]{2,36}的[\p{L}\d·_.-]{2,32}?)(加上?|增加|减去?|减少|减掉)([零一二三四五六七八九十两百千点\d.]+),?(?:刚好|正好)?(补到|凑成|凑到|提到|涨到|降到|减到|变成|达到|调整到|改为|改成|改到|到)([负零一二三四五六七八九十两百千点\d.-]+)$/u.exec(
+      assignment,
+    )
+  if (checked) {
+    const [, target, verb, delta, end, goal] = checked
+    if (
+      reject.test(target!) ||
+      /别|不|第.{1,4}[行列页]|单元格|公式|百分|[宽高]度?|日期|时间|行名|列名|条件/u.test(target!)
+    )
+      return
+    const op = /^加|^增/u.test(verb!) ? 'add' : 'subtract'
+    const amount = officeQuantity(delta!),
+      value = officeQuantity(goal!)
+    if (!amount || amount <= 0 || value === undefined || (op === 'add' ? /降到|减到/u : /补到|涨到|提到/u).test(end!))
+      return
+    return { kind: 'numbers', changes: [{ target: target!, op, amount, limit: { op: 'eq', value } }] }
+  }
+  const guard = restriction.exec(compact)
+  const boundary=!guard&&/^([^,;]+)[,;](?:只要|但|不过|要求)?(.+?)(?:就(?:可以|行|好))?$/u.exec(compact)
+  const limit=boundary?numberLimit(boundary[2]!):undefined
+  const original = guard ? compact.slice(0, guard.index) : limit&&boundary?boundary[1]!:assignment
+  const spokenUnit = !limit && !guard && !/分别|依次|然后|再把|同时|第二|另一个|换算|等于/u.test(original)
+    ? /(?<=[零一二三四五六七八九十百千两\d])(?:个人|名|位|人|件|台|份|张|套|箱|单|辆|本|次|席|户|间|批|包|组|册|条|座|所|家|场|趟|桌|队|小时|分钟|秒钟?|天|千元|万元|元|克|公斤|千克|吨|米|厘米|千米|公里|平方米|升|毫升)$/u.exec(original)?.[0]
+    : undefined
+  const unit = spokenUnit === '个人' ? '人' : spokenUnit
+  const content = spokenUnit ? original.slice(0, -spokenUnit.length) : original
+  const noun = content.includes('别') && !guard && !limit && numeric.exec(content)?.[1]
+  const screened = noun ? checkAddress(noun) + content.slice(noun.length) : content
+  if (reject.test(guard?.[1] ?? '') || /(?<!分)别|不|勿|公式/u.test(screened)) return
+  // Keep arithmetic ("X 加三") separate from commands to change X.
+  // Only a spoken imperative, a named intersection, a scalar operand
+  // and no question / expression can supply an elided second syllable.
+  const imperative = /^(?:请你?|帮我|替我|给我|麻烦你?|先|再|那|现在|然后|另外|接着|最后)*[把将]/u.test(words)
+  const bare =
+    imperative &&
+    !limit &&
+    !guard &&
+    !/算|统计|等于|比较|结果|合计|总和|[=+*%]|求和|差值/u.test(content) &&
+    /^[\p{L}·_.、\d]{2,36}的[\p{L}·_.\d]{2,32}?[加减][零一二三四五六七八九十两百千点\d.]{1,17}个?$/u.test(content)
+  // A clipped second verb may follow a complete reset in the same row.
+  // Restore only the verb, leaving both clauses to the normal paired
+  // parser and the all-or-nothing check against the actual cells.
+  const paired =
+    imperative && !unit && !limit && !guard && !/算|公式|比较|结果|总和|差值|求和|等于/.test(content)
+      ? content.replace(
+          /^([\p{Script=Han}\d]{2,26}的\p{Script=Han}{2,20}?(?:改成|改为|调到|设为)[零一二三四五六七八九十两百千\d]{1,15}),?(?:同时|然后|再)?((?![零一二三四五六七八九十两百千万亿负点]|不要|别|不|其中|或者|如果)\p{Script=Han}{2,20}?)([加减])([零一二三四五六七八九十两百千\d]{1,15})$/u,
+          (_, first: string, next: string, op: string, value: string) =>
+            first + ',' + next + (op === '加' ? '加上' : '减去') + value,
+        )
+      : content
+  const values = bare
+    ? content.replace(
+        /([加减])([零一二三四五六七八九十两百千点\d.]{1,17})个?$/u,
+        (_m, op: string, n: string) => (op === '加' ? '加上' : '减去') + n,
+      )
+    : paired
+  // "个" can follow a fully articulated delta as well as a short one.
+  // Require a whole named intersection. Preserve actual units and scales.
+  const counted = !unit && !guard && !limit &&
+    /^[\p{L}·_.\d]{2,36}的[\p{L}·_.\d]{2,32}?(?:增加|加上|减去|减少|减掉)[零一二三四五六七八九十两百千\d]{1,16}个$/u.test(values)
+  const group = !limit && distribute(values)
+  if (group) return {kind:'numbers', ...group, ...(unit && {unit}), ...(guard && {protect:guard[1]})}
+  if(screened.includes('别'))return
+  const parts = assignments(counted ? values.slice(0, -1) : values)
+  if (!parts.length || parts.length > 6 || (limit||unit)&&parts.length!==1) return
+  const changes: Change[] = []
+  for (const part of parts) {
+    const m = numeric.exec(part)
+    if (
+      !m ||
+      reject.test(noun === m[1] && parts.length === 1 ? checkAddress(m[1]!) : m[1]!) ||
+      /第.{1,4}[行列页]|单元格|字号|像素|[A-Za-z]+\d+$|[宽高]度?|百分[比之]|时间|日期|保留|列[名宽]|行[名高]|格式|条件/u.test(
+        m[1]!,
+      )
+    )
+      return
+    const op = operation(m[2]!)
+    const amount = officeQuantity(m[3]!)
+    if (amount === undefined || (op !== 'set' && amount <= 0)) return
+    changes.push({ target: m[1]!, op, amount, ...limit&&{limit} })
+  }
+  if (!guard && changes.length === 1 && !changes[0]!.target.includes('的')) return
+  return { kind: 'numbers', changes, ...(counted ? {unit: '个'} : unit && {unit}), ...(guard && { protect: guard[1] }) }
+}

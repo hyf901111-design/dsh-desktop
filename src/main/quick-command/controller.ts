@@ -3,10 +3,40 @@ import type { CommandTranscriber } from '../hosted-composer-voice'
 import type { ResearchVoiceController } from '../state/research-voice'
 import type { ResearchVoiceEvent, ResearchVoiceRequest, ResearchVoiceState } from '../../shared/research-voice'
 import type { CommandExecution } from './execution'
+import { agreeOnNavigation } from './voice-labels'
+import { deterministicClientPlan, canPlanClient, clientSpeechAttempt, clientPlanPrompt, parseClientPlan } from './client-plan'
 import { clientCommands } from '../../shared/command-navigation'
 import { cleanSpeech, stopCommand } from './utterance'
-import { confirmedTranscript, endListening, sendRequestKey, VoiceIntent } from './voice-intent'
+import { confirmedTranscript, focusedNavigation, endListening, sendRequestKey, VoiceIntent, withoutAddress, type PrefixSyntax } from './voice-intent'
 import { GameControls, type GameTarget } from './game'
+import { gridInspection } from './grid-inspection'
+import { alignTableNames } from './table-agreement'
+import { creationBrief } from './spoken-deck-brief'
+import { inspectionProof, sameDeckCheck } from './editor-inspection'
+import { tableRequest } from './table-request'
+import { clearQuestion, independentWork, UnansweredRead, UnappliedField, UnresolvedWorkScope, deniedWork, inquiryOnly, namedModes, sameBinding, workAdmission, workCandidate, type WorkRequest, type WorkTransition } from './workspace-intent'
+import { preservesOtherFields } from './workspace-fields'
+import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
+import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
+import type { ClientInterface, InterfaceCommand } from './client-interface'
+import { pointedChoice } from './interface-point'
+import { officeAttempt, officeAgreement, officeReference } from './office-reference'
+import { guideIntent,guideReference,interruptPrefix } from './guide-intent'
+import { pairedPanel } from './interface-series'
+import { pairedInspection, protectedInterfaceRead } from './interface-speech'
+import { canvasIntent } from './canvas-intent'
+import { interfaceCandidate, interfaceVeto } from './interface-intent'
+import type { WorkspaceControl } from './workspace'
+import type { ReplyNotice, ReplySink } from './reply'
+
+export class ManualTakeover extends Error {}
+
+// A delayed result can arrive after the user has moved on to another
+// control. Bound the wait from the pause (including the queue), cancel
+// only this recording, and never replay an expired local hypothesis.
+const recognitionWindow = 3000
+
+export type PlanNavigation = (prompt:string, signal:AbortSignal)=>Promise<string>
 
 export type CommandView = {
   speech?: ResearchVoiceState
@@ -14,25 +44,55 @@ export type CommandView = {
   speechHint?: string
   recognition?: 'waiting' | 'cloud' | 'fallback' | 'local'
   cloudResults?: number
+  cloudTurn?: number
+  turn?: number
   streaming?: boolean
   level: number
   running: boolean
   message: string
+  workResults?: readonly string[]
   error: boolean
+}
+
+// A failed navigation invalidates clicks, ordinals, document creation and
+// desktop automation that assumed it had worked. A separately spoken,
+// self-contained navigation can still run, even if its ASR final is late.
+function independentNavigation({text,preferClient}: {text:string;preferClient?:boolean}) {
+  return preferClient && clientCommands(text,true)?.every(({target}) => typeof target === 'string' ||
+    ['panel','explore','tab','order','settings','knowledge','plugin'].includes(target.kind))
+}
+
+// A partial can revoke permission but never grant it. Short prefixes
+// like “停”, “取消”, “暂停” can start ordinary filter questions. Dictation,
+// quoted text and negative qualifiers later in the same sentence are data.
+function interruptAtStart(raw: string) {
+  const s=withoutAddress(cleanSpeech(raw),true).normalize('NFKC').trim()
+  return interruptPrefix(s)
 }
 
 export class CommandController {
   private readonly sessionId = randomUUID()
   private capture?: ResearchVoiceRequest
   private readonly intent = new VoiceIntent()
-  private recognition?: { abort: AbortController; tail: Promise<void>; lanes: Promise<void>[]; count: number }
+  private recognition?: { abort: AbortController; tail: Promise<void>; lanes: Promise<void>[]; count: number; candidate?:WorkTransition }
+  private utterance: 'partial' | 'interrupted' | 'cancelled' | undefined
+  private cue?:InterfaceCommand['preview']
+  private heardAt?:number
+  private editorAtSpeech?:WorkRequest['observed']
+  private markedAt?:number
+  private failureRevision = 0
+  private scopeMiss?:{revision:number; question:boolean; fields:boolean; binding:WorkRequest['binding']}
   private previewRevision = 0
   private pressed = false
   private previewTimer?: ReturnType<typeof setTimeout>
   private loudFrames = 0
   private lastSend = ''
   private task?: AbortController
-  private pending: { text: string; preferClient?: boolean }[] = []
+  private pending: { text: string; preferClient?: boolean; work?: WorkRequest; ui?:InterfaceCommand }[] = []
+  private planning = new AbortController()
+  private activeWork?: WorkRequest
+  private activeUI=false
+  private tableTopic?: { binding:WorkRequest['binding']; subjects:string[]; expires:number }
   private latest = ''
   private draining?: Promise<void>
   private disposed = false
@@ -40,14 +100,84 @@ export class CommandController {
   private view: CommandView = { partial:'', level:0, running:false, message:'', error:false }
 
   constructor(private voice: Pick<ResearchVoiceController, 'startCommand' | 'stop' | 'cancel'>,
-    private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer' | 'clientFocused'>>, private draw: (state: CommandView) => void,
-    bindGame:()=>GameTarget|undefined=()=>undefined) {
+    private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer' | 'clientFocused' | 'clearContext'>>, private draw: (state: CommandView) => void,
+    bindGame:()=>GameTarget|undefined=()=>undefined, private onStop:()=>void=()=>{},
+    private planNavigation?: PlanNavigation, private workspace?:WorkspaceControl,
+    private clientUI?:Pick<ClientInterface,'run'>&Partial<Pick<ClientInterface,'anticipate'|'acceptsChoice'|'clearChoice'|'unconfirmedList'>>,
+    private reply?:ReplySink) {
     this.game=new GameControls(bindGame,message=>this.update({message}))
+  }
+
+  private feedback(notice?:ReplyNotice){
+    if(this.disposed)return
+    // The floating reply is optional. A display failure cannot change an operation's result.
+    try{this.reply?.(notice)}catch{ /* the command capsule still has the complete receipt */ }
   }
 
   private update(patch: Partial<CommandView>) {
     this.view = { ...this.view, ...patch }
     if (!this.disposed) this.draw(this.view)
+  }
+
+  // While an explicit request to make a new document is waiting on the
+  // model, the speaker can already refer to that document. Don't let these
+  // words leak out to desktop automation or to an unrelated open document.
+  private workContext(){
+    const binding=this.workspace?.current()
+    const opening=this.activeWork?.opening??this.pending[0]?.work?.opening
+    const following=opening&&sameBinding(opening.source,binding)?opening:undefined
+    const candidate=this.recognition?.candidate
+    const tentative=candidate&&sameBinding(candidate.source,binding)?candidate.mode:undefined
+    return {binding,following,mode:following?.mode??tentative??binding?.mode}
+  }
+
+  private followsTable(text:string,mode?:string){
+    const topic=this.tableTopic
+    if(!topic||mode!=='spreadsheet'||Date.now()>=topic.expires||!sameBinding(topic.binding,this.workspace?.current()))return false
+    return matchesTopic(text,topic.subjects)&&!deniedWork(text)&&inquiryOnly({text})
+  }
+  private admitsUI(text: string, mode?: string, allowSimple = false, syntax: PrefixSyntax = {}) {
+    if (!this.clientUI || officeAttempt(text) || (this.workspace && creationBrief(text))) return false
+    if (this.clientUI.acceptsChoice?.(text)) return true
+    if(mode==='spreadsheet'){
+      const q=tableRequest(text)
+      if (q && ['cellStyle','numbers','inquiry','match','whichMatch','countedSum','lookup'].includes(q.kind)) return false
+    }
+    return (syntax.ui ??=
+      !!guideIntent(text) ||
+      !!pointedChoice(text) ||
+      (mode === 'research' && !!canvasIntent(text)) ||
+      (interfaceCandidate(text, mode, allowSimple) && !interfaceVeto(text)))
+  }
+  private admitsWork(text: string, mode?: string, syntax: PrefixSyntax = {}) {
+    if (recentMeasure(text)) return this.followsTable(text, mode)
+    if (officeAttempt(text)) return !!mode && officeReference(text)?.mode === mode
+    return (
+      (syntax.work ??= workAdmission(text, mode)) ||
+      !!this.workspace?.acceptsChoice?.(text) ||
+      this.followsTable(text, mode)
+    )
+  }
+  private unconfirmedEdit(text:string,mode?:string){
+    this.workspace?.clearChoice?.()
+    // A discarded aside cannot change which card was just renamed.
+    // Failed/missing edit references and manual takeover still revoke it.
+    const unrelated = mode === 'research' && !!text.trim() &&
+      !/标题|改名|名字|名称|宽|高|尺寸|大小|增大|缩小|拉长|改[为成]|调整|布局|撤|移动|选中|切换|位置|上一步|停一下|停一停|取消|我来|接管/u.test(text)
+    this.clientUI?.clearChoice?.(unrelated)
+    this.clientUI?.unconfirmedList?.(text,this.workspace?.current())
+    if ((workAdmission(text, mode) && !inquiryOnly({text})) ||
+      (mode === 'presentation' && preservesOtherFields(text))) this.workspace?.invalidateUndo?.()
+  }
+
+  // Keep only receipts, in memory, for the current burst. A later queued
+  // command must not swallow an answer or turn an earlier failure into success.
+  private workResult(result:string,error=false){
+    const remaining=this.pending.length
+    const line=(error?'未完成 · ':'')+result
+    const workResults=[line,...(this.view.workResults??[])].slice(0,6)
+    const message=remaining?'还有 '+remaining+' 项 · '+line:result
+    this.update({running:!!remaining,message,error,workResults})
   }
 
   key(down: boolean) {
@@ -61,9 +191,22 @@ export class CommandController {
     if (this.disposed) return
     if (this.capture) return this.endListening()
     const request = this.capture = {sessionId:this.sessionId, requestId:randomUUID()}
-    const result = this.voice.startCommand(request, (event, transcribe) => this.receive(request, event, transcribe),
-      text => !this.game.active && !this.game.recognizes(text) && this.intent.canStream(text))
-    if (result.ok && this.capture === request) this.update({recognition:result.source === 'cloud' ? 'waiting' : 'local', cloudResults:0})
+    const result = this.voice.startCommand(
+      request,
+      (event, transcribe) => this.receive(request, event, transcribe),
+      (text) =>
+        !this.game.active &&
+        !this.game.recognizes(text) &&
+        this.intent.canStream(text, this.execution.clientFocused?.(), (words, syntax) => {
+          const { mode } = this.workContext()
+          if (syntax.mode !== mode) {
+            syntax.mode = mode
+            syntax.ui = syntax.work = undefined
+          }
+          return this.admitsUI(words, mode, false, syntax) || (!!this.workspace && this.admitsWork(words, mode, syntax))
+        }),
+    )
+    if (result.ok && this.capture === request) this.update({recognition:result.source === 'cloud' ? 'waiting' : 'local', cloudResults:0, turn:0, cloudTurn:0})
     if (!result.ok && this.capture === request) this.clearSpeech(result.error || '暂时无法开启麦克风')
   }
 
@@ -74,16 +217,22 @@ export class CommandController {
   }
 
   private clearSpeech(error?: string) {
+    this.workspace?.clearChoice?.()
+    this.clientUI?.clearChoice?.()
     if (this.game.active) {
       this.game.close()
       this.update({message:''})
     }
     this.capture = undefined
+    this.utterance = undefined
+    this.cue=undefined
+    this.heardAt=this.markedAt=undefined
+    this.editorAtSpeech=undefined
     this.abortRecognition()
     this.intent.reset()
     this.loudFrames = 0
     clearTimeout(this.previewTimer)
-    this.update({speech:undefined, streaming:false, recognition:undefined, cloudResults:undefined, speechHint:undefined, partial:'', level:0, ...(error && {message:error, error:true})})
+    this.update({speech:undefined, streaming:false, recognition:undefined, cloudResults:undefined, turn:undefined, cloudTurn:undefined, speechHint:undefined, partial:'', level:0, ...(error && {message:error, error:true})})
   }
 
   private displaySpeech(partial: string, speechHint?: string, duration?: number, streaming = false) {
@@ -102,8 +251,14 @@ export class CommandController {
       case 'input-stalled':
       case 'input-restored':
       case 'input-incomplete':
+        // A disconnected but idle microphone did not interrupt a command.
+        if(event.type==='input-incomplete'||this.utterance==='partial')this.workspace?.invalidateUndo?.()
+        this.utterance = undefined
+        this.cue=undefined
+        this.heardAt=this.markedAt=undefined
+        this.editorAtSpeech=undefined
         this.game.release()
-        this.abortRecognition()
+        if (event.type !== 'input-incomplete') this.abortRecognition()
         this.intent.reset()
         this.loudFrames = 0
         this.update({level:0})
@@ -117,30 +272,98 @@ export class CommandController {
           this.displaySpeech('', '正在聆听…', 1200)
         this.update({level:event.level})
         break
-      case 'partial': this.displaySpeech(this.intent.preview(event.text),undefined,undefined,event.source === 'cloud'); break
+      case 'partial':
+        if (this.utterance === 'cancelled') return
+        if (this.utterance !== 'interrupted' && this.brakeOnSpeech(event.text)) return
+        if (this.heardAt===undefined) {
+          this.heardAt=Date.now()
+          if(this.execution.clientFocused?.()&&this.workspace)
+            this.editorAtSpeech={at:this.heardAt,binding:this.workspace.current()}
+        }
+        // A previous turn may finish marking a control during a filler
+        // such as “嗯，那…”. Bind to the first actual reference to the
+        // mark, while a moving mouse stays bound to the entire utterance.
+        if(this.editorAtSpeech&&officeAttempt(event.text))this.editorAtSpeech.office=true
+        if(this.markedAt===undefined&&guideReference(event.text)==='highlight')this.markedAt=Date.now()
+        if (this.utterance !== 'interrupted') this.utterance = 'partial'
+        // While listening, narrow only against the visible, fixed-role index.
+        // This hint can veto a changed target, never authorize a click.
+        this.cue = this.execution.clientFocused?.() ? this.clientUI?.anticipate?.(event.text) : undefined
+        this.displaySpeech(this.intent.preview(event.text),undefined,undefined,event.source === 'cloud'); break
       case 'error': this.clearSpeech(event.message); break
       case 'cancelled': this.clearSpeech(); break
       case 'utterance': {
+        const preview = this.cue
+        const observed=this.editorAtSpeech
+        const heardAt=(guideReference(event.text)==='highlight'?this.markedAt:this.heardAt)??Date.now()
+        const cancelled =
+          this.utterance === 'cancelled' ||
+          ((this.utterance === 'interrupted' || this.brakeOnSpeech(event.text)) &&
+            !(this.execution.clientFocused?.() && this.clientUI && guideIntent(event.text)))
+        this.utterance = undefined
+        this.cue=undefined
+        this.heardAt=this.markedAt=undefined
+        this.editorAtSpeech=undefined
+        if (cancelled && !stopCommand(event.text) && !endListening(event.text)) {
+          this.loudFrames = 0
+          this.update({speech:'listening',level:0})
+          transcribe?.discard?.()
+          return
+        }
         let ignored: string | undefined
         const preferClient = this.execution.clientFocused?.() ?? false
+        // A missed local transcription may be reviewed by the authenticated
+        // stream. It is never a license for desktop automation or dictation.
+        // Mark only requests admitted by the fallback. A partial client
+        // phrase can also match an ordinary desktop or website command.
+        let reviewOnly = false
+        const review = preferClient && transcribe ? (words:string) => {
+          reviewOnly = (this.admitsUI(words,this.workContext().mode) || clientSpeechAttempt(words) || canPlanClient(words) ||
+            !!this.workspace && (this.admitsWork(words,this.workContext().mode)||
+              this.workContext().mode==='spreadsheet'&&!deniedWork(words)&&reviewSeriesCue(words))) &&
+            (!clientCommands(words,true,{list:'projects'})||!!guideIntent(words))
+          return reviewOnly
+        } : undefined
         const text = this.intent.accept(event.text,Date.now(),message=>{ignored=message},event.clearSpeech,
-          speech=>this.game.recognizes(speech) ? true : this.game.active ? false : undefined, preferClient)
+          speech=>this.game.recognizes(speech) ? true : this.game.active ? false : undefined, preferClient, review)
         this.loudFrames = 0
-        this.update({speech:'listening', level:0})
+        this.update({speech:'listening', level:0, turn:(this.view.turn ?? 0)+1})
         if (!text) {
-          this.displaySpeech('',ignored,1400)
+          const mode = preferClient && this.workspace ? this.workContext().mode : undefined
+          if(preferClient&&this.workspace)this.unconfirmedEdit(event.text,mode)
+          transcribe?.discard?.()
+          // A complete but vetoed assignment must not appear to have
+          // succeeded. Keep unconfirmed copy and sensitive words off HUD.
+          const fenced = mode === 'presentation' && preservesOtherFields(event.text)
+          this.displaySpeech('',fenced ? '未修改演示。请只说页码、字段和新文字' : ignored,fenced ? 3000 : 1400)
           break
         }
         if (endListening(text)) {
+          transcribe?.discard?.()
           this.endListening()
           return
         }
         // Stop, cancel and game commands must not wait for a network turn.
         if (stopCommand(text) || this.game.active || this.game.recognizes(text)) {
+          transcribe?.discard?.()
           this.abortRecognition()
           this.executeSpoken(text,preferClient)
+        } else if (observed?.office && (!preferClient || !transcribe)) {
+          transcribe?.discard?.()
+          this.unconfirmedEdit(text,observed.binding?.mode)
+          this.displaySpeech('','未确认当前文档对象，已跳过',1800)
         } else if (transcribe || this.recognition) {
-          this.recognize(text, preferClient, transcribe)
+          if (preferClient && transcribe && !reviewOnly && focusedNavigation(text) &&
+              !clientCommands(text,true,{list:'projects'})) reviewOnly = true
+          this.recognize(text, preferClient, transcribe, reviewOnly,preview,heardAt,observed)
+        } else if(preferClient&&officeAttempt(text)){
+          this.unconfirmedEdit(text,this.workContext().mode)
+          this.displaySpeech('','请登录后用语音确认所指内容',1800)
+        } else if(preferClient&&this.admitsUI(text,this.workContext().mode)){
+          this.dispatch(text,true,true,undefined,{text,readOnly:true,preview,heardAt,binding:this.workspace?.current()})
+        } else if(preferClient&&this.workspace&&(workCandidate(text,this.workContext().mode)||this.workspace.acceptsChoice?.(text))){
+          this.unconfirmedEdit(text,this.workContext().mode)
+          this.displaySpeech('','文档操作需要登录后的语音确认',1800)
         } else {
           if (this.view.recognition !== 'local') this.update({recognition:'fallback'})
           this.executeSpoken(text, preferClient)
@@ -148,7 +371,7 @@ export class CommandController {
         break
       }
       case 'final': {
-        const text = cleanSpeech(event.text)
+        const text = this.utterance === 'cancelled'||this.utterance==='interrupted' ? '' : cleanSpeech(event.text)
         this.clearSpeech(text ? undefined : '没听清，请再说一次')
         if (text) this.submit(text)
         break
@@ -156,35 +379,214 @@ export class CommandController {
     }
   }
 
+  private brakeOnSpeech(words:string) {
+    if (this.game.active || !(this.task || this.recognition || this.pending.length) ||
+        !this.execution.clientFocused?.() || !interruptAtStart(words)) return false
+    this.utterance='interrupted'
+    this.cue=undefined
+    this.heardAt=this.markedAt=undefined
+    this.editorAtSpeech=undefined
+    this.workspace?.invalidateUndo?.()
+    this.tableTopic=undefined
+    this.cancelTasks()
+    this.onStop()
+    this.feedback({line:'已停止',client:true})
+    this.update({running:false,message:'已停止',error:false})
+    this.displaySpeech('','已停止，继续聆听',1400)
+    return true
+  }
+
   private abortRecognition() {
+    this.tableTopic=undefined
     this.recognition?.abort.abort()
     this.recognition = undefined
   }
 
-  private recognize(local: string, preferClient: boolean, transcribe?: CommandTranscriber) {
+  private recognize(local: string, preferClient: boolean, transcribe?: CommandTranscriber, reviewOnly = false,preview?:InterfaceCommand['preview'],heardAt?:number,observed?:WorkRequest['observed']) {
+    const workspace=preferClient?this.workspace:undefined
+    const initial=workspace?this.workContext():undefined
+    const binding=initial?.binding
     // Overlap at most two commands, but always consume final results
     // in speech order. Cancellation applies to both sockets and waiting clips.
     const queue = this.recognition ??= {abort:new AbortController(), tail:Promise.resolve(),
       lanes:[Promise.resolve(), Promise.resolve()], count:0}
+    // A quick follow-up can start before the prior final arrives. This
+    // provisional mode only admits audio, never authorizes a document.
+    const names=namedModes(local)
+    if(workspace&&names.length===1&&workAdmission(local,binding?.mode))
+      this.recognition.candidate={mode:names[0]!,source:binding}
     if (queue.count >= 5) {
+      transcribe?.discard?.()
       this.displaySpeech('', '语音识别繁忙，请稍后再说', 1400)
       return
     }
     this.displaySpeech(local)
     const revision = this.previewRevision
+    const failureRevision = this.failureRevision
+    const turn = this.view.turn
     queue.count++
     const signal = queue.abort.signal
+    const expires = new AbortController()
+    // A bound inspection may use the rest of the hosted stream's 5 s
+    // deadline. A result in that grace period cannot drive the UI or write.
+    const topicRead=this.followsTable(local,initial?.mode)
+    const inspection=workspace&&binding&&(topicRead||workAdmission(local,binding.mode))&&inquiryOnly({text:local})
+    const paused=Date.now()
+    const timeout = setTimeout(()=>expires.abort(),inspection?5000:recognitionWindow)
+    const reading = AbortSignal.any([signal,expires.signal])
     const result = queue.lanes.shift()!.then(async () => {
-      if (signal.aborted || this.disposed) return
-      try { return await transcribe?.(signal) } catch { return undefined }
+      if (reading.aborted || this.disposed) { transcribe?.discard?.(); return }
+      if (!transcribe) return
+      // A transport which ignores abort must not block the next sentence.
+      let cancel!: () => void
+      const stopped = new Promise<undefined>(resolve => { cancel = () => resolve(undefined) })
+      reading.addEventListener('abort',cancel,{once:true})
+      try { return await Promise.race([transcribe(reading),stopped]) }
+      catch { return undefined }
+      finally { reading.removeEventListener('abort',cancel) }
     })
     queue.lanes.push(result.then(() => {}))
     queue.tail = queue.tail.then(async () => {
       const cloud = await result
       if (signal.aborted || this.disposed) return
+      const opening=this.activeWork?.opening??this.pending[0]?.work?.opening
+      const following=initial?.following??(opening&&sameBinding(opening.source,binding)?opening:undefined)
+      const mode=following?.mode??initial?.mode
+      if (expires.signal.aborted) {
+        if(workspace)this.unconfirmedEdit(local,mode)
+        this.execution.clearContext?.()
+        this.failureRevision++
+        if (revision===this.previewRevision) this.displaySpeech('', '识别超时，已跳过这句话', 1800)
+        return
+      }
+      clearTimeout(timeout)
       if (cloud === undefined) this.update({recognition:this.view.recognition === 'local' ? 'local' : 'fallback'})
-      else if (cloud) this.update({recognition:'cloud',cloudResults:(this.view.cloudResults ?? 0)+1})
-      const text = cloud === undefined ? local : confirmedTranscript(local,cloud,preferClient)
+      else if (cloud) this.update({recognition:'cloud',cloudTurn:turn,cloudResults:(this.view.cloudResults ?? 0)+1})
+      const spoken=cloud&&withoutAddress(cleanSpeech(cloud),preferClient)
+      const lateRead=!!inspection&&Date.now()-paused>=recognitionWindow
+      if(lateRead&&(!spoken||!sameBinding(binding,workspace.current())||!this.admitsWork(spoken,mode)||
+         !inquiryOnly({text:spoken})||following)){
+        if(revision===this.previewRevision)this.displaySpeech('','未确认只读请求，已跳过',1800)
+        return
+      }
+      // A referenced document object cannot fall through to a toolbar,
+      // the editor's unrelated selection or external desktop automation.
+      if(observed?.office||preferClient&&(officeAttempt(local)||officeAttempt(spoken||''))){
+        const work:WorkRequest={text:spoken||'',local,binding,observed,readOnly:lateRead||failureRevision!==this.failureRevision}
+        if(!workspace||!observed||!spoken||!this.execution.clientFocused?.()||following||
+          !sameBinding(binding,workspace.current())||!officeAgreement(work)){
+          this.unconfirmedEdit(local,mode)
+          this.failureRevision++
+          if(revision===this.previewRevision)this.displaySpeech('','未确认同一个文档对象或内容，已跳过',1800)
+          return
+        }
+        if(revision===this.previewRevision)this.displaySpeech(spoken,undefined,240)
+        this.dispatch(spoken,true,true,work)
+        return
+      }
+      // An addressed office question is restricted to the same visible
+      // document. A different intent on either path cannot turn it into a click.
+      const check = preferClient && inspectionProof(local)
+      if (check || (preferClient && spoken && inspectionProof(spoken))) {
+        const sheet = mode==='spreadsheet' && gridInspection(local)
+        const other = sheet && spoken && gridInspection(spoken)
+        const agreement = sheet && other && alignTableNames(other,sheet)
+        if (!workspace || !spoken || !this.execution.clientFocused?.() ||
+            !sameBinding(binding,workspace.current()) || (!check || check !== inspectionProof(spoken)) && !sameDeckCheck(spoken,local) && !agreement ||
+            !this.admitsWork(local, mode) || !this.admitsWork(spoken, mode)) {
+          if (revision===this.previewRevision) this.displaySpeech('','未确认同一个文档问题，请重说',1800)
+          return
+        }
+        this.dispatch(spoken,true,true,{text:spoken,local,binding,following,observed,readOnly:true})
+        return
+      }
+      // Keep UI queries out of the document and external desktop planners.
+      // Both readings are independently parsed against the same live view.
+      const guiding=!!(guideIntent(local)||spoken&&guideIntent(spoken))
+      const pointing=!!(guideReference(local)||spoken&&guideReference(spoken))
+      const panel=!guiding&&!pointing&&this.clientUI&&preferClient&&!lateRead&&spoken&&
+        !interfaceVeto(spoken)&&!interfaceVeto(local)&&pairedPanel(spoken,local)
+      if(this.clientUI&&preferClient&&!lateRead&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
+          (panel||this.admitsUI(local,mode)||spoken&&this.admitsUI(spoken,mode))){
+            const read = !guiding && !pointing && spoken && pairedInspection(spoken, local, mode)
+            if (
+              !spoken ||
+              !this.execution.clientFocused?.() ||
+              !this.admitsUI(panel || local, mode, true) ||
+              !this.admitsUI(panel || read || spoken, mode, true)
+            ) {
+              this.failureRevision++
+              this.clientUI.unconfirmedList?.(local,binding)
+              if (revision === this.previewRevision) this.displaySpeech('', '未确认客户端操作，已跳过', 1800)
+              return
+            }
+            if (revision === this.previewRevision) this.displaySpeech(spoken, undefined, 240)
+            // Carry the stricter intent across every executor, including the
+            // native document and canvas paths which run before list planning.
+            const readOnly =
+              guiding ||
+              !!read ||
+              !!protectedInterfaceRead(spoken) ||
+              !!protectedInterfaceRead(local) ||
+              failureRevision !== this.failureRevision
+            this.dispatch(spoken, true, true, undefined, {
+              text: panel || read || spoken,
+              local: panel || local,
+              preview,
+              ...(guiding||pointing?{heardAt}:{}),
+              readOnly,
+              binding,
+            })
+            return
+          }
+      if(workspace&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
+          (topicRead||workCandidate(local,mode)||mode==='spreadsheet'&&reviewSeriesCue(local)||workspace.acceptsChoice?.(local)||spoken&&(this.followsTable(spoken,mode)||workCandidate(spoken,mode)||workspace.acceptsChoice?.(spoken)))){
+        // Content cannot fall through to generic desktop automation, even
+        // after a failed recognition, a changed target or a disputed verb.
+        const corroborated=spoken&&mode==='spreadsheet'&&binding?.mode===mode&&!following&&!lateRead&&
+          !deniedWork(local)&&sameBinding(binding,workspace.current())&&matchingSeriesCue(spoken,local)
+        if(!spoken||!this.execution.clientFocused?.()||
+            (!this.admitsWork(local,mode)&&!corroborated)||!this.admitsWork(spoken,mode)){
+          this.unconfirmedEdit(local,mode)
+          if(!deniedWork(local))this.failureRevision++
+          if(revision===this.previewRevision)this.displaySpeech('','未确认文档操作，已跳过',1800)
+          return
+        }
+        if(revision===this.previewRevision)this.displaySpeech(spoken,undefined,240)
+        if(topicRead&&(!this.followsTable(spoken,mode)||!sameBinding(binding,workspace.current())))return
+        if(!topicRead&&binding?.mode==='spreadsheet'&&sameBinding(binding,workspace.current())){
+          const subjects=[...new Set([...tableSubjects(spoken),...tableSubjects(local)])]
+          this.tableTopic=subjects.length?{binding,subjects,expires:Date.now()+30_000}:undefined
+        }
+        const modes=namedModes(spoken)
+        const opening:WorkTransition|undefined=!following&&modes.length===1&&modes[0]!==binding?.mode?
+          {mode:modes[0]!,source:binding}:undefined
+        const next:WorkRequest={text:spoken,local,binding,opening,following,observed,readOnly:!!(topicRead||lateRead)}
+        if(failureRevision!==this.failureRevision&&
+           !(this.scopeMiss?.revision===this.failureRevision&&failureRevision+1===this.failureRevision&&
+             sameBinding(binding,workspace.current())&&independentWork(next,this.scopeMiss.binding,this.scopeMiss.question,this.scopeMiss.fields)))next.readOnly=true
+        this.dispatch(spoken,true,true,next)
+        return
+      }
+      let text = cloud === undefined ? (reviewOnly ? undefined : local) : confirmedTranscript(local,cloud,preferClient)
+      const resolved = text && (stopCommand(text) || endListening(text) || clientCommands(text,preferClient))
+      if (cloud && preferClient && !resolved && this.execution.clientFocused?.()) {
+        // A broad verb can also look like an external desktop task. If both
+        // readings agree on explicit Odyssey controls, resolve those before
+        // handing the user's words to a general-purpose agent.
+        // ASR sometimes inserts a question mark after the imperative
+        // particle 吧/呗. Require the other reading to independently
+        // resolve it. Never strip a question word or relax creation.
+        const reading = cloud.replace(/(?<=[吧呗])[?？]/gu,'，').replace(/，$/u,'')
+        const agreed = agreeOnNavigation(local,reading) ?? deterministicClientPlan(local,reading)
+        if (agreed && independentNavigation({text:agreed,preferClient})) text = agreed
+        else if (reviewOnly) {
+          text = await this.resolveNavigation(local,cloud,revision,signal)
+          if (signal.aborted || this.disposed) return
+        }
+      }
+      if (reviewOnly && text && !stopCommand(text) && !endListening(text) &&
+          (!this.execution.clientFocused?.() || !clientCommands(text,true))) text = undefined
       const current = revision === this.previewRevision
       if (!text) {
         // Briefly show the disputed reading in the panel so the user can
@@ -194,11 +596,43 @@ export class CommandController {
       }
       if (stopCommand(text) || endListening(text)) this.abortRecognition()
       if (endListening(text)) return this.endListening()
+      if (failureRevision !== this.failureRevision && !stopCommand(text) && !independentNavigation({text,preferClient})) {
+        if (current) this.displaySpeech('', '上一步未完成，请重新指定目标', 1800)
+        return
+      }
       this.executeSpoken(text,preferClient,current)
+    }).catch(() => {
+      // The tail is also the starting point for later utterances. Reject
+      // just this turn, make queued edits ineligible, and never retry it as
+      // desktop automation. Do not expose the transcript or provider error.
+      if (signal.aborted || this.disposed) return
+      this.failureRevision++
+      this.tableTopic = undefined
+      this.workspace?.invalidateUndo?.()
+      this.workspace?.clearChoice?.()
+    this.clientUI?.clearChoice?.()
+      this.execution.clearContext?.()
+      if (revision === this.previewRevision) this.displaySpeech('', '未能核对这条指令，已跳过。可以继续说话', 2200)
     }).finally(() => {
+      clearTimeout(timeout)
       queue.count--
       if (!queue.count && this.recognition === queue) this.recognition = undefined
     })
+  }
+
+  // A planner can only select commands grounded in both readings. The
+  // answer itself must never reach the execution or desktop control path.
+  private async resolveNavigation(local:string, cloud:string, revision:number, signal:AbortSignal) {
+    const prompt = clientPlanPrompt(cloud)
+    if (!prompt || !canPlanClient(local) || !this.planNavigation || !this.execution.clientFocused?.()) return
+    if (revision === this.previewRevision) this.update({partial:'',speechHint:'正在理解操作…'})
+    const limit = AbortSignal.any([signal, AbortSignal.timeout(2500)])
+    try {
+      const answer = await this.planNavigation(prompt, limit)
+      if (limit.aborted || !this.execution.clientFocused?.()) return
+      const command = parseClientPlan(cloud,answer)
+      if (command && command === parseClientPlan(local,answer)) return command
+    } catch { /* An unavailable planner is not permission to guess. */ }
   }
 
   private executeSpoken(text: string, preferClient: boolean, preview = true) {
@@ -213,7 +647,36 @@ export class CommandController {
   }
 
   submit(value: string) {
-    if (!this.capture) this.dispatch(value.trim(),false)
+    if (!this.capture) this.dispatch(withoutAddress(value.trim(),this.execution.clientFocused?.()??false),false)
+  }
+
+  // Manual input owns the client. Cancel late cloud finals, queued steps
+  // and list references together, but continue listening for a new request.
+  sceneChanged(reason: 'obscured'|'moved') {
+    this.clientUI?.clearChoice?.()
+    if (!this.task && !this.pending.length && !this.recognition && this.utterance !== 'partial' &&
+      this.view.speech !== 'transcribing' && this.loudFrames < 2) return
+    this.takeOver(reason==='obscured'?'检测到弹窗，已停止操作':'当前页面已切换，请重新指定目标')
+  }
+
+  takeOver(hint = '检测到手动操作，已让出控制') {
+    this.clientUI?.clearChoice?.()
+    // A short command can reach the end-of-speech state before its first
+    // partial. Its delayed transcript still belongs to the old interaction.
+    const phrase = this.utterance === 'partial' || this.utterance==='interrupted'|| this.loudFrames>=2 ||
+      (this.view.speech === 'transcribing' && this.utterance !== 'cancelled')
+    const busy = this.task || this.pending.length || this.recognition || phrase
+    if (phrase) this.utterance = 'cancelled'
+    if (this.game.active) this.game.release()
+    this.execution.clearContext?.()
+    this.workspace?.invalidateUndo?.()
+    if(this.view.workResults)this.update({message:'',workResults:undefined,error:false})
+    if (!busy) {this.feedback();return}
+    this.cancelTasks()
+    this.feedback({line:hint,client:true})
+    this.onStop()
+    this.displaySpeech('', hint, 1600)
+    this.update({running:false,error:false,message:''})
   }
 
   gameRejected() {
@@ -223,15 +686,20 @@ export class CommandController {
     }
   }
 
-  private cancelTasks(keepVoiceReference = false) {
+  private cancelTasks(keepVoiceReference = false, keepChoice=false, retainBoard=false) {
+    if(this.task)this.feedback()
+    if(!keepChoice)this.clientUI?.clearChoice?.(retainBoard)
     this.pending = []
+    this.planning.abort()
+    this.planning = new AbortController()
     this.abortRecognition()
     this.lastSend = ''
     if (!keepVoiceReference) this.intent.reset()
     this.task?.abort()
+    if(this.view.workResults)this.update({workResults:undefined,message:''})
   }
 
-  private dispatch(text: string, spoken: boolean, preferClient = this.execution.clientFocused?.()) {
+  private dispatch(text: string, spoken: boolean, preferClient = this.execution.clientFocused?.(), work?: WorkRequest,ui?:InterfaceCommand) {
     if (this.disposed || !text) return
     if (this.game.active || this.game.recognizes(text)) {
       // Keep the speaker's level reference across a run of game commands.
@@ -242,16 +710,28 @@ export class CommandController {
     }
     if (stopCommand(text)) {
       this.cancelTasks()
+      this.onStop()
+      this.feedback({line:'已停止',client:false})
       this.update({running:false, message:'已停止', error:false})
       return
     }
     if (text.length > 2000) return this.update({error:true, message:'指令过长，请分段操作'})
-    if (!spoken) this.cancelTasks()
+    if (!spoken) this.cancelTasks(false,!!preferClient&&!!this.clientUI?.acceptsChoice?.(text),!!preferClient && !this.task)
     this.latest = text
-    this.update({running:true, message:text, error:false})
     // Keep the window context at the end of dictation. An earlier task may
     // move focus before a queued Odyssey command gets its turn.
-    this.pending.push({ text, preferClient })
+    if(!spoken && preferClient && this.admitsUI(text,this.workContext().mode))ui={text,binding:this.workspace?.current()}
+    if(!spoken && preferClient && this.workspace && !ui) {
+      const binding=this.workspace.current()
+      if(officeAttempt(text)||workCandidate(text,binding?.mode)||this.workspace.acceptsChoice?.(text))work={text,binding}
+    }
+    if(!work)this.workspace?.clearChoice?.()
+    if(!ui)this.clientUI?.clearChoice?.()
+    const chained=(work||ui)&&(this.activeWork||this.activeUI)&&!this.task?.signal.aborted
+    const message=chained?'已排队 · '+(this.pending.length+1)+' 项 · '+text:text
+    this.update({running:true,message,error:false,workResults:chained?this.view.workResults:undefined})
+    this.pending.push({ text, preferClient, work, ui })
+    if(work && this.activeWork && this.pending.length<=2)this.workspace?.prepare?.(work,this.planning.signal)
     this.forwardSpeech()
     this.startDrain()
   }
@@ -259,10 +739,10 @@ export class CommandController {
   // While the model is working, send speech straight into its next step.
   // Only setup, a target switch or cancellation needs a separate run.
   private forwardSpeech() {
-    if (!this.task || this.task.signal.aborted) return
+    if (!this.task || this.task.signal.aborted || this.activeWork || this.activeUI) return
     while (this.pending.length) {
-      const { text, preferClient } = this.pending[0]!
-      if (clientCommands(text, preferClient) || !this.execution.steer?.(text)) break
+      const { text, preferClient, work, ui } = this.pending[0]!
+      if (work || ui || preferClient && this.clientUI || clientCommands(text, preferClient) || !this.execution.steer?.(text,preferClient)) break
       this.pending.shift()
     }
   }
@@ -271,20 +751,70 @@ export class CommandController {
     if (this.draining || !this.pending.length) return
     this.draining = Promise.resolve().then(async () => {
       while (this.pending.length) {
-        const { text, preferClient } = this.pending.shift()!
+        const { text, preferClient, work, ui } = this.pending.shift()!
         const task = this.task = new AbortController()
+        this.activeWork = work
+        this.activeUI=!!ui
+        const client = !!(ui || work || preferClient)
+        const slow = this.reply
+          ? setTimeout(() => {
+              if (this.task === task && !task.signal.aborted && !this.pending.length)
+                this.feedback({ line: '正在核对…', client, progress: true })
+            }, 450)
+          : undefined
+        const next = this.pending[0]?.work
+        if(work && next)this.workspace?.prepare?.(next,this.planning.signal)
         try {
-          const result = await this.execution.run(text, task.signal, label => {
+          const progress = (label:string) => {
             if (!task.signal.aborted && !this.pending.length) this.update({message:label + ' · ' + this.latest})
-          }, () => this.forwardSpeech(), preferClient)
-          if (!task.signal.aborted && !this.pending.length) this.update({running:false, message:result, error:false})
+          }
+          const result = ui ? await this.clientUI!.run(ui,task.signal,progress)
+            : work ? await this.workspace!.run(work,task.signal,progress)
+            : await this.execution.run(text, task.signal, progress, () => this.forwardSpeech(), preferClient)
+          if(!task.signal.aborted){
+            this.feedback({line:result,client})
+            if(work||ui)this.workResult(result)
+            else if(!this.pending.length)this.update({running:false,message:result,error:false,workResults:undefined})
+          }
         } catch (error) {
           if (!task.signal.aborted) {
-            this.cancelTasks()
-            this.update({running:false, error:true,
-              message:error instanceof Error ? error.message.slice(0, 300) : '操作中断，请检查目标窗口'})
+            if (error instanceof ManualTakeover) { this.takeOver(); continue }
+            this.failureRevision++
+            // Only a scope miss or verified, unchanged field/read may leave a
+            // separately addressed assignment eligible. Never release an
+            // existing read-only restriction or a failed save/transition.
+            this.scopeMiss = (error instanceof UnresolvedWorkScope || error instanceof UnansweredRead || error instanceof UnappliedField) && work?.binding &&
+              (!work.readOnly || (error instanceof UnansweredRead && clearQuestion(work))) &&
+              !work.opening && !work.following && !work.observed?.office &&
+              sameBinding(work.binding,this.workspace?.current())
+              ? {revision:this.failureRevision,binding:work.binding,question:error instanceof UnansweredRead,fields:error instanceof UnappliedField} : undefined
+            this.pending = this.pending.filter(item=>{
+              if(item.ui){item.ui.readOnly=true;return true}
+              if(work && item.work){
+                if(!this.scopeMiss||!independentWork(item.work,this.scopeMiss.binding,this.scopeMiss.question,this.scopeMiss.fields))item.work.readOnly=true
+                return true
+              }
+              return independentNavigation(item)
+            })
+            this.lastSend = ''
+            this.intent.reset()
+            task.abort()
+            const message=error instanceof Error ? error.message.slice(0, 300) : '操作中断，请检查目标窗口'
+            this.feedback({line:message,client,error:true})
+            if(work||ui){
+              this.workResult(message,true)
+              continue
+            }
+            if (this.pending.length) {
+              this.update({running:true, error:false, message:this.pending[0]!.text})
+              continue
+            }
+            this.update({running:false,error:true,message,workResults:undefined})
           }
         } finally {
+          clearTimeout(slow)
+          this.activeWork = undefined
+          this.activeUI=false
           this.task = undefined
         }
       }
@@ -298,6 +828,8 @@ export class CommandController {
     this.endListening()
     this.pressed = false
     this.cancelTasks()
+    this.onStop()
+    this.feedback({line:'已停止',client:false})
     this.update({running:false, message:'已停止', error:false})
   }
 

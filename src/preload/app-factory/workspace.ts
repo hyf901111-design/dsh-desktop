@@ -378,6 +378,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       preview=mountAppFactoryPreview(frameHost,displayHtml,{initial,apply:change=>{
         const write=storageQueue.then(()=>projects.updateData(p.owner,p.id,scope,change))
         storageQueue=write.catch(e=>{if(current(p))report(e)})
+        return write
       }}, {owner:p.owner,projectId:p.id,scope,open:openFactoryBundle}, assetReader(p,scope), readFactoryPreviewLibrary, true,
         { readCompareKnowledgeFile,
           takeDemoAnalysis() {
@@ -524,7 +525,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       title.id='af-running-app-title'
       root.setAttribute('aria-labelledby',title.id)
       heading.append(icon,title)
-      mountRunBack()
+      if(p.hideBackButton!==true)mountRunBack()
       header.append(heading,managementButton(p))
       if(p.html)void mountPreview(p,content,'published').catch(e=>{if(current(p))report(e)})
     } else if(p && (next==='board' || next==='preview')) {
@@ -883,7 +884,6 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     if (draft) doc.body.dataset.appFactoryNewProject = draft.id
     else delete doc.body.dataset.appFactoryNewProject
     host.open('app-factory',appId,appId?'visit':'switch')
-    if(appId)mountRunBack()
     if(appId && chatScope?.projectId!==appId)setChatScope()
     if(draft){startNewApp(draft);return}
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
@@ -897,6 +897,11 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       if(mark!==epoch || !active())return
       if(!snapshot)throw Error('此应用的发布版本无法读取。')
       change('run',snapshot)
+    } catch(error) {
+      // The published snapshot owns navigation. Avoid flashing a back button
+      // while it loads, but keep a way out when the snapshot cannot open.
+      if(mark===epoch && active())mountRunBack()
+      throw error
     } finally { opening.remove() }
   }
   async function loadPublished(owner:string,id:string,listing?:ReturnType<typeof getFactoryApp>) {

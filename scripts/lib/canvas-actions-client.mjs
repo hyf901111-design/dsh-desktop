@@ -51,6 +51,8 @@ export function patchCanvasActionsClient(source) {
   // Explicit references also own the tool selection. A stale canvas selection
   // must not add another component to the current request's bound IDs.
   source = source.replace('...attempt.artifacts.map(n=>n.id),...currentSelection.selectedNodeIds', '...attempt.artifacts.map(n=>n.id),...(attempt.files.length || attempt.artifacts.length ? [] : currentSelection.selectedNodeIds)')
+  // Preserve the current selection on inspection, even in a patched build.
+  source=source.replace("if(request.method==='inspect')result.selectedIds=", "if(request.method==='inspect'&&!request.liveSelection)result.selectedIds=")
   const definitions=start+'\n'+readFileSync(new URL('../../packages/dsh-research-task-runtime/canvas-actions.js',import.meta.url),'utf8').replace(/^export /gm,'')+'\n'+canvasWorkspaceActions.toString()+'\n'+ResearchCanvasActionReceipt.toString()+'\n'+end+'\n'
   if(source.includes(start)){const a=source.indexOf(start),b=source.indexOf(end,a);return (source.slice(0,a)+definitions+source.slice(b+end.length+1)).replace("if(method!=='inspect'&&result.status!=='unchanged')","if(method!=='inspect'&&result.status!=='unchanged'&&options?.silent!==true)").replace("{isCancelled:request.isCancelled}","{isCancelled:request.isCancelled,silent:request.source==='component-data-refresh'}")}
   source=replace(source,'function createResearchWorkspaceSession(storage, sessionId) {',definitions+'function createResearchWorkspaceSession(storage, sessionId) {')
@@ -89,7 +91,7 @@ export function patchCanvasActionsClient(source) {
           const workspace=researchWorkspaces.sessions.get(request.sessionId);
           if(!workspace)throw Error('画板未打开，请从画板右侧重新发送指令。');
           const result=await workspace.canvasAction(request.method,request.args,{isCancelled:request.isCancelled,silent:request.source==='component-data-refresh'});
-          if(request.method==='inspect')result.selectedIds=request.selectedIds.filter(id=>workspace.getSnapshot().files.some(n=>n.id===id)||workspace.getSnapshot().artifacts.some(n=>n.id===id));
+          if(request.method==='inspect'&&!request.liveSelection)result.selectedIds=request.selectedIds.filter(id=>workspace.getSnapshot().files.some(n=>n.id===id)||workspace.getSnapshot().artifacts.some(n=>n.id===id));
           return result;
         });
       },'Sherlock canvas actions');`)

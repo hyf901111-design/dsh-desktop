@@ -327,3 +327,10 @@ it('saves a group schedule once and dispatches it only for the originating accou
   await runner.tick()
   expect(rpc.mock.calls.map(([method]) => method)).toContain('session.prompt')
 })
+
+it('rechecks the visible task revision inside the run claim before dispatch',async()=>{
+  const {store}=await fixture()
+  const task=await store.save(input)
+  await expect(store.claim(task.id,false,()=>{throw Error('stale view')})).rejects.toThrow('stale view')
+  expect(store.list()[0]?.runs).toEqual([])
+})

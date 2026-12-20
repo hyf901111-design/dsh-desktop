@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { strFromU8, unzipSync } from 'fflate'
-import { renderSkillArtifact, selectCloudSkill, selectInstructionSkill, skillAnswer } from '../services/messaging/cloud-skills.js'
+import { nativeSkills, renderSkillArtifact, selectCloudSkill, selectInstructionSkill, skillAnswer } from '../services/messaging/cloud-skills.js'
 
 const ppt = 'builtin:efund-ppt-maker'
 const report = 'builtin:ework-equity-research'
@@ -8,6 +8,24 @@ const profile = { skillIds: [ppt, report] }
 const draft = { title: '模拟收入<对比>', subtitle: 'A & B', sections: [{ heading: '经营变化', points: ['收入增长25% & 毛利率30%'] }] }
 
 describe('cloud assistant skill dispatch and rendering', () => {
+  it('dispatches exactly one selected text skill from the current request without granting device access', () => {
+    const owner = { skillIds: nativeSkills }
+    for (const [name, query] of [
+      ['基础金融分析逻辑', '能分析这份财报吗'],
+      ['基础数据源', '帮我核对数据来源'],
+      ['工作台组件生成', '请设计一张交互看板']
+    ]) {
+      const selected = selectInstructionSkill(owner, query)
+      expect(selected.name).toBe(name)
+      expect(selected.instructions.length).toBeGreaterThan(80)
+      expect(selectInstructionSkill({ skillIds: [selected.id] }, '请使用「' + name + '」回答').id).toBe(selected.id)
+      expect(selectInstructionSkill({ skillIds: [] }, query)).toBeUndefined()
+      expect(selectInstructionSkill(owner, query, true)).toBeUndefined()
+    }
+    for (const query of ['不要使用基础数据源', '怎么调用基础金融分析逻辑', '> 请用工作台组件生成', '帮我做财务分析并核对数据来源']) {
+      expect(selectInstructionSkill(owner, query), query).toBeUndefined()
+    }
+  })
   it('matches owner-defined instructions by name or description without dispatching quoted or ambiguous requests', () => {
     const skill = { name: 'meeting-notes', description: '整理会议纪要' }
     const owner = { instructionSkills: [skill] }

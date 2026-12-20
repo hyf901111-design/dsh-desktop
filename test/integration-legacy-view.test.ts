@@ -47,7 +47,7 @@ it('rescans in place and reselects a complete package through the normal file ch
   f.click('[data-action=legacy-reselect]'); await f.settle()
   expect(f.calls.at(-1)).toEqual({ type: 'preview-skill' })
   expect(f.document.querySelector('[role=dialog]')).toBeNull()
-  expect(f.document.querySelector('h1')?.textContent).toBe('导入技能')
+  expect(f.document.querySelector('.ig-heading h1')?.textContent).toBe('导入技能')
 })
 it('does not publish a delayed source-open failure into a different account view', async () => {
   const f = await fixture(); let reject!: (reason: Error) => void

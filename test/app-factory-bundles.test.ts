@@ -39,6 +39,20 @@ describe('read-only app bundle registry', () => {
   })
   afterEach(async () => {await rm(directory,{recursive:true,force:true})})
 
+  it('revokes queued opens on removal and clears exactly the two app origins even after restart', async () => {
+    const draft=await registry.open(request)
+    const live=await registry.open({...request,scope:'published'})
+    let resume!:(value:boolean)=>void
+    const delayed=new FactoryBundleRegistry(directory,()=>profile,()=>new Promise(resolve=>{resume=resolve}))
+    const opening=delayed.open(request)
+    const cleared:string[]=[]
+    await delayed.releaseProject(profile,appId,{clearStorageData:async opts=>{cleared.push(opts!.origin!)}})
+    resume(true)
+    await expect(opening).rejects.toThrow()
+    expect(delayed.allowsNavigation(draft.url)).toBe(false)
+    expect(cleared.sort()).toEqual([draft.origin,live.origin].sort())
+  })
+
   it('isolates accounts, projects and releases and preserves a project origin across registrations', async () => {
     const original=await registry.open(request)
     const published=await registry.open({...request,scope:'published'})

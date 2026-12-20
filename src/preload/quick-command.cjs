@@ -4,6 +4,13 @@ const { createCommandMarkMotion } = require('./command-mark.ts')
 
 window.addEventListener('DOMContentLoaded', () => {
   const $ = id => document.getElementById(id)
+  const reply = $('reply')
+  if (reply) {
+    ipcRenderer.on('quick-command:reply', (_, line) => {
+      reply.textContent = typeof line === 'string' ? line : ''
+    })
+    return
+  }
   const close = $('close')
   if (close) {
     close.onclick = () => window.close()
@@ -27,28 +34,37 @@ window.addEventListener('DOMContentLoaded', () => {
     $('more').setAttribute('aria-expanded', String(yes))
     $('more').title = yes ? '收起结果' : '展开结果'
     $('full').hidden = !yes
-    $('full').textContent = yes ? state.message : ''
+    $('full').textContent = yes ? (state.workResults?.join('\n') || state.message) : ''
     dispatch('expand', yes)
   }
 
   function render() {
     const text = !state.speech && !!input.value.trim()
     const message = input.value || state.speech && state.speech !== 'listening' ? '' : state.speechHint || state.message || ''
-    input.placeholder = message ? '' : state.speech ? ({authorizing:'正在开启麦克风…', listening:state.recognition === 'cloud' ? '正在聆听 · 豆包 Seed ASR' : state.recognition === 'fallback' ? '正在聆听 · 本机识别' : '正在聆听…', transcribing:'正在识别…'})[state.speech]
+    input.placeholder = message ? '' : state.speech ? ({authorizing:'正在开启麦克风…', listening:state.streaming || state.recognition === 'cloud' && state.cloudTurn === state.turn ? '正在聆听 · 豆包 Seed ASR' : state.recognition === 'fallback' ? '正在聆听 · 本机识别' : '正在聆听…', transcribing:'正在识别…'})[state.speech]
       : '控制电脑'
     $('send').hidden = !text
     $('mic').hidden = text
     $('stop').hidden = !(state.speech || state.running)
     $('send').title = state.running ? '停止当前任务并发送新指令' : '发送指令'
     $('mic').classList.toggle('active', !!state.speech)
+    // A previous cloud result does not establish the next phrase's source.
+    $('mic').dataset.source = !state.speech ? '' : state.streaming ? 'streaming' : state.recognition || ''
+    // Non-persistent turn counters distinguish a delayed cloud result
+    // from the phrase currently being spoken, without keeping transcripts.
+    $('mic').dataset.turn = String(state.turn ?? 0)
+    $('mic').dataset.cloudTurn = String(state.cloudTurn ?? 0)
     const recognition = state.recognition === 'cloud' ? ' · 豆包 Seed ASR 已返回 ' + state.cloudResults + ' 次结果'
       : state.recognition === 'waiting' ? ' · 等待豆包识别结果' : state.recognition === 'fallback' ? ' · 本次使用本机识别' : ''
     $('mic').title = state.speech ? '停止监听' + recognition + (state.streaming ? ' · 豆包 Seed ASR 流式识别中' : '') :
       (shortcut ? '连续语音控制 · '+shortcut : '快捷键被占用，点击说话') + (cloud ? ' · 登录后使用豆包 Seed ASR 识别指令' : '')
     $('status').textContent = message
+    $('status').dataset.result = message && !state.speechHint && state.error ? 'error' : ''
     $('status').classList.toggle('busy', !!state.running)
     $('more').hidden = true
-    $('more').hidden = !!state.speechHint || !message || $('status').scrollWidth <= $('status').clientWidth
+    const history = state.workResults?.length > 1 || (state.running && state.workResults?.length)
+    $('more').hidden = !!state.speechHint || !message || (!history && $('status').scrollWidth <= $('status').clientWidth)
+    if (history) $('more').title = '查看最近的操作结果'
     if ($('more').hidden) expand(false)
   }
 
@@ -57,8 +73,10 @@ window.addEventListener('DOMContentLoaded', () => {
     dispatch('submit', input.value)
     input.value = ''
     render()
-    input.focus()
   }
+  input.addEventListener('pointerdown', event => {
+    if (event.isTrusted && !input.readOnly && event.button === 0) dispatch('edit')
+  })
   input.oninput = render
   $('send').onclick = submit
   $('mic').onclick = () => dispatch('mic')
@@ -80,7 +98,6 @@ window.addEventListener('DOMContentLoaded', () => {
     shortcut = value
     cloud = useCloud === true
     render()
-    input.focus()
   })
   ipcRenderer.on('quick-command:state', (_, next) => {
     const previous = state
@@ -99,7 +116,7 @@ window.addEventListener('DOMContentLoaded', () => {
       input.value = state.partial
       input.scrollLeft = input.scrollWidth
     }
-    if (state.streaming === previous.streaming && state.recognition === previous.recognition && state.cloudResults === previous.cloudResults && !!state.partial === !!previous.partial && state.speechHint === previous.speechHint && state.message === previous.message && state.speech === previous.speech && state.running === previous.running) return
+    if (state.error === previous.error && state.streaming === previous.streaming && state.recognition === previous.recognition && state.cloudResults === previous.cloudResults && state.turn === previous.turn && !!state.partial === !!previous.partial && state.speechHint === previous.speechHint && state.message === previous.message && state.workResults?.length === previous.workResults?.length && state.workResults?.[0] === previous.workResults?.[0] && state.speech === previous.speech && state.running === previous.running) return
     expand(false)
     render()
   })

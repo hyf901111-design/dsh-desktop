@@ -30,6 +30,9 @@ export function createQuotaRing(doc: Document) {
   return svg
 }
 
+const ringHints = new WeakMap<HTMLElement,string>()
+export function displayedRingHint(trigger: HTMLElement) { return ringHints.get(trigger) }
+
 export function updateQuotaRing(trigger: HTMLButtonElement, quota: ExploreQuota | undefined, label: string, english: boolean) {
   const svg = trigger.querySelector<SVGElement>('.odyssey-quota-ring')
   if (!svg) return
@@ -38,12 +41,27 @@ export function updateQuotaRing(trigger: HTMLButtonElement, quota: ExploreQuota 
   trigger.toggleAttribute('data-quota-low', ratio !== undefined && ratio > 0 && ratio < .1)
   trigger.toggleAttribute('data-quota-empty', ratio === 0)
   trigger.style.setProperty('--odyssey-quota-offset', String(100 - (ratio ?? 0) * 100))
-  const description = ratio === undefined ? undefined : english ?
-    `${label} · 5h remaining ${quotaPercent(ratio)}%` : `${label} · 5 小时剩余用量 ${quotaPercent(ratio)}%`
+  const hint =
+    ratio === undefined
+      ? undefined
+      : english
+        ? `5h remaining ${quotaPercent(ratio)}%`
+        : `5 小时剩余用量 ${quotaPercent(ratio)}%`
+  const description = hint && `${label} · ${hint}`
+  if (!hint || quota?.paused) ringHints.delete(trigger)
+  else ringHints.set(trigger, hint)
   trigger.title = description ?? ''
   trigger.setAttribute('aria-label', label)
   if(description)trigger.setAttribute('aria-description',description)
   else trigger.removeAttribute('aria-description')
+}
+
+const displayed = new WeakMap<HTMLElement, { fiveHour: string; week: string }>()
+
+// Keep the same precision and reset wording as the card. No balances,
+// subscription details, request times or owner IDs leave the renderer.
+export function displayedUsage(card: HTMLElement) {
+  return displayed.get(card)
 }
 
 export function renderExploreQuota(panel: HTMLElement, quota: ExploreQuota | undefined, state: 'loading' | 'unavailable', english: boolean) {
@@ -66,7 +84,9 @@ export function renderExploreQuota(panel: HTMLElement, quota: ExploreQuota | und
   planName.textContent = 'Mini Trial Subscription'
   plan.append(planLabel, planName)
   card.append(plan)
-  for (const [label, entry] of [[word('5 小时用量','5-hour usage'), quota.fiveHour], [word('周用量','Weekly usage'), quota.week]] as const) {
+  const readings = { fiveHour: '', week: '' }
+  for (const [window, label] of [['fiveHour',word('5 小时用量','5-hour usage')], ['week',word('周用量','Weekly usage')]] as const) {
+    const entry = quota[window]
     const ratio = quotaRatio(entry), percent = quotaPercent(ratio)
     const row = doc.createElement('section'), body = doc.createElement('div'), heading = doc.createElement('div')
     row.className = 'odyssey-explore-quota-row'; body.className = 'odyssey-explore-quota-meter'; heading.className = 'odyssey-explore-quota-heading'
@@ -82,6 +102,7 @@ export function renderExploreQuota(panel: HTMLElement, quota: ExploreQuota | und
         hours ? word(`${hours} 小时后重置`, `Resets in ${hours}h`) : word(`${minutes} 分钟后重置`, `Resets in ${minutes}m`)
       if (entry.resetAt) reset.title = new Date(entry.resetAt * 1000).toLocaleString(english ? 'en' : 'zh-CN')
     }
+    readings[window] = label + word('剩余 ', ' remaining ') + percent + '% · ' + reset.textContent
     heading.append(name,reset)
     const track = doc.createElement('div'), progress = doc.createElement('i')
     track.className = 'odyssey-explore-quota-track'
@@ -95,5 +116,6 @@ export function renderExploreQuota(panel: HTMLElement, quota: ExploreQuota | und
     number.textContent = percent + '%';remaining.textContent = word('剩余用量','Remaining')
     balance.append(number,remaining);row.append(body,balance);card.append(row)
   }
+  displayed.set(card, readings)
   panel.replaceChildren(card)
 }

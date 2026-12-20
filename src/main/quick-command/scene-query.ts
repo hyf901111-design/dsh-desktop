@@ -1,0 +1,144 @@
+import {
+  safeInterfaceQuery,
+  type InterfaceProbe,
+  type InterfaceSnapshot,
+  type InterfaceChange,
+  type InterfaceList,
+} from '../../shared/command-interface'
+import { assertSearchLiteral } from './interface-batch'
+import {sameBinding} from './workspace-intent'
+import { LiteralQuestion } from './literal-question'
+import type { InterfaceCommand } from './interface-native'
+import { syllables } from './interface-sounds'
+
+const uncertain = '未能在同一列表中核实关键词，请再说一遍，未修改筛选'
+const explicit = /[“”‘’「」"'《》]|原样|逐字|字面|就搜|一字不差|精确/u
+
+// No DOM strings are submitted to a model. Bound both cost and privacy:
+// whole tokens only, in the list the user is actually searching. A matching
+// pronunciation may propose a spelling but never authorizes filling it.
+function alternative(word: string, names: string[]) {
+  if (!/^\p{Script=Han}{2,10}$/u.test(word)) return
+  const sound = syllables(word)
+  const choices = new Set<string>()
+  for (const row of names) {
+    if (!safeInterfaceQuery(row)) continue
+    // Iterate by token boundaries rather than combining text from rows.
+    for (const run of row.match(/\p{Script=Han}+/gu) ?? []) {
+      const phones = '.' + syllables(run) + '.'
+      const needle = '.' + sound + '.'
+      for (let start = phones.indexOf(needle); start >= 0; start = phones.indexOf(needle, start + 1)) {
+        const i = phones.slice(0, start).split('.').length - 1
+        const candidate = run.slice(i, i + word.length)
+        if (candidate.length !== word.length || !LiteralQuestion.literals(word, candidate)) continue
+        choices.add(candidate)
+        if (choices.size > 1) throw Error(uncertain)
+      }
+    }
+  }
+  return [...choices][0]
+}
+
+function infer(word: string, group: InterfaceList | undefined) {
+  const measure = /^(\p{Script=Han})(?:这个|这一个|那一个|那个)?字$/u.exec(word)
+  const content = /^(\p{Script=Han}{2,10})的(?:内容|相关内容)$/u.exec(word)
+  const noun = measure?.[1] ?? content?.[1]
+  if (!group || group.count !== group.names.length || group.count > 120 || group.names.some((n) => !n)) {
+    if (noun) throw Error(uncertain)
+    return { term: word }
+  }
+  const matches = (s: string) => group.names.some((name) => name.includes(s))
+  if (matches(word)) return { term: word }
+  if (measure && noun) {
+    // Never cut a lexical word ending in 字 (such as 数字). Require a
+    // standalone character AND evidence in the target list.
+    if (word.length === 2 && [...new Intl.Segmenter('zh', { granularity: 'word' }).segment(word)].length === 1)
+      return { term: word }
+    if (!matches(noun)) throw Error(uncertain)
+    return { term: noun }
+  }
+  const term = noun ?? word
+  return { term, other: matches(term) ? undefined : alternative(term, group.names) }
+}
+
+// Resolve a scoped search *before* changing categories. The ordinary
+// client token still guards the write. A later spoken choice must reacquire
+// the same revision and re-derive both candidates from current evidence.
+export async function groundQuery(
+  request: InterfaceCommand,
+  steps: InterfaceChange[] | undefined,
+  view: InterfaceSnapshot,
+  probe: InterfaceProbe,
+  signal: AbortSignal,
+  check: () => void,
+) {
+  const answer = request.confirmed?.field === 'list.query' ? request.confirmed : undefined
+  const search = steps?.find((step) => step.field === 'search')
+  if (
+    !steps ||
+    !search?.value ||
+    request.readOnly ||
+    !request.local ||
+    !request.binding ||
+    explicit.test(request.text) ||
+    explicit.test(request.local) ||
+    view.busy ||
+    !['scheduled', 'integrations'].includes(view.surface) ||
+    request.binding.mode !== view.surface
+  ) {
+    if (answer) throw Error(uncertain)
+    return view
+  }
+  const word = search.value
+  if (!/^\p{Script=Han}{2,16}$/u.test(word)) {
+    if (answer) throw Error(uncertain)
+    return view
+  }
+  const category = steps.find((step) => step.field === 'category')
+  let group = view.groups?.results
+  if (category && category.value !== view.selected?.category) {
+    const updated = await probe({ token: view.token, readCategory: category.value }, signal)
+    check()
+    if (updated.busy || updated.surface !== view.surface || updated.selected?.category !== view.selected?.category)
+      throw Error(uncertain)
+    view = updated
+    group = view.categoryPreview?.id === category.value ? view.categoryPreview.results : undefined
+  }
+  const { term, other } = infer(word, group)
+  if (answer && (!other || ![term, other].includes(answer.term))) throw Error(uncertain)
+  if (other && !answer) {
+    assertSearchLiteral(other)
+    throw new LiteralQuestion(
+      request.binding,
+      { field: 'list.query', revision: view.token },
+      [request.text, request.local],
+      [term, other],
+    )
+  }
+  const value = answer?.term ?? term
+  if (!safeInterfaceQuery(value)) throw Error(uncertain)
+  assertSearchLiteral(value)
+  search.value = value
+  return view
+}
+
+
+// If the speaker picked a different spelling, a subsequent "keep this
+// keyword" may be transcribed the same way again. Carry only the pair
+// they actually disambiguated and only for checking the existing filter.
+// Never rewrite a new search, a quoted verbatim value, or a title.
+export function confirmedSearch({confirmed,binding}:InterfaceCommand,view:InterfaceSnapshot){
+  if(!binding||!view.listRevision||view.busy||!view.searchMatches || confirmed?.field!=='list.query'||!confirmed.heard)return
+  const {heard,term}=confirmed
+  const revision=view.listRevision
+  const expires=Date.now()+25000
+  return {
+    matches(request:InterfaceCommand,current:InterfaceSnapshot){
+      return Date.now()<expires && !current.busy && current.listRevision===revision && current.surface===binding.mode &&
+        sameBinding(binding,request.binding)
+    },
+    expected({text,local}:InterfaceCommand,requested:string){
+      return requested===heard && local && !explicit.test(text) && !explicit.test(local)?term:requested
+    }
+  }
+}

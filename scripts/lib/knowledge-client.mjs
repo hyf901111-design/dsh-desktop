@@ -259,6 +259,69 @@ export function installKnowledgeReferences({sessions,getInput,getPending,getRigh
  }
 }
 
+// Native tabs own activation, keyboard focus, split layout and session restore.
+// Only the active account's listed, explicitly added apps may be registered.
+export function installFactorySidebarTabs({service,document:doc=document,React}) {
+ const win=doc.defaultView
+ const registered=new Map()
+ const prefix='odyssey-factory-app-'
+ let syncing=false,ready=false
+ function FactoryPanel({tab,visible}){
+  const ref=React.useRef(null),id=tab.type.slice('odyssey-'.length)
+  React.useLayoutEffect(()=>{
+   const host=ref.current
+   host.dispatchEvent(new win.Event('odyssey:factory-panel-mount',{bubbles:true}))
+   return ()=>host.dispatchEvent(new win.Event('odyssey:factory-panel-dispose'))
+  },[id])
+  return React.createElement('div',{ref,'data-factory-panel-app':id,'data-panel-visible':visible,
+   style:{width:'100%',height:'100%',position:'relative',overflow:'hidden',minWidth:0,minHeight:0}})
+ }
+ const reconcile=()=>{
+  if(syncing||!ready)return
+  syncing=true
+  try{
+   const {state,sessionId}=service.getSnapshot()
+   function visit(node){
+    if(node?.kind==='leaf')for(const tab of [...node.tabs]){
+     if(!tab.type?.startsWith(prefix))continue
+     const item=registered.get(tab.type)
+     if(!item)service.closeTab?.(tab.id,{sessionId})
+     else if(tab.title!==item.name)service.updateTab?.(tab.id,{title:item.name},{sessionId})
+    }
+    else node?.children?.forEach(visit)
+   }
+   visit(state?.splits)
+   visit(state?.bottomSplits)
+  }finally{syncing=false}
+ }
+ const refresh=()=>{
+  const apps=win.dshDesktop?.appFactoryPanelTabs?.()
+  if(!Array.isArray(apps) && !ready)return
+  ready=true
+  const wanted=new Map((apps??[]).map(app=>['odyssey-'+app.id,app.name]))
+  for(const [id,item] of registered){
+   if(wanted.get(id)===item.name)continue
+   registered.delete(id)
+   item.dispose()
+  }
+  for(const [id,name] of wanted)if(!registered.has(id)){
+   const dispose=service.registerTab({id,title:()=>name,order:105,single:true,component:FactoryPanel,
+    createTab:()=>({tab:{id,type:id,title:name,meta:{sherlockPanel:'right'}}})})
+   registered.set(id,{name,dispose})
+  }
+  reconcile()
+ }
+ win.addEventListener('odyssey:factory-catalog-changed',refresh)
+ const off=service.subscribeState?.(reconcile)
+ refresh()
+ return ()=>{
+  off?.()
+  win.removeEventListener('odyssey:factory-catalog-changed',refresh)
+  for(const item of registered.values())item.dispose()
+  registered.clear()
+ }
+}
+
 export function installKnowledgeSidebar({service,document:doc=document}) {
  const libraryId='sherlock-knowledge-library'
  const off=service.registerTab({
@@ -334,7 +397,7 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
  }
  const visibilitySubscription=service.subscribeState?.(publishMessagingAiVisibility)
  const openGame=event=>{
-  const type=event.type==='odyssey:open-sirens'?'odyssey-sirens':'odyssey-cyclops'
+  const type=event.type.replace('odyssey:open-','odyssey-')
   if(!service.getTab?.(type))return
   const target=scope()
   service.openTab({type,meta:{sherlockPanel:'right'}},target)
@@ -366,20 +429,16 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
   const native=typeof doc.defaultView?.dshDesktop?.knowledgeFilePreview==='function'
   const target=scope()
   if(cloud&&(!native||!validCloudName(detail.name)))return
-  service.openTab({id:'knowledge-file:'+detail.id,type:native?'editor':'sherlock-knowledge-file',title:detail.name,
+  const tabId='knowledge-file:'+detail.id
+  service.openTab({id:tabId,type:native?'editor':'sherlock-knowledge-file',title:detail.name,
    ...(native?{path:'knowledge/'+detail.id+'/'+detail.name}:{}),meta:{fileId:detail.id,sherlockPanel:'right',treeOpen:false}},target)
-  if(cloud){
-   const tabId='knowledge-file:'+detail.id
+  if(native){
    service.activateTab?.(tabId,target)
-   cloudTabs.set(JSON.stringify([target.sessionId,tabId]),{fileId:detail.id,tabId,target})
-   revealNativeToggle()
+   if(cloud)cloudTabs.set(JSON.stringify([target.sessionId,tabId]),{fileId:detail.id,tabId,target})
+   doc.dispatchEvent(new win.CustomEvent('sherlock:knowledge-preview-reopen',{detail:detail.id}))
   }
-  if(native)doc.dispatchEvent(new doc.defaultView.CustomEvent('sherlock:knowledge-preview-reopen',{detail:detail.id}))
-  if(typeof service.setPanelState==='function')service.setPanelState({open:true},target)
-  else {
-   const toggle=doc.querySelector('[data-odyssey-panel-entry="right"]')
-   if(toggle?.getAttribute('aria-expanded')==='false')toggle.click()
-  }
+  service.setPanelState?.({open:true},target)
+  revealNativeToggle()
   event.preventDefault()
  }
  const activate=()=>service.activateTab?.('sherlock-research-conversation',scope())
@@ -428,6 +487,7 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
  doc.addEventListener('sherlock:knowledge-cloud-file-changed',updateCloudTabs)
  doc.addEventListener('odyssey:open-cyclops',openGame)
  doc.addEventListener('odyssey:open-sirens',openGame)
+ doc.addEventListener('odyssey:open-ithaca',openGame)
  doc.addEventListener('sherlock:knowledge-library-open-tab',openLibrary)
  doc.addEventListener('sherlock:knowledge-activate-chat',activate)
  doc.addEventListener('sherlock:workspace-new-session',activateNewSession)
@@ -455,6 +515,7 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
  doc.removeEventListener('sherlock:knowledge-cloud-file-changed',updateCloudTabs)
   doc.removeEventListener('odyssey:open-cyclops',openGame)
   doc.removeEventListener('odyssey:open-sirens',openGame)
+  doc.removeEventListener('odyssey:open-ithaca',openGame)
   doc.removeEventListener('sherlock:knowledge-library-open-tab',openLibrary)
   doc.removeEventListener('sherlock:knowledge-activate-chat',activate)
   doc.removeEventListener('sherlock:workspace-new-session',activateNewSession)
@@ -628,6 +689,7 @@ export function patchKnowledgeConversation(input) {
   scope.effect(()=>scope.get('commandUi').register(references.command),'Knowledge Base slash command');
   scope.effect(()=>scope.get('inputTriggers').registerSource((${knowledgeReferenceCodec.toString()})()),'Knowledge Base reference codec');
  });
+ ctx.inject(['betterSidebar'],scope=>scope.effect(()=>(${installFactorySidebarTabs.toString()})({service:scope.get('betterSidebar'),React:react}),'Published app sidebar tabs'));
  ctx.inject(['betterSidebar'],scope=>scope.effect(()=>(${installKnowledgeSidebar.toString()})({service:scope.get('betterSidebar')}),'Knowledge Base sidebar tabs'));`)
  }
  // Store the undo data in one line comment. The anchor strings may contain block comments.

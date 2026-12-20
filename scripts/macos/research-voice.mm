@@ -28,8 +28,558 @@ static double Now() {
   return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+// The native pause may precede the last few words. A partial can only
+// retain the current clip for a quantitative question, not for an
+// imperative. The controller additionally checks the workbook and topic.
+static bool WorkbookInspection(NSString *text, bool partial) {
+  NSString *s = [[text componentsSeparatedByCharactersInSet:
+      [NSCharacterSet characterSetWithCharactersInString:@"，,。"]] componentsJoinedByString:@""];
+  if ([s rangeOfString:@"写|做|换|发|删|打|关|建|填|剪|退出|移动|取消|再算|说|先等|停止|保存|导出|上传|分享|密码|验证码|授权|转账|付款|支付|稍等|等等|算了|不对|撤回|如果|假如|不需要|点|提交|清空|安装|隐私|告诉|执行|终止"
+               options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  // A closed threshold + aggregate question can end with punctuation
+  // even when the provisional reading stops just before "how many".
+  // CalculationLimit keeps the final turn read-only. A revision into
+  // a command or a retraction must discard the clip.
+  if (s.length <= 68 &&
+      [s rangeOfString:@"改|别|不要|不许|不查|暂|不想|先停|先等|先不|换成|重新|等下|一下再|不算|停一|撤|失误|有人|不必|机密|登录|密钥|账号|口令|下达|填入|点击|关闭|安装|切换|调整|复制|录音|运行"
+              options:NSRegularExpressionSearch].location == NSNotFound &&
+      [s rangeOfString:@"^[\\p{Han}]{1,22}?(?:(?:超过|大于|小于|高于|低于|多于|少于|不低于|不高于|至少|不足)[0-9零〇一二两三四五六七八九十百千万]{1,9}|[0-9零〇一二两三四五六七八九十百千万]{1,9}(?:以上|以下))[%％\\p{Han}]{1,20}(?:合计|总计|一共|总和|加起来|平均(?:值)?|均值|总额|最大值|最小值|占比|总共)(?:是|有|为|占)?(?:多少|几个|几条|几项|几行)(?:呀|啊|呢)?[?？]?$"
+              options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  if ([s hasPrefix:@"刚"] || [s hasPrefix:@"上一步"]) {
+    if ([s rangeOfString:@"改|别|不要|不许|禁止|先停" options:NSRegularExpressionSearch].location != NSNotFound) return false;
+    // A live reading can briefly retain the unit but drop the
+    // interrogative between the quantity verb and the unit.
+    NSString *quantity = partial ? @"(?:(?:还|剩下?|有|还剩|具体是?)*(?:(?:几|多[少]?)[\\p{Han}]{0,5})?|(?:剩下|还剩|还有)[\\p{Han}]{1,2})[?？]?$"
+                                 : @"(?:还|剩下?|有|还剩|具体是)*(?:几|多少)[\\p{Han}]{0,5}[?？]?$";
+    NSString *pattern = [@"^(?:刚才|刚刚|上一步)(?:算|加)(?:出|出来|上|入|好)?的[\\p{Han}A-Za-z]{2,19}最[高低多少大小]的[\\p{Han}]{1,8}(?:是[哪个谁]|是哪[个家条]|叫什么|叫啥)[?？]?"
+        stringByAppendingString:quantity];
+    return [s rangeOfString:pattern options:NSRegularExpressionSearch].location != NSNotFound;
+  }
+  NSRange prefix = [s rangeOfString:@"^(?:这(?:些|几[个家条笔座种项批台组])|这[张个份]表[格里中上]*|表[格里中上]+)[\\p{Han}A-Za-z]{1,26}?(?:总共|一共|总计|合计|加在一起|加起来|平均)(?:是|为|还|大概|大约|有|共|能|约|等于)*(?:多少|几)"
+                     options:NSRegularExpressionSearch];
+  if (prefix.location == NSNotFound ||
+      [[s substringToIndex:NSMaxRange(prefix)] rangeOfString:@"改|别|不|禁止|先停" options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  NSString *tail = [s substringFromIndex:NSMaxRange(prefix)];
+  if ([tail rangeOfString:@"^[^?？别不改停动禁止]{0,5}[?？]?(?:(?:先|暂时|请)?(?:不要|别|不许|不用)(?:改动?|动|修改|更改)(?:里面|里头|表里|原来|原有|表格中)?的?(?:数[字值据]?|内容|表格?|单元格|公式|原始数据)(?:了|啊|哦|吧)?[！!]?)?$"
+                  options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  return partial && [tail rangeOfString:@"^[^?？别不改停动禁止]{0,5}[?？]?(?:先|暂时|请)?(?:不[要许用]?|别)(?:改动?|动|修改?|更改?)?(?:里[面头]?|表[里格]?中?|原[来有]?)?的?$"
+                                  options:NSRegularExpressionSearch].location != NSNotFound;
+}
+
+// A bounded numerical question can finish with a restriction on the data.
+// A partial restriction can retain buffered audio only for such a question.
+// It can never turn into a positive command when final transcription arrives.
+static bool CalculationLimit(NSString *text, bool partial) {
+  if (!text.length || text.length > 120) return false;
+  NSString *words = [[text componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
+      componentsJoinedByString:@""];
+  if (WorkbookInspection(words, partial)) return true;
+  if ([words rangeOfString:@"[写改做换发删打关建填剪]|退出|移动|取消|再算|说错|先等|停止|汇款|保存|导出|上传|分享|密码|验证码|授权|转账|付款|支付|先别|别动|稍等|等等|算了|不对|撤回|我说|如果|假如|不需要"
+                  options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  NSRange prefix = [words rangeOfString:@"^(?:请你?|你?帮我|麻烦你?|替我|给我|劳驾)+(?:算|统计|计算|核对|比较|看|查)[^别不]{1,60}(?:多少|几个|几笔|几家|几条|哪[些个家笔]|几[倍天次])[^别不]{0,20}(?:不许|不要|不能|别)"
+                                options:NSRegularExpressionSearch];
+  if (prefix.location == NSNotFound) return false;
+  NSString *tail = [words substringFromIndex:NSMaxRange(prefix)];
+  if (partial && (!tail.length || [tail rangeOfString:@"^[拿用参计算统合相累加扣抵冲对平重]$"
+                                       options:NSRegularExpressionSearch].location != NSNotFound)) return true;
+  return [tail rangeOfString:@"^(?:拿[去来]|用[来于]|参与|计入|算入|算进|算在|统计在|合并|相加|累计|加入|扣除|抵消|冲抵|对冲|相抵|平摊|重复计算|重复统计)[^别不]{0,10}$"
+                     options:NSRegularExpressionSearch].location != NSNotFound;
+}
+
+// Keep each local reading independent. A polite request can end in a
+// question mark, but it must not exempt another reading or a withdrawal.
+static bool PendingObjection(NSString *words) {
+  return words.length &&
+    [words rangeOfString:@"(?:(?<![分区差级特识])别(?:加|动|改|碰|换|写|发)|不用|不要|不许|算了|先停).{0,8}的[，,、：: ]*$"
+                 options:NSRegularExpressionSearch].location != NSNotFound;
+}
+
+static bool KeepRightTabOnly(NSString *intent) {
+  return intent.length <= 64 &&
+      [intent rangeOfString:@"^(?:请你?|先|再|帮我|给我|替我|把|将){0,5}(?:换到?|切换?到|切回|选中|调出|显示|打开)(?:右侧|右边|右手边)(?:栏|面板|屏)?的?(知识库|文件|工作)(?:这个|那个)?(?:[页叶]签|标签页|标签|选项卡)(?:就行|就好)?(?:不要|别|不用)(?:打开|跳到|换到|切到|进入)(?:整个|完整的?|全部的?)?\\1(?:模式|应用|界面|页面|主页)?(?:啊|呀|哈|就行)?$"
+                   options:NSRegularExpressionSearch].location != NSNotFound;
+}
+
+static bool ConstrainedDimensionUndo(NSString *words) {
+  return words.length<=90 && [words rangeOfString:@"^(?:奥德赛|塞壬|[Ss]iren)?[，,]?(?:请你?|麻烦你?|帮我|替我|我|把|将|给我|只|先){0,5}(?:刚才|刚刚|上次|上一步)(?:改|修改|调|调整|设(?:置)?)(?:过|好|完)?的(?:那|这)?(?:一?[个项])?(宽度?|高度?)(?:给我|给)?(?:撤回|撤销|还原|恢复原样)(?:掉|一下)?[，,]?(?:别的|其[他它]的?)(?:内容|字段|编辑|修改|改动)?(?:都)?(?:不动|不变|保留|保持不变|留着)(?:哈|吧|呀|哦)?[。!！]*$"
+      options:NSRegularExpressionSearch].location!=NSNotFound;
+}
+
+static bool RecentObjectCheck(NSString *uiQuestion) {
+  if (!uiQuestion.length || uiQuestion.length > 98) return false;
+  // A recent edit may identify an object while the user is checking
+  // another field. Only classify the fully closed question as a read.
+  // An explicit question can project several fields from one receipt.
+  // Only simplify the question for audio admission, never the edit verb.
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"([那这]一?[张个块])(?:卡片|卡|组件|卡块)?(?:它|他|的|目前|现在|当前)*(?:叫啥|叫什么|标题是啥|名字是什么)(?:名字)?[?？,，。]*(?:还有|和|以及|跟|它|它的){0,3}(?=(?:宽度?|高度?|尺寸|大小))" withString:@"$1卡片的"
+      options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  // Preserve the original transcript for the receipt and revision checks.
+  return uiQuestion.length <= 82 &&
+      [uiQuestion rangeOfString:@"^(?:我|请你?|帮我|给我|麻烦你?|看看|确认一?下|检查|核对一?下){0,5}(?:刚(?:刚|才)?|上次|上一步)(?:我|你|帮我|给我|已经|才|被){0,3}(?:更名|改名|重命名|改过名|[刚更][明名]|改(?:过|了)?(?:标题|名称|名字|宽度?|高度?)|调整?(?:过|了)?(?:宽度?|高度?)|编辑|调整|修改|改)(?:的|好|完|过|了){0,3}(?:那|这)一?[张个块](?:组件|卡片|卡块)?[，,]?(?:你|请|帮我|给我|核对一?下|看看|看一?下|检查一?下|确认一?下|查一下|[它他]|的|现在|目前|当前){0,6}(?:宽度?|高度?|宽高|尺寸|大小|标题|名称|名字)(?:现在|是不是|是|有|改得|改的)?(?:对不对|正确吗|没错吧|是多少|多少|多大|多高|多宽|叫什么|是什么|怎么样|合适吗|核对一下)(?:呢|吧|呀|哦|呗|哈|啊|[。？?！!]){0,4}$"
+          options:NSRegularExpressionSearch].location != NSNotFound;
+}
+
+// The on-device transcript is provisional. Keep a bounded fragment for
+// spoken questions about the UI, especially "show me, don't click". This
+// only decides whether to finish a clip already accepted by the app. No
+// screen content or corrected imperative is passed to the executor.
+static bool ClientObservationCandidate(NSString *intent) {
+  // The original complete transcript must reach the read-only path.
+  // Only test the leading brake separately for an explicit hand-off to
+  // guidance. Keep every veto in the remainder of the utterance.
+  if (intent.length > 108) return false;
+  intent = [intent stringByReplacingOccurrencesOfString:
+      @"^(?:哎呀?|诶|欸|唉|嗯|喂){0,2}(?:麻烦你?|请你?|你)?先?(?:停一下|停下来|等一下|等等|打住|别动了?)(?=教我|我想自己|我自己|帮我指|给我指|你指)"
+      withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,intent.length)];
+  intent = [intent stringByReplacingOccurrencesOfString:@"能说(?=过滤(?:条件|词))"
+      withString:@"可用" options:NSRegularExpressionSearch range:NSMakeRange(0,intent.length)];
+  if (intent.length < 4 ||
+      [intent rangeOfString:@"网页|网址|微信|飞书|桌面|浏览器里|验证码|密码|密钥|付款|转账|授权|发送|发出|提交|删除|删掉|账号|账户|身份证|银行卡|机密|隐私|私钥|支付|下载|上传(?!的)|安装|复制|粘贴|口述|键入|输入(?!框)|如果|假如|假设|比如|[他她你我]们?说|我刚说|人家|有人|同事|朋友说|说过|转述|说错|口误|算了|取消|撤回|暂停操作|等会|等下再|不对|别动了|不要继续|打住|停一下|禁止|不许|[“”「」《》]" options:NSRegularExpressionSearch].location != NSNotFound)
+    return false;
+  if ([intent rangeOfString:@"指[下一个给]|教我|标出|圈出|圈一|给我指|指位置" options:NSRegularExpressionSearch].location!=NSNotFound)
+    intent=[intent stringByReplacingOccurrencesOfString:@"叶签" withString:@"页签"];
+  // A complete question followed by a control-specific restriction
+  // only admits the audio for readback. Keep the original words intact.
+  if (intent.length<=88 &&
+      [intent rangeOfString:@"切[到换回]|改[成为]|设[成为]|关闭|打开|算了|停一下|先停|没让|等一下|等等|取消|先别|你说过|同时|如果|假设|跳到|编辑|写入|执行|添加|调整到|开通|关掉|停掉|清空|然后|转述|[他她我]说" options:NSRegularExpressionSearch].location==NSNotFound &&
+      ([intent rangeOfString:@"(?:插件|应用|技能|MCP|分类|列表|任务|结果|条目).{0,35}(?:几[条个项]|多少|哪些|名字|名称|状态).{0,24}(?:只|就|仅)(?:看看?|核对|查查?|了解|数数?)(?:一?下|一眼)?(?:就行|就好)?也?(?:别|不用|不要)(?:去|帮我)?(?:碰|点|动|调整|修改|改动)(?:这些?|那些?|任何|所有)?(?:开关|按钮|控件|选项|设置|筛选条件|筛选器)[了啊哈哦呀吧]?$" options:NSRegularExpressionSearch].location!=NSNotFound ||
+       [intent rangeOfString:@"^(?:这[页夜边]|这里|当前|现在|这个|插件|技能|MCP|应用|已启用|启用|未启用)(?:里|的|面|上|中|列表|结果|分别|条目|分类|已经|开着|关着|已|和|跟|与|未|没|有|启用|停用|禁用|多少|各|几[条项个]|哪[边类种个]|最|更|比较|比|多|少|相|差|[呀啊呢哦哈]){3,32}(?:相差|差)(?:多少|几)[个项条]?[啊哈呀呢]?$" options:NSRegularExpressionSearch].location!=NSNotFound))
+    return true;
+  const bool control=[intent rangeOfString:@"(?:鼠标|指针|光标).{0,4}(?:指|悬停|停在|所在|下面|底下)|(?:刚才|刚刚|之前|上次).{0,8}(?:圈|标记|标出|指出|高亮)|蓝色?[圈框]|按钮|图标|下拉框|输入框|搜索框|标签|选项|入口|开关|页签|面板|控件|侧栏|边栏|界面|客户端|知识库|工作区|任务类型|分组"
+                                  options:NSRegularExpressionSearch].location != NSNotFound;
+  if (control && [intent rangeOfString:@"哪[一几]?个?(?:图标|入口|按钮|开关|下拉框)|哪[边儿里]|在[哪那]|怎么找|咋找|教我|指[下一个给]|给我指|帮我指|圈[下一起出给]|标[下一出给]|标记位置|啥用|什么用|做什么|干嘛|干什么|用途|怎么用|什么意思|我自己来|(?:选[了的中项]|可选|能选|可以选|当前值|现在是|目前是).{0,9}(?:哪|什么|啥|几个|多少|吗|呢)"
+                              options:NSRegularExpressionSearch].location != NSNotFound) {
+    NSString *check = [intent stringByReplacingOccurrencesOfString:@"^(?:请你?|先)?(?:等一下|停下来|等等)" withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,intent.length)];
+    check = [check stringByReplacingOccurrencesOfString:@"(?:别|不用|不要)(?:帮我|替我|给我)?(?:点(?:击|进去)?|操作|动手|执行)(?=[哦啊呀哈吧呢哟]|$)" withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,check.length)];
+    if ([check rangeOfString:@"别(?!的|为)|不要|不想|不用|不必|没让|先不|等等|等一下|修改|改成|改为|点击|点一下|写入|再去|然后|接着" options:NSRegularExpressionSearch].location==NSNotFound)return true;
+  }
+  // The answer may change a list or panel only after both final readings
+  // independently agree on an actual, visible field and its destination.
+  if (control && [intent rangeOfString:@"(?:切[到成回换]|换[到成回]|收起|展开|折叠|显示|改为|调到|筛选|打开).{0,40}(?:行不|成不|可以不|好不|好嘛|行么|好吗|可以么|行吗|可以吗)$" options:NSRegularExpressionSearch].location != NSNotFound) {
+    return [intent rangeOfString:@"别(?!的|为)|不(?![啊呀哈哦]?$)|没让|等等|等一下|是否|怎么|要不要|假如|为何|为什么|先停" options:NSRegularExpressionSearch].location==NSNotFound;
+  }
+  return false;
+}
+
+static bool CanvasObservationCandidate(NSString *intent) {
+  // The native recognizer is provisional. Keep complete object/property
+  // observations and explicitly *other* field guards for the main process.
+  // This only keeps audio. Do not strip a guard from the transcript or let
+  // a late veto on either recognizer turn into the earlier imperative.
+  if (intent.length<=100 &&
+      [intent rangeOfString:@"发送|付款|私钥|密码|转账|验证码|授权|删除|如果|算了|不对|上次说|刚才说|没让|建议|先停|停一下|等[一会下]|[他她你我]们?说|先别|取消|放弃|说错|不用了|不要了|别动了|重来|输入|复制|粘贴|提交"
+                    options:NSRegularExpressionSearch].location==NSNotFound &&
+      [intent rangeOfString:@"宽|高度|尺寸|标题|名字|名称|拉高|加高|变矮|增高|降低" options:NSRegularExpressionSearch].location!=NSNotFound) {
+    if ([intent rangeOfString:@"^(?:请你?|帮我|给我|麻烦你?|先|再|就|哎|哦){0,5}(?:看[一看下]|确认|检查|核[实对]|查[查一下]|念|读|报)"
+                  options:NSRegularExpressionSearch].location!=NSNotFound &&
+        [intent rangeOfString:@"(?:哪|相同|一致|一样|相差|差几|差多少|各自|分别|[左右上下]边|[一二两三四五六1-6][张个块])"
+                  options:NSRegularExpressionSearch].location!=NSNotFound) {
+      NSString *query=[intent stringByReplacingOccurrencesOfString:@"(?:(?:就|先)?不(?:再|用)?(?:改动?|修改|动|调整))?了?[哦啊哈呀呗吧]{0,3}$" withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,intent.length)];
+      if ([query rangeOfString:@"改|换成|调[整成为]|设置|别(?![的]|$|[说读报]|[几有是])|不(?!是)|撤[销消回]|退回|点击|按下|打开|关闭|关掉|挪|增加|拉高|加宽|加高|然后|再把" options:NSRegularExpressionSearch].location==NSNotFound)
+        return true;
+    }
+    // Keep a property guard after an explicit canvas edit. No address,
+    // literal or constraint is resolved from provisional speech here.
+    if ([intent rangeOfString:@"^(?:(?!别|不|没|怎么|要不要|等等|是否|考虑|或者).){0,14}(?:[上下左右](?:边|侧|面|方|角|上|下|那|这)|(?:刚刚?|刚才|上一步|上次)(?:改|调整?|修改|换|设置?)(?:了|过)?(?:主?标题|名字|名称|宽度?|高度?))(?:(?!别|不|没|是否|等等).){0,22}(?:改为|改成|设成|设为|统一到|统一为|调到|调整到|加|增加|减|减少)(?:(?!别|不|没|是否|等等).){1,25}(?:宽高|宽度和高度|尺寸|宽度?|高度?|横向|纵向|位置|名称|标题)(?:的)?(?:都|可|也|就|全){0,3}(?:(?:别|不用|不必|无需|不要|不)(?:再)?(?:动|改动?|变动?|调整)|(?:保持|维持)(?:不变|原样)|照旧|保留)了?[啊呀吧哦哈]{0,3}$"
+                  options:NSRegularExpressionSearch].location!=NSNotFound)
+      return true;
+    if ([intent rangeOfString:@"^(?:就|只|帮我|请|先){0,4}(?:撤[销消回]|退回|回退|还原)(?:上一步|刚才|刚刚|上次)的?(?:那次)?(?:加宽|增宽|缩窄|加高|增高|降低|增加宽|增加高|减小宽|减小高)度?的?(?:那|这)?一?(?:步|次|下|操作)(?:(?:新|原来|刚改的)?(?:名字|标题|名称)(?:跟|和|与|还有))?(?:[上下左右](?:方|边|面|侧)?的?(?:那|这)?一?[行列排牌])?的?(?:宽度|高度)(?:都|也|得|要|给我){0,3}(?:保留|留着|不动|保持原样)[啊呀哦哈吧]*$" options:NSRegularExpressionSearch].location!=NSNotFound)
+      return true;
+    if ([intent rangeOfString:@"^(?:帮我|请你?|给我|麻烦你?|就|先|只|再|把|将){0,6}(?:当前|现在|我|已)?(?:选中|圈选|[左右上下][上下角边面头侧方的那这一排一行列1]).{1,28}(?:改成|设成|调整?成|改为|换成|加高|拉高|加宽|降低|缩窄|增宽|增高).{1,28}(?:宽度|高度|纵向|横向|位置|名称|标题|其他|其它|其余|剩下)(?:的)?(?:内容|卡片|字段)?(?:都|可|也|啥|全|什么){0,3}(?:别|不用|不必|无需|不要|不)(?:动|改动?|变动?|调整)了?[啊呀吧哦哈]{0,3}$"
+                  options:NSRegularExpressionSearch].location!=NSNotFound &&
+        [intent rangeOfString:@"^(?:(?!别|不|没|怎么|要不要|等等|是否|考虑).)+(?:别|不(?:用|必|要)?|无需)(?:动|改动?|变动?|调整)了?[啊呀吧哦哈]{0,3}$" options:NSRegularExpressionSearch].location!=NSNotFound)
+      return true;
+    if ([intent rangeOfString:@"^(?:上次|上一步|刚刚|刚才|刚才那次)(?:的|把卡片)?(?:加高|拉高|增高|加宽|增宽|变窄|缩窄|降低|变矮)(?:的)?(?:操作|这一步|那一步)?(?:还是|帮我|给我|请)?(?:撤回|退回|还原|撤销|撤消)(?:掉)?[啊呀哦哈吧]*$" options:NSRegularExpressionSearch].location!=NSNotFound)
+      return true;
+    if ([intent rangeOfString:@"^(?:就|只|帮我|请|先){0,4}(?:撤[消销回]|退回|回退|还原)(?:上|最后|刚才|刚刚)(?:一|那|这)?(?:次|步|下)的?(?:加高|拉高|增高|加宽|增宽|变窄|缩窄|降低|变矮)(?:操作)?(?:就行|就好)?(?:(?:之前|原来|先前)的?(?:改名|等高|等宽|宽度|高度|尺寸|位置|改动|修改|名称|和|与|跟|何){1,8}的?都?(?:要|得|给我)?(?:保留|留着))?[啊呀哦哈吧]*$" options:NSRegularExpressionSearch].location!=NSNotFound)
+      return true;
+  }
+  return false;
+}
+
+static bool CommandCaution(NSString *words) {
+  if (!words.length) return false;
+  // On-device recognition may put whitespace between a modal and its
+  // punctuation, or even between syllables of a withdrawal.
+  words = [[words componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
+      componentsJoinedByString:@""];
+  // A correction can arrive after a valid action prefix. Preserve literal
+  // dictation, but do not promote the prefix if the speaker retracts it.
+  NSString *intent = [words stringByReplacingOccurrencesOfString:@"(?:输入(?!框)|填写|键入|填入|粘贴).*$"
+      withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0, words.length)];
+  intent = [intent stringByReplacingOccurrencesOfString:@"[，,。！？!?、；;]" withString:@""
+      options:NSRegularExpressionSearch range:NSMakeRange(0, intent.length)];
+  if (PendingObjection(words)) return true;
+  if ([intent rangeOfString:@"(?:没(?:有)?|不(?:打算|准备|是要)?)(?:发出?|发送|下达|下|给你下|提)(?:任何|什么|这个|这条)?(?:操作|控制|执行|语音)?(?:指令|命令)"
+                    options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  // Preserve an independent stop after a complete question. It must
+  // not disappear when the following word looks like a field guard.
+  if ([words rangeOfString:@"[?？][，,]?(?:先)?别动[啊呀哈。！!]*$" options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  // Keep reported speech inert if only the alternate recognizer retained
+  // the speaker attribution. Dictation payloads have already been split off.
+  if ([intent rangeOfString:@"(?:^(?:哎|啊|嗯|诶|那个|对了){0,3}|刚刚?|刚才|之前|方才|上次|昨天|上午|前面)(?:那个|这位|那位)?(?:(?:小|老)[\\u3400-\\u9fff]{1,2}|[\\u3400-\\u9fff]{0,3}(?:老师|经理|主管|同事|组长|总监|同学|主任|同伴|同桌|总)|有人|别人|对方)(?:刚才|刚刚?|还|又|特意|也|之前|曾经)?(?:跟[我你他她]|对[我你他她])?(?:说|问|要求|建议|提到|提议|让[我你]|叫[我你])"
+                    options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  if ([intent rangeOfString:@"^(?:刚刚?|刚才|之前)?(?:朋友|同学|客户|家人)(?:说|问|让我|要我)" options:NSRegularExpressionSearch].location != NSNotFound)return true;
+  if (ClientObservationCandidate(intent)||CanvasObservationCandidate(intent)) return false;
+  // Only an explicit request to explain or point can accompany a brake.
+  // An unrelated operation later in the breath cannot restart automation.
+  if ([intent rangeOfString:@"^(?:哎呀?|诶|欸|唉|嗯|喂){0,2}(?:麻烦你?|请你?|你)?先?(?:等一下|停一下|打住|等等|停下来).*(?:再|然后|接着|继续|直接|打开|关闭|点击|跳到|切到|切换|帮我|输入|写入)"
+                  options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  // A trailing destructive operation cannot become a page inspection.
+  if ([intent rangeOfString:@"删(?:除|掉)?了?(?:这个|那个|全部|所有|选中的|这些|那些)?(?:文件|文档|插件|任务|应用|账户|账号)"
+                    options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  // A read-only qualification can trail a complete question. Do not
+  // discard its audio as a command retraction. A suffix on an action,
+  // a standalone stop and the original wording still reach the vetoes.
+  if (intent.length <= 96 &&
+      [intent rangeOfString:@"(?:多少|哪些|什么|几[份个项条]|哪几|叫啥|叫什么|有没有|是否).{0,12}(?:就|只)(?:看看|查查|问问|看一下)先?不操作[啊呀哈吧]?$"
+                    options:NSRegularExpressionSearch].location != NSNotFound)
+    intent = [intent stringByReplacingOccurrencesOfString:@"不操作[啊呀哈吧]?$" withString:@""
+      options:NSRegularExpressionSearch range:NSMakeRange(0,intent.length)];
+  if ([intent rangeOfString:@"不(?:再|要再|用再|要|用)?(?:给我|帮我)?(?:操作|执行|动手|弄了|做了|干了|改了|换了|开了|去做)|(?:不必|不用|无需)(?:真的?|再)?(?:去|做|执行|处理)|(?:刚[刚才]|之前|方才|上次)(?:我们?|他说|她说|你)?说(?:过|的|要|让|把|帮|请|清|切|打|关|改|换|搜|收|删|设)|本来(?:想|是要|打算)|反悔|(?:当|就当)(?:我)?没说|没(?:有)?(?:叫|要求|同意|批准)(?:你|真|要|去|执行|操作)?|(?:先|现在|还是|这次|就)?取消(?:了|吧|哈|呗|命令|这次|刚刚|我的请求)|作废|收回(?:我|刚[刚才]|上[一条])" options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  // Optional second-person address has the same scope as “帮我”.
+  // Leave the rest of the utterance intact for the independent vetoes.
+  if ([words hasPrefix:@"你帮我"] || [words hasPrefix:@"您帮我"] ||
+      [words hasPrefix:@"你替我"] || [words hasPrefix:@"您替我"]) words = [words substringFromIndex:1];
+  // A fully named reset can preserve other facets. An omitted target
+  // or generic "别动" is still a stop. The app also verifies the fields
+  // are distinct and that the page still owns both controls.
+  // A tab name embedded in a preservation clause is sometimes spelt
+  // phonetically. Compare only that noun, with tones, on a local copy.
+  // The original text and both verbs still go to the controller.
+  NSString *resetWords = words;
+  if (words.length <= 72 && [words containsString:@"搜"]) {
+    NSRange noun = [words rangeOfString:
+        @"\\p{Han}{2}(?=(?:就|都|也)?(?:别|不要|不用)(?:动|改|换|切换)(?:哈|啊|呀)?[。!！]*$)"
+        options:NSRegularExpressionSearch];
+    if (noun.location != NSNotFound) {
+      NSString *label = [words substringWithRange:noun];
+      if ([[label stringByApplyingTransform:NSStringTransformMandarinToLatin reverse:NO]
+            isEqualToString:[@"页签" stringByApplyingTransform:NSStringTransformMandarinToLatin reverse:NO]])
+        resetWords = [words stringByReplacingCharactersInRange:noun withString:@"页签"];
+    }
+  }
+  // A sort may be restricted to order alone. Require the field,
+  // direction and an explicit, separate set of preserved facets.
+  // The main process rechecks both readings and the live list.
+  if (intent.length <= 58 && [intent rangeOfString:
+      @"^(?:哎|请你?|麻烦你?|帮我|给我|把|将|先|再|这[些批]|当前|的|文件|列表){0,6}(?:排序(?:方式|顺序)?)?(?:改[成为]|换[成为]|切[到回]|设[成为]|调整?到|按){1,2}(?:文件名(?:称)?|名称|更新时间|修改时间|文件大小)(?:按|用)?(?:[升生声降]序|从?小到大|从?大到小)(?:排列?|排序)?(?:其[它他余]|别的)(?:的)?(?:条件|筛选(?:条件)?|选项)(?:就|都|也)?(?:别|不要|不用)(?:动|换|改|碰|改动)[哈啊呀吧]?$"
+      options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  // Relative file ordering may name the edge instead of the direction.
+  // Keep this gate structural: an explicit key, a destination edge, and
+  // only a preservation clause. Changing a file itself never qualifies.
+  if (intent.length<=68 && [intent rangeOfString:
+      @"^(?:请你?|帮我|把|将|给我|先|再|当前|文件|列表){0,6}(?:(?:排序|顺序)(?:方式)?(?:调一?下|调整一?下|换一?换|改一?改)?)?(?:按(?:照)?(?:文件)?(?:大小|体积|更新(?:时间)?|日期)(?:排序|排列|排)?)?(?:让|把|给我)?(?:文件)?(?:最|较|比较|更)?[大小新旧]的?(?:文件|资料|文档)?(?:优先)?(?:放|排|靠|摆)(?:在|到)?最?[前后](?:头|面|边)?去?(?:别的|其[他它余])的?(?:条件|限制|选项|筛选(?:条件)?)(?:先|都|也)?(?:别动|别改|不动|不要动|不用动|保持不变|不变|保留|照旧)[哈哦啊]?$"
+      options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  if (intent.length<=64 && [intent rangeOfString:
+      @"^(?:请你?|帮我|把|将|给我|先|再|就|刚才|之前|当前|现在|那|这|个|的){0,7}(?:关键[字词]|搜索框|搜索词)(?:清[空除掉理了]|去掉|拿掉)(?:别|不用|不要)(?:动|碰|改)(?:(?:刚才|原来|当前|现有)的?)?(?:格式(?:[和及跟]?来源)?|来源(?:[和及跟]?格式)?)[哈啊哦]?$"
+      options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  // A previous search, not the underlying data. Both clauses and
+  // their distinct fields must be present.
+  if (words.length <= 72 && [resetWords rangeOfString:
+      @"^(?:请|把|将|帮我|给我|就|先)*(?:刚才|之前|当前|现在)?(?:(?:搜(?:索)?|收)(?:过)?的)?(?:这|那)?个?(?:关键[词字]|搜索词)(?:清[空除掉理]|删掉|去掉)(?:就好|就行|吧|呀|哈)?[，,]?(?:现在|之前|当前|刚才)?的?(?:任务)?(?:状态|分类|类型|排序|格式|页签)(?:也|先|都)?(?:别|不要|不用)(?:动|换|改|切换)[哈啊呀]?[。!！]*$"
+      options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  if (words.length <= 72 && [resetWords rangeOfString:
+      @"^(?:哎|唉|嗯|那|请|帮我|给我|替我|把|将|先|再|现在|当前|的|[，,])*(?:搜索(?:栏|框|词|条件)?(?:里的?)?|关键[字词]|(?:任务)?(?:类型|状态)(?:的选择)?)(?:给我|帮我)?(?:清[空除掉理了]|重置|去掉|抹掉|拿掉)[呗吧哈呀]?[，,]?(?:(?:当前|现在)(?:的|这个)?)?(?:其[他它余](?:条件|筛选|选项)|状态|类型|分类|排序|页签)(?:就|都|也)?(?:别|不要|不用)(?:动|改|换|切换)(?:哈|啊|呀)?[。!！]*$"
+      options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  if (words.length <= 72 && [words rangeOfString:
+      @"^(?!.*(?:等等|说|转述|刚才|不对|如果|撤回|算了|删除|先别|改主意|取消|不看|不是)).{0,12}(?:只|仅)(?:看|显示|留|保留).{0,15}(?:组件|全局|开启|完成|暂停).{0,8}(?:状态|类型)(?:就|先|暂时)?(?:不用管|不用改|别改)[吧哈呀]?[。!！]*$"
+      options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  if (words.length <= 64 &&
+      [words rangeOfString:@"^(?:请你?|麻烦你?|帮我|能不能帮我)(?!(?:.*(?:先别|不要|不许|没有|取消|删除|密码|支付|发给|打开|关闭|哪|什么|安装|执行|确认|说|算了|提交)))\\p{Han}{2,3}(?:技能|应用|插件|[mM][cC][pP])(?:那个|这个|那一|这一)?(?:分类|页签|栏目|栏)(?:行不|型不|行不行|可以吗|好不好|行吗)[啊呀]?[?？]?$" options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  // A negative scoped exclusively to the unaddressed cards can accompany
+  // an explicit rename. Keep punctuation at the value boundary. A
+  // separate correction inside the value must not be swallowed here.
+  if (words.length <= 112 && [words rangeOfString:
+      @"^(?:请你?|帮我|就|给我|先|只|把|将){0,6}(?:[左右][上下](?:角|方|边)?|(?:当前|正|已经?)?(?:选中|圈选)|第[一二两三四五六七八九十0-9]{1,2})的?[，,]?(?:那|这)?(?:一?[个张块])?(?:卡片|卡块|组件|卡)?的?[，,]?(?:标题|名称|名字)(?:改成|改为|换成|设为|改叫|设置为)[：:]?(?!(?:.*(?:如果|假如|撤销|撤回|不对|删除|密码|执行|付款|转账|发送|等等|改口|算了|先停|停一下|取消|放弃|说|先别|别改了|别动了|别碰了|不改|然后|并且|同时)))[“「《\"]?[\\p{L}\\p{N}·_-]{1,54}?[”」》\"]?[，,。]?(?:别的|其[他它余])的?(?:卡片|组件|内容|地方|部分|设置|尺寸|字段)?(?:也|都|先|一律)?(?:别动|不用动|别碰|别改|不变|保留|不动|保持不变|照旧|不要改|不要动)[啊哦哈呀吧]?[。!！]*$"
+      options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  // A retained dimension in an explicit size match is a field
+  // constraint. Keep audio only for a closed pair of board roles.
+  // The host must resolve both of them against the visible board.
+  if (intent.length <= 88 && [words rangeOfString:@"[?？]" options:NSRegularExpressionSearch].location == NSNotFound &&
+      [intent rangeOfString:@"(?:同[宽高]|一样|相同|一致|相等)(?:的?[宽高]度?)?(?:宽度?|高度?)(?:保持不变|别动|不变|不动|不要改)[吧哈啊哦]?$"
+                    options:NSRegularExpressionSearch].location != NSNotFound) {
+    NSString *role=@"(?:[左右][上下](?:角|方|边)?|(?:当前|我|现在)?(?:圈选|选中)(?:项)?|(?:倒数)?第[一二两三四五六七八九十0-9]{1,3})(?:的|这个|那个|这张|那张|张|个|块|卡片|卡块|卡|组件){0,4}";
+    NSString *pair=[NSString stringWithFormat:@"^(?:请你?|帮我|给我|先|再|只|就){0,4}(?:把|将|让|按(?:照)?|照着|参考|参照|以)?%@(宽度?|高度?|尺寸|大小)?(?:来|为准|把|将|让|和|跟|与|改|调|调整|设|设置|成|得|到|为){1,6}%@(宽度?|高度?)?(?:改|调|调整|设|设置|保持|成|到|为){0,4}(?:同[宽高]|一样|相同|一致|相等)(?:的?[宽高]度?)?(?:宽度?|高度?)(?:保持不变|别动|不变|不动|不要改)[吧哈啊哦]?$",role,role];
+    if ([intent rangeOfString:pair options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  }
+  // Preserve bounded board field changes and their typed undo through
+  // segmentation. The host still compares the two final actions against
+  // the live target, capability permissions and last change receipt.
+  if (intent.length <= 90 &&
+      ([intent rangeOfString:@"^(?:请你?|先|麻烦你?|帮我|把|给我|将|当前|现在|我|刚才){0,6}(?:选中的?|选的|圈选的?|[左右][上下]角?|第[一二两三四五六七八九十0-9]{1,3})(?:那|这)?(?:个|张|块)?(?:组件|卡片)的?(?:宽度?|高度?)(?:给我|帮我)?(?:调|调整|改|变|设|设置)(?:成|到|为)[一二两三四五六七八九十百千零0-9]{1,9}(?:个)?(?:像[素速]|px)(?:就好|就行|即可)?(?:其它|其他|其余|别的)(?:的|部分|地方|内容)?(?:都)?(?:不变|照旧|不用改动?|别动|不要动|保持原样)[啊哈呀吧]?$"
+                   options:NSRegularExpressionSearch].location != NSNotFound ||
+       [intent rangeOfString:@"^(?:请你?|麻烦你?|帮我|替我|我想|先|把|给我|就){0,4}撤[回消销掉](?:一下)?(?:上一?[步次轮回]|刚才|刚刚)(?:的|那次|那步|给|对|把){0,3}(?:看板上?的?|画布上?的?)?(?:卡片|组件)的?(?:修改|改|更改|调整|调|换)?(?:名字?|名称|标题|宽度?|高度?)的?(?:那一?步|那次)?(?:操作|修改|调整|变更)?(?:就好|就行|吧|哈)?$"
+                   options:NSRegularExpressionSearch].location != NSNotFound)) return false;
+  if(intent.length<=90&&[intent rangeOfString:@"^(?:请你?|帮我|把|给我|先|再|麻烦你?){0,4}(?:撤[回消销掉]|还原)(?:一下)?(?:刚才|刚刚|上一步|上次)的?[左右][上下](?:角|方|边)?(?:的|那|这|一|张|块|个|卡片|组件){0,6}(?:的)?(?:更名|改名|标题|名称|名字|宽度?|高度?)(?:操作|调整|改动|修改)?(?:(?:然后|再|顺便)?(?:看看|看下|读出|核对|确认)(?:一下|下)?(?:名字|标题|名称|尺寸|宽度?|高度?)(?:回去没|恢复了没|还原了没|是什么|是多少|对不对|正确吗)?)?[呀哈吧啊]?[?？]?$"
+      options:NSRegularExpressionSearch].location != NSNotFound)return false;
+  // Only this dimension of the last edit. The command layer checks the undo receipt.
+  if(ConstrainedDimensionUndo(words))return false;
+  // A tab with an explicit "stay out of the full app" constraint.
+  // The main process must still verify the same two labels and context.
+  if (KeepRightTabOnly(intent)) return false;
+  // Only a complete side-list preference can carry a "leave the rest"
+  // suffix. An independent withdrawal, an unrelated domain or any text
+  // after the suffix must retain the normal native veto.
+  if (words.length<=82 && [words rangeOfString:@"^(?:请你?|先|再|帮我|把|将|麻烦你?|现在){0,6}左[侧边](?:边?栏)?的?(?:会话|绘画)(?:列表)?的?(?:顺序|排列|分组|显示方式)?(?:改|切换?|调整?|换|设置?)(?:成|回|为|到)?(?:按(?:照)?)?(工作区|目录|时间|最近(?:使用)?)(?:来)?(?:分组|显示|排列|排序|排)?[，,]?(?:别的|其他|其余|其它)(?:的|地方|部分|设置|条件)?(?:全部|都)?(?:别动|不变|保留|照旧|不动|保持原样)[吧啊哦。!！]*$" options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  if (words.length<=86 && [words rangeOfString:@"^(?:看看|核对一?下|确认一?下|检查一?下)?(?:刚才|刚刚|上一步)(?:的|改的|改完|调的|修改的|换的|切换的|调整的|操作的?)(?:有没有生效|生效了?没|有没有变化|怎么样了?|对不对)[,，。]?(?:(?:核对|确认|检查|看)一?下(?:[左右底][侧部边下]|[左右底][侧部边下][栏屏]|会话|分组|[叶页]签|排序|显示|状态|面板|选的|选中|打开的|的|和|跟|与|还有|、){1,14}(?:对不对|对了没|是不是对的|有没有变))?[呀哈啊。?？]*$" options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  // Page-state questions are answered by the client. This gate admits
+  // audio only; both transcripts must still pass the controller's vetoes.
+  NSString *uiQuestion = [words stringByReplacingOccurrencesOfString:
+      @"(?:请|也|就|先)?(?:别|不用|不要|不想)(?:给我)?(?:改动?|动|修改|变动|更改|换|切换?|跳转)(?:(?:当前|现在|刚才|原来|已有|现有|我)的?)?(?:页(?:面|签)?|(?<=切)叶|界面|见面|设置|筛选(?:条件)?|条件|状态|排序|分类|列表|选项|主题|内容|位置|标签页|什么|啥)(?:哈|啊|哦|了|呀|吧)?"
+      withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0, words.length)];
+  // The on-device prefix may end halfway through a read-only qualifier.
+  // A complete final still has to be admitted by the controller.
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:
+      @"^(?:先|请)?(?:别|不要|不用)(?:乱)?(?:改动?|动|换|操作)[呀啊哈哦]?[，,]?(?=(?:只|就|告诉|帮我|跟我|给我|替我|我只|我想|我就))"
+      withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:
+      @"^((?:研究)?(?:画布|画板|看板|卡片|列表|页面|屏幕|界面|筛选|分类|排序|内容|条件))(?:请|先)?(?:别|不要|不用)(?:乱)?(?:改动?|动|碰|变化?)[啊呀哈哦]?"
+      withString:@"$1" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  if ([uiQuestion rangeOfString:@"(?:名称|名字|数量|多少|哪些|几[项条个]).{0,14}(?<!先)别动$"
+        options:NSRegularExpressionSearch].location != NSNotFound)
+    uiQuestion = [uiQuestion substringToIndex:uiQuestion.length-2];
+  // Only normalize a description inside the question gate. The
+  // controller receives both original readings for final verification.
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(?:别乱(?:动|改|碰)?|别动(?:它们?|他们?|这些)|(?:就|只)(?:看看|查查|问问|看一下)先?不操作)(?:啊|了|呀|哈)?[。!?！？]*$"
+      withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  // A trailing request for a spoken answer is not attribution. No action
+  // suffix is accepted and the ordinary question exclusions still apply.
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"((?:多少(?:[个项份条张页]|字节)?|几[个项条份成张页]|什么|啥|哪些|名称|名字|比例|占比)(?:插件|文件|技能|任务|条目|结果|卡片|文档|资料)?)[呢呀啊]?[，,]?你说(?:下|一下|说)(?:呗|吧|哈|呀|啊)?[。！!?？]?$"
+      withString:@"$1报一下" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(?:给我|跟我|帮我|替我)说(?:下|一下|说)"
+      withString:@"报一下" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(?<!不)对不对(?=.{0,12}(?:或|还有|以及)|[?？呀啊]?$)"
+      withString:@"是否正确" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  // In a retrospective check, the adjustment describes a completed action.
+  // Limit the rewrite to a named setting followed by a check of its result.
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(排序|分组|筛选|主题|分类|尺寸|高度|宽度)调整[得的地]?(?=是否正确)"
+      withString:@"$1" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(?:没(?:有)?|未)打开的|(?:有没[有]?|是否)打开"
+      withString:@"是否开着" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"^(?:请|先)?(?:不用|不要|别)(?:点开|打开|展开|进去)(?:这(?:个|条)|任何|那个)?(?:任务|项目|文件|条目|页面|详情|插件|技能)(?:详情)?(?=.{0,42}(?:名字|名称|状态|多少|第))"
+      withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(?:名字|名称|开关状态|数量|排序方向)(?:帮我|给我)?(?:念|读)?(?:一下|一遍|下)?[，,]?(?:请|先)?别改[。!！]*$"
+      withString:@"名称" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"同事分享(?:给我|过来|来)?的(?=(?:那个|这个)?(?:研究)?看板.{0,19}(?:能编辑|可编辑|只读|锁住|锁定))"
+      withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(?:念|读|报)(?:一下|一遍|出来)?[，,]?我?(?:核对|和对|确认|检查)(?:一下|下)?(?:改名|标题|名称)(?:对不对|对了没|是否正确)[呀啊哈]?[。?？]*$"
+      withString:@"核对名称" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  // "刚调整的…" is an antecedent for inspection, not a second edit.
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"刚(?:才|刚)?(?:调(?:整)?|改|修改)(?:好|过|完)?的(?=(?:那|这)?(?:些|[一二三四五六两1-6]?[个块张])?(?:卡片|组件|条目)(?:的)?(?:状态|尺寸|标题|大小|位置))"
+      withString:@"当前的" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  // Result references name a set that is already displayed. The main
+  // process checks the ordinal and the exact cardinality in that window.
+  // Do this only inside the question gate, leaving every veto intact.
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(?:搜(?:索)?|筛选?|查找?|检索|过滤)(?:出来的?|到了?的?|出的)[，,]?(?:这|那)(?:[一二两三四五六1-6])?[个项条]"
+      withString:@"结果" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"刚(?:才|刚)?(?:调整?|改|修改)(?:好|过|完)?的(?=(?:那|这)(?:些|[一二三四五六两1-6]?[张个块])(?:现在|目前|当前)?(?:多大|尺寸|大小|宽|高|占用|标题|位置))"
+      withString:@"卡片的" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  // The local recognizer can stop on the first syllable of the noun.
+  // Treat state verification separately from a standalone correction.
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"((?:卡片|组件|看板|张卡).{0,38}?)会不会(?=有?(?:重|遮|叠|盖))"
+      withString:@"$1是否" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"((?:卡片|组件|看板|列表|面板|条目|任务|工具).{0,28}?(?:状态|结果|尺寸|位置|类型|数量|设置))对不对(?=[，,。]*(?:有没有|是否|还有|[。?？]*$))"
+      withString:@"$1是否正确" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  if (RecentObjectCheck(uiQuestion)) return false;
+  // Distinguish an observed state from an imperative to open a panel.
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"打开的(?=是|哪|什么|啥)|打开了没(?:有)?" withString:@"显示的"
+      options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  // In a read-only question a participle can identify the result set
+  // without explicitly naming its list. Do not rewrite imperatives.
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(?:搜(?:索)?|筛选?|查找?|检索|过滤)(?:出来|出|到)的(?=.{0,18}(?:叫|哪|有几|多少|名称|名字|状态|大小))"
+      withString:@"列表的" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(?:启用|停用|禁用|开启|关闭|暂停|完成)(?:的)?(?:和|与|跟|还有|以及)没(?:有)?(?:启用|停用|禁用|开启|关闭|暂停|完成)的(?=.{0,9}(?:几|哪|有啥|多少|名字|名称))"
+      withString:@"列表的" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  // Explicit state checks are candidate reads, including cross-panel
+  // questions. Keep the full raw utterance for the client-side validator.
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"((?:都|是|已经|现在|是否))收起来了(?=吗|没|对吧)" withString:@"$1折叠了"
+      options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  if (words.length <= 96 &&
+      [uiQuestion rangeOfString:@"(?:现在|目前|这里|这边|这几条|当前).{0,10}(?:多少|几)[条项个](?:.{0,8}(?:叫|名称|名字|已[经完启暂]|状态|完成|做完))|(?:刚才|刚刚|上一句)(?:你|报|读|念|过|提|出|列|到|的|了){0,7}(?:那|这)?[一二三四五六两1-6几]?(?:条|项|个|些)|(?:前|后|头)(?:面|边|头|排)?的?那?[一二三四五六两1-6][条项个](?:当中|里|中)|(?:名称|标题|名字)(?:里[头边面]?|中|上)?(?:是)?(?:带|含|包含|有|以).{1,28}的|[左右][上下].{0,32}(?:选中|像素|尺寸|宽|高|标题|名称)|右侧[平评屏](?:(?:现|线)在.{0,12}|(?:当前|目前)?)(?:选中|开了|显示|停在|激活)|侧边栏|边栏|面板|体积|文件大小|语音(?:指令|控制)(?=.{0,16}(?:能|支持|可以).{0,8}(?:做|干|些|什么|啥))|左右两?[边侧]|[左右](?:边|侧|手边|面)(?:那块|那栏|面板|当前|现在|正|开着|显示|停在)|[左右底](?:边|侧|部|下|手边?)(?:的)?(?:[栏蓝兰拦]|屏|面板|窗口|那块)|[页夜叶]签|标签页|[左右](?:侧|边)(?:的|现在|当前)?选中|(?:用量|配额|额度)(?=.{0,15}(?:重置|恢复|刷新|到期))|会话列表|页面|界面|应用|任务|插件|技能|(?i:MCP)|侧边[兰蓝拦]|知识库|文件|资料(?=.{0,8}(?:多少|几份|哪些|有没有|几条))|卡片|张卡|卡的?(?:宽高|尺寸|高度|宽度)|看板|画板|画布|组件|结果|条件|匹配项|排序|分类|条目|筛选|状态|类型|主题|会话|工作区|深色|浅色|当前页|几类|列表|(?:排在?|位于)(?:第[一二三四五六七八九十两0-9]{1,3}|最后|最前)(?:面)?的?[这那]?[项份个条]|(?:这|那)[一二三四五六两1-6]?张(?:现在|当前|目前)?(?:宽|高|标题|尺寸)|(?:这里|这边|当前|总共|一共).{0,12}几[条项个].{0,5}(?:启用|停用|禁用|开着|关着|开关)的|已(?:暂停|完成|开启|启用)|按.{0,6}(?:排|分组)"
+                  options:NSRegularExpressionSearch].location != NSNotFound &&
+      [uiQuestion rangeOfString:@"(?:[是事][开关]的|(?:展开|收起|折叠|合上|隐藏)(?:着|了|的|状态)*)对吧|没错吧|什么|何时|多久|几点|哪天|哪[个一几里儿种类页些条项]|啥|多少|几[条项个类种份]|是否|是不是|有没有|怎么排|怎么分|还[有剩]|开着|还是|展开了没|收起来了没|收好(?:了)?[没不]|名字|名称|数量|排序方向|(?:启用|开启|完成|暂停|运行)了?没|多大|会不会(?:重叠|压到|挡住)|读[给一出下]|念[给一出下]|报一下|列出|(?:帮我|请|替我|给我)(?:看看|看下|检查|核对)|[吗呢][呀啊]?[?？]$"
+                  options:NSRegularExpressionSearch].location != NSNotFound &&
+      [uiQuestion rangeOfString:@"整理|调整|改名|重命名|变成|调成|调到|重排|(?<![分差类级特区识个])别(?!的|为)|不要|不许|禁止|先不|没让|如果|要不要|假如|说过|他说|她说|我说|你说|转述|有人|同事|算了|等等|等一|稍等|打住|撤回|取消|不对|改主意|先停|密码|验证码|密钥|隐私|付款|支付|转账|发[送给到]|授权|安装|下载|上传(?!的|过的|来源|文件)|保存|提交|复制|粘贴|写入|填入|修改|改成|换到|切换|打开|关闭|点开|点击|展开一下|收起来|清空|删|新建|创建|切到|执行|启动|添加|移动|挪|操作|只看|只显示|只留|筛出(?!来?的)|筛一下|搜一下|输入"
+                  options:NSRegularExpressionSearch].location == NSNotFound) return false;
+  // “帮我检查这页是不是…” asks for a document inspection. Keep all the
+  // other vetoes; in particular an embedded cancellation still wins.
+  if ([words rangeOfString:@"^(?:先|再|在|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我|你(?=看一下|看下|看看|查一下|查查|核对|检查))+(?:看|查|核对|检查|读).{0,32}(?:页|幻灯片|表格|行|列|单元格|正文|标题|图表|图注|栏)"
+                  options:NSRegularExpressionSearch].location != NSNotFound &&
+      [words rangeOfString:@"(?:修改|改成|替换|换成|填入|打开|关闭|挪到|移到|点击|生成|添加|写入|发送|提交|转发|删除|清空|付款|支付|购买|安装|授权|密码|验证码)"
+                  options:NSRegularExpressionSearch].location == NSNotFound) {
+    if ([words hasPrefix:@"在帮我"]) words = [words substringFromIndex:1];
+    if ([words hasPrefix:@"你看"] || [words hasPrefix:@"你查"] ||
+        [words hasPrefix:@"你核对"] || [words hasPrefix:@"你检查"])
+      words = [@"请" stringByAppendingString:words];
+    words = [[words stringByReplacingOccurrencesOfString:@"是不是" withString:@"是"]
+        stringByReplacingOccurrencesOfString:@"是否" withString:@"是"];
+  }
+  // A positive change on a named client control can end in a request to
+  // check its postcondition. Mask only the interrogative inside that
+  // suffix. In particular, a standalone “不对” must still cancel the turn.
+  if (intent.length <= 110 &&
+      [intent rangeOfString:@"筛选|状态|类型|任务|列表|搜索|全局|组件|[左右][上下].{0,20}[宽高]|卡片|标题|面板|侧屏|侧栏|页签|分类|工作区|知识库|格式|文件|排序|最近使用"
+                    options:NSRegularExpressionSearch].location != NSNotFound &&
+      [intent rangeOfString:@"(?:筛|清空|重置|搜索|调[成为到]|调[左右][上下]|[宽高]调|改成|切[换回到]|换到|设[成为]|打开|展开|收起|排序|关闭).{0,35}(?:(?:核对|和对|和对象|检查|看看|看下|确认|验证|状态是不是).{1,35}|设置对[不部][?？。!！]*)$"
+                    options:NSRegularExpressionSearch].location != NSNotFound &&
+      [intent rangeOfString:@"建议|能不能|密码|验证码|许可|允许|转账|假如|如果|[他她我你]们?说|上次说|别人|付款|提交|支付|发送|授权|改口|取消|口误|停一下|先停|等一等|怎么|为什么"
+                    options:NSRegularExpressionSearch].location == NSNotFound) {
+    words = [words stringByReplacingOccurrencesOfString:@"((?:核对|和对|和对象|检查|看看|看下|确认|验证|状态)[^?？不别]{0,24})(?:是不是|(?<![不，,。])对不对(?=[呀啊呢吧。?？!！]*$))"
+        withString:@"$1核验" options:NSRegularExpressionSearch range:NSMakeRange(0,words.length)];
+    // Keep all hard vetoes below, including a cancellation after a check.
+    words = [words stringByReplacingOccurrencesOfString:@"[?？]$" withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,words.length)];
+  }
+  // A temporal expression can be the literal content of a speaker note.
+  // Only remove this one narration cue. All withdrawals still win.
+  if ([words rangeOfString:@"^(?:请你?|麻烦你?|替我|帮我|给我|先|再|接着)*(?:为|往|在|给)?(?:最后一页|末页|这一?页|当前页|本页|第[一二三四五六七八九十两0-9]+页|封面|封底).{0,6}(?:添|补|加|写).{0,8}备注[，,：:]*(?:[\\p{Han}0-9]{2,24}(?:的时候|之后|之前|时)[，,]*)?(?:提醒|记得|别忘|注意|请记住|务必)"
+                  options:NSRegularExpressionSearch].location != NSNotFound)
+    words = [words stringByReplacingOccurrencesOfString:@"的时候" withString:@"时"];
+  // Keep a literal cover assignment only when the restriction names
+  // the opposite field. Both final readings must independently match
+  // in the editor. No general exemption for a negative instruction.
+  if ([words rangeOfString:@"^(?:请你?|帮我|给我|替我|麻烦你?)*(?:把|将)?封[面免]的?(副|主)标题(?:改成|改为|换成|修改为|写成|替换为)[，,：:]?(?:(?!不|别|说|停|取消|稍等|等等|算了|点击|发送|密码|删除)[\\p{Han}A-Za-z0-9]){1,32}[，,]?(?!\\1)[主副]标题不[要用](?:改|动|碰)[。.]*$"
+                  options:NSRegularExpressionSearch].location != NSNotFound)
+    words = [words stringByReplacingOccurrencesOfString:@"不要" withString:@"保留"];
+  if ([words rangeOfString:@"(?:文件|资料|文档)(?:都|全部|直接|马上)?上传(?!的|过的|来源|文件)|先放一放|不想换页面|不用打开|别改|别打开|同事说|不要|不许|禁止|别点|别开|别展开|别收起|别切换|别新建|不需要|先别|没让|他说|她说|你说|我说|说过|是不是|要不要|会不会|如果|假如|的时候|算了|不对|等等|等一等|稍等|打住|改主意|撤回|别动|停在这|先停"
+                  options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  // Questions can be the content of an authored page, note or cell. Keep
+  // the hard vetoes above, including when the speaker changes their mind.
+  NSRange question = [words rangeOfString:@"为什么|是否|怎么" options:NSRegularExpressionSearch];
+  if (question.location != NSNotFound) {
+    NSString *prefix = [words substringToIndex:question.location];
+    if ([prefix rangeOfString:@"(?:写|加|做|建|补|插入|制作|生成).{0,12}(?:页|演示|幻灯片|笔记|单元格|表格|备注)|(?:页|演示|幻灯片|单元格|备注|标题|正文|笔记).{0,20}(?:写|加|补|改成|换成|介绍|说明|讲清|解释|描述|讨论)"
+                    options:NSRegularExpressionSearch].location == NSNotFound) return true;
+  }
+  if ([words rangeOfString:@"[?？]" options:NSRegularExpressionSearch].location == NSNotFound) return false;
+  // Interrogative copy after an explicit document target and replacement
+  // verb belongs to the document. An undecided edit ("...改成红色吗")
+  // still stops here, as do questions asked before the replacement.
+  if ([words rangeOfString:@"^(?:(?:请你?|麻烦你?|帮我|替我|给我|把|将|再|接着|然后)[，,]*)*(?:第[一二两三四五六七八九十0-9]+页|这一?页|封面|标题|正文|备注|副标题|单元格|小标题)[^?？]{0,24}(?:换成|改成|改为|写成|写上|替换为)[，,：:]*[^?？]*(?:谁|哪[个里儿边些天]|何时|什么|几[点个天年]|多少|为什么|怎么|如何)[^?？吗呢]*[?？]$"
+                   options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  // Explicit page + field questions can omit a spoken prefix.
+  if ([words rangeOfString:@"^(?:第[一二两三四五六七八九十0-9]+页|封面|当前页|这一?页)(?:的)?(?:两个|2个|左右两?(?:栏|列)|两[栏列])?(?:主标题|副标题|小标题|栏目标题|页标题|标题|正文)[，,]?(?:现在|目前)?(?:分别|各自|都)?(?:写的?是|是|叫|叫做|用了?)(?:什么|啥|多少|几)(?:内容|磅|号|个字)?[?？]$"
+                  options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  // Short quantitative follow-ups may omit “please check”. Only the
+  // controller may admit them, with a matching recent sheet context.
+  if ([words rangeOfString:@"^(?:(?:请你?|麻烦你?|帮我|替我)(?:找找|找一下|找)[，,]?)?哪[一1]?[个项组家行列笔类次场道种条位批站轮台][^?？]{1,24}最[高低多少大小][^?？]{0,22}[?？]$"
+                  options:NSRegularExpressionSearch].location != NSNotFound &&
+      [words rangeOfString:@"改|做|写|算了|开|关|点|剪|建|设|挪|切换|发|提交|删|清空|支付|安装|授权|密码|验证码|隐私|告诉|他说|有人"
+                  options:NSRegularExpressionSearch].location == NSNotFound) return false;
+  // Topic-first document inspections are still questions. This exemption
+  // only admits audio, with an explicit addressee and a document reference.
+  if ([words rangeOfString:@"^(?:这|那|当前|第)[^?？]{0,7}(?:请你?|麻烦你?|你?帮我|帮忙|替我)+(?:看|查|核对|检查|读)[^?？]{0,42}(?:页|幻灯片|列|行|表格|表里|字号|单元格|正文|标题|图表|图注|栏)[^?？]*[?？]$"
+                  options:NSRegularExpressionSearch].location != NSNotFound &&
+      [words rangeOfString:@"修改|改成|换成|填入|挪到|移到|打开|关闭|点击|生成|添加|写入|发送|提交|删除|清空|支付|安装|授权|密码|验证码"
+                  options:NSRegularExpressionSearch].location == NSNotFound) return false;
+  // An explicitly addressed document inquiry can compare fields. Only
+  // let a bounded measurement question through, never an embedded action.
+  if ([words rangeOfString:@"^(?:请问|我想问(?:一下|下)?|想请教(?:一下)?|我想了解)[^?？]{0,18}(?:页|封面|图表|表格|正文|标题|单元格|行|列)[^?？]{0,56}(?:多大|几号|几磅|多少|什么|哪个|几栏|几列|几行)[^?？]{0,8}[?？]$"
+                  options:NSRegularExpressionSearch].location != NSNotFound &&
+      [words rangeOfString:@"改|换|加|补|写|做|填|设为|恢复|打开|关闭|切换|点击|生成|删除|清空|上传|保存|导出|发[给送群至到]|转发|分享|提交|授权|密码|验证码|付款|支付|取消|别|等一下|建议|他说|有人"
+                  options:NSRegularExpressionSearch].location == NSNotFound) return false;
+  // A direct request for information can end with a question mark. Keep
+  // all preceding withdrawal checks and both independent local readings.
+  if ([words rangeOfString:@"^(?:请你?|麻烦你?|帮我|替我|我想知道).{0,20}(?:页|幻灯片|行|列|单元格|正文|标题|栏).{0,30}(?:是|叫|有|用|差|占)(?:什么|几|哪个|哪些|多少)[^?？]*[?？]$"
+                   options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  if ([words rangeOfString:@"^(?:先|再|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我)(?:帮我)?(?:看|查|分析|比较|对比|核对|检查|总结|概括|解释|读)[^?？]+[?？]$"
+                   options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  return [words rangeOfString:@"^(?:(?:请问)?(?:你|您)?(?:能不能|可不可以|能否|能|可以|方便)(?:帮我|给我|替我|把|打开|切换|去|看|收起|展开|进入)[^?？]+|[^?？]+(?:好吗|行吗|好不好|行不行|可以吗))[?？]$"
+                      options:NSRegularExpressionSearch].location == NSNotFound;
+}
+
+// A provisional recognizer may hear a transit noun for the replacement
+// verb in a dictated question. Require the other local reading to already
+// have the exact field address and the real verb. This only preserves a
+// stream, never edits either final transcript or dismisses a withdrawal.
+// During the silence boundary the last preservation clause can
+// still lack its final verb. Hold only a literal prefix which already
+// contains the complete operation. A replacement or omitted clause
+// in the final MUST NOT consume that permission.
+static NSString *PendingCanvasLimit(NSString *draft) {
+  if (!draft.length || draft.length>100) return nil;
+  NSCharacterSet *pauses=[NSCharacterSet characterSetWithCharactersInString:@"，,、。 \t\n"];
+  NSString *s=[[draft componentsSeparatedByCharactersInSet:pauses] componentsJoinedByString:@""];
+  if ([s rangeOfString:@"[宽高]度(?:都|也|得|要|给我){0,3}(?:保(?:持原?)?|留)?$" options:NSRegularExpressionSearch].location==NSNotFound) return nil;
+  for (NSString *tail in @[@"保留",@"留着",@"留",@"着",@"保持原样",@"原样",@"样"]) {
+    NSString *full=[s stringByAppendingString:tail];
+    if (CanvasObservationCandidate(full) && !CommandCaution(full)) return s;
+  }
+  return nil;
+}
+
+static bool FulfilledCanvasLimit(NSString *draft, NSString *final) {
+  if (!draft.length) return true;
+  NSCharacterSet *pauses=[NSCharacterSet characterSetWithCharactersInString:@"，,、。 \t\n!！"];
+  NSString *s=[[final componentsSeparatedByCharactersInSet:pauses] componentsJoinedByString:@""];
+  return [s hasPrefix:draft] && s.length>draft.length && CanvasObservationCandidate(s) && !CommandCaution(final);
+}
+
+static bool ConflictingCommand(NSString *text, NSString *witness) {
+  if (!CommandCaution(text)) return false;
+  if (!witness.length || text.length > 140 || witness.length > 140) return true;
+  NSCharacterSet *breaks = [NSCharacterSet characterSetWithCharactersInString:@"，, \t\n"];
+  NSString *s = [[text componentsSeparatedByCharactersInSet:breaks] componentsJoinedByString:@""];
+  NSString *other = [[witness componentsSeparatedByCharactersInSet:breaks] componentsJoinedByString:@""];
+  // One UI question can end in the middle of another subject in the
+  // live pass ("…? <second card>"). The second reading must supply
+  // the missing property, complete the same prefix and contain only
+  // observations. An action, quoted request or objection never qualifies.
+  if (s.length <= 86 && other.length <= 98 &&
+      [s rangeOfString:@"[?？]" options:NSRegularExpressionSearch].location != NSNotFound &&
+      (RecentObjectCheck(other) || [other rangeOfString:@"^(?:当前|目前|现在|请问|看看|核对|查一下){0,3}(?:[左右][上下](?:方|角|边)?的?[那这]?一?[个张块]?(?:卡片|卡|组件)?的?(?:叫啥|叫什么|名字|标题|名称|宽度?|高度?|尺寸|大小)(?:呢|啊|多少|是多少|是啥)?[?？]?){2,3}(?:对不对|是多少|分别是多少|是什么|多少|叫什么)?[?？。]*$"
+          options:NSRegularExpressionSearch].location != NSNotFound) && !CommandCaution(other)) {
+    NSCharacterSet *pauses = [NSCharacterSet characterSetWithCharactersInString:@"?？。"];
+    NSString *draft = [[s componentsSeparatedByCharactersInSet:pauses] componentsJoinedByString:@""];
+    NSString *full = [[other componentsSeparatedByCharactersInSet:pauses] componentsJoinedByString:@""];
+    if (draft.length >= 6 && [full hasPrefix:draft] && full.length - draft.length <= 16) return false;
+  }
+  // During the pause the short on-device reading can stop inside a
+  // read-only boundary. Both readings must name the same question, and
+  // the longer one must end at the complete boundary, not an instruction.
+  if (other.length <= 96 && [s rangeOfString:@"(?:别|不用|不要)改[界见页筛条]?$"
+      options:NSRegularExpressionSearch].location != NSNotFound &&
+      [other rangeOfString:@"(?:多少|几[项条个]|哪[些几]|名称|名字|状态|数量|什么|啥)[呀啊哈哦]?(?:别|不用|不要)改(?:界面|见面|页面|筛选(?:条件)?|条件)[呀啊哈哦]?[。!！?？]*$"
+      options:NSRegularExpressionSearch].location != NSNotFound &&
+      [other rangeOfString:@"设为|改成|切到|清空|启动|打开|关闭|撤销|不要查|别查|不想|算了|先停|取消|撤回|发送|提交"
+      options:NSRegularExpressionSearch].location == NSNotFound && !CommandCaution(other)) {
+    auto question = [](NSString *value) {
+      NSString *normalized = [value stringByReplacingOccurrencesOfString:@"以完成" withString:@"已完成"];
+      return [normalized stringByReplacingOccurrencesOfString:@"改见" withString:@"改界"];
+    };
+    if ([question(other) hasPrefix:question(s)]) return false;
+  }
+  // Near-identical "set"/"said" readings can disagree inside a
+  // reference to a prior dimension. Require the independent reading
+  // to agree verbatim on the field, undo and preservation constraint.
+  // Neither reading supplies the final action to the executor here.
+  if (s.length<=90 && [s containsString:@"说的"] && ConstrainedDimensionUndo(other)) {
+    NSString *asSet = [s stringByReplacingOccurrencesOfString:@"说的" withString:@"设的"];
+    NSCharacterSet *ends = [NSCharacterSet characterSetWithCharactersInString:@"。!！"];
+    if ([[asSet stringByTrimmingCharactersInSet:ends] isEqualToString:[other stringByTrimmingCharactersInSet:ends]]) return false;
+  }
+  if ([s hasSuffix:@"别的"] && [other hasPrefix:s] && ConstrainedDimensionUndo(other)) return false;
+  // At a pause the live reading may still be a strict prefix of the
+  // high-confidence analysis. Preserve the stream only if the latter is
+  // a complete scoped tab request, with an identical, truncated qualifier.
+  if (other.length <= 68 && [s rangeOfString:@"(?:别|不用|不要)(?:打开|切到|换到|跳到|进入)" options:NSRegularExpressionSearch].location != NSNotFound) {
+    NSString *full = [[other stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"。！!"]]
+      stringByReplacingOccurrencesOfString:@"叶签" withString:@"页签"];
+    NSString *prefix = [s stringByReplacingOccurrencesOfString:@"叶签" withString:@"页签"];
+    if (full.length > prefix.length && full.length - prefix.length <= 9 && [full hasPrefix:prefix] &&
+        KeepRightTabOnly(full)) return false;
+  }
+  NSRange verb = [s rangeOfString:@"换乘"];
+  if (verb.location == NSNotFound || !verb.location) return true;
+  NSString *address = [s substringToIndex:verb.location];
+  if (![other hasPrefix:[address stringByAppendingString:@"换成"]] ||
+      [address rangeOfString:@"(?:标题|题目|正文|内文|图注|页脚|备注)$"
+                     options:NSRegularExpressionSearch].location == NSNotFound) return true;
+  return CommandCaution([s stringByReplacingCharactersInRange:verb withString:@"换成"]);
+}
+
 struct VoiceEvent {
-  std::string type, requestID, state, text, code, message;
+  std::string type, requestID, state, text, code, message, witness, peer, reviewText;
   double level = 0;
   bool clearSpeech = false;
   std::vector<int16_t> commandPcm;
@@ -50,10 +600,15 @@ static void DeliverEvent(napi_env env, napi_value callback, void *, void *data) 
   if (!event->requestID.empty()) SetString(env, object, "requestId", event->requestID);
   if (event->type == "state") SetString(env, object, "state", event->state);
   if (event->type == "partial" || event->type == "final" || event->type == "utterance") SetString(env, object, "text", event->text);
+  if (!event->reviewText.empty()) SetString(env, object, "reviewText", event->reviewText);
+  if (!event->witness.empty()) {
+    SetString(env, object, "witness", event->witness);
+    SetString(env, object, "peer", event->peer);
+  }
   if (!event->commandPcm.empty()) {
     napi_value bytes;
     if (napi_create_buffer_copy(env, event->commandPcm.size()*sizeof(int16_t), event->commandPcm.data(), nullptr, &bytes) == napi_ok)
-      napi_set_named_property(env,object,"commandPcm",bytes);
+      napi_set_named_property(env,object,event->witness.empty() ? "commandPcm" : "reviewTail",bytes);
   }
   if (event->clearSpeech) {
     napi_value clear;
@@ -173,6 +728,11 @@ struct CommandSpeech {
 @property(nonatomic) double confidence;
 @property(nonatomic) BOOL clearSpeech;
 @property(nonatomic) BOOL caution;
+@property(nonatomic) BOOL calculationOnly;
+@property(nonatomic,copy) NSString *reviewPeer;
+@property(nonatomic) BOOL questionReview;
+@property(nonatomic,copy) NSString *limitDraft;
+@property(nonatomic,copy) NSString *limitAlternate;
 @property(nonatomic, copy) NSString *state;
 @property(nonatomic) BOOL finished;
 @property(nonatomic) BOOL tapInstalled;
@@ -424,7 +984,11 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
                                   @"第一项", @"第二项", @"第三项", @"奥德赛", @"研究看板", @"知识库",
                                   @"经验记忆", @"工作首页", @"图像", @"演示文稿", @"插件市场",
                                   @"定时任务", @"工作区", @"最近项目", @"新建会话", @"搜索会话",
-                                  @"侧边栏", @"左侧栏", @"右侧屏", @"底部面板", @"页签"];
+                                  @"侧边栏", @"左侧栏", @"右侧屏", @"底部面板", @"页签",
+                                  @"切到", @"切换到", @"展开", @"收起来", @"插件中心", @"MCP",
+                                  @"筛选", @"关键词", @"升序", @"降序", @"会话生成", @"手动上传",
+                                  @"研究画布", @"画布", @"卡片", @"组件", @"右上角", @"左上角",
+                                  @"右下角", @"左下角", @"像素", @"撤销", @"模板", @"副标题"];
   } else {
     request.taskHint = SFSpeechRecognitionTaskHintDictation;
   }
@@ -455,6 +1019,14 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   if (session->streamFailed || (samples.empty() && !last)) return;
   VoiceEvent event;
   event.type = last ? "command-end" : "command-frame";
+  if (last && session.caution) {
+    // This is still a reset. Only the main process can validate a closed
+    // client grammar against *both* on-device readings. Never finish a
+    // normal stream here or expose the held PCM to a renderer.
+    event.type = "command-reset";
+    event.witness = session.transcript.UTF8String;
+    if (session.reviewPeer.length) event.peer = session.reviewPeer.UTF8String;
+  }
   event.requestID = session.requestID.UTF8String;
   @try {
     const double rate = session->clip.rate;
@@ -514,18 +1086,24 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 #if SV_ANALYZER
   [session.analyzer cancel];
 #endif
-  NSString *heard = session.transcript;
-  if (session.candidate.length && session.confidence >= .60)
-    heard = [heard stringByAppendingFormat:@"\n%@",session.candidate];
-  session.caution = submit && [heard rangeOfString:@"不要|不许|禁止|别点|别开|别展开|别收起|别切换|别新建|不需要|先别|没让|他说|她说|你说|我说|说过|是不是|要不要|会不会|如果|假如|的时候|[?？]"
-                                        options:NSRegularExpressionSearch].location != NSNotFound;
+  const bool qualified = CalculationLimit(session.transcript,true);
+  const bool candidate = session.confidence >= .60 && CalculationLimit(session.candidate,true);
+  session.calculationOnly = submit && (qualified || candidate);
+  const bool warned = submit && !qualified && ConflictingCommand(session.transcript, session.confidence >= .60 ? session.candidate : nil);
+  const bool alternate = submit && session.confidence >= .60 && !candidate && ConflictingCommand(session.candidate, session.transcript);
+  session.limitDraft = warned ? PendingCanvasLimit(session.transcript) : nil;
+  session.limitAlternate = alternate ? PendingCanvasLimit(session.candidate) : nil;
+  session.caution = (warned && !session.limitDraft) || (alternate && !session.limitAlternate);
+  session.reviewPeer = session.caution && session.confidence >= .60 ? session.candidate : nil;
   session.candidate = nil;
   session.confidence = 0;
   session.clearSpeech = NO;
   session->analyzed = 0;
   SFSpeechAudioBufferRecognitionRequest *next = [self newAudioRequest:session];
   SFSpeechAudioBufferRecognitionRequest *previous = session.request;
-  const bool collect = submit && !session.caution && [session.requestID hasPrefix:@"command-cloud-"];
+  const bool review = session.caution && session.transcript.length && session.transcript.length <= 120 &&
+      session.reviewPeer.length <= 120 && !session.limitDraft && !session.limitAlternate && !session.calculationOnly;
+  const bool collect = submit && (!session.caution || review) && [session.requestID hasPrefix:@"command-cloud-"];
   std::vector<float> samples;
   os_unfair_lock_lock(&session->audioLock);
   session.request = next;
@@ -535,7 +1113,13 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   session->heardAudio.store(false);
   session->soundRunSeconds = 0;
   os_unfair_lock_unlock(&session->audioLock);
+  // Preserve a possible punctuation-only revision for a main-process
+  // read check. The native event remains incomplete, never an utterance.
+  session.questionReview = review && eligible && !session->streamFailed && session.reviewPeer.length &&
+      ([session.reviewPeer rangeOfString:@"[?？]\\s*$" options:NSRegularExpressionSearch].location != NSNotFound ||
+       [session.transcript rangeOfString:@"[?？]\\s*$" options:NSRegularExpressionSearch].location != NSNotFound);
   if (eligible) [self commandFrame:samples session:session last:YES];
+  session.reviewPeer = nil;
   if ((!eligible && session->streamed) || session->streamFailed) {
     VoiceEvent reset;
     reset.type = "command-reset"; reset.requestID = session.requestID.UTF8String;
@@ -721,9 +1305,18 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   }
   if (final && session.segmentPending) {
     VoiceEvent event;
-    const BOOL conflict = session.caution && [text rangeOfString:@"^(?:请你?|帮我|再)?(?:打开|点击|点|搜索|提交|发送|关闭|关掉|删除|确认|支付|安装|按下|按住|切换|启动|进入|展开|收起|折叠|新建|返回|回到|按时间|按工作区|在?奥德赛)"
-                                                      options:NSRegularExpressionSearch].location != NSNotFound;
+    // Once the provisional transcript vetoes this clip, a revised local
+    // final must not revive it simply by changing the leading verb.
+    const BOOL conflict = (!FulfilledCanvasLimit(session.limitDraft,text) ||
+        !FulfilledCanvasLimit(session.limitAlternate,text) ||
+        (session.caution && !CommandCaution(text)) ||
+        (session.calculationOnly && !CalculationLimit(text,false))) &&
+        [text rangeOfString:@"^(?:停止监听|别听了|停止|取消|停一下)[。！!]*$"
+                    options:NSRegularExpressionSearch].location == NSNotFound;
     event.type = conflict ? "input-incomplete" : "utterance";
+    if (conflict && session.questionReview && session.caution && !CommandCaution(text) &&
+        text.length && text.length <= 120) event.reviewText = text.UTF8String;
+    session.questionReview = NO;
     event.requestID = session.requestID.UTF8String;
     event.text = text.UTF8String;
     event.clearSpeech = session.clearSpeech;
@@ -885,11 +1478,59 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     const bool backgroundPause = steady && session->background.peak >= session->background.high * 2.5;
     const double lastVoice = backgroundPause ? session->background.since : session->lastSoundTime.load();
     NSString *words = [session.transcript stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    // A trailing comma from Speech isn't itself a missing verb or
+    // object. Keep the longer pause for an actual unfinished clause.
+    NSString *clause = [words stringByTrimmingCharactersInSet:
+        [NSCharacterSet characterSetWithCharactersInString:@" ，,、：:"]];
+    const BOOL punctuation = clause.length < words.length;
     // “搜索” normally needs a query, except for the name of the search panel.
-    const BOOL searchPanel = [words rangeOfString:@"^(?:请|帮我)?(?:打开|关闭|收起)(?:会话|对话|绘画)搜索[。！]?$"
+    const BOOL searchPanel = [clause rangeOfString:@"^(?:请|帮我)?(?:打开|关闭|收起)(?:会话|对话|绘画)搜索[。！]?$"
                                         options:NSRegularExpressionSearch].location != NSNotFound;
-    BOOL unfinished = !searchPanel && [words rangeOfString:@"(帮我|请|打开|进入|切换到|回到|新建|展开|收起|折叠|打开名为|按时间顺序|按工作区|奥德赛里?|搜索|搜一下|查找|点击|点开|点一下|选择|第[一二两三四五六七八九十0-9]*|在.{0,16}(搜索框|输入框|搜索栏|文本框|备注栏?)[中里内]?|输入|填写|填入|键入|发送后|关闭|关掉|然后|接着|并且|再|不要|把|的|[，,、：:])$"
+    const BOOL needsObject = !searchPanel && [clause rangeOfString:@"(帮我|请|打开|进入|切换到|回到|新建|展开|收起|折叠|打开名为|按时间顺序|按工作区|奥德赛里?|搜索|搜一下|查找|点击|点开|点一下|选择|第[一二两三四五六七八九十0-9]*|在.{0,16}(搜索框|输入框|搜索栏|文本框|备注栏?)[中里内]?|输入|填写|填入|键入|发送后|关闭|关掉|然后|接着|并且|再|不要|把|的)$"
                                   options:NSRegularExpressionSearch].location != NSNotFound;
+    const BOOL unfinished = needsObject || punctuation;
+    // A cloud turn has its own sample clock. A late rewrite from Speech
+    // must not extend an actual pause into the next sentence. Keep time for
+    // an unfinished object or conjunction, even if the room is silent.
+    if (session->streamed && words.length && !backgroundPause) {
+      os_unfair_lock_lock(&session->audioLock);
+      const double silence = session->clip.eligible() ? session->clip.quiet() : 0;
+      os_unfair_lock_unlock(&session->audioLock);
+      const BOOL completeBlank = needsObject && [clause rangeOfString:@"(?:空白|空)的$"
+        options:NSRegularExpressionSearch].location != NSNotFound;
+      // 的 can also end a statement. A pause after unrelated speech
+      // should not swallow the next command. Keep the longer deadline
+      // for an incomplete operation or a reference awaiting its noun.
+      const BOOL trailingParticle = needsObject && [clause hasSuffix:@"的"] &&
+        [clause rangeOfString:@"打开|查看|进入|回到|切换|选择|搜索|查找|新建|创建|输入|点击|关闭|第|[这那]个|我[想要]|帮我|给我"
+                      options:NSRegularExpressionSearch].location == NSNotFound;
+      // An on-device partial can still end with 的 while the speaker has
+      // finished a longer read-only question. Keep the full window for
+      // unfinished commands, especially ordinals, targets and writes.
+      const BOOL queryTail = needsObject && [clause hasSuffix:@"的"] &&
+        [clause rangeOfString:@"^(?:先|再|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我|我想知道)*(?:看|查|比较|对比|核对|检查|读|告诉我).{3,}(?:什么|多少|几[个号磅行列]|哪[个家页]|是否).{1,}的$"
+                      options:NSRegularExpressionSearch].location != NSNotFound &&
+        [clause rangeOfString:@"改|写|填|补|加|做|建|生成|输入|开[启关]|打开|关闭|选中|点击|发送|删除"
+                      options:NSRegularExpressionSearch].location == NSNotFound;
+      // A delayed local partial can end in 的 inside a protective or
+      // withdrawn clause. Do not let its extended object timer consume
+      // the next sentence. Close through the usual final/caution gate,
+      // never submit an earlier valid-looking prefix.
+      const bool guardedTail = needsObject && silence >= .55 && PendingObjection(clause);
+      // The final 的 in a complete question about a control predicates
+      // its purpose. It does not introduce the next sentence's object.
+      const bool purposeTail = needsObject && [clause hasSuffix:@"的"] &&
+        [clause rangeOfString:@"(?:干(?:什么|嘛|啥)|做(?:什么|啥)|(?:有|是|派)(?:什么|啥)用)的$"
+                      options:NSRegularExpressionSearch].location != NSNotFound &&
+        [clause rangeOfString:@"(?:打开|关掉|关闭|点[击开下]|按下|选中|输入(?!框)|切换到|改成|改为|然后|接着|不要|不是)"
+                      options:NSRegularExpressionSearch].location == NSNotFound &&
+        ClientObservationCandidate(clause);
+      const bool softPause = completeBlank || trailingParticle || guardedTail || queryTail || purposeTail || (punctuation && !needsObject);
+      if (silence >= (softPause ? .53 : needsObject ? .85 : .43)) {
+        [self rotateCommand:session submit:YES];
+        return;
+      }
+    }
     // A late revision of a pane name must not consume the next command.
     // For complete navigation phrases use the actual quiet samples. The
     // last loud hardware buffer can end well after its last voiced sample.
@@ -1191,6 +1832,16 @@ static napi_value TestAuthorize(napi_env env, napi_callback_info info) {
   return Undefined(env);
 }
 
+static napi_value TestConflictingCommand(napi_env env, napi_callback_info info) {
+  napi_value values[2]; if (!Arguments(env, info, 2, values)) return nullptr;
+  NSString *draft = StringArgument(env, values[0], "draft", 512); if (!draft) return nullptr;
+  NSString *witness = StringArgument(env, values[1], "witness", 512); if (!witness) return nullptr;
+  napi_value result;
+  NSString *limit=PendingCanvasLimit(draft);
+  napi_get_boolean(env, limit ? !FulfilledCanvasLimit(limit,witness) : ConflictingCommand(draft, witness), &result);
+  return result;
+}
+
 static napi_value TestResult(napi_env env, napi_callback_info info) {
   napi_value values[4]; if (!Arguments(env, info, 4, values)) return nullptr;
   NSString *requestID = StringArgument(env, values[0], "requestId", 256); if (!requestID) return nullptr;
@@ -1305,6 +1956,7 @@ static napi_value Register(napi_env env, napi_value exports) {
     {"dispose", nullptr, Dispose, nullptr, nullptr, nullptr, napi_default, nullptr},
 #if SHERLOCK_VOICE_TESTING
     {"__testAuthorize", nullptr, TestAuthorize, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"__testConflict", nullptr, TestConflictingCommand, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testResult", nullptr, TestResult, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testCommandAudio", nullptr, TestCommandAudio, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testTick", nullptr, TestTick, nullptr, nullptr, nullptr, napi_default, nullptr},

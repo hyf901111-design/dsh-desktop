@@ -28,6 +28,9 @@ button svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8
 #mic{background:var(--well)}
 #mic:hover{background:var(--hover)}
 #mic.active{background:none}
+#mic[data-source="streaming"]{color:light-dark(#08785c,#73e0c4)}
+#mic[data-source="fallback"]{color:light-dark(#985200,#ffc582)}
+#status[data-result="error"]{color:light-dark(#a1342b,#ffb1a7)}
 #mic.active>.mic-glyph,#mic:not(.active) #mark{display:none}
 #mark svg{width:22px;height:22px;overflow:visible}
 #send,#stop{color:Canvas;background:var(--ink)}
@@ -43,7 +46,7 @@ main.expanded #more svg{transform:rotate(180deg)}
 <main>
   <div class="row">
     <div class="field">
-      <input type="text" maxlength="2000" placeholder="控制电脑" aria-label="输入电脑操作指令" autofocus autocomplete="off">
+      <input type="text" maxlength="2000" placeholder="控制电脑" aria-label="输入电脑操作指令" title="试试「显示编号」，再说「点击编号三」" autocomplete="off">
       <span id="status" role="status"></span>
     </div>
     <button id="more" title="展开结果" aria-expanded="false" hidden><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>

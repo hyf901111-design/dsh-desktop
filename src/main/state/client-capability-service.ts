@@ -20,7 +20,7 @@ const capabilitySchema=createClientCapabilityRegistry({})
 const athenaNamespaces: Record<string, string>={note:'notes.',spreadsheet:'spreadsheet.',presentation:'presentation.',research:'canvas.',knowledge:'knowledge.'}
 type Binding={sessionId:string;documentSessionId:string;mode:ClientCapabilityContext['mode'];owner:string;generation:string;expires:number;controller:AbortController;windowIdentity:unknown;messaging?:MessagingCapabilityScope}
 type CapabilityHandlers=NonNullable<Parameters<typeof createClientCapabilityHost>[0]['handlers']>
-type Options={management?(instruction:string,current:()=>boolean):CapabilityHandlers;history?(query:string,sessionId:string,documentSessionId:string,scope:'project'|'visible',limit:number,signal?:AbortSignal):Promise<unknown>;presentation?:ReturnType<typeof import('../presentation/service').installPresentation>;spreadsheet?:SpreadsheetService;sharedKnowledge?(current:()=>boolean,sessionId:string):CapabilityHandlers;knowledge?(current:()=>boolean,sessionId:string):NonNullable<Parameters<typeof createClientCapabilityHost>[0]['handlers']>;messaging?(conversationId:string):MessagingCapabilityScope|undefined;conversationComponents?:ConversationComponentCapabilityAdapter;notes?():NoteDocumentAdapter|undefined;owner():string;canRead(id:string):boolean;canWrite?(id:string):boolean;windowIdentity?():unknown;scheduled(id:string):boolean;send(value:any):void;canvasAvailable(id:string):boolean;canvas(id:string,method:string,args:any,signal?:AbortSignal):Promise<any>;window(action:string,args:any):Promise<any>;now?():number}
+type Options={management?(instruction:string,current:()=>boolean):CapabilityHandlers;history?(query:string,sessionId:string,documentSessionId:string,scope:'project'|'visible',limit:number,signal?:AbortSignal):Promise<unknown>;presentation?:ReturnType<typeof import('../presentation/service').installPresentation>;spreadsheet?:SpreadsheetService;sharedKnowledge?(current:()=>boolean,sessionId:string):CapabilityHandlers;knowledge?(current:()=>boolean,sessionId:string):NonNullable<Parameters<typeof createClientCapabilityHost>[0]['handlers']>;messaging?(conversationId:string):MessagingCapabilityScope|undefined;conversationComponents?:ConversationComponentCapabilityAdapter;notes?():NoteDocumentAdapter|undefined;owner():string;canRead(id:string):boolean;canWrite?(id:string):boolean;windowIdentity?():unknown;scheduled(id:string):boolean;send(value:any):void;canvasAvailable(id:string):boolean;visibleCanvas?(chat:string,id:string,method:string,args:unknown,signal?:AbortSignal):Promise<unknown>;canvas(id:string,method:string,args:any,signal?:AbortSignal):Promise<any>;window(action:string,args:any):Promise<any>;now?():number}
 /** A fresh visible-header binding is distinct from the long-lived canvas data
  * binding. A background task or child can never borrow a visible parent lease. */
 export class ClientCapabilityService{
@@ -119,11 +119,17 @@ export class ClientCapabilityService{
   if(turn?.generation===binding.generation)turn.acceptAthenaImageDocument?.(documentId)
  }
  finishAthenaTurn(id:string,owner:string){
-  const belongs=(key:string)=>{const [account,,turn]=JSON.parse(key);return account===owner&&turn==='athena:'+id}
+  this.finishLocalTurn('athena:'+id,owner)
+ }
+ finishSirenTurn(id:string,owner:string){
+  this.finishLocalTurn('siren:'+id,owner)
+ }
+ private finishLocalTurn(turnId:string,owner:string){
+  const belongs=(key:string)=>{const [account,,turn]=JSON.parse(key);return account===owner&&turn===turnId}
   for(const [key,turn] of this.turns) if(belongs(key)){turn.notes?.dispose();this.turns.delete(key)}
   for(const key of this.authorities.keys()) if(belongs(key))this.authorities.delete(key)
  }
- async request(input:any,signal?:AbortSignal):Promise<any>{
+ async request(input:any,signal?:AbortSignal,source?:'siren'):Promise<any>{
   if(!input||Object.keys(input).some(k=>!['sessionId','turnId','method','call','expectedMode','includeContent','sourceInstruction','sourceInstructionDigest','authorityId','authoritySeq'].includes(k))||!validId(input.sessionId)||!validId(input.turnId)||!['catalog','execute','receipt','spreadsheet-reference','workspace-reference'].includes(input.method)||['catalog','spreadsheet-reference','workspace-reference'].includes(input.method)&&input.call!==undefined)throw Error('客户端操作请求无效。')
   if(input.sourceInstruction!==undefined&&(typeof input.sourceInstruction!=='string'||input.sourceInstruction.length>8000)||input.authorityId!==undefined&&!validId(input.authorityId)||(input.authorityId===undefined)!==(input.sourceInstruction===undefined)||(input.authorityId===undefined)!==(input.authoritySeq===undefined)||input.authoritySeq!==undefined&&(!Number.isSafeInteger(input.authoritySeq)||input.authoritySeq<0))throw Error('客户端请求来源无效。')
   if(input.sourceInstructionDigest!==undefined&&(input.sourceInstruction!==''||typeof input.sourceInstructionDigest!=='string'||!/^[a-f0-9]{64}$/.test(input.sourceInstructionDigest)))throw Error('客户端请求来源无效。')
@@ -146,6 +152,10 @@ export class ClientCapabilityService{
   const key=JSON.stringify([binding.owner,binding.sessionId,input.turnId])
   let turn=this.turns.get(key)
   const authorityId=input.authorityId,sequence=input.authoritySeq??-1,instruction=input.sourceInstruction??''
+  // The voice source flag is supplied only by the main-process work host,
+  // never by the renderer, a turn id string alone or a model argument.
+  const live=source==='siren'&&binding.mode==='research'&&authorityId&&input.turnId==='siren:'+authorityId
+    ? this.options.visibleCanvas : undefined
   let authority=this.authorities.get(key)
   if(authority&&(sequence<authority.sequence||sequence===authority.sequence&&(authority.id!==authorityId||authority.instruction!==instruction)))throw Error('客户端请求已被较新用户输入替代，请重新读取能力目录。')
   const handoff=this.handoffs.get(key)
@@ -170,7 +180,7 @@ export class ClientCapabilityService{
    let pending=this.firstActions.get(acquisitionKey)
    if(!pending){
     const {call,...origin}=input
-    pending=this.request({...origin,method:'catalog'},signal)
+    pending=this.request({...origin,method:'catalog'},signal,source)
     this.firstActions.set(acquisitionKey,pending)
    }
    try{await pending}finally{if(this.firstActions.get(acquisitionKey)===pending)this.firstActions.delete(acquisitionKey)}
@@ -184,14 +194,14 @@ export class ClientCapabilityService{
    const sheetIdentity=sheetService?.identity(sheetKey)
    const adapter=binding.mode==='notes'?this.options.notes?.():undefined,notesIdentity=adapter?.identity(binding.documentSessionId)
    const editable=(this.options.canWrite?.(binding.documentSessionId)??true)&&(!binding.messaging||requestsMessagingDraft(instruction))
-   if(!turn||turn.catalogRequired||turn.generation!==binding.generation||turn.canvasAvailable!==(binding.mode==='research'&&this.options.canvasAvailable(binding.documentSessionId))||turn.editable!==editable||turn.sheet?.identity!==sheetIdentity||turn.notesIdentity!==notesIdentity||binding.mode==='notes'&&!!adapter&&!turn.notes){
+   if(!turn||turn.catalogRequired||turn.generation!==binding.generation||turn.canvasAvailable!==(binding.mode==='research'&&(!!live||this.options.canvasAvailable(binding.documentSessionId)))||turn.editable!==editable||turn.sheet?.identity!==sheetIdentity||turn.notesIdentity!==notesIdentity||binding.mode==='notes'&&!!adapter&&!turn.notes){
     if(this.turns.size>=100&&!turn)throw Error('客户端操作历史已达上限，请重启客户端后继续。')
     turn?.notes?.dispose()
     const leaseCurrent=()=>this.current(binding.sessionId)?.generation===binding.generation&&authorityCurrent()
     const notes=adapter?await adapter.acquire({sessionId:binding.documentSessionId,turnId:input.turnId,sourceInstruction:input.sourceInstruction??'',current:leaseCurrent,signal:signal??new AbortController().signal}):undefined
     const sheet=await sheetService?.acquire({key:sheetKey,turnId:input.turnId,authorityId,instruction:input.sourceInstruction,instructionDigest:input.sourceInstructionDigest,current:leaseCurrent,canWrite:()=>this.options.canWrite?.(binding.documentSessionId)??true,signal})
     if(!leaseCurrent()){notes?.dispose();throw Error('客户端请求已被较新用户输入替代，请重新读取能力目录。')}
-    const context:ClientCapabilityContext={owner:binding.owner,sessionId:binding.sessionId,documentId:binding.generation,mode:binding.mode,editable,selectedBlockIds:[],canvasAvailable:binding.mode==='research'&&this.options.canvasAvailable(binding.documentSessionId),...notes?.context}
+    const context:ClientCapabilityContext={owner:binding.owner,sessionId:binding.sessionId,documentId:binding.generation,mode:binding.mode,editable,selectedBlockIds:[],canvasAvailable:binding.mode==='research'&&(!!live||this.options.canvasAvailable(binding.documentSessionId)),...notes?.context}
     const current=()=>leaseCurrent()&&(!notes||notes.current())?context:undefined
     const conversationComponents=this.options.conversationComponents
     const conversationIdentity:ConversationComponentExecutionIdentity|undefined=context.mode==='conversation'&&conversationComponents?{
@@ -208,7 +218,8 @@ export class ClientCapabilityService{
      }
     } : {}
     const {acceptAthenaImageDocument,...presentationHandlers}=binding.mode==='presentation'
-      ?this.options.presentation?.handlers(sheetKey,leaseCurrent,instruction,input.sourceInstructionDigest)??{}:{}
+      ?this.options.presentation?.handlers(sheetKey,leaseCurrent,instruction,input.sourceInstructionDigest,
+        ...(input.turnId.startsWith('siren:')?['siren'] as const:[] as const))??{}:{}
     const host=createClientCapabilityHost({current,handlers:binding.mode==='scheduled'||binding.mode==='integrations'?
      this.options.management?.(instruction,()=>!!current())??{}:binding.messaging?messagingCapabilityHandlers(binding.messaging,()=>!!current(),instruction):{...searchHistory,...sheet?.handlers,...presentationHandlers,...notes?.handlers,...this.options.sharedKnowledge?.(()=>!!current(),binding.sessionId),...(binding.mode==='knowledge'?this.options.knowledge?.(()=>!!current(),binding.sessionId):undefined),...conversationIdentity&&conversationComponents?{
      createConversationComponent:async(args,_context,signal,requestId)=>{
@@ -216,7 +227,7 @@ export class ClientCapabilityService{
       signal.throwIfAborted();return conversationComponents.create(args,conversationIdentity,signal,requestId)
      }
     }:{}},
-     canvas:context.canvasAvailable?async(method,args,_context,signal)=>{if(!current())throw Error('当前会话已变化。');return this.options.canvas(binding.documentSessionId,method,args,signal)}:undefined,
+     canvas:context.canvasAvailable?async(method,args,_context,signal)=>{if(!current())throw Error('当前会话已变化。');return live?live(binding.sessionId,binding.documentSessionId,method,args,signal):this.options.canvas(binding.documentSessionId,method,args,signal)}:undefined,
      window:async(action,args,_context,signal)=>{signal?.throwIfAborted();if(!current())throw Error('当前会话已变化。');return this.options.window(action,args)},
      navigate:async(mode,_context,signal)=>{
       if(!current())throw Error('当前会话已变化。');if(mode===binding.mode)return{mode}

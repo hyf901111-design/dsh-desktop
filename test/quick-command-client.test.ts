@@ -1,4 +1,5 @@
 import { Window } from 'happy-dom'
+import { mockControlLayout } from './helpers/command-layout'
 import { afterEach, expect, it, vi } from 'vitest'
 import { clientCommands, clientTranscript, type ClientTarget, type CommandDestination } from '../src/shared/command-navigation'
 import { CommandController } from '../src/main/quick-command/controller'
@@ -150,6 +151,7 @@ afterEach(async () => { await win?.happyDOM.close(); win = undefined })
 function fixture(markup: string) {
   win = new Window()
   const doc = win.document as unknown as Document
+  mockControlLayout(doc)
   doc.body.innerHTML = markup
   const signal = new AbortController().signal
   const open = vi.fn(async (app: CommandDestination) => {
@@ -230,4 +232,53 @@ it('opens only one complete, exact title match in the requested app catalog',asy
   projects.pop()
   expect(await run('打开名为ＡＢＣ的研究看板')).toBe(true)
   expect(navigate).toHaveBeenCalledExactlyOnceWith('research','first')
+})
+
+it('discards dependent navigation after failure but keeps a separately spoken destination',async()=>{
+  let speak!: (text:string)=>void, reject!: (e:Error)=>void
+  const run=vi.fn(async(text:string)=> {
+    if(text==='打开最近项目')return new Promise<string>((_,fail)=>{reject=fail})
+    return '完成'
+  })
+  const c=new CommandController({startCommand(req,send){
+    speak=text=>send({...req,type:'utterance',text})
+    return {ok:true}
+  },cancel:vi.fn(),stop:vi.fn()},{run,clientFocused:()=>true,dispose:vi.fn()},vi.fn())
+  c.microphone()
+  speak('打开最近项目')
+  await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+  speak('第一项')
+  speak('新建空白的')
+  speak('返回工作主页')
+  reject(Error('没有项目'))
+  await vi.waitFor(()=>expect(run.mock.calls.map(args=>args[0])).toEqual(['打开最近项目','返回工作主页']))
+  c.dispose()
+})
+
+it('keeps late cloud navigation after a failed action without replaying dependent voice input',async()=>{
+  let speak!: (text:string,read:()=>Promise<string>)=>void
+  let fail!: (e:Error)=>void
+  let release!: (text:string)=>void
+  const run=vi.fn(async(text:string)=>{
+    if (text==='打开最近项目') return new Promise<string>((_,reject)=>{fail=reject})
+    return '完成'
+  })
+  const draw=vi.fn()
+  const c=new CommandController({startCommand(req,send){
+    speak=(text,read)=>send({...req,type:'utterance',text},read)
+    return {ok:true,source:'cloud'}
+  },cancel:vi.fn(),stop:vi.fn()},{run,clientFocused:()=>true,dispose:vi.fn()},draw)
+  try {
+    c.microphone()
+    speak('打开最近项目',async()=>'打开最近项目')
+    await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+    speak('新建空白表格',()=>new Promise<string>(resolve=>{release=resolve}))
+    speak('打开插件中心',async()=>'打开插件中心')
+    await vi.waitFor(()=>expect(release).toBeDefined())
+    fail(Error('项目列表加载失败'))
+    await vi.waitFor(()=>expect(draw.mock.calls.at(-1)?.[0].error).toBe(true))
+    release('新建空白表格')
+    await vi.waitFor(()=>expect(run.mock.calls.map(call=>call[0])).toEqual(['打开最近项目','打开插件中心']))
+    expect(draw.mock.calls.at(-1)?.[0]).toMatchObject({cloudResults:3,error:false})
+  } finally { c.dispose() }
 })

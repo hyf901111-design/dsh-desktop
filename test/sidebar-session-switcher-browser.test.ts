@@ -126,6 +126,25 @@ const settleSwitcher = (panel: any) => panel.evaluate(async (nav: HTMLElement) =
   await Promise.allSettled(nav.getAnimations().map(animation => animation.finished))
 })
 
+it('closes Chat history while holding the icon to drag and when it folds into More', async () => {
+  const {page} = await fixture()
+  try {
+    await page.evaluate(() => (window as any).mountMessagingSwitcher())
+    const trigger = page.locator('[data-messaging-entry]')
+    const panel = page.locator('#ework-messaging-session-switcher')
+    await trigger.hover()
+    await panel.locator('nav').waitFor()
+    await page.mouse.down()
+    await expect.poll(() => panel.count(), {timeout:1000}).toBe(0)
+    await page.mouse.up()
+    await page.mouse.move(730, 300)
+    await trigger.hover()
+    await panel.locator('nav').waitFor()
+    await trigger.evaluate((button: HTMLElement) => { button.hidden = true })
+    await expect.poll(() => panel.count()).toBe(0)
+  } finally { await page.close() }
+})
+
 it.each(['home', 'messaging'])('slides and fades the %s hover panel in and out', async kind => {
   const { page, home } = await fixture()
   try {

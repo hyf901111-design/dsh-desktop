@@ -637,7 +637,8 @@ try {
     assert.ok(sentToModel.at(-1).system.includes('角色名称：' + name))
     assert.equal(sentToModel.at(-1).identity, undefined)
   }
-  const skillIds = ['builtin:efund-ppt-maker', 'builtin:ework-equity-research']
+  const skillIds = ['builtin:efund-ppt-maker', 'builtin:ework-equity-research', 'builtin:ework-finance-analysis',
+    'builtin:ework-free-data-sources', 'builtin:ework-workbench-components']
   await configure({ skillIds })
   await configure({}) // legacy write must not remove configured skills
   assert.deepEqual((await json(request(profilePath, 'owner'))).value.skillIds, skillIds)
@@ -668,6 +669,26 @@ try {
   assert.deepEqual((await json(request('/directory', 'owner'))).assistantSkillCatalog, { native: skillIds, instructions: true })
   await configure({ instructionSkills: [custom] })
   await configure({})
+  for (const [text, name, marker] of [
+    ['请用「基础金融分析逻辑」比较两期收入', '基础金融分析逻辑', '比较基准'],
+    ['帮我核对这些字段的数据来源', '基础数据源', '交叉核对'],
+    ['帮我设计一个看板，展示项目进度', '工作台组件生成', '组件草案']
+  ]) {
+    for (const [message, seat] of [
+      [{ ...directQuestion, id: randomUUID(), text }, privateRoom.contactAssistant.id],
+      [{ ...question(), text: '@owner的Apollo ' + text }, agent.id]
+    ]) {
+      const before = sentToModel.length
+      await post(message)
+      const answer = await reply(message.id, seat)
+      assert.equal(answer.attachments.length, 0)
+      assert.equal(sentToModel.length, before + 1)
+      const selected = sentToModel.at(-1).instructionSkill
+      assert.equal(selected?.name, name, text)
+      assert.ok(selected.instructions.includes(marker))
+      assert.equal((await bill()).at(-1).user_id, names.asker)
+    }
+  }
   for (const [message, seat] of [
     [{ ...directQuestion, id: randomUUID(), text: '请调用「会议小结」处理本次讨论' }, privateRoom.contactAssistant.id],
     [{ ...question(), text: '@owner的Apollo 请帮我整理会议纪要' }, agent.id]
@@ -703,6 +724,16 @@ try {
   assert.match((await reply(revokedSkill.id, privateRoom.contactAssistant.id)).text, /配置已变更/)
   revokeDuringAnswer = undefined
   await configure({ skillIds: [] })
+  for (const [message, seat] of [
+    [{ ...directQuestion, id: randomUUID(), text: '请使用基础金融分析逻辑对比收入' }, privateRoom.contactAssistant.id],
+    [{ ...question(), text: '@owner的Apollo 请用工作台组件生成整理项目进度' }, agent.id]
+  ]) {
+    const before = sentToModel.length
+    await post(message)
+    await reply(message.id, seat)
+    assert.equal(sentToModel.length, before + 1)
+    assert.equal(sentToModel.at(-1).instructionSkill, undefined)
+  }
   const disabledSkill = { ...directQuestion, id: randomUUID(), text: '请制作2页PPTX' }
   await post(disabledSkill)
   assert.equal((await reply(disabledSkill.id, privateRoom.contactAssistant.id)).attachments.length, 0)

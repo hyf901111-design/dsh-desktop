@@ -83,7 +83,7 @@ it('renders the shared welcome and fills the matching draft, and restores sheet 
         document.body.dataset.eworkPresentationSession=mode==='presentation'?sessionId:'';
         document.body.dataset.eworkPresentationReply=selection==='deck'?'editable':'empty';
         document.dispatchEvent(new CustomEvent('sherlock:presentation-reply-target'));
-        if(mode==='notes')document.body.dataset.workspaceSurface='notes';else delete document.body.dataset.workspaceSurface;
+        if(['notes','integrations','scheduled'].includes(mode))document.body.dataset.workspaceSurface=mode;else delete document.body.dataset.workspaceSurface;
         if(mode==='spreadsheet')document.body.dataset.eworkSpreadsheetSession=sessionId;else delete document.body.dataset.eworkSpreadsheetSession;
         document.querySelector('textarea').value=(mode==='notes'?notes:draft).draft;
         root.render(h(react.Fragment,null,
@@ -134,6 +134,8 @@ it('renders the shared welcome and fills the matching draft, and restores sheet 
     const examples = {
       notes: ['整理会议纪要', '把资料整理成阅读笔记', '润色当前笔记'],
       research: ['搭建行业研究看板', '跟踪公司关键指标', '梳理投资逻辑与风险'],
+      integrations: ['创建个人插件','编写一个技能','配置应用或 MCP'],
+      scheduled: ['查看今天的任务','检查暂停的任务','安排每日任务'],
       spreadsheet: ['制作消费行业可比估值表', '整理上传的数据并去重', '创建现金流预测模型']
     }
     for (const [mode, labels] of Object.entries(examples)) {
@@ -145,6 +147,8 @@ it('renders the shared welcome and fills the matching draft, and restores sheet 
       const input = page.getByRole('textbox')
       await expect.poll(() => input.evaluate(node => node === document.activeElement)).toBe(true)
       expect(await input.inputValue()).toContain('已有草稿\n请')
+      if(mode==='integrations')expect(await input.inputValue()).toContain('创建个人插件，先问我')
+      if(mode==='scheduled')expect(await input.inputValue()).toContain('列出今天还要执行的定时任务')
     }
     const badge = page.locator('[data-sheet-context-badge]')
     expect(await badge.textContent()).toBe('参考当前表格内容')

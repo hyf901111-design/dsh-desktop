@@ -72,7 +72,7 @@ it('re-observes the pinned window on a follow-up and never reuses evidence acros
   expect(f.calls()).toEqual(['see'])
 })
 
-it('requires one complete application name and an exact unique running process before launching',async()=>{
+it('requires one complete application name and an exact unique running process before locating a window',async()=>{
   const app = '[info] 示例程序 (PID: 42)'
   const signal = new AbortController().signal
   const execute=vi.fn()
@@ -86,7 +86,7 @@ it('requires one complete application name and an exact unique running process b
   expect(execute).not.toHaveBeenCalled()
   for (const words of ['打开示例程序','帮我打开示例程序。','请切换到示例程序','启动一下示例程序'])
     expect(await run(words,app+'\n[info] 示例程序浏览器 (PID: 43)')).toMatchObject({
-      name:'app',kind:'launch',label:'示例程序',pid:42,args:{action:'launch',name:'PID:42',foreground:true}
+      name:'window',kind:'locate',label:'示例程序',pid:42,args:{action:'list',app:'PID:42'}
     })
   expect(await run('打开示例程序',app+'\n[info] 示例程序 (PID: 43)')).toBeUndefined()
   expect(await run('打开示例',app)).toBeUndefined()
@@ -94,7 +94,7 @@ it('requires one complete application name and an exact unique running process b
   expect(execute.mock.calls.every(([input])=>input.arguments.name==='app' && input.arguments.arguments_json==='{"action":"list"}')).toBe(true)
 })
 
-it('does not count hidden, minimized, zero-sized or ambiguous windows as a usable launch receipt',()=>{
+it('does not count hidden, minimized, zero-sized or ambiguous windows as a usable window receipt',()=>{
   const lines='[ok] Found 1 window for 示例程序 - PID: 42\n\nWindows:\n'+line
   const app={pid:42,name:'示例程序'}
   expect(selectWindow(lines,app)).toBe(7)

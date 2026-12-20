@@ -6,7 +6,7 @@ import { patchSidebarFileRefresh, patchSidebarRefreshFeedback } from './sidebar-
 import { patchSubagentPanelDestination, patchSubagentPanelEntry } from './figma-subagent-panel.mjs'
 import {patchSubagentAvatars} from './subagent-avatars.mjs'
 import { patchFigmaTaskTabIcon } from './figma-task-tab-icon.mjs'
-import { patchFigmaNativeFileMenu } from './figma-native-file-menu.mjs'
+import { patchChatAppPreview, patchFigmaNativeFileMenu } from './figma-native-file-menu.mjs'
 import { readFile, writeFile, stat, mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { patchSidebarPdfPreview } from './sidebar-pdf-preview.mjs'
@@ -1532,6 +1532,13 @@ function patchRightPanel(source) {
     panel = replaceExact(panel, 'const showBottomToggle = !scheduledPanel.active && !workspacePanel.active && !narrow',
       'const showBottomToggle = (!scheduledPanel.active || workspacePanel.active) && !narrow', 'management bottom pane toggle')
   }
+  // The service's tab registry can now change after first paint (publish,
+  // rename, remove, account switch), independent of the session split tree.
+  if(panel.includes('function Sidebar(props) {')&&!panel.includes('/* odyssey:live-tab-registry */'))
+    panel=replaceExact(panel,'function Sidebar(props) {',`function Sidebar(props) {
+      /* odyssey:live-tab-registry */
+      const [,refreshTabs]=react.useReducer(value=>value+1,0)
+      react.useLayoutEffect(()=>props.ctx.betterSidebar?.subscribe?.(refreshTabs),[props.ctx.betterSidebar])`, 'dynamic tab options')
   return patchPendingConversationPanel(panel)
 }
 
@@ -1539,7 +1546,7 @@ function patchRightPanel(source) {
 // active game needs a renderer. Keep the game code in the desktop preload.
 function patchGameTabs(source) {
   const anchor = 'function builtinTabs(ctx, options = {}) {\n\t\t\treturn ['
-  if (!source.includes('function builtinTabs(') || source.includes('id: "odyssey-sirens"')) return source
+  if (!source.includes('function builtinTabs(') || source.includes('id: "odyssey-ithaca"')) return source
   const game = (name, component, order, english, chinese) => `
         {
           id: "odyssey-${name}",
@@ -1558,16 +1565,18 @@ function patchGameTabs(source) {
           }
         },`
   const sirens = game('sirens', 'SirensTab', 111, 'Song of the Sirens', '塞壬之歌')
-  // Installed profiles can already contain the Cyclops entry.
+  const ithaca = game('ithaca', 'IthacaTab', 112, 'Battle for Ithaca', '伊萨卡之战')
+  // Upgrade profiles with either one or two existing games in place.
   const marker = '/* odyssey:cyclops-tab */'
   if (source.includes(marker)) {
-    const end = source.indexOf('\n        },', source.indexOf(marker))
+    const existing = source.indexOf('id: "odyssey-sirens"', source.indexOf(marker))
+    const end = source.indexOf('\n        },', existing < 0 ? source.indexOf(marker) : existing)
     if (end < 0) throw Error('Existing game tab boundary drifted')
     const after = end + '\n        },'.length
-    return source.slice(0, after) + sirens + source.slice(after)
+    return source.slice(0, after) + (existing < 0 ? sirens : '') + ithaca + source.slice(after)
   }
   const cyclops = game('cyclops', 'CyclopsTab', 110, 'Cave of the Cyclops', '独眼巨人之窟')
-  return replaceExact(source, anchor, anchor + '\n        ' + marker + cyclops + sirens, 'game tabs')
+  return replaceExact(source, anchor, anchor + '\n        ' + marker + cyclops + sirens + ithaca, 'game tabs')
 }
 
 export function patchBetterSidebarClient(source) {
@@ -1591,7 +1600,7 @@ function patchBetterSidebarLayout(source) {
     recorded.startsWith('function Sidebar(props) {') && source.includes('/* sherlock:management-pane:v1 */')
       ? patchManagementPane(recorded) : recorded)
   if(source.includes('/* sherlock:native-knowledge-editor:v1 */'))
-    return patchSidebarPptxToolbar(patchRightPanel(patchResidentConversationTab(patchSidebarSystemTitles(patchResearchTabIcons(source)))))
+    return patchSidebarPptxToolbar(patchRightPanel(patchResidentConversationTab(patchSidebarSystemTitles(patchResearchTabIcons(patchFigmaNativeFileMenu(source))))))
   source = patchSubagentAvatars(source, 'task-tree')
   source = patchSidebarPptxToolbar(source)
   source = patchResearchTabIcons(source)
@@ -1830,7 +1839,7 @@ export async function patchBetterSidebarPackage(packageRoot) {
   if (serverPatched !== serverSource) await writeFile(serverPath, serverPatched, 'utf8')
   const clientPath = path.join(packageRoot, 'lib', 'client.js')
   const source = await readFile(clientPath, 'utf8')
-  const patched = patchSidebarKnowledgePreview(patchBetterSidebarClient(source))
+  const patched = patchChatAppPreview(patchSidebarKnowledgePreview(patchBetterSidebarClient(source)))
   if (patched !== source) await writeFile(clientPath, patched, 'utf8')
   const terminalPath = path.join(packageRoot, 'lib', 'client-terminal.js')
   const terminal = await readFile(terminalPath, 'utf8')
