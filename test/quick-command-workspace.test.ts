@@ -3308,3 +3308,41 @@ it.each(['timeout', 'manual'])(
     }
   },
 )
+
+it('reads the requested visible list without title, speaker notes or an account call', async () => {
+  const f = trainingSlides()
+  const deck = f.after()
+  deck.slides[3]!.remark = '<p>后台准备两张投票卡</p>'
+  f.presentation.save(key, f.presentation.read(key).revision, deck, true)
+  const saved = f.after()
+  const list = await f.say('只读一下第四页全部要点即可', '请念下第4张所有条目')
+  expect(list).toMatch(/压力表[\s\S]*隔离阀[\s\S]*巡检记录/)
+  expect(list).not.toMatch(/现场巡检|后台|投票/)
+  expect(await f.say('再核实封面主副标题的文字对不对', '在核实封面嘱咐标题的文字对不对')).toMatch(
+    /四月的暴风雪.*外勤准备/,
+  )
+  expect(await f.say('请看看所有页的标题是否有彼此相同的地方')).toContain('未见重复')
+  expect(f.model).not.toHaveBeenCalled()
+  expect(f.after()).toEqual(saved)
+})
+it('sends only requested visible text to a review and checks the number and subject of the list', async () => {
+  const f = trainingSlides()
+  const deck = f.after()
+  deck.slides[3]!.remark = '<p>内部留档</p>'
+  f.presentation.save(key, f.presentation.read(key).revision, deck, true)
+  const saved = f.after()
+  f.answers.push({ answer: '包含读数、阀门和记录，适合巡检' })
+  expect(await f.say('帮我核对第四页三项巡检要求是不是合理')).toContain('适合巡检')
+  const prompt = f.model.mock.calls[0]![0]
+  expect(prompt).toContain('查看隔离阀')
+  expect(prompt).not.toMatch(/现场巡检|四月的暴风雪|内部留档/)
+  await expect(f.say('检查第四页两条巡检提醒是否合适')).rejects.toThrow()
+  await expect(f.say('检查第四页三项潜水建议合不合适')).rejects.toThrow()
+  expect(f.model).toHaveBeenCalledTimes(1)
+  f.answers.push({ answer: '两边没有错别字' })
+  expect(await f.say('再看看第三页两侧文字有没有错别字')).toContain('没有错别字')
+  const proof = f.model.mock.calls.at(-1)![0]
+  expect(proof).toMatch(/进入前[\s\S]*实际签到人数/)
+  expect(proof).not.toContain('隔离阀')
+  expect(f.after()).toEqual(saved)
+})

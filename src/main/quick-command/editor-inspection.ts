@@ -1,4 +1,4 @@
-import {valueProof,valueCheck} from './table-receipt'
+import { valueProof, valueCheck } from './table-receipt'
 import { finishGridProof, gridProof, pendingGridInspection } from './grid-inspection'
 import { isDeepStrictEqual } from 'node:util'
 import { corroboratingColumnRead, slideRequest } from './slide-request'
@@ -14,10 +14,19 @@ type Field = 'title' | 'subtitle' | 'body' | 'heading'
 export type DeckCheck =
   | { type: 'count' | 'duplicates' }
   | { type: 'position'; page?: Page }
-  | { type: 'fields'; page: Page; fields: Field[]; area?: Area; bound?: number; review?: boolean }
+  | {
+      type: 'fields'
+      page: Page
+      fields: Field[]
+      area?: Area
+      bound?: number
+      review?: boolean
+      lens?: 'spelling' | 'suitability'
+      items?: { count: number; subject: string }
+    }
 
 const preface =
-  /^(?:(?:请你?|能不能帮我|帮我|替我|麻烦你?|现在|那|先|再|也|顺便|给我|你|我想知道|我想问下|请问|劳驾)){0,5}(?:(?:看|查|读|念|瞅|核对|确认|检查|查看|核实|告诉我|说说|数)(?:看|一下子?|一眼|查|下|一遍|一数)?|读给我听)?(?:我)?(?:现在|目前|此刻)?/u
+  /^(?:(?:请你?|能不能帮我|帮我|替我|麻烦帮我|只需|只用|只要|只|麻烦你?|现在|那|先|再|也|顺便|给我|你|我想知道|我想问下|请问|劳驾)){0,5}(?:(?:看|查|读|念|瞅|核对|确认|检查|查看|核实|告诉我|说说|数)(?:看|一下子?|一眼|查|下|一遍|一数)?|读给我听)?(?:我)?(?:现在|目前|此刻)?/u
 const deck = /^(?:这|那|整|整个|这整|当前)?(?:一|1)?(?:份|个|套|本)?(?:幻灯片|演示(?:文稿|稿)?|稿子|文稿|ppt)?的?/iu
 const place =
   /^(?:第([一二三四五六七八九十百两\d]+)(?:页|张(?:幻灯片|演示页)?)|(?:最后|最末)(?:一|1)?[页张]|末页|封面(?:页)?|首页|(?:这|当[前下]|本)(?:一|1)?(?:页|张(?:幻灯片)?))(?:上|里|中的?)?的?/u
@@ -64,13 +73,20 @@ export function deckCheck(raw: string): DeckCheck | undefined {
   )
     return
   const text = aliases(clean(raw))
+    .replace(/^在(?=核对|核实|检查|确认|查看|查查|看看)/u, '再')
+    .replace(/(?:就[好行]|即可|就可以)$/u, '')
   const prefix = preface.exec(text)![0]
   const asking =
     /(?:[?？吗呢]|什么|怎样|多少|几[页张]|对不对|是否|是不是|有没有|哪[页张]|啥)/u.test(raw) ||
     /查|看|问|想知道|告诉|说说|核|读|念|数|瞅|确认/u.test(prefix)
   if (!asking) return
   // Literal dictation read-back has its own exact source-text contract.
-  if (/[读念]/u.test(prefix) && !checkEnd.test(text)) return
+  if (
+    /[读念]/u.test(prefix) &&
+    !checkEnd.test(text) &&
+    !/(?:条目|要点|列表|[各条项]内容|清单|分点)(?:内容)?$/u.test(text)
+  )
+    return
   const rest = text.slice(prefix.length)
   const part = rest.replace(deck, '')
   if (
@@ -79,7 +95,7 @@ export function deckCheck(raw: string): DeckCheck | undefined {
   )
     return { type: 'count' }
   if (
-    /^(?:所有|每[张页]|各页|全部)?的?(?:页|主)?标题(?:有无|有没有|是否有|会不会|是不是有|是否存在|有没有出现)(?:相同|一样|重[复叠])的?(?:地方)?$/u.test(
+    /^(?:(?:所有|全部)(?:页面|页|幻灯片)?|每[张页]|各页)?的?(?:页|主)?标题(?:有无|有没有|是否有|会不会|是不是有|是否存在|有没有出现)(?:互相|相互|彼此)?(?:相同|一样|重[复叠])的?(?:地方)?$/u.test(
       part,
     ) &&
     /各页|整|文稿|幻灯片|所有|演示|全部|ppt/iu.test(raw)
@@ -111,9 +127,38 @@ export function deckCheck(raw: string): DeckCheck | undefined {
   const size = bound && spokenOrdinal(bound[1]!)
   if (bound && (!size || size > 9999)) return
   const review =
-    /(?:搭不搭|匹配不匹配|是否匹配|是否一致|是否协调|合不合拍|搭配得怎么样|合适不合适|说得通吗|有没有冲突|吻合不吻合)$/u
-  const assess = review.test(tail)
-  const words = (bound ? tail.slice(0, bound.index) : tail.replace(checkEnd, '').replace(review, ''))
+    /(?:搭不搭|匹配不匹配|是否匹配|是否一致|是否协调|合不合拍|搭配得怎么样|合适不合适|合不合适|说得通吗|有没有冲突|吻合不吻合)$/u
+  const critique =
+    /(?:是不是|是否|有无|有没有|会不会|有没)(?:都|各自)?(错字|错别字|写错|出错|错误|笔误|合适|妥当|恰当|合理|得体)(?:的地方)?$/u.exec(
+      tail,
+    )
+  const lens = critique ? (/错|误/u.test(critique[1]!) ? 'spelling' : 'suitability') : undefined
+  const assess = Boolean(critique || review.test(tail))
+  const label = bound
+    ? tail.slice(0, bound.index)
+    : critique
+      ? tail.slice(0, critique.index)
+      : tail.replace(checkEnd, '').replace(review, '')
+  // A counted set is constrained by the live paragraph count. If it
+  // includes a topic, confirm it against a visible title before review.
+  const numbered =
+    /^(?:这|那|共|一共)?([一二三四五六七八九十两\d]+)[条项点]([\p{Script=Han}]{0,10}?)(?:要点|内容|提示|说明|事项|建议|注意事项|安排|提醒|要求|步骤|问题|结论)?$/u.exec(
+      label,
+    )
+  const count = numbered && spokenOrdinal(numbered[1]!)
+  const subject = numbered?.[2] ?? ''
+  if (
+    numbered &&
+    (!count ||
+      count > 24 ||
+      /备注|讲稿|标题|图表|密码|操作|发送|发布|点击|删|改|写|撤|打开|关闭|分享|另外|然后|顺便|新建|提交|转账|授权|支付|再|不|别|先|代替/u.test(
+        subject,
+      ))
+  )
+    return
+  const items = count ? { count, subject } : undefined
+  const words = (items ? '条目' : label)
+    .replace(/((?:副|小|主)?标题)的?(?:文字|内容|文本)$/u, '$1')
     .replace(/的/gu, '')
     .replace(/(?:所有|每个|全部|几个|这几个|每一条|每一项|各个)/gu, '')
   const fields: Field[] = []
@@ -130,12 +175,26 @@ export function deckCheck(raw: string): DeckCheck | undefined {
     else if (/^(?:主|大|页)?标题$/u.test(name)) fields.push(side ? 'heading' : 'title')
     else if (name === '副标题' && !side) fields.push('subtitle')
     else if (/^(?:栏目名|栏标题|小标题|栏名)$/u.test(name)) fields.push('heading')
-    else if (/^(?:正文|文字|正文内容|要点|条目|列表|内容|条目内容|列表内容|要点内容|条内容)$/u.test(name))
+    else if (side && /^(?:文字|文字内容|文本|全部内容)$/u.test(name)) fields.push('heading', 'body')
+    else if (
+      /^(?:正文|文字|正文内容|要点|条目|列表|内容|条目内容|列表内容|要点内容|条内容|清单|分点|清单内容|分点内容)$/u.test(
+        name,
+      )
+    )
       fields.push('body')
     else return
   }
   if (!fields.length || new Set(fields).size !== fields.length) return
-  return { type: 'fields', page, fields, area, bound: size || undefined, review: assess || undefined }
+  return {
+    type: 'fields',
+    page,
+    fields,
+    area,
+    bound: size || undefined,
+    review: assess || undefined,
+    ...(items ? { items } : {}),
+    ...(lens ? { lens } : {}),
+  }
 }
 
 export function sameDeckCheck(raw: string, witness: string) {
@@ -152,8 +211,8 @@ export function sameDeckCheck(raw: string, witness: string) {
 export function inspectionProof(raw: string) {
   const check = deckCheck(raw)
   if (check) return 'presentation:' + JSON.stringify(check)
-  const change=valueCheck(raw)
-  if(change)return 'spreadsheet:receipt:'+valueProof(change)
+  const change = valueCheck(raw)
+  if (change) return 'spreadsheet:receipt:' + valueProof(change)
   return gridProof(raw)
 }
 
@@ -168,8 +227,8 @@ export function finishesInspection(short: string, full: string) {
     )
   )
     return
-  const grid=finishGridProof(short,full)
-  if(grid)return grid
+  const grid = finishGridProof(short, full)
+  if (grid) return grid
   const a = aliases(clean(short)),
     b = aliases(clean(full))
   const proof = inspectionProof(full)
@@ -194,7 +253,7 @@ export function finishesInspection(short: string, full: string) {
 // This is a buffering rule only. A partial cannot authorize streaming,
 // document access or an answer. If a retraction arrives, discard the turn.
 export function pendingInspection(raw: string) {
-  if(pendingGridInspection(raw))return true
+  if (pendingGridInspection(raw)) return true
   if (!raw || raw.length > 82) return false
   const s = clean(raw)
   if (

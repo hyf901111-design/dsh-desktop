@@ -65,7 +65,12 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
       const page=addressablePage(data.currentSlide,position,scope.selected)
       const alias='P'+n
       doc.pages.set(alias,page)
-      pages.push({slideId:alias,design:page.design,notes:page.notes,
+      // Presenter notes aren't visible slide copy. Keep them out of the
+      // model context unless the speaker asked to work with the notes.
+      const showNotes=scope.actions.includes('notes')||
+        (/(?:备注|演讲稿|讲稿|发言稿|讲者|讲词|旁白|speaker notes)/iu.test(instruction)&&
+          !/(?:不|别|除|略过|跳过|无须|无需|勿|忽略).{0,6}(?:备注|稿|讲者|旁白|notes)|(?:备注|讲稿|旁白|notes).{0,3}(?:不|别|除外|跳过|无须|无需|勿|忽略)/iu.test(instruction))
+      pages.push({slideId:alias,design:page.design,notes:showNotes?page.notes:undefined,
         elements:page.elements.map(({id,section,selectedText,...fields},i)=>({...fields,elementId:alias+'E'+(i+1)}))})
     }
     const outline=!scope.selected&&!scope.pages.length&&list.length>10&&list.length>pages.length?
