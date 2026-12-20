@@ -179,8 +179,8 @@ export function recordAgreement(left: string, right: string, records: string[], 
   if (names.length > 1) return null
   const name = names[0]
   if (!name || exact(name)) return
-  const suffix = short && recordKey(name) === short ? axis : ''
-  if ([left, right].some((s) => s.length !== name.length + (suffix?.length ?? 0))) return
+  const suffix = axis && short && recordKey(name) === short ? axis : ''
+  if ([left, right].some((s) => s.length !== name.length + suffix.length)) return
   // A single lost character in a compound name can be confirmed
   // against its shared written stem and a different, literal field.
   // Short personal names, directional pairs and numbers stay literal.
@@ -197,5 +197,5 @@ export function recordAgreement(left: string, right: string, records: string[], 
       diff.every((i) => !risky.test(name[i]! + term[i]!) || (i === name.length - 1 && /[1-9]/u.test(name[i]!)))
     )
   }
-  if (witness(left) && witness(right)) return name + (suffix || '')
+  if (witness(left) && witness(right)) return name + suffix
 }
