@@ -4190,3 +4190,34 @@ it('binds two simultaneous dictated values atomically in spoken order and preser
     expect(f.presentation.read(key)).toEqual(prior)
   }
 })
+
+it('resolves a fronted brand and a topic before the product, and regenerates a cover list before writing anything', async () => {
+  const { pairedCreation } = await import('../src/main/quick-command/spoken-deck-brief')
+  const text = '麻烦你用易方达基金的模板，给我做三页关于开埠历史的PPT'
+  const local = '帮我用一方达木板做一份三页的演示文稿，讲的是开埠历史'
+  expect(pairedCreation(text, local)).toBe('用易方达模板创建3页演示文稿，主题是开埠历史')
+  for (const other of [
+    local.replace('三', '四'),
+    local.replace('历史', '规划'),
+    local.replace('做', '打开'),
+    local + '，先不做了',
+    local.replace('一方达', '任意的'),
+  ])
+    expect(pairedCreation(text, other)).toBeUndefined()
+  const f = fixture('presentation')
+  const cover = { layout: 'cover', title: '开埠历史', subtitle: '港口如何改变一座城' }
+  const slides = [
+    cover,
+    { layout: 'content', title: '通航', text: '开通轮渡' },
+    { layout: 'content', title: '贸易', text: '市场兴起' },
+  ]
+  f.answers.push(
+    { name: '开埠历史', slides: [{ ...cover, subtitle: '1.通航；2.贸易' }, ...slides.slice(1)] },
+    { name: '开埠历史', slides },
+  )
+  await f.runner.run({ binding: f.runner.current(), text, local }, f.abort.signal, vi.fn())
+  expect(f.model).toHaveBeenCalledTimes(2)
+  const result = f.presentation.read(key)
+  expect(JSON.stringify(result.deck!.slides[0])).toContain(cover.subtitle)
+  expect(result.revision).toBe(2)
+})

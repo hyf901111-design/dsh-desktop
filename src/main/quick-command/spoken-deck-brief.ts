@@ -7,6 +7,12 @@ import { sameLabel } from './interface-sounds'
 // Names, titles and the topic itself are never fixed up with this map.
 const begin =
   /^(?:请你?|劳驾|麻烦你?|帮我|替我|给我|我想|我要|你帮我|先){0,5}(新建|生成|创建|写|制作|做|设计|建|起草)(?:个|一份|一个|一套|出|一下)?([一二两三四五六七八九十\d]{1,3})(\p{Script=Han})的?(.+)$/u
+// An introductory template phrase changes only the order, not the
+// contract. Keep salutations out of the subject and validate the actual
+// design and product again after reordering.
+const lead =
+  /^(?:请你?|劳驾|麻烦你?|帮我|替我|给我|我想|我要|你帮我|先|,){0,5}(?:拿|用|套用|按|按照)((?:\p{Script=Han}{3}|efund)(?:基金)?的?(?:经典|旧版|新版|标准|V[56])?\p{Script=Han}{2})[,。]?(.+)$/iu
+const subjectFirst = /^(?:关于|介绍|围绕|讲述|讲)(.{2,70}?)的(演示文稿|演示|幻灯片|汇报稿|PPT|PowerPoint)$/iu
 const brief =
   /^(.*?)(?:,)?(?:主题(?:是|为|叫)?|介绍(?:一下)?|内容(?:是|为)|关于|围绕|讲讲|讲的是|说的是)(?:[:,])?(.{2,90})$/u
 const mark =
@@ -19,13 +25,17 @@ export function creationBrief(raw: string) {
     .normalize('NFKC')
     .replace(/[ \t]+/gu, '')
     .replace(/[。!]+$/u, '')
-  const parts = begin.exec(words)
+  const designFirst = lead.exec(words)
+  const parts = begin.exec(designFirst?.[2] ?? words)
   if (!parts) return
   const count = spokenOrdinal(parts[2]!)
   if (!count || count > 24 || !(parts[3] === '张' || sameLabel('页', parts[3]!))) return
-  const clause = brief.exec(parts[4]!)
+  const tail = parts[4]!
+  const topicFirst = subjectFirst.exec(tail)
+  const clause = topicFirst ? [tail, topicFirst[2], topicFirst[1]] : brief.exec(tail)
   if (!clause || unsafe.test(parts[4]!) || !clause[1] || /^[,。!]/u.test(clause[2]!)) return
-  const template = mark.exec(clause[1]!)
+  const template = mark.exec((designFirst?.[1] ?? '') + clause[1]!)
+  if (designFirst && !template) return
   if (template && !sameLabel('易方达', template[1]!) && !/^efund$/iu.test(template[1]!)) return
   // A named built-in design provides a finite vocabulary. A sound-alike
   // template noun needs a second, literal observation of that same design.
