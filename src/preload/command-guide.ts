@@ -105,6 +105,12 @@ export function commandGuide(doc: Document, owner: () => unknown) {
     }
     const events = ['pointerdown', 'wheel', 'keydown', 'pagehide', 'blur']
     let timer: number | undefined, frame: number | undefined
+    // Floating labels must not cover adjacent controls. Sample only the
+    // four small placement regions, never walk a potentially huge editor.
+    const occupied =
+      'button,input,textarea,select,a[href],[role=button],[role=tab],[role=menuitem],[contenteditable=true]'
+    let lastGeometry = ''
+    let checkAfter = 0
     function position() {
       if (!layer.isConnected || expected !== owner() || !node.matches(selectors) || !same(slot, identify(node)))
         return false
@@ -116,11 +122,33 @@ export function commandGuide(doc: Document, owner: () => unknown) {
         bottom = Math.min(win.innerHeight - 2, rect.bottom + 5)
       const width = tag.offsetWidth,
         height = tag.offsetHeight
-      const tx = Math.max(8, Math.min((x + edge - width) / 2, win.innerWidth - width - 8))
-      const ty = bottom + height + 15 <= win.innerHeight ? bottom + 8 : y - 8 - height
-      if (ty < 2) return false
+      const geometry = [x, y, edge, bottom, width, height, win.innerWidth, win.innerHeight].join('/')
+      const now = win.performance.now()
+      if (geometry === lastGeometry && now < checkAfter) return true
+      lastGeometry = geometry
+      checkAfter = now + 220
+      const midX = Math.max(8, Math.min((x + edge - width) / 2, win.innerWidth - width - 8))
+      const midY = Math.max(8, Math.min((y + bottom - height) / 2, win.innerHeight - height - 8))
+      const places: [number, number][] = [
+        [midX, bottom + 8],
+        [midX, y - height - 8],
+        [edge + 8, midY],
+        [x - width - 8, midY],
+      ]
+      const spot = places.find(([tx, ty]) => {
+        if (tx < 4 || ty < 4 || tx + width > win.innerWidth - 4 || ty + height > win.innerHeight - 4) return false
+        for (let i = 0; i <= 5; i++) {
+          for (const j of [1, height / 2, height - 1]) {
+            if (doc.elementFromPoint(tx + 1 + ((width - 2) * i) / 5, ty + j)?.closest(occupied)) return false
+          }
+        }
+        return true
+      })
       Object.assign(halo.style, { left: x + 'px', top: y + 'px', width: edge - x + 'px', height: bottom - y + 'px' })
-      Object.assign(tag.style, { left: tx + 'px', top: ty + 'px' })
+      // The ring, spoken answer and client status still identify the
+      // target on a dense toolbar with no free room for a second label.
+      tag.style.visibility = spot ? 'visible' : 'hidden'
+      if (spot) Object.assign(tag.style, { left: spot[0] + 'px', top: spot[1] + 'px' })
       return true
     }
     const loop = () => {

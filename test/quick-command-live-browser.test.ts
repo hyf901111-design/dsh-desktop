@@ -230,3 +230,38 @@ it('rejects a guide token for writes, a new duplicate node and an occluded contr
     })
     expect(result).toEqual({ written: false, value: '不该被采集的查询', marked: false, visible: [] })
   }))
+
+it('places the guide in free space and uses only the ring if all sides are interactive', async () =>
+  run(async (page) => {
+    const out = await page.evaluate(async () => {
+      const s = window as any
+      const node = document.querySelector('input')!
+      node.style.cssText = 'position:fixed;left:320px;top:200px;width:160px;height:32px'
+      const block = (x: number, y: number, w: number, h: number) => {
+        const b = document.createElement('button')
+        b.style.cssText = 'position:fixed;left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;height:' + h + 'px'
+        document.body.append(b)
+      }
+      block(300, 240, 220, 55)
+      const view = await s.inspect({ readTargets: true })
+      await s.inspect({ token: view.token, indicate: 0 })
+      const guide = document.querySelector('[data-siren-guide]')!
+      const tag = guide.lastElementChild!
+      const above =
+        tag.getBoundingClientRect().bottom < node.getBoundingClientRect().top &&
+        getComputedStyle(tag).visibility === 'visible'
+      block(300, 143, 220, 52)
+      block(192, 191, 120, 54)
+      block(492, 191, 120, 54)
+      await new Promise((r) => setTimeout(r, 310))
+      return {
+        above,
+        hidden: getComputedStyle(tag).visibility,
+        halo: guide.firstElementChild!.getBoundingClientRect().width,
+        focus: document.activeElement?.id,
+        clicks: s.log.clicks,
+      }
+    })
+    expect(out).toMatchObject({ above: true, hidden: 'hidden', focus: 'draft', clicks: 0 })
+    expect(out.halo).toBeGreaterThan(160)
+  }))
