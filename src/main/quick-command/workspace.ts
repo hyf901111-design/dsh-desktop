@@ -700,13 +700,16 @@ export class WorkspaceRunner {
           throw Error('没有确认指向的对象，请把鼠标停在一个可见文本框或单元格里再说')
       }
       if (!fresh && observed && position.selectionChangedAt && position.selectionChangedAt >= observed.at) {
-        // A blank deck is replaced by its real first slide on save. Only
-        // independent whole-deck queries and corroborated literal edits on
-        // an absolute page can survive this transition. Neither uses the
-        // cursor. Never discount another transition, even A → B → A.
+        // Replacing the placeholder by the actual cover is the only
+        // automatic selection transition we can prove. A specific slide
+        // or whole-deck read does not use that cursor. A → B → A does.
         const first = last?.initial
-        const global =
-          scope.intent === 'read' && (scope.deckCheck?.type === 'count' || scope.deckCheck?.type === 'duplicates')
+        const query = scope.deckCheck
+        const independentRead =
+          scope.intent === 'read' && !scope.relativePage && request.local && (
+            (query && query.type !== 'position' && (!('page' in query) || query.page !== 'current')) ||
+            (scope.slideRequest?.kind === 'readPoint' && scope.pages.length === 1 && scope.pages[0]! > 0)
+          )
         const literal =
           scope.intent === 'edit' &&
           scope.editorText &&
@@ -717,12 +720,13 @@ export class WorkspaceRunner {
           scope.pages[0]! > 0 &&
           (scope.copy || fieldEdits(scope.editorText)?.length === 1) &&
           !scope.quotedEdit &&
+          !scope.relativePage &&
           [request.text, request.local].every((s) =>
-            /^\s*(?:请你?|帮我|给我|把|将|麻烦你?|再|先)*第[一二三四五六七八九十两\d]+页/u.test(s),
+            /^\s*(?:请你?|帮我|给我|把|将|麻烦你?|再|先)*(?:第[一二三四五六七八九十两\d]+页|封面|首页)/u.test(s),
           )
         if (
           !first ||
-          (!global && !literal) ||
+          (!independentRead && !literal) ||
           epoch !== this.undoEpoch ||
           scope.selected ||
           scope.office ||
@@ -922,6 +926,13 @@ export class WorkspaceRunner {
             if(firstId && firstId!==position.slideId && position.selectionVersion!==undefined &&
                this.last && this.last.revision===receipt.revision && epoch===this.undoEpoch)
               this.last.initial={id:firstId,selection:position.selectionVersion+1,submitted,verified:Date.now()}
+            // Preserve that one initial transition through our own verified
+            // in-place text edits, never through a later page change or new lease.
+            if (last?.initial && this.last && this.last.revision === receipt.revision && epoch === this.undoEpoch &&
+                scope.mode === 'presentation' && last.revision === doc.revision &&
+                position.selectionVersion === last.initial.selection && position.slideId === last.initial.id &&
+                !position.element && plan.args.operations.every((op) => op.op === 'text'))
+              this.last.initial = last.initial
             if(plan.cellProof?.deltas&&this.last&&this.last.revision===receipt.revision&&epoch===this.undoEpoch)
               this.last.valueReceipt={edits:plan.cellProof.deltas,range:position.range,selection:position.selectionVersion,expires:Date.now()+30_000}
             const single=plan.args.operations.length===1?plan.args.operations[0]:undefined

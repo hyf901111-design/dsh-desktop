@@ -4122,3 +4122,35 @@ it('keeps name filters and statistical comparisons out of destructive, reported 
   ])
     expect(filterPrompt(s), s).toBeUndefined()
 })
+
+it('carries verified page addresses across the first render and an in-place edit but stops on manual selection', async () => {
+  const f = fixture('presentation')
+  let version = 9,
+    changed = 0
+  f.editor.mockImplementation(async () => {
+    const latest = f.presentation.read(key)
+    return {
+      revision: latest.revision,
+      slideId: latest.deck!.slides[0]!.id,
+      selectionVersion: version,
+      selectionChangedAt: changed,
+    }
+  })
+  const binding = f.runner.current()
+  const observed = { at: Date.now(), binding }
+  const say = (text: string, local = text) => f.runner.run({ text, local, binding, observed }, f.abort.signal, vi.fn())
+  f.answers.push(museum)
+  await say('请用易方达模板做三页演示，介绍航海档案，第二页做成左右两栏')
+  version++
+  changed = Date.now()
+  expect(await say('帮我看看封面的主标题有没有设对', '帮我看看封面的主标题有没有设好')).toContain('航海档案')
+  await say('把封面的副标题改成四月轮值表')
+  expect(await say('帮我看看封面的副标题是什么')).toContain('四月轮值表')
+  expect(await say('核对第二页右栏的正文内容对不对')).toContain('清点人员')
+  expect(await say('检查所有页面的标题是不是各不相同')).toContain('未见重复标题')
+  expect(f.model).toHaveBeenCalledTimes(1)
+  version += 2
+  await expect(say('查下第一页的标题是什么')).rejects.toThrow(/说话期间/)
+  await expect(say('把封面的副标题改成其他')).rejects.toThrow(/说话期间/)
+  expect(f.presentation.read(key).revision).toBe(3)
+})

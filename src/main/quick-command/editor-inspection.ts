@@ -175,7 +175,7 @@ export function deckCheck(raw: string): DeckCheck | undefined {
   )
     return { type: 'count' }
   if (
-    /^(?:(?:所有|全部)(?:页面|页|幻灯片)?|每[张页]|各页)?的?(?:页|主)?标题(?:有无|有没有|是否有|会不会|是不是有|是否存在|有没有出现)(?:互相|相互|彼此)?(?:相同|一样|重[复叠])的?(?:地方)?$/u.test(
+    /^(?:(?:所有|全部)(?:页面|页|幻灯片)?|每[张页]|各页)?的?(?:页|主)?标题(?:(?:有无|有没有|是否有|会不会|是不是有|是否存在|有没有出现)(?:互相|相互|彼此)?(?:相同|一样|重[复叠])的?(?:地方)?|(?:是否|是不是)(?:各不相同|全都不同|都不一样|没有重复))$/u.test(
       part,
     ) &&
     /各页|整|文稿|幻灯片|所有|演示|全部|ppt/iu.test(raw)
@@ -210,6 +210,12 @@ export function deckCheck(raw: string): DeckCheck | undefined {
   if (!page) return
   if (target) tail = tail.slice(target[0].length)
   tail=tail.replace(/(?:写对了没|写得对吗|写没写对|有没有写对|写对没有)$/u,'有没有错字')
+  // A request to check the current setting can only read back the
+  // addressed field. It does not establish a new value or its correctness.
+  tail = tail.replace(
+    /(?:有没有|是否|是不是)(.{2})$|(?:有没有|是否|是不是)(?:已经)?设置好(?:了)?$|设对(?:了)?没$/u,
+    (suffix, v?: string) => !v || sameLabel(v, '设对') || v === '设好' ? '是什么' : suffix,
+  )
   const implicitColumns = !target && /^(?:[左右]|左右|两|2)栏/u.test(tail)
   if (!target && !implicitColumns && !/本页|这一页|这页|幻灯片|演示/u.test(rest)) return
   const alignment =
