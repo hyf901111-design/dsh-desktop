@@ -1,18 +1,18 @@
 import { spokenOrdinal } from '../../shared/command-navigation'
 import { pinyin } from 'pinyin-pro'
-import { sameLabel } from './interface-sounds'
+import { adjacentLabel, sameLabel, syllables } from './interface-sounds'
 
 // The editor and the toolbar both mention the same template and app.
 // Parse a *creation* contract, never a bare app name or a navigation
 // command. Only the closed product words have pronunciation variants.
 // Names, titles and the topic itself are never fixed up with this map.
 const begin =
-  /^(?:请你?|劳驾|麻烦你?|帮我|替我|给我|我想|我要|你帮我|先|从(?:头|零|0|头开始|零开始|0开始)){0,5}[,。]?(新建|生成|创建|写|制作|做|设计|建|起草)[,。]?(?:个|一份|一个|一套|出|一下)?([一二两三四五六七八九十\d]{1,3})(\p{Script=Han})的?(.+)$/u
+  /^(?:请你?|劳驾|麻烦你?|帮我|替我|给我|我想|我要|你帮我|先|现在|,|从(?:头|零|0|头开始|零开始|0开始)){0,5}[,。]?(新建|生成|创建|写|制作|做|设计|建|起草)[,。]?(?:个|一份|一个|一套|出|一下)?([一二两三四五六七八九十\d]{1,3})(\p{Script=Han})的?(.+)$/u
 // An introductory template phrase changes only the order, not the
 // contract. Keep salutations out of the subject and validate the actual
 // design and product again after reordering.
 const lead =
-  /^(?:请你?|劳驾|麻烦你?|帮我|替我|给我|我想|我要|你帮我|先|,){0,5}(?:拿|用|套用|按|按照)((?:\p{Script=Han}{3}|efund)(?:基金)?的?(?:经典|旧版|新版|标准|V[56])?\p{Script=Han}{2})[,。]?(.+)$/iu
+  /^(?:请你?|劳驾|麻烦你?|帮我|替我|给我|我想|我要|你帮我|先|现在|,){0,5}(?:拿|用|套用|按|按照)((?:\p{Script=Han}{3}|efund)(?:基金)?的?(?:经典|旧版|新版|标准|V[56])?\p{Script=Han}{2})[,。]?(.+)$/iu
 const products = ['演示文稿', '演示稿', '演示', '幻灯片', '汇报稿', 'PPT', 'PowerPoint']
 const types = ['模板', '母版', '母板', '版式']
 const subjectFirst = /^(?:关于|介绍|围绕|讲述|讲)(.{2,70}?)的(演示文稿|演示稿|演示|幻灯片|汇报稿|PPT|PowerPoint)$/iu
@@ -75,8 +75,12 @@ function matchingTopic(left: string, right: string, active: boolean) {
   return sound(a) === sound(b)
 }
 
+function validBrief(raw: string) {
+  return raw && raw.length <= 156 && !/[\n\r]|[a-z]\s+[a-z]|\d\s+\d/iu.test(raw.replace(/p\s*p\s*t/iu, 'PPT'))
+}
+
 export function creationBrief(raw: string) {
-  if (!raw || raw.length > 156 || /[\n\r]|[a-z]\s+[a-z]|\d\s+\d/iu.test(raw.replace(/p\s*p\s*t/iu, 'PPT'))) return
+  if (!validBrief(raw)) return
   const words = raw
     .normalize('NFKC')
     .replace(/[ \t]+/gu, '')
@@ -86,7 +90,9 @@ export function creationBrief(raw: string) {
   if (!parts) return
   const count = spokenOrdinal(parts[2]!)
   if (!count || count > 24 || !(parts[3] === '张' || sameLabel('页', parts[3]!))) return
-  const tail = parts[4]!
+  // A trailing particle outside the document name belongs to the request.
+  // Do not trim it from a quoted topic, or from a word ending with 吧.
+  const tail = parts[4]!.replace(/(幻灯片|演示文稿|演示稿|演示|汇报稿|PPT|PowerPoint),?[哦啊呀吧呗哈啦嘛]$/iu, '$1')
   const topicFirst = subjectFirst.exec(tail)
   const clause = topicFirst ? [tail, topicFirst[2], topicFirst[1]] : (brief.exec(tail) ?? subjectBeforeProduct(tail))
   if (!clause || unsafe.test(parts[4]!) || !clause[1] || /^[,。!]/u.test(clause[2]!)) return
@@ -117,15 +123,50 @@ export function creationBrief(raw: string) {
   }
 }
 
+// Restore only closed labels supported by a complete, independent
+// reading. Do not repair the verb, number, page unit or authored topic.
+function corroboratedBrief(raw: string, reference: string) {
+  const clean = (s: string) => s.normalize('NFKC').replace(/[ \t]+/gu, '')
+  if (!validBrief(raw)) return
+  const other = clean(reference)
+  let words = clean(raw)
+  const start = /^(从零|从头)(?=(?:开始)?(?:创建|制作|生成|新建|写|做|设计|起草))/u.exec(other)
+  if (start && syllables(words.slice(0, 2)).replace(/ng$/u, 'n') === syllables(start[1]!).replace(/ng$/u, 'n')) {
+    words = start[1]! + words.slice(2)
+  }
+  const part = begin.exec(words)
+  if (!part) return
+  const tail = part[4]!
+  const label = mark.exec(tail)
+  if (label && !sameLabel('易方达', label[1]!) && adjacentLabel('易方达', label[1]!)) {
+    if (!types.includes(label[3]!) || !types.some((t) => other.includes(t))) return
+    const index = words.length - tail.length + label[0].indexOf(label[1]!)
+    words = words.slice(0, index) + '易方达' + words.slice(index + label[1]!.length)
+  }
+  const recovered = creationBrief(words)
+  // No short products or guessed fields may carry a repaired request.
+  if (
+    words !== clean(raw) &&
+    recovered?.literal &&
+    recovered.design &&
+    recovered.named &&
+    recovered.topic === creationBrief(reference)?.topic
+  )
+    return recovered
+}
+
 export function pairedCreation(text: string, witness: string, inDeck = false) {
-  const a = creationBrief(text),
-    b = creationBrief(witness)
+  const first = creationBrief(text)
+  const second = creationBrief(witness)
+  const a = first ?? (inDeck && second?.design && second.named ? corroboratedBrief(text, witness) : undefined)
+  const b = second ?? (inDeck && first?.design && first.named ? corroboratedBrief(witness, text) : undefined)
   if (
     !a ||
     !b ||
     a.design !== b.design ||
     (!a.named && !b.named) ||
-    ((a.shortForm || b.shortForm) && (!inDeck || !(a.literal || b.literal) || !a.unit || !b.unit || a.topic !== b.topic)) ||
+    ((a.shortForm || b.shortForm) &&
+      (!inDeck || !(a.literal || b.literal) || !a.unit || !b.unit || a.topic !== b.topic)) ||
     a.count !== b.count ||
     (a.implicit || b.implicit ? !inDeck || (!a.unit && !b.unit) : !a.literal && !b.literal) ||
     (!a.unit && !b.unit && !a.design) ||

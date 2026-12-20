@@ -249,3 +249,26 @@ it('checks a whole percentage, rejects duplicate and partial operands, and retai
     expect(replacePercentage(s, 8, 25)).toBeUndefined()
   }
 })
+
+it('requires independent proof before repairing a template in a spoken brief', async () => {
+  const { pairedCreation, creationBrief } = await import('../src/main/quick-command/spoken-deck-brief')
+  const off = '从头，制作一份四页一方地模板幻灯片，主题是节水灌溉'
+  const proof = '从头制作四页易方达模板幻灯片，主题是节水灌溉'
+  expect(creationBrief(off)).toBeUndefined()
+  expect(pairedCreation(off, proof, true)).toBe('用易方达模板创建4页演示文稿，主题是节水灌溉')
+  for (const s of [
+    off,
+    proof.replace('四页', '两页'),
+    proof.replace('灌', '浇'),
+    proof.replace('易方达', '别的'),
+    proof.replace('从头', '先别'),
+  ]) {
+    expect(pairedCreation(off, s, true)).toBeUndefined()
+  }
+  expect(pairedCreation(off, proof, false)).toBeUndefined()
+  expect(pairedCreation(off.replace('制作', '转发'), proof, true)).toBeUndefined()
+  const natural = '现在，帮我做五页易方达模板的传染病隔离演示文稿呗。'
+  expect(pairedCreation(natural, natural, true)).toBe('用易方达模板创建5页演示文稿，主题是传染病隔离')
+  expect(creationBrief('制作五页幻灯片，主题是夜间书吧')?.topic).toBe('夜间书吧')
+  expect(creationBrief('先等等，现在不要生成五页节日的幻灯片啊')).toBeUndefined()
+})
