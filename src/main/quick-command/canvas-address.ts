@@ -5,6 +5,8 @@ import type {
 } from '../../../packages/dsh-research-task-runtime/canvas-actions.js'
 import { canvasIntent, type Address, type CanvasIntent } from './canvas-intent'
 import type { BoardEdit } from './interface-board'
+import { LiteralQuestion } from './literal-question'
+import type { WorkBinding } from './workspace-intent'
 import { validateProposed } from './interface-spatial'
 
 const ambiguous = '没有确认唯一的卡片范围，请重新选择卡片或说出完整标题'
@@ -184,6 +186,7 @@ export function resolveCanvas(
   local: string | undefined,
   number: (raw: string) => number,
   previous?: Last,
+  ask?: WorkBinding,
 ) {
   const primary = canvasIntent(text),
     secondary = local ? canvasIntent(local) : primary
@@ -192,6 +195,25 @@ export function resolveCanvas(
   const resolved = resolve(board, primary, number, previous)
   if (local) {
     const witness = resolve(board, secondary, number, previous)
+    if (
+      ask &&
+      primary.op === 'rename' &&
+      secondary.op === 'rename' &&
+      isDeepStrictEqual(primary.subject, secondary.subject) &&
+      LiteralQuestion.literals(primary.value, secondary.value) &&
+      'step' in resolved &&
+      'step' in witness &&
+      resolved.step.op === 'update' &&
+      witness.step.op === 'update' &&
+      resolved.step.id === witness.step.id
+    ) {
+      throw new LiteralQuestion(
+        ask,
+        { field: 'canvas.title', revision: board.revision, id: resolved.step.id },
+        [text, local],
+        [primary.value, secondary.value],
+      )
+    }
     // Equivalent numbers are permitted, implicit changes of field,
     // reference or direction are not, even when two cards have equal sizes.
     const normalize = (i: CanvasIntent) => (i.op === 'delta' ? { ...i, amount: number(i.amount) } : i)

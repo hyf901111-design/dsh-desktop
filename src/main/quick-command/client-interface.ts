@@ -15,6 +15,7 @@ import { taskGroups, groupLabels } from './interface-facets'
 import { interfaceFacts, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
 import { guideIntent } from './guide-intent'
+import { LiteralQuestion } from './literal-question'
 import { canvasIntent } from './canvas-intent'
 import { draftGuide,showGuide } from './interface-guide'
 import { factsFor, interfacePlan, interfaceVeto, previousShellFields, type InterfacePlan, type InterfaceNavigation, type ViewNavigation, type InterfaceStep } from './interface-intent'
@@ -126,13 +127,27 @@ export class ClientInterface {
   private readonly library:LibraryHistory={}
   constructor(private probe:InterfaceProbe,private navigate:Navigate,private current:()=>boolean,private interpret?:Interpret,private port?:ViewPort,private live?:LiveScene){}
 
+  private question?:LiteralQuestion
+  clearChoice(){this.question=undefined}
+  acceptsChoice(text:string){
+    if(!this.question)return false
+    if(!this.question.applies(this.port?.current())){
+      this.clearChoice()
+      return false
+    }
+    return LiteralQuestion.index(text)!==undefined
+  }
   anticipate(text:string){
     return draftGuide(text,this.live?.targets??[])
   }
   async run(request:InterfaceCommand,signal:AbortSignal,progress:(label:string)=>void){
     if(request.binding?.mode!=='research')this.board.leave()
     if(request.binding?.mode!=='knowledge'||!fileQuestion(request.text)?.previous)this.library.reference=undefined
+    const question=this.question
+    this.clearChoice()
     try {
+      if(question&&(LiteralQuestion.index(request.text)!==undefined||
+        request.local&&LiteralQuestion.index(request.local)!==undefined))request=question.bind(request)
       return await this.execute(request,signal,progress)
     } catch(error) {
       // A rejected utterance can fail before the board bridge is acquired.
@@ -140,6 +155,7 @@ export class ClientInterface {
       // Explicit old values and names can be revalidated against the
       // entire edit chain. A failed observation does not invalidate
       // those receipts by itself.
+      if(error instanceof LiteralQuestion&&!signal.aborted&&this.current()&&error.applies(this.port?.current()))this.question=error
       this.board.forgetTarget()
       this.library.reference=undefined
       this.list.forget()

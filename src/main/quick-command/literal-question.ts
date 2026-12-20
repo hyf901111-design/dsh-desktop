@@ -1,0 +1,56 @@
+import { sameBinding, type WorkBinding } from './workspace-intent'
+import type { InterfaceCommand } from './interface-native'
+import { sameLabel } from './interface-sounds'
+
+type Target = { field: 'canvas.title'; id: string; revision: string } | { field: 'library.query'; revision: string }
+const expired = '候选已失效，请重新指定对象和内容'
+
+// Both transcripts have already passed semantic validation. Only the
+// literal differs. Keep both short alternatives in this session, not in
+// a model prompt, a global navigation list, or persistent command history.
+export class LiteralQuestion extends Error {
+  private readonly deadline = Date.now() + 25_000
+  constructor(
+    private readonly binding: WorkBinding,
+    private readonly target: Target,
+    private readonly alternatives: readonly [string, string],
+    words: readonly [string, string],
+  ) {
+    super(
+      (target.field === 'canvas.title' ? '标题' : '关键词') +
+        '有两种听法。1「' +
+        words[0] +
+        '」 2「' +
+        words[1] +
+        '」。请说“用第一个”或“用第二个”，暂未修改',
+    )
+  }
+  applies(binding: WorkBinding | undefined) {
+    return Date.now() < this.deadline && sameBinding(this.binding, binding)
+  }
+  static index(raw: string) {
+    if (raw.length > 48) return
+    const words = raw.replace(/[\s，,。！!]/gu, '')
+    const m =
+      /^(?:嗯|哦|好|那|就|请|帮我|给我|标题|名字|关键词){0,4}(?:选用?|使用|用|采用|要|按)第([12一二两])(?:个|项|种)(?:候选|说法|写法|标题|名字|关键词)?(?:就好|就行|好了)?[吧哈啊哦呀]?$/u.exec(
+        words,
+      )
+    return !m ? undefined : /[一1]/u.test(m[1]!) ? 0 : 1
+  }
+  bind(request: InterfaceCommand): InterfaceCommand {
+    const index = LiteralQuestion.index(request.text)
+    if (
+      index === undefined ||
+      request.readOnly ||
+      !this.applies(request.binding) ||
+      (request.local !== undefined && LiteralQuestion.index(request.local) !== index)
+    )
+      throw Error(expired)
+    const text = this.alternatives[index]
+    return { ...request, text, local: request.local === undefined ? undefined : text, confirmed: this.target }
+  }
+  static literals(one: string, two: string) {
+    return one !== two && one.length >= 2 && one.length <= 32 && sameLabel(one, two)
+  }
+}
+export type LiteralTarget = Target

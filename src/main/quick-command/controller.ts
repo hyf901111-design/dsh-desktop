@@ -90,7 +90,7 @@ export class CommandController {
     private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer' | 'clientFocused' | 'clearContext'>>, private draw: (state: CommandView) => void,
     bindGame:()=>GameTarget|undefined=()=>undefined, private onStop:()=>void=()=>{},
     private planNavigation?: PlanNavigation, private workspace?:WorkspaceControl,
-    private clientUI?:Pick<ClientInterface,'run'>&Partial<Pick<ClientInterface,'anticipate'>>) {
+    private clientUI?:Pick<ClientInterface,'run'>&Partial<Pick<ClientInterface,'anticipate'|'acceptsChoice'|'clearChoice'>>) {
     this.game=new GameControls(bindGame,message=>this.update({message}))
   }
 
@@ -117,7 +117,7 @@ export class CommandController {
     return matchesTopic(text,topic.subjects)&&!deniedWork(text)&&inquiryOnly({text})
   }
   private admitsUI(text:string,mode?:string,allowSimple=false){
-    return !!this.clientUI && (!!guideIntent(text) || mode==='research'&&!!canvasIntent(text) || interfaceCandidate(text,mode,allowSimple) && !interfaceVeto(text))
+    return !!this.clientUI && (this.clientUI.acceptsChoice?.(text) || !!guideIntent(text) || mode==='research'&&!!canvasIntent(text) || interfaceCandidate(text,mode,allowSimple) && !interfaceVeto(text))
   }
   private admitsWork(text:string,mode?:string){
     if(recentMeasure(text))return this.followsTable(text,mode)
@@ -125,6 +125,7 @@ export class CommandController {
   }
   private unconfirmedEdit(text:string,mode?:string){
     this.workspace?.clearChoice?.()
+    this.clientUI?.clearChoice?.()
     if(workAdmission(text,mode)&&!inquiryOnly({text}))this.workspace?.invalidateUndo?.()
   }
 
@@ -164,6 +165,7 @@ export class CommandController {
 
   private clearSpeech(error?: string) {
     this.workspace?.clearChoice?.()
+    this.clientUI?.clearChoice?.()
     if (this.game.active) {
       this.game.close()
       this.update({message:''})
@@ -466,6 +468,7 @@ export class CommandController {
       this.tableTopic = undefined
       this.workspace?.invalidateUndo?.()
       this.workspace?.clearChoice?.()
+    this.clientUI?.clearChoice?.()
       this.execution.clearContext?.()
       if (revision === this.previewRevision) this.displaySpeech('', '未能核对这条指令，已跳过。可以继续说话', 2200)
     }).finally(() => {
@@ -508,12 +511,14 @@ export class CommandController {
   // Manual input owns the client. Cancel late cloud finals, queued steps
   // and list references together, but continue listening for a new request.
   sceneChanged(reason: 'obscured'|'moved') {
+    this.clientUI?.clearChoice?.()
     if (!this.task && !this.pending.length && !this.recognition && this.utterance !== 'partial' &&
       this.view.speech !== 'transcribing' && this.loudFrames < 2) return
     this.takeOver(reason==='obscured'?'检测到弹窗，已停止操作':'当前页面已切换，请重新指定目标')
   }
 
   takeOver(hint = '检测到手动操作，已让出控制') {
+    this.clientUI?.clearChoice?.()
     // A short command can reach the end-of-speech state before its first
     // partial. Its delayed transcript still belongs to the old interaction.
     const phrase = this.utterance === 'partial' || this.utterance==='interrupted'|| this.loudFrames>=2 ||
@@ -538,7 +543,8 @@ export class CommandController {
     }
   }
 
-  private cancelTasks(keepVoiceReference = false) {
+  private cancelTasks(keepVoiceReference = false, keepChoice=false) {
+    if(!keepChoice)this.clientUI?.clearChoice?.()
     this.pending = []
     this.planning.abort()
     this.planning = new AbortController()
@@ -565,7 +571,7 @@ export class CommandController {
       return
     }
     if (text.length > 2000) return this.update({error:true, message:'指令过长，请分段操作'})
-    if (!spoken) this.cancelTasks()
+    if (!spoken) this.cancelTasks(false,!!preferClient&&!!this.clientUI?.acceptsChoice?.(text))
     this.latest = text
     // Keep the window context at the end of dictation. An earlier task may
     // move focus before a queued Odyssey command gets its turn.
@@ -575,6 +581,7 @@ export class CommandController {
       if(workCandidate(text,binding?.mode)||this.workspace.acceptsChoice?.(text))work={text,binding}
     }
     if(!work)this.workspace?.clearChoice?.()
+    if(!ui)this.clientUI?.clearChoice?.()
     const chained=(work||ui)&&(this.activeWork||this.activeUI)&&!this.task?.signal.aborted
     const message=chained?'已排队 · '+(this.pending.length+1)+' 项 · '+text:text
     this.update({running:true,message,error:false,workResults:chained?this.view.workResults:undefined})

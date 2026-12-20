@@ -490,7 +490,26 @@ export class BoardControls {
     const before=await inspect(lease)
     signal.throwIfAborted()
     this.history.synchronize(binding,before)
-    const projected=resolveCanvas(before,text,local,dimension,this.previous)
+    const projected = resolveCanvas(
+      before,
+      text,
+      local,
+      dimension,
+      this.previous,
+      !request.readOnly && before.writable && !request.confirmed ? binding : undefined,
+    )
+    const answer = request.confirmed
+    if (
+      answer &&
+      (answer.field !== 'canvas.title' ||
+        before.revision !== answer.revision ||
+        !projected ||
+        !('step' in projected) ||
+        projected.step.op !== 'update' ||
+        projected.step.id !== answer.id ||
+        !projected.step.fields.title)
+    )
+      throw Error('画布或选区已变化，请重新指定名称')
     if(projected&&'read'in projected)return projected.read
     // Only an exact, entire second reading may corroborate a homophone
     // of the selection role. Never repair object names, dimensions or text.

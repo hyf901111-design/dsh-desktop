@@ -885,3 +885,34 @@ it('never turns an unqualified objection, protected field, conditional, or quote
   ])
     expect(canvasIntent(text), text).toBeUndefined()
 })
+
+it('ties a homophone clarification to one object, one revision and two matching replies', async () => {
+  const first = '帮我把选中这张的标题改成场次交接，其他都不用改'
+  const second = '帮我把选中这张的标题改成厂次交接，其他都不用改'
+  const { board, run, model } = setup()
+  await expect(run(first, second)).rejects.toThrow(/1「场次交接」.*2「厂次交接」/)
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(0)
+  await run('那就用第一个吧', '选第1个')
+  expect(board.state.artifacts[1]!.title).toBe('场次交接')
+  await expect(run('用第二个')).rejects.toThrow()
+  await expect(run(first, second)).rejects.toThrow(/两种听法/)
+  await expect(run('用第二个', '选第一项')).rejects.toThrow()
+  await expect(run(first, second)).rejects.toThrow(/两种听法/)
+  board.state.selection.selectedNodeIds = ['d']
+  await expect(run('选第二个')).rejects.toThrow(/选区/)
+  await expect(run(first, second)).rejects.toThrow(/两种听法/)
+  board.state.artifacts[1]!.title = '保留手动更名'
+  await expect(run('用第2个')).rejects.toThrow()
+  await expect(run(first, second)).rejects.toThrow(/两种听法/)
+  await run('看看这四张卡片的尺寸')
+  await expect(run('用第二个')).rejects.toThrow()
+  await expect(run(first, second)).rejects.toThrow(/两种听法/)
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 30000)
+  try {
+    await expect(run('用第二个')).rejects.toThrow()
+  } finally {
+    clock.mockRestore()
+  }
+  expect(model).not.toHaveBeenCalled()
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(1)
+})
