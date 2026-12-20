@@ -206,7 +206,8 @@ describe('final macOS release archive metadata', () => {
     const script = 'Resources/app/out/preload/index.cjs'
     const member = 'Resources/worker.js'
     const sidecar = '__MACOSX/Resources/._worker.js'
-    const stable = Array.from({ length: 700 }, (_, i) => 'Resources/' + 'z'.repeat(144) + i + '.txt')
+    const nameAt = (i: number) => 'Resources/' + 'z'.repeat(144) + i + '.txt'
+    const stable = Array.from({ length: 700 }, (_, i) => nameAt(i))
     await mkdir(path.join(root, path.dirname(script)), { recursive: true })
     await mkdir(path.join(root, path.dirname(sidecar)), { recursive: true })
     for (const name of [script, 'start', member, sidecar, ...stable]) await writeFile(path.join(root, name), name)
@@ -221,10 +222,10 @@ describe('final macOS release archive metadata', () => {
     await pack(after)
     await prepareUpdateZip(after, before)
     const result = await readFile(after)
-    for (const name of [stable[0], stable[350], stable[699]]) {
+    for (const name of [nameAt(0), nameAt(350), nameAt(699)]) {
       expect(result.indexOf(name)).toBe(original.indexOf(name))
     }
-    expect(result.indexOf(member)).toBeGreaterThan(result.indexOf(stable[699]))
+    expect(result.indexOf(member)).toBeGreaterThan(result.indexOf(nameAt(699)))
     expect(result.indexOf(sidecar)).toBeGreaterThan(result.indexOf(member))
     await verifyZipTimestamps(after)
     await execFile('/usr/bin/unzip', ['-t', after], { maxBuffer: 1024 * 1024 })
