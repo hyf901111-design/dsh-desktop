@@ -1706,3 +1706,68 @@ it('waits for the hosted final and preserves the first pointing time on an expli
     f.panel.dispose()
   }
 })
+
+it.each([
+  [
+    '帮我确认下左侧和右侧是不是都展开底部面板是开还是关了',
+    '帮我确认下，左侧和右侧是不是都展开，底部面板是开还是关啊？',
+    true,
+  ],
+  [
+    '在右边打开的那些叶签里指下文件叶签在哪我自己找别点',
+    '在右边打开的那些页签里，指下文件页签在哪，我自己找，别点',
+    true,
+  ],
+  ['把右侧屏切换到文件同时把左侧栏收起来', '把右侧平切换到文件，同时把左侧栏收起来', false],
+  [
+    '看看刚才改的有没有生效核对下左侧和右侧选的叶签对不对',
+    '看看刚才改的有没有生效，核对下左侧和右侧选的页签对不对。',
+    true,
+  ],
+  ['把左侧蓝恢复回来还有底部面板也展开', '把左侧栏恢复回来，还有底部面板也展开', false],
+  ['左侧绘画换成按工作区分组别的都别动', '左侧会话换成按工作区分组，别的都别动', false],
+] as const)('handles a qualified layout request through the live channel %s', async (local, spoken, readOnly) => {
+  const binding = { mode: 'work', generation: '1', sessionId: 'tests', ownerAccountId: 'trial' }
+  const run = vi.fn(async () => 'ok')
+  const f = commandCapture({ workspace: { current: () => binding, run: vi.fn() }, ui: { run } })
+  try {
+    startPhrase(f, local.slice(0, 6))
+    for (let n = 8; n < local.length; n += 3) f.emit({ type: 'partial', text: local.slice(0, n) })
+    f.emit({ type: 'partial', text: local })
+    pause(f, local)
+    const stream = f.turns[0]!
+    await vi.waitFor(() => expect(stream?.finished, 'did not finish hosted channel').toBe(true), { timeout: 400 })
+    expect(run).not.toHaveBeenCalled()
+    stream!.receive({ type: 'final', text: spoken })
+    await vi.waitFor(
+      () =>
+        expect(run).toHaveBeenCalledWith(
+          expect.objectContaining({ readOnly, binding }),
+          expect.anything(),
+          expect.anything(),
+        ),
+      { timeout: 600 },
+    )
+    expect(f.run).not.toHaveBeenCalled()
+  } finally {
+    f.panel.dispose()
+  }
+})
+
+it('drops a pending sidebar change if a partial objection disappears from the local final', async () => {
+  const binding = { mode: 'work', generation: '1', sessionId: 'tests', ownerAccountId: 'trial' }
+  const run = vi.fn(async () => 'ok')
+  const f = commandCapture({ workspace: { current: () => binding, run: vi.fn() }, ui: { run } })
+  try {
+    const base = '左侧会话换成按工作区分组'
+    startPhrase(f, base)
+    const stream = f.turns[0]!
+    f.emit({ type: 'partial', text: base + '别' })
+    pause(f, base)
+    await vi.waitFor(() => expect(stream.signal.aborted).toBe(true))
+    expect(run).not.toHaveBeenCalled()
+    expect(f.run).not.toHaveBeenCalled()
+  } finally {
+    f.panel.dispose()
+  }
+})

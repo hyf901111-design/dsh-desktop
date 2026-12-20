@@ -3,7 +3,7 @@ import { positionQuestion,resultObservation } from './interface-rows'
 import { opensListForCount } from './interface-list-action'
 import { guideIntent } from './guide-intent'
 import { canvasIntent, pendingCanvasGuard } from './canvas-intent'
-import { shellFacts, pendingShellRead, shellChanges } from './interface-shell'
+import { isolatedOrder,layoutReview,shellFacts, pendingShellRead, shellChanges } from './interface-shell'
 import { rowSlice, pendingRowSlice } from './interface-slice-language'
 import { sizeRelation } from './interface-board-relation'
 import { cornerUndo } from './interface-spatial'
@@ -69,7 +69,7 @@ export function recentCardQuestion(text:string){
 
 export function protectedInterfaceRead(raw:string,partial=false):string|undefined {
   if(opensListForCount(raw))return // explicit navigation with a closed readback
-  if(shellFacts(raw))return '查询当前界面的显示状态'
+  if(layoutReview(raw)||shellFacts(raw))return '查询当前界面的显示状态'
   const observation=resultObservation(raw)
   if(observation)return observation
   if(positionQuestion(raw))return raw.trim()
@@ -173,6 +173,8 @@ export function unfinishedViewGuard(raw:string) {
   // Keep the unapproved audio local. A quote, a withdrawal, or loss
   // of this prefix in the final cannot be reinterpreted as an action.
   if (/说过$/u.test(text) && guideIntent(text.slice(0, -2)) === 'locate') return text
+  const edge=/^(.+?)(?:别(?:的(?:都)?别?)?|其他都别|其余都别|其它都别)$/u.exec(text)
+  if(edge&&isolatedOrder(edge[1]!+'别的都别动'))return text
   const canvas = pendingCanvasGuard(text)
   if (canvas) return canvas
   // A rollback from “别…” to the bare undo may have dropped a veto.
@@ -246,6 +248,15 @@ export function pendingViewQualifier(text:string){
     )
   if (condition && receiptQuestion(condition[1]!)) return true
   if (pendingShellRead(words)) return true
+  if (/[左右底]/u.test(stem) && stem.length < 86) {
+    if (
+      /(?:别的|其他|其余|其它)(?:都)?别?$/u.test(stem) &&
+      (isolatedOrder(stem + '动') || isolatedOrder(stem + '别动'))
+    )
+      return true
+    if (/别$/u.test(stem) && isolatedOrder(stem + '的都别动')) return true
+    if (/(?:刚才|刚刚|上一步)/u.test(stem) && layoutReview(stem + '对不对')) return true
+  }
   if(stem.endsWith('对不')&&protectedInterfaceRead(stem+'对'))return true
   // A second state question can start mid-syllable. Keep the audio
   // private until the read is complete. A cancelled command never resumes.
@@ -469,7 +480,7 @@ function checkedAction(text:string){
   const turn=reviewPhrase(text)
   if(turn&&!withdrawnRequest(turn.checked))return turn.checked
 }
-export const qualifiedInterface=(text:string,partial=false)=>boardRename(text)??sizeRelation(text)?.checked??protectedInterfaceRead(text,partial)??(rowSlice(text)?.scope.kind==='previous'?'核对上次读到的列表条目':undefined)??sideTabOnly(text)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boundedTitle(text)??boardMeasurement(text)??knowledgeFormPreview(text)??fileField(text)?.checked??checkedAction(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
+export const qualifiedInterface=(text:string,partial=false)=>boardRename(text)??sizeRelation(text)?.checked??protectedInterfaceRead(text,partial)??(rowSlice(text)?.scope.kind==='previous'?'核对上次读到的列表条目':undefined)??(isolatedOrder(text)?'切换左侧会话的排列方式':undefined)??sideTabOnly(text)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boundedTitle(text)??boardMeasurement(text)??knowledgeFormPreview(text)??fileField(text)?.checked??checkedAction(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
 
 // A single view edit followed by an inspection. Only detach a trailing
 // report from a positive directive. Nothing resembling a second operation,

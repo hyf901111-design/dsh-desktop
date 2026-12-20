@@ -266,3 +266,57 @@ it('times a follow-up at the first spoken reference to a mark rather than at an 
     t.c.dispose()
   }
 })
+
+it('reads a shared predicate and rechecks the actual result of the last cross-panel transition without re-executing it', async () => {
+  const shell: NonNullable<InterfaceSnapshot['shell']> = {
+    left: true,
+    right: true,
+    bottom: false,
+    tab: 'work',
+    recent: true,
+  }
+  const snapshot = async (): Promise<InterfaceSnapshot> => ({
+    surface: 'work',
+    token: 'stage',
+    fields: {},
+    shell: { ...shell },
+    facts: {
+      left: shell.left ? '左侧展开' : '左侧收起',
+      right: '右侧展开',
+      bottom: shell.bottom ? '底部展开' : '底部收起',
+      tab: shell.tab === 'files' ? '文件' : '工作',
+      order: '工作区分组',
+    },
+  })
+  const navigate = vi.fn(async (target: any) => {
+    if (target.kind === 'panel') shell[target.panel as 'left' | 'right' | 'bottom'] = target.open
+    if (target.kind === 'tab') shell.tab = target.tab
+    if (target.kind === 'order') shell.recent = target.recent
+  })
+  const ui = new ClientInterface(snapshot, navigate, () => true)
+  const run = (text: string, local = text) => ui.run({ text, local }, new AbortController().signal, vi.fn())
+  expect(await run('确认下左侧和右侧是不是都展开，底部面板是开还是关啊？')).toMatch(/左侧展开.*右侧展开.*底部收起/u)
+  expect(navigate).not.toHaveBeenCalled()
+  const review = '看看刚才改的有没有生效，核对下左侧和右侧选的页签对不对'
+  await expect(run(review)).rejects.toThrow(/没有可核对/)
+  await run('把右侧屏切换到文件，同时把左侧栏收起来')
+  expect(await run(review)).toMatch(/符合.*文件.*左侧收起/)
+  shell.tab = 'work'
+  expect(await run(review)).toMatch(/不一致.*工作.*左侧收起/)
+  expect(navigate).toHaveBeenCalledTimes(2)
+  ui.clearChoice()
+  await expect(run(review)).rejects.toThrow()
+  await run('把左侧栏恢复回来，还有底部面板也展开')
+  expect(shell).toMatchObject({ left: true, bottom: true })
+  await run('左边会话换成按工作区分组，其他都别动', '左边绘画换成按工作区分组其他都别动')
+  expect(shell).toEqual({ left: true, right: true, bottom: true, tab: 'work', recent: false })
+  const calls = navigate.mock.calls.length
+  for (const t of [
+    '左边会话改成按时间排列，先别动',
+    '左边会话改成按时间排列，其他都别动，别改了',
+    '左边会话先别动',
+    '看看刚才改的有没有生效，然后把右边关了，别改',
+  ])
+    await expect(run(t)).rejects.toThrow()
+  expect(navigate).toHaveBeenCalledTimes(calls)
+})

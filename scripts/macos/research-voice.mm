@@ -127,6 +127,8 @@ static bool ClientObservationCandidate(NSString *intent) {
   if (intent.length < 4 ||
       [intent rangeOfString:@"网页|网址|微信|飞书|桌面|浏览器里|验证码|密码|密钥|付款|转账|授权|发送|发出|提交|删除|删掉|账号|账户|身份证|银行卡|机密|隐私|私钥|支付|下载|上传(?!的)|安装|复制|粘贴|口述|键入|输入(?!框)|如果|假如|假设|比如|[他她你我]们?说|我刚说|人家|有人|同事|朋友说|说过|转述|说错|口误|算了|取消|撤回|暂停操作|等会|等下再|不对|别动了|不要继续|打住|停一下|禁止|不许|[“”「」《》]" options:NSRegularExpressionSearch].location != NSNotFound)
     return false;
+  if ([intent rangeOfString:@"指[下一个给]|教我|标出|圈出|圈一|给我指|指位置" options:NSRegularExpressionSearch].location!=NSNotFound)
+    intent=[intent stringByReplacingOccurrencesOfString:@"叶签" withString:@"页签"];
   const bool control=[intent rangeOfString:@"(?:鼠标|指针|光标).{0,4}(?:指|悬停|停在|所在|下面|底下)|(?:刚才|刚刚|之前|上次).{0,8}(?:圈|标记|标出|指出|高亮)|蓝色?[圈框]|按钮|图标|下拉框|输入框|搜索框|标签|选项|入口|开关|页签|面板|控件|侧栏|边栏|界面|客户端|知识库|工作区|任务类型|分组"
                                   options:NSRegularExpressionSearch].location != NSNotFound;
   if (control && [intent rangeOfString:@"哪[一几]?个?(?:图标|入口|按钮|开关|下拉框)|哪[边儿里]|在[哪那]|怎么找|咋找|教我|指[下一个给]|给我指|帮我指|圈[下一起出给]|标[下一出给]|标记位置|啥用|什么用|做什么|干嘛|干什么|用途|怎么用|什么意思|我自己来|(?:选[了的中项]|可选|能选|可以选|当前值|现在是|目前是).{0,9}(?:哪|什么|啥|几个|多少|吗|呢)"
@@ -293,6 +295,11 @@ static bool CommandCaution(NSString *words) {
   // A tab with an explicit "stay out of the full app" constraint.
   // The main process must still verify the same two labels and context.
   if (KeepRightTabOnly(intent)) return false;
+  // Only a complete side-list preference can carry a "leave the rest"
+  // suffix. An independent withdrawal, an unrelated domain or any text
+  // after the suffix must retain the normal native veto.
+  if (words.length<=82 && [words rangeOfString:@"^(?:请你?|先|再|帮我|把|将|麻烦你?|现在){0,6}左[侧边](?:边?栏)?的?(?:会话|绘画)(?:列表)?的?(?:顺序|排列|分组|显示方式)?(?:改|切换?|调整?|换|设置?)(?:成|回|为|到)?(?:按(?:照)?)?(工作区|目录|时间|最近(?:使用)?)(?:来)?(?:分组|显示|排列|排序|排)?[，,]?(?:别的|其他|其余|其它)(?:的|地方|部分|设置|条件)?(?:全部|都)?(?:别动|不变|保留|照旧|不动|保持原样)[吧啊哦。!！]*$" options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  if (words.length<=86 && [words rangeOfString:@"^(?:看看|核对一?下|确认一?下|检查一?下)?(?:刚才|刚刚|上一步)(?:的|改的|改完|调的|修改的|换的|切换的|调整的|操作的?)(?:有没有生效|生效了?没|有没有变化|怎么样了?|对不对)[,，。]?(?:(?:核对|确认|检查|看)一?下(?:[左右底][侧部边下]|[左右底][侧部边下][栏屏]|会话|分组|[叶页]签|排序|显示|状态|面板|选的|选中|打开的|的|和|跟|与|还有|、){1,14}(?:对不对|对了没|是不是对的|有没有变))?[呀哈啊。?？]*$" options:NSRegularExpressionSearch].location != NSNotFound) return false;
   // Page-state questions are answered by the client. This gate admits
   // audio only; both transcripts must still pass the controller's vetoes.
   NSString *uiQuestion = [words stringByReplacingOccurrencesOfString:

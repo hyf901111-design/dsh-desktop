@@ -4,6 +4,8 @@ import { batchWitness, listBatch, assertSearchLiteral } from './interface-batch'
 import { confirmPanel, panelPhrase } from './interface-panel'
 import { scopedListReading, readCategory } from './interface-scope'
 import { layoutSuggestion, observed } from './interface-series'
+import { isolatedOrder, layoutReview } from './interface-shell'
+import { sameBinding } from './workspace-intent'
 import { ListInspection } from './interface-slice'
 import { analysisCandidate, analyzeList, descriptiveRead, resolveDescription, statisticQuestion } from './interface-analysis'
 import { listReceipt, countAllTasks, taskNameScope } from './interface-list-receipt'
@@ -127,8 +129,15 @@ export class ClientInterface {
   constructor(private probe:InterfaceProbe,private navigate:Navigate,private current:()=>boolean,private interpret?:Interpret,private port?:ViewPort,private live?:LiveScene){}
 
   private question?:LiteralQuestion
-  clearChoice(){this.question=undefined}
+  private layout?:{
+    binding:InterfaceCommand['binding']
+    surface:InterfaceSnapshot['surface']
+    expires:number
+    expected:Parameters<typeof observed>[1][]
+  }
+  clearChoice(){this.question=undefined;this.layout=undefined}
   acceptsChoice(text:string){
+    if(this.layout&&layoutReview(text)&&this.layout.expires>Date.now())return true
     if(!this.question)return false
     if(!this.question.applies(this.port?.current())){
       this.clearChoice()
@@ -143,7 +152,8 @@ export class ClientInterface {
     if(request.binding?.mode!=='research')this.board.leave()
     if(request.binding?.mode!=='knowledge'||!fileQuestion(request.text)?.previous)this.library.reference=undefined
     const question=this.question
-    this.clearChoice()
+    this.question=undefined
+    if(!layoutReview(request.text))this.layout=undefined
     try {
       if(question&&(LiteralQuestion.index(request.text)!==undefined||
         request.local&&LiteralQuestion.index(request.local)!==undefined))request=question.bind(request)
@@ -156,6 +166,7 @@ export class ClientInterface {
       // entire edit chain. A failed observation does not invalidate
       // those receipts by itself.
       if(error instanceof LiteralQuestion&&!signal.aborted&&this.current()&&error.applies(this.port?.current()))this.question=error
+      this.layout=undefined
       this.board.forgetTarget()
       this.library.reference=undefined
       this.list.forget()
@@ -218,6 +229,23 @@ export class ClientInterface {
     }
     assertDirectoryTarget(view,text)
     if(local)assertDirectoryTarget(view,local)
+    if (layoutReview(text) || (local && layoutReview(local))) {
+      const receipt = this.layout
+      if (
+        !layoutReview(text) ||
+        (local && !layoutReview(local)) ||
+        !receipt ||
+        receipt.expires <= Date.now() ||
+        receipt.surface !== view.surface ||
+        !sameBinding(receipt.binding, request.binding)
+      ) {
+        throw Error('没有可核对的上一步布局，请直接问现在的面板状态')
+      }
+      const facts = receipt.expected.flatMap((go) => details({ go }))
+      const readings = receipt.expected.map((target) => observed(view, target))
+      if (readings.includes(undefined)) throw Error('部分面板状态不可见，无法核实刚才的操作')
+      return (readings.includes(false) ? '和上一步要求不一致。' : '已核对，符合上一步要求。') + reply(view, facts)
+    }
     const past=previousShellFields(text)
     const priorLocal=local?previousShellFields(local):undefined
     if(past||priorLocal){
@@ -390,6 +418,19 @@ export class ClientInterface {
       check()
       if (!view.searchMatches) throw Error('当前搜索词和要保留的条件不一致，未修改列表')
     }
+    const protectOrder = isolatedOrder(text) || (local && isolatedOrder(local))
+    const shellBefore = view.shell
+    if (
+      protectOrder &&
+      (!shellBefore?.left ||
+        shellBefore.recent === undefined ||
+        steps.length !== 1 ||
+        !('go' in steps[0]!) ||
+        typeof steps[0]!.go === 'string' ||
+        steps[0]!.go.kind !== 'order' ||
+        steps[0]!.go.recent !== protectOrder.recent)
+    )
+      throw Error('左侧会话显示方式当前不可核实，未调整布局')
     let beforeSearch:InterfaceSnapshot|undefined
     const completed:InterfaceFact[]=[]
     try{
@@ -466,6 +507,17 @@ export class ClientInterface {
       if(!completed.length||signal.aborted)throw error
       const confirmed = completed.some(field=>view.facts[field]) ? reply(view,completed) : '无法确认列表当前状态'
       throw Error('只完成部分操作，已停止。'+confirmed)
+    }
+    if (
+      protectOrder &&
+      (['left', 'right', 'bottom', 'tab'] as const).some((key) => shellBefore?.[key] !== view.shell?.[key])
+    )
+      throw Error('其他面板状态也发生了变化，请核对当前布局')
+    const layout = steps.flatMap((step) => ('go' in step && typeof step.go !== 'string' ? [step.go] : []))
+    if (layout.length && layout.length === steps.length && layout.every((target) => observed(view, target) === true)) {
+      // Record only closed, verified destinations. No selectors, DOM handles,
+      // titles or previous command text can be replayed by a follow-up.
+      this.layout = { expected: layout, binding: request.binding, surface: view.surface, expires: Date.now() + 30000 }
     }
     if (slot?.verifyNames) {
       // Scheduled search also indexes private task instructions. Never

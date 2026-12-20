@@ -2,7 +2,7 @@ import { clientCommands, type ClientControl } from '../../shared/command-navigat
 import type { InterfaceSnapshot } from '../../shared/command-interface'
 import { adjacentLabel, sameLabel } from './interface-sounds'
 import { splitReadback } from './interface-clauses'
-import { shellChanges } from './interface-shell'
+import { isolatedOrder, shellChanges } from './interface-shell'
 
 type Control = Extract<ClientControl, { kind: 'panel' | 'order' | 'tab' }>
 const shellControl = (value: unknown): value is Control =>
@@ -166,6 +166,8 @@ export function layoutSuggestion(text: string, view: InterfaceSnapshot) {
 // a different owner. Never silently drop one from a compound request.
 export function shellSequence(text: string) {
   if (text.length > 162 || !/侧|屏|栏|底|页签|会话|两[边侧]|左边|右边/u.test(text)) return
+  const alone = isolatedOrder(text)
+  if (alone) return { targets: [alone], report: '', conflicts: false }
   const turn = splitReadback(text)
   const body = turn?.head ?? text
   const polite = body.replace(/[,，]?(?:行不|可以不|好不|成不)[。?!？!！]*$/u, '')
@@ -208,6 +210,22 @@ export function observed(view: InterfaceSnapshot, target: Control): boolean | un
 // the normal client grammar, which must account for every clause. Neither
 // a title, a keyword nor any later operation can be edited here.
 function panelSubject(plain: string, noisy: string) {
+  const edge =
+    /^(?:请你?|先|帮我|把|将){0,4}([左右](?:边|侧))(屏|栏|面板|侧边栏)(?=(?:换|切|改|调|恢复|打开|关闭|收起|展开))/u.exec(
+      plain,
+    )
+  if (edge && plain.length === noisy.length && plain !== noisy) {
+    const role = edge[2]!,
+      p = edge[0].length - role.length
+    // Keep the direction, action, page and all later clauses identical.
+    if (
+      plain.slice(0, p) === noisy.slice(0, p) &&
+      plain.slice(p + role.length) === noisy.slice(p + role.length) &&
+      sameLabel(role, noisy.slice(p, p + role.length)) &&
+      shellChanges(plain)?.length
+    )
+      return plain
+  }
   const head =
     /^(?:把|将)(?:[左右][侧边]|底[部下]|下[方面])(?:的)?(?:这|那)?(?=一?块|侧栏|边栏|栏|面板|抽屉|屏|窗口)/u.exec(
       plain,

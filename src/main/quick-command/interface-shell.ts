@@ -30,10 +30,43 @@ export function pendingShellRead(raw: string) {
     shellFacts(tabs.replace(/(?:其他|别)的?(?:标|标签|页|选项?)?$/u, '别的标签'))
   )
     return true
+  // Keep incomplete readbacks local while the predicate is still being
+  // pronounced. These fragments cannot grant permission to act or speak.
+  if (
+    /^(?:帮我|替我|请)?(?:看看|确认|核对|检查)一?下?(?:[左右底][部边侧]?|和|是|不|否|都|还|展开?|开|关|收起?|面板?|屏|栏|状态?|目前?|现在?){1,26}$/u.test(
+      tabs,
+    )
+  )
+    return true
+  if (
+    /^(?:看看|核对一?下|确认一?下)?(?:刚才|刚刚|上一步)(?:改|调|切换?|换|修改|调整)的?(?:有没?有?|生效?)?(?:生效)?(?:核对?|确认?|检查?|看)?一?下?(?:[左右底][部侧边]?|和|的|选中?|[页叶]签?|对不?){0,16}$/u.test(
+      tabs,
+    )
+  )
+    return true
   if (!/[?？吗呢]/u.test(raw)) return false
-  const text=clean(raw).replace(/\?/gu,'')
-  const next=/^(.+?(?:吗|呢|没有|了没|了么|着没|对吧))(?:(?:还有|以及|顺便|再|和)?[左右底][边侧面部下栏屏板手的还现目在前会话列表记录排序分组是按咋怎么啥哪种方式来着]{0,20})?$/u.exec(text)
+  const text = clean(raw).replace(/\?/gu, '')
+  const next =
+    /^(.+?(?:吗|呢|没有|了没|了么|着没|对吧))(?:(?:还有|以及|顺便|再|和)?[左右底][边侧面部下栏屏板手的还现目在前会话列表记录排序分组是按咋怎么啥哪种方式来着]{0,20})?$/u.exec(
+      text,
+    )
   return !!next && !!shellFacts(next[1]!)
+}
+
+// A check after a prior layout operation is a new observation. It
+// cannot repeat the old operation. Admit only shell nouns and questions.
+export function layoutReview(raw:string){
+  const text=clean(raw).replace(/[?？]/gu,'').replace(opening,'').replace(end,'')
+  return /^(?:看看|核对一?下|确认一?下|检查一?下)?(?:刚才|刚刚|上一步)(?:的|改的|改完|调的|修改的|换的|切换的|调整的|操作的?)(?:有没有生效|生效了?没|有没有变化|怎么样了?|对不对)(?:(?:核对|确认|检查|看)一?下(?:[左右底][侧部边下]|[左右底][侧部边下][栏屏]|会话|分组|[叶页]签|排序|显示|状态|面板|选的|选中|打开的|的|和|跟|与|还有|、){1,14}(?:对不对|对了没|是不是对的|有没有变))?$/u.test(text)
+}
+
+// A trailing protection is part of the command, never permission to
+// ignore an unmatched clause. Accept only one complete list preference.
+export function isolatedOrder(raw:string) {
+  const text=clean(raw).replace(opening,'').replace(end,'')
+  const m=/^(?:把|将)?左[侧边](?:边?栏)?的?(.{2})(?:列表)?(?:的)?(?:顺序|排列|分组|显示方式)?(?:改|切换?|调整?|换|设置?)(?:成|回|为|到)?(?:按(?:照)?)?(工作区|目录|时间|最近(?:使用)?)(?:来)?(?:分组|显示|排列|排序|排)?((?:别的|其他|其余|其它)(?:的|地方|部分|设置|条件)?(?:全部|都)?(?:别动|不变|保留|照旧|不动|保持原样))$/u.exec(text)
+  if(!m||!sameLabel(m[1]!,'会话')||/时间分组|最近(?:使用)?分组/u.test(text))return
+  return {kind:'order' as const,recent:/时间|最近/u.test(m[2]!)}
 }
 
 // The whole question must be consumed as a property of a shell control.
@@ -63,6 +96,27 @@ export function shellFacts(raw: string): InterfaceFact[] | undefined {
       const fields = new Set(parts.flat())
       return fields.delete('order') ? ['order', ...fields] : [...fields]
     }
+  }
+  // Keep adjacent coordinated nouns together if only their last
+  // member carries the question. A separate edge must have a predicate.
+  const parts = text.split(
+    /(?<=展开|收起|开|关|打开|关闭|折叠|合上|开着|关着|了)(?:再|另外|还有|以及|和)?(?=[左右底][边侧部下])/u,
+  )
+  if (parts.length <= 3) {
+    const keys = new Set<InterfaceFact>()
+    for (const part of parts) {
+      const m =
+        /^(.+?)(?:现在|目前|这会儿)?(?:是|是不是|有没有|是否|都|还|分别|已经){0,4}(展开|收起|开|关|打开|关闭|折叠|合上|开着|关着)(?:还是(展开|收起|开|关|打开|关闭|折叠|合上|开着|关着))?(?:了|着|呢|吗|没|没有)?$/u.exec(
+          part,
+        )
+      if (!m || (!m[3] && !/是不是|是否|有没有|吗|没/u.test(part))) return singleProperty(text)
+      for (const side of m[1]!.split(/以及|还有|跟|和|与|、/u)) {
+        const match = /^(左[边侧]|右[边侧]|底[下部])的?(?:侧边栏|侧栏|栏|面板|屏)?$/u.exec(side)
+        if (!match) return singleProperty(text)
+        keys.add(side.startsWith('左') ? 'left' : side.startsWith('右') ? 'right' : 'bottom')
+      }
+    }
+    if (keys.size) return [...keys]
   }
   return singleProperty(text)
 }
@@ -130,7 +184,7 @@ function singleProperty(text: string): InterfaceFact[] | undefined {
 // fallback to an inferred action for a second, unfinished subject.
 const subject =
   '([左右](?:边|侧|面|手边)?|底(?:部|下|边)?|下(?:方|边|面))(?:的|那|这|一|块|个){0,4}(?:侧边栏|侧栏|侧屏|栏|屏|面板|边栏|抽屉)'
-const verb = '(展开|打开|显示|露出来|恢复显示|恢复|收起来|收起|藏起来|折叠|关掉|关闭|隐藏|合上|收回去|收好)'
+const verb = '(展开|打开|显示|露出来|恢复显示|恢复回来|恢复|收起来|收起|藏起来|折叠|关掉|关闭|隐藏|合上|收回去|收好)'
 const objectFirst = new RegExp('^' + subject + '(?:也|再|先|帮我|给我|给|替我|一起|顺便){0,3}' + verb, 'u')
 const verbFirst = new RegExp('^' + verb + '(?:一下)?' + subject, 'u')
 
@@ -139,8 +193,9 @@ const verbFirst = new RegExp('^' + verb + '(?:一下)?' + subject, 'u')
 function tabPrefix(words:string){
   if(!rightSide.test(words))return
   const rest=words.replace(rightSide,'')
-  const assignment=/^(?:边)?(?:换|调|改|切换?|选择?)(?:成|回|到|为)?(?:看|显示|打开)?(?:一下)?(知识库|文件|工作|对话)的?(?:这|那)?(?:一)?(?:个|张)?(标签页?|选项卡|页签|[\p{Script=Han}]{1,2}?)(?=$|然后|再|接着|顺便|还要|同时|并|还有|也|把|将|帮我|替我|给我|先|、|[左右底下](?:部|边|侧|下|方|面))/u.exec(rest)
-  if(!assignment||!['标签','标签页','选项卡','页签','页'].some(label=>sameLabel(assignment[2]!,label)))return
+  const explicit=/^右(?:侧|边)(?:面板|屏|侧栏|侧边栏)/u.test(words)
+  const assignment=/^(?:边)?(?:换|调|改|切换?|选择?)(?:成|回|到|为)?(?:看|显示|打开)?(?:一下)?(知识库|文件|工作|对话)的?(?:这|那)?(?:一)?(?:个|张)?(标签页?|选项卡|页签|[\p{Script=Han}]{1,2}?)??(?=$|然后|再|接着|顺便|还要|同时|并|还有|也|把|将|帮我|替我|给我|先|、|[左右底下](?:部|边|侧|下|方|面))/u.exec(rest)
+  if(!assignment || !(assignment[2] ? ['标签','标签页','选项卡','页签','页'].some(label=>sameLabel(assignment[2]!,label)) : explicit))return
   return {tab:tabNames[assignment[1] as keyof typeof tabNames],rest:rest.slice(assignment[0].length)}
 }
 export function shellChanges(raw: string): ShellChange[] | undefined {
@@ -176,7 +231,7 @@ export function shellChanges(raw: string): ShellChange[] | undefined {
     const location = head[match ? 1 : 2]!,
       action = head[match ? 2 : 1]!
     const panel = location.startsWith('左') ? 'left' : location.startsWith('右') ? 'right' : 'bottom'
-    const open = /^(打开|展开|显示|露出来|恢复显示|恢复)$/u.test(action)
+    const open = /^(打开|展开|显示|露出来|恢复显示|恢复回来|恢复)$/u.test(action)
     commands.push({ kind: 'panel', panel, open })
     text = text.slice(head[0].length)
   }
