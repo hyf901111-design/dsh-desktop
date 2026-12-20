@@ -2484,3 +2484,48 @@ it('uses visible category controls together with the query without focusing the 
     await page.close()
   }
 })
+
+it('verifies the spoken private search and retained filters before and after applying a new constraint', async () => {
+  const { page, run, get, state } = await fixture()
+  try {
+    const request = '展厅的查询条件不变，就改成只筛全局任务就行'
+    await expect(run(request)).rejects.toThrow(/搜索词/)
+    const selected = async () => (await get({})).selected
+    expect(await selected()).toMatchObject({ status: 'all', type: 'all' })
+    expect(await run('只搜展厅的，任务类型和状态都先保持全部的样子')).toContain('1 条任务')
+    expect(await get({ matchSearch: '展厅' })).toBeFalsy()
+    const token = (await get({})).token
+    const view = await get({ token, matchSearch: '展厅' })
+    expect(view.searchMatches).toBe(true)
+    expect(view.facts.search).toBe('已输入搜索词')
+    expect(
+      await get({ token: view.token, matchSearch: '展厅', change: { field: 'status', value: 'enabled' } }),
+    ).toBeFalsy()
+    await expect(run(request.replace('展厅', '排班'))).rejects.toThrow(/搜索词/)
+    expect(await selected()).toMatchObject({ status: 'all', type: 'all' })
+    expect(await run(request)).toContain('全局任务')
+    const clear = '把搜索条件清掉就保留全局任务状态限定成已暂停。'
+    await expect(run(clear.replace('全局', '组件'))).rejects.toThrow()
+    expect(await page.locator('.st-search input').inputValue()).toBe('展厅')
+    expect(await run(clear)).toMatch(/已暂停、全局任务/)
+    expect(await page.locator('.st-search input').inputValue()).toBe('')
+    await expect(run('只搜展厅的，状态和类型都保持全部')).rejects.toThrow()
+    expect(await state()).toMatchObject({ text: '保留原稿', focus: 'draft', hovered: true, violations: [] })
+  } finally {
+    await page.close()
+  }
+})
+it('clears an active search only inside the named retained tab', async () => {
+  const { page, run, get, state } = await fixture('integrations')
+  try {
+    await run('切到技能分类，然后搜影像俩字')
+    const clear = '把搜索的词清掉，就留着技能分类就行'
+    await expect(run(clear.replace('技能', '插件'))).rejects.toThrow()
+    expect(await page.locator('.ig-search input').inputValue()).toBe('影像')
+    expect(await run(clear, clear.replace('技能', '既能'))).toContain('技能')
+    expect((await get({})).facts.search).toBe('搜索框为空')
+    expect(await state()).toMatchObject({ focus: 'draft', violations: [] })
+  } finally {
+    await page.close()
+  }
+})

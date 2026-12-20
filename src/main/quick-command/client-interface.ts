@@ -1,6 +1,6 @@
 import type { LiveScene } from '../../shared/command-live'
 import { usageAnswer, usageQuestion } from './interface-usage'
-import { batchWitness, listBatch } from './interface-batch'
+import { batchWitness, listBatch, assertSearchLiteral } from './interface-batch'
 import { confirmPanel, panelPhrase } from './interface-panel'
 import { scopedListReading, readCategory } from './interface-scope'
 import { layoutSuggestion, observed } from './interface-series'
@@ -224,7 +224,8 @@ export class ClientInterface {
       if(past&&priorLocal&&past.join()!==priorLocal.join())throw Error(rejected)
       return reply(view,past??priorLocal!)
     }
-    const batch=listBatch(text, local, view)
+    const plan=listBatch(text, local, view)
+    const batch=plan?.steps
     const verify=batch&&batchWitness(batch,view)
     const scoped=!batch&&!inspection&&['scheduled','integrations'].includes(view.surface)&&
       !controlCandidate(text,view.surface)&&scopedListReading(view,text,local)
@@ -380,6 +381,15 @@ export class ClientInterface {
       }
     }
     fieldScope(view,steps)
+    if (view.surface === 'scheduled' || view.surface === 'integrations') {
+      for (const step of steps) if ('field' in step && step.field === 'search') assertSearchLiteral(step.value)
+    }
+    if (plan?.expectedQuery !== undefined) {
+      check()
+      view = await this.probe({ token: view.token, matchSearch: plan.expectedQuery }, signal)
+      check()
+      if (!view.searchMatches) throw Error('当前搜索词和要保留的条件不一致，未修改列表')
+    }
     let beforeSearch:InterfaceSnapshot|undefined
     const completed:InterfaceFact[]=[]
     try{
@@ -447,8 +457,10 @@ export class ClientInterface {
         check()
         // The renderer compares private input values, committed results
         // and node identities. No search text has to leave the window.
-        view = await this.probe({ token: view.token }, signal)
+        const matchSearch = plan?.expectedQuery ?? batch.find(step=>step.field==='search')?.value
+        view = await this.probe({ token: view.token, ...(matchSearch!==undefined&&{matchSearch}) }, signal)
         check()
+        if(matchSearch!==undefined&&!view.searchMatches)throw Error(blocked)
       }
     }catch(error){
       if(!completed.length||signal.aborted)throw error

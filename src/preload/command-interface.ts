@@ -259,10 +259,32 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
     let state=observe(doc,host)
     const expected=last
     last=undefined
-    const { change, token, readCategory, readTaskGroup } = request
+    const { change, token, readCategory, readTaskGroup, matchSearch } = request
     // Cross-filter previews are token-bound and mutually exclusive with
     // both writes and other non-default projections.
-    if ([change, readCategory, request.readUsage, readTaskGroup,request.readTargets,request.indicate!==undefined].filter(Boolean).length > 1) return
+    if (
+      [
+        change,
+        readCategory,
+        request.readUsage,
+        readTaskGroup,
+        matchSearch !== undefined,
+        request.readTargets,
+        request.indicate !== undefined,
+      ].filter(Boolean).length > 1
+    )
+      return
+    // Compare locally against the same visible, enabled control. Only the
+    // boolean result can leave the view, never the private input.
+    if (
+      matchSearch !== undefined &&
+      (!token ||
+        !safeInterfaceQuery(matchSearch) ||
+        state.busy ||
+        !state.handles.search ||
+        !['scheduled', 'integrations'].includes(state.surface))
+    )
+      return
     if(request.reference&&!request.readTargets)return
     if(request.requirePoint&&(!change||!token||!Number.isSafeInteger(request.requirePoint.heardAt)))return
     if(token&&(request.readTargets||expected?.anchors&&request.indicate===undefined))return
@@ -380,7 +402,7 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
     const reference=request.reference&&anchors?guide.references.bind(request.reference,anchors):undefined
     if(!request.reference||reference)last={token:next,state,owner,anchors,reference}
     if(anchors)return {token:next,...(reference?{referent:reference.index}:{}),targets:anchors.map(item=>item.slot),surface:state.surface,busy:state.busy,facts:{},fields:{}}
-    return {token:next,...(taskPreview?{taskPreview}:{}),...(fiveHourHint?{fiveHourHint}:{}),...(state.usageVisible?{usageVisible:true as const}:{}),...(usage?{usage}:{}),...(categoryPreview?{categoryPreview}:{}),surface:state.surface,busy:state.busy,shell:state.shell,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups,taskTotals:state.taskTotals}
+    return {token:next,...(matchSearch!==undefined?{searchMatches:state.handles.search?.value===matchSearch}:{}),...(taskPreview?{taskPreview}:{}),...(fiveHourHint?{fiveHourHint}:{}),...(state.usageVisible?{usageVisible:true as const}:{}),...(usage?{usage}:{}),...(categoryPreview?{categoryPreview}:{}),surface:state.surface,busy:state.busy,shell:state.shell,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups,taskTotals:state.taskTotals}
   }
   return {inspect,invalidate,clearGuide:guide.clear,references:guide.references.listen,targets:()=>guide.inspect().map(entry=>entry.slot)}
 }

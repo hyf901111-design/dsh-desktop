@@ -29,7 +29,7 @@ it('binds combinations and different spoken orders to the actual available radio
         [second + '，同时' + first, [b, a]],
         ['先搜一下月结两个字，再把' + second + '，然后' + first, [search, b, a]],
       ] as const) {
-        expect(listBatch(text, text, tasks), text).toEqual(cells)
+        expect(listBatch(text, text, tasks)?.steps, text).toEqual(cells)
       }
     }
   }
@@ -56,7 +56,7 @@ it('requires both readings, unique labels and complete controls before any chang
   ]) {
     expect(() => listBatch(sentence, disagree, tasks)).toThrow()
   }
-  expect(listBatch('类型设为组建同时状态保持全部', '类型设为组件同时状态保持全部', tasks)?.[0]).toEqual({
+  expect(listBatch('类型设为组建同时状态保持全部', '类型设为组件同时状态保持全部', tasks)?.steps[0]).toEqual({
     field: 'type',
     value: 'component',
   })
@@ -87,4 +87,27 @@ it('stops when a change silently resets an earlier field and never applies the s
     /只完成部分/,
   )
   expect(probe.mock.calls.flatMap(([req]) => (req.change ? [req.change.field] : []))).toEqual(['type', 'status'])
+})
+
+it('requires live evidence and two independent constraints for an unclear search verb', () => {
+  const typed = {
+    ...tasks,
+    facts: { search: '搜索框为空' },
+    groups: { results: { count: 2, names: ['东湖演示', '东湖三期'] } },
+  }
+  const a = '仅搜东湖的，类型和状态都保持全部'
+  const b = a.replace('仅搜', '紧走')
+  expect(listBatch(b, a, typed)?.steps).toEqual([{ field: 'search', value: '东湖' }])
+  for (const bad of [
+    a.replace('仅搜', '不搜'),
+    b.replace('东湖', '东胡'),
+    b + '再点开',
+    b.replace('保持', '调到'),
+    b.replace('走', '看'),
+  ]) {
+    expect(() => listBatch(bad, a, typed)).toThrow()
+  }
+  expect(() => listBatch(b, a, tasks)).toThrow()
+  expect(() => listBatch(b, a, { ...typed, selected: { status: 'paused', type: 'all' } })).toThrow()
+  expect(() => listBatch(b, a, { ...typed, groups: { results: { names: ['东胡演示'], count: 1 } } })).toThrow()
 })

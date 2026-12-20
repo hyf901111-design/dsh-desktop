@@ -6,7 +6,7 @@ import {
 } from '../../shared/command-interface'
 import type { KnowledgeFilter } from '../../shared/knowledge-library'
 import { formFilter, relativeOrder, spokenFields } from './interface-form'
-import { sameLabel } from './interface-sounds'
+import { sameLabel, syllables } from './interface-sounds'
 
 // One constraint per field. A requirement to keep a value is a precondition,
 // never a request to select that value. A literal belongs only to search.
@@ -18,7 +18,7 @@ const glue = /然后|之后再|接着|同时|并且|顺便|下一步|再帮我|�
 const start = /^(?:哎|嗯|好|哦|那|请你?|现在|当前|麻烦你?|帮我|给我|替我|先|再|继续|把|将|就|这边|这个|在这里){0,9}/u
 const tail = /(?:就行|就好|[啊呀哦吧哈呗]){1,3}$/u
 const switchField =
-  /^(?:(任务类型|任务状态|类型|状态|类别|分类|栏目|标签页|选项卡|页签|文件来源|来源|文件格式|格式|当前列表|列表|当前结果|结果)(?:都|也|先)?)?(切换?[到回成]|换[成回到]|改[成回为]|调整?[到成为回]|设(?:置)?[成为]|选[到回择]|限定[成为到在]|限制[成为到在]|只[看留]|只显示|仅显示|筛选出?|保留|保持|沿用)(.+)$/u
+  /^(?:(任务类型|任务状态|类型|状态|类别|分类|栏目|标签页|选项卡|页签|文件来源|来源|文件格式|格式|当前列表|列表|当前结果|结果)(?:都|也|先)?)?(切换?[到回成]|换[成回到]|改[成回为]|调整?[到成为回]|设(?:置)?[成为]|选[到回择]|限定[成为到在]|限制[成为到在]|只[看留]|只显示|仅显示|筛选出?|保留|保持|沿用|留着)(.+)$/u
 const statusWords: Record<string, string> = {
   已启用: 'enabled',
   正在运行: 'enabled',
@@ -47,8 +47,7 @@ function option(text: string, surface: string): Atom | undefined {
   }
   if (!found) return
   const [, role, verb, spoken] = found
-  const keep = /^(?:保持|保留|沿用)$/u.test(verb!)
-  if (keep && !role) return
+  const keep = /^(?:保持|保留|沿用|留着)$/u.test(verb!)
   const actualRole = role?.replace(/^类别$/u, '分类').replace(/^任务状态$/u, '状态')
   const generic = !actualRole || /^(?:当前)?(?:列表|结果)$/u.test(actualRole)
   const matches: Atom[] = []
@@ -57,7 +56,7 @@ function option(text: string, surface: string): Atom | undefined {
     let value = spoken!
     if (field === 'status') value = value.replace(/的?任务$/u, '')
     if (field === 'type') value = value.replace(/^(全部|所有)状态$/u, '$1')
-    if (field === 'category') value = value.replace(/(?:这|那)?一?(?:类|栏|分类|页签|选项卡)$/u, '')
+    if (field === 'category') value = value.replace(/(?:这|那)?一?(?:分类|类|栏|页签|选项卡)$/u, '')
     if (field === 'formats' || field === 'sources') value = value.replace(/的?(?:文件|资料|文档)$/u, '')
     if (field === 'sources') value = value.replace(/^(?:用户|我)?(?:自己|亲自|手动)(?=上传$)/u, '手动')
     if (field === 'status' && Object.hasOwn(statusWords, value))
@@ -65,7 +64,11 @@ function option(text: string, surface: string): Atom | undefined {
     for (const { name, id } of definition.values) {
       if (id === 'all' && generic) continue
       const exact = value.toUpperCase() === name.toUpperCase()
-      const closed = !generic && id !== 'all' && name.length >= 2 && sameLabel(value, name)
+      const closed =
+        (!generic || (keep && field === 'category' && /分类$/u.test(spoken!))) &&
+        id !== 'all' &&
+        name.length >= 2 &&
+        sameLabel(value, name)
       if (!exact && !closed) continue
       matches.push({
         cell: { field, id, ...(keep && { keep: true as const }) },
@@ -82,10 +85,25 @@ function option(text: string, surface: string): Atom | undefined {
   return matches.find((m) => m.exact) ?? matches[0]
 }
 
-const box = '(?:搜索|检索|查询|查找)(?:框|栏|条件|内容|范围|词|关键[词字])?|关键[词字]'
+const box = '(?:搜索|检索|查询|查找)(?:的?(?:框|栏|条件|内容|范围|词|关键[词字]))?|关键[词字]'
 const clear = new RegExp('^(?:(?:清空|清除|清掉|清理)(?:' + box + ')|(?:' + box + ')(?:清空|清除|清掉|清理))$', 'u')
 const query = new RegExp('^(?:' + box + ')(?:设为|设成|改成|限定[在为到成]|限制[在为到成])(.+)$', 'u')
+// During speech recognition the pause between two clauses can disappear.
+// Never send action words captured by a greedy text slot to the search box,
+// including when the general single-control planner handles the utterance.
+const mixedQuery =
+  /清[空除掉理]|保[持留]|沿用|不变|留着|只筛|限定|改[为成回]|设(?:置)?[为成]|任务类型|任务状态|(?:状态|类型|分类)(?:都|也|先|筛选|选到|切到|换成|调到)|^(?:条件|关键[词字]|范围)(?:就|先|再|都)/u
+export function assertSearchLiteral(value: string) {
+  if (mixedQuery.test(value)) throw Error(noScope)
+}
+const held = new RegExp('^(.+?)的(?:' + box + ')(?:先|都)?(?:保持)?不变$', 'u')
 function search(text: string): Atom | undefined {
+  const assumed = held.exec(text)
+  if (assumed) {
+    const word = search('搜索' + assumed[1])
+    if (word?.exact && word.cell.id === assumed[1]) return { cell: { ...word.cell, keep: true }, exact: true }
+    return
+  }
   if (clear.test(text)) return { cell: { field: 'search', id: '' }, exact: true }
   const scope = query.exec(text)
   const related = /^(.)显示(.)(.+?)(?:有关|相关)的(?:项目|结果|条目|任务|工具|文件)$/u.exec(text)
@@ -94,7 +112,7 @@ function search(text: string): Atom | undefined {
     (!['只', '仅'].some((k) => sameLabel(k, related[1]!)) || !['与', '跟', '和'].some((k) => sameLabel(k, related[2]!)))
   )
     return
-  const ordinary = /^(?:搜(?:一搜|索)?|检索|查找)(?:一下|下)?(.+)$/u.exec(text)
+  const ordinary = /^(?:只|仅)?(?:搜(?:一搜|索)?|检索|查找)(?:一下|下)?(.+)$/u.exec(text)
   const raw = scope
     ? /(?:限定|限制)在.+上$/u.test(text)
       ? scope[1]!.slice(0, -1)
@@ -110,6 +128,7 @@ function search(text: string): Atom | undefined {
     return
   if (
     !safeInterfaceQuery(id) ||
+    mixedQuery.test(id) ||
     !/^[a-zA-Z0-9\p{Script=Han}_-]{1,35}$/u.test(id) ||
     /筛选|切到|打开|选中|显示|搜|清除|重置|改成|限定|输入|点击|包含|名字|内容里|的文件|排序|执行|只看|还有|然后|继续|以及|再|不要|别|多少|几个|条目/u.test(
       id,
@@ -140,10 +159,24 @@ function parseAtom(raw: string, surface: string): Atom | undefined {
         exact: true,
       }
   }
-  return option(body, surface) ?? search(body)
+  return option(body.replace(/^(?:改成|切到|换成)?[只仅]筛(?:选)?/u, '只看'), surface) ?? search(body)
 }
 
-function scan(raw: string, surface: string) {
+// A spoken edit may carry requirements on other fields. Expand shared
+// predicates before splitting options. In "全局任务状态…" the first 任务
+// belongs to the selected type, not to the next field.
+function splitRequirements(text: string, surface: string) {
+  if (surface !== 'scheduled' && surface !== 'integrations') return text
+  return text
+    .replace(
+      /(任务类型|类型|任务状态|状态)(?:和|跟|以及|与)(任务类型|类型|任务状态|状态)(?:都|也|先){0,3}(保留|保持|沿用)(全部|不限)(?:的?样子)?/gu,
+      '，$1$3$4，$2$3$4',
+    )
+    .replace(/((?:[只仅]?搜(?:索)?|检索|查找)[\p{Script=Han}a-zA-Z0-9_-]+)的(?=，(?:任务)?(?:类型|状态))/gu, '$1')
+    .replace(/(清空|清掉|清除|不变)(?:就|再|还)?(?=(?:保留|保持|沿用|留着|只筛|改成|切到|换成))/gu, '$1，')
+    .replace(/((?:全局|组件)任务)(?=状态(?:保留|保持|沿用|改[成回为]|限[制定]|设(?:置)?[为成]|调[到成]))/gu, '$1，')
+}
+function scan(raw: string, surface: string): Atom[] | 'incomplete' | undefined {
   if (
     !spokenFields(surface) ||
     raw.length > 120 ||
@@ -156,7 +189,7 @@ function scan(raw: string, surface: string) {
   const joined = raw.normalize('NFKC').replace(/[\s,、。!;]+/gu, '')
   // ASR sometimes elides the pause between two assignments. Only split
   // before a complete field name plus operation, never at a file/row label.
-  const text = joined
+  const text = splitRequirements(joined, surface)
     .replace(start, '')
     .replace(
       /(?<=[\p{Script=Han}A-Za-z0-9])(?=(?:任务状态|任务类型|分类|文件格式|文件来源|搜索范围|查询范围|检索范围)(?:都|也)?(?:保留|保持|改[成回为]|切[到回]|限[制定]|设(?:置)?[为成]|调[到成]))/gu,
@@ -194,9 +227,47 @@ function scan(raw: string, surface: string) {
 export function batchCandidate(text: string, surface: string) {
   return !!scan(text, surface)
 }
-function combine(raw: string, local: string | undefined, surface: string) {
-  const a = scan(raw, surface)
-  const b = local ? scan(local, surface) : a
+// When the spoken search verb itself is unclear, accept a corroborating
+// reading only with an EXACT shared literal, visible word, two independent
+// retained fields and no other edits. A similar row or a different ending
+// can never supply the query. Never repair a negation or a second verb.
+function visibleSearch(raw: string, other: string, steps: Atom[], view?: InterfaceSnapshot) {
+  if (
+    view?.surface !== 'scheduled' ||
+    view.facts.search !== '搜索框为空' ||
+    steps.length !== 3 ||
+    !steps.every((s) => s.exact && (s.cell.field === 'search' || s.cell.keep))
+  )
+    return
+  const word = steps.find((s) => s.cell.field === 'search')?.cell.id
+  if (!word || word.length < 2 || !view.groups?.results?.names.some((n) => n.includes(word))) return
+  const norm = (r: string) =>
+    r
+      .normalize('NFKC')
+      .replace(/[\s,、。!;]+/gu, '')
+      .replace(start, '')
+  const a = norm(raw),
+    b = norm(other)
+  if (
+    !/^(?:只搜|仅搜|搜索|检索|查找)/u.test(a) ||
+    !a.slice(2).startsWith(word) ||
+    a.slice(2) !== b.slice(2) ||
+    !/^\p{Script=Han}{2}/u.test(b) ||
+    /[别不没无莫勿缓停撤]/u.test(b.slice(0, 2))
+  )
+    return
+  const verb = syllables(a.slice(0, 2)).split('.'),
+    heard = syllables(b.slice(0, 2)).split('.')
+  // Only the last sibilant can differ in a fully qualified search.
+  if (verb[0] !== heard[0] || verb[1]?.replace(/^[sz]/u, '$') !== heard[1]?.replace(/^[sz]/u, '$')) return
+  return scan(a.slice(0, 2) + b.slice(2), view.surface)
+}
+
+function combine(raw: string, local: string | undefined, surface: string, view?: InterfaceSnapshot) {
+  let a = scan(raw, surface)
+  let b = local ? scan(local, surface) : a
+  if (local && Array.isArray(b) && !Array.isArray(a)) a = visibleSearch(local, raw, b, view) ?? a
+  else if (local && Array.isArray(a) && !Array.isArray(b)) b = visibleSearch(raw, local, a, view) ?? b
   if (!a && !b) return
   if (!a || !b || a === 'incomplete' || b === 'incomplete' || a.length !== b.length) throw Error(noScope)
   for (const [i, { cell, exact, label, sounds }] of a.entries()) {
@@ -212,18 +283,24 @@ function combine(raw: string, local: string | undefined, surface: string) {
 
 export function listBatch(raw: string, local: string | undefined, view: InterfaceSnapshot) {
   if (view.surface !== 'scheduled' && view.surface !== 'integrations') return
-  const cells = combine(raw, local, view.surface)
+  const cells = combine(raw, local, view.surface, view)
   if (!cells) return
   if (view.busy) throw Error(noScope)
   // The integrations tab controller clears the previous query on tab
   // change. Do not submit a literal to the old category and then lose it.
-  if (view.surface === 'integrations' && cells[0]?.field === 'search' && cells[0].id)
-    throw Error('请先指定分类再给出搜索词，当前列表未改变')
+  const search = cells.find((c) => c.field === 'search')
+  if (
+    view.surface === 'integrations' &&
+    search?.id &&
+    cells.some((c) => c.field === 'category' && !c.keep) &&
+    (search.keep || cells[0] === search)
+  )
+    throw Error('切换分类会清空搜索，请先指定分类再给出搜索词')
   const steps: InterfaceChange[] = []
   for (const { field, id, keep } of cells) {
     if (field === 'search') {
       if (!view.fields.search || !safeInterfaceQuery(id)) throw Error(noScope)
-      steps.push({ field, value: id })
+      if (!keep) steps.push({ field, value: id })
       continue
     }
     if (
@@ -232,11 +309,11 @@ export function listBatch(raw: string, local: string | undefined, view: Interfac
       (keep && view.selected?.[field] !== id)
     )
       throw Error(noScope)
-    // Include unchanged selections in the plan. The renderer observes a
-    // matching value without a click and checks that the handle still exists.
-    steps.push({ field, value: id } as InterfaceChange)
+    // A retained option may never become a repair write.
+    if (!keep) steps.push({ field, value: id } as InterfaceChange)
   }
-  return steps
+  if (!steps.length) throw Error(noScope)
+  return { steps, ...(search?.keep && { expectedQuery: search.id }) }
 }
 
 // A cell already satisfied on entry must remain satisfied while the others
@@ -249,6 +326,9 @@ export function batchWitness(steps: InterfaceChange[], before: InterfaceSnapshot
     verified.add(step)
     return (
       !view.busy &&
+      (['category', 'type', 'status'] as const).every(
+        (field) => steps.some((s) => s.field === field) || view.selected?.[field] === before.selected?.[field],
+      ) &&
       Array.from(verified).every((want) =>
         want.field === 'search'
           ? view.facts.search === (want.value ? '已输入搜索词' : '搜索框为空')
