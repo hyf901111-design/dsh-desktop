@@ -106,6 +106,8 @@ body[data-workspace-surface="app-factory"]:has([data-dsh-panel-host][data-odysse
   border:0;border-radius:7px;background:var(--odyssey-header-icon-bg,light-dark(#fafafa,#292929));
   color:var(--af-text);cursor:pointer;-webkit-app-region:no-drag;
 }
+/* Management owns the flexible gap. The optional new chat action stays next to it. */
+.od-app-factory .af-header:has(> .af-manage-button) > button.workspace-session-add { margin-inline-start:0; }
 .od-app-factory .af-header button.af-manage-button:not(:disabled):is(:hover,:focus-visible) { background:var(--odyssey-header-icon-hover,light-dark(#fff,#3a3a3a)); }
 .od-app-factory .af-header button.af-manage-button:focus-visible { outline:2px solid var(--af-focus);outline-offset:1px; }
 .od-app-factory .af-manage-button>i { width:16px;height:16px;background:currentColor;mask:center / contain no-repeat;pointer-events:none; }

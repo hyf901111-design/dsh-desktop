@@ -7,6 +7,8 @@ export type ProjectDraft = {
   description: string
   icon: string
   html: string
+  /** Published games with their own title screen can omit the host back arrow. */
+  hideBackButton?: boolean
   board: FactoryBoardData
   revision: number
   updatedAt: number
