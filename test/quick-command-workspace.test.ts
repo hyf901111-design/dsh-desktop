@@ -3620,3 +3620,51 @@ it('does not move any list item on an unclear position, missing range, withdrawn
     await expect(f.say(phrase, heard ?? phrase)).rejects.toThrow()
   expect(f.after()).toEqual(deck)
 })
+
+it('edits a unique existing span using its actual column and preserves surrounding text', async () => {
+  const f = trainingSlides(),
+    before = f.view(2)
+  await f.say('把第3页右侧正文里面的实际签到改成现场报到', '第三页右栏正文中的实际签到改成现场报到')
+  expect(f.view(2)).toEqual(before.map((e) => ({ ...e, text: e.text.replace('实际签到', '现场报到') })))
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('updates text and a relative size together, keeping the master, cover title and neighbouring styles', async () => {
+  const f = trainingSlides(),
+    before = f.view(1)
+  const subtitle = before.find((e) => e.role === 'subtitle')!
+  await f.say('把封面的副标题换成应急手册，字号调小一点', '封面副标题改为应急手册字号小一些')
+  expect(f.view(1)).toEqual(
+    before.map((e) =>
+      e === subtitle ? { ...e, text: '应急手册', style: { ...e.style, pt: subtitle.style!.pt! - 1 } } : e,
+    ),
+  )
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('uses matching live heading and side to bind body copy and underline in one update', async () => {
+  const f = trainingSlides(),
+    before = f.view(2)
+  await f.say('第三页右栏进入前的正文改成穿防滑靴，顺便加下划线', '请把第3页右兰进入前的正文换成穿防滑靴加个下画线')
+  expect(f.view(2)).toEqual(
+    before.map((e) =>
+      e.area === 'right' && e.role === 'body' ? { ...e, text: '穿防滑靴', style: { ...e.style, underline: true } } : e,
+    ),
+  )
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('requires two same edits, existing original text, requested style and one unambiguous destination', async () => {
+  const f = trainingSlides(),
+    previous = f.after()
+  for (const [x, y] of [
+    ['第三页左边正文里的员工改成同事', '第三页右边正文里的员工改成同事'],
+    ['第三页左边正文里的员工改成同事', '第三页左边正文里的员工改成伙伴'],
+    ['把第三页左栏正文里的师生改成同事'],
+    ['第三页右栏出发前的正文改成水壶加粗'],
+    ['第三页正文里的员工改成同事'],
+    ['封面副标题改成极地之行字号调小一点', '封面副标题改成极地之行字号调大一点'],
+    ['封面副标题改成极地之行字号设为九十六磅'],
+    ['请把第三页右边正文改成禁止爬山再加下划线，先别改'],
+    ['把第三页右栏正文改成穿戴护膝再去改第二页标题'],
+  ] as const)
+    await expect(f.say(x, y ?? x), x).rejects.toThrow()
+  expect(f.after()).toEqual(previous)
+})

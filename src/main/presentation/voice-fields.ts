@@ -7,7 +7,7 @@ type Page = Deck['slides'][number]
 type Element = Page['elements'][number]
 export type Section = { from: number; to: number }
 export type Role = 'title'|'subtitle'|'heading'|'body'|'date'|'byline'|'caption'|'kicker'|'footer'|'chartTitle'|'label'
-export type TextStyle = { font?: string; latinFont?:string; pt?: number; lineHeight?: number; color?: string; bold: boolean; align: string }
+export type TextStyle = { font?: string; latinFont?:string; pt?: number; lineHeight?: number; color?: string; bold: boolean; underline?:true; align: string }
 type ParagraphLayout = { count: number; consistent: boolean; direction: string }
 export type Field = { layout?: ParagraphLayout; role: Role; style: TextStyle; text: string; section?: Section }
 export type SlideField = Pick<Element,'id'|'type'|'left'|'top'|'width'|'height'> & {
@@ -134,6 +134,7 @@ function paragraphStyle($:CheerioAPI, p:ReturnType<CheerioAPI>, e:Element, width
     pt: measured(value('font-size'), width),
     color: colorOf(value('color') || style.defaultColor),
     bold: value('font-weight') ? /bold|^[6-9]00$/i.test(value('font-weight')!) : chain.some((el) => el.is('strong,b')),
+    ...((/underline/iu.test(value('text-decoration')??'')||chain.some(el=>el.is('u')))?{underline:true as const}:{}),
     align: value('text-align') ?? 'left',
   }
 }

@@ -14,6 +14,7 @@ import { sheetUndoKind, spokenChart } from './workspace-tables'
 import { slideControl, slideRequest, literalFence } from './slide-request'
 import { recentText } from './recent-text'
 import { cellStyle } from './table-appearance'
+import { adjustmentCue } from './slide-adjustment'
 import { rankWitness, tableControl, tableRequest } from './table-request'
 import { controlWords } from './workspace-speech'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
@@ -98,7 +99,7 @@ export function workCandidate(raw:string, mode?:string) {
   if(mode==='spreadsheet'&&(tableRequest(words)||rankWitness(words)||cellStyle(words.replace(/\s+/gu,''),true)))return true
   if(tableControl(words))return false
   if(protectedTableRead(words))return mode==='spreadsheet'
-  if(mode==='presentation'&&(quotedChange(words)||literalFence(words)||slideRequest(words)))return true
+  if(mode==='presentation'&&(quotedChange(words)||literalFence(words)||slideRequest(words)||adjustmentCue(words)))return true
   if(slideControl(words))return false
   const sheetTask=mode==='spreadsheet'&&(artifact.test(words)||spokenChart(words)||sheetUndoKind(words)||newSeries(words))
   if (!analysis&&!sheetTask&&!task.test(words)&&!(directive.test(words)&&(target.test(words)||namedModes(words).length))) return false

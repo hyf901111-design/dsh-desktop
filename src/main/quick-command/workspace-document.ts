@@ -8,6 +8,8 @@ import { matchingFormat,metricAnswer,metricContext,planSeries,summarizeMetric } 
 import { relativeLayout } from './workspace-layout'
 import { officeResult } from './office-result'
 import { checkTablePlan, describeTable, projectChartRanges, spokenTableChart } from './workspace-tables'
+import { planAdjustment } from './slide-adjustment'
+import {verifyFormatting} from '../presentation/voice-format'
 import { checkFields, checkedPages } from './inspect-presentation'
 import { IncompleteSlide, templateRequirements, orderedThemes, missingThemes, requestedSlideCount, compileTemplateSlide, presentationTemplate, singleFieldPlan, templateGuide, addressablePage, bindPresentationFields, fieldGuide, requestedSlides, styleAnswer, literalAnswer, slideQuery } from './workspace-presentation'
 import { address, parseRange, rangeAddress, safeFormula, type Range } from '../../shared/spreadsheet/workbook'
@@ -299,6 +301,17 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
     if (!write || doc.mode !== 'presentation' || scope.actions.join() !== 'addSlide') deny()
     return compilePlan({ operations: [{ op: 'addSlide', ...scope.appendedPage }] }, doc, scope, false, true, instruction)
   }
+  if (scope.adjustment) {
+    if (!write || scope.actions.join() !== 'text' || scope.selected) deny()
+    const { operations, adjust } = planAdjustment(doc, scope.adjustment)
+    const plan = compilePlan({ operations }, doc, scope, false, true, instruction)
+    if (!('args' in plan)) return deny()
+    const op = plan.args.operations[0]
+    if (!op || op.op !== 'text' || !op.data?.field || op.data.field.role !== scope.adjustment.role || op.data.restore)
+      return deny()
+    if (Object.keys(adjust).length) op.data.adjust = adjust
+    return plan
+  }
   if (scope.slideRequest) {
     const result = await resolveSlideRequest(doc, scope.slideRequest, ask)
     if ('answer' in result) return result
@@ -537,7 +550,14 @@ export async function verifyChanges(doc:WorkDocument,plan:Plan,revision:unknown,
           if (edit) {
             const ref = edit.data.restore ? referenceFont(before, field) : undefined
             if (ref && next.style?.font !== ref.font) deny()
-            if (['pt', 'bold', 'color', 'align'].some((k) => field.style?.[k] !== next.style?.[k])) deny()
+            const adjust = edit.data.adjust
+            if (adjust) verifyFormatting(next.style, adjust)
+            if (
+              ['pt', 'bold', 'underline', 'color', 'align'].some(
+                (k) => !Object.hasOwn(adjust ?? {}, k) && field.style?.[k] !== next.style?.[k],
+              )
+            )
+              deny()
           }
         }
       }

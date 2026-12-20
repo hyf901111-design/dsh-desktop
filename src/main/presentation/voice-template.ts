@@ -126,6 +126,7 @@ export function restoreFieldStyle(html:string,field:SlideField,style:TextStyle,w
       const settings:Record<string,[string,string]>={
         size:['font-size',(style.pt!*width/720).toFixed(2)+'px'],
         weight:['font-weight',style.bold?'bold':'normal'],
+        underline:['text-decoration','underline'],
         color:['color',style.color!],align:['text-align',style.align],font:['font-family',style.font!]
       }
       if(properties.some(k=>!Object.hasOwn(settings,k)))throw Error('未识别要修改的样式')

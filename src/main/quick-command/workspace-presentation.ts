@@ -690,7 +690,7 @@ function rejectMetadata(value:unknown,text:string) {
 }
 
 export function bindPresentationFields(doc:WorkDocument,scope:WorkScope,instruction:string,ops:Data[]){
-  const roles=requestedRoles(instruction)
+  const roles=scope.adjustment?new Set([scope.adjustment.role]):requestedRoles(instruction)
   const seen=new Set<Data>()
   const fields=new Map<Data,Data>()
   for(const op of ops){
@@ -738,7 +738,7 @@ export function bindPresentationFields(doc:WorkDocument,scope:WorkScope,instruct
         if(element.role&&element.style){
           if(roles.size&&!roles.has(element.role)&&!scope.selected)
             throw Error('没有匹配到指定的'+names[[...roles][0]!])
-          if(roles.size===1&&!scope.selected){
+          if(roles.size===1&&!scope.selected&&!scope.adjustment){
             const choices=fieldChoices(page.elements,element.role,instruction)
             if(!choices.includes(element))throw Error('没有匹配到指定位置的文字')
             if(choices.length>1&&!fieldPair(instruction)&&!/每个|全部|所有|分别|各[栏个自]|都改|一起改/u.test(instruction))clarify(element.role,choices)

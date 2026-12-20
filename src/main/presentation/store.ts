@@ -1,3 +1,4 @@
+import {formatProperties,verifyFormatting} from './voice-format'
 import { inspectPageFields, restoreFieldStyle, templatePage, templateStyle } from './voice-template'
 import { designBriefPage } from './brief-layout'
 import { checkFieldFit, pageDesign, pageFields, rememberFieldRoles, rewriteField } from './voice-fields'
@@ -454,8 +455,26 @@ export class PresentationStore {
             target.content = restoreFieldStyle(target.content ?? '', field, spec, deck.viewportSize, properties)
             continue
           }
-          checkFieldFit(field, content, deck.viewportSize, !!design.template)
-          target.content = rewriteField(target.content ?? '', field, content, !!design.template)
+          if (op.data.adjust !== undefined) {
+            const props = formatProperties(op.data.adjust)
+            if (!field.style || design.legal || content.split('\n').length !== field.text.split('\n').length)
+              throw Error('请逐段修改已定位的可编辑文字')
+            const adjusted = { ...field.style, ...op.data.adjust }
+            checkFieldFit(
+              { ...field, style: adjusted, text: props.includes('size') ? '' : field.text },
+              content,
+              deck.viewportSize,
+              true,
+            )
+            const html =
+              content === field.text
+                ? (target.content ?? '')
+                : rewriteField(target.content ?? '', field, content, !!design.template)
+            target.content = restoreFieldStyle(html, field, adjusted, deck.viewportSize, props)
+          } else {
+            checkFieldFit(field, content, deck.viewportSize, !!design.template)
+            target.content = rewriteField(target.content ?? '', field, content, !!design.template)
+          }
           rememberFieldRoles(el, fields, field, content)
           continue
         }
@@ -573,6 +592,7 @@ export class PresentationStore {
         const { role, section } = op.data.field
         const result = projected.get(page.id)!.find(f => f.id === op.elementId && f.role === role && f.section?.from === section?.from)
         if (!result || result.text.trim() !== op.text.trim()) throw Error('编辑后的字段与目标不符，原文未改动')
+        if(op.data.adjust!==undefined)verifyFormatting(result.style,op.data.adjust)
       }
     }
     return { revision: this.write(key, revision, deck, !existing, true), documentId: deck.id, saved: true }

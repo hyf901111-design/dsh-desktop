@@ -15,6 +15,7 @@ import { attemptedHeader } from './table-constraints'
 import { recentText, type TextReceipt, type TextCheck } from './recent-text'
 import { cellStyle } from './table-appearance'
 import { answerChange, valueCheck, valueProof, type ValueCheck, type ValueReceipt } from './table-receipt'
+import { adjustmentCue, pairedAdjustment, type SlideAdjustment } from './slide-adjustment'
 import { possessiveWitness, rankWitness, tableControl, tableRequest, type TableRequest } from './table-request'
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
@@ -42,6 +43,7 @@ export type WorkLease = {
   close():void
 }
 export type WorkScope = {
+  adjustment?:SlideAdjustment
   recentCheck?:TextCheck
   textReceipt?:TextReceipt
   protectSlide?:boolean
@@ -296,6 +298,21 @@ export class WorkspaceRunner {
         const scope = parseScope('{"intent":"read"}',request)
         if(scope && !scope.selected) return { ...scope, deckCheck: question }
         return
+      }
+      if (request.local && !inquiryOnly(request) && (adjustmentCue(request.text) || adjustmentCue(request.local))) {
+        if (request.readOnly) return
+        const adjustment = pairedAdjustment(request.text, request.local)
+        if (!adjustment) return
+        const scope = parseScope('{"intent":"edit","actions":["text"]}', request)
+        if (
+          !scope ||
+          scope.intent !== 'edit' ||
+          scope.selected ||
+          scope.pages.length > 1 ||
+          scope.actions.join() !== 'text'
+        )
+          return
+        return { ...scope, adjustment, protectSlide: true }
       }
       const appendedPage = dictatedPage(request.text)
       const localPage = request.local && dictatedPage(request.local)
