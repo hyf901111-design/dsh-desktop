@@ -128,6 +128,18 @@ export function namedTerm(
         matches.add(i)
     }
   }
+  if (!matches.size && !choices.size && !editing && axis === 'measures' && left === right && left.length >= 2) {
+    // A missing current-period modifier is only recoverable on a read
+    // when there is no competing period, subtotal or similarly named field.
+    const terms = names.measures.filter((s) => s.endsWith(left))
+    const only = terms[0]
+    if (
+      terms.length === 1 &&
+      only &&
+      /^(?:当日|本期|当天|本次|当班|当月|当周|本周|本月|当前)$/u.test(only.slice(0, -left.length))
+    )
+      return only
+  }
   if (!matches.size) return
   if (choices.size !== 1) return null
   const [i] = matches
@@ -217,4 +229,41 @@ export function recordAgreement(left: string, right: string, records: string[], 
     )
   }
   if (witness(left) && witness(right)) return name + suffix
+}
+
+// An uninterrupted predicate can join the record dimension to the
+// projection, while another reading has a comma between them. Split
+// only at an attested dimension boundary. Check both interpretations
+// against live headers; never prefer one if both actually exist.
+type Projection = Extract<TableRequest, { kind: 'inquiry' }>
+export function splitProjection(query: Projection, peer: Projection, names?: MatrixVocabulary): Projection | undefined {
+  if (
+    query.selection.by !== 'predicate' ||
+    peer.selection.by !== 'predicate' ||
+    !query.selection.conditions.length ||
+    query.selection.category ||
+    query.measures.length !== 1 ||
+    query.project ||
+    peer.measures.length !== 1
+  )
+    return query
+  const other = peer.selection.category
+  const phrase = query.measures[0]!
+  const possible = other ? [other] : names?.category ? dimensions(names.category) : []
+  const candidates = possible.filter(
+    (name) => name.length >= 2 && phrase.startsWith(name) && phrase.length >= name.length + 2,
+  )
+  if (!candidates.length) return query
+  const metric = (term: string) => names?.measures.some((s) => metricForms(s, names.category, true).includes(term))
+  const choices = candidates.flatMap((category) => {
+    const raw = phrase.slice(category.length)
+    const forms = new Set([raw, raw.replace(/^(?:当中|里面|里|中)/u, '')])
+    return Array.from(forms)
+      .filter((field) => field && (names ? metric(field) : other && peer.measures[0] === field))
+      .map((field) => ({ field, category }))
+  })
+  if (!choices.length) return query
+  if (choices.length !== 1 || metric(phrase)) return
+  const { category, field } = choices[0]!
+  return { ...query, selection: { ...query.selection, category }, measures: [field] }
 }

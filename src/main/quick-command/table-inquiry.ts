@@ -71,7 +71,9 @@ export function tableInquiry(text: string): Inquiry | undefined {
     if (cut.length !== 2 || !cut[0] || !cut[1]) return
     const conditions = predicates(cut[0])
     if (conditions) {
-      const pieces = cut[1].split(/(?:[里中],?|,)/u)
+      // A locative inside a continuous utterance may actually begin
+      // the field name. Defer that boundary to the live sheet.
+      const pieces = cut[1].split(/(?:[里中],|,)/u)
       const measures = subjects(pieces.at(-1)!)
       const category = pieces.length === 2 ? pieces[0] : undefined
       if (!measures || pieces.length > 2 || (category !== undefined && !term.test(category))) return

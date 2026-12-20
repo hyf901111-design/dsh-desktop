@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { adjacentLabel, sameLabel } from './interface-sounds'
 import { gridSound, numericLabel } from './office-speech'
-import { recordKey, recordAgreement, namedTerm, restoreGroup, type MatrixVocabulary as Names } from './matrix-vocabulary'
+import { splitProjection, recordKey, recordAgreement, namedTerm, restoreGroup, type MatrixVocabulary as Names } from './matrix-vocabulary'
 import type { TableRequest } from './table-request'
 
 type Axis = 'records' | 'measures'
@@ -109,6 +109,13 @@ function stableMeasure(name: string, left: string, right: string, anchored: bool
 // require a unique pronunciation and, for writes, a literal witness or a
 // tonal match with a shared stem in addition to a literal record name.
 export function alignTableNames(first: TableRequest, second: TableRequest, names?: Names) {
+  if (first.kind === 'inquiry' && second.kind === 'inquiry') {
+    const a = splitProjection(first, second, names),
+      b = splitProjection(second, first, names)
+    if (!a || !b) return
+    first = a
+    second = b
+  }
   // An unqualified population means the record axis of this table. Keep
   // any explicit category as a constraint, even if only one reading names it.
   if (

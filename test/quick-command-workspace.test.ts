@@ -4308,3 +4308,39 @@ it('resolves an independent dictated note only after an unchanged revision, keep
   expect(f.after().slides[3]!.elements).toEqual(before.slides[3]!.elements)
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it.each([false, true])(
+  'separates spoken predicates from their live metrics without eating location syllables, rotated %s',
+  async (rotated) => {
+    const f = spokenMatrix(
+      [
+        ['网点名称', '当日包裹', '中转数量', '延时次数'],
+        ['树木园', 20, 10, 6],
+        ['东岗口', 15, 29, 4],
+        ['锦绣里', 10, 30, 5],
+      ],
+      rotated,
+    )
+    const before = f.snapshot()
+    expect(await f.say('包裹超过10的网点，中转加起来有多少？', '包裹超过十的网点中转加起来有多少')).toContain('39')
+    expect(await f.say('当日包裹超过十的网点里中转数量一共是多少？')).toContain('39')
+    expect(await f.say('比一下树木园和东岗口的延时次数哪个大？')).toMatch(/树木园.*6|6.*树木园/)
+    expect(await f.say('那现在树木园的当日包裹是多少啦？')).toContain('20')
+    expect(await f.say('统计一下中转数量超过二十的网点有几类？')).toContain('共 2 项')
+    await expect(f.say('包裹超过十的网点，中转加起来有多少？', '包裹超过十的车站中转加起来有多少')).rejects.toThrow()
+    await expect(f.say('帮我把树木园的包裹改成八')).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  },
+)
+
+it('refuses ambiguous abbreviated dates and both valid readings of a joined header', async () => {
+  const f = spokenMatrix([
+    ['站点名称', '当日订单', '上周订单', '里程', '站点里程'],
+    ['江源', 20, 30, 10, 6],
+    ['云川', 15, 20, 29, 4],
+  ])
+  await expect(f.say('订单超过十的站点有几个')).rejects.toThrow()
+  await expect(f.say('当日订单超过十的站点里程加起来是多少')).rejects.toThrow()
+  expect(f.model).not.toHaveBeenCalled()
+})

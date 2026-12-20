@@ -73,10 +73,10 @@ export function gridConditions(words: string) {
   }
   return conditions
 }
-const counting = /(?:总共|一共|合计|共)?(?:有|是)?(?:几|多少)(?:个|条|笔|组|家|种|项|名|批|位|台|行|列)?$/u
+const counting = /(?:总共|一共|合计|共)?(?:有|是)?(?:几|多少)(?:个|条|笔|组|家|种|类|项|名|批|位|台|行|列)?$/u
 const ratio =
   /(?:占(?:了|到|比)?(?:总数|全部|总体)?的?(?:比重|比例)?(?:为|是|有)?(?:多少|几成)(?:比例)?|(?:占比|比例|占几成))$/u
-const maximum = /(?:哪个|哪一个|谁)(?:相对|要|最|更)?([大小高低多少])$/u
+const maximum = /(?:哪个|哪一个|谁)(?:相对|要|最|更)?([大小高低多少])(?:一点|一些|些)?$/u
 const total = '总和|加起来|合计|之和|一共|总计|总共|加在一起|加到一起'
 const avg = '平均(?:值|数|下来)?|均值'
 const suffix = new RegExp(
@@ -113,7 +113,7 @@ export function spokenGrid(text: string): Inquiry | undefined {
   if (
     text.length > 116 ||
     refuse.test(text) ||
-    !/(?:以上|以下|以内|至少|低于|不足|不够|超|高于|小于|大于|多于|少于|不到|达到|等于|不小于|不大于|平均|均值|谁[更要最]?[大小高低多少])/u.test(
+    !/(?:以上|以下|以内|至少|低于|不足|不够|超|高于|小于|大于|多于|少于|不到|达到|等于|不小于|不大于|平均|均值|(?:哪个|哪一个|谁)[更要最]?[大小高低多少])/u.test(
       text,
     )
   )
@@ -162,7 +162,7 @@ export function spokenGrid(text: string): Inquiry | undefined {
   const share = ratio.exec(rest)
   if (share) return cohort(conditions, rest.slice(0, share.index), 'share')
   const identified = counting.exec(rest)
-  if (identified && /总共|共有|一共/u.test(identified[0]))
+  if (identified && /总共|共有|一共/u.test(identified[0]) && !/是多少$/u.test(identified[0]))
     return cohort(conditions, rest.slice(0, identified.index), 'count')
   const a = aggregate(rest)
   if (a) {

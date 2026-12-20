@@ -197,6 +197,7 @@ export function tableRequest(input: string): TableRequest | undefined {
   const query = compact
     .replace(inspect, '')
     .replace(/[?]+$/u, '')
+    .replace(/(?<=多少|几|数值|数字)(?:了|啦|呀|啊|哈|哇|嘛|来着)$/u,'')
     .replace(/(?:有吗|了吗|来着|吗|呢|呗)$/u, '')
   const reading = readForm.exec(query)
   if (!reading) {
