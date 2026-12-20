@@ -18,6 +18,7 @@ export type DeckCheck =
       type: 'fields'
       page: Page
       fields: Field[]
+      implicitColumns?: boolean
       area?: Area
       bound?: number
       review?: boolean
@@ -84,6 +85,7 @@ export function deckCheck(raw: string): DeckCheck | undefined {
   if (
     /[读念]/u.test(prefix) &&
     !checkEnd.test(text) &&
+    !/^(?:左|右|两|左右)栏的?(?:小标题|标题|正文|文字|内容)$/u.test(text.slice(prefix.length)) &&
     !/(?:条目|要点|列表|[各条项]内容|清单|分点)(?:内容)?$/u.test(text)
   )
     return
@@ -119,7 +121,8 @@ export function deckCheck(raw: string): DeckCheck | undefined {
   const page = target ? pageOf(target) : 'current'
   if (!page) return
   if (target) tail = tail.slice(target[0].length)
-  else if (!/本页|这一页|这页|幻灯片|演示/u.test(rest)) return
+  const implicitColumns = !target && /^(?:[左右]|左右|两|2)栏/u.test(tail)
+  if (!target && !implicitColumns && !/本页|这一页|这页|幻灯片|演示/u.test(rest)) return
   const bound =
     /(?:是否|是不是|有没有)?(?:各自|分别|都)?(?:控制)?(?:在|小于等于|不超过)?([一二两三四五六七八九十百\d]+)(?:个)?(?:字|字符)(?:以内|之内|内|以下)$/u.exec(
       tail,
@@ -192,6 +195,7 @@ export function deckCheck(raw: string): DeckCheck | undefined {
     area,
     bound: size || undefined,
     review: assess || undefined,
+    ...(implicitColumns ? { implicitColumns: true } : {}),
     ...(items ? { items } : {}),
     ...(lens ? { lens } : {}),
   }

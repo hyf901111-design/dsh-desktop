@@ -5,19 +5,36 @@ import { fieldEdits } from './workspace-fields'
 // Keep the page and the verb out of copy matching. parseScope separately
 // verifies the two ordinals against each other and the actual page list.
 const frame =
-  /^((?:麻烦你?|请你?|你?帮我|给我|替我|先|再|把|将|在|[,，]){0,6}(?:第[零一二三四五六七八九十两\d]{1,3}页|封面|首页|封底|当前页|本页|这页)的?)(?:(\p{Script=Han}{2})的?)?(主标题|大标题|副标题|标题|小标题|正文|内文)(改成|改为|换成|写成|修改为|替换为)[：:，,]?([\p{Script=Han}，,]{2,56})[。.]?$/u
+  /^((?:麻烦你?|请你?|你?帮我|给我|替我|先|再|把|将|在|[,，]){0,6}(?:(?:第[零一二三四五六七八九十两\d]{1,3}页|封面|首页|封底|当前页|本页|这页)的?)?)(?:(\p{Script=Han}{2})的?)?(主标题|大标题|副标题|标题|小标题|正文|内文|\p{Script=Han}{3})[，,]?(改成|改为|换成|写成|修改为|替换为)[：:，,]?([\p{Script=Han}，,]{2,56})[。.!！]?$/u
 const protectedWord = /[零〇一二两三四五六七八九十百千万亿点半分不没别无非勿否未禁增减加除乘负左右南北东西上下前后]/u
 const phone = (s: string, toneType: 'num' | 'none' = 'num') => pinyin(s, { toneType })
 const columns = ['左栏', '右栏', '左边', '右边', '左侧', '右侧', '左列', '右列']
+// A sentence particle may close an unquoted instruction. Preserve it
+// when it's part of a word, a repeated syllable or a quoted replacement.
+const segmenter = new Intl.Segmenter('zh-CN', { granularity: 'word' })
+function content(s: string) {
+  if (!/[^哈啊呀吧呢啦][哈啊呀吧呢啦]$/u.test(s) || s.length < 5) return s
+  const end = segmenter.segment(s).containing(s.length - 1)
+  return end?.segment.length === 1 ? s.slice(0, -1).replace(/[,，]$/u, '') : s
+}
 function read(raw: string) {
   if (raw.length > 170) return
   const parts = frame.exec(raw.replace(/\s+/gu, ''))
   if (!parts) return
-  const [, prefix, locator, label, verb, value] = parts
+  const [, prefix, locator, heard, verb, phrase] = parts
+  if (!heard || !phrase) return
+  const label = ['主标题', '大标题', '副标题', '标题', '小标题', '正文', '内文'].find(
+    (s) => s === heard || phone(s, 'none') === phone(heard, 'none'),
+  )
+  if (!label) return
+  const value = content(phrase)
+  const implicit = !/页|封面|封底/u.test(prefix!)
+  if (implicit && !locator) return
   const body = label === '正文' || label === '内文'
   if (locator && !body && label !== '小标题') return
   const column = locator ? columns.find((c) => phone(c) === phone(locator)) : undefined
   if (locator && !column) return
+  if (implicit && (!column?.endsWith('栏') || !locator?.startsWith(column[0]!))) return
   // A false start, condition or a second action is not a dictation.
   if (
     !value ||
@@ -38,10 +55,21 @@ function read(raw: string) {
   const fields = fieldEdits(address + (body ? '小标题' : label) + verb + words)
   if (fields?.length !== 1 || fields[0]!.from || fields[0]!.to !== words) return
   const { role, area } = fields[0]!
-  return { role: body ? 'body' : role, area, words, address: address + label + verb + words, locator, column, verb }
+  return {
+    role: body ? 'body' : role,
+    area,
+    words,
+    implicit,
+    exactLabel: label === heard,
+    address: address + label + verb + words,
+    locator,
+    column,
+    verb,
+  }
 }
 
 export type SpokenCopy = {
+  implicitColumns?: boolean
   pairedColumns?: boolean
   role: string
   area?: 'left' | 'right'
@@ -55,6 +83,7 @@ export function pairedCopy(primary: string, local: string): SpokenCopy | undefin
     b = read(local)
   if (!a || !b || a.role !== b.role || a.area !== b.area || a.verb !== b.verb || a.words.length !== b.words.length)
     return
+  if (a.implicit !== b.implicit || (!a.exactLabel && !b.exactLabel)) return
   // If neither transcript has a literal side, insist on the identical
   // two-syllable locator (including tone), an absolute page in both,
   // and both candidate fields being present in the live slide.
@@ -62,7 +91,9 @@ export function pairedCopy(primary: string, local: string): SpokenCopy | undefin
   if (
     pairedColumns &&
     (!a.locator ||
-      a.locator !== b.locator ||
+      !b.locator ||
+      a.locator[0] !== b.locator[0] ||
+      phone(a.locator) !== phone(b.locator) ||
       !a.column?.endsWith('栏') ||
       ![a, b].every((part) => /第[一二三四五六七八九十两\d]+页/u.test(part.address)))
   )
@@ -83,7 +114,15 @@ export function pairedCopy(primary: string, local: string): SpokenCopy | undefin
     if ((protectedWord.test(x + y) && !temporal) || phone(x, 'none') !== phone(y, 'none') || ++conflicts > 2) return
   }
   if (conflicts * 3 > a.words.length) return
-  return { role: a.role, area: a.area, address: a.address, words: a.words, other: b.words, pairedColumns }
+  return {
+    role: a.role,
+    area: a.area,
+    address: a.address,
+    words: a.words,
+    other: b.words,
+    pairedColumns: pairedColumns || a.implicit,
+    implicitColumns: a.implicit,
+  }
 }
 
 // Prefer an existing term in the addressed field. When the user supplies

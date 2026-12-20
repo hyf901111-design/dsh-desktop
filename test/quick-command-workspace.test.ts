@@ -3346,3 +3346,51 @@ it('sends only requested visible text to a review and checks the number and subj
   expect(proof).not.toContain('隔离阀')
   expect(f.after()).toEqual(saved)
 })
+
+it('binds unqualified columns to a unique visible layout without leaking the neighbouring slide or column', async () => {
+  const f = trainingSlides(),
+    before = f.after(),
+    pair = f.view(2)
+  const result = await f.say('读一下左栏正文')
+  expect(result).toContain('72')
+  expect(result).not.toContain('实际签到人数')
+  await f.say('麻烦把左蓝小标梯改为气象资料哈。', '把左栏小标题改为气象资料哈')
+  expect(f.view(2)).toEqual(pair.map((t) => (t.id === 'west' && t.role === 'heading' ? { ...t, text: '气象资料' } : t)))
+  const after = f.after()
+  expect(after.slides[1]).toEqual(before.slides[1])
+  expect(after.slides[3]).toEqual(before.slides[3])
+  await expect(f.say('这页右栏小标题改成候场时间')).rejects.toThrow()
+  await expect(f.say('把左栏正文改为收好雨衣', '把右栏正文改为收好雨衣')).rejects.toThrow()
+  expect(f.after()).toEqual(after)
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('does not infer a column on a different slide if another pair could match', async () => {
+  const f = trainingSlides(),
+    deck = f.after()
+  deck.slides.push({ ...structuredClone(deck.slides[2]!), id: 'duplicate-set' })
+  f.presentation.save(key, f.presentation.read(key).revision, deck, true)
+  const saved = f.after()
+  await expect(f.say('请把右栏小标题换成候场时间')).rejects.toThrow()
+  await expect(f.say('看看左栏正文写了什么')).rejects.toThrow()
+  expect(f.after()).toEqual(saved)
+  f.focus(2)
+  await f.say('把右栏小标题换成候场时间')
+  expect(f.view(2).find((t) => t.role === 'heading' && t.id === 'east')?.text).toBe('候场时间')
+  expect(f.after().slides[4]).toEqual(saved.slides[4])
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('uses agreed syllables only inside a fixed column address with both roles present', async () => {
+  const f = trainingSlides()
+  await f.say('把第三页又拦的正文改成核对物资', '把第3页又蓝的正文改成核对物资')
+  expect(f.view(2).find((t) => t.id === 'east' && t.role === 'body')?.text).toBe('核对物资')
+  const saved = f.after()
+  for (const witness of [
+    '把第3页又蓝的正文改成购买物资',
+    '把第3页右栏的小标题改成核对物资',
+    '把第3页左栏的正文改成核对物资',
+    '把第三页有蓝的正文改成核对物资',
+  ]) {
+    await expect(f.say('把第三页又拦的正文改成核对物资', witness)).rejects.toThrow()
+    expect(f.after()).toEqual(saved)
+  }
+})

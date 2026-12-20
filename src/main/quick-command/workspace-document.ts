@@ -53,16 +53,27 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
     doc.blank=doc.missing||result.pristine===true
     if(scope.intent==='create'&&!doc.blank)return doc
     const current=list.findIndex(s=>s.id===(position.slideId??result.currentSlide?.id))+1
-    const indices=scope.deckCheck?checkedPages(scope.deckCheck,list,current):scope.textReceipt?[list.findIndex(p=>p.id===scope.textReceipt!.slideId)+1]:
-      requestedSlides(scope,position,list,current,instruction)
-    const pages=[]
-    for(const n of new Set(indices)){
+    const inspected = new Map<number,Page>()
+    const inspect = async (n:number) => {
+      const cached=inspected.get(n)
+      if(cached)return cached
       const id=list[n-1]?.id
       if(!id)throw Error('没有找到要求的页面')
       const data=result.currentSlide?.id===id?result:await lease.invoke(read,{slideId:id})
       verifyRevision(data,revision)
       if(data.currentSlide?.id!==id)deny()
       const page=addressablePage(data.currentSlide,position,scope.selected)
+      inspected.set(n,page)
+      return page
+    }
+    const roles=scope.copy?.implicitColumns?[scope.copy.role]:
+      scope.deckCheck?.type==='fields'&&scope.deckCheck.implicitColumns?scope.deckCheck.fields:undefined
+    const indices=roles?[await resolveColumnPage(roles,scope,position,current,list.length,inspect)]:
+      scope.deckCheck?checkedPages(scope.deckCheck,list,current):scope.textReceipt?[list.findIndex(p=>p.id===scope.textReceipt!.slideId)+1]:
+      requestedSlides(scope,position,list,current,instruction)
+    const pages=[]
+    for(const n of new Set(indices)){
+      const page=await inspect(n)
       const alias='P'+n
       doc.pages.set(alias,page)
       // Presenter notes aren't visible slide copy. Keep them out of the
@@ -569,4 +580,53 @@ export async function verifyChanges(doc:WorkDocument,plan:Plan,revision:unknown,
     return message
   }
   return '表格已保存 · '+(ranges.length?[...new Set(ranges.map(o=>o.range))].slice(0,4).join('、'):ops.length+' 项修改')
+}
+
+// Prefer the current page. When it has no columns, a bare column name
+// can only address a unique left/right pair in the live document. No
+// candidate list, speaker notes or additional page is sent to the model.
+async function resolveColumnPage(
+  roles: string[],
+  scope: WorkScope,
+  position: EditorPosition,
+  current: number,
+  total: number,
+  inspect: (n: number) => Promise<Page>,
+) {
+  const unclear = '需要一对明确的左右栏，请说出页码和位置'
+  if (
+    !current ||
+    scope.pages.length ||
+    scope.selected ||
+    scope.relativePage ||
+    position.element ||
+    roles.some((role) => !['heading', 'body'].includes(role))
+  )
+    throw Error(unclear)
+  const hasPair = async (n: number) => {
+    const { elements } = await inspect(n)
+    if (!elements.some((e) => ['heading', 'body'].includes(e.role) && ['left', 'right'].includes(e.area))) return false
+    for (const role of roles) {
+      const fields = elements.filter((e) => e.role === role)
+      if (
+        fields.length !== 2 ||
+        fields
+          .map((e) => e.area)
+          .sort()
+          .join() !== 'left,right'
+      )
+        throw Error(unclear)
+    }
+    return true
+  }
+  if (await hasPair(current)) return current
+  if (total > 10) throw Error(unclear)
+  let only = 0
+  for (let n = 1; n <= total; n++) {
+    if (n === current || !(await hasPair(n))) continue
+    if (only) throw Error(unclear)
+    only = n
+  }
+  if (!only) throw Error(unclear)
+  return only
 }

@@ -306,6 +306,17 @@ export class WorkspaceRunner {
         if(scope&&!scope.pages.length&&!scope.selected)return {...scope,recentCheck:check}
         return
       }
+      // A column is an address inside the deck, not an invitation to
+      // have the model choose a slide or use a previous text selection.
+      if(request.local && !request.readOnly && !inquiryOnly(request)) {
+        const copy=pairedCopy(request.text,request.local)
+        if(copy?.area&&(copy.implicitColumns||copy.pairedColumns)){
+          const scope=parseScope('{"intent":"edit","actions":["text"]}',request)
+          if(!scope||scope.selected||scope.intent!=='edit'||scope.actions.join()!=='text'||
+             scope.pages.length!==(copy.implicitColumns?0:1))return
+          return {...scope,copy,editorText:copy.address,protectSlide:true}
+        }
+      }
       const section = slideRequest(request.text)
       const other = slideRequest(request.local ?? '')??corroboratingColumnRead(section,request.local??'')
       if (section || other) {
