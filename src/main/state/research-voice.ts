@@ -424,7 +424,7 @@ export class ResearchVoiceController {
     if (!capture || event.requestId !== capture.nativeRequestId || !this.currentActive(capture.active)) return
     const identity = { sessionId: capture.sessionId, requestId: capture.requestId }
     if (event.type === 'command-frame' || event.type === 'command-end' || event.type === 'command-reset') {
-      if (event.type === 'command-reset') capture.commands?.reset()
+      if (event.type === 'command-reset') capture.commands?.reset(true)
       else if (capture.state === 'listening') capture.commands?.frame(event.commandPcm, event.type === 'command-end')
       return
     }

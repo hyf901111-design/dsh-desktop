@@ -1466,3 +1466,23 @@ it('never revives a view edit if the recognizer retracts a trailing objection', 
     }
   }
 })
+
+it('does not treat a native withdrawal as local permission even when the last text is a valid shortcut', async () => {
+  const f = commandCapture()
+  startPhrase(f, '打开表格')
+  await vi.waitFor(() => expect(f.turns[0]?.frames.length).toBe(1))
+  f.emit({ type: 'command-reset' })
+  f.emit({ type: 'state', state: 'transcribing' })
+  f.emit({ type: 'utterance', text: '打开表格' })
+  f.turns[0]!.receive({ type: 'final', text: '打开表格' })
+  await new Promise((resolve) => setTimeout(resolve, 15))
+  expect(f.run).not.toHaveBeenCalled()
+  startPhrase(f, '打开演示')
+  f.emit({ type: 'command-end' })
+  f.emit({ type: 'state', state: 'transcribing' })
+  f.emit({ type: 'utterance', text: '打开演示' })
+  await vi.waitFor(() => expect(f.turns.some((t) => t.finished)).toBe(true))
+  f.turns.find((t) => t.finished)!.receive({ type: 'final', text: '打开演示。' })
+  await vi.waitFor(() => expect(f.run).toHaveBeenCalledTimes(1))
+  expect(f.run.mock.calls[0]![0]).toContain('演示')
+})

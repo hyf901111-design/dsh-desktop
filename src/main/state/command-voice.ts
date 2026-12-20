@@ -39,6 +39,7 @@ export class CommandVoice {
   private held = false
   private guard?: string
   private invalid = false
+  private vetoed = false
   private liveText = ''
 
   constructor(
@@ -96,6 +97,7 @@ export class CommandVoice {
 
   frame(pcm: Uint8Array | undefined, last: boolean) {
     if (this.invalid || this.ended) return
+    if (pcm?.length && !last) this.vetoed = false
     if ((!last || pcm !== undefined) && (!(pcm instanceof Uint8Array) || !pcm.length || pcm.length%2 ||
         this.bytes+pcm.length > maxCommandAudioBytes)) {
       this.reset()
@@ -164,6 +166,13 @@ export class CommandVoice {
   // Detach before the next utterance. Only the controller can consume the
   // result, in utterance order, after accepting the local final transcript.
   detach(finalText: string, clip?: Uint8Array): CommandTranscriber | undefined {
+    // A native reset can be followed by the (revised) same-phrase
+    // transcript. It is a withdrawn clip, not a network failure. Returning
+    // no transcriber would silently grant it local execution instead.
+    if (this.vetoed || this.invalid) {
+      this.reset()
+      return async () => ''
+    }
     // Native builds predating live frames only attach PCM to the final event.
     const legacy =
       !this.bytes &&
@@ -209,7 +218,8 @@ export class CommandVoice {
     }
   }
 
-  reset() {
+  reset(vetoed=false) {
+    this.vetoed=vetoed
     this.current?.cancel()
     this.current = undefined
     this.frames = []
