@@ -146,10 +146,24 @@ export function listAction(text: string, surface: string) {
 }
 export function opensListForCount(text: string): InterfacePlan | undefined {
   if (text.length > 96) return
-  const m =
-    /^(?:切换?到|去|进入|打开|跳到|转到|点开)(定时任务|任务中心|计划任务|插件中心)(?:页|页面)?[,。]?(?:再|顺便|然后|并)?(?:帮我|给我|替我)?(?:看一?下|看看|查一?下|查查|确认一?下|告诉我|报一?下|数一?下|说一?下)(?:现在|目前|当前|这里|页面上|列表里)?(?:一共|总共|总计|总数|总量|全部)?(?:是|有|剩下?)?(?:多少|几)(?:条|个|项)?(?:任务|插件|记录|结果)?(?:呀|啊|呢|来着|哈)?[?？。!]*$/u.exec(
+  // The count may be the object of a read verb on either side of the
+  // predicate. A page name alone is not a navigation imperative.
+  const page =
+    /^(?:切换?到|去|进入?|打开|跳到|转到|点开)(定时任务|任务中心|计划任务|插件中心)(?:页面|页|界面)?[,。]?(?:再|顺便|然后|并)?(.+)$/u.exec(
       strip(text),
     )
-  if (m && !(/插件/u.test(text) && /任务/u.test(text)))
-    return { steps: [{ go: m[1] === '插件中心' ? 'plugin' : 'scheduled' }], facts: ['count'] }
+  if (!page || (/插件/u.test(text) && /任务/u.test(text))) return
+  const target = page[1] === '插件中心' ? 'plugin' : 'scheduled'
+  const value = '(?:现在|目前|当前|这里|列表里|这页)?的?(?:任务|插件|记录|结果)?(?:总数|数量|总量)'
+  const verb = '(?:帮我|给我|替我)?(?:读出来|念出来|报出来|读一?下|读给我听|念一?下|报一?下|说一?下|告诉我)'
+  const count = new RegExp(
+    '^(?:把?' + value + verb + '|' + verb + value + ')(?:呀|啊|呢|来着|哈|吧|呗)?[?？。!]*$',
+    'u',
+  )
+  if (count.test(page[2]!)) return { steps: [{ go: target }], facts: ['count'] }
+  const m =
+    /^(?:帮我|给我|替我)?(?:看一?下|看看|查一?下|查查|确认一?下|告诉我|报一?下|数一?下|说一?下)(?:现在|目前|当前|这里|页面上|列表里)?(?:一共|总共|总计|总数|总量|全部)?(?:是|有|剩下?)?(?:多少|几)(?:条|个|项)?(?:任务|插件|记录|结果)?(?:呀|啊|呢|来着|哈)?[?？。!]*$/u.exec(
+      page[2]!,
+    )
+  if (m) return { steps: [{ go: target }], facts: ['count'] }
 }

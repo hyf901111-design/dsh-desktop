@@ -13,7 +13,6 @@ const tabRole = /(?:页签|标签页?|选项卡)/u
 // Only the two literal roles of the *shell* can use pronunciation.
 // Never normalize a document title, conversation, file, search, or draft.
 function withTabRole(text: string) {
-  if (tabRole.test(text)) return text
   return text.replace(/([\p{Script=Han}]{2})(?=(?:都|有|选中|开着|分别|还|现在|是|叫|给我|$))/gu, (word) =>
     sameLabel(word, '页签') ? '页签' : word,
   )
@@ -22,7 +21,16 @@ function withTabRole(text: string) {
 // Keep incomplete follow-up questions private until every addressed
 // control has a complete property. No verb for a write can pass here.
 export function pendingShellRead(raw: string) {
-  if(raw.length > 100 || !/[?？吗呢]/u.test(raw))return false
+  if (raw.length > 100) return false
+  const tabs = clean(raw).replace(/[?？]$/u, '')
+  if (
+    rightSide.test(tabs) &&
+    /(?:其他|别)的?(?:标|标签|页|选项?)?$/u.test(tabs) &&
+    /哪|什么|几个|还有/u.test(tabs) &&
+    shellFacts(tabs.replace(/(?:其他|别)的?(?:标|标签|页|选项?)?$/u, '别的标签'))
+  )
+    return true
+  if (!/[?？吗呢]/u.test(raw)) return false
   const text=clean(raw).replace(/\?/gu,'')
   const next=/^(.+?(?:吗|呢|没有|了没|了么|着没|对吧))(?:(?:还有|以及|顺便|再|和)?[左右底][边侧面部下栏屏板手的还现目在前会话列表记录排序分组是按咋怎么啥哪种方式来着]{0,20})?$/u.exec(text)
   return !!next && !!shellFacts(next[1]!)
@@ -98,7 +106,7 @@ function singleProperty(text: string): InterfaceFact[] | undefined {
     if (keys.size) return [...keys]
   }
   if (!rightSide.test(text)) return
-  const phrase = withTabRole(text.replace(rightSide, ''))
+  const phrase = withTabRole(text.replace(rightSide, '').replace(/(标签页?|页签|选项卡)(?:没|不|没有|没了)$/u,'$1'))
   if (!tabRole.test(phrase)) return
   const current =
     /(?:选中|当前|停在|显示|正在看|选的|激活)(?:的|了)?(?:是|啥|什么|哪个|哪一|哪页|哪张|哪项|什么名字|.{0,2}页签)/u.test(
@@ -107,7 +115,7 @@ function singleProperty(text: string): InterfaceFact[] | undefined {
   const all = /(?:开[着的]|打开|还有|全部|所有|别的|哪些|哪几|一共|多少|几个|分别)/u.test(phrase)
   if (!current && !all) return
   const rest = phrase.replace(
-    /给我说|给我念|告诉我|我想知道|帮我|报一?下|念一?下|说一?下|列出|还有|以及|跟|和|也|那|这|右边|右侧|已经|现在|目前|当前|各自|选中|激活|显示|停在|开的|打开(?:了|的|着)|开着|哪些|哪几|哪个|别的|哪一|全部|所有|几个|一共|多少|什么|啥|名字|名称|标签页?|页签|选项卡|分别|给我|有|的|了|叫|都|还|是|个|在|着|啊|呢|呀|说|吗|下/gu,
+    /给我说|给我念|告诉我|我想知道|帮我|报一?下|念一?下|说一?下|列出|还有|以及|跟|和|也|那|这|右边|右侧|已经|现在|目前|当前|各自|选中|激活|显示|停在|开的|打开(?:了|的|着)|开着|哪些|哪几|哪个|别的|其他|哪一|全部|所有|几个|一共|多少|什么|啥|名字|名称|标签页?|页签|选项卡|分别|给我|有|的|了|叫|都|还|是|个|在|着|啊|呢|呀|说|吗|下/gu,
     '',
   )
   if (rest) return

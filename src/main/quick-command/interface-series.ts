@@ -18,7 +18,7 @@ const shellControl = (value: unknown): value is Control =>
 function sessionOrder(raw: string): Control | undefined {
   const words = raw.replace(/^(?:麻烦你?|请你?|先|再|帮我|给我|把|将|现在){0,6}/u, '')
   const verb = '(?:改|切换?|调整?|换|设(?:置)?)(?:成|回|为|到)?'
-  const scope = '(?:左[侧边](?:边?栏)?(?:的)?(?:会话(?:列表)?)?|侧边栏(?:的会话)?|会话(?:栏|列表)?)'
+  const scope = '(?:左[侧边](?:边?栏)?(?:的)?(?:会话(?:列表)?|列表)?|侧边栏(?:的会话)?|会话(?:栏|列表)?)'
   const grouped = words.match(
     new RegExp(
       '^' + scope + '(?:的)?(?:按|按照|照)(工作区|目录|时间|最近(?:使用)?)(?:来|进行)?(?:分组|展示|显示|排[列序]?)$',
@@ -60,7 +60,9 @@ function displaySeries(text: string) {
       /((?:右[边侧]|底[部下])(?:栏|屏|面板)?(?:先|再)?(?:展开|打开|收起(?:来)?|折叠(?:起来)?))(?=(?:把|将)?(?:左[侧边]|会话列表))/gu,
       '$1,',
     )
-    .split(/(?:[,，。;；]?(?:然后|接着|并且|再(?=把|将|展|收|调|切|换|打开|关闭|改))[,，。]?|[,，。;；])/u)
+    .split(
+      /(?:[,，。;；]?(?:然后|接着|并且|还有(?=(?:把|将)?(?:左[侧边]|右[侧边]|底[部下]|会话))|再(?=把|将|展|收|调|切|换|打开|关闭|改))[,，。]?|[,，。;；])/u,
+    )
     .map((part) => part.trim().replace(/(?:一下|吧|啊|呀|哦|哈|呗|啦){0,2}$/u, ''))
   if (!parts.length || parts.length > 4 || !parts.some(sessionOrder)) return
   const result: Control[] = []
@@ -70,7 +72,15 @@ function displaySeries(text: string) {
       result.push(setting)
       continue
     }
-    const steps = clientCommands(part, true, { list: 'projects' })
+    // A final 了 can describe an existing state. Accept it as part of a
+    // second imperative only with an explicit request to act for the user.
+    const command = part.replace(/((?:给我|帮我|替我)(?:展开|收起|打开|折叠|关掉|合上))了$/u, '$1')
+    const changes = shellChanges(command)
+    if (changes?.length === 1) {
+      result.push(changes[0]!)
+      continue
+    }
+    const steps = clientCommands(command, true, { list: 'projects' })
     if (steps?.length !== 1 || !shellControl(steps[0]!.target)) return []
     result.push(steps[0]!.target)
   }

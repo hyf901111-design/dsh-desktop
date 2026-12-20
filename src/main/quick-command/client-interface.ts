@@ -3,7 +3,7 @@ import { confirmPanel, panelPhrase } from './interface-panel'
 import { scopedListReading, readCategory } from './interface-scope'
 import { layoutSuggestion, observed } from './interface-series'
 import { ListInspection } from './interface-slice'
-import { analysisCandidate, analyzeList, descriptiveRead, resolveDescription } from './interface-analysis'
+import { analysisCandidate, analyzeList, descriptiveRead, resolveDescription, statisticQuestion } from './interface-analysis'
 import { listReceipt, countAllTasks, taskNameScope } from './interface-list-receipt'
 import { resolveControl, controlCandidate, assertDirectoryTarget } from './interface-controls'
 import { countedViewSearch } from './interface-query'
@@ -235,6 +235,14 @@ export class ClientInterface {
     // Give a comparison its own read-only path before word matching can
     // mistake a state for an instruction. A model can select group IDs
     // only. Validate the original snapshot again after an async read.
+    // A locator such as “当前页面” is not an answer to a question
+    // about data on that page. Never imply a previous jump succeeded.
+    if(!slot&&!followUp&&!scopedTerms&&statisticQuestion(query)){
+      if(view.surface!=='scheduled'&&/定时任务|全局任务|组件任务|已暂停|已完成|未完成|已开启/u.test(query))
+        throw Error('当前页面没有可核对的任务列表，请先打开定时任务')
+      if(view.surface!=='integrations'&&/插件|未启用|已启用|MCP/iu.test(query))
+        throw Error('当前页面没有可核对的插件列表，请先打开插件')
+    }
     if(!slot&&!followUp&&analysisCandidate(query,view.surface)){
       const analysis=await analyzeList(interfaceLabels(query),view,local&&interfaceLabels(protectedInterfaceRead(local)??local),this.interpret,signal)
       if(analysis){

@@ -1045,6 +1045,16 @@ it('buffers a partial readback or tab restriction but never grants a partial per
     expect(qualifiedInterface(head+tail)).toBeUndefined()
   }
   expect(pendingViewQualifier(other+'不用打开整个工作应')).toBe(true)
+  const files = '右侧蓝换到文件标签就行，'
+  for (const suffix of ['别跳去', '别跳去完整应', '不用进整个页']) {
+    expect(pendingViewQualifier(files + suffix)).toBe(true)
+    expect(qualifiedInterface(files + suffix)).toBeUndefined()
+  }
+  expect(qualifiedInterface(files + '别跳去完整应用')).toBe('把右侧页签切换到文件')
+  for (const suffix of ['别跳去完整应用，算了', '别跳到知识库', '别打开整个页面然后关掉右侧栏']) {
+    expect(pendingViewQualifier(files + suffix)).toBe(false)
+    expect(qualifiedInterface(files + suffix)).toBeUndefined()
+  }
   expect(pendingViewQualifier('按顺序把看板上卡片标题报一遍，确认一下名称对不')).toBe(true)
   for(const tail of ['别打开知识库','别打开文件了算了','不要切到工作','别打开整个文件，等等','别打开其他的']){
     expect(pendingViewQualifier(head+tail)).toBe(false)
@@ -1651,6 +1661,9 @@ it('binds independent shell commands and readbacks to the client, without treati
   expect(navigate.mock.calls.map(([t])=>t)).toEqual([{kind:'order',recent:false},{kind:'panel',panel:'right',open:false}])
   navigate.mockClear()
   expect(await run('右边还开着吗？左边现在是咋排的来着？')).toMatch(/按工作区分组.*右侧屏已收起/)
+  expect(await run('左边列表调到最近使用，还有底部面板给我收起了')).toMatch(/按最近使用.*底部面板已收起/)
+  expect(navigate.mock.calls.map(([t])=>t)).toEqual([{kind:'order',recent:true},{kind:'panel',panel:'bottom',open:false}])
+  navigate.mockClear()
   await expect(run('左侧会话按最近使用排右侧屏展开','左侧会话按工作区排右侧屏展开')).rejects.toThrow()
   expect(navigate).not.toHaveBeenCalled()
 })
@@ -2238,6 +2251,21 @@ it('opens the requested list before counting it and does not turn a report into 
     expect(await run('切到定时任务，看看现在一共有多少条任务呀？','切到定时任务看看现在一共有多少条任务呀。')).toContain('6 条任务')
     expect(navigate).toHaveBeenCalledTimes(1)
   }finally{await page.close()}
+})
+
+it('checks a requested statistic on its actual page instead of substituting the name of the current page', async () => {
+  const { page, navigate, run } = await fixture('plugin')
+  try {
+    expect(await run('这儿用语音可以访问的页面功能有哪些？')).toMatch(/可以/)
+    await expect(run('现在这个页面里，已暂停和已完成的哪个更多？')).rejects.toThrow(/定时任务/)
+    await expect(run('进定时任务页面把任务总数给我念出来', '禁定时任务页面把任务总数给我念出来')).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await run('进入任务中心，把目前的任务总数读给我听')).toContain('6 条任务')
+    expect(navigate).toHaveBeenCalledTimes(1)
+    expect(await run('现在这个页面里，已暂停和已完成的哪个更多？')).toMatch(/已暂停.*3 条/)
+  } finally {
+    await page.close()
+  }
 })
 
 it('projects the attributes of the rows already on screen, checking search and cardinality',async()=>{

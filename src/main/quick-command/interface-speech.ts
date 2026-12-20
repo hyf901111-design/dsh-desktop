@@ -1,6 +1,7 @@
 import { pairedUsageInspection } from './interface-usage'
 import { positionQuestion,resultObservation } from './interface-rows'
-import { shellFacts, pendingShellRead } from './interface-shell'
+import { opensListForCount } from './interface-list-action'
+import { shellFacts, pendingShellRead, shellChanges } from './interface-shell'
 import { rowSlice, pendingRowSlice } from './interface-slice-language'
 import { sizeRelation } from './interface-board-relation'
 import { cornerUndo } from './interface-spatial'
@@ -65,6 +66,7 @@ export function recentCardQuestion(text:string){
 }
 
 export function protectedInterfaceRead(raw:string,partial=false):string|undefined {
+  if(opensListForCount(raw))return // explicit navigation with a closed readback
   if(shellFacts(raw))return '查询当前界面的显示状态'
   const observation=resultObservation(raw)
   if(observation)return observation
@@ -216,7 +218,8 @@ export function pendingViewQualifier(text:string){
     if(sideTabOnly(stem.replace('叶签','页签')))return true
     const name=/(知识库|工作|文件)(?:那个|这个)?(?:页签|叶签|标签页?|选项卡)(?:就行|就好)?$/u.exec(tabTail[1]!)?.[1]
     if(name&&sideTabOnly(tabTail[1]!.replace('叶签','页签')+'别打开'+name)){
-      for(const verb of ['打开','切到','换到','跳到','进入']){
+      if(/^(?:跳|跳[到去]|打开?|切到?|换到?|进入?)(?:啥|什么)?(?:完|完整的?|整|整个)?(?:应|界|页|主|模)?$/u.test(tabTail[3]!))return true
+      for(const verb of ['打开','切到','换到','跳到','跳去','进入']){
         for(const qualifier of ['','整个','完整','完整的','全部','全部的']){
           const tail=verb+qualifier+name
           if(tail.startsWith(tabTail[3]!)||tabTail[3]!.startsWith(tail)&&
@@ -378,6 +381,14 @@ function sideTabOnly(raw:string) {
   const tab=/^(?:请你?|先|再|帮我|给我|替我|把|将){0,5}(?:右侧|右边|右手边)(?:栏|面板|屏)?的?(标签页|选项卡|\p{Script=Han}{2})(?:切回|切换到|换到|切到|转到)(文件|知识库|工作)(标签页|选项卡|\p{Script=Han}{2})?[哈啊吧]?$/u.exec(words)
   const role=(s:string)=>s==='标签页'||s==='标签'||s==='选项卡'||sameLabel(s,'页签')
   if(tab&&role(tab[1]!)&&(!tab[3]||role(tab[3])))return '把右侧页签切换到'+tab[2]
+  const scoped =
+    /^(.{3,38}?)(知识库|文件|工作)(?:这个|那个)?(?:[页叶]签|标签页?|选项卡)(?:就行|就好)?(?:不要|别|不用)(?:打开|跳到|跳去|换到|切到|进入)(?:(?:整个|完整的?|全部的?)?\2(?:模式|应用|界面|页面|主页)?|(?:啥|什么)?(?:整个|完整的?)(?:模式|应用|界面|页面|主页))(?:啊|呀|哈|就行)?$/u.exec(
+      words,
+    )
+  if (scoped) {
+    const target = shellChanges(interfaceLabels(scoped[1]! + scoped[2] + '页签'))
+    if (target?.length === 1 && target[0]!.kind === 'tab') return '把右侧页签切换到' + scoped[2]
+  }
   const m=/^(?:请你?|先|再|帮我|给我|替我|把|将){0,5}(?:换到?|切换?到|切回|选中|调出|显示|打开)(?:右侧|右边|右手边)(?:栏|面板|屏)?的?(知识库|文件|工作)(?:这个|那个)?(?:[页叶]签|标签页|标签|选项卡)(?:就行|就好)?(?:不要|别|不用)(?:打开|跳到|换到|切到|进入)(?:整个|完整的?|全部的?)?\1(?:模式|应用|界面|页面|主页)?(?:啊|呀|哈|就行)?$/u.exec(words)
   if(m)return '把右侧页签切换到'+m[1]
 }
