@@ -37,3 +37,16 @@ export function dictatedPage(raw: string): AppendedPage | undefined {
     body = copy(slots[2]!)
   if (title && body) return { title, text: body }
 }
+
+// Appending a bullet, footnote, picture or table never grants permission
+// to insert an entire slide. A planner cannot provide the missing noun.
+export function addsPage(raw: string) {
+  const t = raw.normalize('NFKC').replace(/\s+/gu, '')
+  return (
+    command.test(t) ||
+    /(?:插入|加上?|补充?|添上?|新增|追加|增设|加做|增补|新建)(?:一下)?(?:一|两|[二三四五六七八九十\d]{1,2})?(?:页(?!码|脚|眉|图|表)|张(?:新的?)?(?:幻灯片|演示页)|(?:新的?)?幻灯片)/u.test(
+      t,
+    ) ||
+    /\b(?:insert|append|add)\s+(?:(?:a|one|\d+|another|new)\s+){0,2}slides?\b/iu.test(raw)
+  )
+}

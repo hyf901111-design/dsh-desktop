@@ -4362,3 +4362,45 @@ it('inspects physical row and column headers on the active sheet and refuses inc
   expect(f.snapshot()).toEqual(before)
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it('requires a live slide editor and corroborated template to create from an elliptical brief', async () => {
+  const { pairedCreation } = await import('../src/main/quick-command/spoken-deck-brief')
+  const text = '从头给我做3页易方达基金的模板，介绍看展路线设计。'
+  const local = '给我做三叶一方大木板，主题是看展路线设计'
+  const brief = '用易方达模板创建3页演示文稿，主题是看展路线设计'
+  expect(pairedCreation(text, local)).toBeUndefined()
+  expect(pairedCreation(text, local, true)).toBe(brief)
+  for (const other of [
+    local.replace('一方大', '远山堂'),
+    local.replace('三', '五'),
+    local + '然后发给同事',
+    local.replace('展', '画'),
+    local + '呢',
+  ])
+    expect(pairedCreation(text, other, true)).toBeUndefined()
+  expect(pairedCreation(text.replace('3页', '三夜'), local, true)).toBeUndefined()
+  expect(pairedCreation(text.replace('模板', '母棒'), local, true)).toBeUndefined()
+  const f = fixture('presentation')
+  f.answers.push(museum)
+  await f.runner.run({ binding: f.runner.current(), text, local }, f.abort.signal, vi.fn())
+  expect(f.model).toHaveBeenCalledTimes(1)
+  expect(f.model.mock.calls[0]![0]).toContain(brief)
+  expect(f.presentation.read(key).deck?.slides).toHaveLength(3)
+})
+
+it('keeps an append after a missing deck and an extra bullet from creating a surprise slide', async () => {
+  const f = fixture('presentation')
+  const append = { intent: 'edit', actions: ['addSlide'] }
+  const before = f.presentation.read(key)
+  await expect(f.run('在最后追加一页年度计划', append)).rejects.toThrow('仍为空')
+  expect(f.presentation.read(key)).toEqual(before)
+  await f.run(
+    '制作一份演示稿',
+    { intent: 'create', mode: 'presentation' },
+    { name: '年度计划', slides: [{ title: '分工', text: '安排值班' }] },
+  )
+  const saved = f.presentation.read(key)
+  await expect(f.run('再加一条年度目标', append)).rejects.toThrow('整页')
+  expect(f.presentation.read(key)).toEqual(saved)
+  expect(saved.deck?.slides).toHaveLength(1)
+})

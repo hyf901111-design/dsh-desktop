@@ -7,7 +7,7 @@ import { chartAgreement, spokenChart, sheetUndoKind, sheetUndoKinds, spokenDesti
 import { corroboratingColumnRead, slideControl, literalFence, slideRequest, sameSection, type SlideRequest } from './slide-request'
 import { slideAddress } from './slide-address'
 import { deckCheck, sameDeckCheck, type DeckCheck } from './editor-inspection'
-import { dictatedPage } from './slide-append'
+import { addsPage, dictatedPage } from './slide-append'
 import { alignTableNames } from './table-agreement'
 import type { ReadSet } from './table-inquiry'
 import { distributiveEdit } from './table-distribution'
@@ -151,7 +151,10 @@ export function parseScope(answer:string,request:WorkRequest):WorkScope|undefine
   if(intent==='edit'){
     if(!requested.length||requested.some(name=>!workActions[mode].has(name)))return
     actions=[...new Set<string>(requested)]
-    if(mode==='presentation')actions=presentationActions(text,actions)
+    if(mode==='presentation') {
+      actions=presentationActions(text,actions)
+      if(actions.includes('addSlide')&&request.local&&addsPage(text)!==addsPage(request.local))return
+    }
   }else if(intent==='create'){
     actions=mode==='presentation'?['rename','addSlide']:mode==='spreadsheet'?
       ['renameWorkbook','renameSheet','addSheet','setColumnWidth','write','format','addChart']:['insert']
@@ -231,7 +234,7 @@ export class WorkspaceRunner {
     if(undo)return parseScope('{"intent":"undo"}',request)
     const mode=request.binding?.mode
     if (request.local && (creationBrief(request.text) || creationBrief(request.local))) {
-      const normalized = pairedCreation(request.text, request.local)
+      const normalized = pairedCreation(request.text, request.local,mode==='presentation')
       if (
         !normalized ||
         request.readOnly ||

@@ -1,3 +1,4 @@
+import {addsPage} from './slide-append'
 import {headerAnswer} from './inspect-headers'
 import { metricForms } from './matrix-vocabulary'
 import { measurementCue } from './office-speech'
@@ -314,6 +315,10 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
   ask:(prompt:string)=>Promise<string>,previous?:string):Promise<Plan|{answer:string; subset?:ReadSet}>{
   const write=scope.intent!=='read'
   if(write&&!lease.capabilities.has(doc.apply))throw Error('当前文档只读或已锁定')
+  if(doc.mode==='presentation'&&scope.intent==='edit'&&scope.actions.includes('addSlide')){
+    if(doc.blank&&addsPage(instruction)&&!/(?:制作|做|生成|创建|新建).{0,15}(?:演示文稿|演示稿|PPT|幻灯片集)/iu.test(instruction))throw Error('演示仍为空，请先创建演示或说明要做的第一页')
+    if(!doc.blank&&!addsPage(instruction))throw Error('未确认要新增整页，演示没有修改')
+  }
   if(scope.recentCheck){
     if(!scope.textReceipt||write)throw Error('没有可核对的文字修改')
     return receiptText(doc,scope.textReceipt,scope.recentCheck)
