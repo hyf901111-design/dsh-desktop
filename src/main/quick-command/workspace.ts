@@ -15,6 +15,7 @@ import { attemptedHeader } from './table-constraints'
 import { recentText, type TextReceipt, type TextCheck } from './recent-text'
 import { cellStyle } from './table-appearance'
 import { answerChange, valueCheck, valueProof, type ValueCheck, type ValueReceipt } from './table-receipt'
+import { creationBrief, pairedCreation } from './spoken-deck-brief'
 import { adjustmentCue, pairedAdjustment, type SlideAdjustment } from './slide-adjustment'
 import { possessiveWitness, rankWitness, tableControl, tableRequest, type TableRequest } from './table-request'
 import { isDeepStrictEqual } from 'node:util'
@@ -43,6 +44,7 @@ export type WorkLease = {
   close():void
 }
 export type WorkScope = {
+  creativeBrief?:string
   adjustment?:SlideAdjustment
   recentCheck?:TextCheck
   textReceipt?:TextReceipt
@@ -224,6 +226,25 @@ export class WorkspaceRunner {
     const undo=[request.text,request.local??request.text].every(s=>directUndo.test(s.replace(/\s/g,'')))
     if(undo)return parseScope('{"intent":"undo"}',request)
     const mode=request.binding?.mode
+    if (request.local && (creationBrief(request.text) || creationBrief(request.local))) {
+      const normalized = pairedCreation(request.text, request.local)
+      if (
+        !normalized ||
+        request.readOnly ||
+        request.following ||
+        inquiryOnly(request) ||
+        namedModes(request.text).join() !== 'presentation' ||
+        namedModes(request.local).join() !== 'presentation'
+      )
+        return
+      const intent = parseScope('{"intent":"create","mode":"presentation"}', {
+        ...request,
+        text: normalized,
+        local: normalized,
+      })
+      if (intent?.intent === 'create') return { ...intent, creativeBrief: normalized }
+      return
+    }
     if(request.local&&!request.readOnly&&!inquiryOnly(request)&&
        namedModes(request.text).join()==='presentation'&&namedModes(request.local).join()==='presentation'&&
        confirmedTemplateBrief(request.text,request.local))
@@ -615,6 +636,7 @@ export class WorkspaceRunner {
       }
     }
     if(scope.spokenSlide&&!pendingChoice)request={...request,text:scope.spokenSlide}
+    if(scope.creativeBrief&&!pendingChoice)request={...request,text:scope.creativeBrief}
     if(scope.editorText&&!pendingChoice)request={...request,text:scope.editorText}
     if(scope.intent==='read'&&epoch===this.undoEpoch)this.last=last
     if(request.readOnly&&scope.intent!=='read')throw Error('上一步未完成，已跳过后续修改')

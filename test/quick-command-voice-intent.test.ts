@@ -638,3 +638,43 @@ it('resolves an end-relative list position only in a verified unchanged presenta
   ])
     expect(independentWork(q, binding, false, true)).toBe(false)
 })
+
+it('gives a paired slide creation contract priority over navigation on both readings', async () => {
+  const binding = { mode: 'presentation', ownerAccountId: 'one', sessionId: 'dd', generation: '1' }
+  const run = vi.fn(async (_request: { text: string }) => 'ok'),
+    ui = vi.fn(async () => 'ok'),
+    desktop = vi.fn(async () => '')
+  const text = '请做三页易方达模板演示文稿主题是港湾志愿者培训'
+  let say!: () => void
+  const c = new CommandController(
+    {
+      startCommand(req, send) {
+        say = () =>
+          send(
+            { ...req, type: 'utterance', text: '给我做三业一方达模板演饰文稿，主题是港湾志愿者培训' },
+            async () => text,
+          )
+        return { ok: true, source: 'cloud' }
+      },
+      stop: vi.fn(),
+      cancel: vi.fn(),
+    },
+    { clientFocused: () => true, run: desktop, dispose: vi.fn() },
+    vi.fn(),
+    undefined,
+    undefined,
+    undefined,
+    { current: () => binding, run },
+    { run: ui },
+  )
+  try {
+    c.microphone()
+    say()
+    await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+    expect(run.mock.calls[0]?.[0]).toMatchObject({ text, binding })
+    expect(ui).not.toHaveBeenCalled()
+    expect(desktop).not.toHaveBeenCalled()
+  } finally {
+    c.dispose()
+  }
+})

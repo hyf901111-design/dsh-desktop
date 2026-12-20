@@ -2,6 +2,7 @@
 // microphone may forward. Applications, targets, fields and operations are
 // resolved separately against the capabilities of the visible document.
 import { isDeepStrictEqual } from 'node:util'
+import { creationBrief } from './spoken-deck-brief'
 import { pairedCopy } from './spoken-copy'
 import {valueCheck} from './table-receipt'
 import { gridInspection } from './grid-inspection'
@@ -63,7 +64,7 @@ const domains: Record<WorkMode,RegExp> = {
   spreadsheet: /表格|工作[表簿]|电子表|数据表|excel|spreadsheet|sheet\b/iu,
   notes: /笔记|记事本|\bnotes?\b/iu
 }
-export const namedModes = (words:string) => workModes.filter(mode=>domains[mode].test(words))
+export const namedModes = (words:string) => workModes.filter(mode=>domains[mode].test(words)||mode==='presentation'&&!!creationBrief(words))
 const task = /编写|写|做|起草|拟|制作|整理|归纳|改|修|调整|排版|对齐|换成|改成|替换|插入|加|补|添加|追加|建|生成|设计|弄|放[到在进]|设[为成]|设置为|填|算|统计|标|高亮|汇总|合计|分组|排序|汇报|合并|转成|变成|翻译|润色|压缩|精简|扩写|挪到|移到|移动|复原|撤销|撤回|回退|读|分析|比较|对比|找出|检查|核对|提取|回答|查出|总结|解释|列出|\b(?:make|build|write|create|calculate|format|add|change|sum|insert|rewrite|undo|summarize|compare|update)\b/iu
 const target = /[页行列格段图表标题栏]|单元|公式|选[中区]|数据|备注|正文|内容|数字|金额|格式|底色|颜色|字号|加粗|区域|工作簿|[A-Z]{1,3}\s*\d|这[些张份一块个]|刚才|上一步|前面|后面|\b(?:column|row|title|cell|selection|range)\b/iu
 const directive = /(?:请你?|劳驾|帮我|帮忙|替我|给我|麻烦你?|我要|我想|咱们|请把|把|将|先|再|接着|顺手|继续|另外|能不能|可以帮|请用|按|根据|照着|这里|这[张页份个几些一组]|选中的|当前|第[一二三四五六七八九十\d]|左边的|用这|\bplease\b)/iu
@@ -93,6 +94,7 @@ export function workCandidate(raw:string, mode?:string) {
   // An explicit analytical question in the open editor can name the data
   // itself. Its nouns need not occur in a dictionary of UI controls.
   const analysis=workMode(mode)&&(directive.test(words)||inspection.test(words))&&inquiryOnly({text:words})
+  if(creationBrief(raw))return true
   if(deckCheck(raw))return mode==='presentation'
   if(valueCheck(raw)||gridInspection(raw))return mode==='spreadsheet'
   if(mode==='presentation'&&recentText(words,true))return true

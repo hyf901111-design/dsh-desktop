@@ -3954,3 +3954,26 @@ it.each([false, true])(
     expect(f.model).not.toHaveBeenCalled()
   },
 )
+
+it('compiles an explicit creation brief in product-first or quantity-first order, separate from toolbar navigation', async () => {
+  const { pairedCreation } = await import('../src/main/quick-command/spoken-deck-brief')
+  const text = '帮我建三叶一方达模板幻灯片，主题是港湾志愿者培训'
+  const local = '请给我新建3页易方达模板演饰文稿，介绍港湾志愿者培训'
+  const f = fixture('presentation')
+  expect(pairedCreation(text, local)).toBe('用易方达模板创建3页演示文稿，主题是港湾志愿者培训')
+  for (const other of [
+    local.replace('3页', '2页'),
+    local.replace('培训', '考核'),
+    local.replace('易方达', '甲乙丙'),
+    local + '可以吗',
+    local + '，然后发布',
+    local + '先别做',
+    local.replace('新建', '打开'),
+  ])
+    expect(pairedCreation(text, other)).toBeUndefined()
+  f.answers.push(museum)
+  await f.runner.run({ binding: f.runner.current(), text, local }, f.abort.signal, vi.fn())
+  expect(f.model).toHaveBeenCalledTimes(1)
+  expect(f.model.mock.calls[0]![0]).toContain('用易方达模板创建3页演示文稿，主题是港湾志愿者培训')
+  expect(f.presentation.read(key).deck?.slides).toHaveLength(3)
+})

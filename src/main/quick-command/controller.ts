@@ -11,6 +11,7 @@ import { confirmedTranscript, focusedNavigation, endListening, sendRequestKey, V
 import { GameControls, type GameTarget } from './game'
 import { gridInspection } from './grid-inspection'
 import { alignTableNames } from './table-agreement'
+import { creationBrief } from './spoken-deck-brief'
 import { inspectionProof, sameDeckCheck } from './editor-inspection'
 import { tableRequest } from './table-request'
 import { independentWork, UnansweredRead, UnappliedField, UnresolvedWorkScope, deniedWork, inquiryOnly, namedModes, sameBinding, workAdmission, workCandidate, type WorkRequest, type WorkTransition } from './workspace-intent'
@@ -136,7 +137,7 @@ export class CommandController {
     return matchesTopic(text,topic.subjects)&&!deniedWork(text)&&inquiryOnly({text})
   }
   private admitsUI(text: string, mode?: string, allowSimple = false, syntax: PrefixSyntax = {}) {
-    if (!this.clientUI || officeAttempt(text)) return false
+    if (!this.clientUI || officeAttempt(text) || (this.workspace && creationBrief(text))) return false
     if (this.clientUI.acceptsChoice?.(text)) return true
     if(mode==='spreadsheet'){
       const q=tableRequest(text)
