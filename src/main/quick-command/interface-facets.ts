@@ -91,7 +91,7 @@ export function categories(text: string) {
   const scoped = pointed
     ? subject
         .replace(
-          /((?:技能|应用|MCP)|[几多\d一二三四五六七八九十两]个)(插件)(?!中心|管理|分类|类别|栏|页|标签)/gu,
+          /((?:技能|应用|MCP)|(?:多少|几|多|[\d一二三四五六七八九十两]+)[个项条])(插件)(?!中心|管理|分类|类别|栏|页|标签)/gu,
           '$1条目',
         )
         .replace(

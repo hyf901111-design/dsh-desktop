@@ -1260,6 +1260,8 @@ it('computes scoped shares, ties and differences from live buckets without movin
   const {page,get,state,run}=await fixture('scheduled')
   try{
     const checks = [
+      ['麻烦读一下当前结果最上面那一条名字跟类型', /第 1 项/u],
+      ['看看当前结果最下面的那两条它们的标题和状态', /第 5 项.*第 6 项/u],
       ['任务按类型看哪种最多，差几条啊？', /全局任务 4 条.*组件任务 2 条.*全局任务最多.*相差 2 条/u],
       ['全局任务里暂停的占比是多少？', /已暂停全局任务 1 条.*全局任务共 4 条.*25%/u],
       ['暂停的任务里面，全局和组件各占多少？', /已暂停共 3 条.*33.33%.*66.67%/u],
@@ -1280,6 +1282,7 @@ it('computes scoped shares, ties and differences from live buckets without movin
       /全部任务.*全局任务 4 条.*组件任务 2 条.*相差 2 条|全部任务.*组件任务 2 条.*全局任务 4 条.*相差 2 条/,
     )
     expect(await run('在完整清单里，已经完成的占总数量的百分之多少？')).toMatch(/全部任务共 6 条.*16\.67%/)
+    expect(await run('刚恢复的完整列表中，已完成任务的比例呢？')).toMatch(/全部任务共 6 条.*16\.67%/u)
     expect(await run('筛选前，全局任务里暂停的占百分之几？')).toMatch(/全局任务共 4 条.*25%/)
     await expect(run('所有任务里暂停的占多少？', '这些结果里暂停的占多少？')).rejects.toThrow()
     expect(await run('这个列表里暂停的占多少？')).toContain('为空')
@@ -1305,7 +1308,9 @@ it('aggregates enablement on the active tab without confusing a count with an au
       /技能.*已启用 3 项.*未启用 1 项.*相差 2 项/,
     )
     expect(await run('这儿总计有几个插件，没启用的占百分之几？')).toMatch(/技能.*当前结果共 4 项.*25%/)
-    await expect(run('插件分类里有几个没启用，占百分之几？')).rejects.toThrow()
+    expect(await run('插件分类里有几个没启用，占百分之几？')).toMatch(/插件分类.*当前显示技能.*未启用 1 项.*该分类共 3 项.*33\.33%/u)
+    expect(await run('眼下这个分类里多少项插件，开着的占百分之多少？')).toMatch(/技能.*当前结果共 4 项.*75%/u)
+    await expect(run('插件分类里有几个没启用，占百分之几？','技能分类里有几个没启用，占百分之几？')).rejects.toThrow()
     await expect(run('技能和插件启用的差几个？')).rejects.toThrow()
     expect((await get({})).selected).toMatchObject({category:'skills'})
     expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})

@@ -15,7 +15,7 @@ const compare =
 const histogram = /分布|分别统计|分组统计|各自的数量|各占|按.{1,8}统计|各有?几[个条项份]|各有多少/u
 const nameRequest = /名字|名称|叫啥|叫什么|哪几[个项条份]|分别是哪些|有哪些(?!分类|栏目|类别|页签|选项|标签)|列出.{0,7}(?:来|有哪些)/u
 const otherAction =
-  /排(?:序|到|在|成|列|前|后)|升序|降序|(?:放|靠)(?:在|到)?最?[前后]|从[大小新旧]到[大小新旧]|打开(?!的|了没)|关闭(?!的|了没)|关掉|切[换回到]|换[到成]|跳到|点开|点击|只(?:看|留|要|显示|保留)|筛(?:出(?!来的)|一?下)|过滤出|搜(?!索?(?:框|结果|出来|到的|的))|查找|清空|去掉|清除|调整|改[到成为]|重置|删除|移动|恢复|撤销|写入|输入|修改|新建|帮我(?:把.{0,12})?(?:开启|停用|暂停|运行|启用)|发[给送到]|授权|安装|下载/u
+  /排(?:序|到|在|成|列|前|后)|升序|降序|(?:放|靠)(?:在|到)?最?[前后]|从[大小新旧]到[大小新旧]|打开(?!的|了没)|关闭(?!的|了没)|关掉|切[换回到]|换[到成]|跳到|点开|点击|只(?:看|留|要|显示|保留)|筛(?:出(?!来的)|一?下)|过滤出|搜(?!索?(?:框|结果|出来|到的|的))|查找|清空|去掉|清除|调整|改[到成为]|重置|删除|移动|恢复(?!了?的)|撤销|写入|输入|修改|新建|帮我(?:把.{0,12})?(?:开启|停用|暂停|运行|启用)|发[给送到]|授权|安装|下载/u
 const flat = (text: string) => text.normalize('NFKC').replace(/[\s。！!]/gu, '')
 
 export function statisticQuestion(text: string) {
@@ -289,6 +289,7 @@ export async function analyzeList(
   local: string | undefined,
   interpret: Interpret | undefined,
   signal: AbortSignal,
+  populationLabel?: string,
 ) {
   if (!view.groups?.results || !['scheduled', 'integrations'].includes(view.surface)) return
   // Recover a dropped short classification only for aggregate reads.
@@ -348,6 +349,11 @@ export async function analyzeList(
       if (a && b && a !== b) throw Error('没有确认要比较的分组')
     }
   }
+  if (view.surface === 'integrations' && local) {
+    const groups = (s: string) => switchGroups(s).sort().join()
+    if (groups(text) && groups(flat(local)) && groups(text) !== groups(flat(local)))
+      throw Error('没有确认所问的开关状态')
+  }
   const summaryByTab = categorySummary(text, view)
   if (summaryByTab) return summaryByTab
   const keys = requestedKeys(text, view)
@@ -380,7 +386,7 @@ export async function analyzeList(
   })
   const population = universe(view, text, targets)
   if (buckets.reduce((sum, b) => sum + b.count, 0) > population.count) throw Error('无法核对分组总数')
-  if(allTasks&&population.label==='当前结果')population.label='全部任务'
+  if(population.label==='当前结果')population.label=allTasks?'全部任务':populationLabel??population.label
   const summary = compareBuckets(text, buckets, population, (n) => countValue(n, unit))
   const detail = buckets.map((b) => {
     const line = b.label + ' ' + countValue(b.count, unit)

@@ -284,6 +284,16 @@ export class ClientInterface {
     if(typeof scoped==='string')return scoped
     if(scoped){
       const {projection,prefix,text:body,witness}=scoped
+      if (statisticQuestion(body) && /占|百分|比率|比例|相差|差距|更多|更少|多几|少几/u.test(body)) {
+        // A named tab has its own complete, already loaded aggregate.
+        // Never combine its numerator with the active filtered list.
+        const result = await analyzeList(body, projection, witness, undefined, signal, '该分类')
+        if (!result) throw Error('无法确认要统计的分类和范围')
+        check()
+        await this.probe({ token: view.token }, signal)
+        check()
+        return prefix + result
+      }
       const attrs=readRowAttributes(projection,body,witness)
       if(attrs)return prefix+attrs
       const fields=factsFor(body,projection).filter(f=>f==='names'||f==='count'||f==='breakdown')

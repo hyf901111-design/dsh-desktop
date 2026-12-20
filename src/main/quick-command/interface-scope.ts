@@ -1,5 +1,6 @@
 import { interfaceFields, type CategoryId, type InterfaceSnapshot } from '../../shared/command-interface'
 import { groupLabels, taskFacets, categories } from './interface-facets'
+import { analysisCandidate } from './interface-analysis'
 import { listReceipt } from './interface-list-receipt'
 import { interfaceLabels } from './interface-speech'
 
@@ -61,6 +62,7 @@ function projectCategory(view: InterfaceSnapshot, key: string, total?: number): 
     token: view.token,
     surface: view.surface,
     fields: {},
+    selected: {category:key},
     facts,
     groups: { results, on: group('on', enabled), off: group('off', total - enabled) },
   }
@@ -99,7 +101,8 @@ function categoryRead(view: InterfaceSnapshot, text: string, witness?: string) {
   if (
     projection &&
     readCategory(text, witness) === key &&
-    !/比[率例较]|百分|占[比了]|安装|运行|可用性|更多|更少|多几|少几/u.test(text)
+    !/安装|运行|可用性/u.test(text) &&
+    (!/比[率例较]|百分|占[比了]|更多|更少|多几|少几/u.test(text) || analysisCandidate(text,'integrations'))
   ) {
     return { projection, prefix: label + '分类（当前显示' + current + '）。', text, witness }
   }
