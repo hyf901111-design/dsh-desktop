@@ -1,3 +1,4 @@
+import { fileProjection, projectionCandidate, projectionReply } from './interface-projection'
 import {mentionsNameTest,namePredicate} from './name-predicate'
 import {noDependency} from './result-context'
 import { fileNameFilter } from './name-filter'
@@ -17,7 +18,7 @@ import { extractQuery, spokenQuery } from './interface-query'
 import { fileNameScope, fileFacets, fileGroups, filePositions, positiveFileScope } from './interface-files'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { knowledgeCategories, knowledgeFormat, knowledgeFormats, knowledgeSources, type KnowledgeRank, type KnowledgeFilter } from '../../shared/knowledge-library'
+import { knowledgeCategories, knowledgeFormat, knowledgeFormats, knowledgeSources, type KnowledgeSubset, type KnowledgeRank, type KnowledgeFilter } from '../../shared/knowledge-library'
 import type { KnowledgeViewResult } from '../knowledge/view-bridge'
 import { safeInterfaceQuery, type InterfaceSnapshot } from '../../shared/command-interface'
 import type { WorkLease,WorkPort } from './workspace'
@@ -46,7 +47,7 @@ export function nativeCandidate(text:string,mode?:string){
   // option label is also a document type or its transcript is incomplete.
   if(batchCandidate(text,mode)||beginsAssignment(text,mode)||formCandidate(text,mode)||fileField(text)||/(?:切换|切|改|设)(?:为|到|成)[a-z]{2,12}(?:文件)?格式/iu.test(text))return true
   if(control.test(text))return false
-  if(fileCountComparison(text)||namePredicate(text,'knowledge')||fileQuestion(text)||fileNameScope(text)||fileFilterStatus(text)||undoFileFilter(text)||onlyFormats(text)||analysisCandidate(text,mode))return true
+  if(projectionCandidate(text)&&question.test(text)||fileCountComparison(text)||namePredicate(text,'knowledge')||fileQuestion(text)||fileNameScope(text)||fileFilterStatus(text)||undoFileFilter(text)||onlyFormats(text)||analysisCandidate(text,mode))return true
   return (documents.test(text)||/剩[多几下]|匹配|只看|有几份|多少份|大到小|小到大|最新的/u.test(text))&&(cmd.test(text)||question.test(text)||filterAction.test(text)||orderBy.test(text)||undoFileFilter(text))
 }
 
@@ -246,13 +247,20 @@ function withoutOrder(filter:KnowledgeFilter){
   return rest
 }
 async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal,history:LibraryHistory){
-  const read=async(nameContains?:string,rank?:KnowledgeRank,compareCounts=false)=>{
-    const state=await lease.invoke('knowledge.inspect',{...(nameContains?{nameContains}:{}),...(rank?{rank}:{}),...(compareCounts?{compareCounts:true}:{})}) as KnowledgeViewResult
+  const read=async(nameContains?:string,rank?:KnowledgeRank,compareCounts=false,subset?:KnowledgeSubset)=>{
+    const state=await lease.invoke('knowledge.inspect',{...(subset?{subset}:{}),...(nameContains?{nameContains}:{}),...(rank?{rank}:{}),...(compareCounts?{compareCounts:true}:{})}) as KnowledgeViewResult
     if(!state?.revision||!state.filter||!Array.isArray(state.documents)||!Number.isSafeInteger(state.count)||state.section!=='files')
       throw Error('请先打开知识库文件资料列表')
     return state
   }
   const {text,local}=command
+  const projection = fileProjection(text)
+  if (projection || (local && fileProjection(local))) {
+    if (!projection || (local && !isDeepStrictEqual(projection, fileProjection(local)))) throw Error(conflict)
+    const result = await read(projection.nameContains, undefined, false, projection.subset)
+    history.reference = undefined
+    return projectionReply(projection, result)
+  }
   const compare = fileCountComparison(text)
   if (compare || (local && fileCountComparison(local))) {
     if (!compare || (local && !fileCountComparison(local))) throw Error(conflict)

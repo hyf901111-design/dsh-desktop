@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState
 import { createPortal, flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import {
-  canOpenKnowledgeImage, knowledgeCategories, knowledgeFormat, knowledgeFormats, knowledgeSources, knowledgeSharedCategories, knowledgeSharedCatalogError, knowledgeRank, knowledgeTotals, listKnowledgeDocuments,
+  canOpenKnowledgeImage, knowledgeCategories, knowledgeFormat, knowledgeFormats, knowledgeSources, knowledgeSharedCategories, knowledgeSharedCatalogError, knowledgeRank, knowledgeTotals, matchesKnowledgeSubset, validKnowledgeSubset, listKnowledgeDocuments,
   type KnowledgeCategory, type KnowledgeDocument, type KnowledgeEdit, type KnowledgeFilter,
   type KnowledgeImportProgress, type KnowledgeSnapshot
 } from '../../shared/knowledge-library'
@@ -620,12 +620,14 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
           // preview. This must never install a filter, or touch its undo slot.
           const nameContains = request.action === 'inspect' ? request.nameContains : undefined
           const rank = request.action === 'inspect' ? request.rank : undefined
-          if ((nameContains !== undefined || rank !== undefined) && committedSection !== 'files') throw Error('请打开文件资料列表。')
+          const subset = request.action === 'inspect' ? request.subset : undefined
+          if (subset !== undefined && !validKnowledgeSubset(subset)) throw Error('请确认文件筛选范围。')
+          if ((nameContains !== undefined || rank !== undefined || subset !== undefined) && committedSection !== 'files') throw Error('请打开文件资料列表。')
           // Only project counts on demand. Both refer to the same React commit.
           // Keep the selected folder and sharing boundary, exclude session tiles.
           let fileCounts: KnowledgeViewResult['fileCounts']
           if (request.action === 'inspect' && request.compareCounts) {
-            if (committedSection !== 'files' || nameContains || rank) throw Error('请先打开文件资料。')
+            if (committedSection !== 'files' || nameContains || rank || subset) throw Error('请先打开文件资料。')
             const { category, folderId, sharedCategory, filesOnly } = committed.filter as WorkspaceFileFilter
             const documents = filesOnly ? snapshot.documents.filter(row => !row.imageProject) : snapshot.documents
             fileCounts = {
@@ -634,17 +636,20 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
             }
           }
           const key = nameContains?.normalize('NFKC').toLowerCase()
-          const matches = key ? rows.filter(row => row.name.normalize('NFKC').toLowerCase().includes(key)) : rows
+          const matches = key || subset ? rows.filter(row =>
+            (!key || row.name.normalize('NFKC').toLowerCase().includes(key)) &&
+            (!subset || matchesKnowledgeSubset(row, subset))) : rows
           // Reuse the actual client search, including folder and session
           // metadata. Compare before the 40-document preview is sliced.
           // rows already contains any published rows. Do not add them twice.
-          const ordinary = key && !committed.filter.query
+          const ordinary = key && !subset && !committed.filter.query
             ? listKnowledgeRows({ ...snapshot, documents: rows }, { ...committed.filter, query: key }, [])
             : undefined
           const nameQueryExact = ordinary?.length === matches.length &&
             ordinary.every((row, index) => row === matches[index])
           bridge.reply?.({ id, result: { revision: committed.revision, filter: committed.filter, section: committedSection,
             ...(fileCounts ? { fileCounts } : {}),
+            ...(subset ? { subset } : {}),
             ...(rank ? { ranked: knowledgeRank(matches, rank) } : {}),
             ...(nameContains ? { nameContains, nameQueryExact } : {}), count: matches.length, totals: knowledgeTotals(matches), documents: matches.slice(0, 40), folders: snapshot.folders } })
         } catch (error) {

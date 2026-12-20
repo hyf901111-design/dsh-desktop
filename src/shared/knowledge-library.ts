@@ -96,6 +96,35 @@ export interface KnowledgeFilter {
   ascending?: boolean
 }
 
+// This only narrows an already-authorized result. It cannot select
+// a folder or session, change a filter, or request file contents.
+export interface KnowledgeSubset {
+  format?: KnowledgeFormat
+  source?: KnowledgeSource
+  saved?: boolean
+  minBytes?: number
+  maxBytes?: number
+}
+
+export function validKnowledgeSubset(value: unknown): value is KnowledgeSubset {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const keys = Object.keys(value)
+  if (!keys.length || !keys.every(key => ['format','source','saved','minBytes','maxBytes'].includes(key))) return false
+  const {format,source,saved,minBytes,maxBytes}=value as KnowledgeSubset
+  const bound = (n: unknown) => typeof n==='number' && Number.isSafeInteger(n) && n>=0
+  return (!keys.includes('format') || typeof format==='string' && Object.hasOwn(knowledgeFormats,format)) &&
+    (!keys.includes('source') || typeof source==='string' && Object.hasOwn(knowledgeSources,source)) &&
+    (!keys.includes('saved') || typeof saved==='boolean') &&
+    (!keys.includes('minBytes') || bound(minBytes)) && (!keys.includes('maxBytes') || bound(maxBytes)) &&
+    (minBytes===undefined || maxBytes===undefined || minBytes<=maxBytes)
+}
+
+export function matchesKnowledgeSubset(row:KnowledgeDocument, subset:KnowledgeSubset) {
+  return (!subset.format || knowledgeFormat(row.name)===subset.format) &&
+    (!subset.source || row.source===subset.source) && (subset.saved===undefined || row.saved===subset.saved) &&
+    (subset.minBytes===undefined || row.size>=subset.minBytes) && (subset.maxBytes===undefined || row.size<=subset.maxBytes)
+}
+
 const extensions: Record<Exclude<KnowledgeFormat, 'other'>, string[]> = {
   pdf: ['pdf'],
   ppt: ['ppt', 'pptx', 'pptm', 'pps', 'ppsx', 'ppsm', 'pot', 'potx', 'potm', 'odp'],
