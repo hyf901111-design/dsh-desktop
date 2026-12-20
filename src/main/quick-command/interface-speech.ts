@@ -362,23 +362,24 @@ export function onlyFormats(text:string){
 }
 // Undo requires a named, past operation. An optional description of
 // restoring the preceding view cannot introduce another edit.
-function lastChange(text:string,scope:'board'|'library'){
+function lastChange(text:string,scope:'board'|'library'|'query'){
   const body=text.replace(/[\s，,。！!]/gu,'').replace(/(刚才|刚刚)(那)(\p{Script=Han}{4})(?=的?筛选)/gu,
     (raw,when,that,object)=>scope==='library'&&sameLabel(object,'步知识库')?when+that+'步知识库':raw)
   if(body.length>90||/取消|不[对想要]|等等|别|同事|有人|曾经|说|听|如果|本来|应该|还是|假如|没让|算了|[?？]/u.test(body))return false
   const noun=scope==='board'?'(?:研究)?(?:看板|画布|画板)的?(?:修改|变更|操作|调整|整理|排版|布局)':
-    '(?:(?:知识库|文件)的?)?筛选(?:操作|条件)?'
+    scope==='query'?'(?:(?:知识库|文件)的?)?搜索(?:词|条件|操作)?':'(?:(?:知识库|文件)的?)?筛选(?:操作|条件)?'
   const when='(?:上一?(?:步|次|轮)|刚刚|刚才)(?:(?:那|这|的那)?(?:一?步|次|部))?的?'
   const action='(?:撤[销消]一下|撤[销消]|撤回|撤掉|撤了|撤去)'
   const actor='(?:请你?|帮我|给我|麻烦你?|再|就|快|先|把|将|还请|哎呀|哎|那)'
-  const end=scope==='board'?'(?:整理|布局|排版|调整|修改)':'筛选'
+  const end=scope==='board'?'(?:整理|布局|排版|调整|修改)':scope==='query'?'搜索':'筛选'
   const regret='(?:刚(?:刚|才)?'+end+'完(?:感觉|有点)?后悔了?)?'
   const previous=scope==='board'?'(?:排法|布局|位置|排版|样子|状态)':'(?:筛选|筛选条件|条件|列表|样子|状态)'
   const target=when+noun
   const restore='(?:(?:我要|帮我|给我|把)?(?:恢复到?|还原到?)?(?:先前|之前|刚才|原来|原先|搜索之前|上一步|那一组)(?:的)?(?:那一?步|'+previous+')?(?:恢复)?(?:回来)?(?:就好|就行)?)?'
   return new RegExp('^'+actor+'*'+regret+actor+'*(?:'+action+'(?:把)?'+target+'|'+target+'(?:给我|帮我)?'+action+')'+restore+'[吧啊呀哈]?$','u').test(body)
 }
-export const undoFileFilter=(text:string)=>lastChange(text,'library')||undoTarget(text)==='sort'
+export const undoSearchChange=(text:string)=>lastChange(text,'query')
+export const undoFileFilter=(text:string)=>lastChange(text,'library')||undoTarget(text)==='sort'||undoSearchChange(text)
 export const undoBoard=(text:string)=>lastChange(text,'board')||!!undoTarget(text)&&undoTarget(text)!=='sort'
 // A positive one-facet selection may explicitly leave the other facet
 // alone. Reject a conflicting qualifier, a second command and all generic

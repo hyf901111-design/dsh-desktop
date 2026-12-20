@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { knowledgeFormat, knowledgeFormats, knowledgeSources, knowledgeRank, type KnowledgeRank } from '../../shared/knowledge-library'
 import type { KnowledgeViewResult } from '../knowledge/view-bridge'
 import { fileFacets, fileSize } from './interface-files'
@@ -40,17 +41,42 @@ const extrema: Record<KnowledgeRank, RegExp> = {
   oldest: /最早更新|最旧的|更新(?:时间)?最早/u,
 }
 
+const rankedLabels: Record<KnowledgeRank, string> = {
+  first: '最前',
+  last: '最后',
+  largest: '最大',
+  smallest: '最小',
+  newest: '最近更新',
+  oldest: '最早更新',
+}
+function rankPair(s: string, ranks: KnowledgeRank[]) {
+  if (
+    ranks.length !== 2 ||
+    /或者|[或比]|还是|之一|只要|任选|除[去外了]|不含|不算|不[要看]|以及其[他它]|另外|相同|一样/u.test(s)
+  )
+    return
+  const [a, b] = ranks as [KnowledgeRank, KnowledgeRank]
+  if (!((a === 'largest' && b === 'smallest') || (a === 'newest' && b === 'oldest') || (a === 'first' && b === 'last')))
+    return
+  const i = s.search(extrema[a]),
+    j = s.search(extrema[b])
+  if (!/(?:和|与|跟|还有|以及|再加上)/u.test(s.slice(Math.min(i, j), Math.max(i, j))) && !/(?:分别|各自)/u.test(s))
+    return
+  return i < j ? [a, b] : [b, a]
+}
+
 export function fileQuestion(raw: string) {
   if (raw.length > 100) return
   const s = normalize(raw)
-  if (mixed.test(s)) return
   const fields = (Object.keys(fieldNames) as Field[]).filter((k) => fieldNames[k].test(s))
   const ranks = (Object.keys(extrema) as KnowledgeRank[]).filter((key) => extrema[key].test(s))
-  const rank = ranks[0]
+  const pair=rankPair(s,ranks)
+  if (mixed.test(pair?s.replace(/一共(?=(?:还)?有?(?:几份|多少[个份条项]?)(?:文件|资料|文档)?)/u,''):s)) return
+  const rank = pair?.[0]??ranks[0]
   if (rank) {
     if (
       /按.+排|排(?:到|在|序)|从.+到|放(?:到|在)|只留|移除|清除|清空|添加|筛|隐藏|去掉|置顶|降序|升序|挪/u.test(
-        s.replace(/排在最[上下]面/u, ''),
+        s.replace(/排在最[上下]面/gu, ''),
       )
     )
       return
@@ -66,13 +92,13 @@ export function fileQuestion(raw: string) {
     !/什么|啥|多少|叫|多大|哪|谁|几|名字|名称|全名|念|读|讲|说|告诉|来源|何时|[吗呢]|看一?下|报(?:给我|我|一)?下/u.test(s)
   )
     return
-  const ambiguous = !!rank && (ranks.length > 1 || /第|倒数|[二两三四五六七八九十0-9](?:个|份|项|条)|文件名最|名字最|字号|页面|字体/u.test(s))
-  return { s, previous, fields, rank, ambiguous }
+  const ambiguous = !!rank && ((ranks.length > 1&&!pair) || /第|倒数|[二两三四五六七八九十0-9](?:个|份|项|条)|文件名最|名字最|字号|页面|字体/u.test(s))
+  return { s, previous, fields, rank, other:pair?.[1], ambiguous }
 }
 
 const rangeError = '无法确认这份文件，请用当前列表中的序号重新指定'
 export function fileRead(
-  state: KnowledgeViewResult,
+  state: KnowledgeViewResult & { paired?: KnowledgeViewResult },
   binding: WorkBinding | undefined,
   raw: string,
   local: string | undefined,
@@ -85,9 +111,56 @@ export function fileRead(
   if (
     target.ambiguous ||
     device?.ambiguous ||
-    (local && (!device || device.previous !== target.previous || device.rank !== target.rank))
+    (local &&
+      (!device || device.previous !== target.previous || device.rank !== target.rank || device.other !== target.other))
   )
     throw Error(rangeError)
+  if (target.rank && target.other) {
+    const peer = state.paired
+    // Both positions must be calculated by the renderer against exactly
+    // the same committed result, even if one lies beyond the first page.
+    if (
+      !peer ||
+      !state.revision ||
+      peer.revision !== state.revision ||
+      state.section !== 'files' ||
+      peer.section !== 'files' ||
+      state.nameContains !== peer.nameContains ||
+      peer.count !== state.count ||
+      !isDeepStrictEqual(state.filter, peer.filter) ||
+      !isDeepStrictEqual(state.documents, peer.documents)
+    )
+      throw Error('文件列表刚刚发生了变化，请重新核对')
+    if (!state.count) return { reply: '当前列表共 0 份文件', next: undefined }
+    const first = fileFields(state, binding, target, device, reference, now)
+    const second = fileFields(peer, binding, { ...target, rank: target.other }, device, reference, now)
+    return {
+      reply:
+        '当前列表共 ' +
+        state.count +
+        ' 份文件。' +
+        rankedLabels[target.rank] +
+        '，' +
+        first.reply +
+        '。' +
+        rankedLabels[target.other] +
+        '，' +
+        second.reply,
+      next: undefined,
+    }
+  }
+  return fileFields(state, binding, target, device, reference, now)
+}
+
+type FileQuestion = NonNullable<ReturnType<typeof fileQuestion>>
+function fileFields(
+  state: KnowledgeViewResult,
+  binding: WorkBinding | undefined,
+  target: FileQuestion,
+  device: FileQuestion | undefined,
+  reference: FileReference | undefined,
+  now: number,
+) {
   const rank = target.previous ? reference?.rank : target.rank
   const ranked = rank
     ? (state.ranked ?? (state.documents.length === state.count ? knowledgeRank(state.documents, rank) : undefined))

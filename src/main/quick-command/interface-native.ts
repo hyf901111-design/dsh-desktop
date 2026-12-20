@@ -20,7 +20,7 @@ import type { KnowledgeViewResult } from '../knowledge/view-bridge'
 import { safeInterfaceQuery, type InterfaceSnapshot } from '../../shared/command-interface'
 import type { WorkLease,WorkPort } from './workspace'
 import { sameBinding,type WorkBinding } from './workspace-intent'
-import { similarSearchTerms, fileFilterStatus, fileField, undoTarget, clearOnly, protectedInterfaceRead, onlyFormats, undoFileFilter, viewDirective } from './interface-speech'
+import { similarSearchTerms, fileFilterStatus, fileField, undoTarget, clearOnly, protectedInterfaceRead, onlyFormats, undoFileFilter, undoSearchChange, viewDirective } from './interface-speech'
 
 export type ViewPort=Pick<WorkPort,'current'|'acquire'>
 export type InterfaceCommand={text:string;heardAt?:number;confirmed?:import('./literal-question').LiteralTarget;preview?:import('../../shared/command-guide').GuideSlot;local?:string;readOnly?:boolean;binding?:WorkBinding}
@@ -192,8 +192,13 @@ function fileReply(state:KnowledgeViewResult,text:string,inspecting=false,witnes
 // Keep only the handle for our own verified change. An intervening
 // manual/assistant update, account change or another session invalidates it.
 export type LibraryHistory = {
-  reference?:FileReference
-  last?: {binding:WorkBinding;revision:string;sortOnly:boolean}
+  reference?: FileReference
+  last?: { binding: WorkBinding; revision: string; sortOnly: boolean; queryOnly: boolean }
+}
+function queryChange(before: KnowledgeFilter, after: KnowledgeFilter) {
+  const { query: first, ...left } = before
+  const { query: second, ...right } = after
+  return first !== second && isDeepStrictEqual(left, right)
 }
 function withoutOrder(filter:KnowledgeFilter){
   const {sort,ascending,...rest}=filter
@@ -225,7 +230,8 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
   const query=fileQuestion(text)
   const before=await read(undefined,query?.previous?history.reference?.rank:query?.rank)
   const byName=await fileNameFilter(command,before,read)
-  const addressed=byName?undefined:fileRead(before,command.binding,text,local,history.reference)
+  const observation=!byName&&query?.other?{...before,paired:await read(undefined,query.other)}:before
+  const addressed=byName?undefined:fileRead(observation,command.binding,text,local,history.reference)
   history.reference=addressed?.next
   if(addressed)return addressed.reply
   if(fileFilterStatus(text)){
@@ -273,6 +279,9 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
   if(plan==='undo'){
     const previous=history.last
     const field=undoTarget(text)
+    const justQuery=undoSearchChange(text)
+    if((local&&justQuery!==undoSearchChange(local))||(justQuery&&!previous?.queryOnly))
+      throw Error('上次操作未确认只调整了搜索词，已保留当前列表')
     const requested=undoSortField(text)
     if((requested&&before.filter.sort!==requested)||(local&&requested!==undoSortField(local)))
       throw Error('当前排序字段和指定的不符，已保留筛选与顺序')
@@ -292,8 +301,11 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
   if(byName&&(after.count!==byName.count||after.documents.some(d=>!d.name.normalize('NFKC').toLowerCase().includes(byName.filter.query.toLowerCase()))))throw Error('文件名与搜索结果不一致，请核对当前列表')
   if(receipt.revision!==after.revision||receipt.count!==after.count||!isDeepStrictEqual(receipt.filter,after.filter)||
     plan!=='undo'&&(!receipt.applied||!isDeepStrictEqual(after.filter,plan)))throw Error('筛选回执与当前视图不一致，请检查文件列表')
+  if(plan==='undo'&&undoSearchChange(text)&&!queryChange(before.filter,after.filter))
+    throw Error('无法核实恢复后的搜索范围，请检查文件列表')
   if(plan!=='undo'&&command.binding&&before.revision!==after.revision){
     history.last={binding:command.binding,revision:after.revision,
+      queryOnly:queryChange(before.filter,after.filter),
       sortOnly:isDeepStrictEqual(withoutOrder(before.filter),withoutOrder(after.filter))}
   }
   return respond(after)

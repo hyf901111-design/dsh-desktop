@@ -74,3 +74,37 @@ it('reports ties, ignores ordering commands and refuses to infer global facts fr
     expect(() => fileRead(state('smallest'), session, text, alt, undefined)).toThrow()
   }
 })
+
+it('only compares opposite file positions on one unmodified complete result and leaves no singular reference', () => {
+  const text = '眼前的文件还有几份，最大的和最小的叫什么名字？'
+  const primary = state('largest')
+  const paired = state('smallest')
+  const answer = (other: typeof paired, local = text) =>
+    fileRead({ ...primary, paired: other }, session, text, local, undefined)
+  expect(answer(paired)?.reply).toMatch(/共 70 份.*最大.*第 70 项.*节点70.pdf.*最小.*第 68 项.*节点68.pdf/)
+  expect(answer(paired)?.next).toBeUndefined()
+  expect(
+    fileRead(
+      { ...state('oldest'), paired: state('newest') },
+      session,
+      '最早更新和最近更新的分别叫什么？',
+      undefined,
+      undefined,
+    )?.reply,
+  ).toMatch(/最早.*节点1.pdf.*最近.*节点70.pdf/)
+  for (const bad of [
+    { ...paired, count: 71 },
+    { ...paired, revision: 'r2' },
+    { ...paired, filter: { query: '已改变' } },
+    state('largest'),
+    { ...paired, documents: paired.documents.slice().reverse() },
+  ]) {
+    expect(() => answer(bad)).toThrow()
+  }
+  for (const words of ['最大的或者最小的是哪一份？', '最小的叫什么？', '最小的和最新的是哪两份？']) {
+    expect(() => answer(paired, words)).toThrow()
+  }
+  const empty = { ...state('largest', []), paired: state('smallest', []) }
+  expect(fileRead(empty, session, text, text, undefined)?.reply).toMatch(/0 份/)
+  expect(() => fileRead(primary, session, text, text, undefined)).toThrow()
+})
