@@ -433,13 +433,51 @@ function directFilter(raw:string,schema:Schema):Reading|'unbound'|undefined{
   if(!bound||bound.cell.id==='all'||!bound.exact)return
   return {cells:[bound.cell],exact,report:parts?.report??''}
 }
+// Only remove a filter when the object is explicitly a filter, the
+// surviving dimension is different, and its value is a known option.
+// No file operation can be represented in the returned cells.
+function replaceFacet(raw: string): Reading | undefined {
+  if (raw.length > 100) return
+  const text = raw.normalize('NFKC').replace(/\s+/gu, '').replace(fillers, '')
+  const match =
+    /^(?:删掉|去掉|移除|清除|重置|撤掉)(?:文件)?(来源|格式)(?:的)?(?:筛选(?:条件)?|条件|过滤器?),?(?:再|然后)?(?:仅|只|就)(?:保留|留下?|看)(?:文件)?(来源|格式)(?:是|为|等于)([\p{L}]{2,14}?)(?:的?(?:条件|筛选))?(?:吧|呗|就好|就行)?[。!]?$/u.exec(
+      text,
+    )
+  if (!match || match[1] === match[2]) return
+  const dimension = match[2] === '格式' ? 'formats' : 'sources'
+  const entry = enumValue(match[3]!, knowledge)
+  if (!entry?.exact || entry.cell.field !== dimension) return
+  const reset = { field: dimension === 'formats' ? 'sources' : 'formats', id: 'all' }
+  return { cells: [entry.cell, reset].sort((a, b) => a.field.localeCompare(b.field)), exact: true, report: '' }
+}
+
+// An unsupported source is a request for clarification, even when a
+// later part of the utterance would be a perfectly valid sort.
+export function unsupportedFileSource(raw: string) {
+  if (raw.length > 116) return
+  const text = raw.normalize('NFKC').replace(/\s+/gu, '').replace(fillers, '')
+  const match =
+    /^(?:加(?:一个|上|个)|选(?:择|中)?|限定)?(?:文件)?来源(?:筛选)?(?:是|为|用|改成|设为|选为|换成)([\p{L}\d_-]{1,24}?)(?=,|然后|接着|再按|[。!]|$)/u.exec(
+      text,
+    )
+  if (!match) return
+  const value = match[1]!.replace(/(?:的?文件|吧|呗|就行)$/u, '')
+  if (
+    !value ||
+    /^(?:全部|不限|所有|上传|生成|自己上传|用户上传|对话生成|我上传的)$/u.test(value) ||
+    enumValue(value, knowledge)?.cell.field === 'sources'
+  )
+    return
+  return '文件来源可选' + Object.values(knowledgeSources).join('、') + '，当前筛选和排序已保留'
+}
+
 function parse(raw: string, surface: string): Reading | undefined {
   const schema = spokenFields(surface)
   if (!schema || raw.length > 125) return
   // A fully parsed order ending in "其他条件别动" is a constraint.
   // Do not exempt that suffix from the general veto in any other case.
   if (schema === knowledge) {
-    const pinned = retainedOrder(raw)
+    const pinned = retainedOrder(raw) ?? replaceFacet(raw)
     if (pinned) return pinned
   }
   if (unsafe.test(raw) || !/切|调|改|设|选|重置|换|筛|过滤|排|去掉|除去|撤掉/u.test(raw)) return
@@ -527,6 +565,7 @@ export function formCandidate(raw: string, surface?: string) {
 // "手动上传" is a source label in this specific position. Keep the
 // complete follow-up for the normal risk and cancellation checks.
 export function knowledgeFormPreview(raw: string) {
+  if(replaceFacet(raw))return '调整文件来源和格式筛选'
   if(raw.length<=125&&retainedOrder(raw))return '调整文件排序'
   if (!raw.includes('手动上传')) return
   const form = parse(raw, 'knowledge')

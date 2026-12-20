@@ -9,6 +9,9 @@ import {
 } from '../src/shared/knowledge-library'
 import { fileProjection, projectionReply } from '../src/main/quick-command/interface-projection'
 
+import { formFilter, unsupportedFileSource, viewForm } from '../src/main/quick-command/interface-form'
+import { interfaceVeto } from '../src/main/quick-command/interface-intent'
+
 const KB = 1024
 const MB = 1024 * KB
 const rows: KnowledgeDocument[] = Array.from({ length: 128 }, (_, i) => ({
@@ -118,4 +121,48 @@ it('applies a verified ordinary keyword and independent facets without resetting
   expect(libraryBatch('按文件名排序，别动现在的筛选条件', undefined, current)).toEqual({ ...current, sort: 'name' })
   expect(fileFilterStatus('我想把文件按大小排序')).toBe(false)
   expect(fileFilterStatus('现在还是按大小升序排着吗？')).toBe(true)
+})
+
+
+it('does not turn a quantity inside a quoted file name into a second request', () => {
+  const request = '请你找出名字带「还有几份」且为演示的对话生成文件呗'
+  expect(fileProjection(request)).toEqual({
+    nameContains: '还有几份',
+    output: 'names',
+    limit: 5,
+    subset: { format: 'ppt', source: 'generated' },
+  })
+  expect(fileProjection('帮我看看有没有名称带「还有几份」的表格呗')).toMatchObject({
+    output: 'count',
+    nameContains: '还有几份',
+  })
+  expect(() => fileProjection(request.replace('」', '”'))).toThrow()
+  expect(() => fileProjection(request + '，然后改名')).toThrow()
+  const account = '刚听同事说要查会话生成的表格数量'
+  expect(fileProjection(account)).toBeUndefined()
+  expect(fileProjection(account + '，帮我核对一下')).toEqual({
+    output: 'count',
+    limit: 0,
+    subset: { format: 'excel', source: 'generated' },
+  })
+  expect(fileProjection(account + '，先别查')).toBeUndefined()
+})
+it('only clears a named selector and preserves unrelated ordering and keywords', () => {
+  const s = '麻烦移除格式筛选条件，然后只保留来源是手动上传的条件'
+  const p = '删掉来源筛选，就留下格式为Word的条件吧'
+  for (const q of [s, p]) expect(interfaceVeto(q)).toBe(false)
+  const base = { query: '例会', sort: 'size' as const }
+  expect(formFilter(base, viewForm(p, p, 'knowledge')!.cells)).toEqual({ ...base, formats: ['word'] })
+  expect(formFilter(base, viewForm(s, s, 'knowledge')!.cells)).toEqual({ ...base, sources: ['upload'] })
+  expect(() => viewForm(p, p.replace('Word', 'PDF'), 'knowledge')).toThrow()
+  for (const t of [
+    p.replace('来源筛选', '来源文件'),
+    p + '然后打开',
+    p.replace('格式', '来源'),
+    '先别' + p,
+    '转述一下' + p,
+  ])
+    expect(interfaceVeto(t)).toBe(true)
+  expect(unsupportedFileSource('加个来源是研发组，再按时间降序')).toContain('会话生成、手动上传')
+  expect(unsupportedFileSource('把来源改成会话生成，按大小升序')).toBeUndefined()
 })

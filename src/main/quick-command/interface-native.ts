@@ -1,10 +1,10 @@
-import { fileProjection, projectionCandidate, projectionReply } from './interface-projection'
+import { fileInquiry, fileProjection, projectionCandidate, projectionReply } from './interface-projection'
 import {mentionsNameTest,namePredicate} from './name-predicate'
 import {noDependency} from './result-context'
 import { fileNameFilter } from './name-filter'
 import { batchCandidate, libraryBatch, constrainedFiles } from './interface-batch'
 import { canvasIntent } from './canvas-intent'
-import { beginsAssignment, formCandidate, formFilter, knowledgeFormPreview, retainedSortUndo, undoSortField, viewForm } from './interface-form'
+import { unsupportedFileSource, beginsAssignment, formCandidate, formFilter, knowledgeFormPreview, retainedSortUndo, undoSortField, viewForm } from './interface-form'
 import { fileCountComparison,fileQuestion,fileRead,type FileReference } from './interface-file-fields'
 import { boardRequest } from './interface-spatial'
 import { scopedSearch } from './interface-search'
@@ -47,7 +47,7 @@ export function nativeCandidate(text:string,mode?:string){
   // option label is also a document type or its transcript is incomplete.
   if(batchCandidate(text,mode)||beginsAssignment(text,mode)||formCandidate(text,mode)||fileField(text)||/(?:切换|切|改|设)(?:为|到|成)[a-z]{2,12}(?:文件)?格式/iu.test(text))return true
   if(control.test(text))return false
-  if(projectionCandidate(text)&&question.test(text)||fileCountComparison(text)||namePredicate(text,'knowledge')||fileQuestion(text)||fileNameScope(text)||fileFilterStatus(text)||undoFileFilter(text)||onlyFormats(text)||analysisCandidate(text,mode))return true
+  if(unsupportedFileSource(text)||fileInquiry(text)||projectionCandidate(text)&&question.test(text)||fileCountComparison(text)||namePredicate(text,'knowledge')||fileQuestion(text)||fileNameScope(text)||fileFilterStatus(text)||undoFileFilter(text)||onlyFormats(text)||analysisCandidate(text,mode))return true
   return (documents.test(text)||/剩[多几下]|匹配|只看|有几份|多少份|大到小|小到大|最新的/u.test(text))&&(cmd.test(text)||question.test(text)||filterAction.test(text)||orderBy.test(text)||undoFileFilter(text))
 }
 
@@ -254,6 +254,8 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
     return state
   }
   const {text,local}=command
+  const unavailable = unsupportedFileSource(text) ?? (local && unsupportedFileSource(local))
+  if (unavailable) throw Error(unavailable)
   const projection = fileProjection(text)
   if (projection || (local && fileProjection(local))) {
     if (!projection || (local && !isDeepStrictEqual(projection, fileProjection(local)))) throw Error(conflict)

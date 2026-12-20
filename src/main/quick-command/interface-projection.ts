@@ -75,12 +75,40 @@ export function projectionCandidate(raw: string) {
   return dimension.test(raw) || (named.test(raw) && metadata.test(raw))
 }
 
+// A reported count is actionable only with an independent request from
+// the speaker and a closed set of file metadata. No quoted text or action
+// from the report is passed to the command dispatcher.
+function delegatedCount(text: string) {
+  const q =
+    /^(?:刚才?|刚刚)?(?:听到?)?(?:同事|他们?|她们?|[\p{Script=Han}]{1,3}(?:总|经理|老师|队|主管))说,?(?:想|要)?(?:统计|查查?|看看?|核对)(?:一?下)?(?:知识库[里中]?)?((?:手动上传|会话生成|对话生成)的?(?:[a-zA-Z]{2,12}|表格|幻灯片|演示文稿|文档|视频|音频|图片)(?:文件)?)(?:的)?(?:数量|数目|总数|有多少份),?(?:请你?|麻烦你?|给我|帮我)(?:统计|查查?|看看?|核对|弄|算)(?:一?下|一下吧)$/u.exec(
+      text,
+    )
+  if (q && !/想不|不要|禁止|别|算了|不想|取消|等等|暂缓|再说|先不/u.test(text)) return q[1]
+}
+const findFiles = /^(?:帮我|请你?|麻烦你?|给我|我想|我要|想要){0,4}(?:找出?|查找)(?:一?下)?/u
+export function fileInquiry(raw: string) {
+  if (raw.length > 170) return false
+  const s = raw
+    .normalize('NFKC')
+    .replace(/\s+/gu, '')
+    .replace(/[?。!吗啊呀吧哈哦呢嘛呗]+$/u, '')
+  return !!delegatedCount(s) || (named.test(s) && metadata.test(s) && findFiles.test(s))
+}
+
 export function fileProjection(raw: string): Projection | undefined {
   let text = raw
     .normalize('NFKC')
     .replace(/\s+/gu, '')
-    .replace(/[?。!吗啊呀吧哈哦呢嘛]+$/u, '')
+    .replace(/[?。!吗啊呀吧哈哦呢嘛呗]+$/u, '')
+  const delegate = text.length <= 140 ? delegatedCount(text) : undefined
+  if (delegate) {
+    const result = readConditions(delegate)
+    if (!result.subset.source || !result.subset.format || !validKnowledgeSubset(result.subset)) throw Error(unsupported)
+    return { ...result, output: 'count', limit: 0 }
+  }
   if (!projectionCandidate(text)) return
+  const requestedNames = fileInquiry(text)
+  if (requestedNames) text = text.replace(findFiles, '')
   const bytes = dimension.test(text)
   if (text.length > 170) throw Error(unsupported)
   text = text.replace(
@@ -92,15 +120,20 @@ export function fileProjection(raw: string): Projection | undefined {
   const amount =
     /(?:一共|合计|共|总共)?(?:占(?:用|了)?(?:多少(?:空间)?|多大)|加起来多大|总(?:大小|体积)(?:是|有)?(?:多少|多大))/u
   const count = /(?:有没有|(?:总共|合计|一共|还|总)?(?:有|剩下?)?(?:多少|几)(?:份|个|项|条)?)/u
-  const result = amount.exec(text) ?? list.exec(text) ?? count.exec(text)
-  if (!result) {
+  // Quantifiers in a literal filename are data. Match the question on
+  // a mask with the same UTF-16 offsets, then slice the original.
+  const outside = text.replace(/[“"「《‘'][^"”」》'’]{1,48}[”"」》'’]/gu, (word) => '_'.repeat(word.length))
+  const result = amount.exec(outside) ?? list.exec(outside) ?? count.exec(outside)
+  if (!result && !requestedNames) {
     if (bytes) throw Error(unsupported)
     return
   }
-  const output = amount.test(result[0]) ? 'bytes' : list.test(result[0]) ? 'names' : 'count'
-  const limit = output === 'names' ? (result[1] ? spokenOrdinal(result[1]) : 5) : 0
-  text = text.slice(0, result.index) + ',' + text.slice(result.index + result[0].length)
+  const output = !result ? 'names' : amount.test(result[0]) ? 'bytes' : list.test(result[0]) ? 'names' : 'count'
+  const limit = output === 'names' ? (result?.[1] ? spokenOrdinal(result[1]) : 5) : 0
+  if (result) text = text.slice(0, result.index) + ',' + text.slice(result.index + result[0].length)
   const conditions = readConditions(text)
+  if (conditions.nameContains && !raw.normalize('NFKC').toLowerCase().includes(conditions.nameContains))
+    throw Error(unsupported)
   if (!bytes && !Object.keys(conditions.subset).length) return
   if (
     !validKnowledgeSubset(conditions.subset) ||
@@ -157,6 +190,11 @@ export function keywordConditions(raw: string) {
   }
 }
 
+function validPair(capture: string, value: string) {
+  const quoted = capture.slice(-value.length - 2)
+  return ['""', '“”', '「」', '《》', '‘’', "''"].includes(quoted[0]! + quoted.at(-1)!)
+}
+
 function readConditions(text: string) {
   const subset: KnowledgeSubset = {}
   let nameContains: string | undefined
@@ -169,7 +207,7 @@ function readConditions(text: string) {
   }
   while (text) {
     const separator =
-      /^(?:文件(?!名|夹)|资料|文档|列表|结果|其中|里面?|中|来源(?:为|是)?|格式(?:为|是)?|类型(?:为|是)?|并且|且|同时|大小|体积|的|,|、)/u.exec(
+      /^(?:文件(?!名|夹)|资料|文档|列表|结果|其中|里面?|中|来源(?:为|是)?|格式(?:为|是)?|类型(?:为|是)?|(?:并且|且|同时)(?:是|为)?|大小|体积|的|,|、)/u.exec(
         text,
       )
     if (separator) {
@@ -182,13 +220,14 @@ function readConditions(text: string) {
       continue
     }
     const term =
-      /^(?:文件名(?:称)?|名[称字]|标题)(?:里面?|里头|中)?(?:包含|含有?|带有?|有)(?:[“"「《‘']([^"”」》'’]{1,48})[”"」》'’]|([\p{L}\d._+-]{1,48}?)(?=的|,|、|$))/u.exec(
+      /^(?:文件名(?:称)?|名[称字]|标题)(?:里面?|里头|中)?(?:包含|含有?|带有?|有)(?:[“"「《‘']([^"”」》'’]{1,48})[”"」》'’]|([\p{L}\d._+-]{1,48}?)(?=的|(?:并且|且|同时)(?:是|为)|,|、|$))/u.exec(
         text,
       )
     if (term) {
       const value = term[1] ?? term[2]!
       if (
         nameContains ||
+        (term[1] && !validPair(term[0],value)) ||
         !safeInterfaceQuery(value) ||
         (!term[1] && /或者|以及|和|或|且|也有|不含|不带|不包括|以外|除外/u.test(value))
       )
