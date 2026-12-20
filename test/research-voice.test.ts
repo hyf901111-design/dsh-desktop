@@ -1782,7 +1782,7 @@ it.each([
     '帮我确认下左侧和右侧是不是都展开底部面板是开还是关了',
   ],
   [
-    ['看看刚才改的有没有生效', '看看刚才改的有没有生效核核对下', '看看刚才改的有没有生效核对下左侧和右侧选的'],
+    ['看看刚才改的有没有生效', '看看刚才改的有没有生效核核对下', '看看刚才改的有没有生效核核对下侧和右', '看看刚才改的有没有生效核对下左侧和右侧选的'],
     '看看刚才改的有没有生效核对下左侧和右侧选的页签对不对',
   ],
 ] as const)(
@@ -1810,6 +1810,27 @@ it.each([
           expect.anything(),
         ),
       )
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {
+      f.panel.dispose()
+    }
+  },
+)
+
+it.each(['换成工作区分组', '别再继续', '同事说把左栏关上'])(
+  'cannot change a checked read to a write on a late revision %s',
+  async (late) => {
+    const binding = { mode: 'home', generation: '1', sessionId: 'tests', ownerAccountId: 'trial' }
+    const run = vi.fn(async () => 'ok')
+    const f = commandCapture({ workspace: { current: () => binding, run: vi.fn() }, ui: { run } })
+    try {
+      const first = '帮我确认下左侧和右侧是不是都展开'
+      startPhrase(f, first)
+      f.emit({ type: 'partial', text: first + late })
+      pause(f, '把左侧栏收起')
+      await vi.waitFor(() => expect(f.turns[0]?.signal.aborted).toBe(true))
+      f.turns[0]?.receive({ type: 'final', text: '把左侧栏收起' })
+      expect(run).not.toHaveBeenCalled()
       expect(f.run).not.toHaveBeenCalled()
     } finally {
       f.panel.dispose()

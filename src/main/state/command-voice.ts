@@ -6,12 +6,26 @@ import { preservesOtherFields, protectedCover } from '../quick-command/workspace
 import { controlWords, unfinishedQualification } from '../quick-command/workspace-speech'
 import { calculationQuestion, pendingTableRead, protectedTableRead, recentMeasure } from '../quick-command/workspace-questions'
 import { DirectionEvidence, qualifiedInterface, pendingViewQualifier, unfinishedViewGuard, completedViewGuard } from '../quick-command/interface-speech'
+import { layoutReview, shellFacts } from '../quick-command/interface-shell'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 
 // All audio stays in the main process until the local prefix and level checks
 // pass. A less certain phrase is held for the normal final intent check.
 const veto = /不|(?<![分差类级特区识个])别(?!太|$|的(?:都)?(?:照旧|保持原样|不变|原封不动|照?$))|取消|等等|算了|说|刚才|如何|怎么|假如|如果|禁止|[?？吗呢]|密码|验证码|转账|付款|支付|提交|删除|授权|发送|确认|停止|结束监听/u
 
+// A complete layout observation can acquire a second subject while ASR
+// rewrites the boundary. Retain the already established *kind* of turn,
+// not its text. No replay, transport or mutation is allowed by this latch.
+function observation(text:string) {
+  if(layoutReview(text))return 'review'
+  if(shellFacts(text))return 'layout'
+}
+function possibleRevision(text:string) {
+  const plain=text.replace(/[\s,，。！？!?]/gu,'')
+  return plain.length<=96&&!withdrawnRequest(plain)&&
+    !/别|不要|不必|不用|不想|先不|没让|稍等|等下|暂停|打住|停一|算了|取消|撤回|说|转述|有人|如果|假如|切换|换成|改成|发给|提交|支付|密码|授权|点击|删除|写入|输入/u.test(plain)&&
+    !/不对/u.test(plain.replace(/对不对/gu,''))
+}
 function vetoTail(text:string,partial=false){
   if(guideIntent(text)||canvasIntent(text)||partial&&pendingCanvasGuard(text)||qualifiedInterface(text,partial)||partial&&pendingViewQualifier(text))return false
   if(protectedTableRead(text)||recentMeasure(text)||partial&&pendingTableRead(text))return false
@@ -46,7 +60,9 @@ export class CommandVoice {
   private held = false
   private guard?: string
   private guideHold?: ReturnType<typeof pendingGuideQualifier>
+  private reading?:ReturnType<typeof observation>
   private approvedGuide(text: string) {
+    if(this.reading&&observation(text)!==this.reading)return false
     return !this.guideHold || (guideReference(text) === this.guideHold && guideIntent(text) === 'explain')
   }
   private invalid = false
@@ -93,9 +109,10 @@ export class CommandVoice {
 
   partial(text: string) {
     this.prefix = text
+    this.reading ??= observation(text)
     this.guard ??= unfinishedViewGuard(text)
     this.guideHold ??= pendingGuideQualifier(text)
-    if (this.ended && this.held && !pendingGuideQualifier(text) && vetoTail(text, true)) this.current?.cancel()
+    if (this.ended && this.held && !(this.reading&&possibleRevision(text)) && !pendingGuideQualifier(text) && vetoTail(text, true)) this.current?.cancel()
     this.flush()
     if (!this.liveText) return false
     // Local recognition may be a few syllables ahead of the cloud. Extend
@@ -163,7 +180,7 @@ export class CommandVoice {
         // A revised syllable or a new, unfinished clause may no longer
         // match a command prefix. Buffer locally until re-approved, never
         // send the held tail on a pause, and never revive a withdrawal.
-        if (pendingGuideQualifier(this.prefix) || !vetoTail(this.prefix, true)) {
+        if ((this.reading&&possibleRevision(this.prefix)) || pendingGuideQualifier(this.prefix) || !vetoTail(this.prefix, true)) {
           this.held = true
           return
         }
@@ -255,6 +272,7 @@ export class CommandVoice {
     this.bytes = 0
     this.guard = undefined
     this.guideHold = undefined
+    this.reading = undefined
     this.prefix = this.approvedPrefix = ''
     this.directions = new DirectionEvidence()
     this.ended = this.held = this.invalid = false
