@@ -621,6 +621,18 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
           const nameContains = request.action === 'inspect' ? request.nameContains : undefined
           const rank = request.action === 'inspect' ? request.rank : undefined
           if ((nameContains !== undefined || rank !== undefined) && committedSection !== 'files') throw Error('请打开文件资料列表。')
+          // Only project counts on demand. Both refer to the same React commit.
+          // Keep the selected folder and sharing boundary, exclude session tiles.
+          let fileCounts: KnowledgeViewResult['fileCounts']
+          if (request.action === 'inspect' && request.compareCounts) {
+            if (committedSection !== 'files' || nameContains || rank) throw Error('请先打开文件资料。')
+            const { category, folderId, sharedCategory, filesOnly } = committed.filter as WorkspaceFileFilter
+            const documents = filesOnly ? snapshot.documents.filter(row => !row.imageProject) : snapshot.documents
+            fileCounts = {
+              scope: listKnowledgeDocuments({ folders: snapshot.folders, documents }, { category, folderId, sharedCategory }).length,
+              visible: rows.filter(row => !row.nativeSession).length
+            }
+          }
           const key = nameContains?.normalize('NFKC').toLowerCase()
           const matches = key ? rows.filter(row => row.name.normalize('NFKC').toLowerCase().includes(key)) : rows
           // Reuse the actual client search, including folder and session
@@ -632,6 +644,7 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
           const nameQueryExact = ordinary?.length === matches.length &&
             ordinary.every((row, index) => row === matches[index])
           bridge.reply?.({ id, result: { revision: committed.revision, filter: committed.filter, section: committedSection,
+            ...(fileCounts ? { fileCounts } : {}),
             ...(rank ? { ranked: knowledgeRank(matches, rank) } : {}),
             ...(nameContains ? { nameContains, nameQueryExact } : {}), count: matches.length, totals: knowledgeTotals(matches), documents: matches.slice(0, 40), folders: snapshot.folders } })
         } catch (error) {

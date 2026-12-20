@@ -11,6 +11,9 @@ export interface FileReference {
   binding: WorkBinding
   revision: string
   rank?: KnowledgeRank
+  // An explicit, short spoken fragment only. Never retain a document title
+  // or a preview page. Reuse requires the same binding, revision and ID.
+  term?: string
   index: number
   id: string
   at: number
@@ -65,9 +68,47 @@ function rankPair(s: string, ranks: KnowledgeRank[]) {
   return i < j ? [a, b] : [b, a]
 }
 
+export function fileCountComparison(raw: string) {
+  const s = normalize(raw).replace(
+    /^(?:我想知道|请问|帮我|看看|查下|确认一下|核对一下|告诉我|当前|现在|的|这个目录|这个文件夹|这里|里面|里){0,6}/u,
+    '',
+  )
+  return /^(?:总文件数|文件总数|全部文件(?:数|数量)?|筛选前的?文件(?:数|数量)?)和(?:当前)?(?:筛选|过滤)后(?:剩下|显示|留下)?的?(?:文件)?(?:数|数量|总数|文件数)?(?:相比|比|之间)?(?:少了|有多少差别|相差|差了?|差距是)(?:多少|几)?(?:份|个|条|个文件|份文件)?[啊呢呀]?$/u.test(
+    s,
+  )
+}
+
+// Mask only a complete literal so words inside a filename cannot alter
+// the aggregation, sort direction or output fields. An unresolved filter
+// is never permission to report the global winner.
+function nameRestriction(raw: string) {
+  const phrase = raw.replace(/((?:文件的?名(?:称|字)?|名称|名字)(?:里|中|里面)?)有/u, '$1含')
+  const m =
+    /(?:文件的?名(?:称|字)?(?:里|中|里面)?|名字(?:里|中)?|名称(?:里|中)?)?(?:包含|带有|带|含有|含)(?:了)?(?:[“「"]([^“”「」",。?!]{1,40})[”」"]|([a-zA-Z0-9_\p{Script=Han}-]{1,24}?))(?=(?:这几?个字|这个词)?的(?:编号|那个|那份|那些|这些)?(?:文件|资料|文档)|(?:这几?个字|这个词)?的?(?:那|这)?[些批份个]?(?:文件|文档|资料)?(?:里|中))/u.exec(
+      phrase,
+    )
+  if (!m) return
+  const term = (m[1] ?? m[2]!).trim()
+  if (
+    !term ||
+    (!m[1] && /或者|和|还有|并且|也要|别|不要|同时|以及|且|排除|不含|的?文件|最大的?|最小的?|最新的?/u.test(term))
+  )
+    return
+  const body = phrase.replace(m[0], '')
+  if (
+    /不$|排除$|正文|内容|归档|目录名|文件夹名|路径|标题|会话名|来源名|作者|以.+(?:开头|结尾)/u.test(
+      raw.slice(0, m.index),
+    ) ||
+    /含|带有|带着|叫做|开头是|结尾是/u.test(body)
+  )
+    return
+  return { term, body }
+}
+
 export function fileQuestion(raw: string) {
   if (raw.length > 100) return
-  const s = normalize(raw)
+  const restriction=nameRestriction(raw.normalize('NFKC'))
+  const s = normalize(restriction?.body??raw)
   const fields = (Object.keys(fieldNames) as Field[]).filter((k) => fieldNames[k].test(s))
   const ranks = (Object.keys(extrema) as KnowledgeRank[]).filter((key) => extrema[key].test(s))
   const pair=rankPair(s,ranks)
@@ -92,8 +133,8 @@ export function fileQuestion(raw: string) {
     !/什么|啥|多少|叫|多大|哪|谁|几|名字|名称|全名|念|读|讲|说|告诉|来源|何时|[吗呢]|看一?下|报(?:给我|我|一)?下/u.test(s)
   )
     return
-  const ambiguous = !!rank && ((ranks.length > 1&&!pair) || /第|倒数|[二两三四五六七八九十0-9](?:个|份|项|条)|文件名最|名字最|字号|页面|字体/u.test(s))
-  return { s, previous, fields, rank, other:pair?.[1], ambiguous }
+  const ambiguous = /含|带|以.+(?:开头|结尾)|(?:名称|名字|文件名)(?:里|中|里面)?有/u.test(s) || !!rank && ((ranks.length > 1&&!pair) || /第|倒数|[二两三四五六七八九十0-9](?:个|份|项|条)|文件名最|名字最|字号|页面|字体/u.test(s))
+  return { s, previous, fields, rank, other:pair?.[1], ambiguous,term:restriction?.term }
 }
 
 const rangeError = '无法确认这份文件，请用当前列表中的序号重新指定'
@@ -112,7 +153,7 @@ export function fileRead(
     target.ambiguous ||
     device?.ambiguous ||
     (local &&
-      (!device || device.previous !== target.previous || device.rank !== target.rank || device.other !== target.other))
+      (!device || device.previous !== target.previous || device.rank !== target.rank || device.other !== target.other || device.term !== target.term))
   )
     throw Error(rangeError)
   if (target.rank && target.other) {
@@ -230,7 +271,7 @@ function fileFields(
   const index = indices[0]!
   const next =
     binding && indices.length === 1
-      ? { binding, revision: state.revision, index, id: rowAt(index)!.id, at: now, ...(rank ? { rank } : {}) }
+      ? { binding, revision: state.revision, index, id: rowAt(index)!.id, at: now, ...(rank ? { rank } : {}),...(state.nameContains?{term:state.nameContains}:{}) }
       : undefined
   return { reply, next }
 }

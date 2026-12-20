@@ -342,6 +342,36 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     expect(await run('筛选出所有是绘画生成的文件', '筛选出所有式绘画生成的文件')).toMatch(/PDF.*会话生成.*12 个文件/)
     expect(await run('只看演示文档，然后按照文件大小，从小到大排')).toMatch(/PPT.*会话生成.*大小升序.*12 个文件/)
     expect(await run('把所有筛选重置，回到最开始的列表样子')).toMatch(/更新时间降序.*72 个文件/)
+    // 72 rows. The largest file globally is 清单72, but the first
+    // 远航 filename in descending time order is number 71.
+    const rankBefore = await bridge.run({ action: 'inspect' })
+    const oldest = '文件名里有“远航”的文件里，最早更新的那份叫什么名字？'
+    expect(await run(oldest)).toMatch(/远航.*最早更新.*48.*远航1.pdf/u)
+    expect(await run('它有多大？')).toMatch(/远航1.pdf.*大小/u)
+    const size = '文件名包含远航的文档里，体积最大的叫什么名字？'
+    expect(await run(size)).toMatch(/远航.*最大.*远航71.pptx/u)
+    await expect(run(size, size.replace('远航', '清单'))).rejects.toThrow()
+    await expect(run(size.replace('包含', '不含'))).rejects.toThrow()
+    await expect(run(size.replace('远航', '质检'))).rejects.toThrow()
+    expect((await bridge.run({ action: 'inspect' })).revision).toBe(rankBefore.revision)
+    const clear = '清空格式的筛选，但保留来源里的手动上传'
+    await expect(run(clear)).rejects.toThrow()
+    const modify = '加上手动上传的来源条件，格式保持原样'
+    await expect(run(modify, modify.replace('格式', '来源'))).rejects.toThrow()
+    await expect(run(modify + '，算了先别改')).rejects.toThrow()
+    expect((await bridge.run({ action: 'inspect' })).revision).toBe(rankBefore.revision)
+    expect(await run(modify)).toMatch(/手动上传.*36 个文件/u)
+    const sort = '把列表排序换成按大小降序，别动格式和来源'
+    await expect(run(sort, sort.replace('降序', '升序'))).rejects.toThrow()
+    expect(await run(sort)).toMatch(/手动上传.*大小降序.*36 个文件/u)
+    expect(await run(clear)).toMatch(/手动上传.*36 个文件/u)
+    expect(await run('这个目录的文件总数和过滤后的文件数量相差几份？')).toMatch(/相差 36 份.*72 份.*36 份/u)
+    expect((await bridge.run({ action: 'inspect' })).filter).toMatchObject({
+      sources: ['upload'],
+      sort: 'size',
+      ascending: false,
+    })
+    expect(await run('把所有筛选重置，回到最开始的列表样子')).toMatch(/更新时间降序.*72 个文件/)
     const listBefore = await bridge.run({ action: 'inspect' })
     for (const ask of [
       '请查一下知识库文件中包含“清单”的有多少个？',

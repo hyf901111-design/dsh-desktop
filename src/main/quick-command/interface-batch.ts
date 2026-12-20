@@ -5,8 +5,9 @@ import {
   type InterfaceSnapshot,
 } from '../../shared/command-interface'
 import type { KnowledgeFilter } from '../../shared/knowledge-library'
+import { splitConstraint,politeStart } from './scene-constraints'
 import { envelopePlan } from './list-envelope'
-import { formFilter, relativeOrder, spokenFields } from './interface-form'
+import { formFilter, relativeOrder, retainedOrder, spokenFields } from './interface-form'
 import { sameLabel, syllables } from './interface-sounds'
 
 // One constraint per field. A requirement to keep a value is a precondition,
@@ -307,7 +308,7 @@ function scan(raw: string, surface: string): Atom[] | 'incomplete' | undefined {
 }
 
 export function batchCandidate(text: string, surface: string) {
-  return !!scan(text, surface)
+  return (surface==='knowledge'&&!!fileAssignment(text))||!!scan(text, surface)
 }
 // When the spoken search verb itself is unclear, accept a corroborating
 // reading only with an EXACT shared literal, visible word, two independent
@@ -456,7 +457,46 @@ export function batchWitness(steps: InterfaceChange[], before: InterfaceSnapshot
 
 // Guarded scopes do not constitute a permission on their own. This
 // preflight only keeps the clip for the two-parser + live-state check.
+// Resolve one verified file property with explicit invariants. The full
+// filter is copied from the live view, then the receipt is compared against
+// the full planned filter, including fields the speaker left untouched.
+function fileAssignment(raw:string){
+  if(raw.length>112||!/(?:保留|保持|维持|照旧|别|不)/u.test(raw))return
+  // Leave existing sort-only pairs to viewForm. It corroborates a
+  // phonetic field/phrase against the exact reading before applying.
+  if(retainedOrder(raw))return
+  const words=raw.normalize('NFKC').replace(/\s+/gu,'')
+  const guard=/[,。]?(?:但是?|并且)?(?:保留|保持|留着)(来源|格式)(?:里|中)?的?(手动上传|会话生成|[a-zA-Z]{2,14}|图片|音频|视频|全部)(?:不变)?[啊哈哦。!]?$/u.exec(words)
+  const expected=guard?parseAtom(guard[1]+'改成'+guard[2],'knowledge'):undefined
+  if(guard&&(!expected?.exact||expected.cell.field!==(guard[1]==='来源'?'sources':'formats')))return
+  const parsed=splitConstraint(guard?words.slice(0,guard.index)+'，别动'+guard[1]:raw)
+  if(!parsed)return
+  const head=parsed.body.replace(politeStart,'')
+  const insert=/^(?:加上|再加|加一?个|增加|添加)(手动上传|会话生成|[a-zA-Z]{2,14}|图片|音频|视频)的?(来源|格式)(?:筛选|条件|过滤){0,2}$/u.exec(head)
+  const clear=/^(?:清空|清除|去掉|移除|重置)(?:文件)?(来源|格式)的?(?:筛选|条件|限制|过滤){0,2}$/u.exec(head)
+  const expr=insert?insert[2]+'改成'+insert[1]:clear?clear[1]+'改成全部':head.replace(/^(?:文件|列表)?排序(?:方式|顺序)?(?:改|换|设置?|调整?)(?:成|回|为|到)(?=按)/u,'')
+  const action=parseAtom(expr,'knowledge')
+  if(!action?.exact||action.cell.keep||!['sources','formats','sort'].includes(action.cell.field))return
+  const field=action.cell.field
+  if(insert && (field!==(insert[2]==='来源'?'sources':'formats')||action.cell.id==='all'))return
+  if(!parsed.keep.every(k=>k==='other'||(k==='list'&&field==='sort')||(['sources','formats','sort','query'].includes(k)&&k!==field)))return
+  return {cell:action.cell,add:!!insert,keep:parsed.keep,expected:expected?.cell}
+}
+
+function applyFileAssignment(change:NonNullable<ReturnType<typeof fileAssignment>>, base:KnowledgeFilter){
+  const {cell,add,expected}=change
+  if(expected){
+    const selected=expected.field==='formats'?base.formats:base.sources
+    if(expected.id==='all'?selected?.length:selected?.length!==1||selected[0]!==expected.id)
+      throw Error('当前文件筛选和要保留的条件不符，未修改列表')
+  }
+  const active=cell.field==='formats'?base.formats:base.sources
+  const cells=add&&active?.length?[...new Set([...active,cell.id])].map(id=>({field:cell.field,id})):[cell]
+  return formFilter(base,cells)
+}
+
 export function constrainedFiles(raw:string) {
+  if(fileAssignment(raw))return '更改文件的单项显示条件'
   if(raw.length>110||!fileConstraint.test(raw.replace(/[\s,，。！!]/gu,'')))return
   const terms=scan(raw,'knowledge')
   if(Array.isArray(terms)&&terms.some(t=>t.cell.keep)&&terms.every(t=>t.exact&&['sources','formats','sort'].includes(t.cell.field)))
@@ -464,6 +504,12 @@ export function constrainedFiles(raw:string) {
 }
 
 export function libraryBatch(raw: string, local: string | undefined, base: KnowledgeFilter) {
+  const single = fileAssignment(raw)
+  const peer = local ? fileAssignment(local) : single
+  if (single || peer) {
+    if (!single || JSON.stringify(single) !== JSON.stringify(peer)) throw Error(noScope)
+    return applyFileAssignment(single, base)
+  }
   const cells = combine(raw, local, 'knowledge')
   if (!cells) {
     if (

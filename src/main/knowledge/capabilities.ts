@@ -138,13 +138,14 @@ export function knowledgeCapabilityHandlers(store: KnowledgeStore, sharing: Know
           nextOffset: end < matches.length ? end : null }
       }
     },
-    inspectKnowledge: async ({ nameContains, rank }, _context, signal) => {
+    inspectKnowledge: async ({ nameContains, rank, compareCounts }, _context, signal) => {
       check(signal)
       if (nameContains !== undefined && (typeof nameContains !== 'string' || !nameContains.trim() ||
           nameContains.length > 80 || /\p{C}/u.test(nameContains))) throw Error('请指定一个文件名片段。')
+      if (compareCounts !== undefined && (typeof compareCounts !== 'boolean' || (compareCounts && (nameContains || rank)))) throw Error('请单独核对文件筛选前后数量。')
       if (rank !== undefined && !knowledgeRanks.includes(rank)) throw Error('无法识别文件定位条件。')
       const state = await view.run({ action: 'inspect',
-        ...(nameContains ? { nameContains: nameContains.trim() } : {}), ...(rank ? { rank } : {}) }, signal)
+        ...(compareCounts ? { compareCounts: true } : {}), ...(nameContains ? { nameContains: nameContains.trim() } : {}), ...(rank ? { rank } : {}) }, signal)
       check(signal)
       return { status: 'succeeded', data: state }
     },

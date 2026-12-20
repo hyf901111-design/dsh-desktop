@@ -275,7 +275,7 @@ export function relativeOrder(text:string): Reading | undefined {
   const ascending=/小|旧/u.test(match[2]!)===(match[3]==='前')
   return {cells:[{field:'sort',id:size?'size':'updatedAt',direction:ascending?'升序':'降序'}],exact:true,report:''}
 }
-function retainedOrder(raw: string): Reading | undefined {
+export function retainedOrder(raw: string): Reading | undefined {
   const text = raw
     .normalize('NFKC')
     .replace(/[\s，,。！!]/gu, '')

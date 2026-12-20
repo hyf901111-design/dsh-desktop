@@ -1,10 +1,10 @@
 import {mentionsNameTest,namePredicate} from './name-predicate'
 import {noDependency} from './result-context'
 import { fileNameFilter } from './name-filter'
-import { batchCandidate, libraryBatch } from './interface-batch'
+import { batchCandidate, libraryBatch, constrainedFiles } from './interface-batch'
 import { canvasIntent } from './canvas-intent'
 import { beginsAssignment, formCandidate, formFilter, knowledgeFormPreview, retainedSortUndo, undoSortField, viewForm } from './interface-form'
-import { fileQuestion,fileRead,type FileReference } from './interface-file-fields'
+import { fileCountComparison,fileQuestion,fileRead,type FileReference } from './interface-file-fields'
 import { boardRequest } from './interface-spatial'
 import { scopedSearch } from './interface-search'
 import { spokenKeyword } from './interface-list-action'
@@ -46,7 +46,7 @@ export function nativeCandidate(text:string,mode?:string){
   // option label is also a document type or its transcript is incomplete.
   if(batchCandidate(text,mode)||beginsAssignment(text,mode)||formCandidate(text,mode)||fileField(text)||/(?:切换|切|改|设)(?:为|到|成)[a-z]{2,12}(?:文件)?格式/iu.test(text))return true
   if(control.test(text))return false
-  if(namePredicate(text,'knowledge')||fileQuestion(text)||fileNameScope(text)||fileFilterStatus(text)||undoFileFilter(text)||onlyFormats(text)||analysisCandidate(text,mode))return true
+  if(fileCountComparison(text)||namePredicate(text,'knowledge')||fileQuestion(text)||fileNameScope(text)||fileFilterStatus(text)||undoFileFilter(text)||onlyFormats(text)||analysisCandidate(text,mode))return true
   return (documents.test(text)||/剩[多几下]|匹配|只看|有几份|多少份|大到小|小到大|最新的/u.test(text))&&(cmd.test(text)||question.test(text)||filterAction.test(text)||orderBy.test(text)||undoFileFilter(text))
 }
 
@@ -246,13 +246,36 @@ function withoutOrder(filter:KnowledgeFilter){
   return rest
 }
 async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal,history:LibraryHistory){
-  const read=async(nameContains?:string,rank?:KnowledgeRank)=>{
-    const state=await lease.invoke('knowledge.inspect',{...(nameContains?{nameContains}:{}),...(rank?{rank}:{})}) as KnowledgeViewResult
+  const read=async(nameContains?:string,rank?:KnowledgeRank,compareCounts=false)=>{
+    const state=await lease.invoke('knowledge.inspect',{...(nameContains?{nameContains}:{}),...(rank?{rank}:{}),...(compareCounts?{compareCounts:true}:{})}) as KnowledgeViewResult
     if(!state?.revision||!state.filter||!Array.isArray(state.documents)||!Number.isSafeInteger(state.count)||state.section!=='files')
       throw Error('请先打开知识库文件资料列表')
     return state
   }
   const {text,local}=command
+  const compare = fileCountComparison(text)
+  if (compare || (local && fileCountComparison(local))) {
+    if (!compare || (local && !fileCountComparison(local))) throw Error(conflict)
+    const { fileCounts, count } = await read(undefined, undefined, true)
+    if (
+      !fileCounts ||
+      ![fileCounts.scope, fileCounts.visible].every(Number.isSafeInteger) ||
+      fileCounts.visible < 0 ||
+      fileCounts.visible > count ||
+      fileCounts.scope < fileCounts.visible
+    )
+      throw Error('无法核对当前范围内筛选前后的文件数量')
+    history.reference = undefined
+    return (
+      '相差 ' +
+      (fileCounts.scope - fileCounts.visible) +
+      ' 份，筛选前 ' +
+      fileCounts.scope +
+      ' 份，筛选后 ' +
+      fileCounts.visible +
+      ' 份'
+    )
+  }
   const scope=fileNameScope(text)
   const device=local?fileNameScope(local):scope
   if(scope||device){
@@ -269,12 +292,39 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
   if([text,local].some(t=>t&&/(?:文件名(?:称)?|文件的名[称字])(?:里[面头]?|中)?(?:含|包含|带|叫).{1,48}(?:多少|几份|几项|几条|哪些|哪几)/u.test(words(t))))
     throw Error('未核实文件名范围，请说明名称里要包含哪些字')
   const query=fileQuestion(text)
-  const before=await read(undefined,query?.previous?history.reference?.rank:query?.rank)
+  const last = history.reference
+  const previous =
+    query?.previous &&
+    last &&
+    sameBinding(last.binding, command.binding) &&
+    Date.now() - last.at >= 0 &&
+    Date.now() - last.at <= 60000
+      ? last
+      : undefined
+  const term = query?.term ?? previous?.term
+  if (local && fileQuestion(local)?.term !== query?.term) throw Error(conflict)
+  const readScope = async (rank?: KnowledgeRank) => {
+    const result = await read(term, rank)
+    if (term) {
+      const key = term.toLowerCase()
+      const names = result.documents.map((d) => d.name)
+      if (result.ranked) names.push(result.ranked.document.name)
+      if (
+        result.nameContains !== term ||
+        result.count < result.documents.length ||
+        names.some((n) => !n.normalize('NFKC').toLowerCase().includes(key))
+      )
+        throw Error('未核实文件名筛选范围')
+    }
+    return result
+  }
+  const before = await readScope(query?.previous ? previous?.rank : query?.rank)
   const byName=await fileNameFilter(command,before,read)
-  const observation=!byName&&query?.other?{...before,paired:await read(undefined,query.other)}:before
+  const observation=!byName&&query?.other?{...before,paired:await readScope(query.other)}:before
   const addressed=byName?undefined:fileRead(observation,command.binding,text,local,history.reference)
   history.reference=addressed?.next
-  if(addressed)return (command.unconfirmedList?fileReply(before,'')+'。':'') + addressed.reply
+  if(addressed)return (command.unconfirmedList?fileReply(before,'')+'。':'')+(term?'文件名含“'+term+'”的结果中，':'') + addressed.reply
+  if(term)throw Error(conflict)
   if(fileFilterStatus(text)){
     const f=before.filter
     const missing=[f.formats?.length?'':'不限格式',f.sources?.length?'':'不限来源'].filter(Boolean)
@@ -421,7 +471,7 @@ export async function runNativeView(port:ViewPort,command:InterfaceCommand,view:
   for (const words of [text,local]) {
     if (!words) continue
     if (binding.mode==='research'&&canvasIntent(words)) continue
-    const checked=binding.mode==='research'&&undoTarget(words)?'':protectedInterfaceRead(words)??(binding.mode==='research'?boardRename(words)??boardRequest(words)?.head:undefined)??(binding.mode==='knowledge'?knowledgeFormPreview(words)??fileField(words)?.checked??onlyFormats(words)??words:words)
+    const checked=binding.mode==='research'&&undoTarget(words)?'':protectedInterfaceRead(words)??(binding.mode==='research'?boardRename(words)??boardRequest(words)?.head:undefined)??(binding.mode==='knowledge'?constrainedFiles(words)??knowledgeFormPreview(words)??fileField(words)?.checked??onlyFormats(words)??words:words)
     if (concern.test(checked)||(!nativeCandidate(words,binding.mode)&&!(paired&&words===local)))
       throw Error('没有确认当前页面的操作')
   }
