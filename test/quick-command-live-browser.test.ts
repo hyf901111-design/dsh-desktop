@@ -369,3 +369,40 @@ it('reacquires a bounded control for a separate spoken choice and refuses stale 
     expect(await page.locator('.st-search input').inputValue()).toBe('不该被采集的查询')
     expect(await page.evaluate(() => document.activeElement?.id)).toBe('draft')
   }))
+
+it('limits toolbar hints to visible first-party controls including the active category', async () =>
+  run(async (page) => {
+    const observation = await page.evaluate(async () => {
+      const w = window as any
+      const box = document.createElement('section')
+      box.style.cssText = 'position:fixed;z-index:70;bottom:80px;left:40px'
+      box.innerHTML =
+        '<div class="st-center"><button class="st-new">New</button></div>' +
+        '<div class="ig-root"><div class="ig-heading"><button class="ig-add-trigger" data-action="add">Add</button><button data-action="market">Store</button></div>' +
+        '<div class="ig-tabs"><button data-tab="skills" aria-selected="true" role="tab">Skills</button></div>' +
+        '<div class="ig-list"><button data-action="add" class="ig-add-trigger">Same, untrusted</button></div></div>' +
+        '<div class="knowledge-workspace"><section class="knowledge-file-list"><div class="knowledge-toolbar"><button class="knowledge-filter-trigger">Filter</button></div></section></div>'
+      document.body.appendChild(box)
+      const read = await w.inspect({ readTargets: true })
+      const names = read.targets.map((t: any) => t.name)
+      const original = document.activeElement
+      await w.inspect({ token: read.token, indicate: names.indexOf('integrations.add') })
+      return {
+        names,
+        guide: document.querySelector('[data-siren-guide]')?.textContent,
+        clicks: w.log.clicks,
+        same: document.activeElement === original,
+      }
+    })
+    expect(observation.names).toEqual(
+      expect.arrayContaining([
+        'scheduled.create',
+        'integrations.add',
+        'integrations.market.skills',
+        'knowledge.filter',
+      ]),
+    )
+    expect(observation.names).not.toContain('integrations.market.apps')
+    expect(observation.names.filter((n: string) => n === 'integrations.add')).toHaveLength(1)
+    expect(observation).toMatchObject({ guide: expect.stringContaining('添加菜单'), same: true, clicks: 0 })
+  }))

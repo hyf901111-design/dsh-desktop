@@ -2125,3 +2125,33 @@ it.each([
     f.panel.dispose()
   }
 })
+
+it('keeps self-service guidance in the observation channel on a native objection', async () => {
+  for (const conflict of ['none', 'quote', 'cancel', 'upgrade']) {
+    const binding = { mode: 'scheduled', sessionId: 'checks', generation: '13', ownerAccountId: 'user' }
+    const run = vi.fn(async () => 'marked')
+    const f = commandCapture({ workspace: { current: () => binding, run: vi.fn() }, ui: { run } })
+    try {
+      const full = '任务类型的按钮在哪？我自己来点，不用你替我操作'
+      startPhrase(f, full)
+      const stream = f.turns[0]!
+      await vi.waitFor(() => expect(stream.frames).toHaveLength(1))
+      const witness = conflict === 'quote' ? '同事说' + full : conflict === 'cancel' ? full + '，算了' : full
+      f.emit({ type: 'command-reset', witness, peer: full, reviewTail: Buffer.alloc(1600) })
+      f.emit({ type: 'state', state: 'transcribing' })
+      f.emit({ type: 'utterance', text: full })
+      if (['quote', 'cancel'].includes(conflict)) {
+        await vi.waitFor(() => expect(stream.signal.aborted).toBe(true))
+      } else {
+        await vi.waitFor(() => expect(stream.finished).toBe(true))
+        stream.receive({ type: 'final', text: conflict === 'upgrade' ? '帮我选全局任务' : full })
+        if (conflict === 'none') await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+        else await new Promise((r) => setTimeout(r, 75))
+      }
+      if (conflict !== 'none') expect(run).not.toHaveBeenCalled()
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {
+      f.panel.dispose()
+    }
+  }
+})

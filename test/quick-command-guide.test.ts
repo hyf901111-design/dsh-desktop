@@ -19,7 +19,7 @@ it('separates a leading conversational brake from an explicit request to teach, 
 const order: GuideSlot = { area: 'rail', name: 'order' }
 const query: GuideSlot = { area: 'center', name: 'query' }
 const file: GuideSlot = { area: 'right', name: 'tab.files' }
-function exercise(targets = [order, query, file], answer = '{}',referent?:number) {
+function exercise(targets = [order, query, file], answer = '{}',referent?:number,surface:InterfaceSnapshot['surface']='scheduled') {
   const signal = new AbortController().signal
   const live = new ClientLive()
   live.setActive(true)
@@ -30,7 +30,7 @@ function exercise(targets = [order, query, file], answer = '{}',referent?:number
     if (req.change || (!req.readTargets && (!Number.isInteger(req.indicate) || req.token !== 'now')))
       throw Error('unauthorized')
     return {
-      surface: 'scheduled',
+      surface,
       token: 'now',
       facts: { search: 'private data' },
       fields: { search: ['private query'] },
@@ -247,4 +247,27 @@ it('locates an inactive search input independently of file tabs, with no navigat
   expect(t.navigate).not.toHaveBeenCalled()
   expect(t.model).not.toHaveBeenCalled()
   expect(t.probe.mock.calls.some(([r]) => !!r.change)).toBe(false)
+})
+
+it.each([
+  ['integrations', '插件中心的添加按钮在哪里？我自己来。', 'integrations.add', 'category.plugins'],
+  ['integrations', '技能市场的入口在哪？', 'integrations.market.skills', 'integrations.market.plugins'],
+  ['scheduled', '在哪里能建一个新的定时任务？新建任务按钮帮我标一下', 'scheduled.create', 'scheduled'],
+  ['knowledge', '知识库里筛选文件的按钮在哪里', 'knowledge.filter', 'knowledge'],
+  ['knowledge', '文件上传入口在哪里？', 'knowledge.add', 'tab.files'],
+] as const)('grounds a toolbar action in its live owner %s %s', async (surface, text, target, parent) => {
+  const slots: GuideSlot[] = [
+    { area: 'center', name: parent },
+    { area: 'center', name: target },
+  ]
+  const t = exercise(slots, '{"i":0}', undefined, surface)
+  expect(guideIntent(text)).toBe('locate')
+  expect(t.ui.anticipate(text)).toEqual(slots[1])
+  await expect(t.ask(text)).resolves.toMatch(/没有点击/u)
+  expect(t.probe.mock.calls.at(-1)?.[0]).toEqual({ token: 'now', indicate: 1 })
+  expect(t.model).not.toHaveBeenCalled()
+  const hidden = exercise(slots.slice(0, 1), '{"i":0}', undefined, surface)
+  await expect(hidden.ask(text)).rejects.toThrow()
+  expect(hidden.probe).toHaveBeenCalledOnce()
+  expect(hidden.model).not.toHaveBeenCalled()
 })

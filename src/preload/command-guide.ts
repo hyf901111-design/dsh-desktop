@@ -2,7 +2,22 @@ import { guideReferences, type Anchor } from './command-referent'
 import { actionFor, commandCandidates } from './command-numbers'
 import { guideNames, knownGuide, type GuideArea, type GuideSlot } from '../shared/command-guide'
 
+// Restrict point-only tools to their first-party toolbar. A row,
+// webview or document cannot nominate itself with a matching label.
+const toolbars = {
+  'scheduled.create': '.st-center button.st-new',
+  'integrations.add': '.ig-root .ig-heading button.ig-add-trigger[data-action=add]',
+  'integrations.market.plugins': '.ig-root:has(.ig-tabs [data-tab="plugins"][aria-selected=true]) .ig-heading button[data-action=market]',
+  'integrations.market.skills': '.ig-root:has(.ig-tabs [data-tab="skills"][aria-selected=true]) .ig-heading button[data-action=market]',
+  'integrations.market.apps': '.ig-root:has(.ig-tabs [data-tab="apps"][aria-selected=true]) .ig-heading button[data-action=market]',
+  'integrations.market.mcp': '.ig-root:has(.ig-tabs [data-tab="mcp"][aria-selected=true]) .ig-heading button[data-action=market]',
+  'knowledge.filter': '.knowledge-workspace .knowledge-file-list .knowledge-toolbar > button.knowledge-filter-trigger',
+  'knowledge.add': '.knowledge-workspace .knowledge-file-list .knowledge-toolbar > button.knowledge-primary',
+  'knowledge.next': '.knowledge-workspace .knowledge-file-list button.knowledge-pagination-step[aria-label="下一页"]',
+  'knowledge.previous': '.knowledge-workspace .knowledge-file-list button.knowledge-pagination-step[aria-label="上一页"]',
+} as const
 const selectors = [
+  ...Object.values(toolbars),
   commandCandidates,
   'button[data-workspace-new-session]',
   '.ew-app-welcome :is(button[data-workspace-app-create],button[data-workspace-app-import])',
@@ -44,6 +59,7 @@ function identify(node: HTMLElement): GuideSlot | undefined {
   else if (data.filter) name = 'status.' + data.filter
   else if (data.tab) name = 'category.' + data.tab
   else if (data.knowledgeSection) name = 'library.' + data.knowledgeSection
+  if (!name && area === 'center') name = Object.keys(toolbars).find((key) => node.matches(toolbars[key as keyof typeof toolbars]))
   if (name && knownGuide(name)) return { name, area }
 }
 

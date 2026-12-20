@@ -15,9 +15,47 @@ const aliases: Partial<Record<GuideName, string[]>> = {
   right: ['右侧栏', '右侧屏', '右边栏', '右边面板'],
   bottom: ['底部面板', '底栏', '下面面板', '下方面板', '下边面板', '底部栏'],
   new: ['新建会话', '新建工作', '再开一个', '新建当前应用', '新会话'],
-  order: ['最近使用', '按工作区', '会话分组', '会话排序', '会话排列', '列表排序', '目录视图', '显示方式', '展示方式', '排列方式', '分组方式', '排序方式', '切换排序'],
-  search: ['查找会话', '会话搜索', '搜会话', '找会话', '搜对话', '搜索对话', '找旧会话', '查找聊天记录', '搜索入口','翻旧会话','搜索按钮'],
-  query: ['关键词', '关键字', '查找框', '搜索栏', '搜索位置','搜索输入框','输入框','筛选框','过滤条件','输入过滤条件','输入筛选条件'],
+  order: [
+    '最近使用',
+    '按工作区',
+    '会话分组',
+    '会话排序',
+    '会话排列',
+    '列表排序',
+    '目录视图',
+    '显示方式',
+    '展示方式',
+    '排列方式',
+    '分组方式',
+    '排序方式',
+    '切换排序',
+  ],
+  search: [
+    '查找会话',
+    '会话搜索',
+    '搜会话',
+    '找会话',
+    '搜对话',
+    '搜索对话',
+    '找旧会话',
+    '查找聊天记录',
+    '搜索入口',
+    '翻旧会话',
+    '搜索按钮',
+  ],
+  query: [
+    '关键词',
+    '关键字',
+    '查找框',
+    '搜索栏',
+    '搜索位置',
+    '搜索输入框',
+    '输入框',
+    '筛选框',
+    '过滤条件',
+    '输入过滤条件',
+    '输入筛选条件',
+  ],
   'tab.knowledge': ['知识库标签', '知识库页签', '知识库'],
   'tab.files': ['文件标签', '文件页签', '文件'],
   'tab.work': ['工作标签', '工作页签', '对话页签'],
@@ -30,7 +68,15 @@ const aliases: Partial<Record<GuideName, string[]>> = {
   home: ['回到首页', '工作首页', '主页'],
   plugin: ['插件'],
   scheduled: ['计划任务'],
-  type: ['任务类型', '按类型', '类型选择', '类型筛选','下拉框'],
+  'scheduled.create': ['建定时任务', '建计划任务', '创建任务', '添加任务', '添加定时任务', '新任务按钮'],
+  'integrations.add': ['添加按钮', '添加插件', '加新插件', '添加技能', '添加连接', '添加工具', '添加入口'],
+  'integrations.market.plugins': ['市场按钮', '市场入口'],
+  'integrations.market.skills': ['市场按钮', '市场入口'],
+  'integrations.market.apps': ['市场按钮', '市场入口'],
+  'integrations.market.mcp': ['市场按钮', '市场入口'],
+  'knowledge.filter': ['筛选按钮', '文件筛选', '筛选入口', '筛选菜单'],
+  'knowledge.add': ['上传文件', '导入资料', '添加资料', '上传资料', '文件上传'],
+  type: ['任务类型', '按类型', '类型选择', '类型筛选', '下拉框'],
   'explore.usage': ['用量管理', '看额度', '用量', '剩余额度'],
   create: ['新建空白', '新建文档'],
   'library.files': ['资料文件'],
@@ -82,6 +128,16 @@ const tips: Record<GuideName, string> = {
   order: '可切换最近使用和按工作区分组',
   search: '用关键词查找之前的会话',
   query: '输入关键词可缩小当前列表范围',
+  'scheduled.create': '打开任务编辑页，填写执行时间和内容后可保存',
+  'integrations.add': '展开菜单，选择要添加的工具或连接',
+  'integrations.market.plugins': '查看市场上有哪些插件',
+  'integrations.market.skills': '查看市场上有哪些技能',
+  'integrations.market.apps': '查看市场上有哪些应用',
+  'integrations.market.mcp': '查看市场上有哪些工具',
+  'knowledge.filter': '可选择文件来源、格式和收藏状态',
+  'knowledge.add': '选择本机文件，添加到知识库',
+  'knowledge.next': '查看后一页的文件',
+  'knowledge.previous': '回到前一页的文件',
   new: '回到当前应用的起始页，新开一份工作',
   'recent-projects': '查看最近打开的项目',
   'tab.files': '在右侧查看文件',
@@ -106,8 +162,11 @@ function region(text: string): GuideArea | undefined {
 // For guidance only, compare pronunciation of a complete product role
 // to the short, fixed label on screen. A title, input or item name can
 // never contribute a candidate. Omit ambiguous matches from the hint.
+// Toolbar verbs must be literal. A page name and a preceding syllable
+// can otherwise sound like a create action across a word boundary.
+const toolbar = /^(scheduled|knowledge|integrations)\./u
 const labels=(Object.keys(guideNames) as GuideName[]).flatMap(name=>
-  [guideNames[name],...(aliases[name]??[])].map(normalize).map(t=>({name,t,spoken:/^\p{Script=Han}{3,12}$/u.test(t)?syllables(t):undefined})))
+  [guideNames[name],...(aliases[name]??[])].map(normalize).map(t=>({name,t,spoken:!toolbar.test(name)&&/^\p{Script=Han}{3,12}$/u.test(t)?syllables(t):undefined})))
 const slotsEqual = (a: GuideSlot, b: GuideSlot) => a.name === b.name && a.area === b.area
 const label = (s: GuideSlot) => guideAreas[s.area] + '的“' + guideNames[s.name] + '”'
 function candidates(text: string, options: readonly GuideSlot[],surface?:string) {
@@ -116,10 +175,18 @@ function candidates(text: string, options: readonly GuideSlot[],surface?:string)
   const body = normalize(text)
   // Resolve against the catalog first. Never substitute another item when
   // a *named* control is hidden, e.g. the whole app for its side-panel tab.
-  const heard=surface?'.'+syllables(body)+'.':''
-  const mentions = labels.filter(({t,spoken})=>body.includes(t)||spoken&&heard.includes('.'+spoken+'.'))
+  const heard = surface ? '.' + syllables(body) + '.' : ''
+  const mentions = labels.filter(({ t, spoken }) => body.includes(t) || (spoken && heard.includes('.' + spoken + '.')))
+  // Generic aliases such as "market button" may occur in the same
+  // noun phrase as a specific option. A hidden named option must not
+  // resolve to the visible option just because they share an alias.
+  const named = mentions.filter((m) => normalize(guideNames[m.name]) === m.t)
+  const concrete = mentions.filter(
+    (m) =>
+      !named.some((x) => x.name !== m.name && x.t !== m.t && mentions.some((y) => y.name === x.name && y.t === m.t)),
+  )
   const matched = new Set(
-    mentions.filter((m) => !mentions.some((x) => x.t !== m.t && x.t.includes(m.t))).map((m) => m.name),
+    concrete.filter((m) => !concrete.some((x) => x.t !== m.t && x.t.includes(m.t))).map((m) => m.name),
   )
   if (matched.has('bottom') || matched.has('tab.files') || matched.has('tab.work') || matched.has('tab.knowledge'))
     matched.delete('right')
@@ -160,6 +227,22 @@ function candidates(text: string, options: readonly GuideSlot[],surface?:string)
         Array.from(matched).some((k) => k.startsWith('category.') && k !== 'category.plugins'))
     )
       matched.delete('category.plugins')
+  }
+  // Resolve an action in its owner's toolbar before considering the
+  // app icon or tab. A missing action is never replaced by its parent.
+  const leaves = Array.from(matched).filter((key) => toolbar.test(key))
+  if (leaves.length) {
+    const [owner] = leaves[0]!.split('.')
+    const activeMarket = leaves.every((key) => key.startsWith('integrations.market.'))
+    if ((!activeMarket && leaves.length !== 1) || (surface && owner !== surface))
+      return { slots, known: true, found: [] }
+    const parents: Partial<Record<string, GuideName[]>> = {
+      scheduled: ['scheduled'],
+      knowledge: ['knowledge', 'tab.knowledge', 'tab.files', 'library.files'],
+      integrations: ['plugin', 'category.plugins', 'category.apps', 'category.skills', 'category.mcp'],
+    }
+    for (const p of parents[owner!] ?? []) matched.delete(p)
+    if (matched.size !== leaves.length) return { slots, known: true, found: [] }
   }
   const found = slots.filter(({ slot }) => matched.has(slot.name))
   return { slots, known: matched.size > 0, found }

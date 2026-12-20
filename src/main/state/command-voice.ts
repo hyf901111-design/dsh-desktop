@@ -37,6 +37,16 @@ function possibleRevision(text:string) {
 // admit open dictation, document edits or control names supplied by a model.
 function sceneProof(raw: string) {
   if (typeof raw !== 'string' || !raw || raw.length > 120) return
+  // A user who explicitly keeps control and asks where to click
+  // can receive a hint only. A later click must be a separate turn.
+  if (
+    guideIntent(raw) === 'locate' &&
+    /我自己|自己来/u.test(raw) &&
+    !/说|问我|转述|说过|等一|不要指|不要标|别指|撤回|不对|停止|取消|算了|密码|密钥|验证码|上传|授权|删除|提交/u.test(
+      raw,
+    )
+  )
+    return 'guide:' + String(guideReference(raw))
   const layout = layoutProgram(raw)
   if (layout?.keep.length) return JSON.stringify(layout)
   const facts = shellFacts(raw)
