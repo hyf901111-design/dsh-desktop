@@ -69,8 +69,11 @@ export function shellFacts(raw: string): InterfaceFact[] | undefined {
 
 function singleProperty(text: string): InterfaceFact[] | undefined {
   const body = text.replace(end, '')
+  // A singular active page and a list of open tabs are different facts.
+  // In particular a conjunction introducing another pane is not "all tabs".
+  if(rightSide.test(body)&&/^(?:这会儿|现在|当前|目前)?(?:显示|看|选中|停在|打开|激活|切到)(?:着|的)?(?:是|在)?哪(?:一|个|一个|一张)?(?:页|个页签|页签|标签页|选项卡)$/u.test(body.replace(rightSide,'')))return ['tab']
   const visible =
-    /^([左右](?:侧|边|手边|面)|底(?:部|下))(?:的)?(?:面板|栏|侧屏|侧栏|侧边栏|屏|抽屉)?(?:现在|目前|这会儿)?(?:还|已经|是|仍然|还在|依然|是不是){0,2}(?:开着|关着|收着|展开着?|打开着?|关了|收起了?|合上了?|折叠了?)(?:了)?(?:吗|么|没|没有|吧|对吧|对不对)$/u.exec(
+    /^([左右](?:侧|边|手边|面)|底(?:部|下))(?:的)?(?:面板|栏|侧屏|侧栏|侧边栏|屏|抽屉)?(?:现在|目前|这会儿)?(?:还|已经|是|仍然|还在|依然|是不是){0,2}(?:开着|关着|收着|展开着?|打开着?|关了|收起了?|合上了?|折叠了?)(?:了)?(?:吗|么|没|没有|吧|对吧|对不对|的不|不)$/u.exec(
       body,
     )
   if (visible) return [visible[1]!.startsWith('左') ? 'left' : visible[1]!.startsWith('右') ? 'right' : 'bottom']
@@ -128,9 +131,18 @@ function singleProperty(text: string): InterfaceFact[] | undefined {
 const subject =
   '([左右](?:边|侧|面|手边)?|底(?:部|下|边)?|下(?:方|边|面))(?:的|那|这|一|块|个){0,4}(?:侧边栏|侧栏|侧屏|栏|屏|面板|边栏|抽屉)'
 const verb = '(展开|打开|显示|露出来|恢复显示|恢复|收起来|收起|藏起来|折叠|关掉|关闭|隐藏|合上|收回去|收好)'
-const objectFirst = new RegExp('^' + subject + '(?:也|再|先|帮我|给我|给|替我){0,3}' + verb, 'u')
+const objectFirst = new RegExp('^' + subject + '(?:也|再|先|帮我|给我|给|替我|一起|顺便){0,3}' + verb, 'u')
 const verbFirst = new RegExp('^' + verb + '(?:一下)?' + subject, 'u')
 
+// A complete assignment can end immediately before the next control.
+ // Only the structural noun after a fixed tab label may be homophonic.
+function tabPrefix(words:string){
+  if(!rightSide.test(words))return
+  const rest=words.replace(rightSide,'')
+  const assignment=/^(?:边)?(?:换|调|改|切换?|选择?)(?:成|回|到|为)?(?:看|显示|打开)?(?:一下)?(知识库|文件|工作|对话)的?(?:这|那)?(?:一)?(?:个|张)?(标签页?|选项卡|页签|[\p{Script=Han}]{1,2}?)(?=$|然后|再|接着|顺便|还要|同时|并|还有|也|把|将|帮我|替我|给我|先|、|[左右底下](?:部|边|侧|下|方|面))/u.exec(rest)
+  if(!assignment||!['标签','标签页','选项卡','页签','页'].some(label=>sameLabel(assignment[2]!,label)))return
+  return {tab:tabNames[assignment[1] as keyof typeof tabNames],rest:rest.slice(assignment[0].length)}
+}
 export function shellChanges(raw: string): ShellChange[] | undefined {
   if (raw.length > 96 || !/[左右底下]/u.test(raw) || /[?？吗呢]/u.test(raw)) return
   let text = clean(raw).replace(opening, '').replace(end, '')
@@ -150,8 +162,14 @@ export function shellChanges(raw: string): ShellChange[] | undefined {
   }
   const commands: ShellChange[] = []
   while (text && commands.length < 3) {
-    const prefix = text.match(/^(?:然后|再|接着|还要|同时|并且|并|还有|也|把|将|帮我|替我|给我|先|、){0,5}/u)![0]
+    const prefix = text.match(/^(?:然后|再|接着|还要|同时|并且|并|还有|也|把|将|帮我|替我|给我|先|顺便|、){0,5}/u)![0]
     text = text.slice(prefix.length)
+    const tab = tabPrefix(text)
+    if (tab) {
+      commands.push({ kind: 'tab', tab: tab.tab })
+      text = tab.rest
+      continue
+    }
     const match = objectFirst.exec(text)
     const head = match ?? verbFirst.exec(text)
     if (!head) return
@@ -162,5 +180,5 @@ export function shellChanges(raw: string): ShellChange[] | undefined {
     commands.push({ kind: 'panel', panel, open })
     text = text.slice(head[0].length)
   }
-  return !text && commands.length >= 2 ? commands : undefined
+  return !text && (commands.length >= 2||commands[0]?.kind==='tab') ? commands : undefined
 }

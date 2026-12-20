@@ -2,6 +2,7 @@ import { it, expect, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { watchCommandBrake } from '../src/main/quick-command/client-brake'
 import { ClientLive } from '../src/main/quick-command/client-live'
+import { interfacePlan } from '../src/main/quick-command/interface-intent'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import { CommandController, type CommandView } from '../src/main/quick-command/controller'
 import type { InterfaceSnapshot } from '../src/shared/command-interface'
@@ -191,4 +192,32 @@ it('stops on two unmodified presses in the same window and never consumes Escape
   off()
   expect(control.eventNames()).toEqual([])
   expect(preventDefault).not.toHaveBeenCalled()
+})
+
+it('answers a current tab and bottom status separately, and bins view changes by owner even without a pause', async () => {
+  const state = {
+    surface: 'home',
+    token: '1',
+    shell: { bottom: true, left: true, right: true, tab: 'files' as const, recent: true },
+    fields: {},
+    facts: { tab: '当前文件', bottom: '底部已展开', tabs: '打开了工作、文件' },
+  }
+  expect(interfacePlan('右边看的是哪一页，还有底部面板现在是展开的不？', state)).toEqual({
+    facts: ['tab', 'bottom'],
+    steps: [],
+  })
+  expect(interfacePlan('把左侧栏的绘画排列调成按工作分组，麻烦了', state).steps).toEqual([
+    { go: { kind: 'order', recent: false } },
+  ])
+  const steps = [{ go: { kind: 'tab', tab: 'knowledge' } }, { go: { kind: 'panel', panel: 'bottom', open: false } }]
+  expect(interfacePlan('请把右侧切回知识库页顺便把底下面板一起收起来，行不？', state).steps).toEqual(steps)
+  expect(interfacePlan('麻烦把右侧切回知识库页底部面板也收起来哈', state).steps).toEqual(steps)
+  expect(interfacePlan('把底部面板收起来再把右边调到知识库标签页', state).steps).toEqual([...steps].reverse())
+  for (const text of [
+    '把右边切到文件页签，底部面板展开之后又收起来',
+    '把右边切到知识库页然后把右侧屏收起',
+    '把右边切回工作页，底下的面板保持原样，再全部删掉',
+  ]) {
+    expect(() => interfacePlan(text, state), text).toThrow()
+  }
 })

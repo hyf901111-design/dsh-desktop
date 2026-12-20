@@ -1,5 +1,6 @@
 import { guideAreas, guideNames, type GuideSlot, type GuideArea, type GuideName } from '../../shared/command-guide'
 import type { InterfaceProbe, InterfaceSnapshot } from '../../shared/command-interface'
+import { syllables } from './interface-sounds'
 import { classify, type Interpret } from './interface-choice'
 import { guideIntent, type GuideRequest } from './guide-intent'
 
@@ -13,9 +14,9 @@ const aliases: Partial<Record<GuideName, string[]>> = {
   right: ['右侧栏', '右侧屏', '右边栏', '右边面板'],
   bottom: ['底部面板', '底栏', '下面面板', '下方面板', '下边面板', '底部栏'],
   new: ['新建会话', '新建工作', '再开一个', '新建当前应用', '新会话'],
-  order: ['最近使用', '按工作区', '会话分组', '会话排序', '会话排列', '列表排序', '目录视图', '显示方式', '切换排序'],
+  order: ['最近使用', '按工作区', '会话分组', '会话排序', '会话排列', '列表排序', '目录视图', '显示方式', '展示方式', '排列方式', '分组方式', '排序方式', '切换排序'],
   search: ['查找会话', '会话搜索', '搜会话', '找会话', '搜对话', '搜索对话', '找旧会话', '查找聊天记录', '搜索入口','翻旧会话','搜索按钮'],
-  query: ['关键词', '关键字', '查找框', '搜索栏', '搜索位置','搜索输入框','输入框','筛选框'],
+  query: ['关键词', '关键字', '查找框', '搜索栏', '搜索位置','搜索输入框','输入框','筛选框','过滤条件','输入过滤条件','输入筛选条件'],
   'tab.knowledge': ['知识库标签', '知识库页签', '知识库'],
   'tab.files': ['文件标签', '文件页签', '文件'],
   'tab.work': ['工作标签', '工作页签', '对话页签'],
@@ -67,6 +68,11 @@ function region(text: string): GuideArea | undefined {
   if (/弹窗|对话框/u.test(text)) return 'dialog'
 }
 
+// For guidance only, compare pronunciation of a complete product role
+// to the short, fixed label on screen. A title, input or item name can
+// never contribute a candidate. Omit ambiguous matches from the hint.
+const labels=(Object.keys(guideNames) as GuideName[]).flatMap(name=>
+  [guideNames[name],...(aliases[name]??[])].map(normalize).map(t=>({name,t,spoken:/^\p{Script=Han}{3,12}$/u.test(t)?syllables(t):undefined})))
 const slotsEqual = (a: GuideSlot, b: GuideSlot) => a.name === b.name && a.area === b.area
 const label = (s: GuideSlot) => guideAreas[s.area] + '的“' + guideNames[s.name] + '”'
 function candidates(text: string, options: readonly GuideSlot[],surface?:string) {
@@ -75,12 +81,8 @@ function candidates(text: string, options: readonly GuideSlot[],surface?:string)
   const body = normalize(text)
   // Resolve against the catalog first. Never substitute another item when
   // a *named* control is hidden, e.g. the whole app for its side-panel tab.
-  const mentions = (Object.keys(guideNames) as GuideName[]).flatMap((name) =>
-    [guideNames[name], ...(aliases[name] ?? [])]
-      .map(normalize)
-      .filter((t) => body.includes(t))
-      .map((t) => ({ name, t })),
-  )
+  const heard=surface?'.'+syllables(body)+'.':''
+  const mentions = labels.filter(({t,spoken})=>body.includes(t)||spoken&&heard.includes('.'+spoken+'.'))
   const matched = new Set(
     mentions.filter((m) => !mentions.some((x) => x.t !== m.t && x.t.includes(m.t))).map((m) => m.name),
   )

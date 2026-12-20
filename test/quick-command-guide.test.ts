@@ -121,3 +121,28 @@ it('can reconcile an explanation and a location request but refuses to cross ove
   expect(await t.ask('会话的显示方式这个按钮有什么用', '会话显示方式的图标在哪里')).toContain('没有点击')
   await expect(t.ask('切换一下会话的显示方式', '会话显示方式的图标在哪里')).rejects.toThrow('确认')
 })
+
+it('locates the visible order control by its purpose without waiting on a text model', async () => {
+  const t = exercise()
+  const answer = await t.ask(
+    '侧栏上切换列表展示方式那个按钮在哪儿，有什么用？',
+    '左上方那个切换绘画列表展示方式的图标在哪呢',
+  )
+  expect(answer).toContain('工作区分组')
+  expect(t.model).not.toHaveBeenCalled()
+  expect(t.navigate).not.toHaveBeenCalled()
+})
+
+it('checks complete on-screen guide labels phonetically without substituting a parent or an unavailable sibling', async () => {
+  const slots: GuideSlot[] = [
+    { name: 'status.completed', area: 'center' },
+    { name: 'status.paused', area: 'center' },
+    { name: 'scheduled', area: 'rail' },
+  ]
+  const t = exercise(slots)
+  const answer = await t.ask('任务里已暂停的入口在哪里？', '任务里以暂停的入口在哪里？')
+  expect(answer).toContain('已暂停')
+  expect(t.model).not.toHaveBeenCalled()
+  await expect(t.ask('任务里已暂停的入口在哪里？', '任务里已完成的入口在哪里？')).rejects.toThrow()
+  expect(t.navigate).not.toHaveBeenCalled()
+})

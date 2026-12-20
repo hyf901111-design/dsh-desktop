@@ -1,6 +1,6 @@
 import { clientCommands, type ClientControl } from '../../shared/command-navigation'
 import type { InterfaceSnapshot } from '../../shared/command-interface'
-import { adjacentLabel } from './interface-sounds'
+import { adjacentLabel, sameLabel } from './interface-sounds'
 import { splitReadback } from './interface-clauses'
 import { shellChanges } from './interface-shell'
 
@@ -16,7 +16,11 @@ const shellControl = (value: unknown): value is Control =>
 // The sidebar owns only the recency and workspace views. A calendar,
 // spreadsheet or arbitrary group-by field must never inherit this target.
 function sessionOrder(raw: string): Control | undefined {
-  const words = raw.replace(/^(?:麻烦你?|请你?|先|再|帮我|给我|把|将|现在){0,6}/u, '')
+  const words = raw
+    .replace(/^(?:麻烦你?|请你?|先|再|帮我|给我|把|将|现在){0,6}/u, '')
+    .replace(/^(左[边侧]边?栏的?)(..)(?=(?:列表)?(?:排列|排序|显示|分组|展示))/u, (all, edge, role) =>
+      sameLabel(role, '会话') ? edge + '会话' : all,
+    )
   const verb = '(?:改|切换?|调整?|换|设(?:置)?)(?:成|回|为|到)?'
   const scope = '(?:左[侧边](?:边?栏)?(?:的)?(?:会话(?:列表)?|列表)?|侧边栏(?:的会话)?|会话(?:栏|列表)?)'
   const grouped = words.match(
@@ -32,14 +36,21 @@ function sessionOrder(raw: string): Control | undefined {
   }
   const assignment = words.match(
     new RegExp(
-      '^(?:' + scope + '(?:的)?(?:显示方式|排列方式|模式)?' + verb + '|' + verb + scope + '(?:到|为|成)?)(.+)$',
+      '^(?:' +
+        scope +
+        '(?:的)?(?:(?:显示|展示|排列|排序|分组)(?:方式|模式)?|模式)?' +
+        verb +
+        '|' +
+        verb +
+        scope +
+        '(?:到|为|成)?)(.+)$',
       'u',
     ),
   )
   if (!assignment) return
   const mode = assignment[1]!.replace(/(?:的)?(?:模式|视图|方式)$/u, '')
   if (
-    /^(?:按(?:照)?)?(?:工作区|目录|项目)?分组(?:显示|排列|展示)?$|^(?:按(?:照)?)?(?:工作区|目录)(?:显示|排列|展示)?$/u.test(
+    /^(?:按(?:照)?)?(?:工作区?|目录|项目)?分组(?:显示|排列|展示)?$|^(?:按(?:照)?)?(?:工作区|目录)(?:显示|排列|展示)?$/u.test(
       mode,
     )
   )
@@ -52,6 +63,7 @@ function displaySeries(text: string) {
   if (!/分组|目录|最近|工作区/u.test(text) || /搜索|查找|输入|填入|[“「"《]/u.test(text)) return
   const parts = text
     .replace(/[。!！]*$/u, '')
+    .replace(/[,，]?(?:麻烦你?了?|谢谢你?)$/u, '')
     // Streaming transcripts often omit punctuation. Recover a boundary
     // only between a complete property and the next panel subject. Each
     // side must still resolve to exactly one closed shell control.
@@ -155,7 +167,9 @@ export function layoutSuggestion(text: string, view: InterfaceSnapshot) {
 export function shellSequence(text: string) {
   if (text.length > 162 || !/侧|屏|栏|底|页签|会话|两[边侧]|左边|右边/u.test(text)) return
   const turn = splitReadback(text)
-  const head = turn?.head ?? text
+  const body = turn?.head ?? text
+  const polite = body.replace(/[,，]?(?:行不|可以不|好不|成不)[。?!？!！]*$/u, '')
+  const head = polite !== body && shellChanges(polite)?.length ? polite : body
   if (/要是|哪|还是|或者|好像|上次|有人|确认|请问|是不是|是否|只读|查看|先看|看一下|告诉|[?？吗呢]/u.test(head)) return
   const layouts = displaySeries(head)
   if (layouts && !layouts.length) return { targets: [], report: '', conflicts: true }
