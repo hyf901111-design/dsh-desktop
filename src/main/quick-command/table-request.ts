@@ -1,6 +1,7 @@
 import { matrixQuery,numberLimit,quotedHeader,literalHeader,type Limit,type MatrixQuery } from './table-constraints'
 import { tableInquiry, type Inquiry } from './table-inquiry'
 import { distribute, operation } from './table-distribution'
+import { spokenGrid } from './spoken-grid'
 import { numericSubject, scalarGrouping } from './office-speech'
 import { officeQuantity } from './office-numbers'
 
@@ -82,7 +83,8 @@ export function tableRequest(input: string): TableRequest | undefined {
       return
     return { kind: 'value', target: correction[1]! }
   }
-  const inquiry = tableInquiry(words)
+  const reduced=tableInquiry(words)
+  const inquiry = reduced?.selection.by==='predicate'&&reduced.selection.category ? reduced : spokenGrid(words) ?? reduced
   if (inquiry) return inquiry
   const readMatrix=matrixQuery(words)
   if(readMatrix)return readMatrix

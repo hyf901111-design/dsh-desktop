@@ -6,6 +6,8 @@ const missing = '没能确定你问的是哪一列数字，请再说一下表头
 const plain = /^[\p{L}\d·_.（）()-]{1,40}$/u
 export function categories(category: string) {
   const names = [category]
+  const stem = /^([\p{L}]{2,16})(?:名称|类别|品类|分类|名字)$/u.exec(category)?.[1]
+  if(stem) names.push(stem)
   names.push(...Array.from('个家位名台条座组处项种间辆件笔张趟批').map((unit) => unit + category))
   if (/^\p{Script=Han}次$/u.test(category)) names.push(category.slice(0, -1))
   return names

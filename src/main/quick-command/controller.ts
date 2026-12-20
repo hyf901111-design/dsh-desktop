@@ -10,6 +10,7 @@ import { cleanSpeech, stopCommand } from './utterance'
 import { confirmedTranscript, focusedNavigation, endListening, sendRequestKey, VoiceIntent, withoutAddress, type PrefixSyntax } from './voice-intent'
 import { GameControls, type GameTarget } from './game'
 import { inspectionProof, sameDeckCheck } from './editor-inspection'
+import { tableRequest } from './table-request'
 import { deniedWork, inquiryOnly, namedModes, sameBinding, workAdmission, workCandidate, type WorkRequest, type WorkTransition } from './workspace-intent'
 import { preservesOtherFields } from './workspace-fields'
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
@@ -134,6 +135,10 @@ export class CommandController {
   private admitsUI(text: string, mode?: string, allowSimple = false, syntax: PrefixSyntax = {}) {
     if (!this.clientUI || officeAttempt(text)) return false
     if (this.clientUI.acceptsChoice?.(text)) return true
+    if(mode==='spreadsheet'){
+      const q=tableRequest(text)
+      if (q && ['numbers','inquiry','match','whichMatch','countedSum','lookup'].includes(q.kind)) return false
+    }
     return (syntax.ui ??=
       !!guideIntent(text) ||
       !!pointedChoice(text) ||

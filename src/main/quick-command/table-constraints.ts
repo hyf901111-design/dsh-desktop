@@ -20,7 +20,7 @@ export function numberLimit(raw: string): Limit | undefined {
   const word = m[1]!
   const op = /^(?:不少于|不低于|至少|大于等于|不小于|达到)$/u.test(word)
     ? 'ge'
-    : /^(?:不|最多|小于等于)/u.test(word)
+    : /^(?:不(?:超|高于|多于|大于)|最多|小于等于)/u.test(word)
       ? 'le'
       : /^(?:超|大于|高于|多于)/u.test(word)
         ? 'gt'

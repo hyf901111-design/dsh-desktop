@@ -61,3 +61,22 @@ it('compares numerical assignments only after separating proper nouns and the nu
     changes: [{ op: 'subtract', target: '一号库的入库数', amount: 37.5 }],
   })
 })
+
+it('keeps strict and inclusive comparisons distinct, even at signed or decimal boundaries', () => {
+  for (const [token, op] of [
+    ['不足八', 'lt'],
+    ['不超过八', 'le'],
+    ['不低于八', 'ge'],
+    ['多于八', 'gt'],
+  ] as const)
+    expect(numberLimit(token)).toEqual({ op, value: 8 })
+  expect(tableRequest('算一算延时低于负二点五的线路占比是多少')).toMatchObject({
+    kind: 'inquiry',
+    op: 'share',
+    selection: { conditions: [{ field: '延时', limit: { op: 'lt', value: -2.5 } }] },
+  })
+})
+it('does not fuse a distribution, an inconsistent comma or a signed decimal into a single amount', () => {
+  for (const input of ['货站的货量调至2,30', '货站的货量调至2,3,400', '货站的货量调至1,300和2', '货站的货量调至-0,025'])
+    expect(tableRequest(input), input).toBeUndefined()
+})

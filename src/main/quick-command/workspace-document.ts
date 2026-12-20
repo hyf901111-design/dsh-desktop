@@ -119,7 +119,7 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
       // either orientation. Only the measure slots describe that axis.
       const metricNames = (typed: WorkScope['tableRequest']) =>
         typed?.kind === 'inquiry'
-          ? typed.measures.join(' ')
+          ? [...typed.measures,...(typed.selection.by==='predicate'?typed.selection.conditions.map(c=>c.field):[])].join(' ')
           : typed?.kind === 'numbers'
             ? typed.changes.map((c) => c.target.split('的').at(-1)).join(' ')
             : typed?.kind === 'value' || typed?.kind === 'history'

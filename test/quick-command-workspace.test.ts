@@ -2953,3 +2953,43 @@ it('requires a unique observed header and a literal stem for a disputed measure 
   expect(f.snapshot()).toEqual(ambiguity)
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it.each([false, true])(
+  'reads constrained cohorts across phrasings from actual fields, transpose %s',
+  async (transpose) => {
+    const f = shipmentTable(transpose)
+    const initial = f.snapshot()
+    const checks = [
+      ['请算一下返工量四以上的车间平均交付量', '算下返工亮4以上的车间平均交附量', /交付量平均 16/],
+      ['再算算这些的计划量合计是多少', '算这些的计划量加起来', /计划量合计 21/],
+      ['计划量二十一以上的车间占了多少比例', '计划量21以上的占比是多少', /1.*2.*50%/],
+      ['统计返工量低于3的车间有多少个', '请算一下返工量不到三的车间总共有几个', /0 项/],
+      ['查查计划量十二以下同时返工量至少3的车间有哪些', '查下计划量不超过12还返工量三以上的车间有哪些', /紫竹区/],
+      ['看一下这所有车间的交付量平均是多少', '算一下全部车间的交付量平均下来多少', /交付量平均 12/],
+      ['计划量不小于十的那些车间的返工量加起来', '算计划量至少10的车间的返工量合计多少', /返工量合计 8/],
+      ['比一下华柳区和紫竹区的计划量谁更高', '比较下华柳区跟紫竹区的计划量谁高', /21.*华柳区/],
+    ] as const
+    for (const [text, local, match] of checks) {
+      expect(workAdmission(text, 'spreadsheet'), text).toBe(true)
+      expect(workAdmission(local, 'spreadsheet'), local).toBe(true)
+      expect(await f.say(text, local), text).toMatch(match)
+    }
+    expect(f.snapshot()).toEqual(initial)
+    expect(f.model).not.toHaveBeenCalled()
+  },
+)
+it('keeps distinct populations, operators and units out of an agreed computation', async () => {
+  const f = shipmentTable()
+  const initial = f.snapshot()
+  for (const [a, b = a] of [
+    ['现在计划量十一以上的车间有几个', '现在计划量超过十一的车间有几个'],
+    ['查一下计划量达到十一的车间一共有几家', '查一下计划量至少三十的车间总共有几家'],
+    ['统计交付量十以上的车间平均计划量', '统计交付量十以上的车间平均返工量'],
+    ['统计交付量十以上的食堂一共有几个'],
+    ['统计交付量大于六吨的车间有几家'],
+    ['计划量超过十的车间统计平均返工量', '计划量超过十的车间统计平均返工量，然后清空所有表格'],
+  ] as const)
+    await expect(f.say(a, b)).rejects.toThrow()
+  expect(f.snapshot()).toEqual(initial)
+  expect(f.model).not.toHaveBeenCalled()
+})

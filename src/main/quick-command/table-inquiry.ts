@@ -1,7 +1,7 @@
 import { predicates, satisfies, type Test } from './table-constraints'
 import { categories } from './table-question'
 
-type Reduction = 'sum' | 'mean' | 'gap' | 'values' | 'min' | 'max'
+type Reduction = 'sum' | 'mean' | 'gap' | 'values' | 'min' | 'max' | 'count' | 'list' | 'share'
 type Selection =
   | { by: 'names'; labels: string[] }
   | { by: 'predicate'; conditions: Test[]; category?: string }
@@ -121,6 +121,42 @@ export function evaluateInquiry(request: Inquiry, matrix: Matrix, previous?: Rea
       return row
     })
     if (new Set(hits).size !== hits.length) throw Error(bad)
+  }
+  if (op === 'list' || op === 'count' || op === 'share') {
+    if (selection.by !== 'predicate' || !selection.conditions.length || columns.length || !rows.length) throw Error(bad)
+    const result = '符合条件的' + category + '共 ' + hits.length + ' 项'
+    const details =
+      hits.length === 1 && op === 'list'
+        ? '（' +
+          selection.conditions
+            .map((test) => {
+              const field = numeric(test.field)
+              return field.name + ' ' + field.values[hits[0]!.index - 1]
+            })
+            .join('，') +
+          '）'
+        : ''
+    const summary =
+      op === 'share'
+        ? '（' +
+          hits.length +
+          '/' +
+          rows.length +
+          '），占 ' +
+          Number(((100 * hits.length) / rows.length).toFixed(2)) +
+          '%'
+        : op === 'list' && hits.length
+          ? '，' +
+            hits
+              .slice(0, 8)
+              .map((t) => t.name)
+              .join('、') +
+            (hits.length > 8 ? '等' : '')
+          : ''
+    return {
+      answer: result + summary + details,
+      ...(hits.length && { subset: { seriesBy, indices: hits.map((h) => h.index) } }),
+    }
   }
   if (!hits.length) return { answer: '没有符合筛选条件的记录' }
   const oneColumn = columns.length === 1

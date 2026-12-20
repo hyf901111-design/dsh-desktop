@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { adjacentLabel } from './interface-sounds'
 import { gridSound } from './office-speech'
 import type { TableRequest } from './table-request'
 
@@ -67,6 +68,19 @@ const overlap = (reference: string, heard: string) =>
 // require a unique pronunciation and, for writes, a literal witness or a
 // tonal match with a shared stem in addition to a literal record name.
 export function alignTableNames(first: TableRequest, second: TableRequest, names?: Names) {
+  // An unqualified population means the record axis of this table. Keep
+  // any explicit category as a constraint, even if only one reading names it.
+  if (
+    first.kind === 'inquiry' &&
+    second.kind === 'inquiry' &&
+    first.selection.by === 'predicate' &&
+    second.selection.by === 'predicate'
+  ) {
+    const left = first.selection.category,
+      right = second.selection.category
+    if (left && !right) second = { ...second, selection: { ...second.selection, category: left } }
+    if (!left && right) first = { ...first, selection: { ...first.selection, category: right } }
+  }
   const slots: { axis: Axis; name: string }[] = []
   const a = transform(first, (axis, name) => {
     slots.push({ axis, name })
@@ -88,8 +102,19 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
     const exact = left === right
     if (!exact || (names && axis === 'measures' && !names.measures.includes(left))) {
       const phrase = gridSound(left, false)
-      if (!phrase || phrase !== gridSound(right, false)) valid = exact && valid
-      else if (names) {
+      if (!phrase || phrase !== gridSound(right, false)) {
+        // An adjacent vowel can confirm a fully literal header only in
+        // a read. Two different existing columns must never coalesce.
+        if (!editing && axis === 'measures' && left.length >= 3 && adjacentLabel(left, right)) {
+          if (names) {
+            const choices = names.measures.filter((s) =>
+              [left, right].some((raw) => s === raw || adjacentLabel(s, raw)),
+            )
+            if (choices.length !== 1 || !choices.some((s) => s === left || s === right)) valid = false
+            else name = choices[0]!
+          }
+        } else valid = exact && valid
+      } else if (names) {
         const options = names[axis].filter((s) => gridSound(s, false) === phrase)
         const literal = options[0]
         const anchor = chosen.at(-1)?.replace(/[这那](?:一|1)?[行列]$/u, '')
