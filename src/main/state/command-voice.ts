@@ -138,6 +138,14 @@ export class CommandVoice {
   private guideHold?: ReturnType<typeof pendingGuideQualifier>
   private reading?: ReturnType<typeof observation>
   private proof?: string
+  private pairedReview = false
+  // A missing final question mark can be reconsidered only on an
+  // already held, two-witness document question. A terminal withdrawal,
+  // revision, ordinary voice clip or local-only command has no proof.
+  matchesInspection(text: string) {
+    return !!(this.pairedReview && this.ended && this.held && !this.invalid && !this.vetoed &&
+      this.proof && this.proof === inspectionProof(text) && this.active() && this.canStream(text))
+  }
   private approvedGuide(text: string) {
     if (this.reading && observation(text) !== this.reading) return false
     if (this.guideHold === 'input-control')
@@ -233,6 +241,7 @@ export class CommandVoice {
       !this.canStream(proof===sceneProof(witness) ? witness : peer)
     )
       return this.reset(true)
+    this.pairedReview = !!witness && !!peer
     this.proof = proof
     this.held = true
     this.frame(tail, true)
@@ -402,6 +411,7 @@ export class CommandVoice {
     this.guard = undefined
     this.guideHold = undefined
     this.reading = undefined
+    this.pairedReview = false
     this.proof = undefined
     this.questionHeld = false
     this.prefix = this.approvedPrefix = ''

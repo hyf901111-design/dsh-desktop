@@ -720,6 +720,7 @@ test('prevents a withdrawn partial from resurfacing as a different imperative on
   }
   assert.equal(events.filter(e=>e.type==='command-reset').length,3)
   assert.equal(events.filter(e=>e.type==='input-incomplete').length,3)
+  assert.equal(events.some(e=>e.reviewText!==undefined),false)
   assert.equal(events.some(e=>e.type==='utterance'),false)
   native.cancel(id)
 })

@@ -423,6 +423,14 @@ export class ResearchVoiceController {
     const capture = this.capture
     if (!capture || event.requestId !== capture.nativeRequestId || !this.currentActive(capture.active)) return
     const identity = { sessionId: capture.sessionId, requestId: capture.requestId }
+    // The native recognizer reports a clipped question as incomplete
+    // if the end-of-speech text loses its question mark. Keep it private
+    // unless the same document read was proved before the pause. detach
+    // must still confirm that read independently with the signed-in ASR.
+    if (event.type === 'input-incomplete' && capture.active.command && capture.state === 'transcribing' &&
+        typeof event.reviewText === 'string' && capture.commands?.matchesInspection(event.reviewText)) {
+      event = {type: 'utterance', requestId: event.requestId, text: event.reviewText}
+    }
     if (event.type === 'command-frame' || event.type === 'command-end' || event.type === 'command-reset') {
       if (event.type === 'command-reset') {
         if (capture.state === 'listening' && event.witness && typeof event.peer === 'string')

@@ -2454,3 +2454,58 @@ it('admits a native-held matrix check only with matching local and hosted operat
     }
   }
 })
+
+it('keeps a punctuation revision private until two in-process readings, the terminal text and cloud agree on a read', async () => {
+  const binding = { mode: 'spreadsheet', sessionId: 'orchard', ownerAccountId: 'qa', generation: 'live' }
+  const short = '比较各班的实到人数减去请假人数最多的班'
+  const sentence = '看下所有班的实到人数合计是多少'
+  for (const kind of [
+    'verified',
+    'withdrawn',
+    'no second reading',
+    'another field',
+    'another operation',
+    'missing',
+    'cloud mutation',
+  ]) {
+    const run = vi.fn(async (_input: any) => 'answer')
+    const f = commandCapture({ workspace: { current: () => binding, run } })
+    try {
+      startPhrase(f, sentence.slice(0, -2))
+      const stream = f.turns[0]!
+      const full = sentence + '？'
+      f.emit({
+        type: 'command-reset',
+        witness: kind === 'withdrawn' ? sentence + '等下，算了' : sentence.slice(0, -2),
+        peer: kind === 'no second reading' ? '' : full,
+        reviewTail: Buffer.alloc(1600),
+      })
+      f.emit({ type: 'state', state: 'transcribing' })
+      f.emit({
+        type: 'input-incomplete',
+        reviewText:
+          kind === 'missing'
+            ? undefined
+            : kind === 'another field'
+              ? sentence.replace('实到', '应到')
+              : kind === 'another operation'
+                ? short + '是哪个'
+                : sentence,
+      })
+      if (kind === 'verified' || kind === 'cloud mutation') {
+        await vi.waitFor(() => expect(stream.finished).toBe(true))
+        stream.receive({ type: 'final', text: kind === 'cloud mutation' ? '把请假人数改成2' : full })
+      }
+      if (kind === 'verified') {
+        await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+        expect(run.mock.calls[0]![0]).toMatchObject({ readOnly: true, binding })
+      } else {
+        await new Promise((r) => setTimeout(r, 65))
+        expect(run).not.toHaveBeenCalled()
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {
+      f.panel.dispose()
+    }
+  }
+})

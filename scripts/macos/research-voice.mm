@@ -579,7 +579,7 @@ static bool ConflictingCommand(NSString *text, NSString *witness) {
 }
 
 struct VoiceEvent {
-  std::string type, requestID, state, text, code, message, witness, peer;
+  std::string type, requestID, state, text, code, message, witness, peer, reviewText;
   double level = 0;
   bool clearSpeech = false;
   std::vector<int16_t> commandPcm;
@@ -600,6 +600,7 @@ static void DeliverEvent(napi_env env, napi_value callback, void *, void *data) 
   if (!event->requestID.empty()) SetString(env, object, "requestId", event->requestID);
   if (event->type == "state") SetString(env, object, "state", event->state);
   if (event->type == "partial" || event->type == "final" || event->type == "utterance") SetString(env, object, "text", event->text);
+  if (!event->reviewText.empty()) SetString(env, object, "reviewText", event->reviewText);
   if (!event->witness.empty()) {
     SetString(env, object, "witness", event->witness);
     SetString(env, object, "peer", event->peer);
@@ -729,6 +730,7 @@ struct CommandSpeech {
 @property(nonatomic) BOOL caution;
 @property(nonatomic) BOOL calculationOnly;
 @property(nonatomic,copy) NSString *reviewPeer;
+@property(nonatomic) BOOL questionReview;
 @property(nonatomic,copy) NSString *limitDraft;
 @property(nonatomic,copy) NSString *limitAlternate;
 @property(nonatomic, copy) NSString *state;
@@ -1111,6 +1113,11 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   session->heardAudio.store(false);
   session->soundRunSeconds = 0;
   os_unfair_lock_unlock(&session->audioLock);
+  // Preserve a possible punctuation-only revision for a main-process
+  // read check. The native event remains incomplete, never an utterance.
+  session.questionReview = review && eligible && !session->streamFailed && session.reviewPeer.length &&
+      ([session.reviewPeer rangeOfString:@"[?？]\\s*$" options:NSRegularExpressionSearch].location != NSNotFound ||
+       [session.transcript rangeOfString:@"[?？]\\s*$" options:NSRegularExpressionSearch].location != NSNotFound);
   if (eligible) [self commandFrame:samples session:session last:YES];
   session.reviewPeer = nil;
   if ((!eligible && session->streamed) || session->streamFailed) {
@@ -1307,6 +1314,9 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
         [text rangeOfString:@"^(?:停止监听|别听了|停止|取消|停一下)[。！!]*$"
                     options:NSRegularExpressionSearch].location == NSNotFound;
     event.type = conflict ? "input-incomplete" : "utterance";
+    if (conflict && session.questionReview && session.caution && !CommandCaution(text) &&
+        text.length && text.length <= 120) event.reviewText = text.UTF8String;
+    session.questionReview = NO;
     event.requestID = session.requestID.UTF8String;
     event.text = text.UTF8String;
     event.clearSpeech = session.clearSpeech;
