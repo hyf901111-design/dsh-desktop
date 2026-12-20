@@ -1,5 +1,6 @@
 import { spokenOrdinal } from '../../shared/command-navigation'
 import { fieldCommand, type FieldCommand } from './slide-fields'
+import { syllables } from './interface-sounds'
 import { fieldEdits } from './workspace-fields'
 
 // No page numbers or slide IDs are invented here. explicitPages and
@@ -8,6 +9,7 @@ type Location = { page: string; area?: 'left' | 'right' }
 export type SlideRequest = Location &
   (
     | { kind:'passage'; subject:string; heading?:string }
+    | { kind:'readPoint'; index:number; topic?:string }
     | { kind:'checkPoint'; index:number; anchor:string; subject:string }
     | FieldCommand
     | { kind: 'quantity' | 'relation'; subject: string }
@@ -70,10 +72,23 @@ export function slideRequest(raw: string): SlideRequest | undefined {
   const words = compact.replace(prefix, '')
   const hit = position.exec(words)
   if (!hit) return
-  const page = hit[1]!
+  const page = hit[1]!.replace(/第([一二两三四五六七八九十\d]+)页/u, (match, digits: string) => {
+    const ordinal = spokenOrdinal(digits)
+    return ordinal ? '第' + ordinal + '页' : match
+  })
   const area = hit[2] === '左' ? ('left' as const) : hit[2] === '右' ? ('right' as const) : undefined
   const tail = words.slice(hit[0].length)
   if (!tail) return
+  if (!neg.test(tail) && !edit.test(tail)) {
+    // A request to quote a numbered point is not an instruction to
+    // carry out any verb embedded in the point itself.
+    const query =
+      /^,?第([一二两三四五六七八九十\d]+)(?:条|点|项)(?:的?内容|原文)?(?:写的|写了|讲的|讲了|提到的|说的|说了)?(?:是)?(?:什么|啥|哪(?:种|类|个|项|一类|一种)([\p{Script=Han}A-Za-z]{1,12}?))(?:来着|呢)?[?]?$/u.exec(
+        tail,
+      )
+    const index = query && spokenOrdinal(query[1]!)
+    if (query && index) return { kind: 'readPoint', page, area, index, topic: query[2] }
+  }
   const addressed = fieldCommand(
     words.slice(hit[1]!.length).replace(/^(?:上|里)?的?(?:把|将)?/u, ''),
     raw,
@@ -177,4 +192,18 @@ export function slideControl(raw: string) {
       '',
     )
   if (request?.kind === 'font') return raw.replace(/[,，]?别太突兀[。!！ ]*$/u, '')
+}
+
+// A secondary decoder can render a two-syllable column label as an
+// ordinary noun. Permit a consonant-preserving pronunciation variant
+// for a literal read only. Re-parse the whole witness, including its
+// page, role and qualifiers. It cannot supply or change any content.
+export function corroboratingColumnRead(primary:SlideRequest|undefined,witness:string){
+  if(primary?.kind!=='fieldText'||!primary.side||primary.vertical||primary.anchor||witness.length>120)return
+  const token=/(?:页(?:的|上|里的|上的)?)(\p{Script=Han}{2})(?=的?(?:小标题|栏目标题|正文|标题))/u.exec(witness.replace(/\s+/gu,''))?.[1]
+  if(!token||/[左右不别撤换停]/u.test(token)||witness.split(token).length!==2)return
+  const sound=(s:string)=>syllables(s).replace(/^zou\./u,'zuo.').replace(/ang$/u,'an')
+  const candidates=['左栏','右栏','左边','右边','左侧','右侧','左列','右列'].filter(name=>sound(name)===sound(token))
+  if(candidates.length!==1||!candidates[0]!.startsWith(primary.side))return
+  return slideRequest(witness.replace(token,candidates[0]!))
 }

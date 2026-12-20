@@ -4,7 +4,7 @@ import { explicitMove, layoutQuestion } from './workspace-layout'
 import { calculationQuestion, rankingDimension, recentMeasure, savedMeasureQuestion, totalQuestion } from './workspace-questions'
 import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
 import { chartAgreement, spokenChart, sheetUndoKind, sheetUndoKinds, spokenDestination } from './workspace-tables'
-import { slideControl, literalFence, slideRequest, type SlideRequest } from './slide-request'
+import { corroboratingColumnRead, slideControl, literalFence, slideRequest, type SlideRequest } from './slide-request'
 import { attemptedHeader } from './table-constraints'
 import { rankWitness, tableControl, tableRequest, type TableRequest } from './table-request'
 import { isDeepStrictEqual } from 'node:util'
@@ -234,7 +234,7 @@ export class WorkspaceRunner {
     if (mode !== 'presentation' && (slideControl(request.text) || slideControl(request.local ?? ''))) return
     if (mode === 'presentation') {
       const section = slideRequest(request.text)
-      const other = slideRequest(request.local ?? '')
+      const other = slideRequest(request.local ?? '')??corroboratingColumnRead(section,request.local??'')
       if (section || other) {
         const write = section?.kind === 'point' || section?.kind === 'font' || section?.kind === 'fieldCopy'
         if (

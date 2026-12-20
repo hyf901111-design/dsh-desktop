@@ -2195,3 +2195,41 @@ it('never releases a partial exclusion until both finals corroborate the same pr
     }
   }
 })
+
+it('reviews a numbered point question across the native quote guard, never an action or conflicting item', async () => {
+  for (const mode of ['ok', 'cancel', 'shift', 'upgrade']) {
+    const binding = { mode: 'presentation', sessionId: 'plan', ownerAccountId: 'qa', generation: 'live' }
+    const run = vi.fn(async () => 'Inspection complete')
+    const f = commandCapture({ workspace: { current: () => binding, run } })
+    try {
+      const witness = '最后一页第二条说的是哪一种设备？'
+      startPhrase(f, '最后一页第二条')
+      const stream = f.turns[0]!
+      await vi.waitFor(() => expect(stream.frames).toHaveLength(1))
+      const peer = mode === 'cancel' ? witness + '先别操作' : witness
+      f.emit({ type: 'partial', text: witness })
+      f.emit({ type: 'command-reset', witness, peer, reviewTail: Buffer.alloc(1600) })
+      f.emit({ type: 'state', state: 'transcribing' })
+      f.emit({ type: 'utterance', text: witness })
+      if (mode === 'cancel') await vi.waitFor(() => expect(stream.signal.aborted).toBe(true))
+      else {
+        await vi.waitFor(() => expect(stream.finished).toBe(true))
+        stream.receive({
+          type: 'final',
+          text:
+            mode === 'shift'
+              ? witness.replace('二', '三')
+              : mode === 'upgrade'
+                ? '把最后一页第二条改成安全帽'
+                : '最后一页，第2条说的是哪一种设备？',
+        })
+        if (mode === 'ok') await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+        else await new Promise((r) => setTimeout(r, 80))
+      }
+      if (mode !== 'ok') expect(run).not.toHaveBeenCalled()
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {
+      f.panel.dispose()
+    }
+  }
+})

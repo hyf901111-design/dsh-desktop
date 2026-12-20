@@ -1,4 +1,5 @@
 import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
+import { slideRequest } from '../quick-command/slide-request'
 import { officeReference } from '../quick-command/office-reference'
 import {listEnvelope, finishesListGuard} from '../quick-command/list-envelope'
 import { canvasIntent, canvasHistoryRead, pendingCanvasGuard } from '../quick-command/canvas-intent'
@@ -48,6 +49,8 @@ function sceneProof(raw: string) {
     )
   )
     return 'guide:' + String(guideReference(raw))
+  const point=numberedRead(raw)
+  if(point)return JSON.stringify(point)
   const guardedList=listEnvelope(raw)
   if(guardedList?.keep.length)return JSON.stringify(guardedList)
   const layout = layoutProgram(raw)
@@ -69,7 +72,13 @@ function reviewProof(witness:string, peer:string){
   if(!plain(long).startsWith(plain(short)) || !/^(?:吗|呢|吧|呀|啊|嘛|对吧|是吧|对吗|对不对)$/u.test(plain(long).slice(plain(short).length)))return
   return first || other
 }
+function numberedRead(text: string) {
+  if (!/页.*第.*[条点项]/u.test(text)) return
+  const req = slideRequest(text)
+  return req?.kind === 'readPoint' ? req : undefined
+}
 function vetoTail(text:string,partial=false){
+  if(numberedRead(text))return false
   if(officeReference(text)||guideIntent(text)||canvasIntent(text)||partial&&(pendingCanvasGuard(text)||canvasHistoryRead(text,true))||qualifiedInterface(text,partial)||partial&&pendingViewQualifier(text))return false
   if(protectedTableRead(text)||recentMeasure(text)||partial&&pendingTableRead(text))return false
   if(withdrawnRequest(text))return true

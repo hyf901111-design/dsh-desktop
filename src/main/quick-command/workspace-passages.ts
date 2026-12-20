@@ -208,13 +208,18 @@ export async function resolveSlideRequest(
     if (hits.length !== 1) throw Error(noMatch)
     return { answer: location + ' 原文' + quote(hits[0]!, request.subject) }
   }
-  if (request.kind === 'checkPoint') {
+  if (request.kind === 'checkPoint'||request.kind==='readPoint') {
     const lists = items
       .filter((i) => i.field.role === 'body')
       .map((i) => list(i.field))
       .filter(Boolean)
     const row = lists.length === 1 ? lists[0]?.[request.index - 1]?.content : undefined
-    if (!row || !row.includes(request.anchor)) throw Error(noMatch)
+    if (!row) throw Error(noMatch)
+    if (request.kind === 'readPoint') {
+      if (request.topic && !row.includes(request.topic)) throw Error(noMatch)
+      return { answer: location + ' 第' + request.index + '项「' + clipped(row) + '」' }
+    }
+    if (!row.includes(request.anchor)) throw Error(noMatch)
     const present = row
       .split(/[，,；;。]/u)
       .some(

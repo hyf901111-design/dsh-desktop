@@ -2510,3 +2510,18 @@ it('releases a slow read-only field guess before a later exact request, even if 
   expect(await f.say('表里哪一个车间返工最多？')).toContain('华柳区')
   expect(f.snapshot()).toEqual(initial)
 })
+
+it('resolves a literal direction and numbered agenda item as a read, never moves to an adjacent target', async () => {
+  const f = trainingSlides()
+  const before = f.after()
+  const prompt = '帮我看一下第3页左栏的正文写了什么？'
+  expect(inquiryOnly({ text: prompt })).toBe(true)
+  expect(await f.say(prompt, '帮我看一下第三页走廊的正文写了什么')).toContain('新员工数')
+  for (const changed of ['右栏', '左边另外一栏', '左边的标题', '上次'])
+    await expect(f.say(prompt, prompt.replace('左栏', changed))).rejects.toThrow()
+  await expect(f.say(prompt, prompt.replace('3', '4'))).rejects.toThrow()
+  expect(await f.say('最后一页，第2项说的是哪种阀？', '最后一页第二项说的是哪种阀？')).toContain('查看隔离阀')
+  await expect(f.say('最后一页第二项说的是哪种工具？')).rejects.toThrow()
+  expect(f.after()).toEqual(before)
+  expect(f.model).not.toHaveBeenCalled()
+})
