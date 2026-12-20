@@ -121,3 +121,23 @@ it('makes short replies from an uninterrupted series readable without focusing t
     expect(more.hidden).toBe(true)
   } finally{window.close()}
 })
+
+it('renders inert desktop replies as plain text without invoking any panel controls', () => {
+  const read = path => readFileSync(new URL(path,import.meta.url),'utf8')
+  const { window } = new JSDOM(read('../src/main/quick-command/reply.html'), { runScripts:'outside-only' })
+  const ipc = Object.assign(new EventEmitter(), {send:vi.fn()})
+  window.require = id=>id==='electron'?{ipcRenderer:ipc}:{}
+  window.eval(read('../src/preload/quick-command.cjs'))
+  window.dispatchEvent(new window.Event('DOMContentLoaded'))
+  const reply=window.document.querySelector('[role="status"]')
+  ipc.emit('quick-command:reply',{},'<img src=x onerror=alert(1)>')
+  expect(reply.textContent).toBe('<img src=x onerror=alert(1)>')
+  expect(window.document.querySelector('img,button,input,[tabindex]')).toBeNull()
+  expect(window.getComputedStyle(reply).pointerEvents).toBe('none')
+  expect(window.getComputedStyle(reply).backgroundColor).toBe('rgb(0, 0, 0)')
+  expect(window.getComputedStyle(reply).color).toBe('rgb(255, 255, 255)')
+  ipc.emit('quick-command:reply',{},'')
+  expect(reply.textContent).toBe('')
+  expect(ipc.send).not.toHaveBeenCalled()
+  window.close()
+})

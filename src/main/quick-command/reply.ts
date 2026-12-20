@@ -1,0 +1,81 @@
+// Only an executor's settled result may produce a completion notice.
+// Speech previews, model output in flight and level ticks never enter here.
+export interface ReplyNotice {
+  line: string
+  client: boolean
+  error?: boolean
+  progress?: boolean
+}
+export type ReplySink = (notice?: ReplyNotice) => void
+
+function width(text: string) {
+  return Array.from(text).reduce((n, c) => n + (/^[\x20-\x7e]$/.test(c) ? 1 : 2), 0)
+}
+
+function shorten(text: string, units: number) {
+  if (width(text) <= units) return text
+  let line = ''
+  for (const c of text) {
+    if (width(line) + width(c) > units - 2) break
+    line += c
+  }
+  return line.trimEnd() + '…'
+}
+
+export function briefReply({ line, error, progress }: ReplyNotice, boundsWidth = 560) {
+  // A complete line in regular windows, up to two short lines on a small display.
+  const units = Math.max(18, Math.min(76, 2 * Math.floor((boundsWidth - 68) / 10)))
+  let text = line
+    .slice(0, 1200)
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b\u202a-\u202e\u2066-\u2069]+/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim()
+    .replace(/[。.]$/u, '')
+  if (!text) return ''
+  if (progress) return '正在核对…'
+  // Never put runtime errors, private URLs, paths, credentials or structured
+  // responses on the desktop. The full receipt stays in the command panel.
+  if (
+    /(?:https?|file):\/\/|(?:^|\s)\/(?:Users|home|private|tmp)\/|[a-z]:\\|(?:api[-_ ]?key|authorization|access[-_ ]?token|bearer|password|secret|sk-[a-z\d]{9})|error(?:\b|:)|^[{[]|<[^>]+>/iu.test(
+      text,
+    )
+  )
+    return error ? '没能完成，请查看 Siren 面板' : '请查看 Siren 面板中的结果'
+  const manual = /^第 \d+ 项「(.+?)」，[^。]+。已标出「([^」]+)」按钮，需要你点击确认(?:，尚未执行)?$/u.exec(text)
+  if (manual) {
+    const note = '已标出「' + manual[2] + '」，等你确认'
+    const left = units - width(note) - 2
+    return (left >= 6 ? shorten(manual[1]!, left) + ' · ' : '') + note
+  }
+  if (/^已标出/u.test(text) && /没有点击$/u.test(text))
+    return shorten(text.split(/[。，]/u)[0]!, units - 8) + '，未点击'
+  if (error && !/未|不|没有|稍后|已停止|请|需要|想选|失败|中止|无法|不能/u.test(text)) text = '未完成 · ' + text
+  // Remove boilerplate only. Keep units, quantities and negatives. Do not
+  // cut off the failure caveat after a partially successful action.
+  text = text
+    .replace(/^当前选择[^。]{1,24}。(?=第 \d+ 项|已开启|已启用)/u, '')
+    .replace(/(共 \d+ 个文件)，前 \d+ 个为.+$/u, '$1')
+    .replace(/^(?:所有文件|会话生成|文件资料)[^。]{0,32}。(?=当前列表共 \d+ 个文件。)/u, '')
+    .replace(/^当前列表共 \d+ 个文件。(?=.+(?:相差|占比|平均|最多|最少|合计|比例|更多))/u, '')
+    .replace(/^当前列表共 \d+ [条项]。(?=已|未|含|有)/u, '')
+    .replace(/^第 \d+ 项(?=[\p{L}「])/u, '')
+  if (width(text) > units) {
+    const parts = text.split(/[。；]/u).filter(Boolean)
+    const caveat = parts.find((p) => /^(?:但|仅|尚未|未能|无法|请|需要|没有|不确定|未完成)/u.test(p))
+    if (caveat) return shorten(caveat, units)
+    // A computed answer normally follows its operands. Keep it intact
+    // rather than spending the available space on the headers.
+    if (!error && parts.length>1) {
+      const result=parts[parts.length-1]!
+      if(/相差|占比|平均|最多|最少|合计|比例|更多|[\d.]+%|已保存|已核对/u.test(result)) {
+        if(width(result)>units-12)return shorten(result,units)
+        return shorten(parts.slice(0,-1).join('、'),units-width(result)-3)+' · '+result
+      }
+    }
+    if (parts.length > 1 && width(parts[0]!) < units - 4) {
+      const prefix = parts[0]!
+      return parts.length === 2 ? shorten(prefix + ' · ' + parts[1], units) : shorten(prefix + ' · 其余见面板', units)
+    }
+  }
+  return shorten(text, units)
+}

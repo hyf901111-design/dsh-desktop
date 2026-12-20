@@ -20,6 +20,8 @@ import type { InterfaceSnapshot } from '../../shared/command-interface'
 import { WorkspaceRunner, type EditorPosition } from './workspace'
 import type { WorkHost } from './workspace-host'
 import html from './panel.html?raw'
+import replyHtml from './reply.html?raw'
+import { createReplyOverlay, replyBounds } from './reply-overlay'
 import closeHtml from './close.html?raw'
 import mark from '../../shared/command-mark.svg?raw'
 import { commandBounds, overCommand, rowHeight, closeSize, overlap } from './placement'
@@ -306,6 +308,10 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
         catch{abort()}
       })
     },(target,signal)=>execution.control(target,signal),execution.clientFocused,planNavigation,work,live)
+    const replies = createReplyOverlay(BrowserWindow, window, host, webPreferences, replyHtml, () => {
+      const display = screen.getDisplayMatching(window.getBounds())
+      return replyBounds(display.workArea, screen.getCursorScreenPoint())
+    })
     const controller = new CommandController(voice, execution, state => {
       if (state.partial && !speaking && !state.running && !execution.clientFocused()) driver.warm()
       speaking = !!state.partial
@@ -322,7 +328,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     },bindGame,()=>{
       execution.clearContext()
       if (!contents.isDestroyed()) contents.send('quick-command:clear-numbers')
-    },planNavigation,workspace,clientUI)
+    },planNavigation,workspace,clientUI,replies.notify)
     const chord = 'Control+Alt+Space'
     let fallback = false
     function navigation(_: unknown, _url: string, inPlace: boolean, top: boolean) {
@@ -342,6 +348,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
       ipcMain.off('quick-command:scene',onScene)
       observeScene(false)
       armPointer(false)
+      replies.close()
       controller.dispose()
       driver.cool()
       if (fallback) globalShortcut.unregister(chord)

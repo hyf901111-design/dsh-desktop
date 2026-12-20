@@ -21,6 +21,7 @@ import { pairedInspection, protectedInterfaceRead } from './interface-speech'
 import { canvasIntent } from './canvas-intent'
 import { interfaceCandidate, interfaceVeto } from './interface-intent'
 import type { WorkspaceControl } from './workspace'
+import type { ReplyNotice, ReplySink } from './reply'
 
 export class ManualTakeover extends Error {}
 
@@ -95,8 +96,15 @@ export class CommandController {
     private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer' | 'clientFocused' | 'clearContext'>>, private draw: (state: CommandView) => void,
     bindGame:()=>GameTarget|undefined=()=>undefined, private onStop:()=>void=()=>{},
     private planNavigation?: PlanNavigation, private workspace?:WorkspaceControl,
-    private clientUI?:Pick<ClientInterface,'run'>&Partial<Pick<ClientInterface,'anticipate'|'acceptsChoice'|'clearChoice'|'unconfirmedList'>>) {
+    private clientUI?:Pick<ClientInterface,'run'>&Partial<Pick<ClientInterface,'anticipate'|'acceptsChoice'|'clearChoice'|'unconfirmedList'>>,
+    private reply?:ReplySink) {
     this.game=new GameControls(bindGame,message=>this.update({message}))
+  }
+
+  private feedback(notice?:ReplyNotice){
+    if(this.disposed)return
+    // The floating reply is optional. A display failure cannot change an operation's result.
+    try{this.reply?.(notice)}catch{ /* the command capsule still has the complete receipt */ }
   }
 
   private update(patch: Partial<CommandView>) {
@@ -345,6 +353,7 @@ export class CommandController {
     this.tableTopic=undefined
     this.cancelTasks()
     this.onStop()
+    this.feedback({line:'已停止',client:true})
     this.update({running:false,message:'已停止',error:false})
     this.displaySpeech('','已停止，继续聆听',1400)
     return true
@@ -605,8 +614,9 @@ export class CommandController {
     this.execution.clearContext?.()
     this.workspace?.invalidateUndo?.()
     if(this.view.workResults)this.update({message:'',workResults:undefined,error:false})
-    if (!busy) return
+    if (!busy) {this.feedback();return}
     this.cancelTasks()
+    this.feedback({line:hint,client:true})
     this.onStop()
     this.displaySpeech('', hint, 1600)
     this.update({running:false,error:false,message:''})
@@ -620,6 +630,7 @@ export class CommandController {
   }
 
   private cancelTasks(keepVoiceReference = false, keepChoice=false, retainBoard=false) {
+    if(this.task)this.feedback()
     if(!keepChoice)this.clientUI?.clearChoice?.(retainBoard)
     this.pending = []
     this.planning.abort()
@@ -643,6 +654,7 @@ export class CommandController {
     if (stopCommand(text)) {
       this.cancelTasks()
       this.onStop()
+      this.feedback({line:'已停止',client:false})
       this.update({running:false, message:'已停止', error:false})
       return
     }
@@ -686,6 +698,13 @@ export class CommandController {
         const task = this.task = new AbortController()
         this.activeWork = work
         this.activeUI=!!ui
+        const client = !!(ui || work || preferClient)
+        const slow = this.reply
+          ? setTimeout(() => {
+              if (this.task === task && !task.signal.aborted && !this.pending.length)
+                this.feedback({ line: '正在核对…', client, progress: true })
+            }, 450)
+          : undefined
         const next = this.pending[0]?.work
         if(work && next)this.workspace?.prepare?.(next,this.planning.signal)
         try {
@@ -696,6 +715,7 @@ export class CommandController {
             : work ? await this.workspace!.run(work,task.signal,progress)
             : await this.execution.run(text, task.signal, progress, () => this.forwardSpeech(), preferClient)
           if(!task.signal.aborted){
+            this.feedback({line:result,client})
             if(work||ui)this.workResult(result)
             else if(!this.pending.length)this.update({running:false,message:result,error:false,workResults:undefined})
           }
@@ -714,6 +734,7 @@ export class CommandController {
             this.intent.reset()
             task.abort()
             const message=error instanceof Error ? error.message.slice(0, 300) : '操作中断，请检查目标窗口'
+            this.feedback({line:message,client,error:true})
             if(work||ui){
               this.workResult(message,true)
               continue
@@ -725,6 +746,7 @@ export class CommandController {
             this.update({running:false,error:true,message,workResults:undefined})
           }
         } finally {
+          clearTimeout(slow)
           this.activeWork = undefined
           this.activeUI=false
           this.task = undefined
@@ -741,6 +763,7 @@ export class CommandController {
     this.pressed = false
     this.cancelTasks()
     this.onStop()
+    this.feedback({line:'已停止',client:false})
     this.update({running:false, message:'已停止', error:false})
   }
 

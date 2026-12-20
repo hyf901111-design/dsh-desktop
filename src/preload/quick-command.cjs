@@ -4,6 +4,13 @@ const { createCommandMarkMotion } = require('./command-mark.ts')
 
 window.addEventListener('DOMContentLoaded', () => {
   const $ = id => document.getElementById(id)
+  const reply = $('reply')
+  if (reply) {
+    ipcRenderer.on('quick-command:reply', (_, line) => {
+      reply.textContent = typeof line === 'string' ? line : ''
+    })
+    return
+  }
   const close = $('close')
   if (close) {
     close.onclick = () => window.close()
