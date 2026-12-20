@@ -3166,3 +3166,29 @@ it('requires a unique local word anchor for each disputed syllable and preserves
   expect(pairedCopy(body, body.replace('正文', '小标题'))).toBeUndefined()
   expect(pairedCopy(body, body + '，然后给我加一页')).toBeUndefined()
 })
+
+it('grounds two-word acoustic column names exclusively in a complete pair of live fields', async () => {
+  const f = trainingSlides(),
+    base = f.view(2)
+  const request = '第三页又蓝的小标题换成演练计划'
+  await f.say(request, request.replace('三', '3'))
+  expect(f.view(2).find((e) => e.id === 'east' && e.role === 'heading')?.text).toBe('演练计划')
+  expect(f.view(2).filter((e) => e.id !== 'east')).toEqual(base.filter((e) => e.id !== 'east'))
+  expect(f.model).not.toHaveBeenCalled()
+  const saved = f.after()
+  for (const other of [request.replace('又蓝', '左栏'), request.replace('三', '四'), request.replace('又蓝', '有蓝')]) {
+    await expect(f.say(request, other)).rejects.toThrow()
+    expect(f.after()).toEqual(saved)
+  }
+})
+
+it('keeps the service spelling for a new title phrase only with a stable old term and fully agreed sound', async () => {
+  const { pairedCopy, groundedWords } = await import('../src/main/quick-command/spoken-copy')
+  const make = (s: string) => '把第七页的右栏小标题写成' + s
+  const p = pairedCopy(make('码头汽笛巡查'), make('马头气笛巡查'))!
+  expect(groundedWords(p, '每日巡查')).toBe('码头汽笛巡查')
+  expect(() => groundedWords(p, '每日签到')).toThrow()
+  const r = pairedCopy(make('园区花镜'), make('园区花景'))!
+  expect(groundedWords(r, '园区全景')).toBe('园区花景')
+  expect(pairedCopy(make('开会后接人'), make('开会前接人'))).toBeUndefined()
+})

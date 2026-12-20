@@ -535,6 +535,13 @@ export async function singleFieldPlan(doc:WorkDocument,scope:WorkScope,text:stri
   if (scope.copy) {
     const [slideId, page] = [...doc.pages][0]!
     const { role, area } = scope.copy
+    if (scope.copy.pairedColumns) {
+      const slots = page.elements
+        .filter((el) => el.role === role)
+        .map((el) => el.area)
+        .sort()
+      if (slots.join() !== 'left,right') throw Error('需要一对明确的左右栏，请说出准确位置')
+    }
     const matches = page.elements.filter((el) => el.role === role && (!area || area === el.area))
     if (matches.length > 1) clarify(role, matches)
     const target = matches[0]

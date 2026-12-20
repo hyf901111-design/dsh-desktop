@@ -41,35 +41,65 @@ function read(raw: string) {
   return { role: body ? 'body' : role, area, words, address: address + label + verb + words, locator, column, verb }
 }
 
-export type SpokenCopy = { role: string; area?: 'left' | 'right'; address: string; words: string; other: string }
+export type SpokenCopy = {
+  pairedColumns?: boolean
+  role: string
+  area?: 'left' | 'right'
+  address: string
+  words: string
+  other: string
+}
 
 export function pairedCopy(primary: string, local: string): SpokenCopy | undefined {
   const a = read(primary),
     b = read(local)
   if (!a || !b || a.role !== b.role || a.area !== b.area || a.verb !== b.verb || a.words.length !== b.words.length)
     return
-  // A side syllable is never inferred from the other column, nor from
-  // words in the value. Require a literal side in at least one transcript.
-  if (a.column && a.locator?.[0] !== a.column[0] && b.locator?.[0] !== b.column?.[0]) return
+  // If neither transcript has a literal side, insist on the identical
+  // two-syllable locator (including tone), an absolute page in both,
+  // and both candidate fields being present in the live slide.
+  const pairedColumns = !!a.column && a.locator?.[0] !== a.column[0] && b.locator?.[0] !== b.column?.[0]
+  if (
+    pairedColumns &&
+    (!a.locator ||
+      a.locator !== b.locator ||
+      !a.column?.endsWith('栏') ||
+      ![a, b].every((part) => /第[一二三四五六七八九十两\d]+页/u.test(part.address)))
+  )
+    return
   let conflicts = 0
   for (let i = 0; i < a.words.length; i++) {
     const x = a.words[i]!,
       y = b.words[i]!
     if (x === y) continue
-    if (protectedWord.test(x + y) || phone(x, 'none') !== phone(y, 'none') || ++conflicts > 2) return
+    const temporal =
+      a.role === 'heading' &&
+      i > 1 &&
+      a.words[i + 1] === '的' &&
+      b.words[i + 1] === '的' &&
+      /[前后]/u.test(x) &&
+      !protectedWord.test(y) &&
+      phone(x) === phone(y)
+    if ((protectedWord.test(x + y) && !temporal) || phone(x, 'none') !== phone(y, 'none') || ++conflicts > 2) return
   }
   if (conflicts * 3 > a.words.length) return
-  return { role: a.role, area: a.area, address: a.address, words: a.words, other: b.words }
+  return { role: a.role, area: a.area, address: a.address, words: a.words, other: b.words, pairedColumns }
 }
 
-// The only allowed spelling repair is an existing contiguous term in
-// this field. If both alternatives occur, the name remains ambiguous.
+// Prefer an existing term in the addressed field. When the user supplies
+// a new qualifier for a repeated title term, keep the exact service spelling
+// only if the full title agrees phonetically, including tones.
 // Never source new words, numerals, directions or a negation from context.
 export function groundedWords(copy: SpokenCopy, previous: string) {
   if (/[\r\n]|^\s*(?:[•·●]|\d+[.、．])/u.test(previous)) throw Error('原字段包含分项，请说明要修改哪一项')
   const { words, other } = copy
   if (words === other) return words
   const chars = [...words]
+  const stable = chars.map((ch, i) => (ch === other[i] ? ch : '#')).join('')
+  const anchored = chars.some(
+    (_, i) => i > 0 && !stable.slice(i - 1, i + 1).includes('#') && previous.includes(stable.slice(i - 1, i + 1)),
+  )
+  const newQualifier = anchored && copy.role === 'heading' && copy.area && phone(words) === phone(other)
   for (let i = 0; i < words.length; i++) {
     const x = words[i]!,
       y = other[i]!
@@ -78,7 +108,9 @@ export function groundedWords(copy: SpokenCopy, previous: string) {
     for (let j = 0; j < previous.length; j++) {
       const ch = previous[j]!
       if (!/^\p{Script=Han}$/u.test(ch) || protectedWord.test(ch)) continue
+      const retained = anchored && previous.length === words.length && i === j && (ch === x || ch === y)
       if (
+        !retained &&
         (i === 0 || j === 0 || words[i - 1] !== previous[j - 1] || words[i - 1] !== other[i - 1]) &&
         (i + 1 === words.length ||
           j + 1 === previous.length ||
@@ -88,6 +120,7 @@ export function groundedWords(copy: SpokenCopy, previous: string) {
         continue
       if (ch === x || ch === y || phone(ch) === phone(x) || phone(ch) === phone(y)) found.add(ch)
     }
+    if (!found.size && newQualifier) continue
     if (found.size !== 1) throw Error('新文字里有不能核实的同音字，已保留原稿')
     chars[i] = [...found][0]!
   }
