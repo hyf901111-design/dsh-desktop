@@ -1,7 +1,7 @@
 import { spokenOrdinal } from '../../shared/command-navigation'
 import { fieldCommand, type FieldCommand } from './slide-fields'
 import { syllables } from './interface-sounds'
-import { fieldEdits } from './workspace-fields'
+import { fieldEdits, describesRewrite } from './workspace-fields'
 
 // No page numbers or slide IDs are invented here. explicitPages and
 // requestedSlides still resolve the address against the active deck.
@@ -117,7 +117,10 @@ export function slideRequest(raw: string): SlideRequest | undefined {
     if (!index || (line[3] && (!protect || protect === index))) return
     const quoted = quote.exec(line[2]!)?.slice(1).find(Boolean)
     const topic = /^(?:突出|强调|体现|围绕)?([\p{L}\d·]{3,32})的(?:表述|说法|表达(?:方式)?|措辞)$/u.exec(line[2]!)?.[1]
-    const value = quoted ?? topic
+    const literal = /^\p{Script=Han}{3,40}$/u.test(line[2]!) && !describesRewrite(line[2]!) &&
+      !/表达|说法|措辞|描述|换个|^更|口语|扩写|缩写|客观|有趣|文案|正式|简练|简单|一点|版本|适合|润色|概括|归纳|关于|一[段句个]|更[加短好]|原文|精简|突出|强调|重点|简洁|简短|意思|一下|一些|一点|尽量|翻译|内容|围绕|表述|改写|口吻|语气|风格|具体|专业|活泼|文字|例子|保持|不动|不变|[吗呢吧啊]$/u.test(line[2]!)
+      ? line[2] : undefined
+    const value = quoted ?? topic ?? literal
     if (
       !value ||
       !raw.includes(value) ||
@@ -129,7 +132,7 @@ export function slideRequest(raw: string): SlideRequest | undefined {
       )
     )
       return
-    return { kind: 'point', page, area, index, protect, value, rewrite: !quoted }
+    return { kind: 'point', page, area, index, protect, value, rewrite: !!topic && !quoted }
   }
   if (neg.test(tail) || edit.test(tail) || /[,:;]/u.test(tail)) return
   const query = tail.replace(/[?]+$/u, '')

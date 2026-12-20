@@ -2746,3 +2746,68 @@ it('refuses live homophones even when either spelling would point to a valid row
   expect(f.snapshot()).toEqual(before)
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it('projects page addresses before parsing field edits, retaining all original copy and positions', async () => {
+  const f = trainingSlides()
+  const cover = f.view(1)
+  const before = f.view(2)
+  const other = f.after().slides[3]
+  await f.say('麻烦把第三张幻灯片，左边那个小标题改成气象观测', '把第3页的左栏小标题换成气象观测')
+  expect(f.view(2)).toEqual(
+    before.map((t) => (t.id === 'west' && t.role === 'heading' ? { ...t, text: '气象观测' } : t)),
+  )
+  expect(f.view(1)).toEqual(cover)
+  expect(f.after().slides[3]).toEqual(other)
+  await f.say('封面的副标题换成随身补给', '把枫面副标题改为随身补给')
+  expect(f.view(1)[1]?.text).toBe('随身补给')
+  expect(f.view(1)[0]).toEqual(cover[0])
+  expect(await f.say('读一下第3张右边的正文', '帮我念一下第三页右侧的正文')).toContain('实际签到人数')
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('locates adjacent slides at execution time, never falls back to the current slide', async () => {
+  const f = trainingSlides()
+  const original = f.after()
+  expect(await f.say('下一张的右边小标题叫什么', '下一页右栏的小标题叫啥')).toContain('进入前')
+  f.focus(3)
+  await f.say('把上一张右侧的小标题换成演练', '把上一页右栏的小标题改为演练')
+  expect(f.view(2).some((t) => t.text === '演练' && t.role === 'heading')).toBe(true)
+  const after = f.after()
+  expect(after.slides[3]).toEqual(original.slides[3])
+  for (const [a, b] of [
+    ['下一张主标题换成蓝图'],
+    ['上一张主标题改成树屋', '下一页主标题改成树屋'],
+    ['给我把下一页的标题改为蓝图', '给我把这页的标题改为蓝图'],
+    ['第二张幻灯片标题改为月色', '第三页标题改为月色'],
+  ])
+    await expect(f.say(a!, b)).rejects.toThrow()
+  expect(f.after()).toEqual(after)
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('uses literal speech for a complete bullet and keeps the adjacent bullets, numbering and style intact', async () => {
+  const f = trainingSlides()
+  const old = f.view(3)
+  const command = '请把最后一张的第二条换成记录风速和风向'
+  await f.say(command, '把最后一页第2项改成记录风速和风向')
+  expect(f.view(3)).toEqual(
+    old.map((o, i) => (i === 1 ? { ...o, text: o.text.replace('查看隔离阀', '记录风速和风向') } : o)),
+  )
+  const copy = f.after()
+  await expect(f.say(command, command.replace('风向', '风力'))).rejects.toThrow()
+  expect(f.after()).toEqual(copy)
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('never sends disputed copy or a conflicting role to a planner for a guess', async () => {
+  const f = trainingSlides()
+  const before = f.after()
+  for (const [main, peer] of [
+    ['请把第三张右边小标题改成布设站点', '第三页右栏的小标题换成撤销站点'],
+    ['把第三张左栏的小标题换成防火检查', '第三页右边栏目标题换成防火检查'],
+    ['把第二页主标题换成冬季集合', '把第2张的副标题换成冬季集合'],
+    ['把第二页的副标题换成物资管理', '把第二页的副标题换成物资盘点'],
+    ['上一张标题换成五月', '上一页标题换成六月'],
+  ] as const)
+    await expect(f.say(main, peer)).rejects.toThrow()
+  expect(f.after()).toEqual(before)
+  expect(f.model).not.toHaveBeenCalled()
+})

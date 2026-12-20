@@ -1,10 +1,11 @@
 import { bodyDictation, type Dictation, controlWords, titleRequest, directedNote, noteAddresses, sameReminder, styleInstruction, styleProperties } from './workspace-speech'
-import { disputedEditNumbers, agreedFieldText, agreedQuote, quotedChange, alignSpokenTarget, corroborateField, pageAddress, pairedRoles, preservesOtherFields, protectedCover, protectedField, hasFieldFence, readingRoles } from './workspace-fields'
+import { disputedEditNumbers, fieldEdits, agreedFieldText, agreedQuote, quotedChange, alignSpokenTarget, corroborateField, pageAddress, pairedRoles, preservesOtherFields, protectedCover, protectedField, hasFieldFence, readingRoles } from './workspace-fields'
 import { explicitMove, layoutQuestion } from './workspace-layout'
 import { calculationQuestion, rankingDimension, recentMeasure, savedMeasureQuestion, totalQuestion } from './workspace-questions'
 import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
 import { chartAgreement, spokenChart, sheetUndoKind, sheetUndoKinds, spokenDestination } from './workspace-tables'
 import { corroboratingColumnRead, slideControl, literalFence, slideRequest, type SlideRequest } from './slide-request'
+import { slideAddress } from './slide-address'
 import { alignTableNames } from './table-agreement'
 import type { ReadSet } from './table-inquiry'
 import { distributiveEdit } from './table-distribution'
@@ -40,6 +41,8 @@ export type WorkScope = {
   textReceipt?:TextReceipt
   protectSlide?:boolean
   slideRequest?:SlideRequest
+  relativePage?:-1|1
+  spokenSlide?:string
   tableRequest?:TableRequest
   tableWitness?:TableRequest
   readSet?: ReadSet
@@ -171,6 +174,20 @@ export class WorkspaceRunner {
   }
 
   private async classify(request:WorkRequest,signal:AbortSignal){
+    if(request.binding?.mode==='presentation' && !request.observed?.office &&
+       !deniedWork(request.text) && (!request.local || !deniedWork(request.local))) {
+      const aligned=slideAddress(request.text,request.local)
+      if(aligned && (aligned.text!==request.text||aligned.local!==request.local||aligned.offset)) {
+        const scope=await this.interpret({...request,text:aligned.text,local:aligned.local},signal)
+        if(!scope||scope.mode!=='presentation'||scope.intent==='create'||scope.intent==='undo'||
+          aligned.offset&&(scope.selected||scope.pages.length||scope.office||scope.recentCheck))return
+        return {...scope,relativePage:aligned.offset,spokenSlide:aligned.text}
+      }
+    }
+    return this.interpret(request,signal)
+  }
+
+  private async interpret(request:WorkRequest,signal:AbortSignal){
     signal.throwIfAborted()
     if(request.observed&&!request.following&&!sameBinding(request.observed.binding,request.binding))return
     if (!sameBinding(request.binding, this.current())) return
@@ -331,7 +348,8 @@ export class WorkspaceRunner {
       }
       const exchange=pairedRoles(text)
       const editorText=!inquiryOnly(request)&&(exchange&&exchange===pairedRoles(local)?text:agreedFieldText(text,local))
-      if(!editorText&&(preservesOtherFields(text)||preservesOtherFields(local)))return
+      if(!editorText&&(preservesOtherFields(text)||preservesOtherFields(local)||
+        !inquiryOnly(request)&&(fieldEdits(text)||fieldEdits(local))))return
       if(editorText){
         const result=parseScope('{"intent":"edit","actions":["text"]}',request)
         if(result)return {...result,editorText,...(first||/保留[。.]?$/u.test(text)?{protectSlide:true}:{})}
@@ -502,6 +520,7 @@ export class WorkspaceRunner {
         clearTimeout(timer)
       }
     }
+    if(scope.spokenSlide&&!pendingChoice)request={...request,text:scope.spokenSlide}
     if(scope.editorText&&!pendingChoice)request={...request,text:scope.editorText}
     if(scope.intent==='read'&&epoch===this.undoEpoch)this.last=last
     if(request.readOnly&&scope.intent!=='read')throw Error('上一步未完成，已跳过后续修改')

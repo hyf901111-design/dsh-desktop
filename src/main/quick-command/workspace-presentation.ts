@@ -146,6 +146,11 @@ const currentPage=/这(?:一|张|个)?页|本页|这一张|这张(?:幻灯|演�
 
 export function requestedSlides(scope:WorkScope, position:EditorPosition, list:Outline, current:number, text:string) {
   if(scope.intent==='create')return []
+  if(scope.relativePage){
+    const index=current+scope.relativePage
+    if(!current||scope.selected||scope.pages.length||!list[index-1])throw Error('目标页超出了当前演示的范围')
+    return [index]
+  }
   if(scope.selected){
     if(!position.element || position.element.slideId!==position.slideId || !current ||
        scope.pages.some(n=>(n<0?list.length+1+n:n)!==current))throw Error('请先在指定页选中要操作的内容')

@@ -410,6 +410,19 @@ export function agreedFieldText(cloud:string,local:string){
     .replace(/^((?:请你?|你帮我|帮我|替我|麻烦你?|给我|先|接着|再)*(?:把|将)?第)[一二两三四五六七八九十\d]+页/u,'$1#页')
   const a=compact(phrase),b=compact(local)
   if(a===b)return phrase
+  // Compare fully parsed changes, not the surrounding courtesy and
+  // assignment verb. Coordinates and role must still match independently.
+  const alternate = fieldEdits(local)
+  if (
+    alternate &&
+    fields.length === alternate.length &&
+    !/[？?]|保留|不变|照旧|原样|别动|不动/u.test(phrase + local) &&
+    fields.every((part, i) => {
+      const other = alternate[i]!
+      return part.role === other.role && part.area === other.area && part.from === other.from && part.to === other.to
+    })
+  )
+    return phrase
   if(fields.length===1&&/[?？]/u.test(phrase+local)&&fieldEdits(local)?.length===1&&
      a.replace(/[?？]$/u,'')===b.replace(/[?？]$/u,''))return phrase
   // One recognizer may suppress a spoken 儿 suffix in demonstratives.
