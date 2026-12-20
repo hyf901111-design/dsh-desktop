@@ -17,7 +17,7 @@ import { cellStyle } from './table-appearance'
 import { answerChange, valueCheck, valueProof, type ValueCheck, type ValueReceipt } from './table-receipt'
 import { creationBrief, pairedCreation } from './spoken-deck-brief'
 import { adjustmentCue, pairedAdjustment, type SlideAdjustment } from './slide-adjustment'
-import { possessiveWitness, rankWitness, tableControl, tableRequest, type TableRequest } from './table-request'
+import { possessiveWitness, rankWitness, readWitness, tableControl, tableRequest, type TableRequest } from './table-request'
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
@@ -262,10 +262,11 @@ export class WorkspaceRunner {
       // actual headers only once we hold the document revision.
       const cloud = tableRequest(request.text)
       const witnessPlan = request.local ? tableRequest(request.local) : undefined
-      const candidate = cloud ?? possessiveWitness(request.text, witnessPlan)
+      const candidate = cloud ?? readWitness(request.text, witnessPlan) ?? possessiveWitness(request.text, witnessPlan)
       if (rankWitness(request.text)) return
       const other = request.local
         ? (witnessPlan ??
+          readWitness(request.local, cloud) ??
           possessiveWitness(request.local, cloud) ??
           (candidate?.kind === 'cellStyle'
             ? cellStyle(request.local.normalize('NFKC').replace(/\s+/gu, ''), true)

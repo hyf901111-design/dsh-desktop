@@ -5,6 +5,7 @@ import { distribute, operation } from './table-distribution'
 import { cellStyle, type CellStyleRequest } from './table-appearance'
 import { spokenGrid } from './spoken-grid'
 import { numericSubject, scalarGrouping } from './office-speech'
+import { sameLabel } from './interface-sounds'
 import { officeQuantity } from './office-numbers'
 
 // This phase does not know any cell address or workbook contents. Keep
@@ -103,7 +104,7 @@ function assignments(input: string) {
 // between the two slots; never search a sheet for a loose phrase.
 function cellReading(compact: string) {
   const start =
-    /^(?:查一下|查一查|查查|查下|查|看一下|看一看|看下|看看|核对一下|核对下|确认一下|确认下|报一下|念一下|读一下|告诉我|我想知道)/u
+    /^(?:查一下|查一查|查查|查下|查|看一下|看一看|看下|看看|核对一下|核对下|确认一下|确认下|报一下|念一下|读一下|读一读|念一念|读下|念下|读|念|告诉我|我想知道)/u
   const end =
     /,?(?:读给我听|念给我听|报给我听|告诉我|报一下|读一下|念一下|查一下|查下|看一眼|看一下|确认一下|报出来|查出来|读出来|念出来|读一读|念一念|报个数)(?:吧|嘛)?[?]?$/u
   if (!start.test(compact) && !end.test(compact)) return
@@ -124,6 +125,18 @@ function cellReading(compact: string) {
     )
   if (!address || address[1]!.includes('的') || address[2]!.includes('的')) return
   return address[1] + '的' + address[2]
+}
+// A short read verb can be lost to a homophone. Only the other path
+// having already parsed a cell read can supply that verb. Reparse the
+// whole address and leave every noun, qualifier and numeral untouched.
+export function readWitness(raw: string, other?: TableRequest) {
+  if (other?.kind !== 'value' || !other.target.includes('的') || raw.length > 132) return
+  const words = raw.normalize('NFKC').replace(/[ \t]/gu, '')
+  const at = preface.exec(words)?.[0].length ?? 0
+  const verb = ['读', '念', '查'].find((v) => sameLabel(v, words[at] ?? ''))
+  if (!verb || verb === words[at]) return
+  const request = tableRequest(words.slice(0, at) + verb + words.slice(at + 1))
+  if (request?.kind === 'value' && request.target.includes('的')) return request
 }
 export function tableRequest(input: string): TableRequest | undefined {
   if (!input || input.length > 132) return

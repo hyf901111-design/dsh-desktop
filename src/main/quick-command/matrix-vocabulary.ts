@@ -23,6 +23,7 @@ export function metricForms(name: string, category: string | undefined, readOnly
   // suffix in the ambiguity check if a second column spells it out.
   if(readOnly && /^[\p{Script=Han}]{1,17}(?:品|件|单|册|货|项|艇|座|台|辆|箱|设备|名额|订单|工单|人员|访客|观众|志愿者)$/u.test(name))
     return [name,name+'数',name+'数量',name+'数目']
+  if (readOnly && /^\p{Script=Han}{2,17}(?:度|率|比例)$/u.test(name)) return [name, name + '数']
   if (name.length < 3 || name.length > 24 || !/数(?:量|目)?$/u.test(name)) return [name]
   const pieces = Array.from(words.segment(name))
   const suffix = pieces.at(-1)
@@ -154,10 +155,11 @@ export function bindUnit(input: TableRequest, headers: string[]): TableRequest {
 // axis suffix. Compare the entire label, never a bag of matching words.
 // Do not let the measurement corroborate itself: a contested change
 // needs independent, exact evidence for the column, verb and operand.
-function recordKey(s: string) {
+const spokenIndex = (s: string) =>
+  s.replace(/(?<=\p{Script=Han})[1-9]$/u, (d) => '零一二三四五六七八九'[Number(d)]!)
+export function recordKey(s: string) {
   if (!s || s.length > 26) return
-  const compact = s.replace(/(?<=\p{Script=Han})[1-9]$/u, (d) => '零一二三四五六七八九'[Number(d)]!)
-  return gridSound(compact, false)
+  return gridSound(spokenIndex(s), false)
 }
 export function recordAgreement(left: string, right: string, records: string[], write: boolean, anchored: boolean) {
   if (!records.length || records.length > 256 || left.length < 3 || left.length > 26 || right.length > 26) return
@@ -178,7 +180,9 @@ export function recordAgreement(left: string, right: string, records: string[], 
   })
   if (names.length > 1) return null
   const name = names[0]
-  if (!name || exact(name)) return
+  if (!name) return
+  if (!write && spokenIndex(name) === spokenIndex(left) && spokenIndex(name) === spokenIndex(right)) return name
+  if (exact(name)) return
   const suffix = axis && short && recordKey(name) === short ? axis : ''
   if ([left, right].some((s) => s.length !== name.length + suffix.length)) return
   // A single lost character in a compound name can be confirmed

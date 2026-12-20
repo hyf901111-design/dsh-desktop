@@ -3981,3 +3981,40 @@ it('compiles an explicit creation brief in product-first or quantity-first order
   expect(f.model.mock.calls[0]![0]).toContain('用易方达模板创建3页演示文稿，主题是港湾志愿者培训')
   expect(f.presentation.read(key).deck?.slides).toHaveLength(3)
 })
+
+it.each([false, true])(
+  'answers named cell reads at the live intersection with its address, rotated %s',
+  async (rotated) => {
+    const f = spokenMatrix(
+      [
+        ['测量点', '盐度', '风速', '能见度'],
+        ['山岚礁区', 11, 22, 33],
+        ['碧海二', 14, 25, 36],
+        ['海峡3', 17, 28, 39],
+      ],
+      rotated,
+    )
+    const before = f.snapshot()
+    expect(await f.say('先睹山岚郊区那行的能见度数。', '先读山岚郊区那型的能见度数')).toContain(
+      '山岚礁区，能见度 33（' + (rotated ? 'B4' : 'D2') + '）',
+    )
+    expect(await f.say('读一下碧海2纳兰的风速哦', '读一下碧海二纳兰的风速哦')).toContain('碧海二，风速 25（C3）')
+    expect(await f.say('念一下海峡三那栏的盐度')).toContain('盐度 17')
+    await expect(f.say('读一下碧海2那栏的风速', '读一下碧海三那栏的风速')).rejects.toThrow()
+    await expect(f.say('读一下碧海二那列的风速', '读一下碧海二那行的风速')).rejects.toThrow()
+    await expect(f.say('把山岚郊区那行的能见度数改成六', '先读山岚郊区那型的能见度数')).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  },
+)
+it('does not discard a homophonous qualifier that is part of another record or collapse conflicting indices', async () => {
+  const f = spokenMatrix([
+    ['测量点', '盐度', '风速', '能见度'],
+    ['港区二', 11, 22, 33],
+    ['港区2', 14, 25, 36],
+    ['港区二纳兰', 17, 28, 39],
+  ])
+  await expect(f.say('念一下港区二那栏的盐度')).rejects.toThrow()
+  await expect(f.say('念一下港区二的盐度', '念一下港区2的盐度')).rejects.toThrow()
+  expect(f.model).not.toHaveBeenCalled()
+})

@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
-import { adjacentLabel } from './interface-sounds'
+import { adjacentLabel, sameLabel } from './interface-sounds'
 import { gridSound, numericLabel } from './office-speech'
-import { recordAgreement, namedTerm, restoreGroup, type MatrixVocabulary as Names } from './matrix-vocabulary'
+import { recordKey, recordAgreement, namedTerm, restoreGroup, type MatrixVocabulary as Names } from './matrix-vocabulary'
 import type { TableRequest } from './table-request'
 
 type Axis = 'records' | 'measures'
@@ -60,6 +60,22 @@ function locator(left: string, right: string) {
   const word = [a[3], b[3]].find((c) => c === '行' || c === '列')
   if (!word || (word === '列' && a[3] !== b[3]) || (word === '行' && (a[3] === '列' || b[3] === '列'))) return
   return { left: a[1]!, right: b[1]!, suffix: a[2]! + word }
+}
+// A descriptive cell read has two independent, named coordinates.
+// "That row/column" can be conversational shorthand in a rotated
+// matrix. Only relax it for a uniquely named pair and report the real
+// coordinates. Never reinterpret a physical range or a write this way.
+function descriptivePlace(left: string, right: string) {
+  const ordinary = locator(left, right)
+  if (ordinary) return ordinary.suffix.length === 2 ? { ...ordinary, suffix: '' } : ordinary
+  const a = left.slice(-2),
+    b = right.slice(-2)
+  if (
+    Math.min(left.length, right.length) < 4 ||
+    !['那栏', '这栏'].some((word) => sameLabel(word, a) && sameLabel(word, b))
+  )
+    return
+  return { left: left.slice(0, -2), right: right.slice(0, -2), suffix: '' }
 }
 const overlap = (reference: string, heard: string) =>
   Array.from(reference)
@@ -121,7 +137,8 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
       valid = false
       return '#'
     }
-    const place = axis === 'records' ? locator(slot.name, name) : undefined
+    const addressed = axis === 'records' && first.kind === 'value' && second.kind === 'value'
+    const place = addressed ? descriptivePlace(slot.name, name) : axis === 'records' ? locator(slot.name, name) : undefined
     let left = place?.left ?? slot.name,
       right = place?.right ?? name
     if (axis === 'measures' && first.kind === 'numbers') {
@@ -141,7 +158,8 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
     if (axis === 'records') literalRow = left === right && !!names?.records.includes(left)
     const qualified = (s: string) => s + (place?.suffix ?? '')
     if (names && place && !editing) {
-      if (names.records.includes(slot.name) || names.records.includes(name)) valid = false
+      if (names.records.includes(slot.name) || names.records.includes(name) ||
+          (addressed && names.records.some((word) => recordKey(word) && recordKey(word) === recordKey(slot.name)))) valid = false
       const found = recordAgreement(left, right, names.records, false, false)
       if (found === null) valid = false
       if (found) {
@@ -179,7 +197,8 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
     const exact = left === right
     if (!exact || (names && axis === 'measures' && !names.measures.includes(left))) {
       const phrase = gridSound(left, false)
-      if (!phrase || phrase !== gridSound(right, false)) {
+      const agreesOnIndex = addressed && !names && recordKey(left) && recordKey(left) === recordKey(right)
+      if (!agreesOnIndex && (!phrase || phrase !== gridSound(right, false))) {
         // An adjacent vowel can confirm a fully literal header only in
         // a read. Two different existing columns must never coalesce.
         if (!editing && axis === 'measures' && left.length >= 3 && adjacentLabel(left, right)) {
