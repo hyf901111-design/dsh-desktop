@@ -14,7 +14,7 @@ import { groupLabels } from './interface-facets'
 const tabs = Object.entries(interfaceFields.category)
 const label = '(' + tabs.map(([, name]) => name).join('|') + ')'
 const tab = '(?:分类|类目|类别|那一栏|那栏|页签|栏)?'
-const where = new RegExp('^(?:在)?' + label + tab + '(?:里面|中的?|下的?|里的?)', 'iu')
+const where = new RegExp('^(?:在)?' + label + tab + '(?:这边|那边|里面|中的?|下的?|里的?),?', 'iu')
 const head =
   /^(?:那|我|我想|接着|然后|现在|请你?|帮我|给我|麻烦你?|再|先|顺便|看一?看|瞅一?瞅|比较|对比|比一?比|核实|核对|确认|了解|查一?查|看|查|一下|下|告诉我){0,9}/u
 const tail = /(?:了|呀|吗|呢|来着|啊|哈|吧|就好|即可|哦|就行|[?。!]){0,5}$/u
@@ -32,9 +32,13 @@ const countScope = new RegExp(
     '(?:和|跟|与|、|以及|对比)' +
     label +
     tab +
-    '(?:里|中|下)?的?(已?启用|未启用|已开启|已停用|开着|关着)(?:的)?(?:数量|数目|项目数|条目数|个数|项数)?(?:哪个|哪边|哪一类|谁|哪类|分别|各自)?(?:最|更|比较)?(多|少|有几个|有几项|是多少|(?:相)?差(?:多少|几)(?:个|项)?|一样多)$',
+    '(?:里|中|下)?的?,?(已?启用|未启用|没启用|已开启|已停用|开着|关着)(?:的)?(?:数量|数目|项目数|条目数|个数|项数)?(?:哪个|哪边|哪一类|谁|哪类|分别|各自)?(?:数量|数目|个数)?(?:最|更|比较)?(多|少|有几个|有几项|是多少|(?:相)?差(?:多少|几)(?:个|项)?|一样多)$',
   'iu',
 )
+// A fully consumed enumeration or enablement question. A generic noun after
+// the predicate isn't a second tab. Consume the entire scope and read verb.
+const members = /^(列出|列一下|读出|念出|报出|说一下|有哪些|有哪几项)?(已启用|未启用|没启用|已停用|开着|关着)的?(?:那几[项个]|条目|工具|插件|项目|记录|项)?(?:(?:都|全|全部)?(是哪些|有哪些|有哪几[个项]|叫什么|列(?:出|出来|一下|给我(?:看一?看|听听)?)|报(?:出来|一下)|念(?:出来|一下)|读(?:出来|一下)))?$/u
+const enabledQuestion = /^([\p{L}\d_+.-]{2,40}?)(?:这个(?:工具|插件|应用|技能))?(?:现在|目前|当前)?(?:是(?:已)?启用(?:了)?还是(?:没|未)(?:有)?启用|是否(?:已经|已)?启用|有没(?:有)?启用|是开着还是关着|启用了吗)$/u
 type Reading = { query: InventoryQuery; metric?: 'on' | 'off'; compare?: string }
 export function inventoryReading(raw: string): Reading | undefined {
   if (!raw || raw.length > 96) return
@@ -53,16 +57,23 @@ export function inventoryReading(raw: string): Reading | undefined {
     if (!a || !b || a === b) return
     return {
       query: { kind: 'counts', categories: [a, b] },
-      metric: /未|停|关/u.test(count[3]!) ? 'off' : 'on',
+      metric: /未|没|停|关/u.test(count[3]!) ? 'off' : 'on',
       compare: count[4],
     }
   }
-  const inTab = where.exec(body)
+  const enumeration = /^(?:列出|列一下|读出|念出|报出|说一下|有哪些)/u.exec(body)?.[0] ?? ''
+  const target = body.slice(enumeration.length)
+  const inTab = where.exec(target)
   const category = inTab && keyFor(inTab[1]!)
-  const item = body.slice(inTab?.[0].length ?? 0)
+  const item = target.slice(inTab?.[0].length ?? 0)
+  const list = category && members.exec(item)
+  if (category && list && (enumeration || list[1] || list[3]))
+    return { query: { kind: 'members', category, enabled: !/未|没|停|关/u.test(list[2]!) } }
+  if (enumeration) return
+  const exact = enabledQuestion.exec(item)
   const row = subject.exec(item),
     task = !inTab && question.exec(item)
-  const name = row?.[2] || (task ? task[1] : undefined)
+  const name = exact?.[1] || row?.[2] || (task ? task[1] : undefined)
   if (
     !name ||
     !safeInterfaceQuery(name) ||
@@ -72,6 +83,15 @@ export function inventoryReading(raw: string): Reading | undefined {
     )
   )
     return
+  if (exact && !category) {
+    if (
+      /它|这[个项条]|那[个项条]|全局|任务|设置|主题|界面|菜单|按钮|面板|侧栏|窗口|说|让|能不能|能否|试试|停用|打开|关闭|查询|对比|一起|并且|然后|记录/u.test(
+        name,
+      )
+    )
+      return
+    return { query: { kind: 'uniqueTool', name } }
+  }
   if (row && ['', '「', '“', '"'].indexOf(row[1]!) !== ['', '」', '”', '"'].indexOf(row[3]!)) return
   const kind = row?.[4]
   if (category) {
@@ -112,7 +132,9 @@ export function inspectInventoryReading(
   if (local && !isDeepStrictEqual(intent, inventoryReading(local)))
     throw Error('两次没有听到相同的名称和条件，请再说一次')
   if (view.busy || !view.listRevision) throw Error(stale)
-  const keys = query.kind === 'counts' ? query.categories : query.kind === 'tool' ? [query.category] : []
+  const keys = query.kind === 'counts' ? query.categories : query.kind === 'uniqueTool'
+    ? Object.keys(interfaceFields.category) as CategoryId[]
+    : query.kind === 'task' ? [] : [query.category]
   if (keys.some((k) => !view.fields.category?.includes(k) || !view.groups?.['category.' + k])) throw Error(stale)
   return (async () => {
     const next = await probe({ token: view.token, readInventory: query }, signal)
@@ -172,8 +194,36 @@ export function inspectInventoryReading(
         answer
       )
     }
+    if (query.kind === 'members') {
+      const size = view.groups?.['category.' + query.category]?.count
+      if (
+        !('names' in value) ||
+        value.category !== query.category ||
+        value.enabled !== query.enabled ||
+        size === undefined ||
+        !Number.isSafeInteger(value.total) ||
+        value.total < 0 ||
+        value.total > size ||
+        !Array.isArray(value.names) ||
+        value.names.length !== Math.min(6, value.total) ||
+        value.names.some((n) => typeof n !== 'string' || !n.trim() || n.length > 52 || /\p{C}/u.test(n))
+      )
+        throw Error(stale)
+      return (
+        interfaceFields.category[query.category] +
+        '分类，' +
+        (query.enabled ? '已启用' : '未启用') +
+        ' ' +
+        value.total +
+        ' 项' +
+        (value.total > 6 ? '，前 6 项是' : value.total ? '，' : '') +
+        value.names.join('、')
+      )
+    }
     if (!('matches' in value) || !Number.isSafeInteger(value.matches) || value.matches < 0) throw Error(stale)
-    const where = query.kind === 'task' ? '全部任务' : interfaceFields.category[query.category] + '分类'
+    if(query.kind==='uniqueTool'&&value.matches===1&&(!value.category||!keys.includes(value.category)))throw Error(stale)
+    const where = query.kind === 'task' ? '全部任务' : query.kind === 'uniqueTool' ?
+      value.matches===1 ? interfaceFields.category[value.category!]+'分类' : '所有分类' : interfaceFields.category[query.category] + '分类'
     if (!value.matches) throw Error(where + '中没有查到「' + query.name + '」，请说一下完整名称')
     if (value.matches !== 1) throw Error(where + '中有多条同名记录，请切换到相应列表后指定序号')
     const attrs = value.attributes

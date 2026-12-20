@@ -3233,3 +3233,41 @@ it('checks explicit origin, untouched roles, cancellations and no-op transitions
   await expect(run('请切换到右侧的文件标签页，其他页签不要碰')).rejects.toThrow(/变化|停止|确认/)
   expect(go).toHaveBeenCalledTimes(3)
 })
+
+it('retains one guarded category draft, answers across tabs, and restores it only in its own view', async () => {
+  const { page, get, run, state, navigate } = await fixture('plugin')
+  try {
+    const tabs = page.locator('.ig-tabs')
+    const input = page.locator('.ig-search input[name=query]')
+    const filter = async () => {
+      await run('帮我把类别切到技能，查询范围限制在排版上')
+      expect(await input.inputValue()).toBe('排版')
+      await run('切换到插件分类，其他分类都不要改')
+      expect((await get({})).retainedSearchTabs).toEqual(['skills'])
+      expect(await input.inputValue()).toBe('')
+    }
+    await filter()
+    expect(await run('列出MCP里关着的条目')).toMatch(/档案工具/)
+    expect(await run('中英翻译目前是否已启用')).toMatch(/技能分类.*中英翻译.*已启用/)
+    expect((await get({})).selected.category).toBe('plugins')
+    await expect(run('把刚才的搜索内容清空吧')).rejects.toThrow(/技能分类/)
+    expect(await state()).toMatchObject({ text: '保留原稿', hovered: true, focus: 'draft', violations: [] })
+    const select = (name: string) => tabs.locator('button[data-tab=' + name + ']').dispatchEvent('click')
+    await select('skills')
+    expect(await input.inputValue()).toBe('排版')
+    expect((await get({})).retainedSearchTabs).toEqual([])
+    await select('plugins')
+    await select('skills')
+    expect(await input.inputValue()).toBe('')
+    await select('plugins')
+    await filter()
+    await navigate('scheduled')
+    await navigate('plugin')
+    expect((await get({})).retainedSearchTabs).toEqual([])
+    await select('skills')
+    expect(await input.inputValue()).toBe('')
+    expect((await state()).violations).toEqual([])
+  } finally {
+    await page.close()
+  }
+})

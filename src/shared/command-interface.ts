@@ -10,7 +10,7 @@ export const interfaceFields = {
 } as const
 export type InterfaceField = keyof typeof interfaceFields
 export type InterfaceChange = { field: 'search'; value: string; matchedNames?:number } | {
-  [K in InterfaceField]: { field: K; value: keyof typeof interfaceFields[K] }
+  [K in InterfaceField]: { field: K; value: keyof typeof interfaceFields[K] } & (K extends 'category' ? { rememberSearch?: true } : {})
 }[InterfaceField]
 
 // A read is rendered from these facts locally. Their values, including any
@@ -40,11 +40,15 @@ export type RowHint = {index:number;operation:'resume'|'pause'|'on'|'off'}
 // A closed read on the loaded collection, distinct from an action on
 // the current filtered rows. No record handles are returned.
 export type InventoryQuery =
- | { kind:'task'; name:string }
- | { kind:'tool'; category:CategoryId; name:string }
- | { kind:'counts'; categories:CategoryId[] }
-export type InventoryResult = { matches:number; attributes?:InterfaceAttribute[] }
- | { counts:{category:CategoryId; total:number; enabled:number}[] }
+  | { kind: 'task'; name: string }
+  | { kind: 'tool'; category: CategoryId; name: string }
+  | { kind: 'counts'; categories: CategoryId[] }
+  | { kind: 'uniqueTool'; name: string }
+  | { kind: 'members'; category: CategoryId; enabled: boolean }
+export type InventoryResult =
+  | { matches: number; attributes?: InterfaceAttribute[]; category?: CategoryId }
+  | { category: CategoryId; enabled: boolean; total: number; names: string[] }
+  | { counts: { category: CategoryId; total: number; enabled: number }[] }
 export type InterfaceSnapshot = {
   inventory?:InventoryResult
   indicatedRow?:RowHint
@@ -79,6 +83,8 @@ export type InterfaceSnapshot = {
   fiveHourHint?: string
   // Only an explicit query can request the two visible, rounded meter readings.
   usage?: Readonly<Record<'fiveHour' | 'week', string>>
+  // Present only for an attached, trusted list. Never includes search text.
+  retainedSearchTabs?: CategoryId[]
   searchMatches?: boolean
   // Stable selection IDs only. Never expose the contents of the search input.
   selected?: Partial<Record<InterfaceField, string>>

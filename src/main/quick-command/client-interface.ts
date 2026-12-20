@@ -19,7 +19,7 @@ import { BoardControls } from './interface-board'
 import { taskGroups, groupLabels, switchGroups } from './interface-facets'
 import {ResultContext,uncertainScope,noDependency} from './result-context'
 import { groundQuery, confirmedSearch } from './scene-query'
-import { interfaceFacts, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
+import { interfaceFacts, interfaceFields, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
 import { applyPointedChoice } from './interface-point'
 import { guideIntent, guideReference } from './guide-intent'
@@ -526,6 +526,15 @@ export class ClientInterface {
       }
     }
     fieldScope(view,steps)
+    // A previously protected search belongs to its own tab. Do not claim
+    // a clear on the active empty field fulfilled a cross-tab request.
+    if (view.surface==='integrations' && view.retainedSearchTabs?.length &&
+        view.facts.search==='搜索框为空' && steps.length===1 &&
+        steps.some(s=>'field' in s && s.field==='search' && !s.value) &&
+        /刚才|刚刚|上次|之前|前面/u.test(text)) {
+      const names = view.retainedSearchTabs.map(k=>interfaceFields.category[k]).join('、')
+      throw Error('当前搜索框为空。'+names+'分类还保留着搜索，请切回后清空')
+    }
     if (view.surface === 'scheduled' || view.surface === 'integrations') {
       if (steps.some(step=>'field' in step && step.field !== 'search')) assertRetainedQuery(text,local,plan?.expectedQuery)
       for (const step of steps) if ('field' in step && step.field === 'search') assertSearchLiteral(step.value)
@@ -599,7 +608,9 @@ export class ClientInterface {
         }else{
           if(slot?.listReceipt&&step.field==='search')beforeSearch=view
           const before=view.surface
+          const previousTab=step.field==='category' && step.rememberSearch && view.selected?.category
           view=await this.probe({token:view.token,change:step},signal)
+          if(previousTab&&!view.retainedSearchTabs?.some(k=>k===previousTab))throw Error(blocked)
           if(view.surface!==before)throw Error(blocked)
           if (verify && !verify(view,step)) throw Error(blocked)
         }

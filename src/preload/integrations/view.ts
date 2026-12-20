@@ -1,6 +1,6 @@
 import { connectionOutline,publicOrigin,type IntegrationWorkspaceCommand,type IntegrationWorkspaceState } from '../../shared/management-workspace';
 import { bindNames, inspectNames } from '../command-row-inspection';
-import { registerCategoryList } from './list-inspection';
+import { registerCategoryList, shouldRememberSearch } from './list-inspection';
 import { WorkspaceSurfaceHost } from '../workspace-surface-host';
 import { workspaceBackButton, mountWorkspaceTopbarStyles, workspaceAppHeading } from '../workspace-topbar';
 import { type IntegrationBridge, type IntegrationCommand, type IntegrationReply, type IntegrationSnapshot, type IntegrationRow, type IntegrationTab, type MarketEntry, type Mutation, type ConnectionDraft, type SkillPreview, type UiOperation, emptyConnectionDraft } from './bridge';
@@ -43,6 +43,8 @@ export class IntegrationView {
     private host: WorkspaceSurfaceHost;
     private mounted = false;
     private snapshot: IntegrationSnapshot = { revision: 0, rows: [] };
+    // One-shot tab drafts exist only after an explicit preservation request.
+    private readonly retainedSearch = new Map<IntegrationTab, string>();
     private history: IntegrationHistoryEntry[] = [{ page: 'list', tab: 'plugins' }];
     private epoch = 0;
     private refreshSeq = 0;
@@ -118,6 +120,7 @@ export class IntegrationView {
         this.error = '';
         this.message = '';
         if (path) {
+            this.retainedSearch.clear();
             this.clearToolGrantDraft();
             const route = parseIntegrationRoute(path);
             const parent = route.page === 'market' && tabs.find(tab => marketKinds[tab] === route.kind);
@@ -131,6 +134,7 @@ export class IntegrationView {
             await this.loadMarket();
     }
     resetIdentity() {
+        this.retainedSearch.clear();
         this.clearSkillDetail();
         this.epoch++;this.mutationSeq++;this.refreshSeq++;clearTimeout(this.operationTimer);
         this.closeMenu();this.closeDialog();this.busy=false;this.busyCommand=undefined;this.pendingActions.clear();this.loading=false;
@@ -270,7 +274,7 @@ export class IntegrationView {
         if(entity)this.history.push({page:'detail',id:entity.id,tab:entity.tab});
         this.render();
     }
-    close() { this.clearSkillDetail(); this.clearToolGrantDraft(); this.epoch++; this.closeMenu(); this.closeDialog(); this.host.close('integrations'); this.draft.secret = ''; clearTimeout(this.operationTimer); }
+    close() { this.retainedSearch.clear(); this.clearSkillDetail(); this.clearToolGrantDraft(); this.epoch++; this.closeMenu(); this.closeDialog(); this.host.close('integrations'); this.draft.secret = ''; clearTimeout(this.operationTimer); }
     dispose() { this.document.defaultView?.removeEventListener('resize',this.onMenuLayoutChanged);this.document.defaultView?.removeEventListener('sherlock:workspace-panel-state',this.onMenuLayoutChanged);clearInterval(this.snapshotTimer); this.close(); this.document.removeEventListener('keydown', this.onKey); this.document.removeEventListener('pointerdown', this.onOutside);this.document.removeEventListener('focusin',this.onFocusOutside); this.document.removeEventListener('sherlock:workspace-surface-change', this.onSurfaceChange); this.document.defaultView?.removeEventListener('sherlock:integrations-open', this.onOpen as EventListener);
         this.root?.remove(); if (this.ownHost)
         this.host.dispose(); this.mounted = false; }
@@ -290,6 +294,7 @@ export class IntegrationView {
             } else if (detail.back && this.route.page === 'detail') this.render();
             return;
         }
+        this.retainedSearch.clear();
         this.clearSkillDetail();
         this.epoch++;
         this.closeMenu();
@@ -525,7 +530,7 @@ export class IntegrationView {
             if (nav) registerCategoryList(nav, () =>
                 this.mounted && this.route.page === 'list' && this.snapshot === rendered &&
                 !this.loading && !this.busy && !this.pendingActions.size && !this.error
-                    ? rendered.rows : undefined);
+                    ? rendered.rows : undefined, () => [...this.retainedSearch.keys()]);
         }
         this.root.querySelector<HTMLElement>('.ig-scroll')!.scrollTop=skillPage?0:pageScroll;
         if(skillPage){const preview=this.root.querySelector<HTMLElement>('[data-skill-detail]');if(preview)preview.scrollTop=previewScroll;}
@@ -723,7 +728,12 @@ export class IntegrationView {
         return;
     } if (target.dataset.tab) {
         this.clearToolGrantDraft();
-        this.history = [{ page: 'list', tab: target.dataset.tab as IntegrationTab }];
+        const tab = target.dataset.tab as IntegrationTab
+        if (this.route.page === 'list' && this.route.tab !== tab && this.query && shouldRememberSearch(target))
+          this.retainedSearch.set(this.route.tab, this.query)
+        const query = this.retainedSearch.get(tab)
+        this.retainedSearch.delete(tab)
+        this.history = [{ page: 'list', tab, ...(query ? { query } : {}) }]
         this.loading = false;
         this.epoch++;
         this.error = '';

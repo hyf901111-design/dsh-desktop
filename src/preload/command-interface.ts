@@ -3,7 +3,7 @@ import { interfaceFields, safeInterfaceQuery, type InterfaceAttribute, type Inte
 import { projectNames, lookupTask } from './command-row-inspection'
 import { toggleHomeAppearance } from './home-theme-controls'
 import { displayedUsage, displayedRingHint } from './explore-quota'
-import { inspectCategory, inspectInventory } from './integrations/list-inspection'
+import { inspectCategory, inspectInventory, retainedSearchTabs, switchRememberingSearch } from './integrations/list-inspection'
 import { allTaskCounts, inspectTaskGroup } from './scheduled/list-totals'
 import { rememberCommandResults } from './command-navigation'
 import { controlSetting } from './command-bound-control'
@@ -218,6 +218,7 @@ function observe(doc:Document,host:InterfaceHost):State{
     const tabs=buttons('category','.ig-tabs button[role=tab][data-tab]','tab')
     if(tabs)facts.choices=tabs.map(t=>option('category',t.dataset.tab)+' '+label(t.querySelector('small'))+' 项').join('，')
     searchField('.ig-search input[name=query]')
+    if (tabs) data.retainedSearchTabs = retainedSearchTabs(one(root,'.ig-tabs'))
     const rows=[...root.querySelectorAll('.ig-list .ig-row')]
     list(facts,rows,'.ig-row-main strong')
     group(data,'results',rows,'.ig-row-main strong')
@@ -248,6 +249,7 @@ function observe(doc:Document,host:InterfaceHost):State{
 
 type InterfaceHost = Pick<WorkspaceSurfaceHost,'current'|'currentElement'>
 function matches(a:State,b:State){
+  if (JSON.stringify(a.retainedSearchTabs)!==JSON.stringify(b.retainedSearchTabs)) return false
   if(JSON.stringify(a.shell)!==JSON.stringify(b.shell)||a.busy!==b.busy||a.usageVisible!==b.usageVisible||a.surface!==b.surface||a.root!==b.root||JSON.stringify(a.taskTotals)!==JSON.stringify(b.taskTotals)||JSON.stringify(a.groups)!==JSON.stringify(b.groups)||JSON.stringify(a.facts)!==JSON.stringify(b.facts)||
       JSON.stringify(a.fields)!==JSON.stringify(b.fields))return false
   return (Object.keys(a.handles) as (keyof State['handles'])[]).every(key=>{
@@ -322,6 +324,7 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
       if (!token || !expected || !inventoryQuery || !state.root || state.busy || !state.handles.search) return
       if (
         inventoryQuery.kind !== 'counts' &&
+        inventoryQuery.kind !== 'members' &&
         (!safeInterfaceQuery(inventoryQuery.name) ||
           inventoryQuery.name.trim().length < 2 ||
           inventoryQuery.name.length > 52)
@@ -457,7 +460,12 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
             !signal.aborted && (!link || link.valid()) && owner === host.current() && matches(state, observe(doc, host)) && verified()
           )
         }
-        if (!target || !pointAtCommand(target, kind === 'button', valid)) return
+        if (!target) return
+        const activate = () => pointAtCommand(target, kind === 'button', valid)
+        if (field === 'category' && change.rememberSearch) {
+          if (!state.retainedSearchTabs || !state.handles.search?.value || !switchRememberingSearch(target, activate))
+            return
+        } else if (!activate()) return
         if (kind !== 'button') {
           if (!valid()) return
           // Use the native setter so React also sees the change. Do not
@@ -536,7 +544,7 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
     const reference=request.reference&&anchors?guide.references.bind(request.reference,anchors):undefined
     if(!request.reference||reference)last={token:next,listRevision,state,owner,anchors,reference}
     if(anchors)return {token:next,...(reference?{referent:reference.index}:{}),targets:anchors.map(item=>item.slot),surface:state.surface,busy:state.busy,facts:{},fields:{}}
-    return {token:next,...(inventory?{inventory}:{}),...(named?{matchedNames:named}:{}),...(listRevision?{listRevision}:{}),...(matchSearch!==undefined?{searchMatches:state.handles.search?.value===matchSearch}:{}),...(taskPreview?{taskPreview}:{}),...(fiveHourHint?{fiveHourHint}:{}),...(state.usageVisible?{usageVisible:true as const}:{}),...(usage?{usage}:{}),...(categoryPreview?{categoryPreview}:{}),surface:state.surface,busy:state.busy,appearance:state.appearance,shell:state.shell,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups,taskTotals:state.taskTotals}
+    return {token:next,...(state.retainedSearchTabs ? {retainedSearchTabs:state.retainedSearchTabs}:{}),...(inventory?{inventory}:{}),...(named?{matchedNames:named}:{}),...(listRevision?{listRevision}:{}),...(matchSearch!==undefined?{searchMatches:state.handles.search?.value===matchSearch}:{}),...(taskPreview?{taskPreview}:{}),...(fiveHourHint?{fiveHourHint}:{}),...(state.usageVisible?{usageVisible:true as const}:{}),...(usage?{usage}:{}),...(categoryPreview?{categoryPreview}:{}),surface:state.surface,busy:state.busy,appearance:state.appearance,shell:state.shell,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups,taskTotals:state.taskTotals}
   }
   return {inspect,invalidate,clearGuide:guide.clear,references:guide.references.listen,targets:()=>guide.inspect().map(entry=>entry.slot)}
 }

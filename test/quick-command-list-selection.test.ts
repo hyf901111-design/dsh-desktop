@@ -56,6 +56,10 @@ it('changes the tab with a guard, never a switch or a protected search', () => {
   const filtered = tools()
   filtered.facts.search = '已输入搜索词'
   expect(() => envelopePlan(text, text, filtered)).toThrow(/搜索/)
+  expect(() => envelopePlan(other, other, filtered)).toThrow(/搜索/)
+  expect(envelopePlan(other, other, { ...filtered, retainedSearchTabs: [] })?.steps).toEqual([
+    { field: 'category', value: 'plugins', rememberSearch: true },
+  ])
   expect(envelopePlan('把当前的搜索词清除，切回默认页签', undefined, filtered)?.steps).toEqual([
     { field: 'search', value: '' },
     { field: 'category', value: 'plugins' },

@@ -121,3 +121,63 @@ it('requires exact hidden titles, a stable task view, and an explicit population
   ])
     expect(inventoryReading(s)).toBeUndefined()
 })
+
+it('reads only the requested category and predicate even when qualifying rows are outside the preview', async () => {
+  const anchor = { isConnected: true } as Element
+  const rows = Array.from({ length: 9 }, (_, i) => ({ tab: 'skills' as const, name: '巡回' + i, enabled: i < 7 }))
+  registerCategoryList(anchor, () => rows)
+  const state = { ...view, groups: { ...view.groups, 'category.skills': { count: 9, names: [] } } }
+  const probe: InterfaceProbe = async ({ readInventory: q }) => {
+    if (!q || q.kind === 'task') throw Error()
+    return { ...state, inventory: inspectInventory(anchor, q, () => 9) }
+  }
+  const request = '技能栏里，关着的工具有哪些？'
+  expect(await inspectInventoryReading(state, request, request, probe, signal)).toBe(
+    '技能分类，未启用 2 项，巡回7、巡回8',
+  )
+  const more = await inspectInventoryReading(state, '技能里面已启用的条目都列出来', undefined, probe, signal)
+  expect(more).toMatch(/7 项.*前 6 项.*巡回5$/)
+  expect(more).not.toContain('巡回6')
+  expect(inventoryReading('应用跟技能中，没启用的哪边数量更少呢')).toMatchObject({
+    query: { kind: 'counts', categories: ['apps', 'skills'] },
+    metric: 'off',
+    compare: '少',
+  })
+  expect(() => inspectInventoryReading(state, request, request.replace('关着', '开着'), probe, signal)).toThrow(
+    /名称和条件/,
+  )
+  for (const s of [
+    '他说' + request,
+    request + '然后启用',
+    '技能里关着的和应用里开着的是哪些',
+    '技能里有没有关着的，开一下',
+    '应用里全部改成已启用的工具',
+    '插件里关着的第一条列出来',
+  ])
+    expect(inventoryReading(s)).toBeUndefined()
+})
+it('needs all attached counts for an unqualified exact lookup, including duplicates across tabs', async () => {
+  const anchor = { isConnected: true } as Element
+  const rows = [
+    { tab: 'skills' as const, name: '静音快门', enabled: false },
+    { tab: 'plugins' as const, name: '静音快门二代', enabled: true },
+  ]
+  const groups = { ...view.groups }
+  for (const k of view.fields.category!)
+    groups['category.' + k] = { count: rows.filter((r) => r.tab === k).length, names: [] }
+  const state = { ...view, groups }
+  registerCategoryList(anchor, () => rows)
+  const probe: InterfaceProbe = async ({ readInventory: q }) => {
+    if (!q || q.kind !== 'uniqueTool') throw Error()
+    return { ...state, inventory: inspectInventory(anchor, q, (k) => groups['category.' + k]?.count) }
+  }
+  const s = '请核实静音快门现在是否已经启用？'
+  expect(await inspectInventoryReading(state, s, s, probe, signal)).toBe('技能分类，静音快门，未启用')
+  await expect(inspectInventoryReading(state, s.replace('快门', ''), undefined, probe, signal)).rejects.toThrow(
+    /没有查到/,
+  )
+  rows[1]!.name = '静音快门'
+  await expect(inspectInventoryReading(state, s, undefined, probe, signal)).rejects.toThrow(/同名/)
+  delete groups['category.apps']
+  expect(() => inspectInventoryReading(state, s, s, probe, signal)).toThrow(/变化/)
+})

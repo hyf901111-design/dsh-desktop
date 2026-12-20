@@ -212,8 +212,11 @@ export function selectedPlan(plan: Plan, view: InterfaceSnapshot) {
         steps.length === 1 &&
         step.value !== selected?.category &&
         view.facts.search !== '搜索框为空'
-      )
+      ) {
+        if (keep.includes('otherTabs') && view.retainedSearchTabs && view.facts.search==='已输入搜索词')
+          return {steps:[{...step, rememberSearch:true as const}]}
         throw Error('切换分类会清空当前搜索词，请先确认是否清空')
+      }
     }
   }
   return { steps,...(plan.report&&{report:plan.report}) }
