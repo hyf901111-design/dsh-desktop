@@ -16,7 +16,7 @@ import { sheetUndoKind, spokenChart } from './workspace-tables'
 import { slideControl, slideRequest, sameSection, literalFence } from './slide-request'
 import { recentText } from './recent-text'
 import { cellStyle } from './table-appearance'
-import { adjustmentCue } from './slide-adjustment'
+import { adjustmentCue, pairedAdjustment } from './slide-adjustment'
 import { possessiveWitness, rankWitness, tableControl, tableRequest } from './table-request'
 import { controlWords, noteAddresses, noteCopy } from './workspace-speech'
 import { assignmentProof, parallelAssignments } from './spoken-assignment'
@@ -179,7 +179,11 @@ export class UnappliedField extends Error {}
 export class UnansweredRead extends Error {}
 export function clearQuestion(request: WorkRequest) {
   const { text, local, binding, readOnly, opening, following, observed } = request
-  if (!binding || !local || readOnly || opening || following || observed?.office) return false
+  if (!binding || !local || opening || following || observed?.office) return false
+  // A typed inspection is read-only from admission onwards. It can miss
+  // without making a later self-contained instruction a relative edit.
+  if (readOnly && ![text,local].every(s => binding.mode==='presentation' ? deckCheck(s) :
+      binding.mode==='spreadsheet' && gridInspection(s))) return false
   return [text, local].every(
     (s) =>
       !deniedWork(s) &&
@@ -242,6 +246,9 @@ export function independentWork(request: WorkRequest, previous: WorkBinding | un
   )
     return false
   if (afterQuestion || fixedFields) {
+    const style = pairedAdjustment(text,local)
+    if (style && !style.replacement && !style.source && !style.count && !style.format.relative &&
+        Object.keys(style.format).length > 0) return true
     // The edit before this request was not applied. Permit only a
     // separately supplied literal on the newly specified absolute page.
     const left = noteCopy(first),

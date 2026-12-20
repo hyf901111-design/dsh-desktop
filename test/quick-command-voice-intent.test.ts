@@ -547,7 +547,7 @@ it('requires a fixed document and an absolute corroborated destination after an 
     expect(independentWork({ binding, text: bad, local: bad }, binding)).toBe(false)
 })
 
-it.each(['question', 'failed-save', 'qualified', 'other-operand', 'read-late'] as const)(
+it.each(['question', 'typed-question', 'failed-save', 'qualified', 'other-operand', 'read-late'] as const)(
   'keeps independent, complete commands after a nonmutating lookup failure only %s',
   async (mode) => {
     const { UnansweredRead } = await import('../src/main/quick-command/workspace-intent')
@@ -558,6 +558,7 @@ it.each(['question', 'failed-save', 'qualified', 'other-operand', 'read-late'] a
     const desktop = vi.fn(async () => '')
     const work = vi.fn(async (r: { text: string; readOnly?: boolean }) => {
       if (r.text.includes('平均')) {
+        if (mode === 'typed-question') expect(r.readOnly).toBe(true)
         await wait
         throw mode === 'failed-save' ? Error('编辑状态变化') : new UnansweredRead('没有匹配的范围')
       }
@@ -586,7 +587,7 @@ it.each(['question', 'failed-save', 'qualified', 'other-operand', 'read-late'] a
     )
     try {
       panel.microphone()
-      speak('确认一下生产部门的平均人数是多少')
+      speak(mode === 'typed-question' ? '统计下所有小组的人数平均是多少' : '确认一下生产部门的平均人数是多少')
       await vi.waitFor(() => expect(work).toHaveBeenCalledTimes(1))
       const s = '把码头和船坞的用工人数各加两人'
       speak(
@@ -599,7 +600,7 @@ it.each(['question', 'failed-save', 'qualified', 'other-operand', 'read-late'] a
       await new Promise((r) => setTimeout(r, 10))
       go()
       await vi.waitFor(() => expect(work).toHaveBeenCalledTimes(2))
-      expect(!!work.mock.calls[1]![0].readOnly).toBe(mode !== 'question' && mode !== 'read-late')
+      expect(!!work.mock.calls[1]![0].readOnly).toBe(mode !== 'question' && mode !== 'typed-question' && mode !== 'read-late')
       expect(desktop).not.toHaveBeenCalled()
     } finally {
       go()
@@ -680,4 +681,20 @@ it('gives a paired slide creation contract priority over navigation on both read
   } finally {
     c.dispose()
   }
+})
+
+it('only resumes absolute native style changes after confirmed read failures, never after a failed save', async () => {
+  const { independentWork, clearQuestion } = await import('../src/main/quick-command/workspace-intent')
+  const binding = { mode: 'presentation', sessionId: 'q', generation: '17', ownerAccountId: 'u' }
+  const prompt = '看一下第二页的备注内容'
+  expect(clearQuestion({ text: prompt, local: prompt, binding, readOnly: true })).toBe(true)
+  const command = '把第三页的左栏小标题加粗'
+  const eligible = (text: string, local = text, question = true) =>
+    independentWork({ binding, text, local }, binding, question)
+  expect(eligible(command)).toBe(true)
+  expect(eligible(command, command, false)).toBe(false)
+  expect(eligible(command, command.replace('左', '右'))).toBe(false)
+  expect(eligible('把这页的左栏小标题加粗')).toBe(false)
+  expect(eligible('把第三页的左栏小标题字号调大一点')).toBe(false)
+  expect(eligible('按照刚才的样式把第三页的左栏小标题加粗')).toBe(false)
 })

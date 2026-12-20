@@ -14,7 +14,7 @@ import { alignTableNames } from './table-agreement'
 import { creationBrief } from './spoken-deck-brief'
 import { inspectionProof, sameDeckCheck } from './editor-inspection'
 import { tableRequest } from './table-request'
-import { independentWork, UnansweredRead, UnappliedField, UnresolvedWorkScope, deniedWork, inquiryOnly, namedModes, sameBinding, workAdmission, workCandidate, type WorkRequest, type WorkTransition } from './workspace-intent'
+import { clearQuestion, independentWork, UnansweredRead, UnappliedField, UnresolvedWorkScope, deniedWork, inquiryOnly, namedModes, sameBinding, workAdmission, workCandidate, type WorkRequest, type WorkTransition } from './workspace-intent'
 import { preservesOtherFields } from './workspace-fields'
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
@@ -783,7 +783,8 @@ export class CommandController {
             // Only a scope miss or verified, unchanged field/read may leave a
             // separately addressed assignment eligible. Never release an
             // existing read-only restriction or a failed save/transition.
-            this.scopeMiss = (error instanceof UnresolvedWorkScope || error instanceof UnansweredRead || error instanceof UnappliedField) && work?.binding && !work.readOnly &&
+            this.scopeMiss = (error instanceof UnresolvedWorkScope || error instanceof UnansweredRead || error instanceof UnappliedField) && work?.binding &&
+              (!work.readOnly || (error instanceof UnansweredRead && clearQuestion(work))) &&
               !work.opening && !work.following && !work.observed?.office &&
               sameBinding(work.binding,this.workspace?.current())
               ? {revision:this.failureRevision,binding:work.binding,question:error instanceof UnansweredRead,fields:error instanceof UnappliedField} : undefined
