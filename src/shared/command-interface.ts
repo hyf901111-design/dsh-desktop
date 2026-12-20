@@ -56,6 +56,7 @@ export type InterfaceSnapshot = {
     bottom?: boolean
     recent?: boolean
     tab?: 'work' | 'files' | 'knowledge' | 'other'
+    tabs?: ('work' | 'files' | 'knowledge' | 'other')[]
   }
   facts: Partial<Record<InterfaceFact, string>>
   groups?: Record<string, InterfaceList>

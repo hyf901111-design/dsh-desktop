@@ -437,7 +437,7 @@ export class ClientInterface {
     const counted=!batch&&local&&!request.readOnly&&['scheduled','integrations'].includes(view.surface)&&view.fields.search&&
         countedViewSearch(text,local,view.groups?.results?.names??[])
     const clear=!batch&&local&&!request.readOnly&&clearInCurrentGroup(text,local,view)
-    const {steps,facts,needsOption}:InterfacePlan=program?{steps:program.steps,facts:[]}:scopedTerms?{steps:scopedTerms,facts:['filters','count','search']}:slot
+    const {steps,facts,needsOption}:InterfacePlan=program?{steps:program.steps,facts:program.facts}:scopedTerms?{steps:scopedTerms,facts:['filters','count','search']}:slot
       ? {steps:slot.then?[slot.change,slot.then]:[slot.change],facts:slot.report?factsFor(interfaceLabels(slot.report),view):[]}
       : counted||clear
       ? {steps:[{field:'search',value:counted||''}],facts:clear?['filters']:[]}

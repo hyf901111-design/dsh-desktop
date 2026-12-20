@@ -3070,3 +3070,49 @@ it('highlights an enabled integration by its label without sending any mutation'
     await page.close()
   }
 })
+
+it('binds nested shell properties before mutating and checks origin and retained tabs in the current snapshot', async () => {
+  let v: InterfaceSnapshot = {
+    surface: 'home',
+    token: 'start',
+    fields: {},
+    shell: { left: false, bottom: false, right: true, tab: 'work', tabs: ['work', 'files', 'knowledge'] },
+    facts: { tabs: '右侧已打开工作、文件、知识库' },
+  }
+  const probe = vi.fn(async () => structuredClone(v))
+  const go = vi.fn(async (act: any) => {
+    const shell = v.shell!,
+      facts = v.facts
+    if (act.kind === 'panel' && act.panel === 'left') {
+      shell.left = act.open
+      shell.recent = false
+      facts.left = '左侧栏已展开'
+    }
+    if (act.kind === 'order') {
+      shell.recent = act.recent
+      facts.order = '会话按最近使用显示'
+    }
+    if (act.kind === 'tab') {
+      shell.tab = act.tab
+      facts.tab = '右侧当前页签为文件'
+    }
+    v.token += '1'
+  })
+  const ui = new ClientInterface(probe, go, () => true)
+  const run = (text: string, local = text) => ui.run({ text, local }, new AbortController().signal, () => {})
+  await expect(run('把右侧当前知识库页签切到文件')).rejects.toThrow(/起点/)
+  await expect(run('把右侧当前工作页签切换到文件那个页呗', '把右侧当前工作页签切换到知识库那个页呗')).rejects.toThrow()
+  expect(go).not.toHaveBeenCalled()
+  expect(await run('把右侧当前工作页签切换到文件那个页呗')).toMatch(/文件/)
+  expect(await run('请把左侧栏设置成展开，显示最近使用的项目')).toMatch(/展开.*最近使用/)
+  expect(go.mock.calls.map(([t]) => t)).toEqual([
+    { kind: 'tab', tab: 'files' },
+    { kind: 'panel', panel: 'left', open: true },
+    { kind: 'order', recent: true },
+  ])
+  v.facts.right = '右侧屏已展开'
+  expect(await run('把右侧栏保持展开，工作、知识库页签都留着')).toMatch(/已打开.*工作.*知识库/)
+  v.shell!.tabs = ['files', 'knowledge']
+  await expect(run('把右侧栏保持展开，工作、知识库页签都留着')).rejects.toThrow(/没看到/)
+  expect(go).toHaveBeenCalledTimes(3)
+})

@@ -29,8 +29,9 @@ export function appearanceRequest(raw: string) {
 }
 
 type Edge = 'left' | 'right' | 'bottom'
-type Setting = Extract<ClientControl, { kind: 'panel' | 'tab' }>
-type Program = { actions: Setting[]; keep: Edge[] }
+type Setting = Extract<ClientControl, { kind: 'panel' | 'tab' | 'order' }>
+type Resident = Extract<Setting, {kind:'tab'}>['tab']
+type Program = { actions: Setting[]; keep: Edge[]; from?: Resident; retain?: Resident[] }
 const panes = {
   left: ['左侧', '左边', '左手边'],
   right: ['右侧', '右边', '右手边'],
@@ -55,6 +56,40 @@ function edge(text: string) {
   }
 }
 
+// These are properties of their parent panel. Separate the observed
+// source, the desired value and any invariants before considering a click.
+function panelProperties(text:string): Program | undefined {
+  const body=text.replace(join,'')
+  const lead=apply.exec(body)?.[0]
+  const parent=edge(body.slice(lead?.length??0))
+  if(!parent)return
+  let rest=parent.rest.replace(/^(?:给我|帮我|的|先|设置?为|设置?成|调成|改成|保持){0,4}/u,'')
+  if(parent.side==='right'&&!lead){
+    const transition=/^(?:从|把|将)?(?:当前|原来|现在)?(?:打开|选中|显示|所在)?的?(工作|对话|文件|知识库)(?:这个|那个)?(?:页签|标签页|选项卡|页)?(?:切换?|转|换|改|跳)(?:成|到|回|为)(工作|对话|文件|知识库)(?:这|那)?(?:一?个)?(?:页签|标签页|选项卡|页)?$/u.exec(rest)
+    if(transition){
+      const [from,tab]=[transition[1],transition[2]].map(n=>resident[n as keyof typeof resident])
+      if(!from||!tab||from===tab)return
+      return {actions:[{kind:'tab',tab}],keep:[],from}
+    }
+  }
+  const verb=lead??apply.exec(rest)?.[0]
+  if(!verb||!/^(展开|打开|显示)$/u.test(verb))return
+  if(!lead)rest=rest.slice(verb.length)
+  rest=rest.replace(join,'')
+  const show:Setting={kind:'panel',panel:parent.side,open:true}
+  if(parent.side==='left'){
+    const order=/^(?:让|把|将)?(?:会话|项目)?(?:列表)?(?:的)?(?:显示方式|排列方式|顺序)?(?:按|按照|显示|切到|切换到|改成|改为|用)(?:按|按照)?(最近使用|时间|工作区|目录)(?:时间)?(?:的|来)?(?:排序|排列|显示|分组|项目|会话|列表|视图){0,2}$/u.exec(rest)
+    if(order&&!/最近使用分组|时间分组/u.test(rest))return {actions:[show,{kind:'order',recent:/最近|时间/u.test(order[1]!)}],keep:[]}
+  }
+  if(parent.side==='right'){
+    const retain=/^(?:保留|留着|留下|把|让)?((?:工作|对话|文件|知识库)(?:(?:、|和|跟|以及|与)?(?:工作|对话|文件|知识库)){0,2})(?:这[一两三1-3]个)?(?:页签|标签页|选项卡)(?:也|都|全|继续){0,2}(?:留着|保留|留下|保持打开|不要关|别关|别动|不动)$/u.exec(rest)
+    if(retain){
+      const tabs=retain[1]!.match(/工作|对话|文件|知识库/gu)!.map(n=>resident[n as keyof typeof resident])
+      if(tabs.length===new Set(tabs).size)return {actions:[show],keep:[],retain:tabs}
+    }
+  }
+}
+
 // Parse effects as assignments to independent properties. No unknown
 // words, unnamed negations or repeated subjects are dropped. A resident
 // tab also owns the right edge, so it cannot satisfy "keep right".
@@ -62,10 +97,12 @@ export function layoutProgram(raw: string): Program | undefined {
   if (
     raw.length > 100 ||
     !/[左右底下]/u.test(raw) ||
-    !/(?:别动|不动|不变|照旧|保持|不要动|不用动|文件|知识库|工作|对话)/u.test(raw)
+    !/(?:别动|不动|不变|照旧|保持|不要动|不用动|文件|知识库|工作|对话|最近使用|时间|目录)/u.test(raw)
   )
     return
   let rest = spoken(raw).replace(end, '')
+  const properties=panelProperties(rest)
+  if(properties)return properties
   const actions: Setting[] = [],
     keep: Edge[] = [],
     used = new Set<Edge>()
@@ -130,13 +167,18 @@ export function watchLayout(raw: string, local: string | undefined, view: Interf
           : [shell.bottom]
     })
   for (const act of a.actions) {
-    const subject = act.kind === 'tab' ? 'right' : act.panel
+    const subject = act.kind === 'tab' ? 'right' : act.kind==='order'?'left':act.panel
     if (view.shell?.[subject] === undefined) throw Error('没有看到所有要调整的面板，已停止操作')
   }
+  if (a.from && (view.shell?.right !== true || view.shell?.tab !== a.from)) throw Error('当前页签和起点不一致，未切换')
+  const tabsPresent = (v: InterfaceSnapshot) => a.retain?.every((tab) => v.shell?.tabs?.includes(tab))
+  if (a.retain && !tabsPresent(view)) throw Error('没看到全部要保留的页签，未切换')
   const before = JSON.stringify(values(view))
   return {
     steps: a.actions.map((go) => ({ go })),
+    facts:a.retain?['tabs' as const]:[],
     verify(v: InterfaceSnapshot) {
+      if(a.retain&&!tabsPresent(v))throw Error('未能确认所有页签仍打开，已停止调整')
       if (JSON.stringify(values(v)) !== before) throw Error('要保留的面板已发生变化，已停止后续操作')
     },
   }

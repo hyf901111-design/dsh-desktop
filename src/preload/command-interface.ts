@@ -151,7 +151,10 @@ function observe(doc:Document,host:InterfaceHost):State{
       shell.tab=kind(tab)
       facts.tab='右侧当前页签为'+title(tab)
     }
-    if(tabs.length)facts.tabs='右侧已打开'+tabs.map(title).join('、')
+    if (tabs.length) {
+      shell.tabs = tabs.map(kind)
+      facts.tabs = '右侧已打开' + tabs.map(title).join('、')
+    }
   }
   const welcome=surface==='app-welcome'?host.currentElement():undefined
   const projects=welcome?.matches('.ew-app-welcome[data-project-list]')&&visible(welcome)?one(welcome,'#ew-app-welcome-recent'):undefined
