@@ -98,6 +98,33 @@ function assignments(input: string) {
     })
 }
 
+// "Read the west aisle's stock" names a single intersection, even
+// without a trailing question word. Strip only grammar at the boundary
+// between the two slots; never search a sheet for a loose phrase.
+function cellReading(compact: string) {
+  const start =
+    /^(?:查一下|查一查|查查|查下|查|看一下|看一看|看下|看看|核对一下|核对下|确认一下|确认下|报一下|念一下|读一下|告诉我|我想知道)/u
+  const end =
+    /,?(?:读给我听|念给我听|报给我听|告诉我|报一下|读一下|念一下|查一下|查下|看一眼|看一下|确认一下|报出来|查出来|读出来|念出来|读一读|念一念|报个数)(?:吧|嘛)?[?]?$/u
+  if (!start.test(compact) && !end.test(compact)) return
+  const target = compact
+    .replace(start, '')
+    .replace(end, '')
+    .replace(/^(?:把|将)/u, '')
+  if (
+    reject.test(target) ||
+    /我|你|他|谁|什么|哪里|多少|哪|怎么|不|没|最[近多少大小高低]|第|刚|明天|今天|昨天|前[后一天]|之前|上次|原来|[这那]些|和|且|以及|或|有无|情况|问题|是否|能否|隐私|账号|口令|密码|变化|改|填|增[长加]|减|相加|加[上个一]|删|求|算|比较|对比|平均|均值|合计|合并|总[和计共]|分别|所有|全部|排序|分析|统计|公式|条件|大于|小于|[高低]于|[读念报]给|是多少|有多少|几[个件家张份]|通过|点击/u.test(
+      target,
+    )
+  )
+    return
+  const address =
+    /^([\p{L}\d·_.-]{2,30}?)的,?(?:现在|目前|当前|眼下)?(?:的)?([\p{L}\d·_.-]{2,28}?)(?:的)?(?:数值|数字)?$/u.exec(
+      target,
+    )
+  if (!address || address[1]!.includes('的') || address[2]!.includes('的')) return
+  return address[1] + '的' + address[2]
+}
 export function tableRequest(input: string): TableRequest | undefined {
   if (!input || input.length > 132) return
   const raw = input.normalize('NFKC').trim()
@@ -142,6 +169,10 @@ export function tableRequest(input: string): TableRequest | undefined {
     .replace(/[?]+$/u, '')
     .replace(/(?:有吗|了吗|来着|吗|呢|呗)$/u, '')
   const reading = readForm.exec(query)
+  if (!reading) {
+    const intersection = cellReading(compact)
+    if (intersection) return { kind: 'value', target: intersection }
+  }
   if (reading) {
     const end = query.slice(reading[1]!.length)
     const target = reading[1]!.replace(/的$/u, '')

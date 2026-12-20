@@ -5,7 +5,7 @@ import { categories } from './table-question'
 type Reduction = 'sum' | 'mean' | 'gap' | 'values' | 'min' | 'max' | 'count' | 'list' | 'share'
 type Selection =
   | { by: 'names'; labels: string[] }
-  | { by: 'predicate'; conditions: Test[]; category?: string }
+  | { by: 'predicate'; conditions: Test[]; category?: string; expected?: number }
   | { by: 'previous' }
 
 export type Inquiry = {
@@ -144,6 +144,8 @@ export function evaluateInquiry(request: Inquiry, matrix: Matrix, previous?: Rea
       throw Error(bad)
     const tests = selection.conditions.map((c) => ({ data: numeric(c.field), limit: c.limit }))
     hits = rows.filter((r) => tests.every((t) => satisfies(t.data.values[r.index - 1]!, t.limit)))
+    if (selection.expected !== undefined && selection.expected !== hits.length)
+      throw Error('当前范围有 ' + hits.length + ' 项，与所说的 ' + selection.expected + ' 项不符，请指定记录')
   } else {
     hits = selection.labels.map((name) => {
       const token = normalized(name)

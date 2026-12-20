@@ -27,6 +27,7 @@ function eligible(text: string, partial = false) {
     !!filtered ||
     intent.test(words) ||
     !!countedQuestion(words) ||
+    /^(?:把|将)?[这那][一二三四五六七八九十两\d]{1,2}.+的.+(?:平均(?:一?下|值)?|总和|合计|均值|总共|最高|最低)(?:是多少)?[啊吧哈呀]?$/u.test(words) ||
     /^(?:那|那么)?(?:现在|目前)?(?:所有|全部|每个|表格里|整张表).+(?:多少|谁|哪个|几[个家项])$/u.test(words)
   )
 }

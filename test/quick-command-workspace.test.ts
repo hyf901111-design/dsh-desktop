@@ -3668,3 +3668,48 @@ it('requires two same edits, existing original text, requested style and one una
     await expect(f.say(x, y ?? x), x).rejects.toThrow()
   expect(f.after()).toEqual(previous)
 })
+
+it.each([false, true])(
+  'anchors spoken group sizes and checks named intersections in either orientation %s',
+  async (transpose) => {
+    const f = spokenMatrix(
+      [
+        ['商场名称', '进货量', '损耗量'],
+        ['北仓', 11, 2],
+        ['南港', 19, 8],
+        ['梨园', 17, 2],
+        ['月湖', 9, 4],
+      ],
+      transpose,
+    )
+    const before = f.snapshot()
+    expect(await f.say('帮我算这四家商场的进货量平均值', '帮我算这4家商场的进货量平均值')).toContain('14')
+    expect(await f.say('把这四个商场的损耗量平均下')).toContain('4')
+    expect(await f.say('把梨园那一' + (transpose ? '列' : '行') + '的进货量念给我听')).toContain('17')
+    expect(await f.say('麻烦看一下北仓的当前进货量')).toContain('11')
+    expect(await f.say('查一下南港的损耗量是多少')).toContain('8')
+    await expect(f.say('请把这三个商场的进货量求平均')).rejects.toThrow()
+    await expect(f.say('帮我算这三家商场的进货量总和', '帮我算这4家商场的进货量总和')).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  },
+)
+it('requires a direct question and a unique intersection, including when a name ends with 行', async () => {
+  const f = spokenMatrix(
+    [
+      ['机构', '参赛队员', '参赛队员数'],
+      ['橄榄银行', 11, 2],
+      ['橄榄银', 19, 8],
+      ['梨园', 17, 2],
+    ],
+    false,
+  )
+  expect(await f.say('麻烦念一下橄榄银行的参赛队员数')).toContain('2')
+  for (const p of [
+    '帮我看下梨园的参赛队员数并且把人数改成五',
+    '请查下东市的参赛队员数',
+    '查一下梨园的参赛队员数超了没有',
+    '先别念了帮我核对一下南港的参赛队员数',
+  ])
+    await expect(f.say(p)).rejects.toThrow()
+})

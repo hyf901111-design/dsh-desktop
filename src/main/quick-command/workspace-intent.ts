@@ -127,7 +127,8 @@ const artifact = /(?:画|绘制|做|生成|创建|添加|插入|制成)(?:出|�
 export function inquiryOnly(request:WorkRequest) {
   if(valueCheck(request.text)||request.local&&valueCheck(request.local))return true
   if(deckCheck(request.text)||request.local&&deckCheck(request.local))return true
-  if (tableRequest(request.text)?.kind==='inquiry'||request.local&&tableRequest(request.local)?.kind==='inquiry')return true
+  const question = (s: string) => ['inquiry','value'].includes(tableRequest(s)?.kind ?? '')
+  if (question(request.text) || request.local && question(request.local)) return true
   if(recentText(request.text,true)||request.local&&recentText(request.local,true))return true
   if (/[页栏列]|封面/u.test(request.text)) {
     const slide = slideRequest(request.text)

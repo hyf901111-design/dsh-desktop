@@ -90,7 +90,7 @@ const previousEdit=/刚才|刚刚|刚做|上一步|上一条|\b(?:just (?:added|
 const scopeRules = [
   '你只判断用户是否直接要求在奥德赛当前可见文档里工作，不读取文档，不执行。仅返回一个 JSON 对象。',
   '返回最短 JSON，intent 必填 create / edit / read / undo / decline。仅 create 填 mode（presentation / spreadsheet / notes），edit 填 actions 数组。可选 selected、pages、ranges、formulas 为 false 或空时请省略。',
-  'create 只用于明确要做一份全新的演示、工作簿或笔记。改、补、填、排版、计算、绘图、给已有内容加页均是 edit。read 只查看或解释。undo 只撤销 Siren 最近一次修改。',
+  'create 只用于明确要做一份全新的演示、工作簿或笔记。对原文改写、补充、填写、排版、绘图、插入公式或新页是 edit。查看、核对、解释、口头汇总或按条件筛出数据做计算是 read。只有明确要把结果落进文档才是 edit。undo 只撤销 Siren 最近一次修改。',
   '根据当前文档理解指代。若明确只改选区，selected 为 true。pages 只列用户明确要求的页号，从 1 起。ranges 只列原话明确提到的 A1 区域，如 B2:B6。不要捏造范围或页码。',
   'edit 必须指定 actions，只能从 available 中选择本轮需要的操作名。需要公式计算时 formulas=true。只问数据、比较、内容梳理、摘要、解释或计算结果时一律为 read，不得把问题转换成编辑。只读不要授予动作。若只读标志为真，只能 read 或 decline。',
   '转述、闲聊、撤回、犹豫、没有明确请求、仅问操作方法、否定、要求稍后做、歧义、题外指令、跨文档数据传递、删除、对外操作、涉及隐私，均返回 {"intent":"decline"}。',
@@ -278,7 +278,7 @@ export class WorkspaceRunner {
           return
         const scope = parseScope(write ? JSON.stringify({intent:'edit',actions:[candidate.kind==='cellStyle'?'format':'write']}) : '{"intent":"read"}', request)
         if (scope && scope.intent === (write ? 'edit' : 'read') && !scope.selected && !scope.ranges.length)
-          return { ...scope, tableRequest: candidate, ...(other && (disagreement || candidate.kind === 'inquiry' || candidate.kind === 'numbers') && { tableWitness:other }) }
+          return { ...scope, tableRequest: candidate, ...(other && (disagreement || candidate.kind === 'inquiry' || candidate.kind === 'numbers' || candidate.kind === 'value') && { tableWitness:other }) }
         return
       }
       if ([request.text, request.local ?? request.text].every(simpleSheetUndo))

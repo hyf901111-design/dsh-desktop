@@ -1,3 +1,4 @@
+import { spokenOrdinal } from '../../shared/command-navigation'
 import { gridConditions } from './spoken-grid'
 import type { Inquiry } from './table-inquiry'
 
@@ -13,7 +14,7 @@ const ask = /^(?:哪(?:一?个|一?家|一?项)?|谁是?)(.{0,16}?)的(.+?)$/u
 const all =
   /^(?:(?:这|那)?(?:所有|全部|每(?:一?[个条家项位名种单]?)|各个?)(.{1,18}?)(?:所?对应)?(?:的|[里中]的?)|(?:整张表|全表|表格?|当前表格?)(?:里|中)?的?)(.+)$/u
 const total = '(?:合计|合起来|合在一起|加起来|加在一起|之和|相加|总共|一共|总计|总量|总数|总和)'
-const mean = '(?:平均(?:值|数|下来)?|均值)'
+const mean = '(?:平均(?:值|数|下来|一下|下)?|均值)'
 const rank = '最[大小高低多少]'
 const qualifier = '(?:的?数字|的?数值)?'
 const reduction = new RegExp(
@@ -52,6 +53,24 @@ export function gridExpression(text: string): Inquiry | undefined {
   if (reject.test(words)) return
   let s = words.replace(prefix, '')
   const lead = words.slice(0, words.length - s.length)
+  // A spoken count is a constraint, never permission to take a prefix
+  // of a sheet. Defer both the dimension and size checks to the lease.
+  const cohort =
+    /^(?:这|那|共|一共)([一二三四五六七八九十两\d]{1,2})(?:个|座|支|家|类|条|组|种|位|批|所|笔|件|名|处|份|台|项)(.{1,16}?)的(.+)$/u.exec(
+      s,
+    )
+  const expected = cohort ? spokenOrdinal(cohort[1]!) : undefined
+  if (cohort) {
+    if (
+      !expected ||
+      expected < 2 ||
+      expected > 99 ||
+      !valid(cohort[2]!) ||
+      /[行列]|刚|前|其中|剩余|符合|选择|上次|和|及|或/u.test(cohort[2]!)
+    )
+      return
+    s = '所有' + cohort[2] + '的' + cohort[3]
+  }
   const whole = all.exec(s),
     which = !whole && ask.exec(s)
   let category = whole?.[1] || (which ? which[1] : '')
@@ -90,7 +109,7 @@ export function gridExpression(text: string): Inquiry | undefined {
     : undefined
   return {
     kind: 'inquiry',
-    selection: { by: 'predicate', conditions: [], ...(category && { category }) },
+    selection: { by: 'predicate', conditions: [], ...(category && { category }), ...(expected && { expected }) },
     measures,
     op,
     ...(project && { project }),
