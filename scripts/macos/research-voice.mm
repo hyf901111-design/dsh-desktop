@@ -371,6 +371,19 @@ static bool ConflictingCommand(NSString *text, NSString *witness) {
   NSCharacterSet *breaks = [NSCharacterSet characterSetWithCharactersInString:@"，, \t\n"];
   NSString *s = [[text componentsSeparatedByCharactersInSet:breaks] componentsJoinedByString:@""];
   NSString *other = [[witness componentsSeparatedByCharactersInSet:breaks] componentsJoinedByString:@""];
+  // One UI question can end in the middle of another subject in the
+  // live pass ("…? <second card>"). The second reading must supply
+  // the missing property, complete the same prefix and contain only
+  // observations. An action, quoted request or objection never qualifies.
+  if (s.length <= 86 && other.length <= 98 &&
+      [s rangeOfString:@"[?？]" options:NSRegularExpressionSearch].location != NSNotFound &&
+      [other rangeOfString:@"^(?:当前|目前|现在|请问|看看|核对|查一下){0,3}(?:[左右][上下](?:方|角|边)?的?[那这]?一?[个张块]?(?:卡片|卡|组件)?的?(?:叫啥|叫什么|名字|标题|名称|宽度?|高度?|尺寸|大小)(?:呢|啊|多少|是多少|是啥)?[?？]?){2,3}(?:对不对|是多少|分别是多少|是什么|多少|叫什么)?[?？。]*$"
+          options:NSRegularExpressionSearch].location != NSNotFound && !CommandCaution(other)) {
+    NSCharacterSet *pauses = [NSCharacterSet characterSetWithCharactersInString:@"?？。"];
+    NSString *draft = [[s componentsSeparatedByCharactersInSet:pauses] componentsJoinedByString:@""];
+    NSString *full = [[other componentsSeparatedByCharactersInSet:pauses] componentsJoinedByString:@""];
+    if (draft.length >= 6 && [full hasPrefix:draft] && full.length - draft.length <= 16) return false;
+  }
   // During the pause the short on-device reading can stop inside a
   // read-only boundary. Both readings must name the same question, and
   // the longer one must end at the complete boundary, not an instruction.

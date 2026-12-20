@@ -2,7 +2,7 @@ import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type Comm
 import { preservesOtherFields, protectedCover } from '../quick-command/workspace-fields'
 import { controlWords, unfinishedQualification } from '../quick-command/workspace-speech'
 import { calculationQuestion, pendingTableRead, protectedTableRead, recentMeasure } from '../quick-command/workspace-questions'
-import { DirectionEvidence, qualifiedInterface, pendingViewQualifier } from '../quick-command/interface-speech'
+import { DirectionEvidence, qualifiedInterface, pendingViewQualifier, unfinishedViewGuard, completedViewGuard } from '../quick-command/interface-speech'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 
 // All audio stays in the main process until the local prefix and level checks
@@ -36,6 +36,7 @@ export class CommandVoice {
   private bytes = 0
   private ended = false
   private held = false
+  private guard?: string
   private invalid = false
   private liveText = ''
 
@@ -79,6 +80,7 @@ export class CommandVoice {
 
   partial(text: string) {
     this.prefix = text
+    this.guard ??= unfinishedViewGuard(text)
     if (this.ended && this.held && vetoTail(text,true)) this.current?.cancel()
     this.flush()
     if (!this.liveText) return false
@@ -126,7 +128,7 @@ export class CommandVoice {
     if (this.ended || !this.bytes || this.invalid) return
     if (!this.active()) { this.reset(); this.invalid = true; return }
     if (this.current?.closed) { this.frames = []; return }
-    if (!this.prefix || !this.canStream(this.prefix)) {
+    if (!this.prefix || !this.canStream(this.prefix) || this.guard && !completedViewGuard(this.guard,this.prefix)) {
       if (this.current) {
         this.liveText = ''
         // A revised syllable or a new, unfinished clause may no longer
@@ -162,23 +164,39 @@ export class CommandVoice {
   // result, in utterance order, after accepting the local final transcript.
   detach(finalText: string, clip?: Uint8Array): CommandTranscriber | undefined {
     // Native builds predating live frames only attach PCM to the final event.
-    const legacy = !this.bytes && clip instanceof Uint8Array && clip.length && !(clip.length%2) && clip.length <= maxCommandAudioBytes
-    const stream = this.current, frames = legacy ? [clip] : this.frames
+    const legacy =
+      !this.bytes &&
+      clip instanceof Uint8Array &&
+      clip.length &&
+      !(clip.length % 2) &&
+      clip.length <= maxCommandAudioBytes
+    const stream = this.current,
+      frames = legacy ? [clip] : this.frames
     const valid = (legacy || (this.ended && this.bytes > 0)) && !this.invalid
     // Native command-end precedes the final local transcript. Check it
     // before the controller consumes the level samples, but keep the tail
     // private until the accepted utterance actually requests its result.
-    const held = this.held, evidence = this.directions
+    // A dropped objection cancels even when the provider already
+    // returned or only a legacy clip is available.
+    if (this.guard && !completedViewGuard(this.guard, finalText)) {
+      this.reset()
+      return async () => ''
+    }
+    const held = this.held,
+      evidence = this.directions
     if (held && (!finalText || vetoTail(finalText) || !this.canStream(finalText))) stream?.cancel()
     if (valid) this.current = undefined
     this.reset()
     if (!valid) return
-    return async signal => {
-      if (signal.aborted) { stream?.cancel(); return '' }
+    return async (signal) => {
+      if (signal.aborted) {
+        stream?.cancel()
+        return ''
+      }
       if (stream) {
         if (held) {
           if (stream.closed) return ''
-          writeReady(stream,frames)
+          writeReady(stream, frames)
           stream.finish()
         }
         return evidence.reconcile(await stream.read(signal), finalText)
@@ -195,6 +213,7 @@ export class CommandVoice {
     this.current = undefined
     this.frames = []
     this.bytes = 0
+    this.guard = undefined
     this.prefix = this.approvedPrefix = ''
     this.directions = new DirectionEvidence()
     this.ended = this.held = this.invalid = false

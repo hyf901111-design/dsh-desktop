@@ -139,7 +139,10 @@ function replacement(text: string, surface: string) {
 export function listAction(text: string, surface: string) {
   if (text.length > 136 || !['scheduled', 'integrations'].includes(surface)) return
   const body = strip(text)
-  return replacement(body, surface) ?? (surface === 'scheduled' ? facetChange(body) : undefined)
+  // Intermediate full stops from the streaming recognizer can split
+  // even one word. Only the closed facet grammar may rejoin them.
+  // Never remove punctuation in a search term or join two operations.
+  return replacement(body, surface) ?? (surface === 'scheduled' ? facetChange(body.replace(/。/gu, '')) : undefined)
 }
 export function opensListForCount(text: string): InterfacePlan | undefined {
   if (text.length > 96) return

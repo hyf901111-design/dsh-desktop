@@ -15,6 +15,17 @@ export function asksPosition(text:string){
   return !!ordinalText(text).match(ordinal)&&/(?:查|看|哪|名字|名称|标题|叫|啥|什么|说说|告诉|报|念|读|列出|分别|是[谁啥哪]|有没有|还是|状态|类型|属于|开没开|吗|是不是|是不|[?？])/u.test(text)
 }
 
+// Recognize a complete spoken row reference even if the user omitted
+// the word "list". Only the enclosing page can actually resolve it.
+export function positionQuestion(raw:string){
+  if(raw.length>72||!asksPosition(raw))return false
+  const row=ordinalText(raw).replace(/[，,？?！!]/gu,'')
+    .replace(/^(?:请你?|麻烦你?|现在|这里|目前|当前|列表里?|结果里?|排在?|看一?下|帮我|给我|告诉我|念一?下|读一?下){0,6}/u,'')
+    .replace(/(?:吧|哦|呀|来着|啊|呢|哈){0,2}$/u,'')
+  const reference=row.replace(ordinal,'#')
+  return /^#(?:和#)?(?:任务|结果|工具|技能|插件|文件)?(?:的)?(?:分别|各自)?(?:叫什么名?字?|叫啥名?字?|名字|名称|标题|名字是啥|名称是什么|叫什么|是什么|是哪一?个|叫什么来着|啥名|是哪条|叫啥|是什么状态|什么类型|启用了没|有没有启用|开着吗|是不是暂停了)$/u.test(reference)
+}
+
 // Ordinals in a question are reads, never a request to open or activate.
 // Do not infer the last result from a truncated page.
 export function positionsFor(text:string,group:Pick<InterfaceList,'count'>){
@@ -34,7 +45,16 @@ export function positionsFor(text:string,group:Pick<InterfaceList,'count'>){
 }
 
 export function positionedNames(text:string,group:InterfaceList){
-  if(!asksPosition(text))return
+  if (!asksPosition(text)) {
+    // A demonstrative can refer to a single visible result, but never
+    // widens to "all names" when a preceding filter did not land.
+    const direct =
+      /^(?:请你?|帮我|告诉我|现在|当前|这里|目前|看一?下|报一?下|只剩|就剩|剩下){0,5}(?:在?(?:屏幕|列表|结果|画面|页面)上?里?(?:看到|显示|出现)?的?)?(?:这|那)一?[项个条](?:结果|任务|插件|工具|技能|应用)?的?(?:名字?|名称|标题)?(?:叫啥|叫什么|是啥|是什么|是哪条|是哪一个)(?:名|名字)?(?:来着|啊|呀|呢|哈)?$/u
+    if (!direct.test(text.replace(/[\s?？!！。,，]/gu, ''))) return
+    if (group.count !== 1 || group.names.length !== 1 || !group.names[0])
+      throw Error('当前结果没有唯一对应项，请指定序号或名称')
+    return '当前唯一一项为' + group.names[0]
+  }
   return positionsFor(text,group)?.map(index=>{
     const name=group.names[index]
     if(!name)throw Error('请求的序号不在当前可读范围内，请先缩小筛选范围')

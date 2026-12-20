@@ -923,3 +923,13 @@ test('retains bounded state questions and the control result but drops reversals
     assert.equal(native.__testConflict('刚才他说'+text,text),true,text)
   }
 })
+
+test('uses a longer same-question observation only for a matching truncated live prefix',()=>{
+  const question='现在左上卡叫什么右下那张高度对不对'
+  const start='现在左上卡叫什么？右下那张'
+  assert.equal(native.__testConflict(start,question),false)
+  for(const altered of [question.replace('左上','左下'),question+'马上关掉',question+'别动',question.replace('高度对不对','改成问好'), '刚才他说'+question])
+    assert.equal(native.__testConflict(start,altered),true,altered)
+  for(const draft of [start+'算了',start+'别动',start+'其实我说的不是这个'])
+    assert.equal(native.__testConflict(draft,question),true,draft)
+})

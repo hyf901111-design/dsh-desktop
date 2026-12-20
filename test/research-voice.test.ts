@@ -1402,3 +1402,67 @@ it('uses ordering evidence from the same stream for a corroborated coordinate, n
     expect(f.run).not.toHaveBeenCalled()
   }finally{f.panel.dispose()}
 })
+
+it('keeps the same client stream through each syllable of a second property or a preservation clause', async () => {
+  for (const [mode, head, tail] of [
+    ['research', '右上那张卡标题改成轮班说明', '，其余组件都别碰'],
+    ['research', '刚改好的那张现在多大', '，会不会挡住旁边的'],
+    ['knowledge', '把刚才的搜索词清了', '，别碰原来的格式来源'],
+    ['knowledge', '大文件排在前面', '，别的限制别动'],
+    ['home', '右边还开着吗', '？左边现在是怎么排的来着？'],
+    ['integrations', '现在排在最后的那项叫啥', '名呀？'],
+  ] as const) {
+    const binding = { mode, sessionId: 'live-ui', ownerAccountId: 'qa', generation: 'same' }
+    const run = vi.fn(async () => 'answer')
+    const editor = vi.fn(async () => 'document')
+    const f = commandCapture({ workspace: { current: () => binding, run: editor }, ui: { run } })
+    try {
+      startPhrase(f, head)
+      const stream = f.turns[0]!
+      await vi.waitFor(() => expect(stream.frames, head).toHaveLength(1), { timeout: 420 })
+      let text: string = head
+      for (const syllable of tail) {
+        text += syllable
+        f.emit({ type: 'partial', text })
+        f.emit({ type: 'command-frame', commandPcm: Buffer.alloc(3200, 3) })
+        expect(stream.signal.aborted, text).toBe(false)
+        expect(run).not.toHaveBeenCalled()
+      }
+      pause(f, text)
+      await vi.waitFor(() => expect(stream.finished, text).toBe(true), { timeout: 520 })
+      expect(run).not.toHaveBeenCalled()
+      stream.receive({ type: 'final', text })
+      await vi.waitFor(() => expect(run, text).toHaveBeenCalledOnce())
+      expect(editor).not.toHaveBeenCalled()
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {
+      f.panel.dispose()
+    }
+  }
+})
+
+it('never revives a view edit if the recognizer retracts a trailing objection', async () => {
+  const head = '把刚才的搜索词清了'
+  for (const final of [head, head + '别碰', head + '，我说错了', '大文件排前面，别碰原来的格式']) {
+    const binding = { mode: 'knowledge', sessionId: 'list', ownerAccountId: 'qa', generation: 'live' }
+    const run = vi.fn(async () => 'changed')
+    const f = commandCapture({ workspace: { current: () => binding, run }, ui: { run } })
+    try {
+      startPhrase(f, head)
+      const stream = f.turns[0]!
+      await vi.waitFor(() => expect(stream.frames).toHaveLength(1))
+      f.emit({ type: 'partial', text: head + '，别碰' })
+      f.emit({ type: 'command-frame', commandPcm: Buffer.alloc(3200, 3) })
+      f.emit({ type: 'partial', text: final })
+      pause(f, final)
+      await vi.waitFor(() => expect(stream.signal.aborted, final).toBe(true))
+      stream.receive({ type: 'final', text: head })
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(stream.frames).toHaveLength(1)
+      expect(run).not.toHaveBeenCalled()
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {
+      f.panel.dispose()
+    }
+  }
+})

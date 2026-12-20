@@ -19,6 +19,15 @@ function withTabRole(text: string) {
   )
 }
 
+// Keep incomplete follow-up questions private until every addressed
+// control has a complete property. No verb for a write can pass here.
+export function pendingShellRead(raw: string) {
+  if(raw.length > 100 || !/[?？吗呢]/u.test(raw))return false
+  const text=clean(raw).replace(/\?/gu,'')
+  const next=/^(.+?(?:吗|呢|没有|了没|了么|着没|对吧))(?:(?:还有|以及|顺便|再|和)?[左右底][边侧面部下栏屏板手的还现目在前会话列表记录排序分组是按咋怎么啥哪种方式来着]{0,20})?$/u.exec(text)
+  return !!next && !!shellFacts(next[1]!)
+}
+
 // The whole question must be consumed as a property of a shell control.
 // A status question may contain imperative-looking words ("展开收起").
 // It can project observations, never authorize even one action.
@@ -32,6 +41,37 @@ export function shellFacts(raw: string): InterfaceFact[] | undefined {
       /^(?:看一?下|看看|问一?下|问问|瞧瞧|瞅瞅|查一?下|读一?下|核对一?下|告诉我|想知道|请问|确认一?下)?(?:这会儿|此刻|目前|当前|现在|刚才)?/u,
       '',
     )
+  // Parse each independently addressed property before dropping a
+  // question boundary. A list of subjects with one shared property is
+  // still handled by the original parser below. No unmatched tail may
+  // be dropped, and no second instruction can become a read.
+  const clauses = text.split(
+    /(?:然后|顺便|另外|还有|以及|再|和|也)?(?=[左右](?:边|侧|面|手边)|底(?:部|下)(?:面板|栏))/u,
+  )
+  if (clauses.length > 1 && clauses.length <= 3 && !clauses.includes('')) {
+    const parts = clauses.map((clause) => singleProperty(clause))
+    if (parts.every((p): p is InterfaceFact[] => !!p)) {
+      // Preserve the shell's existing reporting order (list mode, then panes).
+      const fields = new Set(parts.flat())
+      return fields.delete('order') ? ['order', ...fields] : [...fields]
+    }
+  }
+  return singleProperty(text)
+}
+
+function singleProperty(text: string): InterfaceFact[] | undefined {
+  const body = text.replace(end, '')
+  const visible =
+    /^([左右](?:侧|边|手边|面)|底(?:部|下))(?:的)?(?:面板|栏|侧屏|侧栏|侧边栏|屏|抽屉)?(?:现在|目前|这会儿)?(?:还|已经|是|仍然|还在|依然|是不是){0,2}(?:开着|关着|收着|展开着?|打开着?|关了|收起了?|合上了?|折叠了?)(?:了)?(?:吗|么|没|没有|吧|对吧|对不对)$/u.exec(
+      body,
+    )
+  if (visible) return [visible[1]!.startsWith('左') ? 'left' : visible[1]!.startsWith('右') ? 'right' : 'bottom']
+  if (
+    /^左[边侧](?:边?栏|侧栏|侧边栏)?(?:的)?(?:列表|会话|记录)?(?:现在|目前|这会儿)?(?:是|用的|用的是)?(?:按|用)?(?:啥|怎么|咋|哪种|什么|如何)(?:方式|顺序)?(?:在|来)?(?:分组|排列|排序|排)(?:的)?$/u.test(
+      body,
+    )
+  )
+    return ['order']
   const order =
     /^(?:左[边侧](?:栏|侧栏|边栏)?|侧边栏)的?(.{2})(?:列表)?(?:现在|目前|当前)?的?(?:是|用的|用的是|正在)?(?:按|用|怎么|怎样|如何)?(?:哪种|什么|啥|怎么|怎样|如何)(?:方式|模式|顺序)?(?:来|在|进行)?(?:展示|显示|排[列序]?|分组|组织)(?:的|着)?$/u.exec(
       text,

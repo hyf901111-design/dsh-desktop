@@ -2077,6 +2077,8 @@ it('buffers a partial no-change qualifier on a state question without authorizin
 
 it('reads a complete set of shell properties without promoting state words to assignments', () => {
   for (const [phrase, fields] of [
+    ['右边还开着吗？左边现在是怎么排的来着？', ['order','right']],
+    ['左侧栏已经收起了没？右侧还开着吗？底部面板还关着吗？',['left','right','bottom']],
     ['行，瞅瞅左右两边的侧栏以及底下的面板现在各自是什么开合状态呀？', ['left', 'right', 'bottom']],
     ['告诉我左侧的会话列表是按什么方式来展示的？', ['order']],
     ['右手边现在打开了哪些页签，选中的是哪一个呀？', ['tab', 'tabs']],
@@ -2085,7 +2087,7 @@ it('reads a complete set of shell properties without promoting state words to as
     expect(shellFacts(phrase), phrase).toEqual(fields)
     expect(interfacePlan(phrase, snapshot()), phrase).toMatchObject({ steps: [], facts: fields })
   }
-  for (const phrase of ['看看左右两侧和导出是什么开合状态', '右边打开了哪些页签然后发送', '左侧文件是按什么方式显示'])
+  for (const phrase of ['看看左右两侧和导出是什么开合状态', '右边打开了哪些页签然后发送', '左侧文件是按什么方式显示','右侧还开着吗？打开左边','右侧面板打开，左侧面板按什么排？','右侧开着吗？左边是怎么排的？顺便把它收起来'])
     expect(shellFacts(phrase)).toBeUndefined()
 })
 
@@ -2168,11 +2170,15 @@ it('distinguishes the field to keep from the field to change and checks both bef
   try{
     await run('只看已暂停的组件任务')
     expect(await run('当前状态下，加个类型限制，就全局任务哈。')).toMatch(/已暂停、全局任务/)
+    expect(await run('当前。状态。下。加个类型限制就组件任务。','当前状态下加个类型限制就组件任务')).toMatch(/已暂停、组件任务/)
+    expect(await run('保持当前状态。再。增加。一个类型过滤。全局任务。','保持当前状态再增加一个类型过滤全局任务')).toMatch(/已暂停、全局任务/)
     expect(await run('按刚才的类型，把状态限制去掉哈')).toMatch(/全部、全局任务/)
     expect(await run('保留当前的类型，增加状态筛选，已完成')).toMatch(/已完成、全局任务/)
     expect(await run('照原来的状态，把类型过滤清了')).toMatch(/已完成、全部类型/)
     await expect(run('按刚才的类型，把类型筛选撤掉')).rejects.toThrow()
     expect((await get({})).selected).toMatchObject({status:'completed',type:'all'})
+    await run('按刚才的类型把状态限制去掉哈')
+    await expect(run('目前屏幕上这条任务名字是什么')).rejects.toThrow(/唯一/)
   }finally{await page.close()}
 })
 

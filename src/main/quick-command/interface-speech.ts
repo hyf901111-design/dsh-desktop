@@ -1,5 +1,6 @@
 import { pairedUsageInspection } from './interface-usage'
-import { shellFacts } from './interface-shell'
+import { positionQuestion } from './interface-rows'
+import { shellFacts, pendingShellRead } from './interface-shell'
 import { rowSlice, pendingRowSlice } from './interface-slice-language'
 import { cornerUndo } from './interface-spatial'
 import { reviewPhrase, splitReadback } from './interface-clauses'
@@ -43,6 +44,7 @@ export function recentCardQuestion(text:string){
 
 export function protectedInterfaceRead(raw:string,partial=false):string|undefined {
   if(shellFacts(raw))return '查询当前界面的显示状态'
+  if(positionQuestion(raw))return raw.trim()
   // Seed can segment one spoken qualifier into several fragments. This
   // normalization is limited to a read-only question, never literal input.
   const text=raw.replace(/[\s，,。！!]+/gu,'')
@@ -127,6 +129,21 @@ export function clearOnly(text:string){
 
 // This is an exclusion of the complementary set in a positive filter, not
 // permission to drop arbitrary negations or to undo a document operation.
+// A bare "don't touch" after a filter edit may introduce a protected
+// field or withdraw the request. Reverting to the affirmative alone
+// must never revive it. Require the complete boundary in the final.
+const compactBoundary=(s:string)=>s.replace(/[\s，,。!！]/gu,'')
+export function unfinishedViewGuard(raw:string) {
+  if(raw.length>128)return
+  const text=compactBoundary(raw)
+  const match=/^(.{3,76}?)(别[改碰动]|不要动|不改|不用动)(?:原|原来|之|之前|现|当|现在|当前)?的?(?:格[式]?|来[源]?|分[类]?|排[序]?|状[态]?|类[型]?|搜[索]?词?){0,2}$/u.exec(text)
+  if(match&&(clearOnly(match[1]!)||knowledgeFormPreview(match[1]!)||orderedFiles(match[1]!)))return match[1]!+match[2]!
+}
+export function completedViewGuard(prefix:string,raw:string){
+  const text=compactBoundary(raw)
+  return text.length>prefix.length&&text.startsWith(prefix)&&!!qualifiedInterface(raw)
+}
+
 // Local partials often retract a syllable (e.g. after “别的格式”).
 // This predicate may hold a stream, never start one or release buffered PCM.
 export function pendingViewQualifier(text:string){
@@ -136,7 +153,27 @@ export function pendingViewQualifier(text:string){
   // Keep the unconfirmed audio in memory, never accept a partial as a
   // command. Require a bounded, already identifiable action or read.
   const stem=words.replace(/[。！!]/gu,'')
-  if(pendingRowSlice(stem))return true
+  if (pendingRowSlice(stem) || unfinishedViewGuard(stem)) return true
+  // Protect the recording across any syllable of a preservation clause.
+  // Test the *head* against an existing, complete role, never substitute
+  // the suggested completion into the command or send audio on its basis.
+  const scope =
+    /^(.{3,80}?)(?:(?:其[他余它]|别的)的?(?:卡片?|组[件]?|内[容]?|限[制]?|地[方]?|设[置]?|尺[寸]?|部[分]?|字[段]?|条[件]?)?(?:先|都|也|一律)?(?:别|不|不用|不要|保持|保持不)?)$/u.exec(
+      stem,
+    )
+  if (scope) {
+    const base = scope[1]!
+    if (clearOnly(base) || knowledgeFormPreview(base) || orderedFiles(base) || boundedTitle(base + '，其余不变'))
+      return true
+  }
+  // A second read-only predicate may end with the first half of "会不会".
+  // Only defer it after a fully formed read of a verified edit.
+  const condition =
+    /^(.+?)(?:会不|会不会|有没有|是否会)(?:[跟和与有压到重叠遮盖挡住其他别的旁边相邻卡片组件了没吗啊呀]{0,15})$/u.exec(
+      stem,
+    )
+  if (condition && receiptQuestion(condition[1]!)) return true
+  if (pendingShellRead(words)) return true
   if(stem.endsWith('对不')&&protectedInterfaceRead(stem+'对'))return true
   // A second state question can start mid-syllable. Keep the audio
   // private until the read is complete. A cancelled command never resumes.
