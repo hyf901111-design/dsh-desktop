@@ -1871,3 +1871,47 @@ it.each([true, false])(
     }
   },
 )
+
+it.each([
+  [
+    '现在应用分类里没几用的有多少个，名字是啥，就看别动开关',
+    '现在应用分类里没启用的有多少个，名字是啥，就看别动开关',
+    true,
+  ],
+  ['这里面启用和未启用的哪边多，相差几个？', '这里面启用和未启用的哪边多，相差几个？', true],
+  ['切到技能分类，顺便关掉', '切到技能分类', false],
+  ['请切到技能分类', '请切到技能分类，又不去了', false],
+] as const)('cross-checks a request about controls before any switch %s', async (local, spoken, admitted) => {
+  const binding = { mode: 'integrations' as const, generation: '9', sessionId: 'tools', ownerAccountId: 'trial' }
+  const run = vi.fn(async () => '已核对')
+  const workspace = { current: () => binding, run: vi.fn() }
+  const f = commandCapture({ workspace, ui: { run } })
+  try {
+    startPhrase(f, local.slice(0, 6))
+    if(local.endsWith('开关')){
+      f.emit({type:'partial',text:local.slice(0,-3)})
+      f.emit({type:'partial',text:local.slice(0,-1).replace('几用','启用')})
+    }
+    f.emit({ type: 'partial', text: local })
+    pause(f, local)
+    const stream = f.turns[0]
+    if (admitted) await vi.waitFor(() => expect(stream?.finished).toBe(true))
+    stream?.receive({ type: 'final', text: spoken })
+    if (admitted)
+      await vi.waitFor(() =>
+        expect(run).toHaveBeenCalledWith(
+          expect.objectContaining({ binding, readOnly: true }),
+          expect.anything(),
+          expect.anything(),
+        ),
+      )
+    else {
+      await new Promise((resolve) => setTimeout(resolve, 80))
+      expect(run).not.toHaveBeenCalled()
+    }
+    expect(workspace.run).not.toHaveBeenCalled()
+    expect(f.run).not.toHaveBeenCalled()
+  } finally {
+    f.panel.dispose()
+  }
+})

@@ -101,7 +101,7 @@ const switchVerbs=['切到','切去','切回','切换到','换到','换成','切
 function choiceFrame(utterance:string,view:InterfaceSnapshot){
   const raw=utterance.normalize('NFKC').replace(/[\s，,。！!.]/gu,'')
   if(raw.length>68||/没|别|未|如果|假如|怎么|什么|不是|算了|哪|是否|是不是|删除|登录|兑换|签(?:名|约)|打开|关闭|生效|点击|发送|执行|保存|清空|修改|发布|停用|禁用|输入|安装|搜|开关|设置/u.test(raw))return
-  const words=raw.replace(/^(?:请你?|麻烦你?|帮我|替我|你|您|再帮我|先帮我)/u,'')
+  const words=raw.replace(/^(?:现在|当前|接下来|实际|请你?|麻烦你?|帮我|替我|你|您|再帮我|先帮我){0,5}/u,'')
   const frames=[]
   for(const {option,change} of available(view).values()){
     const index=words.toLowerCase().indexOf(option.label.toLowerCase())
@@ -116,8 +116,9 @@ function choiceFrame(utterance:string,view:InterfaceSnapshot){
     const tail=noun[2]!.replace(/[?？]$/u,'')
     const confirm=/^(?:(?:继续|先|再)?(?:看[看下]?|瞅[瞅下]?|瞧[瞧下]?))?(?:吧|呀|哈|呗|啊|行不行|行吗|好吗|好不好|可以吗|好么|行不|可以不)?$/u.test(tail)||sameLabel(tail,'行不')
     const report=/^(?:去)?(?:瞅瞅|瞧瞧|看一眼|看看|看一下|数一数|告诉我|报一下)(?:总共|一共|里面|现在|这儿|还|有|剩|剩下|含有)*(?:多少|几)(?:个|项|条)?(?:插件|项目|结果|应用|技能|任务|文件|条目)?[啊呀哈呢]?$/u.test(tail)
-    if(!confirm&&!report||!tail&&/[?？]$/u.test(raw))continue
-    frames.push({verb,report,change,noun:noun[1]})
+    const destination=tail.length===1 && sameLabel(tail,'去')
+    if((!confirm&&!report&&!destination)||(!tail||destination)&&/[?？]$/u.test(raw))continue
+    frames.push({verb,report,change,noun:noun[1],destination:destination?tail:''})
   }
   return frames.length===1?frames[0]:undefined
 }
@@ -140,7 +141,9 @@ export function spokenOption(a:string,b:string,view:InterfaceSnapshot){
   if(a===b||!Object.hasOwn(writable,view.surface))return
   const x=choiceFrame(a,view),y=choiceFrame(b,view)
   if(!x||!y||x.report!==y.report||x.noun!==y.noun||x.change.field!==y.change.field||x.change.value!==y.change.value)return
-  const known=switchVerbs.includes(x.verb),other=switchVerbs.includes(y.verb)
+  if(Boolean(x.destination)!==Boolean(y.destination))return
+  const known=switchVerbs.includes(x.verb)&&(!x.destination||x.destination==='去'),
+    other=switchVerbs.includes(y.verb)&&(!y.destination||y.destination==='去')
   if(known===other||!similarSound(x.verb,y.verb))return
   return {change:x.change,explicit:known?a:b}
 }

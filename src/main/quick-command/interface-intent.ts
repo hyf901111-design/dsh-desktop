@@ -81,10 +81,26 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
 }
 
 export function interfaceVeto(raw:string){
-  const plain=compact(qualifiedInterface(raw)??raw)
-  const text=plain.replace(/^(?:(?:现在|请你?|麻烦你?|帮我|给我|先|再|把|将|[，,。]){0,8})类别(?=切|[调改换选设])/u,
-    (phrase) => phrase.slice(0,-2)+'分类')
-  return !text||text.length>240||other.test(text)||withdrawnRequest(text)||risky.test(text)||withheld.test(text)
+  const plain = compact(qualifiedInterface(raw) ?? raw)
+  const text = plain.replace(
+    /^(?:(?:现在|请你?|麻烦你?|帮我|给我|先|再|把|将|[，,。]){0,8})类别(?=切|[调改换选设])/u,
+    (phrase) => phrase.slice(0, -2) + '分类',
+  )
+  // Two readers can agree on the visible selector while one also
+  // contains a withdrawal or an unsupported change to the rows. Do
+  // not truncate that clause to the supported selector.
+  if (
+    /(?:[，,。！？!?]|算了|还是|又|先|暂时|现在)?不(?:去|切|换|跳|进|选|筛|点|动)(?:了|啦|吧|哦|哈|啊)?[，,。！？!?]*$/u.test(
+      text,
+    ) ||
+    /(?:顺便|接着|再帮我|还要|然后|同时|另外|并且|再|也|，|,)(?:(?:把|将|帮我|给我|替我|它|这个|这俩|这些|全部|所有|一并|都|那几个|他们|它们|相关|的|项目|插件|技能|应用|条目|选项|开关)){0,8}(?:关掉|打开开关|停掉|关上|禁掉|开启开关|停用|禁用|启用|编辑|安装|发布)(?!的|了没|没有|状态|情况|数量|占比|比例)/u.test(
+      text,
+    )
+  )
+    return true
+  return (
+    !text || text.length > 240 || other.test(text) || withdrawnRequest(text) || risky.test(text) || withheld.test(text)
+  )
 }
 
 const whichPage = /(?:哪[个一几]?|什么|啥|当前|现在|哪个应用的)(?:应用|页面|界面|模式|功能|页)|(?:看|打开|显示|用(?!的(?:任务|技能|插件))|选中|停|待|切|位于|处在|正在|现在).{0,6}(?:哪儿|哪里|什么|啥|哪[个一页])|在哪|什么位置/u

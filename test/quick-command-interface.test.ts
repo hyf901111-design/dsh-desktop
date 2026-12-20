@@ -2545,3 +2545,32 @@ it('resolves "what is left" against the entire current set and checks the number
     await page.close()
   }
 })
+
+it('keeps switch inspections read-only and accepts only a confirmed visible destination on a category change', async () => {
+  const { page, run, get, state } = await fixture('plugin')
+  try {
+    const original = await get({})
+    expect(
+      await run(
+        '目前技能分类里没启用的有几个，分别叫什么，就看看不要碰这些按钮',
+        '目前技能分类里没几用的有几个分别叫什么就看看不要碰这些按钮',
+      ),
+    ).toMatch(/未启用.*图文排版/)
+    for (const [a, b] of [
+      ['现在实际切到 MCP 分类去', '现在实际切倒技能分类曲'],
+      ['现在切到MCP分类去', '现在切到MCP分类去，顺便关掉'],
+      ['现在切到 MCP 分类去？', '现在切倒 MCP 分类曲'],
+      ['实际切到技能分类去', '实际切倒技能分类，不去'],
+    ]) {
+      await run(a!, b!).catch(() => {})
+      expect((await get({})).selected, a).toEqual(original.selected)
+    }
+    expect(await run('接下来请换到MCP分类去', '接下来请换倒 MC P 分类曲')).toMatch(/MCP.*2 项/)
+    const unchanged = await get({})
+    expect(await run('这页里启用和未启用的哪边多，差几项', '这夜里启用和未启用的哪边多差几项')).toMatch(/相差/)
+    expect((await get({})).facts).toEqual(unchanged.facts)
+    expect(await state()).toMatchObject({ violations: [], hovered: true, focus: 'draft' })
+  } finally {
+    await page.close()
+  }
+})

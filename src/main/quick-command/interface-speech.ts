@@ -67,62 +67,137 @@ export function recentCardQuestion(text:string){
   return '刚才修改' + field + '的那张卡片的' + query[2] + '是多少'
 }
 
+// During streaming a control noun is often split across the pause.
+// Remember the restriction as read-only, even if the decoder corrects
+// a syllable earlier in the question. A partial is never an instruction.
+export function guardedListInspection(raw:string, partial=false){
+  const text=raw.replace(/[\s，,。？！!?]/gu,'')
+  if (text.length>120) return
+  const clause=/(?:只|就|仅)(?:看看?|核对|查查?|了解|数数?)(?:一?下|一眼)?(?:就行|就好)?(?:先|也)?(?:别|不用|不要)(?:(?:去|帮我)?(?:碰|点|动|调整|修改|改动)(?:这些?|那些?|任何|所有)?(.*))?$/u.exec(text)
+  if(!clause)return
+  const control=(clause[1]??'').replace(/[了啊哈哦呀吧]$/u,'')
+  if(!['开关','按钮','控件','选项','设置','筛选条件','筛选器'].some(item=>partial?item.startsWith(control):item===control))return
+  const head=text.slice(0,clause.index)
+  if(surface.test(head)&&question.test(head)&&!danger.test(head)&&!withdrawnRequest(head))return head
+}
+
 export function protectedInterfaceRead(raw:string,partial=false):string|undefined {
-  if(opensListForCount(raw))return // explicit navigation with a closed readback
-  if(layoutReview(raw)||shellFacts(raw))return '查询当前界面的显示状态'
-  const observation=resultObservation(raw)
-  if(observation)return observation
-  if(positionQuestion(raw))return raw.trim()
+  if (opensListForCount(raw)) return // explicit navigation with a closed readback
+  if (layoutReview(raw) || shellFacts(raw)) return '查询当前界面的显示状态'
+  const observation = resultObservation(raw)
+  if (observation) return observation
+  if (positionQuestion(raw)) return raw.trim()
   // Seed can segment one spoken qualifier into several fragments. This
   // normalization is limited to a read-only question, never literal input.
-  const text=raw.replace(/[\s，,。！!]+/gu,'')
-  if(text.length>240)return
-  const recent=receiptQuestion(text)??boardFieldCheck(text)??recentCardQuestion(text)
-  if(recent)return recent
-  if(boardRanking(text))return text
-  if(/知识库|文件|资料|会话生成|手动|PDF|Excel|Word|PPT/iu.test(text)&&fileFilterStatus(text))return '当前文件列表的筛选条件是什么'
-  const prior=previousFileCount(text)
-  if(prior)return prior
+  const text = raw.replace(/[\s，,。！!]+/gu, '')
+  if (text.length > 240) return
+  const recent = receiptQuestion(text) ?? boardFieldCheck(text) ?? recentCardQuestion(text)
+  if (recent) return recent
+  if (boardRanking(text)) return text
+  if (/知识库|文件|资料|会话生成|手动|PDF|Excel|Word|PPT/iu.test(text) && fileFilterStatus(text))
+    return '当前文件列表的筛选条件是什么'
+  const prior = previousFileCount(text)
+  if (prior) return prior
   // Scope “tell me” to a question. Never grant write authority because
   // speech-to-text interpreted an address as reported speech or vice versa.
-  const inspection=text
-    .replace(/((?:卡片|组件|看板|张卡).{0,38}?)会不会(?=有?(?:重叠|遮挡|叠在|盖住))/u,'$1是否')
-    .replace(/((?:卡片|组件|看板|列表|面板|条目|任务|工具).{0,28}?(?:状态|结果|尺寸|位置|类型|数量|设置))对不对(?=有没有|是否|还有|[?？]?$)/u,'$1是否正确')
-    .replace(/^(?=.{0,66}(?:能编辑|可编辑|可写|锁住|锁定|只读|能改))((?:请|帮我|想|查查|看[看下]|看一下|问一下|核对|确认|现在|我){1,6})同事分享(?:给我|过来|来)?的(?=(?:那个|这个)?(?:研究)?看板)/u,'$1')
-    .replace(/((?:念|读|报)(?:一下|一遍|出来)?)我?(?:核对|和对|确认|检查)(?:一下|下)?(?:改名|标题|名称)(?:对不对|对了没|是否正确)[呀啊哈]?[?？]?$/u,'$1核对标题')
-    .replace(/^(?:请|先)?(?:不用|不要|别)(?:点开|打开|展开|进去)(?:这(?:个|条)|任何|那个)?(?:任务|文件|项目|页面|详情|条目|插件|技能)(?:详情)?(?=.{0,42}(?:名字|名称|状态|几条|多少|第[一二三四五六\d]))/u,'')
-    .replace(/(?:刚才|之前|刚刚)?(?:搜索|筛选)(?:完|之后|后)(?:的)?(?=排在|列表|结果|第|中|里)/gu,'当前结果')
-    .replace(/^(?:先|请)?(?:别|不要|不用)(?:乱)?(?:改动?|动|换|操作)[呀啊哈哦]?(?=(?:只|就|告诉|帮我|跟我|给我|替我|我只|我想|我就))/u,'')
-    .replace(/(?:给我|跟我|帮我|替我)说(?:下|一下|说)/gu,'报一下')
+  // A request to inspect counts / names with a no-touch constraint
+  // cannot be sent to a field editor. Strip only the whole trailing
+  // constraint; any actual mutation, withdrawal or quoted speech wins.
+  const protectedList = guardedListInspection(text,partial)
+  if(protectedList)return protectedList
+  if (
+    /(?:启用|禁用|停用|开着|关着)/u.test(text) &&
+    /(?:相差|差几|差多少|哪[边种类个](?:最|更)?[多少])/u.test(text) &&
+    /^(?:现在|当前|这里|这[页夜边]|这个|刚才的|已启用|启用|未启用|插件|技能|MCP|应用)/iu.test(text) &&
+    !/设置|点击|开关切|停掉|禁掉|关掉|打开|停用它|启用它|把|切到|执行|然后|并且|改|安装|搜/u.test(text) &&
+    !danger.test(text) &&
+    !withdrawnRequest(text)
+  )
+    return text
+  const inspection = text
+    .replace(/((?:卡片|组件|看板|张卡).{0,38}?)会不会(?=有?(?:重叠|遮挡|叠在|盖住))/u, '$1是否')
+    .replace(
+      /((?:卡片|组件|看板|列表|面板|条目|任务|工具).{0,28}?(?:状态|结果|尺寸|位置|类型|数量|设置))对不对(?=有没有|是否|还有|[?？]?$)/u,
+      '$1是否正确',
+    )
+    .replace(
+      /^(?=.{0,66}(?:能编辑|可编辑|可写|锁住|锁定|只读|能改))((?:请|帮我|想|查查|看[看下]|看一下|问一下|核对|确认|现在|我){1,6})同事分享(?:给我|过来|来)?的(?=(?:那个|这个)?(?:研究)?看板)/u,
+      '$1',
+    )
+    .replace(
+      /((?:念|读|报)(?:一下|一遍|出来)?)我?(?:核对|和对|确认|检查)(?:一下|下)?(?:改名|标题|名称)(?:对不对|对了没|是否正确)[呀啊哈]?[?？]?$/u,
+      '$1核对标题',
+    )
+    .replace(
+      /^(?:请|先)?(?:不用|不要|别)(?:点开|打开|展开|进去)(?:这(?:个|条)|任何|那个)?(?:任务|文件|项目|页面|详情|条目|插件|技能)(?:详情)?(?=.{0,42}(?:名字|名称|状态|几条|多少|第[一二三四五六\d]))/u,
+      '',
+    )
+    .replace(/(?:刚才|之前|刚刚)?(?:搜索|筛选)(?:完|之后|后)(?:的)?(?=排在|列表|结果|第|中|里)/gu, '当前结果')
+    .replace(
+      /^(?:先|请)?(?:别|不要|不用)(?:乱)?(?:改动?|动|换|操作)[呀啊哈哦]?(?=(?:只|就|告诉|帮我|跟我|给我|替我|我只|我想|我就))/u,
+      '',
+    )
+    .replace(/(?:给我|跟我|帮我|替我)说(?:下|一下|说)/gu, '报一下')
     // Right-dislocated requests to read a figure, never “你说过…” or a
     // prefix for a subsequent action. The read-only checks below still run.
-    .replace(/((?:多少(?:[个项份条张页]|字节)?|几[个项条份成张页]|什么|啥|哪些|名称|名字|比例|占比)(?:插件|文件|技能|任务|条目|结果|卡片|文档|资料)?)[呢呀啊]?你说(?:下|一下|说)(?:呗|吧|哈|呀|啊)?[?？]?$/u,'$1报一下')
-    .replace(/(?<=(?:个|条|项|份|张)(?:的)?)他(?=叫(?:什么|啥)|的?(?:名字|状态|名称))/gu,'它')
-    .replace(/^((?:研究)?(?:画布|看板|画板|卡片|列表|页面|屏幕|界面|筛选|分类|排序|内容|条件))(?:先|请)?(?:别|不要|不用)(?:乱)?(?:改动?|动|变化?|碰)[啊呀哈哦]?/u,'$1')
-    .replace(/((?:念|读)(?:一下|一遍|给)?)(?:我听听?|给我听听?)/gu,'读出')
-    .replace(/(?<!不)对不对(?=.{0,12}(?:或|还有|以及)|[呀啊哈]?[?？]?$)/gu,'是否正确')
-    .replace(/(?:页面|界面|筛选|列表|条件|屏幕|窗口)?(?:请|也|就|先)?(?:别乱(?:动|改|碰)|别动(?:它们?|他们?|这些)|(?:就|只)(?:看看|查查|问问|看一下)(?:先)?(?:不|别|不要|不用)(?:操作|动它们?|动手))(?:啊|了|呀|哈)?[?？]?$/u,'')
-    .replace(/(没(?:有)?|未)打开的/gu,'$1启用的')
-    .replace(/(?:有没[有]?|是否)打开/gu,'是否开着')
+    .replace(
+      /((?:多少(?:[个项份条张页]|字节)?|几[个项条份成张页]|什么|啥|哪些|名称|名字|比例|占比)(?:插件|文件|技能|任务|条目|结果|卡片|文档|资料)?)[呢呀啊]?你说(?:下|一下|说)(?:呗|吧|哈|呀|啊)?[?？]?$/u,
+      '$1报一下',
+    )
+    .replace(/(?<=(?:个|条|项|份|张)(?:的)?)他(?=叫(?:什么|啥)|的?(?:名字|状态|名称))/gu, '它')
+    .replace(
+      /^((?:研究)?(?:画布|看板|画板|卡片|列表|页面|屏幕|界面|筛选|分类|排序|内容|条件))(?:先|请)?(?:别|不要|不用)(?:乱)?(?:改动?|动|变化?|碰)[啊呀哈哦]?/u,
+      '$1',
+    )
+    .replace(/((?:念|读)(?:一下|一遍|给)?)(?:我听听?|给我听听?)/gu, '读出')
+    .replace(/(?<!不)对不对(?=.{0,12}(?:或|还有|以及)|[呀啊哈]?[?？]?$)/gu, '是否正确')
+    .replace(
+      /(?:页面|界面|筛选|列表|条件|屏幕|窗口)?(?:请|也|就|先)?(?:别乱(?:动|改|碰)|别动(?:它们?|他们?|这些)|(?:就|只)(?:看看|查查|问问|看一下)(?:先)?(?:不|别|不要|不用)(?:操作|动它们?|动手))(?:啊|了|呀|哈)?[?？]?$/u,
+      '',
+    )
+    .replace(/(没(?:有)?|未)打开的/gu, '$1启用的')
+    .replace(/(?:有没[有]?|是否)打开/gu, '是否开着')
   // A phonetic page or tab label is useful only inside a trailing
   // keep-unchanged clause. Never pass the repair to the edit parser.
-  const hold=inspection.replace(/((?:别|不用|不要)(?:切换?|换|跳转))(\p{Script=Han}{1,2}?)(?=(?:哈|啊|哦|了|呀|吧)?[?？]?$)/u,
-    (all:string,verb:string,label:string)=>{const role=['页','页签','页面'].find(name=>sameLabel(verb+name,verb+label));return role?verb+role:all})
-  const body=hold.replace(protection,'').replace(/(?:可|请|先|你)?(?:别|不用|不要)(?:给我)?(?:切换|改动?|更改|移动)(?:了|咯|哦|哈|啊|呀|下)?[?？]?$/u,'')
+  const hold = inspection.replace(
+    /((?:别|不用|不要)(?:切换?|换|跳转))(\p{Script=Han}{1,2}?)(?=(?:哈|啊|哦|了|呀|吧)?[?？]?$)/u,
+    (all: string, verb: string, label: string) => {
+      const role = ['页', '页签', '页面'].find((name) => sameLabel(verb + name, verb + label))
+      return role ? verb + role : all
+    },
+  )
+  const body = hold
+    .replace(protection, '')
+    .replace(/(?:可|请|先|你)?(?:别|不用|不要)(?:给我)?(?:切换|改动?|更改|移动)(?:了|咯|哦|哈|啊|呀|下)?[?？]?$/u, '')
   // Normalizing "对不对" by itself is not a keep-unchanged clause.
   // With an explicit edit, both complete directives still have to agree.
-  if(body===inspection && body!==text && checkedAction(raw))return
-  if(body!==text && surface.test(body)&&question.test(body)&&!danger.test(body)&&!withdrawnRequest(body))return body
+  if (body === inspection && body !== text && checkedAction(raw)) return
+  if (body !== text && surface.test(body) && question.test(body) && !danger.test(body) && !withdrawnRequest(body))
+    return body
   // An explicit comparison can end with a prohibition to switch the
   // current display. Keep this strictly read-only, even with a truncated
   // final particle. Do not reclassify any other negative instruction.
-  const comparison=/^(.{1,64}(?:还是|或是|或者).{1,22}?)(?:可|请|你|就)?(?:别|不要|不用)(?:给我)?(?:切换|更改|改动)(?:[^\p{P}\s])?[?？]?$/u.exec(text)
-  if(comparison&&!withdrawnRequest(text)&&surface.test(comparison[1]!)&&!danger.test(comparison[1]!))return comparison[1]!
-  if(!partial)return
+  const comparison =
+    /^(.{1,64}(?:还是|或是|或者).{1,22}?)(?:可|请|你|就)?(?:别|不要|不用)(?:给我)?(?:切换|更改|改动)(?:[^\p{P}\s])?[?？]?$/u.exec(
+      text,
+    )
+  if (comparison && !withdrawnRequest(text) && surface.test(comparison[1]!) && !danger.test(comparison[1]!))
+    return comparison[1]!
+  if (!partial) return
   // Buffer an unfinished protective suffix locally. A retraction or an
   // incomplete final never consumes the held audio.
-  const prefix=text.replace(/(?:先)?(?:别|不要|不用)(?:给我?)?(?:改动?|动|修改|换|切换?)?[页界见设筛状排分列标]?[，。！？,?!]?$/u,'')
-  if(prefix!==text && surface.test(prefix)&&question.test(prefix)&&!danger.test(prefix)&&!withdrawnRequest(prefix))return prefix
+  const prefix = text.replace(
+    /(?:先)?(?:别|不要|不用)(?:给我?)?(?:改动?|动|修改|换|切换?)?[页界见设筛状排分列标]?[，。！？,?!]?$/u,
+    '',
+  )
+  if (
+    prefix !== text &&
+    surface.test(prefix) &&
+    question.test(prefix) &&
+    !danger.test(prefix) &&
+    !withdrawnRequest(prefix)
+  )
+    return prefix
 }
 
 // Recognise a fully scoped reset plus an independent preservation clause.
@@ -657,6 +732,34 @@ export function boardMeasurement(raw:string) {
 // The UI controller always demotes this route to an inspection.
 export function pairedInspection(cloud:string,local:string,mode?:string) {
   if (cloud === local || cloud.length > 120 || local.length > 120) return
+  // Only the syllable of an explicitly negated enum can be uncertain.
+  // The negation, field, scope, metrics and any restrictions must be
+  // identical. Never rewrite a search string or a command verb.
+  if (mode === 'integrations' && protectedInterfaceRead(local) && protectedInterfaceRead(cloud)) {
+    const compact = (s: string) => s.replace(/[\s，,。？！!?、]/gu, '')
+    const a = compact(cloud),
+      b = compact(local)
+    for (const [literal, other] of [
+      [a, b],
+      [b, a],
+    ] as const) {
+      const word = /(?:没(?:有)?|未)启用的(?=.{0,9}(?:几[条项个]|有多[少大]|哪些|多少))/u.exec(literal)
+      if (
+        !word ||
+        a.length !== b.length ||
+        !/(?:插件|技能|应用|MCP|分类|列表|结果)/iu.test(literal) ||
+        /搜|名[称字]里|包含|关键[词字]|叫做|匹配|带有|输入|换成|调整|删除|切[到回]|设为/u.test(literal)
+      )
+        continue
+      const index = word.index + word[0].length - 3
+      if (
+        literal.slice(0, index) === other.slice(0, index) &&
+        literal.slice(index + 1) === other.slice(index + 1) &&
+        /^(?:qi|ji)$/u.test(syllables(other[index]!))
+      )
+        return literal === a ? cloud : local
+    }
+  }
   // A classifier can be homophonous with a document unit (e.g. 张/章).
   // Repair only the classifier in a board receipt question, only when
   // the other reading names an actual card unit and both questions

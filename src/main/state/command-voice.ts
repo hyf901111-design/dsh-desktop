@@ -5,7 +5,7 @@ import { guideIntent, guideReference, pendingGuideQualifier } from '../quick-com
 import { preservesOtherFields, protectedCover } from '../quick-command/workspace-fields'
 import { controlWords, unfinishedQualification } from '../quick-command/workspace-speech'
 import { calculationQuestion, pendingTableRead, protectedTableRead, recentMeasure } from '../quick-command/workspace-questions'
-import { DirectionEvidence, qualifiedInterface, pendingViewQualifier, unfinishedViewGuard, completedViewGuard } from '../quick-command/interface-speech'
+import { guardedListInspection, DirectionEvidence, qualifiedInterface, pendingViewQualifier, unfinishedViewGuard, completedViewGuard } from '../quick-command/interface-speech'
 import { layoutReview, shellFacts } from '../quick-command/interface-shell'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 
@@ -19,6 +19,7 @@ const veto = /不|(?<![分差类级特区识个])别(?!太|$|的(?:都)?(?:照�
 function observation(text:string, partial=false) {
   const query=canvasHistoryRead(text,partial)
   if(query)return query
+  if(guardedListInspection(text,partial))return 'constrained-list'
   if(layoutReview(text))return 'review'
   if(shellFacts(text))return 'layout'
 }

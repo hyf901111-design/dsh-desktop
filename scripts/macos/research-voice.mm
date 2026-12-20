@@ -129,6 +129,13 @@ static bool ClientObservationCandidate(NSString *intent) {
     return false;
   if ([intent rangeOfString:@"指[下一个给]|教我|标出|圈出|圈一|给我指|指位置" options:NSRegularExpressionSearch].location!=NSNotFound)
     intent=[intent stringByReplacingOccurrencesOfString:@"叶签" withString:@"页签"];
+  // A complete question followed by a control-specific restriction
+  // only admits the audio for readback. Keep the original words intact.
+  if (intent.length<=88 &&
+      [intent rangeOfString:@"切[到换回]|改[成为]|设[成为]|关闭|打开|算了|停一下|先停|没让|等一下|等等|取消|先别|你说过|同时|如果|假设|跳到|编辑|写入|执行|添加|调整到|开通|关掉|停掉|清空|然后|转述|[他她我]说" options:NSRegularExpressionSearch].location==NSNotFound &&
+      ([intent rangeOfString:@"(?:插件|应用|技能|MCP|分类|列表|任务|结果|条目).{0,35}(?:几[条个项]|多少|哪些|名字|名称|状态).{0,24}(?:只|就|仅)(?:看看?|核对|查查?|了解|数数?)(?:一?下|一眼)?(?:就行|就好)?也?(?:别|不用|不要)(?:去|帮我)?(?:碰|点|动|调整|修改|改动)(?:这些?|那些?|任何|所有)?(?:开关|按钮|控件|选项|设置|筛选条件|筛选器)[了啊哈哦呀吧]?$" options:NSRegularExpressionSearch].location!=NSNotFound ||
+       [intent rangeOfString:@"^(?:这[页夜边]|这里|当前|现在|这个|插件|技能|MCP|应用|已启用|启用|未启用)(?:里|的|面|上|中|列表|结果|分别|条目|分类|已经|开着|关着|已|和|跟|与|未|没|有|启用|停用|禁用|多少|各|几[条项个]|哪[边类种个]|最|更|比较|比|多|少|相|差|[呀啊呢哦哈]){3,32}(?:相差|差)(?:多少|几)[个项条]?[啊哈呀呢]?$" options:NSRegularExpressionSearch].location!=NSNotFound))
+    return true;
   const bool control=[intent rangeOfString:@"(?:鼠标|指针|光标).{0,4}(?:指|悬停|停在|所在|下面|底下)|(?:刚才|刚刚|之前|上次).{0,8}(?:圈|标记|标出|指出|高亮)|蓝色?[圈框]|按钮|图标|下拉框|输入框|搜索框|标签|选项|入口|开关|页签|面板|控件|侧栏|边栏|界面|客户端|知识库|工作区|任务类型|分组"
                                   options:NSRegularExpressionSearch].location != NSNotFound;
   if (control && [intent rangeOfString:@"哪[一几]?个?(?:图标|入口|按钮|开关|下拉框)|哪[边儿里]|在[哪那]|怎么找|咋找|教我|指[下一个给]|给我指|帮我指|圈[下一起出给]|标[下一出给]|标记位置|啥用|什么用|做什么|干嘛|干什么|用途|怎么用|什么意思|我自己来|(?:选[了的中项]|可选|能选|可以选|当前值|现在是|目前是).{0,9}(?:哪|什么|啥|几个|多少|吗|呢)"
