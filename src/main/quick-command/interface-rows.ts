@@ -282,9 +282,12 @@ export function readRowAttributes(view: InterfaceSnapshot, raw: string, local?: 
     if (!matches.length) {
       // Project columns onto the same result rows. Separate aggregate
       // questions ("how many are paused?") must retain their group counts.
+      // Quantifying “which entries” before a request for each row is a
+      // projection. In “which are running?” the qualifier is a predicate.
+      const perRow = text.replace(/(?:有|是|包括|显示|列出)?哪些(?=(?:定时)?(?:任务|条目|结果|记录|插件|应用|技能|工具|项目|选项|文件)(?:[啊呀呢，,？?]|分别|各自|每[个条项]|逐[一条项个]|的(?:类型|种类|开关|状态)))/gu,'')
       if(!/(?:状态|类型|种类|开关|是否启用)/u.test(text) ||
          !/(?:各自|各个|每[个项条]|分别|都(?:念|读|告诉|说)|逐[一项个条]|一条条|(?:名字|名称)(?:还有|以及|和|跟|与|[，,、])?(?:开关|启用|状态|类型))/u.test(text) ||
-         /多少|几[个项条]|总数|数量|一共|哪[些个]|共计|能不能/u.test(text))return
+         /多少|几[个项条]|总数|数量|一共|哪[些个]|共计|能不能/u.test(perRow))return
       scope=prefixGroup(text,view.surface)??scope
       const group=groups[scope]
       if(!group?.count)return

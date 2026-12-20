@@ -1181,6 +1181,7 @@ it('aggregates enablement on the active tab without confusing a count with an au
   const {page,run,state,get}=await fixture('plugin')
   try{
     expect(await run('眼下能用的插件有哪些，算一下占总数的比例')).toMatch(/已启用 2 项.*地图检索.*66\.67%/)
+    expect(await run('有哪些插件？逐个报开关状态')).toMatch(/地图检索，已启用.*日历桥接，未启用/)
     expect(await run('现在不可用的插件有哪些，比例呢？')).toMatch(/未启用 1 项.*日历桥接.*33\.33%/)
     expect(await run('帮我分清楚哪些已开哪些没开，报一下名字，各标清状态哈')).toMatch(/已启用 2 项.*地图检索.*未启用 1 项.*日历桥接/)
     expect(await run('插件中心哪个分类最多，和最少的差几项？')).toMatch(/插件 3 项.*技能 4 项.*技能最多.*应用最少.*相差 3 项/)
@@ -2313,6 +2314,7 @@ it('projects the attributes of the rows already on screen, checking search and c
   const {page,run,get,state}=await fixture()
   try{
     const before=(await get({})).selected
+    expect(await run('当前列表里有哪些任务呀？各自是什么状态呢？')).toMatch(/第 1 项东区晨报，组件任务、已暂停.*第 6 项供应商核验，全局任务、已暂停/)
     expect(await run('现在这些任务里已开和暂停的名字各报一下')).toMatch(/已开启 2 条.*已暂停 3 条/)
     await expect(run('刚刚搜到的那个，看看启用没')).rejects.toThrow(/搜索/)
     expect(await run('第二条是全局还是组件的现在暂停没')).toMatch(/第 2 项.+任务、已/)
