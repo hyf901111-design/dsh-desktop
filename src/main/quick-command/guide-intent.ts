@@ -37,11 +37,21 @@ export function guidanceBody(text: string) {
       .replace(/(?<=[\p{Script=Han}])[.,，。 、?？!！]+(?=[\p{Script=Han}])/gu, '')
   )
 }
+// Pointing and an earlier highlight refer to different objects. An
+// ambiguous reference may only cause a clarification, never a model guess.
+export function guideReference(raw:string){
+ const text=guidanceBody(raw)
+ const hover=/(?:鼠标|光标|指针)(?:现在|正好|正|正在|目前|刚才)?(?:所?指[到向着的]?|悬[在停]|停[在着留]|所在|下面|底下|这[里儿个]|那[里儿个])/u.test(text)
+ const highlight=/(?:刚[才刚]?|方才|之前|上次|前面|刚才你).{0,8}(?:圈[的着出过起了]|标[的记注出过了]|指[的着过了给]|高亮)|(?:蓝色?圈|蓝色?框).{0,5}(?:里面?|那个|这个|圈|标|住)/u.test(text)
+ return hover&&highlight?'ambiguous':hover?'hover':highlight?'highlight':undefined
+}
+const purpose=/(?:有[什啥]|什么用|啥用|用[来处途]|怎么用|咋用|是[什啥]|叫什么|干[什啥嘛]|做[什啥]|啥意思|什么意思|作用|介绍|解释|再(?:圈|标|指))/u
 export type GuideRequest = 'locate' | 'inventory' | 'explain'
 export function guideIntent(raw: string): GuideRequest | undefined {
   if(raw.length>240)return
   const text = guidanceBody(raw)
   if (text.length > 112 || refusal.test(text) || outside.test(text)) return
+  if (guideReference(text)&&purpose.test(text))return 'explain'
   if (inventory.test(text)) return 'inventory'
   if (explain.test(text)) return 'explain'
   if (locate.test(text) && contextual.test(text)) return 'locate'

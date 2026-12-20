@@ -15,7 +15,7 @@ import { BoardControls } from './interface-board'
 import { taskGroups, groupLabels, switchGroups } from './interface-facets'
 import { interfaceFacts, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
-import { guideIntent } from './guide-intent'
+import { guideIntent, guideReference } from './guide-intent'
 import { LiteralQuestion } from './literal-question'
 import { canvasIntent } from './canvas-intent'
 import { draftGuide,showGuide } from './interface-guide'
@@ -173,7 +173,9 @@ export class ClientInterface {
       const corroborated=local?guideIntent(local):guide
       if (!guide || !corroborated || (guide==='inventory')!==(corroborated==='inventory')) throw Error('未能确认指路要求，没有动界面')
       progress('正在定位可见控件')
-      const view = await this.probe({ readTargets: true }, signal)
+      const kind=guideReference(text)
+      if(kind==='ambiguous'||kind!==guideReference(local??text)||kind&&guide==='inventory')throw Error('请说明是鼠标指着的，还是刚才标出的控件')
+      const view = await this.probe({ readTargets: true,...(kind?{reference:{kind,heardAt:request.heardAt}}:{}) }, signal)
       check()
       return showGuide(guide, text, local, request.preview, view, this.probe, this.interpret, signal, check)
     }

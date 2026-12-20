@@ -2,7 +2,7 @@ import { guideAreas, guideNames, type GuideSlot, type GuideArea, type GuideName 
 import type { InterfaceProbe, InterfaceSnapshot } from '../../shared/command-interface'
 import { syllables } from './interface-sounds'
 import { classify, type Interpret } from './interface-choice'
-import { guideIntent, type GuideRequest } from './guide-intent'
+import { guideIntent, guideReference, type GuideRequest } from './guide-intent'
 
 const normalize = (s: string) =>
   s
@@ -43,7 +43,41 @@ const aliases: Partial<Record<GuideName, string[]>> = {
   'status.completed': ['已完成', '完成任务'],
   'status.enabled': ['已开启', '开启任务'],
 }
-const tips: Partial<Record<GuideName, string>> = {
+const tips: Record<GuideName, string> = {
+  home: '回到工作首页，查看不同应用的会话',
+  messaging: '查看最近聊天和联系人',
+  browser: '进入内置浏览器',
+  research: '进入研究看板，在画布上整理组件',
+  note: '打开笔记应用，编写或整理笔记',
+  spreadsheet: '进入表格应用，处理工作表中的数据',
+  presentation: '进入演示应用，制作或修改幻灯片',
+  'image-factory': '进入图像应用，创作或处理图片',
+  plugin: '管理插件、应用、MCP 和技能',
+  scheduled: '查看任务状态和执行时间',
+  knowledge: '打开完整知识库，查看文件资料和经验记忆',
+  'odyssey-sirens': '打开塞壬之歌游戏',
+  'odyssey-cyclops': '打开独眼巨人游戏',
+  'odyssey-ithaca': '打开伊萨卡之战游戏',
+  'manage-apps': '查看和管理自己创建的应用项目',
+  'app-factory': '从原型开始创建应用',
+  'explore.quick': '查看快速开始指南',
+  'explore.recent': '查看最近使用的内容',
+  'explore.apps': '浏览可用应用',
+  'explore.wallpapers': '选择界面主题或壁纸',
+  'explore.close': '关闭探索页，回到工作界面',
+  'back-to-welcome': '返回此应用的起始页',
+  create: '在当前应用中新建空白文档',
+  import: '选择已有文件导入当前应用',
+  'status.all': '查看全部状态的任务，保留其他条件',
+  'status.enabled': '只看已开启的任务，不改变任务本身',
+  'status.paused': '只看已暂停的任务，不改变任务本身',
+  'status.completed': '只看已完成的任务，不改变任务本身',
+  'category.plugins': '查看已安装的插件和启用状态',
+  'category.skills': '查看可用技能和启用状态',
+  'category.apps': '查看已接入的应用',
+  'category.mcp': '查看 MCP 服务和连接状态',
+  'library.files': '查看知识库中的文件资料',
+  'library.memory': '查看保存的经验记忆',
   order: '可切换最近使用和按工作区分组',
   search: '用关键词查找之前的会话',
   query: '输入关键词可缩小当前列表范围',
@@ -161,7 +195,16 @@ export async function showGuide(
   const indices = primary.known ? primary.found : primary.slots
   const other = second.known ? second.found : second.slots
   const choices = indices.filter((entry) => other.some(({ i }) => i === entry.i))
-  let choice = choices.length === 1 && primary.known && second.known ? choices[0] : undefined
+  const reference = guideReference(text)
+  let choice = reference
+    ? choices.find(({ i }) => i === view.referent)
+    : choices.length === 1 && primary.known && second.known
+      ? choices[0]
+      : undefined
+  if (reference && !choice)
+    throw Error(
+      reference === 'hover' ? '鼠标位置已变或未指向可解释的控件，请停在目标上再问' : '之前标出的控件已失效，请重新指定',
+    )
   if (!choice && choices.length && interpret && (!primary.known || !second.known)) {
     // Both transcripts bind to one *visible* fixed role. A text model
     // may choose an index or abstain. Never evaluate arbitrary text.
@@ -189,6 +232,5 @@ export async function showGuide(
   const result = await probe({ token: view.token, indicate: i }, signal)
   check()
   if (!result.indicated || !slotsEqual(slot, result.indicated)) throw Error(changed)
-  const tip = tips[slot.name] ?? (slot.name.startsWith('status.') ? '按此状态筛选列表，不改变任务本身' : undefined)
-  return '已标出' + label(slot) + (tip ? '，' + tip : '') + '。没有点击'
+  return '已标出' + label(slot) + '，' + tips[slot.name] + '。没有点击'
 }

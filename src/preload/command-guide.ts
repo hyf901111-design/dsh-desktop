@@ -1,3 +1,4 @@
+import { guideReferences, type Anchor } from './command-referent'
 import { actionFor, commandCandidates } from './command-numbers'
 import { guideNames, knownGuide, type GuideArea, type GuideSlot } from '../shared/command-guide'
 
@@ -11,7 +12,7 @@ const selectors = [
   '.knowledge-workspace :is(button[data-knowledge-section],.knowledge-file-list .knowledge-search input)',
 ].join(',')
 
-type Anchor = { node: HTMLElement; slot: GuideSlot }
+
 function identify(node: HTMLElement): GuideSlot | undefined {
   const data = node.dataset
   // User-named items are not controls for this channel.
@@ -66,6 +67,11 @@ const same = (a: GuideSlot, b?: GuideSlot) => a.name === b?.name && a.area === b
 export function commandGuide(doc: Document, owner: () => unknown) {
   const win = doc.defaultView!
   let clear = () => {}
+  const references = guideReferences(doc, owner, (el) => {
+    const node = el.closest<HTMLElement>(selectors)
+    const slot = node && identify(node)
+    if (node && slot) return { node, slot }
+  })
   function inspect() {
     if (doc.querySelector('.VOzbGW_overlay,dialog[open]:not(.srb-session-search,[data-explore-menu])')) return []
     const root = doc.querySelector('dialog[open]') ?? doc
@@ -188,7 +194,7 @@ export function commandGuide(doc: Document, owner: () => unknown) {
     if (!target) return
     const fresh = inspect().filter((entry) => same(entry.slot, target.slot))
     if (fresh.length !== 1 || fresh[0]!.node !== target.node) return
-    if (show(target)) return target.slot
+    if (show(target)) { references.mark(target);return target.slot }
   }
-  return { inspect, indicate, clear: () => clear() }
+  return { inspect, indicate, references, clear: () => {clear();references.forget()} }
 }

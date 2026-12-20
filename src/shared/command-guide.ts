@@ -53,6 +53,7 @@ export const guideNames = {
   'library.files': '文件资料',
   'library.memory': '经验记忆',
 }
+export type GuideReference={kind:'hover'|'highlight';heardAt?:number}
 export type GuideName = keyof typeof guideNames
 export type GuideSlot = { name: GuideName; area: GuideArea }
 export const knownGuide = (key: string): key is GuideName => Object.hasOwn(guideNames, key)

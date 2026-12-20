@@ -1,4 +1,4 @@
-import type {GuideSlot} from './command-guide'
+import type {GuideSlot,GuideReference} from './command-guide'
 
 // Only trusted Odyssey controls have handles here. Never accept a selector,
 // event name, URL or arbitrary DOM command from a transcript or a model.
@@ -36,6 +36,7 @@ export type InterfaceSnapshot = {
   token: string
   // Only returned on a request to locate or explain a control.
   targets?: GuideSlot[]
+  referent?:number
   indicated?: GuideSlot
   surface: string
   busy?: boolean
@@ -61,7 +62,7 @@ export type InterfaceSnapshot = {
   selected?: Partial<Record<InterfaceField, string>>
   fields: Partial<Record<InterfaceField | 'search', readonly string[]>>
 }
-export type InterfaceRequest = { readTargets?:true;indicate?:number;token?:string; change?:InterfaceChange; readCategory?:CategoryId; readUsage?:true; readTaskGroup?:string }
+export type InterfaceRequest = { readTargets?:true;reference?:GuideReference;indicate?:number;token?:string; change?:InterfaceChange; readCategory?:CategoryId; readUsage?:true; readTaskGroup?:string }
 export type InterfaceProbe = (request:InterfaceRequest,signal:AbortSignal)=>Promise<InterfaceSnapshot>
 
 export function safeInterfaceQuery(value:unknown):value is string {

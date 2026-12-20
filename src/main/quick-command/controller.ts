@@ -68,6 +68,7 @@ export class CommandController {
   private recognition?: { abort: AbortController; tail: Promise<void>; lanes: Promise<void>[]; count: number; candidate?:WorkTransition }
   private utterance: 'partial' | 'interrupted' | 'cancelled' | undefined
   private cue?:InterfaceCommand['preview']
+  private heardAt?:number
   private failureRevision = 0
   private previewRevision = 0
   private pressed = false
@@ -173,6 +174,7 @@ export class CommandController {
     this.capture = undefined
     this.utterance = undefined
     this.cue=undefined
+    this.heardAt=undefined
     this.abortRecognition()
     this.intent.reset()
     this.loudFrames = 0
@@ -199,7 +201,8 @@ export class CommandController {
         // A disconnected but idle microphone did not interrupt a command.
         if(event.type==='input-incomplete'||this.utterance==='partial')this.workspace?.invalidateUndo?.()
         this.utterance = undefined
-    this.cue=undefined
+        this.cue=undefined
+        this.heardAt=undefined
         this.game.release()
         if (event.type !== 'input-incomplete') this.abortRecognition()
         this.intent.reset()
@@ -218,6 +221,7 @@ export class CommandController {
       case 'partial':
         if (this.utterance === 'cancelled') return
         if (this.utterance !== 'interrupted' && this.brakeOnSpeech(event.text)) return
+        this.heardAt??=Date.now()
         if (this.utterance !== 'interrupted') this.utterance = 'partial'
         // While listening, narrow only against the visible, fixed-role index.
         // This hint can veto a changed target, never authorize a click.
@@ -227,12 +231,14 @@ export class CommandController {
       case 'cancelled': this.clearSpeech(); break
       case 'utterance': {
         const preview = this.cue
+        const heardAt=this.heardAt??Date.now()
         const cancelled =
           this.utterance === 'cancelled' ||
           ((this.utterance === 'interrupted' || this.brakeOnSpeech(event.text)) &&
             !(this.execution.clientFocused?.() && this.clientUI && guideIntent(event.text)))
         this.utterance = undefined
-    this.cue=undefined
+        this.cue=undefined
+        this.heardAt=undefined
         if (cancelled && !stopCommand(event.text) && !endListening(event.text)) {
           this.loudFrames = 0
           this.update({speech:'listening',level:0})
@@ -276,9 +282,9 @@ export class CommandController {
         } else if (transcribe || this.recognition) {
           if (preferClient && transcribe && !reviewOnly && focusedNavigation(text) &&
               !clientCommands(text,true,{list:'projects'})) reviewOnly = true
-          this.recognize(text, preferClient, transcribe, reviewOnly,preview)
+          this.recognize(text, preferClient, transcribe, reviewOnly,preview,heardAt)
         } else if(preferClient&&this.admitsUI(text,this.workContext().mode)){
-          this.dispatch(text,true,true,undefined,{text,readOnly:true,preview,binding:this.workspace?.current()})
+          this.dispatch(text,true,true,undefined,{text,readOnly:true,preview,heardAt,binding:this.workspace?.current()})
         } else if(preferClient&&this.workspace&&(workCandidate(text,this.workContext().mode)||this.workspace.acceptsChoice?.(text))){
           this.unconfirmedEdit(text,this.workContext().mode)
           this.displaySpeech('','文档操作需要登录后的语音确认',1800)
@@ -302,6 +308,7 @@ export class CommandController {
         !this.execution.clientFocused?.() || !interruptAtStart(words)) return false
     this.utterance='interrupted'
     this.cue=undefined
+    this.heardAt=undefined
     this.workspace?.invalidateUndo?.()
     this.tableTopic=undefined
     this.cancelTasks()
@@ -317,7 +324,7 @@ export class CommandController {
     this.recognition = undefined
   }
 
-  private recognize(local: string, preferClient: boolean, transcribe?: CommandTranscriber, reviewOnly = false,preview?:InterfaceCommand['preview']) {
+  private recognize(local: string, preferClient: boolean, transcribe?: CommandTranscriber, reviewOnly = false,preview?:InterfaceCommand['preview'],heardAt?:number) {
     const workspace=preferClient?this.workspace:undefined
     const initial=workspace?this.workContext():undefined
     const binding=initial?.binding
@@ -415,6 +422,7 @@ export class CommandController {
               text: panel || read || spoken,
               local: panel || local,
               preview,
+              ...(guiding?{heardAt}:{}),
               readOnly,
               binding,
             })

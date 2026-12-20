@@ -19,7 +19,7 @@ it('separates a leading conversational brake from an explicit request to teach, 
 const order: GuideSlot = { area: 'rail', name: 'order' }
 const query: GuideSlot = { area: 'center', name: 'query' }
 const file: GuideSlot = { area: 'right', name: 'tab.files' }
-function exercise(targets = [order, query, file], answer = '{}') {
+function exercise(targets = [order, query, file], answer = '{}',referent?:number) {
   const signal = new AbortController().signal
   const live = new ClientLive()
   live.setActive(true)
@@ -34,7 +34,7 @@ function exercise(targets = [order, query, file], answer = '{}') {
       token: 'now',
       facts: { search: 'private data' },
       fields: { search: ['private query'] },
-      ...(req.readTargets ? { targets } : { indicated: targets[req.indicate!] }),
+      ...(req.readTargets ? { targets,...(req.reference?{referent}:{}) } : { indicated: targets[req.indicate!] }),
     }
   })
   const ui = new ClientInterface(probe, navigate, () => true, model, undefined, live)
@@ -156,4 +156,26 @@ it('checks complete on-screen guide labels phonetically without substituting a p
   expect(t.model).not.toHaveBeenCalled()
   await expect(t.ask('任务里已暂停的入口在哪里？', '任务里已完成的入口在哪里？')).rejects.toThrow()
   expect(t.navigate).not.toHaveBeenCalled()
+})
+
+it('grounds a question about a pointer or an earlier mark locally, never by prompting the model', async () => {
+  const t = exercise(undefined, '{"i":2}', 1)
+  const reply = await t.ask('我鼠标现在指的这个是干什么用的呀', '鼠标指着的这个是干嘛的？')
+  expect(reply).toMatch(/搜索框.*没有点击/)
+  expect(t.probe.mock.calls[0]?.[0]).toMatchObject({ readTargets: true, reference: { kind: 'hover' } })
+  expect(await t.ask('刚才你圈出来的那个怎么用啊')).toContain('搜索框')
+  expect(t.probe.mock.calls[2]?.[0]).toMatchObject({ readTargets: true, reference: { kind: 'highlight' } })
+  await expect(t.ask('鼠标指着的这个是什么功能', '你刚才圈起来的那个怎么用')).rejects.toThrow()
+  await expect(t.ask('我鼠标指着的文件页签是干嘛用的')).rejects.toThrow()
+  expect(t.model).not.toHaveBeenCalled()
+  expect(t.navigate).not.toHaveBeenCalled()
+  expect(t.probe.mock.calls.some(([p]) => p.change)).toBe(false)
+})
+it('will not substitute an available role for a vanished anchor', async () => {
+  const t = exercise([query], '{"i":0}')
+  await expect(t.ask('鼠标指着的这个搜索框是干嘛的')).rejects.toThrow(/鼠标/)
+  expect(t.probe).toHaveBeenCalledTimes(1)
+  expect(t.model).not.toHaveBeenCalled()
+  expect(guideIntent('同事说鼠标指着的开关干嘛用的')).toBeUndefined()
+  expect(guideIntent('你帮我点下鼠标停在的这里')).toBeUndefined()
 })

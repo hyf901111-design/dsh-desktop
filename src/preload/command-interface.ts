@@ -250,7 +250,7 @@ function matches(a:State,b:State){
 export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void) {
   const win=doc.defaultView!
   const guide=commandGuide(doc,()=>host.current())
-  let last:{token:string;state:State;owner:ReturnType<InterfaceHost['current']>;anchors?:ReturnType<typeof guide.inspect>}|undefined
+  let last:{token:string;state:State;owner:ReturnType<InterfaceHost['current']>;anchors?:ReturnType<typeof guide.inspect>;reference?:ReturnType<typeof guide.references.bind>}|undefined
   function invalidate(){last=undefined;guide.clear()}
   async function inspect(request:InterfaceRequest,signal:AbortSignal):Promise<InterfaceSnapshot|undefined>{
     signal.throwIfAborted()
@@ -262,6 +262,7 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
     // Cross-filter previews are token-bound and mutually exclusive with
     // both writes and other non-default projections.
     if ([change, readCategory, request.readUsage, readTaskGroup,request.readTargets,request.indicate!==undefined].filter(Boolean).length > 1) return
+    if(request.reference&&!request.readTargets)return
     if(token&&(request.readTargets||expected?.anchors&&request.indicate===undefined))return
     if(request.indicate!==undefined&&(!token||!Number.isInteger(request.indicate)||!expected?.anchors))return
     if (readCategory && !Object.hasOwn(interfaceFields.category, readCategory)) return
@@ -280,6 +281,7 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
     if (request.indicate !== undefined && expected?.anchors) {
       flush?.()
       signal.throwIfAborted()
+      if(expected.reference&&(request.indicate!==expected.reference.index||!expected.reference.valid()))return
       const indicated = guide.indicate(expected.anchors, request.indicate)
       flush?.()
       if (!indicated || signal.aborted || owner !== host.current() || !matches(state, observe(doc, host))) {
@@ -358,9 +360,10 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
     const fiveHourHint = trigger ? displayedRingHint(trigger) : undefined
     const next=win.crypto.randomUUID()
     const anchors=request.readTargets?guide.inspect():undefined
-    last={token:next,state,owner,anchors}
-    if(anchors)return {token:next,targets:anchors.map(item=>item.slot),surface:state.surface,busy:state.busy,facts:{},fields:{}}
+    const reference=request.reference&&anchors?guide.references.bind(request.reference,anchors):undefined
+    if(!request.reference||reference)last={token:next,state,owner,anchors,reference}
+    if(anchors)return {token:next,...(reference?{referent:reference.index}:{}),targets:anchors.map(item=>item.slot),surface:state.surface,busy:state.busy,facts:{},fields:{}}
     return {token:next,...(taskPreview?{taskPreview}:{}),...(fiveHourHint?{fiveHourHint}:{}),...(state.usageVisible?{usageVisible:true as const}:{}),...(usage?{usage}:{}),...(categoryPreview?{categoryPreview}:{}),surface:state.surface,busy:state.busy,shell:state.shell,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups,taskTotals:state.taskTotals}
   }
-  return {inspect,invalidate,clearGuide:guide.clear,targets:()=>guide.inspect().map(entry=>entry.slot)}
+  return {inspect,invalidate,clearGuide:guide.clear,references:guide.references.listen,targets:()=>guide.inspect().map(entry=>entry.slot)}
 }

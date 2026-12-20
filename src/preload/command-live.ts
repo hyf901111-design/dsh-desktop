@@ -30,8 +30,10 @@ export function watchCommandScene(
   send: (pulse: ScenePulse) => void,
   brake: () => void,
   targets?:()=>GuideSlot[],
+  references?:()=>()=>void,
 ) {
   const win = doc.defaultView!
+  const releaseReferences=references?.()
   let serial = 0
   let previous=''
   let timer: number | undefined
@@ -178,6 +180,7 @@ export function watchCommandScene(
     },
     flush,
     dispose() {
+      releaseReferences?.()
       win.removeEventListener('resize',resized)
       observer.disconnect()
       win.clearTimeout(timer)

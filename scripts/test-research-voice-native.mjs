@@ -952,11 +952,11 @@ test('uses a longer same-question observation only for a matching truncated live
 })
 
 test('keeps UI guidance audio and courtesy questions distinct from commands withdrawn at the end',()=>{
-  for(const words of ['把右侧调到工作页签行不？','教我怎么用这个下拉框，别帮我点啊','我想自己来，哪个按钮管左侧栏？','帮我圈一下管理用量的入口，别点进去','哎，停一下，教我怎么选任务类型，我自己来','能说过滤条件的那个搜索框在哪儿']) {
+  for(const words of ['我鼠标正指着的这个是什么用的啊，先别点','你刚才圈起来的这个怎么用，别替我点','把右侧调到工作页签行不？','教我怎么用这个下拉框，别帮我点啊','我想自己来，哪个按钮管左侧栏？','帮我圈一下管理用量的入口，别点进去','哎，停一下，教我怎么选任务类型，我自己来','能说过滤条件的那个搜索框在哪儿']) {
     assert.equal(native.__testConflict(words,words),false,words)
     for(const prefix of ['朋友说','不用了算了','我没让你'])assert.equal(native.__testConflict(prefix+words,words),true,prefix+words)
   }
-  for(const words of ['帮我打开左侧栏算了','右侧的按钮在哪里，不要标','帮我指下那个开关，别动了','别打开面板行不？','如果把底部面板收起行不？','哎，先停一下，教我怎么选任务类型，算了','停一下，接着打开浏览器','同事说过，过滤条件的那个搜索框在哪儿'])assert.equal(native.__testConflict(words,words),true,words)
+  for(const words of ['鼠标指着的那个按钮先不要动','刚才圈出来的那个咋用，算了','帮我打开左侧栏算了','右侧的按钮在哪里，不要标','帮我指下那个开关，别动了','别打开面板行不？','如果把底部面板收起行不？','哎，先停一下，教我怎么选任务类型，算了','停一下，接着打开浏览器','同事说过，过滤条件的那个搜索框在哪儿'])assert.equal(native.__testConflict(words,words),true,words)
 })
 
 test('keeps scoped canvas observations and preserve clauses for verification against the actual board',()=>{

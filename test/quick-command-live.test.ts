@@ -221,3 +221,24 @@ it('answers a current tab and bottom status separately, and bins view changes by
     expect(() => interfacePlan(text, state), text).toThrow()
   }
 })
+
+it('keeps the time of the first partial across streaming recognition for an explicit pointer question', async () => {
+  const ui = { anticipate: vi.fn(), run: vi.fn(async (_arg: unknown) => '已标出') }
+  const t = control(ui)
+  try {
+    const start = Date.now()
+    t.emit({ type: 'partial', text: '我鼠标指着' })
+    const received = Date.now()
+    await new Promise((resolve) => setTimeout(resolve, 24))
+    t.emit({ type: 'partial', text: '我鼠标指着的这个按钮是干嘛的' })
+    t.speak('我鼠标指着的这个按钮是干嘛的', async () => '我鼠标指着的这个按钮是什么用的？')
+    await vi.waitFor(() => expect(ui.run).toHaveBeenCalledTimes(1))
+    const req = ui.run.mock.calls[0]![0] as { heardAt: number; readOnly: boolean }
+    expect(req.readOnly).toBe(true)
+    expect(req.heardAt).toBeGreaterThanOrEqual(start)
+    expect(req.heardAt).toBeLessThanOrEqual(received)
+    expect(t.run).not.toHaveBeenCalled()
+  } finally {
+    t.c.dispose()
+  }
+})

@@ -1085,6 +1085,7 @@ function initializeUi(): void {
             for (const task of commandNavigation.values()) task.abort()
           },
           commandUI.targets,
+          commandUI.references,
         )
       : undefined
   })

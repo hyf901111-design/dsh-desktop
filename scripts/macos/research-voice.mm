@@ -127,9 +127,9 @@ static bool ClientObservationCandidate(NSString *intent) {
   if (intent.length < 4 ||
       [intent rangeOfString:@"网页|网址|微信|飞书|桌面|浏览器里|验证码|密码|密钥|付款|转账|授权|发送|发出|提交|删除|删掉|账号|账户|身份证|银行卡|机密|隐私|私钥|支付|下载|上传(?!的)|安装|复制|粘贴|口述|键入|输入(?!框)|如果|假如|假设|比如|[他她你我]说|我刚说|人家|有人|同事|朋友说|说过|转述|说错|口误|算了|取消|撤回|暂停操作|等会|等下再|不对|别动了|不要继续|打住|停一下|禁止|不许|[“”「」《》]" options:NSRegularExpressionSearch].location != NSNotFound)
     return false;
-  const bool control=[intent rangeOfString:@"按钮|图标|下拉框|输入框|搜索框|标签|选项|入口|开关|页签|面板|控件|侧栏|边栏|界面|客户端|知识库|工作区|任务类型|分组"
+  const bool control=[intent rangeOfString:@"(?:鼠标|指针|光标).{0,4}(?:指|悬停|停在|所在|下面)|(?:刚才|刚刚|之前|上次).{0,8}(?:圈|标记|指出|高亮)|蓝色?[圈框]|按钮|图标|下拉框|输入框|搜索框|标签|选项|入口|开关|页签|面板|控件|侧栏|边栏|界面|客户端|知识库|工作区|任务类型|分组"
                                   options:NSRegularExpressionSearch].location != NSNotFound;
-  if (control && [intent rangeOfString:@"哪[一几]?个?(?:图标|入口|按钮|开关|下拉框)|哪[边儿里]|在[哪那]|怎么找|咋找|教我|指[下一个给]|给我指|帮我指|圈[下一起出给]|标[下一出给]|标记位置|啥用|什么用|做什么|干嘛|用途|怎么用|什么意思|我自己来"
+  if (control && [intent rangeOfString:@"哪[一几]?个?(?:图标|入口|按钮|开关|下拉框)|哪[边儿里]|在[哪那]|怎么找|咋找|教我|指[下一个给]|给我指|帮我指|圈[下一起出给]|标[下一出给]|标记位置|啥用|什么用|做什么|干嘛|干什么|用途|怎么用|什么意思|我自己来"
                               options:NSRegularExpressionSearch].location != NSNotFound) {
     NSString *check = [intent stringByReplacingOccurrencesOfString:@"^(?:请你?|先)?(?:等一下|停下来|等等)" withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,intent.length)];
     check = [check stringByReplacingOccurrencesOfString:@"(?:别|不用|不要)(?:帮我|替我|给我)?(?:点(?:击|进去)?|操作|动手|执行)(?=[哦啊呀哈吧呢哟]|$)" withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,check.length)];

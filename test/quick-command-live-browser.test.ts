@@ -35,7 +35,7 @@ function outlook() {
     const host={current:()=>undefined,currentElement:()=>$('.st-root')}
     const ui=commandInterface(document,host)
     const input=watchCommandInput(document,()=>{log.takeovers++;ui.invalidate()},()=>window.armed)
-    const scene=window.scene=watchCommandScene(document,host,p=>log.frames.push(p),()=>{log.blocked++;ui.invalidate()},ui.targets)
+    const scene=window.scene=watchCommandScene(document,host,p=>log.frames.push(p),()=>{log.blocked++;ui.invalidate()},ui.targets,ui.references)
     window.inspect=async req=>{scene.flush();return ui.inspect(req,new AbortController().signal)}
     window.point=()=>pointAtCommand($('#go'),true)
     $('#go').onclick=()=>log.clicks++
@@ -264,4 +264,54 @@ it('places the guide in free space and uses only the ring if all sides are inter
     })
     expect(out).toMatchObject({ above: true, hidden: 'hidden', focus: 'draft', clicks: 0 })
     expect(out.halo).toBeGreaterThan(160)
+  }))
+
+it('can explain the pointed control and the previous highlight with no text or movement data leaving the page', async () =>
+  run(async (page) => {
+    const ask = (kind: string) =>
+      page.evaluate((kind: string) => (window as any).inspect({ readTargets: true, reference: { kind } }), kind)
+    const show = (view: any) =>
+      page.evaluate((v: any) => (window as any).inspect({ token: v.token, indicate: v.referent }), view)
+    expect((await ask('highlight')).referent).toBeUndefined()
+    await page.locator('input').hover()
+    const hovered = await ask('hover')
+    expect(hovered.referent).toBe(0)
+    expect(hovered.targets[0]).toMatchObject({ name: 'query' })
+    expect(JSON.stringify(hovered)).not.toMatch(/不该|坐标|pointerX|rect|鼠标/)
+    expect((await show(hovered)).indicated).toMatchObject({ name: 'query' })
+    await page.locator('#go').hover()
+    expect((await ask('hover')).referent).toBeUndefined()
+    expect((await show(await ask('highlight'))).indicated).toMatchObject({ name: 'query' })
+    expect(await page.evaluate(() => [document.activeElement?.id, (window as any).log.clicks])).toEqual(['draft', 0])
+    await page.evaluate(() => {
+      const field = document.querySelector('input')!
+      field.replaceWith(field.cloneNode(true))
+    })
+    expect((await ask('highlight')).referent).toBeUndefined()
+  }))
+it('rejects pointer drift even if the user returns to the same element before the final transcript', async () =>
+  run(async (page) => {
+    const ask = (at?: number) =>
+      page.evaluate(
+        (heardAt?: number) => (window as any).inspect({ readTargets: true, reference: { kind: 'hover', heardAt } }),
+        at,
+      )
+    await page.locator('input').hover()
+    const start = await page.evaluate(() => Date.now())
+    const view = await ask(start)
+    expect(view.referent).toBe(0)
+    await page.locator('#go').hover()
+    await page.locator('input').hover()
+    expect(
+      await page.evaluate((token: string) => (window as any).inspect({ token, indicate: 0 }), view.token),
+    ).toBeUndefined()
+    const stale = await ask(start)
+    expect(stale.referent).toBeUndefined()
+    expect(
+      await page.evaluate((token: string) => (window as any).inspect({ token, indicate: 0 }), stale.token),
+    ).toBeUndefined()
+    expect((await ask()).referent).toBe(0)
+    await page.evaluate(() => (window as any).scene.dispose())
+    expect((await ask()).referent).toBeUndefined()
+    expect(await page.locator('[data-siren-guide]').count()).toBe(0)
   }))
