@@ -22,6 +22,27 @@ function shorten(text: string, units: number) {
   return line.trimEnd() + '…'
 }
 
+// Fold the *complete* bounded projection, not a free-form message. A
+// missing row, a warning or an ambiguous name must never be elided.
+function compactStates(text:string,units:number) {
+  const head=/^(?:当前选择(?:技能|插件|应用|MCP)。)?共 ([1-6]) 项。/u.exec(text)
+  if(!head)return
+  const rows=text.slice(head[0].length).split('。')
+  if(rows.length!==Number(head[1]))return
+  const on:string[]=[],off:string[]=[]
+  for(const row of rows){
+    const part=/^([\p{L}\p{N} ._+-]{1,52})，(已启用|未启用)$/u.exec(row)
+    if(!part||!part[1]!.trim())return
+    const group=part[2]==='已启用'?on:off
+    group.push(part[1]!)
+  }
+  if(new Set([...on,...off]).size!==rows.length)return
+  const count='共 '+head[1]+' 项'
+  const grouped=[count,on.length&&on.join('、')+' 已启用',off.length&&off.join('、')+' 未启用'].filter(Boolean).join(' · ')
+  if(width(grouped)<=units)return grouped
+  return shorten(count+'，已启用 '+on.length+' 项，未启用 '+off.length+' 项',units)
+}
+
 export function briefReply({ line, error, progress }: ReplyNotice, boundsWidth = 560) {
   // A complete line in regular windows, up to two short lines on a small display.
   const units = Math.max(18, Math.min(76, 2 * Math.floor((boundsWidth - 68) / 10)))
@@ -41,6 +62,8 @@ export function briefReply({ line, error, progress }: ReplyNotice, boundsWidth =
     )
   )
     return error ? '没能完成，请查看 Siren 面板' : '请查看 Siren 面板中的结果'
+  const summary=!error&&compactStates(text,units)
+  if(summary)return summary
   const manual = /^第 \d+ 项「(.+?)」，[^。]+。已标出「([^」]+)」按钮，需要你点击确认(?:，尚未执行)?$/u.exec(text)
   if (manual) {
     const note = '已标出「' + manual[2] + '」，等你确认'
