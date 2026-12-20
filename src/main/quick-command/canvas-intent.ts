@@ -1,3 +1,4 @@
+import { withdrawnRequest } from '../../shared/spoken-navigation'
 import { guardedSize, splitConstraint, type Property } from './scene-constraints'
 import { sameLabel, syllables } from './interface-sounds'
 import { spokenOrdinal } from '../../shared/command-navigation'
@@ -24,6 +25,7 @@ type Action =
   | { op: 'set'; field: Axis; subject:Address; amount:string; direction?: number; keep?: Property[] }
   | { op: 'history'; field: Axis; subject: Extract<Address,{kind:'receipt'}> }
   | ({ op: 'delta'; subject: Address; amount: string } & Dimension)
+  | { op: 'revertNamed'; qualifier: string }
   | ({ op: 'revert' } & Dimension)
 
 export type CanvasIntent = Action & { witnessOnly?:true }
@@ -110,8 +112,40 @@ function literalIntent(raw: string): CanvasIntent | undefined {
     .replace(/[\s，、,。！？!?]/gu, '')
     .replace(lead, '')
     .replace(tail, '')
-  const limits=/^(?:查|看|看看|确认|核对|检查)?(?:一?下)?(?:现在|当前|目前)?(?:这|那)?(所有|全部|[一二两三四五六七八1-8])(?:[张个块])?(?:卡片|组件|卡块)的?(宽度?|高度?)(?:是否|是不是)?(?:都|全部)?(?:还)?在(?:各自)?(?:允许|规定|要求|许可|支持)的?(?:区间|范围)(?:之?内|里|中)?(?:吗|不|没|对吗|呢)?$/u.exec(words)
-  if(limits)return {op:'within',field:axis(limits[2]!),subject:{kind:'all',count:spokenOrdinal(limits[1]!)||undefined}}
+  const qualifiedUndo =
+    /^(?:把|将)?(?:刚才|刚刚|上一步|上次)(?:改动?|调整?|修改)(?:了|过)?([\p{L}\d]{2,40}?)的?(?:那|这)(?:一)?(?:步|次)(?:操作|改动|修改|调整)?(?:给我?|帮我)?(?:撤回|撤销|还原|回退)(?:掉)?$/u.exec(
+      words,
+    )
+  if (
+    qualifiedUndo &&
+    !/[?？]|要不|能否|还[是否]|没|别|不|[他她我]说|之前|可能|等会|然后|之后|再改|还是|怎么|吗|说过|也许|假如|可以|[和跟与]|保留|重新|撤错|不用|不要|哪/u.test(
+      raw,
+    )
+  )
+    return { op: 'revertNamed', qualifier: qualifiedUndo[1]! }
+  const namedRead =
+    /^(?:问一?问|查一?查|请问|看看|告诉我|核实|看一下|读一下)?([\p{L}\d]{2,40}?)(?:的|那张|这个|这张)?(?:卡片|卡块|组件)(?:的|现在|当前|目前|实际){0,3}(宽度?|高度?)(?:是|有)?(?:多少|几)(?:个?像素)?(?:吗|呢|来着)?$/u.exec(
+      words,
+    )
+  if (
+    namedRead &&
+    !/要改|调到|改成|选[中定]|第|左|右|上面|下面|顶[上端]|改动|撤[回销]|删除|换成|别|不|名字|标题|那[张个]|或者|[,，]|[和与跟]|我们|[说让]|刚才|几张/u.test(
+      namedRead[1]!,
+    )
+  ) {
+    const named = target(namedRead[1]!, true)
+    if (named?.kind === 'name') return { op: 'inspect', subject: named, field: axis(namedRead[2]!) }
+  }
+  const limits =
+    /^(?:查|看|看看|确认|核对|检查)?(?:一?下)?(?:现在|当前|目前)?(?:这|那)?(所有|全部|[一二两三四五六七八1-8])(?:[张个块])?(?:卡片|组件|卡块)的?(宽度?|高度?)(?:是否|是不是)?(?:都|全部)?(?:还)?在(?:各自)?(?:允许|规定|要求|许可|支持)的?(?:区间|范围)(?:之?内|里|中)?(?:吗|不|没|对吗|呢)?$/u.exec(
+      words,
+    )
+  if (limits)
+    return {
+      op: 'within',
+      field: axis(limits[2]!),
+      subject: { kind: 'all', count: spokenOrdinal(limits[1]!) || undefined },
+    }
   const measurement =
     /^(?:读|看|量|查|核实|告诉我)(?:一下|下|一眼)?(?:当前|现在)?选中的?(.{2,28}?)(?:的|现在|当前){0,3}(高度?|宽度?)(?:数值|值)?(?:是|有)?(?:多少|几)(?:个?像素)?(?:呀|呢|啊|来着)?$/u.exec(
       words,
@@ -224,8 +258,27 @@ function literalIntent(raw: string): CanvasIntent | undefined {
       words,
     )
   if (previous) return { op: 'revert', ...diff(previous[1]!) }
-  const relative=nudge(raw)
-  if(relative)return relative
+  const relative = nudge(raw)
+  if (relative) return relative
+  // A definite unit or an explicit confirmation can qualify a single
+  // numeric assignment. Resolve the *full* title before treating it as a
+  // write. Never drop extra clauses, other units, or a relative direction.
+  const explicit =
+    /^(?:把|将)([\p{L}\d]{2,36}?)的(宽度|高度)(?:调(?:整)?|设(?:置)?|改)(?:为|到|成)([1-9]\d{1,3}|[一二两三四五六七八九十百千零]{2,8})(?:个?(?:像素|px)(?:就这么定)?|(?:个?(?:像素|px))?就(?:定|按|用|是)?(?:这个|这一个)(?:数值|大小|尺寸|数字|值|数)(?:定)?)$/iu.exec(
+      words,
+    )
+  if (
+    explicit &&
+    !/[?？]/u.test(raw) &&
+    !withdrawnRequest(raw) &&
+    !/别|没|不|想|应该|可以|然后|顺便|问|说|报[一出]|查看|检查|假设|第|选中|选定|当前|所有|全部|张|[和与跟]|那[个张]|[最左右]|这张|这个卡片|标题|位置/u.test(
+      explicit[1]!,
+    )
+  ) {
+    const named = target(explicit[1]!, true)
+    if (named?.kind === 'name' && !named.side)
+      return { op: 'set', subject: named, field: axis(explicit[2]!), amount: explicit[3]! }
+  }
   const size = guardedSize(raw)
   if (size) {
     const named = target(size.label, true)
@@ -263,8 +316,12 @@ function literalIntent(raw: string): CanvasIntent | undefined {
       if (
         subject &&
         field !== protectedField &&
-        (/(?:像素|px)$/iu.test(head)|| subject.kind==='edge' && !!subject.count && protectedField===(field==='height'?'width':'height')&&
-          !/加|减/u.test(value[3]!) && !/[?？%％]|[0-9][，,。][0-9]/u.test(raw)) &&
+        (/(?:像素|px)$/iu.test(head) ||
+          (subject.kind === 'edge' &&
+            !!subject.count &&
+            protectedField === (field === 'height' ? 'width' : 'height') &&
+            !/加|减/u.test(value[3]!) &&
+            !/[?？%％]|[0-9][，,。][0-9]/u.test(raw))) &&
         (subject.kind === 'receipt' || subject.kind === 'edge' || (guard && subject.kind === 'corner'))
       ) {
         if (/加|减/u.test(value[3]!))
@@ -352,6 +409,25 @@ function literalIntent(raw: string): CanvasIntent | undefined {
 // in the other stream, and resolve both complete frames against the same
 // board before allowing a mutation. Never change names, addresses or data.
 export function canvasIntent(raw:string):CanvasIntent|undefined{
+  // A read-only comparison can be clarified after a pause. Bind the
+  // two original nouns and the original axis; no editing verb may survive.
+  if (raw.length <= 120 && /(?:谁|哪张|哪个)(?:更|比较)?[大小]/u.test(raw)) {
+    const pair =
+      /^(?:请你?|帮我|查一下|核实|比较一下|看看|看一下|对比一下|问一下){0,4}([\p{L}\d]{2,34}?)(?:跟|与|和)([\p{L}\d]{2,34}?)的(宽度|高度)(?:哦?不对|我是问|我想问)?(?:谁|哪张|哪个)(?:更|比较)?[大小][呀啊呢]?$/u.exec(
+        raw.replace(/[\s，,。？！!?]/gu, ''),
+      )
+    if (
+      pair &&
+      !/说|告诉|调|改|换|回退|还原|撤|设[置定为成]|停止|取消|有[人谁]|[他她]们?|算了|不|先别|想|要|然后|之后|任务|点击|如果|等一下|建议|表格|笔记|演示|导航|窗口|面板|布局|文件|草稿|第|选中|[左右]|删除|打开|跳转|复制|发送|支付|截屏|导入|发给|先停|刚才|讨论/u.test(
+        pair[1]! + pair[2]!,
+      )
+    ) {
+      const subject = target(pair[1]!, true),
+        other = target(pair[2]!, true)
+      if (subject?.kind === 'name' && other?.kind === 'name')
+        return { op: 'compare', subject, other, field: axis(pair[3]!) }
+    }
+  }
   const literal = literalIntent(raw)
   if (literal) return literal
   if (

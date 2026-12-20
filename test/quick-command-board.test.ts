@@ -1180,3 +1180,40 @@ it('requires the same target, limits, guard and direction, even for small change
     await expect(run(valid, other), other).rejects.toThrow()
   expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(0)
 })
+
+it('clarifies an axis comparison without interpreting the two nouns as an edit', async () => {
+  const { run, board } = setup()
+  expect(await run('问问门店客流的卡片目前高度有多少像素？')).toContain('高 260')
+  const phrase = '对比一下退货和门店客流的高度？我是问哪个更大。'
+  expect(await run(phrase)).toMatch(/退货原因.*门店客流.*门店客流最高.*20/)
+  await expect(run(phrase, phrase.replace('高度', '宽度'))).rejects.toThrow()
+  board.state.artifacts[2]!.title = '退货统计'
+  await expect(run(phrase)).rejects.toThrow()
+  expect(board.calls.some((c) => c.method === 'apply')).toBe(false)
+})
+it('allows a unique qualifier to constrain a verified undo but never treats it as a write target', async () => {
+  const { run, board } = setup()
+  const adjust = '将退货原因的高度改为213，就按这个尺寸'
+  const undo = '把刚刚调整退货的那次操作给我还原'
+  await expect(run(undo)).rejects.toThrow()
+  await expect(run(adjust.replace('退货原因', '退货'))).rejects.toThrow()
+  expect(await run(adjust)).toMatch(/退货原因.*高 213/)
+  expect(await run(undo)).toContain('撤销')
+  expect(board.state.artifacts[1]!.height).toBe(240)
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(1)
+})
+it.each(['changed', 'ambiguous', 'elsewhere', 'mixed', 'readOnly'])(
+  'rejects conflicting references before undo, %s',
+  async (condition) => {
+    const { run, board } = setup()
+    const undo = '将刚才修改退货的那一步撤销了'
+    const other = undo.replace('退货', '门店')
+    await run('把退货原因的宽度设成351像素')
+    if (condition === 'changed') board.state.artifacts[1]!.height = 150
+    if (condition === 'ambiguous') board.state.artifacts[2]!.title = '退货数量'
+    const text = condition === 'elsewhere' ? other : undo
+    await expect(run(text, condition === 'mixed' ? other : text, condition === 'readOnly')).rejects.toThrow()
+    expect(board.state.artifacts[1]!.width).toBe(351)
+    expect(board.calls.some((c) => c.method === 'undo')).toBe(false)
+  },
+)

@@ -19,6 +19,9 @@ function shorten(text: string, units: number) {
     if (width(line) + width(c) > units - 2) break
     line += c
   }
+  // A clipped number (e.g. "宽 41…" for a width of 418) looks like a
+  // different measurement. Drop a partial numeric token including its sign.
+  if (/^[\d.,%万亿]/u.test(text.slice(line.length))) line = line.replace(/[+-]?\d[\d.,]*$/u, '')
   return line.trimEnd() + '…'
 }
 
@@ -43,6 +46,24 @@ function compactStates(text:string,units:number) {
   return shorten(count+'，已启用 '+on.length+' 项，未启用 '+off.length+' 项',units)
 }
 
+// The long receipt contains both axes. Only project the two requested
+// measurements when the complete reply and its comparison agree.
+function compactDimensions(text:string, units:number){
+  const parts=text.split('。')
+  if(parts.length!==3)return
+  const conclusion=/^([^。，]{1,48})最([宽高])，相差 (\d{1,6}) 像素$/u.exec(parts[2]!)
+  if(!conclusion)return
+  const item=/^([^。，]{1,48})，宽 (\d{1,6})、高 (\d{1,6}) 像素$/u
+  const a=item.exec(parts[0]!),b=item.exec(parts[1]!)
+  if(!a||!b||a[1]===b[1])return
+  const axis=conclusion[2]!,i=axis==='宽'?2:3
+  const delta=Number(a[i])-Number(b[i])
+  if(!delta||Math.abs(delta)!==Number(conclusion[3])||conclusion[1]!== (delta>0?a:b)[1])return
+  const result=conclusion[1]+'更'+axis+'，相差 '+conclusion[3]+' 像素'
+  const both=result+' · '+a[1]+' '+a[i]+'，'+b[1]+' '+b[i]
+  return width(both)<=units?both:width(result)<=units?result:shorten(axis+'度相差 '+conclusion[3]+' 像素',units)
+}
+
 export function briefReply({ line, error, progress }: ReplyNotice, boundsWidth = 560) {
   // A complete line in regular windows, up to two short lines on a small display.
   const units = Math.max(18, Math.min(76, 2 * Math.floor((boundsWidth - 68) / 10)))
@@ -62,7 +83,7 @@ export function briefReply({ line, error, progress }: ReplyNotice, boundsWidth =
     )
   )
     return error ? '没能完成，请查看 Siren 面板' : '请查看 Siren 面板中的结果'
-  const summary=!error&&compactStates(text,units)
+  const summary=!error&&(compactStates(text,units)??compactDimensions(text,units))
   if(summary)return summary
   // Keep both populations when filters hide some of the requested rows.
   // Reserve the remaining space for the actual answer, including names.

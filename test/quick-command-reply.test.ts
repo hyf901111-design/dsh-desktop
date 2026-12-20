@@ -36,6 +36,16 @@ it('keeps the newest answer brief and preserves caveats, numbers, preview and ma
   }
 })
 
+it('keeps the requested axis, both intact measurements and the decision on a compact reply', () => {
+  const line = '沉浸课，宽 416、高 251 像素。走读课，宽 372、高 272 像素。走读课最高，相差 21 像素'
+  const input = { line, client: true }
+  expect(briefReply(input)).toBe('走读课更高，相差 21 像素 · 沉浸课 251，走读课 272')
+  expect(briefReply(input, 248)).toBe('走读课更高，相差 21 像素')
+  expect(briefReply({ ...input, line: line.replace('21 像素', '22 像素') })).not.toContain('更高')
+  expect(briefReply({ ...input, line: line + '。未能核对新增内容', error: true })).not.toContain('更高')
+  expect(briefReply({ client: true, line: '数量待核，现有材料 123456789 份' }, 190)).not.toMatch(/\d…/u)
+})
+
 class Surface extends EventEmitter {
   static last: Surface
   visible = true

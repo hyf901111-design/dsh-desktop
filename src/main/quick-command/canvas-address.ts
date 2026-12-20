@@ -44,7 +44,7 @@ function band(nodes: Card[], side: Band) {
   return active
 }
 
-function locate({ nodes, selectedIds }: Board, address: Address, origin?: Card, previous?: Last): Card[] {
+function locate({ nodes, selectedIds }: Board, address: Address, origin?: Card, previous?: Last, readOnly=false): Card[] {
   let rows: Card[]
   switch (address.kind) {
     case 'receipt': {
@@ -65,6 +65,8 @@ function locate({ nodes, selectedIds }: Board, address: Address, origin?: Card, 
       break
     case 'name': {
       rows = nodes.filter((n) => n.title && names(n.title) === names(address.name))
+      if(!rows.length && readOnly && !address.side&&!address.selected&&names(address.name).length>=2)
+        rows = nodes.filter((n) => n.title && names(n.title).startsWith(names(address.name)))
       if (rows.length !== 1) throw Error(ambiguous)
       if (address.selected && (selectedIds.length !== 1 || rows[0]!.id !== selectedIds[0]))
         throw Error('卡片名称和当前选区不一致，未执行操作')
@@ -121,6 +123,29 @@ const one = (cards: Card[]) => {
 }
 
 function resolve(board: Board, intent: CanvasIntent, number: (raw: string) => number, previous?: Last): Resolution {
+  if (intent.op === 'revertNamed') {
+    // Resolve the target from a verified undo receipt. A qualifier can
+    // veto it; a fragment must never select an object to modify.
+    if (
+      !previous?.fresh ||
+      previous.originals.size !== 1 ||
+      previous.fields.length !== 1 ||
+      !['height', 'width'].includes(previous.fields[0]!)
+    )
+      throw Error('没有与上一步相符的单张尺寸修改')
+    const old = one([...previous.originals.values()])
+    const key = names(intent.qualifier)
+    const matches = board.nodes.filter((n) => n.title && names(n.title).startsWith(key))
+    if (key.length < 2 || matches.length !== 1 || matches[0]!.id !== old.id || matches[0]!.title !== old.title)
+      throw Error('上一次修改和口述卡片不一致，未撤销')
+    const field = previous.fields[0] as 'width' | 'height'
+    if (
+      !isDeepStrictEqual(matches[0]!.bounds, { ...old.bounds, [field]: matches[0]!.bounds[field] }) ||
+      matches[0]!.bounds[field] === old.bounds[field]
+    )
+      throw Error('卡片尺寸已变化，未撤销')
+    return { step: { op: 'undo', id: old.id } }
+  }
   if (intent.op === 'revert') {
     const { field, direction } = intent
     if (!previous || previous.fields.length !== 1 || previous.fields[0] !== field || !previous.originals.size)
@@ -138,7 +163,7 @@ function resolve(board: Board, intent: CanvasIntent, number: (raw: string) => nu
     // BoardControls also requires an identical revision, session and undo ID.
     return { step: { op: 'undo', id: previous.originals.size === 1 ? [...previous.originals.keys()][0] : undefined } }
   }
-  const group = locate(board, intent.subject, undefined, previous)
+  const group = locate(board, intent.subject, undefined, previous,intent.op==='compare')
   if (intent.op === 'within') {
     const { field } = intent
     const ranges = group.map((node) => {
@@ -196,7 +221,7 @@ function resolve(board: Board, intent: CanvasIntent, number: (raw: string) => nu
   }
   if (intent.op === 'compare' || intent.op === 'inspect') {
     if (intent.op === 'compare') {
-      const other = one(locate(board, intent.other, one(group), previous))
+      const other = one(locate(board, intent.other, one(group), previous,true))
       if (group.includes(other)) throw Error(ambiguous)
       group.push(other)
     }
