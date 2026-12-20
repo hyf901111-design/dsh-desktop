@@ -20,6 +20,7 @@ export type WorkRequest = {
   local?: string
   binding?: WorkBinding
   readOnly?: boolean
+  observed?: { at:number; binding?: WorkBinding }
   following?: WorkTransition
   opening?: WorkTransition
 }

@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from 'node:fs'
+import { CommandSelection } from '../src/preload/command-selection'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -1987,4 +1988,54 @@ it('keeps quoted endings and removes a polite final particle only from a witness
   expect(titleRequest(one,'最后那页标题改成谁到了？')).toBe(one)
   for(const exact of [quote,'把标题改成老街的酒吧','把标题改成临时停运了吧','谁到了吧？','把正文写成谁到了吧？'])
     expect(titleRequest(exact,exact)).toBe(exact)
+})
+
+it('preserves a sheet cursor witness from speech onset through asynchronous planning, including A → B → A', async () => {
+  for (const when of ['speech', 'plan', 'repeat']) {
+    const f = fixture('spreadsheet')
+    const initial = f.spreadsheet.load(key)
+    const cursor = new CommandSelection()
+    cursor.observe(sheetId, 'A2')
+    const observed = { at: Date.now() - 1, binding: f.runner.current() }
+    let calls = 0
+    f.editor.mockImplementation(async () => {
+      calls++
+      if (when === 'speech' || (when === 'plan' && calls === 2)) cursor.observe(sheetId, 'B3')
+      cursor.observe(sheetId, 'A2')
+      return { sheetId, range: 'A2', revision: initial.revision, ...cursor.snapshot() }
+    })
+    f.answers.push({ ...edit, formulas: true }, { operations: [fill, mark] })
+    const task = f.runner.run(
+      { binding: f.runner.current(), observed, text: '在第三列用公式写件数的两倍，首个代号加粗标红' },
+      f.abort.signal,
+      vi.fn(),
+    )
+    if (when === 'repeat') {
+      await task
+      expect(f.onChange).toHaveBeenCalledTimes(1)
+    } else {
+      await expect(task).rejects.toThrow(/选区/)
+      expect(f.spreadsheet.load(key)).toEqual(initial)
+      expect(f.onChange).not.toHaveBeenCalled()
+    }
+  }
+})
+
+it('rejects an intervening change of slide, quote, or workspace even before the first editor read', async () => {
+  const f = existingTemplate()
+  const initial = f.after()
+  const cursor = new CommandSelection()
+  cursor.observe('list', 'east')
+  const binding = f.runner.current()!
+  const at = Date.now() - 1
+  const utterance = { text: '把我选中的词换成护目镜', binding }
+  const act = (observed = { at, binding }) => f.runner.run({ ...utterance, observed }, f.abort.signal, vi.fn())
+  await expect(act({ at, binding: { ...binding, sessionId: 'other' } })).rejects.toThrow(/工作区/)
+  expect(f.model).not.toHaveBeenCalled()
+  cursor.observe('list', 'east', true)
+  const element = { slideId: 'list', id: 'east', quote: '救生衣', start: 6 }
+  f.editor.mockImplementation(async () => ({ revision: 2, slideId: 'list', element, ...cursor.snapshot() }))
+  f.answers.push(writeField)
+  await expect(act()).rejects.toThrow(/选区/)
+  expect(f.after()).toEqual(initial)
 })

@@ -13,7 +13,7 @@ it('projects Shift + arrows from the native workbook into the chat and restores 
       const shell={snapshot:{draft:'',draftRev:0,phase:'plain',occurrences:[]}}
       const sessions={list:{getSnapshot:()=>({current:sessionId}),subscribe:()=>()=>{}}}
       installSpreadsheetReferences({win:window,doc:document,sessions,getInput:()=>shell})
-      mountSpreadsheet(document,{
+      window.sheetView=mountSpreadsheet(document,{
         request:async method=>method==='load'?{owner:'test',generation:'1',editable:true,recent:[],record}:record,
         subscribe:()=>()=>{}
       })
@@ -67,6 +67,9 @@ it('projects Shift + arrows from the native workbook into the chat and restores 
     await expect.poll(()=>editLock.getAttribute('aria-pressed')).toBe('false')
     expect(await page.locator('[data-field="formula"]').getAttribute('readonly')).toBeNull()
     await grid.click({ position: { x: 65, y: 45 } })
+    const readCursor = () => page.evaluate(() => window.sheetView.sirenPosition('keyboard-reference', '1'))
+    const start = await readCursor()
+    expect(start.range).toBe('A1')
     await page.keyboard.down('Shift')
     await page.keyboard.press('ArrowRight')
     await expect.poll(() => reference.textContent({ timeout: 1000 })).toBe('Sheet1!A1:B1')
@@ -79,6 +82,10 @@ it('projects Shift + arrows from the native workbook into the chat and restores 
     await page.keyboard.up('Shift')
     await wholeWorkbook.waitFor()
     expect(await reference.count()).toBe(0)
+    const restored=await readCursor()
+    expect(restored.range).toBe(start.range)
+    expect(restored.selectionVersion).toBeGreaterThan(start.selectionVersion)
+    expect(await readCursor()).toEqual(restored)
     expect(errors).toEqual([])
     await page.keyboard.press('Shift+ArrowRight')
     await reference.waitFor()

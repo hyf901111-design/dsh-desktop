@@ -1,3 +1,4 @@
+import { CommandSelection } from '../command-selection'
 import { spreadsheetOpeningGrid, spreadsheetOpeningParts } from '../workspace-opening-markup'
 import {address,blankSheet,parseRange,safeFormula,sheetName,label,validatedChart,workbookHasContent,workbookChartKinds,workbookChartPalettes,DEFAULT_WORKBOOK_CHART_PALETTE,SHEET_ROW_HEADER_WIDTH,SHEET_COLUMN_HEADER_HEIGHT,MAX_COLUMNS,MAX_ROWS,MAX_SHEETS,type Workbook,type WorkbookChart,type WorkbookChartLayout,type WorkbookComponent,type WorkbookComponentPlacement} from '../../shared/spreadsheet/workbook'
 import {automaticChartBox,chartDataBlock,chartKindLabels,escapeSheetText as text,inferChartFields,spreadsheetChartData,spreadsheetChartSvg} from './chart'
@@ -71,6 +72,7 @@ class SpreadsheetView{
  private contentDirty=false
  private calculationDirty=false
  private selection?:Selection
+ private readonly selectionClock=new CommandSelection()
  private pointerSelection?:{pointerId:number;signature:string;engine:SheetEngine}
  private summary=''
  private zoom=100
@@ -669,6 +671,7 @@ class SpreadsheetView{
   this.zoom=Math.round(sheet.getZoom()*100)
   const now={sheetId:sheet.getSheetId(),range:range.getA1Notation()}
   const previous=this.selection
+  this.selectionClock.observe(now.sheetId,now.range)
   this.selection=now
   const values=this.count<=10000?range.getRawValues().flat():[]
   const used=values.filter(v=>v!==null&&v!==undefined&&v!=='')
@@ -1562,7 +1565,11 @@ class SpreadsheetView{
     this.generation===generation&&!this.formulaDirty&&!this.engine?.model.isCellEditing()
   if(!idle())return
   await this.flush(false)
-  if(idle())return {revision:this.record.revision,...this.currentSelection()}
+  if(idle()){
+   const selection=this.currentSelection()
+   this.selectionClock.observe(selection?.sheetId,selection?.range)
+   return {revision:this.record.revision,...this.selectionClock.snapshot(),...selection}
+  }
  }
  private selectionDescription(target:Selection){
   return text((this.record.workbook?.sheets[target.sheetId]?.name??'')+'!'+target.range)

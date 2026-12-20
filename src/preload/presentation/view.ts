@@ -1,3 +1,4 @@
+import { CommandSelection } from '../command-selection'
 import { presentationOpeningParts } from '../workspace-opening-markup'
 import type { IpcRenderer } from 'electron'
 import { mountPresentationKnowledgeDrop } from './knowledge-drop'
@@ -23,6 +24,7 @@ type Editor = {
   owner?: string
   documentId: string | null
   slideId?: string
+  selectionClock: CommandSelection
   voiceSelection?: { slideId:string; id:string; quote?:string; start?:number }
   revision: number
   locked: boolean
@@ -172,6 +174,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
         e.editable = state.editable
         e.locked = !!state.locked
         e.slideId = state.slideId
+        e.selectionClock.observe(e.slideId,e.voiceSelection?.id)
         const launch = takeWelcome?.(e.sessionId)
         let record = state.record
         let launchError: string | undefined
@@ -288,6 +291,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       sessionId: host.dataset.eworkPresentationView,
       ready: false,
       narrationIds: new Set(),
+      selectionClock: new CommandSelection(),
       locked: false,
       editable: false,
       documentId: null,
@@ -389,8 +393,11 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
     }
     if (d.type === 'selection') {
       const ref=d.reference
+      const prior=e.voiceSelection
       e.voiceSelection=ref?.kind==='element' && typeof ref.id==='string' && typeof ref.slideId==='string'
         ? {slideId:ref.slideId,id:ref.id,quote:ref.quote,start:ref.start} : undefined
+      e.selectionClock.observe(e.voiceSelection?.slideId??e.slideId,e.voiceSelection?.id,
+        prior?.start!==e.voiceSelection?.start||prior?.quote!==e.voiceSelection?.quote)
       publishSelection(e, d.reference)
       return
     }
@@ -402,6 +409,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       if (d.documentId!==e.documentId||d.slideId!==e.slideId) e.voiceSelection=undefined
       if (d.documentId === e.documentId && d.slideId) e.host.dataset.presentationDisplayedDocument = d.documentId
       e.slideId = d.slideId
+      e.selectionClock.observe(e.slideId,e.voiceSelection?.id)
       void request(e, 'position', { documentId: d.documentId, slideId: d.slideId }).catch(() => {})
       return
     }
@@ -544,7 +552,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       const e=current
       if(!e?.ready||e.sessionId!==sessionId||e.generation!==generation||switching||e.opening||e.failure)return
       if(e.documentId)await flushEditor(e)
-      if(current===e&&!e.failure&&!switching)return {revision:e.revision,slideId:e.slideId,
+      if(current===e&&!e.failure&&!switching)return {...e.selectionClock.snapshot(),revision:e.revision,slideId:e.slideId,
         element:e.voiceSelection?.slideId===e.slideId?e.voiceSelection:undefined}
     },
     async flushForAthena(sessionId: string, signal: AbortSignal) {

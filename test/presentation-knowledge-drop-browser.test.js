@@ -32,7 +32,7 @@ beforeAll(async () => {
         if (result?.encoded) result.bytes = Uint8Array.from(atob(result.encoded), c => c.charCodeAt(0))
         return result
       }, on() {}, removeListener() {} }
-      mountPresentation(document, ipc)
+      window.presentation = mountPresentation(document, ipc)
       mountKnowledgePanels(document, { snapshot: () => ipc.invoke('knowledge:request', 'snapshot') })
       window.prepare = async session => window.guide = await preparePresentationGuideDrop(document, session, ipc, {
         async waitFor(check, message) {
@@ -197,6 +197,26 @@ it('uses the host language for the presentation editor and updates labels on the
     expect(await activity()).toEqual(edited)
   } finally { await page.close() }
 }, 20000)
+
+it('retains an intermediate slide change for Siren even after returning to the original slide', async () => {
+  const session = 'slide-clock', key = { owner: 'reader', sessionId: session }, deck = blankDeck('页码核查')
+  deck.slides.push({ ...deck.slides[0], id: 'second' })
+  decks.save(key, 0, deck, true)
+  const { page, frame } = await openPage(session, true, 'en')
+  const position = () => page.evaluate(id => window.presentation.sirenPosition(id, '1'), session)
+  try {
+    const one = await position()
+    expect(one.slideId).toBe(deck.slides[0].id)
+    await frame.locator('.page-detail .thumb').nth(1).click()
+    await expect.poll(async () => (await position())?.slideId).toBe('second')
+    await frame.locator('.page-detail .thumb').first().click()
+    await expect.poll(async () => (await position())?.slideId).toBe(one.slideId)
+    const returned = await position()
+    expect(returned.selectionVersion).toBeGreaterThan(one.selectionVersion)
+    expect(await position()).toEqual(returned)
+    expect(returned.revision).toBe(one.revision)
+  } finally { await page.close() }
+})
 
 it('does not promote opening an automatically migrated legacy deck or a failed next user edit', async () => {
   const session='migration',key={owner:'reader',sessionId:session},deck=blankDeck('旧文稿'),control={}

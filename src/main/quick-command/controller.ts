@@ -69,6 +69,7 @@ export class CommandController {
   private utterance: 'partial' | 'interrupted' | 'cancelled' | undefined
   private cue?:InterfaceCommand['preview']
   private heardAt?:number
+  private editorAtSpeech?:WorkRequest['observed']
   private markedAt?:number
   private failureRevision = 0
   private previewRevision = 0
@@ -176,6 +177,7 @@ export class CommandController {
     this.utterance = undefined
     this.cue=undefined
     this.heardAt=this.markedAt=undefined
+    this.editorAtSpeech=undefined
     this.abortRecognition()
     this.intent.reset()
     this.loudFrames = 0
@@ -204,6 +206,7 @@ export class CommandController {
         this.utterance = undefined
         this.cue=undefined
         this.heardAt=this.markedAt=undefined
+        this.editorAtSpeech=undefined
         this.game.release()
         if (event.type !== 'input-incomplete') this.abortRecognition()
         this.intent.reset()
@@ -222,7 +225,11 @@ export class CommandController {
       case 'partial':
         if (this.utterance === 'cancelled') return
         if (this.utterance !== 'interrupted' && this.brakeOnSpeech(event.text)) return
-        this.heardAt??=Date.now()
+        if (this.heardAt===undefined) {
+          this.heardAt=Date.now()
+          if(this.execution.clientFocused?.()&&this.workspace)
+            this.editorAtSpeech={at:this.heardAt,binding:this.workspace.current()}
+        }
         // A previous turn may finish marking a control during a filler
         // such as “嗯，那…”. Bind to the first actual reference to the
         // mark, while a moving mouse stays bound to the entire utterance.
@@ -236,6 +243,7 @@ export class CommandController {
       case 'cancelled': this.clearSpeech(); break
       case 'utterance': {
         const preview = this.cue
+        const observed=this.editorAtSpeech
         const heardAt=(guideReference(event.text)==='highlight'?this.markedAt:this.heardAt)??Date.now()
         const cancelled =
           this.utterance === 'cancelled' ||
@@ -244,6 +252,7 @@ export class CommandController {
         this.utterance = undefined
         this.cue=undefined
         this.heardAt=this.markedAt=undefined
+        this.editorAtSpeech=undefined
         if (cancelled && !stopCommand(event.text) && !endListening(event.text)) {
           this.loudFrames = 0
           this.update({speech:'listening',level:0})
@@ -287,7 +296,7 @@ export class CommandController {
         } else if (transcribe || this.recognition) {
           if (preferClient && transcribe && !reviewOnly && focusedNavigation(text) &&
               !clientCommands(text,true,{list:'projects'})) reviewOnly = true
-          this.recognize(text, preferClient, transcribe, reviewOnly,preview,heardAt)
+          this.recognize(text, preferClient, transcribe, reviewOnly,preview,heardAt,observed)
         } else if(preferClient&&this.admitsUI(text,this.workContext().mode)){
           this.dispatch(text,true,true,undefined,{text,readOnly:true,preview,heardAt,binding:this.workspace?.current()})
         } else if(preferClient&&this.workspace&&(workCandidate(text,this.workContext().mode)||this.workspace.acceptsChoice?.(text))){
@@ -314,6 +323,7 @@ export class CommandController {
     this.utterance='interrupted'
     this.cue=undefined
     this.heardAt=this.markedAt=undefined
+    this.editorAtSpeech=undefined
     this.workspace?.invalidateUndo?.()
     this.tableTopic=undefined
     this.cancelTasks()
@@ -329,7 +339,7 @@ export class CommandController {
     this.recognition = undefined
   }
 
-  private recognize(local: string, preferClient: boolean, transcribe?: CommandTranscriber, reviewOnly = false,preview?:InterfaceCommand['preview'],heardAt?:number) {
+  private recognize(local: string, preferClient: boolean, transcribe?: CommandTranscriber, reviewOnly = false,preview?:InterfaceCommand['preview'],heardAt?:number,observed?:WorkRequest['observed']) {
     const workspace=preferClient?this.workspace:undefined
     const initial=workspace?this.workContext():undefined
     const binding=initial?.binding
@@ -455,7 +465,7 @@ export class CommandController {
         const modes=namedModes(spoken)
         const opening:WorkTransition|undefined=!following&&modes.length===1&&modes[0]!==binding?.mode?
           {mode:modes[0]!,source:binding}:undefined
-        this.dispatch(spoken,true,true,{text:spoken,local,binding,opening,following,readOnly:topicRead||lateRead||failureRevision!==this.failureRevision})
+        this.dispatch(spoken,true,true,{text:spoken,local,binding,opening,following,observed,readOnly:topicRead||lateRead||failureRevision!==this.failureRevision})
         return
       }
       let text = cloud === undefined ? (reviewOnly ? undefined : local) : confirmedTranscript(local,cloud,preferClient)

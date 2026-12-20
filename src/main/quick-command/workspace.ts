@@ -11,7 +11,7 @@ import { protectedAssignment, protectedColumn, visualAssignment } from './worksp
 import { confirmedTemplateBrief, directStyleLookup, literalRead, slideQuery, presentationAgreement, FieldQuestion, presentationActions, matchesPresentationUndo } from './workspace-presentation'
 import { readDocument, planChanges, savedTargets, verifyChanges, workActions } from './workspace-document'
 
-export type EditorPosition = {revision?:number; sheetId?:string; range?:string; slideId?:string
+export type EditorPosition = {selectionVersion?:number;selectionChangedAt?:number;revision?:number; sheetId?:string; range?:string; slideId?:string
   element?:{slideId:string; id:string; quote?:string; start?:number}}
 export type WorkPort = {
   current(): WorkBinding | undefined
@@ -151,6 +151,7 @@ export class WorkspaceRunner {
 
   private async classify(request:WorkRequest,signal:AbortSignal){
     signal.throwIfAborted()
+    if(request.observed&&!request.following&&!sameBinding(request.observed.binding,request.binding))return
     if(!sameBinding(request.binding,this.current())||deniedWork(request.text)||request.local&&deniedWork(request.local))return
     const initialText=request.text
     const undo=[request.text,request.local??request.text].every(s=>directUndo.test(s.replace(/\s/g,'')))
@@ -329,6 +330,11 @@ export class WorkspaceRunner {
         throw Error('未能确认刚才新建的项目，没有执行后续操作')
       request={...request,binding:saved}
     }
+    // The only intentional cross-document continuation is the verified
+    // create-and-follow handoff above. A new active tab is not a handoff.
+    const observed=request.following?undefined:request.observed
+    if(observed&&!sameBinding(observed.binding,request.binding))
+      throw Error('说话期间工作区已切换，请在目标文档重新下达指令')
     const pendingChoice=this.acceptsChoice(request.text)?this.question:undefined
     this.clearChoice()
     if(pendingChoice){
@@ -397,7 +403,10 @@ export class WorkspaceRunner {
       const target=binding
       const position=await this.port.editor(target,leaseSignal)
       guard()
+      if(!fresh&&observed&&position.selectionChangedAt&&position.selectionChangedAt>=observed.at)
+        throw Error('说话期间页码或选区已变化，请在当前选区重新下达指令')
       if(pendingChoice&&(!sameBinding(target,pendingChoice.target)||!position.revision||
+         position.selectionVersion!==pendingChoice.position.selectionVersion||
          position.revision!==pendingChoice.position.revision||position.slideId!==pendingChoice.position.slideId||
          JSON.stringify(position.element)!==JSON.stringify(pendingChoice.position.element)))
         throw Error('文稿、页码或选区已变化，请重新说出完整要求')
@@ -437,6 +446,7 @@ export class WorkspaceRunner {
             const current=await this.port.editor(target,leaseSignal)
             guard()
             if(current.revision!==undefined&&current.revision!==doc.revision ||
+              position.selectionVersion!==current.selectionVersion||
               position.sheetId!==current.sheetId||position.range!==current.range||position.slideId!==current.slideId||
               JSON.stringify(position.element)!==JSON.stringify(current.element))
               throw Error('文档或选区已变化，请重新下达指令')

@@ -709,7 +709,9 @@ it('streams document instructions through word boundaries, then waits for a sign
   const binding={mode:'presentation',sessionId:'plan',ownerAccountId:'qa',generation:'live'}
   const run=vi.fn(async(_request:import('../src/main/quick-command/workspace-intent').WorkRequest)=>'done')
   const f=commandCapture({workspace:{current:()=>binding,run}})
+  const firstPartial=Date.now()
   startPhrase(f,'帮我做一份演示')
+  const observedBefore=Date.now()
   const first=f.turns[0]!
   await vi.waitFor(()=>expect(first.frames).toHaveLength(1))
   f.emit({type:'partial',text:'帮我做一份演示三页分别'})
@@ -723,7 +725,9 @@ it('streams document instructions through word boundaries, then waits for a sign
   expect(run).not.toHaveBeenCalled()
   first.receive({type:'final',text})
   await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
-  expect(run.mock.calls[0]![0]).toMatchObject({binding,text,local:text})
+  expect(run.mock.calls[0]![0]).toMatchObject({binding,text,local:text,observed:{binding}})
+  expect(run.mock.calls[0]![0].observed!.at).toBeGreaterThanOrEqual(firstPartial)
+  expect(run.mock.calls[0]![0].observed!.at).toBeLessThanOrEqual(observedBefore)
   expect(f.run).not.toHaveBeenCalled()
 })
 
