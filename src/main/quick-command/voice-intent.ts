@@ -1,3 +1,4 @@
+import { inspectionProof } from './editor-inspection'
 import { officeReference } from './office-reference'
 import { canvasIntent } from './canvas-intent'
 import { guideIntent,guidanceBody,guidePrefix } from './guide-intent'
@@ -256,7 +257,7 @@ export class VoiceIntent {
         !(preferClient && clientCommands(request,true)?.length)) return false
     const body = request.replace(polite,'')
     const control=preferClient&&controlWords(request)
-    if(preferClient&&(officeReference(request)||qualifiedInterface(request)||guideSpeech(request)||canvasIntent(request))&&work()&&!physical.test(body)&&!privateSpeech.test(body))return true
+    if(preferClient&&(inspectionProof(request)||officeReference(request)||qualifiedInterface(request)||guideSpeech(request)||canvasIntent(request))&&work()&&!physical.test(body)&&!privateSpeech.test(body))return true
     if(control&&work()&&!physical.test(body)&&!vetoSpeech(control)&&!privateSpeech.test(body))return true
     if(preferClient&&calculationQuestion(request)&&work()&&!physical.test(body)&&!vetoSpeech(body,true))return true
     if(preferClient&&preservesOtherFields(request)&&work()&&!physical.test(body)&&!vetoSpeech(body))return true
@@ -305,7 +306,7 @@ export class VoiceIntent {
     }
     const gameInput = game?.(text)
     if (gameInput===false || (!gameInput && !directedSpeech(text,recent,preferClient) &&
-        (!review || privateSpeech.test(text) || !(preferClient&&(guideSpeech(text)||canvasIntent(text)))&&vetoSpeech((preferClient&&(qualifiedInterface(text)||controlWords(text))||text).replace(polite,''),preferClient&&calculationQuestion(text)) || !review(text)))) {
+        (!review || privateSpeech.test(text) || !(preferClient&&(inspectionProof(text)||guideSpeech(text)||canvasIntent(text)))&&vetoSpeech((preferClient&&(qualifiedInterface(text)||controlWords(text))||text).replace(polite,''),preferClient&&calculationQuestion(text)) || !review(text)))) {
       if (text) ignored?.('未识别为指令')
       return
     }

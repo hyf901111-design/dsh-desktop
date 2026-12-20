@@ -1,4 +1,5 @@
 import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
+import { finishesInspection, inspectionProof } from '../quick-command/editor-inspection'
 import { recentText } from '../quick-command/recent-text'
 import { slideRequest } from '../quick-command/slide-request'
 import { officeReference } from '../quick-command/office-reference'
@@ -50,6 +51,8 @@ function sceneProof(raw: string) {
     )
   )
     return 'guide:' + String(guideReference(raw))
+  const inspection=inspectionProof(raw)
+  if(inspection)return inspection
   const check=recentText(raw,true)
   if(check)return JSON.stringify(check)
   const point=numberedRead(raw)
@@ -83,6 +86,8 @@ function reviewProof(witness:string, peer:string){
       peer.replace(/[\s？?。]/gu, '') === witness.replace(/\s/gu, '') + b.topic.slice(-1)
     ) return other
   }
+  const complete=finishesInspection(witness,peer)
+  if(complete && !first) return complete
   const [short,long]=first?[peer,witness]:[witness,peer]
   if(!(first&&other)&&finishesListGuard(short,long))return first||other
   if(first&&other || !shellFacts(long) || !possibleRevision(short))return
@@ -96,7 +101,7 @@ function numberedRead(text: string) {
   return req?.kind === 'readPoint' ? req : undefined
 }
 function vetoTail(text:string,partial=false){
-  if(numberedRead(text)||recentText(text,true))return false
+  if(numberedRead(text)||recentText(text,true)||inspectionProof(text))return false
   if(officeReference(text)||guideIntent(text)||canvasIntent(text)||partial&&(pendingCanvasGuard(text)||canvasHistoryRead(text,true))||qualifiedInterface(text,partial)||partial&&pendingViewQualifier(text))return false
   if(protectedTableRead(text)||recentMeasure(text)||partial&&pendingTableRead(text))return false
   if(withdrawnRequest(text))return true
@@ -212,7 +217,7 @@ export class CommandVoice {
       this.invalid ||
       this.ended ||
       (!tail?.length && !this.bytes) ||
-      !this.canStream(sceneProof(witness) ? witness : peer)
+      !this.canStream(proof===sceneProof(witness) ? witness : peer)
     )
       return this.reset(true)
     this.proof = proof

@@ -9,6 +9,7 @@ import { clientCommands } from '../../shared/command-navigation'
 import { cleanSpeech, stopCommand } from './utterance'
 import { confirmedTranscript, focusedNavigation, endListening, sendRequestKey, VoiceIntent, withoutAddress, type PrefixSyntax } from './voice-intent'
 import { GameControls, type GameTarget } from './game'
+import { inspectionProof, sameDeckCheck } from './editor-inspection'
 import { deniedWork, inquiryOnly, namedModes, sameBinding, workAdmission, workCandidate, type WorkRequest, type WorkTransition } from './workspace-intent'
 import { preservesOtherFields } from './workspace-fields'
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
@@ -472,6 +473,19 @@ export class CommandController {
         }
         if(revision===this.previewRevision)this.displaySpeech(spoken,undefined,240)
         this.dispatch(spoken,true,true,work)
+        return
+      }
+      // An addressed office question is restricted to the same visible
+      // document. A different intent on either path cannot turn it into a click.
+      const check = preferClient && inspectionProof(local)
+      if (check || (preferClient && spoken && inspectionProof(spoken))) {
+        if (!workspace || !spoken || !this.execution.clientFocused?.() ||
+            !sameBinding(binding,workspace.current()) || (!check || check !== inspectionProof(spoken)) && !sameDeckCheck(spoken,local) ||
+            !this.admitsWork(local, mode) || !this.admitsWork(spoken, mode)) {
+          if (revision===this.previewRevision) this.displaySpeech('','未确认同一个文档问题，请重说',1800)
+          return
+        }
+        this.dispatch(spoken,true,true,{text:spoken,local,binding,following,observed,readOnly:true})
         return
       }
       // Keep UI queries out of the document and external desktop planners.

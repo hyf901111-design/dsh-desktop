@@ -6,6 +6,7 @@ import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSerie
 import { chartAgreement, spokenChart, sheetUndoKind, sheetUndoKinds, spokenDestination } from './workspace-tables'
 import { corroboratingColumnRead, slideControl, literalFence, slideRequest, type SlideRequest } from './slide-request'
 import { slideAddress } from './slide-address'
+import { deckCheck, sameDeckCheck, type DeckCheck } from './editor-inspection'
 import { dictatedPage } from './slide-append'
 import { alignTableNames } from './table-agreement'
 import type { ReadSet } from './table-inquiry'
@@ -42,6 +43,7 @@ export type WorkScope = {
   textReceipt?:TextReceipt
   protectSlide?:boolean
   appendedPage?: ReturnType<typeof dictatedPage>
+  deckCheck?: DeckCheck
   slideRequest?:SlideRequest
   relativePage?:-1|1
   spokenSlide?:string
@@ -265,6 +267,14 @@ export class WorkspaceRunner {
     // unambiguous pair of objects and a safe destination in the live deck.
     if (mode !== 'presentation' && (slideControl(request.text) || slideControl(request.local ?? ''))) return
     if (mode === 'presentation') {
+      const question = deckCheck(request.text)
+      const otherQuestion = request.local && deckCheck(request.local)
+      if (question || otherQuestion) {
+        if (!question || (request.local && !sameDeckCheck(request.text,request.local))) return
+        const scope = parseScope('{"intent":"read"}',request)
+        if(scope && !scope.selected) return { ...scope, deckCheck: question }
+        return
+      }
       const appendedPage = dictatedPage(request.text)
       const localPage = request.local && dictatedPage(request.local)
       if (appendedPage || localPage) {

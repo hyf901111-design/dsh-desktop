@@ -1,0 +1,171 @@
+import { isDeepStrictEqual } from 'node:util'
+import { corroboratingColumnRead, slideRequest } from './slide-request'
+import { sameLabel } from './interface-sounds'
+import { spokenOrdinal } from '../../shared/command-navigation'
+import { withdrawnRequest } from '../../shared/spoken-navigation'
+
+// These frames have no action or free-text slots. The voice gate, transport
+// and workspace share them. Never round-trip generated commands into a UI.
+type Page = number | 'cover' | 'current'
+type Area = 'left' | 'right' | 'both'
+type Field = 'title' | 'subtitle' | 'body' | 'heading'
+export type DeckCheck =
+  | { type: 'count' | 'duplicates' }
+  | { type: 'position'; page?: Page }
+  | { type: 'fields'; page: Page; fields: Field[]; area?: Area; bound?: number; review?: boolean }
+
+const preface =
+  /^(?:(?:请你?|能不能帮我|帮我|替我|麻烦你?|现在|那|先|再|也|顺便|给我|你|我想知道|我想问下|请问|劳驾)){0,5}(?:(?:看|查|读|念|瞅|核对|确认|检查|查看|核实|告诉我|说说|数)(?:看|一下子?|一眼|查|下|一遍|一数)?|读给我听)?(?:我)?(?:现在|目前|此刻)?/u
+const deck = /^(?:这|那|整|整个|这整|当前)?(?:一|1)?(?:份|个|套|本)?(?:幻灯片|演示(?:文稿|稿)?|稿子|文稿|ppt)?的?/iu
+const place =
+  /^(?:第([一二三四五六七八九十百两\d]+)(?:页|张(?:幻灯片|演示页)?)|(?:最后|最末)(?:一|1)?[页张]|末页|封面(?:页)?|首页|(?:这|当[前下]|本)(?:一|1)?(?:页|张(?:幻灯片)?))(?:上|里|中的?)?的?/u
+const checkEnd =
+  /(?:都)?(?:对不对|对吗|怎么样|是啥|是什么|写的什么|写了什么|写了啥|写的啥|写的是啥|都有啥|分别是啥|分别是什么|各是什么|有没有问题|是什么内容|有哪些|念一遍|读给我听|读一遍|给我念一下|给我读一下|叫啥|叫什么|叫做什么|是多少|说了什么|是什么字)$/u
+function clean(raw: string) {
+  return raw
+    .normalize('NFKC')
+    .replace(/[\s,，、。]/gu, '')
+    .replace(/[?！!呀吗啦吧呗啊呢哈哦]+$/u, '')
+    .replace(/(?:来着|一下子?)$/u, '')
+}
+function pageOf(match: RegExpExecArray): Page | undefined {
+  if (match[1]) return spokenOrdinal(match[1]) || undefined
+  if (/^封面/u.test(match[0])) return 'cover'
+  if (/^首页/u.test(match[0])) return 1
+  if (/^最|^末页/u.test(match[0])) return -1
+  return 'current'
+}
+// Resolve just the editor's finite vocabulary. No free-form content,
+// business name or new document text can reach this normalizer.
+function aliases(s: string) {
+  const label = (word: string, choices: string[]) =>
+    choices.find((c) => c === word) ?? choices.find((c) => sameLabel(c, word)) ?? word
+  return s
+    .replace(
+      /^((?:帮我|请|再|麻烦|先|请你){0,3})(\p{Script=Han}{2})(?=下|一下)/u,
+      (_, lead, v) => lead + label(v, ['核对', '核实', '确认', '检查', '查看']),
+    )
+    .replace(/演示\p{Script=Han}/gu, (v) => label(v, ['演示稿']))
+    .replace(/(?:[左右两]\p{Script=Han})(?=的|小标题|标题|正文|内容|字|$)/gu, (v) =>
+      label(v, ['左栏', '右栏', '两栏', '左侧', '右侧', '两侧']),
+    )
+    .replace(/\p{Script=Han}{2}(?=标题)/gu, (v) => label(v, ['主副']))
+    .replace(/封面\p{Script=Han}$/u, (v) => label(v, ['封面页']))
+}
+export function deckCheck(raw: string): DeckCheck | undefined {
+  if (
+    !raw ||
+    raw.length > 92 ||
+    !/页|封面|幻灯片|演示|正文|标题|[Pp][Pp][Tt]|第.{1,4}张/u.test(raw) ||
+    /[\r\n“”「」"]/u.test(raw) ||
+    withdrawnRequest(raw.replace(/对不对/gu, '正确吗'))
+  )
+    return
+  const text = aliases(clean(raw))
+  const prefix = preface.exec(text)![0]
+  const asking =
+    /(?:[?？吗呢]|什么|怎样|多少|几[页张]|对不对|是否|是不是|有没有|哪[页张]|啥)/u.test(raw) ||
+    /查|看|问|想知道|告诉|说说|核|读|念|数|瞅|确认/u.test(prefix)
+  if (!asking) return
+  // Literal dictation read-back has its own exact source-text contract.
+  if (/[读念]/u.test(prefix) && !checkEnd.test(text)) return
+  const rest = text.slice(prefix.length)
+  const part = rest.replace(deck, '')
+  if (
+    /^(?:总共|一共|总计|总)?(?:是|有|是有|加起来有)?(?:几|多少)(?:张(?:幻灯片)?|页)$/u.test(part) &&
+    /页|幻灯片|演示|ppt/iu.test(raw)
+  )
+    return { type: 'count' }
+  if (
+    /^(?:所有|每[张页]|各页|全部)?的?(?:页|主)?标题(?:有无|有没有|是否有|会不会|是不是有|是否存在|有没有出现)(?:相同|一样|重[复叠])的?(?:地方)?$/u.test(
+      part,
+    ) &&
+    /各页|整|文稿|幻灯片|所有|演示|全部|ppt/iu.test(raw)
+  )
+    return { type: 'duplicates' }
+  const at = part
+    .replace(
+      /^(?:我|页面|画面|屏幕)?(?:现在|当前|这会儿)?(?:是不是|是否|还是|还|已经)?(?:停留?|停着|显示的|显示|处|落)?(?:是在|在|到|是)/u,
+      '',
+    )
+    .replace(deck, '')
+  if (/^(?:第)?(?:哪|几)(?:一|1)?[页张](?:幻灯片)?$/u.test(at) && /在|停|到|当前|现在|显示|位置/u.test(text))
+    return { type: 'position' }
+  const where = place.exec(at.replace(/(?:对不对|对吗)$/u, ''))
+  if (where && where[0] === at.replace(/(?:对不对|对吗)$/u, '') && /在|停|显示|当前|现在|是不是|是否/u.test(rest)) {
+    const page = pageOf(where)
+    if (page !== undefined && page !== 'current') return { type: 'position', page }
+  }
+  let tail = part
+  const target = place.exec(tail)
+  const page = target ? pageOf(target) : 'current'
+  if (!page) return
+  if (target) tail = tail.slice(target[0].length)
+  else if (!/本页|这一页|这页|幻灯片|演示/u.test(rest)) return
+  const bound =
+    /(?:是否|是不是|有没有)?(?:各自|分别|都)?(?:控制)?(?:在|小于等于|不超过)?([一二两三四五六七八九十百\d]+)(?:个)?(?:字|字符)(?:以内|之内|内|以下)$/u.exec(
+      tail,
+    )
+  const size = bound && spokenOrdinal(bound[1]!)
+  if (bound && (!size || size > 9999)) return
+  const review =
+    /(?:搭不搭|匹配不匹配|是否匹配|是否一致|是否协调|合不合拍|搭配得怎么样|合适不合适|说得通吗|有没有冲突|吻合不吻合)$/u
+  const assess = review.test(tail)
+  const words = (bound ? tail.slice(0, bound.index) : tail.replace(checkEnd, '').replace(review, ''))
+    .replace(/的/gu, '')
+    .replace(/(?:所有|每个|全部|几个|这几个|每一条|每一项|各个)/gu, '')
+  const fields: Field[] = []
+  let area: Area | undefined
+  for (const p of words.split(/以及|还有|和|与|跟|及/u)) {
+    const side = /^(左右|两|2|左|右)(?:两|这两|2)?(?:个)?(?:边|侧|半边|栏|列|块|手边)/u.exec(p)
+    const name = side ? p.slice(side[0].length) : p
+    if (side) {
+      const which = side[1] === '左' ? 'left' : side[1] === '右' ? 'right' : 'both'
+      if (area && area !== which) return
+      area = which
+    }
+    if (/^(?:主副|主副两个)标题$/u.test(name) && !side) fields.push('title', 'subtitle')
+    else if (/^(?:主|大|页)?标题$/u.test(name)) fields.push(side ? 'heading' : 'title')
+    else if (name === '副标题' && !side) fields.push('subtitle')
+    else if (/^(?:栏目名|栏标题|小标题|栏名)$/u.test(name)) fields.push('heading')
+    else if (/^(?:正文|文字|正文内容|要点|条目|列表|内容|条目内容|列表内容|要点内容|条内容)$/u.test(name))
+      fields.push('body')
+    else return
+  }
+  if (!fields.length || new Set(fields).size !== fields.length) return
+  return { type: 'fields', page, fields, area, bound: size || undefined, review: assess || undefined }
+}
+
+export function sameDeckCheck(raw: string, witness: string) {
+  const primary = deckCheck(raw)
+  if (!primary) return false
+  const other = deckCheck(witness)
+  if (other) return isDeepStrictEqual(primary, other)
+  if (primary.type !== 'fields' || !primary.area || primary.fields.length !== 1 || primary.bound || primary.review) return false
+  const read = slideRequest(raw)
+  return read?.kind === 'fieldText' && isDeepStrictEqual(read, corroboratingColumnRead(read, witness))
+}
+
+export function inspectionProof(raw: string) {
+  const check = deckCheck(raw)
+  if (check) return 'presentation:' + JSON.stringify(check)
+}
+
+// The native recognizer may flag punctuation, a verification tag, or a
+// question word while its first result is still incomplete. Only the
+// *complete* matching local and cloud question can be executed, as a read.
+export function finishesInspection(short: string, full: string) {
+  if (!short || !full || short.length > 92 || full.length > 92) return
+  if (
+    /取消|撤回|等等|算了|别|先停|不要|密码|隐私|撤销|转账|上传|提交|发送|删除|改|如果|假设|有人|同事|领导|朋友|[他你她我]说/u.test(
+      short,
+    )
+  )
+    return
+  const a = aliases(clean(short)),
+    b = aliases(clean(full))
+  const proof = inspectionProof(full)
+  if (!proof || a.length < 4 || !b.startsWith(a) || b.length - a.length > 12) return
+  if (!/(?:页|标题|幻灯|演示|封面|正文|检查|核对|[看查].*[是几])/.test(a)) return
+  return proof
+}

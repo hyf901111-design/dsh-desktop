@@ -6,6 +6,7 @@ import { matchingFormat,metricAnswer,metricContext,planSeries,summarizeMetric } 
 import { relativeLayout } from './workspace-layout'
 import { officeResult } from './office-result'
 import { checkTablePlan, describeTable, projectChartRanges, spokenTableChart } from './workspace-tables'
+import { checkFields, checkedPages } from './inspect-presentation'
 import { IncompleteSlide, templateRequirements, orderedThemes, missingThemes, requestedSlideCount, compileTemplateSlide, presentationTemplate, singleFieldPlan, templateGuide, addressablePage, bindPresentationFields, fieldGuide, requestedSlides, styleAnswer, literalAnswer, slideQuery } from './workspace-presentation'
 import { address, parseRange, rangeAddress, safeFormula, type Range } from '../../shared/spreadsheet/workbook'
 import { capabilityArgumentIssue } from '../../../packages/dsh-research-task-runtime/client-capabilities.js'
@@ -51,7 +52,7 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
     doc.blank=doc.missing||result.pristine===true
     if(scope.intent==='create'&&!doc.blank)return doc
     const current=list.findIndex(s=>s.id===(position.slideId??result.currentSlide?.id))+1
-    const indices=scope.textReceipt?[list.findIndex(p=>p.id===scope.textReceipt!.slideId)+1]:
+    const indices=scope.deckCheck?checkedPages(scope.deckCheck,list,current):scope.textReceipt?[list.findIndex(p=>p.id===scope.textReceipt!.slideId)+1]:
       requestedSlides(scope,position,list,current,instruction)
     const pages=[]
     for(const n of new Set(indices)){
@@ -263,6 +264,7 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
     if(!scope.textReceipt||write)throw Error('没有可核对的文字修改')
     return receiptText(doc,scope.textReceipt,scope.recentCheck)
   }
+  if (scope.deckCheck && !write) return checkFields(doc,scope.deckCheck,ask)
   if (scope.appendedPage) {
     if (!write || doc.mode !== 'presentation' || scope.actions.join() !== 'addSlide') deny()
     return compilePlan({ operations: [{ op: 'addSlide', ...scope.appendedPage }] }, doc, scope, false, true, instruction)

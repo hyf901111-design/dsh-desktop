@@ -1,6 +1,7 @@
 // This is local *admission*, never an edit plan. It limits what a live
 // microphone may forward. Applications, targets, fields and operations are
 // resolved separately against the capabilities of the visible document.
+import { deckCheck } from './editor-inspection'
 import { clientCommands, spokenOrdinal } from '../../shared/command-navigation'
 import { calculationQuestion, protectedTableRead } from './workspace-questions'
 import { confirmsSeries, newSeries } from './workspace-metrics'
@@ -69,6 +70,7 @@ const blocked = /密码|口令|私钥|密钥|令牌|验证码|身份证|银行�
 // authority, and neither transcript may carry a second, mutating clause.
 const inspection=/^(?:先|再|在(?=帮我)|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我|你(?=看一下|看下|看看|查一下|查查|核对|检查))+(?:看|查|核对|检查|读).{0,32}(?:页|幻灯片|表格|行|列|单元格|正文|标题|图表|图注|栏)/u
 export function deniedWork(text:string) {
+  if(deckCheck(text))return false
   if(!text||text.length>1500||withdrawnRequest(slideControl(text)??protectedTableRead(text)??text)||blocked.test(text))return true
   const words=text.replace(/\s+/gu,'')
   if(/(?:我|我们)(?:还|还要|还得|还想|得|要|先)(?:再|跟.{1,10})?(?:商量|讨论|确认一下|考虑一下|想想)|还没(?:确定|决定|想好)/u.test(words))return true
@@ -84,6 +86,7 @@ export function workCandidate(raw:string, mode?:string) {
   // An explicit analytical question in the open editor can name the data
   // itself. Its nouns need not occur in a dictionary of UI controls.
   const analysis=workMode(mode)&&(directive.test(words)||inspection.test(words))&&inquiryOnly({text:words})
+  if(deckCheck(raw))return mode==='presentation'
   if(mode==='presentation'&&recentText(words,true))return true
   if(mode==='spreadsheet'&&(tableRequest(words)||rankWitness(words)))return true
   if(tableControl(words))return false
@@ -114,6 +117,7 @@ const change = /写|做|起草|制[作成]|创建|新建|建一|生成|设计|�
 // Questions about the process and read-only limits always win.
 const artifact = /(?:画|绘制|做|生成|创建|添加|插入|制成)(?:出|个|一[个张份]|成|一下)?[^，。！？?]{0,8}(?:图表|柱状图|条形图|饼图|折线图|散点图|环形图|幻灯片|演示文稿|工作表)|(?:在|填入|写入|放到|放在)(?:第[一二三四五六七八九十百\d]+[列行]|[A-Z]{1,3}[1-9]\d*)(?:中|上|里)?(?:用|写|填|插入|设置|放)(?:入|上|个|一个)?公式/iu
 export function inquiryOnly(request:WorkRequest) {
+  if(deckCheck(request.text)||request.local&&deckCheck(request.local))return true
   if(recentText(request.text,true)||request.local&&recentText(request.local,true))return true
   if (/[页栏列]|封面/u.test(request.text)) {
     const slide = slideRequest(request.text)

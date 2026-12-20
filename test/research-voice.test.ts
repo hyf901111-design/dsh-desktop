@@ -2288,3 +2288,49 @@ it('keeps the complete subject of an addressed read when only the trailing sylla
     }
   }
 })
+
+it('rests a native question veto only on corroborated read-only fields in the active presentation', async () => {
+  for (const mode of ['ok', 'different slide', 'different field', 'write', 'stop', 'elsewhere']) {
+    const binding = {
+      mode: mode === 'elsewhere' ? 'spreadsheet' : 'presentation',
+      sessionId: 'meeting',
+      ownerAccountId: 'qa',
+      generation: 'live',
+    }
+    const run = vi.fn(async (_input: any) => 'Inspected')
+    const f = commandCapture({ workspace: { current: () => binding, run } })
+    try {
+      const short = '麻烦看看第五页两栏正文是不是都在十五'
+      const full = short + '个字以内啊？'
+      const peer = mode === 'stop' ? full + '不对先别做' : full
+      startPhrase(f, '麻烦看看第五页两栏正文')
+      const stream = f.turns[0]!
+      f.emit({ type: 'partial', text: short })
+      f.emit({ type: 'command-reset', witness: short, peer, reviewTail: Buffer.alloc(1600) })
+      f.emit({ type: 'state', state: 'transcribing' })
+      f.emit({ type: 'utterance', text: peer })
+      if (mode !== 'stop' && mode !== 'elsewhere') {
+        await vi.waitFor(() => expect(stream.finished).toBe(true))
+        const text =
+          mode === 'write'
+            ? '第五页两栏正文缩短到十五个字'
+            : mode === 'different slide'
+              ? full.replace('五页', '十页')
+              : mode === 'different field'
+                ? full.replace('正文', '小标题')
+                : '麻烦看看第5页，两栏正文是否都在15个字以内？'
+        stream.receive({ type: 'final', text })
+      }
+      if (mode === 'ok') {
+        await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+        expect(run.mock.calls[0]![0]).toMatchObject({ readOnly: true, binding })
+      } else {
+        await new Promise((r) => setTimeout(r, 65))
+        expect(run).not.toHaveBeenCalled()
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {
+      f.panel.dispose()
+    }
+  }
+})
