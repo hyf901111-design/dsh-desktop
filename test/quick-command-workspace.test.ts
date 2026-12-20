@@ -4640,3 +4640,57 @@ it('only offers homophones as creative topic alternatives after agreeing on a fr
   expect(f.model.mock.calls[0]![0]).toContain('杭海档案')
   expect(JSON.stringify(f.presentation.read(key).deck?.slides[0]?.elements)).toContain('航海档案')
 })
+
+it.each([true, false])(
+  'maps read-only predicates to English headers without disclosing rows, rotated %s',
+  async (rotated) => {
+    const f = spokenMatrix(
+      [
+        ['station_code', 'water_temp', 'rainfall_mm'],
+        ['避风湾', 3, 22],
+        ['挡潮闸', 15, 34],
+        ['临江路', 25, 76],
+      ],
+      rotated,
+    )
+    const before = f.snapshot()
+    f.answers.push({ keys: [1, 2, 0] })
+    const result = await f.say('水温高于十的站点，降雨量一共多少')
+    expect(result).toContain('110')
+    expect(result).toContain('rainfall_mm')
+    expect(f.model).toHaveBeenCalledTimes(1)
+    const prompt = f.model.mock.calls[0]![0]
+    expect(prompt).toContain('water_temp')
+    expect(prompt).not.toMatch(/避风湾|挡潮闸|临江路|\b76\b|\b34\b|\b22\b|\b15\b|\b25\b/u)
+    expect(f.snapshot()).toEqual(before)
+  },
+)
+it('cannot turn a translation into a filter or operation or choose either axis on two equally plausible schemas', async () => {
+  const f = spokenMatrix([
+    ['station_code', 'water_temp', 'rainfall_mm'],
+    ['林场', 4, 10],
+    ['水闸', 11, 25],
+  ])
+  const before = f.snapshot()
+  for (const result of [
+    { keys: [1, 2, 0], operations: [] },
+    { keys: [1, 2, 1] },
+    { keys: [1, 0, 0] },
+    { keys: [1, 1, 0] },
+    { keys: [1, 2, 0, 2] },
+    { keys: [1, 3, 0] },
+    { keys: ['1', 2, 0] },
+  ]) {
+    f.answers.push(result)
+    await expect(f.say('水温高于十的站点，降雨量一共多少')).rejects.toThrow()
+  }
+  expect(f.model).toHaveBeenCalledTimes(7)
+  expect(f.snapshot()).toEqual(before)
+  const alt = spokenMatrix([
+    ['station_code', 'water_temp', 'rainfall_mm'],
+    ['south', 3, 5],
+    ['north', 12, 21],
+  ])
+  await expect(alt.say('水温高于十的站点，降雨量一共多少')).rejects.toThrow()
+  expect(alt.model).not.toHaveBeenCalled()
+})

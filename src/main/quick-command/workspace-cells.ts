@@ -1,3 +1,4 @@
+import {translatedInquiry}from './table-language'
 import { bindUnit } from './matrix-vocabulary'
 import type {CellDelta} from './table-receipt'
 import { alignTableNames } from './table-agreement'
@@ -107,8 +108,8 @@ export async function resolveTableRequest(
   witness?:TableRequest,
 ): Promise<{ answer: string; subset?: ReadSet } | { operations: Write[]|Format[]; proof: CellProof }> {
   const tabs = doc.view.sheets as Tab[] | undefined
-  const tab = tabs?.[0],
-    sample = tab?.samples[0]
+  let tab = tabs?.[0]
+  const sample = tab?.samples[0]
   if (
     !tabs ||
     tabs.length !== 1 ||
@@ -117,11 +118,18 @@ export async function resolveTableRequest(
     doc.mode !== 'spreadsheet' ||
     !sample ||
     doc.view.selection ||
-    tab.truncated ||
-    !tab.table ||
-    !tab.metrics
+    tab.truncated
   )
     throw Error('没有读到完整的当前表格，请指定工作表和单元格范围')
+  if (!tab.table && !previous) {
+    const reading = await translatedInquiry(sample, primary, witness, ask)
+    if (reading) {
+      tab = { ...tab, table: reading.table, metrics: reading.metrics }
+      primary = reading.inquiry
+      witness = reading.inquiry
+    }
+  }
+  if (!tab.table || !tab.metrics) throw Error('没能区分表头和记录，请直接说出当前表的字段名')
   const { rows, metricsByName, allHeaders, unique, find, spot, fields, write, calculate } = resolve(
     tab,
     tab.table,
