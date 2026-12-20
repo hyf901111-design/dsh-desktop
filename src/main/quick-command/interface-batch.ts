@@ -145,6 +145,18 @@ function parseAtom(raw: string, surface: string): Atom | undefined {
   const body = raw.replace(start, '').replace(tail, '')
   if (!body) return
   if (surface === 'knowledge' && /^按/u.test(body)) {
+    // Normalize complete order clauses, including direction pairs.
+    // Reject incompatible comparisons (for example sorting names by size).
+    const natural =
+      /^按(?:照)?(?:文件)?(大小|体积|更新日期|更新时间|名称|文件名)(?:进行)?(?:从|由)([大小新旧])到([大小新旧])(?:排列|排序|排)?$/u.exec(
+        body,
+      )
+    if (natural) {
+      const id = /大小|体积/u.test(natural[1]!) ? 'size' : /日期|时间/u.test(natural[1]!) ? 'updatedAt' : undefined
+      const pair = natural[2]! + natural[3]!
+      if (!id || !(id === 'size' ? ['大小', '小大'] : ['新旧', '旧新']).includes(pair)) return
+      return { cell: { field: 'sort', id, direction: /小大|旧新/u.test(pair) ? '升序' : '降序' }, exact: true }
+    }
     const result = relativeOrder(body.replace(/第[一1](?:个|位|项)?$/u, '最前'))
     if (result?.cells.length === 1) return { cell: result.cells[0]!, exact: result.exact }
     const sort =
@@ -165,7 +177,16 @@ function parseAtom(raw: string, surface: string): Atom | undefined {
 // A spoken edit may carry requirements on other fields. Expand shared
 // predicates before splitting options. In "全局任务状态…" the first 任务
 // belongs to the selected type, not to the next field.
+const fileConstraint = /^((?:请你?|帮我|给我|就|按|以|用|还是|在|保持|保留|继续|沿用){0,5})(?:刚才|之前|原来|当前|现在|上一次|上次)的?([a-zA-Z一-龥]{1,12}?)(?:这[个种])?(?:文件|格式|来源)?(?:筛选条件|条件|范围)(?:里|中|下|不变)?/u
 function splitRequirements(text: string, surface: string) {
+  if (surface === 'knowledge' && fileConstraint.test(text)) {
+    return text
+      .replace(fileConstraint, '保留$2，')
+      .replace(
+        /(?<=上传|生成|表格|文稿|文档|Excel|PDF|PPT)(?:的)?(?=按(?:照)?(?:文件)?(?:大小|体积|更新|名称|文件名))/giu,
+        '，',
+      )
+  }
   if (surface !== 'scheduled' && surface !== 'integrations') return text
   return text
     .replace(
@@ -338,13 +359,37 @@ export function batchWitness(steps: InterfaceChange[], before: InterfaceSnapshot
   }
 }
 
+// Guarded scopes do not constitute a permission on their own. This
+// preflight only keeps the clip for the two-parser + live-state check.
+export function constrainedFiles(raw:string) {
+  if(raw.length>110||!fileConstraint.test(raw.replace(/[\s,，。！!]/gu,'')))return
+  const terms=scan(raw,'knowledge')
+  if(Array.isArray(terms)&&terms.some(t=>t.cell.keep)&&terms.every(t=>t.exact&&['sources','formats','sort'].includes(t.cell.field)))
+    return '按当前范围调整文件列表'
+}
+
 export function libraryBatch(raw: string, local: string | undefined, base: KnowledgeFilter) {
   const cells = combine(raw, local, 'knowledge')
-  if (!cells) return
-  if (cells.some((c) => c.keep || !['formats', 'sources', 'sort', 'search'].includes(c.field))) throw Error(noScope)
+  if (!cells) {
+    if (
+      [raw, local ?? ''].some(
+        (t) => fileConstraint.test(t.replace(/[\s，,。！!]/gu, '')) && /换成|改[成为]|切到|变成|按.+[序排]/u.test(t),
+      )
+    )
+      throw Error(noScope)
+    return
+  }
+  if (cells.some((c) => !['formats', 'sources', 'sort', 'search'].includes(c.field))) throw Error(noScope)
+  for (const c of cells) {
+    if (!c.keep) continue
+    if (c.field !== 'formats' && c.field !== 'sources') throw Error(noScope)
+    const selected = base[c.field] ?? []
+    if (c.id === 'all' ? selected.length : selected.length !== 1 || selected[0] !== c.id)
+      throw Error('当前文件条件与要保留的范围不符，未修改列表')
+  }
   const filter = formFilter(
     base,
-    cells.filter((c) => c.field !== 'search'),
+    cells.filter((c) => !c.keep && c.field !== 'search'),
   )
   const word = cells.find((c) => c.field === 'search')
   if (word) {

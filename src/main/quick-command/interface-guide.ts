@@ -141,6 +141,15 @@ function candidates(text: string, options: readonly GuideSlot[],surface?:string)
         (matched.has('plugin') && surface !== 'integrations'))
     )
       return { slots, known: true, found: [] }
+    if (
+      matched.has('query') &&
+      /搜(?:索)?(?:任务|文件|插件|技能|资料|条目)的?(?:输入框|搜索栏|框)/u.test(text) &&
+      !/页签|标签|右侧/u.test(text)
+    ) {
+      // "搜文件的输入框": 文件 describes the query's object, not a second tab.
+      matched.delete('tab.files')
+      matched.delete('library.files')
+    }
     matched.delete('scheduled')
     matched.delete('knowledge')
     matched.delete('plugin')

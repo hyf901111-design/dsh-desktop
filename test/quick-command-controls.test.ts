@@ -111,3 +111,25 @@ it('requires live evidence and two independent constraints for an unclear search
   expect(() => listBatch(b, a, { ...typed, selected: { status: 'paused', type: 'all' } })).toThrow()
   expect(() => listBatch(b, a, { ...typed, groups: { results: { names: ['东胡演示'], count: 1 } } })).toThrow()
 })
+
+it('checks named scopes as preconditions without expanding a file result', () => {
+  const base = { folderId: 'quarterly', query: '路演', savedOnly: true, formats: ['pdf' as const] }
+  const change = '按当前的PDF范围，来源换成会话生成的，按更新时间从旧到新排'
+  expect(libraryBatch(change, change.replaceAll('，', ''), base)).toEqual({
+    ...base,
+    sources: ['generated'],
+    sort: 'updatedAt',
+    ascending: true,
+  })
+  for (const alt of [
+    change.replace('旧到新', '新到旧'),
+    change.replace('PDF', 'Word'),
+    change.replace('会话生成', '手动上传'),
+    change.replace('旧到新', '小到大'),
+  ]) {
+    expect(() => libraryBatch(change, alt, base), alt).toThrow()
+  }
+  for (const formats of [[], ['word' as const], ['pdf' as const, 'word' as const]]) {
+    expect(() => libraryBatch(change, change, { ...base, formats })).toThrow()
+  }
+})

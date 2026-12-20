@@ -293,25 +293,28 @@ function retainedOrder(raw: string): Reading | undefined {
 }
 
 // A scoped undo is independent of the sort key. Reversible only when
-// the current revision still matches a receipt that changed ordering alone.
+// the current revision still matches a receipt with a verified prior order.
 export function retainedSortUndo(raw: string) {
   if (raw.length > 96) return false
   const text = raw
     .normalize('NFKC')
     .replace(/[\s，,。！!]/gu, '')
     .replace(fillers, '')
+  // Both verb-first “撤回上一步的排序” and object-first “把上一步的排序撤掉”
+  // refer to a single field. No other words may be removed from the guard.
+  const normalized=text.replace(/^(?:把|将)?((?:上一步|上次|刚才|刚刚|最近)的?(?:文件|列表)?(?:排序|顺序)(?:调整|动作|操作|变动|改动)?)(?:给我|先|只)?(撤[销掉回]|还原|恢复)(?:掉)?/u,'$2$1')
   const undo =
     /^(.)?(?:撤[销掉回]|还原|恢复)(?:一下)?(?:最近|刚才|刚刚|刚|上次|上一步)(?:改|换|切|调|设置|调整)?(?:过|好|完)?的?(?:文件|列表)?(?:排序|顺序)(?:调整|动作|操作|变动|改动)?/u.exec(
-      text,
+      normalized,
     )
   if (!undo || (undo[1] && undo[1] !== '就' && !sameLabel(undo[1], '只'))) return false
-  const guard = text
+  const guard = normalized
     .slice(undo[0].length)
     .replace(/^(?:就行|即可|就好)/u, '')
     .replace(/^(?:之前|刚才|原先|现有|目前)的?(?=筛选|过滤|格式|来源|搜索词)/u, '')
     .replace(/[呀哦哈啊呗吧]$/u, '')
   const keep =
-    /^(?:把)?((?:其[他它]|别的|原来|当前)?(?:选[好中]的?)?(?:条件|筛选条件|筛选|范围|格式|来源|类型|搜索词)(?:.(?:格式|来源|类型|搜索词))?)(?:的|要|得|都|给我|继续|先){0,3}(.+)$/u.exec(
+    /^(?:把)?((?:其[他它]|别的|原来|当前)?(?:选[好中]的?)?(?:条件|筛选条件|筛选|范围|格式|来源|类型|搜索词)(?:.(?:格式|来源|类型|搜索词))?)(?:的?(?:筛选)?条件)?(?:的|要|得|都|给我|继续|先){0,3}(.+)$/u.exec(
       guard,
     )
   if (!keep) return false

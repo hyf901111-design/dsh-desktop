@@ -238,3 +238,13 @@ it('reads live choices by key and requires an independent, fully specified view 
   expect(navigate).not.toHaveBeenCalled()
   expect(model).not.toHaveBeenCalled()
 })
+
+it('locates an inactive search input independently of file tabs, with no navigation, activation or text', async () => {
+  const t = exercise([query, file, { area: 'rail', name: 'scheduled' }])
+  const text = '找一下位置，别激活，找到定时任务搜任务的输入框'
+  expect(guideIntent(text)).toBe('locate')
+  expect(await t.ask(text, text.replace(/，/gu, ''))).toMatch(/已标出.*搜索框/)
+  expect(t.navigate).not.toHaveBeenCalled()
+  expect(t.model).not.toHaveBeenCalled()
+  expect(t.probe.mock.calls.some(([r]) => !!r.change)).toBe(false)
+})

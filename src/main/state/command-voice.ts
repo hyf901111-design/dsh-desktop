@@ -66,6 +66,7 @@ export class CommandVoice {
   private reading?:ReturnType<typeof observation>
   private approvedGuide(text: string) {
     if(this.reading&&observation(text)!==this.reading)return false
+    if(this.guideHold==='input-control')return guideIntent(text)==='locate'&&/(?:输入|搜索|检索)框/u.test(text.replace(/\s+/gu,''))
     return !this.guideHold || (guideReference(text) === this.guideHold && guideIntent(text) === 'explain')
   }
   private invalid = false

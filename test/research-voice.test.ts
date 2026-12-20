@@ -1915,3 +1915,36 @@ it.each([
     f.panel.dispose()
   }
 })
+
+it('buffers an ambiguous input verb only for a completed field location question', async () => {
+  const binding = { mode: 'knowledge', sessionId: 'qa', ownerAccountId: 'qa', generation: 'qa' }
+  const base = '给我圈一下知识库里搜文件的位置，先别聚焦，那个输入'
+  for (const final of [base + '框', base + '我的私人内容', '打开笔记', base + '框，算了']) {
+    const run = vi.fn(async () => '已标出')
+    const f = commandCapture({ workspace: { current: () => binding, run: vi.fn() }, ui: { run } })
+    try {
+      startPhrase(f, base.split('，')[0]!)
+      const stream = f.turns[0]!
+      await vi.waitFor(() => expect(stream.frames).toHaveLength(1))
+      f.emit({ type: 'partial', text: base })
+      f.emit({ type: 'command-frame', commandPcm: Buffer.alloc(3200, 2) })
+      expect(stream.frames).toHaveLength(1)
+      expect(stream.signal.aborted).toBe(false)
+      f.emit({ type: 'partial', text: final })
+      pause(f, final)
+      if (final === base + '框') {
+        await vi.waitFor(() => expect(stream.finished).toBe(true))
+        expect(run).not.toHaveBeenCalled()
+        stream.receive({ type: 'final', text: final })
+        await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+        expect(run).toHaveBeenCalledWith(expect.objectContaining({ readOnly: true }), expect.anything(), expect.anything())
+      } else {
+        await vi.waitFor(() => expect(stream.signal.aborted).toBe(true))
+        expect(run).not.toHaveBeenCalled()
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {
+      f.panel.dispose()
+    }
+  }
+})

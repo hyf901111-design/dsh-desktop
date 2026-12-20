@@ -1,7 +1,7 @@
 import { fileNameFilter } from './name-filter'
 import { batchCandidate, libraryBatch } from './interface-batch'
 import { canvasIntent } from './canvas-intent'
-import { beginsAssignment, formCandidate, formFilter, knowledgeFormPreview, undoSortField, viewForm } from './interface-form'
+import { beginsAssignment, formCandidate, formFilter, knowledgeFormPreview, retainedSortUndo, undoSortField, viewForm } from './interface-form'
 import { fileQuestion,fileRead,type FileReference } from './interface-file-fields'
 import { boardRequest } from './interface-spatial'
 import { scopedSearch } from './interface-search'
@@ -193,12 +193,16 @@ function fileReply(state:KnowledgeViewResult,text:string,inspecting=false,witnes
 // manual/assistant update, account change or another session invalidates it.
 export type LibraryHistory = {
   reference?: FileReference
-  last?: { binding: WorkBinding; revision: string; sortOnly: boolean; queryOnly: boolean }
+  last?: { binding: WorkBinding; revision: string; sortOnly: boolean; queryOnly: boolean; priorOrder?:Pick<KnowledgeFilter,'sort'|'ascending'> }
 }
 function queryChange(before: KnowledgeFilter, after: KnowledgeFilter) {
   const { query: first, ...left } = before
   const { query: second, ...right } = after
   return first !== second && isDeepStrictEqual(left, right)
+}
+function order(filter: KnowledgeFilter) {
+  const { sort, ascending } = filter
+  return { ...(sort !== undefined && { sort }), ...(ascending !== undefined && { ascending }) }
 }
 function withoutOrder(filter:KnowledgeFilter){
   const {sort,ascending,...rest}=filter
@@ -244,7 +248,7 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
   const form=batch||local&&sameFormatChoice(text,local)?undefined:viewForm(text,local,'knowledge')
   const paired=local&&sameSpokenViewCommand(text,local,'library')
   const respond=(state:KnowledgeViewResult)=>form?.report?fileReply(state,form.report,true):fileReply(state,text)
-  const plan=batch??(form?formFilter(before.filter,form.cells):filterPlan(paired?text.replace(/[?？]$/u,''):text,before.filter))
+  let plan:KnowledgeFilter|'undo'|undefined=batch??(form?formFilter(before.filter,form.cells):filterPlan(paired?text.replace(/[?？]$/u,''):text,before.filter))
   if(!plan){
     if(beginsAssignment(text,'knowledge')||local&&beginsAssignment(local,'knowledge'))throw Error(conflict)
     if(!question.test(text)&&!protectedInterfaceRead(text)&&!analysisCandidate(text,'knowledge'))throw Error('请明确要查阅或调整的文件条件')
@@ -276,6 +280,7 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
       plan.query=matches[0]!
     }
   }
+  const undoing=plan==='undo'
   if(plan==='undo'){
     const previous=history.last
     const field=undoTarget(text)
@@ -286,8 +291,17 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
     if((requested&&before.filter.sort!==requested)||(local&&requested!==undoSortField(local)))
       throw Error('当前排序字段和指定的不符，已保留筛选与顺序')
     if(!previous||!sameBinding(previous.binding,command.binding)||previous.revision!==before.revision||
-        local&&undoTarget(local)!==field||field==='sort'&&!previous.sortOnly)
+        local&&undoTarget(local)!==field)
       throw Error('没有可核对的上一次 Siren 文件操作，当前筛选保持不变')
+    if (field === 'sort' && !previous.sortOnly) {
+      // A compound change is a single native undo entry. A scoped
+      // inverse must not pop it, which would widen the file results.
+      // Retain only the previous order, and read all other facets live.
+      if (!previous.priorOrder) throw Error('上次操作没有更改排序，当前筛选保持不变')
+      if (!retainedSortUndo(text) || (local && !retainedSortUndo(local)))
+        throw Error('上次同时修改了文件范围，请明确是否只撤回排序并保留筛选')
+      plan = { ...withoutOrder(before.filter), ...previous.priorOrder }
+    }
   }
   if(isDeepStrictEqual(before.filter,plan))return respond(before)
   history.last=undefined
@@ -303,8 +317,9 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
     plan!=='undo'&&(!receipt.applied||!isDeepStrictEqual(after.filter,plan)))throw Error('筛选回执与当前视图不一致，请检查文件列表')
   if(plan==='undo'&&undoSearchChange(text)&&!queryChange(before.filter,after.filter))
     throw Error('无法核实恢复后的搜索范围，请检查文件列表')
-  if(plan!=='undo'&&command.binding&&before.revision!==after.revision){
+  if(!undoing&&plan!=='undo'&&command.binding&&before.revision!==after.revision){
     history.last={binding:command.binding,revision:after.revision,
+      priorOrder:!isDeepStrictEqual(order(before.filter),order(after.filter))?order(before.filter):undefined,
       queryOnly:queryChange(before.filter,after.filter),
       sortOnly:isDeepStrictEqual(withoutOrder(before.filter),withoutOrder(after.filter))}
   }
