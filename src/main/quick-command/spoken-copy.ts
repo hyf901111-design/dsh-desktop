@@ -1,0 +1,95 @@
+import { pinyin } from 'pinyin-pro'
+import { fieldEdits } from './workspace-fields'
+
+// Both recognizers must finish a complete, single-destination utterance.
+// Keep the page and the verb out of copy matching. parseScope separately
+// verifies the two ordinals against each other and the actual page list.
+const frame =
+  /^((?:麻烦你?|请你?|你?帮我|给我|替我|先|再|把|将|在|[,，]){0,6}(?:第[零一二三四五六七八九十两\d]{1,3}页|封面|首页|封底|当前页|本页|这页)的?)(?:(\p{Script=Han}{2})的?)?(主标题|大标题|副标题|标题|小标题|正文|内文)(改成|改为|换成|写成|修改为|替换为)[：:，,]?([\p{Script=Han}，,]{2,56})[。.]?$/u
+const protectedWord = /[零〇一二两三四五六七八九十百千万亿点半分不没别无非勿否未禁增减加除乘负左右南北东西上下前后]/u
+const phone = (s: string, toneType: 'num' | 'none' = 'num') => pinyin(s, { toneType })
+const columns = ['左栏', '右栏', '左边', '右边', '左侧', '右侧', '左列', '右列']
+function read(raw: string) {
+  if (raw.length > 170) return
+  const parts = frame.exec(raw.replace(/\s+/gu, ''))
+  if (!parts) return
+  const [, prefix, locator, label, verb, value] = parts
+  const body = label === '正文' || label === '内文'
+  if (locator && !body && label !== '小标题') return
+  const column = locator ? columns.find((c) => phone(c) === phone(locator)) : undefined
+  if (locator && !column) return
+  // A false start, condition or a second action is not a dictation.
+  if (
+    !value ||
+    /一[句段]|这些|这句|照着|再(?:改|把|给|新|添|挪)|并且|还要|然后|顺便|用上|添加|替换|那个|这么|改成|如下|这[个段]|以下|上面|下面|格式|保持|原样|记得|删除|去掉|标题|字[数号]|语气|撤|说错|怎么|吗$|呢$|算了|换成|写成|取消|停一|等一|扩展|编辑|只读|同样|其他|不动|保留|粗体|排版|翻译|归纳|挪到|压缩|字以内|改为|加上/u.test(
+      value,
+    )
+  )
+    return
+  if (
+    /[,，]/u.test(value) &&
+    (body || value.length > 7 || !/^\p{Script=Han}{1,4}[，,]\p{Script=Han}{1,4}$/u.test(value))
+  )
+    return
+  const words = value.replace(/[,，]/gu, '')
+  // Reuse the field parser's literal vs rewrite safeguards. A body can
+  // only be replaced after checking it is a single unnumbered paragraph.
+  const address = prefix! + (column ?? '')
+  const fields = fieldEdits(address + (body ? '小标题' : label) + verb + words)
+  if (fields?.length !== 1 || fields[0]!.from || fields[0]!.to !== words) return
+  const { role, area } = fields[0]!
+  return { role: body ? 'body' : role, area, words, address: address + label + verb + words, locator, column, verb }
+}
+
+export type SpokenCopy = { role: string; area?: 'left' | 'right'; address: string; words: string; other: string }
+
+export function pairedCopy(primary: string, local: string): SpokenCopy | undefined {
+  const a = read(primary),
+    b = read(local)
+  if (!a || !b || a.role !== b.role || a.area !== b.area || a.verb !== b.verb || a.words.length !== b.words.length)
+    return
+  // A side syllable is never inferred from the other column, nor from
+  // words in the value. Require a literal side in at least one transcript.
+  if (a.column && a.locator?.[0] !== a.column[0] && b.locator?.[0] !== b.column?.[0]) return
+  let conflicts = 0
+  for (let i = 0; i < a.words.length; i++) {
+    const x = a.words[i]!,
+      y = b.words[i]!
+    if (x === y) continue
+    if (protectedWord.test(x + y) || phone(x, 'none') !== phone(y, 'none') || ++conflicts > 2) return
+  }
+  if (conflicts * 3 > a.words.length) return
+  return { role: a.role, area: a.area, address: a.address, words: a.words, other: b.words }
+}
+
+// The only allowed spelling repair is an existing contiguous term in
+// this field. If both alternatives occur, the name remains ambiguous.
+// Never source new words, numerals, directions or a negation from context.
+export function groundedWords(copy: SpokenCopy, previous: string) {
+  if (/[\r\n]|^\s*(?:[•·●]|\d+[.、．])/u.test(previous)) throw Error('原字段包含分项，请说明要修改哪一项')
+  const { words, other } = copy
+  if (words === other) return words
+  const chars = [...words]
+  for (let i = 0; i < words.length; i++) {
+    const x = words[i]!,
+      y = other[i]!
+    if (x === y) continue
+    const found = new Set<string>()
+    for (let j = 0; j < previous.length; j++) {
+      const ch = previous[j]!
+      if (!/^\p{Script=Han}$/u.test(ch) || protectedWord.test(ch)) continue
+      if (
+        (i === 0 || j === 0 || words[i - 1] !== previous[j - 1] || words[i - 1] !== other[i - 1]) &&
+        (i + 1 === words.length ||
+          j + 1 === previous.length ||
+          words[i + 1] !== previous[j + 1] ||
+          words[i + 1] !== other[i + 1])
+      )
+        continue
+      if (ch === x || ch === y || phone(ch) === phone(x) || phone(ch) === phone(y)) found.add(ch)
+    }
+    if (found.size !== 1) throw Error('新文字里有不能核实的同音字，已保留原稿')
+    chars[i] = [...found][0]!
+  }
+  return chars.join('')
+}

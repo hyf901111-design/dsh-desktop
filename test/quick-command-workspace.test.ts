@@ -3106,3 +3106,63 @@ it.each([1, 3])(
     expect(f.model).toHaveBeenCalledTimes(1)
   },
 )
+
+it('grounds a disputed name against the addressed field, never another column or an unrelated sound', async () => {
+  const f = trainingSlides()
+  const before = f.view(1),
+    panel = f.view(2)
+  await f.say('第二页主标题改成暴风学安全须知。', '第二页主标题改成暴风雪安全须知')
+  expect(f.view(1)[0]).toMatchObject({ text: '暴风雪安全须知', style: before[0]!.style })
+  expect(f.view(1).slice(1)).toEqual(before.slice(1))
+  await f.say('第三页左栏小标题改成出发前后勤安排', '第三页左蓝小标题改成出法前后勤安排。')
+  expect(f.view(2).find((el) => el.text === '出发前后勤安排')).toBeDefined()
+  expect(f.view(2).filter((el) => el.text !== '出发前后勤安排')).toEqual(panel.filter((el) => el.text !== '出发前'))
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('corroborates closed column and paragraph addresses without swallowing another operation or a numbered list', async () => {
+  const f = trainingSlides()
+  const before = f.view(2)
+  await f.say('把第三页又蓝的正文改成沿着港口集合。', '把第三页右蓝的正文改成沿着港口集合')
+  const changed = f.view(2)
+  expect(changed[1]).toMatchObject({ text: '沿着港口集合', style: before[1]!.style })
+  expect(changed.slice(2)).toEqual(before.slice(2))
+  expect(f.model).not.toHaveBeenCalled()
+  const saved = f.after()
+  const a = '把第三页右栏正文改成关掉测量仪'
+  for (const b of [
+    a.replace('右', '左'),
+    a.replace('三', '二'),
+    a.replace('正文', '标题'),
+    a.replace('关掉', '开启'),
+    a + '再把图删了',
+    a + '我说错了',
+  ]) {
+    await expect(f.say(a, b)).rejects.toThrow()
+    expect(f.after()).toEqual(saved)
+  }
+  await expect(f.say('把第四页正文改成沿着南岸巡逻')).rejects.toThrow()
+  expect(f.after()).toEqual(saved)
+})
+
+it('requires a unique local word anchor for each disputed syllable and preserves agreed spelling', async () => {
+  const { pairedCopy, groundedWords } = await import('../src/main/quick-command/spoken-copy')
+  const edit = (t: string) => '把第二页主标题改成' + t
+  const change = pairedCopy(edit('高山古迹修整'), edit('高山古记修整'))!
+  expect(groundedWords(change, '高山古迹')).toBe('高山古迹修整')
+  expect(() => groundedWords(change, '河道修整')).toThrow(/同音字/)
+  expect(() => groundedWords(change, '古迹与古记')).toThrow(/同音字/)
+  expect(groundedWords({ ...change, words: change.other }, '高山古迹')).toBe(change.other)
+  for (const pair of [
+    ['春风回暖', '秋风回暖'],
+    ['无船可渡', '吴船可渡'],
+    ['五组学员', '武组学员'],
+    ['西部探索', '溪部探索'],
+    ['给我改成夜空', '给我改成夜空'],
+  ]) {
+    expect(pairedCopy(edit(pair[0]!), edit(pair[1]!))).toBeUndefined()
+  }
+  const body = '第三页左栏正文改为海水逐渐回落'
+  expect(pairedCopy(body, body.replace('左栏', '右栏'))).toBeUndefined()
+  expect(pairedCopy(body, body.replace('正文', '小标题'))).toBeUndefined()
+  expect(pairedCopy(body, body + '，然后给我加一页')).toBeUndefined()
+})

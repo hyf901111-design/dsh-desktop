@@ -20,6 +20,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
 import { modelObject, deniedWork, explicitPages, inquiryOnly, namedModes, sameBinding, workMode, type WorkBinding, type WorkMode, type WorkRequest } from './workspace-intent'
 import { protectedAssignment, protectedColumn, visualAssignment } from './workspace-visual'
+import { pairedCopy, type SpokenCopy } from './spoken-copy'
 import { confirmedTemplateBrief, directStyleLookup, literalRead, slideQuery, presentationAgreement, FieldQuestion, presentationActions, matchesPresentationUndo } from './workspace-presentation'
 import { readDocument, planChanges, savedTargets, verifyChanges, workActions } from './workspace-document'
 
@@ -69,6 +70,7 @@ export type WorkScope = {
   editorLookup?:boolean
   editorMove?:boolean
   editorText?:string
+  copy?:SpokenCopy
   quotedEdit?:{from:string;to:string}
   editorNote?:string
   dictation?:Dictation
@@ -371,6 +373,15 @@ export class WorkspaceRunner {
       }
       const exchange=pairedRoles(text)
       const editorText=!inquiryOnly(request)&&(exchange&&exchange===pairedRoles(local)?text:agreedFieldText(text,local))
+      if (!editorText && !inquiryOnly(request)) {
+        const copy = pairedCopy(text, local)
+        if (copy) {
+          const result = parseScope('{"intent":"edit","actions":["text"]}', request)
+          if (result?.intent === 'edit' && !result.selected && result.pages.length <= 1)
+            return { ...result, editorText: copy.address, copy, protectSlide: true }
+          return
+        }
+      }
       if(!editorText&&(preservesOtherFields(text)||preservesOtherFields(local)||
         !inquiryOnly(request)&&(fieldEdits(text)||fieldEdits(local))))return
       if(editorText){
@@ -611,7 +622,7 @@ export class WorkspaceRunner {
         // an absolute page can survive this transition. Neither uses the
         // cursor. Never discount another transition, even A → B → A.
         const first = last?.initial
-                const global =
+        const global =
           scope.intent === 'read' && (scope.deckCheck?.type === 'count' || scope.deckCheck?.type === 'duplicates')
         const literal =
           scope.intent === 'edit' &&
@@ -621,12 +632,12 @@ export class WorkspaceRunner {
           scope.actions.join() === 'text' &&
           scope.pages.length === 1 &&
           scope.pages[0]! > 0 &&
-          fieldEdits(scope.editorText)?.length === 1 &&
+          (scope.copy || fieldEdits(scope.editorText)?.length === 1) &&
           !scope.quotedEdit &&
           [request.text, request.local].every((s) =>
             /^\s*(?:请你?|帮我|给我|把|将|麻烦你?|再|先)*第[一二三四五六七八九十两\d]+页/u.test(s),
           )
-if (
+        if (
           !first ||
           (!global && !literal) ||
           epoch !== this.undoEpoch ||

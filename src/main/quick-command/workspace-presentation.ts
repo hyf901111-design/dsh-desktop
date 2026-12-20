@@ -1,3 +1,4 @@
+import { groundedWords } from './spoken-copy'
 import { inkFamily,inkReference,visualAssignment } from './workspace-visual'
 import { styleProperties, verifiedDictation } from './workspace-speech'
 import { conflictingQuantities, describesRewrite, sourceFragment, validateRewrittenCopy, fieldEdits, fieldPair, fieldTarget, names, pairedRoles, readingRoles, requestedRoles } from './workspace-fields'
@@ -531,6 +532,21 @@ export async function singleFieldPlan(doc:WorkDocument,scope:WorkScope,text:stri
   }
   if(scope.intent!=='edit'||scope.actions.length!==1||scope.actions[0]!=='text'||doc.pages.size!==1||
      filename.test(text))return
+  if (scope.copy) {
+    const [slideId, page] = [...doc.pages][0]!
+    const { role, area } = scope.copy
+    const matches = page.elements.filter((el) => el.role === role && (!area || area === el.area))
+    if (matches.length > 1) clarify(role, matches)
+    const target = matches[0]
+    if (!target?.style || target.locked || target.selectedText || scope.selected)
+      throw Error('找不到唯一可编辑的' + names[role])
+    const value = groundedWords(scope.copy, target.text)
+    return {
+      operations: [
+        { op: 'text', slideId, elementId: slideId + 'E' + (page.elements.indexOf(target) + 1), text: value },
+      ],
+    }
+  }
   if(scope.quotedEdit){
     const [slideId,page]=[...doc.pages][0]!
     const {from,to}=scope.quotedEdit
