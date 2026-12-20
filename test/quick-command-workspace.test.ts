@@ -4756,3 +4756,31 @@ it('reads both cover roles under one compound noun without mistaking the second 
   expect(f.model).not.toHaveBeenCalled()
   expect(f.after()).toEqual(before)
 })
+
+it('abandons a stalled intent before it can acquire a document or affect a later turn', async () => {
+  const f = fixture('spreadsheet')
+  const controller = new AbortController()
+  let deliver!: (s: string) => void
+  let observed: AbortSignal | undefined
+  f.model.mockImplementationOnce(async (_, signal) => {
+    observed = signal
+    return new Promise<string>((resolve) => {
+      deliver = resolve
+    })
+  })
+  vi.useFakeTimers()
+  try {
+    const request: WorkRequest = { text: '把刚才那一行标红', binding: f.runner.current() }
+    f.runner.prepare(request, controller.signal)
+    const pending = expect(f.runner.run(request, controller.signal, vi.fn())).rejects.toThrow(/判断超时/)
+    await vi.advanceTimersByTimeAsync(8600)
+    await pending
+    expect(observed?.aborted).toBe(true)
+    deliver(JSON.stringify(edit))
+    await Promise.resolve()
+    expect(f.onChange).not.toHaveBeenCalled()
+    expect(f.editor).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+  }
+})

@@ -197,6 +197,30 @@ export class WorkspaceRunner {
     this.last=undefined
   }
 
+  // Only pure model requests are time-limited here. Once the editor has
+  // started a write, always wait for its actual receipt. A slow transport
+  // can ignore abort, so discard late results before they can form a plan.
+  private async infer(prompt: string, signal: AbortSignal, ms: number, expired: () => Error) {
+    signal.throwIfAborted()
+    if (ms <= 0) throw expired()
+    const call = new AbortController()
+    const active = AbortSignal.any([signal, call.signal])
+    const timer = setTimeout(() => call.abort(expired()), ms)
+    let abort: () => void
+    const stopped = new Promise<never>((_, reject) => {
+      abort = () => reject(active.reason)
+      active.addEventListener('abort', abort, { once: true })
+    })
+    try {
+      const result = await Promise.race([this.port.model(prompt, active), stopped])
+      active.throwIfAborted()
+      return result
+    } finally {
+      clearTimeout(timer)
+      active.removeEventListener('abort', abort!)
+    }
+  }
+
   private async classify(request:WorkRequest,signal:AbortSignal){
     if(request.binding?.mode==='presentation' && !request.observed?.office &&
        !deniedWork(request.text) && (!request.local || !deniedWork(request.local))) {
@@ -565,9 +589,9 @@ export class WorkspaceRunner {
     const fields=condition?'若只要求按数值条件给记录名称设置格式，从两份听写的候选中分别选一个完整字段原名，另返回 conditionFields={"metric":"数值字段","target":"分类字段"}。两份听写可能丢字或同音。无法确定则省略。候选为'+JSON.stringify(condition):''
     const help=mode==='spreadsheet'?'写单元格和公式用 write，改样式或数字格式用 format，插入新图表用 addChart。注意复合意图，写入与格式化可同时请求，逐项列齐。'+fields:
       mode==='presentation'?'文件名才用 rename。页内的文字、标题、副标题、栏目、正文、标题样式都用 text。挪动图注或图题等已有元素的位置只用 move。新增整页包含标题和正文只用 addSlide，演讲备注才用 notes。明确说选中时 selected=true。封面、封底和当前页均由客户端定位，不猜页码。':''
-    const answer=await this.port.model(scopeRules+'\n'+(readOnly?'只分析当前文档，允许用户用“这里”、“这几家”等称呼文档中的内容。':help)+'\n'+JSON.stringify({
+    const answer=await this.infer(scopeRules+'\n'+(readOnly?'只分析当前文档，允许用户用“这里”、“这几家”等称呼文档中的内容。':help)+'\n'+JSON.stringify({
       mode:mode??'none',readOnly,available:!readOnly&&workMode(mode)?[...workActions[mode]]:[],text:request.text,local:request.local
-    }),signal)
+    }),signal,8_500,()=>new UnresolvedWorkScope('操作判断超时，未执行。请说明要操作的对象'))
     signal.throwIfAborted()
     const scope=parseScope(answer,request)
     // Once the model independently confirms a read, a single disputed
@@ -649,37 +673,20 @@ export class WorkspaceRunner {
       throw Error('两次识别的数字不一致，原稿未改。请重说原文和要替换的数字')
     if(!scope&&clearQuestion(request))throw new UnansweredRead('没能核实问题的对象，请说出具体名称或范围')
     if(!scope) throw new UnresolvedWorkScope('没有确认要操作的文档或范围，请说清要改哪里')
-    // A speculative column synonym must not monopolise the serial
-    // command queue. Share one budget across all predicates, even when
-    // the account transport takes extra time to honour cancellation.
-    let fieldDeadline: number | undefined
+    // Re-asking for synonyms or plan repairs must not extend the budget
+    // of a turn indefinitely. Keep the full lease for content generation.
+    const matching = scope.tableRequest && scope.intent === 'read'
+    const creating = scope.intent === 'create' || scope.actions.includes('addSlide')
+    const budget = matching ? 3200 : creating ? 90_000 : 12_000
+    let deadline: number | undefined
     const ask = async (prompt: string) => {
       guard()
-      if (!scope.tableRequest || scope.intent !== 'read') {
-        const result = await this.port.model(prompt, leaseSignal)
-        guard()
-        return result
-      }
-      const left = (fieldDeadline ??= Date.now() + 3200) - Date.now()
-      const clarify = () => Error('匹配指标超时，请直接说表头名称')
-      if (left <= 0) throw clarify()
-      const call = new AbortController()
-      const signal = AbortSignal.any([leaseSignal, call.signal])
-      let timer: ReturnType<typeof setTimeout> | undefined
-      try {
-        const timeout = new Promise<never>((_, reject) => {
-          timer = setTimeout(() => {
-            const error = clarify()
-            reject(error)
-            call.abort(error)
-          }, left)
-        })
-        const result = await Promise.race([this.port.model(prompt, signal), timeout])
-        guard()
-        return result
-      } finally {
-        clearTimeout(timer)
-      }
+      const left = (deadline ??= Date.now() + budget) - Date.now()
+      const result = await this.infer(prompt, leaseSignal, left, () =>
+        Error(matching ? '匹配指标超时，请直接说表头名称' : '没有及时确认操作方案，未执行'),
+      )
+      guard()
+      return result
     }
     if(scope.spokenSlide&&!pendingChoice)request={...request,text:scope.spokenSlide}
     if(scope.creativeBrief&&!pendingChoice)request={...request,text:scope.creativeBrief}
