@@ -7,7 +7,7 @@ type Page = Deck['slides'][number]
 type Element = Page['elements'][number]
 export type Section = { from: number; to: number }
 export type Role = 'title'|'subtitle'|'heading'|'body'|'date'|'byline'|'caption'|'kicker'|'footer'|'chartTitle'|'label'
-export type TextStyle = { font?: string; latinFont?:string; pt?: number; color?: string; bold: boolean; align: string }
+export type TextStyle = { font?: string; latinFont?:string; pt?: number; lineHeight?: number; color?: string; bold: boolean; align: string }
 export type Field = { role: Role; style: TextStyle; text: string; section?: Section }
 export type SlideField = Pick<Element,'id'|'type'|'left'|'top'|'width'|'height'> & {
   role:string; area:string; layoutSlot?:string; authored?:boolean; locked:boolean; text:string; style?:TextStyle; section?:Section
@@ -119,9 +119,22 @@ function paragraphStyle($:CheerioAPI, p:ReturnType<CheerioAPI>, e:Element, width
       if(/[a-zA-Z0-9]/u.test(text))latin||=face
     })
   }
-  return {font:han||font||undefined,...han&&latin?{latinFont:latin}:{},pt:measured(value('font-size'),width),color:colorOf(value('color')||style.defaultColor),
-    bold:value('font-weight')?/bold|^[6-9]00$/i.test(value('font-weight')!):chain.some(el=>el.is('strong,b')),
-    align:value('text-align')??'left'}
+  const line = style.lineHeight
+  // A paragraph override or a mixed shape cannot be represented by one
+  // element-wide multiplier. Do not guess a default for imported slides.
+  const spacing =
+    typeof line === 'number' && Number.isFinite(line) && line > 0 && !/line-height\s*:/iu.test(source(e))
+      ? { lineHeight: line }
+      : {}
+  return {
+    ...spacing,
+    font: han || font || undefined,
+    ...(han && latin ? { latinFont: latin } : {}),
+    pt: measured(value('font-size'), width),
+    color: colorOf(value('color') || style.defaultColor),
+    bold: value('font-weight') ? /bold|^[6-9]00$/i.test(value('font-weight')!) : chain.some((el) => el.is('strong,b')),
+    align: value('text-align') ?? 'left',
+  }
 }
 
 // Title and subtitle (or heading and body) often share a single native

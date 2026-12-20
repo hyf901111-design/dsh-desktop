@@ -1,3 +1,4 @@
+import { resolveFieldCommand } from './slide-fields'
 import { templateStyle } from '../presentation/voice-template'
 import { spokenOrdinal } from '../../shared/command-navigation'
 import type { WorkDocument } from './workspace-document'
@@ -181,6 +182,58 @@ export async function resolveSlideRequest(
         typeof e.text === 'string' && e.text.trim() && !e.selectedText && (!request.area || request.area === e.area),
     )
   if (!items.length) throw Error(noMatch)
+  if (request.kind === 'fieldText' || request.kind === 'columnStyle' || request.kind === 'fieldCopy')
+    return resolveFieldCommand(page, items, request, slideId)
+  if (request.kind === 'passage') {
+    const anchor = request.heading
+    const title = (v: string) => compact(v).replace(/[及与和、]/gu, '')
+    const groups = anchor
+      ? items.filter((i) => ['title', 'heading'].includes(i.field.role) && title(i.field.text) === title(anchor))
+      : []
+    if (anchor && groups.length !== 1) throw Error(noMatch)
+    const group = groups[0]?.field
+    if (
+      group?.role === 'heading' &&
+      items.filter((i) => i.field.role === 'heading' && i.field.area === group.area).length !== 1
+    )
+      throw Error(noMatch)
+    const hits = items
+      .filter(
+        (i) =>
+          ['body', 'caption', 'label'].includes(i.field.role) &&
+          (group?.role !== 'heading' || i.field.area === group.area),
+      )
+      .flatMap((i) => (i.field.text as string).split('\n'))
+      .filter((s) => s.includes(request.subject))
+    if (hits.length !== 1) throw Error(noMatch)
+    return { answer: location + ' 原文' + quote(hits[0]!, request.subject) }
+  }
+  if (request.kind === 'checkPoint') {
+    const lists = items
+      .filter((i) => i.field.role === 'body')
+      .map((i) => list(i.field))
+      .filter(Boolean)
+    const row = lists.length === 1 ? lists[0]?.[request.index - 1]?.content : undefined
+    if (!row || !row.includes(request.anchor)) throw Error(noMatch)
+    const present = row
+      .split(/[，,；;。]/u)
+      .some(
+        (s) =>
+          s.includes(request.subject) &&
+          /检查|核对/u.test(s) &&
+          !/(?:免|跳过|无需|不再|不用|不要|不必|取消|忽略|未|是否需要)/u.test(s),
+      )
+    return {
+      answer:
+        '第' +
+        request.index +
+        '项' +
+        (present ? '已有相关检查，未重复添加' : '原文如下，尚未添加') +
+        '「' +
+        clipped(row) +
+        '」',
+    }
+  }
   if (request.kind === 'point' || request.kind === 'font') {
     if (page.design?.legal) throw Error('该页是模板风险或免责声明，已保留原文')
     return request.kind === 'font' ? columns(page, items, slideId) : changePoint(items, request, slideId, ask)

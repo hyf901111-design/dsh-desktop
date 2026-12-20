@@ -1,4 +1,5 @@
 import { spokenOrdinal } from '../../shared/command-navigation'
+import { fieldCommand, type FieldCommand } from './slide-fields'
 import { fieldEdits } from './workspace-fields'
 
 // No page numbers or slide IDs are invented here. explicitPages and
@@ -6,13 +7,16 @@ import { fieldEdits } from './workspace-fields'
 type Location = { page: string; area?: 'left' | 'right' }
 export type SlideRequest = Location &
   (
+    | { kind:'passage'; subject:string; heading?:string }
+    | { kind:'checkPoint'; index:number; anchor:string; subject:string }
+    | FieldCommand
     | { kind: 'quantity' | 'relation'; subject: string }
     | { kind: 'audience'; subject: string; purpose: string }
     | { kind: 'font' }
     | { kind: 'point'; index: number; protect?: number; value: string; rewrite: boolean }
   )
 const prefix =
-  /^(?:麻烦你?|请你?|帮我|替我|给我|先|再|那|顺便|在|把|将|核对(?:一下)?|查(?:一下|下|查)?|看(?:一下|下|看)?|告诉我){0,6}/u
+  /^(?:麻烦你?|请你?|帮我|替我|给我|先|再|那|顺便|在|给(?=第|最)|把|将|核对(?:一下)?|查(?:一下|下|查)?|看(?:一下|下|看)?|告诉我){0,6}/u
 const position =
   /^(第[一二两三四五六七八九十\d]+页|这(?:一|张)?页|当前页|本页|首页|末页|封面|最后[那这]?(?:一|1)?页|倒数第[一二两三四五六七八九十\d]+页)(?:上|里)?的?(?:把|将)?(?:([左右])(?:手边|边|侧|栏|半边|列)的?)?/u
 const unsafe =
@@ -33,6 +37,35 @@ export function slideRequest(raw: string): SlideRequest | undefined {
     .normalize('NFKC')
     .replace(/\s/gu, '')
     .replace(/[。!啊吧呀哈啦]+$/u, '')
+  // A cited instruction is never an edit. Only a separate, explicit
+  // request to inspect the reference can opt into this read-only route.
+  const citation =
+    /^(?:刚才|刚听|刚刚)?(?:[\p{Script=Han}]{1,4}(?:老师|队长|总|姐|哥|工|队|主任|经理)|同事)(?:说|提到)要?(?:确认|核对|看一下|查下|检查)(.+?),[你请]?(?:帮我|给我)?(?:找|查|看|读)(?:下|一下|看|一遍)?(?:相关|对应)?(?:内容|原文|原话|段落|那段话)(?:吧|呗)?[?。!]?$/u.exec(
+      compact,
+    )
+  const evidence =
+    citation?.[1] ??
+    compact
+      .replace(/^(?:麻烦|请你?|帮我|给我|替我){0,3}(?:查|找|读|看)(?:查|看|一下|下)?/u, '')
+      .replace(/(?:的)?(?:相关内容|那段原文|相关段落)[?。!]?$/u, '')
+  const located = position.exec(evidence)
+  if (
+    located &&
+    !unsafe.test(evidence) &&
+    !neg.test(evidence) &&
+    !edit.test(evidence) &&
+    (citation || (/(?:相关内容|那段原文|相关段落)[?。!]?$/u.test(compact) && /查|找|读|看/u.test(compact)))
+  ) {
+    const excerpt = /^(?:([\p{L}\d]{2,18})的)?([\p{L}\d]{2,20})$/u.exec(evidence.slice(located[0].length))
+    if (excerpt && !/改|换|如何|为什么|真假|数据|多少|请问|发送|打开|汇总|全部|所有/u.test(evidence))
+      return {
+        kind: 'passage',
+        page: located[1]!,
+        area: located[2] === '左' ? 'left' : located[2] ? 'right' : undefined,
+        heading: excerpt[1],
+        subject: excerpt[2]!,
+      }
+  }
   if (unsafe.test(compact)) return
   const words = compact.replace(prefix, '')
   const hit = position.exec(words)
@@ -41,10 +74,26 @@ export function slideRequest(raw: string): SlideRequest | undefined {
   const area = hit[2] === '左' ? ('left' as const) : hit[2] === '右' ? ('right' as const) : undefined
   const tail = words.slice(hit[0].length)
   if (!tail) return
+  const addressed = fieldCommand(
+    words.slice(hit[1]!.length).replace(/^(?:上|里)?的?(?:把|将)?/u, ''),
+    raw,
+    compact.slice(0, compact.length - words.length),
+  )
+  if (addressed) return { ...addressed, page }
   const reading =
     /查看|核对|告诉我|查|看|[?？吗呢]|能否|能不能|如何|是否|可否|怎样|打算|假如/u.test(
       compact.slice(0, compact.length - words.length),
     ) || /[?？吗呢]/u.test(tail)
+  // A question about adding a checklist requirement asks for an
+  // inspection first. It never authorizes an implicit rewrite.
+  if (/^(?:请|帮我|替我|给|在|把|将|第|最)/u.test(compact) && /[?吗]$/u.test(tail) && !neg.test(tail)) {
+    const check =
+      /^第([一二两三四五六七八九十\d]+)(?:项|条|点)([\p{L}\d]{2,20}?)(?:的)?(?:要求|内容|部分|步骤|说明)?,?(?:能不能|能否|可以)?(?:加上?|补上|增加|添加|补充)([\p{L}\d]{2,20}?)(?:的?检查|的?核对)(?:的?内容|的?要求)?(?:吗)?[?]?$/u.exec(
+        tail,
+      )
+    const index = check && spokenOrdinal(check[1]!)
+    if (check && index) return { kind: 'checkPoint', page, area, index, anchor: check[2]!, subject: check[3]! }
+  }
   if (!reading && !area && opFont.test(tail)) return { kind: 'font', page }
   const line = !reading && point.exec(tail)
   if (line) {

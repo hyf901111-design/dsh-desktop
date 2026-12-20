@@ -2327,3 +2327,58 @@ it('exposes just the requested bullet to a wording model and blocks invented qua
   expect(seen).not.toMatch(/异常信号|巡检记录|新员工|workbook|elementId/u)
   expect(f.view(3)[1]!.text).toContain('2. 及时排查隔离阀的状态\n3. 留好巡检记录')
 })
+
+it('separates a quoted value from courtesy, source evidence and spatial qualifications', async () => {
+  const f = trainingSlides()
+  const before = f.view(2)
+  await f.say('把第三页左栏出发的小标题里的‘出发’改成‘起航’？')
+  expect(f.view(2)).toEqual(
+    before.map((item) => (item.area === 'left' && item.role === 'heading' ? { ...item, text: '起航前' } : item)),
+  )
+  await f.say('帮我把第二页下面的副标题，换成『冬季训 练呗』哦')
+  expect(f.view(1).find((t) => t.role === 'subtitle')?.text).toBe('冬季训 练呗')
+  expect(await f.say('请帮我看第二页左边的主标题是啥内容？')).toContain('四月的暴风雪')
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('does not use the other column or a different witness as authority for a spoken fragment', async () => {
+  const f = trainingSlides()
+  const before = f.after()
+  const rename = '把第三页左栏出发的正文里的「72」改成「45」吧'
+  for (const [a, b] of [
+    [rename, rename.replace('45', '54')],
+    [rename, rename.replace('左', '右')],
+    [rename.replace('出发', '进入')],
+    [rename.replace('72', '遗漏')],
+    ['将第三页下面的副标题改为“周日”'],
+  ]) {
+    await expect(f.say(a!, b)).rejects.toThrow()
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  expect(f.after()).toEqual(before)
+})
+it('compares explicit paragraph spacing in two independent columns without inventing imported defaults', async () => {
+  const f = trainingSlides()
+  const question = '那第三页左右两个正文的行间距，是不是一样的呀？'
+  expect(workAdmission(question, 'presentation')).toBe(true)
+  await expect(f.say(question)).rejects.toThrow(/无法比较/)
+  const after = f.after()
+  for (const item of after.slides[2]!.elements) {
+    if (item.id === 'west' || item.id === 'east') Object.assign(item, { lineHeight: item.id === 'west' ? 1.2 : 1.6 })
+  }
+  f.presentation.save(key, f.presentation.read(key).revision, after, true)
+  expect(await f.say(question)).toMatch(/不同.*左栏 1\.2.*右栏 1\.6/)
+  expect(await f.say('第三页左右两栏的正文字号分别是多少')).toMatch(/相同.*12/)
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('cites a verified excerpt or checks an existing numbered requirement without inventing a second instruction', async () => {
+  const f = trainingSlides()
+  const before = f.after()
+  expect(await f.say('帮我查第三页进入前的签到人数相关内容')).toContain('核对新员工数和实际签到人数')
+  await expect(f.say('帮我查第三页出发前的签到人数相关内容')).rejects.toThrow()
+  const question = '给最后一页第二项隔离阀的要求，加登记检查的内容？'
+  expect(await f.say(question)).toMatch(/尚未添加.*查看隔离阀/)
+  await expect(f.say(question, question.replace('第二', '第三'))).rejects.toThrow()
+  expect(f.after()).toEqual(before)
+  expect(f.model).not.toHaveBeenCalled()
+})
