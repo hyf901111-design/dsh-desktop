@@ -46,6 +46,9 @@ const knowledge = {
   },
 }
 const schemas: Record<string, Schema> = { scheduled: tasks, integrations, knowledge }
+export function spokenFields(surface: string) {
+  return Object.hasOwn(schemas, surface) ? schemas[surface] : undefined
+}
 const fillers =
   /^(?:请你?|先|再|麻烦你?|帮我|替我|给我|现在|当前|在|这[里儿]|这个|列表里|那|嗯|把|将|把这|任务列表里|知识库里|的|[，,。]){0,8}/u
 const unsafe =
@@ -264,7 +267,7 @@ const sortDirections = {
 // Resolve a relative priority ("smallest last", "newer first") to one
 // existing field and direction. A stated key has to agree with the
 // comparison. Any extra predicate, question or action invalidates it.
-function relativeOrder(text:string): Reading | undefined {
+export function relativeOrder(text:string): Reading | undefined {
   const match=/^(?:文件|列表)?(?:(?:排序|顺序)(?:方式)?(?:调一?下|调整一?下|换一?换|改一?改)?)?(?:按(?:照)?(?:文件)?(大小|体积|更新(?:时间)?|日期)(?:排序|排列|排)?)?(?:让|把|给我)?(?:文件)?(?:最|比较|更|较)?([大小新旧])(?:的)?(?:文件|资料|文档)?(?:优先)?(?:排|放|摆|靠)(?:在|到)?(?:最)?([前后])(?:面|边|头)?(?:去)?(?:[哈哦吧啊])?(?:(?:别的|其[他它余])(?:的)?(?:限制|筛选(?:条件)?|条件|选项)(?:都|先|也)?(?:不动|不变|保持不变|别动|别改|不要动|不用动|照旧|保留))?(?:哈|哦|啊|就好|就行)?$/u.exec(text)
   if(!match||!/文件|文档|资料|排序|顺序|按/u.test(text))return
   const size=/大|小/u.test(match[2]!)
@@ -380,7 +383,7 @@ function directFilter(raw:string,schema:Schema):Reading|'unbound'|undefined{
   return {cells:[bound.cell],exact,report:parts?.report??''}
 }
 function parse(raw: string, surface: string): Reading | undefined {
-  const schema = Object.hasOwn(schemas, surface) ? schemas[surface] : undefined
+  const schema = spokenFields(surface)
   if (!schema || raw.length > 125) return
   // A fully parsed order ending in "其他条件别动" is a constraint.
   // Do not exempt that suffix from the general veto in any other case.

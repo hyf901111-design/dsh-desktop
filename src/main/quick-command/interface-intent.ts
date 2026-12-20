@@ -1,3 +1,4 @@
+import { batchCandidate } from './interface-batch'
 import { usageQuestion, type UsageTarget } from './interface-usage'
 import { panelPhrase } from './interface-panel'
 import { shellSequence } from './interface-series'
@@ -42,7 +43,7 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   const text=interfaceLabels(compact(raw))
   if(!text||text.length>240||other.test(text))return false
   if(mode==='scheduled'||mode==='integrations'){
-    if(rowSlice(raw))return true
+    if(batchCandidate(raw,mode)||rowSlice(raw))return true
     // Classification is not permission. An incomplete compound edit
     // still belongs to the client and must not reach desktop automation.
     try{ if(scopedSearch(raw)||listAction(raw,mode))return true }catch{return true}
@@ -70,7 +71,9 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
 }
 
 export function interfaceVeto(raw:string){
-  const text=compact(qualifiedInterface(raw)??raw)
+  const plain=compact(qualifiedInterface(raw)??raw)
+  const text=plain.replace(/^(?:(?:现在|请你?|麻烦你?|帮我|给我|先|再|把|将|[，,。]){0,8})类别(?=切|[调改换选设])/u,
+    (phrase) => phrase.slice(0,-2)+'分类')
   return !text||text.length>240||other.test(text)||withdrawnRequest(text)||risky.test(text)||withheld.test(text)
 }
 

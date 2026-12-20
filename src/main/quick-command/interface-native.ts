@@ -1,3 +1,4 @@
+import { batchCandidate, libraryBatch } from './interface-batch'
 import { canvasIntent } from './canvas-intent'
 import { beginsAssignment, formCandidate, formFilter, knowledgeFormPreview, undoSortField, viewForm } from './interface-form'
 import { fileQuestion,fileRead,type FileReference } from './interface-file-fields'
@@ -40,7 +41,7 @@ export function nativeCandidate(text:string,mode?:string){
   if(mode!=='knowledge')return false
   // A field assignment stays with this page, including when the
   // option label is also a document type or its transcript is incomplete.
-  if(beginsAssignment(text,mode)||formCandidate(text,mode)||fileField(text)||/(?:切换|切|改|设)(?:为|到|成)[a-z]{2,12}(?:文件)?格式/iu.test(text))return true
+  if(batchCandidate(text,mode)||beginsAssignment(text,mode)||formCandidate(text,mode)||fileField(text)||/(?:切换|切|改|设)(?:为|到|成)[a-z]{2,12}(?:文件)?格式/iu.test(text))return true
   if(control.test(text))return false
   if(fileQuestion(text)||fileNameScope(text)||fileFilterStatus(text)||undoFileFilter(text)||onlyFormats(text)||analysisCandidate(text,mode))return true
   return (documents.test(text)||/剩[多几下]|匹配|只看|有几份|多少份|大到小|小到大|最新的/u.test(text))&&(cmd.test(text)||question.test(text)||filterAction.test(text)||orderBy.test(text)||undoFileFilter(text))
@@ -231,10 +232,11 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
     return [fileReply(before,''),...missing].join('，')
   }
   if(local&&fileFilterStatus(local))throw Error(conflict)
-  const form=local&&sameFormatChoice(text,local)?undefined:viewForm(text,local,'knowledge')
+  const batch=libraryBatch(text,local,before.filter)
+  const form=batch||local&&sameFormatChoice(text,local)?undefined:viewForm(text,local,'knowledge')
   const paired=local&&sameSpokenViewCommand(text,local,'library')
   const respond=(state:KnowledgeViewResult)=>form?.report?fileReply(state,form.report,true):fileReply(state,text)
-  const plan=form?formFilter(before.filter,form.cells):filterPlan(paired?text.replace(/[?？]$/u,''):text,before.filter)
+  const plan=batch??(form?formFilter(before.filter,form.cells):filterPlan(paired?text.replace(/[?？]$/u,''):text,before.filter))
   if(!plan){
     if(beginsAssignment(text,'knowledge')||local&&beginsAssignment(local,'knowledge'))throw Error(conflict)
     if(!question.test(text)&&!protectedInterfaceRead(text)&&!analysisCandidate(text,'knowledge'))throw Error('请明确要查阅或调整的文件条件')
@@ -243,7 +245,7 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
     return fileReply(before,text,true,local)
   }
   if(command.readOnly)throw Error(conflict)
-  if(local&&!form&&!paired&&!sameFormatChoice(text,local)){
+  if(local&&!batch&&!form&&!paired&&!sameFormatChoice(text,local)){
     const device=filterPlan(local,before.filter)
     if(!isDeepStrictEqual(plan,device)){
       // Only corroborate a query by name on the same unsearched view.

@@ -2342,3 +2342,46 @@ it('pins file metadata to a confirmed ordinal and forgets it on a changed identi
   expect(fileRead(view,session,'删除第一份文件，再问有多大',undefined,prior)).toBeUndefined()
   expect(()=>fileRead(view,session,'第一个PPT文件有多大',undefined,undefined)).toThrow()
 })
+
+it('applies a composed view only when every field is bound and retained options still match', async () => {
+  const { page, run, get, state } = await fixture()
+  try {
+    const before = await get({})
+    expect(before.selected).toMatchObject({ status: 'all', type: 'all' })
+    await expect(run('任务类型改成组件任务，同时状态保持已完成')).rejects.toThrow()
+    expect((await get({})).selected).toEqual(before.selected)
+    await run('任务类型改成组件任务，同时状态保持全部，然后帮我搜一下展厅两个字')
+    expect((await get({})).selected).toMatchObject({ status: 'all', type: 'component' })
+    expect((await get({})).facts.search).toBe('已输入搜索词')
+    const saved = (await get({})).facts
+    for (const [a, b] of [
+      ['清空搜索框，然后限定成从没有运行过的任务', '清空搜索框然后限定成从没有运行过的任务'],
+      ['清空搜索框，再把状态改成已完成', '清空搜索框，再把状态改成已开启'],
+      ['状态改成已开启，接着搜索山坡', '状态改成已开启，接着搜索山河'],
+      ['清掉查询内容，然后状态改成已完成，顺便状态改成已暂停', '清掉查询内容，然后状态改成已完成，顺便状态改成已暂停'],
+    ]) {
+      await expect(run(a!, b!)).rejects.toThrow()
+      expect((await get({})).facts).toEqual(saved)
+    }
+    await run('查询内容清空，再把当前列表限制为已完成的任务')
+    expect((await get({})).selected).toMatchObject({ status: 'completed', type: 'component' })
+    expect((await get({})).facts.search).toBe('搜索框为空')
+    expect(await state()).toMatchObject({ text: '保留原稿', hovered: true, focus: 'draft', violations: [] })
+  } finally {
+    await page.close()
+  }
+})
+it('uses visible category controls together with the query without focusing the input', async () => {
+  const { page, run, get, state } = await fixture('plugin')
+  try {
+    await run('帮我把类别切到技能，查询范围限制在打印上')
+    expect((await get({})).selected.category).toBe('skills')
+    expect((await get({})).facts.search).toBe('已输入搜索词')
+    await run('换回应用分类，只显示和预订有关的条目')
+    expect((await get({})).selected.category).toBe('apps')
+    expect((await get({})).facts.search).toBe('已输入搜索词')
+    expect(await state()).toMatchObject({ text: '保留原稿', hovered: true, focus: 'draft', violations: [] })
+  } finally {
+    await page.close()
+  }
+})

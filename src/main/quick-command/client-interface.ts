@@ -1,5 +1,6 @@
 import type { LiveScene } from '../../shared/command-live'
 import { usageAnswer, usageQuestion } from './interface-usage'
+import { batchWitness, listBatch } from './interface-batch'
 import { confirmPanel, panelPhrase } from './interface-panel'
 import { scopedListReading, readCategory } from './interface-scope'
 import { layoutSuggestion, observed } from './interface-series'
@@ -218,7 +219,9 @@ export class ClientInterface {
       if(past&&priorLocal&&past.join()!==priorLocal.join())throw Error(rejected)
       return reply(view,past??priorLocal!)
     }
-    const scoped=!inspection&&['scheduled','integrations'].includes(view.surface)&&
+    const batch=listBatch(text, local, view)
+    const verify=batch&&batchWitness(batch,view)
+    const scoped=!batch&&!inspection&&['scheduled','integrations'].includes(view.surface)&&
       !controlCandidate(text,view.surface)&&scopedListReading(view,text,local)
     if(typeof scoped==='string')return scoped
     if(scoped){
@@ -236,7 +239,7 @@ export class ClientInterface {
         throw Error('该分类超过六项，请切换分类后核对分组名称')
       return prefix+(selected??reply(projection,fields))
     }
-    if(inspection&&['scheduled','integrations'].includes(view.surface)){
+    if(!batch&&inspection&&['scheduled','integrations'].includes(view.surface)){
       const answer=await this.list.read(inspection,view,()=>this.probe({token:view.token},signal),this.interpret,signal)
       check()
       return answer
@@ -264,9 +267,10 @@ export class ClientInterface {
     const totals=countAllTasks(view,text,local)
     if(totals)return totals
     const readOnly = request.readOnly || protectedInterfaceRead(text) || (local && protectedInterfaceRead(local))
-    const scopedTerms = readOnly
+    if (batch && readOnly) throw Error('未确认完整条件，未修改列表')
+    const scopedTerms = batch ?? (readOnly
       ? undefined
-      : checkedSearch(text, local, view.surface, (a, b) => corroborateQuery(a, b, view))
+      : checkedSearch(text, local, view.surface, (a, b) => corroborateQuery(a, b, view)))
     // A whole, corroborated option has stronger evidence than a
     // partially heard assignment. It is still checked against the plan.
     const option = !readOnly && !scopedTerms && local ? spokenOption(text, local, view) : undefined
@@ -285,7 +289,7 @@ export class ClientInterface {
       if(view.surface!=='integrations'&&/插件|未启用|已启用|MCP/iu.test(query))
         throw Error('当前页面没有可核对的插件列表，请先打开插件')
     }
-    if(!slot&&!followUp&&analysisCandidate(query,view.surface)){
+    if(!scopedTerms&&!slot&&!followUp&&analysisCandidate(query,view.surface)){
       const analysis=await analyzeList(interfaceLabels(query),view,local&&interfaceLabels(protectedInterfaceRead(local)??local),this.interpret,signal)
       if(analysis){
         check()
@@ -294,11 +298,11 @@ export class ClientInterface {
         return analysis
       }
     }
-    const attrs=slot||followUp?undefined:readRowAttributes(view,query,local)
+    const attrs=scopedTerms||slot||followUp?undefined:readRowAttributes(view,query,local)
     if(attrs)return (view.facts.filters?view.facts.filters+'。':'')+attrs
-    const counted=local&&!request.readOnly&&['scheduled','integrations'].includes(view.surface)&&view.fields.search&&
+    const counted=!batch&&local&&!request.readOnly&&['scheduled','integrations'].includes(view.surface)&&view.fields.search&&
         countedViewSearch(text,local,view.groups?.results?.names??[])
-    const clear=local&&!request.readOnly&&clearInCurrentGroup(text,local,view)
+    const clear=!batch&&local&&!request.readOnly&&clearInCurrentGroup(text,local,view)
     const {steps,facts,needsOption}:InterfacePlan=scopedTerms?{steps:scopedTerms,facts:['filters','count','search']}:slot
       ? {steps:slot.then?[slot.change,slot.then]:[slot.change],facts:slot.report?factsFor(interfaceLabels(slot.report),view):[]}
       : counted||clear
@@ -423,6 +427,7 @@ export class ClientInterface {
           const before=view.surface
           view=await this.probe({token:view.token,change:step},signal)
           if(view.surface!==before)throw Error(blocked)
+          if (verify && !verify(view,step)) throw Error(blocked)
         }
         check()
         // A later layout operation can implicitly reset an earlier one.
@@ -433,9 +438,17 @@ export class ClientInterface {
         }
         completed.push(...details(step))
       }
+      if (batch) {
+        check()
+        // The renderer compares private input values, committed results
+        // and node identities. No search text has to leave the window.
+        view = await this.probe({ token: view.token }, signal)
+        check()
+      }
     }catch(error){
       if(!completed.length||signal.aborted)throw error
-      throw Error('只完成部分操作，已停止。'+reply(view,completed))
+      const confirmed = completed.some(field=>view.facts[field]) ? reply(view,completed) : '无法确认列表当前状态'
+      throw Error('只完成部分操作，已停止。'+confirmed)
     }
     if (slot?.verifyNames) {
       // Scheduled search also indexes private task instructions. Never
