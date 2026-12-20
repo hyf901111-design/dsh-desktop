@@ -423,14 +423,14 @@ export class WorkspaceRunner {
         const fingerprint=(s:string)=>s.normalize('NFKC').replace(/[，,。.!！\s]/gu,'')
         if(!exactNote||!otherCopy||fingerprint(exactNote)!==fingerprint(otherCopy)||request.readOnly||inquiryOnly(request))return
         const result=parseScope('{"intent":"edit","actions":["notes"]}',request)
-        if(result&&!result.selected&&result.pages.length<=1)return {...result,editorNote:exactNote}
+        if(result&&!result.selected&&result.pages.length<=1)return {...result,editorNote:exactNote,protectSlide:true}
         return
       }
       const note=directedNote(text),otherNote=directedNote(local)
       if(note||otherNote){
         if(!note||!otherNote||!sameReminder(note.text,otherNote.text)||inquiryOnly(request))return
         const result=parseScope('{"intent":"edit","actions":["notes"]}',request)
-        if(result&&!result.selected&&result.pages.length<=1)return {...result,editorNote:note.text}
+        if(result&&!result.selected&&result.pages.length<=1)return {...result,editorNote:note.text,protectSlide:true}
         return
       }
       const restore=styleInstruction(text),otherStyle=styleInstruction(local)
@@ -879,7 +879,7 @@ export class WorkspaceRunner {
                 !request.opening &&
                 !request.readOnly &&
                 request.local &&
-                ((scope.mode === 'presentation' && scope.actions.join() === 'text') ||
+                ((scope.mode === 'presentation' && ['text','notes'].includes(scope.actions.join())) ||
                   (scope.mode === 'spreadsheet' &&
                     scope.actions.join() === 'write' &&
                     scope.tableRequest?.kind === 'numbers')) &&

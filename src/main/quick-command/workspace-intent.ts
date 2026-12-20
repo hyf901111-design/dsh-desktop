@@ -17,8 +17,8 @@ import { recentText } from './recent-text'
 import { cellStyle } from './table-appearance'
 import { adjustmentCue } from './slide-adjustment'
 import { possessiveWitness, rankWitness, tableControl, tableRequest } from './table-request'
-import { controlWords } from './workspace-speech'
-import { assignmentProof } from './spoken-assignment'
+import { controlWords, noteAddresses, noteCopy } from './workspace-speech'
+import { assignmentProof, parallelAssignments } from './spoken-assignment'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 
 export const workModes = ['presentation', 'spreadsheet', 'notes'] as const
@@ -204,8 +204,9 @@ export function independentWork(request: WorkRequest, previous: WorkBinding | un
     inquiryOnly(request)
   )
     return false
+  const [first, other] = binding.mode === 'presentation' ? noteAddresses(text, local) : ([text, local] as const)
   if (
-    [text, local].some((s) =>
+    [first, other].some((s) =>
       /如果|要是|接着|然后|再|继续|刚|那|这|之前|先前|上次|上一步|前一|指定|选[区中]|所选|上一|下一|同[一上样]|照着|按照|原[来先]|剩下|上面|下面|它|其[他余]|也|还是|成功|完成|失败|撤|相同|前面|一起|都|等|保留|除了|另外|类似|一样|换回|改回|以此|对应|另一个|刚说|新[的建]/u.test(
         s,
       ),
@@ -227,15 +228,28 @@ export function independentWork(request: WorkRequest, previous: WorkBinding | un
     )
   }
   if (binding.mode !== 'presentation') return false
-  const a = explicitPages(text),
-    b = explicitPages(local)
+  const a = explicitPages(first),
+    b = explicitPages(other)
   if (
     a.length !== 1 ||
     a[0]! <= 0 ||
     !isDeepStrictEqual(a, b) ||
-    ![text, local].every((s) => /第[一二两三四五六七八九十\d]+页/u.test(s))
+    ![first, other].every(
+      (s) => /第[一二两三四五六七八九十\d]+页/u.test(s) || ((afterQuestion || fixedFields) && /封面|首页/u.test(s)),
+    )
   )
     return false
+  if (afterQuestion || fixedFields) {
+    // The edit before this request was not applied. Permit only a
+    // separately supplied literal on the newly specified absolute page.
+    const left = noteCopy(first),
+      right = noteCopy(other)
+    if (left !== undefined || right !== undefined) {
+      const key = (s: string) => s.normalize('NFKC').replace(/[，,。.!！\s]/gu, '')
+      return !!left && !!right && key(left) === key(right)
+    }
+    if (parallelAssignments(text, local)) return true
+  }
   const point = slideRequest(text)
   if (point)
     return (

@@ -42,7 +42,7 @@ export function unfinishedQualification(raw:string){
 
 // The prefix must explicitly ask for a speaker note on an addressed slide.
 // Never parse a reminder to do something else as an instruction to the UI.
-const noteStart=/^((?:(?:麻烦你?|请你?|替我|帮我|给我|先|再|然后|接着)[，,]*)*(?:为|往|在|给)?(?:最后一页|末页|这(?:一|张)?页|当前页|本页|第[一二三四五六七八九十两\d]+页|封面|封底)(?:上|里)?(?:给我|帮我|请|麻烦)?(?:添[加上]?|补[上充]?|加[上个]?|写[上入]?|追加)(?:一|1)?(?:小?段|个|句|条)?([\p{Script=Han}]{0,4})备注)(.*)$/u
+const noteStart=/^((?:(?:麻烦你?|请你?|替我|帮我|给我|先|再|然后|接着)[，,]*)*(?:为|往|在|给)?(?:最后一页|末页|这(?:一|张)?页|当前页|本页|第[一二三四五六七八九十两\d]+页|封面页?|首页|封底页?)(?:上|里)?(?:给我|帮我|请|麻烦)?(?:添[加上]?|补[上充]?|加[上个]?|写[上入]?|追加)(?:一|1)?(?:小?段|个|句|条)?([\p{Script=Han}]{0,4})备注)(.*)$/u
 const noteLabels=new Set(['讲者','演讲','演讲者','演示者','讲解','发言人','放映','演示','演说者'].map(s=>pinyin(s,{toneType:'none'})))
 const reminder=/^(?:[\p{Script=Han}\d]{2,24}(?:的时候|之后|之前|时)[，, ]*)?(?:提醒(?:我|自己|大家)|记得|别忘|注意|请记住|务必)/u
 
@@ -91,6 +91,20 @@ export function titleRequest(text:string,witness:string){
 // address plus an independently witnessed note verb into the same form
 // used by directedNote. Neither reading supplies the other one's payload.
 export function noteAddresses(text:string,local:string){
+  // An ASR can attach the sound of 页 to the next verb. Only repair
+  // the fixed page marker when both readings have the same complete
+  // address, verb and text. Never repair a word inside a note.
+  const marker =
+    /^((?:请你?|帮我|替我|给我|在|往|给|为|麻烦你?){0,4}(?:第[一二三四五六七八九十两\d]+|封面|封底))也(?=(?:添|加|补|追).{0,8}备注)/u
+  const compact = (s: string) => s.replace(/[\s,，。.!！]/gu, '')
+  if (
+    text.includes('备注') &&
+    local.includes('备注') &&
+    compact(text).includes('页') &&
+    marker.test(compact(local)) &&
+    compact(text) === compact(local).replace(marker, '$1页')
+  )
+    local = local.replace(marker, '$1页')
   const parse=(s:string)=>/^((?:在|给|往|为)?(?:最后一|末|当前|本|这[一张]?|第[一二三四五六七八九十两\d]+)页)的?([\p{Script=Han}]{0,4})备注([\p{Script=Han}]{1,3})((?:一|1)(?:段|条|句))(.*)$/u
     .exec(s.replace(/^(?:麻烦你?|请你?|你?帮我|替我|给我|接着|再|先)+/u,'')
       .replace(/^.{1,46}?备注/u,part=>part.replace(/[\s，,。]/gu,'')).replace(/备注[，,。 ]*/u,'备注'))
@@ -122,10 +136,10 @@ export function noteCopy(raw: string) {
   if (!parts || (parts[2] && !noteLabels.has(pinyin(parts[2], { toneType: 'none' })))) return
   const suffix = parts[3]!.trim()
   if (!suffix || !/(?:[加添补]|追加)/u.test(parts[1]!) || reminder.test(suffix.replace(/^[，,：:]\s*/u, ''))) return
-  if (!/^[，,：:「“"]|^(?:内容是|写上|写的是|原文是|就写|写成)/u.test(suffix) && !parts[2]) return
+  if (!/^[，,：:「“"]|^(?:内容是|写上|写好|写的是|原文是|就写|写成)/u.test(suffix) && !parts[2]) return
   const body = suffix
     .replace(/^[，,：:]\s*/u, '')
-    .replace(/^(?:内容是|写上|写的是|原文是|就写|写成)[，,：:]?\s*/u, '')
+    .replace(/^(?:内容是|写上|写好|写的是|原文是|就写|写成)[，,：:]?\s*/u, '')
     .replace(/^(?:“([^“”]+)”|「([^「」]+)」|"([^"]+)")[。.！!]?$/u, (_match, a, b, c) => a ?? b ?? c ?? '')
   if (
     body.length < 2 ||

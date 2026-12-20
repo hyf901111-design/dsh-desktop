@@ -4276,3 +4276,35 @@ it('keeps an explicit plural title operation on the whole deck and a side lookup
   expect(f.presentation.read(key)).toEqual(before)
   expect(f.model).toHaveBeenCalledTimes(2)
 })
+
+it('resolves an independent dictated note only after an unchanged revision, keeping surrounding slides and the prior note', async () => {
+  const { independentWork } = await import('../src/main/quick-command/workspace-intent')
+  const f = trainingSlides()
+  const binding = f.runner.current()
+  const text = '给封面页加一条备注，写上课前备好桌布。'
+  const local = '给封面也加一条备注写上课前备好桌布'
+  const req = { binding, text, local }
+  expect(independentWork(req, binding)).toBe(false)
+  expect(independentWork(req, binding, false, true)).toBe(true)
+  for (const altered of [
+    { ...req, readOnly: true },
+    { ...req, local: local.replace('桌布', '坐垫') },
+    { ...req, local: local.replace('封面也', '第三页') },
+    { ...req, local: local + '等一下' },
+    { ...req, text: '给当前页加备注，写上开场词', local: '给当前页加备注写上开场词' },
+  ])
+    expect(independentWork(altered, binding, false, true)).toBe(false)
+  const before = f.after()
+  await f.say(text, local)
+  const cover = f.after().slides[1]!
+  expect(cover.remark).toContain('课前备好桌布')
+  expect(cover.elements).toEqual(before.slides[1]!.elements)
+  expect(f.after().slides[0]).toEqual(before.slides[0])
+  await f.say('在第四页加一段演讲备注，写上边讲边演示')
+  await f.say('在第四页加个备注，写好展示留影')
+  const notes = f.after().slides[3]!.remark
+  expect(notes).toContain('边讲边演示')
+  expect(notes).toContain('展示留影')
+  expect(f.after().slides[3]!.elements).toEqual(before.slides[3]!.elements)
+  expect(f.model).not.toHaveBeenCalled()
+})

@@ -562,7 +562,7 @@ export async function verifyChanges(doc:WorkDocument,plan:Plan,revision:unknown,
           !before ||
           !Array.isArray(fields) ||
           before.elements.length !== fields.length ||
-          before.notes !== after?.notes
+          (before.notes !== after?.notes && !ops.some(op=>op.slideId===id&&op.op==='notes'&&op.quote===undefined))
         )
           return deny()
         for (const field of before.elements) {

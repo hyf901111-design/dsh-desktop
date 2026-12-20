@@ -456,10 +456,10 @@ it('suspends a quoted change before it can reach either the office or UI planner
   expect(withdrawnRequest('在备注输入前面的操作不算数了')).toBe(false)
 })
 
-it.each(['early', 'late', 'save', 'dependent'] as const)(
+it.each(['early', 'late', 'save', 'dependent', 'field-note', 'field-relative', 'lost-note'] as const)(
   'bounds recovery to an independently addressed queue item after a scope miss (%s)',
   async (when) => {
-    const { UnresolvedWorkScope } = await import('../src/main/quick-command/workspace-intent')
+    const { UnresolvedWorkScope, UnappliedField } = await import('../src/main/quick-command/workspace-intent')
     const binding = { mode: 'presentation', sessionId: 'open', ownerAccountId: 'user', generation: 'v1' }
     let speak!: (text: string, tail?: Promise<void>) => void, fail!: () => void, release!: () => void
     const ready = new Promise<void>((resolve) => {
@@ -472,7 +472,8 @@ it.each(['early', 'late', 'save', 'dependent'] as const)(
     const work = vi.fn(async (r: { text: string; readOnly?: boolean }) => {
       if (r.text.includes('茶园')) {
         await ready
-        if (when === 'save') throw Error('回执未确认')
+        if (when === 'save' || when === 'lost-note') throw Error('回执未确认')
+        if (when.startsWith('field-')) throw new UnappliedField('校验未通过，未写入')
         throw new UnresolvedWorkScope('未确认操作范围')
       }
       return 'ok'
@@ -503,6 +504,8 @@ it.each(['early', 'late', 'save', 'dependent'] as const)(
       speak('把第三页的标题改成茶园管理')
       await vi.waitFor(() => expect(work).toHaveBeenCalledTimes(1))
       speak(
+        when === 'field-note' || when === 'lost-note' ? '给封面页加个备注写上带好工具' :
+        when === 'field-relative' ? '给当前页加个备注写上带好工具' :
         when === 'dependent' ? '把这页的标题改成园艺实习' : '把第四页的标题改成园艺实习',
         when === 'late' ? pending : undefined,
       )
@@ -511,7 +514,7 @@ it.each(['early', 'late', 'save', 'dependent'] as const)(
       await new Promise((r) => setTimeout(r, 10))
       release()
       await vi.waitFor(() => expect(work).toHaveBeenCalledTimes(2))
-      expect(!!work.mock.calls[1]![0].readOnly).toBe(when === 'dependent' || when === 'save')
+      expect(!!work.mock.calls[1]![0].readOnly).toBe(['dependent', 'save', 'field-relative', 'lost-note'].includes(when))
       expect(desktop).not.toHaveBeenCalled()
     } finally {
       fail()
