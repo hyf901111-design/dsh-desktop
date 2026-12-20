@@ -263,6 +263,10 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
     if(!scope.textReceipt||write)throw Error('没有可核对的文字修改')
     return receiptText(doc,scope.textReceipt,scope.recentCheck)
   }
+  if (scope.appendedPage) {
+    if (!write || doc.mode !== 'presentation' || scope.actions.join() !== 'addSlide') deny()
+    return compilePlan({ operations: [{ op: 'addSlide', ...scope.appendedPage }] }, doc, scope, false, true, instruction)
+  }
   if (scope.slideRequest) {
     const result = await resolveSlideRequest(doc, scope.slideRequest, ask)
     if ('answer' in result) return result

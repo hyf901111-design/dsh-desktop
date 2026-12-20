@@ -2811,3 +2811,53 @@ it('never sends disputed copy or a conflicting role to a planner for a guess', a
   expect(f.after()).toEqual(before)
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it('appends a dictated title/body to a real template as one verified page without touching current fields', async () => {
+  const f = trainingSlides()
+  const before = f.after()
+  await f.say(
+    '麻烦在末尾再加1页，标题叫交接流程，正文写领取钥匙后到三楼集合。',
+    '在最后补一张幻灯片标题写交接流程正文是领取钥匙后到三楼集合',
+  )
+  const after = f.after()
+  expect(after.slides.slice(0, -1)).toEqual(before.slides)
+  expect(after.slides).toHaveLength(before.slides.length + 1)
+  const page = f.presentation.inspect(key, after.slides.at(-1)!.id, undefined, undefined, 'siren').currentSlide!
+  expect(page.design?.template).toBe('efund')
+  expect(page.fields!.find((field) => field.role === 'title')?.text).toBe('交接流程')
+  expect(page.fields!.find((field) => field.role === 'body')?.text).toContain('领取钥匙后到三楼集合')
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('blocks a single append when either witness asks for another edition, verb, count, field or placement', async () => {
+  const f = trainingSlides()
+  const text = '最后补一页，标题写云层，正文写高度两千米'
+  const before = f.after()
+  for (const other of [
+    text.replace('云层', '云程'),
+    text.replace('两千', '三千'),
+    text.replace('一页', '两页'),
+    text.replace('最后', '第二页之前'),
+    text.replace('正文', '副标题'),
+    text + '并把首页加粗',
+    text + '晚点再做',
+    '我之前提过' + text,
+    text + '先不做',
+    text + '吗？',
+  ]) {
+    await expect(f.say(text, other)).rejects.toThrow()
+    await expect(f.say(other, text)).rejects.toThrow()
+  }
+  expect(f.after()).toEqual(before)
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('retains punctuation and initial function words inside dictated slide fields', async () => {
+  const f = trainingSlides()
+  const instruction = '再加一页，标题：用户体验，内容：用户离场时，请登记。'
+  await f.say(instruction)
+  const slide = f.after().slides.at(-1)!
+  const page = f.presentation.inspect(key, slide.id, undefined, undefined, 'siren').currentSlide!
+  expect(page.fields!.find((field) => field.role === 'title')?.text).toBe('用户体验')
+  expect(page.fields!.find((field) => field.role === 'body')?.text).toContain('用户离场时，请登记')
+  expect(f.model).not.toHaveBeenCalled()
+})

@@ -6,6 +6,7 @@ import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSerie
 import { chartAgreement, spokenChart, sheetUndoKind, sheetUndoKinds, spokenDestination } from './workspace-tables'
 import { corroboratingColumnRead, slideControl, literalFence, slideRequest, type SlideRequest } from './slide-request'
 import { slideAddress } from './slide-address'
+import { dictatedPage } from './slide-append'
 import { alignTableNames } from './table-agreement'
 import type { ReadSet } from './table-inquiry'
 import { distributiveEdit } from './table-distribution'
@@ -40,6 +41,7 @@ export type WorkScope = {
   recentCheck?:TextCheck
   textReceipt?:TextReceipt
   protectSlide?:boolean
+  appendedPage?: ReturnType<typeof dictatedPage>
   slideRequest?:SlideRequest
   relativePage?:-1|1
   spokenSlide?:string
@@ -263,6 +265,14 @@ export class WorkspaceRunner {
     // unambiguous pair of objects and a safe destination in the live deck.
     if (mode !== 'presentation' && (slideControl(request.text) || slideControl(request.local ?? ''))) return
     if (mode === 'presentation') {
+      const appendedPage = dictatedPage(request.text)
+      const localPage = request.local && dictatedPage(request.local)
+      if (appendedPage || localPage) {
+        if (!appendedPage || !isDeepStrictEqual(appendedPage, localPage) || request.readOnly || inquiryOnly(request)) return
+        const scope = parseScope('{"intent":"edit","actions":["addSlide"]}', request)
+        if (scope?.intent === 'edit' && !scope.selected && !scope.pages.length) return { ...scope, appendedPage }
+        return
+      }
       const check=recentText(request.text)
       const alternate=recentText(request.local??'',true)
       if(check||alternate||recentText(request.text,true)){
