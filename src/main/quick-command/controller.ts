@@ -129,7 +129,11 @@ export class CommandController {
   }
   private unconfirmedEdit(text:string,mode?:string){
     this.workspace?.clearChoice?.()
-    this.clientUI?.clearChoice?.()
+    // A discarded aside cannot change which card was just renamed.
+    // Failed/missing edit references and manual takeover still revoke it.
+    const unrelated = mode === 'research' && !!text.trim() &&
+      !/标题|改名|名字|名称|宽|高|尺寸|大小|增大|缩小|拉长|改[为成]|调整|布局|撤|移动|选中|切换|位置|上一步|停一下|停一停|取消|我来|接管/u.test(text)
+    this.clientUI?.clearChoice?.(unrelated)
     if(workAdmission(text,mode)&&!inquiryOnly({text}))this.workspace?.invalidateUndo?.()
   }
 
@@ -587,8 +591,8 @@ export class CommandController {
     }
   }
 
-  private cancelTasks(keepVoiceReference = false, keepChoice=false) {
-    if(!keepChoice)this.clientUI?.clearChoice?.()
+  private cancelTasks(keepVoiceReference = false, keepChoice=false, retainBoard=false) {
+    if(!keepChoice)this.clientUI?.clearChoice?.(retainBoard)
     this.pending = []
     this.planning.abort()
     this.planning = new AbortController()
@@ -615,7 +619,7 @@ export class CommandController {
       return
     }
     if (text.length > 2000) return this.update({error:true, message:'指令过长，请分段操作'})
-    if (!spoken) this.cancelTasks(false,!!preferClient&&!!this.clientUI?.acceptsChoice?.(text))
+    if (!spoken) this.cancelTasks(false,!!preferClient&&!!this.clientUI?.acceptsChoice?.(text),!!preferClient && !this.task)
     this.latest = text
     // Keep the window context at the end of dictation. An earlier task may
     // move focus before a queued Odyssey command gets its turn.

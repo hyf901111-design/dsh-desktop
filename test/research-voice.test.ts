@@ -1837,3 +1837,37 @@ it.each(['换成工作区分组', '别再继续', '同事说把左栏关上'])(
     }
   },
 )
+
+it.each([true, false])(
+  'a temporarily clipped property question stays a question when the decoder revises it (%s)',
+  async (valid) => {
+    const binding = { mode: 'research' as const, generation: '3', sessionId: 'prior-card', ownerAccountId: 'trial' }
+    const run = vi.fn(async () => '已核对')
+    const workspace = { current: () => binding, run: vi.fn() }
+    const f = commandCapture({ workspace, ui: { run } })
+    const stem = '看一下刚改过高度的那张现在跟之前的高度'
+    const full = stem + '分别是多少'
+    try {
+      startPhrase(f, '看一下')
+      f.emit({ type: 'partial', text: stem + '分' })
+      f.emit({ type: 'partial', text: stem + '别是多少？' })
+      f.emit({ type: 'command-end', commandPcm: Buffer.alloc(600, 3) })
+      f.emit({ type: 'state', state: 'transcribing' })
+      const final = valid ? full : '把左上角那张卡片加宽40像素，纵向别变'
+      f.emit({ type: 'partial', text: final })
+      f.emit({ type: 'utterance', text: final })
+      const stream = f.turns[0]!
+      if (valid) await vi.waitFor(() => expect(stream.finished).toBe(true))
+      stream.receive({ type: 'final', text: final })
+      if (valid) await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1))
+      else {
+        await new Promise((resolve) => setTimeout(resolve, 45))
+        expect(run).not.toHaveBeenCalled()
+      }
+      expect(workspace.run).not.toHaveBeenCalled()
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {
+      f.panel.dispose()
+    }
+  },
+)

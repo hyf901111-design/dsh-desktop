@@ -20,7 +20,7 @@ function setup(){
   const binding=port.current()!
   const client=new ClientInterface(async()=>({token:'r',surface:'research',facts:{page:'研究看板'},fields:{}}),navigate,()=>true,model,port)
   const run=(text:string,local=text,readOnly=false)=>client.run({text,local,readOnly,binding},new AbortController().signal,vi.fn())
-  return {board,run,svc,model,navigate}
+  return {board,run,svc,model,navigate,client}
 }
 it('resolves a full demonstrative as the current selection before looking up partial card names',async()=>{
   const {board,run}=setup()
@@ -959,3 +959,67 @@ it('resolves title alternatives through the same selection even without a retent
   await run('用第一个')
   expect(board.state.artifacts[1]!.title).toBe('边界设定')
 })
+
+it('separates the result of a verified edit from the current selection, including a scoped inverse', async () => {
+  const { board, run, navigate, model } = setup()
+  board.state.artifacts[0]!.x = 460
+  const row = (id: string) => board.state.artifacts.find((c) => c.id === id)!
+  await run(
+    '把上方这俩卡片的高度都统一到二百四十五像素，宽度就维持原样哈',
+    '把上方这俩卡片的高度都统一到245像素，宽度就维持原样哈',
+  )
+  expect([row('a').height, row('b').height, row('d').height]).toEqual([245, 245, 180])
+  expect([row('a').width, row('b').width]).toEqual([380, 320])
+  expect(
+    await run(
+      '现在右边这两张卡片，各自的宽度高度还有名字是多少，帮我瞅瞅',
+      '现在右边两张这卡片各自的宽度高度还有名字是多少帮我瞅瞅',
+    ),
+  ).toMatch(/退货原因.*320.*245.*本周汇总.*260.*180/)
+  await run('把右下角那张卡片名字改成降水预报，宽高就不动了啊')
+  expect(row('d')).toMatchObject({ title: '降水预报', height: 180, width: 260 })
+  expect(board.state.selection.selectedNodeIds).toEqual(['b'])
+  await run('刚改名字的那张卡片宽度加45像素，高度别变啊')
+  expect(row('d')).toMatchObject({ title: '降水预报', width: 305, height: 180 })
+  expect(row('b')).toMatchObject({ title: '退货原因', width: 320, height: 245 })
+  expect(await run('帮我看下刚调过宽度的那张，现在和之前的宽度分别是多少')).toMatch(/降水预报.*305.*260/)
+  await run(
+    '就撤回刚才加宽度那步，新名字和上方那排的高度都保留哈',
+    '就撤回刚才加宽度那步新名字和上方那牌的高度都保留哈',
+  )
+  expect(await run('核对下最后这右侧两张卡片的名字和实际尺寸对不对')).toMatch(/退货原因.*320.*245.*降水预报.*260.*180/)
+  expect(row('a').height).toBe(245)
+  expect(board.state.selection.selectedNodeIds).toEqual(['b'])
+  expect(navigate).not.toHaveBeenCalled()
+  expect(model).not.toHaveBeenCalled()
+})
+
+it.each(['cancel', 'manual', 'wrongField', 'wrongCount', 'unconfirmed', 'swapped', 'readOnly'])(
+  'rejects stale or disputed edit references: %s',
+  async (reason) => {
+    const { board, run, client } = setup()
+    board.state.artifacts[0]!.x = 460
+    await run('把左下角那张卡片名字改成市场观察，宽度和高度不变')
+    if (reason === 'manual') board.state.artifacts[3]!.width -= 2
+    if (reason === 'cancel') client.clearChoice()
+    if (reason === 'unconfirmed')
+      await expect(
+        run('把右下角那张卡片名字改成新闻，尺寸不动', '把右上角那张卡片名字改成新闻，尺寸不动'),
+      ).rejects.toThrow()
+    const before = structuredClone(board.state)
+    const text =
+      (reason === 'wrongField'
+        ? '刚调过高度的那张'
+        : reason === 'wrongCount'
+          ? '刚改过名字的两张'
+          : '刚改过名字的那张') + '卡片宽度增加60像素，高度保持原样'
+    await expect(
+      run(
+        text,
+        reason === 'swapped' ? '刚改过名字的那张卡片宽度增加16像素，高度保持原样' : text,
+        reason === 'readOnly',
+      ),
+    ).rejects.toThrow()
+    expect(board.state).toEqual(before)
+  },
+)

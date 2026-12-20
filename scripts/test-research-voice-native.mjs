@@ -966,7 +966,11 @@ test('keeps UI guidance audio and courtesy questions distinct from commands with
 })
 
 test('keeps scoped canvas observations and preserve clauses for verification against the actual board',()=>{
- for(const body of ['核实一下这六张的标题和各自尺寸，先不改了','把左边的三张加高24个像素，横向不用动啊','把选中这个名字换成停车须知就行，其余的都别动','看看下边那排高度是不是相同','看看它和上方那个收入概览的宽度哪个更宽，差多少像素？','把上面两张的高度调成跟右下那张一样，宽度保持不变','撤回最后一次加宽，之前的改名要保留','刚刚加高的还是撤回吧','上一步变窄的操作请还原','当前这些任务里的组件任务名字是啥占几成你说下','这里有几个插件你说一下吧']){
+ const trailingGuard='请撤回刚才加宽那一步，标题和下面那一排的高度都'
+ assert.equal(native.__testConflict(trailingGuard,trailingGuard+'保留啊'),false)
+ for(const second of [trailingGuard+'不要了',trailingGuard+'保留啊，算了',trailingGuard.replace('加宽','增宽')+'保留啊','请撤回刚才加宽那一步','打开插件'])
+   assert.equal(native.__testConflict(trailingGuard,second),true,second)
+ for(const body of ['把下方那两张卡片高度统一到270像素，宽度维持原样哈','刚换过标题的那张宽度增加35像素高度别变啊','就撤回刚才加高度那步，标题和右边那列的宽度都保留哈','把左上角那张卡片名称设为每日计划宽高就不动了啊','核实一下这六张的标题和各自尺寸，先不改了','把左边的三张加高24个像素，横向不用动啊','把选中这个名字换成停车须知就行，其余的都别动','看看下边那排高度是不是相同','看看它和上方那个收入概览的宽度哪个更宽，差多少像素？','把上面两张的高度调成跟右下那张一样，宽度保持不变','撤回最后一次加宽，之前的改名要保留','刚刚加高的还是撤回吧','上一步变窄的操作请还原','当前这些任务里的组件任务名字是啥占几成你说下','这里有几个插件你说一下吧']){
    assert.equal(native.__testConflict(body,body),false,body)
    for(const end of ['，我没让你执行','，算了别动了','，不对，先停一下']){
       assert.equal(native.__testConflict(body+end,body),true,body+end)

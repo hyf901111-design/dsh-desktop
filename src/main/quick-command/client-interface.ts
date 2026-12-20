@@ -135,7 +135,11 @@ export class ClientInterface {
     expires:number
     expected:Parameters<typeof observed>[1][]
   }
-  clearChoice(){this.question=undefined;this.layout=undefined}
+  clearChoice(retainBoard=false){
+    this.question=undefined
+    this.layout=undefined
+    if(!retainBoard)this.board.forgetTarget()
+  }
   acceptsChoice(text:string){
     if(this.layout&&layoutReview(text)&&this.layout.expires>Date.now())return true
     if(!this.question)return false

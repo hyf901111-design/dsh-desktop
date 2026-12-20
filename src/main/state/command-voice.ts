@@ -1,5 +1,5 @@
 import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
-import { canvasIntent, pendingCanvasGuard } from '../quick-command/canvas-intent'
+import { canvasIntent, canvasHistoryRead, pendingCanvasGuard } from '../quick-command/canvas-intent'
 import { pointedChoice } from '../quick-command/interface-point'
 import { guideIntent, guideReference, pendingGuideQualifier } from '../quick-command/guide-intent'
 import { preservesOtherFields, protectedCover } from '../quick-command/workspace-fields'
@@ -16,7 +16,9 @@ const veto = /不|(?<![分差类级特区识个])别(?!太|$|的(?:都)?(?:照�
 // A complete layout observation can acquire a second subject while ASR
 // rewrites the boundary. Retain the already established *kind* of turn,
 // not its text. No replay, transport or mutation is allowed by this latch.
-function observation(text:string) {
+function observation(text:string, partial=false) {
+  const query=canvasHistoryRead(text,partial)
+  if(query)return query
   if(layoutReview(text))return 'review'
   if(shellFacts(text))return 'layout'
 }
@@ -27,7 +29,7 @@ function possibleRevision(text:string) {
     !/不对/u.test(plain.replace(/对不对/gu,''))
 }
 function vetoTail(text:string,partial=false){
-  if(guideIntent(text)||canvasIntent(text)||partial&&pendingCanvasGuard(text)||qualifiedInterface(text,partial)||partial&&pendingViewQualifier(text))return false
+  if(guideIntent(text)||canvasIntent(text)||partial&&(pendingCanvasGuard(text)||canvasHistoryRead(text,true))||qualifiedInterface(text,partial)||partial&&pendingViewQualifier(text))return false
   if(protectedTableRead(text)||recentMeasure(text)||partial&&pendingTableRead(text))return false
   if(withdrawnRequest(text))return true
   if(partial&&(unfinishedQualification(text)||protectedCover(text,true)))return false
@@ -109,7 +111,7 @@ export class CommandVoice {
 
   partial(text: string) {
     this.prefix = text
-    this.reading ??= observation(text)
+    this.reading ??= observation(text,true)
     this.guard ??= unfinishedViewGuard(text)
     this.guideHold ??= pendingGuideQualifier(text)
     if (this.ended && this.held && !(this.reading&&possibleRevision(text)) && !pendingGuideQualifier(text) && vetoTail(text, true)) this.current?.cancel()

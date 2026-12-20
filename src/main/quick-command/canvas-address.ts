@@ -44,9 +44,22 @@ function band(nodes: Card[], side: Band) {
   return active
 }
 
-function locate({ nodes, selectedIds }: Board, address: Address, origin?: Card): Card[] {
+function locate({ nodes, selectedIds }: Board, address: Address, origin?: Card, previous?: Last): Card[] {
   let rows: Card[]
   switch (address.kind) {
+    case 'receipt': {
+      // A selection can stay elsewhere throughout a voice edit. Only an
+      // acknowledged change at this exact board revision can bind "刚改过…".
+      if (
+        !previous?.fresh ||
+        previous.fields.length !== 1 ||
+        previous.fields[0] !== address.field ||
+        previous.originals.size !== address.count
+      )
+        throw Error('没有对应的上一步变更，请明确说出卡片位置或重新选择')
+      rows = nodes.filter((n) => previous.originals.has(n.id))
+      break
+    }
     case 'all':
       rows = nodes
       break
@@ -92,7 +105,7 @@ function locate({ nodes, selectedIds }: Board, address: Address, origin?: Card):
     throw Error(ambiguous)
   return rows
 }
-type Last = { fields: string[]; originals: Map<string, Card> }
+type Last = { fresh: boolean; fields: string[]; originals: Map<string, Card> }
 type Resolution = { read: string } | { step: BoardEdit }
 const one = (cards: Card[]) => {
   if (cards.length !== 1) throw Error(ambiguous)
@@ -117,10 +130,34 @@ function resolve(board: Board, intent: CanvasIntent, number: (raw: string) => nu
     // BoardControls also requires an identical revision, session and undo ID.
     return { step: { op: 'undo', id: previous.originals.size === 1 ? [...previous.originals.keys()][0] : undefined } }
   }
-  const group = locate(board, intent.subject)
+  const group = locate(board, intent.subject, undefined, previous)
+  if (intent.op === 'history') {
+    const field = intent.field
+    const dimension = field === 'width' ? '宽度' : '高度'
+    return {
+      read: group
+        .map((n) => {
+          const original = previous?.originals.get(n.id)
+          if (!original || original.bounds[field] === n.bounds[field]) throw Error(ambiguous)
+          return (
+            caption(n) +
+            '，当前' +
+            dimension +
+            ' ' +
+            n.bounds[field] +
+            ' 像素，调整前' +
+            dimension +
+            ' ' +
+            original.bounds[field] +
+            ' 像素'
+          )
+        })
+        .join('。'),
+    }
+  }
   if (intent.op === 'compare' || intent.op === 'inspect') {
     if (intent.op === 'compare') {
-      const other = one(locate(board, intent.other, one(group)))
+      const other = one(locate(board, intent.other, one(group), previous))
       if (group.includes(other)) throw Error(ambiguous)
       group.push(other)
     }
@@ -153,13 +190,13 @@ function resolve(board: Board, intent: CanvasIntent, number: (raw: string) => nu
     return { step: { op: 'update', id: node.id, selection: [...board.selectedIds], fields: { title: intent.value } } }
   }
   const { field } = intent
-  const ref = intent.op === 'match' ? one(locate(board, intent.other)) : undefined
+  const ref = intent.op === 'match' ? one(locate(board, intent.other, undefined, previous)) : undefined
   if (ref && group.includes(ref)) throw Error('参照卡片也在修改范围内，请重新指定范围')
   const shift = intent.op === 'delta' ? intent.direction * number(intent.amount) : 0
   if (intent.op === 'delta' && (!Number.isInteger(shift) || !shift)) throw Error('请说清要增减的像素数')
   const changes = group.map((node) => {
     const schema = node.capabilities?.fields?.[field]
-    const value = ref ? ref.bounds[field] : node.bounds[field] + shift
+    const value = intent.op === 'set' ? number(intent.amount) : ref ? ref.bounds[field] : node.bounds[field] + shift
     if (
       schema?.type !== 'number' ||
       !Number.isInteger(value) ||
@@ -213,7 +250,7 @@ export function resolveCanvas(
     // Equivalent numbers are permitted, implicit changes of field,
     // reference or direction are not, even when two cards have equal sizes.
     const normalize = ({witnessOnly: _witness, ...i}: CanvasIntent) =>
-      i.op === 'delta' ? { ...i, amount: number(i.amount) } : i
+      i.op === 'delta' || i.op === 'set' ? { ...i, amount: number(i.amount) } : i
     if (!isDeepStrictEqual(normalize(primary), normalize(secondary)) || !isDeepStrictEqual(resolved, witness))
       throw Error(conflict)
   }

@@ -162,6 +162,13 @@ static bool CanvasObservationCandidate(NSString *intent) {
       if ([query rangeOfString:@"改|换成|调[整成为]|设置|别(?![的]|$|[说读报]|[几有是])|不(?!是)|撤[销消回]|退回|点击|按下|打开|关闭|关掉|挪|增加|拉高|加宽|加高|然后|再把" options:NSRegularExpressionSearch].location==NSNotFound)
         return true;
     }
+    // Keep a property guard after an explicit canvas edit. No address,
+    // literal or constraint is resolved from provisional speech here.
+    if ([intent rangeOfString:@"^(?:(?!别|不|没|怎么|要不要|等等|是否|考虑|或者).){0,14}(?:[上下左右](?:边|侧|面|方|角|上|下|那|这)|(?:刚刚?|刚才|上一步|上次)(?:改|调整?|修改|换|设置?)(?:了|过)?(?:主?标题|名字|名称|宽度?|高度?))(?:(?!别|不|没|是否|等等).){0,22}(?:改为|改成|设成|设为|统一到|统一为|调到|调整到|加|增加|减|减少)(?:(?!别|不|没|是否|等等).){1,25}(?:宽高|宽度和高度|尺寸|宽度?|高度?|横向|纵向|位置|名称|标题)(?:的)?(?:都|可|也|就|全){0,3}(?:(?:别|不用|不必|无需|不要|不)(?:再)?(?:动|改动?|变动?|调整)|(?:保持|维持)(?:不变|原样)|照旧|保留)了?[啊呀吧哦哈]{0,3}$"
+                  options:NSRegularExpressionSearch].location!=NSNotFound)
+      return true;
+    if ([intent rangeOfString:@"^(?:就|只|帮我|请|先){0,4}(?:撤[销消回]|退回|回退|还原)(?:上一步|刚才|刚刚|上次)的?(?:那次)?(?:加宽|增宽|缩窄|加高|增高|降低|增加宽|增加高|减小宽|减小高)度?的?(?:那|这)?一?(?:步|次|下|操作)(?:(?:新|原来|刚改的)?(?:名字|标题|名称)(?:跟|和|与|还有))?(?:[上下左右](?:方|边|面|侧)?的?(?:那|这)?一?[行列排牌])?的?(?:宽度|高度)(?:都|也|得|要|给我){0,3}(?:保留|留着|不动|保持原样)[啊呀哦哈吧]*$" options:NSRegularExpressionSearch].location!=NSNotFound)
+      return true;
     if ([intent rangeOfString:@"^(?:帮我|请你?|给我|麻烦你?|就|先|只|再|把|将){0,6}(?:当前|现在|我|已)?(?:选中|圈选|[左右上下][上下角边面头侧方的那这一排一行列1]).{1,28}(?:改成|设成|调整?成|改为|换成|加高|拉高|加宽|降低|缩窄|增宽|增高).{1,28}(?:宽度|高度|纵向|横向|位置|名称|标题|其他|其它|其余|剩下)(?:的)?(?:内容|卡片|字段)?(?:都|可|也|啥|全|什么){0,3}(?:别|不用|不必|无需|不要|不)(?:动|改动?|变动?|调整)了?[啊呀吧哦哈]{0,3}$"
                   options:NSRegularExpressionSearch].location!=NSNotFound &&
         [intent rangeOfString:@"^(?:(?!别|不|没|怎么|要不要|等等|是否|考虑).)+(?:别|不(?:用|必|要)?|无需)(?:动|改动?|变动?|调整)了?[啊呀吧哦哈]{0,3}$" options:NSRegularExpressionSearch].location!=NSNotFound)
@@ -469,6 +476,29 @@ static bool CommandCaution(NSString *words) {
 // verb in a dictated question. Require the other local reading to already
 // have the exact field address and the real verb. This only preserves a
 // stream, never edits either final transcript or dismisses a withdrawal.
+// During the silence boundary the last preservation clause can
+// still lack its final verb. Hold only a literal prefix which already
+// contains the complete operation. A replacement or omitted clause
+// in the final MUST NOT consume that permission.
+static NSString *PendingCanvasLimit(NSString *draft) {
+  if (!draft.length || draft.length>100) return nil;
+  NSCharacterSet *pauses=[NSCharacterSet characterSetWithCharactersInString:@"，,、。 \t\n"];
+  NSString *s=[[draft componentsSeparatedByCharactersInSet:pauses] componentsJoinedByString:@""];
+  if ([s rangeOfString:@"[宽高]度(?:都|也|得|要|给我){0,3}(?:保(?:持原?)?|留)?$" options:NSRegularExpressionSearch].location==NSNotFound) return nil;
+  for (NSString *tail in @[@"保留",@"留着",@"留",@"着",@"保持原样",@"原样",@"样"]) {
+    NSString *full=[s stringByAppendingString:tail];
+    if (CanvasObservationCandidate(full) && !CommandCaution(full)) return s;
+  }
+  return nil;
+}
+
+static bool FulfilledCanvasLimit(NSString *draft, NSString *final) {
+  if (!draft.length) return true;
+  NSCharacterSet *pauses=[NSCharacterSet characterSetWithCharactersInString:@"，,、。 \t\n!！"];
+  NSString *s=[[final componentsSeparatedByCharactersInSet:pauses] componentsJoinedByString:@""];
+  return [s hasPrefix:draft] && s.length>draft.length && CanvasObservationCandidate(s) && !CommandCaution(final);
+}
+
 static bool ConflictingCommand(NSString *text, NSString *witness) {
   if (!CommandCaution(text)) return false;
   if (!witness.length || text.length > 140 || witness.length > 140) return true;
@@ -678,6 +708,8 @@ struct CommandSpeech {
 @property(nonatomic) BOOL clearSpeech;
 @property(nonatomic) BOOL caution;
 @property(nonatomic) BOOL calculationOnly;
+@property(nonatomic,copy) NSString *limitDraft;
+@property(nonatomic,copy) NSString *limitAlternate;
 @property(nonatomic, copy) NSString *state;
 @property(nonatomic) BOOL finished;
 @property(nonatomic) BOOL tapInstalled;
@@ -1026,8 +1058,11 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   const bool qualified = CalculationLimit(session.transcript,true);
   const bool candidate = session.confidence >= .60 && CalculationLimit(session.candidate,true);
   session.calculationOnly = submit && (qualified || candidate);
-  session.caution = submit && ((!qualified && ConflictingCommand(session.transcript, session.confidence >= .60 ? session.candidate : nil)) ||
-      (session.confidence >= .60 && !candidate && ConflictingCommand(session.candidate, session.transcript)));
+  const bool warned = submit && !qualified && ConflictingCommand(session.transcript, session.confidence >= .60 ? session.candidate : nil);
+  const bool alternate = submit && session.confidence >= .60 && !candidate && ConflictingCommand(session.candidate, session.transcript);
+  session.limitDraft = warned ? PendingCanvasLimit(session.transcript) : nil;
+  session.limitAlternate = alternate ? PendingCanvasLimit(session.candidate) : nil;
+  session.caution = (warned && !session.limitDraft) || (alternate && !session.limitAlternate);
   session.candidate = nil;
   session.confidence = 0;
   session.clearSpeech = NO;
@@ -1232,7 +1267,9 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     VoiceEvent event;
     // Once the provisional transcript vetoes this clip, a revised local
     // final must not revive it simply by changing the leading verb.
-    const BOOL conflict = ((session.caution && !CommandCaution(text)) ||
+    const BOOL conflict = (!FulfilledCanvasLimit(session.limitDraft,text) ||
+        !FulfilledCanvasLimit(session.limitAlternate,text) ||
+        (session.caution && !CommandCaution(text)) ||
         (session.calculationOnly && !CalculationLimit(text,false))) &&
         [text rangeOfString:@"^(?:停止监听|别听了|停止|取消|停一下)[。！!]*$"
                     options:NSRegularExpressionSearch].location == NSNotFound;
@@ -1757,7 +1794,8 @@ static napi_value TestConflictingCommand(napi_env env, napi_callback_info info) 
   NSString *draft = StringArgument(env, values[0], "draft", 512); if (!draft) return nullptr;
   NSString *witness = StringArgument(env, values[1], "witness", 512); if (!witness) return nullptr;
   napi_value result;
-  napi_get_boolean(env, ConflictingCommand(draft, witness), &result);
+  NSString *limit=PendingCanvasLimit(draft);
+  napi_get_boolean(env, limit ? !FulfilledCanvasLimit(limit,witness) : ConflictingCommand(draft, witness), &result);
   return result;
 }
 

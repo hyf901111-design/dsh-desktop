@@ -10,6 +10,7 @@ export type Address =
   | { kind: 'corner'; x: '左' | '右'; y: '上' | '下' }
   | { kind: 'selection'; count?: number }
   | { kind: 'all'; count?: number }
+  | { kind: 'receipt'; field: Axis | 'title'; count: number }
   | { kind: 'name'; name: string; side?: Side }
 type Dimension = { field: Axis; direction: 1 | -1 }
 type Action =
@@ -17,6 +18,8 @@ type Action =
   | { op: 'compare'; subject: Address; other: Address; field: Axis }
   | { op: 'match'; subject: Address; other: Address; field: Axis }
   | { op: 'rename'; subject: Address; value: string }
+  | { op: 'set'; field: Axis; subject:Address; amount:string }
+  | { op: 'history'; field: Axis; subject: Extract<Address,{kind:'receipt'}> }
   | ({ op: 'delta'; subject: Address; amount: string } & Dimension)
   | ({ op: 'revert' } & Dimension)
 
@@ -30,6 +33,13 @@ function target(s: string, read = false): Address | undefined {
   const number = counted.exec(address)
   const count = number?.[1] === '俩' ? 2 : number?.[1] ? spokenOrdinal(number[1]) : number ? 1 : undefined
   const key = (number ? address.slice(0, number.index) : address).replace(/的$/u, '')
+  // The field in "the one I just renamed" is an address, not an
+  // instruction to rename anything or a synonym for current selection.
+  const prior =
+    /^(?:刚刚?|刚才|上一步|上次)(?:刚|才|把)?(?:改|调整?|修改|换|设置?|加|减)(?:了|过)?(主?标题|名字|名称|宽度?|高度?)$/u.exec(
+      key,
+    )
+  if (prior && count) return { kind: 'receipt', field: /标题|名/u.test(prior[1]!) ? 'title' : axis(prior[1]!), count }
   if (/^(?:当前|我|已|刚刚|刚才|现在|手动){0,4}(?:选中|圈选|选定|我选|手选)(?:项|的)?$/u.test(key))
     return { kind: 'selection', count }
   if (read && /^(?:[它他她]|这张|这一个)$/u.test(s)) return { kind: 'selection', count: 1 }
@@ -53,15 +63,15 @@ function diff(verb: string): Dimension {
 const tail = /(?:就好|就行了?|就可以了?|就够了?|即可|谢谢)?[了哦哈啊呀嘛呗吧]{0,3}$/u
 const lead = /^(?:哎|哦|嗯|好|对了|请你?|你?帮我|麻烦你?|替我|给我|先|接着|再|就|只|直接|在当前(?:画布|看板)上){0,7}/u
 const protectedScope =
-  /(其他|其它|别的|其余|剩下|别处|宽度?|高度?|纵向|横向|标题|位置|名称|名字)(?:的)?(?:内容|卡片|东西|字段)?(?:啥|什么|全|都|也|可|就){0,3}(?:(?:别|不用|不要|不必|不许|无需|不)(?:再|去)?(?:动|改动?|变动?|调整)|保持(?:不变|原样)|照旧|保留)(?:了)?$/u
+  /(其他|其它|别的|其余|剩下|别处|宽高|宽度和高度|尺寸|宽度?|高度?|纵向|横向|标题|位置|名称|名字)(?:的)?(?:内容|卡片|东西|字段)?(?:啥|什么|全|都|也|可|就){0,3}(?:(?:别|不用|不要|不必|不许|无需|不)(?:再|去)?(?:动|改动?|变动?|调整)|(?:保持|维持)(?:不变|原样)|照旧|保留)(?:了)?$/u
 
 // A preservation clause can narrow a fully specified request. It cannot
 // supply the missing action or turn a withdrawal into permission to edit.
-function literalIntent(raw: string): Action | undefined {
+function literalIntent(raw: string): CanvasIntent | undefined {
   if (
     !raw ||
     raw.length > 172 ||
-    /隐私|机密|私钥|银行卡|身份证|口令|密钥|付款|指令|粘贴|复制|打印|社交|草稿|文件|表格|文档|文本框|网页|演示|幻灯|图片|图像|笔记|窗口|屏幕|浏览器|页签|侧栏|侧[边面]栏|菜单|知识库|PPT|密码|支付|验证码|授权|转账|提交|发送|发给|删除|如果|要是|的话|算了|不对|算啦|我说|[他她]说|听说|听到|建议|告诉[他她]|有人|同事|朋友|刚才说|等一下|先停|取消|说错|开玩笑|假如|先别|停一下|别听/iu.test(
+    /隐私|机密|私钥|银行卡|身份证|口令|密钥|付款|指令|粘贴|复制|打印|社交|草稿|文件|表格|文档|文本框|网页|演示|幻灯|图片|图像|笔记|窗口|屏幕|浏览器|页签|侧栏|侧[边面]栏|菜单|知识库|PPT|密码|支付|验证码|授权|转账|提交|发送|发给|删除|如果|要是|的话|算了|(?<!对)不对|算啦|我说|[他她]说|听说|听到|建议|告诉[他她]|有人|同事|朋友|刚才说|等一下|先停|取消|说错|开玩笑|假如|先别|停一下|别听/iu.test(
       raw,
     )
   )
@@ -72,6 +82,16 @@ function literalIntent(raw: string): Action | undefined {
     .replace(tail, '')
   // A spoken selection can precede or follow its reporting verb. Accept
   // only an anchored set of fields and keep this path strictly read-only.
+  const changeReport =
+    /^(?:请|帮我|看一?下|看看|核对一?下|查一?下|读一?下|说一?下|告诉我){0,4}(.{4,23}?)(?:的)?(?:目前|现在|当前|之前|原来)(?:跟|和|与|以及)(?:之前|原来|现在|目前|当前)的?(宽度|高度)(?:分别|各自|都)?(?:是|有)?(?:多少|几|多大|多高|多宽)(?:个?像素)?$/u.exec(
+      words,
+    )
+  if (changeReport) {
+    const subject = target(changeReport[1]!),
+      field = axis(changeReport[2]!)
+    if (subject?.kind === 'receipt' && subject.field === field) return { op: 'history', field, subject }
+    return
+  }
   const selected = words.match(
     /^(?:(?:请|帮我)?(?:看一?下|看看|念|读|查|核对|说|报|告诉我)(?:一下|下|一遍|出来)?(?:把|将)?|把|将)?(.{2,27}?)(?:的|叫(?:什么|啥)?)?((?:名称|标题|名字|宽高|高度|宽度|尺寸)(?:(?:和|跟|以及|还有|与)?(?:名称|标题|名字|宽高|高度|宽度|尺寸)){0,3})(?:各自|分别|都)?(?:念|读|报|核对|说|告诉我|是(?:啥|什么)|有多[宽高大])?(?:出来|一下|一遍|给我|下)?$/u,
   )
@@ -79,6 +99,22 @@ function literalIntent(raw: string): Action | undefined {
     const subject = target(selected[1]!, true)
     if (subject?.kind === 'selection')
       return { op: 'inspect', subject, ...(!/宽|高|尺寸/u.test(selected[2]!) && { titleOnly: true as const }) }
+  }
+  // A request may name a band first, with the request to report at
+  // either end. Consume all property words; a title never supplies a verb.
+  const summary =
+    /^(?:(?:请|帮我|给我|看一?下|看看|核对(?:一?下)?|检查|确认|说一?下|查一?下|瞅瞅|报一?下){1,4})?(?:最后|现在|目前|当前)?(?:这|那)?(.{2,19}?)(?:的|各自|分别|都|现在|实际){0,5}((?:(?:的|和|与|以及|还有|跟)?(?:实际)?(?:名字|名称|标题|尺寸|大小|宽高|高度|宽度)){1,5})(?:各自|分别|都)?(?:是多少|都是多少|是啥|是什么|对不对|是不是一致)?(?:帮我|给我)?(?:瞅瞅|看一?下|看看|核对一?下|说一?下|报一?下)?$/u.exec(
+      words,
+    )
+  if (summary && /瞅瞅|看|查|核对|检查|确认|说|报|多少|是啥|是什么|对不对/u.test(words)) {
+    const subject = target(summary[1]!.replace(/(?<=[张块个])这(?=卡片|组件)/u, ''), true)
+    if (
+      subject &&
+      (subject.kind === 'edge' || subject.kind === 'corner') &&
+      /名|标题/u.test(summary[2]!) &&
+      /宽|高|尺寸|大小/u.test(summary[2]!)
+    )
+      return { op: 'inspect', subject }
   }
   const reading = /^(?:看[一]?看|看|查查|查|核[对实]|确认|检查|报|念|说|读)(?:一下|下|一遍)?/u.exec(words)
   if (reading) {
@@ -119,11 +155,24 @@ function literalIntent(raw: string): Action | undefined {
     return
   }
   if (
-    /[?？吗呢]|咋|怎么|能不能|可不可以|是不是|有没|能否|可能|大概|好像|似乎|或[者是]|要不|不知|商量|本来|希望|打算|我想|要不要|考虑|不用了|不必了|别动了哈$/u.test(
+    /不对|[?？吗呢]|咋|怎么|能不能|可不可以|是不是|有没|能否|可能|大概|好像|似乎|或[者是]|要不|不知|商量|本来|希望|打算|我想|要不要|考虑|不用了|不必了|别动了哈$/u.test(
       raw,
     )
   )
     return
+  // In "撤回刚才的加宽，名字和上边的高度保留" only the previous
+  // dimension may change. The protected axis is checked here, every
+  // unchanged card and field is verified on the post-edit inspection.
+  const undoStep =
+    /^(?:撤[销消回]|退回|还原|回退)(?:上一步|刚才|刚刚|上次)的?(?:那次)?(加宽|增宽|缩窄|加高|增高|降低|增加宽|增加高|减小宽|减小高)度?的?(?:那|这)?一?(?:步|次|下|操作)(?:(?:新|原来|刚改的)?(?:名字|标题|名称)(?:跟|和|与|还有))?(?:[上下左右](?:方|边|面|侧)?的?(?:那|这)?一?[行列排牌])?的?(宽度|高度)(?:都|也|得|要|给我){0,3}(?:保留|留着|不动|保持原样)$/u.exec(
+      words,
+    )
+  if (undoStep) {
+    const dim = diff(undoStep[1]!)
+    if (dim.field !== axis(undoStep[2]!))
+      return { op: 'revert', ...dim, ...(words.includes('牌') ? { witnessOnly: true as const } : {}) }
+    return
+  }
   const inverse =
     /^(?:退回|撤回|撤[销消]|还原|回退)(?:上|最后|刚才|刚刚)(?:一|那|这)?(?:次|下|步)(?:的)?(加高|拉高|增高|加宽|增宽|变窄|缩窄|降低|变矮)(?:操作)?(?:就行|就好)?(?:(?:之前|先前|原来)(?:的)?(?:改名|等宽|等高|标题|宽度|高度|调整|位置|尺寸|名称|改动|修改|和|何|跟|与|还有){1,8}的?(?:都|也)?(?:要|得|给我)?(?:保留|留着|不动))?$/u.exec(
       words,
@@ -143,6 +192,27 @@ function literalIntent(raw: string): Action | undefined {
   if (/不|没|别|取消|重新|再把|然后|接着|如果|顺便|同时|错误|等会|算了|撤回|停一停/u.test(head)) return
   const protectedField =
     guard && (/宽|高|向/u.test(guard[1]!) ? axis(guard[1]!) : /名|标题/u.test(guard[1]!) ? 'title' : undefined)
+  const protectedBoth = !!guard && /^(?:宽高|宽度和高度|尺寸)$/u.test(guard[1]!)
+  if (!protectedBoth) {
+    const value =
+      /^(.{2,30}?)的?(宽度?|高度?)(?:统一|全部|都|分别|各自|一起|再|先|也|给我){0,3}(调到|调整到|设为|设置成|改成|改为|设成|统一到|统一为|增加|加上|加|减少|减去|减)([一二两三四五六七八九十百千零0-9]{1,8})个?(?:像素|px)$/iu.exec(
+        head,
+      )
+    if (value) {
+      const subject = target(value[1]!),
+        field = axis(value[2]!),
+        amount = value[4]!
+      if (
+        subject &&
+        field !== protectedField &&
+        (subject.kind === 'receipt' || subject.kind === 'edge' || (guard && subject.kind === 'corner'))
+      ) {
+        if (/加|减/u.test(value[3]!))
+          return { op: 'delta', subject, field, amount, direction: /加/u.test(value[3]!) ? 1 : -1 }
+        return { op: 'set', subject, field, amount }
+      }
+    }
+  }
   const align =
     /^(.{1,32}?)(?:的)?(宽度?|高度?)(?:都|统一|全部|一起|给我|也){0,3}(?:调[整改]?|改|弄|设[置]?|变)(?:到|为|成)(?:跟|与|和)(.{2,28}?)(?:的)?(宽度?|高度?)?(?:相同|一样|一致|相等)$/u.exec(
       head,
@@ -154,6 +224,7 @@ function literalIntent(raw: string): Action | undefined {
     if (
       subject &&
       other &&
+      !protectedBoth &&
       field !== protectedField &&
       (!align[4] || field === axis(align[4])) &&
       (subject.kind === 'edge' || (subject.kind === 'selection' && (subject.count ?? 0) > 1) || guard)
@@ -170,6 +241,7 @@ function literalIntent(raw: string): Action | undefined {
       change = diff(delta[3]!)
     if (
       subject &&
+      !protectedBoth &&
       protectedField !== change.field &&
       (!delta[2] || (/左右|横/u.test(delta[2]) ? 'width' : 'height') === change.field)
     )
@@ -179,20 +251,29 @@ function literalIntent(raw: string): Action | undefined {
   // Literal names use the original string. Only a delimited, complete
   // preservation suffix permits stripping a spoken trailing filler.
   if (guard && protectedField !== 'title') {
+    const plainName = (s: string) =>
+      s.replace(
+        /(?:“([\p{L}\p{N}]{2,46})”|「([\p{L}\p{N}]{2,46})」|"([\p{L}\p{N}]{2,46})"|《([\p{L}\p{N}]{2,46})》)$/u,
+        (_match, a, b, c, d) => a || b || c || d,
+      )
+    const phrase = plainName(targetPhrase)
     const name =
-      /^(.{1,26}?)(?:的)?(?:主?标题|名称|名字)(?:更改|修改|改|换|设[置]?)(?:为|成)([\p{L}\p{N}]{2,46})$/u.exec(head)
+      /^(.{1,26}?)(?:的)?(?:主?标题|名称|名字)(?:更改|修改|改|换|设[置]?)(?:为|成)([\p{L}\p{N}]{2,46})$/u.exec(
+        plainName(head),
+      )
     if (
       !name ||
       !raw.includes(name[2]!) ||
-      (!targetPhrase.endsWith(name[2]!) &&
+      (!phrase.endsWith(name[2]!) &&
         !/^(?:就行了?|就好|即可|就可以了?)[哦哈啊呀吧]*$/u.test(
-          targetPhrase.slice(targetPhrase.lastIndexOf(name[2]!) + name[2]!.length),
+          phrase.slice(phrase.lastIndexOf(name[2]!) + name[2]!.length),
         )) ||
       /需要|确认|继续|试试|看看|动|保留|打开|换成|改成|留着|叫做|完成|就好|就行|改为|[啊吧呀哈哦呗]$/u.test(name[2]!)
     )
       return
     const subject = target(name[1]!)
-    if (subject?.kind === 'selection' && (subject.count ?? 1) === 1) return { op: 'rename', subject, value: name[2]! }
+    if (subject?.kind === 'corner' || (subject?.kind === 'selection' && (subject.count ?? 1) === 1))
+      return { op: 'rename', subject, value: name[2]! }
   }
 }
 
@@ -226,12 +307,24 @@ export function canvasIntent(raw:string):CanvasIntent|undefined{
 // Keep uncertain samples on-device until the qualifier is finished.
 // Reuse the object resolver's grammar to prove a completion is possible.
 // No partial prefixes can be dispatched and a lost objection stays lost.
+// A streaming recognizer can briefly drop one syllable in “分别是多少”.
+// A complete timestamp pair + property already fixes a read-only target.
+// Carry its identity while waiting; only a full question may be answered.
+export function canvasHistoryRead(raw:string,partial=false){
+ if(raw.length>100||!/(?:之前|原来)/u.test(raw)||!/(?:现在|目前|当前)/u.test(raw))return
+ const tail=/(?:宽度|高度)(?:各自?|分别?|别|都)?(?:是|有)?(?:多[少大高宽]?|几)?[?？]*$/u
+ const compact=raw.replace(/[\s，,。！!]/gu,'')
+ const question=partial?compact.replace(tail,match=>match.slice(0,2)+'是多少'):raw
+ const ask=literalIntent(question)
+ if(ask?.op==='history')return 'measured-'+ask.field+'-'+ask.subject.count
+}
+
 export function pendingCanvasGuard(raw:string){
  if(raw.length>160)return
  const plain=raw.replace(/[\s，,。!！]/gu,'')
- const unfinished=/(?:是不(?:是(?:一|相|等)?)?|(?:纵向|横向|宽度?|高度?|位置|标题|名字|名称|其它|其它的|其他|其他的|其余)(?:内容|字段|卡片)?(?:可|也|全|都|啥|什么){0,3}(?:别|不[用必许要]?|无需)|(?:就|先)不再?)$/u.exec(plain)
+ const unfinished=/(?:[宽高]度(?:都|也|得|要|给我){0,3}(?:保(?:持原?)?|留)?|是不(?:是(?:一|相|等)?)?|(?:纵向|横向|宽高|宽度?|高度?|尺寸|位置|标题|名字|名称|其它|其它的|其他|其他的|其余)(?:内容|字段|卡片)?(?:可|也|全|都|就|啥|什么){0,3}(?:别|不[用必许要]?|无需)|(?:就|先)不再?)$/u.exec(plain)
  if(!unfinished)return
- for(const tail of ['是一样','相同','样','同','高','宽','用动','动','改','保留','变']){
+ for(const tail of ['是一样','相同','样','同','高','宽','用动','动','改','保留','留着','保持原样','留','着','变']){
    const possible=canvasIntent(plain+tail)
    if(possible&&!canvasIntent(plain))return plain
  }

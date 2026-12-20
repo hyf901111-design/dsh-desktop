@@ -495,7 +495,19 @@ export class BoardControls {
       text,
       local,
       dimension,
-      this.previous,
+      this.previous &&
+        sameBinding(this.previous.binding, binding) &&
+        this.previous.revision === before.revision &&
+        this.previous.actionId === before.undoActionId
+        ? {
+            ...this.previous,
+            fresh:
+              !!this.lastEdit &&
+              this.lastEdit.revision === before.revision &&
+              sameBinding(this.lastEdit.binding, binding) &&
+              Date.now() - this.lastEdit.at < 90_000,
+          }
+        : undefined,
       !request.readOnly && before.writable && !request.confirmed ? binding : undefined,
     )
     const answer = request.confirmed
