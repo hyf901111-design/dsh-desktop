@@ -113,6 +113,31 @@ export function noteAddresses(text:string,local:string){
   return [target+a[5],target+b[5]] as const
 }
 
+// An explicitly supplied sentence is copy, not a prompt for generating
+// notes. Return a negative match on incomplete/ambiguous dictation so
+// a failed comparison cannot fall back to unconstrained composition.
+export function noteCopy(raw: string) {
+  if (raw.length > 240 || !raw.includes('备注')) return
+  const parts = noteStart.exec(raw.trim().replace(/^.{1,55}?备注/u, (s) => s.replace(/[\s。，,]/gu, '')))
+  if (!parts || (parts[2] && !noteLabels.has(pinyin(parts[2], { toneType: 'none' })))) return
+  const suffix = parts[3]!.trim()
+  if (!suffix || !/(?:[加添补]|追加)/u.test(parts[1]!) || reminder.test(suffix.replace(/^[，,：:]\s*/u, ''))) return
+  if (!/^[，,：:「“"]|^(?:内容是|写上|写的是|原文是|就写|写成)/u.test(suffix) && !parts[2]) return
+  const body = suffix
+    .replace(/^[，,：:]\s*/u, '')
+    .replace(/^(?:内容是|写上|写的是|原文是|就写|写成)[，,：:]?\s*/u, '')
+    .replace(/^(?:“([^“”]+)”|「([^「」]+)」|"([^"]+)")[。.！!]?$/u, (_match, a, b, c) => a ?? b ?? c ?? '')
+  if (
+    body.length < 2 ||
+    body.length > 116 ||
+    /生成|帮我|替我|补充一下|写一|用.{1,5}语气|优化|润色|扩写|根据|参考|按照|改写|\d+字|字以内|保留|换成|原样|[“”「」"<>]|撤[销回]|不对|算了|取消|别改|先别|不要|不许|不必|停一|删除|点击|复制|追加|改[为成]|上传|支付|密码|发送|转账|打开|切换|[?？]|然后|顺便|接着|另外|再把|第.{1,4}页|字号|标题|修改|替换|不算|错了/u.test(
+      body,
+    )
+  )
+    return false
+  return body
+}
+
 export function directedNote(raw:string){
   if(raw.length>360||!raw.includes('备注'))return
   // A short pause between the verb and the page number can look like a

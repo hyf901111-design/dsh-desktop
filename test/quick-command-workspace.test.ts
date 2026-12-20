@@ -3768,3 +3768,31 @@ it('never guesses the scale of money, weight or duration from raw numbers', asyn
     await expect(f.say(s)).rejects.toThrow()
   expect(f.snapshot()).toEqual(before)
 })
+
+it('treats Chinese particles as speech outside a heading but preserves words, quotes and digits', async () => {
+  const f = trainingSlides(),
+    title = () => f.view(2).find((e) => e.role === 'title')?.text
+  await f.say('第三页标题改成春季实习计划吧。', '第三页标题改成春季实习计划吧')
+  expect(title()).toBe('春季实习计划')
+  await f.say('把第三页标题换成海边小酒吧')
+  expect(title()).toBe('海边小酒吧')
+  await f.say('把第三页标题改成“我们出发吧”')
+  expect(title()).toBe('我们出发吧')
+  await f.say('把第3页左栏的正文改成准备5张登记表', '把第三页左蓝的正文改成准备 5张登记表')
+  expect(f.view(2).find((e) => e.role === 'body' && e.area === 'left')?.text).toBe('准备5张登记表')
+  await expect(f.say('第三页左栏正文改成需要7张登记表', '第三页左蓝正文改成需要8张登记表')).rejects.toThrow()
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('keeps dictated speaker notes literal and never invents a replacement for disputed copy', async () => {
+  const f = trainingSlides()
+  const before = f.after()
+  await f.say('给第四页加个讲者备注，邀请一位来宾上台。', '给第4页加个讲者备注邀请一位来宾上台')
+  expect(f.after().slides[3]!.remark).toContain('邀请一位来宾上台')
+  expect(f.after().slides.slice(0, 3)).toEqual(before.slides.slice(0, 3))
+  const now = f.after()
+  await expect(
+    f.say('给第四页加一条演讲者备注，试着现场展示', '给第四页加一条演讲者备注，试着现场演示'),
+  ).rejects.toThrow()
+  expect(f.after()).toEqual(now)
+  expect(f.model).not.toHaveBeenCalled()
+})

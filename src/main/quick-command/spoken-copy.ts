@@ -5,8 +5,8 @@ import { fieldEdits } from './workspace-fields'
 // Keep the page and the verb out of copy matching. parseScope separately
 // verifies the two ordinals against each other and the actual page list.
 const frame =
-  /^((?:麻烦你?|请你?|你?帮我|给我|替我|先|再|把|将|在|[,，]){0,6}(?:(?:第[零一二三四五六七八九十两\d]{1,3}页|封面|首页|封底|当前页|本页|这页)的?)?)(?:(\p{Script=Han}{2})的?)?(主标题|大标题|副标题|标题|小标题|正文|内文|\p{Script=Han}{3})[，,]?(改成|改为|换成|写成|修改为|替换为)[：:，,]?([\p{Script=Han}，,]{2,56})[。.!！]?$/u
-const protectedWord = /[零〇一二两三四五六七八九十百千万亿点半分不没别无非勿否未禁增减加除乘负左右南北东西上下前后]/u
+  /^((?:麻烦你?|请你?|你?帮我|给我|替我|先|再|把|将|在|[,，]){0,6}(?:(?:第[零一二三四五六七八九十两\d]{1,3}页|封面|首页|封底|当前页|本页|这页)的?)?)(?:(\p{Script=Han}{2})的?)?(主标题|大标题|副标题|标题|小标题|正文|内文|\p{Script=Han}{3})[，,]?(改成|改为|换成|写成|修改为|替换为)[：:，,]?([\p{Script=Han}\d，,]{2,56})[。.!！]?$/u
+const protectedWord = /[\d零〇一二两三四五六七八九十百千万亿点半分不没别无非勿否未禁增减加除乘负左右南北东西上下前后]/u
 const phone = (s: string, toneType: 'num' | 'none' = 'num') => pinyin(s, { toneType })
 const columns = ['左栏', '右栏', '左边', '右边', '左侧', '右侧', '左列', '右列']
 // A sentence particle may close an unquoted instruction. Preserve it
@@ -48,6 +48,7 @@ function read(raw: string) {
     (body || value.length > 7 || !/^\p{Script=Han}{1,4}[，,]\p{Script=Han}{1,4}$/u.test(value))
   )
     return
+  if (/\d\s+\d/u.test(raw)||/\d[,，]\d/u.test(value))return
   const words = value.replace(/[,，]/gu, '')
   // Reuse the field parser's literal vs rewrite safeguards. A body can
   // only be replaced after checking it is a single unnumbered paragraph.

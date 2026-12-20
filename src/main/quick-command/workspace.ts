@@ -1,4 +1,4 @@
-import { bodyDictation, type Dictation, controlWords, titleRequest, directedNote, noteAddresses, sameReminder, styleInstruction, styleProperties } from './workspace-speech'
+import { bodyDictation, type Dictation, controlWords, titleRequest, directedNote, noteCopy, noteAddresses, sameReminder, styleInstruction, styleProperties } from './workspace-speech'
 import { disputedEditNumbers, fieldEdits, agreedFieldText, agreedQuote, quotedChange, alignSpokenTarget, corroborateField, pageAddress, pairedRoles, preservesOtherFields, protectedCover, protectedField, hasFieldFence, readingRoles } from './workspace-fields'
 import { explicitMove, layoutQuestion } from './workspace-layout'
 import { calculationQuestion, rankingDimension, recentMeasure, savedMeasureQuestion, totalQuestion } from './workspace-questions'
@@ -381,6 +381,14 @@ export class WorkspaceRunner {
         if(result&&!result.selected&&result.pages.length<=1)return {...result,quotedEdit}
         return
       }
+      const exactNote=noteCopy(text), otherCopy=noteCopy(local)
+      if(exactNote!==undefined||otherCopy!==undefined) {
+        const fingerprint=(s:string)=>s.normalize('NFKC').replace(/[，,。.!！\s]/gu,'')
+        if(!exactNote||!otherCopy||fingerprint(exactNote)!==fingerprint(otherCopy)||request.readOnly||inquiryOnly(request))return
+        const result=parseScope('{"intent":"edit","actions":["notes"]}',request)
+        if(result&&!result.selected&&result.pages.length<=1)return {...result,editorNote:exactNote}
+        return
+      }
       const note=directedNote(text),otherNote=directedNote(local)
       if(note||otherNote){
         if(!note||!otherNote||!sameReminder(note.text,otherNote.text)||inquiryOnly(request))return
@@ -418,7 +426,7 @@ export class WorkspaceRunner {
       }
       const exchange=pairedRoles(text)
       const editorText=!inquiryOnly(request)&&(exchange&&exchange===pairedRoles(local)?text:agreedFieldText(text,local))
-      if (!editorText && !inquiryOnly(request)) {
+      if ((!editorText || /[哈啊呀吧呢啦][。.!！]?$/u.test(text.trim())) && !inquiryOnly(request)) {
         const copy = pairedCopy(text, local)
         if (copy) {
           const result = parseScope('{"intent":"edit","actions":["text"]}', request)
@@ -480,6 +488,8 @@ export class WorkspaceRunner {
         if(scope&&!scope.selected)return {...scope,append,appendLocal:request.local}
       }
     }
+    // A model cannot settle a conflict in dictated numbers.
+    if (mode==='presentation'&&!readOnly&&request.local&&disputedEditNumbers(request.text,request.local))return
     const condition=mode==='spreadsheet'&&!readOnly&&request.local&&conditionChoices(request.text,request.local)
     const fields=condition?'若只要求按数值条件给记录名称设置格式，从两份听写的候选中分别选一个完整字段原名，另返回 conditionFields={"metric":"数值字段","target":"分类字段"}。两份听写可能丢字或同音。无法确定则省略。候选为'+JSON.stringify(condition):''
     const help=mode==='spreadsheet'?'写单元格和公式用 write，改样式或数字格式用 format，插入新图表用 addChart。注意复合意图，写入与格式化可同时请求，逐项列齐。'+fields:
