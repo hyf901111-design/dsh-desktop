@@ -17,6 +17,8 @@ it('keeps the newest answer brief and preserves caveats, numbers, preview and ma
   expect(say(list + '。未能刷新')).toContain('未能刷新')
   expect(say(list.replace('共 3', '共 4'))).not.toContain('场记、用印')
   expect(say(list.replace('场记', '海上打捞计划'.repeat(5)))).toBe('共 3 项，已启用 2 项，未启用 1 项')
+  const scoped = '按全部任务统计，组件任务 3 条（当前筛选结果内 0 条），藏品布展、灯光联调、借调登记'
+  expect(say(scoped)).toBe('全部范围 · 组件任务 3 条（筛选内 0 条）· 藏品布展、灯光联调、借调登记')
   expect(say('已准备修改预览，请在文档中确认')).toContain('预览')
   expect(say('所有文件，按更新时间降序。当前列表共 84 个文件。PDF 28 份。Excel 28 份。各组相同，相差 0 份')).toMatch(/PDF 28 份.*Excel 28 份.*相差 0 份/)
   expect(say('上周生产。本周生产。'+'材料一二三四五六七八'.repeat(5)+'。平均 145.8 万')).toContain('平均 145.8 万')

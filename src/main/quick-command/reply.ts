@@ -64,6 +64,14 @@ export function briefReply({ line, error, progress }: ReplyNotice, boundsWidth =
     return error ? '没能完成，请查看 Siren 面板' : '请查看 Siren 面板中的结果'
   const summary=!error&&compactStates(text,units)
   if(summary)return summary
+  // Keep both populations when filters hide some of the requested rows.
+  // Reserve the remaining space for the actual answer, including names.
+  if (!error) {
+    text = text.replace(
+      /^按全部任务统计，((?:已开启|已暂停|已完成)?(?:全局任务|组件任务|全部任务)? ?\d+ 条)（当前筛选结果内 (\d+) 条），/u,
+      '全部范围 · $1（筛选内 $2 条）· ',
+    )
+  }
   const manual = /^第 \d+ 项「(.+?)」，[^。]+。已标出「([^」]+)」按钮，需要你点击确认(?:，尚未执行)?$/u.exec(text)
   if (manual) {
     const note = '已标出「' + manual[2] + '」，等你确认'

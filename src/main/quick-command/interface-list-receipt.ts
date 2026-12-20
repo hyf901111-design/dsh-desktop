@@ -60,17 +60,36 @@ export function listReceipt(view: InterfaceSnapshot, request: string, before?: I
 // results cannot ask the renderer for hidden names. Require one explicit
 // population and the names column in *both* readings. Other conditions
 // (a date, keyword, negative or second group) are outside this projection.
+function taskNameGroup(raw: string) {
+  const words = raw.normalize('NFKC').replace(/[\s，,。！!？?、]/gu, '')
+  if (words.length > 90) return
+  // Parse the population and requested columns separately. “任务” can
+  // qualify both the population and its name. Never drop a free-form
+  // condition on the title when requesting rows outside the current view.
+  const body = words.replace(
+    /^(?:现在|请你?|帮我|麻烦你?|给我|我想知道|想看|把|先|念出?|读出?|列出?|报出?|告诉我|看一?下|看看|查一?下|一下|下){0,6}/u,
+    '',
+  )
+  const group = /^(?:全部|所有)的?(?:属于)?(?:(?:已?(?:开启|暂停|完成)|组件|全局)的?){0,2}(?:定时)?任务/u.exec(body)
+  if (!group) return
+  const columns = body
+    .slice(group[0].length)
+    .replace(/(?:快点?|赶紧)?(?:给我)?(?:看看|看一下|看下|听听|听一下)(?:吧|呀|啊|哈|呗|哦)?$/u, '')
+  if (
+    !/^(?:的|都|各自|分别|叫什么|(?:任务)?名[字称]?|(?:任务)?标题|状态|类型|和|及|跟|与|还有|列出?|给我|读出?|念出?|报出?|告诉我|一下|下|一遍|吧|呀|啊|哈|呗|哦){1,14}$/u.test(
+      columns,
+    ) ||
+    !/名|叫什么|标题/u.test(columns)
+  )
+    return
+  const keys = taskGroups(group[0])
+  if (keys.length <= 1) return keys[0] ?? 'results'
+}
+
 export function taskNameScope(view: InterfaceSnapshot, text: string, local?: string) {
   if (view.surface !== 'scheduled' || view.busy || !view.taskTotals || !view.groups) return
-  const identify = (raw: string) => {
-    const s = raw.normalize('NFKC').replace(/[\s，,。！!？?、]/gu, '')
-    if (s.length > 90 || !/名字|名称|任务名|叫什么|标题/u.test(s)) return
-    if (!/^(?:现在|请你?|帮我|麻烦你?|给我|我想知道|想看|把|先|念出?|读出?|列出?|报出?|看一?下|看看|查一?下|一下|下){0,6}(?:全部|所有)(?:的)?(?:(?:已?(?:开启|暂停|完成)|组件|全局)的?){0,2}(?:定时)?任务(?:的|都|各自|分别|叫|什么|名[字称]?|标题|状态|类型|和|及|跟|与|还有|列出?|给我|读出?|念出?|报出?|告诉我|一下|下|一遍|吧|呀|啊|哈|呗){1,14}$/u.test(s)) return
-    const keys = taskGroups(s)
-    if (keys.length <= 1) return keys[0] ?? 'results'
-  }
-  const key = identify(text)
-  const peer = local ? identify(local) : key
+  const key = taskNameGroup(text)
+  const peer = local ? taskNameGroup(local) : key
   if (key !== peer) throw Error('没有确认要列出名称的任务范围')
   if (key && Object.hasOwn(view.taskTotals, key) && (view.groups[key]?.count ?? Infinity) < view.taskTotals[key]!) return key
 }
@@ -87,6 +106,7 @@ export function countAllTasks(view: InterfaceSnapshot, text: string, local?: str
   // tab, makes "0" ambiguous. Give both counts, never silently widen a
   // question about the visible subset or return hidden titles.
   const requested = (raw: string) => {
+    if (taskNameGroup(raw)) return 'all'
     const s = raw.replace(/[\s，,。？！!?]/gu, '')
     const count = /多少|几条|几个|数量|总数|任务数|数数|数清|一共/u.test(s)
     if ((!count && !detail.test(s)) ||

@@ -1523,6 +1523,21 @@ it('projects names for exactly one explicitly requested task population without 
     const spoken = await run(whole, '现在。所有已暂停的任务列名字和类型。')
     expect(spoken).toMatch(/已暂停 3 条.*当前筛选结果内 1 条.*东区晨报.*夜间潮汐.*供应商核验/)
     expect(spoken).not.toMatch(/展厅清点|校对排班|internal/)
+    const group = '请列出所有属于组件任务的任务名称，给我看看。'
+    const itemNames = await run(group, '帮我念一下全部组件任务的名字')
+    expect(itemNames).toMatch(/组件任务 2 条.*当前筛选结果内 0 条/)
+    expect(itemNames).toContain('夜间潮汐')
+    expect(itemNames).not.toMatch(/供应商核验|internal/)
+    expect(await run('告诉我全部已暂停的任务都叫什么')).toMatch(/已暂停 3 条.*供应商核验/)
+    await expect(run(group, '念一下所有全局任务的任务名称')).rejects.toThrow()
+    for (const unsupported of [
+      '所有不属于组件任务的任务名称',
+      '所有组件任务的任务名称里带周的有哪些',
+      '把所有组件任务的任务名称改成清单',
+      '先别列出所有组件任务的任务名称',
+    ]) {
+      await expect(run(group, unsupported)).rejects.toThrow()
+    }
     expect(await run('告诉我所有已暂停的任务有多少条')).not.toMatch(/东区晨报/)
     expect(await run('列出当前结果里暂停的任务名和类型')).not.toMatch(/东区晨报|夜间潮汐/)
     for (const other of ['现在所有已完成的任务列名字和类型', '所有已暂停的任务有多少条', '先别列名字，算了']) {
