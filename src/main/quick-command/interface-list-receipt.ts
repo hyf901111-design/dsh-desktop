@@ -1,3 +1,4 @@
+import { analysisCandidate } from './interface-analysis'
 import { interfaceFields, type InterfaceList, type InterfaceSnapshot } from '../../shared/command-interface'
 import { groupLabels, taskGroups } from './interface-facets'
 import { asksPosition, matchingLabels, readRowAttributes, positionedNames } from './interface-rows'
@@ -79,6 +80,7 @@ export function taskNameScope(view: InterfaceSnapshot, text: string, local?: str
 // clearing the user's filters. Names require a separate group request.
 export function countAllTasks(view: InterfaceSnapshot, text: string, local?: string) {
   if (view.surface !== 'scheduled' || !view.taskTotals || !view.groups?.results || view.busy) return
+  if(analysisCandidate(text,view.surface))return
   const detail = /列[一出下]?|任务名|标题|名称|名字|哪些|哪几|念|叫什么|读出(?!.*(?:数量|总数|多少|几个|几条))/u
   // A filter on an orthogonal dimension still applies. A *contradictory*
   // single-choice dimension, e.g. asking for completed items in the paused

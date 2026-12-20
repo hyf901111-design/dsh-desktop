@@ -70,3 +70,34 @@ export function taskGroups(text:string) {
 export const groupLabels:Record<string,string>={
   ...interfaceFields.status,...interfaceFields.type,on:'已启用',off:'未启用'
 }
+
+const labels = Object.entries(interfaceFields.category)
+
+export function categories(text: string) {
+  const subject = text.replace(
+    /插件中心|应用中心|应用程序|客户端应用|这个应用|当前应用|应用内|应用模式|插件管理页/gu,
+    '',
+  )
+  // A status-modified noun under a demonstrative refers to a row of
+  // the visible list, even when the noun is also the name of a tab.
+  // "…的插件" may describe an MCP tool. "插件里…" names the other tab.
+  // Resolve this before requesting any data from a non-current category.
+  const pointed =
+    /^(?:那|这[个些里页边儿]|当前|现在|刚才的|目前|上面|这里|接着|其中|这批|这些|本页)/u.test(subject) ||
+    /(?:这|当前|本|现在|眼前|该)(?:一?个|一|的|选中的)?(?:分类|类别|列表|结果|页签|栏目|标签页|页)/u.test(subject) ||
+    labels.some(([key, label]) => key !== 'plugins' && subject.includes(label))
+  // A tool noun can follow its category or a quantity, as distinct
+  // from an explicit tab reference (“插件分类”) or two tab comparisons.
+  const scoped = pointed
+    ? subject
+        .replace(
+          /((?:技能|应用|MCP)|[几多\d一二三四五六七八九十两]个)(插件)(?!中心|管理|分类|类别|栏|页|标签)/gu,
+          '$1条目',
+        )
+        .replace(
+          /((?:没(?:有)?启用|未启用|已启用|启用|开着|关着|停用|禁用|开启|关闭)的)(插件)(?!中心|管理|分类|类别|栏|页|里|下|中|标签)/gu,
+          '$1条目',
+        )
+    : subject
+  return labels.filter(([, label]) => scoped.includes(label))
+}

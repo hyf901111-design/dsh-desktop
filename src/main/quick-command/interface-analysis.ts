@@ -1,6 +1,6 @@
 import { interfaceFields, type InterfaceSnapshot } from '../../shared/command-interface'
 import { classify, type Interpret } from './interface-choice'
-import { groupLabels, taskFacets, taskGroups, switchGroups } from './interface-facets'
+import { groupLabels, taskFacets, taskGroups, switchGroups, categories as mentionedCategories } from './interface-facets'
 import { sameLabel } from './interface-speech'
 import { asksPosition } from './interface-rows'
 
@@ -9,10 +9,10 @@ import { asksPosition } from './interface-rows'
 export type Bucket = { label: string; count: number; names?: string[] }
 type Population = { label: string; count: number }
 const share =
-  /占比|比重|占(?:到|了|到?总数的?|(?:全部|全体|当前(?:结果|列表)|所有)(?:文件|的)?)?(?:几成|多少|百分之|多大比例)|比例|百分比|占的份额/u
+  /占比|比重|占(?:到|了|到?总数的?|(?:全部|全体|当前(?:结果|列表)|所有)(?:文件|的)?)?(?:几成|多少|百分之|多大比例)|比例|百分比|百分之(?:多少|几)|占的份额/u
 const compare =
-  /相差|差距|差多少|差几[条份个项]|多出|少了几|多几[条份个项]|比.{1,12}(?:多|少)|[更最较]多|[更最较]少|[最更较][大小]|哪.{0,7}(?:多|少|占优)|各占|多一些|少一些|一样多|一样少|最多|最少/u
-const histogram = /分布|分别统计|分组统计|各自的数量|各占|按.{1,8}统计|各有几[个条项份]|各有多少/u
+  /相差|差距|差了?多少|差了?几[条份个项]|多出|少了几|多几[条份个项]|比.{1,12}(?:多|少)|[更最较]多|[更最较]少|[最更较][大小]|哪.{0,7}(?:多|少|占优)|各占|多一些|少一些|一样多|一样少|最多|最少/u
+const histogram = /分布|分别统计|分组统计|各自的数量|各占|按.{1,8}统计|各有?几[个条项份]|各有多少/u
 const nameRequest = /名字|名称|叫啥|叫什么|哪几[个项条份]|分别是哪些|有哪些(?!分类|栏目|类别|页签|选项|标签)|列出.{0,7}(?:来|有哪些)/u
 const otherAction =
   /排(?:序|到|在|成|列|前|后)|升序|降序|(?:放|靠)(?:在|到)?最?[前后]|从[大小新旧]到[大小新旧]|打开(?!的|了没)|关闭(?!的|了没)|关掉|切[换回到]|换[到成]|跳到|点开|点击|只(?:看|留|要|显示|保留)|筛(?:出(?!来的)|一?下)|过滤出|搜(?!索?(?:框|结果|出来|到的|的))|查找|清空|去掉|清除|调整|改[到成为]|重置|删除|移动|恢复|撤销|写入|输入|修改|新建|帮我(?:把.{0,12})?(?:开启|停用|暂停|运行|启用)|发[给送到]|授权|安装|下载/u
@@ -94,7 +94,7 @@ function categorySummary(text: string, view: InterfaceSnapshot) {
   if (view.surface !== 'integrations' || !view.groups) return
   const body = text.toUpperCase().replace(/插件中心|应用中心/gu, '')
   const all = Object.entries(interfaceFields.category)
-  const mentioned = all.filter(([, label]) => body.includes(label))
+  const mentioned = mentionedCategories(body)
   const categories = /哪.{0,4}(类|页签|栏)|类别|分类|页签|分区/u.test(body)
   if (!categories && mentioned.length < 2) return
   const states = /启用|停用|开关|关闭|打开|没开|开着|关着|是[开关]的|禁用|状态/u.test(body)
@@ -133,12 +133,7 @@ export function requestedKeys(text: string, view: InterfaceSnapshot) {
   if (view.surface !== 'integrations') return []
   // Counts in the tab strip are for all categories, the rows and their
   // switches belong only to the currently selected one.
-  const target = Object.entries(interfaceFields.category).filter(([, word]) =>
-    text
-      .toUpperCase()
-      .replace(/插件中心|应用中心/gu, '')
-      .includes(word),
-  )
+  const target = mentionedCategories(text.toUpperCase())
   if (target.length > 1 || (target.length === 1 && view.selected?.category !== target[0]![0])) return []
   const groups = switchGroups(text)
   if (groups.length) return groups
@@ -312,6 +307,47 @@ export async function analyzeList(
   if (!analysisCandidate(text, view.surface)) return
   if (view.busy) throw Error('列表仍在加载，请稍后再查')
   if (local && otherAction.test(flat(local))) throw Error('无法确认是提问还是操作，请再说一次')
+  const rows = view.groups.results.names
+  let allTasks = false
+  if (view.surface === 'scheduled') {
+    const population = (s: string) =>
+      /(?:所有|全部)(?:的)?(?:定时)?任务|(?:筛选|过滤)前|未筛选时|完整(?:的)?(?:任务)?(?:清单|列表)/u.test(s)
+    allTasks = population(text)
+    if (local && population(flat(local)) !== allTasks) throw Error('请确认是全部任务还是当前结果')
+    if (allTasks) {
+      if (!view.taskTotals || nameRequest.test(text)) throw Error('当前只能核对完整任务统计，请单独查询名称')
+      // Project the client counts without clearing any filters or reading
+      // unseen rows. Never synthesize row attributes from aggregates.
+      const groups: NonNullable<InterfaceSnapshot['groups']> = {}
+      for (const [id, count] of Object.entries(view.taskTotals)) {
+        if (!Number.isSafeInteger(count) || count < 0 || count < (view.groups[id]?.count ?? 0))
+          throw Error('任务总数仍在刷新')
+        groups[id] = { count, names: [] }
+      }
+      if (
+        !groups.results ||
+        ![statuses, kinds].every(
+          (keys) => keys.reduce((n, k) => n + (groups[k]?.count ?? NaN), 0) === groups.results!.count,
+        )
+      )
+        throw Error('尚未读到全部任务')
+      view = { ...view, groups, facts: { filters: '按全部任务统计' } }
+    }
+    // The type is a fixed client label with its own noun. Do not fuzzy
+    // match names or use this normalization for changing a field.
+    const typed = (s: string) =>
+      s.replace(
+        /\p{Script=Han}{2}任务/gu,
+        (word) => Object.values(interfaceFields.type).find((label) => sameLabel(label, word)) ?? word,
+      )
+    text = typed(text)
+    if (local) {
+      const matching = (s: string) => [...requestedKeys(s, view)].sort().join()
+      const a = matching(text),
+        b = matching(typed(flat(local)))
+      if (a && b && a !== b) throw Error('没有确认要比较的分组')
+    }
+  }
   const summaryByTab = categorySummary(text, view)
   if (summaryByTab) return summaryByTab
   const keys = requestedKeys(text, view)
@@ -327,7 +363,7 @@ export async function analyzeList(
       !names &&
       text.length <= 72 &&
       !/[a-z0-9"'“”<>@#]|关键[词字]|搜|指令|提示词|执行命令|规则|截图|输出|代码|网址/iu.test(text) &&
-      !view.groups.results.names.some((label) => label && text.includes(label))
+      !rows.some((label) => label && text.includes(flat(label)))
     ) {
       targets = await matchGroups(text, view, keys, interpret, signal)
     }
@@ -344,6 +380,7 @@ export async function analyzeList(
   })
   const population = universe(view, text, targets)
   if (buckets.reduce((sum, b) => sum + b.count, 0) > population.count) throw Error('无法核对分组总数')
+  if(allTasks&&population.label==='当前结果')population.label='全部任务'
   const summary = compareBuckets(text, buckets, population, (n) => countValue(n, unit))
   const detail = buckets.map((b) => {
     const line = b.label + ' ' + countValue(b.count, unit)
