@@ -261,11 +261,24 @@ const sortDirections = {
 // A spoken "keep the rest" is an invariant on one field assignment,
 // not a global retraction. Parse a complete order and direction, never
 // remove the suffix from a general instruction.
+// Resolve a relative priority ("smallest last", "newer first") to one
+// existing field and direction. A stated key has to agree with the
+// comparison. Any extra predicate, question or action invalidates it.
+function relativeOrder(text:string): Reading | undefined {
+  const match=/^(?:文件|列表)?(?:(?:排序|顺序)(?:方式)?(?:调一?下|调整一?下|换一?换|改一?改)?)?(?:按(?:照)?(?:文件)?(大小|体积|更新(?:时间)?|日期)(?:排序|排列|排)?)?(?:让|把|给我)?(?:文件)?(?:最|比较|更|较)?([大小新旧])(?:的)?(?:文件|资料|文档)?(?:优先)?(?:排|放|摆|靠)(?:在|到)?(?:最)?([前后])(?:面|边|头)?(?:去)?(?:[哈哦吧啊])?(?:(?:别的|其[他它余])(?:的)?(?:限制|筛选(?:条件)?|条件|选项)(?:都|先|也)?(?:不动|不变|保持不变|别动|别改|不要动|不用动|照旧|保留))?(?:哈|哦|啊|就好|就行)?$/u.exec(text)
+  if(!match||!/文件|文档|资料|排序|顺序|按/u.test(text))return
+  const size=/大|小/u.test(match[2]!)
+  if(match[1]&&/大小|体积/u.test(match[1])!==size)return
+  const ascending=/小|旧/u.test(match[2]!)===(match[3]==='前')
+  return {cells:[{field:'sort',id:size?'size':'updatedAt',direction:ascending?'升序':'降序'}],exact:true,report:''}
+}
 function retainedOrder(raw: string): Reading | undefined {
   const text = raw
     .normalize('NFKC')
     .replace(/[\s，,。！!]/gu, '')
     .replace(fillers, '')
+  const relative=relativeOrder(text)
+  if(relative)return relative
   const m =
     /^(?:文件|列表)?(?:(?:排序|顺序)(?:方式)?(?:换成|改成|改为|换乘|调成|切到)(?:按(?:照)?)?|按(?:照)?)(.{2,6}?)(.序|从.到.|由.到.)(?:排(?:序|列|一下)?)?(?:别的|其[他它](?:的|条件|筛选|设置)?|剩下的)(?:都|先|保持)?(?:不动|不变|保持不变|照旧|保留|别动)(?:哈|哦|啊|就好|就行)?$/u.exec(
       text,

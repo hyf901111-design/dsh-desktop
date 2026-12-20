@@ -93,9 +93,9 @@ export function protectedInterfaceRead(raw:string,partial=false):string|undefine
 // Recognise a fully scoped reset plus an independent preservation clause.
 // Both clauses must be consumed, and the field being preserved cannot be
 // the one being cleared. Other denials remain subject to the normal veto.
-const fields='(?:任务)?(?:状态|类型|分类|类别|排序|格式|其他条件|其它条件|其他筛选|其他选项|别的条件|其余条件|搜索(?:框|栏|词)?|关键[字词]|页面|页签)'
+const fields='(?:任务)?(?:状态|类型|分类|类别|排序|格式(?:(?:和|及|跟)?来源)?|来源(?:(?:和|及|跟)?格式)?|其他条件|其它条件|其他筛选|其他选项|别的条件|其余条件|搜索(?:框|栏|词)?|关键[字词]|页面|页签)'
 const current='(?:(?:现在|当前|原来|刚才|已有|之前|现有)(?:的|这[个种项]|这样)?)?'
-const deny='(?:别|不要|不用)(?:给我)?(?:改动?|动|换|切换?|修改|变化?)'
+const deny='(?:别|不要|不用)(?:给我)?(?:改动?|动|碰|换|切换?|修改|变化?)'
 const guard='(?:请|也|先)?(?:'+deny+current+fields+'|'+current+fields+'(?:都|先|也|就)?(?:(?:保持|维持)'+current+'(?:原样|不变|照旧)?)?'+deny+')(?:哈|哦|呀|啊|了)?'
 const preserveClause=new RegExp('^(?:'+guard+')|(?:'+guard+')$','u')
 const target='(?:搜索(?:框|栏|条件|词)?(?:里|中)?(?:的)?(?:关键[词字]|内容|词|文字)?|关键[字词]|(?:任务)?(?:状态|类型)(?:的)?(?:选择|筛选|条件)?)'
@@ -218,7 +218,7 @@ export function pendingViewQualifier(text:string){
   if(/就$/u.test(words)&&singleClear(words+'行')==='搜索词')return true
   const clear=/^(.{3,50}?)(?:现|当|刚|之|(?:(?:现在|当前|之前|刚才)的?)?(?:任|任务)?(?:状|状态|类|类型|分|分类|排|排序|页|页签|格|格式)?(?:先|也|都)?(?:别|不|不用|不要)?)$/u.exec(words)
   if(clear&&clear[1]!.length<words.length&&clearOnly(clear[1]!)==='清空搜索词')return true
-  const prefix=words.replace(/(?:先)?(?:别|不用|不要)(?:改动?|动|修改|换|切换?)?(?:(?:现在|原来|当前|刚才)的?)?(?:其|其他|其他筛|其他条|状|类|分|排|页)?$/u,'')
+  const prefix=words.replace(/(?:先)?(?:别|不用|不要)(?:改动?|动|碰|修改|换|切换?)?(?:(?:现在|原来|当前|刚才)的?)?(?:其|其他|其他筛|其他条|状|类|分|排|页|格|格式[和及跟]?来?|来|来源[和及跟]?格?)?$/u,'')
   if(prefix!==words&&clearOnly(prefix))return true
   if(/(?:状态|类型)(?:就|先|都|暂时)?(?:不|不用|别|不要?)$/u.test(words)&&/(?:只|仅)(?:看|显示|留|保留)|筛选?出/u.test(words))return true
   return words.length<=90&&!withdrawnRequest(words)&&
@@ -451,8 +451,7 @@ export function interfaceLabels(text:string){
 // Disambiguate two actual readings against *visible* rows on this device.
 // Never extract a new spelling from a title, send a list to a model, or
 // guess between two different matches.
-export function corroborateQuery(a:string,b:string,view:InterfaceSnapshot){
-  if(a===b)return a
+export function similarSearchTerms(a:string,b:string){
   if(!/^\p{Script=Han}{2,12}$/u.test(a)||!/^\p{Script=Han}+$/u.test(b)||a.length!==b.length)return
   // Also tolerate a single common front/back nasal substitution. This
   // is a choice between the two recordings of a reversible search only.
@@ -460,7 +459,12 @@ export function corroborateQuery(a:string,b:string,view:InterfaceSnapshot){
   // A two-syllable name can be spelled entirely differently. Never
   // combine multiple substitutions with an approximate pronunciation.
   const different=Array.from(a).filter((c,i)=>c!==b[i]).length
-  if(different>2||(!sameLabel(a,b)&&(different!==1||sounds(a)!==sounds(b))))return
+  return different<=2&&(sameLabel(a,b)||(different===1&&sounds(a)===sounds(b)))
+}
+
+export function corroborateQuery(a:string,b:string,view:InterfaceSnapshot){
+  if(a===b)return a
+  if(!similarSearchTerms(a,b))return
   const rows=Object.values(view.groups??{}).flatMap(group=>group.names)
   const matches=[a,b].filter(value=>rows.some(name=>name.includes(value)))
   if(matches.length===1)return matches[0]

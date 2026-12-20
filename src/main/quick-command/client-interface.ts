@@ -15,6 +15,7 @@ import { interfaceFacts, type InterfaceFact, type InterfaceProbe, type Interface
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
 import { factsFor, interfacePlan, interfaceVeto, previousShellFields, type InterfacePlan, type InterfaceNavigation, type ViewNavigation, type InterfaceStep } from './interface-intent'
 
+import { fileQuestion } from './interface-file-fields'
 import { nativeCandidate, runNativeView, type InterfaceCommand, type ViewPort, type LibraryHistory } from './interface-native'
 export type { InterfaceCommand } from './interface-native'
 import { classify, selectOption, spokenOption, sameSpokenViewCommand, type Interpret } from './interface-choice'
@@ -122,6 +123,7 @@ export class ClientInterface {
 
   async run(request:InterfaceCommand,signal:AbortSignal,progress:(label:string)=>void){
     if(request.binding?.mode!=='research')this.board.leave()
+    if(request.binding?.mode!=='knowledge'||!fileQuestion(request.text)?.previous)this.library.reference=undefined
     try {
       return await this.execute(request,signal,progress)
     } catch(error) {
@@ -131,6 +133,7 @@ export class ClientInterface {
       // entire edit chain. A failed observation does not invalidate
       // those receipts by itself.
       this.board.forgetTarget()
+      this.library.reference=undefined
       this.list.forget()
       throw error
     }

@@ -17,7 +17,7 @@ export function asksPosition(text:string){
 
 // Ordinals in a question are reads, never a request to open or activate.
 // Do not infer the last result from a truncated page.
-function positionsFor(text:string,group:InterfaceList){
+export function positionsFor(text:string,group:Pick<InterfaceList,'count'>){
   const positions=new Set<number>()
   for(const match of ordinalText(text).matchAll(ordinal)){
     const count=spokenOrdinal(match[2]!)

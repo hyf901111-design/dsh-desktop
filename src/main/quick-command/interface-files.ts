@@ -80,7 +80,7 @@ export function fileFacets(text:string){
   return {selected,sources,saved:/收藏(?:过|的|文件)|已收藏/u.test(text)}
 }
 
-function fileSize(bytes:number){
+export function fileSize(bytes:number){
   const unit=['字节','KB','MB','GB','TB']
   let scale=0
   while(bytes>=1024 && scale<unit.length-1){bytes/=1024;scale++}

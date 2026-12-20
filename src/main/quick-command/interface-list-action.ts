@@ -81,7 +81,7 @@ function resetScope(prefix: string) {
 const quoted =
   /^(?:“([^”]+)”|「([^」]+)」|"([^"]+)"|《([^》]+)》)(?:这个词|这组词)?(?:进去|就行|就好)?[,。]?[呀啊哦吧哈呗]?$/u
 export function spokenKeyword(data: string) {
-  const value = data.replace(/^[,:。]+/u, '')
+  const value = data.replace(/^[,:。]+/u, '').replace(/[。!！]+$/u, '')
   const quote = quoted.exec(value)
   const term = quote
     ? quote.slice(1).find(Boolean)

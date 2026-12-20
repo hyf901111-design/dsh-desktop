@@ -1,3 +1,4 @@
+import { fileRead } from '../src/main/quick-command/interface-file-fields'
 import { viewForm } from '../src/main/quick-command/interface-form'
 import { ClientCapabilityService } from '../src/main/state/client-capability-service'
 import { knowledgeCapabilityHandlers } from '../src/main/knowledge/capabilities'
@@ -386,6 +387,21 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     expect(await run('清除文件搜索词，其他条件保留，然后报一下数量')).toMatch(/PDF、PPT.*大小降序.*48 个文件/)
     expect(await run('在文件列表里搜一下远航这俩字，其他条件保留')).toContain('有搜索词')
     expect(await run('把搜索框清掉，其他条件别动')).toMatch(/PDF、PPT.*大小降序.*48 个文件/)
+    await expect(run('现在搜出来有多少个结果啊？')).rejects.toThrow(/搜索框.*空/)
+    expect(await run('再搜个远航进去，哈。','再搜个远杭进去哈')).toMatch(/有搜索词.*48 个文件/)
+    expect(await run('把刚才那搜索词清了，别碰原来的格式来源')).toMatch(/PDF、PPT.*大小降序.*48 个文件/)
+    await expect(run('再搜个远航进去','再搜个清单进去')).rejects.toThrow()
+    expect(await run('小文件排前头，其他条件不动')).toMatch(/PDF、PPT.*大小升序.*48 个文件/)
+    expect(await run('排第一那份叫啥名？')).toContain('远航1.pdf')
+    expect(await run('体积多大？')).toMatch(/远航1.pdf.*1.33 KB/)
+    expect(await run('第二份文件多大，是什么格式和来源？')).toMatch(/远航2.pptx.*2.65 KB.*PPT.*手动上传/)
+    await expect(run('第一份文件叫什么','第2份文件叫什么')).rejects.toThrow()
+    await expect(run('它多大？')).rejects.toThrow()
+    await expect(run('第45份文件多大')).rejects.toThrow(/可读范围/)
+    expect(await run('排序换换，大文件放前面，别的限制别动')).toMatch(/PDF、PPT.*大小降序.*48 个文件/)
+    expect(await run('排在第一那份叫啥，多大？')).toMatch(/远航71.pptx.*94.23 KB/)
+    await expect(run('新的文件放前面','旧的文件放前面')).rejects.toThrow()
+    await expect(run('体积多大？')).rejects.toThrow()
     client.bind({sessionId:'another-library',mode:'knowledge',active:true})
     await expect(run('改为只看Excel文件')).rejects.toThrow(/会话/)
     expect(await state()).toMatchObject({hovered:true,focus:'draft',text:'保留原稿',violations:[]})
@@ -2186,4 +2202,23 @@ it('projects the attributes of the rows already on screen, checking search and c
     expect((await get({})).facts.names).toBe('名称为展厅清点')
     expect(await state()).toMatchObject({violations:[],focus:'draft',hovered:true})
   }finally{await page.close()}
+})
+
+it('pins file metadata to a confirmed ordinal and forgets it on a changed identity or expired answer',()=>{
+  const session={mode:'knowledge',generation:'a',sessionId:'lab',ownerAccountId:'one'}
+  const row={name:'风车.pdf',source:'generated' as const,id:'d01',size:8192,saved:false,starred:false,updatedAt:1}
+  const view={section:'files' as const,filter:{},revision:'r0',documents:[row],count:1,folders:[]}
+  const prior=fileRead(view,session,'排在第一那份叫什么？',undefined,undefined,2000)?.next
+  expect(prior?.index).toBe(0)
+  expect(prior).not.toHaveProperty('name')
+  expect(fileRead(view,session,'它有多大？',undefined,prior,60500)?.reply).toMatch(/风车\.pdf.*8 KB/)
+  expect(()=>fileRead(view,session,'它有多大？',undefined,prior,62001)).toThrow(/重新指定/)
+  for(const altered of [{generation:'b'},{sessionId:'other'},{ownerAccountId:'two'}]){
+    expect(()=>fileRead(view,{...session,...altered},'体积多大',undefined,prior,3000)).toThrow()
+  }
+  for(const altered of [{revision:'r1'},{documents:[{...row,id:'d02'}]}]){
+    expect(()=>fileRead({...view,...altered},session,'体积多大',undefined,prior,3000)).toThrow()
+  }
+  expect(fileRead(view,session,'删除第一份文件，再问有多大',undefined,prior)).toBeUndefined()
+  expect(()=>fileRead(view,session,'第一个PPT文件有多大',undefined,undefined)).toThrow()
 })

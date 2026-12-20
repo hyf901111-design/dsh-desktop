@@ -910,6 +910,8 @@ test('preserves a withheld instruction even after the other stream has a complet
 test('retains bounded state questions and the control result but drops reversals in either stream',()=>{
   for(const text of [
     '那 MCP 里面快捷报表是不是开着的？','左边侧边拦和右边平现在都是展开的对吧？',
+    '体积多大？','排序改改，大文件排前头，别的限制别动。','小的文件放后面其他条件别动',
+    '把刚才那搜索词清了，别碰原来的格式来源',
     '在这儿用语音控制都能干些什么？','筛出来那三项各自什么状态？','刚才搜到的那个开没开，启用了没？','排最后的那份叫什么？',
     '刚刚修改完的那张现在多大？会不会挡住旁边？','那三张宽和高分别是多少？','几个分类分别多少项，别切叶啊？',
     '两侧面板现在都收起来了吗？','这些组件尺寸会不会有遮挡？','核对一下刚调整的两张卡片状态对不对，有没有问题',

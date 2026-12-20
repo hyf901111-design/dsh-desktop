@@ -1,5 +1,7 @@
 import { beginsAssignment, formCandidate, formFilter, knowledgeFormPreview, undoSortField, viewForm } from './interface-form'
+import { fileQuestion,fileRead,type FileReference } from './interface-file-fields'
 import { boardRequest } from './interface-spatial'
+import { spokenKeyword } from './interface-list-action'
 import { searchLiteral } from './interface-clauses'
 import { analysisCandidate } from './interface-analysis'
 import { boardCandidate, type BoardControls } from './interface-board'
@@ -13,7 +15,7 @@ import type { KnowledgeViewResult } from '../knowledge/view-bridge'
 import { safeInterfaceQuery, type InterfaceSnapshot } from '../../shared/command-interface'
 import type { WorkLease,WorkPort } from './workspace'
 import { sameBinding,type WorkBinding } from './workspace-intent'
-import { fileFilterStatus, fileField, undoTarget, clearOnly, protectedInterfaceRead, onlyFormats, undoFileFilter, viewDirective } from './interface-speech'
+import { similarSearchTerms, fileFilterStatus, fileField, undoTarget, clearOnly, protectedInterfaceRead, onlyFormats, undoFileFilter, viewDirective } from './interface-speech'
 
 export type ViewPort=Pick<WorkPort,'current'|'acquire'>
 export type InterfaceCommand={text:string;local?:string;readOnly?:boolean;binding?:WorkBinding}
@@ -37,7 +39,7 @@ export function nativeCandidate(text:string,mode?:string){
   // option label is also a document type or its transcript is incomplete.
   if(beginsAssignment(text,mode)||formCandidate(text,mode)||fileField(text)||/(?:切换|切|改|设)(?:为|到|成)[a-z]{2,12}(?:文件)?格式/iu.test(text))return true
   if(control.test(text))return false
-  if(fileNameScope(text)||fileFilterStatus(text)||undoFileFilter(text)||onlyFormats(text)||analysisCandidate(text,mode))return true
+  if(fileQuestion(text)||fileNameScope(text)||fileFilterStatus(text)||undoFileFilter(text)||onlyFormats(text)||analysisCandidate(text,mode))return true
   return (documents.test(text)||/剩[多几下]|匹配|只看|有几份|多少份|大到小|小到大|最新的/u.test(text))&&(cmd.test(text)||question.test(text)||filterAction.test(text)||orderBy.test(text)||undoFileFilter(text))
 }
 
@@ -91,6 +93,12 @@ function filterPlan(raw:string,base:KnowledgeFilter){
   if(/(?:恢复|还原|退回)(?:到)?(?:刚才|上一步|上一组|上次)(?:的)?(?:文件)?筛选/u.test(body))return 'undo'
   if(/撤|(?:恢复|还原).{0,10}(?:之前|原先|刚才|原来)|(?:恢复|还原).{0,6}(?:搜|查找)|不要|别(?!的)|只读|别动|无需|不用|不变|除了|而非|不看|去掉.{1,8}(?:文件|资料|文档)|(?:标为|设为|设成|标成)/u.test(body))throw Error('请明确要保留和调整的文件条件')
   const filter={...base}
+  const keyword=/^(?:请你?|再|在|这里|接着|然后|帮我|给我|替我|先|在知识库里){0,5}(?:搜(?:索)?|查找)(?:一?个)(.+)$/u.exec(body)
+  if(keyword){
+    const query=spokenKeyword(keyword[1]!)
+    if(!query)throw Error('没有确认完整的文件关键词')
+    return {...filter,query}
+  }
   if(reset.test(body)){
     if(/关键词|搜索|关键字/u.test(body))delete filter.query
     else if(/格式|类型/u.test(body))delete filter.formats
@@ -173,6 +181,7 @@ function fileReply(state:KnowledgeViewResult,text:string,inspecting=false,witnes
 // Keep only the handle for our own verified change. An intervening
 // manual/assistant update, account change or another session invalidates it.
 export type LibraryHistory = {
+  reference?:FileReference
   last?: {binding:WorkBinding;revision:string;sortOnly:boolean}
 }
 function withoutOrder(filter:KnowledgeFilter){
@@ -203,6 +212,9 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
   if([text,local].some(t=>t&&/(?:文件名(?:称)?|文件的名[称字])(?:里[面头]?|中)?(?:含|包含|带|叫).{1,48}(?:多少|几份|几项|几条|哪些|哪几)/u.test(words(t))))
     throw Error('未核实文件名范围，请说明名称里要包含哪些字')
   const before=await read()
+  const addressed=fileRead(before,command.binding,text,local,history.reference)
+  history.reference=addressed?.next
+  if(addressed)return addressed.reply
   if(fileFilterStatus(text)){
     const f=before.filter
     const missing=[f.formats?.length?'':'不限格式',f.sources?.length?'':'不限来源'].filter(Boolean)
@@ -216,9 +228,34 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
   if(!plan){
     if(beginsAssignment(text,'knowledge')||local&&beginsAssignment(local,'knowledge'))throw Error(conflict)
     if(!question.test(text)&&!protectedInterfaceRead(text)&&!analysisCandidate(text,'knowledge'))throw Error('请明确要查阅或调整的文件条件')
+    if(!before.filter.query&&/(?:刚才|现在|刚|目前|刚刚)?搜(?:索)?(?:出来|到了?|出的)(?:的)?(?:有|还|剩|一共|总共|多少|几|那|这|结果)/u.test(words(text)))
+      throw Error('搜索框现在为空，请先确认想搜索的关键词')
     return fileReply(before,text,true,local)
   }
-  if(command.readOnly||local&&!form&&!paired&&!sameFormatChoice(text,local)&&!isDeepStrictEqual(plan,filterPlan(local,before.filter)))throw Error(conflict)
+  if(command.readOnly)throw Error(conflict)
+  if(local&&!form&&!paired&&!sameFormatChoice(text,local)){
+    const device=filterPlan(local,before.filter)
+    if(!isDeepStrictEqual(plan,device)){
+      // Only corroborate a query by name on the same unsearched view.
+      // A preview cannot disprove a match on a later page. Ask the view
+      // for both exact counts without applying either candidate.
+      if(!device||device==='undo'||plan==='undo'||!device.query||!plan.query||before.filter.query||
+        !isDeepStrictEqual(plan,{...before.filter,query:plan.query})||
+        !isDeepStrictEqual(device,{...before.filter,query:device.query}))throw Error(conflict)
+      const candidates=[plan.query,device.query]
+      if(!similarSearchTerms(plan.query,device.query))throw Error(conflict)
+      const matches:string[]=[]
+      for(const term of candidates){
+        const subset=await read(term)
+        if(subset.revision!==before.revision||!isDeepStrictEqual(subset.filter,before.filter)||
+          subset.nameContains!==term||subset.count<subset.documents.length||
+          subset.count>0&&!subset.documents.length||subset.documents.some(d=>!d.name.normalize('NFKC').includes(term)))throw Error(conflict)
+        if(subset.count)matches.push(term)
+      }
+      if(matches.length!==1)throw Error('两次识别的关键词无法从当前文件名中唯一确认，已保留筛选')
+      plan.query=matches[0]!
+    }
+  }
   if(plan==='undo'){
     const previous=history.last
     const field=undoTarget(text)
