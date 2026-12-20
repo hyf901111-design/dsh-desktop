@@ -4221,3 +4221,58 @@ it('resolves a fronted brand and a topic before the product, and regenerates a c
   expect(JSON.stringify(result.deck!.slides[0])).toContain(cover.subtitle)
   expect(result.revision).toBe(2)
 })
+
+it.each([false, true])(
+  'resolves a scoped series of numeric changes without assuming ASR will punctuate it, transpose %s',
+  async (rotated) => {
+    const f = spokenMatrix(
+      [
+        ['车站', '上车人数', '下车人数', '行李件数'],
+        ['沙洲桥', 46, 25, 19],
+        ['远山寺', 53, 84, 15],
+        ['龙井湾', 17, 35, 31],
+      ],
+      rotated,
+    )
+    const a = '远山寺的上车人数改成70，下车人数改成24，行李件数调至15'
+    const b = '远山寺的上车人数改成七十下车人数改成二十四行李件数调至十五'
+    const prior = f.snapshot()
+    for (const local of [
+      b.replace('七十', '七'),
+      b.replace('下车人数', '上车人数'),
+      b.split('行李')[0]!,
+      b + '稍后再改',
+    ]) {
+      await expect(f.say(a, local)).rejects.toThrow()
+      expect(f.snapshot()).toEqual(prior)
+    }
+    await f.say(a, b)
+    expect(await f.say('读一下远山寺的下车人数')).toContain('24')
+    expect(await f.say('读一下远山寺的上车人数')).toContain('70')
+    expect(await f.say('读一下龙井湾的上车人数')).toContain('17')
+    expect(f.model).not.toHaveBeenCalled()
+  },
+)
+
+it('keeps an explicit plural title operation on the whole deck and a side lookup on just that column', async () => {
+  const f = fixture('presentation')
+  const say = (text: string, local = text) =>
+    f.runner.run({ text, local, binding: f.runner.current() }, f.abort.signal, vi.fn())
+  f.answers.push(museum)
+  await say('请用易方达模板做三页演示，介绍航海档案，第二页做成左右两栏')
+  const before = f.presentation.read(key)
+  const across = await say('请把每一页的主标题给我读一遍')
+  for (const title of museum.slides.map((s) => s.title)) expect(across).toContain(title)
+  const east = await say('你看看第2页右栏写了什么字', '你看看第二页又蓝写了什么字')
+  expect(east).toContain('离港')
+  expect(east).toContain('确认航道')
+  expect(east).not.toContain('入港')
+  f.answers.push({ answer: '三页标题未发现错字' })
+  const review = await say('念一下这几页的标题并检查有没有错字')
+  expect(review).toContain('上岸与离港')
+  expect(review).toContain('未发现错字')
+  await expect(say('把这四页的标题依次读一遍')).rejects.toThrow()
+  await expect(say('把所有页标题都读一遍', '把第一页标题读一遍')).rejects.toThrow()
+  expect(f.presentation.read(key)).toEqual(before)
+  expect(f.model).toHaveBeenCalledTimes(2)
+})

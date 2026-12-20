@@ -14,6 +14,7 @@ type Area = 'left' | 'right' | 'both'
 type Field = 'title' | 'subtitle' | 'body' | 'heading'
 export type DeckCheck =
   | { type: 'count' | 'duplicates' }
+  | { type: 'titles'; review: boolean; count?: number; short?: true }
   | { type: 'lengths'; limit?: number; check: boolean }
   | { type: 'pageText'; page: Page }
   | { type: 'position'; page?: Page }
@@ -61,7 +62,7 @@ function aliases(s: string) {
     choices.find((c) => c === word) ?? choices.find((c) => sameLabel(c, word)) ?? word
   return s
     .replace(
-      /^((?:帮我|请|再|麻烦|先|请你){0,3})(\p{Script=Han}{2})(?=下|一下)/u,
+      /^((?:帮我|请|再|麻烦|先|请你){0,3})(\p{Script=Han}{2})(?=下|一下|所有|全部|每页|各页)/u,
       (_, lead, v) => lead + label(v, ['核对', '核实', '确认', '检查', '查看']),
     )
     .replace(/演示\p{Script=Han}/gu, (v) => label(v, ['演示稿']))
@@ -96,6 +97,19 @@ function pageReading(raw: string, prefix: string): DeckCheck | undefined {
     /^(\p{Script=Han}{2})(?=的)/u,
     (v) => ['左栏', '右栏', '左侧', '右侧'].find((name) => sameLabel(name, v)) ?? v,
   )
+  // A request for the writing in a column includes the caption unless
+  // the speaker specifies the body. Colour descriptions require a separate
+  // property lookup and cannot take the place of this address.
+  const column =
+    /^(\p{Script=Han}{2})(?:上面|里头|里|上)?(?:都|主要)?(?:写的是什么|写的是啥|写了什么|说的是什么|说了什么|讲了什么|写了啥|写着什么|写的啥)(?:字|文字|内容)?$/u.exec(
+      subject,
+    )
+  if (column) {
+    const name = ['左栏', '右栏', '左侧', '右侧', '左边', '右边', '左列', '右列'].find((s) => sameLabel(s, column[1]!))
+    if (name)
+      return { type: 'fields', page, fields: ['heading', 'body'], area: name.startsWith('左') ? 'left' : 'right' }
+    return
+  }
   const under =
     /^([左右])(?:边|侧|栏|列|手边)(?:那一?栏|那一?块|这块)?的?([\p{Script=Han}\d]{2,18}?)(?:这|那)?(?:一?[栏块项])?的?(?:正文|内文|正文文字)(?:的?内容)?(?:读给我听|念给我听|写的什么|写了些什么|是什么|是啥)?$/u.exec(
       addressed,
@@ -156,6 +170,28 @@ export function deckCheck(raw: string): DeckCheck | undefined {
   const asking =
     /(?:[?？吗呢]|什么|怎样|多少|几[页张]|对不对|是否|是不是|有没有|哪[页张]|啥)/u.test(raw) ||
     /查|看|问|想知道|告诉|说说|核|读|念|数|瞅|确认/u.test(prefix)
+  // A plural page scope must not fall back to the active slide. Keep
+  // counts and proofreading as parts of the same read-only operation.
+  const listing =
+    /^(?:把|将)?(?:列出|念出|读出)?(?:这(?:一|1)?(?:份|个|套)?(?:演示文稿|幻灯片|文稿|PPT)的?)?((?:所有|全部)(?:的)?(?:页|页面|幻灯片)|每(?:一|1)?页|每(?:一|1)?张幻灯片|各页|这几页|这([一二三四五六七八九十两\d]{1,2})页|全稿|整份文稿)的?(?:页|主)?标题(?:都|各自|分别|逐页|依次|挨个)?(?:给我)?(读|念|列|说|报|是什么|有哪些|是什么内容)?(?:出来|一遍|一下|给我听|一下子)?(?:(?:再|顺便|然后|并)?(?:核对|检查|看看|看)(?:一下|下)?)?(有没有错(?:字|别字|误)?|是否有错(?:字|别字|误)?|有没有写错)?$/iu.exec(
+      text.slice(prefix.length),
+    )
+  if (
+    listing &&
+    (/读|念|查|看|问|瞅|数|核对|确认|查看|告诉|想知道|说说/u.test(prefix) ||
+      /^(?:列出|念出|读出)/u.test(text.slice(prefix.length)) ||
+      listing[3] ||
+      listing[4])
+  ) {
+    const count = listing[2] && spokenOrdinal(listing[2])
+    if (listing[2] && (!count || count > 24)) return
+    return {
+      type: 'titles',
+      review: !!listing[4],
+      ...(count ? { count } : {}),
+      ...(listing[1] === '这几页' ? { short: true } : {}),
+    }
+  }
   if (!asking) return
   const pageQuery=pageReading(text,prefix)
   if(pageQuery)return pageQuery

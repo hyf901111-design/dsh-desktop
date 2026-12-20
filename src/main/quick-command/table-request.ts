@@ -90,11 +90,28 @@ function assignments(input: string) {
     .replace(/[;、]/gu, ',')
     .split(boundary)
     .flatMap((part) => {
-      if (!/的.+的/u.test(part)) return [part]
+      if (!part.includes('的')) return [part]
       const joined = part.replace(assignmentEnd, '$&,')
       if (joined === part) return [part]
       const pieces = joined.split(boundary)
-      if (!pieces.every((s) => s.split('的').length === 2 && numeric.test(s))) return [part]
+      // Voice punctuation between two complete assignments is optional.
+      // Only the first clause may establish the record. A later bare
+      // measure must still resolve to a unique header with that prior
+      // record inside the same live sheet. Keep both actions and operands.
+      if (
+        !pieces.every((s, i) => {
+          const match = numeric.exec(s)
+          if (!match) return false
+          const target = match[1]!
+          if (target.includes('的')) return target.split('的').length === 2
+          return (
+            i > 0 &&
+            /^[\p{Script=Han}]{2,20}$/u.test(target) &&
+            !/^(?:另一个|但|先|或|第|其他|只|同样|这里|那里|还有|原来|将|把|所有|[那这]一)/u.test(target)
+          )
+        })
+      )
+        return [part]
       return pieces
     })
 }
