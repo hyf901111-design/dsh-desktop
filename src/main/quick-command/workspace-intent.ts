@@ -15,7 +15,7 @@ import { slideControl, slideRequest, literalFence } from './slide-request'
 import { recentText } from './recent-text'
 import { cellStyle } from './table-appearance'
 import { adjustmentCue } from './slide-adjustment'
-import { rankWitness, tableControl, tableRequest } from './table-request'
+import { possessiveWitness, rankWitness, tableControl, tableRequest } from './table-request'
 import { controlWords } from './workspace-speech'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 
@@ -164,9 +164,23 @@ export function modelObject(raw:string):Record<string,any> {
 // cancelled recognition must never be mistaken for a missed classification.
 export class UnresolvedWorkScope extends Error {}
 
+// This is only raised for an unanswered read with no mutation. It
+// cannot be used to authorise a relative edit after an uncertain save.
+export class UnansweredRead extends Error {}
+export function clearQuestion(request: WorkRequest) {
+  const { text, local, binding, readOnly, opening, following, observed } = request
+  if (!binding || !local || readOnly || opening || following || observed?.office) return false
+  return [text, local].every(
+    (s) =>
+      !deniedWork(s) &&
+      inquiryOnly({ text: s }) &&
+      !/(?:改|换|添加|增加|减[去少掉]|设置|写|填|插入|删除|撤[回销]|如果|是否要|选中|选区|发[送给]|打开|切换)/u.test(s),
+  )
+}
+
 // An unrelated, fully specified assignment after a miss still goes
 // through normal classification, live target resolution and verification.
-export function independentWork(request: WorkRequest, previous: WorkBinding | undefined) {
+export function independentWork(request: WorkRequest, previous: WorkBinding | undefined, afterQuestion = false) {
   const { text, local, binding, observed } = request
   if (
     !binding ||
@@ -191,19 +205,22 @@ export function independentWork(request: WorkRequest, previous: WorkBinding | un
   )
     return false
   if (binding.mode === 'spreadsheet') {
-    const plan = tableRequest(text)
-    if (
-      plan?.kind !== 'numbers' ||
-      plan.protect ||
-      plan.changes.length !== 1 ||
-      !isDeepStrictEqual(plan, tableRequest(local))
+    const primary = tableRequest(text),
+      secondary = tableRequest(local)
+    // A failed question didn't change the matrix. Keep a subsequent
+    // fully addressed delta eligible only if every argument agrees.
+    const plan = primary ?? (afterQuestion && possessiveWitness(text, secondary))
+    const other = secondary ?? (afterQuestion && possessiveWitness(local, primary))
+    if (!plan || plan.kind !== 'numbers' || plan.protect !== undefined || !isDeepStrictEqual(plan, other)) return false
+    if (!afterQuestion && (plan.changes.length !== 1 || plan.changes[0]!.op !== 'set')) return false
+    return (
+      plan.changes.length > 0 &&
+      plan.changes.every((change) => !change.limit && /^[\p{L}\d]{2,18}的[\p{L}\d]{2,18}$/u.test(change.target))
     )
-      return false
-    const change = plan.changes[0]!
-    return change.op === 'set' && !change.limit && /^[\p{L}\d]{2,18}的[\p{L}\d]{2,18}$/u.test(change.target)
   }
   if (binding.mode !== 'presentation') return false
-  const a = explicitPages(text), b = explicitPages(local)
+  const a = explicitPages(text),
+    b = explicitPages(local)
   if (
     a.length !== 1 ||
     a[0]! <= 0 ||

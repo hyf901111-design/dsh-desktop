@@ -3713,3 +3713,19 @@ it('requires a direct question and a unique intersection, including when a name 
   ])
     await expect(f.say(p)).rejects.toThrow()
 })
+
+it('recognizes only a verified failed lookup as an unanswered read', async () => {
+  const { UnansweredRead } = await import('../src/main/quick-command/workspace-intent')
+  const f = spokenMatrix([
+    ['库房', '剩余量', '维修数'],
+    ['冷藏室', 31, 3],
+    ['加工间', 27, 2],
+    ['烘干室', 35, 6],
+  ])
+  const snap = f.snapshot()
+  await expect(f.say('请把这四个库房的剩余量平均一下')).rejects.toBeInstanceOf(UnansweredRead)
+  const x = await f.say('请把会议室的剩余量改成十').catch((e) => e)
+  expect(x).toBeInstanceOf(Error)
+  expect(x).not.toBeInstanceOf(UnansweredRead)
+  expect(f.snapshot()).toEqual(snap)
+})

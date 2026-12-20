@@ -20,7 +20,7 @@ import { possessiveWitness, rankWitness, tableControl, tableRequest, type TableR
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
-import { UnresolvedWorkScope, modelObject, deniedWork, explicitPages, inquiryOnly, namedModes, sameBinding, workMode, type WorkBinding, type WorkMode, type WorkRequest } from './workspace-intent'
+import { clearQuestion, UnansweredRead, UnresolvedWorkScope, modelObject, deniedWork, explicitPages, inquiryOnly, namedModes, sameBinding, workMode, type WorkBinding, type WorkMode, type WorkRequest } from './workspace-intent'
 import { protectedAssignment, protectedColumn, visualAssignment } from './workspace-visual'
 import { pairedCopy, type SpokenCopy } from './spoken-copy'
 import { confirmedTemplateBrief, directStyleLookup, literalRead, slideQuery, presentationAgreement, FieldQuestion, presentationActions, matchesPresentationUndo } from './workspace-presentation'
@@ -566,6 +566,7 @@ export class WorkspaceRunner {
     guard()
     if(!scope&&binding?.mode==='presentation'&&request.local&&disputedEditNumbers(request.text,request.local))
       throw Error('两次识别的数字不一致，原稿未改。请重说原文和要替换的数字')
+    if(!scope&&clearQuestion(request))throw new UnansweredRead('没能核实问题的对象，请说出具体名称或范围')
     if(!scope) throw new UnresolvedWorkScope('没有确认要操作的文档或范围，请说清要改哪里')
     // A speculative column synonym must not monopolise the serial
     // command queue. Share one budget across all predicates, even when
@@ -804,7 +805,15 @@ export class WorkspaceRunner {
           }
           progress(scope.intent==='read'?'正在核对内容':'正在编排文档操作')
           const plan=await planChanges(doc,scope,request.text,lease,ask,last?.revision===doc.revision?last.summary:undefined)
-            .catch(error=>{
+            .catch(async error=>{
+              if(scope.intent==='read'&&!scope.selected&&!probe&&!pendingChoice&&position.revision!==undefined&&
+                 position.revision===doc.revision&&epoch===this.undoEpoch&&clearQuestion(request)&&error instanceof Error){
+                // The planner can fail on an empty set or an ambiguous
+                // field. Only a verified stable, read-only lease can
+                // preserve an independent assignment later in the queue.
+                await confirm()
+                if(epoch===this.undoEpoch) throw new UnansweredRead(error.message)
+              }
               // A short follow-up can only pick one of the two offered fields
               // in this exact document. Never cache a generated write or data.
               if(error instanceof FieldQuestion&&!pendingChoice&&scope.actions.length===1&&scope.actions[0]==='text'&&

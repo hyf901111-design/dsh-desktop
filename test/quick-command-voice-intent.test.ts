@@ -543,3 +543,65 @@ it('requires a fixed document and an absolute corroborated destination after an 
   ])
     expect(independentWork({ binding, text: bad, local: bad }, binding)).toBe(false)
 })
+
+it.each(['question', 'failed-save', 'qualified', 'other-operand', 'read-late'] as const)(
+  'keeps independent, complete commands after a nonmutating lookup failure only %s',
+  async (mode) => {
+    const { UnansweredRead } = await import('../src/main/quick-command/workspace-intent')
+    const binding = { mode: 'spreadsheet', sessionId: 'd', generation: '19', ownerAccountId: 'u' }
+    let speak!: (s: string, b?: string, delay?: Promise<void>) => void, stop!: () => void, go!: () => void
+    const wait = new Promise<void>((resolve) => (stop = resolve))
+    const later = new Promise<void>((resolve) => (go = resolve))
+    const desktop = vi.fn(async () => '')
+    const work = vi.fn(async (r: { text: string; readOnly?: boolean }) => {
+      if (r.text.includes('平均')) {
+        await wait
+        throw mode === 'failed-save' ? Error('编辑状态变化') : new UnansweredRead('没有匹配的范围')
+      }
+      return 'ok'
+    })
+    const prepare = vi.fn()
+    const panel = new CommandController(
+      {
+        startCommand(req, send) {
+          speak = (text, other, delay) =>
+            send({ ...req, type: 'utterance', text }, async () => {
+              await delay
+              return other ?? text
+            })
+          return { ok: true, source: 'cloud' }
+        },
+        stop: vi.fn(),
+        cancel: vi.fn(),
+      },
+      { clientFocused: () => true, run: desktop, dispose: vi.fn() },
+      vi.fn(),
+      undefined,
+      undefined,
+      undefined,
+      { current: () => binding, run: work, prepare },
+    )
+    try {
+      panel.microphone()
+      speak('确认一下生产部门的平均人数是多少')
+      await vi.waitFor(() => expect(work).toHaveBeenCalledTimes(1))
+      const s = '把码头和船坞的用工人数各加两个'
+      speak(
+        mode === 'qualified' ? '再把码头和船坞的用工人数各加两个' : s,
+        mode === 'other-operand' ? s.replace('两个', '三个') : undefined,
+        mode === 'read-late' ? later : undefined,
+      )
+      if (mode !== 'read-late') await vi.waitFor(() => expect(prepare).toHaveBeenCalled())
+      stop()
+      await new Promise((r) => setTimeout(r, 10))
+      go()
+      await vi.waitFor(() => expect(work).toHaveBeenCalledTimes(2))
+      expect(!!work.mock.calls[1]![0].readOnly).toBe(mode !== 'question' && mode !== 'read-late')
+      expect(desktop).not.toHaveBeenCalled()
+    } finally {
+      go()
+      stop()
+      panel.dispose()
+    }
+  },
+)
