@@ -1,5 +1,5 @@
 import { matrixQuery,numberLimit,quotedHeader,literalHeader,type Limit,type MatrixQuery } from './table-constraints'
-import { gridExpression } from './grid-expression'
+import { gridExpression, subsetProjection } from './grid-expression'
 import { tableInquiry, type Inquiry } from './table-inquiry'
 import { distribute, operation } from './table-distribution'
 import { cellStyle, type CellStyleRequest } from './table-appearance'
@@ -124,6 +124,8 @@ export function tableRequest(input: string): TableRequest | undefined {
   }
   const formatting=cellStyle(words)
   if(formatting)return formatting
+  const filtered=subsetProjection(words)
+  if(filtered)return filtered
   const reduced=tableInquiry(words)
   const expression=gridExpression(words)
   if(expression)return expression

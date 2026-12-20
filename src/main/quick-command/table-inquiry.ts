@@ -1,4 +1,5 @@
 import { predicates, satisfies, type Test } from './table-constraints'
+import { queryDimension } from './matrix-vocabulary'
 import { categories } from './table-question'
 
 type Reduction = 'sum' | 'mean' | 'gap' | 'values' | 'min' | 'max' | 'count' | 'list' | 'share'
@@ -135,7 +136,12 @@ export function evaluateInquiry(request: Inquiry, matrix: Matrix, previous?: Rea
     hits = rows.filter((r) => previous.indices.includes(r.index))
     if (hits.length !== previous.indices.length) throw Error(bad)
   } else if (selection.by === 'predicate') {
-    if (selection.category && !categories(category).includes(normalized(selection.category))) throw Error(bad)
+    if (
+      selection.category &&
+      !categories(category).includes(normalized(selection.category)) &&
+      !queryDimension(category, normalized(selection.category))
+    )
+      throw Error(bad)
     const tests = selection.conditions.map((c) => ({ data: numeric(c.field), limit: c.limit }))
     hits = rows.filter((r) => tests.every((t) => satisfies(t.data.values[r.index - 1]!, t.limit)))
   } else {

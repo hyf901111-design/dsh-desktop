@@ -10,6 +10,13 @@ export function dimensions(name: string) {
   return [...new Set([name, stem, ...(classifier ? [classifier] : [])])]
 }
 const words = new Intl.Segmenter('zh-Hans', { granularity: 'word' })
+// A query may use the head noun of a compound dimension. This is
+// separate from record addressing and cannot disambiguate an edit.
+export function queryDimension(name: string, label: string) {
+  if (!label || label.length < 2 || label.length >= name.length || !name.endsWith(label) || name.length > 24)
+    return false
+  return Array.from(words.segment(name)).at(-1)?.segment === label
+}
 export function metricForms(name: string, category: string | undefined, readOnly: boolean) {
   if (name.length < 3 || name.length > 24 || !/数(?:量|目)?$/u.test(name)) return [name]
   const pieces = Array.from(words.segment(name))

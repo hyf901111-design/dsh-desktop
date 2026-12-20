@@ -104,3 +104,24 @@ it('resolves adjacent complete bounds without changing a number or hiding a unit
   expect(tableRequest('统计流量大于二十出货量至少十一的网点有几个')).not.toEqual(ref)
   expect(tableRequest('统计流量大于二十四吨且出货量至少十一的网点有几个')).not.toEqual(ref)
 })
+
+it('routes only fully specified analytical filters to the matrix reader and keeps both constraints in the proof', async () => {
+  const { gridProof } = await import('../src/main/quick-command/grid-inspection')
+  const request = '筛选余量不足七的仓库，算它们的库存乘进价的总和'
+  const key = gridProof(request)
+  expect(key).toBeTruthy()
+  expect(key).not.toBe(gridProof(request.replace('不足', '不超过')))
+  expect(key).not.toBe(gridProof(request.replace('乘', '减')))
+  for (const raw of [
+    '筛选余量不足七的仓库',
+    '筛选仓库后点击总和',
+    request + '再填入表尾',
+    request + '算了先别动',
+    '他让我' + request,
+    '帮我打开筛选菜单',
+    request.replace('它们', '所有仓库'),
+    request.replace('不足七', '不到七或者多于三十'),
+    request.replace('库存乘进价', '库存乘进价乘三'),
+  ])
+    expect(gridProof(raw), raw).toBeUndefined()
+})

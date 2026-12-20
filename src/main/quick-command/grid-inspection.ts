@@ -1,5 +1,6 @@
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 import { countedQuestion, gridSound } from './office-speech'
+import { subsetProjection } from './grid-expression'
 import { tableRequest } from './table-request'
 
 // A guard is a capability on a fully parsed quantitative *question*.
@@ -13,14 +14,17 @@ const offTopic =
 const conditions = /不(?:够|足|到|超(?:过)?|多于|高于|大于|少于|低于|小于)(?=[负零一二三四五六七八九十两百千点\d.-])/gu
 const clean = (text: string) => text.normalize('NFKC').replace(/[\s,。!?、]/gu, '')
 function eligible(text: string, partial = false) {
-  if (!text || text.length > 112 || !cues.test(text) || /[\r\n]/u.test(text)) return false
+  if (!text || text.length > 112 || /[\r\n]/u.test(text)) return false
   const words = clean(text)
-  if (offTopic.test(words)) return false
+  const filtered = subsetProjection(text.normalize('NFKC').replace(/\s+/gu, ''))
+  if (!filtered && !cues.test(text)) return false
+  if (offTopic.test(filtered ? words.replace(/(计算|统计|算|求|[看查])(?:一?下)?他们的?/u, '$1') : words)) return false
   const s = words.replace(/对不对[吧呀啊呢嘛]?$/u, '').replace(conditions, '')
   const residual = partial ? s.replace(/对不$|不(?:够|足|到|超(?:过)?|[多高大小少低]于?)?$/u, '') : s
   if (/没|不|勿|(?<![分识类])别|禁止|非要|停下|算了|[再先]等等/u.test(residual) || withdrawnRequest(residual))
     return false
   return (
+    !!filtered ||
     intent.test(words) ||
     !!countedQuestion(words) ||
     /^(?:那|那么)?(?:现在|目前)?(?:所有|全部|每个|表格里|整张表).+(?:多少|谁|哪个|几[个家项])$/u.test(words)

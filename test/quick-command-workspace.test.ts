@@ -3522,3 +3522,47 @@ it('distinguishes modifying a cell from asking about arithmetic and qualified ch
     await f.say(text, local).catch(() => {})
   expect(f.snapshot()).toEqual(before)
 })
+
+it.each([false, true])(
+  'composes a filter with an independent projection without applying a UI filter, transpose %s',
+  async (transpose) => {
+    const f = spokenMatrix(
+      [
+        ['参展商品', '单价', '库存', '损坏数'],
+        ['手帕', 18, 6, 0],
+        ['印章', 30, 5, 4],
+        ['茶罐', 26, 8, 2],
+        ['手环', 25, 6, 2],
+      ],
+      transpose,
+    )
+    const before = f.snapshot()
+    for (const [query, answer] of [
+      ['筛选出单价超过二十五的商品，算它们的单价乘库存的总和', 358],
+      ['筛选库存不够七的商品，算他们的损坏数量总和', 6],
+      ['所有参展商品中库存最少的是多少', 5],
+      ['帮我找出单价超过二十而且库存不超过六的商品再算一下库存加起来', 11],
+      ['挑出库存少于八的商品，算一下有几个', 3],
+    ] as const) {
+      expect(workAdmission(query, 'spreadsheet'), query).toBe(true)
+      expect(await f.say(query), query).toContain(String(answer))
+    }
+    expect(f.snapshot()).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  },
+)
+it('applies a spoken classifier to both arguments, retaining predicate and measurement checks', async () => {
+  const f = spokenMatrix([
+    ['分类名称', '余量', '新收件数', '发出件数'],
+    ['鲜果', 7, 2, 4],
+    ['生食', 4, 3, 1],
+    ['炒货', 3, 5, 7],
+  ])
+  const before = f.snapshot()
+  const question = '请选出余量不到六的分类，再算它们新收加发出的总件数'
+  expect(await f.say(question)).toContain('16')
+  for (const other of ['总人数', '总台数', '总份数'])
+    await expect(f.say(question.replace('总件数', other))).rejects.toThrow()
+  await expect(f.say(question, question.replace('不到六', '不足四'))).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+})

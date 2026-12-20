@@ -1,3 +1,4 @@
+import { gridConditions } from './spoken-grid'
 import type { Inquiry } from './table-inquiry'
 
 // A closed projection over all records, with at most one pointwise binary
@@ -10,7 +11,7 @@ const reject =
 const noun = /^[\p{L}\d_.·-]{1,28}$/u
 const ask = /^(?:哪(?:一?个|一?家|一?项)?|谁是?)(.{0,16}?)的(.+?)$/u
 const all =
-  /^(?:(?:这|那)?(?:所有|全部|每(?:一?[个条家项位名种单]?)|各个?)(.{1,18}?)(?:所?对应)?的|(?:整张表|全表|表格?|当前表格?)(?:里|中)?的?)(.+)$/u
+  /^(?:(?:这|那)?(?:所有|全部|每(?:一?[个条家项位名种单]?)|各个?)(.{1,18}?)(?:所?对应)?(?:的|[里中]的?)|(?:整张表|全表|表格?|当前表格?)(?:里|中)?的?)(.+)$/u
 const total = '(?:合计|合起来|合在一起|加起来|加在一起|之和|相加|总共|一共|总计|总量|总数|总和)'
 const mean = '(?:平均(?:值|数|下来)?|均值)'
 const rank = '最[大小高低多少]'
@@ -41,12 +42,12 @@ export function gridExpression(text: string): Inquiry | undefined {
   if (
     !text ||
     text.length > 98 ||
-    !/(?:所有|每|全部|各|最|全表|整张|加起|总和|合计|均值|平均|总计|相加|总数)/u.test(text)
+    !/(?:所有|每|全部|各|最|全表|整张|加起|总和|合计|均值|平均|总计|相加|总数|一共|总共|之和)/u.test(text)
   )
     return
   const words = text
     .replace(/(?<!\d)[,。]|[,。](?!\d)/gu, '')
-    .replace(/[。呀呢啊吧呗哦啦!?]+$/u, '')
+    .replace(/[。呀呢啊吧呗哦啦哈!?]+$/u, '')
     .replace(/(?:对不对|对吗|是否正确|是多少来着)$/u, '')
   if (reject.test(words)) return
   let s = words.replace(prefix, '')
@@ -94,4 +95,52 @@ export function gridExpression(text: string): Inquiry | undefined {
     op,
     ...(project && { project }),
   }
+}
+
+// A filter followed by a reduction is one pure query. Parse the two
+// clauses separately so "filter by X, then sum Y" never operates the
+// filter toolbar or accidentally reduces the whole sheet.
+export function subsetProjection(raw: string): Inquiry | undefined {
+  if (
+    raw.length > 112 ||
+    !/[筛找挑]|选出/u.test(raw) ||
+    /[;:\n]|清空|写入|改[成为到]|填入|保存|显示|隐藏|排序|只看|选中|其他|排除|不含|剔除|除了|不要|取消|算了|假如|如果|说|点击|先别|操作|画图|打开|按钮|工具|图表|复制|删除|切换|全部|所有/u.test(
+      raw,
+    )
+  )
+    return
+  const words = raw.replace(/(?<!\d)[,。]|[,。](?!\d)/gu, '').replace(/[?。!呀呢啊吧呗哦啦哈]+$/u, '')
+  const frame =
+    /^(?:那|然后|现在|再|先|顺便|请你?|麻烦你?|帮忙|给我|帮我|替我){0,7}(?:把|将)?(?:筛选出?|筛出|筛一下|找出|选出|挑出)(.{3,64}?)的(?:那(?:些|批)|这(?:些|批))?([\p{L}·_]{1,14}?)(?:再|然后|之后|以后|后|接着|顺便|帮我){0,3}(计算|统计|算一算|算算|算|求|看看?|查)(?:一?下)?(?:(?:它们|他们|这些|这一批|这部分|其中)(?:的)?)?(.{2,50})$/u.exec(
+      words,
+    )
+  if (!frame || !valid(frame[2]!) || /[行列]$|但|及|且|符合|另|不|或|再|然后|先|等/u.test(frame[2]!)) return
+  const conditions = gridConditions(frame[1]!)
+  if (!conditions?.length) return
+  const projection = frame[4]!.replace(
+    /(?:能有|共有|共计|一共是|一共有|总共有)?多少(?:个|笔|条|项|家|种|名|组)?$/u,
+    '多少',
+  )
+  const selection = { by: 'predicate' as const, category: frame[2]!, conditions }
+  if (/^(?:一共|总共|合计)?(?:多少|有几[个条项家名组]|几[个条项家名组])$/u.test(projection))
+    return { kind: 'inquiry', selection, measures: [], op: 'count' }
+  // An explicit unit constrains both operands, never discard it from
+  // one side or silently compare quantities in different units.
+  const unit = /^(.+?)的?总([人件册台份箱笔辆张天次])数(?:是多少|多少)?$/u.exec(projection)
+  const q = gridExpression('计算' + (unit ? unit[1] + '总和' : projection))
+  if (
+    !q ||
+    q.selection.by !== 'predicate' ||
+    q.selection.category ||
+    q.selection.conditions.length ||
+    !['min', 'max', 'sum', 'mean'].includes(q.op)
+  )
+    return
+  if (unit && q.project && q.project !== 'plus' && q.project !== 'minus') return
+  const measures = unit
+    ? q.measures.map((name) =>
+        name.endsWith(unit[2] + '数') ? name : name.endsWith(unit[2]!) ? name + '数' : name + unit[2] + '数',
+      )
+    : q.measures
+  return { ...q, measures, selection }
 }
