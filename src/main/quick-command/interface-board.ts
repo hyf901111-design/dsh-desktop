@@ -1,3 +1,4 @@
+import { resolveCanvas } from './canvas-address'
 import { boardRename,boardFieldCheck,boardRanking,projectRank,receiptQuestion,boundedTitle,groupUndo } from './interface-board-scope'
 import { matchSize, sizeRelation } from './interface-board-relation'
 import { BoardHistory, pointedCard, compareCards, comparesCards } from './interface-board-history'
@@ -11,7 +12,7 @@ import type { InterfaceCommand } from './interface-native'
 import type { WorkLease } from './workspace'
 
 import type { CanvasBounds as Bounds, CanvasInspection as Board, CanvasNodeSummary as Card } from '../../../packages/dsh-research-task-runtime/canvas-actions.js'
-type BoardEdit =
+export type BoardEdit =
   | { op:'arrange' }
   | { op:'undo';id?:string;batch?:{field:'width'|'height';count:number} }
   | { op:'dimensions'; changes:GeometryChange[];selection?:string[];reference?:{id:string;selected:boolean} }
@@ -489,6 +490,8 @@ export class BoardControls {
     const before=await inspect(lease)
     signal.throwIfAborted()
     this.history.synchronize(binding,before)
+    const projected=resolveCanvas(before,text,local,dimension,this.previous)
+    if(projected&&'read'in projected)return projected.read
     // Only an exact, entire second reading may corroborate a homophone
     // of the selection role. Never repair object names, dimensions or text.
     if(local&&selectedProperty(text)&&text.includes('选中项')&&local.includes('选中向')){
@@ -505,10 +508,10 @@ export class BoardControls {
     }
     const restore=recall&&this.history.restore(before,recall.field,dimension(recall.value))
     const matched=local&&pairedGeometry(text,local,sameLabel)
-    const step=restore?validatedDimension(before,restore.current,restore.field,restore.original):
-      plan(before,matched||text,!!local)
+    const step=projected?.step??(restore?validatedDimension(before,restore.current,restore.field,restore.original):
+      plan(before,matched||text,!!local))
     const verifiedReport=boardRequest(text)?.report??(matched&&local?boardRequest(local)?.report:'')??''
-    if(matched&&step?.op!=='dimensions')throw Error(cannot)
+    if(!projected&&matched&&step?.op!=='dimensions')throw Error(cannot)
     if(!step){
       // Do not present a read-only snapshot as an edit receipt if one
       // transcript has a measured directive and the other lost its verb
@@ -556,16 +559,16 @@ export class BoardControls {
         const head=(s:string)=>boardRequest(s)?.head.replace(/[\s，,。]/gu,'')
         const a=head(text),b=local&&head(local)
         const inspection=a&&b&&/^把[左右][上下].{2,32}[宽高]/u.test(a)&&/^\p{Script=Han}[左右][上下]/u.test(b)&&a.slice(1)===b.slice(1)
-        if(local&&!matched&&!inspection&&!isDeepStrictEqual(plan(before,local,true),step))throw Error(cannot)
+        if(local&&!projected&&!matched&&!inspection&&!isDeepStrictEqual(plan(before,local,true),step))throw Error(cannot)
         const rows=step.changes.map(c=>before.nodes.find(n=>n.id===c.id)!)
         return '看板已是这个状态。'+rows.map(n=>attributes(before,n,true,/选中|状态/u.test(verifiedReport))).join('。')+
           (wantsOverlap.test(verifiedReport)?'。'+overlapReport(before):'')
       }
     }
     this.lastEdit=undefined
-    if(request.readOnly||local&&!restore&&!isDeepStrictEqual(plan(before,matched||local,true),step)||
+    if(request.readOnly||local&&!projected&&!restore&&!isDeepStrictEqual(plan(before,matched||local,true),step)||
       step.op==='arrange'&&!/画布|画板|看板/u.test(text+(local??'')))throw Error('两次识别的对象或修改不一致，已保留原看板')
-    if((step.op==='update'||step.op==='dimensions')&&(boardMeasurement(text)||local&&boardMeasurement(local))){
+    if(!projected&&(step.op==='update'||step.op==='dimensions')&&(boardMeasurement(text)||local&&boardMeasurement(local))){
       const readings=[text,local??'']
       // 调到 and 掉到 sound alike. The latter can also describe a
       // measurement. Accept it only with an explicit request in both
@@ -579,7 +582,7 @@ export class BoardControls {
     const {revision}=before
     const previous=this.previous
     if(step.op==='undo'){
-      const field=undoTarget(text)
+      const field=projected?undefined:undoTarget(text)
       if(step.id&&field==='size'&&[text,...local?[local]:[]].every(w=>cornerUndo(w)?.uncertain))
         throw Error('请确认需要撤回的卡片位置和尺寸')
       const dimensions=previous&&previous.fields.length>0&&previous.fields.every(key=>key==='width'||key==='height')
@@ -588,7 +591,7 @@ export class BoardControls {
         previous.fields.includes(step.batch.field)&&previous.originals.size===step.batch.count:
         field==='layout'?previous?.op==='arrange'||dimensions:field==='size'?dimensions:
         !field||previous?.fields.includes(field)&&previous.fields.length===1&&previous.originals.size===1
-      if((local&&field!==undoTarget(local))||!matches||step.id&&(!previous?.originals.has(step.id)||previous.originals.size!==1))
+      if((!projected&&local&&field!==undoTarget(local))||!matches||step.id&&(!previous?.originals.has(step.id)||previous.originals.size!==1))
         throw Error('上一次操作与要撤回的字段不符，已保留当前内容')
       if(!previous||previous.op!=='arrange'&&field!=='layout'&&/排[列版法]|布局|整理/u.test(text+(local??''))||!sameBinding(previous.binding,binding)||previous.revision!==revision||
          previous.actionId!==before.undoActionId)throw Error('当前看板没有可安全撤销的 Siren 操作')
@@ -615,7 +618,23 @@ export class BoardControls {
         if(step.id===id||step.batch)message+='。'+label(now)+'，宽 '+now.bounds.width+'、高 '+now.bounds.height+' 像素'
       }
     }
-    if (step.op === 'dimensions' && step.reference) {
+    if (projected && (step.op === 'update' || step.op === 'undo')) {
+      if (
+        after.nodes.length !== before.nodes.length ||
+        before.nodes.some((n) => {
+          const expected =
+            step.op === 'undo'
+              ? (previous?.originals.get(n.id) ?? n)
+              : n.id === step.id
+                ? { ...n, title: step.fields.title }
+                : n
+          const actual = after.nodes.find((c) => c.id === n.id)
+          return !actual || actual.title !== expected.title || !isDeepStrictEqual(actual.bounds, expected.bounds)
+        })
+      )
+        throw Error('核对时发现其他卡片或字段发生变化，请检查当前画布')
+    }
+    if (step.op === 'dimensions' && (step.reference || projected)) {
       const byId = new Map(after.nodes.map((n) => [n.id, n]))
       const expected = new Map(step.changes.map((c) => [c.id, c.fields]))
       if (

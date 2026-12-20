@@ -1,4 +1,5 @@
 import { it, expect, vi } from 'vitest'
+import {canvasIntent} from '../src/main/quick-command/canvas-intent'
 import { ClientCapabilityService } from '../src/main/state/client-capability-service'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import { interfaceCandidate } from '../src/main/quick-command/interface-intent'
@@ -797,4 +798,90 @@ it('checks both units, the entire source geometry and the complete last transact
   await run('把左上和右下的宽度都改为310像素')
   await expect(run('撤销上次给左上调整尺寸的操作')).rejects.toThrow()
   expect(board.calls.filter((c) => c.method === 'undo')).toHaveLength(0)
+})
+
+
+it('builds the outer bands from the current bounds and checks the entire board after a chained change', async () => {
+  const { board, run, navigate, model } = setup()
+  const [d, b, c, a] = board.state.artifacts
+  d!.x = 460
+  await run('把选中那张的标题换成雨天预案，其他都保持不变')
+  expect(await run('看一下它跟左边那门店客流的宽度哪个更宽，差多少')).toMatch(/雨天预案.*门店客流.*门店客流最宽.*60/)
+  await run('帮我把下面的一排的两张的高度都调成和右上角一致，横向不用动')
+  expect([c!.id, d!.id].map((id) => board.state.artifacts.find((k) => k.id === id)!.height)).toEqual([240, 240])
+  await run('把左下那张加宽四十个像素，纵向不变', '把左下那张加宽40个像素，纵向不变')
+  expect(await run('核实下左边一列的这两张宽度相同吗')).toMatch(/门店客流.*380.*上周汇总.*380.*一致/)
+  await expect(run('退回刚才那次加高')).rejects.toThrow()
+  await run('只撤回刚才那次加宽吧')
+  const byID = new Map(board.state.artifacts.map((n) => [n.id, n]))
+  expect(byID.get(c!.id)).toMatchObject({ width: 340, height: 240 })
+  expect(byID.get(b!.id)).toMatchObject({ title: '雨天预案', height: 240 })
+  expect(byID.get(a!.id)).toMatchObject({ title: '门店客流', width: 380, height: 260 })
+  expect(await run('核对这四张的名称和各自的尺寸，就不再改了')).toMatch(/门店客流.*雨天预案.*上周汇总.*本周汇总/)
+  expect(model).not.toHaveBeenCalled()
+  expect(navigate).not.toHaveBeenCalled()
+})
+
+it('binds relative changes to a unique, complete band of an uneven 3 by 2 without selecting by insertion order', async () => {
+  const { board, run } = setup()
+  const rows = board.state.artifacts
+  rows[0]!.x = 460
+  rows.unshift(
+    { ...rows[0]!, id: 'new1', x: 1001, y: 13, title: '候选项', width: 410 },
+    { ...rows[2]!, id: 'new2', x: 1005, y: 323, title: '归档记录', width: 280 },
+  )
+  await run('上边一排三张宽度改成和右下角那张一样')
+  const current = board.state.artifacts
+  expect(current.filter((n) => n.y < 100).map((n) => n.width)).toEqual([280, 280, 280])
+  await run('把右边这两张各加高40像素')
+  expect(board.state.artifacts.filter((n) => n.x > 1000).map((n) => n.height)).toEqual([220, 220])
+  const before = board.calls.length
+  await expect(run('上面这两张高度都改成和左下角一样')).rejects.toThrow()
+  await expect(run('把右边两张加高三十像素', '把右边两张加高十三像素')).rejects.toThrow()
+  await expect(run('把右边两张加高三十像素', '把右边两张加宽三十像素')).rejects.toThrow()
+  await expect(run('把左边这俩加宽60像素', '把右边这俩加宽60像素')).rejects.toThrow()
+  await expect(run('把下面一排的三张宽度改成和左下角那张一样')).rejects.toThrow()
+  await expect(run('把左边两个加宽一千六百像素')).rejects.toThrow()
+  await expect(run('把左边两个加宽两百像素')).rejects.toThrow()
+  await expect(run('把左边这两张加宽三十像素', '把左边这两张加宽30像素', true)).rejects.toThrow()
+  expect(board.calls.slice(before).some((c) => c.method === 'apply')).toBe(false)
+})
+
+it('refuses staircases, selections changed at commit, reused receipts and repeated names', async () => {
+  const { board, run } = setup()
+  const [d, b, c] = board.state.artifacts
+  d!.x = 745
+  await expect(run('把右边两张都加宽二十像素')).rejects.toThrow()
+  d!.x = 460
+  c!.title = d!.title
+  await expect(run('看看选中这个跟本周汇总的宽度相差多少')).rejects.toThrow()
+  await expect(run('把选中的标题改成流量回顾，其它别动', '把选中的标题改成流量回购，其它别动')).rejects.toThrow()
+  board.beforeCommit = () => {
+    board.state.selection.selectedNodeIds = ['c']
+  }
+  await expect(run('把选中那张的名字改成当日客流，其它的都别改')).rejects.toThrow()
+  expect(board.state.artifacts.find((n) => n.id === b!.id)!.title).toBe('退货原因')
+  board.beforeCommit = undefined
+  await run('把左上加宽二十像素')
+  board.state.artifacts[0]!.title = '手动修改'
+  await expect(run('就回退最后一次加宽')).rejects.toThrow()
+  expect(board.state.artifacts[0]!.title).toBe('手动修改')
+})
+
+it('never turns an unqualified objection, protected field, conditional, or quoted suggestion into a change', () => {
+  for (const text of [
+    '如果把左上角加宽40像素就好了',
+    '有人建议把右边两张加宽五个像素',
+    '把选中的名字改成报表，别动',
+    '把左上角加宽10像素，宽度保持不变',
+    '把右边两张高度设成跟左上角宽度一样',
+    '把右上角加高50像素，算了',
+    '退出最后那次调整',
+    '把左边栏加宽35像素',
+    '我之前说要把左上角加宽二十像素的事，不做了',
+    '再把左上角加高10像素，再删掉其他卡片',
+    '把选中那张的标题改成大家别动，其他保持原样',
+    '把右下这张上下拉宽35个像素，其他不变',
+  ])
+    expect(canvasIntent(text), text).toBeUndefined()
 })

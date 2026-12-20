@@ -16,6 +16,7 @@ import type { ClientInterface, InterfaceCommand } from './client-interface'
 import { guideIntent,interruptPrefix } from './guide-intent'
 import { pairedPanel } from './interface-series'
 import { pairedInspection } from './interface-speech'
+import { canvasIntent } from './canvas-intent'
 import { interfaceCandidate, interfaceVeto } from './interface-intent'
 import type { WorkspaceControl } from './workspace'
 
@@ -116,7 +117,7 @@ export class CommandController {
     return matchesTopic(text,topic.subjects)&&!deniedWork(text)&&inquiryOnly({text})
   }
   private admitsUI(text:string,mode?:string,allowSimple=false){
-    return !!this.clientUI && (!!guideIntent(text) || interfaceCandidate(text,mode,allowSimple) && !interfaceVeto(text))
+    return !!this.clientUI && (!!guideIntent(text) || mode==='research'&&!!canvasIntent(text) || interfaceCandidate(text,mode,allowSimple) && !interfaceVeto(text))
   }
   private admitsWork(text:string,mode?:string){
     if(recentMeasure(text))return this.followsTable(text,mode)

@@ -958,3 +958,13 @@ test('keeps UI guidance audio and courtesy questions distinct from commands with
   }
   for(const words of ['帮我打开左侧栏算了','右侧的按钮在哪里，不要标','帮我指下那个开关，别动了','别打开面板行不？','如果把底部面板收起行不？'])assert.equal(native.__testConflict(words,words),true,words)
 })
+
+test('keeps scoped canvas observations and preserve clauses for verification against the actual board',()=>{
+ for(const body of ['核实一下这六张的标题和各自尺寸，先不改了','把左边的三张加高24个像素，横向不用动啊','把选中这个名字换成停车须知就行，其余的都别动','看看下边那排高度是不是相同','看看它和上方那个收入概览的宽度哪个更宽，差多少像素？','把上面两张的高度调成跟右下那张一样，宽度保持不变','撤回最后一次加宽，之前的改名要保留']){
+   assert.equal(native.__testConflict(body,body),false,body)
+   for(const end of ['，我没让你执行','，算了别动了','，不对，先停一下']){
+      assert.equal(native.__testConflict(body+end,body),true,body+end)
+   }
+   assert.equal(native.__testConflict('有人说'+body,body),true,body)
+ }
+})

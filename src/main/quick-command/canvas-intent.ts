@@ -1,0 +1,172 @@
+import { sameLabel } from './interface-sounds'
+import { spokenOrdinal } from '../../shared/command-navigation'
+
+// Descriptions contain no document IDs. The same description must resolve
+// against a complete inspection of the current, still-bound canvas at commit.
+type Axis = 'width' | 'height'
+type Side = '左' | '右' | '上' | '下'
+export type Address =
+  | { kind: 'edge'; side: Side; count?: number }
+  | { kind: 'corner'; x: '左' | '右'; y: '上' | '下' }
+  | { kind: 'selection'; count?: number }
+  | { kind: 'all'; count?: number }
+  | { kind: 'name'; name: string; side?: Side }
+type Dimension = { field: Axis; direction: 1 | -1 }
+export type CanvasIntent =
+  | { op: 'inspect'; subject: Address; field?: Axis }
+  | { op: 'compare'; subject: Address; other: Address; field: Axis }
+  | { op: 'match'; subject: Address; other: Address; field: Axis }
+  | { op: 'rename'; subject: Address; value: string }
+  | ({ op: 'delta'; subject: Address; amount: string } & Dimension)
+  | ({ op: 'revert' } & Dimension)
+
+const sideWords = /^([左右上下])(?:边|侧|手边|头|面|方|端)?(?:的)?(?:(?:这|那)?[一1]?(列|行|排))?$/u
+const counted = /(?:这|那)?(?:(俩|[1-9一二两三四五六])(?:[个张块]|张卡片?|块卡片?|个组件)?|[张个块])$/u
+const corner = /^([左右])([上下])(?:角|方|边|侧)?$/u
+function target(s: string, read = false): Address | undefined {
+  const address = s.replace(/的$/u, '').replace(/(?:卡片|组件|卡块|张卡)$/u, (m) => (m === '张卡' ? '张' : ''))
+  const number = counted.exec(address)
+  const count = number?.[1] === '俩' ? 2 : number?.[1] ? spokenOrdinal(number[1]) : number ? 1 : undefined
+  const key = (number ? address.slice(0, number.index) : address).replace(/的$/u, '')
+  if (/^(?:当前|我|已|刚刚|刚才|现在|手动){0,4}(?:选中|圈选|选定)(?:项|的)?$/u.test(key))
+    return { kind: 'selection', count }
+  if (read && /^(?:[它他她]|这张|这一个)$/u.test(s)) return { kind: 'selection', count: 1 }
+  if (read && /^(?:所有|全部|每一?|各|一共|总共|这|那)?$/u.test(key) && (count || key)) return { kind: 'all', count }
+  const c = corner.exec(key)
+  if (c && (!count || count === 1)) return { kind: 'corner', x: c[1] as '左' | '右', y: c[2] as '上' | '下' }
+  const edge = sideWords.exec(key)
+  if (edge && (count || edge[2]) && (!edge[2] || /[左右]/u.test(edge[1]!) === (edge[2] === '列')))
+    return { kind: 'edge', side: edge[1] as Side, count }
+  if (read) {
+    const named = /^(?:([左右上下])(?:边|面|侧|方)(?:的)?(?:那|这)?)?[“《「"]?([\p{L}\p{N}]{2,42})[”》」"]?$/u.exec(
+      s.replace(/的$/u, ''),
+    )
+    if (named) return { kind: 'name', name: named[2]!, side: named[1] as Side | undefined }
+  }
+}
+const axis = (word: string): Axis => (/[宽横]/u.test(word) ? 'width' : 'height')
+function diff(verb: string): Dimension {
+  return { field: /高|矮|低/u.test(verb) ? 'height' : 'width', direction: /窄|矮|低|减|缩/u.test(verb) ? -1 : 1 }
+}
+const tail = /(?:就好|就行了?|就可以了?|就够了?|即可|谢谢)?[了哦哈啊呀嘛呗吧]{0,3}$/u
+const lead = /^(?:哎|哦|嗯|好|对了|请你?|你?帮我|麻烦你?|替我|给我|先|接着|再|就|只|直接|在当前(?:画布|看板)上){0,7}/u
+const protectedScope =
+  /(其他|其它|别的|其余|剩下|别处|宽度?|高度?|纵向|横向|标题|位置|名称|名字)(?:的)?(?:内容|卡片|东西|字段)?(?:啥|什么|全|都|也|可|就){0,3}(?:(?:别|不用|不要|不必|不许|无需|不)(?:再|去)?(?:动|改动?|变动?|调整)|保持(?:不变|原样)|照旧|保留)(?:了)?$/u
+
+// A preservation clause can narrow a fully specified request. It cannot
+// supply the missing action or turn a withdrawal into permission to edit.
+export function canvasIntent(raw: string): CanvasIntent | undefined {
+  if (
+    !raw ||
+    raw.length > 172 ||
+    /隐私|机密|私钥|银行卡|身份证|口令|密钥|付款|指令|粘贴|复制|打印|社交|草稿|文件|表格|文档|文本框|网页|演示|幻灯|图片|图像|笔记|窗口|屏幕|浏览器|页签|侧栏|侧[边面]栏|菜单|知识库|PPT|密码|支付|验证码|授权|转账|提交|发送|发给|删除|如果|要是|的话|算了|不对|算啦|我说|[他她]说|听说|听到|建议|告诉[他她]|有人|同事|朋友|刚才说|等一下|先停|取消|说错|开玩笑|假如|先别|停一下|别听/iu.test(
+      raw,
+    )
+  )
+    return
+  const words = raw
+    .replace(/[\s，、,。！？!?]/gu, '')
+    .replace(lead, '')
+    .replace(tail, '')
+  const reading = /^(?:看[一]?看|看|查查|查|核[对实]|确认|检查|报|念|说|读)(?:一下|下|一遍)?/u.exec(words)
+  if (reading) {
+    const body = words
+      .slice(reading[0].length)
+      .replace(/(?<=[这那][一二两三四五六1-6])\p{Script=Han}(?=的?(?:名称|标题|宽度|高度|尺寸))/gu, (word) =>
+        sameLabel(word, '张') ? '张' : word,
+      )
+      .replace(/(?:就|先)?不(?:再|要|用)?(?:改动?|修改|动|调整)$/u, '')
+    if (/改|设为|替换|撤[销消回]|还原|增加|减小|缩小|扩大|拉高|删|不想|别|不用|不需要/u.test(body)) return
+    const pair =
+      /^(.{1,42}?)(?:跟|与|和|比)(.{2,56}?)的?(宽度?|高度?)(?:比[较起来]*)?.*(?:更[宽高窄低]|差多少|相差|差距|相同|一样|一致|哪个大|哪个小|差几)/u.exec(
+        body,
+      )
+    if (pair) {
+      const subject = target(pair[1]!, true),
+        other = target(pair[2]!, true)
+      if (subject && other) return { op: 'compare', subject, other, field: axis(pair[3]!) }
+      return
+    }
+    const list =
+      /^(.{1,32}?)(?:的)?(?:现在|当前|各自|各自现在)?(?:的)?(名称|名字|标题|宽高|宽度|高度|大小|尺寸)(.*)$/u.exec(body)
+    if (list && !/坐标|顺序|位置|遮挡|重叠|锁定|排列|第|选中|格式|间距|能否|可不可以|对齐/u.test(list[3]!)) {
+      const subject = target(list[1]!, true)
+      if (
+        subject &&
+        subject.kind !== 'name' &&
+        (subject.kind === 'edge' || subject.kind === 'all') &&
+        /一样|相同|相等|一致|差多少|各自|分别|都|大小|尺寸/u.test(body)
+      )
+        return { op: 'inspect', subject, field: /^(?:宽度|高度)$/u.test(list[2]!) ? axis(list[2]!) : undefined }
+    }
+    return
+  }
+  if (
+    /[?？吗呢]|咋|怎么|能不能|可不可以|是不是|有没|能否|可能|大概|好像|似乎|或[者是]|要不|不知|商量|本来|希望|打算|我想|要不要|考虑|不用了|不必了|别动了哈$/u.test(
+      raw,
+    )
+  )
+    return
+  const inverse =
+    /^(?:退回|撤回|撤[销消]|还原|回退)(?:上|最后|刚才|刚刚)(?:一|那|这)?(?:次|下|步)(?:的)?(加高|拉高|增高|加宽|增宽|变窄|缩窄|降低|变矮)(?:操作)?(?:就行|就好)?(?:(?:之前|先前|原来)(?:的)?(?:改名|等宽|等高|标题|宽度|高度|调整|位置|尺寸|名称|改动|修改|和|何|跟|与|还有){1,8}的?(?:都|也)?(?:要|得|给我)?(?:保留|留着|不动))?$/u.exec(
+      words,
+    )
+  if (inverse) return { op: 'revert', ...diff(inverse[1]!) }
+  const guard = protectedScope.exec(words)
+  const targetPhrase = guard ? words.slice(0, guard.index) : words
+  const head = targetPhrase.replace(tail, '').replace(/^(?:把|将)/u, '')
+  if (/不|没|别|取消|重新|再把|然后|接着|如果|顺便|同时|错误|等会|算了|撤回|停一停/u.test(head)) return
+  const protectedField =
+    guard && (/宽|高|向/u.test(guard[1]!) ? axis(guard[1]!) : /名|标题/u.test(guard[1]!) ? 'title' : undefined)
+  const align =
+    /^(.{1,32}?)(?:的)?(宽度?|高度?)(?:都|统一|全部|一起|给我|也){0,3}(?:调[整改]?|改|弄|设[置]?|变)(?:到|为|成)(?:跟|与|和)(.{2,28}?)(?:的)?(宽度?|高度?)?(?:相同|一样|一致|相等)$/u.exec(
+      head,
+    )
+  if (align) {
+    const subject = target(align[1]!),
+      other = target(align[3]!),
+      field = axis(align[2]!)
+    if (
+      subject &&
+      other &&
+      field !== protectedField &&
+      (!align[4] || field === axis(align[4])) &&
+      (subject.kind === 'edge' || (subject.kind === 'selection' && (subject.count ?? 0) > 1) || guard)
+    )
+      return { op: 'match', subject, other, field }
+    return
+  }
+  const delta =
+    /^(.{1,32}?)(?:的)?(上下|左右|横向|纵向)?(?:再|都|分别|各自|各|统一|一起|给我){0,3}(拉高|加高|增高|加宽|增宽|拉宽|变窄|缩窄|降低|变矮)([一二两三四五六七八九十百千零0-9]{1,8})(?:个)?(?:像素|px)$/iu.exec(
+      head,
+    )
+  if (delta) {
+    const subject = target(delta[1]!),
+      change = diff(delta[3]!)
+    if (
+      subject &&
+      protectedField !== change.field &&
+      (!delta[2] || (/左右|横/u.test(delta[2]) ? 'width' : 'height') === change.field)
+    )
+      return { op: 'delta', subject, amount: delta[4]!, ...change }
+    return
+  }
+  // Literal names use the original string. Only a delimited, complete
+  // preservation suffix permits stripping a spoken trailing filler.
+  if (guard && protectedField !== 'title') {
+    const name =
+      /^(.{1,26}?)(?:的)?(?:主?标题|名称|名字)(?:更改|修改|改|换|设[置]?)(?:为|成)([\p{L}\p{N}]{2,46})$/u.exec(head)
+    if (
+      !name ||
+      !raw.includes(name[2]!) ||
+      (!targetPhrase.endsWith(name[2]!) &&
+        !/^(?:就行了?|就好|即可|就可以了?)[哦哈啊呀吧]*$/u.test(
+          targetPhrase.slice(targetPhrase.lastIndexOf(name[2]!) + name[2]!.length),
+        )) ||
+      /需要|确认|继续|试试|看看|动|保留|打开|换成|改成|留着|叫做|完成|就好|就行|改为|[啊吧呀哈哦呗]$/u.test(name[2]!)
+    )
+      return
+    const subject = target(name[1]!)
+    if (subject?.kind === 'selection' && (subject.count ?? 1) === 1) return { op: 'rename', subject, value: name[2]! }
+  }
+}

@@ -134,6 +134,33 @@ static bool ClientObservationCandidate(NSString *intent) {
   return false;
 }
 
+static bool CanvasObservationCandidate(NSString *intent) {
+  // The native recognizer is provisional. Keep complete object/property
+  // observations and explicitly *other* field guards for the main process.
+  // This only keeps audio. Do not strip a guard from the transcript or let
+  // a late veto on either recognizer turn into the earlier imperative.
+  if (intent.length<=100 &&
+      [intent rangeOfString:@"发送|付款|私钥|密码|转账|验证码|授权|删除|如果|算了|不对|上次说|刚才说|没让|建议|先停|停一下|等[一会下]|[他她你我]说|先别|取消|放弃|说错|不用了|不要了|别动了|重来|输入|复制|粘贴|提交"
+                    options:NSRegularExpressionSearch].location==NSNotFound &&
+      [intent rangeOfString:@"宽|高度|尺寸|标题|名字|名称|拉高|加高|变矮|增高|降低" options:NSRegularExpressionSearch].location!=NSNotFound) {
+    if ([intent rangeOfString:@"^(?:请你?|帮我|给我|麻烦你?|先|再|就|哎|哦){0,5}(?:看[一看下]|确认|检查|核[实对]|查[查一下]|念|读|报)"
+                  options:NSRegularExpressionSearch].location!=NSNotFound &&
+        [intent rangeOfString:@"(?:哪|相同|一致|一样|相差|差几|差多少|各自|分别|[左右上下]边|[一二两三四五六1-6][张个块])"
+                  options:NSRegularExpressionSearch].location!=NSNotFound) {
+      NSString *query=[intent stringByReplacingOccurrencesOfString:@"(?:(?:就|先)?不(?:再|用)?(?:改动?|修改|动|调整))?了?[哦啊哈呀呗吧]{0,3}$" withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,intent.length)];
+      if ([query rangeOfString:@"改|换成|调[整成为]|设置|别(?![的]|$|[说读报]|[几有是])|不(?!是)|撤[销消回]|退回|点击|按下|打开|关闭|关掉|挪|增加|拉高|加宽|加高|然后|再把" options:NSRegularExpressionSearch].location==NSNotFound)
+        return true;
+    }
+    if ([intent rangeOfString:@"^(?:帮我|请你?|给我|麻烦你?|就|先|只|再|把|将){0,6}(?:当前|现在|我|已)?(?:选中|圈选|[左右上下][上下角边面头侧方的那这一排一行列1]).{1,28}(?:改成|设成|调整?成|改为|换成|加高|拉高|加宽|降低|缩窄|增宽|增高).{1,28}(?:宽度|高度|纵向|横向|位置|名称|标题|其他|其它|其余|剩下)(?:的)?(?:内容|卡片|字段)?(?:都|可|也|啥|全|什么){0,3}(?:别|不用|不必|无需|不要|不)(?:动|改动?|变动?|调整)了?[啊呀吧哦哈]{0,3}$"
+                  options:NSRegularExpressionSearch].location!=NSNotFound &&
+        [intent rangeOfString:@"^(?:(?!别|不|没|怎么|要不要|等等|是否|考虑).)+(?:别|不(?:用|必|要)?|无需)(?:动|改动?|变动?|调整)了?[啊呀吧哦哈]{0,3}$" options:NSRegularExpressionSearch].location!=NSNotFound)
+      return true;
+    if ([intent rangeOfString:@"^(?:就|只|帮我|请|先){0,4}(?:撤[消销回]|退回|回退|还原)(?:上|最后|刚才|刚刚)(?:一|那|这)?(?:次|步|下)的?(?:加高|拉高|增高|加宽|增宽|变窄|缩窄|降低|变矮)(?:操作)?(?:就行|就好)?(?:(?:之前|原来|先前)的?(?:改名|等高|等宽|宽度|高度|尺寸|位置|改动|修改|名称|和|与|跟|何){1,8}的?都?(?:要|得|给我)?(?:保留|留着))?[啊呀哦哈吧]*$" options:NSRegularExpressionSearch].location!=NSNotFound)
+      return true;
+  }
+  return false;
+}
+
 static bool CommandCaution(NSString *words) {
   if (!words.length) return false;
   // On-device recognition may put whitespace between a modal and its
@@ -157,7 +184,7 @@ static bool CommandCaution(NSString *words) {
   if ([intent rangeOfString:@"(?:^(?:哎|啊|嗯|诶|那个|对了){0,3}|刚刚?|刚才|之前|方才|上次|昨天|上午|前面)(?:那个|这位|那位)?(?:(?:小|老)[\\u3400-\\u9fff]{1,2}|[\\u3400-\\u9fff]{0,3}(?:老师|经理|主管|同事|组长|总监|同学|主任|同伴|同桌|总)|有人|别人|对方)(?:刚才|刚刚?|还|又|特意|也|之前|曾经)?(?:跟[我你他她]|对[我你他她])?(?:说|问|要求|建议|提到|提议|让[我你]|叫[我你])"
                     options:NSRegularExpressionSearch].location != NSNotFound) return true;
   if ([intent rangeOfString:@"^(?:刚刚?|刚才|之前)?(?:朋友|同学|客户|家人)(?:说|问|让我|要我)" options:NSRegularExpressionSearch].location != NSNotFound)return true;
-  if (ClientObservationCandidate(intent)) return false;
+  if (ClientObservationCandidate(intent)||CanvasObservationCandidate(intent)) return false;
   // A trailing destructive operation cannot become a page inspection.
   if ([intent rangeOfString:@"删(?:除|掉)?了?(?:这个|那个|全部|所有|选中的|这些|那些)?(?:文件|文档|插件|任务|应用|账户|账号)"
                     options:NSRegularExpressionSearch].location != NSNotFound) return true;

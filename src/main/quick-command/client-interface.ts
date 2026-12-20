@@ -15,6 +15,7 @@ import { taskGroups, groupLabels } from './interface-facets'
 import { interfaceFacts, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
 import { guideIntent } from './guide-intent'
+import { canvasIntent } from './canvas-intent'
 import { draftGuide,showGuide } from './interface-guide'
 import { factsFor, interfacePlan, interfaceVeto, previousShellFields, type InterfacePlan, type InterfaceNavigation, type ViewNavigation, type InterfaceStep } from './interface-intent'
 
@@ -161,6 +162,16 @@ export class ClientInterface {
       const view = await this.probe({ readTargets: true }, signal)
       check()
       return showGuide(guide, text, local, request.preview, view, this.probe, this.interpret, signal, check)
+    }
+    if (request.binding?.mode === 'research' && (canvasIntent(text) || (local && canvasIntent(local)))) {
+      if (!this.port || !canvasIntent(text) || (local && !canvasIntent(local)))
+        throw Error('没有确认同一组卡片和操作，未改动画布')
+      progress('正在核对画布、选区与参照卡片')
+      const view = await this.probe({}, signal)
+      check()
+      const response = await runNativeView(this.port, request, view, signal, this.board, this.library)
+      check()
+      return response
     }
     if(interfaceVeto(text)||local&&interfaceVeto(local))throw Error('未确认客户端操作，已跳过')
     progress('正在核对当前页面')

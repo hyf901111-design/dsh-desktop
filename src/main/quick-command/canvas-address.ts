@@ -1,0 +1,202 @@
+import { isDeepStrictEqual } from 'node:util'
+import type {
+  CanvasInspection as Board,
+  CanvasNodeSummary as Card,
+} from '../../../packages/dsh-research-task-runtime/canvas-actions.js'
+import { canvasIntent, type Address, type CanvasIntent } from './canvas-intent'
+import type { BoardEdit } from './interface-board'
+import { validateProposed } from './interface-spatial'
+
+const ambiguous = '没有确认唯一的卡片范围，请重新选择卡片或说出完整标题'
+const conflict = '两次识别的目标、操作或数值不一致，已保留当前画布'
+const names = (s: string) => s.normalize('NFKC').replace(/\s+/gu, '').toLowerCase()
+const caption = (item: Card) => item.title?.trim().replace(/\s+/gu, ' ').slice(0, 90) || '未命名组件'
+type Band = Extract<Address, { kind: 'edge' }>['side']
+
+// Use coordinates in document space. The outside row/column has to occupy
+// one common interval, be separated from all other rows/columns and have
+// disjoint members. No inferred grid size or insertion order.
+function band(nodes: Card[], side: Band) {
+  const along = side === '左' || side === '右'
+  const start = (n: Card) => (along ? n.bounds.x : n.bounds.y)
+  const length = (n: Card) => (along ? n.bounds.width : n.bounds.height)
+  const end = (n: Card) => start(n) + length(n)
+  const edge = (n: Card) => (side === '右' || side === '下' ? -end(n) : start(n))
+  const lane = (n: Card) => (along ? n.bounds.y : n.bounds.x)
+  if (!nodes.length) throw Error(ambiguous)
+  const outer = nodes.reduce((a, b) => (edge(a) <= edge(b) ? a : b))
+  const overlap = (a: Card, b: Card) => Math.min(end(a), end(b)) - Math.max(start(a), start(b))
+  const active = nodes.filter((n) => overlap(n, outer) > 0).sort((a, b) => lane(a) - lane(b))
+  const low = Math.max(...active.map(start)),
+    high = Math.min(...active.map(end))
+  if (
+    active.length > 8 ||
+    high - low < Math.max(...active.map(length)) * 0.45 ||
+    active.some(
+      (n, i) =>
+        i > 0 && lane(n) < lane(active[i - 1]!) + (along ? active[i - 1]!.bounds.height : active[i - 1]!.bounds.width),
+    ) ||
+    nodes.some((n) => !active.includes(n) && active.some((other) => overlap(n, other) > 0))
+  )
+    throw Error(ambiguous)
+  return active
+}
+
+function locate({ nodes, selectedIds }: Board, address: Address, origin?: Card): Card[] {
+  let rows: Card[]
+  switch (address.kind) {
+    case 'all':
+      rows = nodes
+      break
+    case 'name': {
+      rows = nodes.filter((n) => n.title && names(n.title) === names(address.name))
+      if (rows.length !== 1) throw Error(ambiguous)
+      if (address.side) {
+        if (!origin) throw Error(ambiguous)
+        const a = origin.bounds,
+          b = rows[0]!.bounds
+        const valid =
+          address.side === '上'
+            ? b.y + b.height <= a.y
+            : address.side === '下'
+              ? b.y >= a.y + a.height
+              : address.side === '左'
+                ? b.x + b.width <= a.x
+                : b.x >= a.x + a.width
+        if (!valid) throw Error(ambiguous)
+      }
+      break
+    }
+    case 'selection':
+      rows = nodes.filter((n) => selectedIds.includes(n.id))
+      if (rows.length !== selectedIds.length || rows.length !== (address.count ?? 1)) throw Error(ambiguous)
+      break
+    case 'corner': {
+      const column = band(nodes, address.x),
+        row = band(nodes, address.y)
+      rows = column.filter((n) => row.includes(n))
+      if (rows.length !== 1) throw Error(ambiguous)
+      break
+    }
+    case 'edge':
+      rows = band(nodes, address.side)
+      break
+  }
+  if (
+    !rows.length ||
+    rows.length > 8 ||
+    ('count' in address && address.count !== undefined && rows.length !== address.count)
+  )
+    throw Error(ambiguous)
+  return rows
+}
+type Last = { fields: string[]; originals: Map<string, Card> }
+type Resolution = { read: string } | { step: BoardEdit }
+const one = (cards: Card[]) => {
+  if (cards.length !== 1) throw Error(ambiguous)
+  return cards[0]!
+}
+
+function resolve(board: Board, intent: CanvasIntent, number: (raw: string) => number, previous?: Last): Resolution {
+  if (intent.op === 'revert') {
+    const { field, direction } = intent
+    if (!previous || previous.fields.length !== 1 || previous.fields[0] !== field || !previous.originals.size)
+      throw Error('上一次操作不是指定的单项尺寸变更，未执行撤销')
+    for (const [id, old] of previous.originals) {
+      const current = board.nodes.find((n) => n.id === id)
+      if (
+        !current ||
+        Math.sign(current.bounds[field] - old.bounds[field]) !== direction ||
+        current.title !== old.title ||
+        !isDeepStrictEqual(current.bounds, { ...old.bounds, [field]: current.bounds[field] })
+      )
+        throw Error('当前尺寸或变更方向与要撤回的操作不一致')
+    }
+    // BoardControls also requires an identical revision, session and undo ID.
+    return { step: { op: 'undo', id: previous.originals.size === 1 ? [...previous.originals.keys()][0] : undefined } }
+  }
+  const group = locate(board, intent.subject)
+  if (intent.op === 'compare' || intent.op === 'inspect') {
+    if (intent.op === 'compare') {
+      const other = one(locate(board, intent.other, one(group)))
+      if (group.includes(other)) throw Error(ambiguous)
+      group.push(other)
+    }
+    const field = intent.field
+    const details = group
+      .map((n) => caption(n) + '，宽 ' + n.bounds.width + '、高 ' + n.bounds.height + ' 像素')
+      .join('。')
+    if (!field || group.length < 2) return { read: details }
+    const ranked = [...group].sort((a, b) => b.bounds[field] - a.bounds[field])
+    const delta = ranked[0]!.bounds[field] - ranked[ranked.length - 1]!.bounds[field]
+    const leader = ranked
+      .filter((n) => n.bounds[field] === ranked[0]!.bounds[field])
+      .map(caption)
+      .join('、')
+    return {
+      read:
+        details +
+        '。' +
+        (delta
+          ? leader + (field === 'width' ? '最宽' : '最高') + '，相差 ' + delta + ' 像素'
+          : (field === 'width' ? '宽度' : '高度') + '一致，都是 ' + ranked[0]!.bounds[field] + ' 像素'),
+    }
+  }
+  if (intent.op === 'rename') {
+    const node = one(group)
+    const schema = node.capabilities?.fields?.title
+    if (schema?.type !== 'string' || intent.value.length > Math.min(90, schema.maxLength ?? 90))
+      throw Error('当前卡片不支持这个标题')
+    return { step: { op: 'update', id: node.id, selection: [...board.selectedIds], fields: { title: intent.value } } }
+  }
+  const { field } = intent
+  const ref = intent.op === 'match' ? one(locate(board, intent.other)) : undefined
+  if (ref && group.includes(ref)) throw Error('参照卡片也在修改范围内，请重新指定范围')
+  const shift = intent.op === 'delta' ? intent.direction * number(intent.amount) : 0
+  if (intent.op === 'delta' && (!Number.isInteger(shift) || !shift)) throw Error('请说清要增减的像素数')
+  const changes = group.map((node) => {
+    const schema = node.capabilities?.fields?.[field]
+    const value = ref ? ref.bounds[field] : node.bounds[field] + shift
+    if (
+      schema?.type !== 'number' ||
+      !Number.isInteger(value) ||
+      value < (schema.minimum ?? 80) ||
+      value > (schema.maximum ?? 4096)
+    )
+      throw Error('目标尺寸超出卡片支持范围，未改动画布')
+    return { id: node.id, fields: { [field]: value } }
+  })
+  const dependsOnSelection =
+    intent.subject.kind === 'selection' || (intent.op === 'match' && intent.other.kind === 'selection')
+  return {
+    step: {
+      op: 'dimensions',
+      changes: validateProposed(board, changes),
+      selection: dependsOnSelection ? [...board.selectedIds] : undefined,
+      reference: ref ? { id: ref.id, selected: board.selectedIds.includes(ref.id) } : undefined,
+    },
+  }
+}
+
+export function resolveCanvas(
+  board: Board,
+  text: string,
+  local: string | undefined,
+  number: (raw: string) => number,
+  previous?: Last,
+) {
+  const primary = canvasIntent(text),
+    secondary = local ? canvasIntent(local) : primary
+  if (!primary && !secondary) return
+  if (!primary || !secondary || primary.op !== secondary.op) throw Error(conflict)
+  const resolved = resolve(board, primary, number, previous)
+  if (local) {
+    const witness = resolve(board, secondary, number, previous)
+    // Equivalent numbers are permitted, implicit changes of field,
+    // reference or direction are not, even when two cards have equal sizes.
+    const normalize = (i: CanvasIntent) => (i.op === 'delta' ? { ...i, amount: number(i.amount) } : i)
+    if (!isDeepStrictEqual(normalize(primary), normalize(secondary)) || !isDeepStrictEqual(resolved, witness))
+      throw Error(conflict)
+  }
+  return resolved
+}

@@ -1,3 +1,4 @@
+import { canvasIntent } from './canvas-intent'
 import { beginsAssignment, formCandidate, formFilter, knowledgeFormPreview, undoSortField, viewForm } from './interface-form'
 import { fileQuestion,fileRead,type FileReference } from './interface-file-fields'
 import { boardRequest } from './interface-spatial'
@@ -34,7 +35,7 @@ const draftAction=/写|追加|加上|补上|填入|起草|改成|改为|改写|�
 // Only the page that owns this lease may interpret an elliptical query.
 // A file name or a control name on another page cannot opt it into editing.
 export function nativeCandidate(text:string,mode?:string){
-  if(mode==='research')return boardCandidate(text)
+  if(mode==='research')return !!canvasIntent(text)||boardCandidate(text)
   if(mode==='messaging')return draft.test(text)&&(draftAction.test(text)||question.test(text))
   if(mode!=='knowledge')return false
   // A field assignment stays with this page, including when the
@@ -344,6 +345,7 @@ export async function runNativeView(port:ViewPort,command:InterfaceCommand,view:
   const paired=binding.mode==='knowledge'&&local&&sameSpokenViewCommand(text,local,'library')
   for (const words of [text,local]) {
     if (!words) continue
+    if (binding.mode==='research'&&canvasIntent(words)) continue
     const checked=binding.mode==='research'&&undoTarget(words)?'':protectedInterfaceRead(words)??(binding.mode==='research'?boardRename(words)??boardRequest(words)?.head:undefined)??(binding.mode==='knowledge'?knowledgeFormPreview(words)??fileField(words)?.checked??onlyFormats(words)??words:words)
     if (concern.test(checked)||(!nativeCandidate(words,binding.mode)&&!(paired&&words===local)))
       throw Error('没有确认当前页面的操作')
