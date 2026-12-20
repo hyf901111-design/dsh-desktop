@@ -2509,3 +2509,49 @@ it('keeps a punctuation revision private until two in-process readings, the term
     }
   }
 })
+
+it('guards parallel slide assignments across the native caution boundary including changes to the second value', async () => {
+  for (const kind of ['same', 'other slide', 'changed', 'no peer', 'withdrawn', 'no second value']) {
+    const binding = { mode: 'presentation', sessionId: 'talk', ownerAccountId: 'qa', generation: 'work' }
+    const run = vi.fn(async (_input: any) => 'Updated')
+    const f = commandCapture({ workspace: { current: () => binding, run } })
+    try {
+      const initial = '把第二页左右两个小标题'
+      const full = initial + '分别改成仓库和货车'
+      startPhrase(f, initial)
+      const stream = f.turns[0]!
+      const local =
+        kind === 'withdrawn' ? full + '算了先别做' : kind === 'no second value' ? initial + '分别改成仓库' : full
+      f.emit({
+        type: 'command-reset',
+        witness: full,
+        peer: kind === 'no peer' ? '' : local,
+        reviewTail: Buffer.alloc(1600),
+      })
+      f.emit({ type: 'state', state: 'transcribing' })
+      f.emit({ type: 'utterance', text: local })
+      if (['same', 'other slide', 'changed'].includes(kind)) {
+        await vi.waitFor(() => expect(stream.finished).toBe(true))
+        stream.receive({
+          type: 'final',
+          text:
+            kind === 'same'
+              ? full.replace('二', '2')
+              : kind === 'changed'
+                ? full.replace('货车', '火车')
+                : full.replace('二', '三'),
+        })
+      }
+      if (kind === 'same') {
+        await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+        expect(run.mock.calls[0]![0].readOnly).not.toBe(true)
+      } else {
+        await new Promise((r) => setTimeout(r, 65))
+        expect(run).not.toHaveBeenCalled()
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {
+      f.panel.dispose()
+    }
+  }
+})

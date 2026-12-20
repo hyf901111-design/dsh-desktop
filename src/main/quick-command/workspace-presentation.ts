@@ -532,27 +532,27 @@ export async function singleFieldPlan(doc:WorkDocument,scope:WorkScope,text:stri
   }
   if(scope.intent!=='edit'||scope.actions.length!==1||scope.actions[0]!=='text'||doc.pages.size!==1||
      filename.test(text))return
-  if (scope.copy) {
+  const copies = scope.copies ?? (scope.copy ? [scope.copy] : undefined)
+  if (copies) {
     const [slideId, page] = [...doc.pages][0]!
-    const { role, area } = scope.copy
-    if (scope.copy.pairedColumns) {
-      const slots = page.elements
-        .filter((el) => el.role === role)
-        .map((el) => el.area)
-        .sort()
-      if (slots.join() !== 'left,right') throw Error('需要一对明确的左右栏，请说出准确位置')
-    }
-    const matches = page.elements.filter((el) => el.role === role && (!area || area === el.area))
-    if (matches.length > 1) clarify(role, matches)
-    const target = matches[0]
-    if (!target?.style || target.locked || target.selectedText || scope.selected)
-      throw Error('找不到唯一可编辑的' + names[role])
-    const value = groundedWords(scope.copy, target.text)
-    return {
-      operations: [
-        { op: 'text', slideId, elementId: slideId + 'E' + (page.elements.indexOf(target) + 1), text: value },
-      ],
-    }
+    const operations = copies.map((copy) => {
+      const { role, area } = copy
+      if (copy.pairedColumns || (copies.length > 1 && copies.every(c => c.role === role))) {
+        const slots = page.elements.filter((el) => el.role === role).map((el) => el.area).sort()
+        if (slots.join() !== 'left,right') throw Error('需要一对明确的左右栏，请说出准确位置')
+      }
+      const matches = page.elements.filter((el) => el.role === role && (!area || area === el.area))
+      if (matches.length > 1) {
+        if (copies.length > 1) throw Error('同一位置有多个对应字段，整页未动')
+        clarify(role, matches)
+      }
+      const target = matches[0]
+      if (!target?.style || target.locked || target.selectedText || scope.selected)
+        throw Error('找不到唯一可编辑的' + names[role])
+      const value = groundedWords(copy, target.text)
+      return { op: 'text', slideId, elementId: slideId + 'E' + (page.elements.indexOf(target) + 1), text: value }
+    })
+    return { operations }
   }
   if(scope.quotedEdit){
     const [slideId,page]=[...doc.pages][0]!
@@ -690,7 +690,7 @@ function rejectMetadata(value:unknown,text:string) {
 }
 
 export function bindPresentationFields(doc:WorkDocument,scope:WorkScope,instruction:string,ops:Data[]){
-  const roles=scope.adjustment?new Set([scope.adjustment.role]):requestedRoles(instruction)
+  const roles=scope.copies?new Set(scope.copies.map(copy=>copy.role)):scope.adjustment?new Set([scope.adjustment.role]):requestedRoles(instruction)
   const seen=new Set<Data>()
   const fields=new Map<Data,Data>()
   for(const op of ops){
@@ -738,7 +738,7 @@ export function bindPresentationFields(doc:WorkDocument,scope:WorkScope,instruct
         if(element.role&&element.style){
           if(roles.size&&!roles.has(element.role)&&!scope.selected)
             throw Error('没有匹配到指定的'+names[[...roles][0]!])
-          if(roles.size===1&&!scope.selected&&!scope.adjustment){
+          if(roles.size===1&&!scope.selected&&!scope.adjustment&&!scope.copies){
             const choices=fieldChoices(page.elements,element.role,instruction)
             if(!choices.includes(element))throw Error('没有匹配到指定位置的文字')
             if(choices.length>1&&!fieldPair(instruction)&&!/每个|全部|所有|分别|各[栏个自]|都改|一起改/u.test(instruction))clarify(element.role,choices)

@@ -23,6 +23,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
 import { clearQuestion, UnansweredRead, UnappliedField, UnresolvedWorkScope, modelObject, deniedWork, explicitPages, inquiryOnly, namedModes, sameBinding, workMode, type WorkBinding, type WorkMode, type WorkRequest } from './workspace-intent'
 import { protectedAssignment, protectedColumn, visualAssignment } from './workspace-visual'
+import { parallelAssignments } from './spoken-assignment'
 import { pairedCopy, type SpokenCopy } from './spoken-copy'
 import { confirmedTemplateBrief, directStyleLookup, literalRead, slideQuery, presentationAgreement, FieldQuestion, presentationActions, matchesPresentationUndo } from './workspace-presentation'
 import { readDocument, planChanges, savedTargets, verifyChanges, workActions } from './workspace-document'
@@ -77,6 +78,7 @@ export type WorkScope = {
   editorMove?:boolean
   editorText?:string
   copy?:SpokenCopy
+  copies?: SpokenCopy[]
   quotedEdit?:{from:string;to:string}
   editorNote?:string
   dictation?:Dictation
@@ -323,6 +325,15 @@ export class WorkspaceRunner {
             ? {...question,otherHeading:otherQuestion.heading} : question
           return { ...scope, deckCheck }
         }
+        return
+      }
+      const copies = parallelAssignments(request.text, request.local ?? '')
+      if (copies !== undefined && !inquiryOnly(request)) {
+        if (!copies || request.readOnly) return
+        const scope = parseScope('{"intent":"edit","actions":["text"]}', request)
+        if (scope?.intent === 'edit' && !scope.selected && scope.pages.length === 1 &&
+            scope.pages[0]! > 0 && scope.actions.join() === 'text')
+          return { ...scope, copies, editorText: request.text, protectSlide: true }
         return
       }
       if (request.local && !inquiryOnly(request) && (adjustmentCue(request.text) || adjustmentCue(request.local))) {
@@ -718,7 +729,7 @@ export class WorkspaceRunner {
           scope.actions.join() === 'text' &&
           scope.pages.length === 1 &&
           scope.pages[0]! > 0 &&
-          (scope.copy || fieldEdits(scope.editorText)?.length === 1) &&
+          (scope.copy || scope.copies || fieldEdits(scope.editorText)?.length === 1) &&
           !scope.quotedEdit &&
           !scope.relativePage &&
           [request.text, request.local].every((s) =>

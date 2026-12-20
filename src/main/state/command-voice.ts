@@ -1,5 +1,6 @@
 import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
 import { finishesInspection, inspectionProof, pendingInspection } from '../quick-command/editor-inspection'
+import { assignmentProof } from '../quick-command/spoken-assignment'
 import { recentText } from '../quick-command/recent-text'
 import { slideRequest } from '../quick-command/slide-request'
 import { officeReference } from '../quick-command/office-reference'
@@ -51,6 +52,11 @@ function sceneProof(raw: string) {
     )
   )
     return 'guide:' + String(guideReference(raw))
+  // Only a complete two-slot assignment can account for the caution
+  // syllable in 分别. Every witness must agree on page, slots and all
+  // literal words. No unparsed modifier may reach this exception.
+  const pair = assignmentProof(raw)
+  if (pair) return pair
   const inspection=inspectionProof(raw)
   if(inspection)return inspection
   const check=recentText(raw,true)
@@ -70,6 +76,7 @@ function sceneProof(raw: string) {
 function reviewProof(witness:string, peer:string){
   if(!witness||witness.length>120 || peer.length>120)return
   const first=sceneProof(witness), other=sceneProof(peer)
+  if (!peer && first?.startsWith('pair:')) return
   if(!peer || first===other)return first
   // Only the newer on-device reading can finish a pending noun. Both
   // parses must already be closed, addressed, read-only questions. Keep
@@ -101,7 +108,7 @@ function numberedRead(text: string) {
   return req?.kind === 'readPoint' ? req : undefined
 }
 function vetoTail(text:string,partial=false){
-  if(numberedRead(text)||recentText(text,true)||inspectionProof(text))return false
+  if(numberedRead(text)||recentText(text,true)||inspectionProof(text)||assignmentProof(text))return false
   if(officeReference(text)||guideIntent(text)||canvasIntent(text)||partial&&(pendingCanvasGuard(text)||canvasHistoryRead(text,true))||qualifiedInterface(text,partial)||partial&&pendingViewQualifier(text))return false
   if(protectedTableRead(text)||recentMeasure(text)||partial&&pendingTableRead(text))return false
   if(withdrawnRequest(text))return true

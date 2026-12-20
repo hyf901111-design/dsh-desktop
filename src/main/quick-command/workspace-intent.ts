@@ -18,6 +18,7 @@ import { cellStyle } from './table-appearance'
 import { adjustmentCue } from './slide-adjustment'
 import { possessiveWitness, rankWitness, tableControl, tableRequest } from './table-request'
 import { controlWords } from './workspace-speech'
+import { assignmentProof } from './spoken-assignment'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 
 export const workModes = ['presentation', 'spreadsheet', 'notes'] as const
@@ -83,6 +84,7 @@ export function deniedWork(text:string) {
   const words=text.replace(/\s+/gu,'')
   if(/(?:我|我们)(?:还|还要|还得|还想|得|要|先)(?:再|跟.{1,10})?(?:商量|讨论|确认一下|考虑一下|想想)|还没(?:确定|决定|想好)/u.test(words))return true
   if(calculationQuestion(words))return incidental.test(words.replace('不许','').replace('不要','').replace('不能',''))
+  if(words.includes('分别')&&assignmentProof(words))return incidental.test(words.replace('分别','依次'))
   const action=controlWords(words)??(preservesOtherFields(words)?words.replace(/别(?:碰|改|修改)[。.]?$/u,''):words)
   if(/(?:(?<![分特类识区鉴辨性])别|勿|不必|不准|请勿|先不)(?:再|去|帮我|给我|替我|在.{0,8})?(?:添|新增|加|建|补|写|填|放|画|做|算|插入|创建|生成|替换|修改|移动|调整|撤销)/u.test(action.replace(/[，,。]/gu,'')))return true
   return incidental.test((inspection.test(action)||slideRequest(action)?.kind==='columnStyle')&&!change.test(action)?action.replaceAll('是不是','是否'):action)
@@ -95,7 +97,7 @@ export function workCandidate(raw:string, mode?:string) {
   // itself. Its nouns need not occur in a dictionary of UI controls.
   const analysis=workMode(mode)&&(directive.test(words)||inspection.test(words))&&inquiryOnly({text:words})
   if(creationBrief(raw))return true
-  if(deckCheck(raw))return mode==='presentation'
+  if(deckCheck(raw) || assignmentProof(raw))return mode==='presentation'
   if(valueCheck(raw)||gridInspection(raw))return mode==='spreadsheet'
   if(mode==='presentation'&&recentText(words,true))return true
   if(mode==='spreadsheet'&&(tableRequest(words)||rankWitness(words)||cellStyle(words.replace(/\s+/gu,''),true)))return true

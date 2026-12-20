@@ -4154,3 +4154,39 @@ it('carries verified page addresses across the first render and an in-place edit
   await expect(say('把封面的副标题改成其他')).rejects.toThrow(/说话期间/)
   expect(f.presentation.read(key).revision).toBe(3)
 })
+
+it('binds two simultaneous dictated values atomically in spoken order and preserves neighboring template text', async () => {
+  const f = fixture('presentation')
+  const say = (text: string, local = text) =>
+    f.runner.run({ text, local, binding: f.runner.current() }, f.abort.signal, vi.fn())
+  f.answers.push(museum)
+  await say('请用易方达模板做三页演示，介绍航海档案，第二页做成左右两栏')
+  await say(
+    '把第2页右侧和左侧的小标题分别改为出港须知和候船准备。',
+    '把第二页右侧和左侧的小标题分别改为出港须知和候船准备',
+  )
+  const second = () => JSON.stringify(f.presentation.read(key).deck!.slides[1])
+  expect(second()).toContain('出港须知')
+  expect(second()).toContain('候船准备')
+  expect(second()).toContain('核对泊位')
+  expect(second()).toContain('清点人员')
+  expect(await say('读一下第二页左栏的小标题')).toContain('候船准备')
+  await say('把封面主标题和副标题分别改成渔业节和开市筹备')
+  const cover = JSON.stringify(f.presentation.read(key).deck!.slides[0])
+  expect(cover).toContain('渔业节')
+  expect(cover).toContain('开市筹备')
+  expect(cover).toContain('港务处')
+  expect(f.model).toHaveBeenCalledTimes(1)
+  const prior = f.presentation.read(key)
+  for (const [a, b] of [
+    ['把第2页右栏小标题和正文改成培训及早班交接'],
+    ['第二页左右两个小标题分别改成仓库和码头和客户'],
+    ['第二页左右两个小标题分别改成仓库和码头', '第二页左右两个小标题分别改成仓库和马头'],
+    ['第二页左右两个小标题分别改成仓库和码头', '第二页右侧和左侧的小标题分别改成仓库和码头'],
+    ['第二页左右两栏的小标题分别改成仓库和码头', '第三页左右两栏的小标题分别改成仓库和码头'],
+    ['第二页左右两栏的小标题分别改成仓库和码头再删掉封面'],
+  ]) {
+    await expect(say(a!, b)).rejects.toThrow()
+    expect(f.presentation.read(key)).toEqual(prior)
+  }
+})
