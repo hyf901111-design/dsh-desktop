@@ -141,14 +141,48 @@ function filterPlan(raw:string,base:KnowledgeFilter){
     if(!selected.length&&!sources.length&&!saved&&!search)throw Error('请说明想筛选的文件格式、来源或搜索词')
   }
   if(sort){
-    const size=/大小|体积|从[大小]到|最大|最小/u.test(object)
-    const name=/文件名|名称|名字/u.test(object)
-    const date=/时间|日期|[从由][新旧早晚]到|最新|最近更新/u.test(object)
-    const ascending=/升序|小到大|旧到新|早到晚|最小/u.test(object)
-    const descending=/降序|大到小|新到旧|晚到早|最大|最近更新|最新/u.test(object)
-    if(Number(size)+Number(name)+Number(date)>1 || ascending&&descending)throw Error('请明确一个文件排序方式')
-    filter.sort=size?'size':name?'name':date?'updatedAt':base.sort??'updatedAt'
-    filter.ascending=ascending||(!descending&&filter.sort==='name')
+    // This fallback only understands ordering a list. A file description
+    // must have been consumed in full by the form or batch reader. Never
+    // widen an unrecognised subset into "sort everything".
+    const facets = fileFacets(object)
+    const formats =
+      filtering &&
+      /^(?:请你?|帮我|给我|先){0,4}[只仅](?:看|留|显示|保留)(.{2,50}?)(?:的?文件)?[，,]*(?:再|然后)?按(?:照)?(?:文件)?(?:大小|名称|更新时间|文件名)(?:从[小大新旧]到[大小旧新]|[升降]序)?(?:排(?:序|列)?)?[。!！]*$/u.exec(
+        object,
+      )
+    const offered = [
+      ...Object.values(knowledgeFormats),
+      '表格',
+      '演示文稿',
+      '幻灯片',
+      'PowerPoint',
+      'XLSX',
+      'DOCX',
+      'PPTX',
+    ]
+    const complete =
+      formats &&
+      formats[1]!
+        .split(/和|跟|以及|与|[、，,]/u)
+        .every((value) => offered.some((k) => k.toLowerCase() === value.toLowerCase()))
+    if (
+      !complete &&
+      (filtering ||
+        facets.sources.length ||
+        facets.selected.length ||
+        facets.saved ||
+        /找出|挑出|调出|列出|选出|属于|符合|来源|包含|匹配|标[红记]|范围|关键[词字]/u.test(object))
+    )
+      throw Error('没有核实要排序的完整文件范围，已保留原列表')
+    const size = /大小|体积|从[大小]到|最大|最小/u.test(object)
+    const name = /文件名|名称|名字/u.test(object)
+    const date = /时间|日期|[从由][新旧早晚]到|最新|最近更新/u.test(object)
+    const ascending = /升序|小到大|旧到新|早到晚|最小/u.test(object)
+    const descending = /降序|大到小|新到旧|晚到早|最大|最近更新|最新/u.test(object)
+    if (Number(size) + Number(name) + Number(date) > 1 || (ascending && descending))
+      throw Error('请明确一个文件排序方式')
+    filter.sort = size ? 'size' : name ? 'name' : date ? 'updatedAt' : (base.sort ?? 'updatedAt')
+    filter.ascending = ascending || (!descending && filter.sort === 'name')
   }
   if(search||filtering||sort)return filter
 }

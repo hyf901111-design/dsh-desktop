@@ -133,3 +133,37 @@ it('checks named scopes as preconditions without expanding a file result', () =>
     expect(() => libraryBatch(change, change, { ...base, formats })).toThrow()
   }
 })
+
+it('binds the complete file description to source, format and sort without widening the scope', () => {
+  const before = {
+    query: '三份合同',
+    sources: ['generated'],
+    formats: ['ppt'],
+    sort: 'updatedAt',
+    ascending: true,
+  } as const
+  const base = { ...before, formats: [...before.formats], sources: [...before.sources] }
+  for (const [a, b, sources, formats] of [
+    ['来源是手动上传的表格找出来，按大小从小到大排', '把来源是手动上传的表格找出来按大小从小到大排', 'upload', 'excel'],
+    ['把会话生成的PDF文件筛出来然后按大小从小到大排', '只看绘画生成的PDF文件，按大小从小到大排', 'generated', 'pdf'],
+    ['找出我手动上传的演示文稿，按大小从小到大排', '找出手动上传的演示文稿按大小从小到大排', 'upload', 'ppt'],
+  ]) {
+    expect(libraryBatch(a!, b!, base)).toEqual({
+      query: before.query,
+      sources: [sources],
+      formats: [formats],
+      sort: 'size',
+      ascending: true,
+    })
+  }
+  const want = '把来源是会话生成的PDF文件找出来，按文件大小从大到小排'
+  for (const other of [
+    '只按文件大小从大到小排',
+    want.replace('PDF', 'PPT'),
+    want.replace('会话生成', '手动上传'),
+    want.replace('PDF', '不确定哪种'),
+    want.replace('找出来', '发给我'),
+  ]) {
+    expect(() => libraryBatch(want, other, base)).toThrow()
+  }
+})

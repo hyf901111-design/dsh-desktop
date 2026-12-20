@@ -1,6 +1,6 @@
 import type { LiveScene } from '../../shared/command-live'
 import { usageAnswer, usageQuestion } from './interface-usage'
-import { batchWitness, listBatch, assertSearchLiteral } from './interface-batch'
+import { batchWitness, listBatch, assertSearchLiteral, assertRetainedQuery } from './interface-batch'
 import { confirmPanel, panelPhrase } from './interface-panel'
 import { scopedListReading, readCategory } from './interface-scope'
 import { layoutSuggestion, observed } from './interface-series'
@@ -414,6 +414,7 @@ export class ClientInterface {
     }
     fieldScope(view,steps)
     if (view.surface === 'scheduled' || view.surface === 'integrations') {
+      if (steps.some(step=>'field' in step && step.field !== 'search')) assertRetainedQuery(text,local,plan?.expectedQuery)
       for (const step of steps) if ('field' in step && step.field === 'search') assertSearchLiteral(step.value)
     }
     if (plan?.expectedQuery !== undefined) {

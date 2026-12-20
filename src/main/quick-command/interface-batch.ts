@@ -54,7 +54,7 @@ function option(text: string, surface: string): Atom | undefined {
   for (const [field, definition] of Object.entries(schema)) {
     if (field === 'sort' || (!generic && !definition.roles.includes(actualRole!))) continue
     let value = spoken!
-    if (field === 'status') value = value.replace(/的?任务$/u, '')
+    if (field === 'status') value = value.replace(/(?:的?任务|的)$/u, '')
     if (field === 'type') value = value.replace(/^(全部|所有)状态$/u, '$1')
     if (field === 'category') value = value.replace(/(?:这|那)?一?(?:分类|类|栏|页签|选项卡)$/u, '')
     if (field === 'formats' || field === 'sources') value = value.replace(/的?(?:文件|资料|文档)$/u, '')
@@ -96,10 +96,14 @@ const mixedQuery =
 export function assertSearchLiteral(value: string) {
   if (mixedQuery.test(value)) throw Error(noScope)
 }
+const statedSearch = /^(?:保持|保留|沿用|留着)(.+?)(?:这|那)?(?:一?个)?(?:关键[词字]|搜索词|检索词|查询词)(?:不动|不变)?$/u
+const assertion = /(?:保持|保留|沿用|留着).{1,36}(?:关键[词字]|搜索词|检索词|查询词)|(?:关键[词字]|搜索词|查[询找]条件|检索词).{0,4}(?:不动|不变|照旧)/u
 const held = new RegExp('^(.+?)的(?:' + box + ')(?:先|都)?(?:保持)?不变$', 'u')
 function search(text: string): Atom | undefined {
-  const assumed = held.exec(text)
+  const assumed = held.exec(text) ?? statedSearch.exec(text)
   if (assumed) {
+    // The utterance must actually give a literal, not just a pronoun.
+    if(/^(?:当前|原来|之前|这|那|上次|那个|这个|原来的|上面的|刚才的)$/u.test(assumed[1]!))return
     const word = search('搜索' + assumed[1])
     if (word?.exact && word.cell.id === assumed[1]) return { cell: { ...word.cell, keep: true }, exact: true }
     return
@@ -143,6 +147,7 @@ function search(text: string): Atom | undefined {
 
 function parseAtom(raw: string, surface: string): Atom | undefined {
   const body = raw.replace(start, '').replace(tail, '')
+      .replace(/^知(?=筛选出|显示)/u,'只').replace(/^只筛选出/u,'筛选出')
   if (!body) return
   if (surface === 'knowledge' && /^按/u.test(body)) {
     // Normalize complete order clauses, including direction pairs.
@@ -178,6 +183,20 @@ function parseAtom(raw: string, surface: string): Atom | undefined {
 // predicates before splitting options. In "全局任务状态…" the first 任务
 // belongs to the selected type, not to the next field.
 const fileConstraint = /^((?:请你?|帮我|给我|就|按|以|用|还是|在|保持|保留|继续|沿用){0,5})(?:刚才|之前|原来|当前|现在|上一次|上次)的?([a-zA-Z一-龥]{1,12}?)(?:这[个种])?(?:文件|格式|来源)?(?:筛选条件|条件|范围)(?:里|中|下|不变)?/u
+// A file description can name several dimensions before the first verb.
+// Split only when the whole noun group binds to closed schema entries.
+// The actual values (including an ASR witness) still go through option().
+function describedFiles(text:string): string|undefined{
+ if(text.length>105||!/(?:找出|筛出|只看|只留|筛选|列出|只要|显示|找到)/u.test(text))return
+ const parts=/^(?:[哎爱嗨诶嗯哦]|麻烦你?|帮我|给我|请你?|把|将|现在|先|就){0,6}(只看|只留|找出|筛出|筛选出?|列出|只要|显示|找到)?(?:文件)?(?:来源(?:是|为|属于))?(?:我|我自己|自己)?(.{4})的?(?:所有|全部)?([A-Za-z]{3,10}|演示文[稿档]|[\p{Script=Han}]{2,4}?)(?:文件|资料)?(找出来?|筛出来?|列出来?|显示出来|筛选出来)?(.*)$/u.exec(text)
+ if(!parts||!parts[1]&&!parts[4])return
+ const source=parts[2]!,format=parts[3]!.replace(/^演示(?:文稿|文档)?$/u,'PPT')
+ if(!option('来源设为'+source,'knowledge')||!option('格式设为'+format,'knowledge'))return
+ const rest=parts[5]!.replace(/^(?:再|然后|接着|同时|最后|并且|并|顺便)?(?:帮我|给我|把它们)?/u,'')
+ if(rest&&!/^按/u.test(rest)&&!/^(?:就行|就好|吧|啊|哈)$/u.test(rest))return
+ return '来源设为'+source+'，格式设为'+format+(/^按/u.test(rest)?'，'+rest:'')
+}
+
 function splitRequirements(text: string, surface: string) {
   if (surface === 'knowledge' && fileConstraint.test(text)) {
     return text
@@ -187,8 +206,11 @@ function splitRequirements(text: string, surface: string) {
         '，',
       )
   }
+  if(surface==='knowledge')return describedFiles(text)??text
   if (surface !== 'scheduled' && surface !== 'integrations') return text
   return text
+    .replace(/((?:保持|保留|沿用|留着).{1,35}?(?:关键[词字]|搜索词|检索词|查询词)(?:不变|不动)?)(?:再|然后|就)?(?=(?:任务)?(?:类型|状态)|只[筛看显]|切到|改成|限定|筛选|换成|调回)/gu,'$1，')
+    .replace(/((?:任务)?(?:类型|状态)(?:调|换|切|改|调整)[回到成]全部(?:类型|状态)?)(?:再|然后|就)?(?=(?:[只知仅])?(?:筛选|显示|看|筛))/gu,'$1，')
     .replace(
       /(任务类型|类型|任务状态|状态)(?:和|跟|以及|与)(任务类型|类型|任务状态|状态)(?:都|也|先){0,3}(保留|保持|沿用)(全部|不限)(?:的?样子)?/gu,
       '，$1$3$4，$2$3$4',
@@ -302,10 +324,20 @@ function combine(raw: string, local: string | undefined, surface: string, view?:
   return a.map((atom) => atom.cell)
 }
 
+// Enforce preconditions at the dispatch boundary, including alternate
+// parsers. A question mark on the cloud final cannot waive a spoken guard.
+export function assertRetainedQuery(raw:string,local:string|undefined,expectedQuery?:string) {
+  if(expectedQuery===undefined && [raw,local??''].some(s=>assertion.test(s.replace(/[\s，,。]/gu,''))))throw Error(noScope)
+}
+
 export function listBatch(raw: string, local: string | undefined, view: InterfaceSnapshot) {
   if (view.surface !== 'scheduled' && view.surface !== 'integrations') return
   const cells = combine(raw, local, view.surface, view)
-  if (!cells) return
+  if (!cells) {
+    if ([raw, local ?? ''].some((s) => /(?:状态|分类|类型)(?:再|先|都)?[改调切换设][到为成回]/u.test(s)))
+      assertRetainedQuery(raw, local)
+    return
+  }
   if (view.busy) throw Error(noScope)
   // The integrations tab controller clears the previous query on tab
   // change. Do not submit a literal to the old category and then lose it.

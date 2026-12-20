@@ -437,6 +437,17 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     expect(await run('现在这些文件有多少份？')).toMatch(/PPT.*手动上传.*更新时间升序.*12 个文件/)
     await run('重置所有文件筛选')
     expect(await run('把这些文件按名称排一下，方便找那份年度简报')).toMatch(/按名称升序/)
+    // An understood sort must never discard an unsupported predicate.
+    for (const scope of [
+      '来源是未归档的PDF',
+      '我收藏的私有附件',
+      '上周导出的归档包',
+      '手动上传的Word文档里标过红的',
+      '只筛上周上传的图片',
+    ]) {
+      await expect(run(scope + '找出来，按体积从大到小排')).rejects.toThrow()
+      expect(await run('现在文件是按大小还是按名称排序呢？')).toMatch(/按名称升序/)
+    }
     const sorted = await run('按名称排序，方便我查找那份培训材料')
     expect(sorted).toMatch(/按名称升序.*72 个文件/)
     expect(sorted).not.toMatch(/有搜索词/)
@@ -2633,6 +2644,42 @@ it('keeps switch inspections read-only and accepts only a confirmed visible dest
     expect(await run('这页里启用和未启用的哪边多，差几项', '这夜里启用和未启用的哪边多差几项')).toMatch(/相差/)
     expect((await get({})).facts).toEqual(unchanged.facts)
     expect(await state()).toMatchObject({ violations: [], hovered: true, focus: 'draft' })
+  } finally {
+    await page.close()
+  }
+})
+
+it('keeps a named precondition attached to the whole view update even without punctuation', async () => {
+  const { page, get, state, run } = await fixture()
+  try {
+    const request = '保留展厅这个关键词，任务类型调回全部，只筛选出已完成的'
+    const before = await get({})
+    for (const [a, b] of [
+      [request, request],
+      [request, request.replace('展厅', '仓库')],
+      [request, '显示已完成的全局任务'],
+      [request.replace('保留', '沿用').replace('关键词', '搜索词'), request],
+    ]) {
+      await expect(run(a!, b!)).rejects.toThrow()
+      expect((await get({})).selected).toEqual(before.selected)
+      expect((await get({})).facts.search).toBe('搜索框为空')
+    }
+    await run('搜索展厅')
+    expect(await run(request, request.replaceAll('，', ''))).toContain('已完成')
+    expect(await page.locator('.st-search input').inputValue()).toBe('展厅')
+    expect((await get({})).selected).toMatchObject({ type: 'all', status: 'completed' })
+    for (const extra of [
+      '沿用原来展厅这个搜索词，状态改成已暂停',
+      '保留场馆这几个关键字，状态改成已暂停？',
+      '上次的搜索词继续不动，类型改成全局任务',
+    ]) {
+      await expect(run(extra)).rejects.toThrow()
+      expect((await get({})).selected).toMatchObject({ type: 'all', status: 'completed' })
+    }
+    const b = '沿用值班这个搜索词，状态改成已暂停'
+    await expect(run(b)).rejects.toThrow()
+    expect((await get({})).selected).toMatchObject({ type: 'all', status: 'completed' })
+    expect(await state()).toMatchObject({ text: '保留原稿', hovered: true, focus: 'draft', violations: [] })
   } finally {
     await page.close()
   }
