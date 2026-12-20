@@ -140,7 +140,8 @@ export function inquiryOnly(request:WorkRequest) {
     if(inspection.test(words)&&!change.test(words))return true
     if(artifact.test(words))return false
     return /^(?:先|再|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我)*(?:看|查|分析|比较|对比|核对|检查|总结|概括|解释|读|告诉我)/u.test(words)||
-      inquiry.test(words)&&!change.test(words)||!change.test(words)&&/算|统计|查|找|汇总|合计|排名|排序|sum|calculate/iu.test(words)
+      inquiry.test(words)&&!change.test(words)||!change.test(words)&&/算|统计|查|找|汇总|合计|排名|排序|sum|calculate/iu.test(words)&&
+        !(/(?:调[到至]|改到|[提降补]到)[负零一二三四五六七八九十两百千点\d.-]/u.test(words)&&!/[?？吗呢]|查|找|(?:^|请|帮我|再|重新)算/u.test(words)&&tableRequest(words)?.kind==='numbers')
   })
 }
 

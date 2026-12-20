@@ -80,3 +80,19 @@ it('does not fuse a distribution, an inconsistent comma or a signed decimal into
   for (const input of ['货站的货量调至2,30', '货站的货量调至2,3,400', '货站的货量调至1,300和2', '货站的货量调至-0,025'])
     expect(tableRequest(input), input).toBeUndefined()
 })
+
+it('only finishes quantitative question endings, never a quantity, negation or comparison', async () => {
+  const { finishGridProof, gridProof } = await import('../src/main/quick-command/grid-inspection')
+  const base = '检查一下' // incomplete check
+  const subject = '核对一下全表的积压总计'
+  expect(finishGridProof(subject + '对不', subject + '对不对？')).toBeTruthy()
+  expect(finishGridProof('查询所有车间的', '查询所有车间的产量合计多少')).toBeUndefined()
+  expect(finishGridProof('看库存超三的有', '看库存超三十的有几个')).toBeUndefined()
+  expect(finishGridProof(subject + '不对', subject + '对不对')).toBeUndefined()
+  expect(finishGridProof(subject + '对不', subject + '对不对，先别核对')).toBeUndefined()
+  expect(gridProof(base + '取消操作')).toBeUndefined()
+  expect(gridProof('核算后的新表发给他们')).toBeUndefined()
+  expect(gridProof('看紫竹区与华柳区的器材用量差多少')).toBeTruthy()
+  expect(gridProof('看紫竹区与华柳区的器材用量差多少')).toBe(gridProof('看紫竹区与华柳区的气才用量差多少？'))
+  expect(gridProof('看紫竹区与华柳区的器材用量差多少')).not.toBe(gridProof('看紫竹区与华柳区的器材用量合计多少'))
+})

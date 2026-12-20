@@ -21,7 +21,7 @@ export type TableRequest =
 
 const interrupt =
   /别了|先别|别再|说|让我|让你|建议|要求|叫我|同事|要不要|算了|取消|撤|停[下止一]|不是|不对|不必|不许|不想|不要了|等等|等会|如果|要是|可能|以后|未必|暂[停时]|不动了|选择|选中|选区|筛选|汇率|除外|粘贴|复制|删除|提交|发送|付款|转账|导出|保存|打开|切换|输入|插入|创建|新建|启动|图表|作图|做图|生成|折线图|柱状图|工作表|页签|标题|公式栏|当前行|鼠标|光标|刚才|上次|[a-z]{1,3}[1-9]\d*[:：]/iu
-const preface = /^(?:请你?|麻烦你?|帮我|给我|替我|先|再|那|顺便|另外|接下来|接着|现在|然后|把|将){0,7}/u
+const preface = /^(?:最后再?(?=把|将|请|帮我)|顺带(?=把|将)|请你?|麻烦你?|帮我|给我|替我|先|再|那|顺便|另外|接下来|接着|现在|然后|把|将){0,7}/u
 const inspect =
   /^(?:(?:我想|能不能)?(?:知道|问一下|查查?|看看?|检查|核对|读|念|确认|报|告诉我|算算?|计算|统计|列出)(?:一?下|出来|给我听)?){1,2}/u
 const valid = /^[\p{L}\d·_+.-]{2,52}$/u
@@ -60,6 +60,27 @@ export function rankWitness(input: string) {
   if (revised === body) return
   const candidate = matrixQuery(revised)
   return candidate?.kind === 'which' || candidate?.kind === 'whichMatch' ? candidate : undefined
+}
+
+// Punctuation may disappear on one side of a live stream. A numeric
+// value ends a clause only in front of another complete subject, verb
+// and quantity. Never split a decimal, a list or an ordinal into cells.
+// Both transcripts still need to agree on *every* parsed assignment.
+const assignmentEnd =
+  /(?:改成|改为|改到|调到|调至|调整为|设为|设成|设置为|增加|加上|减去|减少|减掉)[负零一二三四五六七八九十两百千点\d.-]{1,17}(?=[^\d零一二三四五六七八九十两百千万亿点负.,%-])/gu
+function assignments(input: string) {
+  const boundary = /,(?:并且|然后|另外|同时|接着|再)?(?:把|将)?/u
+  return input
+    .replace(/[;、]/gu, ',')
+    .split(boundary)
+    .flatMap((part) => {
+      if (!/的.+的/u.test(part)) return [part]
+      const joined = part.replace(assignmentEnd, '$&,')
+      if (joined === part) return [part]
+      const pieces = joined.split(boundary)
+      if (!pieces.every((s) => s.split('的').length === 2 && numeric.test(s))) return [part]
+      return pieces
+    })
 }
 
 export function tableRequest(input: string): TableRequest | undefined {
@@ -173,7 +194,7 @@ export function tableRequest(input: string): TableRequest | undefined {
   const group = !limit && distribute(content)
   if (group) return {kind:'numbers', ...group, ...(guard && {protect:guard[1]})}
   if(content.includes('别'))return
-  const parts = content.split(/[,;、](?:并且|然后|另外|同时|再)?(?:把|将)?/u)
+  const parts = assignments(content)
   if (!parts.length || parts.length > 6 || limit&&parts.length!==1) return
   const changes: Change[] = []
   for (const part of parts) {

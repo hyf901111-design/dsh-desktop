@@ -3212,3 +3212,48 @@ it.each([false, true])(
     expect(f.model).not.toHaveBeenCalled()
   },
 )
+
+it.each([false, true])(
+  'binds separate numeric clauses before reading punctuation, transposed %s',
+  async (transpose) => {
+    const f = shipmentTable(transpose)
+    const spoken = '最后把紫竹区的计划量数字改为19，华柳区的返工量调至3'
+    const other = '最后把紫竹区的计划量改为十九华柳区的返工量调至三'
+    expect(await f.say(spoken, other)).toMatch(/B2 已改为 19.*C3 已改为 3/)
+    const saved = f.snapshot()
+    for (const mismatch of [
+      other.replace('十九', '九'),
+      other.replace('华柳区', '紫竹区'),
+      other.replace('调至', '增加'),
+      other.replace('华柳区的', ''),
+      other.replace('三', '四万九'),
+    ]) {
+      await expect(f.say(spoken, mismatch)).rejects.toThrow()
+    }
+    expect(f.snapshot()).toEqual(saved)
+    expect(f.model).not.toHaveBeenCalled()
+  },
+)
+it('requires an exact record and stable measure stem for a single tone difference, including header collisions', async () => {
+  const f = shipmentTable()
+  const initial = f.snapshot()
+  f.spreadsheet.save(
+    key,
+    initial.revision,
+    applyOperations(initial.workbook!, [{ op: 'write', sheetId, range: 'B1', cells: [['采购预算']] }]),
+  )
+  expect(await f.say('把紫竹区的菜购预算调到15')).toContain('15')
+  const saved = f.snapshot()
+  await expect(f.say('把紫竹区的菜购预算改为13', '把子竹区的菜购预算改为13')).rejects.toThrow()
+  await expect(f.say('把紫竹区的菜沟预算改为11')).rejects.toThrow()
+  expect(f.snapshot()).toEqual(saved)
+  f.spreadsheet.save(
+    key,
+    saved.revision,
+    applyOperations(saved.workbook!, [{ op: 'write', sheetId, range: 'C1', cells: [['采购预算数字']] }]),
+  )
+  const before = f.snapshot()
+  await expect(f.say('把华柳区的采购预算数字改为7')).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  expect(f.model).not.toHaveBeenCalled()
+})

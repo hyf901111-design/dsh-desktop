@@ -1,4 +1,5 @@
 import { withdrawnRequest } from '../../shared/spoken-navigation'
+import { gridSound } from './office-speech'
 import { tableRequest } from './table-request'
 
 // A guard is a capability on a fully parsed quantitative *question*.
@@ -36,4 +37,33 @@ export function pendingGridInspection(text: string) {
   // Only an established subject can hold a partially spoken check. Never
   // authorize a clip or discard an objection while its tail is unknown.
   return /(?:总和|总数|总计|合计|均值|平均|最[小大低高多少]).*对不对?$/u.test(words)
+}
+
+// Compare the structure, including thresholds and operand order. Only the
+// pronunciation of established name slots may vary. This transports no
+// locations; the original strings still go through the live axis resolver.
+export function gridProof(text: string) {
+  const q = gridInspection(text)
+  if (!q) return
+  const noun = (s: string) => gridSound(s, false) ?? s
+  const selection =
+    q.selection.by === 'names'
+      ? { ...q.selection, labels: q.selection.labels.map(noun) }
+      : q.selection.by === 'predicate'
+        ? { ...q.selection, conditions: q.selection.conditions.map((c) => ({ ...c, field: noun(c.field) })) }
+        : q.selection
+  return 'spreadsheet:' + JSON.stringify({ ...q, selection, measures: q.measures.map(noun) })
+}
+
+// Audio may end on the question tag. Only the newer reading may finish
+// the tag, never a noun, a unit, direction, comparator or numerical value.
+export function finishGridProof(early: string, late: string) {
+  if (!early || early.length > 112 || /[\r\n]/u.test(early)) return
+  const proof = gridProof(late)
+  if (!proof) return
+  const full = clean(late)
+  const tail = /(?:对不对|(?:是|有|为)?(?:多少|哪一个|哪个|哪些|谁|几[项条个家笔]))[吧呀呢啊嘛]?$/u.exec(full)
+  const n = full.length - clean(early).length
+  if (!tail || n < 1 || n > tail[0].length) return
+  if (gridProof(clean(early) + full.slice(-n)) === proof) return proof
 }

@@ -1,4 +1,4 @@
-import { gridInspection, pendingGridInspection } from './grid-inspection'
+import { finishGridProof, gridProof, pendingGridInspection } from './grid-inspection'
 import { isDeepStrictEqual } from 'node:util'
 import { corroboratingColumnRead, slideRequest } from './slide-request'
 import { sameLabel } from './interface-sounds'
@@ -151,8 +151,7 @@ export function sameDeckCheck(raw: string, witness: string) {
 export function inspectionProof(raw: string) {
   const check = deckCheck(raw)
   if (check) return 'presentation:' + JSON.stringify(check)
-  const grid=gridInspection(raw)
-  if(grid)return 'spreadsheet:'+JSON.stringify(grid)
+  return gridProof(raw)
 }
 
 // The native recognizer may flag punctuation, a verification tag, or a
@@ -166,6 +165,8 @@ export function finishesInspection(short: string, full: string) {
     )
   )
     return
+  const grid=finishGridProof(short,full)
+  if(grid)return grid
   const a = aliases(clean(short)),
     b = aliases(clean(full))
   const proof = inspectionProof(full)

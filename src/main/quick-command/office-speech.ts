@@ -28,9 +28,14 @@ export function gridSound(name: string, tonal = true) {
     ? pinyin(name, { toneType: tonal ? 'num' : 'none' })
     : undefined
 }
+// Treat a spoken value qualifier as optional only while matching an
+// existing metric. The live resolver must reject two possible headers.
+export function numericLabel(s: string) {
+  return s.replace(/^(.{2,30}?)(?:的)?(?:数值|数字|这个数|那个数|这一项)$/u, '$1')
+}
 export function measurementCue(requested: string, name: string) {
   if (!requested || requested.length > 200 || name.length < 2 || name.length > 24) return false
-  const cues = requested.split(/\s+/u)
+  const cues = requested.split(/\s+/u).flatMap((w) => [w, numericLabel(w)])
   if (cues.includes(name)) return true
   const sound = gridSound(name, false)
   return !!sound && cues.some((w) => w.length === name.length && gridSound(w, false) === sound)

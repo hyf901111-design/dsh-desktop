@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { adjacentLabel } from './interface-sounds'
-import { gridSound } from './office-speech'
+import { gridSound, numericLabel } from './office-speech'
 import type { TableRequest } from './table-request'
 
 type Axis = 'records' | 'measures'
@@ -66,6 +66,24 @@ const overlap = (reference: string, heard: string) =>
     .slice(1)
     .some((_, i) => heard.slice(i, i + 2) === reference.slice(i, i + 2))
 
+// Mandarin sandhi and polyphonic characters can change one tone.
+// Accept it only for a long measurement with an exactly identified
+// record on both paths and a stable written stem on both paths.
+function stableMeasure(name: string, left: string, right: string, anchored: boolean) {
+  if (!overlap(name, left) && !overlap(name, right)) return false
+  const sound = gridSound(name)
+  if (!sound) return false
+  if ([left, right].some((s) => gridSound(s) === sound)) return true
+  if (!anchored || name.length < 4 || !overlap(name, left) || !overlap(name, right)) return false
+  const tones = sound.split(' ')
+  return [left, right].every(
+    (s) =>
+      gridSound(s)
+        ?.split(' ')
+        .filter((syllable, i) => syllable !== tones[i]).length === 1,
+  )
+}
+
 // Before the lease, parse both readings into matching slots. Only the live
 // matrix can settle a name. Keep record evidence literal. For a measurement
 // require a unique pronunciation and, for writes, a literal witness or a
@@ -90,7 +108,8 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
     return '#'
   })
   const chosen: string[] = []
-  const editing = first.kind === 'numbers' || first.kind==='cellStyle'
+  let literalRow = false
+  const editing = first.kind === 'numbers' || first.kind === 'cellStyle'
   let valid = true
   const b = transform(second, (axis, name) => {
     const slot = slots[chosen.length]
@@ -99,8 +118,23 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
       return '#'
     }
     const place = axis === 'records' ? locator(slot.name, name) : undefined
-    const left = place?.left ?? slot.name,
+    let left = place?.left ?? slot.name,
       right = place?.right ?? name
+    if (axis === 'measures' && first.kind === 'numbers') {
+      const l = numericLabel(left),
+        r = numericLabel(right)
+      if (l !== left || r !== right) {
+        const full = names?.measures.filter((w) => (l !== left && w === left) || (r !== right && w === right))
+        if (full?.length) {
+          if (left !== right || full.length !== 1 || names?.measures.some((w) => w === l || w === r)) valid = false
+        } else {
+          left = l
+          right = r
+          name = r
+        }
+      }
+    }
+    if (axis === 'records') literalRow = left === right && !!names?.records.includes(left)
     const qualified = (s: string) => s + (place?.suffix ?? '')
     const exact = left === right
     if (!exact || (names && axis === 'measures' && !names.measures.includes(left))) {
@@ -130,8 +164,7 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
               (!anchor ||
                 !names.records.includes(anchor) ||
                 literal.length < 3 ||
-                (gridSound(literal) !== gridSound(left) && gridSound(literal) !== gridSound(right)) ||
-                !(overlap(literal, left) || overlap(literal, right)))))
+                !stableMeasure(literal, left, right, literalRow))))
         )
           valid = false
         else name = qualified(literal)
