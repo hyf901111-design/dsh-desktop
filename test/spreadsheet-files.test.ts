@@ -10,14 +10,14 @@ describe('spreadsheet interchange',()=>{
   const book=applyOperations(blankWorkbook('book','Valuation'),[
    {op:'addSheet',sheetId:'forecast',name:'盈利预测'},
    {op:'write',sheetId:'forecast',range:'A1:C1',cells:[[{value:'=literal'},{value:125.25},{formula:'=B1/1000'}]]},
-   {op:'format',sheetId:'forecast',range:'C1',format:{numberFormat:'0.00%',bold:true,color:'#92bcff'}}
+   {op:'format',sheetId:'forecast',range:'C1',format:{numberFormat:'0.00%',bold:true,underline:true,color:'#92bcff'}}
   ])
   const textCell=book.sheets.forecast!.cellData[0]![0]!
   textCell.s={vt:3,ht:2}
   const file=await writeWorkbookFile(book,'xlsx','forecast')
   const imported=await readWorkbookFile(file,'valuation.xlsx','restored')
   expect(imported.sheetOrder.map(id=>imported.sheets[id]!.name)).toEqual(['Sheet1','盈利预测'])
-  expect(imported.sheets[imported.sheetOrder[1]!]!.cellData[0]!).toMatchObject({0:{v:'=literal',s:{vt:3,ht:2}},1:{v:125.25},2:{f:'=B1/1000',s:{n:{pattern:'0.00%'},bl:1,cl:{rgb:'#92bcff'}}}})
+  expect(imported.sheets[imported.sheetOrder[1]!]!.cellData[0]!).toMatchObject({0:{v:'=literal',s:{vt:3,ht:2}},1:{v:125.25},2:{f:'=B1/1000',s:{n:{pattern:'0.00%'},bl:1,ul:{s:1,t:12},cl:{rgb:'#92bcff'}}}})
  })
  it('exports an editable chart on its source worksheet with live references to formula cells',async()=>{
   const book=applyOperations(blankWorkbook('book','Valuation'),[

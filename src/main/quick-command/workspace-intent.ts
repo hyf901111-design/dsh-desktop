@@ -9,6 +9,7 @@ import { fieldTarget, hasPresentationField, preservesOtherFields, quotedChange }
 import { sheetUndoKind, spokenChart } from './workspace-tables'
 import { slideControl, slideRequest, literalFence } from './slide-request'
 import { recentText } from './recent-text'
+import { cellStyle } from './table-appearance'
 import { rankWitness, tableControl, tableRequest } from './table-request'
 import { controlWords } from './workspace-speech'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
@@ -88,7 +89,7 @@ export function workCandidate(raw:string, mode?:string) {
   const analysis=workMode(mode)&&(directive.test(words)||inspection.test(words))&&inquiryOnly({text:words})
   if(deckCheck(raw))return mode==='presentation'
   if(mode==='presentation'&&recentText(words,true))return true
-  if(mode==='spreadsheet'&&(tableRequest(words)||rankWitness(words)))return true
+  if(mode==='spreadsheet'&&(tableRequest(words)||rankWitness(words)||cellStyle(words.replace(/\s+/gu,''),true)))return true
   if(tableControl(words))return false
   if(protectedTableRead(words))return mode==='spreadsheet'
   if(mode==='presentation'&&(quotedChange(words)||literalFence(words)||slideRequest(words)))return true

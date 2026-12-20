@@ -137,7 +137,7 @@ export class CommandController {
     if (this.clientUI.acceptsChoice?.(text)) return true
     if(mode==='spreadsheet'){
       const q=tableRequest(text)
-      if (q && ['numbers','inquiry','match','whichMatch','countedSum','lookup'].includes(q.kind)) return false
+      if (q && ['cellStyle','numbers','inquiry','match','whichMatch','countedSum','lookup'].includes(q.kind)) return false
     }
     return (syntax.ui ??=
       !!guideIntent(text) ||

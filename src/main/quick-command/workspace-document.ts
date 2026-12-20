@@ -118,7 +118,9 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
       // A list of record labels can outvote a single shared header in
       // either orientation. Only the measure slots describe that axis.
       const metricNames = (typed: WorkScope['tableRequest']) =>
-        typed?.kind === 'inquiry'
+        typed?.kind === 'cellStyle'
+          ? typed.conditions.map(c=>c.field).join(' ')
+          : typed?.kind === 'inquiry'
           ? [...typed.measures,...(typed.selection.by==='predicate'?typed.selection.conditions.map(c=>c.field):[])].join(' ')
           : typed?.kind === 'numbers'
             ? typed.changes.map((c) => c.target.split('的').at(-1)).join(' ')
@@ -159,7 +161,7 @@ const guidance: Record<WorkScope['mode'],Record<string,string>>={
   spreadsheet:{
     common:'工作表操作带 sheetId（真实标识），区域 range 采用 A1 地址。只处理指定位置，保留源数据。table 由当前真实表头推断，records 是记录数，category 分类，measures 数值系列，range 均不含表头。逐项计算要覆盖全部指定记录。metrics.computed 是按记录顺序复核的值，negativeLabels 是负数对应的名称单元格地址。aliases 是本表唯一同音字段的提示，不改原文。根据实际数据与上下文消除语音歧义，不能确定就跳过。',
     write:'write 的 cells 是矩形二维数组。数字必须是数值，计算必须用 {"formula":"=..."}，逐个单元格写相对公式。不能写空值覆盖原文。',
-    format:'format 的 format 使用 bold/italic/color/background/align/numberFormat/fontSize/border，颜色 #RRGGBB。',
+    format:'format 的 format 使用 bold/italic/underline/color/background/align/numberFormat/fontSize/border，颜色 #RRGGBB。',
     addChart:'addChart 附 chartId、title、range，kind 为 bar、line、area、pie 等。按 table.seriesBy 选择方向，range 必须是单个矩形，优先包含表头，不相邻的数列用 series 索引选择，headers 与实际范围一致。series 是选定数值字段在本区域的零基索引。',
     setColumnWidth:'列宽用一行地址，如 B1:E1，width 单位为像素。'
   },

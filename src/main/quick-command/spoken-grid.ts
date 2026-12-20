@@ -42,7 +42,7 @@ function clause(raw: string): Test | undefined {
     classifier && !label.endsWith(classifier + '数') && !label.endsWith(classifier) ? label + classifier + '数' : label
   if (limit) return { field, limit }
 }
-function tests(words: string) {
+export function gridConditions(words: string) {
   const parts = words.split(/(?:并且|同时|而且|且|还(?:要)?|并|以及|和)/u)
   if (parts.length < 1 || parts.length > 4) return
   const conditions: Test[] = []
@@ -134,7 +134,7 @@ export function spokenGrid(text: string): Inquiry | undefined {
   }
   const split = body.indexOf('的')
   if (split < 2) return
-  const conditions = tests(body.slice(0, split))
+  const conditions = gridConditions(body.slice(0, split))
   if (!conditions) return
   const rest = body.slice(split + 1)
   const share = ratio.exec(rest)

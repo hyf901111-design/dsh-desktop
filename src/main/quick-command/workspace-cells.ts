@@ -1,6 +1,6 @@
 import { alignTableNames } from './table-agreement'
 import { evaluateInquiry, type ReadSet } from './table-inquiry'
-import { address, parseRange } from '../../shared/spreadsheet/workbook'
+import { address, parseRange, type CellFormat } from '../../shared/spreadsheet/workbook'
 import type { WorkDocument } from './workspace-document'
 import { satisfies, type Limit } from './table-constraints'
 import { categories,readMeasure,stripCategory } from './table-question'
@@ -14,6 +14,7 @@ type Metrics = ReturnType<typeof metricContext>
 type Sample = { range: string; cells: unknown[][] }
 type Tab = { sheetId: string; truncated: boolean; table?: Data; metrics?: Metrics; samples: Sample[] }
 type Field = { name: string; key: string; index: number }
+type Format = {op:'format';sheetId:string;range:string;format:CellFormat}
 type Write = { op: 'write'; sheetId: string; range: string; cells: [[number | string]] }
 export type CellProof = {
   sheetId: string
@@ -101,7 +102,7 @@ export async function resolveTableRequest(
   ask:(text:string)=>Promise<string>,
   previous?: ReadSet,
   witness?:TableRequest,
-): Promise<{ answer: string; subset?: ReadSet } | { operations: Write[]; proof: CellProof }> {
+): Promise<{ answer: string; subset?: ReadSet } | { operations: Write[]|Format[]; proof: CellProof }> {
   const tabs = doc.view.sheets as Tab[] | undefined
   const tab = tabs?.[0],
     sample = tab?.samples[0]
@@ -129,6 +130,51 @@ export async function resolveTableRequest(
     : primary
   if (!request) throw Error(missing)
   const proof: CellProof = { sheetId: tab.sheetId, range: sample.range, formulas: [], message: '' }
+  if (request.kind === 'cellStyle') {
+    const axis = tab.table.seriesBy === 'rows' ? '列' : '行'
+    if (request.axis && request.axis !== axis) throw Error('条件所在方向和表格方向不同，请确认行或列')
+    if (!rows.length || rows.some((r) => !r.key) || new Set(rows.map((r) => r.key)).size !== rows.length)
+      throw Error(missing)
+    const tests = request.conditions.map(({ field, limit }) => {
+      const values = calculate(one(fields(field))).values
+      if (values.length !== rows.length || rows.some((r) => !Number.isFinite(values[r.index - 1]))) throw Error(missing)
+      return { values, limit }
+    })
+    const filtered = rows.filter((r) => tests.every((test) => satisfies(test.values[r.index - 1]!, test.limit)))
+    if (!tests.length || !filtered.length) throw Error('没有匹配的记录，格式未修改')
+    const target = request.target
+    // Never widen multiple disjoint numeric runs to include text columns.
+    // Mixed columns could hide another number: require a named field instead.
+    const width = axis === '行' ? sample.cells[0]!.length : sample.cells.length
+    if (target.by === 'numeric' && metricsByName.length !== width - 1)
+      throw Error('表格含混合类型，请明确要调整格式的列名')
+    const indices =
+      target.by === 'numeric'
+        ? metricsByName.map((f) => f.index)
+        : target.by === 'labels'
+          ? [0]
+          : target.by === 'field'
+            ? [one(fields(target.name)).index]
+            : Array.from({ length: width }, (_, i) => i)
+    if (!indices.length || indices.some((c, i) => c !== indices[0]! + i)) throw Error(missing)
+    const operations: Format[] = filtered.map((row) => {
+      const first = spot(row.index, indices[0]!).ref,
+        last = spot(row.index, indices.at(-1)!).ref
+      for (const c of indices) {
+        const { source, r, c: column } = spot(row.index, c)
+        if (source.formula) proof.formulas.push({ r, c: column, formula: source.formula })
+      }
+      return {
+        op: 'format',
+        sheetId: tab.sheetId,
+        format: request.format,
+        range: first === last ? first : first + ':' + last,
+      }
+    })
+    if (operations.length > 26) throw Error('符合条件的记录较多，请缩小条件范围')
+    proof.message = '已调整 ' + filtered.length + ' 项记录的格式，共 ' + filtered.length * indices.length + ' 个单元格'
+    return { operations, proof }
+  }
   if (request.kind === 'inquiry' || request.kind === 'match' || request.kind === 'countedSum'||request.kind==='lookup'||request.kind==='which'||request.kind==='whichMatch') {
     const category = key(tab.table.category.name)
     if (

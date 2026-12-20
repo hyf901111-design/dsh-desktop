@@ -1,6 +1,7 @@
 import { matrixQuery,numberLimit,quotedHeader,literalHeader,type Limit,type MatrixQuery } from './table-constraints'
 import { tableInquiry, type Inquiry } from './table-inquiry'
 import { distribute, operation } from './table-distribution'
+import { cellStyle, type CellStyleRequest } from './table-appearance'
 import { spokenGrid } from './spoken-grid'
 import { numericSubject, scalarGrouping } from './office-speech'
 import { officeQuantity } from './office-numbers'
@@ -10,6 +11,7 @@ import { officeQuantity } from './office-numbers'
 // substring as a row/column. Do not ask a model to repair an unmatched edit.
 type Change = { target: string; op: 'set' | 'add' | 'subtract'; amount: number; limit?:Limit }
 export type TableRequest =
+  | CellStyleRequest
   | MatrixQuery
   | Inquiry
   | { kind: 'value' | 'history' | 'sum' | 'ascending' | 'descending'; target: string; population?: 'today' }
@@ -83,6 +85,8 @@ export function tableRequest(input: string): TableRequest | undefined {
       return
     return { kind: 'value', target: correction[1]! }
   }
+  const formatting=cellStyle(words)
+  if(formatting)return formatting
   const reduced=tableInquiry(words)
   const inquiry = reduced?.selection.by==='predicate'&&reduced.selection.category ? reduced : spokenGrid(words) ?? reduced
   if (inquiry) return inquiry

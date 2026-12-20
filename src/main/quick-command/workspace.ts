@@ -13,6 +13,7 @@ import type { ReadSet } from './table-inquiry'
 import { distributiveEdit } from './table-distribution'
 import { attemptedHeader } from './table-constraints'
 import { recentText, type TextReceipt, type TextCheck } from './recent-text'
+import { cellStyle } from './table-appearance'
 import { rankWitness, tableControl, tableRequest, type TableRequest } from './table-request'
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
@@ -226,8 +227,9 @@ export class WorkspaceRunner {
       // actual headers only once we hold the document revision.
       const candidate = tableRequest(request.text)
       if(rankWitness(request.text))return
-      const other = request.local ? tableRequest(request.local)??rankWitness(request.local) : undefined
-      const edits = (q?: TableRequest) => q?.kind === 'label' || q?.kind === 'numbers'
+      const other = request.local ? tableRequest(request.local)??(candidate?.kind==='cellStyle'?
+        cellStyle(request.local.normalize('NFKC').replace(/\s+/gu,''),true):rankWitness(request.local)) : undefined
+      const edits = (q?: TableRequest) => q?.kind === 'cellStyle' || q?.kind === 'label' || q?.kind === 'numbers'
       const write = edits(candidate) || edits(other)
       if (
         request.local &&
@@ -253,7 +255,7 @@ export class WorkspaceRunner {
           (write && (request.readOnly || inquiryOnly(request)))
         )
           return
-        const scope = parseScope(write ? '{"intent":"edit","actions":["write"]}' : '{"intent":"read"}', request)
+        const scope = parseScope(write ? JSON.stringify({intent:'edit',actions:[candidate.kind==='cellStyle'?'format':'write']}) : '{"intent":"read"}', request)
         if (scope && scope.intent === (write ? 'edit' : 'read') && !scope.selected && !scope.ranges.length)
           return { ...scope, tableRequest: candidate, ...(other && (disagreement || candidate.kind === 'inquiry' || candidate.kind === 'numbers') && { tableWitness:other }) }
         return

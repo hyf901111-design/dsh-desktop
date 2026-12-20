@@ -265,7 +265,7 @@ export function projectChartRanges(doc:WorkDocument,scope:WorkScope,text:string,
 
 // Keep just the kind of the previous verified batch. An undo of one
 // property must not silently revert other properties or an earlier task.
-const undoKinds:Record<string,string>={加粗:'bold',斜体:'italic',底色:'background',背景色:'background',
+const undoKinds:Record<string,string>={加粗:'bold',斜体:'italic',下划线:'underline',底色:'background',背景色:'background',
   字色:'color',文字颜色:'color',字号:'fontSize',对齐:'align',边框:'border',数字格式:'numberFormat',
   格式:'format',样式:'format',表头格式:'header',表头样式:'header',图表:'addChart',公式:'formula'}
 export function sheetUndoKind(text:string){

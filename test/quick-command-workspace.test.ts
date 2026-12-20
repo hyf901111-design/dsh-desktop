@@ -3026,3 +3026,42 @@ it('lets an overlapping deck-wide question follow exactly one verified initial p
   await expect(req('整个演示稿有几页')).rejects.toThrow(/说话期间/)
   expect(f.presentation.read(key).revision).toBe(2)
 })
+
+it.each([false, true])(
+  'projects a predicate onto the requested numeric cells without touching labels or other values, transpose %s',
+  async (transpose) => {
+    const f = shipmentTable(transpose)
+    const dir = transpose ? '列' : '行'
+    const wrong = transpose ? '行' : '列'
+    const before = f.snapshot()
+    const valid = '把返工量至少五的那几' + dir + '的数字加下划线'
+    expect(workAdmission(valid, 'spreadsheet')).toBe(true)
+    const message = await f.say(valid, valid.replace('五', '5').replace('返工', '返公').replace('下划', '下化'))
+    expect(message).toMatch(/1 项/)
+    const all = f.cells(transpose ? 'A1:C4' : 'A1:D3')
+    const line = (n: number) => (transpose ? all.map((r) => r[n]) : all[n]!)
+    expect(line(2)[0]?.format.underline).not.toBe(true)
+    for (const cell of line(2).slice(1)) expect(cell?.format.underline).toBe(true)
+    for (const cell of line(1)) expect(cell?.format.underline).not.toBe(true)
+    expect(line(2)[3]?.formula).toEqual(transpose ? '=C2-C3' : '=B3-C3')
+    await f.say('撤销刚才的下划线')
+    expect(f.snapshot().workbook).toEqual(before.workbook)
+    const after = f.snapshot()
+    await f.say('给计划量不到20的那几' + dir + '的交付量加粗')
+    expect(f.cells(transpose ? 'B4' : 'D2')[0]![0]!.format.bold).toBe(true)
+    expect(f.cells('B2')[0]![0]!.format.bold).not.toBe(true)
+    expect(f.snapshot().revision).toBe(after.revision + 1)
+    expect(f.model).not.toHaveBeenCalled()
+    const saved = f.snapshot()
+    for (const [a, b = a] of [
+      [valid, valid.replace('五', '六')],
+      [valid, valid.replace('下划线', '粗')],
+      [valid, valid.replace(dir, wrong)],
+      [valid.replace(dir, wrong)],
+      [valid, valid.replace('数字', '计划量')],
+      [valid.replace('返工量', '产地')],
+    ] as const)
+      await expect(f.say(a, b)).rejects.toThrow()
+    expect(f.snapshot()).toEqual(saved)
+  },
+)

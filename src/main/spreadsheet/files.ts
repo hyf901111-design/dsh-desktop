@@ -5,6 +5,14 @@ import {unzipSync,zipSync} from 'fflate'
 import {blankWorkbook,blankSheet,label,MAX_COLUMNS,MAX_ROWS,MAX_SHEETS,safeFormula,sheetName,styleOf,toFormat,validateWorkbook,type Cell,type Sheet,type Workbook} from '../../shared/spreadsheet/workbook'
 import {attachXlsxCharts} from './xlsx-charts'
 
+// Univer TextDecoration values. Keep this bridge independent of the
+// renderer dependency and preserve accounting variants on XLSX round trips.
+const underlineTypes={single:12,double:10,singleAccounting:18,doubleAccounting:19} as const
+type Underline = keyof typeof underlineTypes
+function excelUnderline(value:unknown):Underline{
+ return (Object.keys(underlineTypes) as Underline[]).find(k=>underlineTypes[k]===value)??'single'
+}
+
 export const MAX_SPREADSHEET_FILE=12*1024*1024
 const MAX_XML=48*1024*1024
 const MAX_CELLS=300_000
@@ -172,6 +180,7 @@ export async function readWorkbookFile(data:Buffer,name:string,id:string):Promis
      if(formula)out.f=safeFormula('='+formula)
      if(cell.font?.bold)s.bl=1
      if(cell.font?.italic)s.it=1
+     if(cell.font?.underline&&cell.font.underline!=='none')s.ul={s:1,t:cell.font.underline===true?underlineTypes.single:underlineTypes[cell.font.underline]}
      if(cell.font?.size)s.fs=cell.font.size
      if(cell.font?.name)s.ff=cell.font.name
      const color=excelColor(cell.font?.color?.argb)
@@ -231,7 +240,7 @@ export async function writeWorkbookFile(book:Workbook,format:'xlsx'|'csv',sheetI
    const target=xlsSheet.getCell(Number(r)+1,Number(c)+1),raw=styleOf(book,cell),style=toFormat(raw)
    const value=cell.t===3&&cell.v!=null?Boolean(cell.v):cell.t===4&&cell.v!=null?{error:cell.v as ExcelJS.CellErrorValue['error']}:cell.v??null
    target.value=cell.f?{formula:cell.f.slice(1),...(value===null?{}:{result:value})}:value
-   if(style.bold||style.italic||style.color||style.fontFamily||style.fontSize)target.font={bold:style.bold,italic:style.italic,color:nativeColor(raw.cl),name:style.fontFamily,size:style.fontSize}
+   if(style.bold||style.italic||style.underline||style.color||style.fontFamily||style.fontSize)target.font={bold:style.bold,italic:style.italic,underline:style.underline?excelUnderline(raw.ul?.t):undefined,color:nativeColor(raw.cl),name:style.fontFamily,size:style.fontSize}
    const fill=nativeColor(raw.bg);if(fill)target.fill={type:'pattern',pattern:'solid',fgColor:fill}
    if(style.numberFormat)target.numFmt=style.numberFormat
    const vertical=({1:'top',2:'middle',3:'bottom'} as const)[raw.vt as 1|2|3]

@@ -26,6 +26,9 @@ function transform(input: TableRequest, visit: Visitor): TableRequest {
       return { ...input, label: record(input.label) }
     case 'countedSum':
       return { ...input, target: measure(input.target) }
+    case 'cellStyle':
+      return {...input,conditions:input.conditions.map(c=>({...c,field:measure(c.field)})),
+        target:input.target.by==='field'?{by:'field',name:measure(input.target.name)}:input.target}
     case 'match':
     case 'whichMatch':
       return { ...input, conditions: input.conditions.map((c) => ({ ...c, field: measure(c.field) })) }
@@ -87,7 +90,7 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
     return '#'
   })
   const chosen: string[] = []
-  const editing = first.kind === 'numbers'
+  const editing = first.kind === 'numbers' || first.kind==='cellStyle'
   let valid = true
   const b = transform(second, (axis, name) => {
     const slot = slots[chosen.length]

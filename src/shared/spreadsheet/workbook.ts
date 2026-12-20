@@ -7,7 +7,7 @@ export const MAX_BOOK_BYTES = 16 * 1024 * 1024
 export const MAX_SHEETS = 64
 
 export type Scalar = string | number | boolean | null
-export type CellFormat = { bold?: boolean; italic?: boolean; color?: string; background?: string; numberFormat?: string; fontFamily?: string; fontSize?: number; align?: 'left' | 'center' | 'right'; border?: boolean }
+export type CellFormat = { bold?: boolean; italic?: boolean; underline?: boolean; color?: string; background?: string; numberFormat?: string; fontFamily?: string; fontSize?: number; align?: 'left' | 'center' | 'right'; border?: boolean }
 export type Cell = { v?: Scalar; f?: string; t?: number; s?: string | Record<string, any>; [key: string]: unknown }
 export type Sheet = {
   id: string; name: string; rowCount: number; columnCount: number
@@ -177,6 +177,7 @@ export function styleOf(book:Workbook,cell?:Cell) {
 }
 export function toFormat(style:Record<string,any>):CellFormat {
   return { ...(style.bl!==undefined?{bold:style.bl===1}:{}),...(style.it!==undefined?{italic:style.it===1}:{}),
+    ...(style.ul?.s!==undefined?{underline:style.ul.s===1}:{}),
     ...(style.cl?.rgb?{color:style.cl.rgb}:{}),...(style.bg?.rgb?{background:style.bg.rgb}:{}),
     ...(style.n?.pattern?{numberFormat:style.n.pattern}:{}),...(style.ff?{fontFamily:style.ff}:{}),
     ...(style.fs?{fontSize:style.fs}:{}),...(style.ht&&[1,2,3].includes(style.ht)?{align:(['left','center','right'] as const)[style.ht-1]}:{}),...(style.bd?{border:true}:{}) }
@@ -187,6 +188,7 @@ export function nativeFormat(format:unknown):Record<string,any> {
   for(const [k,v] of Object.entries(format)){
     switch(k){
       case 'bold':case 'italic':if(typeof v!=='boolean')throw Error('字体样式无效。');out[k==='bold'?'bl':'it']=v?1:0;break
+      case 'underline':if(typeof v!=='boolean')throw Error('下划线样式无效。');out.ul={s:v?1:0,t:12};break
       case 'color':case 'background':if(typeof v!=='string'||!/^#[a-f\d]{6}$/i.test(v))throw Error('颜色无效。');out[k==='color'?'cl':'bg']={rgb:v};break
       case 'numberFormat':out.n={pattern:label(v,128)};break
       case 'fontFamily':out.ff=label(v,80);break
