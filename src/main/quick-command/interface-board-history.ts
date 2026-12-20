@@ -100,7 +100,7 @@ export function pointedCard(view: Board, subject: string) {
 }
 
 const comparison =
-  /^(?:请你?|给我|帮我|对比(?:一下)?|看[看下]|比较(?:一下)?|报一下|算算){0,5}(.{2,42}?)(?:和|与|跟|比|相比)(.{2,42}?)(?:两个|两张|这两个|这两张|二者)?的?(宽度?|高度?|尺寸|大小|宽高)(?:相?差(?:了)?多少|差距(?:是|有)?多大|差值(?:是多少|呢)?|有什么区别|分别是多少)(?:个?像素)?[啊呢呀吧]?$/u
+  /^(?:请你?|给我|帮我|对比(?:一下)?|看[看下]|比较(?:一下)?|报一下|算算){0,5}(.{2,42}?)(?:和|与|跟|比|相比)(.{2,42}?)(?:两个|两张|这两个|这两张|二者)?的?(?:(?:谁|哪张|哪个)更)?(宽度?|高度?|尺寸|大小|宽高)(?:相?差(?:了|是|有)?多少|差距(?:是|有)?多大|差值(?:是多少|呢)?|有什么区别|分别是多少)(?:个?像素)?[啊呢呀吧]?$/u
 const dimensions =
   /^(?:请你?|帮我|替我|给我|看[看下]|看一下|比较(?:一下)?|核对(?:一下|下)?|确认(?:一下|下)?|说说|报一下|念一下){0,5}(.{2,42}?)(?:和|与|跟|以及)(.{2,42}?)(?:各自|分别|两者|各)的?(宽度?|高度?|尺寸|大小|宽高)(?:是多少|是多少像素|有多少|是啥|多大|说一下)?[呗啊呀哈呢吧]?$/u
 const compact = (text: string) => text.normalize('NFKC').replace(/[\s，,。？！!?]/gu, '')
@@ -108,11 +108,11 @@ const clean = (s: string) =>
   s.replace(/(?:的?那[张个块]|这[张个块])?(?:卡片|组件|卡块)$/u, '').replace(/^[“「《"]|[”」》"]$/gu, '')
 export const comparesCards = (text: string) =>
   text.length < 120 &&
-  !/[左右][上下]|第[一二三四五六七八九十0-9]|选中|最[左右宽窄高矮]|表格|文件|幻灯片|窗口|面板|屏幕|草稿|工作表|主题/u.test(
+  !/表格|文件|幻灯片|窗口|面板|屏幕|草稿|工作表|主题/u.test(
     text,
   ) &&
-  (comparison.test(compact(text)) || dimensions.test(compact(text)))
-export function compareCards(view: Board, raw: string, local: string | undefined, history: BoardHistory) {
+  ((/差|区别/u.test(text)&&comparison.test(compact(text))) || (!/[左右][上下]|第[一二两三四五六七八九十0-9]|选中|最[左右宽窄高矮]/u.test(text)&&(dimensions.test(compact(text))||comparison.test(compact(text)))))
+export function compareCards(view: Board, raw: string, local: string | undefined, history: BoardHistory,address:(phrase:string)=>Card[],label:(card:Card)=>string) {
   const parse = (text: string, expected?: string) => {
     const words = compact(text)
     // Only corroborate the already identified axis of a question.
@@ -127,6 +127,16 @@ export function compareCards(view: Board, raw: string, local: string | undefined
     const match = comparison.exec(body) ?? dimensions.exec(body)!
     const resolve = (phrase: string) => {
       const key = clean(phrase)
+      // Spatial, ordinal and selection roles use the very same visual
+      // order, live IDs and tie rules as the single-card inspector.
+      if (
+        /^(?:[左右][上下]|倒数|第[一二两三四五六七八九十0-9]|最后|最[上下左右宽窄高矮])|选中|选的|圈选/u.test(key) &&
+        !/^["“《「]/u.test(phrase)
+      ) {
+        const cards = address(phrase)
+        if (cards.length !== 1) throw Error('请分别指定两张可以唯一定位的卡片')
+        return cards[0]!
+      }
       if (key.length >= 2) {
         const exact = history.observedTitle(view, key)
         if (exact) return exact
@@ -143,10 +153,23 @@ export function compareCards(view: Board, raw: string, local: string | undefined
   if (!b || a.left === a.right || a.left !== b.left || a.right !== b.right || a.field !== b.field)
     throw Error('未能确认要比较的卡片及尺寸')
   const { left, right, field } = a
-  const values = (n: Card) => n.title + ' 宽 ' + n.bounds.width + '、高 ' + n.bounds.height
+  const values = (n: Card) => label(n) + ' 宽 ' + n.bounds.width + '、高 ' + n.bounds.height
   const diff = (f: Axis) => Math.abs(left.bounds[f] - right.bounds[f])
+  const describe = (f: Axis, name: string) => {
+    const delta = diff(f)
+    const larger = left.bounds[f] > right.bounds[f] ? left : right
+    return (
+      name +
+      '度相差 ' +
+      delta +
+      ' 像素' +
+      (delta
+        ? '，' + (label(left) === label(right) ? (larger === left ? '前一张' : '后一张') : label(larger)) + '更' + name
+        : '，两张等' + name)
+    )
+  }
   const answer = []
-  if (!/^高度?$/u.test(field)) answer.push('宽度相差 ' + diff('width') + ' 像素')
-  if (!/^宽度?$/u.test(field)) answer.push('高度相差 ' + diff('height') + ' 像素')
+  if (!/^高度?$/u.test(field)) answer.push(describe('width','宽'))
+  if (!/^宽度?$/u.test(field)) answer.push(describe('height','高'))
   return values(left) + '。' + values(right) + '。' + answer.join('，')
 }

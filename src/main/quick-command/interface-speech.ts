@@ -2,10 +2,11 @@ import { pairedUsageInspection } from './interface-usage'
 import { positionQuestion } from './interface-rows'
 import { shellFacts, pendingShellRead } from './interface-shell'
 import { rowSlice, pendingRowSlice } from './interface-slice-language'
+import { sizeRelation } from './interface-board-relation'
 import { cornerUndo } from './interface-spatial'
 import { reviewPhrase, splitReadback } from './interface-clauses'
 import { taskFacets } from './interface-facets'
-import { boardFieldCheck,boardRanking,receiptQuestion,boundedTitle,groupUndo } from './interface-board-scope'
+import { boardRename,boardFieldCheck,boardRanking,receiptQuestion,boundedTitle,groupUndo } from './interface-board-scope'
 import { adjacentLabel, sameLabel, syllables } from './interface-sounds'
 import { knowledgeFormPreview,previousFileCount,undoSortField,retainedSortUndo } from './interface-form'
 export { sameLabel } from './interface-sounds'
@@ -31,15 +32,34 @@ export function fileFilterStatus(raw:string){
 // Keep the identifying field ("renamed") separate from the property
 // requested now ("size"). This grammar cannot authorize a mutation.
 export function recentCardQuestion(text:string){
-  if(text.length>76)return
+  if (text.length > 76) return
+  // The name is always included with a size readout. Consume a
+  // coordinated name question only on an explicit receipt.
+  text = text
+    .replace(
+      /((?:更名|改名|重命名|改过名|改(?:了|过)?(?:标题|名称|名字))的[那这]一?[张个块](?:组件|卡片|卡块|卡)?)(?:它|他|的|现在|当前|目前)*(?:叫什么(?:名字)?|叫啥(?:名字)?|标题是啥|名字是什么)[?？]*(?:还有|和|以及|跟|它|它的|再问下|以及它的){0,3}(?=(?:宽度?|高度?|尺寸|宽高|大小))/u,
+      '$1',
+    )
+    .replace(/([张个块])卡(?!片|块|号|余额|券)/u, '$1卡片')
   // A spoken action in a relative clause is a read-only reference to
   // a past receipt. A near sound must still pass the entire question.
-  text=text.replace(/^((?:刚(?:刚|才)?|上次|上一步))(\p{Script=Han}{2})(?=的?[那这]一?[张个块])/u,
-    (whole,time,action)=>adjacentLabel('更名',action)?time+'更名':whole)
-  const query=/^(?:我|帮我|替我|给我|麻烦你?|请你?|看[看下]|看一下|确认一?下|核对一?下){0,5}(?:刚(?:刚|才)?|上次|上一步)(?:我|你|帮我|给我|已经|才|被){0,3}(更名|改名|重命名|改过名|改(?:过|了)?(?:标题|名称|名字|宽度?|高度?)|调整?(?:过|了)?(?:宽度?|高度?)|编辑|调整|修改|改)(?:的|好|完|过|了){0,3}(?:那|这)一?[张个块](?:组件|卡片|卡块)?(?:你|请|帮我|给我|核对(?:一下|下)?|看[看下]|看一下|检查(?:一下|下)?|确认(?:一下|下)?|查一下|[它他]|的|现在|目前|当前){0,6}(宽度?|高度?|宽高|尺寸|大小|标题|名称|名字)(?:现在|是不是|是|有|改得|改的)?(?:对不对|正确吗|没错吧|是多少|多少|多大|多高|多宽|叫什么|是什么|怎么样|合适吗|核对一下|[？?])(?:呢|吧|呀|哦|呗|哈|啊|[？?]){0,3}$/u.exec(text)
-  if(!query)return
-  const field=/名|标题/u.test(query[1]!)?'标题':/高/u.test(query[1]!)?'高度':/宽/u.test(query[1]!)?'宽度':''
-  return '刚才修改'+field+'的那张卡片的'+query[2]+'是多少'
+  text = text.replace(
+    /^((?:刚(?:刚|才)?|上次|上一步))(\p{Script=Han}{2})(?=的?[那这]一?[张个块])/u,
+    (whole, time, action) => (adjacentLabel('更名', action) ? time + '更名' : whole),
+  )
+  const query =
+    /^(?:我|帮我|替我|给我|麻烦你?|请你?|看[看下]|看一下|确认一?下|核对一?下){0,5}(?:刚(?:刚|才)?|上次|上一步)(?:我|你|帮我|给我|已经|才|被){0,3}(更名|改名|重命名|改过名|改(?:过|了)?(?:标题|名称|名字|宽度?|高度?)|调整?(?:过|了)?(?:宽度?|高度?)|编辑|调整|修改|改)(?:的|好|完|过|了){0,3}(?:那|这)一?[张个块](?:组件|卡片|卡块)?(?:你|请|帮我|给我|核对(?:一下|下)?|看[看下]|看一下|检查(?:一下|下)?|确认(?:一下|下)?|查一下|[它他]|的|现在|目前|当前){0,6}(宽度?|高度?|宽高|尺寸|大小|标题|名称|名字)(?:现在|是不是|是|有|改得|改的)?(?:对不对|正确吗|没错吧|是多少|多少|多大|多高|多宽|叫什么|是什么|怎么样|合适吗|核对一下|[？?])(?:呢|吧|呀|哦|呗|哈|啊|[？?]){0,3}$/u.exec(
+      text,
+    )
+  if (!query) return
+  const field = /名|标题/u.test(query[1]!)
+    ? '标题'
+    : /高/u.test(query[1]!)
+      ? '高度'
+      : /宽/u.test(query[1]!)
+        ? '宽度'
+        : ''
+  return '刚才修改' + field + '的那张卡片的' + query[2] + '是多少'
 }
 
 export function protectedInterfaceRead(raw:string,partial=false):string|undefined {
@@ -387,7 +407,7 @@ function checkedAction(text:string){
   const turn=reviewPhrase(text)
   if(turn&&!withdrawnRequest(turn.checked))return turn.checked
 }
-export const qualifiedInterface=(text:string,partial=false)=>protectedInterfaceRead(text,partial)??(rowSlice(text)?.scope.kind==='previous'?'核对上次读到的列表条目':undefined)??sideTabOnly(text)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boundedTitle(text)??boardMeasurement(text)??knowledgeFormPreview(text)??fileField(text)?.checked??checkedAction(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
+export const qualifiedInterface=(text:string,partial=false)=>boardRename(text)??sizeRelation(text)?.checked??protectedInterfaceRead(text,partial)??(rowSlice(text)?.scope.kind==='previous'?'核对上次读到的列表条目':undefined)??sideTabOnly(text)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boundedTitle(text)??boardMeasurement(text)??knowledgeFormPreview(text)??fileField(text)?.checked??checkedAction(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
 
 // A single view edit followed by an inspection. Only detach a trailing
 // report from a positive directive. Nothing resembling a second operation,

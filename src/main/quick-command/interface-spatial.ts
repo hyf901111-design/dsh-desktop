@@ -52,13 +52,20 @@ export function boardRequest(text: string) {
 export function cornerUndo(raw: string) {
   const text = raw.replace(/[\s，,。！!]/gu, '')
   if (text.length > 96) return
+  // A geometry receipt can contain one or both axes. Never use this
+  // instruction to undo a batch that also changed other cards.
+  const scoped =
+    /^(?:请你?|给我|帮我|麻烦你?|只|就|仅|只要|真){0,5}(?:撤[回消销掉]|还原)(?:一下)?(?:刚才|刚刚|上一步|上次|上一次)(?:的|给|把|对|将){0,3}([左右][上下])(?:角|方|边)?(?:的|那|这|一|张|块|个|卡片|组件){0,5}(?:(?:调|调整|改|修改|设置)(?:了|过|的)?)(?:尺寸|大小|宽高)(?:的|那|这|次|一下){0,4}(?:操作|调整|改动|修改|动作)?(?:(?:保留|留下)(?:其他|其余|别的)(?:修改|改动|内容)?|(?:其他|其余|别的)(?:的|修改|改动|内容)?(?:全都|都|全部)?(?:保留|留着?|不动|不变|照旧))?[呀哈吧啊]?$/u.exec(
+      text,
+    )
+  if (scoped) return { address: scoped[1]!, field: 'size', uncertain: text.includes('真') }
   const match =
     /^(?:请你?|帮我|把|给我|先|再|麻烦你?){0,4}(?:撤[回消销掉]|还原)(?:一下)?(?:刚才|刚刚|上一步|上次|上一次)的?([左右][上下](?:角|方|边)?)(?:的|那|这|一|张|块|个|卡片|组件){0,6}(?:的)?(更名|改名|标题|名称|名字|宽度?|高度?)(?:操作|调整|改动|修改)?(?:(?:然后|再|顺便)?(?:看看|看下|读出|核对|确认)(?:一下|下)?(?:名字|标题|名称|尺寸|宽度?|高度?)(?:回去没|恢复了没|还原了没|是什么|是多少|对不对|正确吗)?)?[呀哈吧啊]?[?？]?$/u.exec(
       text,
     )
   if (!match) return
   const field = match[2]!.startsWith('宽') ? 'width' : match[2]!.startsWith('高') ? 'height' : 'title'
-  return { address: match[1]!.slice(0, 2), field }
+  return { address: match[1]!.slice(0, 2), field, uncertain: false }
 }
 
 // Prefix placement is common in speech ("调整 A 宽… 高… B 宽…").
@@ -152,7 +159,7 @@ function measure(card: CanvasNodeSummary, rest: string, confirmed: boolean, dime
   return { fields, confirmed }
 }
 
-function validateProposed(view: CanvasInspection, updates: GeometryChange[]) {
+export function validateProposed(view: CanvasInspection, updates: GeometryChange[]) {
   // Validate the final layout as a whole, so simultaneous shrinking
   // and enlarging aren't checked against the wrong intermediate layout.
   const proposed = view.nodes.map((node) => {
@@ -182,6 +189,21 @@ function validateProposed(view: CanvasInspection, updates: GeometryChange[]) {
 const readings=new Set(pinyin('调',{toneType:'none',type:'array',multiple:true}))
 export function pairedGeometry(a: string, b: string, same: (a: string, b: string) => boolean) {
   if (a.length > 128 || b.length > 128 || unsafe.test(a + b)) return
+  // A spoken unit can be homophonic. Bind it only to a complete
+  // measured edit with the identical target, axes and digits, with
+  // one literal unit. The regular geometry parser validates the rest.
+  const unit = (raw: string) => {
+    const body = raw.replace(/[\s，,]/gu, '').replace(/[。！!]+$/u, '')
+    if (doubtful.test(body) || !spatialReference(body) || !/[宽高]度?(?:设|改|调)(?:为|成|到)?\d{2,4}/u.test(body))
+      return
+    const end = /(?<=\d)(\p{Script=Han}{2})(?:哈|吧|啊|就好|就行)?$/u.exec(body)
+    if (!end || !same(end[1]!, '像素')) return
+    return { base: body.slice(0, end.index), exact: end[1] === '像素' }
+  }
+  const left = unit(a),
+    right = unit(b)
+  if (left && right && left.exact !== right.exact && left.base === right.base && !/[0-9][，,。][0-9]/u.test(a + b))
+    return left.base + '像素'
   const parse = (raw: string) => {
     const turn = splitReadback(raw)
     if (!turn || !/(?:尺寸|宽|高|重叠|遮挡|状态|效果|没问题|对不对)/u.test(turn.report)) return
@@ -192,8 +214,11 @@ export function pairedGeometry(a: string, b: string, same: (a: string, b: string
       /标题|名称|更名|命名|选中|[“”「」‘’《》"']|[0-9][，,。][0-9]/u.test(turn.head)
     )
       return
-    if (!/^(?:请你?|先|再|麻烦你?|帮我|给我|把|将|调整?|设|设置)*[左右][上下]/u.test(body)&&
-        !/^(?:请你?|先|再|麻烦你?|帮我|给我|把|将)+\p{Script=Han}[左右][上下]/u.test(body))return
+    if (
+      !/^(?:请你?|先|再|麻烦你?|帮我|给我|把|将|调整?|设|设置)*[左右][上下]/u.test(body) &&
+      !/^(?:请你?|先|再|麻烦你?|帮我|给我|把|将)+\p{Script=Han}[左右][上下]/u.test(body)
+    )
+      return
     return { body, turn }
   }
   const first = parse(a),
@@ -210,10 +235,13 @@ export function pairedGeometry(a: string, b: string, same: (a: string, b: string
       text += l
       continue
     }
-    if (/^(?:请你?|先|再|麻烦你?|帮我|给我|把|将)+$/u.test(text)&&
-        [l,r].includes('调')&&readings.has(syllables(l==='调'?r:l))&&
-        /^[左右][上下].{0,29}[宽高](?:度)?[1-9]\d{1,3}/u.test(x.slice(i+1))){
-      text+='调'
+    if (
+      /^(?:请你?|先|再|麻烦你?|帮我|给我|把|将)+$/u.test(text) &&
+      [l, r].includes('调') &&
+      readings.has(syllables(l === '调' ? r : l)) &&
+      /^[左右][上下].{0,29}[宽高](?:度)?[1-9]\d{1,3}/u.test(x.slice(i + 1))
+    ) {
+      text += '调'
       continue
     }
     const field = [l, r].find((c) => /[宽高]/u.test(c))

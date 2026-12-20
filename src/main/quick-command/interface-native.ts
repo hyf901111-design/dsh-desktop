@@ -4,6 +4,7 @@ import { boardRequest } from './interface-spatial'
 import { spokenKeyword } from './interface-list-action'
 import { searchLiteral } from './interface-clauses'
 import { analysisCandidate } from './interface-analysis'
+import { boardRename } from './interface-board-scope'
 import { boardCandidate, type BoardControls } from './interface-board'
 import { sameSpokenViewCommand } from './interface-choice'
 import { extractQuery, spokenQuery } from './interface-query'
@@ -336,7 +337,7 @@ export async function runNativeView(port:ViewPort,command:InterfaceCommand,view:
   const paired=binding.mode==='knowledge'&&local&&sameSpokenViewCommand(text,local,'library')
   for (const words of [text,local]) {
     if (!words) continue
-    const checked=binding.mode==='research'&&undoTarget(words)?'':protectedInterfaceRead(words)??(binding.mode==='research'?boardRequest(words)?.head:undefined)??(binding.mode==='knowledge'?knowledgeFormPreview(words)??fileField(words)?.checked??onlyFormats(words)??words:words)
+    const checked=binding.mode==='research'&&undoTarget(words)?'':protectedInterfaceRead(words)??(binding.mode==='research'?boardRename(words)??boardRequest(words)?.head:undefined)??(binding.mode==='knowledge'?knowledgeFormPreview(words)??fileField(words)?.checked??onlyFormats(words)??words:words)
     if (concern.test(checked)||(!nativeCandidate(words,binding.mode)&&!(paired&&words===local)))
       throw Error('没有确认当前页面的操作')
   }

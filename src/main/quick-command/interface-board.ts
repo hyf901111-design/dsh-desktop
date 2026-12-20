@@ -1,4 +1,5 @@
-import { boardFieldCheck,boardRanking,projectRank,receiptQuestion,boundedTitle,groupUndo } from './interface-board-scope'
+import { boardRename,boardFieldCheck,boardRanking,projectRank,receiptQuestion,boundedTitle,groupUndo } from './interface-board-scope'
+import { matchSize, sizeRelation } from './interface-board-relation'
 import { BoardHistory, pointedCard, compareCards, comparesCards } from './interface-board-history'
 import { boardRange, possibleCorner, readAddress } from './interface-board-range'
 import { boardRequest, cornerUndo, geometry, pairedGeometry, sharedGeometry, selectionEcho, spatialReference, type GeometryChange } from './interface-spatial'
@@ -13,11 +14,11 @@ import type { CanvasBounds as Bounds, CanvasInspection as Board, CanvasNodeSumma
 type BoardEdit =
   | { op:'arrange' }
   | { op:'undo';id?:string;batch?:{field:'width'|'height';count:number} }
-  | { op:'dimensions'; changes:GeometryChange[];selection?:string[] }
+  | { op:'dimensions'; changes:GeometryChange[];selection?:string[];reference?:{id:string;selected:boolean} }
   | { op:'update'; id:string; selection?:string[]; fields:{title?:string; width?:number; height?:number} }
 
 const board=/看板|画布|画板|卡片|组件|卡块|张卡(?!号|券|余额)|(?<!信用|银行|会员|储值|储蓄|借记|购物|公交|身份)卡(?=的?(?:宽|高|尺寸|大小|标题|名字|名称|位置|有没有重叠|有没有遮挡))/u
-const action=/改|调|换|设[为成置]|变成|命名|改名|整理|排版|排一下|重新排|撤[销消回]|还原/u
+const action=/改|调|换|设(?:[为成置]|(?=[1-9一二两三四五六七八九十]))|变成|命名|改名|整理|排版|排一下|重新排|撤[销消回]|还原/u
 const asking=/核对|核查|确认|看下|哪里|哪[个张几些一]|几个|几[张块条]|多少|多大|多高|多宽|是啥|什么|叫啥|标题|名称|读|念|报[出一给]|选中|重叠|遮挡|能编辑|锁定|只读|尺寸|位置|有没|列出|看看|检查|查[一查下]|[?？吗呢]/u
 const cannot='请说清要操作的卡片和字段，未更改看板'
 const unique='没有唯一对应的卡片，请指定完整标题、序号或选中一张'
@@ -63,7 +64,7 @@ function recentProperty(text:string) {
 
 export function boardCandidate(raw:string) {
   const text=raw.replace(/[\s，,。]+/gu,'')
-  if(boardRanking(text)||boardFieldCheck(text)||receiptQuestion(text)||recentCardQuestion(text)||namedMeasurement(text)||undoBoard(text)||implicitTitle(text)||comparesCards(text)||recentProperty(text)||selectedProperty(text))return true
+  if(boardRename(raw)||sizeRelation(raw)||boardRanking(text)||boardFieldCheck(text)||receiptQuestion(text)||recentCardQuestion(text)||namedMeasurement(text)||undoBoard(text)||implicitTitle(text)||comparesCards(text)||recentProperty(text)||selectedProperty(text))return true
   return (board.test(text)||directProperty(text)||spatialReference(text)||!!possibleCorner(text)||/^(?:请|帮我|给我|麻烦|把)*(?:选中|选的|被选中|当前选中)(?:的|这)[个张块]/u.test(text))&&
     !/侧[边栏屏]|侧面板|会话列表|定时任务|插件|知识库|浏览器|切换到|进入|新建|创建|打开看板|回到/u.test(text)&&
     (asking.test(text)||action.test(text)||spatialReference(text)&&/没错|正确|对吗|确认|核实|宽高/u.test(text)||!!boardMeasurement(text)||!!undoTarget(text))
@@ -388,6 +389,8 @@ function literal(raw:string,voice:boolean){
 
 function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
 
+  const relation=sizeRelation(raw)
+  if(relation)return {op:'dimensions',...matchSize(view,relation,key=>candidates(view,key,true))}
   const batch=groupUndo(raw)
   if(batch)return {op:'undo',batch:{field:batch.field,count:batch.count}}
   const undo=cornerUndo(raw)
@@ -399,7 +402,7 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
   if(undoBoard(raw))return {op:'undo'}
   if(protectedInterfaceRead(raw))return
   const turn=boardRequest(raw)
-  const body=boundedTitle(raw)??turn?.head??raw
+  const body=boardRename(raw)??boundedTitle(raw)??turn?.head??raw
   const text=(boardMeasurement(body)??body).trim().replace(/[。!！]+$/u,'')
     .replace(/^((?:请你?|帮我|再|先|给我|就|把|将){0,5}[左右][上下])位置(?=的?(?:标题|名称|名字|宽度?|高度?))/u,'$1角卡片')
     .replace(/^(把|将|给我|帮我|请)[,，。](?=[左右][上下])/u,'$1')
@@ -519,7 +522,7 @@ export class BoardControls {
       // current selection. Expire it on another board, a revision or a pause.
       const ranked=projectRank(before,text,local,label)
       if(ranked)return ranked
-      const comparison=compareCards(before,text,local,this.history)
+      const comparison=compareCards(before,text,local,this.history,key=>candidates(before,key,false).matches,label)
       if(comparison)return comparison
       const last=this.lastEdit
       const verified=last&&last.revision===before.revision&&sameBinding(last.binding,binding)&&
@@ -577,13 +580,15 @@ export class BoardControls {
     const previous=this.previous
     if(step.op==='undo'){
       const field=undoTarget(text)
+      if(step.id&&field==='size'&&[text,...local?[local]:[]].every(w=>cornerUndo(w)?.uncertain))
+        throw Error('请确认需要撤回的卡片位置和尺寸')
       const dimensions=previous&&previous.fields.length>0&&previous.fields.every(key=>key==='width'||key==='height')
       if(step.batch&&!groupUndo(text)?.exact&&(!local||!groupUndo(local)?.exact))throw Error(cannot)
       const matches=step.batch?previous?.op==='dimensions'&&previous.fields.length===1&&
         previous.fields.includes(step.batch.field)&&previous.originals.size===step.batch.count:
         field==='layout'?previous?.op==='arrange'||dimensions:field==='size'?dimensions:
         !field||previous?.fields.includes(field)&&previous.fields.length===1&&previous.originals.size===1
-      if((local&&field!==undoTarget(local))||!matches||step.id&&!previous?.originals.has(step.id))
+      if((local&&field!==undoTarget(local))||!matches||step.id&&(!previous?.originals.has(step.id)||previous.originals.size!==1))
         throw Error('上一次操作与要撤回的字段不符，已保留当前内容')
       if(!previous||previous.op!=='arrange'&&field!=='layout'&&/排[列版法]|布局|整理/u.test(text+(local??''))||!sameBinding(previous.binding,binding)||previous.revision!==revision||
          previous.actionId!==before.undoActionId)throw Error('当前看板没有可安全撤销的 Siren 操作')
@@ -609,6 +614,22 @@ export class BoardControls {
         if(!now||original.title!==now.title||!isDeepStrictEqual(original.bounds,now.bounds))throw Error('看板撤销后的回读未匹配原状态，请检查卡片')
         if(step.id===id||step.batch)message+='。'+label(now)+'，宽 '+now.bounds.width+'、高 '+now.bounds.height+' 像素'
       }
+    }
+    if (step.op === 'dimensions' && step.reference) {
+      const byId = new Map(after.nodes.map((n) => [n.id, n]))
+      const expected = new Map(step.changes.map((c) => [c.id, c.fields]))
+      if (
+        byId.size !== before.nodes.length ||
+        before.nodes.some((card) => {
+          const now = byId.get(card.id)
+          return (
+            !now ||
+            now.title !== card.title ||
+            !isDeepStrictEqual(now.bounds, { ...card.bounds, ...expected.get(card.id) })
+          )
+        })
+      )
+        throw Error('调整后的卡片或参照尺寸与预期不一致，请检查画布')
     }
     if(changes.length){
       const descriptions=changes.map(change=>{

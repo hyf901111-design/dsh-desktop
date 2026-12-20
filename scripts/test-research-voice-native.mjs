@@ -584,6 +584,12 @@ test('a result check attached to a scoped control is distinct from retracting it
     for(const tail of ['不对，先停','，不对','等等','算了','不要执行','别动','要不要继续','取消，先停一下'])
       assert.equal(native.__testConflict(text+tail,text),true,text+tail)
   }
+  for(const words of ['参照第一张的宽度把右下改成同宽，高度不要改','让左上跟右下一样高，宽度别动',
+    '刚刚改名的那张卡现在叫什么？高度是多少？','当前查找出来的有几项，叫什么？','启用和没有启用的各有哪些？']) {
+    assert.equal(native.__testConflict(words,words),false,words)
+    for(const other of ['同事说'+words,'如果'+words,words+'等一下不操作',words+'，取消，先停一下',words+'算了'])
+      assert.equal(native.__testConflict(other,words),true,other)
+  }
   assert.equal(native.__testConflict('切到知识库，不对，确认一下','切到知识库'),true)
 })
 

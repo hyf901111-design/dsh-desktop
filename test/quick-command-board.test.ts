@@ -713,3 +713,88 @@ it('rejects competing measurements, changing selections, overlapping targets, an
   await expect(run('把选中的两张卡片一起调成宽320高210像素')).rejects.toThrow(/选区/)
   expect(board.state.artifacts[1]).toMatchObject({ width: 320, height: 240 })
 })
+
+it('compares two live operands by selection, title or position and reports the direction as well as the delta', async () => {
+  const { run, board } = setup()
+  expect(await run('帮我比较一下选中的那张和左下的卡片，宽度差是多少？')).toMatch(
+    /退货原因.*上周汇总.*相差 20 像素.*上周汇总更宽/,
+  )
+  expect(await run('第一张和退货原因的高度相差多少')).toMatch(/相差 20 像素.*门店客流更高/)
+  expect(await run('左下角和右下角的高度相差多少')).toMatch(/相差 0 像素.*等高/)
+  await expect(run('第一张和退货原因的高度相差多少', '第一张和上周汇总的高度相差多少')).rejects.toThrow()
+  board.state.selection.selectedNodeIds = ['b', 'a']
+  await expect(run('选中卡片跟最后一张的高度差多少')).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method !== 'inspect')).toHaveLength(0)
+})
+
+it('matches dimensions using a live reference in either word order and undoes just that destination', async () => {
+  const { run, board } = setup()
+  const before = structuredClone(board.state.artifacts)
+  const answer = await run('请把左下的宽度调得和选中项一样，高度照旧', '以选中项的宽度为准，把左下设成同宽')
+  expect(answer).toMatch(/上周汇总.*320.*180/)
+  expect(board.state.artifacts).toEqual(before.map((n) => (n.id === 'c' ? { ...n, width: 320 } : n)))
+  expect(board.calls.filter((c) => c.method === 'apply')[0]?.args).toMatchObject({ expectedSelection: ['b'] })
+  await expect(run('撤销刚才给右下改尺寸的操作，保留其他修改')).rejects.toThrow()
+  expect(await run('只撤销刚才给左下改尺寸的操作，其他内容都保留')).toMatch(/上周汇总.*340.*180/)
+  expect(board.state.artifacts).toEqual(before)
+  expect(await run('让右上跟第三张一样高')).toMatch(/退货原因.*320.*180/)
+  expect(await run('把本周汇总调成和门店客流一样大')).toMatch(/本周汇总.*380.*260/)
+})
+
+it('does not infer consent, addresses, or the dimension to copy from the value alone', async () => {
+  const { run, board } = setup()
+  const before = structuredClone(board.state.artifacts)
+  const one = '把门店客流的高度调成和上周汇总一样'
+  await expect(run(one, one.replace('上周', '本周'))).rejects.toThrow()
+  await expect(run(one, one, true)).rejects.toThrow()
+  for (const raw of [
+    '把门店客流的高度调成和上周汇总一样，高度别动',
+    '把左上的宽度调到和右下的高度一样',
+    '让门店客流和汇总一样高',
+    '假如让上周汇总和本周汇总一样宽呢',
+    '让左上和右上一样高，别，算了',
+    '请让左上跟右上同宽，然后右下改名',
+    '把左上的高度调成和第一张一样',
+    '刚才说让第一张和第二张同高，没说要改',
+    '让左上和第二张同高吗', '把左上和右下一起调成一样宽', '把左上和右下改成一样宽',
+    '把选中项的标题改成雨水，等等不改了',
+  ]) {
+    await run(raw).catch(() => {})
+  }
+  expect(board.calls.filter((c) => c.method !== 'inspect')).toHaveLength(0)
+  expect(board.state.artifacts).toEqual(before)
+  board.state.artifacts[0]!.width = 620
+  await expect(run('让左上和右下一样宽')).rejects.toThrow(/重叠/u)
+  board.state.selection.selectedNodeIds = ['c', 'd']
+  await expect(run('以选中项的高度为准把左上改成同高')).rejects.toThrow()
+})
+
+it('keeps the requested name literal, then joins fields from exactly that receipt', async () => {
+  const { run, board } = setup()
+  expect(await run('麻烦把我选中那张卡重命名为“往年回访”')).toContain('往年回访')
+  expect(await run('刚刚重命名的那张卡目前叫什么？高度是多少呀？')).toMatch(/往年回访.*高 240/)
+  expect(board.state.artifacts[1]!.title).toBe('往年回访')
+  await expect(run('把选中的卡片改名叫春季', '把选中的卡片改名叫冬季')).rejects.toThrow()
+  await expect(run('上次改名的那个组件叫啥？宽度多少？')).rejects.toThrow()
+  await expect(run('把选中的卡片改名为归档，然后撤销上一次操作')).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(1)
+})
+
+it('checks both units, the entire source geometry and the complete last transaction', async () => {
+  const { board, run } = setup()
+  const edit = '把左下角的宽设325高设202像素'
+  expect(await run(edit, edit.replace('像素', '项苏'))).toMatch(/325.*202/)
+  await expect(run(edit, edit.replace('325', '335').replace('像素', '项苏'))).rejects.toThrow()
+  await expect(run(edit, edit.replace('像素', '厘米'))).rejects.toThrow()
+  await expect(run('真撤销刚才对左下改尺寸的操作')).rejects.toThrow()
+  const before = structuredClone(board.state.artifacts)
+  board.beforeCommit = () => {
+    board.state.selection.selectedNodeIds = ['d']
+  }
+  await expect(run('让左下跟选中项同宽')).rejects.toThrow()
+  expect(board.state.artifacts).toEqual(before)
+  board.beforeCommit = undefined
+  await run('把左上和右下的宽度都改为310像素')
+  await expect(run('撤销上次给左上调整尺寸的操作')).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method === 'undo')).toHaveLength(0)
+})

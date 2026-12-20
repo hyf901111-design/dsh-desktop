@@ -186,6 +186,16 @@ static bool CommandCaution(NSString *words) {
   if (words.length <= 112 && [words rangeOfString:
       @"^(?:请你?|帮我|就|给我|先|只|把|将){0,6}(?:[左右][上下](?:角|方|边)?|(?:当前|正|已经?)?(?:选中|圈选)|第[一二两三四五六七八九十0-9]{1,2})的?[，,]?(?:那|这)?(?:一?[个张块])?(?:卡片|卡块|组件|卡)?的?[，,]?(?:标题|名称|名字)(?:改成|改为|换成|设为|改叫|设置为)[：:]?(?!(?:.*(?:如果|假如|撤销|撤回|不对|删除|密码|执行|付款|转账|发送|等等|改口|算了|先停|停一下|取消|放弃|说|先别|别改了|别动了|别碰了|不改|然后|并且|同时)))[“「《\"]?[\\p{L}\\p{N}·_-]{1,54}?[”」》\"]?[，,。]?(?:别的|其[他它余])的?(?:卡片|组件|内容|地方|部分|设置|尺寸|字段)?(?:也|都|先|一律)?(?:别动|不用动|别碰|别改|不变|保留|不动|保持不变|照旧|不要改|不要动)[啊哦哈呀吧]?[。!！]*$"
       options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  // A retained dimension in an explicit size match is a field
+  // constraint. Keep audio only for a closed pair of board roles.
+  // The host must resolve both of them against the visible board.
+  if (intent.length <= 88 && [words rangeOfString:@"[?？]" options:NSRegularExpressionSearch].location == NSNotFound &&
+      [intent rangeOfString:@"(?:同[宽高]|一样|相同|一致|相等)(?:的?[宽高]度?)?(?:宽度?|高度?)(?:保持不变|别动|不变|不动|不要改)[吧哈啊哦]?$"
+                    options:NSRegularExpressionSearch].location != NSNotFound) {
+    NSString *role=@"(?:[左右][上下](?:角|方|边)?|(?:当前|我|现在)?(?:圈选|选中)(?:项)?|(?:倒数)?第[一二两三四五六七八九十0-9]{1,3})(?:的|这个|那个|这张|那张|张|个|块|卡片|卡块|卡|组件){0,4}";
+    NSString *pair=[NSString stringWithFormat:@"^(?:请你?|帮我|给我|先|再|只|就){0,4}(?:把|将|让|按(?:照)?|照着|参考|参照|以)?%@(宽度?|高度?|尺寸|大小)?(?:来|为准|把|将|让|和|跟|与|改|调|调整|设|设置|成|得|到|为){1,6}%@(宽度?|高度?)?(?:改|调|调整|设|设置|保持|成|到|为){0,4}(?:同[宽高]|一样|相同|一致|相等)(?:的?[宽高]度?)?(?:宽度?|高度?)(?:保持不变|别动|不变|不动|不要改)[吧哈啊哦]?$",role,role];
+    if ([intent rangeOfString:pair options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  }
   // Preserve bounded board field changes and their typed undo through
   // segmentation. The host still compares the two final actions against
   // the live target, capability permissions and last change receipt.
@@ -257,6 +267,10 @@ static bool CommandCaution(NSString *words) {
       withString:@"$1是否正确" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
   // A recent edit may identify an object while the user is checking
   // another field. Only classify the fully closed question as a read.
+  // An explicit question can project several fields from one receipt.
+  // Only simplify the question for audio admission, never the edit verb.
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"([那这]一?[张个块])(?:卡片|卡|组件|卡块)?(?:它|他|的|目前|现在|当前)*(?:叫啥|叫什么|标题是啥|名字是什么)(?:名字)?[?？,，。]*(?:还有|和|以及|跟|它|它的){0,3}(?=(?:宽度?|高度?|尺寸|大小))" withString:@"$1卡片的"
+      options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
   // Preserve the original transcript for the receipt and revision checks.
   if (uiQuestion.length <= 82 &&
       [uiQuestion rangeOfString:@"^(?:我|请你?|帮我|给我|麻烦你?|看看|确认一?下|检查|核对一?下){0,5}(?:刚(?:刚|才)?|上次|上一步)(?:我|你|帮我|给我|已经|才|被){0,3}(?:更名|改名|重命名|改过名|[刚更][明名]|改(?:过|了)?(?:标题|名称|名字|宽度?|高度?)|调整?(?:过|了)?(?:宽度?|高度?)|编辑|调整|修改|改)(?:的|好|完|过|了){0,3}(?:那|这)一?[张个块](?:组件|卡片|卡块)?[，,]?(?:你|请|帮我|给我|核对一?下|看看|看一?下|检查一?下|确认一?下|查一下|[它他]|的|现在|目前|当前){0,6}(?:宽度?|高度?|宽高|尺寸|大小|标题|名称|名字)(?:现在|是不是|是|有|改得|改的)?(?:对不对|正确吗|没错吧|是多少|多少|多大|多高|多宽|叫什么|是什么|怎么样|合适吗|核对一下)(?:呢|吧|呀|哦|呗|哈|啊|[。？?！!]){0,4}$"
@@ -264,6 +278,12 @@ static bool CommandCaution(NSString *words) {
   // Distinguish an observed state from an imperative to open a panel.
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"打开的(?=是|哪|什么|啥)|打开了没(?:有)?" withString:@"显示的"
       options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  // In a read-only question a participle can identify the result set
+  // without explicitly naming its list. Do not rewrite imperatives.
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(?:搜(?:索)?|筛选?|查找?|检索|过滤)(?:出来|出|到)的(?=.{0,18}(?:叫|哪|有几|多少|名称|名字|状态|大小))"
+      withString:@"列表的" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(?:启用|停用|禁用|开启|关闭|暂停|完成)(?:的)?(?:和|与|跟|还有|以及)没(?:有)?(?:启用|停用|禁用|开启|关闭|暂停|完成)的(?=.{0,9}(?:几|哪|有啥|多少|名字|名称))"
+      withString:@"列表的" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
   // Explicit state checks are candidate reads, including cross-panel
   // questions. Keep the full raw utterance for the client-side validator.
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"((?:都|是|已经|现在|是否))收起来了(?=吗|没|对吧)" withString:@"$1折叠了"

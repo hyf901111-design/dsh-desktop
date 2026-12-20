@@ -149,3 +149,13 @@ export function groupUndo(raw: string) {
     exact: m[3] !== '掉',
   }
 }
+
+// Treat a role and its value separately. Literal titles are never sent
+// through the homophone or numeric normalization used for geometry.
+export function boardRename(raw:string) {
+  if(raw.length>116||/[?？吗呢]/u.test(raw))return
+  const subject=/^(?:请你?|麻烦你?|帮我|给我|现在|先|就|只|直接|把|将|给){0,7}((?:(?:我|已经?|正|当前|刚才|被){0,3}(?:选中|圈选)(?:项)?|[左右][上下](?:角|方|边)?|(?:倒数)?第[一二两三四五六七八九十0-9]{1,3})(?:的|这个|那个|那张|这张|块|张|个){0,3}(?:卡片|卡块|组件|卡)?)\s*(?:改名|更名|重命名)(?:成|为|叫做?|叫作|改成|到)\s*[:：]?\s*(.{1,84})$/u.exec(raw.trim().replace(/[。！!]+$/u,'').replace(/^[,，]/u,''))
+  if(!subject||/刚才|之前|改名|附带|还有|也改|不要|别|其实|反悔|然后|算了|等[等下]|改口|撤|停一|不对|再[给把将]|没说|说了|先不|的样子|如果|取消|顺便|并且|执行|例如|复制|启动|一键|确认|新建|还是|的时候|建议|已经|不行|算啦|正在|完了|算不算/u.test(subject[2]!))return
+  const part=subject[1]!.replace(/^已经/u,'已')
+  return part+'的标题改为'+subject[2]!
+}
