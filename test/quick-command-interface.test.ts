@@ -2754,3 +2754,60 @@ it('grounds an appearance request in a fresh client theme, rechecks after the ow
     await page.close()
   }
 })
+
+it('grounds a scoped search against the destination list before selecting a tab', async () => {
+  const { page, navigate, probe } = await fixture('plugin')
+  try {
+    const binding = { mode: 'integrations', sessionId: 'copy', generation: 's', ownerAccountId: 'usr' }
+    const ui = new ClientInterface(probe, navigate, () => true, undefined, { current: () => binding } as any)
+    const run = (text: string, local = text) => ui.run({ text, local, binding }, new AbortController().signal, () => {})
+    const search = page.locator('.ig-search input[name=query]')
+    await expect(run('帮我切到技能分类再在里面搜款字哦')).rejects.toThrow()
+    expect(await page.locator('.ig-tabs [aria-selected=true]').getAttribute('data-tab')).toBe('plugins')
+    await expect(run('切到技能分类还要搜索排字呀', '切到技能分类还要搜索版字呀')).rejects.toThrow()
+    expect(await search.inputValue()).toBe('')
+    const reply = await run('帮我切到技能分类再在里面搜版字哦')
+    expect(reply).toMatch(/技能.*2 项/u)
+    expect(await search.inputValue()).toBe('版')
+    expect(await page.locator('.ig-tabs [aria-selected=true]').getAttribute('data-tab')).toBe('skills')
+    await run('切到插件分类然后检索数字')
+    expect(await search.inputValue()).toBe('数字')
+  } finally {
+    await page.close()
+  }
+})
+it('binds homophone resolution to the unmodified list and never replays a follow-up on choice', async () => {
+  const { page, probe, navigate } = await fixture()
+  try {
+    const binding = { mode: 'scheduled', sessionId: 'copy', generation: 's', ownerAccountId: 'usr' }
+    const ui = new ClientInterface(probe, navigate, () => true, undefined, { current: () => binding } as any)
+    const run = (text: string, local = text) => ui.run({ text, local, binding }, new AbortController().signal, () => {})
+    const term = page.locator('.st-search input')
+    const selected = () => page.locator('.st-type-filter select').inputValue()
+    const voice = '只显示全局任务，还要检索展亭的内容'
+    await expect(run(voice)).rejects.toThrow(/1「展亭」.*2「展厅」/u)
+    expect(await selected()).toBe('all')
+    expect(await term.inputValue()).toBe('')
+    await expect(run('这些结果里都有哪些？')).rejects.toThrow(/两种听法/u)
+    await expect(run('用第二个', '用第一个')).rejects.toThrow()
+    await expect(run(voice)).rejects.toThrow(/展厅/u)
+    await term.fill('另一次查找')
+    await expect(run('用第二个')).rejects.toThrow()
+    expect(await term.inputValue()).toBe('另一次查找')
+    expect(await selected()).toBe('all')
+    await term.fill('')
+    await expect(run(voice)).rejects.toThrow(/展亭/u)
+    await expect(run('用第二个')).resolves.toMatch(/全局任务/u)
+    expect(await term.inputValue()).toBe('展厅')
+    expect(await selected()).toBe('global')
+    expect(await page.locator('.st-task-title strong').allTextContents()).toEqual(['展厅清点'])
+    expect(await term.evaluate((el: Element) => el === document.activeElement)).toBe(true)
+    await term.fill('我在写')
+    await expect(run('只显示组件任务，还要检索展厅')).rejects.toThrow()
+    expect(await selected()).toBe('global')
+    expect(await term.inputValue()).toBe('我在写')
+    expect(navigate).not.toHaveBeenCalled()
+  } finally {
+    await page.close()
+  }
+})

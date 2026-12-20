@@ -15,6 +15,7 @@ import { asksCapabilities, describeCapabilities } from './interface-catalog'
 import { asksPosition, positionedNames, readRowAttributes } from './interface-rows'
 import { BoardControls } from './interface-board'
 import { taskGroups, groupLabels, switchGroups } from './interface-facets'
+import { groundQuery } from './scene-query'
 import { interfaceFacts, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
 import { applyPointedChoice } from './interface-point'
@@ -214,7 +215,8 @@ export class ClientInterface {
     if(interfaceVeto(text)||local&&interfaceVeto(local))throw Error('未确认客户端操作，已跳过')
     progress('正在核对当前页面')
     const category=readCategory(text,local)
-    let view=await this.probe(inspection?.prior?{token:inspection.prior.token}:category?{readCategory:category}:{},signal)
+    const locked=request.confirmed?.field==='list.query'?request.confirmed.revision:inspection?.prior?.token
+    let view=await this.probe(locked?{token:locked}:category?{readCategory:category}:{},signal)
     check()
     const program=watchLayout(text,local,view)
     const scheme = appearanceRequest(text)
@@ -275,6 +277,7 @@ export class ClientInterface {
     }
     const plan=listBatch(text, local, view)
     const batch=plan?.steps
+    if(batch||request.confirmed?.field==='list.query')view=await groundQuery(request,batch,view,this.probe,signal,check)
     const verify=batch&&batchWitness(batch,view)
     const scoped=!batch&&!inspection&&['scheduled','integrations'].includes(view.surface)&&
       !controlCandidate(text,view.surface)&&scopedListReading(view,text,local)

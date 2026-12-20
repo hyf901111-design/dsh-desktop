@@ -167,3 +167,11 @@ it('binds the complete file description to source, format and sort without widen
     expect(() => libraryBatch(want, other, base)).toThrow()
   }
 })
+
+it('requires at least one exact limiting verb for each constraint', () => {
+  const a = '之显示全局任务，还要检索展亭的内容'
+  const b = '只显示全局任务，还要检索展亭的内容'
+  expect(() => listBatch(a, a, tasks)).toThrow()
+  expect(() => listBatch(a, undefined, tasks)).toThrow()
+  expect(listBatch(b, a, tasks)).toEqual(listBatch(b, b, tasks))
+})

@@ -179,12 +179,27 @@ export function watchCommandInput(doc: Document, onTakeOver?: () => void, moving
         if (pressed.has(pointer.pointerId)) return
         pressed.add(pointer.pointerId)
         break
-      case 'dragstart': dragging = true; break
+      case 'dragstart':
+        dragging = true
+        break
       case 'dragend':
-      case 'drop': dragging = false; pressed.clear(); return
-      case 'compositionstart': composing = focused(); break
-      case 'compositionend': composing = null; return
-      case 'input': edited = focused(); break
+      case 'drop':
+        dragging = false
+        pressed.clear()
+        return
+      case 'compositionstart':
+        composing = focused()
+        break
+      case 'compositionend':
+        composing = null
+        return
+      case 'input':
+        edited = focused()
+        // A trusted clear ends the draft. Otherwise a subsequent Siren
+        // write to that empty field is mistaken for user typing at the
+        // readback boundary. Keep the takeover below even for a clear.
+        if (edited?.matches('input') && (edited as HTMLInputElement).value === '') edited = null
+        break
       case 'focusout':
         // Chromium can omit a trusted compositionend on cancellation. The
         // original editor losing focus also ends ownership of its IME draft.
@@ -193,10 +208,12 @@ export function watchCommandInput(doc: Document, onTakeOver?: () => void, moving
         return
       case 'blur':
         if (event.target !== win) return
-        pressed.clear(); dragging = false; composing = null
+        pressed.clear()
+        dragging = false
+        composing = null
         break
       case 'keydown':
-        if (['Control','Alt','Meta','Shift','Fn'].includes((event as KeyboardEvent).key)) return
+        if (['Control', 'Alt', 'Meta', 'Shift', 'Fn'].includes((event as KeyboardEvent).key)) return
         break
     }
     takeOver()

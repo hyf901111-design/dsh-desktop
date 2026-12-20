@@ -12,7 +12,7 @@ import { sameLabel, syllables } from './interface-sounds'
 // never a request to select that value. A literal belongs only to search.
 // Neither a model nor a row name can introduce a field, a verb or an option.
 type Cell = { field: string; id: string; direction?: string; keep?: true }
-type Atom = { cell: Cell; exact: boolean; label?: string; sounds?: ('limit' | 'link')[] }
+type Atom = { limitVerb?: string; cell: Cell; exact: boolean; label?: string; sounds?: ('limit' | 'link')[] }
 const noScope = '没有确认全部条件，已保留原来的列表'
 const glue = /然后|之后再|接着|同时|并且|顺便|下一步|再帮我|再把|另外|再加(?:上)?(?:一?个)?条件/u
 const start = /^(?:哎|嗯|好|哦|那|请你?|现在|当前|麻烦你?|帮我|给我|替我|先|再|继续|把|将|就|这边|这个|在这里){0,9}/u
@@ -65,7 +65,8 @@ function option(text: string, surface: string): Atom | undefined {
       if (id === 'all' && generic) continue
       const exact = value.toUpperCase() === name.toUpperCase()
       const closed =
-        (!generic || (keep && field === 'category' && /分类$/u.test(spoken!))) &&
+        (!generic || (keep && field === 'category' && /分类$/u.test(spoken!)) ||
+          (field==='type' && /^只显示$/u.test(verb!) && /任务$/u.test(spoken!))) &&
         id !== 'all' &&
         name.length >= 2 &&
         sameLabel(value, name)
@@ -147,7 +148,7 @@ function search(text: string): Atom | undefined {
 
 function parseAtom(raw: string, surface: string): Atom | undefined {
   const body = raw.replace(start, '').replace(tail, '')
-      .replace(/^知(?=筛选出|显示)/u,'只').replace(/^只筛选出/u,'筛选出')
+      .replace(/^只筛选出/u,'筛选出')
   if (!body) return
   if (surface === 'knowledge' && /^按/u.test(body)) {
     // Normalize complete order clauses, including direction pairs.
@@ -208,16 +209,31 @@ function splitRequirements(text: string, surface: string) {
   }
   if(surface==='knowledge')return describedFiles(text)??text
   if (surface !== 'scheduled' && surface !== 'integrations') return text
-  return text
-    .replace(/((?:保持|保留|沿用|留着).{1,35}?(?:关键[词字]|搜索词|检索词|查询词)(?:不变|不动)?)(?:再|然后|就)?(?=(?:任务)?(?:类型|状态)|只[筛看显]|切到|改成|限定|筛选|换成|调回)/gu,'$1，')
-    .replace(/((?:任务)?(?:类型|状态)(?:调|换|切|改|调整)[回到成]全部(?:类型|状态)?)(?:再|然后|就)?(?=(?:[只知仅])?(?:筛选|显示|看|筛))/gu,'$1，')
-    .replace(
-      /(任务类型|类型|任务状态|状态)(?:和|跟|以及|与)(任务类型|类型|任务状态|状态)(?:都|也|先){0,3}(保留|保持|沿用)(全部|不限)(?:的?样子)?/gu,
-      '，$1$3$4，$2$3$4',
-    )
-    .replace(/((?:[只仅]?搜(?:索)?|检索|查找)[\p{Script=Han}a-zA-Z0-9_-]+)的(?=，(?:任务)?(?:类型|状态))/gu, '$1')
-    .replace(/(清空|清掉|清除|不变)(?:就|再|还)?(?=(?:保留|保持|沿用|留着|只筛|改成|切到|换成))/gu, '$1，')
-    .replace(/((?:全局|组件)任务)(?=状态(?:保留|保持|沿用|改[成回为]|限[制定]|设(?:置)?[为成]|调[到成]))/gu, '$1，')
+  return (
+    text
+      // A search inside a named scope is a second operation. The preceding
+      // scope and the entire literal must both parse before any tab changes.
+      .replace(
+        /(分类|页签|任务|一栏|列表)(?:还要|接下来|再|然后|顺便|并且|同时|接着)(?:在(?:这里|那边|里[头面]?|其中))?(?=搜|查找|检索)/gu,
+        '$1，',
+      )
+      .replace(/(?<=哈|呀|哦|吧|呗)就(?:这么|这样)(?:办|做|弄|操作|就行)$/u, '')
+      .replace(
+        /((?:保持|保留|沿用|留着).{1,35}?(?:关键[词字]|搜索词|检索词|查询词)(?:不变|不动)?)(?:再|然后|就)?(?=(?:任务)?(?:类型|状态)|只[筛看显]|切到|改成|限定|筛选|换成|调回)/gu,
+        '$1，',
+      )
+      .replace(
+        /((?:任务)?(?:类型|状态)(?:调|换|切|改|调整)[回到成]全部(?:类型|状态)?)(?:再|然后|就)?(?=(?:[只知仅])?(?:筛选|显示|看|筛))/gu,
+        '$1，',
+      )
+      .replace(
+        /(任务类型|类型|任务状态|状态)(?:和|跟|以及|与)(任务类型|类型|任务状态|状态)(?:都|也|先){0,3}(保留|保持|沿用)(全部|不限)(?:的?样子)?/gu,
+        '，$1$3$4，$2$3$4',
+      )
+      .replace(/((?:[只仅]?搜(?:索)?|检索|查找)[\p{Script=Han}a-zA-Z0-9_-]+)的(?=，(?:任务)?(?:类型|状态))/gu, '$1')
+      .replace(/(清空|清掉|清除|不变)(?:就|再|还)?(?=(?:保留|保持|沿用|留着|只筛|改成|切到|换成))/gu, '$1，')
+      .replace(/((?:全局|组件)任务)(?=状态(?:保留|保持|沿用|改[成回为]|限[制定]|设(?:置)?[为成]|调[到成]))/gu, '$1，')
+  )
 }
 function scan(raw: string, surface: string): Atom[] | 'incomplete' | undefined {
   if (
@@ -249,7 +265,14 @@ function scan(raw: string, surface: string): Atom[] | 'incomplete' | undefined {
     /(?:然后|之后再|接着|同时|并且|顺便|下一步|再帮我|再把|另外)$/u.test(joined)
   )
     return
-  const steps = clauses.map((part) => parseAtom(part, surface))
+  const steps = clauses.map((part): Atom | undefined => {
+    const body = part.replace(start, '')
+    const limit = /^([只知之])(?=筛选出|显示)/u.exec(body)
+    if (!limit) return parseAtom(part, surface)
+    const atom = parseAtom('只' + body.slice(1), surface)
+    if (atom) return { ...atom, limitVerb: limit[1] }
+    return undefined
+  })
   if (!steps.every((item): item is Atom => !!item)) {
     // A known first clause must not cause an unfinished second filter
     // to be silently dropped by a single-field fallback.
@@ -315,6 +338,7 @@ function combine(raw: string, local: string | undefined, surface: string, view?:
   if (!a || !b || a === 'incomplete' || b === 'incomplete' || a.length !== b.length) throw Error(noScope)
   for (const [i, { cell, exact, label, sounds }] of a.entries()) {
     const alt = b[i]!
+    if((a[i]!.limitVerb || alt.limitVerb) && a[i]!.limitVerb!=='只' && alt.limitVerb!=='只')throw Error(noScope)
     if (JSON.stringify(cell) !== JSON.stringify(alt.cell)) throw Error(noScope)
     // A spoken value may be a homophone in both streams. This is allowed
     // only for an explicit field + literal verb and a unique enum option.
