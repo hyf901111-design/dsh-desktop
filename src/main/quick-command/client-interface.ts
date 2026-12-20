@@ -14,6 +14,8 @@ import { BoardControls } from './interface-board'
 import { taskGroups, groupLabels } from './interface-facets'
 import { interfaceFacts, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
+import { guideIntent } from './guide-intent'
+import { draftGuide,showGuide } from './interface-guide'
 import { factsFor, interfacePlan, interfaceVeto, previousShellFields, type InterfacePlan, type InterfaceNavigation, type ViewNavigation, type InterfaceStep } from './interface-intent'
 
 import { fileQuestion } from './interface-file-fields'
@@ -123,6 +125,9 @@ export class ClientInterface {
   private readonly library:LibraryHistory={}
   constructor(private probe:InterfaceProbe,private navigate:Navigate,private current:()=>boolean,private interpret?:Interpret,private port?:ViewPort,private live?:LiveScene){}
 
+  anticipate(text:string){
+    return draftGuide(text,this.live?.targets??[])
+  }
   async run(request:InterfaceCommand,signal:AbortSignal,progress:(label:string)=>void){
     if(request.binding?.mode!=='research')this.board.leave()
     if(request.binding?.mode!=='knowledge'||!fileQuestion(request.text)?.previous)this.library.reference=undefined
@@ -148,6 +153,14 @@ export class ClientInterface {
       if(!this.current())throw Error('当前窗口已切换，已停止客户端操作')
     }
     check()
+    const guide = guideIntent(text)
+    if (guide || (local && guideIntent(local))) {
+      if (!guide || (local && guide !== guideIntent(local))) throw Error('未能确认指路要求，没有动界面')
+      progress('正在定位可见控件')
+      const view = await this.probe({ readTargets: true }, signal)
+      check()
+      return showGuide(guide, text, local, request.preview, view, this.probe, this.interpret, signal, check)
+    }
     if(interfaceVeto(text)||local&&interfaceVeto(local))throw Error('未确认客户端操作，已跳过')
     progress('正在核对当前页面')
     const category=readCategory(text,local)

@@ -35,7 +35,7 @@ function outlook() {
     const host={current:()=>undefined,currentElement:()=>$('.st-root')}
     const ui=commandInterface(document,host)
     const input=watchCommandInput(document,()=>{log.takeovers++;ui.invalidate()},()=>window.armed)
-    const scene=window.scene=watchCommandScene(document,host,p=>log.frames.push(p),()=>{log.blocked++;ui.invalidate()})
+    const scene=window.scene=watchCommandScene(document,host,p=>log.frames.push(p),()=>{log.blocked++;ui.invalidate()},ui.targets)
     window.inspect=async req=>{scene.flush();return ui.inspect(req,new AbortController().signal)}
     window.point=()=>pointAtCommand($('#go'),true)
     $('#go').onclick=()=>log.clicks++
@@ -100,7 +100,7 @@ it('reports structural deltas only, coalesces redraws and stops when listening e
       return s.log.frames
     })
     expect(frames).toEqual([
-      { serial: 1, changed: ['page'] },
+      { serial: 1, changed: ['page'], targets:[{name:'query',area:'center'}] },
       { serial: 2, changed: ['results', 'controls'] },
     ])
   }))
@@ -169,4 +169,64 @@ it('only a physical displacement during a command triggers takeover, never the s
         ]
       }),
     ).toEqual([true, '不该被采集的草稿', 3, false])
+  }))
+
+it('locates a live anchor without clicks, query data, focus changes or capturing the cursor', async () =>
+  run(async (page) => {
+    const result = await page.evaluate(async () => {
+      const s = window as any
+      const read = await s.inspect({ readTargets: true })
+      const target = await s.inspect({ token: read.token, indicate: 0 })
+      const guide = document.querySelector('[data-siren-guide]')
+      const node = document.querySelector('input')!
+      const rect = node.getBoundingClientRect()
+      const hit = document.elementFromPoint(rect.left + 8, rect.top + 4) === node
+      const first = guide?.firstElementChild?.getBoundingClientRect()
+      node.style.marginLeft = '120px'
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+      const shift = (guide?.firstElementChild?.getBoundingClientRect().left ?? 0) - (first?.left ?? 0)
+      const result = {
+        read,
+        role: target?.indicated,
+        guide: guide?.textContent,
+        hit,
+        focus: document.activeElement?.id,
+        selection: (document.activeElement as HTMLInputElement)?.selectionStart,
+        clicks: s.log.clicks,
+        shift,
+      }
+      node.replaceWith(node.cloneNode(true))
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+      return { ...result, stillThere: guide?.isConnected }
+    })
+    expect(JSON.stringify(result)).not.toContain('不该被采集')
+    expect(result).toMatchObject({
+      hit: true,
+      focus: 'draft',
+      selection: 3,
+      clicks: 0,
+      role: { area: 'center', name: 'query' },
+      stillThere: false,
+    })
+    expect(result.guide).toContain('搜索框')
+    expect(result.shift).toBeGreaterThan(100)
+  }))
+
+it('rejects a guide token for writes, a new duplicate node and an occluded control', async () =>
+  run(async (page) => {
+    const result = await page.evaluate(async () => {
+      const s = window as any
+      const inspect = s.inspect
+      const node = document.querySelector('input')!
+      const first = await inspect({ readTargets: true })
+      const write = await inspect({ token: first.token, change: { field: 'search', value: 'unintended' } })
+      const read = await inspect({ readTargets: true })
+      const replacement = node.cloneNode(true) as HTMLInputElement
+      node.replaceWith(replacement)
+      const mark = await inspect({ token: read.token, indicate: 0 })
+      replacement.insertAdjacentHTML('afterend', '<div style="position:fixed;inset:0;background:blue;z-index:9"></div>')
+      const view = await inspect({ readTargets: true })
+      return { written: !!write, value: replacement.value, marked: !!mark, visible: view?.targets }
+    })
+    expect(result).toEqual({ written: false, value: '不该被采集的查询', marked: false, visible: [] })
   }))

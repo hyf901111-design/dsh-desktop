@@ -6,7 +6,7 @@ type Badge = { node: HTMLElement; action: Target; label: string; x: number; y: n
 
 // Resolve only first-party navigation. Never hand a spoken label to a CSS
 // selector, click an arbitrary button, or descend into user pages and iframes.
-const candidates = [
+export const commandCandidates = [
   '[data-dsh-sidebar-root] :is([data-sidebar-home],[data-messaging-entry],[data-sidebar-session-search],[data-sidebar-session-view],.hHd-Xa_toggle,[data-explore-trigger])',
   '[data-navigation-rail] [data-navigation-slot][data-navigation-app]',
   '[data-dsh-sidebar-root] [data-sidebar-recent-list] [data-sidebar-recent-row] > button[data-recent-key]:not([data-project-folder])',
@@ -18,7 +18,7 @@ const candidates = [
   '.t8lSSG_panel :is([data-odyssey-resident-conversation-tab],[data-odyssey-resident-files-tab],[data-odyssey-panel-tab-id="sherlock-knowledge-library"])'
 ].join(',')
 
-function actionFor(node: HTMLElement): Target | undefined {
+export function actionFor(node: HTMLElement): Target | undefined {
   const data = node.dataset
   const rail = node.closest<HTMLElement>('[data-dsh-sidebar-root]')
   if (rail) {
@@ -92,7 +92,7 @@ export function commandNumbers(doc: Document) {
     layer.style.cssText = 'position:fixed;inset:0;margin:0;padding:0;background:transparent;border:0;pointer-events:none;z-index:2147483647;overflow:hidden;width:100%;height:100%'
     const root = doc.querySelector('dialog[open]') ?? doc
     if (root === doc && doc.querySelector('.VOzbGW_overlay')) return false
-    for (const node of root.querySelectorAll<HTMLElement>(candidates)) {
+    for (const node of root.querySelectorAll<HTMLElement>(commandCandidates)) {
       const entry = inspect(node)
       if (!entry || entries.some(e=>Math.abs(e.x-entry.x)<24 && Math.abs(e.y-entry.y)<21)) continue
       entries.push(entry)

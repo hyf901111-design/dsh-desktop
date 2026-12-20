@@ -13,6 +13,7 @@ import { deniedWork, inquiryOnly, namedModes, sameBinding, workAdmission, workCa
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
 import type { ClientInterface, InterfaceCommand } from './client-interface'
+import { guideIntent,interruptPrefix } from './guide-intent'
 import { pairedPanel } from './interface-series'
 import { pairedInspection } from './interface-speech'
 import { interfaceCandidate, interfaceVeto } from './interface-intent'
@@ -56,7 +57,7 @@ function independentNavigation({text,preferClient}: {text:string;preferClient?:b
 // quoted text and negative qualifiers later in the same sentence are data.
 function interruptAtStart(raw: string) {
   const s=withoutAddress(cleanSpeech(raw),true).normalize('NFKC').trim()
-  return /^(?:麻烦你?|请你?|你)?(?:先)?(?:停一下|停下来|别动了?|别再点了?|打住|等一下|等等|停止操作|不要继续|别继续|别往下做|stop(?: now| it)?|hold on)(?:$|[\s,!。！？、，.吧啊呀])/iu.test(s)
+  return interruptPrefix(s)
 }
 
 export class CommandController {
@@ -64,7 +65,8 @@ export class CommandController {
   private capture?: ResearchVoiceRequest
   private readonly intent = new VoiceIntent()
   private recognition?: { abort: AbortController; tail: Promise<void>; lanes: Promise<void>[]; count: number; candidate?:WorkTransition }
-  private utterance: 'partial' | 'cancelled' | undefined
+  private utterance: 'partial' | 'interrupted' | 'cancelled' | undefined
+  private cue?:InterfaceCommand['preview']
   private failureRevision = 0
   private previewRevision = 0
   private pressed = false
@@ -87,7 +89,7 @@ export class CommandController {
     private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer' | 'clientFocused' | 'clearContext'>>, private draw: (state: CommandView) => void,
     bindGame:()=>GameTarget|undefined=()=>undefined, private onStop:()=>void=()=>{},
     private planNavigation?: PlanNavigation, private workspace?:WorkspaceControl,
-    private clientUI?:Pick<ClientInterface,'run'>) {
+    private clientUI?:Pick<ClientInterface,'run'>&Partial<Pick<ClientInterface,'anticipate'>>) {
     this.game=new GameControls(bindGame,message=>this.update({message}))
   }
 
@@ -114,7 +116,7 @@ export class CommandController {
     return matchesTopic(text,topic.subjects)&&!deniedWork(text)&&inquiryOnly({text})
   }
   private admitsUI(text:string,mode?:string,allowSimple=false){
-    return !!this.clientUI && interfaceCandidate(text,mode,allowSimple) && !interfaceVeto(text)
+    return !!this.clientUI && (!!guideIntent(text) || interfaceCandidate(text,mode,allowSimple) && !interfaceVeto(text))
   }
   private admitsWork(text:string,mode?:string){
     if(recentMeasure(text))return this.followsTable(text,mode)
@@ -167,6 +169,7 @@ export class CommandController {
     }
     this.capture = undefined
     this.utterance = undefined
+    this.cue=undefined
     this.abortRecognition()
     this.intent.reset()
     this.loudFrames = 0
@@ -193,6 +196,7 @@ export class CommandController {
         // A disconnected but idle microphone did not interrupt a command.
         if(event.type==='input-incomplete'||this.utterance==='partial')this.workspace?.invalidateUndo?.()
         this.utterance = undefined
+    this.cue=undefined
         this.game.release()
         if (event.type !== 'input-incomplete') this.abortRecognition()
         this.intent.reset()
@@ -210,14 +214,22 @@ export class CommandController {
         break
       case 'partial':
         if (this.utterance === 'cancelled') return
-        if (this.brakeOnSpeech(event.text)) return
-        this.utterance = 'partial'
+        if (this.utterance !== 'interrupted' && this.brakeOnSpeech(event.text)) return
+        if (this.utterance !== 'interrupted') this.utterance = 'partial'
+        // While listening, narrow only against the visible, fixed-role index.
+        // This hint can veto a changed target, never authorize a click.
+        this.cue = this.execution.clientFocused?.() ? this.clientUI?.anticipate?.(event.text) : undefined
         this.displaySpeech(this.intent.preview(event.text),undefined,undefined,event.source === 'cloud'); break
       case 'error': this.clearSpeech(event.message); break
       case 'cancelled': this.clearSpeech(); break
       case 'utterance': {
-        const cancelled = this.utterance === 'cancelled' || this.brakeOnSpeech(event.text)
+        const preview = this.cue
+        const cancelled =
+          this.utterance === 'cancelled' ||
+          ((this.utterance === 'interrupted' || this.brakeOnSpeech(event.text)) &&
+            !(this.execution.clientFocused?.() && this.clientUI && guideIntent(event.text)))
         this.utterance = undefined
+    this.cue=undefined
         if (cancelled && !stopCommand(event.text) && !endListening(event.text)) {
           this.loudFrames = 0
           this.update({speech:'listening',level:0})
@@ -235,7 +247,7 @@ export class CommandController {
           reviewOnly = (this.admitsUI(words,this.workContext().mode) || clientSpeechAttempt(words) || canPlanClient(words) ||
             !!this.workspace && (this.admitsWork(words,this.workContext().mode)||
               this.workContext().mode==='spreadsheet'&&!deniedWork(words)&&reviewSeriesCue(words))) &&
-            !clientCommands(words,true,{list:'projects'})
+            (!clientCommands(words,true,{list:'projects'})||!!guideIntent(words))
           return reviewOnly
         } : undefined
         const text = this.intent.accept(event.text,Date.now(),message=>{ignored=message},event.clearSpeech,
@@ -261,9 +273,9 @@ export class CommandController {
         } else if (transcribe || this.recognition) {
           if (preferClient && transcribe && !reviewOnly && focusedNavigation(text) &&
               !clientCommands(text,true,{list:'projects'})) reviewOnly = true
-          this.recognize(text, preferClient, transcribe, reviewOnly)
+          this.recognize(text, preferClient, transcribe, reviewOnly,preview)
         } else if(preferClient&&this.admitsUI(text,this.workContext().mode)){
-          this.dispatch(text,true,true,undefined,{text,readOnly:true,binding:this.workspace?.current()})
+          this.dispatch(text,true,true,undefined,{text,readOnly:true,preview,binding:this.workspace?.current()})
         } else if(preferClient&&this.workspace&&(workCandidate(text,this.workContext().mode)||this.workspace.acceptsChoice?.(text))){
           this.unconfirmedEdit(text,this.workContext().mode)
           this.displaySpeech('','文档操作需要登录后的语音确认',1800)
@@ -274,7 +286,7 @@ export class CommandController {
         break
       }
       case 'final': {
-        const text = this.utterance === 'cancelled' ? '' : cleanSpeech(event.text)
+        const text = this.utterance === 'cancelled'||this.utterance==='interrupted' ? '' : cleanSpeech(event.text)
         this.clearSpeech(text ? undefined : '没听清，请再说一次')
         if (text) this.submit(text)
         break
@@ -285,7 +297,8 @@ export class CommandController {
   private brakeOnSpeech(words:string) {
     if (this.game.active || !(this.task || this.recognition || this.pending.length) ||
         !this.execution.clientFocused?.() || !interruptAtStart(words)) return false
-    this.utterance='cancelled'
+    this.utterance='interrupted'
+    this.cue=undefined
     this.workspace?.invalidateUndo?.()
     this.tableTopic=undefined
     this.cancelTasks()
@@ -301,7 +314,7 @@ export class CommandController {
     this.recognition = undefined
   }
 
-  private recognize(local: string, preferClient: boolean, transcribe?: CommandTranscriber, reviewOnly = false) {
+  private recognize(local: string, preferClient: boolean, transcribe?: CommandTranscriber, reviewOnly = false,preview?:InterfaceCommand['preview']) {
     const workspace=preferClient?this.workspace:undefined
     const initial=workspace?this.workContext():undefined
     const binding=initial?.binding
@@ -370,18 +383,19 @@ export class CommandController {
       }
       // Keep UI queries out of the document and external desktop planners.
       // Both readings are independently parsed against the same live view.
-      const panel=this.clientUI&&preferClient&&!lateRead&&spoken&&
+      const guiding=!!(guideIntent(local)||spoken&&guideIntent(spoken))
+      const panel=!guiding&&this.clientUI&&preferClient&&!lateRead&&spoken&&
         !interfaceVeto(spoken)&&!interfaceVeto(local)&&pairedPanel(spoken,local)
       if(this.clientUI&&preferClient&&!lateRead&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
           (panel||this.admitsUI(local,mode)||spoken&&this.admitsUI(spoken,mode))){
-        const read=spoken&&pairedInspection(spoken,local,mode)
+        const read=!guiding&&spoken&&pairedInspection(spoken,local,mode)
         if(!spoken||!this.execution.clientFocused?.()||!this.admitsUI(panel||local,mode,true)||!this.admitsUI(panel||read||spoken,mode,true)){
           this.failureRevision++
           if(revision===this.previewRevision)this.displaySpeech('','未确认客户端操作，已跳过',1800)
           return
         }
         if(revision===this.previewRevision)this.displaySpeech(spoken,undefined,240)
-        this.dispatch(spoken,true,true,undefined,{text:panel||read||spoken,local:panel||local,readOnly:!!read||failureRevision!==this.failureRevision,binding})
+        this.dispatch(spoken,true,true,undefined,{text:panel||read||spoken,local:panel||local,preview,readOnly:guiding||!!read||failureRevision!==this.failureRevision,binding})
         return
       }
       if(workspace&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
@@ -501,7 +515,7 @@ export class CommandController {
   takeOver(hint = '检测到手动操作，已让出控制') {
     // A short command can reach the end-of-speech state before its first
     // partial. Its delayed transcript still belongs to the old interaction.
-    const phrase = this.utterance === 'partial' || this.loudFrames>=2 ||
+    const phrase = this.utterance === 'partial' || this.utterance==='interrupted'|| this.loudFrames>=2 ||
       (this.view.speech === 'transcribing' && this.utterance !== 'cancelled')
     const busy = this.task || this.pending.length || this.recognition || phrase
     if (phrase) this.utterance = 'cancelled'

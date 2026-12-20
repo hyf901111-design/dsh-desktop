@@ -1,3 +1,4 @@
+import { guideIntent,guidanceBody } from './guide-intent'
 import { controlWords } from './workspace-speech'
 import { preservesOtherFields } from './workspace-fields'
 import { calculationQuestion } from './workspace-questions'
@@ -42,6 +43,10 @@ function vetoSpeech(body: string,query=false) {
   // Words after a field verb are literal dictation, not a retraction.
   const instruction = body.split(/输入(?!框)|填写|键入|填入|粘贴/u,1)[0]!
   return withdrawnRequest(instruction) || addressedToOthers.test(instruction) || reported.test(instruction) || !query&&retract.test(instruction)
+}
+
+function guideSpeech(text: string) {
+  return !!guideIntent(text) && !vetoSpeech(guidanceBody(text))
 }
 
 // The client parser consumes the entire phrase. Its known UI labels,
@@ -220,7 +225,7 @@ export class VoiceIntent {
     const recent = this.last > 0 && Date.now()-this.last < 30_000
     if (this.peaks[0]! < Math.max(.08,recent ? this.reference * .38 : 0)) return false
     const control=preferClient&&controlWords(request)
-    if(preferClient&&qualifiedInterface(request)&&work?.(request)&&!physical.test(body)&&!privateSpeech.test(body))return true
+    if(preferClient&&(qualifiedInterface(request)||guideSpeech(request))&&work?.(request)&&!physical.test(body)&&!privateSpeech.test(body))return true
     if(control&&work?.(request)&&!physical.test(body)&&!vetoSpeech(control)&&!privateSpeech.test(body))return true
     if(preferClient&&calculationQuestion(request)&&work?.(request)&&!physical.test(body)&&!vetoSpeech(body,true))return true
     if(preferClient&&preservesOtherFields(request)&&work?.(request)&&!physical.test(body)&&!vetoSpeech(body))return true
@@ -268,7 +273,7 @@ export class VoiceIntent {
     }
     const gameInput = game?.(text)
     if (gameInput===false || (!gameInput && !directedSpeech(text,recent,preferClient) &&
-        (!review || privateSpeech.test(text) || vetoSpeech((preferClient&&(qualifiedInterface(text)||controlWords(text))||text).replace(polite,''),preferClient&&calculationQuestion(text)) || !review(text)))) {
+        (!review || privateSpeech.test(text) || !(preferClient&&guideSpeech(text))&&vetoSpeech((preferClient&&(qualifiedInterface(text)||controlWords(text))||text).replace(polite,''),preferClient&&calculationQuestion(text)) || !review(text)))) {
       if (text) ignored?.('未识别为指令')
       return
     }

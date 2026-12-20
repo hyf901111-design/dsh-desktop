@@ -57,7 +57,7 @@ it('waits for the first actual task count after a page acknowledgment and never 
   expect(probe.mock.calls.length).toBe(before + 1)
 })
 
-function control() {
+function control(ui?:ConstructorParameters<typeof CommandController>[7]) {
   let emit!: (value: object, tx?: CommandTranscriber) => void
   let state: CommandView | undefined
   let running: AbortSignal | undefined
@@ -79,6 +79,7 @@ function control() {
     (next) => {
       state = next
     },
+    undefined,undefined,undefined,undefined,ui
   )
   c.microphone()
   function speak(text: string, tx?: CommandTranscriber) {
@@ -125,6 +126,27 @@ it('discards a late ASR final after a transient overlay, then accepts fresh spee
     t.speak('打开定时任务')
     await vi.waitFor(() => expect(t.run).toHaveBeenCalledTimes(1))
     expect(t.run.mock.calls[0]![0]).toContain('定时任务')
+  } finally {
+    t.c.dispose()
+  }
+})
+
+it('accepts a read-only teaching continuation after the same phrase has stopped a delayed action', async () => {
+  const ui = {
+    anticipate: vi.fn(() => ({ name: 'order', area: 'rail' }) as const),
+    run: vi.fn(async (_arg: unknown) => '已标出'),
+  }
+  const t = control(ui)
+  try {
+    t.speak('打开研究看板')
+    await vi.waitFor(() => expect(t.running()?.aborted).toBe(false))
+    t.emit({ type: 'partial', text: '等一下' })
+    expect(t.running()?.aborted).toBe(true)
+    t.emit({ type: 'partial', text: '等一下，教我怎么切换会话分组' })
+    t.speak('等一下，教我怎么切换会话分组', async () => '等一下，教我怎么切换会话分组。')
+    await vi.waitFor(() => expect(ui.run).toHaveBeenCalledTimes(1))
+    expect(ui.run.mock.calls[0]?.[0]).toMatchObject({ readOnly: true, preview: { name: 'order', area: 'rail' } })
+    expect(t.run).toHaveBeenCalledTimes(1)
   } finally {
     t.c.dispose()
   }

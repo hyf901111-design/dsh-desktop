@@ -4,6 +4,7 @@ import { displayedUsage, displayedRingHint } from './explore-quota'
 import { inspectCategory } from './integrations/list-inspection'
 import { allTaskCounts, inspectTaskGroup } from './scheduled/list-totals'
 import { rememberCommandResults } from './command-navigation'
+import { commandGuide } from './command-guide'
 import { nextControlRender } from './command-live'
 import { pointAtCommand } from './command-pointer'
 import { workspaceColorScheme, type WorkspaceSurfaceHost } from './workspace-surface-host'
@@ -248,8 +249,9 @@ function matches(a:State,b:State){
 // controls. Invalidate on manual input, remount or any different observation.
 export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void) {
   const win=doc.defaultView!
-  let last:{token:string;state:State;owner:ReturnType<InterfaceHost['current']>}|undefined
-  function invalidate(){last=undefined}
+  const guide=commandGuide(doc,()=>host.current())
+  let last:{token:string;state:State;owner:ReturnType<InterfaceHost['current']>;anchors?:ReturnType<typeof guide.inspect>}|undefined
+  function invalidate(){last=undefined;guide.clear()}
   async function inspect(request:InterfaceRequest,signal:AbortSignal):Promise<InterfaceSnapshot|undefined>{
     signal.throwIfAborted()
     const owner=host.current()
@@ -259,7 +261,9 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
     const { change, token, readCategory, readTaskGroup } = request
     // Cross-filter previews are token-bound and mutually exclusive with
     // both writes and other non-default projections.
-    if ([change, readCategory, request.readUsage, readTaskGroup].filter(Boolean).length > 1) return
+    if ([change, readCategory, request.readUsage, readTaskGroup,request.readTargets,request.indicate!==undefined].filter(Boolean).length > 1) return
+    if(token&&(request.readTargets||expected?.anchors&&request.indicate===undefined))return
+    if(request.indicate!==undefined&&(!token||!Number.isInteger(request.indicate)||!expected?.anchors))return
     if (readCategory && !Object.hasOwn(interfaceFields.category, readCategory)) return
     if (
       readTaskGroup &&
@@ -273,7 +277,20 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
     )
       return
     if((token||change)&&(!expected||token!==expected.token||owner!==expected.owner||!matches(state,expected.state)))return
+    if (request.indicate !== undefined && expected?.anchors) {
+      flush?.()
+      signal.throwIfAborted()
+      const indicated = guide.indicate(expected.anchors, request.indicate)
+      flush?.()
+      if (!indicated || signal.aborted || owner !== host.current() || !matches(state, observe(doc, host))) {
+        guide.clear()
+        return
+      }
+      // A hint consumes the observation, it does not create an action handle.
+      return { token: win.crypto.randomUUID(), surface: state.surface, facts: {}, fields: {}, indicated }
+    }
     if(change){
+      guide.clear()
       const {field,value}=change
       const handle=state.handles[field]
       if(!handle || (field==='search'?!safeInterfaceQuery(value):!handle.options.includes(value)))return
@@ -340,8 +357,10 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
       one(doc, '[data-dsh-sidebar-root] button[data-explore-trigger][data-quota-available]')
     const fiveHourHint = trigger ? displayedRingHint(trigger) : undefined
     const next=win.crypto.randomUUID()
-    last={token:next,state,owner}
+    const anchors=request.readTargets?guide.inspect():undefined
+    last={token:next,state,owner,anchors}
+    if(anchors)return {token:next,targets:anchors.map(item=>item.slot),surface:state.surface,busy:state.busy,facts:{},fields:{}}
     return {token:next,...(taskPreview?{taskPreview}:{}),...(fiveHourHint?{fiveHourHint}:{}),...(state.usageVisible?{usageVisible:true as const}:{}),...(usage?{usage}:{}),...(categoryPreview?{categoryPreview}:{}),surface:state.surface,busy:state.busy,shell:state.shell,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups,taskTotals:state.taskTotals}
   }
-  return {inspect,invalidate}
+  return {inspect,invalidate,clearGuide:guide.clear,targets:()=>guide.inspect().map(entry=>entry.slot)}
 }

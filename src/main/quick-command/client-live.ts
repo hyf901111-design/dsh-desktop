@@ -1,9 +1,11 @@
+import {guideAreas,knownGuide,type GuideSlot} from '../../shared/command-guide'
 import type { LiveScene, ScenePulse, SceneInterruption } from '../../shared/command-live'
 
 // Each visible Siren session has its own ordered, window-bound feed.
 // A pulse arriving while a probe is in flight must not be lost. A new
 // reader always checks actual UI state, even after a timeout.
 export class ClientLive implements LiveScene {
+  targets:readonly GuideSlot[]=[]
   private serial = 0
   private observers = new Set<() => void>()
   private active = false
@@ -14,6 +16,7 @@ export class ClientLive implements LiveScene {
 
   setActive(active: boolean) {
     this.active = active
+    this.targets=[]
     this.serial = 0
     this.notify()
   }
@@ -23,6 +26,16 @@ export class ClientLive implements LiveScene {
     // An interrupted IPC stream must never hide a missed transition.
     const lost = message.serial !== this.serial + 1
     this.serial = message.serial
+    if (lost || message.interrupt) this.targets = []
+    else if (message.targets) {
+      const slots = message.targets
+      this.targets =
+        Array.isArray(slots) &&
+        slots.length <= 80 &&
+        slots.every((slot) => slot && knownGuide(slot.name) && Object.hasOwn(guideAreas, slot.area))
+          ? slots.map(({ name, area }) => ({ name, area }))
+          : []
+    }
     this.notify()
     if (lost) return 'moved'
     if (message.interrupt === 'obscured' || message.interrupt === 'moved') return message.interrupt

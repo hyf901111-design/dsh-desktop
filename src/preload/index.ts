@@ -1062,6 +1062,8 @@ function initializeUi(): void {
   })
   window.addEventListener('unload', disposeSidebarAppSessions, { once:true })
   const commandUI = commandInterface(document,workspaceSurfaceHost,()=>scene?.flush())
+  ipcRenderer.on('quick-command:clear-numbers',commandUI.clearGuide)
+  ipcRenderer.on('quick-command:shown',(_,shown)=>{ if(!shown)commandUI.clearGuide() })
   let commandInFlight = false
   ipcRenderer.on('quick-command:in-flight',(_,active)=>{commandInFlight=active===true})
   const commandInput = watchCommandInput(document, () => {
@@ -1082,6 +1084,7 @@ function initializeUi(): void {
             commandUI.invalidate()
             for (const task of commandNavigation.values()) task.abort()
           },
+          commandUI.targets,
         )
       : undefined
   })
@@ -1142,6 +1145,7 @@ function initializeUi(): void {
         if (!target) return
         app = target
       } else numbers.clear()
+      commandUI.clearGuide()
       endSceneNavigation=scene?.navigation(app)
       if(task.signal.aborted)return
       const origin = workspaceSurfaceHost.current()

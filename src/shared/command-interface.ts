@@ -1,3 +1,5 @@
+import type {GuideSlot} from './command-guide'
+
 // Only trusted Odyssey controls have handles here. Never accept a selector,
 // event name, URL or arbitrary DOM command from a transcript or a model.
 export const interfaceFields = {
@@ -32,6 +34,9 @@ export type CategoryId = keyof typeof interfaceFields.category
 export type CategoryPreview = { id:CategoryId; results:InterfaceList; enabled:number }
 export type InterfaceSnapshot = {
   token: string
+  // Only returned on a request to locate or explain a control.
+  targets?: GuideSlot[]
+  indicated?: GuideSlot
   surface: string
   busy?: boolean
   shell?: {
@@ -56,7 +61,7 @@ export type InterfaceSnapshot = {
   selected?: Partial<Record<InterfaceField, string>>
   fields: Partial<Record<InterfaceField | 'search', readonly string[]>>
 }
-export type InterfaceRequest = { token?:string; change?:InterfaceChange; readCategory?:CategoryId; readUsage?:true; readTaskGroup?:string }
+export type InterfaceRequest = { readTargets?:true;indicate?:number;token?:string; change?:InterfaceChange; readCategory?:CategoryId; readUsage?:true; readTaskGroup?:string }
 export type InterfaceProbe = (request:InterfaceRequest,signal:AbortSignal)=>Promise<InterfaceSnapshot>
 
 export function safeInterfaceQuery(value:unknown):value is string {

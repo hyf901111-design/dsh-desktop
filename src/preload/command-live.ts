@@ -1,3 +1,4 @@
+import type {GuideSlot} from '../shared/command-guide'
 import type { SceneInterruption, ScenePart, ScenePulse } from '../shared/command-live'
 import type { ClientTarget } from '../shared/command-navigation'
 import type { WorkspaceSurfaceHost } from './workspace-surface-host'
@@ -28,9 +29,11 @@ export function watchCommandScene(
   host: Pick<WorkspaceSurfaceHost, 'current'>,
   send: (pulse: ScenePulse) => void,
   brake: () => void,
+  targets?:()=>GuideSlot[],
 ) {
   const win = doc.defaultView!
   let serial = 0
+  let previous=''
   let timer: number | undefined
   let owner = host.current()
   let author: { action: ClientTarget } | undefined
@@ -42,7 +45,24 @@ export function watchCommandScene(
     const changed = [...pending]
     pending.clear()
     if (interrupt) brake()
-    send({ serial: ++serial, changed, ...(interrupt ? { interrupt } : {}) })
+    let inventory: GuideSlot[] | undefined
+    if (interrupt) previous = ''
+    else if (targets && changed.some((part) => part !== 'results')) {
+      // Title and body edits never trigger a separate inventory channel.
+      // Only stable catalog IDs may be sent, and only when they change.
+      const slots = targets()
+      const key = JSON.stringify(slots)
+      if (previous !== key) {
+        previous = key
+        inventory = slots
+      }
+    }
+    send({
+      serial: ++serial,
+      changed,
+      ...(inventory ? { targets: inventory } : {}),
+      ...(interrupt ? { interrupt } : {}),
+    })
   }
   function queue() {
     if (pending.size && timer === undefined) timer = win.setTimeout(publish, 32)
@@ -138,6 +158,8 @@ export function watchCommandScene(
       'data-task-type',
     ],
   })
+  function resized(){pending.add('layout');queue()}
+  win.addEventListener('resize',resized)
   pending.add('page')
   publish()
   const flush = () => changed(observer.takeRecords())
@@ -156,6 +178,7 @@ export function watchCommandScene(
     },
     flush,
     dispose() {
+      win.removeEventListener('resize',resized)
       observer.disconnect()
       win.clearTimeout(timer)
       pending.clear()
