@@ -18,6 +18,39 @@ const read =
 const unsafe =
   /转述|下令|说过|[你他她我]说|当时|刚才说|上次说|假如|有人|说的|如果|怎么做|教我|算了|等等|不对|取消|不想|不许|不要|(?<![分特识区级差])别(?!的)|停一下|打开(?!的|了没)|关闭(?!的)|删|执行|修改|改[成掉为]|改名|设置|启用一下|暂停一下|先把|编辑|点击|点[一开]|添加|开启一下|清除|重置|清空|搜(?!索结果)|查找|切[换回到]|换[到成]|筛选(?!结果|条件)|筛一?下|筛出|过滤出|只[看留要]|只显示|给我开|发[送给到]|支付|授权|密码|密钥|私钥|验证码|上传|付款|操作|创建|复制|写入|填入|粘贴|转账|外部|微信|看板|幻灯|表格|单元格|文稿|画布|知识库|浏览器|文件|侧栏|面板|页签|主题/u
 
+// “Which entries have … in their name?” has the same population as
+// “entries containing …, which ones?”. Keep the entire tail as data.
+// If a qualifier cannot be resolved, a generic list answer would lie.
+const trailingName = /(?:哪(?:些|几[条个项]?|[一]?[个条项])|多少[条个项]?|几[条个项]|有没有)(?:(?:定时)?任务|插件|技能|应用|结果|条目)?(?:的)?[,。]?(?=(?:名字|名称|标题)(?:[,。]?(?:里[头面边]?|中|当中|上))?[,。]?(?:是|没|不)?(?:有|带|包含|含|以|用))/u
+
+export function hasTrailingName(raw:string){
+  const s=raw.normalize('NFKC').replace(/\s+/gu,'')
+  return s.length<=148 && !unsafe.test(s) && trailingName.test(s)
+}
+
+function trailingScope(text:string, m:RegExpExecArray) {
+  const start=m.index+m[0].length
+  const question=text.slice(0,start)
+  // No implicit intersection with a numbered or a previously reported subset.
+  if(previous.test(question)||ordinal.test(question)||/这[一二三四五六七八九十两\d]+[条个项]|排除|不算|除去|之外|以外|除了|全局|组件|完成|暂停|开启|启用|停用|第|最后|最前|倒数|刚才|上次/u.test(question))return
+  const tail=text.slice(start).replace(/[吗啊呀呢吧嘛哦啦]?[?!.。！]*$/u,'')
+  const source=tail.endsWith('的')?tail:tail+'的'
+  const title=predicate.exec(source)
+  if(!title||title[0]!==source)return
+  const literal=title[1]??title[2]!
+  if(!title[1]&&/以及|或者|还是|同时|还有|并且|中间|除了|分别|多少|几个|哪些|这个|那个|怎么|什么|(?<!^)[或和跟]|的|头为|结尾为|[个俩]字|字样/u.test(literal))return
+  const width=source.slice(title[0].indexOf(literal)+literal.length).match(/([一二两三四五六1-6])个字/u)
+  if(width&&spokenOrdinal(width[1]!)!==[...literal].length)return
+  if(/^(?:名称|名字|标题)(?:里[面头边]?|中|当中|上)?(?:是)?(?:以|用)/u.test(source)&&!title[3])return
+  return nameSlice(title,question)
+}
+
+function nameSlice(title:RegExpExecArray,question:string,expected?:number):{scope:RowScope;question:string}{
+  const literal=title[1]??title[2]!
+  const match=title[3]?(/结尾|收尾/u.test(title[3])?'ends':'starts'):'contains'
+  return {scope:{kind:'name',match,literal,...(expected!==undefined?{count:expected}:{})},question}
+}
+
 // A slice only licenses a question about the visible rows. It cannot be
 // translated into a filter, a text entry, a switch or a document action.
 export function rowSlice(raw: string): { scope: RowScope; question: string } | undefined {
@@ -49,6 +82,8 @@ export function rowSlice(raw: string): { scope: RowScope; question: string } | u
       '$1里',
     )
   if (!read.test(text) || unsafe.test(text) || withdrawnRequest(text)) return
+  const tail=trailingName.exec(text)
+  if(tail)return trailingScope(text,tail)
   // A bare cardinal ("these three") is a claim about the visible
   // population. Do not silently answer about a larger list. Keep named,
   // ordinal, and explicit previous-result references on their own paths.
@@ -95,9 +130,8 @@ export function rowSlice(raw: string): { scope: RowScope; question: string } | u
     return { scope: { kind: 'indices', side: span[1]!.includes('后') ? 'last' : 'first', count }, question }
   }
   const literal = title![1] ?? title![2]!
-  const match = title![3] ? (/结尾|收尾/u.test(title![3]) ? 'ends' : 'starts') : 'contains'
   if (!literal || /以及|或者|还有|包含|开头|结尾|帮我|然后|当中|[，,。?？]|这个|那个|哪些|几个/u.test(literal)) return
-  return { scope: { kind: 'name', match, literal, ...(expected !== undefined ? { count: expected } : {}) }, question }
+  return nameSlice(title!,question,expected)
 }
 
 export function pendingRowSlice(raw: string) {

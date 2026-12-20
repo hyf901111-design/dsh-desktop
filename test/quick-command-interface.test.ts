@@ -1511,6 +1511,33 @@ it('hears a coordinated range despite pauses and gives names plus totals for a t
   }
 })
 
+it('binds a trailing spoken name condition to the observed rows, including empty and ambiguous subsets', async () => {
+  const { page, run, get, state } = await fixture()
+  try {
+    const start = await get({})
+    const ask = '现在这些任务中，哪几个名字里有灯光啊？'
+    expect(interfaceCandidate(ask, 'scheduled')).toBe(true)
+    expect(await run(ask, '现在。这些。任务中哪几个名字里有灯光啊？')).toMatch(/包含“灯光”[^。]*0 条/)
+    expect(await run('有哪几项任务的标题是以“东区”开头的呢？')).toMatch(/开头为“东区”[^。]*1 条.*东区晨报/)
+    expect(await run('列表里哪些名称以晨报结尾？')).toMatch(/结尾为“晨报”[^。]*2 条.*东区晨报.*西区晨报/)
+    expect(await run('这些任务有几条名字里带晨报两个字啊？')).toMatch(/包含“晨报”[^。]*2 条/)
+    await expect(run(ask, '哪几个名字里有灯火啊')).rejects.toThrow()
+    for (const raw of [
+      '哪几条任务名字里没有夜间？',
+      '前两条里，哪些标题含有供应商？',
+      '哪几条名字里有晨报或者排班啊',
+      '哪些标题里包含？',
+      '有几条任务名字里有夜间三个字？',
+    ]) {
+      await expect(run(raw)).rejects.toThrow()
+    }
+    expect((await get({})).facts).toEqual(start.facts)
+    expect((await state()).violations).toEqual([])
+  } finally {
+    await page.close()
+  }
+})
+
 it('computes local row subsets and resolves follow-ups only against the same live observation',async()=>{
   const {page,run,get,state}=await fixture()
   try{

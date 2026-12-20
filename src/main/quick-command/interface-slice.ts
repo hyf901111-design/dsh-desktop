@@ -9,7 +9,7 @@ import { compareBuckets, matchGroups, requestedKeys, statisticQuestion } from '.
 import { groupLabels } from './interface-facets'
 import { interfaceLabels } from './interface-speech'
 import { excluded } from './interface-scope'
-import { rowSlice, type RowScope } from './interface-slice-language'
+import { hasTrailingName, rowSlice, type RowScope } from './interface-slice-language'
 import type { Interpret } from './interface-choice'
 import type { InterfaceCommand } from './interface-native'
 import { sameBinding, type WorkBinding } from './workspace-intent'
@@ -97,7 +97,10 @@ export class ListInspection {
     if (command.binding && !['scheduled', 'integrations'].includes(command.binding.mode)) return
     const primary = rowSlice(command.text)
     const secondary = command.local ? rowSlice(command.local) : undefined
-    if (!primary && !secondary) return
+    if (!primary && !secondary) {
+      if (hasTrailingName(command.text) || (command.local && hasTrailingName(command.local))) throw Error(conflict)
+      return
+    }
     if (!primary || (command.local && !isDeepStrictEqual(primary.scope, secondary?.scope))) throw Error(conflict)
     if (primary.scope.kind === 'previous') {
       if (
