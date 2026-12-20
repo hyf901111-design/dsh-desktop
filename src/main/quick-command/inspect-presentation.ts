@@ -6,8 +6,8 @@ type Slide = { id: string; kind?: string }
 const noTarget = '没有找到可核对的页面或字段，请说明页码和位置'
 export function checkedPages(q: DeckCheck, slides: Slide[], current: number) {
   if (q.type === 'count') return []
-  if (q.type === 'duplicates' || q.type === 'lengths' || q.type === 'titles') {
-    if (q.type==='titles'&&((q.count&&q.count!==slides.length)||(q.short&&slides.length>6)))
+  if (q.type === 'duplicates' || q.type === 'titleStyle' || q.type === 'lengths' || q.type === 'titles') {
+    if (('count' in q && q.count && q.count !== slides.length) || (q.type === 'titles' && q.short && slides.length > 6))
       throw Error('请指定要核对哪几页的标题')
     if (slides.length > 24) throw Error('一次最多核对 24 页的标题')
     return slides.map((_, i) => i + 1)
@@ -34,6 +34,40 @@ export async function checkFields(doc: WorkDocument, query: DeckCheck, ask: (pro
     const cover = query.page === 'cover' && here
     return {
       answer: prefix + '当前在第 ' + currentPage + ' 页' + (cover ? '（封面）' : '') + '，共 ' + slideCount + ' 页',
+    }
+  }
+  if (query.type === 'titleStyle') {
+    if (doc.pages.size !== slideCount || slideCount < 2) throw Error(noTarget)
+    const groups = new Map<string, number[]>()
+    for (const [id, page] of doc.pages) {
+      const titles = page.elements.filter((e) => e.role === 'title' && e.text?.trim())
+      const style = titles.length === 1 && titles[0]?.style
+      if (!style) throw Error(noTarget)
+      const values = {
+        字号: style.pt ? style.pt + ' 磅' : undefined,
+        字体: style.font,
+        颜色: style.color?.toUpperCase(),
+        字重: typeof style.bold === 'boolean' ? (style.bold ? '加粗' : '常规') : undefined,
+        对齐方式: ({ left: '左对齐', center: '居中', right: '右对齐', justify: '两端对齐' } as Record<string, string>)[
+          style.align
+        ],
+      }
+      const label =
+        query.attribute === '样式'
+          ? Object.values(values).every(Boolean) &&
+            [...Object.values(values), style.italic && '斜体', style.underline && '下划线'].filter(Boolean).join(' ')
+          : values[query.attribute]
+      if (!label) throw Error('有的标题未标明' + query.attribute + '，无法确认是否一致')
+      groups.set(label, [...(groups.get(label) ?? []), Number(id.slice(1))])
+    }
+    const detail = Array.from(groups, ([label, pages]) => '第 ' + pages.join('、') + ' 页 ' + label)
+    return {
+      answer:
+        '主标题' +
+        query.attribute +
+        (groups.size === 1 ? '一致。' : '不一致。') +
+        detail.slice(0, 4).join('。') +
+        (groups.size > 4 ? '。共 ' + groups.size + ' 种' : ''),
     }
   }
   if (query.type === 'titles') {

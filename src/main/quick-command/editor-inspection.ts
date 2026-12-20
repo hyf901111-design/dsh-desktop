@@ -14,7 +14,9 @@ type Page = number | 'cover' | 'current'
 type Area = 'left' | 'right' | 'both'
 type Field = 'title' | 'subtitle' | 'body' | 'heading'
 export type DeckCheck =
-  | { type: 'count' | 'duplicates' }
+  | { type: 'count' }
+  | { type: 'duplicates'; count?: number }
+  | { type: 'titleStyle'; count?: number; attribute: '字号' | '字体' | '样式' | '颜色' | '字重' | '对齐方式' }
   | { type: 'titles'; review: boolean; count?: number; short?: true }
   | { type: 'lengths'; limit?: number; check: boolean }
   | { type: 'pageText' | 'notes'; page: Page }
@@ -234,6 +236,39 @@ export function deckCheck(raw: string): DeckCheck | undefined {
     return
   const rest = text.slice(prefix.length)
   const part = rest.replace(deck, '')
+  // A spoken page count is a scope assertion, never an ordinal. Retain it
+  // in the proof so that "all three pages" cannot degrade to page three.
+  const group =
+    /^(?:里|中)?(?:(?:总共|一共|全部|所有|这)?([一二三四五六七八九十两\d]{1,3})[页张]|(?:每|各)(?:一|1)?[页张]|(?:全部|所有)(?:页[面码]?|幻灯片)?)(?:上的?|的)?(?:主|页)?标题(.*)$/u.exec(
+      part,
+    )
+  if (group) {
+    const count = group[1] ? spokenOrdinal(group[1]) : undefined
+    if (group[1] && (!count || count < 2 || count > 24)) return
+    const property =
+      /^的?(字号|字体|样式|格式|颜色|字重|对齐方式)(?:(?:是?不是|是否|都|全|完全)){0,3}(?:一样大?|相同|一致|统一)的?$/u.exec(
+        group[2]!,
+      )
+    if (property) {
+      const attribute = property[1] === '格式' ? '样式' : property[1]
+      if (
+        attribute === '字号' ||
+        attribute === '字体' ||
+        attribute === '样式' ||
+        attribute === '颜色' ||
+        attribute === '字重' ||
+        attribute === '对齐方式'
+      )
+        return { type: 'titleStyle', attribute, ...(count && { count }) }
+    }
+    if (
+      count &&
+      /^(?:都)?(?:一样|重复|相同|有无重复|有没有重复的?|有没有一样的?|是否有重复的?|是不是各不相同|是不是都不一样)$/u.test(
+        group[2]!,
+      )
+    )
+      return { type: 'duplicates', count }
+  }
   if (
     /^(?:总共|一共|总计|总)?(?:是|有|是有|加起来有)?(?:几|多少)(?:张(?:幻灯片)?|页)$/u.test(part) &&
     /页|幻灯片|演示|ppt/iu.test(raw)

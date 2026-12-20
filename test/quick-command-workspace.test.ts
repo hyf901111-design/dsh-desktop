@@ -4148,6 +4148,11 @@ it('carries verified page addresses across the first render and an in-place edit
   expect(await say('帮我看看封面的副标题是什么')).toContain('四月轮值表')
   expect(await say('核对第二页右栏的正文内容对不对')).toContain('清点人员')
   expect(await say('检查所有页面的标题是不是各不相同')).toContain('未见重复标题')
+  expect(await say('看看整套幻灯片三页主标题有没有重复的','看看整套幻灯片3页主标题有没有重复的')).toContain('未见重复标题')
+  expect(await say('帮我核实这三页的标题格式是不是统一')).toContain('样式不一致')
+  expect(await say('检查各页主标题字号是否都相同')).toMatch(/字号不一致.*第 1 页.*第 2、3 页/)
+  await expect(say('看看四页的标题字体是否都一样')).rejects.toThrow(/核对哪几页/)
+  await expect(say('三页的标题字号是不是一致','第四页标题字号是不是一致')).rejects.toThrow()
   expect(f.model).toHaveBeenCalledTimes(1)
   version += 2
   await expect(say('查下第一页的标题是什么')).rejects.toThrow(/说话期间/)
