@@ -33,8 +33,12 @@ nativePane.addEventListener('click', () => { paneClicks++ })
 const fixture = {
   host, view,
   async open() { await view.open('integrations/plugins'); disposeScrollbars = mountFigmaScrollbars(document, true) },
-  setSidebar(width: number) { document.querySelector<HTMLElement>('[data-dsh-sidebar-root]')!.style.width = `${width}px` },
-  setRight(width: number) { document.documentElement.style.setProperty('--odyssey-right-occupancy', `${width}px`); window.dispatchEvent(new Event('resize')) },
+  setSidebar(width: number) { document.documentElement.style.setProperty('--fixture-sidebar', `${width}px`) },
+  setRight(width: number) {
+    document.documentElement.style.setProperty('--odyssey-right-occupancy', `${width}px`)
+    document.querySelector<HTMLElement>('[data-dsh-panel-host]')!.dataset.odysseyPanelRight = width ? 'open' : 'closed'
+    window.dispatchEvent(new Event('resize'))
+  },
   get paneClicks() { return paneClicks },
   dispose() { disposeScrollbars(); view.dispose(); host.dispose() }
 }
