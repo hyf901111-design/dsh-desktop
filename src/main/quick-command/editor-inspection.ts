@@ -141,7 +141,8 @@ export function sameDeckCheck(raw: string, witness: string) {
   if (!primary) return false
   const other = deckCheck(witness)
   if (other) return isDeepStrictEqual(primary, other)
-  if (primary.type !== 'fields' || !primary.area || primary.fields.length !== 1 || primary.bound || primary.review) return false
+  if (primary.type !== 'fields' || !primary.area || primary.fields.length !== 1 || primary.bound || primary.review)
+    return false
   const read = slideRequest(raw)
   return read?.kind === 'fieldText' && isDeepStrictEqual(read, corroboratingColumnRead(read, witness))
 }
@@ -165,7 +166,50 @@ export function finishesInspection(short: string, full: string) {
   const a = aliases(clean(short)),
     b = aliases(clean(full))
   const proof = inspectionProof(full)
-  if (!proof || a.length < 4 || !b.startsWith(a) || b.length - a.length > 12) return
+  if (!proof || a.length < 4 || b.length - a.length > 12) return
+  if (!b.startsWith(a)) {
+    // Only a question particle can be revised after a fully recognized
+    // read. Never lose even one character of a subject, action or objection.
+    const base = b.replace(/(?:对不对|对吗|是吗|是不是|是什么|是多少)$/u, '')
+    if (
+      base === b ||
+      a.slice(0, -1) !== base ||
+      !/[的呀啊呢嘛么吗是对最就]$/u.test(a) ||
+      inspectionProof(base) !== proof
+    )
+      return
+  }
+  if (deckCheck(full)?.type === 'count' && /(?:一共|总共|总计|总)(?:有|是)?(?:多少|几)$/u.test(a)) return proof
   if (!/(?:页|标题|幻灯|演示|封面|正文|检查|核对|[看查].*[是几])/.test(a)) return
   return proof
+}
+
+// This is a buffering rule only. A partial cannot authorize streaming,
+// document access or an answer. If a retraction arrives, discard the turn.
+export function pendingInspection(raw: string) {
+  if (!raw || raw.length > 82) return false
+  const s = clean(raw)
+  if (
+    !/^(?:请你?|麻烦你?|帮我|给我|再|那|先|也|现在|接着|替我|顺便){0,5}(?:[看查瞅]|核对|检查|确认|核实|查看)/u.test(s)
+  )
+    return false
+  if (
+    !/(?:是不|对不|不超)/u.test(s) &&
+    !/(?:确认|核实)(?:一下|下)?(?:我|现在|目前|当前)?(?:停|在|演示|幻灯|本页|这页|第)/u.test(s)
+  )
+    return false
+  if (
+    !/第.{1,4}[页张]|正文|标题|封面|幻灯|演示|这页|当[前下]页|末页|本页|[看查](?:看|一下|下)?我(?:现在)?是不|(?:确认|核实)(?:一下|下)?(?:我|现在|目前|当前)?停/u.test(
+      s,
+    )
+  )
+    return false
+  if (/面板|会话|按钮|侧边|侧栏|标签|页签|聊天|窗口|列表|浏览器|网页/u.test(s)) return false
+  const rest = s.replace(/是不是?|对不对?|不超(?:过)?/gu, '')
+  return (
+    !withdrawnRequest(rest) &&
+    !/不|没[有让]|等|先停|停一|停下|算了|取消|撤|别|打住|改|写|替|调|删|加|减|挪|发送|提交|支付|点击|关闭|授权|转账|打开|输入|如果|隐私|密码|验证|有人|说/u.test(
+      rest,
+    )
+  )
 }

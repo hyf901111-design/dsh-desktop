@@ -2334,3 +2334,43 @@ it('rests a native question veto only on corroborated read-only fields in the ac
     }
   }
 })
+
+it('buffers sequential yes/no fragments without committing before a bound question or resurrecting a withdrawal', async () => {
+  for (const variant of ['ok', 'changed page', 'retracted', 'dropped objection']) {
+    const binding = { mode: 'presentation', sessionId: 'document', ownerAccountId: 'qa', generation: 'foreground' }
+    const run = vi.fn(async (_request: any) => 'done')
+    const f = commandCapture({ workspace: { current: () => binding, run } })
+    try {
+      const start = '看一下第六页右栏正文',
+        short = start + '是不是在30',
+        full = short + '个字以内'
+      startPhrase(f, start)
+      const stream = f.turns[0]!
+      await vi.waitFor(() => expect(stream.frames).toHaveLength(1))
+      for (const tail of ['是', '是不', '是不是', '是不是在', '是不是在30']) {
+        f.emit({ type: 'partial', text: start + tail })
+        f.emit({ type: 'command-frame', commandPcm: Buffer.alloc(512, 2) })
+      }
+      if (variant === 'dropped objection') f.emit({ type: 'partial', text: short + '不对等一下别动' })
+      const local = variant === 'retracted' ? full + '先别查了' : full
+      f.emit({ type: 'command-reset', witness: short, peer: local, reviewTail: Buffer.alloc(1600) })
+      f.emit({ type: 'state', state: 'transcribing' })
+      f.emit({ type: 'utterance', text: local })
+      if (variant === 'ok' || variant === 'changed page') {
+        await vi.waitFor(() => expect(stream.finished).toBe(true))
+        stream.receive({ type: 'final', text: variant === 'ok' ? full : full.replace('六', '七') })
+      }
+      if (variant === 'ok') {
+        await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+        expect(run.mock.calls[0]![0]).toMatchObject({ readOnly: true, binding })
+      } else {
+        await new Promise((r) => setTimeout(r, 75))
+        expect(run).not.toHaveBeenCalled()
+        if (variant !== 'changed page') expect(stream.signal.aborted).toBe(true)
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {
+      f.panel.dispose()
+    }
+  }
+})

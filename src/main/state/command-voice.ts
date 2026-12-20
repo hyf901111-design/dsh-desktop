@@ -1,5 +1,5 @@
 import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
-import { finishesInspection, inspectionProof } from '../quick-command/editor-inspection'
+import { finishesInspection, inspectionProof, pendingInspection } from '../quick-command/editor-inspection'
 import { recentText } from '../quick-command/recent-text'
 import { slideRequest } from '../quick-command/slide-request'
 import { officeReference } from '../quick-command/office-reference'
@@ -133,6 +133,7 @@ export class CommandVoice {
   private bytes = 0
   private ended = false
   private held = false
+  private questionHeld = false
   private guard?: string
   private guideHold?: ReturnType<typeof pendingGuideQualifier>
   private reading?: ReturnType<typeof observation>
@@ -187,13 +188,22 @@ export class CommandVoice {
 
   partial(text: string) {
     this.prefix = text
+    // “是不是” can temporarily end in a bare negative. Keep the
+    // unapproved audio local. Only a verified, read-only question can
+    // release this turn, even if the recognizer drops the qualifier.
+    if (!this.questionHeld && pendingInspection(text)) this.questionHeld = true
+    if (this.questionHeld && !inspectionProof(text) && !pendingInspection(text)) {
+      this.reset(true)
+      this.invalid = true
+      return false
+    }
     this.reading ??= observation(text, true)
     this.guard ??= unfinishedViewGuard(text)
     this.guideHold ??= pendingGuideQualifier(text)
     if (
       this.ended &&
       this.held &&
-      !(this.reading && possibleRevision(text)) &&
+      !this.questionHeld && !(this.reading && possibleRevision(text)) &&
       !pendingGuideQualifier(text) &&
       vetoTail(text, true)
     )
@@ -266,6 +276,10 @@ export class CommandVoice {
       this.invalid = true
       return
     }
+    if(this.questionHeld){
+      this.held=true
+      return
+    }
     if (this.current?.closed) {
       this.frames = []
       return
@@ -320,8 +334,13 @@ export class CommandVoice {
     // A native reset can be followed by the (revised) same-phrase
     // transcript. It is a withdrawn clip, not a network failure. Returning
     // no transcriber would silently grant it local execution instead.
-    const proof = this.proof
-    if (this.vetoed || this.invalid || (proof && (proof !== sceneProof(finalText) || !this.canStream(finalText)))) {
+    const proof = this.proof ?? (this.questionHeld ? inspectionProof(finalText) : undefined)
+    if (
+      (this.questionHeld && (!proof || proof !== inspectionProof(finalText))) ||
+      this.vetoed ||
+      this.invalid ||
+      (proof && (proof !== sceneProof(finalText) || !this.canStream(finalText)))
+    ) {
       this.reset()
       return async () => ''
     }
@@ -381,6 +400,7 @@ export class CommandVoice {
     this.guideHold = undefined
     this.reading = undefined
     this.proof = undefined
+    this.questionHeld = false
     this.prefix = this.approvedPrefix = ''
     this.directions = new DirectionEvidence()
     this.ended = this.held = this.invalid = false
