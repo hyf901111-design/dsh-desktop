@@ -15,7 +15,7 @@ import { matchesTopic, recentMeasure, tableSubjects } from './workspace-question
 import type { ClientInterface, InterfaceCommand } from './client-interface'
 import { guideIntent,interruptPrefix } from './guide-intent'
 import { pairedPanel } from './interface-series'
-import { pairedInspection } from './interface-speech'
+import { pairedInspection, protectedInterfaceRead } from './interface-speech'
 import { canvasIntent } from './canvas-intent'
 import { interfaceCandidate, interfaceVeto } from './interface-intent'
 import type { WorkspaceControl } from './workspace'
@@ -391,16 +391,35 @@ export class CommandController {
         !interfaceVeto(spoken)&&!interfaceVeto(local)&&pairedPanel(spoken,local)
       if(this.clientUI&&preferClient&&!lateRead&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
           (panel||this.admitsUI(local,mode)||spoken&&this.admitsUI(spoken,mode))){
-        const read=!guiding&&spoken&&pairedInspection(spoken,local,mode)
-        if(!spoken||!this.execution.clientFocused?.()||!this.admitsUI(panel||local,mode,true)||!this.admitsUI(panel||read||spoken,mode,true)){
-          this.failureRevision++
-          if(revision===this.previewRevision)this.displaySpeech('','未确认客户端操作，已跳过',1800)
-          return
-        }
-        if(revision===this.previewRevision)this.displaySpeech(spoken,undefined,240)
-        this.dispatch(spoken,true,true,undefined,{text:panel||read||spoken,local:panel||local,preview,readOnly:guiding||!!read||failureRevision!==this.failureRevision,binding})
-        return
-      }
+            const read = !guiding && spoken && pairedInspection(spoken, local, mode)
+            if (
+              !spoken ||
+              !this.execution.clientFocused?.() ||
+              !this.admitsUI(panel || local, mode, true) ||
+              !this.admitsUI(panel || read || spoken, mode, true)
+            ) {
+              this.failureRevision++
+              if (revision === this.previewRevision) this.displaySpeech('', '未确认客户端操作，已跳过', 1800)
+              return
+            }
+            if (revision === this.previewRevision) this.displaySpeech(spoken, undefined, 240)
+            // Carry the stricter intent across every executor, including the
+            // native document and canvas paths which run before list planning.
+            const readOnly =
+              guiding ||
+              !!read ||
+              !!protectedInterfaceRead(spoken) ||
+              !!protectedInterfaceRead(local) ||
+              failureRevision !== this.failureRevision
+            this.dispatch(spoken, true, true, undefined, {
+              text: panel || read || spoken,
+              local: panel || local,
+              preview,
+              readOnly,
+              binding,
+            })
+            return
+          }
       if(workspace&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
           (topicRead||workCandidate(local,mode)||mode==='spreadsheet'&&reviewSeriesCue(local)||workspace.acceptsChoice?.(local)||spoken&&(this.followsTable(spoken,mode)||workCandidate(spoken,mode)||workspace.acceptsChoice?.(spoken)))){
         // Content cannot fall through to generic desktop automation, even

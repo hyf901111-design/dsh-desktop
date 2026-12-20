@@ -155,6 +155,8 @@ static bool CanvasObservationCandidate(NSString *intent) {
                   options:NSRegularExpressionSearch].location!=NSNotFound &&
         [intent rangeOfString:@"^(?:(?!别|不|没|怎么|要不要|等等|是否|考虑).)+(?:别|不(?:用|必|要)?|无需)(?:动|改动?|变动?|调整)了?[啊呀吧哦哈]{0,3}$" options:NSRegularExpressionSearch].location!=NSNotFound)
       return true;
+    if ([intent rangeOfString:@"^(?:上次|上一步|刚刚|刚才|刚才那次)(?:的|把卡片)?(?:加高|拉高|增高|加宽|增宽|变窄|缩窄|降低|变矮)(?:的)?(?:操作|这一步|那一步)?(?:还是|帮我|给我|请)?(?:撤回|退回|还原|撤销|撤消)(?:掉)?[啊呀哦哈吧]*$" options:NSRegularExpressionSearch].location!=NSNotFound)
+      return true;
     if ([intent rangeOfString:@"^(?:就|只|帮我|请|先){0,4}(?:撤[消销回]|退回|回退|还原)(?:上|最后|刚才|刚刚)(?:一|那|这)?(?:次|步|下)的?(?:加高|拉高|增高|加宽|增宽|变窄|缩窄|降低|变矮)(?:操作)?(?:就行|就好)?(?:(?:之前|原来|先前)的?(?:改名|等高|等宽|宽度|高度|尺寸|位置|改动|修改|名称|和|与|跟|何){1,8}的?都?(?:要|得|给我)?(?:保留|留着))?[啊呀哦哈吧]*$" options:NSRegularExpressionSearch].location!=NSNotFound)
       return true;
   }
@@ -298,6 +300,10 @@ static bool CommandCaution(NSString *words) {
   // controller receives both original readings for final verification.
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(?:别乱(?:动|改|碰)?|别动(?:它们?|他们?|这些)|(?:就|只)(?:看看|查查|问问|看一下)先?不操作)(?:啊|了|呀|哈)?[。!?！？]*$"
       withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
+  // A trailing request for a spoken answer is not attribution. No action
+  // suffix is accepted and the ordinary question exclusions still apply.
+  uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"((?:多少(?:[个项份条张页]|字节)?|几[个项条份成张页]|什么|啥|哪些|名称|名字|比例|占比)(?:插件|文件|技能|任务|条目|结果|卡片|文档|资料)?)[呢呀啊]?你说(?:下|一下|说)(?:呗|吧|哈|呀|啊)?[?？]?$"
+      withString:@"$1报一下" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(?:给我|跟我|帮我|替我)说(?:下|一下|说)"
       withString:@"报一下" options:NSRegularExpressionSearch range:NSMakeRange(0,uiQuestion.length)];
   uiQuestion = [uiQuestion stringByReplacingOccurrencesOfString:@"(?<!不)对不对(?=.{0,12}(?:或|还有|以及)|[?？呀啊]?$)"

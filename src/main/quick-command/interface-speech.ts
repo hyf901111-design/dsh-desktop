@@ -93,6 +93,9 @@ export function protectedInterfaceRead(raw:string,partial=false):string|undefine
     .replace(/(?:刚才|之前|刚刚)?(?:搜索|筛选)(?:完|之后|后)(?:的)?(?=排在|列表|结果|第|中|里)/gu,'当前结果')
     .replace(/^(?:先|请)?(?:别|不要|不用)(?:乱)?(?:改动?|动|换|操作)[呀啊哈哦]?(?=(?:只|就|告诉|帮我|跟我|给我|替我|我只|我想|我就))/u,'')
     .replace(/(?:给我|跟我|帮我|替我)说(?:下|一下|说)/gu,'报一下')
+    // Right-dislocated requests to read a figure, never “你说过…” or a
+    // prefix for a subsequent action. The read-only checks below still run.
+    .replace(/((?:多少(?:[个项份条张页]|字节)?|几[个项条份成张页]|什么|啥|哪些|名称|名字|比例|占比)(?:插件|文件|技能|任务|条目|结果|卡片|文档|资料)?)[呢呀啊]?你说(?:下|一下|说)(?:呗|吧|哈|呀|啊)?[?？]?$/u,'$1报一下')
     .replace(/(?<=(?:个|条|项|份|张)(?:的)?)他(?=叫(?:什么|啥)|的?(?:名字|状态|名称))/gu,'它')
     .replace(/^((?:研究)?(?:画布|看板|画板|卡片|列表|页面|屏幕|界面|筛选|分类|排序|内容|条件))(?:先|请)?(?:别|不要|不用)(?:乱)?(?:改动?|动|变化?|碰)[啊呀哈哦]?/u,'$1')
     .replace(/((?:念|读)(?:一下|一遍|给)?)(?:我听听?|给我听听?)/gu,'读出')
@@ -163,6 +166,7 @@ const compactBoundary=(s:string)=>s.replace(/[\s，,。!！]/gu,'')
 export function unfinishedViewGuard(raw:string) {
   if (raw.length > 128) return
   const text = compactBoundary(raw)
+  if (/你说(?:一)?$/u.test(text) && protectedInterfaceRead(text + '下')) return text.slice(0,text.lastIndexOf('你说')+2)
   const canvas=pendingCanvasGuard(text)
   if(canvas)return canvas
   // A rollback from “别…” to the bare undo may have dropped a veto.

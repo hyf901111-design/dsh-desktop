@@ -1527,3 +1527,40 @@ it('holds incomplete clauses for measured canvas requests and never drops a prot
     }
   }
 })
+
+it('defers the attribution boundary until a trailing spoken-answer request is complete', async () => {
+  const binding = { mode: 'scheduled', sessionId: 'qa', ownerAccountId: 'qa', generation: 'qa' }
+  const prefix = '这些任务中已经完成的有多少'
+  for (const suffix of ['你说一下吧', '你说下', '你说过要全部打开', '你说下，算了', '']) {
+    const run = vi.fn(async () => '已核实')
+    const f = commandCapture({ workspace: { current: () => binding, run: vi.fn() }, ui: { run } })
+    try {
+      startPhrase(f, '帮我看看' + prefix)
+      const stream = f.turns[0]!
+      await vi.waitFor(() => expect(stream.frames).toHaveLength(1))
+      f.emit({ type: 'partial', text: '帮我看看' + prefix + '你说' })
+      f.emit({ type: 'command-frame', commandPcm: Buffer.alloc(3200, 2) })
+      expect(stream.frames).toHaveLength(1)
+      const final = '帮我看看' + prefix + suffix
+      f.emit({ type: 'partial', text: final })
+      pause(f, final)
+      if (suffix === '你说一下吧' || suffix === '你说下') {
+        await vi.waitFor(() => expect(stream.finished).toBe(true))
+        expect(run).not.toHaveBeenCalled()
+        stream.receive({ type: 'final', text: final })
+        await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+        expect(run).toHaveBeenCalledWith(
+          expect.objectContaining({ readOnly: true }),
+          expect.anything(),
+          expect.anything(),
+        )
+      } else {
+        await vi.waitFor(() => expect(stream.signal.aborted).toBe(true))
+        expect(run).not.toHaveBeenCalled()
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {
+      f.panel.dispose()
+    }
+  }
+})
