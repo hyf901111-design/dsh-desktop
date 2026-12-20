@@ -33,3 +33,42 @@
 - Sidebar and charts · Drag to reorder apps with the sidebar expanded or collapsed. Extra apps move into More. New spreadsheet charts avoid calculated columns and existing charts, and prefer a position below the data in narrow windows.
 - Battle for Ithaca · Build an eight-card deck and face offline opponents at three difficulty levels in the right pane. Level up to unlock new cards in chests. Rewards apply only to this game.
 - Mac updates · Both standard and compatibility builds keep the previous update files available and reuse unchanged data to reduce downloads.
+
+## 安装验收
+
+本次四个构建目标使用 main 提交 `0fab1c6f5db086fffdbb95baae93ec45fd35256b`。发布前通过 138 项发布相关测试、192 项功能专项测试、类型检查和编译。各平台使用本地模拟模型服务，验证新会话、模型切换、智能体身份回复和中英文更新日志。
+
+- [macOS Apple Silicon](https://updates.evanarts.com/releases/v2.0.4/sherlock-mac-arm64.dmg) 通过 Developer ID 签名与磁盘映像完整性检查。本次跳过 Apple 公证。验证了兼容桥外层及内层签名、旧版数据迁移和 DSH Desktop 共存。
+- [Windows Dev x64](https://updates.evanarts.com/preview/windows/releases/v2.0.4/sherlock-dev-windows-x64-setup.exe) 在 Windows 上从 2.0.3 覆盖安装并核对用户数据和快捷方式。沿用 Dev 预览通道，更新清单有 Ed25519 签名。安装程序和主程序未签 Authenticode，安装仍需用户确认。
+- Linux x86_64 支持 [AppImage](https://updates.evanarts.com/releases/v2.0.4/sherlock-linux-x64.AppImage) 和 [Debian 安装包](https://updates.evanarts.com/releases/v2.0.4/sherlock-linux-x64.deb)。Linux ARM64 支持 [AppImage](https://updates.evanarts.com/releases/v2.0.4/sherlock-linux-arm64.AppImage) 和 [Debian 安装包](https://updates.evanarts.com/releases/v2.0.4/sherlock-linux-arm64.deb)。分别检查两种架构的启动、界面、模型会话和安装升级。
+
+## 差分与分发
+
+旧文件取自 2.0.3 实际发行包，macOS 分别覆盖初版和修订版两种缓存。使用公开地址的分段请求重组目标文件，核对完整文件的 SHA-512。含新索引一列统计缓存已有旧索引时的数据量，缺少旧索引时参见下一列。Linux AppImage 内嵌索引。比例按含新索引的大小计算。数据量不含传输协议开销。
+
+| 从 2.0.3 更新 | 增量数据 MiB | 含新索引 MiB | 含新旧索引 MiB | 完整包 MiB | 占完整包 |
+|---|---:|---:|---:|---:|---:|
+| Mac 标准版 · 修订包 | 42.45 | 43.33 | 44.21 | 880.10 | 4.92% |
+| Mac 兼容版 · 修订包 | 51.49 | 52.44 | 53.38 | 962.05 | 5.45% |
+| Mac 标准版 · 初版 | 134.95 | 135.82 | 136.70 | 880.10 | 15.43% |
+| Mac 兼容版 · 初版 | 146.45 | 147.39 | 148.33 | 962.05 | 15.32% |
+| Linux x64 AppImage | 35.14 | 35.14 | 35.14 | 864.66 | 4.06% |
+| Linux ARM64 AppImage | 34.80 | 34.80 | 34.80 | 851.96 | 4.08% |
+| Windows Dev x64 | 41.78 | 42.56 | 43.34 | 788.57 | 5.40% |
+
+[统一下载页](https://updates.evanarts.com/download/ework-odyssey) 和各更新源已核对。保留 2.0.3 两条 Mac 通道的四个 ZIP 及各自的 blockmap，并保留 Windows Dev 的旧索引。
+
+[Homebrew Cask](https://github.com/awake-ai-lab/homebrew-tap/commit/ef8ae17ed7003ba880440d80071669fe1920afbf) 已同步到 2.0.4，DMG 的 SHA-256 为 `057a250a113a6bf629cf218c8e7aa8348f853c9c921b74c98d50f03d77423b22`。
+
+## 公开更新源实测
+
+Linux 用户从 2.0.3 AppImage 的「关于」页检查更新，下载完成后点「重启更新」。在两套隔离的 X11 桌面中，应用均自动重启到 2.0.4。升级前保存的笔记可重新打开，正文一致，追加内容后切换页面再打开也能读到。两个架构各通过 16 项窗口操作检查，包括四边和四角缩放、标题栏拖动、最大化、全屏及还原。复查 16 张完整桌面截图，未见连续白边。
+
+| 环境 | 分段请求数 | 下载正文 MiB | 重启后完整性 |
+|---|---:|---:|---|
+| x86_64 指令转译及 AppImage 解包运行 | 67 | 35.14 | SHA-512 一致 |
+| ARM64 虚拟机及 FUSE 挂载 | 64 | 34.80 | SHA-512 一致 |
+
+统计取自客户端网络日志中 AppImage 的 HTTP 206 响应，不含更新清单、请求头和传输协议开销。Mac 和 Windows 验证了本地安装、公开差分重建与完整性，未执行线上更新后的自动重启。
+
+两台测试机的 2.0.3 旧进程在进入重启阶段后，各记录了 10 条笔记请求处理器已注销的提示。进入重启阶段前未见该提示。2.0.4 启动后已核对原文和追加内容，未发现笔记丢失。
