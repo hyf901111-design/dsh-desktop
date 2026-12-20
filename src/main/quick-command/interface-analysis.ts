@@ -1,6 +1,6 @@
 import { interfaceFields, type InterfaceSnapshot } from '../../shared/command-interface'
 import { classify, type Interpret } from './interface-choice'
-import { groupLabels, taskFacets, taskGroups } from './interface-facets'
+import { groupLabels, taskFacets, taskGroups, switchGroups } from './interface-facets'
 import { sameLabel } from './interface-speech'
 import { asksPosition } from './interface-rows'
 
@@ -13,7 +13,7 @@ const share =
 const compare =
   /相差|差距|差多少|差几[条份个项]|多出|少了几|多几[条份个项]|比.{1,12}(?:多|少)|[更最较]多|[更最较]少|[最更较][大小]|哪.{0,7}(?:多|少|占优)|各占|多一些|少一些|一样多|一样少|最多|最少/u
 const histogram = /分布|分别统计|分组统计|各自的数量|各占|按.{1,8}统计|各有几[个条项份]|各有多少/u
-const nameRequest = /名字|名称|叫啥|叫什么|哪几[个项条份]|分别是哪些|列出.{0,7}(?:来|有哪些)/u
+const nameRequest = /名字|名称|叫啥|叫什么|哪几[个项条份]|分别是哪些|有哪些(?!分类|栏目|类别|页签|选项|标签)|列出.{0,7}(?:来|有哪些)/u
 const otherAction =
   /排(?:序|到|在|成|列|前|后)|升序|降序|(?:放|靠)(?:在|到)?最?[前后]|从[大小新旧]到[大小新旧]|打开(?!的|了没)|关闭(?!的|了没)|关掉|切[换回到]|换[到成]|跳到|点开|点击|只(?:看|留|要|显示|保留)|筛(?:出(?!来的)|一?下)|过滤出|搜(?!索?(?:框|结果|出来|到的|的))|查找|清空|去掉|清除|调整|改[到成为]|重置|删除|移动|恢复|撤销|写入|输入|修改|新建|帮我(?:把.{0,12})?(?:开启|停用|暂停|运行|启用)|发[给送到]|授权|安装|下载/u
 const flat = (text: string) => text.normalize('NFKC').replace(/[\s。！!]/gu, '')
@@ -140,10 +140,8 @@ export function requestedKeys(text: string, view: InterfaceSnapshot) {
       .includes(word),
   )
   if (target.length > 1 || (target.length === 1 && view.selected?.category !== target[0]![0])) return []
-  const off = /(?:还?没(?:有)?|不|未)(?:开|启用|启动)|停用|禁用|关着|关了|关闭/gu
-  const positive = /启用|开启|开着|开了|打开/u.test(text.replace(off, ''))
-  const negative = off.test(text)
-  if (positive || negative) return positive && negative ? onOff : positive ? ['on'] : ['off']
+  const groups = switchGroups(text)
+  if (groups.length) return groups
   return /开关|状态|分布/u.test(text) ? onOff : []
 }
 
@@ -302,7 +300,7 @@ export async function analyzeList(
   // One recognizer must explicitly supply the label and the other must
   // contain the same syllables in a grouping context. No title rewriting.
   let text = flat(raw)
-  if (view.surface === 'scheduled' && local && /分类|分组|类型|各有|各自|分别|对比|比较/u.test(text)) {
+  if (view.surface === 'scheduled' && local && (statisticQuestion(text) || /分类|分组|类型|各有|各自|分别|对比|比较/u.test(text))) {
     for (const id of kinds) {
       const label = groupLabels[id]!.replace(/任务$/u, '')
       if (!local.includes(label) || text.includes(label)) continue

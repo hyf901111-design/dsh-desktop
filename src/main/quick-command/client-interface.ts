@@ -12,7 +12,7 @@ import { countedViewSearch } from './interface-query'
 import { asksCapabilities, describeCapabilities } from './interface-catalog'
 import { asksPosition, positionedNames, readRowAttributes } from './interface-rows'
 import { BoardControls } from './interface-board'
-import { taskGroups, groupLabels } from './interface-facets'
+import { taskGroups, groupLabels, switchGroups } from './interface-facets'
 import { interfaceFacts, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
 import { guideIntent } from './guide-intent'
@@ -64,10 +64,7 @@ function readSubset(view:InterfaceSnapshot,text:string,requested:InterfaceFact[]
   if(matched)keys.push(matched)
   else if(view.surface==='scheduled')keys.push(...taskGroups(text))
   else if(view.surface==='integrations'){
-    const summary=/(?:启用|起用|开关|开启)(?:的)?(?:情况|状态)|是否启用|启用了没|开没开|各自.{0,4}(?:状态|情况)/u.test(text)
-    const withoutDisabled=text.replace(/(?:未|还?没(?:有)?|不)(?:启用|开)|禁用|停用|关着|关闭的|是关的|关着的/gu,'')
-    if(summary||/启用|开着|是开的|哪(?:个|些)(?:还|已经|现在)?(?:能用|可用)/u.test(withoutDisabled))keys.push('on')
-    if(summary||withoutDisabled!==text)keys.push('off')
+    keys.push(...switchGroups(text))
   }
   if(!keys.length){
     const named=groups.results&&requested.includes('names')&&positionedNames(text,groups.results)

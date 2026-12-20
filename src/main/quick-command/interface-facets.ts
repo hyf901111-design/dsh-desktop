@@ -37,6 +37,17 @@ export function taskFacets(text:string) {
   return {states: matches(states,text), types: matches(types,text)}
 }
 
+// Read only. Apply the same mutually exclusive switch predicates to
+// individual counts, named groups and shares. Strip negations first.
+export function switchGroups(text: string) {
+  const both = /(?:启用|起用|开关|开启)(?:的)?(?:情况|状态)|是否启用|启用了没|开没开|各自.{0,4}(?:状态|情况)/u
+  const withoutDisabled = text.replace(/(?:未|还?没(?:有)?|不)(?:能用|可用|启用|启动|开(?!始))|禁用|停用|关着|关了|关闭|是关的/gu, '')
+  const on = /启用|开着|开启|已开(?!始)|开了|打开|是开的|能用|可用/u.test(withoutDisabled)
+  const off = withoutDisabled !== text
+  if (both.test(text) || (on && off)) return ['on', 'off']
+  return on ? ['on'] : off ? ['off'] : []
+}
+
 export function taskGroups(text:string) {
   const all=taskFacets(text)
   if(!all.states.length||!all.types.length)return [...all.states,...all.types]

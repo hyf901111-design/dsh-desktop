@@ -1180,6 +1180,9 @@ it('computes scoped shares, ties and differences from live buckets without movin
 it('aggregates enablement on the active tab without confusing a count with an authorization',async()=>{
   const {page,run,state,get}=await fixture('plugin')
   try{
+    expect(await run('眼下能用的插件有哪些，算一下占总数的比例')).toMatch(/已启用 2 项.*地图检索.*66\.67%/)
+    expect(await run('现在不可用的插件有哪些，比例呢？')).toMatch(/未启用 1 项.*日历桥接.*33\.33%/)
+    expect(await run('帮我分清楚哪些已开哪些没开，报一下名字，各标清状态哈')).toMatch(/已启用 2 项.*地图检索.*未启用 1 项.*日历桥接/)
     expect(await run('插件中心哪个分类最多，和最少的差几项？')).toMatch(/插件 3 项.*技能 4 项.*技能最多.*应用最少.*相差 3 项/)
     expect(await run('插件和技能这两类相差多少项？')).toMatch(/技能最多.*相差 1 项/)
     await expect(run('插件和技能已启用的哪一类更多？')).rejects.toThrow()
@@ -1830,6 +1833,8 @@ it('verifies every named row before claiming two switches or tasks share a state
 it('subtracts a single named facet on inspection only, keeping the actual filter and intersection',async()=>{
   const {page,run,get,state}=await fixture()
   try{
+    expect(await run('列表里哪条还没做完，分别是什么状态？')).toMatch(/东区晨报（已暂停）.*夜间潮汐（已暂停）.*西区晨报（已开启）/)
+    expect(await run('除了已完成的，其他任务的名字和类型呢？')).toMatch(/东区晨报（组件任务）.*西区晨报（全局任务）/)
     expect(await run('现在总共有多少任务还没做完')).toMatch(/未完成.*5 条/)
     expect(await run('全局里头还有几个没完成的任务？')).toMatch(/全局.*未完成.*3 条/)
     expect(await run('组件任务里除了已暂停的之外还剩几条')).toMatch(/组件.*0 条/)

@@ -182,15 +182,27 @@ function complement(view: InterfaceSnapshot, text: string, witness?: string) {
   const n = population - except
   if (visible > n) throw Error('任务列表已变化，请重新核对')
   const heading = (all ? '全部任务中，' : view.facts.filters ? view.facts.filters + '。' : '') + title + ' ' + n + ' 条'
-  const names = /叫|哪些|哪几|列出|读|念|名称|名字|标题|说一?下.{0,6}哪/u.test(text)
+  const byStatus = /状态|执行情况|运行情况/u.test(text)
+  const byType = /类型|种类/u.test(text)
+  const names = byStatus || byType || /叫|哪[些几条个项]|列出|读|念|名称|名字|标题|说一?下.{0,6}哪/u.test(text)
   if (all && visible !== n)
     return heading + '（当前筛选内 ' + visible + ' 条）' + (names ? '。当前筛选隐藏了部分名称' : '')
   if (!n || !names) return heading
   if (source.names.length !== source.count || source.attributes?.length !== source.count)
     throw Error(heading + '。请缩小范围以核对名称')
-  const labels = source.names.filter(
-    (_, i) => !omit.split('.').every((id) => source.attributes?.[i]?.some((tag) => tag === id)),
-  )
+  // Preserve the original row index. Names are not unique, and excluding
+  // a completed task must not shift the status of the next task.
+  const labels = source.names.flatMap((name, i) => {
+    const tags = source.attributes![i] ?? []
+    if (omit.split('.').every((id) => tags.some((tag) => tag === id))) return []
+    const details: string[] = []
+    for (const field of [...(byType ? [interfaceFields.type] : []), ...(byStatus ? [interfaceFields.status] : [])]) {
+      const found = tags.filter((tag) => Object.hasOwn(field, tag))
+      if (found.length !== 1 || !groupLabels[found[0]!]) throw Error('无法核实每条任务的属性')
+      details.push(groupLabels[found[0]!]!)
+    }
+    return [details.length ? name + '（' + details.join('、') + '）' : name]
+  })
   if (labels.length !== n || labels.length > 6) throw Error(heading + '。请缩小范围以核对名称')
   return heading + '，分别为' + labels.join('、')
 }
