@@ -58,7 +58,8 @@ function edge(text: string) {
     const alias = panes[side].find((k) => text.startsWith(k))
     if (!alias) continue
     const head = text.slice(alias.length).replace(/^(?:的|这|那|一|个|块|儿){0,4}/u, '')
-    const role = /^(侧边栏|侧栏|侧屏|边栏|面板|抽屉|栏|屏)/u.exec(head)?.[0]
+    const role = side==='bottom'&&head.startsWith('控制栏')?'控制栏':
+      /^(侧边栏|侧栏|侧屏|边栏|面板|抽屉|栏|屏)/u.exec(head)?.[0]
     // Speech sometimes joins a demonstrative and its noun. Phonetic
     // matching is confined to this slot after a literal edge. Verbs,
     // constraints and sides must still parse word for word.

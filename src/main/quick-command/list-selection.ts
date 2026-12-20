@@ -86,8 +86,9 @@ const taskFilter =
 const reportColumns =
   /^,?(?:再|然后|顺便|并)?(?:把|将)?((?:名称|名字|标题|类型|状态)(?:(?:和|及|、|跟|与)(?:名称|名字|标题|类型|状态)){0,2})(?:列出来?|列一下|念出来?|告诉我|读出来?|报出来?|展示出来?)(?:就行了?|就可以了?|就好|即可)?$/u
 function filterTasks(scope: string, keep: string[]): Plan | undefined {
-  const match = taskFilter.exec(scope)
-  if (!match || !keep.every((k) => k === 'other' || k === 'query')) return
+  const facetOnly=keep.length&&/^(?:筛选(?:条件)?(?:改成|换成|设为)?)?只(?:看|显示|留|保留)(?:任务)?(状态|类型)(?:等于|是|为)([\p{Script=Han}]{2,7}?)的?$/u.exec(scope)
+  const match = taskFilter.exec(facetOnly?'只显示'+facetOnly[1]+'是'+facetOnly[2]+'的任务':scope)
+  if (!match || !keep.every((k) => ['other','query','status','type'].includes(k))) return
   const [, prefix, attribute, suffix, tail] = match
   if (prefix && suffix) return
   const kind = prefix || suffix
@@ -100,7 +101,7 @@ function filterTasks(scope: string, keep: string[]): Plan | undefined {
       choice = { field, value: id } as Pick
     }
   }
-  if (!choice) return
+  if (!choice||keep.includes(choice.field)) return
   const columns = tail && reportColumns.exec(tail)?.[1]
   if (tail && !columns) return
   // Leave plain existing selectors to their existing resolver.
@@ -160,8 +161,13 @@ export function listSelection(raw: string): Plan | undefined {
   const category = where && option(where[1]!)
   if (where && category?.field !== 'category') return
   if (!guard && !where) return
-  if (guard && !guard.keep.every((k) => k === 'list' || k === 'other')) return
-  const m = search.exec(scope.slice(where?.[0].length ?? 0))
+  if (guard && !guard.keep.every((k) => k === 'list' || k === 'other' || (k === 'categories' && category))) return
+  const rest = scope.slice(where?.[0].length ?? 0)
+  const literal =
+    /^(?:搜(?:索|一下)?|查找|检索)(?:含有?|带有?|包含)([\p{L}\d+._-]{1,12})(?:这个|这几个)?字的(?:条目|记录|项目|结果)?$/u.exec(
+      rest,
+    )
+  const m = search.exec(literal ? '搜“' + literal[1] + '”' : rest)
   if (!m) return
   const term = m[1] ?? m[2] ?? m[3]!
   if (!lit.test(term) || !raw.includes(term) || !safeInterfaceQuery(term) || cancel.test(term)) return
@@ -185,6 +191,7 @@ export function selectedPlan(plan: Plan, view: InterfaceSnapshot) {
   if (resident && (selected?.category !== resident || !fields.category?.includes(resident))) throw Error(invalid)
   for (const key of keep) {
     if ((key === 'integrations' || key === 'scheduled') && view.surface !== key) throw Error(invalid)
+    if((key==='status'||key==='type')&&(!scheduled||!fields[key]?.includes(selected?.[key]??''))) throw Error(invalid)
     if (key.startsWith('switch.') && !fields.category?.includes(key.slice(7))) throw Error(invalid)
   }
   for (const step of steps) {

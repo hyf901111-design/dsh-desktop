@@ -25,7 +25,7 @@ const plain = (s: string) => s.normalize('NFKC').replace(/[\s,。!、]/gu, '')
 const linker =
   /^(?:就行|就好|即可|请你?|麻烦你?|帮我|替我|给我|再|也|就|先|把|将|然后|同时|还要|另外|这次|现在|当前|这里|这些|那些|那|的|吧|啊|呀|哈|哦|呗){0,8}/u
 const resetFields = '(?:筛选(?:条件|项)?|过滤(?:条件|项)?)'
-const queryField = '(?:搜索(?:框|栏|词|内容|条件|关键[词字])?|关键[词字])'
+const queryField = '(?:搜索(?:[框栏](?:[里中]的?(?:内容|文字|关键[词字]))?|词|内容|条件|关键[词字])?|关键[词字])'
 const targets =
   '(?:' +
   resetFields +
@@ -38,7 +38,7 @@ const targets =
   '|' +
   queryField +
   ')'
-const remove = '(?:清空|清掉|清除|重置|去掉)'
+const remove = '(?:清空|清掉|清除|清干净|重置|去掉)'
 const clearing = new RegExp(
   '^(?:(' +
     targets +
@@ -119,7 +119,10 @@ function parse(raw: string, prefix: boolean): Envelope | undefined {
         tab = category(change[1]!)
         if (!tab) return
         action = 'select'
-      } else action = /筛选|过滤/u.test(clear![0]) ? 'reset' : 'clear'
+      } else {
+        action = /筛选|过滤/u.test(clear![0]) ? 'reset' : 'clear'
+        if (action === 'clear' && /清干净|搜索[框栏][里中]/u.test(clear![0])) only = 'search'
+      }
     } else if (rest) {
       if (complete) return
       complete = true

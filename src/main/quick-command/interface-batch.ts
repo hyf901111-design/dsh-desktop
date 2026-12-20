@@ -466,6 +466,18 @@ export function batchWitness(steps: InterfaceChange[], before: InterfaceSnapshot
 // Resolve one verified file property with explicit invariants. The full
 // filter is copied from the live view, then the receipt is compared against
 // the full planned filter, including fields the speaker left untouched.
+// A file browser exposes three independent controls. Parse each
+// complete clause before producing one filter; never apply a prefix.
+function fileClause(text:string){
+  const body=text.replace(politeStart,'')
+    .replace(/^筛选?(?:出)?(手动上传|会话生成|当前会话|全部来源)的?(?:文件)?$/u,'来源改成$1')
+    .replace(/^(来源|格式)选(?!到|择|回)/u,'$1改成')
+    .replace(/^(?:文件|列表)?排序(?:方式|顺序)?(?:改|换|设置?|调整?)(?:成|回|为|到)?按(?:照)?(?:文件)?(大小|体积|更新日期|更新时间|名称|文件名)$/u,'按$1排序')
+    .replace(/^(?:文件|列表)?排序(?:方式|顺序)?(?:改|换|设置?|调整?)(?:成|回|为|到)(?=按)/u,'')
+    .replace(/^筛选(?=(?:来源|格式)(?:只留|只看|只要|改成|换成))/u,'')
+  const action=parseAtom(body,'knowledge')
+  if(action?.exact&&!action.cell.keep&&['sources','formats','sort'].includes(action.cell.field))return action.cell
+}
 function fileAssignment(raw:string){
   if(raw.length>112||!/(?:保留|保持|维持|照旧|别|不)/u.test(raw))return
   // Leave existing sort-only pairs to viewForm. It corroborates a
@@ -481,29 +493,44 @@ function fileAssignment(raw:string){
   const insert=/^(?:加上|再加|加一?个|增加|添加)(手动上传|会话生成|[a-zA-Z]{2,14}|图片|音频|视频)的?(来源|格式)(?:筛选|条件|过滤){0,2}$/u.exec(head)
   const clear=/^(?:清空|清除|去掉|移除|重置)(?:文件)?(来源|格式)的?(?:筛选|条件|限制|过滤){0,2}$/u.exec(head)
   const expr=insert?insert[2]+'改成'+insert[1]:clear?clear[1]+'改成全部':head.replace(/^(?:文件|列表)?排序(?:方式|顺序)?(?:改|换|设置?|调整?)(?:成|回|为|到)(?=按)/u,'')
-  const action=parseAtom(expr.replace(/^筛选(?=(?:来源|格式)(?:只留|只看|只要|改成|换成))/u,''),'knowledge')
-  if(!action?.exact||action.cell.keep||!['sources','formats','sort'].includes(action.cell.field))return
-  const field=action.cell.field
-  if(insert && (field!==(insert[2]==='来源'?'sources':'formats')||action.cell.id==='all'))return
-  if(!parsed.keep.every(k=>k==='other'||(k==='list'&&field==='sort')||(['sources','formats','sort','query'].includes(k)&&k!==field)))return
-  return {cell:action.cell,add:!!insert,keep:parsed.keep,expected:expected?.cell}
+  const parts = expr.split(/[,;。](?:然后|再|同时|并且)?|(?:然后|同时|并且)/u)
+  if (parts.length > 3 || ((insert || clear) && parts.length > 1)) return
+  const cells: Cell[] = []
+  for (const part of parts) {
+    const cell = fileClause(part)
+    if (!cell || cells.some((c) => c.field === cell.field)) return
+    if (insert && (cell.field !== (insert[2] === '来源' ? 'sources' : 'formats') || cell.id === 'all')) return
+    if (
+      !parsed.keep.every(
+        (k) =>
+          k === 'other' ||
+          (k === 'list' && cell.field === 'sort') ||
+          (['sources', 'formats', 'sort', 'query'].includes(k) && k !== cell.field),
+      )
+    )
+      return
+    cells.push(cell)
+  }
+  if (!cells.length) return
+  return { cells, add: !!insert, keep: parsed.keep, expected: expected?.cell }
 }
 
 function applyFileAssignment(change:NonNullable<ReturnType<typeof fileAssignment>>, base:KnowledgeFilter){
-  const {cell,add,expected}=change
+  const {cells,add,expected}=change
   if(expected){
     const selected=expected.field==='formats'?base.formats:base.sources
     if(expected.id==='all'?selected?.length:selected?.length!==1||selected[0]!==expected.id)
       throw Error('当前文件筛选和要保留的条件不符，未修改列表')
   }
-  const active=cell.field==='formats'?base.formats:base.sources
-  const cells=add&&active?.length?[...new Set([...active,cell.id])].map(id=>({field:cell.field,id})):[cell]
+  const first=cells[0]!
+  const active=first.field==='formats'?base.formats:base.sources
+  if(add&&active?.length)return formFilter(base,[...new Set([...active,first.id])].map(id=>({field:first.field,id})))
   return formFilter(base,cells)
 }
 
 export function constrainedFiles(raw:string) {
   if(keywordConditions(raw))return '按关键词和文件属性筛选当前列表'
-  if(fileAssignment(raw))return '更改文件的单项显示条件'
+  if(fileAssignment(raw))return '更改文件的显示条件'
   if(raw.length>110||!fileConstraint.test(raw.replace(/[\s,，。！!]/gu,'')))return
   const terms=scan(raw,'knowledge')
   if(Array.isArray(terms)&&terms.some(t=>t.cell.keep)&&terms.every(t=>t.exact&&['sources','formats','sort'].includes(t.cell.field)))

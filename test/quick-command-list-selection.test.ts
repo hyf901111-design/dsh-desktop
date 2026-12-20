@@ -4,7 +4,9 @@ import { envelopePlan, listEnvelope } from '../src/main/quick-command/list-envel
 import { listProjection } from '../src/main/quick-command/list-selection'
 import { inspectHiddenName } from '../src/main/quick-command/scene-records'
 import { inspectNames } from '../src/preload/command-row-inspection'
-import { batchWitness } from '../src/main/quick-command/interface-batch'
+import { appearanceRequest, layoutProgram } from '../src/main/quick-command/scene-properties'
+import { guardedSize } from '../src/main/quick-command/scene-constraints'
+import { batchWitness, libraryBatch, constrainedFiles } from '../src/main/quick-command/interface-batch'
 
 function tools(): InterfaceSnapshot {
   return {
@@ -138,4 +140,58 @@ it('only returns the unique exact match from the owning category on a token-boun
       signal,
     ),
   ).rejects.toThrow(/变化/)
+})
+
+it('binds a task restriction to an actual, disjoint selector and checks it after changing the other field', () => {
+  const watch = tasks()
+  const source = '筛选改成只看类型是全局的，状态可别换'
+  const plan = envelopePlan(source, source.replace('，', ''), watch)!
+  expect(plan.steps).toEqual([{ field: 'type', value: 'global' }])
+  expect(
+    batchWitness(plan.steps, watch)({ ...watch, selected: { type: 'global', status: 'enabled' } }, plan.steps[0]!),
+  ).toBe(false)
+  expect(listEnvelope(source.replace('状态', '类型'))).toBeUndefined()
+  expect(() => envelopePlan(source, source.replace('全局', '组件'), watch)).toThrow()
+  expect(() => envelopePlan(source, source, { ...watch, selected: { type: 'all' } })).toThrow()
+  expect(envelopePlan('把搜索栏中的文字清干净', undefined, watch)?.steps).toEqual([{ field: 'search', value: '' }])
+  expect(listEnvelope('把搜索栏里的文字清干净，哦别')).toBeUndefined()
+})
+
+it('searches an explicit literal only in the named resident category and leaves unrelated filters intact', () => {
+  const t = '在技能分类里搜带潮字的，其他分类别碰'
+  expect(envelopePlan(t, t, tools())?.steps).toEqual([{ field: 'search', value: '潮' }])
+  expect(() => envelopePlan(t, t, { ...tools(), selected: { category: 'apps' } })).toThrow()
+  expect(() => envelopePlan(t, t.replace('潮', '风'), tools())).toThrow()
+  expect(listEnvelope(t + '，后来想想算了')).toBeUndefined()
+})
+
+it('keeps required shell properties separate from targeted panels, facets and card dimensions', () => {
+  expect(appearanceRequest('把外观换成深色，左边最近使用的千万别乱改')?.locked?.required).toEqual(['recent'])
+  expect(layoutProgram('底部控制栏收起，右侧的标签页可别动')?.locked?.required).toEqual(['tabs'])
+  expect(guardedSize('将告警窗口高度拉到420，别改它的宽度')).toMatchObject({
+    axis: 'height',
+    amount: '420',
+    keep: ['width'],
+  })
+  expect(guardedSize('将告警窗口高度拉到420，别改它的高度')).toBeUndefined()
+  expect(guardedSize('将告警窗口高度拉到420，别改')).toBeUndefined()
+  expect(appearanceRequest('把外观换成深色，主题别换')).toBeUndefined()
+})
+
+it('resolves a single file filter transaction in the presence of one or more unchanged fields', () => {
+  const t = '排序改按更新时间，来源选会话生成，格式那边千万别动'
+  const before = { formats: ['pdf'], sources: ['upload'], query: '星图' } as const
+  const base = { ...before, formats: ['pdf' as const], sources: ['upload' as const] }
+  expect(libraryBatch(t, t, base)).toEqual({
+    formats: ['pdf'],
+    sources: ['generated'],
+    query: '星图',
+    sort: 'updatedAt',
+    ascending: false,
+  })
+  expect(base).toEqual(before)
+  expect(() => libraryBatch(t, t.replace('会话生成', '手动上传'), base)).toThrow()
+  expect(constrainedFiles(t.replace('格式那边', '来源那边'))).toBeUndefined()
+  expect(constrainedFiles(t.replace('排序改按更新时间', '来源选手动上传'))).toBeUndefined()
+  expect(constrainedFiles(t + '，顺便打开文件')).toBeUndefined()
 })
