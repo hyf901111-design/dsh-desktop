@@ -242,3 +242,27 @@ it('keeps the time of the first partial across streaming recognition for an expl
     t.c.dispose()
   }
 })
+
+it('times a follow-up at the first spoken reference to a mark rather than at an earlier filler or a later final', async () => {
+  const ui = { anticipate: vi.fn(), run: vi.fn(async (_arg: unknown) => '已标出') }
+  const t = control(ui)
+  try {
+    t.emit({ type: 'partial', text: '嗯，那' })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    const start = Date.now()
+    t.emit({ type: 'partial', text: '嗯，那刚才你圈出来的那个' })
+    const end = Date.now()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    const text = '嗯，那刚才你圈出来的那个怎么用'
+    t.emit({ type: 'partial', text })
+    t.speak(text, async () => text)
+    await vi.waitFor(() => expect(ui.run).toHaveBeenCalledTimes(1))
+    const req = ui.run.mock.calls[0]![0] as { heardAt: number; readOnly: boolean }
+    expect(req.heardAt).toBeGreaterThanOrEqual(start)
+    expect(req.heardAt).toBeLessThanOrEqual(end)
+    expect(req.readOnly).toBe(true)
+    expect(t.run).not.toHaveBeenCalled()
+  } finally {
+    t.c.dispose()
+  }
+})

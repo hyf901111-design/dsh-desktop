@@ -13,7 +13,7 @@ import { deniedWork, inquiryOnly, namedModes, sameBinding, workAdmission, workCa
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
 import type { ClientInterface, InterfaceCommand } from './client-interface'
-import { guideIntent,interruptPrefix } from './guide-intent'
+import { guideIntent,guideReference,interruptPrefix } from './guide-intent'
 import { pairedPanel } from './interface-series'
 import { pairedInspection, protectedInterfaceRead } from './interface-speech'
 import { canvasIntent } from './canvas-intent'
@@ -69,6 +69,7 @@ export class CommandController {
   private utterance: 'partial' | 'interrupted' | 'cancelled' | undefined
   private cue?:InterfaceCommand['preview']
   private heardAt?:number
+  private markedAt?:number
   private failureRevision = 0
   private previewRevision = 0
   private pressed = false
@@ -174,7 +175,7 @@ export class CommandController {
     this.capture = undefined
     this.utterance = undefined
     this.cue=undefined
-    this.heardAt=undefined
+    this.heardAt=this.markedAt=undefined
     this.abortRecognition()
     this.intent.reset()
     this.loudFrames = 0
@@ -202,7 +203,7 @@ export class CommandController {
         if(event.type==='input-incomplete'||this.utterance==='partial')this.workspace?.invalidateUndo?.()
         this.utterance = undefined
         this.cue=undefined
-        this.heardAt=undefined
+        this.heardAt=this.markedAt=undefined
         this.game.release()
         if (event.type !== 'input-incomplete') this.abortRecognition()
         this.intent.reset()
@@ -222,6 +223,10 @@ export class CommandController {
         if (this.utterance === 'cancelled') return
         if (this.utterance !== 'interrupted' && this.brakeOnSpeech(event.text)) return
         this.heardAt??=Date.now()
+        // A previous turn may finish marking a control during a filler
+        // such as “嗯，那…”. Bind to the first actual reference to the
+        // mark, while a moving mouse stays bound to the entire utterance.
+        if(this.markedAt===undefined&&guideReference(event.text)==='highlight')this.markedAt=Date.now()
         if (this.utterance !== 'interrupted') this.utterance = 'partial'
         // While listening, narrow only against the visible, fixed-role index.
         // This hint can veto a changed target, never authorize a click.
@@ -231,14 +236,14 @@ export class CommandController {
       case 'cancelled': this.clearSpeech(); break
       case 'utterance': {
         const preview = this.cue
-        const heardAt=this.heardAt??Date.now()
+        const heardAt=(guideReference(event.text)==='highlight'?this.markedAt:this.heardAt)??Date.now()
         const cancelled =
           this.utterance === 'cancelled' ||
           ((this.utterance === 'interrupted' || this.brakeOnSpeech(event.text)) &&
             !(this.execution.clientFocused?.() && this.clientUI && guideIntent(event.text)))
         this.utterance = undefined
         this.cue=undefined
-        this.heardAt=undefined
+        this.heardAt=this.markedAt=undefined
         if (cancelled && !stopCommand(event.text) && !endListening(event.text)) {
           this.loudFrames = 0
           this.update({speech:'listening',level:0})
@@ -308,7 +313,7 @@ export class CommandController {
         !this.execution.clientFocused?.() || !interruptAtStart(words)) return false
     this.utterance='interrupted'
     this.cue=undefined
-    this.heardAt=undefined
+    this.heardAt=this.markedAt=undefined
     this.workspace?.invalidateUndo?.()
     this.tableTopic=undefined
     this.cancelTasks()

@@ -413,3 +413,28 @@ it('keeps instructions attributed to another speaker outside client review', () 
     expect(review).not.toHaveBeenCalled()
   }
 })
+
+it('streams a closed, deictic client prefix without admitting it as an operation or accepting arbitrary continuations', () => {
+  const s = new VoiceIntent()
+  for (let i = 0; i < 6; i++) s.level(0.7)
+  const q = '我鼠标指着的这个按钮'
+  expect(s.canStream(q, true, () => false)).toBe(true)
+  expect(s.canStream('刚才你圈出来的那个', true, () => false)).toBe(true)
+  for (const text of [q, '你刚才标出的这个图标']) {
+    expect(s.canStream(text, false, () => false)).toBe(false)
+  }
+  for (const text of [
+    q + '后面是验证码',
+    '他叫我看' + q,
+    '先别管' + q,
+    '我鼠标刚动了一下',
+    '那刚才你说的是什么',
+    '要是' + q + '坏了咋办',
+  ]) {
+    expect(
+      s.canStream(text, true, () => false),
+      text,
+    ).toBe(false)
+  }
+  expect(s.accept(q, 1000, undefined, false, undefined, true, () => false)).toBeUndefined()
+})

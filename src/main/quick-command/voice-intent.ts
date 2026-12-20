@@ -1,5 +1,5 @@
 import { canvasIntent } from './canvas-intent'
-import { guideIntent,guidanceBody } from './guide-intent'
+import { guideIntent,guidanceBody,guidePrefix } from './guide-intent'
 import { controlWords } from './workspace-speech'
 import { preservesOtherFields } from './workspace-fields'
 import { calculationQuestion } from './workspace-questions'
@@ -232,7 +232,7 @@ export class VoiceIntent {
     if(preferClient&&preservesOtherFields(request)&&work?.(request)&&!physical.test(body)&&!vetoSpeech(body))return true
     if (vetoSpeech(body) || physical.test(body) ||
         /不要|不用|(?<![分差类级特区识个])别(?!太|的(?:都)?(?:照旧|保持原样|不变|原封不动))|(?<!能)不能|禁止|如果|不许|密码|验证码|支付|删除|发送|授权|转账|提交/u.test(body)) return false
-    if(preferClient && work?.(request))return true
+    if(preferClient && (work?.(request)||guidePrefix(request)))return true
     // Start sending speech while the named destination is still forming.
     // Do not relax the local veto or accept a partial as an instruction.
     if (preferClient && !question.test(body) && !narration.test(body) &&
