@@ -1023,3 +1023,48 @@ it.each(['cancel', 'manual', 'wrongField', 'wrongCount', 'unconfirmed', 'swapped
     expect(board.state).toEqual(before)
   },
 )
+
+it('grounds titles that contain property names, keeping phonetic evidence read-only and edits atomic', async () => {
+  const { run, board, model } = setup()
+  const node = (id: string) => board.state.artifacts.find((n) => n.id === id)!
+  node('a').title = '身高分布'
+  node('c').title = '载重'
+  expect(
+    await run('帮我看看身高分布这个卡片的当前宽度是多少呀？', '帮我看看身高分布这个卡片的当前宽度是多少呀'),
+  ).toMatch(/身高分布.*宽 380/)
+  expect(await run('查一下载重这张卡片现在的高度是多少', '查一下再种这张卡片现在的高度是多少')).toMatch(/载重.*高 180/)
+  await expect(run('把载重的高度调整到一百九十像素', '把再种的高度调整到190像素')).rejects.toThrow()
+  expect(node('c').height).toBe(180)
+  node('d').title = '再种'
+  await expect(run('查一下载重这张卡片现在的高度是多少', '查一下再种这张卡片现在的高度是多少')).rejects.toThrow()
+  await expect(run('把载重和身高分布的宽度都调到五百像素')).rejects.toThrow()
+  await expect(run('把载重和身高分布的宽度都调到410像素', '把载重的宽度都调到410像素')).rejects.toThrow()
+  await expect(
+    run('把载重和身高分布的宽度都调到410像素', '把载重和身高分布的宽度都调到410像素', true),
+  ).rejects.toThrow()
+  expect(await run('把载重和身高分布的宽度都调到410像素', '把载重和身高分布的宽度都调到四百一十像素')).toMatch(
+    /载重.*410.*身高分布.*410/,
+  )
+  expect([node('a').width, node('c').width]).toEqual([410, 410])
+  await expect(run('把载。重的高度改成200像素就可以了')).rejects.toThrow()
+  await expect(run('把载重的高度改成2，00像素')).rejects.toThrow()
+  expect(await run('把载。重的高度改成200像素就可以了', '把载重的高度改成200像素就可以了')).toMatch(/载重.*200/)
+  expect(node('c').height).toBe(200)
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(2)
+  expect(model).not.toHaveBeenCalled()
+})
+it('uses the interpreter for a masked spatial question only, calculates the answer locally and rechecks after inference', async () => {
+  const { run, board, model } = setup()
+  const question = '看板上门店客流和退货原因中间的空隙有多大啊？'
+  model.mockResolvedValueOnce('"gap"')
+  expect(await run(question)).toMatch(/门店客流.*退货原因.*70 像素/)
+  expect(model.mock.calls[0]![0]).not.toMatch(/门店客流|退货原因|380/)
+  model.mockResolvedValueOnce('{"op":"set","width":901}')
+  await expect(run(question)).rejects.toThrow()
+  model.mockImplementationOnce(async () => {
+    board.state.artifacts[1]!.x += 20
+    return '"alignment"'
+  })
+  await expect(run('这两张卡片门店客流和退货原因是不是对齐了？')).rejects.toThrow(/变化/)
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(0)
+})

@@ -127,12 +127,12 @@ async function resolveFacts(text:string,view:InterfaceSnapshot,interpret:Interpr
 }
 
 export class ClientInterface {
-  private readonly board=new BoardControls()
+  private readonly board:BoardControls
   private readonly list=new ListInspection()
   private readonly results=new ResultContext()
   private retained?:ReturnType<typeof confirmedSearch>
   private readonly library:LibraryHistory={}
-  constructor(private probe:InterfaceProbe,private navigate:Navigate,private current:()=>boolean,private interpret?:Interpret,private port?:ViewPort,private live?:LiveScene){}
+  constructor(private probe:InterfaceProbe,private navigate:Navigate,private current:()=>boolean,private interpret?:Interpret,private port?:ViewPort,private live?:LiveScene){this.board=new BoardControls(interpret)}
 
   private question?:LiteralQuestion
   private layout?:{
