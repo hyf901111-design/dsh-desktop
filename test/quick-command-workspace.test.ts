@@ -2057,6 +2057,7 @@ it('binds a pointed template field by ID and role and keeps other paragraphs, st
   const origin = f.view(1)
   const heard = await pointing(f, '帮我看看我鼠标指着的文本框里副标题写的什么，字号是多少？')
   expect(heard).toContain('外勤准备')
+  expect(await pointing(f, '把指针下面这段文字念给我听')).toContain('外勤准备')
   expect(heard).toContain('18')
   await pointing(f, '把刚才你圈出来的副标题改成观测安排')
   const after = f.view(1)
@@ -2093,6 +2094,10 @@ it('uses a pointed cell rather than the selection, checks both transcripts, refu
     range: 'A1',
     spot: change && ++n > 1 ? { ...spot, token: 'recycled' } : spot,
   }))
+  expect(await pointing(f, '能帮我核对一下光标底下这个单元格吗？')).toContain('B3')
+  await expect(pointing(f, '鼠标下面下一行的那个格子是多少')).rejects.toThrow()
+  await expect(pointing(f, '指针下面这个单元格的上一行是多少')).rejects.toThrow()
+  await expect(pointing(f, '把我指针下面这个单元格改成42')).rejects.toThrow()
   const first = await pointing(f, '读一下鼠标指的这个单元格里的数值')
   expect(first).toContain('B3')
   expect(first).toContain('27')

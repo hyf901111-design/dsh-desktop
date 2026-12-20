@@ -11,7 +11,7 @@ export type OfficeReference = {
 }
 
 const pointer =
-  /(?:(?:我|我的)?(?:鼠标|光标|指针)(?:现在|目前|正|正好|正在|刚好)?(?:停在|悬停在|所?在|放在|放到|指[着向到的]?|指向了|所在)|我(?:现在|正|正在)?指[着向的])的?/u
+  /(?:(?:我|我的)?(?:鼠标|光标|指针)(?:现在|目前|正|正好|正在|刚好)?(?:底下|下方|下面|正下方|停在|悬停在|所?在|放在|放到|指[着向到的]?|指向了|所在)|我(?:现在|正|正在)?指[着向的])的?/u
 const marked =
   /(?:(?:刚刚|刚才|方才|上次)(?:你|给我)?|你(?:刚才|刚刚))(?:给我|帮我)?(?:圈|框|标|指)(?:出来|起来|过|出|上|到|明)?的/u
 const cell = /(?:单元格|格子|[这那一]格|[这那]一个格|这数|这个数|这个值|什么数(?:字|值)?(?!据|量)|公式)/u
@@ -79,6 +79,18 @@ export function officeReference(raw: string): OfficeReference | undefined {
   const s = flat(raw)
   if (blocked.test(s) || pointer.test(s) === marked.test(s)) return
   const source = pointer.test(s) ? 'point' : 'mark'
+  // “Under the pointer” means a hit test, never a relative offset from
+  // the selected object. Refuse adjacent rows and any implied placement.
+  const under = /(?:鼠标|光标|指针)(?:现在|目前|正|正好|正在|刚好)?(?:底下|下方|下面|正下方)/u.exec(s)
+  if (
+    under &&
+    (replace.test(s) ||
+      /[上下左右前后旁邻](?:[一两二三四五六七八九十0-9]+|边|侧|隔|面第[一二三四五六七八九十0-9]+)?(?:行|格|列|页|个|段)/u.test(s.slice(under.index + under[0].length)) ||
+      !/^(?:的)?(?:这|那)(?:一?个|一)?(?:单元格|格子?|行字|段(?:文字)?|文字|文本框|文字框|副?标题|小标题|正文)/u.test(
+        s.slice(under.index + under[0].length),
+      ))
+  )
+    return
   const parts = s.split(replace)
   const base = parts[0]!
   const sheet = cell.test(base)
