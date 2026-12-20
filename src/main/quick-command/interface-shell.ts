@@ -78,13 +78,13 @@ export function isolatedOrder(raw:string) {
 // A status question may contain imperative-looking words ("展开收起").
 // It can project observations, never authorize even one action.
 export function shellFacts(raw: string): InterfaceFact[] | undefined {
-  if (raw.length > 105 || !/[左右底下侧]/u.test(raw)) return
+  if (raw.length > 105 || !/[左右底下侧]|界面|外观|主题/u.test(raw)) return
   const text = clean(raw)
     .replace(/[？?]/gu, '')
     .replace(opening, '')
     .replace(end, '')
     .replace(
-      /^(?:看一?下|看看|问一?下|问问|瞧瞧|瞅瞅|查一?下|读一?下|核对一?下|告诉我|想知道|请问|确认一?下)?(?:这会儿|此刻|目前|当前|现在|刚才)?/u,
+      /^(?:我)?(?:看一?下|看看|问一?下|问问|瞧瞧|瞅瞅|查一?下|读一?下|核对一?下|告诉我|想知道|请问|确认一?下)?(?:这会儿|此刻|目前|当前|现在|刚才)?/u,
       '',
     )
   // Parse each independently addressed property before dropping a
@@ -127,7 +127,31 @@ export function shellFacts(raw: string): InterfaceFact[] | undefined {
 }
 
 function singleProperty(text: string): InterfaceFact[] | undefined {
-  const body = text.replace(end, '')
+  const body = text.replace(end, '').replace(/的布$/u, '的不')
+  // Questions may suggest a state. Return the actual value even when
+  // that suggestion is false, including an active resident tab.
+  if (
+    /^(?:界面|客户端|外观|主题)(?:的)?(?:主题|模式|外观)?(?:是|用的|用的是)?(?:亮|暗|浅|深)(?:的|色|色模式)?(?:还是|或)(?:亮|暗|浅|深)(?:的|色|色模式)?$/u.test(
+      body,
+    )
+  )
+    return ['theme']
+  if (
+    rightSide.test(body) &&
+    /^(?:现在|目前|当前)?(?:还|仍然|已经)?(?:在|是|停在|显示的?)(?:知识库|工作|对话|文件)(?:页面|页签|页|标签页)?(?:吗|吧|对吧?|对不对|是不是|没错吧?)$/u.test(
+      text.replace(rightSide, ''),
+    )
+  )
+    return ['tab']
+  const ordering = /^左[侧边](?:栏|侧栏|边栏)?的?(.{2})(?:列表)?是?(.)(.{1,2}?)(.{1,2}?)的?$/u.exec(body)
+  if (
+    ordering &&
+    sameLabel(ordering[1]!, '会话') &&
+    ['按', '用'].some((w) => sameLabel(w, ordering[2]!)) &&
+    ['啥', '什么', '怎样', '哪种'].some((w) => sameLabel(w, ordering[3]!)) &&
+    ['排', '排序', '排列', '分组', '显示'].some((w) => sameLabel(w, ordering[4]!))
+  )
+    return ['order']
   // A singular active page and a list of open tabs are different facts.
   // In particular a conjunction introducing another pane is not "all tabs".
   if(rightSide.test(body)&&/^(?:这会儿|现在|当前|目前)?(?:显示|看|选中|停在|打开|激活|切到)(?:着|的)?(?:是|在)?哪(?:一|个|一个|一张)?(?:页|个页签|页签|标签页|选项卡)$/u.test(body.replace(rightSide,'')))return ['tab']

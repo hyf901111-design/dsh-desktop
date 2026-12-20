@@ -27,7 +27,7 @@ import { factsFor, interfacePlan, interfaceVeto, previousShellFields, type Inter
 import { fileQuestion } from './interface-file-fields'
 import { checkedSearch } from './interface-search'
 import { nativeCandidate, runNativeView, type InterfaceCommand, type ViewPort, type LibraryHistory } from './interface-native'
-import { appearanceRequest } from './scene-properties'
+import { appearanceRequest,watchLayout } from './scene-properties'
 export type { InterfaceCommand } from './interface-native'
 import { classify, selectOption, spokenOption, sameSpokenViewCommand, type Interpret } from './interface-choice'
 type Navigate = (target:InterfaceNavigation, signal:AbortSignal)=>Promise<void>
@@ -216,6 +216,7 @@ export class ClientInterface {
     const category=readCategory(text,local)
     let view=await this.probe(inspection?.prior?{token:inspection.prior.token}:category?{readCategory:category}:{},signal)
     check()
+    const program=watchLayout(text,local,view)
     const scheme = appearanceRequest(text)
     const peer = local ? appearanceRequest(local) : scheme
     if (scheme || peer) {
@@ -357,7 +358,7 @@ export class ClientInterface {
     const counted=!batch&&local&&!request.readOnly&&['scheduled','integrations'].includes(view.surface)&&view.fields.search&&
         countedViewSearch(text,local,view.groups?.results?.names??[])
     const clear=!batch&&local&&!request.readOnly&&clearInCurrentGroup(text,local,view)
-    const {steps,facts,needsOption}:InterfacePlan=scopedTerms?{steps:scopedTerms,facts:['filters','count','search']}:slot
+    const {steps,facts,needsOption}:InterfacePlan=program?{steps:program.steps,facts:[]}:scopedTerms?{steps:scopedTerms,facts:['filters','count','search']}:slot
       ? {steps:slot.then?[slot.change,slot.then]:[slot.change],facts:slot.report?factsFor(interfaceLabels(slot.report),view):[]}
       : counted||clear
       ? {steps:[{field:'search',value:counted||''}],facts:clear?['filters']:[]}
@@ -507,6 +508,7 @@ export class ClientInterface {
           if (verify && !verify(view,step)) throw Error(blocked)
         }
         check()
+        program?.verify(view)
         // A later layout operation can implicitly reset an earlier one.
         // Stop at the first divergence and report the observed state.
         if(steps.length>1&&view.shell)for(const prior of steps){

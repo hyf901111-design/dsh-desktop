@@ -2018,3 +2018,43 @@ it('remembers a pointed document even when both finals drop the reference', asyn
     f.panel.dispose()
   }
 })
+
+it('holds an explicit panel protection until it has a subject and a complete final without losing the restriction', async () => {
+  const head = '先展开左侧栏，收起下面的面板'
+  for (const variant of ['complete', 'dropped', 'withdraw', 'quote', 'retract']) {
+    const binding = { mode: 'home', sessionId: 'same', generation: '17', ownerAccountId: 'demo' }
+    const run = vi.fn(async () => 'ok')
+    const f = commandCapture({ workspace: { current: () => binding, run: vi.fn() }, ui: { run } })
+    try {
+      startPhrase(f, head)
+      const stream = f.turns[0]!
+      await vi.waitFor(() => expect(stream.frames).toHaveLength(1))
+      f.emit({ type: 'partial', text: head + '，右边先别' })
+      f.emit({ type: 'command-frame', commandPcm: Buffer.alloc(3200, 2) })
+      expect(stream.signal.aborted).toBe(false)
+      expect(stream.frames).toHaveLength(1)
+      const term = {
+        complete: '，右边先别动',
+        dropped: '',
+        withdraw: '，右边先别动算了',
+        quote: '，右边先别动是同事说的',
+        retract: '，先别动',
+      }[variant]!
+      const full = head + term
+      f.emit({ type: 'partial', text: full })
+      pause(f, full)
+      if (variant === 'complete') {
+        await vi.waitFor(() => expect(stream.finished).toBe(true))
+        expect(run).not.toHaveBeenCalled()
+        stream.receive({ type: 'final', text: full })
+        await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+      } else {
+        await vi.waitFor(() => expect(stream.signal.aborted).toBe(true))
+        expect(run).not.toHaveBeenCalled()
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {
+      f.panel.dispose()
+    }
+  }
+})
