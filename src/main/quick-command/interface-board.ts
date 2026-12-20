@@ -1,4 +1,4 @@
-import { namedMeasures } from './scene-measure'
+import { namedMeasures,readLastGroup,groupQuestion } from './scene-measure'
 import type { Interpret } from './interface-choice'
 import { clarifySelectedTitle, resolveCanvas } from './canvas-address'
 import { boardRename,boardFieldCheck,boardRanking,projectRank,receiptQuestion,boundedTitle,groupUndo } from './interface-board-scope'
@@ -67,7 +67,7 @@ function recentProperty(text:string) {
 
 export function boardCandidate(raw:string) {
   const text=raw.replace(/[\s，,。]+/gu,'')
-  if(boardRename(raw)||sizeRelation(raw)||boardRanking(text)||boardFieldCheck(text)||receiptQuestion(text)||recentCardQuestion(text)||namedMeasurement(text)||undoBoard(text)||implicitTitle(text)||comparesCards(text)||recentProperty(text)||selectedProperty(text))return true
+  if(groupQuestion(raw)||boardRename(raw)||sizeRelation(raw)||boardRanking(text)||boardFieldCheck(text)||receiptQuestion(text)||recentCardQuestion(text)||namedMeasurement(text)||undoBoard(text)||implicitTitle(text)||comparesCards(text)||recentProperty(text)||selectedProperty(text))return true
   return (board.test(text)||directProperty(text)||spatialReference(text)||!!possibleCorner(text)||/^(?:请|帮我|给我|麻烦|把)*(?:选中|选的|被选中|当前选中)(?:的|这)[个张块]/u.test(text))&&
     !/侧[边栏屏]|侧面板|会话列表|定时任务|插件|知识库|浏览器|切换到|进入|新建|创建|打开看板|回到/u.test(text)&&
     (asking.test(text)||action.test(text)||spatialReference(text)&&/没错|正确|对吗|确认|核实|宽高/u.test(text)||!!boardMeasurement(text)||!!undoTarget(text))
@@ -484,7 +484,11 @@ export class BoardControls {
   private readonly history=new BoardHistory()
   private lastEdit?:LastEdit
   private previous?:{binding:WorkBinding;revision:string;actionId:string;op:'arrange'|'update'|'dimensions';fields:string[];originals:Map<string,Card>}
-  forgetTarget(){this.lastEdit=undefined}
+  private focus?:{binding:WorkBinding;revision:string;selection:string[];ids:string[];at:number}
+  private remember(binding:WorkBinding,view:Board,ids:string[]){
+    if(ids.length&&ids.length<=6)this.focus={binding,ids,revision:view.revision,selection:[...view.selectedIds],at:Date.now()}
+  }
+  forgetTarget(){this.lastEdit=undefined;this.focus=undefined}
   leave(){this.forgetTarget();this.history.clear();this.previous=undefined}
   async run(lease:WorkLease,request:InterfaceCommand,signal:AbortSignal) {
     const {binding,text}=request
@@ -493,26 +497,37 @@ export class BoardControls {
     const before=await inspect(lease)
     signal.throwIfAborted()
     this.history.synchronize(binding,before)
-    const projected = await namedMeasures(before,text,local,dimension,this.interpret,signal,()=>inspect(lease)) ?? resolveCanvas(
-      before,
-      text,
-      local,
-      dimension,
-      this.previous &&
-        sameBinding(this.previous.binding, binding) &&
-        this.previous.revision === before.revision &&
-        this.previous.actionId === before.undoActionId
-        ? {
-            ...this.previous,
-            fresh:
-              !!this.lastEdit &&
-              this.lastEdit.revision === before.revision &&
-              sameBinding(this.lastEdit.binding, binding) &&
-              Date.now() - this.lastEdit.at < 90_000,
-          }
-        : undefined,
-      !request.readOnly && before.writable && !request.confirmed ? binding : undefined,
-    )
+    const focus = this.focus
+    this.focus = undefined
+    const sameView =
+      focus &&
+      sameBinding(focus.binding, binding) &&
+      focus.revision === before.revision &&
+      Date.now() - focus.at < 30_000 &&
+      isDeepStrictEqual(focus.selection, before.selectedIds)
+    const projected =
+      readLastGroup(before, text, local, sameView ? focus.ids : undefined) ??
+      (await namedMeasures(before, text, local, dimension, this.interpret, signal, () => inspect(lease))) ??
+      resolveCanvas(
+        before,
+        text,
+        local,
+        dimension,
+        this.previous &&
+          sameBinding(this.previous.binding, binding) &&
+          this.previous.revision === before.revision &&
+          this.previous.actionId === before.undoActionId
+          ? {
+              ...this.previous,
+              fresh:
+                !!this.lastEdit &&
+                this.lastEdit.revision === before.revision &&
+                sameBinding(this.lastEdit.binding, binding) &&
+                Date.now() - this.lastEdit.at < 90_000,
+            }
+          : undefined,
+        !request.readOnly && before.writable && !request.confirmed ? binding : undefined,
+      )
     signal.throwIfAborted()
     const answer = request.confirmed
     if (
@@ -523,7 +538,10 @@ export class BoardControls {
         before.selectedIds[0] !== answer.id)
     )
       throw Error('画布或选区已变化，请重新指定名称')
-    if(projected&&'read'in projected)return projected.read
+    if (projected && 'read' in projected) {
+      this.remember(binding, before, projected.ids)
+      return projected.read
+    }
     // Only an exact, entire second reading may corroborate a homophone
     // of the selection role. Never repair object names, dimensions or text.
     if(local&&selectedProperty(text)&&text.includes('选中项')&&local.includes('选中向')){
@@ -696,6 +714,7 @@ export class BoardControls {
       })
       if(!unchanged)this.lastEdit={binding,revision:after.revision,
         items:changes.map(change=>({id:change.id,fields:Object.keys(change.fields)})),at:Date.now()}
+      this.remember(binding,after,changes.map(c=>c.id))
       message=descriptions.join('。')
     }
     if(restore){

@@ -10,7 +10,7 @@ import { sceneObjects, type ObjectPhrase } from './scene-objects'
 
 type Subject = ObjectPhrase<Card>
 type Axis = 'width' | 'height'
-type Reading = { read: string } | { step: BoardEdit }
+type Reading = { read: string; ids: string[] } | { step: BoardEdit }
 type Measure = { op: 'read'; axis: Axis | 'both' } | { op: 'set'; axis: Axis; size: number }
 const conflict = '两次识别没有确认同一组完整名称、操作和数值，未改动画布'
 const subject = '◉(?:(?:这|那)?[一1]?[个张块]?(?:卡片|组件|卡块|卡))?'
@@ -57,7 +57,7 @@ function render(cards: Card[], axis: Axis | 'both') {
   return cards
     .map(
       ({ title, bounds: b }) =>
-        title +
+        (title||'未命名组件') +
         '，' +
         (axis === 'both'
           ? '宽 ' + b.width + '、高 ' + b.height
@@ -184,7 +184,7 @@ export async function namedMeasures(
   const cards = primary.subjects
   if (a) {
     if (!isDeepStrictEqual(a, measure(peer, number))) throw Error(conflict)
-    if (a.op === 'read') return { read: render(cards, a.axis) }
+    if (a.op === 'read') return { read: render(cards, a.axis), ids: names(primary) }
     if (!primary.literal || !peer.literal || (!primary.continuous && !peer.continuous)) throw Error(conflict)
     const changes = cards.map((n) => {
       const schema = n.capabilities?.fields?.[a.axis]
@@ -215,5 +215,45 @@ export async function namedMeasures(
   signal.throwIfAborted()
   if (fresh.revision !== board.revision || !isDeepStrictEqual(board.nodes, fresh.nodes))
     throw Error('画布刚刚发生变化，请重新核对')
-  return { read: result }
+  return { read: result, ids: names(primary) }
+}
+
+// A deictic inspection refers to the last acknowledged group, not
+// necessarily the selection, and can never generate an edit or an undo.
+function previousGroup(text: string) {
+  const parts =
+    /^(?:那|再|现在|然后|请你?|帮我|看看?|核对|查|一下|下|说说|告诉我|报一下){0,5}(?:刚才|刚刚|上一步|方才)(?:说的|提到的|看的|的)?(?:这|那)?(俩|[一二两三四五六1-6]|(?=[个张块]))(?:个|张|块)?(?:卡片?|组件|卡块)?(?:的|现在|目前|当前|各自){0,4}(宽和高|宽度和高度|高度和宽度|宽高|宽度|高度|尺寸|大小|名称|标题|名字)(?:各自?|分别|都)?(?:是|有|叫)?(?:多少|多大|几|什么|啥|读一下|报一下|给我看看)(?:像素)?[呀啊呢哈嘛]?[?]?$/u.exec(
+      text.normalize('NFKC').replace(/[\s，,。！!]/gu, ''),
+    )
+  if (!parts) return
+  const count = '一二三四五六'.indexOf(parts[1]!) + 1 || (/[俩两]/u.test(parts[1]!) ? 2 : Number(parts[1]) || 1)
+  const field =
+    parts[2] === '宽度' ? 'width' : parts[2] === '高度' ? 'height' : /名|标题/u.test(parts[2]!) ? 'title' : 'both'
+  return { count, field } as const
+}
+
+export function groupQuestion(raw: string) {
+  return !!previousGroup(raw)
+}
+export function readLastGroup(
+  view: Board,
+  text: string,
+  local: string | undefined,
+  ids: string[] | undefined,
+): Reading | undefined {
+  const a = previousGroup(text),
+    b = local ? previousGroup(local) : a
+  if (!a && !b) return
+  if (!a || !isDeepStrictEqual(a, b)) throw Error(conflict)
+  if (!ids || a.count !== ids.length || new Set(ids).size !== ids.length)
+    throw Error('上一步没有确认这组卡片，请再说一下名称或位置')
+  const cards = ids.map((id) => {
+    const node = view.nodes.find((n) => n.id === id)
+    if (!node) throw Error('画布已变化，请重新指定卡片')
+    return node
+  })
+  return {
+    read: a.field === 'title' ? cards.map((c) => c.title || '未命名组件').join('、') : render(cards, a.field),
+    ids,
+  }
 }

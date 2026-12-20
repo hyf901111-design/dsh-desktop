@@ -106,7 +106,7 @@ function locate({ nodes, selectedIds }: Board, address: Address, origin?: Card, 
   return rows
 }
 type Last = { fresh: boolean; fields: string[]; originals: Map<string, Card> }
-type Resolution = { read: string } | { step: BoardEdit }
+type Resolution = { read: string; ids: string[] } | { step: BoardEdit }
 const one = (cards: Card[]) => {
   if (cards.length !== 1) throw Error(ambiguous)
   return cards[0]!
@@ -135,6 +135,7 @@ function resolve(board: Board, intent: CanvasIntent, number: (raw: string) => nu
     const field = intent.field
     const dimension = field === 'width' ? '宽度' : '高度'
     return {
+      ids:group.map(n=>n.id),
       read: group
         .map((n) => {
           const original = previous?.originals.get(n.id)
@@ -161,12 +162,12 @@ function resolve(board: Board, intent: CanvasIntent, number: (raw: string) => nu
       if (group.includes(other)) throw Error(ambiguous)
       group.push(other)
     }
-    if (intent.op==='inspect' && intent.titleOnly) return {read:group.map(caption).join('、')}
+    if (intent.op==='inspect' && intent.titleOnly) return {read:group.map(caption).join('、'),ids:group.map(n=>n.id)}
     const field = intent.field
     const details = group
       .map((n) => caption(n) + '，宽 ' + n.bounds.width + '、高 ' + n.bounds.height + ' 像素')
       .join('。')
-    if (!field || group.length < 2) return { read: details }
+    if (!field || group.length < 2) return { read: details,ids:group.map(n=>n.id) }
     const ranked = [...group].sort((a, b) => b.bounds[field] - a.bounds[field])
     const delta = ranked[0]!.bounds[field] - ranked[ranked.length - 1]!.bounds[field]
     const leader = ranked
@@ -174,6 +175,7 @@ function resolve(board: Board, intent: CanvasIntent, number: (raw: string) => nu
       .map(caption)
       .join('、')
     return {
+      ids:group.map(n=>n.id),
       read:
         details +
         '。' +

@@ -63,7 +63,7 @@ function diff(verb: string): Dimension {
 const tail = /(?:就好|就行了?|就可以了?|就够了?|即可|谢谢)?[了哦哈啊呀嘛呗吧]{0,3}$/u
 const lead = /^(?:哎|哦|嗯|好|对了|请你?|你?帮我|麻烦你?|替我|给我|先|接着|再|就|只|直接|在当前(?:画布|看板)上){0,7}/u
 const protectedScope =
-  /(其他|其它|别的|其余|剩下|别处|宽高|宽度和高度|尺寸|宽度?|高度?|纵向|横向|标题|位置|名称|名字)(?:的)?(?:内容|卡片|东西|字段)?(?:啥|什么|全|都|也|可|就){0,3}(?:(?:别|不用|不要|不必|不许|无需|不)(?:再|去)?(?:动|改动?|变动?|调整)|(?:保持|维持)(?:不变|原样)|照旧|保留)(?:了)?$/u
+  /(其他|其它|别的|其余|剩下|别处|宽高|宽度和高度|尺寸|宽度?|高度?|纵向|横向|标题|位置|名称|名字)(?:的)?(?:内容|卡片|东西|字段)?(?:啥|什么|全|都|也|可|就){0,3}(?:(?:别|不用|不要|不必|不许|无需|不)(?:再|去)?(?:动|改动?|变动?|调整)|(?:保持|维持)(?:不变|原样|原来的?|不动)|照旧|保留)(?:了)?$/u
 
 // A preservation clause can narrow a fully specified request. It cannot
 // supply the missing action or turn a withdrawal into permission to edit.
@@ -194,8 +194,10 @@ function literalIntent(raw: string): CanvasIntent | undefined {
     guard && (/宽|高|向/u.test(guard[1]!) ? axis(guard[1]!) : /名|标题/u.test(guard[1]!) ? 'title' : undefined)
   const protectedBoth = !!guard && /^(?:宽高|宽度和高度|尺寸)$/u.test(guard[1]!)
   if (!protectedBoth) {
+    // A numeric size without a unit can be absolute only if the
+    // opposite axis is explicitly fixed and an entire row is specified.
     const value =
-      /^(.{2,30}?)的?(宽度?|高度?)(?:统一|全部|都|分别|各自|一起|再|先|也|给我){0,3}(调到|调整到|设为|设置成|改成|改为|设成|统一到|统一为|增加|加上|加|减少|减去|减)([一二两三四五六七八九十百千零0-9]{1,8})个?(?:像素|px)$/iu.exec(
+      /^(.{2,30}?)的?(宽度?|高度?)(?:统一|全部|都|分别|各自|一起|再|先|也|给我){0,3}(调到|调整到|设为|设置成|改成|改为|设成|统一到|统一为|增加|加上|加|减少|减去|减)([一二两三四五六七八九十百千零0-9]{1,8})(?:个?(?:像素|px))?$/iu.exec(
         head,
       )
     if (value) {
@@ -205,6 +207,8 @@ function literalIntent(raw: string): CanvasIntent | undefined {
       if (
         subject &&
         field !== protectedField &&
+        (/(?:像素|px)$/iu.test(head)|| subject.kind==='edge' && !!subject.count && protectedField===(field==='height'?'width':'height')&&
+          !/加|减/u.test(value[3]!) && !/[?？%％]|[0-9][，,。][0-9]/u.test(raw)) &&
         (subject.kind === 'receipt' || subject.kind === 'edge' || (guard && subject.kind === 'corner'))
       ) {
         if (/加|减/u.test(value[3]!))
@@ -282,25 +286,39 @@ function literalIntent(raw: string): CanvasIntent | undefined {
 // in the other stream, and resolve both complete frames against the same
 // board before allowing a mutation. Never change names, addresses or data.
 export function canvasIntent(raw:string):CanvasIntent|undefined{
-  const literal=literalIntent(raw)
-  if(literal)return literal
-  if(!raw||raw.length>150||!/(?:宽|高|尺寸|像素)/u.test(raw)||
-      /别想|等等|不对|没|不是|标题|名称|名字|如果|刚才|有人|他说|她说|我说|别把|别将|不要把|算了|删|发给|怎么|[?？]/u.test(raw))return
-  const frame=raw.replace(/[\s，,。！!]/gu,'')
-  const match=/(?:宽度?|高度?)(?:都|统一|全部|一起|也)?(\p{Script=Han}{2})(?=[跟与和])/u.exec(frame)
-  const lead=/^(\p{Script=Han}{2})(?=[上下左右])/u.exec(frame)
-  const candidates:[RegExpExecArray|null,string[]][]=[
-    [match,['改成','改为','设为','设成','调成','调到','变为']],
-    [lead,['只把','只将','先把','请把','帮我','给我']]
+  const literal = literalIntent(raw)
+  if (literal) return literal
+  if (
+    !raw ||
+    raw.length > 150 ||
+    !/(?:宽|高|尺寸|像素)/u.test(raw) ||
+    /别想|等等|不对|没|不是|标题|名称|名字|如果|刚才|有人|他说|她说|我说|别把|别将|不要把|算了|删|发给|怎么|[?？]/u.test(
+      raw,
+    )
+  )
+    return
+  const frame = raw.replace(/[\s，,。！!]/gu, '')
+  // Filler following the complete protected axis is outside the
+  // assignment. Never accept a repaired ending as the only evidence.
+  const suffix = /(?:保持|维持)(?:原来的?|原样|不变)(\p{Script=Han}{2})$/u.exec(frame)
+  if (suffix && sameLabel(suffix[1]!, '就行')) {
+    const step = literalIntent(frame.slice(0, -2))
+    if (step?.op === 'set' && step.subject.kind === 'edge') return { ...step, witnessOnly: true }
+  }
+  const match = /(?:宽度?|高度?)(?:都|统一|全部|一起|也)?(\p{Script=Han}{2})(?=[跟与和])/u.exec(frame)
+  const lead = /^(\p{Script=Han}{2})(?=[上下左右])/u.exec(frame)
+  const candidates: [RegExpExecArray | null, string[]][] = [
+    [match, ['改成', '改为', '设为', '设成', '调成', '调到', '变为']],
+    [lead, ['只把', '只将', '先把', '请把', '帮我', '给我']],
   ]
-  for(const [hit,words] of candidates){
-    if(!hit)continue
-    const sound=hit[1]!
-    const canonical=words.filter(token=>sameLabel(token,sound))
-    if(canonical.length!==1||canonical[0]===sound)continue
-    const end=hit.index+hit[0].length
-    const step=literalIntent(frame.slice(0,end-sound.length)+canonical[0]+frame.slice(end))
-    if(step&&(step.op==='match'||step.op==='delta'))return {...step,witnessOnly:true}
+  for (const [hit, words] of candidates) {
+    if (!hit) continue
+    const sound = hit[1]!
+    const canonical = words.filter((token) => sameLabel(token, sound))
+    if (canonical.length !== 1 || canonical[0] === sound) continue
+    const end = hit.index + hit[0].length
+    const step = literalIntent(frame.slice(0, end - sound.length) + canonical[0] + frame.slice(end))
+    if (step && (step.op === 'match' || step.op === 'delta')) return { ...step, witnessOnly: true }
   }
 }
 

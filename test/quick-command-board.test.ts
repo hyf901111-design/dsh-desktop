@@ -1068,3 +1068,28 @@ it('uses the interpreter for a masked spatial question only, calculates the answ
   await expect(run('这两张卡片门店客流和退货原因是不是对齐了？')).rejects.toThrow(/变化/)
   expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(0)
 })
+
+it('keeps a verified group for a follow-up inspection, never retargets an edit to the selection after a miss', async () => {
+  const { run, board } = setup()
+  expect(await run('看看左边这列两张卡片的尺寸')).toMatch(/门店客流.*上周汇总/)
+  expect(await run('刚才那两张卡片，标题分别是什么啊')).toBe('门店客流、上周汇总')
+  const primary = '下面那排的两张卡片宽度都设成380，高度保持原来的就行。'
+  const local = '下面那排的两张卡片宽度都设成380，高度保持原来的旧型'
+  expect(await run(primary, local)).toMatch(/上周汇总.*380.*本周汇总.*380/)
+  expect(board.state.selection.selectedNodeIds).toEqual(['b'])
+  const next = '刚才那两张卡片现在的宽度和高度分别是多少啊？'
+  expect(await run(next)).toMatch(/上周汇总.*380.*180.*本周汇总.*380.*180/)
+  await expect(run('刚才那两张卡片现在的宽度是多少，再改成四百')).rejects.toThrow()
+  await expect(run(next)).rejects.toThrow()
+  expect(await run('查一下退货原因这个卡片的高度是多少')).toMatch(/退货原因.*240/)
+  expect(await run('刚才那张卡片的高度是多少')).toMatch(/退货原因.*240/)
+  board.state.artifacts[1]!.title = '现场改名'
+  await expect(run('刚才那张卡片的高度是多少')).rejects.toThrow()
+  await expect(run(primary.replace('高度保持原来的', '宽度保持原来的'))).rejects.toThrow()
+  await expect(run(primary, local.replace('下面', '上面'))).rejects.toThrow()
+  await expect(run(primary, local.replace('380', '390'))).rejects.toThrow()
+  await expect(run(local)).rejects.toThrow()
+  await expect(run(primary.replace('380', '380%'))).rejects.toThrow()
+  await expect(run(next)).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(1)
+})
