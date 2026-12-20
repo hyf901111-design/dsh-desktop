@@ -4520,3 +4520,72 @@ it('keeps dictated copy distinct from requests for generated slide content and n
   await expect(f.say('再加一页写时间9点半', '再加一页写时间7点半')).rejects.toThrow()
   expect(f.after()).toEqual(before)
 })
+
+it('binds page-qualified reading to actual column fields and verifies item counts separately', async () => {
+  const f = trainingSlides()
+  const before = f.after()
+  expect(await f.say('请再念一遍第三页又蓝的小标题', '请再念一遍第3页右栏的小标题')).toContain('进入前')
+  const body = await f.say('读下第三页左栏的正文内容', '读一下第3页左蓝正文')
+  expect(body).toContain('72')
+  expect(body).not.toMatch(/实际签到|出发前/)
+  expect(await f.say('核实一下第四页这三条文字对不对')).toContain('压力表')
+  await expect(f.say('检查第四页这六条文字对不对')).rejects.toThrow()
+  expect(f.model).not.toHaveBeenCalled()
+  expect(f.after()).toEqual(before)
+})
+it('reads presenter notes only for two explicit matching page and note requests', async () => {
+  const f = trainingSlides()
+  await f.say('给第三页加个备注说记好钥匙编号')
+  const before = f.after()
+  expect(await f.say('请查看第三页的备注内容', '看一下第3页备注')).toContain('钥匙编号')
+  for (const other of ['看一下第4页的备注', '看一下第三页的内容', '看看第三页备注再把标题改掉']) {
+    await expect(f.say('麻烦帮我看看第三页的备注对不对', other)).rejects.toThrow()
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  expect(f.after()).toEqual(before)
+})
+
+it.each([false, true])('anchors a protected quantity in the current matrix, transpose %s', async (transpose) => {
+  const f = spokenMatrix(
+    [
+      ['场地', '接待人次', '进场车次'],
+      ['前庭', 12, 8],
+      ['中厅', 7, 9],
+    ],
+    transpose,
+  )
+  await f.say('把中厅的接待人次加三次，别动其他数据。', '把中厅的接待人次加3次其他别动')
+  expect(await f.say('帮我核对中厅的接待人次是多少')).toContain('10')
+  expect(await f.say('查一下中厅的进场车次是多少')).toContain('9')
+  const before = f.snapshot()
+  for (const end of ['先不改了', '不要加', '不对，算了', '别动其他的，顺便改一下进场车次', '你觉得行不行']) {
+    await expect(f.say('把中厅的接待人次加3次，' + end)).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  await expect(f.say('把中厅的接待人次加3人，其他别动')).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+})
+
+it.each([true, false])(
+  'matches spoken dimensions and metric slots against a single sheet axis, transpose %s',
+  async (transpose) => {
+    const f = spokenMatrix(
+      [
+        ['花圃名称', '观赏人数', '巡检次数'],
+        ['柳荫园', 19, 5],
+        ['暖房区', 23, 1],
+        ['翠湖园', 15, 3],
+      ],
+      transpose,
+    )
+    const before = f.snapshot()
+    expect(await f.say('所有花圃的观赏人数总和是多少？', '所有花普的观赏人数总和是多少')).toContain('57')
+    expect(
+      await f.say('现在。算。下。暖房区。和翠湖园的巡检次数总和是多少？', '现在算下暖房区和翠湖园的巡检次数总和是多少'),
+    ).toContain('4')
+    expect(await f.say('帮我查一下柳音元的观赏人数是多少', '帮我查一下留荫圆的观赏人数是多少')).toContain('19')
+    await expect(f.say('所有花圃的观赏人数总和是多少？', '所有农场的观赏人数总和是多少？')).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  },
+)

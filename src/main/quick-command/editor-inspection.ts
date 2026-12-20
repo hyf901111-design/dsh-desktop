@@ -17,12 +17,13 @@ export type DeckCheck =
   | { type: 'count' | 'duplicates' }
   | { type: 'titles'; review: boolean; count?: number; short?: true }
   | { type: 'lengths'; limit?: number; check: boolean }
-  | { type: 'pageText'; page: Page }
+  | { type: 'pageText' | 'notes'; page: Page }
   | { type: 'position'; page?: Page }
   | {
       type: 'fields'
       page: Page
       fields: Field[]
+      direct?: true
       implicitColumns?: boolean
       area?: Area
       heading?: string
@@ -66,6 +67,7 @@ function aliases(s: string) {
       /^((?:帮我|请|再|麻烦|先|请你){0,3})(\p{Script=Han}{2})(?=下|一下|所有|全部|每页|各页)/u,
       (_, lead, v) => lead + label(v, ['核对', '核实', '确认', '检查', '查看']),
     )
+    .replace(/([左右]栏的?)(\p{Script=Han}{2})(?=(?:文字|内容|文本)?$)/u, (_,area,noun)=>area + label(noun,['正文','标题']))
     .replace(/演示\p{Script=Han}/gu, (v) => label(v, ['演示稿']))
     // Closed-vocabulary side inside an explicit slide address. No
     // recovery in free text, names, quotations or instructions to edit.
@@ -87,6 +89,24 @@ function pageReading(raw: string, prefix: string): DeckCheck | undefined {
     page = at && pageOf(at)
   if (!at || !page) return
   const subject = rest.slice(at[0].length)
+  if (
+    /^(?:演讲|讲者|演示者|演示)?备注(?:的?内容)?(?:是什么|对不对|写了什么|是啥|读一遍|念一遍)?$/u.test(subject) &&
+    /[查读念看核]|确认/u.test(prefix)
+  )
+    return { type: 'notes', page }
+  // Scope a read to the spoken page before interpreting the role.
+  // The speech matcher validates the same field on both transcripts.
+  if (/[读念]/u.test(prefix)) {
+    const column = /^(左|右)(?:栏|列|侧|边)的?(正文|内文|小标题|栏标题|标题)(?:的?(?:内容|文字|文本))?$/u.exec(subject)
+    if (column)
+      return {
+        type: 'fields',
+        page,
+        direct: true,
+        fields: [column[2]!.endsWith('标题') ? 'heading' : 'body'],
+        area: column[1] === '左' ? 'left' : 'right',
+      }
+  }
   if (
     /^(?:(?:所有|全部|整页|完整|全页)(?:的)?(?:文案|文字|文本|文字信息|要点和标题|内容|文字内容|可见文字)|(?:页面|整页|页面上|上面)?(?:都写了些什么|都写了啥|都有哪些文字))(?:的?(?:具体|实际|完整)?内容)?(?:分别)?(?:是啥|是什么|有哪些|读一遍|读给我听|念一遍|念给我听)?$/u.test(
       subject,
@@ -292,7 +312,7 @@ export function deckCheck(raw: string): DeckCheck | undefined {
       label,
     )
   const count = numbered && numbered[1]!=='几' ? spokenOrdinal(numbered[1]!) : undefined
-  const subject = numbered?.[2] ?? ''
+  const subject = (numbered?.[2] ?? '').replace(/^(?:字|文字|文案|文本|条目|段落|内容|短句|句子)$/u, '')
   if (
     numbered &&
     ((!count && numbered[1]!=='几') ||

@@ -169,6 +169,7 @@ export function bindUnit(input: TableRequest, headers: string[]): TableRequest {
       if (token(unit) === '人') return /(?:人数|队员数|员工数|学员数|成员数|学生数|顾客数|乘客数|报名者数)$/u.test(name)
       if (unit === '个')
         return /(?:数量|数目|件数|个数|单数|人数|座位数|台数|份数|箱数|笔数|辆数|册数|订单数)$/u.test(name) || !!stockItem(name)
+      if (unit === '次' && /(?:人|车|班|航|台|场|架|频)次$/u.test(name)) return true
       if (integral && name.endsWith(unit + '数')) return true
       return false
     })
@@ -246,6 +247,14 @@ export function recordAgreement(left: string, right: string, records: string[], 
     )
   }
   if (witness(left) && witness(right)) return name + suffix
+  // In an inspection the two renderings can preserve different parts of
+  // the same proper noun. Require a unique full sound match above, a
+  // literal majority across the pair and no contested direction or number.
+  if (!write && left !== right && !suffix && name.length >= 3) {
+    const lost = [...name].filter((v,i) => v !== left[i] && v !== right[i])
+    if (lost.length <= 1 && [...name].every((v,i) => (v===left[i] && v===right[i]) ||
+        !risky.test(v+left[i]!+right[i]!))) return name
+  }
 }
 
 // An uninterrupted predicate can join the record dimension to the

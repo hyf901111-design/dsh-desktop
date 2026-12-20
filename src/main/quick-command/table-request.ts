@@ -37,9 +37,30 @@ const restriction =
 const rename =
   /^([\p{L}\d·_.-]{2,36}?)(?:的)(?<axis>行名|列名|表头|行标签|列标签|标签|名称)(?:改为|改成|换成|替换成)([「“‘"'])([\p{L}\d·_.-]{1,36})([」”’"'])$/u
 
+// "Leave everything else alone" is a constraint on one closed write.
+// Never strip it from an unparsed request, a formula reference, or an
+// instruction to cancel. Keep the positive operation for both ASR gates.
+function confinedChange(raw: string) {
+  if (!raw || raw.length > 132 || /[\n\r]|\d\s+\d/u.test(raw)) return
+  const words = raw.normalize('NFKC').replace(/\s+/gu, '')
+  const tail =
+    /,?(?:(?:别|不要|不用)(?:改动?|动|变动?|修改|碰)(?:别的|其[他它]|其余)|(?:其[他它]|其余|别的)(?:的|部分|数据|地方|内容)?(?:都)?(?:不|别|不要|不用)(?:改动?|动|变动?|修改|碰))(?:的|部分|数据|地方|内容)?[呀吧啊哦。!]*$/u.exec(
+      words,
+    )
+  if (!tail) return
+  const target = words.slice(0, tail.index)
+  if (/[勿别不没]|撤销|取消|引用|如果|不要|[?;]|说|讨论|让|等下|算了/u.test(target)) return
+  const query = parseTableRequest(target)
+  const change = query?.kind === 'numbers' && query.changes.length === 1 && query.changes[0]
+  if (change && !change.limit && /^[\p{L}\d·_.-]{2,28}的[\p{L}\d·_.-]{2,28}$/u.test(change.target))
+    return { target, query }
+}
+
 // Pass only the positive part to generic veto checks. Never remove a
 // negation from anything other than this complete typed assignment.
 export function tableControl(raw: string) {
+  const bounded = confinedChange(raw)
+  if (bounded) return bounded.target
   if (!raw.includes('公式') && !raw.includes('不是') && !raw.includes('分别')) return
   const request = tableRequest(raw)
   if (request?.kind === 'value' && raw.includes('不是')) return '查一下当前表格的数值'
@@ -156,6 +177,29 @@ export function readWitness(raw: string, other?: TableRequest) {
   if (request?.kind === 'value' && request.target.includes('的')) return request
 }
 export function tableRequest(input: string): TableRequest | undefined {
+  if (!input || input.length > 132) return
+  // Segmentation can insert full stops between spoken words. A recovered
+  // utterance can only become a typed lookup, never an assignment. Keep
+  // numeric boundaries, alternatives, interrupted and reported speech out.
+  if (
+    /(?:多少|几个|哪[个些]|总和|合计|平均|各自|分别)/u.test(input) &&
+    !/[\n\r“”「」"]|改|写|按下|执行|说|撤|取消|发给|删|打开|算了|别动|[零一二三四五六七八九十两百千万\d]\s*。\s*[零一二三四五六七八九十两百千万\d]/u.test(
+      input,
+    )
+  ) {
+    const joined = input
+      .replace(/(?<=[\p{Script=Han}\d])。\s*(?=[\p{Script=Han}\d])/gu, '')
+      .replace(/^(?:那|先|帮我)?现在[,，]?(?=(?:算|统计|查|核对|看看))/u, '')
+    if (joined !== input) {
+      const question = parseTableRequest(joined)
+      if (question && (question.kind === 'inquiry' || question.kind === 'value' || question.kind === 'sum'))
+        return question
+    }
+  }
+  return confinedChange(input)?.query ?? parseTableRequest(input)
+}
+
+function parseTableRequest(input: string): TableRequest | undefined {
   if (!input || input.length > 132) return
   const raw = input.normalize('NFKC').trim()
   if (/[\r\n]|\d\s+\d/u.test(raw)) return

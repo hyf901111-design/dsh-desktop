@@ -105,6 +105,12 @@ export async function checkFields(doc: WorkDocument, query: DeckCheck, ask: (pro
         (missing.length ? '。第 ' + missing.join('、') + ' 页无唯一主标题，未计入' : ''),
     }
   }
+  if (query.type === 'notes' && doc.pages.size === 1) {
+    const notes = [...doc.pages.values()][0]!.notes?.trim()
+    if (notes === undefined) throw Error(noTarget)
+    if (notes.length > 220) throw Error('这页的讲者备注较长，请指定要核对的段落')
+    return {answer: notes || '这页没有讲者备注'}
+  }
   if (query.type === 'pageText' && doc.pages.size === 1) {
     const [id, slide] = [...doc.pages.entries()][0]!
     const blocks = slide.elements.filter((e) => e.text?.trim())
@@ -205,6 +211,7 @@ export async function checkFields(doc: WorkDocument, query: DeckCheck, ask: (pro
       throw Error('没能确认这些内容是否一致')
     return { answer: pageName + '，' + result.answer.trim() }
   }
+  if (query.direct && values.length === 1 && values[0]!.text.length <= 220) return {answer:values[0]!.text}
   const answer = pageName + '，' + values.map((v) => v.label + '「' + v.text + '」').join('，')
   if (answer.length > 480) throw Error('内容较长，请指定要读的段落')
   return { answer }

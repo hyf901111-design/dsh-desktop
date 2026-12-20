@@ -56,7 +56,7 @@ export function gridProof(text: string) {
     q.selection.by === 'names'
       ? { ...q.selection, labels: q.selection.labels.map(noun) }
       : q.selection.by === 'predicate'
-        ? { ...q.selection, conditions: q.selection.conditions.map((c) => ({ ...c, field: noun(c.field) })) }
+        ? { ...q.selection, ...(q.selection.category && { category:noun(q.selection.category) }), conditions: q.selection.conditions.map((c) => ({ ...c, field: noun(c.field) })) }
         : q.selection
   return 'spreadsheet:' + JSON.stringify({ ...q, selection, measures: q.measures.map(noun) })
 }

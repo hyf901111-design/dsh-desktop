@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { adjacentLabel, sameLabel } from './interface-sounds'
 import { gridSound, numericLabel } from './office-speech'
-import { splitProjection, sameIndex, recordKey, recordAgreement, namedTerm, restoreGroup, type MatrixVocabulary as Names } from './matrix-vocabulary'
+import { dimensions, splitProjection, sameIndex, recordKey, recordAgreement, namedTerm, restoreGroup, type MatrixVocabulary as Names } from './matrix-vocabulary'
 import type { TableRequest } from './table-request'
 
 type Axis = 'records' | 'measures'
@@ -126,8 +126,16 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
   ) {
     const left = first.selection.category,
       right = second.selection.category
-    if (left && !right) second = { ...second, selection: { ...second.selection, category: left } }
-    if (!left && right) first = { ...first, selection: { ...first.selection, category: right } }
+    if (left && right && left !== right && gridSound(left,false) && gridSound(left,false) === gridSound(right,false)) {
+      // A population noun is bound to the dimension, not a keyword in
+      // a row. Require one verbatim head in the live header before use.
+      const candidates = names?.category ? dimensions(names.category).filter(w=>w===left || w===right):[]
+      if (names && (candidates.length!==1 || [...names.records,...names.measures].some(w=>w===left||w===right))) return
+      const category = candidates[0] ?? left
+      first={...first, selection:{...first.selection,category}}
+      second={...second, selection:{...second.selection,category}}
+    } else if (left && !right) second = { ...second, selection: { ...second.selection, category: left } }
+    else if (!left && right) first = { ...first, selection: { ...first.selection, category: right } }
   }
   if (names) {
     first = restoreGroup(first,names)

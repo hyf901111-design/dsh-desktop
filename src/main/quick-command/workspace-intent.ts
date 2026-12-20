@@ -81,7 +81,7 @@ const inspection=/^(?:先|再|在(?=帮我)|接着)?(?:请你?|麻烦你?|帮我
 export function deniedWork(text:string) {
   if(deckCheck(text))return false
   if(/对不对/u.test(text)&&gridInspection(text))text=text.replace(/对不对(?=[吧呀啊呢嘛\s。！!？?]*$)/u,'是否正确')
-  if(!text||text.length>1500||withdrawnRequest(slideControl(text)??protectedTableRead(text)??text)||blocked.test(text))return true
+  if(!text||text.length>1500||withdrawnRequest(slideControl(text)??tableControl(text)??protectedTableRead(text)??text)||blocked.test(text))return true
   const words=text.replace(/\s+/gu,'')
   if(/(?:我|我们)(?:还|还要|还得|还想|得|要|先)(?:再|跟.{1,10})?(?:商量|讨论|确认一下|考虑一下|想想)|还没(?:确定|决定|想好)/u.test(words))return true
   if(calculationQuestion(words))return incidental.test(words.replace('不许','').replace('不要','').replace('不能',''))
