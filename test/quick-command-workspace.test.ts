@@ -2438,3 +2438,37 @@ it.each([true, false])('checks deictic axis qualifiers against orientation, tran
   expect(await f.say(rename)).toContain('重制量')
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it.each([false, true])(
+  'reads live category, extrema and intersections while keeping cell data out of a synonym request, transposed %s',
+  async (transpose) => {
+    const f = shipmentTable(transpose)
+    const initial = f.snapshot()
+    expect(await f.say('表里哪一个车间返工最多？')).toMatch(/返工量最高 5.*华柳区/)
+    const aside = '表里那一个车间返工最多。'
+  const ask='哪几个车间计划量超过11且返工量高于1'
+  expect(await f.say('哪。几个？车间。计划。量。超过。11且返工量高于1',ask)).toContain('华柳区')
+  await expect(f.say(ask.replace('11','1。1'),ask)).rejects.toThrow()
+    await expect(f.say(aside)).rejects.toThrow()
+    expect(await f.say('表里哪一个车间返工最多？', aside)).toMatch(/返工量最高 5.*华柳区/)
+    await expect(f.say('表里哪一个车间交付最多？', aside)).rejects.toThrow()
+    expect(await f.say('哪几个车间计划量超过十一且返工量高于一')).toContain('华柳区')
+    expect(await f.say('合计一下这两个车间的交付量')).toContain('24')
+    await expect(f.say('合计一下这三个车间的交付量')).rejects.toThrow(/数量/)
+    await expect(f.say('哪几个部门计划量超过一')).rejects.toThrow()
+    await expect(f.say('哪几个车间计划量超过十一', '哪几个车间计划量超过十二')).rejects.toThrow()
+    expect(f.model).not.toHaveBeenCalled()
+    const row = '华柳区这一' + (transpose ? '列' : '行') + '一共返修多少件了？'
+    f.answers.push({ key: 'M1' })
+    expect(await f.say(row)).toMatch(/华柳区.*返工量 5/)
+    const prompt = f.model.mock.calls[0]![0]
+    expect(prompt).toContain('返工量')
+    expect(prompt).not.toMatch(/华柳区|紫竹区|=B2|=C2|21/)
+    f.answers.push({ key: 'M1' })
+    expect(await f.say('哪几个车间计划量高于十而且返修量超过三')).toMatch(/华柳区.*21.*5/)
+    f.answers.push({ key: 'M0', operations: [] })
+    await expect(f.say(row)).rejects.toThrow(/表头/)
+    expect(f.model).toHaveBeenCalledTimes(3)
+    expect(f.snapshot()).toEqual(initial)
+  },
+)

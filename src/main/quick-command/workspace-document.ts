@@ -102,7 +102,12 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
         samples.push({range,cells:data.cells.map((row:Data[])=>row.map(({value,formula,format})=>
           formula||Object.keys(format??{}).length?{value,formula,format}:value))})
       }
-      const table=!scope.selected&&samples[0]?describeTable(samples[0],instruction,chart?.seriesBy):undefined
+      // A named row/column is the record axis. Scoring its label as a
+      // measure can invert the matrix when the metric is paraphrased.
+      const axis = scope.tableRequest?.kind === 'lookup'
+        ? scope.tableRequest.axis === '行' ? 'columns' : 'rows'
+        : chart?.seriesBy
+      const table=!scope.selected&&samples[0]?describeTable(samples[0],instruction,axis):undefined
       const truncated=!scope.selected&&(width<cols||height<rows)
       const metrics=table&&!truncated?metricContext(table,samples[0]!,instruction):undefined
       sheets.push({...tab,samples,table,metrics,truncated})
@@ -243,7 +248,7 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
     return compilePlan(result, doc, scope, false, true, instruction)
   }
   if (scope.tableRequest) {
-    const result = resolveTableRequest(doc, scope.tableRequest)
+    const result = await resolveTableRequest(doc, scope.tableRequest, ask)
     if ('answer' in result) return result
     if (!write) deny()
     const plan = compilePlan({ operations: result.operations }, doc, scope, false, true, instruction)

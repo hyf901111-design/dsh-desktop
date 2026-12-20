@@ -46,6 +46,17 @@ function scalar(s: string) {
   if (/^-?\d/u.test(s)) return Number(s)
   return s === '零' ? 0 : spokenOrdinal(s)
 }
+// 那 and 哪 can sound alike. The local version is only a witness for
+// an independently confirmed ranking question, never a standalone query.
+export function rankWitness(input: string) {
+  if (!input || input.length > 80) return
+  const body = input.normalize('NFKC').replace(/\s+/gu, '')
+  const revised = body.replace(/^((?:当前)?表格?[里中上]面?)那(?=[一1几])/u, '$1哪')
+  if (revised === body) return
+  const candidate = matrixQuery(revised)
+  return candidate?.kind === 'which' ? candidate : undefined
+}
+
 export function tableRequest(input: string): TableRequest | undefined {
   if (!input || input.length > 132) return
   const raw = input.normalize('NFKC').trim()

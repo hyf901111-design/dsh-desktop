@@ -1,6 +1,7 @@
 import { address, parseRange } from '../../shared/spreadsheet/workbook'
 import type { WorkDocument } from './workspace-document'
-import { satisfies } from './table-constraints'
+import { satisfies, type Limit } from './table-constraints'
+import { categories,readMeasure,stripCategory } from './table-question'
 import type { TableRequest } from './table-request'
 import type { describeTable } from './workspace-tables'
 import type { metricContext } from './workspace-metrics'
@@ -92,10 +93,11 @@ function resolve(tab: Tab, table: Data, metrics: Metrics, sample: Sample) {
   }
   return { rows, metricsByName, allHeaders, unique, find, spot, fields, write, calculate }
 }
-export function resolveTableRequest(
+export async function resolveTableRequest(
   doc: WorkDocument,
   request: TableRequest,
-): { answer: string } | { operations: Write[]; proof: CellProof } {
+  ask:(text:string)=>Promise<string>
+): Promise<{ answer: string } | { operations: Write[]; proof: CellProof }> {
   const tabs = doc.view.sheets as Tab[] | undefined
   const tab = tabs?.[0],
     sample = tab?.samples[0]
@@ -119,17 +121,49 @@ export function resolveTableRequest(
     sample,
   )
   const proof: CellProof = { sheetId: tab.sheetId, range: sample.range, formulas: [], message: '' }
-  if (request.kind === 'match' || request.kind === 'countedSum') {
+  if (request.kind === 'match' || request.kind === 'countedSum'||request.kind==='lookup'||request.kind==='which'||request.kind==='whichMatch') {
     const category = key(tab.table.category.name)
     if (
       !category ||
-      key(request.category) !== category ||
+      ('category' in request && !categories(category).includes(key(request.category))) ||
       allHeaders.filter((h) => h === category).length !== 1 ||
       !rows.length ||
       rows.some((row) => !row.key) ||
       new Set(rows.map((row) => row.key)).size !== rows.length
     )
       throw Error(missing)
+    const measure = (s: string) => readMeasure(key(s), metricsByName, allHeaders, ask)
+    if (request.kind === 'lookup') {
+      if (request.axis !== (tab.table.seriesBy === 'rows' ? '列' : '行')) throw Error(missing)
+      const row = one(rows.filter((r) => r.key === key(request.label)))
+      const field = await measure(request.question)
+      const value = calculate(field).values[row.index - 1]
+      if (!Number.isFinite(value)) throw Error(missing)
+      const { ref } = spot(row.index, field.index)
+      return { answer: row.name + '，' + field.name + ' ' + value + '（' + ref + '）' }
+    }
+    if (request.kind === 'which') {
+      const field = await measure(stripCategory(key(request.subject), category))
+      const { values } = calculate(field)
+      if (values.length !== rows.length || rows.some((r) => !Number.isFinite(values[r.index - 1]))) throw Error(missing)
+      const high = request.extreme === 'max'
+      const value = values.reduce((a, b) => (high ? Math.max(a, b) : Math.min(a, b)))
+      const winners = rows.filter((r) => values[r.index - 1] === value)
+      const summary =
+        winners.length > 1 ? '，并列 ' + winners.length + ' 项' + (winners.length > 8 ? '，前 8 项' : '') : ''
+      return {
+        answer:
+          field.name +
+          (high ? '最高 ' : '最低 ') +
+          value +
+          summary +
+          '，' +
+          winners
+            .slice(0, 8)
+            .map((r) => r.name)
+            .join('、'),
+      }
+    }
     if (request.kind === 'countedSum') {
       if (rows.length !== request.size) throw Error('当前表共 ' + rows.length + ' 项，与提到的数量不符，请明确求和范围')
       const field = one(fields(request.target))
@@ -147,15 +181,16 @@ export function resolveTableRequest(
     }
     // Only evaluate predicates on complete, uniquely named series. A
     // missing value is unknown rather than zero or a negative result.
-    const tests = request.conditions.map(({ field, limit }) => {
-      const metric = one(fields(field))
+    const tests: {name:string;values:number[];limit:Limit}[] = []
+    for(const [i,{ field, limit }] of request.conditions.entries()){
+      const metric = request.kind==='match'?one(fields(field)):await measure(i===0?stripCategory(key(field),category):field)
       const { values } = calculate(metric)
       if (values.length !== rows.length || rows.some((r) => !Number.isFinite(values[r.index - 1]))) throw Error(missing)
-      return { name: metric.name, values, limit }
-    })
+      tests.push({ name: metric.name, values, limit })
+    }
     const hits = rows.filter((row) => tests.every((t) => satisfies(t.values[row.index - 1]!, t.limit)))
     const total = '符合条件的' + tab.table.category.name + '共 ' + hits.length + ' 项'
-    if (!hits.length || request.count) return { answer: total }
+    if (!hits.length || (request.kind==='match' && request.count)) return { answer: total }
     const names = hits
       .slice(0, 8)
       .map(
@@ -163,7 +198,8 @@ export function resolveTableRequest(
           row.name +
           (hits.length === 1 ? '（' + tests.map((t) => t.name + ' ' + t.values[row.index - 1]).join('，') + '）' : ''),
       )
-    return { answer: total + (hits.length > 8 ? '，前 8 项' : '') + '，' + names.join('、') }
+    const labels=request.kind==='whichMatch'&&hits.length!==1?'按'+tests.map(t=>t.name).join('、')+'，':''
+    return { answer: labels+total + (hits.length > 8 ? '，前 8 项' : '') + '，' + names.join('、') }
   }
   if (request.kind === 'label') {
     const rowsAcross = tab.table.seriesBy === 'rows'

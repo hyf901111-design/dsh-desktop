@@ -7,7 +7,7 @@ import { confirmsSeries, newSeries } from './workspace-metrics'
 import { fieldTarget, hasPresentationField, preservesOtherFields, quotedChange } from './workspace-fields'
 import { sheetUndoKind, spokenChart } from './workspace-tables'
 import { slideControl, slideRequest, literalFence } from './slide-request'
-import { tableControl, tableRequest } from './table-request'
+import { rankWitness, tableControl, tableRequest } from './table-request'
 import { controlWords } from './workspace-speech'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 
@@ -83,7 +83,7 @@ export function workCandidate(raw:string, mode?:string) {
   // An explicit analytical question in the open editor can name the data
   // itself. Its nouns need not occur in a dictionary of UI controls.
   const analysis=workMode(mode)&&(directive.test(words)||inspection.test(words))&&inquiryOnly({text:words})
-  if(mode==='spreadsheet'&&tableRequest(words))return true
+  if(mode==='spreadsheet'&&(tableRequest(words)||rankWitness(words)))return true
   if(tableControl(words))return false
   if(protectedTableRead(words))return mode==='spreadsheet'
   if(mode==='presentation'&&(quotedChange(words)||literalFence(words)||slideRequest(words)))return true
@@ -112,6 +112,7 @@ const change = /写|做|起草|制[作成]|创建|新建|建一|生成|设计|�
 // Questions about the process and read-only limits always win.
 const artifact = /(?:画|绘制|做|生成|创建|添加|插入|制成)(?:出|个|一[个张份]|成|一下)?[^，。！？?]{0,8}(?:图表|柱状图|条形图|饼图|折线图|散点图|环形图|幻灯片|演示文稿|工作表)|(?:在|填入|写入|放到|放在)(?:第[一二三四五六七八九十百\d]+[列行]|[A-Z]{1,3}[1-9]\d*)(?:中|上|里)?(?:用|写|填|插入|设置|放)(?:入|上|个|一个)?公式/iu
 export function inquiryOnly(request:WorkRequest) {
+  if(rankWitness(request.text)||request.local&&rankWitness(request.local))return true
   if([request.text,request.local??''].some(t=>t.includes('改')&&tableRequest(t)?.kind==='history'))return true
   if(protectedTableRead(request.text)||request.local&&protectedTableRead(request.local))return true
   if(calculationQuestion(request.text)||request.local&&calculationQuestion(request.local))return true

@@ -6,6 +6,9 @@ type Test = { field: string; limit: Limit }
 export type MatrixQuery =
   | { kind: 'match'; category: string; conditions: Test[]; count: boolean }
   | { kind: 'countedSum'; target: string; category: string; size: number }
+  | { kind:'lookup'; label:string; axis:'行'|'列'; question:string }
+  | { kind:'which'; subject:string; extreme:'max'|'min' }
+  | { kind:'whichMatch'; conditions:Test[] }
 
 const relation =
   /^(不少于|不低于|至少|大于等于|不小于|达到|不超(?:过)?|不高于|最多|不多于|不大于|小于等于|超过?|大于|高于|多于|低于|小于|少于|不足|等于)(-?(?:0|[1-9]\d{0,10})(?:\.\d{1,5})?)$/u
@@ -43,11 +46,49 @@ export function satisfies(x: number, b: Limit) {
 const unsafe =
   /然后|再把|保留|新增|撤回|放弃|改[成为]|删|替换|写入|点击|执行|打开|生成|发送|如果|取消|别|选择|否定|公式|修改|加载|列宽|粘贴|更新|不想|不要|算了|第[一二三四五六七八九\d]+[行列]|所有工作表/u
 const term = /^[\p{L}\d·_.-]{1,40}$/u
+// Accept unambiguous spoken integers in read-only comparisons. Do not
+// guess colloquial ellipses (一百二) or rewrite digit strings in names.
+function threshold(part: string) {
+  const m = /([一二三四五六七八九两十百零]{1,6})$/u.exec(part)
+  if (!m) return part
+  const pair =
+    /^([一二三四五六七八九两])百(?:(零[一二三四五六七八九])|([一二三四五六七八九]十[一二三四五六七八九]?))?$/u.exec(
+      m[1]!,
+    )
+  const n = pair
+    ? 100 * spokenOrdinal(pair[1]!) + (pair[2] ? spokenOrdinal(pair[2].slice(1)) : pair[3] ? spokenOrdinal(pair[3]) : 0)
+    : spokenOrdinal(m[1]!)
+  return n ? part.slice(0, m.index) + n : part
+}
+function predicates(raw: string) {
+  const parts = raw.split(/,?(?:并且|并要求|同时|而且|且|以及|和),?/u)
+  if (!parts.length || parts.length > 5) return
+  const conditions: Test[] = []
+  for (const part of parts) {
+    const parsed = comparison.exec(threshold(part))
+    if (!parsed || !term.test(parsed[1]!)) return
+    const limit = numberLimit(parsed[2]!)
+    if (!limit) return
+    conditions.push({ field: parsed[1]!, limit })
+  }
+  return conditions
+}
 export function matrixQuery(raw: string): MatrixQuery | undefined {
-  if (unsafe.test(raw)) return
-  const line = raw
+  // Streaming punctuation can appear mid-word in an explicit read.
+  // Never join a split number, drop a qualifier, or repair an edit.
+  const spoken = raw.replace(/(?<=\p{Script=Han})[。?](?=[\p{Script=Han}\d])/gu, '')
+  if (unsafe.test(spoken)) return
+  const line = spoken
     .replace(/^(?:(?:请你?|麻烦你?|帮我|能不能|替我|给我|先|再|那)){0,5}/u, '')
     .replace(/[啊吧哈呗呀哦?。!]+$/u, '')
+  const counted =
+    /^(?:合计|汇总|算算?总数|求和|加起来)(?:一下|下)?(?:这|当前这)([一二三四五六七八九十两\d]{1,3})([\p{L}]{1,16})的([\p{L}\d·_]{1,32})$/u.exec(
+      line,
+    )
+  if (counted) {
+    const size = spokenOrdinal(counted[1]!)
+    if (size) return { kind: 'countedSum', size, category: counted[2]!, target: counted[3]! }
+  }
   const total =
     /^(?:算算?|计算|汇总|看|查|核对|统计)(?:一下)?(?:刚才|刚刚|刚|当前|这)?(?:看到?|查到?|列出|读到|显示)?的?([一二三四五六七八九十两\d]{1,3})(?:个|条|家|处|位|名|座|组|项)([\p{L}]{1,15})的([\p{L}\d·_]{1,32}?)(?:的)?(?:总和|合计|总计|加起来)(?:(?:是|有)?多少)?$/u.exec(
       line,
@@ -57,22 +98,34 @@ export function matrixQuery(raw: string): MatrixQuery | undefined {
     if (size) return { kind: 'countedSum', size, category: total[2]!, target: total[3]! }
   }
   if (/刚才|之前|上次|刚刚|昨天|今天|选中|筛选|排序|前[一二三四五六七八九\d]/u.test(line)) return
+  const body = line.replace(
+    /^(?:看看|看一下|帮忙看看|查一下|查查|告诉我|找找)?(?:当前)?(?:表格?[里中上]面?)?[,，]?/u,
+    '',
+  )
+  const which = /^哪(?:些|几|一|1)([\p{L}\d·_.-]{2,48}?)最([多少高低大小])(?:呢|了)?$/u.exec(body)
+  if (which) return { kind: 'which', subject: which[1]!, extreme: /[多高大]/u.test(which[2]!) ? 'max' : 'min' }
+  const prefix = /^哪(?:些|几)(.+)$/u.exec(body)
+  if (prefix) {
+    const conditions = predicates(prefix[1]!)
+    if (conditions) return { kind: 'whichMatch', conditions }
+  }
+  const lookup =
+    /^([\p{L}\d·_.-]{1,28}?)[这那](?:一|1)?(行|列),?的?([\p{L}]{1,24}?(?:是多少|多少|是几)[\p{L}]{0,10})$/u.exec(body)
+  if (
+    lookup &&
+    !/计算|合计|比较|平均|总共|合并|相差|百分|之[和差]|[加减乘除]|比[较上]|或者|以及|分别|和|同时|为什么|怎么|不是|调整|格式|共几|多个|应该|是否/u.test(
+      lookup[3]!,
+    )
+  )
+    return { kind: 'lookup', label: lookup[1]!, axis: lookup[2] as '行' | '列', question: lookup[3]! }
   // Leave the first character of the field intact (e.g. 查 + 下单金额).
   const match =
     /^(?:查|找|看|列|报|显示|告诉我|列出|找出|看看|查查)(?:一下|一遍)?(.+?)的(?:所有)?([\p{L}\d_.-]{1,20}?)(有哪些|是哪些|有几个|有多少|是哪几个|有几条|共有多少个|名单|名称)?$/u.exec(
       line,
     )
   if (!match) return
-  const parts = match[1]!.split(/,?(?:并且|并要求|同时|而且|且|以及|和),?/u)
-  if (!parts.length || parts.length > 5) return
-  const conditions: Test[] = []
-  for (const part of parts) {
-    const parsed = comparison.exec(part)
-    if (!parsed || !term.test(parsed[1]!)) return
-    const limit = numberLimit(parsed[2]!)
-    if (!limit) return
-    conditions.push({ field: parsed[1]!, limit })
-  }
+  const conditions = predicates(match[1]!)
+  if (!conditions) return
   return { kind: 'match', category: match[2]!, count: /有几个|有多少|几条|共有多少/u.test(match[3] ?? ''), conditions }
 }
 

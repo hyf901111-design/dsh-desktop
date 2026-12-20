@@ -6,7 +6,7 @@ import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSerie
 import { chartAgreement, spokenChart, sheetUndoKind, sheetUndoKinds, spokenDestination } from './workspace-tables'
 import { slideControl, literalFence, slideRequest, type SlideRequest } from './slide-request'
 import { attemptedHeader } from './table-constraints'
-import { tableControl, tableRequest, type TableRequest } from './table-request'
+import { rankWitness, tableControl, tableRequest, type TableRequest } from './table-request'
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
@@ -193,7 +193,8 @@ export class WorkspaceRunner {
       // Parse nouns and operands before acquiring the editor. Bind to
       // actual headers only once we hold the document revision.
       const candidate = tableRequest(request.text)
-      const other = request.local ? tableRequest(request.local) : undefined
+      if(rankWitness(request.text))return
+      const other = request.local ? tableRequest(request.local)??rankWitness(request.local) : undefined
       const edits = (q?: TableRequest) => q?.kind === 'label' || q?.kind === 'numbers'
       const write = edits(candidate) || edits(other)
       if (
@@ -203,8 +204,9 @@ export class WorkspaceRunner {
         !inquiryOnly(request)
       )
         throw Error('表头或行列名没听准，未修改。请再说一次原名和新名称')
+      const matrix = (q?: TableRequest) => q && ['match','countedSum','lookup','which','whichMatch'].includes(q.kind)
       if (
-        write || candidate?.kind==='match'||candidate?.kind==='countedSum'||other?.kind==='match'||other?.kind==='countedSum'||
+        write || matrix(candidate) || matrix(other) ||
         ((candidate || other) &&
           ![request.text, request.local ?? request.text].some(
             (t) => totalQuestion(t) || calculationQuestion(t) || recentMeasure(t),
