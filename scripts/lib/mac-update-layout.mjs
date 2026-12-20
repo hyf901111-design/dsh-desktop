@@ -63,22 +63,61 @@ function planPadding(entries, previous) {
       span[i] += span[i + 1]
     }
   }
+  // Absolute local offsets shift after a file grows. When a long series of
+  // unchanged records follows, defer one small regular file (with its adjacent
+  // AppleDouble entry) to restore those offsets. Do not move directories,
+  // symlinks or a sidecar by itself. All payloads and signatures are copied.
+  const deferred = new Set()
   let offset = 0
   let budget = 128 * 1024
-  for (let i = 0; i + 1 < entries.length && budget >= 4; i++) {
-    const entry = entries[i]
-    if (entries[i + 1].priority >= 2) break // only the two stable, byte-copied sections
-    offset += entry.end - entry.offset
-    if (!span[i + 1]) continue
-    const gap = previous.get(entries[i + 1].name) - offset
-    if (gap < 4 || gap > Math.min(60 * 1024, budget)) continue
+  let last
+
+  function fits(entry, gap) {
+    if (gap === 0) return !entry.padding
+    if (entry.padding || gap < 4 || gap > Math.min(budget, 60 * 1024)) return false
     const extraLength = entry.localLength - 30 - entry.header.readUInt16LE(28)
-    if (extraLength + gap > 0xffff) continue
+    return extraLength + gap <= 0xffff
+  }
+  for (let i = 0; i < entries.length && budget >= 4; i++) {
+    const entry = entries[i]
+    if (entry.priority >= 2) break
+    const length = entry.end - entry.offset
+    const next = entries[i + 1]
+    const pair = next?.priority < 2 && next.name.startsWith('__MACOSX/') &&
+      next.name === '__MACOSX/' + entry.name.replace(/[^/]+$/, '._$&')
+    const after = pair ? i + 2 : i + 1
+    if (last && span[after] >= 128 * 1024 && deferred.size < 128 &&
+        !entry.name.startsWith('__MACOSX/') && !entry.name.endsWith('/') &&
+        (entry.header.readUInt32LE(38) >>> 28) === 8) { // Unix regular file
+      const gap = previous.get(entries[after].name) - offset
+      const groupSize = length + (pair ? next.end - next.offset : 0)
+      if (gap >= 0 && gap < groupSize && gap <= 8192 && fits(last, gap)) {
+        deferred.add(entry)
+        if (pair) deferred.add(entries[++i])
+        last.padding = gap
+        offset += gap
+        budget -= gap
+        continue
+      }
+    }
+    last = entry
+    offset += length
+    if (!span[i + 1]) continue
+    const gap = previous.get(next.name) - offset
     // Pay at most half of the directory bytes the alignment could save.
-    if (span[i + 1] < 2 * gap) continue
+    if (gap <= 0 || span[i + 1] < 2 * gap || !fits(entry, gap)) continue
     entry.padding = gap
     offset += gap
     budget -= gap
+  }
+  if (deferred.size) {
+    let cursor = 0
+    // Compact in place so priority 2+ (including rewritten files) stays untouched.
+    for (const entry of entries) {
+      if (entry.priority >= 2) break
+      if (!deferred.has(entry)) entries[cursor++] = entry
+    }
+    for (const entry of deferred) entries[cursor++] = entry
   }
 }
 

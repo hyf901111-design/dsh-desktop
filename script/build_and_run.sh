@@ -121,6 +121,10 @@ case "$mode" in
       exit 1
     }
     skip_notarization="${SHERLOCK_SKIP_MACOS_NOTARIZATION:-0}"
+    # The two signed app bundles must be readable in /Applications. Host
+    # umask differences also invalidate large sections of the ZIP directory.
+    original_umask="$(umask)"
+    umask 022
     bridge_options=(--identity "$legacy_identity")
     if [ "$skip_notarization" = 1 ]; then
       npm run prepare:bundled-plugin-profile
@@ -174,6 +178,7 @@ case "$mode" in
       --legacy "$project_root/dist-legacy" \
       --notarized "$project_root/dist-notarized" \
       --output "$project_root/dist-release"
+    umask "$original_umask"
     test -d "$formal_app" || {
       echo "Formal EWork Odyssey app was not built at: $formal_app" >&2
       exit 1
