@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import { pinyin } from 'pinyin-pro'
+import { gridSound } from './office-speech'
 import type { TableRequest } from './table-request'
 
 type Axis = 'records' | 'measures'
@@ -46,12 +46,26 @@ function transform(input: TableRequest, visit: Visitor): TableRequest {
   }
 }
 
-const sound = (s: string) =>
-  s.length >= 2 && s.length <= 24 && /^\p{Script=Han}+$/u.test(s) ? pinyin(s, { toneType: 'num' }) : undefined
+// A locative particle belongs to the record, not the field. Preserve the
+// axis for find(), which checks both the physical orientation and collisions
+// with a longer literal name. A homophone never supplies this qualifier by itself.
+function locator(left: string, right: string) {
+  const a = /^(.{1,32})([这那](?:一|1)?)([行列型形航])$/u.exec(left)
+  const b = /^(.{1,32})([这那](?:一|1)?)([行列型形航])$/u.exec(right)
+  if (!a || !b || a[2] !== b[2]) return
+  const word = [a[3], b[3]].find((c) => c === '行' || c === '列')
+  if (!word || (word === '列' && a[3] !== b[3]) || (word === '行' && (a[3] === '列' || b[3] === '列'))) return
+  return { left: a[1]!, right: b[1]!, suffix: a[2]! + word }
+}
+const overlap = (reference: string, heard: string) =>
+  Array.from(reference)
+    .slice(1)
+    .some((_, i) => heard.slice(i, i + 2) === reference.slice(i, i + 2))
 
-// Before the lease we can check only that a difference is confined to a
-// same-sounding reference. A complete literal witness and a unique match
-// on the current sheet are both mandatory before computing anything.
+// Before the lease, parse both readings into matching slots. Only the live
+// matrix can settle a name. Keep record evidence literal. For a measurement
+// require a unique pronunciation and, for writes, a literal witness or a
+// tonal match with a shared stem in addition to a literal record name.
 export function alignTableNames(first: TableRequest, second: TableRequest, names?: Names) {
   const slots: { axis: Axis; name: string }[] = []
   const a = transform(first, (axis, name) => {
@@ -59,18 +73,45 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
     return '#'
   })
   const chosen: string[] = []
+  const editing = first.kind === 'numbers'
   let valid = true
   const b = transform(second, (axis, name) => {
     const slot = slots[chosen.length]
-    if (!slot || slot.axis !== axis) valid = false
-    else if (slot.name !== name) {
-      const token = sound(name)
-      if (!token || token !== sound(slot.name)) valid = false
+    if (!slot || slot.axis !== axis) {
+      valid = false
+      return '#'
+    }
+    const place = axis === 'records' ? locator(slot.name, name) : undefined
+    const left = place?.left ?? slot.name,
+      right = place?.right ?? name
+    const qualified = (s: string) => s + (place?.suffix ?? '')
+    const exact = left === right
+    if (!exact || (names && axis === 'measures' && !names.measures.includes(left))) {
+      const phrase = gridSound(left, false)
+      if (!phrase || phrase !== gridSound(right, false)) valid = exact && valid
       else if (names) {
-        const options = names[axis].filter((s) => sound(s) === token)
-        if (options.length !== 1 || !options.some((n) => n === name || n === slot.name)) valid = false
-        else name = options[0]!
+        const options = names[axis].filter((s) => gridSound(s, false) === phrase)
+        const literal = options[0]
+        const anchor = chosen.at(-1)?.replace(/[这那](?:一|1)?[行列]$/u, '')
+        if (!literal || options.length !== 1) valid = valid && exact && !options.length
+        else if (
+          literal !== left &&
+          literal !== right &&
+          (axis === 'records' ||
+            (editing &&
+              (!anchor ||
+                !names.records.includes(anchor) ||
+                literal.length < 3 ||
+                (gridSound(literal) !== gridSound(left) && gridSound(literal) !== gridSound(right)) ||
+                !(overlap(literal, left) || overlap(literal, right)))))
+        )
+          valid = false
+        else name = qualified(literal)
       }
+    }
+    if (place) {
+      if (names && names.records.some((k) => k === slot.name || k === name)) valid = false
+      if (exact) name = qualified(left)
     }
     chosen.push(name)
     return '#'

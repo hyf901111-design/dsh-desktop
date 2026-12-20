@@ -1,6 +1,7 @@
 import { matrixQuery,numberLimit,quotedHeader,literalHeader,type Limit,type MatrixQuery } from './table-constraints'
 import { tableInquiry, type Inquiry } from './table-inquiry'
 import { distribute, operation } from './table-distribution'
+import { numericSubject, scalarGrouping } from './office-speech'
 import { officeQuantity } from './office-numbers'
 
 // This phase does not know any cell address or workbook contents. Keep
@@ -25,7 +26,7 @@ const reject =
 const readForm =
   /^(.*?)(?:(最近|最后|刚|之前|刚刚)(?:一?次)?(?:有没[有]?|是否)?(?:被|又)?(?:改动|修改|调过|改过)(?:过|了)?|(?:降序|从大到小|从高到低)(?:排(?:序|列)?)?(?:的?结果)?|(?:升序|从小到大|从低到高)(?:排(?:序|列)?)?(?:的?结果)?|(?:总和|合计|总计|加起来|一共)(?:是|有)?(?:多少|几)?|(?:具体)?(?:的?数字|数值|结果)?(?:是|有|等于)?多少|(?:(?:的?具体)?的?数值|是什么数|是多少钱))$/u
 const numeric =
-  /^([\p{L}\d·_+.-]{2,56}?)(?:的?值)?(改成|改到|改为|修改为|换成|设为|设成|设置为|调至|调到|调整为|改|调大|调高|加上|增加|调小|调低|减去|减少|减掉)([负零一二三四五六七八九十两百千点\d.-]{1,17})$/u
+  /^([\p{L}\d·_+.-]{2,56}?)(?:的?值)?(改成|改到|改为|修改为|换成|设为|设成|设置为|调至|调到|调整为|改|调大|调高|补到|凑成|凑到|提到|降到|加上|增加|调小|调低|减去|减少|减掉)([负零一二三四五六七八九十两百千点\d.-]{1,17})$/u
 const restriction =
   /(?:[,;]?(?:同时|其他的?|但是?|不过)?(?:请)?(?:别|不要)(?:改动?|修改|变动|碰|动)(?:这[一条列]的?)?([\p{L}\d·_.-]{0,36}?)(?:的)?公式)$/u
 const rename =
@@ -61,7 +62,7 @@ export function tableRequest(input: string): TableRequest | undefined {
   if (!input || input.length > 132) return
   const raw = input.normalize('NFKC').trim()
   if (/[\r\n]|\d\s+\d/u.test(raw)) return
-  const words = raw.replace(/\s+/gu, '')
+  const words = scalarGrouping(raw.replace(/\s+/gu, ''))
   // Resolve a corrected lookup only. An interrupted action or anything
   // qualified with a second verb remains subject to the normal stop gate.
   const correction =
@@ -135,10 +136,30 @@ export function tableRequest(input: string): TableRequest | undefined {
       value: name[4]!,
       axis: name[2]!.startsWith('行') ? 'row' : name[2]!.startsWith('列') ? 'column' : undefined,
     }
+  const assignment = numericSubject(compact)
+  // A redundant destination is a postcondition, never a second assignment.
+  const checked =
+    /^([\p{L}\d·_.-]{2,36}的[\p{L}\d·_.-]{2,32}?)(加上?|增加|减去?|减少|减掉)([零一二三四五六七八九十两百千点\d.]+),?(?:刚好|正好)?(补到|凑成|凑到|提到|涨到|降到|减到|变成|达到|到)([负零一二三四五六七八九十两百千点\d.-]+)$/u.exec(
+      assignment,
+    )
+  if (checked) {
+    const [, target, verb, delta, end, goal] = checked
+    if (
+      reject.test(target!) ||
+      /别|不|第.{1,4}[行列页]|单元格|公式|百分|[宽高]度?|日期|时间|行名|列名|条件/u.test(target!)
+    )
+      return
+    const op = /^加|^增/u.test(verb!) ? 'add' : 'subtract'
+    const amount = officeQuantity(delta!),
+      value = officeQuantity(goal!)
+    if (!amount || amount <= 0 || value === undefined || (op === 'add' ? /降到|减到/u : /补到|涨到|提到/u).test(end!))
+      return
+    return { kind: 'numbers', changes: [{ target: target!, op, amount, limit: { op: 'eq', value } }] }
+  }
   const guard = restriction.exec(compact)
   const boundary=!guard&&/^([^,;]+)[,;](?:只要|但|不过|要求)?(.+?)(?:就(?:可以|行|好))?$/u.exec(compact)
   const limit=boundary?numberLimit(boundary[2]!):undefined
-  const content = guard ? compact.slice(0, guard.index) : limit&&boundary?boundary[1]!:compact
+  const content = guard ? compact.slice(0, guard.index) : limit&&boundary?boundary[1]!:assignment
   if (reject.test(guard?.[1] ?? '') || /(?<!分)别|不|勿|公式/u.test(content)) return
   const group = !limit && distribute(content)
   if (group) return {kind:'numbers', ...group, ...(guard && {protect:guard[1]})}

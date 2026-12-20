@@ -2904,3 +2904,52 @@ it('answers scoped presentation checks from the current deck without sending the
   expect(f.model).not.toHaveBeenCalled()
   expect(f.after()).toEqual(before)
 })
+
+it.each([false, true])(
+  'checks a spoken axis locator against the live sheet before normalizing a quantity, transpose %s',
+  async (transpose) => {
+    const f = shipmentTable(transpose)
+    const axis = transpose ? '列' : '行'
+    const other = transpose ? '行' : '列'
+    const alternate = transpose ? '列' : '型'
+    expect(
+      await f.say('把。华柳区那' + axis + '的计划，量调到2,400。', '把华柳区那' + alternate + '的计划亮调到2400'),
+    ).toContain('2400')
+    expect(await f.say('紫竹区的返工亮改成五', '紫竹区的返工量改成5')).toContain('5')
+    expect(await f.say('华柳区的计划量减去四百降到两千', '华柳区的计划量减去400降到2000')).toContain('2000')
+    const previous = f.snapshot()
+    for (const [text, local = text] of [
+      ['华柳区那' + other + '的计划量改成四'],
+      ['华柳区这' + axis + '的计划量改成17', '华柳区那' + other + '的计划量改成17'],
+      ['华柳区的计划量加上三十补到两千四百'],
+      ['华柳区的计划量改成2,700', '华柳区的计划量改成2'],
+      ['华柳区的计划量改成2,700', '华柳区的计划量改成2.7'],
+    ] as const)
+      await expect(f.say(text, local)).rejects.toThrow()
+    expect(f.snapshot()).toEqual(previous)
+    expect(f.model).not.toHaveBeenCalled()
+  },
+)
+
+it('requires a unique observed header and a literal stem for a disputed measure in a write', async () => {
+  const f = shipmentTable()
+  const initial = f.snapshot()
+  f.spreadsheet.save(
+    key,
+    initial.revision,
+    applyOperations(initial.workbook!, [{ op: 'write', sheetId, range: 'B1', cells: [['招募人数']] }]),
+  )
+  expect(await f.say('华柳区的招募人树改到99', '华柳区的招募仁术改到九十九')).toContain('99')
+  const before = f.snapshot()
+  await expect(f.say('华柳区的朝木仁树改为4', '华柳区的招木人术改到4')).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  f.spreadsheet.save(
+    key,
+    before.revision,
+    applyOperations(before.workbook!, [{ op: 'write', sheetId, range: 'C1', cells: [['招募人术']] }]),
+  )
+  const ambiguity = f.snapshot()
+  await expect(f.say('紫竹区的招募人术改为77', '紫竹区的招募人数改到77')).rejects.toThrow()
+  expect(f.snapshot()).toEqual(ambiguity)
+  expect(f.model).not.toHaveBeenCalled()
+})

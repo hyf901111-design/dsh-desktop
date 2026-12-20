@@ -254,7 +254,7 @@ export class WorkspaceRunner {
           return
         const scope = parseScope(write ? '{"intent":"edit","actions":["write"]}' : '{"intent":"read"}', request)
         if (scope && scope.intent === (write ? 'edit' : 'read') && !scope.selected && !scope.ranges.length)
-          return { ...scope, tableRequest: candidate, ...(disagreement&&other&&{ tableWitness:other }) }
+          return { ...scope, tableRequest: candidate, ...(other && (disagreement || candidate.kind === 'inquiry' || candidate.kind === 'numbers') && { tableWitness:other }) }
         return
       }
       if ([request.text, request.local ?? request.text].every(simpleSheetUndo))

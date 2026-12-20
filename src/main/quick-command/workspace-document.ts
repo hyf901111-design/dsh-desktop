@@ -1,3 +1,4 @@
+import { measurementCue } from './office-speech'
 import { referenceFont, resolveSlideRequest } from './workspace-passages'
 import type { ReadSet } from './table-inquiry'
 import { resolveTableRequest, type CellProof } from './workspace-cells'
@@ -126,7 +127,8 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
               : undefined
       const byMeasure = [scope.tableRequest, scope.tableWitness].map(metricNames).filter(Boolean).join(' ')
       const table =
-        !scope.selected && samples[0] ? describeTable(samples[0], byMeasure || instruction, axis) : undefined
+        !scope.selected && samples[0] ? describeTable(samples[0], byMeasure || instruction, axis,
+          scope.tableWitness && byMeasure ? name=>measurementCue(byMeasure,name):undefined) : undefined
       const truncated=!scope.selected&&(width<cols||height<rows)
       const metrics=table&&!truncated?metricContext(table,samples[0]!,instruction):undefined
       sheets.push({...tab,samples,table,metrics,truncated})
