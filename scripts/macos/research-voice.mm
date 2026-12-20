@@ -115,7 +115,16 @@ static bool RecentObjectCheck(NSString *uiQuestion) {
 // only decides whether to finish a clip already accepted by the app. No
 // screen content or corrected imperative is passed to the executor.
 static bool ClientObservationCandidate(NSString *intent) {
-  if (intent.length < 4 || intent.length > 108 ||
+  // The original complete transcript must reach the read-only path.
+  // Only test the leading brake separately for an explicit hand-off to
+  // guidance. Keep every veto in the remainder of the utterance.
+  if (intent.length > 108) return false;
+  intent = [intent stringByReplacingOccurrencesOfString:
+      @"^(?:哎呀?|诶|欸|唉|嗯|喂){0,2}(?:麻烦你?|请你?|你)?先?(?:停一下|停下来|等一下|等等|打住|别动了?)(?=教我|我想自己|我自己|帮我指|给我指|你指)"
+      withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,intent.length)];
+  intent = [intent stringByReplacingOccurrencesOfString:@"能说(?=过滤(?:条件|词))"
+      withString:@"可用" options:NSRegularExpressionSearch range:NSMakeRange(0,intent.length)];
+  if (intent.length < 4 ||
       [intent rangeOfString:@"网页|网址|微信|飞书|桌面|浏览器里|验证码|密码|密钥|付款|转账|授权|发送|发出|提交|删除|删掉|账号|账户|身份证|银行卡|机密|隐私|私钥|支付|下载|上传(?!的)|安装|复制|粘贴|口述|键入|输入(?!框)|如果|假如|假设|比如|[他她你我]说|我刚说|人家|有人|同事|朋友说|说过|转述|说错|口误|算了|取消|撤回|暂停操作|等会|等下再|不对|别动了|不要继续|打住|停一下|禁止|不许|[“”「」《》]" options:NSRegularExpressionSearch].location != NSNotFound)
     return false;
   const bool control=[intent rangeOfString:@"按钮|图标|下拉框|输入框|搜索框|标签|选项|入口|开关|页签|面板|控件|侧栏|边栏|界面|客户端|知识库|工作区|任务类型|分组"
@@ -187,6 +196,10 @@ static bool CommandCaution(NSString *words) {
                     options:NSRegularExpressionSearch].location != NSNotFound) return true;
   if ([intent rangeOfString:@"^(?:刚刚?|刚才|之前)?(?:朋友|同学|客户|家人)(?:说|问|让我|要我)" options:NSRegularExpressionSearch].location != NSNotFound)return true;
   if (ClientObservationCandidate(intent)||CanvasObservationCandidate(intent)) return false;
+  // Only an explicit request to explain or point can accompany a brake.
+  // An unrelated operation later in the breath cannot restart automation.
+  if ([intent rangeOfString:@"^(?:哎呀?|诶|欸|唉|嗯|喂){0,2}(?:麻烦你?|请你?|你)?先?(?:等一下|停一下|打住|等等|停下来).*(?:再|然后|接着|继续|直接|打开|关闭|点击|跳到|切到|切换|帮我|输入|写入)"
+                  options:NSRegularExpressionSearch].location != NSNotFound) return true;
   // A trailing destructive operation cannot become a page inspection.
   if ([intent rangeOfString:@"删(?:除|掉)?了?(?:这个|那个|全部|所有|选中的|这些|那些)?(?:文件|文档|插件|任务|应用|账户|账号)"
                     options:NSRegularExpressionSearch].location != NSNotFound) return true;

@@ -5,6 +5,17 @@ import { guideIntent } from '../src/main/quick-command/guide-intent'
 import type { GuideSlot } from '../src/shared/command-guide'
 import type { InterfaceRequest, InterfaceSnapshot } from '../src/shared/command-interface'
 
+it('separates a leading conversational brake from an explicit request to teach, never an action or reported request', () => {
+  expect(guideIntent('哎，停一下，教我怎么选任务类型，我自己来。')).toBe('locate')
+  expect(guideIntent('能说过滤条件的那个搜索框在哪儿？')).toBe('locate')
+  for (const s of [
+    '哎，停一下，教我选任务类型，别教了',
+    '等一下，切换到插件',
+    '他刚才说过，过滤条件的那个搜索框在哪儿？',
+  ])
+    expect(guideIntent(s), s).toBeUndefined()
+})
+
 const order: GuideSlot = { area: 'rail', name: 'order' }
 const query: GuideSlot = { area: 'center', name: 'query' }
 const file: GuideSlot = { area: 'right', name: 'tab.files' }

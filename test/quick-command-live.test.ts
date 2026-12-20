@@ -92,7 +92,7 @@ function control(ui?:ConstructorParameters<typeof CommandController>[7]) {
   return { c, run, emit, speak, state: () => state, running: () => running }
 }
 
-it.each(['先停一下', '等一下，我想自己来', 'stop now', '别动了！'])(
+it.each(['先停一下', '等一下，我想自己来', 'stop now', '别动了！', '哎，先停一下', '嗯。等一下教我怎么选按钮'])(
   'brakes on explicit partial %s before the cloud final and discards dictated continuations',
   async (phrase) => {
     const t = control()
