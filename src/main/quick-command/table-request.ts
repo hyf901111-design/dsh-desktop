@@ -1,4 +1,5 @@
 import { matrixQuery,numberLimit,quotedHeader,literalHeader,type Limit,type MatrixQuery } from './table-constraints'
+import { tableInquiry, type Inquiry } from './table-inquiry'
 import { distribute, operation } from './table-distribution'
 import { officeQuantity } from './office-numbers'
 
@@ -8,6 +9,7 @@ import { officeQuantity } from './office-numbers'
 type Change = { target: string; op: 'set' | 'add' | 'subtract'; amount: number; limit?:Limit }
 export type TableRequest =
   | MatrixQuery
+  | Inquiry
   | { kind: 'value' | 'history' | 'sum' | 'ascending' | 'descending'; target: string; population?: 'today' }
   | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column' }
   | { kind: 'numbers'; changes: Change[]; protect?: string; distribution?: 'individual'|'shared' }
@@ -79,6 +81,8 @@ export function tableRequest(input: string): TableRequest | undefined {
       return
     return { kind: 'value', target: correction[1]! }
   }
+  const inquiry = tableInquiry(words)
+  if (inquiry) return inquiry
   const readMatrix=matrixQuery(words)
   if(readMatrix)return readMatrix
   if (interrupt.test(words)) return

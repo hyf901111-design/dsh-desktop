@@ -2626,3 +2626,87 @@ it('never broadcasts when the apparent list is a single existing label', async (
   await expect(f.say('把紫竹区和华柳区的计划量都改成8')).rejects.toThrow(/连接词/)
   expect(f.snapshot()).toEqual(old)
 })
+
+it.each([false, true])(
+  'evaluates named subsets and conditional aggregates on the live records, transposed %s',
+  async (transpose) => {
+    const f = shipmentTable(transpose)
+    const original = f.snapshot()
+    for (const [q, e] of [
+      ['紫竹区跟华柳区的交付量差了多少', '相差 8'],
+      ['华柳区和紫竹区的计划量加在一起是多少', '合计 32'],
+      ['麻烦帮我算算紫竹区和华柳区的交付量平均是多少', '平均 12'],
+      ['麻烦查一下返工量小于四的车间里，交付量合计多少', '合计 8'],
+      ['计划量大于十并且返工量不高于五的车间，交付量最高的是哪个', '华柳区'],
+      ['紫竹区的计划量和返工量分别是多少', '返工量 3'],
+      ['华柳区的计划量和交付量相差多少', '相差 5'],
+      ['只看返工量大于五的车间，计划量的平均值是多少', '没有符合'],
+    ] as const) {
+      expect(workAdmission(q, 'spreadsheet'), q).toBe(true)
+      expect(await f.say(q), q).toContain(e)
+    }
+    expect(f.snapshot()).toEqual(original)
+    expect(f.model).not.toHaveBeenCalled()
+  },
+)
+it('carries forward only the verified read subset, never a whole column or a set of write targets', async () => {
+  const f = shipmentTable()
+  const q = '哪几个车间的计划量高于十七'
+  const follow = '刚才这些的交付量合计是多少'
+  expect(await f.say(q)).toContain('华柳区')
+  expect(await f.say(follow)).toContain('合计 16')
+  expect(await f.say('那这几个的返工量平均呢')).toContain('平均 5')
+  f.select('D3')
+  await expect(f.say(follow)).rejects.toThrow(/刚才|范围/)
+  f.select('A1')
+  await expect(f.say(follow)).rejects.toThrow()
+  await f.say(q)
+  await f.say('紫竹区的计划量改到48')
+  await expect(f.say(follow)).rejects.toThrow()
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('declines incomplete or contradictory set algebra without modifying the table', async () => {
+  const f = shipmentTable()
+  const snapshot = f.snapshot()
+  const base = '麻烦算一下华柳区跟紫竹区的交付量相差多少'
+  for (const issue of [
+    '华柳区跟紫竹区的计划量相差多少',
+    '华柳区和紫竹区的交付量合计是多少',
+    '华柳区和刺槐区的交付量相差多少',
+    '华柳区的交付量相差多少',
+    '华柳区和紫竹区的交付量相差多少，先别算了',
+  ])
+    await expect(f.say(base, issue)).rejects.toThrow()
+  for (const invalid of [
+    '交付量大于9的车间，计划量合计是多少',
+    '交付量大于9的部门，计划量合计是多少',
+    '交付量大于九百五的车间，计划量合计是多少',
+    '华柳区和华柳区的交付量平均是多少',
+  ]) {
+    if (invalid.startsWith('交付量大于9的车间')) expect(await f.say(invalid)).toContain('合计 21')
+    else await expect(f.say(invalid)).rejects.toThrow()
+  }
+  expect(f.snapshot()).toEqual(snapshot)
+})
+
+it('forgets read result identity if an editor saves a newer revision or the answer expires', async () => {
+  const f = shipmentTable()
+  const q = '查一下计划量超过12的车间'
+  const follow = '刚才那几条的返工量合计是多少'
+  await f.say(q)
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 32_000)
+  try {
+    await expect(f.say(follow)).rejects.toThrow(/范围/)
+  } finally {
+    clock.mockRestore()
+  }
+  await f.say(q)
+  const prev = f.snapshot()
+  f.spreadsheet.save(
+    key,
+    prev.revision,
+    applyOperations(prev.workbook!, [{ op: 'write', sheetId, range: 'B2', cells: [[34]] }]),
+  )
+  await expect(f.say(follow)).rejects.toThrow(/范围/)
+  expect(f.model).not.toHaveBeenCalled()
+})

@@ -5,6 +5,7 @@ import { calculationQuestion, rankingDimension, recentMeasure, savedMeasureQuest
 import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
 import { chartAgreement, spokenChart, sheetUndoKind, sheetUndoKinds, spokenDestination } from './workspace-tables'
 import { corroboratingColumnRead, slideControl, literalFence, slideRequest, type SlideRequest } from './slide-request'
+import type { ReadSet } from './table-inquiry'
 import { distributiveEdit } from './table-distribution'
 import { attemptedHeader } from './table-constraints'
 import { recentText, type TextReceipt, type TextCheck } from './recent-text'
@@ -39,6 +40,7 @@ export type WorkScope = {
   protectSlide?:boolean
   slideRequest?:SlideRequest
   tableRequest?:TableRequest
+  readSet?: ReadSet
   office?:OfficeReference
   mode:WorkMode
   intent:'create'|'edit'|'read'|'undo'
@@ -141,6 +143,7 @@ const simpleSheetUndo=(s:string)=>directUndo.test(s.replace(/\s/gu,''))||
 export type WorkspaceControl = Pick<WorkspaceRunner,'current'|'run'> & Partial<Pick<WorkspaceRunner,'prepare'|'invalidateUndo'|'acceptsChoice'|'clearChoice'>>
 export class WorkspaceRunner {
   private last?: LastEdit
+  private subset?: {binding:WorkBinding; position:EditorPosition; expires:number; value:ReadSet}
   private marked?:{binding:WorkBinding;revision:number;selection?:number;spot:OfficeTarget;expires:number}
   private question?:{target:WorkBinding; position:EditorPosition; scope:WorkScope; request:string;
     question:FieldQuestion; expires:number}
@@ -160,6 +163,7 @@ export class WorkspaceRunner {
   }
   invalidateUndo(){
     this.clearChoice()
+    this.subset=undefined
     this.undoEpoch++
     this.last=undefined
   }
@@ -210,7 +214,7 @@ export class WorkspaceRunner {
         throw Error('表头或行列名没听准，未修改。请再说一次原名和新名称')
       if (!write && [request.text,request.local??''].some(distributiveEdit) && !inquiryOnly(request))
         throw Error('请把每个目标和对应的数字说完整，整组未修改')
-      const matrix = (q?: TableRequest) => q && ['match','countedSum','lookup','which','whichMatch'].includes(q.kind)
+      const matrix = (q?: TableRequest) => q && ['inquiry','match','countedSum','lookup','which','whichMatch'].includes(q.kind)
       if (
         write || matrix(candidate) || matrix(other) ||
         ((candidate || other) &&
@@ -446,6 +450,8 @@ export class WorkspaceRunner {
       if(!sameBinding(binding,this.current()))throw Error('工作区已切换，已停止操作')
     }
     guard()
+    const subset=this.subset
+    this.subset=undefined
     const last=this.last&&sameBinding(binding,this.last.binding)?this.last:undefined
     // An attempted change is a boundary for undo, even when it fails
     // before a receipt. A pure question may retain the prior edit.
@@ -594,7 +600,16 @@ export class WorkspaceRunner {
             throw Error('没有可确认的最近文字修改，请说出页码和字段名')
           scope.textReceipt=ref
         }
+        if(scope.tableRequest?.kind==='inquiry' && scope.tableRequest.selection.by==='previous'){
+          if(!subset||!sameBinding(subset.binding,target)||Date.now()>=subset.expires||epoch!==this.undoEpoch||
+            !position.sheetId||position.sheetId!==subset.position.sheetId||!position.revision||
+            position.revision!==subset.position.revision||position.range!==subset.position.range||
+            position.selectionVersion!==subset.position.selectionVersion)
+              throw Error('刚才的结果范围已失效，请重新说出条件')
+          scope.readSet=subset.value
+        }
         const doc=await readDocument(scope,effective,lease,request.text,recent)
+        if(scope.readSet&&(position.revision!==doc.revision||epoch!==this.undoEpoch)) throw Error('工作表已变化，请重新查询')
         if(scope.recentCheck&&(!last||last.revision!==doc.revision||epoch!==this.undoEpoch))
           throw Error('文稿已变化，请重新指定要核对的文字')
         if((scope.conditionLocal||scope.metricQuestion)&&last?.series&&last.sheetId===position.sheetId&&last.revision===doc.revision&&epoch===this.undoEpoch)
@@ -654,6 +669,8 @@ export class WorkspaceRunner {
             })
           await confirm()
           if ('answer' in plan) {
+            if(plan.subset && scope.intent==='read' && position.revision===doc.revision && epoch===this.undoEpoch)
+              this.subset={binding:target,position,value:plan.subset,expires:Date.now()+30_000}
             if (probe && position.spot && position.revision && epoch === this.undoEpoch)
               this.marked = {
                 binding: target,

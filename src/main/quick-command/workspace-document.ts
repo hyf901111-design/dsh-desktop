@@ -1,4 +1,5 @@
 import { referenceFont, resolveSlideRequest } from './workspace-passages'
+import type { ReadSet } from './table-inquiry'
 import { resolveTableRequest, type CellProof } from './workspace-cells'
 import { receiptText } from './recent-text'
 import { matchingFormat,metricAnswer,metricContext,planSeries,summarizeMetric } from './workspace-metrics'
@@ -106,15 +107,25 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
       }
       // A named row/column is the record axis. Scoring its label as a
       // measure can invert the matrix when the metric is paraphrased.
-      const axis = scope.tableRequest?.kind === 'lookup'
-        ? scope.tableRequest.axis === '行' ? 'columns' : 'rows'
-        : chart?.seriesBy
+      const axis =
+        scope.tableRequest?.kind === 'lookup'
+          ? scope.tableRequest.axis === '行'
+            ? 'columns'
+            : 'rows'
+          : (scope.readSet?.seriesBy ?? chart?.seriesBy)
       // A list of record labels can outvote a single shared header in
       // either orientation. Only the measure slots describe that axis.
       const typed = scope.tableRequest
-      const byMeasure = typed?.kind === 'numbers' ? typed.changes.map(c=>c.target.split('的').at(-1)).join(' ') :
-        typed?.kind === 'value' || typed?.kind === 'history' ? typed.target.split('的').at(-1) : undefined
-      const table=!scope.selected&&samples[0]?describeTable(samples[0],byMeasure||instruction,axis):undefined
+      const byMeasure =
+        typed?.kind === 'inquiry'
+          ? typed.measures.join(' ')
+          : typed?.kind === 'numbers'
+            ? typed.changes.map((c) => c.target.split('的').at(-1)).join(' ')
+            : typed?.kind === 'value' || typed?.kind === 'history'
+              ? typed.target.split('的').at(-1)
+              : undefined
+      const table =
+        !scope.selected && samples[0] ? describeTable(samples[0], byMeasure || instruction, axis) : undefined
       const truncated=!scope.selected&&(width<cols||height<rows)
       const metrics=table&&!truncated?metricContext(table,samples[0]!,instruction):undefined
       sheets.push({...tab,samples,table,metrics,truncated})
@@ -245,7 +256,7 @@ function validateSheet(doc:WorkDocument,ops:Data[],scope:WorkScope){
 }
 
 export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:string,lease:WorkLease,
-  ask:(prompt:string)=>Promise<string>,previous?:string):Promise<Plan|{answer:string}>{
+  ask:(prompt:string)=>Promise<string>,previous?:string):Promise<Plan|{answer:string; subset?:ReadSet}>{
   const write=scope.intent!=='read'
   if(write&&!lease.capabilities.has(doc.apply))throw Error('当前文档只读或已锁定')
   if(scope.recentCheck){
@@ -259,7 +270,7 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
     return compilePlan(result, doc, scope, false, true, instruction)
   }
   if (scope.tableRequest) {
-    const result = await resolveTableRequest(doc, scope.tableRequest, ask)
+    const result = await resolveTableRequest(doc, scope.tableRequest, ask, scope.readSet)
     if ('answer' in result) return result
     if (!write) deny()
     const plan = compilePlan({ operations: result.operations }, doc, scope, false, true, instruction)

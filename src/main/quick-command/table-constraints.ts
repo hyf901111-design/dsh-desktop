@@ -3,7 +3,7 @@ import { spokenOrdinal } from '../../shared/command-navigation'
 import { enclosed, onlyCourtesy } from './spoken-literal'
 
 export type Limit = { op: 'lt' | 'le' | 'gt' | 'ge' | 'eq'; value: number }
-type Test = { field: string; limit: Limit }
+export type Test = { field: string; limit: Limit }
 export type MatrixQuery =
   | { kind: 'match'; category: string; conditions: Test[]; count: boolean }
   | { kind: 'countedSum'; target: string; category: string; size: number }
@@ -48,7 +48,7 @@ export function satisfies(x: number, b: Limit) {
 const unsafe =
   /然后|再把|保留|新增|撤回|放弃|改[成为]|删|替换|写入|点击|执行|打开|生成|发送|如果|取消|别|选择|否定|公式|修改|加载|列宽|粘贴|更新|不想|不要|算了|第[一二三四五六七八九\d]+[行列]|所有工作表/u
 const term = /^[\p{L}\d·_.-]{1,40}$/u
-function predicates(raw: string) {
+export function predicates(raw: string) {
   const parts = raw.split(/,?(?:并且|并要求|同时|而且|且|以及|和),?/u)
   if (!parts.length || parts.length > 5) return
   const conditions: Test[] = []

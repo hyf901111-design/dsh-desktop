@@ -1,3 +1,4 @@
+import { evaluateInquiry, type ReadSet } from './table-inquiry'
 import { address, parseRange } from '../../shared/spreadsheet/workbook'
 import type { WorkDocument } from './workspace-document'
 import { satisfies, type Limit } from './table-constraints'
@@ -96,8 +97,9 @@ function resolve(tab: Tab, table: Data, metrics: Metrics, sample: Sample) {
 export async function resolveTableRequest(
   doc: WorkDocument,
   request: TableRequest,
-  ask:(text:string)=>Promise<string>
-): Promise<{ answer: string } | { operations: Write[]; proof: CellProof }> {
+  ask:(text:string)=>Promise<string>,
+  previous?: ReadSet,
+): Promise<{ answer: string; subset?: ReadSet } | { operations: Write[]; proof: CellProof }> {
   const tabs = doc.view.sheets as Tab[] | undefined
   const tab = tabs?.[0],
     sample = tab?.samples[0]
@@ -121,7 +123,7 @@ export async function resolveTableRequest(
     sample,
   )
   const proof: CellProof = { sheetId: tab.sheetId, range: sample.range, formulas: [], message: '' }
-  if (request.kind === 'match' || request.kind === 'countedSum'||request.kind==='lookup'||request.kind==='which'||request.kind==='whichMatch') {
+  if (request.kind === 'inquiry' || request.kind === 'match' || request.kind === 'countedSum'||request.kind==='lookup'||request.kind==='which'||request.kind==='whichMatch') {
     const category = key(tab.table.category.name)
     if (
       !category ||
@@ -132,6 +134,22 @@ export async function resolveTableRequest(
       new Set(rows.map((row) => row.key)).size !== rows.length
     )
       throw Error(missing)
+    const seriesBy = tab.table.seriesBy
+    if (request.kind === 'inquiry') {
+      return evaluateInquiry(
+        request,
+        {
+          rows,
+          category,
+          seriesBy,
+          column(name) {
+            const f = one(fields(name))
+            return { name: f.name, values: calculate(f).values }
+          },
+        },
+        previous,
+      )
+    }
     const measure = (s: string) => readMeasure(key(s), metricsByName, allHeaders, ask)
     if (request.kind === 'lookup') {
       if (request.axis !== (tab.table.seriesBy === 'rows' ? '列' : '行')) throw Error(missing)
@@ -152,6 +170,7 @@ export async function resolveTableRequest(
       const summary =
         winners.length > 1 ? '，并列 ' + winners.length + ' 项' + (winners.length > 8 ? '，前 8 项' : '') : ''
       return {
+        subset: { seriesBy, indices:winners.map(r=>r.index) },
         answer:
           field.name +
           (high ? '最高 ' : '最低 ') +
@@ -199,7 +218,7 @@ export async function resolveTableRequest(
           (hits.length === 1 ? '（' + tests.map((t) => t.name + ' ' + t.values[row.index - 1]).join('，') + '）' : ''),
       )
     const labels=request.kind==='whichMatch'&&hits.length!==1?'按'+tests.map(t=>t.name).join('、')+'，':''
-    return { answer: labels+total + (hits.length > 8 ? '，前 8 项' : '') + '，' + names.join('、') }
+    return { subset: {seriesBy,indices:hits.map(r=>r.index)}, answer: labels+total + (hits.length > 8 ? '，前 8 项' : '') + '，' + names.join('、') }
   }
   if (request.kind === 'label') {
     const rowsAcross = tab.table.seriesBy === 'rows'
