@@ -1,13 +1,16 @@
 import { DESKTOP_ACTIVATION_KEY, DESKTOP_UPDATE_FEEDS, WINDOWS_PREVIEW_ASSET_KEY, WINDOWS_PREVIEW_INSTALLER, WINDOWS_PREVIEW_MANIFEST_PATH, WINDOWS_STABLE_FEED, windowsPreviewInstallerKey } from './desktop-release-channels.mjs'
 import {
-  desktopDownloadHtml, DOWNLOAD_PAGE, WINDOWS_X64_DOWNLOAD,
+  desktopDownloadHtml, DOWNLOAD_PAGE, BRANDED_DOWNLOAD, WINDOWS_X64_DOWNLOAD, ARTWORK, WORDMARK,
   LINUX_X64_APPIMAGE_DOWNLOAD, LINUX_X64_DEB_DOWNLOAD,
   LINUX_ARM64_APPIMAGE_DOWNLOAD, LINUX_ARM64_DEB_DOWNLOAD
 } from './ework-desktop-download-page.mjs'
+import artwork from './ework-download/odyssey.webp'
+import wordmark from './ework-download/wordmark.webp'
+
+const pageImages = new Map([[ARTWORK, artwork], [WORDMARK, wordmark]])
 
 // Serve public release objects directly from R2 so HEAD cannot poison a later Range response.
 const STABLE = 'download/sherlock-mac-arm64.dmg'
-const BRANDED_DOWNLOAD = 'download/EWork-Odyssey-mac-arm64.dmg'
 const IMMUTABLE = /^releases\/v\d+\.\d+\.\d+(?:-[\w.-]+)?\/(?:sherlock-[\w.-]+\.(?:zip(?:\.blockmap)?|dmg(?:\.blockmap)?|exe(?:\.blockmap)?)|sherlock-linux-(?:x64|arm64)\.(?:AppImage|deb))$/
 const RELEASE_ROUTE_HEADER = 'x-sherlock-release-route'
 const NO_CACHE = 'no-store, no-cache, max-age=0, must-revalidate'
@@ -25,7 +28,7 @@ const PLATFORM_ARCHIVES = new Map([
 const pageHeaders = {
   'cache-control': NO_CACHE,
   'content-type': 'text/html; charset=utf-8',
-  'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+  'content-security-policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
   'x-content-type-options': 'nosniff',
   [RELEASE_ROUTE_HEADER]: 'r2'
 }
@@ -72,21 +75,36 @@ export async function serveReleaseDownload(request, bucket) {
   const url = new URL(request.url)
   const requestedKey = url.pathname.slice(1)
   const downloadPage = requestedKey === DOWNLOAD_PAGE || requestedKey === DOWNLOAD_PAGE + '/'
+  const image = pageImages.get(requestedKey)
   const platformArchive = PLATFORM_ARCHIVES.get(requestedKey)
   const stableDownload = Boolean(platformArchive) || requestedKey === BRANDED_DOWNLOAD || requestedKey === STABLE
   const updateFeed = feedKeys.includes(requestedKey)
   const previewManifest = url.pathname === WINDOWS_PREVIEW_MANIFEST_PATH
   const immutable = IMMUTABLE.test(requestedKey) || WINDOWS_PREVIEW_ASSET_KEY.test(requestedKey)
-  if (url.hostname !== 'updates.evanarts.com' || (!downloadPage && !stableDownload && !updateFeed && !previewManifest && !immutable)) {
+  if (url.hostname !== 'updates.evanarts.com' || (!downloadPage && !image && !stableDownload && !updateFeed && !previewManifest && !immutable)) {
     return new Response('Not found', { status: 404 })
   }
   if (!['GET', 'HEAD'].includes(request.method)) {
     return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD' } })
   }
+  if (image) {
+    return new Response(request.method === 'HEAD' ? null : image, { headers: {
+      'content-type': 'image/webp',
+      'content-length': String(image.byteLength),
+      'cache-control': 'public, max-age=86400',
+      'x-content-type-options': 'nosniff'
+    } })
+  }
   if (downloadPage) {
     const active = await bucket.get(DESKTOP_ACTIVATION_KEY)
     const release = await active?.json()
-    const html = desktopDownloadHtml(Boolean(release?.feeds?.[armFeed]))
+    const ua = request.headers.get('user-agent') || ''
+    const html = desktopDownloadHtml(Boolean(release?.feeds?.[armFeed]), {
+      preview: release?.windowsPreview === WINDOWS_PREVIEW_INSTALLER,
+      en: url.searchParams.get('lang') === 'en',
+      showGuide: url.searchParams.get('guide') === '1',
+      platform: /Windows NT/i.test(ua) ? 'windows' : /Linux/i.test(ua) && !/Android/i.test(ua) ? 'linux' : 'mac'
+    })
     const headers = new Headers(pageHeaders)
     headers.set('content-length', String(new TextEncoder().encode(html).length))
     return new Response(request.method === 'HEAD' ? null : html, { headers })

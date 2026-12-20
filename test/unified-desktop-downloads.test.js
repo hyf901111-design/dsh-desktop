@@ -5,6 +5,7 @@ import worker from '../scripts/sherlock-stable-download-worker.mjs'
 
 const origin = 'https://updates.evanarts.com'
 const page = '/download/ework-odyssey'
+const mac = '/download/EWork-Odyssey-mac-arm64.dmg'
 const windows = page + '-windows-x64-setup.exe'
 const linux = page + '-linux-x64.AppImage'
 const debian = page + '-linux-x64.deb'
@@ -18,6 +19,7 @@ function fixture() {
   const data = new Map()
   function addDesktop(version) {
     for (const [filename, label] of [
+      ['sherlock-mac-arm64.dmg', 'mac'],
       ['sherlock-linux-x64.AppImage', 'linux'],
       ['sherlock-linux-x64.deb', 'debian'],
       ['sherlock-linux-arm64.AppImage', 'arm image'],
@@ -67,7 +69,11 @@ it('serves one shared download page with fixed EWork-branded links', async () =>
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8')
     const html = await response.text()
-    for (const path of [windows, linux, debian]) expect(html).toContain('href="' + path + '"')
+    for (const path of [mac, windows, linux, debian]) expect(html).toContain('href="' + path + '"')
+    expect(response.headers.get('content-security-policy')).toContain("default-src 'none'; img-src 'self'")
+    expect(html).toContain('Apple Silicon')
+    expect(html).toContain('开发预览版')
+    expect(html).not.toContain('<script')
     expect(html).not.toMatch(/1\.9\.1|\/releases\/v|sherlock-/)
   }
   expect((await get(page, { method: 'HEAD' })).body).toBeNull()
@@ -77,9 +83,46 @@ it('serves one shared download page with fixed EWork-branded links', async () =>
   expect(config).toContain('pattern = "updates.evanarts.com/download/ework-odyssey*"')
 })
 
+it('tracks package availability and Windows channel in both languages', async () => {
+  const { get, state } = fixture()
+  state.arm64 = true
+  const html = await (await get(page + '/?lang=en&from=readme')).text()
+  expect(html).toContain('<html lang="en">')
+  expect(html).toContain('Dev preview')
+  expect(html).toContain('x64 / ARM64')
+  expect(html).toContain('?lang=en&amp;guide=1')
+  for (const path of [mac, windows, linux, debian, linuxArm, debianArm]) {
+    expect(html).toContain('href="' + path + '" download')
+  }
+  const guide = await (await get(page + '?lang=en&guide=1')).text()
+  expect(guide).toContain('uname -m')
+  expect(guide).toContain('aarch64')
+  expect(guide).toContain('href="' + page + '?lang=en"')
+  expect(guide).toContain('href="' + page + '?guide=1"')
+  state.stableWindows = true
+  state.arm64 = false
+  for (const query of ['', '?guide=1', '?lang=en', '?lang=en&guide=1']) {
+    expect(await (await get(page + query)).text()).not.toMatch(/开发预览版|Dev preview|ARM64|aarch64/)
+  }
+})
+
+it('highlights the desktop OS without replacing the other choices', async () => {
+  const { get } = fixture()
+  for (const [ua, expected] of [
+    ['Macintosh', 'href="' + mac + '"'], ['Windows NT 10.0', 'href="' + windows + '"'],
+    ['X11; Linux x86_64', '<summary'], ['Linux; Android 16', 'href="' + mac + '"']
+  ]) {
+    const html = await (await get(page, { headers: { 'User-Agent': ua } })).text()
+    expect(html.match(/<[^>]+class="platform primary"[^>]*>/g)).toHaveLength(1)
+    expect(html.match(/<[^>]+class="platform primary"[^>]*>/)[0]).toContain(expected)
+    expect(html.match(/class="platform(?: primary)?"/g)).toHaveLength(3)
+  }
+})
+
 it('serves existing 1.9.1 bytes with branded download names, then follows the activated versions', async () => {
   const { state, get } = fixture()
   for (const [url, archive, label] of [
+    [mac, '/releases/v1.9.1/sherlock-mac-arm64.dmg', 'mac'],
     [windows, '/' + previewKey('1.9.1'), 'windows preview'],
     [linux, '/releases/v1.9.1/sherlock-linux-x64.AppImage', 'linux'],
     [debian, '/releases/v1.9.1/sherlock-linux-x64.deb', 'debian']
