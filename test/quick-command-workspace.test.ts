@@ -3851,3 +3851,51 @@ it('withholds a homophone repair if the table itself has a competing spelling or
   await expect(f.say('丝绒布袋的残次品数是多少', '丝绒布袋的残次品是多少')).rejects.toThrow()
   expect(f.snapshot()).toEqual(before)
 })
+
+it('replaces a complete count on the addressed slide with the existing unit and branded numeral style', async () => {
+  const f = trainingSlides(),
+    before = f.view(2)
+  await f.say('麻烦把第三页左蓝正文的七十二改成二十九', '把第3页左栏正文里的72调到29')
+  expect(f.view(2)).toEqual(
+    before.map((e) =>
+      e.text.includes('72 人')
+        ? { ...e, text: e.text.replace('72 人', '29 人'), style: { ...e.style, latinFont: 'Arial' } }
+        : e,
+    ),
+  )
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('does not let a second transcription reinterpret a target number, location or part of a different number', async () => {
+  const f = trainingSlides(),
+    before = f.after()
+  for (const [x, y] of [
+    ['第三页左栏正文里的七十二改成二十', '第三页左兰正文里的72改成21'],
+    ['第三页左栏正文里的七十二改成二十', '第三页左栏正文里的12改成二十'],
+    ['第三页左栏正文里的七十二改成二十', '第三页右侧正文的72换成20'],
+    ['第三页左边正文里的二改成五'],
+    ['第三页右侧正文的72改为75'],
+    ['第一版提议第三页左边正文里的七十二改成八'],
+  ] as const)
+    await expect(f.say(x, y ?? x), x).rejects.toThrow()
+  expect(f.after()).toEqual(before)
+})
+it('preserves the numeral style and refuses partial, duplicated, decimal and typeless mentions', async () => {
+  const { replaceCount } = await import('../src/main/quick-command/workspace-fields')
+  expect(replaceCount('预约三十六人', 36, 13)).toBe('预约十三人')
+  expect(replaceCount('备货 36 件。', 36, 13)).toBe('备货 13 件。')
+  for (const s of [
+    '一百三十六件',
+    '第36件',
+    '136 件',
+    '0.36米',
+    '36.5公斤',
+    '人数36',
+    '-36 元',
+    '36%',
+    '30–36人',
+    '储备36件，追加三十六件',
+    '36A',
+    '00:36秒',
+  ])
+    expect(replaceCount(s, 36, 13), s).toBeUndefined()
+})

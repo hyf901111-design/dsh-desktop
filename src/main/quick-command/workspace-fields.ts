@@ -139,6 +139,37 @@ function hanCount(n:number):string{
   return (n<20?'':digits[Math.floor(n/10)]!)+'十'+(n%10?digits[n%10]!:'')
 }
 
+// A bare spoken number must land on a complete quantity, not on
+// part of a code, decimal, range, ordinal, negative value or year.
+// Both recognizers have already agreed on source and destination.
+// Keep the text's numeral convention, spacing, unit and punctuation.
+export function spokenCount(s: string) {
+  if (!/^(?:[1-9]\d?|[一二两三四五六七八九]|[二三四五六七八九]?十[一二三四五六七八九]?)$/u.test(s)) return
+  const n = spokenOrdinal(s)
+  if (n && n > 0 && n < 100) return n
+}
+export function countTokens(text: string, from: number) {
+  return [...text.matchAll(/[零〇一二两三四五六七八九十百千万亿\d]+/gu)].filter((m) => spokenCount(m[0]) === from)
+}
+export function replaceCount(text: string, from: number, to: number) {
+  const found = countTokens(text, from)
+  if (found.length !== 1) return
+  const m = found[0]!,
+    a = text.slice(0, m.index),
+    b = text.slice(m.index! + m[0].length)
+  if (
+    /[a-zA-Z.点负第零〇一二两三四五六七八九十百千万亿\d%+-\/:：−–—~至到]\s*$/u.test(a) ||
+    /\d[,，]\s*$/u.test(a) ||
+    /^\s*[,，]\d/u.test(b) ||
+    !/^\s*(?:分钟|小时|秒|公里|千米|米|千克|公斤|吨|升|[页个台件份家本条张次人支只位班把副辆艘间套名根箱瓶册组场座枚项批天周月元户桌])/u.test(
+      b,
+    )
+  )
+    return
+  const written = /^\d+$/u.test(m[0]) ? String(to) : hanCount(to)
+  return a + written + b
+}
+
 // ASR renders the same spoken time as either a clock or words. Only
 // compare complete whole-minute times, never a ratio or a decimal.
 function compareClock(text:string){

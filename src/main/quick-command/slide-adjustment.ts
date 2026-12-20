@@ -3,13 +3,19 @@ import { spokenOrdinal } from '../../shared/command-navigation'
 import type { TextAdjustment } from '../presentation/voice-format'
 import { formatProperties } from '../presentation/voice-format'
 import { adjacentLabel, sameLabel } from './interface-sounds'
-import { describesRewrite, sourceFragment } from './workspace-fields'
+import { describesRewrite, sourceFragment, countTokens, replaceCount, spokenCount } from './workspace-fields'
 import type { WorkDocument } from './workspace-document'
 
 type Role = 'heading' | 'body' | 'title' | 'subtitle'
 type Address = { page: string; side?: 'left' | 'right'; role: Role; heading?: string }
 type Format = TextAdjustment & { relative?: number }
-export type SlideAdjustment = Address & { format: Format; replacement?: string; source?: string; witness?: string }
+export type SlideAdjustment = Address & {
+  format: Format
+  replacement?: string
+  source?: string
+  witness?: string
+  count?: { from: number; to: number; unique: boolean }
+}
 
 const address =
   /^(?:嗯|那|再|先|现在|然后|请你?|麻烦你?|帮我|给我|把|将|在|,){0,8}(第[一二三四五六七八九十两百\d]{1,3}页|当前页|这页|本页|封面|首页|末页|最后一页)(?:上|里)?的?(?:把|将)?,?(.+)$/u
@@ -94,6 +100,23 @@ function split(raw: string) {
     heading,
   }
   const body = hit?.[2] ?? ''
+  const number =
+    /^(?:里(?:面)?的?|中的?|的)([\d一二两三四五六七八九十]{1,3}),?(?:改[为成到]|替换[为成]|换[为成]|调[成到]|写成)([\d一二两三四五六七八九十]{1,3})$/u.exec(
+      body,
+    )
+  if (number) {
+    const from = spokenCount(number[1]!),
+      to = spokenCount(number[2]!)
+    if (!from || !to || from === to) return
+    return {
+      target,
+      format,
+      count: { from, to },
+      exactSide: !column || region[0] === column[0],
+      phoneticSide: !column || sameLabel(column, region),
+      exactFormat: !words.endsWith('下画线'),
+    }
+  }
   const direct = assign.exec(body)
   const replace = direct ? undefined : change.exec(body)
   const replacement = (direct?.[1] ?? replace?.[2])
@@ -133,10 +156,12 @@ export function pairedAdjustment(cloud: string, local: string): SlideAdjustment 
     !b ||
     !isDeepStrictEqual(a.target, b.target) ||
     !isDeepStrictEqual(a.format, b.format) ||
-    (!a.exactSide && !b.exactSide && !a.target.heading) ||
+    (!a.exactSide && !b.exactSide && !a.target.heading && !(a.count && a.phoneticSide && b.phoneticSide)) ||
     (!a.exactFormat && !b.exactFormat)
   )
     return
+  if (!isDeepStrictEqual(a.count, b.count)) return
+  if (a.count) return { ...a.target, format: a.format, count: { ...a.count, unique: !a.exactSide && !b.exactSide } }
   if (a.source !== b.source && (!a.source || !b.source || !sameLabel(a.source, b.source))) return
   if (a.replacement !== b.replacement) return
   return {
@@ -172,6 +197,17 @@ export function planAdjustment(doc: WorkDocument, query: SlideAdjustment) {
   }
   const previous: string = hit.field.text
   let text = query.replacement ?? previous
+  if (query.count) {
+    const { from, to, unique } = query.count
+    if (
+      unique &&
+      page.elements.some((e, i) => i !== hit.index && e.role === query.role && countTokens(e.text, from).length > 0)
+    )
+      throw Error(missing)
+    const updated = replaceCount(previous, from, to)
+    if (!updated) throw Error(missing)
+    text = updated
+  }
   if (query.source) {
     const candidates = [...new Set([query.source, query.witness!])].filter((s) => previous.includes(s))
     if (candidates.length !== 1 || !query.replacement) throw Error(missing)
