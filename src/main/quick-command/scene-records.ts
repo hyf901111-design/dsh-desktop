@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { InterfaceSnapshot } from '../../shared/command-interface'
 import { groupLabels } from './interface-facets'
-import { syllables } from './interface-sounds'
+import { sameLabel, syllables } from './interface-sounds'
 import { sceneObjects } from './scene-objects'
 
 const inspect = /类型|种类|类别|状态|完成情况|进度|启用情况|开关|运行情况|是[否不]|有没|还在|还是|启用[的了]?吗/u
@@ -112,4 +112,53 @@ export function recordDetails(view: InterfaceSnapshot, raw: string, local?: stri
     answer: (view.facts.filters ? view.facts.filters + '。' : '') + lines.join('。'),
     positions: a.subjects.map((n) => n.i),
   }
+}
+
+// Point a human at one real switch for a consequential change. A hint
+// is not a click capability, even if the user next asks to "click it".
+export function wantsRecordControl(raw:string){
+ return raw.length<=100&&/继续|恢复|暂停|启用|停用|禁用/u.test(raw)&&
+   /^(?:请你?|帮我|给我|麻烦你?|先|现在|我想|告诉我|给我指一下|教我|怎么|如何|我该|[，,\s]){0,8}(?:恢复|继续|暂停|启用|停用|禁用).{2,}|(?:恢复|继续|暂停|启用|停用|禁用)(?:开关|按钮|好|一下|下|吧|哈|啊|呀|在哪儿?|在哪里|[。，！？]){0,3}$/u.test(raw)&&
+   !/不要|先不|不用|没让|别|不对|取消|等等|算了|如果|要是|他说|她说|我说|同事|有人|停一下|删除|授权|发送|输入|搜索|搜一下|筛选|哪里有|哪些|哪个|哪条|哪项|还是|几个|多少|状态|全部|所有|是不是|有没|了没|入口|比例|占比/u.test(raw)
+}
+function switchRequest(view:InterfaceSnapshot,text:string){
+ const group=view.groups?.results
+ if(!group?.attributes||!wantsRecordControl(text)||group.names.length!==group.count||group.count>6)return
+ const task=view.surface==='scheduled'
+ if(!task&&view.surface!=='integrations')return
+ const scene=sceneObjects(group.names.map((name,index)=>({name,index})),r=>r.name)
+ const found=scene.resolve(text)
+ if(!found?.literal||!found.continuous||found.subjects.length!==1)return
+ const {name,index}=found.subjects[0]!
+ const guide=/教我|怎么|如何|指一下|在哪|在哪里/u.test(text)
+ const body=found.frame
+   .replace(/(\p{Script=Han}{2})(?=任务$|任务(?:恢复|继续|暂停))/gu,s=>sameLabel(s,'组件')?'组件':s)
+   .replace(/^(?:请你?|帮我|给我|麻烦你?|先|现在|我想|告诉我|我自己来|我来|给我指一下|教我|怎么|如何|在哪儿?|哪儿能|我该|把|将){0,6}/u,'')
+   .replace(/(?:开关|按钮|操作|好|一下|下|怎么操作|在哪里|在哪儿?|怎么弄|哈|呀|啊|吧|呢|[?]){0,4}$/u,'')
+ const act='(恢复运行|继续运行|恢复|继续|暂停|启用|停用|禁用)'
+ const object=task?'(?:定时任务|任务)?◉(?:这|那)?[一1]?[个条]?(?:已经?|当前)?(暂停|开启)?的?(全局|组件)?(?:任务)?':'(?:插件|应用|技能)?◉(?:这|那)?[一1]?[个项]?(插件|技能|应用)?'
+ const lead=new RegExp('^'+act+object+'$','u').exec(body)
+ const end=lead?null:new RegExp('^'+object+act+'$','u').exec(body)
+ if(!lead&&!end)return
+ const verb=lead?lead[1]!:end![end!.length-1]!
+ const facets=lead?lead.slice(2):end!.slice(1,-1)
+ const info=group.attributes[index]
+ if(!info?.length)return
+ if(task){
+   if(!/继续|恢复|暂停/u.test(verb))return
+   if(facets[0]&&!info.includes(facets[0]==='暂停'?'paused':'enabled')||
+     facets[1]&&!info.includes(facets[1]==='全局'?'global':'component'))throw Error('任务属性与当前行不一致，未标记也未修改')
+ }else if(!/启用|停用|禁用/u.test(verb))return
+ else if(facets[0]&&facets[0]!==({plugins:'插件',apps:'应用',skills:'技能'} as Record<string,string>)[view.selected?.category??''])
+   throw Error('分类和当前页面不一致，未标记也未修改')
+ const operation:import('../../shared/command-interface').RowHint['operation']=task?verb==='暂停'?'pause':'resume':verb==='启用'?'on':'off'
+ const expected=operation==='pause'?'enabled':operation==='resume'?'paused':operation==='on'?'off':'on'
+ return {guide,hint:{index,operation},name,details:info.map(k=>groupLabels[k]).join('、'),available:info.includes(expected)}
+}
+
+export function recordHint(view:InterfaceSnapshot,text:string,local?:string){
+ const a=switchRequest(view,text),b=local?switchRequest(view,local):a
+ if(!a&&!b)return
+ if(!a||!b||view.busy||!isDeepStrictEqual(a,b))throw Error('没有确认同一项和操作，未标记也未修改')
+ return a
 }

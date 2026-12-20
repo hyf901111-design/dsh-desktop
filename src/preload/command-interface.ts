@@ -7,6 +7,7 @@ import { inspectCategory } from './integrations/list-inspection'
 import { allTaskCounts, inspectTaskGroup } from './scheduled/list-totals'
 import { rememberCommandResults } from './command-navigation'
 import { controlSetting } from './command-bound-control'
+import { recordControl } from './command-record-guide'
 import { commandGuide } from './command-guide'
 import { nextControlRender } from './command-live'
 import { pointAtCommand } from './command-pointer'
@@ -36,6 +37,7 @@ function expand(value?:string|null){
 
 type Handle = { node:HTMLElement; value:string; options:string[]; buttons?:HTMLElement[]; kind:'select'|'button'|'input' }
 type State = Omit<InterfaceSnapshot,'token'> & {
+  rowControls?: (Element|null)[]
   root?:HTMLElement; handles:Partial<Record<InterfaceChange['field'],Handle>>
 }
 
@@ -51,6 +53,8 @@ function group(state:State,key:string,rows:Element[],selector:string){
   // An untitled row still occupies its position. Never shift the next
   // title into an empty slot in an ordinal answer.
   const preview = rows.slice(0, 6)
+  if(key==='results'&&(state.surface==='scheduled'||state.surface==='integrations'))
+    state.rowControls=preview.map(row=>row.querySelector(state.surface==='scheduled'?':scope > button.st-quick-toggle':'button.ig-toggle[data-mutation]'))
   const names = preview.map(row => label(row.querySelector(selector)))
   if (state.surface !== 'scheduled' && state.surface !== 'integrations') {
     groups[key] = { count: rows.length, names }
@@ -276,6 +280,7 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
         readName !== undefined,
         request.readTargets,
         request.indicate !== undefined,
+        request.indicateRow !== undefined,
       ].filter(Boolean).length > 1
     )
       return
@@ -307,6 +312,27 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
     )
       return
     if((token||change)&&(!expected||token!==expected.token||owner!==expected.owner||!matches(state,expected.state)))return
+    if (request.indicateRow !== undefined) {
+      if (!token || !expected || expected.anchors || request.requirePoint || request.reference || !request.indicateRow)
+        return
+      flush?.()
+      signal.throwIfAborted()
+      const hint = request.indicateRow
+      const slot = recordControl(doc, state, hint)
+      if (!slot || expected.state.rowControls?.[hint.index] !== slot.node || !guide.indicateRow(slot)) return
+      flush?.()
+      if (signal.aborted || owner !== host.current() || !slot.valid() || !matches(state, observe(doc, host))) {
+        guide.clear()
+        return
+      }
+      return {
+        token: win.crypto.randomUUID(),
+        surface: state.surface,
+        fields: {},
+        facts: {},
+        indicatedRow: { index: hint.index, operation: hint.operation },
+      }
+    }
     if (request.indicate !== undefined && expected?.anchors) {
       flush?.()
       signal.throwIfAborted()

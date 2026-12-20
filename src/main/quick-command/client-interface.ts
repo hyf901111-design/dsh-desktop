@@ -6,7 +6,7 @@ import { scopedListReading, readCategory } from './interface-scope'
 import { layoutSuggestion, observed } from './interface-series'
 import { isolatedOrder, layoutReview } from './interface-shell'
 import { sameBinding } from './workspace-intent'
-import { recordDetails } from './scene-records'
+import { recordDetails,recordHint,wantsRecordControl } from './scene-records'
 import { ListInspection } from './interface-slice'
 import { analysisCandidate, analyzeList, descriptiveRead, resolveDescription, statisticQuestion } from './interface-analysis'
 import { listReceipt, countAllTasks, taskNameScope } from './interface-list-receipt'
@@ -202,6 +202,35 @@ export class ClientInterface {
       if(!this.current())throw Error('当前窗口已切换，已停止客户端操作')
     }
     check()
+    if (
+      wantsRecordControl(text) &&
+      (!request.binding || ['scheduled', 'integrations'].includes(request.binding.mode)) &&
+      !guideReference(text) &&
+      (!local || !guideReference(local))
+    ) {
+      const page = await this.probe({}, signal)
+      check()
+      if (!request.binding || request.binding.mode === page.surface) {
+        const row = recordHint(page, text, local)
+        if (row) {
+          const { index, operation } = row.hint
+          const detail = '第 ' + (index + 1) + ' 项「' + row.name + '」，' + row.details
+          if (!row.available) throw Error(detail + '，当前无需或无法这样切换，未作修改')
+          const receipt = await this.probe({ token: page.token, indicateRow: row.hint }, signal)
+          check()
+          if (
+            receipt.surface !== page.surface ||
+            receipt.indicatedRow?.index !== index ||
+            receipt.indicatedRow.operation !== operation
+          )
+            throw Error('当前开关不可见或已变化，未执行操作')
+          const name = { pause: '暂停', resume: '继续', on: '启用', off: '停用' }[operation]
+          const answer = detail + '。已标出「' + name + '」按钮，需要你点击确认'
+          if (!row.guide) throw Error(answer + '，尚未执行')
+          return answer
+        }
+      }
+    }
     const guide = guideIntent(text)
     if (guide || (local && guideIntent(local))) {
       const corroborated=local?guideIntent(local):guide

@@ -3031,3 +3031,42 @@ it('maps the visible results back to one active search without clearing category
     await page.close()
   }
 })
+
+it('points at one current consequential switch without activating it or enabling click-by-reference', async () => {
+  const { page, get, run, state } = await fixture()
+  try {
+    const old = await get({})
+    const index = old.groups.results.names.indexOf('东区晨报')
+    const hint = { index, operation: 'resume' } as const
+    expect(
+      await get({ token: old.token, indicateRow: hint, change: { field: 'status', value: 'enabled' } }),
+    ).toBeFalsy()
+    const fresh = await get({})
+    await page
+      .locator('.st-quick-toggle')
+      .nth(index)
+      .evaluate((node: HTMLElement) => node.replaceWith(node.cloneNode(true)))
+    expect(await get({ token: fresh.token, indicateRow: hint })).toBeFalsy()
+    expect(await run('教我怎么恢复东区晨报这个已暂停的组件任务')).toMatch(/东区晨报.*已标出.*继续.*确认/)
+    const marker = page.locator('[data-siren-guide]')
+    expect(await marker.textContent()).toContain('继续任务')
+    await expect(run('点一下刚才标出来的那个')).rejects.toThrow()
+    await expect(run('帮我恢复东区晨报这个已暂停的全局任务')).rejects.toThrow()
+    expect((await get({})).groups.paused.names).toContain('东区晨报')
+    expect(await state()).toMatchObject({ focus: 'draft', hovered: true, text: '保留原稿', violations: [] })
+  } finally {
+    await page.close()
+  }
+})
+it('highlights an enabled integration by its label without sending any mutation', async () => {
+  const { page, get, run, state } = await fixture('integrations')
+  try {
+    expect(await run('麻烦教我怎么停用会议记录这个插件')).toMatch(/会议记录.*已标出.*停用/)
+    const marker = page.locator('[data-siren-guide]')
+    expect(await marker.textContent()).toContain('停用')
+    expect((await get({})).groups.on.names).toContain('会议记录')
+    expect(await state()).toMatchObject({ focus: 'draft', hovered: true, text: '保留原稿', violations: [] })
+  } finally {
+    await page.close()
+  }
+})

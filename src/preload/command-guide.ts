@@ -99,9 +99,8 @@ export function commandGuide(doc: Document, owner: () => unknown) {
     }
     return entries
   }
-  function show(anchor: Anchor) {
+  function mark(node:HTMLElement,label:string,valid:()=>boolean) {
     clear()
-    const { node, slot } = anchor
     const expected = owner()
     const layer = doc.createElement('div')
     layer.dataset.sirenGuide = ''
@@ -116,7 +115,7 @@ export function commandGuide(doc: Document, owner: () => unknown) {
       'position:absolute;box-sizing:border-box;border:3px solid #4897ff;border-radius:12px;box-shadow:0 0 0 1px #fff,0 2px 10px #153d8352;pointer-events:none'
     tag.style.cssText =
       'position:absolute;box-sizing:border-box;max-width:calc(100vw - 16px);padding:6px 10px;border-radius:7px;color:white;background:#1253b4;font:600 13px/1.35 system-ui;box-shadow:0 2px 10px #1018293d;white-space:nowrap;pointer-events:none'
-    tag.textContent = guideNames[slot.name]
+    tag.textContent = label
     layer.append(halo, tag)
     const hide = () => {
       win.clearTimeout(timer)
@@ -134,7 +133,7 @@ export function commandGuide(doc: Document, owner: () => unknown) {
     let lastGeometry = ''
     let checkAfter = 0
     function position() {
-      if (!layer.isConnected || expected !== owner() || !node.matches(selectors) || !same(slot, identify(node)))
+      if (!layer.isConnected || expected !== owner() || !valid())
         return false
       const rect = rectOf(node)
       if (!rect) return false
@@ -210,7 +209,20 @@ export function commandGuide(doc: Document, owner: () => unknown) {
     if (!target) return
     const fresh = inspect().filter((entry) => same(entry.slot, target.slot))
     if (fresh.length !== 1 || fresh[0]!.node !== target.node) return
-    if (show(target)) { references.mark(target);return target.slot }
+    if (mark(target.node,guideNames[target.slot.name],()=>target.node.matches(selectors)&&same(target.slot,identify(target.node)))) { references.mark(target);return target.slot }
   }
-  return { inspect, indicate, references, clear: () => {clear();references.forget()} }
+  function indicateRow(control: { node: HTMLElement; label: string; valid: () => boolean }) {
+    references.forget()
+    return mark(control.node, control.label, control.valid)
+  }
+  return {
+    inspect,
+    indicate,
+    indicateRow,
+    references,
+    clear: () => {
+      clear()
+      references.forget()
+    },
+  }
 }
