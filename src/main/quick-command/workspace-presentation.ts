@@ -83,9 +83,9 @@ export function confirmedTemplateBrief(text:string,local:string){
   const count=requestedSlideCount(text,true)
   if(!count||count>24||count!==requestedSlideCount(local,true))return false
   const clean=(s:string)=>s.replace(/[\s，,。.、：:！!]/gu,'')
-  const command=/^(?:请你?|你?帮我|替我|给我|麻烦你?)+(?:用|套用|按|按照)[\p{Script=Han}a-z\d]{3,12}(?:模板|母[版板]|版式)(?:给我|帮我)?(?:新建|制作|做|生成|创建|写)(?:个|一份|一个|一套)?[一二三四五六七八九十两\d]+页的?(?:演示|幻灯片|ppt|汇报稿)/iu
+  const command=/^(?:请你?|你?帮我|替我|给我|麻烦你?)*(?:拿|用|套用|按|按照)[\p{Script=Han}a-z\d]{3,12}(?:模板|母[版板]|版式)(?:给我|帮我)?(?:新建|制作|做|生成|创建|写)(?:个|一份|一个|一套)?[一二三四五六七八九十两\d]+(?:页|张)的?(?:演示|幻灯片|ppt|汇报稿)/iu
   if(![text,local].every(s=>s.length<=240&&command.test(clean(s))&&
-      !/[?？吗呢]|能不能|是否|怎么|如何|为何|为什么|如果|比如|假如|例子|示例|修改|替换|取消|不用|别做|等一下|算了|改成|打开|切换|加一页|选中|现在的|这份|原来|已有|确认后|说过|没让|分享|先别|不想|然后再|顺便/u.test(s)))return false
+      !/[?？吗呢]|能不能|是否|怎么|如何|为何|为什么|如果|比如|假如|例子|示例|修改|替换|取消|不用|别做|等一下|算了|改成|打开|切换|加一页|选中|现在的|这份|原来|已有|确认后|说过|没让|分享|先别|不想|然后再|顺便|我说|这句话|而已|你说|先不|先等|我没说|假设|似乎|行不行|可以不|命令|同事说/u.test(s)))return false
   const phonetic=(s:string)=>pinyin(clean(s),{toneType:'none'})
   return phonetic(text)===phonetic(local)
 }

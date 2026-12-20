@@ -3065,3 +3065,44 @@ it.each([false, true])(
     expect(f.snapshot()).toEqual(saved)
   },
 )
+
+it.each([1, 3])(
+  'only binds a queued absolute field edit to a verified deck replacement (%i changes)',
+  async (steps) => {
+    const f = fixture('presentation')
+    let version = 5,
+      changedAt = 0
+    f.editor.mockImplementation(async () => {
+      const latest = f.presentation.read(key)
+      return {
+        revision: latest.revision,
+        slideId: latest.deck!.slides[0]!.id,
+        selectionVersion: version,
+        selectionChangedAt: changedAt,
+      }
+    })
+    const at = Date.now()
+    const say = (text: string, local = text) =>
+      f.runner.run(
+        { text, local, binding: f.runner.current(), observed: { at, binding: f.runner.current() } },
+        f.abort.signal,
+        vi.fn(),
+      )
+    f.answers.push(museum)
+    await say('拿易方达母版做三张幻灯片，讲清航海档案', '拿一方达母板做三张幻灯片讲清航海档案')
+    expect(f.model).toHaveBeenCalledTimes(1)
+    version += steps
+    changedAt = Date.now()
+    const saved = f.presentation.read(key)
+    const edit = say('第三页标题换成离港登记')
+    if (steps === 1) {
+      await expect(edit).resolves.toMatch(/已保存/)
+      expect(JSON.stringify(f.presentation.read(key).deck!.slides[2])).toContain('离港登记')
+      expect(f.presentation.read(key).deck!.slides.slice(0, 2)).toEqual(saved.deck!.slides.slice(0, 2))
+    } else {
+      await expect(edit).rejects.toThrow(/说话期间/)
+      expect(f.presentation.read(key)).toEqual(saved)
+    }
+    expect(f.model).toHaveBeenCalledTimes(1)
+  },
+)

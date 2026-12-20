@@ -606,16 +606,29 @@ export class WorkspaceRunner {
           throw Error('没有确认指向的对象，请把鼠标停在一个可见文本框或单元格里再说')
       }
       if (!fresh && observed && position.selectionChangedAt && position.selectionChangedAt >= observed.at) {
-        // A blank deck is replaced by its real first slide on save. A
-        // concurrent whole-deck read is independent of the old cursor.
-        // Keep the selection clock strict for writes, deictic reads,
-        // additional transitions (including A → B → A) and other revisions.
+        // A blank deck is replaced by its real first slide on save. Only
+        // independent whole-deck queries and corroborated literal edits on
+        // an absolute page can survive this transition. Neither uses the
+        // cursor. Never discount another transition, even A → B → A.
         const first = last?.initial
-        const global = scope.deckCheck?.type === 'count' || scope.deckCheck?.type === 'duplicates'
-        if (
+                const global =
+          scope.intent === 'read' && (scope.deckCheck?.type === 'count' || scope.deckCheck?.type === 'duplicates')
+        const literal =
+          scope.intent === 'edit' &&
+          scope.editorText &&
+          request.local &&
+          !pendingChoice &&
+          scope.actions.join() === 'text' &&
+          scope.pages.length === 1 &&
+          scope.pages[0]! > 0 &&
+          fieldEdits(scope.editorText)?.length === 1 &&
+          !scope.quotedEdit &&
+          [request.text, request.local].every((s) =>
+            /^\s*(?:请你?|帮我|给我|把|将|麻烦你?|再|先)*第[一二三四五六七八九十两\d]+页/u.test(s),
+          )
+if (
           !first ||
-          !global ||
-          scope.intent !== 'read' ||
+          (!global && !literal) ||
           epoch !== this.undoEpoch ||
           scope.selected ||
           scope.office ||
