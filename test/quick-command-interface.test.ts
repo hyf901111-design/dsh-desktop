@@ -2856,3 +2856,54 @@ it('limits a list edit to the approved controls under real renderer side effects
     }
   }
 })
+
+it('uses only the explicitly resolved pair when checking an unchanged search as a precondition', async () => {
+  for (const reset of ['no', 'takeover', 'verbatim', 'revision', 'account']) {
+    const { page, probe, navigate } = await fixture()
+    try {
+      let binding = { mode: 'scheduled', sessionId: 'test-1', generation: 's', ownerAccountId: 'usr' }
+      const ui = new ClientInterface(probe, navigate, () => true, undefined, { current: () => binding } as any)
+      const run = (text: string, local = text) =>
+        ui.run({ text, local, binding }, new AbortController().signal, () => {})
+      await expect(run('只显示全局任务，还要检索展亭的内容')).rejects.toThrow(/展厅/u)
+      expect(await run('用第二个')).toContain('「展厅」')
+      await run('当前这些结果有哪些任务？')
+      const phrase = '保留展亭这个关键词任务类型调回全部只筛选出已暂停的'
+      if (reset === 'takeover') ui.clearChoice()
+      if (reset === 'revision') await page.locator('.st-search input').fill('另一个词')
+      if (reset === 'account') binding = { ...binding, ownerAccountId: 'other' }
+      if (reset === 'no') {
+        await run(phrase, phrase.replace('只', '之'))
+        expect(await page.locator('.st-type-filter select').inputValue()).toBe('all')
+      } else {
+        await expect(run(reset === 'verbatim' ? phrase.replace('展亭', '「展亭」') : phrase)).rejects.toThrow()
+        expect(await page.locator('.st-type-filter select').inputValue()).toBe('global')
+      }
+      expect(await page.locator('.st-search input').inputValue()).toBe(reset === 'revision' ? '另一个词' : '展厅')
+    } finally {
+      await page.close()
+    }
+  }
+})
+
+it('keeps a list reference separate from one-use action tokens and invalidates it on replacement', async () => {
+  const { get, page } = await fixture()
+  try {
+    const a = await get({})
+    const b = await get({ token: a.token, matchSearch: '' })
+    expect(a.listRevision).toBeTruthy()
+    expect(b.listRevision).toBe(a.listRevision)
+    expect(a.token).not.toBe(b.token)
+    expect(b.listRevision).not.toBe(b.token)
+    expect(await get({ token: b.listRevision, change: { field: 'status', value: 'completed' } })).toBeUndefined()
+    const c = await get({})
+    expect(c.listRevision).not.toBe(b.listRevision)
+    await page.evaluate(() => {
+      const el = document.querySelector('.st-search input')!
+      el.replaceWith(el.cloneNode(true))
+    })
+    expect((await get({})).listRevision).not.toBe(c.listRevision)
+  } finally {
+    await page.close()
+  }
+})

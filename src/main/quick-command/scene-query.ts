@@ -6,6 +6,7 @@ import {
   type InterfaceList,
 } from '../../shared/command-interface'
 import { assertSearchLiteral } from './interface-batch'
+import {sameBinding} from './workspace-intent'
 import { LiteralQuestion } from './literal-question'
 import type { InterfaceCommand } from './interface-native'
 import { syllables } from './interface-sounds'
@@ -119,4 +120,25 @@ export async function groundQuery(
   assertSearchLiteral(value)
   search.value = value
   return view
+}
+
+
+// If the speaker picked a different spelling, a subsequent "keep this
+// keyword" may be transcribed the same way again. Carry only the pair
+// they actually disambiguated and only for checking the existing filter.
+// Never rewrite a new search, a quoted verbatim value, or a title.
+export function confirmedSearch({confirmed,binding}:InterfaceCommand,view:InterfaceSnapshot){
+  if(!binding||!view.listRevision||view.busy||!view.searchMatches || confirmed?.field!=='list.query'||!confirmed.heard)return
+  const {heard,term}=confirmed
+  const revision=view.listRevision
+  const expires=Date.now()+25000
+  return {
+    matches(request:InterfaceCommand,current:InterfaceSnapshot){
+      return Date.now()<expires && !current.busy && current.listRevision===revision && current.surface===binding.mode &&
+        sameBinding(binding,request.binding)
+    },
+    expected({text,local}:InterfaceCommand,requested:string){
+      return requested===heard && local && !explicit.test(text) && !explicit.test(local)?term:requested
+    }
+  }
 }

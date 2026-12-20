@@ -67,7 +67,7 @@ export class LiteralQuestion extends Error {
         ...request,
         text: this.alternatives[0],
         local: this.alternatives[1],
-        confirmed: { ...this.target, term: this.words[index] },
+        confirmed: { ...this.target, term: this.words[index],...(this.target.field==='list.query' && index===1 && {heard:this.words[0]}) },
       }
     }
     const text = this.alternatives[index]
@@ -77,4 +77,4 @@ export class LiteralQuestion extends Error {
     return one !== two && one.length >= 2 && one.length <= 32 && sameLabel(one, two)
   }
 }
-export type LiteralTarget = Extract<Target,{field:'canvas.title'}> | (Extract<Target,{field:'library.query'|'list.query'}> & {term:string})
+export type LiteralTarget = Extract<Target,{field:'canvas.title'}> | (Extract<Target,{field:'library.query'|'list.query'}> & {term:string;heard?:string})

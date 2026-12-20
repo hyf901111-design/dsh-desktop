@@ -36,6 +36,8 @@ export type CategoryPreview = { id:CategoryId; results:InterfaceList; enabled:nu
 export type ControlSelection = { field:InterfaceField; selected:string; options:string[] }
 export type InterfaceSnapshot = {
   token: string
+  // List identity for conversational context only. Never a write token.
+  listRevision?:string
   // Only returned on a request to locate or explain a control.
   targets?: GuideSlot[]
   referent?:number

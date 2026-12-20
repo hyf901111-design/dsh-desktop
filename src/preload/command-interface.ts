@@ -253,7 +253,7 @@ function matches(a:State,b:State){
 export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void) {
   const win=doc.defaultView!
   const guide=commandGuide(doc,()=>host.current())
-  let last:{token:string;state:State;owner:ReturnType<InterfaceHost['current']>;anchors?:ReturnType<typeof guide.inspect>;reference?:ReturnType<typeof guide.references.bind>}|undefined
+  let last:{token:string;listRevision?:string;state:State;owner:ReturnType<InterfaceHost['current']>;anchors?:ReturnType<typeof guide.inspect>;reference?:ReturnType<typeof guide.references.bind>}|undefined
   function invalidate(){last=undefined;guide.clear()}
   async function inspect(request:InterfaceRequest,signal:AbortSignal):Promise<InterfaceSnapshot|undefined>{
     signal.throwIfAborted()
@@ -442,12 +442,24 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
       !doc.querySelector('dialog[open],.VOzbGW_overlay') &&
       one(doc, '[data-dsh-sidebar-root] button[data-explore-trigger][data-quota-available]')
     const fiveHourHint = trigger ? displayedRingHint(trigger) : undefined
+    // Rotate the write token on every read. An unchanged list may keep
+    // its conversation identity through a read about the same rows.
     const next=win.crypto.randomUUID()
+    const listRevision =
+      (state.surface === 'scheduled' || state.surface === 'integrations') && !state.busy && state.handles.search
+        ? expected?.listRevision &&
+          expected.owner === owner &&
+          !change &&
+          !request.appearance &&
+          matches(state, expected.state)
+          ? expected.listRevision
+          : win.crypto.randomUUID()
+        : undefined
     const anchors=request.readTargets?guide.inspect():undefined
     const reference=request.reference&&anchors?guide.references.bind(request.reference,anchors):undefined
-    if(!request.reference||reference)last={token:next,state,owner,anchors,reference}
+    if(!request.reference||reference)last={token:next,listRevision,state,owner,anchors,reference}
     if(anchors)return {token:next,...(reference?{referent:reference.index}:{}),targets:anchors.map(item=>item.slot),surface:state.surface,busy:state.busy,facts:{},fields:{}}
-    return {token:next,...(matchSearch!==undefined?{searchMatches:state.handles.search?.value===matchSearch}:{}),...(taskPreview?{taskPreview}:{}),...(fiveHourHint?{fiveHourHint}:{}),...(state.usageVisible?{usageVisible:true as const}:{}),...(usage?{usage}:{}),...(categoryPreview?{categoryPreview}:{}),surface:state.surface,busy:state.busy,appearance:state.appearance,shell:state.shell,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups,taskTotals:state.taskTotals}
+    return {token:next,...(listRevision?{listRevision}:{}),...(matchSearch!==undefined?{searchMatches:state.handles.search?.value===matchSearch}:{}),...(taskPreview?{taskPreview}:{}),...(fiveHourHint?{fiveHourHint}:{}),...(state.usageVisible?{usageVisible:true as const}:{}),...(usage?{usage}:{}),...(categoryPreview?{categoryPreview}:{}),surface:state.surface,busy:state.busy,appearance:state.appearance,shell:state.shell,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups,taskTotals:state.taskTotals}
   }
   return {inspect,invalidate,clearGuide:guide.clear,references:guide.references.listen,targets:()=>guide.inspect().map(entry=>entry.slot)}
 }

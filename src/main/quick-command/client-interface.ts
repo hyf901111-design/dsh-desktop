@@ -15,7 +15,7 @@ import { asksCapabilities, describeCapabilities } from './interface-catalog'
 import { asksPosition, positionedNames, readRowAttributes } from './interface-rows'
 import { BoardControls } from './interface-board'
 import { taskGroups, groupLabels, switchGroups } from './interface-facets'
-import { groundQuery } from './scene-query'
+import { groundQuery, confirmedSearch } from './scene-query'
 import { interfaceFacts, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
 import { applyPointedChoice } from './interface-point'
@@ -127,6 +127,7 @@ async function resolveFacts(text:string,view:InterfaceSnapshot,interpret:Interpr
 export class ClientInterface {
   private readonly board=new BoardControls()
   private readonly list=new ListInspection()
+  private retained?:ReturnType<typeof confirmedSearch>
   private readonly library:LibraryHistory={}
   constructor(private probe:InterfaceProbe,private navigate:Navigate,private current:()=>boolean,private interpret?:Interpret,private port?:ViewPort,private live?:LiveScene){}
 
@@ -138,6 +139,7 @@ export class ClientInterface {
     expected:Parameters<typeof observed>[1][]
   }
   clearChoice(retainBoard=false){
+    this.retained=undefined
     this.question=undefined
     this.layout=undefined
     if(!retainBoard)this.board.forgetTarget()
@@ -164,7 +166,8 @@ export class ClientInterface {
       if(question&&(LiteralQuestion.index(request.text)!==undefined||
         request.local&&LiteralQuestion.index(request.local)!==undefined))request=question.bind(request)
       else if(question?.applies(request.binding)&&(question.depends(request.text)||request.local&&question.depends(request.local)))throw question
-      return await this.execute(request,signal,progress)
+      const reply=await this.execute(request,signal,progress)
+      return request.confirmed?.field==='list.query'?'已按所选的「'+request.confirmed.term+'」搜索。'+reply:reply
     } catch(error) {
       // A rejected utterance can fail before the board bridge is acquired.
       // Never let a later "the card I just edited" bind to an earlier edit.
@@ -173,6 +176,7 @@ export class ClientInterface {
       // those receipts by itself.
       if(error instanceof LiteralQuestion&&!signal.aborted&&this.current()&&error.applies(this.port?.current()))this.question=error
       this.layout=undefined
+      this.retained=undefined
       this.board.forgetTarget()
       this.library.reference=undefined
       this.list.forget()
@@ -276,6 +280,10 @@ export class ClientInterface {
       return reply(view,past??priorLocal!)
     }
     const plan=listBatch(text, local, view)
+    if (this.retained) {
+      if (!this.retained.matches(request, view)) this.retained = undefined
+      else if (plan?.expectedQuery) plan.expectedQuery = this.retained.expected(request, plan.expectedQuery)
+    }
     const batch=plan?.steps
     if(batch||request.confirmed?.field==='list.query')view=await groundQuery(request,batch,view,this.probe,signal,check)
     const verify=batch&&batchWitness(batch,view)
@@ -538,6 +546,7 @@ export class ClientInterface {
         view = await this.probe({ token: view.token, ...(matchSearch!==undefined&&{matchSearch}) }, signal)
         check()
         if(matchSearch!==undefined&&!view.searchMatches)throw Error(blocked)
+        if(matchSearch!==undefined)this.retained=confirmedSearch(request,view)
       }
     }catch(error){
       if(!completed.length||signal.aborted)throw error
