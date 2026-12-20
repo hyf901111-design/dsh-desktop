@@ -1624,3 +1624,48 @@ it('buffers a possible attribution inside a guidance request without accepting a
     }
   }
 })
+
+it('buffers a courtesy fragment after a pointing reference until it is an explanation of the same target', async () => {
+  const binding = { mode: 'scheduled', sessionId: 'qa', ownerAccountId: 'qa', generation: 'qa' }
+  for (const final of [
+    '那刚才你圈出来的这个能不能再解释一下有啥用？',
+    '打开表格',
+    '能不能再解释一下鼠标指着的按钮是啥',
+    '那刚才你圈出来的这个能不点就不点',
+    '那刚才你圈出来的这个能不能再解释，算了',
+  ]) {
+    const run = vi.fn(async () => '已核对')
+    const f = commandCapture({ workspace: { current: () => binding, run: vi.fn() }, ui: { run } })
+    try {
+      const base = '那刚才你圈出来的这个'
+      startPhrase(f, base)
+      const stream = f.turns[0]!
+      await vi.waitFor(() => expect(stream.frames).toHaveLength(1))
+      for (const part of ['能不', '能不能', '能不能再', '能不能再解']) {
+        f.emit({ type: 'partial', text: base + part })
+        f.emit({ type: 'command-frame', commandPcm: Buffer.alloc(3200, 2) })
+        expect(stream.frames).toHaveLength(1)
+        expect(stream.signal.aborted).toBe(false)
+      }
+      f.emit({ type: 'partial', text: final })
+      pause(f, final)
+      if (final.endsWith('有啥用？')) {
+        await vi.waitFor(() => expect(stream.finished).toBe(true))
+        expect(run).not.toHaveBeenCalled()
+        stream.receive({ type: 'final', text: final })
+        await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+        expect(run).toHaveBeenCalledWith(
+          expect.objectContaining({ readOnly: true }),
+          expect.anything(),
+          expect.anything(),
+        )
+      } else {
+        await vi.waitFor(() => expect(stream.signal.aborted).toBe(true))
+        expect(run).not.toHaveBeenCalled()
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {
+      f.panel.dispose()
+    }
+  }
+})

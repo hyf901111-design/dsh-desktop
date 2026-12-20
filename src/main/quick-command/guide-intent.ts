@@ -52,6 +52,17 @@ export function guidePrefix(raw:string){
  const text=raw.replace(/[\s，,。]/gu,'')
  return /^(?:嗯|哎|那|这个|麻烦你?|请你?|帮我|你看){0,3}(?:(?:我|我的)?(?:鼠标|指针|光标)(?:现在|正好|正|正在|目前)?(?:所?指[到向着]?|悬停在|停[在着]|所在)的(?:这个|那个)?(?:按钮|图标|控件|开关|入口|选项|页签|下拉框|搜索框)|(?:刚才你|刚刚你|你刚才|你刚刚)(?:给我|帮我)?(?:圈|标|指)(?:出|出来|起来|过)?的(?:这个|那个)(?:按钮|图标|控件|开关|入口|选项|页签|下拉框|搜索框)?)(?:是(?:用来?|做|干)?|有|能|能不能)?$/u.test(text)
 }
+// “Can you …?” and “Can you not …?” share an acoustic prefix.
+// This is a hold only: the full question must still refer to the
+// same kind of visible target, never a different control or an action.
+export function pendingGuideQualifier(raw:string){
+  if(!raw||raw.length>62)return
+  const s=raw.replace(/[\s，,。]/gu,'')
+  const base=s.replace(/(?:能不(?:能)?|可不(?:可(?:以)?)?)(?:再|给我|帮我|再给我|再帮我)?(?:解|介|说)?$/u,'')
+  if(s===base||!guidePrefix(base))return
+  const referent=guideReference(base)
+  if(referent&&referent!=='ambiguous')return referent
+}
 const purpose=/(?:有[什啥]|什么用|啥用|用[来处途]|怎么用|咋用|是[什啥]|叫什么|干[什啥嘛]|做[什啥]|啥意思|什么意思|作用|介绍|解释|再(?:圈|标|指))/u
 export type GuideRequest = 'locate' | 'inventory' | 'explain'
 export function guideIntent(raw: string): GuideRequest | undefined {

@@ -1,6 +1,6 @@
 import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
 import { canvasIntent, pendingCanvasGuard } from '../quick-command/canvas-intent'
-import { guideIntent } from '../quick-command/guide-intent'
+import { guideIntent, guideReference, pendingGuideQualifier } from '../quick-command/guide-intent'
 import { preservesOtherFields, protectedCover } from '../quick-command/workspace-fields'
 import { controlWords, unfinishedQualification } from '../quick-command/workspace-speech'
 import { calculationQuestion, pendingTableRead, protectedTableRead, recentMeasure } from '../quick-command/workspace-questions'
@@ -39,6 +39,10 @@ export class CommandVoice {
   private ended = false
   private held = false
   private guard?: string
+  private guideHold?: ReturnType<typeof pendingGuideQualifier>
+  private approvedGuide(text: string) {
+    return !this.guideHold || (guideReference(text) === this.guideHold && guideIntent(text) === 'explain')
+  }
   private invalid = false
   private vetoed = false
   private liveText = ''
@@ -48,7 +52,7 @@ export class CommandVoice {
     private active: () => boolean,
     private canConnect: () => boolean,
     private canStream: (text: string) => boolean,
-    private preview: (text: string) => void
+    private preview: (text: string) => void,
   ) {}
 
   // At most one silent preconnection. Never renew it on an idle timer.
@@ -56,7 +60,7 @@ export class CommandVoice {
     // Backoff after a failed spare handshake only gates new connections.
     // Each authenticated stream is already cancelled on account changes.
     if ((this.spare && !this.spare.closed) || this.sockets.size >= 2 || !this.active() || !this.canConnect()) return
-    const stream = this.spare = new HostedCommandStream(this.open)
+    const stream = (this.spare = new HostedCommandStream(this.open))
     this.sockets.add(stream)
     void stream.result.then(() => {
       this.sockets.delete(stream)
@@ -65,7 +69,7 @@ export class CommandVoice {
     })
   }
 
-  private discardAgedSpare(allowance:number) {
+  private discardAgedSpare(allowance: number) {
     if (this.spare?.idleExpired(allowance)) {
       this.sockets.delete(this.spare)
       this.spare.cancel()
@@ -84,7 +88,8 @@ export class CommandVoice {
   partial(text: string) {
     this.prefix = text
     this.guard ??= unfinishedViewGuard(text)
-    if (this.ended && this.held && vetoTail(text,true)) this.current?.cancel()
+    this.guideHold ??= pendingGuideQualifier(text)
+    if (this.ended && this.held && !pendingGuideQualifier(text) && vetoTail(text, true)) this.current?.cancel()
     this.flush()
     if (!this.liveText) return false
     // Local recognition may be a few syllables ahead of the cloud. Extend
@@ -99,8 +104,10 @@ export class CommandVoice {
   frame(pcm: Uint8Array | undefined, last: boolean) {
     if (this.invalid || this.ended) return
     if (pcm?.length && !last) this.vetoed = false
-    if ((!last || pcm !== undefined) && (!(pcm instanceof Uint8Array) || !pcm.length || pcm.length%2 ||
-        this.bytes+pcm.length > maxCommandAudioBytes)) {
+    if (
+      (!last || pcm !== undefined) &&
+      (!(pcm instanceof Uint8Array) || !pcm.length || pcm.length % 2 || this.bytes + pcm.length > maxCommandAudioBytes)
+    ) {
       this.reset()
       this.invalid = true
       return
@@ -108,7 +115,7 @@ export class CommandVoice {
     if (!this.bytes) {
       // Reserve enough of the remote silence budget for the next local
       // prefix. Refresh at most once on actual speech, never on a timer.
-      if(pcm && !last)this.discardAgedSpare(1500)
+      if (pcm && !last) this.discardAgedSpare(1500)
       this.prepare()
       if (pcm && !last) this.spare?.reserveForSpeech()
     }
@@ -130,15 +137,30 @@ export class CommandVoice {
 
   private flush() {
     if (this.ended || !this.bytes || this.invalid) return
-    if (!this.active()) { this.reset(); this.invalid = true; return }
-    if (this.current?.closed) { this.frames = []; return }
-    if (!this.prefix || !this.canStream(this.prefix) || this.guard && !completedViewGuard(this.guard,this.prefix)) {
+    if (!this.active()) {
+      this.reset()
+      this.invalid = true
+      return
+    }
+    if (this.current?.closed) {
+      this.frames = []
+      return
+    }
+    if (
+      !this.prefix ||
+      !this.approvedGuide(this.prefix) ||
+      !this.canStream(this.prefix) ||
+      (this.guard && !completedViewGuard(this.guard, this.prefix))
+    ) {
       if (this.current) {
         this.liveText = ''
         // A revised syllable or a new, unfinished clause may no longer
         // match a command prefix. Buffer locally until re-approved, never
         // send the held tail on a pause, and never revive a withdrawal.
-        if (!vetoTail(this.prefix,true)) { this.held = true; return }
+        if (pendingGuideQualifier(this.prefix) || !vetoTail(this.prefix, true)) {
+          this.held = true
+          return
+        }
         this.current.cancel()
         this.frames = []
       }
@@ -149,8 +171,8 @@ export class CommandVoice {
       if (!stream) return
       this.current = stream
       const evidence = this.directions
-      stream.observe = text => evidence.observe(text)
-      stream.partial = text => {
+      stream.observe = (text) => evidence.observe(text)
+      stream.partial = (text) => {
         if (text && this.current === stream && this.prefix === this.approvedPrefix && !this.ended && this.active()) {
           const previous = this.liveText || this.prefix
           this.liveText = previous.startsWith(text) ? previous : text
@@ -160,7 +182,7 @@ export class CommandVoice {
     }
     this.approvedPrefix = this.prefix
     this.held = false
-    writeReady(this.current,this.frames)
+    writeReady(this.current, this.frames)
     this.frames = []
   }
 
@@ -189,7 +211,7 @@ export class CommandVoice {
     // private until the accepted utterance actually requests its result.
     // A dropped objection cancels even when the provider already
     // returned or only a legacy clip is available.
-    if (this.guard && !completedViewGuard(this.guard, finalText)) {
+    if (!this.approvedGuide(finalText) || (this.guard && !completedViewGuard(this.guard, finalText))) {
       this.reset()
       return async () => ''
     }
@@ -219,13 +241,14 @@ export class CommandVoice {
     }
   }
 
-  reset(vetoed=false) {
-    this.vetoed=vetoed
+  reset(vetoed = false) {
+    this.vetoed = vetoed
     this.current?.cancel()
     this.current = undefined
     this.frames = []
     this.bytes = 0
     this.guard = undefined
+    this.guideHold = undefined
     this.prefix = this.approvedPrefix = ''
     this.directions = new DirectionEvidence()
     this.ended = this.held = this.invalid = false
