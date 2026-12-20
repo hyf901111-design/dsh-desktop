@@ -115,8 +115,7 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
           : (scope.readSet?.seriesBy ?? chart?.seriesBy)
       // A list of record labels can outvote a single shared header in
       // either orientation. Only the measure slots describe that axis.
-      const typed = scope.tableRequest
-      const byMeasure =
+      const metricNames = (typed: WorkScope['tableRequest']) =>
         typed?.kind === 'inquiry'
           ? typed.measures.join(' ')
           : typed?.kind === 'numbers'
@@ -124,6 +123,7 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
             : typed?.kind === 'value' || typed?.kind === 'history'
               ? typed.target.split('的').at(-1)
               : undefined
+      const byMeasure = [scope.tableRequest, scope.tableWitness].map(metricNames).filter(Boolean).join(' ')
       const table =
         !scope.selected && samples[0] ? describeTable(samples[0], byMeasure || instruction, axis) : undefined
       const truncated=!scope.selected&&(width<cols||height<rows)
@@ -270,7 +270,7 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
     return compilePlan(result, doc, scope, false, true, instruction)
   }
   if (scope.tableRequest) {
-    const result = await resolveTableRequest(doc, scope.tableRequest, ask, scope.readSet)
+    const result = await resolveTableRequest(doc, scope.tableRequest, ask, scope.readSet, scope.tableWitness)
     if ('answer' in result) return result
     if (!write) deny()
     const plan = compilePlan({ operations: result.operations }, doc, scope, false, true, instruction)

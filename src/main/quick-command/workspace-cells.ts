@@ -1,3 +1,4 @@
+import { alignTableNames } from './table-agreement'
 import { evaluateInquiry, type ReadSet } from './table-inquiry'
 import { address, parseRange } from '../../shared/spreadsheet/workbook'
 import type { WorkDocument } from './workspace-document'
@@ -96,9 +97,10 @@ function resolve(tab: Tab, table: Data, metrics: Metrics, sample: Sample) {
 }
 export async function resolveTableRequest(
   doc: WorkDocument,
-  request: TableRequest,
+  primary: TableRequest,
   ask:(text:string)=>Promise<string>,
   previous?: ReadSet,
+  witness?:TableRequest,
 ): Promise<{ answer: string; subset?: ReadSet } | { operations: Write[]; proof: CellProof }> {
   const tabs = doc.view.sheets as Tab[] | undefined
   const tab = tabs?.[0],
@@ -122,6 +124,10 @@ export async function resolveTableRequest(
     tab.metrics,
     sample,
   )
+  const request = witness
+    ? alignTableNames(primary, witness, { records: rows.map((r) => r.key), measures: allHeaders })
+    : primary
+  if (!request) throw Error(missing)
   const proof: CellProof = { sheetId: tab.sheetId, range: sample.range, formulas: [], message: '' }
   if (request.kind === 'inquiry' || request.kind === 'match' || request.kind === 'countedSum'||request.kind==='lookup'||request.kind==='which'||request.kind==='whichMatch') {
     const category = key(tab.table.category.name)

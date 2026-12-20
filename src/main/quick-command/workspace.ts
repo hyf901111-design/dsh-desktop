@@ -5,6 +5,7 @@ import { calculationQuestion, rankingDimension, recentMeasure, savedMeasureQuest
 import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
 import { chartAgreement, spokenChart, sheetUndoKind, sheetUndoKinds, spokenDestination } from './workspace-tables'
 import { corroboratingColumnRead, slideControl, literalFence, slideRequest, type SlideRequest } from './slide-request'
+import { alignTableNames } from './table-agreement'
 import type { ReadSet } from './table-inquiry'
 import { distributiveEdit } from './table-distribution'
 import { attemptedHeader } from './table-constraints'
@@ -40,6 +41,7 @@ export type WorkScope = {
   protectSlide?:boolean
   slideRequest?:SlideRequest
   tableRequest?:TableRequest
+  tableWitness?:TableRequest
   readSet?: ReadSet
   office?:OfficeReference
   mode:WorkMode
@@ -222,15 +224,16 @@ export class WorkspaceRunner {
             (t) => totalQuestion(t) || calculationQuestion(t) || recentMeasure(t),
           ))
       ) {
+        const disagreement = !isDeepStrictEqual(candidate, other)
         if (
           !candidate ||
-          ((write || request.local) && !isDeepStrictEqual(candidate, other)) ||
+          ((write || request.local) && disagreement && (!other || !alignTableNames(candidate, other))) ||
           (write && (request.readOnly || inquiryOnly(request)))
         )
           return
         const scope = parseScope(write ? '{"intent":"edit","actions":["write"]}' : '{"intent":"read"}', request)
         if (scope && scope.intent === (write ? 'edit' : 'read') && !scope.selected && !scope.ranges.length)
-          return { ...scope, tableRequest: candidate }
+          return { ...scope, tableRequest: candidate, ...(disagreement&&other&&{ tableWitness:other }) }
         return
       }
       if ([request.text, request.local ?? request.text].every(simpleSheetUndo))

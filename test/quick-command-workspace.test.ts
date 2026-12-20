@@ -2710,3 +2710,39 @@ it('forgets read result identity if an editor saves a newer revision or the answ
   await expect(f.say(follow)).rejects.toThrow(/范围/)
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it.each([false, true])(
+  'requires a literal and unique matrix anchor for a speech disagreement, transpose %s',
+  async (transpose) => {
+    const f = shipmentTable(transpose)
+    expect(await f.say('子竹区的计划量改成三十', '紫竹区的计划量改到30')).toContain('30')
+    expect(await f.say('查一下紫竹区的计划量是多少', '查一下紫竹区的记化量是多少')).toContain('30')
+    expect(await f.say('华柳区和紫竹区的计划量合计多少', '华柳区和子竹区的计划量合计多少')).toContain('51')
+    const updated = f.snapshot()
+    for (const [a, b] of [
+      ['子竹区的计划量改成3', '籽竹区的计划量改到3'],
+      ['紫竹区的计划量改到3', '华柳区的计划量改到3'],
+      ['紫竹区的计划量改到3', '子竹区的计划量改到13'],
+      ['紫竹区的计划量改到3', '子竹区的计划量增加3'],
+      ['紫竹区的返工量改到3', '紫竹区的交付量改到3'],
+      ['紫竹区的计划量改到3', '紫竹区的计划量别改到3'],
+      ['把计划量这列的表头改成排班量', '把计划量这列的表头改成排斑量'],
+    ] as const)
+      await expect(f.say(a, b)).rejects.toThrow()
+    expect(f.snapshot()).toEqual(updated)
+    expect(f.model).not.toHaveBeenCalled()
+  },
+)
+it('refuses live homophones even when either spelling would point to a valid row', async () => {
+  const f = shipmentTable()
+  const initial = f.snapshot()
+  f.spreadsheet.save(
+    key,
+    initial.revision,
+    applyOperations(initial.workbook!, [{ op: 'write', sheetId, range: 'A3', cells: [['子竹区']] }]),
+  )
+  const before = f.snapshot()
+  await expect(f.say('紫竹区的计划量改成78', '子竹区的计划量改成78')).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  expect(f.model).not.toHaveBeenCalled()
+})
