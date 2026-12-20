@@ -3394,3 +3394,41 @@ it('uses agreed syllables only inside a fixed column address with both roles pre
     expect(f.after()).toEqual(saved)
   }
 })
+
+it('resolves reverse ordinals only against a verified list and preserves every untouched run', async () => {
+  const f = trainingSlides()
+  const before = f
+    .view(3)
+    .find((e) => e.role === 'body')!
+    .text.split('\n')
+  expect(await f.say('请看第四页最后一项写的什么')).toContain('第3项「留好巡检记录」')
+  await f.say('第四页，倒数第二条改成核实液面高度', '第4页倒数第2条改成核实液面高度。')
+  await f.say('还有第4页最后一项改记录水温', '第四页，最后1项改记录水温')
+  expect(
+    f
+      .view(3)
+      .find((e) => e.role === 'body')
+      ?.text.split('\n'),
+  ).toEqual([before[0], '2. 核实液面高度', '3. 记录水温'])
+  const saved = f.after()
+  await expect(f.say('请把第四页倒数第四条改成复查进水阀')).rejects.toThrow()
+  await expect(f.say('第四页最后一条改为复查进水阀，第三条别动')).rejects.toThrow()
+  await expect(f.say('第四页最后一条改为复查进水阀', '第四页第一条改为复查进水阀')).rejects.toThrow()
+  expect(f.model).not.toHaveBeenCalled()
+  expect(f.after()).toEqual(saved)
+})
+it('does not turn a shorthand request for a rewrite or a correction into literal copy', async () => {
+  const { slideRequest } = await import('../src/main/quick-command/slide-request')
+  for (const verb of [
+    '改得更口语化',
+    '改写得活泼点',
+    '改一下长度',
+    '改回去吧',
+    '改掉这个说法',
+    '改成会议记录再把第二条删掉',
+    '改好了吗',
+    '改的什么',
+  ]) {
+    expect(slideRequest('第三页最后一条' + verb)).toBeUndefined()
+  }
+})

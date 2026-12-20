@@ -151,17 +151,19 @@ async function changePoint(
   const all = items.filter((t) => t.field.role === 'body')
   const target = all[0],
     lines = target && list(target.field)
+  const offset = request.index > 0 ? request.index - 1 : (lines?.length ?? 0) + request.index
   if (
     all.length !== 1 ||
     !target ||
     target.field.locked ||
     !target.field.style ||
     !lines ||
-    !lines[request.index - 1] ||
+    !lines[offset] ||
+    request.protect === offset + 1 ||
     (request.protect && !lines[request.protect - 1])
   )
     throw Error('没能确认列表编号或需保留的条目，请指定栏目和原文')
-  const item = lines[request.index - 1]!
+  const item = lines[offset]!
   item.content = await revise(item.content, request, ask)
   const text = lines.map((row) => row.marker + row.content).join('\n')
   return { operations: [{ op: 'text', slideId, elementId: target.id, text }] }
@@ -213,11 +215,12 @@ export async function resolveSlideRequest(
       .filter((i) => i.field.role === 'body')
       .map((i) => list(i.field))
       .filter(Boolean)
-    const row = lists.length === 1 ? lists[0]?.[request.index - 1]?.content : undefined
+    const index=request.index>0?request.index:(lists[0]?.length??0)+request.index+1
+    const row = lists.length === 1 ? lists[0]?.[index - 1]?.content : undefined
     if (!row) throw Error(noMatch)
     if (request.kind === 'readPoint') {
       if (request.topic && !row.includes(request.topic)) throw Error(noMatch)
-      return { answer: location + ' 第' + request.index + '项「' + clipped(row) + '」' }
+      return { answer: location + ' 第' + index + '项「' + clipped(row) + '」' }
     }
     if (!row.includes(request.anchor)) throw Error(noMatch)
     const present = row

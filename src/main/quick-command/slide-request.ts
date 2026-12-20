@@ -18,7 +18,7 @@ export type SlideRequest = Location &
     | { kind: 'point'; index: number; protect?: number; value: string; rewrite: boolean }
   )
 const prefix =
-  /^(?:麻烦你?|请你?|帮我|替我|给我|先|再|那|顺便|在|给(?=第|最)|把|将|核对(?:一下)?|查(?:一下|下|查)?|看(?:一下|下|看)?|告诉我){0,6}/u
+  /^(?:麻烦你?|请你?|帮我|替我|给我|先|再|那|还有|顺便|在|给(?=第|最)|把|将|核对(?:一下)?|查(?:一下|下|查)?|看(?:一下|下|看)?|告诉我){0,6}/u
 const position =
   /^(第[一二两三四五六七八九十\d]+页|这(?:一|张)?页|当前页|本页|首页|末页|封面|最后[那这]?(?:一|1)?页|倒数第[一二两三四五六七八九十\d]+页)(?:上|里)?的?(?:把|将)?(?:([左右])(?:手边|边|侧|栏|半边|列)的?)?/u
 const unsafe =
@@ -28,7 +28,14 @@ const neg =
 const edit =
   /调[整高低]|修改|改[成为动]|改写|重写|换成|替换|写成|加[个上粗]|翻译|设置|插入|删[掉改]|润色|总结|补充|标出|标记|缩小|放大|移[到动]|保留/u
 const point =
-  /^第([一二两三四五六七八九十\d]+)(?:条|点|项)(?:内容|文字|正文)?(?:改成|改为|修改为|换成|写成|替换为)(.+?)(?:[,;]?(?:但|同时|不过)?第([一二两三四五六七八九十\d]+)(?:条|点|项)(?:内容|文字)?(?:别(?:动|碰|改)|不要(?:动|改)|不变|保持原样))?$/u
+  /^,?(最后[这那]?(?:一|1)?|(?:倒数第?|第)[一二两三四五六七八九十\d]+)(?:条|点|项)(?:的?(?:内容|文字|正文))?,?(?:改成|改为|修改为|换成|写成|替换为|改(?!得|的|过|写|错|动|下|好|太|回|掉|正|成|为|个|完|了|做|一|到|用|大|小|点|在|作|短|长))(.+?)(?:[,;]?(?:但|同时|不过)?第([一二两三四五六七八九十\d]+)(?:条|点|项)(?:内容|文字)?(?:别(?:动|碰|改)|不要(?:动|改)|不变|保持原样))?$/u
+// Negative indexes are resolved only after verifying every marker on
+// the live list. They are never interpreted as a page or an element ID.
+function itemIndex(ordinal: string) {
+  if (ordinal.startsWith('最后')) return -1
+  const n = spokenOrdinal(ordinal.replace(/^(?:倒数第?|第)/u, ''))
+  return n && ordinal.startsWith('倒数') ? -n : n
+}
 const quote = /^(?:“([^“”]+)”|「([^「」]+)」|"([^"]+)")$/u
 const opFont =
   /^(?:左右(?:两|二|2)?(?:栏|列|边|侧)|两(?:栏|列|边|侧))(?:的)?(?:字体|字型)(?:给我)?(?:调整[成为]?|设为|改成|弄成|调成|保持|变成)?(?:统一|一致)(?:的|起来|一下)?(?:,?(?:看起来)?(?:自然(?:一?点|些)|别太突兀))?$/u
@@ -83,10 +90,10 @@ export function slideRequest(raw: string): SlideRequest | undefined {
     // A request to quote a numbered point is not an instruction to
     // carry out any verb embedded in the point itself.
     const query =
-      /^,?第([一二两三四五六七八九十\d]+)(?:条|点|项)(?:的?内容|原文)?(?:写的|写了|讲的|讲了|提到的|说的|说了)?(?:是)?(?:什么|啥|哪(?:种|类|个|项|一类|一种)([\p{Script=Han}A-Za-z]{1,12}?))(?:来着|呢)?[?]?$/u.exec(
+      /^,?(最后[这那]?(?:一|1)?|(?:倒数第?|第)[一二两三四五六七八九十\d]+)(?:条|点|项)(?:的?内容|原文)?(?:写的|写了|讲的|讲了|提到的|说的|说了)?(?:是)?(?:什么|啥|哪(?:种|类|个|项|一类|一种)([\p{Script=Han}A-Za-z]{1,12}?))(?:来着|呢)?[?]?$/u.exec(
         tail,
       )
-    const index = query && spokenOrdinal(query[1]!)
+    const index = query && itemIndex(query[1]!)
     if (query && index) return { kind: 'readPoint', page, area, index, topic: query[2] }
   }
   const addressed = fieldCommand(
@@ -112,7 +119,7 @@ export function slideRequest(raw: string): SlideRequest | undefined {
   if (!reading && !area && opFont.test(tail)) return { kind: 'font', page }
   const line = !reading && point.exec(tail)
   if (line) {
-    const index = spokenOrdinal(line[1]!),
+    const index = itemIndex(line[1]!),
       protect = line[3] ? spokenOrdinal(line[3]) : undefined
     if (!index || (line[3] && (!protect || protect === index))) return
     const quoted = quote.exec(line[2]!)?.slice(1).find(Boolean)
