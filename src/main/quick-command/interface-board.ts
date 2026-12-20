@@ -479,6 +479,42 @@ function validatedDimension(view:Board,node:Card,field:'width'|'height',n:number
   return {op:'update',id:node.id,selection,fields:{[field]:n}}
 }
 
+// Discard everything except the exposed, editable text. Never turn
+// markup or nested component state into a reply or a planner prompt.
+async function excerpt(lease: WorkLease, view: Board, id: string, signal: AbortSignal) {
+  const card = view.nodes.find((c) => c.id === id)
+  if (!card) throw Error(actual)
+  const title = card.title || '未命名卡片'
+  if (card.capabilities?.fields?.excerpt?.type !== 'string') return title + '没有提供可读正文，无法核对卡内数据'
+  const detail = (await lease.invoke('canvas.inspect', { ids: [id] })) as Board
+  signal.throwIfAborted()
+  const only = detail?.nodes?.[0]
+  if (
+    !only ||
+    detail.nodes.length !== 1 ||
+    detail.revision !== view.revision ||
+    detail.total !== view.total ||
+    !isDeepStrictEqual(detail.selectedIds, view.selectedIds) ||
+    only.id !== id ||
+    only.title !== card.title ||
+    only.kind !== card.kind ||
+    !isDeepStrictEqual(only.bounds, card.bounds) ||
+    only.capabilities?.fields?.excerpt?.type !== 'string'
+  )
+    throw Error('看板或选区已变化，请重新指定卡片')
+  const body = only.content?.excerpt
+  if (
+    typeof body !== 'string' ||
+    !body.trim() ||
+    /^\s*(?:<|\{|\[["{])|<[/!a-z][^>]*>|[\u202A-\u202E\u2066-\u2069]|(?:password|API[_-]?key|Bearer\s+|验证码|密码|私钥|密钥)/iu.test(
+      body,
+    )
+  )
+    return title + '没有可安全显示的纯文字摘要'
+  const text = Array.from(body.trim().replace(/[\p{C}\s]+/gu, ' '))
+  return title + '的正文摘录「' + text.slice(0, 74).join('') + (text.length > 74 ? '…' : '') + '」'
+}
+
 export class BoardControls {
   constructor(private interpret?:Interpret){}
   private readonly history=new BoardHistory()
@@ -539,8 +575,11 @@ export class BoardControls {
     )
       throw Error('画布或选区已变化，请重新指定名称')
     if (projected && 'read' in projected) {
+      const result = 'excerptId' in projected && typeof projected.excerptId === 'string'
+        ? await excerpt(lease,before,projected.excerptId,signal)
+        : projected.read
       this.remember(binding, before, projected.ids,projected.corroboration)
-      return projected.read
+      return result
     }
     // Only an exact, entire second reading may corroborate a homophone
     // of the selection role. Never repair object names, dimensions or text.

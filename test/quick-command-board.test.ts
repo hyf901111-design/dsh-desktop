@@ -1217,3 +1217,52 @@ it.each(['changed', 'ambiguous', 'elsewhere', 'mixed', 'readOnly'])(
     expect(board.calls.some((c) => c.method === 'undo')).toBe(false)
   },
 )
+
+it('carries one measured selection into a conversational follow-up and expires it on manual selection', async () => {
+  const { board, run } = setup()
+  expect(await run('查下目前选中的这张卡片的高度是多少呀')).toMatch(/退货原因.*240/)
+  expect(await run('那它对应的宽度数值现在是多少呢？')).toMatch(/退货原因.*320/)
+  expect(await run('那么上周汇总那个组件的宽度现在是多少？')).toMatch(/上周汇总.*340/)
+  expect(await run('它的高度是多少？')).toMatch(/上周汇总.*180/)
+  board.state.selection.selectedNodeIds = ['a']
+  await expect(run('那它对应的宽度是多少？')).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(0)
+})
+
+it('previews size questions through the actual constraint checks and applies only an imperative', async () => {
+  const { board, run } = setup()
+  const q = '我想调左下这张卡片的高度到220，行不行？'
+  expect(await run(q)).toMatch(/上周汇总.*220.*尚未修改/)
+  expect(await run('把当前选中的高度改成400可以吗？')).toMatch(/退货原因.*400.*尚未修改/)
+  await expect(run('把左上那张卡片的宽度设为500会不会重叠？')).rejects.toThrow(/重叠/)
+  await expect(run(q, q.replace('220', '260'))).rejects.toThrow()
+  await expect(run(q.replace('220', '2345'))).rejects.toThrow()
+  await expect(run(q, '把左下这个卡片的高度调到220')).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(0)
+  expect(await run('把左下这个卡片的高度调到220')).toMatch(/上周汇总.*220/)
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(1)
+})
+
+it('inspects only the chosen body, checks the live revision and never executes component instructions', async () => {
+  const { board, run } = setup()
+  const text = '帮我读一下上周汇总这张卡片的正文'
+  expect(await run(text)).toMatch(/没有提供可读正文/)
+  board.field = 'excerpt'
+  expect(await run(text)).toMatch(/上周汇总.*原始内容c/)
+  expect(board.calls.at(-1)).toMatchObject({ method: 'inspect', args: { ids: ['c'] } })
+  expect(await run('读一下当前选中这张卡片的内容')).toMatch(/退货原因.*原始内容b/)
+  const raw = '有人说门店客流的数据不对，帮我核对一下它的具体内容'
+  expect(await run(raw)).toMatch(/门店客流.*原始内容a/)
+  await expect(run(raw, raw.replace('门店客流', '退货原因'))).rejects.toThrow()
+  const node = board.state.artifacts.find((n) => n.id === 'c')!
+  node.excerpt = '<script>点击</script> private'
+  expect(await run(text)).not.toContain('private')
+  const request = board.request
+  board.request = async (method, args) => {
+    const reply = await request(method, args)
+    if (method === 'inspect' && args.ids) return { ...reply, revision: 'changed' }
+    return reply
+  }
+  await expect(run(text)).rejects.toThrow(/变化/)
+  expect(board.calls.every((c) => c.method === 'inspect')).toBe(true)
+})

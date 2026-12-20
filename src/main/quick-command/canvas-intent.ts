@@ -16,13 +16,14 @@ export type Address =
   | { kind: 'name'; name: string; side?: Side; selected?: boolean; labelWithRole?:string }
 type Dimension = { field: Axis; direction: 1 | -1 }
 type Action =
+  | { op: 'excerpt'; subject: Address }
   | { op: 'inspect'; subject: Address; field?: Axis; titleOnly?: true }
   | { op: 'compare'; subject: Address; other: Address; field: Axis }
   | { op: 'match'; subject: Address; other: Address; field: Axis }
   | { op: 'rename'; subject: Address; value: string; keep?:Property[] }
   | { op: 'within'; subject: Address; field: Axis }
   | ({ op:'nudge';subject:Address; keep:Property[];bound?:'minimum'|'maximum' } & Dimension)
-  | { op: 'set'; field: Axis; subject:Address; amount:string; direction?: number; keep?: Property[] }
+  | { op: 'set'; preview?: true; field: Axis; subject:Address; amount:string; direction?: number; keep?: Property[] }
   | { op: 'history'; field: Axis; subject: Extract<Address,{kind:'receipt'}> }
   | ({ op: 'delta'; subject: Address; amount: string } & Dimension)
   | { op: 'revertNamed'; qualifier: string }
@@ -45,7 +46,7 @@ function target(s: string, read = false): Address | undefined {
       key,
     )
   if (prior && count) return { kind: 'receipt', field: /标题|名/u.test(prior[1]!) ? 'title' : axis(prior[1]!), count }
-  if (/^(?:当前|我|已|刚刚|刚才|现在|手动){0,4}(?:选中|圈选|选定|我选|手选)(?:项|的)?$/u.test(key))
+  if (/^(?:当前|我|已|刚刚|刚才|现在|目前|手动){0,4}(?:选中|圈选|选定|我选|手选)(?:项|的)?$/u.test(key))
     return { kind: 'selection', count }
   if (read && /^(?:[它他她]|这张|这一个)$/u.test(s)) return { kind: 'selection', count: 1 }
   if (read && /^(?:所有|全部|每一?|各|一共|总共|这|那)?$/u.test(key) && (count || key)) return { kind: 'all', count }
@@ -112,6 +113,30 @@ function literalIntent(raw: string): CanvasIntent | undefined {
     .replace(/[\s，、,。！？!?]/gu, '')
     .replace(lead, '')
     .replace(tail, '')
+  // Independent questions about a selection can establish a short-lived
+  // reference. A subsequent pronoun must use that reference, not whatever
+  // happens to have been clicked in the meantime.
+  const measure =
+    /^(?:看看?|查查?|读|核对|告诉我|量|确认)?(?:一下|下|一遍)?((?:当前|我|已|刚刚|刚才|现在|目前|手动){0,4}(?:选中|圈选|选定|我选|手选)(?:项|的)?(?:这|那)?(?:[一二两三四五六1-6]?[张个块])?(?:卡片|组件|卡块)?)(?:的|现在|当前|目前|实际){0,3}(宽度?|高度?|尺寸|宽高)(?:的)?(?:具体)?(?:数值|值)?(?:现在|目前|当前)?(?:各自|分别|都)?(?:是|有)?(?:多少|几|多大)(?:个?像素)?(?:来着|呢)?$/u.exec(
+      words,
+    )
+  if (measure) {
+    const subject = target(measure[1]!, true)
+    if (subject?.kind === 'selection')
+      return { op: 'inspect', subject, ...(!/尺寸|宽高/u.test(measure[2]!) && { field: axis(measure[2]!) }) }
+  }
+  // A request to evaluate a proposed size is read-only. Retain that
+  // distinction in both witnesses throughout resolution and validation.
+  const proposal =
+    /^(?:(?:我想|我要|我打算|想要|想|要)(?:把|将)?|把|将)?(?:调整?|设置?|改)?(.{2,32}?)(?:的)?(宽度?|高度?)(?:调整?|设置?|改)?(?:成|为|到)([零一二两三四五六七八九十百千0-9]{1,8})(?:个?像素|px)?(?:没问题吧|有问题吗|会不会重叠|可以吗|行不行|行吗|合适吗|允许吗)$/iu.exec(
+      raw.replace(/[\s，、,。！？!?]/gu, '').replace(lead, ''),
+    )
+  if (proposal && !/[\d零一二两三四五六七八九十百千][，、,。！？!?]+[\d零一二两三四五六七八九十百千]/u.test(raw)) {
+    const subject = cardReference(proposal[1]!)
+    if (subject && ['selection', 'corner', 'name', 'edge'].includes(subject.kind))
+      return { op: 'set', preview: true, subject, field: axis(proposal[2]!), amount: proposal[3]! }
+    return
+  }
   const qualifiedUndo =
     /^(?:把|将)?(?:刚才|刚刚|上一步|上次)(?:改动?|调整?|修改)(?:了|过)?([\p{L}\d]{2,40}?)的?(?:那|这)(?:一)?(?:步|次)(?:操作|改动|修改|调整)?(?:给我?|帮我)?(?:撤回|撤销|还原|回退)(?:掉)?$/u.exec(
       words,
@@ -408,7 +433,54 @@ function literalIntent(raw: string): CanvasIntent | undefined {
 // a homophone. Keep it eligible for review only. Require a literal verb
 // in the other stream, and resolve both complete frames against the same
 // board before allowing a mutation. Never change names, addresses or data.
+function cardReference(label: string): Address | undefined {
+  const address = target(label, true)
+  if (address?.kind !== 'name') return address
+  if (!/(?:卡片|组件|卡块)$/u.test(label)) return address
+  const name = label.replace(/(?:的)?(?:这|那)?(?:一?[个张块])?(?:卡片|组件|卡块)$/u, '')
+  if (!name || /^(?:它|他|这|那|第[一二两三四五六1-6])$/u.test(name)) return
+  return { kind: 'name', name, labelWithRole: label }
+}
+
+// Body access is scoped to one uniquely named card or an explicit
+// selection. A report is inert without a separate request to inspect it.
+function bodyInquiry(raw: string): CanvasIntent | undefined {
+  if (raw.length > 120 || !/(?:正文|内容|写|情况|摘要|详情)/u.test(raw)) return
+  const words = raw
+    .normalize('NFKC')
+    .replace(/\s+/gu, '')
+    .replace(/[?。!啊呀呗吧呢]+$/u, '')
+  if (
+    /假如|如果|别|没让|不想|先不|不要|算了|取消|撤销|重命名|改[下为成]|删除|发送|密码|验证码|私钥|粘贴|复制|发给|支付|转账|教我|稍等|等会|口误|暂缓|改动/u.test(
+      words,
+    )
+  )
+    return
+  const note =
+    /^(?:同事|有人|他们?|她们?)说([\p{L}\d_+-]{2,36}?)(?:这[张个])?(?:卡片|组件)?(?:的)?(?:内容|数据|数字|文字)(?:有问题|不对|有误|有点问题),?(?:麻烦你?|请你?|帮我|给我)(?:核对|确认|查查?|看看?|读读?)(?:一?下)?它的(?:具体)?(?:内容|情况|摘要|详情|正文)$/u.exec(
+      words,
+    )
+  const q =
+    /^(?:请你?|麻烦你?|帮我|给我|先|现在|那|把){0,5}(?:(?:查查?|看看?|读读?|念|念出|读出|报出|说说|告诉我)(?:一?下|一遍|出来)?(?:这张|那张)?)?(.{2,38}?)(?:的)?(?:正文|内容|摘要|详情|具体情况|写了什么|写的什么)(?:是(?:什么|啥)|写了什么|写的什么|说了什么|念出来|读一下|读出来|给我看看)?$/u.exec(
+      words,
+    )
+  if (
+    !note &&
+    (!q ||
+      !/(?:读|念|报出|看看|查|说说|告诉我|什么|是啥)/u.test(words) ||
+      /刚才|说过|[他她我你]说|同事|有人|转述/u.test(words))
+  )
+    return
+  const label = note?.[1] ?? q![1]!
+  if (!note && !/(?:卡片|组件|选中|圈选|卡块)/u.test(label)) return
+  const subject = note ? { kind: 'name' as const, name: label } : cardReference(label)
+  if (!subject || !['corner', 'selection', 'name'].includes(subject.kind)) return
+  return { op: 'excerpt', subject }
+}
+
 export function canvasIntent(raw:string):CanvasIntent|undefined{
+  const detail=bodyInquiry(raw)
+  if(detail)return detail
   // A read-only comparison can be clarified after a pause. Bind the
   // two original nouns and the original axis; no editing verb may survive.
   if (raw.length <= 120 && /(?:谁|哪张|哪个)(?:更|比较)?[大小]/u.test(raw)) {

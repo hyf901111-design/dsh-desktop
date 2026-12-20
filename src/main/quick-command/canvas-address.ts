@@ -116,7 +116,7 @@ function locate({ nodes, selectedIds }: Board, address: Address, origin?: Card, 
   return rows
 }
 type Last = { fresh: boolean; fields: string[]; originals: Map<string, Card> }
-type Resolution = { read: string; ids: string[]; corroboration?:string } | { step: BoardEdit }
+type Resolution = { read: string; ids: string[]; excerptId?:string; corroboration?:string } | { step: BoardEdit }
 const one = (cards: Card[]) => {
   if (cards.length !== 1) throw Error(ambiguous)
   return cards[0]!
@@ -164,6 +164,10 @@ function resolve(board: Board, intent: CanvasIntent, number: (raw: string) => nu
     return { step: { op: 'undo', id: previous.originals.size === 1 ? [...previous.originals.keys()][0] : undefined } }
   }
   const group = locate(board, intent.subject, undefined, previous,intent.op==='compare')
+  if (intent.op === 'excerpt') {
+    const { id } = one(group)
+    return { read: '', excerptId: id, ids: [id] }
+  }
   if (intent.op === 'within') {
     const { field } = intent
     const ranges = group.map((node) => {
@@ -300,6 +304,20 @@ function resolve(board: Board, intent: CanvasIntent, number: (raw: string) => nu
       throw Error('目标尺寸超出卡片支持范围，未改动画布')
     return { id: node.id, fields: { [field]: value } }
   })
+  if (intent.op === 'set' && intent.preview) {
+    validateProposed(board, changes)
+    const dimension = field === 'width' ? '宽度' : '高度'
+    return {
+      ids: group.map((n) => n.id),
+      read:
+        group.map(caption).join('、') +
+        '的' +
+        dimension +
+        '设为 ' +
+        number(intent.amount) +
+        ' 像素符合当前尺寸和布局限制，尚未修改',
+    }
+  }
   const dependsOnSelection =
     intent.subject.kind === 'selection' || (intent.subject.kind === 'name' && intent.subject.selected) || (intent.op === 'match' && intent.other.kind === 'selection')
   return {
