@@ -254,6 +254,30 @@ it('does not infer modifications from hypothetical, conflicting or qualified ins
   }
 })
 
+it('keeps recognition alive on an unresolved pair, including truncated audio and the next request', () => {
+  for (const text of [
+    '只筛缺少标签的 PDF，两个过滤条件都要生效',
+    '筛绘画生成的Excel文档',
+    '筛手动上传的未知格式文件',
+    '筛选PDF的PDF',
+  ]) {
+    for (let i = 1; i <= text.length; i++) {
+      const prefix = text.slice(0, i)
+      expect(
+        () => [
+          interfaceCandidate(prefix, 'knowledge'),
+          interfaceVeto(prefix),
+          qualifiedInterface(prefix, true),
+          pendingViewQualifier(prefix),
+        ],
+        prefix,
+      ).not.toThrow()
+    }
+    expect(() => viewForm(text, text, 'knowledge')).toThrow()
+  }
+  expect(viewForm('只筛会话生成的PDF', '只筛会话生成的PDF', 'knowledge')?.cells).toHaveLength(2)
+})
+
 it('counts across the real knowledge workspace pages, verifies combined filters, and rejects stale leases',async()=>{
   const {page,probe,state,navigate}=await fixture('knowledge')
   const bridge=new KnowledgeViewBridge(message=>{

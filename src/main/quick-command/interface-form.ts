@@ -348,7 +348,9 @@ function ordered(text: string): Reading | undefined {
 // A filtering verb followed by a visible radio label is a field
 // assignment even without a spoken field name. A trailing count is a
 // postcondition, never permission to skip the assignment.
-function directFilter(raw:string,schema:Schema):Reading|undefined{
+// Partial ASR and the recording gate share this parser. An unbound field
+// is data, not a thrown exception until execution validates the full turn.
+function directFilter(raw:string,schema:Schema):Reading|'unbound'|undefined{
   if(schema===integrations||!raw.includes('筛'))return
   const parts=splitReadback(raw)
   if(parts&&(followEdit.test(parts.report)||!safeViewReport(parts.report)))return
@@ -367,7 +369,7 @@ function directFilter(raw:string,schema:Schema):Reading|undefined{
     const values=pair.map((word)=>enumValue(word,schema))
     const cells=values.flatMap(v=>v?.exact?[v.cell]:[])
     if(cells.length!==2||cells[0]!.field===cells[1]!.field){
-      if(words.includes('的')&&cells.some(c=>c.field==='formats'))throw Error('请按列表中的来源和格式重新指定，已保留当前筛选')
+      if(words.includes('的')&&cells.length)return 'unbound'
       return
     }
     return {cells:cells.sort((a,b)=>a.field.localeCompare(b.field)),exact,report:parts?.report??''}
@@ -388,7 +390,7 @@ function parse(raw: string, surface: string): Reading | undefined {
   }
   if (unsafe.test(raw) || !/切|调|改|设|选|重置|换|筛|过滤|排|去掉|除去|撤掉/u.test(raw)) return
   const filter=directFilter(raw,schema)
-  if(filter)return filter
+  if(filter)return filter==='unbound'?undefined:filter
   let text = raw
     .normalize('NFKC')
     .replace(/\s+/gu, '')
@@ -509,7 +511,7 @@ export function viewForm(raw: string, local: string | undefined, surface: string
       return (
         (surface === 'scheduled' && !!replacement(head)) ||
         (surface !== 'integrations' && jointSelection.test(head)) ||
-        (surface === 'knowledge' && formatAndSource.test(head))
+        (surface === 'knowledge' && (formatAndSource.test(head) || s.length <= 125 && directFilter(s,knowledge)==='unbound'))
       )
     }
     if (unresolved(raw) || (local && unresolved(local))) throw Error('没有确认完整的筛选条件，已保留当前选择')

@@ -420,6 +420,17 @@ export class CommandController {
         return
       }
       this.executeSpoken(text,preferClient,current)
+    }).catch(() => {
+      // The tail is also the starting point for later utterances. Reject
+      // just this turn, make queued edits ineligible, and never retry it as
+      // desktop automation. Do not expose the transcript or provider error.
+      if (signal.aborted || this.disposed) return
+      this.failureRevision++
+      this.tableTopic = undefined
+      this.workspace?.invalidateUndo?.()
+      this.workspace?.clearChoice?.()
+      this.execution.clearContext?.()
+      if (revision === this.previewRevision) this.displaySpeech('', '未能核对这条指令，已跳过。可以继续说话', 2200)
     }).finally(() => {
       clearTimeout(timeout)
       queue.count--

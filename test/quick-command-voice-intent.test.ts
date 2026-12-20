@@ -291,6 +291,51 @@ it('preserves the whole ordered target sequence and accepts safe single-step cor
   expect(confirmedTranscript('打开插件','打开插件市场',true)).toBe('打开插件市场')
 })
 
+it('isolates an interpretation failure from later utterances on the same live queue', async () => {
+  let speak!: (text: string, fail?: boolean) => void
+  const clientFocused = vi.fn(() => true)
+  const run = vi.fn(async () => ''),
+    clearContext = vi.fn()
+  const ui = vi.fn(async (_: { text: string; readOnly?: boolean }) => '已读取')
+  const panel = new CommandController(
+    {
+      startCommand(request, send) {
+        speak = (text, fail) =>
+          send({ ...request, type: 'utterance', text }, async () => {
+            if (fail)
+              clientFocused.mockImplementationOnce(() => {
+                throw Error('stale page')
+              })
+            return text
+          })
+        return { ok: true, source: 'cloud' }
+      },
+      stop: vi.fn(),
+      cancel: vi.fn(),
+    },
+    { clientFocused, run, dispose: vi.fn(), clearContext },
+    vi.fn(),
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { run: ui },
+  )
+  try {
+    panel.microphone()
+    speak('帮我看下底部面板目前的开合状态', true)
+    speak('右侧栏现在展开还是收起来了？')
+    await vi.waitFor(() => expect(ui).toHaveBeenCalledTimes(1))
+    expect(clearContext).toHaveBeenCalled()
+    expect(ui.mock.calls[0]![0]).toMatchObject({ text: expect.stringMatching(/右侧/), readOnly: true })
+    speak('工作区目前的主题是深色还是浅色')
+    await vi.waitFor(() => expect(ui).toHaveBeenCalledTimes(2))
+    expect(run).not.toHaveBeenCalled()
+  } finally {
+    panel.dispose()
+  }
+})
+
 it('keeps external sites and desktop controls out of client-only fallback during cloud review',async()=>{
   let speak!: (words:string,cloud?:string)=>void
   const run=vi.fn(async (text:string)=>text),plan=vi.fn(async()=> '["browser"]')
