@@ -1,5 +1,6 @@
 import { interfaceFields, safeInterfaceQuery, type InterfaceAttribute, type InterfaceChange, type InterfaceField, type InterfaceRequest,
   type InterfaceSnapshot } from '../shared/command-interface'
+import { toggleHomeAppearance } from './home-theme-controls'
 import { displayedUsage, displayedRingHint } from './explore-quota'
 import { inspectCategory } from './integrations/list-inspection'
 import { allTaskCounts, inspectTaskGroup } from './scheduled/list-totals'
@@ -110,7 +111,8 @@ function observe(doc:Document,host:InterfaceHost):State{
     (one(doc,'[data-sidebar-home][aria-pressed=true]')?'home':'work')
   facts.page=(Object.hasOwn(pages,data.surface)?pages[data.surface]:'工作区')+(surface==='app-welcome'?'首页':'')
   if(data.surface==='messaging')data.busy=!!doc.activeElement?.closest('.im-composer')
-  facts.theme=workspaceColorScheme(doc)==='dark'?'深色主题':'浅色主题'
+  data.appearance=workspaceColorScheme(doc)
+  facts.theme=data.appearance==='dark'?'深色主题':'浅色主题'
   const rail=one(doc,'[data-dsh-sidebar-root]')
   const left=expand(rail?.dataset.dshSidebarWide)
   const shell:NonNullable<InterfaceSnapshot['shell']>={}
@@ -265,6 +267,7 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
     if (
       [
         change,
+        request.appearance!==undefined,
         readCategory,
         request.readUsage,
         readTaskGroup,
@@ -315,6 +318,48 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
       // A hint consumes the observation, it does not create an action handle.
       const control=controlSetting(expected.anchors[request.indicate],state.handles)
       return { token: win.crypto.randomUUID(), surface: state.surface, facts: {}, fields: {}, indicated, ...(control?{control}:{}) }
+    }
+    if (request.appearance !== undefined) {
+      const wanted = request.appearance
+      if (
+        !token ||
+        !state.appearance ||
+        !state.shell ||
+        state.busy ||
+        (wanted !== 'light' && wanted !== 'dark') ||
+        expected?.anchors ||
+        request.indicate !== undefined
+      )
+        return
+      if (state.appearance !== wanted) {
+        flush?.()
+        signal.throwIfAborted()
+        if (owner !== host.current() || !matches(state, observe(doc, host))) return
+        // The existing native owner is the only theme writer. Dispatch
+        // once, synchronously after comparing the still-bound state. Its
+        // acknowledgement alone is not proof the renderer changed.
+        await toggleHomeAppearance(doc)
+        const deadline = Date.now() + 1000
+        for (;;) {
+          flush?.()
+          signal.throwIfAborted()
+          const next = observe(doc, host)
+          if (
+            host.current() !== owner ||
+            next.surface !== state.surface ||
+            next.root !== state.root ||
+            next.busy ||
+            !next.appearance
+          )
+            return
+          if (next.appearance === wanted) {
+            state = next
+            break
+          }
+          if (Date.now() >= deadline) return
+          await nextControlRender(doc.documentElement, deadline, signal)
+        }
+      }
     }
     if(change){
       // A guide token can never write. A new command needs a fresh
@@ -402,7 +447,7 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
     const reference=request.reference&&anchors?guide.references.bind(request.reference,anchors):undefined
     if(!request.reference||reference)last={token:next,state,owner,anchors,reference}
     if(anchors)return {token:next,...(reference?{referent:reference.index}:{}),targets:anchors.map(item=>item.slot),surface:state.surface,busy:state.busy,facts:{},fields:{}}
-    return {token:next,...(matchSearch!==undefined?{searchMatches:state.handles.search?.value===matchSearch}:{}),...(taskPreview?{taskPreview}:{}),...(fiveHourHint?{fiveHourHint}:{}),...(state.usageVisible?{usageVisible:true as const}:{}),...(usage?{usage}:{}),...(categoryPreview?{categoryPreview}:{}),surface:state.surface,busy:state.busy,shell:state.shell,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups,taskTotals:state.taskTotals}
+    return {token:next,...(matchSearch!==undefined?{searchMatches:state.handles.search?.value===matchSearch}:{}),...(taskPreview?{taskPreview}:{}),...(fiveHourHint?{fiveHourHint}:{}),...(state.usageVisible?{usageVisible:true as const}:{}),...(usage?{usage}:{}),...(categoryPreview?{categoryPreview}:{}),surface:state.surface,busy:state.busy,appearance:state.appearance,shell:state.shell,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups,taskTotals:state.taskTotals}
   }
   return {inspect,invalidate,clearGuide:guide.clear,references:guide.references.listen,targets:()=>guide.inspect().map(entry=>entry.slot)}
 }

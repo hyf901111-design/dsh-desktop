@@ -2698,3 +2698,59 @@ it('keeps a named precondition attached to the whole view update even without pu
     await page.close()
   }
 })
+
+it('grounds an appearance request in a fresh client theme, rechecks after the owner replies and never toggles twice', async () => {
+  const { page, run, get, state } = await fixture()
+  try {
+    await page.evaluate(() => {
+      const counters = ((window as any).appear = { calls: 0, mirror: true })
+      document.documentElement.dataset.odysseyTheme = 'light'
+      document.addEventListener('sherlock:home-appearance-request', (event: any) => {
+        counters.calls++
+        document.dispatchEvent(
+          new CustomEvent('sherlock:home-appearance-reply', {
+            detail: { ok: true, requestId: event.detail.requestId },
+          }),
+        )
+        if (counters.mirror)
+          setTimeout(() => {
+            const root = document.documentElement
+            root.dataset.odysseyTheme = root.dataset.odysseyTheme === 'light' ? 'dark' : 'light'
+          }, 45)
+      })
+    })
+    const calls = () => page.evaluate(() => (window as any).appear.calls)
+    expect((await get({})).facts.theme).toBe('浅色主题')
+    expect(await run('现在是什么主题？')).toContain('浅色')
+    const aged = await get({})
+    await page.evaluate(() => (document.documentElement.dataset.odysseyTheme = 'dark'))
+    expect(await get({ token: aged.token, appearance: 'light' })).toBeUndefined()
+    expect(await get({ appearance: 'light' })).toBeUndefined()
+    const mark = await get({ readTargets: true })
+    expect(await get({ token: mark.token, appearance: 'light' })).toBeUndefined()
+    expect(await calls()).toBe(0)
+    expect(await run('帮我切到深色模式')).toContain('深色')
+    expect(await calls()).toBe(0)
+    expect(await run('把客户端的深色主题换成浅色的吧', '把客户端的深色主题换成浅色的被')).toContain('浅色')
+    expect(await calls()).toBe(1)
+    expect(await run('请把界面改成浅色主题')).toContain('浅色')
+    expect(await calls()).toBe(1)
+    for (const [a, b] of [
+      ['把客户端的主题切换成深色', '把客户端的主题切换成浅色'],
+      ['把客户端的深色主题切换成浅色', '把客户端的主题切换成浅色'],
+      ['主题改成深色，等一下先别改', '主题改成深色，等一下先别改'],
+      ['把界面主题改成深色再删除文件', '把界面主题改成深色再删除文件'],
+    ])
+      await expect(run(a!, b!)).rejects.toThrow()
+    expect(await calls()).toBe(1)
+    expect(await state()).toMatchObject({ text: '保留原稿', focus: 'draft', hovered: true, violations: [] })
+    await page.evaluate(() => {
+      ;(window as any).appear.mirror = false
+    })
+    await expect(run('把主题换成深色模式')).rejects.toThrow()
+    expect(await calls()).toBe(2)
+    expect((await get({})).facts.theme).toBe('浅色主题')
+  } finally {
+    await page.close()
+  }
+})

@@ -211,7 +211,7 @@ export function nextControlRender(root: Element, deadline: number, signal: Abort
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ['disabled', 'hidden', 'aria-selected', 'aria-current', 'aria-busy', 'value', 'selected'],
+      attributeFilter: ['disabled', 'hidden', 'aria-selected', 'aria-current', 'aria-busy', 'value', 'selected', 'data-odyssey-theme', 'data-ds-dark-theme','data-theme'],
     })
   })
 }
