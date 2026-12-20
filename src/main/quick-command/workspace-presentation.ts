@@ -463,7 +463,7 @@ export function styleAnswer(doc:WorkDocument,instruction:string){
       const side=['heading','body'].includes(role)&&['left','right'].includes(area)||matches.filter(m=>m.role===role).length>1?sides[area]:''
       const format=(s:Data)=>{
         const alignment=({center:'居中',left:'左对齐',right:'右对齐',justify:'两端对齐'} as Record<string,string>)[s.align]??''
-        return [s.font,s.latinFont?'英文和数字 '+s.latinFont:'',s.pt+' 磅',s.bold?'加粗':'常规',s.color,alignment].filter(Boolean).join('，')
+        return [s.font,s.latinFont?'英文和数字 '+s.latinFont:'',s.pt+' 磅',s.bold?'加粗':'常规',s.italic?'斜体':'',s.underline?'下划线':'',s.color,alignment].filter(Boolean).join('，')
       }
       const spec=standard&&(value.design?.template?templateStyle(role,value.design.kind,value.design.layoutId,style.pt,el):el.reference?.style)
       if(!standard||spec){
@@ -690,6 +690,11 @@ function rejectMetadata(value:unknown,text:string) {
 }
 
 export function bindPresentationFields(doc:WorkDocument,scope:WorkScope,instruction:string,ops:Data[]){
+  // An instruction about typography must not be implemented by replacing
+  // the text with a font name or markdown delimiters.
+  if (!scope.adjustment && !restoreOnly(instruction) && ops.some(op=>op.op==='text') &&
+      /(?:标题|正文|内文|文字|字体|文本|字号).{0,10}(?:加粗|下划线|居中|[左右]对齐|[黑宋楷仿隶圆粗斜]体|微软雅黑|等线|字间距|行距|字号)(?:样式|格式)?(?:$|[，,。！\s]|并|和|还|再|顺便|调)/u.test(instruction))
+    throw Error('没能确认文字样式和范围，原文未改')
   const roles=scope.copies?new Set(scope.copies.map(copy=>copy.role)):scope.adjustment?new Set([scope.adjustment.role]):requestedRoles(instruction)
   const seen=new Set<Data>()
   const fields=new Map<Data,Data>()

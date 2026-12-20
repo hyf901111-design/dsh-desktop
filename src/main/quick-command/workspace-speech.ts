@@ -136,10 +136,10 @@ export function noteCopy(raw: string) {
   if (!parts || (parts[2] && !noteLabels.has(pinyin(parts[2], { toneType: 'none' })))) return
   const suffix = parts[3]!.trim()
   if (!suffix || !/(?:[加添补]|追加)/u.test(parts[1]!) || reminder.test(suffix.replace(/^[，,：:]\s*/u, ''))) return
-  if (!/^[，,：:「“"]|^(?:内容是|写上|写好|写的是|原文是|就写|写成)/u.test(suffix) && !parts[2]) return
+  if (!/^[，,：:「“"]|^(?:内容是|写上|写好|写的是|原文是|就写|写成|写|说)/u.test(suffix) && !parts[2]) return
   const body = suffix
     .replace(/^[，,：:]\s*/u, '')
-    .replace(/^(?:内容是|写上|写好|写的是|原文是|就写|写成)[，,：:]?\s*/u, '')
+    .replace(/^(?:内容是|写上|写好|写的是|原文是|就写|写成|写|说)[，,：:]?\s*/u, '')
     .replace(/^(?:“([^“”]+)”|「([^「」]+)」|"([^"]+)")[。.！!]?$/u, (_match, a, b, c) => a ?? b ?? c ?? '')
   if (
     body.length < 2 ||

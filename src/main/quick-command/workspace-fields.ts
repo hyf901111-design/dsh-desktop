@@ -119,7 +119,7 @@ export function readingRoles(text:string){
 const interrogative=/(?:疑问句|设问句?|反问句?|问句|提问的?(?:形式|语气)|(?:一个|一句)问题)/u
 export function describesRewrite(payload:string){
   if(/^[“「"][^”」"]+[”」"]$/u.test(payload.trim()))return false
-  return interrogative.test(payload)||/(?:陈述|肯定|否定|祈使|感叹|倒装|排比|被动|主动)句|(?:意思|含义|大意|主题|核心|重点|想表达的?)(?:大概|就|主要)?是|(?:表达|体现|突出|强调|传达|围绕|说明)(?:出|一下|的是)|(?:简洁|通俗|口语|书面|有力|吸引人|更短)(?:化|点|一些|一点|的)?(?:表达|说法|形式|语气|文字|措辞|标题)|(?:一[种句个段]|用)[^，。]{0,12}(?:说法|写法|表述|口吻|文案)|[一二两三四五六七八九十百\d]+个?字(?:以内|左右|以下|的)/u.test(payload)
+  return interrogative.test(payload)||/^(?:给|针对|面向|供)?[\p{Script=Han}]{2,18}(?:的|用)版本[。！!]?$/u.test(payload.trim())||/(?:陈述|肯定|否定|祈使|感叹|倒装|排比|被动|主动)句|(?:意思|含义|大意|主题|核心|重点|想表达的?)(?:大概|就|主要)?是|(?:表达|体现|突出|强调|传达|围绕|说明)(?:出|一下|的是)|(?:简洁|通俗|口语|书面|有力|吸引人|更短)(?:化|点|一些|一点|的)?(?:表达|说法|形式|语气|文字|措辞|标题)|(?:一[种句个段]|用)[^，。]{0,12}(?:说法|写法|表述|口吻|文案)|[一二两三四五六七八九十百\d]+个?字(?:以内|左右|以下|的)/u.test(payload)
 }
 
 export function validateRewrittenCopy(instruction:string,value:string){

@@ -2,7 +2,7 @@
 // never identify a field or choose a target page from the dictated copy.
 type AppendedPage = { title: string; text: string }
 const command =
-  /^(?:麻烦你?|请你?|给我|帮我|替我|那|然后|接着|再|就|[,，]){0,5}(?:在|到)?(?:最?后面|最后|末尾|结尾|尾部|末端|文稿末尾)?(?:再|给我|帮我|[,，]){0,3}(?:追加|再加|添加|新增|加上?|补充?|添上?)(?:上)?(?:一|1)(?:张(?:幻灯片|演示页)|页(?:幻灯片|演示页)?)[,，]?/u
+  /^(?:麻烦你?|请你?|给我|帮我|替我|那|然后|接着|再|就|[,，]){0,5}(?:在|到)?(?:最?后面|最后|末尾|结尾|尾部|末端|(?:文档|文稿|稿子|演示稿|幻灯片)(?:末尾|最后|结尾))?(?:再|给我|帮我|[,，]){0,3}(?:追加|再加|添加|新增|加上?|补充?|添上?)(?:上)?(?:一|1)(?:张(?:幻灯片|演示页)|页(?:幻灯片|演示页)?)[,，]?/u
 const fields =
   /^(?:主?标题|题目)(?:就)?(?:(?:叫做?|写成|写上|定为|取名为|写|是|为)[:：，,]?|[:：，,])([^,，。;；!?]{1,34}?)[,，;；]?(?:下面的?|然后)?(?:正文|内容)(?:部分)?(?:就)?(?:(?:写上|写成?|是|为|放|填上?)[:：，,]?|[:：，,])(.{1,100})$/u
 
@@ -31,8 +31,24 @@ export function dictatedPage(raw: string): AppendedPage | undefined {
     .trim()
   const head = command.exec(text)
   if (!head) return
-  const slots = fields.exec(text.slice(head[0].length))
-  if (!slots) return
+  const content = text.slice(head[0].length)
+  const slots = fields.exec(content)
+  if (!slots) {
+    // The template needs a heading. A neutral label is enough when the
+    // author supplied just a sentence. A topic or rewrite request still
+    // needs a content plan, never a literal rendering of the instruction.
+    const value = /^(?:正文|内容)?(?:就)?(?:写上|写成|写|放上|填上|内容是)[，,：:]?(.{2,96})$/u.exec(content)?.[1]
+    if (
+      !value ||
+      /^(?:个|点|几|一[条些句段页份个]|下|明|作|出|得|一下|清楚|简单|几句|点儿|怎么)|[吗呢]|大意是|理由|围绕|总结|说明一下|不用|调整|顺带|还要|修改/u.test(
+        value,
+      )
+    )
+      return
+    const body = copy(value.replace(/(?<=[\p{Script=Han}\d])\s+(?=[\p{Script=Han}\d])/gu, ''))
+    if (body) return { title: '补充说明', text: body }
+    return
+  }
   const title = copy(slots[1]!),
     body = copy(slots[2]!)
   if (title && body) return { title, text: body }

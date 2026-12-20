@@ -4478,3 +4478,45 @@ it('treats conversational transitions and listener cues outside slide addresses 
   expect(f.view(2).find((e) => e.role === 'body' && e.area === 'left')?.text).toBe('接下来继续集合')
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it('applies spoken emphasis as native run styles, never as replacement text', async () => {
+  const f = trainingSlides()
+  const original = f.view(2)
+  await f.say('给第三页左侧的正文文字设置成粗体', '给第3页左侧的正文文字射成粗体')
+  await f.say('将第三页右栏的小标题改成斜体样式', '把第三页右栏小标题设成斜体')
+  await f.say('把第三页左侧小标题的字体换成楷体', '把第三页左侧小标题字体设成楷体')
+  expect(f.view(2)).toEqual(
+    original.map((e) =>
+      e.area === 'left' && e.role === 'heading'
+        ? { ...e, style: { ...e.style, font: '楷体' } }
+        : e.area === 'left' && e.role === 'body'
+          ? { ...e, style: { ...e.style, bold: true } }
+          : e.area === 'right' && e.role === 'heading'
+            ? { ...e, style: { ...e.style, italic: true } }
+            : e,
+    ),
+  )
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('does not copy typography or unresolved rewrite instructions into a slide', async () => {
+  const f = trainingSlides()
+  const before = f.after()
+  for (const utterance of ['把第三页右栏的小标题改成隶体', '把第三页左栏正文改成家长读的版本']) {
+    await expect(f.say(utterance, utterance)).rejects.toThrow()
+    expect(f.after()).toEqual(before)
+  }
+})
+
+it('keeps dictated copy distinct from requests for generated slide content and notes', async () => {
+  const f = trainingSlides()
+  await f.say('给第二页补个备注，写现场多备几套手套。', '给第2页补个备注写现场多备几套手套。')
+  expect(f.after().slides[1]!.remark).toContain('现场多备几套手套')
+  await f.say('请在文稿末尾添加一页，写清场，时间9点半。', '在末尾加一页写清场时间 9点半')
+  const slide = f.after().slides.at(-1)!
+  const current = f.presentation.inspect(key, slide.id, undefined, undefined, 'siren').currentSlide!
+  expect(current.fields?.find((field) => field.role === 'body')?.text?.replace(/[，\s]/gu, '')).toBe('清场时间9点半')
+  expect(f.model).not.toHaveBeenCalled()
+  const before = f.after()
+  await expect(f.say('再加一页写时间9点半', '再加一页写时间7点半')).rejects.toThrow()
+  expect(f.after()).toEqual(before)
+})

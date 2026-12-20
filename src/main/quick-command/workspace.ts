@@ -367,7 +367,9 @@ export class WorkspaceRunner {
       const appendedPage = dictatedPage(request.text)
       const localPage = request.local && dictatedPage(request.local)
       if (appendedPage || localPage) {
-        if (!appendedPage || !isDeepStrictEqual(appendedPage, localPage) || request.readOnly || inquiryOnly(request)) return
+        if (!appendedPage || !localPage || request.readOnly || inquiryOnly(request)) return
+        const content = (s:string) => s.replace(/(?<=\p{Script=Han})[，,](?=\p{Script=Han})/gu, '')
+        if (appendedPage.title !== localPage.title || content(appendedPage.text) !== content(localPage.text)) return
         const scope = parseScope('{"intent":"edit","actions":["addSlide"]}', request)
         if (scope?.intent === 'edit' && !scope.selected && !scope.pages.length) return { ...scope, appendedPage }
         return

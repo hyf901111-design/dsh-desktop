@@ -599,7 +599,7 @@ export async function verifyChanges(doc:WorkDocument,plan:Plan,revision:unknown,
             const adjust = edit.data.adjust
             if (adjust) verifyFormatting(next.style, adjust)
             if (
-              ['pt', 'bold', 'underline', 'color', 'align'].some(
+              ['pt', 'bold', 'italic', 'underline', 'color', 'align'].some(
                 (k) => !Object.hasOwn(adjust ?? {}, k) && field.style?.[k] !== next.style?.[k],
               )
             )

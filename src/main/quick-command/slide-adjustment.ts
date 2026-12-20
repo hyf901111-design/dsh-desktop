@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { spokenOrdinal } from '../../shared/command-navigation'
 import type { TextAdjustment } from '../presentation/voice-format'
-import { formatProperties } from '../presentation/voice-format'
+import { formatProperties, spokenTypeface } from '../presentation/voice-format'
 import { adjacentLabel, sameLabel } from './interface-sounds'
 import { describesRewrite, sourceFragment, countTokens, replaceCount, spokenCount } from './workspace-fields'
 import type { WorkDocument } from './workspace-document'
@@ -18,20 +18,21 @@ export type SlideAdjustment = Address & {
 }
 
 const address =
-  /^(?:嗯|那|再|先|现在|然后|请你?|麻烦你?|帮我|给我|把|将|在|,){0,8}(第[一二三四五六七八九十两百\d]{1,3}页|当前页|这页|本页|封面|首页|末页|最后一页)(?:上|里)?的?(?:把|将)?,?(.+)$/u
+  /^(?:嗯|那|再|先|现在|然后|请你?|麻烦你?|帮我|给我|给|把|将|在|,){0,8}(第[一二三四五六七八九十两百\d]{1,3}页|当前页|这页|本页|封面|首页|末页|最后一页)(?:上|里)?的?(?:把|将)?,?(.+)$/u
 const role = /^(主标题|大标题|副标题|标题|小标题|栏标题|正文|内文)(.+)$/u
 const style =
-  /(?:[,，]?(?:并且|顺便|同时|然后|并|还要|再|给我|加上|加个|加一条|加|把|用|设为|改为|设置为|调成|变成|做成){0,4})(加粗|粗体|下[划画]线|居中|[左右]对齐|(?:字号|字体大小|字|文字)(?:调|改|设|调整|设置)?(?:到|成|至|为)?(?:[大小](?:一?点|一?些|[一二两三四五\d]磅)?|[一二两三四五六七八九十\d]{1,3}磅))(?:一下)?$/u
+  /(?:[,，]?(?:并且|顺便|同时|然后|并|还要|再|给我|加上|加个|加一条|加|把|用|设为|改为|设置为|调成|变成|做成|改成|换成|设置成|设成|射成){0,4})(加粗|粗体|斜体|写体|下[划画]线|居中|[左右]对齐|(?:字号|字体大小|字|文字)(?:调|改|设|调整|设置)?(?:到|成|至|为)?(?:[大小](?:一?点|一?些|[一二两三四五\d]磅)?|[一二两三四五六七八九十\d]{1,3}磅))(?:样式|格式)?(?:一下)?$/u
 const change =
   /^(?:里(?:面)?|中)的?[「“"]?([^“”「」"]{1,28}?)[」”"]?[,，]?(?:改成|改为|替换成|替换为|换成|换为|写成)(.+)$/u
 const assign = /^,?(?:改成|改为|替换成|替换为|换成|换为|写成)(.+)$/u
 const deny =
   /\r|\n|[;?!？吗呢]|可以|能否|假如|如果|撤回|询问|确认|有人|说|同事|建议|可能|核对|先别|算了|别动|停下|不要|不要了|不必|不想|不许|暂停|怎么|是否|还是|或者|取消|删除|复制|粘贴|点[击按]|上传|发送|导出|保存|提交|转账|授权|隐私|密码|新建|打开|图表|链接|https?:|选中|选区|鼠标|光标|参考|比如|需要|这个词吗/u
 const fragments =
-  /别改|别碰|不要改|别动|标题|正文|不用|别|不改|不碰|保留|按原|其他|其余|一起|同时|顺便|然后|另外|加粗|粗体|下划线|字号|对齐|居中|格式|字体|原样|加上|加个|改[成为]|换成|写成|再把|第.{1,4}[条页项]|还要|字以内|字左右|缩短|扩写|精简|润色|重写|撤销|移动|新增|插入|字数|再加|改一下|错了|讲稿|备注/u
+  /别改|别碰|不要改|别动|标题|正文|不用|别|不改|不碰|保留|按原|其他|其余|一起|同时|顺便|然后|另外|加粗|粗体|斜体|下划线|字号|对齐|居中|格式|字体|原样|加上|加个|改[成为]|换成|写成|再把|第.{1,4}[条页项]|还要|字以内|字左右|缩短|扩写|精简|润色|重写|撤销|移动|新增|插入|字数|再加|改一下|错了|讲稿|备注/u
 
 function parseStyle(raw: string): Format | undefined {
   if (/^下[划画]线$/u.test(raw)) return { underline: true }
+  if (raw === '斜体' || raw === '写体') return { italic: true }
   if (raw === '加粗' || raw === '粗体') return { bold: true }
   if (raw === '居中') return { align: 'center' }
   if (raw === '左对齐' || raw === '右对齐') return { align: raw === '左对齐' ? 'left' : 'right' }
@@ -55,7 +56,14 @@ function split(raw: string) {
   const format: Format = {}
   while (text) {
     const tail = style.exec(text)
-    if (!tail) break
+    if (!tail) {
+      const family = /(?:改[为成]|设[为成]|设置[为成]|换[成为]|用)(\p{Script=Han}{2,6})$/u.exec(text)
+      const font = family && spokenTypeface(family[1]!)
+      if (!font || !family || format.font) break
+      format.font = font
+      text = text.slice(0, family.index)
+      continue
+    }
     const properties = parseStyle(tail[1]!)
     if (
       !properties ||
@@ -81,6 +89,8 @@ function split(raw: string) {
       text = text.slice(name[0].length)
     }
   }
+  if (Object.keys(format).length)
+    text = text.replace(/((?:主|副|小|大|栏)?标题|正文|内文)的?(?:文字|文本|字体|字)$/u, '$1')
   const hit = role.exec(text)
   const label = hit?.[1] ?? text
   if (!/^(?:主标题|大标题|副标题|标题|小标题|栏标题|正文|内文)$/u.test(label) || (side && /主|副|大/u.test(label)))
@@ -114,7 +124,7 @@ function split(raw: string) {
       count: { from, to },
       exactSide: !column || region[0] === column[0],
       phoneticSide: !column || sameLabel(column, region),
-      exactFormat: !words.endsWith('下画线'),
+      exactFormat: !/下画线|射成|写体/u.test(words),
     }
   }
   const direct = assign.exec(body)
@@ -141,7 +151,7 @@ function split(raw: string) {
     replacement,
     source,
     exactSide: !column || region[0] === column[0],
-    exactFormat: !words.endsWith('下画线'),
+    exactFormat: !/下画线|射成|写体/u.test(words),
   }
 }
 
