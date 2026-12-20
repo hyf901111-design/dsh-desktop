@@ -55,10 +55,13 @@ export function buildReleaseRetentionPlan({ inventory, currentVersion, currentKe
   for (const key of normalizedCurrentKeys) validateImmutableKey(key, currentVersion)
 
   const previousVersions = Object.keys(inventory.releases).sort(compareVersions)
-  // Installed Mac and Windows clients can still request their old external blockmaps.
-  const keepBlockmap = (key) => /\.(?:zip|exe)\.blockmap$/.test(key)
+  // Old clients can request their original index and Mac ZIP URL even
+  // after a same-version repack. Keep every revision of both channels.
+  const retainedUpdate = (key) =>
+    /\.(?:zip|exe)\.blockmap$/.test(key) ||
+    /\/sherlock-mac-arm64(?:-legacy)?(?:-r[1-9]\d*)?\.zip$/.test(key)
   const deletedVersion = previousVersions.find((version) =>
-    inventory.releases[version].some((key) => !keepBlockmap(key))
+    inventory.releases[version].some((key) => !retainedUpdate(key))
   )
   if (!deletedVersion) {
     throw new Error(
@@ -66,12 +69,12 @@ export function buildReleaseRetentionPlan({ inventory, currentVersion, currentKe
     )
   }
   const oldestKeys = inventory.releases[deletedVersion]
-  const deleteKeys = oldestKeys.filter((key) => !keepBlockmap(key))
-  const keptBlockmaps = oldestKeys.filter(keepBlockmap)
+  const deleteKeys = oldestKeys.filter((key) => !retainedUpdate(key))
+  const keptUpdates = oldestKeys.filter(retainedUpdate)
   const retainedEntries = previousVersions
     .filter((version) => version !== deletedVersion)
     .map((version) => [version, [...inventory.releases[version]]])
-  if (keptBlockmaps.length) retainedEntries.push([deletedVersion, keptBlockmaps])
+  if (keptUpdates.length) retainedEntries.push([deletedVersion, keptUpdates])
   retainedEntries.push([currentVersion, normalizedCurrentKeys])
   retainedEntries.sort(([left], [right]) => compareVersions(left, right))
 

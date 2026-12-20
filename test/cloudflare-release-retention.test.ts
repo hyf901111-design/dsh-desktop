@@ -23,7 +23,7 @@ const inventory: ReleaseInventory = {
 }
 
 describe('Cloudflare release retention', () => {
-  it('deletes the oldest installers and preserves its updater blockmaps', () => {
+  it('retires the oldest installers while preserving Mac archives and update indexes', () => {
     const plan = buildReleaseRetentionPlan({
       inventory,
       currentVersion: '0.6.2',
@@ -36,11 +36,11 @@ describe('Cloudflare release retention', () => {
 
     expect(plan.deletedVersion).toBe('0.6.0')
     expect(plan.deleteKeys).toEqual([
-      'releases/v0.6.0/sherlock-mac-arm64.zip',
       'releases/v0.6.0/sherlock-mac-arm64.dmg'
     ])
     expect(Object.keys(plan.nextInventory.releases)).toEqual(['0.6.0', '0.6.1', '0.6.2'])
     expect(plan.nextInventory.releases['0.6.0']).toEqual([
+      'releases/v0.6.0/sherlock-mac-arm64.zip',
       'releases/v0.6.0/sherlock-mac-arm64.zip.blockmap',
       'releases/v0.6.0/sherlock-mac-arm64-legacy.zip.blockmap'
     ])
@@ -64,6 +64,28 @@ describe('Cloudflare release retention', () => {
 
     expect(plan.deletedVersion).toBe('0.6.0')
     expect(plan.nextInventory.releases['0.5.9']).toEqual(retiredBlockmaps)
+  })
+
+  it('retains both original and revised Mac channels and continues past archive-only releases', () => {
+    const cached = ['', '-legacy', '-r1', '-legacy-r12'].flatMap((variant) => {
+      const key = 'releases/v1.0.0/sherlock-mac-arm64' + variant + '.zip'
+      return [key, key + '.blockmap']
+    })
+    const msi = 'releases/v1.0.0/windows.exe'
+    const plan = buildReleaseRetentionPlan({
+      inventory: { schemaVersion: 1, releases: { '1.0.0': [...cached, msi, msi + '.blockmap'] } },
+      currentVersion: '1.0.1',
+      currentKeys: ['releases/v1.0.1/app.dmg']
+    })
+    expect(plan.deleteKeys).toEqual([msi])
+    expect(plan.nextInventory.releases['1.0.0']).toEqual([...cached, msi + '.blockmap'])
+    const next = buildReleaseRetentionPlan({
+      inventory: plan.nextInventory,
+      currentVersion: '1.0.2',
+      currentKeys: ['releases/v1.0.2/app.dmg']
+    })
+    expect(next.deleteKeys).toEqual(['releases/v1.0.1/app.dmg'])
+    expect(next.nextInventory.releases['1.0.0']).toEqual([...cached, msi + '.blockmap'])
   })
 
   it('sorts semantic versions numerically instead of lexicographically', () => {
