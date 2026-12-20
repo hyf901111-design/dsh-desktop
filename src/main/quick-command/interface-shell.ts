@@ -143,6 +143,7 @@ function singleProperty(text: string): InterfaceFact[] | undefined {
     )
   )
     return ['tab']
+  if(/^左[侧边](?:栏|侧栏|边栏)?的?(?:(?:最近使用|工作区)的?)?会话(?:列表)?(?:现在|目前|当前)?(?:是|用|用的|排|排的|按){0,2}(?:什么|啥|哪种)(?:方式|顺序|排序|次序)(?:排的|排列|显示)?$/u.test(body))return ['order']
   const ordering = /^左[侧边](?:栏|侧栏|边栏)?的?(.{2})(?:列表)?是?(.)(.{1,2}?)(.{1,2}?)的?$/u.exec(body)
   if (
     ordering &&

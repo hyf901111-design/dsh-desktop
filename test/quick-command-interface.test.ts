@@ -3116,3 +3116,72 @@ it('binds nested shell properties before mutating and checks origin and retained
   await expect(run('把右侧栏保持展开，工作、知识库页签都留着')).rejects.toThrow(/没看到/)
   expect(go).toHaveBeenCalledTimes(3)
 })
+
+
+it('checks explicit origin, untouched roles, cancellations and no-op transitions as a whole', async () => {
+  const v: InterfaceSnapshot = {
+    surface: 'home',
+    token: '0',
+    appearance: 'dark',
+    fields: {},
+    shell: { bottom: false, left: true, right: true, tab: 'work', tabs: ['knowledge', 'files', 'work'], recent: true },
+    facts: { theme: '深色主题', bottom: '底部面板已收起', order: '会话按最近使用显示', tab: '当前页签为工作' },
+  }
+  let resetTabs = false
+  const probe = vi.fn(async (req: any) => {
+    if (req.appearance) {
+      v.appearance = req.appearance
+      v.facts.theme = req.appearance === 'light' ? '浅色主题' : '深色主题'
+      v.token += '1'
+    }
+    return structuredClone(v)
+  })
+  const go = vi.fn(async (act: any) => {
+    if (act.kind === 'order') {
+      v.shell!.recent = act.recent
+      v.facts.order = '会话按工作区分组'
+    }
+    if (act.kind === 'panel') {
+      v.shell!.bottom = act.open
+      v.facts.bottom = '底部面板已展开'
+    }
+    if (act.kind === 'tab') {
+      v.shell!.tab = act.tab
+      if (resetTabs) v.shell!.tabs = ['files']
+      v.facts.tab = '当前页签为文件'
+    }
+    v.token += '1'
+  })
+  const ui = new ClientInterface(probe, go, () => true)
+  const run = (text: string, local = text, readOnly = false) =>
+    ui.run({ text, local, readOnly }, new AbortController().signal, () => {})
+  const theme = '帮我把界面主题从暗色换成亮色，别改右侧栏'
+  const panel = '请把底部面板从折叠状态调整为展开，左侧和主题不要动'
+  const order = '左侧的会话列表从最近使用切换到工作区分组，不要改其他设置'
+  expect(await run('看看当前左侧会话列表排的什么顺序啊')).toMatch(/最近使用/u)
+  await expect(run(theme, theme.replace('右侧', '左侧'))).rejects.toThrow()
+  await expect(run(panel, panel, true)).rejects.toThrow()
+  await expect(run(panel, panel.replace('主题', '右边'))).rejects.toThrow()
+  for (const phrase of [
+    panel.replace('左侧', '底部'),
+    panel + '，算了',
+    order + '，别调了',
+    theme + '，别动了',
+    theme.replace('暗色换成亮色', '亮色换成暗色'),
+    '同事说' + theme,
+  ]) {
+    await expect(run(phrase)).rejects.toThrow()
+  }
+  expect(v.token).toBe('0')
+  expect(await run(theme)).toContain('浅色')
+  expect(await run(panel)).toContain('底部面板已展开')
+  await expect(run(panel)).rejects.toThrow(/起点/)
+  await expect(run('把底部面板从折叠改成展开')).rejects.toThrow(/起点/)
+  expect(await run(order)).toContain('工作区分组')
+  await expect(run(order)).rejects.toThrow(/起点/)
+  expect(await run(order.replace('从最近使用', ''))).toContain('工作区分组')
+  expect(go).toHaveBeenCalledTimes(2)
+  resetTabs = true
+  await expect(run('请切换到右侧的文件标签页，其他页签不要碰')).rejects.toThrow(/变化|停止|确认/)
+  expect(go).toHaveBeenCalledTimes(3)
+})

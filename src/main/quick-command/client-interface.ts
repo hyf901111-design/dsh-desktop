@@ -31,7 +31,7 @@ import {inspectListNames} from './inspect-names'
 import { fileQuestion } from './interface-file-fields'
 import { checkedSearch } from './interface-search'
 import { nativeCandidate, runNativeView, type InterfaceCommand, type ViewPort, type LibraryHistory } from './interface-native'
-import { appearanceRequest,watchLayout } from './scene-properties'
+import { appearanceRequest,watchLayout,preserveSnapshot } from './scene-properties'
 export type { InterfaceCommand } from './interface-native'
 import { classify, selectOption, spokenOption, sameSpokenViewCommand, type Interpret } from './interface-choice'
 type Navigate = (target:InterfaceNavigation, signal:AbortSignal)=>Promise<void>
@@ -266,16 +266,18 @@ export class ClientInterface {
     const scheme = appearanceRequest(text)
     const peer = local ? appearanceRequest(local) : scheme
     if (scheme || peer) {
-      if (request.readOnly || !scheme || !peer || scheme.to !== peer.to || scheme.from !== peer.from)
+      if (request.readOnly || !scheme || !peer || JSON.stringify(scheme)!==JSON.stringify(peer))
         throw Error(rejected)
       if (!view.appearance || modals.has(view.surface) || view.busy || (scheme.from && scheme.from !== view.appearance))
         throw Error(blocked)
+      const guard = preserveSnapshot(view,scheme.locked)
       const receipt = await this.probe(
         { token: view.token, ...(view.appearance !== scheme.to && { appearance: scheme.to }) },
         signal,
       )
       check()
       if (receipt.surface !== view.surface || receipt.appearance !== scheme.to) throw Error('没有确认客户端主题已切换')
+      guard?.(receipt)
       return reply(receipt, ['theme'])
     }
     const ask = usageQuestion(text)

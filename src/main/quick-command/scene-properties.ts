@@ -1,5 +1,7 @@
 import type { InterfaceSnapshot } from '../../shared/command-interface'
 import type { ClientControl } from '../../shared/command-navigation'
+import {splitConstraint,politeStart,type Property} from './scene-constraints'
+import { isolatedOrder } from './interface-shell'
 import {sameLabel} from './interface-sounds'
 
 type Scheme = NonNullable<InterfaceSnapshot['appearance']>
@@ -14,7 +16,16 @@ const spoken = (raw: string) => raw.normalize('NFKC').replace(/[\s,。!]/gu, '')
 // sheet or canvas. Require the full utterance to bind the client role.
 export function appearanceRequest(raw: string) {
   if (raw.length > 64 || !/主题|模式|客户端|界面|外观/u.test(raw)) return
-  const text = spoken(raw)
+  const parsed = splitConstraint(
+    raw.replace(
+      /[,，]?(?:只|就)(?:改|动|调整?|换)(?:一下)?(?:界面|客户端)?(?:主题|外观)(?:就行|就好|即可)?[。！!]?$/u,
+      '',
+    ),
+  )
+  const locked = parsed ? preserve(parsed.keep, ['appearance']) : undefined
+  if (parsed && !locked) return
+  const text = spoken(parsed?.body ?? raw)
+    .replace(/(主题|外观)从(深色|暗色|浅色|亮色)/u, '$2$1')
     .replace(/^(?:请你?|帮我|给我|麻烦你?|先|把|将|现在|这个|当前的?){0,7}/u, '')
     .replace(/(?:一下|就行|就好|吧|呗|哈|呀|啊|哦|[被背]$){1,2}$/u, '')
   const target =
@@ -25,13 +36,13 @@ export function appearanceRequest(raw: string) {
   const from = colors.get(target[2] ?? ''),
     to = colors.get(target[4]!)!
   if (from === to) return
-  return { from, to }
+  return { from, to,locked }
 }
 
 type Edge = 'left' | 'right' | 'bottom'
 type Setting = Extract<ClientControl, { kind: 'panel' | 'tab' | 'order' }>
 type Resident = Extract<Setting, {kind:'tab'}>['tab']
-type Program = { actions: Setting[]; keep: Edge[]; from?: Resident; retain?: Resident[] }
+type Program = { actions: Setting[]; keep: Edge[]; from?: Resident; retain?: Resident[];locked?:Locks;source?:{field:Edge|'recent';value:boolean} }
 const panes = {
   left: ['左侧', '左边', '左手边'],
   right: ['右侧', '右边', '右手边'],
@@ -90,10 +101,111 @@ function panelProperties(text:string): Program | undefined {
   }
 }
 
+type ShellField = Edge | 'appearance' | 'recent' | 'tab' | 'tabs'
+type Locks = { compare: ShellField[]; required: ShellField[] }
+const fields: ShellField[] = ['left', 'right', 'bottom', 'appearance', 'recent', 'tab', 'tabs']
+
+// Only complete assignments with explicit targets can carry restrictions.
+// Expanding "other" here binds it to the visible shell, never document data.
+function preserve(keep: Property[], touched: ShellField[]): Locks | undefined {
+  const locked = new Set<ShellField>()
+  const required: ShellField[] = []
+  for (const p of keep) {
+    if (p === 'other') {
+      for (const k of fields) if (!touched.includes(k)) locked.add(k)
+      continue
+    }
+    const field = fields.find(k => k === p)
+    if (!field) return
+    required.push(field)
+    const all: ShellField[] =
+      p === 'left' ? ['left', 'recent'] : p === 'right' ? ['right', 'tabs', 'tab'] : [field]
+    if (all.some((k) => touched.includes(k))) return
+    for (const k of all) locked.add(k)
+  }
+  return { compare: [...locked].sort(), required }
+}
+
+export function preserveSnapshot(view: InterfaceSnapshot, locked?: Locks) {
+  if (!locked?.compare.length) return
+  // Hidden lists expose no active tab/order. For "everything else" compare
+  // presence as well as values. A named role must itself be observable.
+  const values = (v: InterfaceSnapshot) =>
+    locked.compare.map((k) => {
+      const value = k === 'appearance' ? v.appearance : v.shell?.[k]
+      if (v.surface !== view.surface || (value === undefined && locked.required.includes(k)))
+        throw Error('无法核实要保留的界面状态，已停止')
+      return value
+    })
+  const before = JSON.stringify(values(view))
+  return (next: InterfaceSnapshot) => {
+    if (before !== JSON.stringify(values(next))) throw Error('要保留的界面状态已变化，已停止后续操作')
+  }
+}
+
+function guardedLayout(raw: string): Program | undefined {
+  // A stated origin is itself a precondition, even when no other
+  // property was mentioned. Ordinary commands use the standard parser.
+  const parsed = splitConstraint(raw)
+  if (!parsed && (!raw.includes('从') || raw.length > 90)) return
+  const body = (parsed?.body ?? spoken(raw).replace(end, '')).replace(politeStart, '')
+  const subject = edge(body)
+  const setting = (action: Setting, touched: ShellField[], source?: Program['source']) => {
+    if (!parsed && !source) return
+    const locked = preserve(parsed?.keep ?? [], touched)
+    if (locked) return { actions: [action], keep: [], locked, source }
+  }
+  const orderOnly=isolatedOrder(raw)
+  if(orderOnly&&parsed?.keep.length===1&&parsed.keep[0]==='other')return setting(orderOnly,['recent'])
+  if (subject) {
+    const { side, rest } = subject
+    const visibility =
+      /^(?:(?:(?:从)?(收起|展开|折叠|打开|隐藏|关闭)(?:状态)?)?(?:切换?|改|调整?|换|设置?)(?:到|成|为|回))?(展开|打开|显示|收起|折叠|隐藏|关闭)$/u.exec(
+        rest,
+      )
+    if (visibility) {
+      const opened = (s: string) => /展开|打开|显示/u.test(s)
+      const open = opened(visibility[2]!)
+      const from = visibility[1] === undefined ? undefined : opened(visibility[1])
+      if (from === open) return
+      return setting(
+        { kind: 'panel', panel: side, open },
+        [side],
+        from === undefined ? undefined : { field: side, value: from },
+      )
+    }
+    if (side === 'left') {
+      const order =
+        /^(?:会话|项目)?(?:列表)?的?(?:显示方式|排列方式|顺序|排序)?(?:(?:从)?(?:按)?(最近使用|工作区|目录|时间)(?:显示|分组|排列|排序)?)?(?:切换?|换|调(?:整)?|改|设(?:置)?)(?:成|到|为|回)(?:按(?:照)?)?(最近使用|工作区|目录|时间)(?:来)?(?:显示|分组|排序|排列|视图)?$/u.exec(
+          rest,
+        )
+      if (order && !/(?:时间|最近使用)分组/u.test(rest)) {
+        const recent = /最近|时间/u.test(order[2]!)
+        const from = order[1] === undefined ? undefined : /最近|时间/u.test(order[1])
+        if (from === recent) return
+        return setting(
+          { kind: 'order', recent },
+          ['recent'],
+          from === undefined ? undefined : { field: 'recent', value: from },
+        )
+      }
+    }
+  }
+  const target =
+    /^(?:(?:切换?|换|转|跳)(?:到|回|成)右[侧边](?:栏|屏|面板)?的?|右[侧边](?:栏|屏|面板)?(?:切换?|换|转|跳)(?:到|回|成))(工作|对话|知识库|文件)(?:标签页?|页签|选项卡)$/u.exec(
+      body,
+    )
+  if (target) return setting({ kind: 'tab', tab: resident[target[1] as keyof typeof resident] }, ['right', 'tab'])
+}
+
 // Parse effects as assignments to independent properties. No unknown
 // words, unnamed negations or repeated subjects are dropped. A resident
 // tab also owns the right edge, so it cannot satisfy "keep right".
 export function layoutProgram(raw: string): Program | undefined {
+  if (/[左右底下]/u.test(raw)) {
+    const guarded = guardedLayout(raw)
+    if (guarded) return guarded
+  }
   if (
     raw.length > 100 ||
     !/[左右底下]/u.test(raw) ||
@@ -155,6 +267,8 @@ export function watchLayout(raw: string, local: string | undefined, view: Interf
     b = local ? layoutProgram(local) : a
   if (!a && !b) return
   if (!a || !b || JSON.stringify(a) !== JSON.stringify(b)) throw Error('未确认要保留的面板或操作，未调整布局')
+  if(a.source && view.shell?.[a.source.field]!==a.source.value)throw Error('当前界面和起点不一致，未切换')
+  const check=preserveSnapshot(view,a.locked)
   const values = (v: InterfaceSnapshot) =>
     a.keep.map((key) => {
       if (v.surface !== view.surface || v.shell?.[key] === undefined)
@@ -178,6 +292,7 @@ export function watchLayout(raw: string, local: string | undefined, view: Interf
     steps: a.actions.map((go) => ({ go })),
     facts:a.retain?['tabs' as const]:[],
     verify(v: InterfaceSnapshot) {
+      check?.(v)
       if(a.retain&&!tabsPresent(v))throw Error('未能确认所有页签仍打开，已停止调整')
       if (JSON.stringify(values(v)) !== before) throw Error('要保留的面板已发生变化，已停止后续操作')
     },
