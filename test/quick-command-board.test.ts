@@ -631,3 +631,85 @@ it('rejects partial restoration across repeated values, intervening edits or a c
     expect(JSON.stringify(board.state.artifacts)).toBe(original)
   }
 })
+
+it('ranks the requested live set, keeps ties, and never treats the winners as an edit target', async () => {
+  const { board, run } = setup()
+  expect(await run('四张卡片里哪张最宽？它有多少宽来着？', '4张卡片离哪张最宽他有多少宽来着')).toMatch(
+    /宽度最大.*门店客流.*380 像素/,
+  )
+  expect(await run('画布上最矮的是哪张卡片？')).toMatch(/高度最小.*上周汇总.*本周汇总.*并列.*180/)
+  expect(await run('选中的卡片里面哪一张面积最大？')).toMatch(/退货原因.*76800 平方像素/)
+  await expect(run('三张卡片里哪张最高？')).rejects.toThrow(/数量/)
+  await expect(run('四张卡片里哪张最高？', '四张卡片里哪张最宽？')).rejects.toThrow()
+  await expect(run('把最矮卡片的宽度调成230像素')).rejects.toThrow()
+  expect(board.calls.every((c) => c.method === 'inspect')).toBe(true)
+})
+
+it('applies a vector to the selection and a shared dimension to an explicit set with one scoped undo', async () => {
+  const { board, run, model, navigate } = setup()
+  const pair = '正选中那张卡，调到宽361，高214像素哦。'
+  expect(await run(pair, '政选中那张卡调到宽361高214项缩')).toMatch(/退货原因.*361.*214/)
+  expect(board.calls.filter((c) => c.method === 'apply').at(-1)?.args).toMatchObject({
+    expectedSelection: ['b'],
+    changes: [{ op: 'update', id: 'b', fields: { width: 361, height: 214 } }],
+  })
+  expect(await run('刚才改完的那张现在多大，有没有压住其他的？')).toMatch(/退货原因.*361.*214.*没有重叠/)
+  expect(await run('右下那张卡标题改成“春季清单”，其他卡片都别动哈', '右下那张卡标题改成春季清单别的都别动')).toContain(
+    '春季清单',
+  )
+  const renamed = JSON.stringify(board.state)
+  const width = '左下和左上那两张宽度都调到356像素哦'
+  expect(await run(width)).toMatch(/上周汇总.*356.*门店客流.*356/)
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(3)
+  expect(await run('那两张现在宽和高各是多少来着？', '那两张现在宽和高个是多少来着')).toMatch(
+    /上周汇总.*356.*180.*门店客流.*356.*260/,
+  )
+  const changed = JSON.stringify(board.state)
+  const undo = '刚才那两张一起调宽的操作撤掉，之前改名别碰。'
+  for (const other of [undo.replace('两', '三'), undo.replace('宽', '高'), undo + '再改成300', undo + '，等等']) {
+    await expect(run(other)).rejects.toThrow()
+    expect(JSON.stringify(board.state)).toBe(changed)
+  }
+  expect(await run(undo, undo.replace('调宽', '掉宽'))).toMatch(/已撤销.*门店客流.*380.*上周汇总.*340/)
+  expect(JSON.stringify(board.state)).toBe(renamed)
+  expect(await run('右下卡片的名字，左下那张宽度对不对？')).toMatch(/春季清单.*上周汇总.*340/)
+  await expect(run(undo)).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method === 'undo')).toHaveLength(1)
+  expect(model).not.toHaveBeenCalled()
+  expect(navigate).not.toHaveBeenCalled()
+})
+
+it('rejects competing measurements, changing selections, overlapping targets, and extra actions before a batch', async () => {
+  const { board, run } = setup()
+  const single = '正选中那张卡调到宽360高220像素'
+  const pair = '左下和左上那两张宽度都调到330像素'
+  const bounded = '右下那张卡标题改成日清，其他的都别动'
+  const baseline = JSON.stringify(board.state)
+  for (const [a, b] of [
+    [single, single.replace('220', '2，20')],
+    [single, single.replace('220', '210')],
+    [single, single.replace('像素', '厘米')],
+    [single, single.replace('正选中', '右下')],
+    [single + '再打开浏览器'],
+    [single + '别动'],
+    [bounded + '，等等，取消'],
+    [bounded, bounded.replace('日清', '日报')],
+    [pair, pair.replace('左上', '右上')],
+    [pair.replace('左上', '左下')],
+    [pair.replace('330', '610')],
+    [pair.replace('330', '33')],
+    [pair.replace('两张', '三张')],
+    [pair + '，再改名'],
+  ]) {
+    await expect(run(a!, b), a).rejects.toThrow()
+    expect(JSON.stringify(board.state)).toBe(baseline)
+  }
+  board.state.selection.selectedNodeIds = ['a', 'b']
+  await expect(run(single)).rejects.toThrow()
+  expect(board.calls.every((c) => c.method === 'inspect')).toBe(true)
+  board.beforeCommit = () => {
+    board.state.selection.selectedNodeIds = ['c']
+  }
+  await expect(run('把选中的两张卡片一起调成宽320高210像素')).rejects.toThrow(/选区/)
+  expect(board.state.artifacts[1]).toMatchObject({ width: 320, height: 240 })
+})

@@ -1,5 +1,6 @@
 import type { CanvasInspection, CanvasNodeSummary } from '../../../packages/dsh-research-task-runtime/canvas-actions.js'
-import { syllables } from './interface-sounds'
+import {spokenOrdinal} from '../../shared/command-navigation'
+import { adjacentLabel,sameLabel,syllables } from './interface-sounds'
 import { pinyin } from 'pinyin-pro'
 import { splitReadback } from './interface-clauses'
 
@@ -85,17 +86,24 @@ export function geometry(view: CanvasInspection, raw: string, resolve: Resolve, 
   // compare it literally, never interpolate it into a regular expression.
   // A bare label must match in full. Only a corner can disambiguate an
   // abbreviated label, and resolve() validates it before an edit is made.
-  const titles=view.nodes.map(n=>n.title?.replace(/\s+/gu,'')).filter((s):s is string=>
-    !!s&&/^[\p{L}][\p{L}\p{N}]{1,51}$/u.test(s)&&!doubtful.test(s)&&!unsafe.test(s))
-  const regions:string[]=[]
-  let from=0
-  for(const m of body.matchAll(/(?:[0-9一二两三四五六七八九十百千零]+)(?:个)?(?:像素|px)?/giu)){
-    const end=m.index+m[0].length
-    const suffix=body.slice(end)
-    const rest=suffix.replace(/^[，,、。]?(?:然后|接着|并且|和|再|还有|另外)?(?:把|将)?/u,'')
-    if(!/^[左右][上下]/u.test(rest)&&!titles.some(name=>rest.startsWith(name)&&/^(?:的|卡片|组件|这张|那张)*[宽高]/u.test(rest.slice(name.length))))continue
-    regions.push(body.slice(from,end))
-    from=body.length-rest.length
+  const titles = view.nodes
+    .map((n) => n.title?.replace(/\s+/gu, ''))
+    .filter((s): s is string => !!s && /^[\p{L}][\p{L}\p{N}]{1,51}$/u.test(s) && !doubtful.test(s) && !unsafe.test(s))
+  const regions: string[] = []
+  let from = 0
+  for (const m of body.matchAll(/(?:[0-9一二两三四五六七八九十百千零]+)(?:个)?(?:像素|px)?/giu)) {
+    const end = m.index + m[0].length
+    const suffix = body.slice(end)
+    const rest = suffix.replace(/^[，,、。]?(?:然后|接着|并且|和|再|还有|另外)?(?:把|将)?/u, '')
+    if (
+      !/^[左右][上下]/u.test(rest) &&
+      !titles.some(
+        (name) => rest.startsWith(name) && /^(?:的|卡片|组件|这张|那张)*[宽高]/u.test(rest.slice(name.length)),
+      )
+    )
+      continue
+    regions.push(body.slice(from, end))
+    from = body.length - rest.length
   }
   regions.push(body.slice(from))
   if (regions.length > 6) throw Error('一次最多调整六张卡片')
@@ -108,32 +116,43 @@ export function geometry(view: CanvasInspection, raw: string, resolve: Resolve, 
       group.slice(0, field.index).replace(/^[左右][上下](?:角|方|边)?[，,。]/u, (s) => s.slice(0, -1)),
     )
     if (updates.some((row) => row.id === card.id)) throw Error('请把同一张卡片的尺寸放在一起说')
-    let fields: Dimensions = {}
-    let rest = group.slice(field.index)
-    while (rest) {
-      const m =
-        /^(宽度?|高度?)(?:帮我|给我)?((?:调|调整|改|设|设置|变|换)(?:为|成|到)?)?([1-9]\d{0,4}|[一二两三四五六七八九十百千零]{1,10})((?:个)?(?:像素|px))?/iu.exec(
-          rest,
-        )
-      if (!m) return
-      if (m[2]) confirmed = true
-      const key = m[1]!.startsWith('宽') ? 'width' : 'height'
-      const schema = card.capabilities?.fields?.[key]
-      const value = dimension(m[3]!)
-      if (
-        fields[key] !== undefined ||
-        !confirmed ||
-        schema?.type !== 'number' ||
-        !Number.isInteger(value) ||
-        value < (schema.minimum ?? 80) ||
-        value > (schema.maximum ?? 4096)
-      )
-        throw Error('请为每张卡片各指定一次完整的宽度或高度')
-      fields[key] = value
-      rest = rest.slice(m[0].length).replace(/^(?:[，,、]?(?:和|再|还有|同时|以及)?)(?=[宽高])/u, '')
-    }
+    const next = measure(card, group.slice(field.index), confirmed, dimension)
+    if (!next) return
+    const { fields } = next
+    confirmed = next.confirmed
     updates.push({ id: card.id, fields })
   }
+  return validateProposed(view, updates)
+}
+
+function measure(card: CanvasNodeSummary, rest: string, confirmed: boolean, dimension: (s: string) => number) {
+  const fields: Dimensions = {}
+  while (rest) {
+    const m =
+      /^(宽度?|高度?)(?:帮我|给我)?((?:调|调整|改|设|设置|变|换)(?:为|成|到)?)?([1-9]\d{0,4}|[一二两三四五六七八九十百千零]{1,10})((?:个)?(?:像素|px))?/iu.exec(
+        rest,
+      )
+    if (!m) return
+    if (m[2]) confirmed = true
+    const key = m[1]!.startsWith('宽') ? 'width' : 'height'
+    const schema = card.capabilities?.fields?.[key]
+    const value = dimension(m[3]!)
+    if (
+      fields[key] !== undefined ||
+      !confirmed ||
+      schema?.type !== 'number' ||
+      !Number.isInteger(value) ||
+      value < (schema.minimum ?? 80) ||
+      value > (schema.maximum ?? 4096)
+    )
+      throw Error('请为每张卡片各指定一次完整的宽度或高度')
+    fields[key] = value
+    rest = rest.slice(m[0].length).replace(/^(?:[，,、]?(?:和|再|还有|同时|以及)?)(?=[宽高])/u, '')
+  }
+  return { fields, confirmed }
+}
+
+function validateProposed(view: CanvasInspection, updates: GeometryChange[]) {
   // Validate the final layout as a whole, so simultaneous shrinking
   // and enlarging aren't checked against the wrong intermediate layout.
   const proposed = view.nodes.map((node) => {
@@ -222,4 +241,53 @@ export function pairedGeometry(a: string, b: string, same: (a: string, b: string
   return boardRequest(text + '，' + first.turn.report) && boardRequest(text + '，' + second.turn.report)
     ? text
     : undefined
+}
+
+// Only confirm the closed tokens for a selected role and a pixel unit.
+// Neither reading may lose or gain a number, a field or an action verb.
+// In particular this cannot make a physical unit into a pixel measure.
+const splitMeasure=/[0-9０-９][\s,，。]+[0-9０-９]/u
+export function selectionEcho(primary:string,device:string){
+  if(splitMeasure.test(primary)||splitMeasure.test(device))return
+  const plain=(raw:string)=>raw.replace(/[\s,，。!！]/gu,'').replace(/(?:就行|就好|哈|啊|呀|哦|吧)$/u,'')
+  const key=plain(primary)
+  if(!/^(?:请你?|帮我|把|将|我|当前|现在|刚刚?|正){0,6}(?:选中|圈选).{0,16}[宽高].{1,36}像素$/u.test(key))return
+  const corroborated=plain(device)
+    .replace(/^(\p{Script=Han})(?=选中|圈选)/u,s=>sameLabel(s,'正')?'正':s)
+    .replace(/(?<=[0-9一二两三四五六七八九十百零])(\p{Script=Han}{2})$/u,s=>sameLabel(s,'像素')||adjacentLabel('像素',s)?'像素':s)
+  if(corroborated===key)return primary
+}
+
+// Bind the subjects first. One measurement can then be distributed to
+// every named corner, or to a verified selection, in a single transaction.
+// A singular "the selected one" cannot fan out to the whole selection.
+export function sharedGeometry(view:CanvasInspection,raw:string,resolve:Resolve,dimension:(s:string)=>number) {
+  if(raw.length>128||splitMeasure.test(raw)||!/[宽高]/u.test(raw)||unsafe.test(raw)||doubtful.test(raw)||/标题|名字|名称|命名|改名|别|不动/u.test(raw))return
+  const text=raw.normalize('NFKC').replace(/\s+/gu,'').replace(/[。!]+$/u,'')
+    .replace(/^(?:请你?|麻烦你?|帮我|给我|替我|再|先|把|将|看板上|画布上|一起|同时|,){0,7}/u,'')
+    .replace(/(?:就好|就行|哈|吧|谢谢|啊|啦|呀|哦){0,2}$/u,'')
+  const split=text.search(/[宽高]度?(?=(?:都|一起|同时|分别|均)?(?:改|设|调|变|[0-9一二三四五六七八九十两]))/u)
+  if(split<0)return
+  const prefix=text.slice(0,split)
+  const values=text.slice(split).replace(/^([宽高]度?)(?:都|一起|同时|均)/u,'$1')
+  const address=prefix.replace(/^(?:改变|调整?|设置?|修改)(?:一下)?(?:把|将)?/u,'')
+    .replace(/(?:的|,)?(?:都|均|一起|同时)?(?:调整?|改|设置?|变)?(?:为|成|到)?[,。]?$/u,'')
+  const selected=/^(?:当前|现在|已经|已|正|我|被|手动|刚刚?){0,4}(选中|圈选)(?:的)?(?:那|这)?([一二两三四五六1-6]?)(?:张|块|个|项)?(?:卡片|卡块|组件|卡)?$/u.exec(address)
+  const count=/(?:那|这)?([一二两三四五六1-6])(?:张|个|块)(?:卡片|卡块|组件|卡)?$/u.exec(address)
+  const subjects=address.slice(0,count?.index??address.length).split(/(?:还有|以及|和|与|跟|、|,)(?:把|将)?/u)
+  if(!selected&&(subjects.length<2||subjects.length>4||subjects.some(s=>!/^([左右][上下])(?:角|边|方)?(?:的)?(?:那|这)?(?:一?[张个块])?(?:卡片|卡块|组件|卡)?$/u.test(s))))return
+  const confirmed=/调整?|改|设|变/u.test(prefix)
+  if(!confirmed&&!/[改调设变]/u.test(values))return
+  const wrong='指定的卡片数量或位置与当前画布不符，未更改看板'
+  if(view.nodes.some(n=>n.title&&n.title.replace(/\s+/gu,'')===address))throw Error(wrong)
+  const selection=selected?[...view.selectedIds]:undefined
+  const cards=selection?view.nodes.filter(n=>selection.includes(n.id)):subjects.map(s=>resolve(s.slice(0,2)))
+  const expected=selected?(selected[2]?spokenOrdinal(selected[2]):1):count?spokenOrdinal(count[1]!):subjects.length
+  if(!cards.length||cards.length!==expected||selection&&cards.length!==selection.length||new Set(cards.map(c=>c.id)).size!==expected)throw Error(wrong)
+  const updates=cards.map(card=>{
+    const m=measure(card,values,confirmed,dimension)
+    if(!m||!Object.keys(m.fields).length)throw Error('请确认完整的宽度或高度，未调整画布')
+    return {id:card.id,fields:m.fields}
+  })
+  return {changes:validateProposed(view,updates),selection}
 }

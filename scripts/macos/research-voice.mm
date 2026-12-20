@@ -180,6 +180,12 @@ static bool CommandCaution(NSString *words) {
       options:NSRegularExpressionSearch].location != NSNotFound) return false;
   if (words.length <= 64 &&
       [words rangeOfString:@"^(?:请你?|麻烦你?|帮我|能不能帮我)(?!(?:.*(?:先别|不要|不许|没有|取消|删除|密码|支付|发给|打开|关闭|哪|什么|安装|执行|确认|说|算了|提交)))\\p{Han}{2,3}(?:技能|应用|插件|[mM][cC][pP])(?:那个|这个|那一|这一)?(?:分类|页签|栏目|栏)(?:行不|型不|行不行|可以吗|好不好|行吗)[啊呀]?[?？]?$" options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  // A negative scoped exclusively to the unaddressed cards can accompany
+  // an explicit rename. Keep punctuation at the value boundary. A
+  // separate correction inside the value must not be swallowed here.
+  if (words.length <= 112 && [words rangeOfString:
+      @"^(?:请你?|帮我|就|给我|先|只|把|将){0,6}(?:[左右][上下](?:角|方|边)?|(?:当前|正|已经?)?(?:选中|圈选)|第[一二两三四五六七八九十0-9]{1,2})的?[，,]?(?:那|这)?(?:一?[个张块])?(?:卡片|卡块|组件|卡)?的?[，,]?(?:标题|名称|名字)(?:改成|改为|换成|设为|改叫|设置为)[：:]?(?!(?:.*(?:如果|假如|撤销|撤回|不对|删除|密码|执行|付款|转账|发送|等等|改口|算了|先停|停一下|取消|放弃|说|先别|别改了|别动了|别碰了|不改|然后|并且|同时)))[“「《\"]?[\\p{L}\\p{N}·_-]{1,54}?[”」》\"]?[，,。]?(?:别的|其[他它余])的?(?:卡片|组件|内容|地方|部分|设置|尺寸|字段)?(?:也|都|先|一律)?(?:别动|不用动|别碰|别改|不变|保留|不动|保持不变|照旧|不要改|不要动)[啊哦哈呀吧]?[。!！]*$"
+      options:NSRegularExpressionSearch].location != NSNotFound) return false;
   // Preserve bounded board field changes and their typed undo through
   // segmentation. The host still compares the two final actions against
   // the live target, capability permissions and last change receipt.

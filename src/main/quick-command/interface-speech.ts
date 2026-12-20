@@ -4,6 +4,7 @@ import { rowSlice, pendingRowSlice } from './interface-slice-language'
 import { cornerUndo } from './interface-spatial'
 import { reviewPhrase, splitReadback } from './interface-clauses'
 import { taskFacets } from './interface-facets'
+import { boardFieldCheck,boardRanking,receiptQuestion,boundedTitle,groupUndo } from './interface-board-scope'
 import { adjacentLabel, sameLabel, syllables } from './interface-sounds'
 import { knowledgeFormPreview,previousFileCount,undoSortField,retainedSortUndo } from './interface-form'
 export { sameLabel } from './interface-sounds'
@@ -46,8 +47,9 @@ export function protectedInterfaceRead(raw:string,partial=false):string|undefine
   // normalization is limited to a read-only question, never literal input.
   const text=raw.replace(/[\s，,。！!]+/gu,'')
   if(text.length>240)return
-  const recent=recentCardQuestion(text)
+  const recent=receiptQuestion(text)??boardFieldCheck(text)??recentCardQuestion(text)
   if(recent)return recent
+  if(boardRanking(text))return text
   if(/知识库|文件|资料|会话生成|手动|PDF|Excel|Word|PPT/iu.test(text)&&fileFilterStatus(text))return '当前文件列表的筛选条件是什么'
   const prior=previousFileCount(text)
   if(prior)return prior
@@ -348,7 +350,7 @@ function checkedAction(text:string){
   const turn=reviewPhrase(text)
   if(turn&&!withdrawnRequest(turn.checked))return turn.checked
 }
-export const qualifiedInterface=(text:string,partial=false)=>protectedInterfaceRead(text,partial)??(rowSlice(text)?.scope.kind==='previous'?'核对上次读到的列表条目':undefined)??sideTabOnly(text)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boardMeasurement(text)??knowledgeFormPreview(text)??fileField(text)?.checked??checkedAction(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
+export const qualifiedInterface=(text:string,partial=false)=>protectedInterfaceRead(text,partial)??(rowSlice(text)?.scope.kind==='previous'?'核对上次读到的列表条目':undefined)??sideTabOnly(text)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boundedTitle(text)??boardMeasurement(text)??knowledgeFormPreview(text)??fileField(text)?.checked??checkedAction(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
 
 // A single view edit followed by an inspection. Only detach a trailing
 // report from a positive directive. Nothing resembling a second operation,
@@ -484,6 +486,8 @@ export function recalledDimension(raw:string){
 }
 
 export function undoTarget(raw:string) {
+  const batch=groupUndo(raw)
+  if(batch)return batch.field
   if(undoSortField(raw)||retainedSortUndo(raw))return 'sort'
   const restored=recalledDimension(raw)
   if(restored)return restored.field

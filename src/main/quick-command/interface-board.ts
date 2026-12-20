@@ -1,6 +1,7 @@
+import { boardFieldCheck,boardRanking,projectRank,receiptQuestion,boundedTitle,groupUndo } from './interface-board-scope'
 import { BoardHistory, pointedCard, compareCards, comparesCards } from './interface-board-history'
 import { boardRange, possibleCorner, readAddress } from './interface-board-range'
-import { boardRequest, cornerUndo, geometry, pairedGeometry, spatialReference, type GeometryChange } from './interface-spatial'
+import { boardRequest, cornerUndo, geometry, pairedGeometry, sharedGeometry, selectionEcho, spatialReference, type GeometryChange } from './interface-spatial'
 import { isDeepStrictEqual } from 'node:util'
 import { spokenOrdinal } from '../../shared/command-navigation'
 import { sameBinding, type WorkBinding } from './workspace-intent'
@@ -11,8 +12,8 @@ import type { WorkLease } from './workspace'
 import type { CanvasBounds as Bounds, CanvasInspection as Board, CanvasNodeSummary as Card } from '../../../packages/dsh-research-task-runtime/canvas-actions.js'
 type BoardEdit =
   | { op:'arrange' }
-  | { op:'undo';id?:string }
-  | { op:'dimensions'; changes:GeometryChange[] }
+  | { op:'undo';id?:string;batch?:{field:'width'|'height';count:number} }
+  | { op:'dimensions'; changes:GeometryChange[];selection?:string[] }
   | { op:'update'; id:string; selection?:string[]; fields:{title?:string; width?:number; height?:number} }
 
 const board=/看板|画布|画板|卡片|组件|卡块|张卡(?!号|券|余额)|(?<!信用|银行|会员|储值|储蓄|借记|购物|公交|身份)卡(?=的?(?:宽|高|尺寸|大小|标题|名字|名称|位置|有没有重叠|有没有遮挡))/u
@@ -40,6 +41,9 @@ function implicitTitle(raw:string){
 }
 
 function namedMeasurement(raw:string) {
+  // A recent demonstrative binds to the receipt, never to a card whose
+  // title happens to sound like "那两张". A quoted name stays literal.
+  if(receiptQuestion(raw))return
   const text=raw.replace(/(?:、)?(?:的)?(?:这张|那个)?(?:卡片|组件|卡块)(?:当前|现在|目前)?(?=的?(?:宽度|高度|尺寸|宽高|大小))/u,'')
   const m=/^(?:麻烦你?|帮我|给我|请你?|看看|核对(?:一下)?|确认(?:一下)?|看下|读一下|报一下|查一下){0,4}((?:刚才|刚刚|刚|上次)(?:调整?|改|改动|修改)(?:过|好|完)?的)?[“「《"]?([^“”《》「」"？?。]{2,52}?)[”」》"]?的?(宽度|高度|宽高|尺寸|大小)(?:现在|目前|看起来|感觉|到底)?(?:有)?(是多少|多少|多大|多高|多宽|合适|合适不|合不合适|合理|行不行|怎么样|有没有重叠|会不会重叠)(?:吗|不|呢|啊|呀|吧)?[?？!！]*$/u.exec(text)
   if(!m||/看板|卡片|组件|选中|选的|圈选|第[一二两三四五六七八九十0-9]|[左右][上下]|[全部所有每]张|文件|标题|窗口|页面|屏幕|笔记|演示|文档|幻灯片|表格|图像/u.test(m[2]!))return
@@ -59,7 +63,7 @@ function recentProperty(text:string) {
 
 export function boardCandidate(raw:string) {
   const text=raw.replace(/[\s，,。]+/gu,'')
-  if(recentCardQuestion(text)||namedMeasurement(text)||undoBoard(text)||implicitTitle(text)||comparesCards(text)||recentProperty(text)||selectedProperty(text))return true
+  if(boardRanking(text)||boardFieldCheck(text)||receiptQuestion(text)||recentCardQuestion(text)||namedMeasurement(text)||undoBoard(text)||implicitTitle(text)||comparesCards(text)||recentProperty(text)||selectedProperty(text))return true
   return (board.test(text)||directProperty(text)||spatialReference(text)||!!possibleCorner(text)||/^(?:请|帮我|给我|麻烦|把)*(?:选中|选的|被选中|当前选中)(?:的|这)[个张块]/u.test(text))&&
     !/侧[边栏屏]|侧面板|会话列表|定时任务|插件|知识库|浏览器|切换到|进入|新建|创建|打开看板|回到/u.test(text)&&
     (asking.test(text)||action.test(text)||spatialReference(text)&&/没错|正确|对吗|确认|核实|宽高/u.test(text)||!!boardMeasurement(text)||!!undoTarget(text))
@@ -384,6 +388,8 @@ function literal(raw:string,voice:boolean){
 
 function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
 
+  const batch=groupUndo(raw)
+  if(batch)return {op:'undo',batch:{field:batch.field,count:batch.count}}
   const undo=cornerUndo(raw)
   if(undo){
     const {matches}=candidates(view,undo.address,false)
@@ -393,7 +399,7 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
   if(undoBoard(raw))return {op:'undo'}
   if(protectedInterfaceRead(raw))return
   const turn=boardRequest(raw)
-  const body=turn?.head??raw
+  const body=boundedTitle(raw)??turn?.head??raw
   const text=(boardMeasurement(body)??body).trim().replace(/[。!！]+$/u,'')
     .replace(/^((?:请你?|帮我|再|先|给我|就|把|将){0,5}[左右][上下])位置(?=的?(?:标题|名称|名字|宽度?|高度?))/u,'$1角卡片')
     .replace(/^(把|将|给我|帮我|请)[,，。](?=[左右][上下])/u,'$1')
@@ -408,11 +414,14 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
   const whole=order.replace(/^(\p{Script=Han}{2})(?=[上下里中内]的?(?:所有|全部)?(?:组件|卡片))/u,
     word=>sameLabel(word,'画布')?'画布':word)
   if(/^(?:(?:整理|排版|重排|排一排|排一下)(?:下|一下|好)?(?:这[个张]|当前|现在|的|整[个张])*(?:研究)?(?:看板|画布|画板)(?:[上里中内]?的?(?:所有|全部)?(?:卡片|组件))?|(?:研究)?(?:画板|看板|画布)(?:[上里中内]?的?(?:所有|全部)?(?:卡片|组件))?(?:都|再|给我|自动|重新|统一|一下)*(?:整理|排版|重排|排一排|排))$/u.test(whole))return {op:'arrange'}
-  const changes=geometry(view,text,address=>{
+  const resolve=(address:string)=>{
     const {matches}=candidates(view,address,true)
     if(matches.length!==1)throw Error(unique)
     return matches[0]!
-  },dimension)
+  }
+  const group=sharedGeometry(view,text,resolve,dimension)
+  if(group)return {op:'dimensions',...group}
+  const changes=geometry(view,text,resolve,dimension)
   if(changes?.length)return {op:'dimensions',changes}
   // An implicit rename needs both an exact old title and a specific
   // location, with an explicit request to check the resulting title.
@@ -484,6 +493,7 @@ export class BoardControls {
       const repaired=local.replace(/选中向(?=的?(?:标题|名字|名称|宽度?|高度?))/u,'选中项')
       if(clean(repaired)===clean(text)&&!before.nodes.some(n=>n.title&&local?.includes(n.title)&&n.title.includes('选中向')))local=repaired
     }
+    if(local)local=selectionEcho(text,local)??local
     const recall=recalledDimension(text)
     const witness=local?recalledDimension(local):recall
     if(recall||witness){
@@ -507,11 +517,15 @@ export class BoardControls {
         throw Error('没有核实完整的尺寸指令，未更改看板。请分开说位置、宽度和高度')
       // "The one I just changed" refers to a verified receipt, not the
       // current selection. Expire it on another board, a revision or a pause.
+      const ranked=projectRank(before,text,local,label)
+      if(ranked)return ranked
       const comparison=compareCards(before,text,local,this.history)
       if(comparison)return comparison
       const last=this.lastEdit
       const verified=last&&last.revision===before.revision&&sameBinding(last.binding,binding)&&
         Date.now()-last.at<90_000?last:undefined
+      if(local&&receiptQuestion(text)&&receiptQuestion(local)!==receiptQuestion(text))
+        throw Error('两次识别的追问范围不同，请确认要查看的卡片')
       const measurement=(s:string)=>namedMeasurement(s.replace(/[\s，,。？?！!]/gu,''))
       const primary=measurement(text), other=local&&measurement(local)
       if(primary&&other&&normal(primary.name)!==normal(other.name)){
@@ -564,7 +578,10 @@ export class BoardControls {
     if(step.op==='undo'){
       const field=undoTarget(text)
       const dimensions=previous&&previous.fields.length>0&&previous.fields.every(key=>key==='width'||key==='height')
-      const matches=field==='layout'?previous?.op==='arrange'||dimensions:field==='size'?dimensions:
+      if(step.batch&&!groupUndo(text)?.exact&&(!local||!groupUndo(local)?.exact))throw Error(cannot)
+      const matches=step.batch?previous?.op==='dimensions'&&previous.fields.length===1&&
+        previous.fields.includes(step.batch.field)&&previous.originals.size===step.batch.count:
+        field==='layout'?previous?.op==='arrange'||dimensions:field==='size'?dimensions:
         !field||previous?.fields.includes(field)&&previous.fields.length===1&&previous.originals.size===1
       if((local&&field!==undoTarget(local))||!matches||step.id&&!previous?.originals.has(step.id))
         throw Error('上一次操作与要撤回的字段不符，已保留当前内容')
@@ -576,7 +593,7 @@ export class BoardControls {
     const result=step.op==='undo'?
       await lease.invoke('canvas.undo',{revision,actionId:previous!.actionId}):
       await lease.invoke('canvas.apply',{revision,
-        ...(step.op==='update'&&step.selection?{expectedSelection:step.selection}:{}),
+        ...((step.op==='update'||step.op==='dimensions')&&step.selection?{expectedSelection:step.selection}:{}),
         operations:changes.length?changes.map(c=>({op:'update',id:c.id,fields:c.fields})):[{op:step.op}]})
     const unchanged=result.status==='unchanged'
     if(!unchanged)this.previous=undefined
@@ -590,7 +607,7 @@ export class BoardControls {
       for(const [id,original] of previous.originals){
         const now=after.nodes.find(n=>n.id===id)
         if(!now||original.title!==now.title||!isDeepStrictEqual(original.bounds,now.bounds))throw Error('看板撤销后的回读未匹配原状态，请检查卡片')
-        if(step.id===id)message+='。'+label(now)+'，宽 '+now.bounds.width+'、高 '+now.bounds.height+' 像素'
+        if(step.id===id||step.batch)message+='。'+label(now)+'，宽 '+now.bounds.width+'、高 '+now.bounds.height+' 像素'
       }
     }
     if(changes.length){
