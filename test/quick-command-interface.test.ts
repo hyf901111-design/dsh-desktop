@@ -2529,3 +2529,19 @@ it('clears an active search only inside the named retained tab', async () => {
     await page.close()
   }
 })
+
+it('resolves "what is left" against the entire current set and checks the number before naming anything', async () => {
+  const { run, page, state } = await fixture()
+  try {
+    const one = '现在仅剩下的那一条任务叫啥？是什么状态来着？'
+    await expect(run(one)).rejects.toThrow(/剩余/)
+    await run('在任务列表里搜索排班')
+    expect(await run(one)).toMatch(/校对排班.*已开启/)
+    await expect(run(one, one.replace('一条', '两条'))).rejects.toThrow(/剩余/)
+    await run('清除全部筛选，回到默认状态')
+    expect(await run('核对下现在的任务类型、状态和搜索条件，结果有多少条啊？')).toMatch(/搜索框为空/)
+    expect(await state()).toMatchObject({ hovered: true, focus: 'draft', violations: [] })
+  } finally {
+    await page.close()
+  }
+})

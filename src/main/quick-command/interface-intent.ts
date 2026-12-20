@@ -118,6 +118,7 @@ export function factsFor(text:string,view:InterfaceSnapshot){
   const namedGroup=view.surface==='integrations'&&/(?:应用|技能|插件|MCP)(?:那个|这个|的)?(?:分类|类别|分区|栏目)/iu.test(text)
   const facet=namedGroup||/(?:这|那)(?:一?个)?(?:分类|类别|类型|栏目)(?:中|里|下|内)|(?:分类|栏目|类别)(?:里|中|下|内)|(?:任务|条目|结果).{0,5}(?:都有啥|都有什么|哪些|哪几项)|(?:状态|类型)(?:是|为|属于)/u.test(text)
   if(!facet&&group.test(text)&&(/哪些|几[种类个]|多少类|哪几|各|分别|都[有分]|每类|各类|所有分类|全部分类|可以选|能选/u.test(text)))result.add('choices')
+  if(/(?:搜索|查找|查询|检索)(?:框|栏|条件|关键词|词)(?:里|还有|和|以及|、|[，,]|结果|是否|有没有|现在|是|$)/u.test(text)&&/状态|类型|分类|筛选/u.test(text))result.add('search')
   if(/搜索框|搜索[词磁]|关键词|搜的|搜了/u.test(text)&&!count.test(text)&&!names.test(text))result.add('search')
   const list=view.facts.count || view.facts.filters
   if(list && !result.has('choices')){

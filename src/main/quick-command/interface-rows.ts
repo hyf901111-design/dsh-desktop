@@ -124,19 +124,42 @@ function projectionText(raw:string,local?:string){
 // In "these three ... — what type is each one?" the number and
 // descriptor identify a set of actual rows. The statuses or types after
 // the question are alternative column values, not further filters.
-function identifiedRows(text:string,group:InterfaceList){
-  const span=/(?:这|那)(?:里|边)?(?:的)?([一二三四五六两1-6])(?:个|条|项)(.{0,48}?)(?:分别|各(?:自|是)|逐[一条项个]|都是|的(?:开关|状态|类型))/u.exec(text)
-  if(!span)return
-  const size=spokenOrdinal(span[1]!)
+function remaining(raw: string) {
+  const text = canon(raw).replace(/[,，。!?？]/gu, '')
+  const count =
+    /^(?:现在|当前|目前|结果里|列表里|这里|这边|一共|最后|只|仅|还|就|请|帮我|给我|看看|看下|看一下|告诉我){0,6}剩(?:下|余)?(?:的)?(?:这|那)?(?:唯一的?)?([一二两三四五六1-6])(?:条|项|个)(?:任务|条目|插件|技能|应用|工具|结果|记录)?(?:的)?(?=名|叫|是|开关|属|类|状|各|分|有没|启|什|啥)/u.exec(
+      text,
+    )
+  return count && spokenOrdinal(count[1]!)
+}
+function identifiedRows(text: string, group: InterfaceList, local?: string) {
+  const count = remaining(text)
+  const other = local ? remaining(local) : count
+  if (count || other) {
+    if (!count || count !== other || count !== group.count || group.count !== group.names.length)
+      throw Error('剩余条数与当前结果没有核对上，请确认筛选条件')
+    return Array.from({ length: count }, (_, i) => i)
+  }
+  const span =
+    /(?:这|那)(?:里|边)?(?:的)?([一二三四五六两1-6])(?:个|条|项)(.{0,48}?)(?:分别|各(?:自|是)|逐[一条项个]|都是|的(?:开关|状态|类型))/u.exec(
+      text,
+    )
+  if (!span) return
+  const size = spokenOrdinal(span[1]!)
   // Separate projected column names from a literal name predicate.
   // "these two tasks, type and status respectively" has no name clause.
-  const before=span[2]!.replace(/[,，]/gu,'')
-  const prefix=before.replace(/^((?:定时任务|任务|插件|技能|应用|条目|记录|工具|结果)?)(?:的)?(?:类型|种类|开关|状态|启用状态|名字|名称)(?:(?:和|与|以及|跟|、)?(?:类型|种类|开关|状态|启用状态|名字|名称)){0,2}$/u,'$1')
-  const descriptor=prefix.replace(/^(?:名(?:字|称)|标题)?(?:里|中)?(?:包含|含有|带有|带|有)/u,'')
-    .replace(/(?:的)?(?:定时任务|任务|插件|技能|应用|条目|记录|工具|结果)?(?:的)?$/u,'').replace(/["“”'‘’「」]/gu,'')
-  if(group.count!==group.names.length)throw Error('请先缩小范围，才能核对这些条目')
-  const indexes=group.names.flatMap((label,i)=>!descriptor||canon(label).includes(descriptor)?[i]:[])
-  if(indexes.length!==size||!size)throw Error('这些条目的名称或数量与当前结果不符，请重新指定')
+  const before = span[2]!.replace(/[,，]/gu, '')
+  const prefix = before.replace(
+    /^((?:定时任务|任务|插件|技能|应用|条目|记录|工具|结果)?)(?:的)?(?:类型|种类|开关|状态|启用状态|名字|名称)(?:(?:和|与|以及|跟|、)?(?:类型|种类|开关|状态|启用状态|名字|名称)){0,2}$/u,
+    '$1',
+  )
+  const descriptor = prefix
+    .replace(/^(?:名(?:字|称)|标题)?(?:里|中)?(?:包含|含有|带有|带|有)/u, '')
+    .replace(/(?:的)?(?:定时任务|任务|插件|技能|应用|条目|记录|工具|结果)?(?:的)?$/u, '')
+    .replace(/["“”'‘’「」]/gu, '')
+  if (group.count !== group.names.length) throw Error('请先缩小范围，才能核对这些条目')
+  const indexes = group.names.flatMap((label, i) => (!descriptor || canon(label).includes(descriptor) ? [i] : []))
+  if (indexes.length !== size || !size) throw Error('这些条目的名称或数量与当前结果不符，请重新指定')
   return indexes
 }
 
@@ -232,7 +255,7 @@ export function readRowAttributes(view: InterfaceSnapshot, raw: string, local?: 
   }
   const position = text.search(ordinal)
   let scope = 'results'
-  let indexes=identifiedRows(text,groups.results)
+  let indexes=identifiedRows(text,groups.results,local)
   const referenced=currentResult.exec(text)?.[0]
   if(referenced&&/搜|查找|检索/u.test(referenced)&&view.facts.search!=='已输入搜索词')
     throw Error('没有正在使用的搜索词，请先核对当前结果')
