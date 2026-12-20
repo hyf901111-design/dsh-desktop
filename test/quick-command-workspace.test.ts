@@ -3446,3 +3446,79 @@ it('distinguishes a failed scope check from an editor or save failure', async ()
   expect(result).not.toBeInstanceOf(UnresolvedWorkScope)
   expect(f.after()).toEqual(snapshot)
 })
+
+function spokenMatrix(rows: (number | string)[][], transpose = false) {
+  const f = fixture('spreadsheet')
+  const cells = transpose ? rows[0]!.map((_, i) => rows.map((row) => row[i]!)) : rows
+  const end = String.fromCharCode(64 + cells[0]!.length) + cells.length
+  const snapshot = () => f.spreadsheet.load(key)
+  f.spreadsheet.save(
+    key,
+    snapshot().revision,
+    applyOperations(blankWorkbook('ledger', '盘点'), [{ op: 'write', sheetId, range: 'A1:' + end, cells }]),
+  )
+  const say = (text: string, local = text) =>
+    f.runner.run({ text, local, binding: f.runner.current() }, f.abort.signal, vi.fn())
+  return { ...f, say, snapshot }
+}
+it.each([false, true])(
+  'uses dimension words and shared record endings only from the active matrix, transpose %s',
+  async (transpose) => {
+    const f = spokenMatrix(
+      [
+        ['站点名称', '登记数', '送达量'],
+        ['东湖服务处', 12, 5],
+        ['西湖服务处', 8, 7],
+        ['新村', 6, 7],
+      ],
+      transpose,
+    )
+    expect(await f.say('帮我算一下所有站点的登记数量总共多少')).toContain('26')
+    expect(await f.say('把新村站的送达量减一个', '把新村站的送达量减1个')).toContain('6')
+    await f.say('把东湖和西湖服务处得登记数各加两个，哈。', '把东湖和西湖服务处的登记数各加两个')
+    expect(await f.say('查下东湖服务处的登记数是多少')).toContain('14')
+    expect(await f.say('查下西湖服务处的登记数是多少')).toContain('10')
+    expect(f.model).not.toHaveBeenCalled()
+  },
+)
+it('stops on exact-name collisions, conflicting units, other operands and incomplete group references', async () => {
+  const f = spokenMatrix(
+    [
+      ['站点名称', '登记数', '登记数量'],
+      ['泉北村', 5, 8],
+      ['泉北村站', 8, 9],
+      ['泉北新村', 2, 3],
+      ['泉北', 4, 6],
+      ['湖东新村', 8, 5],
+    ],
+    false,
+  )
+  const before = f.snapshot()
+  for (const q of [
+    '把泉北村站的登记数减两个',
+    '把泉北和湖东新村的登记数各加五个',
+    '把泉北村的登记数量加一',
+    '把湖东新村的登记人数改成九',
+    '把泉北新村的登记数量减一个百分点',
+    '把泉北村的登记数量减两公斤',
+  ])
+    await expect(f.say(q)).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+})
+it('distinguishes modifying a cell from asking about arithmetic and qualified changes', async () => {
+  const f = spokenMatrix([
+    ['班次', '实到数', '剩余数'],
+    ['晨班', 3, 7],
+    ['夜班', 5, 6],
+  ])
+  const before = f.snapshot()
+  for (const [text, local] of [
+    ['晨班的实到数减一是多少', '晨班的实到数减一是多少'],
+    ['把晨班的实到数减二', '把晨班的实到数加二'],
+    ['把晨班的实到数减二', '把晨班的实到数减三'],
+    ['晨班的实到数减二', '晨班的实到数减二'],
+    ['帮我算一下晨班的实到数加五', '帮我算一下晨班的实到数加五'],
+  ] as const)
+    await f.say(text, local).catch(() => {})
+  expect(f.snapshot()).toEqual(before)
+})

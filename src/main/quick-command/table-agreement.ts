@@ -1,10 +1,10 @@
 import { isDeepStrictEqual } from 'node:util'
 import { adjacentLabel } from './interface-sounds'
 import { gridSound, numericLabel } from './office-speech'
+import { namedTerm, restoreGroup, type MatrixVocabulary as Names } from './matrix-vocabulary'
 import type { TableRequest } from './table-request'
 
 type Axis = 'records' | 'measures'
-type Names = Record<Axis, string[]>
 type Visitor = (axis: Axis, value: string) => string
 
 // This is an allowlist of names already present in the sheet. Do not
@@ -102,6 +102,10 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
     if (left && !right) second = { ...second, selection: { ...second.selection, category: left } }
     if (!left && right) first = { ...first, selection: { ...first.selection, category: right } }
   }
+  if (names) {
+    first = restoreGroup(first,names)
+    second = restoreGroup(second,names)
+  }
   const slots: { axis: Axis; name: string }[] = []
   const a = transform(first, (axis, name) => {
     slots.push({ axis, name })
@@ -136,6 +140,15 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
     }
     if (axis === 'records') literalRow = left === right && !!names?.records.includes(left)
     const qualified = (s: string) => s + (place?.suffix ?? '')
+    if (names && !place && names[axis].length <= 256 && (axis === 'records' || first.kind !== 'cellStyle')) {
+      const resolved = namedTerm(axis, left, right, names, editing, literalRow)
+      if (resolved === null) valid = false
+      if (resolved) {
+        if (axis === 'records') literalRow = left.startsWith(resolved) && right.startsWith(resolved)
+        chosen.push(resolved)
+        return '#'
+      }
+    }
     const exact = left === right
     if (!exact || (names && axis === 'measures' && !names.measures.includes(left))) {
       const phrase = gridSound(left, false)

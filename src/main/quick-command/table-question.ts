@@ -1,3 +1,5 @@
+import { dimensions } from './matrix-vocabulary'
+
 // A narrow escape hatch for spoken descriptions of measures. Only a
 // header can come back from the planner. Names on the record axis, values,
 // predicates, formulas and destinations stay local.
@@ -5,17 +7,22 @@ type Field = { key: string; name: string }
 const missing = '没能确定你问的是哪一列数字，请再说一下表头'
 const plain = /^[\p{L}\d·_.（）()-]{1,40}$/u
 export function categories(category: string) {
-  const names = [category]
-  const stem = /^([\p{L}]{2,16})(?:名称|类别|品类|分类|名字)$/u.exec(category)?.[1]
-  if(stem) names.push(stem)
-  names.push(...Array.from('个家位名台条座组处项种间辆件笔张趟批').map((unit) => unit + category))
-  if (/^\p{Script=Han}次$/u.test(category)) names.push(category.slice(0, -1))
-  return names
+  const names = dimensions(category)
+  return [
+    ...new Set([
+      ...names,
+      ...Array.from('个家位名台条座组处项种间辆件笔张趟批').flatMap((unit) => names.map((name) => unit + name)),
+    ]),
+  ]
 }
 
 export function stripCategory(subject: string, category: string) {
-  const tails = categories(category)
-    .filter((name) => subject.startsWith(name))
+  const labels = categories(category)
+  const tails = labels
+    .filter(
+      (name) =>
+        subject.startsWith(name) && !labels.some((longer) => longer.length > name.length && subject.startsWith(longer)),
+    )
     .map((name) => subject.slice(name.length).replace(/^的/u, ''))
     .filter(Boolean)
   if (tails.length !== 1 || !plain.test(tails[0]!)) throw Error('没有匹配当前表的分类，请说一下要比较哪类记录')

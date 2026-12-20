@@ -35,7 +35,7 @@ export function spokenDestination(raw:string) {
 
 // Rows and columns are symmetric. Choose an orientation by matching the
 // requested measures to actual headers. No application-specific column names.
-export function describeTable(sample:Sample,instruction:string,chartAxis?:Table['seriesBy'], measureCue?:(name:string)=>boolean):Table|undefined{
+export function describeTable(sample:Sample,instruction:string,chartAxis?:Table['seriesBy'], measureCue?:(name:string,category:string)=>boolean):Table|undefined{
   const {cells}=sample
   const origin=parseRange(sample.range)
   if(cells.length<2||!cells[0]||cells[0].length<2)return
@@ -79,7 +79,7 @@ export function describeTable(sample:Sample,instruction:string,chartAxis?:Table[
   if(columns.size>=2&&!rows.size)return a
   if(rows.size>=2&&!columns.size)return b
   if(measureCue){
-    const candidates=[a,b].filter(t=>t.measures.some(m=>measureCue(m.name)))
+    const candidates=[a,b].filter(t=>t.measures.some(m=>measureCue(m.name,t.category.name)))
     if(candidates.length===1)return candidates[0]
     if(candidates.length>1)return
   }

@@ -128,7 +128,11 @@ export async function resolveTableRequest(
     sample,
   )
   const request = witness
-    ? alignTableNames(primary, witness, { records: rows.map((r) => r.key), measures: allHeaders })
+    ? alignTableNames(primary, witness, {
+        records: rows.map((r) => r.key),
+        measures: allHeaders,
+        category: key(tab.table.category.name),
+      })
     : primary
   if (!request) throw Error(missing)
   const proof: CellProof = { sheetId: tab.sheetId, range: sample.range, formulas: [], message: '' }

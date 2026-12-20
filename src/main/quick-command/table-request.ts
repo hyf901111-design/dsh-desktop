@@ -62,6 +62,21 @@ export function rankWitness(input: string) {
   return candidate?.kind === 'which' || candidate?.kind === 'whichMatch' ? candidate : undefined
 }
 
+// A second transcript may corroborate an unstressed possessive, never
+// supply a number, insert a missing word or override an actual name.
+export function possessiveWitness(input: string, trusted?: TableRequest) {
+  if (trusted?.kind !== 'numbers' || !input || input.length > 120) return
+  const words = input.normalize('NFKC').replace(/\s+/gu, '')
+  if (words.includes('的') || words.match(/[地得]/gu)?.length !== 1) return
+  const candidate = tableRequest(words.replace(/[地得]/u, '的'))
+  if (
+    candidate?.kind === 'numbers' &&
+    candidate.changes.length === trusted.changes.length &&
+    candidate.changes.every((c, i) => c.target === trusted.changes[i]!.target)
+  )
+    return candidate
+}
+
 // Punctuation may disappear on one side of a live stream. A numeric
 // value ends a clause only in front of another complete subject, verb
 // and quantity. Never split a decimal, a list or an ordinal into cells.
@@ -119,7 +134,7 @@ export function tableRequest(input: string): TableRequest | undefined {
   if (interrupt.test(words)) return
   const header=quotedHeader(input)
   if(header)return header
-  const compact = words.replace(/[!。啊吧呀哈哦]+$/u, '').replace(preface, '')
+  const compact = words.replace(/,?(?:[!。啊吧呀哈哦]+)$/u, '').replace(preface, '')
   const query = compact
     .replace(inspect, '')
     .replace(/[?]+$/u, '')
@@ -191,10 +206,25 @@ export function tableRequest(input: string): TableRequest | undefined {
   const limit=boundary?numberLimit(boundary[2]!):undefined
   const content = guard ? compact.slice(0, guard.index) : limit&&boundary?boundary[1]!:assignment
   if (reject.test(guard?.[1] ?? '') || /(?<!分)别|不|勿|公式/u.test(content)) return
-  const group = !limit && distribute(content)
+  // Keep arithmetic ("X 加三") separate from commands to change X.
+  // Only a spoken imperative, a named intersection, a scalar operand
+  // and no question / expression can supply an elided second syllable.
+  const bare =
+    /^(?:请你?|帮我|替我|给我|麻烦你?|先|再|那|现在|然后|另外|接着|最后)*[把将]/u.test(words) &&
+    !limit &&
+    !guard &&
+    !/算|统计|等于|比较|结果|合计|总和|[=+*%]|求和|差值/u.test(content) &&
+    /^[\p{L}·_.、\d]{2,36}的[\p{L}·_.\d]{2,32}?[加减][零一二三四五六七八九十两百千点\d.]{1,17}个?$/u.test(content)
+  const values = bare
+    ? content.replace(
+        /([加减])([零一二三四五六七八九十两百千点\d.]{1,17})个?$/u,
+        (_m, op: string, n: string) => (op === '加' ? '加上' : '减去') + n,
+      )
+    : content
+  const group = !limit && distribute(values)
   if (group) return {kind:'numbers', ...group, ...(guard && {protect:guard[1]})}
   if(content.includes('别'))return
-  const parts = assignments(content)
+  const parts = assignments(values)
   if (!parts.length || parts.length > 6 || limit&&parts.length!==1) return
   const changes: Change[] = []
   for (const part of parts) {

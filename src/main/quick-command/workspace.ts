@@ -15,7 +15,7 @@ import { attemptedHeader } from './table-constraints'
 import { recentText, type TextReceipt, type TextCheck } from './recent-text'
 import { cellStyle } from './table-appearance'
 import { answerChange, valueCheck, valueProof, type ValueCheck, type ValueReceipt } from './table-receipt'
-import { rankWitness, tableControl, tableRequest, type TableRequest } from './table-request'
+import { possessiveWitness, rankWitness, tableControl, tableRequest, type TableRequest } from './table-request'
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
@@ -237,10 +237,17 @@ export class WorkspaceRunner {
       }
       // Parse nouns and operands before acquiring the editor. Bind to
       // actual headers only once we hold the document revision.
-      const candidate = tableRequest(request.text)
-      if(rankWitness(request.text))return
-      const other = request.local ? tableRequest(request.local)??(candidate?.kind==='cellStyle'?
-        cellStyle(request.local.normalize('NFKC').replace(/\s+/gu,''),true):rankWitness(request.local)) : undefined
+      const cloud = tableRequest(request.text)
+      const witnessPlan = request.local ? tableRequest(request.local) : undefined
+      const candidate = cloud ?? possessiveWitness(request.text, witnessPlan)
+      if (rankWitness(request.text)) return
+      const other = request.local
+        ? (witnessPlan ??
+          possessiveWitness(request.local, cloud) ??
+          (candidate?.kind === 'cellStyle'
+            ? cellStyle(request.local.normalize('NFKC').replace(/\s+/gu, ''), true)
+            : rankWitness(request.local)))
+        : undefined
       const edits = (q?: TableRequest) => q?.kind === 'cellStyle' || q?.kind === 'label' || q?.kind === 'numbers'
       const write = edits(candidate) || edits(other)
       if (
