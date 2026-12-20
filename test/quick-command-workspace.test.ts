@@ -3914,3 +3914,43 @@ it('marks a refused text plan as unchanged only before apply, then verifies a na
   expect(f.after()).toEqual(updated)
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it.each([false, true])(
+  'keeps the two axes and per-measure reductions separate, including a transposed live matrix %s',
+  async (transpose) => {
+    const f = spokenMatrix(
+      [
+        ['小组', '出勤数', '缺席数', '课时数'],
+        ['红杉', 8, 4, 52],
+        ['白杨', 9, 1, 27],
+        ['青松', 14, 0, 32],
+      ],
+      transpose,
+    )
+    const before = f.snapshot()
+    const read = await f.say(
+      '筛出课时数超过三十的小组，把它们的出勤数和缺席数分别念一遍',
+      '筛出课时数超过30的小组把他们的出勤数和缺席数分别念一遍',
+    )
+    expect(read).toContain('出勤数、缺席数，红杉 8、4；青松 14、0')
+    expect(read).not.toContain('白杨')
+    expect(await f.say('帮我查下全部小组的课时数和缺席数分别合计多少')).toContain('课时数 111，缺席数 5')
+    expect(await f.say('请把每个小组的出勤数和课时数都读给我听')).toContain('白杨 9、27')
+    expect(await f.say('找出出勤数高于六而且缺席数不超过一的小组，读一下它们的出勤数、课时数')).toContain(
+      '白杨 9、27；青松 14、32',
+    )
+    for (const [a, b] of [
+      ['帮我查下全部小组的课时数和缺席数分别合计多少', '帮我查下全部小组的课时数和出勤数分别合计多少'],
+      [
+        '筛出课时数超过三十的小组，把它们的出勤数和缺席数分别念一遍',
+        '筛出课时数超过三十一的小组，把它们的出勤数和缺席数分别念一遍',
+      ],
+      ['请把每个小组的出勤数和回家数都读给我听'],
+      ['请把每个班级的出勤数和课时数都读给我听'],
+      ['请把每个小组的出勤数和出勤数都读给我听'],
+    ] as const)
+      await expect(f.say(a, b ?? a), a).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  },
+)

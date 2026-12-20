@@ -124,6 +124,8 @@ export function gridExpression(text: string): Inquiry | undefined {
 // clauses separately so "filter by X, then sum Y" never operates the
 // filter toolbar or accidentally reduces the whole sheet.
 export function subsetProjection(raw: string): Inquiry | undefined {
+  const projected=matrixProjection(raw)
+  if(projected)return projected
   if (
     raw.length > 112 ||
     !/[筛找挑]|选出/u.test(raw) ||
@@ -166,4 +168,86 @@ export function subsetProjection(raw: string): Inquiry | undefined {
       )
     : q.measures
   return { ...q, measures, selection }
+}
+
+// A projection is a second axis, not arithmetic on the named fields.
+// Require a concrete population plus an explicit reading or separate
+// aggregate request. Keep both axes in the approved utterance and resolve
+// each field against the live document before producing any result.
+function matrixProjection(raw: string): Inquiry | undefined {
+  if (
+    !raw ||
+    raw.length > 120 ||
+    !/所有|全部|每[一\d个条家项种笔]|各|(?:不[超足到低高]|[高低大少小多]于|[够超]|至少|至多|以上|以内|以下|等于)/u.test(
+      raw,
+    )
+  )
+    return
+  if (
+    /[\r\n;:：]|(?:改[成为动]|生成|插入|调[整到]|复制|[删除填写撤换]|公式|设[为置]|标[记红出]|编辑|不要|算了|取消|别[动改]|排[除序]|合并|如果|或者|分组|之前|上次|导出|[他她]说|有人|密码|点击|切换|上传|发送|对比|比较|(?<!分)别的|之差|最[低高大小]|差[距额多少]|加起来|相加|相减|相乘|乘以|除以|一共|总共)/u.test(
+      raw,
+    )
+  )
+    return
+  const words = raw
+    .replace(/[?。!呀呢啊吧呗哦啦哈]+$/u, '')
+    .replace(/^(?:嗯|那|现在|先|然后|再|接着|顺便|请你?|麻烦你?|帮我|替我|帮忙|给我|我想知道|我想要?|,){0,8}/u, '')
+  const read = '(?:查|看|读|念|报|列|说|告诉我|算|统计|计算|核对)(?:一?下|出(?:来)?|一?遍|一?读|一?看|一?查|一?算)?'
+  const scope =
+    /^(?:(?:把|将)?(?:筛选出?|筛出|筛一下|找一?找|找出?|查找|选出|挑出))?(.{3,56}?)的(?:那(?:些|批)|这(?:些|批))?([\p{L}·_]{1,16}?)(?:,|然后|接着|后|把|将|,?再|的)(.+)$/u.exec(
+      words,
+    )
+  const start = new RegExp(
+    '^(' + read + ')?,?(?:把|将)?(?:全部|所有|每(?:一)?[个条家项种笔]|各(?:个)?)([\\p{L}·_]{1,16}?)(?:的|,)(.+)$',
+    'u',
+  ).exec(words)
+  let category: string, rest: string
+  let conditions: NonNullable<ReturnType<typeof gridConditions>> = []
+  if (start) {
+    category = start[2]!
+    rest = start[3]!
+  } else if (scope) {
+    const tests = gridConditions(scope[1]!.replace(/[,](?=[^\d])/gu, ''))
+    if (!tests?.length) return
+    conditions = tests
+    category = scope[2]!
+    rest = scope[3]!
+  } else return
+  if (!valid(category) || /行列|^[行列]$|和|各|全部|所有|不|除|它|另一|中间|最近|前[几十\d]/u.test(category)) return
+  const head = new RegExp(
+    '^(?:,|之后|后|然后|接着|再|顺便|帮我|把|将|给我|逐条|逐项|依次|分别|都){0,6}(' +
+      read +
+      ')?(?:(?:它们|他们|这些|这一批|其中)(?:的)?)?(?:都|分别|依次|逐[项条])?',
+    'u',
+  ).exec(rest)!
+  const tail =
+    /(?:的)?(?:各自|分别|各|都)?(总和|总数|合计|均值|平均值)?(?:各自|分别|各|都|依次|给我|逐[项条]){0,3}(是多少|有多少|多少|(?:[念读报说列查]|核对)(?:一?遍|一?下|出来|给我听听?|一下给我听)|告诉我)?$/u.exec(
+      rest.slice(head[0].length),
+    )!
+  const terms = rest
+    .slice(head[0].length)
+    .slice(0, tail.index)
+    .split(/、|,|和|以及|还有|跟|与/u)
+  if (
+    terms.length > 3 ||
+    terms.length < 1 ||
+    terms.some(
+      (s) =>
+        s.length < 2 || !valid(s) || /它|给我|帮我|告诉|念|查下|读给|报一下|算一|总和|均值|都|别|序号|条件/u.test(s),
+    )
+  )
+    return
+  if (!tail[1] && !tail[2] && !head[1] && !start?.[1]) return
+  // A single unfiltered field belongs to gridExpression, including its units and aliases.
+  if (terms.length === 1 && (start || tail[1] || !/(?:报|读|念|列|告诉我|多少)/u.test(words))) return
+  const op = tail[1] ? (/均/u.test(tail[1]) ? 'mean' : 'sum') : 'values'
+  if (op !== 'values' && !/(?:各自|各列|各[有是]|分别|逐列)/u.test(words)) return
+  if (op === 'values' && /统计|计算|算一?算|合计|平均|总和|总数|均值/u.test(words)) return
+  return {
+    kind: 'inquiry',
+    selection: { by: 'predicate', conditions, category },
+    op,
+    measures: terms,
+    perMeasure: true,
+  }
 }

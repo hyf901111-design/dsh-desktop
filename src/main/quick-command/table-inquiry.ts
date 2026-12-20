@@ -13,6 +13,7 @@ export type Inquiry = {
   selection: Selection
   measures: string[]
   op: Reduction
+  perMeasure?: true
   project?: 'minus' | 'plus' | 'product' | 'quotient'
 }
 // Opaque ordinals only. A receipt is usable only in the same editor,
@@ -199,6 +200,25 @@ export function evaluateInquiry(request: Inquiry, matrix: Matrix, previous?: Rea
     }
   }
   if (!hits.length) return { answer: '没有符合筛选条件的记录' }
+  if (request.perMeasure) {
+    if (selection.by !== 'predicate' || request.project || !columns.length || columns.length > 3) throw Error(bad)
+    const subset = { seriesBy, indices: hits.map((h) => h.index) }
+    if (op === 'values') {
+      if (hits.length * columns.length > 18) throw Error('结果太长，请减少字段或收窄范围')
+      const header = columns.map((c) => c.name).join('、')
+      const items = hits.map((row) => row.name + ' ' + columns.map((c) => number(c.values[row.index - 1]!)).join('、'))
+      return { answer: header + '，' + items.join('；'), subset }
+    }
+    if (op !== 'sum' && op !== 'mean') throw Error(bad)
+    const items = columns.map((c) => {
+      const sum = hits.reduce((n, row) => n + c.values[row.index - 1]!, 0)
+      return c.name + ' ' + number(op === 'sum' ? sum : sum / hits.length)
+    })
+    return {
+      answer: hits.length + ' 项，' + (op === 'sum' ? '分别合计' : '分别平均') + '，' + items.join('，'),
+      subset,
+    }
+  }
   const oneColumn = columns.length === 1
   if (!oneColumn && op !== 'values' && op !== 'gap') throw Error('请指定同一个数值字段进行比较')
   const entries = hits.flatMap((r) =>

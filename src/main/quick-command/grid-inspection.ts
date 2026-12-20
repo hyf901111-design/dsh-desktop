@@ -18,7 +18,7 @@ function eligible(text: string, partial = false) {
   const words = clean(text)
   const filtered = subsetProjection(text.normalize('NFKC').replace(/\s+/gu, ''))
   if (!filtered && !cues.test(text)) return false
-  if (offTopic.test(filtered ? words.replace(/(计算|统计|算|求|[看查])(?:一?下)?他们的?/u, '$1') : words)) return false
+  if (offTopic.test(filtered ? words.replace(/(计算|统计|算|求|[看查]|把|将|读|列出)(?:一?下)?他们的?/u, '$1') : words)) return false
   const s = words.replace(/对不对[吧呀啊呢嘛]?$/u, '').replace(conditions, '')
   const residual = partial ? s.replace(/对不$|不(?:够|足|到|超(?:过)?|[多高大小少低]于?)?$/u, '') : s
   if (/没|不|勿|(?<![分识类])别|禁止|非要|停下|算了|[再先]等等/u.test(residual) || withdrawnRequest(residual))
