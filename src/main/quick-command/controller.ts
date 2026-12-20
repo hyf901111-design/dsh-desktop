@@ -319,9 +319,13 @@ export class CommandController {
         this.loudFrames = 0
         this.update({speech:'listening', level:0, turn:(this.view.turn ?? 0)+1})
         if (!text) {
-          if(preferClient&&this.workspace)this.unconfirmedEdit(event.text,this.workContext().mode)
+          const mode = preferClient && this.workspace ? this.workContext().mode : undefined
+          if(preferClient&&this.workspace)this.unconfirmedEdit(event.text,mode)
           transcribe?.discard?.()
-          this.displaySpeech('',ignored,1400)
+          // A complete but vetoed assignment must not appear to have
+          // succeeded. Keep unconfirmed copy and sensitive words off HUD.
+          const fenced = mode === 'presentation' && preservesOtherFields(event.text)
+          this.displaySpeech('',fenced ? '未修改演示。请只说页码、字段和新文字' : ignored,fenced ? 3000 : 1400)
           break
         }
         if (endListening(text)) {

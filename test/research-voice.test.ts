@@ -2233,3 +2233,24 @@ it('reviews a numbered point question across the native quote guard, never an ac
     }
   }
 })
+
+it('invalidates an older text receipt and explains a blocked assignment without repeating its title', async () => {
+  const binding = { mode: 'presentation', sessionId: 'plan', ownerAccountId: 'qa', generation: 'live' }
+  const run = vi.fn(async () => 'Unexpected edit')
+  const invalidateUndo = vi.fn()
+  const f = commandCapture({ workspace: { current: () => binding, run, invalidateUndo } })
+  try {
+    const text = '把封面副标题换成秋季成果分享，其他别动'
+    startPhrase(f, '把封面副标题换成')
+    f.emit({ type: 'command-reset', witness: text, peer: text, reviewTail: Buffer.alloc(1600) })
+    f.emit({ type: 'state', state: 'transcribing' })
+    f.emit({ type: 'utterance', text })
+    await vi.waitFor(() => expect(f.draw.mock.lastCall?.[0]?.speechHint).toContain('未修改演示'))
+    expect(f.draw.mock.lastCall?.[0]?.speechHint).not.toContain('秋季')
+    expect(invalidateUndo).toHaveBeenCalled()
+    expect(run).not.toHaveBeenCalled()
+    expect(f.run).not.toHaveBeenCalled()
+  } finally {
+    f.panel.dispose()
+  }
+})
