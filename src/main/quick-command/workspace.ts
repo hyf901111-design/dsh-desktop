@@ -1,5 +1,5 @@
 import { bodyDictation, type Dictation, controlWords, titleRequest, directedNote, noteCopy, noteAddresses, sameReminder, styleInstruction, styleProperties } from './workspace-speech'
-import { disputedEditNumbers, fieldEdits, agreedFieldText, agreedQuote, quotedChange, alignSpokenTarget, corroborateField, pageAddress, pairedRoles, preservesOtherFields, protectedCover, protectedField, hasFieldFence, readingRoles } from './workspace-fields'
+import { disputedEditNumbers, fieldEdits, agreedFieldText, agreedQuote, quotedChange, alignSpokenTarget, corroborateField, pageAddress, pairedRoles, preservesOtherFields, preservedRole, protectedCover, protectedField, hasFieldFence, readingRoles } from './workspace-fields'
 import { explicitMove, layoutQuestion } from './workspace-layout'
 import { calculationQuestion, rankingDimension, recentMeasure, savedMeasureQuestion, totalQuestion } from './workspace-questions'
 import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
@@ -363,6 +363,41 @@ export class WorkspaceRunner {
     // unambiguous pair of objects and a safe destination in the live deck.
     if (mode !== 'presentation' && (slideControl(request.text) || slideControl(request.local ?? ''))) return
     if (mode === 'presentation') {
+      // A protection clause is never part of a dictated value. Restrict
+      // this path to one agreed destination and an independently confirmed
+      // literal. In particular never hand an unresolved clause to a model.
+      const keep = preservedRole(request.text)
+      const witness = request.local && preservedRole(request.local)
+      if ((keep || witness) && !protectedCover(request.text) && !protectedCover(request.local ?? '')) {
+        if (
+          !keep ||
+          !witness ||
+          keep.role !== witness.role ||
+          keep.side !== witness.side ||
+          request.following ||
+          request.readOnly ||
+          inquiryOnly(request)
+        )
+          return
+        const copy = pairedCopy(keep.instruction, witness.instruction)
+        if (
+          !copy ||
+          copy.words !== copy.other ||
+          copy.role === keep.role ||
+          (keep.role === 'title' && (copy.role === 'heading' || copy.role === 'subtitle')) ||
+          /(?:还是|以及|另外|同时|[，,。；;]|不动|先别|其余|其他|不变|保留|别动|不要|保持)$/u.test(copy.words)
+        )
+          return
+        const scope = parseScope('{"intent":"edit","actions":["text"]}', {
+          ...request,
+          text: keep.instruction,
+          local: witness.instruction,
+        })
+        if (scope?.intent === 'edit' && !scope.selected && scope.pages.length <= 1 && scope.actions.join() === 'text') {
+          return { ...scope, copy, editorText: copy.address, protectSlide: true }
+        }
+        return
+      }
       const question = deckCheck(request.text)
       const otherQuestion = request.local && deckCheck(request.local)
       if (question || otherQuestion) {

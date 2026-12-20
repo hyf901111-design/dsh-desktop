@@ -255,8 +255,8 @@ const fieldFence=/(?:别|不要|不用)(?:把|将)/u
 // clause independently of ASR punctuation; derive its noun from the same
 // role vocabulary used by the editor, not the presentation's text.
 const manualEnd=/(?:(?:那|这)(?:一|1)?[行栏块项段])?(?:由|留给|交给)?我(?:自己(?:来)?|来)(?:填[写上]?|改|修改|写|补[上充]?|处理|调整)(?:吧|就行)?[。.]*$/u
-function reservedRole(raw:string){
-  const end=manualEnd.exec(raw)
+function reservedRole(raw:string, ending=manualEnd){
+  const end=ending.exec(raw)
   if(!end)return
   const source=raw.slice(0,end.index)
   for(const [role,pattern] of roles){
@@ -266,6 +266,23 @@ function reservedRole(raw:string){
     return {instruction:start.replace(/[，,。；; ]+$/u,''),role}
   }
 }
+// A trailing preservation clause may have no comma or subject boundary
+// in ASR. Resolve the longest known field before considering any copy.
+// A copied directive inside quotes is literal text, not a suffix.
+const preserveEnd =
+  /(?:先|都|也|就)?(?:不要改动?|别(?:动|碰|修改|改动?)|不(?:用|要)?(?:修改|动|碰|调整|改动?)|保持(?:原样|不变)|不变|照旧|原封不动)(?:了|哈|啊|哦|吧)?[。.!！]*$/u
+export function preservedRole(raw: string) {
+  if (raw.length > 200 || !assignment.test(raw)) return
+  const text = raw.replace(/(?<=\p{Script=Han})[ \t]+(?=\p{Script=Han})/gu, '').trimEnd()
+  const field = reservedRole(text, preserveEnd)
+  if (!field) return
+  const qualifiers = /(?:[，,。；;]*)(?:(?:原来|原先|之前|原有)的?)?(?:(左|右)(?:边|侧|栏|列|边栏)的?)?$/u.exec(
+    field.instruction,
+  )!
+  const instruction = field.instruction.slice(0, qualifiers.index).replace(/[，,。；;]+$/u, '')
+  return { instruction, role: field.role, side: qualifiers[1] }
+}
+
 export function hasFieldFence(text:string){
   return assignment.test(text)&&(fieldFence.test(text)||manualEnd.test(text))
 }

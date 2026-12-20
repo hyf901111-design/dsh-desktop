@@ -4976,3 +4976,30 @@ it('edits a phrase inside one verified bullet without losing nearby words or oth
   expect(f.after()).toEqual(saved)
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it('keeps a trailing preserve-field qualifier out of the destination, even without pauses', async () => {
+  const f = trainingSlides()
+  const before = f.view(2)
+  await f.say('把第三页左栏正文改成维修点登记12人，小标题保持原样。', '把第3页左栏正文改成维修点登记12人小标题不动')
+  expect(f.view(2)).toEqual(
+    before.map((e) =>
+      e.role === 'body' && e.area === 'left'
+        ? { ...e, text: '维修点登记12人', style: { ...e.style, latinFont: 'Arial' } }
+        : e,
+    ),
+  )
+  const saved = f.after()
+  const a = '请把第三页右侧的正文改成请在侧门集合'
+  for (const [first, second] of [
+    [a + '小标题不动', a],
+    [a + '标题不变', a + '日期不要改'],
+    [a + '正文别改', a + '正文别改'],
+    [a + '小标题不动', a.replace('侧门', '后门') + '小标题不动'],
+    [a + '小标题不动', a.replace('第三', '第二') + '小标题不动'],
+    [a + '右栏小标题不动', a + '左栏小标题不动'],
+    [a + '小标题不动', a.replace('右侧', '左侧') + '小标题不动'],
+  ])
+    await expect(f.say(first!, second!)).rejects.toThrow()
+  expect(f.after()).toEqual(saved)
+  expect(f.model).not.toHaveBeenCalled()
+})
