@@ -14,8 +14,8 @@ const aliases: Partial<Record<GuideName, string[]>> = {
   bottom: ['底部面板', '底栏', '下面面板', '下方面板', '下边面板', '底部栏'],
   new: ['新建会话', '新建工作', '再开一个', '新建当前应用', '新会话'],
   order: ['最近使用', '按工作区', '会话分组', '会话排序', '会话排列', '列表排序', '目录视图', '显示方式', '切换排序'],
-  search: ['查找会话', '会话搜索', '搜会话', '找会话', '搜对话', '搜索对话', '找旧会话', '查找聊天记录'],
-  query: ['关键词', '关键字', '查找框', '搜索栏', '搜索位置'],
+  search: ['查找会话', '会话搜索', '搜会话', '找会话', '搜对话', '搜索对话', '找旧会话', '查找聊天记录', '搜索入口','翻旧会话','搜索按钮'],
+  query: ['关键词', '关键字', '查找框', '搜索栏', '搜索位置','搜索输入框','输入框','筛选框'],
   'tab.knowledge': ['知识库标签', '知识库页签', '知识库'],
   'tab.files': ['文件标签', '文件页签', '文件'],
   'tab.work': ['工作标签', '工作页签', '对话页签'],
@@ -28,7 +28,7 @@ const aliases: Partial<Record<GuideName, string[]>> = {
   home: ['回到首页', '工作首页', '主页'],
   plugin: ['插件'],
   scheduled: ['计划任务'],
-  type: ['任务类型', '按类型', '类型选择', '类型筛选'],
+  type: ['任务类型', '按类型', '类型选择', '类型筛选','下拉框'],
   'explore.usage': ['用量管理', '看额度', '用量', '剩余额度'],
   create: ['新建空白', '新建文档'],
   'library.files': ['资料文件'],
@@ -61,7 +61,7 @@ const tips: Partial<Record<GuideName, string>> = {
 }
 function region(text: string): GuideArea | undefined {
   if (/右侧|右边|右面|右手/u.test(text)) return 'right'
-  if (/左侧|左边|左面|左手/u.test(text)) return 'rail'
+  if (/左侧|左边|左面|左手|侧栏|边栏/u.test(text)) return 'rail'
   if (/首页(?:上|里|下|中)|主页(?:上|里|下|中)|首页快捷/u.test(text)) return 'home'
   if (/正中|中间|中央/u.test(text)) return 'center'
   if (/弹窗|对话框/u.test(text)) return 'dialog'
@@ -69,7 +69,7 @@ function region(text: string): GuideArea | undefined {
 
 const slotsEqual = (a: GuideSlot, b: GuideSlot) => a.name === b.name && a.area === b.area
 const label = (s: GuideSlot) => guideAreas[s.area] + '的“' + guideNames[s.name] + '”'
-function candidates(text: string, options: readonly GuideSlot[]) {
+function candidates(text: string, options: readonly GuideSlot[],surface?:string) {
   const area = region(text)
   const slots = options.map((slot, i) => ({ slot, i })).filter(({ slot }) => !area || slot.area === area)
   const body = normalize(text)
@@ -90,6 +90,31 @@ function candidates(text: string, options: readonly GuideSlot[]) {
   if (matched.size > 1 && /弹窗|探索里|探索中|探索页/u.test(text)) matched.delete('explore')
   if (/右侧|右面|右边|页签|标签/u.test(text) && matched.has('tab.knowledge')) matched.delete('knowledge')
   if (/完整|独立应用/u.test(text)) matched.delete('tab.knowledge')
+  // A page, sidebar or container is often spoken along with a leaf
+  // control. Resolve the contained role, without jumping to the parent.
+  if (
+    matched.has('query') ||
+    matched.has('type') ||
+    Array.from(matched).some((k) => k.startsWith('status.') || k.startsWith('category.') || k.startsWith('library.'))
+  ) {
+    if (
+      surface &&
+      ((matched.has('scheduled') && surface !== 'scheduled') ||
+        (matched.has('knowledge') && surface !== 'knowledge') ||
+        (matched.has('plugin') && surface !== 'integrations'))
+    )
+      return { slots, known: true, found: [] }
+    matched.delete('scheduled')
+    matched.delete('knowledge')
+    matched.delete('plugin')
+    if (!/页签|标签|右侧/u.test(text)) matched.delete('tab.knowledge')
+    if (
+      matched.has('query') ||
+      (!body.includes('插件分类') &&
+        Array.from(matched).some((k) => k.startsWith('category.') && k !== 'category.plugins'))
+    )
+      matched.delete('category.plugins')
+  }
   const found = slots.filter(({ slot }) => matched.has(slot.name))
   return { slots, known: matched.size > 0, found }
 }
@@ -116,8 +141,8 @@ export async function showGuide(
 ) {
   if (view.busy) throw Error('当前页面尚未就绪，稍后再试')
   if (!view.targets?.length) throw Error(missing)
-  const primary = candidates(text, view.targets)
-  const second = local ? candidates(local, view.targets) : primary
+  const primary = candidates(text, view.targets,view.surface)
+  const second = local ? candidates(local, view.targets,view.surface) : primary
   if (!primary.slots.length || !second.slots.length) throw Error(missing)
   if (intent === 'inventory') {
     if (region(text) !== region(local ?? text)) throw Error(ambiguous)

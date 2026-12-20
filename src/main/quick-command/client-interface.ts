@@ -155,7 +155,8 @@ export class ClientInterface {
     check()
     const guide = guideIntent(text)
     if (guide || (local && guideIntent(local))) {
-      if (!guide || (local && guide !== guideIntent(local))) throw Error('未能确认指路要求，没有动界面')
+      const corroborated=local?guideIntent(local):guide
+      if (!guide || !corroborated || (guide==='inventory')!==(corroborated==='inventory')) throw Error('未能确认指路要求，没有动界面')
       progress('正在定位可见控件')
       const view = await this.probe({ readTargets: true }, signal)
       check()

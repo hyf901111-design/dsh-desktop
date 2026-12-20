@@ -108,3 +108,16 @@ it('rejects unrelated sentences, payloads, withdrawal, external apps and sensiti
   ])
     expect(guideIntent(s), s).toBeUndefined()
 })
+
+it('uses the open application as a container and never substitutes controls across pages', async () => {
+  const { ask, probe } = exercise([{ area: 'rail', name: 'scheduled' }, query, { area: 'center', name: 'type' }])
+  expect(await ask('诶，中间的定时任务里，搜索输入框在哪儿啊？先别帮我点。')).toContain('中间工作区的“搜索框”')
+  expect(await ask('指下任务里面的那个下拉框，我想自己来')).toContain('任务类型')
+  await expect(ask('现在知识库的搜索框在哪儿？')).rejects.toThrow('没找到')
+  expect(probe.mock.calls.filter(([r]) => r.indicate !== undefined)).toHaveLength(2)
+})
+it('can reconcile an explanation and a location request but refuses to cross over to activation', async () => {
+  const t = exercise()
+  expect(await t.ask('会话的显示方式这个按钮有什么用', '会话显示方式的图标在哪里')).toContain('没有点击')
+  await expect(t.ask('切换一下会话的显示方式', '会话显示方式的图标在哪里')).rejects.toThrow('确认')
+})

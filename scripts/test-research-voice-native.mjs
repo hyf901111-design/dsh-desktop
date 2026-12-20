@@ -950,3 +950,11 @@ test('uses a longer same-question observation only for a matching truncated live
   for(const draft of [start+'算了',start+'别动',start+'其实我说的不是这个'])
     assert.equal(native.__testConflict(draft,question),true,draft)
 })
+
+test('keeps UI guidance audio and courtesy questions distinct from commands withdrawn at the end',()=>{
+  for(const words of ['把右侧调到工作页签行不？','教我怎么用这个下拉框，别帮我点啊','我想自己来，哪个按钮管左侧栏？','帮我圈一下管理用量的入口，别点进去']) {
+    assert.equal(native.__testConflict(words,words),false,words)
+    for(const prefix of ['朋友说','不用了算了','我没让你'])assert.equal(native.__testConflict(prefix+words,words),true,prefix+words)
+  }
+  for(const words of ['帮我打开左侧栏算了','右侧的按钮在哪里，不要标','帮我指下那个开关，别动了','别打开面板行不？','如果把底部面板收起行不？'])assert.equal(native.__testConflict(words,words),true,words)
+})

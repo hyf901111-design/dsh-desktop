@@ -110,6 +110,30 @@ static bool RecentObjectCheck(NSString *uiQuestion) {
           options:NSRegularExpressionSearch].location != NSNotFound;
 }
 
+// The on-device transcript is provisional. Keep a bounded fragment for
+// spoken questions about the UI, especially "show me, don't click". This
+// only decides whether to finish a clip already accepted by the app. No
+// screen content or corrected imperative is passed to the executor.
+static bool ClientObservationCandidate(NSString *intent) {
+  if (intent.length < 4 || intent.length > 108 ||
+      [intent rangeOfString:@"网页|网址|微信|飞书|桌面|浏览器里|验证码|密码|密钥|付款|转账|授权|发送|发出|提交|删除|删掉|账号|账户|身份证|银行卡|机密|隐私|私钥|支付|下载|上传(?!的)|安装|复制|粘贴|口述|键入|输入(?!框)|如果|假如|假设|比如|[他她你我]说|我刚说|人家|有人|同事|朋友说|说过|转述|说错|口误|算了|取消|撤回|暂停操作|等会|等下再|不对|别动了|不要继续|打住|停一下|禁止|不许|[“”「」《》]" options:NSRegularExpressionSearch].location != NSNotFound)
+    return false;
+  const bool control=[intent rangeOfString:@"按钮|图标|下拉框|输入框|搜索框|标签|选项|入口|开关|页签|面板|控件|侧栏|边栏|界面|客户端|知识库|工作区|任务类型|分组"
+                                  options:NSRegularExpressionSearch].location != NSNotFound;
+  if (control && [intent rangeOfString:@"哪[一几]?个?(?:图标|入口|按钮|开关|下拉框)|哪[边儿里]|在[哪那]|怎么找|咋找|教我|指[下一个给]|给我指|帮我指|圈[下一起出给]|标[下一出给]|标记位置|啥用|什么用|做什么|干嘛|用途|怎么用|什么意思|我自己来"
+                              options:NSRegularExpressionSearch].location != NSNotFound) {
+    NSString *check = [intent stringByReplacingOccurrencesOfString:@"^(?:请你?|先)?(?:等一下|停下来|等等)" withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,intent.length)];
+    check = [check stringByReplacingOccurrencesOfString:@"(?:别|不用|不要)(?:帮我|替我|给我)?(?:点(?:击|进去)?|操作|动手|执行)(?=[哦啊呀哈吧呢哟]|$)" withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,check.length)];
+    if ([check rangeOfString:@"别(?!的|为)|不要|不想|不用|不必|没让|先不|等等|等一下|修改|改成|改为|点击|点一下|写入|再去|然后|接着" options:NSRegularExpressionSearch].location==NSNotFound)return true;
+  }
+  // The answer may change a list or panel only after both final readings
+  // independently agree on an actual, visible field and its destination.
+  if (control && [intent rangeOfString:@"(?:切[到成回换]|换[到成回]|收起|展开|折叠|显示|改为|调到|筛选|打开).{0,40}(?:行不|成不|可以不|好不|好嘛|行么|好吗|可以么|行吗|可以吗)$" options:NSRegularExpressionSearch].location != NSNotFound) {
+    return [intent rangeOfString:@"别(?!的|为)|不(?![啊呀哈哦]?$)|没让|等等|等一下|是否|怎么|要不要|假如|为何|为什么|先停" options:NSRegularExpressionSearch].location==NSNotFound;
+  }
+  return false;
+}
+
 static bool CommandCaution(NSString *words) {
   if (!words.length) return false;
   // On-device recognition may put whitespace between a modal and its
@@ -132,6 +156,8 @@ static bool CommandCaution(NSString *words) {
   // the speaker attribution. Dictation payloads have already been split off.
   if ([intent rangeOfString:@"(?:^(?:哎|啊|嗯|诶|那个|对了){0,3}|刚刚?|刚才|之前|方才|上次|昨天|上午|前面)(?:那个|这位|那位)?(?:(?:小|老)[\\u3400-\\u9fff]{1,2}|[\\u3400-\\u9fff]{0,3}(?:老师|经理|主管|同事|组长|总监|同学|主任|同伴|同桌|总)|有人|别人|对方)(?:刚才|刚刚?|还|又|特意|也|之前|曾经)?(?:跟[我你他她]|对[我你他她])?(?:说|问|要求|建议|提到|提议|让[我你]|叫[我你])"
                     options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  if ([intent rangeOfString:@"^(?:刚刚?|刚才|之前)?(?:朋友|同学|客户|家人)(?:说|问|让我|要我)" options:NSRegularExpressionSearch].location != NSNotFound)return true;
+  if (ClientObservationCandidate(intent)) return false;
   // A trailing destructive operation cannot become a page inspection.
   if ([intent rangeOfString:@"删(?:除|掉)?了?(?:这个|那个|全部|所有|选中的|这些|那些)?(?:文件|文档|插件|任务|应用|账户|账号)"
                     options:NSRegularExpressionSearch].location != NSNotFound) return true;
