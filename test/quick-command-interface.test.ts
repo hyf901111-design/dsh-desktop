@@ -314,6 +314,11 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     expect(empty).toMatchObject({ count: 0, nameQueryExact: false })
     expect(empty.filter.query).toBeFalsy()
     await expect(run('只搜名字里有青丹这两个字的文件')).rejects.toThrow(/1「青丹」.*2「清单」/)
+    const follow = '现在剩下的文件里，体积最小的那份叫什么？'
+    expect(ui.acceptsChoice(follow)).toBe(true)
+    await expect(run(follow)).rejects.toThrow(/1「青丹」.*2「清单」/)
+    await expect(run('把搜出来的这些按文件大小排一下')).rejects.toThrow(/暂未修改/)
+    expect((await bridge.run({ action: 'inspect' })).filter).toEqual(empty.filter)
     expect(ui.acceptsChoice('选第二个')).toBe(true)
     expect(await run('用第二个')).toContain('共 24 个文件')
     expect(await run('撤销刚才的筛选')).toContain('共 72 个文件')

@@ -134,7 +134,7 @@ export class ClientInterface {
       this.clearChoice()
       return false
     }
-    return LiteralQuestion.index(text)!==undefined
+    return LiteralQuestion.index(text)!==undefined || this.question.depends(text)
   }
   anticipate(text:string){
     return draftGuide(text,this.live?.targets??[])
@@ -147,6 +147,7 @@ export class ClientInterface {
     try {
       if(question&&(LiteralQuestion.index(request.text)!==undefined||
         request.local&&LiteralQuestion.index(request.local)!==undefined))request=question.bind(request)
+      else if(question?.applies(request.binding)&&(question.depends(request.text)||request.local&&question.depends(request.local)))throw question
       return await this.execute(request,signal,progress)
     } catch(error) {
       // A rejected utterance can fail before the board bridge is acquired.

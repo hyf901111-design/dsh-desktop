@@ -28,6 +28,19 @@ export class LiteralQuestion extends Error {
   applies(binding: WorkBinding | undefined) {
     return Date.now() < this.deadline && sameBinding(this.binding, binding)
   }
+  // A follow-up can refer to a result that does not exist yet. Keep the
+  // original deadline and both alternatives, but never queue that follow-up.
+  depends(raw: string) {
+    const text = raw.replace(/[\s，,。！？!?]/gu, '')
+    if (text.length > 180 || /算了|不选|取消|撤回|重新(?:查|搜|筛)|不用选|不选了|别改|按原来/u.test(text)) return false
+    if (this.target.field === 'library.query')
+      return /(?:只?剩(?:下|余|了|几|多少|的)|余下|筛(?:选)?(?:出|完|过|好|后)|(?:查|搜)(?:找|索)?(?:出|完|到|好|后)|过滤(?:出|完|后)|这(?:批|些|组)结果|在这(?:个)?基础上)/u.test(
+        text,
+      )
+    return /(?:改|换|调|重命名)(?:过|完|好|了)(?:名(?:字)?|标题)?(?:的|那|这|后|之后)|(?:刚才|刚刚)(?:你|我们?)?(?:改|换)(?:名|标题)/u.test(
+      text,
+    )
+  }
   static index(raw: string) {
     if (raw.length > 48) return
     const words = raw.replace(/[\s，,。！!]/gu, '')
