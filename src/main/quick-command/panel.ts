@@ -13,6 +13,7 @@ import { CommandController, ManualTakeover, type PlanNavigation } from './contro
 import type { GameTarget } from './game'
 import { CommandExecution, type RefreshModels } from './execution'
 import { ClientInterface } from './client-interface'
+import { watchCommandBrake } from './client-brake'
 import { ClientLive } from './client-live'
 import type { ScenePulse } from '../../shared/command-live'
 import type { InterfaceSnapshot } from '../../shared/command-interface'
@@ -327,9 +328,13 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     function navigation(_: unknown, _url: string, inPlace: boolean, top: boolean) {
       if (top && !inPlace) { focusedGame=undefined; dispose() }
     }
+    const unwatchParent=watchCommandBrake(contents,dispose)
+    const unwatchCommand=watchCommandBrake(window.webContents,dispose)
     function dispose() {
       if (active?.window !== window) return
       active = undefined
+      unwatchParent()
+      unwatchCommand()
       clearTimeout(reposition)
       clearTimeout(hoverCheck)
       unfollowHost()

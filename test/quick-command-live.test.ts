@@ -1,4 +1,6 @@
 import { it, expect, vi } from 'vitest'
+import { EventEmitter } from 'node:events'
+import { watchCommandBrake } from '../src/main/quick-command/client-brake'
 import { ClientLive } from '../src/main/quick-command/client-live'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import { CommandController, type CommandView } from '../src/main/quick-command/controller'
@@ -150,4 +152,43 @@ it('accepts a read-only teaching continuation after the same phrase has stopped 
   } finally {
     t.c.dispose()
   }
+})
+
+it('stops on two unmodified presses in the same window and never consumes Escape or tracks another window', () => {
+  const control = new EventEmitter(),
+    other = new EventEmitter()
+  const preventDefault = vi.fn(),
+    stop = vi.fn()
+  let t = 3
+  const off = watchCommandBrake(control as unknown as Electron.WebContents, stop, () => t)
+  const key = (type = 'keyDown', args = {}, contents = control) =>
+    contents.emit('before-input-event', { preventDefault }, { type, key: 'Escape', ...args })
+  const release = () => key('keyUp')
+  key()
+  key('keyDown', { isAutoRepeat: true })
+  key('keyDown', { isAutoRepeat: true })
+  release()
+  key('keyDown', {}, other)
+  t += 1010
+  key()
+  release()
+  control.emit('blur')
+  key()
+  release()
+  key('keyDown', { isComposing: true })
+  key()
+  release()
+  key('keyDown', { control: true })
+  key()
+  release()
+  key('keyDown', { key: 'Enter' })
+  key()
+  release()
+  t += 680
+  expect(stop).not.toHaveBeenCalled()
+  key()
+  expect(stop).toHaveBeenCalledTimes(1)
+  off()
+  expect(control.eventNames()).toEqual([])
+  expect(preventDefault).not.toHaveBeenCalled()
 })
