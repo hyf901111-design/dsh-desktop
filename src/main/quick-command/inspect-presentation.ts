@@ -78,8 +78,26 @@ export async function checkFields(doc: WorkDocument, query: DeckCheck, ask: (pro
         (missing.length ? '。第 ' + missing.join('、') + ' 页无唯一主标题，未计入' : ''),
     }
   }
+  if (query.type === 'pageText' && doc.pages.size === 1) {
+    const [id, slide] = [...doc.pages.entries()][0]!
+    const blocks = slide.elements.filter((e) => e.text?.trim())
+    if (!blocks.length) throw Error(noTarget)
+    const names: Record<string, string> = { title: '标题', subtitle: '副标题', heading: '小标题', body: '正文' }
+    const rows = blocks.map((e) => {
+      const side = e.area === 'left' ? '左栏' : e.area === 'right' ? '右栏' : ''
+      return side + (names[e.role ?? ''] ?? '文字') + '「' + e.text.trim() + '」'
+    })
+    const result = '第 ' + id.slice(1) + ' 页，' + rows.join('，')
+    if (result.length > 570) throw Error('本页文字较多，请指定栏目或段落')
+    return { answer: result }
+  }
   if (query.type !== 'fields' || doc.pages.size !== 1) throw Error(noTarget)
   const [alias, page] = [...doc.pages.entries()][0]!
+  if (query.heading) {
+    const names = page.elements.filter((e) => e.role === 'heading' && e.area === query.area)
+    const literal = names[0]?.text?.replace(/\s/gu, '')
+    if (names.length !== 1 || !literal || ![query.heading, query.otherHeading].includes(literal)) throw Error(noTarget)
+  }
   const values: { label: string; text: string }[] = []
   for (const field of query.fields) {
     const label = { heading: '小标题', body: '正文', title: '标题', subtitle: '副标题' }[field]
@@ -94,6 +112,12 @@ export async function checkFields(doc: WorkDocument, query: DeckCheck, ask: (pro
     }
   }
   const pageName = '第 ' + alias.slice(1) + ' 页'
+  if (query.compare) {
+    if (values.length !== 1) throw Error(noTarget)
+    const { label, text } = values[0]!
+    const agrees = text.normalize('NFKC').replace(/\s/gu, '') === query.compare
+    return { answer: (agrees ? '是，' : '否，') + pageName + '，' + label + '「' + text + '」' }
+  }
   if (query.bound) {
     const stats = values.map(({ label, text }) => ({ label, n: Array.from(text.replace(/\s/gu, '')).length }))
     const pass = stats.every((x) => x.n <= query.bound!)

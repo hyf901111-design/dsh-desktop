@@ -3796,3 +3796,22 @@ it('keeps dictated speaker notes literal and never invents a replacement for dis
   expect(f.after()).toEqual(now)
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it('reads a full visible page, both captions or only the corroborated body without planning or notes', async () => {
+  const f = trainingSlides(),
+    before = f.after()
+  const page = await f.say('帮我看一下第四页所有的文字内容')
+  expect(page).toContain('现场巡检')
+  expect(page).toContain(f.view(3).find((e) => e.id === 'tasks')!.text)
+  expect(page).not.toContain('备注')
+  const pair = await f.say('麻烦你说说第三页左右两个小标题分别是什么')
+  expect(pair).toContain('进入前')
+  expect(pair).toContain('出发前')
+  expect(await f.say('帮我看看第三页右栏的进入前正文内容')).toContain('实际签到')
+  await expect(f.say('帮我看看第三页右栏的出发前正文内容')).rejects.toThrow()
+  expect(await f.say('确认下第四页的标题是不是现场巡检')).toMatch(/^是，.*现场巡检/)
+  expect(await f.say('看一下第四页主标题是不是现场活动')).toMatch(/^否，.*现场巡检/)
+  await expect(f.say('读一遍第四页的所有内容', '读一遍第三页的所有内容')).rejects.toThrow()
+  expect(f.model).not.toHaveBeenCalled()
+  expect(f.after()).toEqual(before)
+})

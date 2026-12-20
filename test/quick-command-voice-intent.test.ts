@@ -605,3 +605,20 @@ it.each(['question', 'failed-save', 'qualified', 'other-operand', 'read-late'] a
     }
   },
 )
+
+it('does not accept a second operation, private content or an indirect reference as page text', async () => {
+  const { inspectionProof, deckCheck } = await import('../src/main/quick-command/editor-inspection')
+  expect(inspectionProof('查一下当前页所有文字')).toMatch(/^presentation:/)
+  for (const phrase of [
+    '检查一下第四页所有文字顺便发给小张',
+    '昨天同事说读一下第一页内容',
+    '看下第二页的标题是不是密码',
+    '第二页是不是要把这些内容改了',
+    '核对封面主标题然后打开设置',
+    '先别查第三页所有内容',
+    '看看第二页右栏的备注正文内容',
+    '核对一下这页标题是不是需要改成秋季班',
+  ]) {
+    expect(deckCheck(phrase), phrase).toBeUndefined()
+  }
+})

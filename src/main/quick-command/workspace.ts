@@ -296,7 +296,11 @@ export class WorkspaceRunner {
       if (question || otherQuestion) {
         if (!question || (request.local && !sameDeckCheck(request.text,request.local))) return
         const scope = parseScope('{"intent":"read"}',request)
-        if(scope && !scope.selected) return { ...scope, deckCheck: question }
+        if(scope && !scope.selected) {
+          const deckCheck=question.type==='fields'&&question.heading&&otherQuestion&&otherQuestion.type==='fields'
+            ? {...question,otherHeading:otherQuestion.heading} : question
+          return { ...scope, deckCheck }
+        }
         return
       }
       if (request.local && !inquiryOnly(request) && (adjustmentCue(request.text) || adjustmentCue(request.local))) {

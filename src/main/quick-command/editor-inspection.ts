@@ -1,3 +1,4 @@
+import { gridSound } from './office-speech'
 import { valueProof, valueCheck } from './table-receipt'
 import { finishGridProof, gridProof, pendingGridInspection } from './grid-inspection'
 import { isDeepStrictEqual } from 'node:util'
@@ -14,6 +15,7 @@ type Field = 'title' | 'subtitle' | 'body' | 'heading'
 export type DeckCheck =
   | { type: 'count' | 'duplicates' }
   | { type: 'lengths'; limit?: number; check: boolean }
+  | { type: 'pageText'; page: Page }
   | { type: 'position'; page?: Page }
   | {
       type: 'fields'
@@ -21,6 +23,9 @@ export type DeckCheck =
       fields: Field[]
       implicitColumns?: boolean
       area?: Area
+      heading?: string
+      otherHeading?: string
+      compare?: string
       bound?: number
       review?: boolean
       lens?: 'spelling' | 'suitability'
@@ -66,6 +71,65 @@ function aliases(s: string) {
     .replace(/\p{Script=Han}{2}(?=标题)/gu, (v) => label(v, ['主副']))
     .replace(/封面\p{Script=Han}$/u, (v) => label(v, ['封面页']))
 }
+// Read the same saved page that the editor will show, including
+// role/column labels. No generative planner is needed to look up a
+// caption, enumerate text or compare a proposed title to the document.
+function pageReading(raw: string, prefix: string): DeckCheck | undefined {
+  const tail = raw.slice(prefix.length)
+  const rest = place.test(tail) ? tail : tail.replace(deck, '')
+  const at = place.exec(rest),
+    page = at && pageOf(at)
+  if (!at || !page) return
+  const subject = rest.slice(at[0].length)
+  if (
+    /^(?:(?:所有|全部|整页|完整|全页)(?:的)?(?:文案|文字|文本|文字信息|要点和标题|内容|文字内容|可见文字)|(?:页面|整页|页面上|上面)?(?:都写了些什么|都写了啥|都有哪些文字))(?:的?(?:具体|实际|完整)?内容)?(?:分别)?(?:是啥|是什么|有哪些|读一遍|读给我听|念一遍|念给我听)?$/u.test(
+      subject,
+    )
+  )
+    return { type: 'pageText', page }
+  const both =
+    /^(?:左右|两边|两侧|左右两边|左右两侧|两栏|左右两栏)(?:各自|分别)?的?(?:两|2)?个?(?:小标题|栏标题|栏目名|栏名)(?:各自|分别)?(?:是啥|叫什么|是什么|写的什么|念给我听|给我读一下)?$/u.test(
+      subject,
+    )
+  if (both) return { type: 'fields', page, fields: ['heading'], area: 'both' }
+  const addressed = subject.replace(
+    /^(\p{Script=Han}{2})(?=的)/u,
+    (v) => ['左栏', '右栏', '左侧', '右侧'].find((name) => sameLabel(name, v)) ?? v,
+  )
+  const under =
+    /^([左右])(?:边|侧|栏|列|手边)(?:那一?栏|那一?块|这块)?的?([\p{Script=Han}\d]{2,18}?)(?:这|那)?(?:一?[栏块项])?的?(?:正文|内文|正文文字)(?:的?内容)?(?:读给我听|念给我听|写的什么|写了些什么|是什么|是啥)?$/u.exec(
+      addressed,
+    )
+  const unsafe =
+    /备注|讲稿|口令|验证码|密钥|机密|账号|[这那]个|我|你|他|标题|正文|页|栏|幻灯|[删改写加选换填发开点撤]一?下|删除|改成|密码|支付|私密|用户|隐私|分享|发送|打开|点击|上传|调整|撤销|取消|粘贴|别动|同时|然后|顺便|另外|不必|不要|先别|新建|执行|收起|设为|插入|移动|改为|切换|保存|创建|关闭|分别|和|什么|所有|应该|咨询|正确|是否|写错|合适|对不对/u
+  if (under && !unsafe.test(under[2]!))
+    return { type: 'fields', page, fields: ['body'], area: under[1] === '左' ? 'left' : 'right', heading: under[2]! }
+  const verify =
+    /^(?:(左|右)(?:侧|边|栏|列)的?)?(主标题|标题|副标题|小标题|栏标题|正文)(?:写的|写着|现在|目前)?(?:是不是|是否是|是否为|是)([\p{Script=Han}\d·]{2,32})$/u.exec(
+      subject,
+    )
+  if (
+    verify &&
+    !unsafe.test(verify[3]!) &&
+    !/换|设[定置]|[不别没]|[问谁哪吗]|一致|协调|合理|对齐|问题|重复|[字颜]号|字[之以数]|个字|以内|超过|超了|太长|偏长|写对|写得|^(?:在|有|已|会|要|都|能|可以)|多少|几[个次]|[大小长短]了|妥当|怎么|原来|原先|^\d+$/u.test(
+      verify[3]!,
+    )
+  ) {
+    const area = verify[1] === '左' ? 'left' : verify[1] === '右' ? 'right' : undefined
+    if (area && /副|主/.test(verify[2]!)) return
+    const role: Field =
+      verify[2] === '副标题'
+        ? 'subtitle'
+        : verify[2] === '正文'
+          ? 'body'
+          : area || /小|栏/.test(verify[2]!)
+            ? 'heading'
+            : 'title'
+    if (!/核对|核实|查|看|确认|检查|问|知道/.test(prefix) && !/(?:是不是|是否)/.test(subject)) return
+    return { type: 'fields', page, fields: [role], area, compare: verify[3]! }
+  }
+}
+
 export function deckCheck(raw: string): DeckCheck | undefined {
   if (
     !raw ||
@@ -93,6 +157,8 @@ export function deckCheck(raw: string): DeckCheck | undefined {
     /(?:[?？吗呢]|什么|怎样|多少|几[页张]|对不对|是否|是不是|有没有|哪[页张]|啥)/u.test(raw) ||
     /查|看|问|想知道|告诉|说说|核|读|念|数|瞅|确认/u.test(prefix)
   if (!asking) return
+  const pageQuery=pageReading(text,prefix)
+  if(pageQuery)return pageQuery
   // Literal dictation read-back has its own exact source-text contract.
   if (
     /[读念]/u.test(prefix) &&
@@ -143,6 +209,7 @@ export function deckCheck(raw: string): DeckCheck | undefined {
   const page = target ? pageOf(target) : 'current'
   if (!page) return
   if (target) tail = tail.slice(target[0].length)
+  tail=tail.replace(/(?:写对了没|写得对吗|写没写对|有没有写对|写对没有)$/u,'有没有错字')
   const implicitColumns = !target && /^(?:[左右]|左右|两|2)栏/u.test(tail)
   if (!target && !implicitColumns && !/本页|这一页|这页|幻灯片|演示/u.test(rest)) return
   const alignment =
@@ -234,8 +301,12 @@ export function sameDeckCheck(raw: string, witness: string) {
   const primary = deckCheck(raw)
   if (!primary) return false
   const other = deckCheck(witness)
+  if (other?.type==='fields'&&primary.type==='fields'&&other.heading&&primary.heading&&
+      primary.heading.length>=3&&gridSound(primary.heading,false)&&
+      gridSound(primary.heading,false)===gridSound(other.heading,false))
+    return isDeepStrictEqual(primary,{...other,heading:primary.heading})
   if (other) return isDeepStrictEqual(primary, other)
-  if (primary.type !== 'fields' || !primary.area || primary.fields.length !== 1 || primary.bound || primary.review)
+  if (primary.type !== 'fields' || !primary.area || primary.fields.length !== 1 || primary.bound || primary.review || primary.compare || primary.heading)
     return false
   const read = slideRequest(raw)
   return read?.kind === 'fieldText' && isDeepStrictEqual(read, corroboratingColumnRead(read, witness))
