@@ -91,6 +91,7 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
 }
 
 export function interfaceVeto(raw:string){
+  if(/^(?:刚才|刚刚|方才|昨天|之前|我听)[\p{Script=Han}]{1,7}(?:说|提到|讲)[，,]?要?(?:把|将|切换|打开|展开|关闭|收起)/u.test(compact(raw)))return true
   const plain = compact(qualifiedInterface(raw) ?? raw)
   const text = plain.replace(
     /^(?:(?:现在|请你?|麻烦你?|帮我|给我|先|再|把|将|[，,。]){0,8})类别(?=切|[调改换选设])/u,

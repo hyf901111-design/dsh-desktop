@@ -90,6 +90,8 @@ export function shellFacts(raw: string): InterfaceFact[] | undefined {
   )
     return ['page']
   if (!/[左右底下侧]|界面|外观|主题/u.test(raw)) return
+  const inventory=clean(raw).replace(opening,'').replace(/[？?。]/gu,'')
+  if(/^(?:核对|看看|查查|确认|看)(?:一下|下)?右(?:边|侧|屏)(?:栏|屏|面板)?(?:当前|现在)?(?:已|已经)?(?:开着|打开)(?:的)?(?:页签|标签页|选项卡)(?:是不是|是否是|有哪些|都有|有哪几个)(?:(?:工作|对话|知识库|文件)(?:、|,|，|和|以及)?){0,4}(?:呀|呢|啊|吗)?$/u.test(inventory))return ['tabs']
   const text = clean(raw)
     .replace(/[？?]/gu, '')
     .replace(opening, '')

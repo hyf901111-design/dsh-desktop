@@ -3317,3 +3317,66 @@ it('only writes the final literal once in a corrected list search, keeping the s
     await page.close()
   }
 })
+
+it('checks spoken conditions against current facts and rechecks immediately before a simulated action', async () => {
+  const view: InterfaceSnapshot = {
+    surface: 'home',
+    token: 'v1',
+    appearance: 'dark',
+    fields: {},
+    shell: { left: true, right: true, bottom: false, recent: true, tab: 'work', tabs: ['work', 'knowledge', 'files'] },
+    facts: {
+      order: '会话按最近使用显示',
+      bottom: '底部面板已收起',
+      left: '左侧栏已展开',
+      tabs: '右侧已打开工作、知识库、文件',
+    },
+  }
+  let change: 'appearance' | 'surface' | undefined
+  const read = vi.fn(async (req: any) => {
+    const snapshot = structuredClone(view)
+    if (req.token && change === 'appearance') snapshot.appearance = 'light'
+    if (req.token && change === 'surface') snapshot.surface = 'research'
+    return snapshot
+  })
+  const nav = vi.fn(async (action: any) => {
+    if (action.kind === 'order') {
+      view.shell!.recent = action.recent
+      view.facts.order = '会话按工作区分组'
+    } else if (action.kind === 'panel') {
+      view.shell![action.panel as 'left' | 'bottom'] = action.open
+      view.facts.left = '左侧栏已收起'
+      view.facts.bottom = '底部面板已展开'
+    }
+    view.token += '1'
+  })
+  const client = new ClientInterface(read, nav, () => true)
+  const run = (text: string, local = text) => client.run({ text, local }, new AbortController().signal, vi.fn())
+  const target = '如果现在界面主题是深色而且左侧栏还展开着，就把左侧栏收起来'
+  const order = '要是左侧会话列表现在按最近使用排序，就把会话列表改成按工作区分组'
+  expect(await run('帮我看看右侧已打开的标签页有哪些')).toContain('工作、知识库、文件')
+  await expect(run(target, target.replace('深色', '浅色'))).rejects.toThrow()
+  await expect(run(target.replace('深色', '浅色'))).rejects.toThrow()
+  for (change of ['appearance', 'surface'] as const) await expect(run(target)).rejects.toThrow()
+  expect(nav).not.toHaveBeenCalled()
+  change = undefined
+  await run(target)
+  expect(view.shell!.left).toBe(false)
+  await run('请把底部折叠的面板打开，方便检查库存')
+  expect(view.shell!.bottom).toBe(true)
+  await run(order)
+  expect(view.shell!.recent).toBe(false)
+  await expect(run(order)).rejects.toThrow()
+  expect(nav).toHaveBeenCalledTimes(3)
+  for (const s of [
+    '如果对方同意，就把左侧栏收起',
+    '要是主题为深色就关闭客户端',
+    '如果当前主题是浅色就合上左侧栏，先等等',
+    '如果底部面板打开就切换右侧当前页签到文件然后删除笔记',
+    '如果当前主题为深色，就把底部面板打开，方便发送邮件',
+    '把右侧当前页签切到文件，方便看下再切到工作',
+  ]) {
+    await run(s).catch(() => {})
+    expect(nav, s).toHaveBeenCalledTimes(3)
+  }
+})

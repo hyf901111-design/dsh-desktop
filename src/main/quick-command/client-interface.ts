@@ -595,13 +595,14 @@ export class ClientInterface {
           const shell=typeof step.go==='string'?undefined:step.go
           const owner=view.surface
           let mark=this.live?.sequence
-          if(shell&&steps.length>1){
+          if(shell&&(steps.length>1||program?.reconfirm)){
             if(!view.shell)throw Error(blocked)
             // A user or another task may have changed the window since
             // the previous confirmation. Never reuse stale handles.
             view=await this.probe({token:view.token},signal)
             check()
             if(view.surface!==owner)throw Error(blocked)
+            program?.reconfirm?.(view)
           }
           if(!shell||observed(view,shell)!==true){
             await this.navigate(step.go,signal)
