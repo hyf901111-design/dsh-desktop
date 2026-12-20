@@ -1,3 +1,4 @@
+import { pinyin } from 'pinyin-pro'
 import { gridSound } from './office-speech'
 import type { TableRequest } from './table-request'
 
@@ -30,7 +31,7 @@ export function metricForms(name: string, category: string | undefined, readOnly
   // Count nouns with no written classifier are common column names.
   // Only allow the optional classifier for a read, retaining the full
   // suffix in the ambiguity check if a second column spells it out.
-  if(readOnly && /^[\p{Script=Han}]{1,17}(?:品|件|单|册|货|项|艇|座|台|辆|箱|设备|名额|订单|工单|人员|访客|观众|志愿者)$/u.test(name))
+  if(readOnly && /^[\p{Script=Han}]{1,17}(?:品|件|单|册|人|票|货|项|艇|座|台|辆|箱|设备|名额|订单|工单|人员|访客|观众|志愿者)$/u.test(name))
     return [name,name+'数',name+'数量',name+'数目']
   if (readOnly && /^\p{Script=Han}{2,17}(?:度|率|比例)$/u.test(name)) return [name, name + '数']
   if (name.length < 3 || name.length > 24 || !/数(?:量|目)?$/u.test(name)) return [name]
@@ -178,6 +179,47 @@ export function bindUnit(input: TableRequest, headers: string[]): TableRequest {
     return { ...change, target: record + '的' + candidates[0]! }
   })
   return { ...input, changes }
+}
+
+// A spoken read has an additional source of evidence: the exact label
+// on the leased sheet. Match a mixed-script code literally, and tolerate
+// at most one Mandarin nasal-final variation in the remaining syllables.
+// This never authorizes a write, a range, an operator or a heading change.
+function readKey(text: string) {
+  if (!/^[a-z\p{Script=Han}]{3,24}$/iu.test(text) || !/\p{Script=Han}/u.test(text)) return
+  return (text.toLowerCase().match(/[a-z]+|\p{Script=Han}+/gu) ?? []).flatMap((part) =>
+    /^[a-z]/u.test(part) ? ['#' + part + '#'] : pinyin(part, { toneType: 'none', type: 'array' }),
+  )
+}
+export function spokenRecordRead(left: string, right: string, records?: string[]) {
+  if (left === right || left.length !== right.length) return
+  if (
+    Array.from(left).some(
+      (c, i) =>
+        c !== right[i] && /[零一二三四五六七八九十百千万两亿东西南北上下左右前后大小高低甲乙丙丁]/u.test(c + right[i]!),
+    )
+  )
+    return
+  const a = readKey(left),
+    b = readKey(right)
+  const near = (x: string[], y: string[]) => {
+    let count = 0
+    return (
+      x.length === y.length &&
+      x.every((v, i) => v === y[i] || (++count === 1 && v.replace(/ng$/u, 'n') === y[i]!.replace(/ng$/u, 'n')))
+    )
+  }
+  if (!a || !b || !near(a, b)) return
+  if (!records) return left
+  const choices = records.filter((r) => {
+    if (r.length !== left.length) return false
+    const k = readKey(r)
+    return !!k && (near(k, a) || near(k, b))
+  })
+  if (choices.length > 1) return null
+  if (choices.length === 1 && [left.toLowerCase(), right.toLowerCase()].includes(choices[0]!)) return choices[0]
+  // Existing homophone checks can still use a corroborating column.
+  if (a.join('.') !== b.join('.')) return null
 }
 
 // A row can be spoken as an ordinal identifier or with an explicit

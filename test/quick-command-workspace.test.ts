@@ -4784,3 +4784,39 @@ it('abandons a stalled intent before it can acquire a document or affect a later
     vi.useRealTimers()
   }
 })
+
+it.each([true, false])(
+  'checks the literal code and unique spoken name in a two-axis read, transpose %s',
+  async (transpose) => {
+    const f = spokenMatrix(
+      [
+        ['车间', '装配工人', '产量'],
+        ['二厂C车间', 18, 330],
+        ['二厂D车间', 32, 741],
+        ['冷静坊', 37, 500],
+      ],
+      transpose,
+    )
+    const before = f.snapshot()
+    expect(await f.say('帮我读一下二厂 c 车间的装配工人数', '帮我读一下二厂C车坚的装配工人数')).toContain('18')
+    expect(await f.say('读一下冷静坊的产量', '读一下冷进坊的产量')).toContain('500')
+    await expect(f.say('二厂C车间的产量是多少', '二厂D车间的产量是多少')).rejects.toThrow()
+    await expect(f.say('把冷静坊的产量改为75', '把冷进坊的产量改为75')).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  },
+)
+it('rejects an ambiguous literal label even when the cloud recognized an exact match', async () => {
+  const f = spokenMatrix(
+    [
+      ['门店', '到店人数', '总收入'],
+      ['仁兴店', 9, 90],
+      ['仁新店', 28, 120],
+      ['名仁店', 5, 50],
+    ],
+    false,
+  )
+  await expect(f.say('读一下仁兴店的总收入', '读一下仁新店的总收入')).rejects.toThrow()
+  await expect(f.say('读一下仁兴店的总收入', '读一下人心电的总收入')).rejects.toThrow()
+  await expect(f.say('读一下明仁店的总收入', '读一下民仁店的总收入')).rejects.toThrow()
+})

@@ -1,7 +1,17 @@
 import { isDeepStrictEqual } from 'node:util'
 import { adjacentLabel, sameLabel } from './interface-sounds'
 import { gridSound, numericLabel } from './office-speech'
-import { dimensions, splitProjection, sameIndex, recordKey, recordAgreement, namedTerm, restoreGroup, type MatrixVocabulary as Names } from './matrix-vocabulary'
+import {
+  dimensions,
+  splitProjection,
+  sameIndex,
+  spokenRecordRead,
+  recordKey,
+  recordAgreement,
+  namedTerm,
+  restoreGroup,
+  type MatrixVocabulary as Names,
+} from './matrix-vocabulary'
 import type { TableRequest } from './table-request'
 
 type Axis = 'records' | 'measures'
@@ -176,6 +186,14 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
     }
     if (axis === 'records') literalRow = left === right && !!names?.records.includes(left)
     const qualified = (s: string) => s + (place?.suffix ?? '')
+    if (addressed && !place && (!names || names.records.length <= 256)) {
+      const label = spokenRecordRead(left, right, names?.records)
+      if (label === null) valid = false
+      if (label) {
+        chosen.push(label)
+        return '#'
+      }
+    }
     if (names && place && !editing) {
       if (names.records.includes(slot.name) || names.records.includes(name) ||
           (addressed && names.records.some((word) => recordKey(word) && recordKey(word) === recordKey(slot.name)))) valid = false
