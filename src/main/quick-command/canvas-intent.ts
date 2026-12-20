@@ -1,3 +1,4 @@
+import { guardedSize, type Property } from './scene-constraints'
 import { sameLabel, syllables } from './interface-sounds'
 import { spokenOrdinal } from '../../shared/command-navigation'
 
@@ -11,14 +12,14 @@ export type Address =
   | { kind: 'selection'; count?: number }
   | { kind: 'all'; count?: number }
   | { kind: 'receipt'; field: Axis | 'title'; count: number }
-  | { kind: 'name'; name: string; side?: Side }
+  | { kind: 'name'; name: string; side?: Side; selected?: boolean; labelWithRole?:string }
 type Dimension = { field: Axis; direction: 1 | -1 }
 type Action =
   | { op: 'inspect'; subject: Address; field?: Axis; titleOnly?: true }
   | { op: 'compare'; subject: Address; other: Address; field: Axis }
   | { op: 'match'; subject: Address; other: Address; field: Axis }
   | { op: 'rename'; subject: Address; value: string }
-  | { op: 'set'; field: Axis; subject:Address; amount:string }
+  | { op: 'set'; field: Axis; subject:Address; amount:string; direction?: number; keep?: Property[] }
   | { op: 'history'; field: Axis; subject: Extract<Address,{kind:'receipt'}> }
   | ({ op: 'delta'; subject: Address; amount: string } & Dimension)
   | ({ op: 'revert' } & Dimension)
@@ -80,6 +81,15 @@ function literalIntent(raw: string): CanvasIntent | undefined {
     .replace(/[\s，、,。！？!?]/gu, '')
     .replace(lead, '')
     .replace(tail, '')
+  const measurement =
+    /^(?:读|看|量|查|核实|告诉我)(?:一下|下|一眼)?(?:当前|现在)?选中的?(.{2,28}?)(?:的|现在|当前){0,3}(高度?|宽度?)(?:数值|值)?(?:是|有)?(?:多少|几)(?:个?像素)?(?:呀|呢|啊|来着)?$/u.exec(
+      words,
+    )
+  if (measurement) {
+    const named = target(measurement[1]!, true)
+    if (named?.kind === 'name' && !named.side)
+      return { op: 'inspect', subject: { ...named, selected: true }, field: axis(measurement[2]!) }
+  }
   // A spoken selection can precede or follow its reporting verb. Accept
   // only an anchored set of fields and keep this path strictly read-only.
   const changeReport =
@@ -183,6 +193,19 @@ function literalIntent(raw: string): CanvasIntent | undefined {
       words,
     )
   if (previous) return { op: 'revert', ...diff(previous[1]!) }
+  const size = guardedSize(raw)
+  if (size) {
+    const named = target(size.label, true)
+    if (named?.kind === 'name' && !named.side)
+      return {
+        op: 'set',
+        field: size.axis,
+        amount: size.amount,
+        direction: size.direction,
+        keep: size.keep,
+        subject: { ...named, selected: size.selected, labelWithRole: size.label },
+      }
+  }
   const guard = protectedScope.exec(words)
   const targetPhrase = guard ? words.slice(0, guard.index) : words
   const head = targetPhrase

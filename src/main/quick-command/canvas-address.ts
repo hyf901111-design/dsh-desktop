@@ -66,6 +66,14 @@ function locate({ nodes, selectedIds }: Board, address: Address, origin?: Card, 
     case 'name': {
       rows = nodes.filter((n) => n.title && names(n.title) === names(address.name))
       if (rows.length !== 1) throw Error(ambiguous)
+      if (address.selected && (selectedIds.length !== 1 || rows[0]!.id !== selectedIds[0]))
+        throw Error('卡片名称和当前选区不一致，未执行操作')
+      if (
+        address.labelWithRole &&
+        names(address.name) !== names(address.labelWithRole) &&
+        nodes.some((n) => n.title && names(n.title) === names(address.labelWithRole!))
+      )
+        throw Error(ambiguous)
       if (address.side) {
         if (!origin) throw Error(ambiguous)
         const a = origin.bounds,
@@ -199,6 +207,8 @@ function resolve(board: Board, intent: CanvasIntent, number: (raw: string) => nu
   const changes = group.map((node) => {
     const schema = node.capabilities?.fields?.[field]
     const value = intent.op === 'set' ? number(intent.amount) : ref ? ref.bounds[field] : node.bounds[field] + shift
+    if(intent.op==='set' && intent.direction && (value-node.bounds[field])*intent.direction<0)
+      throw Error('目标尺寸和调整方向冲突，未改动画布')
     if (
       schema?.type !== 'number' ||
       !Number.isInteger(value) ||
@@ -209,7 +219,7 @@ function resolve(board: Board, intent: CanvasIntent, number: (raw: string) => nu
     return { id: node.id, fields: { [field]: value } }
   })
   const dependsOnSelection =
-    intent.subject.kind === 'selection' || (intent.op === 'match' && intent.other.kind === 'selection')
+    intent.subject.kind === 'selection' || (intent.subject.kind === 'name' && intent.subject.selected) || (intent.op === 'match' && intent.other.kind === 'selection')
   return {
     step: {
       op: 'dimensions',

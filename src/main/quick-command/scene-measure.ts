@@ -245,9 +245,17 @@ export async function namedMeasures(
 // A deictic inspection refers to the last acknowledged group, not
 // necessarily the selection, and can never generate an edit or an undo.
 function previousGroup(text: string) {
+  // Pronouns refer only to the most recent verified set. Never substitute
+  // the current selection when this reference expires or the view changes.
+  const normalized = text
+    .normalize('NFKC')
+    .replace(/[\s，,。！!]/gu, '')
+    .replace(/^(?:还有|对了|那|然后|顺便|再|现在|帮我|请你?|说说|查查|告诉我){0,5}(?:它|他)(?!们)/u, '刚才那一张')
+    .replace(/(宽度|高度)(?:的)?(?:数值|数据|具体数值)/u, '$1')
+    .replace(/来着([?呀啊呢哈嘛]*)$/u, '$1')
   const parts =
     /^(?:那|再|现在|然后|请你?|帮我|看看?|核对|查|一下|下|说说|告诉我|报一下){0,5}(?:刚才|刚刚|上一步|方才)(?:说的|提到的|看的|的)?(?:这|那)?(俩|[一二两三四五六1-6]|(?=[个张块]))(?:个|张|块)?(?:卡片?|组件|卡块)?(?:的|现在|目前|当前|各自){0,4}(宽和高|宽度和高度|高度和宽度|宽高|宽度|高度|尺寸|大小|名称|标题|名字)(?:各自?|分别|都)?(?:是|有|叫)?(?:多少|多大|几|什么|啥|读一下|报一下|给我看看)(?:像素)?[呀啊呢哈嘛]?[?]?$/u.exec(
-      text.normalize('NFKC').replace(/[\s，,。！!]/gu, ''),
+      normalized,
     )
   if (!parts) return
   const count = '一二三四五六'.indexOf(parts[1]!) + 1 || (/[俩两]/u.test(parts[1]!) ? 2 : Number(parts[1]) || 1)

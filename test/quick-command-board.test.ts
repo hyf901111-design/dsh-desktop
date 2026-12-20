@@ -1083,6 +1083,10 @@ it('keeps a verified group for a follow-up inspection, never retargets an edit t
   await expect(run(next)).rejects.toThrow()
   expect(await run('查一下退货原因这个卡片的高度是多少')).toMatch(/退货原因.*240/)
   expect(await run('刚才那张卡片的高度是多少')).toMatch(/退货原因.*240/)
+  expect(await run('那它的高度的具体数值是多少来着？')).toMatch(/退货原因.*240/)
+  board.state.selection.selectedNodeIds = ['a']
+  await expect(run('它现在的宽度是多少')).rejects.toThrow()
+  expect(await run('查一下退货原因这个卡片的高度是多少')).toMatch(/退货原因.*240/)
   board.state.artifacts[1]!.title = '现场改名'
   await expect(run('刚才那张卡片的高度是多少')).rejects.toThrow()
   await expect(run(primary.replace('高度保持原来的', '宽度保持原来的'))).rejects.toThrow()
@@ -1120,4 +1124,20 @@ it('grounds a repeated spoken alias in independent evidence of the sole selectio
   await expect(edit()).rejects.toThrow()
   expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(1)
   expect(board.state.artifacts[1]).toMatchObject({ title: '巡检进度', width: 360, height: 240 })
+})
+
+it('uses one complete name and corroborates requested selection, direction and the locked dimension', async () => {
+  const { board, run } = setup()
+  expect(await run('帮我读下选中的退货原因现在的高度数值是多少？')).toContain('高 240')
+  const current = structuredClone(board.state.artifacts)
+  const ok = '把选中的退货原因的宽度调大到395，高度就按现在的别动'
+  await expect(run(ok, ok.replace('395', '385'))).rejects.toThrow()
+  await expect(run(ok, ok.replace('高度', '宽度'))).rejects.toThrow()
+  await expect(run(ok.replace('调大', '调小'))).rejects.toThrow()
+  await expect(run(ok.replace('退货原因', '门店客流'))).rejects.toThrow()
+  await expect(run(ok, ok, true)).rejects.toThrow()
+  expect(board.state.artifacts).toEqual(current)
+  expect(await run(ok)).toMatch(/宽 395.*高 240/)
+  expect(await run('把退货原因的高度调到205，宽度保持原样别改')).toMatch(/宽 395.*高 205/)
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(2)
 })
