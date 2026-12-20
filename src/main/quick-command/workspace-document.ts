@@ -109,7 +109,12 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
       const axis = scope.tableRequest?.kind === 'lookup'
         ? scope.tableRequest.axis === '行' ? 'columns' : 'rows'
         : chart?.seriesBy
-      const table=!scope.selected&&samples[0]?describeTable(samples[0],instruction,axis):undefined
+      // A list of record labels can outvote a single shared header in
+      // either orientation. Only the measure slots describe that axis.
+      const typed = scope.tableRequest
+      const byMeasure = typed?.kind === 'numbers' ? typed.changes.map(c=>c.target.split('的').at(-1)).join(' ') :
+        typed?.kind === 'value' || typed?.kind === 'history' ? typed.target.split('的').at(-1) : undefined
+      const table=!scope.selected&&samples[0]?describeTable(samples[0],byMeasure||instruction,axis):undefined
       const truncated=!scope.selected&&(width<cols||height<rows)
       const metrics=table&&!truncated?metricContext(table,samples[0]!,instruction):undefined
       sheets.push({...tab,samples,table,metrics,truncated})

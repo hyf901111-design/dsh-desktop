@@ -1,4 +1,5 @@
 import { matrixQuery,numberLimit,quotedHeader,literalHeader,type Limit,type MatrixQuery } from './table-constraints'
+import { distribute, operation } from './table-distribution'
 import { officeQuantity } from './office-numbers'
 
 // This phase does not know any cell address or workbook contents. Keep
@@ -9,7 +10,7 @@ export type TableRequest =
   | MatrixQuery
   | { kind: 'value' | 'history' | 'sum' | 'ascending' | 'descending'; target: string; population?: 'today' }
   | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column' }
-  | { kind: 'numbers'; changes: Change[]; protect?: string }
+  | { kind: 'numbers'; changes: Change[]; protect?: string; distribution?: 'individual'|'shared' }
 
 const interrupt =
   /别了|先别|别再|说|让我|让你|建议|要求|叫我|同事|要不要|算了|取消|撤|停[下止一]|不是|不对|不必|不许|不想|不要了|等等|等会|如果|要是|可能|以后|未必|暂[停时]|不动了|选择|选中|选区|筛选|汇率|除外|粘贴|复制|删除|提交|发送|付款|转账|导出|保存|打开|切换|输入|插入|创建|新建|启动|图表|作图|做图|生成|折线图|柱状图|工作表|页签|标题|公式栏|当前行|鼠标|光标|刚才|上次|[a-z]{1,3}[1-9]\d*[:：]/iu
@@ -22,7 +23,7 @@ const reject =
 const readForm =
   /^(.*?)(?:(最近|最后|刚|之前|刚刚)(?:一?次)?(?:有没[有]?|是否)?(?:被|又)?(?:改动|修改|调过|改过)(?:过|了)?|(?:降序|从大到小|从高到低)(?:排(?:序|列)?)?(?:的?结果)?|(?:升序|从小到大|从低到高)(?:排(?:序|列)?)?(?:的?结果)?|(?:总和|合计|总计|加起来|一共)(?:是|有)?(?:多少|几)?|(?:具体)?(?:的?数字|数值|结果)?(?:是|有|等于)?多少|(?:(?:的?具体)?的?数值|是什么数|是多少钱))$/u
 const numeric =
-  /^([\p{L}\d·_+.-]{2,56}?)(?:的?值)?(改成|改到|改为|修改为|换成|设为|设成|设置为|调至|改|调大|调高|加上|增加|调小|调低|减去|减少|减掉)([负零一二三四五六七八九十两百千点\d.-]{1,17})$/u
+  /^([\p{L}\d·_+.-]{2,56}?)(?:的?值)?(改成|改到|改为|修改为|换成|设为|设成|设置为|调至|调到|调整为|改|调大|调高|加上|增加|调小|调低|减去|减少|减掉)([负零一二三四五六七八九十两百千点\d.-]{1,17})$/u
 const restriction =
   /(?:[,;]?(?:同时|其他的?|但是?|不过)?(?:请)?(?:别|不要)(?:改动?|修改|变动|碰|动)(?:这[一条列]的?)?([\p{L}\d·_.-]{0,36}?)(?:的)?公式)$/u
 const rename =
@@ -31,26 +32,27 @@ const rename =
 // Pass only the positive part to generic veto checks. Never remove a
 // negation from anything other than this complete typed assignment.
 export function tableControl(raw: string) {
-  if (!raw.includes('公式') && !raw.includes('不是')) return
+  if (!raw.includes('公式') && !raw.includes('不是') && !raw.includes('分别')) return
   const request = tableRequest(raw)
   if (request?.kind === 'value' && raw.includes('不是')) return '查一下当前表格的数值'
-  if (request?.kind === 'numbers' && request.protect !== undefined)
+  if (request?.kind === 'numbers' && (request.distribution || request.protect !== undefined))
     return raw
       .normalize('NFKC')
       .replace(/\s+/gu, '')
       .replace(/[!。啊吧呀哈哦]+$/u, '')
       .replace(restriction, '')
+      .replace(/分别(?=改|设|调|加|增|减)/u, '依次')
 }
 
-// 那 and 哪 can sound alike. The local version is only a witness for
-// an independently confirmed ranking question, never a standalone query.
+// An interrogative can sound like a demonstrative or a verb. Use a
+// closed grammatical slot only to confirm a complete cloud question.
 export function rankWitness(input: string) {
   if (!input || input.length > 80) return
   const body = input.normalize('NFKC').replace(/\s+/gu, '')
-  const revised = body.replace(/^((?:当前)?表格?[里中上]面?)那(?=[一1几])/u, '$1哪')
+  const revised = body.replace(/^((?:(?:当前)?表格?[里中上]面?)?)[那拿](?=[一1几些])/u, '$1哪')
   if (revised === body) return
   const candidate = matrixQuery(revised)
-  return candidate?.kind === 'which' ? candidate : undefined
+  return candidate?.kind === 'which' || candidate?.kind === 'whichMatch' ? candidate : undefined
 }
 
 export function tableRequest(input: string): TableRequest | undefined {
@@ -133,7 +135,10 @@ export function tableRequest(input: string): TableRequest | undefined {
   const boundary=!guard&&/^([^,;]+)[,;](?:只要|但|不过|要求)?(.+?)(?:就(?:可以|行|好))?$/u.exec(compact)
   const limit=boundary?numberLimit(boundary[2]!):undefined
   const content = guard ? compact.slice(0, guard.index) : limit&&boundary?boundary[1]!:compact
-  if (reject.test(guard?.[1] ?? '') || /别|不|勿|公式/u.test(content)) return
+  if (reject.test(guard?.[1] ?? '') || /(?<!分)别|不|勿|公式/u.test(content)) return
+  const group = !limit && distribute(content)
+  if (group) return {kind:'numbers', ...group, ...(guard && {protect:guard[1]})}
+  if(content.includes('别'))return
   const parts = content.split(/[,;、](?:并且|然后|另外|同时|再)?(?:把|将)?/u)
   if (!parts.length || parts.length > 6 || limit&&parts.length!==1) return
   const changes: Change[] = []
@@ -147,7 +152,7 @@ export function tableRequest(input: string): TableRequest | undefined {
       )
     )
       return
-    const op = /调[大高]|加上|增加/u.test(m[2]!) ? 'add' : /调[小低]|减[去少掉]/u.test(m[2]!) ? 'subtract' : 'set'
+    const op = operation(m[2]!)
     const amount = officeQuantity(m[3]!)
     if (amount === undefined || (op !== 'set' && amount <= 0)) return
     changes.push({ target: m[1]!, op, amount, ...limit&&{limit} })

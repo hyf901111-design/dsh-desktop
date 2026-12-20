@@ -225,6 +225,23 @@ export async function resolveTableRequest(
     return { operations: [write(item.ref, request.value)], proof }
   }
   if (request.kind === 'numbers') {
+    if (request.distribution) {
+      // A conjunction may be part of a real name. Do not split a single
+      // literal row or header into a broadcast to two different cells.
+      const pairs = request.changes.map((c) => c.target.split('的').map(key))
+      const labels = [...allHeaders, ...rows.map((r) => r.key)]
+      for (const axis of [0, 1]) {
+        const joined = pairs.map((pair) => pair[axis]).join('|')
+        if (
+          labels.some(
+            (label) =>
+              /、|,|以及|还有|和|跟|与/u.test(label) &&
+              joined.includes(label.replace(/、|,|以及|还有|和|跟|与/gu, '|')),
+          )
+        )
+          throw Error('表里的名称含有连接词，请逐个说出要改的单元格')
+      }
+    }
     let prior: Field | undefined
     const seen = new Set<string>()
     const operations = request.changes.map((change) => {

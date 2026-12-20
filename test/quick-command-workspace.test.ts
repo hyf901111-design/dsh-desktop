@@ -2545,3 +2545,84 @@ it('checks the exact saved text field on a different page and expires its receip
   await expect(f.say(phrase)).rejects.toThrow(/变化/)
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it.each([false, true])(
+  'binds ordered pairs on either axis and commits each complete utterance once, transpose %s',
+  async (transpose) => {
+    const f = shipmentTable(transpose)
+    const old = f.snapshot()
+    const a = '麻烦把紫竹区和华柳区的计划量分别调到一百零八和二百四十五'
+    const b = '紫竹区、华柳区的计划量，分别改成108、245。'
+    for (const input of [a, b]) expect(workAdmission(input, 'spreadsheet'), input).toBe(true)
+    expect(await f.say(a, b)).toContain('245')
+    expect(f.snapshot().revision).toBe(old.revision + 1)
+    expect(f.cells('B2')[0]?.[0]?.value).toBe(108)
+    expect(f.cells(transpose ? 'C2' : 'B3')[0]?.[0]?.value).toBe(245)
+    expect(await f.say('把紫竹区的计划量跟返工量各减去二')).toContain('106')
+    expect(f.cells(transpose ? 'B3' : 'C2')[0]?.[0]).toMatchObject({ value: 1, format: { bold: true } })
+    expect(await f.say('帮我把紫竹区的返工量和华柳区的计划量分别改成8和22')).toContain('22')
+    expect(await f.say('紫竹区的交付量是多少')).toContain('98')
+    expect(f.model).not.toHaveBeenCalled()
+  },
+)
+it('does not conflate quantity, order, distribution, or implied units in an assignment', async () => {
+  const f = shipmentTable()
+  const initial = f.snapshot()
+  const text = '把紫竹区和华柳区的返工量分别改成2和4'
+  for (const other of [
+    text.replace('2和4', '4和2'),
+    text.replace('改成', '增加'),
+    text.replace('2和4', '六'),
+    text.replace('2和4', '2和4和5'),
+    text.replace('紫竹区和华柳区', '华柳区和紫竹区'),
+    text.replace('和4', '和四成'),
+    text.replace('分别改成2和4', '都改成2'),
+    text + '，等等',
+    text + '，不用改了',
+  ])
+    await expect(f.say(text, other)).rejects.toThrow()
+  for (const failed of [
+    text.replace('华柳区', '紫竹区'),
+    text.replace('华柳区', '雪松区'),
+    text.replace('返工量', '交付量'),
+    text.replace('2和4', '2到4'),
+    text.replace('2和4', '二点三四万'),
+    text.replace('分别', ''),
+    text + '，再给我导出',
+    '把紫竹区的计划量和交付量分别改为8和6',
+  ])
+    await expect(f.say(failed)).rejects.toThrow()
+  await expect(f.say(text, text, true)).rejects.toThrow()
+  expect(f.snapshot()).toEqual(initial)
+})
+it('uses a complete comparative query as a second witness without turning a homophone or an instruction into a read', async () => {
+  const f = shipmentTable()
+  const q = '哪几个车间计划量超过10并且返工量低于五'
+  const other = '拿几个车间计划量超过十，而且返工量低于5。'
+  expect(workAdmission(other, 'spreadsheet')).toBe(true)
+  expect(await f.say(q, other)).toContain('紫竹区')
+  for (const disputed of [
+    other.replace('低于', '高于'),
+    other.replace('低于5', '低于15'),
+    other.replace('车间', '部门'),
+    other.replace('返工量', '交付量'),
+  ])
+    await expect(f.say(q, disputed)).rejects.toThrow()
+  await expect(f.say(other)).rejects.toThrow()
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('never broadcasts when the apparent list is a single existing label', async () => {
+  const f = shipmentTable()
+  const initial = f.snapshot()
+  f.spreadsheet.save(
+    key,
+    initial.revision,
+    applyOperations(initial.workbook!, [
+      { op: 'write', sheetId, range: 'A4:D4', cells: [['紫竹区和华柳区', 38, 9, 29]] },
+    ]),
+  )
+  const old = f.snapshot()
+  await expect(f.say('把紫竹区和华柳区的计划量都改成8')).rejects.toThrow(/连接词/)
+  expect(f.snapshot()).toEqual(old)
+})

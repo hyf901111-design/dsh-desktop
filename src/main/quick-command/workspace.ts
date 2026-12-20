@@ -5,6 +5,7 @@ import { calculationQuestion, rankingDimension, recentMeasure, savedMeasureQuest
 import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
 import { chartAgreement, spokenChart, sheetUndoKind, sheetUndoKinds, spokenDestination } from './workspace-tables'
 import { corroboratingColumnRead, slideControl, literalFence, slideRequest, type SlideRequest } from './slide-request'
+import { distributiveEdit } from './table-distribution'
 import { attemptedHeader } from './table-constraints'
 import { recentText, type TextReceipt, type TextCheck } from './recent-text'
 import { rankWitness, tableControl, tableRequest, type TableRequest } from './table-request'
@@ -207,6 +208,8 @@ export class WorkspaceRunner {
         !inquiryOnly(request)
       )
         throw Error('表头或行列名没听准，未修改。请再说一次原名和新名称')
+      if (!write && [request.text,request.local??''].some(distributiveEdit) && !inquiryOnly(request))
+        throw Error('请把每个目标和对应的数字说完整，整组未修改')
       const matrix = (q?: TableRequest) => q && ['match','countedSum','lookup','which','whichMatch'].includes(q.kind)
       if (
         write || matrix(candidate) || matrix(other) ||
