@@ -3,7 +3,7 @@ import { spokenOrdinal } from '../../shared/command-navigation'
 import type { TextAdjustment } from '../presentation/voice-format'
 import { formatProperties, spokenTypeface } from '../presentation/voice-format'
 import { adjacentLabel, sameLabel } from './interface-sounds'
-import { describesRewrite, sourceFragment, countTokens, replaceCount, spokenCount } from './workspace-fields'
+import { alignCoverAddress, describesRewrite, sourceFragment, countTokens, replaceCount, spokenCount } from './workspace-fields'
 import type { WorkDocument } from './workspace-document'
 
 type Role = 'heading' | 'body' | 'title' | 'subtitle'
@@ -21,7 +21,7 @@ const address =
   /^(?:嗯|那|再|先|现在|然后|请你?|麻烦你?|帮我|给我|给|把|将|在|,){0,8}(第[一二三四五六七八九十两百\d]{1,3}页|当前页|这页|本页|封面|首页|末页|最后一页)(?:上|里)?的?(?:把|将)?,?(.+)$/u
 const role = /^(主标题|大标题|副标题|标题|小标题|栏标题|正文|内文)(.+)$/u
 const style =
-  /(?:[,，]?(?:并且|顺便|同时|然后|并|还要|再|给我|加上|加个|加一条|加|把|用|设为|改为|设置为|调成|变成|做成|改成|换成|设置成|设成|射成){0,4})(加粗|粗体|斜体|写体|下[划画]线|居中|[左右]对齐|(?:字号|字体大小|字|文字)(?:调|改|设|调整|设置)?(?:到|成|至|为)?(?:[大小](?:一?点|一?些|[一二两三四五\d]磅)?|[一二两三四五六七八九十\d]{1,3}磅))(?:样式|格式)?(?:一下)?$/u
+  /(?:[,，]?(?:并且|顺便|同时|然后|并|还要|再|给我|加上|加个|加一条|加|把|用|设为|改为|设置为|调成|变成|做成|改成|换成|设置成|设成|射成){0,4})(加粗|粗体|斜体|写体|下[划画]线|居中|[左右]对齐|(?:字号|字体大小|字体|文字|字)(?:调|改|设|调整|设置|放|变|弄)?(?:到|成|至|为)?(?:[大小](?:一?点|一?些|[一二两三四五\d]磅)?|[一二两三四五六七八九十\d]{1,3}磅))(?:样式|格式)?(?:一下)?$/u
 const change =
   /^(?:里(?:面)?|中)的?[「“"]?([^“”「」"]{1,28}?)[」”"]?[,，]?(?:改成|改为|替换成|替换为|换成|换为|写成)(.+)$/u
 const assign = /^,?(?:改成|改为|替换成|替换为|换成|换为|写成)(.+)$/u
@@ -159,8 +159,9 @@ export function adjustmentCue(raw: string) {
   return !!split(raw)
 }
 export function pairedAdjustment(cloud: string, local: string): SlideAdjustment | undefined {
-  const a = split(cloud),
-    b = split(local)
+  const a = split(cloud)
+  // Only the cover address can be corroborated phonetically. The new copy and formatting must still agree.
+  const b = split(a?.replacement && Object.keys(a.format).length ? alignCoverAddress(cloud, local) : local)
   if (
     !a ||
     !b ||

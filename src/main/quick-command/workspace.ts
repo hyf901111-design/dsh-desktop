@@ -408,6 +408,9 @@ export class WorkspaceRunner {
           return
         return { ...scope, adjustment, protectSlide: true }
       }
+      // Do not let unsupported formatting in a compound assignment become part of the slide text.
+      const compoundStyle = /(?:标题|正文|内文).{0,16}(?:改[成为]|替换[成为]|换[成为]|写成).+(?:字体|字号|字重|颜色|字间距|行距|文字|字)(?:给我|再|稍微|也|要|帮我|顺便)*(?:调|增|缩|改|加|减|放|变|换|弄|设)/u
+      if (!inquiryOnly(request) && (compoundStyle.test(request.text) || compoundStyle.test(request.local ?? ''))) return
       const appendedPage = dictatedPage(request.text)
       const localPage = request.local && dictatedPage(request.local)
       if (appendedPage || localPage) {

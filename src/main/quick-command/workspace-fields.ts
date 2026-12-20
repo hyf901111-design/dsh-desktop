@@ -350,7 +350,7 @@ export function fieldEdits(raw:string):FieldEdit[]|undefined{
       return [{...edits[0]!,to:edits[0]!.to+raw.slice(-1)}]
     return
   }
-  if(raw.length>250||!assignment.test(raw)||/[《》？?!！]|顺便|如果|假如|等一下|所有|分别|选择|选中|字号|样式|正文格式|加粗|然后|一起|同时|语气|翻译|润色|撤销|只读|新增/u.test(raw))return
+  if(raw.length>250||!assignment.test(raw)||/[《》？?!！]|顺便|如果|假如|等一下|所有|分别|选择|选中|字体|字号|样式|正文格式|加粗|然后|一起|同时|语气|翻译|润色|撤销|只读|新增/u.test(raw))return
   const plain=raw.replace(/(?:[，,；;]|(?<=[”」"]))\s*(?:其他|其余|其它)(?:内容|文字|部分|格式|样式)?(?:都)?保留[。.]*$/u,'').replace(/[“「"]([^“”「」"。，,；;]{1,48})[”」"]/gu,(all,phrase)=>assignment.test(phrase)?all:phrase)
   if(/[“”「」"]/u.test(plain))return
   const words=plain.trim().replace(/[。.]\s*$/u,'').replace(preservation,'')
@@ -394,7 +394,12 @@ export function fieldEdits(raw:string):FieldEdit[]|undefined{
 // vocabulary of bound page/field nouns by sound. Never repair a number,
 // a direction, arbitrary prose, or a disagreement between actual fields.
 export function alignSpokenTarget(cloud:string,local:string){
-  if(cloud===local||cloud.length>180||!assignment.test(cloud)||!fieldEdits(cloud))return local
+  if(!fieldEdits(cloud))return local
+  return alignCoverAddress(cloud,local)
+}
+
+export function alignCoverAddress(cloud:string,local:string){
+  if(cloud===local||cloud.length>180||!assignment.test(cloud))return local
   const compact=(s:string)=>s.replace(/\s+/gu,'').replace(/[。.]$/u,'')
   const a=compact(cloud),b=compact(local)
   const loc=/^(?:请你?|麻烦你?|帮我|给我|替我|把|将)*((?:封面|封底|首页)的?(?:主标题|大标题|副标题|标题|日期|署名))(?=(?:麻烦你?|请你?|帮我|给我|替我)?(?:写成|换成|改为|改成|替换为|修改为))/u.exec(a)

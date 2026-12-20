@@ -4851,3 +4851,21 @@ it.each([false, true])(
     expect(f.snapshot()).toEqual(after)
   },
 )
+
+it('commits a dictated cover update and its sizing gesture together without leaking instructions', async () => {
+  const f = trainingSlides()
+  const before = f.view(1)
+  const target = before.find((e) => e.role === 'subtitle')!
+  await f.say('把封面副标题改成春季招募指南字体放大些。', '把峰面副标题改成春季招募指南字体放大些')
+  expect(f.view(1)).toEqual(before.map(e => e === target ? { ...e, text: '春季招募指南', style: { ...e.style, pt: e.style!.pt! + 1 } } : e))
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('never saves a disagreement or unresolved typography gesture as part of a field', async () => {
+  const f = trainingSlides(), old = f.after()
+  const s = '把封面标题改成山地马拉松字体调大一点'
+  for (const other of [s.replace('大', '小'), s.replace('封面', '末页'), s.replace('山地','水上')])
+    await expect(f.say(s, other)).rejects.toThrow()
+  const unknown = '把封面标题改成山地马拉松字体调得醒目些'
+  await expect(f.say(unknown, unknown)).rejects.toThrow()
+  expect(f.after()).toEqual(old)
+})
