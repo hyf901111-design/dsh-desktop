@@ -28,6 +28,17 @@ const inspect =
 const valid = /^[\p{L}\d·_+.-]{2,52}$/u
 const reject =
   /别|不要|先不|不改|勿|按下|点击|调成|改[成到为]|换成|替换|变更|设置|调[整到小低高大]|设[成为]|加上|减掉|写入|执行|重置|清空|交给/u
+// Inspect negation on whole words only inside a fully qualified scalar
+// address. The resolver still sees both original labels. Never remove
+// a stand-alone veto or let this qualify a distribution / second verb.
+const segments = new Intl.Segmenter('zh-Hans', { granularity: 'word' })
+function checkAddress(address: string) {
+  if (!address.includes('别') || !/^[\p{L}\d·_.-]{2,34}的[\p{L}\d·_.-]{2,32}$/u.test(address))
+    return address
+  return Array.from(segments.segment(address), ({ segment }) =>
+    /^(?:[组级种性鉴识差区类派品队部职]别|别[墅针名称院馆])$/u.test(segment) ? segment.replace('别', '〇') : segment,
+  ).join('')
+}
 const readForm =
   /^(.*?)(?:(最近|最后|刚|之前|刚刚)(?:一?次)?(?:有没[有]?|是否)?(?:被|又)?(?:改动|修改|调过|改过)(?:过|了)?|(?:降序|从大到小|从高到低)(?:排(?:序|列)?)?(?:的?结果)?|(?:升序|从小到大|从低到高)(?:排(?:序|列)?)?(?:的?结果)?|(?:总和|合计|总计|加起来|一共)(?:是|有)?(?:多少|几)?|(?:具体)?(?:的?数字|数值|结果)?(?:是|有|等于)?多少|(?:(?:的?具体)?的?数值|是什么数|是多少钱))$/u
 const numeric =
@@ -256,7 +267,7 @@ function parseTableRequest(input: string): TableRequest | undefined {
   if (reading) {
     const end = query.slice(reading[1]!.length)
     const target = reading[1]!.replace(/的$/u, '')
-    if (reject.test(target) || !valid.test(target)) return
+    if (reject.test(checkAddress(target)) || !valid.test(target)) return
     if (reading[2]) return { kind: 'history', target }
     if (/降序|升序|从[高低大小]到/u.test(end)) {
       // A request to sort the sheet itself is not a question about rank.
@@ -323,7 +334,9 @@ function parseTableRequest(input: string): TableRequest | undefined {
     : undefined
   const unit = spokenUnit === '个人' ? '人' : spokenUnit
   const content = spokenUnit ? original.slice(0, -spokenUnit.length) : original
-  if (reject.test(guard?.[1] ?? '') || /(?<!分)别|不|勿|公式/u.test(content)) return
+  const noun = content.includes('别') && !guard && !limit && numeric.exec(content)?.[1]
+  const screened = noun ? checkAddress(noun) + content.slice(noun.length) : content
+  if (reject.test(guard?.[1] ?? '') || /(?<!分)别|不|勿|公式/u.test(screened)) return
   // Keep arithmetic ("X 加三") separate from commands to change X.
   // Only a spoken imperative, a named intersection, a scalar operand
   // and no question / expression can supply an elided second syllable.
@@ -345,7 +358,7 @@ function parseTableRequest(input: string): TableRequest | undefined {
     /^[\p{L}·_.\d]{2,36}的[\p{L}·_.\d]{2,32}?(?:增加|加上|减去|减少|减掉)[零一二三四五六七八九十两百千\d]{1,16}个$/u.test(values)
   const group = !limit && distribute(values)
   if (group) return {kind:'numbers', ...group, ...(unit && {unit}), ...(guard && {protect:guard[1]})}
-  if(content.includes('别'))return
+  if(screened.includes('别'))return
   const parts = assignments(counted ? values.slice(0, -1) : values)
   if (!parts.length || parts.length > 6 || (limit||unit)&&parts.length!==1) return
   const changes: Change[] = []
@@ -353,7 +366,7 @@ function parseTableRequest(input: string): TableRequest | undefined {
     const m = numeric.exec(part)
     if (
       !m ||
-      reject.test(m[1]!) ||
+      reject.test(noun === m[1] && parts.length === 1 ? checkAddress(m[1]!) : m[1]!) ||
       /第.{1,4}[行列页]|单元格|字号|像素|[A-Za-z]+\d+$|[宽高]度?|百分[比之]|时间|日期|保留|列[名宽]|行[名高]|格式|条件/u.test(
         m[1]!,
       )

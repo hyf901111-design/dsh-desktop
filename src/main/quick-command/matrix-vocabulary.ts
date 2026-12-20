@@ -15,7 +15,8 @@ const words = new Intl.Segmenter('zh-Hans', { granularity: 'word' })
 export function queryDimension(name: string, label: string) {
   if (!label || label.length < 2 || label.length >= name.length || !name.endsWith(label) || name.length > 24)
     return false
-  return Array.from(words.segment(name)).at(-1)?.segment === label
+  // Classifier suffixes can cross a word boundary in a longer compound.
+  return /^(?:类别|分类|品类|类型|名称|种类|组别)$/u.test(label) || Array.from(words.segment(name)).at(-1)?.segment === label
 }
 // A generic "quantity" may refer to the remaining stock of one
 // item, never to an arbitrary amount, movement, cost or capacity.

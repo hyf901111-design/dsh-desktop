@@ -148,3 +148,30 @@ it('keeps header inspection closed to literal labels and complete questions', ()
   expect(answer({ value: '请改第三列' })).toEqual({ answer: 'A1「请改第三列」' })
   for (const cell of [undefined, 123, { value: '发货', formula: '=B3' }, '']) expect(() => answer(cell)).toThrow()
 })
+
+it('keeps lexical nouns in qualified table addresses without swallowing a cancellation', () => {
+  for (const address of ['一号别馆的接待人数', '来宾类别的座位数', '设备识别码的通过率']) {
+    expect(tableRequest('把' + address + '改为十二')).toEqual({
+      kind: 'numbers',
+      changes: [{ op: 'set', target: address, amount: 12 }],
+    })
+    expect(tableRequest(address + '是多少')).toEqual({ kind: 'value', target: address })
+    expect(tableRequest('把' + address + '别改为十二')).toBeUndefined()
+    expect(tableRequest('先别把' + address + '改为十二')).toBeUndefined()
+  }
+  for (const s of [
+    '把东区的客流别改成二十',
+    '别把北门的工位改成十',
+    '把分馆的容量别再改成六',
+    '把南区的座位数改为十，别馆的座位数别改',
+  ])
+    expect(tableRequest(s)).toBeUndefined()
+})
+
+it('reads a complete class suffix without expanding a record name', async () => {
+  const { queryDimension, dimensions } = await import('../src/main/quick-command/matrix-vocabulary')
+  expect(queryDimension('养护品类', '品类')).toBe(true)
+  expect(queryDimension('养护品类', '类')).toBe(false)
+  expect(queryDimension('独立工位名称', '工位')).toBe(false)
+  expect(dimensions('养护品类')).not.toContain('品类')
+})
