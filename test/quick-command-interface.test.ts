@@ -301,6 +301,10 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     const ui = new ClientInterface(probe, navigate, () => true, model, port)
     const run = (text: string, local = text) => ui.run({ text, local, binding }, new AbortController().signal, vi.fn())
     expect(await run('现在这些文件有多少份？')).toContain('共 72 个文件')
+    const repair = '问一下会话生成总数，说错了，只算当前筛选结果里'
+    const initial = await bridge.run({ action: 'inspect' })
+    expect(await run(repair)).toMatch(/会话生成 36 份/)
+    expect(await bridge.run({ action: 'inspect' })).toEqual(initial)
     const extremes = '这边文件还剩几份，最大的和最小的都叫什么名字？'
     expect(interfaceCandidate(extremes, 'knowledge')).toBe(true)
     expect(await run(extremes)).toMatch(/共 72 份.*最大.*清单72.xlsx.*最小.*1\./)
@@ -3267,6 +3271,48 @@ it('retains one guarded category draft, answers across tabs, and restores it onl
     await select('skills')
     expect(await input.inputValue()).toBe('')
     expect((await state()).violations).toEqual([])
+  } finally {
+    await page.close()
+  }
+})
+
+it('only writes the final literal once in a corrected list search, keeping the same binding', async () => {
+  const { page, probe, state, navigate } = await fixture('scheduled')
+  try {
+    const binding = { mode: 'scheduled', sessionId: 'test', generation: '1', ownerAccountId: 'qa' }
+    const ui = new ClientInterface(probe, navigate, () => true)
+    const run = (text: string, local = text, readOnly = false, mode = 'scheduled') =>
+      ui.run({ text, local, readOnly, binding: { ...binding, mode } }, new AbortController().signal, vi.fn())
+    await page.evaluate(() => {
+      const events: string[] = []
+      ;(window as any).inputLog = events
+      document.addEventListener(
+        'input',
+        (e) => {
+          if ((e.target as Element).matches('.st-search input')) events.push((e.target as HTMLInputElement).value)
+        },
+        true,
+      )
+    })
+    const corrected = '搜一下含有展架的，哦不对，改为搜索「展厅」就好'
+    await expect(run(corrected, corrected, true)).rejects.toThrow()
+    await expect(run(corrected, corrected, false, 'integrations')).rejects.toThrow()
+    await expect(run(corrected, corrected, false, 'notes')).rejects.toThrow()
+    for (const phrase of [
+      corrected.replace('展厅', '电池'),
+      corrected.replace('展架', '展区'),
+      '先搜展厅',
+      '继续搜展架',
+      corrected + '，先别弄',
+      corrected + '然后启用它',
+      '小严说' + corrected,
+    ])
+      await expect(run(corrected, phrase)).rejects.toThrow()
+    expect(await run(corrected)).toContain('已输入搜索词')
+    expect(await page.locator('.st-search input').inputValue()).toBe('展厅')
+    expect(await page.evaluate(() => (window as any).inputLog)).toEqual(['展厅'])
+    expect(await state()).toMatchObject({ text: '保留原稿', focus: 'draft', hovered: true, violations: [] })
+    expect(navigate).not.toHaveBeenCalled()
   } finally {
     await page.close()
   }

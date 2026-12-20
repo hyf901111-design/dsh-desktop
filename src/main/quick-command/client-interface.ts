@@ -1,3 +1,4 @@
+import { listCorrection, correctionApplies } from './list-correction'
 import type { LiveScene } from '../../shared/command-live'
 import { usageAnswer, usageQuestion } from './interface-usage'
 import { batchWitness, listBatch, assertSearchLiteral, assertRetainedQuery } from './interface-batch'
@@ -196,6 +197,29 @@ export class ClientInterface {
     }
   }
   private async execute(request:InterfaceCommand,signal:AbortSignal,progress:(label:string)=>void){
+    const correction = listCorrection(request.text)
+    const witness = request.local ? listCorrection(request.local) : undefined
+    if (correction || witness) {
+      // Never trust a detached tail or a different rejected option in
+      // another reading. A repaired search is still an ordinary list
+      // change, with the same query, focus, scope and receipt checks.
+      if (
+        !correction ||
+        !correctionApplies(correction, request.binding?.mode) ||
+        request.confirmed ||
+        (request.local &&
+          (witness?.original !== correction.original ||
+            witness.text !== correction.text ||
+            witness.surface !== correction.surface))
+      )
+        throw Error('两次听到的改口不一致，请只说最后要查的内容')
+      request = {
+        ...request,
+        text: correction.text,
+        local: witness?.text,
+        readOnly: request.readOnly || correction.kind === 'count',
+      }
+    }
     const {text,local}=request
     const inspection=this.list.begin(request)
     const check=()=>{
@@ -263,6 +287,8 @@ export class ClientInterface {
     const locked=request.confirmed?.field==='list.query'?request.confirmed.revision:inspection?.prior?.token
     let view=await this.probe(locked?{token:locked}:category?{readCategory:category}:{},signal)
     check()
+    if(correction && (view.busy||view.surface!==request.binding?.mode||!correctionApplies(correction,view.surface)||
+      (correction.kind==='term'&&!view.fields.search)))throw Error(blocked)
     const program=watchLayout(text,local,view)
     const scheme = appearanceRequest(text)
     const peer = local ? appearanceRequest(local) : scheme

@@ -2,6 +2,7 @@ import {namePredicate} from './name-predicate'
 import {listEnvelope} from './list-envelope'
 import { batchCandidate } from './interface-batch'
 import { usageQuestion, type UsageTarget } from './interface-usage'
+import { listCorrection, correctionApplies } from './list-correction'
 import { panelPhrase } from './interface-panel'
 import { shellSequence } from './interface-series'
 import { analysisCandidate } from './interface-analysis'
@@ -43,6 +44,8 @@ const compact=(text:string)=>text.normalize('NFKC').replace(/\s+/gu,'').trim()
 // A broad review gate for the authenticated speech stream. Neither a
 // substring match nor the model can grant write permission.
 export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
+  const correction=listCorrection(raw)
+  if(correction)return correctionApplies(correction,mode)
   const text=interfaceLabels(compact(raw))
   if(!text||text.length>240||other.test(text))return false
   if(mode==='scheduled'||mode==='integrations'){

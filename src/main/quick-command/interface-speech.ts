@@ -1,3 +1,4 @@
+import { listCorrection } from './list-correction'
 import { pairedUsageInspection } from './interface-usage'
 import { positionQuestion,resultObservation } from './interface-rows'
 import { opensListForCount } from './interface-list-action'
@@ -102,6 +103,8 @@ export function guardedListInspection(raw:string, partial=false){
 }
 
 export function protectedInterfaceRead(raw:string,partial=false):string|undefined {
+  const correction=listCorrection(raw)
+  if(correction?.kind==='count')return correction.text
   const records=inventoryReading(raw)
   if(records&&records.query.kind!=='task')return '核对插件分类的启用状态'
   if (opensListForCount(raw)) return // explicit navigation with a closed readback
@@ -580,7 +583,7 @@ function checkedAction(text:string){
   const turn=reviewPhrase(text)
   if(turn&&!withdrawnRequest(turn.checked))return turn.checked
 }
-export const qualifiedInterface=(text:string,partial=false)=>(appearanceRequest(text)?.locked?'调整客户端界面主题':undefined)??(listEnvelope(text)?'调整当前列表条件':undefined)??(layoutProgram(text)?'调整当前面板布局':undefined)??boardRename(text)??sizeRelation(text)?.checked??protectedInterfaceRead(text,partial)??(rowSlice(text)?.scope.kind==='previous'?'核对上次读到的列表条目':undefined)??(isolatedOrder(text)?'切换左侧会话的排列方式':undefined)??sideTabOnly(text)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boundedTitle(text)??boardMeasurement(text)??knowledgeFormPreview(text)??constrainedFiles(text)??fileField(text)?.checked??checkedAction(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
+export const qualifiedInterface=(text:string,partial=false)=>(listCorrection(text)?.kind==='term'?'核对当前列表搜索词':undefined)??(appearanceRequest(text)?.locked?'调整客户端界面主题':undefined)??(listEnvelope(text)?'调整当前列表条件':undefined)??(layoutProgram(text)?'调整当前面板布局':undefined)??boardRename(text)??sizeRelation(text)?.checked??protectedInterfaceRead(text,partial)??(rowSlice(text)?.scope.kind==='previous'?'核对上次读到的列表条目':undefined)??(isolatedOrder(text)?'切换左侧会话的排列方式':undefined)??sideTabOnly(text)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boundedTitle(text)??boardMeasurement(text)??knowledgeFormPreview(text)??constrainedFiles(text)??fileField(text)?.checked??checkedAction(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
 
 // A single view edit followed by an inspection. Only detach a trailing
 // report from a positive directive. Nothing resembling a second operation,
