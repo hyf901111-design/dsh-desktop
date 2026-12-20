@@ -1141,3 +1141,42 @@ it('uses one complete name and corroborates requested selection, direction and t
   expect(await run('把退货原因的高度调到205，宽度保持原样别改')).toMatch(/宽 395.*高 205/)
   expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(2)
 })
+
+it('grounds a relative resize, a verification and a title change against complete current card names', async () => {
+  const { board, run } = setup()
+  board.state.artifacts[0]!.title = '吊钩高度'
+  board.state.artifacts[1]!.title = '登机口宽度'
+  expect(await run('看看吊钩高度和登机口宽度的宽度差是多少？')).toMatch(/宽度相差 60 像素/)
+  expect(await run('把吊钩高度的宽度调小一点，高度别动')).toMatch(/宽 234.*高 180/)
+  expect(await run('把登机口宽度的高度往上调，别超过高度上限')).toMatch(/宽 320.*高 264/)
+  expect(await run('现在四个组件的高度是不是都在允许的范围内？')).toContain('4 张卡片高度均在允许范围内')
+  expect(await run('把吊钩高度的名称改成雨季汇总，宽高都别动')).toContain('雨季汇总')
+  expect(board.state.artifacts[0]).toMatchObject({ width: 234, height: 180, title: '雨季汇总', x: 840, y: 320 })
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(3)
+})
+it('verifies real bounds and intervening moves on a qualitative step', async () => {
+  const { board, run } = setup()
+  board.state.artifacts[1]!.height = 82
+  expect(await run('把退货原因的高度调小一点，别低于下限')).toContain('高 80')
+  await expect(run('把退货原因的高度再调小一点')).rejects.toThrow()
+  board.state.artifacts[1]!.x = 392
+  await expect(run('把门店客流的宽度往大调，高度保持不变')).rejects.toThrow(/重叠/)
+  board.state.artifacts[2]!.title = '退货原因'
+  await expect(run('把退货原因的高度调大一点')).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(1)
+})
+it('requires the same target, limits, guard and direction, even for small changes', async () => {
+  const { board, run } = setup()
+  const valid = '把退货原因的宽度调小一点，高度保持不变'
+  for (const other of [
+    valid.replace('高度', '宽度'),
+    valid.replace('小', '大'),
+    valid.replace('退货原因', '门店客流'),
+    '把退货原因的宽度调小一点，别低于300像素',
+    '把退货原因的宽度调小一点，我刚才说错了',
+    '把退货原因的宽度调小一点，别超过给定上限',
+    '把退货原因的宽度调小一点',
+  ])
+    await expect(run(valid, other), other).rejects.toThrow()
+  expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(0)
+})

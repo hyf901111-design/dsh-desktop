@@ -11,7 +11,7 @@ import { sceneObjects, type ObjectPhrase } from './scene-objects'
 type Subject = ObjectPhrase<Card>
 type Axis = 'width' | 'height'
 type Reading = { read: string; ids: string[];corroboration?:string } | { step: BoardEdit }
-type Measure = { op: 'read'; axis: Axis | 'both' } | { op: 'set'; axis: Axis; size: number }
+type Measure = { op: 'difference';axis:Axis } | { op: 'read'; axis: Axis | 'both' } | { op: 'set'; axis: Axis; size: number }
 const conflict = '两次识别没有确认同一组完整名称、操作和数值，未改动画布'
 const subject = '◉(?:(?:这|那)?[一1]?[个张块]?(?:卡片|组件|卡块|卡))?'
 const group = subject + '(?:(?:和|跟|与|以及)' + subject + '){0,3}'
@@ -34,7 +34,12 @@ const change = new RegExp(
     '(?:的|现在的|当前的)?(宽度?|高度?)(?:都|一起|统一|全部)?(?:调整?|设置?|改|变)(?:成|为|到)([1-9][0-9]{1,3}|[零一二三四五六七八九十百千两]{2,9})(?:个?像素|px)(?:就(?:可以了|行了?|好)|即可)?[哈啊吧]?$',
   'u',
 )
+const difference=new RegExp(
+  prefix+'(?:那|然后|接着)?(?:再)?(?:帮我)?(?:看看|查查|查|核对|看|告诉我|算算|算)?(?:一?下)?'+
+  subject+'(?:跟|和|与|比)'+subject+now+'(宽度?|高度?)(?:的)?(?:差(?:值|距)?|相差|差了)(?:有|是|为|了)?(?:多少|多大|几)(?:个?像素|px)?[呢吗呀啊]?[?]?$','u')
 function measure(hit: Subject, number: (text: string) => number): Measure | undefined {
+  const diff=hit.subjects.length===2&&difference.exec(hit.frame)
+  if(diff)return {op:'difference',axis:diff[1]!.startsWith('高')?'height':'width'}
   const read = question.exec(hit.frame)
   if (read) {
     const axis =
@@ -195,6 +200,14 @@ export async function namedMeasures(
       cards.length === 1 &&
       isDeepStrictEqual(names(primary), board.selectedIds) &&
       !!peer.corroboration
+    if (a.op === 'difference') {
+      const [v, w] = cards.map((n) => n.bounds[a.axis])
+      const distance = Math.abs(v! - w!)
+      return {
+        read: (a.axis === 'height' ? '高度' : '宽度') + '相差 ' + distance + ' 像素。' + render(cards, a.axis),
+        ids: names(primary),
+      }
+    }
     if (a.op === 'read')
       return {
         read: render(cards, a.axis),

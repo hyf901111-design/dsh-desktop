@@ -139,6 +139,36 @@ function resolve(board: Board, intent: CanvasIntent, number: (raw: string) => nu
     return { step: { op: 'undo', id: previous.originals.size === 1 ? [...previous.originals.keys()][0] : undefined } }
   }
   const group = locate(board, intent.subject, undefined, previous)
+  if (intent.op === 'within') {
+    const { field } = intent
+    const ranges = group.map((node) => {
+      const spec = node.capabilities?.fields?.[field]
+      const min = spec?.minimum,
+        max = spec?.maximum
+      if (
+        spec?.type !== 'number' ||
+        typeof min !== 'number' ||
+        typeof max !== 'number' ||
+        !Number.isFinite(min) ||
+        !Number.isFinite(max) ||
+        min > max
+      )
+        throw Error('卡片没有完整的尺寸限制，未能核实范围')
+      return { node, inside: node.bounds[field] >= min && node.bounds[field] <= max, min, max }
+    })
+    const outside = ranges.filter((r) => !r.inside)
+    const axis = field === 'height' ? '高度' : '宽度'
+    const same = ranges.every((r) => r.min === ranges[0]!.min && r.max === ranges[0]!.max)
+    const summary = outside.length
+      ? outside.length +
+        ' 张卡片' +
+        axis +
+        '超出范围，' +
+        outside.map((r) => caption(r.node) + ' ' + r.node.bounds[field] + ' 像素').join('、')
+      : group.length + ' 张卡片' + axis + '均在允许范围内'
+    const interval = same ? '（' + ranges[0]!.min + ' 至 ' + ranges[0]!.max + ' 像素）' : ''
+    return { read: summary + interval, ids: group.map((n) => n.id) }
+  }
   if (intent.op === 'history') {
     const field = intent.field
     const dimension = field === 'width' ? '宽度' : '高度'
@@ -200,6 +230,33 @@ function resolve(board: Board, intent: CanvasIntent, number: (raw: string) => nu
     return { step: { op: 'update', id: node.id, selection: [...board.selectedIds], fields: { title: intent.value } } }
   }
   const { field } = intent
+  if (intent.op === 'nudge') {
+    const node = one(group)
+    const schema = node.capabilities?.fields?.[field]
+    const min = schema?.minimum,
+      max = schema?.maximum
+    const size = node.bounds[field]
+    if (
+      schema?.type !== 'number' ||
+      typeof min !== 'number' ||
+      typeof max !== 'number' ||
+      !Number.isFinite(min) ||
+      !Number.isFinite(max) ||
+      size < min ||
+      size > max
+    )
+      throw Error('未能核实该卡片的尺寸限制')
+    const delta = Math.max(8, Math.min(48, Math.round(size / 10)))
+    const value = Math.max(min, Math.min(max, size + intent.direction * delta))
+    if (value === size) throw Error('卡片已到尺寸限制，未改动')
+    return {
+      step: {
+        op: 'dimensions',
+        changes: validateProposed(board, [{ id: node.id, fields: { [field]: value } }]),
+        selection: [...board.selectedIds],
+      },
+    }
+  }
   const ref = intent.op === 'match' ? one(locate(board, intent.other, undefined, previous)) : undefined
   if (ref && group.includes(ref)) throw Error('参照卡片也在修改范围内，请重新指定范围')
   const shift = intent.op === 'delta' ? intent.direction * number(intent.amount) : 0

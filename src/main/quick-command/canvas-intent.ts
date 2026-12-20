@@ -1,4 +1,4 @@
-import { guardedSize, type Property } from './scene-constraints'
+import { guardedSize, splitConstraint, type Property } from './scene-constraints'
 import { sameLabel, syllables } from './interface-sounds'
 import { spokenOrdinal } from '../../shared/command-navigation'
 
@@ -18,7 +18,9 @@ type Action =
   | { op: 'inspect'; subject: Address; field?: Axis; titleOnly?: true }
   | { op: 'compare'; subject: Address; other: Address; field: Axis }
   | { op: 'match'; subject: Address; other: Address; field: Axis }
-  | { op: 'rename'; subject: Address; value: string }
+  | { op: 'rename'; subject: Address; value: string; keep?:Property[] }
+  | { op: 'within'; subject: Address; field: Axis }
+  | ({ op:'nudge';subject:Address; keep:Property[];bound?:'minimum'|'maximum' } & Dimension)
   | { op: 'set'; field: Axis; subject:Address; amount:string; direction?: number; keep?: Property[] }
   | { op: 'history'; field: Axis; subject: Extract<Address,{kind:'receipt'}> }
   | ({ op: 'delta'; subject: Address; amount: string } & Dimension)
@@ -66,6 +68,33 @@ const lead = /^(?:哎|哦|嗯|好|对了|请你?|你?帮我|麻烦你?|替我|�
 const protectedScope =
   /(其他|其它|别的|其余|剩下|别处|宽高|宽度和高度|尺寸|宽度?|高度?|纵向|横向|标题|位置|名称|名字)(?:的)?(?:内容|卡片|东西|字段)?(?:啥|什么|全|都|也|可|就){0,3}(?:(?:别|不用|不要|不必|不许|无需|不)(?:再|去)?(?:动|改动?|变动?|调整)|(?:保持|维持)(?:不变|原样|原来的?|不动)|照旧|保留)(?:了)?$/u
 
+// A qualitative resize is one bounded step, never a guessed absolute
+// size. Bind one complete target and one axis before reading a direction.
+// "Move up" without an explicit height is not a resize.
+function nudge(raw:string):CanvasIntent|undefined{
+  if (!/[宽高]/u.test(raw) || !/调|拉|放|缩|增|减|变/u.test(raw))return
+  const parsed=splitConstraint(raw)
+  const words=(parsed?.body??raw).normalize('NFKC').replace(/\s+/gu,'').replace(lead,'').replace(tail,'')
+  const limit=/[,。]?(?:(?:但|不过)?(?:别超过|不要超过|不超过|不能超过|不能低于|别低于|不得低于|不要低于|不要超出|别超出|得符合|符合))(?:系统|容许|给定|规定|卡片|允许|该卡片)?的?(宽度?|高度?)?的?(上限|下限|最低限制|最高限制|最大值|最小值)$/u.exec(words)
+  const body=limit?words.slice(0,limit.index):words
+  const change=/^(?:把|将)?(.{1,46}?)的?(宽度?|高度?)(?:再|稍微|略微|给我){0,2}(?:(?:往|朝|向)([上下大小高低宽窄])(?:调|调节|调整|拉)|(?:调|变|拉|放|缩)([大小高低宽窄])|([增减])(?:加|少)?)(?:一?点(?:儿)?|一些|一档|一小点)?$/u.exec(body)
+  if(!change || /(?:缩[大宽高]|放[小低窄])/u.test(body.slice(change[1]!.length)) || /[。?,!]|不|改名|切换|别|没|然后|撤|要不|还是|也许|听|想|试|保持|看看|查|核对|之前|刚才|有人|告诉|说|应该|如果|上次/u.test(change[1]!))return
+  const word=change[3]??change[4]??change[5]!
+  const field=axis(change[2]!)
+  if ((field==='width'?/[高低]/u:/[宽窄]/u).test(word) || (limit?.[1]&&field!==axis(limit[1])))return
+  const direction=/[上大高宽增]/u.test(word)?1:-1
+  const bound=limit?(/下限|最[低小]/u.test(limit[2]!)?'minimum':'maximum'):undefined
+  if(limit && (bound==='minimum' ? direction>0||/超过|超出/u.test(limit[0]) : direction<0||/低于/u.test(limit[0])))return
+  const keep=parsed?.keep??[]
+  if(!keep.every(k=>k==='other'||k===(field==='width'?'height':'width')))return
+  const original=change[1]!
+  const subject=target(original,true)
+  if(!subject || !['name','selection','corner'].includes(subject.kind))return
+  if(subject.kind==='name'&&(subject.side||/^(?:这|那|当前|选中|所有|全部|每|上面|下面|它|他|她)/u.test(subject.name)))return
+  if(subject.kind==='selection'&&(subject.count??1)!==1)return
+  return {op:'nudge',subject,field,direction,keep,bound}
+}
+
 // A preservation clause can narrow a fully specified request. It cannot
 // supply the missing action or turn a withdrawal into permission to edit.
 function literalIntent(raw: string): CanvasIntent | undefined {
@@ -81,6 +110,8 @@ function literalIntent(raw: string): CanvasIntent | undefined {
     .replace(/[\s，、,。！？!?]/gu, '')
     .replace(lead, '')
     .replace(tail, '')
+  const limits=/^(?:查|看|看看|确认|核对|检查)?(?:一?下)?(?:现在|当前|目前)?(?:这|那)?(所有|全部|[一二两三四五六七八1-8])(?:[张个块])?(?:卡片|组件|卡块)的?(宽度?|高度?)(?:是否|是不是)?(?:都|全部)?(?:还)?在(?:各自)?(?:允许|规定|要求|许可|支持)的?(?:区间|范围)(?:之?内|里|中)?(?:吗|不|没|对吗|呢)?$/u.exec(words)
+  if(limits)return {op:'within',field:axis(limits[2]!),subject:{kind:'all',count:spokenOrdinal(limits[1]!)||undefined}}
   const measurement =
     /^(?:读|看|量|查|核实|告诉我)(?:一下|下|一眼)?(?:当前|现在)?选中的?(.{2,28}?)(?:的|现在|当前){0,3}(高度?|宽度?)(?:数值|值)?(?:是|有)?(?:多少|几)(?:个?像素)?(?:呀|呢|啊|来着)?$/u.exec(
       words,
@@ -193,6 +224,8 @@ function literalIntent(raw: string): CanvasIntent | undefined {
       words,
     )
   if (previous) return { op: 'revert', ...diff(previous[1]!) }
+  const relative=nudge(raw)
+  if(relative)return relative
   const size = guardedSize(raw)
   if (size) {
     const named = target(size.label, true)
@@ -285,7 +318,7 @@ function literalIntent(raw: string): CanvasIntent | undefined {
       )
     const phrase = plainName(targetPhrase)
     const name =
-      /^(.{1,26}?)(?:的)?(?:主?标题|名称|名字)(?:更改|修改|改|换|设[置]?)(?:为|成)([\p{L}\p{N}]{2,46})$/u.exec(
+      /^(.{1,26}?)(?:的)?(?:主?标题|名称|名字|名)(?:更改|修改|改|换|设[置]?)(?:为|成)([\p{L}\p{N}]{2,46})$/u.exec(
         plainName(head),
       )
     if (
@@ -299,6 +332,16 @@ function literalIntent(raw: string): CanvasIntent | undefined {
     )
       return
     const subject = target(name[1]!)
+    if (!subject && protectedBoth && /的(?:主?标题|名字?|名称)(?:更改|修改|改|换|设置?)(?:为|成)/u.test(head)) {
+      const exact = target(name[1]!, true)
+      if (
+        exact?.kind === 'name' &&
+        !exact.side &&
+        !/^(?:选中|当前|所选|第|这|那|所有|全部|刚才|之前|刚刚|上次|上面|下面|它|他|她)/u.test(exact.name) &&
+        !/不|改|别|然后|删除|复制|停|取消|同时|换|不对|撤|再|原样|维持|保持/u.test(name[2]!)
+      )
+        return { op: 'rename', subject: exact, value: name[2]!, keep: ['height', 'width'] }
+    }
     if (subject?.kind === 'corner' || (subject?.kind === 'selection' && (subject.count ?? 1) === 1))
       return { op: 'rename', subject, value: name[2]! }
   }
