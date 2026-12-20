@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { percentageChange, percentages, replacePercentage } from './slide-percentage'
 import { spokenOrdinal } from '../../shared/command-navigation'
 import type { TextAdjustment } from '../presentation/voice-format'
 import { formatProperties, spokenTypeface } from '../presentation/voice-format'
@@ -14,7 +15,7 @@ export type SlideAdjustment = Address & {
   replacement?: string
   source?: string
   witness?: string
-  count?: { from: number; to: number; unique: boolean }
+  count?: { from: number; to: number; unique: boolean; percent?: true }
 }
 
 const address =
@@ -114,14 +115,15 @@ function split(raw: string) {
     /^(?:里(?:面)?的?|中的?|的)([\d一二两三四五六七八九十]{1,3}),?(?:改[为成到]|替换[为成]|换[为成]|调[成到]|写成)([\d一二两三四五六七八九十]{1,3})$/u.exec(
       body,
     )
-  if (number) {
-    const from = spokenCount(number[1]!),
-      to = spokenCount(number[2]!)
-    if (!from || !to || from === to) return
+  const percent = percentageChange(body)
+  if (number || percent) {
+    const from = percent?.from ?? spokenCount(number![1]!),
+      to = percent?.to ?? spokenCount(number![2]!)
+    if (from === undefined || to === undefined || from === to) return
     return {
       target,
       format,
-      count: { from, to },
+      count: { from, to, ...(percent && {percent: true as const}) },
       exactSide: !column || region[0] === column[0],
       phoneticSide: !column || sameLabel(column, region),
       exactFormat: !/下画线|射成|写体/u.test(words),
@@ -209,13 +211,14 @@ export function planAdjustment(doc: WorkDocument, query: SlideAdjustment) {
   const previous: string = hit.field.text
   let text = query.replacement ?? previous
   if (query.count) {
-    const { from, to, unique } = query.count
+    const { from, to, unique, percent } = query.count
+    const tokens = percent ? percentages : countTokens
     if (
       unique &&
-      page.elements.some((e, i) => i !== hit.index && e.role === query.role && countTokens(e.text, from).length > 0)
+      page.elements.some((e, i) => i !== hit.index && e.role === query.role && tokens(e.text, from).length > 0)
     )
       throw Error(missing)
-    const updated = replaceCount(previous, from, to)
+    const updated = (percent ? replacePercentage : replaceCount)(previous, from, to)
     if (!updated) throw Error(missing)
     text = updated
   }

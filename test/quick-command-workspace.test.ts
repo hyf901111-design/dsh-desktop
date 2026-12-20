@@ -4935,3 +4935,25 @@ it('binds a heard row locator only with a literal axis and no conflicting live r
     expect(x.snapshot()).toEqual(before)
   }
 })
+
+it('replaces only the stated rate in one column and maintains the source writing convention', async () => {
+  const f = trainingSlides()
+  const deck = f.after()
+  const west = deck.slides[2]!.elements.find((e) => e.id === 'west')!
+  west.content = west.content!.replace('新员工数为 72 人', '覆盖率达百分之六十四点五，完成复核')
+  f.presentation.save(key, f.presentation.read(key).revision, deck, true)
+  const before = f.view(2)
+  await f.say('把第3页左栏正文的64.5%改为70%就好。', '把第三页左蓝正文里百分之六十四点五改成百分之七十')
+  expect(f.view(2)).toEqual(before.map((x) => ({ ...x, text: x.text.replace('百分之六十四点五', '百分之七十') })))
+  const saved = f.after()
+  for (const text of [
+    '把第三页左栏正文里的70%换成65',
+    '第三页左栏正文中百分之六十改为百分之六十五',
+    '把第三页左栏正文里的70%改成60%到65%',
+    '把第三页左栏正文的70%改成65%然后再改一下备注',
+  ])
+    await expect(f.say(text)).rejects.toThrow()
+  await expect(f.say('第三页左栏正文的70%改成65%', '第三页左栏正文的70%改成68%')).rejects.toThrow()
+  expect(f.after()).toEqual(saved)
+  expect(f.model).not.toHaveBeenCalled()
+})

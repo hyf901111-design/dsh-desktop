@@ -18,6 +18,7 @@ import {headerRead,type HeaderRead} from './inspect-headers'
 import { answerChange, valueCheck, valueProof, type ValueCheck, type ValueReceipt } from './table-receipt'
 import { pairedRewording, type Rewording } from './slide-rewording'
 import { creationBrief, pairedCreation } from './spoken-deck-brief'
+import { percentageFragment } from './slide-percentage'
 import { adjustmentCue, pairedAdjustment, type SlideAdjustment } from './slide-adjustment'
 import { possessiveWitness, rankWitness, readWitness, tableControl, tableRequest, type TableRequest } from './table-request'
 import { isDeepStrictEqual } from 'node:util'
@@ -408,6 +409,7 @@ export class WorkspaceRunner {
           return
         return { ...scope, adjustment, protectSlide: true }
       }
+      if (!inquiryOnly(request) && (percentageFragment(request.text) || percentageFragment(request.local ?? ''))) return
       // Do not let unsupported formatting in a compound assignment become part of the slide text.
       const compoundStyle = /(?:标题|正文|内文).{0,16}(?:改[成为]|替换[成为]|换[成为]|写成).+(?:字体|字号|字重|颜色|字间距|行距|文字|字)(?:给我|再|稍微|也|要|帮我|顺便)*(?:调|增|缩|改|加|减|放|变|换|弄|设)/u
       if (!inquiryOnly(request) && (compoundStyle.test(request.text) || compoundStyle.test(request.local ?? ''))) return

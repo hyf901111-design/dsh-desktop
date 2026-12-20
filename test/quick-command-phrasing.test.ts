@@ -239,3 +239,13 @@ it('keeps pauses at creation word boundaries separate from punctuation in the to
   expect(pairedCreation(a.replace('。制作','。算了制作'),b,true)).toBeUndefined()
   expect(pairedCreation(a.replace('5页','5。1页'),b,true)).toBeUndefined()
 })
+
+it('checks a whole percentage, rejects duplicate and partial operands, and retains spacing', async () => {
+  const { replacePercentage } = await import('../src/main/quick-command/slide-percentage')
+  expect(replacePercentage('占比为 12.5 ％。', 12.5, 0)).toBe('占比为 0 ％。')
+  expect(replacePercentage('百分之一百', 100, 2.03)).toBe('百分之二点零三')
+  expect(replacePercentage('报名率百分之零。', 0, 100)).toBe('报名率百分之一百。')
+  for (const s of ['−8%', '18%', '0.8%', '百分之八十', '百分之八，8%', '8%至15%', '8个百分点', '负百分之八']) {
+    expect(replacePercentage(s, 8, 25)).toBeUndefined()
+  }
+})
