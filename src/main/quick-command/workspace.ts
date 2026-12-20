@@ -327,7 +327,7 @@ export class WorkspaceRunner {
       const section = slideRequest(request.text)
       const other = slideRequest(request.local ?? '')??corroboratingColumnRead(section,request.local??'')
       if (section || other) {
-        const write = section?.kind === 'point' || section?.kind === 'font' || section?.kind === 'fieldCopy'
+        const write = section?.kind === 'point' || section?.kind === 'font' || section?.kind === 'fieldCopy' || section?.kind==='order'
         if (
           !section ||
           ((write || request.local) && !isDeepStrictEqual(section, other)) ||

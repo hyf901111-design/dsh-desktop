@@ -3590,3 +3590,33 @@ it('reports actual heading lengths and a missing threshold instead of assuming a
   expect(f.after()).toEqual(before)
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it('resolves swap and relative movement against one stable numbered list and retains its typography', async () => {
+  const f = trainingSlides()
+  const before = f.view(3)
+  const list = () => f.view(3).find((t) => t.id === 'tasks')!
+  const [a, b, c] = list()
+    .text.split('\n')
+    .map((t) => t.slice(3))
+  await f.say('帮我把第四页第一项跟最后一项对调一下', '把第4页、第一条与最后一条互换位置')
+  expect(list().text).toBe('1. ' + c + '\n2. ' + b + '\n3. ' + a)
+  await f.say('请将第四页倒数第二项移到最后一项后面')
+  expect(list().text).toBe('1. ' + c + '\n2. ' + a + '\n3. ' + b)
+  await f.say('把第4页第一条挪到第三条')
+  expect(f.view(3)).toEqual(before)
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('does not move any list item on an unclear position, missing range, withdrawn or mismatched order', async () => {
+  const f = trainingSlides()
+  const deck = f.after()
+  for (const [phrase, heard] of [
+    ['把第四页第一项和第五项对调'],
+    ['把第4页最后一条和第三条互换'],
+    ['把第四页第一条和第二条换一下，算了'],
+    ['把第四页第一项放到第三项前面', '把第四页第一项放到第三项后面'],
+    ['把第四页第一项移到第二项', '把第三页第一项移到第二项'],
+    ['帮我确认第四页第一条和第二条要不要换一下'],
+  ] as const)
+    await expect(f.say(phrase, heard ?? phrase)).rejects.toThrow()
+  expect(f.after()).toEqual(deck)
+})

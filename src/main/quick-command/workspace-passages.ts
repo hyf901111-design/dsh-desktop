@@ -142,6 +142,31 @@ async function revise(line: string, request: Point, ask: (prompt: string) => Pro
     throw Error('无法确认改写结果，原文未改')
   return value
 }
+function reorder(items: Item[], request: Extract<SlideRequest, { kind: 'order' }>, slideId: string): Result {
+  const bodies = items.filter((t) => t.field.role === 'body')
+  const target = bodies[0],
+    lines = target && list(target.field)
+  if (bodies.length !== 1 || !target || target.field.locked || !target.field.style || !lines)
+    throw Error('需要一组可编辑、编号连续的条目，请说清页码和栏目')
+  const offset = (n: number) => (n > 0 ? n - 1 : lines.length + n)
+  const i = offset(request.source),
+    j = offset(request.destination)
+  if (i === j || !lines[i] || !lines[j]) throw Error('两条的位置重复或超出列表，未换序')
+  const values = lines.map((r) => r.content)
+  const item = values[i]!
+  if (request.relation === 'swap') {
+    values[i] = values[j]!
+    values[j] = item
+  } else {
+    values.splice(i, 1)
+    const at = request.relation === 'at' ? j : j - Number(i < j) + Number(request.relation === 'after')
+    values.splice(at, 0, item)
+  }
+  const text = lines.map((r, i) => r.marker + values[i]).join('\n')
+  if (text === target.field.text) throw Error('条目已在所说的位置，未作修改')
+  return { operations: [{ op: 'text', slideId, elementId: target.id, text }] }
+}
+
 async function changePoint(
   items: Item[],
   request: Point,
@@ -242,8 +267,9 @@ export async function resolveSlideRequest(
         '」',
     }
   }
-  if (request.kind === 'point' || request.kind === 'font') {
+  if (request.kind === 'point' || request.kind === 'font'||request.kind==='order') {
     if (page.design?.legal) throw Error('该页是模板风险或免责声明，已保留原文')
+    if(request.kind==='order')return reorder(items,request,slideId)
     return request.kind === 'font' ? columns(page, items, slideId) : changePoint(items, request, slideId, ask)
   }
   // Retrieve explicit evidence, never a neighbouring column, a page

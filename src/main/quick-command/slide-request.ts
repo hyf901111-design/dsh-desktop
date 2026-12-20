@@ -15,6 +15,7 @@ export type SlideRequest = Location &
     | { kind: 'quantity' | 'relation'; subject: string }
     | { kind: 'audience'; subject: string; purpose: string }
     | { kind: 'font' }
+    | { kind:'order'; relation:'swap'|'before'|'after'|'at'; source:number; destination:number }
     | { kind: 'point'; index: number; protect?: number; value: string; rewrite: boolean }
   )
 const prefix =
@@ -35,6 +36,32 @@ function itemIndex(ordinal: string) {
   if (ordinal.startsWith('最后')) return -1
   const n = spokenOrdinal(ordinal.replace(/^(?:倒数第?|第)/u, ''))
   return n && ordinal.startsWith('倒数') ? -n : n
+}
+// Ordinals refer to entries in one verified list. The editor resolves
+// negative offsets after checking the live sequence, never before it.
+const entry = '((?:最后[这那]?(?:一|1)?|(?:倒数第?|第)[一二两三四五六七八九十\\d]{1,3}))(?:条|项|点)'
+const exchange = new RegExp(
+  '^(?:把|将)?' +
+    entry +
+    '(?:和|与|跟|同|以及|、)' +
+    entry +
+    '(?:这两[条项点])?(?:的?顺序|的?位置)?(?:给我|帮我)?(?:交?换一?下|对调|换个位置|互换|调换|交换|颠倒)(?:一下|下|顺序|位置)?$',
+  'u',
+)
+const placeItem = new RegExp(
+  '^(?:把|将)?' + entry + '(?:挪|调|移|移动|调整|放|排|挪动)(?:在|到|至)' + entry + '(?:的?([前后])(?:面|边)?)?$',
+  'u',
+)
+function order(tail: string) {
+  const text = tail.replace(/^、/u, '').replace(/,/gu, '')
+  const pair = exchange.exec(text)
+  const m = pair ?? placeItem.exec(text)
+  if (!m) return
+  const source = itemIndex(m[1]!),
+    destination = itemIndex(m[2]!)
+  if (!source || !destination || source === destination || Math.abs(source) > 40 || Math.abs(destination) > 40) return
+  const relation = pair ? 'swap' : m[3] === '前' ? 'before' : m[3] === '后' ? 'after' : 'at'
+  return { kind: 'order', relation, source, destination } as const
 }
 const quote = /^(?:“([^“”]+)”|「([^「」]+)」|"([^"]+)")$/u
 const opFont =
@@ -86,6 +113,10 @@ export function slideRequest(raw: string): SlideRequest | undefined {
   const area = hit[2] === '左' ? ('left' as const) : hit[2] === '右' ? ('right' as const) : undefined
   const tail = words.slice(hit[0].length)
   if (!tail) return
+  if(!neg.test(tail)&&!/[?？吗呢]|看|查|问|能否|核对|确认|告诉|是否|可以|建议|打算/u.test(compact)){
+    const move=order(tail)
+    if(move)return {...move,page,area}
+  }
   if (!neg.test(tail) && !edit.test(tail)) {
     // A request to quote a numbered point is not an instruction to
     // carry out any verb embedded in the point itself.
