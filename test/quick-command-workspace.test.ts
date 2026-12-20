@@ -4047,3 +4047,38 @@ it('checks the currently visible dependency chain, respecting overwritten formul
   expect(() => check([tab], [write('=IF(A3=1,"B4 is a name","none")')])).not.toThrow()
   expect(() => check([tab, { name: '测试', sheetId: 'k', samples: [] }], [write('=测试!B4+2')])).not.toThrow()
 })
+
+it.each([false, true])('grounds count and stock nouns in a unique item family, rotated %s', async (rotated) => {
+  const f = spokenMatrix(
+    [
+      ['仓库分类', '织布机存量', '维修件剩余量', '工时'],
+      ['春溪厂', 9, 12, 8],
+      ['山石厂', 18, 14, 7],
+      ['芦苇厂', 20, 40, 21],
+    ],
+    rotated,
+  )
+  await f.say('把山石厂的织布机数量改成十三', '把山石厂的织布机数量改成13')
+  await f.say('把春溪厂的维修件数量减去六个', '把春溪厂的维修件数量减去6个')
+  expect(await f.say('算一下所有仓库的维修件加起来一共多少')).toContain('60')
+  expect(await f.say('春溪厂的维修件剩余量是多少')).toContain('6')
+  expect(await f.say('查一下山石厂的织布机存量')).toContain('13')
+  const before = f.snapshot()
+  await expect(f.say('把春溪厂的工时增加三个')).rejects.toThrow()
+  await expect(f.say('把山石厂的织布机数量改成十二', '把山石厂的织布机数量改成二十')).rejects.toThrow()
+  await expect(f.say('把芦苇厂的织布机数量减去三个', '把芦苇厂的织布机数量减去三件')).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('does not silently choose a stock measure when the same item has another column', async () => {
+  const f = spokenMatrix([
+    ['库房', '织布机库存量', '织布机入库数', '工时'],
+    ['春溪厂', 9, 12, 8],
+    ['山石厂', 18, 14, 7],
+    ['芦苇厂', 20, 40, 21],
+  ])
+  const before = f.snapshot()
+  await expect(f.say('把山石厂的织布机数量改成十三')).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  expect(f.model).not.toHaveBeenCalled()
+})

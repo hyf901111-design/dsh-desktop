@@ -271,10 +271,14 @@ export function tableRequest(input: string): TableRequest | undefined {
         (_m, op: string, n: string) => (op === '加' ? '加上' : '减去') + n,
       )
     : content
+  // "个" can follow a fully articulated delta as well as a short one.
+  // Require a whole named intersection. Preserve actual units and scales.
+  const counted = !unit && !guard && !limit &&
+    /^[\p{L}·_.\d]{2,36}的[\p{L}·_.\d]{2,32}?(?:增加|加上|减去|减少|减掉)[零一二三四五六七八九十两百千\d]{1,16}个$/u.test(values)
   const group = !limit && distribute(values)
   if (group) return {kind:'numbers', ...group, ...(unit && {unit}), ...(guard && {protect:guard[1]})}
   if(content.includes('别'))return
-  const parts = assignments(values)
+  const parts = assignments(counted ? values.slice(0, -1) : values)
   if (!parts.length || parts.length > 6 || (limit||unit)&&parts.length!==1) return
   const changes: Change[] = []
   for (const part of parts) {
@@ -293,5 +297,5 @@ export function tableRequest(input: string): TableRequest | undefined {
     changes.push({ target: m[1]!, op, amount, ...limit&&{limit} })
   }
   if (!guard && changes.length === 1 && !changes[0]!.target.includes('的')) return
-  return { kind: 'numbers', changes, ...(unit && {unit}), ...(guard && { protect: guard[1] }) }
+  return { kind: 'numbers', changes, ...(counted ? {unit: '个'} : unit && {unit}), ...(guard && { protect: guard[1] }) }
 }

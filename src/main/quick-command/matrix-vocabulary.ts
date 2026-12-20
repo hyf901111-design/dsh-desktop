@@ -17,7 +17,15 @@ export function queryDimension(name: string, label: string) {
     return false
   return Array.from(words.segment(name)).at(-1)?.segment === label
 }
+// A generic "quantity" may refer to the remaining stock of one
+// item, never to an arbitrary amount, movement, cost or capacity.
+function stockItem(header: string) {
+  const stem = /^(\p{Script=Han}{2,16}?)(?:库存量?|剩余量|结存量|存量|余量)$/u.exec(header)?.[1]
+  if (stem && !/(?:总|净|可用|额定|预估|预计|历史|期初|期末|上期|本期|当期|计划|冻结|安全|最高|最低|平均)$/u.test(stem)) return stem
+}
 export function metricForms(name: string, category: string | undefined, readOnly: boolean) {
+  const item = stockItem(name)
+  if (item) return [name, item + '数量', item + '数', item + '数目', ...(readOnly ? [item] : [])]
   // Count nouns with no written classifier are common column names.
   // Only allow the optional classifier for a read, retaining the full
   // suffix in the ambiguity check if a second column spells it out.
@@ -101,6 +109,11 @@ export function namedTerm(
       const sounds = sameSound && left.length === literal.length && gridSound(literal, false) === tone
       if (written || sounds) choices.add(i)
       if (literal === word) continue
+      const item = axis === 'measures' && (written || sounds) && stockItem(word)
+      if (item) {
+        if (names.measures.some((other) => other !== word && other.startsWith(item))) return null
+        if (editing && (!anchored || left !== literal || right !== literal)) return null
+      }
       if (
         (written && (left === right || sounds)) ||
         (sounds &&
@@ -128,7 +141,7 @@ export function namedTerm(
 export function bindUnit(input: TableRequest, headers: string[]): TableRequest {
   if (input.kind !== 'numbers' || !input.unit) return input
   const unit = input.unit
-  const integral = /^(人|件|台|份|张|套|箱|单|辆|名|本|次|位|席)$/u.test(unit)
+  const integral = /^(个|人|件|台|份|张|套|箱|单|辆|名|本|次|位|席)$/u.test(unit)
   const token = (u: string) => (u === '名' || u === '位' ? '人' : u)
   const changes = input.changes.map((change) => {
     const [record, measure, ...more] = change.target.split('的')
@@ -142,6 +155,8 @@ export function bindUnit(input: TableRequest, headers: string[]): TableRequest {
       if (tagged) return token(tagged[2] ?? tagged[3]!) === token(unit) && (tagged[1] === measure || name === measure)
       if (measure !== name) return false
       if (token(unit) === '人') return /(?:人数|队员数|员工数|学员数|成员数|学生数|顾客数|乘客数|报名者数)$/u.test(name)
+      if (unit === '个')
+        return /(?:数量|数目|件数|个数|单数|人数|座位数|台数|份数|箱数|笔数|辆数|册数|订单数)$/u.test(name) || !!stockItem(name)
       if (integral && name.endsWith(unit + '数')) return true
       return false
     })
