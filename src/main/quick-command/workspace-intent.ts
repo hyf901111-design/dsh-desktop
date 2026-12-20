@@ -1,6 +1,7 @@
 // This is local *admission*, never an edit plan. It limits what a live
 // microphone may forward. Applications, targets, fields and operations are
 // resolved separately against the capabilities of the visible document.
+import {valueCheck} from './table-receipt'
 import { gridInspection } from './grid-inspection'
 import { deckCheck } from './editor-inspection'
 import { clientCommands, spokenOrdinal } from '../../shared/command-navigation'
@@ -90,7 +91,7 @@ export function workCandidate(raw:string, mode?:string) {
   // itself. Its nouns need not occur in a dictionary of UI controls.
   const analysis=workMode(mode)&&(directive.test(words)||inspection.test(words))&&inquiryOnly({text:words})
   if(deckCheck(raw))return mode==='presentation'
-  if(gridInspection(raw))return mode==='spreadsheet'
+  if(valueCheck(raw)||gridInspection(raw))return mode==='spreadsheet'
   if(mode==='presentation'&&recentText(words,true))return true
   if(mode==='spreadsheet'&&(tableRequest(words)||rankWitness(words)||cellStyle(words.replace(/\s+/gu,''),true)))return true
   if(tableControl(words))return false
@@ -121,6 +122,7 @@ const change = /写|做|起草|制[作成]|创建|新建|建一|生成|设计|�
 // Questions about the process and read-only limits always win.
 const artifact = /(?:画|绘制|做|生成|创建|添加|插入|制成)(?:出|个|一[个张份]|成|一下)?[^，。！？?]{0,8}(?:图表|柱状图|条形图|饼图|折线图|散点图|环形图|幻灯片|演示文稿|工作表)|(?:在|填入|写入|放到|放在)(?:第[一二三四五六七八九十百\d]+[列行]|[A-Z]{1,3}[1-9]\d*)(?:中|上|里)?(?:用|写|填|插入|设置|放)(?:入|上|个|一个)?公式/iu
 export function inquiryOnly(request:WorkRequest) {
+  if(valueCheck(request.text)||request.local&&valueCheck(request.local))return true
   if(deckCheck(request.text)||request.local&&deckCheck(request.local))return true
   if (tableRequest(request.text)?.kind==='inquiry'||request.local&&tableRequest(request.local)?.kind==='inquiry')return true
   if(recentText(request.text,true)||request.local&&recentText(request.local,true))return true

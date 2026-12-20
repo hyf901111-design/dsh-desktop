@@ -14,6 +14,7 @@ import { distributiveEdit } from './table-distribution'
 import { attemptedHeader } from './table-constraints'
 import { recentText, type TextReceipt, type TextCheck } from './recent-text'
 import { cellStyle } from './table-appearance'
+import { answerChange, valueCheck, valueProof, type ValueCheck, type ValueReceipt } from './table-receipt'
 import { rankWitness, tableControl, tableRequest, type TableRequest } from './table-request'
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
@@ -52,6 +53,7 @@ export type WorkScope = {
   tableRequest?:TableRequest
   tableWitness?:TableRequest
   readSet?: ReadSet
+  valueCheck?: ValueCheck
   office?:OfficeReference
   mode:WorkMode
   intent:'create'|'edit'|'read'|'undo'
@@ -78,7 +80,7 @@ export type WorkScope = {
   appendLocal?:string
 }
 type FirstSlide = {id:string; selection:number; submitted:number; verified:number}
-type LastEdit = {initial?:FirstSlide;textReceipt?:TextReceipt; binding: WorkBinding; revision: string|number; actionId?:string; summary:string; sheetId?:string
+type LastEdit = {valueReceipt?:ValueReceipt;initial?:FirstSlide;textReceipt?:TextReceipt; binding: WorkBinding; revision: string|number; actionId?:string; summary:string; sheetId?:string
   actions:string[]; fields:string[]; chartId?:string; series?:string; pageCount?:number; undoKinds?:string[]}
 const editorSelection=/选区|选中的?|框选|圈选|选定|\bselect(?:ion|ed)\b/iu
 const previousEdit=/刚才|刚刚|刚做|上一步|上一条|\b(?:just (?:added|created)|previous edit)\b/iu
@@ -225,6 +227,14 @@ export class WorkspaceRunner {
        confirmedTemplateBrief(request.text,request.local))
       return parseScope('{"intent":"create","mode":"presentation"}',request)
     if(mode==='spreadsheet'){
+      const check=valueCheck(request.text)
+      const witness=request.local&&valueCheck(request.local)
+      if(check||witness){
+        if(!check||request.local&&(!witness||valueProof(check)!==valueProof(witness)))return
+        const scope=parseScope('{"intent":"read"}',request)
+        if(scope && !scope.selected&&!scope.ranges.length)return {...scope,valueCheck:check}
+        return
+      }
       // Parse nouns and operands before acquiring the editor. Bind to
       // actual headers only once we hold the document revision.
       const candidate = tableRequest(request.text)
@@ -727,6 +737,15 @@ export class WorkspaceRunner {
               JSON.stringify(position.element)!==JSON.stringify(current.element))
               throw Error('文档或选区已变化，请重新下达指令')
           }
+          if(scope.valueCheck){
+            await confirm()
+            const receipt=last?.valueReceipt
+            if(!receipt||!last||epoch!==this.undoEpoch||!position.sheetId||position.sheetId!==last.sheetId||
+              position.revision!==last.revision||doc.revision!==last.revision||position.range!==receipt.range||
+              position.selectionVersion!==receipt.selection)throw Error('表格或选区已有变化，请说明要核对的单元格')
+            const sheet=doc.view.sheets?.find((s:{sheetId:string})=>s.sheetId===position.sheetId)
+            return answerChange(scope.valueCheck,receipt,sheet?.samples?.[0])
+          }
           if(scope.intent==='undo'){
             if(!last||last.revision!==doc.revision||epoch!==this.undoEpoch)throw Error('当前版本没有可撤销的 Siren 操作')
             if(scope.mode==='spreadsheet'){
@@ -796,6 +815,8 @@ export class WorkspaceRunner {
             if(firstId && firstId!==position.slideId && position.selectionVersion!==undefined &&
                this.last && this.last.revision===receipt.revision && epoch===this.undoEpoch)
               this.last.initial={id:firstId,selection:position.selectionVersion+1,submitted,verified:Date.now()}
+            if(plan.cellProof?.deltas&&this.last&&this.last.revision===receipt.revision&&epoch===this.undoEpoch)
+              this.last.valueReceipt={edits:plan.cellProof.deltas,range:position.range,selection:position.selectionVersion,expires:Date.now()+30_000}
             const single=plan.args.operations.length===1?plan.args.operations[0]:undefined
             if(single&&this.last&&this.last.revision===receipt.revision&&epoch===this.undoEpoch){
               if(single.op==='text'&&scope.mode==='presentation'&&single.slideId&&single.elementId){

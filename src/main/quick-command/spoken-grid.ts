@@ -1,3 +1,4 @@
+import { countedQuestion } from './office-speech'
 import { numberLimit, type Test } from './table-constraints'
 import type { Inquiry } from './table-inquiry'
 
@@ -5,7 +6,7 @@ import type { Inquiry } from './table-inquiry'
 // and an aggregate. No nouns from the workbook are known here. All names
 // (including the category) are verified again against the live matrix.
 const prefix =
-  /^(?:[嗯哎,]|请你?|麻烦你?|帮忙|劳驾|帮我|给我|替我|现在|接下来|顺便|顺手|再|先|那就|那么|我想知道|告诉我|查一?查|看一?看|找一?找|比一?比|算一?算|核对|对比|比较|统计|计算|数一?数|数下|[比查找看算]|一下|下(?=这|那|所有|全部)|当前这张表[中里]?|表格?[中里]|把|将){0,12}/u
+  /^(?:[嗯哎,]|请你?|麻烦你?|帮忙|劳驾|帮我|给我|替我|现在|接下来|顺便|顺手|再|先|那就|那么|我想知道|告诉我|查一?查|看一?看|找一?找|比一?比|算一?算|核对|对比|比较|统计|计算|数一?数|数一?下|[比查找看算]|一下|下(?=这|那|所有|全部)|当前这张表[中里]?|表格?[中里]|把|将){0,12}/u
 const refuse =
   /[;:：\n]|写入|填|筛选|选[区中]|格式|高亮|标[出注记]|新建|创建|生成|替换|改|设置|上一|其他|其它|除[了去]|加上|减[少掉去]|增加|然后|顺带|点击|打开|删除|清空|选择|保留|操作|换成|撤|(?<![分识类])别|不要|不想|暂停|等一|算了|如果|或者|还是|问我|刚才|告诉他|曾经|说|明天|昨天|今天|排序|前[一二三四五六七八九十\d]|公式|第.{1,4}[行列]|图表|百分[之点]|金额单位|换算|[a-z]\d/iu
 const noun = /^[\p{L}\d_·.-]{1,32}$/u
@@ -45,7 +46,24 @@ function clause(raw: string): Test | undefined {
   if (limit) return { field, limit }
 }
 export function gridConditions(words: string) {
-  const parts = words.split(/(?:并且|同时|而且|且|还(?:要)?|并|以及|和|、)/u)
+  // Retain each independent limit when punctuation or the conjunction
+  // disappears. Split only after a complete bound, never between digits.
+  const parts = words.split(/(?:并且|同时|而且|且|还(?:要)?|并|以及|和|、)/u).flatMap((term) => {
+    if (clause(term)) return [term]
+    const segments = term.split(
+      /(?<=以上|以下|以内)|(?<=[一二三四五六七八九十两百千零\d])(?![一二三四五六七八九十两百千万亿零点负\d]|以[上下内])(?=[\p{Script=Han}])/u,
+    )
+    const result: string[] = []
+    let fragment = ''
+    for (const segment of segments) {
+      fragment += segment
+      if (clause(fragment)) {
+        result.push(fragment)
+        fragment = ''
+      }
+    }
+    return fragment || result.length < 2 ? [term] : result
+  })
   if (parts.length < 1 || parts.length > 4) return
   const conditions: Test[] = []
   for (const term of parts) {
@@ -104,7 +122,9 @@ export function spokenGrid(text: string): Inquiry | undefined {
     .replace(/(?<!\d)[,。]|[,。](?!\d)/gu, '')
     .replace(/[。!?吧啊呀呢呗啦哦]+$/u, '')
     .replace(/(?:计算|统计|[比算查看找]|对比|比较)一下/u, (m) => m.slice(0, -2))
-  const body = words.replace(/^(.*?(?:比较|对比|[查找看算比]))下/u, '$1').replace(prefix, '')
+  const body = (countedQuestion(words) ?? words)
+    .replace(/^(.*?(?:比较|对比|[查找看算比]))下/u, '$1')
+    .replace(prefix, '')
   if (!body || /[,。]/u.test(body)) return
   const cmp = maximum.exec(body)
   if (cmp) {

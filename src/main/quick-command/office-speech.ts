@@ -40,3 +40,21 @@ export function measurementCue(requested: string, name: string) {
   const sound = gridSound(name, false)
   return !!sound && cues.some((w) => w.length === name.length && gridSound(w, false) === sound)
 }
+
+// A leading two-syllable request can run into the first field name.
+// This is a read cue, not authority to edit or to choose a field.
+// The aggregate question must stand on its own without that cue.
+const countHeads = ['数下', '数数', '算下', '算算', '统计', '查下', '看看', '看下', '找下', '查查', '核对'].map((s) =>
+  gridSound(s, false),
+)
+export function countedQuestion(input: string) {
+  if (
+    input.length < 9 ||
+    input.length > 105 ||
+    !/(?:几|多少)[个条笔组家种项名批位台行列][?？。!！呀呢啊]*$/u.test(input)
+  )
+    return
+  if (!/(?:以上|以下|于|超过?|不足|至少|达到|不到|以内)/u.test(input)) return
+  const head = gridSound(input.slice(0, 2), false)
+  return head && countHeads.includes(head) ? input.slice(2) : undefined
+}

@@ -1,3 +1,4 @@
+import {valueProof,valueCheck} from './table-receipt'
 import { finishGridProof, gridProof, pendingGridInspection } from './grid-inspection'
 import { isDeepStrictEqual } from 'node:util'
 import { corroboratingColumnRead, slideRequest } from './slide-request'
@@ -151,6 +152,8 @@ export function sameDeckCheck(raw: string, witness: string) {
 export function inspectionProof(raw: string) {
   const check = deckCheck(raw)
   if (check) return 'presentation:' + JSON.stringify(check)
+  const change=valueCheck(raw)
+  if(change)return 'spreadsheet:receipt:'+valueProof(change)
   return gridProof(raw)
 }
 

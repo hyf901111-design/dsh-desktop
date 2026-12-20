@@ -1,3 +1,4 @@
+import type {CellDelta} from './table-receipt'
 import { alignTableNames } from './table-agreement'
 import { evaluateInquiry, type ReadSet } from './table-inquiry'
 import { address, parseRange, type CellFormat } from '../../shared/spreadsheet/workbook'
@@ -17,6 +18,7 @@ type Field = { name: string; key: string; index: number }
 type Format = {op:'format';sheetId:string;range:string;format:CellFormat}
 type Write = { op: 'write'; sheetId: string; range: string; cells: [[number | string]] }
 export type CellProof = {
+  deltas?:CellDelta[]
   sheetId: string
   range: string
   formulas: { r: number; c: number; formula: string }[]
@@ -315,8 +317,9 @@ export async function resolveTableRequest(
     }
     let prior: Field | undefined
     const seen = new Set<string>()
+    const deltas:CellDelta[]=[]
     const operations = request.changes.map((change) => {
-      const { row, source, ref } = find(change.target, prior)
+      const { row, source, ref,r,c } = find(change.target, prior)
       prior = row
       if (seen.has(ref)) throw Error('同一单元格出现了两次，请再确认要改的值')
       seen.add(ref)
@@ -338,8 +341,10 @@ export async function resolveTableRequest(
       )
         throw Error('不能精确表示修改后的数字，未修改')
       if(change.limit&&!satisfies(value,change.limit))throw Error('结果不满足指定的数值限制，整组未修改')
+      deltas.push({ref,row:r,column:c,axis:tab.table!.seriesBy,before:source.value,after:value})
       return write(ref, value)
     })
+    proof.deltas=deltas
     if (request.protect !== undefined) {
       const column = request.protect ? one(fields(request.protect)) : undefined
       for (const metric of column ? [column] : metricsByName)

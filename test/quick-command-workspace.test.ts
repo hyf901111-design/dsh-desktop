@@ -3257,3 +3257,54 @@ it('requires an exact record and stable measure stem for a single tone differenc
   expect(f.snapshot()).toEqual(before)
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it.each([false, true])('uses verified values only for an immediate delta check, transposed %s', async (transpose) => {
+  const f = shipmentTable(transpose)
+  await f.say('把华柳区的计划量改成十八')
+  const saved = f.snapshot()
+  expect(await f.say('上一步改的那个数原来是多少')).toMatch(/华柳区的计划量.*21.*18.*减少 3/)
+  expect(await f.say('刚刚改的华柳区计划量前后差多少', '刚刚改的华柳区计化量前后差多少')).toMatch(/减少 3/)
+  await expect(f.say('你刚才改的紫竹区的计划量差了多少')).rejects.toThrow()
+  await expect(f.say('上一步改的计划量差多少', '上一步改的交付量差多少')).rejects.toThrow()
+  expect(f.snapshot()).toEqual(saved)
+  f.spreadsheet.save(
+    key,
+    saved.revision,
+    applyOperations(saved.workbook!, [{ op: 'write', sheetId, range: 'B2', cells: [[48]] }]),
+  )
+  await expect(f.say('上一步改的那个数是从多少到多少')).rejects.toThrow()
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('disambiguates a batch using a whole label and leaves the matched batch undoable', async () => {
+  const f = shipmentTable()
+  const before = f.snapshot()
+  await f.say('把华柳区的返工量改为四，紫竹区的计划量改为十六')
+  await expect(f.say('刚才改了多少')).rejects.toThrow()
+  expect(await f.say('刚才调整的返工量前后差了多少')).toContain('从 5 改为 4')
+  await f.say('撤销上一步修改')
+  expect(f.snapshot().workbook).toEqual(before.workbook)
+})
+
+it.each(['timeout', 'manual'])(
+  'invalidates a fresh value change after %s even before the next request',
+  async (trigger) => {
+    const f = shipmentTable()
+    await f.say('把华柳区的计划量改成十八')
+    const saved = f.snapshot()
+    if (trigger === 'manual')
+      f.spreadsheet.save(
+        key,
+        saved.revision,
+        applyOperations(saved.workbook!, [{ op: 'write', sheetId, range: 'D3', cells: [[48]] }]),
+      )
+    const clock = trigger === 'timeout' ? vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 30_100) : undefined
+    try {
+      const current = f.snapshot()
+      await expect(f.say('刚才改的那个数字从多少到多少')).rejects.toThrow()
+      expect(f.snapshot()).toEqual(current)
+      expect(f.model).not.toHaveBeenCalled()
+    } finally {
+      clock?.mockRestore()
+    }
+  },
+)

@@ -96,3 +96,11 @@ it('only finishes quantitative question endings, never a quantity, negation or c
   expect(gridProof('看紫竹区与华柳区的器材用量差多少')).toBe(gridProof('看紫竹区与华柳区的气才用量差多少？'))
   expect(gridProof('看紫竹区与华柳区的器材用量差多少')).not.toBe(gridProof('看紫竹区与华柳区的器材用量合计多少'))
 })
+
+it('resolves adjacent complete bounds without changing a number or hiding a unit', () => {
+  const ref = tableRequest('统计流量大于二十四且出货量至少十一的网点有几个')
+  expect(ref).toMatchObject({ kind: 'inquiry', op: 'count' })
+  expect(tableRequest('数一下流量大于二十四出货量至少十一的网点有几个')).toEqual(ref)
+  expect(tableRequest('统计流量大于二十出货量至少十一的网点有几个')).not.toEqual(ref)
+  expect(tableRequest('统计流量大于二十四吨且出货量至少十一的网点有几个')).not.toEqual(ref)
+})
