@@ -7,7 +7,7 @@ import { agreeOnNavigation } from './voice-labels'
 import { deterministicClientPlan, canPlanClient, clientSpeechAttempt, clientPlanPrompt, parseClientPlan } from './client-plan'
 import { clientCommands } from '../../shared/command-navigation'
 import { cleanSpeech, stopCommand } from './utterance'
-import { confirmedTranscript, focusedNavigation, endListening, sendRequestKey, VoiceIntent, withoutAddress } from './voice-intent'
+import { confirmedTranscript, focusedNavigation, endListening, sendRequestKey, VoiceIntent, withoutAddress, type PrefixSyntax } from './voice-intent'
 import { GameControls, type GameTarget } from './game'
 import { deniedWork, inquiryOnly, namedModes, sameBinding, workAdmission, workCandidate, type WorkRequest, type WorkTransition } from './workspace-intent'
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
@@ -129,14 +129,23 @@ export class CommandController {
     if(!topic||mode!=='spreadsheet'||Date.now()>=topic.expires||!sameBinding(topic.binding,this.workspace?.current()))return false
     return matchesTopic(text,topic.subjects)&&!deniedWork(text)&&inquiryOnly({text})
   }
-  private admitsUI(text:string,mode?:string,allowSimple=false){
-    if(officeAttempt(text))return false
-    return !!this.clientUI && (this.clientUI.acceptsChoice?.(text) || !!guideIntent(text) || !!pointedChoice(text) || mode==='research'&&!!canvasIntent(text) || interfaceCandidate(text,mode,allowSimple) && !interfaceVeto(text))
+  private admitsUI(text: string, mode?: string, allowSimple = false, syntax: PrefixSyntax = {}) {
+    if (!this.clientUI || officeAttempt(text)) return false
+    if (this.clientUI.acceptsChoice?.(text)) return true
+    return (syntax.ui ??=
+      !!guideIntent(text) ||
+      !!pointedChoice(text) ||
+      (mode === 'research' && !!canvasIntent(text)) ||
+      (interfaceCandidate(text, mode, allowSimple) && !interfaceVeto(text)))
   }
-  private admitsWork(text:string,mode?:string){
-    if(recentMeasure(text))return this.followsTable(text,mode)
-    if(officeAttempt(text))return !!mode&&officeReference(text)?.mode===mode
-    return workAdmission(text,mode)||!!this.workspace?.acceptsChoice?.(text)||this.followsTable(text,mode)
+  private admitsWork(text: string, mode?: string, syntax: PrefixSyntax = {}) {
+    if (recentMeasure(text)) return this.followsTable(text, mode)
+    if (officeAttempt(text)) return !!mode && officeReference(text)?.mode === mode
+    return (
+      (syntax.work ??= workAdmission(text, mode)) ||
+      !!this.workspace?.acceptsChoice?.(text) ||
+      this.followsTable(text, mode)
+    )
   }
   private unconfirmedEdit(text:string,mode?:string){
     this.workspace?.clearChoice?.()
@@ -170,9 +179,21 @@ export class CommandController {
     if (this.disposed) return
     if (this.capture) return this.endListening()
     const request = this.capture = {sessionId:this.sessionId, requestId:randomUUID()}
-    const result = this.voice.startCommand(request, (event, transcribe) => this.receive(request, event, transcribe),
-      text => !this.game.active && !this.game.recognizes(text) && this.intent.canStream(text,this.execution.clientFocused?.(),
-        words=>this.admitsUI(words,this.workContext().mode)||!!this.workspace && this.admitsWork(words,this.workContext().mode)))
+    const result = this.voice.startCommand(
+      request,
+      (event, transcribe) => this.receive(request, event, transcribe),
+      (text) =>
+        !this.game.active &&
+        !this.game.recognizes(text) &&
+        this.intent.canStream(text, this.execution.clientFocused?.(), (words, syntax) => {
+          const { mode } = this.workContext()
+          if (syntax.mode !== mode) {
+            syntax.mode = mode
+            syntax.ui = syntax.work = undefined
+          }
+          return this.admitsUI(words, mode, false, syntax) || (!!this.workspace && this.admitsWork(words, mode, syntax))
+        }),
+    )
     if (result.ok && this.capture === request) this.update({recognition:result.source === 'cloud' ? 'waiting' : 'local', cloudResults:0, turn:0, cloudTurn:0})
     if (!result.ok && this.capture === request) this.clearSpeech(result.error || '暂时无法开启麦克风')
   }

@@ -194,9 +194,22 @@ export function confirmedTranscript(local: string, final: string, preferClient: 
   return words
 }
 
+// Only pure text classification can survive the next packet. No view,
+// selection, follow-up, authorization or executable action belongs here.
+export type PrefixSyntax = { mode?: string; ui?: boolean; work?: boolean }
+type PrefixReading = {
+  request: string
+  client: boolean
+  recent: boolean
+  syntax: PrefixSyntax
+  inScope?: boolean
+  stream: boolean
+}
+
 // The native meter reports sqrt(RMS)*2 at 30 Hz. Use the fourth strongest
 // frame so a single bump cannot establish a speech level. Keep no audio.
 export class VoiceIntent {
+  private prefix?: PrefixReading
   private peaks = [0,0,0,0]
   private frames = 0
   private reference = 0
@@ -210,30 +223,46 @@ export class VoiceIntent {
   }
 
   reset() {
+    this.prefix = undefined
     this.reference = this.last = this.frames = 0
     this.peaks.fill(0)
   }
 
   // Admit a navigation prefix early, but never interpret it as an action.
   // The full text and relative level are checked again at the actual pause.
-  canStream(raw: string, preferClient = false, work?:(text:string)=>boolean) {
-    const request = withoutAddress(cleanSpeech(raw),preferClient)
+  canStream(raw: string, preferClient = false, work?: (text: string, syntax: PrefixSyntax) => boolean) {
+    const recent = this.last > 0 && Date.now() - this.last < 30_000
+    if (this.peaks[0]! < Math.max(0.08, recent ? this.reference * 0.38 : 0)) return false
+    const request = withoutAddress(cleanSpeech(raw), preferClient)
+    const last = this.prefix
+    const same = last && last.client === preferClient && last.recent === recent && last.request === request
+    const syntax = same ? last.syntax : {}
+    // Streaming checks run on audio frames as well as text updates. Repeat
+    // the live check even on identical text. It may have lost a choice,
+    // changed document, or crossed the follow-up deadline mid-sentence.
+    let inScope: boolean | undefined
+    const check = () => (inScope ??= !!work?.(request, syntax))
+    if (same && (last.inScope === undefined || last.inScope === check())) return last.stream
+    const stream = this.streamReading(request, preferClient, recent, check)
+    this.prefix = request.length <= 240 ? { request, client: preferClient, recent, syntax, inScope, stream } : undefined
+    return stream
+  }
+
+  private streamReading(request: string, preferClient: boolean, recent: boolean, work: () => boolean) {
     // An unconsumed address can itself match the broad client scope.
     // Hold it until the request can be separated, or navigation has a
     // concrete target. The local final is still checked independently.
     if (/^(?:在)?(?:奥德赛|EWork|Odyssey)(?![a-z])/iu.test(request) &&
         !(preferClient && clientCommands(request,true)?.length)) return false
     const body = request.replace(polite,'')
-    const recent = this.last > 0 && Date.now()-this.last < 30_000
-    if (this.peaks[0]! < Math.max(.08,recent ? this.reference * .38 : 0)) return false
     const control=preferClient&&controlWords(request)
-    if(preferClient&&(officeReference(request)||qualifiedInterface(request)||guideSpeech(request)||canvasIntent(request))&&work?.(request)&&!physical.test(body)&&!privateSpeech.test(body))return true
-    if(control&&work?.(request)&&!physical.test(body)&&!vetoSpeech(control)&&!privateSpeech.test(body))return true
-    if(preferClient&&calculationQuestion(request)&&work?.(request)&&!physical.test(body)&&!vetoSpeech(body,true))return true
-    if(preferClient&&preservesOtherFields(request)&&work?.(request)&&!physical.test(body)&&!vetoSpeech(body))return true
+    if(preferClient&&(officeReference(request)||qualifiedInterface(request)||guideSpeech(request)||canvasIntent(request))&&work()&&!physical.test(body)&&!privateSpeech.test(body))return true
+    if(control&&work()&&!physical.test(body)&&!vetoSpeech(control)&&!privateSpeech.test(body))return true
+    if(preferClient&&calculationQuestion(request)&&work()&&!physical.test(body)&&!vetoSpeech(body,true))return true
+    if(preferClient&&preservesOtherFields(request)&&work()&&!physical.test(body)&&!vetoSpeech(body))return true
     if (vetoSpeech(body) || physical.test(body) ||
         /不要|不用|(?<![分差类级特区识个])别(?!太|的(?:都)?(?:照旧|保持原样|不变|原封不动))|(?<!能)不能|禁止|如果|不许|密码|验证码|支付|删除|发送|授权|转账|提交/u.test(body)) return false
-    if(preferClient && (work?.(request)||guidePrefix(request)))return true
+    if(preferClient && (work()||guidePrefix(request)))return true
     // Start sending speech while the named destination is still forming.
     // Do not relax the local veto or accept a partial as an instruction.
     if (preferClient && !question.test(body) && !narration.test(body) &&
@@ -263,6 +292,7 @@ export class VoiceIntent {
 
   accept(raw: string, now = Date.now(), ignored?: (message:string)=>void, clearSpeech = false,
     game?: (text:string)=>boolean|undefined, preferClient = false, review?: (text:string)=>boolean) {
+    this.prefix = undefined
     const recent = this.last > 0 && now-this.last < 30_000
     const text = finalReading(raw,recent,preferClient)
     const peak = this.peaks[0]!

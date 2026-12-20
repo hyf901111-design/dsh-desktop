@@ -97,3 +97,38 @@ it('does not abandon a stream on a neutral label spelling or dispatch an unrecog
   expect(intent.canStream('底部面板收回去，先别把左边的兰放回来',true)).toBe(false)
   expect(confirmedTranscript('把右手边那块拉出来，换成标签','把文件移动到桌面',true)).toBeUndefined()
 })
+
+it('reuses wording only while polling live eligibility for every audio frame', () => {
+  const gate = new VoiceIntent()
+  const text = '这几项的来源分布是什么'
+  for (let i = 0; i < 6; i++) gate.level(0.44)
+  const seen = new Set<unknown>()
+  let live = true
+  let calls = 0
+  const review = (_: string, parse: unknown) => {
+    seen.add(parse)
+    calls++
+    return live
+  }
+  expect(gate.canStream(text, true, review)).toBe(true)
+  expect(gate.canStream(text, true, review)).toBe(true)
+  live = false
+  expect(gate.canStream(text, true, review)).toBe(false)
+  expect(calls).toBe(3)
+  expect(seen.size).toBe(1)
+  live = true
+  expect(gate.canStream(text, false, review)).toBe(false)
+  expect(gate.canStream(text, true, review)).toBe(true)
+  expect(seen.size).toBe(2)
+  expect(gate.canStream(text + '，算了不要看', true, review)).toBe(false)
+  expect(gate.canStream(text, true, review)).toBe(true)
+  expect(seen.size).toBeGreaterThanOrEqual(3)
+  expect(gate.accept('先别看，停一下', Date.now(), undefined, true, undefined, true)).toBeUndefined()
+  const size = seen.size
+  expect(gate.canStream(text, true, review)).toBe(false)
+  for (let i = 0; i < 6; i++) gate.level(0.44)
+  expect(gate.canStream(text, true, review)).toBe(true)
+  expect(seen.size).toBe(size + 1)
+  gate.reset()
+  expect(gate.canStream(text, true, review)).toBe(false)
+})
