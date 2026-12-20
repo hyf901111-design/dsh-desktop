@@ -36,6 +36,15 @@ static bool WorkbookInspection(NSString *text, bool partial) {
       [NSCharacterSet characterSetWithCharactersInString:@"，,。"]] componentsJoinedByString:@""];
   if ([s rangeOfString:@"写|做|换|发|删|打|关|建|填|剪|退出|移动|取消|再算|说|先等|停止|保存|导出|上传|分享|密码|验证码|授权|转账|付款|支付|稍等|等等|算了|不对|撤回|如果|假如|不需要|点|提交|清空|安装|隐私|告诉|执行|终止"
                options:NSRegularExpressionSearch].location != NSNotFound) return false;
+  // A closed threshold + aggregate question can end with punctuation
+  // even when the provisional reading stops just before "how many".
+  // CalculationLimit keeps the final turn read-only. A revision into
+  // a command or a retraction must discard the clip.
+  if (s.length <= 68 &&
+      [s rangeOfString:@"改|别|不要|不许|不查|暂|不想|先停|先等|先不|换成|重新|等下|一下再|不算|停一|撤|失误|有人|不必|机密|登录|密钥|账号|口令|下达|填入|点击|关闭|安装|切换|调整|复制|录音|运行"
+              options:NSRegularExpressionSearch].location == NSNotFound &&
+      [s rangeOfString:@"^[\\p{Han}]{1,22}?(?:(?:超过|大于|小于|高于|低于|多于|少于|不低于|不高于|至少|不足)[0-9零〇一二两三四五六七八九十百千万]{1,9}|[0-9零〇一二两三四五六七八九十百千万]{1,9}(?:以上|以下))[%％\\p{Han}]{1,20}(?:合计|总计|一共|总和|加起来|平均(?:值)?|均值|总额|最大值|最小值|占比|总共)(?:是|有|为|占)?(?:多少|几个|几条|几项|几行)(?:呀|啊|呢)?[?？]?$"
+              options:NSRegularExpressionSearch].location != NSNotFound) return true;
   if ([s hasPrefix:@"刚"] || [s hasPrefix:@"上一步"]) {
     if ([s rangeOfString:@"改|别|不要|不许|禁止|先停" options:NSRegularExpressionSearch].location != NSNotFound) return false;
     // A live reading can briefly retain the unit but drop the

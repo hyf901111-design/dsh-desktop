@@ -982,3 +982,26 @@ test('keeps scoped canvas observations and preserve clauses for verification aga
    assert.equal(native.__testConflict('有人说'+body,body),true,body)
  }
 })
+
+test('keeps a bounded threshold question with punctuation only for the completed calculation',async()=>{
+  const id='command-cloud-measurement'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  const frame=Buffer.from(Float32Array.from({length:4800},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000)).buffer)
+  let time=0
+  const full='目前工时超过三十的部门差旅费合计是多少？'
+  for(const final of [full,full+'先别查了','打开设备设置','把预算改成二十','告诉我密码是多少？']){
+    for(let i=0;i<6;i++){
+      native.__testCommandAudio(48000,frame)
+      native.__testTick(id,time+=.1,0,true,.2)
+    }
+    native.__testResult(id,full,false,false)
+    native.__testTick(id,time+=1,.95,true,0)
+    native.__testResult(id,final,true,false)
+    await flush()
+  }
+  assert.deepEqual(events.filter(e=>e.type==='utterance').map(e=>e.text),[full])
+  assert.equal(events.filter(e=>e.type==='input-incomplete').length,4)
+  assert.equal(events.filter(e=>e.type==='command-end').length,5)
+  native.cancel(id)
+})

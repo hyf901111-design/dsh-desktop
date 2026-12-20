@@ -2374,3 +2374,37 @@ it('buffers sequential yes/no fragments without committing before a bound questi
     }
   }
 })
+
+it('does not bind an incomplete position question to the app bar when the full question names a slide', async () => {
+  for (const variant of ['ok', 'retract', 'wrong position']) {
+    const binding = { mode: 'presentation', sessionId: 'other', ownerAccountId: 'qa', generation: 'work' }
+    const run = vi.fn(async (_request: any) => 'done')
+    const f = commandCapture({ workspace: { current: () => binding, run } })
+    try {
+      const text = variant === 'ok' ? '确认现在停在演示稿的第六页' : '核实一下我现在停在演示稿的第六页'
+      startPhrase(f, text[0]!)
+      for (let i = 2; i <= text.length; i++) {
+        f.emit({ type: 'partial', text: text.slice(0, i) })
+        f.emit({ type: 'command-frame', commandPcm: Buffer.alloc(1600, 2) })
+      }
+      if (variant === 'retract') f.emit({ type: 'partial', text: text + '，算了先别查' })
+      f.emit({ type: 'command-end' })
+      f.emit({ type: 'state', state: 'transcribing' })
+      f.emit({ type: 'utterance', text: text + '。' })
+      if (variant !== 'retract') {
+        await vi.waitFor(() => expect(f.turns[0]?.finished).toBe(true))
+        f.turns[0]!.receive({ type: 'final', text: variant === 'ok' ? text : text.replace('六', '九') })
+      }
+      if (variant === 'ok') {
+        await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+        expect(run.mock.calls[0]![0]).toMatchObject({ binding, readOnly: true })
+      } else {
+        await new Promise((r) => setTimeout(r, 90))
+        expect(run).not.toHaveBeenCalled()
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {
+      f.panel.dispose()
+    }
+  }
+})

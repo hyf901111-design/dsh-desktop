@@ -197,7 +197,10 @@ export class CommandVoice {
       this.invalid = true
       return false
     }
-    this.reading ??= observation(text, true)
+    // A partial document question can temporarily also name the app
+    // (e.g. its mode label). Do not latch a new UI subject over a held
+    // document read. Keep any pre-existing UI guard and the final proofs.
+    if (!this.questionHeld) this.reading ??= observation(text, true)
     this.guard ??= unfinishedViewGuard(text)
     this.guideHold ??= pendingGuideQualifier(text)
     if (
