@@ -1,0 +1,215 @@
+import { address, parseRange } from '../../shared/spreadsheet/workbook'
+import type { WorkDocument } from './workspace-document'
+import type { TableRequest } from './table-request'
+import type { describeTable } from './workspace-tables'
+import type { metricContext } from './workspace-metrics'
+
+type Cell = { formula?: string; value?: unknown; format?: { numberFormat?: string } }
+type Data = NonNullable<ReturnType<typeof describeTable>>
+type Metrics = ReturnType<typeof metricContext>
+type Sample = { range: string; cells: unknown[][] }
+type Tab = { sheetId: string; truncated: boolean; table?: Data; metrics?: Metrics; samples: Sample[] }
+type Field = { name: string; key: string; index: number }
+type Write = { op: 'write'; sheetId: string; range: string; cells: [[number | string]] }
+export type CellProof = {
+  sheetId: string
+  range: string
+  formulas: { r: number; c: number; formula: string }[]
+  message: string
+}
+const key = (v: string) => v.normalize('NFKC').trim().toLowerCase()
+const label = (v: unknown) => (typeof v === 'string' ? key(v) : '')
+const cell = (v: unknown): Cell => (typeof v === 'object' && v !== null ? v : { value: v })
+const nonScalar = /[%年月日时分秒]|yy|dd|hh|mm/iu
+const missing = '没能在当前表里唯一定位到行名和表头，请说一下完整名称或选中单元格'
+function one<T>(matches: T[]): T {
+  if (matches.length !== 1) throw Error(missing)
+  return matches[0]!
+}
+
+// The same matrix works for labels down a column or across a row. Build
+// it for only this revision and the active tab; never store a cell handle.
+function resolve(tab: Tab, table: Data, metrics: Metrics, sample: Sample) {
+  const rows = metrics.categories.map((name, i) => ({ name: String(name ?? ''), key: label(name), index: i + 1 }))
+  const metricsByName: Field[] = table.measures.map((m) => ({ name: m.name, key: key(m.name), index: m.index }))
+  const byRow = table.seriesBy === 'rows'
+  const origin = parseRange(sample.range)
+  const spot = (row: number, column: number) => {
+    const r = byRow ? column : row,
+      c = byRow ? row : column
+    const source = cell(sample.cells[r]?.[c])
+    return { source, r, c, ref: address(origin.r0 + r, origin.c0 + c) }
+  }
+  // Text columns are not measures, but an identically named text
+  // header still makes an edit ambiguous.
+  const headers = byRow ? sample.cells.map((line) => line[0]) : sample.cells[0]!
+  const allHeaders = headers.map((c) => label(cell(c).value))
+  const unique = (f: Field) => allHeaders.filter((h) => h === f.key).length === 1
+  const fields = (s: string) => metricsByName.filter((x) => unique(x) && x.key === key(s))
+  const find = (target: string, prior?: Field) => {
+    const word = key(target)
+    const choices = metricsByName.flatMap((m) => {
+      if (!word.endsWith(m.key)) return []
+      const head = word.slice(0, -m.key.length)
+      const matches = head
+        ? rows.filter((r) => r.key && (head === r.key || head === r.key + '的'))
+        : prior
+          ? [prior]
+          : []
+      return matches.map((r) => ({ row: r, field: m, ...spot(r.index, m.index) }))
+    })
+    const resolved = one(choices)
+    if (!unique(resolved.field)) throw Error(missing)
+    return resolved
+  }
+  const write = (range: string, value: number | string): Write => ({
+    op: 'write',
+    sheetId: tab.sheetId,
+    range,
+    cells: [[value]],
+  })
+  const calculate = (field: Field) => {
+    if (rows.some((r) => nonScalar.test(spot(r.index, field.index).source.format?.numberFormat ?? '')))
+      throw Error('该列含特殊显示单位，请指定单元格核对格式')
+    return one(metrics.computed.filter((m) => key(m.name) === field.key))
+  }
+  return { rows, metricsByName, allHeaders, unique, find, spot, fields, write, calculate }
+}
+export function resolveTableRequest(
+  doc: WorkDocument,
+  request: TableRequest,
+): { answer: string } | { operations: Write[]; proof: CellProof } {
+  const tabs = doc.view.sheets as Tab[] | undefined
+  const tab = tabs?.[0],
+    sample = tab?.samples[0]
+  if (
+    !tabs ||
+    tabs.length !== 1 ||
+    !tab ||
+    tab.sheetId !== doc.view.activeSheetId ||
+    doc.mode !== 'spreadsheet' ||
+    !sample ||
+    doc.view.selection ||
+    tab.truncated ||
+    !tab.table ||
+    !tab.metrics
+  )
+    throw Error('没有读到完整的当前表格，请指定工作表和单元格范围')
+  const { rows, metricsByName, allHeaders, unique, find, spot, fields, write, calculate } = resolve(
+    tab,
+    tab.table,
+    tab.metrics,
+    sample,
+  )
+  const proof: CellProof = { sheetId: tab.sheetId, range: sample.range, formulas: [], message: '' }
+  if (request.kind === 'label') {
+    const rowsAcross = tab.table.seriesBy === 'rows'
+    const names = [
+      ...rows.map((r) => ({ axis: rowsAcross ? 'column' : 'row', name: r.key, ...spot(r.index, 0) })),
+      ...metricsByName.map((f) => ({ axis: rowsAcross ? 'row' : 'column', name: f.key, ...spot(0, f.index) })),
+    ]
+    const item = one(names.filter((h) => h.name === key(request.target)))
+    if (
+      (request.axis && item.axis !== request.axis) ||
+      allHeaders.includes(key(request.value)) ||
+      allHeaders.filter((h) => h === item.name).length + rows.filter((r) => r.key === item.name).length !== 1
+    )
+      throw Error(missing)
+    if (
+      item.source.formula ||
+      typeof item.source.value !== 'string' ||
+      names.some((h) => h.name === key(request.value)) ||
+      !/^[\p{L}]/u.test(request.value)
+    )
+      throw Error('标签重名或不是普通文本，未修改')
+    proof.message = item.ref + ' 已改为「' + request.value + '」'
+    return { operations: [write(item.ref, request.value)], proof }
+  }
+  if (request.kind === 'numbers') {
+    let prior: Field | undefined
+    const seen = new Set<string>()
+    const operations = request.changes.map((change) => {
+      const { row, source, ref } = find(change.target, prior)
+      prior = row
+      if (seen.has(ref)) throw Error('同一单元格出现了两次，请再确认要改的值')
+      seen.add(ref)
+      if (source.formula) throw Error(ref + ' 是公式格，已保留原公式')
+      if (
+        typeof source.value !== 'number' ||
+        !Number.isFinite(source.value) ||
+        nonScalar.test(source.format?.numberFormat ?? '')
+      )
+        throw Error('无法确认 ' + ref + ' 的数字单位，未修改')
+      const result =
+        change.op === 'set' ? change.amount : source.value + (change.op === 'add' ? change.amount : -change.amount)
+      const value = Number(result.toPrecision(15))
+      if (
+        !Number.isFinite(result) ||
+        Math.abs(result) > Number.MAX_SAFE_INTEGER ||
+        (change.op !== 'set' && value === source.value) ||
+        Math.abs(result - value) > Number.EPSILON * Math.abs(result)
+      )
+        throw Error('不能精确表示修改后的数字，未修改')
+      return write(ref, value)
+    })
+    if (request.protect !== undefined) {
+      const column = request.protect ? one(fields(request.protect)) : undefined
+      for (const metric of column ? [column] : metricsByName)
+        for (const row of rows) {
+          const { r, c, source } = spot(row.index, metric.index)
+          if (source.formula) proof.formulas.push({ r, c, formula: source.formula })
+        }
+      if (!proof.formulas.length) throw Error('没有核对到要求保留的公式，未修改')
+    }
+    proof.message =
+      operations.map((x) => x.range + ' 已改为 ' + x.cells[0][0]).join('，') +
+      (proof.formulas.length ? '，公式未变' : '')
+    return { operations, proof }
+  }
+  if (request.kind === 'value' || request.kind === 'history') {
+    const { row, field, ref } = find(request.target)
+    const value = calculate(field).values[row.index - 1]
+    if (value === undefined) throw Error('未读到可确认的数值')
+    const reply = row.name + '，' + field.name + ' ' + value + '（' + ref + '）'
+    return { answer: request.kind === 'history' ? '没有单元格修改历史。当前' + reply : reply }
+  }
+  // Read a sorted copy, never reorder the actual sheet. A time qualifier
+  // must not turn a sheet-wide total into a claim about a specific date.
+  const subject = key(request.target)
+  const scope = metricsByName.filter((m) => {
+    if (!subject.endsWith(m.key)) return false
+    const prefix = subject.slice(0, -m.key.length).replace(/的$/u, '')
+    const head = request.population ? prefix.replace(/^今天/u, '') : prefix
+    if (!head || head === '全表') return true
+    const descriptor = /^(?:各个?|每个|全部|所有)([\p{L}]{0,16})$/u.exec(head)?.[1]
+    return (
+      descriptor !== undefined &&
+      (descriptor === key(tab.table!.category.name) ||
+        /^(?:项目|记录|地区|场地|站点|门店|地点|条目|行|列|部门|组别|组|类别|分类)?$/u.test(descriptor))
+    )
+  })
+  const field = one(scope)
+  if (!unique(field)) throw Error(missing)
+  const series = calculate(field)
+  const total = '全表 ' + rows.length + ' 项（按' + tab.table.category.name + '）'
+  if (request.kind === 'sum')
+    return { answer: (request.population ? '无法确认日期。' : '') + total + '，' + field.name + '合计 ' + series.total }
+  if (rows.some((r) => !r.key) || new Set(rows.map((r) => r.key)).size !== rows.length)
+    throw Error('标签有重名或空值，无法逐项报出排序')
+  const order = rows.map((row) => ({ name: row.name, num: series.values[row.index - 1]! }))
+  const desc = request.kind === 'descending'
+  order.sort((a, b) => (desc ? b.num - a.num : a.num - b.num))
+  return {
+    answer:
+      total +
+      '，' +
+      field.name +
+      (desc ? '降序' : '升序') +
+      (order.length > 8 ? '前 8 项' : '') +
+      '，' +
+      order
+        .slice(0, 8)
+        .map((r) => r.name + ' ' + r.num)
+        .join('、'),
+  }
+}

@@ -2118,3 +2118,80 @@ it('uses a pointed cell rather than the selection, checks both transcripts, refu
   expect(f.cells('C2')[0]?.[0]?.formula).toBe('=B2*2')
   expect(f.model).toHaveBeenCalledTimes(2)
 })
+
+function shipmentTable(transpose = false, duplicate = false) {
+  const f = fixture('spreadsheet')
+  const original = f.spreadsheet.load(key)
+  const report = [
+    ['车间', '计划量', '返工量', '交付量'],
+    ['紫竹区', 11, 3, { formula: transpose ? '=B2-B3' : '=B2-C2' }],
+    [duplicate ? '紫竹区' : '华柳区', 21, 5, { formula: transpose ? '=C2-C3' : '=B3-C3' }],
+  ]
+  const data = transpose ? report[0]!.map((_, c) => report.map((row) => row[c]!)) : report
+  f.spreadsheet.save(
+    key,
+    original.revision,
+    applyOperations(blankWorkbook('ledger', '核算'), [
+      { op: 'write', sheetId, range: transpose ? 'A1:C4' : 'A1:D3', cells: data },
+      { op: 'format', sheetId, range: transpose ? 'B3' : 'C2', format: { bold: true } },
+    ]),
+  )
+  const say = (text: string, local = text, readOnly = false) =>
+    f.runner.run({ text, local, readOnly, binding: f.runner.current() }, f.abort.signal, vi.fn())
+  return { ...f, say, snapshot: () => f.spreadsheet.load(key) }
+}
+
+it.each([false, true])(
+  'resolves a named matrix from this revision and recomputes derived values, transposed %s',
+  async (transpose) => {
+    const f = shipmentTable(transpose)
+    const previous = f.snapshot()
+    const before = await f.say('各车间的交付量从高到低的结果有吗？')
+    expect(before).toContain('华柳区 16、紫竹区 8')
+    expect(await f.say('刚才要查的是紫竹区的交付量，不是计划量')).toContain('交付量 8')
+    expect(await f.say('紫竹区的计划量最近有没有改过？')).toContain('没有单元格修改历史')
+    expect(f.snapshot()).toEqual(previous)
+    const command = '把紫竹区的计划量改到24，返工量调小2，同时别改交付量公式'
+    expect(workAdmission(command, 'spreadsheet')).toBe(true)
+    expect(await f.say(command)).toContain('公式未变')
+    expect(f.snapshot().revision).toBe(previous.revision + 1)
+    expect(f.cells(transpose ? 'B3' : 'C2')[0]?.[0]).toMatchObject({ value: 1, format: { bold: true } })
+    expect(f.cells(transpose ? 'B4' : 'D2')[0]?.[0]?.formula).toBe(transpose ? '=B2-B3' : '=B2-C2')
+    expect(await f.say('请查查紫竹区的交付量有多少')).toContain('交付量 23')
+    expect(await f.say('今天各车间的交付量总和是多少？')).toMatch(/无法确认日期.*39/)
+    expect(await f.say('请把紫竹区的' + (transpose ? '列' : '行') + '名换成“金滩区”')).toContain('金滩区')
+    expect(f.cells(transpose ? 'B1' : 'A2')[0]?.[0]?.value).toBe('金滩区')
+    await expect(f.say('把紫竹区的返工量调高3')).rejects.toThrow()
+    expect(f.model).not.toHaveBeenCalled()
+  },
+)
+
+it('fails a whole assignment on stale or inconsistent operands, protected cells or non-unique addresses', async () => {
+  const f = shipmentTable()
+  const before = f.snapshot()
+  const first = '紫竹区的计划量调小4'
+  const pair = first + '，返工量改为1'
+  for (const [text, local] of [
+    [pair, pair.replace('1', '7')],
+    [pair, pair.replace('调小', '改成')],
+    [pair, first],
+    [pair, first + '，返工量呢'],
+    [pair, pair + '，别改交付量公式'],
+    [first + '，交付量调小2'],
+    [first + '，计划量增加8'],
+    [first + '，遗漏量改为4'],
+    ['把华柳区的列名换成“湖滨区”'],
+    ['把紫竹区的表头改为“华柳区”'],
+    ['把紫竹区的计划量调小4，同时别改返工量公式'],
+  ] as [string, string?][])
+    await expect(f.say(text, local)).rejects.toThrow()
+  await expect(f.say(pair, pair, true)).rejects.toThrow()
+  await expect(f.run(pair)).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  expect(f.model).not.toHaveBeenCalled()
+  const dupe = shipmentTable(false, true)
+  const start = dupe.snapshot()
+  await expect(dupe.say(pair)).rejects.toThrow()
+  expect(dupe.snapshot()).toEqual(start)
+  expect(dupe.model).not.toHaveBeenCalled()
+})

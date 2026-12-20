@@ -1,3 +1,4 @@
+import { tableControl } from './table-request'
 import { pinyin } from 'pinyin-pro'
 import { protectedTableRead } from './workspace-questions'
 import { sheetUndoKind } from './workspace-tables'
@@ -126,6 +127,8 @@ export function directedNote(raw:string){
 // Only syntactic control words are returned. The original utterance still
 // goes through withdrawal, privacy and dual-recognition checks.
 export function controlWords(raw:string){
+  const table=tableControl(raw)
+  if(table)return table
   const protectedEdit=protectedCover(raw)??protectedColumn(raw)??protectedField(raw)
   if(protectedEdit)return protectedEdit.instruction
   const question=protectedTableRead(raw)

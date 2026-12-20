@@ -1,0 +1,140 @@
+import { spokenOrdinal } from '../../shared/command-navigation'
+
+// This phase does not know any cell address or workbook contents. Keep
+// the complete subject for the live resolver; never extract an arbitrary
+// substring as a row/column. Do not ask a model to repair an unmatched edit.
+type Change = { target: string; op: 'set' | 'add' | 'subtract'; amount: number }
+export type TableRequest =
+  | { kind: 'value' | 'history' | 'sum' | 'ascending' | 'descending'; target: string; population?: 'today' }
+  | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column' }
+  | { kind: 'numbers'; changes: Change[]; protect?: string }
+
+const interrupt =
+  /别了|先别|别再|说|让我|让你|建议|要求|叫我|同事|要不要|算了|取消|撤|停[下止一]|不是|不对|不必|不许|不想|不要了|等等|等会|如果|要是|可能|以后|未必|暂[停时]|不动了|选择|选中|选区|筛选|汇率|除外|粘贴|复制|删除|提交|发送|付款|转账|导出|保存|打开|切换|输入|插入|创建|新建|启动|图表|作图|做图|生成|折线图|柱状图|工作表|页签|标题|公式栏|当前行|鼠标|光标|刚才|上次|[a-z]{1,3}[1-9]\d*[:：]/iu
+const preface = /^(?:请你?|麻烦你?|帮我|给我|替我|先|再|那|顺便|另外|接下来|接着|现在|然后|把|将){0,7}/u
+const inspect =
+  /^(?:(?:我想|能不能)?(?:知道|问一下|查查?|看看?|检查|核对|读|念|确认|报|告诉我|算算?|计算|统计|列出)(?:一?下|出来|给我听)?){1,2}/u
+const valid = /^[\p{L}\d·_+.-]{2,52}$/u
+const reject =
+  /别|不要|先不|不改|勿|按下|点击|调成|改[成到为]|换成|替换|变更|设置|调[整到小低高大]|设[成为]|加上|减掉|写入|执行|重置|清空|交给/u
+const readForm =
+  /^(.*?)(?:(最近|最后|刚|之前|刚刚)(?:一?次)?(?:有没[有]?|是否)?(?:被|又)?(?:改动|修改|调过|改过)(?:过|了)?|(?:降序|从大到小|从高到低)(?:排(?:序|列)?)?(?:的?结果)?|(?:升序|从小到大|从低到高)(?:排(?:序|列)?)?(?:的?结果)?|(?:总和|合计|总计|加起来|一共)(?:是|有)?(?:多少|几)?|(?:具体)?(?:的?数字|数值|结果)?(?:是|有|等于)?多少|(?:的?数值|是什么数|是多少钱))$/u
+const numeric =
+  /^([\p{L}\d·_+.-]{2,56}?)(?:的?值)?(改成|改到|改为|修改为|换成|设为|设成|设置为|调至|改|调大|调高|加上|增加|调小|调低|减去|减少|减掉)(-?(?:0|[1-9]\d{0,10})(?:\.\d{1,5})?|[零一二三四五六七八九十两]{1,3})$/u
+const restriction =
+  /(?:[,;]?(?:同时|其他的?|但是?|不过)?(?:请)?(?:别|不要)(?:改动?|修改|变动|碰|动)(?:这[一条列]的?)?([\p{L}\d·_.-]{0,36}?)(?:的)?公式)$/u
+const rename =
+  /^([\p{L}\d·_.-]{2,36}?)(?:的)(?<axis>行名|列名|表头|行标签|列标签|标签|名称)(?:改为|改成|换成|替换成)([「“‘"'])([\p{L}\d·_.-]{1,36})([」”’"'])$/u
+
+// Pass only the positive part to generic veto checks. Never remove a
+// negation from anything other than this complete typed assignment.
+export function tableControl(raw: string) {
+  if (!raw.includes('公式') && !raw.includes('不是')) return
+  const request = tableRequest(raw)
+  if (request?.kind === 'value' && raw.includes('不是')) return '查一下当前表格的数值'
+  if (request?.kind === 'numbers' && request.protect !== undefined)
+    return raw
+      .normalize('NFKC')
+      .replace(/\s+/gu, '')
+      .replace(/[!。啊吧呀哈哦]+$/u, '')
+      .replace(restriction, '')
+}
+
+function scalar(s: string) {
+  if (/^-?\d/u.test(s)) return Number(s)
+  return s === '零' ? 0 : spokenOrdinal(s)
+}
+export function tableRequest(input: string): TableRequest | undefined {
+  if (!input || input.length > 132) return
+  const raw = input.normalize('NFKC').trim()
+  if (/[\r\n]|\d\s+\d/u.test(raw)) return
+  const words = raw.replace(/\s+/gu, '')
+  // Resolve a corrected lookup only. An interrupted action or anything
+  // qualified with a second verb remains subject to the normal stop gate.
+  const correction =
+    /^(?:等下,?)?(?:(?:刚才|刚刚)?(?:要|想|我想)?(?:查|核对|读)(?:一下)?的是)([\p{L}\d·_.]{2,26}的[\p{L}\d·_.]{2,26}),?不是([\p{L}\d·_.]{2,26}?)的?[。!]?$/u.exec(
+      words,
+    )
+  if (correction) {
+    const subjects = correction[1]! + correction[2]!
+    if (
+      interrupt.test(subjects) ||
+      reject.test(subjects) ||
+      /不|改|动|然后|换|确认|就|再|抄|才|让|写|要|算|做|叫|退回|查|等|帮|给|停|加上|调整|减|增|按|调|填|拉/u.test(
+        subjects,
+      ) ||
+      correction[1]!.includes(correction[2]!)
+    )
+      return
+    return { kind: 'value', target: correction[1]! }
+  }
+  if (interrupt.test(words)) return
+  const compact = words.replace(/[!。啊吧呀哈哦]+$/u, '').replace(preface, '')
+  const query = compact
+    .replace(inspect, '')
+    .replace(/[?]+$/u, '')
+    .replace(/(?:有吗|了吗|来着|吗|呢|呗)$/u, '')
+  const reading = readForm.exec(query)
+  if (reading) {
+    const end = query.slice(reading[1]!.length)
+    const target = reading[1]!.replace(/的$/u, '')
+    if (reject.test(target) || !valid.test(target)) return
+    if (reading[2]) return { kind: 'history', target }
+    if (/降序|升序|从[高低大小]到/u.test(end)) {
+      // A request to sort the sheet itself is not a question about rank.
+      if (!/结果|告诉我|看|查|列出|读|报|吗|\?/u.test(compact)) return
+      return { kind: /降序|从[高大]到/u.test(end) ? 'descending' : 'ascending', target }
+    }
+    if (/总和|合计|总计|加起来|一共/u.test(end))
+      return { kind: 'sum', target, ...(target.startsWith('今天') && { population: 'today' as const }) }
+    if (
+      !target.includes('的') ||
+      target.length < 5 ||
+      /现在|我[们的]|是不是|你的|谁的|觉得|天气|温度|明天|昨天/u.test(target)
+    )
+      return
+    return { kind: 'value', target }
+  }
+  if (
+    /[?？吗么]|试试|可以|如何|会不会|想要|想把|看下|打算|先不|我想|不做|能否|只读|想问|看看|多少|什么|是否|能不能|会吗|怎么|问一下/u.test(
+      compact,
+    )
+  )
+    return
+  const name = rename.exec(compact)
+  if (
+    name &&
+    '「“‘"\''.indexOf(name[3]!) === '」”’"\''.indexOf(name[5]!) &&
+    raw.includes(name[4]!) &&
+    !reject.test(name[1]! + name[4]!)
+  )
+    return {
+      kind: 'label',
+      target: name[1]!,
+      value: name[4]!,
+      axis: name[2]!.startsWith('行') ? 'row' : name[2]!.startsWith('列') ? 'column' : undefined,
+    }
+  const guard = restriction.exec(compact)
+  const content = guard ? compact.slice(0, guard.index) : compact
+  if (reject.test(guard?.[1] ?? '') || /别|不|勿|公式/u.test(content)) return
+  const parts = content.split(/[,;、](?:并且|然后|另外|同时|再)?(?:把|将)?/u)
+  if (!parts.length || parts.length > 6) return
+  const changes: Change[] = []
+  for (const part of parts) {
+    const m = numeric.exec(part)
+    if (
+      !m ||
+      reject.test(m[1]!) ||
+      /第.{1,4}[行列页]|单元格|字号|像素|[A-Za-z]+\d+$|[宽高]度?|百分[比之]|时间|日期|保留|列[名宽]|行[名高]|格式|条件/u.test(
+        m[1]!,
+      )
+    )
+      return
+    const op = /调[大高]|加上|增加/u.test(m[2]!) ? 'add' : /调[小低]|减[去少掉]/u.test(m[2]!) ? 'subtract' : 'set'
+    const amount = scalar(m[3]!)
+    if (amount === undefined || (op !== 'set' && amount <= 0)) return
+    changes.push({ target: m[1]!, op, amount })
+  }
+  if (!guard && changes.length === 1 && !changes[0]!.target.includes('的')) return
+  return { kind: 'numbers', changes, ...(guard && { protect: guard[1] }) }
+}

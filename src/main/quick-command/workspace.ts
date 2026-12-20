@@ -4,6 +4,8 @@ import { explicitMove, layoutQuestion } from './workspace-layout'
 import { calculationQuestion, rankingDimension, recentMeasure, savedMeasureQuestion, totalQuestion } from './workspace-questions'
 import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
 import { chartAgreement, spokenChart, sheetUndoKind, sheetUndoKinds, spokenDestination } from './workspace-tables'
+import { tableControl, tableRequest, type TableRequest } from './table-request'
+import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
 import { modelObject, deniedWork, explicitPages, inquiryOnly, namedModes, sameBinding, workMode, type WorkBinding, type WorkMode, type WorkRequest } from './workspace-intent'
@@ -28,6 +30,7 @@ export type WorkLease = {
   close():void
 }
 export type WorkScope = {
+  tableRequest?:TableRequest
   office?:OfficeReference
   mode:WorkMode
   intent:'create'|'edit'|'read'|'undo'
@@ -173,6 +176,7 @@ export class WorkspaceRunner {
       } as WorkScope
     }
     if (deniedWork(request.text) || (request.local && deniedWork(request.local))) return
+    if(request.binding?.mode!=='spreadsheet'&&(tableControl(request.text)||tableControl(request.local??'')))return
     const initialText=request.text
     const undo=[request.text,request.local??request.text].every(s=>directUndo.test(s.replace(/\s/g,'')))
     if(undo)return parseScope('{"intent":"undo"}',request)
@@ -182,9 +186,35 @@ export class WorkspaceRunner {
        confirmedTemplateBrief(request.text,request.local))
       return parseScope('{"intent":"create","mode":"presentation"}',request)
     if(mode==='spreadsheet'){
-      if([request.text,request.local??request.text].every(simpleSheetUndo))return parseScope('{"intent":"undo"}',request)
-      const kind=sheetUndoKind(request.text)
-      if(kind&&(!request.local||kind===sheetUndoKind(request.local)))return parseScope('{"intent":"undo"}',request)
+      // Parse nouns and operands before acquiring the editor. Bind to
+      // actual headers only once we hold the document revision.
+      const candidate = tableRequest(request.text)
+      const other = request.local ? tableRequest(request.local) : undefined
+      const edits = (q?: TableRequest) => q?.kind === 'label' || q?.kind === 'numbers'
+      const write = edits(candidate) || edits(other)
+      if (
+        write ||
+        ((candidate || other) &&
+          ![request.text, request.local ?? request.text].some(
+            (t) => totalQuestion(t) || calculationQuestion(t) || recentMeasure(t),
+          ))
+      ) {
+        if (
+          !candidate ||
+          ((write || request.local) && !isDeepStrictEqual(candidate, other)) ||
+          (write && (request.readOnly || inquiryOnly(request)))
+        )
+          return
+        const scope = parseScope(write ? '{"intent":"edit","actions":["write"]}' : '{"intent":"read"}', request)
+        if (scope && scope.intent === (write ? 'edit' : 'read') && !scope.selected && !scope.ranges.length)
+          return { ...scope, tableRequest: candidate }
+        return
+      }
+      if ([request.text, request.local ?? request.text].every(simpleSheetUndo))
+        return parseScope('{"intent":"undo"}', request)
+      const kind = sheetUndoKind(request.text)
+      if (kind && (!request.local || kind === sheetUndoKind(request.local)))
+        return parseScope('{"intent":"undo"}', request)
     }
     // Resolve only matching editor requests locally. A move still needs an
     // unambiguous pair of objects and a safe destination in the live deck.

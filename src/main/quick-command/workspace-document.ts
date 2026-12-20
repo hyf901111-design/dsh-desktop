@@ -1,3 +1,4 @@
+import { resolveTableRequest, type CellProof } from './workspace-cells'
 import { matchingFormat,metricAnswer,metricContext,planSeries,summarizeMetric } from './workspace-metrics'
 import { relativeLayout } from './workspace-layout'
 import { officeResult } from './office-result'
@@ -9,7 +10,7 @@ import { modelObject } from './workspace-intent'
 import type { EditorPosition, WorkLease, WorkScope } from './workspace'
 
 type Data = Record<string,any>
-type Plan = {args:{operations:Data[];createName?:string}}
+type Plan = {cellProof?:CellProof;args:{operations:Data[];createName?:string}}
 type Area = {sheetId:string; range:string}
 type Page = {id:string;elements:Data[];notes?:string;design?:Data}
 type Tab = {sheetId:string;name:string;lastUsedRow:number;lastUsedColumn:number}
@@ -234,6 +235,14 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
   ask:(prompt:string)=>Promise<string>,previous?:string):Promise<Plan|{answer:string}>{
   const write=scope.intent!=='read'
   if(write&&!lease.capabilities.has(doc.apply))throw Error('当前文档只读或已锁定')
+  if (scope.tableRequest) {
+    const result = resolveTableRequest(doc, scope.tableRequest)
+    if ('answer' in result) return result
+    if (!write) deny()
+    const plan = compilePlan({ operations: result.operations }, doc, scope, false, true, instruction)
+    if ('args' in plan) plan.cellProof = result.proof
+    return plan
+  }
   if (scope.office) {
     const plan = officeResult(doc, scope.office, instruction)
     if ('answer' in plan && !write && typeof plan.answer === 'string') return { answer: plan.answer }
@@ -468,6 +477,14 @@ export async function verifyChanges(doc:WorkDocument,plan:Plan,revision:unknown,
     if(op.op==='renameWorkbook'&&meta.workbook.name!==op.name)deny()
     if((op.op==='addSheet'||op.op==='renameSheet')&&
         !meta.workbook.sheets.some((t:Tab)=>t.sheetId===op.sheetId&&t.name===op.name))deny()
+  }
+  if (plan.cellProof) {
+    const { sheetId, range, formulas, message } = plan.cellProof
+    if (formulas.length) {
+      const data = await read({ scope: 'range', sheetId, range })
+      if (!formulas.every(({ r, c, formula }) => data.cells?.[r]?.[c]?.formula === formula)) deny()
+    }
+    return message
   }
   return '表格已保存 · '+(ranges.length?[...new Set(ranges.map(o=>o.range))].slice(0,4).join('、'):ops.length+' 项修改')
 }
