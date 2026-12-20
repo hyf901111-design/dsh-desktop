@@ -4957,3 +4957,22 @@ it('replaces only the stated rate in one column and maintains the source writing
   expect(f.after()).toEqual(saved)
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it('edits a phrase inside one verified bullet without losing nearby words or other list items', async () => {
+  const f = trainingSlides()
+  const lines = () =>
+    f
+      .view(3)
+      .find((e) => e.role === 'body')!
+      .text.split('\n')
+  const prior = lines()
+  await f.say('请将第四页最后一条里的巡检记录换成站点巡查手册', '第4页最后1项的巡检记录改为站点巡查手册')
+  expect(lines()).toEqual([prior[0], prior[1], '3. 留好站点巡查手册'])
+  const saved = f.after()
+  const cmd = '把第4页第三项里的站点巡查手册改成入库凭证'
+  for (const other of [cmd.replace('站点', '站台'), cmd.replace('入库', '付款'), cmd.replace('第三', '第二')])
+    await expect(f.say(cmd, other)).rejects.toThrow()
+  await expect(f.say(cmd.replace('第三', '第一'))).rejects.toThrow()
+  expect(f.after()).toEqual(saved)
+  expect(f.model).not.toHaveBeenCalled()
+})

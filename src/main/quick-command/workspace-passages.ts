@@ -118,6 +118,12 @@ function foreground(line: string, focus: string) {
   return focus + '，关注' + noun + pair[3]
 }
 async function revise(line: string, request: Point, ask: (prompt: string) => Promise<string>) {
+  if (request.original) {
+    const at = line.indexOf(request.original)
+    if (at < 0 || line.indexOf(request.original, at + 1) !== -1 || request.rewrite)
+      throw Error('指定条目里没有唯一匹配的原文，未修改')
+    return line.slice(0, at) + request.value + line.slice(at + request.original.length)
+  }
   if (!request.rewrite) return request.value
   const focused = foreground(line, request.value)
   if (focused) return focused

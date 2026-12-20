@@ -17,7 +17,7 @@ export type SlideRequest = Location &
     | { kind: 'audience'; subject: string; purpose: string }
     | { kind: 'font' }
     | { kind:'order'; relation:'swap'|'before'|'after'|'at'; source:number; destination:number }
-    | { kind: 'point'; index: number; protect?: number; value: string; rewrite: boolean }
+    | { kind: 'point'; index: number; protect?: number; value: string; rewrite: boolean; original?: string }
   )
 const prefix =
   /^(?:麻烦你?|请你?|帮我|替我|给我|先|再|那|还有|顺便|在|给(?=第|最)|把|将|核对(?:一下)?|查(?:一下|下|查)?|看(?:一下|下|看)?|告诉我){0,6}/u
@@ -165,7 +165,25 @@ export function slideRequest(raw: string): SlideRequest | undefined {
     if (check && index) return { kind: 'checkPoint', page, area, index, anchor: check[2]!, subject: check[3]! }
   }
   if (!reading && !area && opFont.test(tail)) return { kind: 'font', page }
-  const line = !reading && point.exec(tail)
+  // A numbered point supplies an address, not an instruction to replace
+  // the whole line. Keep a spoken source phrase in the contract so the
+  // second transcript and the saved line must independently confirm it.
+  const fragment =
+    /^,?((?:最后[这那]?(?:一|1)?|(?:倒数第?|第)[一二两三四五六七八九十\d]+)(?:条|点|项))(?:里面?|中)?的(?!(?:文字|正文|内容),?(?:改|换|写|替))([\p{Script=Han}]{2,32}?),?((?:改[成为]|修改为|换成|写成|替换[成为])[\p{Script=Han}]{2,40})$/u.exec(
+      tail,
+    )
+  const original = fragment?.[2]
+  if (
+    original &&
+    (neg.test(original) ||
+      edit.test(original) ||
+      !raw.includes(original) ||
+      /(?:的?内容|文字|正文|原文|小标题|标题|字号|字体|颜色|大小|格式|样式|开头|结尾|第一句|最后一句|第.{1,3}[条项点页]|一段|几句|字数|这句话|指令|换成|顺便|改为|改成)/u.test(
+        original,
+      ))
+  )
+    return
+  const line = !reading && point.exec(fragment ? fragment[1]! + fragment[3]!.replace(/^替换成/u, '替换为') : tail)
   if (line) {
     const index = itemIndex(line[1]!),
       protect = line[3] ? spokenOrdinal(line[3]) : undefined
@@ -188,7 +206,17 @@ export function slideRequest(raw: string): SlideRequest | undefined {
       )
     )
       return
-    return { kind: 'point', page, area, index, protect, value, rewrite: !!topic && !quoted }
+    if (
+      original &&
+      (!literal ||
+        topic ||
+        quoted ||
+        !raw.includes(value) ||
+        value === original ||
+        /[零〇一二两三四五六七八九十百千万亿]|百分之/u.test(original + value))
+    )
+      return
+    return { kind: 'point', page, area, index, protect, value, rewrite: !!topic && !quoted, ...(original && { original }) }
   }
   if (neg.test(tail) || edit.test(tail) || /[,:;]/u.test(tail)) return
   const query = tail.replace(/[?]+$/u, '')
