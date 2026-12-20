@@ -14,6 +14,7 @@ import { distributiveEdit } from './table-distribution'
 import { attemptedHeader } from './table-constraints'
 import { recentText, type TextReceipt, type TextCheck } from './recent-text'
 import { cellStyle } from './table-appearance'
+import {headerRead,type HeaderRead} from './inspect-headers'
 import { answerChange, valueCheck, valueProof, type ValueCheck, type ValueReceipt } from './table-receipt'
 import { creationBrief, pairedCreation } from './spoken-deck-brief'
 import { adjustmentCue, pairedAdjustment, type SlideAdjustment } from './slide-adjustment'
@@ -58,6 +59,7 @@ export type WorkScope = {
   tableRequest?:TableRequest
   tableWitness?:TableRequest
   readSet?: ReadSet
+  headers?: HeaderRead
   valueCheck?: ValueCheck
   office?:OfficeReference
   mode:WorkMode
@@ -252,6 +254,14 @@ export class WorkspaceRunner {
        confirmedTemplateBrief(request.text,request.local))
       return parseScope('{"intent":"create","mode":"presentation"}',request)
     if(mode==='spreadsheet'){
+      const headers=headerRead(request.text)
+      const localHeaders=request.local&&headerRead(request.local)
+      if(headers||localHeaders){
+        if(!headers||request.local&&!isDeepStrictEqual(headers,localHeaders))return
+        const scope=parseScope('{"intent":"read"}',request)
+        if(scope&&!scope.selected&&!scope.ranges.length)return {...scope,headers}
+        return
+      }
       const check=valueCheck(request.text)
       const witness=request.local&&valueCheck(request.local)
       if(check||witness){

@@ -1,4 +1,5 @@
 import { gridSound } from './office-speech'
+import { headerRead } from './inspect-headers'
 import { valueProof, valueCheck } from './table-receipt'
 import { finishGridProof, gridProof, pendingGridInspection } from './grid-inspection'
 import { isDeepStrictEqual } from 'node:util'
@@ -359,6 +360,8 @@ export function inspectionProof(raw: string) {
   if (check) return 'presentation:' + JSON.stringify(check)
   const change = valueCheck(raw)
   if (change) return 'spreadsheet:receipt:' + valueProof(change)
+  const header = headerRead(raw)
+  if (header) return 'spreadsheet:headers:' + JSON.stringify(header)
   return gridProof(raw)
 }
 

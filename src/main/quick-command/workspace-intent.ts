@@ -4,6 +4,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { creationBrief } from './spoken-deck-brief'
 import { pairedCopy } from './spoken-copy'
+import { headerRead } from './inspect-headers'
 import {valueCheck} from './table-receipt'
 import { gridInspection } from './grid-inspection'
 import { deckCheck } from './editor-inspection'
@@ -98,7 +99,7 @@ export function workCandidate(raw:string, mode?:string) {
   const analysis=workMode(mode)&&(directive.test(words)||inspection.test(words))&&inquiryOnly({text:words})
   if(creationBrief(raw))return true
   if(deckCheck(raw) || assignmentProof(raw))return mode==='presentation'
-  if(valueCheck(raw)||gridInspection(raw))return mode==='spreadsheet'
+  if(headerRead(raw)||valueCheck(raw)||gridInspection(raw))return mode==='spreadsheet'
   if(mode==='presentation'&&recentText(words,true))return true
   if(mode==='spreadsheet'&&(tableRequest(words)||rankWitness(words)||cellStyle(words.replace(/\s+/gu,''),true)))return true
   if(tableControl(words))return false
@@ -129,6 +130,7 @@ const change = /写|做|起草|制[作成]|创建|新建|建一|生成|设计|�
 // Questions about the process and read-only limits always win.
 const artifact = /(?:画|绘制|做|生成|创建|添加|插入|制成)(?:出|个|一[个张份]|成|一下)?[^，。！？?]{0,8}(?:图表|柱状图|条形图|饼图|折线图|散点图|环形图|幻灯片|演示文稿|工作表)|(?:在|填入|写入|放到|放在)(?:第[一二三四五六七八九十百\d]+[列行]|[A-Z]{1,3}[1-9]\d*)(?:中|上|里)?(?:用|写|填|插入|设置|放)(?:入|上|个|一个)?公式/iu
 export function inquiryOnly(request:WorkRequest) {
+  if(headerRead(request.text)||request.local&&headerRead(request.local))return true
   if(valueCheck(request.text)||request.local&&valueCheck(request.local))return true
   if(deckCheck(request.text)||request.local&&deckCheck(request.local))return true
   const question = (s: string) => ['inquiry','value'].includes(tableRequest(s)?.kind ?? '')

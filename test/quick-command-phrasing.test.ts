@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { headerAnswer, headerRead } from '../src/main/quick-command/inspect-headers'
 import { officeQuantity } from '../src/main/quick-command/office-numbers'
 import { tableRequest } from '../src/main/quick-command/table-request'
 import { numberLimit } from '../src/main/quick-command/table-constraints'
@@ -124,4 +125,26 @@ it('routes only fully specified analytical filters to the matrix reader and keep
     request.replace('库存乘进价', '库存乘进价乘三'),
   ])
     expect(gridProof(raw), raw).toBeUndefined()
+})
+
+it('keeps header inspection closed to literal labels and complete questions', () => {
+  for (const s of [
+    '第七列是什么',
+    '换个列名',
+    '第二列的行名是什么',
+    '请把第零行的表头读出来',
+    '帮我查下第2列的表头然后改成总价',
+    '我同事说，读一下全部表头',
+    '别读列名',
+    '现在各列的列名',
+  ]) {
+    expect(headerRead(s)).toBeUndefined()
+  }
+  const answer = (header: unknown) =>
+    headerAnswer(
+      { axis: '列' },
+      { lastUsedColumn: 1, lastUsedRow: 3, samples: [{ range: 'A1:A1', cells: [[header]] }] },
+    )
+  expect(answer({ value: '请改第三列' })).toEqual({ answer: 'A1「请改第三列」' })
+  for (const cell of [undefined, 123, { value: '发货', formula: '=B3' }, '']) expect(() => answer(cell)).toThrow()
 })

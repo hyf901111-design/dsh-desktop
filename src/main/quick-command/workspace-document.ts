@@ -1,3 +1,4 @@
+import {headerAnswer} from './inspect-headers'
 import { metricForms } from './matrix-vocabulary'
 import { measurementCue } from './office-speech'
 import { referenceFont, resolveSlideRequest } from './workspace-passages'
@@ -113,8 +114,8 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
       if(!tab)continue
       const {sheetId,lastUsedRow:rows,lastUsedColumn:cols}=tab
       const selected=position.sheetId===sheetId?position.range:undefined
-      const width=Math.min(cols,32)
-      const height=width?Math.min(rows,Math.floor(400/width)):0
+      const width=Math.min(cols,scope.headers?.axis==='行'?1:32)
+      const height=width?Math.min(rows,scope.headers?.axis==='列'?1:scope.headers?32:Math.floor(400/width)):0
       const regions=scope.selected?(selected?[selected]:[]):height?['A1:'+address(height-1,width-1)]:[]
       if(!scope.selected&&tab===active)for(const name of scope.ranges){
         if(!regions.some(r=>covers(parseRange(r),parseRange(name))))regions.push(name)
@@ -127,6 +128,10 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
         doc.areas.push({sheetId,range})
         samples.push({range,cells:data.cells.map((row:Data[])=>row.map(({value,formula,format})=>
           formula||Object.keys(format??{}).length?{value,formula,format}:value))})
+      }
+      if(scope.headers){
+        sheets.push({...tab,samples})
+        continue
       }
       // A named row/column is the record axis. Scoring its label as a
       // measure can invert the matrix when the metric is paraphrased.
@@ -334,6 +339,11 @@ export async function planChanges(doc:WorkDocument,scope:WorkScope,instruction:s
     if ('answer' in result) return result
     if (!write) deny()
     return compilePlan(result, doc, scope, false, true, instruction)
+  }
+  if (scope.headers) {
+    const sheet = doc.view.sheets?.[0]
+    if(write||doc.mode!=='spreadsheet'||!sheet||doc.view.sheets.length!==1||sheet.sheetId!==doc.view.activeSheetId)deny()
+    return headerAnswer(scope.headers,sheet)
   }
   if (scope.tableRequest) {
     const result = await resolveTableRequest(doc, scope.tableRequest, ask, scope.readSet, scope.tableWitness)

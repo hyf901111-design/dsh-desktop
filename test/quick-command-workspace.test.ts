@@ -4344,3 +4344,21 @@ it('refuses ambiguous abbreviated dates and both valid readings of a joined head
   await expect(f.say('当日订单超过十的站点里程加起来是多少')).rejects.toThrow()
   expect(f.model).not.toHaveBeenCalled()
 })
+
+it('inspects physical row and column headers on the active sheet and refuses inconsistent positions', async () => {
+  const f = spokenMatrix([
+    ['标段', '名称', '督导'],
+    ['东侧', '瓦片', '庄主任'],
+    ['西侧', '琉璃', '叶经理'],
+  ])
+  const before = f.snapshot()
+  expect(await f.say('给我念一下这张表的全部列名。')).toBe('A1「标段」、B1「名称」、C1「督导」')
+  expect(await f.say('帮我看看第三列的表头是什么？', '帮我看看第3列的表头是什么')).toContain('C1「督导」')
+  expect(await f.say('B 列叫什么名字')).toBe('B1「名称」')
+  expect(await f.say('那第三行的行名叫什么？')).toContain('A3「西侧」')
+  await expect(f.say('第二列的表头是什么', '第三列的表头是什么')).rejects.toThrow()
+  await expect(f.say('第六行的行名是什么')).rejects.toThrow()
+  await expect(f.say('第二行的行名是什么', '第二列的表头是什么')).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  expect(f.model).not.toHaveBeenCalled()
+})
