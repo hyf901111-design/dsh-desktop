@@ -2,6 +2,7 @@ import type { LiveScene } from '../../shared/command-live'
 import { usageAnswer, usageQuestion } from './interface-usage'
 import { batchWitness, listBatch, assertSearchLiteral, assertRetainedQuery } from './interface-batch'
 import { confirmPanel, panelPhrase } from './interface-panel'
+import { inspectInventoryReading,inventoryReading } from './interface-inventory'
 import { scopedListReading, readCategory } from './interface-scope'
 import { layoutSuggestion, observed } from './interface-series'
 import { isolatedOrder, layoutReview } from './interface-shell'
@@ -258,7 +259,7 @@ export class ClientInterface {
     }
     if(interfaceVeto(text)||local&&interfaceVeto(local))throw Error('未确认客户端操作，已跳过')
     progress('正在核对当前页面')
-    const category=readCategory(text,local)
+    const category=inventoryReading(text)?undefined:readCategory(text,local)
     const locked=request.confirmed?.field==='list.query'?request.confirmed.revision:inspection?.prior?.token
     let view=await this.probe(locked?{token:locked}:category?{readCategory:category}:{},signal)
     check()
@@ -320,6 +321,14 @@ export class ClientInterface {
     if(past||priorLocal){
       if(past&&priorLocal&&past.join()!==priorLocal.join())throw Error(rejected)
       return reply(view,past??priorLocal!)
+    }
+    if (!request.binding || request.binding.mode === view.surface) {
+      const inventory = inspectInventoryReading(view, text, local, this.probe, signal)
+      if (inventory) {
+        const answer = await inventory
+        check()
+        return answer
+      }
     }
     const reading = inspectListNames(request, view, this.probe, signal, check)
     if (reading) {
@@ -641,6 +650,10 @@ export class ClientInterface {
       const term = slot.verifyNames.toLowerCase()
       const n = rows.names.filter((name) => name.toLowerCase().includes(term)).length
       return receipt + (n === rows.count ? '。已按名称核对' : '。搜索还匹配其他内容，名称符合的有 ' + n + ' 项')
+    }
+    if (plan && 'report' in plan && typeof plan.report === 'string') {
+      remember('results')
+      return listReceipt(view, plan.report)
     }
     if(slot?.listReceipt&&followUp)return listReceipt(view,followUp,beforeSearch)
     if(followUp && view.groups && steps.some(step=>'field' in step||typeof step.go==='string')){

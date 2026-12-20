@@ -18,6 +18,7 @@ type Plan = {
   steps: InterfaceChange[]
   resident?: CategoryId
   keep: string[]
+  report?: string
 }
 const labels = (field: Facet) => Object.entries(interfaceFields[field])
 function option(name: string): Pick | undefined {
@@ -72,11 +73,40 @@ const retain = new RegExp(
     '|那边|里面|里|下|中)?的?(?:启用状态|开关|状态))(?:也|都|先)?(?:别|不要|不用|不)(?:改动?|更改|调整|碰|动|变)$',
   'iu',
 )
-const locate = new RegExp('^在(' + tab + ')(?:' + field + ')?(?:里面|里|下|中)', 'iu')
+const locate = new RegExp('^在(?:当前的?|现在的?)?(' + tab + ')(?:' + field + ')?(?:里面|里|下|中)', 'iu')
 const defaultTab =
   /^(?:刚才的?|当前的?|之前的?)?(?:关键词|搜索词|搜索内容|搜索框)(?:清空|清除|清掉),?(?:然后|再)?(?:切回|回到|返回)默认(?:分类|类别|页签)(?:页[面]?)?$/u
 const search =
-  /^(?:在搜索(?:框|栏)(?:里|中)?)?(?:搜(?:索|一下)?|检索|查找)(?:包含|带有?|含有?)?(?:"([\p{L}\d+._-]{1,36})"|“([\p{L}\d+._-]{1,36})”|「([\p{L}\d+._-]{1,36})」)(?:的(插件|条目|任务|工具|项目|记录|结果))?$/u
+  /^(?:在搜索(?:框|栏)(?:里|中)?)?(?:搜(?:索|一下)?|检索|查找)(?:包含|带有?|含有?)?(?:"([\p{L}\d+._-]{1,36})"|“([\p{L}\d+._-]{1,36})”|「([\p{L}\d+._-]{1,36})」)(?:相关)?(?:的(插件|条目|任务|工具|项目|记录|结果))?$/u
+// A task filter is a change of population, followed optionally by a
+// projection. Bind each column independently. Never dispatch “改成已开启”
+// on a named task as a change of the list selector.
+const taskFilter =
+  /^(?:接下来|然后|接着)?(?:只(?:保留|显示)|筛选?出|过滤出)(?:(状态|类型)(?:是|为|等于))?([\p{Script=Han}]{2,7}?)(状态|类型)?的?(?:定时)?任务(.*)$/u
+const reportColumns =
+  /^,?(?:再|然后|顺便|并)?(?:把|将)?((?:名称|名字|标题|类型|状态)(?:(?:和|及|、|跟|与)(?:名称|名字|标题|类型|状态)){0,2})(?:列出来?|列一下|念出来?|告诉我|读出来?|报出来?|展示出来?)(?:就行了?|就可以了?|就好|即可)?$/u
+function filterTasks(scope: string, keep: string[]): Plan | undefined {
+  const match = taskFilter.exec(scope)
+  if (!match || !keep.every((k) => k === 'other' || k === 'query')) return
+  const [, prefix, attribute, suffix, tail] = match
+  if (prefix && suffix) return
+  const kind = prefix || suffix
+  let choice: Pick | undefined
+  for (const field of ['status', 'type'] as const) {
+    if (kind && kind !== (field === 'status' ? '状态' : '类型')) continue
+    for (const [id, label] of labels(field)) {
+      if (id === 'all' || (attribute !== label.replace(/任务$/u, '') && attribute !== label)) continue
+      if (choice) return
+      choice = { field, value: id } as Pick
+    }
+  }
+  if (!choice) return
+  const columns = tail && reportColumns.exec(tail)?.[1]
+  if (tail && !columns) return
+  // Leave plain existing selectors to their existing resolver.
+  if (!kind && !keep.length && !columns) return
+  return { action: 'scoped', steps: [choice], keep, ...(columns && { report: columns }) }
+}
 export function listSelection(raw: string): Plan | undefined {
   if (!raw || raw.length > 96 || cancel.test(raw)) return
   // Do not merge two distinct words or rewrite the case of a query.
@@ -124,6 +154,8 @@ export function listSelection(raw: string): Plan | undefined {
   }
   const guard = splitConstraint(raw)
   const scope = (guard?.body ?? text).replace(politeStart, '')
+  const tasks = filterTasks(scope,guard?.keep??[])
+  if(tasks)return tasks
   const where = locate.exec(scope)
   const category = where && option(where[1]!)
   if (where && category?.field !== 'category') return
@@ -177,7 +209,7 @@ export function selectedPlan(plan: Plan, view: InterfaceSnapshot) {
         throw Error('切换分类会清空当前搜索词，请先确认是否清空')
     }
   }
-  return { steps }
+  return { steps,...(plan.report&&{report:plan.report}) }
 }
 
 // The visible list and a requested off-tab projection share the same schema.

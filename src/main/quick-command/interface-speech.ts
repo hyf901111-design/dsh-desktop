@@ -11,6 +11,7 @@ import { reviewPhrase, splitReadback } from './interface-clauses'
 import { taskFacets } from './interface-facets'
 import { boardRename,boardFieldCheck,boardRanking,receiptQuestion,boundedTitle,groupUndo } from './interface-board-scope'
 import { adjacentLabel, sameLabel, syllables } from './interface-sounds'
+import {inventoryReading} from './interface-inventory'
 import {listEnvelope, pendingListGuard,finishesListGuard} from './list-envelope'
 import { layoutProgram,pendingLayoutGuard,appearanceRequest } from './scene-properties'
 import { constrainedFiles } from './interface-batch'
@@ -101,6 +102,8 @@ export function guardedListInspection(raw:string, partial=false){
 }
 
 export function protectedInterfaceRead(raw:string,partial=false):string|undefined {
+  const records=inventoryReading(raw)
+  if(records&&records.query.kind!=='task')return '核对插件分类的启用状态'
   if (opensListForCount(raw)) return // explicit navigation with a closed readback
   if (layoutReview(raw) || shellFacts(raw)) return '查询当前界面的显示状态'
   const observation = resultObservation(raw)

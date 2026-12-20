@@ -37,7 +37,16 @@ export type ControlSelection = { field:InterfaceField; selected:string; options:
 export type NameMatch={count:number; visible:boolean; attributes?:InterfaceAttribute[]}
 export type NameProjection={exact?: NameMatch;total:number;count:number;names:string[];equivalent:boolean;hasQuery:boolean}
 export type RowHint = {index:number;operation:'resume'|'pause'|'on'|'off'}
+// A closed read on the loaded collection, distinct from an action on
+// the current filtered rows. No record handles are returned.
+export type InventoryQuery =
+ | { kind:'task'; name:string }
+ | { kind:'tool'; category:CategoryId; name:string }
+ | { kind:'counts'; categories:CategoryId[] }
+export type InventoryResult = { matches:number; attributes?:InterfaceAttribute[] }
+ | { counts:{category:CategoryId; total:number; enabled:number}[] }
 export type InterfaceSnapshot = {
+  inventory?:InventoryResult
   indicatedRow?:RowHint
   matchedNames?:NameProjection
   token: string
@@ -75,7 +84,7 @@ export type InterfaceSnapshot = {
   selected?: Partial<Record<InterfaceField, string>>
   fields: Partial<Record<InterfaceField | 'search', readonly string[]>>
 }
-export type InterfaceRequest = { indicateRow?:RowHint; appearance?:'dark'|'light'; matchSearch?: string; readName?:string; describeName?:true; requirePoint?:GuideReference; readTargets?:true;reference?:GuideReference;indicate?:number;token?:string; change?:InterfaceChange; readCategory?:CategoryId; readUsage?:true; readTaskGroup?:string }
+export type InterfaceRequest = { readInventory?:InventoryQuery; indicateRow?:RowHint; appearance?:'dark'|'light'; matchSearch?: string; readName?:string; describeName?:true; requirePoint?:GuideReference; readTargets?:true;reference?:GuideReference;indicate?:number;token?:string; change?:InterfaceChange; readCategory?:CategoryId; readUsage?:true; readTaskGroup?:string }
 export type InterfaceProbe = (request:InterfaceRequest,signal:AbortSignal)=>Promise<InterfaceSnapshot>
 
 export function safeInterfaceQuery(value:unknown):value is string {

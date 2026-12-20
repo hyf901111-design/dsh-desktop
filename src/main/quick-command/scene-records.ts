@@ -150,7 +150,20 @@ export function recordDetails(view: InterfaceSnapshot, raw: string, local?: stri
 
 // Point a human at one real switch for a consequential change. A hint
 // is not a click capability, even if the user next asks to "click it".
+// A requested transition on one record is not a status filter. Only a
+// visible, unambiguous switch can be pointed out; never write to it.
+function transition(raw:string){
+ if(!raw||raw.length>94||/不|别|没|取消|停一下|先停|算了|等等|等会|建议|说|如何|什么|是否|如果|筛选|全部|所有|搜索|分类|过滤|列表|显示|查[上看]|目前|删除|点击|发送|输入|还是|然后|以及|还有|并且|重置|启用的|暂停的/u.test(raw))return
+ const body=raw.normalize('NFKC').replace(/\s+/gu,'')
+ const match=/^(?:请你?|麻烦你?|现在|帮我|给我|先|把|将){0,7}([\p{L}\d+_.-]{2,38}?)(?:(?:这|那)?[个项条]?)?(任务|插件|应用|技能)?(?:的?状态)?(?:切换|改|设|设置|调)(?:为|成|到)(?:已)?(开启|暂停|启用|停用|关闭|禁用)(?:,?(?:能做到吗|可以吗|行吗|好吗|吧|呀|一下|[!。?])){0,3}$/u.exec(body)
+ if(!match||!raw.includes(match[1]!)||/^(?:任务|插件|技能|应用|定时任务|类别|状态|开关|那个|这个|当前|现在|它|任务状态|任务类型)$/u.test(match[1]!))return
+ const task=match[3]==='开启'||match[3]==='暂停'
+ if(match[2]&&task!==(match[2]==='任务'))return
+ const verb=match[3]==='开启'?'继续':match[3]==='关闭'||match[3]==='禁用'?'停用':match[3]
+ return {task,name:match[1]!,kind:match[2],verb}
+}
 export function wantsRecordControl(raw:string){
+ if(transition(raw))return true
  return raw.length<=100&&/继续|恢复|暂停|启用|停用|禁用/u.test(raw)&&
    /^(?:请你?|帮我|给我|麻烦你?|先|现在|我想|告诉我|给我指一下|教我|怎么|如何|我该|[，,\s]){0,8}(?:恢复|继续|暂停|启用|停用|禁用).{2,}|(?:恢复|继续|暂停|启用|停用|禁用)(?:开关|按钮|好|一下|下|吧|哈|啊|呀|在哪儿?|在哪里|[。，！？]){0,3}$/u.test(raw)&&
    !/不要|先不|不用|没让|别|不对|取消|等等|算了|如果|要是|他说|她说|我说|同事|有人|停一下|删除|授权|发送|输入|搜索|搜一下|筛选|哪里有|哪些|哪个|哪条|哪项|还是|几个|多少|状态|全部|所有|是不是|有没|了没|入口|比例|占比/u.test(raw)
@@ -160,6 +173,18 @@ function switchRequest(view:InterfaceSnapshot,text:string){
  if(!group?.attributes||!wantsRecordControl(text)||group.names.length!==group.count||group.count>6)return
  const task=view.surface==='scheduled'
  if(!task&&view.surface!=='integrations')return
+ const change = transition(text)
+ if (change) {
+   if (task !== change.task || !group.names.includes(change.name)) return
+   if (
+     !task &&
+     change.kind &&
+     change.kind !==
+       ({ plugins: '插件', apps: '应用', skills: '技能' } as Record<string, string>)[view.selected?.category ?? '']
+   )
+     return
+   text = change.verb + change.name
+ }
  const scene=sceneObjects(group.names.map((name,index)=>({name,index})),r=>r.name)
  const found=scene.resolve(text)
  if(!found?.literal||!found.continuous||found.subjects.length!==1)return
@@ -192,7 +217,11 @@ function switchRequest(view:InterfaceSnapshot,text:string){
 
 export function recordHint(view:InterfaceSnapshot,text:string,local?:string){
  const a=switchRequest(view,text),b=local?switchRequest(view,local):a
- if(!a&&!b)return
+ if (!a && !b) {
+   if (transition(text) || (local && transition(local)))
+     throw Error('当前列表没有确认到唯一可用的开关，未修改。请先显示对应条目，再手动确认')
+   return
+ }
  if(!a||!b||view.busy||!isDeepStrictEqual(a,b))throw Error('没有确认同一项和操作，未标记也未修改')
  return a
 }

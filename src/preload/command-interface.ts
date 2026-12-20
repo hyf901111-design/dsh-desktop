@@ -1,9 +1,9 @@
 import { interfaceFields, safeInterfaceQuery, type InterfaceAttribute, type InterfaceChange, type InterfaceField, type InterfaceRequest,
   type InterfaceSnapshot } from '../shared/command-interface'
-import { projectNames } from './command-row-inspection'
+import { projectNames, lookupTask } from './command-row-inspection'
 import { toggleHomeAppearance } from './home-theme-controls'
 import { displayedUsage, displayedRingHint } from './explore-quota'
-import { inspectCategory } from './integrations/list-inspection'
+import { inspectCategory, inspectInventory } from './integrations/list-inspection'
 import { allTaskCounts, inspectTaskGroup } from './scheduled/list-totals'
 import { rememberCommandResults } from './command-navigation'
 import { controlSetting } from './command-bound-control'
@@ -281,6 +281,7 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
         readTaskGroup,
         matchSearch !== undefined,
         readName !== undefined,
+        request.readInventory!==undefined,
         request.readTargets,
         request.indicate !== undefined,
         request.indicateRow !== undefined,
@@ -315,6 +316,30 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
     )
       return
     if((token||change)&&(!expected||token!==expected.token||owner!==expected.owner||!matches(state,expected.state)))return
+    const inventoryQuery = request.readInventory
+    let inventory: InterfaceSnapshot['inventory']
+    if (inventoryQuery !== undefined) {
+      if (!token || !expected || !inventoryQuery || !state.root || state.busy || !state.handles.search) return
+      if (
+        inventoryQuery.kind !== 'counts' &&
+        (!safeInterfaceQuery(inventoryQuery.name) ||
+          inventoryQuery.name.trim().length < 2 ||
+          inventoryQuery.name.length > 52)
+      )
+        return
+      if (inventoryQuery.kind === 'task') {
+        if (state.surface !== 'scheduled' || !state.taskTotals || state.taskTotals !== expected.state.taskTotals) return
+        inventory = lookupTask(one(state.root, '.st-list'), inventoryQuery.name)
+      } else {
+        if (state.surface !== 'integrations') return
+        inventory = inspectInventory(
+          one(state.root, '.ig-tabs'),
+          inventoryQuery,
+          (id) => state.groups?.['category.' + id]?.count,
+        )
+      }
+      if (!inventory) return
+    }
     if (request.indicateRow !== undefined) {
       if (!token || !expected || expected.anchors || request.requirePoint || request.reference || !request.indicateRow)
         return
@@ -511,7 +536,7 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
     const reference=request.reference&&anchors?guide.references.bind(request.reference,anchors):undefined
     if(!request.reference||reference)last={token:next,listRevision,state,owner,anchors,reference}
     if(anchors)return {token:next,...(reference?{referent:reference.index}:{}),targets:anchors.map(item=>item.slot),surface:state.surface,busy:state.busy,facts:{},fields:{}}
-    return {token:next,...(named?{matchedNames:named}:{}),...(listRevision?{listRevision}:{}),...(matchSearch!==undefined?{searchMatches:state.handles.search?.value===matchSearch}:{}),...(taskPreview?{taskPreview}:{}),...(fiveHourHint?{fiveHourHint}:{}),...(state.usageVisible?{usageVisible:true as const}:{}),...(usage?{usage}:{}),...(categoryPreview?{categoryPreview}:{}),surface:state.surface,busy:state.busy,appearance:state.appearance,shell:state.shell,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups,taskTotals:state.taskTotals}
+    return {token:next,...(inventory?{inventory}:{}),...(named?{matchedNames:named}:{}),...(listRevision?{listRevision}:{}),...(matchSearch!==undefined?{searchMatches:state.handles.search?.value===matchSearch}:{}),...(taskPreview?{taskPreview}:{}),...(fiveHourHint?{fiveHourHint}:{}),...(state.usageVisible?{usageVisible:true as const}:{}),...(usage?{usage}:{}),...(categoryPreview?{categoryPreview}:{}),surface:state.surface,busy:state.busy,appearance:state.appearance,shell:state.shell,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups,taskTotals:state.taskTotals}
   }
   return {inspect,invalidate,clearGuide:guide.clear,references:guide.references.listen,targets:()=>guide.inspect().map(entry=>entry.slot)}
 }

@@ -1,4 +1,4 @@
-import { bindNames, inspectNames } from '../command-row-inspection'
+import { bindNames, inspectNames, exactStatus } from '../command-row-inspection'
 import { observeTaskCounts } from './list-totals'
 import { isFactoryAppId, type FactoryAppDestination, type NavigationShortcut, type SidebarItem } from '../../shared/navigation-shortcuts'
 import { navigationAppIconSource } from '../home-apps'
@@ -874,6 +874,9 @@ export class ScheduledTaskView {
       if(this.query!==query||this.root?.querySelector('.st-list')!==list)return
       return inspectNames(this.tasks.filter(included),term,query,t=>t.title,matchesTask,describe?
         t=>[t.component?'component':'global',t.state]:undefined)
+    },name=>{
+      if(this.root?.querySelector('.st-list')!==list||this.pendingActions.size)return
+      return exactStatus(this.tasks,name,t=>t.title,t=>[t.component?'component':'global',t.state])
     })
     const signature = JSON.stringify([
       this.selected,
