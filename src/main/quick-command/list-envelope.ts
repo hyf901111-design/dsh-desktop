@@ -5,6 +5,8 @@ import {
   type CategoryId,
 } from '../../shared/command-interface'
 
+import { listSelection, selectedPlan } from './list-selection'
+
 // A guard is never an instruction. Parse the whole request into an effect,
 // preconditions and exclusions, independently in each transcript. A label in
 // a row, a query or a model response cannot figure in this permission.
@@ -86,8 +88,8 @@ const preserve = new RegExp(
   'u',
 )
 
-export function listEnvelope(raw: string): Envelope | undefined {
-  return parse(raw, false)
+export function listEnvelope(raw: string) {
+  return parse(raw, false) ?? listSelection(raw)
 }
 
 function parse(raw: string, prefix: boolean): Envelope | undefined {
@@ -184,6 +186,7 @@ export function envelopePlan(raw: string, local: string | undefined, view: Inter
     peer = local ? listEnvelope(local) : plan
   if (!plan && !peer) return
   if (!plan || !peer || JSON.stringify(plan) !== JSON.stringify(peer) || view.busy) throw Error(rejected)
+  if(plan.action==='scoped')return selectedPlan(plan,view)
   const { action, keep, resident, category: tab } = plan
   const plugins = view.surface === 'integrations',
     tasks = view.surface === 'scheduled'

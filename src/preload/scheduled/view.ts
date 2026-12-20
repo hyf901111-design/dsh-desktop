@@ -870,9 +870,10 @@ export class ScheduledTaskView {
       (this.filter === 'all' || t.state === this.filter) &&
       (this.typeFilter === 'all' || (t.component ? 'component' : 'global') === this.typeFilter)
     const tasks = this.tasks.filter(t=>included(t)&&matchesTask(t,this.query))
-    bindNames(list,(term,query)=>{
+    bindNames(list,(term,query,describe)=>{
       if(this.query!==query||this.root?.querySelector('.st-list')!==list)return
-      return inspectNames(this.tasks.filter(included),term,query,t=>t.title,matchesTask)
+      return inspectNames(this.tasks.filter(included),term,query,t=>t.title,matchesTask,describe?
+        t=>[t.component?'component':'global',t.state]:undefined)
     })
     const signature = JSON.stringify([
       this.selected,

@@ -6,7 +6,7 @@ import { scopedListReading, readCategory } from './interface-scope'
 import { layoutSuggestion, observed } from './interface-series'
 import { isolatedOrder, layoutReview } from './interface-shell'
 import { sameBinding } from './workspace-intent'
-import { recordDetails,recordHint,wantsRecordControl } from './scene-records'
+import { inspectHiddenName,recordDetails,recordHint,wantsRecordControl } from './scene-records'
 import { ListInspection } from './interface-slice'
 import { analysisCandidate, analyzeList, descriptiveRead, resolveDescription, statisticQuestion } from './interface-analysis'
 import { listReceipt, countAllTasks, taskNameScope } from './interface-list-receipt'
@@ -339,6 +339,12 @@ export class ClientInterface {
     if(batch||request.confirmed?.field==='list.query')view=await groundQuery(request,batch,view,this.probe,signal,check)
     const verify=batch&&batchWitness(batch,view)
     if (!batch && !inspection && (!request.binding || request.binding.mode === view.surface)) {
+      const named=inspectHiddenName(view,text,local,this.probe,signal)
+      if(named){
+        const answer=await named
+        check()
+        return answer
+      }
       const details = recordDetails(view, text, local)
       if (details) {
         this.list.rememberPositions(request, view, details.positions)

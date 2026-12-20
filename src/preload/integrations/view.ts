@@ -515,11 +515,12 @@ export class IntegrationView {
         this.root.innerHTML = `<header class="ig-chrome workspace-app-topbar">${route.page === 'list' ? '' : workspaceBackButton('','previous-page')}${workspaceAppHeading('plugin')}</header><div class="ig-scroll"><div class="ig-content"><header class="ig-heading"><div>${route.page === 'list' ? '' : `<h1 ${route.page==='detail' && currentRow?.kind!=='plugin'?'data-ui-preserve':''}>${esc(this.title())}</h1>`}${subtitle ? `<p class="ig-subtitle" ${route.page==='detail' && currentRow?.kind!=='connection'?'data-ui-preserve':''}>${esc(subtitle)}</p>` : ''}</div><div class="ig-actions">${actions}</div></header><div class="ig-error" role="alert"></div><div class="ig-live" role="status" aria-live="polite" aria-atomic="true"></div><div class="ig-page">${this.content()}</div></div></div>`;
         if (route.page === 'list') {
             const nav = this.root.querySelector('.ig-tabs'), rendered = this.snapshot;
-            if (nav) bindNames(nav, (term, query) => {
+            if (nav) bindNames(nav, (term, query, describe) => {
                 if (!this.mounted || this.route.page !== 'list' || this.route.tab !== route.tab ||
                     this.snapshot !== rendered || this.loading || this.busy || this.pendingActions.size ||
                     this.error || this.query !== query) return;
-                return inspectNames(rendered.rows.filter(row=>row.tab===route.tab), term, query, row=>row.name, matchesIntegration);
+                return inspectNames(rendered.rows.filter(row=>row.tab===route.tab), term, query, row=>row.name, matchesIntegration,
+                    describe ? row => typeof row.enabled === 'boolean' ? [row.enabled ? 'on' : 'off'] : undefined : undefined);
             });
             if (nav) registerCategoryList(nav, () =>
                 this.mounted && this.route.page === 'list' && this.snapshot === rendered &&

@@ -392,6 +392,7 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
         }
       }
     }
+    if(request.describeName!==undefined&&(request.describeName!==true||typeof readName!=='string'||readName.trim().length<2||readName.length>52))return
     const project = (term: string) => {
       if (!token || !state.root || state.busy || !state.handles.search || !term.trim() || !safeInterfaceQuery(term))
         return
@@ -401,7 +402,7 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
           : state.surface === 'scheduled'
             ? one(state.root, '.st-list')
             : undefined
-      return projectNames(anchor, term, state.handles.search.value, state.groups?.results?.count)
+      return projectNames(anchor, term, state.handles.search.value, state.groups?.results?.count, request.describeName)
     }
     const named = readName !== undefined && typeof readName === 'string' ? project(readName) : undefined
     if (readName !== undefined && !named) return

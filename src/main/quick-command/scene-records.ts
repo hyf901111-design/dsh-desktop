@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import type { InterfaceSnapshot } from '../../shared/command-interface'
+import type { InterfaceProbe, InterfaceSnapshot } from '../../shared/command-interface'
 import { groupLabels } from './interface-facets'
 import { sameLabel, syllables } from './interface-sounds'
 import { sceneObjects } from './scene-objects'
@@ -10,7 +10,7 @@ const action =
 const prelude =
   /^(?:请你?|帮我|麻烦你?|给我|先|再|那|嗯|现在|目前|看看?|查查?|确认|核实|核对|告诉我|读|说说|念|一下|下|我想知道|问一下|那个|这个|任务|插件|技能){0,9}/u
 const nouns =
-  /^(?:◉(?:(?:这个|这条|那个|那条)?(?:定时任务|任务|插件|应用|技能|条目|工具))?(?:(?:和|跟|与|还有|以及)?(?=◉))?){1,5}/u
+  /^(?:◉(?:(?:这个|这条|那个|那条)?(?:定时任务|任务|插件|应用|技能(?:插件)?|条目|工具))?(?:(?:和|跟|与|还有|以及)?(?=◉))?){1,5}/u
 const attributes = /任务类型|启用情况|完成情况|运行情况|类型|种类|类别|状态|进度|开关|开启|启用|关闭|运行|暂停|完成/gu
 function fields(frame: string) {
   const s = frame.replace(prelude, '')
@@ -33,6 +33,8 @@ function fields(frame: string) {
 // A missing subject cannot be satisfied by showing totals for the
 // whole list. Never choose a row from a fuzzy match, even for a read.
 function requestedTitle(text: string) {
+  const item=/^([\p{L}\p{N}]{2,35}?)(?:这个|那个|这条|那条)(?:技能(?:插件)?|插件|应用|定时任务|任务|工具|条目)/u.exec(text)?.[1]
+  if(item&&!/分类|总共|全部|目前|当前|刚才|这些|有没|多少|结果|列表|三个|两个|那几|这一|唯一|最后|\d/u.test(item)&&fields('◉'+text.slice(item.length)))return item
   const subject =
     /^([\p{L}\p{N}]{2,35}?)(?:这个|那条|这条|那个)?(?:插件|任务|技能)?的(?:任务|插件|技能)?(?:类型|类别|状态|完成情况|启用情况|运行情况|开关)/u.exec(
       text,
@@ -45,6 +47,43 @@ function requestedTitle(text: string) {
     )
   )
     return subject
+}
+const cleanName = (s: string) =>
+    s
+      .normalize('NFKC')
+      .replace(/[\s,。!「」“”]/gu, '')
+      .replace(prelude, '')
+
+// When the user names a record hidden by the search box, resolve only
+// that exact display name within the same mounted list. Never carry a
+// position into a follow-up action on a different result set.
+export function inspectHiddenName(view:InterfaceSnapshot,raw:string,local:string|undefined,probe:InterfaceProbe,signal:AbortSignal) {
+ const group=view.groups?.results
+ if(!group||view.busy||!['scheduled','integrations'].includes(view.surface)||view.facts.search!=='已输入搜索词'||!view.fields.search)return
+ const target=(s:string)=>{
+   if(s.length>100||!inspect.test(s)||action.test(s)||/别|不要|怎么|如何|筛|搜索|结果|分类|第[一二三四五六七八九十\d]|这里|这些|上面|当前这|刚才的|列表|和|还有|以及|分别|各自/u.test(s))return
+   const body=cleanName(s)
+   const name=requestedTitle(body)
+   if(!name||group.names.some(title=>title.toLowerCase()===name.toLowerCase()))return
+   const spec=body.slice(name.length)
+   if((view.surface==='scheduled'?/技能|插件|应用|工具|启用/:/任务|完成情况|任务类型/).test(spec))return
+   return {name,spec:fields('◉'+spec)}
+ }
+ const a=target(raw)
+ if(!a)return
+ if(local&&!isDeepStrictEqual(a,target(local)))throw Error('两次没有指向同一个项目，请再说一次完整名称')
+ return (async()=>{
+   const next=await probe({token:view.token,readName:a.name,describeName:true},signal)
+   signal.throwIfAborted()
+   const result=next.matchedNames
+   if(next.busy||next.surface!==view.surface||!isDeepStrictEqual(view.selected,next.selected)||!result?.hasQuery||
+      group.count!==result.total||!result.exact)throw Error('当前筛选已变化，请重新核对')
+   const {count,attributes,visible}=result.exact
+   if(count>1)throw Error('当前分类有多项同名记录，请缩小范围后用序号指定')
+   if(count!==1)decline(a.name,group.names)
+   if(!attributes?.length||!attributes.every(k=>Object.hasOwn(groupLabels,k)))throw Error('未读到完整的条目状态')
+   return (visible?'':'当前搜索结果之外，')+a.name+'，'+attributes.map(k=>groupLabels[k]).join('、')
+ })()
 }
 function decline(name: string, labels: string[]) {
   const near = labels.filter(
@@ -79,15 +118,10 @@ export function recordDetails(view: InterfaceSnapshot, raw: string, local?: stri
   const scene = sceneObjects(entries, (entry) => entry.name)
   const a = scene.resolve(raw)
   const b = local ? scene.resolve(local, a) : a
-  const clean = (s: string) =>
-    s
-      .normalize('NFKC')
-      .replace(/[\s,。!「」“”]/gu, '')
-      .replace(prelude, '')
   const keys = a && fields(a.frame),
     peer = b && fields(b.frame)
   if (!keys && !peer) {
-    const name = requestedTitle(clean(raw))
+    const name = requestedTitle(cleanName(raw))
     if (name && !a && !b) decline(name, labels)
     return
   }

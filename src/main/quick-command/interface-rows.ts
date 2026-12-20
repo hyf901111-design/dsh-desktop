@@ -1,3 +1,4 @@
+import { listProjection } from './list-selection'
 import { sameLabel } from './interface-sounds'
 import { groupLabels, taskGroups } from './interface-facets'
 import type { InterfaceList, InterfaceSnapshot } from '../../shared/command-interface'
@@ -234,6 +235,8 @@ function namedSet(text:string) {
 }
 
 export function readRowAttributes(view: InterfaceSnapshot, raw: string, local?: string) {
+  const projection=listProjection(view,raw,local)
+  if(projection)return projection
   const picked = matchingLabels(view, raw, local)
   if (picked) return picked
   const groups = view.groups
