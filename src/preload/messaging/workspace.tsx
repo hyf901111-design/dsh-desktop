@@ -17,6 +17,7 @@ import { Avatar, ContactAssistantButton, IconButton, messageText, Modal, PersonR
 import { AssistantSettings } from './assistant-settings'
 import { ContactAvatars } from './contact-avatar'
 import { Composer } from './composer'
+import { recallText, restoreText, useRecallDrafts } from './recall-drafts'
 import { AddContactDialog, OrganizationContacts, SidebarAddMenu } from './contacts'
 import { CreateGroupDialog, GroupDetailsDialog } from './groups'
 import { ConversationFiles, Messages, messageActions, messageAttachments, type MessageAccountProfile, type MessageAction, type MessageMenu, type MessageReadingPosition } from './conversation'
@@ -282,6 +283,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
   const contactInput = useRef<HTMLInputElement>(null)
   const [selection, setSelection] = useState<string | null>(null)
   const [thread, setThread] = useState(emptyThread(null))
+  const recalls = useRecallDrafts(win, snapshot.accountId)
+  const restoredDraft = useRef<MessagingDraft>()
   const [loadingThread, setLoadingThread] = useState(false)
   const [selectedMessages, setSelectedMessages] = useState<Set<string>>()
   const [menu, setMenu] = useState<MenuLocation>()
@@ -379,6 +382,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
   }
 
   function closeConversation(id: string) {
+    recalls.forget(id)
     readingPositions.current.delete(id)
     if (selected.current !== id) return
     selected.current = null
@@ -530,6 +534,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
       setSearchTarget(undefined)
       accountEpoch.current++
       selected.current = null
+      recalls.forget()
+      restoredDraft.current = undefined
       readingPositions.current.clear()
       thumbnailSizes.current = new Map()
       publishThread(null)
@@ -816,8 +822,12 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
     } else if (action === 'retry') {
       void run(async () => { await bridge.request({ action: 'retry', messageId: message.id }); await refresh() }, '重试失败')
     } else if (action === 'recall') {
+      const epoch = accountEpoch.current
+      const original = recallText(message, snapshot.accountId)
       void run(async () => {
-        await bridge.request({ action: 'recall-message', messageId: message.id })
+        const result = await bridge.request({ action: 'recall-message', messageId: message.id })
+        if (epoch !== accountEpoch.current) return
+        if (original && result.accountId === original.senderId) recalls.remember(original)
         await refresh()
       }, '暂时无法撤回消息')
     } else if (action === 'reveal' || action === 'copy-image') {
@@ -852,7 +862,10 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
     if (removingConversation) {
       edits.current.delete(id)
       closeConversation(id)
-    } else if (target.type === 'remove-messages' && selected.current === id) {
+    } else if (target.type === 'remove-messages') {
+      recalls.forget(id, target.messageIds)
+    }
+    if (target.type === 'remove-messages' && selected.current === id) {
       threadSerial.current++
       historyRevision.current++
       setLoadingEarlier(false); setExhausted(false); setSelectedMessages(undefined)
@@ -1049,6 +1062,33 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
   useEffect(() => {
     if (dialog?.type === 'group-details' && (!groupRoom || current?.id !== dialog.conversationId)) setDialog(undefined)
   }, [current?.id, dialog, groupRoom])
+  useLayoutEffect(() => {
+    const draft = restoredDraft.current
+    if (!draft) return
+    restoredDraft.current = undefined
+    if (!activeRef.current || draft !== thread.draft || selected.current !== draft.conversationId) return
+    const field = chatScope.current?.querySelector<HTMLTextAreaElement>('.im-composer textarea')
+    if (!field || field.value !== draft.text) return
+    field.focus({ preventScroll: true })
+    field.setSelectionRange(draft.text.length, draft.text.length)
+    field.scrollTop = field.scrollHeight
+  }, [thread.draft])
+
+  function editAgain(message: MessagingMessage) {
+    const entry = recalls.find(message)
+    const id = message.conversationId
+    if (!entry || !activeRef.current || !canCompose || operation.current || selected.current !== id ||
+        rendered.current.conversationId !== id || !rendered.current.messages.some(row => row.id === message.id && row.recalled)) return
+    try {
+      const { draft, messages } = rendered.current
+      updateDraft(restoreText(entry, draft, people, messages))
+      restoredDraft.current = rendered.current.draft
+      recalls.forget(id, [message.id])
+    } catch (error) {
+      tell(errorMessage(error, '暂时无法恢复原文'))
+    }
+  }
+
   const canLoadEarlier = !exhausted && thread.messages.length >= messagePageSize
   const addFiles = (files: File[]) => draftWork(async id => {
     const rest = MESSAGING_ATTACHMENT_COUNT - rendered.current.draft.attachments.length
@@ -1361,6 +1401,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
               canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} loading={loadingThread} selectedMenu={chosenMessage?.id} load={load} videoSource={bridge.videoSource}
               selectedMessages={selectedMessages} toggleMessage={toggleMessage}
               readingPosition={readingPositions.current.get(current.id)?.position} onReadingPosition={rememberReadingPosition} thumbnailSizes={thumbnailSizes.current}
+              reedit={canCompose && !busy && !loadingThread ? message => recalls.find(message) && (() => editAgain(message)) : undefined}
               preview={preview} save={saveAttachment} menu={showMenu} perform={perform} earlier={() => void earlier()} locateReply={earlier}
               previewGroupResult={message => void viewGroupResult(message)}
               openGroupPrivateChat={(message, id) => void viewGroupResult(message, id)} />

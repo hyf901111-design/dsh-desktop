@@ -637,8 +637,10 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   display: flex; align-items: center; justify-content: center; gap: 3px; min-height: 28px;
   color: var(--im-muted); font-size: 12px;
 }
-.im-workspace .im-message-recalled > button { width: 24px; height: 24px; opacity: 0; }
-.im-message-recalled:is(:hover,:focus-within) > button, .im-message-recalled > button[aria-expanded=true] { opacity: 1; }
+.im-workspace .im-message-recalled > .im-icon-button { width: 24px; height: 24px; opacity: 0; }
+.im-message-recalled:is(:hover,:focus-within) > .im-icon-button, .im-message-recalled > .im-icon-button[aria-expanded=true] { opacity: 1; }
+.im-workspace .im-message-recalled > .im-reedit { color: var(--im-accent); font-weight: 500; height: 24px; padding: 0 5px; }
+.im-workspace .im-message-recalled > .im-reedit:hover { text-decoration: underline; }
 .im-context button[data-danger=true] { color: var(--im-danger); }
 .im-context button:not(:first-child):last-child[data-danger=true] { border-top: 1px solid var(--im-line); }
 
