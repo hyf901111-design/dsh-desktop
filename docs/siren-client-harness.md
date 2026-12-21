@@ -9,6 +9,24 @@
 3. 导航按客户端目标解释。当前应用无法确认的请求应澄清或停止，不允许让桌面代理试着点击。客户端内的续句也不能插入正在进行的外部任务。
 4. 用户手动输入后，取消等待中的执行，丢弃旧观察。只允许模拟指针、受控界面操作或编辑器接口，不移动系统指针，不借用系统剪贴板。禁止为执行语音指令激活其他应用或抢占键盘输入。
 
+## 应用和控件的定位
+
+- [应用导航](../src/shared/command-navigation.ts)和首页共用[中英文名称](../src/shared/home-app-labels.ts)。打开应用可以跨首页分页，当前页之外的按钮即使有布局尺寸也不能充当命中目标。快速翻页时忽略上一段动画晚到的结束事件。当前可见入口被遮挡时停止。
+- 在客户端内打开一个应用时，先排除明确的外部目标、项目和其他已知操作。剩下的独立启动请求交给[本地目录](../src/preload/command-apps.ts)，按规范化的完整名称匹配当前账号的上架项。重名时要求用户选择编号。打开前复查账号和目录版本，打开后核验路由、应用 ID 和预览框已加载。只观察宿主窗口，不进入应用内部读取内容。
+- “技能标签在哪”只指路。用户接着说“点刚才你圈出的那个”时，[操作解析](../src/main/quick-command/interface-activation.ts)须独立确认动作。语音需要两份识别一致。标记在同一页面短期有效，下一次操作重新绑定。也可以说“点我鼠标指着的那个按钮”或“点左侧栏的聊天按钮”。
+- [控件绑定](../src/preload/command-activation.ts)只允许受信导航及可逆的视图选项。多个可选目标只给匹配项编号。单次执行前复查节点、区域、选中状态、几何位置及遮挡。手动接管、切页或标记过期后重新定位。筛选后读回选中值。不能通过圈选、编号或按钮文字执行任务启停、提交、发送、导入等操作。
+- 聚焦回归覆盖 [名称与语音](../test/quick-command-apps.test.ts)、[连续指路与操作](../test/quick-command-actuate.test.ts)、[连续翻页](../test/home-app-pagination-browser.test.ts)和[多应用、账号与版本切换](../test/app-factory-multiapp-browser.test.ts)。
+
+### 2026 年 12 月 19 日至 21 日的 GitHub 调研
+
+按开始排查前 48 小时的提交核对。以下设计在现有 Siren 控件和应用接口上独立实现，未引入第三方桌面驱动或复制源码。
+
+| 近期提交 | 对当前实现的影响 |
+| --- | --- |
+| Valen-Team 的[按名称缩小编号范围](https://github.com/Valen-Team/open-skydive/commit/1a41f09c26e046d8c4e5ca170a8820be00ec20aa)和[逐步核验](https://github.com/Valen-Team/open-skydive/commit/6a479025cfa62d386b1b889fbf88077868797b2a) | 保留本地编号，增加按名称、区域和指向匹配，动作后核对实际状态 |
+| ThinkFlowLab 的[防重复点击](https://github.com/ThinkFlowLab/openSkydive/commit/aeaf01bc9cee3190285ae69b3986c53fbab06b19)与 DeskDive 的[窗口身份失配处理](https://github.com/lymvista/DeskDive/commit/66e1c0dc6ab551df4ecaf7cac438c38ca7958a74) | 一次绑定只消费一次，目标消失时停止，不改点相似对象 |
+| Mars-CRM-Agent 的[状态去重](https://github.com/Mars-CRM-Agent/OpenSkydive/commit/2f1b134997ecb2da8d0f8d8a9253311f83cc7633) | 沿用已有界面增量通知，查询应用时只在本机比对名称，不上传应用清单 |
+
 ## 新增一种可读写的功能
 
 | 目标 | 数据来源和边界 | 写入后如何核对 |
