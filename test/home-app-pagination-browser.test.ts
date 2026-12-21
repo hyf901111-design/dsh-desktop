@@ -8,6 +8,8 @@ import { expect, it } from 'vitest'
 it('pages the app tray in fixed-width groups and preserves first-party launch and shortcut interactions on later pages', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const bundle = await build({stdin:{resolveDir:process.cwd(),contents:`
+    import {pointAtShortcut} from './src/preload/command-pointer'
+    window.blockedApps=apps=>apps.filter(id=>!pointAtShortcut(document,id))
     import {mountHomeAppShortcuts} from './src/preload/home-app-shortcuts'
     import {mountFloatingSurfaces} from './src/preload/floating-surfaces'
     import {mountNavigationShortcuts} from './src/preload/navigation-shortcuts'
@@ -107,6 +109,19 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     expect(await next.evaluate(iconPaint)).toEqual(await visible.first().evaluate(iconPaint))
     expect(await next.locator('.home-app-shortcut-icon').evaluate((icon:HTMLElement)=>getComputedStyle(icon).maskImage)).toContain('data:image/svg+xml')
     const slots=await visible.count()
+    // All pages stay mounted. Hidden launchers can have on-screen centres
+    // under a neighbouring button, especially with narrow split panes.
+    const checkRoutes = async () => {
+      const index = await groupIndex()
+      const before = await page.evaluate(() => (window as any).opened.slice())
+      const focus = await page.evaluateHandle(() => document.activeElement)
+      expect(await page.evaluate((ids: string[]) => (window as any).blockedApps(ids), apps)).toEqual([])
+      expect(await groupIndex()).toBe(index)
+      expect(await page.evaluate((before: Element) => before === document.activeElement, focus)).toBe(true)
+      await focus.dispose()
+      expect(await page.evaluate(() => (window as any).opened)).toEqual(before)
+    }
+    await checkRoutes()
     const evidence=process.env.SHERLOCK_TEST_EVIDENCE_DIR
     if(evidence)await mkdir(evidence,{recursive:true})
     if(evidence)await nav.screenshot({path:join(evidence,'home-app-first-page.png')})
@@ -139,6 +154,7 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     })
     await expect.poll(()=>viewport.evaluate((n:HTMLElement)=>Math.abs(n.scrollLeft-n.clientWidth))).toBeLessThan(1)
     expect(await groupIndex()).toBe(1)
+    await checkRoutes()
     await page.mouse.move(0,0)
     if(evidence)await nav.screenshot({path:join(evidence,'home-app-next-page.png')})
     await next.press('Shift+F10')
@@ -159,6 +175,7 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     expect(await plus.evaluate(left)).toBe(leftOfPlus)
     await last.hover()
     expect(await tip.textContent()).toBe('Bruno Simon 3D 作品集')
+    await checkRoutes()
     await last.press('Enter')
     expect(await page.evaluate(()=>(window as any).opened.length)).toBe(1)
     if(evidence)await nav.screenshot({path:join(evidence,'home-app-last-page.png')})
@@ -181,6 +198,7 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     await last.focus()
     await page.locator('.uV2eYG_card').evaluate((n:HTMLElement)=>{n.style.width='342px'})
     await expect.poll(()=>nav.evaluate((n:HTMLElement)=>n.clientWidth)).toBe(342)
+    await checkRoutes()
     await last.hover()
     await last.press('Escape')
     expect(await tip.count()).toBe(0)

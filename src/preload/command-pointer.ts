@@ -85,6 +85,10 @@ export function pointAtShortcut(doc: Document, destination: string) {
   let visible = false
   const win = doc.defaultView!
   for (const node of doc.querySelectorAll<HTMLElement>(selector)) {
+    // An inactive tray page is still laid out behind the viewport clip.
+    // Its centre can even hit a different launcher. Treat only these
+    // parked copies as absent and keep checking any mounted rail copy.
+    if (node.matches('[data-home-app-shortcuts] .home-app-viewport > .home-app-page[inert] > button[data-home-app]')) continue
     if (!node.checkVisibility({opacityProperty:true,visibilityProperty:true})) continue
     const {width,height,left,top,right,bottom} = node.getBoundingClientRect()
     if (!width || !height || right <= 0 || bottom <= 0 || left >= win.innerWidth || top >= win.innerHeight) continue
