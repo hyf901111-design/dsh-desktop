@@ -377,6 +377,23 @@ it('preserves an agreed page and its choice through speech admission, then check
 })
 
 it.each([
+  ['打开知识库点击经验记忆选项卡。','打开知识库，点击经验记忆选项卡', undefined],
+  ['打开定时任务 ，然后点击以暂停按钮。','打开定时任务，然后点击已暂停按钮','打开定时任务，然后点击已暂停按钮'],
+  ['点击文件资料按钮','点击文件资聊按钮','点击文件资料按钮'],
+  ['点击经燕记忆标签','点击经验记忆标签','点击经验记忆标签'],
+] as const)('keeps %s and %s on the same verified UI path with a literal witness', async (local, cloud, checked) => {
+  const ui = { anticipate: vi.fn(), run: vi.fn(async (_arg: unknown) => '已核实') }
+  const t = control(ui)
+  try {
+    t.speak(local, async () => cloud)
+    await vi.waitFor(() => expect(ui.run).toHaveBeenCalledTimes(1))
+    const req = ui.run.mock.calls[0]![0]
+    expect(req).toMatchObject({ text: checked ?? cloud, local: checked ?? local, readOnly:false })
+    expect(t.run).not.toHaveBeenCalled()
+  } finally { t.c.dispose() }
+})
+
+it.each([
   ['帮我点一下已完成这个标签', '点击已完成标签'],
   ['那就点一下刚才你标出的那个', '点你刚才圈出来的那个'],
   ['点一下我鼠标指着的这个按钮', '点击鼠标指着的这个'],

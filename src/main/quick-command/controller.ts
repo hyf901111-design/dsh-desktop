@@ -19,7 +19,7 @@ import { preservesOtherFields } from './workspace-fields'
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
 import type { ClientInterface, InterfaceCommand } from './client-interface'
-import { controlIntent } from './interface-activation'
+import { controlIntent, pairedControl } from './interface-activation'
 import { pointedChoice } from './interface-point'
 import { officeAttempt, officeAgreement, officeReference } from './office-reference'
 import { guideIntent,guideReference,interruptPrefix } from './guide-intent'
@@ -506,16 +506,16 @@ export class CommandController {
       // Both readings are independently parsed against the same live view.
       const guiding=!!(guideIntent(local)||spoken&&guideIntent(spoken))
       const pointing=!!(controlIntent(local)||guideReference(local)||spoken&&(controlIntent(spoken)||guideReference(spoken)))
-      const panel=!guiding&&!pointing&&this.clientUI&&preferClient&&!lateRead&&spoken&&
-        !interfaceVeto(spoken)&&!interfaceVeto(local)&&pairedPanel(spoken,local)
+      const paired=!guiding&&this.clientUI&&preferClient&&!lateRead&&spoken&&
+        !interfaceVeto(spoken)&&!interfaceVeto(local)&&(pairedControl(local,spoken) || (!pointing && pairedPanel(spoken,local)))
       if(this.clientUI&&preferClient&&!lateRead&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
-          (panel||this.admitsUI(local,mode)||spoken&&this.admitsUI(spoken,mode))){
+          (paired||this.admitsUI(local,mode)||spoken&&this.admitsUI(spoken,mode))){
             const read = !guiding && !pointing && spoken && pairedInspection(spoken, local, mode)
             if (
               !spoken ||
               !this.execution.clientFocused?.() ||
-              !this.admitsUI(panel || local, mode, true) ||
-              !this.admitsUI(panel || read || spoken, mode, true)
+              !this.admitsUI(paired || local, mode, true) ||
+              !this.admitsUI(paired || read || spoken, mode, true)
             ) {
               this.failureRevision++
               this.clientUI.unconfirmedList?.(local,binding)
@@ -532,8 +532,8 @@ export class CommandController {
               !!protectedInterfaceRead(local) ||
               failureRevision !== this.failureRevision
             this.dispatch(spoken, true, true, undefined, {
-              text: panel || read || spoken,
-              local: panel || local,
+              text: paired || read || spoken,
+              local: paired || local,
               preview,
               ...(guiding||pointing?{heardAt}:{}),
               readOnly,

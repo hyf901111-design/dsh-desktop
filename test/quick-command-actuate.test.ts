@@ -1,7 +1,7 @@
 import { build } from 'esbuild'
 import { pathToFileURL } from 'node:url'
 import { beforeAll, afterAll, expect, it, vi } from 'vitest'
-import { controlIntent } from '../src/main/quick-command/interface-activation'
+import { controlIntent, pairedControl } from '../src/main/quick-command/interface-activation'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import type { InterfaceRequest, InterfaceSnapshot } from '../src/shared/command-interface'
 
@@ -228,4 +228,18 @@ it('requires a whole imperative and never extracts a click from a quote, questio
   for (const phrase of ['你不要点已暂停标签', '点击已暂停按钮了吗？', '点击已暂停按钮然后发送', '同事说点已暂停按钮',
     '点击“已暂停”按钮', '点刚才你标出来的那个，算了', '点击已完成按钮并卸载', '点一下这个', '我的任务已暂停'])
     expect(controlIntent(phrase), phrase).toBeUndefined()
+})
+
+it('never uses phonetic agreement to invent a control, page, area, click verb or literal value', () => {
+  const exact = '点击已暂停按钮'
+  for (const phrase of ['点击已完成按钮', '点击以赞停按钮', '点击以暂停按钮吗？', '点击以暂停按钮算了',
+    '点击中间以暂停按钮', '打开定时任务再点击以暂停按钮', '输入点击以暂停按钮', '点机已暂停按钮',
+    '点击以暂停按钮并发送', '搜索以暂停', '有人说点击以暂停按钮']) {
+    expect(pairedControl(phrase, exact), phrase).toBeUndefined()
+    expect(pairedControl(exact, phrase), phrase).toBeUndefined()
+  }
+  expect(pairedControl('点击以暂停按钮', '点击已赞停按钮')).toBeUndefined()
+  expect(pairedControl('打开航线计算器', '打开航向计算器')).toBeUndefined()
+  expect(pairedControl('点击聊天按钮', '点击聊填按钮')).toBeUndefined()
+  expect(controlIntent('点击以暂停按钮')).toBeUndefined()
 })

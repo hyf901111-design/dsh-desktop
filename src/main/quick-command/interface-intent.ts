@@ -70,9 +70,13 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   if(previousShellFields(text)||shellTheme(text)||shellSequence(text)||panelPhrase(text))return true
   if(/左[边侧]|侧边栏|会话列表/u.test(text)&&/分组|最近使用|目录视图/u.test(text)&&
      /怎么|是不是|是否|现在|哪[种个]|目前|看|核对|确认|切换|改成|换成|调成|模式/u.test(text))return true
+  // Optional speech punctuation must not route one reading through the
+  // navigation parser and the other through a separate UI planner.
+  const route = routedChoice(raw)
+  if (route) return true
   const simple=clientCommands(raw,true,{list:'projects'})
   if(simple)return allowSimple&&simple.length===1&&typeof simple[0]!.target!=='string'&&['panel','tab','order'].includes(simple[0]!.target.kind)
-  if(routedChoice(raw)!==undefined)return true
+  if (route === null) return true
   const strong=/(?:曾经|刚才|之前|刚刚|刚).{0,7}(?:左[边侧]|右[边侧]|底[部下]).{0,8}(?:恢复|复原|展开|收起)/u.test(text)||anatomy.test(text)||lists.test(text)||scope.test(text)||!!protectedInterfaceRead(text)
   // In a bound list, ordinary requests to read titles or compare results
   // should not need to repeat the app's name on every turn.

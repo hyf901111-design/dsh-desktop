@@ -1,6 +1,7 @@
 import { guideAreas, guideNames, type ControlLookup, type GuideArea, type GuideName, type GuideSlot } from '../../shared/command-guide'
 import { interfaceFields, type InterfaceChange, type InterfaceProbe } from '../../shared/command-interface'
 import { clientCommands } from '../../shared/command-navigation'
+import { sameLabel } from './interface-sounds'
 import type { InterfaceNavigation } from './interface-intent'
 import type { InterfaceCommand } from './interface-native'
 
@@ -13,13 +14,19 @@ const areas: [GuideArea, RegExp][] = [
 ]
 const labels = new Map<string, GuideName[]>()
 const choiceFields = { scheduled: 'status', plugin: 'category', knowledge: 'library' } as const
+const choiceLabels = new Map<GuideName, string>()
 function add(label: string, name: GuideName) {
   const key = label.replace(/\s/gu,'').toLowerCase()
   labels.set(key, [...new Set([...(labels.get(key) ?? []), name])])
 }
 for (const name of Object.keys(guideNames) as GuideName[]) add(guideNames[name], name)
-for (const field of Object.values(choiceFields))
-  for (const [value,label] of Object.entries(interfaceFields[field])) add(label, (field + '.' + value) as GuideName)
+for (const field of Object.values(choiceFields)) {
+  for (const [value, label] of Object.entries(interfaceFields[field])) {
+    const name = (field + '.' + value) as GuideName
+    add(label, name)
+    choiceLabels.set(name, label)
+  }
+}
 for (const name of ['tab.files', 'tab.work', 'tab.knowledge'] as const) add(guideNames[name].slice(0,-2), name)
 add('首页', 'home')
 add('会话搜索', 'search')
@@ -81,6 +88,34 @@ export function routedChoice(raw: string) {
   const values = Object.keys(interfaceFields[field]).filter(value => lookup.names.includes((field + '.' + value) as GuideName))
   if (values.length !== 1) return null
   return { go, change: { field, value: values[0] } as InterfaceChange }
+}
+
+function choiceIdentity(text: string) {
+  const route = routedChoice(text)
+  if (route) return { name: (route.change.field + '.' + route.change.value) as GuideName, owner: route.go }
+  const one = controlIntent(text)
+  if (one && 'names' in one && one.names.length === 1 && choiceLabels.has(one.names[0]!))
+    return { name: one.names[0]!, owner: one.area }
+}
+
+// Require a literal reading of the whole command. The only repair on the
+// other side is a single homophone inside that same public option label.
+// Then re-parse the full second phrase, including its own verb and scope.
+export function pairedControl(local: string, cloud: string) {
+  if (local === cloud || local.length > 160 || cloud.length > 160 ||
+      !/点|按/u.test(local) || !/点|按/u.test(cloud)) return
+  const a = choiceIdentity(local), b = choiceIdentity(cloud)
+  if (!!a === !!b) return
+  const target = (a ?? b)!
+  const label = choiceLabels.get(target.name)
+  if (!label || !/^\p{Script=Han}{3,6}$/u.test(label)) return
+  const raw = a ? cloud : local
+  for (let i = 0; i <= raw.length - label.length; i++) {
+    const heard = raw.slice(i, i + label.length)
+    if ([...label].filter((ch, j) => ch !== heard[j]).length !== 1 || !sameLabel(heard, label)) continue
+    const other = choiceIdentity(raw.slice(0, i) + label + raw.slice(i + label.length))
+    if (other?.name === target.name && other.owner === target.owner) return a ? local : cloud
+  }
 }
 
 export async function activateControl(request: InterfaceCommand, previous: GuideSlot | undefined,
