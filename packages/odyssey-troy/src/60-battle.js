@@ -29,6 +29,9 @@ function disposeWorld(){
  clearFX();FX.flames.length=0;FX.shake=0
 }
 function play(i){
+ if(i===1){enterNight();return}
+ parkedNight=false
+ document.body.dataset.scene=String(i+1)
  disposeWorld()
  Object.assign(G,{chapter:i,level:VOYAGE[i],phase:'play',t:0,paused:false,auto:true,wave:0,lives:20,kills:0,coins:180,units:[],shots:[],deaths:[],incoming:[],timer:0,gap:0,aid:0,plan:9,serial:0,anim:0,hover:null,selected:null,modal:false})
  $('layer').hidden=true;hideCover()

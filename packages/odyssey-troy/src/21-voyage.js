@@ -3,8 +3,7 @@ const $ = id => document.getElementById(id)
 const V = THREE.Vector3
 const MAT = {}, CAM = {yaw:PI/4, elev:38*PI/180, x:0, z:0, zoom:1, tx:0,tz:0,tzoom:1,free:false}
 const G = {phase:'play',t:0,paused:false,speed:1,auto:true,chapter:0,menu:null}
-// Each chapter is told by the same Trojan captain. A won skirmish can
-// save people and time without changing the fall of the city.
+// Defend the city, enter the horse, then return to the Trojan captain.
 // id is the original map seed and save slot, independent of the visible
 // chapter number. The last battle keeps its original strength as well.
 const VOYAGE = [
@@ -13,15 +12,13 @@ const VOYAGE = [
   entry:'一轮又一轮箭雨过后，红衣军终于退去。木马孤零零地留在城下。我们以为他们败了，谁也没听见木板后面压低的呼吸。',
   cues:[[0,''],[3.5,'守住西墙。']],
   end:'敌军败退，留下了木马。',fail:'希腊军攻破了西墙。'},
- {id:1,number:'二',duration:11.74,opening:4,bossType:4,name:'木马藏兵',place:'神庙广场',goal:'守住警钟',boss:'突击队长',moon:0xaec5ff,earth:0x51494e,grass:0x535c6c,rock:0x575570,road:0xb6a88b,sea:0x18233e,
-  story:'特洛伊人把木马当成战利品，合力拉进城。卡珊德拉警告我们，马腹里有人。欢呼声淹没了她的声音。',
-  entry:'夜深了，木马腹侧翻开一道暗门。奥德修斯顺着绳梯落地，派人去砍钟绳。我把蓝盾卫队调到广场，直到钟声传遍全城。',
-  cues:[[0,'战利品。'],[2.35,''],[5.5,'入夜。'],[7.3,'']],
-  end:'警钟响彻全城。另一队伏兵已摸到斯开亚门。',fail:'钟绳被斩断了。'},
+ {id:1,number:'二',name:'夜袭特洛伊',place:'木马广场',goal:'合力开门',
+  story:'守军将木马拉进中央广场。入夜，你换作奥德修斯，和五位同伴顺着绳梯潜入城中。',
+  entry:'避开岗哨，查阅布防图，找到北墙的斯开亚门。派两人同时转动绞盘，接应城外的阿伽门农。'},
  {id:4,number:'三',duration:22.7,opening:4,bossType:3,name:'城破之夜',place:'斯开亚门',goal:'掩护撤离',boss:'近卫队长',moon:0xd6b0a9,earth:0x664136,grass:0x654437,rock:0x70514a,road:0xb58264,sea:0x321d2b,
-  story:'钟声还在回荡，希腊联军统帅阿伽门农已在斯开亚门外等候。奥德修斯抽出门闩，城门缓缓敞开。',
+  story:'奥德修斯和同伴绞起门闩，向城外的阿伽门农发出信号。希腊联军跨过了斯开亚门。',
   entry:'阿伽门农举剑，希腊军长驱直入。火光越过屋脊，特洛伊陷落了。我们在旧水道前排起最后一列盾墙，身后还有二十户人家。',
-  cues:[[0,''],[18.35,'守住最后的退路。']],
+  cues:[[0,'城门已开。阿伽门农等到了信号。'],[4.1,'奥德修斯向城外招手。'],[8.43,''],[13.52,'你回到了特洛伊守军的队列。'],[18.35,'守住最后的退路。']],
   end:'天亮时，河岸上有人开始点名。',fail:'最后的退路被切断了。'}
 ]
 const towers=[

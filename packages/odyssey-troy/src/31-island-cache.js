@@ -22,7 +22,7 @@ function prepareIsland(i,deadline=Infinity){
 }
 
 function preloadIslands(){
- const pending=i=>!islandCache.has(i)||islandCache.get(i).build!==null
+ const pending=i=>i!==1&&(!islandCache.has(i)||islandCache.get(i).build!==null)
  function step(idle){
   const i=preferredIsland!=null&&pending(preferredIsland)?preferredIsland:VOYAGE.findIndex((_,j)=>pending(j))
   if(i<0)return

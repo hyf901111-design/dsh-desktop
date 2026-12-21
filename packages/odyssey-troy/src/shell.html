@@ -1,8 +1,8 @@
 <!doctype html><html lang="zh-Hans">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0a0d15"><title>保卫特洛伊 · 伊利亚特篇</title>
-<style>@font-face{font-family:Pixel;src:url(data:font/woff2;base64,__FONT__) format('woff2');font-display:swap}__CSS__</style></head>
-<body><canvas id="gl" aria-label="拖动战场，点选石台建塔"></canvas><canvas id="hud"></canvas>
+<style>@font-face{font-family:Pixel;src:url(data:font/woff2;base64,__FONT__) format('woff2');font-display:swap}</style><style id="defenseTheme">__CSS__</style></head>
+<body><div id="defenseRoot"><canvas id="gl" aria-label="拖动战场，点选石台建塔"></canvas><canvas id="hud"></canvas>
 <main id="battle">
 <div id="sites" role="group" aria-label="塔位"></div>
 <div id="story" hidden><div id="sceneName" class="plate"></div><div id="caption"></div><button id="skip">跳过</button></div>
@@ -20,6 +20,7 @@
 <button id="start" class="on">开始游戏</button><button id="select">选择章节</button></section></div>
 <div id="layer" hidden><section id="dialog" class="plate" role="dialog" aria-modal="true"></section></div>
 <div id="wait">保卫特洛伊</div>
+</div>
 <script type="text/plain" id="licenses">__NOTICE__</script>
 <script>/*__THREE__*/</script>
 <script>/*__GAME__*/</script></body></html>

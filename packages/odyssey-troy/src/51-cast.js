@@ -37,7 +37,12 @@ function sculpt() {
  }
  piece('captain',s=>{
   s.ico(.281,0,0,0,skin,{sc:[1,1.17,1]})
-  s.ico(.289,0,.155,-.037,leather)
+  s.sph(.324,0,.149,-.026,brass,{sc:[1,.88,1],...metal})
+  for(const k of [-1,1])s.box(.082,.35,.316,k*.25,-.01,.07,brass,{r:[0,-k*.23,0],...metal})
+  for(let j=0;j<11;j++){
+   const a=j*.233-.85
+   s.box(.136,.246,.152,0,.192+.401*Math.cos(a),-.431*Math.sin(a),red,{r:[-a,0,0],l:L_CLOTH})
+  }
   s.ico(.21,0,-.145,.14,leather,{sc:[1,1.18,.8]})
   s.cyl(.306,.063,0,.133,0,brass,metal)
   for(const k of [-1,1])s.box(.061,.035,.053,k*.12,.035,.251,dark)
@@ -103,7 +108,8 @@ function animateActor(e){
  for(const k of [-1,1]){
   const swing=Math.sin(phase)*k*(e.rest?.02:.66)
   put('foot',.153*k,-.127,0,swing)
-  put('arm',k*.342,.46,0,e.push?-1.48:-swing*.4-.43-e.strike*.94,0,k*.22)
+  const signal=e.captain&&k>0?e.strike:0
+  put('arm',k*.342,.46,0,e.push?-1.48:-swing*.4-.43-(e.captain?signal*2.27:e.strike*.94),0,k*(.22+signal*.57))
  }
  if(e.civil){
   put('villager'+e.cloth)
@@ -114,7 +120,8 @@ function animateActor(e){
  if(e.raider){put('sentryHead',0,.71,0);put('blade',.43,.19,.29,.12+e.strike*1.58);return}
  put(e.captain?'captain':name+'Head',0,.718,0,0,Math.sin(phase*.4)*.1)
  if(e.unlatching){put('bow',0,.17,-.58,.25,0,-.71);return}
- if(e.captain||e.archer){put('bow',-.33,.39,.52,-.21);return}
+ if(e.captain){put('bow',-.51,.07,.215,-.32,0,-.37);return}
+ if(e.archer){put('bow',-.33,.39,.52,-.21);return}
  if(type!==3&&type!==2)put(e.ally?'shield':'buckler',-.43,.16,.29,0,-.48)
  put(type===3?'club':type===4?'torch':'spear',.46,.144,.31,.42+e.strike*.98,.06,-.19)
 }

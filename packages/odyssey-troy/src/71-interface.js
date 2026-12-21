@@ -81,7 +81,7 @@ function syncHUD(){
   label('sceneName',c.name)
   accessibleLabel($('skip'),'跳过'+c.name+(G.epilogue?'结尾':'开场'))
   const cue=c.cues.findLast(([time])=>G.sceneTime>=time)
-  label('caption',G.epilogue?(G.chapter===0?'弃马而逃。':G.lives+' 户撤离。'):cue[1])
+  label('caption',G.epilogue?(G.chapter===0?(G.sceneTime<2.7?'希腊军退走了。':'胜利者将木马拖进了城。'):G.lives+' 户撤离。'):cue[1])
   return
  }
  syncSites()
@@ -118,9 +118,11 @@ function showCover(){
  LT.shadowsAt=-1
  G.cover=true;G.modal=false
  $('layer').hidden=true;$('battle').hidden=true;$('cover').hidden=false
- const resume=G.started&&G.phase==='play'
+ document.body.dataset.scene='title'
+ const resume=parkedNight||G.started&&G.phase==='play'
  label('start',resume?'继续游戏':G.phase==='clear'&&G.chapter<finalChapter?'下一章':'开始游戏')
  $('start').onclick=()=>{
+  if(parkedNight){enterNight(true);return}
   if(resume){hideCover();G.paused=false;syncHUD()}
   else if(!G.started){hideCover();syncHUD()}
   else play(G.phase==='clear'?(G.chapter+1)%VOYAGE.length:0)
@@ -172,13 +174,13 @@ function showMenu(p){
  }
  m.querySelector('.close').onclick=closeMenu;syncHUD()
 }
-function chapterLog(i=G.chapter){
+function chapterLog(i=parkedNight?1:G.chapter){
  closeMenu();G.modal=true;$('layer').hidden=false
  const d=$('dialog')
  d.classList.add('campaign')
  d.innerHTML='<button class="close" aria-label="关闭选章">×</button><h1 id="campaignName">'+icon('flag')+' 选择章节</h1>'+
   '<div class="chapters">'+VOYAGE.map((c,j)=>
-   '<button data-chapter="'+j+'"><span>0'+(j+1)+'</span><strong>'+c.name+'</strong>'+(won.has(c.id)?'<b aria-label="已守住">★</b>':'')+'</button>'
+   '<button data-chapter="'+j+'"><span>0'+(j+1)+'</span><strong>'+c.name+'</strong>'+(won.has(c.id)?'<b aria-label="已通关">★</b>':'')+'</button>'
   ).join('')+'</div><div id="journal" hidden></div>'+
   '<footer><button id="read" aria-controls="journal" aria-expanded="false">'+icon('scroll')+' 手记</button><span id="objective"></span><button class="on" id="begin"></button></footer>'
  const cards=d.querySelectorAll('[data-chapter]')
@@ -192,7 +194,7 @@ function chapterLog(i=G.chapter){
    b.setAttribute('aria-label','第'+VOYAGE[n].number+'章 '+VOYAGE[n].name+(n===i?' 已选中':'')+(won.has(VOYAGE[n].id)?' 已通关':''))
   }
   label('objective',c.goal)
-  label('begin',i===G.chapter&&G.started?'重新挑战':'进入战场')
+  label('begin',i===1?(parkedNight?'重新潜入':'潜入城中'):i===G.chapter&&G.started&&G.phase!=='defeat'?'重新挑战':'进入战场')
   $('journal').innerHTML='<p>'+c.story+'</p><p>'+c.entry+'</p>'
  }
  for(const [j,b] of cards.entries())b.onclick=()=>select(j)
@@ -215,6 +217,11 @@ function finish(win){
  closeMenu()
  G.phase=win?'clear':'defeat';G.modal=true;$('layer').hidden=false
  if(win){won.add(G.level.id);remember('troy.walls',[...won].join(','))}
+ if(win&&G.chapter===0){
+  sfx('won')
+  play(1)
+  return
+ }
  const end=G.chapter===finalChapter,c=VOYAGE[G.chapter]
  sfx(win?'won':'loss')
  const title=win?(end?'特洛伊陷落':c.name):c.place+'失守'
@@ -226,7 +233,7 @@ function finish(win){
 }
 function listen(){
  for(const [id,fn] of Object.entries({skip:startDefense,home:showCover,wave:callNext,mode:setMode,rate:speed,pause:togglePause,sound,log:()=>chapterLog(),horn,follow:()=>homeView(),out:()=>zoom(.8),in:()=>zoom(1.25)})){
-  $(id).onclick=()=>{fn();$(id).blur()}
+  $(id).onclick=event=>{event.currentTarget.blur();fn()}
  }
  $('layer').onclick=e=>{if(e.target===$('layer'))closeDialog()}
  let drag=null
@@ -258,7 +265,7 @@ function listen(){
  gl.onwheel=e=>{e.preventDefault();if(G.intro)return;zoom(Math.exp(-clamp(e.deltaY,-100,100)*.003),e.clientX,e.clientY)}
  gl.ondblclick=()=>{if(!G.intro)CAM.free?homeView():zoom(1.6)}
  addEventListener('keydown',e=>{
-  if(e.metaKey||e.altKey||e.ctrlKey||e.repeat)return
+  if(nightActive||e.metaKey||e.altKey||e.ctrlKey||e.repeat)return
   const k=e.key.toLowerCase()
   if(k==='escape'){
    if(G.modal)closeDialog()

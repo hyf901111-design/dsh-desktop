@@ -73,7 +73,7 @@ function overlay(){
 }
 let last=0,frameId=0,weather=0
 function frame(now){
- if(document.hidden)return
+ if(nightActive||document.hidden)return
  frameId=requestAnimationFrame(frame)
  // Follow the display during play. Throttle only when the game is idle.
  if(now<=last||(G.modal&&now-last<95)||(G.paused&&now-last<32))return
@@ -82,6 +82,7 @@ function frame(now){
  if(!G.cover&&!G.paused&&!G.modal){
   if(G.intro)advanceStory(dt)
   else for(let i=0;i<G.speed&&!G.intro&&G.phase==='play';i++)battle(dt)
+  if(nightActive)return
   G.anim+=dt
  }
  const fxdt=(!G.cover&&G.paused)||G.modal?0:dt
@@ -133,15 +134,17 @@ function init(){
   MAT.world=litMaterial('world');MAT.inst=litMaterial('inst')
   MAT.water=litMaterial('water',{roughness:.22})
   resizeRenderer();initLights();initFX();sculpt();loadIcons();listen()
-  play(clamp((parseInt(HASH.chapter)||1)-1,0,finalChapter))
+  const firstChapter=clamp((parseInt(HASH.chapter)||1)-1,0,finalChapter)
+  play(firstChapter===1?0:firstChapter)
   if(!HASH.chapter){G.started=false;showCover()}
   // Compile the character material for the same target as the world before
   // the first chapter. The title screen normally hides every actor.
   R.renderer.setRenderTarget(R.rt.scene)
   R.renderer.compile(R.scene,R.cam)
   R.renderer.setRenderTarget(null)
-  addEventListener('resize',resizeRenderer)
+  addEventListener('resize',()=>{if(!nightActive)resizeRenderer()})
   document.addEventListener('visibilitychange',()=>{
+   if(nightActive)return
    if(document.hidden){cancelAnimationFrame(frameId);audio?.suspend()}
    else{last=performance.now();cancelAnimationFrame(frameId);frameId=requestAnimationFrame(frame);if(!muted)audio?.resume()}
   })
@@ -149,6 +152,7 @@ function init(){
   R.canvas.addEventListener('webglcontextrestored',()=>location.reload())
   frame(performance.now());$('wait').remove()
   preloadIslands()
- }catch(err){$('wait').innerHTML='烽火未能点燃<small>请用支持 WebGL 2 的浏览器打开</small>';throw err}
+  if(firstChapter===1)enterNight()
+ }catch(err){if($('wait'))$('wait').innerHTML='烽火未能点燃<small>请用支持 WebGL 2 的浏览器打开</small>';throw err}
 }
 init()
