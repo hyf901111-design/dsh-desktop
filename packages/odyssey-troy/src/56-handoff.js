@@ -7,7 +7,7 @@ function enterNight(resume=false){
  if(nightActive)return
  closeMenu()
  cancelAnimationFrame(frameId)
- audio?.suspend()
+ quietDefense()
  priorChapter=G.chapter
  G.chapter=1;G.level=VOYAGE[1];G.cover=false;G.modal=false;G.started=true;G.phase='play'
  nightActive=true;parkedNight=false
@@ -22,7 +22,7 @@ function enterNight(resume=false){
  defenseTheme.media='not all'
  document.body.dataset.scene='2'
  if(first)initNight(nightScene)
- nightScene.enter(resume,remember('muted')==='1')
+ nightScene.enter(resume,muted)
 }
 function leaveNight(victory,canResume=false,survivors=[]){
  if(!nightActive)return
@@ -44,7 +44,7 @@ function leaveNight(victory,canResume=false,survivors=[]){
  }
  last=performance.now()
  if(!document.hidden){
-  if(!muted)audio?.resume()
+  if(victory)unlockDefense()
   frameId=requestAnimationFrame(frame)
  }
 }

@@ -1,4 +1,5 @@
 import { troyAppId } from '../../shared/builtin-workspace-apps'
+import type { TroyService } from '../../shared/troy-night'
 import type {FactoryGoalScope} from './goal'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import type { HomeOperationActionContext } from '../home-operations'
@@ -350,6 +351,9 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       return bytes
     }
   }
+  // ID alone is insufficient. Only the exact HTML read from the installed
+  // built-in can obtain this capability, never an edited draft or import.
+  const builtInTroy=new WeakMap<ProjectDraft,string>()
   function mountPreview(p: ProjectDraft, pane: HTMLElement, scope: 'draft'|'published',markButton?:HTMLButtonElement) {
     const mark=epoch
     const stage=markButton?el('div','af-preview-stage'):undefined
@@ -375,13 +379,23 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         html = p.html
       }
       if (mark !== epoch || !current(p)) return
+      let troyNight:TroyService|undefined
+      if(scope==='published'&&p.id===troyAppId&&builtInTroy.get(p)===html){
+        const ready=await projects.troyNight(p.owner,{kind:'ready'}).catch(()=>null)
+        if(mark!==epoch||!current(p)||p.html!==html)return
+        if(ready?.status===200)troyNight=job=>{
+          if(job.kind!=='cancel'&&job.kind!=='release'&&(mark!==epoch||!current(p)||getFactoryProfile()!==p.owner))
+            return Promise.resolve({status:403})
+          return projects.troyNight(p.owner,job)
+        }
+      }
       const displayHtml = documentComparePreviewLayout(html)
       preview=mountAppFactoryPreview(frameHost,displayHtml,{initial,apply:change=>{
         const write=storageQueue.then(()=>projects.updateData(p.owner,p.id,scope,change))
         storageQueue=write.catch(e=>{if(current(p))report(e)})
         return write
       }}, {owner:p.owner,projectId:p.id,scope,open:openFactoryBundle}, assetReader(p,scope), readFactoryPreviewLibrary, true,
-        { readCompareKnowledgeFile,
+        { readCompareKnowledgeFile,troyNight,
           takeDemoAnalysis() {
             const demo = documentCompareDemo
             if (scope !== 'draft' || demo?.draft !== p || !current(p)) return
@@ -910,7 +924,9 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     if (id === troyAppId) {
       const app = getFactoryApp(troyAppId)!
       const html = await projects.readTroy()
-      return { ...app, owner, html, hideBackButton: true, board: emptyFactoryBoard(), revision: 0, updatedAt: 0 }
+      const game = { ...app, owner, html, hideBackButton: true, board: emptyFactoryBoard(), revision: 0, updatedAt: 0 }
+      builtInTroy.set(game,html)
+      return game
     }
     if(!listing?.releaseId)return
     const snapshot=await projects.version(owner,id,listing.releaseId)

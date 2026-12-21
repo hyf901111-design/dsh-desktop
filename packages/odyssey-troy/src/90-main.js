@@ -85,6 +85,7 @@ function frame(now){
   if(nightActive)return
   G.anim+=dt
  }
+ if(audio?.state==='running')orchestra.frame()
  const fxdt=(!G.cover&&G.paused)||G.modal?0:dt
  SH.uTime.value=G.anim
  if(fxdt>0){
@@ -145,8 +146,8 @@ function init(){
   addEventListener('resize',()=>{if(!nightActive)resizeRenderer()})
   document.addEventListener('visibilitychange',()=>{
    if(nightActive)return
-   if(document.hidden){cancelAnimationFrame(frameId);audio?.suspend()}
-   else{last=performance.now();cancelAnimationFrame(frameId);frameId=requestAnimationFrame(frame);if(!muted)audio?.resume()}
+   if(document.hidden){cancelAnimationFrame(frameId);quietDefense()}
+   else{last=performance.now();cancelAnimationFrame(frameId);frameId=requestAnimationFrame(frame);if(!G.cover)unlockDefense()}
   })
   R.canvas.addEventListener('webglcontextlost',e=>e.preventDefault())
   R.canvas.addEventListener('webglcontextrestored',()=>location.reload())

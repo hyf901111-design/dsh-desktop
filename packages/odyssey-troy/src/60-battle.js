@@ -1,23 +1,3 @@
-let audio, muted=remember('muted')!=='0'
-function sfx(name){
- if(!audio||muted||document.hidden||audio.state!=='running')return
- const notes={build:[330,495,660],gold:[960,1280],horn:[147,220,294,392],wave:[196,247,294],hit:[120],bolt:[540],stone:[78],loss:[165,123,82],won:[330,392,494,587,784]}[name]||[440]
- notes.forEach((freq,i)=>{
-  const o=audio.createOscillator(),v=audio.createGain(),t=audio.currentTime+i*(name==='build'?.084:.145),d=notes.length===1?.135:.52
-  o.type=name==='bolt'?'sawtooth':'triangle';o.frequency.setValueAtTime(freq,t)
-  o.frequency.exponentialRampToValueAtTime(notes.length===1?freq*.23:freq*.986,t+d)
-  v.gain.setValueAtTime(.0001,t);v.gain.exponentialRampToValueAtTime(name==='bolt'?.023:.062,t+.01);v.gain.exponentialRampToValueAtTime(.0001,t+d)
-  o.connect(v).connect(audio.destination);o.start(t);o.stop(t+d+.01)
- })
-}
-function sound(){
- muted=!muted
- if(!muted){
-  audio??=new AudioContext()
-  audio.resume().then(()=>sfx('wave'))
- }else audio?.suspend()
- remember('muted',+muted);syncHUD()
-}
 function disposeWorld(){
  if(!G.group)return
  R.scene.remove(G.terrain,G.group)
@@ -29,6 +9,7 @@ function disposeWorld(){
  clearFX();FX.flames.length=0;FX.shake=0
 }
 function play(i){
+ orchestra?.stop()
  if(i===1){enterNight();return}
  parkedNight=false
  document.body.dataset.scene=String(i+1)
@@ -101,9 +82,9 @@ function advanceShots(dt){
   }
   if(f<1)continue
   if(b.kind===1) {
-   fxExplosion(x,.17,z,.68);sfx('stone')
+   fxExplosion(x,.17,z,.68);sfx('stone',{x,z})
    for(const target of G.units)if(dist2(x,z,target.x,target.z)<6.1) hit(target,b.dmg,1)
-  }else hit(e,b.dmg,b.kind)
+  }else {if(e.hp>0)sfx('impact',e);hit(e,b.dmg,b.kind)}
   swapRemove(G.shots,i)
  }
 }
@@ -180,7 +161,7 @@ function defend(p,dt){
    }
    if(target&&dist2(a.x,a.z,target.x,target.z)<2.48){
     a.dir=Math.atan2(target.x-a.x,target.z-a.z)
-    if(!(a.ready>G.t)){a.ready=G.t+.9;hit(target,damage,3);a.strike=1}
+    if(!(a.ready>G.t)){a.ready=G.t+.9;hit(target,damage,3);sfx('clash',a);a.strike=1}
    }
   })
   targets.length=0
@@ -197,10 +178,10 @@ function defend(p,dt){
    hit(f,damage*(f===e?1:.62),2);a=b
   }
   targets.length=0
-  lightFlash(e.x,1.71,e.z,0x519fff,102,.29);sfx('bolt')
+  lightFlash(e.x,1.71,e.z,0x519fff,102,.29);sfx('bolt',p)
  }else{
   launch(from,e,kind,damage)
-  lightFlash(from.x,from.y,from.z,0xff8822,36,.18);sfx('hit')
+  lightFlash(from.x,from.y,from.z,0xff8822,36,.18);sfx(kind===1?'sling':'arrow',p)
  }
 }
 function bossMove(e,dt){

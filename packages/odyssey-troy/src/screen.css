@@ -100,7 +100,7 @@ p{font-size:.96em;line-height:1.56;margin:.6em 0}
  #cover button{font-size:clamp(17px,min(5.8vw,3.22vh),31px)}
  #start{margin-top:auto}
 }
-#battle.intro :is(#sites,#stats,#wave,#mode,#commands,#actions,#paused){display:none}
+#battle.intro :is(#sites,#stats,#wave,#mode,#commands,#actions button:not(#sound),#paused){display:none}
 #story{position:fixed;inset:0;pointer-events:none;background:linear-gradient(#0508157a,transparent 17%,transparent 78%,#060914ce)}
 #sceneName{position:absolute;top:max(var(--gap),env(safe-area-inset-top));left:var(--gap);color:var(--gold);height:var(--bt);display:flex;align-items:center}
 #caption{position:absolute;left:50%;translate:-50% 0;bottom:9%;width:min(84%,44em);font-size:clamp(18px,1.84vw,32px);color:#fff2cd;line-height:1.46;text-align:center;text-shadow:2px 2px #110b08,-1px -1px #080808,0 3px 6px black;text-wrap:balance}

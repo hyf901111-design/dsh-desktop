@@ -208,7 +208,7 @@ function advanceStory(dt){
  positionStory(t)
  if(G.chapter===finalChapter){
   if(before<8.4&&t>=8.4)sfx('horn')
-  if(before<13.51&&t>=13.51)sfx('loss')
+  if(before<13.51&&t>=13.51)sfx('fire')
  }
  if(t>=VOYAGE[G.chapter].duration)startDefense()
 }
@@ -222,7 +222,7 @@ function breach(e){
  LT.beaconGutter=1
  const {x,z}=G.objective
  fxExplosion(x,1.04,z,.84);fxSparks(x,1.62,z,18,3.52,3,1,.1)
- lightFlash(x,1.7,z,0xff5c1b,154,.46);sfx('loss')
+ lightFlash(x,1.7,z,0xff5c1b,154,.46);sfx('breach',G.objective)
 }
 // The same camera and physical models are used in the story and in battle.
 function storyShot(){

@@ -415,6 +415,7 @@ it('runs built-in Troy in the central workspace and controls its live game from 
     const page = await browser.newPage({viewport:{width:1120,height:800}})
     page.setDefaultTimeout(15000)
     const owner='fresh-profile',sessionId='session-'+crypto.randomUUID()
+    const playerOrders:string[]=[]
     let action:{op:string;ref?:string}={op:'observe'}
     const replies:Array<{error?:string;result:{controls:Array<{ref:string;label:string}>}}>=[]
     const contexts:unknown[]=[]
@@ -437,6 +438,20 @@ it('runs built-in Troy in the central workspace and controls its live game from 
       const [channel,input]=data
       try {
         if(channel==='app-factory:troy')return route.fulfill({json:renderTroy()})
+        if(channel==='app-factory:troy-night'){
+          const [profile,job]=input
+          if(profile!==owner)return route.fulfill({json:{status:403}})
+          if(job.kind==='ready')return route.fulfill({json:{status:200}})
+          if(job.kind==='text'){
+            const query=JSON.parse(job.body)
+            if(query.玩家&&query.战况?.场景==='夜袭特洛伊'){
+              playerOrders.push(query.玩家)
+              const plan={阶段:[{触发:'立即',任务:[{对象:'奥德修斯',行动:'收弓'}]}]}
+              return route.fulfill({json:{status:200,body:JSON.stringify({plan})}})
+            }
+          }
+          return route.fulfill({json:{status:503}})
+        }
         if(channel==='app-factory:catalog-read')return route.fulfill({json:[]})
         if(channel==='navigation-shortcuts:get')return route.fulfill({json:{key:owner,config:{side:[],top:[]}}})
         if(channel==='app-factory:project')return route.fulfill({json:await store.request(input[0],input[1],input[2],input[3],input[4])??null})
@@ -496,6 +511,15 @@ it('runs built-in Troy in the central workspace and controls its live game from 
     await game.locator('#orderText').waitFor()
     expect(await game.locator('#roster button').count()).toBe(6)
     expect(await game.locator('#roster button').first().textContent()).toContain('奥德修斯')
+    expect(await game.locator('html').evaluate((node:HTMLElement)=>node.hasAttribute('data-cloud'))).toBe(true)
+    expect(await game.locator('meta[http-equiv="Content-Security-Policy" i]').getAttribute('content')).toContain("connect-src 'none'")
+    const order='奥德修斯，先把弓收起来'
+    await game.locator('#orderText').fill(order)
+    await game.locator('#orderText').press('Enter')
+    await expect.poll(()=>playerOrders).toEqual([order])
+    await game.locator('#roster button').first().click()
+    await expect.poll(()=>game.locator('#statsLine').textContent()).toContain('已收弓')
+    await game.locator('#close').click()
     await game.locator('#pause').click()
     await game.locator('#paused').click()
     await game.locator('#pause').click()

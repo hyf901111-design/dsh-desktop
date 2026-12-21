@@ -3,18 +3,19 @@ type MicrophoneCapture = { stop(flush: boolean): void }
 export async function captureComposerMicrophone(
   signal: AbortSignal,
   onAudio: (pcm: Uint8Array, level: number) => void,
-  onLost: () => void
+  onLost: () => void,
+  samplesPerChunk: 3200 | 512 = 3200
 ): Promise<MicrophoneCapture> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 }, video: false })
   let context: AudioContext | undefined
   let stopped = false
-  let chunk = new Uint8Array(6400)
+  let chunk = new Uint8Array(samplesPerChunk * 2)
   let pcm = new DataView(chunk.buffer)
   let used = 0, peak = 0
 
   const flush = () => {
     if (used) onAudio(used === chunk.length ? chunk : chunk.slice(0, used), peak)
-    chunk = new Uint8Array(6400)
+    chunk = new Uint8Array(samplesPerChunk * 2)
     pcm = new DataView(chunk.buffer)
     used = peak = 0
   }

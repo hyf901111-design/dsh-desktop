@@ -75,6 +75,8 @@ function syncSites(){
 function syncHUD(){
  if(G.cover)return
  const c=VOYAGE[G.chapter]
+ accessibleLabel($('sound'),muted?'开启音效和音乐':'关闭音效和音乐')
+ markup('sound',icon(muted?'mute':'music'))
  $('battle').classList.toggle('intro',G.intro)
  $('story').toggleAttribute('hidden',!G.intro)
  if(G.intro){
@@ -88,7 +90,6 @@ function syncHUD(){
  const status='第'+c.number+'章 '+c.name+' 第'+G.wave+'/5波 '+(G.chapter===finalChapter?'待撤离户数':'耐久')+G.lives+' 金币'+G.coins+' 敌军'+G.units.length+' 齐射'+(G.aid>0?'冷却'+Math.ceil(G.aid)+'秒':'就绪')
  accessibleLabel($('pause'),(G.paused?'继续战斗':'暂停战斗')+' · '+status)
  accessibleLabel($('rate'),'速度 '+G.speed+'倍，切至'+(G.speed%3+1)+'倍')
- accessibleLabel($('sound'),muted?'开启音效':'关闭音效')
  accessibleLabel($('mode'),G.auto?'托管中，切换手动':'手动中，切换托管')
  accessibleLabel($('wave'),G.gap?'提前迎战 奖励'+Math.ceil(G.gap*4)+'金币':c.goal)
  label('life',G.lives);label('cash',G.coins)
@@ -99,7 +100,6 @@ function syncHUD(){
  label('modeName',G.auto?'托管':'手动')
  label('rate',G.speed+'x')
  markup('pause',icon(G.paused?'go':'pause'))
- markup('sound',icon(muted?'mute':'music'))
  const volley=$('horn'),cooling=G.aid>0
  label('hornLabel',cooling?Math.ceil(G.aid)+'s':'齐射')
  volley.classList.toggle('cooling',cooling)
@@ -114,6 +114,7 @@ function syncHUD(){
  if(G.selected)positionMenu()
 }
 function showCover(){
+ quietDefense()
  closeMenu()
  LT.shadowsAt=-1
  G.cover=true;G.modal=false
@@ -218,7 +219,6 @@ function finish(win){
  G.phase=win?'clear':'defeat';G.modal=true;$('layer').hidden=false
  if(win){won.add(G.level.id);remember('troy.walls',[...won].join(','))}
  if(win&&G.chapter===0){
-  sfx('won')
   play(1)
   return
  }
@@ -232,6 +232,9 @@ function finish(win){
  $('goto').onclick=showCover
 }
 function listen(){
+ // Title, chapter selection, direct chapter links and a keyboard start all
+ // unlock via the originating user gesture. Do not wake this mixer in Act II.
+ for(const type of ['pointerdown','keydown','click'])defenseRoot.addEventListener(type,unlockDefense,true)
  for(const [id,fn] of Object.entries({skip:startDefense,home:showCover,wave:callNext,mode:setMode,rate:speed,pause:togglePause,sound,log:()=>chapterLog(),horn,follow:()=>homeView(),out:()=>zoom(.8),in:()=>zoom(1.25)})){
   $(id).onclick=event=>{event.currentTarget.blur();fn()}
  }
