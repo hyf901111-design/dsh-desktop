@@ -24,7 +24,8 @@ function view(dt){
  const wide=a>1
  const [u,v,cy,ch,ce,angle]=storyShot()
  const scene=G.intro&&!G.cover
- const h=CAM.height=G.cover?(wide?Math.max(14,19.8/a):Math.max(21.6,12.9/a))*G.horse.k:scene?Math.max(ch,ch*.94/a):Math.max(28.9,(a<.68?32:38)/a)/CAM.zoom,w=h*a
+ const shot=commanderShot()
+ const h=CAM.height=G.cover?(wide?Math.max(14,19.8/a):Math.max(21.6,12.9/a))*G.horse.k:scene?Math.max(ch,shot?2.32/a:ch*.94/a):Math.max(28.9,(a<.68?32:38)/a)/CAM.zoom,w=h*a
  const horse=G.horse.rig.position
  const [dx,dz]=court(wide?-.179*w:0,0)
  const [x,z]=G.cover?[horse.x+dx,horse.z+dz]:scene?court(u,v):[CAM.x+FX.shakeX,CAM.z+FX.shakeY]
@@ -33,8 +34,14 @@ function view(dt){
  const d=90*Math.cos(elev),yaw=PI/4+(scene?angle:0)
  cam.position.set(x+d*Math.sin(yaw),90*Math.sin(elev)+center,z+d*Math.cos(yaw))
  cam.lookAt(x,center,z);cam.left=-w/2;cam.right=w/2;cam.top=h/2;cam.bottom=-h/2
+ // Keep the camera inside the waiting ranks for the two close shots.
+ cam.near=shot?88.5:1
+ R.mats.atmo.uniforms.uPortrait.value.set(shot,cam.near-90,cam.far-cam.near)
+ const lift=R.mats.comp.uniforms.uLift.value
+ if(shot)lift.set(.0018,.0025,.004)
+ else lift.set(.01,.016,.03)
  cam.updateProjectionMatrix();cam.updateMatrixWorld(true)
- R.px=h/R.ih;R.focusZ=90;R.dofScale=h/27;R.dofD=14
+ R.px=h/R.ih;R.focusZ=90;R.dofScale=shot?.27:h/27;R.dofD=14
 }
 function screenPos(x,y,z){
  point.set(x,y,z).project(R.cam)

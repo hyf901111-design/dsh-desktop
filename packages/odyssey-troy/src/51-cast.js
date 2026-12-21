@@ -42,43 +42,7 @@ function sculpt() {
   s.cyl(.306,.063,0,.133,0,brass,metal)
   for(const k of [-1,1])s.box(.061,.035,.053,k*.12,.035,.251,dark)
  })
- // The commander wears a lion shield, gilt cuirass and transverse crimson crest.
- piece('king',s=>{
-  s.cyl(.39,.59,0,.273,0,brass,{...metal,n:9,rt:1.21})
-  s.cyl(.44,.24,0,-.064,0,red,{rt:.86,l:L_CLOTH})
-  s.cyl(.42,.105,0,.07,0,leather,timber)
-  s.box(.94,1.33,.1,0,.01,-.47,C(0xb01618),{l:L_CLOTH,r:[.34,0,0]})
-  for(const k of [-1,1]){
-   s.ico(.21,k*.384,.501,0,brass,{sc:[1.14,.82,1]})
-   s.box(.073,1.33,.112,k*.431,.01,-.47,brass,{r:[.34,0,0]})
-  }
-  s.ico(.132,0,.33,.403,red)
- })
- piece('crown',s=>{
-  s.ico(.31,0,.03,0,skin,{sc:[1,1.16,1]})
-  s.ico(.238,0,-.128,.16,leather,{sc:[1,1.32,.89]})
-  s.sph(.361,0,.208,-.04,brass,{...metal,sc:[1,.76,1]})
-  s.cyl(.39,.108,0,.189,0,brass,{...metal,emis:.17})
-  for(const k of [-1,1]){
-   s.box(.105,.38,.241,k*.268,0,.122,brass,metal)
-   s.box(.092,.048,.056,k*.13,.052,.286,bone,{emis:.46})
-  }
-  for(let j=-6;j<=6;j++){
-   const a=j*.194
-   s.box(.127,.334,.154,.539*Math.sin(a),.213+.537*Math.cos(a),-.073,j%2?red:C(0xef4716),{r:[0,0,-a],l:L_CLOTH})
-   s.box(.088,.12,.176,.375*Math.sin(a),.213+.376*Math.cos(a),-.073,brass,{r:[0,0,-a]})
-  }
-  s.box(.071,.256,.067,0,.047,.331,brass)
- })
- piece('lion',s=>{
-  for(const [r,z,col] of [[.56,0,brass],[.48,.065,red],[.359,.111,bronze]])s.cyl(r,.094,0,0,z,col,{...metal,n:14,r:[HPI,0,0]})
-  s.ico(.236,0,0,.196,brass,{sc:[1,1.21,.79]})
-  for(const k of [-1,1]){
-   s.ico(.082,.178*k,.162,.251,brass)
-   s.ico(.041,.089*k,.043,.376,dark)
-  }
-  s.ico(.087,0,-.098,.392,bronze)
- })
+ sculptAgamemnon()
  piece('blade',s=>{
   s.cyl(.039,.52,0,-.09,0,leather)
   s.box(.51,.084,.109,0,.139,0,brass)
@@ -129,7 +93,8 @@ function animateArrow(b){
  cast.arrow.put(xf(_M[1],mat,0,0,0,Math.atan2(Math.hypot(dx,dz),dy),0,0))
 }
 function animateActor(e){
- const type=e.type, name=e.king?'king':e.ally?'hero':['sentry','bronze','scout','bronze','sentry'][type]
+ if(e.king){animateAgamemnon(e);return}
+ const type=e.type, name=e.ally?'hero':['sentry','bronze','scout','bronze','sentry'][type]
  const size=e.size*(e.death?sat(1-e.death*2):1),phase=e.walk,bob=Math.abs(Math.sin(phase))*.067
  const root=xf(_M[0],null,e.x,e.y+(.67+bob-.42*(e.fallen||0))*size,e.z,0,e.dir,e.fallen?1.53*e.fallen:e.death?e.death*3:0,size,size,size)
  function put(what,x=0,y=0,z=0,rx=0,ry=0,rz=0,sx=1,sy=1,sz=1){
@@ -146,12 +111,6 @@ function animateActor(e){
  }
  put(name)
  if(e.push){put(name+'Head',0,.717,0);return}
- if(e.king){
-  put('crown',0,.843,0,0,Math.sin(phase*.24)*.14)
-  put('lion',-.494,.116,.399,0,-.32)
-  put('blade',.558,.151,.366,1.21-e.strike*1.49,0,-.24)
-  return
- }
  if(e.raider){put('sentryHead',0,.71,0);put('blade',.43,.19,.29,.12+e.strike*1.58);return}
  put(e.captain?'captain':name+'Head',0,.718,0,0,Math.sin(phase*.4)*.1)
  if(e.unlatching){put('bow',0,.17,-.58,.25,0,-.71);return}
