@@ -31,6 +31,10 @@ async function fixture(surface = 'scheduled') {
     return view
   })
   const navigate = vi.fn(async (action: unknown) => {
+    if (typeof action === 'string' && ['plugin', 'scheduled', 'knowledge'].includes(action)) {
+      await page.evaluate((to: string) => (window as any).land(to), action === 'plugin' ? 'integrations' : action)
+      return
+    }
     const ok = await page.evaluate((target: unknown) => (window as any).activate(target), action)
     if (!ok) throw Error('not activated')
   })
@@ -59,6 +63,38 @@ it('uses the exact visible choice instead of expanding a click into a row operat
     expect(await run('帮我点一下已完成这个标签', '点击已完成标签')).toContain('已完成')
     expect(await state()).toMatchObject({ filter: 'completed', focus: 'draft', violations: [] })
     expect(interpret).not.toHaveBeenCalled()
+  } finally { await page.close() }
+})
+
+it('binds each choice to the requested destination, even if the old page is showing a different tab', async () => {
+  const { page, run, state, probe, navigate, interpret } = await fixture('integrations')
+  try {
+    expect(await run('打开定时任务，然后点击已完成的标签', '进入计划任务再点已完成按钮')).toContain('已完成')
+    expect((await state()).filter).toBe('completed')
+    expect(await run('点击已暂停的标签')).toContain('已暂停')
+    expect((await state()).filter).toBe('paused')
+    expect(await run('进入知识库，点击经验记忆选项卡')).toContain('经验记忆')
+    expect((await probe({})).selected?.library).toBe('memory')
+    expect(await run('打开插件中心，点一下技能这个标签')).toContain('技能')
+    expect((await probe({})).selected?.category).toBe('skills')
+    expect(navigate.mock.calls.filter(([target]) => typeof target === 'string').map(([target]) => target))
+      .toEqual(['scheduled', 'knowledge', 'plugin'])
+    expect(await state()).toMatchObject({text:'保留原稿', violations:[]})
+    expect(interpret).not.toHaveBeenCalled()
+  } finally { await page.close() }
+})
+
+it('never starts the launch when the trailing click is unknown, unrelated or disputed', async () => {
+  const { page, run, navigate, state } = await fixture('knowledge')
+  try {
+    for (const phrase of ['打开定时任务，然后点击技能标签','打开插件中心，然后点击不认识的标签',
+      '打开定时任务，再点刚才你标出的那个','打开定时任务，然后点击已完成标签再发送']) {
+      await expect(run(phrase), phrase).rejects.toThrow()
+    }
+    await expect(run('打开定时任务，点击已完成标签','打开定时任务，点击已暂停标签')).rejects.toThrow()
+    await expect(run('打开定时任务，点击已完成标签','打开定时任务')).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿', violations:[]})
   } finally { await page.close() }
 })
 

@@ -1,5 +1,6 @@
 import { guideAreas, guideNames, type ControlLookup, type GuideArea, type GuideName, type GuideSlot } from '../../shared/command-guide'
-import { interfaceFields, type InterfaceProbe } from '../../shared/command-interface'
+import { interfaceFields, type InterfaceChange, type InterfaceProbe } from '../../shared/command-interface'
+import { clientCommands } from '../../shared/command-navigation'
 import type { InterfaceNavigation } from './interface-intent'
 import type { InterfaceCommand } from './interface-native'
 
@@ -11,12 +12,13 @@ const areas: [GuideArea, RegExp][] = [
   ['dialog', /^(?:弹窗|对话框)/u],
 ]
 const labels = new Map<string, GuideName[]>()
+const choiceFields = { scheduled: 'status', plugin: 'category', knowledge: 'library' } as const
 function add(label: string, name: GuideName) {
   const key = label.replace(/\s/gu,'').toLowerCase()
   labels.set(key, [...new Set([...(labels.get(key) ?? []), name])])
 }
 for (const name of Object.keys(guideNames) as GuideName[]) add(guideNames[name], name)
-for (const field of ['status','library','category'] as const)
+for (const field of Object.values(choiceFields))
   for (const [value,label] of Object.entries(interfaceFields[field])) add(label, (field + '.' + value) as GuideName)
 for (const name of ['tab.files', 'tab.work', 'tab.knowledge'] as const) add(guideNames[name].slice(0,-2), name)
 add('首页', 'home')
@@ -50,7 +52,7 @@ export function controlIntent(raw: string): ControlLookup | undefined {
       break
     }
   }
-  const stem = body.replace(/(?:这|那)?(?:一个|个)?(?:按钮|控件|图标|入口|选项|页签|标签页?|选项卡)$/u,'')
+  const stem = body.replace(/的?(?:这|那)?(?:一个|个)?(?:按钮|控件|图标|入口|选项|页签|标签页?|选项卡)$/u,'')
   let names = labels.get(body) ?? labels.get(stem)
   if (!names) return
   if (/(?:页签|标签页?|选项卡)$/u.test(body))
@@ -59,6 +61,26 @@ export function controlIntent(raw: string): ControlLookup | undefined {
   // additional visual scope to bind that request to a particular copy.
   if (!names.length || (!area && body === stem && !names.some(name => name.includes('.')))) return
   return { names, ...(area ? { area } : {}) }
+}
+
+// Validate both halves before changing pages. A click heard after a
+// launch belongs to that destination, never to the previous view's rows,
+// pointer, or numbered controls. A missing choice must not become a
+// successful page-only operation in the more general interface planner.
+export function routedChoice(raw: string) {
+  if (raw.length > 160 || !/点|按下/u.test(raw) || /[\r\n?？]/u.test(raw)) return
+  const parts = /^(.+?)(?:之后|以后|后)?[，,。；;]?(?:然后|接着|并且|再|并)?[，,]?((?:点(?!开)|按下).+)$/u.exec(raw.replace(/\s+/gu,''))
+  if (!parts) return
+  const steps = clientCommands(parts[1]!, true)
+  if (steps?.length !== 1) return
+  const go = steps[0]!.target
+  if (go !== 'scheduled' && go !== 'plugin' && go !== 'knowledge') return
+  const lookup = controlIntent(parts[2]!)
+  if (!lookup || !('names' in lookup) || (lookup.area && lookup.area !== 'center')) return null
+  const field = choiceFields[go]
+  const values = Object.keys(interfaceFields[field]).filter(value => lookup.names.includes((field + '.' + value) as GuideName))
+  if (values.length !== 1) return null
+  return { go, change: { field, value: values[0] } as InterfaceChange }
 }
 
 export async function activateControl(request: InterfaceCommand, previous: GuideSlot | undefined,
