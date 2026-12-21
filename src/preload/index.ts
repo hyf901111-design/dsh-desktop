@@ -1061,7 +1061,7 @@ function initializeUi(): void {
     await openNavigationApp(app, new AbortController().signal, 'top', sessionId)
   })
   window.addEventListener('unload', disposeSidebarAppSessions, { once:true })
-  const commandUI = commandInterface(document,workspaceSurfaceHost,()=>scene?.flush())
+  const commandUI = commandInterface(document,workspaceSurfaceHost,()=>scene?.flush(),numbers)
   ipcRenderer.on('quick-command:clear-numbers',commandUI.clearGuide)
   ipcRenderer.on('quick-command:shown',(_,shown)=>{ if(!shown)commandUI.clearGuide() })
   let commandInFlight = false
@@ -1141,13 +1141,11 @@ function initializeUi(): void {
     let endSceneNavigation:(()=>void)|undefined
     try {
       if (!commandInput.begin(task)) return
-      if (typeof app === 'object' && app.kind === 'numbers') {
-        if (app.value === 'show') { ok = numbers.show(); return }
-        if (app.value === 'hide') { numbers.clear(); ok = true; return }
-        const target = numbers.take(app.value)
-        if (!target) return
+      if (typeof app === 'object' && (app.kind === 'numbers' || app.kind === 'visible')) {
+        const target = commandUI.control(app, task.signal)
+        if (typeof target === 'boolean' || target instanceof Promise) { ok = await target; return }
         app = target
-      } else numbers.clear()
+      }
       commandUI.clearGuide()
       endSceneNavigation=scene?.navigation(app)
       if(task.signal.aborted)return

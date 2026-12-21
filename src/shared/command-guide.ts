@@ -63,6 +63,11 @@ export const guideNames = {
   'library.files': '文件资料',
   'library.memory': '经验记忆',
 }
+// A lookup can request only a fixed client role or a current, locally bound
+// pointer. Neither a label supplied by a page nor an index is actionable.
+export type ControlLookup =
+  | { names: GuideName[]; area?: GuideArea }
+  | { reference: GuideReference; expected?: GuideSlot }
 export type GuideReference={kind:'hover'|'highlight';heardAt?:number}
 export type GuideName = keyof typeof guideNames
 export type GuideSlot = { name: GuideName; area: GuideArea }

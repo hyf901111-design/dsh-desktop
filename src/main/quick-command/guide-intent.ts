@@ -1,3 +1,5 @@
+import { controlIntent } from './interface-activation'
+
 // Explicit teaching or locating is a read-only channel. It cannot be
 // upgraded to a click, even when the request quotes an imperative.
 const refusal =
@@ -69,7 +71,7 @@ export function pendingGuideQualifier(raw:string){
 const purpose=/(?:有[什啥]|什么用|啥用|用[来处途]|怎么用|咋用|是[什啥]|叫什么|干[什啥嘛]|做[什啥]|啥意思|什么意思|作用|介绍|解释|再(?:圈|标|指))/u
 export type GuideRequest = 'locate' | 'inventory' | 'explain'
 export function guideIntent(raw: string): GuideRequest | undefined {
-  if(raw.length>240)return
+  if(raw.length>240 || controlIntent(raw))return
   const text = guidanceBody(raw)
   if (text.length > 112 || refusal.test(text) || outside.test(text)) return
   if (

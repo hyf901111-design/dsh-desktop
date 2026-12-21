@@ -19,6 +19,7 @@ export type ProjectApp = typeof projects[keyof typeof projects]
 export type CommandDestination = typeof destinations[keyof typeof destinations]
 export type ClientList = { list: 'projects' } | { list: 'search'; query?: string }
 export type ClientControl =
+  | { kind: 'visible'; token: string }
   | { kind: 'numbers'; value: 'show' | 'hide' | number }
   | { kind: 'sidebar-row'; key: string }
   | { kind: 'blank'; app: ProjectApp | 'current' }
@@ -125,7 +126,7 @@ function control(words:string, owner?: ClientList): Step | undefined {
   const numbered = /^(?:点|点击|点一下|选择|选|打开)编号([一二两三四五六七八九十\d]{1,3})$/u.exec(compact)
   if (numbered) {
     const value = spokenOrdinal(numbered[1]!)
-    if (value) return {target:{kind:'numbers',value},message:'已按编号打开'}
+    if (value) return {target:{kind:'numbers',value},message:'已按编号操作'}
   }
   const pick = selection(compact,owner)
   if (pick) return pick

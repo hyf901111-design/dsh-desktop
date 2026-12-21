@@ -25,7 +25,7 @@ import { scopedSearch } from './interface-search'
 import { appearanceRequest,layoutProgram } from './scene-properties'
 import { incompleteTabChange, shellFacts } from './interface-shell'
 export type ViewNavigation = 'scheduled'|'plugin'|'knowledge'|Extract<ClientControl,{kind:'panel'|'tab'|'order'}>
-export type InterfaceNavigation = ViewNavigation | UsageTarget
+export type InterfaceNavigation = ViewNavigation | UsageTarget | Extract<ClientControl,{kind:'visible'}>
 export type InterfaceStep = { go:ViewNavigation } | InterfaceChange
 export type InterfacePlan = { steps:InterfaceStep[]; facts:InterfaceFact[]; needsOption?:true }
 

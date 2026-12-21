@@ -320,3 +320,24 @@ it('reads a shared predicate and rechecks the actual result of the last cross-pa
     await expect(run(t)).rejects.toThrow()
   expect(navigate).toHaveBeenCalledTimes(calls)
 })
+
+it.each([
+  ['帮我点一下已完成这个标签', '点击已完成标签'],
+  ['那就点一下刚才你标出的那个', '点你刚才圈出来的那个'],
+  ['点一下我鼠标指着的这个按钮', '点击鼠标指着的这个'],
+])('routes the full two-reader control request “%s” to the focused client with its timestamp', async (local, cloud) => {
+  const ui = { anticipate: vi.fn(), run: vi.fn(async (_arg: unknown) => '已核实') }
+  const t = control(ui)
+  try {
+    const first = Date.now()
+    t.emit({ type: 'partial', text: local })
+    const end = Date.now()
+    t.speak(local, async () => cloud)
+    await vi.waitFor(() => expect(ui.run).toHaveBeenCalledTimes(1))
+    const req = ui.run.mock.calls[0]![0] as { heardAt: number }
+    expect(req).toMatchObject({ text: cloud, local, readOnly: false })
+    expect(req.heardAt).toBeGreaterThanOrEqual(first)
+    expect(req.heardAt).toBeLessThanOrEqual(end)
+    expect(t.run).not.toHaveBeenCalled()
+  } finally { t.c.dispose() }
+})

@@ -62,6 +62,12 @@ Object.assign(window,{
       window.setTimeout(fill,165)
     }else fill()
   },
+  listen: ui.references,
+  async activate(action: Parameters<typeof ui.control>[0]){
+    const task=new AbortController()
+    if(!input.begin(task))return
+    try{return await ui.control(action,task.signal)}finally{input.end(task)}
+  },
   async inspect(request:InterfaceRequest){
     const task=new AbortController()
     if(!input.begin(task))return

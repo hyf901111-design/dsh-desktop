@@ -45,6 +45,7 @@ function identify(node: HTMLElement): GuideSlot | undefined {
   const target = actionFor(node)
   let name: string | undefined
   if (typeof target === 'string') name = target
+  else if (target?.kind === 'choice') name = target.change.field + '.' + target.change.value
   else if (target?.kind === 'panel') name = target.panel
   else if (target?.kind === 'tab') name = 'tab.' + target.tab
   else if (target?.kind === 'explore') name = rail ? 'explore' : 'explore.' + target.page

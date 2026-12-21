@@ -175,6 +175,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
           cleanup()
           if (ok === true) resolve()
           else if (ok === 'interrupted') reject(new ManualTakeover('检测到手动操作，已让出控制，请完成后再说'))
+          else if (typeof app === 'object' && app.kind === 'visible') reject(Error('未能核实控件和操作结果，请检查当前页面后重新指定'))
           else if (typeof app === 'object' && app.kind === 'numbers') reject(Error('未找到可操作的编号，请在当前界面重新说「显示编号」'))
           else if (typeof app === 'object' && app.kind === 'project') reject(Error('未能打开唯一匹配的项目，请在最近项目中核对名称'))
           else if (typeof app === 'object' && app.kind === 'pick') reject(Error('未打开该项，请核对当前列表和序号'))

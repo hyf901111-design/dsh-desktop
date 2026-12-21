@@ -1,0 +1,195 @@
+import { build } from 'esbuild'
+import { pathToFileURL } from 'node:url'
+import { beforeAll, afterAll, expect, it, vi } from 'vitest'
+import { controlIntent } from '../src/main/quick-command/interface-activation'
+import { ClientInterface } from '../src/main/quick-command/client-interface'
+import type { InterfaceRequest, InterfaceSnapshot } from '../src/shared/command-interface'
+
+let browser: any
+let bundle: string
+beforeAll(async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  bundle = (await build({
+    write: false, bundle: true, format: 'iife', define: { 'process.env.NODE_ENV': '"production"' },
+    loader: { '.svg': 'dataurl', '.css': 'text', '.png': 'dataurl' }, entryPoints: ['test/fixtures/siren-interface-browser.ts'],
+  })).outputFiles[0]!.text
+  browser = await pw.chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+}, 30000)
+afterAll(async () => browser?.close())
+
+async function fixture(surface = 'scheduled') {
+  const page = await browser.newPage({ viewport: { width: 1320, height: 800 } })
+  await page.route('**/*', (route: any) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }))
+  await page.goto('https://fixture.test/')
+  await page.addScriptTag({ content: bundle })
+  await page.evaluate((target: string) => (window as any).land(target), surface)
+  if (surface === 'knowledge') await page.locator('.knowledge-file-title').first().waitFor({ timeout: 3500 })
+  const state = () => page.evaluate(() => (window as any).state())
+  const probe = vi.fn(async (request: InterfaceRequest): Promise<InterfaceSnapshot> => {
+    const view = await page.evaluate((req: InterfaceRequest) => (window as any).inspect(req), request)
+    if (!view) throw Error('unconfirmed')
+    return view
+  })
+  const navigate = vi.fn(async (action: unknown) => {
+    const ok = await page.evaluate((target: unknown) => (window as any).activate(target), action)
+    if (!ok) throw Error('not activated')
+  })
+  const interpret = vi.fn(async () => '{}')
+  const ui = new ClientInterface(probe, navigate, () => true, interpret)
+  const run = (text: string, local = text, heardAt = Date.now(), readOnly = false) =>
+    ui.run({ text, local, heardAt, readOnly }, new AbortController().signal, () => {})
+  return { page, state, run, probe, navigate, ui, interpret }
+}
+
+it('can act on a previously explained task tab without touching the task or editor', async () => {
+  const { page, run, state, interpret } = await fixture()
+  try {
+    expect(await run('任务里已暂停的入口在哪里？')).toContain('没有点击')
+    expect((await state()).filter).toBe('all')
+    expect(await run('那就点一下刚才你标出的那个', '点你刚才圈出来的那个')).toContain('已暂停')
+    expect(await state()).toMatchObject({ filter: 'paused', focus: 'draft', text: '保留原稿', violations: [] })
+    await expect(run('再点它')).rejects.toThrow()
+    expect(interpret).not.toHaveBeenCalled()
+  } finally { await page.close() }
+})
+
+it('uses the exact visible choice instead of expanding a click into a row operation', async () => {
+  const { page, run, state, interpret } = await fixture()
+  try {
+    expect(await run('帮我点一下已完成这个标签', '点击已完成标签')).toContain('已完成')
+    expect(await state()).toMatchObject({ filter: 'completed', focus: 'draft', violations: [] })
+    expect(interpret).not.toHaveBeenCalled()
+  } finally { await page.close() }
+})
+
+it('restricts same-name choices to their numbered hits, and respects a specifically named area', async () => {
+  const { page, run, navigate, probe } = await fixture()
+  try {
+    await page.evaluate(() => {
+      const side = document.querySelector('aside')!
+      side.insertAdjacentHTML('beforeend','<button data-messaging-entry>聊天</button>')
+      document.body.insertAdjacentHTML('beforeend','<div data-home-app-shortcuts style="position:fixed;bottom:8px"><button data-home-app="messaging">聊天</button></div>')
+    })
+    expect(await run('点击聊天按钮')).toContain('2 个')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await page.locator('[data-siren-numbers] span').allTextContents()).toEqual(['1','2'])
+    const numbered = (value: number) => page.evaluate((value: number) =>
+      (window as any).activate({kind:'numbers',value}),value)
+    expect(await numbered(2)).toBe('messaging')
+    expect(await numbered(1)).toBeFalsy()
+    const before = await probe({resolveControl:{ names:['messaging'], area:'rail' }})
+    await page.locator('aside').evaluate((side: HTMLElement) => side.insertAdjacentHTML('beforeend','<button data-messaging-entry>聊天</button>'))
+    expect(await page.evaluate((token: string) => (window as any).activate({kind:'visible',token}), before.token)).toBeFalsy()
+    await page.locator('aside [data-messaging-entry]').last().evaluate((node: HTMLElement) => node.remove())
+    expect(await run('点击左侧栏的聊天按钮')).toContain('左侧栏')
+    expect(navigate).toHaveBeenCalledTimes(1)
+    expect(probe.mock.calls.at(-1)?.[0]).toEqual({resolveControl:{names:['messaging'],area:'rail'}})
+    expect(await run('点击首页上的聊天入口')).toContain('工作首页')
+    expect(navigate).toHaveBeenCalledTimes(2)
+  } finally { await page.close() }
+})
+
+it('rejects replacement, action drift, covering layers, replay and mixed requests before activation', async () => {
+  const { page, state, probe } = await fixture()
+  try {
+    const results = await page.evaluate(async () => {
+      const api = window as any
+      const req = { resolveControl: { names: ['status.paused'] } }
+      const activate = (token: string) => api.activate({kind:'visible',token})
+      const result = [await api.inspect({...req, change:{field:'status',value:'completed'}})]
+      const target = document.querySelector<HTMLButtonElement>('[data-filter="paused"]')!
+      const before = await api.inspect(req)
+      const parent = target.parentElement!
+      const substitute = target.cloneNode(true)
+      target.replaceWith(substitute)
+      result.push(await activate(before.token))
+      parent.replaceChild(target, substitute)
+      result.push(await activate(before.token))
+      const changed = await api.inspect(req)
+      target.style.transform = 'translateX(6px)'
+      result.push(await activate(changed.token))
+      target.style.transform = ''
+      const blocked = await api.inspect(req)
+      const layer = document.createElement('dialog')
+      document.body.append(layer)
+      layer.showModal()
+      result.push(await activate(blocked.token))
+      layer.remove()
+      const expired = await api.inspect(req)
+      const time = Date.now
+      Date.now = () => time() + 3000
+      result.push(await activate(expired.token))
+      Date.now = time
+      return result
+    })
+    expect(results.every((value: unknown) => !value)).toBe(true)
+    expect((await state()).filter).toBe('all')
+    expect(probe).not.toHaveBeenCalled()
+  } finally { await page.close() }
+})
+
+it('can choose a numbered tab but never a task action or the draft send button', async () => {
+  const { page, state } = await fixture()
+  try {
+    const result = await page.evaluate(async () => {
+      const api = window as any
+      const number = (value: number|string) => api.activate({kind:'numbers',value})
+      if (!await number('show')) return
+      const badges = [...document.querySelectorAll<HTMLElement>('[data-siren-numbers] span')]
+      const hit = (selector: string) => {
+        const box = document.querySelector(selector)!.getBoundingClientRect()
+        return badges.find(item => Math.abs(item.offsetLeft - (box.right-13)) < 2 && Math.abs(item.offsetTop - (box.top-6)) < 2)
+      }
+      const chosen = Number(hit('[data-filter=paused]')?.textContent)
+      return { row: !!hit('.st-quick-toggle'), send: !!hit('#send'), confirmed: await number(chosen), replay: await number(chosen) }
+    })
+    expect(result).toEqual({row:false,send:false,confirmed:true,replay:false})
+    expect(await state()).toMatchObject({filter:'paused',focus:'draft',violations:[]})
+  } finally { await page.close() }
+})
+
+it('rechecks a trusted hover and preserves a deliberate mark between two separate capture sessions', async () => {
+  const { page, run, state } = await fixture()
+  try {
+    await page.evaluate(() => { (window as any).stopListening = (window as any).listen() })
+    await page.locator('[data-filter=paused]').hover()
+    const time = Date.now()
+    expect(await run('点一下鼠标指着的这个按钮', '点击鼠标指着的这个', time)).toContain('已暂停')
+    await page.locator('[data-filter=completed]').hover()
+    await expect(run('点一下鼠标指着的这个按钮',undefined,time-100)).rejects.toThrow()
+    expect((await state()).filter).toBe('paused')
+    expect(await run('已完成标签在哪里')).toContain('没有点击')
+    await page.evaluate(() => { (window as any).stopListening(); (window as any).listen() })
+    expect(await run('点它')).toContain('已完成')
+    expect(await state()).toMatchObject({filter:'completed',focus:'draft',violations:[]})
+  } finally { await page.close() }
+})
+
+it('does not act on disputed, read-only or unsafe controls', async () => {
+  const { page, run, state, navigate } = await fixture()
+  try {
+    await expect(run('点一下已暂停按钮','点一下已完成按钮')).rejects.toThrow()
+    await expect(run('点一下已暂停按钮',undefined,undefined,true)).rejects.toThrow()
+    await expect(run('点击新建任务按钮')).rejects.toThrow()
+    await expect(run('点一下鼠标指着的那个')).rejects.toThrow()
+    await expect(run('点击文件页签')).rejects.toThrow()
+    expect((await state()).filter).toBe('all')
+    expect(navigate).not.toHaveBeenCalled()
+  } finally { await page.close() }
+})
+
+it.each([['integrations', '点一下技能标签', 'category', 'skills'], ['knowledge','点击经验记忆按钮','library','memory']])(
+  'uses the same checked activation on %s with no editing intent', async (surface, text, field, value) => {
+    const { page, run, state, probe } = await fixture(surface)
+    try {
+      await run(text)
+      expect((await probe({})).selected?.[field as 'library'|'category']).toBe(value)
+      expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+    } finally { await page.close() }
+  })
+
+it('requires a whole imperative and never extracts a click from a quote, question, compound or withdrawal', () => {
+  for (const phrase of ['你不要点已暂停标签', '点击已暂停按钮了吗？', '点击已暂停按钮然后发送', '同事说点已暂停按钮',
+    '点击“已暂停”按钮', '点刚才你标出来的那个，算了', '点击已完成按钮并卸载', '点一下这个', '我的任务已暂停'])
+    expect(controlIntent(phrase), phrase).toBeUndefined()
+})

@@ -19,6 +19,7 @@ import { preservesOtherFields } from './workspace-fields'
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
 import type { ClientInterface, InterfaceCommand } from './client-interface'
+import { controlIntent } from './interface-activation'
 import { pointedChoice } from './interface-point'
 import { officeAttempt, officeAgreement, officeReference } from './office-reference'
 import { guideIntent,guideReference,interruptPrefix } from './guide-intent'
@@ -144,6 +145,7 @@ export class CommandController {
       if (q && ['cellStyle','numbers','inquiry','match','whichMatch','countedSum','lookup'].includes(q.kind)) return false
     }
     return (syntax.ui ??=
+      !!controlIntent(text) ||
       !!guideIntent(text) ||
       !!pointedChoice(text) ||
       (mode === 'research' && !!canvasIntent(text)) ||
@@ -503,7 +505,7 @@ export class CommandController {
       // Keep UI queries out of the document and external desktop planners.
       // Both readings are independently parsed against the same live view.
       const guiding=!!(guideIntent(local)||spoken&&guideIntent(spoken))
-      const pointing=!!(guideReference(local)||spoken&&guideReference(spoken))
+      const pointing=!!(controlIntent(local)||guideReference(local)||spoken&&(controlIntent(spoken)||guideReference(spoken)))
       const panel=!guiding&&!pointing&&this.clientUI&&preferClient&&!lateRead&&spoken&&
         !interfaceVeto(spoken)&&!interfaceVeto(local)&&pairedPanel(spoken,local)
       if(this.clientUI&&preferClient&&!lateRead&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&

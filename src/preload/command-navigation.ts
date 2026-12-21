@@ -4,7 +4,7 @@ import { openSidebarAppSession } from './sidebar-app-sessions'
 import { findWorkspaceSession } from './workspace-view-shortcuts'
 import { requestWorkspaceProjects } from './workspace-welcome'
 
-type Control = Exclude<ClientControl,{kind:'factory'|'numbers'}> | ProjectApp | 'home'
+type Control = Exclude<ClientControl,{kind:'factory'|'numbers'|'visible'}> | ProjectApp | 'home'
 type Panel = Extract<ClientControl, { kind: 'panel' }>['panel']
 type Open = (app: ProjectApp | 'home' | 'knowledge' | 'plugin', page?: string) => Promise<void>
 const tabSelectors = {
