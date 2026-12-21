@@ -12,7 +12,7 @@ import scheduledIcon from '../../build/brand/odyssey-home-scheduled-28.svg?inlin
 import factoryIcon from './image-factory/assets/factory.svg?inline'
 import { messagingAppIcon } from './messaging/icons'
 import { navigationApps, panelGames, isFactoryAppId, type HomeApp, type NavigationShortcut } from '../shared/navigation-shortcuts'
-import { factoryManagementIcon, factoryPlusIcon, getFactoryApp, listFactoryApps } from './app-factory/catalog'
+import { factoryManagementIcon, factoryPlusIcon, getFactoryApp, listWorkspaceApps } from './app-factory/catalog'
 
 const appIcons = {
   messaging: messagingAppIcon,
@@ -57,7 +57,7 @@ const labels = {
 
 export function listHomeApps(): HomeApp[] {
   // Panel-only launchers belong to Home and Explore, never the editable shortcuts.
-  return [...navigationApps, ...panelGames, ...listFactoryApps().map(app => app.id)]
+  return [...navigationApps, ...panelGames, ...listWorkspaceApps().map(app => app.id)]
 }
 
 export function homeAppLabel(app: HomeApp, english: boolean) {

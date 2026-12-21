@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { Window } from 'happy-dom'
 import { defaultNavigationShortcuts, filterFactoryShortcuts, moveSidebarShortcut, normalizeNavigationShortcuts, orderedSidebar, replaceNavigationShortcut, type FactoryAppId } from '../src/shared/navigation-shortcuts'
-import { listFactoryApps, setFactoryProfile, writeFactoryApp } from '../src/preload/app-factory/catalog'
+import { troyAppId } from '../src/shared/builtin-workspace-apps'
+import { listWorkspaceApps, listFactoryApps, setFactoryProfile, writeFactoryApp } from '../src/preload/app-factory/catalog'
 import { mountSessionWorkspaceViewShortcuts, mountWorkspaceViewCustomization } from '../src/preload/workspace-view-shortcuts'
 import { mountHomeAppShortcuts, navigationAppIcon } from '../src/preload/home-app-shortcuts'
 import { mountNavigationShortcuts } from '../src/preload/navigation-shortcuts'
@@ -218,7 +219,7 @@ it('persists an empty or occupied slot across starts and keeps account configura
     register()
     const first = read()
     const saved = replaceNavigationShortcut(first.config, 'top', 3, 'browser')
-    const config = replaceNavigationShortcut(saved, 'side', 5, 'spreadsheet')
+    const config = replaceNavigationShortcut(replaceNavigationShortcut(saved, 'side', 5, 'spreadsheet'), 'top', 2, troyAppId)
     expect(request('set', { key: first.key, config }, {})).toBe(false)
     expect(request('set', { key: first.key, config })).toBe(true)
     register()
@@ -786,4 +787,25 @@ it.each(['recent', 'directory', 'board'])('keeps Home selected through successiv
     doc.documentElement.setAttribute('data-workspace-mode-navigation', '')
     await vi.waitFor(() => expect(doc.documentElement.dataset.sidebarFilter).toBe('spreadsheet'))
   } finally { manager.dispose(); await win.happyDOM.close() }
+})
+
+it('shows Troy once without adding it to the personal catalog or overwriting a legacy listing',()=>{
+  const win = new Window({url:'https://odyssey.test/'})
+  const owner = (win.document as unknown as Document).defaultView!
+  try {
+    setFactoryProfile('original',owner)
+    expect(listFactoryApps()).toEqual([])
+    const builtin=listWorkspaceApps().find(app=>app.id===troyAppId)!
+    expect(builtin.name).toBe('保卫特洛伊')
+    writeFactoryApp({...builtin,name:'旧版特洛伊',icon:'data:image/svg+xml,'+encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/></svg>')})
+    expect(listWorkspaceApps().filter(app=>app.id===troyAppId)).toEqual([builtin])
+    expect(listFactoryApps().map(app=>app.name)).toEqual(['旧版特洛伊'])
+    setFactoryProfile('fresh',owner)
+    expect(listWorkspaceApps()).toEqual([builtin])
+    expect(listFactoryApps()).toEqual([])
+  } finally {
+    setFactoryProfile(null,owner)
+    win.close()
+  }
 })

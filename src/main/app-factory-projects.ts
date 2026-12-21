@@ -1,3 +1,4 @@
+import { troyAppId } from '../shared/builtin-workspace-apps'
 import type {ChatAppReviews} from './chat-app-reviews'
 import {validChatSource, validChatSession, type ChatAppOrigin} from '../shared/chat-app-publication'
 import { DatabaseSync } from 'node:sqlite'
@@ -138,7 +139,7 @@ export class FactoryProjectStore {
         if(!input || (input.scope!=='draft' && input.scope!=='published'))throw Error('应用运行数据范围无效。')
         const entries=decode(db.prepare('SELECT payload FROM app_data WHERE owner=? AND id=? AND scope=?').get(owner,id,input.scope))??{}
         if(method==='readData')return entries
-        if(!db.prepare('SELECT 1 FROM projects WHERE owner=? AND id=?').get(owner,id))throw Error('该项目已删除。')
+        if (!(id === troyAppId && input.scope === 'published') && !this.hasProject(owner,id)) throw Error('该项目已删除。')
         if(!input.change)throw Error('无效的应用运行数据。')
         const next=applyAppFactoryStorageChange(entries,input.change)
         db.prepare('INSERT OR REPLACE INTO app_data VALUES(?,?,?,?)').run(owner,id,input.scope,JSON.stringify(next))
@@ -247,8 +248,16 @@ export class FactoryProjectStore {
       db.prepare('DELETE FROM chat_publications WHERE owner=? AND id=?').run(owner,id)
       db.prepare('DELETE FROM preview_marks WHERE owner=? AND projectId=?').run(owner,id)
       db.prepare('DELETE FROM project_models WHERE owner=? AND projectId=?').run(owner,id)
-      db.prepare('DELETE FROM app_data WHERE owner=? AND id=?').run(owner,id)
-      db.prepare('DELETE FROM project_conversations WHERE owner=? AND id=?').run(owner,id)
+      // Deleting the former local project must not delete progress or chats
+      // owned by the built-in game under the same published identity.
+      if (id === troyAppId) {
+        db.prepare("DELETE FROM app_data WHERE owner=? AND id=? AND scope='draft'").run(owner,id)
+        db.prepare('DELETE FROM project_conversations WHERE owner=? AND id=? AND publishedActiveAt IS NULL').run(owner,id)
+        db.prepare("UPDATE project_conversations SET draftActiveAt=NULL, lastView='run' WHERE owner=? AND id=?").run(owner,id)
+      } else {
+        db.prepare('DELETE FROM app_data WHERE owner=? AND id=?').run(owner,id)
+        db.prepare('DELETE FROM project_conversations WHERE owner=? AND id=?').run(owner,id)
+      }
       db.prepare('DELETE FROM legacy_factory_conversation_versions WHERE owner=? AND id=?').run(owner,id)
       db.prepare('DELETE FROM versions WHERE owner=? AND id=?').run(owner,id)
       db.prepare('DELETE FROM projects WHERE owner=? AND id=?').run(owner,id)

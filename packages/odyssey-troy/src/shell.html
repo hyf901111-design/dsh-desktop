@@ -1,0 +1,25 @@
+<!doctype html><html lang="zh-Hans">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0a0d15"><title>保卫特洛伊 · 奥德赛 伊利亚特篇</title>
+<style>@font-face{font-family:Pixel;src:url(data:font/woff2;base64,__FONT__) format('woff2');font-display:swap}__CSS__</style></head>
+<body><canvas id="gl" aria-label="拖动战场，点选石台建塔"></canvas><canvas id="hud"></canvas>
+<main id="battle">
+<div id="sites" role="group" aria-label="塔位"></div>
+<div id="story" hidden><div id="sceneName" class="plate"></div><div id="caption"></div><button id="skip">跳过</button></div>
+<div id="stats" class="plate"><i data-icon="guard"></i><span id="life">20</span><i data-icon="coin"></i><span id="cash">180</span></div>
+<button id="wave" class="plate" title="提前迎战"><i data-icon="flag"></i> <span id="goal"></span> <b id="waveNum"></b></button>
+<div id="options"><button id="mode" title="切换守军托管"><i data-icon="helm"></i> <span id="modeName"></span></button><button id="home" title="回到首页 [Esc]" aria-label="回到首页"><i data-icon="home"></i> 回到首页</button></div>
+<div id="actions"><button id="pause" title="暂停或继续 [P]" aria-label="暂停或继续"></button><button id="rate" title="变速 [Tab]">1x</button><button id="sound" title="音效 [M]" aria-label="切换音效"></button><button id="log" title="选择章节 [L]" aria-label="选择章节"><i data-icon="scroll"></i></button></div>
+<div id="commands">
+<button id="horn" title="箭楼与城墙齐射 [H]" aria-label="齐射"><i data-icon="horn"></i><span id="hornLabel">齐射</span></button>
+<div id="zooms"><button id="follow" hidden title="回到战场 [F]" aria-label="居中">◎</button><button id="out" aria-label="缩小">−</button><button id="in" aria-label="放大">+</button></div>
+</div>
+<div id="paused" class="plate" hidden>已暂停</div><div id="menu" class="plate" hidden></div>
+</main>
+<div id="cover" hidden><section><div id="saga"><i data-icon="helm"></i> 奥德赛 伊利亚特篇</div><h1>保卫特洛伊</h1>
+<button id="start" class="on">开始游戏</button><button id="select">选择章节</button></section></div>
+<div id="layer" hidden><section id="dialog" class="plate" role="dialog" aria-modal="true"></section></div>
+<div id="wait">保卫特洛伊</div>
+<script type="text/plain" id="licenses">__NOTICE__</script>
+<script>/*__THREE__*/</script>
+<script>/*__GAME__*/</script></body></html>

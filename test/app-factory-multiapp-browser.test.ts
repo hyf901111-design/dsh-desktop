@@ -1,3 +1,5 @@
+import { renderTroy } from '../scripts/build-odyssey-troy.mjs'
+import { troyAppId } from '../src/shared/builtin-workspace-apps'
 import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
@@ -146,7 +148,7 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
           const tray=button.closest<HTMLElement>('.home-app-viewport')!
           const current=tray.querySelector<HTMLElement>('.home-app-page:not([inert])')!
           return Math.abs(current.getBoundingClientRect().left-tray.getBoundingClientRect().left)
-        })).toBeLessThan(1)
+        }), {timeout:3000}).toBeLessThan(1)
       }
       expect(await app.evaluate((button:HTMLElement)=>!button.closest('[inert]'))).toBe(true)
       return app
@@ -181,7 +183,7 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
       ids.push(await page.locator('[data-home-app-shortcuts]').getByRole('button',{name:title,exact:true,includeHidden:true}).getAttribute('data-home-app'))
     }
     const homeApps=()=>page.locator('button[data-home-app^="factory-app-"]').evaluateAll((nodes:HTMLElement[])=>nodes.map(n=>n.dataset.homeApp))
-    expect(await homeApps()).toEqual(ids)
+    expect(await homeApps()).toEqual([troyAppId,...ids])
     expect(await page.locator('button[data-home-app]').last().getAttribute('aria-label')).toBe('创建新应用')
     await page.setViewportSize({width:435,height:730})
     const tray=page.locator('[data-home-app-shortcuts]')
@@ -244,12 +246,12 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     await settings.getByLabel('应用名称').fill('高级报价')
     await settings.getByRole('button',{name:'保存',exact:true}).click()
     await home()
-    expect(await homeApps()).toEqual(ids)
+    expect(await homeApps()).toEqual([troyAppId,...ids])
     expect(await firstSlot.getAttribute('aria-label')).toBe('高级报价')
     const origin=instance.origin
     await instance.close();instance=await start();page=instance.page
     expect(instance.origin).not.toBe(origin)
-    expect(await homeApps()).toEqual(ids)
+    expect(await homeApps()).toEqual([troyAppId,...ids])
     expect(await page.locator('[data-navigation-slot="0"]').getAttribute('aria-label')).toBe('高级报价')
     const topIds=()=>page.locator('[data-workspace-native-view^="factory-app-"]').evaluateAll((buttons:HTMLElement[])=>buttons.map(b=>b.dataset.workspaceNativeView))
     expect(await topIds()).toEqual(ids)
@@ -296,11 +298,11 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
       await home()
     }
     owner='second';await page.evaluate(()=> (window as any).reloadIdentity())
-    await expect.poll(homeApps).toEqual([])
+    await expect.poll(homeApps).toEqual([troyAppId])
     await expect.poll(topIds).toEqual([])
     expect(await page.locator('[data-navigation-app^="factory-app-"]').count()).toBe(0)
     owner='first';await page.evaluate(()=> (window as any).reloadIdentity())
-    await expect.poll(homeApps).toEqual(ids)
+    await expect.poll(homeApps).toEqual([troyAppId,...ids])
     const sidebarIds=()=>page.locator('[data-navigation-app^="factory-app-"]').evaluateAll((nodes:HTMLElement[])=>nodes.map(n=>n.dataset.navigationApp))
     await page.locator('[data-navigation-slot="0"]').click()
     await page.getByRole('button',{name:'应用管理',exact:true}).click()
@@ -330,7 +332,7 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     await success().getByRole('button',{name:'完成'}).click()
     expect(await sidebarIds()).toEqual([ids[0],ids[2]])
     await home()
-    await expect.poll(homeApps).toEqual([ids[0],ids[2]])
+    await expect.poll(homeApps).toEqual([troyAppId,ids[0],ids[2]])
     await plus()
     await page.getByRole('button',{name:'最近项目'}).click()
     await page.getByRole('region',{name:'最近项目'}).getByRole('button',{name:/团队报价/}).click()
@@ -347,11 +349,11 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     await page.getByRole('button',{name:'永久删除'}).click()
     await page.getByRole('button',{name:'最近项目'}).waitFor()
     await home()
-    await expect.poll(async()=> (await homeApps()).sort()).toEqual([ids[1],ids[2]].sort())
+    await expect.poll(async()=> (await homeApps()).sort()).toEqual([troyAppId,ids[1],ids[2]].sort())
     await expect.poll(topIds).toEqual([ids[2]])
     expect(await sidebarIds()).toEqual([ids[2]])
     await instance.close();instance=await start();page=instance.page
-    await expect.poll(async()=> (await homeApps()).sort()).toEqual([ids[1],ids[2]].sort())
+    await expect.poll(async()=> (await homeApps()).sort()).toEqual([troyAppId,ids[1],ids[2]].sort())
     await expect.poll(topIds).toEqual([ids[2]])
     expect(await sidebarIds()).toEqual([ids[2]])
     await (await revealShortcut(ids[1]!)).click()
@@ -381,6 +383,90 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     expect(await recovered.getByRole('switch',{name:'上架状态'}).getAttribute('aria-checked')).toBe('false')
     expect(await recovered.getByLabel('应用说明').inputValue()).toBe('按份数计算团队报价')
     await recovered.getByRole('button',{name:'取消'}).click();await home()
-    await expect.poll(homeApps).toEqual([ids[2]])
+    await expect.poll(homeApps).toEqual([troyAppId,ids[2]])
   } finally {await instance.close();await rm(directory,{recursive:true,force:true})}
 },45000)
+
+it('runs built-in Troy in the central workspace and controls its live game from the dedicated conversation', async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const directory = await mkdtemp(join(tmpdir(),'factory-troy-'))
+  const store = new FactoryProjectStore(join(directory,'app-factory'))
+  const browser = await pw.chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH,args:['--enable-unsafe-swiftshader']})
+  try {
+    const page = await browser.newPage({viewport:{width:1120,height:800}})
+    page.setDefaultTimeout(15000)
+    const owner='fresh-profile',sessionId='session-'+crypto.randomUUID()
+    let action:{op:string;ref?:string}={op:'observe'}
+    const replies:Array<{error?:string;result:{controls:Array<{ref:string;label:string}>}}>=[]
+    const contexts:unknown[]=[]
+    await page.route('https://troy.test/**',async(route:any)=>{
+      const request=route.request()
+      const path=new URL(request.url()).pathname
+      if(path==='/')return route.fulfill({contentType:'text/html; charset=utf-8',body:pageHtml})
+      const data=request.postDataJSON()
+      if(path==='/sherlock/app-factory/turn'){
+        if(data.op==='open'){
+          contexts.push(data.context)
+          return route.fulfill({headers:{'x-app-turn':crypto.randomUUID()},body:[
+            {ready:true,key:'fixture'},{requestId:crypto.randomUUID(),args:action},{end:true}
+          ].map(x=>JSON.stringify(x)).join('\n')+'\n'})
+        }
+        if(data.op==='ack')replies.push(data)
+        return route.fulfill({json:{ok:true}})
+      }
+      if(path!=='/ipc')return route.abort()
+      const [channel,input]=data
+      try {
+        if(channel==='app-factory:troy')return route.fulfill({json:renderTroy()})
+        if(channel==='app-factory:catalog-read')return route.fulfill({json:[]})
+        if(channel==='navigation-shortcuts:get')return route.fulfill({json:{key:owner,config:{side:[],top:[]}}})
+        if(channel==='app-factory:project')return route.fulfill({json:await store.request(input[0],input[1],input[2],input[3],input[4])??null})
+        return route.fulfill({json:null})
+      } catch(e){return route.fulfill({status:500,body:String(e)})}
+    })
+    await page.goto('https://troy.test/')
+    await page.addScriptTag({content:await bundle()})
+    await page.evaluate((id:string)=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{appId:id}})),troyAppId)
+    const game=page.frameLocator('iframe')
+    await game.locator('#start').waitFor()
+    expect(await page.locator('body').getAttribute('data-app-factory-conversation-scope')).toBe('published')
+    expect(await page.locator('body').getAttribute('data-app-factory-project')).toBe(troyAppId)
+    const turn=async(prompt:string,ref?:string)=>{
+      const i=replies.length
+      action=ref?{op:'click',ref}:{op:'observe'}
+      await page.evaluate(([id,text]:string[])=>(window as any).factory.prepare(id,text),[sessionId,prompt])
+      await expect.poll(()=>replies.length,{timeout:5000}).toBe(i+1)
+      expect(contexts[i]).toMatchObject({id:troyAppId,mode:'run',html:''})
+      expect(replies[i]!.error).toBeUndefined()
+      return replies[i]!.result.controls
+    }
+    const cover=await turn('现在能做什么？')
+    const play=cover.find(c=>c.label.includes('开始游戏'))
+    expect(play).toBeDefined()
+    await turn('开始守城',play!.ref)
+    const skip=(await turn('现在演到哪了')).find(c=>c.label.includes('跳过'))
+    expect(skip).toBeDefined()
+    await turn('跳过开场',skip!.ref)
+    await game.locator('#pause').waitFor()
+    const battlefield=await turn('查看战况')
+    const pause=battlefield.find(c=>c.label.includes('暂停战斗'))
+    expect(pause).toBeDefined()
+    await turn('先暂停',pause!.ref)
+    await expect.poll(()=>game.locator('#pause').getAttribute('aria-label')).toContain('继续战斗')
+    const paused=await turn('找个空的塔位')
+    const site=paused.find(c=>/号塔位.*空地/.test(c.label))
+    expect(site).toBeDefined()
+    const choices=await turn('打开建造菜单',site!.ref)
+    const tower=choices.find(c=>c.label.includes('建造阿波罗箭楼'))
+    expect(tower).toBeDefined()
+    await turn('在这里建一座箭楼',tower!.ref)
+    const number=site!.label.split('号塔位')[0]
+    await expect.poll(()=>game.locator('#sites').getByRole('button',{name:number+'号塔位'}).first().getAttribute('aria-label')).toContain('箭楼')
+    expect(store.request('conversationLocation',owner,sessionId)).toEqual({projectId:troyAppId,view:'run'})
+    expect(store.request('load',owner,troyAppId)).toBeFalsy()
+  } finally {
+    await browser.close()
+    store.close()
+    await rm(directory,{recursive:true,force:true})
+  }
+},60000)

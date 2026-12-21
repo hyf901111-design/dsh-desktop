@@ -1,3 +1,4 @@
+import { troyAppId } from '../src/shared/builtin-workspace-apps'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -36,7 +37,7 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
       await route.fulfill({contentType:'image/svg+xml',body:await readFile(join('build','brand',file))})
     })
     await page.route('https://tray.test/',(route:any)=>route.fulfill({contentType:'text/html; charset=utf-8',body:`
-      <!doctype html><title>首页</title><link rel="icon" href="data:,"><style>body{margin:0;background:#202020;color:#eee}.wSkVaW_composerHero{margin:155px 0 0 95px;width:900px}
+      <!doctype html><title>首页</title><link rel="icon" href="data:,"><style>body{margin:0;background:#202020;color:#eee}.wSkVaW_composerHero{margin:155px 0 0 95px;width:960px}
       .uV2eYG_card{height:100px;width:100%;border-radius:14px;background:#303030}aside{position:absolute;left:7px;top:50px}</style>
       <body data-ds-dark-theme><main class="pI_x6G_centerCol"><article class="wSkVaW_root" data-odyssey-page="home">
       <div class="wSkVaW_composerHero"><div class="uV2eYG_card"></div></div></article></main>
@@ -61,8 +62,8 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     const leftOfPlus=await plus.evaluate(left)
     expect(await previous.isVisible()).toBe(false)
     expect(await next.isVisible()).toBe(false)
-    expect(await visible.count()).toBe(13)
-    expect(await visible.last().getAttribute('data-home-app')).toBe('odyssey-ithaca')
+    expect(await visible.count()).toBe(14)
+    expect(await visible.last().getAttribute('data-home-app')).toBe(troyAppId)
     const game = nav.getByRole('button', { name: '独眼巨人之窟', exact: true })
     await game.click()
     expect(await page.evaluate(() => (window as any).opened.splice(0))).toEqual(['odyssey-cyclops'])
@@ -75,6 +76,10 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     await ithaca.click()
     expect(await page.evaluate(() => (window as any).opened.splice(0))).toEqual(['odyssey-ithaca'])
     await ithaca.blur()
+    const troy = nav.getByRole('button', { name: '保卫特洛伊', exact: true })
+    await troy.click()
+    expect(await page.evaluate(() => (window as any).opened.splice(0))).toEqual([troyAppId])
+    await troy.blur()
     // With a paged tray the next arrow takes the last preset's old position.
     await page.mouse.move(0,0)
     const messaging = nav.getByRole('button', { name: '聊天', exact: true })
@@ -211,7 +216,7 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     expect(await page.evaluate(()=>(window as any).opened.length)).toBe(1)
     await page.evaluate(()=>(window as any).profile('other'))
     expect(await groupIndex()).toBe(0)
-    expect(await nav.locator('[data-home-app^="factory-app-"]').count()).toBe(0)
+    expect(await nav.locator('[data-home-app^="factory-app-"]').evaluateAll((items:HTMLElement[])=>items.map(i=>i.dataset.homeApp))).toEqual([troyAppId])
     await page.locator('html').evaluate((el:HTMLElement)=>{el.dir='rtl'})
     await next.click()
     await expect.poll(()=>viewport.evaluate((el:HTMLElement)=>Math.abs(el.scrollLeft+el.clientWidth))).toBeLessThan(1)
@@ -233,7 +238,7 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     for(let i=1;i<buttonBoxes.length;i++)expect(buttonBoxes[i-1].x+buttonBoxes[i-1].width).toBeLessThanOrEqual(buttonBoxes[i].x+0.1)
     await page.mouse.move(0,0)
     if(evidence)await nav.screenshot({path:join(evidence,'home-app-compact-light.png')})
-    await page.locator('.uV2eYG_card').evaluate((n:HTMLElement)=>{n.style.width='900px'})
+    await page.locator('.uV2eYG_card').evaluate((n:HTMLElement)=>{n.style.width='960px'})
     await expect.poll(()=>next.isVisible()).toBe(false)
     await plus.hover()
     expect(await tip.textContent()).toBe('创建新应用')

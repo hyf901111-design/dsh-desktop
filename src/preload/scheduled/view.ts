@@ -2,7 +2,7 @@ import { bindNames, inspectNames, exactStatus } from '../command-row-inspection'
 import { observeTaskCounts } from './list-totals'
 import { isFactoryAppId, type FactoryAppDestination, type NavigationShortcut, type SidebarItem } from '../../shared/navigation-shortcuts'
 import { navigationAppIconSource } from '../home-apps'
-import { factoryCatalogChanged, factoryManagementIcon, factoryPlusIcon, listFactoryApps } from '../app-factory/catalog'
+import { factoryCatalogChanged, factoryManagementIcon, factoryPlusIcon, listWorkspaceApps } from '../app-factory/catalog'
 import type { IntegrationBridge, TaskCapabilitySummary } from '../../shared/integration-ui'
 import type { TaskWorkspaceCommand, TaskWorkspaceState } from '../../shared/management-workspace'
 import type { IntegrationBinding } from '../../shared/integrations'
@@ -320,7 +320,7 @@ export class ScheduledTaskView {
       }
       entries.push({ app: 'scheduled', label: english ? 'Scheduled tasks' : '定时任务', icon: 'clock', run: () => void this.open() })
       const openFactory = this.sidebarActions?.openFactoryApp
-      if (openFactory) for (const app of listFactoryApps()) {
+      if (openFactory) for (const app of listWorkspaceApps()) {
         entries.push({ app: app.id, label: app.name, customIcon: app.icon, run: () => openFactory(app.id) })
       }
       const shown = this.sidebarActions?.visibleApps?.()

@@ -1,3 +1,4 @@
+import { troyAppId } from '../src/shared/builtin-workspace-apps'
 import {expect,it} from 'vitest'
 import {readFile,writeFile} from 'node:fs/promises'
 import {createExploreBrowserFixture} from './helpers/explore-menu-browser-fixture'
@@ -720,7 +721,7 @@ it.concurrent.each([[1380,true],[1380,false],[820,true],[820,false]] as const)('
  }finally{await f.close()}
 },20000)
 
-const builtins=['messaging','browser','knowledge','image-factory','plugin','scheduled','research','note','spreadsheet','presentation','odyssey-cyclops','odyssey-sirens','odyssey-ithaca']
+const builtins=['messaging','browser','knowledge','image-factory','plugin','scheduled','research','note','spreadsheet','presentation','odyssey-cyclops','odyssey-sirens','odyssey-ithaca',troyAppId]
 
 it('pages the live application grid with the wheel, dots and keyboard and opens the selected destinations', async () => {
   const f=await fixture({width:1200,height:850,dark:true,reduced:true})
@@ -745,6 +746,9 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
     await selectApps()
     await panel.getByRole('button',{name:'伊萨卡之战',exact:true}).click()
     await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe('odyssey-ithaca')
+    await selectApps()
+    await panel.getByRole('button',{name:'保卫特洛伊',exact:true}).click()
+    await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe(troyAppId)
     await selectApps()
     expect(await ids()).toEqual([...builtins,'manage-apps','app-factory'])
     expect(await panel.getByRole('navigation').count()).toBe(0)

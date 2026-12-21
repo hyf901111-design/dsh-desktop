@@ -1,3 +1,4 @@
+import { renderTroy } from './scripts/build-odyssey-troy.mjs'
 import {buildSync} from 'esbuild'
 import {readFileSync} from 'node:fs'
 import { renderDocumentCompare } from './scripts/build-document-compare.mjs'
@@ -8,8 +9,9 @@ import { preloadCustomElementsPlugin } from './scripts/lib/preload-custom-elemen
 export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin(), {
-      name: 'app-factory-document-compare',
+      name: 'app-factory-offline-apps',
       async generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'odyssey-troy.html', source: renderTroy() })
         this.emitFile({ type: 'asset', fileName: 'document-compare.html', source: await renderDocumentCompare() })
         for (const side of ['old', 'new']) {
           this.emitFile({ type: 'asset', fileName: 'document-compare-guide-' + side + '.pdf',

@@ -14,6 +14,7 @@ const readProject = <T>(method: string, owner: string, id: string, value?: unkno
   return ipcRenderer.invoke('app-factory:project', method, owner, id, value, releaseId)
 }
 export const factoryProjects = {
+  readTroy: (): Promise<string> => ipcRenderer.invoke('app-factory:troy'),
   listAssets: (owner:string,id:string) => request<FactoryAssetSummary[]>('listAssets',owner,id),
   readAsset: async(owner:string,id:string,assetId:string,releaseId?:string) => {
     const result=await readProject<{mimeType:string;name:string;bytes:Uint8Array}>('readAsset',owner,id,{id:assetId,releaseId})

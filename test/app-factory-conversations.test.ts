@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { zstdCompressSync } from 'node:zlib'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { troyAppId } from '../src/shared/builtin-workspace-apps'
 import { FactoryProjectStore } from '../src/main/app-factory-projects'
 import { serializeFactoryBundle } from '../src/shared/app-factory-bundle'
 
@@ -297,4 +298,42 @@ it('resolves a goal to a confirmed project of its current owner across a restart
   store.close();store=new FactoryProjectStore(root)
   expect(store.projectForGoal(owner,session)).toBe(first)
   expect(store.projectForGoal('other-owner',session)).toBeUndefined()
+})
+
+it('keeps built-in Troy progress and conversations per account without an editable project',async()=>{
+  const session=sessionId(), other=sessionId()
+  const play={sessionId:session,scope:'published'}
+  const update={scope:'published',change:{op:'set',key:'troy.walls',value:'0,1'}}
+  store.request('updateData',owner,troyAppId,update)
+  store.request('bindConversation',owner,troyAppId,play)
+  expect(()=>bind(troyAppId,other)).toThrow()
+  expect(()=>store.request('bindConversation',owner,projectId(),{...play,sessionId:other})).toThrow()
+  expect(()=>store.request('updateData',owner,projectId(),update)).toThrow()
+  expect(()=>store.request('updateData',owner,troyAppId,{...update,scope:'draft'})).toThrow()
+  store.close()
+  store=new FactoryProjectStore(root)
+  expect(store.request('list',owner)).toEqual([])
+  expect(store.request('readData',owner,troyAppId,play)).toEqual({'troy.walls':'0,1'})
+  expect(store.request('readData','second',troyAppId,play)).toEqual({})
+  expect(store.request('conversationLocation',owner,session)).toEqual({projectId:troyAppId,view:'run'})
+  expect(store.request('conversationLocation','second',session)).toBeUndefined()
+  expect(await store.request('conversations',owner,troyAppId,{...play,visibleIds:[session,other]})).toEqual([session])
+})
+
+it('preserves the published campaign after removing a legacy Troy draft',async()=>{
+  const editor=sessionId(), player=sessionId()
+  save(troyAppId,10,'<p>v8</p>')
+  bind(troyAppId,editor)
+  store.request('bindConversation',owner,troyAppId,{sessionId:player,scope:'published'})
+  const visibleIds=[editor,player]
+  expect(await store.request('conversations',owner,troyAppId,{scope:'published',visibleIds})).toEqual([player])
+  expect(await list(troyAppId,visibleIds)).toEqual([editor])
+  for (const scope of ['draft','published']) {
+    store.request('updateData',owner,troyAppId,{scope,change:{op:'set',key:'troy.walls',value:'1'}})
+  }
+  store.request('remove',owner,troyAppId,1)
+  expect(store.request('readData',owner,troyAppId,{scope:'published'})).toEqual({'troy.walls':'1'})
+  expect(store.request('readData',owner,troyAppId,{scope:'draft'})).toEqual({})
+  expect(store.request('conversationLocation',owner,editor)).toBeUndefined()
+  expect(store.request('conversationLocation',owner,player)).toEqual({projectId:troyAppId,view:'run'})
 })

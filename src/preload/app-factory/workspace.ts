@@ -1,3 +1,4 @@
+import { troyAppId } from '../../shared/builtin-workspace-apps'
 import type {FactoryGoalScope} from './goal'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import type { HomeOperationActionContext } from '../home-operations'
@@ -526,7 +527,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       root.setAttribute('aria-labelledby',title.id)
       heading.append(icon,title)
       if(p.hideBackButton!==true)mountRunBack()
-      header.append(heading,managementButton(p))
+      header.append(heading)
+      if (p.id !== troyAppId) header.append(managementButton(p))
       if(p.html)void mountPreview(p,content,'published').catch(e=>{if(current(p))report(e)})
     } else if(p && (next==='board' || next==='preview')) {
       draftHeader(p,next)
@@ -905,6 +907,11 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     } finally { opening.remove() }
   }
   async function loadPublished(owner:string,id:string,listing?:ReturnType<typeof getFactoryApp>) {
+    if (id === troyAppId) {
+      const app = getFactoryApp(troyAppId)!
+      const html = await projects.readTroy()
+      return { ...app, owner, html, hideBackButton: true, board: emptyFactoryBoard(), revision: 0, updatedAt: 0 }
+    }
     if(!listing?.releaseId)return
     const snapshot=await projects.version(owner,id,listing.releaseId)
     if(snapshot)return {...snapshot,name:listing.name,description:listing.description,icon:listing.icon,revision:0,updatedAt:snapshot.createdAt}

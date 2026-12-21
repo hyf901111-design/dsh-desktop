@@ -967,6 +967,8 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
     }))
   athenaFactory = factoryProjects
   registerFactoryAi(ipcMain, () => mainWindow, () => accountService, factoryProjects.allowsAi)
+  registerTrustedMainWindowHandler(ipcMain, 'app-factory:troy', () => mainWindow, () =>
+    readFile(join(__dirname, 'odyssey-troy.html'), 'utf8'))
   registerTrustedMainWindowHandler(ipcMain, 'app-factory:document-compare-template', () => mainWindow, () =>
     readFile(join(__dirname, 'document-compare.html'), 'utf8'))
   ipcMain.removeAllListeners('history:workspace-mode')
