@@ -1,6 +1,5 @@
 // Timelines use the simulation clock. Returning to the cover freezes both
 // the shot and the action; skipping seeks to the same final world state.
-const lengths=[6.25,11.74,5.6,6.8,22.7]
 function placeActor(a,u,v,angle=0,y=.12){
  const [x,z]=court(u,v)
  a.x=x;a.z=z;a.y=y;a.dir=PI/4+angle
@@ -22,7 +21,7 @@ function deploySiege(){
  G.contact=G.route.L-.26
  G.epilogue=false;G.sceneTime=0;G.intro=true;G.extras=[];G.king=null
  G.citizens=[];G.greeks=[]
- if(G.chapter===4){
+ if(G.chapter===finalChapter){
   G.king=extra({king:true,size:1.31})
   G.odysseus=extra({captain:true,unlatching:true,size:1.19})
   // Two sword ranks, followed by two torch ranks. The same actors wait
@@ -54,7 +53,7 @@ function deploySiege(){
  positionStory(0)
 }
 function positionStory(t){
- const h=G.horse,n=G.chapter,final=n===4
+ const h=G.horse,n=G.chapter,final=n===finalChapter
  const pull=n===1?1-smooth(.34,4.96,t):0
  const [x,z]=court(h.u-5.29*pull,h.v)
  h.rig.position.set(x,.115,z)
@@ -88,18 +87,6 @@ function positionStory(t){
    else march(a,age,1.45,3.5,h.u-.24,h.v+2.34,h.u+5,h.v+2.26)
    a.walk=age*9;a.rest=false;G.extras.push(a)
   }
- }
- if(n===2)for(let j=0;j<7;j++){
-  const a=G.citizens[j]
-  a.civil=false;a.type=j%3===0?4:0
-  march(a,t,-1.65+j*.54,7.32,-13.94,-5.35+(j%2?.42:-.42),8,-5.35+(j%2?.42:-.42))
-  G.extras.push(a)
- }
- if(n===3)for(const [j,a] of G.citizens.entries()){
-  const k=t-j*.43
-  if(k<0||k>4.1)continue
-  march(a,k,0,4.1,-2+.27*j,6.71+j%3*.56,9.5,5.58)
-  G.extras.push(a)
  }
  if(final)fallOfTroy(t)
 }
@@ -215,7 +202,7 @@ function startDefense(){
  if(G.epilogue){
   G.intro=false;G.epilogue=false;G.extras=G.king?[G.king]:[];finish(true);return
  }
- G.sceneTime=lengths[G.chapter]
+ G.sceneTime=VOYAGE[G.chapter].duration
  positionStory(G.sceneTime)
  G.intro=false;G.paused=false
  G.extras=G.king?[G.king]:[]
@@ -235,12 +222,12 @@ function advanceStory(dt){
   return
  }
  positionStory(t)
- if(G.chapter===4){
+ if(G.chapter===finalChapter){
   if(before<6.13&&t>=6.13){sfx('stone');fxDust(...gatePoint(.18),18,1.73)}
   if(before<8.4&&t>=8.4)sfx('horn')
   if(before<13.51&&t>=13.51)sfx('loss')
  }else if(G.chapter===1&&before<6.4&&t>=6.4)sfx('stone')
- if(t>=lengths[G.chapter])startDefense()
+ if(t>=VOYAGE[G.chapter].duration)startDefense()
 }
 function gatePoint(y){
  const [x,z]=court(...G.district.gate)
@@ -256,7 +243,7 @@ function breach(e){
 }
 // The same camera and physical models are used in the story and in battle.
 function storyShot(){
- const n=G.chapter,t=G.sceneTime,f=sat(t/lengths[n])
+ const n=G.chapter,t=G.sceneTime,f=sat(t/VOYAGE[n].duration)
  // u, v, target height, view height, elevation and yaw relative to the city
  if(G.epilogue)return n===0?[-2.47,-1,2.98,17.1-.63*t,.42,0]:[8.66,4.99,1.1,11.8,.46,-.45]
  if(n===0)return [-8.34+6.15*f,-1.06,3.07,14.57+5.3*f,.42+.11*f,-.11+.11*f]
@@ -264,8 +251,6 @@ function storyShot(){
   if(t<5.46)return [-9.04+6.13*smooth(0,5.31,t),-3.42,3.14,14.02,.4,-.1]
   return [-6.2+1.54*smooth(7,11,t),-2.21,3.16,12.87+.41*(t-5.46),.44,-.09]
  }
- if(n===2)return [-4.61+7.93*f,-3.91,1.02,14.42+5*f,.53+.16*f,-.34+.24*f]
- if(n===3)return [2.86,4.46,1.63,17.6+6.45*f,.61,-.13+.16*f]
  if(t<4.1)return [0,-8.32,1.52,11.83-t*.25,.53,PI+.47-t*.052]
  if(t<8.43)return [.21,-3.59,1.69,10.76,.39,-.29+.049*(t-4.1)]
  if(t<13.52)return [0,lerp(-5.6,-1.54,smooth(8.43,13.52,t)),1.58,10.76+(t-8.43)*.58,.25+.035*(t-8.43),0]

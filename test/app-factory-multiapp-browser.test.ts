@@ -481,6 +481,17 @@ it('runs built-in Troy in the central workspace and controls its live game from 
     await turn('在这里建一座箭楼',tower!.ref)
     const number=site!.label.split('号塔位')[0]
     await expect.poll(()=>game.locator('#sites').getByRole('button',{name:number+'号塔位'}).first().getAttribute('aria-label')).toContain('箭楼')
+    const log=(await turn('看看还能选哪些章节')).find(c=>c.label.includes('选择章节'))
+    expect(log).toBeDefined()
+    await turn('打开选章',log!.ref)
+    const chapters=(await turn('查看章节')).filter(c=>/^第.章 /.test(c.label))
+    expect(chapters.map(c=>c.label.split(' ').slice(0,2).join(' '))).toEqual(['第一章 兵临城下','第二章 木马藏兵','第三章 城破之夜'])
+    await turn('选择城破之夜',chapters[2]!.ref)
+    const enter=(await turn('看看选中的章节')).find(c=>c.label.includes('进入战场'))
+    expect(enter).toBeDefined()
+    await turn('进入战场',enter!.ref)
+    await game.getByRole('button',{name:'跳过城破之夜开场'}).click()
+    await expect.poll(()=>game.locator('#pause').getAttribute('aria-label')).toContain('第三章 城破之夜 第1/5波 待撤离户数20')
     expect(store.request('conversationLocation',owner,sessionId)).toEqual({projectId:troyAppId,view:'run'})
     expect(store.request('load',owner,troyAppId)).toBeFalsy()
   } finally {

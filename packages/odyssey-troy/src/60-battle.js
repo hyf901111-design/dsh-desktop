@@ -30,7 +30,7 @@ function disposeWorld(){
 }
 function play(i){
  disposeWorld()
- Object.assign(G,{chapter:i,phase:'play',t:0,paused:false,auto:true,wave:0,lives:20,kills:0,coins:180,units:[],shots:[],deaths:[],incoming:[],timer:0,gap:0,aid:0,plan:9,serial:0,anim:0,hover:null,selected:null,modal:false})
+ Object.assign(G,{chapter:i,level:VOYAGE[i],phase:'play',t:0,paused:false,auto:true,wave:0,lives:20,kills:0,coins:180,units:[],shots:[],deaths:[],incoming:[],timer:0,gap:0,aid:0,plan:9,serial:0,anim:0,hover:null,selected:null,modal:false})
  $('layer').hidden=true;hideCover()
  closeMenu();homeView(true);buildIsland(i)
  for(const [id,kind] of [[1,0],[5,2],[3,3]])changeTower(G.pads[id],kind,0,true)
@@ -41,26 +41,26 @@ function play(i){
 }
 function nextWave(){
  G.wave++;G.gap=0;G.timer=.5
- const n=9+G.wave*3+G.chapter
+ const n=9+G.wave*3+G.level.id
  for(let i=0;i<n;i++){
-  let type=i%3===0?opening[G.chapter]:0
+  let type=i%3===0?G.level.opening:0
   if(i%5===2)type=G.wave===1?0:1
   if(G.wave>=3&&i%4===3)type=2
-  if(G.wave>=4&&i%6===1)type=G.chapter===2?4:3
-  if(G.chapter>=3&&i%4===0)type=4
-  if(G.chapter<2&&i===(G.wave===1?2:1))type=4
+  if(G.wave>=4&&i%6===1)type=3
+  if(G.chapter===finalChapter&&i%4===0)type=4
+  if(G.chapter!==finalChapter&&i===(G.wave===1?2:1))type=4
   const boss=G.wave===5&&i===3
-  G.incoming.push({type:boss?bosses[G.chapter]:type,boss})
+  G.incoming.push({type:boss?G.level.bossType:type,boss})
  }
  sfx('wave')
 }
 function spawn({type,boss},s=0){
  const cfg=creatures[type],id=++G.serial
  if(G.chapter===1&&s===0)s=-2.23
- const max=boss?830+389*G.chapter:Math.ceil(cfg.hp*(.92+.18*(G.wave-1)+.18*G.chapter))
+ const max=boss?830+389*G.level.id:Math.ceil(cfg.hp*(.92+.18*(G.wave-1)+.18*G.level.id))
  const size=boss?1.98:type===3?1.23:type===4?1.08:1
  const lateral=boss?0:Math.sin(id*2.74)*.64
- G.units.push({id,type,boss,size,s,side:lateral,walk:id*.81,strike:0,slow:0,flash:0,hp:max,max,v:(boss?1.12:cfg.v)*(G.chapter===2?1.46:1),rest:false,y:.11,skill:3.3, ...G.route.pos(s,lateral)})
+ G.units.push({id,type,boss,size,s,side:lateral,walk:id*.81,strike:0,slow:0,flash:0,hp:max,max,v:boss?1.12:cfg.v,rest:false,y:.11,skill:3.3, ...G.route.pos(s,lateral)})
 }
 function hit(e,damage,kind=-1) {
  if(!e||e.hp<=0)return
@@ -120,7 +120,7 @@ function horn(){
  targets.forEach((e,j)=>{
   const post=posts[j%posts.length]
   if(j<posts.length)lightFlash(post.x,post.y,post.z,0xffbc51,64,.28)
-  launch(post,e,0,51+G.chapter*9,true)
+  launch(post,e,0,51+G.level.id*9,true)
  })
 }
 function divinePlan(){
@@ -203,12 +203,10 @@ function defend(p,dt){
 function bossMove(e,dt){
  if((e.skill-=dt)>0)return
  e.skill=6.6;e.strike=1
- if(G.chapter===1||G.chapter===4){
+ if(G.chapter!==0){
   const p=G.pads.filter(p=>p.kind>=0).sort((a,b)=>dist2(a.x,a.z,e.x,e.z)-dist2(b.x,b.z,e.x,e.z))[0]
   if(p){p.stun=G.t+2.9;fxBolt([e.x,3,e.z],[p.x,2,p.z]);fxExplosion(p.x,1,p.z,.55)}
  }
- if(G.chapter===2)for(let k=0;k<2;k++)spawn({type:2},Math.max(.01,e.s-k*.88))
- if(G.chapter===3)for(const t of G.units)if(t!==e&&t.s>e.s)t.song=G.t+3
 }
 function battle(dt){
  G.t+=dt
@@ -222,7 +220,7 @@ function battle(dt){
   if(e.hp<=0)continue
   if(e.boss)bossMove(e,dt)
   e.flash=Math.max(0,e.flash-5*dt);e.slow=Math.max(0,e.slow-dt);e.strike=Math.max(0,e.strike-dt*1.8)
-  const v=e.v*(e.slow?(e.boss?.74:.32):1)*(e.song>G.t?1.56:1)
+  const v=e.v*(e.slow?(e.boss?.74:.32):1)
   e.s+=dt*v;e.walk+=dt*v*4.2
   if(e.s<0){
    const f=sat(1+e.s/2.23)
@@ -249,7 +247,7 @@ function battle(dt){
  if(!G.incoming.length&&!G.units.length){
   if(G.wave===5){
    if(G.chapter===0)withdraw()
-   else if(G.chapter===4)evacuation()
+   else if(G.chapter===finalChapter)evacuation()
    else finish(true)
    return
   }

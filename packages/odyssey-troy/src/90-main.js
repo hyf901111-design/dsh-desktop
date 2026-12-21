@@ -86,21 +86,17 @@ function frame(now){
  }
  const fxdt=(!G.cover&&G.paused)||G.modal?0:dt
  SH.uTime.value=G.anim
- G.ship.position.set(16.67+Math.sin(G.anim*.23)*.24,-2.22+Math.sin(G.anim*1.97)*.113,-.48+Math.sin(G.anim*.13)*.66)
- G.ship.rotation.z=Math.sin(G.anim*1.57)*.034;G.ship.rotation.x=Math.cos(G.anim*1.76)*.054
  if(fxdt>0){
   // Keep the particle budget independent of the display refresh rate.
-  weather+=fxdt*(G.chapter===2||G.chapter===3?180:60)
+  weather+=fxdt*60
   while(weather>=1){
    weather--
    const x=rr(-13,13),z=rr(-13,13)
-   if(G.chapter===3)fxPart(x,rr(3,13),z,-2,-5,.42,2,.045,.53,1.16,2,{streak:1})
-   else if(G.chapter===2)fxPart(x,rr(.18,.76),z,rr(-.42,.42),.51,rr(-.33,.33),2,.061,1.9,.66,.17,{wob:1})
-   else fxPart(x,rr(.26,.6),z,-.81,.44,.55,1.75,.036,1.44,.66,.16,{wob:1})
+   fxPart(x,rr(.26,.6),z,-.81,.44,.55,1.75,.036,1.44,.66,.16,{wob:1})
   }
  }
  if(G.bases)G.bases.visible=!G.intro&&!G.cover
- G.horse.rig.visible=G.chapter<2||G.cover
+ G.horse.rig.visible=G.chapter!==finalChapter||G.cover
  if(G.horse.ropes)G.horse.ropes.visible=!G.cover&&G.sceneTime<5.18
  beginParts()
  if(!G.cover){
@@ -137,7 +133,7 @@ function init(){
   MAT.world=litMaterial('world');MAT.inst=litMaterial('inst')
   MAT.water=litMaterial('water',{roughness:.22})
   resizeRenderer();initLights();initFX();sculpt();loadIcons();listen()
-  play(clamp((parseInt(HASH.chapter)||1)-1,0,4))
+  play(clamp((parseInt(HASH.chapter)||1)-1,0,finalChapter))
   if(!HASH.chapter){G.started=false;showCover()}
   // Compile the character material for the same target as the world before
   // the first chapter. The title screen normally hides every actor.

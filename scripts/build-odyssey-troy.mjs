@@ -33,7 +33,7 @@ export function renderTroy() {
     __CSS__: read('src/screen.css'),
     __NOTICE__: licenses.map(file => read('vendor/' + file)).join('\n')
   }
-  for (let i = 0; i < 5; i++) assets['__STAGE_' + i + '__'] = encode('art/stage-' + i + '.jpg')
+  for (const [slot, id] of assets.__CSS__.matchAll(/__STAGE_(\d+)__/g)) assets[slot] = encode('art/stage-' + id + '.jpg')
   let html = read('src/shell.html')
   for (const [slot, content] of Object.entries(assets)) {
     if (!html.includes(slot)) throw Error('Missing Troy asset slot ' + slot)

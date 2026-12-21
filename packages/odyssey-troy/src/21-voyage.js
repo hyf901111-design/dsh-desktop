@@ -5,30 +5,22 @@ const MAT = {}, CAM = {yaw:PI/4, elev:38*PI/180, x:0, z:0, zoom:1, tx:0,tz:0,tzo
 const G = {phase:'play',t:0,paused:false,speed:1,auto:true,chapter:0,menu:null}
 // Each chapter is told by the same Trojan captain. A won skirmish can
 // save people and time without changing the fall of the city.
+// id is the original map seed and save slot, independent of the visible
+// chapter number. The last battle keeps its original strength as well.
 const VOYAGE = [
- {name:'兵临城下',place:'西城墙',goal:'守住西墙',boss:'攻城队长',moon:0xf4cba6,earth:0x906044,grass:0x948455,rock:0x815e49,road:0xc39a65,sea:0x265876,
+ {id:0,number:'一',duration:6.25,opening:0,bossType:1,name:'兵临城下',place:'西城墙',goal:'守住西墙',boss:'攻城队长',moon:0xf4cba6,earth:0x906044,grass:0x948455,rock:0x815e49,road:0xc39a65,sea:0x265876,
   story:'围城第十年，希腊人把一匹巨大的木马推向西墙。你是特洛伊守将，率蓝盾卫队迎战。',
   entry:'一轮又一轮箭雨过后，红衣军终于退去。木马孤零零地留在城下。我们以为他们败了，谁也没听见木板后面压低的呼吸。',
   cues:[[0,''],[3.5,'守住西墙。']],
   end:'敌军败退，留下了木马。',fail:'希腊军攻破了西墙。'},
- {name:'木马藏兵',place:'神庙广场',goal:'守住警钟',boss:'突击队长',moon:0xaec5ff,earth:0x51494e,grass:0x535c6c,rock:0x575570,road:0xb6a88b,sea:0x18233e,
+ {id:1,number:'二',duration:11.74,opening:4,bossType:4,name:'木马藏兵',place:'神庙广场',goal:'守住警钟',boss:'突击队长',moon:0xaec5ff,earth:0x51494e,grass:0x535c6c,rock:0x575570,road:0xb6a88b,sea:0x18233e,
   story:'特洛伊人把木马当成战利品，合力拉进城。卡珊德拉警告我们，马腹里有人。欢呼声淹没了她的声音。',
   entry:'夜深了，木马腹侧翻开一道暗门。奥德修斯顺着绳梯落地，派人去砍钟绳。我把蓝盾卫队调到广场，直到钟声传遍全城。',
   cues:[[0,'战利品。'],[2.35,''],[5.5,'入夜。'],[7.3,'']],
-  end:'警钟响起，伏兵奔向河谷。',fail:'钟绳被斩断了。'},
- {name:'三桥夜战',place:'河谷',goal:'守住桥头',boss:'渡河先锋',moon:0x91e4f2,earth:0x404e46,grass:0x467859,rock:0x52667a,road:0x99704a,sea:0x186977,
-  story:'伏兵沿河谷抄近路，想抢在报信的人之前抵达城门。三座木桥是他们穿过峡谷的必经之地。',
-  entry:'我们在两岸架起箭楼。最后一名信使过桥时，海上亮起了火光。希腊人的船根本没走远。城里还有另一队伏兵。',
-  cues:[[0,''],[2.75,'截住伏兵。']],
-  end:'信使过了桥。海上，敌舰折返。',fail:'桥头失守。'},
- {name:'长街风雨',place:'陶匠街',goal:'守住街口',boss:'追兵队长',moon:0x829dde,earth:0x52404a,grass:0x605366,rock:0x695660,road:0xad8873,sea:0x172a4a,
-  story:'雨落在陶匠街的棚顶。警钟唤醒的百姓挤满集市。我们得把追兵挡在街口，给他们让出一条路。',
-  entry:'陶匠砸开了自家的后墙。邻居们从那里穿过，赶往东边的旧水道。一名哨兵跑来说，奥德修斯已经从排水沟绕到了斯开亚门后。',
-  cues:[[0,''],[3.1,'让百姓先走。']],
-  end:'伏兵绕过街垒，摸到了门闩。',fail:'追兵封死了街口。'},
- {name:'城破之夜',place:'斯开亚门',goal:'掩护撤离',boss:'近卫队长',moon:0xd6b0a9,earth:0x664136,grass:0x654437,rock:0x70514a,road:0xb58264,sea:0x321d2b,
-  story:'金甲统帅在城外等候。奥德修斯抽出门闩，厚重的城门缓缓敞开。',
-  entry:'统帅举剑，希腊军长驱直入，沿街杀人放火。特洛伊陷落了。我们在旧水道前排起最后一列盾墙，身后还有二十户人家。',
+  end:'警钟响彻全城。另一队伏兵已摸到斯开亚门。',fail:'钟绳被斩断了。'},
+ {id:4,number:'三',duration:22.7,opening:4,bossType:3,name:'城破之夜',place:'斯开亚门',goal:'掩护撤离',boss:'近卫队长',moon:0xd6b0a9,earth:0x664136,grass:0x654437,rock:0x70514a,road:0xb58264,sea:0x321d2b,
+  story:'钟声还在回荡，希腊联军统帅阿伽门农已在斯开亚门外等候。奥德修斯抽出门闩，城门缓缓敞开。',
+  entry:'阿伽门农举剑，希腊军长驱直入。火光越过屋脊，特洛伊陷落了。我们在旧水道前排起最后一列盾墙，身后还有二十户人家。',
   cues:[[0,''],[18.35,'守住最后的退路。']],
   end:'天亮时，河岸上有人开始点名。',fail:'最后的退路被切断了。'}
 ]
@@ -45,9 +37,7 @@ const creatures=[
  {name:'破门锤兵',hp:185,v:1.24,bounty:13},
  {name:'执炬兵',hp:87,v:1.93,bounty:8}
 ]
-const chapters=['一','二','三','四','五']
-const opening=[0,4,2,1,4]
-const bosses=[1,4,3,1,3]
+const finalChapter=VOYAGE.length-1
 const radius=p=>towers[p.kind].reach+p.level*.42
 const power=p=>Math.round(towers[p.kind].hit*[1,1.72,2.65][p.level])
 const price=p=>Math.round(towers[p.kind].cost*[1.16,1.65][p.level])

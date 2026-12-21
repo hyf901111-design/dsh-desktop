@@ -49,7 +49,7 @@ function markup(id,val){
 // Keep the canvas and the workspace's keyboard and chat controls on the
 // same game actions. References expire with the corresponding battlefield.
 function mountSites(){
- $('stats').title=G.chapter===4?'待撤离户数 · 金币':'守备耐久 · 金币'
+ $('stats').title=G.chapter===finalChapter?'待撤离户数 · 金币':'守备耐久 · 金币'
  $('sites').replaceChildren(...G.pads.map(p=>{
   const b=document.createElement('button')
   b.onclick=()=>{if(!G.intro&&!G.cover&&!G.modal)showMenu(p)}
@@ -85,7 +85,7 @@ function syncHUD(){
   return
  }
  syncSites()
- const status='第'+chapters[G.chapter]+'章 '+c.name+' 第'+G.wave+'/5波 '+(G.chapter===4?'待撤离户数':'耐久')+G.lives+' 金币'+G.coins+' 敌军'+G.units.length+' 齐射'+(G.aid>0?'冷却'+Math.ceil(G.aid)+'秒':'就绪')
+ const status='第'+c.number+'章 '+c.name+' 第'+G.wave+'/5波 '+(G.chapter===finalChapter?'待撤离户数':'耐久')+G.lives+' 金币'+G.coins+' 敌军'+G.units.length+' 齐射'+(G.aid>0?'冷却'+Math.ceil(G.aid)+'秒':'就绪')
  accessibleLabel($('pause'),(G.paused?'继续战斗':'暂停战斗')+' · '+status)
  accessibleLabel($('rate'),'速度 '+G.speed+'倍，切至'+(G.speed%3+1)+'倍')
  accessibleLabel($('sound'),muted?'开启音效':'关闭音效')
@@ -119,11 +119,11 @@ function showCover(){
  G.cover=true;G.modal=false
  $('layer').hidden=true;$('battle').hidden=true;$('cover').hidden=false
  const resume=G.started&&G.phase==='play'
- label('start',resume?'继续游戏':G.phase==='clear'&&G.chapter<4?'下一章':'开始游戏')
+ label('start',resume?'继续游戏':G.phase==='clear'&&G.chapter<finalChapter?'下一章':'开始游戏')
  $('start').onclick=()=>{
   if(resume){hideCover();G.paused=false;syncHUD()}
   else if(!G.started){hideCover();syncHUD()}
-  else play(G.phase==='clear'?(G.chapter+1)%5:0)
+  else play(G.phase==='clear'?(G.chapter+1)%VOYAGE.length:0)
  }
  $('select').onclick=()=>chapterLog()
 }
@@ -178,7 +178,7 @@ function chapterLog(i=G.chapter){
  d.classList.add('campaign')
  d.innerHTML='<button class="close" aria-label="关闭选章">×</button><h1 id="campaignName">'+icon('flag')+' 选择章节</h1>'+
   '<div class="chapters">'+VOYAGE.map((c,j)=>
-   '<button data-chapter="'+j+'"><span>0'+(j+1)+'</span><strong>'+c.name+'</strong>'+(won.has(j)?'<b aria-label="已守住">★</b>':'')+'</button>'
+   '<button data-chapter="'+j+'"><span>0'+(j+1)+'</span><strong>'+c.name+'</strong>'+(won.has(c.id)?'<b aria-label="已守住">★</b>':'')+'</button>'
   ).join('')+'</div><div id="journal" hidden></div>'+
   '<footer><button id="read" aria-controls="journal" aria-expanded="false">'+icon('scroll')+' 手记</button><span id="objective"></span><button class="on" id="begin"></button></footer>'
  const cards=d.querySelectorAll('[data-chapter]')
@@ -189,7 +189,7 @@ function chapterLog(i=G.chapter){
   for(const [n,b] of cards.entries()){
    b.classList.toggle('active',n===i)
    b.setAttribute('aria-pressed',n===i)
-   b.setAttribute('aria-label','第'+chapters[n]+'章 '+VOYAGE[n].name+(n===i?' 已选中':'')+(won.has(n)?' 已通关':''))
+   b.setAttribute('aria-label','第'+VOYAGE[n].number+'章 '+VOYAGE[n].name+(n===i?' 已选中':'')+(won.has(VOYAGE[n].id)?' 已通关':''))
   }
   label('objective',c.goal)
   label('begin',i===G.chapter&&G.started?'重新挑战':'进入战场')
@@ -214,14 +214,14 @@ function closeDialog(){
 function finish(win){
  closeMenu()
  G.phase=win?'clear':'defeat';G.modal=true;$('layer').hidden=false
- if(win){won.add(G.chapter);remember('troy.walls',[...won].join(','))}
- const end=G.chapter===4,c=VOYAGE[G.chapter]
+ if(win){won.add(G.level.id);remember('troy.walls',[...won].join(','))}
+ const end=G.chapter===finalChapter,c=VOYAGE[G.chapter]
  sfx(win?'won':'loss')
  const title=win?(end?'特洛伊陷落':c.name):c.place+'失守'
  const outcome=win?(end?G.lives+' 户平安撤离。':c.end):c.fail
  $('dialog').classList.remove('campaign')
  $('dialog').innerHTML='<h1>'+icon(win?'flag':'fire')+' '+title+'</h1><p>'+outcome+'</p><footer><button id="goto">回到首页</button><button class="on" id="again">'+(win?(end?'重温故事':'下一章'):'重新挑战')+'</button></footer>'
- $('again').onclick=()=>play(win?(G.chapter+1)%5:G.chapter)
+ $('again').onclick=()=>play(win?(G.chapter+1)%VOYAGE.length:G.chapter)
  $('goto').onclick=showCover
 }
 function listen(){

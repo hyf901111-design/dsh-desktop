@@ -57,17 +57,15 @@ function fortress(town,r,c,map,fire){
   t.box(.13,3.48,.34,-side*1.76,1.77,0,brass,metal)
   const m=solid(t);m.position.x=side*1.86;gate.add(m);map.doors.push({m,side})
  }
- if(map.chapter===4){
-  const bolt=new Soup()
-  bolt.box(3.46,.29,.31,0,0,0,wood,timber)
-  for(const k of [-1,1]){
-   bolt.box(.14,.34,.351,1.56*k,0,0,bronze,metal)
-   bolt.ico(.084,.68*k,0,.185,brass)
-  }
-  map.bolt=solid(bolt)
-  map.bolt.position.set(0,1.52,.38)
-  gate.add(map.bolt)
+ const bolt=new Soup()
+ bolt.box(3.46,.29,.31,0,0,0,wood,timber)
+ for(const k of [-1,1]){
+  bolt.box(.14,.34,.351,1.56*k,0,0,bronze,metal)
+  bolt.ico(.084,.68*k,0,.185,brass)
  }
+ map.bolt=solid(bolt)
+ map.bolt.position.set(0,1.52,.38)
+ gate.add(map.bolt)
  map.group.add(gate)
 }
 
@@ -82,7 +80,7 @@ function* districtLandmarks(land,r,c,map){
  const [tx,tz]=court(tu,tv)
  map.objective={x:tx,z:tz}
  map.bolt=null;map.burns=[];map.doors=[];map.standard=null
- map.lamps=[];map.lantern=fire(20,0,0,.5);map.lantern.on=+(i===3)
+ map.lamps=[]
  const lamp=(u,v,h,intensity,color=0xff8638)=>{
   const [x,z]=court(u,v)
   map.lamps.push({x,y:h,z,d:10,I:intensity,c:color,flick:true})
@@ -116,21 +114,6 @@ function* districtLandmarks(land,r,c,map){
    }
   }
  }
- function stall(u,v,color,angle){
-  const a=new Soup()
-  a.box(2.54,.82,1.32,0,.41,0,wood,timber)
-  for(const k of [-1,1])for(const j of [-1,1])a.cyl(.057,2.44,1.15*k,1.22,j*.59,bronze,timber)
-  for(let n=-3;n<=3;n++){
-   a.box(.411,.11,1.99,n*.411,2.32,0,n%2?color:bone,{l:L_CLOTH,r:[.18,0,0]})
-   a.box(.411,.34,.06,n*.411,2.01,.96,n%2?color:bone,{l:L_CLOTH})
-  }
-  for(let j=0;j<21;j++)a.ico(.135,r.range(-1,1),.94,r.range(-.52,.52),r.pick([red,brass,C(0x758a43)]))
-  for(let k=0;k<3;k++){
-   a.cyl(.234,.73,1.57,.41,k*.52,bronze,{rt:.52})
-   a.cyl(.163,.095,1.57,.78,k*.52,brass)
-  }
-  s.merge(a,{p:[u,0,v],ry:angle})
- }
  function tent(u,v,scale){
   const a=new Soup()
   for(const side of [-1,1]){
@@ -142,10 +125,10 @@ function* districtLandmarks(land,r,c,map){
   s.merge(a,{p:[u,0,v],s:scale,ry:r.range(-.45,.45)})
  }
  // Only inside the walls is the ground paved throughout.
- if(i===1||i>=3){
+ if(i>0){
   for(let u=-17;u<=17;u++)for(let v=-17;v<=17;v++){
    if(v===-17&&u%8===0)yield
-   if(Math.abs(u)+Math.abs(v)>17||i===4&&v< -5)continue
+   if(Math.abs(u)+Math.abs(v)>17||map.district.gate&&v< -5)continue
    s.box(.993,.091,.993,u,-.042,v,mulC(C(c.road),r.range(.58,.78)),{l:i===1?L_MASON:L_COBBLE})
   }
  }
@@ -197,22 +180,6 @@ function* districtLandmarks(land,r,c,map){
   s.cyl(1.14,.21,tu,2.51,tv,brass,metal)
   s.ico(.31,tu,2.26,tv,brass)
   lamp(tu-1.44,tv+1.5,2.35,58)
- }else if(i===2){
-  // A gatehouse on the east bank, river pylons and one signal fire per span.
-  for(const k of [-1,1]){
-   column(s,tu,0,tv+1.47*k,.47,3.66)
-   banner(s,tu-.53,3.41,tv+1.47*k,1.23,1.97,trojan,-.73)
-  }
-  s.box(1.89,.41,4.65,tu,3.95,tv,stone,masonry)
-  s.box(2.11,.17,4.75,tu,4.23,tv,bronze,timber)
-  for(const [u,v] of [[-3.58,-6.94],[3.48,-1.57],[-3.58,6.97]]){
-   brazier(u,v);lamp(u,v,2.51,89)
-  }
-  for(const u of [-14.2,14.2])for(let i=0;i<5;i++)s.rock(.71,u+i*.19,.14,-7.71,C(c.rock),{sq:2.7})
- }else if(i===3){
-  for(const [u,v] of [[-9,-5.6],[-5.69,-8.76],[-2.41,-9.54],[.72,-9.14],[9.13,-6.99],[13.24,.81],[4.18,-8.34],[6.72,-9.55]])dwelling(u,v,2.96,3.29,2.24+r()*1.4,red,r.range(-.53,.61))
-  for(const [u,v,col,a] of [[-11.89,-1.79,red,.62],[-.98,-6.46,bronze,.09],[-1.17,4.34,C(0x287575),-.26],[4.94,5.21,red,-.18],[-.48,13.17,bronze,.18]]){stall(u,v,col,a);yield}
-  for(const u of [-10,-2,3]){brazier(u,-5.16);lamp(u,-4.6,2.35,82)}
  }else{
   // The view in the last chapter faces out of Troy. The army waits
   // beyond the wall; the houses and the water tunnel are on the near side.
@@ -221,25 +188,16 @@ function* districtLandmarks(land,r,c,map){
    brazier(2.31*side,-7.04);lamp(2.31*side,-6.85,3.22,41)
   }
   lamp(-.64,2.68,3.67,21)
- }
- if(i>=3){
-  // The last two exits lead to the same escape route by different streets.
   const exit=new Soup()
-  if(i===3){
-   for(const k of [-1,1])column(exit,k*1.29,0,0,.43,3.61)
-   exit.box(3.79,.49,1.54,0,3.89,0,stone,masonry)
-   banner(exit,0,4.46,.88,1.17,1.22,trojan)
-  }else{
-   exit.box(4.81,2.63,2.41,0,1.19,-.83,basalt,masonry)
-   exit.box(2.38,2.57,.29,0,1.22,.46,dark)
-   for(let j=-4;j<=4;j++){
-    const a=j*.372
-    exit.box(.64,.64,.6,1.52*Math.sin(a),1.16+1.52*Math.cos(a),.63,stone,{r:[0,0,-a],l:L_MASON})
-   }
-   for(const k of [-1,1])exit.box(.62,1.37,.66,k*1.57,.69,.61,stone,masonry)
-   for(let j=0;j<4;j++)exit.box(1.67,.08,.51,0,.088,1+j*.53,C(0x265162),{emis:.07})
-   for(const k of [-1,1])exit.box(.24,.31,2.27,k*.94,.142,1.84,stone,masonry)
+  exit.box(4.81,2.63,2.41,0,1.19,-.83,basalt,masonry)
+  exit.box(2.38,2.57,.29,0,1.22,.46,dark)
+  for(let j=-4;j<=4;j++){
+   const a=j*.372
+   exit.box(.64,.64,.6,1.52*Math.sin(a),1.16+1.52*Math.cos(a),.63,stone,{r:[0,0,-a],l:L_MASON})
   }
+  for(const k of [-1,1])exit.box(.62,1.37,.66,k*1.57,.69,.61,stone,masonry)
+  for(let j=0;j<4;j++)exit.box(1.67,.08,.51,0,.088,1+j*.53,C(0x265162),{emis:.07})
+  for(const k of [-1,1])exit.box(.24,.31,2.27,k*.94,.142,1.84,stone,masonry)
   s.merge(exit,{p:[tu,0,tv],ry:-.81})
  }
  yield
@@ -257,7 +215,7 @@ function* districtLandmarks(land,r,c,map){
   banner(s,u,h-.29,v+1.22,1.15,1.91,trojan)
   return placeActor(extra({ally:true,archer:true,size:1.02}),u,v,-.42,h+.12)
  })
- const top=[5.24,4.92,4.39,4.16,3.04][i]
+ const top=[5.24,4.92,3.04][i]
  map.beacon=flame(tu,tv,top,i===0?1.78:.78)
  map.beacon.smoke=i===0?2.58:.84
  s.cyl(.067,3.14,tu-1.82,1.63,tv+.61,wood)
@@ -266,16 +224,15 @@ function* districtLandmarks(land,r,c,map){
  land.merge(s,{ry:PI/4})
 }
 function coastalLights(){
- const {x,y,z}=G.ship.position,p=G.horse.rig.position
+ const p=G.horse.rig.position
  const [u,v]=G.district.gate||[0,0]
  const [a,b]=court(u-3.21,v+2.38),[d,e]=court(u+3.21,v+2.38)
  const king=G.king
  const lamps=[[p.x+2.24,4.26,p.z+3.51,G.horse.rig.visible?69:0,0xffb765],[p.x+3.49,8.87,p.z+.19,G.horse.rig.visible?33:0,0xffc686],
-  [a,3,b,G.doors.length?G.chapter===4?25:58:0,0xff973f],[d,3,e,G.doors.length?G.chapter===4?25:58:0,0xff973f],
-  king?[king.x+1.28,3.86,king.z+2.36,7.1,0xffba63]:[x+2.18,y+2.09,z+.32,G.ship.visible?21:0,0xffb464]]
+  [a,3,b,G.doors.length?25:0,0xff973f],[d,3,e,G.doors.length?25:0,0xff973f],
+  king?[king.x+1.28,3.86,king.z+2.36,7.1,0xffba63]:[0,0,0,0,0xffb464]]
  for(const [index,[x,y,z,strength,color]] of lamps.entries()){
   const l=LT.torches[index].l
   l.position.set(x,y,z);l.color.setHex(color);l.distance=9;l.intensity=strength*(.95+.11*Math.sin(G.anim*7+index))
  }
- G.lantern.x=x+3.67;G.lantern.y=y+1.29;G.lantern.z=z-1
 }

@@ -111,17 +111,15 @@ p{font-size:.96em;line-height:1.56;margin:.6em 0}
 
 /* Use the same in-engine scenery as the chapter being selected. */
 #layer{z-index:5}
-#dialog.campaign{width:min(93vw,1110px);padding:clamp(12px,2vw,30px);background:linear-gradient(#17161b,#0b0e15 40%);box-shadow:inset 0 0 0 4px #0a0c14,inset 0 0 0 5px #493622}
+#dialog.campaign{width:min(93vw,930px);padding:clamp(12px,2vw,30px);background:linear-gradient(#17161b,#0b0e15 40%);box-shadow:inset 0 0 0 4px #0a0c14,inset 0 0 0 5px #493622}
 .campaign h1{display:flex;align-items:center;gap:.55em;letter-spacing:.14em;margin:0 0 .88em}
 .campaign h1:after{content:"";height:2px;background:linear-gradient(90deg,#98682f,#3d3023);flex:1;margin-right:.7em}
 .campaign .close{font-size:1.3em;background:transparent;box-shadow:none;color:#efca88}
-.chapters{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:clamp(6px,1.05vw,18px)}
+.chapters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(6px,1.05vw,18px)}
 [data-chapter="0"]{--scene:url(data:image/jpeg;base64,__STAGE_0__)}
 [data-chapter="1"]{--scene:url(data:image/jpeg;base64,__STAGE_1__)}
 [data-chapter="2"]{--scene:url(data:image/jpeg;base64,__STAGE_2__)}
-[data-chapter="3"]{--scene:url(data:image/jpeg;base64,__STAGE_3__)}
-[data-chapter="4"]{--scene:url(data:image/jpeg;base64,__STAGE_4__)}
-.chapters button{position:relative;isolation:isolate;height:min(28vw,330px,54dvh);border:2px solid #574834;overflow:hidden;padding:0;transition:transform .14s ease-out}
+.chapters button{position:relative;isolation:isolate;height:min(37vw,383px,54dvh);border:2px solid #574834;overflow:hidden;padding:0;transition:transform .14s ease-out}
 .chapters button:before,.chapters button:after{content:"";position:absolute;inset:0;z-index:-1}
 .chapters button:before{background:var(--scene) center/cover;image-rendering:pixelated;filter:brightness(.77) saturate(.84);transition:transform .26s,filter .2s}
 .chapters button:after{background:linear-gradient(0deg,#06080d 0%,#060810bc 13%,transparent 39%,transparent 74%,#05070e75)}
@@ -141,7 +139,7 @@ p{font-size:.96em;line-height:1.56;margin:.6em 0}
 #journal{padding:.5em .4em 0;line-height:1.5;color:#e1d4bc}
 @media(max-width:560px){
  .chapters{grid-template-columns:1fr;gap:7px}
- .chapters button{height:min(11.8dvh,108px)}
+ .chapters button{height:min(17dvh,146px)}
  .chapters button:before{background-position:50% 53%}
  .chapters button:after{background:linear-gradient(90deg,#070a12cc,transparent 45%,#070a1299)}
  .chapters button.active{transform:none}

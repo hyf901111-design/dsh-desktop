@@ -1,11 +1,11 @@
-// Only the five static maps are retained. Generate the exact same meshes
+// Only the campaign maps are retained. Generate the exact same meshes
 // in short slices, without advancing the live battle's geometry RNG.
 const islandCache=new Map()
 let preferredIsland
 function prepareIsland(i,deadline=Infinity){
  let job=islandCache.get(i)
  if(!job){
-  const map={chapter:i,group:new THREE.Group(),fires:[],rng:makeRng(300+i)}
+  const map={chapter:i,group:new THREE.Group(),fires:[],rng:makeRng(300+VOYAGE[i].id)}
   job={map,build:createIsland(map)}
   islandCache.set(i,job)
  }
