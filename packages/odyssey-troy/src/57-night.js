@@ -1022,6 +1022,7 @@ class CitySight{
 
 
 
+
 // A door links a building's walkable apron to its own six interior places.
 // Doors are on the real facade. Never snap across a neighbouring wall.
 const thresholds=[[-1,0],[0,1],[0,-1],[1,0]]
@@ -1127,7 +1128,12 @@ function occupyRoom(b,u,act,actions){
       act(actions.HOLD,u,u.motion.spec.label+' · '+p.type+'内')
       return true
     }
-    if(k==='assist'&&u.medic&&(!o.patient||b.units[o.patient-1]?.inside===p))return false
+    if(k==='assist'&&u.medic&&u.roomGoal===p)return false
+    if(k==='station'&&u.roomGoal===p){
+      const waiting=u.hp<u.max&&meetsMedic(trip,u)&&!aidBarrier(trip.medic)
+      act(actions.COVER,u,waiting?'在屋内等候军医':'与同伴留在屋内')
+      return true
+    }
     if(k==='heal'&&u.hp<u.max&&u.bandage)return false
     if(keepIndoor.has(k)||k==='enter'&&p===u.roomGoal){
       act(k==='rest'?actions.REST:actions.COVER,u,'藏在'+p.type+'内，留意门外动静')
@@ -2437,12 +2443,26 @@ const medicalStock=4
 const aidDuration=u=>u.medic?1.65:1.25
 const aidDist=(u,v)=>Math.hypot(u.x-v.x,u.y-v.y)
 function secureForAid(b,p){
-  if(p.inside)return p.hp>0&&!p.threshold&&b.t-p.hitTime>.8
+  if(p.threshold)return false
+  if(p.inside)return p.hp>0&&b.t-p.hitTime>.8
   return p.hp>0&&!p.evasion&&b.t-p.hitTime>.8&&b.t-p.lastAttack>.7&&
     !b.units.some(g=>g.hp>0&&g.patrol?.awake&&aidDist(g,p)<155&&(!b.city||b.trip.eyes(g,p)))
 }
+function aidBarrier(u){
+  return !u.hp?'医生已阵亡':!u.bandage?'药材已用尽，无法救治':u.hp<u.max*.32?'医生自身重伤，暂不能接诊':''
+}
+function clinicState(t){
+  const u=t.medic
+  return {医生:u.name,药材:u.hp?u.bandage:undefined,接诊:aidBarrier(u)||'能接诊，双方脱险后才能包扎',
+    活着的伤者:t.crew.filter(v=>v.hp&&v.hp<v.max).map(v=>v.name)}
+}
+function meetsMedic(t,u){
+  const o=u.order,m=t.medic
+  return u!==m&&m.hp>0&&m.order?.kind==='assist'&&o?.kind==='station'&&
+    o.station.ref===m.serial&&o.station.dir.every(n=>n===0)
+}
 function triage(b,u){
-  if(!u.medic||!u.hp||!u.bandage||u.hp<u.max*.32)return []
+  if(!u.medic||aidBarrier(u))return []
   const k=u.order?.kind
   // An explicit post is never abandoned to run after a patient.
   const radius=k==='hold'?54:k==='assist'?(u.order?.patient||u.order?.patients?Infinity:420):
@@ -4585,6 +4605,19 @@ function thinkRaid(b,u,experiment){
     b.remember(u,experiment)
   }
   if(u.side)return guardDuty(b,u,act)
+  const patients=u.medic?triage(b,u).filter(v=>!v.motion?.attached):[]
+  const patient=patients.find(v=>duty==='救治'&&u.duty.buddy===v)||patients[0]
+  const visiting=meetsMedic(t,u)
+  const receiving=patient&&meetsMedic(t,patient)
+  if(!u.threshold){
+    // One person travels to the other. Never have them trade doorways
+    // or keep an obsolete room as a destination after a handover.
+    if(k==='station'){
+      const anchor=Number.isInteger(o.station.ref)&&o.station.dir.every(n=>!n)&&b.units[o.station.ref-1]
+      u.roomGoal=anchor?.hp&&anchor.inside||null
+    }
+    if(u.medic&&k==='assist')u.roomGoal=patient&&!receiving?patient.inside||null:u.inside||null
+  }
   if(u.inside||u.threshold){
     if(occupyRoom(b,u,act,{HOLD,REST,COVER,MOVE}))return
   }
@@ -4608,9 +4641,14 @@ function thinkRaid(b,u,experiment){
   }
   if(u.motion?.solo)return act(u.motion.start==null?MOVE:PERFORM,u.motion.goal||u,u.motion.spec.label)
   if(k==='rest'&&!danger)return act(REST,u,'在原地恢复体力')
-  const patients=u.medic?triage(b,u).filter(v=>!v.motion?.attached):[]
-  const patient=patients.find(v=>duty==='救治'&&u.duty.buddy===v)||patients[0]
   u.patient=null
+  if(visiting&&!danger&&cityRange(u,t.medic)<47&&!t.blocked(u,t.medic))
+    return act(HOLD,u,u.hp<u.max&&!aidBarrier(t.medic)?'在军医身边等候包扎':'留在军医身边')
+  if(k==='assist'&&u.medic&&!danger){
+    if(aidBarrier(u))return act(HOLD,u,aidBarrier(u))
+    if(u.inside&&patient?.inside!==u.inside||receiving&&patient.inside&&!u.inside)
+      return act(HOLD,u,'在这里接应前来包扎的队友')
+  }
   if(patient&&u.bandage&&!danger){
     u.friend=patient
     if(patient.inside&&u.inside!==patient.inside){
@@ -4626,7 +4664,9 @@ function thinkRaid(b,u,experiment){
   if(u.bandage&&u.hp<u.max&&!danger&&secureForAid(b,u)&&(k==='heal'||duty==='疗伤'&&u.hp<u.max*.7))
     return act(HEAL,u,'确认附近安全，处理自己的伤势')
   if(k==='assist'&&!patient&&!danger){
-    const p=o.patient?b.units[o.patient-1]:nearestTo(u,crew.filter(v=>v.hp<v.max))
+    const p=o.patient?b.units[o.patient-1]:nearestTo(u,crew.filter(v=>v.hp<v.max&&(!o.patients||o.patients.has(v.serial))))
+    if(u.medic&&p?.hp&&p.hp<p.max&&(!secureForAid(b,p)||meetsMedic(t,p)))
+      return act(HOLD,u,'等伤员摆脱追兵，再动手包扎')
     if(p?.hp&&p!==u&&p.hp<p.max&&(!u.medic||u.bandage))return act(MOVE,stayNear(u,p,41),'跟上受伤的同伴')
     return act(HOLD,u,u.medic&&!u.bandage?'药囊已空，留在原地':'附近没有需要救治的伤员')
   }
@@ -4911,6 +4951,7 @@ function silentStrike(b,u,v){
 
 
 
+
 // Every row is an observation or shared map knowledge. In particular, the
 // commander defending the city cannot see a hidden archer's real position.
 const raidHealth=u=>Math.ceil(u.hp*100/u.max)
@@ -4919,7 +4960,7 @@ const stanceName=v=>v.descent?'箭尽下楼':v.alarmJob?'跑向警钟':v.relight
 const lookDirection=v=>['北','东北','东','东南','南','西南','西','西北'][(Math.round(v.angle*4/Math.PI)+8)%8]
 function raidState(t){
   return {外援:t.open?'城门已开，大军正在入城':'只有开门放城外大军进来才能得到，叫喊无法联系。',
-    线索:t.lead,进展:['未读图','已知防区','查到门楼线索','现场确认'][t.intel],
+    医疗:clinicState(t),线索:t.lead,进展:['未读图','已知防区','查到门楼线索','现场确认'][t.intel],
     待查门楼:t.intel===2?cityPercent(t.map.approach):undefined,
     开门条件:'两个活人分别就位，全队脱离视线、摆脱追击并清除或引走门前守军，绞盘响动会招来守卫，操作中暴露会倒退',
     暂停开门:t.gateBlock||undefined,
@@ -6088,6 +6129,7 @@ class Battle {
       const patient=u.patient||u
       if(u.treating!==patient){u.healing=0;u.treating=patient}
       if(u.patient&&(!patient.hp||patient.hp>=patient.max||
+          (u.inside??null)!==(patient.inside??null)||
           (!(u.inside&&u.inside===patient.inside)&&(dist2(u,patient)>58**2||obstruction(u.x,u.y,patient.x,patient.y,this.rocks)))||
           !secureForAid(this,u)||!secureForAid(this,patient))){
         u.patient=u.treating=u.friend=null
@@ -6312,6 +6354,7 @@ function assignPositions(battle,order,members,reserved=[]){
 ;
 const raidBook={"夜袭特洛伊":[["清场","sweep","在当前区域合力处理附近看见的敌人，失去视野后只搜查最后位置，不追出街区","扫清周围守卫"],["随行","escort","保持行军间距，持续跟随奥德修斯穿过街巷","跟着我走，别掉队"],["侦察城门","seek","查布防图，摸到上城换岗处，再抵近确认门楼","尼科斯往北摸清城门，别惊动人"],["查看布防图","inspect","就近读取一处线索，先查防区，再查换岗木牍","米洛去看西边的布防图"],["开门","open","先排查门楼，人手分两处同时转动绞盘。全队须摆脱追击并清空门前或引走守军，暴露中断","菲隆和米洛去开门，莱昂掩护米洛"],["入屋","enter","绕到门前进屋隐蔽，没指定则就近找一栋已发现的建筑","尼科斯和达蒙藏进广场西边的酒商仓房"],["出屋","exit","从原来进入的门出来，在门口警戒","他们出来把风"],["潜伏","hide","藏进最近的暗处，等待后续命令","大家先分散躲起来"],["跟踪","tail","保持距离，尾随视野中的守军","尼科斯悄悄跟上巡逻兵"],["暗杀","kill","绕开视线，从身后接近哨兵，暴露后无法无声制伏","让莱昂偷偷解决西边的哨兵"],["截住传令兵","interdict","在当前位置留意守军，发现有人跑去敲钟才拦阻，若未发现继续守候","奥德修斯盯着，谁去摇铃就射谁"],["破坏警钟","cut","让附近岗哨无法通过这口钟召援","米洛去弄坏北边的警钟"],["灭火","snuff","熄灭附近火把或火盆，缩短守军发现你的距离","菲隆熄灭广场右边的火盆"],["投石引开","decoy","朝指定方向、地标或坐标扔石子引开守军","米洛往西边扔块石头，莱昂趁机接近哨兵"],["返回广场","horse","潜行回到木马前","一旦暴露就回木马集合"]]};
 const commandBook={"登岛补给":[["搜粮","forage","停下采集，战友掩护时更快，受击中断，满载自动返船。可用据点指定已发现地点，到点补给后留守","沿着海岸搜集野果，找够吃的就回船"],["探索","explore","沿指定方向持续探路，发现补给与巨人，探路时不采集，采集请用搜粮","继续往岛的深处走"],["返船","return","撤回南岸船只，奥德修斯携带集体收集的食物登船","全体回船"]],"自由动作":[["演绎","perform","按当场设计的动作与空间关系表演，可与同伴互动，次数为零就持续到叫停","绕着队友走一圈，边走边挥手"]],"行军与阵位":[["站位","station","持续保持在队伍或指定友军的相对位置，随参照对象移动，可避战","弓箭手在盾兵后方跟着走"],["推进","advance","随队向敌军稳步前进","保持队形向前压"],["布阵","form","按生成的几何轮廓逐人站位，可指定中心和大小","排成一个你设计的图案"],["移动","move","按偏移移动，前往坐标或具体地标旁驻足，可借地形隐蔽","让莱昂去右边的松树后面躲着"],["集结","rally","向己方中路靠拢","大家回来集合"],["散开","spread","以当前队形中心拉开间距","别挤在一块，散开点"],["后撤","retreat","退往己方后场","打不赢了，先保命"],["吹哨","whistle","原地发出哨声，附近未接战的巨人可能前来查探声源，适合引开巡逻队","莱昂吹声口哨引开巨人，等它靠近再退回船边"],["佯退","feint","短退诱敌，到位后守住","装作不敌，往后引"]],"进攻与迂回":[["冲锋","charge","快速向敌军突进","全军冲上去"],["追击","pursue","持续追赶最近的敌人","剑士追上去，别让他们跑了"],["近战","melee","贴近对手进行肉搏","剑盾兵顶上去近身打"],["包抄","flank","从侧翼迂回到敌后","从两边绕到他们身后"],["集火","focus","优先攻击指定敌方兵种，必须填目标","弓手先干掉对面领头的"],["绕障","peek","受阻时绕开障碍接敌","绕过石头找机会进攻"]],"防守与支援":[["坚守","hold","守住当前位置，敌人靠近会反击","中路给我守住"],["待命","wait","不主动射击，近战时自卫","先别放箭，等我口令"],["掩护","screen","保护指定队友或兵种，可让剑盾兵护住医生","拿盾的保护弓手"],["支援","assist","可指定伤员姓名。医生达蒙携带四份药材，安全时能连续救治伤员","达蒙，去帮莱昂包扎伤口"],["掩蔽","cover","就近躲到掩体后，找不到就保持防御","大家找掩体躲起来"],["拉开距离","kite","敌人贴近时边退边保持距离","弓手别让敌人近身"]],"弓箭与恢复":[["射击","fire","弓箭手在射程内开火","弓手齐射"],["收弓","sheathe","弓箭手换用短剑","弓手把弓收起来"],["持弓","draw","有箭的弓箭手恢复持弓","把弓拿出来继续打"],["休整","rest","原地恢复体力，近身时自卫","都歇口气恢复体力"],["包扎","heal","有绷带的伤员先脱离危险再自救","挂彩的先包扎"]],"停战与指挥":[["停火","cease","投降或停止交战，原地放下武器，遇袭也不还手","停手"],["主动阵亡","retire","本局点名角色立即阵亡，奥德修斯阵亡则结束本局。仅接受玩家本人的明确命令","指定队员在本局主动阵亡"],["自主","free","解除军令，恢复自主作战","你们自己看着办"]]};
+
 
 
 
@@ -6584,6 +6627,7 @@ function dispatch(battle,orders,intent='',preview=false,previousTeam=battle.last
     if(order.patients&&![...order.patients].some(n=>battle.units[n-1]?.hp>0)||order.patient&&battle.units[order.patient-1]?.hp<=0)return {error:'无法支援已经阵亡的同伴。'}
     if(order.relative&&(order.relative==='上队'||orders.length===1)){
       const previous=previousTeam
+      if(!previous&&battle.city&&order.relative==='其余')return {error:'没有上一队，不能只给其余人分配任务。先给本次筛选的分组指派任务，即使无人满足条件也保留该分组。',invalid:true}
       if(!previous)return {error:'还没指定过小队，排除点名者请用对象全军和排除名单。',invalid:true}
       if(!previous.size)return {error:'上一队已无人存活，请重新指定队员。'}
       order.roster=new Set(battle.units.filter(u=>!u.side&&previous.has(u.id)===(order.relative==='上队')).map(u=>u.id))
@@ -6611,8 +6655,23 @@ function dispatch(battle,orders,intent='',preview=false,previousTeam=battle.last
       if(!pending.has(u)||pending.get(u).priority<=order.priority)pending.set(u,order)
       count++
     }
+    // An empty condition does not prevent the complementary group acting.
+    if(!count&&battle.city&&!order.side&&order.status&&!order.serial&&!order.namedTeam&&!order.quota&&
+      !order.relative&&orders.some(o=>o.relative==='其余')){
+      summary.push('暂无符合「'+order.status+'」的队员')
+      continue
+    }
     if(!count&&order.status)return {error:'当前没有符合「'+order.status+'」的队员，保留原任务。'}
     if(!count)return {error:colors[order.side]+'没有符合条件的'+order.scope+'，本次没有下令。'}
+  }
+  if(battle.city){
+    const doctor=battle.trip.medic,issue=aidBarrier(doctor)
+    const care=pending.get(doctor)
+    if(issue&&care?.kind==='assist'&&(care.serial||care.patient||care.patients))
+      return {error:doctor.name+'：'+issue+'。',blocked:true,speaker:doctor.serial}
+    // Visiting a comrade remains possible even if treatment is not.
+    if(issue&&doctor.hp&&[...pending].some(([u,o])=>u.hp<u.max&&o.station?.ref===doctor.serial&&o.station.dir.every(n=>!n)))
+      summary.push(doctor.name+'：'+issue)
   }
   // No suggestion, autonomous decision, review or malformed scope can remove
   // actors. A second, independent reading of the player's words must agree.
@@ -7278,6 +7337,10 @@ function applyPlan(battle,plan,side=0,chosen=null,request=null) {
   if(battle.winner!==null)return {error:'战斗已经结束'}
   const compiled=compile(plan,side,chosen,battle)
   if(!compiled){
+    if(battle.city&&side===0&&Array.isArray(plan?.阶段)&&plan.阶段.some(s=>
+      Array.isArray(s?.任务)&&s.任务.some(o=>o?.行动==='支援'&&o.目标!=null&&
+        referenceId(o.目标,chosen,battle)!=null&&referenceId(o.目标,chosen,battle)===referenceId(o.对象,chosen,battle))))
+      return {error:'不能让人支援自己。去找医生时，伤者站位到医生身边，医生负责支援。',invalid:true}
     if(plan?.阶段?.length===0)return {error:'当前部队没有能执行这项要求的行动，已保留原任务。'}
     return invalidPlan
   }
