@@ -488,7 +488,7 @@ function makeCity(seed,difficulty){
   const sectorName=['西段','中段','东段'][sector+1]
   const gate=place('gate','北城门',wall-35,gx,{effect:'摆脱追兵、避开守军视线、清除门前干扰后，同时转动两个绞盘'})
   for(const k of [-1,1]){
-    works.push(place('winch',k<0?'西绞盘':'东绞盘',wall-221,gx+k*153,{lever:k,effect:'一名勇士持续转动'}))
+    works.push(place('winch',k<0?'西绞盘':'东绞盘',wall-221,gx+k*153,{lever:k,effect:'一名勇士持续转动，响动可能引来巡卫'}))
     solid('tower','城门塔',wall-50,gx+k*177,85,72,8.7,{side:k})
     fire(wall-152,gx+k*96,true)
     shade('城墙藤架',wall-266,gx+k*281,58)
@@ -1236,11 +1236,10 @@ function postLead(b,v,p,kind,strength=2,role='查探'){
   v.doubt=Math.max(strength>=3?.44:.18,v.doubt)
   v.searchUntil=b.t+(strength>=3?14:9)+b.difficulty*1.6
   v.nextThink=b.tick;v.waitUntil=0
-  v.mind.sound={detail:bearingFrom(v,p)+'方，'+kind,tick:b.tick}
   if(!near){
     v.mind.after=0
     v.duty=null;v.mind.revision++
-    noteScene(b,v,'察觉动静',kind,strength>=2?3:2,p)
+    noteScene(b,v,'察觉线索',kind,strength>=2?3:2,p)
   }
   return true
 }
@@ -1257,10 +1256,16 @@ function catchWords(b,v,p,distance,radius,obstructed,line){
   m.words={tick:b.tick,distance,line,direction:bearingFrom(v,p),count}
   if(heard?.tick!==b.tick)noteScene(b,v,'听清陌生喊话',m.words.direction+'面有人喊「'+line+'」',2,p)
 }
+function estimateSound(b,v,p,d,obstructed){
+  const error=Math.sin(v.guardPhase+Math.floor(b.t/2))*(obstructed?.32:.08)
+  const angle=watchBearing(v,p)+error
+  const range=obstructed?Math.min(180,d*.67):Math.min(d,d*.94+6)
+  return b.trip.paths.walkable(watchPoint(v,range,angle))
+}
 function hearDistrict(b,p,radius,kind,line){
   const t=b.trip
   const listeners=[]
-  const strength=radius>=400||kind==='听到兵刃声'?2:1
+  const strength=kind==='听到城门绞盘转动'?3:radius>=400||kind==='听到兵刃声'?2:1
   for(const v of t.guards){
     if(!v.hp||v.inside||v===p||(!line&&(v.patrol.awake||v.alarmJob)))continue
     const d=cityRange(v,p)
@@ -1269,10 +1274,7 @@ function hearDistrict(b,p,radius,kind,line){
     if(obstructed&&d>radius*.54)continue
     catchWords(b,v,p,d,radius,obstructed,line)
     if(v.patrol.awake||v.alarmJob)continue
-    const error=Math.sin(v.guardPhase+Math.floor(b.t/2))*(obstructed?.32:.08)
-    const angle=watchBearing(v,p)+error
-    const range=obstructed?Math.min(180,d*.67):Math.min(d,d*.94+6)
-    const estimate=t.paths.walkable(watchPoint(v,range,angle))
+    const estimate=estimateSound(b,v,p,d,obstructed)
     listeners.push({v,estimate,d:d+(obstructed?106:0)+(v.guardRole==='shield'?107:0)})
   }
   let rank=0
@@ -1288,6 +1290,7 @@ function hearDistrict(b,p,radius,kind,line){
     const wary=count>=2&&v.nerve>.49||count>=3
     const role=v.perch?'观察':wary?(rank?'守望':'侧查'):rank===0?'查探':rank===1?'侧查':rank===2&&strength>1?'截路':'守望'
     if(postLead(b,v,estimate,kind,strength,role)){
+      v.mind.sound={detail:bearingFrom(v,estimate)+'方，'+kind,tick:b.tick}
       if(!v.perch)rank++
       if(wary){
         v.clue.wary=true
@@ -1577,6 +1580,70 @@ function pickIntruder(b,v,visible){
   return mark
 }
 
+// Evaluate a developing crossfire from sightings alone. A guard has no
+// access to the attackers' orders, undiscovered ambushers or their goals.
+function judgeOdds(b,v,visible){
+  if(!v.patrol.awake||v.perch||hasBow(v))return
+  const t=b.trip
+  const armed=visible.filter(a=>!a.medic&&!(a.hero&&a.sheathed)&&cityRange(a,v)<224)
+  const old=v.standoff
+  const support=()=>t.guards.filter(a=>a!==v&&a.hp&&!a.inside&&!a.perch&&!a.alarmJob&&
+    a.hp>a.max*.3&&cityRange(a,v)<178&&!t.blocked(a,v))
+  if(old){
+    if(old.until<=b.t||old.ids.some(id=>!b.units[id]?.hp))v.standoff=null
+    else if(v.friends&&support().length+1>=Math.max(armed.length,old.ids.length)){
+      v.standoff=null
+      noteScene(b,v,'接应赶到','同伴已经就位，重新判断要不要出击',3)
+      return
+    }
+  }
+  if(armed.length<2||armed.some(a=>atWinch(t,a)))return
+  const help=v.friends?support():[]
+  if(help.length+1>=armed.length)return
+  let min=Infinity,max=-Infinity,cx=0,cy=0,closing=0
+  for(const a of armed){
+    const dx=a.x-v.x,dy=a.y-v.y,r=Math.hypot(dx,dy)||1
+    const dir=Math.atan2(dy,dx)-v.angle,offset=Math.atan2(Math.sin(dir),Math.cos(dir))
+    min=Math.min(min,offset);max=Math.max(max,offset)
+    cx+=dx/r;cy+=dy/r
+    if(r<107||(dx*a.vx+dy*a.vy)/r < -13)closing++
+  }
+  const wide=max-min>.69&&closing>=1
+  if(!wide&&armed.length<3+help.length)return
+  if(v.standoff){
+    v.standoff.until=b.t+1.72
+    return
+  }
+  const away=Math.atan2(-cy,-cx)
+  let score=0,point=null,backed=false
+  const start=Math.min(...armed.map(a=>cityRange(v,a)))
+  for(const distance of [87,53])for(const turn of [0,.62,-.62,1.19,-1.19]){
+    const p={x:v.x+Math.cos(away+turn)*distance,y:v.y+Math.sin(away+turn)*distance}
+    if(!t.paths.free(p,v.radius+2)||t.paths.blocked(v,p,v.radius+1))continue
+    const gain=Math.min(...armed.map(a=>cityRange(p,a)))-start
+    if(gain<13)continue
+    const company=help.some(g=>cityRange(p,g)<96&&!t.blocked(p,g))
+    const value=gain*.61-Math.abs(turn)*11+(company?67:0)-Math.min(260,cityRange(p,v.post.at))*.09
+    if(value>score){score=value;point=p;backed=company}
+  }
+  const why=wide?'两侧有人逼近':'对面人多，身边人手不够'
+  const hold=v.guardRole==='shield'||v.order?.kind==='hold'
+  v.standoff={ids:armed.map(a=>a.id),why,point:hold?null:point,backed,at:b.tick,until:b.t+1.72,
+    react:b.t+Math.max(.06,.43-.11*b.difficulty-.13*v.nerve)}
+  noteScene(b,v,'防备合围',why,4)
+}
+
+function braceForAttack(b,v,watch,act){
+  const line=v.standoff
+  if(!line||line.until<=b.t||b.t<line.react||line.ids.some(id=>!b.units[id]?.hp))return false
+  if(v.duty?.tick>=line.at&&['侧击','截击'].includes(v.duty.name))return false
+  const p=line.point
+  if(p&&v.order?.kind!=='hold'&&cityRange(v,p)>17&&!b.trip.paths.blocked(v,p,v.radius))
+    act(WITHDRAW,p,line.backed?'向同伴靠拢，避免落单':'面向来敌后撤，避免被围')
+  else act(GUARD,v,line.why+'，稳住阵脚',watch)
+  return true
+}
+
 // Ground archers make room to draw, without backing blindly into masonry
 // or into a second visible attacker. If cornered they can still fight.
 function makeBowRoom(b,v,u,act){
@@ -1628,6 +1695,48 @@ function usableBell(t,v,p){
   return !p.disabled||t.traces.has(p)&&!t.traces.get(p).has(v)
 }
 const toward=(v,p)=>Math.atan2(p.y-v.y,p.x-v.x)
+// A patrol learns its beat by looking, not by reading the casualty list.
+// Keep only dates and fixed posts. Losing sight of someone in the street
+// never updates the patrol with their new location.
+function checkWatchPosts(b,v){
+  const t=b.trip
+  if(b.staging||!v.hp||v.inside||v.post.path.length<2||v.patrol.awake||
+    v.alarmJob||v.order||v.clue&&!v.clue.vacant)return
+  const seen=v.beat??=new Map()
+  for(const g of t.guards){
+    if(g.post.path.length!==1||g.perch||g===v)continue
+    const p=g.post.at
+    if(v.clue&&v.clue.vacant!==p)continue
+    const d=cityRange(v,p)
+    if(d>Math.min(233,v.patrol.range)||d>32&&Math.cos(v.angle-toward(v,p))<Math.cos(v.halfAngle-.12)||t.blocked(v,p))continue
+    const present=t.eyes(v,g),prior=seen.get(p)
+    if(!present&&!prior&&!v.clue)continue
+    const staffed=t.guards.some(a=>a!==v&&a.hp&&!a.perch&&cityRange(a,p)<55&&t.eyes(v,a))
+    if(staffed||present||v.noticed.has(g)){
+      if(staffed)seen.set(p,{at:b.t})
+      else seen.delete(p)
+      if(v.clue?.vacant===p){
+        v.clue=null;v.search=null;v.route=null;v.duty=null;v.nextThink=b.tick
+        v.mind.revision++;v.mind.after=0
+        noteScene(b,v,'岗哨复核',staffed?'刚才的空岗有人接手了':'已经知道岗上为何没人了',2,p)
+      }
+      continue
+    }
+    if(!prior||b.t-prior.at<6)continue
+    if(b.t-prior.at>132){seen.delete(p);continue}
+    if(prior.empty==null||b.t-prior.empty>3.2){
+      prior.empty=b.t
+      v.mind.glance={angle:toward(v,p),priority:1,end:b.tick+25}
+      continue
+    }
+    if(b.t-prior.empty<.7)continue
+    const covered=t.guards.some(a=>a!==v&&a.clue?.vacant===p&&t.eyes(v,a))
+    if(postLead(b,v,p,'原先有人值守的地方出现空岗',2,covered?'侧查':'查探')){
+      v.clue.vacant=p;seen.delete(p)
+      return
+    }
+  }
+}
 function seesChange(t,v,p){
   if(v.duckUntil>t.time)return false
   const d=cityRange(v,p)
@@ -1760,6 +1869,7 @@ function leaveBattlements(b,v,act){
   v.post={role:'bow',at:exit,angle:facing,path:[exit],sweep:1.24}
   v.patrol={x:exit.x,y:exit.y,awake:false,range:241}
   v.roleName=v.type;v.duckUntil=0;v.routeIndex=0;v.lookout=null
+  t.footing(v)
   v.mind.style='箭已用完，已沿楼梯来到街上，持短剑保护绞盘、求援或从侧面接应'
   v.mind.revision++;v.mind.after=0;v.duty=null
   noteScene(b,v,'到达街面','走出塔门，握紧短剑',3)
@@ -1797,7 +1907,7 @@ function interactionSpec(o){
     if(!['耳边','胸前','高举','嘴边'].includes(where))return
     prop={name:p.名称,where,...raidProps[p.名称]}
   }
-  const label=[layout==='原地'?'':layout,touch==='无'?'':touch,prop?.name,voice?.loud?'齐声呼喊':voice?'出声':''].filter(Boolean).join(' · ')
+  const label=[layout==='原地'?'':layout,touch==='无'?'':touch,prop?.name,voice?.loud?'高声呼喊':voice?'出声':''].filter(Boolean).join(' · ')
   return {touch,layout,spin:layout==='围圈'?Math.max(-68,Math.min(68,rate))*Math.PI/180:0,voice,prop,label}
 }
 
@@ -2235,8 +2345,17 @@ function poseAt(m,t){
 
 
 
+
 const sentryVoices={watch:'门卫',patrol:'巡逻兵',bow:'城弓手',shield:'重卫'}
 const voiceEmotions=new Set(['急切','警觉','坚定','暴怒','虚弱','疑虑'])
+function guardDelivery(v,mood,loud,quiet,help){
+  if(quiet)return '低语'
+  if(v.hp<v.max*.24)return '虚弱'
+  if(help&&(v.nerve<.52||v.morale<32))return '惊慌'
+  if(loud&&mood==='警觉')return v.nerve>=.68?'坚定':'急切'
+  if(voiceEmotions.has(mood))return mood
+  return loud?'急切':'警觉'
+}
 function shareWords(b,v,line,help,answer,canHear){
   const allies=b.trip.guards.filter(canHear).sort((a,c)=>cityRange(a,v)-cityRange(c,v))
   let asked=false
@@ -2294,7 +2413,8 @@ function relayGuardCall(b,snapshot,reply){
     const nearby=t.guards.filter(g=>canHear(g)&&!g.alarmJob&&!g.patrol.awake&&!g.perch&&g.clue?.kind!=='同伴在求援')
     nearby.sort((a,c)=>cityRange(a,v)-cityRange(c,v))
     for(const [i,soldier] of nearby.slice(0,2).entries()){
-      t.investigate(b,soldier,v,'同伴在求援',3,i?'侧查':'查探')
+      const source=t.blocked(soldier,v)?estimateSound(b,soldier,v,cityRange(soldier,v),true):v
+      t.investigate(b,soldier,source,'同伴在求援',3,i?'侧查':'查探')
     }
   }
   shareWords(b,v,line,help,answer,canHear)
@@ -2307,7 +2427,7 @@ function relayGuardCall(b,snapshot,reply){
   const near=listeners[0]
   broadcastGuard(b,{actor:v,at:b.tick,loud,answer,name:sentryVoices[v.guardRole],line,
     acting:{cue:typeof reply.演法==='string'&&reply.演法.length<=24?reply.演法:undefined,quiet},
-    mood:help&&v.nerve<.52?'惊慌':loud&&reply.语气!=='暴怒'?'急切':quiet?'低语':voiceEmotions.has(reply.语气)?reply.语气:'警觉',
+    mood:guardDelivery(v,reply.语气,loud,quiet,help),
     volume:(loud?.92:quiet?.42:.63)*(1-.51*cityRange(near,v)/radius),
     direction:bearingFrom(near,v),pan:Math.max(-.83,Math.min(.83,(v.y-near.y)/298))})
 }
@@ -2858,7 +2978,7 @@ class Expedition {
         noteScene(b,u,'同伴阵亡',v.name+'阵亡'+(this.dropped(v)?'，食物遗落':''),
           distance(u,v)<335?5:4,distance(u,v)<335?v:null)
         u.morale=Math.max(8,u.morale-(distance(u,v)<310?12:5))
-      }else if(distance(u,v)<400){
+      }else if(this.city?this.inView(u,v):distance(u,v)<400){
         if(v.side&&!u.side||!v.side&&u.side&&u.patrol?.awake){
           m.sighting=null
           noteScene(b,u,'敌人倒下',v.side?(this.city?'守军倒下':'一名巨人被击倒'):this.city?'一名夜袭者倒下':'一名登岛军倒下',3,v)
@@ -3254,6 +3374,80 @@ function matchSlots(actors,points){
   return solve(0,0).ids
 }
 
+// Scatter around the current party. Each candidate is within one short
+// move of its owner and on this side of any intervening door or wall.
+function spreadOut(t,team){
+  if(!team.length)return
+  const here=a=>a.inside?.door||a
+  const others=t.crew.filter(a=>a.hp&&!a.inside&&!team.includes(a))
+  const ends=[]
+  for(const u of team){
+    const c=here(u),near=t.crew.filter(a=>a!==u&&a.hp&&cityRange(here(a),c)<218)
+    const away=near.reduce((p,a)=>({x:p.x+c.x-here(a).x,y:p.y+c.y-here(a).y}),{x:0,y:0})
+    const base=away.x||away.y?Math.atan2(away.y,away.x):u.portrait*2.4
+    let best=-Infinity,goal=c
+    for(const r of [104,69,42])for(const offset of [0,1,-1,2,-2,3,-3,4,-4,5,-5,6]){
+      const a=base+offset*Math.PI/6,p={x:c.x+r*Math.cos(a),y:c.y+r*Math.sin(a)}
+      if(!t.paths.free(p,18)||t.paths.blocked(c,p,15))continue
+      const spacing=Math.min(142,...ends.map(v=>cityRange(p,v)),...others.map(v=>cityRange(p,v)))
+      if(spacing<40)continue
+      const score=spacing+.37*r-Math.abs(offset)*9-(t.terrain(p.x,p.y).lit?21:0)-(t.paths.exposed(c,p)?28:0)
+      if(score>best){best=score;goal=p}
+    }
+    u.scatter={x:goal.x,y:goal.y};ends.push(goal)
+  }
+}
+
+// Set the two sides relative to the approach, once. Assign the nearest
+// fighters to each wing so that a turning target cannot swap their paths.
+function pairFlanks(b,moving){
+  const t=b.trip,groups=new Map()
+  for(const u of moving){
+    if(u.order?.kind!=='flank'||!u.swordShield)continue
+    const key=u.order.guard?.id??u.order.pursuer?.id??-1
+    if(!groups.has(key))groups.set(key,[])
+    groups.get(key).push(u)
+  }
+  for(const [id,actors] of groups){
+    const n=actors.length
+    const c=actors.reduce((p,a)=>({x:p.x+a.x/n,y:p.y+a.y/n}),{x:0,y:0})
+    const target=id>=0?actors[0].order.pursuer||actors[0].order.guard:
+      [...t.seen].filter(v=>v.hp&&!v.perch&&actors.some(u=>t.sees(u,v)))
+        .sort((a,b)=>cityRange(a,c)-cityRange(b,c))[0]
+    if(!target||target.perch)continue
+    const angle=Math.atan2(target.y-c.y,target.x-c.x)
+    const cos=Math.cos(angle),sin=Math.sin(angle)
+    const lateral=u=>(u.y-c.y)*cos-(u.x-c.x)*sin
+    actors.sort((a,b)=>lateral(a)-lateral(b))
+    let left=Math.ceil(n/2)-actors.filter(a=>a.order.wing===-1).length
+    const wings=[[],[]]
+    for(const a of actors){
+      const side=a.order.wing||(left>0?-1:1)
+      if(!a.order.wing&&side===-1)left--
+      wings[side===-1?0:1].push(a)
+    }
+    wings[0].reverse()
+    for(const [i,wing] of wings.entries())for(const [rank,a] of wing.entries())
+      a.wingRoute={id:target.id,x:target.x,y:target.y,at:b.t,cos,sin,side:i?1:-1,rank,closing:false}
+  }
+}
+
+function wingGoal(t,u,guard){
+  const w=u.wingRoute,d=cityRange(u,guard)
+  const reach=Math.max(36,Math.min(85,d*.61))+w.rank*29
+  if(w.closing||d<=91){w.closing=true;return guard}
+  const ahead=w.rank?28:0
+  for(const factor of [1,.74,.51]){
+    const offset=w.side*reach*factor
+    const p={x:guard.x+w.cos*ahead-w.sin*offset,y:guard.y+w.sin*ahead+w.cos*offset}
+    if(!t.paths.free(p,17)||t.paths.blocked(guard,p,15))continue
+    if(cityRange(u,p)<23)w.closing=true
+    return w.closing?guard:p
+  }
+  // In a narrow lane keep the existing side while entering melee range.
+  return guard
+}
+
 function groupByCaptain(b,actors,track){
   const t=b.trip,leader=t.leader
   const group={track,actors:actors.filter(v=>!v.hero),next:0}
@@ -3420,10 +3614,9 @@ function gateInterference(b,crew){
   if(crew.some(u=>b.t-u.hitTime<1.6))return '有人遇袭，先脱险'
   // An unalerted watchman in either winch bay can still reach the crew.
   // A wall between the watchman and the bay cuts off that intervention.
-  const middle={x:gate.x-186,y:gate.y}
   for(const v of t.guards){
     if(!v.hp||v.perch||cityRange(v,gate)>446)continue
-    for(const p of [middle,...t.map.works]){
+    for(const p of [t.bay,...t.map.works]){
       if(cityRange(v,p)<136&&!t.paths.blocked(v,p))return '守军在门前，引开或清除'
     }
   }
@@ -3497,6 +3690,9 @@ class NightRaid extends Expedition{
     this.alarm=0;this.breaches=0;this.bellsRung=0;this.downed=0;this.quietKills=0
     this.intel=0;this.lead='查布防图，或沿北墙侦察'
     this.gateBlock='';this.safeAt=0
+    const [west,east]=map.works
+    this.bay={x:(west.x+east.x)/2,y:(west.y+east.y)/2}
+    this.nextRatchet=0
     this.gateKnown=false;this.lift=0;this.hands=[null,null];this.contact=false
     this.detections=0;this.danger=0;this.locked=false;this.lastReport=-300
     this.orderCounter=0;this.scanned=0;this.intro=0
@@ -3586,7 +3782,13 @@ class NightRaid extends Expedition{
     return !v||cDist(u,v)>(u.terrain.dense?43:64)
   }
   eyes(v,u){
-    if(!v.hp||!u.hp||u.inside||v.inside||v.duckUntil>this.time)return false
+    return !!u.hp&&this.inView(v,u)
+  }
+  // A casualty has already left the living roster when lose() runs.
+  // Test the actual sight line without making the casualty a live target.
+  inView(v,u){
+    if(!v.hp||u.inside||v.inside||v.duckUntil>this.time)return false
+    if(!v.side)return cDist(v,u)<v.eye&&!this.blocked(v,u)
     const d=cDist(v,u),lit=u.terrain?.lit
     const reach=v.patrol.range*(lit?1:isSneaking(u)?.83:1)
     if(v.perch&&d<(v.perch.type==='城门塔'?147:103)||d>reach||this.concealed(u,v)||d>40&&guardFront(v,u)<Math.cos(v.halfAngle))return false
@@ -3609,7 +3811,15 @@ class NightRaid extends Expedition{
     this.bellEvent={x:bell.x,y:bell.y,at:b.t}
     this.alarm=Math.min(1,this.alarm+[.21,.32,.41][this.difficulty])
     this.notice={info:'警钟响了 · 附近的巡逻队正在赶来'}
-    const responding=this.guards.filter(g=>g.hp&&g!==v&&!g.patrol.awake&&!g.alarmJob&&cDist(g,bell)<[592,794,1024][b.difficulty])
+    const responding=[]
+    for(const g of this.guards){
+      if(!g.hp||g.inside)continue
+      const d=cDist(g,bell)
+      if(d>1250)continue
+      g.heardBells=(g.heardBells||0)+1
+      g.mind.sound={detail:g===v?'我刚刚敲响警钟':bearingFrom(g,bell)+'方警钟响了',tick:b.tick}
+      if(g!==v&&!g.patrol.awake&&!g.alarmJob&&d<[592,794,1024][b.difficulty])responding.push(g)
+    }
     let index=0
     for(const g of responding.sort((a,c)=>cDist(a,p)-cDist(c,p))){
       const role=g.perch?'观察':['查探','侧查','截路','侧查','截路'][index]||'守望'
@@ -3649,8 +3859,10 @@ class NightRaid extends Expedition{
       const rate=(p?.lit?1.45:isSneaking(mark)?.72:1.02)*[.66,.88,1.12][this.difficulty]
       v.doubt=Math.min(1,v.doubt+rate*(cDist(v,mark)<67?.43:.2))
       mark.spotted=Math.max(mark.spotted,v.doubt)
-      if(v.doubt>=1||v.patrol.awake)this.spot(b,v,mark)
-      else if(v.doubt>.24){
+      if(v.doubt>=1||v.patrol.awake){
+        this.spot(b,v,mark)
+        judgeOdds(b,v,visible)
+      }else if(v.doubt>.24){
         this.investigate(b,v,mark,'可疑人影',3)
         v.guardAim=approachGuard(v,mark)
       }
@@ -3662,7 +3874,7 @@ class NightRaid extends Expedition{
       if(!v.patrol.awake&&v.clue&&v.searchUntil<b.t){
         v.search=null;v.clue=null;v.duty=null;v.routeIndex=0;v.nextThink=b.tick;v.mind.revision++
       }
-      if(!v.patrol.awake&&!v.clue&&b.tick%24===v.id%4*6){
+      if(!v.patrol.awake&&(!v.clue||v.clue.vacant)&&b.tick%24===v.id%4*6){
         const fallen=this.guards.find(g=>!g.hp&&g.fallen>=0&&b.t-g.fallen<13.8&&seeCasualty(b,v,g))
         if(fallen){
           this.investigate(b,v,fallen,'看见倒下的同僚',3)
@@ -3670,7 +3882,7 @@ class NightRaid extends Expedition{
             fallen.reported=true
             callWatch(b,v,fallen,true)
           }
-        }
+        }else checkWatchPosts(b,v)
       }
     }
   }
@@ -3768,7 +3980,13 @@ class NightRaid extends Expedition{
     const active=checkWinches(b,crew)
     if(active||this.open){
       if(!this.open){
-        if(!this.lift)this.notice={info:'两座绞盘已咬合 · 守住城门'}
+        // The two drums tension the same chain. A guard can hear it even
+        // with the mixer muted. The sound carries no contact or actor ID.
+        if(b.t>=this.nextRatchet){
+          this.noise(b,this.bay,this.lift<.4?344:446,'听到城门绞盘转动')
+          this.nextRatchet=b.t+1.95
+        }
+        if(!this.lift)this.notice={info:'绞盘声会引来守卫 · 守住两边'}
         this.lift=Math.min(1,this.lift+.2/[4,5.4,6.5][this.difficulty])
         if(this.open){
           this.openedAt=b.t
@@ -3797,14 +4015,16 @@ class NightRaid extends Expedition{
     const willing=moving.filter(u=>u.order?.kind==='open')
     for(const u of moving){
       u.working=false;u.work=0;u.distracted=false;u.route=null;u.shelter=null;u.lever=null
-      u.actionDone=false;u.hunt=null;u.mission=u.order?.kind
+      u.actionDone=false;u.hunt=null;u.lastTrail=null;u.scatter=null;u.mission=u.order?.kind
       u.commandStart=b.tick;u.groupSlot=moving.filter(v=>v.order?.kind===u.order?.kind).indexOf(u)
       u.groupCount=moving.filter(v=>v.order?.kind===u.order?.kind).length
       u.taskX=u.x;u.taskY=u.y
       u.travelTo=null;u.avoidUntil=0;u.company=null;u.sweep=null
-      u.roomGoal=null;u.protect=null
+      u.roomGoal=null;u.protect=null;u.wingRoute=null
       if(u.order?.kind==='enter')u.roomGoal=u.order.landmark||indoorDestination(this,u,u.order.spread)
     }
+    if(moving.some(u=>u.order?.kind==='flank'))pairFlanks(b,moving)
+    spreadOut(this,moving.filter(a=>a.order?.kind==='spread'))
     for(const k of ['rally','escort']){
       const team=moving.filter(u=>u.order?.kind===k)
       if(team.length)groupByCaptain(b,team,k==='escort')
@@ -3841,6 +4061,8 @@ class NightRaid extends Expedition{
         this.quivers.push(pack);this.map.places.push(pack)
       }
       this.downed++
+      b.maneuvers=b.maneuvers.filter(op=>!op.steps?.slice(op.index+1).some(step=>
+        step.quarry===v.id||step.orders.some(o=>o.guard===v)))
       for(const watcher of this.guards)if(seeCasualty(b,watcher,v)){
         if(!watcher.patrol.awake){
           this.investigate(b,watcher,v,'看见倒下的同僚',3)
@@ -3851,6 +4073,7 @@ class NightRaid extends Expedition{
         }
       }
       for(const u of this.crew){
+        if(u.wingRoute?.id===v.id)u.wingRoute=null
         if(!u.hp||u.order?.guard!==v&&u.hunt!==v)continue
         this.stand(b,u,'哨兵已倒下，保持隐蔽')
       }
@@ -3864,10 +4087,11 @@ class NightRaid extends Expedition{
     }
     for(const g of this.guards)if(g.hp){
       if(g.focus?.id===v.id)g.focus=null
+      if(g.standoff?.ids.includes(v.id))g.standoff=null
       if(g.quarry!==v)continue
       g.quarry=null;g.drawing=null;g.bowStep=null
       g.nextThink=b.tick;g.mind.revision++;g.duty=null
-      if(g.clue&&cDist(v,g.clue)<48&&!this.blocked(g,v)){
+      if(g.clue&&cDist(v,g.clue)<48&&this.inView(g,v)){
         noteScene(b,g,'对手倒下','眼前的人倒下了，确认还有没有同伙',3,g.clue)
         g.clue={...g.clue,kind:'目击对手倒下',role:'守望',at:b.t}
         g.until=b.t+.74;g.searchUntil=b.t+3.6
@@ -4065,7 +4289,20 @@ function respondToDanger(b,u,threats,allies,act){
 function callWatch(b,v,u,fallen=false){
   const t=b.trip
   if(v.alarmJob||v.callAfter>b.t||t.lastReport>b.t-6)return
-  const friends=t.guards.filter(a=>a.hp&&v!==a&&cityRange(a,v)<(t.blocked(a,v)?157:307))
+  const friends=[]
+  for(const a of t.guards){
+    if(!a.hp||a===v||a.inside)continue
+    const d=cityRange(a,v)
+    if(d>=307)continue
+    if(!t.blocked(a,v)){friends.push(a);continue}
+    // Across masonry the voice travels further than the words. Search
+    // the direction of the caller, never the hidden opponent's position.
+    if(d<157){
+      const guess=estimateSound(b,a,v,d,true)
+      a.mind.sound={detail:bearingFrom(a,guess)+'方隔墙传来呼喊，听不清内容',tick:b.tick}
+      t.investigate(b,a,guess,'隔墙听见同伴呼喊',2,'侧查')
+    }
+  }
   const outnumbered=t.crew.filter(a=>t.eyes(v,a)).length>friends.length+1
   const panic=v.nerve<(fallen?.49:.33)||outnumbered&&v.nerve<.76||v.hp<v.max*.32
   v.exclaimUntil=b.t+.45
@@ -4082,6 +4319,7 @@ function callWatch(b,v,u,fallen=false){
   let rank=0
   for(const a of heard){
     const duty=a.perch?'观察':['查探','侧查','截路'][rank]||'守望'
+    a.mind.sound={detail:bearingFrom(a,v)+'方的同伴'+(fallen?'报告有人倒下':'呼救'),tick:b.tick}
     if(t.investigate(b,a,report,fallen?'听说同僚倒下了':'听见附近守卫呼救',3,duty)&&!a.perch)rank++
   }
   if(heard.length&&t.crew.some(a=>a.hp&&cityRange(a,v)<420)){
@@ -4228,6 +4466,7 @@ function guardDuty(b,v,act){
     if(d<=v.reach+2)return act(MELEE,v,'拦截接近的敌人',watch)
     const choice=v.duty?.name
     const atGate=cityRange(watch,t.map.gate)<435||t.map.works.some(w=>cityRange(watch,w)<142)
+    if(!atGate&&braceForAttack(b,v,watch,act))return
     const defensive=post||v.guardRole==='shield'&&cityRange(v,p.at)>171&&command!=='pursue'
     if(!atGate&&defensive&&d>136){
       const holding=cityRange(v,p.at)<85||post
@@ -4247,6 +4486,10 @@ function guardDuty(b,v,act){
     if(cityRange(v,mark)>68)return act(MOVE,mark,'增援城门两侧')
     v.guardAim=watchStreet(b,v,Math.PI,.89)
     return act(HOLD,v,'留守绞盘附近')
+  }
+  if(v.standoff?.until>b.t&&v.clue&&v.clue.strength===4&&!v.doorWatch){
+    v.guardAim=approachGuard(v,v.clue)
+    if(braceForAttack(b,v,null,act))return
   }
   if(checkLead(b,v,act))return
   if(post){
@@ -4462,9 +4705,25 @@ function thinkRaid(b,u,experiment){
     const hide=o.landmark?(u.travelTo??=streetMark(t,u,{...o,axis:[0,0]},o.landmark)):hidingPlace(t,u,enemy)
     return act(COVER,hide,o.landmark?'藏进'+o.landmark.type:'借暗处和遮挡隐藏')
   }
-  if(k==='retreat'||k==='feint'||k==='kite'){
+  if(k==='feint'){
+    const foe=threats.find(v=>!v.perch&&(!o.guard||v===o.guard))
+    if(foe)u.guardAim=approachGuard(u,foe)
+    if(!u.travelTo&&foe){
+      const away=approachGuard(foe,u),side=u.groupSlot%2?-1:1
+      for(const offset of [0,.53,-.53,1,-1]){
+        const p=nextPoint(u,away+offset*side,150)
+        if(!t.paths.free(p,17)||t.paths.blocked(u,p,16))continue
+        u.travelTo=p;break
+      }
+      u.travelTo??=t.paths.walkable(nextPoint(u,away,77))
+    }
+    if(!u.travelTo||cityRange(u,u.travelTo)<17)
+      return act(GUARD,u,foe?'留意对方有没有跟上':'先看清追兵，再诱敌')
+    return act(WITHDRAW,u.travelTo,'佯退一段，回头看追兵')
+  }
+  if(k==='retreat'||k==='kite'){
     const dest=k==='kite'&&enemy?nextPoint(u,approachGuard(enemy,u),155):
-      u.travelTo??=t.paths.walkable(enemy?nextPoint(u,approachGuard(enemy,u),k==='feint'?150:298):u.home)
+      u.travelTo??=t.paths.walkable(enemy?nextPoint(u,approachGuard(enemy,u),298):u.home)
     return act(WITHDRAW,dest,'撤离暴露的位置')
   }
   const force=pushing.has(k)
@@ -4487,8 +4746,13 @@ function thinkRaid(b,u,experiment){
     u.guardAim=approachGuard(u,escort)
     return act(close?MELEE:CHASE,close?u:escort,'拦住冲向'+escort.quarry.name+'的守军',escort)
   }
-  const guard=force?(o.guard?t.visible(o.guard)?o.guard:null:k==='focus'?threats.find(v=>v.role===o.target):enemy):danger||
-    (dist<52&&k!=='wait'&&b.t-u.hitTime<1?enemy:null)
+  const wing=k==='flank'&&u.wingRoute
+  const marked=wing&&threats.find(v=>v.id===wing.id)
+  if(marked){wing.x=marked.x;wing.y=marked.y;wing.at=b.t}
+  else if(wing&&b.t-wing.at<4&&!danger&&cityRange(u,wing)>46)
+    return act(MOVE,wing,'接近追兵最后露面的位置')
+  const guard=marked||(force?(o.guard?t.visible(o.guard)?o.guard:null:k==='focus'?threats.find(v=>v.role===o.target):enemy):danger||
+    (dist<52&&k!=='wait'&&b.t-u.hitTime<1?enemy:null))
   if(guard&&!o.avoid||guard&&cityRange(u,guard)<44&&b.t-u.hitTime<1.5){
     const d=cityRange(u,guard),alone=allies.length===0
     if(duty==='脱离'||u.hp<u.max*.29&&k!=='hold'&&alone&&k!=='melee'&&k!=='wait'){
@@ -4499,6 +4763,10 @@ function thinkRaid(b,u,experiment){
     if(!guard.perch&&d<=u.reach+2&&k!=='fire')return act(MELEE,u,'应对近身守卫',guard)
     if(k!=='wait'&&hasBow(u)&&d<bowRange(u)&&!t.blocked(u,guard))return act(SHOOT,u,'从通畅的射线掩护同伴',guard)
     if(k==='fire'||k==='wait'||k==='hold')return act(GUARD,u,'稳住阵位，不离开岗位',guard)
+    if(marked){
+      const goal=wingGoal(t,u,marked)
+      return act(CHASE,goal,goal===marked?'合围，逼近对手':wing.side<0?'沿左侧绕过去':'沿右侧绕过去',marked)
+    }
     if((k==='flank'||duty==='侧击')&&d>99)
       return act(CHASE,quietApproach(t,u,guard),'绕开盾牌正面',guard)
     if(force||d<111||u.name==='莱昂'&&!o.avoid&&allies.some(v=>v.hp<v.max*.65))
@@ -4538,7 +4806,7 @@ function thinkRaid(b,u,experiment){
     return act(ready?HOLD:MOVE,ready?u:p,ready?'在主帅身边警戒':k==='rally'?'向奥德修斯身边集结':'跟上主帅，绕过障碍')
   }
   if(k==='horse'||k==='spread'){
-    const p=k==='horse'?u.home:nextPoint(u.home,u.portrait*1.04,126)
+    const p=k==='horse'?u.home:u.scatter||u
     return act(MOVE,p,k==='horse'?'返回木马广场':'调整间距')
   }
   if(['cut','snuff','inspect','decoy'].includes(k)){
@@ -4653,7 +4921,7 @@ function raidState(t){
   return {外援:t.open?'城门已开，大军正在入城':'只有开门放城外大军进来才能得到，叫喊无法联系。',
     线索:t.lead,进展:['未读图','已知防区','查到门楼线索','现场确认'][t.intel],
     待查门楼:t.intel===2?cityPercent(t.map.approach):undefined,
-    开门条件:'两个活人分别就位，全队脱离视线、摆脱追击并清除或引走门前守军，操作中暴露会倒退',
+    开门条件:'两个活人分别就位，全队脱离视线、摆脱追击并清除或引走门前守军，绞盘响动会招来守卫，操作中暴露会倒退',
     暂停开门:t.gateBlock||undefined,
     城门:t.gateKnown?cityPercent(t.map.gate):'尚未找到，在北墙',
     绞盘:t.gateKnown?t.map.works.map((p,i)=>[p.type,cityPercent(p),t.hands[i]?.name||'空']):undefined,
@@ -6123,11 +6391,11 @@ function decode(entry,defaultSide,chosen,battle) {
   if(entry.绞盘!=null&&(kind!=='open'||!['东','西','左','右'].includes(entry.绞盘)))return
   const lever=entry.绞盘?['西','左'].includes(entry.绞盘)?-1:1:0
   const guard=entry.哨兵!=null&&city?battle.trip.guards.find(v=>v.spawn===entry.哨兵&&battle.trip.visible(v)):null
-  if(entry.哨兵!=null&&(!guard||!['kill','tail','melee','charge','pursue','fire','flank'].includes(kind)))return
+  if(entry.哨兵!=null&&(!guard||!['kill','tail','melee','charge','pursue','fire','flank','feint'].includes(kind)))return
   const offset=entry.偏移,quota=entry.人数,avoid=entry.避战===true
   if(quota!=null&&(!Number.isInteger(quota)||quota<1||quota>battle.count))return
   if(offset!=null&&(kind!=='move'||!numericPair(offset)||offset.some(n=>Math.abs(n)>100)))return
-  if('避战' in entry&&(typeof entry.避战!=='boolean'||!['wait','hold','rally','escort','move','station','forage','return','explore','advance','retreat','seek','open','cut','snuff','inspect','kill','tail','horse','hide','enter','exit','decoy'].includes(kind)))return
+  if('避战' in entry&&(typeof entry.避战!=='boolean'||!['wait','hold','rally','escort','move','station','forage','return','explore','advance','retreat','feint','spread','kite','seek','open','cut','snuff','inspect','kill','tail','horse','hide','enter','exit','decoy'].includes(kind)))return
   let landmark=null,approach=null
   if(entry.地标!=null){
     if(!['move','cut','snuff','inspect','decoy','enter','hide'].includes(kind)||entry.参照!=null||entry.间隔!=null||entry.位置!=null||entry.坐标!=null||offset||
@@ -6197,6 +6465,10 @@ function decode(entry,defaultSide,chosen,battle) {
     role=side&&battle.trip&&giantRole(who)>=0?giantRole(who):roles.indexOf(who)
     if(role<0)return
   }
+  // A named fighter sent round the left of a target is not required
+  // to have been on the left of the original formation.
+  const wingTask=city&&!side&&kind==='flank'&&(serial||namedTeam)
+  const wing=wingTask?(lane===0?-1:lane===2?1:0):0
   if(quota&&serial!==null&&quota!==1)return
   if(kind==='retire'&&(side||!battle.trip||entry.对象==null||quota||entry.状态||entry.优先||entry.分路||relative==='其余'))return
   let station=null
@@ -6255,7 +6527,7 @@ function decode(entry,defaultSide,chosen,battle) {
       offset[1]?(offset[1]<0?'向前':'向后')+Math.abs(offset[1])+'%':''].join(''):entry.行动)+(destination?' · '+destination.name:'')+(entry.阵名?' · '+entry.阵名:'')+(patients?listNames(patients):patient?battle.units[patient-1].name:escortId?battle.units[escortId-1].name:needsTarget?entry.目标:entry.位置?'至'+entry.位置:point?' ('+point.join(', ')+')':'')+(avoid?' · 避战':'')
   const priority=serial||namedTeam?10:relative==='上队'?8:relative==='其余'?-1:(quota?4:0)+Number(lane>=0)+Number(role>=0)+Number(!!status)
   const display=motion?(kind==='perform'?'':label+' · ')+motion.label:(entry.潜行?'潜行 · ':'')+label+(lever?(lever<0?' · 西绞盘':' · 东绞盘'):'')+(guard?' · '+guard.name:'')
-  return {kind,city,includesCaptain,excludeCaptain:soldiers||city&&relative==='其余',spread:entry.分散入屋===true,label:call?display+(call.loud?' · 高喊':' · 传话'):display,call,quiet:entry.潜行,guard,lever,baseLabel:label,motion,namedTeam,omit,rank,patient,patients,escortId,landmark,cross:entry.过河,approach,side,lane,role,serial,target,site,destination,protectHero,scope:soldiers?'部下':scope,status,point,priority,station,offset,quota,relative,avoid,bearing,sketch:kind==='form'?entry:null}
+  return {kind,city,includesCaptain,excludeCaptain:soldiers||city&&relative==='其余',spread:entry.分散入屋===true,label:call?display+(call.loud?' · 高喊':' · 传话'):display,call,quiet:entry.潜行,guard,lever,baseLabel:label,motion,namedTeam,omit,rank,patient,patients,escortId,landmark,cross:entry.过河,approach,side,wing,lane:wingTask?-1:lane,role,serial,target,site,destination,protectHero,scope:soldiers?'部下':scope,status,point,priority,station,offset,quota,relative,avoid,bearing,sketch:kind==='form'?entry:null}
 }
 
 function matches(u,order){
@@ -6724,6 +6996,14 @@ function compile(plan,side,chosen,battle){
     // and a separate pose for the same people need an arrival barrier.
     stages=stages.flatMap(s=>{
       if(!Array.isArray(s?.任务)||s.任务.length>6)return [s]
+      // A trigger can only have one observation scope. Accept equivalent
+      // nesting from the planner, leaving contradictory scopes invalid.
+      if(['敌军追近','敌军接近'].includes(s.触发)){
+        const nested=s.任务.filter(o=>o?.观察!=null)
+        const watch=s.观察??nested[0]?.观察
+        if(nested.length&&nested.every(o=>JSON.stringify(o.观察)===JSON.stringify(watch)))
+          s={...s,观察:watch,任务:s.任务.map(o=>{if(o?.观察==null)return o;const {观察,...rest}=o;return rest})}
+      }
       s={...s,任务:overlaySpeech(s.任务)}
       const scope=actionScope
       const groups=new Set(s.任务.filter(task=>['布阵','集结','移动','站位','散开'].includes(task?.行动)).map(scope))
@@ -6749,13 +7029,23 @@ function compile(plan,side,chosen,battle){
         else if(prior.some(o=>['cut','snuff','decoy'].includes(o.kind)))when='操作完成'
       }
     }
-    const extra=battle.city&&['操作完成','读图完成','查到换岗记录','发现城门','动作完成','守卫离开'].includes(when)?['观察']:when==='数值'?['观察','指标','比较','数值']:when==='口令'?['口令']:incidentTypes.has(when)?['观察']:[]
+    const extra=battle.city&&['操作完成','读图完成','查到换岗记录','发现城门','动作完成','守卫离开','敌军接近','敌军追近'].includes(when)?['观察']:when==='数值'?['观察','指标','比较','数值']:when==='口令'?['口令']:incidentTypes.has(when)?['观察']:[]
     if(Object.keys(stage).some(k=>!['触发','秒','任务',...extra].includes(k)))return
     const island=battle.trip&&side===0
     const signal=stage.口令
     if(when==='口令'&&(!island||typeof signal!=='string'||!signal.trim()||signal.length>16))return
     const rule=!island?null:when==='数值'?threshold(stage,battle):incidentTypes.has(when)?incident(stage,battle,chosen):null
     if(when==='守卫离开'&&stage.观察!=null&&(!battle.city||!battle.trip.guards.some(g=>g.spawn===stage.观察&&battle.trip.visible(g))))return
+    let scouts,quarry
+    if(battle.city&&['敌军接近','敌军追近'].includes(when)&&['任一','全队','部下'].includes(stage.观察)){
+      scouts=new Set(battle.trip.crew.filter(a=>a.hp&&(stage.观察!=='部下'||!a.hero)).map(a=>a.serial))
+    }else if(battle.city&&['敌军接近','敌军追近'].includes(when)&&stage.观察!=null&&stage.观察!=='上队'){
+      quarry=battle.trip.guards.find(g=>g.spawn===stage.观察&&battle.trip.visible(g))?.id
+      if(quarry==null){
+        scouts=memberList(Array.isArray(stage.观察)?stage.观察:[stage.观察],chosen,battle,true)
+        if(!scouts)return
+      }
+    }
     const observe=island&&when==='守卫离开'?(b,op)=>watchCleared(b,op,stage.观察):signal?(_,op)=>op.released:rule?.observe||(island?observations.get(when):null)
     const parallel=battle.city&&steps.length===1&&when==='立即'
     if(steps.length?!parallel&&!observe&&!triggers.includes(when):when!=='立即')return
@@ -6776,7 +7066,7 @@ function compile(plan,side,chosen,battle){
     if(parallel){
       if(steps[0].orders.length+orders.length>6)return
       steps[0].orders.push(...orders)
-    }else steps.push({when,observe,signal,seconds,orders,condition,observer:rule?.actor,bind:rule?.bind})
+    }else steps.push({when,observe,signal,seconds,orders,condition,scouts,quarry,observer:rule?.actor,bind:rule?.bind})
   }
   return {steps,sides}
 }
@@ -6798,8 +7088,32 @@ const travel=new Set(['enter','exit','seek','horse','hide','station','return','m
 // A plan is evaluated in simulation time, at 5 Hz. Compare against actual
 // enemy displacement since the previous stage, not just elapsed time.
 function dependsOn(step,u){
-  return step.observer===u||step.orders.some(o=>o.side===u.side&&
+  return step.observer===u||!u.side&&step.scouts?.size===1&&step.scouts.has(u.serial)||step.orders.some(o=>o.side===u.side&&
     (o.serial===u.serial||o.motion?.target===u||o.motion?.look===u||o.namedTeam?.has(u.serial)||o.patient===u.serial||o.station?.ref===u.serial||o.escortId===u.serial))
+}
+
+// A city has no single front. Count only a pursuer's own displacement
+// towards a witness from this detachment. Forget a track as soon as the
+// sight line breaks, even when another party can still see the guard.
+function streetApproach(b,op){
+  if(op.contacts?.tick===b.tick)return op.contacts
+  const {scouts,quarry}=op.steps[op.index+1]
+  const previous=op.contacts?.tracks,tracks=new Map()
+  let gap=Infinity,advance=0,closing,nearest
+  for(const v of b.trip.seen){
+    if(!v.hp||v.perch||quarry!=null&&v.id!==quarry)continue
+    for(const a of scouts?b.trip.crew:op.cohort){
+      if(scouts&&!scouts.has(a.serial)||!b.trip.sees(a,v))continue
+      const key=v.id*b.units.length+a.id
+      const prior=previous?.get(key),d=cityRange(a,v)
+      const run=prior?Math.max(0,prior.run+cityRange(a,prior)-d):0
+      tracks.set(key,{x:v.x,y:v.y,run})
+      if(d<gap){gap=d;nearest={id:v.id,x:v.x,y:v.y,d}}
+      advance=Math.max(advance,run)
+      if(d<=235&&run>=45&&(!closing||d<closing.d))closing={id:v.id,x:v.x,y:v.y,d}
+    }
+  }
+  return op.contacts={tick:b.tick,tracks,gap,advance,closing,nearest}
 }
 
 class Maneuver {
@@ -6823,7 +7137,10 @@ class Maneuver {
     this.moving=this.cohort.filter(u=>travel.has(u.order?.kind))
     const next=this.steps[this.index+1]
     this.incident=next.bind?.(battle,this)
-    this.origin=next.when==='敌军追近'?Float64Array.from(battle.units,u=>u.hp>0?u.x:NaN):null
+    this.contacts=null;this.gap=null;this.forward=undefined
+    this.pursuit=next.when==='敌军追近'
+    this.origin=this.pursuit&&!battle.city?Float64Array.from(battle.units,u=>u.hp>0?u.x:NaN):null
+    if(battle.city&&this.pursuit)streetApproach(battle,this)
     const condition=next.seconds?next.condition:'等待'+next.condition
     this.waiting=(battle.city?(this.side?'守军':'小队'):colors[this.side])+' '+(this.index+1)+'/'+this.steps.length+' · '+condition+
       ' → '+next.orders.map(o=>o.scope+o.label).join('、')
@@ -6831,6 +7148,7 @@ class Maneuver {
   lost(u){
     if(this.side!==u.side)return false
     this.team?.delete(u.id)
+    for(const step of this.steps.slice(this.index+1))if(step.scouts?.delete(u.serial)&&!step.scouts.size)return true
     this.cohort=this.cohort.filter(p=>p!==u)
     this.moving=this.moving.filter(p=>p!==u)
     const waitingForLoss=this.steps[this.index+1].when==='同伴阵亡'&&this.incident?.observed.includes(u)
@@ -6864,6 +7182,10 @@ class Maneuver {
         (!firingOrders.length || firingOrders.some(o=>matches(u,o))))
     }
     const pursuing=next.when==='敌军追近'
+    if(battle.city){
+      const seen=streetApproach(battle,this)
+      return pursuing?elapsed>=24&&!!seen.closing:seen.gap<=235
+    }
     if(pursuing&&elapsed<24)return false
     const range=235
     const centers=[[0,0,0],[0,0,0],[0,0,0]]
@@ -6902,6 +7224,9 @@ class Maneuver {
         sum+=Math.hypot(u.x-u.goalX,u.y-u.goalY);n++
       }
       if(n)gap=sum/n
+    }else if(battle.city){
+      const seen=streetApproach(battle,this)
+      gap=seen.gap;forward=seen.advance
     }else{
       for(const u of battle.units){
         if(u.side===this.side||u.hp<=0)continue
@@ -6913,18 +7238,21 @@ class Maneuver {
     }
     this.forward=Math.round(forward/Math.max(1,n))
     this.gap=Number.isFinite(gap)?Math.round(gap):null
-    const score=this.origin?-this.forward:gap
+    const score=this.pursuit?-this.forward:gap
     if(score<this.best-12){this.best=score;this.lastProgress=battle.tick}
   }
   report(battle){
     const next=this.steps[this.index+1]
     if(!this.request || this.request.reviews>=2 || next.observe || ['延时','动作完成'].includes(next.when) ||
        battle.tick-this.lastProgress<270 || this.ready(battle,next))return null
+    const nearby=battle.city&&['敌军接近','敌军追近'].includes(next.when)?streetApproach(battle,this):null
+    const gap=nearby?Number.isFinite(nearby.gap)?Math.round(nearby.gap):null:this.gap
     return {当前任务:this.steps[this.index].orders.map(o=>o.scope+o.label),等待条件:next.condition,
       原定下一步:next.orders.map(o=>o.scope+o.label),已等秒数:Math.floor((battle.tick-this.start)/30),
-      停滞秒数:Math.floor((battle.tick-this.lastProgress)/30),阶段初双方人数:this.initial,
+      停滞秒数:Math.floor((battle.tick-this.lastProgress)/30),阶段初双方人数:battle.city?undefined:this.initial,
       对方平均前进量:this.origin?this.forward:undefined,
-      剩余距离:this.gap,距离单位:battle.city?'城内地图宽高均为3456步':'战场单位，地图宽812，高1414',已调整次数:this.request.reviews}
+      目击追兵最大逼近步数:nearby&&this.pursuit&&gap!=null?Math.round(nearby.advance):undefined,
+      剩余距离:gap,距离单位:battle.city?'城内地图宽高均为'+wall*2+'步':'战场单位，地图宽812，高1414',已调整次数:this.request.reviews}
   }
   advance(battle){
     const next=this.steps[this.index+1]
@@ -6935,6 +7263,8 @@ class Maneuver {
     }
     if(!this.ready(battle,next)){this.measure(battle,next);return false}
     const phase='第'+(this.index+2)+'阶段，已触发「'+next.condition+'」，现在执行：'+next.orders.map(o=>o.scope+o.label).join('、')
+    const contact=this.pursuit?this.contacts?.closing:next.when==='敌军接近'&&this.contacts?.nearest
+    if(contact)for(const o of next.orders)if(!o.guard&&o.kind==='flank')o.pursuer={...contact}
     const result=dispatch(battle,next.orders,phase,false,this.team)
     this.index++
     battle.phaseNotice={...result,condition:next.condition,stage:(this.index+1)+'/'+this.steps.length}
@@ -7273,15 +7603,17 @@ function crewSnapshot(b,u){
       当前目标:u.order?.label,相对坐标:'以自身为原点，东、北为正。'}
     if(u.side){
       const seen=t.crew.filter(v=>t.eyes(u,v))
+      base.nearWatch=t.guards.filter(a=>a!==u&&a.hp&&!a.inside&&d(a)<410&&!t.blocked(u,a)).map(a=>a.id)
       return {...base,tracks:seen.map(v=>v.id),data:{...facts,身份:'特洛伊守军',兵种:u.type,箭矢:u.role===2?u.ammo:undefined,备用箭:u.spare,警觉:u.patrol.awake,岗点:relative(u.patrol),
       线索:u.clue&&[u.clue.kind,...relative(u.clue)],线索秒前:u.clue&&Math.floor(b.t-u.clue.at),
       听清的陌生喊话:u.mind.words&&b.tick-u.mind.words.tick<252?
         [u.mind.words.direction,u.mind.words.line,Math.floor((b.tick-u.mind.words.tick)/30)+'秒前',u.mind.words.count+'次']:undefined,
       怀疑诱饵:u.clue?.wary||undefined,
+      刚才的危险:u.standoff?.until>b.t?u.standoff.why:undefined,
       同僚原话:u.mind.message&&b.tick-u.mind.message.tick<216?
         [u.mind.message.from,u.mind.message.direction,u.mind.message.line,u.mind.message.respond?'就近应答':'旁听']:undefined,
       发现灭火:u.relight?[u.relight.p.type,...relative(u.relight.p)]:undefined,搜查分工:u.search?.role||u.clue?.role,目击入屋:u.doorWatch?.room.type,
-      正在掩护:u.screen?.ally.hp?u.screen.ally.type:undefined,警钟次数:t.bellsRung,
+      正在掩护:u.screen?.ally.hp?u.screen.ally.type:undefined,警钟次数:u.heardBells||0,
       性情:u.nerve<.33?'新兵，容易吓一跳，嘴硬而心虚':u.nerve<.58?'怕丢同伴，遇事会先喊人':u.nerve<.82?'急性子，敢追，又怕中调虎离山':'老兵，稳得住，指路简短直接',
       附近可疑处:u.clue?[...t.map.rooms.map(r=>r.door&&{...r.door,type:r.type+'门口'}).filter(Boolean),...t.map.cover]
         .filter(p=>Math.hypot(p.x-u.clue.x,p.y-u.clue.y)<166).slice(0,4).map(p=>[p.type,...relative(p)]):undefined,
@@ -7329,10 +7661,21 @@ function crewSnapshot(b,u){
       已知补给:sites.map(h=>[String(h.id),h.type,...relative(h),h.food,h.effect||'',friends.filter(p=>p.duty?.site===h.id||p.order?.site===h.id).map(p=>p.name),h.worker?.hp>0?h.worker.name:undefined,h.problem,Math.ceil(h.duration/30)]),
       船:relative({x:100,y:764})}}
 }
+// A remote casualty cannot tell a watchman something he did not see.
+// His own orders, fresh alerts, lost contacts and local losses still
+// supersede decisions that were requested before the change.
+function judgmentCurrent(b,snapshot){
+  const {u,order,revision,issued}=snapshot
+  if(!canDecide(b,u)||u.mind.alert!==snapshot.alert||u.order!==order||u.mind.revision!==revision||b.tick-issued>360)return false
+  const crewLost=snapshot.roster!==b.trip.rosterRevision,guardLost=snapshot.patrol!==b.trip.patrolRevision
+  if(!crewLost&&!guardLost)return true
+  if(!b.city||!u.side)return false
+  const alive=id=>b.units[id]?.hp>0
+  return (!crewLost||snapshot.tracks.every(alive))&&(!guardLost||snapshot.nearWatch.every(alive))
+}
 function applyJudgment(b,snapshot,plan){
-  const {u,order,revision,issued,sites,data}=snapshot,name=plan?.行动
-  if(!canDecide(b,u)||u.mind.alert!==snapshot.alert||snapshot.roster!==b.trip.rosterRevision||snapshot.patrol!==b.trip.patrolRevision||u.order!==order||u.mind.revision!==revision||b.tick-issued>360||
-     !data.可选.includes(name)||!choices(b,u).includes(name)||typeof plan.依据!=='string')return false
+  const {u,order,sites,data}=snapshot,name=plan?.行动
+  if(!judgmentCurrent(b,snapshot)||!data.可选.includes(name)||!choices(b,u).includes(name)||typeof plan.依据!=='string')return false
   const patch=name==='借地'?snapshot.patches.find(p=>p.key===plan.地标):null
   if(name==='借地'&&(!patch||!nearbyPatches(b,u).includes(patch)))return false
   const site=name==='采集'?sites.find(h=>String(h.id)===String(plan.据点)):null
@@ -7398,7 +7741,7 @@ function tacticalPlanner() {
   function cancel(){
     stopReview()
     world.trip.brain.status=''
-    for(const [u,c] of crew){c.abort();u.mind.pending=false}
+    for(const [u,job] of crew){job.controller.abort();u.mind.pending=false}
     crew.clear()
     if(enemy&&world.general)world.general.status='本轮暂停 · 保留原部署'
     enemy?.abort()
@@ -7516,7 +7859,7 @@ function tacticalPlanner() {
     const snapshot=crewSnapshot(b,u),brain=b.trip.brain
     const controller=new AbortController()
     const timer=setTimeout(()=>controller.abort(),11000)
-    crew.set(u,controller)
+    crew.set(u,{controller,snapshot})
     brain.calls++
     u.mind.last=b.tick;u.mind.considered=snapshot.alert
     u.mind.pending=true
@@ -7532,14 +7875,19 @@ function tacticalPlanner() {
       if(current(b)&&!controller.signal.aborted)brain.failed=true
     }finally{
       clearTimeout(timer)
-      if(crew.get(u)===controller){crew.delete(u);u.mind.pending=false}
-      if(world===b&&u.mind.accepted!==u.mind.revision)u.mind.last=-900
+      if(crew.get(u)?.controller===controller){
+        crew.delete(u);u.mind.pending=false
+        if(world===b&&u.mind.accepted!==u.mind.revision)u.mind.last=-900
+      }
     }
   }
   function consider(b){
     const t=b.trip,brain=t.brain,now=performance.now()
-    for(const [u,c] of crew)if(u.hp<=0||b.units[u.id]!==u){
-      c.abort();u.mind.pending=false;crew.delete(u)
+    // Do not occupy one of the two inference slots waiting on a guard
+    // who has already lost sight, taken a hit or acquired a new order.
+    for(const [u,job] of crew)if(u.hp<=0||b.units[u.id]!==u||b.city&&u.side&&!judgmentCurrent(b,job.snapshot)){
+      job.controller.abort();u.mind.pending=false;crew.delete(u)
+      u.mind.last=-900;u.mind.after=0;u.mind.retryAt=b.tick+7
     }
     const acting=[...crew.keys()].filter(u=>!u.side&&u.hp)
     brain.status=acting.length?acting.map(u=>u.name).join('、')+' 在判断':
@@ -7547,7 +7895,7 @@ function tacticalPlanner() {
     if(crew.size>=2||now<brain.next)return
     let pick,priority=-Infinity
     for(const u of b.units){
-      if(crew.has(u)||!canDecide(b,u))continue
+      if(crew.has(u)||!canDecide(b,u)||u.mind.retryAt>b.tick)continue
       const m=u.mind,age=b.tick-m.last
       const signature=[m.revision,u.clue?.kind,u.side?u.patrol.awake:b.city?t.intel:t.food,u.terrain?.key,u.target?.id,Math.floor(u.hp*4/u.max),u.caution,Math.floor(u.energy/25),
         Math.floor(u.x/400),Math.floor(u.y/400)].join('/')
@@ -7672,6 +8020,18 @@ function fieldOrders(field,root,cloud,collapse){
   }
 }
 ;
+// The player's own quoted words can appear inside a spoken command.
+// Shorten only the visible receipt, leaving synthesis and orders intact.
+function orderQuote(text,limit=Infinity){
+  const chars=Array.from(text)
+  const cut=chars.length>limit
+  let body=(cut?chars.slice(0,limit-1):chars).join('').replaceAll('「','『').replaceAll('」','』')
+  if(cut){
+    body+='…'
+    if(body.lastIndexOf('『')>body.lastIndexOf('』'))body+='』'
+  }
+  return '「'+body+'」'
+}
 // Invoked after the battle controls exist. A capture belongs to one battle only.
 function commandPanel() {
   const dock=$('commander'),field=$('orderText'),mic=$('mic')
@@ -7782,7 +8142,7 @@ function commandPanel() {
       return
     }
     if(!source)tell('正在研判 · '+text.slice(0,36))
-    else tell('听到「'+text.slice(0,38)+'」')
+    else tell('听到'+orderQuote(text,38))
     planner.enqueue({...scope,text,source,turn,done(result){
       dialogue.finishOrder(scope.conversation?.proposal)
       if(result.answered){$('receipt').hidden=true;needsDraw=true;update();return}
@@ -7802,7 +8162,7 @@ function commandPanel() {
       dialogue.order(world,{...result,turn},text)
       if(result.info){tell(result.info);return}
       if(result.error){
-        tell('「'+text.slice(0,24)+'」 '+result.error)
+        tell(orderQuote(text,24)+' '+result.error)
         if(!result.blocked&&!source&&!field.value)field.value=text
         return
       }
@@ -7810,7 +8170,7 @@ function commandPanel() {
       else sound.cue('accept')
       last=clock(world.t)+'　'+result.summary+'　'+result.count+' 人接令'
       if(shown())feedback(last)
-      tell('奥德修斯「'+text.slice(0,28)+'」\n'+last)
+      tell('奥德修斯'+orderQuote(text,28)+'\n'+last)
       needsDraw=true;update()
     }})
   }
@@ -12844,7 +13204,7 @@ function update() {
     log.actor=u;log.first=history?.[0];log.replaceChildren()
     for(const entry of history||[])if(u.hero||entry.who===u.name){
       const row=document.createElement('p'),quote=document.createElement('small')
-      quote.textContent='「'+entry.command+'」'
+      quote.textContent=orderQuote(entry.command)
       row.append(quote,entry.who+'　'+entry.line);log.append(row)
     }
     $('transcriptBox').hidden=!log.childElementCount
