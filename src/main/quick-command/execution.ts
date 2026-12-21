@@ -333,10 +333,10 @@ export class CommandExecution {
     const website = direct ?? (this.openWebsite && this.inspectBrowser && websiteSequence(text))
     if(!website && (preferClient && !externalDestination(text) || /奥德[赛塞]|客户端内|E\s*Work\s*Odyssey/iu.test(text))){
       this.session=undefined
-      const name = preferClient && this.navigate && catalogAppRequest(text)
-      if (name && this.navigate && this.clientFocused()) {
+      const names = preferClient && this.navigate && catalogAppRequest(text)
+      if (names && this.navigate && this.clientFocused()) {
         progress('正在核对当前账号的应用')
-        await this.navigate({ kind: 'catalog', name }, signal)
+        await this.navigate({ kind: 'catalog', names }, signal)
         signal.throwIfAborted()
         return '已打开客户端应用'
       }

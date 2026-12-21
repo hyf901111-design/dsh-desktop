@@ -20,7 +20,7 @@ export type ProjectApp = typeof projects[keyof typeof projects]
 export type CommandDestination = typeof destinations[keyof typeof destinations]
 export type ClientList = { list: 'projects' } | { list: 'search'; query?: string }
 export type ClientControl =
-  | ({ kind: 'catalog' } & ({ name: string } | { appId: FactoryAppId }))
+  | ({ kind: 'catalog' } & ({ names: string[] } | { appId: FactoryAppId }))
   | { kind: 'visible'; token: string }
   | { kind: 'numbers'; value: 'show' | 'hide' | number }
   | { kind: 'sidebar-row'; key: string }
@@ -64,11 +64,20 @@ const builtins = new Map<string, keyof typeof homeAppLabels>()
 for (const id of Object.keys(homeAppLabels) as (keyof typeof homeAppLabels)[])
   for (const label of homeAppLabels[id]) builtins.set(appTitleKey(label),id)
 
+// “应用” and “App” can be part of the displayed name. Keep the literal
+// wording and peel a leading or trailing qualifier independently.
+function appTitles(title: string) {
+  const bare = title.replace(appPrefix,'')
+  return [...new Set([title, bare, title.replace(appSuffix,''), bare.replace(appSuffix,'')].map(appTitleKey))]
+}
+
 function builtin(words: string) {
   if (!verb.test(words) && !englishOpen.test(words)) return
   const title = words.replace(verb,'').replace(englishOpen,'').trim()
-  return builtins.get(appTitleKey(title)) ??
-    builtins.get(appTitleKey(title.replace(appPrefix,'').replace(appSuffix,'')))
+  for (const key of appTitles(title)) {
+    const id = builtins.get(key)
+    if (id) return id
+  }
 }
 
 // Last resort for one client-owned launch after known destinations, literal
@@ -80,12 +89,12 @@ export function catalogAppRequest(text: string) {
   const open = /^(?:打开|启动|进入|切换到|切到|点开)(?:一下)?\s*/u
   if (!open.test(words) && !englishOpen.test(words)) return
   const label = words.replace(open,'').replace(englishOpen,'').trim()
-  const name = appTitleKey(/^(?:名为|叫做?)(.+)的应用$/u.exec(label)?.[1] ??
-    label.replace(appPrefix,'').replace(appSuffix,''))
+  const literal = /^(?:名为|叫做?)(.+)的应用$/u.exec(label)?.[1]
+  const name = appTitleKey(literal ?? label.replace(appPrefix,'').replace(appSuffix,''))
   if (!/^[\p{L}\p{N}][\p{L}\p{N}·_+&-]{0,127}$/u.test(name) ||
       /^(?:这个|那个|它|应用程序|上一页|下一页|上一个|下一个|第[一二三四五六七八九十\d]|编号|刚才|当前|了|过|不了|不到|外部|系统|桌面|网页|网站|https?)/u.test(name) ||
       /打开|关闭|切换|点击|然后|接着|并且|之后|之前|再[去点发选]|算了|说错|别动|不是|不要|不许|取消|如果|怎么|是否|为什么|告诉|的时候|发送|输入|删除|付款|提交|密码|验证码|授权|安装|上传|导出|设置为|帮我|桌面上/u.test(name)) return
-  return name
+  return literal ? [name] : appTitles(label).filter(key => key.length <= 128)
 }
 
 function destination(words: string) {

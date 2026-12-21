@@ -180,7 +180,11 @@ export function confirmedTranscript(local: string, final: string, preferClient: 
   if (before && !after) return
   // An unpublished or renamed title cannot be repaired by a different
   // reading. The renderer must still find exactly one current listing.
-  if (preferClient && !after && catalogAppRequest(words) && catalogAppRequest(words) !== catalogAppRequest(local)) return
+  if (preferClient && !after) {
+    const names = catalogAppRequest(words)
+    const witnessed = names && catalogAppRequest(local)
+    if (names?.some(name => !witnessed?.includes(name))) return
+  }
   // A single harmless destination may be corrected. In a sequence the
   // preceding steps own later references such as 'current' or 'second'.
   // Reject missing, added, reordered or retargeted steps before dispatch.

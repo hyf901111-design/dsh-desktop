@@ -9,6 +9,7 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const bundle = await build({stdin:{resolveDir:process.cwd(),contents:`
     import {bindCatalogApp} from './src/preload/command-apps'
+    import {catalogAppRequest} from './src/shared/command-navigation'
     import {commandNumbers} from './src/preload/command-numbers'
     import {pointAtShortcut} from './src/preload/command-pointer'
     window.blockedApps=apps=>apps.filter(id=>!pointAtShortcut(document,id))
@@ -27,11 +28,11 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
       const shown=numbers.show([app])
       const badge=numbers.take(1)
       const actual=badge && bindCatalogApp(badge)
-      const name='brunosimon3d作品集'
-      const first=bindCatalogApp({kind:'catalog',name})
+      const names=catalogAppRequest('打开 Bruno Simon 3D 作品集应用')
+      const first=bindCatalogApp({kind:'catalog',names})
       const previous=first.valid()
       writeFactoryApp({id:id(19),name:'Bruno Simon 3D 作品集',description:'测试重名',icon:factoryIconLibrary[0].icon})
-      const duplicate=bindCatalogApp({kind:'catalog',name})
+      const duplicate=bindCatalogApp({kind:'catalog',names})
       unpublishFactoryApp(id(19))
       return {shown,same:actual.id===id(18)&&first.id===id(18),previous,duplicate,stale:!first.valid()}
     }

@@ -46,7 +46,7 @@ const host = new WorkspaceSurfaceHost(document)
 window.factory = mountAppFactory(document, host, () => '')
 const open = app => window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail: {appId: app==='app-factory'?undefined:app}}))
 window.sirenLaunch = async words => {
-  const entry = bindCatalogApp({kind:'catalog', name:catalogAppRequest(words)})
+  const entry = bindCatalogApp({kind:'catalog', names:catalogAppRequest(words)})
   if (typeof entry === 'string') return entry
   if (!pointAtShortcut(document, entry.id) || !entry.valid()) return false
   open(entry.id)

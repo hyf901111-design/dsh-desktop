@@ -12,8 +12,10 @@ export function bindCatalogApp(request: CatalogTarget) {
   const profile = getFactoryProfile()
   const revision = getFactoryCatalogVersion()
   if (!profile) return 'no-profile'
+  if (!('appId' in request) && (!Array.isArray(request.names) || !request.names.length || request.names.length > 4))
+    return 'missing-app'
   const matches = listWorkspaceApps().filter(app =>
-    'appId' in request ? request.appId === app.id : appTitleKey(app.name) === request.name)
+    'appId' in request ? request.appId === app.id : request.names.includes(appTitleKey(app.name)))
   if (matches.length !== 1) return matches.length ? 'duplicate-app' : 'missing-app'
   const { id } = matches[0]!
   const valid = () => profile === getFactoryProfile() && revision === getFactoryCatalogVersion()
