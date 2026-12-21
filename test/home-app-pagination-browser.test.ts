@@ -140,7 +140,13 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
       ;(window as any).samples=[]
       v.addEventListener('scroll',()=>(window as any).samples.push(v.scrollLeft))
     })
-    await next.click()
+    // A queued scrollend from the previous move may reach the viewport
+    // after the next click and before the new animation's first frame.
+    await next.evaluate((button: HTMLButtonElement) => {
+      button.click()
+      button.parentElement!.querySelector('.home-app-viewport')!.dispatchEvent(new Event('scrollend'))
+    })
+    expect(await groupIndex()).toBe(1)
     await expect.poll(()=>viewport.evaluate((n:HTMLElement)=>Math.abs(n.scrollLeft-n.clientWidth))).toBeLessThan(1)
     expect(await page.evaluate(()=>(window as any).samples.some((x:number)=>x>0&&x<document.querySelector('.home-app-viewport')!.clientWidth))).toBe(true)
     expect(await previous.isVisible()).toBe(true)

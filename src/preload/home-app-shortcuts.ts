@@ -77,10 +77,22 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
       firstApp()?.focus({preventScroll: true})
     }
   }
+  // Chromium can deliver an older scrollend after the next click but
+  // before its first animation frame. Never make that old page interactive
+  // again. A real swipe or wheel gesture takes over immediately.
+  let requestedOffset: number | undefined
+  const releaseScroll = () => { requestedOffset = undefined }
+  const atOffset = (offset: number) => Math.abs(Math.abs(viewport.scrollLeft) - offset) < 1
+  for (const event of ['pointerdown','wheel','touchstart'])
+    viewport.addEventListener(event, releaseScroll, { passive: true })
+  viewport.addEventListener('scroll', () => {
+    if (requestedOffset !== undefined && atOffset(requestedOffset)) releaseScroll()
+  })
   function goToPage(index: number, animate = true) {
     selectPage(index)
     const smooth = animate && !win!.matchMedia('(prefers-reduced-motion: reduce)').matches
     const offset = page * viewport.clientWidth
+    requestedOffset = smooth && !atOffset(offset) ? offset : undefined
     viewport.scrollTo({left: win!.getComputedStyle(viewport).direction === 'rtl' ? -offset : offset, behavior: smooth ? 'smooth' : 'instant'})
   }
   // Actual input width follows both splitters and the native composer's maximum width.
@@ -130,6 +142,8 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
   }
   const resize = new win.ResizeObserver(() => layout())
   viewport.addEventListener('scrollend', () => {
+    if (requestedOffset !== undefined && !atOffset(requestedOffset)) return
+    releaseScroll()
     if (viewport.clientWidth) selectPage(Math.round(Math.abs(viewport.scrollLeft) / viewport.clientWidth))
   })
   nav.addEventListener('keydown', event => {
