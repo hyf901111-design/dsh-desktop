@@ -242,4 +242,9 @@ it('never uses phonetic agreement to invent a control, page, area, click verb or
   expect(pairedControl('打开航线计算器', '打开航向计算器')).toBeUndefined()
   expect(pairedControl('点击聊天按钮', '点击聊填按钮')).toBeUndefined()
   expect(controlIntent('点击以暂停按钮')).toBeUndefined()
+  const routed = '打开插件中心，再点技能标签'
+  expect(pairedControl('打开插件中心载点技能标签。', routed)).toBe(routed)
+  for (const changed of ['打开插件中心别点技能标签','打开插件中心在点应用标签','打开插件中心在点右侧技能标签',
+    '进入插件中心在点技能标签', '打开插件中心在看技能标签', '打开定时任务在点技能标签','打开插件中心在点技能标签算了'])
+    expect(pairedControl(changed, routed), changed).toBeUndefined()
 })

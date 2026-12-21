@@ -98,23 +98,38 @@ function choiceIdentity(text: string) {
     return { name: one.names[0]!, owner: one.area }
 }
 
-// Require a literal reading of the whole command. The only repair on the
-// other side is a single homophone inside that same public option label.
-// Then re-parse the full second phrase, including its own verb and scope.
+function oneHomophone(heard: string, label: string) {
+  return [...label].filter((ch, j) => ch !== heard[j]).length === 1 && sameLabel(heard, label)
+}
+
+// Require a literal reading of the whole command. Only the connector
+// between identical clauses OR one public option can differ, never both.
 export function pairedControl(local: string, cloud: string) {
   if (local === cloud || local.length > 160 || cloud.length > 160 ||
       !/点|按/u.test(local) || !/点|按/u.test(cloud)) return
   const a = choiceIdentity(local), b = choiceIdentity(cloud)
   if (!!a === !!b) return
   const target = (a ?? b)!
+  const literal = a ? local : cloud
+  const raw = a ? cloud : local
+  if (target.owner && Object.hasOwn(choiceFields, target.owner)) {
+    const compact = (s: string) => s.replace(/[\s，,。；;！!]+/gu, '')
+    const reference = compact(literal), heard = compact(raw)
+    const word = /(?:然后|接着|并且|再|并)(?=点|按下)/u.exec(reference)
+    if (word) {
+      const end = word.index + word[0].length
+      if (heard.slice(0, word.index) === reference.slice(0, word.index) && heard.slice(end) === reference.slice(end) &&
+          oneHomophone(heard.slice(word.index, end), word[0])) return literal
+    }
+  }
   const label = choiceLabels.get(target.name)
   if (!label || !/^\p{Script=Han}{3,6}$/u.test(label)) return
-  const raw = a ? cloud : local
   for (let i = 0; i <= raw.length - label.length; i++) {
     const heard = raw.slice(i, i + label.length)
-    if ([...label].filter((ch, j) => ch !== heard[j]).length !== 1 || !sameLabel(heard, label)) continue
+    if (!oneHomophone(heard, label)) continue
+    // Re-parse the full second phrase, including its own verb and scope.
     const other = choiceIdentity(raw.slice(0, i) + label + raw.slice(i + label.length))
-    if (other?.name === target.name && other.owner === target.owner) return a ? local : cloud
+    if (other?.name === target.name && other.owner === target.owner) return literal
   }
 }
 
