@@ -7,7 +7,7 @@ import { preservesOtherFields } from './workspace-fields'
 import { calculationQuestion } from './workspace-questions'
 import { cleanSpeech, stopCommand } from './utterance'
 import { qualifiedInterface } from './interface-speech'
-import { clientCommands, clientTranscript } from '../../shared/command-navigation'
+import { catalogAppRequest, clientCommands, clientTranscript } from '../../shared/command-navigation'
 import { repairVoiceLabel } from './voice-labels'
 import { commandWebsite } from './web'
 import { canPlanClient, clientSpeechAttempt } from './client-plan'
@@ -178,6 +178,9 @@ export function confirmedTranscript(local: string, final: string, preferClient: 
   // unrelated desktop task just because the cloud result was fluent.
   if (preferClient && !after && (focusedNavigation(local) || focusedNavigation(words))) return
   if (before && !after) return
+  // An unpublished or renamed title cannot be repaired by a different
+  // reading. The renderer must still find exactly one current listing.
+  if (preferClient && !after && catalogAppRequest(words) && catalogAppRequest(words) !== catalogAppRequest(local)) return
   // A single harmless destination may be corrected. In a sequence the
   // preceding steps own later references such as 'current' or 'second'.
   // Reject missing, added, reordered or retargeted steps before dispatch.

@@ -95,6 +95,7 @@ import { mountHomeAppShortcuts } from './home-app-shortcuts'
 import { mountNavigationShortcuts } from './navigation-shortcuts'
 import { prepareClientNavigation, runClientControl } from './command-navigation'
 import { commandInterface } from './command-interface'
+import { bindCatalogApp, confirmCatalogApp } from './command-apps'
 import { watchCommandScene } from './command-live'
 import type { InterfaceRequest, InterfaceSnapshot } from '../shared/command-interface'
 import { clearCommandPointer, pointAtShortcut, watchCommandInput } from './command-pointer'
@@ -937,7 +938,7 @@ function initializeUi(): void {
     void openSessionWorkspaceView(detail.sessionId, detail.view).catch(() => {})
   }
   document.addEventListener(sessionWorkspaceViewEvent, onSessionWorkspaceView)
-  const openNavigationApp = async (app: NavigationShortcut | HomeApp, signal: AbortSignal, region?: NavigationRegion | 'home', sessionId?: string) => {
+  const openNavigationApp = async (app: NavigationShortcut | HomeApp, signal: AbortSignal, region?: NavigationRegion | 'home', sessionId?: string, validListing?: () => boolean) => {
     if (isPanelGame(app)) {
       const openPanel = app.replace('odyssey-', 'odyssey:open-')
       if (!signal.aborted && document.dispatchEvent(new Event(openPanel, { cancelable: true }))) {
@@ -967,6 +968,7 @@ function initializeUi(): void {
       await flushBeforeCreate()
       if (signal.aborted || request !== workspaceViewRequest || workspaceSurfaceHost.current() !== origin ||
           (sessionId && findWorkspaceSession(document)?.dataset.eworkNotesSession !== sessionId)) return
+      if (validListing && !validListing()) return
       if (isFactoryAppId(app) && !getFactoryApp(app)) throw new Error('找不到已发布应用')
       if (sessionId) document.body.dataset.sessionWorkspaceSwitch = sessionId
       window.dispatchEvent(new CustomEvent('odyssey:open-app-factory', {
@@ -1137,7 +1139,7 @@ function initializeUi(): void {
   ipcRenderer.on('quick-command:navigate', async (_, id: string, app: import('../shared/command-navigation').ClientTarget, address?:string) => {
     const task = new AbortController()
     commandNavigation.set(id, task)
-    let ok = false
+    let ok: boolean | 'no-profile' | 'missing-app' | 'duplicate-app' | 'obscured' | 'changed' = false
     let endSceneNavigation:(()=>void)|undefined
     try {
       if (!commandInput.begin(task)) return
@@ -1152,10 +1154,21 @@ function initializeUi(): void {
       const origin = workspaceSurfaceHost.current()
       const previous = commandBrowser
       commandBrowser = undefined
-      if (!await prepareClientNavigation(document, app, task.signal) || task.signal.aborted) return
-      if (typeof app === 'string' || app.kind === 'factory') {
-        if (document.querySelector('.VOzbGW_overlay,dialog[open]')) return
-        if (!pointAtShortcut(document, typeof app === 'string' ? app : app.page) || task.signal.aborted) return
+      const entry = typeof app === 'object' && app.kind === 'catalog' ? bindCatalogApp(app) : undefined
+      if (typeof entry === 'string') { ok = entry; return }
+      if (!await prepareClientNavigation(document, app, task.signal) || task.signal.aborted) { ok = 'obscured'; return }
+      const shortcut = typeof app === 'string' ? app : app.kind === 'factory' ? app.page : entry?.id
+      if (shortcut && (document.querySelector('.VOzbGW_overlay,dialog[open]') || !pointAtShortcut(document, shortcut))) {
+        ok = 'obscured'
+        return
+      }
+      if (task.signal.aborted) return
+      if (typeof app === 'object' && app.kind === 'catalog') {
+        if (!entry?.valid() || origin !== workspaceSurfaceHost.current()) { ok = 'changed'; return }
+        if (origin?.surface !== 'app-factory' || origin.route !== entry.id || document.body.dataset.appFactoryAppId !== entry.id)
+          await openNavigationApp(entry.id,task.signal,'side',undefined,entry.valid)
+        ok = await confirmCatalogApp(document,workspaceSurfaceHost,entry,task.signal)
+        return
       }
       if (typeof app === 'object' && app.kind === 'factory') {
         await openNavigationApp(app.page,task.signal,'side')

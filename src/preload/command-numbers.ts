@@ -1,4 +1,4 @@
-import { navigationApps, isPanelGame } from '../shared/navigation-shortcuts'
+import { navigationApps, isPanelGame, isFactoryAppId } from '../shared/navigation-shortcuts'
 import type { ClientTarget } from '../shared/command-navigation'
 import { interfaceFields, type InterfaceChange } from '../shared/command-interface'
 
@@ -44,6 +44,7 @@ export function actionFor(node: HTMLElement): Target | undefined {
     if (node.hasAttribute('data-explore-trigger')) return {kind:'explore',page:'quick'}
   }
   const app = data.navigationApp ?? data.homeApp
+  if (isFactoryAppId(app)) return {kind:'catalog',appId:app}
   if (app === 'messaging' || isPanelGame(app)) return app
   if (app === 'manage-apps') return {kind:'factory',page:app}
   if (app) return navigationApps.find(name => name === app)

@@ -8,6 +8,8 @@ import { expect, it } from 'vitest'
 it('pages the app tray in fixed-width groups and preserves first-party launch and shortcut interactions on later pages', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const bundle = await build({stdin:{resolveDir:process.cwd(),contents:`
+    import {bindCatalogApp} from './src/preload/command-apps'
+    import {commandNumbers} from './src/preload/command-numbers'
     import {pointAtShortcut} from './src/preload/command-pointer'
     window.blockedApps=apps=>apps.filter(id=>!pointAtShortcut(document,id))
     import {mountHomeAppShortcuts} from './src/preload/home-app-shortcuts'
@@ -19,6 +21,20 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     const id=n=>'factory-app-44444444-1111-4444-8888-'+String(n).padStart(12,'0')
     window.populate=()=>{for(let n=1;n<=18;n++)writeFactoryApp({id:id(n),name:n===18?'Bruno Simon 3D 作品集':'工具 '+n,description:'本地应用',icon:factoryIconLibrary[n-1].icon})}
     window.removeApp=n=>unpublishFactoryApp(id(n))
+    window.catalogChecks=()=>{
+      const numbers=commandNumbers(document)
+      const app=document.querySelector('[data-home-app="'+id(18)+'"]')
+      const shown=numbers.show([app])
+      const badge=numbers.take(1)
+      const actual=badge && bindCatalogApp(badge)
+      const name='brunosimon3d作品集'
+      const first=bindCatalogApp({kind:'catalog',name})
+      const previous=first.valid()
+      writeFactoryApp({id:id(19),name:'Bruno Simon 3D 作品集',description:'测试重名',icon:factoryIconLibrary[0].icon})
+      const duplicate=bindCatalogApp({kind:'catalog',name})
+      unpublishFactoryApp(id(19))
+      return {shown,same:actual.id===id(18)&&first.id===id(18),previous,duplicate,stale:!first.valid()}
+    }
     window.profile=key=>setFactoryProfile(key)
     setFactoryProfile('tray')
     window.opened=[]
@@ -175,6 +191,9 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     await visible.first().press('End')
     const last=nav.getByRole('button',{name:'Bruno Simon 3D 作品集',exact:true})
     expect(await last.evaluate((n:HTMLElement)=>n===document.activeElement)).toBe(true)
+    expect(await page.evaluate(() => (window as any).catalogChecks())).toEqual({
+      shown:true, same:true, previous:true, duplicate:'duplicate-app', stale:true,
+    })
     expect(await next.isVisible()).toBe(false)
     expect(await visible.first().evaluate(left)).toBe(firstLeft+60)
     expect(await visible.count()).toBeLessThanOrEqual(slots)

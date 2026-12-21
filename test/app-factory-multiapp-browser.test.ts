@@ -25,6 +25,9 @@ import { mountNavigationShortcuts } from './src/preload/navigation-shortcuts'
 import { mountWorkspaceTopbarStyles } from './src/preload/workspace-topbar'
 import { mountSessionWorkspaceViewShortcuts, mountWorkspaceViewCustomization } from './src/preload/workspace-view-shortcuts'
 import { setFactoryCatalogStorage, setFactoryProfile } from './src/preload/app-factory/catalog'
+import { bindCatalogApp, confirmCatalogApp } from './src/preload/command-apps'
+import { catalogAppRequest } from './src/shared/command-navigation'
+import { pointAtShortcut } from './src/preload/command-pointer'
 let key
 window.native = (channel, value) => {
   const req = new XMLHttpRequest(); req.open('POST','/ipc',false); req.send(JSON.stringify([channel,value]))
@@ -42,6 +45,13 @@ setFactoryCatalogStorage({
 const host = new WorkspaceSurfaceHost(document)
 window.factory = mountAppFactory(document, host, () => '')
 const open = app => window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail: {appId: app==='app-factory'?undefined:app}}))
+window.sirenLaunch = async words => {
+  const entry = bindCatalogApp({kind:'catalog', name:catalogAppRequest(words)})
+  if (typeof entry === 'string') return entry
+  if (!pointAtShortcut(document, entry.id) || !entry.valid()) return false
+  open(entry.id)
+  return await confirmCatalogApp(document,host,entry,new AbortController().signal) && entry.id
+}
 mountHomeAppShortcuts(document,open)
 const manager=mountNavigationShortcuts(document,{read:()=>{
   const saved=window.native('navigation-shortcuts:get'); key=saved.key;setFactoryProfile(key);return saved.config
@@ -297,8 +307,16 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
       await frame.getByText(['周二 · 李林','合计 90 元','周四评审'][i]!,{exact:true}).waitFor()
       await home()
     }
+    const launch = (phrase: string) => page.evaluate((s:string) => (window as any).sirenLaunch(s),phrase)
+    expect(await launch('打开报价计算器应用')).toBe('missing-app')
+    for (const [i, title] of ['值班日历', '高级报价', '会议清单'].entries()) {
+      expect(await launch('打开' + title + '应用')).toBe(ids[i])
+      await page.frameLocator('iframe').getByRole('button', {name:i===1?'更新报价':examples[i]!.button}).waitFor()
+      await home()
+    }
     owner='second';await page.evaluate(()=> (window as any).reloadIdentity())
     await expect.poll(homeApps).toEqual([troyAppId])
+    expect(await launch('打开会议清单')).toBe('missing-app')
     await expect.poll(topIds).toEqual([])
     expect(await page.locator('[data-navigation-app^="factory-app-"]').count()).toBe(0)
     owner='first';await page.evaluate(()=> (window as any).reloadIdentity())
@@ -333,6 +351,7 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     expect(await sidebarIds()).toEqual([ids[0],ids[2]])
     await home()
     await expect.poll(homeApps).toEqual([troyAppId,ids[0],ids[2]])
+    expect(await launch('打开团队报价')).toBe('missing-app')
     await plus()
     await page.getByRole('button',{name:'最近项目'}).click()
     await page.getByRole('region',{name:'最近项目'}).getByRole('button',{name:/团队报价/}).click()
