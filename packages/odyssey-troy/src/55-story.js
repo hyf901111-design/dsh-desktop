@@ -145,13 +145,11 @@ function fallOfTroy(t){
  gateMarch(k,t,[[8.59,0,-9.19],[11.84,0,-1.36],[13.04,2.77,-.69],
   [19.08,2.77,-.69],[20.42,4.42,1.1]])
  k.stride=smooth(8.59,8.74,t)-smooth(12.89,13.04,t)+smooth(19.08,19.23,t)-smooth(20.27,20.42,t)
- // He looks over one shoulder towards the soldiers before turning back
- // to the gate. Both shots and the march use the same pose and clock.
- const turn=smooth(1.76,2.27,t)-smooth(3.97,5.26,t)
+ // Turn briefly towards the ranks as they come to a halt.
+ const turn=smooth(.38,2.33,t)-smooth(3.49,5.26,t)
  k.y=.055+.051*smooth(10.07,10.58,t)-.042*smooth(11.92,12.61,t)
- k.look=.563*turn+.053*(smooth(2.74,3.83,t)-smooth(4,5.18,t))+
-  .29*(smooth(8.42,9.48,t)-smooth(9.62,10.83,t))
- k.dir=PI/4-1.08*turn+.93*(smooth(11.56,12.11,t)-smooth(12.48,12.97,t))+
+ k.look=-.35*turn+.29*(smooth(8.42,9.48,t)-smooth(9.62,10.83,t))
+ k.dir=PI/4-.75*turn+.93*(smooth(11.56,12.11,t)-smooth(12.48,12.97,t))+
   .74*(smooth(18.78,19.22,t)-smooth(20.08,20.56,t))+.8*smooth(20.3,21.05,t)
  k.strike=smooth(7.53,8.59,t)-smooth(9.09,9.61,t)+smooth(12.23,13.05,t)-smooth(14.72,15.51,t)
  G.extras.push(k)
@@ -163,7 +161,7 @@ function fallOfTroy(t){
   const start=9.36+row*.17,from=-11-row*1.43
   const turn=[1.49,3.32,5.52,7.48][row],at=start+(turn-from)/2.46
   const reach=[5.49,2.96,8.79,6.25][row],arrival=at+(reach-.75)/2.63
-  gateMarch(a,t,[[5.72,lane,from-2.19],[start,lane,from],[at,lane,turn],[arrival,side*reach,turn]])
+  gateMarch(a,t,[[0,lane,from-1.47],[1.49+row*.13,lane,from],[start,lane,from],[at,lane,turn],[arrival,side*reach,turn]])
   a.dir=PI/4+side*HPI*smooth(at-.24,at+.24,t)
   if(a.raider){
    const victim=G.citizens[j],moment=arrival+.32
@@ -248,10 +246,6 @@ function breach(e){
  fxExplosion(x,1.04,z,.84);fxSparks(x,1.62,z,18,3.52,3,1,.1)
  lightFlash(x,1.7,z,0xff5c1b,154,.46);sfx('loss')
 }
-function commanderShot(){
- if(!G.king||G.cover||G.epilogue||!G.intro||G.sceneTime>=4.1)return 0
- return G.sceneTime<2.08?1:2
-}
 // The same camera and physical models are used in the story and in battle.
 function storyShot(){
  const n=G.chapter,t=G.sceneTime,f=sat(t/VOYAGE[n].duration)
@@ -262,15 +256,17 @@ function storyShot(){
   if(t<5.46)return [-9.04+6.13*smooth(0,5.31,t),-3.42,3.14,14.02,.4,-.1]
   return [-6.2+1.54*smooth(7,11,t),-2.21,3.16,12.87+.41*(t-5.46),.44,-.09]
  }
- const shot=commanderShot()
- if(shot===1)return [0,-9.19,2.297+.024*t,2.31-.069*t,.048,PI-.224-.044*t]
- if(shot===2)return [0,-9.051,2.181,2.852-.082*(t-2.08),.028,-1.773-.058*(t-2.08)]
+ // Keep the commander, both columns and the closed gate in a single view.
+ if(t<4.1){
+  const approach=smooth(0,4.6,t)
+  return [0,-9.92+.79*approach,2.19,14.36-2.44*approach,.394+.076*approach,PI+.417+.294*approach]
+ }
  if(t<8.43)return [.21,-3.59,1.69,10.76,.39,-.29+.049*(t-4.1)]
  if(t<13.52){
   // Track the commander through the arch. Rise above the street only
   // when the crest has cleared the lintel in the camera's sight line.
   const pull=smooth(8.43,13.52,t),depth=(G.king.x+G.king.z)*Math.SQRT1_2
-  return [0,depth,lerp(1.83,1.58,pull),lerp(6.12,13.71,pull),.04+.385*smooth(9.48,13.52,t),0]
+  return [0,depth,lerp(1.83,1.58,pull),lerp(10.76,13.71,pull),.061+.364*smooth(9.48,13.52,t),0]
  }
  const zoom=smooth(13.52,22.7,t)
  return [zoom*1.27,1.05+zoom*1.37,1.23,14.16+zoom*11.75,.46+zoom*.21,.13*(1-zoom)]

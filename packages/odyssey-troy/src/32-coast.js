@@ -223,33 +223,19 @@ function* districtLandmarks(land,r,c,map){
  yield
  land.merge(s,{ry:PI/4})
 }
-// Two arrangements of the same lamp pool. The last chapter has no
-// horse in the field, so both of its lamps can follow the commander.
-const portraitLamps=[
- [[-1.46,3.4,-9.89,0x82c2ff,16],[.97,2.52,-10.49,0xcee5ff,5],
-  [.66,1.49,-9.88,0xffc987,1.23],[-.64,1.46,-8.41,0x3978dc,6],[.2,4.77,-8.81,0x77c4ff,8]],
- [[-1.75,3.16,-10.35,0x97c2ff,5],[1.04,3.22,-7.97,0xff8420,16],
-  [-1.21,2.87,-8,0xffb25d,10],[-1.19,1.28,-9.01,0xffa545,6],[1.11,2.41,-10.57,0xff884b,11]]
-]
 function coastalLights(){
  const p=G.horse.rig.position
- const shot=commanderShot()
- if(shot){
-  for(const [i,[u,h,v,tint,power]] of portraitLamps[shot-1].entries()){
-   const [x,z]=court(u,v),l=LT.torches[i].l
-   l.position.set(x,h,z);l.color.setHex(tint);l.distance=5;l.intensity=power
-  }
-  if(shot===1)for(const lamp of LT.env)lamp.intensity*=.06
-  return
- }
  const [u,v]=G.district.gate||[0,0]
  const [a,b]=court(u-3.21,v+2.38),[d,e]=court(u+3.21,v+2.38)
  const king=!G.cover&&!G.epilogue&&G.king
  const lamps=[[p.x+2.24,4.26,p.z+3.51,G.horse.rig.visible?69:0,0xffb765],[p.x+3.49,8.87,p.z+.19,G.horse.rig.visible?33:0,0xffc686],
   [a,3,b,G.doors.length?25:0,0xff973f],[d,3,e,G.doors.length?25:0,0xff973f],
   king?[king.x+1.28,3.86,king.z+2.36,7.1,0xffba63]:[0,0,0,0,0xffb464]]
+ // Reuse the horse lights for the commander when he is in the field.
  if(king){
-  lamps[0]=[king.x+1.91,king.y+2.85,king.z-.37,15,0xffb662]
+  lamps[0]=G.door===0
+   ?[king.x-1.62,king.y+2.92,king.z-.38,17,0xffbb77]
+   :[king.x+1.91,king.y+2.85,king.z-.37,15,0xffb662]
   lamps[1]=[king.x-.62,king.y+2.87,king.z+1.5,11,0x95c6ff]
  }
  for(const [index,[x,y,z,strength,color]] of lamps.entries()){

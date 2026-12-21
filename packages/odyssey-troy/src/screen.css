@@ -122,6 +122,8 @@ p{font-size:.96em;line-height:1.56;margin:.6em 0}
 .chapters button{position:relative;isolation:isolate;height:min(37vw,383px,54dvh);border:2px solid #574834;overflow:hidden;padding:0;transition:transform .14s ease-out}
 .chapters button:before,.chapters button:after{content:"";position:absolute;inset:0;z-index:-1}
 .chapters button:before{background:var(--scene) center/cover;image-rendering:pixelated;filter:brightness(.77) saturate(.84);transition:transform .26s,filter .2s}
+.chapters [data-chapter="0"]:before{background-position:50% 39%}
+.chapters [data-chapter="1"]:before{background-position:50% 28%}
 .chapters [data-chapter="2"]:before{background-position:50% 26%}
 .chapters button:after{background:linear-gradient(0deg,#06080d 0%,#060810bc 13%,transparent 39%,transparent 74%,#05070e75)}
 .chapters button:is(:hover,.active,:focus-visible):before{filter:none;transform:scale(1.055)}

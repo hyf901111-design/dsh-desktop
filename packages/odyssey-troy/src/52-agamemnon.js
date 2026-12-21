@@ -1,4 +1,4 @@
-// Agamemnon faces +Z. Build a single suit for the gate, the close shots
+// Agamemnon faces +Z. Build a single suit for the gate, the chapter card
 // and the battlefield. The curved plates share normals across each row,
 // but not across raised rims, eye openings or the seams of the armour.
 function sculptAgamemnon() {

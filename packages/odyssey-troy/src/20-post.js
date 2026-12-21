@@ -47,7 +47,7 @@ varying vec2 vUv;
 uniform sampler2D tColor; uniform sampler2D tDepth;
 uniform mat4 uInvVP; uniform vec3 uCamDir; uniform vec2 uPx; uniform float uTime;
 uniform vec3 uLightPos[${R.NL}]; uniform vec3 uLightCol[${R.NL}];
-uniform vec3 uMistAmb; uniform vec4 uMist; uniform vec3 uPortrait;
+uniform vec3 uMistAmb; uniform vec4 uMist;
 uniform vec3 uAO;
 uniform vec2 uDither; uniform vec2 uWind;
 ${GLSL_BAYER}
@@ -80,25 +80,11 @@ void main(){
     vec3 L = uMistAmb; vec3 Pm = P + vec3(0.0, 0.35, 0.0);
     for (int i = 0; i < ${R.NL}; i++) { vec3 dv = uLightPos[i] - Pm; L += uLightCol[i] / (dot(dv, dv) + 2.0); }
     col = mix(col, L * uMist.w, f);
-    // The wall recedes into mist behind the helmet, without washing out
-    // its crest or tinting the armour and cape in the foreground.
-    if (uPortrait.x > 0.5) {
-      float z = uPortrait.y + d * uPortrait.z;
-      if (uPortrait.x < 1.5) {
-        vec3 moon = vec3(0.021, 0.081, 0.16) * (0.41 + n * 0.4 + min(1.02, col.r * 1.68) + vUv.y*.26);
-        col = mix(col, moon, smoothstep(0.86, 3.25, z) * 0.98);
-      } else {
-        col = mix(col, vec3(.38,.104,.021)*(.43+n), smoothstep(.98,5.9,z)*.73);
-      }
-    }
-  } else if (uPortrait.x > 0.5) {
-    float haze = vn(vUv * vec2(5.0,8.0) + uWind) + .24*vn(vUv*16.0 + uWind*1.4);
-    col = (uPortrait.x < 1.5 ? vec3(.018,.07,.15) : vec3(.29,.066,.012)) * (.33+.67*haze);
   }
   gl_FragColor = vec4(col, 1.0);
 }`, {
     tColor: { value: null }, tDepth: { value: null }, uInvVP: { value: new THREE.Matrix4() }, uCamDir: { value: new THREE.Vector3() }, uPx: { value: new THREE.Vector2() }, uTime: SH.uTime,
-    uLightPos: { value: R.lightPos }, uLightCol: { value: R.lightCol }, uMistAmb: { value: new THREE.Vector3(0.05, 0.08, 0.14) }, uMist: { value: new THREE.Vector4(-0.3, 0.42, 0.75, 0.1) }, uPortrait: { value: new THREE.Vector3() },
+    uLightPos: { value: R.lightPos }, uLightCol: { value: R.lightCol }, uMistAmb: { value: new THREE.Vector3(0.05, 0.08, 0.14) }, uMist: { value: new THREE.Vector4(-0.3, 0.42, 0.75, 0.1) },
     uAO: { value: new THREE.Vector3(1.0, 18, 0.7) }, uDither: { value: R.ditherOfs }, uWind: { value: new THREE.Vector2() },
   });
 
