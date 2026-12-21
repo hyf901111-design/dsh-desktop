@@ -111,7 +111,7 @@ export function listFactoryApps(): FactoryApp[] { return [...listings.values()].
 // personal publication list and never persist them as editable drafts.
 const troy: FactoryApp = {
   id: troyAppId, name: '保卫特洛伊', icon: troyIcon,
-  description: '奥德赛 伊利亚特篇。指挥蓝盾卫队，抵御希腊军。可查看战况、选章、暂停、建塔、升级或下令齐射。先查看当前战场和可用塔位。'
+  description: '伊利亚特篇。指挥蓝盾卫队，抵御希腊军。可查看战况、选章、暂停、建塔、升级或下令齐射。先查看当前战场和可用塔位。'
 }
 
 export function listWorkspaceApps(): FactoryApp[] {
