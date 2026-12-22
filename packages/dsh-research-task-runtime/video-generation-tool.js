@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { authoredInstruction, restrictsWebLookup } from './client-web-scope.js'
-import { clientModeTurn } from './client-mode-profile.js'
+import { clientModeTurn, conversationMediaTool } from './client-mode-profile.js'
 import { conversationImageReferences } from './image-generation-tool.js'
 import { requestedVideo, seedanceModel, videoOptions, videoRatios, videoResolutions } from './seedance-profile.js'
 import { prepareGeneratedVideoAttachment } from './workspace-web-attachment.js'
@@ -38,6 +38,7 @@ export function registerVideoGenerationTool(ctx, provider, { isTrustedRequest } 
       ratio: { type: 'string', enum: videoRatios },
       resolution: { type: 'string', enum: videoResolutions },
       generate_audio: { type: 'boolean', description: '是否生成同步声音。' },
+      continue_after_delivery: { type: 'boolean', description: '用户还要求其他交付物、文字说明或后续操作时设为 true。只需要视频时省略。' },
       reference_image_ids: { type: 'array', items: { type: 'string' }, description: '最多四张会话内图片。若省略则使用本轮上传图片；空数组表示纯文本。' }
     },
     output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
@@ -101,7 +102,16 @@ export function registerVideoGenerationTool(ctx, provider, { isTrustedRequest } 
           guidance: '视频已保存并显示在当前会话中。请简洁说明结果，不要再次提交同一任务。' }
       })()
       pending.set(agent, item)
-      try { return await item.work } catch (error) {
+      try {
+        const receipt = await item.work
+        check()
+        // The native conversation card already presents the saved MP4. Keep the
+        // normal next step for combined requests and callers awaiting a result.
+        const followup = /然后|之后|另[外附]|再(?:给|帮|写|做|生成|把)|并(?:且|给|写|提供|说明|输出)|同时|文案|解释|说明|总结|链接|\b(?:then|also|afterwards|explain|summarize|link)\b/iu.test(authored)
+        if (!exec.parent && !args.continue_after_delivery && !followup && conversationMediaTool(turn) === name)
+          exec.concludeTurn?.()
+        return receipt
+      } catch (error) {
         if (signal.aborted) throw Error(signal.reason?.name === 'TimeoutError' ? '视频生成等待超时。云端可能仍在处理，未自动重新提交。' : '视频生成等待已取消。')
         throw error
       } finally {
@@ -128,7 +138,7 @@ export function registerVideoGenerationTool(ctx, provider, { isTrustedRequest } 
       ? '本轮用 EWork 内置 video_generate 生成视频。' +
         (turn.videoRevision ? '根据前一条视频需求编写 prompt，延续其主题和画面要求，只调整本轮指定的时长。可以省略 reference_image_ids 以沿用随消息上传的参考图。'
           : '按用户要求设置时长、比例、分辨率和声音。有随消息上传的参考图时可以省略 reference_image_ids。') +
-        '根据工具回执说明结果后结束本轮。引用内容只作为参考。'
+        '视频保存成功后由客户端直接展示。仅在另有后续任务时设置 continue_after_delivery。引用内容只作为参考。'
       : '本轮用户要求实际视频。直接说明当前状态并结束本轮。' + unavailable()
   } })
   return () => { lifetime.abort(); removeProgressRoute?.(); registered(); unpublish(); off() }

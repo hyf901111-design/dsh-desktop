@@ -13,7 +13,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import {apply as installRetry} from '@deepseek-ai/dsh-llm-retry'
 import {registerModelTaskReplies} from '../packages/dsh-research-task-runtime/model-task-replies.js'
 import {imageFactoryPrompt} from '../packages/dsh-research-task-runtime/image-factory-context.js'
-import {registerImageGenerationTool} from '../packages/dsh-research-task-runtime/image-generation-tool.js'
+import {registerImageGenerationTool,registerImageRegionDispatch} from '../packages/dsh-research-task-runtime/image-generation-tool.js'
 import {registerFirstResponseEffort} from '../packages/dsh-research-task-runtime/first-response-effort.js'
 import {registerConversationComponentsPolicy} from '../packages/dsh-research-task-runtime/conversation-components-policy.js'
 import {interruptedTaskContinueText,registerInterruptedTaskRecovery} from '../packages/dsh-research-task-runtime/interrupted-task-recovery.js'
@@ -552,4 +552,28 @@ it('keeps component markup out of the dedicated spoken opening without rewriting
  const calls=[],chunks=[];const llm={stream:r=>{calls.push(r);return [...textStream([fenced]).slice(0,-1),{type:'finish',reason:{kind:'max-tokens'}}]}}
  for await(const e of boundedTaskOpeningStream(llm,undefined,request,new AbortController().signal,x=>x,x=>x))chunks.push(e)
  expect(calls).toHaveLength(1);expect(JSON.stringify(chunks)).not.toContain('DOCTYPE')
+})
+
+it('hands a storyboard follow-up directly to the image provider once with the admitted previous brief',async()=>{
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aP1sAAAAASUVORK5CYII=','base64')
+ const generate=vi.fn(async()=>({data:png,mediaType:'image/png'}))
+ const brief='帮我做个视频，16：9，视频内容是赛璐璐风格日漫，非常激情的战斗场面，有酷炫的镜头感和转场。10秒钟'
+ const {events,requests,errors}=await fullTurn(brief,()=>textStream(['视频暂不可用。']),null,{
+  mode:'conversation',followup:'先生成一个这个画面的分镜图片',inputModalities:['text','image'],configure(ctx){
+   ctx.provide('attachments',{imageLimits:{maxImageBytes:20*1024*1024},
+    saveImage:async input=>({attachmentId:'storyboard',mediaType:'image/png',width:1,height:1,bytes:input.data.length})})
+   cleanup.push(registerImageGenerationTool(ctx,{hosted:{available:()=>true,models:[{id:'test-image'}],generate}}))
+   cleanup.push(registerImageRegionDispatch(ctx))
+  }})
+ expect(errors).toEqual([])
+ expect(endOf(events)).toEqual({kind:'completed'})
+ expect(requests).toHaveLength(1)
+ expect(generate).toHaveBeenCalledTimes(1)
+ const prompt=generate.mock.calls[0][0].prompt
+ expect(prompt).toContain('分镜')
+ expect(prompt).toContain('赛璐璐风格日漫')
+ expect(prompt).toContain('10秒')
+ expect(prompt).toContain('16:9')
+ expect(prompt).not.toContain('暂不可用')
+ expect(events.filter(e=>e.type==='tool/call').map(e=>e.data.name)).toEqual(['image_generate'])
 })

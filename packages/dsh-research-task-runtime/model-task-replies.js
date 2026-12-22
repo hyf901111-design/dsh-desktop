@@ -1,5 +1,5 @@
 import {canvasLayoutIntent} from './image-canvas-intent.js'
-import {claimedWorkspaceMessage,clientModeTurn} from './client-mode-profile.js'
+import {claimedWorkspaceMessage,clientModeTurn,conversationMediaTool} from './client-mode-profile.js'
 import {authoredInstruction} from './client-web-scope.js'
 import {classifyResearchCreationRequest} from './component-delivery-intent.js'
 import {pastedWorkbenchInput} from './workbench-pasted-tables.js'
@@ -76,7 +76,7 @@ export function acceptsProgress(turn) {
 }
 
 export function wantsTaskOpening(turn) {
-  if (turn?.appFactory || !acceptsProgress(turn)) return false
+  if (turn?.appFactory || !acceptsProgress(turn) || conversationMediaTool(turn)) return false
   const prose = turn.text.replace(appFactoryTurnMarker,'').split(/\r?\n/u).filter(line => !line.includes('\t') && !/^\s*\|/u.test(line)).join('\n')
   const asksForInstructions = /(?:如何|怎么|怎样|是否|只讨论|\bhow (?:to|can|do)\b)/iu.test(prose.slice(0,14))
   if (!turn.offline && !asksForInstructions) {
@@ -375,6 +375,11 @@ export function registerModelTaskReplies(ctx) {
     // return a new background and several text edits in the same execution step.
     if (step > 1 && turn.factory?.operation === 'layer') {
       return {...request, system:request.system+'\n画布预览反映发送时的状态。请结合本轮全部图层修改和生图回执核对进度。所需操作已完成即可总结，尚有未完成项时继续处理。'}
+    }
+    const mediaTool = step === 1 && conversationMediaTool(turn)
+    if (mediaTool && request.tools?.some(tool => tool.name === mediaTool)) {
+      const guide = '沿用本次对话已明确的场景、比例、时长和参考素材。信息足够时在这一步直接调用 '+mediaTool+'，简洁传达必要的画面要求，避免重复展开已有描述。仅缺少必要信息时才追问，交付以工具回执为准。'
+      return {...request,system:[request.system,guide].filter(Boolean).join('\n')}
     }
     if (step === 1 && turn.mode === 'image' && turn.image && request.tools?.some(tool => tool.name === 'image_generate')) {
       return {...request, system:request.system+'\n结合本轮画面的用途与约束，可以先简短说明构图取舍。按当前服务与图层状态在这一步执行，使用用户指定的参考图，交付结果以图片附件回执为准。'}

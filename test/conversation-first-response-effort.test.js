@@ -167,7 +167,7 @@ it('requests a substantive progress paragraph after a real result and a period o
 it('leaves the first public app reply to the authenticated project handler',async()=>{
   const marked=turn('先检查来源，再创建一个带明细和比较的研究看板应用。\n<odyssey-app-turn id="12345678-1234-1234-1234-123456789abc"/>','conversation')
   expect(clientModeTurn(marked).appFactory).toBe(true)
-  expect(wantsTaskOpening(clientModeTurn(marked))).toBe(true)
+  expect(wantsTaskOpening(clientModeTurn(marked))).toBe(false)
   expect(wantsTaskOpening({appFactory:true,text:'把保存按钮改名为完成'})).toBe(false)
   expect(wantsTaskOpening({appFactory:true,text:'创建一个键盘游戏。只返回代码'})).toBe(false)
   let choose,context

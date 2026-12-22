@@ -235,11 +235,17 @@ it('carries a verified upstream reason through to the native tool error without 
   expect(request.mock.calls.map(([url]) => url)).toEqual(['http://127.0.0.1/videos', 'http://127.0.0.1/videos/status'])
 })
 
-it.each([true, false])('serves scoped progress, then ends the native attempt successfully=%s', async succeeds => {
+it.each([
+  [true, '生成一段 4 秒的视频', false, 1],
+  [true, '你再试试生成视频', false, 1],
+  [true, '生成一段 4 秒的视频，然后写发布文案', false, 0],
+  [true, '生成一段 4 秒的视频', true, 0],
+  [false, '生成一段 4 秒的视频', false, 0]
+])('serves scoped progress and concludes only a successful standalone delivery (%s, %s, continue=%s)', async (succeeds, text, more, conclusions) => {
   const directory = await mkdtemp(join(tmpdir(), 'video-progress-'))
   const session = { id: 'session-one', header: { cwd: directory }, events: [{
     type: 'user/message', data: { id: 'message', source: { kind: 'user', clientMode: 'conversation' },
-      content: [{ type: 'text', text: '生成一段 4 秒的视频' }] }
+      content: [{ type: 'text', text }] }
   }] }
   const agent = { id: session.id, session }
   const entered = Promise.withResolvers()
@@ -267,7 +273,8 @@ it.each([true, false])('serves scoped progress, then ends the native attempt suc
       socket: { remoteAddress: '127.0.0.1' }, headers: { 'sec-fetch-site': site } }, res)
     return res
   }
-  const run = tool.execute({ prompt: 'A ball rolling' }, { agent, callId: 'call:sub' })
+  const concludeTurn = vi.fn()
+  const run = tool.execute({ prompt: 'A ball rolling', continue_after_delivery: more }, { agent, callId: 'call:sub', concludeTurn })
   try {
     expect(lookup().body.progress.phase).toBe('preparing')
     const update = await Promise.race([entered.promise, run])
@@ -285,6 +292,7 @@ it.each([true, false])('serves scoped progress, then ends the native attempt suc
       finish.reject(Error('方舟未能完成视频生成。'))
       await expect(run).rejects.toThrow('方舟未能完成视频生成。')
     }
+    expect(concludeTurn).toHaveBeenCalledTimes(conclusions)
     expect(lookup().body.progress).toBeNull()
     const request = { tools: [{ name: 'video_generate' }] }
     expect((await prepare({ agent }, async () => request)).tools).toEqual([])
