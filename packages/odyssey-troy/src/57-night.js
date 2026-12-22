@@ -8853,6 +8853,7 @@ function orderResponses({snapshot,deliver,requestLine,failure,lastSpoke,prime}){
 
 
 
+
 // Only facts, never lines. Keep tactical speech separate from answers to the player.
 const fieldPriority={
   受袭:10,挡住一击:6,同伴遇袭:8,有人需要包扎:7,完成救治:6,同伴阵亡:9,
@@ -8901,7 +8902,7 @@ function fieldReactions({requestLine,voice,caption}){
       const mood=!loud?'低语':endangered?'虚弱':answer.语气==='惊慌'?'惊慌':'急切'
       const start=caption(u,line,loud)
       voice(u.name,line,mood,valid,start,{quiet:!loud,cue:answer.演法},
-        Math.max(-.67,Math.min(.67,(u.y-t.leader.y)/330)))
+        Math.max(-.67,Math.min(.67,(u.y-t.leader.y)/330)),loud?speechPriority.urgent:speechPriority.ambient)
     }catch{
       // The game keeps reacting physically if the voice model is unavailable.
     }finally{
@@ -8949,15 +8950,13 @@ function squadDialogue(){
   let roster,battle,activeCall,shown,expires=0,next=0,last='',pending,ticket,conversation
   const handled=new Map(),lastSpoke=new Map(),reported=new Map()
   const field=fieldReactions({requestLine,voice:sound.speak,caption(u,line,loud){
-    const area=$('battleVoices'),entry=document.createElement('div')
-    entry.className=loud?'urgent':''
-    entry.textContent=u.name+'　'+line
-    area.appendChild(entry)
-    while(area.childElementCount>3)area.firstElementChild.remove()
-    let end=setTimeout(()=>entry.remove(),3700)
     return duration=>{
-      clearTimeout(end)
-      end=setTimeout(()=>entry.remove(),duration*1000+450)
+      const area=$('battleVoices'),entry=document.createElement('div')
+      entry.className=loud?'urgent':''
+      entry.textContent=u.name+'　'+line
+      area.appendChild(entry)
+      while(area.childElementCount>2)area.firstElementChild.remove()
+      setTimeout(()=>entry.remove(),duration*1000+450)
     }
   }})
   const replies=orderResponses({
@@ -9088,7 +9087,10 @@ function squadDialogue(){
     conversation={u,line,until:now+30000}
     bubble.style.setProperty('--slot',slot<3?slot:5-slot)
     bubble.classList.toggle('right',slot>=3)
-    bubble.hidden=false;expires=now+(asked?8500:required?Math.min(4000,1290+line.length*92):4400)
+    // A reply may already be prepared while its captain is still speaking.
+    // Keep actionable choices and text-only conversations available immediately.
+    bubble.hidden=!!(cloud&&sound.dubbed&&!options?.length)
+    expires=now+(asked?8500:required?Math.min(4000,1290+line.length*92):4400)
     if(required&&original){
       const record=b.trip.spokenOrders??=[]
       record.unshift({who:u.name,command:original,line})
@@ -9097,13 +9099,18 @@ function squadDialogue(){
     const utterance=shown
     if(cloud){
       const validLine=()=>utterance===shown&&valid(b,utterance)&&!document.querySelector('dialog[open]')
-      const started=seconds=>{expires=Math.max(expires,performance.now()+seconds*1000+300)}
+      const started=seconds=>{
+        if(utterance!==shown)return
+        bubble.hidden=false
+        expires=Math.max(expires,performance.now()+seconds*1000+300)
+      }
       const style=acting(b,u,cue)
       if(required){
         utterance.playing=true
         const playback=sound.respond(u,line,mood,validLine,started,style,clip,turn)
         Promise.resolve(playback).finally(()=>{
           utterance.playing=false
+          if(bubble.hidden&&validLine())started(3.25)
           if(shown===utterance&&replies.pending)expires=Math.min(expires,performance.now()+320)
         })
       }else sound.speak(u.name,line,mood,validLine,started,style)
@@ -13765,15 +13772,83 @@ function islandSoundscape(ctx) {
   }
 }
 ;
+// Network completion order is unrelated to who should be heard next.
+const speechPriority={ambient:0,call:1,urgent:2,turn:3}
+
+// Use the audio clock for spacing. Timers only wake the queue, and only the
+// actual end of a source releases a place, even if the main thread stalls.
+function speechQueue(now,schedule=setTimeout,cancel=clearTimeout){
+  const pending=[],playing=new Set()
+  let timer,nextStart=0
+  function clear(){
+    cancel(timer)
+    for(const line of pending)line.resolve()
+    pending.length=0
+    playing.clear()
+    nextStart=0
+  }
+  async function pump(){
+    cancel(timer)
+    if(playing.size>=2)return
+    for(let i=pending.length-1;i>=0;i--){
+      if(!pending[i].valid())pending.splice(i,1)[0].resolve()
+    }
+    if(!pending.length)return
+    const current=playing.values().next().value,priority=pending[0].priority
+    let at=nextStart,index=0
+    if(current){
+      // A second cry from the current speaker must not block another
+      // equally urgent witness. All guards share one lane.
+      if(!priority)return
+      index=pending.findIndex(line=>line.priority===priority&&line.lane!==current.lane)
+      if(index===-1)return
+      const order=Math.max(priority,current.priority)===speechPriority.turn
+      at=Math.max(at,current.end-(order ? .18 : .32))
+    }
+    const time=now()
+    if(at>time){
+      timer=schedule(pump,Math.ceil((at-time)*1000))
+      return
+    }
+    const [line]=pending.splice(index,1)
+    playing.add(line)
+    try{
+      const finished=line.start()
+      // Measure from the real start, after any synchronous buffer setup.
+      const started=now()
+      nextStart=started+.9
+      line.end=started+line.duration
+      await finished
+      line.resolve()
+    }catch(error){line.reject(error)}
+    finally{
+      // A stopped source from before a restart cannot change the new mix.
+      if(playing.delete(line)){
+        if(!playing.size)nextStart=Math.max(nextStart,now()+.14)
+        pump()
+      }
+    }
+  }
+  function enqueue({lane,priority,duration,valid,start}){
+    return new Promise((resolve,reject)=>{
+      pending.push({lane,priority,duration,valid,start,resolve,reject})
+      pending.sort((a,b)=>b.priority-a.priority)
+      pump()
+    })
+  }
+  return {enqueue,clear}
+}
+;
 // Keep one audio graph across restarts, with a separate cloud dialogue track.
 function battlefieldAudio() {
   let ctx,score,enabled=true
   let sequence=Promise.resolve(),generation=0,waiting=0
   const liveVoices=new Set(),pendingCommands=new Set(),echoes=[]
   const canSpeak=()=>enabled&&$('dubbing').checked&&ctx&&!document.hidden
-  const lanes=new Map()
+  const mix=speechQueue(()=>ctx.currentTime)
   function silence(){
-    generation++;waiting=0;lanes.clear()
+    generation++;waiting=0;mix.clear()
+    $('captainLine').hidden=true
     for(const c of pendingCommands)c.abort()
     for(const s of liveVoices)s.stop()
     sequence=Promise.resolve()
@@ -13803,9 +13878,10 @@ function battlefieldAudio() {
       fetchClip(task).then(task.resolve,task.reject).finally(()=>{synthesizing--;pump()})
     }
   }
-  function synthesize(name,text,mood,controller,acting){
+  function synthesize(name,text,mood,controller,acting,priority=speechPriority.turn){
     return new Promise((resolve,reject)=>{
-      queue.push({name,text,mood,controller,acting,resolve,reject})
+      queue.push({name,text,mood,controller,acting,priority,resolve,reject})
+      queue.sort((a,b)=>b.priority-a.priority)
       pump()
     })
   }
@@ -13818,19 +13894,19 @@ function battlefieldAudio() {
       return await ctx.decodeAudioData(await res.arrayBuffer())
     }finally{clearTimeout(timer)}
   }
-  // Only queue behind the same actor. Other voices can overlap, even
-  // while an order and its own reply are playing in conversational order.
-  function playVoice(u,text,buffer,volume=1,delay=0,pan=0,started){
+  // Every path, including explicit group calls and sentries, shares this mix.
+  function playVoice(u,text,buffer,{volume,pan=0,priority,valid,started}){
     const version=generation
-    const voice=(lanes.get(u)||Promise.resolve()).then(()=>{
-      if(version!==generation||!u.hp||!canSpeak())return
-      started?.(buffer.duration)
-      return startVoice(u,text,buffer,volume,delay,pan)
-    }).finally(()=>{if(lanes.get(u)===voice)lanes.delete(u)})
-    lanes.set(u,voice)
-    return voice
+    return mix.enqueue({
+      lane:u.side?'garrison':u,priority,duration:buffer.duration,
+      valid:()=>version===generation&&u.hp&&canSpeak()&&valid(),
+      start:()=>{
+        started?.(buffer.duration)
+        return startVoice(u,text,buffer,volume,pan)
+      }
+    })
   }
-  function startVoice(u,text,buffer,volume,delay,pan){
+  function startVoice(u,text,buffer,volume,pan){
     const src=ctx.createBufferSource(),gain=ctx.createGain()
     // Match the different voice recordings before applying distance,
     // whisper or ensemble gain. Never change a voice's timbre by resampling.
@@ -13845,7 +13921,7 @@ function battlefieldAudio() {
       place.pan.value=pan;gain.connect(place).connect(score.speech)
     }else gain.connect(score.speech)
     liveVoices.add(src);score.duck(true)
-    const expires=performance.now()+(buffer.duration+delay)*1000
+    const expires=performance.now()+buffer.duration*1000
     u.voicing=src
     echoes.push({line:plain(text),until:expires+1930})
     if(echoes.length>14)echoes.shift()
@@ -13856,7 +13932,7 @@ function battlefieldAudio() {
         if(!liveVoices.size)score.duck(false)
         resolve()
       }
-      src.start(ctx.currentTime+delay)
+      src.start()
     })
   }
   // Spoken orders and deliberate group calls get the floor before optional
@@ -13925,9 +14001,14 @@ function battlefieldAudio() {
         if(!part.trim())continue
         const buffer=await prepared(ticket,u,part,mood,c,acting)
         if(!u.hp||world!==b||c.signal.aborted||!canSpeak())return
-        $('captainLine').classList.remove('long')
-        $('captainLine').textContent=part;$('captainLine').hidden=false
-        try{await playVoice(u,part,buffer,quiet ? .84 : 1)}finally{$('captainLine').hidden=true}
+        const started=()=>{
+          $('captainLine').classList.remove('long')
+          $('captainLine').textContent=part;$('captainLine').hidden=false
+        }
+        try{
+          await playVoice(u,part,buffer,{volume:quiet ? .84 : 1,priority:speechPriority.turn,started,
+            valid:()=>world===b&&!c.signal.aborted})
+        }finally{if(!c.signal.aborted)$('captainLine').hidden=true}
       }
       let release
       const timeout=new Promise(done=>{
@@ -13941,21 +14022,19 @@ function battlefieldAudio() {
     }).finally(()=>{turn.bind=null;turn.queued=false})
     return turn
   }
-  async function guard(b,report){
-    if(!canSpeak())return
+  async function guard(b,report,caption){
+    if(!canSpeak())return caption()
     const {actor:u,line,at}=report,c=new AbortController()
     pendingCommands.add(c)
-    const valid=()=>world===b&&b.winner===null&&running&&u.hp&&b.tick-at<165&&!c.signal.aborted&&canSpeak()
+    const valid=()=>world===b&&b.winner===null&&running&&u.hp&&b.tick-at<165&&!c.signal.aborted
+    const priority=report.loud?speechPriority.urgent:speechPriority.ambient
     try{
       if(!valid())return
-      const clip=await synthesize(report.name,line,report.mood,c,report.acting)
-      if(valid()){
-        u.exclaimUntil=b.t+clip.duration
-        report.until=b.tick+Math.ceil(clip.duration*30)+12
-        await playVoice(u,line,clip,report.volume*(waiting?.72:1),0,report.pan)
-      }
+      const clip=await synthesize(report.name,line,report.mood,c,report.acting,priority)
+      if(valid())await playVoice(u,line,clip,{volume:report.volume,pan:report.pan,priority,valid,
+        started:duration=>{u.exclaimUntil=b.t+duration;caption(duration)}})
     }catch{
-      // Enemy captions and the sound reaching other posts still apply.
+      if(valid())caption()
     }finally{
       pendingCommands.delete(c)
     }
@@ -13976,18 +14055,20 @@ function battlefieldAudio() {
         return
       }
       const size=approved.length
-      await Promise.all(approved.map(async([u,clip],i)=>{
+      await Promise.all(approved.map(async([u,clip])=>{
         const pan=size>1?clamp((u.y-b.trip.leader.y)/300,-.61,.61):0
-        const animated=u.motion?.spec.link?.voice===voice
-        if(voice.loud&&animated){
-          const m=u.motion
-          m.callUntil=b.tick+Math.ceil((clip.duration+.06*i)*30)
+        const started=duration=>{
+          if(voice.loud&&u.motion?.spec.link?.voice===voice)u.motion.callUntil=b.tick+Math.ceil(duration*30)
         }
-        await playVoice(u,voice.line,clip,(voice.loud?1:voice.quiet?.49:.8)/Math.sqrt(size),i*.041,pan)
+        await playVoice(u,voice.line,clip,{volume:voice.loud?1:voice.quiet?.49:.8,pan,started,
+          priority:speechPriority.call,valid:()=>!c.signal.aborted&&live(u)&&b.winner==null})
       }))
     }
     const quiet=voice.quiet||!voice.loud&&(b.city||!b.trip.contact)
-    broadcast(play,c=>Promise.allSettled(speaking.map(async u=>[u,await synthesize(u.name,voice.line,quiet?'低语':voice.mood,c)])),false)
+    const mood=quiet?'低语':voice.mood
+    broadcast(play,c=>Promise.allSettled(speaking.map(async u=>[
+      u,await synthesize(u.name,voice.line,mood,c,undefined,speechPriority.call)
+    ])),false)
   }
   // A response to a player is part of the spoken turn. It shares the
   // captain's serial bus, so another command cannot abort it like chatter.
@@ -13996,7 +14077,7 @@ function battlefieldAudio() {
       if(!valid())return
       const buffer=await prepared(ticket,u,text,mood,c,acting)
       if(c.signal.aborted||!valid()||!canSpeak())return
-      await playVoice(u,text,buffer,acting.quiet ? .84 : 1,0,0,onstart)
+      await playVoice(u,text,buffer,{volume:acting.quiet ? .84 : 1,priority:speechPriority.turn,valid,started:onstart})
     }
     if(turn?.bind&&canSpeak()){
       turn.bind(play)
@@ -14004,17 +14085,21 @@ function battlefieldAudio() {
     }
     return broadcast(play)
   }
-  async function speak(name,text,mood,valid,onstart,acting,pan=0){
+  async function speak(name,text,mood,valid,onstart,acting,pan=0,priority=speechPriority.ambient){
     const u=world.trip.crew.find(v=>v.name===name&&v.hp)
-    if(!u||!canSpeak()||!valid())return
+    if(!u||!valid())return
+    if(!canSpeak())return onstart?.(3.25)
     const c=new AbortController()
     pendingCommands.add(c)
     try{
-      const buffer=await synthesize(name,text,mood,c,acting)
+      const buffer=await synthesize(name,text,mood,c,acting,priority)
       if(c.signal.aborted||!valid()||!canSpeak())return
-      await playVoice(u,text,buffer,acting?.quiet ? .81 : .92,0,pan,onstart)
+      await playVoice(u,text,buffer,{volume:acting?.quiet ? .81 : .92,pan,priority,valid,started:onstart})
     }catch{
-      if(!c.signal.aborted&&valid())message('角色配音暂不可用，保留文字对白')
+      if(!c.signal.aborted&&valid()){
+        onstart?.(3.25)
+        message('角色配音暂不可用，保留文字对白')
+      }
     }finally{
       pendingCommands.delete(c)
     }
@@ -14062,6 +14147,7 @@ function battlefieldAudio() {
   return {
     unlock,speak,prime,respond,silence,announce,chorus,guard,echo,visibility,cue,
     get busy(){return waiting>0},
+    get dubbed(){return canSpeak()},
     mute(value){enabled=!value;if(!enabled)visibility()},
     suspend(){silence();ctx?.suspend().catch(()=>{})},
     toggle(){enabled=!enabled;if(enabled)unlock();else visibility();return enabled},
@@ -14231,17 +14317,19 @@ function requiem(show){
 function update() {
   peril()
   commander.sync()
-  drawRoster(world,dialogue.tick(world))
+  const talking=dialogue.tick(world)
+  drawRoster(world,sound.dubbed?null:talking)
   const trip=world.trip,brain=trip.brain
-  const report=trip.guardCall
   if(running&&!title&&trip.guardCalls?.length)for(const report of trip.guardCalls.splice(0)){
     if(report.actor.hp&&world.tick-report.at<90){
-      setText('heard',report.direction+'面守军「'+report.line+'」')
-      $('heard').hidden=false
-      sound.guard(world,report)
+      sound.guard(world,report,(duration=4.1)=>{
+        trip.heardUntil=performance.now()+duration*1000+400
+        setText('heard',report.direction+'面守军「'+report.line+'」')
+        $('heard').hidden=false
+      })
     }
   }
-  if(!report||!report.actor.hp||world.tick>(report.until||report.at+136)||!running||title)$('heard').hidden=true
+  if(!running||title||!(trip.heardUntil>performance.now()))$('heard').hidden=true
   if(trip.calls?.length&&running&&!title){
     for(const call of trip.calls.splice(0)){
       if(world.tick-call.at<90)sound.chorus(world,call.actors,call.voice)
