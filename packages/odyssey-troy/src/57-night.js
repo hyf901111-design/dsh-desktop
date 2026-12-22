@@ -4305,8 +4305,8 @@ function steerCaptain(b,north,east){
   if(!length&&!o?.steer)return
   if(length&&(b.staging||b.winner!==null||t.open||!u.hp))return
   const steer=length?{x:north/length,y:east/length}:null
-  const kind=steer?'move':'hold',label=o?.draw?'蓄力瞄准':steer?'键盘移动':'原地待命'
-  if(!o?.steer&&!o?.draw){
+  const kind=steer?'move':'hold',label=steer?'键盘移动':'原地待命'
+  if(!o?.steer){
     orderCaptain(b,{kind,scope:u.name,label,steer})
     return
   }
@@ -4317,33 +4317,38 @@ function steerCaptain(b,north,east){
 
 // Measure the gesture in real time, independent of the simulation speed.
 function pressBow(b,aim,now){
-  return {aim,at:captainShotError(b)?null:now,order:b.trip.leader.order,draw:null}
+  return {aim,at:captainShotError(b)?null:now,actor:b.trip.leader,draw:null}
 }
 function pullBow(b,press,now,release=false){
   const u=b.trip.leader
-  if(press.order!==u.order||press.cancelled||press.released)return {error:'已取消'}
+  if(press.actor!==u||press.cancelled||press.released)return {error:'已取消'}
   const error=captainShotError(b)
-  if(error){press.at=null;return {error}}
+  if(error){
+    if(press.draw)cancelBow(b,press)
+    press.at=null
+    return {error}
+  }
   if(press.at===null)press.at=now
   const ms=now-press.at,power=clamp((ms-150)/1050,0,1)
   if(!press.draw){
     if(!release&&ms<150)return
-    press.draw={aim:press.aim,power}
-    if(u.order?.steer){
-      u.order.draw=press.draw;u.order.label='蓄力瞄准'
-      b.think(u,'瞄准')
-    }else{
-      press.order={kind:'hold',scope:u.name,label:'蓄力瞄准',draw:press.draw}
-      orderCaptain(b,press.order)
-    }
+    // A squad order can arrive between down and up, and the order object
+    // can belong to several people. Only the player owns the bow gesture.
+    u.bowDraw=press.draw={aim:press.aim,power}
+    if(u.order?.steer)b.think(u,'瞄准')
+    else orderCaptain(b,{kind:'hold',scope:u.name,label:'原地待命'})
   }
-  press.draw.aim=press.aim;press.draw.power=power
-  u.angle=u.guardAim=Math.atan2(press.aim.y-u.y,press.aim.x-u.x)
+  if(press.draw!==u.bowDraw)return {error:'已取消'}
+  const dx=press.aim.x-u.x,dy=press.aim.y-u.y
+  if(Math.hypot(dx,dy)>.01)press.angle=Math.atan2(dy,dx)
+  u.angle=u.guardAim=press.angle??u.angle
+  press.draw.aim=Math.hypot(dx,dy)>.01?press.aim:{x:u.x+Math.cos(u.angle),y:u.y+Math.sin(u.angle)}
+  press.draw.power=power
   if(!release)return
   press.released=true
   const weapon=b.attack(u,press.draw)
-  if(!weapon){cancelBow(b,press);return {}}
-  u.order.draw=null;u.order.label=u.order.steer?'键盘移动':'原地待命'
+  if(!weapon){cancelBow(b,press);return {error:'暂时无法射击'}}
+  u.bowDraw=null
   u.raidReason=weapon==='blade'?'近身挥刀':'放箭'
   u.nextThink=b.tick+12
   return {weapon}
@@ -4352,8 +4357,8 @@ function cancelBow(b,press){
   const u=b.trip.leader
   if(!press)return
   press.cancelled=true
-  if(!press.draw||press.draw!==u.order?.draw)return
-  u.order.draw=null;u.order.label=u.order.steer?'键盘移动':'原地待命'
+  if(!press.draw||press.draw!==u.bowDraw)return
+  u.bowDraw=null
   if(u.hp)b.think(u,'取消瞄准')
 }
 
@@ -4843,8 +4848,8 @@ function thinkRaid(b,u,experiment){
   }
   if(u.side)return guardDuty(b,u,act)
   if(u.hero&&u.threat&&b.t-u.threat.at>=2.65)u.threat=null
-  if(u.hero&&o.draw){
-    u.angle=u.guardAim=approachGuard(u,o.draw.aim)
+  if(u.hero&&u.bowDraw){
+    u.angle=u.guardAim=approachGuard(u,u.bowDraw.aim)
     return act(SHOOT,u,'蓄力瞄准，松开放箭')
   }
   const patients=u.medic?triage(b,u).filter(v=>!v.motion?.attached):[]
@@ -6290,7 +6295,7 @@ class Battle {
     }
   }
   captainAttack(u,release){
-    if(!release||release!==u.order?.draw||captainShotError(this))return
+    if(!release||release!==u.bowDraw||captainShotError(this))return
     const {aim,power}=release,dx=aim.x-u.x,dy=aim.y-u.y,len=Math.hypot(dx,dy)
     // Only a tap can switch to the knife. A nearby guard cannot steal
     // a charged release aimed down the street.
@@ -7174,8 +7179,8 @@ function dispatch(battle,orders,intent='',preview=false,previousTeam=battle.last
   if(battle.city)battle.trip.assign(battle,pending)
   for(const [u,o] of pending)if(o.motion)playMotion(battle,u)
   if(orders.some(o=>o.kind==='cease'||o.avoid)){
-    // Cancel outgoing shots still in flight, never an opponent's.
-    battle.arrows=battle.arrows.filter(a=>pending.get(a.u)?.kind!=='cease'&&!pending.get(a.u)?.avoid)
+    // An arrow already loosed by the player still travels to its first hit.
+    battle.arrows=battle.arrows.filter(a=>a.manual||pending.get(a.u)?.kind!=='cease'&&!pending.get(a.u)?.avoid)
   }
   if(losses.length){
     battle.arrows=battle.arrows.filter(a=>!losses.includes(a.u))
@@ -12866,7 +12871,7 @@ function companion(u,x,z,height,size,walk,stride,thrust,fall,flash,t){
   const knife=world.city&&u.hero&&(u.bladeUntil>world.t||u.act!==SHOOT&&bladeTarget(world,u))
   const cease=u.act===CEASE,bow=hasBow(u)&&!knife&&(u.hero||u.act!==MELEE)
   const aiming=bow&&u.act===SHOOT
-  const pull=u.order?.draw?.power||0
+  const pull=u.bowDraw?.power||0
   const guarding=u.act===GUARD||u.act===HOLD
   const treating=u.act===HEAL&&!!u.patient||u.act===OPERATE
   const work=u.gathering||treating?.5+.5*Math.sin((treating?7:4.8)*t+u.phase):0
@@ -13108,7 +13113,7 @@ function createStage(canvas) {
     c.lineWidth=1.5;c.strokeStyle=color;c.stroke()
   }
   function aimAt(b,p){
-    const c=hud,u=b.trip.leader,power=u.order?.draw?.power
+    const c=hud,u=b.trip.leader,power=u.bowDraw?.power
     const recoil=(b.t-u.lastAttack)/.24
     if(u.shot&&recoil<1&&!reduced){
       c.save()
@@ -13136,8 +13141,12 @@ function createStage(canvas) {
   // Use the collision sweep's progress, including a partial final step.
   // Keep a brief streak even when the first rendered frame is the impact.
   function drawFlight(c,b,a){
-    const age=b.t-a.start,ended=a.ended!=null,fade=ended?1-(b.t-a.ended)/.19:1
-    if(fade<=0||age>.88)return
+    const age=b.t-a.start,ended=a.ended!=null
+    // At high speed an arrow can hit a nearby obstacle before its first frame.
+    // Start fading the tip when the impact is actually rendered.
+    const now=performance.now()
+    const fade=ended?1-(now-(a.shownHitAt??=now))/240:1
+    if(fade<=0)return
     const scale=clamp(pixels/32,.78,1.55),light=1+a.power*.42
     const point=q=>{
       const n=lerp(a.x0,a.x,q),e=lerp(a.y0,a.y,q)
@@ -13154,7 +13163,7 @@ function createStage(canvas) {
       trail.addColorStop(0,'#ffc44500');trail.addColorStop(.7,'#ffb739b8');trail.addColorStop(1,'#fff8bf')
       c.globalAlpha=fade;c.fillStyle=trail
       c.beginPath();c.moveTo(-span,0);c.lineTo(0,-2.5*scale*light);c.lineTo(0,2.5*scale*light);c.fill()
-      if(!ended){
+      if(!ended||fade>.52){
         const size=Math.min(24*scale,span)
         c.fillStyle='#321820';c.fillRect(-size,-2,size,4)
         c.fillStyle='#fff2a5';c.fillRect(-size,-1,size,2)
@@ -14568,12 +14577,9 @@ async function fullscreen(){
 }
 const movementKeys=new Set(['KeyW','KeyA','KeyS','KeyD']),heldKeys=new Set()
 function updateSteering(){
-  const aiming=bowPress&&bowPress.order===world.trip.leader.order
   const up=heldKeys.has('KeyW')-heldKeys.has('KeyS'),right=heldKeys.has('KeyD')-heldKeys.has('KeyA')
   const c=Math.cos(courtYaw),s=Math.sin(courtYaw)
   steerCaptain(world,up*c+right*s,right*c-up*s)
-  // A key can be pressed within the first 150 ms, before a draw exists.
-  if(aiming)bowPress.order=world.trip.leader.order
 }
 function stopSteering(){
   if(!heldKeys.size)return
@@ -14635,10 +14641,10 @@ function coords(e) {
 }
 const length2=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1])
 canvas.onpointerenter=e=>{if(e.pointerType!=='touch')pointer=coords(e)}
-canvas.onpointerleave=()=>{pointer=null}
+canvas.onpointerleave=()=>{if(!bowPress)pointer=null}
 canvas.onpointerdown=e=>{
   if (e.button!==0||!view||title||world.staging||world.trip.open) return
-  canvas.setPointerCapture(e.pointerId)
+  try{canvas.setPointerCapture(e.pointerId)}catch{/* Window listeners still own this gesture. */}
   pointer=coords(e);touches.set(e.pointerId,pointer)
   dropBow()
   if(touches.size>1){pinching=true;return}
@@ -14646,11 +14652,20 @@ canvas.onpointerdown=e=>{
   if(!active()||!inProgress())return
   $('hint').hidden=true
   // Touch retains tap-to-walk on empty ground. Every mouse press aims.
-  if(e.pointerType!=='touch'||view.guardAt(...pointer))
+  if(e.pointerType!=='touch'||view.guardAt(...pointer)){
     bowPress=pressBow(world,view.aim(...pointer),e.timeStamp)
+    bowPress.id=e.pointerId;bowPress.mouse=e.pointerType==='mouse'
+  }
 }
-canvas.onpointermove=e=>{
+// Losing pointer capture is not a cancellation. A release over the HUD
+// still belongs to the press that started on the battlefield.
+window.addEventListener('pointermove',e=>{
   const old=touches.get(e.pointerId)
+  if(!old&&e.target!==canvas)return
+  if(bowPress?.mouse&&bowPress.id===e.pointerId&&!(e.buttons&1)){
+    finishPointer(e,e.pointerId)
+    return
+  }
   if(old||e.pointerType!=='touch')pointer=coords(e)
   if(!old)return
   if(touches.size===2){
@@ -14658,16 +14673,17 @@ canvas.onpointermove=e=>{
     zoom(length2(pointer,other)/Math.max(1,length2(old,other)))
   }
   touches.set(e.pointerId,pointer)
-}
-canvas.onpointerup=e=>{
-  if(!touches.delete(e.pointerId))return
-  const skip=pinching||!active()||!inProgress()||!e.isPrimary||e.button!==0
+},true)
+function finishPointer(e,id){
+  // Consume the press before any game logic, so pointerup and mouseup
+  // cannot both fire. Mouseup also covers a still-held secondary button.
+  if(!touches.delete(id))return
+  const skip=pinching||!active()||!inProgress()||world.trip.open||e.isPrimary===false
   if(!touches.size)pinching=false
   if(skip){dropBow();return}
   const pos=coords(e)
-  sound.unlock()
   let outcome
-  if(bowPress){
+  if(bowPress?.id===id){
     bowPress.aim=view.aim(...pos)
     outcome=pullBow(world,bowPress,e.timeStamp,true)
   }else if(e.pointerType==='touch'&&length2(pos,origin)<5)outcome=directCaptain(world,view.pick(...pos))
@@ -14675,9 +14691,15 @@ canvas.onpointerup=e=>{
   if(e.pointerType==='touch')pointer=null
   if(outcome?.error)message(outcome.error)
   needsDraw=true
+  sound.unlock()
 }
-canvas.onpointercancel=()=>clearPointer()
-canvas.onlostpointercapture=e=>{if(touches.has(e.pointerId))clearPointer()}
+window.addEventListener('pointerup',e=>{
+  if(e.button===0||bowPress?.id===e.pointerId&&!(e.buttons&1))finishPointer(e,e.pointerId)
+},true)
+window.addEventListener('mouseup',e=>{
+  if(e.button===0&&bowPress?.mouse)finishPointer(e,bowPress.id)
+},true)
+window.addEventListener('pointercancel',e=>{if(touches.has(e.pointerId))clearPointer()},true)
 window.addEventListener('blur',()=>{stopSteering();clearPointer()})
 canvas.onwheel=e=>{
   if (!view||title||world.staging||world.trip.open||!e.deltaY) return
@@ -14691,7 +14713,7 @@ function loop(now) {
   const play=active(), idle=(title||world.staging)&&!reduced&&!document.querySelector('dialog[open]')
   if(!play||world.trip.open)stopSteering()
   if(bowPress){
-    if(!play||world.trip.open||bowPress.order!==world.trip.leader.order)clearPointer()
+    if(!play||world.trip.open||bowPress.actor!==world.trip.leader||bowPress.cancelled)clearPointer()
     else if(pointer){
       bowPress.aim=view.aim(...pointer)
       pullBow(world,bowPress,performance.now())
