@@ -2,24 +2,17 @@
 const $ = id => document.getElementById(id)
 const V = THREE.Vector3
 const MAT = {}, CAM = {yaw:PI/4, elev:38*PI/180, x:0, z:0, zoom:1, tx:0,tz:0,tzoom:1,free:false}
-const G = {phase:'play',t:0,paused:false,speed:1,auto:true,chapter:0,menu:null}
-// Defend the city, enter the horse, then return to the Trojan captain.
-// id is the original map seed and save slot, independent of the visible
-// chapter number. The last battle keeps its original strength as well.
+const G = {phase:'play',t:0,paused:false,speed:1,auto:false,chapter:0,menu:null}
+// Save identifiers survive the change in chapter order. Only these two
+// entries are playable. The night scene supplies its own simulation.
 const VOYAGE = [
- {id:0,number:'一',duration:6.25,opening:0,bossType:1,name:'兵临城下',place:'西城墙',goal:'守住西墙',boss:'攻城队长',moon:0xf4cba6,earth:0x906044,grass:0x948455,rock:0x815e49,road:0xc39a65,sea:0x265876,
-  story:'围城第十年，希腊人把一匹巨大的木马推向西墙。你是特洛伊守将，率蓝盾卫队迎战。',
-  entry:'一轮又一轮箭雨过后，红衣军终于退去。木马孤零零地留在城下。我们以为他们败了，谁也没听见木板后面压低的呼吸。',
-  cues:[[0,''],[3.5,'守住西墙。']],
-  end:'敌军败退，留下了木马。',fail:'希腊军攻破了西墙。'},
- {id:1,number:'二',name:'夜袭特洛伊',place:'木马广场',goal:'合力开门',
-  story:'守军将木马拉进中央广场。入夜，你换作奥德修斯，和五位同伴顺着绳梯潜入城中。',
-  entry:'避开岗哨，查阅布防图，找出今夜斯开亚门所在的城墙。派两人同时转动绞盘，接应城外的阿伽门农。'},
- {id:4,number:'三',duration:22.7,opening:4,bossType:3,name:'城破之夜',place:'斯开亚门',goal:'掩护撤离',boss:'近卫队长',moon:0xd6b0a9,earth:0x664136,grass:0x654437,rock:0x70514a,road:0xb58264,sea:0x321d2b,
-  story:'奥德修斯和同伴绞起门闩，向城外的阿伽门农发出信号。希腊联军跨过了斯开亚门。',
-  entry:'阿伽门农举剑，希腊军长驱直入。火光越过屋脊，特洛伊陷落了。我们在旧水道前排起最后一列盾墙，身后还有二十户人家。',
-  cues:[[0,'城门已开。阿伽门农等到了信号。'],[4.1,'奥德修斯向城外招手。'],[8.43,''],[13.52,'你回到了特洛伊守军的队列。'],[18.35,'守住最后的退路。']],
-  end:'天亮时，河岸上有人开始点名。',fail:'最后的退路被切断了。'}
+ {id:1,number:'一',name:'夜袭特洛伊',place:'木马广场',goal:'合力开门',
+  story:'你是奥德修斯。夜幕降临，你和三名同伴从木马中潜入特洛伊。',
+  entry:'刺客、大力士和医生听候你的调遣。找到城门，在守军封城之前接应城外的希腊军。'},
+ {id:4,number:'二',duration:13.52,outro:22.7,opening:4,bossType:3,name:'守卫特洛伊',place:'斯开亚门',goal:'守住内城',boss:'近卫队长',moon:0xd6b0a9,earth:0x664136,grass:0x654437,rock:0x70514a,road:0xb58264,sea:0x321d2b,
+  story:'这一次，你是特洛伊守将。斯开亚门已经打开，城里的百姓还没来得及逃离。',
+  entry:'希腊军分三路涌进城内。守住内城的最后一道防线，挡下五波进攻。',
+  cues:[[0,'你是特洛伊守将。斯开亚门已经失守。'],[4.1,'城外的阿伽门农等到了信号。'],[8.43,'希腊军分三路入城。守住内城，挡下五波进攻。']]}
 ]
 const towers=[
  {name:'阿波罗箭楼',short:'箭楼',cost:70,reach:6.7,hit:11,delay:.72,desc:'连射火箭，优先追击前锋。'},
@@ -42,7 +35,7 @@ function remember(key,value){
  try { if(value!==undefined)localStorage.setItem('beacon.v1.'+key,String(value)); return localStorage.getItem('beacon.v1.'+key) } catch {return null}
 }
 const won=new Set((remember('troy.walls')||'').split(',').filter(Boolean).map(Number))
-const islandSize=13.25
+const islandSize=17.75
 const stone=C(0xd8b891), bone=C(0xf9dfb3), basalt=C(0x574744), dark=C(0x231e25), brass=C(0xecad4f), bronze=C(0x9b6236), red=C(0xbc2b21), wood=C(0x623821), leather=C(0x42231c), blue=C(0x4dacf8)
 const trojan=C(0x2861ba)
 const masonry={l:L_MASON}, metal={l:L_METAL,rough:.34}, timber={l:L_WOOD}

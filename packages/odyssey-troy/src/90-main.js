@@ -1,3 +1,4 @@
+const stillMotion=window.matchMedia('(prefers-reduced-motion: reduce)')
 const hud=$('hud').getContext('2d'),point=new V()
 function homeView(snap=false){
  CAM.tzoom=1;CAM.tx=CAM.tz=0;CAM.free=false
@@ -7,15 +8,15 @@ function zoom(f,x=innerWidth/2,y=innerHeight/2){
  const k=CAM.height/innerHeight*Math.SQRT1_2*CAM.zoom
  const next=clamp(CAM.tzoom*f,.71,3.7),dx=x-innerWidth/2,dy=(y-innerHeight/2)/Math.sin(CAM.elev)
  const u=k*(1/CAM.tzoom-1/next)
- CAM.tx=clamp(CAM.tx+(dx+dy)*u,-15,15)
- CAM.tz=clamp(CAM.tz+(dy-dx)*u,-15,15)
+ CAM.tx=clamp(CAM.tx+(dx+dy)*u,-islandSize,islandSize)
+ CAM.tz=clamp(CAM.tz+(dy-dx)*u,-islandSize,islandSize)
  CAM.free=true;CAM.tzoom=next
 }
 function view(dt){
  const cam=R.cam,a=innerWidth/innerHeight
  CAM.zoom=damp(CAM.zoom,CAM.tzoom,12,dt)
- if(!G.cover&&!G.intro&&!CAM.free&&!G.selected){
-  const focus=G.units.reduce((best,e)=>!best||e.boss||(!best.boss&&best.s<e.s)?e:best,null)
+ if(!G.cover&&!G.intro&&G.phase==='play'&&!CAM.free&&!G.selected){
+  const focus=G.units.reduce((best,e)=>!best||e.boss||(!best.boss&&remaining(e)<remaining(best))?e:best,null)
   const bias=a<.68?.13:.068
   CAM.tx=(focus?.x||0)*bias;CAM.tz=(focus?.z||0)*bias
  }
@@ -23,8 +24,8 @@ function view(dt){
  CAM.z=damp(CAM.z,CAM.tz,CAM.free?12:1.08,dt)
  const wide=a>1
  const [u,v,cy,ch,ce,angle]=storyShot()
- const scene=G.intro&&!G.cover
- const h=CAM.height=G.cover?(wide?Math.max(14,19.8/a):Math.max(21.6,12.9/a))*G.horse.k:scene?Math.max(ch,ch*.94/a):Math.max(28.9,(a<.68?32:38)/a)/CAM.zoom,w=h*a
+ const scene=(G.intro||G.phase==='defeat')&&!G.cover
+ const h=CAM.height=G.cover?(wide?Math.max(14,19.8/a):Math.max(21.6,12.9/a))*G.horse.k:scene?Math.max(ch,ch*.94/a):Math.max(32.8,(a<.68?43:51)/a)/CAM.zoom,w=h*a
  const horse=G.horse.rig.position
  const [dx,dz]=court(wide?-.179*w:0,0)
  const [x,z]=G.cover?[horse.x+dx,horse.z+dz]:scene?court(u,v):[CAM.x+FX.shakeX,CAM.z+FX.shakeY]
@@ -53,8 +54,24 @@ function pickSite(x,y){
 function overlay(){
  const ctx=hud
  ctx.setTransform(R.dpr,0,0,R.dpr,0,0);ctx.clearRect(0,0,innerWidth,innerHeight)
- if(G.cover||G.intro)return
+ if(G.cover||G.intro||G.phase!=='play')return
  const k=innerHeight/CAM.height
+ if(G.t<10&&!G.selected){
+  ctx.save()
+  ctx.globalAlpha=1-smooth(7,10,G.t)
+  const s=clamp(Math.round(k*.45),6,13)
+  ctx.lineJoin='round'
+  for(const route of G.routes){
+   const q=route.pos(3.15),pt=screenPos(q.x,4.77,q.z)
+   const x=Math.round(pt.x),y=Math.round(pt.y-(stillMotion.matches?0:2.8*Math.sin(G.anim*4)))
+   for(let i=0;i<2;i++){
+    const h=y-i*s*.73
+    ctx.beginPath();ctx.moveTo(x-s,h);ctx.lineTo(x,h+.51*s);ctx.lineTo(x+s,h)
+    ctx.strokeStyle='#401e15';ctx.lineWidth=5;ctx.stroke();ctx.strokeStyle=i?'#f6a146':'#fff2bb';ctx.lineWidth=2.65;ctx.stroke()
+   }
+  }
+  ctx.restore()
+ }
  const p=G.selected||G.hover
  if(p){
   const pt=screenPos(p.x,.27,p.z),r=k*(p.kind===-1?towers[G.preview??0].reach:radius(p))
@@ -81,7 +98,11 @@ function frame(now){
  if(G.cover&&!G.modal)G.anim+=dt
  if(!G.cover&&!G.paused&&!G.modal){
   if(G.intro)advanceStory(dt)
-  else for(let i=0;i<G.speed&&!G.intro&&G.phase==='play';i++)battle(dt)
+  else if(G.phase==='play'){
+   // Run tower cooldowns and movement at a fixed tick, including at 3x.
+   G.acc+=dt*G.speed
+   while(G.acc>=1/60&&!G.intro&&G.phase==='play'){G.acc-=1/60;battle(1/60)}
+  }
   if(nightActive)return
   G.anim+=dt
  }
@@ -93,16 +114,16 @@ function frame(now){
   weather+=fxdt*60
   while(weather>=1){
    weather--
-   const x=rr(-13,13),z=rr(-13,13)
+   const x=rr(-islandSize,islandSize),z=rr(-islandSize,islandSize)
    fxPart(x,rr(.26,.6),z,-.81,.44,.55,1.75,.036,1.44,.66,.16,{wob:1})
   }
  }
- if(G.bases)G.bases.visible=!G.intro&&!G.cover
- G.horse.rig.visible=G.chapter!==finalChapter||G.cover
- if(G.horse.ropes)G.horse.ropes.visible=!G.cover&&G.sceneTime<5.18
+ const foreground=G.cover||G.intro||G.phase==='defeat'
+ G.bases.visible=!foreground
+ G.horse.rig.visible=G.cover
  beginParts()
  if(!G.cover){
-  if(!G.intro){
+  if(!foreground){
    for(const a of G.wallGuard)animateActor(a)
    for(const b of G.shots)if(b.volley&&b.t>0)animateArrow(b)
    if(G.king)G.king.strike=Math.max(0,Math.sin(G.t*1.36))**6
@@ -112,7 +133,6 @@ function frame(now){
   for(const e of G.deaths)animateActor(e)
  }
  for(const p of G.pads)if(p.mesh){
-  const foreground=G.cover||G.intro
   p.mesh.visible=!foreground
   p.flame.on=p.light.on=foreground||p.stun>G.t?0:1
   if(!foreground)for(const a of p.guards)animateActor(a)
@@ -136,7 +156,7 @@ function init(){
   MAT.water=litMaterial('water',{roughness:.22})
   resizeRenderer();initLights();initFX();sculpt();loadIcons();listen()
   const firstChapter=clamp((parseInt(HASH.chapter)||1)-1,0,finalChapter)
-  play(firstChapter===1?0:firstChapter)
+  play(finalChapter)
   if(!HASH.chapter){G.started=false;showCover()}
   // Compile the character material for the same target as the world before
   // the first chapter. The title screen normally hides every actor.
@@ -152,8 +172,7 @@ function init(){
   R.canvas.addEventListener('webglcontextlost',e=>e.preventDefault())
   R.canvas.addEventListener('webglcontextrestored',()=>location.reload())
   frame(performance.now());$('wait').remove()
-  preloadIslands()
-  if(firstChapter===1)enterNight()
+  if(HASH.chapter&&firstChapter===0)enterNight()
  }catch(err){if($('wait'))$('wait').innerHTML='烽火未能点燃<small>请用支持 WebGL 2 的浏览器打开</small>';throw err}
 }
 init()

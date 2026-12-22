@@ -181,6 +181,6 @@ function changeTower(p,kind,level=0,instant=false) {
  const cold=kind===2
  p.light=LT.emitters[p.id]={x:p.x,y,z:p.z+.6,alive:true,on:1,spot:!cold,seed:p.id+1,range:10,I:cold?31:45,r:cold?.11:1,g:cold?.5:.32,b:cold?1:.055}
  p.flame=addFlame({x:p.x+.45,y:y-.1,z:p.z+.47,size:cold?.35:.52,glow:1,embers:.45,r:cold?.18:1,g:cold?.59:1,b:cold?2:1})
- if(kind===3)for(let j=0;j<=level+1;j++)p.guards.push({ally:true,type:-1,walk:j,size:.96,strike:0,dir:0,y:.08,...G.route.pos(p.s+j*.72-.45,j%2?.52:-.52)})
+ if(kind===3)for(let j=0;j<=level+1;j++)p.guards.push({ally:true,type:-1,walk:j,size:.96,strike:0,dir:0,y:.08,...p.route.pos(p.s+j*.72-.45,j%2?.52:-.52)})
  if(!instant){fxDust(p.x,.28,p.z,16,1.8);sfx('build')}
 }

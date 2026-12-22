@@ -2,18 +2,33 @@
 // checks and tower foundations all share one coordinate system.
 // Fortress coordinates run along (u) and across (v) the processional way.
 function court(u,v){return [(u+v)*Math.SQRT1_2,(v-u)*Math.SQRT1_2]}
-// Paths are in local street coordinates. The last point is always a
-// Trojan objective; the horse is scenery or an enemy entrance.
-const districts=[
- {horse:[-3.41,-1.37,1],wall:[[3.8,-5.59],[8.63,-5.59]],target:[11,-3.16],path:[[-13.14,-2.91],[-11.79,1.55],[-8.4,4.29],[-6.72,7.19],[-3.22,7.47],[.46,10.7],[4.36,9.82],[6.92,6.75],[5.83,3.29],[6.52,.41],[9.34,-2.13]],
-  pads:[[-13.63,3.06],[-8.05,1.37],[-4.53,4.69],[-.52,6.56],[-5.5,10.04],[3.38,4.94],[3.52,1.9],[9.51,5.61],[2.8,13.16],[-2.76,12.03],[-10.76,6.35],[9.05,1.5]]},
- {horse:[-6.32,-3.87,.92],wall:[[7.19,-5.57]],target:[10.44,-3.67],path:[[-6.66,-1.3],[-9.97,.8],[-10.22,4.44],[-6.7,6.37],[-2.97,4.7],[-1.25,1.21],[1.42,.76],[3.19,3.67],[1.11,8.32],[3.23,10.26],[6.37,9.19],[8.83,5.69],[8.93,1.26],[9.72,-1.79]],
-  pads:[[-12.82,1.71],[-7.12,3],[-7.19,9.06],[-3.5,8.09],[-3.78,.85],[.21,4.74],[4.44,-.23],[5.93,4.27],[4.71,12.51],[-1.88,10.49],[11.43,3.79],[11.96,-.19]]},
- {horse:[-3.95,2.41,.97],wall:[[13.33,3.27]],gate:[0,-4.93],target:[10.27,3.69],path:[[0,-4.92],[0,-1.85],[-2.01,.21],[-6.67,.34],[-9.02,2.78],[-7.97,6.14],[-4.79,7.16],[-1.72,5.64],[1.02,2.14],[3.57,2.75],[4.24,6.32],[2.56,9.58],[4.75,10.15],[7.34,7.46],[9.07,5.13]],
-  pads:[[-2.46,-2.39],[-3.91,3.1],[-8.15,-2.24],[-6.49,4.09],[-5.81,9.97],[.7,6.74],[2.71,-.61],[6.82,3.55],[-.38,10.64],[4.06,13.1],[-11.52,4.44],[8.95,.45]]}
+// The mill, the orchard and the port have different switchbacks. They
+// have the same arch and plaza connections, so a run can pair any two.
+// Tower sites belong to the street, never to a fixed screen coordinate.
+const flanks=[
+ {name:'市集',path:[[14.4,-8.06],[14.4,-2.49],[16.72,1.1],[16.12,4.17],[13.94,5.35],[10.1,4.21],[8.2,5.9],[8.75,9.16],[7.49,11.28],[4.19,11.26]],
+  pads:[[12.1,1.5],[7.85,1.15],[12.61,7.88],[6.09,8.75],[7.06,14.39]]},
+ {name:'月桂园',path:[[14.4,-8.06],[14.4,-2.69],[15.34,.77],[13.51,2.43],[9.52,2.09],[8.17,4.61],[10.69,7.36],[10.81,9.12],[8.62,10.69],[5.61,9.56],[3.03,10.02]],
+  pads:[[12.42,-.34],[7.36,.46],[13.33,6.51],[7.32,7.55],[7.06,15]]},
+ {name:'港湾',path:[[14.4,-8.06],[14.4,-2.11],[12.47,.45],[12.21,2.87],[14.41,5.63],[13.21,7.89],[10.78,8.42],[8.19,6.86],[6.61,7.76],[6.34,10.91],[4.62,12.6],[2.2,12.02]],
+  pads:[[15.67,2.57],[8.47,1.25],[10.25,11.13],[9.98,4.55],[7.35,14.18]]}
 ]
-function makeRoute(i,map) {
- const {path,pads}=map.district=districts[i]
+const stronghold={horse:[-3.95,2.41,.97],wall:[[-3.28,19.12],[3.28,19.12]],gate:[0,-4.93],target:[0,19.42]}
+const centerStreet=[[0,-8.06],[0,-1.86],[-1.1,.41],[-4.97,1.74],[-5.21,4.65],[-2.93,5.63],[2.11,2.19],[5.1,3.34],[5.08,6.23],[1.36,7.56]]
+const keepWay=[[0,11.37],[-1.35,13.29],[-3.71,14.74],[-3.1,16.42],[0,17.35]]
+const keepPads=[[-2.63,-2.04],[2.41,-.46],[2.52,4.62],[-2.45,8.53],[4.6,12.91],[.92,15.03]]
+const siteCount=flanks[0].pads.length*2+keepPads.length
+function defensePlan(index){
+ const west=flanks[index],east=flanks[(index+1)%flanks.length]
+ const reflect=points=>points.map(([u,v])=>[-u,v])
+ const plaza=index===1?reflect(centerStreet):centerStreet
+ const tail=keepWay
+ const middle=keepPads.map(([u,v],j)=>[j<4&&index===1?-u:u,v])
+ middle[4]=[[4.15,12.9],[-5.08,12.43],[4.07,13.97]][index]
+ return {...stronghold,west,east,paths:[reflect(west.path),plaza,east.path],tail,
+  pads:[...reflect(west.pads),...middle.slice(0,5),...east.pads,middle[5]]}
+}
+function roadCurve(path){
  const curve=new THREE.CatmullRomCurve3(path.map(([u,v])=>{const [x,z]=court(u,v);return new V(x,0,z)}))
  const L=curve.getLength(), count=Math.ceil(L*5), pieces=curve.getSpacedPoints(count)
  const pos=(s,side=0)=>{
@@ -25,38 +40,79 @@ function makeRoute(i,map) {
   for(let j=0;j<=count;j+=2){const p=pieces[j],v=dist2(x,z,p.x,p.z);if(v<d){d=v;s=j*L/count}}
   return {d:Math.sqrt(d),s}
  }
- map.route={L,pos,near}
+ return {L,pos,near}
+}
+function makeRoute(i,map){
+ const layout=map.layout??0
+ const {paths,tail,pads}=map.district=defensePlan(layout)
+ const last=roadCurve(tail),branches=paths.map(p=>roadCurve([...p,tail[0]]))
+ // The branches share one physical stretch of street after the plaza.
+ // S measures distance travelled, independent of the length of the lane.
+ map.roads=[...branches,last]
+ map.routes=branches.map((branch,lane)=>({
+  lane,L:branch.L+last.L,
+  pos(s,side=0){
+   if(s>=branch.L)return last.pos(s-branch.L,side)
+   const p=branch.pos(s,side)
+   // Bring offset files to the same point at the junction without snapping.
+   const d=branch.L-s
+   if(side&&d<1.55){
+    const q=branch.pos(s),a=last.pos(0,side),b=last.pos(0)
+    const f=smooth(0,1.55,d)
+    p.x=lerp(q.x+a.x-b.x,p.x,f);p.z=lerp(q.z+a.z-b.z,p.z,f)
+   }
+   return p
+  },
+  near(x,z){
+   const a=branch.near(x,z),b=last.near(x,z)
+   return a.d<=b.d?a:{s:branch.L+b.s,d:b.d}
+  }
+ }))
  map.pads=pads.map(([u,v],id)=>{
   const [x,z]=court(u,v)
-  return {id,x,z,s:near(x,z).s}})
+  let best
+  for(const route of map.routes){
+   const point=route.near(x,z)
+   if(!best||point.d<best.d)best={...point,route,lane:route.lane}
+  }
+  return {id,x,z,...best}
+ })
 }
 function* decorateRoad(s,r,c,map) {
- const {L,pos}=map.route
  const sand=mulC(C(c.road),1.28)
- for(let d=0;d<L;d+=.32){
-  const {x,z,dir}=pos(d)
-  s.box(2.18,.095,.52,x,.001,z,mulC(sand,.39),{r:[0,dir,0],l:L_DIRT})
- }
- for(let k=-2;k<=2;k++){
-  yield
-  let d=r.range(0,.3)
-  while(d<L) {
-   const l=r.range(.38,.78),p=pos(d+l*.5,k*.4+r.range(-.025,.025))
-   s.box(.384,.112,l-.019,p.x,.026+r.range(0,.018),p.z,mulC(sand,r.range(.82,1.2)),{r:[0,p.dir,0],l:L_COBBLE,emis:.057})
-   d+=l
+ for(const {L,pos} of map.roads){
+  for(let d=0;d<L;d+=.32){
+   const {x,z,dir}=pos(d)
+   s.box(2.18,.095,.52,x,.001,z,mulC(sand,.39),{r:[0,dir,0],l:L_DIRT})
   }
+  for(let k=-2;k<=2;k++){
+   yield
+   let d=r.range(0,.3)
+   while(d<L) {
+    const l=r.range(.38,.78),p=pos(d+l*.5,k*.4+r.range(-.025,.025))
+    s.box(.384,.112,l-.019,p.x,.026+r.range(0,.018),p.z,mulC(sand,r.range(.82,1.2)),{r:[0,p.dir,0],l:L_COBBLE,emis:.057})
+    d+=l
+   }
+  }
+  yield
+  for(let d=0;d<L;d+=.58)for(const k of [-1,1]){
+   const p=pos(d,k*1.07)
+   s.box(.113,.121,.519,p.x,.039,p.z,mulC(stone,.81),{r:[0,p.dir,0],l:L_ROCK,emis:.12})
+  }
+  for(let d=0;d<L;d+=.31) for(const k of [-1,1]){
+   const p=pos(d,k*r.range(1.06,1.34))
+   s.rock(r.range(.046,.16),p.x,.043,p.z,r.pick([stone,sand,basalt]),{d:0})
+  }
+  yield
  }
- yield
- for(let d=0;d<L;d+=.58)for(const k of [-1,1]){
-  const p=pos(d,k*1.07)
-  s.box(.113,.121,.519,p.x,.039,p.z,mulC(stone,.81),{r:[0,p.dir,0],l:L_ROCK,emis:.12})
+ // Brass sun paving distinguishes the shared killing ground.
+ const [px,pz]=court(...map.district.tail[0])
+ s.cyl(1.86,.118,px,.071,pz,stone,{l:L_COBBLE,n:24})
+ for(const radius of [1.19,1.67])for(let i=0;i<24;i++){
+  const a=i*TAU/24
+  s.box(radius*.254,.055,.15,px+radius*Math.sin(a),.137,pz+radius*Math.cos(a),i%2?bronze:bone,{r:[0,a,0]})
  }
- for(let d=0;d<L;d+=.31) for(const k of [-1,1]){
-  const p=pos(d,k*r.range(1.06,1.34))
-  s.rock(r.range(.046,.16),p.x,.043,p.z,r.pick([stone,sand,basalt]),{d:0})
- }
- yield
- const bases=map.district.gate?new Soup():s
+ const bases=new Soup()
  for(const p of map.pads) {
   const {x,z}=p
   bases.cyl(1.31,.16,x,.058,z,basalt,{n:12,l:L_MASON})
@@ -69,8 +125,8 @@ function* decorateRoad(s,r,c,map) {
   for(const a of [PI/4,-PI/4])bases.box(.15,.027,1.12,x,.267,z,basalt,{r:[0,a,0]})
  }
  // Reveal construction sites with the towers once the gate sequence ends.
- map.bases=map.district.gate?solid(bases):null
- if(map.bases)map.group.add(map.bases)
+ map.bases=solid(bases)
+ map.group.add(map.bases)
 }
 function* promontory(s,r,c,map){
  const green=C(c.grass),soil=C(c.earth),rock=C(c.rock)
@@ -82,54 +138,23 @@ function* promontory(s,r,c,map){
    const a=i/N*2-1,b=j/N*2-1
    const x=a*islandSize+r.range(-.1,.1),z=b*islandSize+r.range(-.1,.1)
    const m=fbm(x*.29,z*.29,123), edge=Math.max(Math.abs(a),Math.abs(b))
-   const flat=map.chapter>0||Math.abs(x+z)<5.5||map.pads.some(p=>dist2(p.x,p.z,x,z)<1.9)
-   const h=flat?0:Math.min(.6,smooth(1.13,3,map.route.near(x,z).d)*Math.max(0,m-.26)*.86)
-   const y=-.06+.085*m+h-.25*smooth(.945,1,edge)
+   const y=-.06+.085*m-.25*smooth(.945,1,edge)
    const col=mulC(mixC(soil,green,smooth(.34,.64,m)),(.71+.55*m)*r.range(.85,1.03))
    grid[i][j]=[x,y,z,col]
    if(i&&j)s.quad(grid[i-1][j-1],grid[i-1][j],grid[i][j],grid[i][j-1],soil,L_DIRT,.93)
   }
  }
- s.box(26.27,2.7,26.3,0,-1.55,0,rock,{l:L_ROCK})
+ const edge=islandSize-.11,count=Math.ceil(edge*2/.65)
+ s.box(edge*2,2.7,edge*2,0,-1.55,0,rock,{l:L_ROCK})
  for(let k=0;k<4;k++){
-  for(let j=0;j<41;j++) {
+  for(let j=0;j<count;j++) {
    if(j%6===0)yield
-   const a=k*HPI, h=r.range(1.95,3.23),d=j*.65-13
-   const x=Math.sin(a)*13.14+Math.cos(a)*d,z=Math.cos(a)*13.14-Math.sin(a)*d
+   const a=k*HPI, h=r.range(1.95,3.23),d=(j/count*2-1)*edge
+   const x=Math.sin(a)*edge+Math.cos(a)*d,z=Math.cos(a)*edge-Math.sin(a)*d
    s.cyl(r.range(.78,1.28),h,x,-2.75+h/2,z,mulC(rock,r.range(.67,1.1)),{n:r.int(5,8),l:L_ROCK,rt:r.range(.54,.89),grad:[-1.3,.8,.38],r:[r.range(-.12,.12),r()*TAU,0]})
    s.rock(r.range(.29,.94),x,-.01,z,r.pick([rock,rock,soil]),{sq:.54})
    for(let m=0;m<3;m++)s.rock(r.range(.3,1.36),x+Math.sin(a)*r.range(.65,2.14),-2.44,z+Math.cos(a)*r.range(.65,2.13),rock,{d:0})
   }
- }
- const tree=(x,z,h,leaf)=>{
-  s.cyl(.11*h,h,x,.45*h,z,wood,{rt:.42,n:5,l:L_WOOD})
-  for(let j=0;j<4;j++){
-   const w=.31*h*(1-.16*j)
-   s.ico(w,x+r.range(-.07,.07),h*(.52+.26*j),z,r.pick([leaf,mulC(leaf,.7),mulC(leaf,1.24)]),{d:0,sc:[.65,1.97,.68],sway:.5+j*.17,grad:[-.5,.4,.51]})
-  }
- }
- for(let i=0;i<1380;i++){
-  if(i%100===0)yield
-  const x=r.range(-12.93,12.93),z=r.range(-12.98,12.98)
-  if(map.chapter>=1||Math.abs(x+z)<5.5||x+z< -6.8||(z< -7.4 && x> -9.3 && x<8.5)||map.pads.some(p=>dist2(p.x,p.z,x,z)<2.2))continue
-  const d=map.route.near(x,z).d
-  if(d<1.28)continue
-  if(i<320 && d>2.45 && ((x<-7.8&&z<3.5)||z<-8.4||(z>9.81&&x>7.7)||x>11.2)){
-   const blocking=map.pads.some(p=>{
-    const dx=x-p.x,dz=z-p.z
-    return dx*dx+dz*dz<11 || (Math.abs(dx-dz)<2.6 && dx+dz>0 && dx+dz<8)
-   })
-   if(blocking)continue
-   if((x+z<-12||z<-10)&&r.chance(.67)){
-    s.rock(r.range(1.12,2.6),x,.28,z,rock,{sq:r.range(1.15,map.chapter===1?3:1.7),grad:[-1,1,.51]})
-   }else if(r.chance(.52))tree(x,z,r.range(.96,2.96),mulC(green,.58))
-   continue
-  }
-  const scale=r.range(.08,.43),h=Math.max(0,(fbm(x*.29,z*.29,123)-.26)*.86*smooth(1.13,3,d))
-  if(r.chance(.39))s.rock(scale,x,h*.8,z,mulC(rock,r.range(.8,1.2)),{d:0})
-  else if(r.chance(.15)){
-   for(let j=0;j<6;j++)s.ico(scale*.7,x+r.range(-.3,.3),h+r()*.29,z+r.range(-.3,.3),r.chance(.19)?(C(0xdf7937)):green,{d:0,sway:.5})
-  }else for(let j=0;j<4;j++)s.cone(.045,r.range(.17,.48),x+r.range(-.12,.14),h+.1,z+r.range(-.13,.11),mulC(green,r.range(.67,1.52)),{n:3,sway:.48,r:[r.range(-.52,.51),r(),r.range(-.43,.44)]})
  }
 }
 function seaFloor() {
@@ -144,7 +169,7 @@ function seaFloor() {
  return solid(water,MAT.water,false)
 }
 function* createIsland(map){
- const i=map.chapter,c=VOYAGE[i],r=makeRng(4351+c.id)
+ const i=map.chapter,c=VOYAGE[i],r=makeRng(4351+c.id+map.layout*379)
  makeRoute(i,map)
  const land=new Soup()
  yield* promontory(land,r,c,map)
@@ -157,13 +182,12 @@ function* createIsland(map){
 function buildIsland(i){
  const c=VOYAGE[i],map=prepareIsland(i)
  soupRng=map.rng.clone()
- preferredIsland=(i+1)%VOYAGE.length
  // Cached scenery owns the doors and banners. Every run owns its towers,
  // soldiers and fire emitters, including the delayed fires in the finale.
  G.group=new THREE.Group()
  G.terrain=map.group
  R.scene.add(G.terrain,G.group)
- G.district=map.district;G.route=map.route;G.objective=map.objective
+ G.district=map.district;G.routes=map.routes;G.objective=map.objective
  G.bases=map.bases;G.doors=map.doors;G.bolt=map.bolt;G.standard=map.standard
  G.pads=map.pads.map(p=>({...p,kind:-1,level:0,guards:[]}))
  G.wallGuard=map.wallGuard.map(a=>({...a}))
@@ -171,7 +195,7 @@ function buildIsland(i){
  G.beacon=fires.get(map.beacon)
  G.burns=map.burns.map(({f,at})=>({f:fires.get(f),at}))
  LT.beaconPos=G.beacon
- LT.beaconBase=i===0?405:122;LT.beaconOn=1;LT.beaconLevel=1
+ LT.beaconBase=136;LT.beaconOn=1;LT.beaconLevel=1
  LT.envK=1;LT.envSrc=map.lamps
  // The horse and sea persist. Only their pose, visibility and palette change.
  if(!G.horse){
@@ -181,11 +205,11 @@ function buildIsland(i){
  }
  MAT.water.color.set(c.sea)
  // Ground cover and haze are part of the same terrain material, not overlays.
- const cover=[.08,.1,.13][i]
+ const cover=.13
  SH.uCover.value.set(cover,.55,.44,.22)
- SH.uCoverCol.value.copy(new V(...C([0x6c593d,0x49485c,0x9a4023][i])))
- R.mats.atmo.uniforms.uMist.value.set(-.3,.5,[.49,.7,.51][i],.1)
- LT.fill.color.set([0x42598d,0x495994,0xab4127][i])
+ SH.uCoverCol.value.copy(new V(...C(0x9a4023)))
+ R.mats.atmo.uniforms.uMist.value.set(-.3,.5,.51,.1)
+ LT.fill.color.set(0xab4127)
  LT.moon.position.set(14,44,-34); LT.moon.color.set(c.moon)
  LT.moon.intensity=1.61
  LT.hemi.color.set(0x8597cc)

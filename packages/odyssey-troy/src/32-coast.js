@@ -14,10 +14,29 @@ function fortress(town,r,c,map,fire){
   town.box(w+.19,.24,d+.29,u,h,v,stone,masonry)
   for(let i=0;i<Math.floor(w);i++)town.box(.59,.66,.42,u+i-(Math.floor(w)-1)*.5,h+.38,v+d/2-.11,stone,masonry)
  }
- const left=-17.5-gateV,right=17.5+gateV
+ const left=-12.68,right=12.68
  for(const side of [-1,1]){
   const start=gateU+side*4.37,end=side<0?left:right
   wall((start+end)/2,Math.abs(end-start),2.81,1.65,gateV)
+  // Smaller round-headed posterns flank the square principal gate.
+  const u=side*14.4
+  wall(u-side*2.48,1.59,3.26,2.16,gateV)
+  wall(u+side*2.56,1.86,3.26,2.16,gateV)
+  wall(side*18.01,1.45,2.31,1.48,gateV)
+  town.box(4.62,.47,1.66,u,3.34,gateV,basalt,masonry)
+  town.box(4.74,.18,1.91,u,3.65,gateV,bone,masonry)
+  for(let i=-4;i<=4;i++){
+   const a=i*.357
+   town.box(.599,.61,1.81,u+1.69*Math.sin(a),1.55+1.69*Math.cos(a),gateV,i===0?brass:stone,{r:[0,0,-a],l:L_MASON})
+  }
+  for(const k of [-1,1]){
+   const t=u+k*2.46
+   banner(town,t,3.27,gateV+1.21,.88,1.38,red)
+   const [x,z]=court(t,gateV)
+   town.cyl(.36,.36,t,3.47,gateV,bronze,{rt:1.42,...metal})
+   fire(x,3.65,z,.76)
+  }
+  for(let k=-1;k<=1;k++)town.box(.6,.54,.44,u+k,3.96,gateV+.58,stone,masonry)
  }
  for(const [u,h] of [[gateU-3.21,4.98],[gateU+3.21,4.98]]){
   const wide=2.76
@@ -76,7 +95,7 @@ function* districtLandmarks(land,r,c,map){
   map.fires.push(spec)
   return spec
  }
- const s=new Soup(),i=map.chapter,{target:[tu,tv]}=map.district
+ const s=new Soup(),{target:[tu,tv]}=map.district
  const [tx,tz]=court(tu,tv)
  map.objective={x:tx,z:tz}
  map.bolt=null;map.burns=[];map.doors=[];map.standard=null
@@ -124,87 +143,127 @@ function* districtLandmarks(land,r,c,map){
   banner(a,.48,2.43,1.62,.88,.69,red)
   s.merge(a,{p:[u,0,v],s:scale,ry:r.range(-.45,.45)})
  }
- // Only inside the walls is the ground paved throughout.
- if(i>0){
-  for(let u=-17;u<=17;u++)for(let v=-17;v<=17;v++){
-   if(v===-17&&u%8===0)yield
-   if(Math.abs(u)+Math.abs(v)>17||map.district.gate&&v< -5)continue
-   s.box(.993,.091,.993,u,-.042,v,mulC(C(c.road),r.range(.58,.78)),{l:i===1?L_MASON:L_COBBLE})
+ // The wall divides the Greek camp from the streets of Troy.
+ for(let u=-23;u<=23;u++){
+  if(u%8===0)yield
+  for(let v=-5;v<=23;v++){
+   if(Math.abs(u)+Math.abs(v)>23)continue
+   s.box(.993,.091,.993,u,-.042,v,mulC(C(c.road),r.range(.52,.74)),{l:L_COBBLE})
   }
  }
  yield
- if(map.district.gate)fortress(s,r,c,map,fire)
+ fortress(s,r,c,map,fire)
  yield
- if(i===0){
-  for(const [u,v,k] of [[-10.1,-6.24,1],[-6.3,-8.6,1.1],[-2.72,-10.41,1.13]])tent(u,v,k)
-  for(let j=0;j<5;j++){
-   const u=-9+j*1.61,v=-5.38+.47*Math.cos(j)
-   s.box(1.16,.66,.83,u,.36,v,wood,timber)
-   s.box(.081,.69,.86,u-.32,.36,v,bronze)
-   if(j===1)flame(u,v,.71,.7)
+ const shrine=map.layout===1?-1:1
+ s.merge(temple(1.07,C(0x953d29)),{p:[shrine*7.98,0,-10.81],ry:-shrine*.19})
+ for(const side of [-1,1]){
+  if(side!==shrine){
+   tent(side*6.79,-9.46,1.13)
+   tent(side*10.68,-8.91,.91)
+   tent(side*5.61,-13.93,.92)
   }
-  // First line of defence, with the siege road running below it.
-  for(let j=0;j<11;j++){
-   const u=.09+j
-   s.box(.991,2.63,1.67,u,1.29,-5.59,stone,masonry)
-   s.box(1,.19,1.91,u,2.64,-5.59,bone,masonry)
-   s.box(.52,.71,.42,u,3.07,-4.96,stone,masonry)
-   if(j%3===0)banner(s,u,2.57,-4.71,.84,1.42,trojan)
+  tent(side*3.53,-17.68,.79)
+  for(let j=0;j<3;j++){
+   const x=side*(3.28+j*.98)
+   s.box(.92,.78,.77,x,.39,-8.34,wood,timber)
+   for(const d of [-.25,.25])s.box(.074,.83,.83,x+d,.4,-8.34,bronze)
   }
-  for(let j=0;j<16;j++){
-   const u=-12+j*1.2
-   for(let k=-2;k<=2;k++)s.box(1.167,.1,.74,u,.012,-1.37+k*.751,mulC(C(c.road),r.range(.61,.89)),{l:L_DIRT})
+  brazier(2.31*side,-7.04);lamp(2.31*side,-6.85,3.22,41)
+ }
+ // Fires belong to individual houses and are lit only in the fall scene.
+ for(const [u,v,h,t] of [[-5.73,-2.48,2.43,14.21],[5.73,-2.48,2.65,15.62],[9.59,-2.48,3.25,17.38],[-9.59,-2.48,2.86,18.1]]){
+  dwelling(u,v,2.73,2.24,h,u<0?C(0xb94e2f):C(0xb23b25),u<0?.07:-.07,t)
+ }
+ lamp(-.64,2.68,3.67,24)
+ yield
+ function cypress(u,v,h){
+  s.cyl(.093,h*.45,u,h*.22,v,wood,timber)
+  const leaf=r.pick([C(0x3f5939),C(0x496347),C(0x788247)])
+  s.cyl(.28,h*.46,u,h*.43,v,leaf,{n:7,rt:1.64})
+  s.cone(.5,h*.53,u,h*.89,v,mulC(leaf,1.17),{n:7})
+ }
+ function stall(u,v,side){
+  const cloth=r.pick([red,C(0x2e7b82),C(0xc67b34)])
+  const t=new Soup()
+  for(const x of [-.94,.94])for(const z of [-.58,.58])t.cyl(.055,1.43,x,.72,z,wood,timber)
+  for(let i=-3;i<=3;i++){
+   const dye=i%2?cloth:bone
+   t.box(.316,.08,1.71,.315*i,1.45,0,dye,{r:[.11,0,0],l:L_CLOTH})
+   t.box(.316,.28,.08,.315*i,1.23,.81,dye,{l:L_CLOTH})
   }
-  for(let j=0;j<3;j++)column(s,-12+j*.86,0,4.66,.23,1.59-j*.39,true)
-  for(let j=0;j<4;j++)s.cyl(2.74-j*.22,.32,tu,.15+j*.3,tv,j===2?bronze:stone,{n:10,...masonry})
-  for(let j=0;j<8;j++){
-   const a=j*PI/4
-   column(s,tu+Math.sin(a)*1.53,1.17,tv+Math.cos(a)*1.53,.236,2.68)
-   if(j%2===0)banner(s,tu+Math.sin(a+.4)*1.72,3.84,tv+Math.cos(a+.4)*1.72,1,1.93,trojan,a+.4)
+  t.box(2.03,.66,.65,0,.33,.39,wood,timber)
+  for(let i=0;i<13;i++)t.ico(.13,r.range(-.88,.88),.75,r.range(.16,.6),i%3?brass:red)
+  s.merge(t,{p:[u,0,v],ry:side*.38})
+ }
+ function fountain(u,v){
+  s.cyl(1.19,.39,u,.21,v,stone,{...masonry,n:12})
+  s.cyl(.96,.066,u,.41,v,C(0x338b98),{emis:.37,n:12})
+  s.cyl(.29,1.03,u,.74,v,bronze,{rt:.66,...metal})
+  s.cyl(.59,.19,u,1.27,v,bone,{n:10,rt:1.31})
+  s.ico(.21,u,1.49,v,brass)
+ }
+ // Populate the space between curves. Props never occupy a road or a site.
+ const placed=[]
+ function clear(u,v,size){
+  if(Math.abs(u)+Math.abs(v)+size*1.42>23.8||v-size<-.92)return false
+  const [x,z]=court(u,v)
+  if(map.roads.some(road=>road.near(x,z).d<size+1.26)||
+     map.pads.some(p=>dist2(x,z,p.x,p.z)<(size+1.4)**2)||
+     placed.some(p=>dist2(x,z,p.x,p.z)<(size+p.size+.2)**2))return false
+  placed.push({x,z,size})
+  return true
+ }
+ for(const [side,flank] of [[-1,map.district.west],[1,map.district.east]]){
+  const market=flank===flanks[0],orchard=flank===flanks[1]
+  const sites=[]
+  for(let v=1;v<15;v+=1.1)for(let a=7.1;a<22;a+=1.26)sites.push({u:side*a,v,weight:r.range(0,1)})
+  sites.sort((a,b)=>a.weight-b.weight)
+  let details=0
+  for(const {u,v} of sites){
+   if(!clear(u,v,1.31))continue
+   if(market)stall(u,v,side)
+   else if(orchard&&!details)fountain(u,v)
+   else if(orchard){
+    s.cyl(1.18,.32,u,.16,v,stone,{...masonry,n:8})
+    for(const x of [-.63,0,.63])cypress(u+x,v+.28*Math.cos(x*5),x?1.27:2.4)
+   }else dwelling(u,v,1.84,1.52,r.range(1.28,1.94),C(0x377085),side*.12)
+   details++
   }
-  s.cyl(1.22,2.8,tu,2.48,tv,basalt,masonry)
-  for(let j=0;j<3;j++)s.cyl(1.97-j*.16,.25,tu,4.05+j*.24,tv,j===1?bronze:bone,{n:12,...masonry})
-  s.cyl(1.1,.75,tu,4.87,tv,bronze,{rt:1.5,n:12,...metal})
-  lamp(-6,-4.2,2.72,85);lamp(.27,-5,3,91);lamp(-7,7.7,3,41)
- }else if(i===1){
-  s.box(9.98,.73,5.6,1.64,.37,-8.62,basalt,masonry)
-  s.merge(temple(1.43,trojan),{p:[1.64,.73,-8.62],ry:0})
-  for(let j=0;j<6;j++)s.box(6.87,.129*(j+1),.56,1.64,.064*(j+1),-3.21-j*.52,stone,masonry)
-  for(const u of [-10.41,-8.85,-7.28,-5.69,-4.12])column(s,u,0,-6.92,.33,3.67)
-  s.box(7.48,.35,1.12,-7.25,3.98,-6.92,stone,masonry)
-  for(const u of [-1.91,5.09]){brazier(u,-4.85);lamp(u,-4.42,2.36,127)}
-  for(const side of [-1,1])column(s,tu+side*1.34,0,tv,.347,4.84)
-  s.box(3.99,.36,1.47,tu,5.02,tv,wood,timber)
-  s.cyl(.11,1.32,tu,4.18,tv,brass,metal)
-  s.cyl(1.03,1.66,tu,3.37,tv,bronze,{rt:.5,...metal})
-  s.cyl(1.14,.21,tu,2.51,tv,brass,metal)
-  s.ico(.31,tu,2.26,tv,brass)
-  lamp(tu-1.44,tv+1.5,2.35,58)
- }else{
-  // The view in the last chapter faces out of Troy. The army waits
-  // beyond the wall; the houses and the water tunnel are on the near side.
-  for(const [u,v,h,t] of [[-5.55,-2.3,2.41,14.21],[5.66,-1.69,2.65,15.62],[9.42,-2.28,3.13,17.38],[-12.07,.28,2.44,18.1],[12.68,.55,2.37,19.93]])dwelling(u,v,2.83,2.43,h,red,u<0?.34:-.38,t)
-  for(const side of [-1,1]){
-   brazier(2.31*side,-7.04);lamp(2.31*side,-6.85,3.22,41)
+  for(const {u,v} of sites){
+   if(!clear(u,v,.54))continue
+   if(market&&r()<.49){
+    s.box(.89,.65,.65,u,.34,v,wood,timber)
+    s.box(.68,.51,.53,u,.96,v,bronze,timber)
+   }else if(orchard||r()<.47)cypress(u,v,r.range(1.58,2.86))
+   else{
+    s.cyl(.43,.86,u,.48,v,wood,timber)
+    for(const y of [.21,.69])s.cyl(.448,.072,u,y,v,bronze,metal)
+   }
   }
-  lamp(-.64,2.68,3.67,21)
-  const exit=new Soup()
-  exit.box(4.81,2.63,2.41,0,1.19,-.83,basalt,masonry)
-  exit.box(2.38,2.57,.29,0,1.22,.46,dark)
+  lamp(side*14.4,-3.51,2.84,42);lamp(side*10.7,6,2.73,28)
+  yield
+ }
+ // The inner bastion, with blue standards on both sides of the last arch.
+ s.box(4.87,3.21,2.19,tu,1.55,tv,basalt,masonry)
+ for(const side of [-1,1]){
+  s.box(1.23,3.17,2.42,tu+side*1.77,1.6,tv,stone,masonry)
+  banner(s,tu+side*1.7,2.98,tv+1.26,.87,1.84,trojan)
+ }
+ for(const k of [-1,1]){
+  s.box(2.31,1.27,.14,tu,.63,tv+k*1.12,dark)
+  s.cyl(1.16,.18,tu,1.25,tv+k*1.12,dark,{n:14,r:[PI*.5,0,0]})
   for(let j=-4;j<=4;j++){
-   const a=j*.372
-   exit.box(.64,.64,.6,1.52*Math.sin(a),1.16+1.52*Math.cos(a),.63,stone,{r:[0,0,-a],l:L_MASON})
+   const a=j*PI/9
+   s.box(.474,.48,.49,tu+1.34*Math.sin(a),1.29+1.34*Math.cos(a),tv+1.12*k,stone,{r:[0,0,-a],l:L_MASON})
   }
-  for(const k of [-1,1])exit.box(.62,1.37,.66,k*1.57,.69,.61,stone,masonry)
-  for(let j=0;j<4;j++)exit.box(1.67,.08,.51,0,.088,1+j*.53,C(0x265162),{emis:.07})
-  for(const k of [-1,1])exit.box(.24,.31,2.27,k*.94,.142,1.84,stone,masonry)
-  s.merge(exit,{p:[tu,0,tv],ry:-.81})
  }
- yield
+ s.box(5.11,.24,2.58,tu,3.26,tv,bone,masonry)
+ s.cyl(.72,.71,tu,3.7,tv,bronze,{rt:1.38,...metal})
+ lamp(tu,tv-1.6,4.18,63)
  // A permanent manned parapet guarantees a source for volleys after
  // the last buildable arrow tower is sold or stunned.
  map.wallGuard=map.district.wall.map(([u,v])=>{
-  const h=i===0?4.01:3.22
+  const h=3.22
   s.cyl(1.14,h,u,h*.5,v,stone,{n:10,...masonry})
   s.cyl(1.23,.23,u,h-.42,v,basalt,{n:10,...masonry})
   s.cyl(1.29,.21,u,h,v,bone,{n:10,...masonry})
@@ -215,9 +274,8 @@ function* districtLandmarks(land,r,c,map){
   banner(s,u,h-.29,v+1.22,1.15,1.91,trojan)
   return placeActor(extra({ally:true,archer:true,size:1.02}),u,v,-.42,h+.12)
  })
- const top=[5.24,4.92,3.04][i]
- map.beacon=flame(tu,tv,top,i===0?1.78:.78)
- map.beacon.smoke=i===0?2.58:.84
+ map.beacon=flame(tu,tv,4.08,1.19)
+ map.beacon.smoke=1.15
  s.cyl(.067,3.14,tu-1.82,1.63,tv+.61,wood)
  banner(s,tu-1.43,3.19,tv+.62,.94,1.14,trojan)
  yield

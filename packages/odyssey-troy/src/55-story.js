@@ -18,73 +18,31 @@ function deploySiege(){
  const {horse:[u,v,scale]}=G.district
  G.horse.rig.scale.setScalar(scale)
  G.horse.u=u;G.horse.v=v;G.horse.k=scale
- G.contact=G.route.L-.26
  G.epilogue=false;G.sceneTime=0;G.intro=true;G.extras=[];G.king=null
  G.citizens=[];G.greeks=[];G.raiders=[]
- if(G.chapter===finalChapter){
-  G.king=extra({king:true,size:1.31})
-  G.odysseus=extra({captain:true,size:1.19})
-  G.raiders=Array.from({length:G.raidSurvivors?Math.max(0,G.raidSurvivors.length-1):5},()=>extra({type:0,size:.98}))
-  G.raidSurvivors=null
-  // Two sword ranks, followed by two torch ranks. The same actors wait
-  // outside and enter the city, so nobody appears inside the gate.
-  for(let j=0;j<8;j++)G.greeks.push(extra({raider:j<4,type:j<4?0:4,size:1}))
- }
+ G.king=extra({king:true,size:1.31})
+ G.odysseus=extra({captain:true,size:1.19})
+ G.raiders=Array.from({length:G.raidSurvivors?Math.max(0,G.raidSurvivors.length-1):3},()=>extra({type:0,size:.98}))
+ G.raidSurvivors=null
+ // Two sword ranks, followed by two torch ranks. The same actors wait
+ // outside and enter the city, so nobody appears inside the gate.
+ for(let j=0;j<8;j++)G.greeks.push(extra({raider:j<4,type:j<4?0:4,size:1}))
  for(let j=0;j<10;j++)G.citizens.push(extra({civil:true,cloth:j%3,size:.92+(j%2)*.07}))
- G.watcher=extra({ally:true,archer:true,size:1.08})
- const [tu,tv]=G.district.target
- placeActor(G.watcher,tu-2.19,tv+.53,-1.07)
- G.cinematic=[]
- if(G.chapter===0){
-  for(let j=0;j<11;j++)G.cinematic.push(extra({type:j%3===0?1:0,pusher:j<3}))
- }
- if(G.horse.ropes){
-  G.horse.ropes.removeFromParent()
-  G.horse.ropes.geometry.dispose()
-  G.horse.ropes=null
- }
  positionStory(0)
 }
 function positionStory(t){
- const h=G.horse,n=G.chapter,final=n===finalChapter
+ const h=G.horse
  const [x,z]=court(h.u,h.v)
  h.rig.position.set(x,.115,z)
  for(const m of h.wheels)m.rotation.z=0
  h.lid.rotation.x=0;h.steps.visible=false
  // The two winches already raised the bolt. Do not close or open it again.
- G.door=final?1:0
+ G.door=1
  for(const {m,side} of G.doors)m.rotation.y=side*G.door*1.57
- if(G.bolt)G.bolt.visible=!final
- if(G.standard)G.standard.scale.y=final?Math.max(.001,1-G.door):1
+ if(G.bolt)G.bolt.visible=false
+ if(G.standard)G.standard.visible=false
  G.extras.length=0
- if(n===0)siegeTrain(h.u-5.32*(1-smooth(.12,5.84,t)),t)
- if(final)fallOfTroy(t)
-}
-function siegeTrain(u,t){
- const h=G.horse,retreat=G.epilogue
- const [x,z]=court(u,h.v)
- h.rig.position.set(x,.115,z)
- for(const wheel of h.wheels)wheel.rotation.z=(h.u-u)/.76
- G.extras.length=0
- for(const [j,a] of G.cinematic.entries()){
-  if(!retreat&&!G.intro&&j>2)continue
-  const side=(j%2?1:-1),row=Math.floor((j-3)/2)
-  const du=j<3?-3.27:(row<2?3.42+row*1.21:-.52-(row-2)*1.22)
-  const dv=j<3?(j-1)*.86:side*(row<2?.84:1.97)
-  const run=retreat?sat((t-.09*(j%4))/3.86):0
-  if(run>=1)continue
-  placeActor(a,lerp(u+du,-14.7,run),h.v+dv+run*side*.56,run>0?-HPI:HPI)
-  a.rest=!G.intro&&Math.abs(u-h.u)>=3.2
-  a.walk=(u-14*run)*4.16+j*.67
-  a.push=a.pusher&&!retreat
-  G.extras.push(a)
- }
-}
-function withdraw(){
- closeMenu()
- G.epilogue=true;G.intro=true;G.sceneTime=0;G.duration=5.1
- G.deaths=[];G.shots=[]
- siegeTrain(G.horse.u+3.21,0);syncHUD()
+ fallOfTroy(t)
 }
 // Follow a timed path in gate coordinates. Deriving stride from distance
 // keeps the walk continuous at turns and allows an exact seek on skip.
@@ -104,7 +62,7 @@ function gateMarch(a,t,path){
 function fallOfTroy(t){
  const k=G.king,spy=G.odysseus
  // Pick up on the city side of the open arch. Only those who survived the
- // night can hold the captured entrance. A direct chapter start assumes six.
+ // night can hold the captured entrance. A direct chapter start assumes four.
  if(t<10.82){
   gateMarch(spy,t,[[0,-1.61,-.73],[4.1,-1.02,-3.27],[6.2,-1.02,-3.27],
    [7.31,-1.05,.18],[8.05,-1.62,1.13],[10.82,-9.24,1.61]])
@@ -163,54 +121,38 @@ function fallOfTroy(t){
  }
  for(const {f,at} of G.burns)f.on=smooth(at,at+.68,t)
 }
-function evacuation(){
+// The first breach ends the defensive battle. Resume the film at the
+// exact frame before the first house catches fire, including on skip.
+function fallSequence(){
  closeMenu()
- G.epilogue=true;G.intro=true;G.sceneTime=0
- // Clear the last combat frame before time stops for the evacuation shot.
- G.deaths=[];G.shots=[]
- G.survivors=Array.from({length:G.lives},(_,i)=>extra({civil:true,cloth:i%3,size:.92+.085*(i%2)}))
- G.duration=4.5+G.lives*.31
- moveRefugees(0);syncHUD()
-}
-function moveRefugees(t){
- G.extras=[G.watcher]
- for(const [i,a] of G.survivors.entries()){
-  const age=t-i*.31
-  if(age<0||age>3.82)continue
-  march(a,age,0,3.82,3.51+(i%3)*.44,9.94+(i%2)*.84,9.84,4.19)
-  a.y=.15-1.19*smooth(3.34,3.83,age)
-  G.extras.push(a)
- }
+ G.epilogue=true;G.intro=true;G.sceneTime=G.level.duration
+ G.shots=[];G.deaths=[];G.units=[];G.incoming=[]
+ G.hover=G.selected=null;G.gap=0
+ positionStory(G.sceneTime)
+ sfx('fire')
+ syncHUD()
 }
 function startDefense(){
- if(!G.intro)return
- if(G.epilogue){
-  G.intro=false;G.epilogue=false;G.extras=G.king?[G.king]:[];finish(true);return
- }
- G.sceneTime=VOYAGE[G.chapter].duration
+ if(!G.intro||G.phase!=='play')return
+ G.sceneTime=G.epilogue?G.level.outro:G.level.duration
  positionStory(G.sceneTime)
- G.intro=false;G.paused=false
- G.extras=G.king?[G.king]:[]
+ G.paused=false;G.intro=false
+ if(G.epilogue){
+  G.epilogue=false;finish(false)
+  return
+ }
+ G.extras=[placeActor(G.king,G.layout===1?-2.52:2.52,-2.58,.25)]
  nextWave()
- // The first waves approach the wall or pass through the captured gate.
- if(G.chapter===0){siegeTrain(G.horse.u,0);for(let j=0;j<5;j++)spawn(G.incoming.shift(),8-j*1.51)}
- else for(let j=0;j<3;j++)spawn(G.incoming.shift(),3-j*1.41)
+ // Three separate formations enter together. Their reinforcements alternate.
+ for(let j=0;j<3;j++)spawn(G.incoming.shift(),1.56)
  homeView(true);syncHUD()
 }
 function advanceStory(dt){
- const before=G.sceneTime,t=G.sceneTime+=dt
- if(G.epilogue){
-  if(G.chapter===0)siegeTrain(G.horse.u+3.21,t)
-  else moveRefugees(t)
-  if(t>=G.duration)startDefense()
-  return
- }
- positionStory(t)
- if(G.chapter===finalChapter){
-  if(before<8.4&&t>=8.4)sfx('horn')
-  if(before<13.51&&t>=13.51)sfx('fire')
- }
- if(t>=VOYAGE[G.chapter].duration)startDefense()
+ const before=G.sceneTime,end=G.epilogue?G.level.outro:G.level.duration
+ G.sceneTime=Math.min(end,before+dt)
+ positionStory(G.sceneTime)
+ if(before<8.4&&G.sceneTime>=8.4)sfx('horn')
+ if(G.sceneTime>=end)startDefense()
 }
 function gatePoint(y){
  const [x,z]=court(...G.district.gate)
@@ -226,22 +168,19 @@ function breach(e){
 }
 // The same camera and physical models are used in the story and in battle.
 function storyShot(){
- const n=G.chapter,t=G.sceneTime,f=sat(t/VOYAGE[n].duration)
- // u, v, target height, view height, elevation and yaw relative to the city
- if(G.epilogue)return n===0?[-2.47,-1,2.98,17.1-.63*t,.42,0]:[8.66,4.99,1.1,11.8,.46,-.45]
- if(n===0)return [-8.34+6.15*f,-1.06,3.07,14.57+5.3*f,.42+.11*f,-.11+.11*f]
+ const t=G.sceneTime
  // The king, his columns and the open gate share the establishing shot.
  if(t<4.1){
   const approach=smooth(0,4.6,t)
   return [0,-9.92+.79*approach,2.19,14.36-2.44*approach,.394+.076*approach,PI+.417+.294*approach]
  }
  if(t<8.43)return [.21,-3.59,1.69,10.76,.39,-.29+.049*(t-4.1)]
- if(t<13.52){
+ if(t<G.level.duration){
   // Track the commander through the arch. Rise above the street only
   // when the crest has cleared the lintel in the camera's sight line.
   const pull=smooth(8.43,13.52,t),depth=(G.king.x+G.king.z)*Math.SQRT1_2
   return [0,depth,lerp(1.83,1.58,pull),lerp(10.76,13.71,pull),.061+.364*smooth(9.48,13.52,t),0]
  }
- const zoom=smooth(13.52,22.7,t)
+ const zoom=smooth(G.level.duration,G.level.outro,t)
  return [zoom*1.27,1.05+zoom*1.37,1.23,14.16+zoom*11.75,.46+zoom*.21,.13*(1-zoom)]
 }
