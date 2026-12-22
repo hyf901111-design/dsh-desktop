@@ -12369,7 +12369,7 @@ function createStage(canvas) {
     c.save()
     if(hasBow(u)&&!u.inside&&!u.threshold){
       c.setLineDash([5,6])
-      rangeRing(c,u,captainReach(power),draw?'#ffdf80ef':'#ffe0a18c')
+      if(power>0)rangeRing(c,u,captainReach(power),'#ffdf80ef')
       rangeRing(c,u,MIN_BOW_RANGE,'#ff936dbe')
       c.setLineDash([])
     }
