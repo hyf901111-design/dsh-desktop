@@ -17,14 +17,14 @@
 5. 旧自签名身份备份位于 `/Users/heyafeng/Documents/Sherlock Release Backup/Sherlock-Desktop-Update-Signing-8B8FCCFB.p12`；密码存于 macOS 钥匙串，service 为 `Sherlock Update Signing P12 Backup Password`，account 为 `Sherlock Release Backup`。
 6. 先上传并验证不可变版本资源。再写入一份 R2 生效记录 `channels/desktop-stable.json`，同时切换所有正式更新源和 macOS 稳定下载。
 7. 不丢弃、覆盖或顺手提交用户的无关改动；禁止 `git add -A`、强推和直接推送上游 `origin/main`。正式构建必须从干净的本地 `main` 提交执行，且不得遗漏其他本地分支中准备发布的提交。
-8. 三端验收绑定同一版本与提交。Windows 必须通过真实可信的 Authenticode 验签。Linux 归档包含对应架构的 AppImage、Debian 包和更新清单。
+8. 三端验收绑定同一版本与提交。Windows 必须通过真实可信的 Authenticode 验签。Linux 归档包含对应架构的 AppImage 和更新清单。
 9. 两个 generic 更新通道及手工嵌入的 `app-update.yml` 必须设置 `useMultipleRangeRequest: false`，以单段 Range 传输差分数据，避免 CDN 多段响应格式差异导致全量回退。保留 updater 的旧包缓存和 SHA-512 校验；没有缓存、旧 blockmap 不可用或差分校验失败时，仍由更新器安全回退全量下载。此客户端配置只对安装了该配置的新客户端生效，不能追溯修改已发布客户端。
 10. 已安装 0.6.3 的用户长期走旧证书兼容 feed；新下载用户走 Developer ID 公证 feed。每次发布都必须维护两套签名 ZIP，除非未来另行实现并真实验证签名迁移安装器。
 11. R2 采用滚动版本保留：新版本全部公开验证成功后，只删除 `releases/v*` 中版本号最早的一个目录。禁止删除 `latest/`、`notarized/latest/`、`download/`、当前版本或一次删除多个旧版本；发布或公开验证失败时禁止清理旧版本。
 
 macOS 稳定下载地址为 `https://updates.evanarts.com/download/EWork-Odyssey-mac-arm64.dmg`，旧下载地址继续可用。下载 Worker 从同一生效记录找到不可变的正式 DMG。首发之前读取原有 DMG 和更新清单。每次发布检查 HEAD、Range/206、文件名和 no-store 缓存策略。 验证更新清单时，同时请求原地址及 electron-updater 实际使用的带 `?noCache=…` 地址，两者应返回相同状态、版本和 Worker 路由标记。两个稳定 DMG 地址的带参数请求也应返回同一安装包。
 
-Windows 和 Linux 的统一下载页为 [EWork Odyssey 下载](https://updates.evanarts.com/download/ework-odyssey)。Linux x64 和 ARM64 各自的 AppImage 与 Debian 固定入口跟随桌面版本生效记录。Windows x64 固定入口跟随已启用的稳定通道，开发预览期间跟随已发布的 Windows 预览清单。固定入口沿用 `no-store` 和单段 Range，呈现 `ework-odyssey-` 文件名。历史版本文档里的下载地址仍指向相应版本归档。发布后核对统一页、固定入口的文件名和版本，并比较新旧入口的安装包校验值。
+Windows 和 Linux 的统一下载页为 [EWork Odyssey 下载](https://updates.evanarts.com/download/ework-odyssey)。Linux x64 和 ARM64 各自的 AppImage 固定入口跟随桌面版本生效记录。Windows x64 固定入口跟随已启用的稳定通道，开发预览期间跟随已发布的 Windows 预览清单。固定入口沿用 `no-store` 和单段 Range，呈现 `ework-odyssey-` 文件名。历史版本文档里的下载地址仍指向相应版本归档。发布后核对统一页、固定入口的文件名和版本，并比较新旧入口的安装包校验值。
 
 ## 升级验证范围（用户要求，2026-09-07）
 
@@ -168,7 +168,7 @@ hdiutil verify dist-notarized/sherlock-mac-arm64.dmg
 
 在每台原生构建机检出第 2 节确认的同一个 Git 提交，安装锁定依赖并确认工作区干净。由包装脚本记录源码提交、版本和刚产出文件的 SHA-512。macOS 用下面的包装命令代替第 3 节开头的 `./script/build_and_run.sh --formal`，完成构建后继续执行该节的签名检查。
 
-从 2.0.2 起，Linux x64 与 ARM64 均须纳入正式发布。ARM64 在原生 Linux ARM64 环境安装 libcap-dev、libselinux1-dev 和通用构建依赖。两种架构分别核对 AppImage 与 Debian 入口、原生终端和更新清单，保留 ARM64 升级基线。
+从 2.0.2 起，Linux x64 与 ARM64 均须纳入正式发布。ARM64 在原生 Linux ARM64 环境安装 libcap-dev、libselinux1-dev 和通用构建依赖。两种架构分别核对 AppImage 入口、原生终端和更新清单，保留 ARM64 升级基线。
 
 在 Linux 和 Windows 构建机将 `SHERLOCK_PLUGIN_PROFILE_SOURCE` 指向同一份已校验的便携插件源码，并设定 `SHERLOCK_PLUGIN_PROFILE_SOURCE_KIND=portable`。Linux x64 正式构建使用 `EWORK_LINUX_VOICE_UOS_SYSROOT` 构建适配 glibc 2.28 的语音助手和 Bubblewrap。用 `EWORK_LINUX_CUA_UOS_ARCHIVE` 指定在 UOS x64 上从 `cua-driver-rs-v0.67.0` 源码构建的 `.tar.gz`，将可执行文件以 `cua-driver` 文件名归档，并通过 `EWORK_LINUX_CUA_UOS_SHA256` 传入归档哈希。升级 Cua Driver 时应同时重新构建并在 glibc 2.28 的 UOS 上复测电脑控制。
 
@@ -210,7 +210,7 @@ node scripts/desktop-release-cohort.mjs --target linux-arm64 --output /absolute/
 
 - 普通新对话分别选 Kimi 和另一个模型。确认两次请求都走 Harness，并以 EWork Odyssey Agent 自我介绍。
 - 检查涉及磨砂效果的实际菜单和本版变更的功能板块。Linux 和 Windows 检查侧栏收起、三色按钮、系统全屏和应用图标。
-- 涉及离线研究语音、电脑控制和 Next.js 本地构建预览时，按安装后的真实入口执行。在 UOS x64 上检查兼容运行时，在 Windows 上检查实际 NSIS 安装后的组件。Linux 如同时发 AppImage 和 Debian 包，两个入口都要验证。
+- 涉及离线研究语音、电脑控制和 Next.js 本地构建预览时，按安装后的真实入口执行。在 UOS x64 上检查兼容运行时，在 Windows 上检查实际 NSIS 安装后的组件。Linux 使用 AppImage 验证两个架构的主界面与升级路径。
 
 将各构建目录的文件与 `desktop-build-*.json` 汇总到同一发布目录。把验收记录放在该目录之外。每个 `buildReceiptSha512` 是对应收据文件的十六进制 SHA-512，例如 `shasum -a 512 desktop-build-windows-x64.json`，或 Windows 的 `(Get-FileHash desktop-build-windows-x64.json -Algorithm SHA512).Hash.ToLowerInvariant()`。验收 JSON 使用以下字段，替换示例值并填写真实证据路径或链接：
 
@@ -233,7 +233,7 @@ node scripts/desktop-release-cohort.mjs --target linux-arm64 --output /absolute/
 
 按 `config/sherlock-stable-download-worker.toml` 提前部署下载 Worker，可与正式发版分开执行。部署前备份当前 Worker 版本，确认两份 macOS 更新清单和现有 R2 对象字节一致。部署后确认现有 macOS 版本、更新清单和 DMG/ZIP 单段 Range 保持一致；Windows、Linux 能路由到 Worker 并返回带 `x-sherlock-release-route: r2` 的 404，直到首批正式更新生效。首发准备阶段保持生效记录和版本资源未写入。
 
-Windows 更新源为 `/latest/latest.yml`。Linux x64 更新源为 `/latest/latest-linux.yml`，ARM64 为 `/latest/latest-linux-arm64.yml`。Windows 校验 Authenticode；Linux AppImage 通过客户端内更新，使用 HTTPS、单段 Range 和 SHA-512。Debian 从同架构更新源打开版本化 `.deb`，用系统包管理器覆盖安装。带手动安装通知标记的早期 Windows 预览用户首发时换装正式签名包。
+Windows 更新源为 `/latest/latest.yml`。Linux x64 更新源为 `/latest/latest-linux.yml`，ARM64 为 `/latest/latest-linux-arm64.yml`。Windows 校验 Authenticode；Linux AppImage 通过客户端内更新，使用 HTTPS、单段 Range 和 SHA-512。从 2.0.5 起，Linux 只发布 AppImage。旧 Debian 安装用户须从下载页手动切换，清单不得包含 Debian 安装包。带手动安装通知标记的早期 Windows 预览用户首发时换装正式签名包。
 
 变更打包布局或压缩策略后，上传前对各差分通道使用上一版已发布的真实安装包和本次最终候选包，按[三端差分打包与首次切换检查](sherlock-differential-packaging.md)进行本地分段下载和重组校验。分别记录首次切换和连续使用新布局的下载量。
 
@@ -260,7 +260,7 @@ cat "$sherlock_release_tmp/cloudflare-upload-plan.json"
 
 ## 5. 公开更新源验证
 
-分别获取两个 macOS、Windows 和本次发布所覆盖的每个 Linux 架构更新源，确认版本完全相同、无缓存或需要重新验证，以及每项安装包大小和 SHA-512 与发布归档一致。针对 Windows NSIS、每个 Linux 架构的 AppImage 和 Debian 安装包验证 HEAD、单段 `Range: bytes=0-0` 返回 206 和不可变缓存。Debian 下载地址必须来自相应架构 feed 中的版本化 `.deb` 条目。已有前版 Windows/AppImage 基线时执行对应差分校验；首发时记录基线缺失。
+分别获取两个 macOS、Windows 和本次发布所覆盖的每个 Linux 架构更新源，确认版本完全相同、无缓存或需要重新验证，以及每项安装包大小和 SHA-512 与发布归档一致。针对 Windows NSIS、每个 Linux 架构的 AppImage 验证 HEAD、单段 `Range: bytes=0-0` 返回 206 和不可变缓存。检查两个架构的更新清单各自只包含一个匹配的 AppImage。已有前版 Windows/AppImage 基线时执行对应差分校验；首发时记录基线缺失。
 
 ```bash
 curl -fsS https://updates.evanarts.com/latest/latest-mac.yml \
@@ -438,3 +438,11 @@ test "$(git ls-remote --exit-code "$release_fork" "$release_ref" | cut -f1)" = "
 ## 完成标准
 
 最终汇报包含版本与统一提交、三端实际安装验收、聚焦检查、macOS 签名公证和 Windows Authenticode、Cloudflare 元数据与 Range/缓存验证、差分更新校验（不做全量升级测试）、Homebrew Cask 版本/SHA-256、Tap 中文提交与推送及公开核验、R2 最早版本精确清理，以及 GitHub Fork 原发布分支同步和远端核验。所有发布步骤成功且无待处理故障后才称为“正式版发布完成”。
+
+## Cloudflare 用量复核
+
+在发布前和滚动清理后运行 `node scripts/report-cloudflare-usage.mjs`，使用已有 Wrangler 登录读取数据。命令只读，不修改预算、服务或远端文件。按以下目标核对。
+
+- 全账号每月费用目标低于 10 美元。在 Cloudflare 的 Billing 查看当前账期所有产品、订阅费、用量和税费。滚动 30 天统计与账单周期可能不同。[账号预算提醒](https://developers.cloudflare.com/billing/manage/budget-alerts/)只发送通知。
+- [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/) 按运行时长计费。滚动 30 天、当月或按最近 7 个完整日推算的 30 天用量达到 30 万 GB·秒时提前核查，留意付费计划的 40 万 GB·秒包含量。触发提示时检查聊天续传与通知服务，避免直接中断用户请求。
+- 发布桶 Windows 文件合计目标低于 3,000,000,000 字节。桌面和独立预览路径分别占用空间。普通滚动清理只处理 `releases/`，还需检查 `preview/windows/releases/`。按授权清理过期预览包时先在本地核对归档 SHA-512，保留当前安装包、可回退版本、签名清单和所有差分索引。逐个核对精确路径，禁止使用前缀批量删除。清理后验证签名更新源、安装包和历史索引。

@@ -374,7 +374,6 @@ jobs:
     env:
       ONNXRUNTIME_NODE_INSTALL: skip
       LINUX_ARCH: ${{ matrix.arch }}
-      DEB_ARCH: ${{ matrix.arch == 'arm64' && 'arm64' || 'amd64' }}
     if: vars.SHERLOCK_LINUX_PROFILE_URL != ''
     strategy:
       fail-fast: false
@@ -411,7 +410,7 @@ jobs:
           printf '%s  %s\n' "$PROFILE_SHA256" "$RUNNER_TEMP/ework-profile.tar.gz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/ework-profile.tar.gz" -C "$RUNNER_TEMP/ework-profile" --no-same-owner --no-same-permissions
       - run: npm run typecheck
-      - name: Build same-version AppImage and Debian installer
+      - name: Build the Linux AppImage
         env:
           SHERLOCK_PLUGIN_PROFILE_SOURCE: ${{ runner.temp }}/ework-profile
           SHERLOCK_PLUGIN_PROFILE_SOURCE_KIND: portable
@@ -426,23 +425,22 @@ jobs:
           test/home-guide-note-menu.test.ts test/pending-conversation-panel.test.js
       - name: Verify the packaged Linux application
         run: |
-          deb="$PWD/dist-linux/deb/sherlock-linux-$LINUX_ARCH.deb"
-          test "$(dpkg-deb -f "$deb" Architecture)" = "$DEB_ARCH"
-          test "$(dpkg-deb -f "$deb" Version)" = "$(node -p "require('./package.json').version")"
-          sudo apt-get install -y --no-install-recommends "$deb"
-          grep -Fx 'StartupWMClass=com.evanarts.sherlock' /usr/share/applications/com.evanarts.sherlock.desktop
-          test "$(readlink -f /usr/bin/ework-odyssey)" = /opt/ework-odyssey/ework-odyssey
-          cmp build/linux/icons/48x48.png /usr/share/icons/hicolor/48x48/apps/ework-odyssey.png
+          image="$PWD/dist-linux/sherlock-linux-$LINUX_ARCH.AppImage"
+          test -s "$image"
+          chmod +x "$image"
+          (cd "$RUNNER_TEMP" && "$image" --appimage-extract >/dev/null)
+          export APPIMAGE="$image" APPDIR="$RUNNER_TEMP/squashfs-root"
+          test -x "$APPDIR/AppRun"
+          test -s "$APPDIR/com.evanarts.sherlock.desktop"
           EWORK_VERIFY_X11_WINDOW_CONTROLS=1 xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -c '
             openbox &
             wmctrl -m >/dev/null 2>&1 || sleep 1
             exec node scripts/verify-packaged-linux.mjs "$1" "$2"
-          ' -- /usr/bin/ework-odyssey "$RUNNER_TEMP/ework-linux.png"
+          ' -- "$RUNNER_TEMP/squashfs-root/AppRun" "$RUNNER_TEMP/ework-linux.png"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.arch }}
           path: |
             dist-linux/sherlock-linux-${{ matrix.arch }}.AppImage
             dist-linux/latest-linux*.yml
-            dist-linux/deb/sherlock-linux-${{ matrix.arch }}.deb
           if-no-files-found: error

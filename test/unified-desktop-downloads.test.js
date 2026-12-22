@@ -69,7 +69,7 @@ it('serves one shared download page with fixed EWork-branded links', async () =>
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8')
     const html = await response.text()
-    for (const path of [mac, windows, linux, debian]) expect(html).toContain('href="' + path + '"')
+    for (const path of [mac, windows, linux]) expect(html).toContain('href="' + path + '"')
     expect(response.headers.get('content-security-policy')).toContain("default-src 'none'; img-src 'self'")
     expect(html).toContain('Apple Silicon')
     expect(html).toContain('开发预览版')
@@ -91,10 +91,13 @@ it('tracks package availability and Windows channel in both languages', async ()
   expect(html).toContain('Dev preview')
   expect(html).toContain('x64 / ARM64')
   expect(html).toContain('?lang=en&amp;guide=1')
-  for (const path of [mac, windows, linux, debian, linuxArm, debianArm]) {
+  for (const path of [mac, windows, linux, linuxArm]) {
     expect(html).toContain('href="' + path + '" download')
   }
+  expect(html).not.toContain('.deb')
   const guide = await (await get(page + '?lang=en&guide=1')).text()
+  expect(guide).toContain('open the AppImage manually')
+  expect(guide).not.toContain('.deb')
   expect(guide).toContain('uname -m')
   expect(guide).toContain('aarch64')
   expect(guide).toContain('href="' + page + '?lang=en"')
@@ -124,8 +127,7 @@ it('serves existing 1.9.1 bytes with branded download names, then follows the ac
   for (const [url, archive, label] of [
     [mac, '/releases/v1.9.1/sherlock-mac-arm64.dmg', 'mac'],
     [windows, '/' + previewKey('1.9.1'), 'windows preview'],
-    [linux, '/releases/v1.9.1/sherlock-linux-x64.AppImage', 'linux'],
-    [debian, '/releases/v1.9.1/sherlock-linux-x64.deb', 'debian']
+    [linux, '/releases/v1.9.1/sherlock-linux-x64.AppImage', 'linux']
   ]) {
     const old = await get(archive, { method: 'HEAD' })
     const head = await get(url + '?from=copy', { method: 'HEAD' })
@@ -140,7 +142,8 @@ it('serves existing 1.9.1 bytes with branded download names, then follows the ac
   state.desktop = '1.9.2'
   state.preview = '1.9.3'
   expect(await (await get(linux)).text()).toBe('linux 1.9.2')
-  expect(await (await get(debian)).text()).toBe('debian 1.9.2')
+  for (const retired of [debian, debianArm]) expect((await get(retired)).status).toBe(404)
+  expect(await (await get('/releases/v1.9.1/sherlock-linux-x64.deb')).text()).toBe('debian 1.9.1')
   expect(await (await get(windows)).text()).toBe('windows preview 1.9.3')
   expect(await (await get('/' + previewKey('1.9.1'))).text()).toBe('windows preview 1.9.1')
   expect(await (await get('/releases/v1.9.1/sherlock-linux-x64.AppImage')).text()).toBe('linux 1.9.1')
@@ -157,15 +160,15 @@ it('exposes ARM64 only when its update feed is active and keeps x64 independent'
     state.arm64 = active
     const html = await (await get(page)).text()
     expect((await get(page, { method: 'HEAD' })).headers.get('content-length')).toBe(String(Buffer.byteLength(html)))
-    for (const [url, label] of [[linuxArm, 'arm image'], [debianArm, 'arm debian']]) {
-      expect(html.includes(url)).toBe(active)
-      const response = await get(url + '?source=test', { headers: { Range: 'bytes=0-2' } })
-      expect(response.status).toBe(active ? 206 : 404)
-      expect(response.headers.get('cache-control')).toContain('no-store')
-      if (!active) continue
+    expect(html.includes(linuxArm)).toBe(active)
+    expect(html).not.toContain('.deb')
+    const response = await get(linuxArm + '?source=test', { headers: { Range: 'bytes=0-2' } })
+    expect(response.status).toBe(active ? 206 : 404)
+    expect(response.headers.get('cache-control')).toContain('no-store')
+    if (active) {
       expect(await response.text()).toBe('arm')
-      expect(response.headers.get('content-disposition')).toContain(url.split('/').pop())
-      expect(await (await get(url)).text()).toBe(label + ' ' + state.desktop)
+      expect(response.headers.get('content-disposition')).toContain(linuxArm.split('/').pop())
+      expect(await (await get(linuxArm)).text()).toBe('arm image ' + state.desktop)
     }
     expect(await (await get(linux)).text()).toBe('linux ' + state.desktop)
   }

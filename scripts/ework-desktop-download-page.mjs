@@ -5,18 +5,15 @@ export const DOWNLOAD_PAGE = 'download/ework-odyssey'
 export const BRANDED_DOWNLOAD = 'download/EWork-Odyssey-mac-arm64.dmg'
 export const WINDOWS_X64_DOWNLOAD = DOWNLOAD_PAGE + '-windows-x64-setup.exe'
 export const LINUX_X64_APPIMAGE_DOWNLOAD = DOWNLOAD_PAGE + '-linux-x64.AppImage'
-export const LINUX_X64_DEB_DOWNLOAD = DOWNLOAD_PAGE + '-linux-x64.deb'
 export const LINUX_ARM64_APPIMAGE_DOWNLOAD = DOWNLOAD_PAGE + '-linux-arm64.AppImage'
-export const LINUX_ARM64_DEB_DOWNLOAD = DOWNLOAD_PAGE + '-linux-arm64.deb'
 export const ARTWORK = DOWNLOAD_PAGE + '/odyssey.webp'
 export const WORDMARK = DOWNLOAD_PAGE + '/wordmark.webp'
 
-function packageRow(arch, appImage, deb, en) {
-  const label = (type) => `${en ? 'Download' : '下载'} Linux ${arch} ${type}`
+function packageRow(arch, appImage, en) {
+  const label = `${en ? 'Download' : '下载'} Linux ${arch} AppImage`
   return `<div class="package-row">
     <strong>${arch}</strong>
-    <a href="/${appImage}" download aria-label="${label('AppImage')}">AppImage ${download}</a>
-    <a href="/${deb}" download aria-label="${label('.deb')}">.deb ${download}</a>
+    <a href="/${appImage}" download aria-label="${label}">AppImage ${download}</a>
   </div>`
 }
 
@@ -39,9 +36,9 @@ function platforms(arm64, preview, en, platform) {
           ${tux} Linux <small>x64${arm64 ? ' / ARM64' : ''}</small> ${chevron}
         </summary>
         <div class="packages">
-          ${packageRow('x64', LINUX_X64_APPIMAGE_DOWNLOAD, LINUX_X64_DEB_DOWNLOAD, en)}
-          ${arm64 ? packageRow('ARM64', LINUX_ARM64_APPIMAGE_DOWNLOAD, LINUX_ARM64_DEB_DOWNLOAD, en) : ''}
-          <p>${en ? 'For Debian or Ubuntu, choose .deb.' : '使用 Debian 或 Ubuntu 时，建议选择 .deb。'}</p>
+          ${packageRow('x64', LINUX_X64_APPIMAGE_DOWNLOAD, en)}
+          ${arm64 ? packageRow('ARM64', LINUX_ARM64_APPIMAGE_DOWNLOAD, en) : ''}
+          <p>${en ? 'Make the file executable, then open it.' : '为文件添加执行权限后打开。'}</p>
         </div>
       </details>
     </div>
@@ -59,8 +56,8 @@ function guide(arm64, preview, en, title) {
     ? `Run <code>uname -m</code>. Choose x64 for x86_64${arm64 ? ' or ARM64 for aarch64' : ''}.`
     : `运行 <code>uname -m</code> 查看架构。x86_64 选 x64${arm64 ? '，aarch64 选 ARM64' : ''}。`
   const format = en
-    ? 'On Debian or Ubuntu, install the .deb package. On other glibc distributions, make the AppImage executable and open it.'
-    : 'Debian 和 Ubuntu 建议安装 .deb 包。其他使用 glibc 的发行版可为 AppImage 文件添加执行权限后运行。'
+    ? 'On glibc distributions, make the AppImage executable and open it. If you installed an earlier Debian package, first quit Odyssey and open the AppImage manually. Use the AppImage for future updates.'
+    : '在使用 glibc 的发行版上，为 AppImage 添加执行权限后打开。曾用 Debian 安装包的用户，请先退出旧版，手动打开 AppImage。以后从 AppImage 内检查更新。'
   return `<section class="guide">
     <h1>${title}</h1>
     <h2>macOS</h2><p>${mac}</p>

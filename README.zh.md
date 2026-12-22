@@ -214,7 +214,7 @@ EWork 内置托管模型套餐。开通后可在工作首页选择豆包、Kimi�
 ## 安装与更新
 
 - **macOS Apple Silicon** 支持 macOS 12 Monterey 或更高版本，可手动安装或使用 Homebrew Cask。[下载 DMG](https://updates.evanarts.com/download/EWork-Odyssey-mac-arm64.dmg)
-- **Linux x64** 提供 AppImage 和 Debian 安装包。[下载与安装](https://updates.evanarts.com/download/ework-odyssey) · [Linux 客户端手册](docs/sherlock-linux.md)
+- **Linux x64 和 ARM64** 提供 AppImage。[下载与安装](https://updates.evanarts.com/download/ework-odyssey) · [Linux 客户端手册](docs/sherlock-linux.md)
 - **Windows x64** 提供 EWork Odyssey Dev 开发预览，在「设置 → 关于」检查后续版本。[下载预览版](https://updates.evanarts.com/download/ework-odyssey)
 
 ```sh

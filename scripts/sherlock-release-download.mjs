@@ -1,8 +1,8 @@
 import { DESKTOP_ACTIVATION_KEY, DESKTOP_UPDATE_FEEDS, WINDOWS_PREVIEW_ASSET_KEY, WINDOWS_PREVIEW_INSTALLER, WINDOWS_PREVIEW_MANIFEST_PATH, WINDOWS_STABLE_FEED, windowsPreviewInstallerKey } from './desktop-release-channels.mjs'
 import {
   desktopDownloadHtml, DOWNLOAD_PAGE, BRANDED_DOWNLOAD, WINDOWS_X64_DOWNLOAD, ARTWORK, WORDMARK,
-  LINUX_X64_APPIMAGE_DOWNLOAD, LINUX_X64_DEB_DOWNLOAD,
-  LINUX_ARM64_APPIMAGE_DOWNLOAD, LINUX_ARM64_DEB_DOWNLOAD
+  LINUX_X64_APPIMAGE_DOWNLOAD,
+  LINUX_ARM64_APPIMAGE_DOWNLOAD
 } from './ework-desktop-download-page.mjs'
 import artwork from './ework-download/odyssey.webp'
 import wordmark from './ework-download/wordmark.webp'
@@ -21,9 +21,7 @@ const requiredFeeds = feedKeys.filter(key => key !== armFeed)
 const PLATFORM_ARCHIVES = new Map([
   [WINDOWS_X64_DOWNLOAD, 'sherlock-windows-x64-setup.exe'],
   [LINUX_X64_APPIMAGE_DOWNLOAD, 'sherlock-linux-x64.AppImage'],
-  [LINUX_X64_DEB_DOWNLOAD, 'sherlock-linux-x64.deb'],
-  [LINUX_ARM64_APPIMAGE_DOWNLOAD, 'sherlock-linux-arm64.AppImage'],
-  [LINUX_ARM64_DEB_DOWNLOAD, 'sherlock-linux-arm64.deb']
+  [LINUX_ARM64_APPIMAGE_DOWNLOAD, 'sherlock-linux-arm64.AppImage']
 ])
 const pageHeaders = {
   'cache-control': NO_CACHE,
@@ -136,8 +134,7 @@ export async function serveReleaseDownload(request, bucket) {
         return new Response(request.method === 'HEAD' ? null : yaml, { headers })
       }
       if (platformArchive) {
-        if ((requestedKey === LINUX_ARM64_APPIMAGE_DOWNLOAD || requestedKey === LINUX_ARM64_DEB_DOWNLOAD) &&
-            !release.feeds[armFeed]) {
+        if (requestedKey === LINUX_ARM64_APPIMAGE_DOWNLOAD && !release.feeds[armFeed]) {
           return new Response(null, { status: 404, headers: { 'cache-control': NO_CACHE, [RELEASE_ROUTE_HEADER]: 'r2' } })
         }
         platformVersion = release.version
