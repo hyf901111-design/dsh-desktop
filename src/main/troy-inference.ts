@@ -127,7 +127,9 @@ export async function troyInference(key: string, input: unknown, signal: AbortSi
   let result=await complete(key,role,data,signal)
   if (role==='dialogue'||role==='field') {
     ensure(typeof result.对白==='string'&&result.对白.length<=32)
-    return {对白:result.对白.trim(),语气:result.语气,演法:text(result.演法,24)?result.演法:undefined,方案:ctx.允许请示&&Array.isArray(result.方案)?result.方案.slice(0,1):undefined}
+    return {对白:result.对白.trim(),语气:result.语气,演法:text(result.演法,24)?result.演法:undefined,
+      依据:Array.isArray(result.依据)?result.依据.slice(0,6):undefined,
+      方案:ctx.允许请示&&Array.isArray(result.方案)?result.方案.slice(0,1):undefined}
   }
   if (role==='crew'||role==='sentry') {
     ensure(Array.isArray(ctx.可选)&&ctx.可选.length>0)
@@ -147,7 +149,9 @@ export async function troyInference(key: string, input: unknown, signal: AbortSi
     if (object(ctx.城内)&&Array.isArray(ctx.城内.阵亡)&&ctx.城内.阵亡.some(v=>v.编号===result.已阵亡)) return {plan:{已阵亡:result.已阵亡}}
     if ([0,1,2].some(v=>v===result.选择))return {plan:{选择:result.选择}}
     ensure(Number.isInteger(result.回话)&&text(result.对白,60))
-    return {plan:{回话:result.回话,对白:result.对白,方案:Array.isArray(result.方案)?result.方案.slice(0,2):[],语气:result.语气,演法:text(result.演法,24)?result.演法:undefined}}
+    return {plan:{回话:result.回话,对白:result.对白,方案:Array.isArray(result.方案)?result.方案.slice(0,2):[],
+      依据:Array.isArray(result.依据)?result.依据.slice(0,6):undefined,
+      语气:result.语气,演法:text(result.演法,24)?result.演法:undefined}}
   }
   ensure(Array.isArray(result.阶段)&&result.阶段.length<=4)
   const stages=result.阶段.map((part:unknown)=>{
@@ -169,8 +173,10 @@ export async function troySpeech(key: string, input: unknown, signal: AbortSigna
   ensure(Object.hasOwn(voice.styles,input.语气))
   const quiet=input.压低声音===true||input.语气==='低语'
   const style=quiet?voice.styles.低语:voice.styles[input.语气 as keyof typeof voice.styles]
-  const direction=text(input.演法,24)?input.演法:style.cue
-  const cue=quiet?style.cue:direction+'。'+voice.timbre+'。自然的真人说话音高，清亮有力。'
+  const direction=text(input.演法,24)?input.演法:''
+  const cue=quiet
+    ? (direction&&input.角色!=='奥德修斯'?direction+'。':'')+style.cue
+    : (direction||style.cue)+'。'+voice.timbre+'。自然的真人说话音高，清亮有力。'
   const speech={req_params:{
     speaker:'zh_male_'+voice.speaker+'_uranus_bigtts', text:input.对白,
     audio_params:{format:'mp3',sample_rate:24000,speech_rate:style.rate},
