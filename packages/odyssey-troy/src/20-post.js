@@ -141,13 +141,26 @@ void main(){
 precision highp float; varying vec2 vUv;
 uniform sampler2D tColor; uniform sampler2D tBloomA; uniform sampler2D tBloomB;
 uniform vec4 uGrade;
+uniform float uHistory;
 uniform vec3 uBloom;
 uniform vec3 uLift; uniform vec2 uDither; uniform vec2 uRes;
 ${GLSL_BAYER}
 vec3 filmic(vec3 x){ x = max(x, 0.0); return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 void main(){
-  vec3 c = texture2D(tColor, vUv).rgb;
-  c += texture2D(tBloomA, vUv).rgb * uBloom.x + texture2D(tBloomB, vUv).rgb * uBloom.y;
+  vec2 uv = vUv;
+  // Keep text and grain stationary while a slow wave travels across the city.
+  if (uHistory >= 0.) {
+    vec2 aspect = vec2(uRes.x/uRes.y, 1.);
+    vec2 p = (vUv-.5)*aspect;
+    float r = length(p);
+    float phase = 6.2831853*fract(uHistory/4.8);
+    vec2 edge = smoothstep(vec2(0.),vec2(.12),min(vUv,1.-vUv));
+    float strength = edge.x*edge.y*smoothstep(0.,1.24,uHistory);
+    vec2 bend = p*sin(29.*r-phase)*.037 + vec2(-p.y,p.x)*cos(13.*r-phase)*.026;
+    uv += bend*strength/aspect;
+  }
+  vec3 c = texture2D(tColor, uv).rgb;
+  c += texture2D(tBloomA, uv).rgb * uBloom.x + texture2D(tBloomB, uv).rgb * uBloom.y;
   c *= uGrade.x;
   vec2 q = (vUv - 0.5) * vec2(1.0, 0.92);
   float vig = smoothstep(0.9, 0.3, length(q) * 1.25);
@@ -162,7 +175,7 @@ void main(){
   gl_FragColor = vec4(c, 1.0);
 }`, {
     tColor: { value: null }, tBloomA: { value: null }, tBloomB: { value: null },
-    uGrade: { value: new THREE.Vector4(1.0, 0.92, 0.55, 1.0) }, uBloom: { value: new THREE.Vector3(0.35, 0.5, 28) },
+    uHistory: { value: -1 }, uGrade: { value: new THREE.Vector4(1.0, 0.92, 0.55, 1.0) }, uBloom: { value: new THREE.Vector3(0.35, 0.5, 28) },
     uLift: { value: new THREE.Vector3(0.010, 0.016, 0.030) }, uDither: { value: R.ditherOfs }, uRes: { value: new THREE.Vector2() },
   });
 
@@ -244,6 +257,7 @@ function renderFrame() {
   u.tColor.value = T.bB.texture; u.uDir.value.set(1.6 / T.bB.width, 0); fsPass(M.blur, T.bB2);
   u.tColor.value = T.bB2.texture; u.uDir.value.set(0, 1.6 / T.bB.height); fsPass(M.blur, T.bB);
   u = M.comp.uniforms; u.tColor.value = T.dof.texture; u.tBloomA.value = T.bA.texture; u.tBloomB.value = T.bB.texture;
+  u.uHistory.value = !G.cover && G.phase==='clear' && !stillMotion.matches ? G.anim-G.ended : -1;
   u.uGrade.value.x = R.exposure; u.uGrade.value.w = R.fade; u.uRes.value.set(R.iw, R.ih);
   fsPass(M.comp, T.final);
   u = M.up.uniforms; u.tColor.value = T.final.texture; u.uTex.value.set(R.iw, R.ih); u.uOut.value.set(R.dw, R.dh); u.uSeed.value = (SH.uTime.value * 60 % 1000) * 7.13;

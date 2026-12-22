@@ -485,6 +485,49 @@ function currentImageMessages(messages, id) {
   return start>0 ? messages.slice(start) : messages
 }
 
+// The prose-only opening drops prior turns and attached references. Keep the
+// original execution context for media, including follow-ups such as "this scene".
+export function conversationMediaTool(turn) {
+  if (turn?.mode !== 'conversation' || !(turn.image || turn.video) || turn.noTools || turn.appFactory ||
+      turn.quickCommand || turn.backgroundWork || turn.welcome ||
+      turn.offline || turn.localOnly || turn.readOnly || turn.shared || turn.appEdit || turn.hasFile ||
+      turn.historySearch || turn.workspaceTagged || additionalEvidence.test(turn.text) || requestsWebLookup(turn.text)) return
+  if (turn.video) return 'video_generate'
+  if (turn.image) return 'image_generate'
+}
+
+// Only a request for a single storyboard of the immediately preceding text
+// brief is unambiguous. All other follow-ups stay with the conversation model.
+const storyboardRequest = /^(?:请|帮我|请帮我)?(?:先)?(?:给我)?(?:生成|制作|画|做)(?:一?[个张幅份版])?(?:这[个段]|那[个段]|刚才的?|前面的?|上述的?|上面的?)(?:画面|场景|镜头|短片|视频)(?:的)?分镜图(?:片)?[吧。！!]*$/u
+export function conversationStoryboardBrief(session, turn, messages) {
+  if (!turn?.image || conversationMediaTool(turn) !== 'image_generate' || !storyboardRequest.test(turn.text.trim())) return
+  const events = session.events
+  const current = events.findLastIndex(e => e.type === 'user/message' && e.data.id === turn.messageId)
+  const prior = events.findLastIndex(e => e.type === 'user/message' && e.data.source?.kind === 'user' && e.data.id !== turn.messageId)
+  if (prior < 0 || current <= prior) return
+  for (let i = prior + 1; i < events.length; i++) {
+    const event = events[i]
+    if (event.type === 'tool/call' || event.type === 'user/message' && event.data.source?.kind === 'goal') return
+    if (i > current && (event.type === 'assistant/message' || event.type === 'step/start')) return
+  }
+  const brief = previousVideoBrief(events, events[current].data, 'conversation')
+  if (!brief || brief.message !== events[prior].data || brief.text.length < 16 || brief.text.length > 1600 ||
+      /[<>␞␟\n]|(?:参考图|附件|上面|前面|刚才|之前|提示词|模型|脚本|隐私|密码|密钥)|\b(?:https?|file|reference|previous|token|password)\b/iu.test(brief.text) ||
+      requestsWebLookup(brief.text)) return
+  // Match both original human messages against the actual admitted context.
+  // No tool output, plugin prompt or history omitted by compaction is forwarded.
+  const users = messages?.filter(m => m.role === 'user' && m.source?.kind === 'user').slice(-2)
+  if (users?.length !== 2 || messages.slice(messages.indexOf(users[0])).some(m =>
+    m.content?.some(block => block.type === 'image' || block.type === 'tool-result'))) return
+  for (const [i, message] of [brief.message, events[current].data].entries()) {
+    const shown = users?.[i]
+    if (!message.id || message.source.clientMode !== 'conversation' || message.content.length !== 1 ||
+        message.content[0].type !== 'text' || message.content[0].text.trim() !== (i ? turn.text : brief.text).trim() ||
+        shown?.id !== message.id || shown.content?.length !== 1 || shown.content[0].text !== message.content[0].text) return
+  }
+  return brief.text
+}
+
 export function routeModeTools(request, turn) {
   // Trim old previews, layer dumps, receipts and replies before any early return.
   if (turn.omitCanvas && request.messages)

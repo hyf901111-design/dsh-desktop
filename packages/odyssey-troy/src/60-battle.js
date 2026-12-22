@@ -10,14 +10,15 @@ function disposeWorld(){
 }
 function play(i){
  orchestra?.stop()
- if(i===1){enterNight();return}
+ if(i===0){enterNight();return}
+ G.layout=G.layout==null?Math.floor(Math.random()*flanks.length):(G.layout+1)%flanks.length
  parkedNight=false
  document.body.dataset.scene=String(i+1)
  disposeWorld()
- Object.assign(G,{chapter:i,level:VOYAGE[i],phase:'play',t:0,paused:false,auto:true,wave:0,lives:20,kills:0,coins:180,units:[],shots:[],deaths:[],incoming:[],timer:0,gap:0,aid:0,plan:9,serial:0,anim:0,hover:null,selected:null,modal:false})
+ Object.assign(G,{chapter:i,level:VOYAGE[i],phase:'play',t:0,paused:false,auto:false,speed:1,ended:0,acc:0,wave:0,lives:20,kills:0,coins:180,units:[],shots:[],deaths:[],incoming:[],timer:0,gap:0,aid:0,plan:9,serial:0,anim:0,hover:null,selected:null,modal:false})
  $('layer').hidden=true;hideCover()
  closeMenu();homeView(true);buildIsland(i)
- for(const [id,kind] of [[1,0],[5,2],[3,3]])changeTower(G.pads[id],kind,0,true)
+ for(const [id,kind] of [[3,0],[7,2],[13,0]])changeTower(G.pads[id],kind,0,true)
  deploySiege();mountSites()
  for(let k=0;k<20;k++)updateFX(.036,k*.036)
  endFX()
@@ -25,26 +26,29 @@ function play(i){
 }
 function nextWave(){
  G.wave++;G.gap=0;G.timer=.5
- const n=9+G.wave*3+G.level.id
+ const n=14+G.wave*3
  for(let i=0;i<n;i++){
   let type=i%3===0?G.level.opening:0
   if(i%5===2)type=G.wave===1?0:1
   if(G.wave>=3&&i%4===3)type=2
   if(G.wave>=4&&i%6===1)type=3
-  if(G.chapter===finalChapter&&i%4===0)type=4
-  if(G.chapter!==finalChapter&&i===(G.wave===1?2:1))type=4
+  if(i%4===0)type=4
   const boss=G.wave===5&&i===3
-  G.incoming.push({type:boss?G.level.bossType:type,boss})
+  // Rotate the lead file every three soldiers so no street always gets the
+  // same troop type. Each full file uses all three streets exactly once.
+  const lane=(i+Math.floor(i/3)+G.wave-1)%3
+  G.incoming.push({type:boss?G.level.bossType:type,boss,lane})
  }
  sfx('wave')
 }
-function spawn({type,boss},s=0){
+function spawn({type,boss,lane=1},s=0){
  const cfg=creatures[type],id=++G.serial
- if(G.chapter===1&&s===0)s=-2.23
+ const route=G.routes[lane]
  const max=boss?830+389*G.level.id:Math.ceil(cfg.hp*(.92+.18*(G.wave-1)+.18*G.level.id))
- const size=boss?1.98:type===3?1.23:type===4?1.08:1
- const lateral=boss?0:Math.sin(id*2.74)*.64
- G.units.push({id,type,boss,size,s,side:lateral,walk:id*.81,strike:0,slow:0,flash:0,hp:max,max,v:boss?1.12:cfg.v,rest:false,y:.11,skill:3.3, ...G.route.pos(s,lateral)})
+ const size=boss?1.48:type===3?1.23:type===4?1.08:1
+ const lateral=boss?0:Math.sin(id*2.74)*.53
+ const file=boss||type===3?0:(id%2?-.61:.61)
+ G.units.push({id,type,boss,size,s,side:lateral,file,walk:id*.81,strike:0,slow:0,flash:0,hp:max,max,v:boss?1.12:cfg.v,rest:false,y:.11,skill:3.3, lane,route,...route.pos(s,s<route.fork?file:lateral)})
 }
 function hit(e,damage,kind=-1) {
  if(!e||e.hp<=0)return
@@ -108,7 +112,7 @@ function horn(){
  })
 }
 function divinePlan(){
- const order=[[0,0],[2,1],[7,0],[4,2],[6,2],[8,1],[9,0],[10,0],[11,3]]
+ const order=[[8,1],[9,0],[15,3],[1,2],[11,2],[5,0],[6,0],[4,1],[14,1],[0,0],[10,0],[2,0],[12,0]]
  for(const [i,k] of order) {
   const p=G.pads[i]
   if(p.kind>=0)continue
@@ -116,7 +120,7 @@ function divinePlan(){
   if(G.wave<3)return
   break
  }
- for(const i of [1,5,2,7,3,0,6,4,8,10,9,11]){
+ for(const i of [8,9,7,15,3,13,1,11,4,14,5,6,0,10,2,12]){
   const p=G.pads[i]
   if(p.kind>=0&&p.level<2&&G.coins>=price(p)){upgrade(p);return}
  }
@@ -129,7 +133,8 @@ function upgrade(p){
  if(p.kind<0||p.level>=2||G.coins<price(p))return false
  const cost=price(p);G.coins-=cost;p.spent+=cost;changeTower(p,p.kind,p.level+1);return true
 }
-const frontFirst=(a,b)=>b.s-a.s
+const remaining=e=>e.route.L-e.s
+const frontFirst=(a,b)=>remaining(a)-remaining(b)
 function defend(p,dt){
  if(p.kind<0)return
  p.growth=Math.min(p.growth+dt*1.88,1);p.mesh.scale.y=Math.max(.01,easeOutBack(p.growth))
@@ -144,7 +149,7 @@ function defend(p,dt){
  for(const unit of G.units){
   if(unit.hp<=0||dist2(unit.x,unit.z,p.x,p.z)>=range2)continue
   if(kind>=2)targets.push(unit)
-  else if(!e||unit.s>e.s)e=unit
+  else if(!e||remaining(unit)<remaining(e))e=unit
  }
  if(kind>=2){targets.sort(frontFirst);e=targets[0]}
  if(!e&&kind!==3)return
@@ -153,12 +158,13 @@ function defend(p,dt){
   p.guards.forEach((a,i)=>{
    const target=targets[i]||e
    const dest=target?target.s-.01:p.s+i*.82-.49
-   const q=G.route.pos(dest,(i%2?.54:-.54))
+   const q=(target?.route||p.route).pos(dest,(i%2?.54:-.54))
    const d=Math.hypot(q.x-a.x,q.z-a.z)
    a.rest=d<.18;a.strike=Math.max(0,a.strike-dt*3.28)
    if(!a.rest){
     a.walk+=dt*9;a.dir=Math.atan2(q.x-a.x,q.z-a.z);a.x=lerp(a.x,q.x,Math.min(1,4*dt/d));a.z=lerp(a.z,q.z,Math.min(1,4*dt/d))
    }
+   a.y=Math.max(.11,.018+stairHeight(a.x,a.z))
    if(target&&dist2(a.x,a.z,target.x,target.z)<2.48){
     a.dir=Math.atan2(target.x-a.x,target.z-a.z)
     if(!(a.ready>G.t)){a.ready=G.t+.9;hit(target,damage,3);sfx('clash',a);a.strike=1}
@@ -187,36 +193,49 @@ function defend(p,dt){
 function bossMove(e,dt){
  if((e.skill-=dt)>0)return
  e.skill=6.6;e.strike=1
- if(G.chapter!==0){
-  const p=G.pads.filter(p=>p.kind>=0).sort((a,b)=>dist2(a.x,a.z,e.x,e.z)-dist2(b.x,b.z,e.x,e.z))[0]
-  if(p){p.stun=G.t+2.9;fxBolt([e.x,3,e.z],[p.x,2,p.z]);fxExplosion(p.x,1,p.z,.55)}
- }
+ const p=G.pads.filter(p=>p.kind>=0).sort((a,b)=>dist2(a.x,a.z,e.x,e.z)-dist2(b.x,b.z,e.x,e.z))[0]
+ if(p){p.stun=G.t+2.9;fxBolt([e.x,3,e.z],[p.x,2,p.z]);fxExplosion(p.x,1,p.z,.55)}
 }
 function battle(dt){
  G.t+=dt
  for(const a of G.wallGuard)a.strike=Math.max(0,a.strike-2*dt)
- if(G.chapter===0)siegeTrain(G.horse.u+3.21*sat(G.t/113),G.t)
- if(!G.lives){finish(false);return}
+ if(!G.lives){fallSequence();return}
  G.aid=Math.max(0,G.aid-dt)
  if(G.auto&&(G.plan-=dt)<=0){G.plan=4.65;divinePlan()}
- if(G.incoming.length&&(G.timer-=dt)<=0){spawn(G.incoming.shift());G.timer=.9-.055*G.wave}
+ if(G.incoming.length&&(G.timer-=dt)<=0){
+  // Keep the column outside the arch until the preceding rank has moved.
+  if(!G.units.some(e=>e.hp>0&&e.s<(e.boss||G.incoming[0].boss?1.88:1.14))){
+   spawn(G.incoming.shift());G.timer=.9-.055*G.wave
+  }
+ }
  for(const e of G.units){
   if(e.hp<=0)continue
   if(e.boss)bossMove(e,dt)
   e.flash=Math.max(0,e.flash-5*dt);e.slow=Math.max(0,e.slow-dt);e.strike=Math.max(0,e.strike-dt*1.8)
   const v=e.v*(e.slow?(e.boss?.74:.32):1)
-  e.s+=dt*v;e.walk+=dt*v*4.2
-  if(e.s<0){
-   const f=sat(1+e.s/2.23)
-   placeActor(e,G.horse.u-.28,G.horse.v+1.35+f*1.15,PI,lerp(3.61,.11,f))
-   continue
+  let stride=dt*v
+  if(e.s<e.route.fork){
+   for(const front of G.units){
+    if(front===e)break
+    if(front.hp<=0||front.s>e.route.fork+.58||Math.abs(e.file-front.file)>1)continue
+    stride=Math.min(stride,Math.max(0,front.s-e.s-(front.boss||e.boss?1.86:1.25)))
+   }
   }
-  e.y=.11
-  const p=G.route.pos(e.s,e.side)
+  stride=Math.min(stride,Math.max(0,remaining(e)-.18))
+  e.s+=stride;e.walk+=stride*4.2
+  const fan=lerp(e.file,e.side,smooth(e.route.fork-.83,e.route.fork+1.98,e.s))
+  const side=lerp(fan,e.file,smooth(e.route.join-1.6,e.route.join+1.8,e.s))
+  const p=e.route.pos(e.s,side)
   e.x=p.x;e.z=p.z;e.dir=angDamp(e.dir,p.dir,17,dt)
-  if(e.s>=G.contact){
+  e.y=e.s>=e.route.join?Math.max(.11,.018+stairHeight(e.x,e.z)):.11
+  // Climb the steps and wind up for a visible blow. A defender can still
+  // drop the attacker during the wind-up, even on the very last step.
+  if(remaining(e)<=.181){
+   e.siege=(e.siege||0)+dt
+   e.rest=true;e.strike=smooth(0,.32,e.siege)-smooth(.39,.64,e.siege)
+   if(e.siege<.63)continue
    breach(e)
-   if(!G.lives){finish(false);return}
+   if(!G.lives){fallSequence();return}
   }
  }
  let keep=0
@@ -230,9 +249,7 @@ function battle(dt){
  G.units.length=keep
  if(!G.incoming.length&&!G.units.length){
   if(G.wave===5){
-   if(G.chapter===0)withdraw()
-   else if(G.chapter===finalChapter)evacuation()
-   else finish(true)
+   finish(true)
    return
   }
   if(!G.gap){G.gap=5;G.coins+=28}

@@ -2,7 +2,8 @@ import {isAgentLoopRequest} from '@deepseek-ai/dsh-llm'
 import {defineTool} from '@deepseek-ai/dsh-tools'
 import {createHash} from 'node:crypto'
 import {createOpenAIImageProvider,fitGeneratedImage,ImageGenerationError,validateGeneratedImage} from './image-generation-provider.js'
-import {clientModeTurn} from './client-mode-profile.js'
+import {clientModeTurn,conversationStoryboardBrief} from './client-mode-profile.js'
+import {requestedVideoRatio} from './seedance-profile.js'
 import {requestsWebLookup} from './client-web-scope.js'
 import {providerSize,requestedImageSize} from './image-output-size.js'
 import {readImageFactoryContext} from './image-factory-context.js'
@@ -65,14 +66,38 @@ function canvasAspectRatio({width,height}){
  return width/a+':'+height/a
 }
 
-// A submitted rectangle is already an explicit edit command. Use the
-// ordinary tool lifecycle and saved attachment while skipping text inference.
+// Skip redundant chat inference only for fully specified operations. Emit a
+// normal SDK call so tool permissions, cancellation and delivery still apply.
+async function* imageCall(request,callId,prompt,text) {
+ request.signal?.throwIfAborted()
+ yield {type:'block-start',index:0,blockType:'text'}
+ yield {type:'text-delta',index:0,text}
+ yield {type:'block-end',index:0,block:{type:'text',text}}
+ if (prompt) {
+  yield {type:'block-start',index:1,blockType:'tool-call'}
+  yield {type:'block-end',index:1,block:{type:'tool-call',id:callId,name:TOOL,arguments:JSON.stringify({prompt})}}
+ }
+ yield {type:'finish',reason:{kind:prompt?'tool-calls':'stop'}}
+}
+
+
 export function registerImageRegionDispatch(ctx) {
  return ctx.on('llm/stream',(request,next)=>{
   if (!isAgentLoopRequest(request) || request.purpose) return next()
   const agent = ctx.agents.get(request.sessionId)
   const session = agent?.session
   const turn = clientModeTurn(session)
+  const available = request.tools?.some(tool => tool.name === TOOL)
+  if (available && turn?.mode === 'conversation') {
+   const brief = conversationStoryboardBrief(session,turn,request.messages)
+   if (!brief) return next()
+   const ratio = requestedVideoRatio(brief)
+   const prompt = [
+    '将以下视频创意画成一张'+(ratio ?? '')+'静态分镜图。按时间顺序分格，保持主体造型和场景连续，用变化的景别、视角和动作衔接表现运镜及转场，按原时长标注各格时间。',
+    brief
+   ].join('\n')
+   return imageCall(request,'storyboard-'+turn.messageId,prompt,'我会沿用刚才的视频设定，把连续镜头画在一张分镜图上。')
+  }
   if (turn?.factory?.operation !== 'region' || !turn.factory.editBounds || session.header?.origin === 'subagent'
       || (session.header?.delegationDepth ?? 0) > 0) return next()
   // A mixed instruction needs the model to consult the requested sources
@@ -85,22 +110,9 @@ export function registerImageRegionDispatch(ctx) {
   const callId = 'image-region-' + turn.factory.id
   const previous = session.events.slice(session.events.findLastIndex(event => event.type === 'turn/start') + 1)
     .find(event => event.type === 'tool/call' && event.data?.callId === callId)
-  const available = request.tools?.some(tool => tool.name === TOOL)
   const text = previous ? '选区修改未完成。请查看下方工具结果，或在画布中重试。' :
     available ? '已取得当前画布和选区，正在修改选区。' : '图像编辑工具暂不可用，请稍后重试。'
-  return (async function* () {
-   request.signal?.throwIfAborted()
-   yield {type:'block-start',index:0,blockType:'text'}
-   yield {type:'text-delta',index:0,text}
-   yield {type:'block-end',index:0,block:{type:'text',text}}
-   if (!available || previous) {
-    yield {type:'finish',reason:{kind:'stop'}}
-    return
-   }
-   yield {type:'block-start',index:1,blockType:'tool-call'}
-   yield {type:'block-end',index:1,block:{type:'tool-call',id:callId,name:TOOL,arguments:JSON.stringify({prompt:turn.text})}}
-   yield {type:'finish',reason:{kind:'tool-calls'}}
-  })()
+  return imageCall(request,callId,available && !previous ? turn.text : undefined,text)
  })
 }
 

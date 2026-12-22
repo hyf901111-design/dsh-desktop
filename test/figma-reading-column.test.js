@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import { buildSync } from 'esbuild'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 
 // Full installed frontend and native layout/conversation styles, followed by
@@ -9,11 +10,10 @@ const read = path => readFileSync(path, 'utf8')
 const assets = 'node_modules/@deepseek-ai/dsh-web-frontend/dist/assets'
 const frontend = readdirSync(assets).filter(name => /^index-.*\.css$/.test(name)).map(name => read(`${assets}/${name}`)).join('\n')
 const native = ['layout', 'conversation'].map(name => [...read(`node_modules/@deepseek-ai/dsh-client-ui-${name}/lib/client.js`).matchAll(/const css(?:\$\d+)? = ("(?:[^"\\]|\\.)*");/g)].map(m => JSON.parse(m[1])).join('\n')).join('\n')
-const shell = read('src/preload/shell-style.ts')
-const imports = [...shell.matchAll(/import (\w+) from '(\.\/[^']+\.css)\?raw'/g)]
-const css = shell.match(/style\.textContent = ([^\n]+)/)[1].split('+').map(name => name.trim() === 'desktopShellStyles'
-  ? shell.match(/const desktopShellStyles = `([\s\S]*?)`/)[1]
-  : read('src/preload/' + imports.find(m => m[1] === name.trim())[2].slice(2))).join('\n')
+const styleScript = buildSync({
+  entryPoints: ['src/preload/shell-style.ts'], bundle: true, write: false,
+  format: 'iife', globalName: 'shell', loader: { '.css': 'text' }
+}).outputFiles[0].text + '\nshell.mountDesktopShellStyles(document)'
 let browser
 beforeAll(async () => {
   const module = await import(/* @vite-ignore */ pathToFileURL(process.env.SHERLOCK_TEST_PLAYWRIGHT || '/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js').href)
@@ -55,7 +55,8 @@ function html(long = false) {
 async function open(dark = false, long = false) {
   const page = await browser.newPage({ viewport: { width: 1380, height: 900 }, reducedMotion: 'reduce' })
   await page.route('**/*', r => r.abort())
-  await page.setContent(`<style>${frontend}\n${native}\n${css}</style><body ${dark ? 'data-ds-dark-theme' : ''}>${html(long)}</body>`)
+  await page.setContent(`<style>${frontend}\n${native}</style><body ${dark ? 'data-ds-dark-theme' : ''}>${html(long)}</body>`)
+  await page.addScriptTag({ content: styleScript })
   return page
 }
 async function columns(page) {
@@ -72,7 +73,7 @@ for (const dark of [false, true]) it(`${dark ? 'dark' : 'light'} main reading al
       await page.locator('._markdown_1nba0_5 > p').evaluate((el, long) => el.textContent = '正文列宽验收，保留原始段落和滚动行为。'.repeat(long ? 80 : 1), long)
       const m = await columns(page), expected = rightOpen ? { x: 296, width: 708 } : { x: 435, width: 780 }
       for (const column of Object.values(m)) expect(column).toEqual(expected)
-      expect(await page.locator('._markdown_1nba0_5 > p').evaluate(el => [getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight, getComputedStyle(el).color])).toEqual(['15px', '26px', dark ? 'rgb(229, 229, 229)' : 'rgb(43, 43, 43)'])
+      expect(await page.locator('._markdown_1nba0_5 > p').evaluate(el => [getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight, getComputedStyle(el).color])).toEqual(['15px', '25.5px', dark ? 'rgb(229, 229, 229)' : 'rgb(43, 43, 43)'])
       expect(await page.locator('.wSkVaW_scrollBody').evaluate(el => ({ horizontalOverflow: el.scrollWidth > el.clientWidth, gutter: el.getBoundingClientRect().width - el.clientWidth, overflows: el.scrollHeight > el.clientHeight }))).toEqual({ horizontalOverflow: false, gutter: 16, overflows: long })
     }
     // Width correction preserves the native scroll range and wheel scrolling.
@@ -100,6 +101,29 @@ for (const dark of [false, true]) it(`${dark ? 'dark' : 'light'} wide tables rem
     }
   } finally { await page.close() }
 })
+it('reserves half the previous scroll distance after the final main reply at every viewport height', async () => {
+  const page = await open(true, true)
+  try {
+    for (const height of [340, 900, 974, 1300]) {
+      await page.setViewportSize({width: 1536, height})
+      const result = await page.evaluate(() => {
+        const flow = document.querySelector('[data-chat-flow]')
+        const port = document.querySelector('[data-conversation-scroll]')
+        flow.firstElementChild.style.minHeight = '1600px'
+        const padded = port.scrollHeight
+        const padding = parseFloat(getComputedStyle(flow).paddingBottom)
+        flow.style.paddingBottom = '0px'
+        const extra = padded - port.scrollHeight
+        flow.style.removeProperty('padding-bottom')
+        return { padding, extra }
+      })
+      const expected = Math.min(180, Math.max(60, height * 0.16))
+      expect(result.padding).toBeCloseTo(expected, 1)
+      expect(Math.abs(result.extra - expected)).toBeLessThan(1)
+    }
+  } finally { await page.close() }
+})
+
 it('keeps trajectory, child, Research and right-side reading on their own geometry', async () => {
   for (const scope of ['trajectory', 'child', 'research', 'side']) {
     const page = await open()
@@ -127,7 +151,8 @@ it('keeps trajectory, child, Research and right-side reading on their own geomet
 it('keeps research message gutters after all production sheets without moving the composer', async () => {
   const page = await browser.newPage({ viewport: { width: 1380, height: 900 } })
   try {
-    await page.setContent(`<style>${frontend}\n${native}\n${css}</style><div class="sRp_conversation" style="position:absolute;left:990px;top:10px;width:380px;height:880px;box-sizing:border-box"><div class="sRp_messages"><div class="Md3f7G_scroll"><div class="Md3f7G_column"><button>正在准备任务上下文…</button></div></div></div><div class="sRp_composer"><div class="uV2eYG_card">输入框</div></div></div>`)
+    await page.setContent(`<style>${frontend}\n${native}</style><div class="sRp_conversation" style="position:absolute;left:990px;top:10px;width:380px;height:880px;box-sizing:border-box"><div class="sRp_messages"><div class="Md3f7G_scroll"><div class="Md3f7G_column"><button>正在准备任务上下文…</button></div></div></div><div class="sRp_composer"><div class="uV2eYG_card">输入框</div></div></div>`)
+    await page.addScriptTag({ content: styleScript })
     const layout = await page.evaluate(() => {
       const messages = document.querySelector('.sRp_messages'), composer = document.querySelector('.sRp_composer')
       const style = getComputedStyle(messages), box = document.querySelector('.sRp_conversation').getBoundingClientRect(), input = composer.getBoundingClientRect()

@@ -639,3 +639,26 @@ it('updates verified fund facts, colors and brand artwork separately from the ma
  expect(f.request.mock.calls[0][1].body.get('prompt')).toContain('只绘制图片图层')
  expect(f.concludeTurn).not.toHaveBeenCalled()
 })
+
+it('never short-circuits ambiguous, stale, restricted or already attempted storyboard work',()=>{
+ const f=fixture()
+ let dispatch
+ registerImageRegionDispatch({agents:{get:()=>f.agent},on(_name,handler){dispatch=handler;return ()=>{}}})
+ const user=(id,text)=>({id,role:'user',source:{kind:'user',clientMode:'conversation'},content:[{type:'text',text}]})
+ const prior=user('brief','帮我生成一段10秒短片，海边的灯塔在暴风雨中亮起来。')
+ const followup='先生成一个这个画面的分镜图片'
+ const next=()=>null
+ for(const variant of ['discussion','no cloud','other work','reference','tool missing','compacted','changed','attempted','goal']){
+  const current=user('latest',variant==='discussion'?'不要生成这个画面的分镜图片':variant==='other work'?followup+'，再写一份文案':followup)
+  const first=structuredClone(prior)
+  if(variant==='no cloud')first.content[0].text+='禁止联网。'
+  if(variant==='reference')first.content.push({type:'image',attachment:f.ref})
+  const events=[{type:'user/message',data:first},{type:'turn/start',data:{turn:2}},{type:'user/message',data:current}]
+  if(variant==='attempted')events.push({type:'tool/call',data:{name:'image_generate',callId:'already'}})
+  if(variant==='goal')events.push({type:'user/message',data:{source:{kind:'goal'}}})
+  f.agent.session={id:f.agent.id,header:{},events}
+  const messages=variant==='compacted'?[current]:[variant==='changed'?user('brief','另一个请求'):first,current]
+  const tools=variant==='tool missing'?[{name:'run_code'}]:[{name:'image_generate'}]
+  expect(dispatch(markAgentLoopRequest({sessionId:f.agent.id,messages,tools}),next),variant).toBeNull()
+ }
+})

@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises'
 import {runInNewContext} from 'node:vm'
 import {parse} from '@babel/parser'
 import {it,expect} from 'vitest'
-import {sessionTitleSubject,sessionTitleFallbackSubject,sessionTitleFramedMessages,sessionTitlePrompt,patchSessionTitleSubject,patchSessionTitleLlmSubject,patchResearchSessionTitle,patchImageSessionTitle,patchFactorySessionTitle,patchAutomaticResearchTitleHygiene} from '../scripts/lib/session-title-subject.mjs'
+import {sessionTitleSubject,sessionTitleFallbackSubject,sessionTitleFramedMessages,sessionTitlePrompt,patchDesktopSessionTitles,patchSessionTitleLlmSubject} from '../scripts/lib/session-title-subject.mjs'
 
 it('summarizes a supplied subject without skill commands, paths and opaque attachment IDs taking over',()=>{
  const prompt='/efund-ppt-maker 📎文件: "/Users/test/Downloads/events_jxp26_sessions_jxp26_11a_4977122_15812636.pdf" 把这个pdf材料做成符合公司模板要求的ppt，目的是我下周的分享要用'
@@ -22,7 +22,7 @@ it('keeps meaningful topic words, quotes and endpoint notation while limiting on
 })
 
 async function core(){
- const patch=source=>patchAutomaticResearchTitleHygiene(patchFactorySessionTitle(patchImageSessionTitle(patchResearchSessionTitle(patchSessionTitleSubject(source)))))
+ const patch=patchDesktopSessionTitles
  const source=patch(await readFile('node_modules/@deepseek-ai/dsh-session-title/lib/index.js','utf8'))
  parse(source,{sourceType:'module'});expect(patch(source)).toBe(source)
  let schema;schema=new Proxy(()=>schema,{get:()=>schema,apply:()=>schema})
@@ -355,4 +355,51 @@ it.each(['SHERLOCK', 'EWORK_ODYSSEY'])('uses only the authored research prompt b
  service.rename(session, '手动指定的标题')
  await service.ensureFallback(session)
  expect(service.get(session).title).toBe('手动指定的标题')
+})
+
+it('waits for the first actual conversation task, keeps its sequence and rejects generic model titles',async()=>{
+ const {SessionTitleService}=await core()
+ const session={id:'session-chat',header:{},events:[],append(type,data){
+  const event={type,data,seq:this.events.length,time:0};this.events.push(event);return event
+ }}
+ const service=Object.create(SessionTitleService.prototype), requests=[]
+ let reply='赛璐璐日漫战斗视频'
+ Object.assign(service,{ctx:{sessions:{get:()=>session},logger:{warn:()=>{}}},lifetime:new AbortController(),
+  config:{fallbackMaxWords:5,fallbackMaxBytes:40,maxTitleBytes:256},work:new Map(),inFlight:new Set(),serviceActive:()=>true,
+  registration:{active:new Set(),closing:false,provider:{id:'test',automatic:'first-prompt',generate({messages}){
+   requests.push(messages);return {title:reply,messageSeqs:[messages[0].seq]}
+  }}}})
+ const push=text=>session.append('user/message',{source:{kind:'user',clientMode:'conversation'},content:[{type:'text',text}]})
+ async function send(text){
+  const event=push(text)
+  service.onUserMessage(session,event)
+  service.onRequestHeader(session,session.append('request/header',{header:{config:{provider:'test',model:'chat'}}}))
+  await service.drain(service.inFlight)
+  return event
+ }
+ await send('你好！');await send('Hi there.')
+ expect(requests).toEqual([])
+ const task=await send('帮我做个视频，16：9，视频内容是赛璐璐风格日漫，非常激情的战斗场面。10秒钟')
+ expect(service.get(session)).toMatchObject({title:reply,source:{kind:'provider'},messageSeqs:[task.seq]})
+ await send('先生成一个这个画面的分镜图片')
+ expect(requests).toEqual([[{seq:task.seq,text:task.data.content[0].text}]])
+ // Old sessions can be restored locally, without sending their content again.
+ session.append('session/title',{title:'新会话',messageSeqs:[0],source:{kind:'provider',provider:'test'}})
+ service.restorePlaceholderTitle(session);service.restorePlaceholderTitle(session)
+ await service.drain(service.inFlight)
+ expect(service.get(session)).toMatchObject({title:'赛璐璐日漫战斗视频',messageSeqs:[task.seq],source:{kind:'fallback'}})
+ expect(requests).toHaveLength(1)
+ // A previous build cut the label in the middle of a clause at the 40-byte cap.
+ session.append('session/title',{title:'赛璐璐风格日漫，非常激情的',messageSeqs:[task.seq],source:{kind:'fallback'}})
+ service.restorePlaceholderTitle(session);await service.drain(service.inFlight)
+ expect(service.get(session).title).toBe('赛璐璐日漫战斗视频')
+ const before=session.events.length
+ service.restorePlaceholderTitle(session);await service.drain(service.inFlight)
+ expect(session.events).toHaveLength(before)
+ service.rename(session,'新会话');service.restorePlaceholderTitle(session)
+ await send('再改几处')
+ expect(service.get(session)).toMatchObject({title:'新会话',source:{kind:'user'}})
+ session.events=[];reply='New Chat'
+ await send('你好，帮我梳理财报')
+ expect(service.get(session)).toMatchObject({title:expect.stringContaining('财报'),source:{kind:'fallback'}})
 })

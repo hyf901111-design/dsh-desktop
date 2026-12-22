@@ -307,3 +307,19 @@ it('keeps the original history search tool available before and after a cold ind
  const retry={...initial,messages:[...initial.messages,receipt]}
  expect(await h.run(2,retry)).toBe(retry)
 })
+
+it('keeps the visual brief and available media tool together on the first conversation step',async()=>{
+ for(const [text,name] of [['先生成一个这个画面的分镜图片','image_generate'],['你再试试生成视频','video_generate']]){
+  const call=requests(text,{mode:'conversation'})
+  const tools=[{name}]
+  const context=await call.run(1,{...call.current,tools})
+  expect(wantsTaskOpening(clientModeTurn(call.session))).toBe(false)
+  expect(context.messages).toBe(call.current.messages)
+  expect(context.tools).toBe(tools)
+  expect(context[Symbol.for('ework.model-task-opening')]).toBeUndefined()
+  expect(context.system).toContain(name)
+  expect((await call.run(1,{...call.current,tools:[]})).tools).toEqual([])
+ }
+ const research=requests('先搜索官网的参考素材，再生成一张图片。',{mode:'conversation'})
+ expect(wantsTaskOpening(clientModeTurn(research.session))).toBe(true)
+})

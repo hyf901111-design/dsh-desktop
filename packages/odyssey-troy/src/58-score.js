@@ -68,7 +68,7 @@ function defenseScore(ctx){
   music=bus(master,.81)
   fx=bus(master,.78)
   const tail=ctx.createDelay(.5)
-  tail.delayTime.value=G.chapter===0?.192:.126
+  tail.delayTime.value=.126
   music.connect(tail).connect(bus(master,.128))
   next=time()+.015
   index=0;previous=-1;round=0
@@ -130,12 +130,13 @@ function defenseScore(ctx){
   [62,65],[69,72],[67,64,60],[62,58],[65,62],[64,60],[],[57,64]
  ]
  function pulse(t,i){
-  const street=G.chapter===finalChapter
-  const count=street?6:8,b=i%count,bar=Math.floor(i/count)%16
   const story=G.intro,leaving=G.epilogue
   const danger=!story&&(G.wave>=4||G.lives<8||G.units.some(u=>u.boss))
+  // Change from the street tune to the old rampart march under pressure.
+  const street=!danger
+  const count=street?6:8,b=i%count,bar=Math.floor(i/count)%16
   const attack=!story&&G.gap<=0
-  const dur=leaving?.358:story?(street?.32:.31):street?(danger?.212:.25):(danger?.23:.279)
+  const dur=leaving?.358:story?.32:danger?.207:.25
   const n=(street?streetBass:wallBass)[bar]
   const minor=n===38||n===31||n===33
   const chord=[n+12,n+19,n+(minor?15:16),n+24,n+31]
@@ -143,16 +144,16 @@ function defenseScore(ctx){
    const len=count*dur
    note(music,t,hz(n),.088,len*1.33,viol,hz(n)*.996,.21,.63)
    note(music,t+.03,hz(n+7),.044,len*1.24,viol,hz(n+7)*1.004,.27,.54)
-   if(street&&story&&!leaving&&G.sceneTime>12){
+   if(story&&!leaving&&G.sceneTime>12){
     rush(fx,t,470,264,.081,2.67,.88,.38)
     for(let j=0;j<4;j++)rush(fx,t+random()*1.45,2150,740,.059,.108)
    }
   }
-  // Let the lyre carry the evacuation, with no marching percussion.
+  // Leave the final fall of the city to the lyre.
   if(leaving){
-   const tune=street?[69,65,62,57,62,65]:[50,57,62,65,62,57,50,45]
+   const tune=[69,65,62,57,62,65]
    if(b%2===0)string(t,tune[b],.078)
-   if(!b)wind(music,t,street?[69,65,62,57,62][bar%5]:[57,62,65][bar%3],.072,dur*count)
+   if(!b)wind(music,t,[69,65,62,57,62][bar%5],.072,dur*count)
    return dur
   }
   const stride=street?3:4
@@ -211,7 +212,7 @@ function defenseScore(ctx){
     break
    case 'wave':
     drum(out,t,48,.244);drum(out,t+.19,73,.174)
-    signal(out,t+.09,G.chapter===0?[50,57]:[57,53],.089)
+    signal(out,t+.09,[57,53],.089)
     break
    case 'arrow':
     note(out,t,396*detune,.074,.225,gut,154)
@@ -267,17 +268,16 @@ function defenseScore(ctx){
   while(next<now+.164)next+=pulse(next,index++)
   if(G.intro){
    const q=G.sceneTime
-   const run=G.epilogue||(G.chapter===0?q<5.92:q<1.94||q>8.56&&q<19.2)
-   const beat=G.epilogue?.279:G.chapter===0?.423:.354
+   const run=G.epilogue||q<1.94||q>8.56
+   const beat=G.epilogue?.279:.354
    const cycle=Math.floor(q/beat)
    if(run&&cycle!==round){
     drum(fx,now,109+random()*26,.094)
     rush(fx,now+.037,1820,640,.089,.18)
-    if(G.chapter===0&&!G.epilogue&&cycle%3===1)note(fx,now,115,.054,.5,gut,192,.08)
     round=cycle
    }
-   if(G.chapter===finalChapter&&!G.epilogue){
-    if(previous<4.92&&q>=4.92&&q<5.42)signal(fx,now,[62,57],.06)
+   if(!G.epilogue&&previous<4.92&&q>=4.92&&q<5.42)signal(fx,now,[62,57],.06)
+   if(G.epilogue){
     for(const at of [15.41,16.27])if(previous<at&&q>=at&&q<at+.5)clang(fx,now,661*random()+610,.048)
    }
    previous=q

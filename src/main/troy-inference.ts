@@ -51,9 +51,9 @@ async function post(url: string, headers: Record<string,string>, payload: unknow
 
 type Role = keyof typeof protocol.prompts
 async function complete(key: string, role: Role, data: Fields, signal: AbortSignal): Promise<Fields> {
-  const max = {planner:2350, review:2350, commander:2350, crew:250, sentry:250, dialogue:180, roster:90, pair:65}
+  const max = {planner:2350, roles:1000, review:2350, commander:2350, crew:250, sentry:250, dialogue:180, field:180, roster:90, pair:65}
   const body = {
-    model:protocol.model, temperature:role==='dialogue' ? .78 : 0, max_tokens:max[role],
+    model:protocol.model, temperature:role==='dialogue'||role==='field' ? .78 : 0, max_tokens:max[role],
     thinking:{type:'disabled'}, response_format:{type:'json_object'},
     messages:[{role:'system',content:protocol.prompts[role]}, {role:'user',content:JSON.stringify(data)}]
   }
@@ -110,20 +110,26 @@ async function validateActors(key:string, input:string, context:Fields, stages:F
 export async function troyInference(key: string, input: unknown, signal: AbortSignal) {
   ensure(object(input)&&object(input.战况)&&input.战况.场景==='夜袭特洛伊')
   const ctx=input.战况
-  const role:Role = input.对白===true?'dialogue':input.守军===true?'commander':
+  const role:Role = input.对白===true?(ctx.临场喊话===true?'field':'dialogue'):input.守军===true?'commander':
     input.小队===true?ctx.身份==='特洛伊守军'?'sentry':'crew':input.复盘!==undefined?'review':'planner'
   const data:Fields={战况:ctx}
   if (role==='planner'||role==='review') {
     ensure(text(input.玩家,256))
+    if (role==='planner'&&ctx.分工分析===true) {
+      const reading=await complete(key,'roles',{战况:ctx,玩家:input.玩家},signal)
+      return {plan:{分工判读:reading}}
+    }
     if (role==='review') { ensure(object(input.复盘)); data.复盘=input.复盘 }
     if (ctx.上次指挥) data.执行范围核对='所有命令来自奥德修斯。说他们、刚才那队用上队，其他人用其余。无主语默认部下。'
     if (role==='planner') data.核对=protocol.objective
     data.玩家=input.玩家
   }
   let result=await complete(key,role,data,signal)
-  if (role==='dialogue') {
+  if (role==='dialogue'||role==='field') {
     ensure(typeof result.对白==='string'&&result.对白.length<=32)
-    return {对白:result.对白.trim(),语气:result.语气,演法:text(result.演法,24)?result.演法:undefined,方案:ctx.允许请示&&Array.isArray(result.方案)?result.方案.slice(0,1):undefined}
+    return {对白:result.对白.trim(),语气:result.语气,演法:text(result.演法,24)?result.演法:undefined,
+      依据:Array.isArray(result.依据)?result.依据.slice(0,6):undefined,
+      方案:ctx.允许请示&&Array.isArray(result.方案)?result.方案.slice(0,1):undefined}
   }
   if (role==='crew'||role==='sentry') {
     ensure(Array.isArray(ctx.可选)&&ctx.可选.length>0)
@@ -143,7 +149,9 @@ export async function troyInference(key: string, input: unknown, signal: AbortSi
     if (object(ctx.城内)&&Array.isArray(ctx.城内.阵亡)&&ctx.城内.阵亡.some(v=>v.编号===result.已阵亡)) return {plan:{已阵亡:result.已阵亡}}
     if ([0,1,2].some(v=>v===result.选择))return {plan:{选择:result.选择}}
     ensure(Number.isInteger(result.回话)&&text(result.对白,60))
-    return {plan:{回话:result.回话,对白:result.对白,方案:Array.isArray(result.方案)?result.方案.slice(0,2):[],语气:result.语气,演法:text(result.演法,24)?result.演法:undefined}}
+    return {plan:{回话:result.回话,对白:result.对白,方案:Array.isArray(result.方案)?result.方案.slice(0,2):[],
+      依据:Array.isArray(result.依据)?result.依据.slice(0,6):undefined,
+      语气:result.语气,演法:text(result.演法,24)?result.演法:undefined}}
   }
   ensure(Array.isArray(result.阶段)&&result.阶段.length<=4)
   const stages=result.阶段.map((part:unknown)=>{
@@ -163,13 +171,16 @@ export async function troySpeech(key: string, input: unknown, signal: AbortSigna
   ensure(Object.hasOwn(protocol.cast,input.角色))
   const voice=protocol.cast[input.角色 as keyof typeof protocol.cast]
   ensure(Object.hasOwn(voice.styles,input.语气))
-  const style=voice.styles[input.语气 as keyof typeof voice.styles]
-  const direction=text(input.演法,24)?input.演法:style.cue
-  const cue=(input.压低声音===true?'贴近同伴，放轻音量。':'')+direction+'。'+voice.timbre+'。自然的真人说话音高，清亮有力。'
+  const quiet=input.压低声音===true||input.语气==='低语'
+  const style=quiet?voice.styles.低语:voice.styles[input.语气 as keyof typeof voice.styles]
+  const direction=text(input.演法,24)?input.演法:''
+  const cue=quiet
+    ? (direction&&input.角色!=='奥德修斯'?direction+'。':'')+style.cue
+    : (direction||style.cue)+'。'+voice.timbre+'。自然的真人说话音高，清亮有力。'
   const speech={req_params:{
     speaker:'zh_male_'+voice.speaker+'_uranus_bigtts', text:input.对白,
     audio_params:{format:'mp3',sample_rate:24000,speech_rate:style.rate},
-    additions:JSON.stringify({context_texts:[cue]})
+    additions:JSON.stringify({context_texts:[cue],explicit_dialect:voice.accent||undefined})
   }}
   const raw=await post('https://openspeech.bytedance.com/api/v3/plan/tts/unidirectional',{
     'X-Api-Key':key,'X-Api-Request-Id':randomUUID(),'X-Api-Resource-Id':'seed-tts-2.0'
