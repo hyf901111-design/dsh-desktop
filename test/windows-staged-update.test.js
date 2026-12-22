@@ -68,6 +68,20 @@ it('skips the destructive uninstall for staged upgrades and verifies the final p
   order(hooks,'!macro DshCacheInstaller','GetDiskFreeSpaceExW','!insertmacro copyFile',
     'DshInstallReady:', '!insertmacro DshCacheInstaller')
   order(hooks,'GetDiskFreeSpaceExW','!macro DshCommitInstall','!insertmacro DshCheckInstalled',
-    'Rename "$DshLive"','IfErrors DshInstallFailed','IfErrors DshRollback','!insertmacro DshCheckInstalled',
-    'RMDir /r "$DshWork"','DshRollback:', 'IfErrors DshKeepBackup', 'DshKeepBackup:', 'StrCpy $DshWork ""', 'SetErrorLevel 2')
+    'DshMoveTree Backup "$DshLive" "$DshWork\\old"', 'IfErrors DshInstallFailed',
+    'DshMoveTree Activate "$DshWork\\new" "$DshLive"', 'IfErrors DshRollback', '!insertmacro DshCheckInstalled',
+    'RMDir /r "$DshWork"', 'DshMoveTree Withdraw "$DshLive" "$DshWork\\new"', 'IfErrors DshKeepBackup',
+    'DshRollback:', 'DshMoveTree Restore "$DshWork\\old" "$DshLive"', 'IfErrors DshKeepBackup',
+    'DshKeepBackup:', 'StrCpy $DshWork ""', 'SetErrorLevel 2')
+})
+
+it('retries only transient Win32 move failures with a finite budget and never overwrites a competing tree', async()=>{
+  const hooks=await readFile('build/installer.nsh','utf8')
+  const move=hooks.split('!macro DshMoveTree ')[1].split('!macroend')[0]
+  expect(move).toContain('MoveFileW(w R4, w R5) i.r6 ?e')
+  expect(move).toContain('Pop $DshMoveError')
+  expect(Array.from(move.matchAll(/StrCmp \$DshMoveError (\d+) DshWait/g),m=>Number(m[1]))).toEqual([5,32,33])
+  expect(move).toMatch(/StrCpy \$R6 40[\s\S]+IntCmp \$R6 0 DshFailed[\s\S]+IntOp \$R6 \$R6 - 1\s+Sleep 350\s+Goto DshMove/)
+  expect(move).toMatch(/Windows \$DshMoveError\)"\s+SetErrors[\s\S]+DshMoved.*:\s+ClearErrors/)
+  expect(move).not.toMatch(/RMDir|Delete|MoveFileEx|REBOOTOK/i)
 })

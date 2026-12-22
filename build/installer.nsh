@@ -71,6 +71,36 @@
   Var DshLive
   Var DshFailure
   Var DshBadFile
+  Var DshMoveError
+
+  ; The app, its helpers, and a file scanner can release their last handles
+  ; shortly after the updater starts. Rename on the same volume only. Never
+  ; overwrite a directory that appeared in the meantime or defer to reboot.
+  !macro DshMoveTree STEP FROM TO
+    StrCpy $R4 "${FROM}"
+    StrCpy $R5 "${TO}"
+    StrCpy $R6 40
+    DshMove${STEP}:
+      System::Call 'kernel32::MoveFileW(w R4, w R5) i.r6 ?e'
+      Pop $DshMoveError
+      StrCmp $6 0 0 DshMoved${STEP}
+      StrCmp $DshMoveError 5 DshWait${STEP}
+      StrCmp $DshMoveError 32 DshWait${STEP}
+      StrCmp $DshMoveError 33 DshWait${STEP} DshFailed${STEP}
+    DshWait${STEP}:
+      IntCmp $R6 0 DshFailed${STEP}
+      DetailPrint "Retry ${STEP} (Windows $DshMoveError, $R6)"
+      IntOp $R6 $R6 - 1
+      Sleep 350
+      Goto DshMove${STEP}
+    DshFailed${STEP}:
+      StrCpy $DshFailure "$DshFailure (${STEP}, Windows $DshMoveError)"
+      SetErrors
+      Goto DshMoveDone${STEP}
+    DshMoved${STEP}:
+      ClearErrors
+    DshMoveDone${STEP}:
+  !macroend
 
   !macro DshPrepareInstall
     StrCpy $DshWork ""
@@ -173,10 +203,9 @@
     StrCmp $DshWork "" DshInstallReady
     SetOutPath "$PLUGINSDIR"
     StrCpy $DshFailure "无法替换程序文件。请关闭客户端、检查安装目录权限后重试。"
-    ClearErrors
-    Rename "$DshLive" "$DshWork\old"
+    !insertmacro DshMoveTree Backup "$DshLive" "$DshWork\old"
     IfErrors DshInstallFailed
-    Rename "$DshWork\new" "$DshLive"
+    !insertmacro DshMoveTree Activate "$DshWork\new" "$DshLive"
     IfErrors DshRollback
     StrCpy $INSTDIR "$DshLive"
     ; Validate the final paths too, before registry writes and --force-run.
@@ -189,16 +218,14 @@
       StrCmp $DshWork "" DshInstallFailed
       StrCmp $INSTDIR $DshLive 0 DshInstallFailed
       SetOutPath "$PLUGINSDIR"
-      ClearErrors
-      Rename "$DshLive" "$DshWork\new"
+      !insertmacro DshMoveTree Withdraw "$DshLive" "$DshWork\new"
       IfErrors DshKeepBackup
     DshRollback:
-      ClearErrors
-      Rename "$DshWork\old" "$DshLive"
+      !insertmacro DshMoveTree Restore "$DshWork\old" "$DshLive"
       IfErrors DshKeepBackup
       Goto DshInstallFailed
     DshKeepBackup:
-      StrCpy $DshFailure "无法完成更新或自动还原。旧版保留在 $DshWork\old，请勿删除。"
+      StrCpy $DshFailure "无法完成更新或自动还原 (Windows $DshMoveError)。旧版保留在 $DshWork\old，请勿删除。"
       StrCpy $DshWork ""
     DshInstallFailed:
       SetOutPath "$PLUGINSDIR"
