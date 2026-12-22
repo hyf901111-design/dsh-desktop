@@ -100,6 +100,9 @@ function filmText(t){
 }
 ;
 
+// The initial plan and a reply regenerated after a change of circumstances
+// should sound like the same speaker. Only small talk needs the short beat.
+const raidReplyTone='闲聊通常只接一句，八到十六字，用自己的乡音，拿主帅原话或眼前实物打趣就收住。不可改动事实或编造经历。报险要快，问计则讲清做法。'
 function individual(u){
   const c=characters[u.name]
   u.mind.style=c.trait
@@ -5326,7 +5329,7 @@ const stanceName=v=>v.descent?'箭尽下楼':v.alarmJob?'跑向警钟':v.relayJo
 const lookDirection=v=>['北','东北','东','东南','南','西南','西','西北'][(Math.round(v.angle*4/Math.PI)+8)%8]
 function raidState(t){
   return {外援:t.open?'城门已开，大军正在入城':'只有开门放城外大军进来才能得到，叫喊无法联系。',
-    木马:'小队已下梯。木马停在中央广场，里面没人，不能骑行。',
+    木马:'小队已下梯。空木马停在中央广场，四条木腿固定在带轮的底座上，靠人推拉，不能自己跑，也不能骑。',
     医疗:clinicState(t),线索:t.lead,进展:['未读图','已知防区','查到门楼线索','现场确认'][t.intel],
     待查门楼:t.intel===2?cityPercent(t.map.approach):undefined,
     开门条件:'两个活人分别就位，全队脱离视线、摆脱追击并清除或引走门前守军，绞盘响动会招来守卫，操作中暴露会倒退',
@@ -5351,7 +5354,8 @@ function raidBrief(b,side,chosen){
   const marks=t.landmarks().sort((a,c)=>near(a)-near(c))
   const critical=new Set(['map','winch','gate','bell','horse'])
   const points=marks.filter(p=>critical.has(p.kind)).concat(marks.filter(p=>!critical.has(p.kind))).slice(0,68)
-  const context={...common,指挥方:'希腊小队',发令人:t.leader.name,允许回话:team.filter(u=>!u.hero).map(u=>[u.serial,u.name]),玩家位置:cityPercent(t.leader),随行人员:team.filter(u=>!u.hero).map(u=>u.name),城内:{目标:'活着找到城门，转动两侧绞盘，可让城外大军进来。',...raidState(t),
+  const context={...common,指挥方:'希腊小队',发令人:t.leader.name,答话口吻:raidReplyTone,
+    允许回话:team.filter(u=>!u.hero).map(u=>[u.serial,u.name]),玩家位置:cityPercent(t.leader),随行人员:team.filter(u=>!u.hero).map(u=>u.name),城内:{目标:'活着找到城门，转动两侧绞盘，可让城外大军进来。',...raidState(t),
     主帅操作:'奥德修斯由玩家用 WASD 移动，鼠标自由瞄准，近身点按挥刀，远处按住蓄力松开放箭，箭矢不限。射击军令仅让他持弓待命。',队员格式:'编号、姓名、兵种、分路、横、纵。只有这些人存活。',阵亡:t.casualties,
     队员:team.map(u=>[u.serial,u.name,teamArm(u),['左翼','中军','右翼'][u.group.lane],...cityPercent(u)]),
     个人近况:team.map(u=>({姓名:u.name,...characterBrief(b,u),生命百分比:raidHealth(u),伤势:injuryState(u),可核实:speechFacts(b,u),体力:Math.round(u.energy),士气:Math.round(u.morale),
@@ -8445,18 +8449,23 @@ function groundedLine(b,u,line,evidence){
   }
   // The provider may omit or mislabel a claim. Reject contradictions
   // even then. A named casualty and the first-person witness are distinct.
-  for(const clause of line.split(/[，。；！？、,;!?]/)){
-    const s=clause.replace(/(?:没有|并未|没|未|别|莫|当心|小心)(?:有|再|让人|人|有谁|谁|怎么|啥|有啥|受过)?(?:受伤|负伤|挂彩|伤着|中箭|挨打|挨箭|事|受啥伤|受什么伤|伤)/g,'')
+  for(const [,clause,end] of line.matchAll(/([^，。；！？、,;!?]+)([，。；！？、,;!?]?)/g)){
+    // Check the medic's all-clear before stripping negations. Retain the
+    // punctuation of this clause, so a later question can't mask a claim.
+    const asking=end==='?'||end==='？'||/有没|[吗吧么]$/.test(clause)
+    const rest=clause.replace(/(?:没(?:有)?(?:一个)?人|无人)(?:受伤|挂彩|负伤|伤着)|没(?:有)?(?:一个)?伤[号员兵]|伤[号员兵](?:也|都)?没有/g,'')
+    const s=rest.replace(/(?:没有|并未|没|未|别|莫|当心|小心)(?:有|再|让人|人|有谁|谁|怎么|啥|有啥|受过)?(?:受伤|负伤|挂彩|伤着|中箭|挨打|挨箭|事|受啥伤|受什么伤|伤)/g,'')
     if(/^(要是|要不|假如|若是|万一|谁|有谁|哪位)/.test(s))continue
     const named=t.crew.filter(a=>s.includes(a.name))
     const group=/全队|大伙|大家|咱们|弟兄们|兄弟们|我们|所有人/.test(s)
-    if(/(?:都|全|个个)(?:好好的|没受伤|没挂彩|没负伤|没伤着|没事儿?|囫囵)|全须全尾/.test(clause)){
+    if(!asking&&rest!==clause&&!clause.includes('除了')&&t.crew.some(a=>a.hp>0&&a.hp<a.max))return false
+    if(!asking&&/(?:都|全|个个)(?:好好的|好着|没受伤|没挂彩|没负伤|没伤着|没事儿?|囫囵)|全须全尾/.test(clause)){
       const people=group?t.crew:named.length?named:/^(我|俺|老子|咱自个)/.test(clause)?[u]:t.crew
       if(people.some(a=>a.hp<a.max))return false
     }
     const subject=/(?:给|帮|救救)(?:我|俺)|(?:我|俺)(?:受|中|挨|挂)/.test(s)?u:
       named[0]||(/主帅|大王|队长|^[你您]|[你您]的?伤/.test(s)?t.leader:u)
-    if(/无伤|一点伤都没|没受伤|没挂彩|没负伤|没伤着|完好无损/.test(clause)){
+    if(!asking&&/无伤|一点伤都没|没受伤|没挂彩|没负伤|没伤着|完好无损/.test(clause)){
       if((group?t.crew:named.length?named:[subject]).some(a=>a.hp&&a.hp<a.max))return false
       continue
     }
@@ -9025,6 +9034,7 @@ function portraitRow(){
 ;
 
 
+
 // Explicit player turns have their own queue. Event chatter is disposable,
 // but a newer order, alert change or phase transition may not erase a reply.
 function orderResponses({snapshot,deliver,requestLine,failure,lastSpoke,prime}){
@@ -9077,7 +9087,7 @@ function orderResponses({snapshot,deliver,requestLine,failure,lastSpoke,prime}){
       Object.assign(data,{必须回应:true,允许请示:false,阻碍:turn.obstacle,接令情况:turn.info,
         是否派我:index!==-1,接令人:turn.members.filter(v=>v.hp).map(v=>v.name),
         后续变化:index!==-1&&turn.tasks[index]!==u.order?'任务已有变化，以当前状态为准':undefined,
-        回复方式:turn.conversation?'按性格接主帅的原话，没有下达新任务，不假装执行。':turn.obstacle?'点破障碍，可反讽，8至16字，不出戏':'直接接这句军令，3至10字，依个性与危险程度选择语气，演法要贴合本次对话。',
+        回复方式:turn.conversation?'按性格接主帅的原话，没有下达新任务，不假装执行。'+(b.city?raidReplyTone:''):turn.obstacle?'点破障碍，可反讽，8至16字，不出戏':'直接接这句军令，3至10字，依个性与危险程度选择语气，演法要贴合本次对话。',
         再次生成:turn.changes||turn.misses?'根据当前可核实的事接主帅原话，不要代入别人的伤势或旧的险情。不能确定的就说不清楚。':undefined})
       // A command acknowledgement can outlive the emergency that caused
       // it. Stop prompting with transient details after a stale draft.
