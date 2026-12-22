@@ -7,12 +7,12 @@ const G = {phase:'play',t:0,paused:false,speed:1,auto:false,chapter:0,menu:null}
 // entries are playable. The night scene supplies its own simulation.
 const VOYAGE = [
  {id:1,number:'一',name:'夜袭特洛伊',place:'木马广场',goal:'合力开门',
-  story:'你是奥德修斯。夜幕降临，你和三名同伴从木马中潜入特洛伊。',
+  faction:'奥德修斯阵营',story:'夜幕降临，奥德修斯与三名同伴从木马腹中潜入特洛伊。',
   entry:'刺客、大力士和医生听候你的调遣。找到城门，在守军封城之前接应城外的希腊军。'},
  {id:4,number:'二',duration:13.52,outro:22.7,opening:4,bossType:3,name:'守卫特洛伊',place:'斯开亚门',goal:'守住内城',boss:'近卫队长',moon:0xd6b0a9,earth:0x664136,grass:0x654437,rock:0x70514a,road:0xb58264,sea:0x321d2b,
-  story:'这一次，你是特洛伊守将。斯开亚门已经打开，城里的百姓还没来得及逃离。',
+  faction:'特洛伊城邦阵营',story:'斯开亚门已经打开，城里的百姓还没来得及逃离。',
   entry:'希腊军分三路涌进城内。守住内城的最后一道防线，挡下五波进攻。',
-  cues:[[0,'你是特洛伊守将。斯开亚门已经失守。'],[4.1,'城外的阿伽门农等到了信号。'],[8.43,'希腊军分三路入城。守住内城，挡下五波进攻。']]}
+  cues:[[0,'斯开亚门失守了。守军退向内城。'],[4.1,'城外的阿伽门农等到了信号。'],[8.43,'希腊军分三路入城。守住内城，挡下五波进攻。']]}
 ]
 const towers=[
  {name:'阿波罗箭楼',short:'箭楼',cost:70,reach:6.7,hit:11,delay:.72,desc:'连射火箭，优先追击前锋。'},

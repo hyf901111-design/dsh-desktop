@@ -500,6 +500,7 @@ it('runs built-in Troy in the central workspace and controls its live game from 
     await game.locator('#select').click()
     const chapters=(await turn('查看章节')).filter(c=>/^第.章 /.test(c.label))
     expect(chapters.map(c=>c.label.split(' ').slice(0,2).join(' '))).toEqual(['第一章 夜袭特洛伊','第二章 守卫特洛伊'])
+    expect(chapters.map(c=>c.label.split(' ')[2])).toEqual(['奥德修斯阵营','特洛伊城邦阵营'])
     await turn('选择守卫特洛伊',chapters[1]!.ref)
     const enter=(await turn('看看选中的章节')).find(c=>c.label.includes('进入战场'))
     expect(enter).toBeDefined()

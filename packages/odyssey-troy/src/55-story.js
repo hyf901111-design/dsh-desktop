@@ -14,12 +14,19 @@ function march(a,t,start,seconds,u0,v0,u1,v1){
  a.walk=f*Math.hypot(u1-u0,v1-v0)*4.28
  return placeActor(a,lerp(u0,u1,f),lerp(v0,v1,f),Math.atan2(u1-u0,v1-v0))
 }
+function showKeep(visible){
+ // The gate cut excludes the tower and its flame, including the light.
+ G.keep.visible=visible
+ LT.beaconOn=G.beacon.on=visible?1:0
+}
 function deploySiege(){
  const {horse:[u,v,scale]}=G.district
  G.horse.rig.scale.setScalar(scale)
  G.horse.u=u;G.horse.v=v;G.horse.k=scale
  G.epilogue=false;G.sceneTime=0;G.intro=true;G.extras=[];G.king=null
  G.citizens=[];G.greeks=[];G.raiders=[]
+ // Suppress the outer flame before warming the particle pool.
+ showKeep(false)
  G.king=extra({king:true,size:1.31})
  G.odysseus=extra({captain:true,size:1.19})
  G.raiders=Array.from({length:G.raidSurvivors?Math.max(0,G.raidSurvivors.length-1):3},()=>extra({type:0,size:.98}))
@@ -27,7 +34,7 @@ function deploySiege(){
  // Two sword ranks, followed by two torch ranks. The same actors wait
  // outside and enter the city, so nobody appears inside the gate.
  for(let j=0;j<8;j++)G.greeks.push(extra({raider:j<4,type:j<4?0:4,size:1}))
- for(let j=0;j<10;j++)G.citizens.push(extra({civil:true,cloth:j%3,size:.92+(j%2)*.07}))
+ for(let j=0;j<5;j++)G.citizens.push(extra({civil:true,cloth:j%3,size:.92+(j%2)*.07}))
  positionStory(0)
 }
 function positionStory(t){
@@ -101,7 +108,7 @@ function fallOfTroy(t){
   const reach=[5.49,2.96,8.79,6.25][row],arrival=at+(reach-.75)/2.63
   gateMarch(a,t,[[0,lane,from-1.47],[1.49+row*.13,lane,from],[start,lane,from],[at,lane,turn],[arrival,side*reach,turn]])
   a.dir=PI/4+side*HPI*smooth(at-.24,at+.24,t)
-  if(a.raider){
+  if(a.raider&&row===0){
    const victim=G.citizens[j],moment=arrival+.32
    a.strike=smooth(moment-.31,moment+.06,t)-smooth(moment+.12,moment+.63,t)
    // Residents scatter before the soldiers reach the end of the street.
@@ -112,10 +119,10 @@ function fallOfTroy(t){
   if(t<arrival+2.45)G.extras.push(a)
  }
  // The last family clears the crossing before the torch bearers arrive.
- if(t>=8.43)for(let j=4;j<10;j++){
-  const a=G.citizens[j],start=9.1,toExit=start+(9.41-(5.66-(j-4)*1.67))/2.36
+ if(t>=8.43)for(let j=2;j<G.citizens.length;j++){
+  const a=G.citizens[j],start=9.1,toExit=start+(9.41-(3.21-(j-2)*1.78))/2.36
   if(t>toExit+.46)continue
-  gateMarch(a,t,[[start,5.66-(j-4)*1.67,6.25],[toExit-1.15,7.58,6.25],[toExit,9.41,4.57],[toExit+.46,10.1,3.89]])
+  gateMarch(a,t,[[start,3.21-(j-2)*1.78,6.25],[toExit-1.15,7.58,6.25],[toExit,9.41,4.57],[toExit+.46,10.1,3.89]])
   a.y=.12-1.03*smooth(toExit,toExit+.46,t)
   G.extras.push(a)
  }
@@ -172,7 +179,7 @@ function storyShot(){
  // The king, his columns and the open gate share the establishing shot.
  if(t<4.1){
   const approach=smooth(0,4.6,t)
-  return [0,-9.92+.79*approach,2.19,14.36-2.44*approach,.394+.076*approach,PI+.417+.294*approach]
+  return [0,-9.92+.79*approach,2.19,14.36-2.44*approach,.421+.092*approach,PI+.319+.155*approach]
  }
  if(t<8.43)return [.21,-3.59,1.69,10.76,.39,-.29+.049*(t-4.1)]
  if(t<G.level.duration){

@@ -188,7 +188,7 @@ function buildIsland(i){
  G.terrain=map.group
  R.scene.add(G.terrain,G.group)
  G.district=map.district;G.routes=map.routes;G.objective=map.objective
- G.bases=map.bases;G.doors=map.doors;G.bolt=map.bolt;G.standard=map.standard
+ G.keep=map.keep;G.bases=map.bases;G.doors=map.doors;G.bolt=map.bolt;G.standard=map.standard
  G.pads=map.pads.map(p=>({...p,kind:-1,level:0,guards:[]}))
  G.wallGuard=map.wallGuard.map(a=>({...a}))
  const fires=new Map(map.fires.map(spec=>[spec,addFlame(spec)]))

@@ -93,7 +93,7 @@ function syncHUD(){
  $('battle').classList.toggle('intro',G.intro)
  $('story').toggleAttribute('hidden',!G.intro)
  if(G.intro){
-  label('sceneName','第二章 · 特洛伊守军')
+  label('sceneName','第二章 · '+c.faction)
   accessibleLabel($('skip'),'跳过'+c.name+(G.epilogue?'结尾':'开场'))
   const cue=c.cues.findLast(([time])=>G.sceneTime>=time)
   label('caption',G.epilogue?'':cue[1])
@@ -196,7 +196,7 @@ function chapterLog(i=parkedNight||!G.started||G.phase==='idle'?0:G.chapter){
  d.classList.add('campaign')
  d.innerHTML='<button class="close" aria-label="关闭选章">×</button><h1 id="campaignName">'+icon('flag')+' 选择章节</h1>'+
   '<div class="chapters">'+VOYAGE.map((c,j)=>
-   '<button data-chapter="'+j+'"><span>0'+(j+1)+'</span><strong>'+c.name+'</strong>'+(won.has(c.id)?'<b aria-label="已通关">★</b>':'')+'</button>'
+   '<button data-chapter="'+j+'"><span>0'+(j+1)+'</span><em>'+c.faction+'</em><strong>'+c.name+'</strong>'+(won.has(c.id)?'<b aria-label="已通关">★</b>':'')+'</button>'
   ).join('')+'</div><div id="journal" hidden></div>'+
   '<footer><button id="read" aria-controls="journal" aria-expanded="false">'+icon('scroll')+' 手记</button><span id="objective"></span><button class="on" id="begin"></button></footer>'
  const cards=d.querySelectorAll('[data-chapter]')
@@ -206,11 +206,11 @@ function chapterLog(i=parkedNight||!G.started||G.phase==='idle'?0:G.chapter){
   for(const [n,b] of cards.entries()){
    b.classList.toggle('active',n===i)
    b.setAttribute('aria-pressed',n===i)
-   b.setAttribute('aria-label','第'+VOYAGE[n].number+'章 '+VOYAGE[n].name+(n===i?' 已选中':'')+(won.has(VOYAGE[n].id)?' 已通关':''))
+   b.setAttribute('aria-label','第'+VOYAGE[n].number+'章 '+VOYAGE[n].name+' '+VOYAGE[n].faction+(n===i?' 已选中':'')+(won.has(VOYAGE[n].id)?' 已通关':''))
   }
   label('objective',c.goal)
   label('begin',i===0?(parkedNight?'重新潜入':'潜入城中'):i===G.chapter&&G.started&&G.phase==='play'&&!parkedNight?'重新挑战':'进入战场')
-  $('journal').innerHTML='<p>'+c.story+'</p><p>'+c.entry+'</p>'
+  $('journal').innerHTML='<p><strong>'+c.faction+'</strong> · '+c.story+'</p><p>'+c.entry+'</p>'
  }
  for(const [j,b] of cards.entries())b.onclick=()=>select(j)
  d.querySelector('.close').onclick=closeDialog

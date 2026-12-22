@@ -120,6 +120,7 @@ function frame(now){
  }
  const foreground=G.cover||G.intro||G.phase==='defeat'
  G.bases.visible=!foreground
+ showKeep(G.cover||!foreground)
  G.horse.rig.visible=G.cover
  beginParts()
  if(!G.cover){

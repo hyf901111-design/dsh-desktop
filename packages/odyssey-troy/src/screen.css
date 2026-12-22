@@ -123,14 +123,15 @@ p{font-size:.96em;line-height:1.56;margin:.6em 0}
 .chapters button:before{background:var(--scene) center/cover;image-rendering:pixelated;filter:brightness(.77) saturate(.84);transition:transform .26s,filter .2s}
 .chapters [data-chapter="0"]:before{background-position:50% 28%}
 .chapters [data-chapter="1"]:before{background-position:50% 26%}
-.chapters button:after{background:linear-gradient(0deg,#06080d 0%,#060810bc 13%,transparent 39%,transparent 74%,#05070e75)}
+.chapters button:after{background:linear-gradient(0deg,#06080d 0%,#060810bc 13%,transparent 45%,transparent 74%,#05070e75)}
 .chapters button:is(:hover,.active,:focus-visible):before{filter:none;transform:scale(1.055)}
 .chapters button.active{transform:translateY(-.26em);border-color:#fac460}
 .chapters button.active:after{box-shadow:inset 0 0 0 2px #7f491d,inset 0 0 0 3px #ffc566}
 .chapters span,.chapters b{position:absolute;top:.6em;color:#f5cc83;text-shadow:1px 2px #100e12}
 .chapters span{left:.62em;padding:.1em .33em;background:#0e111ad9;border-bottom:2px solid #a57535}
 .chapters b{right:.68em}
-.chapters strong{position:absolute;bottom:7%;left:0;right:0;font-size:clamp(16px,1.87vw,24px);font-weight:400;letter-spacing:.08em;text-shadow:1px 2px #000}
+.chapters em{position:absolute;bottom:6%;left:0;right:0;font-size:clamp(13px,1.2vw,17px);font-style:normal;color:#dec8a4;letter-spacing:.09em;text-shadow:1px 2px #000}
+.chapters strong{position:absolute;bottom:calc(6% + 1.12em);left:0;right:0;font-size:clamp(16px,1.87vw,24px);font-weight:400;letter-spacing:.08em;text-shadow:1px 2px #000}
 .chapters .active strong{color:#ffd480}
 #dialog.campaign footer{align-items:center;gap:1em}
 #read{margin-right:auto}
@@ -145,7 +146,9 @@ p{font-size:.96em;line-height:1.56;margin:.6em 0}
  .chapters button:after{background:linear-gradient(90deg,#070a128c,transparent 54%,#070a1233)}
  .chapters button.active{transform:none}
  .chapters span,.chapters strong{top:50%;translate:0 -50%;bottom:auto;right:auto}
- .chapters strong{font-size:18px;left:3em}
+ .chapters strong{font-size:18px;left:3em;top:calc(50% - .54em)}
+ .chapters em{font-size:13px;left:54px;right:auto;top:calc(50% + .25em);bottom:auto}
+
  #dialog.campaign footer{gap:.4em}
  #begin{padding:.46em .6em}
 }
