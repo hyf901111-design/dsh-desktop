@@ -1,3 +1,4 @@
+import { troyAppId } from '../shared/builtin-workspace-apps'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -75,7 +76,7 @@ export function registerNavigationShortcutPreferences(
   // A single rename commits catalog membership and both regions' pins together.
   // Arrays and v2 contained only listed records. V3 also retains the metadata of unlisted releases.
   function visibleShortcuts({ apps, shortcuts }: State) {
-    return filterFactoryShortcuts(shortcuts, id => apps.get(id)?.listed === true)
+    return filterFactoryShortcuts(shortcuts, id => id === troyAppId || apps.get(id)?.listed === true)
   }
   function saveState(key: string, state: State) {
     return writePreferenceFile(catalogDirectory, catalogFile(key), {

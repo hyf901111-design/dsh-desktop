@@ -1,4 +1,5 @@
-import { isPanelGame } from './navigation-shortcuts'
+import { isPanelGame, type FactoryAppId } from './navigation-shortcuts'
+import { appTitleKey, homeAppLabels } from './home-app-labels'
 import { spokenNavigation } from './spoken-navigation'
 
 // Only whole, final imperatives are eligible. Document titles and search
@@ -19,6 +20,8 @@ export type ProjectApp = typeof projects[keyof typeof projects]
 export type CommandDestination = typeof destinations[keyof typeof destinations]
 export type ClientList = { list: 'projects' } | { list: 'search'; query?: string }
 export type ClientControl =
+  | ({ kind: 'catalog' } & ({ names: string[] } | { appId: FactoryAppId }))
+  | { kind: 'visible'; token: string }
   | { kind: 'numbers'; value: 'show' | 'hide' | number }
   | { kind: 'sidebar-row'; key: string }
   | { kind: 'blank'; app: ProjectApp | 'current' }
@@ -54,11 +57,55 @@ function scope(text: string) {
   if (action && after) words = action + words.slice(action.length+after.length)
   return { words: words.trim(), explicit: !!(location || after) }
 }
+const appPrefix = /^(?:(?:我的|已上架的?)?应用(?:程序)?(?:里面的?|里的?|中的?)?|app\s+)(?=.)/iu
+const appSuffix = /(?:这个|这款)?(?:应用程序|应用|app)$/iu
+const englishOpen = /^(?:open|launch|switch to)\s+/iu
+const builtins = new Map<string, keyof typeof homeAppLabels>()
+for (const id of Object.keys(homeAppLabels) as (keyof typeof homeAppLabels)[])
+  for (const label of homeAppLabels[id]) builtins.set(appTitleKey(label),id)
+
+// “应用” and “App” can be part of the displayed name. Keep the literal
+// wording and peel a leading or trailing qualifier independently.
+function appTitles(title: string) {
+  const bare = title.replace(appPrefix,'')
+  return [...new Set([title, bare, title.replace(appSuffix,''), bare.replace(appSuffix,'')].map(appTitleKey))]
+}
+
+function builtin(words: string) {
+  if (!verb.test(words) && !englishOpen.test(words)) return
+  const title = words.replace(verb,'').replace(englishOpen,'').trim()
+  for (const key of appTitles(title)) {
+    const id = builtins.get(key)
+    if (id) return id
+  }
+}
+
+// Last resort for one client-owned launch after known destinations, literal
+// projects, browser requests and external applications have been excluded.
+// This supplies a name to local catalog equality only, never to a planner.
+export function catalogAppRequest(text: string) {
+  if (text.length > 150 || forbidden.test(text.trim())) return
+  const { words } = scope(text.normalize('NFKC'))
+  const open = /^(?:打开|启动|进入|切换到|切到|点开)(?:一下)?\s*/u
+  if (!open.test(words) && !englishOpen.test(words)) return
+  const label = words.replace(open,'').replace(englishOpen,'').trim()
+  const literal = /^(?:名为|叫做?)(.+)的应用$/u.exec(label)?.[1]
+  const name = appTitleKey(literal ?? label.replace(appPrefix,'').replace(appSuffix,''))
+  if (!/^[\p{L}\p{N}][\p{L}\p{N}·_+&-]{0,127}$/u.test(name) ||
+      /^(?:这个|那个|它|应用程序|上一页|下一页|上一个|下一个|第[一二三四五六七八九十\d]|编号|刚才|当前|了|过|不了|不到|外部|系统|桌面|网页|网站|https?)/u.test(name) ||
+      /打开|关闭|切换|点击|然后|接着|并且|之后|之前|再[去点发选]|算了|说错|别动|不是|不要|不许|取消|如果|怎么|是否|为什么|告诉|的时候|发送|输入|删除|付款|提交|密码|验证码|授权|安装|上传|导出|设置为|帮我|桌面上/u.test(name)) return
+  return literal ? [name] : appTitles(label).filter(key => key.length <= 128)
+}
+
 function destination(words: string) {
   if (/^[把将].+打开(?:一下)?$/u.test(words)) words='打开'+words.slice(1).replace(/打开(?:一下)?$/u,'')
+  const id = builtin(words)
+  if (id && id !== 'manage-apps' && id !== 'app-factory') return {app:id,label:homeAppLabels[id][0]}
   if (!verb.test(words)) return
-  const raw = words.replace(verb,'').replace(/\s+/gu,'').toUpperCase()
-  const name = Object.hasOwn(destinations,raw) ? raw : raw.replace(/(?:应用|模式|页面|应用首页|首页)$/u,'')
+  const argument = words.replace(verb,'')
+  if (/^应用首页$/u.test(argument.trim())) return
+  const raw = argument.replace(appPrefix,'').replace(/\s+/gu,'').toUpperCase()
+  const name = Object.hasOwn(destinations,raw) ? raw : raw.replace(/(?:应用首页|模式|页面|首页)$/u,'').replace(appSuffix,'')
   if (!Object.hasOwn(destinations,name)) return
   const label=name as keyof typeof destinations
   const app=destinations[label]
@@ -125,7 +172,7 @@ function control(words:string, owner?: ClientList): Step | undefined {
   const numbered = /^(?:点|点击|点一下|选择|选|打开)编号([一二两三四五六七八九十\d]{1,3})$/u.exec(compact)
   if (numbered) {
     const value = spokenOrdinal(numbered[1]!)
-    if (value) return {target:{kind:'numbers',value},message:'已按编号打开'}
+    if (value) return {target:{kind:'numbers',value},message:'已按编号操作'}
   }
   const pick = selection(compact,owner)
   if (pick) return pick
@@ -133,9 +180,10 @@ function control(words:string, owner?: ClientList): Step | undefined {
     return {target:{kind:'explore',page:'close'},message:'已关闭探索'}
   if (/^(?:关闭|退出)设置(?:页|面板)?$/u.test(compact))
     return {target:{kind:'settings',open:false},message:'已关闭设置'}
-  if (/^(?:(?:进入|打开|点击|点开|前往|切换到|查看)?管理我的应用|打开应用管理)$/u.test(compact))
+  const entry = builtin(words)
+  if (entry === 'manage-apps' || /^(?:(?:进入|打开|点击|点开|前往|切换到|查看)?管理我的应用|打开应用管理)$/u.test(compact))
     return {target:{kind:'factory',page:'manage-apps'},message:'已打开管理我的应用'}
-  if (/^(?:打开|点击|进入|点开)?(?:创建|新建)(?:一个|个)?新?应用$/u.test(compact))
+  if (entry === 'app-factory' || /^(?:打开|点击|进入|点开)?(?:创建|新建)(?:一个|个)?新?应用$/u.test(compact))
     return {target:{kind:'factory',page:'app-factory'},message:'已打开创建应用页面'}
   if (compact === '新建空白的')
     return {target:{kind:'blank',app:'current'},message:'已在当前应用新建空白项目'}

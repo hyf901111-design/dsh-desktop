@@ -22,6 +22,8 @@ import {ResultContext,uncertainScope,noDependency} from './result-context'
 import { groundQuery, confirmedSearch } from './scene-query'
 import { interfaceFacts, interfaceFields, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
+import { activateControl, controlIntent } from './interface-activation'
+import type { GuideSlot } from '../../shared/command-guide'
 import { applyPointedChoice } from './interface-point'
 import { guideIntent, guideReference } from './guide-intent'
 import { LiteralQuestion } from './literal-question'
@@ -137,6 +139,7 @@ export class ClientInterface {
   private readonly library:LibraryHistory={}
   constructor(private probe:InterfaceProbe,private navigate:Navigate,private current:()=>boolean,private interpret?:Interpret,private port?:ViewPort,private live?:LiveScene){this.board=new BoardControls(interpret)}
 
+  private indicated?:GuideSlot
   private question?:LiteralQuestion
   private layout?:{
     binding:InterfaceCommand['binding']
@@ -148,6 +151,7 @@ export class ClientInterface {
     this.results.lost({text,binding})
   }
   clearChoice(retainBoard=false){
+    if(!retainBoard)this.indicated=undefined
     if(!retainBoard)this.results.clear()
     this.retained=undefined
     this.question=undefined
@@ -170,6 +174,8 @@ export class ClientInterface {
     if(request.binding?.mode!=='research')this.board.leave()
     if(request.binding?.mode!=='knowledge'||!fileQuestion(request.text)?.previous)this.library.reference=undefined
     const question=this.question
+    const previous=this.indicated
+    this.indicated=undefined
     this.question=undefined
     if(!layoutReview(request.text))this.layout=undefined
     try {
@@ -177,7 +183,7 @@ export class ClientInterface {
         request.local&&LiteralQuestion.index(request.local)!==undefined))request=question.bind(request)
       else if(question?.applies(request.binding)&&(question.depends(request.text)||request.local&&question.depends(request.local)))throw question
       request=this.results.prepare(request)
-      const reply=await this.execute(request,signal,progress)
+      const reply=await this.execute(request,signal,progress,previous)
       if(request.unconfirmedList)return uncertainScope+reply
       return request.confirmed?.field==='list.query'?'已按所选的「'+request.confirmed.term+'」搜索。'+reply:reply
     } catch(error) {
@@ -196,7 +202,7 @@ export class ClientInterface {
       throw error
     }
   }
-  private async execute(request:InterfaceCommand,signal:AbortSignal,progress:(label:string)=>void){
+  private async execute(request:InterfaceCommand,signal:AbortSignal,progress:(label:string)=>void,previous?:GuideSlot){
     const correction = listCorrection(request.text)
     const witness = request.local ? listCorrection(request.local) : undefined
     if (correction || witness) {
@@ -227,6 +233,10 @@ export class ClientInterface {
       if(!this.current())throw Error('当前窗口已切换，已停止客户端操作')
     }
     check()
+    if (controlIntent(text) || (local && controlIntent(local))) {
+      progress('正在核对目标控件')
+      return activateControl(request, previous, this.probe, this.navigate, signal, check)
+    }
     if (
       wantsRecordControl(text) &&
       (!request.binding || ['scheduled', 'integrations'].includes(request.binding.mode)) &&
@@ -265,7 +275,8 @@ export class ClientInterface {
       if(kind==='ambiguous'||kind!==guideReference(local??text)||kind&&guide==='inventory')throw Error('请说明是鼠标指着的，还是刚才标出的控件')
       const view = await this.probe({ readTargets: true,...(kind?{reference:{kind,heardAt:request.heardAt}}:{}) }, signal)
       check()
-      return showGuide(guide, text, local, request.preview, view, this.probe, this.interpret, signal, check)
+      return showGuide(guide, text, local, request.preview, view, this.probe, this.interpret, signal, check,
+        slot => { this.indicated = slot })
     }
     if (guideReference(text) || (local && guideReference(local))) {
       progress('正在重新核对指向的控件和选项')

@@ -1,7 +1,7 @@
 import { access, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { parse, stringify } from 'yaml'
-import { isDesktopBuildReceipt, releaseFileDigest } from './desktop-release-cohort.mjs'
+import { isDesktopBuildReceipt } from './desktop-release-cohort.mjs'
 import { DESKTOP_ACTIVATION_KEY, DESKTOP_UPDATE_FEEDS, WINDOWS_PREVIEW_INSTALLER } from './desktop-release-channels.mjs'
 
 const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable'
@@ -37,7 +37,7 @@ export async function buildCloudflareReleasePlan(options) {
   const outputDirectory = path.resolve(options.outputDirectory)
   const directoryEntries = await readdir(assetDirectory, { withFileTypes: true })
   const assetNames = directoryEntries
-    .filter((entry) => entry.isFile() && !METADATA_FILES.includes(entry.name) && !isDesktopBuildReceipt(entry.name))
+    .filter((entry) => entry.isFile() && !METADATA_FILES.includes(entry.name) && !isDesktopBuildReceipt(entry.name) && !entry.name.endsWith('.deb'))
     .map((entry) => entry.name)
     .sort((left, right) => left.localeCompare(right, 'en'))
 
@@ -58,9 +58,7 @@ export async function buildCloudflareReleasePlan(options) {
     const metadata = parse(await readFile(source, 'utf8'))
     validateMetadata(metadata, name, version)
     const linuxArch = LINUX_METADATA_ARCHES.get(name)
-    if (linuxArch && assetNames.includes(`sherlock-linux-${linuxArch}.deb`)) {
-      await addDebianDownload(metadata, assetDirectory, linuxArch)
-    }
+    if (linuxArch) validateAppImage(metadata, linuxArch)
     await validateAndRewriteReferences(metadata, assetDirectory, tag, name)
     const yaml = stringify(metadata)
     await writeFile(path.join(outputDirectory, name), yaml, 'utf8')
@@ -136,14 +134,11 @@ function validateMetadata(metadata, name, version) {
   }
 }
 
-async function addDebianDownload(metadata, assetDirectory, arch) {
+function validateAppImage(metadata, arch) {
   const appImage = `sherlock-linux-${arch}.AppImage`
-  if (metadata.files.length !== 1 || metadata.files[0].url !== appImage || metadata.path !== appImage) {
+  if (metadata.files.length !== 1 || metadata.files[0].url !== appImage || (metadata.path !== undefined && metadata.path !== appImage)) {
     throw new Error(`Linux update metadata must reference only the ${arch} AppImage before assembly.`)
   }
-  const url = `sherlock-linux-${arch}.deb`
-  const filename = path.join(assetDirectory, url)
-  metadata.files.push({ url, ...await releaseFileDigest(filename) })
 }
 
 async function validateAndRewriteReferences(metadata, assetDirectory, tag, metadataName) {
@@ -198,6 +193,5 @@ function contentTypeFor(filename) {
   if (filename.endsWith('.zip')) return 'application/zip'
   if (filename.endsWith('.dmg')) return 'application/x-apple-diskimage'
   if (filename.endsWith('.exe')) return 'application/vnd.microsoft.portable-executable'
-  if (filename.endsWith('.deb')) return 'application/vnd.debian.binary-package'
   return 'application/octet-stream'
 }

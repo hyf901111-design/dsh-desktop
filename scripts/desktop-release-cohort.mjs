@@ -45,7 +45,7 @@ function linuxTarget(arch) {
   const feed = arch === 'x64' ? 'latest-linux.yml' : 'latest-linux-arm64.yml'
   return {
     platform: 'linux', arch, directory: 'dist-linux', command: `package:linux:${arch}`,
-    payloads: [name + '.AppImage', name + '.deb'],
+    payloads: [name + '.AppImage'],
     feeds: { [feed]: [name + '.AppImage'] }
   }
 }
@@ -255,7 +255,7 @@ async function buildDesktopRelease(targetName, directory) {
   const artifactNames = filenames(target)
   if (signature.previewUpdatePublicKey) artifactNames.push(WINDOWS_PREVIEW_INSTALLER + '.blockmap')
   for (const filename of artifactNames) {
-    const source = path.join(sourceDirectory, filename.endsWith('.deb') ? 'deb' : '', filename)
+    const source = path.join(sourceDirectory, filename)
     if ((await lstat(source)).mtimeMs < started) throw new Error(`Build did not regenerate ${filename}.`)
     const output = path.join(directory, filename)
     await copyFile(source, output)

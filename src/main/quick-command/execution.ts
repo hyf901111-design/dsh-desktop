@@ -1,4 +1,4 @@
-import { clientCommands, listAfter, type ClientList, type ClientTarget } from '../../shared/command-navigation'
+import { catalogAppRequest, clientCommands, listAfter, type ClientList, type ClientTarget } from '../../shared/command-navigation'
 import { applicationRequest, selectWindow } from '../../../packages/dsh-research-task-runtime/quick-command-observation.js'
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
@@ -333,6 +333,13 @@ export class CommandExecution {
     const website = direct ?? (this.openWebsite && this.inspectBrowser && websiteSequence(text))
     if(!website && (preferClient && !externalDestination(text) || /奥德[赛塞]|客户端内|E\s*Work\s*Odyssey/iu.test(text))){
       this.session=undefined
+      const names = preferClient && this.navigate && catalogAppRequest(text)
+      if (names && this.navigate && this.clientFocused()) {
+        progress('正在核对当前账号的应用')
+        await this.navigate({ kind: 'catalog', names }, signal)
+        signal.throwIfAborted()
+        return '已打开客户端应用'
+      }
       throw Error('未确认客户端内的目标，请说出页面、控件或要处理的内容')
     }
     const follow = previous && Date.now()-previous.at<180_000 && isContinuation(text) ? previous : undefined

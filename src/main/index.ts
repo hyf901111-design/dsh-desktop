@@ -214,6 +214,7 @@ import { isLastWorkspaceMode, lastWorkspaceModePrefix, ResearchCanvasStorage } f
 import { migrateLegacySidebarPanels } from './state/sidebar-panel-upgrade-migration'
 import { registerFactoryPreviewLibraries } from './app-factory-preview-libraries'
 import { registerFactoryAi } from './app-factory-ai'
+import { allowsTroyMicrophone, createTroyService } from './troy-night'
 import { registerFactoryProjects } from './app-factory-projects'
 import { registerAppFactoryAssets } from './app-factory-assets'
 import { FACTORY_BUNDLE_SCHEME } from '../shared/app-factory-bundle'
@@ -792,7 +793,7 @@ function createWindow(): BrowserWindow {
   })
   installPluginRecoveryNavigation(window)
   secureWindow(window, {
-    allowsComposerMicrophone: () => researchVoiceController.allowsComposerMicrophone(window),
+    allowsComposerMicrophone: () => researchVoiceController.allowsComposerMicrophone(window) || allowsTroyMicrophone(window,factoryProfile()),
     openWebLink:url=>{void openClientLink(window,url).catch(()=>{})},
     youtubeAppId: app.isPackaged ? desktopAppId : undefined,
     allowsFactoryWidget: (parent,target) => factoryBundles?.allowsWidget(parent,target) ?? false,
@@ -967,6 +968,11 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
     }))
   athenaFactory = factoryProjects
   registerFactoryAi(ipcMain, () => mainWindow, () => accountService, factoryProjects.allowsAi)
+  const troyService = createTroyService(join(userData, 'harness'), factoryProfile, () => mainWindow)
+  registerTrustedMainWindowHandler(ipcMain, 'app-factory:troy-night', () => mainWindow,
+    (_event, owner: unknown, job: Parameters<typeof troyService>[1]) => troyService(owner, job))
+  registerTrustedMainWindowHandler(ipcMain, 'app-factory:troy', () => mainWindow, () =>
+    readFile(join(__dirname, 'odyssey-troy.html'), 'utf8'))
   registerTrustedMainWindowHandler(ipcMain, 'app-factory:document-compare-template', () => mainWindow, () =>
     readFile(join(__dirname, 'document-compare.html'), 'utf8'))
   ipcMain.removeAllListeners('history:workspace-mode')

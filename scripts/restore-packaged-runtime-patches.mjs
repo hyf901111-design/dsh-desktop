@@ -1,5 +1,6 @@
 import path from 'node:path'
-import { cp, writeFile } from 'node:fs/promises'
+import { cp, readFile, writeFile } from 'node:fs/promises'
+import { renderTroy } from './build-odyssey-troy.mjs'
 import builderUtil from 'builder-util'
 import { pruneMacArm64Prebuilds } from './lib/prune-macos-arm64-prebuilds.mjs'
 import { installBundledTaskPython } from './lib/bundled-task-python.mjs'
@@ -13,6 +14,10 @@ export default async function afterPack(context) {
   const runtimeRoot = electronPlatformName === 'darwin'
     ? path.join(appOutDir, `${packager.appInfo.productFilename}.app`, 'Contents/Resources/app')
     : path.join(appOutDir, 'resources/app')
+  // All desktop targets must contain the same complete offline campaign.
+  if ((await readFile(path.join(runtimeRoot, 'out/main/odyssey-troy.html'), 'utf8')) !== renderTroy()) {
+    throw new Error('The packaged Troy campaign does not match the built-in source.')
+  }
   await syncProfileRuntimePatches(packager.projectDir, runtimeRoot)
   await verifyProfileRuntimePatches(packager.projectDir, path.join(runtimeRoot, 'node_modules'))
   if (electronPlatformName === 'win32' || electronPlatformName === 'linux') {

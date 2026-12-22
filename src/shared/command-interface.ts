@@ -1,4 +1,4 @@
-import type {GuideSlot,GuideReference} from './command-guide'
+import type {ControlLookup,GuideSlot,GuideReference} from './command-guide'
 
 // Only trusted Odyssey controls have handles here. Never accept a selector,
 // event name, URL or arbitrary DOM command from a transcript or a model.
@@ -53,6 +53,7 @@ export type InventoryResult =
   | { counts: { category: CategoryId; total: number; enabled: number }[] }
 export type InterfaceSnapshot = {
   inventory?:InventoryResult
+  matches?: GuideSlot[]
   indicatedRow?:RowHint
   matchedNames?:NameProjection
   token: string
@@ -92,7 +93,7 @@ export type InterfaceSnapshot = {
   selected?: Partial<Record<InterfaceField, string>>
   fields: Partial<Record<InterfaceField | 'search', readonly string[]>>
 }
-export type InterfaceRequest = { readInventory?:InventoryQuery; indicateRow?:RowHint; appearance?:'dark'|'light'; matchSearch?: string; readName?:string; describeName?:true; requirePoint?:GuideReference; readTargets?:true;reference?:GuideReference;indicate?:number;token?:string; change?:InterfaceChange; readCategory?:CategoryId; readUsage?:true; readTaskGroup?:string }
+export type InterfaceRequest = { resolveControl?:ControlLookup; readInventory?:InventoryQuery; indicateRow?:RowHint; appearance?:'dark'|'light'; matchSearch?: string; readName?:string; describeName?:true; requirePoint?:GuideReference; readTargets?:true;reference?:GuideReference;indicate?:number;token?:string; change?:InterfaceChange; readCategory?:CategoryId; readUsage?:true; readTaskGroup?:string }
 export type InterfaceProbe = (request:InterfaceRequest,signal:AbortSignal)=>Promise<InterfaceSnapshot>
 
 export function safeInterfaceQuery(value:unknown):value is string {

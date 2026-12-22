@@ -1,3 +1,5 @@
+import { troyAppId } from '../../shared/builtin-workspace-apps'
+import troyIcon from '../../../packages/odyssey-troy/art/horse.svg?inline'
 import { isFactoryAppId, type FactoryAppId } from '../../shared/navigation-shortcuts'
 import { listingForFactoryRelease, parseFactoryAppListing, sameFactoryListing, type FactoryApp, type FactoryAppListing,
   type FactoryListingSaveResult } from '../../shared/app-factory-catalog'
@@ -104,6 +106,18 @@ function manifest({ listed: _listed, ...app }: FactoryAppListing): FactoryApp {
 }
 
 export function listFactoryApps(): FactoryApp[] { return [...listings.values()].filter(app => app.listed).map(manifest) }
+
+// Built-ins are available even with an empty catalog. Keep them out of the
+// personal publication list and never persist them as editable drafts.
+const troy: FactoryApp = {
+  id: troyAppId, name: '保卫特洛伊', icon: troyIcon,
+  description: '伊利亚特篇。指挥蓝盾卫队，抵御希腊军。可查看战况、选章、暂停、建塔、升级或下令齐射。先查看当前战场和可用塔位。'
+}
+
+export function listWorkspaceApps(): FactoryApp[] {
+  return [troy, ...listFactoryApps().filter(app => app.id !== troy.id)]
+}
+
 export function getFactoryIconAssignments(currentId?: string) {
   const otherIcons = new Set<string>()
   let ownIcon: string | undefined
@@ -115,6 +129,7 @@ export function getFactoryIconAssignments(currentId?: string) {
 }
 
 export function getFactoryApp(id: FactoryAppId): FactoryApp | undefined {
+  if (id === troy.id) return troy
   const app = listings.get(id)
   return app?.listed ? manifest(app) : undefined
 }

@@ -24,8 +24,6 @@ for (const task of ['prepare:bundled-plugin-profile', 'build']) {
 }
 
 const builder = resolve('node_modules/electron-builder/cli.js')
-for (const target of ['AppImage', 'deb']) {
-  execFileSync(process.execPath, [
-    builder, '--linux', target, '--' + arch, '--publish', 'never', '--config', 'electron-builder.linux.cjs'
-  ], { ...options, env: { ...process.env, EWORK_LINUX_PACKAGE_FORMAT: target } })
-}
+execFileSync(process.execPath, [
+  builder, '--linux', 'AppImage', '--' + arch, '--publish', 'never', '--config', 'electron-builder.linux.cjs'
+], options)

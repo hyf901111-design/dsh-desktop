@@ -9,7 +9,7 @@ function choiceState(anchor: Anchor) {
     const select = node as HTMLSelectElement
     return JSON.stringify([select.value, ...Array.from(select.options, (o) => [o.value, o.disabled])])
   }
-  return node.getAttribute('aria-selected') ?? node.getAttribute('aria-current')
+  return JSON.stringify(['selected', 'current', 'pressed', 'expanded'].map(key => node.getAttribute('aria-' + key)))
 }
 const same = (a: Anchor, b: Anchor) => a.node === b.node && a.slot.area === b.slot.area && a.slot.name === b.slot.name
 const expires = 20_000
@@ -22,6 +22,7 @@ export function guideReferences(doc: Document, owner: () => unknown, at: (node: 
   const win = doc.defaultView!
   let hover: Trace | undefined
   let recent: Trace | undefined
+  let timer: number | undefined
   let hit: { x: number; y: number } | undefined
 
   function point(target: EventTarget | null) {
@@ -63,13 +64,18 @@ export function guideReferences(doc: Document, owner: () => unknown, at: (node: 
       doc.removeEventListener('pointerout', move, true)
       doc.removeEventListener('change', changed, true)
       win.removeEventListener('blur', leave)
-      hover = recent = hit = undefined
+      // The capture session can end between two typed commands. A mark
+      // stays local until expiry, manual input, cancellation or panel close.
+      leave()
     }
   }
   function mark(anchor: Anchor) {
+    forget()
+    timer = win.setTimeout(forget, expires)
     recent = { ...anchor, since: Date.now(), page: owner(), state: choiceState(anchor) }
   }
   function forget() {
+    win.clearTimeout(timer)
     recent = undefined
   }
 

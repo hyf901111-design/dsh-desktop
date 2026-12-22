@@ -1,3 +1,4 @@
+import { troyAppId } from '../shared/builtin-workspace-apps'
 import { createHash } from 'node:crypto'
 import { lstat, readFile, readdir } from 'node:fs/promises'
 import { basename, join } from 'node:path'
@@ -195,11 +196,14 @@ export class FactoryConversations {
 
   location(owner:string,sessionId:unknown):FactoryConversationLocation|undefined {
     if(!isSessionId(sessionId))return
-    return this.db.prepare(`SELECT c.id AS projectId,COALESCE(c.lastView,CASE
+    return this.db.prepare(`SELECT c.id AS projectId,CASE
+      WHEN p.id IS NULL THEN 'run'
+      WHEN c.lastView IS NOT NULL THEN c.lastView
       WHEN c.publishedActiveAt IS NOT NULL AND c.publishedActiveAt>=COALESCE(c.draftActiveAt,0) THEN 'run'
-      WHEN json_extract(p.payload,'$.html')<>'' THEN 'preview' ELSE 'board' END) AS view
-      FROM project_conversations c JOIN projects p ON c.owner=p.owner AND c.id=p.id
-      WHERE c.owner=? AND c.sessionId=?`).get(owner,sessionId) as FactoryConversationLocation|undefined
+      WHEN json_extract(p.payload,'$.html')<>'' THEN 'preview' ELSE 'board' END AS view
+      FROM project_conversations c LEFT JOIN projects p ON c.owner=p.owner AND c.id=p.id
+      WHERE c.owner=? AND c.sessionId=? AND (p.id IS NOT NULL OR (c.id=? AND c.publishedActiveAt IS NOT NULL))`)
+      .get(owner,sessionId,troyAppId) as FactoryConversationLocation|undefined
   }
   rememberView(owner:string,id:string,value:unknown) {
     const {sessionId,view}=object(value)??{}
@@ -246,12 +250,12 @@ export class FactoryConversations {
         SELECT MAX(?,COALESCE(MAX(${column})+1,0)) FROM project_conversations WHERE owner=? AND id=?
       )
       INSERT INTO project_conversations(sessionId,owner,id,activeAt,confirmed,${column})
-      SELECT ?,projects.owner,projects.id,selected.time,1,selected.time
-      FROM projects,selected WHERE projects.owner=? AND projects.id=?
+      SELECT ?,?,?,selected.time,1,selected.time FROM selected
+      WHERE ? OR EXISTS (SELECT 1 FROM projects WHERE owner=? AND id=?)
       ON CONFLICT(sessionId) DO UPDATE SET activeAt=MAX(project_conversations.activeAt,excluded.activeAt),
         confirmed=1,${column}=excluded.${column}
       WHERE project_conversations.owner=excluded.owner AND project_conversations.id=excluded.id`)
-      .run(Date.now(), owner, id, sessionId, owner, id)
+      .run(Date.now(), owner, id, sessionId, owner, id, Number(id === troyAppId && scope === 'published'), owner, id)
     if (!result.changes) throw Error('项目已删除或此对话已属于其他应用。')
   }
   async list(owner: string, id: string, value: unknown) {
@@ -271,6 +275,8 @@ export class FactoryConversations {
     this.checkOwner(owner)
     const sql=scope==='draft'
       ? 'SELECT sessionId FROM project_conversations WHERE owner=? AND id=? AND draftActiveAt IS NOT NULL ORDER BY draftActiveAt DESC, sessionId'
+      : id===troyAppId
+      ? 'SELECT sessionId FROM project_conversations WHERE owner=? AND id=? AND publishedActiveAt IS NOT NULL ORDER BY publishedActiveAt DESC, sessionId'
       : 'SELECT sessionId FROM project_conversations WHERE owner=? AND id=? ORDER BY publishedActiveAt IS NULL, COALESCE(publishedActiveAt,draftActiveAt) DESC, sessionId'
     return this.db.prepare(sql).all(owner, id).map(row => String(row.sessionId)).filter(sessionId => visible.has(sessionId))
   }

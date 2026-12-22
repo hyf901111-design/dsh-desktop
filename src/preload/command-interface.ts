@@ -8,6 +8,9 @@ import { allTaskCounts, inspectTaskGroup } from './scheduled/list-totals'
 import { rememberCommandResults } from './command-navigation'
 import { controlSetting } from './command-bound-control'
 import { recordControl } from './command-record-guide'
+import { commandActivation } from './command-activation'
+import { commandNumbers } from './command-numbers'
+import type { ClientControl } from '../shared/command-navigation'
 import { commandGuide } from './command-guide'
 import { nextControlRender } from './command-live'
 import { pointAtCommand } from './command-pointer'
@@ -260,17 +263,41 @@ function matches(a:State,b:State){
 
 // A token is bound to this renderer, the top surface object and its live
 // controls. Invalidate on manual input, remount or any different observation.
-export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void) {
+export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void,numbers=commandNumbers(doc)) {
   const win=doc.defaultView!
   const guide=commandGuide(doc,()=>host.current())
   let last:{token:string;listRevision?:string;state:State;owner:ReturnType<InterfaceHost['current']>;anchors?:ReturnType<typeof guide.inspect>;reference?:ReturnType<typeof guide.references.bind>}|undefined
-  function invalidate(){last=undefined;guide.clear()}
+  const activation = commandActivation(doc, guide, numbers)
+  function invalidate(){last=undefined;activation.reset();guide.clear();numbers.clear()}
+  function control(action: Extract<ClientControl, {kind:'numbers'|'visible'}>, signal: AbortSignal) {
+    flush?.()
+    signal.throwIfAborted()
+    const owner = host.current()
+    const state = observe(doc,host)
+    last = undefined
+    const target = activation.take(action, state.handles, () => owner === host.current() && matches(state,observe(doc,host)))
+    guide.clear()
+    if (typeof target !== 'object' || target.kind !== 'choice') return target
+    if (state.busy || owner !== host.current()) return false
+    // Use exactly the same guarded, read-back-verified path as a direct
+    // filter change. Neither a row nor an arbitrary button can be invoked.
+    const token = win.crypto.randomUUID()
+    last = { token, state, owner }
+    const change = target.change
+    return inspect({ token, change }, signal).then(after =>
+      after?.surface === state.surface && after.selected?.[change.field] === change.value)
+  }
   async function inspect(request:InterfaceRequest,signal:AbortSignal):Promise<InterfaceSnapshot|undefined>{
     signal.throwIfAborted()
     const owner=host.current()
     let state=observe(doc,host)
     const expected=last
     last=undefined
+    activation.reset()
+    if (request.resolveControl !== undefined) {
+      if (!request.resolveControl || Object.keys(request).length !== 1 || state.busy) return
+      return activation.resolve(request.resolveControl, state, () => owner === host.current() && matches(state, observe(doc, host)))
+    }
     const { change, token, readCategory, readTaskGroup, matchSearch, readName } = request
     // Cross-filter previews are token-bound and mutually exclusive with
     // both writes and other non-default projections.
@@ -546,5 +573,5 @@ export function commandInterface(doc:Document,host:InterfaceHost,flush?:()=>void
     if(anchors)return {token:next,...(reference?{referent:reference.index}:{}),targets:anchors.map(item=>item.slot),surface:state.surface,busy:state.busy,facts:{},fields:{}}
     return {token:next,...(state.retainedSearchTabs ? {retainedSearchTabs:state.retainedSearchTabs}:{}),...(inventory?{inventory}:{}),...(named?{matchedNames:named}:{}),...(listRevision?{listRevision}:{}),...(matchSearch!==undefined?{searchMatches:state.handles.search?.value===matchSearch}:{}),...(taskPreview?{taskPreview}:{}),...(fiveHourHint?{fiveHourHint}:{}),...(state.usageVisible?{usageVisible:true as const}:{}),...(usage?{usage}:{}),...(categoryPreview?{categoryPreview}:{}),surface:state.surface,busy:state.busy,appearance:state.appearance,shell:state.shell,fields:state.fields,selected:state.selected,facts:state.facts,groups:state.groups,taskTotals:state.taskTotals}
   }
-  return {inspect,invalidate,clearGuide:guide.clear,references:guide.references.listen,targets:()=>guide.inspect().map(entry=>entry.slot)}
+  return {inspect,control,invalidate,clearGuide:invalidate,references:guide.references.listen,targets:()=>guide.inspect().map(entry=>entry.slot)}
 }

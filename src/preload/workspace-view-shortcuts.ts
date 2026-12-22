@@ -2,7 +2,7 @@ import {
   defaultNavigationShortcuts, editableTopNavigationSlots, isFactoryAppId, isTopNavigationApp, replaceNavigationShortcut, topNavigationApps, topShortcutCount,
   type NavigationShortcuts, type TopNavigationApp
 } from '../shared/navigation-shortcuts'
-import { factoryCatalogChanged, getFactoryApp, getFactoryCatalogVersion, listFactoryApps } from './app-factory/catalog'
+import { factoryCatalogChanged, getFactoryApp, getFactoryCatalogVersion, listWorkspaceApps } from './app-factory/catalog'
 import { prepareBrowserOverlay } from './browser/overlay-preflight'
 
 const nativeViews = [
@@ -573,7 +573,7 @@ export function mountWorkspaceViewCustomization(document: Document) {
         button.setAttribute('aria-pressed', String(button.dataset.workspaceEditorApp === app))
       }
     }
-    const choices = [...topNavigationApps, ...listFactoryApps().map(app => app.id)].map(app => {
+    const choices = [...topNavigationApps, ...listWorkspaceApps().map(app => app.id)].map(app => {
       const button = document.createElement('button')
       button.type = 'button'
       button.dataset.workspaceEditorApp = app

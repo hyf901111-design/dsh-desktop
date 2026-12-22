@@ -110,6 +110,7 @@ describe('Cloudflare release plan', () => {
     expect(() =>
       assertMultipartReleaseKey('releases/v0.6.7/sherlock-mac-arm64.zip', '0.6.8')
     ).toThrow('current release')
+    expect(() => assertMultipartReleaseKey('releases/v0.6.8/sherlock-linux-arm64.deb', '0.6.8')).toThrow('current release')
     expect(() => assertMultipartReleaseKey('latest/latest-mac.yml', '0.6.8')).toThrow(
       'release payload'
     )
@@ -118,7 +119,7 @@ describe('Cloudflare release plan', () => {
   it.each([
     'sherlock-windows-x64-setup.exe',
     'sherlock-linux-x64.AppImage',
-    'sherlock-linux-arm64.deb'
+    'sherlock-linux-arm64.AppImage'
   ])('accepts %s for the current multipart upload session', async name => {
     const key = 'releases/v1.8.5/' + name
     expect(() => assertMultipartReleaseKey(key, '1.8.5')).not.toThrow()
@@ -147,7 +148,7 @@ describe('Cloudflare release plan', () => {
   })
 
   it.each([['latest-linux.yml', 'x64'], ['latest-linux-arm64.yml', 'arm64']])(
-    'publishes %s with the AppImage and the matching Debian installer', async (metadataName, arch) => {
+    'publishes only the %s AppImage even when an old Debian installer is present', async (metadataName, arch) => {
       const { assets, prepared } = await fixture()
       const appImage = 'sherlock-linux-' + arch + '.AppImage'
       const deb = 'sherlock-linux-' + arch + '.deb'
@@ -165,9 +166,9 @@ describe('Cloudflare release plan', () => {
       expect(plan.find(entry => entry.key === 'latest/' + metadataName)?.phase).toBe('metadata')
       expect(plan.some(entry => entry.key === 'releases/v0.6.0/' + metadataName)).toBe(false)
       const output = parse(await readFile(path.join(prepared, metadataName), 'utf8'))
+      expect(plan.some(entry => entry.key.endsWith('.deb'))).toBe(false)
       expect(output.files).toEqual([
-        { url: '../releases/v0.6.0/' + appImage, sha512: 'appimage-hash', blockMapSize: 5 },
-        { url: '../releases/v0.6.0/' + deb, size: 13, sha512: createHash('sha512').update('Debian update').digest('base64') }
+        { url: '../releases/v0.6.0/' + appImage, sha512: 'appimage-hash', blockMapSize: 5 }
       ])
     }
   )

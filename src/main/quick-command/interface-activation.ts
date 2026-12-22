@@ -1,0 +1,164 @@
+import { guideAreas, guideNames, type ControlLookup, type GuideArea, type GuideName, type GuideSlot } from '../../shared/command-guide'
+import { interfaceFields, type InterfaceChange, type InterfaceProbe } from '../../shared/command-interface'
+import { clientCommands } from '../../shared/command-navigation'
+import { sameLabel } from './interface-sounds'
+import type { InterfaceNavigation } from './interface-intent'
+import type { InterfaceCommand } from './interface-native'
+
+const areas: [GuideArea, RegExp][] = [
+  ['rail', /^(?:左侧边?栏|左边栏|侧边栏|左侧|左边)/u],
+  ['right', /^(?:右侧屏|右侧栏|右侧|右边)/u],
+  ['center', /^(?:中间工作区|中间|中央)/u],
+  ['home', /^(?:工作首页|首页|主页)/u],
+  ['dialog', /^(?:弹窗|对话框)/u],
+]
+const labels = new Map<string, GuideName[]>()
+const choiceFields = { scheduled: 'status', plugin: 'category', knowledge: 'library' } as const
+const choiceLabels = new Map<GuideName, string>()
+function add(label: string, name: GuideName) {
+  const key = label.replace(/\s/gu,'').toLowerCase()
+  labels.set(key, [...new Set([...(labels.get(key) ?? []), name])])
+}
+for (const name of Object.keys(guideNames) as GuideName[]) add(guideNames[name], name)
+for (const field of Object.values(choiceFields)) {
+  for (const [value, label] of Object.entries(interfaceFields[field])) {
+    const name = (field + '.' + value) as GuideName
+    add(label, name)
+    choiceLabels.set(name, label)
+  }
+}
+for (const name of ['tab.files', 'tab.work', 'tab.knowledge'] as const) add(guideNames[name].slice(0,-2), name)
+add('首页', 'home')
+add('会话搜索', 'search')
+
+const pointer = /^(?:(?:我|我的)?(?:鼠标|光标|指针)(?:现在|正好|目前|正在|正)?(?:指[着向到]?|停[着在]|悬停在|下面|底下|所在)的?(?:这|那)?(?:一?个)?|(?:这|那)个(?:我|我的)?鼠标指着的)$/u
+const marked = /^(?:(?:刚才你?|刚刚你?|你刚才|你刚刚|之前你?|方才你?)(?:给我|帮我)?(?:圈|标|指|高亮)(?:出|出来|起来|过|了|着)?的?(?:这|那)?(?:一?个)?|它|刚才那个|上一个标记)$/u
+
+// Parse the entire imperative against fixed UI names. No fuzzy matching,
+// quoted instructions, row text, coordinate fallbacks or model proposals.
+export function controlIntent(raw: string): ControlLookup | undefined {
+  if (raw.length > 88 || /[\r\n?？]/u.test(raw)) return
+  const text = raw.normalize('NFKC').toLowerCase().replace(/\s/gu,'')
+    .replace(/^(?:(?:好[的了]?|嗯|那|现在|接下来|再|就|请你?|麻烦你?|帮我|给我|你|在客户端|客户端),?){0,6}/u,'')
+    .replace(/(?:吧|谢谢)?[。!.]?$/u,'')
+  const match = /^(?:点击|点按|按下|按|点)(?:一下|下)?(.+)$/u.exec(text) ??
+    /^(?:把|将)?(.+?)(?:点一下|按一下|点下)$/u.exec(text)
+  if (!match) return
+  const target = match[1]!
+  const ref = target.replace(/(?:按钮|控件|图标|入口|选项|页签|标签|开关)$/u,'')
+  if (marked.test(ref)) return { reference: { kind: 'highlight' } }
+  if (pointer.test(ref)) return { reference: { kind: 'hover' } }
+
+  let body = target
+  let area: GuideArea | undefined
+  for (const [key, prefix] of areas) {
+    const rest = body.replace(prefix,'').replace(/^(?:上|中|里(?:面)?)?的?/u,'')
+    if (prefix.test(body) && rest && !/^(?:开关|按钮|入口|图标)$/u.test(rest)) {
+      body = rest
+      area = key
+      break
+    }
+  }
+  const stem = body.replace(/的?(?:这|那)?(?:一个|个)?(?:按钮|控件|图标|入口|选项|页签|标签页?|选项卡)$/u,'')
+  let names = labels.get(body) ?? labels.get(stem)
+  if (!names) return
+  if (/(?:页签|标签页?|选项卡)$/u.test(body))
+    names = names.filter(name => /^(?:tab|library|status|category|explore)\./u.test(name))
+  // A plain app destination can already open a hidden shortcut. Require
+  // additional visual scope to bind that request to a particular copy.
+  if (!names.length || (!area && body === stem && !names.some(name => name.includes('.')))) return
+  return { names, ...(area ? { area } : {}) }
+}
+
+// Validate both halves before changing pages. A click heard after a
+// launch belongs to that destination, never to the previous view's rows,
+// pointer, or numbered controls. A missing choice must not become a
+// successful page-only operation in the more general interface planner.
+export function routedChoice(raw: string) {
+  if (raw.length > 160 || !/点|按下/u.test(raw) || /[\r\n?？]/u.test(raw)) return
+  const parts = /^(.+?)(?:之后|以后|后)?[，,。；;]?(?:然后|接着|并且|再|并)?[，,]?((?:点(?!开)|按下).+)$/u.exec(raw.replace(/\s+/gu,''))
+  if (!parts) return
+  const steps = clientCommands(parts[1]!, true)
+  if (steps?.length !== 1) return
+  const go = steps[0]!.target
+  if (go !== 'scheduled' && go !== 'plugin' && go !== 'knowledge') return
+  const lookup = controlIntent(parts[2]!)
+  if (!lookup || !('names' in lookup) || (lookup.area && lookup.area !== 'center')) return null
+  const field = choiceFields[go]
+  const values = Object.keys(interfaceFields[field]).filter(value => lookup.names.includes((field + '.' + value) as GuideName))
+  if (values.length !== 1) return null
+  return { go, change: { field, value: values[0] } as InterfaceChange }
+}
+
+function choiceIdentity(text: string) {
+  const route = routedChoice(text)
+  if (route) return { name: (route.change.field + '.' + route.change.value) as GuideName, owner: route.go }
+  const one = controlIntent(text)
+  if (one && 'names' in one && one.names.length === 1 && choiceLabels.has(one.names[0]!))
+    return { name: one.names[0]!, owner: one.area }
+}
+
+function oneHomophone(heard: string, label: string) {
+  return [...label].filter((ch, j) => ch !== heard[j]).length === 1 && sameLabel(heard, label)
+}
+
+// Require a literal reading of the whole command. Only the connector
+// between identical clauses OR one public option can differ, never both.
+export function pairedControl(local: string, cloud: string) {
+  if (local === cloud || local.length > 160 || cloud.length > 160 ||
+      !/点|按/u.test(local) || !/点|按/u.test(cloud)) return
+  const a = choiceIdentity(local), b = choiceIdentity(cloud)
+  if (!!a === !!b) return
+  const target = (a ?? b)!
+  const literal = a ? local : cloud
+  const raw = a ? cloud : local
+  if (target.owner && Object.hasOwn(choiceFields, target.owner)) {
+    const compact = (s: string) => s.replace(/[\s，,。；;！!]+/gu, '')
+    const reference = compact(literal), heard = compact(raw)
+    const word = /(?:然后|接着|并且|再|并)(?=点|按下)/u.exec(reference)
+    if (word) {
+      const end = word.index + word[0].length
+      if (heard.slice(0, word.index) === reference.slice(0, word.index) && heard.slice(end) === reference.slice(end) &&
+          oneHomophone(heard.slice(word.index, end), word[0])) return literal
+    }
+  }
+  const label = choiceLabels.get(target.name)
+  if (!label || !/^\p{Script=Han}{3,6}$/u.test(label)) return
+  for (let i = 0; i <= raw.length - label.length; i++) {
+    const heard = raw.slice(i, i + label.length)
+    if (!oneHomophone(heard, label)) continue
+    // Re-parse the full second phrase, including its own verb and scope.
+    const other = choiceIdentity(raw.slice(0, i) + label + raw.slice(i + label.length))
+    if (other?.name === target.name && other.owner === target.owner) return literal
+  }
+}
+
+export async function activateControl(request: InterfaceCommand, previous: GuideSlot | undefined,
+  probe: InterfaceProbe, navigate: (target: InterfaceNavigation, signal: AbortSignal) => Promise<void>,
+  signal: AbortSignal, check: () => void) {
+  const lookup = controlIntent(request.text)
+  const other = request.local === undefined ? lookup : controlIntent(request.local)
+  if (request.readOnly || !lookup || JSON.stringify(lookup) !== JSON.stringify(other))
+    throw Error('没有确认同一个控件和点击动作，未操作')
+  if ('reference' in lookup) {
+    if (lookup.reference.kind === 'highlight') {
+      if (!previous) throw Error('没有可继续操作的标记，请重新指定控件')
+      lookup.expected = previous
+    }
+    lookup.reference.heardAt = request.heardAt ?? Date.now()
+  }
+  const view = await probe({ resolveControl: lookup },signal)
+  check()
+  if (view.busy || !view.token || !view.matches?.length) throw Error('当前没有找到可操作的对应控件，请说「显示编号」查看')
+  for (const slot of view.matches) {
+    if (!Object.hasOwn(guideNames, slot.name) || !Object.hasOwn(guideAreas, slot.area) ||
+        ('names' in lookup && (!lookup.names.includes(slot.name) || (lookup.area && slot.area !== lookup.area))) ||
+        ('reference' in lookup && lookup.expected && (slot.area !== lookup.expected.area || slot.name !== lookup.expected.name)))
+      throw Error('控件已变化，请重新指定')
+  }
+  if (view.matches.length > 1) return '找到 ' + view.matches.length + ' 个对应入口，已编号，请说「点击编号一」或其他编号'
+  const slot = view.matches[0]!
+  await navigate({ kind: 'visible', token: view.token },signal)
+  check()
+  return '已操作' + guideAreas[slot.area] + '的「' + guideNames[slot.name] + '」'
+}

@@ -1,57 +1,100 @@
+import { apple, windows, tux, globe, visit, back, download, chevron } from './ework-download/icons.mjs'
+import { styles } from './ework-download/styles.mjs'
+
 export const DOWNLOAD_PAGE = 'download/ework-odyssey'
+export const BRANDED_DOWNLOAD = 'download/EWork-Odyssey-mac-arm64.dmg'
 export const WINDOWS_X64_DOWNLOAD = DOWNLOAD_PAGE + '-windows-x64-setup.exe'
 export const LINUX_X64_APPIMAGE_DOWNLOAD = DOWNLOAD_PAGE + '-linux-x64.AppImage'
-export const LINUX_X64_DEB_DOWNLOAD = DOWNLOAD_PAGE + '-linux-x64.deb'
-
 export const LINUX_ARM64_APPIMAGE_DOWNLOAD = DOWNLOAD_PAGE + '-linux-arm64.AppImage'
-export const LINUX_ARM64_DEB_DOWNLOAD = DOWNLOAD_PAGE + '-linux-arm64.deb'
+export const ARTWORK = DOWNLOAD_PAGE + '/odyssey.webp'
+export const WORDMARK = DOWNLOAD_PAGE + '/wordmark.webp'
 
-export const desktopDownloadHtml = (includeArm64) => `<!doctype html>
-<html lang="zh-CN">
+function packageRow(arch, appImage, en) {
+  const label = `${en ? 'Download' : '下载'} Linux ${arch} AppImage`
+  return `<div class="package-row">
+    <strong>${arch}</strong>
+    <a href="/${appImage}" download aria-label="${label}">AppImage ${download}</a>
+  </div>`
+}
+
+function platforms(arm64, preview, en, platform) {
+  const action = en ? 'Download' : '下载'
+  const button = os => os === platform ? 'platform primary' : 'platform'
+  const windowsType = preview ? (en ? ' · Dev preview' : ' · 开发预览版') : ''
+  return `<section class="download">
+    <h1>${en ? 'Download' : '下载桌面版'} <span>EWork Odyssey</span></h1>
+    <p class="intro">${en ? 'Research, write, and collaborate with AI agents.' : '与智能体一起研究、写作、协作。'}</p>
+    <div class="platforms">
+      <a class="${button('mac')}" href="/${BRANDED_DOWNLOAD}" download aria-label="${action} macOS Apple Silicon (.dmg)">
+        ${apple} macOS <small>Apple Silicon</small> ${download}
+      </a>
+      <a class="${button('windows')}" href="/${WINDOWS_X64_DOWNLOAD}" download aria-label="${action} Windows x64${windowsType} (.exe)">
+        ${windows} Windows <small>x64${windowsType}</small> ${download}
+      </a>
+      <details>
+        <summary class="${button('linux')}">
+          ${tux} Linux <small>x64${arm64 ? ' / ARM64' : ''}</small> ${chevron}
+        </summary>
+        <div class="packages">
+          ${packageRow('x64', LINUX_X64_APPIMAGE_DOWNLOAD, en)}
+          ${arm64 ? packageRow('ARM64', LINUX_ARM64_APPIMAGE_DOWNLOAD, en) : ''}
+          <p>${en ? 'Make the file executable, then open it.' : '为文件添加执行权限后打开。'}</p>
+        </div>
+      </details>
+    </div>
+  </section>`
+}
+
+function guide(arm64, preview, en, title) {
+  const mac = en
+    ? 'Requires Apple silicon and macOS 12 or later. Open the .dmg file and drag EWork Odyssey to Applications.'
+    : '支持搭载 Apple 芯片、运行 macOS 12 或更高版本的 Mac。打开 .dmg，将 EWork Odyssey 拖入「应用程序」。'
+  const win = en
+    ? 'Run the .exe installer on a Windows x64 PC. To check for updates, go to Settings → About.'
+    : '在 Windows x64 电脑上运行 .exe 安装程序。安装后，可在「设置 → 关于」中检查更新。'
+  const arch = en
+    ? `Run <code>uname -m</code>. Choose x64 for x86_64${arm64 ? ' or ARM64 for aarch64' : ''}.`
+    : `运行 <code>uname -m</code> 查看架构。x86_64 选 x64${arm64 ? '，aarch64 选 ARM64' : ''}。`
+  const format = en
+    ? 'On glibc distributions, make the AppImage executable and open it. If you installed an earlier Debian package, first quit Odyssey and open the AppImage manually. Use the AppImage for future updates.'
+    : '在使用 glibc 的发行版上，为 AppImage 添加执行权限后打开。曾用 Debian 安装包的用户，请先退出旧版，手动打开 AppImage。以后从 AppImage 内检查更新。'
+  return `<section class="guide">
+    <h1>${title}</h1>
+    <h2>macOS</h2><p>${mac}</p>
+    <h2>Windows${preview ? (en ? ' · Dev preview' : ' · 开发预览版') : ''}</h2><p>${win}</p>
+    <h2>Linux</h2><p>${arch} ${format}</p>
+  </section>`
+}
+
+export function desktopDownloadHtml(arm64, { preview = false, en = false, showGuide = false, platform = 'mac' } = {}) {
+  const title = en ? 'Installation guide' : '安装指南'
+  const pageUrl = (english, help) => {
+    const query = [english && 'lang=en', help && 'guide=1'].filter(Boolean).join('&amp;')
+    return '/' + DOWNLOAD_PAGE + (query ? '?' + query : '')
+  }
+  return `<!doctype html>
+<html lang="${en ? 'en' : 'zh-CN'}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>下载 EWork Odyssey</title>
-  <style>
-    :root { color-scheme: light; font: 16px/1.6 system-ui, -apple-system, sans-serif; color: #191815; background: #f6f4ef; }
-    body { margin: 0; }
-    main { max-width: 60rem; margin: 0 auto; padding: clamp(2rem, 10vw, 6rem) 1.25rem; }
-    h1 { margin: 0 0 2rem; font-size: clamp(2rem, 7vw, 3.6rem); line-height: 1.14; letter-spacing: -.04em; }
-    .platforms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; }
-    section { padding: 1.4rem; border: 1px solid #ddd8ce; border-radius: 1rem; background: #fff; }
-    h2 { margin: 0 0 .25rem; line-height: 1.3; font-size: 1.35rem; }
-    p { margin: 0 0 1.1rem; color: #504d46; }
-    a { color: #3f3a31; text-underline-offset: .2em; }
-    a:focus-visible { outline: 2px solid #7b571d; outline-offset: 4px; }
-    .primary { display: inline-block; padding: .6rem .9rem; border-radius: .5rem; color: #fff; background: #251f18; text-decoration: none; font-weight: 600; }
-    .primary:hover { background: #473827; }
-    .extra { display: block; margin-top: .9rem; width: fit-content; }
-    @media (max-width: 35rem) { .platforms { grid-template-columns: 1fr; } }
-  </style>
+  <title>${showGuide ? title + ' · EWork Odyssey' : en ? 'Download EWork Odyssey' : '下载 EWork Odyssey'}</title>
+  <meta name="theme-color" content="#080809">
+  <link rel="icon" type="image/webp" href="/${ARTWORK}">
+  <style>${styles}</style>
 </head>
 <body>
+  <header>
+    <img class="logo" src="/${WORDMARK}" alt="EWork Odyssey" width="904" height="144">
+    <nav aria-label="${en ? 'Navigation' : '页面导航'}">
+      <a href="${pageUrl(en, !showGuide)}">${showGuide ? back + (en ? 'Downloads' : '返回下载') : title + visit}</a>
+      <a href="${pageUrl(!en, showGuide)}" lang="${en ? 'zh-CN' : 'en'}">${globe} ${en ? '中文' : 'English'}</a>
+    </nav>
+  </header>
   <main>
-    <h1>下载 EWork Odyssey</h1>
-    <div class="platforms">
-      <section aria-labelledby="windows">
-        <h2 id="windows">Windows</h2>
-        <p>64 位 · 安装程序</p>
-        <a class="primary" href="/${WINDOWS_X64_DOWNLOAD}">下载 Windows .exe</a>
-      </section>
-      <section aria-labelledby="linux">
-        <h2 id="linux">Linux x64</h2>
-        <p>x86_64 / amd64</p>
-        <a class="primary" href="/${LINUX_X64_APPIMAGE_DOWNLOAD}">下载 Linux AppImage</a>
-        <a class="extra" href="/${LINUX_X64_DEB_DOWNLOAD}">Debian / Ubuntu .deb</a>
-      </section>${includeArm64 ? `
-      <section aria-labelledby="linux-arm64">
-        <h2 id="linux-arm64">Linux ARM64</h2>
-        <p>aarch64 / arm64</p>
-        <a class="primary" href="/${LINUX_ARM64_APPIMAGE_DOWNLOAD}">下载 ARM64 AppImage</a>
-        <a class="extra" href="/${LINUX_ARM64_DEB_DOWNLOAD}">Debian / Ubuntu ARM64 .deb</a>
-      </section>` : ''}
-    </div>
+    <img class="art" src="/${ARTWORK}" width="1254" height="1254" alt="">
+    ${showGuide ? guide(arm64, preview, en, title) : platforms(arm64, preview, en, platform)}
   </main>
 </body>
 </html>
 `
+}

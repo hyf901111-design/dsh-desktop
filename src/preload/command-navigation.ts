@@ -4,7 +4,7 @@ import { openSidebarAppSession } from './sidebar-app-sessions'
 import { findWorkspaceSession } from './workspace-view-shortcuts'
 import { requestWorkspaceProjects } from './workspace-welcome'
 
-type Control = Exclude<ClientControl,{kind:'factory'|'numbers'}> | ProjectApp | 'home'
+type Control = Exclude<ClientControl,{kind:'factory'|'numbers'|'visible'|'catalog'}> | ProjectApp | 'home'
 type Panel = Extract<ClientControl, { kind: 'panel' }>['panel']
 type Open = (app: ProjectApp | 'home' | 'knowledge' | 'plugin', page?: string) => Promise<void>
 const tabSelectors = {
@@ -47,7 +47,7 @@ export async function prepareClientNavigation(doc: Document, action: ClientTarge
   const preview = doc.querySelector<HTMLDialogElement>('dialog[data-explore-menu][open]')
   if (!preview || typeof action === 'object' && action.kind === 'explore') return true
   if (!ownsCommandPreview(preview) || doc.querySelector('.VOzbGW_overlay,dialog[open]:not([data-explore-menu])')) return false
-  if (typeof action !== 'string' && !['knowledge','plugin','factory','search','settings'].includes(action.kind)) return false
+  if (typeof action !== 'string' && !['knowledge','plugin','factory','catalog','search','settings'].includes(action.kind)) return false
   if (!pointAtCommand(preview.querySelector<HTMLElement>('[data-explore-close]'),true)) return false
   const until = Date.now()+800
   while (!signal.aborted && preview.open && Date.now()<until)

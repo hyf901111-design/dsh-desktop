@@ -1,3 +1,6 @@
+import type { TroyService } from '../../shared/troy-night'
+import { troyAppId } from '../../shared/builtin-workspace-apps'
+import { installTroyFrame, mountTroyService } from './troy-night'
 import { documentCompareDropMarker } from '../../shared/document-compare-files'
 import { installCompareDropFrame } from './document-compare/frame-drop'
 import { documentCompareCsvLimit, downloadCompareCsv, installCompareExportFrame } from './document-compare/csv-export'
@@ -54,7 +57,7 @@ export function appFactoryOpening(doc: Document): HTMLElement {
   return status
 }
 
-export function mountAppFactoryPreview(container: HTMLElement, html: string, storage?:AppFactoryStorage, bundleHost?:FactoryBundleHost,readAsset?:ReadAsset,readLibrary?:ReadLibrary,interactive=true, services?: { completeAi?: CompleteAi; readCompareKnowledgeFile?: ReadCompareKnowledgeFile;
+export function mountAppFactoryPreview(container: HTMLElement, html: string, storage?:AppFactoryStorage, bundleHost?:FactoryBundleHost,readAsset?:ReadAsset,readLibrary?:ReadLibrary,interactive=true, services?: { troyNight?: TroyService; completeAi?: CompleteAi; readCompareKnowledgeFile?: ReadCompareKnowledgeFile;
     takeDemoAnalysis?(): ((signal: AbortSignal) => Promise<FactoryAiResult>) | undefined }) {
   const doc = container.ownerDocument, win = doc.defaultView!
   const frame = doc.createElement('iframe')
@@ -73,6 +76,8 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   frame.style.colorScheme = theme
   const frameNonce=win.crypto.randomUUID()
   const { completeAi, readCompareKnowledgeFile, takeDemoAnalysis } = services ?? {}
+  const troy=interactive&&!bundle&&bundleHost?.scope==='published'&&bundleHost.projectId===troyAppId&&services?.troyNight
+    ? mountTroyService(frame,services.troyNight) : undefined
   const documentCompare = interactive && !bundle && html.startsWith('<!doctype html>\n' + documentCompareDropMarker)
   const compareDrop = documentCompare && !!readCompareKnowledgeFile
   const unmountCompareDrop = compareDrop ? mountCompareKnowledgeDrop(frame, frameNonce, readCompareKnowledgeFile) : undefined
@@ -88,6 +93,7 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
     const storageBootstrap='('+installAppFactoryStorage.toString()+')('+serialized+','+JSON.stringify(frameNonce)+','+applyAppFactoryStorageChange.toString()+','+Boolean(sharedStorage)+');'
     const bootstrap = [
       storageBootstrap,
+      ...(troy ? ['('+installTroyFrame.toString()+')('+JSON.stringify(frameNonce)+')'] : []),
       '(' + installPreviewControls.toString() + ')(' + JSON.stringify(frameNonce) + ',' + installPreviewMarkInspection.toString() + ',' + createPreviewLibraries.toString() + ',' + Boolean(completeAi && interactive) + ')',
       '(' + installFactoryLegacyColors.toString() + ')()',
       '(' + installPreviewTheme.toString() + ')(' + JSON.stringify(theme) + ')',
@@ -124,6 +130,11 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   frame.addEventListener('load', () => aiAbort?.abort())
   function receive(event: MessageEvent) {
     if (disposed || event.source !== frame.contentWindow || event.origin !== expectedOrigin) return
+    if (event.data?.channel === 'odyssey:troy-night') {
+      if (troy && event.isTrusted && event.data.nonce === frameNonce && event.ports[0])
+        troy.receive(event.ports[0],event.data.kind,event.data.body)
+      return
+    }
     if (event.data?.channel === 'odyssey:compare-export-csv') {
       const { nonce, csv } = event.data
       if (documentCompare && event.isTrusted && nonce === frameNonce && doc.activeElement === frame &&
@@ -312,6 +323,7 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
     disposed = true
     settleDisplay()
     aiAbort?.abort()
+    troy?.dispose()
     unmountCompareDrop?.()
     connection?.dispose()
     marks?.dispose()

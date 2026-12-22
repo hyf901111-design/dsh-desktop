@@ -2,6 +2,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, symlink, lstat } from 'node:fs
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { renderTroy } from '../scripts/build-odyssey-troy.mjs'
 import afterPack from '../scripts/restore-packaged-runtime-patches.mjs'
 
 vi.mock('../scripts/lib/profile-runtime-patches.mjs', () => ({
@@ -16,9 +17,10 @@ beforeEach(async () => {
 })
 afterEach(async () => { await rm(temp, { recursive: true, force: true }) })
 
-function target(directory = 'mac-arm64', platform = 'darwin', arch = 3) {
+async function target(directory = 'mac-arm64', platform = 'darwin', arch = 3) {
   const appOutDir = path.join(temp, directory)
   const resources = path.join(appOutDir, platform === 'darwin' ? 'Fixture.app/Contents/Resources' : 'resources')
+  await file(resources, 'app/out/main/odyssey-troy.html', renderTroy())
   return {
     resources,
     context: { arch, appOutDir, electronPlatformName: platform, packager: { projectDir: temp, appInfo: { productFilename: 'Fixture' } } }
@@ -33,7 +35,7 @@ async function file(root, relative, contents = relative) {
 }
 
 it('removes confirmed foreign files in both offline roots and preserves unknowns, local binaries and the profile receipt', async () => {
-  const { resources, context } = target()
+  const { resources, context } = await target()
   const removed = [], kept = []
   for (const modules of ['app/node_modules', 'sherlock-plugin-profile/modules']) {
     for (const [name, version, foreign, local] of [
@@ -57,7 +59,7 @@ it('removes confirmed foreign files in both offline roots and preserves unknowns
 })
 
 it('preserves changed dependency versions and never follows a package or prebuild directory symlink', async () => {
-  const { resources, context } = target()
+  const { resources, context } = await target()
   const main = path.join(resources, 'app/node_modules')
   const profile = path.join(resources, 'sherlock-plugin-profile/modules')
   const external = path.join(temp, 'source')
@@ -81,7 +83,7 @@ it.each([
   ['mac-universal-arm64-temp', 'darwin', 3], ['mac-universal', 'darwin', 4],
   ['mac', 'darwin', 1], ['linux-unpacked', 'linux', 3], ['win-unpacked', 'win32', 1]
 ])('keeps foreign prebuilds in %s', async (directory, platform, arch) => {
-  const { resources, context } = target(directory, platform, arch)
+  const { resources, context } = await target(directory, platform, arch)
   const pkg = path.join(resources, 'app/node_modules/node-pty')
   await file(pkg, 'package.json', JSON.stringify({ name: 'node-pty', version: '1.1.0' }))
   await file(pkg, 'prebuilds/darwin-arm64/pty.node')

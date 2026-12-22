@@ -17,7 +17,7 @@ const targets = {
     'sherlock-mac-arm64-legacy.zip', 'sherlock-mac-arm64-legacy.zip.blockmap',
     'sherlock-mac-arm64.dmg', 'latest-mac.yml', 'latest-mac-notarized.yml'
   ],
-  'linux-x64': ['sherlock-linux-x64.AppImage', 'sherlock-linux-x64.deb', 'latest-linux.yml'],
+  'linux-x64': ['sherlock-linux-x64.AppImage', 'latest-linux.yml'],
   'windows-x64': ['sherlock-windows-x64-setup.exe', 'sherlock-windows-x64-setup.exe.blockmap', 'latest.yml']
 }
 const feeds = {
@@ -89,7 +89,7 @@ it('assembles a single activation record after the three platforms’ immutable 
 it.each([
   [{ omit: 'linux-x64' }, /desktop-build-linux-x64/],
   [{ mismatch: 'windows-x64' }, /does not match.*source commit/],
-  [{ tamper: 'sherlock-linux-x64.deb' }, /does not match.*sherlock-linux-x64.deb/]
+  [{ tamper: 'sherlock-linux-x64.AppImage' }, /does not match.*sherlock-linux-x64.AppImage/]
 ])('rejects a missing, cross-commit, or modified build before planning publication', async (options, message) => {
   await expect(preview(await fixture(options))).rejects.toThrow(message)
 })

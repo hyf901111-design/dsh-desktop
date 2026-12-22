@@ -214,7 +214,7 @@ After signing in, check your subscription, remaining five-hour and weekly quotas
 ## Installation and updates
 
 - **macOS Apple Silicon** supports macOS 12 Monterey or later, with a manual installer and a Homebrew cask. [Download the DMG](https://updates.evanarts.com/download/EWork-Odyssey-mac-arm64.dmg)
-- **Linux x64** offers AppImage and Debian packages. [Downloads](https://updates.evanarts.com/download/ework-odyssey) · [Linux desktop guide](docs/sherlock-linux.md)
+- **Linux x64 and ARM64** are available as AppImages. [Downloads](https://updates.evanarts.com/download/ework-odyssey) · [Linux desktop guide](docs/sherlock-linux.md)
 - **Windows x64** uses the EWork Odyssey Dev preview. Check for updates in **Settings → About**. [Download the preview](https://updates.evanarts.com/download/ework-odyssey)
 
 ```sh

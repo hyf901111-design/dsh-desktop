@@ -320,3 +320,98 @@ it('reads a shared predicate and rechecks the actual result of the last cross-pa
     await expect(run(t)).rejects.toThrow()
   expect(navigate).toHaveBeenCalledTimes(calls)
 })
+
+it.each([false, true])('waits for the new tab handles and never repeats navigation (target changed: %s)', async moved => {
+  const live = new ClientLive()
+  live.setActive(true)
+  let surface = 'home', loaded = false, selected = 'plugins'
+  const changes: string[] = []
+  const navigate = vi.fn(async () => { surface = 'integrations' })
+  const client = new ClientInterface(async request => {
+    if (request.change) {
+      expect(request.token).toBe('ready')
+      selected = request.change.value
+      changes.push(selected)
+    }
+    return { surface, busy: surface !== 'home' && !loaded, token: loaded ? 'ready' : 'old',
+      fields: loaded ? {category:['plugins','skills']} : {}, selected: {category:selected},
+      facts: { page: surface, ...(loaded ? {count:'3',filters:selected} : {}) } }
+  }, navigate, () => true, undefined, undefined, live)
+  const text = '打开插件中心后，再点击技能选项卡'
+  const result = client.run({text, local: text}, new AbortController().signal, vi.fn())
+  await vi.waitFor(() => expect(navigate).toHaveBeenCalledTimes(1))
+  expect(changes).toEqual([])
+  loaded = true
+  if (moved) surface = 'scheduled'
+  live.receive({serial:1,changed:['controls']})
+  if (moved) await expect(result).rejects.toThrow()
+  else await expect(result).resolves.toContain('skills')
+  expect(changes).toEqual(moved ? [] : ['skills'])
+  expect(navigate).toHaveBeenCalledTimes(1)
+})
+
+it('preserves an agreed page and its choice through speech admission, then checks the new view', async () => {
+  let surface = 'home', selected = 'all'
+  const visits: string[] = []
+  const client = new ClientInterface(async request => {
+    if (request.change) {
+      expect(surface).toBe('scheduled')
+      expect(request.token).toBe('scheduled-token')
+      expect(request.change.field).toBe('status')
+      selected = request.change.value
+    }
+    return { surface, token: surface + '-token', fields: surface === 'scheduled' ? {status:['all','paused','completed']} : {},
+      selected: {status:selected}, facts: { page: surface, filters: selected } }
+  }, async destination => {
+    if (typeof destination !== 'string') throw Error('unexpected control')
+    surface = destination
+    visits.push(destination)
+  }, () => true)
+  const t = control(client)
+  try {
+    t.speak('请打开定时任务再点已完成按钮', async () => '打开计划任务，然后点击已完成的标签。')
+    await vi.waitFor(() => expect(selected).toBe('completed'))
+    expect(visits).toEqual(['scheduled'])
+    expect(t.run).not.toHaveBeenCalled()
+  } finally { t.c.dispose() }
+})
+
+it.each([
+  ['打开知识库点击经验记忆选项卡。','打开知识库，点击经验记忆选项卡', undefined],
+  ['进入知识库在点击文件资料标签。','进入知识库，再点击文件资料标签','进入知识库，再点击文件资料标签'],
+  ['进入计划任务在点全部任务按钮。','进入计划任务再点全部任务按钮','进入计划任务再点全部任务按钮'],
+  ['打开定时任务 ，然后点击以暂停按钮。','打开定时任务，然后点击已暂停按钮','打开定时任务，然后点击已暂停按钮'],
+  ['点击文件资料按钮','点击文件资聊按钮','点击文件资料按钮'],
+  ['点击经燕记忆标签','点击经验记忆标签','点击经验记忆标签'],
+] as const)('keeps %s and %s on the same verified UI path with a literal witness', async (local, cloud, checked) => {
+  const ui = { anticipate: vi.fn(), run: vi.fn(async (_arg: unknown) => '已核实') }
+  const t = control(ui)
+  try {
+    t.speak(local, async () => cloud)
+    await vi.waitFor(() => expect(ui.run).toHaveBeenCalledTimes(1))
+    const req = ui.run.mock.calls[0]![0]
+    expect(req).toMatchObject({ text: checked ?? cloud, local: checked ?? local, readOnly:false })
+    expect(t.run).not.toHaveBeenCalled()
+  } finally { t.c.dispose() }
+})
+
+it.each([
+  ['帮我点一下已完成这个标签', '点击已完成标签'],
+  ['那就点一下刚才你标出的那个', '点你刚才圈出来的那个'],
+  ['点一下我鼠标指着的这个按钮', '点击鼠标指着的这个'],
+])('routes the full two-reader control request “%s” to the focused client with its timestamp', async (local, cloud) => {
+  const ui = { anticipate: vi.fn(), run: vi.fn(async (_arg: unknown) => '已核实') }
+  const t = control(ui)
+  try {
+    const first = Date.now()
+    t.emit({ type: 'partial', text: local })
+    const end = Date.now()
+    t.speak(local, async () => cloud)
+    await vi.waitFor(() => expect(ui.run).toHaveBeenCalledTimes(1))
+    const req = ui.run.mock.calls[0]![0] as { heardAt: number }
+    expect(req).toMatchObject({ text: cloud, local, readOnly: false })
+    expect(req.heardAt).toBeGreaterThanOrEqual(first)
+    expect(req.heardAt).toBeLessThanOrEqual(end)
+    expect(t.run).not.toHaveBeenCalled()
+  } finally { t.c.dispose() }
+})

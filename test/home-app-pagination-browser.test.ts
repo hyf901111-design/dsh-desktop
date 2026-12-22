@@ -1,3 +1,4 @@
+import { troyAppId } from '../src/shared/builtin-workspace-apps'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -7,6 +8,11 @@ import { expect, it } from 'vitest'
 it('pages the app tray in fixed-width groups and preserves first-party launch and shortcut interactions on later pages', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const bundle = await build({stdin:{resolveDir:process.cwd(),contents:`
+    import {bindCatalogApp} from './src/preload/command-apps'
+    import {catalogAppRequest} from './src/shared/command-navigation'
+    import {commandNumbers} from './src/preload/command-numbers'
+    import {pointAtShortcut} from './src/preload/command-pointer'
+    window.blockedApps=apps=>apps.filter(id=>!pointAtShortcut(document,id))
     import {mountHomeAppShortcuts} from './src/preload/home-app-shortcuts'
     import {mountFloatingSurfaces} from './src/preload/floating-surfaces'
     import {mountNavigationShortcuts} from './src/preload/navigation-shortcuts'
@@ -16,6 +22,20 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     const id=n=>'factory-app-44444444-1111-4444-8888-'+String(n).padStart(12,'0')
     window.populate=()=>{for(let n=1;n<=18;n++)writeFactoryApp({id:id(n),name:n===18?'Bruno Simon 3D 作品集':'工具 '+n,description:'本地应用',icon:factoryIconLibrary[n-1].icon})}
     window.removeApp=n=>unpublishFactoryApp(id(n))
+    window.catalogChecks=()=>{
+      const numbers=commandNumbers(document)
+      const app=document.querySelector('[data-home-app="'+id(18)+'"]')
+      const shown=numbers.show([app])
+      const badge=numbers.take(1)
+      const actual=badge && bindCatalogApp(badge)
+      const names=catalogAppRequest('打开 Bruno Simon 3D 作品集应用')
+      const first=bindCatalogApp({kind:'catalog',names})
+      const previous=first.valid()
+      writeFactoryApp({id:id(19),name:'Bruno Simon 3D 作品集',description:'测试重名',icon:factoryIconLibrary[0].icon})
+      const duplicate=bindCatalogApp({kind:'catalog',names})
+      unpublishFactoryApp(id(19))
+      return {shown,same:actual.id===id(18)&&first.id===id(18),previous,duplicate,stale:!first.valid()}
+    }
     window.profile=key=>setFactoryProfile(key)
     setFactoryProfile('tray')
     window.opened=[]
@@ -36,7 +56,7 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
       await route.fulfill({contentType:'image/svg+xml',body:await readFile(join('build','brand',file))})
     })
     await page.route('https://tray.test/',(route:any)=>route.fulfill({contentType:'text/html; charset=utf-8',body:`
-      <!doctype html><title>首页</title><link rel="icon" href="data:,"><style>body{margin:0;background:#202020;color:#eee}.wSkVaW_composerHero{margin:155px 0 0 95px;width:900px}
+      <!doctype html><title>首页</title><link rel="icon" href="data:,"><style>body{margin:0;background:#202020;color:#eee}.wSkVaW_composerHero{margin:155px 0 0 95px;width:960px}
       .uV2eYG_card{height:100px;width:100%;border-radius:14px;background:#303030}aside{position:absolute;left:7px;top:50px}</style>
       <body data-ds-dark-theme><main class="pI_x6G_centerCol"><article class="wSkVaW_root" data-odyssey-page="home">
       <div class="wSkVaW_composerHero"><div class="uV2eYG_card"></div></div></article></main>
@@ -61,8 +81,8 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     const leftOfPlus=await plus.evaluate(left)
     expect(await previous.isVisible()).toBe(false)
     expect(await next.isVisible()).toBe(false)
-    expect(await visible.count()).toBe(13)
-    expect(await visible.last().getAttribute('data-home-app')).toBe('odyssey-ithaca')
+    expect(await visible.count()).toBe(14)
+    expect(await visible.last().getAttribute('data-home-app')).toBe(troyAppId)
     const game = nav.getByRole('button', { name: '独眼巨人之窟', exact: true })
     await game.click()
     expect(await page.evaluate(() => (window as any).opened.splice(0))).toEqual(['odyssey-cyclops'])
@@ -75,6 +95,10 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     await ithaca.click()
     expect(await page.evaluate(() => (window as any).opened.splice(0))).toEqual(['odyssey-ithaca'])
     await ithaca.blur()
+    const troy = nav.getByRole('button', { name: '保卫特洛伊', exact: true })
+    await troy.click()
+    expect(await page.evaluate(() => (window as any).opened.splice(0))).toEqual([troyAppId])
+    await troy.blur()
     // With a paged tray the next arrow takes the last preset's old position.
     await page.mouse.move(0,0)
     const messaging = nav.getByRole('button', { name: '聊天', exact: true })
@@ -102,6 +126,19 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     expect(await next.evaluate(iconPaint)).toEqual(await visible.first().evaluate(iconPaint))
     expect(await next.locator('.home-app-shortcut-icon').evaluate((icon:HTMLElement)=>getComputedStyle(icon).maskImage)).toContain('data:image/svg+xml')
     const slots=await visible.count()
+    // All pages stay mounted. Hidden launchers can have on-screen centres
+    // under a neighbouring button, especially with narrow split panes.
+    const checkRoutes = async () => {
+      const index = await groupIndex()
+      const before = await page.evaluate(() => (window as any).opened.slice())
+      const focus = await page.evaluateHandle(() => document.activeElement)
+      expect(await page.evaluate((ids: string[]) => (window as any).blockedApps(ids), apps)).toEqual([])
+      expect(await groupIndex()).toBe(index)
+      expect(await page.evaluate((before: Element) => before === document.activeElement, focus)).toBe(true)
+      await focus.dispose()
+      expect(await page.evaluate(() => (window as any).opened)).toEqual(before)
+    }
+    await checkRoutes()
     const evidence=process.env.SHERLOCK_TEST_EVIDENCE_DIR
     if(evidence)await mkdir(evidence,{recursive:true})
     if(evidence)await nav.screenshot({path:join(evidence,'home-app-first-page.png')})
@@ -120,7 +157,13 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
       ;(window as any).samples=[]
       v.addEventListener('scroll',()=>(window as any).samples.push(v.scrollLeft))
     })
-    await next.click()
+    // A queued scrollend from the previous move may reach the viewport
+    // after the next click and before the new animation's first frame.
+    await next.evaluate((button: HTMLButtonElement) => {
+      button.click()
+      button.parentElement!.querySelector('.home-app-viewport')!.dispatchEvent(new Event('scrollend'))
+    })
+    expect(await groupIndex()).toBe(1)
     await expect.poll(()=>viewport.evaluate((n:HTMLElement)=>Math.abs(n.scrollLeft-n.clientWidth))).toBeLessThan(1)
     expect(await page.evaluate(()=>(window as any).samples.some((x:number)=>x>0&&x<document.querySelector('.home-app-viewport')!.clientWidth))).toBe(true)
     expect(await previous.isVisible()).toBe(true)
@@ -134,6 +177,7 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     })
     await expect.poll(()=>viewport.evaluate((n:HTMLElement)=>Math.abs(n.scrollLeft-n.clientWidth))).toBeLessThan(1)
     expect(await groupIndex()).toBe(1)
+    await checkRoutes()
     await page.mouse.move(0,0)
     if(evidence)await nav.screenshot({path:join(evidence,'home-app-next-page.png')})
     await next.press('Shift+F10')
@@ -148,12 +192,16 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     await visible.first().press('End')
     const last=nav.getByRole('button',{name:'Bruno Simon 3D 作品集',exact:true})
     expect(await last.evaluate((n:HTMLElement)=>n===document.activeElement)).toBe(true)
+    expect(await page.evaluate(() => (window as any).catalogChecks())).toEqual({
+      shown:true, same:true, previous:true, duplicate:'duplicate-app', stale:true,
+    })
     expect(await next.isVisible()).toBe(false)
     expect(await visible.first().evaluate(left)).toBe(firstLeft+60)
     expect(await visible.count()).toBeLessThanOrEqual(slots)
     expect(await plus.evaluate(left)).toBe(leftOfPlus)
     await last.hover()
     expect(await tip.textContent()).toBe('Bruno Simon 3D 作品集')
+    await checkRoutes()
     await last.press('Enter')
     expect(await page.evaluate(()=>(window as any).opened.length)).toBe(1)
     if(evidence)await nav.screenshot({path:join(evidence,'home-app-last-page.png')})
@@ -176,6 +224,7 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     await last.focus()
     await page.locator('.uV2eYG_card').evaluate((n:HTMLElement)=>{n.style.width='342px'})
     await expect.poll(()=>nav.evaluate((n:HTMLElement)=>n.clientWidth)).toBe(342)
+    await checkRoutes()
     await last.hover()
     await last.press('Escape')
     expect(await tip.count()).toBe(0)
@@ -211,7 +260,7 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     expect(await page.evaluate(()=>(window as any).opened.length)).toBe(1)
     await page.evaluate(()=>(window as any).profile('other'))
     expect(await groupIndex()).toBe(0)
-    expect(await nav.locator('[data-home-app^="factory-app-"]').count()).toBe(0)
+    expect(await nav.locator('[data-home-app^="factory-app-"]').evaluateAll((items:HTMLElement[])=>items.map(i=>i.dataset.homeApp))).toEqual([troyAppId])
     await page.locator('html').evaluate((el:HTMLElement)=>{el.dir='rtl'})
     await next.click()
     await expect.poll(()=>viewport.evaluate((el:HTMLElement)=>Math.abs(el.scrollLeft+el.clientWidth))).toBeLessThan(1)
@@ -233,7 +282,7 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     for(let i=1;i<buttonBoxes.length;i++)expect(buttonBoxes[i-1].x+buttonBoxes[i-1].width).toBeLessThanOrEqual(buttonBoxes[i].x+0.1)
     await page.mouse.move(0,0)
     if(evidence)await nav.screenshot({path:join(evidence,'home-app-compact-light.png')})
-    await page.locator('.uV2eYG_card').evaluate((n:HTMLElement)=>{n.style.width='900px'})
+    await page.locator('.uV2eYG_card').evaluate((n:HTMLElement)=>{n.style.width='960px'})
     await expect.poll(()=>next.isVisible()).toBe(false)
     await plus.hover()
     expect(await tip.textContent()).toBe('创建新应用')

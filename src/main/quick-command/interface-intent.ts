@@ -8,6 +8,7 @@ import { panelPhrase } from './interface-panel'
 import { shellSequence } from './interface-series'
 import { analysisCandidate } from './interface-analysis'
 import { controlCandidate } from './interface-controls'
+import { routedChoice } from './interface-activation'
 import { listAction,opensListForCount } from './interface-list-action'
 import { extractQuery, spokenQuery } from './interface-query'
 import { asksCapabilities } from './interface-catalog'
@@ -25,7 +26,7 @@ import { scopedSearch } from './interface-search'
 import { appearanceRequest,layoutProgram } from './scene-properties'
 import { incompleteTabChange, shellFacts } from './interface-shell'
 export type ViewNavigation = 'scheduled'|'plugin'|'knowledge'|Extract<ClientControl,{kind:'panel'|'tab'|'order'}>
-export type InterfaceNavigation = ViewNavigation | UsageTarget
+export type InterfaceNavigation = ViewNavigation | UsageTarget | Extract<ClientControl,{kind:'visible'}>
 export type InterfaceStep = { go:ViewNavigation } | InterfaceChange
 export type InterfacePlan = { steps:InterfaceStep[]; facts:InterfaceFact[]; needsOption?:true }
 
@@ -69,8 +70,13 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   if(previousShellFields(text)||shellTheme(text)||shellSequence(text)||panelPhrase(text))return true
   if(/左[边侧]|侧边栏|会话列表/u.test(text)&&/分组|最近使用|目录视图/u.test(text)&&
      /怎么|是不是|是否|现在|哪[种个]|目前|看|核对|确认|切换|改成|换成|调成|模式/u.test(text))return true
+  // Optional speech punctuation must not route one reading through the
+  // navigation parser and the other through a separate UI planner.
+  const route = routedChoice(raw)
+  if (route) return true
   const simple=clientCommands(raw,true,{list:'projects'})
   if(simple)return allowSimple&&simple.length===1&&typeof simple[0]!.target!=='string'&&['panel','tab','order'].includes(simple[0]!.target.kind)
+  if (route === null) return true
   const strong=/(?:曾经|刚才|之前|刚刚|刚).{0,7}(?:左[边侧]|右[边侧]|底[部下]).{0,8}(?:恢复|复原|展开|收起)/u.test(text)||anatomy.test(text)||lists.test(text)||scope.test(text)||!!protectedInterfaceRead(text)
   // In a bound list, ordinary requests to read titles or compare results
   // should not need to repeat the app's name on every turn.
@@ -340,6 +346,12 @@ function observesShell(text:string){
 
 export function interfacePlan(text:string,view:InterfaceSnapshot):InterfacePlan{
   if(interfaceVeto(text))throw Error('未确认客户端操作，已跳过')
+  const route=routedChoice(text)
+  if(route===null)throw Error('没有确认目标页面中的选项，未切换页面')
+  if(route){
+    const surface=route.go==='plugin'?'integrations':route.go
+    return {steps:view.surface===surface?[route.change]:[{go:route.go},route.change],facts:[]}
+  }
   const layout=layoutProgram(text)
   if(layout)return {steps:layout.actions.map(go=>({go})),facts:[]}
   const observation=shellFacts(text)

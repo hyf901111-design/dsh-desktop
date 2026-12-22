@@ -220,11 +220,12 @@ function MessageProfile({ name, self, image, athena, character, personId, organi
   </div>
 }
 
-export function Messages({ messages, accountId, conversationId, searchTarget, onSearchHandled, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
+export function Messages({ messages, accountId, reedit, conversationId, searchTarget, onSearchHandled, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
   athenaPending = false, groupAssistantTyping, groupAssistantProgress, groupAssistantProgressById, assistant = DEFAULT_ATHENA_PROFILE, joinNotice, joinNotices, selectedMenu, selectedMessages, toggleMessage, load, preview, save, menu, perform, earlier, locateReply,
   loading = false, readingPosition, onReadingPosition, thumbnailSizes, reactionApi, report, previewGroupResult, openGroupPrivateChat, videoSource,
   contactChat, openContactAssistant }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
+  reedit?: (message: MessagingMessage) => (() => void) | undefined
   directory: MessagingDirectory | null; accountProfile?: MessageAccountProfile; active: boolean;
   athenaPending?: boolean; canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
   groupAssistantTyping?: string[];
@@ -601,10 +602,12 @@ export function Messages({ messages, accountId, conversationId, searchTarget, on
         const parsedAgent = !message.recalled && message.text ? parseProactiveAgentMessage(message.text) : undefined
         const agentSender = parsedAgent?.agentName
         const displayMessage = agentSender ? { ...message, text: parsedAgent.body } : message
+        const editAgain = message.recalled && mine && !selecting && reedit?.(message)
         const bubble = message.recalled ? <article className="im-message-recalled" data-message-id={message.id}
             data-reply-highlight={highlighted} tabIndex={-1}
             onContextMenu={event => { event.preventDefault(); menu(message, event) }}>
-            {mine ? '你' : message.senderName}撤回了一条消息
+            <span>{mine ? '你' : message.senderName}撤回了一条消息</span>
+            {editAgain && <button type="button" className="im-reedit" onClick={editAgain}>重新编辑</button>}
             <IconButton icon="more" label="更多消息操作" aria-haspopup="menu" aria-expanded={selectedMenu === message.id}
               onClick={event => menu(message, event)} />
           </article> :

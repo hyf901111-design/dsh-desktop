@@ -267,6 +267,7 @@ export async function showGuide(
   interpret: Interpret | undefined,
   signal: AbortSignal,
   check: () => void,
+  onIndicated?: (slot: GuideSlot) => void,
 ) {
   if (view.busy) throw Error('当前页面尚未就绪，稍后再试')
   if (!view.targets?.length) throw Error(missing)
@@ -325,6 +326,7 @@ export async function showGuide(
   const result = await probe({ token: view.token, indicate: i }, signal)
   check()
   if (!result.indicated || !slotsEqual(slot, result.indicated)) throw Error(changed)
+  onIndicated?.(slot)
   const setting=controlDescription(slot,result.control)
   return '已标出' + label(slot) + '，' + tips[slot.name] + (setting?'。'+setting:'') + '。没有点击'
 }

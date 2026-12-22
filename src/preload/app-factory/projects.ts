@@ -1,4 +1,5 @@
 import { ipcRenderer } from 'electron'
+import type { TroyJob, TroyReply } from '../../shared/troy-night'
 import type {ChatAppLink, ChatAppOrigin} from '../../shared/chat-app-publication'
 import type { ProjectDraft, ProjectInfo, FactoryReleaseInfo, ProjectVersion, VersionInfo, AppDataScope, FactoryConversationScope, FactoryConversationView, FactoryConversationLocation } from '../../shared/app-factory-projects'
 import type { FactoryAssetSummary,FactoryModelSummary } from '../../shared/app-factory-models'
@@ -14,6 +15,8 @@ const readProject = <T>(method: string, owner: string, id: string, value?: unkno
   return ipcRenderer.invoke('app-factory:project', method, owner, id, value, releaseId)
 }
 export const factoryProjects = {
+  troyNight: (owner:string,job:TroyJob):Promise<TroyReply> => ipcRenderer.invoke('app-factory:troy-night',owner,job),
+  readTroy: (): Promise<string> => ipcRenderer.invoke('app-factory:troy'),
   listAssets: (owner:string,id:string) => request<FactoryAssetSummary[]>('listAssets',owner,id),
   readAsset: async(owner:string,id:string,assetId:string,releaseId?:string) => {
     const result=await readProject<{mimeType:string;name:string;bytes:Uint8Array}>('readAsset',owner,id,{id:assetId,releaseId})

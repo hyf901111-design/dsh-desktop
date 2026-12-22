@@ -1,23 +1,21 @@
 # EWork Odyssey Linux x86_64 与 ARM64
 
-Linux 与 macOS、Windows 从同一个正式 Git 提交和应用版本构建，共用 Electron、应用界面、Harness 和插件策略。AppImage 与 Debian 安装包共同使用 `${XDG_CONFIG_HOME:-$HOME/.config}/sherlock-desktop`，包括工作区记录、会话和应用设置。
+Linux 与 macOS、Windows 从同一个正式 Git 提交和应用版本构建，共用 Electron、应用界面、Harness 和插件策略。AppImage 与旧版 Debian 安装包共同使用 `${XDG_CONFIG_HOME:-$HOME/.config}/sherlock-desktop`，包括工作区记录、会话和应用设置。
 
 ## 安装
 
-从[统一下载页](https://updates.evanarts.com/download/ework-odyssey)选择处理器架构。运行 `uname -m` 查看系统架构。x86_64 对应 Debian 的 `amd64`，aarch64 对应 `arm64`。下面的示例使用 x64，ARM64 请把文件名中的 `x64` 替换为 `arm64`。在 Debian 或 Ubuntu 桌面上安装 `.deb`。在采用 glibc 的其他发行版上，可使用 AppImage 并按发行版提示安装 FUSE 2 和 Electron 所需的桌面库。
+从[统一下载页](https://updates.evanarts.com/download/ework-odyssey)选择处理器架构。运行 `uname -m` 查看系统架构。x86_64 选 x64，aarch64 选 ARM64。自 2.0.5 起，两种架构都只发布 AppImage。已安装旧版 Debian 包的用户请先退出旧版，保留原配置目录，改用同架构 AppImage 启动并检查更新。按发行版提示安装 FUSE 2 和 Electron 所需的桌面库。
+
+下面的命令以统一下载页的 x64 文件为例，ARM64 用户请将文件名中的 `x64` 替换为 `arm64`。
 
 ```sh
-sudo apt install ./sherlock-linux-x64.deb
-```
-
-```sh
-chmod +x sherlock-linux-x64.AppImage
-./sherlock-linux-x64.AppImage
+chmod +x ework-odyssey-linux-x64.AppImage
+./ework-odyssey-linux-x64.AppImage
 ```
 
 应用工厂从 GitHub 构建项目依赖 Bubblewrap 和系统的用户命名空间支持。Debian 或 Ubuntu 可通过 `sudo apt install bubblewrap` 安装。应用在无法建立隔离的环境中会停止构建。
 
-登录凭据使用桌面环境的密钥存储，例如 GNOME Keyring 或 KWallet。AppImage 启动器会探测非特权用户命名空间，受限时打包工具会退回到无 Chromium 沙箱的启动方式。此类 Debian 系发行版应使用 `.deb`，安装程序会为客户端配置 Chromium 沙箱。
+登录凭据使用桌面环境的密钥存储，例如 GNOME Keyring 或 KWallet。AppImage 启动器会探测非特权用户命名空间，受限时打包工具会退回到无 Chromium 沙箱的启动方式。请先确认系统允许使用非特权用户命名空间。
 
 ## 构建和验证
 
@@ -29,9 +27,9 @@ SHERLOCK_PLUGIN_PROFILE_SOURCE_KIND=portable \
 npm run package:linux:x64
 ```
 
-产物为 `dist-linux/sherlock-linux-x64.AppImage`、`dist-linux/deb/sherlock-linux-x64.deb` 和 AppImage 的 `dist-linux/latest-linux.yml`。打包过程在 Linux 上装配锁定版本的 Python 及办公任务依赖。
+产物为 `dist-linux/sherlock-linux-x64.AppImage` 和 AppImage 的 `dist-linux/latest-linux.yml`。打包过程在 Linux 上装配锁定版本的 Python 及办公任务依赖。
 
-安装 Debian 包后，在 X11、Xvfb 或 Wayland 会话中使用普通账户运行 `node scripts/verify-packaged-linux.mjs /usr/bin/ework-odyssey`，验证实际安装入口、运行时、侧栏、主工作区与快捷键。应用工厂的 Linux 隔离测试使用 `EWORK_TEST_LINUX_FACTORY_SANDBOX=1 npm test -- test/app-factory-build.test.ts`，要求运行环境允许 Bubblewrap 创建命名空间。
+在 X11、Xvfb 或 Wayland 会话中使用普通账户运行 `node scripts/verify-packaged-linux.mjs dist-linux/sherlock-linux-x64.AppImage`，验证实际安装入口、运行时、侧栏、主工作区与快捷键。应用工厂的 Linux 隔离测试使用 `EWORK_TEST_LINUX_FACTORY_SANDBOX=1 npm test -- test/app-factory-build.test.ts`，要求运行环境允许 Bubblewrap 创建命名空间。
 
 ## Linux 快捷键与桌面环境
 
@@ -43,7 +41,7 @@ npm run package:linux:x64
 
 一个功能修改进入共用主分支后，由同一发布提交在各平台独立构建。Linux Release CI 从仓库变量 `SHERLOCK_LINUX_PROFILE_URL` 和 `SHERLOCK_LINUX_PROFILE_SHA256` 读取固定的插件源包，使用与 macOS 相同的版本号构建。配置后，启用的 Linux 构建和桌面启动检查必须通过，发布流程才会继续。
 
-按[正式发布手册](sherlock-formal-release-runbook.md)归档 AppImage、Debian 包、更新清单和构建收据。三端安装验收通过且不可变资源验证完成后，Linux 更新与其他平台同时开放。AppImage 由客户端更新器更新。Debian 客户端从同架构更新清单打开版本化 `.deb` 的下载地址，再用系统包管理器安装。核对版本、SHA-512、不可变缓存和 Range/206。有上一版 AppImage 时，使用其差分索引校验合成包。
+按[正式发布手册](sherlock-formal-release-runbook.md)归档 AppImage、更新清单和构建收据。三端安装验收通过且不可变资源验证完成后，Linux 更新与其他平台同时开放。AppImage 由客户端更新器更新。每份 Linux 清单只包含同架构的 AppImage。核对版本、SHA-512、不可变缓存和 Range/206。有上一版 AppImage 时，使用其差分索引校验合成包。
 
 ## ARM64 构建
 
