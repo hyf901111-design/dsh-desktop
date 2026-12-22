@@ -51,7 +51,7 @@ async function post(url: string, headers: Record<string,string>, payload: unknow
 
 type Role = keyof typeof protocol.prompts
 async function complete(key: string, role: Role, data: Fields, signal: AbortSignal): Promise<Fields> {
-  const max = {planner:2350, review:2350, commander:2350, crew:250, sentry:250, dialogue:180, roster:90, pair:65}
+  const max = {planner:2350, roles:1000, review:2350, commander:2350, crew:250, sentry:250, dialogue:180, roster:90, pair:65}
   const body = {
     model:protocol.model, temperature:role==='dialogue' ? .78 : 0, max_tokens:max[role],
     thinking:{type:'disabled'}, response_format:{type:'json_object'},
@@ -115,6 +115,10 @@ export async function troyInference(key: string, input: unknown, signal: AbortSi
   const data:Fields={战况:ctx}
   if (role==='planner'||role==='review') {
     ensure(text(input.玩家,256))
+    if (role==='planner'&&ctx.分工分析===true) {
+      const reading=await complete(key,'roles',{战况:ctx,玩家:input.玩家},signal)
+      return {plan:{分工判读:reading}}
+    }
     if (role==='review') { ensure(object(input.复盘)); data.复盘=input.复盘 }
     if (ctx.上次指挥) data.执行范围核对='所有命令来自奥德修斯。说他们、刚才那队用上队，其他人用其余。无主语默认部下。'
     if (role==='planner') data.核对=protocol.objective
@@ -163,9 +167,10 @@ export async function troySpeech(key: string, input: unknown, signal: AbortSigna
   ensure(Object.hasOwn(protocol.cast,input.角色))
   const voice=protocol.cast[input.角色 as keyof typeof protocol.cast]
   ensure(Object.hasOwn(voice.styles,input.语气))
-  const style=voice.styles[input.语气 as keyof typeof voice.styles]
+  const quiet=input.压低声音===true||input.语气==='低语'
+  const style=quiet?voice.styles.低语:voice.styles[input.语气 as keyof typeof voice.styles]
   const direction=text(input.演法,24)?input.演法:style.cue
-  const cue=(input.压低声音===true?'贴近同伴，放轻音量。':'')+direction+'。'+voice.timbre+'。自然的真人说话音高，清亮有力。'
+  const cue=quiet?style.cue:direction+'。'+voice.timbre+'。自然的真人说话音高，清亮有力。'
   const speech={req_params:{
     speaker:'zh_male_'+voice.speaker+'_uranus_bigtts', text:input.对白,
     audio_params:{format:'mp3',sample_rate:24000,speech_rate:style.rate},

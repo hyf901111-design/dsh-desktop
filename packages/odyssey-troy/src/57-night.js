@@ -2,7 +2,7 @@
 function nightMarkup(){return "<style>*{box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}\n:root{color-scheme:only dark;--gold:#e8b04a;--light:#efe4cd;--dim:#b2a38a;--border:#625037;--gap:clamp(8px,1.25vw,19px);--ui:clamp(17px,1.48vw,24px);--px:2px;--bt:calc(var(--ui)*2.02)}\nbody{margin:0;overflow:hidden;background:#090b11;color:var(--light);font:var(--ui)/1.18 Pixel,monospace;overscroll-behavior:none}\nbutton,.plate,.panel{background:rgba(9,11,17,.93);color:var(--light);border:var(--px) solid var(--border);outline:none;border-radius:0;padding:.34em .56em;box-shadow:inset 0 0 0 1px #11131e;clip-path:polygon(0 2px,2px 2px,2px 0,calc(100% - 2px) 0,calc(100% - 2px) 2px,100% 2px,100% calc(100% - 2px),calc(100% - 2px) calc(100% - 2px),calc(100% - 2px) 100%,2px 100%,2px calc(100% - 2px),0 calc(100% - 2px))}\nbutton{font:inherit;cursor:pointer;white-space:nowrap;touch-action:manipulation}\nbutton:enabled:hover,button:focus-visible,button.active,.on{border-color:var(--gold);background:#181b26}\nbutton:enabled:active{transform:translateY(2px)}\nbutton:disabled{color:#877b67;cursor:default}\nb,.on{font-weight:400;color:var(--gold)}\nsmall{display:block;font-size:.9em;color:var(--dim);margin-top:.15em}\ni{display:inline-block;width:1em;height:1em;vertical-align:-.17em;background-size:contain;background-repeat:no-repeat;background-position:center;image-rendering:pixelated}\ncanvas{position:fixed;inset:0;display:block;width:100%;height:100%;touch-action:none}\n#hud,#stats{pointer-events:none}\n[hidden]{display:none!important}\n.row{display:flex;gap:.23em;margin:.39em 0 .27em}\n.row button{padding:.24em .18em;flex:1}\n.close{float:right;font-size:1em;padding:0 .24em;border:0}\n#loading{position:fixed;inset:0;display:grid;place-items:center;background:#04050acc}\n#loading{text-align:center;font-size:28px;background:#0a0c14;color:var(--gold);display:flex;flex-direction:column;justify-content:center}\nh1,h2{font-size:1.36em;color:var(--gold);font-weight:400;margin:0 0 .48em}\nh2{font-size:1.07em;margin-top:.63em}\np{font-size:.96em;line-height:1.56;margin:.6em 0}\n#cover{position:fixed;inset:0;display:flex;align-items:center;background:linear-gradient(90deg,#070a12f0,#070a12bc 22%,#08112133 53%,transparent 81%),linear-gradient(0deg,#05091388,transparent 32%,transparent 81%,#04091670)}\n#cover section{margin-left:9vw;display:flex;flex-direction:column;align-items:flex-start;--size:min(7.1vw,12vh)}\n#saga{font-size:calc(var(--size)*.35);color:#ffc466;letter-spacing:.22em;text-shadow:2px 3px #301913;display:flex;align-items:center;gap:.3em}\n#saga:after{content:\"\";width:calc(var(--size)*1.56);height:3px;background:#c6853c;box-shadow:0 2px #4e2614}\n#cover h1{font-size:var(--size);line-height:1.1;color:#ffeabe;white-space:nowrap;letter-spacing:.014em;margin:.17em 0 .61em -.046em;text-shadow:0 .05em #90401e,.055em .09em #240f0a,0 .15em .27em #07070d}\n#cover button{width:9.6em;font-size:clamp(16px,min(2.05vw,3.56vh),40px);position:relative;padding:.43em .73em;letter-spacing:.14em;text-align:center}\n#cover button+button{margin-top:.42em}\n#cover .on,.primary{background:#a4381d;color:#fff3d8;box-shadow:inset 0 0 0 2px #612311,inset 0 4px #ce5b26}\n#cover button:hover,#cover button:focus-visible{border-color:#fff0c6;color:white;filter:brightness(1.17)}\n@media(max-width:750px),(max-height:510px){\n :root{--ui:16px;--px:1px;--bt:34px}\n}\n@media(max-aspect-ratio:1/1){\n #cover{align-items:stretch;justify-content:center;background:linear-gradient(0deg,#060a13 1%,#060a1390 24%,transparent 43%,transparent 57%,#090d17b8 79%,#0a0e15 100%)}\n #cover section{--size:min(14vw,10vh);margin:0;align-items:center;padding:10vh 0 9vh}\n #saga:before{content:\"\";width:calc(var(--size)*1.1);height:2px;background:#c6853c;margin-right:.23em}\n #saga:after{width:calc(var(--size)*1.1);height:2px}\n #cover button{font-size:clamp(17px,min(5.8vw,3.22vh),31px)}\n #launch{margin-top:auto}\n}\n#gl{cursor:var(--sight,crosshair),crosshair}\n#battle.opening #gl,#battle.breached #gl{cursor:default}\n#inspect{position:fixed;left:var(--gap);top:calc(var(--gap) + var(--bt) + .58em);width:min(330px,33vw);max-height:calc(100dvh - 2 * var(--gap) - 2 * var(--bt) - 1.5em);overflow:auto;scrollbar-width:thin;padding:.66em;font-size:clamp(16px,1.28vw,20px);background:#090b11ef}\n#inspect.right{left:auto;right:var(--gap);max-height:calc(100dvh - 2 * var(--gap) - var(--bt) - var(--bt) - 1.4em)}\n#inspect h2{margin:0 0 .13em;font-size:1.17em}\n#inspect small{font-size:.87em;line-height:1.34}\n#vitals{display:flex;justify-content:space-between;gap:.36em;margin:.65em 0 .8em}\n#vitals div{flex:1;font-size:.88em}\n#vitals i,.pair i{display:block;width:100%;height:5px;background:#413c3a;margin-top:5px}\nem{display:block;height:100%}\n.split,.pair,.entry,.row,label{display:flex;justify-content:space-between;align-items:center;gap:.51em}\n#thought,#statsLine{font-size:.84em;color:var(--dim)}\n#why{font-size:.92em;line-height:1.34;min-height:2.7em;margin:.27em 0}\n#scores{margin:.5em 0;min-height:4.25em}\n.pair{font-size:.9em;margin-top:.25em}\n.pair i{flex:1;margin:0}\n.pair b{min-width:2em;text-align:right}\n#transcript p{margin:.5em 0;color:#f3e6c7;line-height:1.4;font-size:.91em;overflow-wrap:anywhere}\n#transcript small{display:block;margin-bottom:.18em;color:#b7c9de}\n#transcriptBox,#recordBox{border-top:1px solid var(--border);margin:.67em 0 0;padding-top:.52em}\n#transcriptBox summary,#recordBox summary{font-size:.94em;color:var(--gold);cursor:pointer}\n.entry{font-size:.85em;line-height:1.42;gap:.24em;white-space:nowrap}\n.entry span:first-child{color:var(--dim)}\n.entry span:last-child{color:#ffda96}\n.entry:first-child{margin-top:.3em}\n#inspect .row button{padding:.38em .2em;font-size:.92em}\n#switchBow{width:100%;color:#ffcb69;border-color:#af783b;font-size:.94em}\n#experiment{margin-top:.4em;color:#e8c790}\n#hint,#perf{pointer-events:none;position:fixed;bottom:calc(var(--gap) + var(--bt) + .55em);font-size:clamp(14px,1.25vw,19px);color:#efd998}\n#hint{left:50%;translate:-50% 0;white-space:nowrap}\n#perf{left:var(--gap)}\n#inspect:not([hidden])~#perf{left:50%;translate:-50% 0;white-space:nowrap}\n#battle:has(#paused:not([hidden])) #hint,#hint:not([hidden])~#perf{display:none}\n.panel{width:min(92vw,450px);max-height:92dvh;font-size:clamp(17px,1.35vw,21px);padding:1em;background:#0a0c14;border-color:#9e7842;overflow:auto}\n.panel h2{font-size:1.28em;margin-top:0}\n.panel p{font-size:.92em}\n.panel .row{margin:1em 0 0}\n.panel button:not(.close){padding:.46em .7em}\n.panel::backdrop{background:#04050abb}\nlabel{padding:.43em 0;border-block-start:1px solid #3d342a}\nselect{background:#11131e;border:1px solid var(--border);color:var(--light);font:inherit;padding:.21em .56em;min-width:7.6em}\ninput[type=checkbox]{width:19px;height:19px;accent-color:var(--gold)}\n#apply{width:100%}\n.team i{margin-right:.41em}\n#result{text-align:center}\n#winner{font-size:2.1em;margin-bottom:.3em}\n#totals .pair{padding:.55em 0;border-top:1px solid var(--border)}\n#record{color:var(--gold)}\n@media(max-width:980px){\n  #inspect,#inspect.right{width:min(292px,39vw);font-size:16px}\n  #home span{display:none}\n  #home{width:var(--bt);padding:0}\n}\n@media(max-width:750px),(max-height:515px){\n  #inspect,#inspect.right{width:min(271px,43vw);font-size:15px}\n  #scores{min-height:0}\n  #inspect #why{min-height:0}\n  #recordBox{margin:.46em 0 0}\n  #vitals{margin:.44em 0}\n}\n@media(max-width:600px){\n  #wave{top:calc(var(--gap) + var(--bt) + .34em)}\n  #battle{--horn-size:62px}\n  #commands{gap:9px}\n  #full{display:none}\n  #actions{gap:4px}\n  #actions button{min-width:31px}\n  #inspect,#inspect.right{top:auto;bottom:calc(var(--gap) + var(--bt) + .6em);left:var(--gap);right:var(--gap);width:auto;max-height:44dvh;font-size:16px}\n  #inspect:not([hidden])~#perf{display:none}\n  #hint{bottom:calc(var(--gap) + var(--bt) + .7em);font-size:14px}\n  #inspect #why{margin:.2em 0}\n  #scores{margin:.36em 0}\n  #inspect h2{font-size:1.05em}\n  #inspect .row button{padding:.3em .12em}\n  #inspect .row{margin:.28em 0}\n}\n@media(max-width:350px){#options button{font-size:14px}}\n@media(min-width:601px) and (max-height:500px) and (orientation:landscape){\n  #inspect,#inspect.right{width:255px;top:calc(var(--gap) + var(--bt) + 5px);max-height:calc(100dvh - var(--gap)*2 - 2*var(--bt) - 10px)}\n  #inspect.right{max-height:calc(100dvh - var(--gap)*2 - var(--bt) - var(--bt) - 10px)}\n  #inspect #statsLine{display:none}\n  #inspect{padding:.44em .58em}\n  #inspect .row{margin:.21em 0}\n  #inspect .row button,#inspect #switchBow{padding:.23em .1em}\n  #inspect #scores{margin:.3em 0}\n  #inspect .pair{margin:0}\n  #inspect #vitals{margin:.3em 0}\n  #inspect #why{margin:.18em 0}\n}\n\n/* The order bar remains available while observing, moving the camera or paused. */\n#commander{position:fixed;bottom:max(var(--gap),env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);font-size:clamp(16px,1.36vw,22px);max-width:calc(100vw - var(--gap)*2);pointer-events:none}\n#commander>*{pointer-events:auto}\n#line{display:flex;justify-content:center;gap:.25em}\n#line button{height:var(--bt);padding:.22em .56em}\n#mic{color:var(--gold);touch-action:none}\n#mic.live{color:#fff4d8;background:#9e371d;border-color:var(--gold)}\n#heard{width:max-content;max-width:100%;margin:0 auto .32em;color:#b1d5ff;border-color:#577896;font-size:.88em;text-align:center;overflow-wrap:anywhere;pointer-events:none}\n#receipt{width:max-content;max-width:min(94vw,35em);margin:.4em auto;text-align:center;font-size:.92em;line-height:1.42;color:#ffda8e;pointer-events:none}\n#orderText{font:inherit;color:#fff5d4;background:#0a0c14f7;border:var(--px) solid #84603a;border-radius:0;padding:0 .5em;width:0;flex:1;user-select:text;-webkit-user-select:text;outline:none;min-width:0}\n#orderText:focus{border-color:var(--gold)}\n#orderText::placeholder{color:#a8957e}\n#intent{font-size:.9em;color:#ffca72;margin-top:.35em}\n#receipt{white-space:pre-line;text-wrap:balance;overflow-wrap:anywhere;max-height:25dvh;overflow:auto}\n#stages{width:max-content;max-width:min(92vw,35em);margin:.4em auto;white-space:pre-line;overflow-wrap:anywhere;text-align:center;color:#ffcf71;font-size:.92em;line-height:1.45;border-color:#986629}\n#battle:has(#stages:not([hidden])) #hint{display:none}\n#modes{border:0;margin:1em 0;padding:0}\n#modes label{cursor:pointer;justify-content:flex-start;align-items:flex-start;padding:.7em .64em;gap:.65em;border:1px solid var(--border);margin:.45em 0}\n#modes label:has(:checked){border-color:var(--gold);background:#251e17}\n#modes label:has(:disabled){opacity:.64}\n#modes input{margin:.12em 0 0;width:1.05em;height:1.05em;flex:none;accent-color:var(--gold)}\n#modes small{line-height:1.38;margin-top:.34em;color:#dbcdb9}\n#mission,#thoughts{position:fixed;top:var(--gap);pointer-events:none;background:#070e19e6;padding:.5em .72em}\n#mission{left:var(--gap);border-color:#836139}\n#mission small{font-size:.8em;color:#e7cfaa;line-height:1.4;margin-top:.36em}\n#gatherBar{margin-top:.35em;height:5px;background:#393a3d}\n#gatherBar progress{display:block;height:100%;width:100%;border:0;appearance:none;background:none}\n#gatherBar progress::-webkit-progress-bar{background:none}\n#gatherBar progress::-webkit-progress-value{background:var(--gold)}\n#gatherBar.blocked progress::-webkit-progress-value{background:#e2714b}\n#gatherBar progress::-moz-progress-bar{background:var(--gold)}\n#restart{position:fixed;top:var(--gap);right:var(--gap);display:flex;align-items:center;justify-content:center;gap:.42em;color:#ffda8c;background:#070e19e6;font-size:.86em;height:max(44px,2.72em);width:6.94em}\n#restart svg{width:1.05em;height:1.05em}\n#thoughts{right:calc(var(--gap) + 11.3em);font-size:.82em;white-space:pre-line;max-width:33vw;line-height:1.4;color:#bcdaf5}\n#senses{font-size:.83em;line-height:1.45;margin-top:.45em;padding:.3em .48em;border-left:2px solid #9f814a;color:#f5db9f;background:#211d16;white-space:pre-line}\n#duty{font-size:.92em;margin-top:.36em;color:#9bd9ff}\n#inspect,#inspect.right{top:calc(var(--gap) + 4.8em);max-height:calc(100dvh - 11em)}\n#commander{\n  --space:clamp(4px,.36vw,7px);--card:min(7.45vw,13vh,122px);\n  --wing:calc(3 * var(--card) + 2 * var(--space));\n  width:calc(100vw - var(--gap)*2);bottom:max(var(--gap),env(safe-area-inset-bottom));\n  padding-inline:calc(var(--wing) + var(--gap))\n}\n#commander>:is(#receipt,#stages,#advice,#line){max-width:min(100%,34em);margin-inline:auto}\n#line{margin-inline:auto;gap:0;align-items:center}\n#line label,#connectAI{display:flex;align-items:center;height:clamp(44px,2.68em,64px);padding:0 .65em;color:#ffcf79;background:#211b17f7;border:2px solid #84603a}\n#line label{border-right:0;cursor:text}\n#line:focus-within label{border-color:var(--gold)}\n#connectAI,#line #mic{margin-left:.38em}\n#connectAI{text-decoration:none}\n#connectAI:hover{border-color:var(--gold)}\n#orderText,#line #mic{height:clamp(44px,2.68em,64px);border-width:2px}\n#orderText{padding:0 .9em;box-shadow:inset 0 0 0 3px #15151d}\n#mic{display:flex;align-items:center;justify-content:center;gap:.45em;min-width:5.66em}\n#meter{display:none;height:1.51em;align-items:center;gap:3px}\n#meter em{height:6%;min-height:2px;width:3px;background:#ffdb87}\n#mic.live #meter{display:flex}\n#mic.live i{display:none}\n@media(max-width:600px){\n  #mission{font-size:16px}\n  #restart{font-size:15px}\n  #thoughts{right:var(--gap);top:calc(var(--gap) + 50px);max-width:44vw;font-size:13px}\n  #inspect,#inspect.right{top:auto;bottom:calc(5em + var(--gap));max-height:39dvh}\n  #mic{min-width:46px}\n  #micLabel,#line:has(#orderText:disabled) label{display:none}\n  #orderText{padding:0 .56em}\n  #commander{bottom:max(16px,env(safe-area-inset-bottom))}\n}\n#pause{position:fixed;top:var(--gap);right:calc(var(--gap) + 7.36em);width:max(44px,2.72em);height:max(44px,2.72em);font-size:.86em;display:grid;place-items:center;background:#070e19e6}\n#pause i{width:1.2em;height:1.2em}\n@media(max-width:600px){#pause{font-size:15px}#mission small{max-width:calc(100vw - 207px)}}\n@media(max-width:360px){#restart{font-size:13px;width:6.4em}#pause{right:calc(var(--gap) + 89px)}#mission small{max-width:119px}}\n\n/* Party controls never intercept gestures outside the bottom bar. */\n#commander #party{position:absolute;bottom:0;left:0;width:100%;pointer-events:none}\n#roster{display:grid;grid-template-columns:repeat(3,var(--card)) 1fr repeat(3,var(--card));gap:var(--space)}\n#roster button:nth-child(4){grid-column:5}\n#roster button{pointer-events:auto}\n#roster button{padding:0;display:grid;grid-template-columns:1fr;justify-items:center;gap:4px;position:relative;background:#080f1bf2;min-width:0;border-color:#4d5865}\n#roster .hero{border-color:#b28342;background:#211614f2}\n#roster button:hover,#roster [aria-pressed=true],#roster button:focus-visible{border-color:#ffcf6f;background:#34312b}\n#roster .speaking{box-shadow:inset 0 0 0 2px #ffe5a9}\n#roster [data-mood=fallen]{filter:grayscale(1);opacity:.64}\n#roster [data-mood=hurt]{border-color:#ff6434}\n#roster canvas,#portrait{position:static;display:block;image-rendering:pixelated;pointer-events:none}\n#roster canvas{width:100%;min-width:0;height:auto;aspect-ratio:1.17;object-fit:cover;object-position:50% 38%;border-bottom:1px solid #887250}\n#portrait{float:left;width:3.3em;height:3.3em;margin-right:.6em;border:1px solid #887250}\n#portrait.fallen{filter:grayscale(1)}\n#vitals{clear:left;padding-top:.2em}\n#roster span{width:100%;min-width:0;padding:0 5px 5px;display:grid;gap:3px;text-align:center}\n#roster b{font-size:clamp(12px,1vw,16px);color:#f0e5cc}\n#roster .hero b{color:#f8bb58}\n#roster i{height:4px;width:100%;background:#413a36}\n#roster em{background:#e07140;box-shadow:inset 0 1px #fffa}\n#roster i:nth-of-type(2) em{background:#649ced}\n#roster i:nth-of-type(3) em{background:#e8b04a}\n#advice{width:fit-content;max-width:100%;margin:0 auto 8px;background:#0b1522f5;border:2px solid #92744c;padding:.36em .73em;color:#ffe8bb;line-height:1.4;font-size:clamp(13px,1.1vw,17px);white-space:pre-line;text-align:center;overflow-wrap:anywhere;pointer-events:none}\n#advice small{color:#a8cef6;font-size:.95em}\n/* Both voices are anchored to the portrait row. A receipt, command\n   prompt or a wrapped line may change height independently of that row. */\n#crewLines{display:grid;grid-template-columns:var(--wing) 1fr var(--wing)}\n.crewLine{\n --edge:#c59956;\n --tip:calc(var(--card)*.5 + var(--slot,0) * (var(--card) + var(--space)));\n position:relative;grid-column:1;align-self:end;width:100%;margin:0 0 12px;padding:.46em .6em;\n border:2px solid var(--edge);background:#10141ef5;color:#ffedc9;line-height:1.32;\n font-size:clamp(15px,1.25vw,20px);text-wrap:balance;overflow-wrap:anywhere;text-align:center;\n pointer-events:none;box-shadow:0 4px #080b1294\n}\n#captainLine{--edge:#dc9b43;color:#ffdc99;white-space:pre-wrap;text-wrap:wrap}\n#captainLine.long{max-height:26dvh;overflow:auto;pointer-events:auto}\n#captainLine.long::after{display:none}\n#bubble.right{grid-column:3;grid-row:1;margin-left:auto}\n.crewLine::after{content:\"\";position:absolute;bottom:-8px;left:calc(var(--tip) - 8px);width:12px;height:12px;transform:rotate(45deg);background:#10141e;border:solid var(--edge);border-width:0 2px 2px 0}\n#bubble.right::after{left:auto;right:calc(var(--tip) - 8px)}\n#commander.typing #roster{display:none}\n#commander.typing .crewLine::after{display:none}\n#inspect,#inspect.right{z-index:1;max-height:calc(100dvh - 6em - 196px)}\n#hint{bottom:calc(var(--gap) + 75px)}\n#perf{bottom:calc(var(--gap) + var(--ui)*9)}\n@media(max-width:900px){\n #commander{--card:min(14.65vw,95px);padding-inline:0;--space:3px}\n #commander #party{position:relative;margin-bottom:7px}\n #crewLines{display:block}\n .crewLine{width:min(100%,max(260px,var(--wing)))}\n #commander:has(.crewLine:not([hidden])) #receipt{display:none}\n #commander #line{max-width:100%}\n #hint{bottom:calc(var(--gap) + 196px)}\n}\n@media(max-width:760px){\n #roster button{gap:3px}\n #roster canvas{aspect-ratio:1.08}\n #roster span{padding:0 3px 3px;gap:2px}\n #roster i{height:3px}\n #roster b{font-size:clamp(9px,2.88vw,14px);line-height:1.38;letter-spacing:-.03em}\n #inspect,#inspect.right{top:auto;bottom:calc(169px + env(safe-area-inset-bottom));left:var(--gap);right:var(--gap);width:auto;max-height:35dvh}\n #inspect,#inspect.right{bottom:auto;top:calc(var(--gap) + 80px);max-height:min(35dvh,calc(100dvh - 350px))}\n #intermission.stopped~#inspect{max-height:min(27dvh,calc(50dvh - 122px))}\n #commander{bottom:max(10px,env(safe-area-inset-bottom))}\n}\n@media(max-height:630px) and (min-width:510px) and (max-width:900px) and (orientation:landscape){\n #commander{bottom:6px}\n #roster button{display:flex;padding:0;gap:0}#roster canvas{width:44%;flex:none;aspect-ratio:1;border:0}\n #roster span{padding:2px 3px}\n #roster b{font-size:clamp(8px,1.61vw,10px);letter-spacing:-.04em}#roster span{gap:2px}#roster i{height:4px}\n #inspect,#inspect.right{top:5em;bottom:auto;max-height:calc(100dvh - 5em - 110px);width:min(330px,44vw)}\n}\n\n/* Keep the launch screen quiet. Details and mix controls live in settings. */\n#cover #prepare{display:flex;justify-content:center;align-items:center;gap:.6em;letter-spacing:.07em}\n#prepare b{font-size:.74em;line-height:1.05;padding:.18em .4em .18em .62em;border-left:2px solid #735535}\n#setup{width:min(92vw,480px);font-size:clamp(16px,1.26vw,20px)}\n#setup h2{margin-bottom:.22em}\n#setup p{margin:.36em 0 .58em}\n#setup #modes{margin:.42em 0 .7em}\n#setup #modes label{margin:.34em 0;padding:.58em .7em}\n#setup input[type=range]{width:56%;accent-color:var(--gold);cursor:pointer}\n#tips{border-top:1px solid #403728;padding:.6em 0;color:#b1c5d9;font-size:.88em}\n#tips summary{cursor:pointer}\n#cloudInfo{line-height:1.53;color:#cdbfa8;margin-bottom:.6em}\n#change{margin-top:.46em;width:100%;font-size:.84em}\n#intermission{position:fixed;top:var(--gap);right:calc(var(--gap) + 7.36em);z-index:5;font-size:.86em}\n#intermission.stopped{display:grid;gap:.36em;top:50%;left:50%;right:auto;translate:-50% -50%;padding:.46em;border:2px solid #655538;background:#070b13eb;font-size:clamp(20px,1.9vw,29px)}\n#intermission button{min-height:44px;padding:.38em .76em;color:#ffda8c}\n#intermission.stopped button{padding:.52em 1.26em}\n#intermission #paused{border-color:var(--gold);color:#fff3d8}\n#paused:hover,#paused:focus-visible{background:#bb4e25}\n@media(max-width:600px){#intermission{font-size:15px}}\n@media(max-width:410px){#intermission:not(.stopped){right:var(--gap);top:calc(var(--gap) + 49px)}}\n@media(max-height:480px){#intermission.stopped{display:flex;top:45%;font-size:17px}#intermission.stopped button{padding:.4em .62em}}\n\n#mission.danger,#mission.danger b{color:#ff986c;border-color:#d36f37}\n#battle.opening>:not(#prologue),#battle.breached>*{display:none!important}\n#peril{position:fixed;inset:0;pointer-events:none;--pulse:1.48s;z-index:2}\n#peril.critical{--pulse:.95s}\n#peril::before{content:\"\";position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(170,0,0,.035) 16%,rgba(158,0,0,.13) 48%,rgba(169,3,0,.48) 76%,#700000ed);box-shadow:inset 0 0 8vmin #ac0a0599;opacity:var(--blood);animation:bleed var(--pulse) ease-in-out infinite}\n#peril span{position:absolute;top:8%;left:50%;translate:-50% 0;isolation:isolate;font:900 clamp(54px,10vmin,112px)/1.1 \"Kaiti SC\",STKaiti,KaiTi,serif;color:#ff3926;-webkit-text-stroke:.014em #ff5b38;text-shadow:0 .03em .025em #370000,0 0 .16em #c00,0 0 .48em #9e0000;animation:dangerSign var(--pulse) ease-in-out infinite}\n#peril span::before{content:\"\";position:absolute;inset:-36% -75%;background:radial-gradient(ellipse,#230000db 6%,#390101a8 28%,transparent 68%);z-index:-1}\n@keyframes bleed{46%{opacity:calc(var(--blood)*.57)}}\n@keyframes dangerSign{0%,100%{transform:scale(1.06)}48%{opacity:.45;transform:scale(.91)}}\n@media(max-width:700px){#peril span{top:max(90px,12%)}}\n#battle.fallen>:not(#requiem){display:none!important}\n#gl.fallen{filter:grayscale(1) brightness(.68);transition:filter 1.65s ease-out;cursor:default}\n#hud.fallen{opacity:0;transition:opacity .4s}\n#requiem{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse,#0001 5%,#0005 60%,#000c),linear-gradient(transparent 32%,#0008 49%,transparent 68%);animation:nightFade 1.8s both;z-index:10}\n#epitaph{font:500 clamp(20px,min(6.7vw,6.2vh),70px)/1.5 \"Songti SC\",STSong,\"Noto Serif CJK SC\",serif;color:#f3f3f3;letter-spacing:.2em;text-indent:.2em;text-shadow:0 2px 12px black;white-space:nowrap;animation:nightFade 1.65s .85s both}\n#requiem>div{position:absolute;bottom:11%;display:flex;gap:clamp(20px,4vw,62px);animation:nightFade 1.1s 2.7s both}\n#requiem button{color:#ddd;border:0;box-shadow:none;background:none;letter-spacing:.15em;font-size:clamp(16px,2vmin,22px);min-height:44px;text-shadow:0 1px 4px #000}\n#requiem button:is(:hover,:focus-visible){color:white;text-decoration:underline;text-underline-offset:.45em}\n@keyframes nightFade{from{opacity:0;visibility:hidden}to{opacity:1;visibility:visible}}\n@media(prefers-reduced-motion:reduce){#peril::before,#peril span{animation:none}#gl.fallen,#hud.fallen{transition:none}#requiem,#epitaph,#requiem>div{animation:none}}\n#prologue{position:fixed;inset:0;isolation:isolate;pointer-events:none;--bars:1;--shutter:1;--opening-title:0}\n#prologue::before,#prologue::after{content:\"\";position:absolute;inset:0;z-index:-1}\n#prologue::before{background:linear-gradient(#08070a 0 8.7%,#09081345 8.8%,transparent 25%,transparent 67%,#060814b8 89.4%,#08070a 89.5% 100%);opacity:var(--bars);transform:scaleY(calc(1.28 - var(--bars)*.28))}\n#prologue::after{background:#06060b;opacity:var(--shutter)}\n#prologue span,#skipRaid{position:absolute;color:#ffdc99}\n#prologue span{left:4%;font-size:clamp(14px,1.63vw,23px);top:4.3%;transform:translateY(-50%);letter-spacing:.14em;opacity:var(--opening-title)}\n#skipRaid{right:2.6%;top:max(3px,calc(4.2% - 19px));pointer-events:auto;min-height:38px;min-width:4em;font-size:clamp(14px,1.25vw,18px);background:#08070aae;border:1px solid #ffd99c60}\n#skipRaid:is(:hover,:focus-visible){background:#683921;color:white}\n#verse{position:absolute;bottom:5.4%;transform:translateY(50%);left:0;width:100%;margin:0;padding:0 4.5vw;line-height:1.42;color:#ffefcc;letter-spacing:.055em;text-shadow:2px 2px #08080a,0 0 8px #100808;text-align:center;font-size:clamp(15px,1.86vw,27px);text-wrap:balance}\n@media(max-height:550px){#verse{font-size:clamp(13px,3.85vh,19px)}#skipRaid{min-height:26px;top:3px}}\n#mission{max-width:calc(100% - 11em)}\n#orderText{user-select:text;-webkit-user-select:text}\n@media(max-width:680px){#thoughts{display:none}#mission{max-width:calc(100vw - 184px)}#mission small{max-width:100%}}\n@media(max-width:355px){#mission{max-width:calc(100vw - 154px);font-size:14px}}\n\n</style>\n<canvas id=\"gl\" aria-label=\"特洛伊夜袭战场，WASD 移动，近身点击挥刀，远处自由瞄准，按住蓄力，松开放箭，按 I 查看实时决策\"></canvas><canvas id=\"hud\"></canvas>\n<div id=\"cover\" hidden>\n <section>\n   <div id=\"saga\"><i data-icon=\"helm\"></i> 伊利亚特 · 第二章</div><h1>夜袭特洛伊</h1>\n   <button id=\"launch\" class=\"on\">潜入城中</button>\n   <button id=\"prepare\" aria-haspopup=\"dialog\">难度设置 <b id=\"level\"></b></button>\n </section>\n</div>\n<main id=\"battle\" hidden>\n <div id=\"peril\" role=\"status\" aria-label=\"奥德修斯生命垂危\" hidden><span>危</span></div>\n <section id=\"requiem\" aria-labelledby=\"epitaph\" hidden>\n  <h2 id=\"epitaph\" role=\"alert\">你已在特洛伊之城长眠</h2>\n  <div><button id=\"leaveTroy\">返回标题</button><button id=\"retryTroy\">再战一局</button></div>\n </section>\n <div id=\"prologue\" hidden>\n  <span>第二章　夜袭特洛伊</span>\n  <button id=\"skipRaid\" aria-label=\"跳过夜袭特洛伊开场\">跳过</button>\n  <p id=\"verse\"></p>\n </div>\n <div id=\"mission\" class=\"plate\">\n   <span><i data-icon=\"guard\"></i> <span id=\"blueN\">6</span>　<b id=\"cargo\"></b></span>\n   <small id=\"goal\">等待下令</small>\n   <div id=\"gatherBar\" hidden><progress id=\"progress\" value=\"0\" max=\"1\" aria-label=\"绞盘进度\"></progress></div>\n </div>\n <button id=\"restart\" type=\"button\" title=\"重新开始 (R)\"><svg aria-hidden=\"true\" width=\"17\" height=\"17\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M2 1v5h5M2 6a6 6 0 1 1 0 5\"/></svg>重新开始</button>\n <output id=\"thoughts\" class=\"plate\" hidden></output>\n <button id=\"pause\" type=\"button\" aria-label=\"暂停游戏\" hidden><i data-icon=\"pause\"></i></button>\n <div id=\"intermission\">\n   <button id=\"paused\" type=\"button\" class=\"primary\" hidden><i data-icon=\"go\"></i> 继续游戏</button>\n   <button id=\"nightSettings\" type=\"button\" hidden>难度与声音</button>\n   <button id=\"backTitle\" type=\"button\" hidden>返回标题</button>\n </div>\n <aside id=\"inspect\" class=\"plate\" hidden>\n   <button id=\"close\" class=\"close\" aria-label=\"关闭观察\">×</button>\n   <canvas id=\"portrait\" width=\"128\" height=\"128\" aria-hidden=\"true\" hidden></canvas>\n   <h2><i id=\"crest\" data-icon=\"enemy\" hidden></i> <span id=\"name\"></span></h2>\n   <small id=\"identity\"></small>\n   <div id=\"vitals\"></div>\n   <div class=\"split\"><b id=\"action\"></b><span id=\"thought\"></span></div>\n   <div id=\"intent\" hidden></div><div id=\"duty\" hidden></div>\n   <div id=\"senses\" hidden></div>\n   <p id=\"why\"></p><small id=\"focus\"></small>\n   <div id=\"scores\"></div>\n   <div id=\"statsLine\"></div>\n   <div class=\"row\"><button id=\"follow\">跟随视角</button><button id=\"step\" title=\"暂停并推进到这名士兵下次判断\">下一次决策</button></div>\n   <details id=\"transcriptBox\" hidden><summary>小队对话</summary><div id=\"transcript\"></div></details>\n   <details open id=\"recordBox\"><summary>决策记录</summary><div id=\"history\"></div></details>\n </aside>\n <section id=\"commander\" aria-label=\"小队对话\">\n  <div id=\"stages\" class=\"plate\" hidden></div>\n  <div id=\"heard\" class=\"plate\" role=\"status\" hidden></div>\n  <div id=\"receipt\" class=\"plate\" role=\"status\" hidden></div>\n  <div id=\"advice\" role=\"status\" hidden></div>\n  <div id=\"party\">\n   <div id=\"crewLines\">\n    <div id=\"bubble\" class=\"crewLine\" role=\"status\" hidden></div>\n    <div id=\"captainLine\" class=\"crewLine\" role=\"status\" aria-label=\"奥德修斯\" hidden></div>\n   </div>\n   <div id=\"roster\" aria-label=\"夜袭小队\"></div>\n  </div>\n  <form id=\"line\" autocomplete=\"off\">\n   <label for=\"orderText\">奥德修斯</label>\n   <input id=\"orderText\" aria-label=\"奥德修斯对小队说\" maxlength=\"256\" placeholder=\"对大家说点什么…\" enterkeyhint=\"send\" spellcheck=\"false\">\n   <a id=\"connectAI\" hidden href=\"http://127.0.0.1:57909/#chapter=2\" target=\"_blank\" rel=\"noopener noreferrer\">打开 AI 版</a>\n   <button type=\"button\" id=\"mic\" aria-label=\"开启持续听令\" aria-pressed=\"false\" title=\"点击持续听取语音，或按住 T 说话\"><i data-icon=\"mic\"></i><span id=\"meter\" aria-hidden=\"true\"><em></em><em></em><em></em><em></em><em></em><em></em><em></em></span><span id=\"micLabel\">语音</span></button>\n  </form>\n </section>\n <output class=\"plate\" id=\"hint\" hidden></output>\n <output class=\"plate\" id=\"perf\" hidden></output>\n</main>\n<div id=\"loading\">夜袭特洛伊</div>\n<dialog id=\"setup\" class=\"panel\">\n  <button class=\"close\" aria-label=\"关闭设置\">×</button>\n  <h2>难度设置</h2>\n  <p>让奥德修斯活着，两人同时转动城门绞盘。</p>\n  <form>\n    <fieldset id=\"modes\">\n      <label><input type=\"radio\" name=\"difficulty\" value=\"0\"><span><b>简单 · 松懈</b><small>守军较少，发现你和报信都需要更长时间。</small></span></label>\n      <label><input type=\"radio\" name=\"difficulty\" value=\"1\"><span><b>普通 · 戒备</b><small>避开巡逻线，利用阴影、石子和熄灯分散岗哨。</small></span></label>\n      <label><input type=\"radio\" name=\"difficulty\" value=\"2\" id=\"hard\"><span><b>困难 · 宵禁</b><small id=\"hardHelp\">守军眼尖，增援更快，守将会根据战况调兵。</small></span></label>\n    </fieldset>\n    <label>配乐<input type=\"range\" id=\"musicVol\" min=\"0\" max=\"100\" value=\"60\"></label>\n    <label>音效<input type=\"range\" id=\"effectsVol\" min=\"0\" max=\"100\" value=\"75\"></label>\n    <label>角色配音<input type=\"checkbox\" id=\"dubbing\" checked></label>\n    <details id=\"tips\">\n     <summary>操作与云端服务</summary>\n     <p>WASD 移动，触屏点地移动。鼠标瞄准，单击快射，按住蓄力，松开放箭。箭矢不限，近身点击挥刀。Esc 取消蓄力。滚轮缩放，C 回到奥德修斯。空格跳过开场或暂停。点头像跟随队员，按 I 查看决策。按回车，以奥德修斯的身份对小队说话。可以问「莱昂，你看见什么了？」或说「大家跟我走」。按 M 切换声音。</p>\n     <small id=\"cloudInfo\" hidden>军令、战况、对白和配音由云端处理，消耗云端额度。只有开启语音后才会发送分句音频。</small>\n     <label>显示帧率与决策次数<input type=\"checkbox\" id=\"counter\"></label>\n    </details>\n    <button type=\"submit\" id=\"apply\" class=\"primary\">确认难度</button>\n  </form>\n</dialog>\n<dialog class=\"panel\" id=\"result\">\n  <button aria-label=\"关闭战报\" class=\"close\">×</button>\n  <i id=\"winner\" data-icon=\"flag\"></i>\n  <h2 id=\"outcome\"></h2><p id=\"endtime\"></p>\n  <div id=\"totals\"></div><p id=\"record\"></p>\n  <div class=\"row\"><button id=\"endHome\">返回标题</button><button id=\"again\" class=\"primary\">再战一局</button></div>\n  <button id=\"change\" class=\"secondary\">难度设置</button>\n</dialog>\n<dialog class=\"panel\" id=\"confirm\">\n  <h2>重新开始？</h2><p>从木马广场重新出发。城门位置与岗哨将重新布置。</p>\n  <div class=\"row\"><button class=\"secondary\" id=\"cancel\">返回战场</button><button id=\"agree\" class=\"primary\">重新开始</button></div>\n</dialog>\n"}
 function initNight(chapterHost){
 const fetch=globalThis.troyNight?.request??globalThis.fetch.bind(globalThis)
-const characters={"奥德修斯":{"trait":"沉着多谋，肯担责","courage":0.76,"temper":0.66,"drive":"牢记退路，先保住能完成任务的人。判断局势再放箭，愿意自己断后。","speech":"老练统帅，沉稳有分量。话少但有决断，讲清舍什么、保谁，称战友名字，有时把责任揽给自己。","protest":"失望时说话更慢，直问指挥者愿拿什么代价换，勒住一场无谓的冒险。","speaker":"qingcang","pace":-3,"tone":"久经战阵的统帅，响亮清晰有威严，短暂停顿再果断落字","irate":"压着怒气的低声质问，越愤怒声音越稳"},"莱昂":{"trait":"暴躁护短，敢顶撞","courage":0.97,"temper":1.55,"drive":"强悍急性子，朋友遇险先上盾护人。孤军被包围会边骂边找掩护，绝不因脾气擅自暴露队伍。","speech":"火爆的老兵。直呼你我，短促、粗粝、抢话，重情护短。敢呛指挥者，绝不文绉绉。","protest":"确有乱指挥时当面骂街，愤怒质问，带一句粗口，点具体的蠢决定或险情，骂完仍惦记弟兄。","speaker":"m191","pace":6,"tone":"脾气火爆的先锋，嗓音明亮有劲，语速快重音猛，第一声顶出来","irate":"火气一下蹿起来，爆发式粗声怒吼，骂得咬牙切齿"},"尼科斯":{"trait":"机敏好奇，有点紧张","courage":0.49,"temper":0.96,"drive":"眼尖的年轻斥候，抢先探清岔路和动静。看见风吹草动会先缩进阴影，绕路比硬冲强。","speech":"少年斥候，先报自己刚察觉的细节。紧张时话赶话，偶尔改口或追问，害怕也不装老成。","protest":"又惊又急，带点难以置信的反问，指出眼前哪儿不对，想提醒对方快改主意。","speaker":"shaonianzixin","pace":10,"tone":"年轻尖兵，嗓音清亮坚实，语速轻快，敏锐警觉，转折处短促换气","irate":"着急得说得飞快，不敢置信地抬高尾音反问"},"达蒙":{"trait":"极冷静，重视人命","courage":0.51,"temper":0.53,"drive":"随队医生，不慌不忙。先看伤势，再找有掩护的地方分诊，优先救治最危险的同伴，惜药但不惜自己。","speech":"上了年纪的战地医生，极度冷静。说具体伤势、动作和先后，不铺垫，不哄人。危险越大越平静，绝不吼叫。","protest":"冷冷点明指挥失误会造成的实际伤害，简短尖锐，不喊不骂，像当面宣读伤情。","speaker":"dayi","pace":-7,"tone":"冷静的老军医，成熟通透，节奏舒缓有力，一字一顿，遇险仍克制，绝不叫喊","irate":"极冷静又冰冷尖锐，音量低，重读最后几个字"},"菲隆":{"trait":"寡言倔强，护卫本能","courage":0.89,"temper":0.79,"drive":"守住缺口，贴身保护受伤或忙碌的战友，扛住第一击。没有把握先举盾，断后也不离队。","speech":"寡言硬汉，日常三到八个字，省去主语，只说一个动作或一个判断。字硬，停顿干脆。不说客套话。","protest":"拒绝废话，像一记闷响，用极短的断句指出漏洞，最多十个字。","speaker":"qingshuangnanda","pace":0,"tone":"沉默的盾手，声音清冽有力，惜字如金，咬字很硬，骤然收尾","irate":"短促喝止，咬紧牙关，像一锤砸下"},"米洛":{"trait":"嘴损爱笑，精打细算","courage":0.65,"temper":1.19,"drive":"老水手，爱找捷径，擅长机关、声东击西，随时算着来回的脚程。嘴贫却不丢下战友。","speech":"会讲冷笑话的老水手，说话随意，常把眼前的荒唐事打个出人意料的比方。能苦中作乐，别硬塞航海词。刚死人别开玩笑。","protest":"反话、黑色幽默，嘲讽眼前这道糟糕的军令，像损友拆台。真出人命时收起笑声，语带苦涩。","speaker":"taocheng","pace":3,"tone":"久经风浪的水手，声音结实粗犷，口语有起伏，尾音带一点调侃","irate":"先哼一声冷笑的口气，重读反话，尾音挖苦地上扬"}};
+const characters={"奥德修斯":{"trait":"沉着多谋，肯担责","courage":0.76,"temper":0.66,"drive":"牢记退路，先保住能完成任务的人。判断局势再放箭，愿意自己断后。","speech":"老练统帅，沉稳有分量。话少但有决断，讲清舍什么、保谁，称战友名字，有时把责任揽给自己。","protest":"失望时说话更慢，直问指挥者愿拿什么代价换，勒住一场无谓的冒险。","speaker":"liufei","pace":-3,"tone":"久经战阵的统帅，响亮清晰有威严，短暂停顿再果断落字","irate":"压着怒气的低声质问，越愤怒声音越稳"},"莱昂":{"trait":"暴躁护短，敢顶撞","courage":0.97,"temper":1.55,"drive":"强悍急性子，朋友遇险先上盾护人。孤军被包围会边骂边找掩护，绝不因脾气擅自暴露队伍。","speech":"火爆的老兵。直呼你我，短促、粗粝、抢话，重情护短。敢呛指挥者，绝不文绉绉。","protest":"确有乱指挥时当面骂街，愤怒质问，带一句粗口，点具体的蠢决定或险情，骂完仍惦记弟兄。","speaker":"m191","pace":6,"tone":"脾气火爆的先锋，嗓音明亮有劲，语速快重音猛，第一声顶出来","irate":"火气一下蹿起来，爆发式粗声怒吼，骂得咬牙切齿"},"尼科斯":{"trait":"机敏好奇，有点紧张","courage":0.49,"temper":0.96,"drive":"眼尖的年轻斥候，抢先探清岔路和动静。看见风吹草动会先缩进阴影，绕路比硬冲强。","speech":"少年斥候，先报自己刚察觉的细节。紧张时话赶话，偶尔改口或追问，害怕也不装老成。","protest":"又惊又急，带点难以置信的反问，指出眼前哪儿不对，想提醒对方快改主意。","speaker":"shaonianzixin","pace":10,"tone":"年轻尖兵，嗓音清亮坚实，语速轻快，敏锐警觉，转折处短促换气","irate":"着急得说得飞快，不敢置信地抬高尾音反问"},"达蒙":{"trait":"极冷静，重视人命","courage":0.51,"temper":0.53,"drive":"随队医生，不慌不忙。先看伤势，再找有掩护的地方分诊，优先救治最危险的同伴，惜药但不惜自己。","speech":"上了年纪的战地医生，极度冷静。说具体伤势、动作和先后，不铺垫，不哄人。危险越大越平静，绝不吼叫。","protest":"冷冷点明指挥失误会造成的实际伤害，简短尖锐，不喊不骂，像当面宣读伤情。","speaker":"dayi","pace":-7,"tone":"冷静的老军医，成熟通透，节奏舒缓有力，一字一顿，遇险仍克制，绝不叫喊","irate":"极冷静又冰冷尖锐，音量低，重读最后几个字"},"菲隆":{"trait":"寡言倔强，护卫本能","courage":0.89,"temper":0.79,"drive":"守住缺口，贴身保护受伤或忙碌的战友，扛住第一击。没有把握先举盾，断后也不离队。","speech":"寡言硬汉，日常三到八个字，省去主语，只说一个动作或一个判断。字硬，停顿干脆。不说客套话。","protest":"拒绝废话，像一记闷响，用极短的断句指出漏洞，最多十个字。","speaker":"qingshuangnanda","pace":0,"tone":"沉默的盾手，声音清冽有力，惜字如金，咬字很硬，骤然收尾","irate":"短促喝止，咬紧牙关，像一锤砸下"},"米洛":{"trait":"嘴损爱笑，精打细算","courage":0.65,"temper":1.19,"drive":"老水手，爱找捷径，擅长机关、声东击西，随时算着来回的脚程。嘴贫却不丢下战友。","speech":"会讲冷笑话的老水手，说话随意，常把眼前的荒唐事打个出人意料的比方。能苦中作乐，别硬塞航海词。刚死人别开玩笑。","protest":"反话、黑色幽默，嘲讽眼前这道糟糕的军令，像损友拆台。真出人命时收起笑声，语带苦涩。","speaker":"taocheng","pace":3,"tone":"久经风浪的水手，声音结实粗犷，口语有起伏，尾音带一点调侃","irate":"先哼一声冷笑的口气，重读反话，尾音挖苦地上扬"}};
 // The prologue owns no simulation state. Seek, skip and resume only move
 // this one playhead. Camera, story, Foley and the six exits share it.
 const raidFilm={
@@ -6755,10 +6755,20 @@ function memberList(list,chosen,battle,allowRole=false){
   }
   return ids
 }
+// Spoken relative steps follow the same screen axes as WASD.
+const screenSteps=new Map([['向左',[-1,0]],['向右',[1,0]],['向前',[0,1]],['向后',[0,-1]]])
 function decode(entry,defaultSide,chosen,battle) {
   if(!entry||typeof entry!=='object'||Object.keys(entry).some(k=>!allowed.has(k)))return
-  let kind=abilities.get(entry.行动)
+  const step=battle.city&&!defaultSide&&screenSteps.get(entry.行动)
+  if(step){
+    const [right,up]=step,c=Math.cos(courtYaw),s=Math.sin(courtYaw)
+    entry={...entry,偏移:[6*(right*c-up*s),-6*(up*c+right*s)]}
+  }
+  let kind=step?'move':abilities.get(entry.行动)
   if(kind==='fire'&&entry.目标!=null)kind='focus'
+  if(battle.city&&kind==='rally'&&entry.参照===battle.trip.leader.name){
+    entry={...entry};delete entry.参照
+  }
   const city=battle.city
   if(city&&defaultSide===1&&entry.行动==='增援城门')kind='reinforce'
   if(!kind)return
@@ -6907,7 +6917,7 @@ function decode(entry,defaultSide,chosen,battle) {
   const scope=(namedTeam?listNames(namedTeam):omit?'除'+listNames(omit)+'外':'')+(rank||'')+(lane>=0?lanes[lane]:'')+(status||'')+(relative==='上队'?'上一队':relative==='其余'?'其余士兵':'')+(serial?(battle.trip?battle.units[(side?battle.count:0)+serial-1]?.name||'队员':serial+' 号'):role>=0?(battle.trip&&!side&&role===0?'剑盾兵':roles[role]):quota?'士兵':'')||'全军'
   const refLabel=station&&typeof station.ref==='number'?battle.units[station.ref-1]?.name:entry.参照
   const label=(city&&landmark&&kind!=='move'?entry.行动+' · '+landmark.type:entry.过河?'经'+landmark.type+'去'+entry.过河:landmark?'前往'+landmark.type+approach:station?'跟随'+(refLabel??'全军')+entry.方位:
-    offset?'移动 '+[offset[0]?(offset[0]<0?'向左':'向右')+Math.abs(offset[0])+'%':'',
+    step?entry.行动+'移动':offset?'移动 '+[offset[0]?(offset[0]<0?'向左':'向右')+Math.abs(offset[0])+'%':'',
       offset[1]?(offset[1]<0?'向前':'向后')+Math.abs(offset[1])+'%':''].join(''):entry.行动)+(destination?' · '+destination.name:'')+(entry.阵名?' · '+entry.阵名:'')+(patients?listNames(patients):patient?battle.units[patient-1].name:escortId?battle.units[escortId-1].name:needsTarget?entry.目标:entry.位置?'至'+entry.位置:point?' ('+point.join(', ')+')':'')+(avoid?' · 避战':'')
   const priority=serial||namedTeam?10:relative==='上队'?8:relative==='其余'?-1:(quota?4:0)+Number(lane>=0)+Number(role>=0)+Number(!!status)
   const display=motion?(kind==='perform'?'':label+' · ')+motion.label:(entry.潜行?'潜行 · ':'')+label+(lever?(lever<0?' · 左绞盘':' · 右绞盘'):'')+(guard?' · '+guard.name:'')
@@ -7427,6 +7437,7 @@ function compile(plan,side,chosen,battle){
     if(battle.city&&when==='动作完成'&&steps.length){
       const prior=steps.at(-1).orders
       if(!prior.some(o=>o.motion)){
+        if(prior.some(o=>o.kind==='rally'))when='抵达'
         if(prior.some(o=>o.kind==='inspect'))when='操作完成'
         else if(prior.some(o=>['cut','snuff','decoy'].includes(o.kind)))when='操作完成'
       }
@@ -8134,6 +8145,72 @@ function applyJudgment(b,snapshot,plan){
   return true
 }
 ;
+// This pass only sees the live cast and the recent, committed assignments.
+// It never parses player text. Both keyboard and ASR use this same request.
+function roleBrief(b,chosen){
+  const t=b.trip
+  return {场景:'夜袭特洛伊',分工分析:true,发令人:t.leader.name,主帅生命:Math.ceil(t.leader.hp*100/t.leader.max),
+    队友:t.crew.filter(u=>!u.hero&&u.hp).map(u=>({姓名:u.name,兵种:u.medic?'医生':'剑盾兵',
+      生命:Math.ceil(u.hp*100/u.max),眼前敌人:u.enemies})),
+    选中:chosen?.hp&&!chosen.side?chosen.name:undefined,阵亡:t.casualties,
+    刚才的分工:t.assignments,上队:t.crew.filter(u=>u.hp&&b.lastTeam?.has(u.id)).map(u=>u.name),
+    等待口令:b.maneuvers.filter(m=>!m.side).map(m=>m.steps[m.index+1]?.signal).filter(Boolean)}
+}
+
+const directActions=new Set(['待命','停火','坚守','集结','随行','随行迎敌','清场','追击','散开','后撤',
+  '包抄','潜伏','入屋','出屋','返回广场','侦察城门','查看布防图','开门','破坏警钟','灭火','截住传令兵','休整','吹哨','向左','向右','向前','向后'])
+
+function actionFor(code,actor,cast){
+  if(directActions.has(code))return {行动:code}
+  if(code==='支援'&&actor.medic)return {行动:'支援'}
+  const [action,target,...extra]=code.split('/')
+  if(extra.length||!cast.has(target)||target===actor.name)return
+  if(action==='支援'&&actor.medic||action==='掩护')return {行动:action,目标:target}
+  if(action==='随行')return {行动:'站位',参照:target,方位:'中央'}
+}
+
+// Coalesce identical jobs so a formation, two winches or a sweep share
+// their original game state. Never partially commit an incomplete reading.
+function rolePlan(b,reading){
+  if(reading?.意图!=='行动'||!Array.isArray(reading.后续??[])||reading.后续?.length>3)return
+  const cast=new Map(b.trip.crew.filter(u=>u.hp).map(u=>[u.name,u]))
+  const stages=[]
+  for(const step of [{触发:'立即',分工:reading.分工},...(reading.后续||[])]){
+    const jobs=step?.分工
+    if(!jobs||typeof jobs!=='object'||Array.isArray(jobs))return
+    if(!stages.length&&(!Array.isArray(reading.未受令)||reading.未受令.some(name=>
+      !cast.has(name)||cast.get(name).hero||Object.hasOwn(jobs,name))||
+      [...cast].some(([name,u])=>!u.hero&&!Object.hasOwn(jobs,name)&&!reading.未受令.includes(name))))return
+    if(stages.length&&!['抵达','读图完成','发现城门','已入屋','主帅遇袭','被发现'].includes(step.触发))return
+    const groups=new Map()
+    for(const [name,code] of Object.entries(jobs)){
+      const actor=cast.get(name)
+      if(!actor||actor.hero||typeof code!=='string')return
+      const action=actionFor(code,actor,cast)
+      if(!action)return
+      if(!groups.has(code))groups.set(code,{...action,对象:[]})
+      groups.get(code).对象.push(name)
+    }
+    if(!groups.size)return
+    const tasks=[...groups.values()]
+    for(const task of tasks){
+      if(task.对象.length===1)task.对象=task.对象[0]
+      else if(task.对象.length===cast.size-1)task.对象='部下'
+    }
+    stages.push({触发:step.触发,任务:tasks})
+  }
+  return {阶段:stages}
+}
+
+function rememberAssignments(b,text,result){
+  if(!result.recipients?.length)return
+  const team=result.recipients.filter(u=>u.hp&&!u.side&&!u.hero)
+  if(!team.length)return
+  const recent=b.trip.assignments??=[]
+  recent.push({原话:text,实际接令:Object.fromEntries(team.map(u=>[u.name,u.order?.label||'自主']))})
+  if(recent.length>3)recent.shift()
+}
+;
 // One serial queue for both typed and spoken orders. A late response must not
 // control the next battle or a newly selected unit.
 function tacticalPlanner() {
@@ -8144,9 +8221,22 @@ function tacticalPlanner() {
     if(!response.ok)throw Error('model')
     return response.json()
   }
-  async function interpret({battle,side,selected,text,conversation},signal,correction){
+  async function interpret(job,signal,correction){
+    const {battle,side,selected,text,conversation}=job
     if(!cloud)throw Error('cloud')
+    if(battle.city&&!side&&!correction){
+      const context=roleBrief(battle,selected),revision=battle.trip.rosterRevision
+      if(conversation?.roster===battle.trip.rosterRevision)context.对话=conversation.data
+      const {plan}=await query({玩家:text,战况:context},signal)
+      if(!plan?.分工判读)return plan
+      if(job.cancelled||world!==battle||battle.winner!==null||revision!==battle.trip.rosterRevision)return
+      job.reading=plan.分工判读
+      const direct=rolePlan(battle,job.reading)
+      if(direct)return direct
+    }
     const request={玩家:text,战况:battleBrief(battle,side,selected)}
+    if(job.reading)request.战况.意图分析=job.reading
+    if(battle.trip.assignments)request.战况.最近分工=battle.trip.assignments
     if(conversation?.roster===battle.trip.rosterRevision&&Object.keys(conversation.data).length)request.战况.对话=conversation.data
     if(correction)request.战况.上次校验=correction
     return (await query(request,signal)).plan
@@ -8204,11 +8294,11 @@ function tacticalPlanner() {
           if(job.cancelled||job.controller.signal.aborted||world!==battle||title||document.hidden||document.querySelector('dialog[open]'))break
           if(roster!==battle.trip.rosterRevision){
             result={info:'队伍刚有伤亡，已撤销过时的回复。'}
-            reply=null
+            reply=null;job.reading=null
             correction={要求:'执行前队伍出现伤亡。只依据现在的存活名单重新核对原话，不擅自换人。'}
             continue
           }
-          if(!attempt&&battle.city&&(plan?.回话&&!plan.方案?.length||plan?.忽略||plan?.阶段?.length===0)){
+          if(!attempt&&battle.city&&job.reading?.意图!=='对话'&&(plan?.回话&&!plan.方案?.length||plan?.忽略||plan?.阶段?.length===0)){
             if(plan.回话)reply=plan
             correction={要求:'上次没有分配任何任务。重新判断原话意图，若希望同伴现在或稍后做事，包括委婉请求、求助、反问式催促，必须用阶段给相应人员分配可执行任务。仅询问情况、假设、闲聊仍只回话。不得从队友对白推断军令。'}
             continue
@@ -8223,7 +8313,7 @@ function tacticalPlanner() {
           else if(Number.isInteger(plan?.选择))result=dialogue.selectAdvice(battle,plan.选择,job.conversation?.proposal)
           else result=applyPlan(battle,plan,side,selected,cloud?{text:job.text,chosen:selected,pilot:job.pilot}:null)
           if(!cloud||!result.invalid)break
-          correction={错误:result.error,要求:'根据原话补全合法字段和明确对象，保持原有范围。无法实现则返回空阶段。'}
+          correction={错误:result.error,未执行计划:plan?.阶段?.slice?.(0,4),要求:'按原话重新核对每人分工，修正错误字段。集结不填参照，集合完成用抵达触发。不能重复原错误，无法实现则返回受阻。'}
         }
       }catch{
         result={error:'AI 暂时没有回应，请稍后再试。',unavailable:true}
@@ -8231,7 +8321,10 @@ function tacticalPlanner() {
         clearTimeout(timer);active=null
       }
       if(result&&!job.cancelled&&battle===world&&!title){
-        if(world.winner===null)done(result)
+        if(world.winner===null){
+          if(battle.city)rememberAssignments(battle,job.text,result)
+          done(result)
+        }
         else if(result.recipients&&!$('result').open)finish()
       }
     }
@@ -8847,10 +8940,11 @@ function squadDialogue(){
     return result
   }
   function acting(b,u,cue){
-    const quiet=!!(u.inside||!b.trip.contact&&(u.terrain?.cover||u.order?.avoid||u.sneak&&u.enemies))
+    const quiet=!!u.inside||!b.trip.contact
     return {cue:typeof cue==='string'&&cue.length<=24?cue:undefined,quiet}
   }
   function delivery(b,u,mood,asked,options){
+    if(u.inside||!b.trip.contact)return '低语'
     // An urgent change in the speaker's condition overrides an older delivery cue.
     const pointed=['暴怒','压火','挖苦','悲愤'].includes(mood)
     if(pointed&&u.medic)mood='压火'
@@ -13629,23 +13723,12 @@ function battlefieldAudio() {
     const turn={queued:true}
     const answer=new Promise(done=>{turn.bind=done})
     const u=b.trip.leader
-    const mood=u.hp<u.max*.28?'虚弱':b.trip.contact||u.enemies?'急切':
-      u.inside||u.terrain?.cover||b.trip.danger>.13?'低语':/[?？]$/u.test(text)?'疑虑':'坚定'
+    const quiet=!!u.inside||!b.trip.contact
+    const mood=quiet?'低语':u.hp<u.max*.28?'虚弱':'急切'
     // Give the voice actor the live scene before the plan comes back. This
     // keeps the player's words verbatim and starts speech without a second LLM.
-    const quiet=mood==='低语'
-    const moving=Math.hypot(u.vx,u.vy)>20
-    const close=b.trip.crew.some(v=>v!==u&&v.hp&&Math.hypot(u.x-v.x,u.y-v.y)<85)
-    const cue=mood==='虚弱'?'忍痛吸气，强撑着把最后几个字说清':
-      mood==='急切'?'顶着喊杀声发令，头两个字猛地迸出来':
-      quiet?'贴耳密谈，越到关键处声音越轻越紧':
-      mood==='疑虑'?'半信半疑，略停一下，追问身旁的战友':
-      moving?'边跑边发令，有轻喘，最后一拍收紧':
-      !close?'向远处的部下扬声呼喊，尾音利落收住':
-      /[!！]$/u.test(text)?'扬声断喝，第一拍重，尾音干脆':
-      text.length>16?'先交代再叮嘱，换气后强调关键的动作':
-      text.length>7?'夜里跟伙计说话，按这句话的情绪即兴表演':
-      '对身旁战友随口下令，按句意轻重起伏'
+    const cue=quiet?'贴耳密谈，越到关键处声音越轻越紧':
+      mood==='虚弱'?'忍痛吸气，强撑着把最后几个字说清':'顶着喊杀声发令，头两个字猛地迸出来'
     const acting={cue,quiet}
     const ticket=text.length<=60?prime(u,text,mood,acting):null
     turn.done=broadcast(async c=>{
@@ -13666,7 +13749,7 @@ function battlefieldAudio() {
         if(!u.hp||world!==b||c.signal.aborted||!canSpeak())return
         $('captainLine').classList.remove('long')
         $('captainLine').textContent=part;$('captainLine').hidden=false
-        try{await playVoice(u,part,buffer)}finally{$('captainLine').hidden=true}
+        try{await playVoice(u,part,buffer,quiet ? .84 : 1)}finally{$('captainLine').hidden=true}
       }
       let release
       const timeout=new Promise(done=>{
@@ -13724,7 +13807,8 @@ function battlefieldAudio() {
         await playVoice(u,voice.line,clip,(voice.loud?1:voice.quiet?.49:.8)/Math.sqrt(size),i*.041,false,pan)
       }))
     }
-    broadcast(play,c=>Promise.allSettled(speaking.map(async u=>[u,await synthesize(u.name,voice.line,voice.mood,c)])))
+    const quiet=voice.quiet||!voice.loud&&!b.trip.contact
+    broadcast(play,c=>Promise.allSettled(speaking.map(async u=>[u,await synthesize(u.name,voice.line,quiet?'低语':voice.mood,c)])))
   }
   // A response to a player is part of the spoken turn. It shares the
   // captain's serial bus, so another command cannot abort it like chatter.
@@ -13734,7 +13818,7 @@ function battlefieldAudio() {
       const buffer=await prepared(ticket,u,text,mood,c,acting)
       if(c.signal.aborted||!valid()||!canSpeak())return
       onstart(buffer.duration)
-      await playVoice(u,text,buffer,acting.quiet?.84:1)
+      await playVoice(u,text,buffer,acting.quiet ? .84 : 1)
     }
     if(turn?.bind&&canSpeak()){
       turn.bind(play)
@@ -13753,7 +13837,7 @@ function battlefieldAudio() {
       const buffer=await synthesize(name,text,mood,c,acting)
       if(c.signal.aborted||!valid()||!canSpeak())return
       onstart(buffer.duration)
-      await playVoice(u,text,buffer,1,0,true)
+      await playVoice(u,text,buffer,acting?.quiet ? .84 : 1,0,true)
     }catch{
       if(reply===c&&valid())message('角色配音暂不可用，保留文字对白')
     }finally{
