@@ -49,7 +49,7 @@ function markup(id,val){
 // Keep the canvas and the workspace's keyboard and chat controls on the
 // same game actions. References expire with the corresponding battlefield.
 function mountSites(){
- $('stats').title='城防耐久 · 金币'
+ $('stats').title='王宫耐久 · 金币'
  $('sites').replaceChildren(...G.pads.map(p=>{
   const b=document.createElement('button')
   b.onclick=()=>{if(!G.intro&&!G.cover&&!G.modal&&G.phase==='play')showMenu(p)}
@@ -100,7 +100,7 @@ function syncHUD(){
   return
  }
  syncSites()
- const status='第'+c.number+'章 '+c.name+' 第'+G.wave+'/5波 '+'城防耐久'+G.lives+' 金币'+G.coins+' 敌军'+G.units.length+' 齐射'+(G.aid>0?'冷却'+Math.ceil(G.aid)+'秒':'就绪')
+ const status='第'+c.number+'章 '+c.name+' 第'+G.wave+'/5波 '+'王宫耐久'+G.lives+' 金币'+G.coins+' 敌军'+G.units.length+' 齐射'+(G.aid>0?'冷却'+Math.ceil(G.aid)+'秒':'就绪')
  accessibleLabel($('pause'),(G.paused?'继续战斗':'暂停战斗')+' · '+status)
  accessibleLabel($('rate'),'速度 '+G.speed+'倍，切至'+(G.speed%3+1)+'倍')
  accessibleLabel($('mode'),G.auto?'托管中，切换手动':'手动中，切换托管')
@@ -262,9 +262,9 @@ function listen(){
   if(Math.hypot(dx,dy)>5)drag.moved=true
   if(!drag.moved)return
   closeMenu();CAM.free=true
-  const k=CAM.height/innerHeight*Math.SQRT1_2
-  CAM.x=CAM.tx=clamp(drag.x0-(dx+dy/Math.sin(CAM.elev))*k,-islandSize,islandSize)
-  CAM.z=CAM.tz=clamp(drag.z0+(dx-dy/Math.sin(CAM.elev))*k,-islandSize,islandSize)
+  const [panX,panZ]=viewOffset(dx,dy,CAM.height/innerHeight)
+  CAM.x=CAM.tx=clamp(drag.x0-panX,-islandSize,islandSize)
+  CAM.z=CAM.tz=clamp(drag.z0-panZ,-islandSize,islandSize)
  }
  gl.onpointerup=e=>{
   if(!locked()&&drag&&!drag.moved){

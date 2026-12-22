@@ -14,35 +14,35 @@ function fortress(town,r,c,map,fire){
   town.box(w+.19,.24,d+.29,u,h,v,stone,masonry)
   for(let i=0;i<Math.floor(w);i++)town.box(.59,.66,.42,u+i-(Math.floor(w)-1)*.5,h+.38,v+d/2-.11,stone,masonry)
  }
- const left=-12.68,right=12.68
+ // Continuous ramparts flank the one breach. The round watchtowers
+ // are solid masonry down to the ground, with no side roads outside.
  for(const side of [-1,1]){
-  const start=gateU+side*4.37,end=side<0?left:right
-  wall((start+end)/2,Math.abs(end-start),2.81,1.65,gateV)
-  // Smaller round-headed posterns flank the square principal gate.
-  const u=side*14.4
-  wall(u-side*2.48,1.59,3.26,2.16,gateV)
-  wall(u+side*2.56,1.86,3.26,2.16,gateV)
-  wall(side*18.01,1.45,2.31,1.48,gateV)
-  town.box(4.62,.47,1.66,u,3.34,gateV,basalt,masonry)
-  town.box(4.74,.18,1.91,u,3.65,gateV,bone,masonry)
-  for(let i=-4;i<=4;i++){
-   const a=i*.357
-   town.box(.599,.61,1.81,u+1.69*Math.sin(a),1.55+1.69*Math.cos(a),gateV,i===0?brass:stone,{r:[0,0,-a],l:L_MASON})
+  const start=gateU+side*4.44,end=side<0?-49:24.25
+  wall((start+end)/2,Math.abs(end-start),3.07,1.65,gateV)
+  for(const d of side<0?[14.64,24.2,34.6]:[14.64,23.1]){
+   const u=side*d,h=d<16?4.05:4.92
+   town.cyl(1.48,h,u,h/2,gateV,chalk,{...masonry,rt:.89,n:14})
+   for(const y of [.27,h-1.1,h-.21,h])town.cyl(y===h?1.56:1.48,.139,u,y,gateV,y<h-1?basalt:stone,{...masonry,n:14})
+   for(let j=0;j<12;j++){
+    const a=j*PI/6
+    town.box(.48,.48,.35,u+1.34*Math.sin(a),h+.29,gateV+1.34*Math.cos(a),stone,{r:[0,a,0],l:L_MASON})
+    if(j%2===0)town.box(.15,.62,.118,u+1.36*Math.sin(a),h-1.64,gateV+1.36*Math.cos(a),dark,{r:[0,a,0]})
+   }
+   const [x,z]=court(u,gateV)
+   town.cyl(.37,.5,u,h+.33,gateV,bronze,{rt:1.39,...metal})
+   fire(x,h+.6,z,.61)
   }
-  for(const k of [-1,1]){
-   const t=u+k*2.46
-   banner(town,t,3.27,gateV+1.21,.88,1.38,red)
-   const [x,z]=court(t,gateV)
-   town.cyl(.36,.36,t,3.47,gateV,bronze,{rt:1.42,...metal})
-   fire(x,3.65,z,.76)
-  }
-  for(let k=-1;k<=1;k++)town.box(.6,.54,.44,u+k,3.96,gateV+.58,stone,masonry)
  }
  for(const [u,h] of [[gateU-3.21,4.98],[gateU+3.21,4.98]]){
   const wide=2.76
   wall(u,wide,h,wide,gateV)
   town.box(wide+.14,.26,wide+.18,u,h-.68,gateV,basalt,masonry)
   banner(town,u,h-.06,gateV+wide*.5+.19,1.14,2.04,flag)
+  banner(town,u,h-.72,gateV-wide*.5-.19,1.19,2.19,flag,PI)
+  for(const k of [-1,1]){
+   town.box(.194,1.14,.27,u+k*.948,2.71,gateV-wide*.5,basalt,masonry)
+   town.box(.234,4.4,.32,u+k*1.32,2.24,gateV-wide*.5,stone,masonry)
+  }
   town.cyl(.052,2.4,u,h+1,gateV,wood,timber)
   town.cone(.129,.33,u,h+2.34,gateV,brass,metal)
   banner(town,u+.54,h+2.15,gateV,1.07,.82,flag)
@@ -89,9 +89,8 @@ function fortress(town,r,c,map,fire){
 }
 
 
-// Moorings follow the diagonal edge of the headland. The sail and
-// mooring are outside the lanes, even in the harbour's tightest bend.
-function harbourFront(town,side,trade,fire){
+// Jetties and sails follow the quay, away from the three fighting streets.
+function harbourFront(town,v,trade,fire){
  const dock=new Soup(),boat=new Soup(),seaGlass=C(0x366d71)
  const sail=trade?seaGlass:C(0xb5492a),length=trade?1:.81
  for(let i=0;i<11;i++){
@@ -136,20 +135,20 @@ function harbourFront(town,side,trade,fire){
    boat.box(.54,.026,.087,j*1.24,.04,k*(1.27-j*j*.097),C(0x5892a0),{emis:.28,sway:.24})
   }
  }
- const angle=side*PI/4
- town.merge(dock,{p:[side*16.73,-.36,7.52],ry:angle})
- town.merge(boat,{p:[side*20.19,-2.28,10.98],ry:angle,s:length})
- const [x,z]=court(side*20.19,10.98)
+ const e=portEdge(v)
+ town.merge(dock,{p:[e-.13,-.12,v],ry:HPI})
+ town.merge(boat,{p:[e+5.28,-2.28,v],ry:HPI-.05,s:length})
+ const [x,z]=court(e+5.28,v)
  fire(x,-2.28+length*4.99,z,.32)
 }
-
 function* districtLandmarks(land,r,c,map){
  function fire(x,y,z,size){
   const spec={x,y,z,size,embers:2.09,layers:2,glow:1,smoke:1.6}
   map.fires.push(spec)
   return spec
  }
- const s=new Soup(),{target:[tu,tv]}=map.district
+ let s=new Soup()
+ const {target:[tu,tv]}=map.district
  const [tx,tz]=court(tu,tv)
  map.objective={x:tx,z:tz}
  map.bolt=null;map.burns=[];map.doors=[];map.standard=null
@@ -191,6 +190,11 @@ function* districtLandmarks(land,r,c,map){
    t.box(1.06,.113,.553,0,1.432,d/2+.211,wood,timber)
    for(let j=-2;j<=2;j++)t.box(.206,.25,.453,j*.208,1.308,d/2+.298,j%2?bone:red,{l:L_CLOTH,r:[.223,0,0]})
   }
+  for(const k of [-1,1]){
+   t.box(.46,.71,.11,k*w*.266,h*.58,-d/2,wood,timber)
+   t.box(.244,.52,.115,k*w*.266,h*.58,-d/2-.018,k<0?brass:dark,{emis:k<0?.633:0})
+  }
+  t.tri([w/2,h,-d/2],[-w/2,h,-d/2],[0,h+.584,-d/2],stone,L_MASON,.93)
   t.box(.42,.84,.46,w*.27,h+.43,-d*.18,basalt,masonry)
   s.merge(t,{p:[u,0,v],ry:angle})
   if(burn){
@@ -211,31 +215,26 @@ function* districtLandmarks(land,r,c,map){
   s.merge(a,{p:[u,0,v],s:scale,ry:r.range(-.45,.45)})
  }
  // The wall divides the Greek camp from the streets of Troy.
- for(let u=-23;u<=23;u++){
-  if(u%8===0)yield
-  for(let v=-5;v<=23;v++){
-   if(Math.abs(u)+Math.abs(v)>23)continue
-   s.box(.993,.091,.993,u,-.042,v,mulC(C(c.road),r.range(.52,.74)),{l:L_COBBLE})
-  }
- }
- yield
  fortress(s,r,c,map,fire)
  yield
  const shrine=map.layout===1?-1:1
- s.merge(temple(1.07,C(0x953d29)),{p:[shrine*7.98,0,-10.81],ry:-shrine*.19})
  for(const side of [-1,1]){
   if(side!==shrine){
    tent(side*6.79,-9.46,1.13)
    tent(side*10.68,-8.91,.91)
    tent(side*5.61,-13.93,.92)
   }
-  tent(side*3.53,-17.68,.79)
+  for(let j=0;j<6;j++){
+   if(side!==shrine&&j<2)continue
+   tent(side*(5.36+3.7*j),-12.43+1.58*Math.sin(j*12.53+side),r.range(.8,1.12))
+   tent(side*(4.2+3.7*j),-17.68,.79)
+  }
   for(let j=0;j<3;j++){
    const x=side*(3.28+j*.98)
    s.box(.92,.78,.77,x,.39,-8.34,wood,timber)
    for(const d of [-.25,.25])s.box(.074,.83,.83,x+d,.4,-8.34,bronze)
   }
-  brazier(2.31*side,-7.04);lamp(2.31*side,-6.85,3.22,41)
+  brazier(2.49*side,-7.04);lamp(2.31*side,-6.85,3.22,41)
  }
  // Fires belong to individual houses and are lit only in the fall scene.
  for(const [u,v,h,t] of [[-5.73,-2.48,2.43,14.21],[5.73,-2.48,2.65,15.62],[9.59,-2.48,3.25,17.38],[-9.59,-2.48,2.86,18.1]]){
@@ -260,7 +259,7 @@ function* districtLandmarks(land,r,c,map){
   }
   t.box(2.03,.66,.65,0,.33,.39,wood,timber)
   for(let i=0;i<13;i++)t.ico(.13,r.range(-.88,.88),.75,r.range(.16,.6),i%3?brass:red)
-  s.merge(t,{p:[u,0,v],ry:side*.38})
+  s.merge(t,{p:[u,0,v],ry:PI+side*.38})
  }
  function fountain(u,v){
   s.cyl(1.19,.39,u,.21,v,stone,{...masonry,n:12})
@@ -269,100 +268,22 @@ function* districtLandmarks(land,r,c,map){
   s.cyl(.59,.19,u,1.27,v,bone,{n:10,rt:1.31})
   s.ico(.21,u,1.49,v,brass)
  }
- // Populate the space between curves. Props never occupy a road or a site.
- const placed=[]
- function clear(u,v,size){
-  if(Math.abs(u)+Math.abs(v)+size*1.42>23.8||v-size<-.92)return false
-  const [x,z]=court(u,v)
-  if(map.roads.some(road=>road.near(x,z).d<size+1.26)||
-     map.pads.some(p=>dist2(x,z,p.x,p.z)<(size+1.4)**2)||
-     placed.some(p=>dist2(x,z,p.x,p.z)<(size+p.size+.2)**2))return false
-  placed.push({x,z,size})
-  return true
- }
- for(const [side,flank] of [[-1,map.district.west],[1,map.district.east]]){
-  const market=flank===flanks[0],orchard=flank===flanks[1]
-  if(!orchard){
-   harbourFront(s,side,!market,fire)
-   lamp(side*19.67,11.97,2.69,39,0xffbd71)
-  }
-  const sites=[]
-  for(let v=1;v<15;v+=1.1)for(let a=7.1;a<22;a+=1.26)sites.push({u:side*a,v,weight:r.range(0,1)})
-  sites.sort((a,b)=>a.weight-b.weight)
-  let details=0
-  for(const {u,v} of sites){
-   if(!clear(u,v,1.31))continue
-   if(market&&details%3===1)fountain(u,v)
-   else if(market)stall(u,v,side)
-   else if(orchard&&!details)fountain(u,v)
-   else if(orchard){
-    s.cyl(1.18,.32,u,.16,v,stone,{...masonry,n:8})
-    s.cyl(1.084,.089,u,.32,v,C(0x4e5f31),{n:8})
-    for(let i=-2;i<=2;i++){
-     s.ico(.266,u+.362*i,.503,v+.603,C(i%2?0x335635:0x8c8336))
-     s.ico(.101,u+.362*i,.694,v+.681,i%2?bone:red)
-    }
-    for(const x of [-.63,0,.63])cypress(u+x,v+.28*Math.cos(x*5),x?1.27:2.4)
-   }else dwelling(u,v,1.84,1.52,r.range(1.28,1.94),C(0x377085),side*.12)
-   details++
-  }
-  for(const {u,v} of sites){
-   if(!clear(u,v,.54))continue
-   if(market&&r()<.49){
-    s.box(.89,.65,.65,u,.34,v,wood,timber)
-    s.box(.68,.51,.53,u,.96,v,bronze,timber)
-   }else if(orchard||r()<.47)cypress(u,v,r.range(1.58,2.86))
-   else{
-    s.cyl(.43,.86,u,.48,v,wood,timber)
-    for(const y of [.21,.69])s.cyl(.448,.072,u,y,v,bronze,metal)
-   }
-  }
-  lamp(side*14.4,-3.51,2.84,42);lamp(side*10.7,6,2.73,28)
-  yield
- }
- // The inner keep is behind the camera in the low reverse shot.
- // Keep it apart from the streets so the lens can sit inside the city.
- const keep=new Soup()
- // The inner bastion, with blue standards on both sides of the last arch.
- keep.box(4.87,3.21,2.19,tu,1.55,tv,basalt,masonry)
- for(const side of [-1,1]){
-  keep.box(1.23,3.17,2.42,tu+side*1.77,1.6,tv,stone,masonry)
-  banner(keep,tu+side*1.7,2.98,tv+1.26,.87,1.84,trojan)
- }
- for(const k of [-1,1]){
-  keep.box(2.31,1.27,.14,tu,.63,tv+k*1.12,dark)
-  keep.cyl(1.16,.18,tu,1.25,tv+k*1.12,dark,{n:14,r:[PI*.5,0,0]})
-  for(let j=-4;j<=4;j++){
-   const a=j*PI/9
-   keep.box(.474,.48,.49,tu+1.34*Math.sin(a),1.29+1.34*Math.cos(a),tv+1.12*k,stone,{r:[0,0,-a],l:L_MASON})
-  }
- }
- keep.box(5.11,.24,2.58,tu,3.26,tv,bone,masonry)
- keep.cyl(.72,.71,tu,3.7,tv,bronze,{rt:1.38,...metal})
- lamp(tu,tv-1.6,4.18,63)
- // A permanent manned parapet guarantees a source for volleys after
- // the last buildable arrow tower is sold or stunned.
- map.wallGuard=map.district.wall.map(([u,v])=>{
-  const h=3.22
-  keep.cyl(1.14,h,u,h*.5,v,stone,{n:10,...masonry})
-  keep.cyl(1.23,.23,u,h-.42,v,basalt,{n:10,...masonry})
-  keep.cyl(1.29,.21,u,h,v,bone,{n:10,...masonry})
-  for(let k=0;k<10;k++){
-   const a=k*TAU/10
-   keep.box(.445,.48,.36,u+1.07*Math.sin(a),h+.31,v+1.07*Math.cos(a),stone,{r:[0,a,0],l:L_MASON})
-  }
-  banner(keep,u,h-.29,v+1.22,1.15,1.91,trojan)
-  return placeActor(extra({ally:true,archer:true,size:1.02}),u,v,-.42,h+.12)
- })
- map.beacon=flame(tu,tv,4.08,1.19)
- map.beacon.smoke=1.15
- keep.cyl(.067,3.14,tu-1.82,1.63,tv+.61,wood)
- banner(keep,tu-1.43,3.19,tv+.62,.94,1.14,trojan)
- map.keep=solid(keep)
- map.keep.rotation.y=PI/4
- map.group.add(map.keep)
- yield
+ // Keep the foreground city blocks separate from the low, reverse-angle
+ // view between the columns in the entry film.
+ harbourFront(s,2.74,false,fire)
+ harbourFront(s,12.72,true,fire)
+ harbourFront(s,22.86,false,fire)
  land.merge(s,{ry:PI/4})
+ s=new Soup()
+ yield* buildWards(s,r,map,{cypress,stall,fountain,lamp})
+ map.streetLamps=map.lamps.slice(-2)
+ lamp(0,30.4,4.22,57,0xffb95b)
+ map.streetLamps.push(map.lamps.at(-1))
+ map.houses=solid(s)
+ map.houses.rotation.y=PI/4
+ map.group.add(map.houses)
+ buildPalace(map,flame)
+ yield
 }
 function coastalLights(){
  const p=G.horse.rig.position

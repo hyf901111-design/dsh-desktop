@@ -509,7 +509,7 @@ it('runs built-in Troy in the central workspace and controls its live game from 
     expect(skip).toBeDefined()
     await turn('跳过开场',skip!.ref)
     await game.locator('#pause').waitFor()
-    await expect.poll(()=>game.locator('#pause').getAttribute('aria-label')).toContain('第二章 守卫特洛伊 第1/5波 城防耐久20')
+    await expect.poll(()=>game.locator('#pause').getAttribute('aria-label')).toContain('第二章 守卫特洛伊 第1/5波 王宫耐久20')
     expect(await game.locator('#sites button').count()).toBe(16)
     const battlefield=await turn('查看战况')
     const pause=battlefield.find(c=>c.label.includes('暂停战斗'))

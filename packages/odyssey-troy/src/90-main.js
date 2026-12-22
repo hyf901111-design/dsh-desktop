@@ -1,15 +1,20 @@
 const stillMotion=window.matchMedia('(prefers-reduced-motion: reduce)')
 const hud=$('hud').getContext('2d'),point=new V()
+const [cityX,cityZ]=court(0,14.67)
 function homeView(snap=false){
- CAM.tzoom=1;CAM.tx=CAM.tz=0;CAM.free=false
- if(snap){CAM.zoom=1;CAM.x=CAM.z=0}
+ CAM.tzoom=1;CAM.tx=cityX;CAM.tz=cityZ;CAM.free=false
+ if(snap){CAM.zoom=1;CAM.x=cityX;CAM.z=cityZ}
+}
+function viewOffset(dx,dy,k){
+ const c=Math.cos(CAM.yaw),s=Math.sin(CAM.yaw),v=dy/Math.sin(CAM.elev)
+ return [k*(dx*c+v*s),k*(v*c-dx*s)]
 }
 function zoom(f,x=innerWidth/2,y=innerHeight/2){
- const k=CAM.height/innerHeight*Math.SQRT1_2*CAM.zoom
- const next=clamp(CAM.tzoom*f,.71,3.7),dx=x-innerWidth/2,dy=(y-innerHeight/2)/Math.sin(CAM.elev)
- const u=k*(1/CAM.tzoom-1/next)
- CAM.tx=clamp(CAM.tx+(dx+dy)*u,-islandSize,islandSize)
- CAM.tz=clamp(CAM.tz+(dy-dx)*u,-islandSize,islandSize)
+ const k=CAM.height/innerHeight*CAM.zoom
+ const next=clamp(CAM.tzoom*f,.71,3.7)
+ const [dx,dz]=viewOffset(x-innerWidth/2,y-innerHeight/2,k*(1/CAM.tzoom-1/next))
+ CAM.tx=clamp(CAM.tx+dx,-islandSize,islandSize)
+ CAM.tz=clamp(CAM.tz+dz,-islandSize,islandSize)
  CAM.free=true;CAM.tzoom=next
 }
 function view(dt){
@@ -17,25 +22,25 @@ function view(dt){
  CAM.zoom=damp(CAM.zoom,CAM.tzoom,12,dt)
  if(!G.cover&&!G.intro&&G.phase==='play'&&!CAM.free&&!G.selected){
   const focus=G.units.reduce((best,e)=>!best||e.boss||(!best.boss&&remaining(e)<remaining(best))?e:best,null)
-  const bias=a<.68?.13:.068
-  CAM.tx=(focus?.x||0)*bias;CAM.tz=(focus?.z||0)*bias
+  const bias=a<.68?.105:.037
+  CAM.tx=lerp(cityX,focus?.x??cityX,bias);CAM.tz=lerp(cityZ,focus?.z??cityZ,bias)
  }
  CAM.x=damp(CAM.x,CAM.tx,CAM.free?12:1.08,dt)
  CAM.z=damp(CAM.z,CAM.tz,CAM.free?12:1.08,dt)
  const wide=a>1
  const [u,v,cy,ch,ce,angle]=storyShot()
  const scene=(G.intro||G.phase==='defeat')&&!G.cover
- const h=CAM.height=G.cover?(wide?Math.max(14,19.8/a):Math.max(21.6,12.9/a))*G.horse.k:scene?Math.max(ch,ch*.94/a):Math.max(32.8,(a<.68?43:51)/a)/CAM.zoom,w=h*a
+ const h=CAM.height=G.cover?(wide?Math.max(14,19.8/a):Math.max(21.6,12.9/a))*G.horse.k:scene?Math.max(ch,ch*.94/a):Math.max(35.47,(a<.68?43:47.5)/a)/CAM.zoom,w=h*a
  const horse=G.horse.rig.position
  const [dx,dz]=court(wide?-.179*w:0,0)
  const [x,z]=G.cover?[horse.x+dx,horse.z+dz]:scene?court(u,v):[CAM.x+FX.shakeX,CAM.z+FX.shakeY]
  const center=G.cover?4.42*G.horse.k:scene?cy:1.62
  const elev=G.cover?.368+.018*Math.sin(G.anim*.31):scene?ce:CAM.elev
- const d=90*Math.cos(elev),yaw=PI/4+(scene?angle:0)
+ const d=90*Math.cos(elev),yaw=scene?PI/4+angle:G.cover?PI/4:CAM.yaw
  cam.position.set(x+d*Math.sin(yaw),90*Math.sin(elev)+center,z+d*Math.cos(yaw))
  cam.lookAt(x,center,z);cam.left=-w/2;cam.right=w/2;cam.top=h/2;cam.bottom=-h/2
  cam.updateProjectionMatrix();cam.updateMatrixWorld(true)
- R.px=h/R.ih;R.focusZ=90;R.dofScale=h/27;R.dofD=14
+ R.px=h/R.ih;R.focusZ=90;R.dofScale=scene||G.cover?h/27:h/19;R.dofD=14
 }
 function screenPos(x,y,z){
  point.set(x,y,z).project(R.cam)
@@ -62,13 +67,17 @@ function overlay(){
   const s=clamp(Math.round(k*.45),6,13)
   ctx.lineJoin='round'
   for(const route of G.routes){
-   const q=route.pos(3.15),pt=screenPos(q.x,4.77,q.z)
-   const x=Math.round(pt.x),y=Math.round(pt.y-(stillMotion.matches?0:2.8*Math.sin(G.anim*4)))
+   const q=route.pos(route.fork+2.7),r=route.pos(route.fork+3.8)
+   const pt=screenPos(q.x,.31,q.z),to=screenPos(r.x,.31,r.z)
+   ctx.save();ctx.translate(pt.x,pt.y)
+   ctx.rotate(Math.atan2(to.y-pt.y,to.x-pt.x)-HPI)
+   const x=0,y=stillMotion.matches?0:2.8*Math.sin(G.anim*4)
    for(let i=0;i<2;i++){
     const h=y-i*s*.73
     ctx.beginPath();ctx.moveTo(x-s,h);ctx.lineTo(x,h+.51*s);ctx.lineTo(x+s,h)
     ctx.strokeStyle='#401e15';ctx.lineWidth=5;ctx.stroke();ctx.strokeStyle=i?'#f6a146':'#fff2bb';ctx.lineWidth=2.65;ctx.stroke()
    }
+   ctx.restore()
   }
   ctx.restore()
  }
@@ -120,7 +129,8 @@ function frame(now){
  }
  const foreground=G.cover||G.intro||G.phase==='defeat'
  G.bases.visible=!foreground
- showKeep(G.cover||!foreground)
+ G.houses.visible=!foreground||!G.cover&&G.intro&&G.sceneTime<4.1
+ showKeep(!foreground)
  G.horse.rig.visible=G.cover
  beginParts()
  if(!G.cover){

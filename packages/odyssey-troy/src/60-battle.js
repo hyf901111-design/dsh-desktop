@@ -34,7 +34,7 @@ function nextWave(){
   if(G.wave>=4&&i%6===1)type=3
   if(i%4===0)type=4
   const boss=G.wave===5&&i===3
-  // Rotate the lead file every three soldiers so no gate always gets the
+  // Rotate the lead file every three soldiers so no street always gets the
   // same troop type. Each full file uses all three streets exactly once.
   const lane=(i+Math.floor(i/3)+G.wave-1)%3
   G.incoming.push({type:boss?G.level.bossType:type,boss,lane})
@@ -45,9 +45,10 @@ function spawn({type,boss,lane=1},s=0){
  const cfg=creatures[type],id=++G.serial
  const route=G.routes[lane]
  const max=boss?830+389*G.level.id:Math.ceil(cfg.hp*(.92+.18*(G.wave-1)+.18*G.level.id))
- const size=boss?1.98:type===3?1.23:type===4?1.08:1
- const lateral=boss?0:Math.sin(id*2.74)*.64
- G.units.push({id,type,boss,size,s,side:lateral,walk:id*.81,strike:0,slow:0,flash:0,hp:max,max,v:boss?1.12:cfg.v,rest:false,y:.11,skill:3.3, lane,route,...route.pos(s,lateral)})
+ const size=boss?1.48:type===3?1.23:type===4?1.08:1
+ const lateral=boss?0:Math.sin(id*2.74)*.53
+ const file=boss||type===3?0:(id%2?-.61:.61)
+ G.units.push({id,type,boss,size,s,side:lateral,file,walk:id*.81,strike:0,slow:0,flash:0,hp:max,max,v:boss?1.12:cfg.v,rest:false,y:.11,skill:3.3, lane,route,...route.pos(s,s<route.fork?file:lateral)})
 }
 function hit(e,damage,kind=-1) {
  if(!e||e.hp<=0)return
@@ -163,6 +164,7 @@ function defend(p,dt){
    if(!a.rest){
     a.walk+=dt*9;a.dir=Math.atan2(q.x-a.x,q.z-a.z);a.x=lerp(a.x,q.x,Math.min(1,4*dt/d));a.z=lerp(a.z,q.z,Math.min(1,4*dt/d))
    }
+   a.y=Math.max(.11,.018+stairHeight(a.x,a.z))
    if(target&&dist2(a.x,a.z,target.x,target.z)<2.48){
     a.dir=Math.atan2(target.x-a.x,target.z-a.z)
     if(!(a.ready>G.t)){a.ready=G.t+.9;hit(target,damage,3);sfx('clash',a);a.strike=1}
@@ -200,17 +202,38 @@ function battle(dt){
  if(!G.lives){fallSequence();return}
  G.aid=Math.max(0,G.aid-dt)
  if(G.auto&&(G.plan-=dt)<=0){G.plan=4.65;divinePlan()}
- if(G.incoming.length&&(G.timer-=dt)<=0){spawn(G.incoming.shift());G.timer=.9-.055*G.wave}
+ if(G.incoming.length&&(G.timer-=dt)<=0){
+  // Keep the column outside the arch until the preceding rank has moved.
+  if(!G.units.some(e=>e.hp>0&&e.s<(e.boss||G.incoming[0].boss?1.88:1.14))){
+   spawn(G.incoming.shift());G.timer=.9-.055*G.wave
+  }
+ }
  for(const e of G.units){
   if(e.hp<=0)continue
   if(e.boss)bossMove(e,dt)
   e.flash=Math.max(0,e.flash-5*dt);e.slow=Math.max(0,e.slow-dt);e.strike=Math.max(0,e.strike-dt*1.8)
   const v=e.v*(e.slow?(e.boss?.74:.32):1)
-  e.s+=dt*v;e.walk+=dt*v*4.2
-  e.y=.11
-  const p=e.route.pos(e.s,e.side)
+  let stride=dt*v
+  if(e.s<e.route.fork){
+   for(const front of G.units){
+    if(front===e)break
+    if(front.hp<=0||front.s>e.route.fork+.58||Math.abs(e.file-front.file)>1)continue
+    stride=Math.min(stride,Math.max(0,front.s-e.s-(front.boss||e.boss?1.86:1.25)))
+   }
+  }
+  stride=Math.min(stride,Math.max(0,remaining(e)-.18))
+  e.s+=stride;e.walk+=stride*4.2
+  const fan=lerp(e.file,e.side,smooth(e.route.fork-.83,e.route.fork+1.98,e.s))
+  const side=lerp(fan,e.file,smooth(e.route.join-1.6,e.route.join+1.8,e.s))
+  const p=e.route.pos(e.s,side)
   e.x=p.x;e.z=p.z;e.dir=angDamp(e.dir,p.dir,17,dt)
-  if(remaining(e)<=.26){
+  e.y=e.s>=e.route.join?Math.max(.11,.018+stairHeight(e.x,e.z)):.11
+  // Climb the steps and wind up for a visible blow. A defender can still
+  // drop the attacker during the wind-up, even on the very last step.
+  if(remaining(e)<=.181){
+   e.siege=(e.siege||0)+dt
+   e.rest=true;e.strike=smooth(0,.32,e.siege)-smooth(.39,.64,e.siege)
+   if(e.siege<.63)continue
    breach(e)
    if(!G.lives){fallSequence();return}
   }

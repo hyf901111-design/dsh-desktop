@@ -1,7 +1,7 @@
 // Screen-space HUD is deliberately separate from the physical world.
 const $ = id => document.getElementById(id)
 const V = THREE.Vector3
-const MAT = {}, CAM = {yaw:PI/4, elev:38*PI/180, x:0, z:0, zoom:1, tx:0,tz:0,tzoom:1,free:false}
+const MAT = {}, CAM = {yaw:PI/4+PI-.21, elev:42*PI/180, x:0, z:0, zoom:1, tx:0,tz:0,tzoom:1,free:false}
 const G = {phase:'play',t:0,paused:false,speed:1,auto:false,chapter:0,menu:null}
 // Save identifiers survive the change in chapter order. Only these two
 // entries are playable. The night scene supplies its own simulation.
@@ -9,10 +9,10 @@ const VOYAGE = [
  {id:1,number:'一',name:'夜袭特洛伊',place:'木马广场',goal:'合力开门',
   faction:'奥德修斯阵营',story:'夜幕降临，奥德修斯与三名同伴从木马腹中潜入特洛伊。',
   entry:'刺客、大力士和医生听候你的调遣。找到城门，在守军封城之前接应城外的希腊军。'},
- {id:4,number:'二',duration:13.52,outro:22.7,opening:4,bossType:3,name:'守卫特洛伊',place:'斯开亚门',goal:'守住内城',boss:'近卫队长',moon:0xd6b0a9,earth:0x664136,grass:0x654437,rock:0x70514a,road:0xb58264,sea:0x321d2b,
+ {id:4,number:'二',duration:13.52,outro:22.7,opening:4,bossType:3,name:'守卫特洛伊',place:'斯开亚门',goal:'守住王宫',boss:'近卫队长',moon:0xd6b0a9,earth:0x664136,grass:0x654437,rock:0x70514a,road:0xb58264,sea:0x124357,
   faction:'特洛伊城邦阵营',story:'斯开亚门已经打开，城里的百姓还没来得及逃离。',
-  entry:'希腊军分三路涌进城内。守住内城的最后一道防线，挡下五波进攻。',
-  cues:[[0,'斯开亚门失守了。守军退向内城。'],[4.1,'城外的阿伽门农等到了信号。'],[8.43,'希腊军分三路入城。守住内城，挡下五波进攻。']]}
+  entry:'希腊军从斯开亚门涌入，在广场分兵三路。三条街都通向特洛伊王宫。守住王宫，挡下五波进攻。',
+  cues:[[0,'斯开亚门失守了。守军退向王宫。'],[4.1,'城外的阿伽门农等到了信号。'],[8.43,'希腊军涌入城内，直取特洛伊王宫。']]}
 ]
 const towers=[
  {name:'阿波罗箭楼',short:'箭楼',cost:70,reach:6.7,hit:11,delay:.72,desc:'连射火箭，优先追击前锋。'},
@@ -35,7 +35,7 @@ function remember(key,value){
  try { if(value!==undefined)localStorage.setItem('beacon.v1.'+key,String(value)); return localStorage.getItem('beacon.v1.'+key) } catch {return null}
 }
 const won=new Set((remember('troy.walls')||'').split(',').filter(Boolean).map(Number))
-const islandSize=17.75
+const islandSize=29
 const stone=C(0xd8b891), bone=C(0xf9dfb3), basalt=C(0x574744), dark=C(0x231e25), brass=C(0xecad4f), bronze=C(0x9b6236), red=C(0xbc2b21), wood=C(0x623821), leather=C(0x42231c), blue=C(0x4dacf8)
 const trojan=C(0x2861ba)
 const masonry={l:L_MASON}, metal={l:L_METAL,rough:.34}, timber={l:L_WOOD}

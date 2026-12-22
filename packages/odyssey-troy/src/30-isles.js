@@ -1,32 +1,27 @@
-// Distances are measured on a continuous route. The road, pathing, range
-// checks and tower foundations all share one coordinate system.
-// Fortress coordinates run along (u) and across (v) the processional way.
+// One breach leads to three city streets. Coordinates (u,v) run along the
+// wall and into town. The two shared stretches are built and paved once.
 function court(u,v){return [(u+v)*Math.SQRT1_2,(v-u)*Math.SQRT1_2]}
-// The mill, the orchard and the port have different switchbacks. They
-// have the same arch and plaza connections, so a run can pair any two.
-// Tower sites belong to the street, never to a fixed screen coordinate.
 const flanks=[
- {name:'市集',path:[[14.4,-8.06],[14.4,-2.49],[16.72,1.1],[16.12,4.17],[13.94,5.35],[10.1,4.21],[8.2,5.9],[8.75,9.16],[7.49,11.28],[4.19,11.26]],
-  pads:[[12.1,1.5],[7.85,1.15],[12.61,7.88],[6.09,8.75],[7.06,14.39]]},
- {name:'月桂园',path:[[14.4,-8.06],[14.4,-2.69],[15.34,.77],[13.51,2.43],[9.52,2.09],[8.17,4.61],[10.69,7.36],[10.81,9.12],[8.62,10.69],[5.61,9.56],[3.03,10.02]],
-  pads:[[12.42,-.34],[7.36,.46],[13.33,6.51],[7.32,7.55],[7.06,15]]},
- {name:'港湾',path:[[14.4,-8.06],[14.4,-2.11],[12.47,.45],[12.21,2.87],[14.41,5.63],[13.21,7.89],[10.78,8.42],[8.19,6.86],[6.61,7.76],[6.34,10.91],[4.62,12.6],[2.2,12.02]],
-  pads:[[15.67,2.57],[8.47,1.25],[10.25,11.13],[9.98,4.55],[7.35,14.18]]}
+ {name:'市集',path:[[4.4,.34],[10.8,.55],[13.65,1.29],[14.35,3.2],[14,5.39],[11.08,7.2],[10.3,9.43],[10.56,13.66],[9.14,15.5],[4.97,16.19]],
+  pads:[[17.28,3.35],[8.22,3.8],[13.32,9.9],[7.31,10.3],[10.05,18.33]]},
+ {name:'月桂园',path:[[4.3,.33],[9.6,.6],[11.3,2],[11.49,5.29],[14.8,8.72],[14.53,10.93],[11.68,12.8],[8.04,13.32],[6.76,16.2],[4.6,17.7]],
+  pads:[[14.69,2.88],[8.42,4.47],[17.63,10.48],[9.32,10.16],[10.7,16.75]]},
+ {name:'商埠',path:[[4.34,.54],[8.62,.55],[10.39,1.94],[10.51,4.66],[12.31,6.05],[15.29,7.05],[15.82,8.75],[15.35,13.4],[13.49,15.36],[9.52,15.43],[5,17.57]],
+  pads:[[13.58,3.17],[7.6,4.08],[12.82,9.37],[9.5,12.53],[11.48,18.44]]}
 ]
-const stronghold={horse:[-3.95,2.41,.97],wall:[[-3.28,19.12],[3.28,19.12]],gate:[0,-4.93],target:[0,19.42]}
-const centerStreet=[[0,-8.06],[0,-1.86],[-1.1,.41],[-4.97,1.74],[-5.21,4.65],[-2.93,5.63],[2.11,2.19],[5.1,3.34],[5.08,6.23],[1.36,7.56]]
-const keepWay=[[0,11.37],[-1.35,13.29],[-3.71,14.74],[-3.1,16.42],[0,17.35]]
-const keepPads=[[-2.63,-2.04],[2.41,-.46],[2.52,4.62],[-2.45,8.53],[4.6,12.91],[.92,15.03]]
+const stronghold={horse:[-3.95,2.41,.97],wall:[[-3.64,24.13],[3.64,24.13]],gate:[0,-4.93],target:[0,24.39]}
+const entryWay=[[0,-8.06],stronghold.gate,[0,.32]]
+const centerStreet=[[-.14,3.13],[-3.79,5.71],[-4.4,8.6],[-2.63,9.78],[1.31,10.24],[3.83,11.7],[3.74,14.27],[1.48,15.88]]
+const keepWay=[[0,17.86],[.22,19.12],[.88,21.24],[.1,22.24],[0,23.92]]
+const keepPads=[[-4.56,3.05],[3.53,3.89],[-.4,7.01],[-3.18,12.99],[4.12,20.8],[-4.26,20.49]]
 const siteCount=flanks[0].pads.length*2+keepPads.length
 function defensePlan(index){
  const west=flanks[index],east=flanks[(index+1)%flanks.length]
  const reflect=points=>points.map(([u,v])=>[-u,v])
  const plaza=index===1?reflect(centerStreet):centerStreet
- const tail=keepWay
  const middle=keepPads.map(([u,v],j)=>[j<4&&index===1?-u:u,v])
- middle[4]=[[4.15,12.9],[-5.08,12.43],[4.07,13.97]][index]
- return {...stronghold,west,east,paths:[reflect(west.path),plaza,east.path],tail,
-  pads:[...reflect(west.pads),...middle.slice(0,5),...east.pads,middle[5]]}
+ return {...stronghold,west,east,entry:entryWay,paths:[east.path,plaza,reflect(west.path)],tail:keepWay,
+  pads:[...east.pads,...middle.slice(0,5),...reflect(west.pads),middle[5]]}
 }
 function roadCurve(path){
  const curve=new THREE.CatmullRomCurve3(path.map(([u,v])=>{const [x,z]=court(u,v);return new V(x,0,z)}))
@@ -43,123 +38,138 @@ function roadCurve(path){
  return {L,pos,near}
 }
 function makeRoute(i,map){
- const layout=map.layout??0
- const {paths,tail,pads}=map.district=defensePlan(layout)
- const last=roadCurve(tail),branches=paths.map(p=>roadCurve([...p,tail[0]]))
- // The branches share one physical stretch of street after the plaza.
- // S measures distance travelled, independent of the length of the lane.
- map.roads=[...branches,last]
- map.routes=branches.map((branch,lane)=>({
-  lane,L:branch.L+last.L,
-  pos(s,side=0){
-   if(s>=branch.L)return last.pos(s-branch.L,side)
-   const p=branch.pos(s,side)
-   // Bring offset files to the same point at the junction without snapping.
-   const d=branch.L-s
-   if(side&&d<1.55){
-    const q=branch.pos(s),a=last.pos(0,side),b=last.pos(0)
-    const f=smooth(0,1.55,d)
-    p.x=lerp(q.x+a.x-b.x,p.x,f);p.z=lerp(q.z+a.z-b.z,p.z,f)
+ const {entry,paths,tail,pads}=map.district=defensePlan(map.layout??0)
+ const first=roadCurve(entry),last=roadCurve(tail)
+ const branches=paths.map(p=>roadCurve([entry.at(-1),...p,tail[0]]))
+ map.roads=[first,...branches,last]
+ map.routes=branches.map((branch,lane)=>{
+  const fork=first.L,join=fork+branch.L
+  return {
+   lane,fork,join,L:join+last.L,
+   pos(s,side=0){
+    if(s<fork)return first.pos(s,side)
+    if(s>=join)return last.pos(s-join,side)
+    const p=branch.pos(s-fork,side),d=Math.min(s-fork,join-s)
+    // Offset files fan out after the arch and merge again at the inner square.
+    if(d<1.72){
+     const dir=s-fork<join-s?first.pos(fork).dir:last.pos(0).dir
+     const f=smooth(0,1.72,d)
+     if(side){
+      const q=branch.pos(s-fork)
+      p.x=lerp(q.x+Math.cos(dir)*side,p.x,f)
+      p.z=lerp(q.z-Math.sin(dir)*side,p.z,f)
+     }
+     p.dir=dir+angDiff(dir,p.dir)*f
+    }
+    return p
+   },
+   near(x,z){
+    const a=first.near(x,z),b=branch.near(x,z),c=last.near(x,z)
+    if(a.d<=b.d&&a.d<=c.d)return a
+    return b.d<=c.d?{s:fork+b.s,d:b.d}:{s:join+c.s,d:c.d}
    }
-   return p
-  },
-  near(x,z){
-   const a=branch.near(x,z),b=last.near(x,z)
-   return a.d<=b.d?a:{s:branch.L+b.s,d:b.d}
   }
- }))
+ })
  map.pads=pads.map(([u,v],id)=>{
   const [x,z]=court(u,v)
   let best
   for(const route of map.routes){
-   const point=route.near(x,z)
-   if(!best||point.d<best.d)best={...point,route,lane:route.lane}
+   const p=route.near(x,z)
+   if(!best||p.d<best.d)best={...p,route,lane:route.lane}
   }
   return {id,x,z,...best}
  })
 }
-function* decorateRoad(s,r,c,map) {
- const sand=mulC(C(c.road),1.28)
- for(const {L,pos} of map.roads){
-  for(let d=0;d<L;d+=.32){
-   const {x,z,dir}=pos(d)
-   s.box(2.18,.095,.52,x,.001,z,mulC(sand,.39),{r:[0,dir,0],l:L_DIRT})
-  }
-  for(let k=-2;k<=2;k++){
+function* decorateRoad(s,r,c,map){
+ // Continuous stone strips at the shared gate, with smaller paving blocks in
+ // the side streets. Adjoining blocks follow the same cross-section on bends.
+ const sand=C(0xbf9874)
+ for(const road of map.roads){
+  const {L,pos}=road,main=road===map.roads[0],w=main?1.426:.97
+  const tile=(d,side,y)=>{const p=pos(d,side);return [p.x,y,p.z]}
+  for(let d=0;d<L;d+=.36)
+   s.quad(tile(d,-w,0.044),tile(d+.36,-w,.044),tile(d+.36,w,.044),tile(d,w,.044),mulC(sand,.7),L_COBBLE,.92)
+  const files=main?7:5
+  for(let k=0;k<files;k++){
    yield
-   let d=r.range(0,.3)
-   while(d<L) {
-    const l=r.range(.38,.78),p=pos(d+l*.5,k*.4+r.range(-.025,.025))
-    s.box(.384,.112,l-.019,p.x,.026+r.range(0,.018),p.z,mulC(sand,r.range(.82,1.2)),{r:[0,p.dir,0],l:L_COBBLE,emis:.057})
-    d+=l
+   let d=0
+   while(d<L){
+    const step=Math.min(L-d,(!d&&k%2)?.29:r.range(.52,.86))
+    const x=w*(k*2/files-1)+.004,z=w*((k+1)*2/files-1)-.004
+    const a=d+.002,b=d+step-.002
+    if(a<b){
+     const y=.085+r.range(-.003,.004)
+     s.quad(tile(a,x,y),tile(b,x,y),tile(b,z,y),tile(a,z,y),mulC(sand,r.range(.82,1.14)),L_COBBLE,.82,{emis:.026})
+    }
+    d+=step
    }
   }
-  yield
-  for(let d=0;d<L;d+=.58)for(const k of [-1,1]){
-   const p=pos(d,k*1.07)
-   s.box(.113,.121,.519,p.x,.039,p.z,mulC(stone,.81),{r:[0,p.dir,0],l:L_ROCK,emis:.12})
-  }
-  for(let d=0;d<L;d+=.31) for(const k of [-1,1]){
-   const p=pos(d,k*r.range(1.06,1.34))
-   s.rock(r.range(.046,.16),p.x,.043,p.z,r.pick([stone,sand,basalt]),{d:0})
+  for(let d=.14;d<L;d+=.64)for(const side of [-1,1]){
+   const p=pos(d,side*(w+.036))
+   s.box(.133,.091,.622,p.x,.063,p.z,mulC(stone,.94),{r:[0,p.dir,0],l:L_ROCK,emis:.049})
   }
   yield
  }
- // Brass sun paving distinguishes the shared killing ground.
- const [px,pz]=court(...map.district.tail[0])
- s.cyl(1.86,.118,px,.071,pz,stone,{l:L_COBBLE,n:24})
- for(const radius of [1.19,1.67])for(let i=0;i<24;i++){
-  const a=i*TAU/24
-  s.box(radius*.254,.055,.15,px+radius*Math.sin(a),.137,pz+radius*Math.cos(a),i%2?bronze:bone,{r:[0,a,0]})
+ // The processional road fans out on the sun mosaic, then reconvenes
+ // below the citadel. Neither square is a fourth spawn point.
+ for(const [point,width] of [[map.district.entry.at(-1),2.43],[map.district.tail[0],2.07]]){
+  const [px,pz]=court(...point)
+  s.cyl(width,.102,px,.068,pz,C(0xc69262),{l:L_COBBLE,n:32})
+  s.cyl(width-.18,.077,px,.089,pz,C(0xac815b),{l:L_COBBLE,n:32})
+  s.cyl(.43,.018,px,.13,pz,brass,{...metal,n:16})
+  for(let i=0;i<16;i++){
+   const a=i*TAU/16
+   const rim=width-.17
+   s.box(rim*.379,.037,.121,px+rim*Math.sin(a),.12,pz+rim*Math.cos(a),i%2?bronze:bone,{r:[0,a,0]})
+   const vertex=(off,rad)=>[px+rad*Math.sin(a+off),.135,pz+rad*Math.cos(a+off)]
+   s.tri(vertex(-.17,.5),vertex(0,width*(i%2?.68:.48)),vertex(.17,.5),i%2?bone:brass,L_MASON,.86)
+  }
  }
  const bases=new Soup()
  for(const p of map.pads) {
   const {x,z}=p
   bases.cyl(1.31,.16,x,.058,z,basalt,{n:12,l:L_MASON})
-  bases.cyl(1.16,.16,x,.159,z,stone,{n:12,l:L_MASON})
-  bases.cyl(.94,.025,x,.244,z,C(0xaf9376),{n:12,l:L_COBBLE})
+  bases.cyl(1.16,.16,x,.159,z,bone,{n:12,l:L_MASON,emis:.047})
+  bases.cyl(.94,.025,x,.244,z,C(0xb09672),{n:12,l:L_COBBLE,emis:.02})
   for(let j=0;j<12;j++){
    const a=TAU*j/12
-   bases.box(.51,.12,.22,x+Math.sin(a)*1.1,.211,z+Math.cos(a)*1.1,mulC(stone,r.range(.72,1.08)),{r:[0,a,0],l:L_ROCK})
+   bases.box(.51,.12,.22,x+Math.sin(a)*1.1,.211,z+Math.cos(a)*1.1,mulC(stone,r.range(.72,1.08)),{r:[0,a,0],l:L_ROCK,emis:.051})
   }
-  for(const a of [PI/4,-PI/4])bases.box(.15,.027,1.12,x,.267,z,basalt,{r:[0,a,0]})
+  for(const a of [PI/4,-PI/4])bases.box(.158,.038,1.21,x,.27,z,dark,{r:[0,a,0]})
  }
  // Reveal construction sites with the towers once the gate sequence ends.
  map.bases=solid(bases)
  map.group.add(map.bases)
 }
-function* promontory(s,r,c,map){
- const green=C(c.grass),soil=C(c.earth),rock=C(c.rock)
- const N=68, grid=[]
- for(let i=0;i<=N;i++){
-  if(i%12===0)yield
-  grid[i]=[]
-  for(let j=0;j<=N;j++) {
-   const a=i/N*2-1,b=j/N*2-1
-   const x=a*islandSize+r.range(-.1,.1),z=b*islandSize+r.range(-.1,.1)
-   const m=fbm(x*.29,z*.29,123), edge=Math.max(Math.abs(a),Math.abs(b))
-   const y=-.06+.085*m-.25*smooth(.945,1,edge)
-   const col=mulC(mixC(soil,green,smooth(.34,.64,m)),(.71+.55*m)*r.range(.85,1.03))
-   grid[i][j]=[x,y,z,col]
-   if(i&&j)s.quad(grid[i-1][j-1],grid[i-1][j],grid[i][j],grid[i][j-1],soil,L_DIRT,.93)
+// A hillside to the west, a working waterfront to the east. Beyond
+// the defences the same street grid continues down to the water.
+function portEdge(v){
+ return v<0?22.6-.38*v:v<=8?22.6-.26*v:v<=16?20.52:v<=25?20.52-.54*(v-16):15.66+.25*(v-25)
+}
+function* waterfront(s,r,c){
+ const bank=new Soup(),town=C(0x95836e),camp=C(0x675140)
+ for(let v=-32;v<49;v++){
+  if(v%5===0)yield
+  const a=portEdge(v),b=portEdge(v+1)
+  for(let u=-52;u<Math.max(a,b);u++){
+   const col=mulC(v>=-5?town:camp,r.range(.82,1.13))
+   const y=v>=-5?0:-.011
+   bank.quad([Math.min(a,u),y,v],[Math.min(b,u),y,v+1],[Math.min(b,u+1),y,v+1],[Math.min(a,u+1),y,v],col,v>=-5?L_COBBLE:L_DIRT,.95,{uvs:.43})
   }
- }
- const edge=islandSize-.11,count=Math.ceil(edge*2/.65)
- s.box(edge*2,2.7,edge*2,0,-1.55,0,rock,{l:L_ROCK})
- for(let k=0;k<4;k++){
-  for(let j=0;j<count;j++) {
-   if(j%6===0)yield
-   const a=k*HPI, h=r.range(1.95,3.23),d=(j/count*2-1)*edge
-   const x=Math.sin(a)*edge+Math.cos(a)*d,z=Math.cos(a)*edge-Math.sin(a)*d
-   s.cyl(r.range(.78,1.28),h,x,-2.75+h/2,z,mulC(rock,r.range(.67,1.1)),{n:r.int(5,8),l:L_ROCK,rt:r.range(.54,.89),grad:[-1.3,.8,.38],r:[r.range(-.12,.12),r()*TAU,0]})
-   s.rock(r.range(.29,.94),x,-.01,z,r.pick([rock,rock,soil]),{sq:.54})
-   for(let m=0;m<3;m++)s.rock(r.range(.3,1.36),x+Math.sin(a)*r.range(.65,2.14),-2.44,z+Math.cos(a)*r.range(.65,2.13),rock,{d:0})
+  bank.quad([a,0,v],[b,0,v+1],[b,-2.83,v+1],[a,-2.83,v],basalt,L_MASON,.93)
+  const angle=Math.atan2(b-a,1),len=Math.hypot(1,b-a)
+  bank.box(.59,.26,len-.018,(a+b)*.5-.19,.015,v+.5,stone,{r:[0,angle,0],l:L_MASON})
+  if(v%3===0){
+   bank.box(.41,.61,.42,a-.23,.31,v,basalt,masonry)
+   bank.cyl(.26,.11,a-.23,.65,v,bronze,{n:8})
   }
+  for(let i=0;i<2;i++)bank.rock(r.range(.42,.88),a+.18,-2.1,v+i*.4,mulC(basalt,r.range(.62,1.06)),{d:0})
  }
+ s.merge(bank,{ry:PI/4})
 }
 function seaFloor() {
  const water=new Soup(), col=WHITE
- for(let i=-30;i<30;i++)for(let j=-30;j<30;j++){
+ for(let i=-40;i<43;i++)for(let j=-40;j<43;j++){
   const x=i*2,z=j*2
   const v=(u,w)=>[u,-2.29,w],o={sway:.95,uvs:.36}
   water.quad(v(x,z),v(x,z+2),v(x+2,z+2),v(x+2,z),col,L_PLAIN,.22,o)
@@ -172,7 +182,7 @@ function* createIsland(map){
  const i=map.chapter,c=VOYAGE[i],r=makeRng(4351+c.id+map.layout*379)
  makeRoute(i,map)
  const land=new Soup()
- yield* promontory(land,r,c,map)
+ yield* waterfront(land,r,c)
  yield* decorateRoad(land,r,c,map)
  yield* districtLandmarks(land,r,c,map)
  yield
@@ -188,7 +198,7 @@ function buildIsland(i){
  G.terrain=map.group
  R.scene.add(G.terrain,G.group)
  G.district=map.district;G.routes=map.routes;G.objective=map.objective
- G.keep=map.keep;G.bases=map.bases;G.doors=map.doors;G.bolt=map.bolt;G.standard=map.standard
+ G.houses=map.houses;G.keep=map.keep;G.bases=map.bases;G.doors=map.doors;G.bolt=map.bolt;G.standard=map.standard
  G.pads=map.pads.map(p=>({...p,kind:-1,level:0,guards:[]}))
  G.wallGuard=map.wallGuard.map(a=>({...a}))
  const fires=new Map(map.fires.map(spec=>[spec,addFlame(spec)]))
@@ -196,7 +206,7 @@ function buildIsland(i){
  G.burns=map.burns.map(({f,at})=>({f:fires.get(f),at}))
  LT.beaconPos=G.beacon
  LT.beaconBase=136;LT.beaconOn=1;LT.beaconLevel=1
- LT.envK=1;LT.envSrc=map.lamps
+ LT.envK=1;G.gateLamps=map.lamps;G.streetLamps=map.streetLamps;LT.envSrc=G.gateLamps
  // The horse and sea persist. Only their pose, visibility and palette change.
  if(!G.horse){
   G.horse=makeHorse()
@@ -212,6 +222,6 @@ function buildIsland(i){
  LT.fill.color.set(0xab4127)
  LT.moon.position.set(14,44,-34); LT.moon.color.set(c.moon)
  LT.moon.intensity=1.61
- LT.hemi.color.set(0x8597cc)
+ LT.hemi.color.set(0x94afe0)
  LT.shadowsAt=-1
 }
