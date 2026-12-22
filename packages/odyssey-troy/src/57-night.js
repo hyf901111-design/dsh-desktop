@@ -8703,9 +8703,7 @@ function tacticalPlanner() {
       job.controller.abort();u.mind.pending=false;crew.delete(u)
       u.mind.last=-900;u.mind.after=0;u.mind.retryAt=b.tick+7
     }
-    const acting=[...crew.keys()].filter(u=>!u.side&&u.hp)
-    brain.status=acting.length?acting.map(u=>u.name).join('、')+' 在判断':
-      brain.failed?'云端暂不可用，沿用原任务':''
+    brain.status=brain.failed?'云端暂不可用，沿用原任务':''
     if(crew.size>=2||now<brain.next)return
     let pick,priority=-Infinity
     for(const u of b.units){
@@ -15241,15 +15239,20 @@ function update() {
     $('progress').value=trip.lift
     $('gatherBar').classList.toggle('blocked',hands<2||!!trip.gateBlock)
   }
-  const duties=new Map()
-  let count=0
-  for(const u of trip.crew)if(u.hp>0&&u.duty&&world.tick<=u.duty.until){
-    duties.set(u.duty.name,(duties.get(u.duty.name)||0)+1)
-    count++
+  // Keep ally headcounts off the battlefield. “警戒 5” used to look like
+  // a threat level even while the sentries had no idea we were here.
+  let status=brain.status
+  if(!running&&inProgress()&&!player){
+    const duties=new Map()
+    for(const u of trip.crew)if(!u.hero&&u.hp>0&&u.duty&&world.tick<=u.duty.until){
+      const action=u.duty.name==='警戒'?'放哨':u.duty.name==='沿用'?'执行原令':u.duty.name
+      duties.set(action,(duties.get(action)||0)+1)
+    }
+    if(duties.size){
+      const distribution=[...duties].map(([name,n])=>n+' 人'+name).join(' · ')
+      status=[status,'小队动向',distribution].filter(Boolean).join('\n')
+    }
   }
-  const distribution=[...duties].slice(0,4).map(([name,n])=>name+n).join(' · ')
-  const mode=brain.status||(count?count+' 人自主判断':'')
-  const status=[mode,distribution].filter(Boolean).join('\n')
   $('thoughts').hidden=!status||!!player
   setText('thoughts',status)
   const u=player
