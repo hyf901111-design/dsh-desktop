@@ -51,9 +51,9 @@ async function post(url: string, headers: Record<string,string>, payload: unknow
 
 type Role = keyof typeof protocol.prompts
 async function complete(key: string, role: Role, data: Fields, signal: AbortSignal): Promise<Fields> {
-  const max = {planner:2350, roles:1000, review:2350, commander:2350, crew:250, sentry:250, dialogue:180, roster:90, pair:65}
+  const max = {planner:2350, roles:1000, review:2350, commander:2350, crew:250, sentry:250, dialogue:180, field:180, roster:90, pair:65}
   const body = {
-    model:protocol.model, temperature:role==='dialogue' ? .78 : 0, max_tokens:max[role],
+    model:protocol.model, temperature:role==='dialogue'||role==='field' ? .78 : 0, max_tokens:max[role],
     thinking:{type:'disabled'}, response_format:{type:'json_object'},
     messages:[{role:'system',content:protocol.prompts[role]}, {role:'user',content:JSON.stringify(data)}]
   }
@@ -110,7 +110,7 @@ async function validateActors(key:string, input:string, context:Fields, stages:F
 export async function troyInference(key: string, input: unknown, signal: AbortSignal) {
   ensure(object(input)&&object(input.战况)&&input.战况.场景==='夜袭特洛伊')
   const ctx=input.战况
-  const role:Role = input.对白===true?'dialogue':input.守军===true?'commander':
+  const role:Role = input.对白===true?(ctx.临场喊话===true?'field':'dialogue'):input.守军===true?'commander':
     input.小队===true?ctx.身份==='特洛伊守军'?'sentry':'crew':input.复盘!==undefined?'review':'planner'
   const data:Fields={战况:ctx}
   if (role==='planner'||role==='review') {
@@ -125,7 +125,7 @@ export async function troyInference(key: string, input: unknown, signal: AbortSi
     data.玩家=input.玩家
   }
   let result=await complete(key,role,data,signal)
-  if (role==='dialogue') {
+  if (role==='dialogue'||role==='field') {
     ensure(typeof result.对白==='string'&&result.对白.length<=32)
     return {对白:result.对白.trim(),语气:result.语气,演法:text(result.演法,24)?result.演法:undefined,方案:ctx.允许请示&&Array.isArray(result.方案)?result.方案.slice(0,1):undefined}
   }
@@ -174,7 +174,7 @@ export async function troySpeech(key: string, input: unknown, signal: AbortSigna
   const speech={req_params:{
     speaker:'zh_male_'+voice.speaker+'_uranus_bigtts', text:input.对白,
     audio_params:{format:'mp3',sample_rate:24000,speech_rate:style.rate},
-    additions:JSON.stringify({context_texts:[cue]})
+    additions:JSON.stringify({context_texts:[cue],explicit_dialect:voice.accent||undefined})
   }}
   const raw=await post('https://openspeech.bytedance.com/api/v3/plan/tts/unidirectional',{
     'X-Api-Key':key,'X-Api-Request-Id':randomUUID(),'X-Api-Resource-Id':'seed-tts-2.0'
