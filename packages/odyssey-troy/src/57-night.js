@@ -200,7 +200,7 @@ function protester(b){
 ;
 // Terrace heights and landings are shared by movement, sight and mesh building.
 // n and e are offsets from the agora in the same units as the street plan.
-const terraces=[[374,494,.94],[808,913,1.38],[1226,1343,1.06],[1680,1818,2.08],[2060,2246,2.37]]
+const terraces=[[374,494,.94],[808,913,1.38],[1226,1343,1.06],[1680,1818,2.08],[1876,2026,1.94]]
 const stairLevel=(p,i)=>p.rise*((i+1)/p.steps-.5)+.034
 const rise=(v,a,b)=>Math.max(0,Math.min(1,(v-a)/(b-a)))
 // Raised western shelves, lower eastern gardens and a saddle through
@@ -355,6 +355,15 @@ function outerWard({i,j,n,e,solid,place,shade,fire,home,variant,k}){
       }
       lot('altar','演说台',-69,0,25,35,1.08,{cover:true})
       bush('议场侧草',-7,-151*k,27)
+    }else if(variant===3){
+      home(13,-63*k,87,71,'granary',side+'军粮石仓')
+      lot('cart','卸粮车',55,k*92,46,51,1.53,{cargo:0,cover:true})
+      bush('石仓荒草',-56,114*k)
+    }else if(variant===4){
+      screen('校场矮墙',66,0,19,127,1.64)
+      lot('targets','练箭草靶',-2,-27*k,24,95,2.19,{cover:true})
+      lot('rack','弓兵矛架',-79,73*k,18,54,1.86)
+      fire(n-74,e-121*k)
     }else if(variant%2===0){
       home(-12,59*k,84,75,'guardhouse',side+'山门值房')
       screen('守备折墙',16,-77*k,16,48,2.31)
@@ -372,25 +381,23 @@ function outerWard({i,j,n,e,solid,place,shade,fire,home,variant,k}){
       home(4,k*25,77,116,'megaron',j<0?'王后寝殿':'王家议堂')
       lot('statue','山城铜狮',-8,-133*k,24,25,3.3)
       fire(n+74,e-126*k,true);bush('神龛下的野草',-72,-112*k)
-    }else if(variant<3){
+    }else if(variant<2){
       // Two blind corners or a lit but direct outer lane.
       screen('内城挡墙',-61,k*71,22,92,2.16)
       screen('内城回廊',45,-k*77,22,83,2.58)
       lot('pillar','拴马石',61,102*k,16,17,1.5)
       bush('回廊芦草',-8,-136*k)
       place('pass',side+'折巷',n-7,e+15*k,{effect:'两道相错的墙之间可以横穿，能隔开追兵'})
+    }else if(variant===2||variant===3){
+      home(14,54*k,79,85,variant===2?'barrack':'megaron',variant===2?side+'屯兵所':side+'谒见厅')
+      lot(variant===2?'chariot':'statue',variant===2?'仪仗战车':'狮门铜卫',-41,-92*k,47,43,variant===2?1.96:3.58)
+      bush('石台后方',77,-110*k)
     }else{
       lot('cistern','高台蓄水池',0,-43*k,73,94,1.35,{cover:true})
       lot('willow','古柳',14,114*k,16,17,4,{opaque:false})
       bush('池边芦苇',-62,97*k,52)
       fire(n+78,e+44*k)
     }
-    return
-  }
-  if(i===5){
-    home(18,41*k,62,107,variant%2?'barrack':'granary',side+(variant%2?'城防营房':'军粮石仓'))
-    lot('crate','擂石堆',0,-124*k,49,34,1.73,{cover:true})
-    bush('石仓荒草',-78,114*k)
     return
   }
   // Smaller precincts break up long lines towards the perimeter. Object
@@ -420,6 +427,37 @@ function outerWard({i,j,n,e,solid,place,shade,fire,home,variant,k}){
       home(72,-35*k,67,101,'granary','商旅仓房')
       home(-82,67*k,58,76,'shop','石砌酒肆')
       cover();break
+    case 6:
+      lot('oven','蜂巢面包窑',75,78*k,65,67,3.27)
+      home(61,-94*k,78,52,'shop','麦饼铺')
+      lot('booth','麦饼货摊',-83,-39*k,37,85,2.43,{goods:4,cover:true})
+      fire(n-64,e+105*k);bush('麦秆堆',-134,66*k);break
+    case 7:
+      home(75,-31*k,61,109,'workshop','织毯坊')
+      lot('loom','染布木架',-34,32*k,19,106,2.88)
+      lot('weave','织布机',-107,-72*k,30,52,1.88)
+      bush('染布架背阴',-103,87*k);break
+    case 8:
+      lot('press','橄榄油榨坊',44,-64*k,83,82,3.1)
+      lot('urns','新油陶瓮',-89,69*k,33,61,1.58,{cover:true})
+      for(const a of [-1,1])lot('tree','橄榄树',78+a*59,105*k,15,15,3.7,{opaque:false})
+      bush('榨坊草丛',-110,-81*k);break
+    case 9:
+      home(77,51*k,65,88,'storehouse','车马行')
+      lot('chariot','双轮战车',-63,74*k,54,53,1.78,{cover:true})
+      lot('rack','备用矛架',54,-97*k,26,53,2.18)
+      lot('cart','车轮和木料',-71,-96*k,47,40,1.16,{cargo:1,cover:true})
+      fire(n+129,e-77*k);break
+    case 10:
+      lot('rotunda','九柱泉亭',-8,43*k,85,88,5.13,{cover:true})
+      lot('pool','月形浅池',-23,-101*k,54,36,.47,{opaque:false})
+      for(const a of [-1,1])lot('tree','柏树',a*118,-95*k,13,13,4.73,{opaque:false})
+      bush('泉边月桂',116,20*k);break
+    case 11:
+      home(44,-85*k,98,59,'home','酿酒人家')
+      lot('pergola','葡萄木架',27,91*k,106,51,2.65)
+      lot('urns','酒瓮',-111,-75*k,28,49,1.51,{cover:true})
+      bush('葡萄架背阴',-121,92*k);break
     default:
       lot('altar',side+'郊祭坛',32,0,56,85,1.9,{cover:true})
       for(const a of [-1,1]){
@@ -433,7 +471,7 @@ function outerWard({i,j,n,e,solid,place,shade,fire,home,variant,k}){
 
 // North is +x, east is +y. The district plan is the single source of truth
 // for models, collision boxes, guard sight, named destinations and navigation.
-const plaza={x:2100,y:764}, block=432, wardRadius=6, wall=wardRadius*block
+const plaza={x:2100,y:764}, block=432, wardRadius=5, wall=wardRadius*block
 const courtYaw=Math.PI/4
 const courtTilt=Math.sin(38*Math.PI/180)
 const citySpan=wall*2+384,cityPixels=citySpan/24,cityStart={x:plaza.x-citySpan/2,y:plaza.y-citySpan/2}
@@ -450,8 +488,8 @@ const fromCityPercent=p=>cityPoint((50-p[1])*percentStep,(p[0]-50)*percentStep)
 const cityZone=p=>{
   const n=p.x-plaza.x,e=p.y-plaza.y
   return Math.abs(n)<395&&Math.abs(e)<395?'木马广场':
-    Math.abs(e)>2240&&Math.abs(e)>Math.abs(n)?(e<0?'西城墙':'东城墙'):
-    n>2240?'北城墙':n>1804?'王宫台地':n>1360?'上城外院':n<-2280?'南城墙':
+    Math.abs(e)>wall-235&&Math.abs(e)>Math.abs(n)?(e<0?'西城墙':'东城墙'):
+    n>wall-235?'北城墙':n>1730?'王宫台地':n>1360?'上城外院':n<-wall+235?'南城墙':
     Math.abs(e)>1780?e<0?'西丘庄园':'东郊工坊':n<-1440?'下城商埠':Math.abs(e)<130?'祭祀大道':
     n>595?e<0?'军械区':'神庙区':n<-595?e<0?'陶工巷':'浴场区':e<0?'西市集':'东花园'
 }
@@ -465,6 +503,18 @@ function makeCity(seed,difficulty){
   const alt=planRandom(seed^0xc73ab1),flip=()=>alt()<.5?-1:1
   alt();alt()
   const variation={lower:flip()*64,upper:flip()*71,wall:flip(),grove:flip(),market:flip(),brazier:alt()<.5}
+  // Draw whole precincts without replacement. Prop selection uses its own
+  // stream, so changing a stall never changes a gate or a sentry.
+  const street=planRandom(seed^0x83da5a)
+  street();street()
+  function drawWard(count,base=0){
+    const bag=[]
+    return ()=>{
+      if(!bag.length)for(let k=0;k<count;k++)bag.push(base+k)
+      return bag.splice(Math.floor(street()*bag.length),1)[0]
+    }
+  }
+  const nextWard=drawWard(12),upper=drawWard(6),citadel=drawWard(6),inner=drawWard(6,6)
   const buildings=new Set(['home','shop','villa','barrack','workshop','granary','megaron','temple','guardhouse','portico','storehouse','tower','kiln','palace','wing','campanile'])
   const place=(kind,type,n,e,extra={})=>{
     const p={kind,type,key:'城'+(places.length+1),...cityPoint(n,e),...extra}
@@ -503,7 +553,7 @@ function makeCity(seed,difficulty){
   rnd();rnd()
   const [nx,ny,face]=[[1,0,'北'],[0,1,'东'],[-1,0,'南'],[0,-1,'西']][seed&3]
   const angle=Math.atan2(ny,nx)
-  const gx=block*pick(ny?[-4,-3,-2,-1,0,1,2]:[-4,-3,-2,-1,0,1,2,3,4])
+  const gx=block*pick(ny?[-3,-2,-1,0,1,2]:[-3,-2,-1,0,1,2,3])
   const sector=Math.sign(gx)*Math.floor((Math.abs(gx)/block+1)/3)
   const sectorName=face+'墙'+(ny?['南段','中段','北段']:['西段','中段','东段'])[sector+1]
   const gate=place('gate',face+'城门',nx?nx*(wall-35):gx,ny?ny*(wall-35):gx,
@@ -528,6 +578,7 @@ function makeCity(seed,difficulty){
   // Central square has open approach roads, four very different exits and
   // a safe dismount apron. No sentry spawns inside the horse's shadow.
   const horse=solid('horse','木马',60,0,60,148,8,{cover:true})
+  const trade=Math.floor(street()*4)
   for(const k of [-1,1]){
     fire(188,k*183,true);fire(-184,k*269)
     solid('statue','青铜立像',221,291*k,32,30,3.55)
@@ -537,13 +588,17 @@ function makeCity(seed,difficulty){
     shade('廊下阴影',95,k*362,52)
     solid(k<0?'storehouse':'guardhouse',k<0?'酒商仓房':'东门值房',-19,k*343,58,44,k<0?4.05:4.21,{cover:true,corner:k,hue:k<0?'umber':'ochre'})
     shade(k<0?'酒瓮后方':'值房侧巷',-32,k*271,37)
+    const goods=(trade+(k===1?2:0))%4
+    if(k===variation.market)solid('booth',['香料小摊','织毯摊','无花果摊','鱼贩摊'][goods],133,k*300,35,57,2.43,{goods,cover:true})
+    else if(trade%2)solid('loom','晾彩布的木架',135,k*306,18,59,2.72,{cover:true})
+    else solid('counter','献祭果品台',128,k*312,30,51,1.21,{goods:2,cover:true})
     for(const side of [-1,1])
       solid('tree','柏树',side*274,k*261,13,14,3+rnd()*1.8,{opaque:false})
   }
   solid('fountain','双狮喷泉',302,0,48,66,1.62)
   place('triumph','日轮凯旋门',313,0,{effect:'喷泉两侧有拱道，可通往上城'})
   for(const k of [-1,1])solid('pier','凯旋门石墩',313,k*146,16,14,4.84)
-  solid('cart','旧木车',-316,-156,31,57,1.25,{cover:true})
+  solid('cart','旧木车',-316,-156,31,57,1.25,{cover:true,cargo:trade})
   solid('urns','陶罐堆',-321,143,26,34,1.17,{cover:true})
   clue(338,-291);clue(-362,310)
   bell(510,36);bell(-572,-404);bell(853,-778);bell(847,821)
@@ -557,13 +612,13 @@ function makeCity(seed,difficulty){
   })
   const station=stations[sector+1]
   const approach=gatePoint(gate,364)
-  for(const e of [-1296,0,1296])bell(1833,e-37)
+  for(const e of [-1296,0,1296])if(nx!==1||gx!==e)bell(1833,e-37)
   bell(...court(441,98))
   const baseColours=['umber','ochre','lime','ivory','rose']
   for(let i=-wardRadius;i<wardRadius;i++)for(let j=-wardRadius;j<wardRadius;j++){
     const n=(i+.5)*block,e=(j+.5)*block
     if(Math.abs(i+.5)<1&&Math.abs(j+.5)<1)continue
-    const sector=cityZone(cityPoint(n,e)),corner=j%2===0?1:-1
+    const sector=cityZone(cityPoint(n,e)),corner=flip()
     const lateral=(e-gate.y+plaza.y)*nx-(n-gate.x+plaza.x)*ny
     const nearGate=n*nx+e*ny>wall-block&&Math.abs(lateral)<block
     const home=(a,d,w,h,kind='home',type='民宅')=>solid(kind,type,n+a,e+d,w,h,2.25+rnd()*2.5,
@@ -579,8 +634,7 @@ function makeCity(seed,difficulty){
       continue
     }
     if(i>=3||i<-4||j<-4||j>=4){
-      const pattern=(Math.floor(rnd()*6)+i+6+3*(j+6))%6
-      const variant=i===-wardRadius&&Math.abs(j+.5)>5&&pattern===4?1:pattern
+      const variant=i===4?citadel():i===3?upper():nextWard()
       outerWard({i,j,n,e,solid,place,shade,fire,home,variant,k:flip()})
       continue
     }
@@ -622,6 +676,12 @@ function makeCity(seed,difficulty){
       fire(n-121,e+92,true)
       continue
     }
+    // These six inner courtyards always host distinct trades, with new
+    // entrances and cover each run. Keep all four exits of the horse clear.
+    if(i===-1&&(j===-3||j===2)||i===0&&j===2||i===1&&j===1||i===-2&&j===-2||i===-3&&j===0){
+      outerWard({i,j,n,e,solid,place,shade,fire,home,variant:inner(),k:flip()})
+      continue
+    }
     if(cityDistricts({solid,place,shade,fire,garden,home,variation,corner,n,e,i,j}))continue
     if(i===2&&j===1||i===1&&j===3){
       solid('temple',i===2?'雅典娜神庙':'日神殿',n+22,e,107,139,5.6,{hue:'ivory'})
@@ -632,6 +692,8 @@ function makeCity(seed,difficulty){
       solid('guardhouse','城防值房',n-82,e-83,55,60,3.18,{corner,hue:'umber'})
       solid('crate','箭箱',n-112,e+74,27,43,1.33,{cover:true})
       shade('帐后阴影',n-45,e+49,42)
+    }else if((i===-4||j===-4||i===2&&j===3)&&street()<.72){
+      outerWard({i,j,n,e,solid,place,shade,fire,home,variant:nextWard(),k:flip()})
     }else if(sector==='西市集'&&j!==-4){
       home(59,-21,74,117,'storehouse','果商库房')
       solid('counter','陶器货台',n-87,e+53,34,78,1.4)
@@ -686,15 +748,17 @@ function makeCity(seed,difficulty){
   // Offset access gaps on the terrace cut the straight avenues. The
   // eastern/western switchback and the two unguarded sally stairs vary.
   const passages=new Set([-4,-2,2,4,variation.wall,variation.wall===1?-3:3])
+  if(nx===1)passages.add(gate.lane)
   for(let j=-wardRadius;j<wardRadius;j++){
     const west=j*block+(passages.has(j)?74:0),east=(j+1)*block-(passages.has(j+1)?74:0)
     solid('curtain','宫城内墙',1654,(west+east)/2,18,(east-west)/2,3.24,
       {cover:true,effect:'不能直穿，要从两侧的列柱山门或暗阶绕行'})
   }
   for(const [i,[a,b,rise]] of terraces.entries()){
-    const lanes=i===3?[...passages]:i===4?[-5,-3,-1,0,1,3,5]:i===0?[-2,-1,0,1,2]:[-3,-2,-1,0,1,2,3]
+    const lanes=i===3?[...passages]:i===4?[-4,-3,-1,0,1,3,4]:i===0?[-2,-1,0,1,2]:[-3,-2,-1,0,1,2,3]
     for(const lane of lanes){
       const e=lane*block,n=(a+b)/2
+      if(i===4&&nx===1&&e===gx)continue
       const name=(lane<0?'西':lane>0?'东':'')+['广场石阶','神庙长阶','上城阶梯',Math.abs(lane)===4?'背阴暗阶':'宫城山门','王宫大阶'][i]
       const carved=i===3&&Math.abs(lane)!==4
       place('stair',name,n,e,{rise,steps:Math.ceil(rise/.17),r:(b-a)/2,width:carved?61:i===4?54:41,carved,
@@ -745,10 +809,7 @@ function makeCity(seed,difficulty){
     const side=k<0?'西':'东'
     post('patrol',side+'营巡夜人',1295,k*1296,Math.PI,[[1297,k*951],[1293,k*1603]])
     post('watch',side+'石阶卫兵',1899,k*864,Math.PI,[],{sweep:1.33})
-    post('patrol',side+'宫城巡卫',2155,k*892,k*1.54,[[2157,k*1690]])
-    post('watch',side+'瓮城门卫',2259,-k*2090,0,[],{sweep:1.8})
-    post('patrol',side+'丘巡兵',-1296,k*2020,0,[[-1728,k*2160],[-2157,k*2160]])
-    if(difficulty>0)post('bow',side+'高廊弓手',2199,k*1600,Math.PI,[],{sweep:1.29})
+    post('patrol',side+'丘巡兵',-1296,k*1708,0,[[-1728,k*1728],[-2048,k*1728]])
   }
   post('patrol','中营值夜官',1433,0,Math.PI,[[1303,0],[1297,331],[1297,-330]])
   post('shield','宫墙守将',1961,0,Math.PI,[],{sweep:1.56})
@@ -851,6 +912,15 @@ class CityPaths{
         this.neighbors[i].push(v);this.neighbors[v].push(i)
       }
     }
+    // A little space between two walls may fit a person but have no
+    // entrance. Only offer routes and doorways on the plaza's street network.
+    const queue=[this.closest(cityPoint(-146,0))]
+    if(queue[0]===-1)return
+    this.safe[queue[0]]=2
+    for(let i=0;i<queue.length;i++)for(const v of this.neighbors[queue[i]]){
+      if(this.safe[v]===1){this.safe[v]=2;queue.push(v)}
+    }
+    for(let i=0;i<totalCells;i++)this.safe[i]=+(this.safe[i]===2)
   }
   ray(x,y,tx,ty,pad=0,eyes=true,ignore=null,impact=null){
     const dx=tx-x,dy=ty-y
@@ -888,7 +958,7 @@ class CityPaths{
     if(!surface&&hit.block){
       const p=hit.block
       const door=p.door&&Math.hypot(u.x+dx*q-p.door.x,u.y+dy*q-p.door.y)<32
-      surface=door||['horse','cart','crate','counter'].includes(p.kind)?'wood':
+      surface=door||['horse','cart','crate','counter','booth','loom','weave','targets','pergola','chariot','rack'].includes(p.kind)?'wood':
         p.kind==='statue'||p.kind==='votive'?'metal':p.kind==='urns'?'clay':'masonry'
     }
     q=Math.min(1,q)
@@ -1364,7 +1434,15 @@ function estimateSound(b,v,p,d,obstructed){
   const error=Math.sin(v.guardPhase+Math.floor(b.t/2))*(obstructed?.32:.08)
   const angle=watchBearing(v,p)+error
   const range=obstructed?Math.min(180,d*.67):Math.min(d,d*.94+6)
-  return b.trip.paths.walkable(watchPoint(v,range,angle))
+  const paths=b.trip.paths
+  if(!obstructed)return paths.walkable(watchPoint(v,range,angle))
+  // Snapping a muffled noise inside a house to the nearest street cell
+  // can put it right on the unseen caller. Investigate from this side.
+  for(const r of [range,range*.56])for(const arc of [0,.53,-.53,1,-1,1.42,-1.42]){
+    const q=watchPoint(v,r,angle+arc)
+    if(paths.free(q)&&!paths.blocked(v,q,v.perch?0:13))return q
+  }
+  return paths.walkable(v,14)
 }
 function hearDistrict(b,p,radius,kind,line){
   const t=b.trip
@@ -2494,6 +2572,7 @@ function watchCue(b,v){
   if(v.quarry&&v.patrol.awake&&b.t-v.alertAt<2.4&&t.eyes(v,v.quarry))
     return cityRange(v,v.quarry)<82?'halt':'contact'
   if(v.quarry||v.patrol.awake||v.alarmJob||v.relayJob)return
+  if(v.clue?.kind==='市民报信'&&b.t-v.clue.at<1.5)return 'reply'
   if(v.clue?.kind==='跟踪最后目击'&&b.t-v.lastSeenAt<4.6)return 'lost'
   if(m?.respond&&b.tick-m.tick<105&&v.clue&&v.clue.role!=='守望')return 'reply'
   if(!t.contact&&v.clue&&b.t-v.clue.at<1.4&&audibleClues.has(v.clue.kind))
@@ -2540,7 +2619,7 @@ function updateGuardVoices(b){
   const canHear=u=>earshot(t,v,u,radius)
   v.saidAfter=b.t+(loud?6:9);v.calledLoud=loud
   if(key==='help'||key==='arrow')v.distressAfter=b.t+6
-  if(answer)v.mind.message.respond=false
+  if(answer&&v.mind.message)v.mind.message.respond=false
   v.lastLine=line
   t.guardSpoken??={}
   t.guardSpoken[key]=b.t+(loud?8:13)
@@ -3809,6 +3888,7 @@ function checkWinches(b,crew){
 
 
 
+
 const cDist=cityRange
 const approachGuard=(a,b)=>Math.atan2(b.y-a.y,b.x-a.x)
 const guardFront=(v,u)=>Math.cos(v.angle-approachGuard(v,u))
@@ -3906,6 +3986,8 @@ class NightRaid extends Expedition{
       b.alive[1]++
     })
     this.lamps=this.map.fires
+    this.civilReports=0;this.civilReportAt=-300
+    this.citizens=populateStreets(this,b.seed)
   }
   place(u,p,angle){
     Object.assign(u,{x:p.x,y:p.y,px:p.x,py:p.y,tx:p.x,ty:p.y,anchorX:p.x,anchorY:p.y,
@@ -5255,7 +5337,7 @@ function raidState(t){
 }
 function raidBrief(b,side,chosen){
   const t=b.trip,team=t.crew.filter(v=>v.hp>0),defense=t.guards.filter(v=>v.hp>0)
-  const common={场景:'夜袭特洛伊',秒:Math.floor(b.t),地图:'左上[0,0]，右下[100,100]，北上东右。每格约52步。中央木马[50,49]。'}
+  const common={场景:'夜袭特洛伊',秒:Math.floor(b.t),地图:'左上[0,0]，右下[100,100]，北上东右。每格约'+Math.round(wall/50)+'步。中央木马[50,49]。'}
   if(side){
     const scouts=defense.filter(v=>v.patrol.awake||v.clue)
     const witnesses=team.filter(u=>scouts.some(v=>t.eyes(v,u)))
@@ -5277,6 +5359,8 @@ function raidBrief(b,side,chosen){
       位置关系:u.motion?.spec.mount?{挂点:u.motion.spec.mount,参照:u.motion.spec.target.name,已靠近:!!u.motion.attached}:undefined,正在承载:u.rider?.name,
       自主判断:u.duty?.why,临场反应:u.caution||undefined})),
     眼前敌情:[...t.seen].filter(v=>v.hp).map(v=>[v.spawn,v.name,v.type,cityPercent(v),'面朝'+lookDirection(v),stanceName(v),raidHealth(v)]),
+    眼前市民:t.citizens.filter(c=>c.visible&&c.mode!=='hidden').map(c=>[cityPercent(c),
+      c.mode==='warn'?'正向卫兵报信':c.mode==='report'?'跑去找卫兵':c.mode==='idle'?'在街上':c.mode==='startled'?'受惊':'逃向屋内']),
     地标格式:'编号、类型、横、纵、用途。编号是字符串。标明可由门口进入的才可以入屋。草丛是潜伏地标。',地标:points.map(p=>[p.key,p.type,...cityPercent(p),p.effect||(p.cover?'可遮挡':'')])}}
   if(chosen&&!chosen.side){
     if(chosen.hp>0)context.选中=['希腊小队',chosen.serial,chosen.name,cityPercent(chosen)]
@@ -5415,6 +5499,7 @@ function skirtPatrol(b,u,destination,visible){
   if(best){u.detour=best;return best.next}
 }
 ;
+
 
 
 
@@ -6621,6 +6706,7 @@ class Battle {
       if(this.t-this.trip.openedAt>3.5)this.winner=0
       return
     }
+    if(this.city)stepCitizens(this,DT)
     if(this.trip&&this.tick%6===0){this.trip.update(this);reconsider(this)}
     if(this.winner!==null)return
     this.index()
@@ -8308,6 +8394,7 @@ function speechFacts(b,u){
   if(!seen.length)facts.push('视野内没有守军')
   if(t.guards.some(g=>g.quarry===u&&g.hp&&t.eyes(g,u)))facts.push('本人暴露')
   if(t.lastReport>=0&&b.t-t.lastReport<6)facts.push('警钟刚响')
+  if(b.t-t.civilReportAt<4&&u.mind.events.some(e=>e.kind==='市民报信'&&b.tick-e.tick<120))facts.push('市民刚向守卫报信')
   if(t.gateKnown)facts.push('城门已确认')
   if(t.fallen.length)facts.push('同伴阵亡')
   return facts
@@ -8333,6 +8420,7 @@ function eventCurrent(b,u,e){
     case '发现岗哨':return target&&t.sees(u,target)
     case '哨兵起疑':return u.spotted>0&&u.spotted<1&&!t.contact
     case '守卫报信':return target?.alarmJob&&t.sees(u,target)
+    case '市民报信':return b.t-t.civilReportAt<4&&target?.hp>0&&t.sees(u,target)
     case '警钟响起':return t.bellsRung>0&&b.t-t.lastReport<5
     case '藏身处暴露':case '守军搜屋':return u.inside&&t.guards.some(g=>g.hp&&g.doorWatch?.room===u.inside)
     case '被搜出':return u.order?.kind==='exit'&&u.revealedUntil>b.t
@@ -8376,6 +8464,7 @@ function groundedLine(b,u,line,evidence){
     }
     if(/(?:我|俺)?正(?:在|给).{0,6}(包扎|上药|止血|疗伤)/.test(s)&&!dressing(u))return false
     if(/(?:警?钟|铃铛)(?:已经|又|刚|声)?响(?:了|起来)|(?:敲|摇)响(?:了)?警钟/.test(s)&&!t.bellsRung)return false
+    if(/(?:平民|市民|百姓|居民).{0,6}(?:报了信|报信了|告了密|告密了)/.test(s)&&!t.civilReports)return false
     if(/(?:发现|找到|看见|瞧见|确认)(?:了)?(?:斯开亚|城)门|城门(?:在|就在|找到了)/.test(s)&&!t.gateKnown)return false
     if(/城门(?:已|已经|打开|开了)|门开了/.test(s)&&!t.open)return false
     if(/(?:看见|看到|瞧见|瞅见|发现)(?:了|有)?(?:哨兵|守军|敌人|巡逻兵|守卫)|(?:前面|前头|后面|那边|这边|附近)有(?:人|敌|守军|哨兵)/.test(s)&&
@@ -9125,6 +9214,182 @@ function fieldReactions({requestLine,voice,caption}){
     react(b,u,e)
   }
   return {tick,clear}
+}
+;
+
+
+
+// Residents share the street grid and doorways. They aren't soldiers,
+// cannot be selected as targets and never grant sight to either army.
+function populateStreets(t,seed){
+  let state=seed^0x38f3c4
+  const roll=()=>{state=(Math.imul(1664525,state)+1013904223)>>>0;return state/4294967296}
+  const people=[],population=42
+  const clear=q=>t.paths.free(q,18)&&t.paths.closest(q,true)>=0&&
+    !t.crew.some(u=>cityRange(q,u.home)<205)&&!t.guards.some(v=>cityRange(q,v)<44)
+  function add(p,runner,stall=false){
+    if(!clear(p)||people.some(c=>cityRange(p,c)<62))return
+    const i=people.length,phase=roll()*Math.PI*2
+    let end=p
+    for(let n=0;n<10;n++){
+      const a=roll()*Math.PI*2,d=(stall?36:75)+roll()*(stall?34:86)
+      const q={x:p.x+Math.cos(a)*d,y:p.y+Math.sin(a)*d}
+      if(clear(q)&&!t.paths.blocked(p,q,15)){end=q;break}
+    }
+    people.push({id:10000+i,x:p.x,y:p.y,px:p.x,py:p.y,origin:p,end,runner,
+      // Keep at least the route planner's 12-unit clearance even on
+      // shortcuts. A messenger may have to replan halfway round a corner.
+      look:(i+seed%6+6)%6,size:.86+.16*roll(),radius:13,angle:phase,phase,walk:phase,speed:0,
+      pace:79+20*roll(),waitUntil:roll()*3,mode:'idle',alertAt:-99})
+  }
+  // The last vendors are packing up near the four exits. Leave the
+  // dismount area clear even as they run their normal errands.
+  add(cityPoint(-353,42),true,true)
+  add(cityPoint(-354,-65),false,true)
+  add(cityPoint(198,-230),false,true)
+  add(cityPoint(233,95),true,true)
+  // Reserve room for ordinary households. A busy market on the first
+  // edge of the generated map shouldn't empty the other neighbourhoods.
+  const trades=new Set(['booth','loom','press','counter','chariot','oven','pergola','rotunda','cistern','shop','tiers'])
+  const stalls=t.map.places.filter(p=>trades.has(p.kind))
+  while(stalls.length&&people.length<population-14){
+    const p=stalls.splice(Math.floor(roll()*stalls.length),1)[0]
+    add({x:p.x+(roll()<.5?1:-1)*(p.hx+36),y:p.y},roll()<.28,true)
+  }
+  const homes=t.map.rooms.filter(h=>h.door&&!h.royal&&h.kind!=='tower')
+  while(homes.length&&people.length<population){
+    const {door:d}=homes.splice(Math.floor(roll()*homes.length),1)[0]
+    add({x:d.x+d.nx*34,y:d.y+d.ny*34},roll()<.3)
+  }
+  return people
+}
+
+function witness(b,c){
+  const t=b.trip
+  for(const u of t.crew){
+    if(!u.hp||u.inside||t.concealed(u,c))continue
+    const d=cityRange(c,u),striking=b.t-u.lastAttack<1.25
+    const range=striking?292:u.sprinting?245:u.terrain?.lit?198:u.sneak?138:176
+    if(d>range)continue
+    const front=(u.x-c.x)*Math.cos(c.angle)+(u.y-c.y)*Math.sin(c.angle)
+    if(d>74&&!striking&&front<d*.12)continue
+    if(!t.blocked(c,u))return u
+  }
+}
+
+const availableGuard=v=>v?.hp>0&&!v.inside&&!v.perch&&!v.patrol.awake&&!v.alarmJob&&!v.relayJob
+// A crowd at a single corner raises one alarm. A sighting in a different
+// ward (for example by a detached scout) can still reach its own patrol.
+const reportedNearby=(t,c)=>t.time-t.civilReportAt<6&&
+  t.citizens.some(o=>o.toldAt>t.time-6&&cityRange(o.sighting,c.sighting)<280)
+function messengerTarget(t,c){
+  if(!c.runner||reportedNearby(t,c))return
+  let best=830,choice
+  for(const v of t.guards){
+    if(!availableGuard(v)||t.citizens.some(o=>o!==c&&o.guard===v))continue
+    // Head for the post if the patrol is out of sight. Don't track a
+    // moving guard through a wall.
+    const p=t.blocked(c,v)?v.post.at:v
+    const score=cityRange(p,c)+(t.paths.blocked(c,p,11)?115:0)
+    if(score<best&&cityRange(p,v)<175){choice={guard:v,destination:{x:p.x,y:p.y}};best=score}
+  }
+  return choice
+}
+
+function seekDoor(t,c){
+  c.guard=null;c.route=null;c.mode='flee'
+  let best=Infinity
+  for(const house of t.map.rooms){
+    const d=house.door
+    if(!d||d===c.avoid)continue
+    const distance=cityRange(d,c)
+    if(distance>=best)continue
+    const danger=house.busy||t.crew.some(u=>u.hp&&!u.inside&&cityRange(u,d)<76&&!t.blocked(c,u))
+    const score=distance+(danger?258:0)+(t.paths.blocked(c,d,11)?169:0)+
+      (house.kind==='tower'||house.royal?180:0)+t.citizens.filter(a=>a!==c&&a.destination===d).length*73
+    if(score<best){c.destination=d;best=score}
+  }
+}
+
+function warnGuard(b,c){
+  const t=b.trip,v=c.guard
+  if(cityRange(c,v)>57||t.blocked(c,v))return false
+  // Only the last sighting is passed on, never a live link to the
+  // player. The guard needs line of sight to start an actual pursuit.
+  if(!t.investigate(b,v,c.sighting,'市民报信',3))return false
+  t.civilReports++;c.toldAt=t.civilReportAt=b.t
+  t.confirmedAt=b.t
+  t.alarm=Math.min(1,t.alarm+.075)
+  v.alertAt=b.t;v.exclaimUntil=b.t+.56
+  const ally=t.crew.find(a=>!a.hero&&t.sees(a,v)&&cityRange(a,c)<a.eye&&!t.blocked(a,c))
+  if(ally)noteScene(b,ally,'市民报信',bearingFrom(ally,v)+'边有市民向守卫报了信',3,v)
+  c.mode='warn';c.waitUntil=b.t+.58
+  c.angle=Math.atan2(v.y-c.y,v.x-c.x)
+  return true
+}
+
+function noticeStreet(b,c){
+  const t=b.trip
+  if(c.mode==='idle'){
+    const u=witness(b,c)
+    if(u){
+      c.alertAt=b.t;c.sighting={x:u.x,y:u.y}
+      c.mode='startled';c.waitUntil=b.t+.34
+      c.angle=Math.atan2(u.y-c.y,u.x-c.x)
+      c.destination=null
+    }else if(!c.destination&&b.t>=c.waitUntil)c.destination=cityRange(c,c.origin)<8?c.end:c.origin
+  }else if(c.mode==='startled'&&b.t>=c.waitUntil){
+    const task=messengerTarget(t,c)
+    if(task){Object.assign(c,task);c.mode='report'}
+    else seekDoor(t,c)
+  }else if(c.mode==='report'){
+    const v=c.guard
+    if(!availableGuard(v)||b.t-c.alertAt>11||reportedNearby(t,c))seekDoor(t,c)
+    else if(warnGuard(b,c))return
+    else if(!t.blocked(c,v))c.destination={x:v.x,y:v.y}
+    else if(cityRange(c,c.destination)<16)seekDoor(t,c)
+  }else if(c.mode==='warn'&&b.t>=c.waitUntil)seekDoor(t,c)
+}
+
+function stepCitizens(b,dt){
+  const t=b.trip
+  for(const c of t.citizens){
+    if(c.mode==='hidden')continue
+    c.px=c.x;c.py=c.y;c.speed=0
+    if(c.mode==='enter'){
+      const d=c.destination,f=Math.min(1,(b.t-c.entered)/.41)
+      c.x=c.fromX+(d.lip.x-d.nx*9-c.fromX)*f
+      c.y=c.fromY+(d.lip.y-d.ny*9-c.fromY)*f
+      c.walk+=dt*11;c.speed=70
+      if(f>=1){c.mode='hidden';c.destination=null}
+      continue
+    }
+    if((b.tick+c.id)%5===0){
+      c.visible=t.crew.some(a=>a.hp&&!a.inside&&cityRange(c,a)<a.eye&&!t.blocked(c,a))
+      noticeStreet(b,c)
+    }
+    const dest=c.destination
+    if(!dest||c.mode==='warn')continue
+    const d=cityRange(c,dest)
+    if(c.mode==='idle'&&d<5){c.waitUntil=b.t+2.2+c.phase*.61;c.destination=null;continue}
+    if(c.mode==='flee'&&d<6){
+      c.mode='enter';c.entered=b.t;c.fromX=c.x;c.fromY=c.y
+      c.angle=Math.atan2(-dest.ny,-dest.nx)
+      if(c.visible)dest.opened=b.t
+      continue
+    }
+    if(c.mode==='report'&&d<13)continue
+    const p=c.mode==='idle'?dest:t.paths.route(b,c,dest)
+    const len=cityRange(c,p)
+    if(len<.1){
+      c.avoid=dest;seekDoor(t,c)
+      continue
+    }
+    const step=Math.min(len,(c.mode==='idle'?23:c.pace)*dt)
+    c.angle=Math.atan2(p.y-c.y,p.x-c.x)
+    c.x+=Math.cos(c.angle)*step;c.y+=Math.sin(c.angle)*step
+    c.speed=step/dt;c.walk+=step/(6.4*c.size)
+  }
 }
 ;
 // Text is display-only. Suggested actions must be previewed and approved separately.
@@ -10380,6 +10645,7 @@ function sculpt() {
  makeProps()
  function piece(name,fn) {cast[name]=new PartBatch(fn,(name==="foot"||name==="arm")?1160:580)}
  const iron=C(0x707b8a),skin=C(0xb87849)
+ sculptResidents(piece,skin)
  piece('foot',s=>{
   s.cyl(.106,.42,0,-.2,0,leather,{rt:1.3})
   s.cyl(.13,.21,0,-.28,0,bronze,metal)
@@ -11776,6 +12042,246 @@ function merchantHouse(p,rng){
   return s
 }
 
+// Market goods, shop tools and civic buildings use the same stone, cloth
+// and fired clay as the main monuments and are batched by street corner.
+const madder=C(0xa44535),saffron=C(0xdea14d),verdigris=C(0x3d8077),indigo=C(0x535775)
+function fruitBasket(s,x,y,z,hue,loaf=false){
+  s.cyl(.279,.27,x,y+.135,z,bronze,{rt:1.27,n:8,l:L_THATCH})
+  s.cyl(.374,.066,x,y+.263,z,saffron,{n:8})
+  s.cyl(.338,.042,x,y+.296,z,wood)
+  for(let i=0;i<6;i++){
+    const a=i*TAU/5
+    s.ico(loaf?.156:.119,x+(i===5?0:.204)*Math.sin(a),y+(i===5?.461:.347),z+(i===5?0:.204)*Math.cos(a),
+      mulC(hue,i%2===0?.82:1.19),{d:0,sc:loaf?[1.32,.68,.74]:[1,1,1]})
+  }
+}
+function loadCart(s,p,w,d){
+  const kind=p.cargo??0
+  if(kind===0){
+    for(const k of [-1,1]){
+      s.box(w*.406,.541,d*.772,k*w*.22,1.362,0,C(0xb07b32),{l:L_THATCH})
+      s.box(w*.415,.586,.069,k*w*.22,1.362,0,wood)
+    }
+  }else if(kind===1){
+    for(let j=0;j<5;j++){
+      const x=j<3?(j-1)*.44:(j-3.5)*.44
+      s.cyl(.219,d+.18,x,j<3?1.35:1.69,0,j%2?umber:bronze,{r:[HPI,0,0],l:L_WOOD})
+    }
+  }else if(kind===2){
+    for(const k of [-1,0,1])amphora(s,k*w*.294,1.13,0,k?.96:1.31)
+  }else{
+    for(const k of [-1,0,1])fruitBasket(s,k*w*.294,1.133,0,[madder,saffron,C(0x889744)][k+1])
+  }
+}
+function awning(s,w,d,h,accent){
+  for(const k of [-1,1]){
+    for(const f of [-1,1])s.cyl(.058,h+.185,k*w*.46,(h+.185)*.5,f*d*.41,wood,timber)
+    s.box(w+.12,.102,.102,0,h,k*d*.41,bronze,timber)
+  }
+  const span=d*.53,panels=9
+  for(let j=0;j<panels;j++){
+    const x=w*(j-4)/panels,tint=j%2?bone:accent
+    for(const k of [-1,1]){
+      s.box(w/panels+.008,.074,span*1.078,x,h+span*.186,k*span*.5,tint,{r:[k*.355,0,0],l:L_CLOTH})
+      s.box(w/panels-.024,j%2?.2:.295,.064,x,h-.102,k*span,tint,{l:L_CLOTH,sway:.31})
+    }
+  }
+  s.cyl(.056,w+.25,0,h+span*.394,0,wood,{r:[0,0,HPI],l:L_WOOD})
+}
+function marketBooth(s,p,w,d){
+  const hue=[madder,indigo,saffron,verdigris,C(0x9c6535)][p.goods]
+  awning(s,w,d,2.24,hue)
+  s.box(w*.87,.775,d*.61,0,.393,0,wood,timber)
+  s.box(w*.892,.087,d*.66,0,.825,0,bronze,timber)
+  for(const k of [-1,1]){
+    s.box(w*.45,.581,.042,-w*.123,.583,k*d*.314,hue,{l:L_CLOTH})
+    s.box(w*.45,.081,.049,-w*.123,.361,k*d*.317,bone)
+    s.cyl(.033,.379,k*w*.427,2.04,.52,bronze)
+    s.ico(.121,k*w*.427,1.828,.52,C(0xffb74c),{sc:[1,1.43,1],emis:1.43})
+  }
+  for(let j=-1;j<=1;j++){
+    const x=j*w*.273
+    if(p.goods===0){
+      s.cyl(.366,.21,x,.96,0,bronze,{rt:1.13,n:10})
+      s.cone(.39,.317,x,1.224,0,[clay,saffron,madder][j+1])
+    }else if(p.goods===1){
+      for(const k of [-1,1])s.cyl(.243,d*.596,x,1.124+k*.199,0,[madder,indigo,verdigris][j+1],{r:[HPI,0,0],l:L_CLOTH})
+    }else if(p.goods===3){
+      for(let i=0;i<3;i++){
+        s.ico(.148,x+.22*(i-1),.972,0,C(0x95babc),{sc:[.58,.64,2.37],d:1})
+        s.cone(.093,.188,x+.22*(i-1),.98,.37,basalt,{r:[-HPI,0,0]})
+      }
+    }else fruitBasket(s,x,.864,0,p.goods===4?saffron:j?C(0x839154):C(0xae644a),p.goods===4)
+  }
+}
+function streetCraft(s,p,rng){
+  const w=p.hy*unit*2,d=p.hx*unit*2
+  switch(p.kind){
+    case 'booth':marketBooth(s,p,w,d);break
+    case 'counter':{
+      if(p.type==='陶器货台'||p.type==='坯陶台')return false
+      s.box(w,.71,d,0,.365,0,umber,timber)
+      s.box(w+.13,.146,d+.12,0,.781,0,bronze,timber)
+      s.box(w*.35,.046,d+.19,0,.876,0,verdigris,{l:L_CLOTH})
+      for(const k of [-1,0,1]){
+        const x=k*w*.29,z=-k*d*.18
+        if(p.type==='青铜器货台'){
+          s.cyl(.209,.281,x,1.053,z,bronze,{rt:1.68,n:10,l:L_METAL})
+          s.cyl(.369,.057,x,1.216,z,brass,{n:10,l:L_METAL})
+          s.cyl(.316,.064,x,1.23,z,dark,{n:10})
+        }else if(p.type==='橄榄货台')fruitBasket(s,-z,.904,x,k?C(0x657431):C(0x553445))
+        else fruitBasket(s,x,.904,z,k?C(0x8c993d):C(0xac3832))
+      }
+      break
+    }
+    case 'targets':{
+      for(const i of [-1,0,1]){
+        const x=i*w*.34
+        for(const k of [-1,1])beam(s,[x+.51*k,0,.17],[x,1.73,-.06],.076,wood)
+        for(const [r,z,hue] of [[.738,0,saffron],[.589,.112,bone],[.417,.146,madder],[.239,.181,bone],[.12,.202,madder]])
+          s.cyl(r,z?.057:.22,x,1.329,z,hue,{r:[HPI,0,0],n:12,l:L_THATCH})
+        const y=1.15+rng()*.45
+        beam(s,[x,y,.18],[x+.145,y+.031,.787],.023,wood)
+        s.box(.108,.048,.13,x+.148,y+.04,.78,bone)
+      }
+      break
+    }
+    case 'rotunda':{
+      for(const [r,y,h,c] of [[2.73,.16,.38,basalt],[2.57,.406,.14,stone],[2.4,.552,.16,bone],
+        [2.49,3.52,.246,limestone],[2.62,3.7,.161,bone],[2.7,3.85,.14,bronze]])
+        s.cyl(r,h,0,y,0,c,{n:18,l:L_MASON})
+      s.cyl(1.65,.393,0,.826,0,limestone,{n:16})
+      s.cyl(1.51,.08,0,1.027,0,verdigris,{n:16,emis:.18})
+      s.cyl(.354,1.326,0,1.67,0,brass,{rt:.564})
+      s.cyl(.451,.326,0,2.395,0,bronze,{rt:2.171})
+      for(let i=0;i<9;i++){
+        const a=(i+.5)*TAU/9,x=Math.sin(a),z=Math.cos(a)
+        column(s,x*2.14,.632,z*2.14,.163,2.816)
+        if(!(i%3))beam(s,[x*.883,2.5,z*.883],[x*1.198,1.057,z*1.198],.039,C(0x90ccc2),{emis:.32})
+        beam(s,[0,5.094,0],[x*2.74,3.956,z*2.74],.064,brass,metal)
+      }
+      s.cone(2.803,1.22,0,4.505,0,C(0x41776e),{n:18,l:L_METAL})
+      s.ico(.143,0,5.181,0,brass)
+      break
+    }
+    case 'oven':{
+      s.cyl(1.856,.64,0,.312,0,basalt,{n:12,l:L_MASON})
+      s.ico(1.733,0,.643,0,clay,{d:2,sc:[1,1.11,1],l:L_MASON})
+      s.cyl(.42,1.326,0,2.508,-.482,umber,{rt:.78,l:L_MASON})
+      s.cyl(.417,.175,0,3.12,-.482,stone)
+      s.box(1.27,1.157,.57,0,.65,1.414,wood)
+      s.box(1.037,.728,.07,0,.622,1.711,C(0xf77029),{emis:1.95})
+      stoneArch(s,0,.84,1.733,.512,.148,.218,7)
+      for(const k of [-1,1])fruitBasket(s,k*1.365,0,1.225,saffron,true)
+      break
+    }
+    case 'press':{
+      for(const k of [-1,1]){
+        for(const f of [-1,1])s.box(.202,2.658,.202,k*1.975,1.33,f*1.92,wood,timber)
+        s.box(.25,2.649,.29,k*.786,1.324,-1.129,umber,timber)
+      }
+      tiledRoof(s,4.291,4.294,2.737,clay,.247)
+      s.cyl(1.25,.482,0,.261,.466,stone,{l:L_MASON,n:12})
+      s.cyl(.739,.563,-.211,1.168,.442,basalt,{r:[0,0,HPI],l:L_MASON,n:12})
+      s.cyl(.094,2.913,0,1.171,.455,bronze,{r:[0,0,HPI]})
+      s.box(2.363,.192,.194,0,2.071,-1.139,wood,timber)
+      for(const k of [-1,1])amphora(s,k*1.667,0,.756,1.446)
+      break
+    }
+    case 'weave':case 'loom':{
+      const loom=p.kind==='weave',h=loom?1.875:2.71
+      for(const k of [-1,1]){
+        s.box(.14,h,.15,k*w*.458,h*.5,0,wood,timber)
+        s.box(w,.11,.143,0,k>0?h-.13:.384,0,bronze,timber)
+        s.box(.39,.221,d*.855,k*w*.458,.105,0,basalt)
+      }
+      if(loom){
+        for(let i=-6;i<=6;i++)s.cyl(.034,1.285,w*i*.06,1.088,0,i%2?bone:madder)
+        s.box(w*.746,.632,.107,0,.735,.11,indigo,{l:L_CLOTH})
+      }else for(let i=0;i<5;i++){
+        const x=w*(i-2)*.177,hue=[madder,bone,verdigris,indigo,saffron][i]
+        const len=1.19+.719*rng()
+        s.box(w*.161,len,.074,x,h-.138-len/2,.116,hue,{l:L_CLOTH,sway:.28})
+        for(const v of [.074,.253])s.box(w*.162,.057,.09,x,h-.138-len+v,.114,brass,{sway:.28})
+      }
+      break
+    }
+    case 'pergola':{
+      for(const k of [-1,1]){
+        for(let i=-1;i<2;i++)s.cyl(.116,2.56,k*w*.428,1.283,i*d*.431,wood,timber)
+        s.box(.131,.16,d,k*w*.428,2.528,0,bronze,timber)
+      }
+      for(let j=-4;j<=4;j++){
+        const z=d*.106*j
+        s.box(w,.093,.113,0,2.587,z,wood,timber)
+        for(const k of [-1,1]){
+          const x=w*k*.291
+          s.ico(.564+.313*rng(),x,2.576+rng()*.343,z,C(rng.pick([0x4e622d,0x6e803d,0x334721])),{sc:[1.18,.64,1.04],d:1,sway:.19})
+          s.ico(.151,x*1.41,2.207,z,C(0x624259),{sc:[.84,1.74,1],d:0})
+        }
+      }
+      for(let j=-1;j<2;j++)amphora(s,j*.77,0,0,1.352)
+      break
+    }
+    case 'chariot':{
+      s.box(1.834,.171,1.488,0,.794,-.562,bronze,timber)
+      for(const k of [-1,1]){
+        s.merge(cartWheel(.789),{p:[k*1.097,.791,-.561],ry:HPI})
+        s.box(.138,1.055,1.476,k*.875,1.414,-.557,madder,{l:L_CLOTH})
+        s.box(.186,.093,1.483,k*.875,1.935,-.56,brass)
+        s.box(.12,.128,2.05,k*.592,.746,.572,wood,timber)
+      }
+      s.box(1.851,1.172,.107,0,1.465,.165,clay,timber)
+      s.cyl(.411,.121,0,1.39,.224,brass,{r:[HPI,0,0],n:10,l:L_METAL})
+      s.box(1.911,.119,.145,0,.756,1.524,bronze)
+      break
+    }
+    default:return false
+  }
+  return true
+}
+
+// A doorway has its own local frame, including on the far side of a
+// building. Keep the clear central aisle used by residents and the squad.
+function dressDoor(s,p,rng){
+  const d=p.door,local=new Soup(),w=Math.min(p.hy,p.hx)*.029
+  const length=(d.nx?p.hy:p.hx)*unit
+  const centre=(d.nx*(d.lip.y-p.y)-d.ny*(d.lip.x-p.x))*unit
+  const side=centre>0?1:centre<0?-1:rng.sign()
+  const x=side*(Math.min(.64,w*.5)+.391)
+  const dye=rng.pick([madder,verdigris,saffron,indigo])
+  if(rng()<.56||p.kind==='shop'){
+    local.box(.102,.116,.444,x,1.97,.174,wood,timber)
+    local.cyl(.023,.247,x,1.87,.373,bronze)
+    local.cyl(.107,.231,x,1.633,.373,C(0xffbe60),{n:5,emis:1.87})
+    for(const k of [-1,1])local.cyl(.14,.053,x,1.633+.123*k,.373,bronze)
+  }
+  if(length+Math.abs(centre)>1.737){
+    const u=x+side*.486
+    if(p.kind==='shop'||p.kind==='workshop'||p.kind==='storehouse'){
+      local.box(.817,.717,.114,u,1.49,.083,dye,{l:L_CLOTH})
+      local.box(.98,.106,.204,u,1.885,.137,wood,timber)
+      local.box(.773,.065,.141,u,1.233,.089,saffron)
+      local.cyl(.189,.043,u,1.549,.155,bone,{r:[HPI,0,0],n:8})
+    }else if(rng()<.63){
+      local.cyl(.234,.426,u,.238,.141,clay,{rt:1.27})
+      local.cyl(.319,.076,u,.463,.141,umber)
+      for(let i=0;i<7;i++){
+        const px=u+.218*Math.sin(i*2.74)
+        local.ico(.158,px,.559+.352*rng(),.12+.217*rng(),i%2?C(0x5f7e35):C(0x899247),{sc:[1,1.53,1],d:0})
+      }
+    }
+  }
+  if(rng()<.36&&!p.royal){
+    for(let j=0;j<5;j++){
+      const len=.277+rng()*.71
+      const u=side*(length+Math.abs(centre)-.22-.172*j)
+      local.ico(.261,u,p.height-.45*len,.152,C(j%2?0x426031:0x62773b),{d:0,sc:[1.32,len*2.21,1]})
+    }
+  }
+  s.merge(local,{p:[(d.lip.y-p.y)*unit,0,(p.x-d.lip.x)*unit],ry:Math.atan2(d.ny,-d.nx)})
+}
+
 const roofPalette={ochre:0xc16e44,umber:0x8a513e,lime:0xb86a4c,ivory:0xcf9361,rose:0xb25537}
 const cityLight=C(0xffaa4a)
 function warStandard(s,x,y,z,h){
@@ -11845,6 +12351,7 @@ function amphora(s,x,y,z,k=1){
 }
 function cityObject(p,rng){
   const s=new Soup(),kind=p.kind
+  if(streetCraft(s,p,rng))return s
   if(kind==='arena')return arenaModel(p)
   if(kind==='triumph')return sunGate()
   if(kind==='palace'||kind==='wing')return royalHall(p)
@@ -11917,7 +12424,7 @@ function cityObject(p,rng){
       s.box(.144,1.08,d+.16,w*.359*k,.663,0,bronze,timber)
       if(kind==='cart')s.merge(cartWheel(.501),{p:[w*.271*k,.526,d*.5]})
     }
-    if(kind==='cart')s.box(1.472,.56,d*.77,-.057,1.33,0,C(0xa07b32),{l:L_THATCH})
+    if(kind==='cart')loadCart(s,p,w,d)
   }else if(kind==='kiln'){
     s.cyl(1.566,1.253,0,.608,0,C(0xad6233),{l:L_MASON,rt:.936})
     s.cyl(1.46,1.44,0,1.867,0,C(0x8c4930),{l:L_MASON,rt:.364})
@@ -12124,6 +12631,7 @@ function siegeCity(){
       if(p.stairDoor)exteriorDoor(detail,p)
       if(p.door){
         exteriorDoor(detail,p)
+        dressDoor(detail,p,rng)
         const outer=solid(detail),inner=openHouse(p)
         outer.position.set(x,y,z);inner.position.copy(outer.position);inner.visible=false
         scene.add(outer,inner);rooms.push({p,outer,inner})
@@ -12241,6 +12749,91 @@ function siegeCity(){
   }
 }
 
+
+// The people outside the wall garrison wear wool, linen and work aprons.
+// Shared limb and costume batches keep the crowd off the static city mesh.
+function sculptResidents(piece,skin){
+  const straw=C(0xd4a159),linen=C(0xe8d1a4),wool=C(0xf4e7c6)
+  const dyes=[0xc06234,0x4f948c,0xdbac53,0x89576b,0x6c8353,0xcd8a59]
+  for(let i=0;i<dyes.length;i++)piece('resident'+i,s=>{
+    const tunic=C(dyes[i]),kerchief=i%2?linen:mulC(tunic,.68)
+    const long=i===1||i===3||i===4
+    s.cyl(.369,.54,0,.26,0,long?kerchief:tunic,{rt:.86,n:8,l:L_CLOTH})
+    s.cyl(long?.388:.341,long?.56:.39,0,long?-.151:-.066,0,long?tunic:linen,{rt:.78,n:9,l:L_CLOTH})
+    s.cyl(.351,.084,0,.111,0,leather,{n:8})
+    s.box(.127,.623,.055,.027,.316,.29,i%3?linen:umber,{l:L_CLOTH,r:[0,0,.76]})
+    s.ico(.285,0,.762,0,skin,{d:1,sc:[.94,1.1,1]})
+    s.ico(.302,0,.868,-.067,i%2?umber:dark,{d:1,sc:[1,.812,1.01]})
+    s.box(.078,.108,.098,0,.753,.265,skin)
+    for(const k of [-1,1])s.box(.052,.044,.049,.104*k,.802,.254,dark)
+    if(i===2||i===5){
+      s.cyl(.429,.081,0,.945,0,straw,{n:10,rt:.91})
+      s.cyl(.282,.206,0,1.052,0,straw,{n:8,rt:.579})
+      s.cyl(.287,.057,0,.998,0,umber)
+    }else if(long){
+      s.ico(.336,0,.96,-.064,kerchief,{d:1,sc:[1,.7,1]})
+      s.box(.49,.54,.129,0,.613,-.254,kerchief,{l:L_CLOTH,r:[.31,0,0]})
+    }else{
+      s.cyl(.308,.092,0,.941,0,linen)
+      s.ico(.204,0,.627,.103,umber,{sc:[1,.95,.96]})
+    }
+    if(i===0||i===4){
+      s.cyl(.232,.52,0,.31,-.372,straw,{rt:1.34,n:8,l:L_THATCH})
+      s.cyl(.324,.066,0,.553,-.372,wood)
+      for(let j=0;j<3;j++)s.ico(.13,.14*Math.sin(2.1*j),.63,-.37+.137*Math.cos(2.1*j),j?clay:linen,{d:0})
+    }
+    if(i===2||i===3)s.box(.407,.352,.084,.014,-.074,.295,wool,{l:L_CLOTH})
+  })
+  piece('bareArm',s=>{
+    s.cyl(.089,.464,0,-.229,0,skin)
+    s.cyl(.122,.2,0,-.083,0,linen,{l:L_CLOTH})
+    s.ico(.103,0,-.484,0,skin)
+  })
+  piece('sandal',s=>{
+    s.cyl(.092,.436,0,-.212,0,skin)
+    s.cyl(.105,.077,0,-.362,0,umber)
+    s.box(.2,.122,.344,0,-.445,.058,leather)
+  })
+  piece('litDoor',s=>{
+    s.box(1,1.76,.046,0,.9,0,C(0x351d16))
+    s.box(.88,1.57,.05,0,.82,.01,C(0x935232),{emis:.34})
+    s.box(.86,.13,.595,0,.1,.35,C(0xffbf68),{emis:.71})
+    s.box(.052,1.69,.078,.43,.89,.054,C(0xffc77c),{emis:1.38})
+  })
+  piece('doorLeaf',s=>{
+    s.box(1,1.76,.12,.5,.89,0,wood,timber)
+    for(const k of [-1,1])s.box(.92,.07,.178,.5,.9+k*.504,0,bronze,metal)
+  })
+}
+
+function residents(b,alpha){
+  const trip=b.trip
+  for(const c of trip.citizens){
+    if(!c.visible||c.mode==='hidden')continue
+    const x=lerp(c.px,c.x,alpha),z=lerp(c.py,c.y,alpha),size=c.size*b.scale
+    const walk=Math.sin(c.walk)*sat(c.speed/68),panic=c.mode==='startled'
+    const jump=panic&&!reduced?Math.sin(sat((b.t-c.alertAt)/.34)*PI):0
+    const head=c.mode==='warn'?-.09:panic?-.23:c.speed>50?.245:.067
+    const y=trip.surface(x,z)+size*(.67+.052*Math.abs(walk)+.314*jump+.016*Math.sin(b.t*3.3+c.phase))
+    const root=xf(_M[0],null,X(z),y,Z(x),0,PI-c.angle,0,size,size,size)
+    const torso=xf(_M[2],root,0,0,0,head,.112*walk,.021*walk)
+    cast['resident'+c.look].put(torso)
+    for(const k of [-1,1]){
+      cast.sandal.put(xf(_M[1],root,k*.146,-.116,0,k*.71*walk,0,0))
+      const lift=panic?-1.68:c.mode==='warn'&&k===1?-1.6:-.27-k*.82*walk
+      cast.bareArm.put(xf(_M[1],torso,k*.324,.442,0,lift,0,k*(panic?.764:.22)))
+    }
+  }
+  for(const house of trip.map.rooms){
+    const d=house.door,age=b.t-d?.opened
+    if(!(age>=0&&age<.83)||house.busy||trip.crew.some(a=>a.hp&&a.inside===house))continue
+    const fraction=smooth(0,.13,age)*(1-smooth(.47,.83,age))
+    const w=Math.min(1.28,Math.min(house.hx,house.hy)*.029)
+    const base=xf(_M[0],null,X(d.lip.y),trip.heightAt(house.x,house.y),Z(d.lip.x),0,Math.atan2(d.ny,-d.nx),0)
+    cast.litDoor.put(xf(_M[1],base,0,0,.173,0,0,0,w,1,1))
+    cast.doorLeaf.put(xf(_M[1],base,-w*.5,0,.217,0,-fraction*1.34,0,w,1,1))
+  }
+}
 
 function sentry(kind,x,z,h,a,scale,t,stride=0,fall=0,swing=0,flash=0,hauling=false,archer=false,calling=false,v=null,now=0){
   const ranged=archer||kind==='bow'&&(!v?.guardRole||v.ammo>0||!!v.perch)
@@ -13157,6 +13750,7 @@ function figures(b,alpha,title,t,trackGuard){
         dead?sat(age*2.9):0,Math.max(0,1-(b.t-u.hitTime)*6),
         hasBow(u)&&(u.hero||u.act!==MELEE),u.act===GUARD?1:0,u.act===HEAL?1:0,u.act===CEASE,u.hero,relief(x,z,b.seed),u.portrait,u.expression,u,b.t)
     }
+    if(b.city&&!b.trip.open)residents(b,alpha)
     if(b.city&&b.trip.open&&!host)reinforcements(b)
     for(const a of b.stones){
       const q=sat((b.t-a.start)/a.duration)
@@ -13283,6 +13877,32 @@ function createStage(canvas) {
         }
         c.restore()
       }
+    }
+  }
+  function citizenStatus(b){
+    const c=hud
+    for(const a of b.trip.citizens){
+      if(!a.visible||a.mode==='idle'||a.mode==='hidden')continue
+      const age=b.t-a.alertAt,messenger=a.mode==='report'||a.mode==='warn'
+      if(!messenger&&age>.92)continue
+      const x=Math.round(projectX(a.x,a.y)),y=Math.round(projectY(a.x,a.y)-a.size*b.scale*pixels*1.75-9)
+      if(x<0||x>R.cssW||y<0||y>R.cssH)continue
+      c.save()
+      c.translate(x,y)
+      if(messenger){
+        // A tiny gold speech mark follows a runner until the report
+        // reaches a guard. A fleeing bystander only startles briefly.
+        c.fillStyle='#291812';c.fillRect(-11,-9,22,15);c.fillRect(-6,5,7,5)
+        c.fillStyle='#ffd17c';c.fillRect(-9,-7,18,11);c.fillRect(-4,3,4,4)
+        c.fillStyle='#492714'
+        for(let i=-1;i<2;i++)c.fillRect(i*5-1,-3,3,3)
+      }else{
+        c.globalAlpha=Math.min(1,(.92-age)*3.7)
+        for(const [p,ink] of [[2,'#202029'],[0,'#ffe8b7']]){
+          c.fillStyle=ink;c.fillRect(-2-p,-10-p,4+p*2,10+p*2);c.fillRect(-2-p,3-p,4+p*2,4+p*2)
+        }
+      }
+      c.restore()
     }
   }
   function rangeRing(c,u,distance,color){
@@ -13583,7 +14203,7 @@ function createStage(canvas) {
       guardCount=0
       figures(b,alpha,title,t,trackGuard)
       renderFrame();overlay(b,player,title)
-      if(b.city&&!title&&!b.staging&&!b.trip.open)guardStatus(b)
+      if(b.city&&!title&&!b.staging&&!b.trip.open){citizenStatus(b);guardStatus(b)}
       if(pointer)aimAt(b,pointer)
     }
   }
