@@ -44,13 +44,13 @@ export function sessionTitleFallbackSubject(input) {
  // Lead with the visual subject when format settings precede the brief.
  const media=/^(?:做|制作|生成|创作).{0,8}?(视频|图片|海报)[，,].*?(?:内容|主题|画面)(?:是|为|[：:])\s*([^。！？\n]+)/u.exec(subject)
  if(media){
-  const clauses=media[2].split(/[，,]/u)
-  let brief=clauses.shift().trim()
-  for(const part of clauses){
-   if(Array.from(brief+part).length>=19)break
-   brief+='，'+part.trim()
-  }
-  subject=Array.from(brief).slice(0,19).join('')+' · '+media[1]
+  // The native fallback has 40 UTF-8 bytes. Reserve the last two Han
+  // characters for the deliverable and don't cut a second clause mid-word.
+  const [lead,detail='']=media[2].split(/[，,]/u).map(part=>part.trim())
+  const topic=lead.replace(/风格(?=.)/u,'')
+  const action=/^(?:[^的]{1,8}的)?(.{2,7})(?:场面|场景|画面)$/u.exec(detail)?.[1]??''
+  const brief=Array.from(topic+action).length<=11?topic+action:topic
+  subject=Array.from(brief).slice(0,11).join('')+(brief.endsWith(media[1])?'':media[1])
  }
  const ppt=/(?:\bpptx?\b|演示文稿|幻灯片)/i.test(text),known=files.find(name=>/[\u3400-\u9fff]/u.test(name)||name.split(/\s+/).length>=2)
  if(ppt&&known)subject=known+(english?' presentation':' PPT')
@@ -440,8 +440,15 @@ function genericChatTitle(text) {
 }
 
 function replaceableChatTitle(session,title) {
- if (!title || title.source.kind === 'user' || !genericChatTitle(title.title) ||
-     session.header?.parentSession || session.header?.origin === 'subagent') return false
+ if (!title || title.source.kind === 'user' || session.header?.parentSession || session.header?.origin === 'subagent') return false
+ if (!genericChatTitle(title.title)) {
+  // Repair only clipped provisional media titles from an earlier restoration.
+  if (title.source.kind !== 'fallback' || title.messageSeqs.length !== 1 || !/[的，,]$/u.test(title.title) ||
+      Buffer.byteLength(title.title,'utf8') < 38) return false
+  const [first]=collectSessionTitleMessages(session.events)
+  if (first?.seq !== title.messageSeqs[0] || !first.text.includes(title.title) ||
+      !/(?:视频|图片|海报)$/u.test(sessionTitleFallbackSubject(first.text))) return false
+ }
  let chat = false
  for (const event of session.events) {
   if (event.type.startsWith('workspace-')) return false
@@ -455,9 +462,14 @@ function replaceableChatTitle(session,title) {
 export function patchDesktopSessionTitles(input) {
  let source=patchAutomaticResearchTitleHygiene(patchFactorySessionTitle(patchImageSessionTitle(patchResearchSessionTitle(patchSessionTitleSubject(input)))))
  const marker='/* ework:conversation-title:v1 */'
- if (source.includes(marker)) return source
  const collect='function collectSessionTitleMessages('
- source=once(source,collect,marker+'\n'+[isGreetingOnly,genericChatTitle,replaceableChatTitle].map(fn=>fn.toString()).join('\n')+'\n'+collect)
+ const helpers=marker+'\n'+[isGreetingOnly,genericChatTitle,replaceableChatTitle].map(fn=>fn.toString()).join('\n')+'\n'
+ if (source.includes(marker)) {
+  const start=source.indexOf(marker),end=source.indexOf(collect,start)
+  if(end<0)throw Error('Conversation title collection anchor drifted')
+  return source.slice(0,start)+helpers+source.slice(end)
+ }
+ source=once(source,collect,helpers+collect)
  const eligible='if (normalizeSessionTitle(text, Number.MAX_SAFE_INTEGER).length === 0) continue;'
  source=once(source,eligible,eligible+'\n\t\tif (event.data.source.clientMode === "conversation" && genericChatTitle(text)) continue;')
  source=once(source,'(title === void 0 || imageSeed || factorySeed)','(title === void 0 || imageSeed || factorySeed || replaceableChatTitle(session,title))')

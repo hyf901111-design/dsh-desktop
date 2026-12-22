@@ -365,7 +365,7 @@ it('waits for the first actual conversation task, keeps its sequence and rejects
  const service=Object.create(SessionTitleService.prototype), requests=[]
  let reply='赛璐璐日漫战斗视频'
  Object.assign(service,{ctx:{sessions:{get:()=>session},logger:{warn:()=>{}}},lifetime:new AbortController(),
-  config:{fallbackMaxWords:12,fallbackMaxBytes:100,maxTitleBytes:256},work:new Map(),inFlight:new Set(),serviceActive:()=>true,
+  config:{fallbackMaxWords:5,fallbackMaxBytes:40,maxTitleBytes:256},work:new Map(),inFlight:new Set(),serviceActive:()=>true,
   registration:{active:new Set(),closing:false,provider:{id:'test',automatic:'first-prompt',generate({messages}){
    requests.push(messages);return {title:reply,messageSeqs:[messages[0].seq]}
   }}}})
@@ -387,8 +387,12 @@ it('waits for the first actual conversation task, keeps its sequence and rejects
  session.append('session/title',{title:'新会话',messageSeqs:[0],source:{kind:'provider',provider:'test'}})
  service.restorePlaceholderTitle(session);service.restorePlaceholderTitle(session)
  await service.drain(service.inFlight)
- expect(service.get(session)).toMatchObject({title:expect.stringContaining('战斗场面'),messageSeqs:[task.seq],source:{kind:'fallback'}})
+ expect(service.get(session)).toMatchObject({title:'赛璐璐日漫战斗视频',messageSeqs:[task.seq],source:{kind:'fallback'}})
  expect(requests).toHaveLength(1)
+ // A previous build cut the label in the middle of a clause at the 40-byte cap.
+ session.append('session/title',{title:'赛璐璐风格日漫，非常激情的',messageSeqs:[task.seq],source:{kind:'fallback'}})
+ service.restorePlaceholderTitle(session);await service.drain(service.inFlight)
+ expect(service.get(session).title).toBe('赛璐璐日漫战斗视频')
  const before=session.events.length
  service.restorePlaceholderTitle(session);await service.drain(service.inFlight)
  expect(session.events).toHaveLength(before)
