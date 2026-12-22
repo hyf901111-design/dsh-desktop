@@ -2805,6 +2805,9 @@ function updateGuardVoices(b){
 const medicalStock=4
 const aidDuration=u=>u.medic?1.65:1.25
 const aidDist=(u,v)=>Math.hypot(u.x-v.x,u.y-v.y)
+function withinAidRange(t,u,p){
+  return u.inside&&u.inside===p.inside||aidDist(u,p)<53&&!t.paths.blocked(u,p)
+}
 function requestedAid(b,u,p){
   const o=u.order
   return b.city&&u.medic&&o?.kind==='assist'&&(o.patient===p.serial||o.patients?.has(p.serial))
@@ -5262,7 +5265,7 @@ function thinkRaid(b,u,experiment){
       u.roomGoal=patient.inside
       if(occupyRoom(b,u,act,{HOLD,REST,COVER,MOVE}))return
     }
-    if(u.inside&&u.inside===patient.inside||cityRange(u,patient)<53&&!t.paths.blocked(u,patient)){
+    if(withinAidRange(t,u,patient)){
       if(!secureForAid(b,u,summoned)||!secureForAid(b,patient,summoned))
         return act(HOLD,u,'守在'+patient.name+'身旁，等受击停下再包扎')
       u.patient=patient
@@ -9160,9 +9163,13 @@ function commandPanel() {
   function collapse(){
     field.blur();dock.style.bottom='';dock.classList.remove('typing')
   }
+  // The gate shot takes control away, but a spoken order and its
+  // acknowledgement can finish until the actual chapter handoff.
+  function stopInput(){
+    cancel();collapse();planner.cancel()
+  }
   function close(clear=false){
-    dialogue.silence();sound.silence();cancel();collapse()
-    planner.cancel()
+    stopInput();dialogue.silence();sound.silence()
     clearTimeout(speechTimer);$('captainLine').hidden=true
     if(clear){
       field.value='';notice=tripNotice=null
@@ -9200,7 +9207,7 @@ function commandPanel() {
     tell(last)
   }
   function send(text,scope={side,selected:player,conversation:dialogue.conversationAtInput()},source=null,spoken=!!source) {
-    if(title||world.winner!==null||session?.held||document.querySelector('dialog[open]'))return
+    if(title||world.trip.open||world.winner!==null||session?.held||document.querySelector('dialog[open]'))return
     sound.unlock()
     text=text.trim()
     if(!text){if(!source)collapse();return}
@@ -9262,7 +9269,7 @@ function commandPanel() {
     try{s.stop()}catch{dispose(s);tell('未能读取语音，请重试。')}
   }
   async function listen(held=false){
-    if(title||world.winner!==null||document.querySelector('dialog[open]'))return
+    if(title||world.trip.open||world.winner!==null||document.querySelector('dialog[open]'))return
     if(session){
       if(!held){cancel();tell('语音已关闭')}
       return
@@ -9321,8 +9328,9 @@ function commandPanel() {
   window.addEventListener('blur',()=>{if(session?.held)close()})
   window.addEventListener('pagehide',()=>close())
   return {
-    close,sync,
+    close,stopInput,sync,
     key(e){
+      if(world.trip.open)return false
       if(e.isComposing||e.keyCode===229)return true
       if(e.key==='Escape'&&session){
         e.preventDefault()
@@ -9402,6 +9410,37 @@ function portraitRow(){
 
 
 
+
+// Follow the assigned patient even when the medic is given another job
+// while the captain speaks. This never parses or reissues a player order.
+function careProgress(b,u,turn){
+  if(!b.city||!u?.medic||turn.conversation||turn.obstacle)return
+  const task=turn.tasks[turn.members.indexOf(u)]
+  if(task?.kind!=='assist')return
+  const serial=task.patient||(task.patients?.size===1?[...task.patients][0]:null)
+  const p=b.trip.crew.find(v=>v.serial===serial)
+  if(!p||p===u)return
+  const status=!p.hp?'阵亡':
+    p.lastCare>=turn.at&&p.hitTime<=p.lastCare?'已包扎':
+    p.hp>=p.max?'目前无伤':u.order!==task?'另有任务':
+    dressing(u)===p?'包扎中':withinAidRange(b.trip,u,p)?'在伤员身旁':'尚未到身旁'
+  return {伤员:p.name,状态:status}
+}
+
+// Some model acknowledgements omit evidence. Check their timing again
+// after synthesis, as well as when the text first arrives.
+function timelyReply(b,u,turn,line){
+  const care=careProgress(b,u,turn)
+  if(!care)return true
+  const coming=/(?:我|俺|咱|这就|马上|立刻|正)(?:就|赶|跑)?(?:过去|过来|来啦|就到|去找|去救|出发|到)|等我来|在路上/.test(line)
+  if(coming&&care.状态!=='尚未到身旁')return false
+  const done=/(?:包扎?|裹|扎|处理|治)(?:好|完|妥|上)(?:了|咧|啦|喽|哩)|已经.{0,5}(?:包扎|处理|止血|上药)/.test(line)
+  if(done)return care.状态==='已包扎'
+  if(['已包扎','目前无伤','另有任务','阵亡'].includes(care.状态)&&
+    /(?:这就|马上|立刻|正[在给]|我来|我去|等我|还得|就要|准备|给).{0,8}(?:裹上|上药|包扎|疗伤|救治|止血)/.test(line))return false
+  return true
+}
+
 // Explicit player turns have their own queue. Event chatter is disposable,
 // but a newer order, alert change or phase transition may not erase a reply.
 function orderResponses({snapshot,deliver,requestLine,failure,lastSpoke,prime}){
@@ -9416,7 +9455,7 @@ function orderResponses({snapshot,deliver,requestLine,failure,lastSpoke,prime}){
   }
   function push(b,text,result,answer){
     const members=(result.recipients||[]).filter(u=>b.trip.crew.includes(u))
-    turns.push({text,answer,turn:result.turn,direct:!!answer,requested:result.speaker,obstacle:result.unavailable?null:result.error,info:result.info||result.summary,
+    turns.push({at:b.t,text,answer,turn:result.turn,direct:!!answer,requested:result.speaker,obstacle:result.unavailable?null:result.error,info:result.info||result.summary,
       conversation:!!answer||result.ignored||result.view||result.unavailable,
       members,tasks:members.map(u=>u.order),misses:0,changes:0})
   }
@@ -9454,7 +9493,7 @@ function orderResponses({snapshot,deliver,requestLine,failure,lastSpoke,prime}){
       Object.assign(data,{必须回应:true,允许请示:false,阻碍:turn.obstacle,接令情况:turn.info,
         是否派我:index!==-1,接令人:turn.members.filter(v=>v.hp).map(v=>v.name),
         后续变化:index!==-1&&turn.tasks[index]!==u.order?'任务已有变化，以当前状态为准':undefined,
-        回复方式:turn.conversation?'按性格接主帅的原话，没有下达新任务，不假装执行。'+(b.city?raidReplyTone:''):turn.obstacle?'点破障碍，可反讽，8至16字，不出戏':'直接接这句军令，3至10字，依个性与危险程度选择语气，演法要贴合本次对话。',
+        回复方式:turn.conversation?'按性格接主帅的原话，没有下达新任务，不假装执行。'+(b.city?raidReplyTone:''):turn.obstacle?'点破障碍，可反讽，8至16字，不出戏':'用自己的口气简短认领分工，3至10字。无需附带敌情或伤情，单纯应答的依据用空数组。',
         再次生成:turn.changes||turn.misses?'根据当前可核实的事接主帅原话，不要代入别人的伤势或旧的险情。不能确定的就说不清楚。':undefined})
       // A command acknowledgement can outlive the emergency that caused
       // it. Stop prompting with transient details after a stale draft.
@@ -9464,11 +9503,16 @@ function orderResponses({snapshot,deliver,requestLine,failure,lastSpoke,prime}){
           必须回应:true,允许请示:false,可核实:[],
           回复方式:'战况有变。用自己的口气简短接话，3至9字，只表达听到了或态度。不要承诺执行、复述命令、描述战况、伤情、位置或进度。依据写空数组。'}
       }
+      const care=careProgress(b,u,turn)
+      if(care){
+        data.救治进度=care
+        data.回复方式='按救治进度的最新状态，用乡音简短回应，3至10字。已包扎只能报已处理或叮嘱休息，不等于痊愈。其他状态只安抚或应声，不说还要赶去、正在救治或已经治好。不要捏造伤势。'
+      }
       const response=await requestLine(data,c.signal)
       if(c.signal.aborted||active!==c||revision!==t.rosterRevision||!eligible(u))return
       const line=response?.对白?.trim()
       if(!line||line.length>32||line===data.上一句&&!turn.misses)return
-      if(t.refersToFallen(line)||!groundedLine(b,u,line,response.依据)){
+      if(!timelyReply(b,u,turn,line)||t.refersToFallen(line)||!groundedLine(b,u,line,response.依据)){
         refresh(turn)
         return
       }
@@ -9490,7 +9534,8 @@ function orderResponses({snapshot,deliver,requestLine,failure,lastSpoke,prime}){
     const existing=current.answer
     if(existing){
       const u=b.trip.crew.find(v=>v.serial===existing.回话&&eligible(v))
-      if(!u||b.trip.refersToFallen(existing.对白)||!groundedLine(b,u,existing.对白,existing.依据)){
+      const timely=()=>timelyReply(b,u,current,existing.对白)
+      if(!u||!timely()||b.trip.refersToFallen(existing.对白)||!groundedLine(b,u,existing.对白,existing.依据)){
         if(!refresh(current))return true
       }else{
         const available=free&&!current.turn?.queued
@@ -9512,7 +9557,7 @@ function orderResponses({snapshot,deliver,requestLine,failure,lastSpoke,prime}){
             if(refresh(current))turns.unshift(current)
           }
           deliver(b,u,existing.对白,options,current.direct,existing.语气,true,current.clip,existing.演法,
-            current.turn,current.text,{evidence:existing.依据,retry})
+            current.turn,current.text,{evidence:existing.依据,current:timely,retry})
         }
         return true
       }
@@ -9944,7 +9989,7 @@ function squadDialogue(){
     return mood
   }
   function say(b,u,line,options,asked,mood,required=false,clip=null,cue,turn,original,proof={}){
-    const accurate=()=>groundedLine(b,u,line,proof.evidence)&&!b.trip.refersToFallen(line)&&
+    const accurate=()=>(!proof.current||proof.current())&&groundedLine(b,u,line,proof.evidence)&&!b.trip.refersToFallen(line)&&
       (!proof.event||!b.city||eventCurrent(b,u,proof.event))
     if(!accurate()){turn?.bind?.();proof.retry?.();return}
     mood=delivery(b,u,mood,asked,options)
@@ -10071,7 +10116,11 @@ function squadDialogue(){
     if(shown&&(!valid(b,shown)||now>expires&&!shown.playing)){
       shown=null;bubble.hidden=true
     }
-    if(title||document.hidden||b.staging||b.trip.open||b.winner!==null||document.querySelector('dialog[open]'))return shown?.u
+    if(title||document.hidden||b.staging||b.winner!==null||document.querySelector('dialog[open]'))return shown?.u
+    if(b.trip.open){
+      if(running)replies.tick(b,!shown)
+      return shown?.u
+    }
     if(b.city&&running)field.tick(b)
     if(replies.tick(b,!shown)||sound.busy||shown?.required||!running)return shown?.u
     if(pending&&!valid(b,pending))pending=null
@@ -16364,7 +16413,7 @@ function loop(now) {
       finish()
       if(!onStage())return
     }else if(world.trip.open&&!$('battle').classList.contains('breached')){
-      commander.close(true);$('battle').classList.add('breached')
+      commander.stopInput();$('battle').classList.add('breached')
     }else if(world.trip.rosterRevision!==loop.roster){
       loop.roster=world.trip.rosterRevision
       needsDraw=true
