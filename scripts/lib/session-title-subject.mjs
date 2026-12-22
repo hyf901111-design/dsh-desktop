@@ -41,6 +41,17 @@ export function sessionTitleFallbackSubject(input) {
  const {text,files}=sessionTitleSubject(input),english=!/[\u3400-\u9fff]/u.test(text+' '+files.join(' '))
  let subject=text.replace(/^(?:请(?:你)?|麻烦(?:你)?|帮我|请帮我|能否|可以)(?:\s*)/u,'').replace(/^(?:帮我|给我|把这个|把这份|把以下|把上面|这个|这份|一下)\s*/u,'').trim()
  subject=subject.replace(/^(?:搭建|创建|生成|制作|做)\s*(?:一个|一份|一套)?\s*(?=[^，,。！？]{3,}(?:工作台|看板))/u,'')
+ // Lead with the visual subject when format settings precede the brief.
+ const media=/^(?:做|制作|生成|创作).{0,8}?(视频|图片|海报)[，,].*?(?:内容|主题|画面)(?:是|为|[：:])\s*([^。！？\n]+)/u.exec(subject)
+ if(media){
+  const clauses=media[2].split(/[，,]/u)
+  let brief=clauses.shift().trim()
+  for(const part of clauses){
+   if(Array.from(brief+part).length>=19)break
+   brief+='，'+part.trim()
+  }
+  subject=Array.from(brief).slice(0,19).join('')+' · '+media[1]
+ }
  const ppt=/(?:\bpptx?\b|演示文稿|幻灯片)/i.test(text),known=files.find(name=>/[\u3400-\u9fff]/u.test(name)||name.split(/\s+/).length>=2)
  if(ppt&&known)subject=known+(english?' presentation':' PPT')
  else if(ppt&&/^(?:pdf|材料|文件|报告|文档|附件|它|这)/i.test(subject))subject=english?'Create presentation':(/公司(?:模板|风格)|符合公司/u.test(text)?'制作公司模板 PPT':'制作演示文稿')
@@ -416,4 +427,42 @@ export function patchAutomaticResearchTitleHygiene(source) {
   'if (title?.source.kind !== "user" && titleProtocolLeak(title?.title) || this.isImageTitleSeed(session,title) || isFactoryPromptSeed(session,title)) this.defer(() => this.ensureFallback(session));')
  return once(source, 'const title = normalizeSessionTitle(candidate.title, this.config.maxTitleBytes);',
   'if (titleProtocolLeak(candidate.title)) throw new Error("Invalid metadata in automatic EWork Odyssey title");\n        const title = normalizeSessionTitle(automaticTitleBrand(candidate.title), this.config.maxTitleBytes);')
+}
+
+// Keep the native first-prompt cadence, counting the first topic instead of
+// a salutation. Only machine-created placeholders in plain chats are repairable.
+function isGreetingOnly(text) {
+ return /^(?:你好[啊呀吗]?|您好[啊呀]?|嗨|哈[啰喽罗]|在吗|早上好|上午好|下午好|晚上好|hi(?: there)?|hello(?: there)?|hey|good (?:morning|afternoon|evening))[\s!！。.,，?？~～]*$/iu.test(text.trim())
+}
+
+function genericChatTitle(text) {
+ return isGreetingOnly(text) || /^(?:新会话|新对话|新聊天|未命名(?:会话|对话)?|new (?:chat|session|conversation)|untitled)$/iu.test(text.trim())
+}
+
+function replaceableChatTitle(session,title) {
+ if (!title || title.source.kind === 'user' || !genericChatTitle(title.title) ||
+     session.header?.parentSession || session.header?.origin === 'subagent') return false
+ let chat = false
+ for (const event of session.events) {
+  if (event.type.startsWith('workspace-')) return false
+  if (event.type !== 'user/message' || event.data.source.kind !== 'user') continue
+  if (event.data.source.clientMode !== 'conversation') return false
+  chat = true
+ }
+ return chat
+}
+
+export function patchDesktopSessionTitles(input) {
+ let source=patchAutomaticResearchTitleHygiene(patchFactorySessionTitle(patchImageSessionTitle(patchResearchSessionTitle(patchSessionTitleSubject(input)))))
+ const marker='/* ework:conversation-title:v1 */'
+ if (source.includes(marker)) return source
+ const collect='function collectSessionTitleMessages('
+ source=once(source,collect,marker+'\n'+[isGreetingOnly,genericChatTitle,replaceableChatTitle].map(fn=>fn.toString()).join('\n')+'\n'+collect)
+ const eligible='if (normalizeSessionTitle(text, Number.MAX_SAFE_INTEGER).length === 0) continue;'
+ source=once(source,eligible,eligible+'\n\t\tif (event.data.source.clientMode === "conversation" && genericChatTitle(text)) continue;')
+ source=once(source,'(title === void 0 || imageSeed || factorySeed)','(title === void 0 || imageSeed || factorySeed || replaceableChatTitle(session,title))')
+ source=once(source,'const canReplace = title => ','const canReplace = title => replaceableChatTitle(session,title) || ')
+ source=once(source,'if (title?.source.kind !== "user" && titleProtocolLeak(title?.title)', 'if (replaceableChatTitle(session,title) || title?.source.kind !== "user" && titleProtocolLeak(title?.title)')
+ const accept='const accepted = this.validateResult(result, messages);'
+ return once(source,accept,accept+'\n\t\t\tif (genericChatTitle(accepted.title) && session.events.some(e => e.seq === messages[0]?.seq && e.data?.source?.clientMode === "conversation")) return this.get(session);')
 }
