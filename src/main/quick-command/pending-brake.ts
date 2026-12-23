@@ -5,7 +5,11 @@ export class PendingBrake {
   private hold?: { promise: Promise<void>; complete(): void; timer: ReturnType<typeof setTimeout>; ambiguous: boolean }
   get pending() { return this.hold?.promise }
 
-  onset(ambiguous = false) {
+  onset() {
+    this.wait(false, 540)
+  }
+
+  private wait(ambiguous: boolean, ms: number) {
     const current = this.hold
     // Only the first possible stop syllable can extend an onset. Never
     // keep a result waiting for repeated partials or a missing decoder.
@@ -13,17 +17,22 @@ export class PendingBrake {
     if (current) {
       clearTimeout(current.timer)
       current.ambiguous = true
-      current.timer = setTimeout(() => this.release(), 540)
+      current.timer = setTimeout(() => this.release(), ms)
       return
     }
     let complete!: () => void
     const promise = new Promise<void>(resolve => { complete = resolve })
-    this.hold = { promise, complete, timer: setTimeout(() => this.release(), 540), ambiguous }
+    this.hold = { promise, complete, timer: setTimeout(() => this.release(), ms), ambiguous }
   }
 
   partial(words: string) {
-    if (/^(?:哎呀?|嗯|唉|诶|喂)?(?:先)?(?:算|取|取消|取消刚才的?|别|别点|别执|别执行|停|停一|等|等一|不|不用|不要)$/u.test(words.replace(/[\s，,。.!！]/gu,'')))
-      this.onset(true)
+    const prefix = words.replace(/[\s，,。.!！、]/gu, '').replace(/^(?:哎呀?|嗯|唉|诶|喂)/u, '')
+    // A pronoun can precede the first verb by several decoder updates.
+    // Only extend once, even when a partial repeats or revises itself.
+    if (/^(?:我|我?刚(?:才|刚)?(?:[那这]个?)?|我?(?:刚才|刚刚|刚)?(?:那个|这个)?说说?[错反]?)$/u.test(prefix))
+      this.wait(true, 880)
+    else if (/^(?:先)?(?:算|取|取消|取消刚才的?|取消保(?:持原?)?|别|别点|别做|别改|别执|别执行|停|停一|等|等一|不|不用|不要)$/u.test(prefix))
+      this.wait(true, 540)
     else this.release()
   }
 

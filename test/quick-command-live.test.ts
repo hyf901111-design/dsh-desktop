@@ -94,7 +94,9 @@ function control(ui?:ConstructorParameters<typeof CommandController>[7]) {
 }
 
 it.each(['先停一下', '等一下，我想自己来', 'stop now', '别动了！', '哎，先停一下', '嗯。等一下教我怎么选按钮',
-  '算了','算了取消','哎呀算了吧','别点了','取消刚才的操作','不用了，别执行'])(
+  '算了','算了取消','哎呀算了吧','别点了','取消刚才的操作','不用了，别执行',
+  '我说反了','我刚才说错了，别改了','刚才那个说错了','说错了先别操作','取消，保持原样','别做了','别改了',
+  '别执行','先不用操作','不要执行了'])(
   'brakes on explicit partial %s before the cloud final and discards dictated continuations',
   async (phrase) => {
     const t = control()
@@ -102,7 +104,8 @@ it.each(['先停一下', '等一下，我想自己来', 'stop now', '别动了�
       t.speak('打开研究看板')
       await vi.waitFor(() => expect(t.running()?.aborted).toBe(false))
       for (const text of ['停', '暂停', '取消', '他说先停一下', '输入等一下我就来', '把标题改成停一下',
-        '帮我算一下','算了几项','统计一下取消数','他说算了','把标题改成不用了','取消筛选','搜索取消刚才的操作']) {
+        '帮我算一下','算了几项','统计一下取消数','他说算了','把标题改成不用了','取消筛选','搜索取消刚才的操作',
+        '在搜索框里输入我说错了','我说错了几个数字','我说反了吗','他刚才那个说错了','取消已开启的筛选']) {
         t.emit({ type: 'partial', text })
         expect(t.running()?.aborted).toBe(false)
       }
@@ -119,6 +122,32 @@ it.each(['先停一下', '等一下，我想自己来', 'stop now', '别动了�
     }
   },
 )
+
+it('waits for a possible self-correction only once and frees an independent request immediately', () => {
+  vi.useFakeTimers()
+  try {
+    const brake = new PendingBrake()
+    for (const [early, later] of [['我','我说'], ['刚才','刚才那个说'], ['说','说错'], ['我','我说说错']] as const) {
+      brake.onset()
+      const original = brake.pending
+      vi.advanceTimersByTime(420)
+      brake.partial(early)
+      vi.advanceTimersByTime(655)
+      brake.partial(later)
+      expect(brake.pending, later).toBe(original)
+      vi.advanceTimersByTime(260)
+      expect(brake.pending).toBeUndefined()
+    }
+    for (const [start, full] of [['我','我想看看文件'], ['刚才','刚才那张表'], ['别','别的呢']] as const) {
+      brake.onset()
+      brake.partial(start)
+      expect(brake.pending).toBeDefined()
+      brake.partial(full)
+      expect(brake.pending).toBeUndefined()
+    }
+    expect(vi.getTimerCount()).toBe(0)
+  } finally { vi.useRealTimers() }
+})
 
 it('bounds a new onset even with no transcript or many repeated partials',async()=>{
   vi.useFakeTimers()

@@ -2085,6 +2085,28 @@ it.each(['onset','算','算了','算了，取消'])('stops a late choice when a 
   } finally {f.panel.dispose()}
 })
 
+it('does not release a pending click after just the subject of a self-correction', async () => {
+  const ui = vi.fn(async () => '已操作')
+  const f = commandCapture({ui:{run:ui}})
+  try {
+    const first = '点击技能选项卡'
+    startPhrase(f, first)
+    pause(f, first)
+    await vi.waitFor(() => expect(f.turns[0]?.finished).toBe(true))
+    f.emit({type:'command-frame', commandPcm:Buffer.alloc(3200,2)})
+    f.turns[0]!.receive({type:'final', text:first})
+    for (const text of ['我', '我说', '我说说错', '我说错了']) {
+      f.emit({type:'partial',text})
+      await new Promise(r => setImmediate(r))
+      expect(ui, text).not.toHaveBeenCalled()
+    }
+    pause(f, '我说错了，先别执行')
+    await new Promise(r => setImmediate(r))
+    expect(ui).not.toHaveBeenCalled()
+    expect(f.run).not.toHaveBeenCalled()
+  } finally { f.panel.dispose() }
+})
+
 it('releases the pending result as soon as an ambiguous 算 turns into arithmetic',async()=>{
   const f=commandCapture()
   try {
