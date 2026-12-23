@@ -1105,6 +1105,10 @@ describe('Siren choice corroboration', () => {
     ['快，帮我进一下图像工厂','image-factory'],
     ['把当前界面换成知识库页面吧，快点！','knowledge'],
     ['现在就去首页','home'],
+    ['你直接把当前页切到知识库','knowledge'],
+    ['直接跳到插件中心那边去','plugin'],
+    ['立马帮我跳到工作首页','home'],
+    ['把当前页面切去演示文稿','presentation'],
     ['打开左侧栏吧',{kind:'panel',panel:'left',open:true}],
     ['右侧边栏赶紧收起来',{kind:'panel',panel:'right',open:false}],
   ] as const)('binds %s directly to one built-in destination with no desktop fallback',async(text,target)=>{
@@ -1190,6 +1194,32 @@ describe('Siren choice corroboration', () => {
       expect(control.mock.calls[0]![0]).toBe(target)
       for (const other of [run,editor,f.run])expect(other).not.toHaveBeenCalled()
     } finally {f.panel.dispose()}
+  })
+
+  it.each([
+    ['从定时任务去知识库页面','从定时任务去知识库页面。','knowledge'],
+    ['请从计划任务切换到插件中心','请从计划任务切换到插件中心。','plugin'],
+    ['从定时任务去知识库','从定时任务去插件中心。',undefined],
+    ['从定时任务去知识库','从笔记去知识库。',undefined],
+    ['从知识库去表格','从知识库去表格。',undefined],
+    ['从定时任务去知识库','去知识库。',undefined],
+    ['从定时任务去知识库','从定时任务去知识库再搜索简报。',undefined],
+  ] as const)('requires both explicitly named endpoints and the actual starting page (%s / %s)', async (device,hosted,target)=>{
+    const {f,run,editor,say,control}=pairedCapture(async()=>device)
+    try {
+      const first=say(device)
+      await vi.waitFor(()=>expect(first.finished).toBe(true))
+      expect(control).not.toHaveBeenCalled()
+      first.receive({type:'final',text:hosted})
+      if(target){
+        await vi.waitFor(()=>expect(control).toHaveBeenCalledOnce(),{timeout:600})
+        expect(control.mock.calls[0]![0]).toBe(target)
+      } else {
+        await vi.waitFor(()=>expect(f.draw.mock.lastCall?.[0].speechHint).toContain('未确认要打开的页面'),{timeout:600})
+        expect(control).not.toHaveBeenCalled()
+      }
+      for(const op of [run,editor,f.run])expect(op).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
   })
 
   it('disallows an isolated near-verb, a different destination, stale binding or any missing step',async()=>{

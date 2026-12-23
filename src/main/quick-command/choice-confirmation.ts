@@ -110,7 +110,28 @@ export function pageVerbReview(text: string) {
   if (match) return match[1]! + (match[2] === '取' ? '去' : '进') + match[3]!
 }
 
-export function samePageRequest(local: string, hosted: string) {
+const fromPage = new RegExp('^(?:请你?|帮我|麻烦你?|给我)?从(' + publicPageName +
+  ')(?:页面?)?[，,]?(?:去|前往|转到|跳到|回到|切换?到)(' + publicPageName + ')(?:页面?)?$', 'u')
+function endpoints(text: string) {
+  if (text.length > 40 || /[\r\n?？]/u.test(text)) return
+  return fromPage.exec(text.replace(/ /gu,'').replace(/[。.!！]$/u,''))
+}
+export function pageReview(text: string) {
+  return !!pageVerbReview(text) || !!endpoints(text)
+}
+
+export function samePageRequest(local: string, hosted: string, mode?: string) {
+  const a = endpoints(local), b = endpoints(hosted)
+  if (a || b) {
+    if (!a || !b || a[1] !== b[1] || a[2] !== b[2]) return
+    const source = fixedNavigation('打开' + a[1])?.target
+    const route = fixedNavigation('打开' + a[2])
+    if (typeof source !== 'string' || typeof route?.target !== 'string' || source === route.target) return
+    const origin = source === 'plugin' ? 'integrations' : source === 'image-factory' ? 'image' :
+      source === 'messaging' ? 'conversation' : source
+    if (origin === mode) return {route, exact:hosted}
+    return
+  }
   const device = pageVerbReview(local)
   const expected = device || pageVerbReview(hosted)
   const exact = device ? hosted : local
