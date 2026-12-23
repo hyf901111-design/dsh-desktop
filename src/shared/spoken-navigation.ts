@@ -429,8 +429,8 @@ const leaveView = new RegExp('^(?:离开|从)(?:当前|现在的?|现在这个|�
 // “我想看…” by itself may be a document question. Require a separate
 // explicit imperative without a second object or an arbitrary title.
 const showPage = new RegExp('^我(?:想要?|要)(?:看[看到]?|看一下)(' + publicPageName + ')' +
-  '(?:[这那](?:一?页|个页面)|页面)?[，,]?(?:请你?|帮我|给我|直接|马上|现在就){0,2}' +
-  '(?:(?:打开|点开)(?:一下)?它?|切换?过去|进去)$','u')
+  '(?:[这那](?:一?页|个页面)|页面)?[，,]?(?:请你?|帮我|给我|直接|马上|现在就|立刻){0,2}' +
+  '(?:(?:打开|点开)(?:一下)?它?|切换?过去|进去|(?:执行)?跳转(?:过去|操作)?)$','u')
 const paneRequest = new RegExp('^(' + paneAction + ')(?:一下)?(' + paneName + ')$', 'u')
 const paneFirst = new RegExp('^(?:把|将)?(' + paneName + ')(?:马上|赶紧|直接|快点)?(' + paneAction + ')(?:一下)?$', 'u')
 

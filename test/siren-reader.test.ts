@@ -296,6 +296,8 @@ describe('Siren early choice boundary', () => {
       ['我要看到演示文稿，直接打开它。','presentation'],
       ['我想看插件中心那个页面，帮我打开一下','plugin'],
       ['我想看看笔记，现在就切过去','note'],
+      ['我要看到知识库页面，立刻执行跳转操作。','knowledge'],
+      ['我想看电子表格，马上跳转过去','spreadsheet'],
     ] as const) expect(fixedNavigation(phrase)?.target, phrase).toEqual(target)
   })
 
@@ -357,6 +359,8 @@ describe('Siren early choice boundary', () => {
       '我要看到演示文稿','我要看到演示文稿里的第一页，直接打开它','想看笔记吗，打开它',
       '我想看插件中心那个按钮，给我打开一下','我要看到笔记直接打开它再输入内容',
       '我要看到知识库，直接打开它吗','我要看到工作首页，直接打开笔记','我想看表格，能不能打开它',
+      '我要看知识库，执行任务','我想看聊天页面，跳转到链接','我想看笔记，帮我执行跳转操作再删除',
+      '我想看聊天页面，先不要跳转','我想看插件中心，能执行跳转操作吗',
     ])
       expect(fixedNavigation(text), text).toBeUndefined()
   })
