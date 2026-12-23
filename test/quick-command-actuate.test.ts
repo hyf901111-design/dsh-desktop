@@ -426,3 +426,27 @@ it('recognizes the actual chat and image surface names without accepting a stale
     } finally { await page.close() }
   }
 })
+
+it('corroborates one homophone in a fixed destination only with the identical full click', async () => {
+  const {page, run, navigate, probe, state, interpret} = await fixture('knowledge')
+  try {
+    const one = '请打开定时任务，然后点已完成标签'
+    const two = '请打开定时任物然后点已完成标签。'
+    for (const wrong of [
+      one.replace('定时任务','计划任物'), two.replace('请打开','请进入'), two.replace('点','店'),
+      two.replace('已完成','以完成'), two.replace('已完成','已暂停'), two.replace('点','别点'),
+      two.replace('点','点右侧'), two + '算了', '他说' + two,
+      '请打开定时任物然后点已完成标签？', '请打开定时任物然后点已完成标签再搜索项目',
+    ]) await expect(run(one,wrong),wrong).rejects.toThrow()
+    await expect(run(two,two)).rejects.toThrow()
+    await expect(run(one+'搜清点', two.slice(0,-1)+'搜轻点')).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(probe.mock.calls.some(([req])=>req.change)).toBe(false)
+    expect(await run(one,two)).toContain('已完成')
+    expect(await run('去插检中心帮我点一下技能选项卡', '去插件中心帮我点一下技能选项卡。')).toContain('技能')
+    expect(await run('进入知识库点击经验记忆', '进入知事库点击经验记忆')).toContain('经验记忆')
+    expect(navigate.mock.calls.map(([to])=>to)).toEqual(['scheduled','plugin','knowledge'])
+    expect(interpret).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({focus:'draft',text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})

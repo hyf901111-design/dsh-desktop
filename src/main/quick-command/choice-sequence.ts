@@ -2,6 +2,7 @@ import { LiteralQuestion } from './literal-question'
 import type { InterfaceChange } from '../../shared/command-interface'
 import { controlIntent, pairedControl, routedChoice } from './interface-activation'
 import { plainListTerm } from './interface-batch'
+import { sameLabel } from './interface-sounds'
 
 type Target = 'scheduled' | 'plugin' | 'knowledge'
 type Selection = { go?: Target; change: InterfaceChange }
@@ -97,12 +98,35 @@ function sameClick(literal: string, heard: string) {
   return other.slice(0, end - 2) === exact.slice(0, end - 2) && other.slice(end) === exact.slice(end)
 }
 
+// A page title may have one homophone if one reader supplied an exact,
+// reversible page + choice. Keep all other words, including the verbs.
+// No free text, readback or second repair goes down this path.
+function corroboratedPage(literal: string, other: string) {
+  if (other.length > 160 || /[\r\n?？]/u.test(other)) return
+  const parsed = clauses(literal)
+  if (!parsed || parsed.query || parsed.report) return
+  const result = selection(parsed.prefix)
+  if (!result?.go) return
+  const compact = (s: string) => s.replace(/[\s，,。；;！!]/gu, '')
+  const a = compact(literal), b = compact(other)
+  const page = launch.exec(a)
+  if (!page || a.length !== b.length) return
+  const end = page.index + page[0].length
+  if (a.slice(0, page.index) !== b.slice(0, page.index) || a.slice(end) !== b.slice(end)) return
+  const heard = b.slice(page.index, end)
+  if ([...page[0]].filter((ch, i) => ch !== heard[i]).length === 1 && sameLabel(heard, page[0])) return result
+}
+
 // Undefined means the ordinary planner owns this phrase. Once either
 // transcript describes a sequence, never drop back to a partial plan.
 export function choiceSequence(text: string, local?: string): Sequence | undefined {
   const first = sequenceCandidate(text)
   const second = local === undefined ? first : sequenceCandidate(local)
   if (!first && !second) return
+  if (first !== second && local) {
+    const match = first ? corroboratedPage(text,local) : corroboratedPage(local,text)
+    if (match) return match
+  }
   const a = first && clauses(text)
   const b = local === undefined || local === text ? a : second && clauses(local)
   if (!a || !b || a.report !== b.report || (a.query !== b.query &&
