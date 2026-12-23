@@ -166,6 +166,44 @@ describe('Siren isolated reader', () => {
     expect(reader.ready).toBe(false)
     await vi.waitFor(() => expect(!!Reflect.get(reader, 'child')).toBe(false))
   })
+  it.each(['process.exit(2)', 'return', 'process.disconnect()'])(
+    'starts a fresh reader on demand without retrying the failed recording (%s)',
+    async fault => {
+      const reader = create("process.on('message',()=>{" + fault + "});process.send('ready')")
+      await vi.waitFor(() => expect(reader.ready).toBe(true))
+      const old = Reflect.get(reader, 'child')
+      const pending = reader.decode(Buffer.alloc(8000, 3), live)
+      writeFileSync(join(folders[0]!, 'reader.cjs'),
+        "let calls=0;process.on('message',({id,samples})=>process.send({id,words:String(++calls)+'/'+Buffer.from(samples,'base64')[0]}));process.send('ready')")
+      expect(await pending).toBeUndefined()
+      expect(reader.loadingModel).toBe(false)
+      expect(await reader.decode(Buffer.alloc(8000, 4), live)).toBeUndefined()
+      reader.prepare()
+      await vi.waitFor(() => expect(reader.ready).toBe(true))
+      expect(Reflect.get(reader, 'child')).not.toBe(old)
+      const next = reader.decode(Buffer.alloc(8000, 5), live)
+      old.emit('message', { id: 2, words: 'late' })
+      old.emit('error', new Error('delayed error'))
+      expect(await next).toBe('1/5')
+      reader.dispose()
+      reader.prepare()
+      expect(Reflect.get(reader, 'child')).toBeUndefined()
+    },
+  )
+  it('backs off when consecutive workers fail and never restarts on an idle timer', async () => {
+    const reader = create("process.on('message',()=>process.exit(1));process.send('ready')")
+    for (let attempt = 0; attempt < 2; attempt++) {
+      reader.prepare()
+      await vi.waitFor(() => expect(reader.ready).toBe(true))
+      expect(await reader.decode(Buffer.alloc(8000), live)).toBeUndefined()
+    }
+    reader.prepare()
+    expect(Reflect.get(reader, 'child')).toBeUndefined()
+    await new Promise(resolve => setTimeout(resolve, 1100))
+    expect(Reflect.get(reader, 'child')).toBeUndefined()
+    reader.prepare()
+    await vi.waitFor(() => expect(reader.ready).toBe(true))
+  })
   it.each(['process.exit(1)', 'process.send({id,words:"late"})'])(
     'drops a dying or stopped decoder without failing the capture (%s)',
     async (response) => {

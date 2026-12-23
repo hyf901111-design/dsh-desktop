@@ -734,6 +734,21 @@ describe('Siren choice corroboration', () => {
     return { f, reader, run, editor, say, binding, control }
   }
 
+  it('checks reader health on the next audio even if a hosted spare already exists', async () => {
+    const text = '打开表格'
+    const { f, reader, control, say } = pairedCapture(async () => text)
+    try {
+      f.emit({type:'state',state:'listening'})
+      await vi.waitFor(() => expect(f.turns).toHaveLength(1))
+      reader.ready = false
+      reader.prepare.mockImplementation(() => { reader.ready = true })
+      const first = say(text)
+      await vi.waitFor(() => expect(control).toHaveBeenCalledOnce(), { timeout:500 })
+      expect(reader.decode).toHaveBeenCalledOnce()
+      expect(first.signal.aborted).toBe(true)
+    } finally { f.panel.dispose() }
+  })
+
   it.each(['劳驾进入知识库接着点一下经验记忆这个页签','请帮我切到插件中心然后选技能这一类',
     '麻烦回到插件中心然后选中MCP按钮','点开知识库那一页然后点一下经验记忆',
     '帮我打开知识库然后切到经验记忆','去定时任务后选已完成这个标签'])(

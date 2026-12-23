@@ -181,8 +181,11 @@ export class CommandVoice {
   prepare() {
     // Backoff after a failed spare handshake only gates new connections.
     // Each authenticated stream is already cancelled on account changes.
-    if ((this.spare && !this.spare.closed) || this.sockets.size >= 2 || !this.active() || !this.canConnect()) return
+    if (!this.active()) return
+    // A previous local decode can time out while the next socket is
+    // already warm. Check the local worker independently on speech.
     this.reader?.prepare()
+    if ((this.spare && !this.spare.closed) || this.sockets.size >= 2 || !this.canConnect()) return
     const stream = (this.spare = new HostedCommandStream(this.open))
     this.sockets.add(stream)
     void stream.result.then(() => {

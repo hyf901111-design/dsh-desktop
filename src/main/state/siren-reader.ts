@@ -19,7 +19,9 @@ export const maxChoiceBytes = 8 * 16000 * 2
 // when the local decoder is not ready or has missed its deadline.
 export class SirenReader implements CommandReader {
   private child?: ChildProcess
-  private started = false
+  private disposed = false
+  private consecutiveFailures = 0
+  private retryAt = 0
   private loaded = false
   private serial = 0
   private loading?: NodeJS.Timeout
@@ -36,14 +38,15 @@ export class SirenReader implements CommandReader {
     return !!this.child?.connected && this.loaded && !this.job
   }
   prepare() {
-    if (this.started) return
-    this.started = true
+    if (this.disposed || this.child || performance.now() < this.retryAt) return
     if (
       ![this.runtime, this.modulePath, ...Object.keys(spec.files).map((name) => join(this.directory, name))].every(
         existsSync,
       )
-    )
+    ) {
+      this.retryAt = performance.now() + 30_000
       return
+    }
     try {
       const child = (this.child = fork(this.modulePath, [this.directory], {
         execPath: this.runtime,
@@ -52,9 +55,11 @@ export class SirenReader implements CommandReader {
         env: { LANG: 'en_US.UTF-8' },
         stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
       }))
-      this.loading = setTimeout(() => this.dispose(), 5000)
-      child.on('error', () => this.dispose())
-      child.once('exit', () => this.dispose())
+      const failed = () => this.failed(child)
+      this.loading = setTimeout(failed, 5000)
+      child.on('error', failed)
+      child.once('exit', failed)
+      child.once('disconnect', failed)
       child.on('message', (response: unknown) => {
         if (child !== this.child) return
         if (response === 'ready') {
@@ -69,11 +74,12 @@ export class SirenReader implements CommandReader {
         ) {
           const job = this.job
           this.job = undefined
+          this.consecutiveFailures = 0
           job.finish('words' in response && typeof response.words === 'string' ? response.words : undefined)
         }
       })
     } catch {
-      this.dispose()
+      this.failed(this.child)
     }
   }
   decode(pcm: Uint8Array, signal: AbortSignal): Promise<string | undefined> {
@@ -92,7 +98,7 @@ export class SirenReader implements CommandReader {
       // Ignore a cancelled reply, but keep the slot and its deadline until
       // inference ends. No unbounded backlog if the child has stalled.
       const cancel = () => resolve(undefined)
-      const timer = setTimeout(() => this.dispose(), 260)
+      const timer = setTimeout(() => this.failed(child), 260)
       function finish(words?: string) {
         clearTimeout(timer)
         signal.removeEventListener('abort', cancel)
@@ -105,14 +111,26 @@ export class SirenReader implements CommandReader {
       const samples = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString('base64')
       try {
         child.send({ id, samples }, (error) => {
-          if (error) this.dispose()
+          if (error) this.failed(child)
         })
       } catch {
-        this.dispose()
+        this.failed(child)
       }
     })
   }
   dispose() {
+    this.disposed = true
+    this.retire()
+  }
+  // Retry only on a subsequent prepare, never by timer or by resending
+  // PCM. An old process can still report exit after a new one is ready.
+  private failed(child: ChildProcess | undefined) {
+    if (this.disposed || this.child !== child) return
+    const delay = [0, 1000, 5000][this.consecutiveFailures++] ?? 30_000
+    this.retryAt = performance.now() + delay
+    this.retire()
+  }
+  private retire() {
     const child = this.child
     this.child = undefined
     this.loaded = false
