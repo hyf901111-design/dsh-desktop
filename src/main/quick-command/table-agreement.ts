@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { adjacentLabel, sameLabel } from './interface-sounds'
-import { gridSound, numericAddress, numericLabel } from './office-speech'
+import { contextualRecord, gridSound, numericAddress, numericLabel } from './office-speech'
 import {
   dimensions,
   splitProjection,
@@ -182,6 +182,19 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
     const place = addressed ? descriptivePlace(slot.name, name) : axis === 'records' ? locator(slot.name, name) : undefined
     let left = place?.left ?? slot.name,
       right = place?.right ?? name
+    if (axis === 'records' && first.kind === 'numbers' && second.kind === 'numbers') {
+      const l = contextualRecord(left), r = contextualRecord(right)
+      if (l !== left || r !== right) {
+        const measure = slots[1]?.name
+        if (place || first.changes.length !== 1 || second.changes.length !== 1 || l !== r || l.length < 2 ||
+            !measure || measure !== numericAddress(second.changes[0]!.target)?.[1] ||
+            (names && (names.records.filter(w => w === l).length !== 1 ||
+              names.measures.filter(w => w === measure).length !== 1 ||
+              names.records.some(w => w !== l && (w === left || w === right))))) valid = false
+        chosen.push(l)
+        return '#'
+      }
+    }
     if (axis === 'measures' && first.kind === 'numbers') {
       // Remove at most one modifier. In 客流量数值直接 the literal
       // 客流量数值 still has to be checked, not collapsed to 客流量.

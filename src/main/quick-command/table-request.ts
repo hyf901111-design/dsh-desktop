@@ -326,7 +326,9 @@ function parseTableRequest(input: string): TableRequest | undefined {
   // A request to adjust the value often precedes the precise instruction.
   // Only collapse that marker between one named intersection and a
   // fully specified verb. Preserve every number and any target check.
-  const assignment = numericSubject(compact).replace(
+  const subject = numericSubject(compact)
+  const urgent = subject.replace(/,?吧,?快点儿?$/u, '')
+  const assignment = (urgent !== subject && numericAddress(numeric.exec(urgent)?.[1] ?? '') ? urgent : subject).replace(
     /^([\p{Script=Han}\d]{2,24}的[\p{Script=Han}]{2,20}?)(?:调|改|修改|调整)(?:一下|下),?(?=(?:调到|改到|改为|改成|设为|加上?|减去?|增加|减少)[负零一二三四五六七八九十两百千点\d.-])/u,
     '$1',
   )

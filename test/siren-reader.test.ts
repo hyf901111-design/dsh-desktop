@@ -13,6 +13,18 @@ const scale = new Float32Array(560).fill(1)
 const live = new AbortController().signal
 
 describe('Siren numeric veto', () => {
+  it.each([
+    ['把数量改成52吧快点','把数量改成五百二十八，快点。',true],
+    ['把数量改成528快点','把数量改成五十二吧，快点',true],
+    ['把数量改成528吧，快点','把数量改成五百二十八吧快点',false],
+  ] as const)('keeps numeric vetoes before a closing urgency cue %s',async (final,other,conflict)=>{
+    const turn=new ChoiceAudio()
+    const reader={ready:true,prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>other)}
+    turn.push(Buffer.alloc(7200),7200)
+    expect(await turn.amountConflict(reader,final,live)).toBe(conflict)
+    expect(reader.decode).toHaveBeenCalledOnce()
+  })
+
   it('uses the whole clip after a rollback for a veto only, then releases the audio', async () => {
     const turn = new ChoiceAudio()
     const text = '把销量改成588'

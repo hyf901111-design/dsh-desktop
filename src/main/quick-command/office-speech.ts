@@ -9,7 +9,14 @@ export function scalarGrouping(input: string) {
     (digits) => digits.replaceAll(',', ''),
   )
 }
+// Keep the introduction attached to the row until the two transcripts
+// can be checked against the actual records in the active sheet.
+const tableContext = /^((?:我(?:正|正在)?看着(?:这张)?表格?|在(?:当前|这张|现在这张)?表格?[里中上]))[,。]?((?:麻烦你?|帮我|请你?|给我)?[把将])/u
+export function contextualRecord(record: string) {
+  return record.replace(tableContext, '')
+}
 export function numericSubject(input: string) {
+  input = input.replace(tableContext, '$1$2')
   const m =
     /^([\p{L}·_.，,。-]{2,57}的[\p{L}·_.，,。-]{1,35})(?=改[为成到]|设[为成]|调[整至到]|换成|增[加大]|减少|加上|减去|[加减](?=[零一二三四五六七八九十两百千\d])|补到|凑成|降到|提到)/u.exec(
       input,

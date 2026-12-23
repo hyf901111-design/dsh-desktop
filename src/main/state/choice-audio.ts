@@ -8,7 +8,7 @@ import { disputedListSearch, pairedListTerms } from '../quick-command/interface-
 // as a veto here, never as an input to a document or canvas operation.
 function amount(text: string) {
   if (text.length > 128) return
-  const operand = /(?:[改设调变换][为到成]|设置[为成]|调整[为到成]|增加|减少|加上?|减去?)([0-9零〇一二两三四五六七八九十百千]{1,10})[啊吧呀哈呗哦]?[。.!！]?$/u
+  const operand = /(?:[改设调变换][为到成]|设置[为成]|调整[为到成]|增加|减少|加上?|减去?)([0-9零〇一二两三四五六七八九十百千]{1,10})(?:[，,]?[啊吧呀哈呗哦])?(?:[，,]?快点儿?)?[。.!！]?$/u
     .exec(text.replace(/ /gu, ''))?.[1]?.replace(/〇/gu, '零')
   if (!operand) return
   if (/^[一二三四五六七八九][零一二三四五六七八九]+$/u.test(operand))
@@ -94,7 +94,7 @@ export class ChoiceAudio {
   async amountConflict(reader: CommandReader, final: string, signal: AbortSignal) {
     if (signal.aborted || !reader.ready || !this.frames.length) return false
     const n = amount(final)
-    if (n === undefined || n % 10 !== 8 && !/吧[。.!！]?$/u.test(final)) return false
+    if (n === undefined || n % 10 !== 8 && !/吧(?:[，,]?快点儿?)?[。.!！]?$/u.test(final)) return false
     const pcm = Buffer.concat(this.frames)
     this.frames = []
     const other = await reader.decode(pcm, signal)

@@ -3547,6 +3547,30 @@ it.each([false,true])('resolves a spoken prefix and record qualifier only after 
   expect(f.snapshot()).toEqual(before)
 })
 
+it.each([false,true])('binds spoken table context only at a literal unique intersection, rotated %s',async rotated=>{
+  const f=spokenMatrix([['库区','待检量','调拨量'],['新城',15,42],['桥南',4,31]],rotated)
+  await f.say('我正看着表格，把桥南的调拨量改成三百六十二。','我正看着表格把桥南的调拨量改成362')
+  expect(await f.say('桥南的调拨量是多少')).toContain('362')
+  await f.say('请在当前表里把新城的待检量改成136吧，快点。','在当前表里把新城的待检量改成一百三十六吧快点')
+  expect(await f.say('新城的待检量是多少')).toContain('136')
+  await f.say('桥南的待检量改为一百一十五吧快点','桥南的待检量改为115吧，快点。')
+  expect(await f.say('桥南的待检量是多少')).toContain('115')
+  expect(f.model).not.toHaveBeenCalled()
+  const before=f.snapshot()
+  const yes='我看着表把新城的调拨量改为237'
+  const vetoes=['我说过'+yes,'别'+yes,'等下再改','改成238',yes+'吧快点算了',yes+'吗快点']
+  for(const wrong of [...vetoes,'我看着表把新城的待检量改为237',
+    '我看着表把桥南的调拨量改为237','我看着表把新城的调拨量改为2378']){
+    await f.say(yes,wrong).catch(()=>undefined)
+    if(vetoes.includes(wrong))await f.say(wrong).catch(()=>undefined)
+    expect(f.snapshot(),wrong).toEqual(before)
+  }
+  const g=spokenMatrix([['库区','待检量','调拨量'],['新城',15,42],['我看着表把新城',4,31]],rotated)
+  const original=g.snapshot()
+  await expect(g.say(yes)).rejects.toThrow()
+  expect(g.snapshot()).toEqual(original)
+})
+
 it.each([false,true])('keeps the last character of a measurement until the live headers are checked, rotated %s',async rotated=>{
   const f=spokenMatrix([['门店','库存','销售净值','门店市值'],['中桥',12,18,8],['泉水',5,14,17]],rotated)
   await f.say('把中桥的库存的数值改为115。','把中桥的库存改为一百一十五')
