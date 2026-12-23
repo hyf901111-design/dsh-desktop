@@ -21,7 +21,7 @@ import { matchesTopic, recentMeasure, tableSubjects } from './workspace-question
 import type { ClientInterface, InterfaceCommand } from './client-interface'
 import { disputedListSearch } from './interface-search'
 import { disputedTabSearch, namedTabSearch } from './choice-sequence'
-import { confirmChoiceFirst, fixedChoice, fixedNavigation, fixedTaskFilters, localPair, type FixedNavigation } from './choice-confirmation'
+import { confirmChoiceFirst, fixedChoice, fixedNavigation, fixedTaskFilters, localPair, pageVerbReview, samePageRequest, type FixedNavigation } from './choice-confirmation'
 import { controlIntent, pairedControl, railDestination } from './interface-activation'
 import { choiceRevision } from './choice-revision'
 import { pointedChoice } from './interface-point'
@@ -213,7 +213,7 @@ export class CommandController {
           }
           // This must run on every frame, even if the words are identical.
           // A scene pulse can revoke the visible prefix independently of syntax.
-          return this.clientUI?.canStreamChoice?.(words) || this.admitsUI(words, mode, false, syntax) || (!!this.workspace && this.admitsWork(words, mode, syntax))
+          return this.clientUI?.canStreamChoice?.(words) || !!pageVerbReview(words) || this.admitsUI(words, mode, false, syntax) || (!!this.workspace && this.admitsWork(words, mode, syntax))
         }),
     )
     if (result.ok && this.capture === request) this.update({recognition:result.source === 'cloud' ? 'waiting' : 'local', cloudResults:0, turn:0, cloudTurn:0})
@@ -330,7 +330,7 @@ export class CommandController {
         // phrase can also match an ordinary desktop or website command.
         let reviewOnly = false
         const review = preferClient && transcribe ? (words:string) => {
-          reviewOnly = (this.admitsUI(words,this.workContext().mode) || clientSpeechAttempt(words) || canPlanClient(words) ||
+          reviewOnly = (!!pageVerbReview(words) || this.admitsUI(words,this.workContext().mode) || clientSpeechAttempt(words) || canPlanClient(words) ||
             !!this.workspace && (this.admitsWork(words,this.workContext().mode)||
               this.workContext().mode==='spreadsheet'&&!deniedWork(words)&&reviewSeriesCue(words))) &&
             (!clientCommands(words,true,{list:'projects'})||!!guideIntent(words))
@@ -569,6 +569,20 @@ export class CommandController {
         }
         if(revision===this.previewRevision)this.displaySpeech(spoken,undefined,240)
         this.dispatch(spoken,true,true,work)
+        return
+      }
+      if (preferClient && (pageVerbReview(local) || (spoken && pageVerbReview(spoken)))) {
+        const match = spoken && samePageRequest(local, spoken)
+        if (match && observed && binding && !following && !lateRead && !inspection && !this.game.active &&
+            this.execution.control && this.execution.clientFocused?.() && sameBinding(observed.binding,binding) &&
+            sameBinding(binding, workspace?.current()) && !this.task && !this.pending.length && queue.count === 1 &&
+            this.failureRevision === failureRevision && this.view.turn === turn && this.previewRevision === revision) {
+          this.displaySpeech(match.exact,undefined,240)
+          this.dispatch(match.exact,true,true,undefined,undefined,{...match.route,origin:binding})
+        } else {
+          this.failureRevision++
+          if (revision === this.previewRevision) this.displaySpeech('','未确认要打开的页面，请重新指定',1800)
+        }
         return
       }
       // An addressed office question is restricted to the same visible

@@ -1159,6 +1159,40 @@ describe('Siren choice corroboration', () => {
     expect(f.draw.mock.lastCall?.[0]?.recognition).not.toBe('paired')
   })
 
+  it.each([
+    ['帮我取一下知识库','帮我去一下知识库。','knowledge'],
+    ['麻烦你进一下定时任务','麻烦你静一下定时任务。','scheduled'],
+    ['给我静一下工作首页','给我进一下工作首页。','home'],
+    ['帮我去一下演示文稿','帮我取一下演示文稿。','presentation'],
+  ])('checks both whole verbs and the literal built-in page before navigating %s',async(device,hosted,target)=>{
+    const {f,run,editor,say,control}=pairedCapture(async()=>undefined)
+    try {
+      const first=say(device,[hosted.slice(0,5)])
+      await vi.waitFor(()=>expect(first.finished).toBe(true))
+      expect(control).not.toHaveBeenCalled()
+      first.receive({type:'final',text:hosted})
+      await vi.waitFor(()=>expect(control).toHaveBeenCalledOnce(),{timeout:500})
+      expect(control.mock.calls[0]![0]).toBe(target)
+      for (const other of [run,editor,f.run])expect(other).not.toHaveBeenCalled()
+    } finally {f.panel.dispose()}
+  })
+
+  it('disallows an isolated near-verb, a different destination, stale binding or any missing step',async()=>{
+    const local='请你静一下图像工厂'
+    for (const hosted of [local,'请你进一下研究看板','进一下图像工厂','请你进一下图像工厂吗',
+      '请你进一下图像工厂然后打开笔记','取消','请你别进一下图像工厂','请你进一下图像工厂']) {
+      const {f,say,binding,control,run,editor}=pairedCapture(async()=>undefined)
+      try {
+        const first=say(local,['请你'])
+        await vi.waitFor(()=>expect(first.finished).toBe(true))
+        if (hosted==='请你进一下图像工厂') binding.sessionId='other'
+        first.receive({type:'final',text:hosted})
+        await new Promise(resolve=>setTimeout(resolve,20))
+        for(const action of [control,run,editor,f.run])expect(action,hosted).not.toHaveBeenCalled()
+      } finally {f.panel.dispose()}
+    }
+  })
+
   it('waits for the actual navigation receipt and never retries a failed destination as a desktop action',async()=>{
     const text='打开笔记'
     const {f,run,editor,say,control}=pairedCapture(async()=>text)

@@ -116,6 +116,25 @@ export function fixedNavigation(text: string): FixedNavigation | undefined {
   } else if (panel && target.kind === 'panel') return { target, message }
 }
 
+// These sounds alone never authorize navigation. Only one reading
+// may use them and the other must independently parse as the complete
+// request, with the same prefix, page name and no additional steps.
+const pageSound = new RegExp('^((?:(?:麻烦你?|请你?|帮我|替我|给我|带我)[，,]?){0,3})(取|静)(一下' + pageName + '(?:[这那]一?页|页面)?)$', 'u')
+export function pageVerbReview(text: string) {
+  if (text.length > 36 || /[\r\n?？]/u.test(text)) return
+  const match = pageSound.exec(text.replace(/ /gu, '').replace(/[。.!！]$/u, ''))
+  if (match) return match[1]! + (match[2] === '取' ? '去' : '进') + match[3]!
+}
+
+export function samePageRequest(local: string, hosted: string) {
+  const device = pageVerbReview(local)
+  const expected = device || pageVerbReview(hosted)
+  const exact = device ? hosted : local
+  if (!expected || expected !== exact.replace(/ /gu, '').replace(/[。.!！]$/u, '')) return
+  const route = fixedNavigation(exact)
+  if (route && typeof route.target === 'string') return { route, exact }
+}
+
 export const localPair = Symbol('localPair')
 
 type ChoiceReading = string | undefined | typeof localPair
