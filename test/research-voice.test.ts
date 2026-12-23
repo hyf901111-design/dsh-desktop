@@ -2796,6 +2796,44 @@ it('does not treat a native withdrawal as local permission even when the last te
   expect(f.run.mock.calls[0]![0]).toContain('演示')
 })
 
+it('resolves a bare second dimension only after a new absolute measurement, never a dropped preservation clause', async () => {
+  const binding = { mode:'research', sessionId:'board', ownerAccountId:'qa', generation:'live' }
+  const start = '帮我把当前卡片的高度改为235像素'
+  const follow = '宽度'
+  for (const [preview, final, accept] of [
+    ['', '改成405像素', true], ['也', '也调到325', true],
+    ['别', '别动', true], ['保', '保持原样', true],
+    ['保', '改成405像素', false], ['不要', '改成405像素', false], ['别动', '改成405像素', false],
+    ['', '改为400算了', false], ['', '设成', false], ['', '改为3，15', false],
+    ['', '改为400然后关闭侧栏', false], ['', '改为405像素吗', false], ['', '', false],
+  ] as const) {
+    const run = vi.fn(async () => '已核对')
+    const f = commandCapture({ workspace:{current:()=>binding,run:vi.fn()}, ui:{run} })
+    try {
+      startPhrase(f,start)
+      const stream = f.turns[0]!
+      await vi.waitFor(()=>expect(stream.frames).toHaveLength(1))
+      f.emit({type:'partial',text:start+follow})
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,4)})
+      expect(stream.frames).toHaveLength(1)
+      if (preview) f.emit({type:'partial',text:start+follow+preview})
+      const words = start+follow+final
+      f.emit({type:'partial',text:words})
+      pause(f,words)
+      if (accept) {
+        await vi.waitFor(()=>expect(stream.finished, words).toBe(true),{timeout:400})
+        expect(run).not.toHaveBeenCalled()
+        stream.receive({type:'final',text:words})
+        await vi.waitFor(()=>expect(run, words).toHaveBeenCalledOnce(),{timeout:400})
+      } else {
+        await vi.waitFor(()=>expect(stream.signal.aborted, preview+' / '+words).toBe(true),{timeout:400})
+        expect(run).not.toHaveBeenCalled()
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    } finally { f.panel.dispose() }
+  }
+})
+
 it('holds incomplete clauses for measured canvas requests and never drops a protected field at commit', async () => {
   const binding = { mode: 'research', sessionId: 'canvas', ownerAccountId: 'qa', generation: 'live' }
   for (const [prefix, guard, ending, expectRun] of [

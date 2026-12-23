@@ -267,6 +267,26 @@ export function clearOnly(text:string){
 // field or withdraw the request. Reverting to the affirmative alone
 // must never revive it. Require the complete boundary in the final.
 const compactBoundary=(s:string)=>s.replace(/[\s，,。!！]/gu,'')
+// A bare second axis can introduce either "宽度保留" or "宽度调到…".
+// Once any preservation word has arrived, an ASR rollback must not
+// unlock the latter. Keep the first such syllable through the final.
+export function extendViewGuard(prefix: string | undefined, raw: string) {
+  if (!prefix) return unfinishedViewGuard(raw)
+  if (!/[宽高]度也?$/u.test(prefix)) return prefix
+  const text = compactBoundary(raw)
+  if (!text.startsWith(prefix)) return prefix
+  const protect = /^(?:也|都|可|就|给我){0,2}(?:别|不|保|留|无)/u.exec(text.slice(prefix.length))
+  return protect ? prefix + protect[0] : prefix
+}
+
+function completeSecondAxis(prefix: string, raw: string) {
+  if (raw.length > 100 || !/[宽高]度也?$/u.test(prefix) ||
+      /[0-9零一二两三四五六七八九十百千][\s,，。]+[0-9零一二两三四五六七八九十百千]/u.test(raw)) return false
+  const pair = /^(?:请你?|麻烦你?|帮我|给我|把|将|先){0,5}(?:当前|现在选中|选中|[左右][上下]角?)的?(?:这|那)?一?[张个块]?(?:卡片|组件)的?([宽高])度?(?:设(?:置)?|改|调整?)(?:成|为|到)[0-9一二两三四五六七八九十百千零]{1,8}(?:像素)?([宽高])度也?$/u.exec(prefix)
+  return !!pair && pair[1] !== pair[2] &&
+    /^也?(?:设(?:置)?|改|调整?)(?:成|为|到)[0-9一二两三四五六七八九十百千零]{1,8}(?:像素)?$/u.test(compactBoundary(raw).slice(prefix.length))
+}
+
 export function unfinishedViewGuard(raw:string) {
   if (raw.length > 128) return
   const text = compactBoundary(raw)
@@ -298,7 +318,7 @@ export function completedViewGuard(prefix:string,raw:string){
   if (text.length <= prefix.length) return false
   if(pendingLayoutGuard(prefix))return text.startsWith(prefix)&&!!layoutProgram(text)?.keep.length
   if (prefix.endsWith('说过')) return text.startsWith(prefix) && guideIntent(raw) === 'locate'
-  if (text.startsWith(prefix)) return !!(qualifiedInterface(raw) || canvasIntent(raw))
+  if (text.startsWith(prefix)) return !!(qualifiedInterface(raw) || canvasIntent(raw) || completeSecondAxis(prefix, raw))
   // A revision of the provisional *name* is not a change to a restriction.
   // Re-parse the two complete requests. Require identical context on both
   // sides of one homophonic literal, including every guard syllable. Neither

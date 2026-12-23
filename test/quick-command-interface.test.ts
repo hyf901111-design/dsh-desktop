@@ -1499,6 +1499,17 @@ it('treats retained selections as preconditions and fails closed on an unexpecte
   }finally{await page.close()}
 })
 
+it('keeps a pending second axis bound to its original card and measurement',()=>{
+  const start='把当前卡片的宽度改成315像素'
+  const guard=unfinishedViewGuard(start+'高度')
+  expect(guard).toBe(start+'高度')
+  expect(completedViewGuard(guard!,start+'，高度设为210像素')).toBe(true)
+  for(const next of [start, start+'宽度调到210',start+'高度调到210别改了',
+    start+'高度调到210再打开文件',start+'高度调到21。0',start.replace('315','350')+'高度调到210',
+    start.replace('当前','右上')+'高度调到210',start+'高度大概210吧'])
+    expect(completedViewGuard(guard!,next),next).toBe(false)
+})
+
 it('distinguishes tabs and preserved panels from global app switches',async()=>{
   const home:InterfaceSnapshot={surface:'home',fields:{},token:'x',facts:{
     left:'左侧栏已展开',right:'右侧屏已展开',bottom:'底部面板已收起',tab:'已选知识库'

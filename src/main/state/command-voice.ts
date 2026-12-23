@@ -15,7 +15,7 @@ import { guideIntent, guideReference, pendingGuideQualifier } from '../quick-com
 import { preservesOtherFields, protectedCover } from '../quick-command/workspace-fields'
 import { controlWords, unfinishedQualification } from '../quick-command/workspace-speech'
 import { calculationQuestion, pendingTableRead, protectedTableRead, recentMeasure } from '../quick-command/workspace-questions'
-import { guardedListInspection, DirectionEvidence, qualifiedInterface, pendingViewQualifier, unfinishedViewGuard, completedViewGuard } from '../quick-command/interface-speech'
+import { guardedListInspection, DirectionEvidence, qualifiedInterface, pendingViewQualifier, extendViewGuard, completedViewGuard } from '../quick-command/interface-speech'
 import { layoutProgram } from '../quick-command/scene-properties'
 import { layoutReview, shellFacts } from '../quick-command/interface-shell'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
@@ -230,7 +230,7 @@ export class CommandVoice {
     // (e.g. its mode label). Do not latch a new UI subject over a held
     // document read. Keep any pre-existing UI guard and the final proofs.
     if (!this.questionHeld) this.reading ??= observation(text, true)
-    this.guard ??= unfinishedViewGuard(text)
+    this.guard = extendViewGuard(this.guard, text)
     this.guideHold ??= pendingGuideQualifier(text)
     if (
       this.ended &&
