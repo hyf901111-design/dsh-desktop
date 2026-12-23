@@ -21,7 +21,7 @@ import { matchesTopic, recentMeasure, tableSubjects } from './workspace-question
 import type { ClientInterface, InterfaceCommand } from './client-interface'
 import { pairedListTerms } from './interface-search'
 import { disputedTabSearch, namedTabSearch, publicTabPair } from './choice-sequence'
-import { confirmChoiceFirst, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, localPair, pageReview, samePageRequest, type FixedNavigation } from './choice-confirmation'
+import { confirmChoiceFirst, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, localPair, matchingDecision, pageReview, repeatedDecision, samePageRequest, type FixedNavigation } from './choice-confirmation'
 import { controlIntent, pairedControl, railDestination } from './interface-activation'
 import { choiceRevision } from './choice-revision'
 import { pointedChoice } from './interface-point'
@@ -458,8 +458,9 @@ export class CommandController {
     const form = transcribe?.confirmChoice && ((binding?.mode === 'scheduled' && fixedTaskFilters(local)) ||
       (binding?.mode === 'integrations' && !!fixedCategory(local)))
     const rail = railDestination(local)
+    const reaffirmed = !!binding && !!observed && !observed.office && repeatedDecision(local)
     const scene = transcribe?.confirmChoice && binding && observed && !observed.office &&
-      (form || rail || publicTabPair(local) || reviewOnly && !focusedNavigation(local)) ? this.clientUI?.visibleChoice?.(local) : undefined
+      (form || rail || reaffirmed || publicTabPair(local) || reviewOnly && !focusedNavigation(local)) ? this.clientUI?.visibleChoice?.(local) : undefined
     const route = transcribe?.confirmChoice && this.execution.control && !reviewOnly ? fixedNavigation(local) : undefined
     const mayConfirm = (transcribe?.confirmChoice || transcribe?.localRevision) && preferClient && this.clientUI && !observed?.office &&
       (!reviewOnly || scene !== undefined || focusedNavigation(local)) && !inspection && !initial?.following && queue.count === 1 && !this.task && !this.pending.length &&
@@ -630,8 +631,12 @@ export class CommandController {
       // Both readings are independently parsed against the same live view.
       const guiding=!!(guideIntent(local)||spoken&&guideIntent(spoken))
       const pointing=!!(controlIntent(local)||guideReference(local)||spoken&&(controlIntent(spoken)||guideReference(spoken)))
+      const repeat = reaffirmed && scene !== undefined && spoken && matchingDecision(local,spoken) &&
+        !following && this.view.turn === turn && !this.task && !this.pending.length &&
+        failureRevision === this.failureRevision && sameBinding(observed?.binding,binding) &&
+        sameBinding(binding,workspace?.current()) && this.clientUI?.visibleChoice?.(local) === scene
       const paired=!guiding&&this.clientUI&&preferClient&&!lateRead&&spoken&&
-        !interfaceVeto(spoken)&&!interfaceVeto(local)&&(pairedControl(local,spoken) || (!pointing && pairedPanel(spoken,local)))
+        !interfaceVeto(spoken)&&!interfaceVeto(local)&&(repeat ? local : pairedControl(local,spoken) || (!pointing && pairedPanel(spoken,local)))
       if(this.clientUI&&preferClient&&!lateRead&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
           (paired||this.admitsUI(local,mode)||spoken&&this.admitsUI(spoken,mode))){
             const read = !guiding && !pointing && spoken && pairedInspection(spoken, local, mode)

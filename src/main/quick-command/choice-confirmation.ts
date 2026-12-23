@@ -30,6 +30,24 @@ export function fixedCategory(raw:string) {
   return cell?.field==='category' ? 'category.'+cell.id : undefined
 }
 
+// A short pause after 吧 can acquire a question mark before the
+// speaker repeats the instruction. Only a fixed center selector can
+// use this, with a second, wholly unambiguous on-device transcript.
+export function repeatedDecision(text: string) {
+  if (text.length > 64 || /[\r\n?？]/u.test(text) ||
+      !/吧[，,]?(?:(?:现在就|立刻|马上)(?:做|切换?|切过去|换过去)|就[这那]一个)[。.!！]?$/u.test(text)) return false
+  if (literalFilter(text)) return true
+  const click = controlIntent(text)
+  return !!click && 'names' in click && click.names.length === 1 && click.area === 'center' &&
+    /^(?:category|library|status)\./u.test(click.names[0]!)
+}
+
+export function matchingDecision(local: string, hosted: string) {
+  if (hosted.length > 80 || !/吧[?？]/u.test(hosted) || !repeatedDecision(local)) return false
+  const words = (s: string) => s.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'')
+  return words(hosted).replace(/吧[?？]/u,'吧') === words(local)
+}
+
 // A second completed local reading may stand in for the hosted final
 // only for these fixed, reversible page/label combinations. Matching a
 // partial, a pointer, a search, an item name or a user-defined title can

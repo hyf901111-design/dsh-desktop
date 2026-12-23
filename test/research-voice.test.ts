@@ -799,6 +799,37 @@ describe('Siren choice corroboration', () => {
     } finally {f.panel.dispose()}
   })
 
+  it('checks a mid-command question mark against a complete repeated decision on the unchanged selector',async()=>{
+    for(const [mode,device,hosted] of [
+      ['integrations','帮我把分类改成技能吧现在就做','帮我把分类改成技能吧？现在就做。'],
+      ['integrations','帮我把分类里那个MCP点开吧就这一个','帮我把分类里那个 MCP 点开吧？就这一个。'],
+      ['scheduled','把任务状态改成已暂停吧现在就切','把任务状态改成已暂停吧？现在就切。'],
+      ['knowledge','把标签切到经验记忆吧就这一个','把标签切到经验记忆吧？就这一个。']
+    ] as const){
+      for(const fault of ['none','new page','hidden','lost urgency','other label','final question']){
+        let scene=8
+        const {binding,say,f,run,editor,control}=pairedCapture(async()=>undefined,()=>fault==='hidden'?undefined:scene)
+        try{
+          binding.mode=mode
+          const first=say(device)
+          await vi.waitFor(()=>expect(first.finished).toBe(true))
+          expect(run).not.toHaveBeenCalled()
+          if(fault==='new page')scene++
+          first.receive({type:'final',text:fault==='lost urgency'?hosted.replace(/？.*$/u,'？'):
+            fault==='other label'?hosted.replace(/技能|已暂停|MCP|经验记忆/u,'插件'):
+            fault==='final question'?hosted.replace(/。$/u,'？'):hosted})
+          if(fault==='none'){
+            await vi.waitFor(()=>expect(run,device).toHaveBeenCalledOnce())
+            expect(run.mock.lastCall?.[0]).toMatchObject({text:device,local:device,readOnly:false})
+          }else{
+            await new Promise(resolve=>setTimeout(resolve,24))
+            expect(run.mock.lastCall?.[0]?.text,fault).not.toBe(device)
+          }
+          for(const op of [editor,control,f.run])expect(op).not.toHaveBeenCalled()
+        }finally{f.panel.dispose()}
+      }
+    }
+  })
   it('dispatches a corroborated role only to the live client control path',async()=>{
     const literal='请选一下已开启这个页签'
     const {f,say,run,editor,control,reader}=pairedCapture(async()=>undefined)
