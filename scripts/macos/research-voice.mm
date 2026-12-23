@@ -598,10 +598,10 @@ static NSString *ClauseWords(NSString *words) {
 static NSString *PendingContinuation(NSString *words) {
   if (!words.length || words.length > 160) return nil;
   static NSRegularExpression *const pending = [NSRegularExpression regularExpressionWithPattern:
-      @"^(?:请你?|麻烦你?|帮我|给我|先|再|现在|奥德赛|塞壬|Siren){0,5}"
-       "(?:打开|进入|回到|去|切换?到|点击|点按|点一下|点|选中|按下|展开|收起|折叠|把)"
+      @"^(?:请你?|麻烦你?|帮我|给我|替我|劳驾|顺手|帮忙|先|再|现在|奥德赛|塞壬|Siren){0,5}"
+       "(?:打开|点开|调出|进入|回到|转到|前往|去|切换?到|点击|点按|点一下|点|选中|按下|展开|收起|折叠|把)"
        "(?:(?!输入|写入|填写|键入|名为|标题|改成|替换|粘贴|叫做|听写).){0,125}"
-       "(?:(?:然后|接着|并且|再)(?:帮我|给我)?(?:点(?:击|一下|按)?|选中|按下|切换?到|搜(?:索|一下)?|查找|打开|进入|告诉我|念一下|报一下|读出|列出)?|"
+       "(?:(?:然后|接着|并且|再)(?:帮我|给我)?(?:点(?:击|一下|按)?|选(?:中|择|一下)?|按下|切换?到|搜(?:索|一下)?|查找|打开|进入|告诉我|念一下|报一下|读出|列出)?|"
        "(?:定时任务|计划任务|插件中心|知识库)(?:后)?(?:点(?:击|一下|按)?|按下|选中|切换?到)|"
        "(?:按钮|页签|选项卡|标签页?|分类|已暂停|已开启|已完成|应用|技能|插件)(?:搜(?:索|一下)?|查找|告诉我|念一下|读出|报一下))"
        "$"
@@ -1663,8 +1663,20 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     if (session->streamed && quiet && !backgroundPause && !unfinished && !session.caution &&
         now - session->background.lastTail >= .26) {
       os_unfair_lock_lock(&session->audioLock);
-      const double silence = session->clip.eligible() ? session->clip.quiet() : 0;
+      const CommandAudio &clip = session->clip;
+      const double silence = clip.eligible() ? clip.quiet() : 0;
+      const double span = silence > 0 ? (clip.last - clip.first) / clip.rate : 0;
       os_unfair_lock_unlock(&session->audioLock);
+      // A short break after a list destination often precedes a filter
+      // or tab name. For slower Mandarin speech reserve two syllables of
+      // real silence, capped by the normal endpoint. Count neither the
+      // wake-up interval nor missing audio frames toward this pause.
+      if (closedNavigation && silence >= .32 &&
+          ([words containsString:@"插件中心"] || [words containsString:@"知识库"] ||
+           [words containsString:@"定时任务"] || [words containsString:@"计划任务"])) {
+        const double grace = std::min(.43, 2 * span / ClauseWords(words).length);
+        if (silence < grace) return;
+      }
       const BOOL pendingPane = silence >= .36 &&
           [words rangeOfString:@"^(?:请|帮我)?(?:展开|收起|折叠)(?:底部[面板]{0,3}|[左右]侧[栏屏]{0,2}|侧边栏?栏?)[。！]?$"
                        options:NSRegularExpressionSearch].location != NSNotFound;

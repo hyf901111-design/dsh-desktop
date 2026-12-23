@@ -1069,6 +1069,53 @@ test('uses sampled silence for closed list controls without authorizing actions 
   }
 })
 
+test('keeps a short pause inside a slow list journey without delaying ordinary fast navigation',async()=>{
+  const audio = ms => native.__testCommandAudio(16000,
+    Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.17*Math.sin(i*.32)).buffer))
+  const silence = ms => native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
+  for(const [i,[phrase,span,more]] of [
+    ['现在转到插件中心',2020,'再点技能分类'],
+    ['把知识库调出来',1680,'接着选中经验记忆'],
+    ['先去定时任务',1440,'然后点击已完成按钮'],
+    ['把插件中心打开',2100,null],
+    ['麻烦进入知识库',2280,null],
+    ['去知识库',560,''],
+    ['把插件中心调出来',1100,''],
+    ['给我显示右侧边栏',2020,''],
+    ['现在转到电子表格',2020,''],
+  ].entries()){
+    const id='command-cloud-cadence-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    audio(span)
+    native.__testResult(id,phrase,false,false)
+    silence(380)
+    native.__testTick(id,span/1000+.38,.38,true,0)
+    await flush()
+    const ends=()=>events.filter(e=>e.requestId===id && e.type==='command-end').length
+    assert.equal(ends(),more===''?1:0,phrase)
+    if(more){
+      audio(620)
+      native.__testResult(id,phrase+more,false,false)
+      silence(460)
+      native.__testTick(id,span/1000+1.46,.46,true,0)
+      await flush()
+      assert.equal(ends(),1,phrase)
+    }else if(more===null){
+      silence(80)
+      native.__testTick(id,span/1000+.46,.46,true,0)
+      await flush()
+      assert.equal(ends(),1,phrase)
+    }
+    assert.ok(!events.some(e=>e.requestId===id && e.type==='utterance'),phrase)
+    const final=phrase+(more??'')
+    native.__testResult(id,final,true,false)
+    await flush()
+    assert.deepEqual(events.filter(e=>e.requestId===id && e.type==='utterance').map(e=>e.text),[final])
+    native.cancel(id)
+  }
+})
+
 test('does not shorten pauses for literals, narration, partial option names or controls outside the list',async()=>{
   const tone=Buffer.from(Float32Array.from({length:6400},(_,i)=>.17*Math.sin(i*.31)).buffer)
   for(const [i,phrase] of ['点击已暂停', '点击发送按钮','搜索已暂停按钮','输入点击已暂停按钮','点击已完成标签，',
@@ -1099,6 +1146,9 @@ test('waits through provisional punctuation and rejects a shortened final that d
     ['打开定时任务然后。','打开定时任务',false],
     ['打开定时任务再点','打开定时任务',false],
     ['打开插件中心选中，','打开插件中心',false],
+    ['现在转到插件中心再帮我选，','现在转到插件中心',false],
+    ['顺手帮我回到知识库接着选中。','顺手帮我回到知识库',false],
+    ['把插件中心调出来再点一下','把插件中心调出来',false],
     ['点击已暂停按钮再搜','点击已暂停按钮',false],
     ['点击已开启再告诉我。','点击已开启',false],
     ['点击已暂停再搜索。','点击已暂停，再搜索晨报',true],
