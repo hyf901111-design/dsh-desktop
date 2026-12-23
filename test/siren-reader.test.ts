@@ -4,9 +4,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { senseFeatures } from '../src/main/state/mandarin-fbank'
 import { maxChoiceBytes, SirenReader } from '../src/main/state/siren-reader'
-import { fixedChoice, fixedNavigation, fixedTaskFilters, librarySpelling } from '../src/main/quick-command/choice-confirmation'
+import { fixedChoice, fixedNavigation, fixedTaskFilters } from '../src/main/quick-command/choice-confirmation'
 import { ChoiceAudio } from '../src/main/state/choice-audio'
-import { controlIntent, streamChoicePrefix } from '../src/main/quick-command/interface-activation'
+import { controlIntent, librarySpelling, pairedControl, streamChoicePrefix } from '../src/main/quick-command/interface-activation'
 
 const means = new Float32Array(560)
 const scale = new Float32Array(560).fill(1)
@@ -427,6 +427,21 @@ describe('Siren early choice boundary', () => {
       turn.push(Buffer.alloc(8200),8200)
       expect(await turn.confirm(reader,phrase,phrase,live),part).toBe(expected)
     }
+  })
+
+  it('requires a literal action, scope and role to corroborate a single differently spelled tab',()=>{
+    const text='帮我选择文件资料标签页'
+    const sound='帮我选择文键，资料标签页。'
+    expect(pairedControl(text,sound)).toBe(text)
+    expect(pairedControl(sound,text)).toBe(text)
+    for (const wrong of ['帮我选择闻见，资料标签页','帮我选择经验记忆标签页', '帮我选择文档资料标签页',
+      sound.replace('选择','选中'),sound.replace('标签页','按钮'), '先别'+sound, sound+'不对',
+      sound.replace('文键','左边的文键'),sound.replace('文键','不要文键'),sound+'再搜清单',sound+'？',
+    ]) {
+      expect(pairedControl(text,wrong),wrong).toBeUndefined()
+      expect(pairedControl(wrong,text),wrong).toBeUndefined()
+    }
+    expect(pairedControl('然后切到经验记忆按钮','然后切到惊艳记忆按钮')).toBeUndefined()
   })
 
   it('tolerates only an entire visible tab homophone after both complete local readings agree',async()=>{

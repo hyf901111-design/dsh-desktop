@@ -6,27 +6,6 @@ import { controlIntent, routedChoice } from './interface-activation'
 import { literalFilter, literalTaskAssignments, viewForm } from './interface-form'
 import { exactTaskPair } from './interface-batch'
 import { publicTabPair } from './choice-sequence'
-import { sameLabel } from './interface-sounds'
-
-// Both complete on-device readings must be literal. A full remote
-// preview may differ only in the spelling of the visible library tab.
-// A partial homophone, a second clause or a different verb is a veto.
-export function librarySpelling(raw: string) {
-  if (raw.length > 48 || /[\r\n?？]/u.test(raw)) return
-  const words = raw.replace(/[ ，,]/gu, '').replace(/[。.]$/u, '')
-  const match = /^((?:然后|接着|再|现在|请你?|帮我|给我|替我|麻烦你?){0,3}(?:切换?到|(?:点|点击|选|选择|选中)(?:一下|下)?))(\p{Script=Han}{4})((?:这个|那个)?(?:按钮|选项卡?|标签页?|页签))$/u.exec(words)
-  if (!match) return
-  const [, before, name, after] = match
-  const id = Object.entries(interfaceFields.library).find(([, label]) => label === name)?.[0]
-  const target = id && controlIntent(words)
-  if (!target || !('names' in target) || target.names.length !== 1 || target.names[0] !== 'library.' + id) return
-  return (remote: string) => {
-    if (remote.length !== words.length || !remote.startsWith(before!) || !remote.endsWith(after!)) return false
-    const other = remote.slice(before!.length, -after!.length)
-    return /^\p{Script=Han}{4}$/u.test(other) && !/[不别停撤删退关改发]/u.test(other) &&
-      [...other].filter((ch, i) => ch !== name![i]).length <= 2 && sameLabel(name!, other)
-  }
-}
 
 // Reuse the normal form parser, but only after a closed-vocabulary
 // match. No row names, reports, retained constraints or implicit fields.

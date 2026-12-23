@@ -232,6 +232,26 @@ function choiceIdentity(text: string) {
     return { name: one.names[0]!, owner: one.area }
 }
 
+// With two complete local witnesses and a live tab, tolerate up to
+// two alternate characters in the remote preview. With just one local
+// and one hosted final, require one substitution and the entire action.
+export function librarySpelling(raw: string, limit: 1 | 2 = 2) {
+  if (raw.length > 48 || /[\r\n?？]/u.test(raw)) return
+  const words = raw.replace(/[ ，,]/gu, '').replace(/[。.]$/u, '')
+  const match = /^((?:然后|接着|再|现在|顺手|请你?|帮我|给我|替我|麻烦你?){0,3}(?:切换?到|(?:点|点击|选|选择|选中)(?:一下|下)?))(\p{Script=Han}{4})((?:这个|那个)?(?:按钮|选项卡?|标签页?|页签))$/u.exec(words)
+  if (!match) return
+  const [, before, name, after] = match
+  const id = Object.entries(interfaceFields.library).find(([, label]) => label === name)?.[0]
+  const target = id && controlIntent(words)
+  if (!target || !('names' in target) || target.names.length !== 1 || target.names[0] !== 'library.' + id) return
+  return (remote: string) => {
+    if (remote.length !== words.length || !remote.startsWith(before!) || !remote.endsWith(after!)) return false
+    const other = remote.slice(before!.length, -after!.length)
+    return /^\p{Script=Han}{4}$/u.test(other) && !/[不别停撤删退关改发]/u.test(other) &&
+      [...other].filter((ch, i) => ch !== name![i]).length <= limit && sameLabel(name!, other)
+  }
+}
+
 function oneHomophone(heard: string, label: string) {
   return [...label].filter((ch, j) => ch !== heard[j]).length === 1 && sameLabel(heard, label)
 }
@@ -264,6 +284,13 @@ export function pairedControl(local: string, cloud: string) {
   if (politeChoice(local) || politeChoice(cloud)) return
   const role = repeatedChoiceRole(local,cloud) ?? repeatedChoiceRole(cloud,local)
   if (role) return role
+  if (/[选切]/u.test(local) && /[选切]/u.test(cloud) && !/[\r\n?？]/u.test(local+cloud)) {
+    const plain = (s: string) => s.replace(/[ ，,]/gu, '').replace(/[。.]$/u,'')
+    if (plain(local) !== plain(cloud)) {
+      if (librarySpelling(local, 1)?.(plain(cloud))) return local
+      if (librarySpelling(cloud, 1)?.(plain(local))) return cloud
+    }
+  }
   if (!/点|按/u.test(local) || !/点|按/u.test(cloud)) return
   const a = choiceIdentity(local), b = choiceIdentity(cloud)
   if (!!a === !!b) return
