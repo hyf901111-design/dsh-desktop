@@ -287,11 +287,43 @@ describe('Siren early choice boundary', () => {
     expect(reader.decode).not.toHaveBeenCalled()
   })
 
+  it('keeps the longer device evidence across a one-character public noun dropout only after it returns',async()=>{
+    const phrase = '折叠左侧栏'
+    for (const [before,shorter,after,ok] of [
+      ['折叠左侧栏左','折叠左侧左',phrase,true],
+      [phrase,'折叠左侧',phrase,true],
+      [phrase,'折叠左侧','',false],
+      [phrase,'折叠左',phrase,false],
+      [phrase,'折叠右侧',phrase,false],
+      ['折叠左侧栏先别',phrase,phrase,false],
+      ['展开左侧栏','展开左侧',phrase,false],
+      ['点已暂停','点已暂',phrase,false],
+    ] as const) {
+      for(const source of ['local','remote'] as const) {
+        const reader={ready:true,decode:vi.fn(async()=>phrase),prepare:vi.fn(),dispose:vi.fn()}
+        const turn=new ChoiceAudio()
+        turn.observe(source,before)
+        turn.observe(source,shorter)
+        if(after)turn.observe(source,after)
+        turn.observe(source==='local'?'remote':'local',phrase)
+        turn.push(Buffer.alloc(9000),9000)
+        expect(await turn.confirm(reader,phrase,phrase,live),source+shorter).toBe(source==='local'&&ok)
+      }
+    }
+  })
   it('tolerates a repeated fragment of a UI noun only in a device preview, never in a final, stop or remote revision', async () => {
     for (const [phrase, preview, allow] of [
       ['去插件中心', '去插件中心中', true],
       ['点击已完成标签', '点击已完成完标标签', true],
       ['展开底部面板', '展开底部面板面', true],
+      ['折叠右侧边栏', '折叠右侧侧边栏', true],
+      ['折叠右侧边栏', '折叠右侧边栏侧边', true],
+      ['请把左侧栏收起', '请把左侧栏左收起', true],
+      ['点一下左边的知识库', '点一下左边的知识库知识', true],
+      ['点一下左边的知识库', '点一下左边的知识库别', false],
+      ['收起右侧边栏', '收起右侧边栏左', false],
+      ['展开左侧栏', '展开左侧右侧栏', false],
+      ['收起左侧栏', '收起左侧栏先停', false],
       ['点击已开启按钮', '点击已开启开启按钮', true],
       ['点击已暂停标签', '点击已暂停停标签', false],
       ['切到笔记', '切到笔记别', false],

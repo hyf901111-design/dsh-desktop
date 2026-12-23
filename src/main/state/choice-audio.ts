@@ -20,6 +20,7 @@ export class ChoiceAudio {
   private remote = ''
   private local = ''
   private blocked = false
+  private retry?: 'pending' | 'restored'
   private prefixReady?: () => void
 
   push(pcm: Uint8Array, total: number) {
@@ -30,7 +31,19 @@ export class ChoiceAudio {
   observe(source: 'remote' | 'local', text: string) {
     if (this.blocked) return
     const part = text.length <= 96 ? prefixWords(source === 'local' ? devicePreview(text) : text) : ''
-    if (!part || !part.startsWith(this[source])) return this.block()
+    if (!part) return this.block()
+    if (!part.startsWith(this[source])) {
+      // The device sometimes reissues a public noun without its final
+      // character. Never shorten the stored prefix. Require a subsequent
+      // preview to restore it verbatim, even if both finals agree.
+      if (source === 'local' && !this.retry && this.local.slice(0,-1) === part &&
+          /(?:侧边?栏|边栏|知识库|任务|中心|首页|面板|看板|文稿|标签页?|选项卡?|按钮|分类|页签|类型|状态|MCP)$/u.test(this.local)) {
+        this.retry = 'pending'
+        return
+      }
+      return this.block()
+    }
+    if (source === 'local' && this.retry === 'pending') this.retry = 'restored'
     this[source] = part
     if (source === 'remote' && part.length >= 2) this.prefixReady?.()
   }
@@ -46,7 +59,7 @@ export class ChoiceAudio {
   // choice invalidates the entire turn, even if the last label matches.
   async revise(reader: CommandReader, final: string, signal: AbortSignal) {
     const choice = choiceRevision(final)
-    if (!choice || !reader.ready || signal.aborted || !this.frames.length || !this.local ||
+    if (!choice || this.retry || !reader.ready || signal.aborted || !this.frames.length || !this.local ||
         !choice.words.startsWith(revisionWords(this.local)) ||
         !choice.words.startsWith(revisionWords(this.remote))) return
     const pending = reader.decode(Buffer.concat(this.frames), signal)
@@ -76,6 +89,7 @@ export class ChoiceAudio {
     const preview = prefixWords(final)
     if (
       !reader.ready ||
+      this.retry === 'pending' ||
       signal.aborted ||
       !this.frames.length ||
       !this.local ||
@@ -93,7 +107,7 @@ export class ChoiceAudio {
 
   async matchSearch(reader: CommandReader, final: string, device: string, hosted: string, signal: AbortSignal) {
     const a = words(device), b = words(hosted)
-    if (!reader.ready || this.blocked || signal.aborted || !this.frames.length || a === b ||
+    if (!reader.ready || this.blocked || this.retry || signal.aborted || !this.frames.length || a === b ||
         !this.local || !a.startsWith(this.local) || words(final) !== a ||
         this.remote.length < 2 || !b.startsWith(this.remote)) return
     const pending = reader.decode(Buffer.concat(this.frames), signal)

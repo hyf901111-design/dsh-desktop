@@ -14,12 +14,19 @@ for (const [page, field] of Object.entries(sections)) {
 const echoes = new Map<string, string>()
 for (const noun of ['中心', '工厂', '图像', '表格', '文稿', '笔记', '插件', '技能', '应用', '知识', '看板',
   '任务', '资料', '记忆', '开启', '完成', '面板', '边栏', '侧栏', '标签', '选项', '分类', '按钮', '页签',
-  '组件', '类型', '状态', '全部', '全局']) {
+  '组件', '类型', '状态', '全部', '全局', '左侧', '右侧', '侧边']) {
   const [first, last] = noun
   for (const repeat of [noun + noun, noun + first, noun + last, first + noun])
     echoes.set(repeat, noun)
 }
-const overlap = new RegExp([...echoes.keys()].join('|'), 'gu')
+for (const noun of ['左侧栏', '右侧栏', '左边栏', '右边栏', '侧边栏', '左侧边栏', '右侧边栏',
+  '知识库', '定时任务', '插件中心', '图像工厂', '研究看板', '工作首页', '演示文稿', '经验记忆', '文件资料']) {
+  for (let n = 1; n <= noun.length; n++) {
+    echoes.set(noun + noun.slice(0,n),noun)
+    echoes.set(noun + noun.slice(-n),noun)
+  }
+}
+const overlap = new RegExp([...echoes.keys()].sort((a,b)=>b.length-a.length).join('|'), 'gu')
 export function devicePreview(text: string) {
   if (text.length > 96) return text
   return text.replace(overlap, key => echoes.get(key)!)
