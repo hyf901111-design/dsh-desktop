@@ -289,9 +289,15 @@ export function selectionEcho(primary:string,device:string){
 // “当前卡片” has no positional meaning. It can only refer to the
 // single selected node, never the first result or the last edit.
 export function currentCard(view: CanvasInspection, address: string) {
-  const part = /^(?:请你?|麻烦你?|给我|帮我|替我|先|再|把|将){0,6}(当前的?(?:这[一1]?[张个块])?(卡片|卡块|组件))的?$/u.exec(address)
+  const part = /^(?:[嗯哎哦诶][，,]?)?(?:请你?|麻烦你?|给我|帮我|替我|先|再|把|将){0,6}((当前|现在)的?(这[一1]?[张个块])?)(卡片|卡块|组件)的?$/u.exec(address)
   if (!part) return
-  const names = new Set(['当前', part[1]!, '当前' + part[2]])
+  if (part[2] === '现在' && !part[3]) return
+  const names = new Set([part[1]!, part[2]!, part[1]! + part[4], part[2]! + part[4]])
+  if (part[3]) {
+    names.add(part[3])
+    names.add(part[3] + part[4])
+    names.add(part[3].replace(/[一1]/u,'') + part[4])
+  }
   const selection = [...view.selectedIds]
   const matches = view.nodes.filter(node => node.id === selection[0])
   if (selection.length !== 1 || matches.length !== 1 ||
@@ -306,8 +312,8 @@ export function currentCard(view: CanvasInspection, address: string) {
 export function sharedGeometry(view:CanvasInspection,raw:string,resolve:Resolve,dimension:(s:string)=>number) {
   if(raw.length>128||splitMeasure.test(raw)||!/[宽高]/u.test(raw)||unsafe.test(raw)||doubtful.test(raw)||/标题|名字|名称|命名|改名|别|不动/u.test(raw))return
   const text=raw.normalize('NFKC').replace(/\s+/gu,'').replace(/[。!]+$/u,'')
-    .replace(/^(?:请你?|麻烦你?|帮我|给我|替我|再|先|把|将|看板上|画布上|一起|同时|,){0,7}/u,'')
-    .replace(/(?:就好|就行|哈|吧|谢谢|啊|啦|呀|哦){0,2}$/u,'')
+    .replace(/^(?:[嗯哎哦诶],?)?(?:请你?|麻烦你?|帮我|给我|替我|再|先|把|将|看板上|画布上|一起|同时|,){0,7}/u,'')
+    .replace(/(?:就好|就行|哈|吧|呗|谢谢|啊|啦|呀|哦){0,2}$/u,'')
   const split=text.search(/[宽高]度?(?=(?:都|一起|同时|分别|均)?(?:改|设|调|变|[0-9一二三四五六七八九十两]))/u)
   if(split<0)return
   const prefix=text.slice(0,split)

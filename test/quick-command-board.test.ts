@@ -51,6 +51,30 @@ it('binds 当前卡片 to exactly one live selection for size and title and carr
   expect(navigate).not.toHaveBeenCalled()
 })
 
+it('requires a unique live selection even with an introductory filler and 现在这一张',async()=>{
+  const {board,run,model,navigate}=setup()
+  const phrase='嗯，把现在这一张卡片的高度调到255像素呗。'
+  for(const title of ['现在','现在这一张','现在这一张卡片','这张卡片']) {
+    board.state.artifacts[2]!.title=title
+    await expect(run(phrase),title).rejects.toThrow()
+  }
+  board.state.artifacts[2]!.title='分析'
+  for(const ids of [[],['b','c']]){
+    board.state.selection.selectedNodeIds=ids
+    await expect(run(phrase)).rejects.toThrow()
+  }
+  board.state.selection.selectedNodeIds=['b']
+  await expect(run(phrase,phrase.replace('255','2558'))).rejects.toThrow()
+  await expect(run(phrase,phrase.replace('这一张','那一张'))).rejects.toThrow()
+  await expect(run(phrase+'先别动')).rejects.toThrow()
+  await run(phrase,'嗯把现在这一张卡片的高度调到二百五十五像素呗')
+  await run('哎把现在这张组件的宽度改成365像素吧')
+  expect(board.state.artifacts[1]).toMatchObject({width:365,height:255})
+  expect(board.calls.filter(c=>c.method==='apply').map(c=>c.args.expectedSelection)).toEqual([['b'],['b']])
+  expect(model).not.toHaveBeenCalled()
+  expect(navigate).not.toHaveBeenCalled()
+})
+
 it('does not guess a current card across title collisions, ambiguous selection or selection movement',async()=>{
   const {board,run}=setup()
   const words='把当前卡片的宽度调到335像素'
