@@ -1,6 +1,7 @@
 """Run the isolated macOS measurement client on one sealed, synthetic batch."""
 
 import argparse
+import json
 import os
 import subprocess
 import tempfile
@@ -98,13 +99,18 @@ def main():
     if root.parent != Path(__file__).resolve().parents[2] / "output" or not root.name.startswith("siren-"):
         parser.error("Expected an experiment directory in output/siren-*")
     if args.product == "check":
+        import stories
+
         with workspace(root, args.bundle) as (send, wait):
-            send('load {"page":"research","selected":"b","board":true}')
+            send("load " + json.dumps(stories.canvas("resize")["initial"], ensure_ascii=False))
             wait("preview ")
             send("canvas")
             if '"writable":true' not in wait("canvas info"):
                 raise ValueError("Fixture did not expose the board controls")
-            print("Ready. No microphone, account session or playback started.")
+            send("load " + json.dumps(stories.table("adjust")["initial"], ensure_ascii=False))
+            if '"grid":true' not in wait("preview "):
+                raise ValueError("Fixture did not expose the spreadsheet")
+            print("Board and spreadsheet ready. No microphone, account session or playback started.")
         return
     if not args.round or not args.name:
         parser.error("Provide a sealed round and a new result name")
