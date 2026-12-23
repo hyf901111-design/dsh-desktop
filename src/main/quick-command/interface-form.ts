@@ -471,6 +471,19 @@ export function unsupportedFileSource(raw: string) {
   return '文件来源可选' + Object.values(knowledgeSources).join('、') + '，当前筛选和排序已保留'
 }
 
+// Within the plugin center a switch can name the tab without saying
+// 分类. An explicit launch, location or page name still belongs to navigation.
+export function categorySwitch(raw: string) {
+  if (raw.length > 44 || /[\r\n?？]/u.test(raw)) return
+  const hit = /^(?:(?:请你?|麻烦你?|帮我|给我|替我|先|再|然后|现在|接着|顺手),?){0,4}(?:切换?[到回]|换到|换回)(插件|技能|应用|mcp)(?:吧|呗)?[。.!]?$/iu.exec(
+    raw.normalize('NFKC').replace(/ /gu,''),
+  )
+  if (!hit) return
+  const label = hit[1]!.toLowerCase()
+  const keys = Object.keys(interfaceFields.category) as (keyof typeof interfaceFields.category)[]
+  return keys.find(key => interfaceFields.category[key].toLowerCase() === label)
+}
+
 // A single public selector has a closed set of values. Keep this grammar
 // independent of row names and search strings. A null result means a
 // selector was explicitly assigned but its value belongs to no such field.

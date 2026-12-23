@@ -815,6 +815,20 @@ describe('Siren choice corroboration', () => {
     } finally {f.panel.dispose()}
   })
 
+  it.each(['请帮我切到插件','换回应用','再切回技能','切换到MCP'])(
+    'treats a bare switch as a verified choice in the current plugin center %s',async text=>{
+      const {binding,say,f,run,editor,control}=pairedCapture(async()=>text,()=>4)
+      try{
+        binding.mode='integrations'
+        const pending=say(text)
+        await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+        expect(run.mock.lastCall?.[0]).toMatchObject({text,local:text,binding,readOnly:false})
+        expect(pending.signal.aborted).toBe(true)
+        for(const op of [editor,control,f.run])expect(op).not.toHaveBeenCalled()
+      }finally{f.panel.dispose()}
+    },
+  )
+
   it('checks a mid-command question mark against a complete repeated decision on the unchanged selector',async()=>{
     for(const [mode,device,hosted] of [
       ['integrations','帮我把分类改成技能吧现在就做','帮我把分类改成技能吧？现在就做。'],

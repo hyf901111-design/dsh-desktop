@@ -3,7 +3,7 @@ import { clientCommands, type ClientControl, type CommandDestination } from '../
 import { fixedNavigationPhrase, publicPageName } from '../../shared/spoken-navigation'
 import { interfaceFields } from '../../shared/command-interface'
 import { controlIntent, routedChoice } from './interface-activation'
-import { literalFilter, literalTaskAssignments, viewForm } from './interface-form'
+import { categorySwitch, literalFilter, literalTaskAssignments, viewForm } from './interface-form'
 import { exactTaskPair } from './interface-batch'
 import { publicTabPair } from './choice-sequence'
 
@@ -27,7 +27,8 @@ export function fixedTaskFilters(raw: string) {
 
 export function fixedCategory(raw:string) {
   const cell=literalFilter(raw)
-  return cell?.field==='category' ? 'category.'+cell.id : undefined
+  const id=cell?.field==='category' ? cell.id : categorySwitch(raw)
+  return id ? 'category.'+id : undefined
 }
 
 // A short pause after 吧 can acquire a question mark before the

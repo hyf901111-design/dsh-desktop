@@ -3,7 +3,7 @@ import {inventoryReading,verifyComparison,toolPredicate} from './interface-inven
 import {namePredicate} from './name-predicate'
 import {listEnvelope} from './list-envelope'
 import { batchCandidate } from './interface-batch'
-import { literalFilter } from './interface-form'
+import { categorySwitch, literalFilter } from './interface-form'
 import { usageQuestion, type UsageTarget } from './interface-usage'
 import { listCorrection, correctionApplies } from './list-correction'
 import { panelPhrase } from './interface-panel'
@@ -54,7 +54,7 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   if(!text||text.length>240||other.test(text))return false
   if(sequenceCandidate(raw))return true
   if(mode==='scheduled'||mode==='integrations'){
-    if(mode==='integrations'&&(toolPredicate(raw)||verifyComparison(raw)||inventoryReading(raw)))return true
+    if(mode==='integrations'&&(categorySwitch(raw)||toolPredicate(raw)||verifyComparison(raw)||inventoryReading(raw)))return true
     if(namePredicate(raw,mode)||listEnvelope(raw)||batchCandidate(raw,mode)||rowSlice(raw))return true
     // Classification is not permission. An incomplete compound edit
     // still belongs to the client and must not reach desktop automation.
@@ -354,6 +354,8 @@ function observesShell(text:string){
 
 export function interfacePlan(text:string,view:InterfaceSnapshot):InterfacePlan{
   if(interfaceVeto(text))throw Error('未确认客户端操作，已跳过')
+  const category = view.surface === 'integrations' && categorySwitch(text)
+  if (category) return { steps:[{field:'category',value:category}],facts:['filters','count'] }
   const route=routedChoice(text)
   if(route===null)throw Error('没有确认目标页面中的选项，未切换页面')
   if(route){

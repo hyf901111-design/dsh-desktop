@@ -4,6 +4,8 @@ import { beforeAll, afterAll, expect, it, vi } from 'vitest'
 import { retryChoiceHint } from '../src/main/quick-command/choice-sequence'
 import { controlIntent, pairedControl } from '../src/main/quick-command/interface-activation'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
+import { interfaceCandidate } from '../src/main/quick-command/interface-intent'
+import { categorySwitch } from '../src/main/quick-command/interface-form'
 import type { InterfaceRequest, InterfaceSnapshot } from '../src/shared/command-interface'
 
 let browser: any
@@ -94,6 +96,36 @@ it('opens a colloquially named tab only under its explicit owning page', async (
     expect(navigate).toHaveBeenCalledTimes(count)
     expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
     expect(interpret).not.toHaveBeenCalled()
+  } finally {await page.close()}
+})
+
+it('switches categories on the mounted page before the next search and leaves explicit launches alone',async()=>{
+  const {page,run,state,probe,navigate,interpret}=await fixture('integrations')
+  try {
+    await run('点MCP标签')
+    expect((await probe({})).selected?.category).toBe('mcp')
+    const before=navigate.mock.calls.length
+    for (const [text,id] of [
+      ['请帮我切到插件','plugins'],['请你切换到应用','apps'],
+      ['先换到技能','skills'],['再切回mcp','mcp'],['然后换回插件吧','plugins'],
+    ] as const) {
+      expect(interfaceCandidate(text,'integrations'),text).toBe(true)
+      await run(text,text+'。')
+      expect((await probe({})).selected?.category,text).toBe(id)
+    }
+    await run('然后搜索框填上会议','然后搜索框填上会议。')
+    const view=await probe({})
+    expect(view.selected?.category).toBe('plugins')
+    expect((await probe({token:view.token,matchSearch:'会议'})).searchMatches).toBe(true)
+    await expect(run('切到应用','切到插件')).rejects.toThrow()
+    expect((await probe({})).selected?.category).toBe('plugins')
+    for(const words of ['切换到插件中心','打开插件','切到左侧的插件','切到插件，算了','先别切到技能',
+      '别人说切到应用','切到应用吗','切到插件然后禁用','帮我切到插件再打开第二项','切到插件还是技能'])
+      expect(categorySwitch(words),words).toBeUndefined()
+    expect(interfaceCandidate('请帮我切到插件','scheduled')).toBe(false)
+    expect(navigate).toHaveBeenCalledTimes(before)
+    expect(interpret).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
   } finally {await page.close()}
 })
 
