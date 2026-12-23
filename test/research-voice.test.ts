@@ -1164,6 +1164,41 @@ describe('Siren choice corroboration', () => {
     }
   })
 
+  it('holds overlapping public names and repeated determiners only until both literal corrections return',async()=>{
+    const prefix='不要点经验记忆请选', files=prefix+'文件资料'
+    const parts=['文','文文件','文文件资料','文文件资','文件资','文件资料资','文件资料'].map(x=>prefix+x)
+    const head='选全部不对点一下已暂停', status=head+'那个标签'
+    const echo=head+'那个那个标签'
+    for (const [mode,previews,witness,final,other,expected] of [
+      ['knowledge',parts,files+'资',files,files,'点击文件资料标签'],
+      ['knowledge',parts.slice(0,4),files,files,files,''],
+      ['knowledge',[...parts.slice(0,3),prefix+'经验记忆',files],files,files,files,''],
+      ['knowledge',parts,files,files,prefix+'文文件资料',''],
+      ['scheduled',[head,head+'那个标',head+'那个标标签',echo,status],head+'那个标标签',status,status,'点击已暂停标签'],
+      ['scheduled',[head,status,echo,status],status,status,echo,''],
+      ['scheduled',[head,status,echo+'别点',status],status,status,status,''],
+      ['scheduled',[head,status,echo,status],status,echo,status,'']
+    ] as const) {
+      const {f,run,binding,control,editor}=pairedCapture(async()=>other)
+      try {
+        binding.mode=mode
+        startPhrase(f,previews[0]!)
+        for (const text of previews.slice(1)) f.emit({type:'partial',text})
+        f.emit({type:'command-reset',witness,peer:'',reviewTail:Buffer.alloc(4500)})
+        f.emit({type:'state',state:'transcribing'})
+        f.emit({type:'utterance',text:final})
+        if (expected) {
+          await vi.waitFor(()=>expect(run,witness).toHaveBeenCalledOnce(),{timeout:420})
+          expect(run.mock.lastCall?.[0]).toMatchObject({text:expected})
+        } else {
+          await new Promise(resolve=>setTimeout(resolve,20))
+          expect(run,previews.join('/')).not.toHaveBeenCalled()
+        }
+        for (const action of [editor,control,f.run]) expect(action).not.toHaveBeenCalled()
+      } finally { f.panel.dispose() }
+    }
+  })
+
   it('requires literal finals after a repeated label in the provisional native veto', async () => {
     const phrase = '选已暂停，不对，改点已完成标签'
     const echo = phrase.replace('已完成', '已完成完成')

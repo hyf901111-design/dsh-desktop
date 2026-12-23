@@ -1,5 +1,5 @@
 import { maxChoiceBytes, type CommandReader } from './siren-reader'
-import { choiceRevision, devicePreview, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
+import { choiceRevision, devicePreview, overlappingRevision, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
 import { disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
 
@@ -53,12 +53,12 @@ export class ChoiceAudio {
     const part = source === 'local' ? revisionPrefix(preview) : preview
     if (!part) return this.block()
     // During a correction Apple can repeat the first character of a
-    // status, briefly retract its last character and then restore it.
+    // label, briefly retract its last character and then restore it.
     // Hold the original label as a constraint. A later partial must
     // restore it before either final can count, even if both agree.
     if (source === 'local') {
-      const merged = part.replace(/已已(开启|暂停|完成)$/u,'已$1')
-      if (merged !== part && choiceRevision(merged)) {
+      const merged = overlappingRevision(part)
+      if (merged) {
         if (!merged.startsWith(this.local) || (this.pendingLabel && this.pendingLabel !== merged)) return this.block()
         this.pendingLabel = merged
         return

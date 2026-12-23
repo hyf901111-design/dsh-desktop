@@ -50,6 +50,8 @@ const preference = /^不是([\p{Script=Han}a-z]{2,5})我想?要的是([\p{Script
 // for the native veto, remote prefix or either completed transcript.
 export function revisionPrefix(text: string) {
   if (text.length > 64) return text
+  const determiner = text.replace(/(这个|那个)\1(?=标签页?$|页签$|选项卡?$|分类$|按钮$)/u,'$1')
+  if (determiner !== text && choiceRevision(determiner)) return determiner
   // An unfinished 我要的 may temporarily read 我要是. Never rewrite
   // a named replacement or a completed sentence containing 要是.
   const short = preferencePreview.exec(text)
@@ -114,6 +116,25 @@ export function choiceRevision(text: string) {
     if (old && next && next.page === old.page && old !== next)
       return { words, page: next.page, request: '点击' + next.value + '标签' }
   }
+}
+
+// The preview may repeat a first syllable just as it starts a long
+// public name. This supplies a constraint only. A later preview must
+// restore that entire label before the two finals can be checked.
+export function overlappingRevision(part: string) {
+  if (part.length > 64 || !/别|不|说错了|口误/u.test(part) || !/(\p{Script=Han})\1.{1,3}$/u.test(part)) return
+  let held: string | undefined
+  for (const label of labels.keys()) {
+    if (label.length < 3) continue
+    for (let n = label.length; n >= 2; n--) {
+      if (!part.endsWith(label[0]! + label.slice(0, n))) continue
+      const expected = part.slice(0, -n - 1) + label
+      if (!choiceRevision(expected)) continue
+      if (held && held !== expected) return
+      held = expected
+    }
+  }
+  return held
 }
 
 // A native veto can precede the last device preview by one syllable.
