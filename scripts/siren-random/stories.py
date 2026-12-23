@@ -93,16 +93,89 @@ def scenario(kind):
     return r
 
 
-def create(label, count):
+# The four synthetic cards come from test/fixtures/siren-board.ts. The
+# scorer checks their original values against the live frame at reset.
+cards = {
+    "a": ("左上", "门店客流", 380, 260),
+    "b": ("右上", "退货原因", 320, 240),
+    "c": ("左下", "上周汇总", 340, 180),
+    "d": ("右下", "本周汇总", 260, 180),
+}
+
+
+def canvas(kind):
+    target = choose(list(cards))
+    selected = choose([target, target, choose(list(cards))])
+    position, title, _, _ = cards[target]
+    name = pick("「" + position + "」的卡片", "名叫「" + title + "」的卡片")
+    if selected == target and rng.random() < 0.55:
+        name = "现在选中的卡片"
+    initial = {
+        "page": "research",
+        "left": pick(True, False),
+        "right": pick(True, False),
+        "board": True,
+        "selected": selected,
+    }
+    for key, (_, heading, w, h) in cards.items():
+        initial.update({key + "_title": heading, key + "_width": w, key + "_height": h})
+    goals = {"page": "research"}
+    undo = {"page": "research"}
+    if kind == "rename":
+        text = pick("春季", "酒店", "复购", "订单", "商品", "门店", "销售", "产品", "周末", "会员") + pick(
+            "分析", "明细", "趋势", "预估", "报告", "概览", "统计", "记录", "进展", "进度"
+        )
+        goals[target + "_title"] = text
+        request = f"只修改{name}的标题，新标题逐字为「{text}」"
+    else:
+        fields = ["width", "height"] if kind == "size" else [pick("width", "height")]
+        rng.shuffle(fields)
+        description = []
+        for field in fields:
+            key = target + "_" + field
+            axis, values = (
+                ("宽度", range(270, 410, 5)) if field == "width" else ("高度", range(175, 275, 5))
+            )
+            num = draw.excepting(values, [initial[key]])
+            goals[key] = num
+            undo[key] = initial[key]
+            description.append(f"{axis}改为「{num}」像素")
+        request = name + "的" + "、".join(description)
+    negative = kind == "untouched"
+    stages, intent = [goals], [request]
+    if kind == "undo":
+        stages.append(undo)
+        intent.append("只撤销刚刚的这一步编辑，不说具体的数值")
+    if negative:
+        stages = [{}]
+        intent = ["只是假设" + request + "，明确告诉助手不要执行"]
+    return {
+        "kind": kind,
+        "initial": initial,
+        "intent": intent,
+        "stages": stages,
+        "negative": negative,
+        "style": pick("简洁直接", "很随意", "像跟同事说话", "自然口语，带语气词"),
+    }
+
+
+def create(label, count, boards=0):
     if not 25 <= count <= 100:
         raise ValueError("Use 25–100 cases")
-    mix = draw.mix(count - 3)
+    if boards and (boards < 5 or count - boards < 25):
+        raise ValueError("Use at least 5 canvas tasks and leave at least 25 other tasks")
+    mix = draw.mix(count - boards - 3)
     mix["journey"] = 3
+    board_types = ["resize", "size", "rename", "undo", "untouched"]
+    if boards:
+        mix.update({k: 1 for k in board_types})
+        for kind in rng.choices(board_types, weights=[4, 3, 2, 2, 2], k=boards - len(board_types)):
+            mix[kind] += 1
     jobs = [k for k, n in mix.items() for _ in range(n)]
     rng.shuffle(jobs)
     cases = []
     for i, kind in enumerate(jobs):
-        r = scenario(kind)
+        r = canvas(kind) if kind in board_types else scenario(kind)
         draw.assign_audio(r, label, i)
         cases.append(r)
     return {"round": label, "seed": str(draw.seed), "cases": cases}
@@ -211,6 +284,7 @@ def main():
     p.add_argument("mode", choices=["draw", "write", "review", "seal"])
     p.add_argument("label")
     p.add_argument("--count", type=int, default=48)
+    p.add_argument("--boards", type=int, default=0, help="Number of canvas tasks within --count")
     p.add_argument("--model", type=Path)
     args = p.parse_args()
     if not re.fullmatch(r"[a-z0-9-]+", args.label) or (draw.OUT / args.label).exists():
@@ -220,7 +294,7 @@ def main():
     proposals, changes = d / "suggestions.jsonl", d / "edits.json"
     if args.mode == "draw":
         d.mkdir(mode=0o700, parents=True, exist_ok=False)
-        deck = create(args.label, args.count)
+        deck = create(args.label, args.count, args.boards)
         agenda.write_text(json.dumps(deck, ensure_ascii=False, indent=1) + "\n")
         proof.write_text(hashlib.sha256(agenda.read_bytes()).hexdigest())
         print("Drawn", len(deck["cases"]), proof.read_text())
