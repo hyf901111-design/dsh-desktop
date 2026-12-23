@@ -1148,7 +1148,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     // a row name, a search value or data from the user's documents.
     request.contextualStrings = @[@"点击", @"打开", @"点开", @"点一下", @"搜索框", @"搜索结果",
                                   @"输入框", @"链接", @"按钮", @"输入", @"搜索", @"查询", @"查看",
-                                  @"点击链接", @"点击搜索框", @"在搜索框里输入", @"在输入框中输入",
+                                  @"劳驾", @"点击搜索框", @"在搜索框里输入", @"在输入框中输入",
                                   @"第一项", @"第二项", @"第三项", @"奥德赛", @"研究看板", @"知识库",
                                   @"经验记忆", @"工作首页", @"图像", @"演示文稿", @"插件市场",
                                   @"定时任务", @"工作区", @"最近项目", @"新建会话", @"搜索会话",
