@@ -210,6 +210,11 @@ static bool CommandCaution(NSString *words) {
   intent = [intent stringByReplacingOccurrencesOfString:@"[，,。！？!?、；;]" withString:@""
       options:NSRegularExpressionSearch range:NSMakeRange(0, intent.length)];
   if (PendingObjection(words)) return true;
+  // A spoken stop can follow a complete task filter. Keep this ahead
+  // of the closed-list exceptions. Explicit dictation was split above.
+  if ([intent containsString:@"别"] && [intent rangeOfString:
+      @"(?<![分差类级特区识个])别(?:再|真的?|给我|帮我)?(?:执行|操作|做了|动手)(?:了|吧|啊|哈|呀)?$"
+      options:NSRegularExpressionSearch].location != NSNotFound) return true;
   // A change of mind can follow a valid navigation, with or without
   // punctuation. The object of a dictation was excluded above.
   if ([intent containsString:@"不"] && [intent rangeOfString:
@@ -621,7 +626,8 @@ static bool HesitantCommand(NSString *words) {
     static NSRegularExpression *const incomplete = [NSRegularExpression regularExpressionWithPattern:
       @"^(?:请你?|麻烦你?|帮我|给我|替我|劳驾|现在|顺手|帮忙|首先|先|再|接着|然后){0,5}(?:"
        "(?:把|将)[左右](?:侧边?栏?|边边?栏?|栏)(?:展|显|收|隐|折|打|关)?|"
-       "(?:把|将)?(?:任务)?(?:状态|类型)(?:(?:就|直接|先)?(?:切换?[到回]|改[成到为]|调到|设[成为]|换成|选[择中]?)全|筛选?|悬疑?)?)$"
+       "(?:把|将)?(?:任务)?(?:状态|类型)(?:(?:就|直接|先)?(?:切换?[到回]|改[成到为]|调到|设[成为]|换成|选[择中]?|筛选?成)"
+       "(?:全|已[开完暂]?|组件任?|全局任?)|筛选?|悬疑?)?)$"
       options:0 error:nil];
     NSString *compact = ClauseWords(words);
     if ([incomplete firstMatchInString:compact options:0 range:NSMakeRange(0,compact.length)]) return true;
@@ -633,7 +639,8 @@ static bool HesitantCommand(NSString *words) {
       [words containsString:@"切"] || [words containsString:@"看"]) {
     static NSRegularExpression *const bare = [NSRegularExpression regularExpressionWithPattern:
       @"^(?:(?:请你?|麻烦你?|帮我|给我|替我|劳驾|先){0,3}(?:点[击按]?|选[择中]?|切换?到)(?:一下|下)?"
-       "(?:全部?|已(?:开启?|完成?|暂停?)?|经(?:验(?:记忆?)?)?|文(?:件(?:资料?)?)?|插件?|应用?|技能?|M(?:CP?)?)|"
+       "(?:全部?|已(?:开启?|完成?|暂停?)?|经(?:验(?:记忆?)?)?|文(?:件(?:资料?)?)?|插件?|应用?|技能?|M(?:CP?)?)"
+       "(?:[这那](?:一?个|一)?[页标按选]?)?|"
        "我(?:想要?|要)看[看到]?(?:(?:应用|技能|插件|MCP)(?:分类|类别)|(?:已开启|已完成|已暂停|全部)的?任务|(?:经验记忆|文件资料)(?:页签|标签页?)))$"
       options:NSRegularExpressionCaseInsensitive error:nil];
     NSString *compact = ClauseWords(words);

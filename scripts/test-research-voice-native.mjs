@@ -709,6 +709,15 @@ test('a self-correction of a switching verb is an objection even when the first 
     assert.equal(native.__testConflict(word,word), false, word)
 })
 
+test('a final spoken objection outranks a complete filter and preserves explicit dictation',()=>{
+  for(const lead of ['把任务状态筛成已暂停','请点一下已开启','把表格打开']){
+    for (const tail of ['别执行','别操作','不过别执行','但是别操作了','千万别执行啊','还是别做了','先别动手'])
+      assert.equal(native.__testConflict(lead+'，'+tail,lead),true,lead+tail)
+  }
+  for(const words of ['在搜索框里输入别执行','在输入框填写不过别操作','帮我输入“别执行”'])
+    assert.equal(native.__testConflict(words,words),false,words)
+})
+
 test('a named speaker in either transcript keeps a quoted client request inert',()=>{
   for(const lead of ['嗯，刚才小陈说','前面林经理跟我说','那个同事建议','方才老宋又问']){
     assert.equal(native.__testConflict(lead+'切到右边文件','切到右边文件'),true, lead)
@@ -1123,6 +1132,9 @@ test('keeps a clipped list value or an initial rejected option across a hesitant
     ['帮我点经验记忆','帮我点经验记忆，不对，选中文件资料那一栏',true],
     ['请点插件','请点插件，我说反了，点一下技能这个页签',true],
     ['选一下已暂停','选一下已暂停，算了别执行',true],
+    ['点一下已开启这个','点一下已开启这个页签，我说错了，别执行',true],
+    ['点技能那个标','点技能那个标签，接着搜索清单',false],
+    ['帮我选文件资料这一','帮我选文件资料这一栏，不对，不选了',true],
     ['点 M C','点 MCP 那一栏',false],
     ['我要看到 MCP 分类','我要看到 MCP 分类，直接点开它',false],
     ['我想看已完成的任务','我想看已完成的任务，算了',true],
@@ -1136,6 +1148,9 @@ test('keeps a clipped list value or an initial rejected option across a hesitant
     ['我想看看研究看','我想看看研究看板，直接打开它',false],
     ['把任务状态删成','把任务状态筛成全部，再在列表里搜目录',false],
     ['先把状态改成全','先把状态改成全部，再任务类型选组件任务',false],
+    ['把状态改成已完','把状态改成已完成，搜框里的字一起清空',false],
+    ['请把类型选组件任','请把类型选组件任务，再切到已暂停',false],
+    ['麻烦把任务状态筛成已暂','麻烦把任务状态筛成已暂停，不过别执行',true],
     ['请把任务类型直接设为全','请把任务类型直接设为全局任务',false],
     ['替我任务状态悬疑','替我任务状态选已暂停，类型改成全局任务',false],
     ['麻烦把状态','麻烦把状态改成已开启，不过先别改了',true],
