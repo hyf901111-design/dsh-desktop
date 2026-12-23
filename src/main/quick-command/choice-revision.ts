@@ -21,7 +21,9 @@ for (const noun of ['中心', '工厂', '图像', '表格', '文稿', '笔记', 
 }
 const overlap = new RegExp([...echoes.keys()].join('|'), 'gu')
 export function devicePreview(text: string) {
-  return text.length > 96 ? text : text.replace(overlap, key => echoes.get(key)!)
+  if (text.length > 96) return text
+  return text.replace(overlap, key => echoes.get(key)!)
+    .replace(/((?:不要|别)(?:点|选)[\p{Script=Han}a-zA-Z]{2,5}我要)我$/u,'$1')
 }
 
 const option = '([\\p{Script=Han}a-z]{2,5}?)(?:的?(?:这个|那个)?(?:标签页?|选项卡?|按钮|分类|页签))?'
@@ -49,4 +51,21 @@ export function choiceRevision(text: string) {
     if (old && next && next.page === old.page && old !== next)
       return { words, page: next.page, request: '点击' + next.value + '标签' }
   }
+}
+
+// A native veto can precede the last device preview by one syllable.
+// Keep a *local* hold only if a single fixed label could complete it.
+// This marker is never submitted as a transcript or as a command.
+export function pendingRevision(text: string) {
+  if (text.length > 64 || !/别|不|说错了|口误/u.test(text) || /[。.!！?？\r\n]$/u.test(text)) return
+  const prefix = revisionWords(text)
+  let expected: string | undefined
+  for (const label of labels.keys()) {
+    if (!prefix.endsWith(label.slice(0,-1))) continue
+    const next = choiceRevision(prefix + label.slice(-1))
+    if (!next || !next.words.endsWith(label)) continue
+    if (expected) return
+    expected = next.words
+  }
+  return expected
 }

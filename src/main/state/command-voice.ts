@@ -1,5 +1,5 @@
 import { ChoiceAudio } from './choice-audio'
-import { choiceRevision, devicePreview } from '../quick-command/choice-revision'
+import { choiceRevision, devicePreview, pendingRevision } from '../quick-command/choice-revision'
 import type { CommandReader } from './siren-reader'
 import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
 import { finishesInspection, inspectionProof, pendingInspection } from '../quick-command/editor-inspection'
@@ -140,7 +140,7 @@ export class CommandVoice {
   private approvedPrefix = ''
   private directions = new DirectionEvidence()
   private choice?: ChoiceAudio
-  private revision?: string
+  private revision?: {words: string; awaitingPreview: boolean}
   private frames: Uint8Array[] = []
   private bytes = 0
   private ended = false
@@ -246,12 +246,14 @@ export class CommandVoice {
   }
 
   review(witness: string, peer: string, tail?: Uint8Array) {
-    const changed = choiceRevision(devicePreview(witness))
+    const preview = devicePreview(witness)
+    const complete = choiceRevision(preview)
+    const changed = complete?.words ?? pendingRevision(preview)
     if (changed && this.choice && this.reader?.ready && this.bytes && !this.ended && !this.invalid &&
         !this.vetoed && !this.questionHeld && !this.guard && !this.reading && !this.guideHold &&
-        (!peer || choiceRevision(peer)?.words === changed.words)) {
+        (!peer || choiceRevision(peer)?.words === changed)) {
       this.current?.cancel()
-      this.revision = changed.words
+      this.revision = {words: changed, awaitingPreview: !complete}
       this.held = true
       this.frame(tail, true)
       return
@@ -379,7 +381,9 @@ export class CommandVoice {
   detach(finalText: string, clip?: Uint8Array): CommandTranscriber | undefined {
     if (this.revision) {
       const { choice, reader } = this
-      const valid = this.ended && !this.invalid && !this.vetoed && this.revision === choiceRevision(finalText)?.words
+      const {words,awaitingPreview} = this.revision
+      const valid = this.ended && !this.invalid && !this.vetoed && words === choiceRevision(finalText)?.words &&
+        (!awaitingPreview || words === choiceRevision(this.prefix)?.words)
       this.reset()
       const read: CommandTranscriber = async signal => {
         if (!valid || !choice || !reader || signal.aborted || !this.active()) return ''

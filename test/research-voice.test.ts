@@ -892,6 +892,46 @@ describe('Siren choice corroboration', () => {
     }
   })
 
+  it('holds a one-character-short correction for two independent complete readings without sending the objection', async () => {
+    const words = '先别点已开启我要点的是全部', prefix = words.slice(0,-1)
+    for (const [witness, final, second, variant, accept] of [
+      [prefix, words, words, 'echo',true],
+      [prefix, words, words, 'plain',true],
+      [prefix, words, prefix, 'plain',false],
+      [prefix, prefix, words, 'plain',false],
+      [prefix, words, words+'别动', 'plain',false],
+      [prefix, words, words, 'withdrawal',false],
+      [prefix, words, words, 'peer',false],
+      [prefix, words, words, 'no tail',false],
+      [words.slice(0,-2), words, words, 'plain',false],
+      [prefix, words.replace('全部','已完成'),words.replace('全部','已完成'),'plain',false],
+    ] as const) {
+      const { f, run, reader, control, editor } = pairedCapture(async () => second)
+      startPhrase(f, variant === 'echo' ? '先别点已开启开启我' : witness)
+      if (variant === 'echo') {
+        f.emit({type:'partial',text:'先别点已开启我要我'})
+        f.emit({type:'partial',text:witness})
+      }
+      const peer = variant === 'peer' ? '先别点已暂停我要点的是全部' : ''
+      f.emit({type:'command-reset',witness,peer,reviewTail:Buffer.alloc(4800)})
+      f.emit({type:'state',state:'transcribing'})
+      if (variant !== 'no tail') f.emit({type:'partial', text:variant === 'withdrawal' ? words+'等等' : final})
+      expect(run).not.toHaveBeenCalled()
+      f.emit({type:'utterance',text:final})
+      if (accept) {
+        await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:500})
+        expect(run.mock.lastCall?.[0]).toMatchObject({text:'点击全部标签',readOnly:false})
+        expect(reader.decode).toHaveBeenCalledOnce()
+      } else {
+        await new Promise(resolve=>setTimeout(resolve,20))
+        expect(run,variant).not.toHaveBeenCalled()
+      }
+      for (const other of [control,editor,f.run]) expect(other).not.toHaveBeenCalled()
+      expect(f.turns.every(t=>!t.finished && !t.frames.length)).toBe(true)
+      f.panel.dispose()
+    }
+  })
+
   it('requires literal finals after a repeated label in the provisional native veto', async () => {
     const phrase = '选已暂停，不对，改点已完成标签'
     const echo = phrase.replace('已完成', '已完成完成')
