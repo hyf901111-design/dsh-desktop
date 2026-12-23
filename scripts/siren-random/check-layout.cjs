@@ -22,6 +22,7 @@ async function compare() {
       let reply, id = 0
       window.trial = {
         state() {}, onRequest(cb) { this.receive = cb },
+        pulses: [], pulse(generation, change) { this.pulses.push({generation,...change}) },
         answer(packet) { reply(packet) }, done() { window.ready = true },
       }
       window.send = (op, value) => new Promise((resolve) => {
@@ -37,6 +38,7 @@ async function compare() {
     const file = pathToFileURL(resolve(bench, 'page.html')).href
     for (const [key, initial] of samples) {
       let first
+      let inventory
       const value = { ...initial }
       if (value.grid) {
         const cells = Object.fromEntries(Object.entries(value).filter(([name]) => /^[A-D][1-5]$/.test(name)))
@@ -47,6 +49,13 @@ async function compare() {
         await page.goto(file)
         await page.waitForFunction(() => window.ready, null, { timeout: 4000 })
         const state = await request('init', value)
+        await request('observe', 1)
+        const initialPulse = await page.evaluate(() => window.trial.pulses[0])
+        assert.equal(initialPulse.serial, 1)
+        assert.ok(initialPulse.targets.filter(s => s.area === 'rail').length >= 8)
+        const targets = initialPulse.targets.map(({area,name}) => area + '/' + name).sort()
+        if (inventory) assert.deepEqual(targets, inventory, key + ' control inventory changed')
+        inventory = targets
         for (const [field, v] of Object.entries(initial))
           assert.deepEqual(state[field === 'search' ? 'query' : field], v, key + ' ' + field)
         const layout = await request('geometry')
@@ -64,6 +73,26 @@ async function compare() {
       }
       console.log(key, first.boxes.length, 'matched')
     }
+    // Recreate the client feed used by a follow-up command. The last
+    // inventory must point to the active view, never the previous page.
+    await page.goto(file)
+    await page.waitForFunction(() => window.ready, null, { timeout: 4000 })
+    await request('init', {page:'scheduled', left:true, right:false})
+    await request('observe', 2)
+    for (const [next, prefix, old] of [
+      ['knowledge','library.','status.'],['plugin','category.','library.'],['scheduled','status.','category.'],
+    ]) {
+      assert.ok(await request('nav', next))
+      await page.waitForFunction(p => {
+        const pulse = window.trial.pulses.filter(x => x.targets).at(-1)
+        return pulse?.targets.some(x => x.area === 'center' && x.name.startsWith(p))
+      }, prefix, {timeout:2500})
+      const pulses = await page.evaluate(() => window.trial.pulses)
+      assert.ok(pulses.every((p,i) => p.serial === i + 1 && p.generation === 2 && !p.interrupt))
+      assert.ok(!pulses.filter(p => p.targets).at(-1).targets.some(t => t.name.startsWith(old)))
+      assert.equal((await request('status')).page, next)
+    }
+    console.log('cross-page inventory verified')
   } finally { await browser.close() }
 }
 compare().catch((error) => { console.error(error); process.exitCode = 1 })

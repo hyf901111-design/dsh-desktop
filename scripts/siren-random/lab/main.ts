@@ -12,6 +12,7 @@ import { SirenReader } from '../../../src/main/state/siren-reader'
 import { CommandController } from '../../../src/main/quick-command/controller'
 import { CommandExecution } from '../../../src/main/quick-command/execution'
 import { ClientInterface } from '../../../src/main/quick-command/client-interface'
+import { ClientLive } from '../../../src/main/quick-command/client-live'
 import { ClientCapabilityService } from '../../../src/main/state/client-capability-service'
 import { knowledgeCapabilityHandlers } from '../../../src/main/knowledge/capabilities'
 import { KnowledgeViewBridge } from '../../../src/main/knowledge/view-bridge'
@@ -134,6 +135,15 @@ ipcMain.on('response', (e, p) => {
   waiters.delete(p.id)
   f?.(p)
 })
+const live = new ClientLive()
+let generation = 0
+ipcMain.on('trial-scene', (e, turn, pulse) => {
+  if (e.sender !== w.webContents || e.senderFrame !== w.webContents.mainFrame ||
+      !active || turn !== generation) return
+  const reason = live.receive(pulse)
+  if (reason && region()) command?.sceneChanged(reason)
+  if (pulse.targets || reason) event('scene', { version: live.sequence, reason, targets: live.targets })
+})
 ipcMain.on('observed', (e, p) => {
   if (e.sender !== w.webContents) return
   current = p.s
@@ -236,6 +246,14 @@ async function reset(start) {
   const state = await request('status')
   if (Object.entries(start).some(([k, v]) => state[k === 'search' ? 'query' : k] !== v))
     throw Error('fixture ' + JSON.stringify(state))
+  if (active) {
+    // Observe the same page in both arms. A navigation must replace
+    // the inventory before the next utterance, as in the real client.
+    live.setActive(true)
+    await request('observe', ++generation)
+    if (live.targets.filter(x => x.area === 'rail').length < 8)
+      throw Error('missing rail targets ' + JSON.stringify(live.targets))
+  }
   return state
 }
 function auxInput() {
@@ -383,17 +401,6 @@ async function begin() {
     },
   }
 
-  const slots = (await probe({ readTargets: true })).targets || []
-  if (slots.filter((x) => x.area === 'rail').length < 8)
-    throw Error('missing rail targets ' + JSON.stringify(slots))
-  const live = {
-    sequence: 1,
-    targets: slots,
-    wait: async (s, until, signal) => {
-      signal.throwIfAborted()
-      await delay(30)
-    },
-  }
   const client = new ClientInterface(probe, navigate, region, undefined, workspace, live)
   const execution = new CommandExecution(
     deny,
@@ -445,6 +452,8 @@ async function begin() {
   await delay(620)
 }
 function quiet() {
+  live.setActive(false)
+  generation++
   command?.dispose()
   command = undefined
   disposeCapabilities?.()
@@ -505,7 +514,9 @@ function feed(file: string, expected: number) {
 async function geometry() {
   const screen = await request('geometry')
   if (!screen?.boxes?.length || !screen.scale || screen.version !== 1) throw Error('missing layout')
-  return createHash('sha256').update(JSON.stringify(screen)).digest('hex')
+  const targets = live.targets.map(({area,name}) => area + '/' + name).sort()
+  if (active && targets.filter(s => s.startsWith('rail/')).length < 8) throw Error('lost controls at warmup')
+  return createHash('sha256').update(JSON.stringify({ screen, scene: 2, targets })).digest('hex')
 }
 async function batch(product: string, tag: string, round: string, from: number, until: number) {
   if (!['siren', 'sky'].includes(product) || ![tag, round].every((t) => /^[a-z0-9-]+$/.test(t)))
@@ -594,6 +605,7 @@ async function batch(product: string, tag: string, round: string, from: number, 
         rev,
         deck,
         geometry: layout,
+        sceneVersion: 2,
         initial,
         final,
         events,

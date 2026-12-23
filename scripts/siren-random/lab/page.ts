@@ -6,12 +6,16 @@ import { sampleViews } from '../../../test/fixtures/siren-interface'
 import { WorkspaceSurfaceHost } from '../../../src/preload/workspace-surface-host'
 import { runClientControl } from '../../../src/preload/command-navigation'
 import { commandInterface } from '../../../src/preload/command-interface'
+import { watchCommandScene } from '../../../src/preload/command-live'
 import { watchCommandInput } from '../../../src/preload/command-pointer'
 
 const host = new WorkspaceSurfaceHost(document)
 const { tasksView, integrations, violations } = sampleViews(document, host)
 const knowledge = sampleLibrary(host)
-const ui = commandInterface(document, host)
+let scene: ReturnType<typeof watchCommandScene> | undefined
+let running: AbortController | undefined
+const ui = commandInterface(document, host, () => scene?.flush())
+window.addEventListener('unload', () => scene?.dispose(), { once: true })
 const input = watchCommandInput(document, ui.invalidate)
 const $ = (s: string) => document.querySelector(s) as HTMLElement
 const sidebar = $('[data-dsh-sidebar-root]'),
@@ -188,6 +192,14 @@ document.addEventListener(
   true,
 )
 async function perform(op: string, value: any) {
+  if (op === 'observe') {
+    scene?.dispose()
+    scene = watchCommandScene(document, host, pulse => window.trial.pulse(value, pulse), () => {
+      ui.invalidate()
+      running?.abort()
+    }, ui.targets, ui.references)
+    return true
+  }
   if (op === 'geometry') return geometry()
   if (op === 'bounds')
     return [...document.querySelectorAll('.qa-nav button, .qa-main, .ig-tabs, .st-search, .knowledge-header-tabs')]
@@ -237,9 +249,13 @@ async function perform(op: string, value: any) {
   }
   const task = new AbortController()
   if (!input.begin(task)) throw Error('busy')
+  let release: (() => void) | undefined
+  running = task
   try {
     if (op === 'probe') {
+      scene?.flush()
       const out = await ui.inspect(value, task.signal)
+      task.signal.throwIfAborted()
       if (!board?.active() && !grid?.active()) return out
       if (!out || value.change) return
       if (grid?.active()) return { ...out, surface: 'spreadsheet', facts: { ...out.facts, page: '表格' } }
@@ -252,6 +268,8 @@ async function perform(op: string, value: any) {
         value = dest
       }
       ui.clearGuide()
+      release = scene?.navigation(value)
+      task.signal.throwIfAborted()
       if (
         typeof value === 'string' &&
         ['knowledge', 'scheduled', 'plugin', 'image-factory', 'messaging'].includes(value)
@@ -265,6 +283,8 @@ async function perform(op: string, value: any) {
     }
     throw Error('unexpected')
   } finally {
+    release?.()
+    running = undefined
     input.end(task)
   }
 }
