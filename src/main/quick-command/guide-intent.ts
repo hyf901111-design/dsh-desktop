@@ -1,4 +1,5 @@
 import { controlIntent } from './interface-activation'
+import { retractedAction } from '../../shared/spoken-navigation'
 
 // Explicit teaching or locating is a read-only channel. It cannot be
 // upgraded to a click, even when the request quotes an imperative.
@@ -21,7 +22,7 @@ const brake =
 export function interruptPrefix(text: string) {
   // A withdrawal cannot be stripped to authorize a subsequent action.
   // Keep it separate from the leading brake used in a teaching request.
-  return brake.test(text) ||
+  return brake.test(text) || retractedAction(text) ||
     /^(?:(?:哎呀?|诶|唉|嗯|欸|喂)[\s，,、。.]*){0,2}(?:先)?(?:算了|算啦|不用了|别(?:点|改|做)了|(?:别|不要|不用)(?:操作|执行)了?|取消刚才的?(?:操作|指令|命令)|取消[\s，,。]*保持原样|我?(?:刚才|刚刚|刚)?(?:那个|这个)?说[错反]了)(?:吧|啊|呀)?(?:$|[，,。.!！\s]|(?=取消|先?别|不用|停止))/u.test(text)
 }
 export function guidanceBody(text: string) {

@@ -108,7 +108,14 @@ it('vetoes a spoken retraction across ASR spacing and prevents a desktop fallbac
       expect(confirmedTranscript(action,words,true),words).toBeUndefined()
     }
   }
-  for (const text of ['撤销','输入“等等，先不要了”','在搜索框里输入撤回这条消息','输入等一下我就来']) {
+  for(const text of ['我想要看到笔记，但是不去了','打开知识库不过我先不看了吧','切换到插件中心，可 是不。切 了','点开设置还是不点了']){
+    const gate=new VoiceIntent()
+    for(let i=0;i<8;i++)gate.level(.58)
+    expect(gate.canStream(text,true),text).toBe(false)
+    expect(gate.accept(text,0,undefined,true,undefined,true,()=>true),text).toBeUndefined()
+    expect(confirmedTranscript('打开笔记',text,true),text).toBeUndefined()
+  }
+  for (const text of ['撤销','输入“等等，先不要了”','在搜索框里输入撤回这条消息','输入等一下我就来','输入但是不去了']) {
     expect(directedSpeech(text,true,true),text).toBe(true)
   }
 })

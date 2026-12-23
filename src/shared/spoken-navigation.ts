@@ -7,6 +7,16 @@ const suffix = /(?:一下下?|一下子|(?<!底)下)?(?:吧|啊|呀|啦|呗|哈|
 const literal = /[「」“”《》"'\r\n]|名为|叫(?!出)做?|标题|输入|键入|填入|粘贴|写入|网址|https?:|发给|转发/u
 const unsafe = /不要|别|不想|不对|没让|没有|不许|不是|不必|不用再|用不着|禁止|算了|等等|等一下|如果|要是|假如|比如|刚才说|怎么|为什么|是否|告诉|他说|她说|我说|你说|的时候|然后再说|删除|清除|清空|提交|发送|付款|支付|转账|授权|密码|验证码/u
 
+// A late change of mind may arrive as a separate speech segment. Only
+// a complete withdrawal at the start of that segment can stop a prior
+// action. Inside a sentence require the connector or the whole phrase.
+const reversal = '(?:我)?(?:先|暂时|就|还是)?不(?:去|过去|切换?|跳|进|打开|开|看|点|选|改|做|弄|用)了(?:吧|啊|呀)?'
+const reversalOnly = new RegExp('^(?:但是?|不过|可是|还是)?' + reversal + '$','u')
+const reversalTail = new RegExp('(?:但是?|不过|可是|还是)' + reversal + '$','u')
+export function retractedAction(text: string) {
+  return text.length <= 32 && reversalOnly.test(text.replace(/[\s，,。.!！、]/gu,''))
+}
+
 // Recognize changes of mind before either a shortcut or the desktop fallback.
 // A dictated message or quoted passage can itself contain such language.
 export function withdrawnRequest(text: string) {
@@ -20,6 +30,7 @@ export function withdrawnRequest(text: string) {
   // The tail of a correction governs the whole instruction, including
   // reported speech. ASR can insert punctuation inside even a short veto.
   const compact = request.replace(/[，,。！？!?、；;]/gu,'')
+  if (reversalOnly.test(compact) || reversalTail.test(compact)) return true
   if (/(?:我(?:们)?|这回|这次|现在)?(?:就|先|还|暂时)?(?:没(?:有)?|不(?:打算|准备|是要)?)(?:发出?|发送|下达|下|给你下|提)(?:任何|什么|这个|这条)?(?:操作|控制|执行|语音)?(?:指令|命令)/u.test(compact)) return true
   // A spoken suspension and a retraction at the end of an instruction
   // must both reach the same gate, including on the document path.
