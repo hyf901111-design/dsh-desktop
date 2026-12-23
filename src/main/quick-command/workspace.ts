@@ -20,7 +20,7 @@ import { pairedRewording, type Rewording } from './slide-rewording'
 import { creationBrief, pairedCreation } from './spoken-deck-brief'
 import { percentageFragment } from './slide-percentage'
 import { adjustmentCue, pairedAdjustment, type SlideAdjustment } from './slide-adjustment'
-import { plusWitness, possessiveWitness, rankWitness, readWitness, tableControl, tableRequest, type TableRequest } from './table-request'
+import { deltaWitness, directSign, possessiveWitness, rankWitness, readWitness, tableControl, tableRequest, type TableRequest } from './table-request'
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
@@ -313,17 +313,21 @@ export class WorkspaceRunner {
       const cloud = tableRequest(request.text)
       const witnessPlan = request.local ? tableRequest(request.local) : undefined
       const candidate = cloud ?? readWitness(request.text, witnessPlan) ?? possessiveWitness(request.text, witnessPlan) ??
-        plusWitness(request.text, witnessPlan)
+        deltaWitness(request.text, witnessPlan)
       if (rankWitness(request.text)) return
       const other = request.local
         ? (witnessPlan ??
           readWitness(request.local, cloud) ??
           possessiveWitness(request.local, cloud) ??
-          plusWitness(request.local, cloud) ??
+          deltaWitness(request.local, cloud) ??
           (candidate?.kind === 'cellStyle'
             ? cellStyle(request.local.normalize('NFKC').replace(/\s+/gu, ''), true)
             : rankWitness(request.local)))
         : undefined
+      // Two symbols, a missed operand or a conflicting spoken verb must
+      // stop here, before a general planner sees an incomplete formula.
+      if ((directSign(request.text) || directSign(request.local ?? '')) &&
+          (candidate?.kind !== 'numbers' || other?.kind !== 'numbers')) return
       const edits = (q?: TableRequest) => q?.kind === 'cellStyle' || q?.kind === 'label' || q?.kind === 'numbers'
       const write = edits(candidate) || edits(other)
       if (

@@ -3637,6 +3637,30 @@ it.each([false,true])('checks a spoken record locator and a direct delta against
   expect(f.snapshot()).toEqual(before)
 })
 
+it.each([false,true])('requires the spoken verb to confirm a direct signed quantity, rotated %s',async rotated=>{
+  const f=spokenMatrix([['区域','发货量','签收量'],['城东',65,8],['南岸',21,14]],rotated)
+  const minus='嗯，把城东的发货量直接减十二吧。'
+  const sign='把城东的发货量直接 - 12'
+  expect(workAdmission(sign,'spreadsheet')).toBe(true)
+  await f.say(minus,sign)
+  expect(await f.say('城东的发货量是多少')).toContain('53')
+  await f.say('把城东的发货量直接−12',minus)
+  expect(await f.say('城东的发货量是多少')).toContain('41')
+  await f.say('把城东的发货量直接＋12','把城东的发货量直接加十二')
+  expect(await f.say('城东的发货量是多少')).toContain('53')
+  const before=f.snapshot()
+  for(const peer of [sign,minus.replace('减','加'),minus.replace('减','改为负'),minus.replace('十二','二十'),
+    minus.replace('城东','南岸'),minus.replace('发货量','签收量'),minus.replace('直接',''),minus+'不要改']){
+    await expect(f.say(sign,peer),peer).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  for(const symbol of ['- 1 2','--12','+12','-12+2','−12%','=-12','-12，等等','-12是多少']){
+    await expect(f.say(minus,sign.replace('- 12',symbol)),symbol).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  expect(f.model).not.toHaveBeenCalled()
+})
+
 it.each([false,true])('checks ambiguous increases against literal longer headers before writing, rotated %s',async rotated=>{
   const rows=[['网点','库存','退货量'],['东城',32,11],['西桥',28,12]]
   const f=spokenMatrix(rows,rotated)

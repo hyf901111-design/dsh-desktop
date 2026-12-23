@@ -17,7 +17,7 @@ import { slideControl, slideRequest, sameSection, literalFence } from './slide-r
 import { recentText } from './recent-text'
 import { cellStyle } from './table-appearance'
 import { adjustmentCue, pairedAdjustment } from './slide-adjustment'
-import { possessiveWitness, rankWitness, tableControl, tableRequest } from './table-request'
+import { directSign, possessiveWitness, rankWitness, tableControl, tableRequest } from './table-request'
 import { controlWords, noteAddresses, noteCopy } from './workspace-speech'
 import { assignmentProof, parallelAssignments } from './spoken-assignment'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
@@ -101,7 +101,7 @@ export function workCandidate(raw:string, mode?:string) {
   if(deckCheck(raw) || assignmentProof(raw))return mode==='presentation'
   if(headerRead(raw)||valueCheck(raw)||gridInspection(raw))return mode==='spreadsheet'
   if(mode==='presentation'&&recentText(words,true))return true
-  if(mode==='spreadsheet'&&(tableRequest(words)||rankWitness(words)||cellStyle(words.replace(/\s+/gu,''),true)))return true
+  if(mode==='spreadsheet'&&(directSign(words)||tableRequest(words)||rankWitness(words)||cellStyle(words.replace(/\s+/gu,''),true)))return true
   if(tableControl(words))return false
   if(protectedTableRead(words))return mode==='spreadsheet'
   if(mode==='presentation'&&(quotedChange(words)||literalFence(words)||slideRequest(words)||adjustmentCue(words)))return true

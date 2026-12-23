@@ -97,16 +97,19 @@ export function rankWitness(input: string) {
   return candidate?.kind === 'which' || candidate?.kind === 'whichMatch' ? candidate : undefined
 }
 
-// The plus sign can only corroborate an independently spoken, fully
-// addressed addition. Never interpret a formula or signed value alone.
-export function plusWitness(input: string, trusted?: TableRequest) {
+// A signed quantity can request a second recognition, never a write.
+// Keep all operand boundaries intact, including spaces inside digits.
+export function directSign(input: string) {
+  if (!input || input.length > 110 || !/[+\-−＋－]/u.test(input)) return
+  return /^(?:[嗯啊哎哦],?)?(?:请你?|帮我|替我|给我|麻烦你?)?[把将]\p{Script=Han}{2,36}的\p{Script=Han}{2,30}直接 *([+−-]) *\d{1,9}[吧呀啊]?[。!]?$/u.exec(input.normalize('NFKC').trim())?.[1]
+}
+export function deltaWitness(input: string, trusted?: TableRequest) {
   if (trusted?.kind !== 'numbers' || trusted.changes.length !== 1 || input.length > 110 ||
       trusted.unit || trusted.protect !== undefined || trusted.distribution) return
   const change = trusted.changes[0]!
-  if (change.op !== 'add' || change.limit || !change.target.endsWith('直接')) return
-  const text = input.normalize('NFKC')
-  if (!/^(?:[嗯啊哎哦],?)?(?:请你?|帮我|替我|给我|麻烦你?)?[把将]\p{Script=Han}{2,36}的\p{Script=Han}{2,30}直接 *\+ *\d{1,9}[吧呀啊]?[。!]?$/u.test(text)) return
-  const candidate = tableRequest(text.replace('+','加'))
+  const sign = directSign(input)
+  if (!sign || change.op !== (sign === '+' ? 'add' : 'subtract') || change.limit || !change.target.endsWith('直接')) return
+  const candidate = tableRequest(input.normalize('NFKC').replace(sign,sign === '+' ? '加' : '减'))
   const other = candidate?.kind === 'numbers' && candidate.changes.length === 1 && candidate.changes[0]
   if (other && other.target === change.target && other.op === change.op && other.amount === change.amount)
     return candidate
