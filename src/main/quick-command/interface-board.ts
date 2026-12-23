@@ -101,7 +101,25 @@ function reference(s:string) {
   return s.replace(/^(?:(?:请你?|麻烦你?|帮我|给我|替我|一下|再|先|你|把|将|给|看下|看看|查一下|告诉我|读出|念下|念一遍|报一下|报出|在|当前|现在|这[个张]|的|从|[，,])|(?:研究)?(?:看板|画布|画板)(?:上|里|中|内)?)+/u,'')
     .replace(/(?:[的那这张个块]|[那这]一|组件|卡片|卡块|上面|(?<![左右最])上)+$/u,'')
 }
+// The classifier and the ordinary property planner must agree on the
+// literal address. Otherwise a longer title starting with 名叫 could
+// capture the update before the property planner ever saw it.
+const namedAddress = /^(?:请你?|麻烦你?|帮我|替我|先|给我|把|将){0,5}(名叫|名称叫|名字叫|名为|题为|标题(?:叫|为|是)|叫做)(.{2,72}?)(的|[这那]一?[张块个])(卡片|组件)的?$/u
+function namedCard(view:Board, address:string) {
+  const named = namedAddress.exec(address)
+  if (!named) return
+  const intro = named[1]!, title = named[2]!, suffix = named[3]! + named[4]!
+  const quoted = /^(?:“(.+)”|「(.+)」|《(.+)》|"(.+)")$/u.exec(title)?.slice(1).find(Boolean)
+  const name = normal(quoted ?? title)
+  const aliases = [intro + title, title + suffix, intro + title + suffix].map(normal)
+  if (!quoted && view.nodes.some(n=>n.title && aliases.includes(normal(n.title)))) throw Error(unique)
+  const matches = view.nodes.filter(n=>n.title && normal(n.title)===name)
+  if (matches.length!==1) throw Error(unique)
+  return matches[0]!
+}
 function candidates(view:Board,raw:string,write:boolean):{matches:Card[];selection?:string[]}{
+  const named=write && namedCard(view,raw)
+  if(named)return {matches:[named]}
   // A bare role suffix is legal only inside an already-bound board.
   // When a literal title ends in 卡 and the shorter address is also
   // meaningful, require an explicit role instead of choosing between them.
@@ -555,7 +573,13 @@ export class BoardControls {
       focus.revision === before.revision &&
       Date.now() - focus.at < 30_000 &&
       isDeepStrictEqual(focus.selection, before.selectedIds)
-    const projected =
+    const namedProperty = (value:string) => {
+      const subject = /^(.+?(?:卡片|组件)的?)(?=(?:主?标题|名字|名称|宽度?|高度?)(?:给我|帮我|直接|刚好|准确地?)?(?:改|更改|调|换|设|变|替换|修改))/u.exec(value.replace(/[\s，,]/gu,''))?.[1]
+      return subject ? namedCard(before,subject) : undefined
+    }
+    const named = namedProperty(text)
+    if (local && named?.id !== namedProperty(local)?.id) throw Error(unique)
+    const projected = named ? undefined :
       readLastGroup(before, text, local, sameView ? focus.ids : undefined) ??
       (await namedMeasures(before, text, local, dimension, this.interpret, signal, () => inspect(lease),sameView?focus.corroboration:undefined)) ??
       resolveCanvas(
@@ -613,6 +637,7 @@ export class BoardControls {
     const matched=local&&pairedGeometry(text,local,sameLabel)
     const step=projected?.step??(restore?validatedDimension(before,restore.current,restore.field,restore.original):
       plan(before,matched||text,!!local))
+    if (named && (step?.op !== 'update' || step.id !== named.id)) throw Error(unique)
     if(answer && (step?.op!=='update'||step.id!==answer.id||!step.fields.title||!isDeepStrictEqual(step.selection,before.selectedIds)))
       throw Error('画布或选区已变化，请重新指定名称')
     const verifiedReport=boardRequest(text)?.report??(matched&&local?boardRequest(local)?.report:'')??''

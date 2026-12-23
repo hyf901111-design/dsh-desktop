@@ -59,6 +59,35 @@ it('resolves a full demonstrative as the current selection before looking up par
   expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
 })
 
+it('keeps a complete spoken card name literal even when the name contains a direction',async()=>{
+  const {board,run,model}=setup()
+  const original=structuredClone(board.state.artifacts)
+  await run('把名叫门店客流的卡片宽度改成290像素。','把名叫门店客流的卡片宽度改成二百九十像素')
+  expect(board.state.artifacts).toEqual(original.map(x=>x.id==='a'?{...x,width:290}:x))
+  board.state.artifacts[2]!.title='右上角'
+  await run('把名称叫右上角的组件高度改为210像素')
+  expect(board.state.artifacts[2]).toMatchObject({id:'c',height:210})
+  expect(board.state.artifacts[1]).toMatchObject({id:'b',height:240})
+  board.state.artifacts[1]!.title='名叫门店客流'
+  await run('把名叫“门店客流”的卡片宽度改成305像素')
+  expect(board.state.artifacts[3]).toMatchObject({id:'a',width:305})
+  expect(board.state.artifacts[1]).toMatchObject({id:'b',width:320})
+  expect(model).not.toHaveBeenCalled()
+})
+it('does not shorten named cards, ignore a conflicting qualifier or guess a homophone',async()=>{
+  for(const extra of ['门店客流','名叫门店客流','门店客流的卡片']){
+    const {board,run}=setup()
+    board.state.artifacts[1]!.title=extra
+    const before=structuredClone(board.state.artifacts)
+    const full='把名叫门店客流的卡片宽度改成315像素'
+    for(const second of [full,full.replace('门店客流','门店'),full.replace('客流','客留'),
+      full.replace('门店客流','上周汇总'),full.replace('315','335'),'别'+full,full+'然后删除它']){
+      await run(full,second).catch(()=>{})
+      expect(board.state.artifacts,second).toEqual(before)
+    }
+  }
+})
+
 it('binds 当前卡片 to exactly one live selection for size and title and carries it through commit',async()=>{
   const {board,run,model,navigate}=setup()
   const initial=structuredClone(board.state.artifacts)
