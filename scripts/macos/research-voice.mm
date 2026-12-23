@@ -612,6 +612,20 @@ static double ListLeadPause(NSString *words, double span) {
 // Neither pattern supplies text or releases a vetoed recording.
 static bool HesitantCommand(NSString *words) {
   if (words.length < 2 || words.length > 42) return false;
+  // The recognizer may lag by the last verb or the last syllable of
+  // 全部 when a list or pane request reaches a quiet interval. Limit
+  // this to a single incomplete subject. A complete standalone filter
+  // or panel action still uses the shorter, closed-command timer.
+  if ([words containsString:@"把"] || [words containsString:@"将"] ||
+      [words containsString:@"状态"] || [words containsString:@"类型"]) {
+    static NSRegularExpression *const incomplete = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:请你?|麻烦你?|帮我|给我|替我|劳驾|现在|顺手|帮忙|首先|先|再|接着|然后){0,5}(?:"
+       "(?:把|将)[左右](?:侧边?栏?|边边?栏?|栏)(?:展|显|收|隐|折|打|关)?|"
+       "(?:把|将)?(?:任务)?(?:状态|类型)(?:(?:就|直接|先)?(?:切换?[到回]|改[成到为]|调到|设[成为]|换成|选[择中]?)全|筛选?|悬疑?)?)$"
+      options:0 error:nil];
+    NSString *compact = ClauseWords(words);
+    if ([incomplete firstMatchInString:compact options:0 range:NSMakeRange(0,compact.length)]) return true;
+  }
   // A bare public option (or its unfinished name) can still acquire
   // a role, a second clause or an explicit self-correction. This only
   // changes the pause. A complete button/selector uses its usual path.
