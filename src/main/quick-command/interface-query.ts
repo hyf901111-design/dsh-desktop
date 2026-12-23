@@ -20,6 +20,16 @@ function countedQuery(text:string) {
   }
 }
 export function extractQuery(text:string){
+  // In an explicit request for help searching, punctuation can be
+  // supplied by just one decoder. Remove only the outer question
+  // ending. Stripping 行吗 / 好吗 as a unit would corrupt 银行 / 你好.
+  if (/^(?:你|您)?(?:能不能|可不可以|能否|能|可以|方便)(?:帮我|替我|给我)(?:在(?:当前|这个)?列表[里中内])?(?:搜|查找)/u.test(text)) {
+    const question = text.replace(/[?？。！!]$/u,'')
+    if (/怎么|如何|为什么|什么|哪[个里儿]|能否|行不行|好不好/u.test(question.replace(/^(?:你|您)?能否/u,'')) || /(?:[多这那怎什要]么|[干做]嘛)[呀啊]?$/u.test(question)) return
+    const literal = question.replace(/[吗么嘛][呀啊]?$/u,'')
+    if (/还是|或者|然后|再点|点开|再选|接着|打开|发送|提交|算了|别动|不用|可以$|[呢吗么嘛]$|[?？]/u.test(literal)) return
+    text = literal
+  }
   // Discard a discourse particle only after an explicit literal delimiter.
   text=text.replace(/(这个词|这组词|[一二三四五六七八九两1-9俩]个?字|[”’」》"'])[，,]?(?:哈|啊|呀|呗|吧|哦)[。!！]*$/u,'$1')
   if(/(?:这?[一二三四五六七八九两1-9]个?|俩)字(?:就行了?|就好|即可|吧|啊)?[。!！]*$/u.test(text))return countedQuery(text)

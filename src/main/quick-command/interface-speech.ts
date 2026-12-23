@@ -9,7 +9,7 @@ import { isolatedOrder,layoutReview,shellFacts, pendingShellRead, shellChanges }
 import { rowSlice, pendingRowSlice } from './interface-slice-language'
 import { sizeRelation } from './interface-board-relation'
 import { cornerUndo } from './interface-spatial'
-import { reviewPhrase, splitReadback } from './interface-clauses'
+import { explicitSearch, reviewPhrase, splitReadback } from './interface-clauses'
 import { taskFacets } from './interface-facets'
 import { boardRename,boardFieldCheck,boardRanking,receiptQuestion,boundedTitle,groupUndo } from './interface-board-scope'
 import { adjacentLabel, sameLabel, syllables } from './interface-sounds'
@@ -713,12 +713,27 @@ export function similarSearchTerms(a:string,b:string){
   return different<=2&&(sameLabel(a,b)||(different===1&&sounds(a)===sounds(b)))
 }
 
-export function corroborateQuery(a:string,b:string,view:InterfaceSnapshot){
+export function corroborateQuery(a:string,b:string,view:InterfaceSnapshot,...sources:(string|undefined)[]){
   if(a===b)return a
-  if(!similarSearchTerms(a,b))return
+  if (sources.some(s => s && explicitSearch.test(s))) return
+  // Two readings may share the same written polyphone with different
+  // pronunciations in context. Compare the *changed* character only,
+  // with no nasal approximation and only on the current results.
+  const contextual = !similarSearchTerms(a,b)
+  if (contextual) {
+    if (!/^\p{Script=Han}{2,12}$/u.test(a) || !/^\p{Script=Han}+$/u.test(b) ||
+        !view.groups?.results || view.busy) return
+    const first = Array.from(a), second = Array.from(b)
+    if (first.length !== second.length) return
+    const differences = first.flatMap((c,i) => c === second[i] ? [] : [i])
+    if (differences.length !== 1) return
+    const at = differences[0]!
+    const x = syllables(a).split('.'), y = syllables(b).split('.')
+    if (x.length !== first.length || y.length !== first.length || !x[at] || x[at] !== y[at]) return
+  }
   const rows=Object.values(view.groups??{}).flatMap(group=>group.names)
   const matches=[a,b].filter(value=>rows.some(name=>name.includes(value)))
-  if(matches.length===1)return matches[0]
+  if(matches.length===1 && (!contextual || view.groups?.results?.names.some(name=>name.includes(matches[0]!))))return matches[0]
 }
 
 // A qualified undo names one field of the last edit, never a blanket

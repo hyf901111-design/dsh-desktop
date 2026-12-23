@@ -563,7 +563,7 @@ export class ClientInterface {
     if (batch && readOnly) throw Error('未确认完整条件，未修改列表')
     const scopedTerms = batch ?? (readOnly
       ? undefined
-      : checkedSearch(text, local, view, (a, b) => corroborateQuery(a, b, view)))
+      : checkedSearch(text, local, view, (a, b) => corroborateQuery(a, b, view, text, local)))
     // A whole, corroborated option has stronger evidence than a
     // partially heard assignment. It is still checked against the plan.
     const option = !readOnly && !scopedTerms && local ? spokenOption(text, local, view) : undefined
@@ -667,7 +667,7 @@ export class ClientInterface {
             step.value === terms.hosted && second.value === terms.device &&
             (view.surface === 'scheduled' || view.surface === 'integrations') && request.binding?.mode === view.surface &&
             this.port && sameBinding(request.binding, this.port.current()) && (witness === step.value || witness === second.value)
-          const resolved = witnessed ? witness : corroborateQuery(step.value,second.value,view)
+          const resolved = witnessed ? witness : corroborateQuery(step.value,second.value,view,text,local)
           if(resolved===undefined)throw Error(rejected)
           step.value=resolved
         }else if(JSON.stringify(second)!==JSON.stringify(step))throw Error(rejected)

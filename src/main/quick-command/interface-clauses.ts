@@ -1,3 +1,6 @@
+// A dictated literal may not be respelled from visible names.
+export const explicitSearch = /[“”‘’「」"'《》]|原样|逐字|字面|就搜|一字不差|精确/u
+
 // Parse the observation requested after a command separately from the
 // command itself. A report never authorizes a second edit. ASR may remove
 // all commas, or insert them between words. Keep the *words* of both

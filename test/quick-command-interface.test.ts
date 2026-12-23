@@ -63,6 +63,41 @@ it('checks that only the named filter changes when clearing the contents of a se
     expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
   } finally {await page.close()}
 })
+it('keeps the polite question outside a spoken list search without taking letters from the term', async () => {
+  const { page, run, get, state, navigate } = await fixture()
+  try {
+    const verify = async (term: string) => {
+      const { token } = await get({})
+      expect((await get({ token, matchSearch: term })).searchMatches, term).toBe(true)
+    }
+    await run('能不能帮我搜一搜校队？', '能不能帮我搜一搜校对')
+    await verify('校对')
+    for (const [text, local, value] of [
+      ['您可以帮我搜索一下平安银行吗？', '您可以帮我搜索一下平安银行吗', '平安银行'],
+      ['可以替我搜一下你好么？', '可以替我搜一下你好么', '你好'],
+      ['方便帮我查找下周行程吗？', '方便帮我查找下周行程吗', '下周行程'],
+      ['能不能帮我搜一下“在吗”？', '能不能帮我搜一下“在吗”', '在吗'],
+      ['能不能给我搜一搜下月预算？', '能不能给我搜一搜下月预算', '下月预算'],
+    ] as const) {
+      await run(text,local)
+      await verify(value)
+    }
+    for (const phrase of [
+      '请问能不能帮我搜一搜申请流程？', '能不能帮我搜一下什么是汇率？', '你可以帮我搜日报，然后点第一条吗？',
+      '你能帮我搜一下价格吗，先不要操作', '能不能帮我搜一下排班，算了', '能不能帮我搜一下排班还是库存？',
+      '能不能帮我搜一下排班在哪儿？', '能不能帮我搜排班再点开呢？', '怎么帮我搜索项目？',
+      '能不能帮我搜一下报价能怎么做？', '能不能帮我搜一下这是干嘛？', '能不能帮我搜一下多么？',
+    ]) {
+      await run(phrase).catch(() => {})
+      await verify('下月预算')
+    }
+    await expect(run('能不能帮我搜一下周报？','能不能帮我搜一下月报')).rejects.toThrow()
+    await expect(run('能不能帮我搜一下“校队”？','能不能帮我搜一下“校对”')).rejects.toThrow()
+    await verify('下月预算')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  } finally { await page.close() }
+})
 it('rechecks the exact search literal after a repeated request or a leading 下',async()=>{
   const {page,probe,navigate,get,state,run:unbound}=await fixture()
   const binding={mode:'scheduled',ownerAccountId:'A',sessionId:'S',generation:'1'}
@@ -402,6 +437,8 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
       expect(await currentSearch.inputValue(),phrase).toBe('清单')
     }
     await run('把搜索内容删掉','把搜索内容删掉。')
+    expect(await currentSearch.inputValue()).toBe('')
+    await expect(run('搜索“青丹”','搜索“清单”')).rejects.toThrow()
     expect(await currentSearch.inputValue()).toBe('')
     const repair = '问一下会话生成总数，说错了，只算当前筛选结果里'
     const initial = await bridge.run({ action: 'inspect' })
@@ -1073,6 +1110,19 @@ it('grounds a disputed Chinese search spelling only in one visible candidate and
   expect(corroborateQuery('扬帆','杨凡',fixture('杨凡项目','扬帆出海'))).toBeUndefined()
   expect(corroborateQuery('扬帆','杨凡',fixture('羊凡'))).toBeUndefined()
   expect(corroborateQuery('扬帆','央房',fixture('扬帆出海'))).toBeUndefined()
+  const current=(...names:string[])=>({groups:{results:{names,count:names.length}}} as unknown as InterfaceSnapshot)
+  expect(corroborateQuery('校队','校对',current('校对清单'))).toBe('校对')
+  for (const words of ['逐字搜索校队','就搜校队','搜索「校队」','精确查找校队']) {
+    expect(corroborateQuery('校队','校对',current('校对清单'),words)).toBeUndefined()
+    expect(corroborateQuery('校对','校队',current('校对清单'),'搜索校对',words)).toBeUndefined()
+    expect(corroborateQuery('校队','校队',current('校对清单'),words)).toBe('校队')
+  }
+  expect(corroborateQuery('校队','校对',current('校队报名'))).toBe('校队')
+  expect(corroborateQuery('校对','校队',current('校对清单','学校队伍'))).toBeUndefined()
+  expect(corroborateQuery('校对','校队',current('通知'))).toBeUndefined()
+  expect(corroborateQuery('校对','校队',fixture('校队报名'))).toBeUndefined()
+  expect(corroborateQuery('校对','校徽',current('校对清单'))).toBeUndefined()
+  expect(corroborateQuery('校对','校队',{...current('校队报名'),busy:true})).toBeUndefined()
 })
 
 it('uses the same task lifecycle for local inspection and reversible filtering and rejects unresolved time and scope',async()=>{

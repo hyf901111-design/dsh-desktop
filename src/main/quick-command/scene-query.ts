@@ -10,9 +10,9 @@ import {sameBinding} from './workspace-intent'
 import { LiteralQuestion } from './literal-question'
 import type { InterfaceCommand } from './interface-native'
 import { syllables } from './interface-sounds'
+import { explicitSearch as explicit } from './interface-clauses'
 
 const uncertain = '未能在同一列表中核实关键词，请再说一遍，未修改筛选'
-const explicit = /[“”‘’「」"'《》]|原样|逐字|字面|就搜|一字不差|精确/u
 
 // No DOM strings are submitted to a model. Bound both cost and privacy:
 // whole tokens only, in the list the user is actually searching. A matching

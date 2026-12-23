@@ -9,7 +9,7 @@ import { fileCountComparison,fileQuestion,fileRead,type FileReference } from './
 import { boardRequest } from './interface-spatial'
 import { scopedSearch } from './interface-search'
 import { spokenKeyword } from './interface-list-action'
-import { searchLiteral, searchTail } from './interface-clauses'
+import { explicitSearch, searchLiteral, searchTail } from './interface-clauses'
 import { analysisCandidate } from './interface-analysis'
 import { boardRename } from './interface-board-scope'
 import { boardCandidate, type BoardControls } from './interface-board'
@@ -367,7 +367,7 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
         !isDeepStrictEqual(plan,{...before.filter,query:plan.query})||
         !isDeepStrictEqual(device,{...before.filter,query:device.query}))throw Error(conflict)
       const candidates=[plan.query,device.query]
-      if(!similarSearchTerms(plan.query,device.query))throw Error(conflict)
+      if(explicitSearch.test(text)||explicitSearch.test(local)||!similarSearchTerms(plan.query,device.query))throw Error(conflict)
       const matches:string[]=[]
       for(const term of candidates){
         const subset=await read(term)
