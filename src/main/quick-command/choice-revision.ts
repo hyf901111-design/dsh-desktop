@@ -62,6 +62,35 @@ const replacement = new RegExp('^(?:先)?(?:不要|别)' + action + option + '�
 const preferencePreview = new RegExp('^(不是' + option + '我想?要)是$', 'u')
 const preference = /^不是([\p{Script=Han}a-z]{2,5})我想?要的是([\p{Script=Han}a-z]{2,5}?)(?:这个|那个)?(标签页?|选项卡?|分类|页签)$/u
 
+// A field name binds both options. Parsing the entire utterance here
+// keeps an unrelated negation, reported speech or a third action out.
+// The complete words (including any courtesy tail) still have to match
+// across the native hold and both independent local recognizers.
+const role = '(任务状态|状态|分类|类别|标签页?|页签|选项卡)'
+const noun = '(' + [...labels.keys()].join('|') + ')'
+const change = '(?:直接|现在|请)?(?:改选|改成|换成|切换?到|选择|选中|选|点击|点)'
+const finish = '(?:现在就(?:切|换|做|搞定)|马上切|就行|就好|吧)?'
+const reviseField = new RegExp('^(?:把|将)?' + role + '(?:我刚(?:才|刚)?说(?:的是)?|选了?|改成|换成)' +
+  noun + '(?:哎|啊|嗯|诶)?(?:说错了|不对|口误)' + change + noun + finish + '$','u')
+const replaceField = new RegExp('^' + noun + '(?:这个|那个)?不要了' + role + change + noun + finish + '$','u')
+const preferField = new RegExp('^不要' + noun + noun + '(?:这个|那个)?' + role + '才对$','u')
+function sameSelector(field: string, from: string, to: string) {
+  const before = labels.get(from), after = labels.get(to)
+  if (!before || !after || before === after || before.page !== after.page) return
+  if (field.endsWith('状态') && after.page !== 'scheduled') return
+  if ((field === '分类' || field === '类别') && after.page !== 'integrations') return
+  return after
+}
+function fieldRevision(input: string) {
+  const body = input.replace(/^(?:嘿)?(?:助手|搭档)/u,'')
+  const redo = reviseField.exec(body)
+  if (redo) return sameSelector(redo[1]!,redo[2]!,redo[3]!)
+  const swap = replaceField.exec(body)
+  if (swap) return sameSelector(swap[2]!,swap[1]!,swap[3]!)
+  const prefer = preferField.exec(body)
+  if (prefer) return sameSelector(prefer[3]!,prefer[1]!,prefer[2]!)
+}
+
 // A single device can expand 请选 to 请选择 and back while it hears
 // the new label. This key is only for monotonic interim evidence, never
 // for the native veto, remote prefix or either completed transcript.
@@ -107,6 +136,8 @@ export function choiceRevision(text: string) {
   if (text.length > 64 || !/别|不|说错了|口误/u.test(text)) return
   const words = revisionWords(text)
   const body = words.replace(/^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我|先(?=点|选)){0,3}/u, '')
+  const field = fieldRevision(body)
+  if (field) return { words, page: field.page, request: '点击' + field.value + '标签' }
   const revised = replacement.exec(body)
   if (revised) {
     const old = labels.get(revised[1]!)
@@ -166,6 +197,16 @@ export function pendingRevision(text: string) {
     const next = choiceRevision(prefix + label.slice(-1))
     if (!next || !next.words.endsWith(label)) continue
     if (expected) return
+    expected = next.words
+  }
+  // The title may be complete but a trailing control name or courtesy
+  // word can still lack its final syllable. As for a clipped label, a
+  // later preview must actually supply it before either final is used.
+  for (const ending of ['标签','页签','分类','选项','按钮','才对','搞定']) {
+    if (!prefix.endsWith(ending.slice(0,-1))) continue
+    const next = choiceRevision(prefix + ending.slice(-1))
+    if (!next || !next.words.endsWith(ending)) continue
+    if (expected && expected !== next.words) return
     expected = next.words
   }
   return expected

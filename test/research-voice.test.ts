@@ -977,6 +977,49 @@ describe('Siren choice corroboration', () => {
     }
   })
 
+  it('keeps a corrected named field local until both complete readings confirm the old and new options',async()=>{
+    const status='任务状态我刚说已开启哎说错了选全部'
+    const category='搭档应用那个不要了分类直接换成MCP现在就搞定'
+    const tab='不要经验记忆文件资料那个页签才对'
+    for(const [page,phrase,preview,other,target] of [
+      ['scheduled',status,status,'任务状态我刚说已开启，哎说错了，选全部。','全部'],
+      ['integrations',category,category.slice(0,-1),'搭档，应用那个不要了，分类直接换成 MCP，现在就搞定！','MCP'],
+      ['knowledge',tab,tab,tab,'文件资料'],
+      ['integrations','不要应用MCP那个分类才对','不要应用MCP那个分类才对','不要应用MCP那个分类才对','MCP'],
+      ['scheduled',status,status,status.replace('已开启','已暂停'),''],
+      ['scheduled',status,status,status.replace('全部','已完成'),''],
+      ['scheduled',status,status,status+'别动',''],
+      ['scheduled',category,category,category,''],
+      ['integrations',category,category.slice(0,-1),category.slice(0,-1),''],
+      ...[status.replace('任务状态','分类'),status.replace('已开启','全部'),status.replace('选全部','选插件'),
+        status.replace('我刚说','他刚说'),'同事说'+status,status.replace('说错了','没说错'),status+'清空搜索框',
+        status+'不要了',status+'吗',status+'不对',status+'不动了'].map(s=>['scheduled',s,s,s,''] as const),
+      ...[category+'取消',category+'再点技能',category.replace('分类','状态'),category.replace('应用','MCP'),
+        category.replace('换成','不要'),category.replace('MCP','已开启'),category.replace('分类',''),
+        '不要应用技能那个分类对不对','不是插件技能这个分类才对'].map(s=>['integrations',s,s,s,''] as const),
+    ] as const) {
+      const {f,run,binding,editor,control}=pairedCapture(async()=>other)
+      try {
+        binding.mode=page
+        startPhrase(f,preview)
+        f.emit({type:'command-reset',witness:preview,peer:'',reviewTail:Buffer.alloc(4000)})
+        if(preview!==phrase)f.emit({type:'partial',text:phrase})
+        f.emit({type:'state',state:'transcribing'})
+        expect(run).not.toHaveBeenCalled()
+        f.emit({type:'utterance',text:phrase})
+        if(target){
+          await vi.waitFor(()=>expect(run,phrase).toHaveBeenCalledOnce(),{timeout:500})
+          expect(run.mock.lastCall?.[0]).toMatchObject({text:'点击'+target+'标签',readOnly:false})
+        }else{
+          await new Promise(resolve=>setTimeout(resolve,20))
+          expect(run,phrase).not.toHaveBeenCalled()
+        }
+        for(const action of [editor,control,f.run])expect(action).not.toHaveBeenCalled()
+        expect(f.turns.every(t=>!t.frames.length&&!t.finished)).toBe(true)
+      }finally{f.panel.dispose()}
+    }
+  })
+
   it('binds a corrected preference to two distinct names and an explicit control on the active list',async()=>{
     const head='不是技能', wanted=head+'我要的是应用那个分类'
     const revised='别选应用了改选技能那个分类现在就切'

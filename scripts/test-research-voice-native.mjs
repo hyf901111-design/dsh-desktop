@@ -688,6 +688,10 @@ test('a result check attached to a scoped control is distinct from retracting it
     for (const turn of ['说错', '说错了，选已开启', '说错错了', '口误，改点文件资料'])
       assert.equal(native.__testConflict(head + '，' + turn, head), true, head + turn)
   assert.equal(native.__testConflict('在搜索框输入口误记录','在搜索框输入口误记录'),false)
+  for (const head of ['任务状态我刚说已开启', '分类选应用', '页签我刚才说的是文件资料', '帮我把类别改成技能'])
+    for (const turn of ['说错','口误，改点文件资料','哎，说错了，选全部'])
+      assert.equal(native.__testConflict(head + '，' + turn, head), true, head + turn)
+  assert.equal(native.__testConflict('搜索我刚说的文件','搜索我刚说的文件'),false)
 })
 
 test('a named speaker in either transcript keeps a quoted client request inert',()=>{
