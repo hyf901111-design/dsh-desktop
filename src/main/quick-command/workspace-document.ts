@@ -3,7 +3,7 @@ import { checkReplacement } from './spoken-copy'
 import {unsupportedSlideFacts} from './slide-facts'
 import {headerAnswer} from './inspect-headers'
 import { metricForms } from './matrix-vocabulary'
-import { measurementCue } from './office-speech'
+import { measurementCue, numericAddress } from './office-speech'
 import { referenceFont, resolveSlideRequest } from './workspace-passages'
 import type { ReadSet } from './table-inquiry'
 import { resolveTableRequest, type CellProof } from './workspace-cells'
@@ -154,7 +154,7 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
               ...(typed.selection.by==='predicate'&&typed.selection.filter?.by==='mean'?[typed.selection.filter.field]:[])].join(' ')
           : typed?.kind === 'numbers'
             ? typed.changes.map((c) => {
-                const key = c.target.split('的').at(-1)!
+                const key = numericAddress(c.target)?.[1] ?? c.target.split('的').at(-1)!
                 const u = typed.unit
                 return u ? [key,key+'（'+u+'）',key+'('+u+')',key+'/'+u].join(' ') : key
               }).join(' ')

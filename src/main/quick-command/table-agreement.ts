@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { adjacentLabel, sameLabel } from './interface-sounds'
-import { gridSound, numericLabel } from './office-speech'
+import { gridSound, numericAddress, numericLabel } from './office-speech'
 import {
   dimensions,
   splitProjection,
@@ -23,8 +23,8 @@ function transform(input: TableRequest, visit: Visitor): TableRequest {
   const measure = (name: string) => visit('measures', name)
   const record = (name: string) => visit('records', name)
   const cell = (name: string) => {
-    const terms = name.split('的')
-    return terms.length === 2 ? record(terms[0]!) + '的' + measure(terms[1]!) : name
+    const terms = input.kind === 'numbers' ? numericAddress(name) : name.split('的')
+    return terms?.length === 2 ? record(terms[0]!) + '的' + measure(terms[1]!) : name
   }
   switch (input.kind) {
     case 'value':
@@ -121,6 +121,12 @@ function stableMeasure(name: string, left: string, right: string, anchored: bool
 // require a unique pronunciation and, for writes, a literal witness or a
 // tonal match with a shared stem in addition to a literal record name.
 export function alignTableNames(first: TableRequest, second: TableRequest, names?: Names) {
+  // A longer row plus a short literal heading can address a different
+  // cell from a spoken “的数值”. Never discard this interpretation.
+  if (names && [first, second].some(q => q.kind === 'numbers' && q.changes.some(({target}) => {
+    const split = /^(.+的.+)的(数值|数字|值)$/u.exec(target)
+    return split && names.records.includes(split[1]!) && names.measures.includes(split[2]!)
+  }))) return
   if (first.kind === 'inquiry' && second.kind === 'inquiry') {
     const a = splitProjection(first, second, names),
       b = splitProjection(second, first, names)

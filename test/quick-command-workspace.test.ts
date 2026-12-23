@@ -3547,6 +3547,48 @@ it.each([false,true])('resolves a spoken prefix and record qualifier only after 
   expect(f.snapshot()).toEqual(before)
 })
 
+it.each([false,true])('keeps the last character of a measurement until the live headers are checked, rotated %s',async rotated=>{
+  const f=spokenMatrix([['门店','库存','销售净值','门店市值'],['中桥',12,18,8],['泉水',5,14,17]],rotated)
+  await f.say('把中桥的库存的数值改为115。','把中桥的库存改为一百一十五')
+  expect(await f.say('中桥的库存是多少')).toContain('115')
+  await f.say('把泉水的库存数值设为168')
+  expect(await f.say('泉水的库存是多少')).toContain('168')
+  await f.say('把中桥的销售净值改成239')
+  expect(await f.say('中桥的销售净值是多少')).toContain('239')
+  await f.say('把泉水的门店市值的值改成214')
+  expect(await f.say('泉水的门店市值是多少')).toContain('214')
+  expect(f.model).not.toHaveBeenCalled()
+  const before=f.snapshot()
+  await expect(f.say('把泉水的库存的数值改为88','把泉水的门店市值改为88')).rejects.toThrow()
+  await expect(f.say('把中桥的销售净值改为42','把中桥的销售净改为42')).rejects.toThrow()
+  await expect(f.say('把泉水的库存数值改成95','把泉水的库存数值改成59')).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+})
+
+it('never truncates 数值 to 数 or chooses between competing literal and qualified headings',async()=>{
+  const competing=spokenMatrix([['门店','销量','数值'],['东门',12,24],['东门的销量',15,21],['泉水',18,30]])
+  const initial=competing.snapshot()
+  await expect(competing.say('把东门的销量的数值改成94')).rejects.toThrow()
+  expect(competing.snapshot()).toEqual(initial)
+  for(const [a,b,spoken] of [
+    ['入库数','入库数值','入库数值'],
+    ['入库量','入库量数值','入库量数值'],
+    ['入库量','入库量的数值','入库量的数值'],
+    ['到货量','到货量的值','到货量的值'],
+  ] as const){
+    const f=spokenMatrix([['门店',a,b],['中桥',21,18],['泉水',9,12]])
+    const before=f.snapshot()
+    if (a==='入库数') {
+      expect(await f.say('把中桥的'+spoken+'改为94')).toContain('C2')
+      expect(await f.say('中桥的入库数是多少')).toContain('21')
+    } else {
+      await expect(f.say('把中桥的'+spoken+'改为94'),spoken).rejects.toThrow()
+      expect(f.snapshot()).toEqual(before)
+    }
+    expect(f.model).not.toHaveBeenCalled()
+  }
+})
+
 it('rejects competing literal records before interpreting colloquial edit prefixes', async () => {
   for(const [row,phrase] of [
     ['给北城','给北城的库存改成55'],['北城这一项','把北城这一项的库存改成55'],

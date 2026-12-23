@@ -28,10 +28,16 @@ export function gridSound(name: string, tonal = true) {
     ? pinyin(name, { toneType: tonal ? 'num' : 'none' })
     : undefined
 }
+// Both the orientation check and the two readings must see the same
+// complete field, including any qualifier after a second possessive.
+export function numericAddress(target: string): [string, string] | undefined {
+  const cell = /^([^的]+)的([^的]+(?:的(?:数值|数字|值))?)$/u.exec(target)
+  if (cell) return [cell[1]!, cell[2]!]
+}
 // Treat a spoken value qualifier as optional only while matching an
 // existing metric. The live resolver must reject two possible headers.
 export function numericLabel(s: string) {
-  return s.replace(/^(.{2,30}?)(?:的)?(?:数值|数字|这个数|那个数|这一项)$/u, '$1')
+  return s.replace(/^(.{2,30}?)(?:的值|的?(?:数值|数字|这个数|那个数|这一项))$/u, '$1')
 }
 export function measurementCue(requested: string, name: string) {
   if (!requested || requested.length > 200 || name.length < 2 || name.length > 24) return false
