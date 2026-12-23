@@ -749,6 +749,25 @@ describe('Siren choice corroboration', () => {
       f.panel.dispose()
     })
 
+  it.each([
+    ['knowledge','快在标签里点开文件资料'],
+    ['knowledge','赶紧把标签换成经验记忆吧'],
+    ['integrations','帮我把分类里那个MCP点开吧就这一个'],
+    ['scheduled','请在页签里选一下已暂停'],
+  ])('binds a selector-first request to a matching scene and two complete local readings %s %s',async(mode,text)=>{
+    const {f,say,run,editor,control,reader,binding}=pairedCapture(async()=>text,()=>5)
+    try {
+      binding.mode=mode
+      const first=say(text,[text.slice(0,4)])
+      await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:600})
+      expect(first.signal.aborted).toBe(true)
+      expect(reader.decode).toHaveBeenCalledOnce()
+      expect(run.mock.lastCall?.[0]).toMatchObject({text,local:text,readOnly:false})
+      expect(f.draw.mock.lastCall?.[0]).toMatchObject({recognition:'paired',cloudResults:0})
+      for(const op of [editor,control,f.run]) expect(op).not.toHaveBeenCalled()
+    } finally { f.panel.dispose() }
+  })
+
   it.each(['把任务类型改成组件任务','状态选已完成，再把类型改成组件任务',
     '帮我先把类型改成组件任务再帮我任务状态改为全部'])('keeps exact form assignments in the confirmed list %s',async text=>{
     const {f,say,run,editor,control,reader}=pairedCapture(async()=>text,()=>3)

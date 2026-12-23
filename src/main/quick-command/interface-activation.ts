@@ -52,9 +52,36 @@ export function railDestination(raw: string): GuideName | undefined {
 const pointer = /^(?:(?:我|我的)?(?:鼠标|光标|指针)(?:现在|正好|目前|正在|正)?(?:指[着向到]?|停[着在]|悬停在|下面|底下|所在)的?(?:这|那)?(?:一?个)?|(?:这|那)个(?:我|我的)?鼠标指着的)$/u
 const marked = /^(?:(?:刚才你?|刚刚你?|你刚才|你刚刚|之前你?|方才你?)(?:给我|帮我)?(?:圈|标|指|高亮)(?:出|出来|起来|过|了|着)?的?(?:这|那)?(?:一?个)?|它|刚才那个|上一个标记)$/u
 
+// A speaker may name the selector before naming a choice. Bind the
+// complete request to its fixed center control. An explicit owner is
+// a constraint on the current view, never a request to navigate there.
+const ownerFields = new Map([['知识库','library'], ['插件中心','category'], ['定时任务','status']])
+const selectorHead = /^(?:把|将|在)?(?:(知识库|插件中心|定时任务)的?)?(标签页?|选项卡|页签|分类|类别)(里面?|中|[这那]里)?(?:帮我|给我|就)?/u
+function selectorFirst(text: string, preview = false) {
+  if (text.length > 54 || !/标签|选项卡|页签|分类|类别/u.test(text)) return
+  const body = text.replace(/^(?:(?:嘿助手|助手|嘿|哎|请你?|劳驾|麻烦你?|帮我|给我|替我|先|再|现在|马上|赶紧|快点?|立刻|直接)[,!]?){0,4}/u,'')
+  const head = selectorHead.exec(body)
+  if (!head) return
+  const category = head[2] === '分类' || head[2] === '类别'
+  // Keep ordinary category assignments with the form planner, which
+  // also handles combinations with an existing search or a readback.
+  if (category && !head[3]) return
+  const rest = body.slice(head[0].length).replace(/(?:吧|呗|啊|哈)?(?:,?就[这那]一个)?$/u,'')
+  const label = /^(?:点击|点开|点|选择|选中|选|切换?到|换[成到]|改[成为])(?:一下|下)?(?:[这那]个)?([\p{Script=Han}a-z]{2,4})$/u.exec(rest)?.[1]
+    ?? /^(?:[这那]个)?([\p{Script=Han}a-z]{2,4}?)(?:点开|打开|选中|点一下)$/u.exec(rest)?.[1]
+  if (!label) return
+  const field = head[1] && ownerFields.get(head[1])
+  const matches = [...choiceLabels].filter(([name, title]) =>
+    (!category || name.startsWith('category.')) && (!field || name.startsWith(field + '.')) &&
+    (preview ? title.toLowerCase().startsWith(label) : title.toLowerCase() === label))
+  if (matches.length === 1) return matches[0]![0]
+}
+
 // “选” is not a general synonym for a click. It can select only a
 // fixed, visible list option, never a row, a pointer or an action button.
 function spokenChoice(text: string): ControlLookup | undefined {
+  const choice = selectorFirst(text)
+  if (choice) return { names: [choice], area: 'center' }
   const body = text.replace(choiceIntro, '')
   // “这里” qualifies the current surface. Do not navigate to another
   // page (and reset its search) in order to satisfy this instruction.
@@ -108,6 +135,9 @@ export function streamChoicePrefix(raw: string, mode: string, targets: readonly 
   const field = mode === 'scheduled' ? 'status' : mode === 'integrations' ? 'category' :
     mode === 'knowledge' ? 'library' : undefined
   if (!field) return false
+  const named = selectorFirst(raw.normalize('NFKC').toLowerCase().replace(/ /gu,''), true)
+  if (named) return named.startsWith(field + '.') &&
+    targets.filter(t => t.area === 'center' && t.name === named).length === 1
   const phrase = raw.replace(/ /gu, '')
     .replace(/^(?:你|您)?(?:能不能|可不可以|能否)(?=帮我|替我|给我)/u, '')
     .replace(/^(?:(?:请你?|麻烦你?|劳驾|帮我|给我|替我|先|再|然后|接下来|接着|现在|顺手|帮忙)[，,]?){0,4}/u, '')

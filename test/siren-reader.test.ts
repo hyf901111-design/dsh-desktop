@@ -6,6 +6,7 @@ import { senseFeatures } from '../src/main/state/mandarin-fbank'
 import { maxChoiceBytes, SirenReader } from '../src/main/state/siren-reader'
 import { fixedChoice, fixedNavigation, fixedTaskFilters } from '../src/main/quick-command/choice-confirmation'
 import { ChoiceAudio } from '../src/main/state/choice-audio'
+import { controlIntent, streamChoicePrefix } from '../src/main/quick-command/interface-activation'
 
 const means = new Float32Array(560)
 const scale = new Float32Array(560).fill(1)
@@ -167,6 +168,38 @@ describe('Siren isolated reader', () => {
 })
 
 describe('Siren early choice boundary', () => {
+  it('resolves selector-first requests only to one option on its own visible selector', () => {
+    for (const [words,name] of [
+      ['快！在标签里点开文件资料。','library.files'],
+      ['赶紧把标签切到经验记忆！','library.memory'],
+      ['请将选项卡换成文件资料','library.files'],
+      ['帮我把分类里那个MCP点开吧，就这一个。','category.mcp'],
+      ['把插件中心分类里选中技能。','category.skills'],
+      ['在分类里面选一下应用','category.apps'],
+      ['把标签改成经验记忆','library.memory'],
+      ['请在页签里选一下已暂停','status.paused'],
+      ['把知识库的标签换到文件资料','library.files'],
+      ['嘿助手，赶紧把标签换成经验记忆吧！','library.memory'],
+    ] as const) {
+      expect(fixedChoice(words),words).toBe(true)
+      expect(controlIntent(words),words).toMatchObject({names:[name],area:'center'})
+    }
+    for (const words of [
+      '分类里面选文件资料','在标签里选已暂停，然后已完成','把插件中心的标签换到文件资料',
+      '把知识库分类改成技能','请问在标签里怎么点开经验记忆','把搜索词改成文件资料',
+      '在标签里点开文件资料，别动','把标签换成经验记忆吗','听他说在标签里点开已完成',
+      '在分类里点击应用里的第二个','给项目标签改名成经验记忆','把标签改成“文件资料”',
+      '把标签改成已暂停，然后把所有任务停掉','快在标签里点开文件','把分类里那个MCP开关打开',
+      '选项卡改为应用还是技能','在标签里点开文件资料？','把右侧页签换成技能','给我在分类里选全部类型',
+    ]) expect(fixedChoice(words),words).toBe(false)
+    const targets = [{name:'library.files',area:'center'}] as const
+    const part='快在标签里点开文件'
+    expect(streamChoicePrefix(part,'knowledge',targets)).toBe(true)
+    expect(streamChoicePrefix(part,'integrations',targets)).toBe(false)
+    expect(streamChoicePrefix(part,'knowledge',[...targets,...targets])).toBe(false)
+    expect(streamChoicePrefix('别'+part,'knowledge',targets)).toBe(false)
+  })
+
   it('uses a complete spoken request for a single public destination or reversible pane', () => {
     for (const [phrase, target] of [
       ['先帮我把图像工厂打开', 'image-factory'],
