@@ -453,6 +453,9 @@ export class CommandVoice {
       return verified(await transcribeCommand(frames.length === 1 ? frames[0]! : Buffer.concat(frames), late, signal))
     }
     const reader = this.reader
+    if (choice && reader && stream) {
+      read.amountConflict = async signal => this.active() && choice.amountConflict(reader, finalText, signal)
+    }
     if (choice && reader && stream && !stream.closed) {
       read.matchSearch = async (device, hosted, signal) => {
         if (signal.aborted || !stream.closed || !this.active()) return

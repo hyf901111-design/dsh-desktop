@@ -475,6 +475,10 @@ export class ResearchVoiceController {
           return read(signal)
         }
         if (read.localRevision) consume.localRevision = true
+        if (read.amountConflict) consume.amountConflict = signal => {
+          if (!used || this.capture !== capture || !this.currentActive(capture.active)) return Promise.resolve(false)
+          return read.amountConflict!(signal)
+        }
         if (read.matchSearch) consume.matchSearch = (device, hosted, signal) => {
           if (!used || this.capture !== capture || !this.currentActive(capture.active)) return Promise.resolve(undefined)
           return read.matchSearch!(device, hosted, signal)

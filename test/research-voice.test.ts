@@ -1998,6 +1998,40 @@ it('routes noisy leading UI protection only as a read, even with a usable cloud 
   }finally{f.panel.dispose()}
 })
 
+it.each([
+  ['research', '把当前卡片的高度改成278', '把当前卡片的高度改成两百七十吧', true],
+  ['research', '把当前卡片的高度改成278', '把当前卡片的高度改成两百七十八', false],
+  ['research', '把当前卡片的高度改成278', '把当前卡片的高度改成二七八', false],
+  ['spreadsheet', '把南港的件数改成388', '把南港的件数改成三八吧', true],
+] as const)('uses a conflicting final number only as a veto in %s (%s / %s)', async (mode, text, reading, veto) => {
+  const binding = {mode, sessionId:'local', ownerAccountId:'qa', generation:'live'}
+  const reader = {ready:true, prepare:vi.fn(), dispose:vi.fn(), decode:vi.fn(async () => reading)}
+  const run = vi.fn(async (_request: import('../src/main/quick-command/interface-native').InterfaceCommand) => '已修改')
+  const edit = vi.fn(async () => '写入表格')
+  const f = commandCapture({workspace:{current:()=>binding,run:edit},ui:{run},reader})
+  try {
+    startPhrase(f,text.slice(0,-1)+'0')
+    const first = f.turns[0]!
+    await vi.waitFor(()=>expect(first.frames).toHaveLength(1))
+    f.emit({type:'partial',text})
+    f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,3)})
+    pause(f,text)
+    await vi.waitFor(()=>expect(first.finished).toBe(true))
+    expect(reader.decode).toHaveBeenCalledOnce()
+    expect(run).not.toHaveBeenCalled()
+    first.receive({type:'final',text:text+'。'})
+    if (veto) {
+      await vi.waitFor(()=>expect(JSON.stringify(f.draw.mock.calls)).toContain('数字'))
+      expect(run).not.toHaveBeenCalled()
+      expect(edit).not.toHaveBeenCalled()
+    } else {
+      await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+      expect(run.mock.calls[0]?.[0]).toMatchObject({local:text, binding, readOnly:false})
+    }
+    expect(f.run).not.toHaveBeenCalled()
+  } finally { f.panel.dispose() }
+})
+
 it('uses ordering evidence from the same stream for a corroborated coordinate, never a provisional edit',async()=>{
   const binding={mode:'research',sessionId:'grid',ownerAccountId:'qa',generation:'live'}
   const run=vi.fn(async()=> 'verified edit')

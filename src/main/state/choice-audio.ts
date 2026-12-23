@@ -1,5 +1,19 @@
 import { maxChoiceBytes, type CommandReader } from './siren-reader'
 import { choiceRevision, devicePreview, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
+import { officeQuantity } from '../quick-command/office-numbers'
+
+// An unqualified final 八 can be the particle 吧. Compare only an
+// isolated operand after an edit verb. A digit-by-digit reading is useful
+// as a veto here, never as an input to a document or canvas operation.
+function amount(text: string) {
+  if (text.length > 128) return
+  const operand = /(?:[改设调变换][为到成]|设置[为成]|调整[为到成]|增加|减少|加上?|减去?)([0-9零〇一二两三四五六七八九十百千]{1,10})[啊吧呀哈呗哦]?[。.!！]?$/u
+    .exec(text.replace(/ /gu, ''))?.[1]?.replace(/〇/gu, '零')
+  if (!operand) return
+  if (/^[一二三四五六七八九][零一二三四五六七八九]+$/u.test(operand))
+    return Number([...operand].map(ch => '零一二三四五六七八九'.indexOf(ch)).join(''))
+  return officeQuantity(operand)
+}
 
 function words(text: string) {
   return text.replace(/[ ，,]/gu, '').replace(/[。.]$/u, '').replace(/mcp/giu,'MCP')
@@ -24,8 +38,11 @@ export class ChoiceAudio {
   private prefixReady?: () => void
 
   push(pcm: Uint8Array, total: number) {
-    if (total > maxChoiceBytes) this.block()
-    if (!this.blocked) this.frames.push(pcm)
+    if (total > maxChoiceBytes) {
+      this.frames = []
+      return this.block()
+    }
+    this.frames.push(pcm)
   }
 
   observe(source: 'remote' | 'local', text: string) {
@@ -51,8 +68,20 @@ export class ChoiceAudio {
 
   private block() {
     this.blocked = true
-    this.frames = []
     this.prefixReady?.()
+  }
+
+  // Prefix instability permanently bars every positive decision. Keep
+  // the same bounded buffer until the final for a negative decision only.
+  async amountConflict(reader: CommandReader, final: string, signal: AbortSignal) {
+    if (signal.aborted || !reader.ready || !this.frames.length) return false
+    const n = amount(final)
+    if (n === undefined || n % 10 !== 8 && !/吧[。.!！]?$/u.test(final)) return false
+    const pcm = Buffer.concat(this.frames)
+    this.frames = []
+    const other = await reader.decode(pcm, signal)
+    const peer = other && !signal.aborted ? amount(other) : undefined
+    return peer !== undefined && peer !== n
   }
 
   // Negated options stay local. A hosted prefix, if one already exists,
@@ -60,7 +89,7 @@ export class ChoiceAudio {
   // choice invalidates the entire turn, even if the last label matches.
   async revise(reader: CommandReader, final: string, signal: AbortSignal) {
     const choice = choiceRevision(final)
-    if (!choice || this.retry || !reader.ready || signal.aborted || !this.frames.length || !this.local ||
+    if (!choice || this.blocked || this.retry || !reader.ready || signal.aborted || !this.frames.length || !this.local ||
         !revisionPrefix(choice.words).startsWith(revisionWords(this.local)) ||
         !choice.words.startsWith(revisionWords(this.remote))) return
     const pending = reader.decode(Buffer.concat(this.frames), signal)
@@ -90,6 +119,7 @@ export class ChoiceAudio {
     const preview = prefixWords(final)
     if (
       !reader.ready ||
+      this.blocked ||
       this.retry === 'pending' ||
       signal.aborted ||
       !this.frames.length ||

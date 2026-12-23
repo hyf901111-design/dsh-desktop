@@ -140,6 +140,9 @@ export type CommandTranscriber = {
   // Only after a hosted final, for two complete readings of the same
   // single list search. The decoder cannot introduce a third candidate.
   matchSearch?: (device: string, hosted: string, signal: AbortSignal) => Promise<'device' | 'hosted' | undefined>
+  // A local reading may veto a disputed final quantity. It cannot supply
+  // text, an amount, or an alternative to the normal hosted confirmation.
+  amountConflict?: (signal: AbortSignal) => Promise<boolean>
   // A local-only repair of one reversible option. No network fallback.
   localRevision?: true
   // Release a speculative socket without invoking transcription.

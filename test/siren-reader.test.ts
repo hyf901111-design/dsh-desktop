@@ -11,6 +11,37 @@ const means = new Float32Array(560)
 const scale = new Float32Array(560).fill(1)
 const live = new AbortController().signal
 
+describe('Siren numeric veto', () => {
+  it('uses the whole clip after a rollback for a veto only, then releases the audio', async () => {
+    const turn = new ChoiceAudio()
+    const text = '把销量改成588'
+    const reader = {ready:true, prepare:vi.fn(), dispose:vi.fn(), decode:vi.fn(async (_pcm: Uint8Array) => '把销量改成五八吧')}
+    turn.push(Buffer.alloc(3200,1), 3200)
+    turn.observe('local', '把销量改成580')
+    turn.observe('local', text)
+    turn.push(Buffer.alloc(3200,2), 6400)
+    turn.observe('remote', text)
+    expect(await turn.confirm(reader, text, text, live)).toBe(false)
+    expect(reader.decode).not.toHaveBeenCalled()
+    expect(await turn.amountConflict(reader, text, live)).toBe(true)
+    expect(reader.decode.mock.calls[0]?.[0]).toEqual(Buffer.concat([Buffer.alloc(3200,1),Buffer.alloc(3200,2)]))
+    expect(await turn.amountConflict(reader, text, live)).toBe(false)
+    expect(reader.decode).toHaveBeenCalledOnce()
+  })
+
+  it('skips unrelated operands, explicit units, cancelled clips and the entire oversized turn', async () => {
+    const reader = {ready:true, prepare:vi.fn(), dispose:vi.fn(), decode:vi.fn(async () => '把宽度改为二十吧')}
+    const turn = new ChoiceAudio()
+    turn.push(Buffer.alloc(7200),7200)
+    for (const text of ['打开第8项','把宽度改为208像素', '改为20.8', '把订单量改成28吗？','把进度改到28%','改为250','把备注改成“八”'])
+      expect(await turn.amountConflict(reader, text, live)).toBe(false)
+    expect(await turn.amountConflict(reader, '把宽度改成28', AbortSignal.abort())).toBe(false)
+    turn.push(Buffer.alloc(maxChoiceBytes),maxChoiceBytes + 7200)
+    expect(await turn.amountConflict(reader, '把宽度改成28', live)).toBe(false)
+    expect(reader.decode).not.toHaveBeenCalled()
+  })
+})
+
 describe('Siren local features', () => {
   it('handles the first and last frames without adding silence or NaNs', () => {
     const clip = new Int16Array(400).fill(417)

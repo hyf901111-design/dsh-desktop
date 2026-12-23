@@ -477,6 +477,7 @@ export class CommandController {
       this.execution.clientFocused?.() && !this.task && !this.pending.length && this.view.turn === turn &&
       queue.count === 1 && failureRevision === this.failureRevision && revision === this.previewRevision
     let searchWitness: string | undefined
+    let disputedAmount = false
     const result = queue.lanes.shift()!.then(async () => {
       if (reading.aborted || this.disposed) { transcribe?.discard?.(); return }
       if (!transcribe) return
@@ -490,7 +491,16 @@ export class CommandController {
           return await Promise.race([transcribe(reading), stopped]) === local ? localPair : ''
         }
         if (mayConfirm) return await confirmChoiceFirst(transcribe,local,reading,stopped)
-        const hosted = await Promise.race([transcribe(reading),stopped])
+        const transcript = transcribe(reading)
+        const check = transcribe.amountConflict && !inspection && !initial?.following &&
+          (binding?.mode === 'research' || binding?.mode === 'spreadsheet') &&
+          observed && sameBinding(binding, observed.binding) && !this.game.active && this.execution.clientFocused?.()
+          ? transcribe.amountConflict(reading).catch(() => false) : undefined
+        const hosted = await Promise.race([transcript.catch(() => undefined),stopped])
+        if (check && await Promise.race([check,stopped])) {
+          disputedAmount = true
+          return ''
+        }
         if (hosted && transcribe.matchSearch && !reading.aborted && /搜|查找/u.test(local) && mayCheckQuery()) {
           const terms = namedTab ? disputedTabSearch(local,hosted) : disputedListSearch(local,hosted)
           if (terms && !interfaceVeto(local) && !interfaceVeto(hosted) &&
@@ -519,6 +529,12 @@ export class CommandController {
         return
       }
       clearTimeout(timeout)
+      if (disputedAmount) {
+        this.unconfirmedEdit(local, mode)
+        this.failureRevision++
+        if (revision === this.previewRevision) this.displaySpeech('', '末尾数字识别不一致，未操作。请重新说出数值', 2200)
+        return
+      }
       if (cloud === localPair) {
         // Never redirect an early result to a desktop task, office command,
         // previous clarification, or a newly focused session.
