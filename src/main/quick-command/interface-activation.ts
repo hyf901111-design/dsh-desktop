@@ -56,6 +56,13 @@ const marked = /^(?:(?:刚才你?|刚刚你?|你刚才|你刚刚|之前你?|方�
 // fixed, visible list option, never a row, a pointer or an action button.
 function spokenChoice(text: string): ControlLookup | undefined {
   const body = text.replace(choiceIntro, '')
+  // “这里” qualifies the current surface. Do not navigate to another
+  // page (and reset its search) in order to satisfy this instruction.
+  const here = /^(?:在)?插件中心(?:这里|这儿|这边|里面|里),?(?:请你?|给我|替我|帮我)?(?:显示|切换?到|选中|选择|选|换到)(插件|应用|技能|mcp)(?:[这那]一?个?)?(?:分类|类别|类|标签页?|页签)(?:吧|呗)?(?:,?(?:马上|赶紧|现在就|立刻)切换?)?$/u.exec(body)
+  if (here) {
+    const key = [...choiceLabels].find(([id,name]) => id.startsWith('category.') && name.toLowerCase() === here[1])?.[0]
+    if (key) return { names: [key], area: 'center' }
+  }
   // “全部类型” is a different field, and clearing all filters would
   // also discard a search term. Only the status tab bears this label.
   if (/^切换?[到回]全部$/u.test(body)) return { names: ['status.all'], area: 'center' }

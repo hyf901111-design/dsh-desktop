@@ -244,7 +244,7 @@ function clearPoliteQuery(term?: string) {
 // An explicit search inside a named tab can require two controls.
 // Keep the scope separate from user data, even without punctuation.
 // A bare inquiry about a tab, its state or its search feature is inert.
-function searchWithin(raw: string) {
+function searchWithin(raw: string, urgency?: string) {
   if (raw.length > 82 || /[\r\n]/u.test(raw) || !/搜|收|检索|查查|查找|找找|查一下|so/iu.test(raw)) return
   const phrase = raw.trim().replace(/[。！!]$/u,'')
     .replace(/m *c *p *(?=(?:这|那)?(?:个)?(?:分类|标签|选项|页签))/iu,'MCP')
@@ -265,7 +265,9 @@ function searchWithin(raw: string) {
   const borrowed = /^so$/iu.test(verb)
   if (borrowed && label !== 'MCP') return fail
   const modifier = assigning ? undefined : operation[2]
-  const tail = operation.at(-1)!
+  const literal = operation.at(-1)!
+  if (urgency && (modal || !literal.endsWith(urgency))) return fail
+  const tail = urgency ? literal.slice(0,-urgency.length).replace(/[，,]$/u,'') : literal
   const field = label === '文件资料' ? 'library' :
     Object.values<string>(interfaceFields.status).includes(label!) ? 'status' : 'category'
   const go = route?.[1] === '插件中心' ? 'plugin' : route?.[1] === '定时任务' ? 'scheduled' : undefined
@@ -336,8 +338,13 @@ export function choiceSequence(text: string, local?: string): Sequence | undefin
       throw Error('没有听清同一页面和标签，未切换')
     return tab
   }
-  const inside = searchWithin(text)
-  const witness = local ? searchWithin(local) : undefined
+  // A trailing urgency word could belong to a search term. Require a
+  // separate clause in at least one reading and an identical spoken tail
+  // in the other. Never shorten a literal on the basis of its spelling.
+  const hurry = /[，,](马上|立刻|赶紧|快点|现在就搜|现在就查)[。!！]?$/u
+  const cue = hurry.exec(text)?.[1] ?? (local ? hurry.exec(local)?.[1] : undefined)
+  const inside = searchWithin(text,cue)
+  const witness = local ? searchWithin(local,cue) : undefined
   if (inside || witness) {
     if (!inside || !witness || inside.blocked || witness.blocked || inside.key !== witness.key ||
         (inside.alias && witness.alias))

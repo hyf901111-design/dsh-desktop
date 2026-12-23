@@ -509,6 +509,50 @@ it('binds an explicitly assigned search term to its named tab and checks the who
   } finally {await page.close()}
 })
 
+it('checks an explicit category here against the active list and keeps a separate urgency phrase out of the search term',async()=>{
+  const {run,state,probe,page,interpret} = await fixture('integrations')
+  const show='插件中心这里给我显示技能这一类吧，现在就切。'
+  const term='在应用分类里给我搜产品目录，马上。'
+  const bare=term.replace(/[，。]/gu,'')
+  try{
+    await run('把分类改成MCP')
+    expect((await probe({})).selected?.category).toBe('mcp')
+    probe.mockClear()
+    for(const other of [bare.replace('应用','插件'),bare.replace('目录','木录'),bare.replace('马上','现在'),
+      bare.replace('马上',''),bare+'安装',bare+'还是算了',bare+'吗',bare.replace('马上','马上全部打开')])
+      await expect(run(term,other),other).rejects.toThrow()
+    for(const other of [show.replace('技能','应用'),show.replace('现在就切','不要切'),show+'算了',show.replace('插件中心','知识库')])
+      await expect(run(show,other),other).rejects.toThrow()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    await run(show,show.replace(/[，。]/gu,''))
+    expect((await probe({})).selected?.category).toBe('skills')
+    await run('在插件中心里，帮我选应用这一类。')
+    expect((await probe({})).selected?.category).toBe('apps')
+    await run('插件中心这儿选中插件分类吧')
+    expect((await probe({})).selected?.category).toBe('plugins')
+    for (const q of ['插件中心这里给我显示技能这一类里的权限','在插件中心这里选应用分类吗','插件中心这里选技能之后安装',
+      '他说插件中心这里选应用分类','插件中心这里选技能和应用分类','插件中心这里给我显示技能这一类有哪些'])
+      expect(controlIntent(q),q).toBeUndefined()
+    await run(term,bare)
+    expect((await probe({})).selected?.category).toBe('apps')
+    const field=page.locator('.ig-search input[name=query]')
+    expect(await field.inputValue()).toBe('产品目录')
+    await run('在技能分类里搜马上')
+    expect(await field.inputValue()).toBe('马上')
+    await run('在技能分类里搜采购马上')
+    expect(await field.inputValue()).toBe('采购马上')
+    await run('在应用分类里搜目录快点','在应用分类里搜目录，快点。')
+    expect(await field.inputValue()).toBe('目录')
+    expect(interpret).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally { await page.close() }
+  const tasks=await fixture()
+  try {
+    await expect(tasks.run(show)).rejects.toThrow()
+    expect(tasks.navigate).not.toHaveBeenCalled()
+  } finally { await tasks.page.close() }
+})
+
 it('searches inside a named category or task status only for two complete directed requests', async () => {
   const {page,run,state,probe,navigate,interpret,ui} = await fixture('integrations')
   try {
