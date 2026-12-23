@@ -21,6 +21,7 @@ import { creationBrief, pairedCreation } from './spoken-deck-brief'
 import { percentageFragment } from './slide-percentage'
 import { adjustmentCue, pairedAdjustment, type SlideAdjustment } from './slide-adjustment'
 import { deltaWitness, directSign, possessiveWitness, rankWitness, readWitness, tableControl, tableRequest, type TableRequest } from './table-request'
+import { addressedAssignment } from './office-speech'
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
@@ -330,6 +331,11 @@ export class WorkspaceRunner {
           (candidate?.kind !== 'numbers' || other?.kind !== 'numbers')) return
       const edits = (q?: TableRequest) => q?.kind === 'cellStyle' || q?.kind === 'label' || q?.kind === 'numbers'
       const write = edits(candidate) || edits(other)
+      // A failed single-cell edit (e.g. 将 heard as part of a person's
+      // name) must not turn into an invitation for the planner to guess.
+      if (request.local && !write && !inquiryOnly(request) &&
+          [request.text,request.local].some(addressedAssignment))
+        return
       if (
         request.local &&
         (attemptedHeader(request.text) || attemptedHeader(request.local)) &&

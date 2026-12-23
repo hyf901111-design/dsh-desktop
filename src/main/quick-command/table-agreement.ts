@@ -195,12 +195,15 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
         // Preserve a literal row/column suffix for the physical axis check.
         // Reject every longer interpretation of the same spoken address.
         const qualified = l + (place?.suffix ?? '')
-        if ((place && (slot.name !== left + place.suffix || name !== right + place.suffix)) ||
+        const courtesy = [left,right].some(w => /^麻烦你?以下/u.test(w))
+        if ((courtesy && ![left,right].some(w => /^麻烦你?一下/u.test(w))) ||
+            (place && (slot.name !== left + place.suffix || name !== right + place.suffix)) ||
             first.changes.length !== 1 || second.changes.length !== 1 || l !== r || l.length < 2 ||
             !measure || measure !== numericAddress(second.changes[0]!.target)?.[1] ||
             (names && (names.records.filter(w => w === l).length !== 1 ||
               names.measures.filter(w => w === measure).length !== 1 ||
-              names.records.some(w => w !== l && [left,right,slot.name,name,qualified].includes(w))))) valid = false
+              names.records.some(w => w !== l && (w === qualified || w.length > l.length &&
+                [left,right,slot.name,name].some(full => full.endsWith(w))))))) valid = false
         chosen.push(qualified)
         return '#'
       }

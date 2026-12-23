@@ -4,7 +4,7 @@ import { tableInquiry, type Inquiry } from './table-inquiry'
 import { distribute, groupedValues, operation } from './table-distribution'
 import { cellStyle, type CellStyleRequest } from './table-appearance'
 import { spokenGrid } from './spoken-grid'
-import { numericAddress, numericSubject, scalarGrouping } from './office-speech'
+import { numericAddress, numericSubject, scalarGrouping, scalarIntroduction } from './office-speech'
 import { sameLabel } from './interface-sounds'
 import { officeQuantity } from './office-numbers'
 
@@ -284,7 +284,9 @@ function parseTableRequest(input: string): TableRequest | undefined {
   if (interrupt.test(words)) return
   const header=quotedHeader(input)
   if(header)return header
-  const compact = words.replace(/,?(?:[!。啊吧呀哈哦]+)$/u, '').replace(preface, '')
+  const whole = words.replace(/,?(?:[!。啊吧呀哈哦]+)$/u, '')
+  const introduction = scalarIntroduction(whole)
+  const compact = introduction ? whole : whole.replace(preface, '')
   // "…现在的用量" and "…的用量现在是多少" both address the
   // present snapshot. Limit tense markers to a single read intersection.
   const readingText = compact
@@ -322,7 +324,7 @@ function parseTableRequest(input: string): TableRequest | undefined {
   }
   if (
     /[?？吗么]|试试|可以|如何|会不会|想要|想把|看下|打算|先不|我想|不做|能否|只读|想问|看看|多少|什么|是否|能不能|会吗|怎么|问一下/u.test(
-      compact,
+      introduction ? compact.slice(introduction.length) : compact,
     )
   )
     return

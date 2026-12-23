@@ -11,7 +11,20 @@ export function scalarGrouping(input: string) {
 }
 // Keep the introduction attached to the row until the two transcripts
 // can be checked against the actual records in the active sheet.
-const tableContext = /^((?:我(?:正|正在)?看着(?:这张)?表格?|在(?:当前|这张|现在这张)?表格?[里中上]))[,。]?((?:麻烦你?|帮我|请你?|给我)?[把将])/u
+const tableContext = /^((?:我(?:正|正在)?看着(?:这张)?表格?|在(?:当前|这张|现在这张)?表格?[里中上]|麻烦你?[一以]下|我想好了))[,。]?((?:麻烦你?|帮我|请你?|给我)?[把将])/u
+const rowAssignment = /[这那](?:一|1)?[行列]的[\p{L}\d·_.-]{1,32}?(?:改[成到为]|设[成为]|设置为|调整为|调到)[负零一二三四五六七八九十两百千点\d.-]{1,17}/u
+export function addressedAssignment(input: string) {
+  return rowAssignment.test(input.normalize('NFKC').replace(/\s+/gu, ''))
+}
+// Only a complete, singular assignment can qualify an introductory
+// “我想好了”. Keep its exact wording until matching both live dimensions.
+export function scalarIntroduction(words: string) {
+  const lead = tableContext.exec(words)?.[0]
+  if (!lead || !/^(?:我想好了|麻烦你?[一以]下)/u.test(lead)) return
+  const cell = rowAssignment.exec(words)
+  if (cell && cell.index + cell[0].length === words.length &&
+      /^[\p{L}\d·_.-]{2,28}$/u.test(words.slice(lead.length, cell.index))) return lead
+}
 export function contextualRecord(record: string) {
   return record.replace(/^(?:帮忙|快点?|赶紧|马上|劳驾)[把将]|^(?=我|在)/u,
     prefix => prefix ? '' : '').replace(tableContext, '')

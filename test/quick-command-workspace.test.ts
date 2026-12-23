@@ -3677,6 +3677,36 @@ it.each([false,true])('retains both the spoken courtesy and physical axis until 
   expect(f.model).not.toHaveBeenCalled()
 })
 
+it.each([false,true])('binds a spoken preamble to exactly one live row and scalar, rotated %s',async rotated=>{
+  const grid=[['片区','送货量','收货量'],['桥头',12,19],['荔园',15,33]]
+  const f=spokenMatrix(grid,rotated)
+  const axis=rotated?'列':'行'
+  const text='麻烦一下，把荔园那一'+axis+'的收货量改为132。'
+  const echo=text.replace('一下，','以下').replace('132','一百三十二')
+  await f.say(echo,text)
+  expect(await f.say('荔园的收货量是多少')).toContain('132')
+  await f.say('我想好了，将桥头这'+axis+'的送货量设成46','我想好了将桥头这'+axis+'的送货量设成四十六')
+  expect(await f.say('桥头的送货量是多少')).toContain('46')
+  const before=f.snapshot()
+  const next=text.replace('132','92')
+  for(const bad of [next.replace('荔园','桥头'),next.replace('收货','送货'),next.replace('92','29'),
+    next.replace(axis,rotated?'行':'列'),next+'算了',next.replace('麻烦一下','我还没想好')]){
+    await f.say(next,bad).catch(()=>{})
+    expect(f.snapshot(),bad).toEqual(before)
+  }
+  await expect(f.say(next.replace('一下','以下'))).rejects.toThrow()
+  const ambiguous='我想好了，江桥头这'+axis+'的收货量改为92'
+  await expect(f.say(ambiguous,ambiguous.replace('江','姜'))).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  expect(f.model).not.toHaveBeenCalled()
+  for(const label of ['麻烦一下把荔园','麻烦以下把荔园','一下把荔园','把荔园','荔园那一'+axis,'荔园']){
+    const other=spokenMatrix([...grid,[label,8,21]],rotated)
+    const saved=other.snapshot()
+    await expect(other.say(echo,text)).rejects.toThrow()
+    expect(other.snapshot()).toEqual(saved)
+  }
+})
+
 it.each([false,true])('keeps the last character of a measurement until the live headers are checked, rotated %s',async rotated=>{
   const f=spokenMatrix([['门店','库存','销售净值','门店市值'],['中桥',12,18,8],['泉水',5,14,17]],rotated)
   await f.say('把中桥的库存的数值改为115。','把中桥的库存改为一百一十五')
