@@ -1092,6 +1092,19 @@ describe('Siren choice corroboration', () => {
     ['切到聊天','messaging'],
     ['展开左侧栏',{kind:'panel',panel:'left',open:true}],
     ['收起右侧栏',{kind:'panel',panel:'right',open:false}],
+    ['麻烦你马上转到知识库页面','knowledge'],
+    ['先帮我去插件中心看看吧','plugin'],
+    ['我想去定时任务那一页看一下','scheduled'],
+    ['你帮我切到知识库去看看吧','knowledge'],
+    ['给我把插件中心调出来一下','plugin'],
+    ['请你把当前界面切换到表格','spreadsheet'],
+    ['快点切换到研究看板','research'],
+    ['立刻给我换到电子表格那一页','spreadsheet'],
+    ['快，帮我进一下图像工厂','image-factory'],
+    ['把当前界面换成知识库页面吧，快点！','knowledge'],
+    ['现在就去首页','home'],
+    ['打开左侧栏吧',{kind:'panel',panel:'left',open:true}],
+    ['右侧边栏赶紧收起来',{kind:'panel',panel:'right',open:false}],
   ] as const)('binds %s directly to one built-in destination with no desktop fallback',async(text,target)=>{
     const {f,run,editor,say,control}=pairedCapture(async()=>text)
     const first=say(text)

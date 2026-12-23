@@ -1,5 +1,6 @@
 import type { CommandTranscriber } from '../hosted-composer-voice'
 import { clientCommands, type ClientControl, type CommandDestination } from '../../shared/command-navigation'
+import { fixedNavigationPhrase, publicPageName } from '../../shared/spoken-navigation'
 import { interfaceFields } from '../../shared/command-interface'
 import { controlIntent, routedChoice } from './interface-activation'
 import { viewForm } from './interface-form'
@@ -84,42 +85,25 @@ function builtin(target: CommandDestination): target is (typeof pages)[number] {
   return pages.some((name) => name === target)
 }
 
-const pageName = '(?:工作首页|首页|笔记|电子表格|表格|演示文稿|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂|聊天)'
-const paneName = '(?:[左右](?:侧边?栏|边栏)|右侧屏|底部面板)'
-const paneAction = '(?:展开来?|打开|显示|折叠(?:起来)?|隐藏(?:起来)?|收起来?)'
-const goToPage = new RegExp(
-  '^(?:(?:打开|点开|调出|进入?|去|到|转到|前往|切换?[到去回]|跳到|回到|返回到?)(?:一下)?' + pageName +
-  '(?:[这那]一?页|页面)?|(?:把|将)' + pageName + '(?:打开|调出来))$', 'u',
-)
-const showPane = new RegExp(
-  '^(?:' + paneAction + '(?:一下)?' + paneName + '|(?:把|将)' + paneName + paneAction + '(?:一下)?)$', 'u',
-)
-
 // Only a single explicit navigation. No project, tab number, previous item,
 // game, browser, catalog entry, creation, external app or implicit action.
 export function fixedNavigation(text: string): FixedNavigation | undefined {
-  if (text.length > 36 || /[\r\n?？]/u.test(text)) return
-  const body = text
-    .replace(/ /gu, '')
-    .replace(/[。.!！]$/u, '')
-    .replace(/^(?:(?:请你?|帮我|给我|替我|劳驾|麻烦你?|顺手|帮忙|带我|我想|我要|先|再|现在|接下来|然后|接着)[，,]?){0,4}/u, '')
-  const open = goToPage.test(body)
-  const panel = showPane.test(body)
-  if (!open && !panel) return
+  const request = fixedNavigationPhrase(text)
+  if (!request) return
   // Match the ordinary recognizer against the original wording. A
   // prefix may narrow this optimization, never change the destination.
   const steps = clientCommands(text, true)
   if (steps?.length !== 1) return
   const { target, message } = steps[0]!
   if (typeof target === 'string') {
-    if (open && builtin(target)) return { target, message }
-  } else if (panel && target.kind === 'panel') return { target, message }
+    if (request.kind === 'page' && builtin(target)) return { target, message }
+  } else if (request.kind === 'pane' && target.kind === 'panel') return { target, message }
 }
 
 // These sounds alone never authorize navigation. Only one reading
 // may use them and the other must independently parse as the complete
 // request, with the same prefix, page name and no additional steps.
-const pageSound = new RegExp('^((?:(?:麻烦你?|请你?|帮我|替我|给我|带我)[，,]?){0,3})(取|静)(一下' + pageName + '(?:[这那]一?页|页面)?)$', 'u')
+const pageSound = new RegExp('^((?:(?:麻烦你?|请你?|帮我|替我|给我|带我)[，,]?){0,3})(取|静)(一下' + publicPageName + '(?:[这那]一?页|页面)?)$', 'u')
 export function pageVerbReview(text: string) {
   if (text.length > 36 || /[\r\n?？]/u.test(text)) return
   const match = pageSound.exec(text.replace(/ /gu, '').replace(/[。.!！]$/u, ''))
