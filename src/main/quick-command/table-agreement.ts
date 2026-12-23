@@ -123,6 +123,10 @@ function stableMeasure(name: string, left: string, right: string, anchored: bool
 // require a unique pronunciation and, for writes, a literal witness or a
 // tonal match with a shared stem in addition to a literal record name.
 export function alignTableNames(first: TableRequest, second: TableRequest, names?: Names) {
+  // Never infer a separator and repair a spelling or missing qualifier in
+  // the same edit. The sheet resolver checks both axes and longer labels.
+  if ((first.kind === 'numbers' && first.locator) || (second.kind === 'numbers' && second.locator))
+    return isDeepStrictEqual(first,second) ? first : undefined
   // A longer row plus a short literal heading can address a different
   // cell from a spoken “的数值”. Never discard this interpretation.
   if (names && [first, second].some(q => q.kind === 'numbers' && q.changes.some(({target}) => {

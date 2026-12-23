@@ -319,6 +319,16 @@ export async function resolveTableRequest(
     return { operations: [write(item.ref, request.value)], proof }
   }
   if (request.kind === 'numbers') {
+    if (request.locator) {
+      if (!witness || request.changes.length !== 1) throw Error(missing)
+      const [record,measure] = request.changes[0]!.target.split('的')
+      const axis = tab.table.seriesBy === 'rows' ? '列' : '行'
+      if (!record || !measure || !(request.locator.endsWith('个') || request.locator.endsWith(axis))) throw Error(missing)
+      const spoken = record + request.locator + measure
+      if (rows.filter(r => r.key === record).length !== 1 || allHeaders.filter(h => h === measure).length !== 1 ||
+          rows.some(r => r.key.length > record.length && spoken.startsWith(r.key)) ||
+          allHeaders.some(h => h.length > measure.length && spoken.endsWith(h))) throw Error(missing)
+    }
     if (request.distribution) {
       // A conjunction may be part of a real name. Do not split a single
       // literal row or header into a broadcast to two different cells.
@@ -341,6 +351,7 @@ export async function resolveTableRequest(
     const deltas:CellDelta[]=[]
     const operations = request.changes.map((change, i) => {
       const { row, field, source, ref,r,c } = find(change.target, prior)
+      if (request.locator && row.key + '的' + field.key !== change.target) throw Error(missing)
       for (const heard of [primary, witness]) {
         const suffix = heard?.kind === 'numbers' && heard.changes[i]?.possibleSuffix
         if (suffix && allHeaders.includes(field.key + suffix)) throw Error(missing)

@@ -3547,6 +3547,41 @@ it.each([false,true])('resolves a spoken prefix and record qualifier only after 
   expect(f.snapshot()).toEqual(before)
 })
 
+it.each([false,true])('resolves a spoken intersection without 的 only on the exact live axes, rotated %s',async rotated=>{
+  const grid=[['园区','到货量','在库量'],['龙港',11,28],['江北',7,19]]
+  const f=spokenMatrix(grid,rotated)
+  const axis=rotated?'列':'行'
+  await f.say('把龙港这个到货量改成一百三十九。','把龙港这个到货量改成139')
+  expect(await f.say('龙港的到货量是多少')).toContain('139')
+  await f.say('哎，赶紧把江北那'+axis+'在库量改成108啊！','唉赶紧把江北那'+axis+'在库量改成一百零八哈')
+  expect(await f.say('江北的在库量是多少')).toContain('108')
+  expect(f.model).not.toHaveBeenCalled()
+  const before=f.snapshot()
+  const yes='把龙港这个到货量改成125'
+  const rejected=[
+    yes.replace('龙港','龙岗'),yes.replace('到货量','到获量'),
+    yes.replace('这个',rotated?'这行':'这列'),yes.replace('这个','那两行'),
+    '如果'+yes,'同事说'+yes,yes+'再改江北',yes+'吗',yes+'算了',yes+'别动',
+    yes.replace('125','一百二十五万'),yes.replace('改成','加上'),
+  ]
+  for(const text of rejected){
+    await f.say(text).catch(()=>undefined)
+    expect(f.snapshot(),text).toEqual(before)
+  }
+  for(const peer of [...rejected,yes.replace('125','123'),yes.replace('龙港','江北'),
+    yes.replace('到货量','在库量'),yes.replace('这个','那个'),yes.replace('这个','的')]){
+    await f.say(yes,peer).catch(()=>undefined)
+    expect(f.snapshot(),peer).toEqual(before)
+  }
+  for(const rows of [[...grid,['龙港这个',3,6]],[...grid,['龙港这个到货量',3,6]],
+    [['园区','到货量','这个到货量'],...grid.slice(1)],[...grid,['龙港',8,21]]]){
+    const other=spokenMatrix(rows,rotated)
+    const saved=other.snapshot()
+    await expect(other.say(yes)).rejects.toThrow()
+    expect(other.snapshot()).toEqual(saved)
+  }
+})
+
 it.each([false,true])('binds spoken table context only at a literal unique intersection, rotated %s',async rotated=>{
   const f=spokenMatrix([['库区','待检量','调拨量'],['新城',15,42],['桥南',4,31]],rotated)
   await f.say('我正看着表格，把桥南的调拨量改成三百六十二。','我正看着表格把桥南的调拨量改成362')
