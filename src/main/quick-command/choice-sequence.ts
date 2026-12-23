@@ -14,7 +14,7 @@ const select = /(?:点(?!开)|按下|选中|切换?到)/u
 const current = /^(?:(?:请你?|帮我|麻烦你?|给我|你|现在|再|先|就)[，,]?){0,5}(?:点(?!开)|按下|选中)/u
 const launch = /(?:定时任务|计划任务|任务中心|插件中心|知识库)/u
 const resultObject = '(?:结果|这几(?:个|条|项)(?:任务|工具)?|它们|当前列表)的?'
-const names = '名字|名称|有哪些|有哪几[个条项]'
+const names = '名字|名称|有哪些|有哪几[个条项]|叫什么名字'
 const count = '(?:一共|总共|还)?(?:有|剩下?)?(?:几[个条项]|多少[个条项]?)|总数|数量'
 const read = '告诉我|报一?下|念一?下|念出|读出|列出|说一下|看看|看一下'
 const readback = '[，,]?(?:给我|帮我)?(?:' +
@@ -61,7 +61,7 @@ export function beforeReadback(text: string) {
 }
 
 function clauses(raw: string) {
-  if (/[\r\n]/u.test(raw)) return
+  if (raw.length > 160 || /[\r\n]/u.test(raw)) return
   let text = raw.trim().replace(/[。！!]$/u, '').trim()
   const answer = (search.test(text) ? afterQuery : report).exec(text)
   const reportKind: Sequence['report'] = answer ? (/名|哪/u.test(answer[0]) ? 'names' : 'count') : undefined
@@ -76,12 +76,26 @@ function clauses(raw: string) {
   }
   // Punctuation around a verb is optional. Never fold whitespace or
   // punctuation inside the literal search term above.
-  const prefix = text.replace(/\s+/gu, '')
+  const words = text.replace(/\s+/gu, '')
+  const page = launch.exec(words)
+  // In “切换到知识库，再点击文件资料”, the first switch navigates.
+  // Only translate a selection verb in the part after the destination.
+  const at = page && !current.test(words) ? page.index + page[0].length : 0
+  const prefix = words.slice(0, at) + words.slice(at)
     .replace(/(?:帮我|给我|请你?)?(?:切换?到|选中)(?=.+)/u, '点击')
     .replace(/(?:帮我|给我|请你?)(?=点|按下)/u, '')
     .replace(/((?:点击|点按|点|按下)(?:一下|下)?)[，,]/u, '$1')
     .replace(/分类$/u, '标签')
   return { prefix, query, report: reportKind, owner }
+}
+
+// Distinguish a closed imperative followed by a readback from the
+// read-only request “把当前列表的名字念给我听”. This is classification
+// only. The ordinary two-reader and origin checks still own execution.
+export function choiceWithReadback(raw: string) {
+  if (!sequenceCandidate(raw)) return false
+  const parts = clauses(raw)
+  return !!parts?.report && !!selection(parts.prefix)
 }
 
 // The click verb and every other character of the control must agree.
@@ -127,11 +141,20 @@ export function choiceSequence(text: string, local?: string): Sequence | undefin
     const match = first ? corroboratedPage(text,local) : corroboratedPage(local,text)
     if (match) return match
   }
-  const a = first && clauses(text)
-  const b = local === undefined || local === text ? a : second && clauses(local)
+  const a = clauses(text)
+  const b = local === undefined || local === text ? a : clauses(local)
   if (!a || !b || a.report !== b.report || (a.query !== b.query &&
       (!a.query || !b.query || !LiteralQuestion.literals(a.query, b.query))))
     throw Error('没有确认相同的选项、搜索词和回读要求，未操作')
+  if (first !== second) {
+    // Only the public controls can lose a comma. Never merge the literal
+    // itself, add a missing verb or combine this with another correction.
+    const known = first ? a : b, other = first ? b : a
+    if (!selection(known.prefix)?.go || a.query !== b.query || a.owner !== b.owner ||
+        known.prefix.replace(/[，,]/gu,'') !== other.prefix.replace(/[，,]/gu,''))
+      throw Error('未核实相同的页面、选项和搜索条件，未操作')
+    other.prefix = known.prefix
+  }
   const left = selection(a.prefix), right = a.prefix === b.prefix ? left : selection(b.prefix)
   const agreed = left && right && left.go === right.go && left.change.field === right.change.field &&
     left.change.value === right.change.value

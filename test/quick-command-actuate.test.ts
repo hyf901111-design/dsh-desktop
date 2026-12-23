@@ -450,3 +450,39 @@ it('corroborates one homophone in a fixed destination only with the identical fu
     expect(await state()).toMatchObject({focus:'draft',text:'保留原稿',violations:[]})
   } finally {await page.close()}
 })
+
+it('distinguishes the opening switch from the choice and keeps a spoken name request attached', async () => {
+  const {page, run, probe, navigate, state} = await fixture('scheduled')
+  try {
+    expect(await run('切换到知识库，再点击文件资料选项卡')).toContain('文件资料')
+    expect(await run('切到插件中心，选中应用标签，搜产品，告诉我叫什么名字')).toContain('产品目录')
+    expect(await run('点击应用这个标签，搜产品，告诉我结果叫什么名字')).toContain('产品目录')
+    const mark = probe.mock.calls.length
+    for (const phrase of [
+      '切到知识库，选中已暂停', '切换到插件中心，点另一个，告诉我叫什么名字',
+      '先别切到定时任务点已暂停告诉我叫什么名字', '点击应用这个标签，搜产品，告诉我叫什么名字，然后安装',
+      '去插件中心，点一下应用标签，再把名字念给我听，但是别切过去',
+    ]) await expect(run(phrase), phrase).rejects.toThrow()
+    expect(probe.mock.calls.slice(mark).some(([req])=>req.change)).toBe(false)
+    expect(navigate.mock.calls.map(([to])=>to)).toEqual(['knowledge','plugin'])
+    expect(await state()).toMatchObject({focus:'draft',text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
+it('joins a pause inside a public page name only when the entire other reading confirms it', async () => {
+  const {page, run, probe, navigate} = await fixture('integrations')
+  try {
+    const full = '打开计划任务选中已暂停搜索夜间告诉我有多少条'
+    const paused = '打开计划，任务选中，已暂停搜索，夜间告诉我有多少条？'
+    for(const other of [
+      paused.replace('夜间','夜，间'), paused.replace('夜间','夜间再打开插件中心'),
+      paused.replace('选中','别选中'), paused.replace('已暂停','已完成'), paused.replace('计划','计画'),
+      paused.replace('夜间','夜间的'), paused.replace('有多少条','名字'),
+    ]) await expect(run(full,other),other).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(probe.mock.calls.some(([req])=>req.change)).toBe(false)
+    expect(await run(paused,full)).toMatch(/已暂停.*1 条/u)
+    expect(await page.locator('.st-search input').inputValue()).toBe('夜间')
+    expect(navigate.mock.calls.map(([target])=>target)).toEqual(['scheduled'])
+  } finally {await page.close()}
+})

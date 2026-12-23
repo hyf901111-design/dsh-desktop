@@ -1,3 +1,4 @@
+import { choiceWithReadback } from './choice-sequence'
 import { listCorrection } from './list-correction'
 import { pairedUsageInspection } from './interface-usage'
 import { positionQuestion,resultObservation } from './interface-rows'
@@ -197,6 +198,8 @@ export function protectedInterfaceRead(raw:string,partial=false):string|undefine
   // Normalizing "对不对" by itself is not a keep-unchanged clause.
   // With an explicit edit, both complete directives still have to agree.
   if (body === inspection && body !== text && checkedAction(raw)) return
+  if (body === inspection && body !== text && body === text.replace(/[念读]给我听$/u,'读出') &&
+      choiceWithReadback(raw)) return
   if (body !== text && surface.test(body) && question.test(body) && !danger.test(body) && !withdrawnRequest(body))
     return body
   // An explicit comparison can end with a prohibition to switch the

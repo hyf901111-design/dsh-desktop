@@ -506,3 +506,19 @@ it('streams an unambiguous, visible option prefix early but never promotes it to
     expect(port.run).not.toHaveBeenCalled()
   }finally{c.dispose()}
 })
+
+it('treats a full explicit choice followed by 念给我听 as a choice and guards a plain question', async () => {
+  const ui = { run: vi.fn(async (_request: unknown) => '已核实') }
+  const t = control(ui)
+  try {
+    const combined = '去插件中心，点一下应用标签，再把名字念给我听'
+    t.speak(combined, async () => combined)
+    await vi.waitFor(() => expect(ui.run).toHaveBeenCalledTimes(1))
+    expect(ui.run.mock.calls[0]![0]).toMatchObject({text:combined,local:combined,readOnly:false})
+    const plain = '把当前应用列表的名字念给我听'
+    t.speak(plain, async () => plain)
+    await vi.waitFor(() => expect(ui.run).toHaveBeenCalledTimes(2))
+    expect(ui.run.mock.calls[1]![0]).toMatchObject({readOnly:true})
+    expect(t.run).not.toHaveBeenCalled()
+  } finally { t.c.dispose() }
+})
