@@ -1,4 +1,4 @@
-import { sequenceCandidate } from './choice-sequence'
+import { beforeReadback, sequenceCandidate } from './choice-sequence'
 import {inventoryReading,verifyComparison,toolPredicate} from './interface-inventory'
 import {namePredicate} from './name-predicate'
 import {listEnvelope} from './list-envelope'
@@ -121,7 +121,7 @@ export function interfaceVeto(raw:string){
   )
     return true
   return (
-    !text || text.length > 240 || other.test(text) || withdrawnRequest(text) || risky.test(text) || withheld.test(text)
+    !text || text.length > 240 || other.test(text) || withdrawnRequest(text) || risky.test(text) || withheld.test(beforeReadback(text))
   )
 }
 
@@ -274,6 +274,11 @@ function localPlan(text:string,view:InterfaceSnapshot):InterfacePlan {
   }
   const surface=current??view.surface
   if(surface==='scheduled'){
+    // ASR can retain a status while losing the selection verb. Never
+    // degrade the whole request into a page-only launch or naked search.
+    // Look only before the literal, so searching for 已完成 remains valid.
+    if(!changing&&!clearing&&(destination||isSearch)&&/(?:已开启|已暂停|已完成|组件任务|全局任务)/u.test(controls))
+      throw Error('听到了任务条件，请明确说「只看」或「点击」哪个标签，未改动列表')
     if(changing&&!clearing){
       const {states,types}=taskFacets(controls)
       if(states.length>1||types.length>1||/或者/u.test(controls))

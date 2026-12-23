@@ -12,14 +12,23 @@ type Sequence = Selection & { query?: string; alternative?: string; report?: 'na
 const select = /(?:点(?!开)|按下|选中|切换?到)/u
 const current = /^(?:(?:请你?|帮我|麻烦你?|给我|你|现在|再|先|就)[，,]?){0,5}(?:点(?!开)|按下|选中)/u
 const launch = /(?:定时任务|计划任务|任务中心|插件中心|知识库)/u
-const report = /(?:[，,。；;]?(?:然后|接着|并且|再|在|并)?[，,]?)(?:给我|帮我)?(?:告诉我|报一下|报下|念一下|念出|读出|列出|说一下)(?:(?:结果|这几(?:个|条|项)(?:任务|工具)?|它们|当前列表)的?)?(名字|名称|有哪些|有哪几[个条项]|(?:一共|总共)?有?(?:几[个条项]|多少[个条项]?)|总数|数量)[?？]?$/u
+const resultObject = '(?:结果|这几(?:个|条|项)(?:任务|工具)?|它们|当前列表)的?'
+const names = '名字|名称|有哪些|有哪几[个条项]'
+const count = '(?:一共|总共|还)?(?:有|剩下?)?(?:几[个条项]|多少[个条项]?)|总数|数量'
+const read = '告诉我|报一?下|念一?下|念出|读出|列出|说一下|看看|看一下'
+const report = new RegExp(
+  '[，,。；;]?(?:然后|接着|并且|再|在|并)?[，,]?(?:给我|帮我)?(?:' +
+    '(?:' + read + ')(?:' + resultObject + ')?(?:' + names + '|' + count + ')|' +
+    '把(?:' + resultObject + ')?(?:名字|名称|总数|数量)(?:念给我听|读给我听|告诉我|念出来|读出来|报一下)' +
+    ')[?？]?$','u',
+)
 const search = /[，,。；;]?(?:然后|接着|并且|再|在|并)?[，,]?(?:帮我|给我)?(?:搜索|搜一搜|搜|查找|检索)(?:一下|下)?[、，,]?/u
-const extra = /还是|或者|并且|接着|顺便|以及|告诉|说一|报一|念一|列出|读出|帮我|给我|退出|取消|停止|关闭|关掉|启用|停用|点按|再点|切换|恢复|执行|接下来|[吗呢吧]$/u
+const extra = /还是|或者|并且|接着|顺便|以及|告诉|说一|报一|念一|列出|读出|帮我|给我|退出|取消|停止|关闭|关掉|启用|停用|点按|再点|切换|恢复|执行|接下来|看看|看一下|念给|读给|名称|还剩|等等|等一下|等会|不做|不动|[吗呢吧]$/u
 
 export function sequenceCandidate(raw: string) {
   if (raw.length > 160 || !select.test(raw)) return false
   const s = raw.replace(/\s+/gu, '')
-  if (current.test(s)) return /搜|查找|检索|告诉我|报一|念一|念出|读出|列出|说一/u.test(s)
+  if (current.test(s)) return /搜|查找|检索|告诉我|报一?下|念一?下|念出|读出|列出|说一|念给|读给|看看|看一下/u.test(s)
   const page = launch.exec(s)
   if (!page) return false
   const tail = s.slice(page.index + page[0].length)
@@ -39,11 +48,20 @@ function selection(prefix: string): Selection | undefined {
   return routedChoice(prefix) ?? undefined
 }
 
+// “再说” by itself postpones a request. Only the complete readback
+// “再说一下有几项” and equivalents can consume it as a speech verb.
+export function beforeReadback(text: string) {
+  if (!text.includes('再说一下') || !sequenceCandidate(text)) return text
+  const answer = report.exec(text.replace(/[。！!]$/u,''))
+  return answer?.[0].includes('再说一下') ? text.slice(0, answer.index) : text
+}
+
 function clauses(raw: string) {
   if (/[\r\n]/u.test(raw)) return
   let text = raw.trim().replace(/[。！!]$/u, '').trim()
   const answer = report.exec(text)
-  const reportKind: Sequence['report'] = answer ? (/名|哪/u.test(answer[1]!) ? 'names' : 'count') : undefined
+  const reportKind: Sequence['report'] = answer ? (/名|哪/u.test(answer[0]) ? 'names' : 'count') : undefined
+  const owner = answer?.[0].includes('任务') ? 'status' : answer?.[0].includes('工具') ? 'category' : undefined
   if (answer) text = text.slice(0, answer.index).trim()
   const find = search.exec(text)
   let query: string | undefined
@@ -59,7 +77,7 @@ function clauses(raw: string) {
     .replace(/(?:帮我|给我|请你?)(?=点|按下)/u, '')
     .replace(/(点击|点按|点|按下)(?:一下|下)?[，,]/u, '$1')
     .replace(/分类$/u, '标签')
-  return { prefix, query, report: reportKind }
+  return { prefix, query, report: reportKind, owner }
 }
 
 // Undefined means the ordinary planner owns this phrase. Once either
@@ -78,7 +96,8 @@ export function choiceSequence(text: string, local?: string): Sequence | undefin
     left.change.value === right.change.value
   const repaired = !agreed && pairedControl(a.prefix, b.prefix)
   const result = agreed ? left : repaired ? selection(repaired) : undefined
-  if (!result || (!result.go && !a.query && !a.report) || (result.go === 'knowledge' && (a.query || a.report)))
+  if (!result || (!result.go && !a.query && !a.report) || (result.go === 'knowledge' && (a.query || a.report)) ||
+      (a.owner && a.owner !== result.change.field) || (b.owner && b.owner !== result.change.field))
     throw Error('没有确认目标页面中的选项和后续操作，未切换页面')
   return { ...result, query: a.query, alternative: a.query !== b.query ? b.query : undefined, report: a.report }
 }

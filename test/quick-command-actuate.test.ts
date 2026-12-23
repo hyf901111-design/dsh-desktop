@@ -325,3 +325,34 @@ it('lets the speaker resolve a search homophone without granting a click on a st
     expect(interpret).not.toHaveBeenCalled()
   } finally { await page.close() }
 })
+
+it('understands count and name requests on either side of the read verb, including no hits', async () => {
+  const { page, run, probe, navigate, state, interpret } = await fixture('knowledge')
+  try {
+    expect(await run('进插件中心，点一下技能分类，搜剪辑，把名字念给我听')).toMatch(/技能.*1 项.*播客剪辑/u)
+    expect(await run('点击应用这个标签，再说一下有几项')).toMatch(/应用.*1 项/u)
+    expect(await run('打开定时任务，点击已暂停，再查找供应商，看看有几条')).toMatch(/已暂停.*1 条/u)
+    expect(await run('点一下已完成的标签，告诉我还剩几条')).toMatch(/已完成.*0 条/u)
+    expect((await probe({})).selected?.status).toBe('completed')
+    expect(await page.locator('.st-search input').inputValue()).toBe('供应商')
+    expect(navigate.mock.calls.map(([go]) => go)).toEqual(['plugin','scheduled'])
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+    expect(interpret).not.toHaveBeenCalled()
+  } finally {await page.close()}
+})
+
+it('does not treat a delay, different result owner or an unheard status as a completed list request',async()=>{
+  const { page, run, probe, navigate, state } = await fixture('integrations')
+  try {
+    for (const phrase of [
+      '帮我点一下应用标签，改天再说', '点应用标签，再说一下有几项，等等再说',
+      '点应用标签，过一会儿再说一下有几项','点击技能按钮搜排版再给我念一下这几个任务的名字',
+      '打开定时任务，点击已暂停，然后告诉我这几个工具的名称',
+      '打开定时任务之看已暂停的任务','进入计划任务在店已暂停按钮',
+      '请打开定时任务，已完成标签再搜索晨报','打开定时任务，点击已暂停，搜索晨报再报告状态和总数',
+    ]) await expect(run(phrase), phrase).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  } finally {await page.close()}
+})
