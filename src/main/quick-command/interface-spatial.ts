@@ -190,6 +190,18 @@ export function validateProposed(view: CanvasInspection, updates: GeometryChange
 const readings=new Set(pinyin('调',{toneType:'none',type:'array',multiple:true}))
 export function pairedGeometry(a: string, b: string, same: (a: string, b: string) => boolean) {
   if (a.length > 128 || b.length > 128 || unsafe.test(a + b)) return
+  // 呗 and 倍 sound alike. Only the literal particle can authorize an
+  // absolute size, with the very same pixel unit and value on BOTH paths.
+  // Never reinterpret a multiplier, a title, or a split numeric token.
+  if (a.includes('像素呗') || b.includes('像素呗')) {
+    const strip = (raw:string) => raw.replace(/[\s，,]/gu,'').replace(/[。！!]+$/u,'')
+    const first=strip(a), second=strip(b)
+    const [clear,other]=first.endsWith('呗')?[first,second]:[second,first]
+    if (!doubtful.test(a+b) && !/[；;\r\n]|标题|名字|名称|更名|改名/u.test(a+b) && !clear.includes('倍') &&
+        !splitMeasure.test(a) && !splitMeasure.test(b) && other===clear.slice(0,-1)+'倍' &&
+        /[宽高]度?(?:直接)?(?:设(?:置)?|改|调整?)(?:为|成|到)[1-9]\d{1,3}像素呗$/u.test(clear))
+      return first.endsWith('呗') ? a : b
+  }
   // A spoken unit can be homophonic. Bind it only to a complete
   // measured edit with the identical target, axes and digits, with
   // one literal unit. The regular geometry parser validates the rest.

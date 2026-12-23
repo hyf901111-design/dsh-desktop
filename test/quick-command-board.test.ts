@@ -126,6 +126,28 @@ it('checks corner measurements even when only one reading has a spoken particle'
   expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
 })
 
+it('accepts a homophone of 呗 only after two identical explicit pixel measurements',async()=>{
+  const {board,run}=setup()
+  await run('哎，快把现在这卡片的高度改成253像素呗！','哎快把现在这卡片的高度改成253像素倍')
+  expect(board.state.artifacts[1]).toMatchObject({height:253})
+  const request='把左下角卡片的宽度设为326像素，高度改为246像素'
+  const device=request.replace('，','')
+  await run(request+'倍',device+'呗')
+  expect(board.state.artifacts[2]).toMatchObject({height:246,width:326})
+  const before=structuredClone(board.state.artifacts)
+  const base='把当前卡片的高度改成210像素'
+  for(const [a,b] of [[base+'倍',base+'倍'],[base+'倍',base],[base+'倍',base+'呗算了'],
+    [base+'倍',base.replace('210','215')+'呗'],[base+'倍',base.replace('当前','左上')+'呗'],
+    [base+'倍',base.replace('210','2，10')+'呗'],[base+'倍',base.replace('像素','厘米')+'呗'],
+    [base+'倍',base+'呗？'],[base+'倍',base+'呗，然后再加二十'],[base+'呗',base+'\n倍'],
+    ['把当前卡片的宽度改成330呗','把当前卡片的宽度改成330倍'],
+    ['把右下角卡片的标题改成高度改为250像素呗','把右下角卡片的标题改成高度改为250像素倍']]){
+    await run(a!,b!).catch(()=>undefined)
+  }
+  expect(board.state.artifacts).toEqual(before)
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
+})
+
 it('binds a colloquial size request to the checked selection even if a classifier was dropped', async () => {
   const {board, run} = setup()
   const phrase = '嘿，把现在这卡片的宽直接改成340像素呗。'
