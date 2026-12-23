@@ -587,6 +587,18 @@ static NSString *ClauseWords(NSString *words);
 // Neither pattern supplies text or releases a vetoed recording.
 static bool HesitantCommand(NSString *words) {
   if (words.length < 3 || words.length > 42) return false;
+  // A pause between card dimensions can otherwise commit the first
+  // resize and detach the second from its target. Never extend a pair,
+  // "only", or an instruction explicitly ending with a final particle.
+  if ([words containsString:@"宽"] || [words containsString:@"高"] || [words containsString:@"表头"]) {
+    static NSRegularExpression *const editLead = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:请你?|麻烦你?|帮我|帮忙|替我|给我|先){0,3}(?:"
+       "(?:把|将)?[^宽高只仅]{0,14}(?:卡片?|卡块|组件)的?[宽高]度?(?:改[成为到]|调整?[到成]|设(?:置)?[成为])"
+       "[0-9零一二两三四五六七八九十百千]{1,10}(?:像素)?|(?:改|改动|修改|换)(?:一下|一改|下)?(?:这[个列]的?)?表头)$"
+      options:0 error:nil];
+    NSString *compact = ClauseWords(words);
+    if ([editLead firstMatchInString:compact options:0 range:NSMakeRange(0, compact.length)]) return true;
+  }
   // A request to see a named page or leave the current view can be
   // followed by the actual imperative. Do not extend "open <page>".
   if ([words containsString:@"看"] || [words containsString:@"离开"] || [words containsString:@"从"]) {
