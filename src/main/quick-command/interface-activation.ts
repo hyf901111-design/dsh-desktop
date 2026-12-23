@@ -52,16 +52,26 @@ function spokenChoice(text: string): ControlLookup | undefined {
   return { names }
 }
 
-// Only the audio gate may use this hint. A unique visible, public
-// label lets recognition start one syllable earlier. Never complete the
+// Only the audio gate may use this hint. A unique visible public
+// label or an explicit task field lets recognition start early. Never complete the
 // user’s words, bind a handle, or grant permission to the final parser.
 export function streamChoicePrefix(raw: string, mode: string, targets: readonly GuideSlot[]) {
-  if (!targets.length || raw.length > 40 || !/点|按下|选/u.test(raw)) return false
+  if (!targets.length || raw.length > 40 || /[\r\n]/u.test(raw)) return false
   const field = mode === 'scheduled' ? 'status' : mode === 'integrations' ? 'category' :
     mode === 'knowledge' ? 'library' : undefined
   if (!field) return false
   const phrase = raw.replace(/ /gu, '')
-  const match = /^(?:(?:请你?|麻烦你?|劳驾|帮我|给我|替我|先|再|然后|接下来|接着|现在|顺手|帮忙)[，,]?){0,4}(?:点击|点按|点|按下|选中|选择|选)(?:一下|下)?([\p{Script=Han}]{2,8})$/u.exec(phrase)
+    .replace(/^(?:你|您)?(?:能不能|可不可以|能否)(?=帮我|替我|给我)/u, '')
+    .replace(/^(?:(?:请你?|麻烦你?|劳驾|帮我|给我|替我|先|再|然后|接下来|接着|现在|顺手|帮忙)[，,]?){0,4}/u, '')
+  if (field === 'status') {
+    const filter = /^(?:把|将)(?:任务)?(状态|类型)(?:切换?[成到为]|改[成为]|调[到成]|设[为成])(\p{Script=Han}{0,4})$/u.exec(phrase)
+    if (filter) {
+      const menu = interfaceFields[filter[1] === '状态' ? 'status' : 'type']
+      return targets.filter(t => t.area === 'center' && t.name === 'status.all').length === 1 &&
+        Object.values(menu).some(label => label.startsWith(filter[2]!))
+    }
+  }
+  const match = /^(?:点击|点按|点|按下|选中|选择|选)(?:一下|下)?([\p{Script=Han}]{2,8})$/u.exec(phrase)
   if (!match) return false
   const heard = match[1]!
   let count = 0
@@ -69,7 +79,7 @@ export function streamChoicePrefix(raw: string, mode: string, targets: readonly 
     if (slot.area !== 'center' || !slot.name.startsWith(field + '.')) continue
     const label = choiceLabels.get(slot.name)
     if (!label) continue
-    if ((heard.length < label.length && label.startsWith(heard)) ||
+    if (label.startsWith(heard) ||
         (heard.startsWith(label) && /^(?:按|标|页|选|选项)$/u.test(heard.slice(label.length)))) count++
   }
   return count === 1

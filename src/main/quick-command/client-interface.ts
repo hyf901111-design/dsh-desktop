@@ -177,7 +177,7 @@ export class ClientInterface {
   }
   canStreamChoice(text: string) {
     const targets = this.live?.targets
-    if (!targets?.length || !this.port || !/点|按下|选/u.test(text)) return false
+    if (!targets?.length || !this.port || !/点|按下|选|状态|类型/u.test(text)) return false
     const mode = this.port.current()?.mode
     return !!mode && this.current() && streamChoicePrefix(text,mode,targets)
   }
