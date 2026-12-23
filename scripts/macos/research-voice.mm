@@ -210,6 +210,11 @@ static bool CommandCaution(NSString *words) {
   intent = [intent stringByReplacingOccurrencesOfString:@"[，,。！？!?、；;]" withString:@""
       options:NSRegularExpressionSearch range:NSMakeRange(0, intent.length)];
   if (PendingObjection(words)) return true;
+  // A change of mind can follow a valid navigation, with or without
+  // punctuation. The object of a dictation was excluded above.
+  if ([intent containsString:@"不"] && [intent rangeOfString:
+      @"(?:^|但是?|不过|可是|还是)我?(?:先|暂时|就|还是)?不(?:去|过去|切换?|跳|进|打开|开|看|点|选|改|做|弄|用)了[吧啊呀]?$"
+      options:NSRegularExpressionSearch].location != NSNotFound) return true;
   // An abandoned option can be followed by a new label. Keep the
   // objection local even when Speech uses 弄 instead of 点 or 选.
   if (intent.length <= 64 && [intent rangeOfString:
@@ -639,6 +644,12 @@ static bool HesitantCommand(NSString *words) {
   // A request to see a named page or leave the current view can be
   // followed by the actual imperative. Do not extend "open <page>".
   if ([words containsString:@"看"] || [words containsString:@"离开"] || [words containsString:@"从"]) {
+    // The last syllable can arrive only at the endpoint. A clipped
+    // wish names neither a complete destination nor an imperative.
+    static NSRegularExpression *const wish = [NSRegularExpression regularExpressionWithPattern:
+      @"^我(?:想要?|要)(?:看[看到]?|看一下)(?:工(?:作首?)?|首|笔|电(?:子表?)?|表|演(?:示文?)?|研(?:究看?)?|"
+       "知识?|插(?:件中?)?|定(?:时任?)?|计(?:划任?)?|图(?:像工?)?|聊)$"
+      options:0 error:nil];
     static NSRegularExpression *const pageLead = [NSRegularExpression regularExpressionWithPattern:
       @"^(?:我(?:想要?|要)(?:看[看到]?|看一下)(?:工作首页|首页|笔记|电子表格|表格|演示文稿|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂|聊天)"
        "(?:[这那](?:一?页|个页面)|页面)?|(?:请你?|帮我|给我|麻烦你?)?(?:先)?(?:离开|从)"
@@ -646,7 +657,9 @@ static bool HesitantCommand(NSString *words) {
        "(?:工作首页|首页|笔记|电子表格|表格|演示文稿|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂|聊天)(?:页面?)?))$"
       options:0 error:nil];
     NSString *compact = ClauseWords(words);
-    if ([pageLead firstMatchInString:compact options:0 range:NSMakeRange(0, compact.length)]) return true;
+    const NSRange range = NSMakeRange(0, compact.length);
+    if ([pageLead firstMatchInString:compact options:0 range:range] ||
+        [wish firstMatchInString:compact options:0 range:range]) return true;
   }
   // The first of two controls can already be grammatically complete.
   // Only extend a *single* list step with an ordering cue, not an
@@ -666,7 +679,7 @@ static bool HesitantCommand(NSString *words) {
   static NSRegularExpression *const pattern = [NSRegularExpression regularExpressionWithPattern:
       @"^(?:(?:请你?|麻烦你?|帮我|给我|替我|劳驾|现在|顺手)[，,]?){0,4}"
        "(?:(?:先)?(?:别|不要)(?:点[击按]?|选[择中]?|弄)(?:一下)?[\\p{Han}a-zA-Z]{1,4}了?|"
-       "(?:把|将)?(?:任务)?(?:状态(?:(?:悬疑|选[择中]?已|(?:设[为成]|改[为成]|调到|切换?到|换成)已)[暂完开]?)|"
+       "(?:把|将)?(?:任务)?(?:状态(?:(?:悬疑|选[择中]?已|(?:设[为成]|改[为成]|调到|切换?到|换成)已)[暂完开]?|(?:筛选?|删)成(?:全|已[暂完开]?)?)|"
        "类型(?:选择?|设[为成]|改[为成]|调到|切换?到|换成)(?:组件任?|全局任?|全部类?)))$"
       options:0 error:nil];
   return [pattern firstMatchInString:words options:0 range:NSMakeRange(0,words.length)] != nil;
