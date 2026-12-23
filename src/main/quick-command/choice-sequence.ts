@@ -186,6 +186,23 @@ function corroboratedPage(literal: string, other: string) {
   if ([...page[0]].filter((ch, i) => ch !== heard[i]).length === 1 && sameLabel(heard, page[0])) return result
 }
 
+// “搜索矿填入…” is ambiguous, even if both readers wrote 矿. Require
+// an exact 搜索框 in the other reading, and identical verbs and literal.
+// Never rewrite a field name mentioned inside another search term.
+function fieldClauses(raw: string, peer?: string) {
+  const field = /^(.*?搜索)(\p{Script=Han})((?:里|中)?(?:填上|填入|输入))[、，,]?(.+)$/u
+  const parts = (s?: string) => s && s.length <= 160 && !/[\r\n]/u.test(s)
+    ? field.exec(s.trim().replace(/[。！!]$/u, '')) : undefined
+  const hit = parts(raw)
+  if (!hit || hit[2] === '框' || !sameLabel('框', hit[2]!)) return clauses(raw)
+  const other = parts(peer)
+  const compact = (s: string) => s.replace(/[\s，,]/gu, '')
+  if (!other || other[2] !== '框' || compact(hit[1]!) !== compact(other[1]!) ||
+      hit[3] !== other[3] || hit[4] !== other[4] || search.test(hit[1]!.slice(0, -2))) return
+  const literal = clauses(peer!)
+  if (literal && !literal.report && literal.query === hit[4]) return literal
+}
+
 // Undefined means the ordinary planner owns this phrase. Once either
 // transcript describes a sequence, never drop back to a partial plan.
 export function choiceSequence(text: string, local?: string): Sequence | undefined {
@@ -213,8 +230,8 @@ export function choiceSequence(text: string, local?: string): Sequence | undefin
     const match = first ? corroboratedPage(text,local) : corroboratedPage(local,text)
     if (match) return match
   }
-  const a = clauses(text)
-  const b = local === undefined || local === text ? a : clauses(local)
+  const a = fieldClauses(text, local)
+  const b = local === undefined || local === text ? a : fieldClauses(local, text)
   if (!a || !b || a.report !== b.report || (a.query !== b.query &&
       (!a.query || !b.query || !LiteralQuestion.literals(a.query, b.query))))
     throw Error('没有确认相同的选项、搜索词和回读要求，未操作')

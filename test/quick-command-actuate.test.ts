@@ -464,6 +464,29 @@ it('uses the whole third reading only on the bound list, for one search field an
   } finally { await page.close() }
 })
 
+it('repairs only the redundant box noun in a complete option plus literal, with both verbs intact',async()=>{
+  const exact = '再帮我点击应用选项卡，再帮我搜索框填上目录。'
+  const heard = '再帮我点击应用选项卡再帮我搜索矿填上目录'
+  const {page,run,state,probe,navigate,interpret}=await fixture('integrations')
+  try {
+    for (const b of [heard.replace('填上','上'), heard.replace('应用','插件'), heard.replace('目录','道路'),
+      heard.replace('搜索矿','搜索栏'),heard+'等一下',heard+'先别动',heard+'然后删除',heard+'吗？',
+      heard.replace('点击','叫他点击'),heard.replace('填上','输入'),heard.replace('矿','里')])
+      await expect(run(exact,b),b).rejects.toThrow()
+    await expect(run(heard,heard)).rejects.toThrow()
+    expect(probe.mock.calls.some(([req])=>req.change)).toBe(false)
+    await run(exact,heard)
+    expect((await probe({})).selected?.category).toBe('apps')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('目录')
+    await run('选一下技能标签在搜索筐里输入排版','选一下技能标签，在搜索框里输入排版')
+    expect((await probe({})).selected?.category).toBe('skills')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('排版')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+    expect(navigate).not.toHaveBeenCalled()
+    expect(interpret).not.toHaveBeenCalled()
+  } finally {await page.close()}
+})
+
 it('binds a same-page category switch and a spoken 查一下 keyword as one verified sequence', async () => {
   const {page,run,state,probe,navigate,interpret} = await fixture('integrations')
   try {
