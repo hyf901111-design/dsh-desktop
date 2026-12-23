@@ -16,6 +16,29 @@ const tasks: InterfaceSnapshot = {
 }
 const sentence = '把类型调成全局任务，然后状态设为已暂停，接着搜索月结'
 
+it('splits a spoken search after a named filter without losing a literal 下 or a second constraint',()=>{
+  const apps:InterfaceSnapshot={...tasks,surface:'integrations',fields:{category:Object.keys(interfaceFields.category),search:[]},selected:{category:'plugins'}}
+  for(const [view,text,field,value,term] of [
+    [tasks,'请把任务状态筛成已开启，再搜一下年度报告。','status','enabled','年度报告'],
+    [tasks,'把状态改成已完成，查找下周计划','status','completed','下周计划'],
+    [tasks,'将类型切换到全局任务，再检索说明会','type','global','说明会'],
+    [tasks,'把任务状态改成已完成，然后检索下个月的排班','status','completed','下个月的排班'],
+    [apps,'把分类换成应用，再搜节日安排','category','apps','节日安排'],
+    [apps,'帮我把类别改成技能，搜索翻译','category','skills','翻译'],
+  ] as const) {
+    const peer=text.replace(/[，。]/gu,'')
+    expect(listBatch(text,peer,view)?.steps,text).toEqual([{field,value},{field:'search',value:term}])
+    for(const other of [peer.replace(term,'晚报'),peer.replace(term,''),peer+'然后清空',peer+'先不要了',peer+'怎么样',
+      peer+'打开第一项',peer.replace(/再?(?:搜(?:一下|索)?|查找|检索).*/u,'')]){
+      expect(()=>listBatch(text,other,view),other).toThrow()
+    }
+  }
+  for(const tail of ['然后搜一下','接着查找','然后搜下','再搜','再搜索一下','接着搜一搜']){
+    const text='把分类调成技能'+tail
+    expect(()=>listBatch(text,text,apps),text).toThrow()
+  }
+})
+
 it('binds combinations and different spoken orders to the actual available radio values', () => {
   for (const [status, s] of Object.entries(interfaceFields.status)) {
     for (const [type, t] of Object.entries(interfaceFields.type)) {

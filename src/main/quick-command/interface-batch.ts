@@ -131,7 +131,8 @@ function search(text: string): Atom | undefined {
     (!['只', '仅'].some((k) => sameLabel(k, related[1]!)) || !['与', '跟', '和'].some((k) => sameLabel(k, related[2]!)))
   )
     return
-  const ordinary = /^(?:只|仅)?(?:搜(?:一搜|索)?|检索|查找)(?:一下|下)?(.+)$/u.exec(text)
+  const ordinary = /^(?:只|仅)?(?:搜(?:一搜|索)?|检索|查找)(?:一下)?(.*)$/u.exec(text)
+  if (!scope && ordinary && /^(?:下|一下|一搜)?$/u.test(ordinary[1]!)) return
   const raw = scope
     ? /(?:限定|限制)在.+上$/u.test(text)
       ? scope[1]!.slice(0, -1)
@@ -275,16 +276,21 @@ function replacement(raw: string) {
 
 // In a single breath the pause between the option and the search box
 // often disappears. Only a complete named field, its selected option
-// and a second explicit assignment can delimit this literal. In
+// and a second explicit assignment or search can delimit this literal. In
 // particular do not split a term which happens to mention a field.
 function scopedAssignment(text: string, surface: string): Atom[] | 'incomplete' | undefined {
   if (surface !== 'scheduled' && surface !== 'integrations') return
   const body = text.replace(/^[你您](?=把|将|给我|帮我)/u, '').replace(start, '')
-  const match = /^((?:任务状态|状态|任务类型|类型|分类|类别).{2,16}?)(?:再)?(?:把|将)?(?:搜索词|关键[词字]|搜索框|检索词)(?:设(?:置)?[成为]|改[成为]|换成|填入|填上|输入|填)(.*)$/u.exec(body)
+  const assignment = /^((?:任务状态|状态|任务类型|类型|分类|类别).{2,16}?)(?:再)?(?:把|将)?(?:搜索词|关键[词字]|搜索框|检索词)(?:设(?:置)?[成为]|改[成为]|换成|填入|填上|输入|填)(.*)$/u.exec(body)
+  // Keep 下 in 下周/下一期. Only a full 一下 belongs to the verb.
+  // Leave longer coordinated filters for the ordinary clause splitter.
+  const match = assignment ?? /^((?:任务状态|状态|任务类型|类型|分类|类别)(?:调整?[到成为]|改[成为]|切换?[成到]|换[成到]|设(?:置)?[成为]|筛选?[成为])[\p{Script=Han}a-zA-Z]{2,5}?)(?:再)?(?:搜索(?!词|框|栏|范围|条件|内容)|搜一搜|搜(?!索)|查找|检索(?!词|框|栏))(?:一下)?(.*)$/u.exec(body)
   if (!match || glue.test(match[1]!)) return
   const field = match[1]!.replace(/^((?:任务)?(?:状态|类型)|分类|类别)筛选?[成为]/u, '$1设为')
   const facet = option(field,surface)
   const term = match[2]!
+  if (!assignment && (term.length < 2 || !facet?.exact ||
+      /算了|等一下|等等|取消|撤回|先不|还是|或者|怎么样|告诉我|停下|关掉|念一下|下吧|一下$|[啊吧呀哦嘛]$/u.test(term))) return 'incomplete'
   if (!facet || facet.cell.keep || !plainListTerm(term) || glue.test(term) ||
       /给我|帮我|看看|看一下|下吧|切换|换成|只要|不动|就行|[吗呢啦呗]$|[?？]/u.test(term))
     return 'incomplete'
@@ -338,7 +344,7 @@ function scan(raw: string, surface: string): Atom[] | 'incomplete' | undefined {
       steps.some(Boolean) &&
       clauses.some(
         (part, i) =>
-          !steps[i] && /(?:限定|限制|[改切调换][回到成]|设[为成]|只看|只显示|清[空掉除]|保留|选到)/u.test(part),
+          !steps[i] && /(?:限定|限制|[改切调换][回到成]|设[为成]|只看|只显示|清[空掉除]|保留|选到|搜|查找|检索)/u.test(part),
       )
     )
       return 'incomplete'
