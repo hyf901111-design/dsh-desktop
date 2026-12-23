@@ -311,6 +311,18 @@ function repeatedChoiceRole(first: string, second: string) {
 export function pairedControl(local: string, cloud: string) {
   if (local === cloud || local.length > 160 || cloud.length > 160) return
   if (politeChoice(local) || politeChoice(cloud)) return
+  // Punctuation inserted inside a spoken page name can split one
+  // selector. Require the entire unpunctuated command on one channel.
+  // This does not repair a verb, a label or any free-form argument.
+  if (/[。.,，]/u.test(local+cloud) && /分类|类别|页签|标签|选项卡/u.test(local) &&
+      !/[\r\n?？]/u.test(local+cloud)) {
+    const clean = (s:string) => s.normalize('NFKC').toLowerCase().replace(/ /gu,'').replace(/[。!.]$/u,'')
+    const a = clean(local), b = clean(cloud)
+    const same = (whole:string,other:string) => whole !== other && whole === other.replace(/[。,]/gu,'') &&
+      selectorFirst(whole)
+    if (same(a,b)) return local
+    if (same(b,a)) return cloud
+  }
   const role = repeatedChoiceRole(local,cloud) ?? repeatedChoiceRole(cloud,local)
   if (role) return role
   if (/[选切]/u.test(local) && /[选切]/u.test(cloud) && !/[\r\n?？]/u.test(local+cloud)) {

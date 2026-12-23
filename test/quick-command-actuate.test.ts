@@ -644,6 +644,16 @@ it('checks an explicit category here against the active list and keeps a separat
   } finally { await tasks.page.close() }
 })
 
+it('requires one intact selector when ASR punctuates a page or a public label',()=>{
+  const a='快在插件中心分类里直接点开MCP'
+  const b='快在插件。中心。分类里直接点开 MC p。'
+  expect(pairedControl(a,b)).toBe(a)
+  expect(pairedControl(b,a)).toBe(a)
+  for(const [x,y] of [[b,b],[b,a.replace('中心','中。心')],[a,b+'别动'],[a,b.replace('。','？')],
+    [a,b.replace(' MC p','应用')],[a,b.replace('点开','删')],['搜索月表','搜索月。表']])
+    expect(pairedControl(x!,y!)).toBeUndefined()
+})
+
 it('binds conversational selector instructions only to a visible option in its own list',async()=>{
   for (const [mode,field,before,after,a,b] of [
     ['integrations','category','plugins','apps','快在分类里直接点应用','快，再分类里直接点应用。'],
