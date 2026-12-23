@@ -107,12 +107,12 @@ const panelNames = { left: '左侧栏', right: '右侧屏', bottom: '底部面�
 function panelList(raw: string): Control[] | undefined {
   const text = raw.replace(/\s+/gu, '').replace(/^(?:麻烦你?|请你?|帮我|给我|把|将|先|再){0,5}/u, '')
   const tail =
-    /(?:都|一并|一块儿?|一起|同时|麻烦|给我|先|再){0,4}(收起(?:来)?|折叠(?:起来)?|收了|展开|打开)(?:一下|吧|哈|[，,。!！])*$/u.exec(
+    /(?:都|一并|一块儿?|一起|同时|麻烦|给我|先|再){0,4}(收起(?:来)?|折叠(?:起来)?|收了|展开来?|打开)(?:一下|吧|哈|[，,。!！])*$/u.exec(
       text,
     )
   if (!tail) return
   const subject = text.slice(0, tail.index)
-  const open = tail[1] === '展开' || tail[1] === '打开'
+  const open = tail[1]!.startsWith('展开') || tail[1] === '打开'
   const edges: Edge[] = []
   if (/^(?:左右)?两[侧边](?:的)?(?:边栏|栏|面板|侧栏)?$/u.test(subject)) edges.push('left', 'right')
   else {
@@ -256,11 +256,17 @@ export function observed(view: InterfaceSnapshot, target: Control): boolean | un
   return actual.tab === undefined ? undefined : actual.tab === target.tab
 }
 
-// Align only a *leading panel subject*. The complete imperative following
-// the subject must be identical in the two final readings. It is parsed by
-// the normal client grammar, which must account for every clause. Neither
-// a title, a keyword nor any later operation can be edited here.
+// Align only the panel noun. Every action and direction must match in
+// both readings and the normal grammar must account for every clause.
 function panelSubject(plain: string, noisy: string) {
+  // A single edge is explicit only if the entire request and action
+  // precede the final panel noun. Do not turn 左边来 into a subject.
+  if (/[来蓝兰拦]$/u.test(noisy) && noisy.slice(0,-1) + '栏' === plain &&
+      /^(?:请你?|(?:能不能|可不可以)?(?:帮我|给我|替我)|麻烦你?)(?:展开|收起|折叠|显示|隐藏)(?:一下|下)?[左右](?:侧边?|边)栏$/u.test(plain)) {
+    const steps = clientCommands(plain, true)
+    const target = steps?.length === 1 && steps[0]?.target
+    if (target && typeof target === 'object' && target.kind === 'panel') return plain
+  }
   // In a left/right pair the second noun may lose the final nasal.
   // One complete reading must bind both edges and verbs. The witness
   // may differ at exactly one 栏, never in direction, action or scope.

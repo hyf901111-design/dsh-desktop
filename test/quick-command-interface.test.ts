@@ -2849,6 +2849,8 @@ it('requires explicit left and right targets and both actions for a single noisy
     ['把左边栏展开右边栏收起来','把左边栏展开，右边来收起来。'],
     ['右侧栏收起左侧栏展开','右侧栏收起左侧兰展开'],
     ['把右边栏打开左边栏收起来','把右边蓝打开，左边栏收起来'],
+    ['先把右侧边栏展开来接着把左边栏收起来','先把右侧边栏展开来，接着把左边来收起来'],
+    ['左边栏收起来然后把右侧边栏展开来','左边来收起来，然后把右侧边栏展开来'],
   ] as const){
     expect(pairedPanel(words,heard),heard).toBe(words)
     expect(pairedPanel(heard,words),heard).toBe(words)
@@ -2860,6 +2862,25 @@ it('requires explicit left and right targets and both actions for a single noisy
     '把左边栏展开右边图收起来','把左边栏展开右边来收起来再发给他','我说把左边栏展开右边来收起来',
     '把左边栏展开右边来收起来？'])expect(pairedPanel(words,heard),heard).toBeUndefined()
   expect(pairedPanel('把右边栏收起来','把右边来收起来')).toBeUndefined()
+})
+
+it('requires a complete action before a single disputed sidebar ending',()=>{
+  const pair='先把左边栏收起来接着把右侧边栏展开来'
+  expect(shellChanges(pair)).toEqual([
+    {kind:'panel',panel:'left',open:false},
+    {kind:'panel',panel:'right',open:true},
+  ])
+  expect(shellChanges(pair+'着')).toBeUndefined()
+  const words='能不能帮我展开一下右侧边栏'
+  const heard=words.replace('边栏','边来')
+  expect(pairedPanel(words,heard)).toBe(words)
+  expect(pairedPanel(heard,words)).toBe(words)
+  for(const other of [heard.replace('右','左'),heard.replace('展开','收起'),heard.replace('来','别'),
+    heard+'先别动',heard+'吗',heard+'以后再说',heard+'不要',heard.replace('帮我','告诉我怎么')])
+    expect(pairedPanel(words,other),other).toBeUndefined()
+  for(const extra of ['然后打开文件','来着','，算了','以后','？'])
+    expect(pairedPanel(words+extra,heard+extra)).toBeUndefined()
+  expect(pairedPanel(heard,heard)).toBeUndefined()
 })
 
 it('requires two matching, fully parsed panel commands and preflights every target', async () => {

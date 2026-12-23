@@ -809,6 +809,14 @@ it('keeps both panel actions together through a single disputed sidebar noun',as
     t.speak('把左边栏展开右边来收起来',async()=>'把左边栏展开，右边栏收起来。')
     await vi.waitFor(()=>expect(ui.run).toHaveBeenCalledOnce())
     expect(ui.run.mock.calls[0]![0]).toMatchObject({text:full,local:full,readOnly:false})
+    const second='先把右边栏展开来接着把左侧边栏收起来'
+    t.speak(second.replace('侧边栏','侧边来'),async()=>second)
+    await vi.waitFor(()=>expect(ui.run).toHaveBeenCalledTimes(2))
+    expect(ui.run.mock.calls[1]![0]).toMatchObject({text:second,local:second,readOnly:false})
+    const polite='能不能帮我收起一下右边栏'
+    t.speak(polite,async()=>polite.replace('右边栏','右边来'))
+    await vi.waitFor(()=>expect(ui.run).toHaveBeenCalledTimes(3))
+    expect(ui.run.mock.calls[2]![0]).toMatchObject({text:polite,local:polite,readOnly:false})
     expect(t.run).not.toHaveBeenCalled()
   }finally{t.c.dispose()}
 })
