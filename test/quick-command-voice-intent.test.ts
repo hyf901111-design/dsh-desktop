@@ -6,6 +6,16 @@ import { interfaceVeto } from '../src/main/quick-command/interface-intent'
 import { CommandController } from '../src/main/quick-command/controller'
 import { choiceSequence } from '../src/main/quick-command/choice-sequence'
 
+it('compares the spoken verb before joining a public page name across an ASR comma',()=>{
+  const plain='打开计划任务选中已暂停搜索夜间告诉我有多少条'
+  const pause='打开计划，任务选中，已暂停搜索，夜间告诉我有多少条？'
+  for (const [a,b] of [[plain,pause],[pause,plain]] as const)
+    expect(choiceSequence(a,b)).toMatchObject({go:'scheduled',change:{field:'status',value:'paused'},query:'夜间',report:'count'})
+  for(const other of [pause.replace('选中','点击'),pause.replace('选中',''),pause.replace('计划','计画'),
+    pause.replace('夜间','夜，间'),pause.replace('暂停','完成'),pause.replace('选中','别选中')])
+    expect(()=>choiceSequence(other,plain),other).toThrow()
+})
+
 it('validates an explicit destination, its own filter and the remaining query as one instruction',()=>{
   for(const [text,page,field,value,query] of [
     ['顺手帮我切换到定时任务那一页，筛选已暂停的任务，再帮我搜索框填上夜间','scheduled','status','paused','夜间'],

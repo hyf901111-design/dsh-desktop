@@ -229,7 +229,7 @@ function clauses(raw: string) {
   // punctuation inside the literal search term above.
   const words = text.replace(/\s+/gu, '')
   if (find && (pageFilter(words)!==undefined || find[0].includes('列表') && assignedTab(words)!==undefined))
-    return {prefix:words, query, report:reportKind, owner}
+    return {prefix:words, spokenPrefix:words, query, report:reportKind, owner}
   const page = launch.exec(words)
   // In “切换到知识库，再点击文件资料”, the first switch navigates.
   // Only translate a selection verb in the part after the destination.
@@ -239,7 +239,7 @@ function clauses(raw: string) {
     .replace(/(?:帮我|给我|请你?)(?=点|按下)/u, '')
     .replace(/((?:点击|点按|点|按下)(?:一下|下)?)[，,]/u, '$1')
     .replace(/分类$/u, '标签')
-  return { prefix, query, report: reportKind, owner }
+  return { prefix, spokenPrefix:words, query, report: reportKind, owner }
 }
 
 // Distinguish a closed imperative followed by a readback from the
@@ -471,8 +471,10 @@ export function choiceSequence(text: string, local?: string): Sequence | undefin
     // Only the public controls can lose a comma. Never merge the literal
     // itself, add a missing verb or combine this with another correction.
     const known = first ? a : b, other = first ? b : a
+    // A split inside the page name can make only one parser turn 选中
+    // into 点击. Compare what was said before either verb was mapped.
     if (!selection(known.prefix)?.go || a.query !== b.query || a.owner !== b.owner ||
-        known.prefix.replace(/[，,]/gu,'') !== other.prefix.replace(/[，,]/gu,''))
+        known.spokenPrefix.replace(/[，,]/gu,'') !== other.spokenPrefix.replace(/[，,]/gu,''))
       throw Error('未核实相同的页面、选项和搜索条件，未操作')
     other.prefix = known.prefix
   }
