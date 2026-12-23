@@ -1066,6 +1066,81 @@ it('binds a here or current list qualifier to the filter just selected and rejec
   } finally {await page.close()}
 })
 
+it('checks the destination list before accepting two equal but ambiguous spoken search terms',async()=>{
+  const {page,probe,navigate,state,interpret}=await fixture()
+  try {
+    const binding={mode:'scheduled',ownerAccountId:'A',sessionId:'B',generation:'G'}
+    const port={current:()=>binding,acquire:vi.fn()}
+    const client=new ClientInterface(probe,navigate,()=>true,interpret,port)
+    const run=(text:string,local=text)=>client.run({text,local,binding},new AbortController().signal,vi.fn())
+    const input=page.locator('.st-search input')
+    const phrase='然后选一下已完成那一栏然后在这里搜一下轻点'
+    const cloud='然后选一下，已完成那一栏，然后在这里搜一下，轻点。'
+    await run('点击已开启按钮')
+    expect((await state()).filter).toBe('enabled')
+    navigate.mockClear()
+    probe.mockClear()
+    await expect(run(cloud,phrase)).rejects.toThrow(/1「轻点」.*2「清点」/u)
+    expect(probe.mock.calls.some(([req])=>req.change)).toBe(false)
+    expect((await state()).filter).toBe('enabled')
+    expect(await input.inputValue()).toBe('')
+    await expect(run('用第二个','用第一个')).rejects.toThrow()
+    await expect(run(phrase)).rejects.toThrow(/清点/u)
+    await probe({})
+    await expect(run('用第二个')).rejects.toThrow()
+    expect(await input.inputValue()).toBe('')
+    // After the stale attempt, 这里 would refer to unconfirmed results.
+    await expect(run(phrase)).rejects.toThrow()
+    await expect(run('点击已完成标签再搜轻点')).rejects.toThrow(/清点/u)
+    expect(await run('用第二个')).toMatch(/所选的「清点」.*已完成/u)
+    expect(await input.inputValue()).toBe('清点')
+    expect(await page.locator('.st-task-title strong').allTextContents()).toEqual(['展厅清点'])
+    await expect(run('点击已暂停按钮再搜页间')).rejects.toThrow(/1「页间」.*2「夜间」/u)
+    expect(await input.inputValue()).toBe('清点')
+    await run('用第一个')
+    expect(await input.inputValue()).toBe('页间')
+    expect((await state()).filter).toBe('paused')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(interpret).not.toHaveBeenCalled()
+  } finally {await page.close()}
+})
+
+it('resolves literal searches only against the requested scope and preserves explicit zero results',async()=>{
+  const {page,probe,navigate,state,interpret}=await fixture()
+  try {
+    const binding={mode:'scheduled',ownerAccountId:'A',sessionId:'B',generation:'G'}
+    const client=new ClientInterface(probe,navigate,()=>true,interpret,{current:()=>binding,acquire:vi.fn()})
+    const run=(text:string,local=text)=>client.run({text,local,binding},new AbortController().signal,vi.fn())
+    const input=page.locator('.st-search input')
+    await expect(run('在这里搜一下轻点')).rejects.toThrow(/1「轻点」.*2「清点」/u)
+    expect(await input.inputValue()).toBe('')
+    await run('用第二个')
+    expect(await input.inputValue()).toBe('清点')
+    await run('搜索“轻点”')
+    expect(await input.inputValue()).toBe('轻点')
+    await run('点击已开启标签，再搜轻点')
+    expect((await state()).filter).toBe('enabled')
+    expect(await input.inputValue()).toBe('轻点')
+    await run('点击已完成标签，再搜当月')
+    expect(await input.inputValue()).toBe('当月')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
+it('offers a homophone from the target plugin category without clicking it first',async()=>{
+  const {page,probe,navigate,interpret}=await fixture('integrations')
+  try {
+    const binding={mode:'integrations',ownerAccountId:'A',sessionId:'B',generation:'G'}
+    const client=new ClientInterface(probe,navigate,()=>true,interpret,{current:()=>binding,acquire:vi.fn()})
+    const run=(text:string)=>client.run({text,local:text,binding},new AbortController().signal,vi.fn())
+    await expect(run('点技能分类，然后搜博客')).rejects.toThrow(/1「博客」.*2「播客」/u)
+    expect(probe.mock.calls.some(([req])=>req.change)).toBe(false)
+    await run('用第二个')
+    expect(await page.locator('.ig-tabs [aria-selected=true]').getAttribute('data-tab')).toBe('skills')
+    expect((await probe({})).facts.names).toContain('播客剪辑')
+  } finally {await page.close()}
+})
+
 it('lets the speaker resolve a search homophone without granting a click on a stale page', async () => {
   const { page, probe, navigate, interpret } = await fixture('integrations')
   const binding = {mode:'integrations', ownerAccountId:'A', sessionId:'B', generation:'G'}

@@ -336,11 +336,11 @@ export class ClientInterface {
     }
     const sequence=choiceSequence(text,local)
     if(sequence){
-      if(request.readOnly || inspection || (request.confirmed && (request.confirmed.field!=='list.query'||!sequence.alternative)))
+      if(request.readOnly || inspection || (request.confirmed && request.confirmed.field!=='list.query'))
         throw Error(rejected)
       progress('正在核对页面和筛选条件')
       const selection=request.confirmed?.field==='list.query'?request.confirmed:undefined
-      const initial=await this.probe(selection?{token:selection.revision}:{},signal)
+      let initial=await this.probe(selection?{token:selection.revision}:{},signal)
       check()
       if(!initial.token || initial.busy || modals.has(initial.surface) || (request.binding && !matchesOrigin(request.binding.mode,initial.surface)))throw Error(blocked)
       if(this.port && !sameBinding(request.binding,this.port.current()))throw Error(blocked)
@@ -373,6 +373,14 @@ export class ClientInterface {
       if(query!==undefined)batch.push({field:'search',value:query})
       const steps:InterfaceStep[]=go&&(surface!==initial.surface||sequence.rail)?[{go},...batch]:batch
       fieldScope(initial,steps)
+      // Both recognizers can agree on a homophone of a visible name.
+      // Keep the proposed spelling separate from the utterance and
+      // ask before changing even the first filter on the bound page.
+      if (!alternative && query && steps===batch && !files && request.binding && this.port) {
+        initial=await groundQuery(request,batch,initial,this.probe,signal,check,true)
+        check()
+        if (!sameBinding(request.binding,this.port.current())) throw Error(blocked)
+      } else if (!alternative && selection) throw Error(rejected)
       this.retained=undefined
       const {view,completed}=await this.applySteps(initial,request,steps,report?[report]:[],signal,check,{batch,sequence:true,rail:sequence.rail})
       if(view.surface!==surface || view.busy)throw Error(blocked)
@@ -473,7 +481,7 @@ export class ClientInterface {
       else if (plan?.expectedQuery) plan.expectedQuery = this.retained.expected(request, plan.expectedQuery)
     }
     const batch=plan?.steps
-    if(batch||request.confirmed?.field==='list.query')view=await groundQuery(request,batch,view,this.probe,signal,check)
+    if(batch)view=await groundQuery(request,batch,view,this.probe,signal,check)
     const verify=batch&&batchWitness(batch,view)
     if (!batch && !inspection && (!request.binding || request.binding.mode === view.surface)) {
       const named=inspectHiddenName(view,text,local,this.probe,signal)
@@ -660,6 +668,14 @@ export class ClientInterface {
       }
     }
     fieldScope(view,steps)
+    const singleSearch = !batch && !program && steps.length===1 && steps[0] && 'field' in steps[0] &&
+      steps[0].field==='search' && steps[0].value && (view.surface==='scheduled' || view.surface==='integrations') &&
+      request.binding?.mode===view.surface && request.local && this.port ? [steps[0]] : undefined
+    if (singleSearch) {
+      view=await groundQuery(request,singleSearch,view,this.probe,signal,check,true)
+      check()
+      if (!sameBinding(request.binding,this.port?.current())) throw Error(blocked)
+    } else if (!batch && request.confirmed?.field==='list.query') throw Error(rejected)
     // A previously protected search belongs to its own tab. Do not claim
     // a clear on the active empty field fulfilled a cross-tab request.
     if (view.surface==='integrations' && view.retainedSearchTabs?.length &&
@@ -693,7 +709,7 @@ export class ClientInterface {
     )
       throw Error('左侧会话显示方式当前不可核实，未调整布局')
     const applied=await this.applySteps(view,request,steps,facts,signal,check,{
-      program,batch,verify,expectedQuery:plan?.expectedQuery,watchSearch:!!slot?.listReceipt,
+      program,batch:batch ?? singleSearch,verify,expectedQuery:plan?.expectedQuery,watchSearch:!!slot?.listReceipt,
     })
     view=applied.view
     const {completed,beforeSearch}=applied

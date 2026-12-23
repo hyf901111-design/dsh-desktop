@@ -39,10 +39,10 @@ function alternative(word: string, names: string[]) {
   return [...choices][0]
 }
 
-function infer(word: string, group: InterfaceList | undefined) {
+function infer(word: string, group: InterfaceList | undefined, literalOnly: boolean) {
   const measure = /^(\p{Script=Han})(?:这个|这一个|那一个|那个)?字$/u.exec(word)
   const content = /^(\p{Script=Han}{2,10})的(?:内容|相关内容)$/u.exec(word)
-  const noun = measure?.[1] ?? content?.[1]
+  const noun = literalOnly ? undefined : measure?.[1] ?? content?.[1]
   if (!group || group.count !== group.names.length || group.count > 120 || group.names.some((n) => !n)) {
     if (noun) throw Error(uncertain)
     return { term: word }
@@ -61,6 +61,16 @@ function infer(word: string, group: InterfaceList | undefined) {
   return { term, other: matches(term) ? undefined : alternative(term, group.names) }
 }
 
+// The search replaces the old input and runs *after* the new filters.
+// Use the exact target group. Never suggest an item hidden by a filter
+// that the user kept, or extrapolate from six names on a longer list.
+function taskScope(steps: InterfaceChange[], view: InterfaceSnapshot) {
+  const value = (field: 'status'|'type') => steps.find(s=>s.field===field)?.value ?? view.selected?.[field]
+  const status=value('status'), type=value('type')
+  if (!status || !type || !view.fields.status?.includes(status) || !view.fields.type?.includes(type)) return
+  return [status,type].filter(s=>s!=='all').join('.') || 'results'
+}
+
 // Resolve a scoped search *before* changing categories. The ordinary
 // client token still guards the write. A later spoken choice must reacquire
 // the same revision and re-derive both candidates from current evidence.
@@ -71,6 +81,7 @@ export async function groundQuery(
   probe: InterfaceProbe,
   signal: AbortSignal,
   check: () => void,
+  literalOnly = false,
 ) {
   const answer = request.confirmed?.field === 'list.query' ? request.confirmed : undefined
   const search = steps?.find((step) => step.field === 'search')
@@ -80,6 +91,7 @@ export async function groundQuery(
     request.readOnly ||
     !request.local ||
     !request.binding ||
+    (literalOnly && (!request.text.includes(search.value) || !request.local.includes(search.value))) ||
     explicit.test(request.text) ||
     explicit.test(request.local) ||
     view.busy ||
@@ -103,8 +115,22 @@ export async function groundQuery(
       throw Error(uncertain)
     view = updated
     group = view.categoryPreview?.id === category.value ? view.categoryPreview.results : undefined
+  } else if (view.surface === 'scheduled' && view.taskTotals) {
+    const key = taskScope(steps,view)
+    const count = key && Object.hasOwn(view.taskTotals,key) ? view.taskTotals[key] : undefined
+    group = key ? view.groups?.[key] : undefined
+    if (count === undefined || count > 6 || count === 0) group = undefined
+    else if (key && group?.count !== count) {
+      const next = await probe({token:view.token,readTaskGroup:key},signal)
+      check()
+      if (next.surface !== view.surface || next.busy || next.selected?.status !== view.selected?.status ||
+          next.selected?.type !== view.selected?.type || next.taskPreview?.key !== key ||
+          next.taskPreview.results.count !== count) throw Error(uncertain)
+      view = next
+      group = next.taskPreview.results
+    }
   }
-  const { term, other } = infer(word, group)
+  const { term, other } = infer(word, group, literalOnly)
   if (answer && (!other || ![term, other].includes(answer.term))) throw Error(uncertain)
   if (other && !answer) {
     assertSearchLiteral(other)
