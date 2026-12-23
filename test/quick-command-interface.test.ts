@@ -789,6 +789,32 @@ it('releases the command queue after cancellation even when an interpreter stall
   expect(probe).toHaveBeenCalledOnce()
   expect(navigate).not.toHaveBeenCalled()
 })
+it('requires a literal witness for each word of a jointly verified pair of public selectors',async()=>{
+  const {page,run,get,state}=await fixture()
+  try {
+    const a='请你任务状态改为已暂停，然后把任务类型选成组建任务。'
+    const b='请你任务状态改为已暂停然后把任务类型选乘组件任务'
+    const before=await get({})
+    for (const [x,y] of [
+      [a,a],[b,b],[a,b.replace('组件','组建')],[a,b.replace('已暂停','已完成')],
+      [a,b+'别改了'],[a,b+'？'],[a,'请你任务状态改为已暂停'],[a,b.replace('选乘','删除')],
+      ['转述他说'+a,'转述他说'+b],['搜索'+a,'搜索'+b],
+      [a.replace('状态','类型'),b.replace('状态','类型')],
+      [a.replace('然后','然后别'),b.replace('然后','然后别')],
+      [a.replace('。','，'),b]
+    ] as const) {
+      await run(x,y).catch(()=>{})
+      expect((await get({})).selected,x+' / '+y).toEqual(before.selected)
+    }
+    await run(a,b)
+    expect((await get({})).selected).toMatchObject({status:'paused',type:'component'})
+    await run('类型设成组件任务，状态筛出来已完成。','类型设成组件任务状态筛出来已完成')
+    expect((await get({})).selected).toMatchObject({status:'completed',type:'component'})
+    await run('任务类型设成组件任务状态塞出来已开启','任务类型设成组建任务状态筛出来已开启')
+    expect((await get({})).selected).toMatchObject({status:'enabled',type:'component'})
+    expect(await state()).toMatchObject({violations:[]})
+  }finally{await page.close()}
+})
 it('checks repeated and elliptical task filter assignments without turning a question into an edit',async()=>{
   const {page,run,get,state}=await fixture()
   try{

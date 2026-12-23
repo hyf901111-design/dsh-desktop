@@ -591,6 +591,11 @@ function assignmentEcho(raw:string,local:string,surface:string,authoritative?:Re
   return echo?.exact?echo:undefined
 }
 
+const taskSelector = /(状态|类型)(?:这[里儿]|那[里儿])?(筛选?(?:[成为]|出来)|切换?[成到为回]|改[成为到]|换[成到]|调整?[到为成]|设(?:置)?[为成]|选[成到择]?)/u
+const spokenSelector = new RegExp(
+  '^(?:请你?|麻烦你?|劳驾|替我|给我|帮我|先|现在|顺手|帮忙){0,4}(?:把|将)?(?:任务)?' + taskSelector.source + '?', 'u',
+)
+
 // A repeated verb may disappear between two named selector assignments.
 // Both transcripts must retain the two field names and their literal
 // values in the same order. At least one must contain *every* verb.
@@ -605,7 +610,7 @@ function spokenTaskAssignment(raw:string, strict = false) {
   let complete=true
   while(text && cells.length<2){
     if(cells.length)text=text.replace(/^(?:然后再?|接着|再|同时|并且)/u,'')
-    const hit=/^(?:请你?|麻烦你?|劳驾|替我|给我|帮我|先|现在|顺手|帮忙){0,4}(?:把|将)?(?:任务)?(状态|类型)(?:这[里儿]|那[里儿])?(筛选?[成为]|切换?[成到为回]|改[成为到]|换[成到]|调整?[到为成]|设(?:置)?[为成]|选[成到择]?)?/u.exec(text)
+    const hit=spokenSelector.exec(text)
     if(!hit||((strict||!cells.length)&&!hit[2]))return
     const field=hit[1]==='状态'?'status':'type'
     // A pause can disappear in “状态选全部，类型选…”. Only the active
@@ -625,9 +630,43 @@ export function literalTaskAssignments(raw:string) {
   return spokenTaskAssignment(raw,true)?.cells
 }
 
+// Two final readings can have complementary spelling errors. Every
+// corrected character must be present verbatim at the same offset in the
+// peer. Consume both named selectors, including their verbs, to the end.
+// This is never evidence for a partial result, a search or a task action.
+function pairedTaskSelectors(raw: string, local: string): Reading | undefined {
+  const compact = (s: string) => s.replace(/[ ，,]/gu, '').replace(/[。.!！]$/u, '')
+  if ([raw, local].some(s => s.length > 88 || /[\r\n?？]|[，,]\s*$/u.test(s))) return
+  const a = compact(raw), b = compact(local)
+  if (a === b || a.length !== b.length) return
+  const align = (s: string) => s
+    .replace(/(选|设|设置|改|换|调|调整|切|切换|筛|筛选)乘/gu, '$1成')
+    .replace(/塞出来/gu, '筛出来')
+    .replace(/组建任务/gu, '组件任务')
+  const text = align(a)
+  if (text !== align(b) || text.split('').some((c, i) => c !== a[i] && c !== b[i])) return
+  const cells = literalTaskAssignments(text)
+  if (cells?.length === 2) return { cells, exact: false, report: '' }
+}
+
+// A bag of labels can appear to match a valid filter combination even
+// when the speaker named the wrong field. Do not let that fall through
+// to the looser, implicit "只看…" path.
+const namedTaskValue = new RegExp(taskSelector.source + '(已开启|已暂停|已完成|组[件建]任务|全局任务)', 'gu')
+function mismatchedTaskField(text: string) {
+  for (const [, field, , value] of text.matchAll(namedTaskValue)) {
+    if ((field === '状态') !== value!.startsWith('已')) return true
+  }
+  return false
+}
+
 export function viewForm(raw: string, local: string | undefined, surface: string) {
   const a = parse(raw, surface)
   const b = local ? parse(local, surface) ?? assignmentEcho(raw,local,surface,a) : a
+  if (surface === 'scheduled' && local && (!a || !b || (!a.exact && !b.exact))) {
+    const paired = pairedTaskSelectors(raw, local)
+    if (paired) return paired
+  }
   if(surface==='scheduled' && local && (!a||!b)) {
     const first=spokenTaskAssignment(raw), other=spokenTaskAssignment(local)
     if(first||other) {
@@ -645,7 +684,7 @@ export function viewForm(raw: string, local: string | undefined, surface: string
         .replace(fillers, '')
         .replace(/[。!！]+$/u, '')
       return (
-        (surface === 'scheduled' && !!replacement(head)) ||
+        (surface === 'scheduled' && (!!replacement(head) || mismatchedTaskField(head))) ||
         (surface !== 'integrations' && jointSelection.test(head)) ||
         (surface === 'knowledge' && (formatAndSource.test(head) || s.length <= 125 && directFilter(s,knowledge)==='unbound'))
       )
