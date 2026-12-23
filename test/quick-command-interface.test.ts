@@ -1902,6 +1902,37 @@ it('treats category as a visible control, keeps row names as data and supports a
   }finally{await page.close()}
 })
 
+it('uses a spoken page as a precondition for panel actions without navigating to it',async()=>{
+  const view=snapshot()
+  view.shell={left:true,right:true,bottom:false,tab:'work',recent:false}
+  const navigate=vi.fn(async (target:import('../src/main/quick-command/interface-intent').InterfaceNavigation)=>{
+    if (typeof target==='string'||target.kind!=='panel')throw Error('unexpected navigation')
+    view.shell![target.panel]=target.open
+    view.facts[target.panel]=target.panel+(target.open?'已展开':'已收起')
+  })
+  const ui=new ClientInterface(async()=>structuredClone(view),navigate,()=>true)
+  const run=(text:string,local=text,readOnly=false)=>ui.run({text,local,readOnly},new AbortController().signal,vi.fn())
+  const body='把左侧边栏收起来现在开着定时任务'
+  for(const peer of [body.replace('定时任务','插件中心'),body.replace('左','右'),body+'先别动',body+'然后打开表格']){
+    await expect(run(body,peer),peer).rejects.toThrow()
+  }
+  for(const text of ['在知识库里把左侧栏收起来','定时任务的左侧栏收起来了吗','同事说'+body,
+    '定时任务的左侧栏收起来了','任务列表的左侧栏收了','定时任务的左侧栏展开过了',
+    '任务列表的右侧栏怎么展开','定时任务里的左侧栏收起然后展开左侧栏','定时任务的左右两侧边栏都打开了吗']){
+    await run(text).catch(()=>{})
+    expect(navigate,text).not.toHaveBeenCalled()
+  }
+  await run(body,body,true).catch(()=>{})
+  expect(navigate).not.toHaveBeenCalled()
+  await run('把左侧边栏收起来，现在开着定时任务。',body.replace('左侧','左侧侧'))
+  expect(view.shell.left).toBe(false)
+  await run('任务列表这边，左边栏给我展开，右边栏收起来，行吗？','任务列表这边左边栏给我展开右边栏收起来行吗')
+  expect(view.shell).toMatchObject({left:true,right:false})
+  await run('定时任务的左侧和右侧边栏都显示一下')
+  expect(view.shell).toMatchObject({left:true,right:true})
+  expect(navigate.mock.calls.every(([t])=>typeof t!=='string'&&t.kind==='panel')).toBe(true)
+})
+
 it('binds independent shell commands and readbacks to the client, without treating a description as an action',async()=>{
   let home:InterfaceSnapshot={surface:'home',token:'one',fields:{},shell:{left:true,right:true,bottom:false,recent:true,tab:'work'},facts:{
     left:'左侧栏已展开',right:'右侧屏已展开',bottom:'底部面板已收起',order:'会话按最近使用显示',tab:'右侧当前页签为工作'

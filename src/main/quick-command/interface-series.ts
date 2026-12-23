@@ -194,6 +194,46 @@ export function shellSequence(text: string) {
   return { targets, report: turn?.report ?? '', conflicts }
 }
 
+const pageNames = new Map([
+  ['定时任务','scheduled'], ['任务列表','scheduled'], ['插件中心','integrations'], ['知识库','knowledge'],
+  ['工作首页','home'], ['研究看板','research'],
+])
+const pagePattern = [...pageNames.keys()].join('|')
+const beforePanels = new RegExp('^(?:请你?|帮我|麻烦你?)?(?:在)?(' + pagePattern +
+  ')(?:页面?|列表)?(?:这边|里(?:面)?|的|上)[，,]?', 'u')
+const afterPanels = new RegExp('[，,]?(?:我)?(?:现在|当前)(?:在|开着|打开的是)(' + pagePattern + ')(?:页面?)?$', 'u')
+
+// “在知识库里” is a constraint, not a step to open the library. Only
+// accept a complete panel program. A read, a tab or a second unrelated
+// instruction cannot be turned into a visibility action.
+export function panelScope(raw:string){
+  if(raw.length>84||!/[左右底]/u.test(raw)||!/(?:边栏|侧栏|侧屏|面板|抽屉)/u.test(raw))return
+  const words=raw.trim().replace(/ /gu,'').replace(/[。!！]$/u,'')
+  const start=beforePanels.exec(words)
+  const end=afterPanels.exec(words)
+  const page=start?.[1]??end?.[1]
+  if(!page)return
+  const clause=start?words.slice(start[0].length):words.slice(0,end!.index)
+  return {scope:pageNames.get(page)!,clause,ambiguous:!!(start&&end)}
+}
+
+export function pagePanels(raw:string){
+  const context=panelScope(raw)
+  if(!context||context.ambiguous)return
+  const {scope,clause}=context
+  const body=clause.replace(/[，,]?(?:行吗|好吗|可以吗)[?？]?$/u,'')
+    .replace(/([左右])侧侧边栏/gu,'$1侧边栏')
+    .replace(/([左右](?:侧边?栏|边栏|面板))[，,]?快显出来/gu,'$1显示出来')
+  if((body.includes('了') && !(/(?:给我|帮我|把|将)/u.test(body)&&/收了[，,]?(?:行吗|好吗|可以吗)[?？]?$/u.test(clause))) ||
+     /[?？吗呢没不别说想问]|知道|已经|怎么|是否|如果|告诉|当前|之前|刚才|还是|算了|取消|等下|确认|要是|建议|时候|为什么|可以|[“”"「」]/u.test(body))return
+  const series=shellSequence(body)
+  if(series?.conflicts||series?.report)return
+  const targets=series?.targets??clientCommands(body,true)?.map(s=>s.target)
+  if(!targets?.length || targets.length>3 || !targets.every(shellControl) ||
+     !targets.every(t=>t.kind==='panel') || new Set(targets.map(t=>t.panel)).size!==targets.length)return
+  return {scope,actions:targets,keep:[]}
+}
+
 // Match the typed observation made by the renderer. Do not parse a
 // localized receipt or assume a navigation callback changed the screen.
 export function observed(view: InterfaceSnapshot, target: Control): boolean | undefined {

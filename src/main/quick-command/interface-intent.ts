@@ -6,7 +6,7 @@ import { batchCandidate } from './interface-batch'
 import { usageQuestion, type UsageTarget } from './interface-usage'
 import { listCorrection, correctionApplies } from './list-correction'
 import { panelPhrase } from './interface-panel'
-import { shellSequence } from './interface-series'
+import { panelScope, shellSequence } from './interface-series'
 import { analysisCandidate } from './interface-analysis'
 import { controlCandidate } from './interface-controls'
 import { routedChoice } from './interface-activation'
@@ -360,6 +360,13 @@ export function interfacePlan(text:string,view:InterfaceSnapshot):InterfacePlan{
     return {steps:view.surface===surface?[route.change]:[{go:route.go},route.change],facts:[]}
   }
   const layout=layoutProgram(text)
+  const scoped=panelScope(text)
+  if(scoped){
+    if(scoped.ambiguous || scoped.scope!==view.surface)throw Error('当前页面与提到的页面不同，未调整面板')
+    // Do not let a past-tense statement or unsupported clause reach
+    // the permissive one-panel fallback below.
+    if(layout?.scope!==scoped.scope)return {steps:[],facts:factsFor(text,view)}
+  }
   if(layout)return {steps:layout.actions.map(go=>({go})),facts:[]}
   const observation=shellFacts(text)
   if(observation)return {steps:[],facts:observation}
