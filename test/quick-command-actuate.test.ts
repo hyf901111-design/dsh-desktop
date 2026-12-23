@@ -248,3 +248,80 @@ it('never uses phonetic agreement to invent a control, page, area, click verb or
     '进入插件中心在点技能标签', '打开插件中心在看技能标签', '打开定时任务在点技能标签','打开插件中心在点技能标签算了'])
     expect(pairedControl(changed, routed), changed).toBeUndefined()
 })
+
+it('resolves the entire request before leaving, then reads only the selected and searched results', async () => {
+  const { page, run, state, probe, navigate, interpret } = await fixture('knowledge')
+  try {
+    const reply = await run('打开定时任务，点击已暂停标签，搜晨报，再告诉我名字。', '打开定时任务点以暂停再搜索晨报然后告诉我名称')
+    expect(reply).toMatch(/已暂停.*1 条.*东区晨报/u)
+    expect(reply).not.toContain('西区晨报')
+    expect((await probe({})).selected?.status).toBe('paused')
+    expect(await page.locator('.st-search input').inputValue()).toBe('晨报')
+    const tools = await run('去插件中心帮我点一下技能选项卡，搜排版，然后告诉我有哪些')
+    expect(tools).toMatch(/技能.*2 项.*手册排版.*图文排版/u)
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('排版')
+    expect(navigate.mock.calls.map(([target]) => target)).toEqual(['scheduled', 'plugin'])
+    expect(await state()).toMatchObject({ text: '保留原稿', focus: 'draft', violations: [] })
+    expect(interpret).not.toHaveBeenCalled()
+  } finally { await page.close() }
+})
+
+it('does not drop a leading click or retain row names after a new selection', async () => {
+  const { page, run, state, probe, navigate, interpret } = await fixture()
+  try {
+    expect(await run('点击已暂停在搜索晨报')).toMatch(/已暂停.*1 条/u)
+    expect((await probe({})).groups?.results?.names).toEqual(['东区晨报'])
+    expect(await run('点击已开启，再告诉我结果的名字')).toMatch(/已开启.*西区晨报/u)
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({ text: '保留原稿', focus: 'draft', violations: [] })
+    expect(interpret).not.toHaveBeenCalled()
+  } finally { await page.close() }
+})
+
+it('declines a partial, conditional or disputed program before the first click, including a literal mismatch', async () => {
+  const { page, run, state, probe, navigate, interpret } = await fixture()
+  try {
+    const before = await probe({})
+    for (const phrase of [
+      '点击已暂停然后搜', '点击已暂停搜索晨报再点已完成', '点击已暂停搜索晨报再退出', '点击已暂停搜索晨报还是夜报',
+      '点技能标签搜索翻译', '打开插件中心点击技能搜索翻译再开通所有插件', '打开定时任务选中已暂停标签再搜晨报然后',
+      '打开插件中心点技能然后帮我搜', '打开定时任务选中已开启然后删除全部', '如果打开插件中心点技能搜排版会怎样',
+      '打开插件中心点技能搜排版算了', '点击已暂停再搜晨报然后告诉我所有任务的名字', '打开知识库点文件资料再搜晨报',
+    ]) await expect(run(phrase), phrase).rejects.toThrow()
+    const task = '打开定时任务点击已暂停标签搜晨报再告诉我名字'
+    for (const other of ['打开定时任务搜索晨报再告诉我名字', '打开定时任务点已暂停', task.replace('晨报', '尘暴'),
+      task.replace('暂停', '完成'), task.replace('点击', '点机'), task.replace('名字', '有几条'), task.replace('再告诉我名字', '')])
+      await expect(run(task, other), other).rejects.toThrow()
+    await expect(run(task, task, Date.now(), true)).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(interpret).not.toHaveBeenCalled()
+    expect(probe.mock.calls.some(([req]) => req.change)).toBe(false)
+    expect((await probe({})).selected).toEqual(before.selected)
+    expect(await state()).toMatchObject({ text: '保留原稿', focus: 'draft', violations: [] })
+  } finally { await page.close() }
+})
+
+it('lets the speaker resolve a search homophone without granting a click on a stale page', async () => {
+  const { page, probe, navigate, interpret } = await fixture('integrations')
+  const binding = {mode:'integrations', ownerAccountId:'A', sessionId:'B', generation:'G'}
+  const port = { current: () => binding, acquire: vi.fn() }
+  const client = new ClientInterface(probe, navigate, () => true, interpret, port)
+  const run = (text:string, local=text) => client.run({text, local, binding}, new AbortController().signal, vi.fn())
+  const first = '打开定时任务点已暂停搜晨报再告诉我名字'
+  const second = '打开定时任务点已暂停搜尘暴再告诉我名字'
+  try {
+    await expect(run(first, second)).rejects.toThrow(/1「晨报」.*2「尘暴」/u)
+    expect(client.acceptsChoice('用第一个')).toBe(true)
+    await expect(run('用第一个','用第二个')).rejects.toThrow()
+    await expect(run(first, second)).rejects.toThrow(/有两种听法/u)
+    await probe({}) // a different observation invalidates the old anchor
+    await expect(run('用第一个')).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(probe.mock.calls.some(([req]) => req.change)).toBe(false)
+    await expect(run(second, first)).rejects.toThrow(/1「尘暴」.*2「晨报」/u)
+    expect(await run('用第二个')).toMatch(/已按所选的「晨报」搜索.*已暂停.*东区晨报/u)
+    expect(await page.locator('.st-search input').inputValue()).toBe('晨报')
+    expect(navigate).toHaveBeenCalledTimes(1)
+    expect(interpret).not.toHaveBeenCalled()
+  } finally { await page.close() }
+})

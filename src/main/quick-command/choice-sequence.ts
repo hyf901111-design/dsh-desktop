@@ -1,0 +1,84 @@
+import { LiteralQuestion } from './literal-question'
+import type { InterfaceChange } from '../../shared/command-interface'
+import { controlIntent, pairedControl, routedChoice } from './interface-activation'
+import { plainListTerm } from './interface-batch'
+
+type Target = 'scheduled' | 'plugin' | 'knowledge'
+type Selection = { go?: Target; change: InterfaceChange }
+type Sequence = Selection & { query?: string; alternative?: string; report?: 'names' | 'count' }
+
+// Only fixed, reversible choices have this grammar. Never interpret a
+// suffix as a new command if the preceding click could not be resolved.
+const select = /(?:点(?!开)|按下|选中|切换?到)/u
+const current = /^(?:(?:请你?|帮我|麻烦你?|给我|你|现在|再|先|就)[，,]?){0,5}(?:点(?!开)|按下|选中)/u
+const launch = /(?:定时任务|计划任务|任务中心|插件中心|知识库)/u
+const report = /(?:[，,。；;]?(?:然后|接着|并且|再|在|并)?[，,]?)(?:给我|帮我)?(?:告诉我|报一下|报下|念一下|念出|读出|列出|说一下)(?:(?:结果|这几(?:个|条|项)(?:任务|工具)?|它们|当前列表)的?)?(名字|名称|有哪些|有哪几[个条项]|(?:一共|总共)?有?(?:几[个条项]|多少[个条项]?)|总数|数量)[?？]?$/u
+const search = /[，,。；;]?(?:然后|接着|并且|再|在|并)?[，,]?(?:帮我|给我)?(?:搜索|搜一搜|搜|查找|检索)(?:一下|下)?[、，,]?/u
+const extra = /还是|或者|并且|接着|顺便|以及|告诉|说一|报一|念一|列出|读出|帮我|给我|退出|取消|停止|关闭|关掉|启用|停用|点按|再点|切换|恢复|执行|接下来|[吗呢吧]$/u
+
+export function sequenceCandidate(raw: string) {
+  if (raw.length > 160 || !select.test(raw)) return false
+  const s = raw.replace(/\s+/gu, '')
+  if (current.test(s)) return /搜|查找|检索|告诉我|报一|念一|念出|读出|列出|说一/u.test(s)
+  const page = launch.exec(s)
+  if (!page) return false
+  const tail = s.slice(page.index + page[0].length)
+  // A noun like “清点” inside a title or search word is not a click.
+  return /^(?:打开)?(?:之后|以后|后)?[，,。；;]?(?:然后|接着|并且|再|在|并)?[，,]?(?:帮我|给我|请你?)?(?:点(?!开)|按下|选中|切换?到.+(?:搜|检索|查找))/u.test(tail)
+}
+
+function selection(prefix: string): Selection | undefined {
+  if (current.test(prefix)) {
+    const lookup = controlIntent(prefix)
+    if (!lookup || !('names' in lookup) || (lookup.area && lookup.area !== 'center')) return
+    const names = lookup.names.filter(name => /^(?:category|status)\./u.test(name))
+    if (names.length !== 1) return
+    const [field, value] = names[0]!.split('.')
+    return { change: {field, value} as InterfaceChange }
+  }
+  return routedChoice(prefix) ?? undefined
+}
+
+function clauses(raw: string) {
+  if (/[\r\n]/u.test(raw)) return
+  let text = raw.trim().replace(/[。！!]$/u, '').trim()
+  const answer = report.exec(text)
+  const reportKind: Sequence['report'] = answer ? (/名|哪/u.test(answer[1]!) ? 'names' : 'count') : undefined
+  if (answer) text = text.slice(0, answer.index).trim()
+  const find = search.exec(text)
+  let query: string | undefined
+  if (find) {
+    query = text.slice(find.index + find[0].length).trim()
+    if (!plainListTerm(query) || extra.test(query)) return
+    text = text.slice(0, find.index).trim()
+  }
+  // Punctuation around a verb is optional. Never fold whitespace or
+  // punctuation inside the literal search term above.
+  const prefix = text.replace(/\s+/gu, '')
+    .replace(/(?:帮我|给我|请你?)?(?:切换?到|选中)(?=.+)/u, '点击')
+    .replace(/(?:帮我|给我|请你?)(?=点|按下)/u, '')
+    .replace(/(点击|点按|点|按下)(?:一下|下)?[，,]/u, '$1')
+    .replace(/分类$/u, '标签')
+  return { prefix, query, report: reportKind }
+}
+
+// Undefined means the ordinary planner owns this phrase. Once either
+// transcript describes a sequence, never drop back to a partial plan.
+export function choiceSequence(text: string, local?: string): Sequence | undefined {
+  const first = sequenceCandidate(text)
+  const second = local === undefined ? first : sequenceCandidate(local)
+  if (!first && !second) return
+  const a = first && clauses(text)
+  const b = local === undefined || local === text ? a : second && clauses(local)
+  if (!a || !b || a.report !== b.report || (a.query !== b.query &&
+      (!a.query || !b.query || !LiteralQuestion.literals(a.query, b.query))))
+    throw Error('没有确认相同的选项、搜索词和回读要求，未操作')
+  const left = selection(a.prefix), right = a.prefix === b.prefix ? left : selection(b.prefix)
+  const agreed = left && right && left.go === right.go && left.change.field === right.change.field &&
+    left.change.value === right.change.value
+  const repaired = !agreed && pairedControl(a.prefix, b.prefix)
+  const result = agreed ? left : repaired ? selection(repaired) : undefined
+  if (!result || (!result.go && !a.query && !a.report) || (result.go === 'knowledge' && (a.query || a.report)))
+    throw Error('没有确认目标页面中的选项和后续操作，未切换页面')
+  return { ...result, query: a.query, alternative: a.query !== b.query ? b.query : undefined, report: a.report }
+}

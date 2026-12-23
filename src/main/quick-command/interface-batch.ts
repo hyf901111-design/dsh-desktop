@@ -101,6 +101,16 @@ const mixedQuery =
 export function assertSearchLiteral(value: string) {
   if (mixedQuery.test(value)) throw Error(noScope)
 }
+export function plainListTerm(id: string) {
+  return !(
+    !safeInterfaceQuery(id) ||
+    mixedQuery.test(id) ||
+    !/^[a-zA-Z0-9\p{Script=Han}_-]{1,35}$/u.test(id) ||
+    /筛选|切到|打开|选中|显示|搜|清除|重置|改成|限定|输入|点击|包含|名字|内容里|的文件|排序|执行|只看|还有|然后|继续|以及|再|不要|别|多少|几个|条目/u.test(
+      id,
+    )
+  )
+}
 const statedSearch = /^(?:保持|保留|沿用|留着)(.+?)(?:这|那)?(?:一?个)?(?:关键[词字]|搜索词|检索词|查询词)(?:不动|不变)?$/u
 const assertion = /(?:保持|保留|沿用|留着).{1,36}(?:关键[词字]|搜索词|检索词|查询词)|(?:关键[词字]|搜索词|查[询找]条件|检索词).{0,4}(?:不动|不变|照旧)/u
 const held = new RegExp('^(.+?)的(?:' + box + ')(?:先|都)?(?:保持)?不变$', 'u')
@@ -135,15 +145,7 @@ function search(text: string): Atom | undefined {
     [...id].length !== ('一二三四五六七八九十'.indexOf(named[2]!.replace(/[两俩]/u, '二')) + 1 || Number(named[2]))
   )
     return
-  if (
-    !safeInterfaceQuery(id) ||
-    mixedQuery.test(id) ||
-    !/^[a-zA-Z0-9\p{Script=Han}_-]{1,35}$/u.test(id) ||
-    /筛选|切到|打开|选中|显示|搜|清除|重置|改成|限定|输入|点击|包含|名字|内容里|的文件|排序|执行|只看|还有|然后|继续|以及|再|不要|别|多少|几个|条目/u.test(
-      id,
-    )
-  )
-    return
+  if (!plainListTerm(id)) return
   const sounds: ('limit' | 'link')[] = []
   if (related && !/[只仅]/u.test(related[1]!)) sounds.push('limit')
   if (related && !/[与跟和]/u.test(related[2]!)) sounds.push('link')

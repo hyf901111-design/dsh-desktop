@@ -1,3 +1,4 @@
+import { sequenceCandidate } from './choice-sequence'
 import {inventoryReading,verifyComparison,toolPredicate} from './interface-inventory'
 import {namePredicate} from './name-predicate'
 import {listEnvelope} from './list-envelope'
@@ -50,6 +51,7 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   if(correction)return correctionApplies(correction,mode)
   const text=interfaceLabels(compact(raw))
   if(!text||text.length>240||other.test(text))return false
+  if(sequenceCandidate(raw))return true
   if(mode==='scheduled'||mode==='integrations'){
     if(mode==='integrations'&&(toolPredicate(raw)||verifyComparison(raw)||inventoryReading(raw)))return true
     if(namePredicate(raw,mode)||listEnvelope(raw)||batchCandidate(raw,mode)||rowSlice(raw))return true

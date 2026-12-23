@@ -415,3 +415,30 @@ it.each([
     expect(t.run).not.toHaveBeenCalled()
   } finally { t.c.dispose() }
 })
+
+it.each(['wrong status', 'takeover', 'reset after search', 'missing control', 'disputed receipt'])(
+  'stops at the first unverified step of a click, search and read request (%s)', async fault => {
+    const abort = new AbortController()
+    let status = 'all', term = ''
+    const changes: string[] = []
+    const client = new ClientInterface(async req => {
+      if (req.change) {
+        changes.push(req.change.field)
+        if (req.change.field === 'status') {
+          if (fault !== 'wrong status') status = req.change.value
+          if (fault === 'takeover') abort.abort()
+        }
+        if (req.change.field === 'search') {
+          term = req.change.value
+          if (fault === 'reset after search') status = 'all'
+        }
+      }
+      return {surface:'scheduled', token:'T', selected:{status}, fields:{status:['all','paused'],
+        ...(fault==='missing control'?{}:{search:[]})}, searchMatches:fault!=='disputed receipt' && term===req.matchSearch,
+        facts:{filters:status,count:'1',names:'东区晨报',search:term?'已输入搜索词':'搜索框为空'}}
+    }, async () => {throw Error('unexpected navigation')}, () => true)
+    const text = '点击已暂停再搜索晨报然后告诉我名称'
+    await expect(client.run({text,local:text},abort.signal,vi.fn())).rejects.toThrow()
+    expect(changes).toEqual(fault==='missing control'?[]:fault==='wrong status'||fault==='takeover'?['status']:['status','search'])
+  },
+)

@@ -1,3 +1,4 @@
+import { choiceSequence } from './choice-sequence'
 import { listCorrection, correctionApplies } from './list-correction'
 import type { LiveScene } from '../../shared/command-live'
 import { usageAnswer, usageQuestion } from './interface-usage'
@@ -20,7 +21,7 @@ import { BoardControls } from './interface-board'
 import { taskGroups, groupLabels, switchGroups } from './interface-facets'
 import {ResultContext,uncertainScope,noDependency} from './result-context'
 import { groundQuery, confirmedSearch } from './scene-query'
-import { interfaceFacts, interfaceFields, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
+import { interfaceFacts, interfaceFields, type InterfaceChange, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
 import { activateControl, controlIntent } from './interface-activation'
 import type { GuideSlot } from '../../shared/command-guide'
@@ -293,6 +294,42 @@ export class ClientInterface {
       return response
     }
     if(interfaceVeto(text)||local&&interfaceVeto(local))throw Error('未确认客户端操作，已跳过')
+    const sequence=choiceSequence(text,local)
+    if(sequence){
+      if(request.readOnly || inspection || (request.confirmed && (request.confirmed.field!=='list.query'||!sequence.alternative)))
+        throw Error(rejected)
+      progress('正在核对页面和筛选条件')
+      const selection=request.confirmed?.field==='list.query'?request.confirmed:undefined
+      const initial=await this.probe(selection?{token:selection.revision}:{},signal)
+      check()
+      if(!initial.token || initial.busy || modals.has(initial.surface) || (request.binding && request.binding.mode!==initial.surface))throw Error(blocked)
+      if(this.port && !sameBinding(request.binding,this.port.current()))throw Error(blocked)
+      const {go,change,alternative,report}=sequence
+      let query=sequence.query
+      const surface=go?destination(go):change.field==='category'?'integrations':'scheduled'
+      if(!go && initial.surface!==surface)throw Error(blocked)
+      // Disputed literals stay on the original page. Revalidate its token
+      // before executing either option, never choose by pronunciation.
+      if(alternative){
+        if(!query || !local || !request.binding || !this.port)throw Error(rejected)
+        if(!selection)throw new LiteralQuestion(request.binding,{field:'list.query',revision:initial.token},
+          [text,local],[query,alternative])
+        if(selection.term!==query && selection.term!==alternative)throw Error(rejected)
+        query=selection.term
+      }
+      const batch:InterfaceChange[]=[change]
+      if(query!==undefined)batch.push({field:'search',value:query})
+      const steps:InterfaceStep[]=go&&surface!==initial.surface?[{go},...batch]:batch
+      fieldScope(initial,steps)
+      this.retained=undefined
+      const {view,completed}=await this.applySteps(initial,request,steps,report?[report]:[],signal,check,{batch,sequence:true})
+      if(view.surface!==surface || view.busy)throw Error(blocked)
+      if(report && (!view.facts.count || (report==='names' && !view.facts.names && view.groups?.results?.count!==0)))
+        throw Error('筛选已执行，尚未确认列表结果')
+      const binding=this.port?.current()??request.binding
+      if(!binding||binding.mode===surface)this.list.remember({...request,binding},view)
+      return reply(view,[...completed,...(report?[report]:[])])
+    }
     progress('正在核对当前页面')
     const category=inventoryReading(text)?undefined:readCategory(text,local)
     const locked=request.confirmed?.field==='list.query'?request.confirmed.revision:inspection?.prior?.token
@@ -597,6 +634,63 @@ export class ClientInterface {
         steps[0]!.go.recent !== protectOrder.recent)
     )
       throw Error('左侧会话显示方式当前不可核实，未调整布局')
+    const applied=await this.applySteps(view,request,steps,facts,signal,check,{
+      program,batch,verify,expectedQuery:plan?.expectedQuery,watchSearch:!!slot?.listReceipt,
+    })
+    view=applied.view
+    const {completed,beforeSearch}=applied
+    if (
+      protectOrder &&
+      (['left', 'right', 'bottom', 'tab'] as const).some((key) => shellBefore?.[key] !== view.shell?.[key])
+    )
+      throw Error('其他面板状态也发生了变化，请核对当前布局')
+    const layout = steps.flatMap((step) => ('go' in step && typeof step.go !== 'string' ? [step.go] : []))
+    if (layout.length && layout.length === steps.length && layout.every((target) => observed(view, target) === true)) {
+      // Record only closed, verified destinations. No selectors, DOM handles,
+      // titles or previous command text can be replayed by a follow-up.
+      this.layout = { expected: layout, binding: request.binding, surface: view.surface, expires: Date.now() + 30000 }
+    }
+    if (slot?.verifyNames) {
+      // Scheduled search also indexes private task instructions. Never
+      // present hits in those instructions as matching title text.
+      const rows = view.groups?.results
+      const receipt = reply(view, completed)
+      if (!rows || rows.names.length !== rows.count || rows.names.some((name) => !name))
+        return receipt + '。预览不完整，无法逐项核对名称'
+      const term = slot.verifyNames.toLowerCase()
+      const n = rows.names.filter((name) => name.toLowerCase().includes(term)).length
+      return receipt + (n === rows.count ? '。已按名称核对' : '。搜索还匹配其他内容，名称符合的有 ' + n + ' 项')
+    }
+    if (plan && 'report' in plan && typeof plan.report === 'string') {
+      remember('results')
+      return listReceipt(view, plan.report)
+    }
+    if(slot?.listReceipt&&followUp)return listReceipt(view,followUp,beforeSearch)
+    if(followUp && view.groups && steps.some(step=>'field' in step||typeof step.go==='string')){
+      const observed=interfaceLabels(followUp)
+      const receipt=reply(view,[...completed,...facts.filter(f=>f!=='names'&&f!=='breakdown')])
+      try{
+        const reads=readRowAttributes(view,followUp)??readSubset(view,observed,facts,true,remember)
+        if(reads)return receipt+'。'+reads
+      }catch(error){
+        throw Error(receipt+'。未确认追问的结果。'+(error instanceof Error?error.message:'请重新指定'))
+      }
+    }
+    if(!followUp&&steps.some(step=>'field' in step)&&completed.includes('count'))remember('results')
+    return reply(view,[...completed,...facts])
+  }
+
+  private async applySteps(view:InterfaceSnapshot, request:InterfaceCommand, steps:InterfaceStep[],
+    facts:InterfaceFact[], signal:AbortSignal, check:()=>void, options:{
+      program?:ReturnType<typeof watchLayout>
+      batch?:InterfaceChange[]
+      verify?:ReturnType<typeof batchWitness>
+      expectedQuery?:string
+      watchSearch?:boolean
+      sequence?:boolean
+    }){
+    const {program,batch}=options
+    let {verify}=options
     let beforeSearch:InterfaceSnapshot|undefined
     const completed:InterfaceFact[]=[]
     try{
@@ -641,12 +735,17 @@ export class ClientInterface {
               check()
               mark = this.live?.sequence
               view = await this.probe({}, signal)
+              check()
             }
             if(view.surface!==surface)throw Error(blocked)
             if(loading())throw Error('页面尚未就绪，已停止后续操作')
           }
         }else{
-          if(slot?.listReceipt&&step.field==='search')beforeSearch=view
+          if(options.watchSearch&&step.field==='search')beforeSearch=view
+          if(options.sequence&&!verify){
+            if(view.busy || !view.token || !batch || batch.some(item=>!ready(view,item)))throw Error(blocked)
+            verify=batchWitness(batch,view)
+          }
           const before=view.surface
           const previousTab=step.field==='category' && step.rememberSearch && view.selected?.category
           view=await this.probe({token:view.token,change:step},signal)
@@ -664,14 +763,15 @@ export class ClientInterface {
         }
         completed.push(...details(step))
       }
-      if (batch) {
+      if (batch && (!options.sequence || batch.length>1)) {
         check()
         // The renderer compares private input values, committed results
         // and node identities. No search text has to leave the window.
-        const matchSearch = plan?.expectedQuery ?? batch.find(step=>step.field==='search')?.value
+        const matchSearch = options.expectedQuery ?? batch.find(step=>step.field==='search')?.value
         view = await this.probe({ token: view.token, ...(matchSearch!==undefined&&{matchSearch}) }, signal)
         check()
         if(matchSearch!==undefined&&!view.searchMatches)throw Error(blocked)
+        if(options.sequence && (!verify || !verify(view,batch[batch.length-1]!)))throw Error(blocked)
         if(matchSearch!==undefined)this.retained=confirmedSearch(request,view)
       }
       if(steps.some(s=>'field'in s))this.results.clear()
@@ -680,44 +780,6 @@ export class ClientInterface {
       const confirmed = completed.some(field=>view.facts[field]) ? reply(view,completed) : '无法确认列表当前状态'
       throw Error('只完成部分操作，已停止。'+confirmed)
     }
-    if (
-      protectOrder &&
-      (['left', 'right', 'bottom', 'tab'] as const).some((key) => shellBefore?.[key] !== view.shell?.[key])
-    )
-      throw Error('其他面板状态也发生了变化，请核对当前布局')
-    const layout = steps.flatMap((step) => ('go' in step && typeof step.go !== 'string' ? [step.go] : []))
-    if (layout.length && layout.length === steps.length && layout.every((target) => observed(view, target) === true)) {
-      // Record only closed, verified destinations. No selectors, DOM handles,
-      // titles or previous command text can be replayed by a follow-up.
-      this.layout = { expected: layout, binding: request.binding, surface: view.surface, expires: Date.now() + 30000 }
-    }
-    if (slot?.verifyNames) {
-      // Scheduled search also indexes private task instructions. Never
-      // present hits in those instructions as matching title text.
-      const rows = view.groups?.results
-      const receipt = reply(view, completed)
-      if (!rows || rows.names.length !== rows.count || rows.names.some((name) => !name))
-        return receipt + '。预览不完整，无法逐项核对名称'
-      const term = slot.verifyNames.toLowerCase()
-      const n = rows.names.filter((name) => name.toLowerCase().includes(term)).length
-      return receipt + (n === rows.count ? '。已按名称核对' : '。搜索还匹配其他内容，名称符合的有 ' + n + ' 项')
-    }
-    if (plan && 'report' in plan && typeof plan.report === 'string') {
-      remember('results')
-      return listReceipt(view, plan.report)
-    }
-    if(slot?.listReceipt&&followUp)return listReceipt(view,followUp,beforeSearch)
-    if(followUp && view.groups && steps.some(step=>'field' in step||typeof step.go==='string')){
-      const observed=interfaceLabels(followUp)
-      const receipt=reply(view,[...completed,...facts.filter(f=>f!=='names'&&f!=='breakdown')])
-      try{
-        const reads=readRowAttributes(view,followUp)??readSubset(view,observed,facts,true,remember)
-        if(reads)return receipt+'。'+reads
-      }catch(error){
-        throw Error(receipt+'。未确认追问的结果。'+(error instanceof Error?error.message:'请重新指定'))
-      }
-    }
-    if(!followUp&&steps.some(step=>'field' in step)&&completed.includes('count'))remember('results')
-    return reply(view,[...completed,...facts])
+    return {view,completed,beforeSearch}
   }
 }
