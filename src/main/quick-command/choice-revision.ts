@@ -153,6 +153,9 @@ function fieldRevision(input: string) {
 // for the native veto, remote prefix or either completed transcript.
 export function revisionPrefix(text: string) {
   if (text.length > 64) return text
+  // Keep the objection itself, including an incomplete 不. Only the
+  // momentary tail of a public tab noun can repeat before a correction.
+  text = text.replace(/([这那]一栏)一栏(?=不|口误|我?说[错反])/u,'$1')
   const determiner = text.replace(/(这个|那个)\1(?=标签页?$|页签$|选项卡?$|分类$|按钮$)/u,'$1')
   if (determiner !== text && choiceRevision(determiner)) return determiner
   // An unfinished 我要的 may temporarily read 我要是. Never rewrite
@@ -245,7 +248,17 @@ export function mergedStatusPrefix(part: string) {
 // The preview may repeat a first syllable just as it starts a long
 // public name. This supplies a constraint only. A later preview must
 // restore that entire label before the two finals can be checked.
+const selecting = new RegExp(lead + '选中$', 'u')
 export function overlappingRevision(part: string) {
+  // An intermediate 选中中文 can roll back even after 选中文件资料.
+  // Hold a unique public name, never resolve a shared prefix such as 已.
+  const echoed = /^(.{0,48}选中)中(\p{Script=Han}{1,4})$/u.exec(part)
+  if (echoed) {
+    const names = [...labels.keys()].filter(label => label.startsWith(echoed[2]!))
+    if (names.length !== 1) return
+    const restored = echoed[1]! + names[0]!
+    if (selecting.test(echoed[1]!) || choiceRevision(restored)) return restored
+  }
   // A trailing 暂 after the *rejected* 已暂停 option can be a
   // restart. Hold only that unfinished syllable. An actual 暂停,
   // 停 or 暂时 must remain in the prefix and veto any later removal.

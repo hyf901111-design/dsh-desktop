@@ -600,6 +600,11 @@ describe('Siren early choice boundary', () => {
   it('reinstates the exact public name only after a full preview restores both lost syllables',async()=>{
     for (const [before,shorter,final,expected] of [
       ['然后选中经验记忆','然后选中经验','然后选中经验记忆标签页',true],
+      ['麻烦选中文件资料','麻烦选中中文','麻烦选中文件资料这一栏',true],
+      ['顺手帮我选中','顺手帮我选中中文','顺手帮我选中文件资料',true],
+      ['选中','选中中文','选中经验记忆',false],
+      ['选中','选中中已','选中已完成',false],
+      ['选中','选中中文别动','选中文件资料',false],
       ['点一下文件资料','点一下文件','点一下文件资料',true],
       ['转到演示文稿','转到演示','转到演示文稿',true],
       ['请切到图像工厂','请切到图像','请切到图像工厂',true],

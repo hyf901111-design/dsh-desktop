@@ -1502,9 +1502,18 @@ describe('Siren choice corroboration', () => {
     const head='选全部不对点一下已暂停', status=head+'那个标签'
     const echo=head+'那个那个标签'
     const action='选应用不对点一下', target=action+'MCP那个标签'
+    const column='帮我选应用那一栏', corrected=column+'不对点击技能标签页'
+    const double=column+'一栏不'
+    const second='点经验记忆不对选中', repeated=second+'中文', restored=second+'文件资料'
     const letters=['M','MC','MCP MC','MCP MCP那','MCP MCP那个','MCP那个','MCP那个标','MCP那个标签'].map(s=>action+s)
     for (const [mode,previews,witness,final,other,expected] of [
       ['integrations',letters,target,target,target,'点击MCP标签'],
+      ['integrations',[column,double,corrected],corrected,corrected,corrected,'点击技能标签'],
+      ['integrations',[column,double+'选',corrected],corrected,corrected,corrected,''],
+      ['integrations',[column,double,corrected],corrected,corrected,corrected.replace('一栏','一栏一栏'),''],
+      ['knowledge',[second,repeated,restored],restored,restored,restored,'点击文件资料标签'],
+      ['knowledge',[second,repeated],restored,restored,restored,''],
+      ['knowledge',[second,repeated+'别',restored],restored,restored,restored,''],
       ['integrations',[action+'MCP MCP别选',target],target,target,target,''],
       ['integrations',[action+'MCP MCT那个',target],target,target,target,''],
       ['integrations',[action+'MCP 应用那个',target],target,target,target,''],
