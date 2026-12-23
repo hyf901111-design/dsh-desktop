@@ -2278,7 +2278,7 @@ it.each([
   } finally { f.panel.dispose() }
 })
 
-it.each(['撤销刚才的编辑','诶刚刚那次编辑赶紧给我撤了'])('routes a spoken undo for receipt verification on the active board (%s)', async text=>{
+it.each(['撤销刚才的编辑','诶刚刚那次编辑赶紧给我撤了','把刚才改的撤了恢复原状','撤销刚才的编辑操作'])('routes a spoken undo for receipt verification on the active board (%s)', async text=>{
   const binding={mode:'research',sessionId:'canvas',ownerAccountId:'qa',generation:'live'}
   const run=vi.fn(async (_req:import('../src/main/quick-command/interface-native').InterfaceCommand)=>'已检查')
   const editor=vi.fn()

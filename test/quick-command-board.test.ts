@@ -76,7 +76,8 @@ it('binds 当前卡片 to exactly one live selection for size and title and carr
   expect(navigate).not.toHaveBeenCalled()
 })
 
-it.each(['撤销刚才的编辑。','诶，刚刚那次编辑赶紧给我撤了。','帮我撤销上一步的修改吧'])(
+it.each(['撤销刚才的编辑。','诶，刚刚那次编辑赶紧给我撤了。','帮我撤销上一步的修改吧',
+  '把刚才改的撤了，恢复原状。','撤销刚才的编辑操作。','将刚刚那次修改操作撤销一下，还原成原来的样子'])(
   'undoes an implicit edit only with a fresh receipt on the same selection (%s)',async words=>{
     const {board,run}=setup()
     const resize='把右下卡片的高度改为235像素'
@@ -94,6 +95,17 @@ it.each(['撤销刚才的编辑。','诶，刚刚那次编辑赶紧给我撤了�
   },
 )
 
+it.each(['刚才改的撤了没','把刚才改的撤了恢复原状然后改名字','别把刚才改的撤了恢复原状',
+  '撤销刚才的编辑操作吗','把刚才改的两次都撤了','昨天说把刚才改的撤了','撤销上一步的编辑操作，恢复出厂设置',
+  '把刚才改的撤了，恢复之前的文档','撤销刚才的编辑操作，不对，先等一下'])(
+  'refuses an ambiguous restoration even beside a fresh matching receipt (%s)',async words=>{
+    const {board,run}=setup()
+    await run('把右下卡片的高度改为235像素')
+    const before=structuredClone(board.state.artifacts)
+    await run(words).catch(()=>{})
+    expect(board.state.artifacts).toEqual(before)
+    expect(board.calls.some(c=>c.method==='undo')).toBe(false)
+  })
 it('never undoes an ambiguous, reported, mismatched or expired recent edit',async()=>{
   const {board,run}=setup()
   const stamp=vi.spyOn(Date,'now')

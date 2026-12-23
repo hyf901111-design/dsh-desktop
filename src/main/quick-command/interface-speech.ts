@@ -499,10 +499,14 @@ export const undoSearchChange=(text:string)=>lastChange(text,'query')
 export const undoFileFilter=(text:string)=>lastChange(text,'library')||undoTarget(text)==='sort'||undoSearchChange(text)
 // "Undo that edit" has no object of its own. Admission here is only
 // for the active board; the executor requires the live edit receipt.
-const editWhen = '(?:刚才|刚刚|上一次|上一步)(?:的?[那这]一?(?:次|步|笔))?的?(?:编辑|修改|更改|改动)'
+const editWhen = '(?:刚才|刚刚|上一次|上一步)(?:的?[那这]一?(?:次|步|笔))?' +
+  '(?:的?(?:编辑|修改|更改|改动)(?:操作)?|(?:改|修改|更改|编辑)(?:过|完)?的)'
 const editUndo = '(?:撤销|撤回|撤掉|撤了|退回|回退)(?:一下)?'
+// A redundant restoration cannot introduce a second object, a different
+// document or another operation. Keep the short-lived receipt requirement.
+const editRestore = '(?:(?:恢复|还原)(?:成|到)?(?:原状|(?:之前|原来|原先)的(?:样子|状态)))?'
 const recentEdit = new RegExp('^(?:[嗯哎诶嘿])?(?:请你?|麻烦你?|帮我|给我|先|把|将|赶紧|马上){0,4}(?:' +
-  editUndo + editWhen + '|' + editWhen + '(?:赶紧|马上|给我|帮我|先){0,3}' + editUndo + ')[吧哈啊呗]?$', 'u')
+  editUndo + editWhen + '|' + editWhen + '(?:赶紧|马上|给我|帮我|先){0,3}' + editUndo + ')' + editRestore + '[吧哈啊呗]?$', 'u')
 export function implicitBoardUndo(text: string) {
   return text.length <= 48 && recentEdit.test(text.replace(/[ ，,]/gu,'').replace(/[。！!]$/u,''))
 }
