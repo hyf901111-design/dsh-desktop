@@ -89,17 +89,41 @@ const tabRole = '(' + tabNames.join('|') + ')(?:[这那]个)?(标签页?|页签|
 const tabRequest = new RegExp('^(?:把|将)?' + tabPage + tabRole + '(?:调出来|翻出来|打开|切出来)$', 'u')
 const showTab = new RegExp('^(?:打开|切换?到|去|进入|转到|调出)' + tabPage +
   '(?:[，,]?(?:然后|再)?(?:帮我|给我)?(?:瞧瞧|看看|看一下))?' + tabRole + '$', 'u')
+const explicitPair = new RegExp(
+  '^(?:(?:请你?|麻烦你?|帮我|给我|替我|劳驾|先|现在|赶紧|快点?)[，,]?){0,4}' +
+  '(?:打开|点开|进入|切换?到|回到|转到|前往|去)(知识库|插件中心|定时任务|计划任务|任务中心)(?:页面|那一页|这一页)?' +
+  '(?:之后|以后|后)?[，,]?(?:然后再?|再|接着|并且)?[，,]?(?:请你?|帮我|给我)?' +
+  '(?:点击|点按|点|按下|选择|选中|选|切换?到)(?:一下|下)?[，,]?(' + tabNames.join('|') + ')' +
+  '(?:的?(?:[这那](?:一?个|一)?)?(标签页?|页签|选项卡?|按钮|分类|类别|类))?$', 'u')
+
+// This is shared by the ordinary plan and the two-local-reader fast
+// path. Neither path can treat a name on the destination as a click
+// on the old page or complete the page change without its option.
+export function publicTabPair(raw: string): Selection | null | undefined {
+  if (raw.length > 64 || /[\r\n?？]/u.test(raw)) return
+  const words = raw.replace(/ /gu,'').replace(/mcp/giu,'MCP').replace(/[。.!！]$/u,'')
+  const m = explicitPair.exec(words)
+  if (!m) return
+  return tabSelection(m[1]!,m[2]!,m[3])
+}
+
+function tabSelection(page: string, label: string, role?: string): Selection | null {
+  const go = page === '知识库' ? 'knowledge' : page === '插件中心' ? 'plugin' : 'scheduled'
+  const field = go === 'knowledge' ? 'library' : go === 'plugin' ? 'category' : 'status'
+  if (role?.includes('类') && field !== 'category') return null
+  const value = Object.entries(interfaceFields[field]).find(([,name]) => name === label)?.[0]
+  return value ? {go, change:{field, value} as InterfaceChange} : null
+}
+
 function namedPageTab(raw: string): Selection | null | undefined {
+  const pair = publicTabPair(raw)
+  if (pair !== undefined) return pair
   if (raw.length > 54 || !/(?:标签|页签|选项卡|分类)/u.test(raw) || /[?？\r\n]/u.test(raw)) return
   const body = raw.replace(/ /gu,'').replace(/mcp/giu,'MCP').replace(/[。.!！]$/u,'').replace(/[呗吧嘛呀]$/u,'')
     .replace(/^(?:(?:嗯|哎|嘿|诶|请你?|麻烦你?|帮我|给我|快点?|立刻|赶紧|马上|立马|先|现在)[，,]?){0,5}/u,'')
   const match = tabRequest.exec(body) ?? showTab.exec(body)
   if (!match) return
-  const go = match[1] === '知识库' ? 'knowledge' : match[1] === '插件中心' ? 'plugin' : 'scheduled'
-  const field = go === 'knowledge' ? 'library' : go === 'plugin' ? 'category' : 'status'
-  if (match[3] === '分类' && field !== 'category') return null
-  const value = Object.entries(interfaceFields[field]).find(([,name]) => name === match[2])?.[0]
-  return value ? {go, change:{field, value} as InterfaceChange} : null
+  return tabSelection(match[1]!,match[2]!,match[3])
 }
 
 export function sequenceCandidate(raw: string) {

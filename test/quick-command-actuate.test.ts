@@ -148,6 +148,24 @@ it('checks the named left shortcut and both clauses before a click followed by a
   } finally { await page.close() }
 })
 
+it('grounds a full public page and tab pair before launching even when the second verb is a switch',async()=>{
+  const {run,page,probe,navigate,state}=await fixture('scheduled')
+  try{
+    const phrase='帮我打开知识库然后切到经验记忆'
+    for(const peer of [phrase+'还是算了',phrase.replace('知识库','插件中心'),phrase.replace('经验记忆','文件资料'),
+      phrase.replace('切到','别切到'),phrase+'然后搜文件',phrase.replace('经验记忆','应用'),phrase+'吧？','我说'+phrase])
+      await expect(run(phrase,peer),peer).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    await run(phrase,'帮我打开知识库，然后切到经验记忆。')
+    expect((await probe({})).selected?.library).toBe('memory')
+    await run('麻烦回到插件中心然后选中MCP按钮')
+    expect((await probe({})).selected?.category).toBe('mcp')
+    await run('去定时任务后选已完成这个标签')
+    expect((await state()).filter).toBe('completed')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it('never starts the launch when the trailing click is unknown, unrelated or disputed', async () => {
   const { page, run, navigate, state } = await fixture('knowledge')
   try {

@@ -1,4 +1,4 @@
-import { choiceSequence, disputedTabSearch, retryChoiceHint } from './choice-sequence'
+import { choiceSequence, disputedTabSearch, publicTabPair, retryChoiceHint } from './choice-sequence'
 import { listCorrection, correctionApplies } from './list-correction'
 import type { LiveScene } from '../../shared/command-live'
 import { usageAnswer, usageQuestion } from './interface-usage'
@@ -190,7 +190,7 @@ export class ClientInterface {
     const field = mode === 'scheduled' ? 'status' : mode === 'knowledge' ? 'library' :
       mode === 'integrations' ? 'category' : undefined
     if (!scene?.targets?.length || !mode || !this.current()) return
-    const rail = railDestination(text)
+    const rail = railDestination(text) ?? publicTabPair(text)?.go
     if (rail) return scene.targets.filter(t => t.area === 'rail' && t.name === rail).length === 1 ?
       scene.sequence : undefined
     if (!field) return

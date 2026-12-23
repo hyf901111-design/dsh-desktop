@@ -20,7 +20,7 @@ import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
 import type { ClientInterface, InterfaceCommand } from './client-interface'
 import { disputedListSearch } from './interface-search'
-import { disputedTabSearch, namedTabSearch } from './choice-sequence'
+import { disputedTabSearch, namedTabSearch, publicTabPair } from './choice-sequence'
 import { confirmChoiceFirst, fixedChoice, fixedNavigation, fixedTaskFilters, localPair, pageReview, samePageRequest, type FixedNavigation } from './choice-confirmation'
 import { controlIntent, pairedControl, railDestination } from './interface-activation'
 import { choiceRevision } from './choice-revision'
@@ -458,7 +458,7 @@ export class CommandController {
     const form = transcribe?.confirmChoice && binding?.mode === 'scheduled' && fixedTaskFilters(local)
     const rail = railDestination(local)
     const scene = transcribe?.confirmChoice && binding && observed && !observed.office &&
-      (form || rail || reviewOnly && !focusedNavigation(local)) ? this.clientUI?.visibleChoice?.(local) : undefined
+      (form || rail || publicTabPair(local) || reviewOnly && !focusedNavigation(local)) ? this.clientUI?.visibleChoice?.(local) : undefined
     const route = transcribe?.confirmChoice && this.execution.control && !reviewOnly ? fixedNavigation(local) : undefined
     const mayConfirm = (transcribe?.confirmChoice || transcribe?.localRevision) && preferClient && this.clientUI && !observed?.office &&
       (!reviewOnly || scene !== undefined || focusedNavigation(local)) && !inspection && !initial?.following && queue.count === 1 && !this.task && !this.pending.length &&

@@ -475,6 +475,15 @@ it('grounds only a single predeclared rail destination in the current visible sc
   focused=true
   live.receive({serial:2,changed:['controls'],targets:[slot,slot]})
   expect(client.visibleChoice(text)).toBeUndefined()
+  const pair = '劳驾进入知识库接着点一下经验记忆这个页签'
+  const owner = { name:'knowledge', area:'rail' } as const
+  expect(client.visibleChoice(pair)).toBeUndefined()
+  live.receive({serial:3,changed:['controls'],targets:[slot,owner]})
+  expect(client.visibleChoice(pair)).toBe(live.sequence)
+  expect(client.visibleChoice(pair.replace('经验记忆','技能'))).toBeUndefined()
+  expect(client.visibleChoice(pair+'再打开第二项')).toBeUndefined()
+  live.receive({serial:4,changed:['controls'],targets:[owner,owner]})
+  expect(client.visibleChoice(pair)).toBeUndefined()
 })
 
 it('streams an unambiguous, visible option prefix early but never promotes it to a click',async()=>{

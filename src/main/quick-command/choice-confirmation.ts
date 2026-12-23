@@ -5,6 +5,7 @@ import { interfaceFields } from '../../shared/command-interface'
 import { controlIntent, routedChoice } from './interface-activation'
 import { literalTaskAssignments, viewForm } from './interface-form'
 import { exactTaskPair } from './interface-batch'
+import { publicTabPair } from './choice-sequence'
 
 // Reuse the normal form parser, but only after a closed-vocabulary
 // match. No row names, reports, retained constraints or implicit fields.
@@ -29,6 +30,8 @@ export function fixedTaskFilters(raw: string) {
 // never open this path. The live UI still has to resolve the choice.
 export function fixedChoice(text: string) {
   if (text.length > 64 || /[\r\n?？]/u.test(text)) return false
+  const pair = publicTabPair(text)
+  if (pair !== undefined) return !!pair
   const words = text.replace(/ /gu, '').replace(/[。.]$/u, '')
   const click = controlIntent(words)
   if (click && 'names' in click)

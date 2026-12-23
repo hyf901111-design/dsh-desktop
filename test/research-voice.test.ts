@@ -734,6 +734,21 @@ describe('Siren choice corroboration', () => {
     return { f, reader, run, editor, say, binding, control }
   }
 
+  it.each(['劳驾进入知识库接着点一下经验记忆这个页签','请帮我切到插件中心然后选技能这一类',
+    '麻烦回到插件中心然后选中MCP按钮','点开知识库那一页然后点一下经验记忆',
+    '帮我打开知识库然后切到经验记忆','去定时任务后选已完成这个标签'])(
+    'confirms a complete route and its own fixed tab before the hosted final %s',async text=>{
+      const {f,say,run,editor,control,reader}=pairedCapture(async()=>text,()=>3)
+      const first=say(text,[text.slice(0,5)])
+      await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:480})
+      expect(first.signal.aborted).toBe(true)
+      expect(reader.decode).toHaveBeenCalledOnce()
+      expect(run.mock.lastCall?.[0]).toMatchObject({text,local:text,readOnly:false})
+      expect(f.draw.mock.lastCall?.[0]).toMatchObject({recognition:'paired',cloudResults:0})
+      for(const op of [editor,control,f.run])expect(op).not.toHaveBeenCalled()
+      f.panel.dispose()
+    })
+
   it.each(['把任务类型改成组件任务','状态选已完成，再把类型改成组件任务',
     '帮我先把类型改成组件任务再帮我任务状态改为全部'])('keeps exact form assignments in the confirmed list %s',async text=>{
     const {f,say,run,editor,control,reader}=pairedCapture(async()=>text,()=>3)
