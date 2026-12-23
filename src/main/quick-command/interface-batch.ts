@@ -318,6 +318,16 @@ function scan(raw: string, surface: string): Atom[] | 'incomplete' | undefined {
 export function batchCandidate(text: string, surface: string) {
   return (surface==='knowledge'&&!!fileAssignment(text))||!!scan(text, surface)
 }
+
+// Cross-check two independently matched public assignments. This must
+// not resolve any fields with the help of a current selection or query.
+export function exactTaskPair(text: string, expected: ReadonlyMap<string,string>) {
+  if (expected.size !== 2 || !expected.has('type') || !expected.has('status')) return false
+  const steps = scan(text,'scheduled')
+  return Array.isArray(steps) && steps.length === 2 &&
+    steps.every(({cell,exact,limitVerb}) => exact && !limitVerb && !cell.keep && !cell.direction &&
+      expected.get(cell.field) === cell.id)
+}
 // When the spoken search verb itself is unclear, accept a corroborating
 // reading only with an EXACT shared literal, visible word, two independent
 // retained fields and no other edits. A similar row or a different ending

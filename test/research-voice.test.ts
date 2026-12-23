@@ -734,7 +734,8 @@ describe('Siren choice corroboration', () => {
     return { f, reader, run, editor, say, binding, control }
   }
 
-  it.each(['把任务类型改成组件任务','状态选已完成，再把类型改成组件任务'])('keeps exact form assignments in the confirmed list %s',async text=>{
+  it.each(['把任务类型改成组件任务','状态选已完成，再把类型改成组件任务',
+    '帮我先把类型改成组件任务再帮我任务状态改为全部'])('keeps exact form assignments in the confirmed list %s',async text=>{
     const {f,say,run,editor,control,reader}=pairedCapture(async()=>text,()=>3)
     const first=say(text)
     await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:600})

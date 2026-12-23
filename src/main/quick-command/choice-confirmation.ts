@@ -3,6 +3,7 @@ import { clientCommands, type ClientControl, type CommandDestination } from '../
 import { interfaceFields } from '../../shared/command-interface'
 import { controlIntent, routedChoice } from './interface-activation'
 import { viewForm } from './interface-form'
+import { exactTaskPair } from './interface-batch'
 
 // Reuse the normal form parser, but only after a closed-vocabulary
 // match. No row names, reports, retained constraints or implicit fields.
@@ -22,7 +23,8 @@ export function fixedTaskFilters(raw: string) {
   }
   try {
     const result = viewForm(raw, raw, 'scheduled')
-    return !!result?.exact && !result.report && !result.from && result.cells.length === fields.size &&
+    if (!result) return exactTaskPair(raw,fields)
+    return !!result.exact && !result.report && !result.from && result.cells.length === fields.size &&
       result.cells.every(cell => fields.get(cell.field) === cell.id)
   } catch {
     return false
