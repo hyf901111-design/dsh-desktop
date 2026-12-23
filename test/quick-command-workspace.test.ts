@@ -3838,6 +3838,37 @@ it.each([false,true])('checks a spoken record locator and a direct delta against
   expect(f.snapshot()).toEqual(before)
 })
 
+it.each([false,true])('requires a spoken delta after 给 and two literal live coordinates, rotated %s',async rotated=>{
+  const data=[['区域','发货量','签收量'],['南坡',10,19],['北山',27,13]]
+  const f=spokenMatrix(data,rotated)
+  const action='给北山的签收量加七。'
+  const sign='给北山的签收量+7'
+  expect(workAdmission(sign,'spreadsheet')).toBe(true)
+  await f.say(action,sign)
+  expect(await f.say('北山的签收量是多少')).toContain('20')
+  await f.say('请给南坡的发货量减三','请给南坡的发货量减3。')
+  expect(await f.say('南坡的发货量是多少')).toContain('7')
+  await f.say('给北山的签收量 − 4','给北山的签收量减4')
+  expect(await f.say('北山的签收量是多少')).toContain('16')
+  const before=f.snapshot()
+  for(const peer of [sign,action.replace('加','减'),action.replace('七','十七'),action.replace('北山','南坡'),
+    action.replace('签收','发货'),action.replace('给','把'),action+'等一等','他说'+action,'如果'+action,
+    action.replace('七。','七是多少'),action+'然后减二',action.replace('。','？')]){
+    await expect(f.say(sign,peer),peer).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  for(const symbol of ['+7+2','- 7','+ 7 0','+7%','+7，算了','+7是几']){
+    await expect(f.say(action,sign.replace('+7',symbol)),symbol).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  for(const collision of ['给北山','北山']){
+    const g=spokenMatrix([...data,[collision,10,29]],rotated), saved=g.snapshot()
+    await expect(g.say(action,sign)).rejects.toThrow()
+    expect(g.snapshot()).toEqual(saved)
+  }
+})
+
 it.each([false,true])('requires the spoken verb to confirm a direct signed quantity, rotated %s',async rotated=>{
   const f=spokenMatrix([['区域','发货量','签收量'],['城东',65,8],['南岸',21,14]],rotated)
   const minus='嗯，把城东的发货量直接减十二吧。'

@@ -19,7 +19,7 @@ export type TableRequest =
   | { kind: 'value' | 'history' | 'sum' | 'ascending' | 'descending'; target: string; population?: 'today' }
   | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column' }
   | { kind: 'numbers'; changes: Change[]; unit?: string; protect?: string; distribution?: 'individual'|'shared'
-      locator?: string; groupAxis?: 'record'|'measure' }
+      locator?: string; groupAxis?: 'record'|'measure'; recipient?: true }
 
 const interrupt =
   /别了|先别|别再|说|让我|让你|建议|要求|叫我|同事|要不要|算了|取消|撤|停[下止一]|不是|不对|不必|不许|不想|不要了|等等|等会|如果|要是|可能|以后|未必|暂[停时]|不动了|选择|选中|选区|筛选|汇率|除外|粘贴|复制|删除|提交|发送|付款|转账|导出|保存|打开|切换|输入|插入|创建|新建|启动|图表|作图|做图|生成|折线图|柱状图|工作表|页签|标题|公式栏|当前行|鼠标|光标|刚才|上次|[a-z]{1,3}[1-9]\d*[:：]/iu
@@ -98,10 +98,30 @@ export function rankWitness(input: string) {
   return candidate?.kind === 'which' || candidate?.kind === 'whichMatch' ? candidate : undefined
 }
 
+// 给 names the recipient of a change. Do not expand a bare arithmetic
+// expression, an implicit position or a signed number into permission.
+function recipientDelta(input: string) {
+  if (!input.includes('给') || input.length > 80 || /\d\s+\d|[\r\n]/u.test(input)) return
+  const match=/^(?:请你?|麻烦你?|帮我)?给(?![你我他她])(\p{Script=Han}{2,18})的(\p{Script=Han}{2,18}?)(加|减|[+−-])([零一二三四五六七八九十两百千\d]{1,9})[吧啊呀]?[。!]?$/u
+    .exec(input.normalize('NFKC').replace(/ /gu,''))
+  if (!match) return
+  const [,row,metric,op,digits] = match
+  const labels = row! + metric!
+  if (interrupt.test(labels) || reject.test(labels) ||
+      /的|再|也|每|都|和|或|第|直接|算|统计|总和|求和|查|看|读取|加|减|增|公式|如果|不|想|是否|行列|这[行列]|那[行列]|[吗呢]/u.test(labels)) return
+  if (/[+−-]/u.test(op!)) return /^\d+$/u.test(digits!) ? { sign: op } : undefined
+  const amount = officeQuantity(digits!)
+  if (amount === undefined || amount <= 0) return
+  const change: Change = { target: row + '的' + metric, op: op === '加' ? 'add' : 'subtract', amount }
+  return { request: { kind: 'numbers', recipient: true, changes: [change] } satisfies TableRequest }
+}
+
 // A signed quantity can request a second recognition, never a write.
 // Keep all operand boundaries intact, including spaces inside digits.
 export function directSign(input: string) {
   if (!input || input.length > 110 || !/[+\-−＋－]/u.test(input)) return
+  const given = recipientDelta(input)?.sign
+  if (given) return given
   return /^(?:[嗯啊哎哦],?)?(?:请你?|帮我|替我|给我|麻烦你?)?[把将]\p{Script=Han}{2,36}的\p{Script=Han}{2,30}直接 *([+−-]) *\d{1,9}[吧呀啊]?[。!]?$/u.exec(input.normalize('NFKC').trim())?.[1]
 }
 export function deltaWitness(input: string, trusted?: TableRequest) {
@@ -109,10 +129,12 @@ export function deltaWitness(input: string, trusted?: TableRequest) {
       trusted.unit || trusted.protect !== undefined || trusted.distribution) return
   const change = trusted.changes[0]!
   const sign = directSign(input)
-  if (!sign || change.op !== (sign === '+' ? 'add' : 'subtract') || change.limit || !change.target.endsWith('直接')) return
+  if (!sign || change.op !== (sign === '+' ? 'add' : 'subtract') || change.limit ||
+      (!trusted.recipient && !change.target.endsWith('直接'))) return
   const candidate = tableRequest(input.normalize('NFKC').replace(sign,sign === '+' ? '加' : '减'))
-  const other = candidate?.kind === 'numbers' && candidate.changes.length === 1 && candidate.changes[0]
-  if (other && other.target === change.target && other.op === change.op && other.amount === change.amount)
+  if (candidate?.kind !== 'numbers' || candidate.recipient !== trusted.recipient || candidate.changes.length !== 1) return
+  const other = candidate.changes[0]!
+  if (other.target === change.target && other.op === change.op && other.amount === change.amount)
     return candidate
 }
 
@@ -282,6 +304,8 @@ function parseTableRequest(input: string): TableRequest | undefined {
   const readMatrix=matrixQuery(words)
   if(readMatrix)return readMatrix
   if (interrupt.test(words)) return
+  const delta = recipientDelta(words)
+  if (delta) return delta.request
   const header=quotedHeader(input)
   if(header)return header
   const whole = words.replace(/,?(?:[!。啊吧呀哈哦]+)$/u, '')

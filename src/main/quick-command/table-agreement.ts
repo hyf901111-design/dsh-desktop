@@ -123,6 +123,16 @@ function stableMeasure(name: string, left: string, right: string, anchored: bool
 // require a unique pronunciation and, for writes, a literal witness or a
 // tonal match with a shared stem in addition to a literal record name.
 export function alignTableNames(first: TableRequest, second: TableRequest, names?: Names) {
+  // Both recognizers must keep 给. It may instead be part of a literal
+  // record name, so require an unambiguous intersection on the live grid.
+  if ((first.kind === 'numbers' && first.recipient) || (second.kind === 'numbers' && second.recipient)) {
+    if (first.kind !== 'numbers' || !isDeepStrictEqual(first,second)) return
+    const address = numericAddress(first.changes[0]!.target)
+    if (!address || (names && (names.records.filter(n => n === address[0]).length !== 1 ||
+        names.records.some(n => n.endsWith('给' + address[0])) ||
+        names.measures.filter(n => n === address[1]).length !== 1))) return
+    return first
+  }
   // Never infer a separator and repair a spelling or missing qualifier in
   // the same edit. The sheet resolver checks both axes and longer labels.
   if ((first.kind === 'numbers' && first.locator) || (second.kind === 'numbers' && second.locator))
