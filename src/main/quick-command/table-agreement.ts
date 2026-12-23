@@ -192,12 +192,16 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
       const l = contextualRecord(left), r = contextualRecord(right)
       if (l !== left || r !== right) {
         const measure = slots[1]?.name
-        if (place || first.changes.length !== 1 || second.changes.length !== 1 || l !== r || l.length < 2 ||
+        // Preserve a literal row/column suffix for the physical axis check.
+        // Reject every longer interpretation of the same spoken address.
+        const qualified = l + (place?.suffix ?? '')
+        if ((place && (slot.name !== left + place.suffix || name !== right + place.suffix)) ||
+            first.changes.length !== 1 || second.changes.length !== 1 || l !== r || l.length < 2 ||
             !measure || measure !== numericAddress(second.changes[0]!.target)?.[1] ||
             (names && (names.records.filter(w => w === l).length !== 1 ||
               names.measures.filter(w => w === measure).length !== 1 ||
-              names.records.some(w => w !== l && (w === left || w === right))))) valid = false
-        chosen.push(l)
+              names.records.some(w => w !== l && [left,right,slot.name,name,qualified].includes(w))))) valid = false
+        chosen.push(qualified)
         return '#'
       }
     }

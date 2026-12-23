@@ -13,7 +13,8 @@ export function scalarGrouping(input: string) {
 // can be checked against the actual records in the active sheet.
 const tableContext = /^((?:我(?:正|正在)?看着(?:这张)?表格?|在(?:当前|这张|现在这张)?表格?[里中上]))[,。]?((?:麻烦你?|帮我|请你?|给我)?[把将])/u
 export function contextualRecord(record: string) {
-  return record.replace(tableContext, '')
+  return record.replace(/^(?:帮忙|快点?|赶紧|马上|劳驾)[把将]|^(?=我|在)/u,
+    prefix => prefix ? '' : '').replace(tableContext, '')
 }
 export function numericSubject(input: string) {
   input = input.replace(tableContext, '$1$2')

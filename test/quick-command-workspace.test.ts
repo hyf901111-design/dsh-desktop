@@ -3650,6 +3650,33 @@ it.each([false,true])('binds spoken table context only at a literal unique inter
   expect(g.snapshot()).toEqual(original)
 })
 
+it.each([false,true])('retains both the spoken courtesy and physical axis until the cell is resolved, rotated %s',async rotated=>{
+  const grid=[['库区','待检量','调拨量'],['新城',15,42],['桥南',4,31]]
+  const f=spokenMatrix(grid,rotated)
+  const axis=rotated?'列':'行'
+  const text='麻烦帮忙把桥南这一'+axis+'的调拨量改成76吧'
+  await f.say(text,text.replace('76','七十六'))
+  expect(await f.say('桥南的调拨量是多少')).toContain('76')
+  await f.say('快把新城的待检量改成55','快把新城的待检量改成五十五')
+  expect(await f.say('新城的待检量是多少')).toContain('55')
+  const before=f.snapshot()
+  const change=text.replace('76','118')
+  for(const bad of [change.replace(axis,rotated?'行':'列'),change.replace('桥南','新城'),
+    change.replace('调拨量','待检量'),change+'算了','如果'+change,'别'+change,change.replace('118','18')]){
+    await f.say(change,bad).catch(()=>{})
+    expect(f.snapshot(),bad).toEqual(before)
+  }
+  await f.say(change.replace(axis,rotated?'行':'列')).catch(()=>{})
+  expect(f.snapshot()).toEqual(before)
+  for(const label of ['帮忙把桥南','帮忙把桥南这一'+axis,'桥南这一'+axis,'桥南']){
+    const other=spokenMatrix([...grid,[label,8,21]],rotated)
+    const saved=other.snapshot()
+    await expect(other.say(change)).rejects.toThrow()
+    expect(other.snapshot()).toEqual(saved)
+  }
+  expect(f.model).not.toHaveBeenCalled()
+})
+
 it.each([false,true])('keeps the last character of a measurement until the live headers are checked, rotated %s',async rotated=>{
   const f=spokenMatrix([['门店','库存','销售净值','门店市值'],['中桥',12,18,8],['泉水',5,14,17]],rotated)
   await f.say('把中桥的库存的数值改为115。','把中桥的库存改为一百一十五')
