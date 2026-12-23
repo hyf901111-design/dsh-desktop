@@ -580,6 +580,33 @@ it('resolves the entire request before leaving, then reads only the selected and
   } finally { await page.close() }
 })
 
+it('verifies a requested page, named scope, search verb and exact keyword before navigating',async()=>{
+  const {page,run,probe,state,navigate,interpret}=await fixture()
+  try{
+    const first='请去插件中心，MCP分类，搜目录。'
+    const heard='请去插件中心MCP分类so目录'
+    for(const peer of [heard.replace('目录','名录'),heard.replace('MCP','插件'),heard+'然后打开',
+      heard.replace('插件中心','定时任务'),heard.replace('请去插件中心',''),heard+'吗']) {
+      await expect(run(first,peer),peer).rejects.toThrow()
+    }
+    for(const t of [heard,'去知识库，文件资料标签搜目录','打开插件中心，已完成的任务里查找清点',
+      '去定时任务，技能分类搜排版','去插件中心，应用分类so文档']){
+      await expect(run(t),t).rejects.toThrow()
+    }
+    expect(navigate).not.toHaveBeenCalled()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    await run(first,heard)
+    expect((await probe({})).selected?.category).toBe('mcp')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('目录')
+    await run('切换到定时任务，然后在已完成的任务里搜清点')
+    expect((await probe({})).selected?.status).toBe('completed')
+    expect(await page.locator('.st-search input').inputValue()).toBe('清点')
+    expect(navigate.mock.calls.map(([target])=>target)).toEqual(['plugin','scheduled'])
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+    expect(interpret).not.toHaveBeenCalled()
+  }finally{await page.close()}
+})
+
 it('does not drop a leading click or retain row names after a new selection', async () => {
   const { page, run, state, probe, navigate, interpret } = await fixture()
   try {
