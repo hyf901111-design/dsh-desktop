@@ -151,6 +151,44 @@ it('never guesses a role, bare courtesy homophone or changed measurement from an
   expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(0)
 })
 
+it('requires a single selection and an explicit object before 现在卡片',async()=>{
+  const {board,run}=setup()
+  const command='把现在卡片的宽改成310像素'
+  for(const title of ['现在','现在卡片','卡片','把现在卡片']){
+    board.state.artifacts[0]!.title=title
+    await expect(run(command)).rejects.toThrow()
+  }
+  board.state.artifacts[0]!.title='本周汇总'
+  for(const ids of [[],['b','c']]){
+    board.state.selection.selectedNodeIds=ids
+    await expect(run(command)).rejects.toThrow()
+  }
+  board.state.selection.selectedNodeIds=['b']
+  for(const other of [command.slice(1),command.replace('的',''),command.replace('310','325'),
+    command.replace('现在','左下角'),command+'等一下','只问问'+command]) await expect(run(command,other)).rejects.toThrow()
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+  await run(command+'。',command.replace('310','三百一十'))
+  expect(board.state.artifacts[1]).toMatchObject({width:310,title:'退货原因'})
+  expect(board.calls.find(c=>c.method==='apply')?.args.expectedSelection).toEqual(['b'])
+})
+
+it('checks the complete corner address and literal title after a repeated edit verb',async()=>{
+  const {board,run}=setup()
+  const request='改一下右下卡片的标题，改成门店进度。'
+  const device=request.replace(/[，。]/gu,'')
+  for(const title of ['改一下右下','改一下右下卡片','右下卡片','右下']){
+    board.state.artifacts[0]!.title=title
+    await expect(run(request,device)).rejects.toThrow()
+  }
+  board.state.artifacts[0]!.title='本周汇总'
+  for(const other of [device.replace('右下','右上'),device.replace('进度','进展'),
+    device+'还是算了',device+'再把高度改成200','不要'+device,'能不能教我'+device,'他让我'+device])
+    await expect(run(request,other),other).rejects.toThrow()
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+  await run(request,device)
+  expect(board.state.artifacts[0]).toMatchObject({title:'门店进度',excerpt:'原始内容d'})
+})
+
 it('binds 当前卡片 to exactly one live selection for size and title and carries it through commit',async()=>{
   const {board,run,model,navigate}=setup()
   const initial=structuredClone(board.state.artifacts)

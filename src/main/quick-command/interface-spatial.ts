@@ -308,8 +308,16 @@ export function selectionEcho(primary:string,device:string){
 export function currentCard(view: CanvasInspection, address: string) {
   const part = /^(?:[嗯哎哦诶嘿][，,]?)?(?:请你?|麻烦你?|给我|帮我|替我|先|再|快点?|赶紧|马上|把|将|给(?=当前|现在)){0,6}((当前|现在)的?(这(?:[一1]?[张个块])?)?)(卡片|卡块|组件)的?$/u.exec(address)
   if (!part) return
-  if (part[2] === '现在' && !part[3]) return
+  // A leading 现在 may just describe time. Require both the explicit
+  // object marker and a possessive when no demonstrative was spoken.
+  const present = part[2] === '现在' && !part[3]
+  if (present && !/[把将]现在的?(?:卡片|卡块|组件)的$/u.test(address)) return
   const names = new Set([part[1]!, part[2]!, part[1]! + part[4], part[2]! + part[4]])
+  if (present) {
+    names.add(part[4]!)
+    names.add(address.slice(0,-1))
+    names.add(address.slice(address.search(/[把将]现在/u),-1))
+  }
   if (part[3]) {
     names.add(part[3])
     names.add(part[3] + part[4])

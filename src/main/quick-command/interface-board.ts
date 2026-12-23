@@ -466,6 +466,17 @@ function spokenProperty(view:Board,address:string) {
   return address.slice(cue[0].length)
 }
 
+// The first verb announces a rename. Resolve the complete corner
+// before shortening the address, but never touch the new title.
+function repeatedCornerTitle(view:Board,raw:string){
+  const hit=/^((?:请你?|麻烦你?|帮我|替我|给我)?(?:修改|改|换)一下)(([左右][上下](?:角|方|边)?)(?:的)?(?:这|那)?(?:一?[张个块])?(?:卡片|组件|卡块))的?((?:标题|名称|名字)[，,]?(?:改成|改为|换成|设为).+)$/u.exec(raw)
+  if(!hit)return
+  const positions=[hit[2]!,hit[3]!]
+  const names = new Set(positions.flatMap(part=>[part,hit[1]+part,reference(hit[1]+part)]))
+  if(view.nodes.some(node=>node.title && names.has(normal(node.title)))) throw Error(unique)
+  return hit[2]+'的'+hit[4]
+}
+
 function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
 
   const relation=sizeRelation(raw)
@@ -620,8 +631,22 @@ export class BoardControls {
       isDeepStrictEqual(focus.selection, before.selectedIds)
     const reconciled = local && pairedSizeAddress(before, text, local)
     if (reconciled) [text, local] = reconciled
+    if (local) {
+      const title=repeatedCornerTitle(before,text), peer=repeatedCornerTitle(before,local)
+      if (title || peer) {
+        if(!title || !peer) throw Error(unique)
+        text=title
+        local=peer
+      }
+    }
     const namedProperty = (value:string) => {
-      const subject = /^(.+?(?:卡片|组件)的?)(?=(?:主?标题|名字|名称|宽度?|高度?)(?:给我|帮我|直接|刚好|准确地?)?(?:改|更改|调|换|设|变|替换|修改))/u.exec(value.replace(/[\s，,]/gu,''))?.[1]
+      const subject = /^(.+?(?:卡片|卡块|组件)的?)(?=(?:主?标题|名字|名称|宽度?|高度?)(?:给我|帮我|直接|刚好|准确地?)?(?:改|更改|调|换|设|变|替换|修改))/u.exec(value.replace(/[\s，,]/gu,''))?.[1]
+      // Resolve the possessive before an unquoted, longer card title
+      // could absorb the object marker and outrank the live selection.
+      if (subject && /[把将]现在的?(?:卡片|卡块|组件)的$/u.test(subject)) {
+        const pointed = currentCard(before,subject)
+        if (pointed) return pointed.matches[0]
+      }
       return subject ? namedCard(before,subject) : undefined
     }
     const named = namedProperty(text)
