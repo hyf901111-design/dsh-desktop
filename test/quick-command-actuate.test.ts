@@ -422,6 +422,39 @@ it('shows a requested public tab without interpreting questions, row attributes 
   } finally {await library.page.close()}
 })
 
+it('changes just the named search field on the current list after two complete readings', async () => {
+  const { page, run, ui, probe, state } = await fixture('integrations')
+  const text = '把当前搜索词改成产品目录'
+  try {
+    await run('把分类调成技能，搜索词填入翻译')
+    const field = page.locator('.ig-search input[name=query]')
+    probe.mockClear()
+    for (const peer of [
+      text.replace('目录','木录'), text.replace('当前搜索词','任务类型'), text.replace('改成','删除'),
+      text + '再打开第一项', text + '不要了', text + '接着切到应用', text + '还是算了',
+      text + '，说说有几个', text + '先等等', text + '并改成合同', text + '吗', '如果' + text,
+    ]) await expect(run(text,peer),peer).rejects.toThrow()
+    for (const suffix of ['接着切到应用','，再打开第一项','先等等','还是算了','不要了','然后删除','吗？'])
+      await expect(run(text + suffix),suffix).rejects.toThrow()
+    await expect(ui.run({text,heardAt:Date.now()},new AbortController().signal,()=>{})).rejects.toThrow()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    expect(await field.inputValue()).toBe('翻译')
+    await run(text + '。',text)
+    expect(await field.inputValue()).toBe('产品目录')
+    await run('请把搜索框里的内容换成采购订单')
+    expect(await field.inputValue()).toBe('采购订单')
+    expect((await probe({})).selected?.category).toBe('skills')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally { await page.close() }
+  const tasks = await fixture('scheduled')
+  try {
+    await tasks.run('把任务状态设为已暂停，搜索词改成夜间')
+    await tasks.run('请把现在的关键词设置为晨间纪要。','请把现在的关键词设置为晨间纪要')
+    expect(await tasks.page.locator('.st-search input').inputValue()).toBe('晨间纪要')
+    expect((await tasks.probe({})).selected?.status).toBe('paused')
+  } finally { await tasks.page.close() }
+})
+
 it('preserves a literal search assignment immediately following a full filter even without a pause',async()=>{
   const {run,page,probe,state}=await fixture('scheduled')
   try{

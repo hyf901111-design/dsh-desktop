@@ -260,6 +260,19 @@ function splitRequirements(text: string, surface: string) {
       .replace(/((?:全局|组件)任务)(?=状态(?:保留|保持|沿用|改[成回为]|限[制定]|设(?:置)?[为成]|调[到成]))/gu, '$1，')
   )
 }
+// A standalone replacement must not consume a further instruction as
+// data, even if ASR has dropped every pause. Keep the literal intact.
+function replacement(raw: string) {
+  if (raw.length > 110) return
+  const words = raw.trim().replace(/[。！!]$/u, '').replace(/^[你您](?=把|将|给我|帮我)/u, '')
+  const match = /^(?:(?:请你?|麻烦你?|帮我|替我|给我|再|就|先|接着|然后)[，,]?){0,4}(?:把|将)?(?:(?:当前|现在|这个|这里)的?)?(?:搜索词|关键[词字]|检索词|(?:搜索|检索)(?:框|栏)(?:里?的(?:内容|文字|字))?)(?:改[成为]|换成|设(?:置)?[成为]|填入|填上)[：:]?(.+)$/u.exec(words)
+  if (!match) return
+  const term = match[1]!
+  return plainListTerm(term) && !glue.test(term) &&
+    !/取消|算了|等等|等一下|停下|切换|提交|删除|发送|安装|关闭|撤[回销]|还要|先不|选到|换成|填入|填上|改为|不动|还是|或者|给我|帮我|看看|告诉|一下|就[行好]|[吗呢啦呗吧呀啊哦嘛]$/u.test(term)
+    ? term : false
+}
+
 // In a single breath the pause between the option and the search box
 // often disappears. Only a complete named field, its selected option
 // and a second explicit assignment can delimit this literal. In
@@ -336,6 +349,7 @@ function scan(raw: string, surface: string): Atom[] | 'incomplete' | undefined {
 }
 
 export function batchCandidate(text: string, surface: string) {
+  if ((surface === 'scheduled' || surface === 'integrations') && replacement(text)) return true
   return (surface==='knowledge'&&!!fileAssignment(text))||!!scan(text, surface)
 }
 
@@ -411,6 +425,12 @@ export function assertRetainedQuery(raw:string,local:string|undefined,expectedQu
 
 export function listBatch(raw: string, local: string | undefined, view: InterfaceSnapshot) {
   if (view.surface !== 'scheduled' && view.surface !== 'integrations') return
+  const primary = replacement(raw)
+  const peer = local ? replacement(local) : undefined
+  if (primary || peer) {
+    if (!primary || primary !== peer || view.busy || !view.fields.search) throw Error(noScope)
+    return { steps: [{ field: 'search', value: primary } as InterfaceChange], expectedQuery: undefined }
+  }
   // Clearing results is a reversible change to the active query only.
   // Do not replace a result set, reset unrelated filters or choose a field
   // on a page that no longer has the search the user referred to.
@@ -436,6 +456,7 @@ export function listBatch(raw: string, local: string | undefined, view: Interfac
   if (guarded) return { ...guarded, expectedQuery: undefined }
   const cells = combine(raw, local, view.surface, view)
   if (!cells) {
+    if (primary === false || peer === false) throw Error(noScope)
     if ([raw, local ?? ''].some((s) => /(?:状态|分类|类型)(?:再|先|都)?[改调切换设][到为成回]/u.test(s)))
       assertRetainedQuery(raw, local)
     return
