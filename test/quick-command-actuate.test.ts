@@ -688,6 +688,11 @@ it('binds a category-first choice to a complete literal list search with one ful
     await run('快在分类里挑应用，然后在列表搜目录。','快在分类里挑应用然后再列表搜目录')
     expect((await probe({})).selected?.category).toBe('apps')
     expect(await query.inputValue()).toBe('目录')
+    await run('帮我把分类改成技能，再在列表里找找排版这个词。','帮我把分类改成技能在列表里找找排版这个词')
+    expect((await probe({})).selected?.category).toBe('skills')
+    expect(await query.inputValue()).toBe('排版')
+    await run('帮我把分类改成应用，再在列表里找找目录这个词。','帮我把分类改成应用在列表里找找目录这个词')
+    expect(await query.inputValue()).toBe('目录')
     expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
     expect(navigate).not.toHaveBeenCalled()
   }finally{await page.close()}
@@ -1422,6 +1427,26 @@ it('resolves literal searches only against the requested scope and preserves exp
     expect(await input.inputValue()).toBe('当月')
     expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
   } finally {await page.close()}
+})
+
+it('checks a repeated list search against the unique final word of the visible task title', async()=>{
+  const {page,probe,navigate,interpret,state}=await fixture('scheduled')
+  const binding={mode:'scheduled',ownerAccountId:'A',sessionId:'B',generation:'G'}
+  const client=new ClientInterface(probe,navigate,()=>true,interpret,{current:()=>binding,acquire:vi.fn()})
+  const run=(text:string,local=text)=>client.run({text,local,binding},new AbortController().signal,vi.fn())
+  const input=page.locator('.st-search input')
+  try {
+    for (const term of ['晨报呗','借呗','花呗','校对呗','对排班呗','“排班呗”']) {
+      await run('在当前列表里搜搜'+term)
+      expect(await input.inputValue(),term).toBe(term.replace(/[“”]/gu,''))
+      await run('清空搜索框')
+    }
+    await run('把状态改成已开启')
+    await run('快，在列表里搜搜排班呗。','快在列表里搜搜排班呗')
+    expect(await input.inputValue()).toBe('排班')
+    expect((await probe({})).selected?.status).toBe('enabled')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally { await page.close() }
 })
 
 it('checks a final speech particle against the complete list before entering an unquoted search', async()=>{

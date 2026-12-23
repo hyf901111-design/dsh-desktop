@@ -220,6 +220,12 @@ function clauses(raw: string) {
   let query: string | undefined
   if (find) {
     query = text.slice(find.index + find[0].length).trim()
+    // “找找 X 这个词” names a literal. Form values ("输入…") have no
+    // such boundary. Consume the marker before comparing both readings.
+    if (/列表[里中内](?:找(?:一找|找|一下)?|查找|检索|搜(?:索|一搜)?)(?:一下)?[、，,]?$/u.test(find[0])) {
+      const literal = /^([\p{L}\d_.-]{1,32})(?:这个词|这组词)(?:吧|啊|呗)?$/u.exec(query)
+      if (literal) query = literal[1]!
+    }
     if (query === '下' || resultComplement.test(query) ||
         !plainListTerm(query) || extra.test(query) || /停一下|先别|别动|算了/u.test(query)) return
     if (/列表[里中内]找/u.test(find[0]) &&

@@ -39,7 +39,7 @@ function alternative(word: string, names: string[]) {
   return [...choices][0]
 }
 
-function infer(word: string, group: InterfaceList | undefined, literalOnly: boolean, spokenList: boolean) {
+function infer(word: string, group: InterfaceList | undefined, literalOnly: boolean, spokenList: boolean, repeatedVerb: boolean) {
   const measure = /^(\p{Script=Han})(?:这个|这一个|那一个|那个)?字$/u.exec(word)
   const content = /^(\p{Script=Han}{2,10})的(?:内容|相关内容)$/u.exec(word)
   const noun = literalOnly ? undefined : measure?.[1] ?? content?.[1]
@@ -55,6 +55,16 @@ function infer(word: string, group: InterfaceList | undefined, literalOnly: bool
   if (spokenList && word.length >= 3 && /(?<![花借])呗$|[呀啊哦哈]$/u.test(word)) {
     const stem = word.slice(0, -1)
     if (group.names.filter(name => name === stem).length === 1) return { term: stem }
+    // In “列表里搜搜 … 呗” the last word may be the noun at the
+    // end of a longer title. Require the same boundary in both readings
+    // and a unique, complete word (never an arbitrary substring).
+    if (repeatedVerb && word.endsWith('呗')) {
+      const candidates = group.names.filter(name => name.includes(stem))
+      if (candidates.length === 1 && candidates[0]!.endsWith(stem)) {
+        const last = [...new Intl.Segmenter('zh', {granularity:'word'}).segment(candidates[0]!)].at(-1)
+        if (last?.isWordLike && last.segment === stem) return {term:stem}
+      }
+    }
   }
   if (measure && noun) {
     // Never cut a lexical word ending in 字 (such as 数字). Require a
@@ -140,9 +150,11 @@ export async function groundQuery(
   const spokenList = literalOnly && steps.length === 1 && view.facts.search === '搜索框为空' &&
     [request.text,request.local].every(raw => {
       const text = raw.trim().replace(/[。！!]+$/u,'')
-      return text.endsWith(word) && /列表(?:里|中|内)(?:搜(?:索|一搜)?|查找|检索)(?:一下|下)?$/u.test(text.slice(0,-word.length))
+      return text.endsWith(word) && /列表(?:里|中|内)(?:搜(?:索|一搜|搜)?|查找|检索)(?:一下|下)?$/u.test(text.slice(0,-word.length))
     })
-  const { term, other } = infer(word, group, literalOnly, spokenList)
+  const repeatedVerb = spokenList && [request.text,request.local].every(raw =>
+    raw.trim().replace(/[。！!]+$/u,'').slice(0,-word.length).endsWith('搜搜'))
+  const { term, other } = infer(word, group, literalOnly, spokenList, repeatedVerb)
   if (answer && (!other || ![term, other].includes(answer.term))) throw Error(uncertain)
   if (other && !answer) {
     assertSearchLiteral(other)
