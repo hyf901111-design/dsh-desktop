@@ -361,9 +361,7 @@ def canon(s):
     )
 
 
-def draw(label, counts):
-    out = OUT / label
-    out.mkdir(mode=0o700, parents=True, exist_ok=False)
+def history():
     used = set()
     for f in OUT.glob("*/oracle.json"):
         for r in json.loads(f.read_text())["cases"]:
@@ -372,6 +370,24 @@ def draw(label, counts):
     if prev.is_file():
         for it in json.loads(prev.read_text()):
             used.add(canon(it["phrase"]))
+    return used
+
+
+def assign_audio(r, label, index):
+    r.update(
+        id=f"{label}-{index + 1:02}",
+        speaker=choose(voices),
+        rate=rng.randint(166, 222),
+        gain=round(rng.uniform(0.65, 1.12), 2),
+        noise=pick(None, None, None, 24, 28, 31),
+        gap=rng.randint(4400, 5900),
+        window=9500,
+        audioSeed=secrets.randbits(56),
+    )
+
+
+def draw(label, counts):
+    used = history()
     jobs = [kind for kind, n in counts.items() for i in range(n)]
     rng.shuffle(jobs)
     cases = []
@@ -391,18 +407,17 @@ def draw(label, counts):
         else:
             raise ValueError("diversity exhausted")
         used.update(canon(t) for t in r["phrases"])
-        r.update(
-            id=f"{label}-{i + 1:02}",
-            speaker=choose(voices),
-            rate=rng.randint(166, 222),
-            gain=round(rng.uniform(0.65, 1.12), 2),
-            noise=pick(None, None, None, 24, 28, 31),
-            gap=rng.randint(4400, 5900),
-            window=9500,
-            audioSeed=secrets.randbits(56),
-        )
+        assign_audio(r, label, i)
         cases.append(r)
-    oracle = {"round": label, "seed": str(seed), "createdAt": int(time.time()), "cases": cases}
+    seal(label, cases, str(seed))
+
+
+def seal(label, cases, seed_text):
+    if not re.fullmatch(r"[a-z0-9-]+", label):
+        raise ValueError("Invalid round")
+    out = OUT / label
+    out.mkdir(mode=0o700, parents=True, exist_ok=False)
+    oracle = {"round": label, "seed": seed_text, "createdAt": int(time.time()), "cases": cases}
 
     def write(name, obj):
         p = out / name

@@ -13,6 +13,22 @@ python3 scripts/siren-random/draw.py trial-02 --count 64 --voice Tingting --voic
 - 播放器只用 `play.json`、`seal.json` 和对应的 `.s16` 文件。每段为 16 kHz 单声道有符号小端 PCM，最后附 700 毫秒静音。计时用加噪前最后一个有声帧的末尾。精度受 20 毫秒分帧和界面刷新周期影响。
 - 两个系统分别从同一状态接收相同音频。仅在已确认目标程序实际监听、虚拟输入隔离、测试窗口在前台时播放。用虚构数据和真实列表控件执行，全程禁止对外写入。生成器和计分器不会启动应用、修改麦克风、操纵桌面或访问网络。
 
+## 用独立模型自由出句
+
+可选用本机的 [MLX LM](https://github.com/ml-explore/mlx-lm) 和 [Qwen3 4B Instruct 的 4 位权重](https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-4bit)。下面的脚本只在出题时加载本地模型目录，客户端不依赖这个模型。模型只读虚构页面、单步目标和随机语气。它看不到识别器、参考说法、其他轮的答案或实测结果。
+
+```sh
+python3 scripts/siren-random/stories.py draw talking-01 --count 48
+python3 scripts/siren-random/stories.py write talking-01 --model "$MLX_MODEL_DIR"
+python3 scripts/siren-random/stories.py review talking-01
+python3 scripts/siren-random/stories.py seal talking-01
+```
+
+1. 在版本确定后抽取目标。默认加入连续三句话的任务，也允许搜索空结果。每一轮保留目标数量、顺序和逐句初始条件。
+2. 核对每句是否像日常口语、是否忠实于目标。只在有歧义、漏项、额外操作、格式不合要求或重复时修正，用 `drafts/<轮次>/edits.json` 保存句子编号到 `[修正后的句子, 修正原因]` 的映射。改完重新运行 review。不得为了适配识别器改词。
+3. 核对通过后再合成录音。seal 会核对目标和审阅结果的摘要。原句和修正原因一起保存在评分文件里。未完成的生成可以继续，已封存的轮次不能覆盖。
+4. 用下文的统一评分口径测量。应把自由说法和程序拼句分轮报告，两轮难度会不同。
+
 ## 评分
 
 计分器读取外部实测工具写入的 `runs/<名称>.ndjson`。每行一条，记录 `round, id, product, rev, deck, initial, final, audio, events, observedUntil, problem`。产品取值为 `siren` 或 `sky`，`rev` 是测试客户端的 Git 提交，`deck` 是播放清单的 SHA-256。分段跑的记录可以用逗号串联。只给一个名称时可检查进度。两组记录齐全且状态、哈希和焦点检查通过后才可对比。
