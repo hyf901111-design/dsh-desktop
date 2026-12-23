@@ -31,7 +31,8 @@ export function gridSound(name: string, tonal = true) {
 // Both the orientation check and the two readings must see the same
 // complete field, including any qualifier after a second possessive.
 export function numericAddress(target: string): [string, string] | undefined {
-  const cell = /^([^的]+)的([^的]+(?:的(?:数值|数字|值))?)$/u.exec(target)
+  const locative = /^([^的]{2,30}[那这](?:一|1)?条记录[里中])([^的]{2,30}(?:的(?:数值|数字|值))?)$/u.exec(target)
+  const cell = locative ?? /^([^的]+)的([^的]+(?:的(?:数值|数字|值))?)$/u.exec(target)
   if (cell) return [cell[1]!, cell[2]!]
 }
 // Treat a spoken value qualifier as optional only while matching an

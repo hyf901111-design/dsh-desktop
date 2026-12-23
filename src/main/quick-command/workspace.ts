@@ -20,7 +20,7 @@ import { pairedRewording, type Rewording } from './slide-rewording'
 import { creationBrief, pairedCreation } from './spoken-deck-brief'
 import { percentageFragment } from './slide-percentage'
 import { adjustmentCue, pairedAdjustment, type SlideAdjustment } from './slide-adjustment'
-import { possessiveWitness, rankWitness, readWitness, tableControl, tableRequest, type TableRequest } from './table-request'
+import { plusWitness, possessiveWitness, rankWitness, readWitness, tableControl, tableRequest, type TableRequest } from './table-request'
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
@@ -312,12 +312,14 @@ export class WorkspaceRunner {
       // actual headers only once we hold the document revision.
       const cloud = tableRequest(request.text)
       const witnessPlan = request.local ? tableRequest(request.local) : undefined
-      const candidate = cloud ?? readWitness(request.text, witnessPlan) ?? possessiveWitness(request.text, witnessPlan)
+      const candidate = cloud ?? readWitness(request.text, witnessPlan) ?? possessiveWitness(request.text, witnessPlan) ??
+        plusWitness(request.text, witnessPlan)
       if (rankWitness(request.text)) return
       const other = request.local
         ? (witnessPlan ??
           readWitness(request.local, cloud) ??
           possessiveWitness(request.local, cloud) ??
+          plusWitness(request.local, cloud) ??
           (candidate?.kind === 'cellStyle'
             ? cellStyle(request.local.normalize('NFKC').replace(/\s+/gu, ''), true)
             : rankWitness(request.local)))

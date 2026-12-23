@@ -124,7 +124,8 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
   // A longer row plus a short literal heading can address a different
   // cell from a spoken “的数值”. Never discard this interpretation.
   if (names && [first, second].some(q => q.kind === 'numbers' && q.changes.some(({target}) => {
-    const split = /^(.+的.+)的(数值|数字|值)$/u.exec(target)
+    const split = /^(.+)的(数值|数字|值)$/u.exec(target)
+    if (!numericAddress(target)?.[1].includes('的')) return false
     return split && names.records.includes(split[1]!) && names.measures.includes(split[2]!)
   }))) return
   if (first.kind === 'inquiry' && second.kind === 'inquiry') {
@@ -182,8 +183,11 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
     let left = place?.left ?? slot.name,
       right = place?.right ?? name
     if (axis === 'measures' && first.kind === 'numbers') {
-      const l = numericLabel(left),
-        r = numericLabel(right)
+      // Remove at most one modifier. In 客流量数值直接 the literal
+      // 客流量数值 still has to be checked, not collapsed to 客流量.
+      const stem = (word: string) => /^(.{2,32})直接$/u.exec(word)?.[1] ?? numericLabel(word)
+      const l = stem(left),
+        r = stem(right)
       if (l !== left || r !== right) {
         const full = names?.measures.filter((w) => (l !== left && w === left) || (r !== right && w === right))
         if (full?.length) {

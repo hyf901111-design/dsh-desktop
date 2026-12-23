@@ -3589,6 +3589,45 @@ it('never truncates 数值 to 数 or chooses between competing literal and quali
   }
 })
 
+it.each([false,true])('checks a spoken record locator and a direct delta against both rows and headings, rotated %s',async rotated=>{
+  const f=spokenMatrix([['站点','访问量','客流量'],['南岭',52,14],['港湾',17,9]],rotated)
+  await f.say('把南岭那条记录里客流量的数值改成425。','把南岭那条记录里的客流量改成四百二十五')
+  expect(await f.say('南岭的客流量是多少')).toContain('425')
+  await f.say('请把港湾这条记录中访问量改成117。')
+  expect(await f.say('港湾的访问量是多少')).toContain('117')
+  const axis=rotated?'列':'行'
+  const plus='啊，把港湾那'+axis+'的访问量直接加16吧。'
+  const other='嗯把港湾那'+axis+'的访问量直接+16吧'
+  await f.say(plus,other)
+  expect(await f.say('港湾的访问量是多少')).toContain('133')
+  await f.say('嗯，把南岭的客流量直接减二十。')
+  expect(await f.say('南岭的客流量是多少')).toContain('405')
+  const before=f.snapshot()
+  for(const peer of [other.replace('+16','-16'),other.replace('+16','+17'),other.replace('港湾','南岭'),
+    other.replace('直接',''),other.replace('+16','+1 6'),other+'取消',other+'是多少',other+'不对',
+    other.replace('嗯把','我说把'),other.replace('嗯把','如果把')]){
+    await expect(f.say(plus,peer),peer).rejects.toThrow()
+  }
+  for(const raw of [other,'啊，港湾的访问量直接加16吧','把南岭的客流量直接减二十是多少','请把港湾这条记录中访问量改成117，等等'])
+    await f.say(raw).catch(()=>undefined)
+  expect(f.snapshot()).toEqual(before)
+})
+
+it('retains ambiguous literal names when speech omits a possessive or uses a direct adverb',async()=>{
+  const actual=spokenMatrix([['门店','客流量','客流量数值'],['东门',12,24],['泉水',18,30]])
+  expect(await actual.say('把东门的客流量数值直接加16')).toContain('C2')
+  expect(await actual.say('东门的客流量是多少')).toContain('12')
+  for(const [other,spoken] of [
+    ['客流量直接','把东门的客流量直接加16'],
+    ['数值','把东门那条记录里客流量的数值改成81'],
+  ] as const) {
+    const f=spokenMatrix([['门店','客流量',other],['东门',18,5],['东门那条记录里客流量',19,6],['西口',21,8]])
+    const before=f.snapshot()
+    await expect(f.say(spoken),spoken).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+})
+
 it('rejects competing literal records before interpreting colloquial edit prefixes', async () => {
   for(const [row,phrase] of [
     ['给北城','给北城的库存改成55'],['北城这一项','把北城这一项的库存改成55'],

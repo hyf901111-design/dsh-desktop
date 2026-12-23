@@ -4,7 +4,7 @@ import { tableInquiry, type Inquiry } from './table-inquiry'
 import { distribute, operation } from './table-distribution'
 import { cellStyle, type CellStyleRequest } from './table-appearance'
 import { spokenGrid } from './spoken-grid'
-import { numericSubject, scalarGrouping } from './office-speech'
+import { numericAddress, numericSubject, scalarGrouping } from './office-speech'
 import { sameLabel } from './interface-sounds'
 import { officeQuantity } from './office-numbers'
 
@@ -95,6 +95,21 @@ export function rankWitness(input: string) {
   if (revised === body) return
   const candidate = matrixQuery(revised)
   return candidate?.kind === 'which' || candidate?.kind === 'whichMatch' ? candidate : undefined
+}
+
+// The plus sign can only corroborate an independently spoken, fully
+// addressed addition. Never interpret a formula or signed value alone.
+export function plusWitness(input: string, trusted?: TableRequest) {
+  if (trusted?.kind !== 'numbers' || trusted.changes.length !== 1 || input.length > 110 ||
+      trusted.unit || trusted.protect !== undefined || trusted.distribution) return
+  const change = trusted.changes[0]!
+  if (change.op !== 'add' || change.limit || !change.target.endsWith('直接')) return
+  const text = input.normalize('NFKC')
+  if (!/^(?:[嗯啊哎哦],?)?(?:请你?|帮我|替我|给我|麻烦你?)?[把将]\p{Script=Han}{2,36}的\p{Script=Han}{2,30}直接 *\+ *\d{1,9}[吧呀啊]?[。!]?$/u.test(text)) return
+  const candidate = tableRequest(text.replace('+','加'))
+  const other = candidate?.kind === 'numbers' && candidate.changes.length === 1 && candidate.changes[0]
+  if (other && other.target === change.target && other.op === change.op && other.amount === change.amount)
+    return candidate
 }
 
 // A second transcript may corroborate an unstressed possessive, never
@@ -217,6 +232,7 @@ function parseTableRequest(input: string): TableRequest | undefined {
   const raw = input.normalize('NFKC').trim()
   if (/[\r\n]|\d\s+\d/u.test(raw)) return
   const words = scalarGrouping(raw.replace(/\s+/gu, ''))
+    .replace(/^[嗯啊哎哦],?(?=(?:请你?|帮我|替我|给我|麻烦你?)?[把将].{2,36}的.{2,32}(?:加|减|改[成为]|设[成为])[\d零一二三四五六七八九十两百千])/u,'')
   // Resolve a corrected lookup only. An interrupted action or anything
   // qualified with a second verb remains subject to the normal stop gate.
   const correction =
@@ -397,6 +413,6 @@ function parseTableRequest(input: string): TableRequest | undefined {
     if (amount === undefined || (op !== 'set' && amount <= 0)) return
     changes.push({ target: m[1]!, op, amount, ...limit&&{limit} })
   }
-  if (!guard && changes.length === 1 && !changes[0]!.target.includes('的')) return
+  if (!guard && changes.length === 1 && !changes[0]!.target.includes('的') && !numericAddress(changes[0]!.target)) return
   return { kind: 'numbers', changes, ...(counted ? {unit: '个'} : unit && {unit}), ...(guard && { protect: guard[1] }) }
 }
