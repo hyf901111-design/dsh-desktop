@@ -698,3 +698,20 @@ it('only resumes absolute native style changes after confirmed read failures, ne
   expect(eligible('把第三页的左栏小标题字号调大一点')).toBe(false)
   expect(eligible('按照刚才的样式把第三页的左栏小标题加粗')).toBe(false)
 })
+
+it('does not let a finished first step make an unfinished continuation executable', () => {
+  for (const words of ['打开定时任务然后。','进入应用之后再','点击已完成按钮，再搜', '打开插件中心，点一下，',
+    '进入插件中心选中','打开知识库，接着切到。','打开定时任务，点已暂停，然后告诉我','打开定时任务，再点击']) {
+    const gate = new VoiceIntent(), ignored = vi.fn(), review = vi.fn(() => true)
+    for (let i=0;i<6;i++) gate.level(.55)
+    expect(gate.accept(words,1000,ignored,true,undefined,true,review),words).toBeUndefined()
+    expect(ignored).toHaveBeenCalledWith(expect.stringContaining('没听完整'))
+    expect(review).not.toHaveBeenCalled()
+  }
+  for (const words of ['打开会话搜索','打开定时任务然后点击已完成标签','打开插件中心点击技能标签搜索翻译',
+    '在输入框中输入打开定时任务然后','搜索九点','点击已暂停按钮然后告诉我有几条']) {
+    const gate = new VoiceIntent()
+    for (let i=0;i<6;i++) gate.level(.55)
+    expect(gate.accept(words,1000,undefined,true,undefined,true,()=>true),words).toBe(words)
+  }
+})

@@ -94,6 +94,18 @@ export function focusedNavigation(text:string) {
   return /^(?:把|将)?(?:切换?到|切回|换到|转到|去|进入|打开|回到|展开|收起|关闭)?(?:一下|一?下子)?(?:工作首页|工作主页|插件中心|研究看板|定时任务|图像工厂|知识库|应用程序|管理我的应用|主题壁纸|管理用量|最近项目|左侧栏|右侧栏|底部面板|右侧屏|聊天|笔记|表格|演示文稿)(?:[，,。]|那边|这里|这边|那儿|去|吧|页|我|帮我|给我|先|再|$)/u.test(body)
 }
 
+// Stop either final from promoting a shorter prefix to a complete plan.
+// A held native pause and a later cloud rewrite can disagree about the
+// last clause. Do not treat words inside dictated values as instructions.
+export function unfinishedStep(text: string) {
+  if (text.length > 160 || /输入|写入|填写|键入|名为|标题|改成|替换|粘贴|叫做|听写|[“「《"']/u.test(text)) return false
+  const s = text.replace(polite, '').replace(/[\s，,。！!；;：:、]/gu, '')
+  if (!/^(?:打开|进入|回到|去|切换?到|点击|点按|点一下|点|选中|按下|展开|收起|折叠|把)/u.test(s)) return false
+  return /(?:然后|接着|并且|再)(?:帮我|给我)?(?:点(?:击|一下|按)?|选中|按下|切换?到|搜(?:索|一下)?|查找|打开|进入|告诉我|念一下|报一下|读出|列出)?$/u.test(s) ||
+    /(?:定时任务|计划任务|插件中心|知识库)后?(?:点(?:击|一下|按)?|按下|选中|切换?到)$/u.test(s) ||
+    /(?:按钮|页签|选项卡|标签页?|分类|已暂停|已开启|已完成|应用|技能|插件)(?:搜(?:索|一下)?|查找|告诉我|念一下|读出|报一下)$/u.test(s)
+}
+
 // Only repair the command boundary, never the contents of a field or query.
 // Don't infer a click, send or deletion from a similar-sounding verb.
 function commandTranscript(text:string, recent:boolean) {
@@ -312,6 +324,10 @@ export class VoiceIntent {
       return text
     }
     const gameInput = game?.(text)
+    if (!gameInput && preferClient && unfinishedStep(text)) {
+      ignored?.('后半句没听完整，请重新说一遍')
+      return
+    }
     if (gameInput===false || (!gameInput && !directedSpeech(text,recent,preferClient) &&
         (!review || privateSpeech.test(text) || !(preferClient&&(inspectionProof(text)||guideSpeech(text)||canvasIntent(text)))&&vetoSpeech((preferClient&&(qualifiedInterface(text)||controlWords(text))||text).replace(polite,''),preferClient&&calculationQuestion(text)) || !review(text)))) {
       if (text) ignored?.('未识别为指令')

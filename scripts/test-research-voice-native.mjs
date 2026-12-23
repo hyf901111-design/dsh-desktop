@@ -1006,3 +1006,79 @@ test('keeps a bounded threshold question with punctuation only for the completed
   assert.equal(events.filter(e=>e.type==='command-end').length,5)
   native.cancel(id)
 })
+
+test('uses sampled silence for closed list controls without authorizing actions on provisional text', async () => {
+  const tone = Buffer.from(Float32Array.from({length:6400}, (_,i)=>.17*Math.sin(i*.32)).buffer)
+  for (const [i, phrase] of [
+    '点击已暂停按钮', '打开定时任务，然后点击已完成标签。', '进入插件中心选中技能分类',
+    '打开知识库点击经验记忆选项卡', '点击已暂停再告诉我有几条', '打开插件中心点应用然后读出结果名称',
+  ].entries()) {
+    const id = 'command-cloud-choice-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    native.__testCommandAudio(16000,tone)
+    native.__testResult(id,phrase,false,false)
+    native.__testCommandAudio(16000,Buffer.alloc(16*280*4))
+    native.__testTick(id,1,.28,true,0)
+    native.__testTick(id,1.08,.36,true,0)
+    await flush()
+    assert.ok(!events.some(e=>e.requestId===id && e.type==='command-end'),phrase)
+    native.__testCommandAudio(16000,Buffer.alloc(16*80*4))
+    native.__testTick(id,1.10,.38,true,0)
+    await flush()
+    assert.equal(events.filter(e=>e.requestId===id && e.type==='command-end').length,1,phrase)
+    assert.ok(!events.some(e=>e.requestId===id && e.type==='utterance'),phrase)
+    native.__testResult(id,phrase,true,false)
+    await flush()
+    assert.deepEqual(events.filter(e=>e.requestId===id && e.type==='utterance').map(e=>e.text),[phrase])
+    native.cancel(id)
+  }
+})
+
+test('does not shorten pauses for literals, narration, partial option names or controls outside the list',async()=>{
+  const tone=Buffer.from(Float32Array.from({length:6400},(_,i)=>.17*Math.sin(i*.31)).buffer)
+  for(const [i,phrase] of ['点击已暂停', '点击发送按钮','搜索已暂停按钮','输入点击已暂停按钮','点击已完成标签，',
+    '他说点击已暂停按钮','打开定时任务点击技能标签','点技能搜排版','不对，别点击已完成标签','点击已完成标签？'].entries()){
+    const id='command-cloud-no-rush-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    native.__testCommandAudio(16000,tone)
+    native.__testResult(id,phrase,false,false)
+    native.__testCommandAudio(16000,Buffer.alloc(16*360*4))
+    native.__testTick(id,1,.36,true,0)
+    await flush()
+    assert.ok(!events.some(e=>e.requestId===id && (e.type==='command-end'||e.state==='transcribing')),phrase)
+    native.cancel(id)
+  }
+})
+
+test('waits through provisional punctuation and rejects a shortened final that dropped the unfinished step',async()=>{
+  const tone=Buffer.from(Float32Array.from({length:6400},(_,i)=>.17*Math.sin(i*.31)).buffer)
+  for(const [i,[partial,final,complete]] of [
+    ['打开定时任务然后。','打开定时任务',false],
+    ['打开定时任务再点','打开定时任务',false],
+    ['打开插件中心选中，','打开插件中心',false],
+    ['点击已暂停按钮再搜','点击已暂停按钮',false],
+    ['点击已开启再告诉我。','点击已开启',false],
+    ['点击已暂停再搜索。','点击已暂停，再搜索晨报',true],
+    ['进入插件中心然后点击','进入插件中心然后点击技能',true],
+    ['进入插件中心然后点击','停一下',true],
+  ].entries()){
+    const id='command-cloud-wait-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    native.__testCommandAudio(16000,tone)
+    native.__testResult(id,partial,false,false)
+    native.__testCommandAudio(16000,Buffer.alloc(16*620*4))
+    native.__testTick(id,1.1,.62,true,0)
+    await flush()
+    assert.ok(!events.some(e=>e.requestId===id && (e.type==='command-end'||e.state==='transcribing')),partial)
+    native.__testCommandAudio(16000,Buffer.alloc(16*280*4))
+    native.__testTick(id,1.38,.90,true,0)
+    native.__testResult(id,final,true,false)
+    await flush()
+    const outcomes=events.filter(e=>e.requestId===id && ['utterance','input-incomplete'].includes(e.type))
+    assert.deepEqual(outcomes.map(e=>e.type),[complete?'utterance':'input-incomplete'],partial)
+    native.cancel(id)
+  }
+})

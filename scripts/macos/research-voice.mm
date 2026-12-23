@@ -515,6 +515,62 @@ static bool FulfilledCanvasLimit(NSString *draft, NSString *final) {
   return [s hasPrefix:draft] && s.length>draft.length && CanvasObservationCandidate(s) && !CommandCaution(final);
 }
 
+// These rules only adjust the endpoint. No text or UI action is
+// synthesized here. Both recognizers must still return their finals.
+static bool ClosedListChoice(NSString *words) {
+  if (!words.length || words.length > 90) return false;
+  static NSRegularExpression *const pattern = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:请你?|麻烦你?|帮我|给我|先|再){0,3}"
+       "(?:(?:打开|进入|去)(定时任务|计划任务|插件中心|知识库)(?:之后|后)?[，,]?(?:然后|再|接着)?[，,]?)?"
+       "(?:帮我|给我)?(?:点击|点按|按下|点|选中|切换?到)(?:一下|下)?[，,]?"
+       "(已暂停|已完成|已开启|技能|应用|插件|MCP|文件资料|经验记忆)"
+       "(?:的?(?:这个|那个)?(按钮|标签页?|页签|选项卡|分类))?"
+       "(?:[，,]?(?:然后|再|接着)?[，,]?(?:给我|帮我)?(?:告诉我|报一下|念一下|读出|列出)"
+       "(?:结果的?|这几(?:个|条|项)(?:任务|工具)?的?)?(名字|名称|有哪些|有几[个条项]|数量|总数))?[。！!]?$"
+      options:0 error:nil];
+  NSString *s = [words stringByReplacingOccurrencesOfString:@" " withString:@""];
+  NSTextCheckingResult *match = [pattern firstMatchInString:s options:0 range:NSMakeRange(0,s.length)];
+  if (!match || ([match rangeAtIndex:3].location==NSNotFound && [match rangeAtIndex:4].location==NSNotFound)) return false;
+  if ([match rangeAtIndex:1].location==NSNotFound) return true;
+  NSString *page = [s substringWithRange:[match rangeAtIndex:1]];
+  NSString *choice = [s substringWithRange:[match rangeAtIndex:2]];
+  if ([page hasSuffix:@"任务"]) return [choice hasPrefix:@"已"];
+  if ([page isEqualToString:@"知识库"])
+    return [match rangeAtIndex:4].location==NSNotFound && [@[@"文件资料",@"经验记忆"] containsObject:choice];
+  return [@[@"技能",@"应用",@"插件",@"MCP"] containsObject:choice];
+}
+
+static NSString *ClauseWords(NSString *words) {
+  NSCharacterSet *stops = [NSCharacterSet characterSetWithCharactersInString:@" ，,、。!！；;：:\t\n"];
+  return [[words componentsSeparatedByCharactersInSet:stops] componentsJoinedByString:@""];
+}
+
+// Speech may insert a full stop mid-command and delete the entire
+// dangling clause on endAudio. Keep it as a constraint until the final.
+// Deliberately exclude titles, dictation and mere occurrences of 点.
+static NSString *PendingContinuation(NSString *words) {
+  if (!words.length || words.length > 160) return nil;
+  static NSRegularExpression *const pending = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:请你?|麻烦你?|帮我|给我|先|再|现在|奥德赛|塞壬|Siren){0,5}"
+       "(?:打开|进入|回到|去|切换?到|点击|点按|点一下|点|选中|按下|展开|收起|折叠|把)"
+       "(?:(?!输入|写入|填写|键入|名为|标题|改成|替换|粘贴|叫做|听写).){0,125}"
+       "(?:(?:然后|接着|并且|再)(?:帮我|给我)?(?:点(?:击|一下|按)?|选中|按下|切换?到|搜(?:索|一下)?|查找|打开|进入|告诉我|念一下|报一下|读出|列出)?|"
+       "(?:定时任务|计划任务|插件中心|知识库)(?:后)?(?:点(?:击|一下|按)?|按下|选中|切换?到)|"
+       "(?:按钮|页签|选项卡|标签页?|分类|已暂停|已开启|已完成|应用|技能|插件)(?:搜(?:索|一下)?|查找|告诉我|念一下|读出|报一下))"
+       "$"
+      options:0 error:nil];
+  NSString *s = ClauseWords(words);
+  return [pending firstMatchInString:s options:0 range:NSMakeRange(0,s.length)] ? s : nil;
+}
+
+static bool PreservesContinuation(NSString *prefix, NSString *text) {
+  if (!prefix.length) return true;
+  NSString *full = ClauseWords(text);
+  // Leave the unchanged transcript intact for the main-process final
+  // gate. In particular a partial is never allowed to replace the final.
+  return [full hasPrefix:prefix];
+}
+
 static bool ConflictingCommand(NSString *text, NSString *witness) {
   if (!CommandCaution(text)) return false;
   if (!witness.length || text.length > 140 || witness.length > 140) return true;
@@ -731,6 +787,7 @@ struct CommandSpeech {
 @property(nonatomic) BOOL calculationOnly;
 @property(nonatomic,copy) NSString *reviewPeer;
 @property(nonatomic) BOOL questionReview;
+@property(nonatomic,copy) NSString *continuation;
 @property(nonatomic,copy) NSString *limitDraft;
 @property(nonatomic,copy) NSString *limitAlternate;
 @property(nonatomic, copy) NSString *state;
@@ -985,6 +1042,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
                                   @"经验记忆", @"工作首页", @"图像", @"演示文稿", @"插件市场",
                                   @"定时任务", @"工作区", @"最近项目", @"新建会话", @"搜索会话",
                                   @"侧边栏", @"左侧栏", @"右侧屏", @"底部面板", @"页签",
+                                  @"Siren", @"塞壬", @"选中", @"已暂停", @"已完成", @"已开启", @"技能", @"选项卡",
                                   @"切到", @"切换到", @"展开", @"收起来", @"插件中心", @"MCP",
                                   @"筛选", @"关键词", @"升序", @"降序", @"会话生成", @"手动上传",
                                   @"研究画布", @"画布", @"卡片", @"组件", @"右上角", @"左上角",
@@ -1091,6 +1149,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   session.calculationOnly = submit && (qualified || candidate);
   const bool warned = submit && !qualified && ConflictingCommand(session.transcript, session.confidence >= .60 ? session.candidate : nil);
   const bool alternate = submit && session.confidence >= .60 && !candidate && ConflictingCommand(session.candidate, session.transcript);
+  session.continuation = submit ? PendingContinuation(session.transcript) : nil;
   session.limitDraft = warned ? PendingCanvasLimit(session.transcript) : nil;
   session.limitAlternate = alternate ? PendingCanvasLimit(session.candidate) : nil;
   session.caution = (warned && !session.limitDraft) || (alternate && !session.limitAlternate);
@@ -1307,16 +1366,18 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     VoiceEvent event;
     // Once the provisional transcript vetoes this clip, a revised local
     // final must not revive it simply by changing the leading verb.
-    const BOOL conflict = (!FulfilledCanvasLimit(session.limitDraft,text) ||
+    const BOOL conflict = (!PreservesContinuation(session.continuation,text) ||
+        !FulfilledCanvasLimit(session.limitDraft,text) ||
         !FulfilledCanvasLimit(session.limitAlternate,text) ||
         (session.caution && !CommandCaution(text)) ||
         (session.calculationOnly && !CalculationLimit(text,false))) &&
         [text rangeOfString:@"^(?:停止监听|别听了|停止|取消|停一下)[。！!]*$"
                     options:NSRegularExpressionSearch].location == NSNotFound;
     event.type = conflict ? "input-incomplete" : "utterance";
-    if (conflict && session.questionReview && session.caution && !CommandCaution(text) &&
+    if (conflict && !session.continuation && session.questionReview && session.caution && !CommandCaution(text) &&
         text.length && text.length <= 120) event.reviewText = text.UTF8String;
     session.questionReview = NO;
+    session.continuation = nil;
     event.requestID = session.requestID.UTF8String;
     event.text = text.UTF8String;
     event.clearSpeech = session.clearSpeech;
@@ -1395,7 +1456,8 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   // heard a common homophone. A drawing can also be a literal user query.
   if (([words containsString:@"绘画"] && [session.transcript containsString:@"会话"]) ||
       ([words containsString:@"工作曲"] && [session.transcript containsString:@"工作区"])) return NO;
-  if (unfinished && quiet < .85 && words.length <= session.transcript.length) return YES;
+  if (quiet < .85 && ((unfinished && (words.length <= session.transcript.length ||
+      PendingContinuation(session.transcript))) || PendingContinuation(words))) return YES;
   const BOOL clear = session.confidence >= .86;
   [self rotateCommand:session submit:YES];
   session.clearSpeech = clear;
@@ -1486,8 +1548,8 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     // “搜索” normally needs a query, except for the name of the search panel.
     const BOOL searchPanel = [clause rangeOfString:@"^(?:请|帮我)?(?:打开|关闭|收起)(?:会话|对话|绘画)搜索[。！]?$"
                                         options:NSRegularExpressionSearch].location != NSNotFound;
-    const BOOL needsObject = !searchPanel && [clause rangeOfString:@"(帮我|请|打开|进入|切换到|回到|新建|展开|收起|折叠|打开名为|按时间顺序|按工作区|奥德赛里?|搜索|搜一下|查找|点击|点开|点一下|选择|第[一二两三四五六七八九十0-9]*|在.{0,16}(搜索框|输入框|搜索栏|文本框|备注栏?)[中里内]?|输入|填写|填入|键入|发送后|关闭|关掉|然后|接着|并且|再|不要|把|的)$"
-                                  options:NSRegularExpressionSearch].location != NSNotFound;
+    const BOOL needsObject = PendingContinuation(words) || (!searchPanel && [clause rangeOfString:@"(帮我|请|打开|进入|切换到|回到|新建|展开|收起|折叠|打开名为|按时间顺序|按工作区|奥德赛里?|搜索|搜一下|查找|点击|点开|点一下|选择|第[一二两三四五六七八九十0-9]*|在.{0,16}(搜索框|输入框|搜索栏|文本框|备注栏?)[中里内]?|输入|填写|填入|键入|发送后|关闭|关掉|然后|接着|并且|再|不要|把|的)$"
+                                  options:NSRegularExpressionSearch].location != NSNotFound);
     const BOOL unfinished = needsObject || punctuation;
     // A cloud turn has its own sample clock. A late rewrite from Speech
     // must not extend an actual pause into the next sentence. Keep time for
@@ -1550,7 +1612,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       const BOOL pendingPane = silence >= .36 &&
           [words rangeOfString:@"^(?:请|帮我)?(?:展开|收起|折叠)(?:底部[面板]{0,3}|[左右]侧[栏屏]{0,2}|侧边栏?栏?)[。！]?$"
                        options:NSRegularExpressionSearch].location != NSNotFound;
-      if ((navigation && silence >= .32) || pendingPane) {
+      if ((silence >= .32 && (navigation || ClosedListChoice(words))) || pendingPane) {
         [self rotateCommand:session submit:YES];
         return;
       }

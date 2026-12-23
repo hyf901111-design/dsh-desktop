@@ -7,7 +7,7 @@ import { agreeOnNavigation } from './voice-labels'
 import { deterministicClientPlan, canPlanClient, clientSpeechAttempt, clientPlanPrompt, parseClientPlan } from './client-plan'
 import { clientCommands } from '../../shared/command-navigation'
 import { cleanSpeech, stopCommand } from './utterance'
-import { confirmedTranscript, focusedNavigation, endListening, sendRequestKey, VoiceIntent, withoutAddress, type PrefixSyntax } from './voice-intent'
+import { confirmedTranscript, unfinishedStep, focusedNavigation, endListening, sendRequestKey, VoiceIntent, withoutAddress, type PrefixSyntax } from './voice-intent'
 import { GameControls, type GameTarget } from './game'
 import { gridInspection } from './grid-inspection'
 import { alignTableNames } from './table-agreement'
@@ -465,6 +465,12 @@ export class CommandController {
       if (cloud === undefined) this.update({recognition:this.view.recognition === 'local' ? 'local' : 'fallback'})
       else if (cloud) this.update({recognition:'cloud',cloudTurn:turn,cloudResults:(this.view.cloudResults ?? 0)+1})
       const spoken=cloud&&withoutAddress(cleanSpeech(cloud),preferClient)
+      if (preferClient && spoken && unfinishedStep(spoken)) {
+        this.failureRevision++
+        this.unconfirmedEdit(local,mode)
+        if (revision===this.previewRevision) this.displaySpeech('', '后半句没听完整，请重新说一遍', 1800)
+        return
+      }
       const lateRead=!!inspection&&Date.now()-paused>=recognitionWindow
       if(lateRead&&(!spoken||!sameBinding(binding,workspace.current())||!this.admitsWork(spoken,mode)||
          !inquiryOnly({text:spoken})||following)){

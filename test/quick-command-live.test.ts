@@ -442,3 +442,14 @@ it.each(['wrong status', 'takeover', 'reset after search', 'missing control', 'd
     expect(changes).toEqual(fault==='missing control'?[]:fault==='wrong status'||fault==='takeover'?['status']:['status','search'])
   },
 )
+
+it('never consumes an incomplete second final as permission for the shorter local click', async()=>{
+  const ui = { run: vi.fn(async () => '不应触发') }
+  const t = control(ui)
+  try {
+    t.speak('点击已完成标签',async()=> '点击已完成标签，然后。')
+    await vi.waitFor(()=>expect(t.state()?.speechHint).toContain('没听完整'))
+    expect(ui.run).not.toHaveBeenCalled()
+    expect(t.run).not.toHaveBeenCalled()
+  } finally { t.c.dispose() }
+})
