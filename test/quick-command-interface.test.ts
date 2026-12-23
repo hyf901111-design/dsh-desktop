@@ -64,7 +64,10 @@ it('checks that only the named filter changes when clearing the contents of a se
   } finally {await page.close()}
 })
 it('rechecks the exact search literal after a repeated request or a leading 下',async()=>{
-  const {page,run,get,state}=await fixture()
+  const {page,probe,navigate,get,state,run:unbound}=await fixture()
+  const binding={mode:'scheduled',ownerAccountId:'A',sessionId:'S',generation:'1'}
+  const client=new ClientInterface(probe,navigate,()=>true,undefined,{current:()=>binding,acquire:vi.fn()})
+  const run=(text:string,local:string)=>client.run({text,local,binding},new AbortController().signal,vi.fn())
   try {
     const verify=async (term:string)=>{
       const {token}=await get({})
@@ -73,6 +76,8 @@ it('rechecks the exact search literal after a repeated request or a leading 下'
     await run('在列表里搜索报表，帮我找找。','在列表里搜索报表帮我找找')
     await verify('报表')
     await run('搜索下周计划','搜索下周计划。')
+    await verify('下周计划')
+    await expect(unbound('搜索下月报告，不对，搜索下载进度')).rejects.toThrow()
     await verify('下周计划')
     await run('搜索下月报告，不对，搜索下载进度','搜索下月报告不对搜索下载进度')
     await verify('下载进度')
