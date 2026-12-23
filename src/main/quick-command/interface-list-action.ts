@@ -36,6 +36,9 @@ const positive =
   /^(全局|组件|已开启|已暂停|已完成)(?:的)?任务(?:这边|那边|这块|这类)?(?:给我|帮我)?(?:筛选?|过滤|选)(?:一下|一下子|出来|出来看下|出来看看)(?:[,。]?(?:麻烦了|快点|快弄|谢谢))?$/u
 function facetChange(input: string) {
   const clause = input.replace(end, '')
+  // “全部” is the name of a state tab. Keep the type and query intact.
+  if (/^(?:筛选|只看|显示|只显示)全部的?任务$/u.test(clause))
+    return plan([{ field: 'status', value: 'all' }])
   const kept = preserve.exec(clause)
   const field = kept && facets[kept[1]!]
   const target = clause.slice(kept?.[0].length ?? 0).replace(fieldPrefix, '')

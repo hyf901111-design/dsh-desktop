@@ -231,6 +231,43 @@ it('requires a whole imperative and never extracts a click from a quote, questio
     expect(controlIntent(phrase), phrase).toBeUndefined()
 })
 
+it('resolves spoken follow-ups against the mounted list and keeps choices separate from the right pane', async () => {
+  const { page, run, probe, state, interpret } = await fixture('integrations')
+  try {
+    for (const [speech, value] of [
+      ['然后点 MCP 分类', 'mcp'],
+      ['麻烦帮我选中插件那个标签', 'plugins'],
+      ['劳驾，选一下技能这一栏', 'skills'],
+      ['再选应用这个选项', 'apps'],
+    ] as const) {
+      await run(speech)
+      expect((await probe({})).selected?.category, speech).toBe(value)
+    }
+    for (const text of ['选一下左边的文件资料', '选关闭按钮', '选一下标记的', '然后选一下这个', '选右侧的文件标签'])
+      expect(controlIntent(text)).toBeUndefined()
+    await expect(run('选一下技能标签','选一下插件标签')).rejects.toThrow()
+    expect((await probe({})).selected?.category).toBe('apps')
+    expect(interpret).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({ text: '保留原稿', focus: 'draft', violations: [] })
+  } finally { await page.close() }
+})
+
+it('resolves a named option before a search and requires the full literal in both readings', async () => {
+  const { page, run, probe, state } = await fixture()
+  try {
+    const request = '麻烦帮我选一下已暂停这个选项，然后在搜索框里输入夜间'
+    for (const other of ['选一下已暂停这个选项', request.replace('夜间','晚间'), request.replace('已暂停','已完成')])
+      await expect(run(request, other)).rejects.toThrow()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    expect(await run(request, '麻烦帮我选一下已暂停这个选项然后在搜索框里输入夜间')).toContain('已暂停')
+    expect(await page.locator('.st-search input').inputValue()).toBe('夜间')
+    expect(await state()).toMatchObject({ filter: 'paused', text: '保留原稿', violations: [] })
+    await run('先筛选全部的任务')
+    expect(await state()).toMatchObject({ filter: 'all', text: '保留原稿', violations: [] })
+    expect(await page.locator('.st-search input').inputValue()).toBe('夜间')
+  } finally { await page.close() }
+})
+
 it('never uses phonetic agreement to invent a control, page, area, click verb or literal value', () => {
   const exact = '点击已暂停按钮'
   for (const phrase of ['点击已完成按钮', '点击以赞停按钮', '点击以暂停按钮吗？', '点击以暂停按钮算了',

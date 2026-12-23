@@ -15,6 +15,7 @@ const areas: [GuideArea, RegExp][] = [
 const labels = new Map<string, GuideName[]>()
 const choiceFields = { scheduled: 'status', plugin: 'category', knowledge: 'library' } as const
 const choiceLabels = new Map<GuideName, string>()
+const choiceIntro = /^(?:(?:好[的了]?|嗯|那|现在|接下来|然后|接着|再|先|就|请你?|麻烦你?|劳驾|替我|帮我|给我|你|在客户端|客户端),?){0,6}/u
 function add(label: string, name: GuideName) {
   const key = label.replace(/\s/gu,'').toLowerCase()
   labels.set(key, [...new Set([...(labels.get(key) ?? []), name])])
@@ -33,6 +34,19 @@ add('会话搜索', 'search')
 
 const pointer = /^(?:(?:我|我的)?(?:鼠标|光标|指针)(?:现在|正好|目前|正在|正)?(?:指[着向到]?|停[着在]|悬停在|下面|底下|所在)的?(?:这|那)?(?:一?个)?|(?:这|那)个(?:我|我的)?鼠标指着的)$/u
 const marked = /^(?:(?:刚才你?|刚刚你?|你刚才|你刚刚|之前你?|方才你?)(?:给我|帮我)?(?:圈|标|指|高亮)(?:出|出来|起来|过|了|着)?的?(?:这|那)?(?:一?个)?|它|刚才那个|上一个标记)$/u
+
+// “选” is not a general synonym for a click. It can select only a
+// fixed, visible list option, never a row, a pointer or an action button.
+function spokenChoice(text: string): ControlLookup | undefined {
+  const match = /^(?:点击|点按|点|选中|选择|选)(?:一下|下)?,?(.+)$/u.exec(text.replace(choiceIntro, ''))
+  if (!match) return
+  const object = match[1]!
+  const label = object.replace(/的?(?:这|那)?(?:一?个|一)?(?:按钮|选项卡?|页签|标签页?|一?栏|分类|类别|类)$/u, '')
+  const names = labels.get(label)?.filter(name => choiceLabels.has(name))
+  if (names?.length !== 1 || choiceLabels.get(names[0]!)?.toLowerCase() !== label) return
+  if (/(?:分类|类别|类)$/u.test(object) && !names[0]!.startsWith('category.')) return
+  return { names }
+}
 
 // Only the audio gate may use this hint. A unique visible, public
 // label lets recognition start one syllable earlier. Never complete the
@@ -61,9 +75,10 @@ export function streamChoicePrefix(raw: string, mode: string, targets: readonly 
 // quoted instructions, row text, coordinate fallbacks or model proposals.
 export function controlIntent(raw: string): ControlLookup | undefined {
   if (raw.length > 88 || /[\r\n?？]/u.test(raw)) return
-  const text = raw.normalize('NFKC').toLowerCase().replace(/\s/gu,'')
-    .replace(/^(?:(?:好[的了]?|嗯|那|现在|接下来|再|就|请你?|麻烦你?|帮我|给我|你|在客户端|客户端),?){0,6}/u,'')
-    .replace(/(?:吧|谢谢)?[。!.]?$/u,'')
+  const input = raw.normalize('NFKC').toLowerCase().replace(/\s/gu,'').replace(/(?:吧|谢谢)?[。!.]?$/u,'')
+  const choice = spokenChoice(input)
+  if (choice) return choice
+  const text = input.replace(/^(?:(?:好[的了]?|嗯|那|现在|接下来|再|就|请你?|麻烦你?|帮我|给我|你|在客户端|客户端),?){0,6}/u,'')
   const match = /^(?:点击|点按|按下|按|点)(?:一下|下)?(.+)$/u.exec(text) ??
     /^(?:把|将)?(.+?)(?:点一下|按一下|点下)$/u.exec(text)
   if (!match) return

@@ -44,8 +44,8 @@ export function retryChoiceHint(text:string, local?:string) {
 
 // Only fixed, reversible choices have this grammar. Never interpret a
 // suffix as a new command if the preceding click could not be resolved.
-const select = /(?:点(?!开)|按下|选中|切换?到)/u
-const current = /^(?:(?:请你?|帮我|麻烦你?|给我|你|现在|再|先|就)[，,]?){0,5}(?:点(?!开)|按下|选中)/u
+const select = /(?:点(?!开)|按下|选(?!项)|切换?到)/u
+const current = /^(?:(?:请你?|帮我|麻烦你?|给我|劳驾|替我|你|现在|接着|接下来|然后|再|先|就)[，,]?){0,5}(?:点(?!开)|按下|选(?!项))/u
 const launch = /(?:定时任务|计划任务|任务中心|插件中心|知识库)/u
 const resultObject = '(?:结果|这几(?:个|条|项)(?:任务|工具)?|它们|当前列表)的?'
 const names = '名字|名称|有哪些|有哪几[个条项]|叫什么名字'
@@ -60,7 +60,7 @@ const report = new RegExp('[，,。；;]?(?:然后|接着|并且|再|在|并)?' 
 // can end a query, just as “下周” can start it. Only a separator
 // makes 在/并 or a single 下 an unambiguous part of the command.
 const afterQuery = new RegExp('(?:[，,。；;](?:然后|接着|并且|再|在|并)?|然后|接着|并且|再)?' + readback, 'u')
-const search = /[，,。；;]?(?:然后|接着|并且|再|在|并)?[，,]?(?:帮我|给我)?(?:搜索|搜一搜|搜|查找|检索)(?:一下|下(?=[、，,]))?[、，,]?/u
+const search = /[，,。；;]?(?:然后|接着|并且|再|在(?!搜索框)|并)?[，,]?(?:帮我|给我)?(?:在?搜索框(?:里|中)?(?:填入|填上|输入)|(?:搜索(?!框)|搜一搜|搜(?!索框)|查找|检索)(?:一下|下(?=[、，,]))?)[、，,]?/u
 const extra = /还是|或者|并且|接着|顺便|以及|告诉|说一|报一|念一|列出|读出|帮我|给我|退出|取消|停止|关闭|关掉|启用|停用|点按|再点|切换|恢复|执行|接下来|看看|看一下|念给|读给|名称|还剩|等等|等一下|等会|不做|不动|[吗呢吧]$/u
 
 export function sequenceCandidate(raw: string) {
@@ -71,7 +71,7 @@ export function sequenceCandidate(raw: string) {
   if (!page) return false
   const tail = s.slice(page.index + page[0].length)
   // A noun like “清点” inside a title or search word is not a click.
-  return /^(?:打开)?(?:之后|以后|后)?[，,。；;]?(?:然后|接着|并且|再|在|并)?[，,]?(?:帮我|给我|请你?)?(?:点(?!开)|按下|选中|切换?到.+(?:搜|检索|查找))/u.test(tail)
+  return /^(?:打开)?(?:之后|以后|后)?[，,。；;]?(?:然后|接着|并且|再|在|并)?[，,]?(?:帮我|给我|请你?)?(?:点(?!开)|按下|选(?!项)|切换?到.+(?:搜|检索|查找))/u.test(tail)
 }
 
 function selection(prefix: string): Selection | undefined {
@@ -116,7 +116,7 @@ function clauses(raw: string) {
   // Only translate a selection verb in the part after the destination.
   const at = page && !current.test(words) ? page.index + page[0].length : 0
   const prefix = words.slice(0, at) + words.slice(at)
-    .replace(/(?:帮我|给我|请你?)?(?:切换?到|选中)(?=.+)/u, '点击')
+    .replace(/(?:帮我|给我|请你?)?(?:切换?到|选中|选择|选一下|(?<!筛)选(?!项))(?=.+)/u, '点击')
     .replace(/(?:帮我|给我|请你?)(?=点|按下)/u, '')
     .replace(/((?:点击|点按|点|按下)(?:一下|下)?)[，,]/u, '$1')
     .replace(/分类$/u, '标签')
