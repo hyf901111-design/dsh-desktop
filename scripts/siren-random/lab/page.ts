@@ -171,7 +171,7 @@ async function perform(op: string, value: any) {
     setLeft(!!value.left)
     setRight(value.right !== false)
     if (value.board && value.page === 'research') {
-      board = mountBoard($('.qa-main'), value.selected)
+      board = mountBoard($('.qa-main'), value)
       mark()
     } else if (value.grid && value.page === 'spreadsheet') {
       grid = mountGrid($('.qa-main'), value.workbook)

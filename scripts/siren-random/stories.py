@@ -93,17 +93,20 @@ def scenario(kind):
     return r
 
 
-# The four synthetic cards come from test/fixtures/siren-board.ts. The
-# scorer checks their original values against the live frame at reset.
-cards = {
-    "a": ("左上", "门店客流", 380, 260),
-    "b": ("右上", "退货原因", 320, 240),
-    "c": ("左下", "上周汇总", 340, 180),
-    "d": ("右下", "本周汇总", 260, 180),
-}
+# The renderer owns geometry. Draw fresh data independently of the
+# command, including non-target cards whose values must not change.
+def fresh_cards():
+    nouns = "渠道 年度 库存 物流 采购 销售 售后 会员 退货 订单 活动 商品 门店 成本 收入 运营".split()
+    suffixes = "趋势 概况 分析 预算 曲线 进展 记录 报告 汇总 明细 统计 计划".split()
+    titles = rng.sample([a + b for a in nouns for b in suffixes], 4)
+    return {
+        key: (corner, titles[i], choose(range(270, 400, 5)), choose(range(180, 265, 5)))
+        for i, (key, corner) in enumerate(zip("abcd", ("左上", "右上", "左下", "右下"), strict=True))
+    }
 
 
 def canvas(kind):
+    cards = fresh_cards()
     target = choose(list(cards))
     selected = choose([target, target, choose(list(cards))])
     position, title, _, _ = cards[target]
@@ -122,8 +125,10 @@ def canvas(kind):
     goals = {"page": "research"}
     undo = {"page": "research"}
     if kind == "rename":
-        text = pick("春季", "酒店", "复购", "订单", "商品", "门店", "销售", "产品", "周末", "会员") + pick(
-            "分析", "明细", "趋势", "预估", "报告", "概览", "统计", "记录", "进展", "进度"
+        prefix = pick("春季", "酒店", "复购", "订单", "商品", "门店", "销售", "产品", "周末", "会员")
+        text = draw.excepting(
+            [prefix + noun for noun in "分析 明细 趋势 预估 报告 概览 统计 记录 进展 进度".split()],
+            [card[1] for card in cards.values()],
         )
         goals[target + "_title"] = text
         request = f"只修改{name}的标题，新标题逐字为「{text}」"
@@ -249,6 +254,10 @@ def prompts(deck):
         for i, (target, goal) in enumerate(zip(r["stages"], r["intent"], strict=True)):
             key = r["id"] + "." + str(i + 1)
             context = f"电脑里当前打开的是{P[page]}。"
+            if r["negative"]:
+                context += "这句只说话，不让电脑执行，明确表达不能动。"
+            else:
+                context += "请直接要求助手现在完成目标中的每个操作，不要汇报现状或询问方法。"
             if i:
                 context += "这是上一个操作已完成后的新一句话。"
             if page == "scheduled" or target.get("page") == "scheduled":
@@ -272,7 +281,7 @@ def generate(deck, model_path, dest):
     model, tok = load(str(path), tokenizer_config={"trust_remote_code": False})
     system = (
         "你是正在用中文语音控制电脑的普通人。根据目标自由组织一句你会直接对助手说的话。"
-        "保留「」里的控件名称、关键词原字，允许调整词序和日常用词，不要念引号。"
+        "保留标记内的名称、关键词、数字原字。可以变换语序和日常用词。不要复述标记，不输出引号。"
         "完整表达全部目标，不加其他操作或解释。不朗读背景。最多四十个字，只输出这一句话。"
     )
     done = {json.loads(s)["key"] for s in dest.read_text().splitlines()} if dest.exists() else set()

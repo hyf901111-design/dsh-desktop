@@ -1,6 +1,18 @@
 import { boardFixture } from '../../../test/fixtures/siren-board'
-export function mountBoard(main: HTMLElement, selected: string) {
+export function mountBoard(main: HTMLElement, initial: Record<string,unknown>) {
   const board = boardFixture()
+  const selected = initial.selected
+  const names = new Set<string>()
+  for (const node of board.state.artifacts) {
+    const title=initial[node.id+'_title'], width=initial[node.id+'_width'], height=initial[node.id+'_height']
+    if(typeof title!=='string' || !/^\p{Script=Han}{2,8}$/u.test(title) || names.has(title) ||
+        typeof width!=='number' || !Number.isInteger(width) || width<260 || width>405 ||
+        typeof height!=='number' || !Number.isInteger(height) || height<175 || height>270)
+      throw Error('invalid initial card')
+    names.add(title)
+    Object.assign(node,{title,width,height})
+  }
+  if(typeof selected !== 'string')throw Error('missing active card id')
   if (!board.state.artifacts.some((item) => item.id === selected)) throw Error('missing selected card')
   board.state.selection.selectedNodeIds = [selected]
   let serial = 0,
