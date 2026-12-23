@@ -210,11 +210,11 @@ static bool CommandCaution(NSString *words) {
   intent = [intent stringByReplacingOccurrencesOfString:@"[，,。！？!?、；;]" withString:@""
       options:NSRegularExpressionSearch range:NSMakeRange(0, intent.length)];
   if (PendingObjection(words)) return true;
-  // A correction starting with “不是 A，请选 B” can lack a standalone
-  // cancellation verb. Keep it under the same local veto as “别点 A”.
+  // A correction may lack a standalone cancellation verb. Keep it
+  // under the same local veto as “别点 A”, even before the second noun.
   // This only withholds audio; the native layer cannot select a label.
   if (intent.length <= 64 && [intent rangeOfString:
-      @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我){0,3}不是.{2,14}(?:点|选)"
+      @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我){0,3}(?:不是.{2,14}(?:点|选)|先?(?:点|选).{1,17}?(?:说错|口误))"
       options:NSRegularExpressionSearch].location != NSNotFound) return true;
   if ([intent rangeOfString:@"(?:没(?:有)?|不(?:打算|准备|是要)?)(?:发出?|发送|下达|下|给你下|提)(?:任何|什么|这个|这条)?(?:操作|控制|执行|语音)?(?:指令|命令)"
                     options:NSRegularExpressionSearch].location != NSNotFound) return true;

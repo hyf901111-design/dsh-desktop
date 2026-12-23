@@ -932,6 +932,29 @@ describe('Siren choice corroboration', () => {
     }
   })
 
+  it('preserves a spoken retraction through provisional overlap, requiring both full corrections', async () => {
+    const phrase = '点全部说错了选已完成'
+    for (const other of [phrase, '点全部选已完成', '点全部说错错了选已完成', '点全部说错了选已暂停']) {
+      const {f,run,editor,control} = pairedCapture(async () => other)
+      startPhrase(f, '点全部说错')
+      f.emit({type:'partial', text:'点全部说错错了'})
+      f.emit({type:'partial', text:phrase})
+      f.emit({type:'command-reset', witness:phrase, peer:'', reviewTail:Buffer.alloc(3300)})
+      f.emit({type:'state',state:'transcribing'})
+      f.emit({type:'utterance',text:phrase})
+      if (other === phrase) {
+        await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+        expect(run.mock.lastCall?.[0]).toMatchObject({text:'点击已完成标签'})
+      } else {
+        await new Promise(resolve=>setTimeout(resolve,20))
+        expect(run).not.toHaveBeenCalled()
+      }
+      for (const op of [editor,control,f.run]) expect(op).not.toHaveBeenCalled()
+      expect(f.turns.every(t=>!t.finished && !t.frames.length)).toBe(true)
+      f.panel.dispose()
+    }
+  })
+
   it('requires literal finals after a repeated label in the provisional native veto', async () => {
     const phrase = '选已暂停，不对，改点已完成标签'
     const echo = phrase.replace('已完成', '已完成完成')

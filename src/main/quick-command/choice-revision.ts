@@ -23,6 +23,7 @@ const overlap = new RegExp([...echoes.keys()].join('|'), 'gu')
 export function devicePreview(text: string) {
   if (text.length > 96) return text
   return text.replace(overlap, key => echoes.get(key)!)
+    .replace(/说错错了/gu,'说错了')
     .replace(/((?:不要|别)(?:点|选)[\p{Script=Han}a-zA-Z]{2,5}我要)我$/u,'$1')
 }
 
