@@ -558,13 +558,17 @@ it('binds a literal search reset only to one visible list search box, with no ot
   for (const surface of ['scheduled','integrations'] as const) {
     binding.mode = surface
     const snapshot = {surface,token:'a',facts:{},fields:{search:[]}}
+    const owner = surface === 'scheduled' ? '定时任务' : '插件中心'
+    const other = surface === 'scheduled' ? '插件中心' : '任务列表'
     for (const text of ['麻烦你清空搜索框里的字','请把搜索框清空','把搜索框里的字清了呗',
+      owner+'搜索框里刚刚填的字都给我清干净。','把搜索框中之前输入的内容清掉吧',
       '清除搜索框里的关键词','帮我清掉当前的搜索框内容','清空搜索框']) {
       expect(client.visibleChoice(text),text).toBe(live.sequence)
       expect(interfacePlan(text,snapshot).steps,text).toEqual([{field:'search',value:''}])
     }
     for (const text of ['清空搜索','清空搜索框再点已开启','帮我清空搜索框吗','搜索框是不是空的',
       '清空搜索框和筛选','把标题改成清空搜索框','先别清空搜索框','清空搜索框，算了','删除搜索框',
+      other+'搜索框里刚刚填的字都给我清干净','把搜索框里填的字和记录清掉','把搜索框里的字清干净了吗',
       '清空搜索框里的明细','不要改动清空搜索框这几个字','清空搜索框，搜索周报','清空搜索框里输入的验证码'])
       expect(client.visibleChoice(text),text).toBeUndefined()
   }

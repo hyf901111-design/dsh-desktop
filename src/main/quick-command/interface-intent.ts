@@ -3,7 +3,7 @@ import {inventoryReading,verifyComparison,toolPredicate} from './interface-inven
 import {namePredicate} from './name-predicate'
 import {listEnvelope} from './list-envelope'
 import { batchCandidate } from './interface-batch'
-import { categorySwitch, fixedSearchReset, literalFilter } from './interface-form'
+import { categorySwitch, literalFilter, searchResetTarget } from './interface-form'
 import { usageQuestion, type UsageTarget } from './interface-usage'
 import { listCorrection, correctionApplies } from './list-correction'
 import { panelPhrase } from './interface-panel'
@@ -362,8 +362,12 @@ function observesShell(text:string){
 export function interfacePlan(text:string,view:InterfaceSnapshot):InterfacePlan{
   if(interfaceVeto(text))throw Error('未确认客户端操作，已跳过')
   // A generic list envelope can hide the only field of a literal reset.
-  if (view.fields.search && fixedSearchReset(text, view.surface))
+  const resetTarget = searchResetTarget(text)
+  if (resetTarget && resetTarget !== 'current' && resetTarget !== view.surface) throw Error('指定的搜索框不在当前页面')
+  if (resetTarget && (view.surface === 'scheduled' || view.surface === 'integrations')) {
+    if (!view.fields.search) throw Error('当前列表没有可用的搜索框')
     return {steps:[{field:'search',value:''}], facts:['filters','count']}
+  }
   const category = view.surface === 'integrations' && categorySwitch(text)
   if (category) return { steps:[{field:'category',value:category}],facts:['filters','count'] }
   const route=routedChoice(text)

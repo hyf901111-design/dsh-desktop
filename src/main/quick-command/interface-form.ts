@@ -5,12 +5,19 @@ import { sameLabel, syllables } from './interface-sounds'
 
 // The only fast search operation has a fixed empty value. Do not
 // reinterpret a keyword, a filter reset or an editor instruction here.
-const searchBox = '(?:当前的?)?搜索框(?:[里中]?的?(?:文字|字|内容|关键[字词]))?'
+const searchBox = '(?:(?:当前|插件中心|定时任务|任务列表)的?)?搜索框' +
+  '(?:[里中]?(?:(?:刚刚?|之前)?(?:输入|填入?|打)的|的?)(?:文字|字|内容|关键[字词]))?'
 const emptySearch = new RegExp('^(?:请你?|麻烦你?|帮我|给我|替我|先|再){0,3}(?:清[空除掉]' + searchBox +
-  '|(?:把|将)?' + searchBox + '清[空除掉了])(?:吧|呗|哈|就行)?[。.!！]?$', 'u')
+  '|(?:把|将)?' + searchBox + '都?(?:给我|帮我)?清(?:[空除掉了]|干净))(?:吧|呗|哈|就行)?[。.!！]?$', 'u')
+export function searchResetTarget(raw: string) {
+  if (raw.length > 48 || !raw.includes('搜索框')) return
+  const text = raw.replace(/ /gu, '')
+  if (!emptySearch.test(text)) return
+  return text.includes('插件中心') ? 'integrations' : /定时任务|任务列表/u.test(text) ? 'scheduled' : 'current'
+}
 export function fixedSearchReset(raw: string, mode?: string) {
-  return (mode === 'scheduled' || mode === 'integrations') && raw.length <= 40 &&
-    raw.includes('搜索框') && emptySearch.test(raw.replace(/ /gu, ''))
+  const target = searchResetTarget(raw)
+  return (mode === 'scheduled' || mode === 'integrations') && (target === 'current' || target === mode)
 }
 
 // The vocabulary is provided by the client, not learned from the current

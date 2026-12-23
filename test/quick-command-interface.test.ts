@@ -307,6 +307,22 @@ it('changes a category and finds the requested literal together or leaves both u
     expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
   }finally{await page.close()}
 })
+it('clears only the active search box when both readings identify its typed contents',async()=>{
+  const {page,run,state,get}=await fixture('plugin')
+  try{
+    await run('切换到技能列表，搜索中英翻译')
+    const before=await get({})
+    const clear='插件中心搜索框里刚刚填的字都给我清干净'
+    for(const other of [clear.replace('插件中心','定时任务'),clear.replace('字','字和列表'),clear+'了吗', '清空任务列表搜索框']){
+      await run(clear,other).catch(()=>{})
+      await run(other,clear).catch(()=>{})
+      expect((await get({})).facts,other).toEqual(before.facts)
+    }
+    expect(await run(clear+'。',clear)).toContain('4 项')
+    expect((await get({})).selected.category).toBe('skills')
+    expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
+  }finally{await page.close()}
+})
 it('uses trusted plugin and skill controls across re-renders without touching switches',async()=>{
   const {page,run,state}=await fixture('plugin')
   try{
