@@ -234,7 +234,7 @@ function activate(i){
 function detail(r){
  $("detailTitle").textContent=r.id+" · "+(scene[r.kind]||r.kind);
  $("origin").textContent="起点　"+describe(r.start,{},true);
- add($("origin"),"p",r.voice+" · 语速参数 "+r.speed+" · "+(r.noise?r.noise+" dB 信噪比":"未加噪声")+(r.audio.length>1?" · 句间 "+r.gap+" ms":""));
+ add($("origin"),"p",r.voice+" · 语速参数 "+r.speed+" · "+(r.noise?r.noise+" dB 信噪比":"未加噪声"));
  $("audio").replaceChildren();$("results").replaceChildren();
  r.audio.forEach((id,i)=>{
   const block=add($("audio"),"div",null,"recording");
@@ -247,6 +247,7 @@ function detail(r){
   const s=r[k],section=add($("results"),"section",null,k);
   add(section,"h3",active.desk[j]+" · "+s.status);
   if(ok(s))add(section,"p","各步耗时　"+s.steps.map(v=>wait(v)).join(" / "));
+  if(s.gaps.length)add(section,"p","实际句间隔　"+s.gaps.map(v=>wait(v)).join(" / "));
   if(s.reason)add(section,"p",s.reason,"bad");
   add(section,"p","实际结果　"+describe(s.final,r.start));
   if(s.first!=null)add(section,"small","首个动作距第一句尾音 "+wait(s.first));

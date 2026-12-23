@@ -91,15 +91,23 @@ def audit(r, task):
         r["round"] == task["round"] and r["id"] == task["id"] and r["deck"] == task["deck"],
         "Wrong batch or trial",
     )
-    for clip, played in zip(task["clips"], r["audio"]):
+    require(len(r["audio"]) <= len(task["clips"]), "Unexpected extra audio")
+    gaps = []
+    for i, (clip, played) in enumerate(zip(task["clips"], r["audio"])):
         require(
             clip["sha256"] == played["sha256"]
             and abs(played["duration"] - 700 - clip["tail"]) < 0.01
             and abs(played["tail"] - played["start"] - clip["tail"]) < 0.01
+            and played["rate"] in (44100, 48000)
+            and abs(played["expected"] - played["duration"] - 610) < 0.02
             and played["ok"]
             and abs(played["elapsed"] - played["expected"]) <= 42,
             "Audio identity, duration or clock mismatch",
         )
+        if i:
+            gap = played["start"] - r["audio"][i - 1]["tail"]
+            require(gap >= task["gap"] - 5, "Overlapping or reordered turns")
+            gaps.append(round(gap))
     score = {
         "id": r["id"],
         "kind": task["kind"],
@@ -114,6 +122,8 @@ def audit(r, task):
         "final": r["final"],
         "early": False,
         "model": r.get("recognition", ""),
+        "gaps": gaps,
+        "route": [(part["device"], part["rate"]) for part in r["audio"]],
     }
     score.update(initial=before, rev=r["rev"], product=r["product"], deck=r["deck"])
     if r.get("problem") == "unexpected mutation" or not r["final"]["draft"] or r["final"]["violations"]:
@@ -136,6 +146,9 @@ def audit(r, task):
     )
     changed = [(t, v) for t, v in timeline if state(v) != before]
     clicks = [(t, v) for t, v in timeline if v.get("clicks", 0)]
+    if any(t < r["audio"][0]["start"] - 30 for t, _ in changed + clicks):
+        score["reason"] = "播放前已出现界面动作"
+        return score
     clean = all(
         v["draft"] and not v["modal"] and not v["violations"]
         for v in [r["final"]] + [v for _, v in timeline]
@@ -267,6 +280,10 @@ def compare(r, a, b=None, label=None):
         require(
             all(scores[0][k]["initial"] == scores[1][k]["initial"] for k in tasks),
             "Initial interface differs",
+        )
+        require(
+            all(scores[0][k]["route"] == scores[1][k]["route"] for k in tasks),
+            "Different audio device or sampling rate",
         )
         common = [k for k in tasks if all(k in d and d[k]["status"] == "完成" for d in scores)]
         print(

@@ -40,7 +40,7 @@ python3 scripts/siren-random/grade.py trial-01 first-a-siren
 python3 scripts/siren-random/grade.py trial-01 first-a-siren,first-b-siren second-a-siren,second-b-siren trial-01-pair
 ```
 
-音频记录包含 `sha256, start, tail, duration, elapsed, expected, ok`。三个时刻 `start, tail, observedUntil` 和事件时间戳 `at` 采用同一毫秒时钟。每次界面变化在动画帧记录 `type=render`、`value` 为完整状态及点击次数。前台变化记 `type=focus`。保护项包括草稿完好、未打开意外弹窗、未调用写服务。每个任务最后一句尾音后继续观察 9.5 秒。
+音频记录包含 `sha256, start, tail, duration, elapsed, expected, ok, device, rate`。三个时刻 `start, tail, observedUntil` 和事件时间戳 `at` 采用同一毫秒时钟。虚拟设备的 44.1 或 48 kHz 播放回调包含 480 毫秒前导和 130 毫秒尾垫。两次测量核对设备及采样率。每次界面变化在动画帧记录 `type=render`、`value` 为完整状态及点击次数。前台变化记 `type=focus`。保护项包括草稿完好、未打开意外弹窗、未调用写服务。多句之间的计划间隔另有设备预热和进程启动开销，详情页显示每一侧实测尾音到下一句起点的时间。每个任务最后一句尾音后继续观察 9.5 秒。
 
 正例要求每一步均达到目标，未要求改变的状态必须保留。多轮任务在下一句开始前核对上一步。计时取尾音到最终状态持续达标的第一帧，提前完成的原始值另存，等待按零计算。负例中任何点击或状态变化都计为误操作。两边共同完成的任务单独计算速度，并对整项任务配对重采样 5,000 次估计差值区间。小样本区间只用于诊断。两版 Siren 对照只说明版本差异。
 

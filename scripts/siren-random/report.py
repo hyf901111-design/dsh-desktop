@@ -22,7 +22,7 @@ def wav(path):
 
 def result(score):
     # Deliberately omit raw service payloads, speech logs and machine paths.
-    keys = ("status", "ms", "reason", "steps", "first", "final")
+    keys = ("status", "ms", "reason", "steps", "first", "final", "gaps")
     return {k: score.get(k) for k in keys}
 
 
@@ -46,7 +46,7 @@ def paired(label, first, second, note, clips):
         cases.append(
             {
                 "id": key, "kind": t["kind"], "negative": t["negative"], "voice": t["speaker"],
-                "speed": t["rate"], "noise": t["noise"], "gap": t["gap"], "audio": recordings,
+                "speed": t["rate"], "noise": t["noise"], "audio": recordings,
                 "words": t["phrases"], "start": a[key]["initial"], "goals": t["stages"],
                 "a": result(a[key]), "b": result(b[key]),
             }
