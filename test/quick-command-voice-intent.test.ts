@@ -4,6 +4,31 @@ import { withdrawnRequest } from '../src/shared/spoken-navigation'
 import { workAdmission } from '../src/main/quick-command/workspace-intent'
 import { interfaceVeto } from '../src/main/quick-command/interface-intent'
 import { CommandController } from '../src/main/quick-command/controller'
+import { choiceSequence } from '../src/main/quick-command/choice-sequence'
+
+it('requires both the field and the literal for a list-scoped find after a selection',()=>{
+  const scoped='把状态切到已暂停在这个列表里搜排班'
+  expect(withdrawnRequest(scoped)).toBe(false)
+  for(const stop of [scoped+'停在这','把状态改成已暂停在这','打开任务然后停在这个列表里搜排班']){
+    expect(withdrawnRequest(stop),stop).toBe(true)
+  }
+  expect(interfaceVeto('先把类别筛成技能，在列表里找翻译')).toBe(false)
+  for(const veto of ['把分类别筛成技能','这类别筛成技能','把类别筛成技能，先别找了','麻烦把类别筛成应用，算了']){
+    expect(interfaceVeto(veto),veto).toBe(true)
+  }
+  for(const [text,peer,field,value,query] of [
+    ['先把分类换成技能，再在列表里找翻译。','先把分类换成技能在列表里找翻译','category','skills','翻译'],
+    ['将任务状态改为已开启，然后在当前列表里查找排班','将任务状态改为已开启然后在当前列表里查找排班','status','enabled','排班'],
+    ['把类别调到应用，接着在这个列表中搜一下月刊','把类别调到应用接着在这个列表中搜一下月刊','category','apps','月刊'],
+    ['点已暂停，在列表里找展厅','点已暂停在列表里找展厅','status','paused','展厅'],
+    ['切换到插件，再在列表里找一下提醒','切换到插件再在列表里找一下提醒','category','plugins','提醒'],
+  ] as const)expect(choiceSequence(text,peer),text).toMatchObject({change:{field,value},query})
+  const request='把分类改成应用，在列表里找通知'
+  for(const peer of ['把分类改成应用','把分类改成技能在列表里找通知','把状态改成应用在列表里找通知',
+    request+'然后关掉它',request+'算了',request+'怎么样',request+'里的前两项',request.slice(0,-2),'别'+request]){
+    expect(()=>choiceSequence(request,peer),peer).toThrow()
+  }
+})
 
 it('keeps the vocative local until the user asks for a bound action',()=>{
   for(const prefer of [false,true]){

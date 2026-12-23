@@ -166,6 +166,21 @@ it('binds keyword assignments to the active list and reads the columns of the ac
   }finally{await page.close()}
 })
 
+it('changes a category and finds the requested literal together or leaves both untouched',async()=>{
+  const {page,run,state,get}=await fixture('plugin')
+  try{
+    const a='先把分类换成技能，再在列表里找中英翻译。'
+    const before=await get({})
+    for(const other of ['先把分类换成技能','先把分类换成应用再在列表里找中英翻译','先把分类换成技能再在列表里找通知']){
+      await expect(run(a,other)).rejects.toThrow()
+      expect((await get({})).facts).toEqual(before.facts)
+    }
+    await run(a,'先把分类换成技能在列表里找中英翻译')
+    expect((await get({})).selected.category).toBe('skills')
+    expect((await get({})).facts).toMatchObject({search:'已输入搜索词',names:expect.stringContaining('中英翻译')})
+    expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
+  }finally{await page.close()}
+})
 it('uses trusted plugin and skill controls across re-renders without touching switches',async()=>{
   const {page,run,state}=await fixture('plugin')
   try{

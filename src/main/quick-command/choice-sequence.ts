@@ -61,7 +61,7 @@ const report = new RegExp('[，,。；;]?(?:然后|接着|并且|再|在|并)?' 
 // can end a query, just as “下周” can start it. Only a separator
 // makes 在/并 or a single 下 an unambiguous part of the command.
 const afterQuery = new RegExp('(?:[，,。；;](?:然后|接着|并且|再|在|并)?|然后|接着|并且|再)?' + readback, 'u')
-const search = /[，,。；;]?(?:然后再?|接着|并且|再|并)?[，,]?(?:帮我|给我)?(?:在?搜索框(?:里|中)?(?:填入|填上|输入)|(?:在(?:这[里儿]|(?:当前|这个)?列表(?:里|中))?)?(?:搜索(?!框)|搜一搜|搜(?!索框)|查找|检索)(?:一下|下(?=[、，,]))?|查一下)[、，,]?/u
+const search = /[，,。；;]?(?:然后再?|接着|并且|再|并)?[，,]?(?:帮我|给我)?(?:在?搜索框(?:里|中)?(?:填入|填上|输入)|在(?:当前|这个)?列表[里中内]找(?:一找|找|一下)?|(?:在(?:这[里儿]|(?:当前|这个)?列表[里中内])?)?(?:搜索(?!框)|搜一搜|搜(?!索框)|查找|检索)(?:一下|下(?=[、，,]))?|查一下)[、，,]?/u
 // A switch can also navigate to a page. Bind this form only when the
 // complete subject before the search is a fixed option on this list.
 const sameListSwitch = /^(?:(?:请你?|帮我|麻烦你?|给我|劳驾|替我|现在|接着|接下来|然后|再|先)[，,]?){0,4}切换?到[，,]?(?:技能|插件|应用|MCP|已开启|已暂停|已完成|全部)(?:分类|类别|[这那]一?类|标签页?|页签|选项卡?|这一栏|那一栏)?$/iu
@@ -126,16 +126,32 @@ function namedPageTab(raw: string): Selection | null | undefined {
   return tabSelection(match[1]!,match[2]!,match[3])
 }
 
+// Bind the field and its option before admitting “在列表里找…”.
+// A missing/wrong label must not fall through as a single tab click.
+function assignedTab(prefix: string): Selection | null | undefined {
+  const m=/^(?:(?:请你?|帮我|麻烦你?|给我|先|再|现在)[，,]?){0,4}(?:把|将)?(分类|类别|任务状态|状态)(?:改[成为]|调[到成]|换[为成]|切换?[到成]|设(?:置)?[为成]|选[中为]|筛选?[成为])([a-zA-Z\p{Script=Han}]{1,15})$/u.exec(prefix)
+  if(!m)return
+  const field=m[1]!.includes('状态')?'status':'category'
+  const label=m[2]!.replace(/^mcp$/iu,'MCP')
+  const value=Object.entries(interfaceFields[field]).find(([,name])=>name===label)?.[0]
+  return value?{change:{field,value} as InterfaceChange}:null
+}
+
 export function sequenceCandidate(raw: string) {
   if (namedPageTab(raw) !== undefined) return true
   if (searchWithin(raw)) return true
-  if (raw.length > 160 || !select.test(raw)) return false
-  if (leftShortcut(raw)) return true
+  if (raw.length > 160) return false
   const s = raw.replace(/\s+/gu, '')
+  const find = s.includes('列表') || s.includes('切') ? search.exec(s) : null
+  if (find && find[0].includes('列表')) {
+    const prefix = s.slice(0,find.index)
+    if (assignedTab(prefix)!==undefined || current.test(prefix) || sameListSwitch.test(prefix)) return true
+  }
+  if (!select.test(raw)) return false
+  if (leftShortcut(raw)) return true
   // Leave ordinary category searches, field resets and status readbacks
   // with their existing planner. These explicit forms need a literal.
   if (s.includes('切')) {
-    const find = search.exec(s)
     if (find && courtesy.test(s)) return true
     if (find && /查一下|在这[里儿]|在(?:当前|这个)?列表|搜索框/u.test(find[0]) &&
         sameListSwitch.test(s.slice(0,find.index))) return true
@@ -149,6 +165,8 @@ export function sequenceCandidate(raw: string) {
 }
 
 function selection(prefix: string): Selection | undefined {
+  const assigned = assignedTab(prefix)
+  if (assigned !== undefined) return assigned ?? undefined
   if (current.test(prefix)) {
     const lookup = controlIntent(prefix)
     if (!lookup || !('names' in lookup) || (lookup.area && lookup.area !== 'center')) return
@@ -180,12 +198,16 @@ function clauses(raw: string) {
   if (find) {
     query = text.slice(find.index + find[0].length).trim()
     if (query === '下' || !plainListTerm(query) || extra.test(query)) return
+    if (/列表[里中内]找/u.test(find[0]) &&
+      (!clearPoliteQuery(query) || /^(?:到|出|下|不到)|[里中]的|第.{1,3}[条项个]|前.{1,3}[条项个]/u.test(query))) return
     if (find[0].includes('查一下') && (query.length < 2 || inquiry.test(query))) return
     text = text.slice(0, find.index).trim()
   }
   // Punctuation around a verb is optional. Never fold whitespace or
   // punctuation inside the literal search term above.
   const words = text.replace(/\s+/gu, '')
+  if (find?.[0].includes('列表') && assignedTab(words)!==undefined)
+    return {prefix:words, query, report:reportKind, owner}
   const page = launch.exec(words)
   // In “切换到知识库，再点击文件资料”, the first switch navigates.
   // Only translate a selection verb in the part after the destination.

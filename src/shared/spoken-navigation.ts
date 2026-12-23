@@ -14,6 +14,9 @@ export function withdrawnRequest(text: string) {
   // while someone interrupts an instruction. Only a dictation payload can
   // own the words after its field verb.
   const request = text.replace(/\s+/gu,'').split(/输入(?!框)|填写|键入|填入|粘贴/u,1)[0]!
+    // The status 已暂停 and the scope 在这个列表 can straddle a lost
+    // comma. Preserve every other 停在这, including a subsequent stop.
+    .replace(/已暂停(?=在这个列表[里中内](?:搜|检索|查找|找).)/gu,'已暂停，')
   // The tail of a correction governs the whole instruction, including
   // reported speech. ASR can insert punctuation inside even a short veto.
   const compact = request.replace(/[，,。！？!?、；;]/gu,'')
