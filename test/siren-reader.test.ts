@@ -21,6 +21,42 @@ describe('Siren local features', () => {
     expect(() => senseFeatures(clip.subarray(1), means, scale)).toThrow()
     expect(() => senseFeatures(new Int16Array(132000), means, scale)).toThrow()
   })
+  it('matches a pinned Kaldi front end on deterministic broadband PCM across both edges', () => {
+    // kaldi-native-fbank 1.24.0, dither=0, Hamming window, snip_edges,
+    // 16 kHz, 80 mel bins from 20 Hz to Nyquist, 7 frames every 6 hops.
+    // Absolute tolerance allows float32 FFT rounding, not a shifted bin.
+    let seed = 1
+    const samples = Int16Array.from({ length: 2640 }, () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+      return (seed >>> 16) - 32768
+    })
+    const { data, length } = senseFeatures(samples, means, scale)
+    expect(length).toBe(3)
+    const reference = [
+      [0, 17.484747],
+      [7, 18.262617],
+      [26, 21.984533],
+      [79, 28.500525],
+      [82, 17.579414],
+      [239, 28.500525],
+      [320, 17.207747],
+      [391, 27.153555],
+      [559, 28.148048],
+      [560, 18.131039],
+      [617, 25.956419],
+      [800, 15.551678],
+      [920, 23.966705],
+      [1047, 20.135811],
+      [1119, 28.732862],
+      [1120, 17.958054],
+      [1360, 17.941946],
+      [1500, 27.606865],
+      [1600, 16.134912],
+      [1679, 27.80455],
+    ] as const
+    for (const [index, value] of reference)
+      expect(Math.abs(data[index]! - value), String(index)).toBeLessThan(0.0003)
+  })
   it('preserves the dominant mel band and applies normalization for each position', () => {
     const clip = Int16Array.from({ length: 16000 }, (_, i) => Math.round(12000 * Math.sin((2 * Math.PI * i) / 16)))
     const { data, length } = senseFeatures(clip, means, scale)
