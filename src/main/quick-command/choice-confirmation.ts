@@ -3,25 +3,16 @@ import { clientCommands, type ClientControl, type CommandDestination } from '../
 import { fixedNavigationPhrase, publicPageName } from '../../shared/spoken-navigation'
 import { interfaceFields } from '../../shared/command-interface'
 import { controlIntent, routedChoice } from './interface-activation'
-import { viewForm } from './interface-form'
+import { literalTaskAssignments, viewForm } from './interface-form'
 import { exactTaskPair } from './interface-batch'
 
 // Reuse the normal form parser, but only after a closed-vocabulary
 // match. No row names, reports, retained constraints or implicit fields.
 export function fixedTaskFilters(raw: string) {
   if (raw.length > 56 || !/状态|类型/u.test(raw) || /[\r\n?？]/u.test(raw)) return false
-  const parts = raw.replace(/ /gu, '').replace(/[。.!！]$/u, '')
-    .split(/[，,]?(?:然后再?|再|接着|同时|并且)[，,]?|[，,]/u)
-  if (parts.length > 2) return false
-  const fields = new Map<string, string>()
-  for (const part of parts) {
-    const hit = /^(?:请你?|麻烦你?|劳驾|替我|给我|帮我|先|现在|顺手|帮忙){0,4}(?:把|将)?(?:任务)?(状态|类型)(?:切换?[成到为回]|改[成为到]|换[成到]|调整?[到为成]|设(?:置)?[为成]|选择?|选成)(全部类型|组件任务|全局任务|全部|已开启|已完成|已暂停)$/u.exec(part)
-    if (!hit) return false
-    const field = hit[1] === '类型' ? 'type' : 'status'
-    const id = Object.entries(interfaceFields[field]).find(([,label]) => label === hit[2])?.[0]
-    if (!id || fields.has(field)) return false
-    fields.set(field,id)
-  }
+  const cells = literalTaskAssignments(raw)
+  if (!cells) return false
+  const fields = new Map(cells.map(c => [c.field,c.id]))
   try {
     const result = viewForm(raw, raw, 'scheduled')
     if (!result) return exactTaskPair(raw,fields)

@@ -810,6 +810,16 @@ it('checks repeated and elliptical task filter assignments without turning a que
     expect((await get({})).selected).toMatchObject({status:'enabled',type:'component'})
     await run('哎，我看看，把状态筛选成已暂停吧。','哎我看看把状态筛选成已暂停吧')
     expect((await get({})).selected).toMatchObject({status:'paused',type:'component'})
+    const reset = '来，任务列表里状态选全部，类型那里选全部类型吧。'
+    for (const other of ['来任务列表里状态选全部类型那里选全局任务吧','状态选全部，类型那里选',
+      '状态选全部，类型那里选全部类型，算了','任务列表里状态选全部状态那里选全部','你说状态选全部，类型选全部类型']) {
+      await run(reset,other).catch(()=>{})
+      expect((await get({})).selected,other).toMatchObject({status:'paused',type:'component'})
+    }
+    await run(reset,'来任务列表里状态选全部类型，那里选全部类型吧。')
+    expect((await get({})).selected).toMatchObject({status:'all',type:'all'})
+    await run('在定时任务列表里，类型这里选组件任务，状态那儿选已开启','在定时任务列表里类型这里选组件任务状态那儿选已开启')
+    expect((await get({})).selected).toMatchObject({status:'enabled',type:'component'})
     expect(await state()).toMatchObject({violations:[]})
   }finally{await page.close()}
 })

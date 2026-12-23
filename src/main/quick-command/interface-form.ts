@@ -559,7 +559,7 @@ export function beginsAssignment(raw: string, surface: string) {
 }
 
 export function formCandidate(raw: string, surface?: string) {
-  return !!surface && !!parse(raw, surface)
+  return !!surface && (!!parse(raw, surface) || (surface === 'scheduled' && !!literalTaskAssignments(raw)))
 }
 
 // "手动上传" is a source label in this specific position. Keep the
@@ -594,25 +594,35 @@ function assignmentEcho(raw:string,local:string,surface:string,authoritative?:Re
 // A repeated verb may disappear between two named selector assignments.
 // Both transcripts must retain the two field names and their literal
 // values in the same order. At least one must contain *every* verb.
-function spokenTaskAssignment(raw:string) {
-  if(raw.length>88 || /[\r\n]/u.test(raw))return
-  let text=raw.replace(/[ ，,]/gu,'').replace(/[。!！]$/u,'')
-    .replace(/^(?:哎|诶|嘿|嗯|哦)?(?:[你您]?帮我看(?:一下|下|看)|我看看|请你?|麻烦你?|帮我|给我|替我)?(?=把|将|任务|类型|状态)/u,'')
-    .replace(/(?:行不|行吗|好吗|好不好|可以吗)[?？]?$/u,'').replace(/[吧呗]$/u,'')
+function spokenTaskAssignment(raw:string, strict = false) {
+  if(raw.length>88 || /[\r\n]|[，,]\s*$/u.test(raw))return
+  let text=raw.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'')
+  if (!strict) text = text
+    .replace(/^(?:哎|诶|嘿|嗯|哦)?(?:[你您]?帮我看(?:一下|下|看)|我看看)?(?=把|将|任务|类型|状态)/u,'')
+    .replace(/(?:行不|行吗|好吗|好不好|可以吗)[?？]?$/u,'')
+  text = text.replace(/^来?(?:在?(?:定时)?任务列表(?:里面|里|中|上))?/u,'').replace(/[吧呗]$/u,'')
   const cells:Cell[]=[]
   let complete=true
   while(text && cells.length<2){
-    if(cells.length)text=text.replace(/^(?:然后|接着|再|同时|并且)/u,'')
-    const hit=/^(?:把|将)?(?:任务)?(状态|类型)(筛选成|筛选为|筛成|改成|改为|设置为|设为|换成|调成|调整为|切到)?(已开启|已完成|已暂停|全部类型|组件任务|全局任务|全部)/u.exec(text)
-    if(!hit||(!cells.length&&!hit[2]))return
+    if(cells.length)text=text.replace(/^(?:然后再?|接着|再|同时|并且)/u,'')
+    const hit=/^(?:请你?|麻烦你?|劳驾|替我|给我|帮我|先|现在|顺手|帮忙){0,4}(?:把|将)?(?:任务)?(状态|类型)(?:这[里儿]|那[里儿])?(筛选?[成为]|切换?[成到为回]|改[成为到]|换[成到]|调整?[到为成]|设(?:置)?[为成]|选[成到择]?)?/u.exec(text)
+    if(!hit||((strict||!cells.length)&&!hit[2]))return
     const field=hit[1]==='状态'?'status':'type'
-    const id=Object.entries(interfaceFields[field]).find(([,label])=>label===hit[3])?.[0]
-    if(!id||cells.some(c=>c.field===field))return
+    // A pause can disappear in “状态选全部，类型选…”. Only the active
+    // field may consume a value, leaving the second field name intact.
+    text=text.slice(hit[0].length)
+    const values=Object.entries(interfaceFields[field]).filter(([,label])=>text.startsWith(label))
+    if(values.length!==1||cells.some(c=>c.field===field))return
+    const [id,label]=values[0]!
     if(!hit[2])complete=false
     cells.push({field,id})
-    text=text.slice(hit[0].length)
+    text=text.slice(label.length)
   }
   if(!text&&cells.length)return {cells,complete}
+}
+
+export function literalTaskAssignments(raw:string) {
+  return spokenTaskAssignment(raw,true)?.cells
 }
 
 export function viewForm(raw: string, local: string | undefined, surface: string) {
