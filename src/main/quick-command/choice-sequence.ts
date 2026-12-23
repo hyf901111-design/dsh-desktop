@@ -64,6 +64,8 @@ const search = /[，,。；;]?(?:然后再?|接着|并且|再|并)?[，,]?(?:帮
 // A switch can also navigate to a page. Bind this form only when the
 // complete subject before the search is a fixed option on this list.
 const sameListSwitch = /^(?:(?:请你?|帮我|麻烦你?|给我|劳驾|替我|现在|接着|接下来|然后|再|先)[，,]?){0,4}切换?到(?:技能|插件|应用|MCP|已开启|已暂停|已完成|全部)(?:分类|类别|[这那]一?类|标签页?|页签|选项卡?|这一栏|那一栏)?$/iu
+const courtesy = /^(?:你|您)?(?:能不能|能否|可不可以)(?:帮我|替我|给我)(?=切换?到)/u
+const inquiry = /哪|几|多少|是否|能否|有没|怎么|为什么|什么|如何|谁|情况|状态|可不可以|占比|启用|停用|安装|更新|查看|权限|价格|数量|总数|来源|版本|作者/u
 const extra = /还是|或者|并且|接着|顺便|以及|告诉|说一|报一|念一|列出|读出|帮我|给我|退出|取消|停止|关闭|关掉|启用|停用|点按|再点|切换|恢复|执行|接下来|看看|看一下|念给|读给|名称|还剩|等等|等一下|等会|不做|不动|[吗呢吧]$/u
 
 // A spatial request is a constraint. It may never be silently widened
@@ -82,6 +84,7 @@ export function sequenceCandidate(raw: string) {
   // with their existing planner. These explicit forms need a literal.
   if (s.includes('切')) {
     const find = search.exec(s)
+    if (find && courtesy.test(s)) return true
     if (find && /查一下|在这[里儿]|在(?:当前|这个)?列表|搜索框/u.test(find[0]) &&
         sameListSwitch.test(s.slice(0,find.index))) return true
   }
@@ -125,8 +128,7 @@ function clauses(raw: string) {
   if (find) {
     query = text.slice(find.index + find[0].length).trim()
     if (query === '下' || !plainListTerm(query) || extra.test(query)) return
-    if (find[0].includes('查一下') &&
-        (query.length < 2 || /哪|几|多少|是否|能否|有没|怎么|为什么|什么|如何|谁|情况|状态|可不可以|占比|启用|停用|安装|更新|查看|权限|价格|数量|总数|来源|版本|作者/u.test(query))) return
+    if (find[0].includes('查一下') && (query.length < 2 || inquiry.test(query))) return
     text = text.slice(0, find.index).trim()
   }
   // Punctuation around a verb is optional. Never fold whitespace or
@@ -203,6 +205,21 @@ function fieldClauses(raw: string, peer?: string) {
   if (literal && !literal.report && literal.query === hit[4]) return literal
 }
 
+// A polite command can acquire a question mark in transcription. Require
+// both imperatives in both readings and an unmarked witness. Never infer a
+// click from a capability question, narrative, multi-step tail or report.
+function politeSwitch(raw: string) {
+  if (raw.length > 90 || /[\r\n]/u.test(raw) || !courtesy.test(raw)) return
+  const text = raw.replace(courtesy, '').replace(/[?？。！!]$/u, '')
+  const marker = search.exec(text)
+  if (!marker || !sameListSwitch.test(text.slice(0,marker.index).replace(/ /gu,''))) return
+  const parts = clauses(text)
+  if (!parts?.query || parts.report || parts.query.length < 2 || inquiry.test(parts.query) ||
+      /[呀么嘛啊]$|是不是|可以|会不会|能不能|怎样|多久|好不好|行不行|不对|等下|算了|删除|发送|什么意思|啥|这句|命令|指令|的时候|以后|的话|说了|刚才|还要|同时|顺便|下载|上传|提交|修改|确认|请问/u.test(parts.query)) return
+  const target = selection(parts.prefix)
+  if (target && !target.go) return { ...target, query: parts.query }
+}
+
 // Undefined means the ordinary planner owns this phrase. Once either
 // transcript describes a sequence, never drop back to a partial plan.
 export function choiceSequence(text: string, local?: string): Sequence | undefined {
@@ -226,6 +243,13 @@ export function choiceSequence(text: string, local?: string): Sequence | undefin
   const first = sequenceCandidate(text)
   const second = local === undefined ? first : sequenceCandidate(local)
   if (!first && !second) return
+  if (courtesy.test(text) || (local && courtesy.test(local))) {
+    const a = politeSwitch(text), b = local && politeSwitch(local)
+    if (!a || !b || (/[?？]$/u.test(text) && /[?？]$/u.test(local)) ||
+        a.change.field !== b.change.field || a.change.value !== b.change.value || a.query !== b.query)
+      throw Error('没有听清要切换的选项和搜索内容，未操作')
+    return a
+  }
   if (first !== second && local) {
     const match = first ? corroboratedPage(text,local) : corroboratedPage(local,text)
     if (match) return match

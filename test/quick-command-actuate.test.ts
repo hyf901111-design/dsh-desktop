@@ -487,6 +487,32 @@ it('repairs only the redundant box noun in a complete option plus literal, with 
   } finally {await page.close()}
 })
 
+it('requires two complete requests before treating a polite switch and search as an instruction', async () => {
+  const {page,run,state,probe,navigate,ui} = await fixture('integrations')
+  const request='能不能帮我切到技能搜索手册'
+  const typed='能不能帮我切到技能，搜索手册？'
+  try {
+    for (const words of [
+      request+'吗？',request+'还是算了', request+'然后删除',request+'还是应用',request+'的意思是什么',
+      request.replace('技能','应用'),request.replace('搜索','看看'),request.replace('手册','收册'),
+      request.replace('能不能帮我','你觉得'), request.slice(0,-2), typed,
+    ]) await expect(run(typed,words),words).rejects.toThrow()
+    await expect(ui.run({text:request},new AbortController().signal,vi.fn())).rejects.toThrow()
+    await expect(run(typed,request,Date.now(),true)).rejects.toThrow()
+    for(const tail of ['是否支持','怎么操作','手册然后重置','手册要多久','手册好不好','手册时会怎样','能否启用','手册是什么意思','手册这句话','手册以后','手册能不能下载'])
+      await expect(run(request.slice(0,-2)+tail),tail).rejects.toThrow()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    await run(typed,request)
+    expect((await probe({})).selected?.category).toBe('skills')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('手册')
+    await run('可不可以帮我切换到应用分类，再查找樱桃。','可不可以帮我切换到应用分类再查找樱桃')
+    expect((await probe({})).selected?.category).toBe('apps')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('樱桃')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+    expect(navigate).not.toHaveBeenCalled()
+  } finally {await page.close()}
+})
+
 it('binds a same-page category switch and a spoken 查一下 keyword as one verified sequence', async () => {
   const {page,run,state,probe,navigate,interpret} = await fixture('integrations')
   try {
