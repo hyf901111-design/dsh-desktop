@@ -10,6 +10,8 @@
 struct CommandAudio {
   double rate = 0, low = 0, floor = 0.00045;
   size_t total = 0, first = 0, last = 0, voiced = 0;
+  double frameSquares = 0, previousRms = 0;
+  size_t inFrame = 0, lastStrong = 0;
   double blockLow = 1;
   size_t blockCount = 0;
   std::vector<float> ring;
@@ -22,7 +24,8 @@ struct CommandAudio {
   }
   void reset() {
     total = first = last = voiced = 0;
-    low = 0;
+    low = frameSquares = previousRms = 0;
+    inFrame = lastStrong = 0;
     blockLow = 1;
     blockCount = 0;
   }
@@ -30,18 +33,21 @@ struct CommandAudio {
     if (ring.empty()) return;
     const double alpha = 1 - std::exp(-1700 / rate);
     const size_t step = static_cast<size_t>(rate * .02);
-    for (size_t offset = 0; offset < count; offset += step) {
-      const size_t n = std::min(step, count-offset);
-      double squares = 0;
-      for (size_t i=0; i<n; ++i) {
-        const float x = pcm[(offset+i)*stride];
-        ring[total++ % ring.size()] = x;
-        low += alpha * (x-low);
-        squares += (x-low)*(x-low);
-      }
+    // Meter complete 20 ms frames across tap boundaries. At 48 kHz a
+    // 1024-sample tap leaves 64 samples, too short to estimate the RMS
+    // of a hum. Preserve every raw sample for both recognition paths.
+    for (size_t i=0; i<count; ++i) {
+      const float x = pcm[i*stride];
+      ring[total++ % ring.size()] = x;
+      low += alpha * (x-low);
+      frameSquares += (x-low)*(x-low);
+      if (++inFrame < step) continue;
       // Discount rumble when estimating the room floor. The model still
       // gets the unmodified audio, including the onset and end of each word.
-      const double rms = std::sqrt(squares/n);
+      const size_t n = inFrame;
+      const double rms = std::sqrt(frameSquares/n);
+      inFrame = 0;
+      frameSquares = 0;
       // A fan already running at activation would otherwise look like one
       // unbroken utterance. Learn from troughs, not peaks or key clicks.
       blockLow = std::min(blockLow,rms);
@@ -54,13 +60,20 @@ struct CommandAudio {
       if (rms >= std::max(0.00048, floor * 1.85)) {
         if (!last) first = total-n;
         voiced += n;
+        last = lastStrong = total;
+      } else if (lastStrong && total-lastStrong <= rate*.24 && voiced >= rate*.10 &&
+                 std::min(previousRms,rms) >= std::max(.00042,floor*1.55)) {
+        // Two adjacent soft frames can extend an existing word briefly,
+        // never start speech or make an ineligible clip eligible.
         last = total;
       }
+      previousRms = rms;
       floor += (std::min(rms,0.012)-floor) *
         (1 - std::exp(-(n/rate)/(rms < floor ? .14 : (last ? 14. : 1.5))));
     }
   }
-  double quiet() const { return last ? (total-last)/rate : 0; }
+  // The unmetered part might already contain the next syllable.
+  double quiet() const { return last ? (total-inFrame-last)/rate : 0; }
   bool eligible() const {
     return last && voiced >= rate*.10 && total-first+rate*.32 < ring.size();
   }

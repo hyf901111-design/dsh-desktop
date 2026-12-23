@@ -54,6 +54,59 @@ test('command audio retains soft tails, counts real silence and never decodes a 
     `})
   execFileSync(output)
 })
+test('command endpoint and quiet tail do not depend on tap packetization or interleaving',()=>{
+  const output = path.join(temporaryDirectory,'command-frame-test')
+  execFileSync('/usr/bin/xcrun',['clang++','-std=c++17','-x','c++','-I',path.join(root,'scripts/macos'),'-','-o',output],
+    {input:String.raw`
+      #include "command-audio.hpp"
+      int main() {
+        for (const int rate : {16000,44100,48000}) {
+          const size_t step = rate/50;
+          std::vector<float> samples(119*step), stereo(2*samples.size(),.8f);
+          for (size_t i=0; i<samples.size(); ++i) {
+            const double t = double(i)/rate;
+            const double level = i>=17*step && i<81*step ? .04 : .00012;
+            samples[i] = stereo[i*2] = level*std::sin(t*3700) + .00065*std::sin(t*314.159);
+          }
+          CommandAudio reference;
+          reference.prepare(rate);
+          reference.append(samples.data(),samples.size());
+          if (!reference.eligible() || reference.quiet() < .6) return 1;
+          for (const size_t block : {127,320,512,1024,2048}) {
+            CommandAudio a;
+            a.prepare(rate);
+            for (size_t i=0; i<samples.size(); i+=block)
+              a.append(&stereo[2*i],std::min(block,samples.size()-i),2);
+            if (a.first!=reference.first || a.last!=reference.last ||
+                a.voiced!=reference.voiced || a.quiet()!=reference.quiet() ||
+                a.clip()!=reference.clip()) return 2;
+            a.append(samples.data(),step-1);
+            if (a.quiet()!=reference.quiet()) return 3;
+            a.reset();
+            a.append(samples.data(),step);
+            if (a.eligible() || a.quiet()!=0 || a.total!=step || a.last) return 4;
+          }
+          // Sustained soft audio alone cannot initiate or authorize a
+          // command. It can buy a short grace period after a word.
+          CommandAudio tail;
+          tail.prepare(rate);
+          auto near = [&](double factor) {
+            std::vector<float> part(step);
+            for (size_t i=0;i<step;i++) part[i]=tail.floor*factor*std::sin(2*3.14159265*31*i/step);
+            tail.append(part.data(),step);
+          };
+          for (int i=0;i<10;++i) near(2.52);
+          if (tail.voiced || tail.last || tail.eligible()) return 5;
+          for (int i=0;i<7;++i) near(12);
+          const size_t verified=tail.voiced, stop=tail.last;
+          if (!tail.eligible()) return 6;
+          for (int i=0;i<35;++i) near(2.52);
+          if (tail.voiced!=verified || tail.last<=stop || tail.last>stop+12*step || tail.quiet()<.44) return 7;
+        }
+      }
+    `})
+  execFileSync(output)
+})
 let events = []
 const flush = () => new Promise((resolve) => setTimeout(resolve, 15))
 
