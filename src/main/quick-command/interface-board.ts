@@ -9,7 +9,7 @@ import { boardRequest, cornerUndo, currentCard, geometry, pairedGeometry, shared
 import { isDeepStrictEqual } from 'node:util'
 import { spokenOrdinal } from '../../shared/command-navigation'
 import { sameBinding, type WorkBinding } from './workspace-intent'
-import { recentCardQuestion, recalledDimension, boardMeasurement, protectedInterfaceRead, undoBoard, undoTarget, sameLabel } from './interface-speech'
+import { recentCardQuestion, recalledDimension, boardMeasurement, protectedInterfaceRead, implicitBoardUndo, undoBoard, undoTarget, sameLabel } from './interface-speech'
 import type { InterfaceCommand } from './interface-native'
 import type { WorkLease } from './workspace'
 
@@ -657,6 +657,7 @@ export class BoardControls {
           (wantsOverlap.test(verifiedReport)?'。'+overlapReport(before):'')
       }
     }
+    const receipt = this.lastEdit
     this.lastEdit=undefined
     const proof=local&&!projected&&!restore&&!request.readOnly?plan(before,matched||local,true):undefined
     if (local && proof && !answer && before.writable) clarifySelectedTitle(before,binding,step,proof,text,local)
@@ -676,6 +677,14 @@ export class BoardControls {
     const {revision}=before
     const previous=this.previous
     if(step.op==='undo'){
+      if (implicitBoardUndo(text) || local && implicitBoardUndo(local)) {
+        if (!implicitBoardUndo(text) || local && !implicitBoardUndo(local) || !sameView || !receipt ||
+            !sameBinding(receipt.binding,binding) || receipt.revision !== revision ||
+            Date.now() < receipt.at || Date.now()-receipt.at >= 30_000 ||
+            !previous || previous.originals.size !== focus.ids.length ||
+            !focus.ids.every(id => previous.originals.has(id)))
+          throw Error('没有确认刚才编辑的卡片，请说明要撤销哪次看板修改')
+      }
       const field=projected?undefined:undoTarget(text)
       if(step.id&&field==='size'&&[text,...local?[local]:[]].every(w=>cornerUndo(w)?.uncertain))
         throw Error('请确认需要撤回的卡片位置和尺寸')

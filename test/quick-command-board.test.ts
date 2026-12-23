@@ -51,6 +51,40 @@ it('binds 当前卡片 to exactly one live selection for size and title and carr
   expect(navigate).not.toHaveBeenCalled()
 })
 
+it.each(['撤销刚才的编辑。','诶，刚刚那次编辑赶紧给我撤了。','帮我撤销上一步的修改吧'])(
+  'undoes an implicit edit only with a fresh receipt on the same selection (%s)',async words=>{
+    const {board,run}=setup()
+    const resize='把右下卡片的高度改为235像素'
+    const before=structuredClone(board.state.artifacts)
+    expect(interfaceCandidate(words,'research')).toBe(true)
+    await expect(run(words)).rejects.toThrow()
+    await run(resize)
+    expect(await run(words)).toContain('撤销')
+    expect(board.state.artifacts).toEqual(before)
+    await expect(run(words)).rejects.toThrow()
+    await run(resize)
+    board.state.selection.selectedNodeIds=['d']
+    await expect(run(words)).rejects.toThrow()
+    expect(board.calls.filter(c=>c.method==='undo')).toHaveLength(1)
+  },
+)
+
+it('never undoes an ambiguous, reported, mismatched or expired recent edit',async()=>{
+  const {board,run}=setup()
+  const stamp=vi.spyOn(Date,'now')
+  try {
+    const started=Date.now()
+    await run('把右下卡片的高度改为235像素')
+    stamp.mockReturnValue(started+60_000)
+    await expect(run('撤销刚才的编辑')).rejects.toThrow()
+    for (const words of ['上次他说撤销刚才的编辑','刚才那次编辑撤了没？','不要撤销刚才的编辑',
+      '撤销刚才的编辑行吗','撤销刚才那两次编辑','其实要撤销刚才的编辑然后再调高度']) {
+      await run(words).catch(()=>undefined)
+    }
+    expect(board.calls.filter(c=>c.method==='undo')).toHaveLength(0)
+  } finally {stamp.mockRestore()}
+})
+
 it('checks corner measurements even when only one reading has a spoken particle', async () => {
   const {board,run} = setup()
   const first = '把左上那张卡片的高度改成215像素'

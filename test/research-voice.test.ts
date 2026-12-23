@@ -2034,6 +2034,26 @@ it.each([
   } finally { f.panel.dispose() }
 })
 
+it.each(['撤销刚才的编辑','诶刚刚那次编辑赶紧给我撤了'])('routes a spoken undo for receipt verification on the active board (%s)', async text=>{
+  const binding={mode:'research',sessionId:'canvas',ownerAccountId:'qa',generation:'live'}
+  const run=vi.fn(async (_req:import('../src/main/quick-command/interface-native').InterfaceCommand)=>'已检查')
+  const editor=vi.fn()
+  const f=commandCapture({workspace:{current:()=>binding,run:editor},ui:{run}})
+  try{
+    startPhrase(f,text)
+    const first=f.turns[0]!
+    await vi.waitFor(()=>expect(first.frames).toHaveLength(1))
+    pause(f,text)
+    await vi.waitFor(()=>expect(first.finished).toBe(true))
+    expect(run).not.toHaveBeenCalled()
+    first.receive({type:'final',text:text+'。'})
+    await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+    expect(run.mock.calls[0]?.[0]).toMatchObject({binding,local:text,readOnly:false})
+    expect(editor).not.toHaveBeenCalled()
+    expect(f.run).not.toHaveBeenCalled()
+  }finally{f.panel.dispose()}
+})
+
 it('uses ordering evidence from the same stream for a corroborated coordinate, never a provisional edit',async()=>{
   const binding={mode:'research',sessionId:'grid',ownerAccountId:'qa',generation:'live'}
   const run=vi.fn(async()=> 'verified edit')
