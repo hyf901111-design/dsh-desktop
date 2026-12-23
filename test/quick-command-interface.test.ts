@@ -48,6 +48,24 @@ async function fixture(surface='scheduled'){
   const run=(text:string,local=text)=>ui.run({text,local},new AbortController().signal,()=>{})
   return {page,get,state,probe,navigate,run}
 }
+it('rechecks the exact search literal after a repeated request or a leading 下',async()=>{
+  const {page,run,get,state}=await fixture()
+  try {
+    const verify=async (term:string)=>{
+      const {token}=await get({})
+      expect((await get({token,matchSearch:term})).searchMatches,term).toBe(true)
+    }
+    await run('在列表里搜索报表，帮我找找。','在列表里搜索报表帮我找找')
+    await verify('报表')
+    await run('搜索下周计划','搜索下周计划。')
+    await verify('下周计划')
+    await run('搜索下月报告，不对，搜索下载进度','搜索下月报告不对搜索下载进度')
+    await verify('下载进度')
+    await run('搜索下次会议','搜索次会议').catch(()=>{})
+    await verify('下载进度')
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  } finally {await page.close()}
+})
 it('keeps other filters and the search when a polite request resets only the task type',async()=>{
   const {page,run,get,state}=await fixture()
   try {
@@ -352,8 +370,12 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     const ui = new ClientInterface(probe, navigate, () => true, model, port)
     const run = (text: string, local = text) => ui.run({ text, local, binding }, new AbortController().signal, vi.fn())
     expect(await run('现在这些文件有多少份？')).toContain('共 72 个文件')
-    await run('搜索清单')
     const currentSearch=page.locator('.knowledge-search input')
+    for(const term of ['下载进度','下周计划','下月报表']){
+      await run('搜一下'+term,'搜一下'+term+'。')
+      expect(await currentSearch.inputValue()).toBe(term)
+    }
+    await run('搜索清单')
     expect(await currentSearch.inputValue()).toBe('清单')
     for (const phrase of ['删掉搜索结果里的内容','删除搜索记录','删掉搜索内容再删除文件','先别删掉搜索内容']) {
       await run(phrase).catch(()=>{})

@@ -26,16 +26,23 @@ export function splitReadback(raw: string) {
   }
 }
 
+// Consume at most one spoken modifier after a search verb. A single
+// 下 needs an explicit boundary, otherwise it can begin 下载 or 下周.
+// Never run this again on the literal or inside a matched quote.
+export function searchTail(tail: string) {
+  return tail.replace(/^(?:一下子?|下(?=$|[，,。:：「“《‘"']|(?:标题|名称|名字|文件名)?(?:带|含|包含).+的))/u, '')
+}
+
 // A trailing inspection is not dictation. Accept a search predicate only
 // when its boundaries are closed. Never use homophones to invent a keyword.
 export function searchLiteral(raw: string) {
   const text = raw.replace(/^[，,。；;、]+/u, '').replace(trailing, '')
   const start =
-    /^(?:(?:帮我|给我|请你?|再|然后|接着|顺便|就|只|先|来|去|在(?:列表|页面)(?:里|中)?)*)(?:按(?:照)?(?:文件名|名称|名字|标题))?(?:搜索|查找|搜搜|搜一搜|搜)(?:一下|下)?(?:[，,。:：])?/u.exec(
+    /^(?:(?:帮我|给我|请你?|再|然后|接着|顺便|就|只|先|来|去|在(?:列表|页面)(?:里|中)?)*)(?:按(?:照)?(?:文件名|名称|名字|标题))?(?:搜索|查找|搜搜|搜一搜|搜)/u.exec(
       text,
     )
   if (!start) return
-  const body = text.slice(start[0].length)
+  const body = searchTail(text.slice(start[0].length)).replace(/^[，,。:：]/u, '')
   const explicit = /^(?:[“「‘"'])(.{1,60})(?:[”」’"'])$/u.exec(body)
   const containment =
     /^(?:(?:名字|名称|标题|文件名)(?:里|中|上|里面)?)?(?:含有?|包含|带(?:着|有)?|有)(.+?)的(?:那[些几]|这[些几])?(?:项目|条目|(?:定时)?任务|文件|插件|技能|应用|结果)?(?:给我|就好|就行)?$/u.exec(

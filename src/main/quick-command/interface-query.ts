@@ -1,6 +1,7 @@
 import { pinyin } from 'pinyin-pro'
 import { safeInterfaceQuery } from '../../shared/command-interface'
 import { sameLabel } from './interface-speech'
+import { searchTail } from './interface-clauses'
 
 function countedQuery(text:string) {
   // Treat an explicitly dictated number of characters as a checksum.
@@ -25,10 +26,20 @@ export function extractQuery(text:string){
   // An unclear widget label is not part of a keyword. Named widgets
   // with a dictation verb are validated as a whole by resolveControl.
   if (/(?:搜索|查找|检索)(?:[栏框]|[蓝兰拦矿旷筐](?:里|内|中|填|输|书|写|搜|查|茶))|(?:过滤|筛选?)(?:一下|下)/u.test(text))return
-  const m=/(?:搜索框(?:中|里)?(?:输入|填入|写入)|搜索词(?:为|是|叫)?|搜(?:索|一搜|搜)?|查找|查一下|查查|输入|填入)(?:一下|一下子|下|关键词(?:为|是)?|关键字(?:为|是)?|包含|名字里有|带有)?[，,:：]*[「“《"']?(.{1,80}?)["'》”」]?(?:这[一二三四五两12345]个字|这个词|相关的|相关|吧|一下|就行|谢谢)?[。!，,.]*$/u.exec(text)
-  if(!m)return
-  let value=m[1]!.replace(/^(?:索框(?:中|里)?(?:输入|填入|写入)|关键词(?:为|是)?|关键字(?:为|是)?|一下|下|搜|查|有没有|包含|名叫|带有|叫做?)[，,:：]*/u,'')
-    .replace(/^[「“《"']|["'》”」]$/gu,'')
+  const start=/(?:搜索框(?:中|里)?(?:输入|填入|写入)|搜索词(?:为|是|叫)?|搜(?:索|一搜|搜)?|查找|查一下|查查|输入|填入)/u.exec(text)
+  if(!start)return
+  const tail=text.slice(start.index+start[0].length).replace(/[。!，,.！]+$/u,'')
+  // “帮我找找” may be repeated at the end of a complete list search.
+  // Require a literal and an explicit list scope. Preserve quoted data.
+  const body=/在(?:这个|当前|本)?列表(?:里|中|内)/u.test(text.slice(0,start.index))
+    ? tail.replace(/^([\p{L}\d_.-]{2,32})[，,]?(?:帮我|替我|给我)(?:找找|查查|搜搜)(?:看)?$/u,'$1')
+    : tail
+  const rest=searchTail(body).replace(/^(?:关键[词字](?:为|是)?|名字里有|有没有|包含|名叫|带有|叫做?)/u,'').replace(/^[，,:：]+/u,'')
+  let value=rest.replace(/(?:这[一二三四五两12345]个字|这个词|相关的|相关|吧|一下|就行|谢谢)$/u,'')
+  const quoted=/^(?:“([^”]+)”|「([^」]+)」|‘([^’]+)’|"([^"]+)"|'([^']+)'|《([^》]+)》)$/u.exec(value)
+  if(quoted)value=quoted.slice(1).find(Boolean)!
+  else if(!value||value==='下'||/[“”「」‘’《》"']/u.test(value))return
+  if(value.length>80)return
   const literal=/^(.+?)["'》”」]?([一二两三四五六七八九十1-9])个字$/u.exec(value)
   if(literal){
     const length=Number(literal[2])||'〇一二三四五六七八九十'.indexOf(literal[2]!.replace('两','二'))

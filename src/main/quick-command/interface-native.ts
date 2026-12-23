@@ -9,7 +9,7 @@ import { fileCountComparison,fileQuestion,fileRead,type FileReference } from './
 import { boardRequest } from './interface-spatial'
 import { scopedSearch } from './interface-search'
 import { spokenKeyword } from './interface-list-action'
-import { searchLiteral } from './interface-clauses'
+import { searchLiteral, searchTail } from './interface-clauses'
 import { analysisCandidate } from './interface-analysis'
 import { boardRename } from './interface-board-scope'
 import { boardCandidate, type BoardControls } from './interface-board'
@@ -127,11 +127,13 @@ function filterPlan(raw:string,base:KnowledgeFilter){
     return filter
   }
   const literal=/(?:[“‘「'"]|(?:带(?:有|着)?|含有?|包含).+的(?:文件|结果)?[。.!！]*$)/u.test(body)?searchLiteral(body):undefined
-  const search=literal?{index:0,1:literal}:/(?:搜索框(?:里|中)?(?:填入|写入|输入|搜)?|搜(?:索|一下|一搜|搜)?|查找)(?:一下|下|关键[字词](?:为|是)?|名字里有)?[，,:：]*["“「]?([^，,。!?？“”」"]{1,60}?)["”」]?(?:的文件|相关的文件|这个词|吧|就行)?[。.!！]*$/u.exec(body)
+  const search=/(?:搜索框(?:里|中)?(?:填入|写入|输入|搜)?|搜(?:索|一搜|搜)?|查找)/u.exec(body)
   const object=search?body.slice(0,search.index):body
   if(search){
-    const query=/这(?:[一二两三四五六七八九1-9]个|俩)字/u.test(body)?extractQuery(body):search[1]
-    if(!safeInterfaceQuery(query)||/排序|然后|筛选|并且|接着|切到|设置|搜一下|打开|只看|转到|带我|再把|只要/u.test(query))throw Error('没有确认文件关键词')
+    const tail=searchTail(body.slice(search.index+search[0].length).replace(/[。.!！]+$/u,''))
+    const word=/^(?:关键[字词](?:为|是)?|名字里有)?[，,:：]*["“「]?([^，,。!?？“”」"]{1,60}?)["”」]?(?:相关的文件|的文件|这个词|吧|就行)?$/u.exec(tail)
+    const query=/这(?:[一二两三四五六七八九1-9]个|俩)字/u.test(body)?extractQuery(body):literal??word?.[1]
+    if(!query||!safeInterfaceQuery(query)||/排序|然后|筛选|并且|接着|切到|设置|搜一下|打开|只看|转到|带我|再把|只要/u.test(query))throw Error('没有确认文件关键词')
     filter.query=query
   }
   const filtering=filterAction.test(object)

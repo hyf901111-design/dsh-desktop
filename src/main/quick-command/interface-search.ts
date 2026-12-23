@@ -184,7 +184,7 @@ export function pairedListTerms(device: string, hosted: string) {
   if (device.length > 48 || hosted.length > 48 || !/搜|查找/u.test(device)) return
   const parse = (raw: string) => {
     const words = raw.replace(/ /gu, '').replace(/[。.]$/u, '')
-    const hit = /^((?:帮我|请你?|给我|先|再){0,2}(?:搜索|搜一搜|搜|查找)(?:一下|下)?)(\p{Script=Han}{2,12})$/u.exec(words)
+    const hit = /^((?:帮我|请你?|给我|先|再){0,2}(?:搜索|搜一搜|搜|查找)(?:一下)?)(\p{Script=Han}{2,12})$/u.exec(words)
     if (!hit) return
     const term = hit[2]
     if (!term || !plainListTerm(term) || searchLiteral(words) !== term ||

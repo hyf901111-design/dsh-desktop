@@ -2,6 +2,9 @@ import { it, expect, vi } from 'vitest'
 import { interfaceFields, type InterfaceSnapshot } from '../src/shared/command-interface'
 import { listBatch, libraryBatch } from '../src/main/quick-command/interface-batch'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
+import { interfacePlan } from '../src/main/quick-command/interface-intent'
+import { listCorrection } from '../src/main/quick-command/list-correction'
+import { searchLiteral } from '../src/main/quick-command/interface-clauses'
 
 const tasks: InterfaceSnapshot = {
   surface: 'scheduled',
@@ -15,6 +18,23 @@ const tasks: InterfaceSnapshot = {
   selected: { status: 'all', type: 'all' },
 }
 const sentence = '把类型调成全局任务，然后状态设为已暂停，接着搜索月结'
+
+it('does not eat the first character of a search term or trim the same verb twice',()=>{
+  for(const [phrase,term] of [
+    ['在列表里搜索报表，帮我找找。','报表'],['在列表里搜索报表帮我找找','报表'],
+    ['查找下单数据','下单数据'],['搜索下个月的计划','下个月的计划'],['搜一下下季度进度','下季度进度'],
+    ['搜索“下载吧”','下载吧'],['在列表里搜索“查验”','查验'],['搜索“搜狗”','搜狗'],
+    ['搜一下搜索优化','搜索优化'],['搜一下月刊','月刊'],['搜索下，发票','发票'],
+    ['查找「关键词优化」','关键词优化'],['搜搜下期安排','下期安排'],['搜索“报表帮我找找”','报表帮我找找'],
+  ] as const){
+    expect(interfacePlan(phrase,tasks).steps,phrase).toEqual([{field:'search',value:term}])
+  }
+  expect(searchLiteral('搜索下季度')).toBe('下季度')
+  expect(listCorrection('搜索下月报告，不对，搜索下周计划')).toMatchObject({original:'下月报告',text:'搜索“下周计划”'})
+  for(const phrase of ['搜索下','搜一下','查找一下','搜索下，','在列表里搜索报表，帮我找找，然后打开','在列表里搜索报表，帮我找找，先别搜']){
+    expect(()=>interfacePlan(phrase,tasks),phrase).toThrow()
+  }
+})
 
 it('splits a spoken search after a named filter without losing a literal 下 or a second constraint',()=>{
   const apps:InterfaceSnapshot={...tasks,surface:'integrations',fields:{category:Object.keys(interfaceFields.category),search:[]},selected:{category:'plugins'}}
