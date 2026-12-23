@@ -375,3 +375,54 @@ it('allows a disputed 一下 only between an identical click and a fixed label, 
     expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
   } finally {await page.close()}
 })
+
+it('preserves the first and last syllable of a search across both action boundaries', async () => {
+  const {page, run, probe, state} = await fixture()
+  try {
+    for (const [phrase, term] of [
+      ['点击已暂停搜下周告诉我有几条', '下周'],
+      ['点击已暂停搜索现在告诉我有几条', '现在'],
+      ['点击已暂停搜索项目合并报一下名称', '项目合并'],
+      ['点击已暂停，搜下，晨报，再告诉我名字', '晨报'],
+      ['点击已暂停搜一下晨报然后告诉我名字', '晨报'],
+      ['点击已暂停搜晨报，在告诉我有几条', '晨报'],
+    ] as const) {
+      await run(phrase)
+      expect(await page.locator('.st-search input').inputValue(), phrase).toBe(term)
+    }
+    const mark = probe.mock.calls.length
+    for (const partial of ['点击已暂停搜下', '点击已暂停搜索一下', '点击已暂停搜索下，告诉我有几条'])
+      await expect(run(partial), partial).rejects.toThrow()
+    await expect(run('点击已暂停搜现在告诉我名字','点击已暂停搜现再告诉我名字')).rejects.toThrow()
+    expect(probe.mock.calls.slice(mark).some(([req]) => req.change)).toBe(false)
+    expect(await state()).toMatchObject({focus:'draft',text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
+it('recognizes the actual chat and image surface names without accepting a stale session', async () => {
+  for (const [mode, surface] of [['conversation','chat'],['image','image-factory']] as const) {
+    const { page, probe, navigate, interpret, state } = await fixture('knowledge')
+    try {
+      await page.evaluate((pageName: string) => {
+        if (pageName === 'chat') {
+          delete document.body.dataset.workspaceSurface
+          const header = document.createElement('header')
+          header.setAttribute('data-srb-session-header', '')
+          header.innerHTML = '<button data-conversation-view-id="chat" aria-selected="true">对话</button>'
+          document.body.prepend(header)
+        } else document.body.dataset.workspaceSurface = pageName
+      }, surface)
+      expect((await probe({})).surface).toBe(surface)
+      const binding = {mode, ownerAccountId:'A', sessionId:'B', generation:'G'}
+      const port = { current: () => binding, acquire: vi.fn() }
+      const client = new ClientInterface(probe, navigate, () => true, interpret, port)
+      const text = '打开定时任务点击已暂停再搜晨报告诉我名字'
+      const run = (from: typeof binding) => client.run({text,local:text,binding:from},new AbortController().signal,vi.fn())
+      await expect(run({...binding,generation:'stale'})).rejects.toThrow()
+      expect(navigate).not.toHaveBeenCalled()
+      expect(await run(binding)).toContain('东区晨报')
+      expect(navigate.mock.calls.map(([target])=>target)).toEqual(['scheduled'])
+      expect(await state()).toMatchObject({focus:'draft',text:'保留原稿',violations:[]})
+    } finally { await page.close() }
+  }
+})

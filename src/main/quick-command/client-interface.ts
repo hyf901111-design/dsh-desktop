@@ -45,6 +45,12 @@ const unknown='没找到对应的客户端控件，请说一下页面或想查�
 const rejected='两次识别的操作或目标不同，请重新指定'
 const blocked='当前界面已变化或控件不可用，请重新指定'
 const modals=new Set(['dialog','settings','explore','session-search'])
+// The renderer reports the active tab or surface. The capability host
+// uses the corresponding document mode. Keep every other mismatch closed.
+function matchesOrigin(mode: string, surface: string) {
+  return mode === surface || (mode === 'conversation' && surface === 'chat') ||
+    (mode === 'image' && surface === 'image-factory')
+}
 function ready(view:InterfaceSnapshot,step:InterfaceStep){
   if('go' in step)return !modals.has(view.surface)
   const fields=view.fields[step.field]
@@ -308,7 +314,7 @@ export class ClientInterface {
       const selection=request.confirmed?.field==='list.query'?request.confirmed:undefined
       const initial=await this.probe(selection?{token:selection.revision}:{},signal)
       check()
-      if(!initial.token || initial.busy || modals.has(initial.surface) || (request.binding && request.binding.mode!==initial.surface))throw Error(blocked)
+      if(!initial.token || initial.busy || modals.has(initial.surface) || (request.binding && !matchesOrigin(request.binding.mode,initial.surface)))throw Error(blocked)
       if(this.port && !sameBinding(request.binding,this.port.current()))throw Error(blocked)
       const {go,change,alternative,report}=sequence
       let query=sequence.query

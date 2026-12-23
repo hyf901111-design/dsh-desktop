@@ -16,13 +16,16 @@ const resultObject = '(?:结果|这几(?:个|条|项)(?:任务|工具)?|它们|�
 const names = '名字|名称|有哪些|有哪几[个条项]'
 const count = '(?:一共|总共|还)?(?:有|剩下?)?(?:几[个条项]|多少[个条项]?)|总数|数量'
 const read = '告诉我|报一?下|念一?下|念出|读出|列出|说一下|看看|看一下'
-const report = new RegExp(
-  '[，,。；;]?(?:然后|接着|并且|再|在|并)?[，,]?(?:给我|帮我)?(?:' +
-    '(?:' + read + ')(?:' + resultObject + ')?(?:' + names + '|' + count + ')|' +
-    '把(?:' + resultObject + ')?(?:名字|名称|总数|数量)(?:念给我听|读给我听|告诉我|念出来|读出来|报一下)' +
-    ')[?？]?$','u',
-)
-const search = /[，,。；;]?(?:然后|接着|并且|再|在|并)?[，,]?(?:帮我|给我)?(?:搜索|搜一搜|搜|查找|检索)(?:一下|下)?[、，,]?/u
+const readback = '[，,]?(?:给我|帮我)?(?:' +
+  '(?:' + read + ')(?:' + resultObject + ')?(?:' + names + '|' + count + ')|' +
+  '把(?:' + resultObject + ')?(?:名字|名称|总数|数量)(?:念给我听|读给我听|告诉我|念出来|读出来|报一下)' +
+  ')[?？]?$'
+const report = new RegExp('[，,。；;]?(?:然后|接着|并且|再|在|并)?' + readback, 'u')
+// A free-text slot has no dictionary boundary. “现在” and “合并”
+// can end a query, just as “下周” can start it. Only a separator
+// makes 在/并 or a single 下 an unambiguous part of the command.
+const afterQuery = new RegExp('(?:[，,。；;](?:然后|接着|并且|再|在|并)?|然后|接着|并且|再)?' + readback, 'u')
+const search = /[，,。；;]?(?:然后|接着|并且|再|在|并)?[，,]?(?:帮我|给我)?(?:搜索|搜一搜|搜|查找|检索)(?:一下|下(?=[、，,]))?[、，,]?/u
 const extra = /还是|或者|并且|接着|顺便|以及|告诉|说一|报一|念一|列出|读出|帮我|给我|退出|取消|停止|关闭|关掉|启用|停用|点按|再点|切换|恢复|执行|接下来|看看|看一下|念给|读给|名称|还剩|等等|等一下|等会|不做|不动|[吗呢吧]$/u
 
 export function sequenceCandidate(raw: string) {
@@ -59,7 +62,7 @@ export function beforeReadback(text: string) {
 function clauses(raw: string) {
   if (/[\r\n]/u.test(raw)) return
   let text = raw.trim().replace(/[。！!]$/u, '').trim()
-  const answer = report.exec(text)
+  const answer = (search.test(text) ? afterQuery : report).exec(text)
   const reportKind: Sequence['report'] = answer ? (/名|哪/u.test(answer[0]) ? 'names' : 'count') : undefined
   const owner = answer?.[0].includes('任务') ? 'status' : answer?.[0].includes('工具') ? 'category' : undefined
   if (answer) text = text.slice(0, answer.index).trim()
@@ -67,7 +70,7 @@ function clauses(raw: string) {
   let query: string | undefined
   if (find) {
     query = text.slice(find.index + find[0].length).trim()
-    if (!plainListTerm(query) || extra.test(query)) return
+    if (query === '下' || !plainListTerm(query) || extra.test(query)) return
     text = text.slice(0, find.index).trim()
   }
   // Punctuation around a verb is optional. Never fold whitespace or
