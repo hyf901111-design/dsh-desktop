@@ -644,6 +644,28 @@ it('checks an explicit category here against the active list and keeps a separat
   } finally { await tasks.page.close() }
 })
 
+it('binds conversational selector instructions only to a visible option in its own list',async()=>{
+  for (const [mode,field,before,after,a,b] of [
+    ['integrations','category','plugins','apps','快在分类里直接点应用','快，再分类里直接点应用。'],
+    ['knowledge','library','files','memory','对把标签改成经验记忆吧','对，把标签改成经验记忆吧。'],
+  ] as const) {
+    const {page,run,probe,navigate,state}=await fixture(mode)
+    try {
+      for (const other of [b+'先别', '他说'+b, b.replace('。','？'), b.replace(/应用|经验记忆/u,'技能'),
+        b.replace(/应用|经验记忆/u,'删除'), b.replace(/应用|经验记忆/u,'文件资料'), b+'然后安装']) {
+        await run(a,other).catch(()=>{})
+        expect((await probe({})).selected?.[field],other).toBe(before)
+      }
+      expect(navigate).not.toHaveBeenCalled()
+      await run(a,b)
+      expect((await probe({})).selected?.[field]).toBe(after)
+      expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+      expect(navigate).toHaveBeenCalledTimes(1)
+      expect(navigate.mock.calls[0]![0]).toMatchObject({kind:'visible'})
+    } finally { await page.close() }
+  }
+})
+
 it('binds a category-first choice to a complete literal list search with one fully heard operation',async()=>{
   const {page,run,probe,navigate,state}=await fixture('integrations')
   const a='快！在分类里挑应用，再把列表搜成产品目录。'

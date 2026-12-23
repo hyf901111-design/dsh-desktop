@@ -62,17 +62,20 @@ const marked = /^(?:(?:刚才你?|刚刚你?|你刚才|你刚刚|之前你?|方�
 // complete request to its fixed center control. An explicit owner is
 // a constraint on the current view, never a request to navigate there.
 const ownerFields = new Map([['知识库','library'], ['插件中心','category'], ['定时任务','status']])
-const selectorHead = /^(?:把|将|在)?(?:(知识库|插件中心|定时任务)(?:里面?|中)?的?)?(标签页?|选项卡|页签|分类|类别)(里面?|中|[这那]里)?(?:帮我|给我|就)?/u
+const selectorHead = /^(?:把|将|在)?(?:(知识库|插件中心|定时任务)(?:里面?|中)?的?)?(标签页?|选项卡|页签|分类|类别)(里面?|中|[这那]里)?(?:帮我|给我|就)?(?:直接)?/u
 function selectorFirst(text: string, preview = false) {
   if (text.length > 54 || !/标签|选项卡|页签|分类|类别/u.test(text)) return
   const body = text.replace(/^(?:(?:来|嘿助手|助手|嘿|哎|请你?|劳驾|麻烦你?|帮我|给我|替我|先|再|现在|马上|赶紧|快点?|立刻|直接)[,!]?){0,4}/u,'')
-  const head = selectorHead.exec(body)
+  // An affirmative lead is only meaningful before a complete selector
+  // assignment. Do not strip it from arbitrary clicks or row actions.
+  const statement = body.replace(/^对,?(?=[把将])/u,'')
+  const head = selectorHead.exec(statement)
   if (!head) return
   const category = head[2] === '分类' || head[2] === '类别'
   // Keep ordinary category assignments with the form planner, which
   // also handles combinations with an existing search or a readback.
   if (category && !head[3]) return
-  const rest = body.slice(head[0].length).replace(/(?:吧|呗|啊|哈)?(?:,?就[这那]一个)?$/u,'')
+  const rest = statement.slice(head[0].length).replace(/(?:吧|呗|啊|哈)?(?:,?就[这那]一个)?$/u,'')
   const label = /^(?:点击|点开|点|选择|选中|选|切换?到|换[成到]|改[成为]|调到)(?:一下|下)?(?:[这那]个)?([\p{Script=Han}a-z]{2,4})$/u.exec(rest)?.[1]
     ?? /^(?:[这那]个)?([\p{Script=Han}a-z]{2,4}?)(?:点开|打开|选中|点一下)$/u.exec(rest)?.[1]
     ?? (head[3] ? /^(?:叫|名叫)([\p{Script=Han}a-z]{2,4})的[这那]个(?:点选中?|选中|点开|点一下)$/u.exec(rest)?.[1] : undefined)
