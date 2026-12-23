@@ -864,6 +864,8 @@ it('requires a literal witness for each word of a jointly verified pair of publi
     expect((await get({})).selected).toMatchObject({status:'completed',type:'component'})
     await run('任务类型设成组件任务状态塞出来已开启','任务类型设成组建任务状态筛出来已开启')
     expect((await get({})).selected).toMatchObject({status:'enabled',type:'component'})
+    await run('请任务类型选择全部类型，然后任务状态选已暂停。','请任务类型选择全部类型然后任务状态悬疑暂停')
+    expect((await get({})).selected).toMatchObject({status:'paused',type:'all'})
     expect(await state()).toMatchObject({violations:[]})
   }finally{await page.close()}
 })

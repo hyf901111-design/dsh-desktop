@@ -659,6 +659,15 @@ function pairedTaskSelectors(raw: string, local: string): Reading | undefined {
   if ([raw, local].some(s => s.length > 88 || /[\r\n?？]|[，,]\s*$/u.test(s))) return
   const a = compact(raw), b = compact(local)
   if (a === b || a.length !== b.length) return
+  // At the verb/value boundary 选已 can be transcribed as one word.
+  // Require the other *whole* command verbatim. This cannot be chained
+  // with repairs to the second selector, a query or a row name.
+  const joined = /状态悬疑(?=暂停|完成|开启)/u
+  if (joined.test(a) || joined.test(b)) {
+    const literal = a.replace(joined,'状态选已') === b ? b : b.replace(joined,'状态选已') === a ? a : undefined
+    const cells = literal && literalTaskAssignments(literal)
+    return cells ? { cells, exact: false, report: '' } : undefined
+  }
   const align = (s: string) => s
     .replace(/(选|设|设置|改|换|调|调整|切|切换|筛|筛选)乘/gu, '$1成')
     .replace(/塞出来/gu, '筛出来')

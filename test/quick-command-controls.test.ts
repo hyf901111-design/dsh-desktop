@@ -1,6 +1,7 @@
 import { it, expect, vi } from 'vitest'
 import { interfaceFields, type InterfaceSnapshot } from '../src/shared/command-interface'
 import { listBatch, libraryBatch } from '../src/main/quick-command/interface-batch'
+import { viewForm } from '../src/main/quick-command/interface-form'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import { interfacePlan } from '../src/main/quick-command/interface-intent'
 import { listCorrection } from '../src/main/quick-command/list-correction'
@@ -33,6 +34,24 @@ it('does not eat the first character of a search term or trim the same verb twic
   expect(listCorrection('搜索下月报告，不对，搜索下周计划')).toMatchObject({original:'下月报告',text:'搜索“下周计划”'})
   for(const phrase of ['搜索下','搜一下','查找一下','搜索下，','在列表里搜索报表，帮我找找，然后打开','在列表里搜索报表，帮我找找，先别搜']){
     expect(()=>interfacePlan(phrase,tasks),phrase).toThrow()
+  }
+})
+
+it('requires one verbatim task selector when speech merges 选已 into 悬疑',()=>{
+  for(const [id,label] of Object.entries(interfaceFields.status)) {
+    if(id==='all')continue
+    for(const prefix of ['麻烦把','请任务类型选择全部类型，然后任务']){
+      const full=prefix+'状态选'+label
+      const other=full.replace('，','').replace('选已','悬疑')
+      for(const [a,b] of [[full,other],[other,full]] as const)
+        expect(viewForm(a,b,'scheduled')?.cells.at(-1),a).toEqual({field:'status',id})
+      for(const wrong of [other,other+'取消',full+'吗',full+'别点',full+'？','听别人说'+full,
+            full.replace('状态','类型'),full.replace('选已','停用'),full.replace(label,label==='已完成'?'已暂停':'已完成')]){
+        let result
+        try{result=viewForm(wrong,other,'scheduled')}catch{}
+        expect(result,wrong).toBeFalsy()
+      }
+    }
   }
 })
 
