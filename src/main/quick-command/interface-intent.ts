@@ -192,6 +192,11 @@ function clearScope(body:string){
     for(const f of fields(segment))preserve.add(f)
     return ''
   })
+  // The batch planner handles complete assignments plus a reset. If it
+  // could not bind every clause, never reinterpret a requested selection
+  // as another field to clear.
+  if (/(?:切换?[到成回]|换[成为到]|改[成为]|筛选?[成为]|限定[为到在]|限制[为到在]|设(?:置)?[为成]|调整?[到成为]|选[到中择]|(?:状态|类型)(?:先|也)?选(?!项)|只[看留]|仅显示|只显示)/u.test(target))
+    throw Error('没有确认要设置和要清除的条件，已保留原来的列表')
   // A look-back refers to the retained facet, never a second field
   // requested for deletion ("清掉…，仍然看原来的类型").
   const action=target.split(/[，,]?(?:再|继续|接着|仍然|照常|还是|依旧)(?:用|看|显示|照|按)(?:之前|原来|先前|刚才|原先|当前)(?:的)?/u,1)[0]!
@@ -298,6 +303,8 @@ function localPlan(text:string,view:InterfaceSnapshot):InterfacePlan {
     }
   }
   if(surface==='integrations'&&(opening||changing||isSearch)){
+    if (clearing && /(?:分类|类别)(?:先|也)?(?:改[成为]|换[成为到]|选(?!项)|切换?[到成回]|筛选?[成为]|调[到成为]|设(?:置)?[成为])/u.test(body))
+      throw Error('没有确认要设置和要清除的条件，已保留原来的列表')
     const category=unique([[/技能/u,'skills'],[/应用(?!程序|内|里)/u,'apps'],[/MCP/iu,'mcp'],[/插件(?:页签|标签|分类|这一栏|列表|栏|选项卡)/u,'plugins']],controls)
     if(category)steps.push({field:'category',value:category})
   }

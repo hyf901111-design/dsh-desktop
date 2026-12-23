@@ -63,6 +63,59 @@ it('checks that only the named filter changes when clearing the contents of a se
     expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
   } finally {await page.close()}
 })
+it('never spreads a search reset to another named assignment when the spoken pause is missing',async()=>{
+  const {page,run,get,state,navigate}=await fixture()
+  try{
+    await run('只看已完成的全局任务')
+    await run('搜索清点')
+    for(const [text,filters] of [
+      ['把任务状态筛成已完成，清掉搜索框里的字。','已完成、全局任务'],
+      ['状态筛选为已暂停，再把关键字清空','已暂停、全局任务'],
+      ['清空搜索框，任务类型换成组件任务','已暂停、组件任务'],
+      ['先把搜索栏里的内容清除，再把任务状态切到已开启','已开启、组件任务'],
+      ['把类型改成全局任务，搜索词也清掉','已开启、全局任务'],
+    ] as const){
+      const peer=text.replace(/[，。]/gu,'')
+      expect(interfaceCandidate(peer,'scheduled'),text).toBe(true)
+      await run(text,peer)
+      expect((await get({})).facts,text).toMatchObject({filters:'当前选择'+filters,search:'搜索框为空'})
+      await run('搜索清点')
+    }
+    const original=(await get({})).facts
+    const ok='任务状态筛成已完成清空关键词'
+    for(const [one,two=one] of [
+      [ok,ok.replace('已完成','已暂停')],[ok,ok.replace('任务状态筛成已完成','')],
+      ['把任务状态筛成未知，清掉搜索框里的字'],['任务类型筛为已开启，清掉搜索框'],
+      ['把状态选已完成，清空关键词，再把任务放在前面'],
+      ['把任务状态改成已暂停，清掉关键词，再执行任务'],['把任务状态筛成已完成清空关键词算了'],
+      ['任务状态换成已暂停，清掉输入框里的字'],['别动任务状态，改成已暂停，再清空关键词'],
+    ]) {
+      await run(one!,two!).catch(()=>{})
+      expect((await get({})).facts,one).toEqual(original)
+    }
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  } finally {await page.close()}
+})
+
+it('requires the same category in both complete readings when resetting an integration search',async()=>{
+  const {page,run,get}=await fixture('plugin')
+  try{
+    await run('搜索排版')
+    const before=(await get({})).facts
+    for(const [cloud,device] of [
+      ['分类改成未知，清空搜索框','分类改成未知清空搜索框'],
+      ['清空搜索框，分类选财务','清空搜索框分类选财务'],
+      ['分类筛成技能，清空关键词','分类筛成应用清空关键词'],
+    ] as const){
+      await run(cloud,device).catch(()=>{})
+      expect((await get({})).facts,cloud).toEqual(before)
+    }
+    await run('分类筛成技能，清空关键词','分类筛成技能清空关键词')
+    expect((await get({})).facts).toMatchObject({search:'搜索框为空',filters:expect.stringContaining('技能')})
+  }finally{await page.close()}
+})
+
 it('keeps the polite question outside a spoken list search without taking letters from the term', async () => {
   const { page, run, get, state, navigate } = await fixture()
   try {

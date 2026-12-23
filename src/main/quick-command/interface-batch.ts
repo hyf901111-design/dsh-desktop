@@ -92,7 +92,8 @@ function option(text: string, surface: string): Atom | undefined {
 
 const box = '(?:搜索|检索|查询|查找)(?:的?(?:框|栏|条件|内容|范围|词|关键[词字]))?|关键[词字]'
 const queryContent = '(?:' + box + '|(?:搜索|查询|查找|检索)(?:框|栏)(?:里|中|内|里面)?(?:输入)?的(?:内容|文字|字|关键词))'
-const clear = new RegExp('^(?:(?:清空|清除|清掉|清理)' + queryContent + '|' + queryContent + '(?:都|全|全都|全部)?(?:清空|清除|清掉|清理))$', 'u')
+const clearPhrase = '(?:(?:清空|清除|清掉|清理)' + queryContent + '|' + queryContent + '(?:也|都|全|全都|全部)?(?:清空|清除|清掉|清理))'
+const clear = new RegExp('^' + clearPhrase + '$', 'u')
 const query = new RegExp('^(?:' + box + ')(?:设为|设成|改成|限定[在为到成]|限制[在为到成])(.+)$', 'u')
 // During speech recognition the pause between two clauses can disappear.
 // Never send action words captured by a greedy text slot to the search box,
@@ -298,6 +299,25 @@ function scopedAssignment(text: string, surface: string): Atom[] | 'incomplete' 
   return [facet, {cell:{field:'search',id:term},exact:true}]
 }
 
+// ASR often drops 再 and the comma before a search reset. Bind the
+// reset to the entire search noun phrase, never to every field mentioned.
+const resetLink = '(?:然后|接着|再|并且|顺便|同时|帮我|替我|给我|把|将|也|先){0,4}'
+const resetLast = new RegExp('^(.+?)' + resetLink + clearPhrase + '$', 'u')
+const resetFirst = new RegExp('^' + clearPhrase + resetLink + '(.+)$', 'u')
+function scopedReset(text:string, surface:string): Atom[] | undefined {
+  if (surface !== 'scheduled' && surface !== 'integrations') return
+  if (!/清[空除掉理]/u.test(text)) return
+  const body = text.replace(/^[你您](?=把|将|给我|帮我)/u, '').replace(start, '').replace(tail, '')
+  const last = resetLast.exec(body)
+  const part = last?.[1] ?? resetFirst.exec(body)?.[1]
+  if (!part) return
+  const field = part.replace(/^((?:任务)?(?:状态|类型)|分类|类别)(?:筛选?[成为]|选(?![项择中到回]))/u, '$1设为')
+  const facet = option(field, surface)
+  if (!facet || facet.cell.keep || !['status','type','category'].includes(facet.cell.field)) return
+  const empty: Atom = {cell: {field:'search', id:''}, exact:true}
+  return last ? [facet, empty] : [empty, facet]
+}
+
 function scan(raw: string, surface: string): Atom[] | 'incomplete' | undefined {
   if (
     !spokenFields(surface) ||
@@ -310,7 +330,7 @@ function scan(raw: string, surface: string): Atom[] | 'incomplete' | undefined {
     return
   const joined = raw.normalize('NFKC').replace(/[\s,、。!;]+/gu, '')
     .replace(/^(?:嘿|嗨|哎)?(?:助手|搭档)(?=(?:请你?|先|帮我|给我|把|将){0,3}(?:任务)?(?:状态|类型|分类|类别))/u,'')
-  const scoped = scopedAssignment(joined, surface)
+  const scoped = scopedReset(joined, surface) ?? scopedAssignment(joined, surface)
   if (scoped) return scoped
   // ASR sometimes elides the pause between two assignments. Only split
   // before a complete field name plus operation, never at a file/row label.
