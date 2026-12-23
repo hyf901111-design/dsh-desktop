@@ -547,6 +547,12 @@ describe('Siren early choice boundary', () => {
       [['切换到','切换到切','切换到桌面'],'切换到桌面','','切换',false],
       [['切换到','切换到切','切换到定时任务'],'切换到知识库','','切换',false],
       [['切换到','切换到切','切换到定时任务'],'切换到定时任务','切换到知识库','切换',false],
+      [['替我打开','替我打开打开','替我打开一下','替我打开一下左侧栏'],'替我打开一下左侧栏','','替我打开',true],
+      [['请打开','请打开打开','请打开笔记'],'请打开笔记','','请打开',true],
+      [['请打开','请打开打开','请打开笔'],'请打开笔记','','请打开',false],
+      [['请打开','请打开打开','请打开昨天的文件'],'请打开昨天的文件','','请打开',false],
+      [['请打开','请打开打开','请打开一下左侧栏'],'请打开一下右侧栏','','请打开',false],
+      [['请打开','请打开打开别','请打开笔记'],'请打开笔记','','请打开',false],
       [['请帮','请帮我帮','请帮我把','请帮我把状态换成已开启'],'请帮我把状态换成已开启','','请帮',true],
       [['请帮','请帮我帮','请帮我把','请帮我把名字换成已开启'],'请帮我把名字换成已开启','','请帮',false],
       [['选中已暂停这','选中已暂停','选中已暂停这'],'选中已暂停这一栏','','选中',true],
@@ -577,6 +583,31 @@ describe('Siren early choice boundary', () => {
       const decision = turn.confirm(reader,phrase,phrase,live)
       turn.observe(source,source === 'local' ? '显示一下左侧' : '显示一下右侧栏')
       expect(await decision).toBe(false)
+    }
+  })
+  it('reinstates the exact public name only after a full preview restores both lost syllables',async()=>{
+    for (const [before,shorter,final,expected] of [
+      ['然后选中经验记忆','然后选中经验','然后选中经验记忆标签页',true],
+      ['点一下文件资料','点一下文件','点一下文件资料',true],
+      ['转到演示文稿','转到演示','转到演示文稿',true],
+      ['请切到图像工厂','请切到图像','请切到图像工厂',true],
+      ['选一下已暂停','选一下已暂','选一下已暂停按钮',true],
+      ['选一下已暂停','选一下已暂','选一下已开启按钮',false],
+      ['选一下已暂停停','选一下已暂停','选一下已暂停按钮',false],
+      ['点开演示文稿先别','点开演示文稿','点开演示文稿',false],
+      ['转到演示文稿','转到演','转到演示文稿',false],
+      ['转到演示文稿','转到演示','转到表格',false],
+      ['搜索文件资料','搜索文件','搜索文件资料',false],
+    ] as const)for(const source of ['local','remote','unrestored'] as const){
+      const reader={ready:true,decode:vi.fn(async()=>final),prepare:vi.fn(),dispose:vi.fn()}
+      const turn=new ChoiceAudio()
+      const target=source==='remote'?'remote':'local'
+      turn.push(Buffer.alloc(7800),7800)
+      turn.observe(target,before)
+      turn.observe(target,shorter)
+      if(source!=='unrestored')turn.observe(target,final)
+      turn.observe(target==='remote'?'local':'remote',final)
+      expect(await turn.confirm(reader,final,final,live),source+shorter).toBe(expected&&source==='local')
     }
   })
   it('keeps the longer device evidence across a one-character public noun dropout only after it returns',async()=>{

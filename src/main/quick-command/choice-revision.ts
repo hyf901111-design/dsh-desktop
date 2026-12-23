@@ -47,7 +47,7 @@ export function devicePreview(text: string) {
 const lead = '^(?:请你?|麻烦你?|帮我|给我|替我|再|先|现在|顺手){0,4}'
 const tap = new RegExp(lead + '(?:点击|点按|选择|选中|点|选)一下$', 'u')
 const pane = new RegExp(lead + '(?:展开|显示|打开|隐藏|折叠|收起)一下$', 'u')
-const echoStart = new RegExp(lead + '(?:切换到(切换?)|帮我(帮)|给我(给)|替我(替))$', 'u')
+const echoStart = new RegExp(lead + '(?:切换到(切换?)|打开(打开)|帮我(帮)|给我(给)|替我(替))$', 'u')
 export function overlappingRequest(previous: string, partial: string) {
   if (!previous) return
   if (previous === partial + '下' && (tap.test(previous) || pane.test(previous))) return previous
@@ -67,14 +67,25 @@ export function restoredRequest(stem: string, partial: string) {
     return [...labels.keys()].some(name=>option.startsWith(name))
   }
   if (stem.endsWith('我')) return !!literalFilter(partial)
+  if (stem.endsWith('打开')) return !!fixedNavigationPhrase(partial)
   return fixedNavigationPhrase(partial)?.kind === (pane.test(stem) ? 'pane' : 'page')
 }
 
+const activeChoice = new RegExp(lead + '(?:然后|接着)?(?:点[击按]?|选[择中]?)(?:一下|下)?(经验记忆|文件资料|已暂停)$','u')
 // Keep the full place suffix. A new destination or demonstrative is
 // a contradiction, even when the suffix alone was previously dropped.
 export function droppedPublicSuffix(previous: string, partial: string) {
   if (previous === partial + '一页' && /[这那]$/u.test(partial))
     return fixedNavigationPhrase(previous)?.kind === 'page'
+  // A device may briefly retract the second half of a four-character
+  // name. The caller retains the entire previous string as a constraint
+  // until an actual preview restores it, even if both finals agree.
+  if (previous.slice(0,-2) === partial) {
+    const place = fixedNavigationPhrase(previous)
+    if (place?.kind === 'page' && place.phrase === '打开' + previous.slice(-4)) return true
+  }
+  if (previous.startsWith(partial) && previous.length > partial.length && activeChoice.test(previous))
+    return previous.length - partial.length <= (previous.endsWith('已暂停') ? 1 : 2)
   if (previous.slice(0,-1) !== partial) return false
   if (/[这那]$/u.test(previous)) return [...labels.keys()].some(name=>partial.toLowerCase().endsWith(name))
   return /(?:侧边?栏|边栏|知识库|任务|中心|首页|面板|看板|文稿|标签页?|选项卡?|按钮|分类|页签|类型|状态|MCP)$/u.test(previous)
