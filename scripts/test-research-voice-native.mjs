@@ -1165,6 +1165,38 @@ test('keeps a clipped list value or an initial rejected option across a hesitant
   }
 })
 
+test('holds an interrupted choice if the first syllable changes or a correction is still waiting for its object',async()=>{
+  const speak=ms=>native.__testCommandAudio(16000,Buffer.from(Float32Array.from({length:16*ms},(_,j)=>.17*Math.sin(j*.33)).buffer))
+  const pause=ms=>native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
+  for (const [i,[first,revised,full]] of [
+    ['选经验记忆','嗯经验记忆','选经验记忆说错了点文件资料'],
+    ['帮我点应用','帮我电应用','帮我点应用算了别点'],
+    ['切到文件资料标签','切到文件资料标签不对','切到文件资料标签不对选经验记忆'],
+    ['选技能','选技能说错了','选技能说错了改点插件'],
+  ].entries()) {
+    const id='command-cloud-revisionhold-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    speak(1260)
+    native.__testResult(id,first,false,false)
+    pause(260)
+    native.__testResult(id,revised,false,false)
+    pause(320)
+    native.__testTick(id,1.84,.58,true,0)
+    await flush()
+    const verdict=()=>events.filter(e=>e.requestId===id&&['command-end','command-reset','utterance'].includes(e.type))
+    assert.deepEqual(verdict(),[],revised)
+    speak(1040)
+    native.__testResult(id,full,false,false)
+    pause(740)
+    native.__testTick(id,3.62,.74,true,0)
+    await flush()
+    assert.deepEqual(verdict().map(e=>e.type),['command-reset'],full)
+    assert.equal(verdict()[0].witness,full)
+    native.cancel(id)
+  }
+})
+
 test('bounds a leading first-step pause by audio time and still finishes a standalone instruction', async () => {
   const id='command-cloud-first-step'
   native.start(id,'zh-CN')

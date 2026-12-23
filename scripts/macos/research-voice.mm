@@ -619,6 +619,10 @@ static bool HesitantCommand(NSString *words) {
       options:NSRegularExpressionCaseInsensitive error:nil];
     NSString *compact = ClauseWords(words);
     if ([bare firstMatchInString:compact options:0 range:NSMakeRange(0, compact.length)]) return true;
+    // A speaker can pause on the correction itself, before naming the
+    // replacement. Retain the complete veto for the local review.
+    if ([compact hasSuffix:@"不对"] || [compact hasSuffix:@"口误"] ||
+        [compact hasSuffix:@"说错了"] || [compact hasSuffix:@"说反了"]) return true;
   }
   // A pause between card dimensions can otherwise commit the first
   // resize and detach the second from its target. Never extend a pair,
@@ -932,6 +936,7 @@ struct CommandSpeech {
 @property(nonatomic, copy) NSString *requestID;
 @property(nonatomic, copy) NSString *locale;
 @property(nonatomic, copy) NSString *transcript;
+@property(nonatomic) BOOL pauseAfterRewrite;
 @property(nonatomic, strong) AVAudioConverter *commandConverter;
 #if SV_ANALYZER
 @property(nonatomic, strong) SVCommandAnalyzer *analyzer;
@@ -1514,6 +1519,14 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   // erase a usable partial transcript already shown to the user.
   if ([text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length &&
       ![text isEqualToString:session.transcript]) {
+    // A decoder can replace the first syllable of an option while the
+    // rest of the label is still on screen. Retain only the pause, never
+    // copy the old verb or label back into a transcript. Recompute on
+    // every update, including the first after a recognition reset.
+    NSString *previous = session.transcript;
+    session.pauseAfterRewrite = !final && previous.length >= 3 && previous.length <= 42 &&
+      [session.requestID hasPrefix:@"command-cloud-"] && text.length <= previous.length &&
+      [text hasSuffix:[previous substringFromIndex:previous.length-2]] && HesitantCommand(previous);
     session.transcript = text;
     if ([text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length) {
       session.heardSpeech = YES;
@@ -1725,7 +1738,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       const double span = eligible ? (clip.last - clip.first) / clip.rate : 0;
       os_unfair_lock_unlock(&session->audioLock);
       if (eligible && silence < .68 &&
-          (HesitantCommand(clause) || silence < ListLeadPause(clause, span))) return;
+          ((session.pauseAfterRewrite && clause.length) || HesitantCommand(clause) || silence < ListLeadPause(clause, span))) return;
     }
     const BOOL unfinished = (needsObject && !closedNavigation) || punctuation;
     // A cloud turn has its own sample clock. A late rewrite from Speech
