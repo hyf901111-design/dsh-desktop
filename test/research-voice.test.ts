@@ -1960,6 +1960,47 @@ it('does not revive a withdrawn stream even when the final loses the withdrawal'
   }
 })
 
+it.each(['onset','算','算了','算了，取消'])('stops a late choice when a retraction races its final at %s',async phase=>{
+  const ui=vi.fn(async()=>'已操作')
+  const f=commandCapture({ui:{run:ui}})
+  try {
+    const first='点击技能选项卡'
+    startPhrase(f,first)
+    pause(f,first)
+    await vi.waitFor(()=>expect(f.turns[0]?.finished).toBe(true))
+    f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
+    if(phase!=='onset')f.emit({type:'partial',text:phase})
+    f.turns[0]!.receive({type:'final',text:first+'。'})
+    await new Promise(r=>setImmediate(r))
+    expect(ui).not.toHaveBeenCalled()
+    f.emit({type:'partial',text:'算了'})
+    pause(f,'算了取消')
+    await new Promise(r=>setImmediate(r))
+    expect(ui).not.toHaveBeenCalled()
+    expect(f.run).not.toHaveBeenCalled()
+    startPhrase(f,'打开笔记')
+    pause(f,'打开笔记')
+    await vi.waitFor(()=>expect(f.turns.slice(1).some(t=>t.finished)).toBe(true))
+    f.turns.slice(1).find(t=>t.finished)!.receive({type:'final',text:'打开笔记。'})
+    await vi.waitFor(()=>expect(f.run).toHaveBeenCalledOnce())
+  } finally {f.panel.dispose()}
+})
+
+it('releases the pending result as soon as an ambiguous 算 turns into arithmetic',async()=>{
+  const f=commandCapture()
+  try {
+    startPhrase(f,'打开表格')
+    pause(f,'打开表格')
+    await vi.waitFor(()=>expect(f.turns[0]?.finished).toBe(true))
+    startPhrase(f,'算')
+    f.turns[0]!.receive({type:'final',text:'打开表格。'})
+    await new Promise(r=>setImmediate(r))
+    expect(f.run).not.toHaveBeenCalled()
+    f.emit({type:'partial',text:'算一下总数'})
+    await vi.waitFor(()=>expect(f.run).toHaveBeenCalledOnce(),{timeout:280})
+  } finally {f.panel.dispose()}
+})
+
 it('keeps the previous final in flight when just the next phrase is incomplete', async () => {
   const f = commandCapture()
   startPhrase(f, '打开表格')

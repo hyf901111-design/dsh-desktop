@@ -7,6 +7,7 @@ import { ClientInterface } from '../src/main/quick-command/client-interface'
 import { CommandController, type CommandView } from '../src/main/quick-command/controller'
 import type { InterfaceSnapshot } from '../src/shared/command-interface'
 import type { CommandTranscriber } from '../src/main/hosted-composer-voice'
+import { PendingBrake } from '../src/main/quick-command/pending-brake'
 
 it('wakes even if the notification arrived during a probe, drops duplicates and brakes for a gap', async () => {
   const live = new ClientLive()
@@ -92,14 +93,16 @@ function control(ui?:ConstructorParameters<typeof CommandController>[7]) {
   return { c, run, emit, speak, state: () => state, running: () => running }
 }
 
-it.each(['先停一下', '等一下，我想自己来', 'stop now', '别动了！', '哎，先停一下', '嗯。等一下教我怎么选按钮'])(
+it.each(['先停一下', '等一下，我想自己来', 'stop now', '别动了！', '哎，先停一下', '嗯。等一下教我怎么选按钮',
+  '算了','算了取消','哎呀算了吧','别点了','取消刚才的操作','不用了，别执行'])(
   'brakes on explicit partial %s before the cloud final and discards dictated continuations',
   async (phrase) => {
     const t = control()
     try {
       t.speak('打开研究看板')
       await vi.waitFor(() => expect(t.running()?.aborted).toBe(false))
-      for (const text of ['停', '暂停', '取消', '他说先停一下', '输入等一下我就来', '把标题改成停一下']) {
+      for (const text of ['停', '暂停', '取消', '他说先停一下', '输入等一下我就来', '把标题改成停一下',
+        '帮我算一下','算了几项','统计一下取消数','他说算了','把标题改成不用了','取消筛选','搜索取消刚才的操作']) {
         t.emit({ type: 'partial', text })
         expect(t.running()?.aborted).toBe(false)
       }
@@ -116,6 +119,37 @@ it.each(['先停一下', '等一下，我想自己来', 'stop now', '别动了�
     }
   },
 )
+
+it('bounds a new onset even with no transcript or many repeated partials',async()=>{
+  vi.useFakeTimers()
+  try {
+    const brake=new PendingBrake()
+    expect(brake.pending).toBeUndefined()
+    brake.onset()
+    const first=brake.pending!
+    for(let i=0;i<5;i++){vi.advanceTimersByTime(100);brake.onset()}
+    expect(brake.pending).toBe(first)
+    vi.advanceTimersByTime(60)
+    expect(brake.pending).toBeUndefined()
+    await first
+    brake.onset()
+    const second=brake.pending!
+    vi.advanceTimersByTime(460)
+    brake.partial('算')
+    vi.advanceTimersByTime(240)
+    expect(brake.pending).toBe(second)
+    brake.partial('算')
+    vi.advanceTimersByTime(320)
+    expect(brake.pending).toBeUndefined()
+    await second
+    brake.partial('取')
+    brake.partial('取消')
+    expect(brake.pending).toBeDefined()
+    brake.partial('取消筛选')
+    expect(brake.pending).toBeUndefined()
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {vi.useRealTimers()}
+})
 
 it('discards a late ASR final after a transient overlay, then accepts fresh speech', async () => {
   const t = control()

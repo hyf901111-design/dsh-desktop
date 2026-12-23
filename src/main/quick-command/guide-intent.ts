@@ -19,7 +19,10 @@ const explain = /(?:按钮|开关|图标|控件).{0,9}(?:干[什么啥]|做[什�
 const brake =
   /^(?:(?:哎|诶|欸|唉|哎呀|嗯|喂)[\s，,、。.]*){0,2}(?:麻烦你?|请你?|你)?(?:先)?(?:停一下|停下来|别动了?|别再点了?|打住|等一下|等等|停止操作|不要继续|别继续|别往下做|stop(?: now| it)?|hold on)(?:$|[\s,!。！？、，.吧啊呀]+|(?=教我|我想自己|我自己|先别|帮我指|给我指|你指))/iu
 export function interruptPrefix(text: string) {
-  return brake.test(text)
+  // A withdrawal cannot be stripped to authorize a subsequent action.
+  // Keep it separate from the leading brake used in a teaching request.
+  return brake.test(text) ||
+    /^(?:(?:哎呀?|诶|唉|嗯|欸|喂)[\s，,、。.]*){0,2}(?:先)?(?:算了|算啦|不用了|别点了|别操作了|别执行了|取消刚才的?(?:操作|指令|命令))(?:吧|啊|呀)?(?:$|[，,。.!！\s]|(?=取消|别动|别点|不用|停止|别执行))/u.test(text)
 }
 export function guidanceBody(text: string) {
   return (

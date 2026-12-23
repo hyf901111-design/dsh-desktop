@@ -27,6 +27,7 @@ import { choiceRevision } from './choice-revision'
 import { pointedChoice } from './interface-point'
 import { officeAttempt, officeAgreement, officeReference } from './office-reference'
 import { guideIntent,guideReference,interruptPrefix } from './guide-intent'
+import { PendingBrake } from './pending-brake'
 import { fixedSidebars, pairedPanel } from './interface-series'
 import { pairedInspection, protectedInterfaceRead } from './interface-speech'
 import { canvasIntent } from './canvas-intent'
@@ -81,6 +82,7 @@ export class CommandController {
   private readonly sessionId = randomUUID()
   private capture?: ResearchVoiceRequest
   private readonly intent = new VoiceIntent()
+  private readonly brake = new PendingBrake()
   private recognition?: { abort: AbortController; tail: Promise<void>; lanes: Promise<void>[]; count: number; candidate?:WorkTransition }
   private utterance: 'partial' | 'interrupted' | 'cancelled' | undefined
   private cue?:InterfaceCommand['preview']
@@ -258,9 +260,14 @@ export class CommandController {
     if (this.disposed || request !== this.capture || !('requestId' in event) || event.requestId !== request.requestId) return
     switch (event.type) {
       case 'state': this.update({speech:event.state}); break
+      case 'command-onset':
+        if (this.recognition && !this.utterance && !this.game.active && this.execution.clientFocused?.())
+          this.brake.onset()
+        break
       case 'input-stalled':
       case 'input-restored':
       case 'input-incomplete':
+        this.brake.release()
         // A disconnected but idle microphone did not interrupt a command.
         if(event.type==='input-incomplete'||this.utterance==='partial')this.workspace?.invalidateUndo?.()
         this.utterance = undefined
@@ -285,6 +292,8 @@ export class CommandController {
       case 'partial':
         if (this.utterance === 'cancelled') return
         if (this.utterance !== 'interrupted' && this.brakeOnSpeech(event.text)) return
+        if (this.recognition && !this.game.active && this.execution.clientFocused?.() && event.source !== 'cloud')
+          this.brake.partial(event.text)
         if (this.heardAt===undefined) {
           this.heardAt=Date.now()
           if(this.execution.clientFocused?.()&&this.workspace) {
@@ -305,6 +314,7 @@ export class CommandController {
       case 'error': this.clearSpeech(event.message); break
       case 'cancelled': this.clearSpeech(); break
       case 'utterance': {
+        this.brake.release()
         const preview = this.cue
         const observed=this.editorAtSpeech
         const heardAt=(guideReference(event.text)==='highlight'?this.markedAt:this.heardAt)??Date.now()
@@ -421,6 +431,7 @@ export class CommandController {
   }
 
   private abortRecognition() {
+    this.brake.release()
     this.tableTopic=undefined
     this.recognition?.abort.abort()
     this.recognition = undefined
@@ -527,6 +538,8 @@ export class CommandController {
     queue.lanes.push(result.then(() => {}))
     queue.tail = queue.tail.then(async () => {
       const cloud = await result
+      const objection = this.brake.pending
+      if (objection) await objection
       if (signal.aborted || this.disposed) return
       const opening=this.activeWork?.opening??this.pending[0]?.work?.opening
       const following=initial?.following??(opening&&sameBinding(opening.source,binding)?opening:undefined)

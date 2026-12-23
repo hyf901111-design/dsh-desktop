@@ -30,6 +30,7 @@ export type ResearchVoiceNativeEvent =
   | (ResearchVoiceCaptureEvent & { requestId: string; commandPcm?: Uint8Array; reviewText?: string })
 
 export type ResearchVoiceEvent =
+  | ({ type: 'command-onset' } & ResearchVoiceRequest)
   | { type: 'toggle'; sessionId: string }
   | { type: 'hold-start'; sessionId: string }
   | { type: 'finish'; sessionId: string }
