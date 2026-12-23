@@ -128,9 +128,8 @@ function requestedResults(words: string) {
   return { term, prefix: words.replace(/[，,]/gu, ''), verb:'搜索结果', scope }
 }
 
-// A bare "查一下" can also ask a factual question. Its object has to be
-// one of the actual titles on this page. With an explicit list and search
-// verb the speaker can request a term which has no current matches.
+// “查一下” can also ask a factual question. Its object must be grounded
+// in this view. An explicit search can request a term with no matches.
 export function listLookup(raw: string) {
   if (raw.length > 60 || /[\r\n?？]/u.test(raw)) return
   const words = raw.trim().replace(/[。！!]$/u, '')
@@ -142,6 +141,23 @@ export function listLookup(raw: string) {
   return { term, prefix: hit[1]!.replace(/[，,]/gu,''), verb: hit[3]! }
 }
 
+const wordBreaks = new Intl.Segmenter('zh-Hans', { granularity: 'word' })
+function scopedTerm(view: InterfaceSnapshot, prefix: string, term: string) {
+  const group = view.groups?.results
+  if (!group || view.busy || group.names.length !== group.count || group.count > 120 ||
+      view.facts.search !== '搜索框为空' || !/^\p{Script=Han}{2,16}$/u.test(term)) return false
+  const narrowed = view.surface === 'scheduled' &&
+    [view.selected?.status,view.selected?.type].some(value => value && value !== 'all')
+  if (!narrowed && !prefix.includes('列表')) return false
+  const hits = group.names.filter(title => title.includes(term))
+  if (hits.length !== 1 || !safeInterfaceQuery(hits[0]!)) return false
+  const name = hits[0]!
+  const tokens = wordBreaks.segment(name)
+  const at = name.indexOf(term)
+  const end = at + term.length
+  return tokens.containing(at)?.index === at && (end === name.length || tokens.containing(end)?.index === end)
+}
+
 function checkedLookup(a: string, b: string | undefined, view: InterfaceSnapshot): InterfaceChange[] | undefined {
   const first = listLookup(a)
   const other = b === undefined ? first : listLookup(b)
@@ -151,7 +167,8 @@ function checkedLookup(a: string, b: string | undefined, view: InterfaceSnapshot
     if (first.verb !== other.verb || first.prefix !== other.prefix) throw Error(invalid)
     if ('scope' in first && first.scope && first.scope !== view.surface) throw Error(invalid)
   } else if (first.verb === '查一下' || other.verb === '查一下') {
-    if (first.verb !== other.verb || !view.groups?.results?.names.includes(first.term)) throw Error(invalid)
+    if (first.verb !== other.verb || (!view.groups?.results?.names.includes(first.term) &&
+        (!b || first.prefix !== other.prefix || !scopedTerm(view, first.prefix, first.term)))) throw Error(invalid)
   } else if (first.prefix !== other.prefix || (first.verb !== '搜' && other.verb !== '搜')) throw Error(invalid)
   return [{ field: 'search', value: first.term }]
 }

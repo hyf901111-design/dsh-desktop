@@ -965,6 +965,34 @@ it('limits a bare lookup to a literal title in the active list and keeps questio
   } finally {await page.close()}
 })
 
+it('allows a short lookup only for a whole term uniquely visible within an explicitly scoped list',async()=>{
+  const {page,run,probe,navigate,state}=await fixture('scheduled')
+  const field=page.locator('.st-search input')
+  try {
+    for (const raw of ['请查一下夜间','在这个列表里查一下晨报','请查一下任务状态','在列表里查一下晨报有多少条']){
+      await run(raw).catch(()=>{})
+      expect(await field.inputValue(),raw).toBe('')
+    }
+    await run('在这个列表里查一下夜间')
+    expect(await field.inputValue()).toBe('夜间')
+    await run('清空搜索框')
+    expect(navigate).not.toHaveBeenCalled()
+    await run('点已暂停标签')
+    expect(navigate).toHaveBeenCalledOnce()
+    navigate.mockClear()
+    for (const [a,b] of [['请查一下区晨'],['查一下西区'],['查一下夜间','查一下潮汐'],['查一下夜间','在列表里查一下夜间'],
+      ['查一下夜间的状态'],['查一下核验然后执行'],['帮我查一下夜间，算了'],['查一下全部'],['查一下核验吗']]){
+      await run(a!,b??a!).catch(()=>{})
+      expect(await field.inputValue(),b??a).toBe('')
+    }
+    await run('请查一下核验。','请查一下核验')
+    expect(await field.inputValue()).toBe('核验')
+    expect((await probe({})).selected?.status).toBe('paused')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
 it('takes a fronted keyword from a request for search results without changing the category', async()=>{
   const {page,run,probe,navigate,state,interpret}=await fixture('integrations')
   try{
