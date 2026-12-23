@@ -942,6 +942,36 @@ it('resolves coarticulated header sounds before checking numeric constants and r
   expect(confirmsSeries(cloud.replace('多少？','多少可以吗？'),local)).toBeUndefined()
 })
 
+it('limits a conversational table undo to the last confirmed write on this sheet',async()=>{
+  const f=spokenMatrix([['门店','销量'],['南方',23],['北城',42]])
+  const phrase='麻烦你帮我撤销一下刚对表格的那笔修改，好吗？'
+  const spoken=phrase.replace('笔','个').replace(/[，？]/gu,'')
+  for(const [text,local] of [
+    [phrase,spoken],
+    ['刚才那下改表格的动作帮我撤回去吧。','刚才那下改表格的动作帮我撤回去吧'],
+    ['把上一步对表格的修改给我撤销','把上一步对表格的修改给我撤销'],
+  ] as const){
+    await f.say('把北城的销量改成65')
+    await expect(f.say(text,local)).resolves.toContain('已撤销')
+    expect(await f.say('北城的销量是多少')).toContain('42')
+    await expect(f.say(text,local)).rejects.toThrow(/没有可撤销/)
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  for(const peer of [phrase,spoken+'稍等',spoken.replace('表格','演示文稿'),spoken.replace('刚对','昨天对'),
+    '撤销刚才的底色','不要'+spoken,'他说'+spoken,'撤销上一步',spoken+'再加一行']){
+    const v=spokenMatrix([['门店','销量'],['南方',23],['北城',42]])
+    await v.say('把北城的销量改成35')
+    const before=v.snapshot()
+    await expect(v.say(phrase,peer),peer).rejects.toThrow()
+    expect(v.snapshot()).toEqual(before)
+    expect(v.model).not.toHaveBeenCalled()
+  }
+  await f.say('把北城的销量改成36')
+  f.spreadsheet.apply(key,'manual',{revision:f.snapshot().revision,operations:[{...mark,range:'A3'}]})
+  await expect(f.say(phrase,spoken)).rejects.toThrow(/没有可撤销/)
+  expect(f.cells('A3')[0]![0]!.format).toMatchObject(mark.format)
+})
+
 it('only undoes a named table change when it describes the whole preceding saved batch',async()=>{
   const f=fixture('spreadsheet')
   const say=(text:string)=>f.runner.run({binding:f.runner.current(),text,local:text},f.abort.signal,vi.fn())

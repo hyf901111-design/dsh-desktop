@@ -3,7 +3,7 @@ import { disputedEditNumbers, fieldEdits, agreedFieldText, agreedQuote, quotedCh
 import { explicitMove, layoutQuestion } from './workspace-layout'
 import { calculationQuestion, rankingDimension, recentMeasure, savedMeasureQuestion, totalQuestion } from './workspace-questions'
 import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
-import { chartAgreement, spokenChart, sheetUndoKind, sheetUndoKinds, spokenDestination } from './workspace-tables'
+import { chartAgreement, spokenChart, sheetUndoKind, sheetUndoKinds, spokenDestination, undoWrite } from './workspace-tables'
 import { corroboratingColumnRead, slideControl, literalFence, slideRequest, sameSection, type SlideRequest } from './slide-request'
 import { slideAddress } from './slide-address'
 import { deckCheck, sameDeckCheck, type DeckCheck } from './editor-inspection'
@@ -142,6 +142,7 @@ export function parseScope(answer:string,request:WorkRequest):WorkScope|undefine
     if(![text,counterpart].every(simpleSheetUndo)){
       const kind=sheetUndoKind(text)
       if(!kind||kind!==sheetUndoKind(counterpart))return
+      if(kind==='sheetEdit' && (!request.local || (/[?？]$/u.test(text) && /[?？]$/u.test(counterpart))))return
     }
   }
   if(intent!=='read'&&inquiryOnly(request))return
@@ -293,6 +294,8 @@ export class WorkspaceRunner {
        confirmedTemplateBrief(request.text,request.local))
       return parseScope('{"intent":"create","mode":"presentation"}',request)
     if(mode==='spreadsheet'){
+      if (undoWrite(request.text) || (request.local && undoWrite(request.local)))
+        return parseScope('{"intent":"undo"}',request)
       const headers=headerRead(request.text)
       const localHeaders=request.local&&headerRead(request.local)
       if(headers||localHeaders){
@@ -944,7 +947,7 @@ export class WorkspaceRunner {
             if(scope.mode==='spreadsheet'){
               const asked=sheetUndoKind(request.text)
               if(asked!==sheetUndoKind(request.local??request.text)||asked&&
-                  (!last.undoKinds?.includes(asked)||last.sheetId!==position.sheetId))
+                  (!last.undoKinds?.includes(asked)||!position.sheetId||last.sheetId!==position.sheetId))
                 throw Error('上一步和你要撤销的改动不同，已保留当前表格')
             }
             if(scope.mode==='presentation'&&[request.text,request.local??request.text].some(text=>

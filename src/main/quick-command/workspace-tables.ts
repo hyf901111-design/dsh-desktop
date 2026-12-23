@@ -278,7 +278,23 @@ export function projectChartRanges(doc:WorkDocument,scope:WorkScope,text:string,
 const undoKinds:Record<string,string>={加粗:'bold',斜体:'italic',下划线:'underline',底色:'background',背景色:'background',
   字色:'color',文字颜色:'color',字号:'fontSize',对齐:'align',边框:'border',数字格式:'numberFormat',
   格式:'format',样式:'format',表头格式:'header',表头样式:'header',图表:'addChart',公式:'formula'}
+// A backward reference to a whole table edit cannot name another
+// workbook, a cell, or an arbitrary earlier point in time. Keep it
+// distinct from both a generic undo and a chart / formatting request.
+const recentWrite = '(?:(?:刚才|刚刚|刚|上一步|上一次)(?:对(?:这张)?表格的(?:[那这](?:一|1)?[笔次个])?(?:修改|改动|更改)|(?:那下|那次)?改表格的(?:动作|操作|[这那]一步)))'
+const reverseWrite = '(?:撤销|撤回(?:去)?|还原|退回)(?:一下)?'
+const lastWrite = new RegExp('^(?:麻烦你?|请你?|帮我|给我|替我){0,3}(?:' +
+  reverseWrite + recentWrite + '|(?:把|将)?' + recentWrite + '(?:帮我|给我|替我)?' + reverseWrite +
+  ')(?:[，,]?(?:吧|就好|就行|好吗|好不好))?[。.!！]?$', 'u')
+export function undoWrite(raw:string){
+  if(raw.length>54 || !raw.includes('表格') || !/撤|还原|退回/u.test(raw) || /[\r\n]/u.test(raw))return false
+  const words=raw.replace(/ /gu,'')
+  if(/[？?]$/u.test(words)&&!/(?:好吗|好不好)[？?]$/u.test(words))return false
+  if(/好吗|好不好/u.test(words)&&!/^(?:请|帮我|麻烦|给我|替我)/u.test(words))return false
+  return lastWrite.test(words.replace(/[?？]$/u,''))
+}
 export function sheetUndoKind(text:string){
+  if(undoWrite(text))return 'sheetEdit'
   // An object can precede the verb. “Keep the data” constrains chart
   // undo to a batch containing only an insertion, never a cell write.
   const words=text.replace(/\s+/gu,'')
@@ -305,6 +321,8 @@ export function sheetUndoKinds(ops:Data[]){
   if(!ops.length)return []
   if(ops.length===1&&ops[0]!.op==='addChart')return ['addChart']
   if(ops.every(op=>op.op==='write'&&Array.isArray(op.cells)&&op.cells.length&&op.cells.flat().every((v:Data)=>v?.formula)))return ['formula']
+  if(ops.every(op=>op.op==='write'&&op.sheetId&&op.range&&Array.isArray(op.cells)&&op.cells.length&&
+      op.cells.flat().every((value:Data)=>!value?.formula)))return ['sheetEdit']
   if(!ops.every(op=>op.op==='format'))return []
   const kinds=['format']
   if(ops.every(op=>parseRange(op.range).r1===0)||ops.every(op=>parseRange(op.range).c1===0))kinds.push('header')
