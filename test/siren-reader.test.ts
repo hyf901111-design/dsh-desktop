@@ -412,6 +412,28 @@ describe('Siren early choice boundary', () => {
     expect(reader.decode).not.toHaveBeenCalled()
   })
 
+  it('requires a complete restored selector after an overlap in 一下 before racing the cloud',async()=>{
+    for (const [part,final,alias,hosted,ok] of [
+      [['点一下','点一','点一下一','点一下文','点一下文件文件资料','点一下文件资料'],'点一下文件资料','','点一下',true],
+      [['再选一','再选一下一','再选一下已暂停'],'再选一下已暂停标签','','再选一下',true],
+      [['点一下','点一','点一下经验记忆'],'点一下经验记忆','','点一',true],
+      [['点一下','点一','点一下一','点一下经'],'点一下经验记忆','','点一下',false],
+      [['点一下','点一','点一下一','点一下第一项'],'点一下第一项','','点一下',false],
+      [['点一下','点一','点一下一','点一下文件资料'],'点一下文件资料','点一下经验记忆','点一下',false],
+      [['点一下','点一','点一下别','点一下文件资料'],'点一下文件资料','','点一下',false],
+      [['点一下','点一','点一下文件资料','点一下经验记忆'],'点一下经验记忆','','点一下',false],
+      [['点一下','点一下一','点一下文件资料'],'点一下文件资料','','点一下一',false],
+      [['搜索一下','搜索一','搜索一下技能'],'搜索一下技能','','搜索一下',false],
+      [['点一下一','点一下文件资料','点一下文件'],'点一下文件资料','','点一下',false],
+    ] as const) {
+      const reader={ready:true,decode:vi.fn(async()=>alias||final),prepare:vi.fn(),dispose:vi.fn()}
+      const turn=new ChoiceAudio()
+      for(const preview of part)turn.observe('local',preview)
+      turn.observe('remote',hosted)
+      turn.push(Buffer.alloc(9000),9000)
+      expect(await turn.confirm(reader,final,final,live),part.join(' / ')).toBe(ok)
+    }
+  })
   it('keeps the longer device evidence across a one-character public noun dropout only after it returns',async()=>{
     const phrase = '折叠左侧栏'
     for (const [before,shorter,after,ok] of [

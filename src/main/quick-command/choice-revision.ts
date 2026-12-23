@@ -30,9 +30,26 @@ const overlap = new RegExp([...echoes.keys()].sort((a,b)=>b.length-a.length).joi
 export function devicePreview(text: string) {
   if (text.length > 96) return text
   return text.replace(overlap, key => echoes.get(key)!)
+    .replace(/(?:文件(?=文件资料)|经验(?=经验记忆))/gu,'')
     .replace(/((?:点击|点按|选择|选中|点|选|切换?到)(?:一下|下)? *m *c *p) +m(?: *c)?$/iu,'$1')
     .replace(/说错错了/gu,'说错了')
     .replace(/((?:不要|别)(?:点|选)[\p{Script=Han}a-zA-Z]{2,5}我要)我$/u,'$1')
+}
+
+// At a click boundary a partial may go 点一下 → 点一 → 点一下一.
+// Retain the longer gesture. It is not a command until another local
+// preview supplies a complete, fixed label and both finals agree.
+const tap = /^(?:请你?|麻烦你?|帮我|给我|替我|再|先|现在){0,4}(?:点击|点按|选择|选中|点|选)一下$/u
+export function overlappingTap(previous: string, partial: string) {
+  if (previous === partial + '下' && tap.test(previous)) return previous
+  if (!previous || !partial.endsWith('下一')) return
+  const stem = partial.slice(0,-1)
+  if (stem.startsWith(previous) && tap.test(stem)) return stem
+}
+export function restoredTap(stem: string, partial: string) {
+  if (!partial.startsWith(stem)) return false
+  const option = partial.slice(stem.length).toLowerCase()
+  return [...labels.keys()].some(name=>option.startsWith(name))
 }
 
 const option = '([\\p{Script=Han}a-z]{2,5}?)(?:的?(?:这个|那个)?(?:标签页?|选项卡?|按钮|分类|页签))?'

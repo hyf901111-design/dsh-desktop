@@ -1,5 +1,5 @@
 import { maxChoiceBytes, type CommandReader } from './siren-reader'
-import { choiceRevision, devicePreview, overlappingRevision, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
+import { choiceRevision, devicePreview, overlappingRevision, overlappingTap, restoredTap, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
 import { disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
 
@@ -36,6 +36,7 @@ export class ChoiceAudio {
   private local = ''
   private blocked = false
   private retry?: 'pending' | 'restored'
+  private tap?: string
   private pendingLabel?: string
   private prefixReady?: () => void
 
@@ -57,6 +58,13 @@ export class ChoiceAudio {
     // Hold the original label as a constraint. A later partial must
     // restore it before either final can count, even if both agree.
     if (source === 'local') {
+      const stem = overlappingTap(this.local, part)
+      if (stem) {
+        if (this.pendingLabel || (this.retry && (this.retry !== 'pending' || this.tap !== stem))) return this.block()
+        this.local = this.tap = stem
+        this.retry = 'pending'
+        return
+      }
       const merged = overlappingRevision(part)
       if (merged) {
         if (!merged.startsWith(this.local) || (this.pendingLabel && this.pendingLabel !== merged)) return this.block()
@@ -79,7 +87,7 @@ export class ChoiceAudio {
       }
       return this.block()
     }
-    if (source === 'local' && this.retry === 'pending') this.retry = 'restored'
+    if (source === 'local' && this.retry === 'pending' && (!this.tap || restoredTap(this.tap,part))) this.retry = 'restored'
     this[source] = part
     if (source === 'remote' && part.length >= 2) this.prefixReady?.()
   }
