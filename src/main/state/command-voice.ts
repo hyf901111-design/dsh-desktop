@@ -9,6 +9,7 @@ import { recentText } from '../quick-command/recent-text'
 import { slideRequest } from '../quick-command/slide-request'
 import { officeReference } from '../quick-command/office-reference'
 import {listEnvelope, finishesListGuard} from '../quick-command/list-envelope'
+import { continuesListLocation } from '../quick-command/interface-search'
 import { canvasIntent, canvasHistoryRead, pendingCanvasGuard } from '../quick-command/canvas-intent'
 import { pointedChoice } from '../quick-command/interface-point'
 import { guideIntent, guideReference, pendingGuideQualifier } from '../quick-command/guide-intent'
@@ -152,6 +153,7 @@ export class CommandVoice {
   private guard?: string
   private guideHold?: ReturnType<typeof pendingGuideQualifier>
   private reading?: ReturnType<typeof observation>
+  private listLead?: string
   private proof?: string
   private pairedReview = false
   // A missing final question mark can be reconsidered only on an
@@ -162,7 +164,12 @@ export class CommandVoice {
       this.proof && this.proof === inspectionProof(text) && this.active() && this.canStream(text))
   }
   private approvedGuide(text: string) {
-    if (this.reading && observation(text) !== this.reading) return false
+    if (this.reading && observation(text) !== this.reading) {
+      // "在插件" can be the start of a location, not yet a question.
+      // Only allow the same, fully named list and a complete query to
+      // continue. The list owner and both final verbs are checked again.
+      if (!this.listLead || !continuesListLocation(this.listLead, text)) return false
+    }
     if (this.guideHold === 'input-control')
       return guideIntent(text) === 'locate' && /(?:输入|搜索|检索)框/u.test(text.replace(/\s+/gu, ''))
     return !this.guideHold || (guideReference(text) === this.guideHold && guideIntent(text) === 'explain')
@@ -229,7 +236,12 @@ export class CommandVoice {
     // A partial document question can temporarily also name the app
     // (e.g. its mode label). Do not latch a new UI subject over a held
     // document read. Keep any pre-existing UI guard and the final proofs.
-    if (!this.questionHeld) this.reading ??= observation(text, true)
+    if (!this.questionHeld && !this.reading) {
+      this.reading = observation(text, true)
+      if (this.reading === 'layout' && /^在(?:插件|定时任务)$/u.test(text)) this.listLead = text
+    }
+    if (this.listLead && (!text.startsWith(this.listLead) || veto.test(text) ||
+        /哪|怎么|谁|什么|还在|是否|看看|查看|问|了没|对吧|有没有|确定|算了|放弃|撤回/u.test(text))) this.listLead = undefined
     this.guard = extendViewGuard(this.guard, text)
     this.guideHold ??= pendingGuideQualifier(text)
     if (
@@ -497,6 +509,7 @@ export class CommandVoice {
     this.guard = undefined
     this.guideHold = undefined
     this.reading = undefined
+    this.listLead = undefined
     this.pairedReview = false
     this.proof = undefined
     this.questionHeld = false

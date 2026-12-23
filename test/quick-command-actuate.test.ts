@@ -1084,6 +1084,24 @@ it('corroborates a scoped search verb without inventing a scope or rewriting a w
   }finally{await page.close()}
 })
 
+it('requires the mounted list, literal term and a real search verb for location-prefixed lookups',async()=>{
+  const {page,run,probe,navigate}=await fixture('integrations')
+  const a='在插件中心列表里直接搜日历', b=a.replace('搜','收')
+  const input=page.locator('.ig-search input[name=query]')
+  try {
+    for(const [text,peer] of [[b,b],[a,b+'记录'],[a,b.replace('插件中心','定时任务')],
+      [a,a+'吗'],[a,b.replace('插件中心','当前')],[a,'不要'+a],[a,'在插件中心列表里直接收集日历'],
+      [a.replace('插件中心','定时任务'),b.replace('插件中心','定时任务')]]) {
+      await run(text!,peer!).catch(()=>{})
+      expect(await input.inputValue(),peer).toBe('')
+    }
+    await run(a+'。',b)
+    expect(await input.inputValue()).toBe('日历')
+    expect((await probe({})).selected?.category).toBe('plugins')
+    expect(navigate).not.toHaveBeenCalled()
+  }finally{await page.close()}
+})
+
 it('applies both independently named task fields even when all can refer to either selector', async () => {
   const {page,run,probe,navigate,state}=await fixture('scheduled')
   try {

@@ -3313,6 +3313,32 @@ it.each([
   }
 })
 
+it('keeps a partial page location bound to its own list without reviving a lost question',async()=>{
+  const binding={mode:'integrations',sessionId:'qa',ownerAccountId:'qa',generation:'qa'}
+  const final='在插件中心列表里直接收日历'
+  for(const partial of ['在插件中心列','在插件吗','在插件哪一页','在定时任务','切换到应用','在插件中心先别搜']){
+    const run=vi.fn(async()=>'已核对')
+    const f=commandCapture({workspace:{current:()=>binding,run:vi.fn()},ui:{run}})
+    try{
+      startPhrase(f,'在插件')
+      const stream=f.turns[0]!
+      f.emit({type:'partial',text:partial})
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
+      f.emit({type:'partial',text:final})
+      pause(f,final)
+      if(partial==='在插件中心列'){
+        await vi.waitFor(()=>expect(stream.finished).toBe(true))
+        expect(run).not.toHaveBeenCalled()
+        stream.receive({type:'final',text:final.replace('收','搜')+'。'})
+        await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+      }else{
+        await vi.waitFor(()=>expect(stream.signal.aborted).toBe(true))
+        expect(run).not.toHaveBeenCalled()
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  }
+})
 it('buffers an ambiguous input verb only for a completed field location question', async () => {
   const binding = { mode: 'knowledge', sessionId: 'qa', ownerAccountId: 'qa', generation: 'qa' }
   const base = '给我圈一下知识库里搜文件的位置，先别聚焦，那个输入'

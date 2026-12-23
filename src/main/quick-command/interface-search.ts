@@ -134,11 +134,24 @@ export function listLookup(raw: string) {
   if (raw.length > 60 || /[\r\n?？]/u.test(raw)) return
   const words = raw.trim().replace(/[。！!]$/u, '')
   if (words.includes('的搜索结果') || /^我(?:想|要).+列表/u.test(words)) return requestedResults(words)
-  const hit = /^((?:(?:请你?|麻烦你?|帮我|给我|替我|先|再|就)[，,]?){0,4}(在(?:当前|这个)?列表(?:里|中|上)?[，,]?)?)(查一下|[搜收])([a-zA-Z0-9\p{Script=Han}]{2,28})$/u.exec(words)
+  return lookupWords(words)
+}
+
+// Prefix admission must stay total. It cannot parse a general request
+// for results (which may reject a malformed literal with an error).
+export function continuesListLocation(lead: string, text: string) {
+  return text.length <= 60 && text.startsWith(lead) && !!lookupWords(text.replace(/[。！!]$/u, ''))?.scope
+}
+
+function lookupWords(words: string) {
+  const hit = /^((?:(?:请你?|麻烦你?|帮我|给我|替我|先|再|就)[，,]?){0,4}(在(?:当前|这个|(?:插件中心|定时任务)的?)?列表(?:里|中|上)?[，,]?(?:直接|现在|马上)?)?)(查一下|搜索|搜一搜|[搜收])([a-zA-Z0-9\p{Script=Han}]{2,28})$/u.exec(words)
   if (!hit || (!hit[2] && hit[3] !== '查一下')) return
   const term = hit[4]!
   if (!plainListTerm(term) || /^(?:一[下搜]|下|索|起|到|藏)|状态|情况|多少|哪些|是否|有没有|几[条个项]|哪个|怎么|什么|权限|谁|来源|总数|作者|版本|如何|密码|个人|等|开启|关闭|停|算了|还是|不|撤|取消|删除|改名|安装|更新|查看|需要|可以|启用|输入|清空|提交|点击|给我|帮我|发送|支付|[吧吗呢啊哈呗呀嘛]$/u.test(term)) return
-  return { term, prefix: hit[1]!.replace(/[，,]/gu,''), verb: hit[3]! }
+  if (hit[3] === '收' && /^[集录存纳取款货件发回]/u.test(term)) return
+  const scope = hit[2]?.includes('插件中心') ? 'integrations' : hit[2]?.includes('定时任务') ? 'scheduled' : undefined
+  if ((hit[3] === '搜索' || hit[3] === '搜一搜') && (!scope || /^(?:框|栏|词|条件|结果|记录|历史|功能|范围)/u.test(term))) return
+  return { term, prefix: hit[1]!.replace(/[，,]/gu,''), verb: hit[3]!, scope }
 }
 
 const wordBreaks = new Intl.Segmenter('zh-Hans', { granularity: 'word' })
@@ -162,14 +175,19 @@ function checkedLookup(a: string, b: string | undefined, view: InterfaceSnapshot
   const first = listLookup(a)
   const other = b === undefined ? first : listLookup(b)
   if (!first && !other) return
-  if (!first || !other || first.term !== other.term) throw Error(invalid)
+  if (!first || !other || first.term !== other.term || first.scope !== other.scope ||
+      (first.scope && first.scope !== view.surface)) throw Error(invalid)
+  if (first.scope && first.verb !== '搜索结果' && !b) throw Error(invalid)
   if (first.verb === '搜索结果' || other.verb === '搜索结果') {
     if (first.verb !== other.verb || first.prefix !== other.prefix) throw Error(invalid)
-    if ('scope' in first && first.scope && first.scope !== view.surface) throw Error(invalid)
   } else if (first.verb === '查一下' || other.verb === '查一下') {
     if (first.verb !== other.verb || (!view.groups?.results?.names.includes(first.term) &&
         (!b || first.prefix !== other.prefix || !scopedTerm(view, first.prefix, first.term)))) throw Error(invalid)
-  } else if (first.prefix !== other.prefix || (first.verb !== '搜' && other.verb !== '搜')) throw Error(invalid)
+  } else {
+    const verbPair = [first.verb, other.verb]
+    const agreed = verbPair.includes('收') ? verbPair.includes('搜') : first.verb === other.verb
+    if (first.prefix !== other.prefix || !agreed) throw Error(invalid)
+  }
   return [{ field: 'search', value: first.term }]
 }
 
