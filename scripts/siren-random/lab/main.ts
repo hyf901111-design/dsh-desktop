@@ -53,6 +53,16 @@ const timestamp = () => performance.timeOrigin + performance.now()
 function event(type: string, value?: any, t = timestamp()) {
   if (recording) events.push({ at: t, type, value })
 }
+// Hints disappear within the observation window. Keep only the reason,
+// never the text appended to a hint by a controller or remote provider.
+const reasons: [RegExp, string][] = [
+  [/^听到转述/u, 'reported'], [/^已停止/u, 'cancelled'], [/识别超时/u, 'timeout'],
+  [/改口/u, 'correction'], [/没听清关键词/u, 'keyword'], [/末尾数字/u, 'number'],
+  [/文档对象|页面或任务已变化/u, 'context'], [/需要登录|请登录/u, 'auth'],
+  [/后半句|没听清/u, 'incomplete'], [/未确认文档|未修改演示/u, 'document'],
+  [/未确认客户端|未确认要打开/u, 'control'], [/上一步未完成/u, 'previous'],
+  [/未确认指令|^未执行/u, 'unconfirmed'], [/繁忙/u, 'busy'],
+]
 // This observer sees only the synthetic trials. It never changes a return value.
 // Display partials can already include text from the hosted recognizer.
 // Record which recognizer actually retracted a prefix, before any UI merge.
@@ -302,6 +312,7 @@ async function begin() {
             event('speech', ev.state)
           }
           if (ev.type === 'partial' && ev.source === 'cloud') event('display.hosted', ev.text)
+          else if (ev.type === 'command-onset') event('device.onset')
           else if (['utterance', 'partial', 'error', 'input-stalled', 'input-incomplete'].includes(ev.type))
             event('device.' + ev.type, ev.text || ev.message)
           send(ev, read)
@@ -408,6 +419,10 @@ async function begin() {
     execution,
     (state) => {
       if (view.speech !== state.speech) output('mic', state.speech ?? '-', state.error ? state.message : '')
+      if (state.speechHint && view.speechHint !== state.speechHint) {
+        const code = reasons.find(([re]) => re.test(state.speechHint))?.[1]
+        if (code) event('hint', code)
+      }
       view = state
     },
     undefined,
@@ -487,6 +502,11 @@ function feed(file: string, expected: number) {
     })
   })
 }
+async function geometry() {
+  const screen = await request('geometry')
+  if (!screen?.boxes?.length || !screen.scale || screen.version !== 1) throw Error('missing layout')
+  return createHash('sha256').update(JSON.stringify(screen)).digest('hex')
+}
 async function batch(product: string, tag: string, round: string, from: number, until: number) {
   if (!['siren', 'sky'].includes(product) || ![tag, round].every((t) => /^[a-z0-9-]+$/.test(t)))
     throw Error('invalid args')
@@ -529,6 +549,9 @@ async function batch(product: string, tag: string, round: string, from: number, 
       if (!active) break
       await delay(360)
       if (!active) break
+      const layout = await geometry()
+      if (JSON.stringify(await request('status')) !== JSON.stringify(initial) || !region())
+        throw Error('workspace changed during warmup')
       output('playing', i + 1, row.id)
       const audio = []
       events = []
@@ -570,6 +593,7 @@ async function batch(product: string, tag: string, round: string, from: number, 
         product,
         rev,
         deck,
+        geometry: layout,
         initial,
         final,
         events,
@@ -619,6 +643,7 @@ app
       running = true
       try {
         if (op === 'load') output('preview', JSON.stringify(await reset(JSON.parse(s.slice(5)))))
+        if (op === 'geometry') output('geometry', await geometry())
         if (op === 'canvas')
           output(
             'canvas info',

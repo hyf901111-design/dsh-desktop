@@ -20,6 +20,45 @@ const left = $('#qa-leftButton'),
   right = $('#qa-rightButton'),
   root = $('#qa-app'),
   home = $('[data-sidebar-home]')
+// The macOS work area can oscillate by a pixel when a process opens.
+// Leave the outer protection window intact. Snap only the content to
+// stable screen coordinates and reserve the rounding margin below it.
+const topInset = Math.ceil(window.screenY / 8) * 8 - window.screenY
+root.style.marginTop = topInset + 'px'
+root.style.height = Math.floor((innerHeight - 8) / 8) * 8 + 'px'
+
+async function geometry() {
+  await document.fonts.ready
+  const boxes: unknown[][] = []
+  const scale = window.devicePixelRatio
+  const selectors = [
+    '#qa-app', '.qa-nav button', '#qa-rightButton', '.qa-main', '#qa-draft',
+    '.ig-tabs button', '.ig-search input', '.st-center button[data-filter]', '.st-search input',
+    '.st-type-filter select', 'button[data-knowledge-section]', '.knowledge-search input',
+    '.qa-sheet button', '.qa-sheet input', '.qa-canvas button', '.qa-grid section', '.qa-grid input',
+  ]
+  for (const selector of selectors) {
+    for (const el of document.querySelectorAll<HTMLElement>(selector)) {
+      const rect = el.getBoundingClientRect()
+      // The surface host hides the placeholder column when a mounted
+      // product page occupies its box. Check the real controls separately.
+      if (!rect.width || !rect.height || (selector !== '.qa-main' && getComputedStyle(el).visibility !== 'visible')) continue
+      const {page, filter, tab, knowledgeSection, ref, key} = el.dataset
+      const position = [window.screenX + rect.left, window.screenY + rect.top, rect.width, rect.height]
+      boxes.push([selector, page || filter || tab || knowledgeSection || ref || key || '',
+        ...position.map(n => Math.round(n * scale))])
+    }
+  }
+  const count = (selector: string) => boxes.filter(([key]) => key === selector).length
+  const here = page()
+  if (count('.qa-nav button') < 8 || count('.qa-main') !== 1 || count('#qa-rightButton') !== 1 ||
+      (here === 'plugin' && count('.ig-tabs button') !== 4) ||
+      (here === 'knowledge' && count('button[data-knowledge-section]') !== 2) ||
+      (here === 'scheduled' && count('.st-center button[data-filter]') < 4) ||
+      (grid?.active() && count('.qa-sheet input') !== 20) ||
+      (board?.active() && count('.qa-grid input') !== 12)) throw Error('Missing workspace controls ' + here)
+  return { version: 1, scale, boxes }
+}
 const welcome = mountWorkspaceAppWelcome(document, host, {
   create: async () => {
     violations.push('created')
@@ -149,6 +188,7 @@ document.addEventListener(
   true,
 )
 async function perform(op: string, value: any) {
+  if (op === 'geometry') return geometry()
   if (op === 'bounds')
     return [...document.querySelectorAll('.qa-nav button, .qa-main, .ig-tabs, .st-search, .knowledge-header-tabs')]
       .filter((e) => e.getBoundingClientRect().width)
