@@ -3547,6 +3547,50 @@ it.each([false,true])('resolves a spoken prefix and record qualifier only after 
   expect(f.snapshot()).toEqual(before)
 })
 
+it.each([false,true])('matches each record to its own spoken amount under one named measure, rotated %s',async rotated=>{
+  const rows=[['厂区','生产量','次品量'],['河东',61,4],['西港',82,3],['大田',93,7]]
+  const f=spokenMatrix(rows,rotated)
+  const row=rotated?'列':'行',column=rotated?'行':'列'
+  const first='看着表格呢，把生产量这一'+column+'，西港改成134，河东改成211。'
+  const peer='看着表格呢把生产量这1'+column+'西港改成一百三十四河东改成二百一十一'
+  await f.say(first,peer)
+  expect(await f.say('西港的生产量是多少')).toContain('134')
+  expect(await f.say('河东的生产量是多少')).toContain('211')
+  expect(await f.say('大田的生产量是多少')).toContain('93')
+  expect(await f.say('西港的次品量是多少')).toContain('3')
+  const second='把大田那'+row+'的次品量改为六，河东的改成七，西港的设为五。'
+  await f.say(second,'把大田那'+row+'的次品量改为6河东的改成7西港的设为5')
+  for(const [name,n] of [['大田',6],['河东',7],['西港',5]] as const)
+    expect(await f.say(name+'的次品量是多少')).toContain(String(n))
+  expect(f.model).not.toHaveBeenCalled()
+  const next='请把生产量这'+column+'河东改成137西港改成142'
+  const before=f.snapshot()
+  for(const bad of [next.replace('137','138'),next.replace('西港','大田'),next.replace('生产量','次品量'),
+    next.replace('河东','河冬'),next.replace('西港','河东'),next.replace('142',''),next.replace(column,row),
+    next+'，算了',next+'吗','他说'+next,'不要'+next,next+'然后保存','看看表格，'+next,'先看表，'+next,
+    next.replace('西港','西港次品量'),next.replace('改成142','增加142')]){
+    await f.say(next,bad).catch(()=>undefined)
+    expect(f.snapshot(),bad).toEqual(before)
+  }
+  for(const bad of [next.replace('西港','河东'),next.replace('142',''),next.replace(column,row),
+    second.replace('六','二').replace(row,column),next.replace('西港','新区'),next+'别改了']){
+    await f.say(bad).catch(()=>undefined)
+    expect(f.snapshot(),bad).toEqual(before)
+  }
+  const other=spokenMatrix([['厂区','生产量','生产量这'+column],...rows.slice(1)],rotated)
+  const initial=other.snapshot()
+  await expect(other.say(next)).rejects.toThrow()
+  expect(other.snapshot()).toEqual(initial)
+  const colliding=spokenMatrix([...rows,['一西港',31,1]],rotated)
+  const saved=colliding.snapshot()
+  await expect(colliding.say(next)).rejects.toThrow()
+  expect(colliding.snapshot()).toEqual(saved)
+  const incomplete='把河东那'+row+'的生产量改成九十改成八十'
+  await expect(f.say('把河东那'+row+'的生产量改成九十，西港的改成八十',incomplete)).rejects.toThrow()
+  await expect(f.runner.run({text:next,local:next,readOnly:true,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+})
+
 it.each([false,true])('resolves a spoken intersection without 的 only on the exact live axes, rotated %s',async rotated=>{
   const grid=[['园区','到货量','在库量'],['龙港',11,28],['江北',7,19]]
   const f=spokenMatrix(grid,rotated)

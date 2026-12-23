@@ -320,14 +320,24 @@ export async function resolveTableRequest(
   }
   if (request.kind === 'numbers') {
     if (request.locator) {
-      if (!witness || request.changes.length !== 1) throw Error(missing)
-      const [record,measure] = request.changes[0]!.target.split('的')
-      const axis = tab.table.seriesBy === 'rows' ? '列' : '行'
-      if (!record || !measure || !(request.locator.endsWith('个') || request.locator.endsWith(axis))) throw Error(missing)
-      const spoken = record + request.locator + measure
-      if (rows.filter(r => r.key === record).length !== 1 || allHeaders.filter(h => h === measure).length !== 1 ||
-          rows.some(r => r.key.length > record.length && spoken.startsWith(r.key)) ||
-          allHeaders.some(h => h.length > measure.length && spoken.endsWith(h))) throw Error(missing)
+      if (!witness || (!request.groupAxis && request.changes.length !== 1)) throw Error(missing)
+      const recordsInColumns = tab.table.seriesBy === 'rows'
+      const column = request.groupAxis === 'measure' ? !recordsInColumns : recordsInColumns
+      if (!request.locator.endsWith('个') && !request.locator.endsWith(column ? '列' : '行')) throw Error(missing)
+      for (const change of request.changes) {
+        const [record,measure] = change.target.split('的')
+        if (!record || !measure) throw Error(missing)
+        const spoken = record + request.locator + measure
+        if (rows.filter(r => r.key === record).length !== 1 || allHeaders.filter(h => h === measure).length !== 1 ||
+            rows.some(r => r.key.length > record.length && spoken.startsWith(r.key)) ||
+            allHeaders.some(h => h.length > measure.length && spoken.endsWith(h))) throw Error(missing)
+        if (!request.groupAxis) continue
+        // Without a pause, the end of a number can be the beginning
+        // of another record name. Reject both interpretations together.
+        const collides = rows.some(({key}) => key === measure || key === record + '的' ||
+          (key !== record && key.replace(/^[零一二三四五六七八九十两百千]+/u,'') === record))
+        if (collides || allHeaders.includes(measure + request.locator) || allHeaders.includes(record)) throw Error(missing)
+      }
     }
     if (request.distribution) {
       // A conjunction may be part of a real name. Do not split a single

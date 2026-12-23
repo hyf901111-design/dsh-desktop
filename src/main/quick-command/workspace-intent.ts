@@ -146,7 +146,13 @@ export function inquiryOnly(request:WorkRequest) {
   if(calculationQuestion(request.text)||request.local&&calculationQuestion(request.local))return true
   const append=request.local?confirmsSeries(request.text,request.local):newSeries(request.text)
   return [request.text,request.local??request.text].some(text=>{
-    const words=(controlWords(text)??text).replace(/\s+/gu,'')
+    let words=(controlWords(text)??text).replace(/\s+/gu,'')
+    // 看着表呢 describes the speaker only before a fully parsed group
+    // of literal assignments. 看表 / 先看看 still mean inspection.
+    if (request.binding?.mode === 'spreadsheet' && /^看着表格?呢/u.test(words)) {
+      const plan=tableRequest(text)
+      if (plan?.kind==='numbers' && plan.groupAxis) words=words.replace(/^看着表格?呢[，,]?/u,'')
+    }
     if(/只读|只查|只看|只要(?:结果|答案)|不要修改|^(?:请问|告诉我|我想知道|帮我看看)?(?:能不能|如何|怎么样?|为什么|可不可以|可否|是否)|(?:如何|怎么).{0,5}(?:画|做|生成|制作|插入|添加|创建|填入|写入)|(?:图|表|公式)[吗呢][？?。！!]*$/u.test(words))return true
     if(append)return false
     if(inspection.test(words)&&!change.test(words))return true

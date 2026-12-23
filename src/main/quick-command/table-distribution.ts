@@ -9,7 +9,55 @@ const unsafe =
   /改|增|减|选|公式|别|先不|不动|勿|所有|其它|其他|除外|除了|百分|日期|单元格|时间|格式|[行列][名宽高]|标题|第.{1,4}[行列页]|[a-z]\d/iu
 
 export function distributiveEdit(input: string) {
-  return /(?:分别|依次|各自|各|都|统一)(?:改|调|设|加|增|减).{0,5}[负零一二三四五六七八九十百千两\d]/u.test(input)
+  return /(?:分别|依次|各自|各|都|统一)(?:改|调|设|加|增|减).{0,5}[负零一二三四五六七八九十百千两\d]/u.test(input) ||
+    /[这那](?:一|1)?[行列].{0,42}(?:改[成为到]|设[为成]|调到).{1,42}(?:改[成为到]|设[为成]|调到)/u.test(input)
+}
+
+// A named row with a metric followed by “乙地的改为…” or a metric
+// followed by “这一列，甲地改为…，乙地改为…”. Require an explicit axis,
+// an action for each amount and complete consumption of the utterance.
+// Preserve the qualifier for physical direction and literal-name checks.
+const setWord = '(?:改[成为到]|设[为成]|调到)'
+const operand = '([负零一二三四五六七八九十两百千点\\d.-]{1,17})'
+const label = '(\\p{Script=Han}{2,20}?)'
+const setAddress = new RegExp('^' + label + '([这那](?:一|1)?[行列])', 'u')
+const firstValue = new RegExp('^的' + label + setWord + operand, 'u')
+const anotherValue = new RegExp('^' + label + '(的?)' + setWord + operand, 'u')
+const unsafeName = (name: string) => unsafe.test(name) ||
+  /的|别|不|勿|还是|或者|取消|再把|接着|然后|再将|同时|其余|改|替换|设置|调到|加上|还有|[这那]一?[行列]|[和与跟]|只[读看查]|核对|读出|看一下|先看|告诉|检查|验证|确认|查询|算了/u.test(name)
+
+export function groupedValues(words: string) {
+  if (!distributiveEdit(words)) return
+  const sentence = words.replace(/[!。啊吧呀哈哦]{1,3}$/u,'')
+  const body = sentence.replace(/^(?:(?:我(?:正在|正)?看着表格?呢?|看着表格?呢),?)?(?:请你?|帮我|替我|给我|麻烦你?|帮忙){0,3}[把将]/u,'')
+  if (body === sentence) return
+  const header = setAddress.exec(body)
+  if (!header || unsafeName(header[1]!)) return
+  const locator = header[2]!.replace('1','一')
+  let rest = body.slice(header[0].length)
+  const first = firstValue.exec(rest)
+  const groupAxis = first ? 'record' as const : 'measure' as const
+  const field = first?.[1] ?? header[1]!
+  if (unsafeName(field)) return
+  const changes: {target:string;op:'set';amount:number}[] = []
+  function add(record:string, value:string) {
+    const amount = officeQuantity(value)
+    const target = record + '的' + field
+    if (unsafeName(record) || amount === undefined || changes.some(c=>c.target===target)) return false
+    changes.push({target,op:'set',amount})
+    return true
+  }
+  if (first) {
+    if (!add(header[1]!,first[2]!)) return
+    rest = rest.slice(first[0].length)
+  }
+  while (rest && changes.length < 6) {
+    rest = rest.replace(/^[,、]?(?:然后|接着|再)?(?:把|将)?/u,'')
+    const item = anotherValue.exec(rest)
+    if (!item || (first && !item[2]) || !add(item[1]!,item[3]!)) return
+    rest = rest.slice(item[0].length)
+  }
+  if (!rest && changes.length >= 2) return {changes, locator, groupAxis}
 }
 
 export function operation(word: string) {

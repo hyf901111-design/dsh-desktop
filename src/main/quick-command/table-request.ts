@@ -1,7 +1,7 @@
 import { matrixQuery,numberLimit,quotedHeader,literalHeader,type Limit,type MatrixQuery } from './table-constraints'
 import { gridExpression, subsetProjection } from './grid-expression'
 import { tableInquiry, type Inquiry } from './table-inquiry'
-import { distribute, operation } from './table-distribution'
+import { distribute, groupedValues, operation } from './table-distribution'
 import { cellStyle, type CellStyleRequest } from './table-appearance'
 import { spokenGrid } from './spoken-grid'
 import { numericAddress, numericSubject, scalarGrouping } from './office-speech'
@@ -18,7 +18,8 @@ export type TableRequest =
   | Inquiry
   | { kind: 'value' | 'history' | 'sum' | 'ascending' | 'descending'; target: string; population?: 'today' }
   | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column' }
-  | { kind: 'numbers'; changes: Change[]; unit?: string; protect?: string; distribution?: 'individual'|'shared'; locator?: string }
+  | { kind: 'numbers'; changes: Change[]; unit?: string; protect?: string; distribution?: 'individual'|'shared'
+      locator?: string; groupAxis?: 'record'|'measure' }
 
 const interrupt =
   /别了|先别|别再|说|让我|让你|建议|要求|叫我|同事|要不要|算了|取消|撤|停[下止一]|不是|不对|不必|不许|不想|不要了|等等|等会|如果|要是|可能|以后|未必|暂[停时]|不动了|选择|选中|选区|筛选|汇率|除外|粘贴|复制|删除|提交|发送|付款|转账|导出|保存|打开|切换|输入|插入|创建|新建|启动|图表|作图|做图|生成|折线图|柱状图|工作表|页签|标题|公式栏|当前行|鼠标|光标|刚才|上次|[a-z]{1,3}[1-9]\d*[:：]/iu
@@ -327,6 +328,8 @@ function parseTableRequest(input: string): TableRequest | undefined {
     return
   const axisName=literalHeader(words.replace(/[!。]+$/u,'').replace(preface,''))
   if(axisName&&!reject.test(axisName.target+axisName.value))return axisName
+  const grouped=groupedValues(words)
+  if(grouped)return {kind:'numbers',...grouped}
   const located=locatedAssignment(words)
   if(located)return located
   const name = rename.exec(compact)
