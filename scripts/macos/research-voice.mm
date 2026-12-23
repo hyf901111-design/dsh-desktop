@@ -1082,6 +1082,8 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     request.taskHint = SFSpeechRecognitionTaskHintSearch;
     // Bias the recognizer toward UI terms, without rewriting the user's
     // words or turning ambiguous transcripts into potentially unsafe clicks.
+    // Keep the 100-entry budget for public vocabulary only. Never insert
+    // a row name, a search value or data from the user's documents.
     request.contextualStrings = @[@"点击", @"打开", @"点开", @"点一下", @"搜索框", @"搜索结果",
                                   @"输入框", @"链接", @"按钮", @"输入", @"搜索", @"查询", @"查看",
                                   @"点击链接", @"点击搜索框", @"在搜索框里输入", @"在输入框中输入",
@@ -1092,6 +1094,8 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
                                   @"Siren", @"塞壬", @"选中", @"已暂停", @"已完成", @"已开启", @"技能", @"选项卡",
                                   @"切到", @"切换到", @"展开", @"收起来", @"插件中心", @"MCP",
                                   @"任务状态", @"任务类型", @"全局任务", @"组件任务", @"全部类型", @"只看",
+                                  @"文件资料", @"应用分类", @"技能分类", @"MCP分类", @"任务列表",
+                                  @"搜索词", @"搜索栏", @"右侧栏", @"收起", @"折叠",
                                   @"请选择", @"选一下", @"标签页", @"图像工厂", @"左侧边栏", @"右侧边栏",
                                   @"搜一下", @"搜一搜", @"先别点", @"不要选", @"不对", @"改点", @"取消", @"算了",
                                   @"筛选", @"关键词", @"升序", @"降序", @"会话生成", @"手动上传",
