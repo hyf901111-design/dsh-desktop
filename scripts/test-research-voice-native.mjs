@@ -1118,6 +1118,14 @@ test('keeps a clipped list value or an initial rejected option across a hesitant
     ['帮我向任务状态','帮我先任务状态选已开启，再把类型选全部类型',false],
     ['帮我先，任务状态悬已开启。','帮我先，任务状态选已开启，接着找日报',false],
     ['先点一下技能标签','先点一下技能标签，再搜排班',false],
+    ['请选插','请选插件，刚才那个说错了，切到技能标签页',true],
+    ['点应','点应用，我说反了，点插件',true],
+    ['帮我点经验记忆','帮我点经验记忆，不对，选中文件资料那一栏',true],
+    ['请点插件','请点插件，我说反了，点一下技能这个页签',true],
+    ['选一下已暂停','选一下已暂停，算了别执行',true],
+    ['点 M C','点 MCP 那一栏',false],
+    ['我要看到 MCP 分类','我要看到 MCP 分类，直接点开它',false],
+    ['我想看已完成的任务','我想看已完成的任务，算了',true],
     ['首先去知识库','首先去知识库，切到经验记忆',false],
     ['我要看到电子表格','我要看到电子表格，直接打开它',false],
     ['我想看研究看板那个页面','我想看研究看板那个页面，帮我打开一下',false],
@@ -1173,6 +1181,20 @@ test('bounds a leading first-step pause by audio time and still finishes a stand
   native.__testTick(id,1.76,.76,true,0)
   await flush()
   assert.deepEqual(ends().map(e=>e.type),['command-end'])
+  native.cancel(id)
+})
+
+test('ends a bare option promptly once its hesitation allowance runs out', async () => {
+  const id='command-cloud-bare-option'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  native.__testCommandAudio(16000,Buffer.from(Float32Array.from({length:16000},(_,i)=>.17*Math.sin(i*.23)).buffer))
+  native.__testResult(id,'请点技能',false,false)
+  native.__testCommandAudio(16000,Buffer.alloc(16*720*4))
+  native.__testTick(id,1.72,.72,true,0)
+  await flush()
+  assert.equal(events.filter(e=>e.requestId===id && e.type==='command-end').length,1)
+  assert.equal(events.filter(e=>e.requestId===id && e.type==='utterance').length,0)
   native.cancel(id)
 })
 

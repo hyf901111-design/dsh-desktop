@@ -589,7 +589,20 @@ static NSString *ClauseWords(NSString *words);
 // A clipped status or type may have its final syllable revised by Speech.
 // Neither pattern supplies text or releases a vetoed recording.
 static bool HesitantCommand(NSString *words) {
-  if (words.length < 3 || words.length > 42) return false;
+  if (words.length < 2 || words.length > 42) return false;
+  // A bare public option (or its unfinished name) can still acquire
+  // a role, a second clause or an explicit self-correction. This only
+  // changes the pause. A complete button/selector uses its usual path.
+  if ([words containsString:@"点"] || [words containsString:@"选"] ||
+      [words containsString:@"切"] || [words containsString:@"看"]) {
+    static NSRegularExpression *const bare = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:(?:请你?|麻烦你?|帮我|给我|替我|劳驾|先){0,3}(?:点[击按]?|选[择中]?|切换?到)(?:一下|下)?"
+       "(?:全部?|已(?:开启?|完成?|暂停?)?|经(?:验(?:记忆?)?)?|文(?:件(?:资料?)?)?|插件?|应用?|技能?|M(?:CP?)?)|"
+       "我(?:想要?|要)看[看到]?(?:(?:应用|技能|插件|MCP)(?:分类|类别)|(?:已开启|已完成|已暂停|全部)的?任务|(?:经验记忆|文件资料)(?:页签|标签页?)))$"
+      options:NSRegularExpressionCaseInsensitive error:nil];
+    NSString *compact = ClauseWords(words);
+    if ([bare firstMatchInString:compact options:0 range:NSMakeRange(0, compact.length)]) return true;
+  }
   // A pause between card dimensions can otherwise commit the first
   // resize and detach the second from its target. Never extend a pair,
   // "only", or an instruction explicitly ending with a final particle.
