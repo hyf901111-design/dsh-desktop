@@ -1,5 +1,5 @@
 import { maxChoiceBytes, type CommandReader } from './siren-reader'
-import { choiceRevision, devicePreview, droppedPublicSuffix, mergedStatusPrefix, overlappingRevision, overlappingRequest, restoredRequest, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
+import { choiceRevision, devicePreview, droppedPublicSuffix, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
 import { disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
 
@@ -58,9 +58,12 @@ export class ChoiceAudio {
     // Hold the original label as a constraint. A later partial must
     // restore it before either final can count, even if both agree.
     if (source === 'local') {
-      const stem = overlappingRequest(this.local, part)
+      const filter = overlappingFilter(this.local, part)
+      const stem = filter ?? overlappingRequest(this.local, part)
       if (stem) {
-        if (this.pendingLabel || (this.retry && (this.retry !== 'pending' || this.requestStem !== stem))) return this.block()
+        if (this.pendingLabel || this.retry === 'restored') return this.block()
+        if (this.retry === 'pending' && this.requestStem !== stem &&
+            !(filter && this.requestStem && filter.startsWith(this.requestStem))) return this.block()
         this.local = this.requestStem = stem
         this.retry = 'pending'
         return

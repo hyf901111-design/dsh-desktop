@@ -44,7 +44,23 @@ export function devicePreview(text: string) {
 // The device may issue 点一下 → 点一 → 点一下一 or echo the start
 // of a verb before revealing a target. Only hold an anchored request
 // prefix, never shorten existing evidence or modify a final.
-const lead = '^(?:请你?|麻烦你?|帮我|给我|替我|再|先|现在|顺手){0,4}'
+const lead = '^(?:请你?|麻烦你?|帮我|给我|替我|再|先|然后|接着|接下来|现在|顺手){0,4}'
+const assignStart = new RegExp(lead + '把$', 'u')
+const assignEcho = new RegExp(lead + '把(?:任务)?(状态|类型)(?:切换?|改|调|设)([成到为])\\2(\\p{Script=Han}{0,3})$', 'u')
+const assignLead = new RegExp(lead + '把(?:任务)?(?:状态|类型)', 'u')
+// Keep every part of a partly heard value, even an ambiguous 已. A
+// further overlap may only extend the constraint on this same selector.
+export function overlappingFilter(previous: string, partial: string) {
+  if (!previous || !partial.startsWith(previous)) return
+  if (assignStart.test(previous) && partial === previous + '把') return previous
+  const hit = assignEcho.exec(partial)
+  if (!hit) return
+  const menu = hit[1] === '状态' ? interfaceFields.status : interfaceFields.type
+  const tail = hit[3]!
+  if (!Object.values(menu).some(name => name.startsWith(tail))) return
+  const stem = partial.slice(0, -1-tail.length) + tail
+  if (stem.startsWith(previous)) return stem
+}
 const tap = new RegExp(lead + '(?:点击|点按|选择|选中|点|选)一下$', 'u')
 const pane = new RegExp(lead + '(?:展开|显示|打开|隐藏|折叠|收起)一下$', 'u')
 const echoStart = new RegExp(lead + '(?:切换到(切换?)|打开(打开)|帮我(帮)|给我(给)|替我(替))$', 'u')
@@ -62,6 +78,10 @@ export function overlappingRequest(previous: string, partial: string) {
 }
 export function restoredRequest(stem: string, partial: string) {
   if (!partial.startsWith(stem)) return false
+  if (assignStart.test(stem) || assignLead.test(stem)) {
+    const restored = literalFilter(partial)
+    return restored?.field === 'status' || restored?.field === 'type'
+  }
   if (tap.test(stem)) {
     const option = partial.slice(stem.length).toLowerCase()
     return [...labels.keys()].some(name=>option.startsWith(name))
