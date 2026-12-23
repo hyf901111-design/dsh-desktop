@@ -122,6 +122,35 @@ it('does not shorten named cards, ignore a conflicting qualifier or guess a homo
   }
 })
 
+it('requires an intact current-card role when an ASR pause divides a short resize request', async()=>{
+  const {board, run, model} = setup()
+  await run('请把。当前。卡片的宽度改为315。','请把当前卡片的宽度改为315')
+  expect(board.state.artifacts[1]).toMatchObject({width:315,height:240})
+  await run('麻烦以下。把当前卡片的高度改为215像素。','麻烦一下把当前卡片的高度改为215像素')
+  expect(board.state.artifacts[1]).toMatchObject({width:315,height:215})
+  const writes=board.calls.filter(c=>c.method==='apply')
+  expect(writes.map(c=>c.args.expectedSelection)).toEqual([['b'],['b']])
+  expect(model).not.toHaveBeenCalled()
+})
+
+it('never guesses a role, bare courtesy homophone or changed measurement from an interrupted address',async()=>{
+  const {board, run}=setup()
+  const clear='请把当前卡片的高度改为215'
+  const noisy='请把。当前。卡片的高度改为215。'
+  for(const peer of [clear.replace('当前','刚才'),clear.replace('当前','右上那张'),clear.replace('215','235'),
+    clear.replace('高度','宽度'),'不要'+clear,clear+'，再开一个',clear.replace('215','2。15'),clear+'吗']){
+    await run(noisy,peer).catch(()=>{})
+    await run(peer,noisy).catch(()=>{})
+  }
+  await run('麻烦以下。请把当前卡片的高度改为215','麻烦以下请把当前卡片的高度改为215').catch(()=>{})
+  board.state.artifacts[0]!.title='当前。卡片'
+  await run(noisy,clear).catch(()=>{})
+  board.state.artifacts[0]!.title='第一张'
+  board.state.selection.selectedNodeIds=['a','b']
+  await run(noisy,clear).catch(()=>{})
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(0)
+})
+
 it('binds 当前卡片 to exactly one live selection for size and title and carries it through commit',async()=>{
   const {board,run,model,navigate}=setup()
   const initial=structuredClone(board.state.artifacts)

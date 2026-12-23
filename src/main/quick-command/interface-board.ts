@@ -108,12 +108,31 @@ const namedAddress = /^(?:请你?|麻烦你?|帮我|替我|先|给我|把|将){0
 // A recognizer may segment a title into short sentences. Only reconcile
 // an explicit, single dimension request against a literal second address.
 // Keep each measurement intact for the ordinary two-plan comparison.
-function pairedNamedSize(view: Board, a: string, b: string) {
+function pairedSizeAddress(view: Board, a: string, b: string) {
   const subject = (s: string) =>
     /^(.{2,102}?(?:卡片|组件)的?)[宽高]度?(?:改|设置?|调整?)(?:为|成|到)[1-9一二两三四五六七八九十百][\d一二两三四五六七八九十百千零]{0,9}(?:像素|px)?[。！!]?$/iu.exec(s)?.[1]
   const left = subject(a), right = subject(b)
-  if (!left || !right || !/[。，,]/u.test(left + right)) return
+  if (!left || !right) return
   const fold = (s: string) => s.replace(/[。，,]/gu, '')
+  // In "麻烦一下，把当前卡片…" a pause can fall between the role
+  // and its noun. Require an unbroken witness, including the courtesy
+  // phrase when present. The selection is checked again on apply.
+  const literal = [left,right].find(s => s === fold(s) && !s.startsWith('麻烦以下'))
+  if (literal && /当前|现在/u.test(literal) && (left !== right || literal.startsWith('麻烦一下'))) {
+    const same = (s: string) => fold(s).replace(/^麻烦以下/u, '麻烦一下') === literal
+    const role = literal.replace(/^麻烦一下/u, '')
+    if (same(left) && same(right) && currentCard(view, role)) {
+      for (const node of view.nodes) {
+        const title = node.title && normal(node.title)
+        if (title && /[。,.]/u.test(title)) {
+          const withoutStops = title.replace(/[。,.]/gu, '')
+          if (withoutStops.length >= 2 && literal.includes(withoutStops)) throw Error(unique)
+        }
+      }
+      return [role + a.slice(left.length), role + b.slice(right.length)] as const
+    }
+  }
+  if (!/[。，,]/u.test(left + right)) return
   const [plain, noisy] = left === fold(left) ? [left, right] : [right, left]
   if (fold(noisy) !== plain || !namedAddress.test(plain)) return
   const parts = namedAddress.exec(noisy)
@@ -599,7 +618,7 @@ export class BoardControls {
       focus.revision === before.revision &&
       Date.now() - focus.at < 30_000 &&
       isDeepStrictEqual(focus.selection, before.selectedIds)
-    const reconciled = local && pairedNamedSize(before, text, local)
+    const reconciled = local && pairedSizeAddress(before, text, local)
     if (reconciled) [text, local] = reconciled
     const namedProperty = (value:string) => {
       const subject = /^(.+?(?:卡片|组件)的?)(?=(?:主?标题|名字|名称|宽度?|高度?)(?:给我|帮我|直接|刚好|准确地?)?(?:改|更改|调|换|设|变|替换|修改))/u.exec(value.replace(/[\s，,]/gu,''))?.[1]
