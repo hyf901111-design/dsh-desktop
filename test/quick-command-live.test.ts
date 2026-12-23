@@ -477,6 +477,11 @@ it('streams an unambiguous, visible option prefix early but never promotes it to
   try{
     c.microphone()
     live.receive({serial:1,changed:['controls'],targets:[{area:'center',name:'status.paused'}]})
+    expect(client.visibleChoice('下一项')).toBeUndefined()
+    expect(client.visibleChoice('请选一下已完成标签')).toBeUndefined()
+    expect(client.visibleChoice('请选一下已暂停这个标签')).toBe(live.sequence)
+    expect(client.visibleChoice('先别选已暂停标签')).toBeUndefined()
+    expect(client.visibleChoice('请选一下已暂停标签再搜索项目')).toBeUndefined()
     expect(canStream(prefix)).toBe(false)
     for(let i=0;i<6;i++)emit({type:'level',level:.55})
     emit({type:'partial',text:prefix})
@@ -487,11 +492,13 @@ it('streams an unambiguous, visible option prefix early but never promotes it to
       expect(canStream(phrase),phrase).toBe(false)
     focused=false
     expect(canStream(prefix)).toBe(false)
+    expect(client.visibleChoice('现在选已暂停标签')).toBeUndefined()
     focused=true
     live.receive({serial:2,changed:['controls'],targets:[]})
     expect(canStream(prefix)).toBe(false)
     live.receive({serial:3,changed:['controls'],targets:[{area:'center',name:'status.paused'},{area:'center',name:'status.paused'}]})
     expect(canStream(prefix)).toBe(false)
+    expect(client.visibleChoice('现在选已暂停标签')).toBeUndefined()
     live.receive({serial:4,changed:['controls'],targets:[{area:'center',name:'status.paused'}]})
     expect(canStream('点一下已暂')).toBe(true)
     expect(canStream('替我选一下已暂')).toBe(true)

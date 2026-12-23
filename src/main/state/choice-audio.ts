@@ -2,7 +2,14 @@ import { maxChoiceBytes, type CommandReader } from './siren-reader'
 import { choiceRevision, devicePreview, revisionWords } from '../quick-command/choice-revision'
 
 function words(text: string) {
-  return text.replace(/[ ，,]/gu, '').replace(/[。.]$/u, '')
+  return text.replace(/[ ，,]/gu, '').replace(/[。.]$/u, '').replace(/mcp/giu,'MCP')
+}
+
+// The recognizers can change the case of an unfinished MCP or the
+// honorific before an option. Only compare these as previews. The two
+// completed requests must still agree on every word, including 你/您.
+function prefixWords(text: string) {
+  return words(text).replace(/^(麻烦|请)您/u,'$1你').replace(/mc?$/iu, word=>word.toUpperCase())
 }
 
 // This object belongs to one utterance, even if a second socket has
@@ -22,7 +29,7 @@ export class ChoiceAudio {
 
   observe(source: 'remote' | 'local', text: string) {
     if (this.blocked) return
-    const part = text.length <= 96 ? words(source === 'local' ? devicePreview(text) : text) : ''
+    const part = text.length <= 96 ? prefixWords(source === 'local' ? devicePreview(text) : text) : ''
     if (!part || !part.startsWith(this[source])) return this.block()
     this[source] = part
     if (source === 'remote' && part.length >= 2) this.prefixReady?.()
@@ -66,13 +73,14 @@ export class ChoiceAudio {
 
   async confirm(reader: CommandReader, final: string, accepted: string, signal: AbortSignal) {
     const expected = words(final)
+    const preview = prefixWords(final)
     if (
       !reader.ready ||
       signal.aborted ||
       !this.frames.length ||
       !this.local ||
       expected !== words(accepted) ||
-      !expected.startsWith(this.local)
+      !preview.startsWith(this.local)
     )
       return false
     const pending = reader.decode(Buffer.concat(this.frames), signal)
@@ -80,7 +88,7 @@ export class ChoiceAudio {
     const other = await pending
     if (!other || this.blocked || signal.aborted || words(other) !== expected) return false
     if (this.remote.length < 2) await this.waitForPrefix(signal)
-    return !this.blocked && !signal.aborted && this.remote.length >= 2 && expected.startsWith(this.remote)
+    return !this.blocked && !signal.aborted && this.remote.length >= 2 && preview.startsWith(this.remote)
   }
 
   async matchSearch(reader: CommandReader, final: string, device: string, hosted: string, signal: AbortSignal) {

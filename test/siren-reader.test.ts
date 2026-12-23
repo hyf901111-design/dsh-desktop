@@ -236,6 +236,25 @@ describe('Siren early choice boundary', () => {
     ])
       expect(fixedChoice(text), text).toBe(false)
   })
+  it('allows MCP casing and partial honorifics without normalizing the final speech or accepting a different label',async()=>{
+    const phrase='麻烦你选择MCP这个标签'
+    for(const [part,final,expected] of [
+      ['麻烦您选择 m c p', '麻烦你选择 mcp 这个标签',true],
+      ['麻烦你选择MCP','麻烦您选择MCP这个标签',false],
+      ['麻烦您选择MCP算了',phrase,false],
+      ['麻烦您选择技能',phrase,false],
+    ] as const) {
+      const turn = new ChoiceAudio()
+      const reader = {ready:true,decode:vi.fn(async()=>final),prepare:vi.fn(),dispose:vi.fn()}
+      turn.observe('local',part)
+      turn.observe('local',phrase)
+      turn.observe('remote','麻烦你选择 m')
+      turn.observe('remote','麻烦你选择 MC p')
+      turn.push(Buffer.alloc(8200),8200)
+      expect(await turn.confirm(reader,phrase,phrase,live),part).toBe(expected)
+    }
+  })
+
   it('keeps local corrections, overlong speech and incomplete new turns off the decoder', async () => {
     const text = '点击已完成标签'
     const reader = { ready: true, decode: vi.fn(async () => text), prepare: vi.fn(), dispose: vi.fn() }

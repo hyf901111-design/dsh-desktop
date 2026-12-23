@@ -109,7 +109,7 @@ export class CommandController {
     private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer' | 'clientFocused' | 'clearContext' | 'control'>>, private draw: (state: CommandView) => void,
     bindGame:()=>GameTarget|undefined=()=>undefined, private onStop:()=>void=()=>{},
     private planNavigation?: PlanNavigation, private workspace?:WorkspaceControl,
-    private clientUI?:Pick<ClientInterface,'run'>&Partial<Pick<ClientInterface,'canStreamChoice'|'anticipate'|'acceptsChoice'|'clearChoice'|'unconfirmedList'>>,
+    private clientUI?:Pick<ClientInterface,'run'>&Partial<Pick<ClientInterface,'canStreamChoice'|'visibleChoice'|'anticipate'|'acceptsChoice'|'clearChoice'|'unconfirmedList'>>,
     private reply?:ReplySink) {
     this.game=new GameControls(bindGame,message=>this.update({message}))
   }
@@ -452,12 +452,13 @@ export class CommandController {
     // deadline. A result in that grace period cannot drive the UI or write.
     const topicRead=this.followsTable(local,initial?.mode)
     const inspection=workspace&&binding&&(topicRead||workAdmission(local,binding.mode))&&inquiryOnly({text:local})
-    // A comma immediately after a destination can classify a complete UI
-    // request as focusedNavigation. Only the exact page + choice grammar
-    // below can corroborate it. All ordinary review-only requests still wait.
+    // A complete selection may be admitted for review rather than treated
+    // as a general command. Keep it tied to the one visible list option.
+    const scene = reviewOnly && transcribe?.confirmChoice && binding && observed && !observed.office &&
+      !focusedNavigation(local) ? this.clientUI?.visibleChoice?.(local) : undefined
     const route = transcribe?.confirmChoice && this.execution.control && !reviewOnly ? fixedNavigation(local) : undefined
     const mayConfirm = (transcribe?.confirmChoice || transcribe?.localRevision) && preferClient && this.clientUI && !observed?.office &&
-      (!reviewOnly || focusedNavigation(local)) && !inspection && !initial?.following && queue.count === 1 && !this.task && !this.pending.length &&
+      (!reviewOnly || scene !== undefined || focusedNavigation(local)) && !inspection && !initial?.following && queue.count === 1 && !this.task && !this.pending.length &&
       !this.game.active && (!workspace || (observed && sameBinding(binding, observed.binding))) &&
       !interfaceVeto(local) && !protectedInterfaceRead(local) &&
       (route || (fixedChoice(local) && this.admitsUI(local,initial?.mode,true)))
@@ -517,6 +518,7 @@ export class CommandController {
         // previous clarification, or a newly focused session.
         if (!this.clientUI || !this.execution.clientFocused?.() || following || this.game.active ||
             this.task || this.pending.length || this.view.turn !== turn || this.failureRevision !== failureRevision ||
+            (scene !== undefined && scene !== this.clientUI.visibleChoice?.(local)) ||
             !sameBinding(binding,workspace?.current()) || (!route && !this.admitsUI(local,mode,true))) {
           this.failureRevision++
           if (revision===this.previewRevision) this.displaySpeech('', '页面或任务已变化，请重新说一遍', 1800)

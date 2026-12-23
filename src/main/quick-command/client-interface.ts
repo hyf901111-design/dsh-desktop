@@ -180,6 +180,21 @@ export class ClientInterface {
     const mode = this.port.current()?.mode
     return !!mode && this.current() && streamChoicePrefix(text,mode,targets)
   }
+  // A colloquial selection can use the local pair only when there is
+  // exactly one matching fixed tab in this page's live control index.
+  // A page pulse (even a transition away and back) expires the reading.
+  visibleChoice(text: string) {
+    const scene = this.live
+    const mode = this.port?.current()?.mode
+    const field = mode === 'scheduled' ? 'status' : mode === 'knowledge' ? 'library' :
+      mode === 'integrations' ? 'category' : undefined
+    if (!scene?.targets?.length || !field || !this.current()) return
+    const choice = controlIntent(text)
+    if (!choice || !('names' in choice) || choice.names.length !== 1 || (choice.area && choice.area !== 'center')) return
+    const name = choice.names[0]!
+    if (!name.startsWith(field + '.') || scene.targets.filter(t => t.name === name && t.area === 'center').length !== 1) return
+    return scene.sequence
+  }
   anticipate(text:string){
     return draftGuide(text,this.live?.targets??[])
   }

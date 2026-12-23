@@ -714,13 +714,14 @@ function startPhrase(f: ReturnType<typeof commandCapture>, text: string, level =
 }
 
 describe('Siren choice corroboration', () => {
-  function pairedCapture(decode: (pcm: Uint8Array, signal: AbortSignal) => Promise<string | undefined>) {
+  function pairedCapture(decode: (pcm: Uint8Array, signal: AbortSignal) => Promise<string | undefined>, visibleChoice?: (text:string) => number | undefined) {
     const binding = {mode:'scheduled',sessionId:'list',ownerAccountId:'qa',generation:'fixture'}
     const reader = {ready: true, prepare: vi.fn(), dispose: vi.fn(), decode: vi.fn(decode)}
     const run = vi.fn(async (_request: import('../src/main/quick-command/interface-native').InterfaceCommand) => '完成')
     const editor = vi.fn(async () => '文档')
     const control = vi.fn(async (_target:unknown, _signal:AbortSignal) => {})
-    const f = commandCapture({reader, control, ui:{run}, workspace:{current:()=>binding, run:editor}})
+    const ui = {run, visibleChoice}
+    const f = commandCapture({reader, control, ui, workspace:{current:()=>binding, run:editor}})
     function say(text:string, partials:string[]=[text], bytes=3200) {
       startPhrase(f, text)
       const first = f.turns[0]!
@@ -732,6 +733,33 @@ describe('Siren choice corroboration', () => {
     }
     return { f, reader, run, editor, say, binding, control }
   }
+
+  it.each(['stable','missing','stale','hidden'])('keeps a colloquial option inside its visible list: %s',async scene => {
+    const text = '接下来选一下已完成那个标签'
+    let release!: () => void
+    const pending = new Promise<void>(resolve => { release = resolve })
+    let version: number | undefined = scene === 'missing' ? undefined : 17
+    const {f,reader,say,run,editor,control}=pairedCapture(async () => {await pending; return text},() => version)
+    const first = say(text,['接下来选一下'])
+    await vi.waitFor(()=>expect(first.finished).toBe(true))
+    if (scene !== 'missing') await vi.waitFor(()=>expect(reader.decode).toHaveBeenCalledOnce())
+    if (scene === 'stale') version = 18
+    if (scene === 'hidden') version = undefined
+    release()
+    if (scene==='stable') {
+      await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+      expect(f.draw.mock.lastCall?.[0]).toMatchObject({recognition:'paired',cloudResults:0})
+    } else {
+      if (scene==='missing') {
+        expect(reader.decode).not.toHaveBeenCalled()
+        first.receive({type:'final',text:'取消'})
+      }
+      await new Promise(resolve=>setImmediate(resolve))
+      expect(run).not.toHaveBeenCalled()
+    }
+    for(const op of [editor,control,f.run]) expect(op).not.toHaveBeenCalled()
+    f.panel.dispose()
+  })
 
   it.each([
     ['帮我搜一下东港', '东港'],
