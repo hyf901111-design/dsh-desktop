@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -12,23 +13,56 @@ from pathlib import Path
 import grade
 
 
-def audio_ready(root, product):
-    info = subprocess.check_output([root / "tools/audioinfo"], text=True)
-    line = next((x for x in info.splitlines() if "default-in" in x), "")
-    if "Splashtop Remote Sound" not in line or "default-out" in line:
+def selected_input(root):
+    info = subprocess.check_output([root / "tools/audioinfo"], text=True, timeout=4)
+    lines = [x for x in info.splitlines() if "default-in" in x]
+    match = re.fullmatch(r"(\d+) Splashtop Remote Sound default-in  active ([01]) \d+ \d+", lines[0]) if len(lines) == 1 else None
+    if not match:
         raise ValueError("Need an isolated virtual input and separate output")
-    if product == "sky":
-        processes = subprocess.check_output(["/bin/ps", "-axo", "comm"], text=True)
-        if not any(s.endswith("/Skydive.app/Contents/MacOS/Skydive") for s in processes.splitlines()):
-            raise ValueError("No Skydive session")
-        if "active 1" not in line:
-            raise ValueError("Skydive must already be listening to the virtual input")
-    elif "active 0" not in line:
-        raise ValueError("Unexpected active listener")
+    return match[1], match[2] == "1"
+
+
+def audio_ready(root, product):
+    device, active = selected_input(root)
+    if product == "siren":
+        if active:
+            raise ValueError("Unexpected active listener")
+        return device, None
+    if product != "sky" or not active:
+        raise ValueError("Skydive must be listening to the virtual input")
+    try:
+        stamp = subprocess.check_output([root / "tools/listener", "sky", device], text=True, timeout=4).strip()
+    except subprocess.CalledProcessError as e:
+        raise ValueError("Could not verify the official input listener") from e
+    proof = re.fullmatch(r"ready sky (\d+) ([a-zA-Z0-9._-]{3,101})", stamp)
+    if not proof or proof[1] != device:
+        raise ValueError("Wrong active input listener")
+    return device, proof[2]
+
+
+def await_voice(root, send, wait, seconds):
+    # Never invoke another app. Only observe this workspace and a code
+    # signature on the designated test input, with a bounded timeout.
+    deadline = time.monotonic() + seconds
+    since, last = None, None
+    while time.monotonic() < deadline:
+        send("info")
+        focus = wait("status ").startswith("QA status true false false ")
+        try:
+            identity = audio_ready(root, "sky") if focus else None
+        except ValueError:
+            identity = None
+        now = time.monotonic()
+        if not identity or identity != last:
+            since, last = now, identity
+        elif since is not None and now - since >= 2 and now < deadline:
+            return identity
+        time.sleep(0.25)
+    raise TimeoutError("No verified Skydive voice session with the test window in focus")
 
 
 @contextmanager
-def workspace(root, bundle):
+def workspace(root, bundle, require_monitor=False):
     # Never launch the main customer build, attach to a user's session,
     # invoke another product, manipulate keyboard shortcuts or switch devices.
     app = (root / bundle).resolve(strict=True)
@@ -36,6 +70,8 @@ def workspace(root, bundle):
     if root not in app.parents or app.name != "EWork Odyssey.app" or not script.is_file():
         raise ValueError("Expected an isolated measurement build in this run directory")
     program = script.read_bytes()
+    if require_monitor and b"unexpected input owner" not in program:
+        raise ValueError("This build cannot verify the signed listener")
     if not all(part in program for part in (bytes(root), b"virtual input not selected",
                                            b"Skydive is not running", b"batch inputs changed")):
         raise ValueError("The measurement build does not belong to this run directory")
@@ -99,7 +135,11 @@ def main():
     parser.add_argument("--bundle", default="maclab/mac-arm64/EWork Odyssey.app")
     parser.add_argument("--first", type=int, default=1, help="First case, one-based")
     parser.add_argument("--last", type=int, help="Last case inclusive")
+    parser.add_argument("--await-voice", type=int, default=0,
+                        help="Open the test workspace first and wait up to 300 seconds for manual Skydive activation")
     args = parser.parse_args()
+    if args.await_voice and (args.product != "sky" or not 3 <= args.await_voice <= 300):
+        parser.error("--await-voice requires sky and 3 to 300 seconds")
     root = grade.root.resolve(strict=True)
     if root.parent != Path(__file__).resolve().parents[2] / "output" or not root.name.startswith("siren-"):
         parser.error("Expected an experiment directory in output/siren-*")
@@ -127,9 +167,16 @@ def main():
     target = root / "runs" / (label + ".ndjson")
     if target.exists():
         parser.error("Choose an unused result name")
-    audio_ready(root, args.product)
-    with workspace(root, args.bundle) as (send, wait):
-        audio_ready(root, args.product)
+    if args.await_voice:
+        selected_input(root)
+    else:
+        identity = audio_ready(root, args.product)
+    with workspace(root, args.bundle, args.product == "sky") as (send, wait):
+        if args.await_voice:
+            print("Waiting for Skydive voice and the test workspace in front. No audio sent.", flush=True)
+            identity = await_voice(root, send, wait, args.await_voice)
+        if audio_ready(root, args.product) != identity:
+            raise ValueError("Input changed during preflight")
         send(f"run {args.product} {args.name} {args.round} {args.first - 1} {end}")
         wait("begin ")
         for i in range(args.first, end + 1):

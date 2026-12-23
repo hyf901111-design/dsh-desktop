@@ -95,9 +95,11 @@ python3 scripts/siren-random/play.py check
 
 ```sh
 python3 scripts/siren-random/play.py siren trial-01 left
-# 单独启动并核实官方 Skydive 会话后执行下一行
-python3 scripts/siren-random/play.py sky trial-01 right
+# 先打开隔离工作区，最多等 120 秒让操作者通过官方入口开启 Skydive 语音并切回工作区
+python3 scripts/siren-random/play.py sky trial-01 right --await-voice 120
 python3 scripts/siren-random/report.py --pair trial-01 left-siren right-sky '先运行 Siren'
 ```
+
+等待期间不播放语音。签名、输入设备及前台状态连续两秒符合条件后才进入测试。可省略等待参数，此时要求调用前已经就绪。两款产品必须共用同一版测量客户端，每一段都要有对应的监听凭据。历史上没有凭据的 Siren 记录仅供旧版对照。任何一组缺少有效样本都不能作为整轮比对。结束或中断后请从官方入口停止语音并恢复输入。
 
 原始观测仅保留在测试工作目录。报告仅带合成测试口令、核验所需的界面字段和计时，不导出账户、麦克风服务日志、客户端配置及缓存。

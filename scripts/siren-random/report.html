@@ -264,7 +264,7 @@ function activate(i){
  const pos=cases.filter(c=>!c.negative),neg=cases.filter(c=>c.negative),paired=pos.filter(c=>diff(c)!=null);
  const passes=k=>pos.filter(c=>ok(c[k])).length, wrong=k=>neg.filter(c=>c[k].status==="误操作").length;
  const a=passes("a"),b=passes("b");
- $("scope").textContent=desk.includes("Skydive")?"同场实测 · 以当前轮为准":"本轮只比较 Siren 版本，未测到 Skydive";
+ $("scope").textContent=desk.some(name=>name.startsWith("Skydive "))?"同场实测 · 以当前轮为准":"本轮只比较 Siren 版本，未测到 Skydive";
  $("versions").replaceChildren();
  desk.forEach((s,j)=>{const span=add($("versions"),"b",null,j?"b":"a");add(span,"i",null,"tag");span.append((j?"B":"A")+"  "+s)});
  $("summary").textContent=cases.length+" 个任务 · "+cases.reduce((n,r)=>n+r.audio.length,0)+" 段录音";

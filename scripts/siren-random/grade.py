@@ -249,6 +249,25 @@ def recognition_steps(record, task):
     return steps
 
 
+def listener_version(product, audio):
+    """Require one consistent signed-input observation for every Skydive phrase."""
+    if not audio:
+        return None  # The ordinary completeness check rejects an unplayed task.
+    if product == "siren" and all("listener" not in part for part in audio):
+        return None  # Historical comparisons predate the input monitor.
+    builds = set()
+    for part in audio:
+        proof = part.get("listener")
+        require(isinstance(proof, dict) and proof.get("product") == product,
+                "Missing or mismatched verified listener")
+        version = proof.get("build")
+        require(isinstance(version, str) and re.fullmatch(r"[a-zA-Z0-9._-]{3,101}", version),
+                "Invalid listener build")
+        builds.add(version)
+    require(len(builds) == 1, "Listener changed during playback")
+    return builds.pop()
+
+
 def load(names, tasks):
     results = {}
     versions = set()
@@ -260,13 +279,16 @@ def load(names, tasks):
                 x["recognitionSteps"] = recognition_steps(record, tasks[record["id"]])
             key = x["id"]
             require(record["product"] in ("siren", "sky"), "Unknown product")
-            versions.add((record["product"], record["rev"]))
+            version = listener_version(record["product"], record["audio"])
+            x["listenerBuild"] = version
+            if record["audio"]:
+                versions.add((record["product"], record["rev"], version))
             if key in results and results[key]["status"] != "无效":
                 raise ValueError("duplicate measured attempt " + key)
             results[key] = x
     require(len(versions) == 1, "Cannot mix products, revisions or empty runs")
-    product, rev = versions.pop()
-    label = "Siren " + rev if product == "siren" else "Skydive"
+    product, rev, version = versions.pop()
+    label = "Siren " + rev if product == "siren" else "Skydive " + version
     return label, results
 
 
@@ -323,6 +345,13 @@ def compare(r, a, b=None, label=None):
                           if score[k]["status"] != "完成" and len(steps) > len(score[k].get("steps", []))]
                 print("first missed step, literal correspondence", dict(collections.Counter(failed)))
     if b:
+        if any(name.startswith("Skydive ") for name in names):
+            require({s["product"] for run in scores for s in run.values()} == {"sky", "siren"},
+                    "A live comparison needs one observation per product")
+            require(all(s["listenerBuild"] for run in scores for s in run.values()),
+                    "A live comparison requires verified listeners for both products")
+            require(len({s["rev"] for run in scores for s in run.values()}) == 1,
+                    "Use the same signed workspace revision for both products")
         require(
             all(scores[0][k]["initial"] == scores[1][k]["initial"] for k in tasks),
             "Initial interface differs",
