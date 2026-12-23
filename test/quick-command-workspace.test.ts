@@ -3529,6 +3529,37 @@ it('stops on exact-name collisions, conflicting units, other operands and incomp
     await expect(f.say(q)).rejects.toThrow()
   expect(f.snapshot()).toEqual(before)
 })
+it.each([false,true])('resolves a spoken prefix and record qualifier only after reading live labels, rotated %s', async rotated => {
+  const f=spokenMatrix([['站点','件数','销量'],['中桥',39,40],['南门',50,60],['河口',11,22]],rotated)
+  await f.say('给中桥的件数改成328。','给中桥的件数改成三百二十八')
+  expect(await f.say('中桥的件数是多少')).toContain('328')
+  await f.say('把南门这一项的销量改为107')
+  expect(await f.say('南门的销量是多少')).toContain('107')
+  await f.say('请把河口那条记录里的件数改成109')
+  expect(await f.say('河口的件数是多少')).toContain('109')
+  expect(f.model).not.toHaveBeenCalled()
+  const before=f.snapshot()
+  for (const phrase of ['给中桥的件数改成450吗？','给中桥的件数加九','给中桥的件数改为66然后修改销量',
+    '把中桥那'+(rotated?'行':'列')+'的销量改为72','把中桥那两项的销量改成82']) {
+    await f.say(phrase).catch(()=>undefined)
+  }
+  await expect(f.say('给中桥的销量改为96','给南门的销量改为96')).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+})
+
+it('rejects competing literal records before interpreting colloquial edit prefixes', async () => {
+  for(const [row,phrase] of [
+    ['给北城','给北城的库存改成55'],['北城这一项','把北城这一项的库存改成55'],
+    ['北城那条记录里','把北城那条记录里的库存改成55'],
+  ] as const){
+    const f=spokenMatrix([['商铺','库存'],['北城',21],[row,31],['西区',8]])
+    const before=f.snapshot()
+    await expect(f.say(phrase),phrase).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  }
+})
+
 it('distinguishes modifying a cell from asking about arithmetic and qualified changes', async () => {
   const f = spokenMatrix([
     ['班次', '实到数', '剩余数'],

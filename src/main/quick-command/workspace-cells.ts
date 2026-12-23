@@ -63,12 +63,19 @@ function resolve(tab: Tab, table: Data, metrics: Metrics, sample: Sample) {
     if (!head.startsWith(row)) return false
     const qualifier = head.slice(row.length)
     if (qualifier === '' || qualifier === '的') return true
+    if (/^[这那](?:一|1)?(?:项|条记录)(?:里|中)?的$/u.test(qualifier)) return true
     const noun = /^[这那](?:一|1)?(.{1,16})的$/u.exec(qualifier)?.[1]
     return !!noun && (noun === category || noun === unit || noun === (byRow ? '列' : '行'))
   }
   const find = (target: string, prior?: Field, descriptive = false) => {
     const word = key(target)
-    const subjects = descriptive ? [word] : [...new Set([word, word.replace(/(?:请你?|麻烦你?|帮我|替我|给我)$/u, '')])]
+    // “给北城” may itself be a label. Keep the literal and the address
+    // without the spoken prefix as candidates until the entire table
+    // resolves exactly one intersection. Never pick the first match.
+    const subjects = descriptive ? [word] : [...new Set([
+      word, word.replace(/(?:请你?|麻烦你?|帮我|替我|给我)$/u, ''),
+      word.replace(/^给(?=[\p{L}\d]{2,30}的[\p{L}\d]{2,30}$)/u, ''),
+    ])]
     const choices = subjects.flatMap((word) =>
       metricsByName.flatMap((m) => {
         if (!word.endsWith(m.key)) return []
