@@ -1183,6 +1183,26 @@ describe('Siren choice corroboration', () => {
     }
   })
 
+  it('races the hosted final for a literal visible category with two complete, identical local readings',async()=>{
+    const text='帮我把分类改成技能吧现在就做'
+    for(const [visible,other,ok] of [[true,text,true],[false,text,false],[true,'帮我把分类改成插件吧现在就做',false]] as const){
+      const {f,say,binding,run,control,editor}=pairedCapture(async()=>other,()=>visible?7:undefined)
+      binding.mode='integrations'
+      try {
+        const first=say(text,['帮我把分类改成'])
+        if(ok){
+          await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:600})
+          expect(f.draw.mock.lastCall?.[0]).toMatchObject({recognition:'paired',cloudResults:0})
+          expect(first.signal.aborted).toBe(true)
+        }else{
+          await new Promise(r=>setTimeout(r,32))
+          expect(run).not.toHaveBeenCalled()
+          expect(first.signal.aborted).toBe(false)
+        }
+        for(const op of [control,editor,f.run])expect(op).not.toHaveBeenCalled()
+      } finally {f.panel.dispose()}
+    }
+  })
   it('holds overlapping public names and repeated determiners only until both literal corrections return',async()=>{
     const prefix='不要点经验记忆请选', files=prefix+'文件资料'
     const parts=['文','文文件','文文件资料','文文件资','文件资','文件资料资','文件资料'].map(x=>prefix+x)

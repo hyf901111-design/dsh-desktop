@@ -24,7 +24,7 @@ import { groundQuery, confirmedSearch } from './scene-query'
 import { interfaceFacts, interfaceFields, type InterfaceChange, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
 import { activateControl, controlIntent, railDestination, streamChoicePrefix } from './interface-activation'
-import { fixedTaskFilters } from './choice-confirmation'
+import { fixedCategory, fixedTaskFilters } from './choice-confirmation'
 import type { GuideSlot } from '../../shared/command-guide'
 import { applyPointedChoice } from './interface-point'
 import { guideIntent, guideReference } from './guide-intent'
@@ -194,6 +194,8 @@ export class ClientInterface {
     if (rail) return scene.targets.filter(t => t.area === 'rail' && t.name === rail).length === 1 ?
       scene.sequence : undefined
     if (!field) return
+    const category = mode === 'integrations' && fixedCategory(text)
+    if (category) return scene.targets.filter(t=>t.area==='center' && t.name===category).length===1 ? scene.sequence : undefined
     if (mode === 'scheduled' && fixedTaskFilters(text) &&
         scene.targets.filter(t => t.area === 'center' && t.name === 'status.all').length === 1) return scene.sequence
     const choice = controlIntent(text)

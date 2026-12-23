@@ -456,6 +456,28 @@ it('never consumes an incomplete second final as permission for the shorter loca
   } finally { t.c.dispose() }
 })
 
+it('binds a full category assignment only to the single matching visible category',()=>{
+  const live=new ClientLive()
+  live.setActive(true)
+  const binding={mode:'integrations',ownerAccountId:'a',sessionId:'s',generation:'g'}
+  const port={current:()=>binding,acquire:vi.fn(),run:vi.fn()}
+  const client=new ClientInterface(vi.fn(),vi.fn(),()=>true,undefined,port,live)
+  const slot={name:'category.skills',area:'center'} as const
+  live.receive({serial:1,changed:['controls'],targets:[slot]})
+  for(const phrase of ['帮我把分类改成技能吧，现在就做。','快点把类别调到技能','请将分类设置为技能']){
+    expect(client.visibleChoice(phrase),phrase).toBe(live.sequence)
+  }
+  for(const phrase of ['别把分类换成技能','嘿把类别换成应用','把分类换成技能再搜合同','分类改成技能好吗',
+    '把类别设为全局任务','把任务类型换成技能','把分类改成技能然后打开开关','把类别的名字改成技能']){
+    expect(client.visibleChoice(phrase),phrase).toBeUndefined()
+  }
+  live.receive({serial:2,changed:['controls'],targets:[slot,slot]})
+  expect(client.visibleChoice('把分类调到技能')).toBeUndefined()
+  live.receive({serial:3,changed:['controls'],targets:[slot]})
+  binding.mode='scheduled'
+  expect(client.visibleChoice('把分类调到技能')).toBeUndefined()
+})
+
 it('grounds only a single predeclared rail destination in the current visible scene',()=>{
   const live=new ClientLive()
   live.setActive(true)

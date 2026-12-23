@@ -21,7 +21,7 @@ import { matchesTopic, recentMeasure, tableSubjects } from './workspace-question
 import type { ClientInterface, InterfaceCommand } from './client-interface'
 import { pairedListTerms } from './interface-search'
 import { disputedTabSearch, namedTabSearch, publicTabPair } from './choice-sequence'
-import { confirmChoiceFirst, fixedChoice, fixedNavigation, fixedTaskFilters, localPair, pageReview, samePageRequest, type FixedNavigation } from './choice-confirmation'
+import { confirmChoiceFirst, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, localPair, pageReview, samePageRequest, type FixedNavigation } from './choice-confirmation'
 import { controlIntent, pairedControl, railDestination } from './interface-activation'
 import { choiceRevision } from './choice-revision'
 import { pointedChoice } from './interface-point'
@@ -455,7 +455,8 @@ export class CommandController {
     const inspection=workspace&&binding&&(topicRead||workAdmission(local,binding.mode))&&inquiryOnly({text:local})
     // A complete selection may be admitted for review rather than treated
     // as a general command. Keep it tied to the one visible list option.
-    const form = transcribe?.confirmChoice && binding?.mode === 'scheduled' && fixedTaskFilters(local)
+    const form = transcribe?.confirmChoice && ((binding?.mode === 'scheduled' && fixedTaskFilters(local)) ||
+      (binding?.mode === 'integrations' && !!fixedCategory(local)))
     const rail = railDestination(local)
     const scene = transcribe?.confirmChoice && binding && observed && !observed.office &&
       (form || rail || publicTabPair(local) || reviewOnly && !focusedNavigation(local)) ? this.clientUI?.visibleChoice?.(local) : undefined

@@ -471,9 +471,28 @@ export function unsupportedFileSource(raw: string) {
   return '文件来源可选' + Object.values(knowledgeSources).join('、') + '，当前筛选和排序已保留'
 }
 
+// A single public selector has a closed set of values. Keep this grammar
+// independent of row names and search strings. A null result means a
+// selector was explicitly assigned but its value belongs to no such field.
+export function literalFilter(raw: string): Cell | null | undefined {
+  if (raw.length > 64 || /[\r\n?？]/u.test(raw) || !/分类|类别|状态|类型/u.test(raw)) return
+  const words = raw.normalize('NFKC').replace(/ /gu,'').replace(/[。.!]$/u,'')
+    .replace(/^(?:(?:哎|诶|嘿|嗯|请你?|劳驾|麻烦你?|帮我|给我|替我|快点?|赶紧|先|再|现在(?:就)?),?){0,5}(?:把|将)?/u,'')
+    .replace(/(?:吧|呗|呀|啊)?,?(?:快点儿?|(?:现在就|立刻|马上)(?:做|切换?|切过去|换过去))$/u,'')
+    .replace(/[吧呗呀啊]$/u,'')
+  const hit = /^(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:改[成为]|调整?[到成为]|换[为成到]|切换?[到成为]|设(?:置)?[为成]|选[中为成择]?|筛选?[成为])([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
+  if (!hit) return
+  const field = hit[1]!.endsWith('状态') ? 'status' : hit[1]!.endsWith('类型') ? 'type' : 'category'
+  const label = hit[2]!.replace(/^mcp$/iu,'MCP')
+  const id = Object.entries(interfaceFields[field]).find(([,name])=>name===label)?.[0]
+  return id ? {field,id} : null
+}
+
 function parse(raw: string, surface: string): Reading | undefined {
   const schema = spokenFields(surface)
   if (!schema || raw.length > 125) return
+  const single = schema !== knowledge && literalFilter(raw)
+  if (single && Object.hasOwn(schema,single.field)) return {cells:[single],exact:true,report:''}
   // A fully parsed order ending in "其他条件别动" is a constraint.
   // Do not exempt that suffix from the general veto in any other case.
   if (schema === knowledge) {

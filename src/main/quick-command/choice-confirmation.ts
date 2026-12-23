@@ -3,7 +3,7 @@ import { clientCommands, type ClientControl, type CommandDestination } from '../
 import { fixedNavigationPhrase, publicPageName } from '../../shared/spoken-navigation'
 import { interfaceFields } from '../../shared/command-interface'
 import { controlIntent, routedChoice } from './interface-activation'
-import { literalTaskAssignments, viewForm } from './interface-form'
+import { literalFilter, literalTaskAssignments, viewForm } from './interface-form'
 import { exactTaskPair } from './interface-batch'
 import { publicTabPair } from './choice-sequence'
 
@@ -11,7 +11,8 @@ import { publicTabPair } from './choice-sequence'
 // match. No row names, reports, retained constraints or implicit fields.
 export function fixedTaskFilters(raw: string) {
   if (raw.length > 56 || !/状态|类型/u.test(raw) || /[\r\n?？]/u.test(raw)) return false
-  const cells = literalTaskAssignments(raw)
+  const single = literalFilter(raw)
+  const cells = single && single.field !== 'category' ? [single] : literalTaskAssignments(raw)
   if (!cells) return false
   const fields = new Map(cells.map(c => [c.field,c.id]))
   try {
@@ -22,6 +23,11 @@ export function fixedTaskFilters(raw: string) {
   } catch {
     return false
   }
+}
+
+export function fixedCategory(raw:string) {
+  const cell=literalFilter(raw)
+  return cell?.field==='category' ? 'category.'+cell.id : undefined
 }
 
 // A second completed local reading may stand in for the hosted final

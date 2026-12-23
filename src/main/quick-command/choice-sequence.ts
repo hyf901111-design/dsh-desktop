@@ -2,6 +2,7 @@ import { LiteralQuestion } from './literal-question'
 import { interfaceFields, type InterfaceChange } from '../../shared/command-interface'
 import { controlIntent, pairedControl, routedChoice } from './interface-activation'
 import { plainListTerm } from './interface-batch'
+import { literalFilter } from './interface-form'
 import { sameLabel } from './interface-sounds'
 import { disputedListSearch } from './interface-search'
 
@@ -129,12 +130,10 @@ function namedPageTab(raw: string): Selection | null | undefined {
 // Bind the field and its option before admitting “在列表里找…”.
 // A missing/wrong label must not fall through as a single tab click.
 function assignedTab(prefix: string): Selection | null | undefined {
-  const m=/^(?:(?:请你?|帮我|麻烦你?|给我|先|再|现在)[，,]?){0,4}(?:把|将)?(分类|类别|任务状态|状态)(?:改[成为]|调[到成]|换[为成]|切换?[到成]|设(?:置)?[为成]|选[中为]|筛选?[成为])([a-zA-Z\p{Script=Han}]{1,15})$/u.exec(prefix)
-  if(!m)return
-  const field=m[1]!.includes('状态')?'status':'category'
-  const label=m[2]!.replace(/^mcp$/iu,'MCP')
-  const value=Object.entries(interfaceFields[field]).find(([,name])=>name===label)?.[0]
-  return value?{change:{field,value} as InterfaceChange}:null
+  const filter=literalFilter(prefix)
+  if (!filter) return filter
+  if (filter.field === 'type') return
+  return {change:{field:filter.field,value:filter.id} as InterfaceChange}
 }
 
 export function sequenceCandidate(raw: string) {
