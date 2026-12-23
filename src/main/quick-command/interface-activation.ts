@@ -40,7 +40,7 @@ const marked = /^(?:(?:刚才你?|刚刚你?|你刚才|你刚刚|之前你?|方�
 function spokenChoice(text: string): ControlLookup | undefined {
   const body = text.replace(choiceIntro, '')
   const match = /^(?:点击|点按|点|选中|选择|选)(?:一下|下)?,?(.+)$/u.exec(body) ??
-    /^切换?到,?(.+(?:标签页?|选项卡?|页签|这一栏|那一栏))$/u.exec(body)
+    /^切换?到,?(.+(?:标签页?|选项卡?|页签|这一栏|那一栏|按钮))$/u.exec(body)
   if (!match) return
   const object = match[1]!
   const label = object.replace(/的?(?:这|那)?(?:一?个|一)?(?:按钮|选项卡?|页签|标签页?|一?栏|分类|类别|类)$/u, '')

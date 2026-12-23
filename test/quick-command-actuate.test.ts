@@ -289,6 +289,25 @@ it('resolves spoken follow-ups against the mounted list and keeps choices separa
   } finally { await page.close() }
 })
 
+it('switches a named button only inside the mounted list and never treats 全部 as bulk activation',async()=>{
+  const {page,run,probe,state,interpret,navigate} = await fixture()
+  try {
+    await run('切到已暂停按钮')
+    expect(await state()).toMatchObject({filter:'paused'})
+    await expect(run('切到全部按钮','切到已完成按钮')).rejects.toThrow()
+    await expect(run('切到全部按钮','不要切到全部按钮')).rejects.toThrow()
+    expect((await probe({})).selected?.status).toBe('paused')
+    await run('麻烦切到全部按钮。','麻烦切到全部按钮')
+    expect(await state()).toMatchObject({filter:'all', text:'保留原稿',violations:[]})
+    for (const text of ['切到所有按钮','切到取消按钮','切到全部按钮然后执行','切到全部按钮吗？',
+      '切到全部按钮，先不要','帮我把全部按钮都点一下','切到删除按钮'])
+      expect(controlIntent(text),text).toBeUndefined()
+    expect(interpret).not.toHaveBeenCalled()
+    expect(navigate.mock.calls.map(([target])=>target)).toMatchObject([{kind:'visible'},{kind:'visible'}])
+    expect(navigate.mock.calls[0]![0]).not.toEqual(navigate.mock.calls[1]![0])
+  } finally {await page.close()}
+})
+
 it('resolves a named option before a search and requires the full literal in both readings', async () => {
   const { page, run, probe, state } = await fixture()
   try {
