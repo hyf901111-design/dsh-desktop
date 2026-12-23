@@ -397,6 +397,23 @@ it('uses the whole third reading only on the bound list, for one search field an
   } finally { await page.close() }
 })
 
+it('binds a here or current list qualifier to the filter just selected and rejects a disputed query', async () => {
+  const {page,run,state,navigate,probe}=await fixture()
+  try {
+    await run('现在转到插件中心，再点技能分类，在这里搜一下排版', '现在转到插件中心再点技能分类在这里搜一下排版')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('排版')
+    await run('再点应用这个标签，然后查一下目录')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('目录')
+    const n = probe.mock.calls.filter(([req])=>req.change).length
+    await expect(run('点插件标签在当前列表里搜地图','点插件标签在当前列表里搜日历')).rejects.toThrow()
+    await expect(run('点技能分类然后查一下有几个')).rejects.toThrow()
+    await expect(run('点技能分类然后查一下是否启用')).rejects.toThrow()
+    expect(probe.mock.calls.filter(([req])=>req.change)).toHaveLength(n)
+    expect(navigate).toHaveBeenCalledTimes(1)
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
 it('lets the speaker resolve a search homophone without granting a click on a stale page', async () => {
   const { page, probe, navigate, interpret } = await fixture('integrations')
   const binding = {mode:'integrations', ownerAccountId:'A', sessionId:'B', generation:'G'}

@@ -60,7 +60,7 @@ const report = new RegExp('[，,。；;]?(?:然后|接着|并且|再|在|并)?' 
 // can end a query, just as “下周” can start it. Only a separator
 // makes 在/并 or a single 下 an unambiguous part of the command.
 const afterQuery = new RegExp('(?:[，,。；;](?:然后|接着|并且|再|在|并)?|然后|接着|并且|再)?' + readback, 'u')
-const search = /[，,。；;]?(?:然后|接着|并且|再|在(?!搜索框)|并)?[，,]?(?:帮我|给我)?(?:在?搜索框(?:里|中)?(?:填入|填上|输入)|(?:搜索(?!框)|搜一搜|搜(?!索框)|查找|检索)(?:一下|下(?=[、，,]))?)[、，,]?/u
+const search = /[，,。；;]?(?:然后再?|接着|并且|再|并)?[，,]?(?:帮我|给我)?(?:在?搜索框(?:里|中)?(?:填入|填上|输入)|(?:在(?:这[里儿]|(?:当前|这个)?列表(?:里|中))?)?(?:搜索(?!框)|搜一搜|搜(?!索框)|查找|检索)(?:一下|下(?=[、，,]))?|查一下)[、，,]?/u
 const extra = /还是|或者|并且|接着|顺便|以及|告诉|说一|报一|念一|列出|读出|帮我|给我|退出|取消|停止|关闭|关掉|启用|停用|点按|再点|切换|恢复|执行|接下来|看看|看一下|念给|读给|名称|还剩|等等|等一下|等会|不做|不动|[吗呢吧]$/u
 
 // A spatial request is a constraint. It may never be silently widened
@@ -75,7 +75,7 @@ export function sequenceCandidate(raw: string) {
   if (raw.length > 160 || !select.test(raw)) return false
   if (leftShortcut(raw)) return true
   const s = raw.replace(/\s+/gu, '')
-  if (current.test(s)) return /搜|查找|检索|告诉我|报一?下|念一?下|念出|读出|列出|说一|念给|读给|看看|看一下/u.test(s)
+  if (current.test(s)) return /搜|查找|查一下|检索|告诉我|报一?下|念一?下|念出|读出|列出|说一|念给|读给|看看|看一下/u.test(s)
   const page = launch.exec(s)
   if (!page) return false
   const tail = s.slice(page.index + page[0].length)
@@ -115,6 +115,8 @@ function clauses(raw: string) {
   if (find) {
     query = text.slice(find.index + find[0].length).trim()
     if (query === '下' || !plainListTerm(query) || extra.test(query)) return
+    if (find[0].includes('查一下') &&
+        (query.length < 2 || /哪|几|多少|是否|能否|有没|怎么|为什么|什么|如何|谁|情况|状态|可不可以|占比|启用|停用|安装|更新|查看|权限|价格|数量|总数|来源|版本|作者/u.test(query))) return
     text = text.slice(0, find.index).trim()
   }
   // Punctuation around a verb is optional. Never fold whitespace or

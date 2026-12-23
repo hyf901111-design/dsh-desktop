@@ -48,6 +48,16 @@ async function fixture(surface='scheduled'){
   const run=(text:string,local=text)=>ui.run({text,local},new AbortController().signal,()=>{})
   return {page,get,state,probe,navigate,run}
 }
+it('keeps other filters and the search when a polite request resets only the task type',async()=>{
+  const {page,run,get,state}=await fixture()
+  try {
+    await run('只看已开启的全局任务')
+    await run('搜索排班')
+    await run('劳驾把类型切到全部类型','顺手帮我把任务类型调到全部类型')
+    expect((await get({})).facts).toMatchObject({filters:'当前选择已开启、全部类型',search:'已输入搜索词',names:'名称为校对排班'})
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  } finally {await page.close()}
+})
 it('reads task facets, changes only filters and validates state while the draft retains focus',async()=>{
   const {page,run,get,state}=await fixture()
   try{
