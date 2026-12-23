@@ -742,6 +742,18 @@ it('confirms both sidebars only with two visible toggles in the same scene', asy
   } finally { controller.dispose() }
 })
 
+it('keeps both panel actions together through a single disputed sidebar noun',async()=>{
+  const ui={run:vi.fn(async(_request:unknown)=>'已核实')}
+  const t=control(ui)
+  try{
+    const full='把左边栏展开右边栏收起来'
+    t.speak('把左边栏展开右边来收起来',async()=>'把左边栏展开，右边栏收起来。')
+    await vi.waitFor(()=>expect(ui.run).toHaveBeenCalledOnce())
+    expect(ui.run.mock.calls[0]![0]).toMatchObject({text:full,local:full,readOnly:false})
+    expect(t.run).not.toHaveBeenCalled()
+  }finally{t.c.dispose()}
+})
+
 it('treats a full explicit choice followed by 念给我听 as a choice and guards a plain question', async () => {
   const ui = { run: vi.fn(async (_request: unknown) => '已核实') }
   const t = control(ui)

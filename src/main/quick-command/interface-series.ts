@@ -261,6 +261,15 @@ export function observed(view: InterfaceSnapshot, target: Control): boolean | un
 // the normal client grammar, which must account for every clause. Neither
 // a title, a keyword nor any later operation can be edited here.
 function panelSubject(plain: string, noisy: string) {
+  // In a left/right pair the second noun may lose the final nasal.
+  // One complete reading must bind both edges and verbs. The witness
+  // may differ at exactly one 栏, never in direction, action or scope.
+  if (plain.length === noisy.length && /[左右](?:侧边?|边)[蓝兰拦来]/u.test(noisy) && fixedSidebars(plain)) {
+    for (const edge of plain.matchAll(/[左右](?:侧边?|边)栏/gu)) {
+      const i = edge.index + edge[0].length - 1
+      if (/[蓝兰拦来]/u.test(noisy[i]!) && plain === noisy.slice(0,i) + '栏' + noisy.slice(i+1)) return plain
+    }
+  }
   const edge =
     /^(?:请你?|先|帮我|把|将){0,4}([左右](?:边|侧))(屏|栏|面板|侧边栏)(?=(?:换|切|改|调|恢复|打开|关闭|收起|展开))/u.exec(
       plain,

@@ -2794,6 +2794,24 @@ it('binds adjacent assignments to separate subjects, accepting only complete she
     expect(shellChanges(phrase), phrase).toBeUndefined()
 })
 
+it('requires explicit left and right targets and both actions for a single noisy sidebar noun',()=>{
+  for (const [words,heard] of [
+    ['把左边栏展开右边栏收起来','把左边栏展开，右边来收起来。'],
+    ['右侧栏收起左侧栏展开','右侧栏收起左侧兰展开'],
+    ['把右边栏打开左边栏收起来','把右边蓝打开，左边栏收起来'],
+  ] as const){
+    expect(pairedPanel(words,heard),heard).toBe(words)
+    expect(pairedPanel(heard,words),heard).toBe(words)
+    expect(interfacePlan(words,snapshot()).steps).toHaveLength(2)
+  }
+  const words='把左边栏展开右边栏收起来'
+  for (const heard of ['把左边栏展开左边来收起来','把左边栏展开右边来展开','把左边来展开右边来收起来',
+    '把左边栏展开右边别收起来','把左边栏展开右边不收起来','把左边栏展开右边栏先别收起来',
+    '把左边栏展开右边图收起来','把左边栏展开右边来收起来再发给他','我说把左边栏展开右边来收起来',
+    '把左边栏展开右边来收起来？'])expect(pairedPanel(words,heard),heard).toBeUndefined()
+  expect(pairedPanel('把右边栏收起来','把右边来收起来')).toBeUndefined()
+})
+
 it('requires two matching, fully parsed panel commands and preflights every target', async () => {
   const command = '把底部面板展开，右边屏给我收起来哦。'
   const noisy = '巴蒂波面板展开右边屏给我收起来哦。'
