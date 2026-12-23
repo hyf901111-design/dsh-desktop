@@ -319,6 +319,7 @@ export async function resolveTableRequest(
     return { operations: [write(item.ref, request.value)], proof }
   }
   if (request.kind === 'numbers') {
+    let changes = request.changes
     // Short 加/减 needs two readings to distinguish a record prefix
     // or arithmetic expression from an instruction to mutate a cell.
     if ((request.recipient || request.addressedDelta) && !witness) throw Error(missing)
@@ -327,7 +328,23 @@ export async function resolveTableRequest(
       const recordsInColumns = tab.table.seriesBy === 'rows'
       const column = request.groupAxis === 'measure' ? !recordsInColumns : recordsInColumns
       if (!request.locator.endsWith('个') && !request.locator.endsWith(column ? '列' : '行')) throw Error(missing)
-      for (const change of request.changes) {
+      // The two readings matched before resolving any preposition.
+      // Consider all literal splits on the live sheet, including no
+      // split. Neither the first row nor a competing header may be lost.
+      if (request.groupAxis === 'measure') {
+        const head = changes[0]!
+        const [name, metric] = head.target.split('的')
+        if (name && metric && /^(里|中)/u.test(name)) {
+          const scopes = ['', '里', '里面', '中'].filter(s => name.startsWith(s))
+          const candidates = scopes.map(s => name.slice(s.length)).filter(Boolean)
+          if (scopes.some(s => allHeaders.includes(metric + request.locator + s)) ||
+              candidates.some(n => allHeaders.includes(n))) throw Error(missing)
+          const matches = rows.filter(r => candidates.includes(r.key))
+          if (matches.length !== 1 || matches[0]!.key.length < 2) throw Error(missing)
+          changes = [{ ...head, target: matches[0]!.key + '的' + metric }, ...changes.slice(1)]
+        }
+      }
+      for (const change of changes) {
         const [record,measure] = change.target.split('的')
         if (!record || !measure) throw Error(missing)
         const spoken = record + request.locator + measure
@@ -362,7 +379,7 @@ export async function resolveTableRequest(
     let prior: Field | undefined
     const seen = new Set<string>()
     const deltas:CellDelta[]=[]
-    const operations = request.changes.map((change, i) => {
+    const operations = changes.map((change, i) => {
       const { row, field, source, ref,r,c } = find(change.target, prior)
       if (request.locator && row.key + '的' + field.key !== change.target) throw Error(missing)
       for (const heard of [primary, witness]) {

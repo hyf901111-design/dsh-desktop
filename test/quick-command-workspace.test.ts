@@ -3629,6 +3629,45 @@ it.each([false,true])('matches each record to its own spoken amount under one na
   expect(f.snapshot()).toEqual(before)
 })
 
+it.each([false,true])('resolves the first record after a spoken measure scope only on a unique axis, rotated %s',async rotated=>{
+  const column=rotated?'行':'列'
+  const rows=[['站点','周转箱','托盘'],['前湾',12,2],['东湖',17,3],['中港湾',21,5]]
+  const f=spokenMatrix(rows,rotated)
+  const start='帮我把周转箱那一'+column
+  const rest='前湾设为三十六，东湖改成四十八'
+  const change=start+'里'+rest
+  await f.say(start+'里，'+rest,change.replace('三十六','36').replace('四十八','48').replace('，',''))
+  expect(await f.say('前湾的周转箱是多少')).toContain('36')
+  expect(await f.say('东湖的周转箱是多少')).toContain('48')
+  expect(await f.say('东湖的托盘是多少')).toContain('3')
+  // 中 may also be the start of an actual name.
+  await f.say(start+'中港湾改成63，前湾改成28')
+  expect(await f.say('中港湾的周转箱是多少')).toContain('63')
+  const next=start+'里面东湖改成20，前湾改成15'
+  await f.say(next)
+  expect(await f.say('前湾的周转箱是多少')).toContain('15')
+  const saved=f.snapshot()
+  await f.say(start+'里面东湖改成79，东湖改成61').catch(()=>undefined)
+  expect(f.snapshot()).toEqual(saved)
+  for(const bad of [change.replace('里',''),change.replace('里','中'),change.replace('东湖','前湾'),
+    change.replace('东湖','湖东'),change.replace(column,rotated?'列':'行'),change+'别改了']){
+    await f.say(change,bad).catch(()=>undefined)
+    expect(f.snapshot(),bad).toEqual(saved)
+  }
+  for(const extra of ['里前湾','周转箱那一'+column+'里','前湾']){
+    const conflict=extra.includes('周转箱')
+      ? spokenMatrix([[...rows[0]!.slice(0,2),extra],...rows.slice(1)],rotated)
+      : spokenMatrix([...rows,[extra,32,2]],rotated)
+    const before=conflict.snapshot()
+    await expect(conflict.say(change)).rejects.toThrow()
+    expect(conflict.snapshot()).toEqual(before)
+  }
+  const both=spokenMatrix([...rows,['港湾',32,2]],rotated)
+  const before=both.snapshot()
+  await expect(both.say(start+'中港湾改成63，前湾改成28')).rejects.toThrow()
+  expect(both.snapshot()).toEqual(before)
+})
+
 it.each([false,true])('keeps a record-first spoken assignment distinct from a report or a question, rotated %s',async rotated=>{
   const grid=[['区域','到货量','销量'],['江北',11,28],['南湖',7,19]]
   const f=spokenMatrix(grid,rotated)

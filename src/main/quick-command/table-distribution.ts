@@ -36,6 +36,10 @@ export function groupedValues(words: string) {
   const locator = header[2]!.replace('1','一')
   let rest = body.slice(header[0].length)
   const first = firstValue.exec(rest)
+  // Keep the locative attached to the first record until the sheet
+  // can disambiguate 中港湾 from 中 + 港湾. A comma here may come
+  // from either recognizer and cannot by itself resolve the name.
+  if (!first) rest = rest.replace(/^(里面|里|中),(?=\p{Script=Han})/u, '$1')
   const groupAxis = first ? 'record' as const : 'measure' as const
   const field = first?.[1] ?? header[1]!
   if (unsafeName(field)) return
