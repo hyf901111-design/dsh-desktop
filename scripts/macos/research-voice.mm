@@ -585,8 +585,18 @@ static NSString *ClauseWords(NSString *words);
 // A pause after the rejected option can precede an explicit correction.
 // A clipped status or type may have its final syllable revised by Speech.
 // Neither pattern supplies text or releases a vetoed recording.
-static bool HesitantListChoice(NSString *words) {
+static bool HesitantCommand(NSString *words) {
   if (words.length < 3 || words.length > 42) return false;
+  // A request to see a named page or leave the current view can be
+  // followed by the actual imperative. Do not extend "open <page>".
+  if ([words containsString:@"看"] || [words containsString:@"离开"] || [words containsString:@"从"]) {
+    static NSRegularExpression *const pageLead = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:我(?:想要?|要)(?:看[看到]?|看一下)(?:工作首页|首页|笔记|电子表格|表格|演示文稿|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂|聊天)"
+       "(?:[这那](?:一?页|个页面)|页面)?|(?:请你?|帮我|先)?(?:离开|从)(?:当前|现在的?|现在这个|这一个|这个)(?:页面?|界面))$"
+      options:0 error:nil];
+    NSString *compact = ClauseWords(words);
+    if ([pageLead firstMatchInString:compact options:0 range:NSMakeRange(0, compact.length)]) return true;
+  }
   // The first of two controls can already be grammatically complete.
   // Only extend a *single* list step with an ordering cue, not an
   // ordinary standalone filter or a finished pair. A provisional 向 or
@@ -1660,7 +1670,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       !session.caution && ClosedNavigation(words);
     // Bound the extra wait by actual quiet input. A fresh speech buffer
     // restarts the ordinary timer. Never defer the session length limit.
-    if (session->streamed && !backgroundPause && elapsed < 89 && !needsObject && HesitantListChoice(clause)) {
+    if (session->streamed && !backgroundPause && elapsed < 89 && !needsObject && HesitantCommand(clause)) {
       os_unfair_lock_lock(&session->audioLock);
       const bool waiting = session->clip.eligible() && session->clip.quiet() < .68;
       os_unfair_lock_unlock(&session->audioLock);

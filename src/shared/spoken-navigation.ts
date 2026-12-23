@@ -421,14 +421,24 @@ const pageRequest = new RegExp(
 )
 const pageFirst = new RegExp('^(?:把|将)(' + publicPageName + ')(?:[这那]一?页|页面)?(?:给我)?(?:打开|调出来)(?:一下)?$', 'u')
 const changeView = new RegExp('^(?:把|将)当前(?:页面|界面)(?:换成|改成)(' + publicPageName + ')(?:页面?)$', 'u')
+// Leaving the current view is ordinary navigation, never a request to
+// close a tab or document. The whole destination must be a built-in page.
+const leaveView = new RegExp('^(?:离开|从)(?:当前|现在的?|现在这个|这一个|这个)(?:页面?|界面)[，,]?' +
+  '(?:然后|接着|再)?(?:直接|马上|现在就)?(?:去|前往|转到|跳到|回到|切换?到)(' + publicPageName +
+  ')(?:[这那]一?页|页面)?$', 'u')
+// “我想看…” by itself may be a document question. Require a separate
+// explicit imperative without a second object or an arbitrary title.
+const showPage = new RegExp('^我(?:想要?|要)(?:看[看到]?|看一下)(' + publicPageName + ')' +
+  '(?:[这那](?:一?页|个页面)|页面)?[，,]?(?:请你?|帮我|给我|直接|马上|现在就){0,2}' +
+  '(?:(?:打开|点开)(?:一下)?它?|切换?过去|进去)$','u')
 const paneRequest = new RegExp('^(' + paneAction + ')(?:一下)?(' + paneName + ')$', 'u')
 const paneFirst = new RegExp('^(?:把|将)?(' + paneName + ')(?:马上|赶紧|直接|快点)?(' + paneAction + ')(?:一下)?$', 'u')
 
 export function fixedNavigationPhrase(text: string) {
   if (text.length > 36 || /[\r\n?？]/u.test(text)) return
-  const body = text.replace(/ /gu, '').replace(/[。.!！]$/u, '').replace(/[，,]?快点$/u, '').replace(/[吧呀啊呗]$/u, '')
-    .replace(/^(?:(?:嗯|哎|嘿|请你?|你?帮我|你?给我|替我|劳驾|麻烦你?|顺手|帮忙|带我|我想要?|我要|先|再|(?:咱们?)?现在就?|接下来|然后|接着|马上|赶紧|立刻|立马|快点?|你?直接)[，,]?){0,4}/u, '')
-  const page = pageRequest.exec(body) ?? pageFirst.exec(body) ?? changeView.exec(body)
+  const words = text.replace(/ /gu, '').replace(/[。.!！]$/u, '').replace(/[，,]?快点$/u, '').replace(/[吧呀啊呗]$/u, '')
+  const body = words.replace(/^(?:(?:嗯|哎|嘿|请你?|你?帮我|你?给我|替我|劳驾|麻烦你?|顺手|帮忙|带我|我想要?|我要|先|再|(?:咱们?)?现在就?|接下来|然后|接着|马上|赶紧|立刻|立马|快点?|你?直接)[，,]?){0,4}/u, '')
+  const page = pageRequest.exec(body) ?? pageFirst.exec(body) ?? changeView.exec(body) ?? leaveView.exec(body) ?? showPage.exec(words)
   if (page) return { kind: 'page', phrase: '打开' + page[1] } as const
   const pane = paneRequest.exec(body)
   const reversed = pane ? undefined : paneFirst.exec(body)
