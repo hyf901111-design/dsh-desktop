@@ -517,6 +517,52 @@ it('repairs only the redundant box noun in a complete option plus literal, with 
   } finally {await page.close()}
 })
 
+it('allows a speech boundary after the switch verb but never inside the search term', async () => {
+  const {page,run,probe,navigate,state} = await fixture()
+  try {
+    const request='麻烦帮我切换到，已暂停，接着查一下夜间。'
+    const local='麻烦帮我切换到已暂停接着查一下夜间'
+    for (const other of [
+      local.replace('已暂停','已开启'), local.replace('接着查一下',''), local.replace('夜间','夜，间'),
+      local + '别搜了',local + '先停一下',local.replace('切换到',''),
+    ]) await expect(run(request,other),other).rejects.toThrow()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    await run(request, local)
+    expect((await state()).filter).toBe('paused')
+    expect(await page.locator('.st-search input').inputValue()).toBe('夜间')
+    expect(navigate).not.toHaveBeenCalled()
+  } finally {await page.close()}
+})
+
+it('requires a visible left shortcut and two complete readings of a polite navigation, filter and search', async () => {
+  const {page,run,probe,navigate,state,ui} = await fixture()
+  try {
+    const request='能不能帮我打开左侧的插件中心，然后切换到应用分类，再帮我在搜索框里输入日程？'
+    const local=request.replace(/[，？]/gu,'')
+    await expect(run(request,local)).rejects.toThrow()
+    await page.locator('aside').evaluate((el: HTMLElement)=>{
+      el.setAttribute('data-navigation-rail','')
+      el.insertAdjacentHTML('beforeend','<button data-navigation-slot data-navigation-app="plugin">插件中心</button>')
+    })
+    for(const other of [request,local.replace('左侧','右侧'),local.replace('应用','技能'),
+      local.replace('日程','日历'),local.slice(0,-2),local.replace('能不能帮我',''),
+      local+'算了',local+'然后启用',local+'行不行',local.replace('打开','讲讲怎么打开')])
+      await expect(run(request,other),other).rejects.toThrow()
+    for (const suffix of ['会怎样','是不是','是什么意思','然后点安装','怎么操作','以后','可以吗'])
+      await expect(run(request.slice(0,-1)+suffix+'？',local+suffix),suffix).rejects.toThrow()
+    await expect(ui.run({text:local},new AbortController().signal,vi.fn())).rejects.toThrow()
+    await expect(run(request,local,Date.now(),true)).rejects.toThrow()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    expect(navigate).not.toHaveBeenCalled()
+    await run(request,local)
+    expect(navigate).toHaveBeenCalledTimes(1)
+    expect(navigate.mock.calls[0]?.[0]).toMatchObject({kind:'visible'})
+    expect((await probe({})).selected?.category).toBe('apps')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('日程')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
 it('requires two complete requests before treating a polite switch and search as an instruction', async () => {
   const {page,run,state,probe,navigate,ui} = await fixture('integrations')
   const request='能不能帮我切到技能搜索手册'

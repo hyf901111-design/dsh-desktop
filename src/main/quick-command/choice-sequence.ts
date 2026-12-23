@@ -64,17 +64,20 @@ const afterQuery = new RegExp('(?:[，,。；;](?:然后|接着|并且|再|在|�
 const search = /[，,。；;]?(?:然后再?|接着|并且|再|并)?[，,]?(?:帮我|给我)?(?:在?搜索框(?:里|中)?(?:填入|填上|输入)|(?:在(?:这[里儿]|(?:当前|这个)?列表(?:里|中))?)?(?:搜索(?!框)|搜一搜|搜(?!索框)|查找|检索)(?:一下|下(?=[、，,]))?|查一下)[、，,]?/u
 // A switch can also navigate to a page. Bind this form only when the
 // complete subject before the search is a fixed option on this list.
-const sameListSwitch = /^(?:(?:请你?|帮我|麻烦你?|给我|劳驾|替我|现在|接着|接下来|然后|再|先)[，,]?){0,4}切换?到(?:技能|插件|应用|MCP|已开启|已暂停|已完成|全部)(?:分类|类别|[这那]一?类|标签页?|页签|选项卡?|这一栏|那一栏)?$/iu
+const sameListSwitch = /^(?:(?:请你?|帮我|麻烦你?|给我|劳驾|替我|现在|接着|接下来|然后|再|先)[，,]?){0,4}切换?到[，,]?(?:技能|插件|应用|MCP|已开启|已暂停|已完成|全部)(?:分类|类别|[这那]一?类|标签页?|页签|选项卡?|这一栏|那一栏)?$/iu
 const courtesy = /^(?:你|您)?(?:能不能|能否|可不可以)(?:帮我|替我|给我)(?=切换?到)/u
 const inquiry = /哪|几|多少|是否|能否|有没|怎么|为什么|什么|如何|谁|情况|状态|可不可以|占比|启用|停用|安装|更新|查看|权限|价格|数量|总数|来源|版本|作者/u
 const extra = /还是|或者|并且|接着|顺便|以及|告诉|说一|报一|念一|列出|读出|帮我|给我|退出|取消|停止|关闭|关掉|启用|停用|点按|再点|切换|恢复|执行|接下来|看看|看一下|念给|读给|名称|还剩|等等|等一下|等会|不做|不动|[吗呢吧]$/u
 
 // A spatial request is a constraint. It may never be silently widened
 // to opening a destination which isn't actually present on the left.
+const politeRail = /^(?:你|您)?(?:能不能|能否|可不可以)(?:帮我|替我|给我)(?=打开左)/u
 function leftShortcut(text: string) {
   if (text.length > 160 || /[\r\n]/u.test(text)) return
-  const heading = /^(?:(?:请你?|麻烦你?|劳驾|帮我|给我|替我|先|再|现在)[，, ]?){0,5}(?:点击|轻点|点按|点)(?:一下|下)?左(?:侧边?栏|边栏|侧|边)(?:上|里)?的?(定时任务|知识库|插件中心)(?:按钮|入口)?(?:之后|后)?[，,。 ]?(?:然后|接着|再|并)?[，, ]?(?=(?:帮我|给我|请你?)?(?:点击|点|按下|选择|选|切换?到))/u.exec(text)
-  if (heading) return { page: heading[1]!, tail: text.slice(heading[0].length) }
+  const polite = politeRail.test(text)
+  const source = polite ? text.replace(politeRail, '').replace(/[?？]$/u, '') : text
+  const heading = /^(?:(?:请你?|麻烦你?|劳驾|帮我|给我|替我|先|再|现在)[，, ]?){0,5}(?:点击|轻点|点按|点|打开)(?:一下|下)?左(?:侧边?栏|边栏|侧|边)(?:上|里)?的?(定时任务|知识库|插件中心)(?:按钮|入口)?(?:之后|后)?[，,。 ]?(?:然后|接着|再|并)?[，, ]?(?=(?:帮我|给我|请你?)?(?:点击|点|按下|选择|选|切换?到))/u.exec(source)
+  if (heading) return { page: heading[1]!, tail: source.slice(heading[0].length), polite }
 }
 
 export function sequenceCandidate(raw: string) {
@@ -209,14 +212,18 @@ function fieldClauses(raw: string, peer?: string) {
 // A polite command can acquire a question mark in transcription. Require
 // both imperatives in both readings and an unmarked witness. Never infer a
 // click from a capability question, narrative, multi-step tail or report.
+function clearPoliteQuery(term?: string) {
+  return !!term && term.length >= 2 && !inquiry.test(term) &&
+    !/[呀么嘛啊]$|是不是|可以|会不会|能不能|怎样|多久|好不好|行不行|不对|等下|算了|删除|发送|什么意思|啥|这句|命令|指令|的时候|以后|的话|说了|刚才|还要|同时|顺便|下载|上传|提交|修改|确认|请问/u.test(term)
+}
+
 function politeSwitch(raw: string) {
   if (raw.length > 90 || /[\r\n]/u.test(raw) || !courtesy.test(raw)) return
   const text = raw.replace(courtesy, '').replace(/[?？。！!]$/u, '')
   const marker = search.exec(text)
   if (!marker || !sameListSwitch.test(text.slice(0,marker.index).replace(/ /gu,''))) return
   const parts = clauses(text)
-  if (!parts?.query || parts.report || parts.query.length < 2 || inquiry.test(parts.query) ||
-      /[呀么嘛啊]$|是不是|可以|会不会|能不能|怎样|多久|好不好|行不行|不对|等下|算了|删除|发送|什么意思|啥|这句|命令|指令|的时候|以后|的话|说了|刚才|还要|同时|顺便|下载|上传|提交|修改|确认|请问/u.test(parts.query)) return
+  if (!parts || parts.report || !clearPoliteQuery(parts.query)) return
   const target = selection(parts.prefix)
   if (target && !target.go) return { ...target, query: parts.query }
 }
@@ -257,13 +264,16 @@ export function choiceSequence(text: string, local?: string): Sequence | undefin
   const rail = leftShortcut(text)
   const otherRail = local === undefined ? rail : leftShortcut(local)
   if (rail || otherRail) {
-    if (!rail || !otherRail || rail.page !== otherRail.page)
+    if (!rail || !otherRail || rail.page !== otherRail.page || rail.polite !== otherRail.polite)
       throw Error('没有听到一致的左侧入口，未切换页面')
     const direction = '打开' + rail.page + '，再'
     const a = clauses(direction + rail.tail)
     const b = clauses(direction + otherRail.tail)
     const target = a && selection(a.prefix)
     const other = b && selection(b.prefix)
+    if (rail.polite && (!local || (/[?？]$/u.test(text) && /[?？]$/u.test(local)) ||
+        a?.report || !clearPoliteQuery(a?.query)))
+      throw Error('没有确认完整的左侧入口、选项和搜索内容，未操作')
     if (!a || !b || !target?.go || !other || other.go !== target.go || target.change.field !== other.change.field ||
         target.change.value !== other.change.value || a.query !== b.query || a.report !== b.report ||
         (target.go === 'knowledge' && (a.query || a.report)) ||
