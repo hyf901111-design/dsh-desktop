@@ -3621,6 +3621,29 @@ it.each([false,true])('matches each record to its own spoken amount under one na
   expect(f.snapshot()).toEqual(before)
 })
 
+it.each([false,true])('keeps a record-first spoken assignment distinct from a report or a question, rotated %s',async rotated=>{
+  const grid=[['区域','到货量','销量'],['江北',11,28],['南湖',7,19]]
+  const f=spokenMatrix(grid,rotated)
+  const direct='江北那个销量改成230吧，快点！'
+  const peer='江北那个销量改成二百三十吧快点'
+  await f.say(direct,peer)
+  expect(await f.say('江北的销量是多少')).toContain('230')
+  await f.say('南湖这'+(rotated?'列':'行')+'到货量调到18吧。')
+  expect(await f.say('南湖的到货量是多少')).toContain('18')
+  const before=f.snapshot()
+  const next='江北那个销量改成271吧'
+  for(const other of ['把'+next,next.slice(0,-1),next+'？',next+'先不用了',next.replace('271','270'),
+    next.replace('江北','南湖'),next.replace('销量','到货量'),next.replace('那个','这个'),'有人说'+next,
+    '帮我看看'+next,'如果'+next,'问一下'+next,'我想问'+next,'应该是'+next]){
+    await f.say(next,other).catch(()=>{})
+    expect(f.snapshot(),other).toEqual(before)
+  }
+  const conflict=spokenMatrix([...grid,['江北那个',9,3]],rotated)
+  const saved=conflict.snapshot()
+  await conflict.say(next).catch(()=>{})
+  expect(conflict.snapshot()).toEqual(saved)
+})
+
 it.each([false,true])('resolves a spoken intersection without 的 only on the exact live axes, rotated %s',async rotated=>{
   const grid=[['园区','到货量','在库量'],['龙港',11,28],['江北',7,19]]
   const f=spokenMatrix(grid,rotated)

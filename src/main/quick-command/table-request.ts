@@ -19,7 +19,7 @@ export type TableRequest =
   | { kind: 'value' | 'history' | 'sum' | 'ascending' | 'descending'; target: string; population?: 'today' }
   | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column' }
   | { kind: 'numbers'; changes: Change[]; unit?: string; protect?: string; distribution?: 'individual'|'shared'
-      locator?: string; groupAxis?: 'record'|'measure'; recipient?: true }
+      locator?: string; groupAxis?: 'record'|'measure'; recipient?: true; recordFirst?: true }
 
 const interrupt =
   /别了|先别|别再|说|让我|让你|建议|要求|叫我|同事|要不要|算了|取消|撤|停[下止一]|不是|不对|不必|不许|不想|不要了|等等|等会|如果|要是|可能|以后|未必|暂[停时]|不动了|选择|选中|选区|筛选|汇率|除外|粘贴|复制|删除|提交|发送|付款|转账|导出|保存|打开|切换|输入|插入|创建|新建|启动|图表|作图|做图|生成|折线图|柱状图|工作表|页签|标题|公式栏|当前行|鼠标|光标|刚才|上次|[a-z]{1,3}[1-9]\d*[:：]/iu
@@ -257,14 +257,21 @@ export function tableRequest(input: string): TableRequest | undefined {
 // demonstrative through both readings and defer all name resolution to
 // the current sheet. Only a single explicit assignment can use this form.
 function locatedAssignment(words: string): TableRequest | undefined {
-  const match = /^(?:[嗯啊哎唉哦],?)?(?:请你?|帮我|替我|给我|麻烦你?)?(?:赶紧|马上|快点?|现在)?[把将](\p{Script=Han}{2,24}?)([这那](?:一|1)?[个行列])(\p{Script=Han}{2,24}?)(?:改[成为到]|设[成为]|调到|换成)([负零一二三四五六七八九十两百千点\d.-]{1,17})[!。啊吧呀哈哦]{0,3}$/u.exec(words)
+  const command = /^(?:[嗯啊哎唉哦],?)?(?:请你?|帮我|替我|给我|麻烦你?)?(?:赶紧|马上|快点?|现在)?[把将]/u.exec(words)
+  // A record-first instruction must end with a request and retain the
+  // same construction in both readings. Never strip a conversational
+  // prefix to invent a record or interpret a bare statement as an edit.
+  const body = words.slice(command?.[0].length ?? 0)
+  if (!command && (!/吧(?:,?快点儿?)?[!。]?$/u.test(body) ||
+      /我|你|他|她|谁|想|问|看|检查|确认|应该|需要|是不是|会不会|能否|可以|查|计划|建议|假如|听|据|似乎|大概|要不|怎么|之前|已经|原来|听说/u.test(body))) return
+  const match = /^(\p{Script=Han}{2,24}?)([这那](?:一|1)?[个行列])(\p{Script=Han}{2,24}?)(?:改[成为到]|设[成为]|调到|换成)([负零一二三四五六七八九十两百千点\d.-]{1,17})[!。啊吧呀哈哦]{0,3}$/u.exec(body.replace(/吧,?快点儿?([!。]?)$/u,'吧$1'))
   if (!match) return
   const [,record,locator,measure,value] = match
   const subject = record! + locator! + measure!
   if (reject.test(subject) || /的|别|不|勿|第|[这那](?:一|1)?[个行列].*[这那](?:一|1)?[个行列]|[加减]|公式|单元格|字号|像素|[宽高]度?|百分|时间|日期|保留|列[名宽]|行[名高]|格式|条件|再把|然后|同时|分别|和|或者/u.test(subject)) return
   const amount = officeQuantity(value!)
   if (amount === undefined) return
-  return {kind:'numbers',locator,changes:[{target:record+'的'+measure,op:'set',amount}]}
+  return {kind:'numbers',locator,...(!command && {recordFirst:true as const}),changes:[{target:record+'的'+measure,op:'set',amount}]}
 }
 
 function parseTableRequest(input: string): TableRequest | undefined {
