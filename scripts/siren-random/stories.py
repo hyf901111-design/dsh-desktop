@@ -159,23 +159,85 @@ def canvas(kind):
     }
 
 
-def create(label, count, boards=0):
+def table(kind):
+    # The speech generator receives names, never the target coordinates.
+    # The scoring side checks all 20 displayed cells against the saved book.
+    shops = rng.sample("滨江 西湖 东门 南山 星海 西城 新港 桃源 清河 浦东 马场 东湖 海滨 松林 白沙 机场".split(), 4)
+    columns = rng.sample("库存 订单量 退货量 销量 发货量 客流量 进货量 预订量 到货量 访问量".split(), 3)
+    initial = {
+        "page": "spreadsheet", "grid": True, "left": pick(False, True), "right": pick(False, True),
+        "A1": "门店",
+    }
+    for i, shop in enumerate(shops, 2):
+        initial["A" + str(i)] = shop
+    for letter, col in zip("BCD", columns, strict=True):
+        initial[letter + "1"] = col
+        for row in range(2, 6):
+            initial[letter + str(row)] = rng.randint(24, 365)
+    coords = [(x, y) for x in "BCD" for y in "2345"]
+    x, y = choose(coords)
+    label = "「" + initial["A" + y] + "」的「" + initial[x + "1"] + "」"
+    goal = {"page": "spreadsheet"}
+    if kind == "heading":
+        old = initial[x + "1"]
+        new = pick("每周", "当日", "预计", "目标", "实际", "月度", "累计") + old
+        goal[x + "1"] = new
+        intent = f"只给列名「{old}」换名字，新表头是「{new}」，不提及数据"
+    elif kind == "adjust":
+        delta = rng.randint(2, 21)
+        sign = choose([-1, 1])
+        goal[x + y] = initial[x + y] + sign * delta
+        intent = label + ("增加" if sign > 0 else "减少") + f"「{delta}」，只说增减量"
+    elif kind == "several":
+        column = initial[x + "1"]
+        u, v = rng.sample("2345", 2)
+        old_numbers = [initial[x + u], initial[x + v]]
+        numbers = rng.sample([n for n in range(31, 310) if n not in old_numbers], 2)
+        goal[x + u], goal[x + v] = numbers
+        intent = (
+            f"在「{column}」这一列同时修改两项，"
+            f"「{initial['A' + u]}」改为「{numbers[0]}」，「{initial['A' + v]}」改为「{numbers[1]}」"
+        )
+    else:
+        value = draw.excepting(range(16, 480), [initial[x + y]])
+        goal[x + y] = value
+        intent = label + f"的数值改成「{value}」"
+    negative = kind == "noedit"
+    if negative:
+        intent = pick("只是假设", "转述别人的建议，") + intent + "，明确不要修改表格"
+    stages, intents = ([{}] if negative else [goal]), [intent]
+    if kind == "restore":
+        stages.append({"page": "spreadsheet", x + y: initial[x + y]})
+        intents.append("撤销刚对表格做的那一次修改，别提数值")
+    return {
+        "initial": initial, "kind": kind, "stages": stages, "intent": intents, "negative": negative,
+        "style": pick("简短催促", "客气地请人帮忙", "边看表边说", "口语化，带语气词", "先说对象"),
+    }
+
+
+def create(label, count, boards=0, sheets=0):
     if not 25 <= count <= 100:
         raise ValueError("Use 25–100 cases")
-    if boards and (boards < 5 or count - boards < 25):
-        raise ValueError("Use at least 5 canvas tasks and leave at least 25 other tasks")
-    mix = draw.mix(count - boards - 3)
+    if (boards and boards < 5) or (sheets and sheets < 6) or count - boards - sheets < 25:
+        raise ValueError("Allow 25 list tasks plus at least 5 canvas or 6 table tasks when requested")
+    mix = draw.mix(count - boards - sheets - 3)
     mix["journey"] = 3
     board_types = ["resize", "size", "rename", "undo", "untouched"]
     if boards:
         mix.update({k: 1 for k in board_types})
         for kind in rng.choices(board_types, weights=[4, 3, 2, 2, 2], k=boards - len(board_types)):
             mix[kind] += 1
+    sheet_types = ["value", "heading", "adjust", "several", "restore", "noedit"]
+    if sheets:
+        mix.update({k: 1 for k in sheet_types})
+        for kind in rng.choices(sheet_types, weights=[5, 2, 3, 2, 1, 3], k=sheets - len(sheet_types)):
+            mix[kind] += 1
     jobs = [k for k, n in mix.items() for _ in range(n)]
     rng.shuffle(jobs)
     cases = []
     for i, kind in enumerate(jobs):
-        r = canvas(kind) if kind in board_types else scenario(kind)
+        make = canvas if kind in board_types else table if kind in sheet_types else scenario
+        r = make(kind)
         draw.assign_audio(r, label, i)
         cases.append(r)
     return {"round": label, "seed": str(draw.seed), "cases": cases}
@@ -285,6 +347,7 @@ def main():
     p.add_argument("label")
     p.add_argument("--count", type=int, default=48)
     p.add_argument("--boards", type=int, default=0, help="Number of canvas tasks within --count")
+    p.add_argument("--sheets", type=int, default=0, help="Number of private workbook tasks within --count")
     p.add_argument("--model", type=Path)
     args = p.parse_args()
     if not re.fullmatch(r"[a-z0-9-]+", args.label) or (draw.OUT / args.label).exists():
@@ -293,8 +356,8 @@ def main():
     agenda, proof = d / "goals.json", d / "goals.sha256"
     proposals, changes = d / "suggestions.jsonl", d / "edits.json"
     if args.mode == "draw":
+        deck = create(args.label, args.count, args.boards, args.sheets)
         d.mkdir(mode=0o700, parents=True, exist_ok=False)
-        deck = create(args.label, args.count, args.boards)
         agenda.write_text(json.dumps(deck, ensure_ascii=False, indent=1) + "\n")
         proof.write_text(hashlib.sha256(agenda.read_bytes()).hexdigest())
         print("Drawn", len(deck["cases"]), proof.read_text())
