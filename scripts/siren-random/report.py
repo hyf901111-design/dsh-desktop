@@ -22,21 +22,24 @@ def wav(path):
 
 def result(score):
     # Deliberately omit raw service payloads, speech logs and machine paths.
-    keys = ("status", "ms", "reason", "steps", "first", "final", "gaps", "recognitionSteps")
-    return {k: score.get(k) for k in keys}
+    keys = ("status", "ms", "reason", "steps", "first", "final", "gaps", "recognitionSteps", "firstActions",
+            "early", "wrongChoice", "unresolvedClicks")
+    return {**{k: score.get(k) for k in keys}, "strict": grade.strict_completion(score)}
 
 
 def paired(label, first, second, note, clips):
     tasks, runs = grade.compare(label, first, second)
     names = [name for name, _ in runs]
     a, b = [data for _, data in runs]
-    cases, changes, times = [], [], []
+    cases, changes, times, late = [], [], [], []
     for key, t in tasks.items():
         if not t["negative"]:
             x, y = (s[key]["status"] == "完成" for s in (a, b))
             changes.append(100 * (y - x))
             if x and y:
                 times.append(a[key]["ms"] - b[key]["ms"])
+                if grade.strict_completion(a[key]) and grade.strict_completion(b[key]):
+                    late.append(times[-1])
         recordings = []
         for part in t["clips"]:
             file = grade.root / "fixtures" / label / part["file"]
@@ -46,16 +49,17 @@ def paired(label, first, second, note, clips):
         cases.append(
             {
                 "id": key, "kind": t["kind"], "negative": t["negative"], "voice": t["speaker"],
-                "speed": t["rate"], "noise": t["noise"], "acoustics": t.get("acoustics"), "audio": recordings,
+                "pauseIntent": t.get("pauseIntent"), "speed": t["rate"], "noise": t["noise"], "acoustics": t.get("acoustics"), "audio": recordings,
                 "words": t["phrases"], "start": a[key]["initial"], "goals": t["stages"],
-                "a": result(a[key]), "b": result(b[key]),
+                "a": result(a[key]), "b": result(b[key]), "geometry": a[key].get("geometry"),
             }
         )
     return {
         "round": label, "desk": names, "note": note, "cases": cases,
         "pp": grade.interval(changes, statistics.mean),
         "ms": grade.interval(times, statistics.median),
-        "source": "自由出句" if any(t.get("source") for t in tasks.values()) else "随机组合",
+        "strictMs": grade.interval(late, statistics.median),
+        "source": "随机停顿" if all(t.get("pauseIntent") for t in tasks.values()) else "自由出句" if any(t.get("source") for t in tasks.values()) else "随机组合",
         "deck": next(iter(tasks.values()))["deck"],
     }
 

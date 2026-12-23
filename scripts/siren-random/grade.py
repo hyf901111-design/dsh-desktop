@@ -79,6 +79,66 @@ def state(m):
     return {k: v for k, v in m.items() if k not in ("clicks", "clicked")}
 
 
+def validate_geometry(value):
+    require(isinstance(value, str) and re.fullmatch("[a-f0-9]{64}", value), "Invalid control geometry")
+    return value
+
+
+def same_geometry(a, b):
+    # Archived recordings have no geometry hash. Do not silently compare
+    # either a partially upgraded run or a new recording to a legacy one.
+    require(a.keys() == b.keys() and all(a[k].get("geometry") == b[k].get("geometry") for k in a),
+            "Rendered control geometry differs")
+
+
+def first_actions(audio, timeline, before):
+    """Time the first observed change of each turn, not an earlier turn's retained selection."""
+    times = [None] * len(audio)
+    turn, count = 0, 0
+    for t, view in timeline:
+        while turn + 1 < len(audio) and t >= audio[turn + 1]["start"]:
+            turn += 1
+        current = state(view)
+        clicks = view.get("clicks", 0)
+        if (current != before or clicks > count) and times[turn] is None:
+            times[turn] = round(t - audio[turn]["tail"], 2)
+        before, count = current, clicks
+    return times
+
+
+def correction_path(before, goal, timeline):
+    """Detect a wrong first choice even when the final frame eventually recovers."""
+    from draw import F
+
+    field, options = F[goal["page"]]
+    wanted = options[goal[field]]
+    off_target, unresolved, previous = False, False, 0
+    for _, view in timeline:
+        if state(view) not in (before, goal):
+            off_target = True
+        count = view.get("clicks", 0)
+        if count < previous or count > previous + 1:
+            unresolved = True
+        if count > previous:
+            # The tab may include its live item count. Clicking the
+            # already-active but rejected tab can leave no state change.
+            label = re.sub(r"\s+", "", view.get("clicked") or "")
+            label = re.sub(r"(?:\d+|[（(]\d+[）)])$", "", label)
+            if label not in options.values():
+                unresolved = True
+            elif label != wanted:
+                off_target = True
+        previous = count
+    return {"wrongChoice": off_target, "unresolvedClicks": unresolved}
+
+
+def strict_completion(s):
+    # Additional sensitivity check. Leave the original endpoint score intact.
+    return (s["status"] == "完成" and not s["early"] and not s.get("wrongChoice")
+            and not s.get("unresolvedClicks") and
+            all(v is not None and v >= 0 for v in s["firstActions"]))
+
+
 def audit(r, task):
     before = r["initial"]
     start = task["initial"]
@@ -127,6 +187,8 @@ def audit(r, task):
         "route": [(part["device"], part["rate"]) for part in r["audio"]],
     }
     score.update(initial=before, rev=r["rev"], product=r["product"], deck=r["deck"])
+    if "geometry" in r:
+        score["geometry"] = validate_geometry(r["geometry"])
     if r.get("problem") == "unexpected mutation" or not r["final"]["draft"] or r["final"]["violations"]:
         score.update(status="误操作", reason="草稿或服务发生意外变化")
         return score
@@ -164,6 +226,10 @@ def audit(r, task):
         score["status"] = "未操作" if good else "误操作"
         score["reason"] = "" if good else "反例触发动作"
         return score
+    score["firstActions"] = first_actions(r["audio"], timeline, before)
+    if task["kind"] == "correct":
+        require(len(task["stages"]) == 1, "Expected one explicit correction")
+        score.update(correction_path(before, goals(before, task["stages"][0]), timeline))
     previous = before
     for i, (sample, expected) in enumerate(zip(r["audio"], task["stages"])):
         goal = goals(previous, expected)
@@ -287,6 +353,7 @@ def load(names, tasks):
                 raise ValueError("duplicate measured attempt " + key)
             results[key] = x
     require(len(versions) == 1, "Cannot mix products, revisions or empty runs")
+    require(len({"geometry" in s for s in results.values()}) == 1, "Inconsistent control geometry records")
     product, rev, version = versions.pop()
     label = "Siren " + rev if product == "siren" else "Skydive " + version
     return label, results
@@ -345,6 +412,7 @@ def compare(r, a, b=None, label=None):
                           if score[k]["status"] != "完成" and len(steps) > len(score[k].get("steps", []))]
                 print("first missed step, literal correspondence", dict(collections.Counter(failed)))
     if b:
+        same_geometry(*scores)
         if any(name.startswith("Skydive ") for name in names):
             require({s["product"] for run in scores for s in run.values()} == {"sky", "siren"},
                     "A live comparison needs one observation per product")
@@ -361,6 +429,11 @@ def compare(r, a, b=None, label=None):
             "Different audio device or sampling rate",
         )
         common = [k for k in tasks if all(k in d and d[k]["status"] == "完成" for d in scores)]
+        clean = [k for k in common if all(strict_completion(d[k]) for d in scores)]
+        print("layout", "checked" if all("geometry" in v for v in scores[0].values()) else "legacy",
+              "after speech, verified path", [sum(strict_completion(d[k]) for k in positive) for d in scores],
+              "paired times", [stats(d[k]["ms"] for k in clean) for d in scores],
+              "first minus second", interval([scores[0][k]["ms"] - scores[1][k]["ms"] for k in clean], st.median))
         print(
             "paired",
             len(common),

@@ -147,14 +147,21 @@ def main():
         import stories
 
         with workspace(root, args.bundle) as (send, wait):
+            def check_layout():
+                send("geometry")
+                return grade.validate_geometry(wait("geometry ").removeprefix("QA geometry ").strip())
+
             send("load " + json.dumps(stories.canvas("resize")["initial"], ensure_ascii=False))
             wait("preview ")
+            board_layout = check_layout()
             send("canvas")
             if '"writable":true' not in wait("canvas info"):
                 raise ValueError("Fixture did not expose the board controls")
             send("load " + json.dumps(stories.table("adjust")["initial"], ensure_ascii=False))
             if '"grid":true' not in wait("preview "):
                 raise ValueError("Fixture did not expose the spreadsheet")
+            if check_layout() == board_layout:
+                raise ValueError("Board and spreadsheet produced the same geometry")
             print("Board and spreadsheet ready. No microphone, account session or playback started.")
         return
     if not args.round or not args.name:

@@ -134,6 +134,11 @@ audio{display:block;width:100%;height:35px;margin:9px 0}
   <div class="notes" id="interval"></div>
   <p class="hint" id="loss"></p>
   <p class="hint" id="note"></p>
+  <details id="timing"><summary>检查提前动作和改口过程</summary>
+    <div id="pathInfo"></div>
+    <p>首动指每段录音开始后首次观测到点击或界面变化。复合指令可能边听边做，首动提前不一定是错。下方可筛选提前动作，逐条回听。</p>
+    <p>附加统计只计每一步都在该句尾音后开始且完成的任务。改口还要求没有观测到其他选项或无法核对的点击。界面按帧采样，不能排除同帧中未记录的瞬时变化。此项不改动主评分。</p>
+  </details>
   <details id="groups"><summary>按场景比较 A、B 的成功数</summary>
     <p>点选场景可筛选下方明细。此处只统计应当执行的操作。</p>
     <div id="breakdown"></div>
@@ -160,6 +165,8 @@ audio{display:block;width:100%;height:35px;margin:9px 0}
     <option value="all">全部结果</option><option value="gain">只有 B 完成</option><option value="drop">只有 A 完成</option><option value="fail">B 没有完成</option>
     <option value="slow">B 用时更长</option><option value="both">两边都完成</option><option value="wrong">任一侧误操作</option><option value="negative">不应执行</option>
     <option value="over">B 未在时限内做对</option>
+    <option value="early">任一侧提前动作</option><option value="strict">双方听完再做对</option>
+    <option value="detour">改口时选错或点击不明</option>
    </select>
    <select id="order" aria-label="排序"><option value="input">播放顺序</option><option value="asc">B 提速最多</option><option value="desc">B 变慢最多</option><option value="late">B 耗时最长</option></select>
  </div>
@@ -220,6 +227,9 @@ const number=v=>Math.round(v).toLocaleString("zh-CN");
 const wait=v=>v==null?"—":number(v)+" ms";
 const percent=(x,n)=>n?(100*x/n).toFixed(1)+"%":"—";
 const diff=r=>ok(r.a)&&ok(r.b)?r.a.ms-r.b.ms:null;
+const early=s=>(s.firstActions||[]).some(t=>t!=null&&t<0);
+const strict=r=>r.a.strict&&r.b.strict;
+const detour=s=>s.wrongChoice||s.unresolvedClicks;
 const signed=v=>(v>0?"+":"")+v;
 function describe(state,previous={},full=false){
  const rows=[];
@@ -294,6 +304,23 @@ function activate(i){
  }
  $("proof").textContent="轮次 "+active.round+"　播放清单 SHA-256　";add($("proof"),"code",deck);
  $("note").textContent=note;
+ const pane=$("pathInfo"), after=paired.filter(strict), corrections=pos.filter(c=>c.kind==="correct");
+ pane.replaceChildren();
+ const count=(data,which)=>["a","b"].map(k=>data.filter(c=>which(c[k])).length).join(" → ");
+ add(pane,"p","操作任务中有提前动作 "+count(pos,early)+" 项，至少一步在句尾前已完成 "+count(pos,s=>s.early)+" 项。");
+ for(const [key,what] of [["quote","转述"],["cancel","临时撤回"]]){
+   const rows=cases.filter(c=>c.pauseIntent===key);
+   if(rows.length)add(pane,"p",what+" "+rows.length+" 项，误操作 "+count(rows,s=>s.status==="误操作")+" 项。");
+ }
+ if(corrections.length)add(pane,"p","改口 "+corrections.length+" 项，途中选错 "+count(corrections,s=>s.wrongChoice)+" 项，点击记录不完整 "+count(corrections,s=>s.unresolvedClicks)+" 项。");
+ add(pane,"p","听完再做对 "+count(pos,s=>s.strict)+" 项，共同完成 "+after.length+" 项。");
+ if(after.length){
+   const times=p=>["a","b"].map(k=>wait(quantile(after.map(r=>r[k].ms),p))).join(" → ");
+   add(pane,"p","中位等待 "+times(.5)+"，P90 等待 "+times(.9)+"。");
+   const delta=active.strictMs;
+   if(delta)add(pane,"p","成对耗时差中位数 A−B "+signed(delta[0])+" ms，95% 区间 ["+delta.slice(1).join(", ")+"]。");
+ }
+ add(pane,"p",cases.every(c=>c.geometry)?"两侧每题播放前的控件位置摘要均一致。":"本轮未记录控件位置摘要，仅核对初始状态、音频与采样设备。");
  $("scene").replaceChildren(new Option("全部场景",""));
  for(const k of new Set(cases.map(c=>c.kind)))$("scene").add(new Option(scene[k]||k,k));
  $("filter").value="all";$("search").value="";$("order").value="input";
@@ -304,6 +331,7 @@ function activate(i){
 function detail(r){
  $("detailTitle").textContent=r.id+" · "+(scene[r.kind]||r.kind);
  $("origin").textContent="起点　"+describe(r.start,{},true);
+ if(r.pauseIntent)add($("origin"),"p","停顿场景　"+({quote:"仅转述",cancel:"临时撤回",do:"停顿后发出指令",correct:"明确改口",filters:"两个筛选条件",size:"两个卡片尺寸"})[r.pauseIntent]);
  add($("origin"),"p",r.voice+" · 语速参数 "+r.speed+" · "+(r.noise?r.noise+" dB 信噪比":"未加噪声"));
  $("audio").replaceChildren();$("results").replaceChildren();
  r.audio.forEach((id,i)=>{
@@ -325,6 +353,9 @@ function detail(r){
   const s=r[k],section=add($("results"),"section",null,k);
   add(section,"h3",active.desk[j]+" · "+s.status);
   if(ok(s))add(section,"p","各步耗时　"+s.steps.map(v=>wait(v)).join(" / "));
+  if(s.firstActions) add(section,"p","每句首动　"+s.firstActions.map(v=>v==null?"未观察到":(v<0?"提前 ":"尾音后 ")+wait(Math.abs(v))).join(" / "));
+  if(s.wrongChoice)add(section,"p","改口时曾选中其他选项","bad");
+  if(s.unresolvedClicks)add(section,"p","部分点击缺少可核对的标签，未计入附加统计");
   if(s.gaps.length)add(section,"p","实际句间隔　"+s.gaps.map(v=>wait(v)).join(" / "));
   if(s.reason)add(section,"p",s.reason,"bad");
   add(section,"p","实际结果　"+describe(s.final,r.start));
@@ -341,6 +372,9 @@ function show(){
  const kind=$("scene").value,term=$("search").value.toLowerCase().trim(),order=$("order").value;
  const accept={all:()=>true,gain:r=>!ok(r.a)&&ok(r.b),drop:r=>ok(r.a)&&!ok(r.b),fail:r=>!r.negative&&!ok(r.b),slow:r=>diff(r)<0,both:r=>diff(r)!=null,wrong:r=>[r.a.status,r.b.status].includes("误操作"),negative:r=>r.negative};
  accept.over=r=>!r.negative&&!within(r.b);
+ accept.early=r=>early(r.a)||early(r.b);
+ accept.strict=strict;
+ accept.detour=r=>detour(r.a)||detour(r.b);
  const filter=$("filter").value;
  if(filter.startsWith("speech-")){
    const [,side,group]=filter.split("-");

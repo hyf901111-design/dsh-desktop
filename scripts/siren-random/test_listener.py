@@ -11,6 +11,48 @@ import play
 
 
 class Listener(unittest.TestCase):
+    def test_comparison_checks_matching_control_positions_when_available(self):
+        one, two = secrets.token_hex(32), secrets.token_hex(32)
+        self.assertEqual(grade.validate_geometry(one), one)
+        for invalid in (None, 1, "a", one + "\n", "G" * 64, "a" * 63):
+            with self.assertRaises(ValueError):
+                grade.validate_geometry(invalid)
+        a = {"x": {"geometry": one}, "y": {"geometry": two}}
+        grade.same_geometry(a, a)
+        grade.same_geometry({"x": {}}, {"x": {}})
+        for b in [{"x": {"geometry": one}}, {"x": {}, "y": {}},
+                  {"x": {"geometry": two}, "y": {"geometry": two}}]:
+            with self.assertRaises(ValueError):
+                grade.same_geometry(a, b)
+
+    def test_each_turn_starts_with_the_preceding_state_and_click_count(self):
+        start = {"page": "scheduled", "status": "all"}
+        middle = {**start, "clicks": 1, "status": "enabled"}
+        end = {**middle, "clicks": 2, "status": "paused"}
+        clips = [{"start": 0, "tail": 1400}, {"start": 5000, "tail": 6400}]
+        events = [(1319, middle), (5100, middle), (6877, end)]
+        self.assertEqual(grade.first_actions(clips, events, start), [-81, 477])
+        self.assertEqual(grade.first_actions(clips, events[:-1], start), [-81, None])
+        complete = {"status": "完成", "early": False, "firstActions": [0, 45]}
+        self.assertTrue(grade.strict_completion(complete))
+        for part in [{"early": True}, {"wrongChoice": True}, {"unresolvedClicks": True},
+                     {"status": "误操作"}, {"firstActions": [False, None]}, {"firstActions": [130, -1]}]:
+            self.assertFalse(grade.strict_completion({**complete, **part}))
+
+    def test_rejected_choice_and_missing_click_evidence_are_separate_from_the_final_result(self):
+        start = {"page": "plugin", "category": "plugins"}
+        goal = {**start, "category": "skills"}
+        settled = {**goal, "clicks": 1, "clicked": "技能4"}
+        def path(*views):
+            return grade.correction_path(start, goal, list(enumerate(views)))
+
+        self.assertEqual(path(start, settled, settled), {"wrongChoice": False, "unresolvedClicks": False})
+        self.assertEqual(path({**start, "clicks": 1, "clicked": "插件（3）"}, {**settled, "clicks": 2}),
+                         {"wrongChoice": True, "unresolvedClicks": False})
+        self.assertTrue(path({**start, "category": "apps"}, settled)["wrongChoice"])
+        self.assertTrue(path({**settled, "clicked": "…"})["unresolvedClicks"])
+        self.assertTrue(path({**settled, "clicks": 2})["unresolvedClicks"])
+
     def test_claimed_product_and_version_have_to_match_every_clip(self):
         def clip(product="sky", build="1.0-45"):
             return {"listener": {"product": product, "build": build}}
