@@ -19,6 +19,7 @@ import { createWorkHost } from '../../../src/main/quick-command/workspace-host'
 import { WorkspaceRunner } from '../../../src/main/quick-command/workspace'
 import { ledger } from './ledger'
 import { CommandVoice } from '../../../src/main/state/command-voice'
+import { ChoiceAudio } from '../../../src/main/state/choice-audio'
 const qa = __QA_DIR__,
   rev = __REV__
 const identity = resolveDesktopIdentity(app.getPath('appData'), 'notarized', '')
@@ -53,6 +54,17 @@ function event(type: string, value?: any, t = timestamp()) {
   if (recording) events.push({ at: t, type, value })
 }
 // This observer sees only the synthetic trials. It never changes a return value.
+// Display partials can already include text from the hosted recognizer.
+// Record which recognizer actually retracted a prefix, before any UI merge.
+const observe = ChoiceAudio.prototype.observe
+ChoiceAudio.prototype.observe = function (source, text) {
+  const state = this as any
+  const previous = state[source]
+  const blocked = state.blocked
+  const result = observe.call(this, source, text)
+  if (!blocked && state.blocked) event('choice.block', { source, previous, text })
+  return result
+}
 const proto = CommandVoice.prototype
 const review = proto.review,
   detach = proto.detach
@@ -66,6 +78,9 @@ proto.detach = function (...args) {
     correction: !!c.revision,
     veto: c.vetoed,
     blocked: c.choice?.blocked,
+    local: c.choice?.local,
+    retry: c.choice?.retry,
+    pending: !!c.choice?.pendingLabel,
     remote: c.choice?.remote,
     held: c.held,
     proof: !!c.proof,
@@ -286,7 +301,8 @@ async function begin() {
             voiceReady = ev.state === 'recording' || ev.state === 'listening'
             event('speech', ev.state)
           }
-          if (['utterance', 'partial', 'error', 'input-stalled', 'input-incomplete'].includes(ev.type))
+          if (ev.type === 'partial' && ev.source === 'cloud') event('display.hosted', ev.text)
+          else if (['utterance', 'partial', 'error', 'input-stalled', 'input-incomplete'].includes(ev.type))
             event('device.' + ev.type, ev.text || ev.message)
           send(ev, read)
         },
