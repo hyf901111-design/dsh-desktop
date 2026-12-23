@@ -51,6 +51,36 @@ it('binds 当前卡片 to exactly one live selection for size and title and carr
   expect(navigate).not.toHaveBeenCalled()
 })
 
+it('binds a colloquial size request to the checked selection even if a classifier was dropped', async () => {
+  const {board, run} = setup()
+  const phrase = '嘿，把现在这卡片的宽直接改成340像素呗。'
+  const device = '嘿把现在这个卡片的宽直接改成340像素呗'
+  const quick = '哎，快把现在这张组件的高度改成230像素吧。'
+  const paired = '给当前卡片的宽设成335，高设成235吧'
+  for (const text of [phrase, device, quick, paired]) expect(interfaceCandidate(text, 'research'), text).toBe(true)
+  for (const name of ['现在这卡片','这卡片','现在这个卡片','当前卡片']) {
+    board.state.artifacts[0]!.title = name
+    if (name === '当前卡片') await expect(run(paired)).rejects.toThrow()
+    else await expect(run(phrase, device)).rejects.toThrow()
+  }
+  board.state.artifacts[0]!.title = '销售预测'
+  for (const target of [[],['a','b']]) {
+    board.state.selection.selectedNodeIds = target
+    await expect(run(phrase, device)).rejects.toThrow()
+  }
+  board.state.selection.selectedNodeIds = ['b']
+  await expect(run(phrase, device.replace('宽','高'))).rejects.toThrow()
+  await expect(run(paired, paired.replace('235','238'))).rejects.toThrow()
+  await expect(run(phrase, device.replace('现在这个','右下'))).rejects.toThrow()
+  await expect(run(quick.replace('快把','别把'))).rejects.toThrow()
+  await run(phrase,device)
+  await run(quick)
+  expect(board.state.artifacts[1]).toMatchObject({width:340,height:230})
+  await run(paired)
+  expect(board.state.artifacts[1]).toMatchObject({width:335,height:235})
+  expect(board.calls.filter(c=>c.method==='apply').map(c=>c.args.expectedSelection)).toEqual([['b'],['b'],['b']])
+})
+
 it('requires a unique live selection even with an introductory filler and 现在这一张',async()=>{
   const {board,run,model,navigate}=setup()
   const phrase='嗯，把现在这一张卡片的高度调到255像素呗。'

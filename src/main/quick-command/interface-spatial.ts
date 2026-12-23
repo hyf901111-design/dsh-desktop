@@ -289,7 +289,7 @@ export function selectionEcho(primary:string,device:string){
 // “当前卡片” has no positional meaning. It can only refer to the
 // single selected node, never the first result or the last edit.
 export function currentCard(view: CanvasInspection, address: string) {
-  const part = /^(?:[嗯哎哦诶][，,]?)?(?:请你?|麻烦你?|给我|帮我|替我|先|再|把|将){0,6}((当前|现在)的?(这[一1]?[张个块])?)(卡片|卡块|组件)的?$/u.exec(address)
+  const part = /^(?:[嗯哎哦诶嘿][，,]?)?(?:请你?|麻烦你?|给我|帮我|替我|先|再|快点?|赶紧|马上|把|将|给(?=当前|现在)){0,6}((当前|现在)的?(这(?:[一1]?[张个块])?)?)(卡片|卡块|组件)的?$/u.exec(address)
   if (!part) return
   if (part[2] === '现在' && !part[3]) return
   const names = new Set([part[1]!, part[2]!, part[1]! + part[4], part[2]! + part[4]])
@@ -314,10 +314,10 @@ export function sharedGeometry(view:CanvasInspection,raw:string,resolve:Resolve,
   const text=raw.normalize('NFKC').replace(/\s+/gu,'').replace(/[。!]+$/u,'')
     .replace(/^(?:[嗯哎哦诶],?)?(?:请你?|麻烦你?|帮我|给我|替我|再|先|把|将|看板上|画布上|一起|同时|,){0,7}/u,'')
     .replace(/(?:就好|就行|哈|吧|呗|谢谢|啊|啦|呀|哦){0,2}$/u,'')
-  const split=text.search(/[宽高]度?(?=(?:都|一起|同时|分别|均)?(?:改|设|调|变|[0-9一二三四五六七八九十两]))/u)
+  const split=text.search(/[宽高]度?(?=(?:都|一起|同时|分别|均|直接(?=[改设调变]))?(?:改|设|调|变|[0-9一二三四五六七八九十两]))/u)
   if(split<0)return
   const prefix=text.slice(0,split)
-  const values=text.slice(split).replace(/^([宽高]度?)(?:都|一起|同时|均)/u,'$1')
+  const values=text.slice(split).replace(/^([宽高]度?)(?:都|一起|同时|均|直接(?=[改设调变]))/u,'$1')
   const address=prefix.replace(/^(?:改变|调整?|设置?|修改)(?:一下)?(?:把|将)?/u,'')
     .replace(/(?:的|,)?(?:都|均|一起|同时)?(?:调整?|改|设置?|变)?(?:为|成|到)?[,。]?$/u,'')
   const selected=/^(?:当前|现在|已经|已|正|我|被|手动|刚刚?){0,4}(选中|圈选)(?:的)?(?:那|这)?([一二两三四五六1-6]?)(?:张|块|个|项)?(?:卡片|卡块|组件|卡)?$/u.exec(address)
@@ -331,7 +331,9 @@ export function sharedGeometry(view:CanvasInspection,raw:string,resolve:Resolve,
   if(view.nodes.some(n=>n.title&&n.title.replace(/\s+/gu,'')===address))throw Error(wrong)
   const selection=selected?[...view.selectedIds]:current?.selection
   const cards=current?.matches??(selection?view.nodes.filter(n=>selection.includes(n.id)):subjects.map(s=>resolve(s.slice(0,2))))
-  const expected=selected?(selected[2]?spokenOrdinal(selected[2]):1):count?spokenOrdinal(count[1]!):subjects.length
+  // A comma after an interjection can remain in the address. Once the
+  // entire address is a singular reference, it never counts as a list.
+  const expected=current?1:selected?(selected[2]?spokenOrdinal(selected[2]):1):count?spokenOrdinal(count[1]!):subjects.length
   if(!cards.length||cards.length!==expected||selection&&cards.length!==selection.length||new Set(cards.map(c=>c.id)).size!==expected)throw Error(wrong)
   const updates=cards.map(card=>{
     const m=measure(card,values,confirmed,dimension)
