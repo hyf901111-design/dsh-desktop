@@ -547,6 +547,33 @@ it('never consumes an incomplete second final as permission for the shorter loca
   } finally { t.c.dispose() }
 })
 
+it('requires the requested list option itself in the current panel before a short switch can race',()=>{
+  const live=new ClientLive()
+  live.setActive(true)
+  const binding={mode:'scheduled',ownerAccountId:'a',sessionId:'s',generation:'1'}
+  const client=new ClientInterface(vi.fn(),vi.fn(),()=>true,undefined,{current:()=>binding,acquire:vi.fn(),run:vi.fn()},live)
+  let serial=0
+  for(const [mode,name,text] of [
+    ['scheduled','status.paused','然后筛选已暂停的任务'],['scheduled','status.enabled','帮我只看已开启的任务'],
+    ['integrations','category.skills','现在切到技能标签'],['knowledge','library.files','现在切到文件资料'],
+    ['knowledge','library.memory','再切到经验记忆']
+  ] as const){
+    const item={area:'center',name} as const
+    binding.mode=mode
+    live.receive({serial:++serial,changed:['controls'],targets:[item]})
+    expect(client.visibleChoice(text),text).toBe(live.sequence)
+    for(const bad of ['先别'+text,text+'吗',text+'，算了',text+'然后搜索书籍',text+'并清空搜索框','我只是念'+text])
+      expect(client.visibleChoice(bad),bad).toBeUndefined()
+    binding.mode=mode==='scheduled'?'knowledge':'scheduled'
+    expect(client.visibleChoice(text),text).toBeUndefined()
+    binding.mode=mode
+    for(const targets of [[item,item],[{...item,area:'right' as const}],[{area:'center',name:'status.all'} as const],[]]){
+      live.receive({serial:++serial,changed:['controls'],targets})
+      expect(client.visibleChoice(text),text).toBeUndefined()
+    }
+  }
+})
+
 it('binds a literal search reset only to one visible list search box, with no other changes', () => {
   const live = new ClientLive()
   live.setActive(true)

@@ -50,6 +50,25 @@ async function fixture(surface = 'scheduled') {
   return { page, state, run, probe, navigate, ui, interpret }
 }
 
+it.each([
+  ['knowledge','library','再切到经验记忆','memory','现在切到文件资料','files'],
+  ['scheduled','status','然后筛选已暂停的任务','paused','帮我只看已开启的任务','enabled'],
+  ['integrations','category','现在切到技能标签','skills','切换到应用标签页','apps'],
+] as const)('keeps short public switches within the mounted %s page',async(surface,field,a,x,b,y)=>{
+  const {page,run,probe,navigate,interpret,state}=await fixture(surface)
+  try{
+    await run(a,a)
+    expect((await probe({})).selected?.[field]).toBe(x)
+    await run(a,b).catch(()=>{})
+    expect((await probe({})).selected?.[field]).toBe(x)
+    await run(b,b)
+    expect((await probe({})).selected?.[field]).toBe(y)
+    expect(navigate).not.toHaveBeenCalled()
+    expect(interpret).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it('can act on a previously explained task tab without touching the task or editor', async () => {
   const { page, run, state, interpret } = await fixture()
   try {

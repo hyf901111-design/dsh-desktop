@@ -25,7 +25,7 @@ import { interfaceFacts, interfaceFields, type InterfaceChange, type InterfaceFa
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
 import { activateControl, controlIntent, railDestination, streamChoicePrefix } from './interface-activation'
 import { fixedCategory, fixedTaskFilters } from './choice-confirmation'
-import { fixedSearchReset } from './interface-form'
+import { fixedSearchReset, visibleListSwitch } from './interface-form'
 import type { GuideSlot } from '../../shared/command-guide'
 import { applyPointedChoice } from './interface-point'
 import { guideIntent, guideReference } from './guide-intent'
@@ -203,8 +203,8 @@ export class ClientInterface {
     if (!field) return
     if (fixedSearchReset(text, mode))
       return scene.targets.filter(t => t.area === 'center' && t.name === 'query').length === 1 ? scene.sequence : undefined
-    const category = mode === 'integrations' && fixedCategory(text)
-    if (category) return scene.targets.filter(t=>t.area==='center' && t.name===category).length===1 ? scene.sequence : undefined
+    const option = visibleListSwitch(text,mode) ?? (mode === 'integrations' && fixedCategory(text))
+    if (option) return scene.targets.filter(t=>t.area==='center' && t.name===option).length===1 ? scene.sequence : undefined
     if (mode === 'scheduled' && fixedTaskFilters(text) &&
         scene.targets.filter(t => t.area === 'center' && t.name === 'status.all').length === 1) return scene.sequence
     const choice = controlIntent(text)

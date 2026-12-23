@@ -488,6 +488,26 @@ export function unsupportedFileSource(raw: string) {
   return '文件来源可选' + Object.values(knowledgeSources).join('、') + '，当前筛选和排序已保留'
 }
 
+// These short forms omit the field name. They may use the local pair
+// only with the exact option visible on the already selected page. The
+// original utterance still has to pass the normal UI planner on commit.
+export function visibleListSwitch(raw: string, mode?: string) {
+  if (raw.length > 48 || /[\r\n?？]/u.test(raw)) return
+  const field = mode === 'scheduled' ? 'status' : mode === 'knowledge' ? 'library' :
+    mode === 'integrations' ? 'category' : undefined
+  if (!field) return
+  const body = raw.normalize('NFKC').replace(/ /gu,'')
+    .replace(/^(?:(?:请你?|帮我|替我|给我|麻烦你?|先|再|然后|现在|接着|接下来|顺手),?){0,4}/u,'')
+    .replace(/[。.!]$/u,'')
+  const target = /^(?:切换?到|切回|换到)(.+)$/u.exec(body)?.[1]
+  const status = field === 'status' && /^(?:筛选|只看)(.+)的任务$/u.exec(body)?.[1]
+  if (!target && !status) return
+  for (const [id,label] of Object.entries(interfaceFields[field])) {
+    if (id === 'all') continue
+    if (status === label || target === label || target === label + '标签' || target === label + '标签页') return field + '.' + id
+  }
+}
+
 // Within the plugin center a switch can name the tab without saying
 // 分类. An explicit launch, location or page name still belongs to navigation.
 export function categorySwitch(raw: string) {

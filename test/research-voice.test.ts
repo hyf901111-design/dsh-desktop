@@ -815,6 +815,34 @@ describe('Siren choice corroboration', () => {
     } finally {f.panel.dispose()}
   })
 
+  it.each([
+    ['knowledge','现在切到文件资料'],['knowledge','再切到经验记忆'],
+    ['integrations','现在切到技能标签'],['scheduled','然后筛选已暂停的任务'],
+  ])('races only a visible and corroborated switch in %s for %s',async(mode,words)=>{
+    for(const scenario of ['confirmed','missing','moved','different','withdrawn']){
+      let scene=scenario==='missing'?undefined:3
+      const {binding,say,f,run,reader,control,editor}=pairedCapture(async()=>{
+        if(scenario==='moved') scene=4
+        return scenario==='different'?words+'再清空搜索框':words
+      },()=>scene)
+      try{
+        binding.mode=mode
+        const first=say(words,[scenario==='withdrawn'?words+'算了':words.slice(0,-1)])
+        if(scenario==='confirmed'){
+          await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:400})
+          expect(run.mock.lastCall?.[0]).toMatchObject({text:words,local:words,binding,readOnly:false})
+          expect(first.signal.aborted).toBe(true)
+          expect(f.draw.mock.lastCall?.[0]).toMatchObject({recognition:'paired'})
+        }else{
+          await new Promise(resolve=>setTimeout(resolve,65))
+          if(scenario==='missing')expect(reader.decode).not.toHaveBeenCalled()
+          expect(run,scenario).not.toHaveBeenCalled()
+          first.receive({type:'final',text:'算了'})
+        }
+        for(const action of [control,editor,f.run])expect(action).not.toHaveBeenCalled()
+      }finally{f.panel.dispose()}
+    }
+  })
   it.each(['麻烦你清空搜索框里的字','现在把搜索关键字清掉','请清除当前搜索词'])(
     'only accelerates a literal search reset on an unchanged visible list and matching local finals %s', async words => {
     for(const state of ['scheduled','integrations','note','hidden','stale','changed','withdrawn']) {
