@@ -74,6 +74,40 @@ it('keeps a complete spoken card name literal even when the name contains a dire
   expect(board.state.artifacts[1]).toMatchObject({id:'b',width:320})
   expect(model).not.toHaveBeenCalled()
 })
+it('accepts an isolated recognizer pause within a named card only with a full literal witness', async () => {
+  const {board,run,model} = setup()
+  const start = structuredClone(board.state.artifacts)
+  const words = '把名叫。门店。客流的卡片宽度改成305像素。'
+  const witness = '把名叫门店客流的卡片宽度改成三百零五像素'
+  await run(words, witness)
+  expect(board.state.artifacts).toEqual(start.map(n => n.id === 'a' ? {...n,width:305} : n))
+  await run('将名为上周汇总的组件高度设为185像素', '将名为上周。汇总的组件高度设为185像素')
+  expect(board.state.artifacts[2]).toMatchObject({height:185})
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
+  expect(model).not.toHaveBeenCalled()
+})
+
+it('never folds a literal punctuation collision, quote, numeric break or competing edit into a name', async () => {
+  const first = '把名叫门店。客流的卡片宽度改成305像素'
+  const witness = first.replace('。','')
+  for (const alias of ['门店。客流','门店，客流','门店.客流','名叫门店。客流','门店。客流的卡片','退货原因']) {
+    const {board,run} = setup()
+    board.state.artifacts[1]!.title = alias
+    const before = structuredClone(board.state.artifacts)
+    const invalid = [first.replace('305','315'), first.replace('305','3。05'), first.replace('。','。。'),
+      first.replace('客流','客留'), first.replace('门店。客流','“门店。客流”'), first + '然后动一下右边',
+      first.replace('。','不要。'), first.replace('。','。请把')]
+    if (alias !== '退货原因') invalid.push(first)
+    for (const other of invalid) {
+      await run(other, witness).catch(() => {})
+      await run(witness, other).catch(() => {})
+      expect(board.state.artifacts, alias + other).toEqual(before)
+    }
+    await run(first, first.replace('。','').replace('门','门。')).catch(() => {})
+    expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(0)
+  }
+})
+
 it('does not shorten named cards, ignore a conflicting qualifier or guess a homophone',async()=>{
   for(const extra of ['门店客流','名叫门店客流','门店客流的卡片']){
     const {board,run}=setup()

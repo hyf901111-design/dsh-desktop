@@ -105,6 +105,32 @@ function reference(s:string) {
 // literal address. Otherwise a longer title starting with 名叫 could
 // capture the update before the property planner ever saw it.
 const namedAddress = /^(?:请你?|麻烦你?|帮我|替我|先|给我|把|将){0,5}(名叫|名称叫|名字叫|名为|题为|标题(?:叫|为|是)|叫做)(.{2,72}?)(的|[这那]一?[张块个])(卡片|组件)的?$/u
+// A recognizer may segment a title into short sentences. Only reconcile
+// an explicit, single dimension request against a literal second address.
+// Keep each measurement intact for the ordinary two-plan comparison.
+function pairedNamedSize(view: Board, a: string, b: string) {
+  const subject = (s: string) =>
+    /^(.{2,102}?(?:卡片|组件)的?)[宽高]度?(?:改|设置?|调整?)(?:为|成|到)[1-9一二两三四五六七八九十百][\d一二两三四五六七八九十百千零]{0,9}(?:像素|px)?[。！!]?$/iu.exec(s)?.[1]
+  const left = subject(a), right = subject(b)
+  if (!left || !right || !/[。，,]/u.test(left + right)) return
+  const fold = (s: string) => s.replace(/[。，,]/gu, '')
+  const [plain, noisy] = left === fold(left) ? [left, right] : [right, left]
+  if (fold(noisy) !== plain || !namedAddress.test(plain)) return
+  const parts = namedAddress.exec(noisy)
+  if (!parts) return
+  const title = parts[2]!
+  if (!/^[。，,]?\p{Script=Han}+(?:[。，,]\p{Script=Han}+){0,2}$/u.test(title)) throw Error(unique)
+  const name = fold(title)
+  const intro = parts[1]!, end = parts[3]! + parts[4]!
+  const alternatives = [name, intro + name, name + end, intro + name + end]
+  for (const node of view.nodes) {
+    if (!node.title) continue
+    const literal = normal(node.title)
+    if (literal !== name && alternatives.includes(literal.replace(/[.。,]/gu, ''))) throw Error(unique)
+  }
+  return [plain + a.slice(left.length), plain + b.slice(right.length)] as const
+}
+
 function namedCard(view:Board, address:string) {
   const named = namedAddress.exec(address)
   if (!named) return
@@ -559,8 +585,8 @@ export class BoardControls {
   forgetTarget(){this.lastEdit=undefined;this.focus=undefined}
   leave(){this.forgetTarget();this.history.clear();this.previous=undefined}
   async run(lease:WorkLease,request:InterfaceCommand,signal:AbortSignal) {
-    const {binding,text}=request
-    let {local}=request
+    const {binding}=request
+    let {text,local}=request
     if(!binding||binding.mode!=='research'||!lease.capabilities.has('canvas.inspect'))throw Error('当前画布不可用')
     const before=await inspect(lease)
     signal.throwIfAborted()
@@ -573,6 +599,8 @@ export class BoardControls {
       focus.revision === before.revision &&
       Date.now() - focus.at < 30_000 &&
       isDeepStrictEqual(focus.selection, before.selectedIds)
+    const reconciled = local && pairedNamedSize(before, text, local)
+    if (reconciled) [text, local] = reconciled
     const namedProperty = (value:string) => {
       const subject = /^(.+?(?:卡片|组件)的?)(?=(?:主?标题|名字|名称|宽度?|高度?)(?:给我|帮我|直接|刚好|准确地?)?(?:改|更改|调|换|设|变|替换|修改))/u.exec(value.replace(/[\s，,]/gu,''))?.[1]
       return subject ? namedCard(before,subject) : undefined
