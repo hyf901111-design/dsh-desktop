@@ -80,7 +80,30 @@ function leftShortcut(text: string) {
   if (heading) return { page: heading[1]!, tail: source.slice(heading[0].length), polite }
 }
 
+// A page-qualified tab is owned by that list, even when the current
+// window also has a right-hand tab strip. Resolve *both* public names
+// before moving. A mismatched label is a refusal, never page-only.
+const tabPage = '(知识库|定时任务|计划任务|插件中心)(?:里(?:面)?|中)?的?'
+const tabNames = [interfaceFields.status, interfaceFields.category, interfaceFields.library].flatMap(v => Object.values(v))
+const tabRole = '(' + tabNames.join('|') + ')(?:[这那]个)?(标签页?|页签|选项卡|分类)'
+const tabRequest = new RegExp('^(?:把|将)?' + tabPage + tabRole + '(?:调出来|翻出来|打开|切出来)$', 'u')
+const showTab = new RegExp('^(?:打开|切换?到|去|进入|转到|调出)' + tabPage +
+  '(?:[，,]?(?:然后|再)?(?:帮我|给我)?(?:瞧瞧|看看|看一下))?' + tabRole + '$', 'u')
+function namedPageTab(raw: string): Selection | null | undefined {
+  if (raw.length > 54 || !/(?:标签|页签|选项卡|分类)/u.test(raw) || /[?？\r\n]/u.test(raw)) return
+  const body = raw.replace(/ /gu,'').replace(/mcp/giu,'MCP').replace(/[。.!！]$/u,'').replace(/[呗吧嘛呀]$/u,'')
+    .replace(/^(?:(?:嗯|哎|嘿|诶|请你?|麻烦你?|帮我|给我|快点?|立刻|赶紧|马上|立马|先|现在)[，,]?){0,5}/u,'')
+  const match = tabRequest.exec(body) ?? showTab.exec(body)
+  if (!match) return
+  const go = match[1] === '知识库' ? 'knowledge' : match[1] === '插件中心' ? 'plugin' : 'scheduled'
+  const field = go === 'knowledge' ? 'library' : go === 'plugin' ? 'category' : 'status'
+  if (match[3] === '分类' && field !== 'category') return null
+  const value = Object.entries(interfaceFields[field]).find(([,name]) => name === match[2])?.[0]
+  return value ? {go, change:{field, value} as InterfaceChange} : null
+}
+
 export function sequenceCandidate(raw: string) {
+  if (namedPageTab(raw) !== undefined) return true
   if (searchWithin(raw)) return true
   if (raw.length > 160 || !select.test(raw)) return false
   if (leftShortcut(raw)) return true
@@ -307,6 +330,12 @@ export function disputedTabSearch(device: string, hosted: string) {
 // Undefined means the ordinary planner owns this phrase. Once either
 // transcript describes a sequence, never drop back to a partial plan.
 export function choiceSequence(text: string, local?: string): Sequence | undefined {
+  const tab = namedPageTab(text), other = local === undefined ? tab : namedPageTab(local)
+  if (tab !== undefined || other !== undefined) {
+    if (!tab || !other || tab.go !== other.go || tab.change.value !== other.change.value)
+      throw Error('没有听清同一页面和标签，未切换')
+    return tab
+  }
   const inside = searchWithin(text)
   const witness = local ? searchWithin(local) : undefined
   if (inside || witness) {

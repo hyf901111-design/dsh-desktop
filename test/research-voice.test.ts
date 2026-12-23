@@ -750,6 +750,8 @@ describe('Siren choice corroboration', () => {
     ['请查一下今日简报','请查一下今日简报。'],
     ['在当前列表里收周报','在当前列表里搜周报。'],
     ['删掉搜索内容','删掉搜索内容。'],
+    ['立马把知识库的经验记忆标签翻出来','立马把知识库的经验记忆标签翻出来。'],
+    ['快去插件中心给我瞧瞧技能分类吧','快去插件中心，给我瞧瞧技能分类吧。'],
   ])('routes a conversational lookup for final, scoped verification only: %s',async(local,hosted)=>{
     const {f,say,run,editor,control}=pairedCapture(async()=>undefined)
     try {

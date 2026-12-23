@@ -71,6 +71,32 @@ it('uses the exact visible choice instead of expanding a click into a row operat
   } finally { await page.close() }
 })
 
+it('opens a colloquially named tab only under its explicit owning page', async () => {
+  const { page, run, state, probe, navigate, interpret } = await fixture('scheduled')
+  try {
+    await run('立马帮我把知识库的经验记忆标签翻出来。','帮我把知识库里面的经验记忆标签翻出来')
+    expect((await probe({})).selected?.library).toBe('memory')
+    await run('哎，快去插件中心，给我瞧瞧应用那个分类吧')
+    expect((await probe({})).selected?.category).toBe('apps')
+    await run('帮我切到定时任务里的已暂停标签页')
+    expect((await state()).filter).toBe('paused')
+    expect(navigate.mock.calls.filter(([v]) => typeof v === 'string').map(([v]) => v))
+      .toEqual(['knowledge','plugin','scheduled'])
+    const count=navigate.mock.calls.length
+    const phrase='快把插件中心的技能分类调出来'
+    for(const other of [
+      '快把插件中心的应用分类调出来','快把知识库的技能分类调出来','切到插件中心',
+      phrase+'再搜合同',phrase+'吗？',phrase+'还是算了','同事说'+phrase,'不要'+phrase,
+      '快把插件中心的技能分类里的第二个调出来','快把插件中心的技能分类删掉',
+    ]) await expect(run(phrase,other),other).rejects.toThrow()
+    await expect(run('把知识库的技能分类调出来')).rejects.toThrow()
+    await expect(run('去插件中心看看经验记忆标签')).rejects.toThrow()
+    expect(navigate).toHaveBeenCalledTimes(count)
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+    expect(interpret).not.toHaveBeenCalled()
+  } finally {await page.close()}
+})
+
 it('binds each choice to the requested destination, even if the old page is showing a different tab', async () => {
   const { page, run, state, probe, navigate, interpret } = await fixture('integrations')
   try {
