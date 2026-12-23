@@ -358,6 +358,15 @@ export function disputedTabSearch(device: string, hosted: string) {
 export function choiceSequence(text: string, local?: string): Sequence | undefined {
   const tab = namedPageTab(text), other = local === undefined ? tab : namedPageTab(local)
   if (tab !== undefined || other !== undefined) {
+    // The exact fast-path grammar also owns ordinary page + click
+    // phrases. Preserve the two-final check for one page homophone
+    // without accepting a mismatched page/slot or changing a verb.
+    if (local && (tab === undefined || other === undefined)) {
+      const exact = tab ?? other
+      const pair = tab ? corroboratedPage(text, local) : other ? corroboratedPage(local, text) : undefined
+      if (exact && pair && exact.go === pair.go && exact.change.field === pair.change.field &&
+          exact.change.value === pair.change.value) return exact
+    }
     if (!tab || !other || tab.go !== other.go || tab.change.value !== other.change.value)
       throw Error('没有听清同一页面和标签，未切换')
     return tab
