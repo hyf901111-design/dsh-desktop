@@ -1,6 +1,6 @@
 import { plainListTerm } from './interface-batch'
-import { safeInterfaceQuery, type InterfaceChange, type InterfaceSnapshot } from '../../shared/command-interface'
-import { searchLiteral, splitReadback } from './interface-clauses'
+import { interfaceFields, safeInterfaceQuery, type InterfaceChange, type InterfaceSnapshot } from '../../shared/command-interface'
+import { resultComplement, searchLiteral, splitReadback } from './interface-clauses'
 import { syllables } from './interface-sounds'
 
 type Scope = 'scheduled' | 'integrations' | 'knowledge'
@@ -147,6 +147,7 @@ function lookupWords(words: string) {
   const hit = /^((?:(?:请你?|麻烦你?|帮我|给我|替我|先|再|就)[，,]?){0,4}(在(?:当前|这个|(?:插件中心|定时任务)的?)?列表(?:里|中|上)?[，,]?(?:直接|现在|马上)?)?)(查一下|搜索|搜一搜|[搜收])([a-zA-Z0-9\p{Script=Han}]{2,28})$/u.exec(words)
   if (!hit || (!hit[2] && hit[3] !== '查一下')) return
   const term = hit[4]!
+  if (resultComplement.test(term)) return
   if (!plainListTerm(term) || /^(?:一[下搜]|下|索|起|到|藏)|状态|情况|多少|哪些|是否|有没有|几[条个项]|哪个|怎么|什么|权限|谁|来源|总数|作者|版本|如何|密码|个人|等|开启|关闭|停|算了|还是|不|撤|取消|删除|改名|安装|更新|查看|需要|可以|启用|输入|清空|提交|点击|给我|帮我|发送|支付|[吧吗呢啊哈呗呀嘛]$/u.test(term)) return
   if (hit[3] === '收' && /^[集录存纳取款货件发回]/u.test(term)) return
   const scope = hit[2]?.includes('插件中心') ? 'integrations' : hit[2]?.includes('定时任务') ? 'scheduled' : undefined
@@ -171,7 +172,34 @@ function scopedTerm(view: InterfaceSnapshot, prefix: string, term: string) {
   return tokens.containing(at)?.index === at && (end === name.length || tokens.containing(end)?.index === end)
 }
 
+// In “把 X 搜出来” the literal comes first. A repeated search verb
+// after a named category reinforces the request, never supplies a new
+// keyword or permission to switch categories. Require an existing title
+// for this less explicit form, plus the other complete hearing.
+function precedingTerm(raw: string) {
+  if (raw.length > 70 || /[\r\n?？]/u.test(raw) || !raw.includes('出来')) return
+  const phrase = raw.replace(/[。!！]$/u,'')
+  const end = /[，,]?(?:赶紧|马上|直接|现在|立刻|速速)?(?:帮我|给我|替我)?(?:搜(?:索|一搜)?|查找)出来(?:吧|呗|就行|就好)?$/u.exec(phrase)
+  if (!end) return
+  const head = phrase.slice(0,end.index)
+  const match = /^(?:请你?|帮我|替我|给我|麻烦你?|再|先){0,3}(把|将|在)(?:((技能|插件|应用|MCP)分[类别][里中内]|(?:当前|这个)?列表[里中内])(?:找找?|查找|搜(?:索|一搜)?|把))?([a-zA-Z0-9\p{Script=Han}]{2,24})$/u.exec(head)
+  if (!match || (match[1] === '在' && !match[2])) return
+  const term = match[4]!
+  if (!plainListTerm(term) || /[我你他她谁哪这那它把将问说没不别]|刚才|以前|之前|现在|全部|所有|当前|列表|分类|找到|出来|怎么|看|确认|算了|帮忙|赶紧|取消|等等|删除|执行|发送|提交|安装|密码|还是|的时候|假如|如果|可以|需要/u.test(term)) return
+  const owner = match[3]
+  const category = Object.entries(interfaceFields.category).find(([,label]) => owner === label)?.[0]
+  return { term, category, key:phrase.replace(/[，,]/gu,'') }
+}
+
 function checkedLookup(a: string, b: string | undefined, view: InterfaceSnapshot): InterfaceChange[] | undefined {
+  const front = precedingTerm(a), witness = b && precedingTerm(b)
+  if (front || witness) {
+    if (!front || !witness || front.key !== witness.key || front.term !== witness.term ||
+        (front.category && (view.surface !== 'integrations' || view.selected?.category !== front.category)) ||
+        !view.fields.search || view.busy || !view.groups?.results?.names.some(title => title.includes(front.term)))
+      throw Error(invalid)
+    return [{field:'search', value:front.term}]
+  }
   const first = listLookup(a)
   const other = b === undefined ? first : listLookup(b)
   if (!first && !other) return

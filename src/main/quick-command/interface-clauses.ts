@@ -1,5 +1,6 @@
 // A dictated literal may not be respelled from visible names.
 export const explicitSearch = /[“”‘’「」"'《》]|原样|逐字|字面|就搜|一字不差|精确/u
+export const resultComplement = /^出来(?:吧|呗|一下|就好|就行)?$/u
 
 // Parse the observation requested after a command separately from the
 // command itself. A report never authorizes a second edit. ASR may remove
@@ -47,6 +48,7 @@ export function searchLiteral(raw: string) {
   if (!start) return
   const body = searchTail(text.slice(start[0].length)).replace(/^[，,。:：]/u, '')
   const explicit = /^(?:[“「‘"'])(.{1,60})(?:[”」’"'])$/u.exec(body)
+  if (resultComplement.test(body)) return
   const containment =
     /^(?:(?:名字|名称|标题|文件名)(?:里|中|上|里面)?)?(?:含有?|包含|带(?:着|有)?|有)(.+?)的(?:那[些几]|这[些几])?(?:项目|条目|(?:定时)?任务|文件|插件|技能|应用|结果)?(?:给我|就好|就行)?$/u.exec(
       body,

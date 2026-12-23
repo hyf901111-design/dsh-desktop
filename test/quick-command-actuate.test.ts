@@ -1111,6 +1111,39 @@ it('checks a fronted list predicate against the explicit search clause in both r
   } finally {await page.close()}
 })
 
+it('binds a preposed term to the current list and never searches for the result complement',async()=>{
+  const {page,run,probe,navigate,state}=await fixture('integrations')
+  const query=page.locator('.ig-search input[name=query]')
+  const phrase='把技能分类里找手册，速速给我搜出来。'
+  const peer='把技能分类里找手册速速给我搜出来'
+  try{
+    await run(phrase,peer).catch(()=>{})
+    expect(await query.inputValue()).toBe('')
+    expect(navigate).not.toHaveBeenCalled()
+    await run('切到技能')
+    expect((await probe({})).selected?.category).toBe('skills')
+    for(const [x,y] of [[phrase,peer.replace('技能','应用')],[phrase,peer.replace('手册','翻译')],
+      [phrase,peer+'吗'],[phrase,peer+'算了'],[phrase,'有人说'+peer],[phrase,'给我搜出来'],
+      ...['帮我搜出来','把那个搜出来','在列表里搜出来','把没有的文字搜出来','把手册和翻译搜出来','把找手册搜出来',
+        '把技能分类里找手册，先别给我搜出来','点应用再搜出来'].map(t=>[t,t])]){
+      await run(x!,y!).catch(()=>{})
+      expect(await query.inputValue(),y).toBe('')
+      expect((await probe({})).selected?.category).toBe('skills')
+    }
+    await run(phrase,peer)
+    expect(await query.inputValue()).toBe('手册')
+    await run('清空搜索框')
+    await run('把翻译搜出来吧')
+    expect(await query.inputValue()).toBe('翻译')
+    await run('搜索“出来”')
+    expect(await query.inputValue()).toBe('出来')
+    await run('清空搜索框')
+    await run('搜索出来这两个字')
+    expect(await query.inputValue()).toBe('出来')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
 it('corroborates a scoped search verb without inventing a scope or rewriting a word', async()=>{
   const {page,run,probe,navigate,state}=await fixture('integrations')
   const text='请在这个列表里搜日历'

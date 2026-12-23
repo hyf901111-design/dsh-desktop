@@ -5,6 +5,7 @@ import { plainListTerm } from './interface-batch'
 import { literalFilter } from './interface-form'
 import { sameLabel } from './interface-sounds'
 import { disputedListSearch } from './interface-search'
+import { resultComplement } from './interface-clauses'
 
 type Target = 'scheduled' | 'plugin' | 'knowledge'
 type Selection = { go?: Target; change: InterfaceChange }
@@ -219,7 +220,8 @@ function clauses(raw: string) {
   let query: string | undefined
   if (find) {
     query = text.slice(find.index + find[0].length).trim()
-    if (query === '下' || !plainListTerm(query) || extra.test(query) || /停一下|先别|别动|算了/u.test(query)) return
+    if (query === '下' || resultComplement.test(query) ||
+        !plainListTerm(query) || extra.test(query) || /停一下|先别|别动|算了/u.test(query)) return
     if (/列表[里中内]找/u.test(find[0]) &&
       (!clearPoliteQuery(query) || /^(?:到|出|下|不到)|[里中]的|第.{1,3}[条项个]|前.{1,3}[条项个]/u.test(query))) return
     if (find[0].includes('查一下') && (query.length < 2 || inquiry.test(query))) return

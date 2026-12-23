@@ -33,6 +33,10 @@ export function extractQuery(text:string){
   // Discard a discourse particle only after an explicit literal delimiter.
   text=text.replace(/(这个词|这组词|[一二三四五六七八九两1-9俩]个?字|[”’」》"'])[，,]?(?:哈|啊|呀|呗|吧|哦)[。!！]*$/u,'$1')
   if(/(?:这?[一二三四五六七八九两1-9]个?|俩)字(?:就行了?|就好|即可|吧|啊)?[。!！]*$/u.test(text))return countedQuery(text)
+  // 出来 completes the verb. An unscoped fragment must not overwrite
+  // the search field. Quoted words and explicit counts remain literal.
+  if (/(?:搜(?:索|一搜)?|查找)出来(?:吧|呗|一下|就好|就行)?[。!！]?$/u.test(text) &&
+      !/(?:输入|填入|写入|搜索词|关键词|关键字)/u.test(text)) return
   // An unclear widget label is not part of a keyword. Named widgets
   // with a dictation verb are validated as a whole by resolveControl.
   if (/(?:搜索|查找|检索)(?:[栏框]|[蓝兰拦矿旷筐](?:里|内|中|填|输|书|写|搜|查|茶))|(?:过滤|筛选?)(?:一下|下)/u.test(text))return
