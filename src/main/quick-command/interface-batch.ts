@@ -437,6 +437,18 @@ function visibleSearch(raw: string, other: string, steps: Atom[], view?: Interfa
 
 function combine(raw: string, local: string | undefined, surface: string, view?: InterfaceSnapshot): Cell[] | undefined {
   if (local && surface === 'scheduled') {
+    // A field-specific "全部" must bind to its own selector. If both
+    // readings fully assigned two literal fields, avoid splitting at
+    // the next 类型 or interpreting everything as a collective reset.
+    const pair = literalTaskAssignments(raw)
+    if (pair?.length === 2) {
+      const other = literalTaskAssignments(local)
+      if (other) {
+        if (other.length !== 2 ||
+            pair.some((cell,i) => cell.field !== other[i]?.field || cell.id !== other[i]?.id)) throw Error(noScope)
+        return pair
+      }
+    }
     const first = politeAssignments(raw), second = politeAssignments(local)
     if (first || second) {
       if (!first || !second || first.length !== second.length ||

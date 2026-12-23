@@ -1033,6 +1033,29 @@ it('corroborates a scoped search verb without inventing a scope or rewriting a w
   }finally{await page.close()}
 })
 
+it('applies both independently named task fields even when all can refer to either selector', async () => {
+  const {page,run,probe,navigate,state}=await fixture('scheduled')
+  try {
+    const command='状态就设为全部，然后类型换成组件任务'
+    await run('状态设为已暂停')
+    await run('类型选择全局任务')
+    const before=(await probe({})).selected
+    expect(before).toMatchObject({status:'paused',type:'global'})
+    for (const alt of [command.replace('组件任务','全局任务'),command.replace('状态','类型'),
+      command.replace('类型换成','状态换成'),command+'接着点击第一项',command.replace('全部','全部类型'),
+      command.replace('组件任务','已完成'),command+'不对，取消']) {
+      await run(command,alt).catch(()=>{})
+      expect((await probe({})).selected,alt).toEqual(before)
+    }
+    await run(command,command.replace('，',''))
+    expect((await probe({})).selected).toMatchObject({status:'all',type:'component'})
+    await run('把类型就改成全部类型，然后状态调整到已开启','把类型就改成全部类型然后状态调整到已开启')
+    expect((await probe({})).selected).toMatchObject({status:'enabled',type:'all'})
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
 it('allows a speech boundary after the switch verb but never inside the search term', async () => {
   const {page,run,probe,navigate,state} = await fixture()
   try {
