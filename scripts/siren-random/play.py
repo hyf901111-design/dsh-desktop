@@ -68,6 +68,11 @@ def workspace(root, bundle):
                         print(line.strip(), flush=True)
                     if line.startswith("QA " + label):
                         return line
+                    # The client can stop safely between clips on focus
+                    # loss. A completed batch cannot acknowledge another
+                    # trial. Exit immediately and keep the partial log.
+                    if line.startswith("QA done "):
+                        raise RuntimeError("Measurement stopped early before " + label.strip())
                 raise TimeoutError("No acknowledgement for " + label)
 
             try:
