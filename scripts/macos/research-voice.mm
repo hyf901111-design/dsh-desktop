@@ -585,6 +585,23 @@ static bool ClosedCategory(NSString *words) {
 
 static NSString *ClauseWords(NSString *words);
 
+// The last syllable of a list destination is often still missing at a
+// clause break. A slower "带我到 …" or a trailing page modifier can
+// precede the actual selection. Base this small extension on the input
+// samples, never on how long the recognizer took to deliver its prefix.
+static double ListLeadPause(NSString *words, double span) {
+  if (span < .45 || words.length < 3 || words.length > 30) return 0;
+  static NSRegularExpression *const lead = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:请你?|帮我|替我|给我|麻烦你?|现在|先|再|劳驾|顺手){0,4}(?:"
+       "(?:带我)?(?:打开|点开|进入?|回到|转到|去|到|切换?[到去回])(?:一下)?"
+       "(?:知识?|芝士|定时任?|计划任?|插件中|(?:定时任务|计划任务|知识库|插件中心)[这那](?:一?页?|个页?面?))|"
+       "带我(?:去|到|进入|回到|切换?到)(?:一下)?(?:定时任务|计划任务|知识库|插件中心))$"
+      options:0 error:nil];
+  NSString *compact = ClauseWords(words);
+  if (![lead firstMatchInString:compact options:0 range:NSMakeRange(0, compact.length)]) return 0;
+  return std::min(.68, 2.6 * span / compact.length);
+}
+
 // A pause after the rejected option can precede an explicit correction.
 // A clipped status or type may have its final syllable revised by Speech.
 // Neither pattern supplies text or releases a vetoed recording.
@@ -1700,11 +1717,15 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       !session.caution && ClosedNavigation(words);
     // Bound the extra wait by actual quiet input. A fresh speech buffer
     // restarts the ordinary timer. Never defer the session length limit.
-    if (session->streamed && !backgroundPause && elapsed < 89 && !needsObject && HesitantCommand(clause)) {
+    if (session->streamed && !backgroundPause && elapsed < 89 && !needsObject) {
       os_unfair_lock_lock(&session->audioLock);
-      const bool waiting = session->clip.eligible() && session->clip.quiet() < .68;
+      const CommandAudio &clip = session->clip;
+      const bool eligible = clip.eligible();
+      const double silence = eligible ? clip.quiet() : 0;
+      const double span = eligible ? (clip.last - clip.first) / clip.rate : 0;
       os_unfair_lock_unlock(&session->audioLock);
-      if (waiting) return;
+      if (eligible && silence < .68 &&
+          (HesitantCommand(clause) || silence < ListLeadPause(clause, span))) return;
     }
     const BOOL unfinished = (needsObject && !closedNavigation) || punctuation;
     // A cloud turn has its own sample clock. A late rewrite from Speech

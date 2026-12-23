@@ -1280,6 +1280,51 @@ test('keeps a short pause inside a slow list journey without delaying ordinary f
   }
 })
 
+test('keeps slow list destinations together with a following choice using measured speech cadence',async()=>{
+  const audio = ms => native.__testCommandAudio(16000,
+    Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.17*Math.sin(i*.33)).buffer))
+  const pause = ms => native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
+  for(const [i,[prefix,ms,full]] of [
+    ['给我切换到知识',2100,'给我切换到知识库，然后选文件资料标签'],
+    ['请带我去计划任务',1860,'请带我去计划任务，接着点已完成选项'],
+    ['劳驾进入插件中',1880,'劳驾进入插件中心，再选择技能分类'],
+    ['带我去芝士',1640,'带我去知识库，点经验记忆按钮'],
+    ['回到定时任',1460,null],
+    ['带我去定时任务',850,''],
+    ['请切换到笔记',1950,''],
+    ['打开知识库',1340,''],
+  ].entries()){
+    const id='command-cloud-listlead-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    audio(ms)
+    native.__testResult(id,prefix,false,false)
+    pause(540)
+    native.__testTick(id,ms/1000+.54,.54,true,0)
+    await flush()
+    const ends=()=>events.filter(e=>e.requestId===id&&e.type==='command-end').length
+    assert.equal(ends(),full===''?1:0,prefix)
+    if(full){
+      audio(940)
+      native.__testResult(id,full,false,false)
+      pause(470)
+      native.__testTick(id,ms/1000+1.95,.47,true,0)
+    }else if(full===null){
+      pause(180)
+      native.__testTick(id,ms/1000+.72,.72,true,0)
+    }
+    await flush()
+    assert.equal(ends(),1,prefix)
+    assert.ok(!events.some(e=>e.requestId===id && e.type==='utterance'),prefix)
+    if(full){
+      native.__testResult(id,full,true,false)
+      await flush()
+      assert.deepEqual(events.filter(e=>e.requestId===id && e.type==='utterance').map(e=>e.text),[full])
+    }
+    native.cancel(id)
+  }
+})
+
 test('does not shorten pauses for literals, narration, partial option names or controls outside the list',async()=>{
   const tone=Buffer.from(Float32Array.from({length:6400},(_,i)=>.17*Math.sin(i*.31)).buffer)
   for(const [i,phrase] of ['点击已暂停', '点击发送按钮','搜索已暂停按钮','输入点击已暂停按钮','点击已完成标签，',
