@@ -77,6 +77,8 @@ it('binds 当前卡片 to exactly one live selection for size and title and carr
 })
 
 it.each(['撤销刚才的编辑。','诶，刚刚那次编辑赶紧给我撤了。','帮我撤销上一步的修改吧',
+  '把刚才改的那一步给我撤了就好。','刚刚做的这一步帮我撤回来吧','请把刚才改过的那下撤掉就行',
+  '撤销刚才做的那次操作','把刚才做的那项给我撤回来',
   '把刚才改的撤了，恢复原状。','撤销刚才的编辑操作。','将刚刚那次修改操作撤销一下，还原成原来的样子'])(
   'undoes an implicit edit only with a fresh receipt on the same selection (%s)',async words=>{
     const {board,run}=setup()
@@ -96,6 +98,8 @@ it.each(['撤销刚才的编辑。','诶，刚刚那次编辑赶紧给我撤了�
 )
 
 it.each(['刚才改的撤了没','把刚才改的撤了恢复原状然后改名字','别把刚才改的撤了恢复原状',
+  '撤销刚才做的那几步','把刚才做的那下给我撤回来了吗','刚才做的那项先别撤回',
+  '上一次做的那次操作和今天的都撤了','撤销刚才做的那次付款','撤销刚才做的那项任务',
   '撤销刚才的编辑操作吗','把刚才改的两次都撤了','昨天说把刚才改的撤了','撤销上一步的编辑操作，恢复出厂设置',
   '把刚才改的撤了，恢复之前的文档','撤销刚才的编辑操作，不对，先等一下'])(
   'refuses an ambiguous restoration even beside a fresh matching receipt (%s)',async words=>{
@@ -106,6 +110,24 @@ it.each(['刚才改的撤了没','把刚才改的撤了恢复原状然后改名�
     expect(board.state.artifacts).toEqual(before)
     expect(board.calls.some(c=>c.method==='undo')).toBe(false)
   })
+it('accepts different classifiers for one just-completed board edit only with matching witnesses',async()=>{
+  const {board,run}=setup()
+  const before=structuredClone(board.state.artifacts)
+  const words='把刚才做的那下给我撤回来。'
+  const edit='把右下卡片的高度改为235像素'
+  await run(edit)
+  for (const second of ['把刚才做的那项','把刚才做的那项先别撤回来','把刚才做的那两项给我撤回来','把刚才做的那项工作给我撤回来']){
+    const other=setup()
+    await other.run(edit)
+    await expect(other.run(words,second)).rejects.toThrow()
+    // A rejected command invalidates the receipt even for a later valid undo.
+    await expect(other.run(words)).rejects.toThrow()
+    expect(other.board.calls.some(c=>c.method==='undo')).toBe(false)
+  }
+  await run(words,'把刚才做的那项给我撤回来')
+  expect(board.state.artifacts).toEqual(before)
+  expect(board.calls.filter(c=>c.method==='undo')).toHaveLength(1)
+})
 it('never undoes an ambiguous, reported, mismatched or expired recent edit',async()=>{
   const {board,run}=setup()
   const stamp=vi.spyOn(Date,'now')
