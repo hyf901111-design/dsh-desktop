@@ -319,7 +319,9 @@ export async function resolveTableRequest(
     return { operations: [write(item.ref, request.value)], proof }
   }
   if (request.kind === 'numbers') {
-    if (request.addressedDelta && !witness) throw Error(missing)
+    // Short 加/减 needs two readings to distinguish a record prefix
+    // or arithmetic expression from an instruction to mutate a cell.
+    if ((request.recipient || request.addressedDelta) && !witness) throw Error(missing)
     if (request.locator) {
       if (!witness || (!request.groupAxis && request.changes.length !== 1)) throw Error(missing)
       const recordsInColumns = tab.table.seriesBy === 'rows'

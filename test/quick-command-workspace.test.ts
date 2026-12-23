@@ -3567,9 +3567,17 @@ it.each([false,true])('resolves a spoken prefix and record qualifier only after 
   expect(await f.say('南门的销量是多少')).toContain('107')
   await f.say('请把河口那条记录里的件数改成109')
   expect(await f.say('河口的件数是多少')).toContain('109')
+  // A complete “给…加…” can now change the named cell when both
+  // readings agree. One reading or an arithmetic question must not.
+  const delta='给中桥的件数加九'
+  const saved=f.snapshot()
+  await expect(f.runner.run({text:delta,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+  expect(f.snapshot()).toEqual(saved)
+  await f.say(delta)
+  expect(await f.say('中桥的件数是多少')).toContain('337')
   expect(f.model).not.toHaveBeenCalled()
   const before=f.snapshot()
-  for (const phrase of ['给中桥的件数改成450吗？','给中桥的件数加九','给中桥的件数改为66然后修改销量',
+  for (const phrase of ['给中桥的件数改成450吗？','给中桥的件数加九是多少','中桥的件数加九','给中桥的件数改为66然后修改销量',
     '把中桥那'+(rotated?'行':'列')+'的销量改为72','把中桥那两项的销量改成82']) {
     await f.say(phrase).catch(()=>undefined)
   }
