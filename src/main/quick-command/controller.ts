@@ -19,6 +19,7 @@ import { preservesOtherFields } from './workspace-fields'
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
 import type { ClientInterface, InterfaceCommand } from './client-interface'
+import { confirmChoiceFirst, fixedChoice, localPair } from './choice-confirmation'
 import { controlIntent, pairedControl } from './interface-activation'
 import { pointedChoice } from './interface-point'
 import { officeAttempt, officeAgreement, officeReference } from './office-reference'
@@ -43,7 +44,7 @@ export type CommandView = {
   speech?: ResearchVoiceState
   partial: string
   speechHint?: string
-  recognition?: 'waiting' | 'cloud' | 'fallback' | 'local'
+  recognition?: 'waiting' | 'cloud' | 'fallback' | 'local' | 'paired'
   cloudResults?: number
   cloudTurn?: number
   turn?: number
@@ -281,8 +282,10 @@ export class CommandController {
         if (this.utterance !== 'interrupted' && this.brakeOnSpeech(event.text)) return
         if (this.heardAt===undefined) {
           this.heardAt=Date.now()
-          if(this.execution.clientFocused?.()&&this.workspace)
-            this.editorAtSpeech={at:this.heardAt,binding:this.workspace.current()}
+          if(this.execution.clientFocused?.()&&this.workspace) {
+            const origin = this.workspace.current()
+            this.editorAtSpeech={at:this.heardAt,binding:origin && {...origin}}
+          }
         }
         // A previous turn may finish marking a control during a filler
         // such as “嗯，那…”. Bind to the first actual reference to the
@@ -409,7 +412,9 @@ export class CommandController {
   private recognize(local: string, preferClient: boolean, transcribe?: CommandTranscriber, reviewOnly = false,preview?:InterfaceCommand['preview'],heardAt?:number,observed?:WorkRequest['observed']) {
     const workspace=preferClient?this.workspace:undefined
     const initial=workspace?this.workContext():undefined
-    const binding=initial?.binding
+    // Some ports update their current state in place. Keep an immutable
+    // snapshot of the four primitive identifiers across async recognition.
+    const binding=initial?.binding && {...initial.binding}
     // Overlap at most two commands, but always consume final results
     // in speech order. Cancellation applies to both sockets and waiting clips.
     const queue = this.recognition ??= {abort:new AbortController(), tail:Promise.resolve(),
@@ -435,6 +440,13 @@ export class CommandController {
     // deadline. A result in that grace period cannot drive the UI or write.
     const topicRead=this.followsTable(local,initial?.mode)
     const inspection=workspace&&binding&&(topicRead||workAdmission(local,binding.mode))&&inquiryOnly({text:local})
+    // A comma immediately after a destination can classify a complete UI
+    // request as focusedNavigation. Only the exact page + choice grammar
+    // below can corroborate it. All ordinary review-only requests still wait.
+    const mayConfirm = transcribe?.confirmChoice && preferClient && this.clientUI && !observed?.office &&
+      (!reviewOnly || focusedNavigation(local)) && !inspection && !initial?.following && queue.count === 1 && !this.task && !this.pending.length &&
+      !this.game.active && (!workspace || (observed && sameBinding(binding, observed.binding))) &&
+      fixedChoice(local) && !interfaceVeto(local) && !protectedInterfaceRead(local) && this.admitsUI(local,initial?.mode,true)
     const paused=Date.now()
     const timeout = setTimeout(()=>expires.abort(),inspection?5000:recognitionWindow)
     const reading = AbortSignal.any([signal,expires.signal])
@@ -445,7 +457,10 @@ export class CommandController {
       let cancel!: () => void
       const stopped = new Promise<undefined>(resolve => { cancel = () => resolve(undefined) })
       reading.addEventListener('abort',cancel,{once:true})
-      try { return await Promise.race([transcribe(reading),stopped]) }
+      try {
+        if (mayConfirm) return await confirmChoiceFirst(transcribe,local,reading,stopped)
+        return await Promise.race([transcribe(reading),stopped])
+      }
       catch { return undefined }
       finally { reading.removeEventListener('abort',cancel) }
     })
@@ -464,6 +479,21 @@ export class CommandController {
         return
       }
       clearTimeout(timeout)
+      if (cloud === localPair) {
+        // Never redirect an early result to a desktop task, office command,
+        // previous clarification, or a newly focused session.
+        if (!this.clientUI || !this.execution.clientFocused?.() || following || this.game.active ||
+            this.task || this.pending.length || this.view.turn !== turn || this.failureRevision !== failureRevision ||
+            !sameBinding(binding,workspace?.current()) || !this.admitsUI(local,mode,true)) {
+          this.failureRevision++
+          if (revision===this.previewRevision) this.displaySpeech('', '页面或任务已变化，请重新说一遍', 1800)
+          return
+        }
+        this.update({recognition:'paired'})
+        if (revision===this.previewRevision) this.displaySpeech(local,undefined,240)
+        this.dispatch(local,true,true,undefined,{text:local,local,preview,heardAt,binding,readOnly:false})
+        return
+      }
       if (cloud === undefined) this.update({recognition:this.view.recognition === 'local' ? 'local' : 'fallback'})
       else if (cloud) this.update({recognition:'cloud',cloudTurn:turn,cloudResults:(this.view.cloudResults ?? 0)+1})
       const spoken=cloud&&withoutAddress(cleanSpeech(cloud),preferClient)
@@ -522,6 +552,7 @@ export class CommandController {
             if (
               !spoken ||
               !this.execution.clientFocused?.() ||
+              (observed && !sameBinding(observed.binding,binding) && !following && fixedChoice(local)) ||
               !this.admitsUI(paired || local, mode, true) ||
               !this.admitsUI(paired || read || spoken, mode, true)
             ) {

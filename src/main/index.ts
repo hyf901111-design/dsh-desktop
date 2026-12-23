@@ -231,6 +231,7 @@ import {MacOSLidGuard} from './power/macos-lid-guard'
 import {registerPowerSettingsIpc} from './power/ipc'
 import { registerCommandPanel } from './quick-command/panel'
 import { createWorkHost } from './quick-command/workspace-host'
+import { SirenReader } from './state/siren-reader'
 import { ResearchVoiceController, registerResearchVoiceHandlers } from './state/research-voice'
 import { ResearchCanvasClipboard, registerResearchClipboardHandlers } from './state/research-canvas-clipboard'
 import { CanvasActionBridge, registerCanvasActionHandlers } from './state/canvas-action-bridge'
@@ -334,6 +335,9 @@ const researchVoiceController = new ResearchVoiceController({
   locale: 'zh-CN',
   cloudAvailable: () => accountService?.composerVoiceAvailable === true,
   commandSession: () => accountService?.commandVoiceSession,
+  createCommandReader: process.platform === 'darwin'
+    ? () => new SirenReader(join(__dirname, 'siren-reader-process.cjs'), bundledNodePath())
+    : undefined,
   openComposerCloud: (signal, receive) => accountService?.openComposerVoice(signal, receive) ?? Promise.resolve(undefined)
 })
 const researchLinkFrameRegistry = new ResearchLinkFrameRegistry()

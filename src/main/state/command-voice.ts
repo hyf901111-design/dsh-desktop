@@ -1,3 +1,5 @@
+import { ChoiceAudio } from './choice-audio'
+import type { CommandReader } from './siren-reader'
 import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
 import { finishesInspection, inspectionProof, pendingInspection } from '../quick-command/editor-inspection'
 import { assignmentProof } from '../quick-command/spoken-assignment'
@@ -136,6 +138,7 @@ export class CommandVoice {
   private prefix = ''
   private approvedPrefix = ''
   private directions = new DirectionEvidence()
+  private choice?: ChoiceAudio
   private frames: Uint8Array[] = []
   private bytes = 0
   private ended = false
@@ -169,6 +172,7 @@ export class CommandVoice {
     private canConnect: () => boolean,
     private canStream: (text: string) => boolean,
     private preview: (text: string) => void,
+    private reader?: CommandReader,
   ) {}
 
   // At most one silent preconnection. Never renew it on an idle timer.
@@ -176,6 +180,7 @@ export class CommandVoice {
     // Backoff after a failed spare handshake only gates new connections.
     // Each authenticated stream is already cancelled on account changes.
     if ((this.spare && !this.spare.closed) || this.sockets.size >= 2 || !this.active() || !this.canConnect()) return
+    this.reader?.prepare()
     const stream = (this.spare = new HostedCommandStream(this.open))
     this.sockets.add(stream)
     void stream.result.then(() => {
@@ -203,6 +208,7 @@ export class CommandVoice {
 
   partial(text: string) {
     this.prefix = text
+    this.choice?.observe('local', text)
     // “是不是” can temporarily end in a bare negative. Keep the
     // unapproved audio local. Only a verified, read-only question can
     // release this turn, even if the recognizer drops the qualifier.
@@ -271,10 +277,15 @@ export class CommandVoice {
       if (pcm && !last) this.discardAgedSpare(1500)
       this.prepare()
       if (pcm && !last) this.spare?.reserveForSpeech()
+      if ((this.reader?.ready || this.reader?.loadingModel) && !this.proof) {
+        this.choice = new ChoiceAudio()
+        if (this.prefix) this.choice.observe('local', this.prefix)
+      }
     }
     if (pcm) {
       this.frames.push(pcm)
       this.bytes += pcm.length
+      this.choice?.push(pcm, this.bytes)
     }
     if (!this.proof) this.flush()
     this.ended = last
@@ -332,7 +343,11 @@ export class CommandVoice {
       if (!stream) return
       this.current = stream
       const evidence = this.directions
-      stream.observe = (text) => evidence.observe(text)
+      const choice = this.choice
+      stream.observe = (text) => {
+        evidence.observe(text)
+        choice?.observe('remote', text)
+      }
       stream.partial = (text) => {
         if (text && this.current === stream && this.prefix === this.approvedPrefix && !this.ended && this.active()) {
           const previous = this.liveText || this.prefix
@@ -382,6 +397,8 @@ export class CommandVoice {
       this.reset()
       return async () => ''
     }
+    const choice = !this.held && !this.guard && !this.reading && !this.guideHold && !proof && !this.questionHeld
+      ? this.choice : undefined
     const held = this.held,
       evidence = this.directions
     if (held && (!finalText || vetoTail(finalText) || !this.canStream(finalText))) stream?.cancel()
@@ -389,7 +406,7 @@ export class CommandVoice {
     this.reset()
     if (!valid) return
     const verified = (text?: string) => (proof && (!text || sceneProof(text) !== proof) ? '' : text)
-    return async (signal) => {
+    const read: CommandTranscriber = async (signal) => {
       if (signal.aborted) {
         stream?.cancel()
         return ''
@@ -407,9 +424,19 @@ export class CommandVoice {
       if (!late) return verified()
       return verified(await transcribeCommand(frames.length === 1 ? frames[0]! : Buffer.concat(frames), late, signal))
     }
+    const reader = this.reader
+    if (choice && reader && stream && !stream.closed) {
+      read.confirmChoice = async (accepted, signal) => {
+        if (signal.aborted || stream.closed || !this.active()) return false
+        const same = await choice.confirm(reader, finalText, accepted, signal)
+        return same && !stream.closed && !signal.aborted && this.active()
+      }
+    }
+    return read
   }
 
   reset(vetoed = false) {
+    this.choice = undefined
     this.vetoed = vetoed
     this.current?.cancel()
     this.current = undefined
@@ -429,6 +456,7 @@ export class CommandVoice {
 
   dispose() {
     this.reset()
+    this.reader?.dispose()
     for (const stream of this.sockets) stream.cancel()
     this.spare = undefined
     this.sockets.clear()

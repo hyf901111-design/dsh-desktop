@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { Input } from 'electron'
 import { createResearchVoiceHelper } from './research-voice-helper'
 import { registerTrustedMainWindowHandler, type TrustedWindow } from '../ipc-trust'
+import type { CommandReader } from './siren-reader'
 import { CommandVoice } from './command-voice'
 import { type CommandTranscriber, type HostedComposerVoice, type OpenHostedVoice } from '../hosted-composer-voice'
 import { usesFocusedResearchVoiceShortcut } from '../../shared/research-voice'
@@ -44,6 +45,7 @@ type ResearchVoiceOptions = {
   cloudAvailable?(): boolean
   commandSession?(): AbortSignal | undefined
   openComposerCloud?: OpenHostedVoice
+  createCommandReader?(): CommandReader
 }
 
 type ActiveResearch = {
@@ -305,7 +307,8 @@ export class ResearchVoiceController {
         () => this.capture === capture && this.currentActive(active),
         () => this.options.cloudAvailable?.() === true,
         active.canStream ?? (() => false),
-        text => this.send(active, { ...value, type:'partial', source:'cloud', text:text.slice(0,12_000) }))
+        text => this.send(active, { ...value, type:'partial', source:'cloud', text:text.slice(0,12_000) }),
+        active.canStream ? this.options.createCommandReader?.() : undefined)
     }
     this.capture = capture
     this.send(active, { ...value, type: 'state', state: 'authorizing' })
@@ -470,6 +473,10 @@ export class ResearchVoiceController {
           if (used || this.capture !== capture || !this.currentActive(capture.active)) return Promise.resolve('')
           used = true
           return read(signal)
+        }
+        if (read.confirmChoice) consume.confirmChoice = (words, signal) => {
+          if (!used || this.capture !== capture || !this.currentActive(capture.active)) return Promise.resolve(false)
+          return read.confirmChoice!(words, signal)
         }
         consume.discard = () => {
           if (used) return

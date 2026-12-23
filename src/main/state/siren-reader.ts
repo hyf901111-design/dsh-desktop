@@ -6,6 +6,7 @@ import { fork, type ChildProcess } from 'node:child_process'
 
 export type CommandReader = {
   readonly ready: boolean
+  readonly loadingModel?: boolean
   prepare(): void
   decode(pcm: Uint8Array, signal: AbortSignal): Promise<string | undefined>
   dispose(): void
@@ -28,6 +29,9 @@ export class SirenReader implements CommandReader {
     private runtime: string,
     private directory = join(homedir(), 'Library', 'Caches', 'com.evanarts.sherlock', 'siren', spec.folder),
   ) {}
+  get loadingModel() {
+    return !!this.child?.connected && !this.loaded
+  }
   get ready() {
     return !!this.child?.connected && this.loaded && !this.job
   }

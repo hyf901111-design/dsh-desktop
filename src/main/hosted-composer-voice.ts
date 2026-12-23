@@ -134,6 +134,9 @@ export type OpenHostedVoice = (
 ) => Promise<HostedComposerVoice | undefined>
 export type CommandTranscriber = {
   (signal: AbortSignal): Promise<string | undefined>
+  // Only corroborate the two complete readings of an already parsed
+  // fixed UI choice. No audio or extra transcript leaves the main side.
+  confirmChoice?: (words: string, signal: AbortSignal) => Promise<boolean>
   // Release a speculative socket without invoking transcription.
   discard?: () => void
 }

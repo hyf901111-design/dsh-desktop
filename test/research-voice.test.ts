@@ -563,7 +563,7 @@ it('makes a command clip available once after sign-in, never to a renderer or a 
   }
 })
 
-function commandCapture(options: { ui?:Pick<import('../src/main/quick-command/client-interface').ClientInterface,'run'>; failSpare?: boolean; plan?: PlanNavigation; workspace?:import('../src/main/quick-command/workspace').WorkspaceControl } = {}) {
+function commandCapture(options: { reader?:import('../src/main/state/siren-reader').CommandReader; ui?:Pick<import('../src/main/quick-command/client-interface').ClientInterface,'run'>; failSpare?: boolean; plan?: PlanNavigation; workspace?:import('../src/main/quick-command/workspace').WorkspaceControl } = {}) {
   let available = true
   const turns: Array<{signal:AbortSignal,receive:(event:HostedVoiceEvent)=>void,frames:Buffer[],finished:boolean}> = []
   const open=vi.fn(async (signal:AbortSignal,receive:(event:HostedVoiceEvent)=>void)=>{
@@ -575,7 +575,7 @@ function commandCapture(options: { ui?:Pick<import('../src/main/quick-command/cl
     }
     return {write:(pcm:Uint8Array)=>turn.frames.push(Buffer.from(pcm)),close:vi.fn(),finish:()=>{turn.finished=true}}
   })
-  const f=setup('darwin',{cloudAvailable:()=>available,openComposerCloud:open})
+  const f=setup('darwin',{cloudAvailable:()=>available,openComposerCloud:open, createCommandReader:()=>options.reader})
   const run=vi.fn(async (text:string)=>text), draw=vi.fn()
   const panel=new CommandController(f.controller,{run,dispose:vi.fn(),clientFocused:()=>true},draw,undefined,undefined,options.plan,options.workspace,options.ui)
   cleanup.push(()=>panel.dispose())
@@ -704,6 +704,119 @@ function startPhrase(f: ReturnType<typeof commandCapture>, text: string, level =
   f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,1)})
   f.emit({type:'partial',text})
 }
+
+describe('Siren choice corroboration', () => {
+  function pairedCapture(decode: (pcm: Uint8Array, signal: AbortSignal) => Promise<string | undefined>) {
+    const binding = {mode:'scheduled',sessionId:'list',ownerAccountId:'qa',generation:'fixture'}
+    const reader = {ready: true, prepare: vi.fn(), dispose: vi.fn(), decode: vi.fn(decode)}
+    const run = vi.fn(async () => '完成')
+    const editor = vi.fn(async () => '文档')
+    const f = commandCapture({reader, ui:{run}, workspace:{current:()=>binding, run:editor}})
+    function say(text:string, partials:string[]=[text], bytes=3200) {
+      startPhrase(f, text)
+      const first = f.turns[0]!
+      for (const part of partials) first.receive({type:'partial', text:part})
+      f.emit({type:'command-end',commandPcm:Buffer.alloc(bytes,2)})
+      f.emit({type:'state',state:'transcribing'})
+      f.emit({type:'utterance',text})
+      return first
+    }
+    return { f, reader, run, editor, say, binding }
+  }
+
+  it.each(['点击已完成标签', '点击已暂停按钮', '打开插件中心点击技能标签', '打开知识库，然后点击经验记忆选项卡', '打开定时任务，然后点击已完成标签', '打开定时任务，只看已暂停的任务', '打开插件中心切到技能分类'])('uses only complete matching local results for %s',async text=>{
+    const {f, reader, run, editor, say} = pairedCapture(async () => text)
+    const first = say(text+'。',[text.slice(0,3), text])
+    await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:600})
+    expect(reader.decode).toHaveBeenCalledOnce()
+    const audio = reader.decode.mock.calls[0]![0]
+    expect([audio.length, audio[0],audio.at(-1)]).toEqual([6400,1,2])
+    expect(first.signal.aborted).toBe(true)
+    expect(f.turns[1]!.signal.aborted).toBe(false)
+    first.receive({type:'final',text:'点击已暂停按钮'})
+    expect(run).toHaveBeenCalledOnce()
+    expect(editor).not.toHaveBeenCalled()
+    expect(f.run).not.toHaveBeenCalled()
+    expect(f.draw.mock.lastCall?.[0]).toMatchObject({recognition:'paired',cloudResults:0})
+    expect(f.window.delivered).toEqual([])
+    f.panel.microphone()
+    expect(reader.dispose).toHaveBeenCalled()
+  })
+
+  it.each(['different','remote withdrawal','remote rewrite','empty','too long','decoder failed','not ready'])('waits for the hosted reading on %s', async reason => {
+    const text = '点击已完成标签'
+    const {f, reader, run, editor, say} = pairedCapture(async () => {
+      if (reason === 'decoder failed') throw Error('unavailable')
+      return reason === 'different' ? '点击已暂停标签' : text
+    })
+    if (reason === 'not ready') reader.ready = false
+    const partials = reason === 'empty' ? [] : reason === 'remote withdrawal' ? [text+'算了'] :
+      reason === 'remote rewrite' ? ['点击已暂停', text] : [text]
+    const first = say(text,partials,reason === 'too long' ? 256000 : 3200)
+    await vi.waitFor(()=>expect(first.finished).toBe(true))
+    expect(run).not.toHaveBeenCalled()
+    expect(first.signal.aborted).toBe(false)
+    first.receive({type:'final',text})
+    await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+    expect(f.draw.mock.lastCall?.[0]).toMatchObject({recognition:'cloud',cloudResults:1})
+    expect(editor).not.toHaveBeenCalled()
+    expect(f.run).not.toHaveBeenCalled()
+  })
+
+  it('preserves the initial session even when a port mutates its current binding before the final',async()=>{
+    const text = '点击已完成标签'
+    const {f, reader, run, binding} = pairedCapture(async()=>text)
+    startPhrase(f,text)
+    const first = f.turns[0]!
+    first.receive({type:'partial',text})
+    binding.generation = 'changed'
+    f.emit({type:'command-end',commandPcm:Buffer.alloc(3200,2)})
+    f.emit({type:'state',state:'transcribing'})
+    f.emit({type:'utterance',text})
+    await vi.waitFor(()=>expect(first.finished).toBe(true))
+    first.receive({type:'final',text})
+    await vi.waitFor(()=>expect(f.draw.mock.lastCall?.[0]?.speechHint).toContain('跳过'))
+    expect(reader.decode).not.toHaveBeenCalled()
+    expect(run).not.toHaveBeenCalled()
+    expect(f.run).not.toHaveBeenCalled()
+  })
+
+  it('uses the full recording if the model warms up during speech', async()=>{
+    const text='点击已完成标签'
+    const {f,reader,run}=pairedCapture(async()=>text)
+    Object.assign(reader,{ready:false,loadingModel:true})
+    startPhrase(f,text)
+    const first=f.turns[0]!
+    first.receive({type:'partial',text})
+    Object.assign(reader,{ready:true,loadingModel:false})
+    f.emit({type:'command-end',commandPcm:Buffer.alloc(3200,2)})
+    f.emit({type:'state',state:'transcribing'})
+    f.emit({type:'utterance',text})
+    await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+    const pcm=reader.decode.mock.calls[0]![0]
+    expect([pcm[0],pcm.at(-1),pcm.length]).toEqual([1,2,6400])
+  })
+
+  it.each(['takeover','new session','cloud wins','close mic'])('drops a late local result on %s',async reason=>{
+    let finish!: (words:string)=>void
+    const text = '点击已完成标签'
+    const {f,reader,run,editor,say,binding} = pairedCapture(()=>new Promise(resolve=>{finish=resolve}))
+    const first=say(text)
+    await vi.waitFor(()=>expect(reader.decode).toHaveBeenCalledOnce())
+    if(reason==='takeover') f.panel.stop()
+    if(reason==='close mic') f.panel.microphone()
+    if(reason==='new session') binding.sessionId='next'
+    if(reason==='cloud wins'){
+      first.receive({type:'final',text})
+      await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+    }
+    finish(text)
+    await new Promise(resolve=>setImmediate(resolve))
+    expect(run).toHaveBeenCalledTimes(reason==='cloud wins'?1:0)
+    expect(editor).not.toHaveBeenCalled()
+    expect(f.run).not.toHaveBeenCalled()
+  })
+})
 
 it('streams document instructions through word boundaries, then waits for a signed-in final',async()=>{
   const binding={mode:'presentation',sessionId:'plan',ownerAccountId:'qa',generation:'live'}

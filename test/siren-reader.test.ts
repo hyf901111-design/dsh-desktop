@@ -4,6 +4,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { senseFeatures } from '../src/main/state/mandarin-fbank'
 import { maxChoiceBytes, SirenReader } from '../src/main/state/siren-reader'
+import { fixedChoice } from '../src/main/quick-command/choice-confirmation'
+import { ChoiceAudio } from '../src/main/state/choice-audio'
 
 const means = new Float32Array(560)
 const scale = new Float32Array(560).fill(1)
@@ -95,4 +97,66 @@ describe('Siren isolated reader', () => {
       expect(reader.ready).toBe(false)
     },
   )
+})
+
+describe('Siren early choice boundary', () => {
+  it('permits a fixed control but never a query, readback, instruction, variable target or incomplete phrase', () => {
+    for (const text of [
+      '点击已完成标签',
+      '打开知识库，然后点击经验记忆选项卡',
+      '进入计划任务再点已暂停按钮',
+      '打开插件中心切到技能分类',
+      '打开定时任务，只看已暂停的任务',
+    ])
+      expect(fixedChoice(text), text).toBe(true)
+    for (const text of [
+      '打开插件中心',
+      '关闭插件中心',
+      '点击已暂',
+      '点击已完成标签然后',
+      '点击已完成标签？',
+      '点击已完成按钮，算了',
+      '打开定时任务，点击已完成标签，搜城堡',
+      '点击已暂停按钮搜晨报',
+      '点第一个',
+      '点一下它',
+      '点击当前项目',
+      '打开插件中心，点应用，然后告诉我名字',
+      '打开知识库，别点击经验记忆选项卡',
+      '打开定时任务然后把搜索框清空',
+      '点击发送按钮',
+      '去设置点按钮',
+      '打开聊天点击已完成按钮',
+      '打开定时任务，点击已完成标签，再删除',
+      '不必点已完成',
+      '如果打开定时任务再点已暂停按钮',
+      '点鼠标指着的那个',
+      '“点击已完成标签”',
+      '点击左侧已完成标签',
+      '点击已完成按钮并切换到知识库',
+      '打开定时任务只看已暂停的任务然后提交',
+      '把标题改成点击已完成标签',
+    ])
+      expect(fixedChoice(text), text).toBe(false)
+  })
+  it('keeps local corrections, overlong speech and incomplete new turns off the decoder', async () => {
+    const text = '点击已完成标签'
+    const reader = { ready: true, decode: vi.fn(async () => text), prepare: vi.fn(), dispose: vi.fn() }
+    for (const kind of ['withdrawn', 'oversized', 'repaired', 'truncated', 'empty', 'aborted']) {
+      const turn = new ChoiceAudio()
+      if (kind === 'withdrawn') turn.observe('local', '点击已暂停')
+      if (kind !== 'empty') turn.observe('local', kind === 'truncated' ? text + '然后' : text)
+      turn.observe('remote', text)
+      turn.push(Buffer.alloc(9000), kind === 'oversized' ? maxChoiceBytes + 2 : 9000)
+      expect(
+        await turn.confirm(
+          reader,
+          kind === 'repaired' ? '点击以完成标签' : text,
+          text,
+          kind === 'aborted' ? AbortSignal.abort() : live,
+        ),
+      ).toBe(false)
+    }
+    expect(reader.decode).not.toHaveBeenCalled()
+  })
 })
