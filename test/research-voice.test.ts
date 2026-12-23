@@ -1079,6 +1079,43 @@ describe('Siren choice corroboration', () => {
     }
   })
 
+  it('retains provisional echoes only inside a literal correction and requires the full label to return',async()=>{
+    const head='不要选全部选', word=head+'已完成', echo=head+'已已完成', end=word+'标签'
+    const change='选技能不对点一下', pick=change+'应用那个标签'
+    for(const [mode,previews,witness,final,other,expected] of [
+      ['scheduled',[head+'已',echo,word.slice(0,-1),word+'完',end],end,end,end,true],
+      ['scheduled',[head,echo,word.slice(0,-1)],end,end,end,false],
+      ['scheduled',[head,word,word.slice(0,-1),word,end],end,end,end,false],
+      ['scheduled',[head,echo,head+'已开启',end],end,end,end,false],
+      ['scheduled',[head,echo,word+'别动',end],end,end,end,false],
+      ['scheduled',[head,echo,word.slice(0,-1),end],end,end,echo+'标签',false],
+      ['scheduled',[head,echo,word.slice(0,-1),end],end,echo+'标签',end,false],
+      ['integrations',[change+'一',change,change+'一下应用',change+'一下应用那',pick],pick,pick,pick,true],
+      ['integrations',[change+'一',change,change+'一下插件',pick],pick,pick,pick,false],
+      ['integrations',[change+'一下别',pick],pick,pick,pick,false],
+      ['integrations',[change+'一下应用',pick],pick,pick,pick.replace('一下','一下一下'),false],
+      ['integrations',[change+'一',change,change+'一下应用',pick],pick,pick,pick+'算了',false]
+    ] as const){
+      const {f,run,binding,control,editor}=pairedCapture(async()=>other)
+      binding.mode=mode
+      startPhrase(f,previews[0])
+      for (const text of previews.slice(1)) f.emit({type:'partial',text})
+      f.emit({type:'command-reset',witness,peer:'',reviewTail:Buffer.alloc(4500)})
+      f.emit({type:'state',state:'transcribing'})
+      f.emit({type:'utterance',text:final})
+      if(expected) {
+        await vi.waitFor(()=>expect(run,witness).toHaveBeenCalledOnce(),{timeout:420})
+        expect(run.mock.lastCall?.[0]).toMatchObject({text:mode==='scheduled'?'点击已完成标签':'点击应用标签'})
+      } else {
+        await new Promise(resolve=>setTimeout(resolve,17))
+        expect(run,previews.join('/')).not.toHaveBeenCalled()
+      }
+      for(const action of [control,editor,f.run])expect(action).not.toHaveBeenCalled()
+      expect(f.turns.every(t=>!t.finished)).toBe(true)
+      f.panel.dispose()
+    }
+  })
+
   it('requires literal finals after a repeated label in the provisional native veto', async () => {
     const phrase = '选已暂停，不对，改点已完成标签'
     const echo = phrase.replace('已完成', '已完成完成')

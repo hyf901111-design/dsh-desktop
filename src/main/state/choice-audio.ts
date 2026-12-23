@@ -35,6 +35,7 @@ export class ChoiceAudio {
   private local = ''
   private blocked = false
   private retry?: 'pending' | 'restored'
+  private pendingLabel?: string
   private prefixReady?: () => void
 
   push(pcm: Uint8Array, total: number) {
@@ -50,6 +51,22 @@ export class ChoiceAudio {
     const preview = text.length <= 96 ? prefixWords(source === 'local' ? devicePreview(text) : text) : ''
     const part = source === 'local' ? revisionPrefix(preview) : preview
     if (!part) return this.block()
+    // During a correction Apple can repeat the first character of a
+    // status, briefly retract its last character and then restore it.
+    // Hold the original label as a constraint. A later partial must
+    // restore it before either final can count, even if both agree.
+    if (source === 'local') {
+      const merged = part.replace(/已已(开启|暂停|完成)$/u,'已$1')
+      if (merged !== part && choiceRevision(merged)) {
+        if (!merged.startsWith(this.local) || (this.pendingLabel && this.pendingLabel !== merged)) return this.block()
+        this.pendingLabel = merged
+        return
+      }
+      if (this.pendingLabel) {
+        if (part.startsWith(this.pendingLabel)) this.pendingLabel = undefined
+        else if (part !== this.pendingLabel.slice(0,-1)) return this.block()
+      }
+    }
     if (!part.startsWith(this[source])) {
       // The device sometimes reissues a public noun without its final
       // character. Never shorten the stored prefix. Require a subsequent
@@ -89,7 +106,7 @@ export class ChoiceAudio {
   // choice invalidates the entire turn, even if the last label matches.
   async revise(reader: CommandReader, final: string, signal: AbortSignal) {
     const choice = choiceRevision(final)
-    if (!choice || this.blocked || this.retry || !reader.ready || signal.aborted || !this.frames.length || !this.local ||
+    if (!choice || this.blocked || this.retry || this.pendingLabel || !reader.ready || signal.aborted || !this.frames.length || !this.local ||
         !revisionPrefix(choice.words).startsWith(revisionWords(this.local)) ||
         !choice.words.startsWith(revisionWords(this.remote))) return
     const pending = reader.decode(Buffer.concat(this.frames), signal)
@@ -120,6 +137,7 @@ export class ChoiceAudio {
     if (
       !reader.ready ||
       this.blocked ||
+      this.pendingLabel ||
       this.retry === 'pending' ||
       signal.aborted ||
       !this.frames.length ||
@@ -138,7 +156,7 @@ export class ChoiceAudio {
 
   async matchSearch(reader: CommandReader, final: string, device: string, hosted: string, signal: AbortSignal) {
     const a = words(device), b = words(hosted)
-    if (!reader.ready || this.blocked || this.retry || signal.aborted || !this.frames.length || a === b ||
+    if (!reader.ready || this.blocked || this.retry || this.pendingLabel || signal.aborted || !this.frames.length || a === b ||
         !this.local || !a.startsWith(this.local) || words(final) !== a ||
         this.remote.length < 2 || !b.startsWith(this.remote)) return
     const pending = reader.decode(Buffer.concat(this.frames), signal)

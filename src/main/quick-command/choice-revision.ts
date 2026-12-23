@@ -39,6 +39,8 @@ const option = '([\\p{Script=Han}a-z]{2,5}?)(?:的?(?:这个|那个)?(?:标签�
 const action = '(?:点击|点|选择|选中|选)(?:一下|下)?'
 const selectionPreview = new RegExp('^((?:先)?(?:不要|别)' + action + option + ')请请?选择', 'u')
 const revisedPreview = new RegExp('^((?:先)?(?:不要|别)' + action + option + '了改选)选([\\p{Script=Han}a-z]{1,3})$', 'u')
+const repeatedModifier = new RegExp('^(' + action + option +
+  '(?:不对|说错了|口误)(?:请|改|改为|改成)?(?:点击|点按|点|选择|选中|选)一下)一(?:下(.*))?$', 'u')
 const replacement = new RegExp('^(?:先)?(?:不要|别)' + action + option + '了改' + action + option + '(?:现在就切|马上切)?$', 'u')
 const preferencePreview = new RegExp('^(不是' + option + '我想?要)是$', 'u')
 const preference = /^不是([\p{Script=Han}a-z]{2,5})我想?要的是([\p{Script=Han}a-z]{2,5}?)(?:这个|那个)?(标签页?|选项卡?|分类|页签)$/u
@@ -52,6 +54,11 @@ export function revisionPrefix(text: string) {
   // a named replacement or a completed sentence containing 要是.
   const short = preferencePreview.exec(text)
   if (short && labels.has(short[2]!.toLowerCase())) return short[1] + '的是'
+  // Only the modifier after an explicit correction can overlap. Keep
+  // the entire following fragment, including any objection or new label.
+  const modifier = repeatedModifier.exec(text)
+  if (modifier && labels.has(modifier[2]!.toLowerCase()))
+    return modifier[1]! + (modifier[3] ?? '')
   // A transient doubled 选 must lead into a *different* public name on
   // this selector. The veto and both finals still require the literal verb.
   const echo = revisedPreview.exec(text)
