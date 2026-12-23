@@ -34,6 +34,9 @@ export function devicePreview(text: string) {
   return text.replace(overlap, key => echoes.get(key)!)
     .replace(/(?:文件(?=文件资料)|经验(?=经验记忆))/gu,'')
     .replace(/((?:点击|点按|选择|选中|点|选|切换?到)(?:一下|下)? *m *c *p) +m(?: *c)?$/iu,'$1')
+    // The provisional Latin token can repeat just as 这个 / 那个
+    // arrives. Keep every following syllable and require word spacing.
+    .replace(/((?:点击|点按|选择|选中|点|选)(?:一下|下)? *m *c *p) +m *c *p(?= *[这那](?:个(?:标(?:签页?)?|分(?:类)?|页(?:签)?)?)?$)/iu,'$1')
     .replace(/说错错了/gu,'说错了')
     .replace(/((?:不要|别)(?:点|选)[\p{Script=Han}a-zA-Z]{2,5}我要)我$/u,'$1')
 }

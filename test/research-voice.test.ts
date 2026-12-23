@@ -1314,7 +1314,15 @@ describe('Siren choice corroboration', () => {
     const parts=['文','文文件','文文件资料','文文件资','文件资','文件资料资','文件资料'].map(x=>prefix+x)
     const head='选全部不对点一下已暂停', status=head+'那个标签'
     const echo=head+'那个那个标签'
+    const action='选应用不对点一下', target=action+'MCP那个标签'
+    const letters=['M','MC','MCP MC','MCP MCP那','MCP MCP那个','MCP那个','MCP那个标','MCP那个标签'].map(s=>action+s)
     for (const [mode,previews,witness,final,other,expected] of [
+      ['integrations',letters,target,target,target,'点击MCP标签'],
+      ['integrations',[action+'MCP MCP别选',target],target,target,target,''],
+      ['integrations',[action+'MCP MCT那个',target],target,target,target,''],
+      ['integrations',[action+'MCP 应用那个',target],target,target,target,''],
+      ['integrations',letters,target,target,target.replace('MCP','MCP MCP'),''],
+      ['integrations',letters,target,target.replace('MCP','MCP MCP'),target,''],
       ['knowledge',parts,files+'资',files,files,'点击文件资料标签'],
       ['knowledge',parts.slice(0,4),files,files,files,''],
       ['knowledge',[...parts.slice(0,3),prefix+'经验记忆',files],files,files,files,''],
