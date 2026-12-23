@@ -481,6 +481,7 @@ export function literalFilter(raw: string): Cell | null | undefined {
     .replace(/(?:吧|呗|呀|啊)?,?(?:快点儿?|(?:现在就|立刻|马上)(?:做|切换?|切过去|换过去))$/u,'')
     .replace(/[吧呗呀啊]$/u,'')
   const hit = /^(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:改[成为]|调整?[到成为]|换[为成到]|切换?[到成为]|设(?:置)?[为成]|选[中为成择]?|筛选?[成为])([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
+    ?? /^(?:在|从)?(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:里(?:面)?|中|内)(?:挑一挑|选一选|(?:挑|选择|选中|选)(?:一下)?)([a-zA-Z\p{Script=Han}]{2,5}?)(?:[那这]个)?$/u.exec(words)
   if (!hit) return
   const field = hit[1]!.endsWith('状态') ? 'status' : hit[1]!.endsWith('类型') ? 'type' : 'category'
   const label = hit[2]!.replace(/^mcp$/iu,'MCP')

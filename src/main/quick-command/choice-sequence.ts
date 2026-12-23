@@ -132,7 +132,7 @@ function namedPageTab(raw: string): Selection | null | undefined {
 function assignedTab(prefix: string): Selection | null | undefined {
   const filter=literalFilter(prefix)
   if (!filter) return filter
-  if (filter.field === 'type') return
+  if (!['status','type','category'].includes(filter.field)) return
   return {change:{field:filter.field,value:filter.id} as InterfaceChange}
 }
 
@@ -196,7 +196,7 @@ function clauses(raw: string) {
   let query: string | undefined
   if (find) {
     query = text.slice(find.index + find[0].length).trim()
-    if (query === '下' || !plainListTerm(query) || extra.test(query)) return
+    if (query === '下' || !plainListTerm(query) || extra.test(query) || /停一下|先别|别动|算了/u.test(query)) return
     if (/列表[里中内]找/u.test(find[0]) &&
       (!clearPoliteQuery(query) || /^(?:到|出|下|不到)|[里中]的|第.{1,3}[条项个]|前.{1,3}[条项个]/u.test(query))) return
     if (find[0].includes('查一下') && (query.length < 2 || inquiry.test(query))) return

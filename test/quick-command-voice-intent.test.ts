@@ -21,8 +21,18 @@ it('requires both the field and the literal for a list-scoped find after a selec
     ['将任务状态改为已开启，然后在当前列表里查找排班','将任务状态改为已开启然后在当前列表里查找排班','status','enabled','排班'],
     ['把类别调到应用，接着在这个列表中搜一下月刊','把类别调到应用接着在这个列表中搜一下月刊','category','apps','月刊'],
     ['点已暂停，在列表里找展厅','点已暂停在列表里找展厅','status','paused','展厅'],
+    ['在分类里挑技能那个，然后在列表里找找手册。','在分类里挑技能那个然后在列表里找找手册','category','skills','手册'],
+    ['分类里选应用那个，然后在列表里搜索下周计划','分类里选应用那个然后在列表里搜索下周计划','category','apps','下周计划'],
+    ['帮我在分类里面选一下插件，接着在当前列表里找归档','帮我在分类里面选一下插件接着在当前列表里找归档','category','plugins','归档'],
+    ['在任务状态里挑已开启，接着在列表中查找校对','在任务状态里挑已开启接着在列表中查找校对','status','enabled','校对'],
+    ['在类型里挑组件任务，再在列表中查找周报','在类型里挑组件任务再在列表中查找周报','type','component','周报'],
     ['切换到插件，再在列表里找一下提醒','切换到插件再在列表里找一下提醒','category','plugins','提醒'],
   ] as const)expect(choiceSequence(text,peer),text).toMatchObject({change:{field,value},query})
+  const picked='在分类里挑技能那个然后在列表里找找手册'
+  for(const other of [picked.replace('技能','插件'),picked.replace('技能','已完成'),picked.replace('分类','类型'),
+    picked.replace('挑','别挑'),picked.replace('找找手册','找找'),picked+'，再启用',picked+'停一下',
+    picked.replace('技能那个','技能或者插件'),picked.replace('技能那个','技能那个安装按钮')])
+    expect(()=>choiceSequence(picked,other),other).toThrow()
   const request='把分类改成应用，在列表里找通知'
   for(const peer of ['把分类改成应用','把分类改成技能在列表里找通知','把状态改成应用在列表里找通知',
     request+'然后关掉它',request+'算了',request+'怎么样',request+'里的前两项',request.slice(0,-2),'别'+request]){
