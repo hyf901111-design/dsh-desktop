@@ -961,6 +961,21 @@ it('requires a literal witness for each word of a jointly verified pair of publi
     expect((await get({})).selected).toMatchObject({status:'enabled',type:'component'})
     await run('请任务类型选择全部类型，然后任务状态选已暂停。','请任务类型选择全部类型然后任务状态悬疑暂停')
     expect((await get({})).selected).toMatchObject({status:'paused',type:'all'})
+    const explicit='状态选已开启，然后任务类型就调整到全局任务'
+    const noisy='状态旋已开启然后任务类型就调整到全局任务'
+    for(const [x,y] of [[noisy,noisy],[noisy,explicit.replace('开启','完成')],[noisy,explicit+'再去搜索'],
+      [noisy.replace('旋','别'),explicit],[noisy.replace('旋','撤'),explicit],[noisy.replace('旋','旋转'),explicit]]) {
+      await run(x!,y!).catch(()=>{})
+      expect((await get({})).selected,x).toMatchObject({status:'paused',type:'all'})
+    }
+    await run(noisy,explicit)
+    expect((await get({})).selected).toMatchObject({status:'enabled',type:'global'})
+    await run('再把类型直接改成全部类型')
+    expect((await get({})).selected).toMatchObject({status:'enabled',type:'all'})
+    await run('状态直接筛到已完成')
+    expect((await get({})).selected).toMatchObject({status:'completed',type:'all'})
+    await run('接着把任务类型就设成组件任务')
+    expect((await get({})).selected).toMatchObject({status:'completed',type:'component'})
     expect(await state()).toMatchObject({violations:[]})
   }finally{await page.close()}
 })
