@@ -23,7 +23,7 @@ const tasks = {
     roles: ['筛选类型', '任务类型', '类型筛选', '类型'],
     values: [...options(interfaceFields.type), ...options({ component: '组件', global: '全局' }), ...all],
   },
-  status: { roles: ['筛选状态', '状态筛选', '状态'], values: options(interfaceFields.status) },
+  status: { roles: ['筛选状态', '任务状态', '状态筛选', '状态'], values: options(interfaceFields.status) },
 }
 const integrations = {
   category: { roles: ['分类', '标签页', '选项卡', '页签', '栏目', '分区'], values: options(interfaceFields.category) },

@@ -13,7 +13,7 @@ const strip = (s: string) =>
     .replace(/[。!]+$/u, '')
 const listFacts = ['filters', 'count', 'search'] as const
 const plan = (steps: InterfaceChange[]): InterfacePlan => ({ steps, facts: [...listFacts] })
-const end = /[,。]?(?:一下|就好|就行|可以了|就可以了)?[哈呀哦啊吧呗啦]?[。!]*$/u
+const end = /[,。]?(?:(?<!筛|选|过滤|显示)一下|就好|就行|可以了|就可以了)?[哈呀哦啊吧呗啦]?[。!]*$/u
 
 type Facet = 'status' | 'type' | 'search'
 const facets: Record<string, Facet> = {
@@ -33,7 +33,7 @@ const change =
 const unrestricted =
   /^(?:任务)?(状态|类型|搜索框|关键词|搜索词)(?:筛选|限制|过滤|条件)?(?:条件)?(?:都|先)?(?:撤[了掉]|去掉|拿掉|移除|清[空除了掉]|恢复默认|取消|不限|重置)$/u
 const positive =
-  /^(全局|组件|已开启|已暂停|已完成)(?:的)?任务(?:这边|那边|这块|这类)?(?:给我|帮我)?(?:筛选?|过滤|选)(?:一下|一下子|出来|出来看下|出来看看)(?:[,。]?(?:麻烦了|快点|快弄|谢谢))?$/u
+  /^(全局|组件|已开启|已暂停|已完成)(?:的)?任务(?:这边|那边|这块|这类)?,?(?:给我|帮我|替我)?(?:筛选?|过滤|选|显示)(?:一下|一下子|出来|出来看下|出来看看)(?:[,。]?(?:麻烦了|快点|快弄|谢谢))?$/u
 function facetChange(input: string) {
   const clause = input.replace(end, '')
   // “全部” is the name of a state tab. Keep the type and query intact.

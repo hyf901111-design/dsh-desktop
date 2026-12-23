@@ -58,6 +58,28 @@ it('keeps other filters and the search when a polite request resets only the tas
     expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
   } finally {await page.close()}
 })
+it('filters a fronted task subject without touching rows, typed queries or unmentioned fields',async()=>{
+  const {page,run,get,state,navigate}=await fixture()
+  try{
+    await run('把类型切到组件任务')
+    await run('搜索排班')
+    await run('把已完成的任务，给我显示出来。','把已完成的任务给我显示出来')
+    expect((await get({})).selected).toMatchObject({status:'completed',type:'component'})
+    await run('已暂停的任务显示一下吧。','已暂停的任务显示一下吧')
+    expect((await get({})).selected).toMatchObject({status:'paused',type:'component'})
+    await run('全局任务这边帮我筛选一下')
+    expect((await get({})).selected).toMatchObject({status:'paused',type:'global'})
+    await run('帮我把任务状态筛成已开启，类型筛成全部类型。','帮我把任务状态筛成已开启类型筛成全部类型')
+    expect((await get({})).selected).toMatchObject({status:'enabled',type:'all'})
+    for(const other of ['已完成的任务显示出来吗','能不能告诉我怎么显示已完成的任务','已暂停的任务显示出来',
+      '已完成的任务显示出来后全部执行','先别显示已完成的任务','已完成的任务都启动一下'])
+      await expect(run('已完成的任务显示出来',other)).rejects.toThrow()
+    expect((await get({})).selected).toMatchObject({status:'enabled',type:'all'})
+    expect(await page.locator('.st-search input').inputValue()).toBe('排班')
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+    expect(navigate).not.toHaveBeenCalled()
+  }finally{await page.close()}
+})
 it('reads task facets, changes only filters and validates state while the draft retains focus',async()=>{
   const {page,run,get,state}=await fixture()
   try{
