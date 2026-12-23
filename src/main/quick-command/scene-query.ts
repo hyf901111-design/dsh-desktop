@@ -39,7 +39,7 @@ function alternative(word: string, names: string[]) {
   return [...choices][0]
 }
 
-function infer(word: string, group: InterfaceList | undefined, literalOnly: boolean) {
+function infer(word: string, group: InterfaceList | undefined, literalOnly: boolean, spokenList: boolean) {
   const measure = /^(\p{Script=Han})(?:这个|这一个|那一个|那个)?字$/u.exec(word)
   const content = /^(\p{Script=Han}{2,10})的(?:内容|相关内容)$/u.exec(word)
   const noun = literalOnly ? undefined : measure?.[1] ?? content?.[1]
@@ -49,6 +49,13 @@ function infer(word: string, group: InterfaceList | undefined, literalOnly: bool
   }
   const matches = (s: string) => group.names.some((name) => name.includes(s))
   if (matches(word)) return { term: word }
+  // Only a standalone, named result in a complete, unfiltered search
+  // can justify a trailing spoken particle. Never clip a partial match,
+  // an explicit keyword or a word that already appears in a title.
+  if (spokenList && word.length >= 3 && /(?<![花借])呗$|[呀啊哦哈]$/u.test(word)) {
+    const stem = word.slice(0, -1)
+    if (group.names.filter(name => name === stem).length === 1) return { term: stem }
+  }
   if (measure && noun) {
     // Never cut a lexical word ending in 字 (such as 数字). Require a
     // standalone character AND evidence in the target list.
@@ -130,7 +137,12 @@ export async function groundQuery(
       group = next.taskPreview.results
     }
   }
-  const { term, other } = infer(word, group, literalOnly)
+  const spokenList = literalOnly && steps.length === 1 && view.facts.search === '搜索框为空' &&
+    [request.text,request.local].every(raw => {
+      const text = raw.trim().replace(/[。！!]+$/u,'')
+      return text.endsWith(word) && /列表(?:里|中|内)(?:搜(?:索|一搜)?|查找|检索)(?:一下|下)?$/u.test(text.slice(0,-word.length))
+    })
+  const { term, other } = infer(word, group, literalOnly, spokenList)
   if (answer && (!other || ![term, other].includes(answer.term))) throw Error(uncertain)
   if (other && !answer) {
     assertSearchLiteral(other)

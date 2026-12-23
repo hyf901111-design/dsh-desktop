@@ -1227,6 +1227,32 @@ it('resolves literal searches only against the requested scope and preserves exp
   } finally {await page.close()}
 })
 
+it('checks a final speech particle against the complete list before entering an unquoted search', async()=>{
+  const {page,probe,navigate,interpret,state}=await fixture('integrations')
+  const binding={mode:'integrations',ownerAccountId:'A',sessionId:'B',generation:'G'}
+  const client=new ClientInterface(probe,navigate,()=>true,interpret,{current:()=>binding,acquire:vi.fn()})
+  const run=(text:string,local=text)=>client.run({text,local,binding},new AbortController().signal,vi.fn())
+  const input=page.locator('.ig-search input[name=query]')
+  try {
+    await run('在插件中心那个列表里搜一下会议记录呗。','在插件中心那个列表里搜一下会议记录呗')
+    expect(await input.inputValue()).toBe('会议记录')
+    await run('清空搜索框')
+    await run('请在当前列表里搜一下“会议记录呗”')
+    expect(await input.inputValue()).toBe('会议记录呗')
+    await run('清空搜索框')
+    for (const term of ['借呗','花呗','会议呗','产品目录呗','日历桥接呗呗']) {
+      await run('在当前列表里搜一下'+term)
+      expect(await input.inputValue(),term).toBe(term)
+      await run('清空搜索框')
+    }
+    await expect(run('在当前列表里搜一下会议记录呗','在当前列表里搜一下日历桥接呗')).rejects.toThrow()
+    expect(await input.inputValue()).toBe('')
+    expect((await probe({})).selected?.category).toBe('plugins')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
 it('offers a homophone from the target plugin category without clicking it first',async()=>{
   const {page,probe,navigate,interpret}=await fixture('integrations')
   try {
