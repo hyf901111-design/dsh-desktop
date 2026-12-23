@@ -698,6 +698,17 @@ test('a result check attached to a scoped control is distinct from retracting it
   assert.equal(native.__testConflict('搜索我刚说的文件','搜索我刚说的文件'),false)
 })
 
+test('a self-correction of a switching verb is an objection even when the first intent was complete', () => {
+  for (const start of ['先切到文件资料','请切换到已完成标签','帮我点应用','麻烦换到插件这一栏']) {
+    for (const change of ['刚才那个说错了','我说反了','说错了，切到已暂停那一栏','口误，改点技能']) {
+      assert.equal(native.__testConflict(start + '，' + change, start), true, start + change)
+    }
+    assert.equal(native.__testConflict(start,start), false, start)
+  }
+  for (const word of ['在搜索框里输入说反了','在输入框填写刚才那个说错了'])
+    assert.equal(native.__testConflict(word,word), false, word)
+})
+
 test('a named speaker in either transcript keeps a quoted client request inert',()=>{
   for(const lead of ['嗯，刚才小陈说','前面林经理跟我说','那个同事建议','方才老宋又问']){
     assert.equal(native.__testConflict(lead+'切到右边文件','切到右边文件'),true, lead)

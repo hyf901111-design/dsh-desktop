@@ -222,7 +222,7 @@ static bool CommandCaution(NSString *words) {
       @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我|嘿|助手|搭档){0,5}(?:全部|已开启|已完成|已暂停|应用|插件|技能|[mM][cC][pP]|文件资料|经验记忆)(?:这个|那个)?(?:说错|口误)"
       options:NSRegularExpressionSearch].location != NSNotFound) return true;
   if (intent.length <= 64 && [intent rangeOfString:
-      @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我){0,3}(?:不是.{2,14}(?:点|选|我想?要的是)|先?(?:点|选).{1,17}?(?:说错|口误))"
+      @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我){0,3}(?:不是.{2,14}(?:点|选|我想?要的是)|先?(?:点|选|切换?[到至成]|换[到成]).{1,20}?(?:说[错反]|口误))"
       options:NSRegularExpressionSearch].location != NSNotFound) return true;
   if (intent.length <= 64 && [intent rangeOfString:
       @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我|嘿|助手|搭档){0,5}[把将]?(?:任务状态|状态|分类|类别|标签页?|页签|选项卡)(?:我刚(?:才|刚)?说|选|改成|换成).{1,14}?(?:说错|口误)"

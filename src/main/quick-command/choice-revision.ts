@@ -107,6 +107,13 @@ const preference = /^不是([\p{Script=Han}a-z]{2,5})我想?要的是([\p{Script
 // across the native hold and both independent local recognizers.
 const role = '(任务状态|状态|分类|类别|标签页?|页签|选项卡)'
 const noun = '(' + [...labels.keys()].join('|') + ')'
+const selectVerb = '(?:' + action + '|切换?[到至成]|换[到成])'
+const tabSuffix = '(?:的?(?:(?:这个|那个)?(?:标签页?|选项卡?|按钮|分类|页签)|[这那]一?栏))?'
+// A speaker can retract a complete switch after naming its original tab.
+// Only a second explicit action on the same selector can replace it.
+const selfCorrection = new RegExp('^先?' + selectVerb + noun + tabSuffix +
+  '(?:不对|口误|我?(?:(?:刚才|刚刚|刚)(?:那个|这个)?)?说[错反]了)' +
+  '(?:请|改|改为|改成)?' + selectVerb + noun + tabSuffix + '$', 'u')
 const change = '(?:直接|现在|请)?(?:改选|改成|换成|切换?到|选择|选中|选|点击|点)'
 const finish = '(?:现在就(?:切|换|做|搞定)|马上切|就行|就好|吧)?'
 const reviseField = new RegExp('^(?:把|将)?' + role + '(?:我刚(?:才|刚)?说(?:的是)?|选了?|改成|换成)' +
@@ -129,6 +136,8 @@ function sameSelector(field: string, from: string, to: string) {
 }
 function fieldRevision(input: string) {
   const body = input.replace(/^(?:嘿)?(?:助手|搭档)/u,'')
+  const switched = selfCorrection.exec(input)
+  if (switched) return sameSelector(input.includes('分类') ? '分类' : '页签', switched[1]!, switched[2]!)
   const redo = reviseField.exec(body)
   if (redo) return sameSelector(redo[1]!,redo[2]!,redo[3]!)
   const swap = replaceField.exec(body) ?? correctedField.exec(body)
@@ -181,7 +190,7 @@ export function revisionWords(text: string) {
 }
 
 export function choiceRevision(text: string) {
-  if (text.length > 64 || !/别|不|说错了|口误/u.test(text)) return
+  if (text.length > 64 || !/别|不|说[错反]了|口误/u.test(text)) return
   const words = revisionWords(text)
   const body = words.replace(/^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我|先(?=点|选)){0,3}/u, '')
   const field = fieldRevision(body)
@@ -241,7 +250,7 @@ export function overlappingRevision(part: string) {
   // restart. Hold only that unfinished syllable. An actual 暂停,
   // 停 or 暂时 must remain in the prefix and veto any later removal.
   if (/^(?:先)?(?:别|不要)(?:点[击按]?|选[择中]?)(?:一下)?已暂停暂$/u.test(part)) return part.slice(0,-1)
-  if (part.length > 64 || !/别|不|说错了|口误/u.test(part) || !/(\p{Script=Han})\1.{1,3}$/u.test(part)) return
+  if (part.length > 64 || !/别|不|说[错反]了|口误/u.test(part) || !/(\p{Script=Han})\1.{1,3}$/u.test(part)) return
   let held: string | undefined
   for (const label of labels.keys()) {
     if (label.length < 3) continue
@@ -260,7 +269,7 @@ export function overlappingRevision(part: string) {
 // four-character name. Only hold a unique continuation in memory. It is
 // never submitted as a transcript or used in place of a complete preview.
 export function pendingRevision(text: string) {
-  if (text.length > 64 || !/别|不|说错了|口误/u.test(text) || /[。.!！?？\r\n]$/u.test(text)) return
+  if (text.length > 64 || !/别|不|说[错反]了|口误/u.test(text) || /[。.!！?？\r\n]$/u.test(text)) return
   const prefix = revisionWords(text)
   let expected: string | undefined
   for (const label of labels.keys()) {
@@ -275,7 +284,7 @@ export function pendingRevision(text: string) {
   // The title may be complete but a trailing control name or courtesy
   // word can still lack its final syllable. As for a clipped label, a
   // later preview must actually supply it before either final is used.
-  for (const ending of ['标签','页签','分类','选项','按钮','才对','搞定']) {
+  for (const ending of ['标签','页签','分类','选项','按钮','一栏','才对','搞定']) {
     if (!prefix.endsWith(ending.slice(0,-1))) continue
     const next = choiceRevision(prefix + ending.slice(-1))
     if (!next || !next.words.endsWith(ending)) continue

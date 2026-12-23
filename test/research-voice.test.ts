@@ -1051,6 +1051,44 @@ describe('Siren choice corroboration', () => {
     }
   })
 
+  it('requires two whole readings of the switched choice, correction and replacement on the same page',async()=>{
+    const book = '先切到文件资料，刚才那个说错了，选中经验记忆这个选项'
+    const tab = '请选插件这一栏，我说反了，切换到技能那个标签'
+    const status = '帮我点已开启，不对，选一下已暂停那一栏'
+    for (const [page, words, other, target] of [
+      ['knowledge',book,book,'经验记忆'],
+      ['integrations',tab,tab,'技能'],
+      ['scheduled',status,status,'已暂停'],
+      ['scheduled',book,book,''],
+      ['knowledge',book,book.replace('那个','这个'),''],
+      ['integrations',tab,tab.replace('插件','应用'),''],
+      ['scheduled',status,status.replace('暂停','完成'),''],
+      ...[book.replace('经验记忆','插件'),book+'算了',book+'吗',book.replace('刚才那个','他说'),
+        '如果'+book,book.replace('说错了','没说错'),book.replace('选中','打开'),book+'点一下文件资料',
+        book.replace('文件资料','经验记忆'),book.replace('这个选项','分类')].map(s => ['knowledge',s,s,''] as const),
+    ] as const) {
+      const {f,run,binding,editor,control}=pairedCapture(async()=>other+'。')
+      try {
+        binding.mode=page
+        const witness = words === book || words === status ? words.slice(0,-1) : words
+        startPhrase(f,witness)
+        f.emit({type:'command-reset',witness,peer:'',reviewTail:Buffer.alloc(3200)})
+        if (witness !== words) f.emit({type:'partial',text:words})
+        f.emit({type:'state',state:'transcribing'})
+        f.emit({type:'utterance',text:words})
+        if(target){
+          await vi.waitFor(()=>expect(run,words).toHaveBeenCalledOnce(),{timeout:550})
+          expect(run.mock.lastCall?.[0]).toMatchObject({text:'点击'+target+'标签',readOnly:false})
+        }else{
+          await new Promise(r=>setTimeout(r,22))
+          expect(run,words).not.toHaveBeenCalled()
+        }
+        for(const action of [editor,control,f.run])expect(action).not.toHaveBeenCalled()
+        expect(f.turns.every(t=>!t.frames.length&&!t.finished)).toBe(true)
+      }finally{f.panel.dispose()}
+    }
+  })
+
   it('keeps a corrected named field local until both complete readings confirm the old and new options',async()=>{
     const status='任务状态我刚说已开启哎说错了选全部'
     const category='搭档应用那个不要了分类直接换成MCP现在就搞定'
