@@ -260,6 +260,24 @@ function splitRequirements(text: string, surface: string) {
       .replace(/((?:全局|组件)任务)(?=状态(?:保留|保持|沿用|改[成回为]|限[制定]|设(?:置)?[为成]|调[到成]))/gu, '$1，')
   )
 }
+// In a single breath the pause between the option and the search box
+// often disappears. Only a complete named field, its selected option
+// and a second explicit assignment can delimit this literal. In
+// particular do not split a term which happens to mention a field.
+function scopedAssignment(text: string, surface: string): Atom[] | 'incomplete' | undefined {
+  if (surface !== 'scheduled' && surface !== 'integrations') return
+  const body = text.replace(/^[你您](?=把|将|给我|帮我)/u, '').replace(start, '')
+  const match = /^((?:任务状态|状态|任务类型|类型|分类|类别).{2,16}?)(?:再)?(?:把|将)?(?:搜索词|关键[词字]|搜索框|检索词)(?:设(?:置)?[成为]|改[成为]|换成|填入|填上|输入|填)(.*)$/u.exec(body)
+  if (!match || glue.test(match[1]!)) return
+  const field = match[1]!.replace(/^((?:任务)?(?:状态|类型)|分类|类别)筛选?[成为]/u, '$1设为')
+  const facet = option(field,surface)
+  const term = match[2]!
+  if (!facet || facet.cell.keep || !plainListTerm(term) || glue.test(term) ||
+      /给我|帮我|看看|看一下|下吧|切换|换成|只要|不动|就行|[吗呢啦呗]$|[?？]/u.test(term))
+    return 'incomplete'
+  return [facet, {cell:{field:'search',id:term},exact:true}]
+}
+
 function scan(raw: string, surface: string): Atom[] | 'incomplete' | undefined {
   if (
     !spokenFields(surface) ||
@@ -271,6 +289,8 @@ function scan(raw: string, surface: string): Atom[] | 'incomplete' | undefined {
   )
     return
   const joined = raw.normalize('NFKC').replace(/[\s,、。!;]+/gu, '')
+  const scoped = scopedAssignment(joined, surface)
+  if (scoped) return scoped
   // ASR sometimes elides the pause between two assignments. Only split
   // before a complete field name plus operation, never at a file/row label.
   const text = splitRequirements(joined, surface)

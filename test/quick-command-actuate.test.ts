@@ -422,6 +422,40 @@ it('shows a requested public tab without interpreting questions, row attributes 
   } finally {await library.page.close()}
 })
 
+it('preserves a literal search assignment immediately following a full filter even without a pause',async()=>{
+  const {run,page,probe,state}=await fixture('scheduled')
+  try{
+    const text='请把任务状态设为已开启，搜索词改成晨间纪要。'
+    const other=text.replace(/[，。]/gu,'')
+    for(const peer of [other.replace('晨间','城建'),other.replace('已开启','已暂停'),
+      other.replace('改成晨间纪要',''),other+'接着切到已完成',other.replace('搜索词改成',''),
+      other+'然后清空',other+'先不要动',other+'，告诉我有哪些',other.replace('已开启','全局任务')]){
+      await expect(run(text,peer),peer).rejects.toThrow()
+    }
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    await run(text,other)
+    expect((await state()).filter).toBe('enabled')
+    expect(await page.locator('.st-search input').inputValue()).toBe('晨间纪要')
+    await run('把任务类型调成组件任务，关键词设置为进度周报')
+    expect((await probe({})).selected?.type).toBe('component')
+    expect(await page.locator('.st-search input').inputValue()).toBe('进度周报')
+    expect((await state()).filter).toBe('enabled')
+    await run('状态筛选为已暂停，关键词换成采购')
+    expect((await state()).filter).toBe('paused')
+    expect(await page.locator('.st-search input').inputValue()).toBe('采购')
+    await run('把类型设为全局任务然后搜索词改成盘点')
+    expect((await probe({})).selected?.type).toBe('global')
+    expect(await page.locator('.st-search input').inputValue()).toBe('盘点')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+  const other=await fixture('integrations')
+  try{
+    await other.run('你把分类调成技能，搜索词填入翻译。','你把分类调成技能搜索词填入翻译')
+    expect((await other.probe({})).selected?.category).toBe('skills')
+    expect(await other.page.locator('.ig-search input[name=query]').inputValue()).toBe('翻译')
+  } finally {await other.page.close()}
+})
+
 it('binds an explicitly assigned search term to its named tab and checks the whole operation before switching',async()=>{
   const {run,page,probe,state}=await fixture('integrations')
   const text='在应用分类里把搜索词换成展厅'
