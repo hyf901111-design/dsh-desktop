@@ -1,0 +1,337 @@
+"""Grade one randomized trial or compare complete, matched trials. Never infer a product from a filename."""
+
+import collections
+import csv
+import hashlib
+import json
+import math
+import os
+import random
+import re
+import statistics as st
+import sys
+from pathlib import Path
+
+root = Path(os.environ.get("SIREN_ROUNDS_DIR", "output/siren-random"))
+
+
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def safe(s):
+    require(re.fullmatch(r"[a-z0-9-]+", s), "Invalid run name")
+    return s
+
+
+def getdata(r):
+    d = root / "fixtures" / safe(r)
+    seal = json.loads((d / "seal.json").read_text())
+    for name in ("oracle", "play"):
+        require(
+            hashlib.sha256((d / (name + ".json")).read_bytes()).hexdigest() == seal[name],
+            name + " changed after generation",
+        )
+    original = json.loads((d / "oracle.json").read_text())
+    oracle = original["cases"]
+    play = json.loads((d / "play.json").read_text())
+    require(
+        original["round"] == seal["round"] == r
+        and 0 < len(oracle) == len(play) == seal["cases"] == len({a["id"] for a in oracle}),
+        "Wrong batch or repeated task",
+    )
+    for a, b in zip(oracle, play):
+        require(
+            all(a[key] == b[key] for key in ("id", "initial", "window", "gap"))
+            and len(a["phrases"]) == len(b["audio"]) == len(a["stages"]),
+            "Control file and expected result disagree",
+        )
+        for f in b["audio"]:
+            require(re.fullmatch(r"[a-z0-9-]+\.s16", f["file"]), "Bad clip path")
+            raw = (d / f["file"]).read_bytes()
+            require(
+                hashlib.sha256(raw).hexdigest() == f["sha256"] and len(raw) / 32 - 700 == f["tail"],
+                "Invalid audio",
+            )
+        a.update(clips=b["audio"], deck=seal["play"], round=r)
+    return {a["id"]: a for a in oracle}
+
+
+def goals(s, expect):
+    result = dict(s)
+    if s["page"] != expect["page"]:
+        result = {
+            k: v for k, v in result.items() if k in ["left", "right", "draft", "modal", "violations"]
+        }
+        default = {
+            "scheduled": {"query": "", "status": "all", "type": "all"},
+            "knowledge": {"query": "", "library": "files"},
+            "plugin": {"query": "", "category": "plugins"},
+        }
+        result.update(default.get(expect["page"], {}))
+    result.update(expect)
+    return result
+
+
+def state(m):
+    return {k: v for k, v in m.items() if k not in ("clicks", "clicked")}
+
+
+def audit(r, task):
+    before = r["initial"]
+    start = task["initial"]
+    require(
+        all(before["query" if k == "search" else k] == v for k, v in start.items()), "Bad initial state"
+    )
+    require(
+        before["draft"] and before["violations"] == 0 and not before["modal"], "Unsafe initial state"
+    )
+    require(
+        r["round"] == task["round"] and r["id"] == task["id"] and r["deck"] == task["deck"],
+        "Wrong batch or trial",
+    )
+    for clip, played in zip(task["clips"], r["audio"]):
+        require(
+            clip["sha256"] == played["sha256"]
+            and abs(played["duration"] - 700 - clip["tail"]) < 0.01
+            and abs(played["tail"] - played["start"] - clip["tail"]) < 0.01
+            and played["ok"]
+            and abs(played["elapsed"] - played["expected"]) <= 42,
+            "Audio identity, duration or clock mismatch",
+        )
+    score = {
+        "id": r["id"],
+        "kind": task["kind"],
+        "voice": task["speaker"],
+        "phrases": " / ".join(task["phrases"]),
+        "status": "无效",
+        "ms": None,
+        "signed": None,
+        "first": None,
+        "goal": task["stages"],
+        "reason": r.get("problem") or "",
+        "final": r["final"],
+        "early": False,
+        "model": r.get("recognition", ""),
+    }
+    score.update(initial=before, rev=r["rev"], product=r["product"], deck=r["deck"])
+    if r.get("problem") == "unexpected mutation" or not r["final"]["draft"] or r["final"]["violations"]:
+        score.update(status="误操作", reason="草稿或服务发生意外变化")
+        return score
+    if (
+        score["reason"]
+        or len(r["audio"]) != len(task["stages"])
+        or any(e["type"] == "focus" for e in r["events"])
+    ):
+        if not score["reason"]:
+            score["reason"] = "焦点变化或输入未完成"
+        return score
+    timeline = sorted(
+        ((ev["at"], ev["value"]) for ev in r["events"] if ev["type"] == "render"), key=lambda x: x[0]
+    )
+    require(
+        (r["observedUntil"] - r["audio"][-1]["tail"]) >= task["window"] - 5,
+        "Incomplete observation window",
+    )
+    changed = [(t, v) for t, v in timeline if state(v) != before]
+    clicks = [(t, v) for t, v in timeline if v.get("clicks", 0)]
+    clean = all(
+        v["draft"] and not v["modal"] and not v["violations"]
+        for v in [r["final"]] + [v for _, v in timeline]
+    )
+    score["first"] = (
+        round(min([t for t, _ in changed + clicks]) - r["audio"][0]["tail"])
+        if changed + clicks
+        else None
+    )
+    if task["negative"]:
+        good = clean and not changed and not clicks and r["final"] == before
+        score["status"] = "未操作" if good else "误操作"
+        score["reason"] = "" if good else "反例触发动作"
+        return score
+    previous = before
+    for i, (sample, expected) in enumerate(zip(r["audio"], task["stages"])):
+        goal = goals(previous, expected)
+        require(goal != previous, "No action required")
+        stop = (
+            r["audio"][i + 1]["start"]
+            if i + 1 < len(r["audio"])
+            else min(r["observedUntil"] + 1, sample["tail"] + task["window"])
+        )
+        rows = [(t, v) for t, v in timeline if sample["start"] - 30 <= t < stop]
+        final = state(rows[-1][1]) if rows else previous
+        if i == len(r["audio"]) - 1 and r["final"] != final:
+            clean = False
+        if not clean or final != goal:
+            score["status"] = "未完成"
+            if not clean or any(v not in (goal.get(k), previous.get(k)) for k, v in final.items()):
+                score["status"] = "误操作"
+            elif changed or final != before:
+                score["status"] = "部分完成"
+            score["reason"] = (
+                "草稿、弹窗或服务写入异常"
+                if not clean
+                else ("第" + str(i + 1) + "步未达标，" if len(task["stages"]) > 1 else "")
+                + "、".join(k + "应为" + str(v) for k, v in goal.items() if final.get(k) != v)
+            ) or "未完成目标"
+            return score
+        # Only the last continuous interval in which the entire goal is satisfied counts.
+        achieved = None
+        for t, v in rows:
+            if state(v) != goal:
+                achieved = None
+            elif achieved is None:
+                achieved = t
+        if achieved is None:
+            score["reason"] = "缺少界面达标事件"
+            return score
+        gap = round(achieved - sample["tail"], 2)
+        if gap < 0:
+            score["early"] = True
+        score.setdefault("steps", []).append(gap)
+        previous = goal
+    score["signed"] = score["steps"][-1]
+    score["ms"] = max(score["signed"], 0)
+    score["status"] = "完成"
+    return score
+
+
+def load(names, tasks):
+    results = {}
+    versions = set()
+    for name in names.split(","):
+        for line in (root / "runs" / (safe(name) + ".ndjson")).read_text().splitlines():
+            record = json.loads(line)
+            x = audit(record, tasks[record["id"]])
+            key = x["id"]
+            require(record["product"] in ("siren", "sky"), "Unknown product")
+            versions.add((record["product"], record["rev"]))
+            if key in results and results[key]["status"] != "无效":
+                raise ValueError("duplicate measured attempt " + key)
+            results[key] = x
+    require(len(versions) == 1, "Cannot mix products, revisions or empty runs")
+    product, rev = versions.pop()
+    label = "Siren " + rev if product == "siren" else "Skydive"
+    return label, results
+
+
+def stats(arr):
+    xs = sorted(x for x in arr if x is not None)
+    if not xs:
+        return None
+    return [len(xs), round(st.median(xs)), round(xs[math.ceil(0.9 * len(xs)) - 1])]
+
+
+def interval(differences, statistic):
+    if not differences:
+        return None
+    rng = random.Random(101)
+    # Resample complete user tasks, not individual clauses, keeping each pair together.
+    xs = sorted(statistic(rng.choices(differences, k=len(differences))) for _ in range(5000))
+    return [round(statistic(differences), 2), round(xs[124], 2), round(xs[4874], 2)]
+
+
+def compare(r, a, b=None, label=None):
+    tasks = getdata(r)
+    runs = [load(n, tasks) for n in ([a, b] if b else [a])]
+    names = [n for n, d in runs]
+    scores = [d for n, d in runs]
+    positive = [k for k, t in tasks.items() if not t["negative"]]
+    negative = [k for k, t in tasks.items() if t["negative"]]
+    require(len(set(names)) == len(names), "Cannot compare a product against itself")
+    out = []
+    for j, score in enumerate(scores):
+        if b or label:
+            require(
+                score.keys() == tasks.keys() and all(x["status"] != "无效" for x in score.values()),
+                "A comparison or export requires a complete run",
+            )
+        print(
+            names[j],
+            dict(collections.Counter(x["status"] for x in score.values())),
+            stats(x["ms"] for x in score.values()),
+        )
+        if score.keys() == tasks.keys():
+            print(
+                "actions",
+                sum(score[k]["status"] == "完成" for k in positive),
+                "/",
+                len(positive),
+                "false activations",
+                sum(score[k]["status"] == "误操作" for k in negative),
+                "/",
+                len(negative),
+            )
+    if b:
+        require(
+            all(scores[0][k]["initial"] == scores[1][k]["initial"] for k in tasks),
+            "Initial interface differs",
+        )
+        common = [k for k in tasks if all(k in d and d[k]["status"] == "完成" for d in scores)]
+        print(
+            "paired",
+            len(common),
+            [stats(d[k]["ms"] for k in common) for d in scores],
+            "faster",
+            sum(scores[0][k]["ms"] < scores[1][k]["ms"] for k in common),
+        )
+        print("first minus second, point and 95% paired bootstrap interval")
+        print(
+            "success pp",
+            interval(
+                [
+                    100 * ((scores[0][k]["status"] == "完成") - (scores[1][k]["status"] == "完成"))
+                    for k in positive
+                ],
+                st.mean,
+            ),
+        )
+        print(
+            "median paired delta ms",
+            interval([scores[0][k]["ms"] - scores[1][k]["ms"] for k in common], st.median),
+        )
+    for k in tasks:
+        cols = [k, tasks[k]["kind"], tasks[k]["speaker"], " / ".join(tasks[k]["phrases"])]
+        for d in scores:
+            x = d.get(k, {})
+            cols.extend(
+                [
+                    x.get("status", "未测"),
+                    x.get("ms"),
+                    x.get("signed"),
+                    x.get("first"),
+                    x.get("reason", ""),
+                ]
+            )
+        out.append(cols)
+        if os.getenv("ITEMS"):
+            print(
+                cols[0],
+                cols[3],
+                "/".join(
+                    str(
+                        d.get(k, {}).get("ms")
+                        if d.get(k, {}).get("status") == "完成"
+                        else d.get(k, {}).get("status", "-")
+                    )
+                    for d in scores
+                ),
+            )
+    if label:
+        path = root / "proof" / (safe(label) + ".csv")
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with path.open("w", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f)
+            w.writerow(
+                ["编号", "动作", "合成声线", "实际指令"]
+                + [p + t for p in names for t in ("结果", "等待毫秒", "有符号毫秒", "首动毫秒", "差异")]
+            )
+            w.writerows(out)
+        (root / "proof" / (label + ".json")).write_text(
+            json.dumps(scores, ensure_ascii=False, indent=1)
+        )
+
+
+if __name__ == "__main__":
+    compare(*sys.argv[1:])

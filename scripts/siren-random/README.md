@@ -1,0 +1,27 @@
+# Siren 随机语音验收
+
+在 macOS 仓库根目录执行。每轮使用新名字。默认将数据留在 Git 忽略的 `output/siren-random`，可用 `SIREN_ROUNDS_DIR` 指向同一台机器的其他验收目录。
+
+```sh
+python3 scripts/siren-random/draw.py trial-01 --count 48
+python3 scripts/siren-random/draw.py trial-02 --count 64 --voice Tingting --voice Meijia
+```
+
+生成端需要 Python 3.10 以上、ffmpeg 和本机安装的普通话声线，可用 `say -v '?'` 查看。每轮从 15 类场景抽样，变化起点、目标、语序、音色、语速、间隔和噪声。词汇来自虚构工作区。生成时会检查当前目录以往轮次，去掉只改礼貌前缀的重复句。新一轮需在软件版本确定后生成，不能按识别结果删题或换题。
+
+- `fixtures/<轮次>/oracle.json` 在合成前写入，保存目标、说法和初始状态。
+- 播放器只用 `play.json`、`seal.json` 和对应的 `.s16` 文件。每段为 16 kHz 单声道有符号小端 PCM，最后附 700 毫秒静音。计时用加噪前最后一个有声帧的末尾。精度受 20 毫秒分帧和界面刷新周期影响。
+- 两个系统分别从同一状态接收相同音频。仅在已确认目标程序实际监听、虚拟输入隔离、测试窗口在前台时播放。用虚构数据和真实列表控件执行，全程禁止对外写入。生成器和计分器不会启动应用、修改麦克风、操纵桌面或访问网络。
+
+## 评分
+
+计分器读取外部实测工具写入的 `runs/<名称>.ndjson`。每行一条，记录 `round, id, product, rev, deck, initial, final, audio, events, observedUntil, problem`。产品取值为 `siren` 或 `sky`，`rev` 是测试客户端的 Git 提交，`deck` 是播放清单的 SHA-256。分段跑的记录可以用逗号串联。只给一个名称时可检查进度。两组记录齐全且状态、哈希和焦点检查通过后才可对比。
+
+```sh
+python3 scripts/siren-random/grade.py trial-01 first-a-siren
+python3 scripts/siren-random/grade.py trial-01 first-a-siren,first-b-siren second-a-siren,second-b-siren trial-01-pair
+```
+
+音频记录包含 `sha256, start, tail, duration, elapsed, expected, ok`。三个时刻 `start, tail, observedUntil` 和事件时间戳 `at` 采用同一毫秒时钟。每次界面变化在动画帧记录 `type=render`、`value` 为完整状态及点击次数。前台变化记 `type=focus`。保护项包括草稿完好、未打开意外弹窗、未调用写服务。每个任务最后一句尾音后继续观察 9.5 秒。
+
+正例要求每一步均达到目标，未要求改变的状态必须保留。多轮任务在下一句开始前核对上一步。计时取尾音到最终状态持续达标的第一帧，提前完成的原始值另存，等待按零计算。负例中任何点击或状态变化都计为误操作。两边共同完成的任务单独计算速度，并对整项任务配对重采样 5,000 次估计差值区间。小样本区间只用于诊断。两版 Siren 对照只说明版本差异。
