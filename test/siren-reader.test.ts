@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { senseFeatures } from '../src/main/state/mandarin-fbank'
 import { maxChoiceBytes, SirenReader } from '../src/main/state/siren-reader'
-import { fixedChoice, fixedNavigation } from '../src/main/quick-command/choice-confirmation'
+import { fixedChoice, fixedNavigation, fixedTaskFilters } from '../src/main/quick-command/choice-confirmation'
 import { ChoiceAudio } from '../src/main/state/choice-audio'
 
 const means = new Float32Array(560)
@@ -190,6 +190,17 @@ describe('Siren early choice boundary', () => {
       '给我展开左边栏再收起右边栏',
     ])
       expect(fixedNavigation(text), text).toBeUndefined()
+  })
+
+  it('matches one or two literal public task fields and never a report, edit or ambiguous operand', () => {
+    for (const s of ['把任务类型改成组件任务','劳驾把类型切到全部类型','先帮我把任务类型调整为全部类型',
+      '状态选已完成，再把类型改成组件任务','把任务类型选成全局任务然后把状态调到已开启'])
+      expect(fixedTaskFilters(s),s).toBe(true)
+    for (const s of ['把类型改成已完成','状态切到组件任务','打开任务列表然后把状态切到已完成',
+      '帮我把任务类型调到全局任务然后','类型选全局任务然后再选组件任务','状态改成已暂停再告诉我名字',
+      '把任务类型改成组件任务再搜索晨报','把状态改为已开启，算了','状态全部暂停','叫他把任务类型改为组件任务',
+      '把类型改成全部类型再把类型改成全局任务','类型选组件任务？','把类型改成全部类型，','把任务类型改成组建任务'])
+      expect(fixedTaskFilters(s),s).toBe(false)
   })
 
   it('permits a fixed control but never a query, readback, instruction, variable target or incomplete phrase', () => {

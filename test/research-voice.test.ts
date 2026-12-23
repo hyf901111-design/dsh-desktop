@@ -734,6 +734,17 @@ describe('Siren choice corroboration', () => {
     return { f, reader, run, editor, say, binding, control }
   }
 
+  it.each(['把任务类型改成组件任务','状态选已完成，再把类型改成组件任务'])('keeps exact form assignments in the confirmed list %s',async text=>{
+    const {f,say,run,editor,control,reader}=pairedCapture(async()=>text,()=>3)
+    const first=say(text)
+    await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:600})
+    expect(first.signal.aborted).toBe(true)
+    expect(reader.decode).toHaveBeenCalledOnce()
+    expect(run.mock.lastCall?.[0]).toMatchObject({text,local:text,readOnly:false})
+    for(const op of [editor,control,f.run]) expect(op).not.toHaveBeenCalled()
+    f.panel.dispose()
+  })
+
   it('dispatches a corroborated role only to the live client control path',async()=>{
     const literal='请选一下已开启这个页签'
     const {f,say,run,editor,control,reader}=pairedCapture(async()=>undefined)

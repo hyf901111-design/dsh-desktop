@@ -13,7 +13,8 @@ for (const [page, field] of Object.entries(sections)) {
 // Neither final, a verb, a stop syllable nor a hosted result uses this.
 const echoes = new Map<string, string>()
 for (const noun of ['中心', '工厂', '图像', '表格', '文稿', '笔记', '插件', '技能', '应用', '知识', '看板',
-  '任务', '资料', '记忆', '开启', '完成', '面板', '边栏', '侧栏', '标签', '选项', '分类', '按钮', '页签']) {
+  '任务', '资料', '记忆', '开启', '完成', '面板', '边栏', '侧栏', '标签', '选项', '分类', '按钮', '页签',
+  '组件', '类型', '状态', '全部', '全局']) {
   const [first, last] = noun
   for (const repeat of [noun + noun, noun + first, noun + last, first + noun])
     echoes.set(repeat, noun)
