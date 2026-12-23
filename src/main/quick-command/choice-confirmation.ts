@@ -58,9 +58,9 @@ function builtin(target: CommandDestination): target is (typeof pages)[number] {
 
 const pageName = '(?:工作首页|首页|笔记|电子表格|表格|演示文稿|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂|聊天)'
 const paneName = '(?:[左右](?:侧边?栏|边栏)|右侧屏|底部面板)'
-const paneAction = '(?:展开|打开|显示|折叠|隐藏|收起)'
+const paneAction = '(?:展开来?|打开|显示|折叠(?:起来)?|隐藏(?:起来)?|收起来?)'
 const goToPage = new RegExp(
-  '^(?:(?:打开|进入?|去|到|转到|前往|切换?到|回到|返回到?)(?:一下)?' + pageName +
+  '^(?:(?:打开|点开|调出|进入?|去|到|转到|前往|切换?[到去回]|跳到|回到|返回到?)(?:一下)?' + pageName +
   '(?:[这那]一?页|页面)?|(?:把|将)' + pageName + '(?:打开|调出来))$', 'u',
 )
 const showPane = new RegExp(
@@ -74,7 +74,7 @@ export function fixedNavigation(text: string): FixedNavigation | undefined {
   const body = text
     .replace(/ /gu, '')
     .replace(/[。.!！]$/u, '')
-    .replace(/^(?:(?:请你?|帮我|给我|替我|劳驾|麻烦你?|带我|我想|我要|先|再|现在|然后|接着)[，,]?){0,4}/u, '')
+    .replace(/^(?:(?:请你?|帮我|给我|替我|劳驾|麻烦你?|顺手|帮忙|带我|我想|我要|先|再|现在|接下来|然后|接着)[，,]?){0,4}/u, '')
   const open = goToPage.test(body)
   const panel = showPane.test(body)
   if (!open && !panel) return

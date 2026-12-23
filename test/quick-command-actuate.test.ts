@@ -65,6 +65,8 @@ it('uses the exact visible choice instead of expanding a click into a row operat
   try {
     expect(await run('帮我点一下已完成这个标签', '点击已完成标签')).toContain('已完成')
     expect(await state()).toMatchObject({ filter: 'completed', focus: 'draft', violations: [] })
+    expect(await run('顺手切到已开启这一栏', '切换到已开启标签页')).toContain('已开启')
+    expect(await state()).toMatchObject({ filter:'enabled',focus:'draft',violations:[] })
     expect(interpret).not.toHaveBeenCalled()
   } finally { await page.close() }
 })

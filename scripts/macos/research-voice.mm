@@ -530,10 +530,10 @@ static bool ClosedNavigation(NSString *words) {
   static NSRegularExpression *const pattern = [] {
     NSString *page = @"(?:工作首页|首页|笔记|电子表格|表格|演示文稿|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂|聊天)";
     NSString *pane = @"(?:[左右](?:侧边?栏|边栏)|右侧屏|底部面板)";
-    NSString *action = @"(?:展开|打开|显示|折叠|隐藏|收起)";
+    NSString *action = @"(?:展开来?|打开|显示|折叠(?:起来)?|隐藏(?:起来)?|收起来?)";
     NSString *request = [NSString stringWithFormat:
-        @"^(?:(?:请你?|帮我|给我|替我|劳驾|麻烦你?|带我|我想|我要|先|再|现在|然后|接着)[，,]?){0,4}"
-         "(?:(?:打开|进入?|去|到|转到|前往|切换?到|回到|返回到?)(?:一下)?%@(?:[这那]一?页|页面)?|"
+        @"^(?:(?:请你?|帮我|给我|替我|劳驾|麻烦你?|顺手|帮忙|带我|我想|我要|先|再|现在|接下来|然后|接着)[，,]?){0,4}"
+         "(?:(?:打开|点开|调出|进入?|去|到|转到|前往|切换?[到去回]|跳到|回到|返回到?)(?:一下)?%@(?:[这那]一?页|页面)?|"
          "(?:把|将)%@(?:打开|调出来)|%@(?:一下)?%@|(?:把|将)%@%@(?:一下)?)[。！!]?$",
         page, page, action, pane, pane, action];
     return [NSRegularExpression regularExpressionWithPattern:request options:0 error:nil];
@@ -545,21 +545,25 @@ static bool ClosedNavigation(NSString *words) {
 static bool ClosedListChoice(NSString *words) {
   if (!words.length || words.length > 90) return false;
   static NSRegularExpression *const pattern = [NSRegularExpression regularExpressionWithPattern:
-      @"^(?:(?:请你?|麻烦你?|劳驾|替我|帮我|给我|先|再|然后|接着|接下来|现在)[，,]?){0,4}"
+      @"^(?:(?:请你?|麻烦你?|劳驾|替我|帮我|给我|先|再|然后|接着|接下来|现在|顺手|帮忙)[，,]?){0,4}"
        "(?:(?:打开|进入|去)(定时任务|计划任务|插件中心|知识库)(?:之后|后)?[，,]?(?:然后|再|接着)?[，,]?)?"
-       "(?:帮我|给我)?(?:点击|点按|按下|点|选中|切换?到)(?:一下|下)?[，,]?"
-       "(已暂停|已完成|已开启|技能|应用|插件|MCP|文件资料|经验记忆)"
-       "(?:的?(?:这个|那个)?(按钮|标签页?|页签|选项卡|分类))?"
+       "(?:帮我|给我)?(?:点击|点按|按下|点|选中|选择|选|切换?到)(?:一下|下)?[，,]?"
+       "(全部|已暂停|已完成|已开启|技能|应用|插件|MCP|文件资料|经验记忆)"
+       "(?:的?(?:这个|那个)?(按钮|标签页?|页签|选项卡?|分类|这一栏|那一栏))?"
        "(?:[，,]?(?:然后|再|接着)?[，,]?(?:给我|帮我)?(?:告诉我|报一下|念一下|读出|列出)"
        "(?:结果的?|这几(?:个|条|项)(?:任务|工具)?的?)?(名字|名称|有哪些|有几[个条项]|数量|总数))?[。！!]?$"
       options:0 error:nil];
   NSString *s = [words stringByReplacingOccurrencesOfString:@" " withString:@""];
   NSTextCheckingResult *match = [pattern firstMatchInString:s options:0 range:NSMakeRange(0,s.length)];
   if (!match || ([match rangeAtIndex:3].location==NSNotFound && [match rangeAtIndex:4].location==NSNotFound)) return false;
+  // “全部” alone can be a bulk action. It needs a named tab.
+  NSString *choice = [s substringWithRange:[match rangeAtIndex:2]];
+  const BOOL all = [choice isEqualToString:@"全部"];
+  if (all && ([match rangeAtIndex:3].location == NSNotFound ||
+      ![@[@"标签",@"标签页",@"页签",@"选项卡",@"这一栏",@"那一栏"] containsObject:[s substringWithRange:[match rangeAtIndex:3]]])) return false;
   if ([match rangeAtIndex:1].location==NSNotFound) return true;
   NSString *page = [s substringWithRange:[match rangeAtIndex:1]];
-  NSString *choice = [s substringWithRange:[match rangeAtIndex:2]];
-  if ([page hasSuffix:@"任务"]) return [choice hasPrefix:@"已"];
+  if ([page hasSuffix:@"任务"]) return all || [choice hasPrefix:@"已"];
   if ([page isEqualToString:@"知识库"])
     return [match rangeAtIndex:4].location==NSNotFound && [@[@"文件资料",@"经验记忆"] containsObject:choice];
   return [@[@"技能",@"应用",@"插件",@"MCP"] containsObject:choice];
@@ -1069,6 +1073,9 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
                                   @"侧边栏", @"左侧栏", @"右侧屏", @"底部面板", @"页签",
                                   @"Siren", @"塞壬", @"选中", @"已暂停", @"已完成", @"已开启", @"技能", @"选项卡",
                                   @"切到", @"切换到", @"展开", @"收起来", @"插件中心", @"MCP",
+                                  @"任务状态", @"任务类型", @"全局任务", @"组件任务", @"全部类型", @"只看",
+                                  @"请选择", @"选一下", @"标签页", @"图像工厂", @"左侧边栏", @"右侧边栏",
+                                  @"搜一下", @"搜一搜", @"先别点", @"不要选", @"不对", @"改点", @"取消", @"算了",
                                   @"筛选", @"关键词", @"升序", @"降序", @"会话生成", @"手动上传",
                                   @"研究画布", @"画布", @"卡片", @"组件", @"右上角", @"左上角",
                                   @"右下角", @"左下角", @"像素", @"撤销", @"模板", @"副标题"];

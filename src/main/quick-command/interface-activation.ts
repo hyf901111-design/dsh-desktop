@@ -15,7 +15,7 @@ const areas: [GuideArea, RegExp][] = [
 const labels = new Map<string, GuideName[]>()
 const choiceFields = { scheduled: 'status', plugin: 'category', knowledge: 'library' } as const
 const choiceLabels = new Map<GuideName, string>()
-const choiceIntro = /^(?:(?:好[的了]?|嗯|那|现在|接下来|然后|接着|再|先|就|请你?|麻烦你?|劳驾|替我|帮我|给我|你|在客户端|客户端),?){0,6}/u
+const choiceIntro = /^(?:(?:好[的了]?|嗯|那|现在|接下来|然后|接着|再|先|就|请你?|麻烦你?|劳驾|替我|帮我|给我|顺手|帮忙|你|在客户端|客户端),?){0,6}/u
 function add(label: string, name: GuideName) {
   const key = label.replace(/\s/gu,'').toLowerCase()
   labels.set(key, [...new Set([...(labels.get(key) ?? []), name])])
@@ -38,12 +38,16 @@ const marked = /^(?:(?:刚才你?|刚刚你?|你刚才|你刚刚|之前你?|方�
 // “选” is not a general synonym for a click. It can select only a
 // fixed, visible list option, never a row, a pointer or an action button.
 function spokenChoice(text: string): ControlLookup | undefined {
-  const match = /^(?:点击|点按|点|选中|选择|选)(?:一下|下)?,?(.+)$/u.exec(text.replace(choiceIntro, ''))
+  const body = text.replace(choiceIntro, '')
+  const match = /^(?:点击|点按|点|选中|选择|选)(?:一下|下)?,?(.+)$/u.exec(body) ??
+    /^切换?到,?(.+(?:标签页?|选项卡?|页签|这一栏|那一栏))$/u.exec(body)
   if (!match) return
   const object = match[1]!
   const label = object.replace(/的?(?:这|那)?(?:一?个|一)?(?:按钮|选项卡?|页签|标签页?|一?栏|分类|类别|类)$/u, '')
   const names = labels.get(label)?.filter(name => choiceLabels.has(name))
   if (names?.length !== 1 || choiceLabels.get(names[0]!)?.toLowerCase() !== label) return
+  // A category switch already has its own list plan and tab history.
+  if (body.startsWith('切') && names[0]!.startsWith('category.')) return
   if (/(?:分类|类别|类)$/u.test(object) && !names[0]!.startsWith('category.')) return
   return { names }
 }
@@ -52,12 +56,12 @@ function spokenChoice(text: string): ControlLookup | undefined {
 // label lets recognition start one syllable earlier. Never complete the
 // user’s words, bind a handle, or grant permission to the final parser.
 export function streamChoicePrefix(raw: string, mode: string, targets: readonly GuideSlot[]) {
-  if (!targets.length || raw.length > 40 || !/点|按下|选中/u.test(raw)) return false
+  if (!targets.length || raw.length > 40 || !/点|按下|选/u.test(raw)) return false
   const field = mode === 'scheduled' ? 'status' : mode === 'integrations' ? 'category' :
     mode === 'knowledge' ? 'library' : undefined
   if (!field) return false
   const phrase = raw.replace(/ /gu, '')
-  const match = /^(?:(?:请你?|麻烦你?|帮我|给我|再)[，,]?){0,3}(?:点击|点按|点|按下|选中)(?:一下|下)?([\p{Script=Han}]{2,8})$/u.exec(phrase)
+  const match = /^(?:(?:请你?|麻烦你?|劳驾|帮我|给我|替我|先|再|然后|接下来|接着|现在|顺手|帮忙)[，,]?){0,4}(?:点击|点按|点|按下|选中|选择|选)(?:一下|下)?([\p{Script=Han}]{2,8})$/u.exec(phrase)
   if (!match) return false
   const heard = match[1]!
   let count = 0

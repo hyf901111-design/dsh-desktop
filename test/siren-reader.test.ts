@@ -145,6 +145,12 @@ describe('Siren early choice boundary', () => {
       ['劳驾，转到电子表格', 'spreadsheet'],
       ['给我显示一下左侧边栏', { kind: 'panel', panel: 'left', open: true }],
       ['请把右边栏隐藏一下', { kind: 'panel', panel: 'right', open: false }],
+      ['帮忙切去知识库', 'knowledge'],
+      ['切回表格', 'spreadsheet'],
+      ['跳到插件中心', 'plugin'],
+      ['顺手调出图像工厂', 'image-factory'],
+      ['点开研究看板那一页', 'research'],
+      ['接下来把右边栏收起来', {kind:'panel',panel:'right',open:false}],
     ] as const) expect(fixedNavigation(phrase)?.target, phrase).toEqual(target)
   })
 
@@ -193,6 +199,8 @@ describe('Siren early choice boundary', () => {
       '进入计划任务再点已暂停按钮',
       '打开插件中心切到技能分类',
       '打开定时任务，只看已暂停的任务',
+      '顺手切到已开启这个标签',
+      '帮忙切换到经验记忆那一栏',
     ])
       expect(fixedChoice(text), text).toBe(true)
     for (const text of [
@@ -222,6 +230,9 @@ describe('Siren early choice boundary', () => {
       '点击已完成按钮并切换到知识库',
       '打开定时任务只看已暂停的任务然后提交',
       '把标题改成点击已完成标签',
+      '切到全部会话',
+      '切到已暂停这一栏再清空搜索词',
+      '切回表格再选一下全部按钮',
     ])
       expect(fixedChoice(text), text).toBe(false)
   })

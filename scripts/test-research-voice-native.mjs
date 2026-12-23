@@ -1038,6 +1038,8 @@ test('uses sampled silence for closed list controls without authorizing actions 
     '打开知识库点击经验记忆选项卡', '点击已暂停再告诉我有几条', '打开插件中心点应用然后读出结果名称',
     '先帮我把图像工厂打开', '我想去插件中心。', '请带我到定时任务', '麻烦帮我回到工作首页',
     '劳驾，转到电子表格', '给我显示一下左侧边栏', '请把右边栏隐藏一下', '然后点 MCP 分类',
+    '接下来切回表格', '顺手点开研究看板那一页', '调出知识库', '帮忙切去插件中心',
+    '帮我把左侧边栏收起来','请切换到已完成这一栏','麻烦选一下全部标签页','帮忙选择技能这个选项',
   ].entries()) {
     const id = 'command-cloud-choice-'+i
     native.start(id,'zh-CN')
@@ -1065,6 +1067,8 @@ test('does not shorten pauses for literals, narration, partial option names or c
   const tone=Buffer.from(Float32Array.from({length:6400},(_,i)=>.17*Math.sin(i*.31)).buffer)
   for(const [i,phrase] of ['点击已暂停', '点击发送按钮','搜索已暂停按钮','输入点击已暂停按钮','点击已完成标签，',
     '他说点击已暂停按钮','打开定时任务点击技能标签','点技能搜排版','不对，别点击已完成标签','点击已完成标签？',
+    '选择全部','选择全部按钮','选择全部然后删除','选中全部选项','切回知识库然后','点开笔记里的',
+    '调出研究看板，','顺手点开浏览器','调出知识库之后，先别操作','选一下全部标签，再',
     '我想去插件中心，','先帮我把图像工厂打开再','请带我到定时任务吗','请把右边栏隐藏一下好不好',
     '我说先把左侧栏打开','请把笔记打开然后点','我想去知识库里搜索合同','请先别转到电子表格'].entries()){
     const id='command-cloud-no-rush-'+i

@@ -39,7 +39,7 @@ export function revisionWords(text: string) {
 export function choiceRevision(text: string) {
   if (text.length > 64 || !/别|不|说错了|口误/u.test(text)) return
   const words = revisionWords(text)
-  const body = words.replace(/^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我){0,3}/u, '')
+  const body = words.replace(/^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我|先(?=点|选)){0,3}/u, '')
   for (const pattern of alternatives) {
     const match = pattern.exec(body)
     if (!match) continue
