@@ -1,4 +1,4 @@
-import { namedMeasures,readLastGroup,groupQuestion } from './scene-measure'
+import { namedMeasures,readLastGroup,groupQuestion,spokenSizeCandidate } from './scene-measure'
 import type { Interpret } from './interface-choice'
 import { clarifySelectedTitle, resolveCanvas } from './canvas-address'
 import { boardRename,boardFieldCheck,boardRanking,projectRank,receiptQuestion,boundedTitle,groupUndo } from './interface-board-scope'
@@ -32,6 +32,7 @@ const actual='画布已变化，请重新指定组件'
 // identify one current card in both readings before any write.
 function directProperty(text:string) {
   if(text.length>154||/表格|单元格|工作表|演示|幻灯片|文稿|笔记|文档|文件|窗口|PPT|网页|屏幕|侧边栏|草稿/iu.test(text))return false
+  if(spokenSizeCandidate(text))return true
   return /^(?:请你?|麻烦你?|帮我|先|给我|再){0,4}(?:把|将).{2,50}的(?:主?标题|名字|名称|(?:高度|宽度)(?:都|一起|统一|全部)?)(?:改|更改|调整?|换|设(?:置)?|修改)(?:成|到|为).+/u.test(text)||
     /^(?:结合|就|针对|对|以)?(?:当前|现在|刚才|我|已|被|手动){0,4}(?:选中|选|圈选)的(?:那个|这个|这张|那张)?(?:为准)?(?:把|将)?(?:主?标题|名称|名字|高度|宽度)/u.test(text)
 }

@@ -613,6 +613,28 @@ it('checks a spoken card role against complete titles before applying a size', a
   expect(board.calls.filter(c => c.method === 'apply')).toHaveLength(2)
 })
 
+it('accepts conversational urgency around a full card title without inferring an edit from a question', async () => {
+  const { board, run } = setup()
+  board.state.artifacts[2]!.title = '备货预测'
+  const words = '哎，快把备货预测那张卡片的高度改成210像素呗！'
+  const device = '哎快把备货预测的卡片的高度改成二百一十像素呗'
+  for (const text of [words, device, '现在赶紧把备货预测的宽度调到320像素吧']) {
+    expect(interfaceCandidate(text, 'research'), text).toBe(true)
+  }
+  await expect(run(words, device)).resolves.toContain('210')
+  await expect(run('现在赶紧把备货预测的宽度调到320像素吧')).resolves.toContain('320')
+  for (const text of ['快把备货预测那个卡片的高度改到280像素行不？',
+    '赶紧把备货预测的高度改成190像素，算了', '哎，别把备货预测的高度改成230像素',
+    '刚才他说立刻把备货预测那张卡片的高度调到250像素', '快把备货的高度改成170像素呗']) {
+    await run(text).catch(() => undefined)
+  }
+  await expect(run(words.replace('210', '240'), device)).rejects.toThrow()
+  await expect(run(words, device.replace('备货预测', '备货汇总'))).rejects.toThrow()
+  await expect(run(words.replace('210', '260'), device.replace('二百一十', '二百六十'), true)).rejects.toThrow()
+  expect(board.state.artifacts[2]).toMatchObject({height:210, width:320})
+  expect(board.calls.filter(c => c.method === 'apply')).toHaveLength(2)
+})
+
 it('refuses ambiguous role endings and preserves the literal suffix when only the full title exists', async () => {
   const { board, run } = setup()
   const change = '把销售趋势卡片的高度改为230像素'
