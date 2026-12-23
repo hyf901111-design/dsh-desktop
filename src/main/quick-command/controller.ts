@@ -104,7 +104,7 @@ export class CommandController {
     private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer' | 'clientFocused' | 'clearContext'>>, private draw: (state: CommandView) => void,
     bindGame:()=>GameTarget|undefined=()=>undefined, private onStop:()=>void=()=>{},
     private planNavigation?: PlanNavigation, private workspace?:WorkspaceControl,
-    private clientUI?:Pick<ClientInterface,'run'>&Partial<Pick<ClientInterface,'anticipate'|'acceptsChoice'|'clearChoice'|'unconfirmedList'>>,
+    private clientUI?:Pick<ClientInterface,'run'>&Partial<Pick<ClientInterface,'canStreamChoice'|'anticipate'|'acceptsChoice'|'clearChoice'|'unconfirmedList'>>,
     private reply?:ReplySink) {
     this.game=new GameControls(bindGame,message=>this.update({message}))
   }
@@ -205,7 +205,9 @@ export class CommandController {
             syntax.mode = mode
             syntax.ui = syntax.work = undefined
           }
-          return this.admitsUI(words, mode, false, syntax) || (!!this.workspace && this.admitsWork(words, mode, syntax))
+          // This must run on every frame, even if the words are identical.
+          // A scene pulse can revoke the visible prefix independently of syntax.
+          return this.clientUI?.canStreamChoice?.(words) || this.admitsUI(words, mode, false, syntax) || (!!this.workspace && this.admitsWork(words, mode, syntax))
         }),
     )
     if (result.ok && this.capture === request) this.update({recognition:result.source === 'cloud' ? 'waiting' : 'local', cloudResults:0, turn:0, cloudTurn:0})

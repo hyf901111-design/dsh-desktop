@@ -453,3 +453,56 @@ it('never consumes an incomplete second final as permission for the shorter loca
     expect(t.run).not.toHaveBeenCalled()
   } finally { t.c.dispose() }
 })
+
+it('streams an unambiguous, visible option prefix early but never promotes it to a click',async()=>{
+  const live = new ClientLive()
+  live.setActive(true)
+  const binding={mode:'scheduled',ownerAccountId:'a',sessionId:'s',generation:'g'}
+  const port={current:()=>binding,acquire:vi.fn(),run:vi.fn()}
+  const probe=vi.fn(), navigate=vi.fn()
+  let focused=true
+  const client=new ClientInterface(probe,navigate,()=>focused,undefined,port,live)
+  const desk=vi.fn()
+  let emit!:(e:object,tx?:CommandTranscriber)=>void
+  let canStream!:(text:string)=>boolean
+  let state:CommandView|undefined
+  const c=new CommandController({
+    startCommand(request,send,gate){
+      canStream=gate!
+      emit=(e,tx)=>send({...request,...e} as Parameters<typeof send>[0],tx)
+      return {ok:true,source:'cloud'}
+    },cancel:vi.fn(),stop:vi.fn(),
+  },{run:desk,clientFocused:()=>focused,dispose:vi.fn()},next=>{state=next},undefined,undefined,undefined,port,client)
+  const prefix='点击已暂'
+  try{
+    c.microphone()
+    live.receive({serial:1,changed:['controls'],targets:[{area:'center',name:'status.paused'}]})
+    expect(canStream(prefix)).toBe(false)
+    for(let i=0;i<6;i++)emit({type:'level',level:.55})
+    emit({type:'partial',text:prefix})
+    expect(canStream(prefix)).toBe(true)
+    expect(canStream('点击已完')).toBe(false)
+    expect(canStream('点击已')).toBe(false)
+    for(const phrase of ['小张，帮我点击已暂','他说点击已暂','如果点击已暂','先别点击已暂','点击已暂，算了','点击已暂密码'])
+      expect(canStream(phrase),phrase).toBe(false)
+    focused=false
+    expect(canStream(prefix)).toBe(false)
+    focused=true
+    live.receive({serial:2,changed:['controls'],targets:[]})
+    expect(canStream(prefix)).toBe(false)
+    live.receive({serial:3,changed:['controls'],targets:[{area:'center',name:'status.paused'},{area:'center',name:'status.paused'}]})
+    expect(canStream(prefix)).toBe(false)
+    live.receive({serial:4,changed:['controls'],targets:[{area:'center',name:'status.paused'}]})
+    expect(canStream('点一下已暂')).toBe(true)
+    expect(canStream('点击已暂停按')).toBe(true)
+    live.receive({serial:5,changed:['controls'],interrupt:'obscured'})
+    expect(canStream('点击已暂')).toBe(false)
+    emit({type:'utterance',text:prefix},async()=> '点击已暂停按钮')
+    await vi.waitFor(()=>expect(state?.turn).toBe(1))
+    await new Promise(r=>setImmediate(r))
+    expect(probe).not.toHaveBeenCalled()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(desk).not.toHaveBeenCalled()
+    expect(port.run).not.toHaveBeenCalled()
+  }finally{c.dispose()}
+})

@@ -34,6 +34,29 @@ add('会话搜索', 'search')
 const pointer = /^(?:(?:我|我的)?(?:鼠标|光标|指针)(?:现在|正好|目前|正在|正)?(?:指[着向到]?|停[着在]|悬停在|下面|底下|所在)的?(?:这|那)?(?:一?个)?|(?:这|那)个(?:我|我的)?鼠标指着的)$/u
 const marked = /^(?:(?:刚才你?|刚刚你?|你刚才|你刚刚|之前你?|方才你?)(?:给我|帮我)?(?:圈|标|指|高亮)(?:出|出来|起来|过|了|着)?的?(?:这|那)?(?:一?个)?|它|刚才那个|上一个标记)$/u
 
+// Only the audio gate may use this hint. A unique visible, public
+// label lets recognition start one syllable earlier. Never complete the
+// user’s words, bind a handle, or grant permission to the final parser.
+export function streamChoicePrefix(raw: string, mode: string, targets: readonly GuideSlot[]) {
+  if (!targets.length || raw.length > 40 || !/点|按下|选中/u.test(raw)) return false
+  const field = mode === 'scheduled' ? 'status' : mode === 'integrations' ? 'category' :
+    mode === 'knowledge' ? 'library' : undefined
+  if (!field) return false
+  const phrase = raw.replace(/ /gu, '')
+  const match = /^(?:(?:请你?|麻烦你?|帮我|给我|再)[，,]?){0,3}(?:点击|点按|点|按下|选中)(?:一下|下)?([\p{Script=Han}]{2,8})$/u.exec(phrase)
+  if (!match) return false
+  const heard = match[1]!
+  let count = 0
+  for (const slot of targets) {
+    if (slot.area !== 'center' || !slot.name.startsWith(field + '.')) continue
+    const label = choiceLabels.get(slot.name)
+    if (!label) continue
+    if ((heard.length < label.length && label.startsWith(heard)) ||
+        (heard.startsWith(label) && /^(?:按|标|页|选|选项)$/u.test(heard.slice(label.length)))) count++
+  }
+  return count === 1
+}
+
 // Parse the entire imperative against fixed UI names. No fuzzy matching,
 // quoted instructions, row text, coordinate fallbacks or model proposals.
 export function controlIntent(raw: string): ControlLookup | undefined {

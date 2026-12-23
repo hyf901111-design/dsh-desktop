@@ -23,7 +23,7 @@ import {ResultContext,uncertainScope,noDependency} from './result-context'
 import { groundQuery, confirmedSearch } from './scene-query'
 import { interfaceFacts, interfaceFields, type InterfaceChange, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
-import { activateControl, controlIntent } from './interface-activation'
+import { activateControl, controlIntent, streamChoicePrefix } from './interface-activation'
 import type { GuideSlot } from '../../shared/command-guide'
 import { applyPointedChoice } from './interface-point'
 import { guideIntent, guideReference } from './guide-intent'
@@ -167,6 +167,12 @@ export class ClientInterface {
       return false
     }
     return LiteralQuestion.index(text)!==undefined || this.question.depends(text)
+  }
+  canStreamChoice(text: string) {
+    const targets = this.live?.targets
+    if (!targets?.length || !this.port || !/点|按下|选中/u.test(text)) return false
+    const mode = this.port.current()?.mode
+    return !!mode && this.current() && streamChoicePrefix(text,mode,targets)
   }
   anticipate(text:string){
     return draftGuide(text,this.live?.targets??[])
