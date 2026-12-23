@@ -255,6 +255,10 @@ describe('Siren early choice boundary', () => {
     const phrase='麻烦你选择MCP这个标签'
     for(const [part,final,expected] of [
       ['麻烦您选择 m c p', '麻烦你选择 mcp 这个标签',true],
+      ['麻烦你选择MCP MC', phrase,true],
+      ['麻烦你选择MCP MCT',phrase,false],
+      ['麻烦你选择MCP MC 算了',phrase,false],
+      ['麻烦你选择MCP MC', '麻烦你选择MCP MC这个标签',false],
       ['麻烦你选择MCP','麻烦您选择MCP这个标签',false],
       ['麻烦您选择MCP算了',phrase,false],
       ['麻烦您选择技能',phrase,false],

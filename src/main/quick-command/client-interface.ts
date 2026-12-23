@@ -1,4 +1,4 @@
-import { choiceSequence, retryChoiceHint } from './choice-sequence'
+import { choiceSequence, disputedTabSearch, retryChoiceHint } from './choice-sequence'
 import { listCorrection, correctionApplies } from './list-correction'
 import type { LiveScene } from '../../shared/command-live'
 import { usageAnswer, usageQuestion } from './interface-usage'
@@ -346,10 +346,18 @@ export class ClientInterface {
       // before executing either option, never choose by pronunciation.
       if(alternative){
         if(!query || !local || !request.binding || !this.port)throw Error(rejected)
-        if(!selection)throw new LiteralQuestion(request.binding,{field:'list.query',revision:initial.token},
-          [text,local],[query,alternative])
-        if(selection.term!==query && selection.term!==alternative)throw Error(rejected)
-        query=selection.term
+        if (selection) {
+          if(selection.term!==query && selection.term!==alternative)throw Error(rejected)
+          query=selection.term
+        } else {
+          const {searchWitness,searchScene}=request
+          const terms=searchWitness && searchScene!==undefined && disputedTabSearch(local,text)
+          if (!terms || terms.device!==alternative || terms.hosted!==query ||
+              (searchWitness!==query && searchWitness!==alternative) || this.visibleChoice(terms.control)!==searchScene)
+            throw new LiteralQuestion(request.binding,{field:'list.query',revision:initial.token},
+              [text,local],[query,alternative])
+          query=searchWitness
+        }
       }
       const batch:InterfaceChange[]=[change]
       if(query!==undefined)batch.push({field:'search',value:query})

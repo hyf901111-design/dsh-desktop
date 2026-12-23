@@ -805,6 +805,30 @@ describe('Siren choice corroboration', () => {
     f.panel.dispose()
   })
 
+  it.each(['same','hidden','changed','otherVerb','differentOption','differentTerm'])('resolves only the word after an unchanged named list tab: %s',async reason=>{
+    let version = reason==='hidden'?undefined:11
+    const label='替我点击已暂停按钮'
+    const device=label+'然后搜冬港'
+    const hosted=label+'，然后搜东港。'
+    const {f,say,reader,run,editor,control}=pairedCapture(async()=>{
+      if(reason==='changed')version=12
+      return reason==='differentTerm'?label+'然后搜东岗':device
+    },word=>word===label?version:undefined)
+    try {
+      const first=say(device,[label+'，然后搜'])
+      await vi.waitFor(()=>expect(first.finished).toBe(true))
+      first.receive({type:'final',text:reason==='otherVerb'?hosted.replace('点击','选择'):
+        reason==='differentOption'?hosted.replace('已暂停','已完成'):hosted})
+      await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+      const command=run.mock.lastCall![0]
+      if(reason==='same') expect(command).toMatchObject({local:device,text:hosted,searchWitness:'冬港',searchScene:11})
+      else expect(command.searchWitness).toBeUndefined()
+      if(['hidden','otherVerb','differentOption'].includes(reason))expect(reader.decode).not.toHaveBeenCalled()
+      else expect(reader.decode).toHaveBeenCalledOnce()
+      for(const action of [editor,control,f.run])expect(action).not.toHaveBeenCalled()
+    } finally {f.panel.dispose()}
+  })
+
   it('does not break a tie on a verb, a question, a retraction, a protected word or a chain', () => {
     for (const [one,two] of [
       ['搜一下东港','查找冬岗'], ['搜东港','搜东港'], ['搜索东港会议','搜索冬岗'],

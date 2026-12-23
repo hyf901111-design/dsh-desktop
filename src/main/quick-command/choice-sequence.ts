@@ -3,6 +3,7 @@ import { interfaceFields, type InterfaceChange } from '../../shared/command-inte
 import { controlIntent, pairedControl, routedChoice } from './interface-activation'
 import { plainListTerm } from './interface-batch'
 import { sameLabel } from './interface-sounds'
+import { disputedListSearch } from './interface-search'
 
 type Target = 'scheduled' | 'plugin' | 'knowledge'
 type Selection = { go?: Target; change: InterfaceChange }
@@ -218,6 +219,36 @@ function politeSwitch(raw: string) {
       /[呀么嘛啊]$|是不是|可以|会不会|能不能|怎样|多久|好不好|行不行|不对|等下|算了|删除|发送|什么意思|啥|这句|命令|指令|的时候|以后|的话|说了|刚才|还要|同时|顺便|下载|上传|提交|修改|确认|请问/u.test(parts.query)) return
   const target = selection(parts.prefix)
   if (target && !target.go) return { ...target, query: parts.query }
+}
+
+// A named, on-screen tab followed by one ordinary search. The entire
+// nonliteral prefix must agree, including the verb and connector. Use
+// this only to request a third reading, never to construct a command.
+export function namedTabSearch(raw: string) {
+  if (raw.length > 80 || !/搜|查找/u.test(raw) || /[?？\r\n]/u.test(raw)) return
+  const words = raw.replace(/ /gu, '').replace(/mcp/giu,'MCP')
+  const match = /^(.{2,32}?(?:页签|标签页?|选项卡|按钮|分类))[，,]?(然后|接着|再)?[，,]?((?:搜|查找).+)$/u.exec(words)
+  if (!match) return
+  const control = match[1]!
+  const tab = controlIntent(control)
+  if (!tab || !('names' in tab) || tab.area || tab.names.length !== 1 ||
+      !/^(?:status|category)\./u.test(tab.names[0]!)) return
+  return {control, name: tab.names[0]!, connector: match[2], search: match[3]!}
+}
+
+export function disputedTabSearch(device: string, hosted: string) {
+  const a = namedTabSearch(device), b = namedTabSearch(hosted)
+  if (!a || !b || a.control !== b.control || a.connector !== b.connector) return
+  const terms = disputedListSearch(a.search,b.search)
+  if (!terms || !LiteralQuestion.literals(terms.device,terms.hosted)) return
+  try {
+    const plan = choiceSequence(hosted,device)
+    if (plan && !plan.go && !plan.report && a.name === plan.change.field + '.' + plan.change.value &&
+        plan.query === terms.hosted && plan.alternative === terms.device)
+      return {...terms, control: a.control}
+  } catch {
+    // Leave the original disagreement to the ordinary planner.
+  }
 }
 
 // Undefined means the ordinary planner owns this phrase. Once either

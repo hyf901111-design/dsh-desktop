@@ -20,6 +20,7 @@ import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
 import type { ClientInterface, InterfaceCommand } from './client-interface'
 import { disputedListSearch } from './interface-search'
+import { disputedTabSearch, namedTabSearch } from './choice-sequence'
 import { confirmChoiceFirst, fixedChoice, fixedNavigation, fixedTaskFilters, localPair, type FixedNavigation } from './choice-confirmation'
 import { controlIntent, pairedControl } from './interface-activation'
 import { choiceRevision } from './choice-revision'
@@ -466,7 +467,10 @@ export class CommandController {
     const paused=Date.now()
     const timeout = setTimeout(()=>expires.abort(),inspection?5000:recognitionWindow)
     const reading = AbortSignal.any([signal,expires.signal])
+    const namedTab = transcribe?.matchSearch && namedTabSearch(local)
+    const searchScene = namedTab && this.clientUI?.visibleChoice?.(namedTab.control)
     const mayCheckQuery = () => preferClient && this.clientUI && !this.game.active && !inspection && !initial?.following &&
+      (!namedTab || (searchScene !== undefined && this.clientUI.visibleChoice?.(namedTab.control) === searchScene)) &&
       binding && (binding.mode === 'scheduled' || binding.mode === 'integrations') && observed && !observed.office &&
       sameBinding(observed.binding, binding) && sameBinding(binding, workspace?.current()) &&
       this.execution.clientFocused?.() && !this.task && !this.pending.length && this.view.turn === turn &&
@@ -487,7 +491,7 @@ export class CommandController {
         if (mayConfirm) return await confirmChoiceFirst(transcribe,local,reading,stopped)
         const hosted = await Promise.race([transcribe(reading),stopped])
         if (hosted && transcribe.matchSearch && !reading.aborted && /搜|查找/u.test(local) && mayCheckQuery()) {
-          const terms = disputedListSearch(local,hosted)
+          const terms = namedTab ? disputedTabSearch(local,hosted) : disputedListSearch(local,hosted)
           if (terms && !interfaceVeto(local) && !interfaceVeto(hosted) &&
               !protectedInterfaceRead(local) && !protectedInterfaceRead(hosted)) {
             const matched = await Promise.race([transcribe.matchSearch(local,hosted,reading).catch(() => undefined), stopped])
@@ -616,7 +620,7 @@ export class CommandController {
             this.dispatch(spoken, true, true, undefined, {
               text: paired || read || spoken,
               local: paired || local,
-              ...(witness && !readOnly && !paired && !pointing ? {searchWitness: witness} : {}),
+              ...(witness && !readOnly && !paired && !pointing ? {searchWitness: witness, searchScene} : {}),
               preview,
               ...(guiding||pointing?{heardAt}:{}),
               readOnly,

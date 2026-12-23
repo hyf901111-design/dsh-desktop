@@ -30,6 +30,7 @@ const overlap = new RegExp([...echoes.keys()].sort((a,b)=>b.length-a.length).joi
 export function devicePreview(text: string) {
   if (text.length > 96) return text
   return text.replace(overlap, key => echoes.get(key)!)
+    .replace(/((?:点击|点按|选择|选中|点|选|切换?到)(?:一下|下)? *m *c *p) +m(?: *c)?$/iu,'$1')
     .replace(/说错错了/gu,'说错了')
     .replace(/((?:不要|别)(?:点|选)[\p{Script=Han}a-zA-Z]{2,5}我要)我$/u,'$1')
 }

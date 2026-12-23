@@ -464,6 +464,36 @@ it('uses the whole third reading only on the bound list, for one search field an
   } finally { await page.close() }
 })
 
+it('revalidates the named tab before accepting a third full hearing on its disputed search term',async()=>{
+  const {page,probe,navigate,state,interpret}=await fixture('integrations')
+  const binding = {mode:'integrations',ownerAccountId:'A',sessionId:'B',generation:'G'}
+  const port = {current:vi.fn(()=>binding),acquire:vi.fn()}
+  const live={sequence:5,targets:[{area:'center' as const,name:'category.mcp' as const}],wait:vi.fn()}
+  const client=new ClientInterface(probe,navigate,()=>true,interpret,port,live)
+  const local='替我点击MCP按钮然后搜报表'
+  const text='替我点击 MC p 按钮，然后搜爆表。'
+  const speak=(searchWitness:string,searchScene?:number,a=local,b=text)=>
+    client.run({local:a,text:b,binding,searchWitness,searchScene},new AbortController().signal,vi.fn())
+  try {
+    await expect(speak('报表')).rejects.toThrow()
+    await expect(speak('报表',4)).rejects.toThrow()
+    await expect(speak('报到',5)).rejects.toThrow()
+    await expect(speak('报表',5,local.replace('点击','选中'))).rejects.toThrow()
+    await expect(speak('报表',5,local.replace('按钮',''),text.replace('按钮',''))).rejects.toThrow()
+    await expect(speak('报表',5,'打开插件中心再点技能按钮然后搜报表','打开插件中心再点技能按钮然后搜爆表')).rejects.toThrow()
+    live.targets.push(live.targets[0]!)
+    await expect(speak('报表',5)).rejects.toThrow()
+    live.targets.pop()
+    expect(probe.mock.calls.some(([req])=>req.change)).toBe(false)
+    await speak('报表',5)
+    expect((await probe({})).selected?.category).toBe('mcp')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('报表')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+    expect(navigate).not.toHaveBeenCalled()
+    expect(interpret).not.toHaveBeenCalled()
+  } finally {await page.close()}
+})
+
 it('repairs only the redundant box noun in a complete option plus literal, with both verbs intact',async()=>{
   const exact = '再帮我点击应用选项卡，再帮我搜索框填上目录。'
   const heard = '再帮我点击应用选项卡再帮我搜索矿填上目录'
