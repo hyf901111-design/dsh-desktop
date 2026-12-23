@@ -56,21 +56,31 @@ function builtin(target: CommandDestination): target is (typeof pages)[number] {
   return pages.some((name) => name === target)
 }
 
+const pageName = '(?:工作首页|首页|笔记|电子表格|表格|演示文稿|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂|聊天)'
+const paneName = '(?:[左右](?:侧边?栏|边栏)|右侧屏|底部面板)'
+const paneAction = '(?:展开|打开|显示|折叠|隐藏|收起)'
+const goToPage = new RegExp(
+  '^(?:(?:打开|进入?|去|到|转到|前往|切换?到|回到|返回到?)(?:一下)?' + pageName +
+  '(?:[这那]一?页|页面)?|(?:把|将)' + pageName + '(?:打开|调出来))$', 'u',
+)
+const showPane = new RegExp(
+  '^(?:' + paneAction + '(?:一下)?' + paneName + '|(?:把|将)' + paneName + paneAction + '(?:一下)?)$', 'u',
+)
+
 // Only a single explicit navigation. No project, tab number, previous item,
 // game, browser, catalog entry, creation, external app or implicit action.
 export function fixedNavigation(text: string): FixedNavigation | undefined {
   if (text.length > 36 || /[\r\n?？]/u.test(text)) return
   const body = text
     .replace(/ /gu, '')
-    .replace(/[。.]$/u, '')
-    .replace(/^(?:请你?|帮我|麻烦你?)[，,]?/u, '')
-  const open =
-    /^(?:打开|进入|切换?到|回到|返回到?)(?:工作首页|首页|笔记|电子表格|表格|演示文稿|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂|聊天)$/u.test(
-      body,
-    )
-  const panel = /^(?:展开|收起)(?:左侧边?栏|右侧边?栏|底部面板)$/u.test(body)
+    .replace(/[。.!！]$/u, '')
+    .replace(/^(?:(?:请你?|帮我|给我|替我|劳驾|麻烦你?|带我|我想|我要|先|再|现在|然后|接着)[，,]?){0,4}/u, '')
+  const open = goToPage.test(body)
+  const panel = showPane.test(body)
   if (!open && !panel) return
-  const steps = clientCommands(body, true)
+  // Match the ordinary recognizer against the original wording. A
+  // prefix may narrow this optimization, never change the destination.
+  const steps = clientCommands(text, true)
   if (steps?.length !== 1) return
   const { target, message } = steps[0]!
   if (typeof target === 'string') {

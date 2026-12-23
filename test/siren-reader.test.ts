@@ -136,6 +136,18 @@ describe('Siren isolated reader', () => {
 })
 
 describe('Siren early choice boundary', () => {
+  it('uses a complete spoken request for a single public destination or reversible pane', () => {
+    for (const [phrase, target] of [
+      ['先帮我把图像工厂打开', 'image-factory'],
+      ['我想去插件中心。', 'plugin'],
+      ['请带我到定时任务', 'scheduled'],
+      ['麻烦帮我回到工作首页', 'home'],
+      ['劳驾，转到电子表格', 'spreadsheet'],
+      ['给我显示一下左侧边栏', { kind: 'panel', panel: 'left', open: true }],
+      ['请把右边栏隐藏一下', { kind: 'panel', panel: 'right', open: false }],
+    ] as const) expect(fixedNavigation(phrase)?.target, phrase).toEqual(target)
+  })
+
   it('cannot turn a bare name, title, creation, browser, condition or an extra step into an early destination', () => {
     for (const text of [
       '表格',
@@ -162,6 +174,14 @@ describe('Siren early choice boundary', () => {
       '新建表格',
       '打开表格然后删除',
       '打开项目标题为笔记',
+      '现在去笔记，',
+      '请带我到定时任务然后',
+      '我想去知识库里搜索合同',
+      '请把右边栏隐藏一下好不好',
+      '麻烦你先别切到研究看板',
+      '我想去文件页签',
+      '点击左侧栏笔记',
+      '给我展开左边栏再收起右边栏',
     ])
       expect(fixedNavigation(text), text).toBeUndefined()
   })

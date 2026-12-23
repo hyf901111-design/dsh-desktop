@@ -517,10 +517,29 @@ static bool FulfilledCanvasLimit(NSString *draft, NSString *final) {
 
 // These rules only adjust the endpoint. No text or UI action is
 // synthesized here. Both recognizers must still return their finals.
+static bool ClosedNavigation(NSString *words) {
+  if (!words.length || words.length > 36) return false;
+  // “把…打开” already has an object. An open-ended “打开” must retain
+  // the usual long pause. Keep commas at the end and extra clauses out.
+  static NSRegularExpression *const pattern = [] {
+    NSString *page = @"(?:工作首页|首页|笔记|电子表格|表格|演示文稿|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂|聊天)";
+    NSString *pane = @"(?:[左右](?:侧边?栏|边栏)|右侧屏|底部面板)";
+    NSString *action = @"(?:展开|打开|显示|折叠|隐藏|收起)";
+    NSString *request = [NSString stringWithFormat:
+        @"^(?:(?:请你?|帮我|给我|替我|劳驾|麻烦你?|带我|我想|我要|先|再|现在|然后|接着)[，,]?){0,4}"
+         "(?:(?:打开|进入?|去|到|转到|前往|切换?到|回到|返回到?)(?:一下)?%@(?:[这那]一?页|页面)?|"
+         "(?:把|将)%@(?:打开|调出来)|%@(?:一下)?%@|(?:把|将)%@%@(?:一下)?)[。！!]?$",
+        page, page, action, pane, pane, action];
+    return [NSRegularExpression regularExpressionWithPattern:request options:0 error:nil];
+  }();
+  NSString *s = [words stringByReplacingOccurrencesOfString:@" " withString:@""];
+  return [pattern firstMatchInString:s options:0 range:NSMakeRange(0,s.length)] != nil;
+}
+
 static bool ClosedListChoice(NSString *words) {
   if (!words.length || words.length > 90) return false;
   static NSRegularExpression *const pattern = [NSRegularExpression regularExpressionWithPattern:
-      @"^(?:请你?|麻烦你?|帮我|给我|先|再){0,3}"
+      @"^(?:(?:请你?|麻烦你?|劳驾|替我|帮我|给我|先|再|然后|接着|接下来|现在)[，,]?){0,4}"
        "(?:(?:打开|进入|去)(定时任务|计划任务|插件中心|知识库)(?:之后|后)?[，,]?(?:然后|再|接着)?[，,]?)?"
        "(?:帮我|给我)?(?:点击|点按|按下|点|选中|切换?到)(?:一下|下)?[，,]?"
        "(已暂停|已完成|已开启|技能|应用|插件|MCP|文件资料|经验记忆)"
@@ -1550,7 +1569,9 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
                                         options:NSRegularExpressionSearch].location != NSNotFound;
     const BOOL needsObject = PendingContinuation(words) || (!searchPanel && [clause rangeOfString:@"(帮我|请|打开|进入|切换到|回到|新建|展开|收起|折叠|打开名为|按时间顺序|按工作区|奥德赛里?|搜索|搜一下|查找|点击|点开|点一下|选择|第[一二两三四五六七八九十0-9]*|在.{0,16}(搜索框|输入框|搜索栏|文本框|备注栏?)[中里内]?|输入|填写|填入|键入|发送后|关闭|关掉|然后|接着|并且|再|不要|把|的)$"
                                   options:NSRegularExpressionSearch].location != NSNotFound);
-    const BOOL unfinished = needsObject || punctuation;
+    const BOOL closedNavigation = session->streamed && quiet && !backgroundPause && !punctuation &&
+      !session.caution && ClosedNavigation(words);
+    const BOOL unfinished = (needsObject && !closedNavigation) || punctuation;
     // A cloud turn has its own sample clock. A late rewrite from Speech
     // must not extend an actual pause into the next sentence. Keep time for
     // an unfinished object or conjunction, even if the room is silent.
@@ -1597,7 +1618,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     // For complete navigation phrases use the actual quiet samples. The
     // last loud hardware buffer can end well after its last voiced sample.
     const BOOL navigation = quiet && !backgroundPause && !unfinished && !session.caution &&
-      (searchPanel || [words rangeOfString:@"^(?:请|帮我)?(?:奥德赛[，, ]*)?(?:打开|回到|返回|切换到|展开|折叠|收起)"
+      (searchPanel || closedNavigation || [words rangeOfString:@"^(?:请|帮我)?(?:奥德赛[，, ]*)?(?:打开|回到|返回|切换到|展开|折叠|收起)"
                            @"(?:工作首页|研究看板|笔记|表格|演示文稿|插件(?:市场)?|定时任务|知识库|聊天|侧边栏|左侧栏|底部面板|右侧屏|右侧的?(?:工作|文件|知识库)(?:页签)?)"
                            @"(?:[，, ]*(?:然后|再|接着)?(?:打开最近项目|展开底部面板|切换到经验记忆))?[。！]?$"
                    options:NSRegularExpressionSearch].location != NSNotFound);
