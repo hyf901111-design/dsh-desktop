@@ -1164,6 +1164,38 @@ describe('Siren choice corroboration', () => {
     }
   })
 
+  it('waits for a full library name after a clipped native objection and accepts only two identical final corrections',async()=>{
+    const start='不要点文件资料请选', full=start+'经验记忆', long=start+'择经验记忆'
+    for (const [cut,preview,final,other,ok] of [
+      [2,full,full,full,true], [2,long,full,full,true], [2,'',full,full,false],
+      [1,full,full,full,false], [0,full,full,full,false], [2,full+'别动',full,full,false],
+      [2,long,long,full,false], [2,long,full,long,false], [2,start+'经验记',full,full,false],
+      [2,start+'文件资料',full,full,false], [2,long,full,full+'然后搜索天气',false],
+    ] as const) {
+      const {f,run,binding,control,editor}=pairedCapture(async()=>other)
+      try {
+        binding.mode='knowledge'
+        const witness=start+'经验记忆'.slice(0,cut)
+        startPhrase(f,'不要点文件资料资')
+        for (const text of ['不要点文件资料',start,witness]) f.emit({type:'partial',text})
+        f.emit({type:'command-reset',witness,peer:'',reviewTail:Buffer.alloc(4400)})
+        f.emit({type:'state',state:'transcribing'})
+        if (preview) f.emit({type:'partial',text:preview})
+        expect(run).not.toHaveBeenCalled()
+        f.emit({type:'utterance',text:final})
+        if (ok) {
+          await vi.waitFor(()=>expect(run,preview).toHaveBeenCalledOnce(),{timeout:460})
+          expect(run.mock.lastCall?.[0]).toMatchObject({text:'点击经验记忆标签'})
+        } else {
+          await new Promise(resolve=>setTimeout(resolve,20))
+          expect(run,preview).not.toHaveBeenCalled()
+        }
+        expect(f.turns.every(t=>!t.finished&&!t.frames.length)).toBe(true)
+        for(const other of [control,editor,f.run]) expect(other).not.toHaveBeenCalled()
+      } finally {f.panel.dispose()}
+    }
+  })
+
   it('preserves a spoken retraction through provisional overlap, requiring both full corrections', async () => {
     const phrase = '点全部说错了选已完成'
     for (const other of [phrase, '点全部选已完成', '点全部说错错了选已完成', '点全部说错了选已暂停']) {

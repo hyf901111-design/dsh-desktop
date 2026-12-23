@@ -210,19 +210,21 @@ export function overlappingRevision(part: string) {
   return held
 }
 
-// A native veto can precede the last device preview by one syllable.
-// Keep a *local* hold only if a single fixed label could complete it.
-// This marker is never submitted as a transcript or as a command.
+// A native veto can precede the last syllable, or the last word of a
+// four-character name. Only hold a unique continuation in memory. It is
+// never submitted as a transcript or used in place of a complete preview.
 export function pendingRevision(text: string) {
   if (text.length > 64 || !/别|不|说错了|口误/u.test(text) || /[。.!！?？\r\n]$/u.test(text)) return
   const prefix = revisionWords(text)
   let expected: string | undefined
   for (const label of labels.keys()) {
-    if (!prefix.endsWith(label.slice(0,-1))) continue
-    const next = choiceRevision(prefix + label.slice(-1))
-    if (!next || !next.words.endsWith(label)) continue
-    if (expected) return
-    expected = next.words
+    for (let missing=1;missing<=(label.length>=4?2:1);missing++) {
+      if (!prefix.endsWith(label.slice(0,-missing))) continue
+      const next = choiceRevision(prefix + label.slice(-missing))
+      if (!next || !next.words.endsWith(label)) continue
+      if (expected && expected !== next.words) return
+      expected = next.words
+    }
   }
   // The title may be complete but a trailing control name or courtesy
   // word can still lack its final syllable. As for a clipped label, a

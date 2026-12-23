@@ -1,5 +1,5 @@
 import { ChoiceAudio } from './choice-audio'
-import { choiceRevision, devicePreview, pendingRevision } from '../quick-command/choice-revision'
+import { choiceRevision, devicePreview, pendingRevision, revisionPrefix } from '../quick-command/choice-revision'
 import type { CommandReader } from './siren-reader'
 import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
 import { finishesInspection, inspectionProof, pendingInspection } from '../quick-command/editor-inspection'
@@ -382,8 +382,11 @@ export class CommandVoice {
     if (this.revision) {
       const { choice, reader } = this
       const {words,awaitingPreview} = this.revision
+      const restored = awaitingPreview && choiceRevision(this.prefix)?.words
+      // 请选 and 请选择 can alternate in a preview. The original
+      // objection, the final and the independent reading remain literal.
       const valid = this.ended && !this.invalid && !this.vetoed && words === choiceRevision(finalText)?.words &&
-        (!awaitingPreview || words === choiceRevision(this.prefix)?.words)
+        (!awaitingPreview || (!!restored && revisionPrefix(words) === revisionPrefix(restored)))
       this.reset()
       const read: CommandTranscriber = async signal => {
         if (!valid || !choice || !reader || signal.aborted || !this.active()) return ''
