@@ -137,7 +137,7 @@ function measure(card: CanvasNodeSummary, rest: string, confirmed: boolean, dime
   const fields: Dimensions = {}
   while (rest) {
     const m =
-      /^(宽度?|高度?)(?:帮我|给我)?((?:调|调整|改|设|设置|变|换)(?:为|成|到)?)?([1-9]\d{0,4}|[一二两三四五六七八九十百千零]{1,10})((?:个)?(?:像素|px))?/iu.exec(
+      /^(宽度?|高度?)(?:帮我|给我)?((?:也|再)?(?:调整?|改|设置?|变|换)(?:为|成|到|至)?)?([1-9]\d{0,4}|[一二两三四五六七八九十百千零]{1,10})((?:个)?(?:像素|px))?/iu.exec(
         rest,
       )
     if (!m) return
@@ -155,7 +155,11 @@ function measure(card: CanvasNodeSummary, rest: string, confirmed: boolean, dime
     )
       throw Error('请为每张卡片各指定一次完整的宽度或高度')
     fields[key] = value
-    rest = rest.slice(m[0].length).replace(/^(?:[，,、]?(?:和|再|还有|同时|以及)?)(?=[宽高])/u, '')
+    // Consume a connector only between a complete value and another
+    // dimension. A different object or trailing action stays unparsed.
+    rest = rest.slice(m[0].length).replace(
+      /^[，,、]?(?:然后|接着|并且|顺便|另外|同时|还有|以及|和)?再?(?:把|将)?(?=[宽高])/u, '',
+    )
   }
   return { fields, confirmed }
 }

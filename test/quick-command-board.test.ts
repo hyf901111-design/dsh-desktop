@@ -105,6 +105,33 @@ it('binds 当前卡片 to exactly one live selection for size and title and carr
   expect(navigate).not.toHaveBeenCalled()
 })
 
+it.each([
+  ['把当前卡片的高度改成215，然后把宽度改为315', '把当前卡片的高度改成二百一十五然后把宽度改为三百一十五'],
+  ['请把当前组件宽度调到315像素，同时把高度设成215像素', '请把当前组件宽度调到315像素同时把高度设成215像素'],
+  ['右上那张卡片宽度改成315，接着再将高度也调至215', '右上那张卡片宽度改成315接着再将高度也调至215'],
+])('combines two explicitly linked dimensions into one board change (%s)', async (words, local) => {
+  const {board, run, model} = setup()
+  const before = structuredClone(board.state.artifacts)
+  await run(words, local)
+  expect(board.state.artifacts).toEqual(before.map(n => n.id === 'b' ? {...n, width:315, height:215} : n))
+  expect(board.calls.filter(c => c.method === 'apply')).toHaveLength(1)
+  expect(model).not.toHaveBeenCalled()
+})
+
+it('rejects the entire paired measurement for a duplicate, mismatch, clause or new unconfirmed subject', async () => {
+  const {board, run} = setup()
+  const before = structuredClone(board.state.artifacts)
+  const first = '当前卡片宽度设成285，然后再把'
+  const full = first + '高度改为240'
+  for (const rest of ['宽度改为240', '高度改为', '高度改为2，40', '高度改为260',
+    '高度改为240算了', '右上卡片高度改为240', '高度改为240再复制', '高度别改为240']) {
+    await run(full, first + rest).catch(() => {})
+    await run(first + rest, full).catch(() => {})
+  }
+  expect(board.calls.filter(c => c.method === 'apply')).toHaveLength(0)
+  expect(board.state.artifacts).toEqual(before)
+})
+
 it.each(['撤销刚才的编辑。','诶，刚刚那次编辑赶紧给我撤了。','帮我撤销上一步的修改吧',
   '把刚才改的那一步给我撤了就好。','刚刚做的这一步帮我撤回来吧','请把刚才改过的那下撤掉就行',
   '撤销刚才做的那次操作','把刚才做的那项给我撤回来',
