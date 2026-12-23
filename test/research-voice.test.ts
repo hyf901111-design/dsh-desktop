@@ -912,7 +912,19 @@ describe('Siren choice corroboration', () => {
 
   it('binds a corrected preference to two distinct names and an explicit control on the active list',async()=>{
     const head='不是技能', wanted=head+'我要的是应用那个分类'
+    const revised='别选应用了改选技能那个分类现在就切'
     for(const [phrase,second,preview,page,expected] of [
+      [revised,'别选应用了，改选技能那个分类，现在就切。','别选应用了改选选技','integrations','技能'],
+      ['不要点经验记忆了改点文件资料标签','不要点经验记忆了，改点文件资料标签。','不要点经验记忆了改点文','knowledge','文件资料'],
+      [revised,revised.replace('应用','插件'),'别选应用','integrations',''],
+      [revised,revised.replace('现在就切',''),'别选应用','integrations',''],
+      [revised,revised,'别选应用了改选插件','integrations',''],
+      [revised,revised,'别选应用了改选选停','integrations',''],
+      [revised,revised,'别选应用','knowledge',''],
+      ...[revised+'算了',revised+'吗',revised+'再安装',revised.replace('改选','改选选'),
+        revised.replace('技能','应用'),revised.replace('改选','不选'),revised.replace('改选',''),
+        '刚才说'+revised,'别点已完成了改点已暂停那个分类现在就切','别选技能了改选经验记忆那个分类现在就切']
+        .map(p=>[p,p,p,p.includes('已完成')?'scheduled':'integrations',''] as const),
       [wanted,wanted,head+'我要是','integrations','应用'],
       ['不是已完成我想要的是已开启这个选项','不是已完成，我想要的是已开启这个选项。','不是已完成我想要','scheduled','已开启'],
       [wanted,wanted,head+'我要停','integrations',''],
