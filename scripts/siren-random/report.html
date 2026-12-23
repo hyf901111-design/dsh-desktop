@@ -36,6 +36,15 @@ article{padding:21px 24px 17px}
 .stat:first-child{padding-left:0;border:none}
 .stat>div{display:flex;align-items:center;gap:9px;font-size:clamp(20px,2.2vw,29px);font-weight:630;letter-spacing:-.04em}
 .stat .arrow{font-size:18px;font-weight:400;color:#9aa9ac}
+.timely{display:grid;grid-template-columns:minmax(260px,1.15fr) repeat(2,minmax(165px,1fr));gap:24px;align-items:center;margin:4px 0 14px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.timely label{font-weight:600;font-size:15px}
+.timely select{padding:3px 6px;margin:0 4px}
+.timely small{display:block}
+.timely .row{font-size:14px;gap:4px}
+.track{height:6px;border-radius:3px;background:#eef1f3;overflow:hidden;margin-top:7px}
+.track div{height:100%;background:currentColor}
+@media(max-width:800px){.timely{grid-template-columns:1fr 1fr;gap:12px}.timely>div:first-child{grid-column:1/-1}}
+@media(max-width:460px){.timely{grid-template-columns:1fr;gap:10px}}
 .notes{display:grid;grid-template-columns:1fr 1fr;gap:5px 30px;font-size:14px}
 #note,#loss{margin-top:8px}
 .notes small{white-space:nowrap}
@@ -108,6 +117,18 @@ audio{display:block;width:100%;height:35px;margin:9px 0}
 <article>
   <div class="row"><h2 id="summary"></h2><div class="legend" id="versions"></div></div>
   <div class="metrics" id="metrics"></div>
+  <div class="timely">
+    <div>
+      <label>每步在<select id="delay" aria-label="每一步最多等待多久">
+        <option value="300">0.3 秒</option><option value="500">0.5 秒</option><option value="800">0.8 秒</option>
+        <option value="1000" selected>1 秒</option><option value="1500">1.5 秒</option><option value="2000">2 秒</option>
+        <option value="3000">3 秒</option><option value="5000">5 秒</option><option value="9500">9.5 秒</option>
+      </select>内做对</label>
+      <small>按本轮全部操作统计，失败也计入分母</small>
+    </div>
+    <div class="a"><div class="row"><b>A</b><span id="timeA"></span></div><div class="track"><div id="barA"></div></div></div>
+    <div class="b"><div class="row"><b>B</b><span id="timeB" aria-live="polite"></span></div><div class="track"><div id="barB"></div></div></div>
+  </div>
   <div class="notes" id="interval"></div>
   <p class="hint" id="loss"></p>
   <p class="hint" id="note"></p>
@@ -117,8 +138,9 @@ audio{display:block;width:100%;height:35px;margin:9px 0}
   </details>
   <details><summary>查看计分方法和音频校验信息</summary>
     <p>下列数字只比较当前轮。各轮重新生成目标和录音，任务难度会变化。两侧从相同初始状态接收相同音频。有效指令要求每步都完成并保留无关字段。撤回、否定和转述等反例单列，任何点击或状态改变均算误触。</p>
-    <p>速度只比较两边都完成的任务。等待从最后一句尾音计到最终状态持续达标的第一帧，提前完成按零毫秒计。P90 使用最近秩。差值区间由配对任务重采样 5,000 次估计，小样本仅供定位问题。</p>
-    <p>隔离工作区使用模拟数据、真实列表控件及画布操作协议。导航、面板和部分页面由测试界面承接。使用虚拟音频输入，未测真人麦克风、真实房间噪声或其他应用的操作。</p>
+    <p>中位数和 P90 只比较两边都完成的任务。等待从最后一句尾音计到最终状态持续达标的第一帧，提前完成按零毫秒计。P90 使用最近秩。差值区间由配对任务重采样 5,000 次估计，小样本仅供定位问题。</p>
+    <p>限时完成率要求整个任务成功，且每句尾音结束后都在指定时间内达到该步目标。调整时限不会改变原始结果。多句任务的中间步骤最多观察到下一句话开始。</p>
+    <p>隔离工作区使用模拟数据、真实列表控件及画布和表格操作协议。导航、面板和部分页面由测试界面承接，未启用通用模型规划或外部桌面动作。使用虚拟音频输入，未测真人麦克风、真实房间噪声或其他应用的操作。</p>
     <p id="proof"></p>
   </details>
 </article>
@@ -130,6 +152,7 @@ audio{display:block;width:100%;height:35px;margin:9px 0}
    <select id="filter" aria-label="筛选结果">
     <option value="all">全部结果</option><option value="gain">只有 B 完成</option><option value="drop">只有 A 完成</option><option value="fail">B 没有完成</option>
     <option value="slow">B 用时更长</option><option value="both">两边都完成</option><option value="wrong">任一侧误操作</option><option value="negative">不应执行</option>
+    <option value="over">B 未在时限内做对</option>
    </select>
    <select id="order" aria-label="排序"><option value="input">播放顺序</option><option value="asc">B 提速最多</option><option value="desc">B 变慢最多</option><option value="late">B 耗时最长</option></select>
  </div>
@@ -189,8 +212,19 @@ function metric(title,a,b,foot){
  const line=add(box,"div");add(line,"span",a,"a");add(line,"span","→","arrow");add(line,"span",b,"b");add(box,"small",foot);
 }
 let active,topMs;
+const within=s=>ok(s)&&s.steps.every(ms=>ms<=Number($("delay").value));
+function deadline(){
+ const actions=active.cases.filter(row=>!row.negative);
+ for(const side of ["A","B"]){
+   const n=actions.filter(row=>within(row[side.toLowerCase()])).length;
+   $("time"+side).textContent=n+" / "+actions.length+" 项 · "+percent(n,actions.length);
+   $("bar"+side).style.width=(100*n/(actions.length||1))+"%";
+ }
+}
+$("delay").oninput=()=>{deadline();if($("filter").value==="over")show()};
 function activate(i){
  active=rounds[i];
+ deadline();
  [...$("tabs").children].forEach((btn,j)=>btn.setAttribute("aria-pressed",String(i===j)));
  const {cases,desk,pp,ms,note,deck}=active;
  const pos=cases.filter(c=>!c.negative),neg=cases.filter(c=>c.negative),paired=pos.filter(c=>diff(c)!=null);
@@ -259,6 +293,7 @@ function detail(r){
 function show(){
  const kind=$("scene").value,term=$("search").value.toLowerCase().trim(),order=$("order").value;
  const accept={all:()=>true,gain:r=>!ok(r.a)&&ok(r.b),drop:r=>ok(r.a)&&!ok(r.b),fail:r=>!r.negative&&!ok(r.b),slow:r=>diff(r)<0,both:r=>diff(r)!=null,wrong:r=>[r.a.status,r.b.status].includes("误操作"),negative:r=>r.negative};
+ accept.over=r=>!r.negative&&!within(r.b);
  const cases=active.cases.filter(r=>(!kind||kind===r.kind)&&accept[$("filter").value](r)&&(r.id+" "+r.words.join(" ")).toLowerCase().includes(term));
  if(order!=="input"){
    const val=r=>order==="late"?(r.b.ms??-1):diff(r)==null?-Infinity:diff(r)*(order==="asc"?1:-1);
