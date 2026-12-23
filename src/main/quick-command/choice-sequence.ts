@@ -6,7 +6,7 @@ import { sameLabel } from './interface-sounds'
 
 type Target = 'scheduled' | 'plugin' | 'knowledge'
 type Selection = { go?: Target; change: InterfaceChange }
-type Sequence = Selection & { query?: string; alternative?: string; report?: 'names' | 'count' }
+type Sequence = Selection & { query?: string; alternative?: string; report?: 'names' | 'count'; rail?: true }
 
 // Presentation only. Two readers can agree on both public labels while
 // neither captured an actionable verb (e.g. 在店 / 在点). Offer a complete
@@ -63,8 +63,17 @@ const afterQuery = new RegExp('(?:[，,。；;](?:然后|接着|并且|再|在|�
 const search = /[，,。；;]?(?:然后|接着|并且|再|在(?!搜索框)|并)?[，,]?(?:帮我|给我)?(?:在?搜索框(?:里|中)?(?:填入|填上|输入)|(?:搜索(?!框)|搜一搜|搜(?!索框)|查找|检索)(?:一下|下(?=[、，,]))?)[、，,]?/u
 const extra = /还是|或者|并且|接着|顺便|以及|告诉|说一|报一|念一|列出|读出|帮我|给我|退出|取消|停止|关闭|关掉|启用|停用|点按|再点|切换|恢复|执行|接下来|看看|看一下|念给|读给|名称|还剩|等等|等一下|等会|不做|不动|[吗呢吧]$/u
 
+// A spatial request is a constraint. It may never be silently widened
+// to opening a destination which isn't actually present on the left.
+function leftShortcut(text: string) {
+  if (text.length > 160 || /[\r\n]/u.test(text)) return
+  const heading = /^(?:(?:请你?|麻烦你?|劳驾|帮我|给我|替我|先|再|现在)[，, ]?){0,5}(?:点击|轻点|点按|点)(?:一下|下)?左(?:侧边?栏|边栏|侧|边)(?:上|里)?的?(定时任务|知识库|插件中心)(?:按钮|入口)?(?:之后|后)?[，,。 ]?(?:然后|接着|再|并)?[，, ]?(?=(?:帮我|给我|请你?)?(?:点击|点|按下|选择|选|切换?到))/u.exec(text)
+  if (heading) return { page: heading[1]!, tail: text.slice(heading[0].length) }
+}
+
 export function sequenceCandidate(raw: string) {
   if (raw.length > 160 || !select.test(raw)) return false
+  if (leftShortcut(raw)) return true
   const s = raw.replace(/\s+/gu, '')
   if (current.test(s)) return /搜|查找|检索|告诉我|报一?下|念一?下|念出|读出|列出|说一|念给|读给|看看|看一下/u.test(s)
   const page = launch.exec(s)
@@ -168,6 +177,23 @@ function corroboratedPage(literal: string, other: string) {
 // Undefined means the ordinary planner owns this phrase. Once either
 // transcript describes a sequence, never drop back to a partial plan.
 export function choiceSequence(text: string, local?: string): Sequence | undefined {
+  const rail = leftShortcut(text)
+  const otherRail = local === undefined ? rail : leftShortcut(local)
+  if (rail || otherRail) {
+    if (!rail || !otherRail || rail.page !== otherRail.page)
+      throw Error('没有听到一致的左侧入口，未切换页面')
+    const direction = '打开' + rail.page + '，再'
+    const a = clauses(direction + rail.tail)
+    const b = clauses(direction + otherRail.tail)
+    const target = a && selection(a.prefix)
+    const other = b && selection(b.prefix)
+    if (!a || !b || !target?.go || !other || other.go !== target.go || target.change.field !== other.change.field ||
+        target.change.value !== other.change.value || a.query !== b.query || a.report !== b.report ||
+        (target.go === 'knowledge' && (a.query || a.report)) ||
+        (a.owner && a.owner !== target.change.field) || (b.owner && b.owner !== target.change.field))
+      throw Error('没有确认左侧入口中的选项和后续操作，未切换页面')
+    return { ...target, rail: true, query: a.query, report: a.report }
+  }
   const first = sequenceCandidate(text)
   const second = local === undefined ? first : sequenceCandidate(local)
   if (!first && !second) return

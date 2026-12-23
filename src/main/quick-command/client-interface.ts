@@ -335,10 +335,10 @@ export class ClientInterface {
       }
       const batch:InterfaceChange[]=[change]
       if(query!==undefined)batch.push({field:'search',value:query})
-      const steps:InterfaceStep[]=go&&surface!==initial.surface?[{go},...batch]:batch
+      const steps:InterfaceStep[]=go&&(surface!==initial.surface||sequence.rail)?[{go},...batch]:batch
       fieldScope(initial,steps)
       this.retained=undefined
-      const {view,completed}=await this.applySteps(initial,request,steps,report?[report]:[],signal,check,{batch,sequence:true})
+      const {view,completed}=await this.applySteps(initial,request,steps,report?[report]:[],signal,check,{batch,sequence:true,rail:sequence.rail})
       if(view.surface!==surface || view.busy)throw Error(blocked)
       if(report && (!view.facts.count || (report==='names' && !view.facts.names && view.groups?.results?.count!==0)))
         throw Error('筛选已执行，尚未确认列表结果')
@@ -704,6 +704,7 @@ export class ClientInterface {
       expectedQuery?:string
       watchSearch?:boolean
       sequence?:boolean
+      rail?:boolean
     }){
     const {program,batch}=options
     let {verify}=options
@@ -728,7 +729,17 @@ export class ClientInterface {
             program?.reconfirm?.(view)
           }
           if(!shell||observed(view,shell)!==true){
-            await this.navigate(step.go,signal)
+            if (options.rail && typeof step.go === 'string') {
+              // Resolve again immediately before dispatch. Only the bound
+              // renderer token can activate this particular shortcut.
+              const name=step.go
+              const bound=await this.probe({resolveControl:{names:[name],area:'rail'}},signal)
+              check()
+              if (!bound.token || bound.busy || bound.surface!==owner || bound.matches?.length!==1 ||
+                  bound.matches[0]?.name!==name || bound.matches[0]?.area!=='rail' ||
+                  (this.port && !sameBinding(request.binding,this.port.current()))) throw Error(blocked)
+              await this.navigate({kind:'visible',token:bound.token},signal)
+            } else await this.navigate(step.go,signal)
             check()
             const next=await this.probe({},signal)
             if(shell&&(next.surface!==owner||view.shell&&observed(next,shell)!==true))throw Error(blocked)

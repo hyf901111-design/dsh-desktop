@@ -38,6 +38,8 @@ async function fixture(surface = 'scheduled') {
     }
     const ok = await page.evaluate((target: unknown) => (window as any).activate(target), action)
     if (!ok) throw Error('not activated')
+    if (typeof ok === 'string' && ['scheduled','plugin','knowledge'].includes(ok))
+      await page.evaluate((to: string) => (window as any).land(to), ok === 'plugin' ? 'integrations' : ok)
   })
   const interpret = vi.fn(async () => '{}')
   const ui = new ClientInterface(probe, navigate, () => true, interpret)
@@ -82,6 +84,39 @@ it('binds each choice to the requested destination, even if the old page is show
       .toEqual(['scheduled', 'knowledge', 'plugin'])
     expect(await state()).toMatchObject({text:'保留原稿', violations:[]})
     expect(interpret).not.toHaveBeenCalled()
+  } finally { await page.close() }
+})
+
+it('checks the named left shortcut and both clauses before a click followed by a destination choice', async () => {
+  const { page, run, probe, navigate, state } = await fixture()
+  try {
+    const phrase = '请点一下左边的知识库，接着切到经验记忆'
+    await expect(run(phrase)).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    await page.locator('aside').evaluate((side: HTMLElement) => {
+      side.setAttribute('data-navigation-rail', '')
+      side.insertAdjacentHTML('beforeend', '<button data-navigation-slot data-navigation-app="knowledge">知识库</button>')
+    })
+    for (const other of [
+      '点左边的知识库', '点右边的知识库切到经验记忆', '打开知识库切到经验记忆', '点击左侧的插件中心选应用标签',
+      '请点一下左边的知识库，接着切到文件资料', phrase + '算了', phrase + '然后把内容发送出去',
+    ]) await expect(run(phrase, other), other).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(probe.mock.calls.some(([r]) => r.change)).toBe(false)
+    expect(await run(phrase, '轻点一下左边的知识库接着切到经验记忆')).toContain('经验记忆')
+    expect((await probe({})).selected?.library).toBe('memory')
+    expect(navigate).toHaveBeenCalledTimes(1)
+    expect(navigate.mock.calls[0]?.[0]).toMatchObject({kind:'visible'})
+    await run('麻烦你点一下左边的知识库，然后点击文件资料那一栏')
+    expect((await probe({})).selected?.library).toBe('files')
+    expect(navigate).toHaveBeenCalledTimes(2)
+    await page.locator('aside').evaluate((side: HTMLElement) => {
+      side.insertAdjacentHTML('beforeend', '<button data-navigation-slot data-navigation-app="knowledge">知识库</button>')
+    })
+    await expect(run(phrase)).rejects.toThrow()
+    expect(navigate).toHaveBeenCalledTimes(2)
+    expect((await probe({})).selected?.library).toBe('files')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
   } finally { await page.close() }
 })
 
