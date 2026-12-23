@@ -74,7 +74,7 @@ export class ChoiceAudio {
         this.pendingLabel = status
         return
       }
-      const merged = overlappingRevision(part)
+      const merged = overlappingRevision(part, this.local)
       if (merged) {
         if (!merged.startsWith(this.local) || (this.pendingLabel && this.pendingLabel !== merged)) return this.block()
         this.pendingLabel = merged

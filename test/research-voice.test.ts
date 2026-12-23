@@ -1503,10 +1503,29 @@ describe('Siren choice corroboration', () => {
     const echo=head+'那个那个标签'
     const action='选应用不对点一下', target=action+'MCP那个标签'
     const column='帮我选应用那一栏', corrected=column+'不对点击技能标签页'
+    const lead='帮我先点插件不对改点应用标签'
+    const field='先别点文件资料我要点的是', memory=field+'经验记忆'
+    const doubled=memory+'是经验', transient=field+'的是经验'
+    const previews=['先别点','先别','先别点',field,memory,doubled,transient,doubled]
     const double=column+'一栏不'
     const second='点经验记忆不对选中', repeated=second+'中文', restored=second+'文件资料'
     const letters=['M','MC','MCP MC','MCP MCP那','MCP MCP那个','MCP那个','MCP那个标','MCP那个标签'].map(s=>action+s)
-    for (const [mode,previews,witness,final,other,expected] of [
+    for (const [mode,series,witness,final,other,expected] of [
+      ['integrations',['帮我先','帮我点','帮我先点',lead],lead,lead,lead,'点击应用标签'],
+      ['integrations',['帮我先','帮我点'],lead,lead,lead,''],
+      ['integrations',['帮我先','帮我点','帮我选',lead],lead,lead,lead,''],
+      ['integrations',['帮我先','帮我点别',lead],lead,lead,lead,''],
+      ['integrations',['帮我先','帮我点',lead],lead,lead,lead.replace('先',''),''],
+      ['knowledge',[...previews,memory],doubled,memory,memory,'点击经验记忆标签'],
+      ['knowledge',['先别点','先别',memory],memory,memory,memory,'点击经验记忆标签'],
+      ['knowledge',['先别点','先别','先别选',memory],memory,memory,memory,''],
+      ['knowledge',previews,doubled,memory,memory,''],
+      ['knowledge',[...previews,memory],doubled,memory,doubled,''],
+      ['knowledge',[...previews,memory],doubled,doubled,memory,''],
+      ['knowledge',[...previews,memory],doubled+'别',memory,memory,''],
+      ['knowledge',[memory,memory+'是文件',memory],memory,memory,memory,''],
+      ['knowledge',[memory,transient+'别',memory],memory,memory,memory,''],
+      ['knowledge',[memory,memory+'是经验记忆吗',memory],memory,memory,memory,''],
       ['integrations',letters,target,target,target,'点击MCP标签'],
       ['integrations',[column,double,corrected],corrected,corrected,corrected,'点击技能标签'],
       ['integrations',[column,double+'选',corrected],corrected,corrected,corrected,''],
@@ -1531,8 +1550,8 @@ describe('Siren choice corroboration', () => {
       const {f,run,binding,control,editor}=pairedCapture(async()=>other)
       try {
         binding.mode=mode
-        startPhrase(f,previews[0]!)
-        for (const text of previews.slice(1)) f.emit({type:'partial',text})
+        startPhrase(f,series[0]!)
+        for (const text of series.slice(1)) f.emit({type:'partial',text})
         f.emit({type:'command-reset',witness,peer:'',reviewTail:Buffer.alloc(4500)})
         f.emit({type:'state',state:'transcribing'})
         f.emit({type:'utterance',text:final})
@@ -1541,7 +1560,7 @@ describe('Siren choice corroboration', () => {
           expect(run.mock.lastCall?.[0]).toMatchObject({text:expected})
         } else {
           await new Promise(resolve=>setTimeout(resolve,20))
-          expect(run,previews.join('/')).not.toHaveBeenCalled()
+          expect(run,series.join('/')).not.toHaveBeenCalled()
         }
         for (const action of [editor,control,f.run]) expect(action).not.toHaveBeenCalled()
       } finally { f.panel.dispose() }

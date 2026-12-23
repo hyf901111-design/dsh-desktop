@@ -269,7 +269,22 @@ export function mergedStatusPrefix(part: string) {
 // public name. This supplies a constraint only. A later preview must
 // restore that entire label before the two finals can be checked.
 const selecting = new RegExp(lead + '选中$', 'u')
-export function overlappingRevision(part: string) {
+// A four-character option can straddle a repeated clause boundary
+// (…的是…是…). Hold it only if every heard syllable belongs to a
+// single replacement on the rejected selector. Never fill in a final.
+function repeatedPreference(part: string) {
+  const overlap = /^((?:先)?(?:别|不要)(?:点|选|点击|选择)\p{Script=Han}{2,4}我要(?:点|选|点击|选择)的是)(?:(\p{Script=Han}{4})是|的是)(\p{Script=Han}{2,3})$/u.exec(part)
+  if (!overlap) return
+  const names = [...labels.keys()].filter(n => n.length === 4 && n.startsWith(overlap[3]!))
+  if (names.length !== 1 || (overlap[2] && overlap[2] !== names[0])) return
+  return choiceRevision(overlap[1]! + names[0]!)?.words
+}
+export function overlappingRevision(part: string, previous: string) {
+  if (/^(?:先)?(?:别|不要)[点选]$/u.test(previous) && previous.slice(0,-1) === part) return previous
+  if (/^(?:帮我|给我|替我|请你?)先$/u.test(previous) && /^[点选]$/u.test(part.slice(-1)) &&
+      previous.slice(0,-1) === part.slice(0,-1)) return previous + part.slice(-1)
+  const preference = repeatedPreference(part)
+  if (preference) return preference
   // An intermediate 选中中文 can roll back even after 选中文件资料.
   // Hold a unique public name, never resolve a shared prefix such as 已.
   const echoed = /^(.{0,48}选中)中(\p{Script=Han}{1,4})$/u.exec(part)
@@ -304,6 +319,8 @@ export function overlappingRevision(part: string) {
 export function pendingRevision(text: string) {
   if (text.length > 64 || !/别|不|说[错反]了|口误/u.test(text) || /[。.!！?？\r\n]$/u.test(text)) return
   const prefix = revisionWords(text)
+  const repeated = repeatedPreference(prefix)
+  if (repeated) return repeated
   let expected: string | undefined
   for (const label of labels.keys()) {
     for (let missing=1;missing<=(label.length>=4?2:1);missing++) {
