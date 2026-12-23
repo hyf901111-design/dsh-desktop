@@ -551,7 +551,7 @@ it('requires the requested list option itself in the current panel before a shor
   const live=new ClientLive()
   live.setActive(true)
   const binding={mode:'scheduled',ownerAccountId:'a',sessionId:'s',generation:'1'}
-  const client=new ClientInterface(vi.fn(),vi.fn(),()=>true,undefined,{current:()=>binding,acquire:vi.fn(),run:vi.fn()},live)
+  const client=new ClientInterface(vi.fn(),vi.fn(),()=>true,undefined,{current:()=>binding,acquire:vi.fn()},live)
   let serial=0
   for(const [mode,name,text] of [
     ['scheduled','status.paused','然后筛选已暂停的任务'],['scheduled','status.enabled','帮我只看已开启的任务'],
