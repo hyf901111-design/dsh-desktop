@@ -1,0 +1,36 @@
+import { interfaceFields } from '../../shared/command-interface'
+
+// A correction is one complete request for two different labels on the
+// same fixed selector. Never execute a substring following a negation.
+const sections = { scheduled: 'status', integrations: 'category', knowledge: 'library' } as const
+const labels = new Map<string, { page: string; value: string }>()
+for (const [page, field] of Object.entries(sections)) {
+  for (const value of Object.values(interfaceFields[field])) labels.set(value.toLowerCase(), { page, value })
+}
+
+const option = '([\\p{Script=Han}a-z]{2,5}?)(?:的?(?:这个|那个)?(?:标签页?|选项卡?|按钮|分类|页签))?'
+const action = '(?:点击|点|选择|选中|选)(?:一下|下)?'
+const alternatives = [
+  action + option + '(?:不对|说错了|口误)(?:请|改|改为|改成)?' + action,
+  '(?:先)?(?:不要|别)' + action + option + '(?:请|改|改为|改成)?' + action,
+  '(?:先)?(?:不要|别)' + action + option + '我要' + action + '的是',
+  '不是' + option + '(?:请|麻烦你?|帮我)?' + action,
+].map((prefix) => new RegExp('^' + prefix + option + '$', 'u'))
+
+export function revisionWords(text: string) {
+  return text.toLowerCase().replace(/[ ，,]/gu, '').replace(/[。.!！]$/u, '')
+}
+
+export function choiceRevision(text: string) {
+  if (text.length > 64 || !/别|不|说错了|口误/u.test(text)) return
+  const words = revisionWords(text)
+  const body = words.replace(/^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我){0,3}/u, '')
+  for (const pattern of alternatives) {
+    const match = pattern.exec(body)
+    if (!match) continue
+    const old = labels.get(match[1]!)
+    const next = labels.get(match[2]!)
+    if (old && next && next.page === old.page && old !== next)
+      return { words, page: next.page, request: '点击' + next.value + '标签' }
+  }
+}

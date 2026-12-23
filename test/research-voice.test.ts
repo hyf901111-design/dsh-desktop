@@ -732,6 +732,56 @@ describe('Siren choice corroboration', () => {
     return { f, reader, run, editor, say, binding, control }
   }
 
+  it('requires two whole on-device readings of a revised choice without streaming the held negative', async () => {
+    for (const [phrase, result] of [
+      ['先别点已暂停，我要点的是已开启', '已开启'],
+      ['点已暂停，不对，改点已完成标签', '已完成'],
+      ['不是全部，请点已开启这个选项', '已开启'],
+      ['不要选已完成，选已暂停标签', '已暂停'],
+    ]) {
+      const { f, run, control, editor, reader } = pairedCapture(async () => phrase + '。')
+      startPhrase(f, phrase!)
+      f.emit({ type: 'command-reset', witness: phrase, peer: '', reviewTail: Buffer.alloc(4800, 2) })
+      f.emit({ type: 'state', state: 'transcribing' })
+      f.emit({ type: 'utterance', text: phrase })
+      await vi.waitFor(() => expect(run).toHaveBeenCalledOnce(), { timeout: 500 })
+      expect((run.mock.calls as unknown[][])[0]?.[0]).toMatchObject({ text: '点击' + result + '标签', readOnly: false })
+      expect(reader.decode.mock.calls[0]?.[0]).toHaveLength(8000)
+      expect(f.turns.every(t => !t.frames.length && !t.finished)).toBe(true)
+      expect(f.draw.mock.lastCall?.[0]).toMatchObject({ recognition: 'paired', cloudResults: 0 })
+      expect(control).not.toHaveBeenCalled()
+      expect(editor).not.toHaveBeenCalled()
+      expect(f.run).not.toHaveBeenCalled()
+      f.panel.dispose()
+    }
+  })
+
+  it('rejects a dropped objection, a wrong page, conflicting labels or a later retraction on either local pass', async () => {
+    const full = '不要选已暂停，选已完成标签'
+    for (const [witness, peer, final, other, partial = witness] of [
+      [full, '', full, '选已完成标签'],
+      [full, '', full, full.replace('已完成', '已开启')],
+      [full, '', full, full.replace('已暂停', '全部')],
+      [full, '', full, full + '算了'],
+      [full, '', full, full, full + '先别操作'],
+      [full, '', full + '算了', full],
+      [full, full.replace('已暂停', '全部'), full, full],
+      [full, full, '点击已完成标签', full],
+      ...['我说' + full, '不要选已暂停', '先别点技能我要点的是应用', '不要选已暂停，选已暂停标签',
+        '不要选已暂停，选文件资料标签', '不要选已暂停，选发送按钮', full + '然后搜索晚报', full + '？'].map(x => [x, x, x, x]),
+    ]) {
+      const { f, run, control, editor } = pairedCapture(async () => other)
+      startPhrase(f, partial!)
+      f.emit({ type: 'command-reset', witness, peer, reviewTail: Buffer.alloc(4800, 2) })
+      f.emit({ type: 'state', state: 'transcribing' })
+      f.emit({ type: 'utterance', text: final })
+      await new Promise(resolve => setTimeout(resolve, 15))
+      for (const attempted of [run, control, editor, f.run]) expect(attempted, final).not.toHaveBeenCalled()
+      expect(f.turns.every(t => !t.finished)).toBe(true)
+      f.panel.dispose()
+    }
+  })
+
   it.each([
     ['打开笔记','note'],
     ['回到工作首页','home'],

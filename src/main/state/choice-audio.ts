@@ -1,4 +1,5 @@
 import { maxChoiceBytes, type CommandReader } from './siren-reader'
+import { choiceRevision, revisionWords } from '../quick-command/choice-revision'
 
 function words(text: string) {
   return text.replace(/[ ，,]/gu, '').replace(/[。.]$/u, '')
@@ -31,6 +32,21 @@ export class ChoiceAudio {
     this.blocked = true
     this.frames = []
     this.prefixReady?.()
+  }
+
+  // Negated options stay local. A hosted prefix, if one already exists,
+  // has veto power only. A rollback, a missing tail or a different first
+  // choice invalidates the entire turn, even if the last label matches.
+  async revise(reader: CommandReader, final: string, signal: AbortSignal) {
+    const choice = choiceRevision(final)
+    if (!choice || !reader.ready || signal.aborted || !this.frames.length || !this.local ||
+        !choice.words.startsWith(revisionWords(this.local)) ||
+        !choice.words.startsWith(revisionWords(this.remote))) return
+    const pending = reader.decode(Buffer.concat(this.frames), signal)
+    this.frames = []
+    const other = await pending
+    if (other && !this.blocked && !signal.aborted && choiceRevision(other)?.words === choice.words)
+      return choice.request
   }
 
   // For short commands the first hosted partial can arrive after both

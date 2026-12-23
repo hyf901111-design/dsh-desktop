@@ -474,6 +474,7 @@ export class ResearchVoiceController {
           used = true
           return read(signal)
         }
+        if (read.localRevision) consume.localRevision = true
         if (read.confirmChoice) consume.confirmChoice = (words, signal) => {
           if (!used || this.capture !== capture || !this.currentActive(capture.active)) return Promise.resolve(false)
           return read.confirmChoice!(words, signal)

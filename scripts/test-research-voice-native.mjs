@@ -481,6 +481,30 @@ test('only a hosted command emits bounded mono 16k frames, never silence or an o
   }
 })
 
+test('holds both labels of a spoken change of mind as a native veto until local review', async()=>{
+  const tone = Buffer.from(Float32Array.from({length:9600},(_,i)=>.17*Math.sin(i*.31)).buffer)
+  for (const [i, phrase] of [
+    '不要选已暂停，选已开启标签', '先别点技能我要点的是应用', '点文件资料不对改点经验记忆标签',
+    '不是插件请点技能这个选项', '点文件资料不对改点经验记忆标签算了',
+  ].entries()) {
+    const id = 'command-cloud-revision-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    native.__testCommandAudio(16000,tone)
+    native.__testResult(id,phrase,false,false)
+    native.__testCommandAudio(16000,Buffer.alloc(16*800*4))
+    native.__testTick(id,1.5,.8,true,0)
+    await flush()
+    const held = events.filter(e=>e.requestId===id && e.type==='command-reset')
+    assert.equal(held.length,1,phrase)
+    assert.equal(held[0].witness,phrase)
+    assert.ok(!events.some(e=>e.requestId===id && e.type==='command-end'),phrase)
+    native.__testResult(id,phrase,true,false)
+    await flush()
+    native.cancel(id)
+  }
+})
+
 test('delivers consecutive audio during speech and resets at a negation without flushing it', async()=>{
   const id='command-cloud-stream'
   native.start(id,'zh-CN')

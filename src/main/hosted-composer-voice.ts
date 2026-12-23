@@ -137,6 +137,8 @@ export type CommandTranscriber = {
   // Only corroborate the two complete readings of an already parsed
   // fixed UI choice. No audio or extra transcript leaves the main side.
   confirmChoice?: (words: string, signal: AbortSignal) => Promise<boolean>
+  // A local-only repair of one reversible option. No network fallback.
+  localRevision?: true
   // Release a speculative socket without invoking transcription.
   discard?: () => void
 }

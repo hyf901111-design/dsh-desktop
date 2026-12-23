@@ -21,6 +21,7 @@ import { matchesTopic, recentMeasure, tableSubjects } from './workspace-question
 import type { ClientInterface, InterfaceCommand } from './client-interface'
 import { confirmChoiceFirst, fixedChoice, fixedNavigation, localPair, type FixedNavigation } from './choice-confirmation'
 import { controlIntent, pairedControl } from './interface-activation'
+import { choiceRevision } from './choice-revision'
 import { pointedChoice } from './interface-point'
 import { officeAttempt, officeAgreement, officeReference } from './office-reference'
 import { guideIntent,guideReference,interruptPrefix } from './guide-intent'
@@ -333,7 +334,15 @@ export class CommandController {
             (!clientCommands(words,true,{list:'projects'})||!!guideIntent(words))
           return reviewOnly
         } : undefined
-        const text = this.intent.accept(event.text,Date.now(),message=>{ignored=message},event.clearSpeech,
+        const revision = transcribe?.localRevision ? choiceRevision(event.text) : undefined
+        if (transcribe?.localRevision && (!revision || !preferClient || this.game.active || !this.clientUI ||
+            !this.workspace || !observed || observed.office || revision.page !== observed.binding?.mode ||
+            !sameBinding(observed.binding, this.workspace.current()))) {
+          transcribe.discard?.()
+          this.displaySpeech('', '没能确认改口后的选项，请直接说要选的标签', 1800)
+          return
+        }
+        const text = this.intent.accept(revision?.request ?? event.text,Date.now(),message=>{ignored=message},event.clearSpeech,
           speech=>this.game.recognizes(speech) ? true : this.game.active ? false : undefined, preferClient, review)
         this.loudFrames = 0
         this.update({speech:'listening', level:0, turn:(this.view.turn ?? 0)+1})
@@ -446,7 +455,7 @@ export class CommandController {
     // request as focusedNavigation. Only the exact page + choice grammar
     // below can corroborate it. All ordinary review-only requests still wait.
     const route = transcribe?.confirmChoice && this.execution.control && !reviewOnly ? fixedNavigation(local) : undefined
-    const mayConfirm = transcribe?.confirmChoice && preferClient && this.clientUI && !observed?.office &&
+    const mayConfirm = (transcribe?.confirmChoice || transcribe?.localRevision) && preferClient && this.clientUI && !observed?.office &&
       (!reviewOnly || focusedNavigation(local)) && !inspection && !initial?.following && queue.count === 1 && !this.task && !this.pending.length &&
       !this.game.active && (!workspace || (observed && sameBinding(binding, observed.binding))) &&
       !interfaceVeto(local) && !protectedInterfaceRead(local) &&
@@ -462,6 +471,10 @@ export class CommandController {
       const stopped = new Promise<undefined>(resolve => { cancel = () => resolve(undefined) })
       reading.addEventListener('abort',cancel,{once:true})
       try {
+        if (transcribe.localRevision) {
+          if (!mayConfirm) { transcribe.discard?.(); return '' }
+          return await Promise.race([transcribe(reading), stopped]) === local ? localPair : ''
+        }
         if (mayConfirm) return await confirmChoiceFirst(transcribe,local,reading,stopped)
         return await Promise.race([transcribe(reading),stopped])
       }
@@ -497,6 +510,11 @@ export class CommandController {
         if (revision===this.previewRevision) this.displaySpeech(local,undefined,240)
         if (route) this.dispatch(local,true,true,undefined,undefined,{...route,origin:binding})
         else this.dispatch(local,true,true,undefined,{text:local,local,preview,heardAt,binding,readOnly:false})
+        return
+      }
+      if (transcribe?.localRevision) {
+        this.failureRevision++
+        if (revision === this.previewRevision) this.displaySpeech('', '没有听清改口，请只说最终要选的标签', 1800)
         return
       }
       if (cloud === undefined) this.update({recognition:this.view.recognition === 'local' ? 'local' : 'fallback'})

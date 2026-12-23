@@ -1,4 +1,5 @@
 import { ChoiceAudio } from './choice-audio'
+import { choiceRevision } from '../quick-command/choice-revision'
 import type { CommandReader } from './siren-reader'
 import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
 import { finishesInspection, inspectionProof, pendingInspection } from '../quick-command/editor-inspection'
@@ -139,6 +140,7 @@ export class CommandVoice {
   private approvedPrefix = ''
   private directions = new DirectionEvidence()
   private choice?: ChoiceAudio
+  private revision?: string
   private frames: Uint8Array[] = []
   private bytes = 0
   private ended = false
@@ -244,6 +246,16 @@ export class CommandVoice {
   }
 
   review(witness: string, peer: string, tail?: Uint8Array) {
+    const changed = choiceRevision(witness)
+    if (changed && this.choice && this.reader?.ready && this.bytes && !this.ended && !this.invalid &&
+        !this.vetoed && !this.questionHeld && !this.guard && !this.reading && !this.guideHold &&
+        (!peer || choiceRevision(peer)?.words === changed.words)) {
+      this.current?.cancel()
+      this.revision = changed.words
+      this.held = true
+      this.frame(tail, true)
+      return
+    }
     const proof = reviewProof(witness, peer)
     if (
       !proof ||
@@ -287,7 +299,7 @@ export class CommandVoice {
       this.bytes += pcm.length
       this.choice?.push(pcm, this.bytes)
     }
-    if (!this.proof) this.flush()
+    if (!this.proof && !this.revision) this.flush()
     this.ended = last
     if (last && this.current && !this.held && !this.current.closed) {
       this.current.finish()
@@ -365,6 +377,18 @@ export class CommandVoice {
   // Detach before the next utterance. Only the controller can consume the
   // result, in utterance order, after accepting the local final transcript.
   detach(finalText: string, clip?: Uint8Array): CommandTranscriber | undefined {
+    if (this.revision) {
+      const { choice, reader } = this
+      const valid = this.ended && !this.invalid && !this.vetoed && this.revision === choiceRevision(finalText)?.words
+      this.reset()
+      const read: CommandTranscriber = async signal => {
+        if (!valid || !choice || !reader || signal.aborted || !this.active()) return ''
+        const request = await choice.revise(reader, finalText, signal)
+        return this.active() && !signal.aborted ? request ?? '' : ''
+      }
+      read.localRevision = true
+      return read
+    }
     // A native reset can be followed by the (revised) same-phrase
     // transcript. It is a withdrawn clip, not a network failure. Returning
     // no transcriber would silently grant it local execution instead.
@@ -437,6 +461,7 @@ export class CommandVoice {
 
   reset(vetoed = false) {
     this.choice = undefined
+    this.revision = undefined
     this.vetoed = vetoed
     this.current?.cancel()
     this.current = undefined
