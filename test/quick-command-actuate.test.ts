@@ -374,6 +374,27 @@ it('declines a partial, conditional or disputed program before the first click, 
   } finally { await page.close() }
 })
 
+it('uses the whole third reading only on the bound list, for one search field and one of the original terms', async () => {
+  const { page, probe, navigate, interpret, state } = await fixture()
+  const binding = {mode:'scheduled', ownerAccountId:'A', sessionId:'B', generation:'G'}
+  const port = {current: vi.fn(() => binding), acquire: vi.fn()}
+  const client = new ClientInterface(probe, navigate, () => true, interpret, port)
+  const run = (searchWitness?:string) => client.run({text:'帮我搜一下晨报', local:'帮我搜一下城堡', binding, searchWitness}, new AbortController().signal, vi.fn())
+  try {
+    await expect(run()).rejects.toThrow()
+    await expect(run('展厅')).rejects.toThrow()
+    expect(probe.mock.calls.some(([req]) => req.change)).toBe(false)
+    await run('晨报')
+    expect(await page.locator('.st-search input').inputValue()).toBe('晨报')
+    port.current.mockReturnValue({...binding,generation:'other'})
+    await expect(run('城堡')).rejects.toThrow()
+    expect(await page.locator('.st-search input').inputValue()).toBe('晨报')
+    expect(await state()).toMatchObject({focus:'draft',text:'保留原稿',violations:[]})
+    expect(navigate).not.toHaveBeenCalled()
+    expect(interpret).not.toHaveBeenCalled()
+  } finally { await page.close() }
+})
+
 it('lets the speaker resolve a search homophone without granting a click on a stale page', async () => {
   const { page, probe, navigate, interpret } = await fixture('integrations')
   const binding = {mode:'integrations', ownerAccountId:'A', sessionId:'B', generation:'G'}

@@ -19,6 +19,7 @@ import { preservesOtherFields } from './workspace-fields'
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
 import type { ClientInterface, InterfaceCommand } from './client-interface'
+import { disputedListSearch } from './interface-search'
 import { confirmChoiceFirst, fixedChoice, fixedNavigation, localPair, type FixedNavigation } from './choice-confirmation'
 import { controlIntent, pairedControl } from './interface-activation'
 import { choiceRevision } from './choice-revision'
@@ -463,6 +464,12 @@ export class CommandController {
     const paused=Date.now()
     const timeout = setTimeout(()=>expires.abort(),inspection?5000:recognitionWindow)
     const reading = AbortSignal.any([signal,expires.signal])
+    const mayCheckQuery = () => preferClient && this.clientUI && !this.game.active && !inspection && !initial?.following &&
+      binding && (binding.mode === 'scheduled' || binding.mode === 'integrations') && observed && !observed.office &&
+      sameBinding(observed.binding, binding) && sameBinding(binding, workspace?.current()) &&
+      this.execution.clientFocused?.() && !this.task && !this.pending.length && this.view.turn === turn &&
+      queue.count === 1 && failureRevision === this.failureRevision && revision === this.previewRevision
+    let searchWitness: string | undefined
     const result = queue.lanes.shift()!.then(async () => {
       if (reading.aborted || this.disposed) { transcribe?.discard?.(); return }
       if (!transcribe) return
@@ -476,7 +483,16 @@ export class CommandController {
           return await Promise.race([transcribe(reading), stopped]) === local ? localPair : ''
         }
         if (mayConfirm) return await confirmChoiceFirst(transcribe,local,reading,stopped)
-        return await Promise.race([transcribe(reading),stopped])
+        const hosted = await Promise.race([transcribe(reading),stopped])
+        if (hosted && transcribe.matchSearch && !reading.aborted && /搜|查找/u.test(local) && mayCheckQuery()) {
+          const terms = disputedListSearch(local,hosted)
+          if (terms && !interfaceVeto(local) && !interfaceVeto(hosted) &&
+              !protectedInterfaceRead(local) && !protectedInterfaceRead(hosted)) {
+            const matched = await Promise.race([transcribe.matchSearch(local,hosted,reading).catch(() => undefined), stopped])
+            if (matched && !reading.aborted && mayCheckQuery()) searchWitness = terms[matched]
+          }
+        }
+        return hosted
       }
       catch { return undefined }
       finally { reading.removeEventListener('abort',cancel) }
@@ -584,6 +600,7 @@ export class CommandController {
               if (revision === this.previewRevision) this.displaySpeech('', '未确认客户端操作，已跳过', 1800)
               return
             }
+            const witness = searchWitness && mayCheckQuery() ? searchWitness : undefined
             if (revision === this.previewRevision) this.displaySpeech(spoken, undefined, 240)
             // Carry the stricter intent across every executor, including the
             // native document and canvas paths which run before list planning.
@@ -596,6 +613,7 @@ export class CommandController {
             this.dispatch(spoken, true, true, undefined, {
               text: paired || read || spoken,
               local: paired || local,
+              ...(witness && !readOnly && !paired && !pointing ? {searchWitness: witness} : {}),
               preview,
               ...(guiding||pointing?{heardAt}:{}),
               readOnly,

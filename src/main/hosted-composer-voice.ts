@@ -137,6 +137,9 @@ export type CommandTranscriber = {
   // Only corroborate the two complete readings of an already parsed
   // fixed UI choice. No audio or extra transcript leaves the main side.
   confirmChoice?: (words: string, signal: AbortSignal) => Promise<boolean>
+  // Only after a hosted final, for two complete readings of the same
+  // single list search. The decoder cannot introduce a third candidate.
+  matchSearch?: (device: string, hosted: string, signal: AbortSignal) => Promise<'device' | 'hosted' | undefined>
   // A local-only repair of one reversible option. No network fallback.
   localRevision?: true
   // Release a speculative socket without invoking transcription.

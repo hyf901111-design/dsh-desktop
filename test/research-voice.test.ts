@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events'
 import { CommandController, type PlanNavigation } from '../src/main/quick-command/controller'
 import { completedViewGuard,unfinishedViewGuard } from '../src/main/quick-command/interface-speech'
 import { confirmedTranscript } from '../src/main/quick-command/voice-intent'
+import { disputedListSearch } from '../src/main/quick-command/interface-search'
 import type { HostedVoiceEvent } from '../src/main/hosted-composer-voice'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ResearchVoiceController, registerResearchVoiceHandlers } from '../src/main/state/research-voice'
@@ -716,7 +717,7 @@ describe('Siren choice corroboration', () => {
   function pairedCapture(decode: (pcm: Uint8Array, signal: AbortSignal) => Promise<string | undefined>) {
     const binding = {mode:'scheduled',sessionId:'list',ownerAccountId:'qa',generation:'fixture'}
     const reader = {ready: true, prepare: vi.fn(), dispose: vi.fn(), decode: vi.fn(decode)}
-    const run = vi.fn(async () => '完成')
+    const run = vi.fn(async (_request: import('../src/main/quick-command/interface-native').InterfaceCommand) => '完成')
     const editor = vi.fn(async () => '文档')
     const control = vi.fn(async (_target:unknown, _signal:AbortSignal) => {})
     const f = commandCapture({reader, control, ui:{run}, workspace:{current:()=>binding, run:editor}})
@@ -731,6 +732,63 @@ describe('Siren choice corroboration', () => {
     }
     return { f, reader, run, editor, say, binding, control }
   }
+
+  it.each([
+    ['帮我搜一下东港', '东港'],
+    ['帮我搜一下冬岗。', '冬岗'],
+    ['帮我搜一下冬港', undefined],
+    ['搜一下东港', undefined],
+    ['帮我搜一下东港别动', undefined],
+  ])('checks the entire third reading only after a disputed list search has two finals: %s', async (other,expected) => {
+    const { f, say, reader, run, control, editor } = pairedCapture(async () => other)
+    const first = say('帮我搜一下冬岗', ['帮我搜一下'])
+    await vi.waitFor(() => expect(first.finished).toBe(true))
+    expect(reader.decode).not.toHaveBeenCalled()
+    expect(run).not.toHaveBeenCalled()
+    first.receive({type:'final', text:'帮我搜一下东港。'})
+    await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+    expect(reader.decode).toHaveBeenCalledOnce()
+    expect(run.mock.lastCall?.[0].searchWitness).toBe(expected)
+    for (const otherAction of [control, editor, f.run]) expect(otherAction).not.toHaveBeenCalled()
+    f.panel.dispose()
+  })
+
+  it('does not break a tie on a verb, a question, a retraction, a protected word or a chain', () => {
+    for (const [one,two] of [
+      ['搜一下东港','查找冬岗'], ['搜东港','搜东港'], ['搜索东港会议','搜索冬岗'],
+      ['搜一下东港吗','搜一下冬岗吗'],['搜一下东港？','搜一下冬岗？'],
+      ['帮我搜索密码','帮我搜索冬港'],['搜东港然后搜索记录','搜冬岗然后搜索记录'],
+      ['别搜索东港','别搜索冬岗'],['点已暂停然后搜东港','点已暂停然后搜冬岗'],
+      ['搜东港别动','搜冬岗别动'],['在草稿里写东港','在草稿里写冬岗'],
+    ]) expect(disputedListSearch(one!,two!),one).toBeUndefined()
+  })
+
+  it.each(['page','stop','withdrawal','decoder'])('dismisses the third reading on %s',async reason => {
+    let ready!: () => void
+    const pending = new Promise<void>(resolve => { ready = resolve })
+    const { f, say, reader, run, binding, editor, control } = pairedCapture(async () => {
+      await pending
+      if (reason==='decoder') throw Error('offline')
+      return '搜索东港'
+    })
+    const first = say('搜索冬岗',reason==='withdrawal'?['搜索东港别动','搜索东港']:['搜索东港'])
+    await vi.waitFor(() => expect(first.finished).toBe(true))
+    first.receive({type:'final',text:'搜索东港。'})
+    if (reason!=='withdrawal') await vi.waitFor(() => expect(reader.decode).toHaveBeenCalledOnce())
+    if (reason==='page') binding.generation='new'
+    if (reason==='stop') f.panel.microphone()
+    ready()
+    if (reason==='stop') {
+      expect(reader.decode.mock.calls[0]?.[1].aborted).toBe(true)
+      expect(run).not.toHaveBeenCalled()
+    } else {
+      await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+      expect(run.mock.lastCall?.[0].searchWitness).toBeUndefined()
+    }
+    if (reason==='withdrawal') expect(reader.decode).not.toHaveBeenCalled()
+    for (const action of [editor, control, f.run]) expect(action).not.toHaveBeenCalled()
+    f.panel.dispose()
+  })
 
   it('requires two whole on-device readings of a revised choice without streaming the held negative', async () => {
     for (const [phrase, result] of [

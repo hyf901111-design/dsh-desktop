@@ -1,3 +1,4 @@
+import { plainListTerm } from './interface-batch'
 import { safeInterfaceQuery, type InterfaceChange } from '../../shared/command-interface'
 import { searchLiteral, splitReadback } from './interface-clauses'
 import { syllables } from './interface-sounds'
@@ -134,4 +135,22 @@ export function checkedSearch(
   const value = a.literal === b.literal ? a.literal : a.reset.length ? undefined : resolve(a.literal, b.literal)
   if (!value) throw Error(invalid)
   return [...a.reset.map((field): InterfaceChange => ({ field, value: 'all' })), { field: 'search', value }]
+}
+
+// A late third reading can break a tie on one *literal* in a list.
+// It cannot add an action, change the field or select a result row.
+export function disputedListSearch(device: string, hosted: string) {
+  if (device === hosted || device.length > 48 || hosted.length > 48 || !/搜|查找/u.test(device)) return
+  const parse = (raw: string) => {
+    const words = raw.replace(/ /gu, '').replace(/[。.]$/u, '')
+    const hit = /^((?:帮我|请你?|给我|先|再){0,2}(?:搜索|搜一搜|搜|查找)(?:一下|下)?)(\p{Script=Han}{2,12})$/u.exec(words)
+    if (!hit) return
+    const term = hit[2]
+    if (!term || !plainListTerm(term) || searchLiteral(words) !== term ||
+        /不|别|停|算了|等等|取消|撤|并|接着|转到|删除|清空|发送|支付|提交|切换|关掉|密码|密钥|说|吗|呢|怎么|是否|什么|多少|哪/u.test(term)) return
+    return { prefix: hit[1], term }
+  }
+  const a = parse(device), b = parse(hosted)
+  if (a && b && a.prefix === b.prefix && a.term.length === b.term.length && a.term !== b.term)
+    return {device: a.term, hosted: b.term}
 }

@@ -34,7 +34,7 @@ import { factsFor, interfacePlan, interfaceVeto, previousShellFields, type Inter
 
 import {inspectListNames} from './inspect-names'
 import { fileQuestion } from './interface-file-fields'
-import { checkedSearch } from './interface-search'
+import { checkedSearch, disputedListSearch } from './interface-search'
 import { nativeCandidate, runNativeView, type InterfaceCommand, type ViewPort, type LibraryHistory } from './interface-native'
 import { appearanceRequest,watchLayout,preserveSnapshot } from './scene-properties'
 export type { InterfaceCommand } from './interface-native'
@@ -611,7 +611,13 @@ export class ClientInterface {
       if(!paired)for(const [i,step] of steps.entries()){
         const second=other[i]!
         if('field'in step&&step.field==='search'&&'field'in second&&second.field==='search'){
-          const resolved=corroborateQuery(step.value,second.value,view)
+          const witness = request.searchWitness
+          const terms = witness && disputedListSearch(local, text)
+          const witnessed = terms && only && !request.confirmed && !view.busy && view.token &&
+            step.value === terms.hosted && second.value === terms.device &&
+            (view.surface === 'scheduled' || view.surface === 'integrations') && request.binding?.mode === view.surface &&
+            this.port && sameBinding(request.binding, this.port.current()) && (witness === step.value || witness === second.value)
+          const resolved = witnessed ? witness : corroborateQuery(step.value,second.value,view)
           if(resolved===undefined)throw Error(rejected)
           step.value=resolved
         }else if(JSON.stringify(second)!==JSON.stringify(step))throw Error(rejected)

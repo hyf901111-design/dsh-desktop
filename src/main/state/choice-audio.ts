@@ -82,4 +82,17 @@ export class ChoiceAudio {
     if (this.remote.length < 2) await this.waitForPrefix(signal)
     return !this.blocked && !signal.aborted && this.remote.length >= 2 && expected.startsWith(this.remote)
   }
+
+  async matchSearch(reader: CommandReader, final: string, device: string, hosted: string, signal: AbortSignal) {
+    const a = words(device), b = words(hosted)
+    if (!reader.ready || this.blocked || signal.aborted || !this.frames.length || a === b ||
+        !this.local || !a.startsWith(this.local) || words(final) !== a ||
+        this.remote.length < 2 || !b.startsWith(this.remote)) return
+    const pending = reader.decode(Buffer.concat(this.frames), signal)
+    this.frames = []
+    const result = await pending
+    if (!result || signal.aborted || this.blocked) return
+    const other = words(result)
+    return other === a ? 'device' as const : other === b ? 'hosted' as const : undefined
+  }
 }
