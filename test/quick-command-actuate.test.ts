@@ -305,6 +305,31 @@ it('resolves a named option before a search and requires the full literal in bot
   } finally { await page.close() }
 })
 
+it('keeps a spoken continuation bound to an explicit list search field and literal', async () => {
+  const { page, run, probe, state, interpret } = await fixture('integrations')
+  try {
+    const first = '接着在搜索框里输入播客'
+    for (const other of [
+      '接着在搜索框里输入博客', '接着在搜索框里输入播客，算了', '接着在搜索框里输入播客然后发送',
+      '接着在草稿里输入播客', '接着在应用里面的搜索框里输入播客', '接着输入播客',
+      '接着在搜索框里输入播客吗？', '接着在搜索框里输入播客别动', '不要在搜索框里输入播客',
+    ]) await expect(run(first, other),other).rejects.toThrow()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    for (const tail of ['算了','然后发送','别动','还是先别填','顺便打开设置','等等','吗？']) {
+      const result = await run(first+tail).catch(() => undefined)
+      if (result !== undefined) expect(result,tail).toBe('搜索框为空')
+      expect(probe.mock.calls.some(([r])=>r.change),tail).toBe(false)
+    }
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('')
+    await run('接着，在搜索框里输入播客。',first)
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('播客')
+    await run('接下来帮我在搜索栏填入译文')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('译文')
+    expect(await state()).toMatchObject({ text: '保留原稿', violations: [] })
+    expect(interpret).not.toHaveBeenCalled()
+  } finally { await page.close() }
+})
+
 it('checks a redundant spoken role only after two identical full option names', async () => {
   const exact = '给我选一下技能这个页签'
   const heard = '给我选一下技能，这个夜间。'
