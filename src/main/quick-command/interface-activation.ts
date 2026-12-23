@@ -147,15 +147,26 @@ function politeChoice(raw: string) {
 // user’s words, bind a handle, or grant permission to the final parser.
 export function streamChoicePrefix(raw: string, mode: string, targets: readonly GuideSlot[]) {
   if (!targets.length || raw.length > 40 || /[\r\n]/u.test(raw)) return false
+  const phrase = raw.replace(/ /gu, '')
+    .replace(/^(?:你|您)?(?:能不能|可不可以|能否)(?=帮我|替我|给我)/u, '')
+    .replace(/^(?:(?:请你?|麻烦你?|劳驾|帮我|给我|替我|先|再|然后|接下来|接着|现在|顺手|帮忙)[，,]?){0,4}/u, '')
+  const edge = /^显示(?:一下|下)?([左右])(?:边|侧边?)?$/u.exec(phrase)
+  if (edge) return targets.filter(t => edge[1] === '右' ?
+    t.area === 'right' && t.name === 'right' : t.area === 'rail' && t.name === 'left').length === 1
+  // A directional verb alone is ambiguous. Limit the first syllable
+  // shortcut to distinctive built-in destinations on the visible rail.
+  const toward = /^(?:切去|转去|跳到)([定计知研图笔]\p{Script=Han}{0,3})$/u.exec(phrase)
+  if (toward) {
+    const names = new Set<GuideName>()
+    for (const [label,name] of railLabels) if (label.startsWith(toward[1]!)) names.add(name)
+    return names.size === 1 && targets.filter(t => t.area === 'rail' && names.has(t.name)).length === 1
+  }
   const field = mode === 'scheduled' ? 'status' : mode === 'integrations' ? 'category' :
     mode === 'knowledge' ? 'library' : undefined
   if (!field) return false
   const named = selectorFirst(raw.normalize('NFKC').toLowerCase().replace(/ /gu,''), true)
   if (named) return named.startsWith(field + '.') &&
     targets.filter(t => t.area === 'center' && t.name === named).length === 1
-  const phrase = raw.replace(/ /gu, '')
-    .replace(/^(?:你|您)?(?:能不能|可不可以|能否)(?=帮我|替我|给我)/u, '')
-    .replace(/^(?:(?:请你?|麻烦你?|劳驾|帮我|给我|替我|先|再|然后|接下来|接着|现在|顺手|帮忙)[，,]?){0,4}/u, '')
   if (field === 'status') {
     const filter = /^(?:把|将)(?:任务)?(状态|类型)(?:切换?[成到为]|改[成为]|调[到成]|设[为成])(\p{Script=Han}{0,4})$/u.exec(phrase)
     if (filter) {

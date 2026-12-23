@@ -677,7 +677,33 @@ it('streams an unambiguous, visible option prefix early but never promotes it to
     expect(client.visibleChoice('把任务类型改成组件任务然后删除')).toBeUndefined()
     live.receive({serial:6,changed:['controls'],targets:[{area:'center',name:'status.paused'}]})
     expect(canStream('点击已暂停按')).toBe(true)
-    live.receive({serial:7,changed:['controls'],interrupt:'obscured'})
+    const rail={name:'scheduled',area:'rail'} as const
+    const edge={name:'right',area:'right'} as const
+    const jump='先切去定'
+    const show='显示一下右'
+    for(const phrase of [jump,show])expect(canStream(phrase),phrase).toBe(false)
+    live.receive({serial:7,changed:['controls'],targets:[rail,edge]})
+    for(const phrase of [jump,'转去计划','跳到定时任',show,'请帮我显示右侧','麻烦显示下右边']) {
+      expect(client.canStreamChoice(phrase),phrase).toBe(true)
+      expect(canStream(phrase),phrase).toBe(true)
+      expect(client.visibleChoice(phrase),phrase).toBeUndefined()
+    }
+    for(const phrase of ['先切去','先切去知','先切去定期','显示一下','显示一下左','显示一下一楼',
+      '别'+jump,'她说'+jump,show+'吗',show+'侧密码','如果'+show,'稍后再'+jump,'请说'+show,
+      '试试看怎么'+jump,show+'，取消','跳到浏览器','转去图','显示右脚','先切去定时任务。然后删除'])
+      expect(client.canStreamChoice(phrase),phrase).toBe(false)
+    focused=false
+    expect(canStream(jump)).toBe(false)
+    expect(canStream(show)).toBe(false)
+    focused=true
+    live.receive({serial:8,changed:['controls'],targets:[rail,rail,edge,edge]})
+    for(const phrase of [jump,show])expect(canStream(phrase),phrase).toBe(false)
+    live.receive({serial:9,changed:['controls'],targets:[{...rail,area:'center'},{...edge,area:'rail'}]})
+    for(const phrase of [jump,show])expect(canStream(phrase),phrase).toBe(false)
+    live.receive({serial:10,changed:['controls'],targets:[rail,edge]})
+    expect(canStream(show)).toBe(true)
+    live.receive({serial:11,changed:['controls'],interrupt:'obscured'})
+    for(const phrase of [jump,show])expect(canStream(phrase),phrase).toBe(false)
     expect(canStream('点击已暂')).toBe(false)
     expect(canStream('能不能帮我选中已暂')).toBe(false)
     expect(canStream('接下来把状态切成已')).toBe(false)
