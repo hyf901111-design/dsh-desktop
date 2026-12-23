@@ -327,6 +327,46 @@ it('switches a named button only inside the mounted list and never treats 全部
   } finally {await page.close()}
 })
 
+it('scopes a bare switch to 全部 to the visible status tab without clearing unrelated filters',async()=>{
+  const {page,run,state,probe,navigate,interpret} = await fixture()
+  try {
+    await run('把类型切到全局任务')
+    await run('搜索夜间')
+    await run('点击已暂停标签')
+    await expect(run('然后切换到全部','然后切换到全部类型')).rejects.toThrow()
+    expect(await state()).toMatchObject({filter:'paused'})
+    await run('然后切换到全部。','然后切换到全部')
+    expect((await probe({})).selected).toMatchObject({type:'global',status:'all'})
+    expect(await page.locator('.st-search input').inputValue()).toBe('夜间')
+    expect(navigate.mock.lastCall?.[0]).toMatchObject({kind:'visible'})
+    for (const s of ['切到全部类型','切到全部再删除','切到全部吗','接着切到全部？','我没让你切到全部'])
+      expect(controlIntent(s),s).toBeUndefined()
+    expect(interpret).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
+it('requires two matching polite requests for a visible fixed choice, including a final ASR question mark',async()=>{
+  const {page,run,ui,state,probe,navigate,interpret} = await fixture('integrations')
+  try {
+    const words = '您能否替我选中技能这个分类'
+    for(const other of [words.replace('技能','应用'),words+'吗',words+'稍等',words+'然后安装','选中技能这个分类'])
+      await expect(run(words+'？',other)).rejects.toThrow()
+    await expect(ui.run({text:words},new AbortController().signal,vi.fn())).rejects.toThrow()
+    await expect(run(words+'？',words,Date.now(),true)).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    await run(words+'？',words)
+    expect((await probe({})).selected?.category).toBe('skills')
+    await run('可不可以给我选应用这一类','可不可以给我选应用这一类？')
+    expect((await probe({})).selected?.category).toBe('apps')
+    for(const s of [words+'吗？',words+'会怎样',words+'然后停用','问他'+words,words+'？再打开',words+'还是应用',
+      '你能不能选技能','能不能帮我点发送','能不能替我选鼠标下面的','请问能不能帮我选技能','能不能帮我选左边的文件'])
+      expect(controlIntent(s),s).toBeUndefined()
+    expect(interpret).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
 it('resolves a named option before a search and requires the full literal in both readings', async () => {
   const { page, run, probe, state } = await fixture()
   try {

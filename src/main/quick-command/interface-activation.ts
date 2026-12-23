@@ -56,6 +56,9 @@ const marked = /^(?:(?:刚才你?|刚刚你?|你刚才|你刚刚|之前你?|方�
 // fixed, visible list option, never a row, a pointer or an action button.
 function spokenChoice(text: string): ControlLookup | undefined {
   const body = text.replace(choiceIntro, '')
+  // “全部类型” is a different field, and clearing all filters would
+  // also discard a search term. Only the status tab bears this label.
+  if (/^切换?[到回]全部$/u.test(body)) return { names: ['status.all'], area: 'center' }
   const match = /^(?:点击|点按|点|选中|选择|选)(?:一下|下)?,?(.+)$/u.exec(body) ??
     /^切换?到,?(.+(?:标签页?|选项卡?|页签|这一栏|那一栏|按钮))$/u.exec(body)
   if (!match) return
@@ -67,6 +70,18 @@ function spokenChoice(text: string): ControlLookup | undefined {
   if (body.startsWith('切') && names[0]!.startsWith('category.')) return
   if (/(?:分类|类别|类)$/u.test(object) && !names[0]!.startsWith('category.')) return
   return { names }
+}
+
+// A recognizer can punctuate a direct request for assistance as a
+// question. Only the closed list grammar can consume that punctuation.
+// Do not strip a question mark before the generic activation parser.
+function politeChoice(raw: string) {
+  if (raw.length > 48 || /[\r\n]/u.test(raw)) return
+  const words = raw.normalize('NFKC').toLowerCase().replace(/ /gu,'').replace(/[。.!?]$/u,'')
+  const start = /^(?:你|您)?(?:能不能|可不可以|能否)(?:帮我|给我|替我)(?=选|点)/u.exec(words)
+  if (!start) return
+  const choice = spokenChoice(words.slice(start[0].length))
+  if (choice && 'names' in choice) return {words, names: choice.names}
 }
 
 // Only the audio gate may use this hint. A unique visible public
@@ -105,6 +120,8 @@ export function streamChoicePrefix(raw: string, mode: string, targets: readonly 
 // Parse the entire imperative against fixed UI names. No fuzzy matching,
 // quoted instructions, row text, coordinate fallbacks or model proposals.
 export function controlIntent(raw: string): ControlLookup | undefined {
+  const polite = politeChoice(raw)
+  if (polite) return { names: polite.names, area: 'center' }
   if (raw.length > 88 || /[\r\n?？]/u.test(raw)) return
   const rail = railDestination(raw)
   if (rail) return { names: [rail], area: 'rail' }
@@ -198,6 +215,7 @@ function repeatedChoiceRole(first: string, second: string) {
 // between identical clauses OR one public option can differ, never both.
 export function pairedControl(local: string, cloud: string) {
   if (local === cloud || local.length > 160 || cloud.length > 160) return
+  if (politeChoice(local) || politeChoice(cloud)) return
   const role = repeatedChoiceRole(local,cloud) ?? repeatedChoiceRole(cloud,local)
   if (role) return role
   if (!/点|按/u.test(local) || !/点|按/u.test(cloud)) return
@@ -232,7 +250,8 @@ export async function activateControl(request: InterfaceCommand, previous: Guide
   signal: AbortSignal, check: () => void) {
   const lookup = controlIntent(request.text)
   const other = request.local === undefined ? lookup : controlIntent(request.local)
-  if (request.readOnly || !lookup || JSON.stringify(lookup) !== JSON.stringify(other))
+  if (request.readOnly || !lookup || JSON.stringify(lookup) !== JSON.stringify(other) ||
+      politeChoice(request.text)?.words !== politeChoice(request.local ?? '')?.words)
     throw Error('没有确认同一个控件和点击动作，未操作')
   if ('reference' in lookup) {
     if (lookup.reference.kind === 'highlight') {

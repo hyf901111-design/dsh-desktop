@@ -383,6 +383,8 @@ it.each([
   ['打开定时任务 ，然后点击以暂停按钮。','打开定时任务，然后点击已暂停按钮','打开定时任务，然后点击已暂停按钮'],
   ['点击文件资料按钮','点击文件资聊按钮','点击文件资料按钮'],
   ['点击经燕记忆标签','点击经验记忆标签','点击经验记忆标签'],
+  ['能不能替我选择应用这一类','能不能替我选择应用这一类？',undefined],
+  ['先切回全部','先切回全部。',undefined],
 ] as const)('keeps %s and %s on the same verified UI path with a literal witness', async (local, cloud, checked) => {
   const ui = { anticipate: vi.fn(), run: vi.fn(async (_arg: unknown) => '已核实') }
   const t = control(ui)
