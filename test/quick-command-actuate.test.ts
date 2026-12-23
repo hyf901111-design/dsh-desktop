@@ -163,6 +163,25 @@ it('restricts same-name choices to their numbered hits, and respects a specifica
   } finally { await page.close() }
 })
 
+it('binds full built-in page names only to the requested visible rail slot', async () => {
+  const {page,run,navigate,probe,state}=await fixture()
+  try {
+    const ask='麻烦先打开左边的演示文稿'
+    await expect(run(ask)).rejects.toThrow()
+    await page.locator('aside').evaluate((el: HTMLElement)=>{
+      el.setAttribute('data-navigation-rail','')
+      el.insertAdjacentHTML('beforeend','<button data-navigation-slot data-navigation-app="presentation">演示</button>')
+    })
+    for (const peer of ['打开演示文稿','打开右边的演示文稿','先打开左侧的表格',ask+'别动',ask+'再新建一个',ask+'吗？'])
+      await expect(run(ask,peer),peer).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await run(ask,'请点击左侧栏的演示入口')).toContain('左侧栏')
+    expect(navigate.mock.calls[0]?.[0]).toMatchObject({kind:'visible'})
+    expect(probe.mock.calls.at(-1)?.[0]).toEqual({resolveControl:{names:['presentation'],area:'rail'}})
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
 it('rejects replacement, action drift, covering layers, replay and mixed requests before activation', async () => {
   const { page, state, probe } = await fixture()
   try {

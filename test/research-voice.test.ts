@@ -1019,6 +1019,30 @@ describe('Siren choice corroboration', () => {
     expect(f.run).not.toHaveBeenCalled()
   })
 
+  it.each(['stable','changed','missing','different'])('keeps spoken side navigation on a confirmed rail control (%s)', async variant=>{
+    const text='请先打开左边的演示文稿'
+    let version=variant==='missing'?undefined:4
+    const {f,run,editor,say,control}=pairedCapture(async()=>{
+      if (variant==='changed') version=5
+      return variant==='different'?text.replace('演示文稿','笔记'):text
+    },()=>version)
+    try {
+      const first=say(text)
+      if (variant==='stable') {
+        await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:700})
+        expect(run.mock.calls[0]?.[0]).toMatchObject({text,local:text,readOnly:false})
+        expect(first.signal.aborted).toBe(true)
+        expect(f.draw.mock.lastCall?.[0]).toMatchObject({recognition:'paired'})
+      } else {
+        await new Promise(resolve=>setTimeout(resolve,30))
+        expect(run).not.toHaveBeenCalled()
+      }
+      expect(control).not.toHaveBeenCalled()
+      expect(editor).not.toHaveBeenCalled()
+      expect(f.run).not.toHaveBeenCalled()
+    } finally { f.panel.dispose() }
+  })
+
   it('does not miss a delayed first hosted prefix, never authorizes from a single syllable',async()=>{
     const text='打开笔记'
     const {reader,say,control,f}=pairedCapture(async()=>text)

@@ -23,7 +23,7 @@ import {ResultContext,uncertainScope,noDependency} from './result-context'
 import { groundQuery, confirmedSearch } from './scene-query'
 import { interfaceFacts, interfaceFields, type InterfaceChange, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
-import { activateControl, controlIntent, streamChoicePrefix } from './interface-activation'
+import { activateControl, controlIntent, railDestination, streamChoicePrefix } from './interface-activation'
 import { fixedTaskFilters } from './choice-confirmation'
 import type { GuideSlot } from '../../shared/command-guide'
 import { applyPointedChoice } from './interface-point'
@@ -182,14 +182,18 @@ export class ClientInterface {
     return !!mode && this.current() && streamChoicePrefix(text,mode,targets)
   }
   // A colloquial selection can use the local pair only when there is
-  // exactly one matching fixed tab in this page's live control index.
+  // exactly one matching tab or built-in shortcut in the requested area.
   // A page pulse (even a transition away and back) expires the reading.
   visibleChoice(text: string) {
     const scene = this.live
     const mode = this.port?.current()?.mode
     const field = mode === 'scheduled' ? 'status' : mode === 'knowledge' ? 'library' :
       mode === 'integrations' ? 'category' : undefined
-    if (!scene?.targets?.length || !field || !this.current()) return
+    if (!scene?.targets?.length || !mode || !this.current()) return
+    const rail = railDestination(text)
+    if (rail) return scene.targets.filter(t => t.area === 'rail' && t.name === rail).length === 1 ?
+      scene.sequence : undefined
+    if (!field) return
     if (mode === 'scheduled' && fixedTaskFilters(text) &&
         scene.targets.filter(t => t.area === 'center' && t.name === 'status.all').length === 1) return scene.sequence
     const choice = controlIntent(text)

@@ -454,6 +454,27 @@ it('never consumes an incomplete second final as permission for the shorter loca
   } finally { t.c.dispose() }
 })
 
+it('grounds only a single predeclared rail destination in the current visible scene',()=>{
+  const live=new ClientLive()
+  live.setActive(true)
+  let focused=true
+  const binding={mode:'notes',ownerAccountId:'a',sessionId:'s',generation:'g'}
+  const port={current:()=>binding,acquire:vi.fn(),run:vi.fn()}
+  const client=new ClientInterface(vi.fn(),vi.fn(),()=>focused,undefined,port,live)
+  const slot={name:'note',area:'rail'} as const
+  const text='帮我先打开左边的笔记'
+  live.receive({serial:1,changed:['controls'],targets:[slot,{...slot,area:'home'}]})
+  expect(client.visibleChoice(text)).toBe(live.sequence)
+  for(const request of ['打开笔记',text+'然后分享',text+'吗','不要'+text,'打开左侧的新建空白文档',
+    '点击左边的最近项目','打开右侧的笔记','打开左侧的插件中心','打开左侧的笔记一号'])
+    expect(client.visibleChoice(request),request).toBeUndefined()
+  focused=false
+  expect(client.visibleChoice(text)).toBeUndefined()
+  focused=true
+  live.receive({serial:2,changed:['controls'],targets:[slot,slot]})
+  expect(client.visibleChoice(text)).toBeUndefined()
+})
+
 it('streams an unambiguous, visible option prefix early but never promotes it to a click',async()=>{
   const live = new ClientLive()
   live.setActive(true)

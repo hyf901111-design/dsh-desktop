@@ -22,7 +22,7 @@ import type { ClientInterface, InterfaceCommand } from './client-interface'
 import { disputedListSearch } from './interface-search'
 import { disputedTabSearch, namedTabSearch } from './choice-sequence'
 import { confirmChoiceFirst, fixedChoice, fixedNavigation, fixedTaskFilters, localPair, type FixedNavigation } from './choice-confirmation'
-import { controlIntent, pairedControl } from './interface-activation'
+import { controlIntent, pairedControl, railDestination } from './interface-activation'
 import { choiceRevision } from './choice-revision'
 import { pointedChoice } from './interface-point'
 import { officeAttempt, officeAgreement, officeReference } from './office-reference'
@@ -456,14 +456,15 @@ export class CommandController {
     // A complete selection may be admitted for review rather than treated
     // as a general command. Keep it tied to the one visible list option.
     const form = transcribe?.confirmChoice && binding?.mode === 'scheduled' && fixedTaskFilters(local)
+    const rail = railDestination(local)
     const scene = transcribe?.confirmChoice && binding && observed && !observed.office &&
-      (form || reviewOnly && !focusedNavigation(local)) ? this.clientUI?.visibleChoice?.(local) : undefined
+      (form || rail || reviewOnly && !focusedNavigation(local)) ? this.clientUI?.visibleChoice?.(local) : undefined
     const route = transcribe?.confirmChoice && this.execution.control && !reviewOnly ? fixedNavigation(local) : undefined
     const mayConfirm = (transcribe?.confirmChoice || transcribe?.localRevision) && preferClient && this.clientUI && !observed?.office &&
       (!reviewOnly || scene !== undefined || focusedNavigation(local)) && !inspection && !initial?.following && queue.count === 1 && !this.task && !this.pending.length &&
       !this.game.active && (!workspace || (observed && sameBinding(binding, observed.binding))) &&
       !interfaceVeto(local) && !protectedInterfaceRead(local) &&
-      (route || ((fixedChoice(local) || (form && scene !== undefined)) && this.admitsUI(local,initial?.mode,true)))
+      (route || ((fixedChoice(local) || ((form || rail) && scene !== undefined)) && this.admitsUI(local,initial?.mode,true)))
     const paused=Date.now()
     const timeout = setTimeout(()=>expires.abort(),inspection?5000:recognitionWindow)
     const reading = AbortSignal.any([signal,expires.signal])
@@ -598,7 +599,7 @@ export class CommandController {
             if (
               !spoken ||
               !this.execution.clientFocused?.() ||
-              (observed && !sameBinding(observed.binding,binding) && !following && fixedChoice(local)) ||
+              (observed && !sameBinding(observed.binding,binding) && !following && (rail || fixedChoice(local))) ||
               !this.admitsUI(paired || local, mode, true) ||
               !this.admitsUI(paired || read || spoken, mode, true)
             ) {

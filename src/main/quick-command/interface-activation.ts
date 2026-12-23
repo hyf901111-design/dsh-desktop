@@ -32,6 +32,23 @@ for (const name of ['tab.files', 'tab.work', 'tab.knowledge'] as const) add(guid
 add('首页', 'home')
 add('会话搜索', 'search')
 
+// A location is part of the request. An app name in the rail must never
+// fall through to the panel toggle, a document editor or a global shortcut.
+const railPages = ['home','note','presentation','spreadsheet','research','image-factory','knowledge',
+  'plugin','scheduled','messaging'] as const satisfies readonly GuideName[]
+const railLabels = new Map<string, GuideName>(railPages.map(name => [guideNames[name], name]))
+for (const [label, name] of [
+  ['首页','home'], ['工作首页','home'], ['演示文稿','presentation'], ['电子表格','spreadsheet'],
+  ['图像工厂','image-factory'], ['计划任务','scheduled'],
+] as const) railLabels.set(label,name)
+
+export function railDestination(raw: string): GuideName | undefined {
+  if (raw.length > 52 || /[\r\n?？]/u.test(raw)) return
+  const text = raw.normalize('NFKC').replace(/\s/gu,'').replace(choiceIntro,'')
+  const hit = /^(?:打开|点开|切换?到|点击|轻点|点按|点)(?:一下|下)?,?左(?:侧边?栏|边栏|侧|边)(?:上|里)?的?([\p{Script=Han}]{2,10}?)(?:的?(?:入口|按钮|图标))?(?:吧|谢谢)?[。!.]?$/u.exec(text)
+  if (hit) return railLabels.get(hit[1]!)
+}
+
 const pointer = /^(?:(?:我|我的)?(?:鼠标|光标|指针)(?:现在|正好|目前|正在|正)?(?:指[着向到]?|停[着在]|悬停在|下面|底下|所在)的?(?:这|那)?(?:一?个)?|(?:这|那)个(?:我|我的)?鼠标指着的)$/u
 const marked = /^(?:(?:刚才你?|刚刚你?|你刚才|你刚刚|之前你?|方才你?)(?:给我|帮我)?(?:圈|标|指|高亮)(?:出|出来|起来|过|了|着)?的?(?:这|那)?(?:一?个)?|它|刚才那个|上一个标记)$/u
 
@@ -89,6 +106,8 @@ export function streamChoicePrefix(raw: string, mode: string, targets: readonly 
 // quoted instructions, row text, coordinate fallbacks or model proposals.
 export function controlIntent(raw: string): ControlLookup | undefined {
   if (raw.length > 88 || /[\r\n?？]/u.test(raw)) return
+  const rail = railDestination(raw)
+  if (rail) return { names: [rail], area: 'rail' }
   const input = raw.normalize('NFKC').toLowerCase().replace(/\s/gu,'').replace(/(?:吧|谢谢)?[。!.]?$/u,'')
   const choice = spokenChoice(input)
   if (choice) return choice
