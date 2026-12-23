@@ -540,6 +540,7 @@ test('holds both labels of a spoken change of mind as a native veto until local 
     '不要选已暂停，选已开启标签', '先别点技能我要点的是应用', '点文件资料不对改点经验记忆标签',
     '不是插件请点技能这个选项', '点文件资料不对改点经验记忆标签算了',
     '不是技能，我想要的是应用那个分类', '不是已暂停我要的是已完成标签', '不是插件我要的是技能分类算了',
+    '别弄应用了，现在马上换去技能这个分类', '先不要点经验记忆了还是切回文件资料页签',
   ].entries()) {
     const id = 'command-cloud-revision-'+i
     native.start(id,'zh-CN')
@@ -1098,6 +1099,14 @@ test('keeps a clipped list value or an initial rejected option across a hesitant
     ['麻烦帮我任务状态悬疑完','麻烦帮我任务状态选已完成，然后任务类型选全部类型',false],
     ['把任务类型换成组件任','把任务类型换成组件任务然后把状态换成已开启',false],
     ['状态设为已暂','状态设为已暂停，再搜日报',false],
+    ['帮我先任务状态选已完成','帮我先任务状态选已完成，再任务类型选组件任务',false],
+    ['麻烦先把类型换成全局任务','麻烦先把类型换成全局任务，然后选已暂停',false],
+    ['帮我向任务状态','帮我先任务状态选已开启，再把类型选全部类型',false],
+    ['帮我先，任务状态悬已开启。','帮我先，任务状态选已开启，接着找日报',false],
+    ['先点一下技能标签','先点一下技能标签，再搜排班',false],
+    ['首先去知识库','首先去知识库，切到经验记忆',false],
+    ['先把任务状态改成已暂停','先把任务状态改成已暂停，算了不要改',true],
+    ['别弄应用了','别弄应用了，现在马上换去技能这个分类',true],
     ['先别点插','先别点插件我要点的是MCP',true],
     ['不要选经验记忆，','不要选经验记忆，请选文件资料',true],
   ].entries()) {
@@ -1122,6 +1131,25 @@ test('keeps a clipped list value or an initial rejected option across a hesitant
     if(negative)assert.equal(ends()[0].witness,full)
     native.cancel(id)
   }
+})
+
+test('bounds a leading first-step pause by audio time and still finishes a standalone instruction', async () => {
+  const id='command-cloud-first-step'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  native.__testCommandAudio(16000,Buffer.from(Float32Array.from({length:16000},(_,i)=>.17*Math.sin(i*.23)).buffer))
+  native.__testResult(id,'请先把状态换成已完成',false,false)
+  native.__testCommandAudio(16000,Buffer.alloc(16*600*4))
+  native.__testTick(id,1.6,.6,true,0)
+  native.__testTick(id,1.7,.70,true,0)
+  await flush()
+  const ends=()=>events.filter(e=>e.requestId===id && ['command-end','command-reset','utterance'].includes(e.type))
+  assert.equal(ends().length,0)
+  native.__testCommandAudio(16000,Buffer.alloc(16*160*4))
+  native.__testTick(id,1.76,.76,true,0)
+  await flush()
+  assert.deepEqual(ends().map(e=>e.type),['command-end'])
+  native.cancel(id)
 })
 
 test('uses sampled silence for closed list controls without authorizing actions on provisional text', async () => {

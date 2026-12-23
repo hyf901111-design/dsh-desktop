@@ -210,6 +210,11 @@ static bool CommandCaution(NSString *words) {
   intent = [intent stringByReplacingOccurrencesOfString:@"[，,。！？!?、；;]" withString:@""
       options:NSRegularExpressionSearch range:NSMakeRange(0, intent.length)];
   if (PendingObjection(words)) return true;
+  // An abandoned option can be followed by a new label. Keep the
+  // objection local even when Speech uses 弄 instead of 点 or 选.
+  if (intent.length <= 64 && [intent rangeOfString:
+      @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我|先){0,4}(?:别|不要)弄"
+      options:NSRegularExpressionSearch].location != NSNotFound) return true;
   // A correction may lack a standalone cancellation verb. Keep it
   // under the same local veto as “别点 A”, even before the second noun.
   // This only withholds audio; the native layer cannot select a label.
@@ -575,14 +580,31 @@ static bool ClosedCategory(NSString *words) {
   return [pattern firstMatchInString:words options:0 range:NSMakeRange(0,words.length)] != nil;
 }
 
+static NSString *ClauseWords(NSString *words);
+
 // A pause after the rejected option can precede an explicit correction.
 // A clipped status or type may have its final syllable revised by Speech.
 // Neither pattern supplies text or releases a vetoed recording.
 static bool HesitantListChoice(NSString *words) {
   if (words.length < 3 || words.length > 42) return false;
+  // The first of two controls can already be grammatically complete.
+  // Only extend a *single* list step with an ordering cue, not an
+  // ordinary standalone filter or a finished pair. A provisional 向 or
+  // 悬 cannot select anything: these spellings affect the pause only.
+  static NSRegularExpression *const firstStep = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:请你?|麻烦你?|帮我|给我|替我|劳驾|现在|顺手){0,4}(?:首先|先|向)(?:请你?|帮我|给我|把|将){0,2}"
+       "(?:(?:任务)?(?:状态|类型|分类|类别)(?:(?:选[择中]?|悬|切换?[到回]|改[成为]|换[成为]|设[成为]|调[到为])"
+       "(?:全部(?:类型?)?|组件任务?|全局任务?|[已疑](?:开启|完成|暂停)?|插件|技能|应用|[mM][cC][pP])?)?|"
+       "(?:点[击按]?|选[择中]?|切换?[到回])(?:一下)?(?:全部|已开启|已完成|已暂停|经验记忆|文件资料|插件|应用|技能|[mM][cC][pP])"
+       "(?:标签页?|分类|按钮|页签|选项卡?)?|(?:打开|去|进入|切换?[到回])(?:定时任务|计划任务|知识库|插件中心))$"
+      options:0 error:nil];
+  if ([words containsString:@"先"] || [words containsString:@"向"]) {
+    NSString *compact = ClauseWords(words);
+    if ([firstStep firstMatchInString:compact options:0 range:NSMakeRange(0, compact.length)]) return true;
+  }
   static NSRegularExpression *const pattern = [NSRegularExpression regularExpressionWithPattern:
       @"^(?:(?:请你?|麻烦你?|帮我|给我|替我|劳驾|现在|顺手)[，,]?){0,4}"
-       "(?:(?:先)?(?:别|不要)(?:点[击按]?|选[择中]?)(?:一下)?[\\p{Han}a-zA-Z]{1,4}|"
+       "(?:(?:先)?(?:别|不要)(?:点[击按]?|选[择中]?|弄)(?:一下)?[\\p{Han}a-zA-Z]{1,4}了?|"
        "(?:把|将)?(?:任务)?(?:状态(?:(?:悬疑|选[择中]?已|(?:设[为成]|改[为成]|调到|切换?到|换成)已)[暂完开]?)|"
        "类型(?:选择?|设[为成]|改[为成]|调到|切换?到|换成)(?:组件任?|全局任?|全部类?)))$"
       options:0 error:nil];
