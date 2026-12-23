@@ -91,7 +91,8 @@ function option(text: string, surface: string): Atom | undefined {
 }
 
 const box = '(?:搜索|检索|查询|查找)(?:的?(?:框|栏|条件|内容|范围|词|关键[词字]))?|关键[词字]'
-const clear = new RegExp('^(?:(?:清空|清除|清掉|清理)(?:' + box + ')|(?:' + box + ')(?:清空|清除|清掉|清理))$', 'u')
+const queryContent = '(?:' + box + '|(?:搜索|查询|查找|检索)(?:框|栏)(?:里|中|内|里面)?(?:输入)?的(?:内容|文字|字|关键词))'
+const clear = new RegExp('^(?:(?:清空|清除|清掉|清理)' + queryContent + '|' + queryContent + '(?:都|全|全都|全部)?(?:清空|清除|清掉|清理))$', 'u')
 const query = new RegExp('^(?:' + box + ')(?:设为|设成|改成|限定[在为到成]|限制[在为到成])(.+)$', 'u')
 // During speech recognition the pause between two clauses can disappear.
 // Never send action words captured by a greedy text slot to the search box,
@@ -308,6 +309,7 @@ function scan(raw: string, surface: string): Atom[] | 'incomplete' | undefined {
   )
     return
   const joined = raw.normalize('NFKC').replace(/[\s,、。!;]+/gu, '')
+    .replace(/^(?:嘿|嗨|哎)?(?:助手|搭档)(?=(?:请你?|先|帮我|给我|把|将){0,3}(?:任务)?(?:状态|类型|分类|类别))/u,'')
   const scoped = scopedAssignment(joined, surface)
   if (scoped) return scoped
   // ASR sometimes elides the pause between two assignments. Only split
@@ -405,6 +407,15 @@ function visibleSearch(raw: string, other: string, steps: Atom[], view?: Interfa
 }
 
 function combine(raw: string, local: string | undefined, surface: string, view?: InterfaceSnapshot) {
+  // One recognizer may spell the greeting 嘿 as 黑.
+  // Require the literal vocative in the other. Keep both full commands
+  // and every in-command occurrence (in particular inside a query).
+  const greeting = /^嘿[，, ]?(搭档|助手)/u
+  if (local && (surface === 'scheduled' || surface === 'integrations')) {
+    const a = greeting.exec(raw), b = greeting.exec(local)
+    if (a && local.startsWith('黑'+a[1])) local = '嘿'+local.slice(1)
+    if (b && raw.startsWith('黑'+b[1])) raw = '嘿'+raw.slice(1)
+  }
   let a = scan(raw, surface)
   let b = local ? scan(local, surface) : a
   if (local && Array.isArray(b) && !Array.isArray(a)) a = visibleSearch(local, raw, b, view) ?? a

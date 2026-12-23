@@ -48,6 +48,21 @@ async function fixture(surface='scheduled'){
   const run=(text:string,local=text)=>ui.run({text,local},new AbortController().signal,()=>{})
   return {page,get,state,probe,navigate,run}
 }
+it('checks that only the named filter changes when clearing the contents of a search box',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    await run('只看已开启的全局任务')
+    await run('搜索排班')
+    const before=await get({})
+    const text='嘿搭档，把任务状态改成已完成，顺便清掉搜索框里的字吧。'
+    const peer='黑搭档把任务状态改成已完成顺便清掉搜索框里的字吧'
+    await expect(run(text,peer.replace('搜索框','输入框'))).rejects.toThrow()
+    expect((await get({})).facts).toEqual(before.facts)
+    await run(text,peer)
+    expect((await get({})).facts).toMatchObject({filters:'当前选择已完成、全局任务',search:'搜索框为空'})
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  } finally {await page.close()}
+})
 it('rechecks the exact search literal after a repeated request or a leading 下',async()=>{
   const {page,run,get,state}=await fixture()
   try {

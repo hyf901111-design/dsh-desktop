@@ -36,6 +36,20 @@ it('does not eat the first character of a search term or trim the same verb twic
   }
 })
 
+it('binds clearing the words in the search box as a separate step after a filter',()=>{
+  const view={...tasks,facts:{search:'已输入搜索词'}}
+  for(const [first,peer] of [
+    ['嘿搭档，把任务状态改成已完成，顺便清掉搜索框里的字吧。','黑搭档把任务状态改成已完成顺便清掉搜索框里的字吧'],
+    ['请把状态换成已完成，然后清空检索栏里输入的文字','请把状态换成已完成然后清空检索栏里输入的文字'],
+    ['把状态换成已完成，接着把查询框里的内容都清掉','把状态换成已完成接着把查询框里的内容都清掉'],
+  ] as const){
+    expect(listBatch(first,peer,view)?.steps,first).toEqual([{field:'status',value:'completed'},{field:'search',value:''}])
+    for(const other of [peer.replace('已完成','全部'),peer.split(/顺便|然后|接着/u)[0]!,peer+'，别清了',peer.replace('清','查看'),
+      peer.replace(/(?:搜索|检索|查询)[框栏]/u,'输入框'),peer+'再删掉任务','同事说'+peer,peer+'，顺便点开第一项'])
+      expect(()=>listBatch(first,other,view),other).toThrow()
+  }
+})
+
 it('splits a spoken search after a named filter without losing a literal 下 or a second constraint',()=>{
   const apps:InterfaceSnapshot={...tasks,surface:'integrations',fields:{category:Object.keys(interfaceFields.category),search:[]},selected:{category:'plugins'}}
   for(const [view,text,field,value,term] of [
