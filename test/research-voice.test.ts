@@ -1051,6 +1051,47 @@ describe('Siren choice corroboration', () => {
     }
   })
 
+  it('keeps an abandoned selector local and requires a complete replacement with its own role', async () => {
+    const change = '别弄应用了现在马上换去技能这个分类'
+    const hold = '不要选已暂停请选全部'
+    for (const [mode, text, other, partials, expected] of [
+      ['integrations', change, '别弄应用了，现在马上换去技能这个分类。', ['别弄应用了'], '技能'],
+      ['knowledge', '先不要点经验记忆了还是切回文件资料页签', '先不要点经验记忆了，还是切回文件资料页签', [], '文件资料'],
+      ['scheduled', hold, hold, ['不要选已暂', '不要选已暂停暂', '不要选已暂停'], '全部'],
+      ['scheduled', hold, hold, ['不要选已暂停暂', '不要选已暂停暂停'], ''],
+      ['scheduled', hold, hold, ['不要选已暂停暂', '不要选已暂停暂时'], ''],
+      ['scheduled', hold, hold, ['不要选已暂停暂', '不要选已完成'], ''],
+      ['scheduled', hold, hold, ['不要选已暂停暂', '不要选已暂停停'], ''],
+      ['scheduled', '不要点已暂停改选已完成分类', '不要点已暂停改选已完成分类', [], ''],
+      ['knowledge', '先别选文件资料分类请选经验记忆', '先别选文件资料分类请选经验记忆', [], ''],
+      ['integrations', change, change.replace('应用','插件'), [], ''],
+      ['integrations', change, change.replace('技能','插件'), [], ''],
+      ['scheduled', change, change, [], ''],
+      ...[change+'再搜一下', change+'吗', change+'别动了', change.replace('分类','状态'), change.replace('分类',''),
+        change.replace('技能','应用'), change.replace('技能','已完成'), change.replace('换去','别换去'),
+        '他说'+change, '如果'+change].map(s => ['integrations', s, s, [], ''] as const),
+    ] as const) {
+      const { f, run, binding, control, editor } = pairedCapture(async () => other)
+      binding.mode = mode
+      try {
+        startPhrase(f, partials[0] ?? text)
+        for (const value of [...partials.slice(1), text]) f.emit({type:'partial',text:value})
+        f.emit({ type:'command-reset', witness:text, peer:'', reviewTail:Buffer.alloc(3800) })
+        f.emit({ type:'state',state:'transcribing' })
+        f.emit({ type:'utterance', text })
+        if (expected) {
+          await vi.waitFor(() => expect(run, text).toHaveBeenCalledOnce(), { timeout:500 })
+          expect(run.mock.lastCall?.[0]).toMatchObject({text:'点击'+expected+'标签',readOnly:false})
+        } else {
+          await new Promise(resolve => setTimeout(resolve,15))
+          expect(run, text).not.toHaveBeenCalled()
+        }
+        expect(f.turns.every(t => !t.frames.length && !t.finished)).toBe(true)
+        for (const action of [control, editor, f.run]) expect(action).not.toHaveBeenCalled()
+      } finally { f.panel.dispose() }
+    }
+  })
+
   it('binds a corrected preference to two distinct names and an explicit control on the active list',async()=>{
     const head='不是技能', wanted=head+'我要的是应用那个分类'
     const revised='别选应用了改选技能那个分类现在就切'

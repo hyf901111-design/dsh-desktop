@@ -102,6 +102,11 @@ const reviseField = new RegExp('^(?:把|将)?' + role + '(?:我刚(?:才|刚)?�
   noun + '(?:哎|啊|嗯|诶)?(?:说错了|不对|口误)' + change + noun + finish + '$','u')
 const replaceField = new RegExp('^' + noun + '(?:这个|那个)?不要了' + role + change + noun + finish + '$','u')
 const preferField = new RegExp('^不要' + noun + noun + '(?:这个|那个)?' + role + '才对$','u')
+// “别弄这个了” on its own is a stop. A self-contained replacement
+// needs a switch verb, a second public label and an explicit selector.
+const switchField = new RegExp('^(?:先)?(?:别|不要)(?:弄|' + action + ')' + noun +
+  '了(?:现在|还是|直接)?(?:马上|立刻|就)?(?:切换?[回到去]|换[回到去成]|改[为成])' +
+  noun + '(?:这个|那个)?' + role + finish + '$', 'u')
 function sameSelector(field: string, from: string, to: string) {
   const before = labels.get(from), after = labels.get(to)
   if (!before || !after || before === after || before.page !== after.page) return
@@ -117,6 +122,8 @@ function fieldRevision(input: string) {
   if (swap) return sameSelector(swap[2]!,swap[1]!,swap[3]!)
   const prefer = preferField.exec(body)
   if (prefer) return sameSelector(prefer[3]!,prefer[1]!,prefer[2]!)
+  const replacement = switchField.exec(body)
+  if (replacement) return sameSelector(replacement[3]!, replacement[1]!, replacement[2]!)
 }
 
 // A single device can expand 请选 to 请选择 and back while it hears
@@ -189,7 +196,8 @@ export function choiceRevision(text: string) {
     if (!match) continue
     const old = labels.get(match[1]!)
     const next = labels.get(match[2]!)
-    if (old && next && next.page === old.page && old !== next)
+    if (old && next && next.page === old.page && old !== next &&
+        (!body.includes('分类') || next.page === 'integrations'))
       return { words, page: next.page, request: '点击' + next.value + '标签' }
   }
 }
@@ -198,6 +206,10 @@ export function choiceRevision(text: string) {
 // public name. This supplies a constraint only. A later preview must
 // restore that entire label before the two finals can be checked.
 export function overlappingRevision(part: string) {
+  // A trailing 暂 after the *rejected* 已暂停 option can be a
+  // restart. Hold only that unfinished syllable. An actual 暂停,
+  // 停 or 暂时 must remain in the prefix and veto any later removal.
+  if (/^(?:先)?(?:别|不要)(?:点[击按]?|选[择中]?)(?:一下)?已暂停暂$/u.test(part)) return part.slice(0,-1)
   if (part.length > 64 || !/别|不|说错了|口误/u.test(part) || !/(\p{Script=Han})\1.{1,3}$/u.test(part)) return
   let held: string | undefined
   for (const label of labels.keys()) {
