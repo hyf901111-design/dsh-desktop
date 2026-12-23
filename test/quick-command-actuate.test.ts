@@ -536,6 +536,46 @@ it('repairs only the redundant box noun in a complete option plus literal, with 
   } finally {await page.close()}
 })
 
+it('limits a bare lookup to a literal title in the active list and keeps questions read-only',async()=>{
+  const {page,run,probe,navigate,state}=await fixture('integrations')
+  try{
+    const search=page.locator('.ig-search input[name=query]')
+    for(const pair of [
+      ['查一下明天的天气'], ['请你查一下地图检索的权限'], ['查一下日历桥接是否安装'],
+      ['查一下地图检索','查一下地图检所'], ['查一下地图检索','查一下地图检索先等等'],
+      ['能不能告诉我怎么查一下会议记录'], ['查一下会议记录然后删除'], ['查一下产品目录'],
+    ]) {
+      await run(pair[0]!,pair[1]??pair[0]!).catch(()=>{})
+      expect(await search.inputValue(),pair[0]).toBe('')
+    }
+    await run('请你查一下日历桥接。','请你查一下日历桥接')
+    expect(await search.inputValue()).toBe('日历桥接')
+    await expect(run('帮我查一下地图检索')).rejects.toThrow()
+    expect(await search.inputValue()).toBe('日历桥接')
+    expect((await probe({})).selected?.category).toBe('plugins')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
+it('corroborates a scoped search verb without inventing a scope or rewriting a word', async()=>{
+  const {page,run,probe,navigate,state}=await fixture('integrations')
+  const text='请在这个列表里搜日历'
+  const heard='请在这个列表里收日历'
+  try {
+    for (const [a,b] of [[heard,heard], [text,heard+'取消'], [text,heard.replace('日历','日立')],
+      [text,'请收日历'],[text,'别'+heard],[text,text+'并打开'],[text,text+'好吗']]) {
+      await run(a!,b!).catch(()=>{})
+      expect(await page.locator('.ig-search input[name=query]').inputValue(),b).toBe('')
+    }
+    await run(text+'。',heard)
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('日历')
+    expect((await probe({})).selected?.category).toBe('plugins')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it('allows a speech boundary after the switch verb but never inside the search term', async () => {
   const {page,run,probe,navigate,state} = await fixture()
   try {

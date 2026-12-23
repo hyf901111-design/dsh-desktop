@@ -311,6 +311,15 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     const ui = new ClientInterface(probe, navigate, () => true, model, port)
     const run = (text: string, local = text) => ui.run({ text, local, binding }, new AbortController().signal, vi.fn())
     expect(await run('现在这些文件有多少份？')).toContain('共 72 个文件')
+    await run('搜索清单')
+    const currentSearch=page.locator('.knowledge-search input')
+    expect(await currentSearch.inputValue()).toBe('清单')
+    for (const phrase of ['删掉搜索结果里的内容','删除搜索记录','删掉搜索内容再删除文件','先别删掉搜索内容']) {
+      await run(phrase).catch(()=>{})
+      expect(await currentSearch.inputValue(),phrase).toBe('清单')
+    }
+    await run('把搜索内容删掉','把搜索内容删掉。')
+    expect(await currentSearch.inputValue()).toBe('')
     const repair = '问一下会话生成总数，说错了，只算当前筛选结果里'
     const initial = await bridge.run({ action: 'inspect' })
     expect(await run(repair)).toMatch(/会话生成 36 份/)

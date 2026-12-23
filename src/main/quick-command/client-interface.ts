@@ -543,7 +543,7 @@ export class ClientInterface {
     if (batch && readOnly) throw Error('未确认完整条件，未修改列表')
     const scopedTerms = batch ?? (readOnly
       ? undefined
-      : checkedSearch(text, local, view.surface, (a, b) => corroborateQuery(a, b, view)))
+      : checkedSearch(text, local, view, (a, b) => corroborateQuery(a, b, view)))
     // A whole, corroborated option has stronger evidence than a
     // partially heard assignment. It is still checked against the plan.
     const option = !readOnly && !scopedTerms && local ? spokenOption(text, local, view) : undefined

@@ -746,6 +746,23 @@ describe('Siren choice corroboration', () => {
     f.panel.dispose()
   })
 
+  it.each([
+    ['请查一下今日简报','请查一下今日简报。'],
+    ['在当前列表里收周报','在当前列表里搜周报。'],
+    ['删掉搜索内容','删掉搜索内容。'],
+  ])('routes a conversational lookup for final, scoped verification only: %s',async(local,hosted)=>{
+    const {f,say,run,editor,control}=pairedCapture(async()=>undefined)
+    try {
+      const first=say(local)
+      await vi.waitFor(()=>expect(first.finished).toBe(true))
+      expect(run).not.toHaveBeenCalled()
+      first.receive({type:'final',text:hosted})
+      await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+      expect(run.mock.lastCall?.[0]).toMatchObject({local,readOnly:false})
+      for(const action of [editor,control,f.run]) expect(action).not.toHaveBeenCalled()
+    } finally {f.panel.dispose()}
+  })
+
   it('dispatches a corroborated role only to the live client control path',async()=>{
     const literal='请选一下已开启这个页签'
     const {f,say,run,editor,control,reader}=pairedCapture(async()=>undefined)

@@ -1,5 +1,5 @@
 import { plainListTerm } from './interface-batch'
-import { safeInterfaceQuery, type InterfaceChange } from '../../shared/command-interface'
+import { safeInterfaceQuery, type InterfaceChange, type InterfaceSnapshot } from '../../shared/command-interface'
 import { searchLiteral, splitReadback } from './interface-clauses'
 import { syllables } from './interface-sounds'
 
@@ -113,13 +113,40 @@ export function scopedSearch(raw: string): Search | undefined {
   }
 }
 
+// A bare "查一下" can also ask a factual question. Its object has to be
+// one of the actual titles on this page. With an explicit list and search
+// verb the speaker can request a term which has no current matches.
+export function listLookup(raw: string) {
+  if (raw.length > 60 || /[\r\n?？]/u.test(raw)) return
+  const words = raw.trim().replace(/[。！!]$/u, '')
+  const hit = /^((?:(?:请你?|麻烦你?|帮我|给我|替我|先|再|就)[，,]?){0,4}(在(?:当前|这个)?列表(?:里|中|上)?[，,]?)?)(查一下|[搜收])([a-zA-Z0-9\p{Script=Han}]{2,28})$/u.exec(words)
+  if (!hit || (!hit[2] && hit[3] !== '查一下')) return
+  const term = hit[4]!
+  if (!plainListTerm(term) || /^(?:一[下搜]|下|索|起|到|藏)|状态|情况|多少|哪些|是否|有没有|几[条个项]|哪个|怎么|什么|权限|谁|来源|总数|作者|版本|如何|密码|个人|等|开启|关闭|停|算了|还是|不|撤|取消|删除|改名|安装|更新|查看|需要|可以|启用|输入|清空|提交|点击|给我|帮我|发送|支付|[吧吗呢啊哈呗呀嘛]$/u.test(term)) return
+  return { term, prefix: hit[1]!.replace(/[，,]/gu,''), verb: hit[3]! }
+}
+
+function checkedLookup(a: string, b: string | undefined, view: InterfaceSnapshot): InterfaceChange[] | undefined {
+  const first = listLookup(a)
+  const other = b === undefined ? first : listLookup(b)
+  if (!first && !other) return
+  if (!first || !other || first.term !== other.term) throw Error(invalid)
+  if (first.verb === '查一下' || other.verb === '查一下') {
+    if (first.verb !== other.verb || !view.groups?.results?.names.includes(first.term)) throw Error(invalid)
+  } else if (first.prefix !== other.prefix || (first.verb !== '搜' && other.verb !== '搜')) throw Error(invalid)
+  return [{ field: 'search', value: first.term }]
+}
+
 export function checkedSearch(
   primary: string,
   local: string | undefined,
-  surface: string,
+  view: InterfaceSnapshot,
   resolve: (a: string, b: string) => string | undefined,
 ): InterfaceChange[] | undefined {
+  const surface = view.surface
   if (surface !== 'scheduled' && surface !== 'integrations') return
+  const lookup = checkedLookup(primary, local, view)
+  if (lookup) return lookup
   const a = scopedSearch(primary)
   const b = local ? scopedSearch(local) : a
   if (!a && !b) return

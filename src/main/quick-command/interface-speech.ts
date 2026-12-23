@@ -244,7 +244,7 @@ function singleClear(body:string){
   const match=clearRequest.exec(body.replace(/[，,。!！.、]/gu,'').replace(/(?:搜(?:索)?|收)(?:过)?的(?:这|那)?个?(?=关键[字词])/u,''))
   if(!match)return
   const action=match[1]??match[2]!
-  if(/删/u.test(body)&&!/(?:关键[字词]|搜索(?:词|框|栏)(?:里的?(?:内容|关键[字词]))?)$/u.test(action))return
+  if(/删/u.test(body)&&!/(?:关键[字词]|搜索内容|搜索(?:词|框|栏)(?:里的?(?:内容|关键[字词]))?)$/u.test(action))return
   return action.includes('状态')?'状态':action.includes('类型')?'类型':'搜索词'
 }
 export function clearOnly(text:string){
