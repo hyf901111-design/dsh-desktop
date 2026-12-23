@@ -3677,6 +3677,41 @@ it.each([false,true])('retains both the spoken courtesy and physical axis until 
   expect(f.model).not.toHaveBeenCalled()
 })
 
+it.each([false,true])('checks conversational record markers against complete live names before writing, rotated %s',async rotated=>{
+  const table=[['门店','销量','预订量'],['新街',16,9],['东城',22,18]]
+  const f=spokenMatrix(table,rotated)
+  const axis=rotated?'列':'行'
+  const head='啊对！把新街那'+axis+'的预订量直接改成152！'
+  const item='麻烦帮忙把东城这一项的销量改成362吧。'
+  const place='新街那儿的销量改成230吧，快点！'
+  await f.say(head,head.replaceAll('！','').replace('152','一百五十二'))
+  expect(await f.say('新街的预订量是多少')).toContain('152')
+  await f.say(item,item.replace('362','三百六十二'))
+  expect(await f.say('东城的销量是多少')).toContain('362')
+  await f.say(place,place.replace('230','二百三十').replace('，',''))
+  expect(await f.say('新街的销量是多少')).toContain('230')
+  const before=f.snapshot()
+  for(const peer of [item.replace('东城','新街'),item.replace('这一项','那一项'),
+    item.replace('销量','预订量'),item.replace('362','163'),item+'别动',item+'吗']){
+    await expect(f.say(item,peer)).rejects.toThrow()
+  }
+  for(const text of [head.replace(axis,rotated?'行':'列'),'看表，把新街那'+axis+'的销量改成7',
+    '只检查一下，别把东城这一项的销量改成78','如果'+place,'帮我看看'+item]){
+    await f.say(text).catch(()=>{})
+    expect(f.snapshot(),text).toEqual(before)
+  }
+  for(const [record,text] of [['东城这一项',item],['帮忙把东城',item],['新街那儿',place],['啊对把新街',head]] as const){
+    const other=spokenMatrix([...table,[record,18,9]],rotated), old=other.snapshot()
+    await expect(other.say(text)).rejects.toThrow()
+    expect(other.snapshot()).toEqual(old)
+  }
+  const both=spokenMatrix(table.map((row,i)=>[...row,i?44:'预订量直接']),rotated)
+  await expect(both.say(head)).rejects.toThrow()
+  const full=spokenMatrix([table[0]!,['新街那儿',11,5],table[2]!],rotated)
+  await full.say(place)
+  expect(await full.say('新街那儿的销量是多少')).toContain('230')
+})
+
 it.each([false,true])('binds a spoken preamble to exactly one live row and scalar, rotated %s',async rotated=>{
   const grid=[['片区','送货量','收货量'],['桥头',12,19],['荔园',15,33]]
   const f=spokenMatrix(grid,rotated)

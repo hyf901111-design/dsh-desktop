@@ -189,21 +189,26 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
     let left = place?.left ?? slot.name,
       right = place?.right ?? name
     if (axis === 'records' && first.kind === 'numbers' && second.kind === 'numbers') {
-      const l = contextualRecord(left), r = contextualRecord(right)
+      let l = contextualRecord(left), r = contextualRecord(right)
+      // Keep a real name like 西湖那儿 intact. Only resolve a separate
+      // item marker when both readings have it and the short name exists.
+      const item = !place && l === r && /^(.{2,28})(?:[这那](?:一|1)?项|[这那]儿)$/u.exec(l)?.[1]
+      if (item && names?.records.includes(item)) l = r = item
       if (l !== left || r !== right) {
         const measure = slots[1]?.name
+        const direct = measure?.replace(/直接$/u,'')
         // Preserve a literal row/column suffix for the physical axis check.
         // Reject every longer interpretation of the same spoken address.
         const qualified = l + (place?.suffix ?? '')
+        const longer = names?.records.some(w => w.length > l.length &&
+          [left,right,slot.name,name].some(full => full.endsWith(w) || (item === l && w.includes(l) && full.includes(w))))
         const courtesy = [left,right].some(w => /^麻烦你?以下/u.test(w))
         if ((courtesy && ![left,right].some(w => /^麻烦你?一下/u.test(w))) ||
             (place && (slot.name !== left + place.suffix || name !== right + place.suffix)) ||
             first.changes.length !== 1 || second.changes.length !== 1 || l !== r || l.length < 2 ||
             !measure || measure !== numericAddress(second.changes[0]!.target)?.[1] ||
-            (names && (names.records.filter(w => w === l).length !== 1 ||
-              names.measures.filter(w => w === measure).length !== 1 ||
-              names.records.some(w => w !== l && (w === qualified || w.length > l.length &&
-                [left,right,slot.name,name].some(full => full.endsWith(w))))))) valid = false
+            longer || (names && (names.records.filter(w => w === l).length !== 1 ||
+              names.measures.filter(w => w === measure || w === direct).length !== 1))) valid = false
         chosen.push(qualified)
         return '#'
       }
