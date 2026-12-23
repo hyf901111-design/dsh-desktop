@@ -1093,6 +1093,37 @@ test('keeps a bounded threshold question with punctuation only for the completed
   native.cancel(id)
 })
 
+test('keeps a clipped list value or an initial rejected option across a hesitant pause',async()=>{
+  for(const [i,[first,full,negative]] of [
+    ['麻烦帮我任务状态悬疑完','麻烦帮我任务状态选已完成，然后任务类型选全部类型',false],
+    ['把任务类型换成组件任','把任务类型换成组件任务然后把状态换成已开启',false],
+    ['状态设为已暂','状态设为已暂停，再搜日报',false],
+    ['先别点插','先别点插件我要点的是MCP',true],
+    ['不要选经验记忆，','不要选经验记忆，请选文件资料',true],
+  ].entries()) {
+    const id='command-cloud-hesitation-'+i
+    const say=ms=>native.__testCommandAudio(16000,Buffer.from(Float32Array.from({length:16*ms},(_,j)=>.17*Math.sin(j*.32)).buffer))
+    const pause=ms=>native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    say(1040)
+    native.__testResult(id,first,false,false)
+    pause(600)
+    native.__testTick(id,1.64,.60,true,0)
+    await flush()
+    const ends=()=>events.filter(e=>e.requestId===id && ['command-end','command-reset','utterance'].includes(e.type))
+    assert.equal(ends().length,0,first)
+    say(880)
+    native.__testResult(id,full,false,false)
+    pause(800)
+    native.__testTick(id,3.32,.80,true,0)
+    await flush()
+    assert.deepEqual(ends().map(e=>e.type),[negative?'command-reset':'command-end'],full)
+    if(negative)assert.equal(ends()[0].witness,full)
+    native.cancel(id)
+  }
+})
+
 test('uses sampled silence for closed list controls without authorizing actions on provisional text', async () => {
   const tone = Buffer.from(Float32Array.from({length:6400}, (_,i)=>.17*Math.sin(i*.32)).buffer)
   for (const [i, phrase] of [
@@ -1104,6 +1135,7 @@ test('uses sampled silence for closed list controls without authorizing actions 
     '帮我把左侧边栏收起来','请切换到已完成这一栏','麻烦选一下全部标签页','帮忙选择技能这个选项',
     '把状态改成已开启','麻烦把任务类型换成组件任务','给我把类型切回全部类型。',
     '请把任务状态调为已完成，再把任务类型改成全局任务','任务类型选择组件任务然后任务状态选已暂停',
+    '把分类换成应用吧','赶紧把类别调到技能','快在分类里挑应用。','立刻展开左侧边栏','咱现在直接去演示文稿吧',
   ].entries()) {
     const id = 'command-cloud-choice-'+i
     native.start(id,'zh-CN')
@@ -1180,6 +1212,8 @@ test('does not shorten pauses for literals, narration, partial option names or c
     '他说点击已暂停按钮','打开定时任务点击技能标签','点技能搜排版','不对，别点击已完成标签','点击已完成标签？',
     '任务类型切到组件','任务状态选全部，','帮我把状态切到已开启再','状态改成全局任务',
     '把状态改成已暂停，等等','把任务状态改成已完成吗','你说任务类型改成组件任务','把类型改成全部类型然后打开',
+    '能不能把分类改成应用','把分类换成应用，再搜','把类别调到技能吗','把分类换成插件中心','在分类里挑一个',
+    '他说把分类选成技能','搜索把分类换成应用','把分类选成应用然后打开','把任务分类切到已开启','把分类改成技能，',
     '输入把任务状态切到全部','把状态调到已完成再改成已暂停','状态切到全部再把类型换成','类型选全局任务类型选组件任务',
     '选择全部','选择全部按钮','选择全部然后删除','选中全部选项','切回知识库然后','点开笔记里的',
     '调出研究看板，','顺手点开浏览器','调出知识库之后，先别操作','选一下全部标签，再',

@@ -535,9 +535,9 @@ static bool ClosedNavigation(NSString *words) {
     NSString *pane = @"(?:[左右](?:侧边?栏|边栏)|右侧屏|底部面板)";
     NSString *action = @"(?:展开来?|打开|显示|折叠(?:起来)?|隐藏(?:起来)?|收起来?)";
     NSString *request = [NSString stringWithFormat:
-        @"^(?:(?:请你?|帮我|给我|替我|劳驾|麻烦你?|顺手|帮忙|带我|我想|我要|先|再|现在|接下来|然后|接着)[，,]?){0,4}"
+        @"^(?:(?:请你?|帮我|给我|替我|劳驾|麻烦你?|顺手|帮忙|带我|我想|我要|先|再|(?:咱们?)?现在就?|接下来|然后|接着|马上|直接|赶紧|立刻|快点?)[，,]?){0,4}"
          "(?:(?:打开|点开|调出|进入?|去|到|转到|前往|切换?[到去回]|跳到|回到|返回到?)(?:一下)?%@(?:[这那]一?页|页面)?|"
-         "(?:把|将)%@(?:打开|调出来)|%@(?:一下)?%@|(?:把|将)%@%@(?:一下)?)[。！!]?$",
+         "(?:把|将)%@(?:打开|调出来)|%@(?:一下)?%@|(?:把|将)%@%@(?:一下)?)[吧呀啊呗]?[。！!]?$",
         page, page, action, pane, pane, action];
     return [NSRegularExpression regularExpressionWithPattern:request options:0 error:nil];
   }();
@@ -562,6 +562,33 @@ static bool ClosedTaskFilters(NSString *words) {
   return [pattern firstMatchInString:words options:0 range:NSMakeRange(0,words.length)] != nil;
 }
 
+// A category change can end on the literal option itself. No queries,
+// arbitrary names or single verbs. This controls only the pause timer.
+static bool ClosedCategory(NSString *words) {
+  if (words.length > 36 || (![words containsString:@"分类"] && ![words containsString:@"类别"])) return false;
+  static NSRegularExpression *const pattern = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:(?:请你?|麻烦你?|劳驾|给我|帮我|替我|先|现在|赶紧|快点?|立刻|马上|直接)[，,]?){0,4}"
+       "(?:把|将)?(?:(?:分类|类别)(?:改[成为]|换[成为]|调整?[到成为]|设(?:置)?[为成]|切换?[到成为]|选[中为成择]?)|"
+       "(?:在|从)?(?:分类|类别)(?:里(?:面)?|中)(?:挑|选择|选中|选)(?:一下)?)"
+       "(?:技能|应用|插件|MCP)(?:[那这]个)?[吧呗呀啊]?[。！!]?$"
+      options:NSRegularExpressionCaseInsensitive error:nil];
+  return [pattern firstMatchInString:words options:0 range:NSMakeRange(0,words.length)] != nil;
+}
+
+// A pause after the rejected option can precede an explicit correction.
+// A clipped status or type may have its final syllable revised by Speech.
+// Neither pattern supplies text or releases a vetoed recording.
+static bool HesitantListChoice(NSString *words) {
+  if (words.length < 3 || words.length > 42) return false;
+  static NSRegularExpression *const pattern = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:(?:请你?|麻烦你?|帮我|给我|替我|劳驾|现在|顺手)[，,]?){0,4}"
+       "(?:(?:先)?(?:别|不要)(?:点[击按]?|选[择中]?)(?:一下)?[\\p{Han}a-zA-Z]{1,4}|"
+       "(?:把|将)?(?:任务)?(?:状态(?:(?:悬疑|选[择中]?已|(?:设[为成]|改[为成]|调到|切换?到|换成)已)[暂完开]?)|"
+       "类型(?:选择?|设[为成]|改[为成]|调到|切换?到|换成)(?:组件任?|全局任?|全部类?)))$"
+      options:0 error:nil];
+  return [pattern firstMatchInString:words options:0 range:NSMakeRange(0,words.length)] != nil;
+}
+
 static bool ClosedListChoice(NSString *words) {
   if (!words.length || words.length > 90) return false;
   static NSRegularExpression *const pattern = [NSRegularExpression regularExpressionWithPattern:
@@ -574,7 +601,7 @@ static bool ClosedListChoice(NSString *words) {
        "(?:结果的?|这几(?:个|条|项)(?:任务|工具)?的?)?(名字|名称|有哪些|有几[个条项]|数量|总数))?[。！!]?$"
       options:0 error:nil];
   NSString *s = [words stringByReplacingOccurrencesOfString:@" " withString:@""];
-  if (ClosedTaskFilters(s)) return true;
+  if (ClosedTaskFilters(s) || ClosedCategory(s)) return true;
   NSTextCheckingResult *match = [pattern firstMatchInString:s options:0 range:NSMakeRange(0,s.length)];
   if (!match || ([match rangeAtIndex:3].location==NSNotFound && [match rangeAtIndex:4].location==NSNotFound)) return false;
   // “全部” alone can be a bulk action. It needs a named tab.
@@ -1609,6 +1636,14 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
                                   options:NSRegularExpressionSearch].location != NSNotFound);
     const BOOL closedNavigation = session->streamed && quiet && !backgroundPause && !punctuation &&
       !session.caution && ClosedNavigation(words);
+    // Bound the extra wait by actual quiet input. A fresh speech buffer
+    // restarts the ordinary timer. Never defer the session length limit.
+    if (session->streamed && !backgroundPause && elapsed < 89 && !needsObject && HesitantListChoice(clause)) {
+      os_unfair_lock_lock(&session->audioLock);
+      const bool waiting = session->clip.eligible() && session->clip.quiet() < .68;
+      os_unfair_lock_unlock(&session->audioLock);
+      if (waiting) return;
+    }
     const BOOL unfinished = (needsObject && !closedNavigation) || punctuation;
     // A cloud turn has its own sample clock. A late rewrite from Speech
     // must not extend an actual pause into the next sentence. Keep time for
