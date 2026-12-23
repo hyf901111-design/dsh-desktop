@@ -9,6 +9,13 @@ import { preloadCustomElementsPlugin } from './scripts/lib/preload-custom-elemen
 export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin(), {
+      name: 'siren-reader-process',
+      generateBundle() {
+        const result = buildSync({entryPoints:['src/main/state/siren-reader-process.ts'],
+          platform:'node', target:'node22', external:['onnxruntime-node'], bundle:true, format:'cjs', write:false})
+        this.emitFile({type:'asset',fileName:'siren-reader-process.cjs',source:result.outputFiles[0]!.text})
+      }
+    }, {
       name: 'app-factory-offline-apps',
       async generateBundle() {
         this.emitFile({ type: 'asset', fileName: 'odyssey-troy.html', source: renderTroy() })
