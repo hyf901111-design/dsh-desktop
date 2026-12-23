@@ -22,6 +22,31 @@ function setup(){
   const run=(text:string,local=text,readOnly=false)=>client.run({text,local,readOnly,binding},new AbortController().signal,vi.fn())
   return {board,run,svc,model,navigate,client}
 }
+it('keeps the entire board address and value after a spoken attention cue',async()=>{
+  const {board,run,model}=setup()
+  await run('诶，赶紧帮我把退货原因那张卡片标题改成售后跟踪吧。','诶赶紧帮我把退货原因那张卡片标题改成售后跟踪吧')
+  expect(board.state.artifacts[1]).toMatchObject({title:'售后跟踪',excerpt:'原始内容b'})
+  await run('嘿，快。把本周汇总那张卡片的高度改到246。','嘿快把本周汇总那张卡片的高度改到二百四十六')
+  expect(board.state.artifacts[0]).toMatchObject({height:246,title:'本周汇总'})
+  await run('快把门店客流卡片的标题改成嘿早上好')
+  expect(board.state.artifacts[3]!.title).toBe('嘿早上好')
+  expect(model).not.toHaveBeenCalled()
+})
+
+it('never drops negations, clauses or a competing literal card title as an attention cue',async()=>{
+  const {board,run}=setup()
+  board.state.artifacts[0]!.title='嘿把退货原因'
+  const before=structuredClone(board.state.artifacts)
+  const request='把退货原因那张卡片的标题改成周报'
+  for(const cue of ['嘿，','我说，','哎别','嘿，先不要','如果要','嘿，刚才','快点查查，再','嘿，等会儿再']){
+    await run(cue+request).catch(()=>undefined)
+  }
+  await run('哎，'+request,'哎把门店客流那张卡片的标题改成周报').catch(()=>undefined)
+  await run('哎，'+request,'哎把退货原因那张卡片的标题改成月报').catch(()=>undefined)
+  expect(board.state.artifacts).toEqual(before)
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(0)
+})
+
 it('resolves a full demonstrative as the current selection before looking up partial card names',async()=>{
   const {board,run}=setup()
   await run('把刚才选中的那张卡片标题改成“巡检记录”哈','把刚才选中的那张卡片标题改成巡检记录哈')

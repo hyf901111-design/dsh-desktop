@@ -391,6 +391,18 @@ function literal(raw:string,voice:boolean){
   return value.replace(/(?:[，,]?(?:就行了?|就好|谢谢|麻烦了|呗|吧|呀|哦|啊)|(?<!哈)[，,]?哈)$/u,'').trim()
 }
 
+// A greeting can run into 把 in both transcripts. It can also be part
+// of a real card name. Inspect only the address of a complete property
+// command and refuse the short reading when the longer label exists.
+function spokenProperty(view:Board,address:string) {
+  const cue=/^(?:[嘿诶欸哎嗯啊哦]。?(?:(?:赶紧|快点?|赶快)。?)?|(?:赶紧|快点?|赶快)。?)(?=(?:帮我|请你?|给我|麻烦你?|替我)?[把将])/u.exec(address)
+  if(!cue)return address
+  const full=reference(address)
+  const labels=[full,full.replaceAll('。','')].map(normal)
+  if(view.nodes.some(n=>n.title&&labels.includes(normal(n.title))))throw Error(unique)
+  return address.slice(cue[0].length)
+}
+
 function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
 
   const relation=sizeRelation(raw)
@@ -443,14 +455,15 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
   const implicit=implicitTitle(text)
   const match=implicit?[text,implicit.name,'标题',implicit.value]:/^(.{2,102}?)(主?标题|名字|名称|宽度?|高度?)\s*[，,]?\s*(?:给我|帮我)?\s*(?:精[准确]地?|准确地?|直接|刚好)?\s*(?:改叫|(?:更改|修改|改|替换|换|调|调整|变|设置|设)(?:成|为|到))\s*[，,:：]?\s*(.+)$/u.exec(text)
   if(!match)throw Error(cannot)
-  const address=match[1]!.replace(/[\s，,]/gu,'')
+  const original=match[1]!.replace(/[\s，,]/gu,'')
+  const address=voice&&!implicit?spokenProperty(view,original):original
   const {matches,selection}=implicit?
     {matches:view.nodes.filter(n=>n.title&&normal(n.title)===normal(implicit.name)),selection:undefined}:
     candidates(view,address,true)
   if(matches.length!==1)throw Error(unique)
   // Without a role, ordinal or live selection the complete literal
   // subject must match the card title. Do not shorten a qualifier.
-  if(!implicit&&!selection&&!board.test(address)&&!spatialReference(address)&&directProperty(compact)){
+  if(!implicit&&!selection&&!board.test(address)&&!spatialReference(address)&&directProperty(compact.slice(original.length-address.length))){
     const subject = address.replace(/^(?:请你?|麻烦你?|帮我|先|给我|再){0,4}(?:把|将)/u, '').replace(/的$/u, '')
     const unquote = (name: string) => normal(name.replace(/^[“"「《]|[”"」》]$/gu, ''))
     const bare = subject.replace(/[这那]一?[张个块]$/u, '')
