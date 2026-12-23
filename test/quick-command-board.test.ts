@@ -210,6 +210,7 @@ it.each([
   ['把当前卡片的高度改成215，然后把宽度改为315', '把当前卡片的高度改成二百一十五然后把宽度改为三百一十五'],
   ['请把当前组件宽度调到315像素，同时把高度设成215像素', '请把当前组件宽度调到315像素同时把高度设成215像素'],
   ['右上那张卡片宽度改成315，接着再将高度也调至215', '右上那张卡片宽度改成315接着再将高度也调至215'],
+  ['把右上卡片的高度改成215，宽度改成315吧。', '把右上卡片的高度改成215宽度改成315吧'],
 ])('combines two explicitly linked dimensions into one board change (%s)', async (words, local) => {
   const {board, run, model} = setup()
   const before = structuredClone(board.state.artifacts)

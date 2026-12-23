@@ -284,7 +284,7 @@ function completeSecondAxis(prefix: string, raw: string) {
       /[0-9零一二两三四五六七八九十百千][\s,，。]+[0-9零一二两三四五六七八九十百千]/u.test(raw)) return false
   const pair = /^(?:请你?|麻烦你?|帮我|给我|把|将|先){0,5}(?:当前|现在选中|选中|[左右][上下]角?)的?(?:这|那)?一?[张个块]?(?:卡片|组件)的?([宽高])度?(?:设(?:置)?|改|调整?)(?:成|为|到)[0-9一二两三四五六七八九十百千零]{1,8}(?:像素)?([宽高])度也?$/u.exec(prefix)
   return !!pair && pair[1] !== pair[2] &&
-    /^也?(?:设(?:置)?|改|调整?)(?:成|为|到)[0-9一二两三四五六七八九十百千零]{1,8}(?:像素)?$/u.test(compactBoundary(raw).slice(prefix.length))
+    /^也?(?:设(?:置)?|改|调整?)(?:成|为|到)[0-9一二两三四五六七八九十百千零]{1,8}(?:像素)?(?:吧|哈|呗|呀|就好|就行)?$/u.test(compactBoundary(raw).slice(prefix.length))
 }
 
 export function unfinishedViewGuard(raw:string) {
@@ -319,6 +319,10 @@ export function completedViewGuard(prefix:string,raw:string){
   if(pendingLayoutGuard(prefix))return text.startsWith(prefix)&&!!layoutProgram(text)?.keep.length
   if (prefix.endsWith('说过')) return text.startsWith(prefix) && guideIntent(raw) === 'locate'
   if (text.startsWith(prefix)) return !!(qualifiedInterface(raw) || canvasIntent(raw) || completeSecondAxis(prefix, raw))
+  if (/[宽高]度也?$/u.test(prefix)) {
+    const withCorner = prefix.replace(/([左右][上下])(?=卡片|组件)/u, '$1角')
+    if (text.startsWith(withCorner) && completeSecondAxis(withCorner, raw)) return true
+  }
   // A revision of the provisional *name* is not a change to a restriction.
   // Re-parse the two complete requests. Require identical context on both
   // sides of one homophonic literal, including every guard syllable. Neither
@@ -934,6 +938,30 @@ export function clearInCurrentGroup(primary:string,other:string,view:InterfaceSn
 export class DirectionEvidence {
   private first?: string
   private reordered?: string
+  private corner?: string
+
+  // A partial may lose 上/下 between the card address and its second
+  // dimension. Strengthen the guard to require the previously observed
+  // corner. Never fill in a missing direction in either actual reading.
+  localGuard(previous: string | undefined, raw: string) {
+    if (raw.length > 120 || !/[左右]/u.test(raw)) return extendViewGuard(previous, raw)
+    const text = compactBoundary(raw)
+    const match = /^((?:请你?|麻烦你?|帮我|给我|把|将|先){0,5}[左右])([上下])?角?((?:卡片|组件)的?[宽高])/u.exec(text)
+    if (!match) return extendViewGuard(previous, raw)
+    const [,side,vertical,axis] = match
+    const address = side! + (vertical ?? '') + axis!
+    if (vertical && !previous) {
+      if (this.corner === undefined) this.corner = address
+      else if (this.corner !== address) this.corner = ''
+    }
+    if (!this.corner || !this.corner.startsWith(side!) || this.corner.slice(side!.length + 1) !== axis ||
+        (vertical && address !== this.corner)) return extendViewGuard(previous, raw)
+    const required = this.corner + text.slice(match[0].length)
+    if (previous && previous.startsWith(this.corner)) return extendViewGuard(previous, required)
+    const guard = extendViewGuard(previous, raw)
+    if (!previous && !vertical && guard === text && /[宽高]度也?$/u.test(text)) return required
+    return guard
+  }
 
   observe(raw:string){
     const text=raw.replace(/\s+/gu,'')

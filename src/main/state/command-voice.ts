@@ -16,7 +16,7 @@ import { guideIntent, guideReference, pendingGuideQualifier } from '../quick-com
 import { preservesOtherFields, protectedCover } from '../quick-command/workspace-fields'
 import { controlWords, unfinishedQualification } from '../quick-command/workspace-speech'
 import { calculationQuestion, pendingTableRead, protectedTableRead, recentMeasure } from '../quick-command/workspace-questions'
-import { guardedListInspection, DirectionEvidence, qualifiedInterface, pendingViewQualifier, extendViewGuard, completedViewGuard } from '../quick-command/interface-speech'
+import { guardedListInspection, DirectionEvidence, qualifiedInterface, pendingViewQualifier, completedViewGuard } from '../quick-command/interface-speech'
 import { layoutProgram } from '../quick-command/scene-properties'
 import { layoutReview, shellFacts } from '../quick-command/interface-shell'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
@@ -242,7 +242,7 @@ export class CommandVoice {
     }
     if (this.listLead && (!text.startsWith(this.listLead) || veto.test(text) ||
         /哪|怎么|谁|什么|还在|是否|看看|查看|问|了没|对吧|有没有|确定|算了|放弃|撤回/u.test(text))) this.listLead = undefined
-    this.guard = extendViewGuard(this.guard, text)
+    this.guard = this.directions.localGuard(this.guard, text)
     this.guideHold ??= pendingGuideQualifier(text)
     if (
       this.ended &&

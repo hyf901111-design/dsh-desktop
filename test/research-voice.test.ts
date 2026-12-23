@@ -2851,6 +2851,42 @@ it('does not treat a native withdrawal as local permission even when the last te
   expect(f.run.mock.calls[0]![0]).toContain('演示')
 })
 
+it('requires a temporarily shortened corner to return in full before accepting two absolute dimensions',async()=>{
+  const binding={mode:'research',sessionId:'qa',ownerAccountId:'qa',generation:'qa'}
+  const start='把右上角卡片的高', short='把右卡片的高度改成215宽度'
+  const full='把右上卡片的高度改成215宽度改成315吧'
+  for(const [next,final,allow] of [
+    ['',full,true],['',full.replace('右上','右上角'),true],
+    ['保',full,false],['别动',full,false],['',full.replace('215','230'),false],['conflict',full,false],
+    ['',full.replace('右上','右下'),false],['',full.replace('右上','右'),false],['',full+'吗',false],
+  ] as const){
+    const run=vi.fn(async()=>'已更新')
+    const f=commandCapture({workspace:{current:()=>binding,run:vi.fn()},ui:{run}})
+    try{
+      startPhrase(f,start)
+      if(next==='conflict') f.emit({type:'partial',text:start.replace('右上','右下')})
+      f.emit({type:'partial',text:'把右卡片的高度改成215'})
+      await vi.waitFor(()=>expect(f.turns[0]!.frames).toHaveLength(1))
+      f.emit({type:'partial',text:short})
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,4)})
+      if(next && next!=='conflict') f.emit({type:'partial',text:short+next})
+      f.emit({type:'partial',text:short+'改成315吧'})
+      pause(f,final)
+      const stream=f.turns[0]!
+      if(allow){
+        await vi.waitFor(()=>expect(stream.finished).toBe(true))
+        expect(run).not.toHaveBeenCalled()
+        stream.receive({type:'final',text:full+'。'})
+        await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+      }else{
+        await vi.waitFor(()=>expect(stream.signal.aborted,next+' / '+final).toBe(true))
+        expect(run).not.toHaveBeenCalled()
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  }
+})
+
 it('resolves a bare second dimension only after a new absolute measurement, never a dropped preservation clause', async () => {
   const binding = { mode:'research', sessionId:'board', ownerAccountId:'qa', generation:'live' }
   const start = '帮我把当前卡片的高度改为235像素'
