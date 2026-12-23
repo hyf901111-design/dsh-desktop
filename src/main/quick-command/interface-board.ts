@@ -5,7 +5,7 @@ import { boardRename,boardFieldCheck,boardRanking,projectRank,receiptQuestion,bo
 import { matchSize, sizeRelation } from './interface-board-relation'
 import { BoardHistory, pointedCard, compareCards, comparesCards } from './interface-board-history'
 import { boardRange, possibleCorner, readAddress } from './interface-board-range'
-import { boardRequest, cornerUndo, currentCard, geometry, pairedGeometry, sharedGeometry, selectionEcho, spatialReference, type GeometryChange } from './interface-spatial'
+import { boardRequest, cornerUndo, currentCard, geometry, namedDimensions, pairedGeometry, sharedGeometry, selectionEcho, spatialReference, type GeometryChange } from './interface-spatial'
 import { isDeepStrictEqual } from 'node:util'
 import { spokenOrdinal } from '../../shared/command-navigation'
 import { sameBinding, type WorkBinding } from './workspace-intent'
@@ -161,6 +161,18 @@ function namedCard(view:Board, address:string) {
   const matches = view.nodes.filter(n=>n.title && normal(n.title)===name)
   if (matches.length!==1) throw Error(unique)
   return matches[0]!
+}
+function literalSizeCard(view: Board, address: string) {
+  const explicit = namedCard(view,address)
+  if (explicit) return explicit
+  const subject = /^(?:请你?|麻烦你?|帮我|替我|给我|先|再){0,4}(把|将)([\p{L}\d]{2,40}?)(的?(?:卡片|组件))的?$/u.exec(address)
+  if (!subject) return
+  const name = subject[2]!
+  if (/当前|现在|选中|圈选|这|那|第|[左右上下]角|左上|左下|右上|右下|之前|刚才|调整|尺寸|改|其他|所有|每个|两个|一起|另外|分别/u.test(name)) return
+  const labels = [name, name + subject[3]!, subject[1]! + name, address].map(normal)
+  const cards = view.nodes.filter(n => n.title && labels.includes(normal(n.title)))
+  if (cards.length !== 1 || normal(cards[0]!.title!) !== normal(name)) throw Error(unique)
+  return cards[0]
 }
 function candidates(view:Board,raw:string,write:boolean):{matches:Card[];selection?:string[]}{
   const named=write && namedCard(view,raw)
@@ -512,6 +524,8 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
     if(matches.length!==1)throw Error(unique)
     return matches[0]!
   }
+  const named = voice && namedDimensions(view,text,address=>literalSizeCard(view,address),dimension)
+  if (named) return {op:'update',...named}
   const group=sharedGeometry(view,text,resolve,dimension)
   if(group)return {op:'dimensions',...group}
   const changes=geometry(view,text,resolve,dimension)

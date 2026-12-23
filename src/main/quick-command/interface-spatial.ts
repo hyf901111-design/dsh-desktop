@@ -331,6 +331,23 @@ export function currentCard(view: CanvasInspection, address: string) {
   return {selection, matches}
 }
 
+// Apply both axes together. The board resolver owns the exact name,
+// and each completed reading has to produce the same validated update.
+export function namedDimensions(view: CanvasInspection, raw: string,
+  resolve: (address: string) => CanvasNodeSummary | undefined, dimension: (s:string) => number) {
+  if (raw.length > 128 || splitMeasure.test(raw) || unsafe.test(raw) || doubtful.test(raw) ||
+      !raw.includes('宽') || !raw.includes('高') || /别|保留|保持|只改|不动|或者|还是|撤销/u.test(raw)) return
+  const text = raw.normalize('NFKC').replace(/\s+/gu,'').replace(/[。!]+$/u,'').replace(/(?:就行|就好|吧|呗|哈|呀)$/u,'')
+  const pair = /^(.{2,72}?(?:卡片|组件)的?)([宽高]度?(?:设(?:置)?|改|调整?)(?:为|成|到).+)$/u.exec(text)
+  if (!pair || !pair[2]!.includes('宽') || !pair[2]!.includes('高')) return
+  const card = resolve(pair[1]!)
+  if (!card) return
+  const result = measure(card,pair[2]!,false,dimension)
+  if (!result?.confirmed || result.fields.width === undefined || result.fields.height === undefined)
+    throw Error('没有核实该卡片的两个尺寸，未更改看板')
+  return validateProposed(view,[{id:card.id,fields:result.fields}])[0]
+}
+
 // Bind the subjects first. One measurement can then be distributed to
 // every named corner, or to a verified selection, in a single transaction.
 // A singular "the selected one" cannot fan out to the whole selection.

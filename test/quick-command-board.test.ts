@@ -59,6 +59,33 @@ it('resolves a full demonstrative as the current selection before looking up par
   expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
 })
 
+it('commits both dimensions of one literal title together without using the current selection',async()=>{
+  for(const prefix of ['把门店客流卡片的','请把名叫门店客流的组件']){
+    const {board,run,model}=setup()
+    const saved=structuredClone(board.state.artifacts)
+    await run(prefix+'宽改成315，高改成235。',prefix+'宽改成三百一十五高改成二百三十五')
+    expect(board.state.artifacts).toEqual(saved.map(n=>n.id==='a'?{...n,width:315,height:235}:n))
+    expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+    expect(model).not.toHaveBeenCalled()
+    await run('撤销刚才的尺寸修改')
+    expect(board.state.artifacts).toEqual(saved)
+  }
+})
+it('rejects an ambiguous title, missing dimension or collision without a partial board update',async()=>{
+  const {board,run}=setup()
+  const edit='把门店客流卡片的高度改为215宽度改为310'
+  for (const other of [edit.replace('门店客流','本周汇总'),edit.replace('310','311'),edit.replace('215','251'),
+    edit.split('宽度')[0]!,edit.replace('高度','宽度'),edit+'吧？',edit+'算了',edit+'另一个别动',
+    edit.replace('310','3 10'),edit.replace('改为310','别改'),edit.replace('门店客流','客流')])
+    await run(edit,other).catch(()=>{})
+  for(const text of [edit.replace('310','710'),edit.replace('310','24'),edit+'然后改名','看看'+edit,'如果'+edit])
+    await run(text).catch(()=>{})
+  for(const conflict of ['门店客流','门店客流卡片','把门店客流']){
+    board.state.artifacts[2]!.title=conflict
+    await run(edit).catch(()=>{})
+  }
+  expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+})
 it('keeps a complete spoken card name literal even when the name contains a direction',async()=>{
   const {board,run,model}=setup()
   const original=structuredClone(board.state.artifacts)
