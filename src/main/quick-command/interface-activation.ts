@@ -62,10 +62,10 @@ const marked = /^(?:(?:刚才你?|刚刚你?|你刚才|你刚刚|之前你?|方�
 // complete request to its fixed center control. An explicit owner is
 // a constraint on the current view, never a request to navigate there.
 const ownerFields = new Map([['知识库','library'], ['插件中心','category'], ['定时任务','status']])
-const selectorHead = /^(?:把|将|在)?(?:(知识库|插件中心|定时任务)的?)?(标签页?|选项卡|页签|分类|类别)(里面?|中|[这那]里)?(?:帮我|给我|就)?/u
+const selectorHead = /^(?:把|将|在)?(?:(知识库|插件中心|定时任务)(?:里面?|中)?的?)?(标签页?|选项卡|页签|分类|类别)(里面?|中|[这那]里)?(?:帮我|给我|就)?/u
 function selectorFirst(text: string, preview = false) {
   if (text.length > 54 || !/标签|选项卡|页签|分类|类别/u.test(text)) return
-  const body = text.replace(/^(?:(?:嘿助手|助手|嘿|哎|请你?|劳驾|麻烦你?|帮我|给我|替我|先|再|现在|马上|赶紧|快点?|立刻|直接)[,!]?){0,4}/u,'')
+  const body = text.replace(/^(?:(?:来|嘿助手|助手|嘿|哎|请你?|劳驾|麻烦你?|帮我|给我|替我|先|再|现在|马上|赶紧|快点?|立刻|直接)[,!]?){0,4}/u,'')
   const head = selectorHead.exec(body)
   if (!head) return
   const category = head[2] === '分类' || head[2] === '类别'
@@ -73,8 +73,9 @@ function selectorFirst(text: string, preview = false) {
   // also handles combinations with an existing search or a readback.
   if (category && !head[3]) return
   const rest = body.slice(head[0].length).replace(/(?:吧|呗|啊|哈)?(?:,?就[这那]一个)?$/u,'')
-  const label = /^(?:点击|点开|点|选择|选中|选|切换?到|换[成到]|改[成为])(?:一下|下)?(?:[这那]个)?([\p{Script=Han}a-z]{2,4})$/u.exec(rest)?.[1]
+  const label = /^(?:点击|点开|点|选择|选中|选|切换?到|换[成到]|改[成为]|调到)(?:一下|下)?(?:[这那]个)?([\p{Script=Han}a-z]{2,4})$/u.exec(rest)?.[1]
     ?? /^(?:[这那]个)?([\p{Script=Han}a-z]{2,4}?)(?:点开|打开|选中|点一下)$/u.exec(rest)?.[1]
+    ?? (head[3] ? /^(?:叫|名叫)([\p{Script=Han}a-z]{2,4})的[这那]个(?:点选中?|选中|点开|点一下)$/u.exec(rest)?.[1] : undefined)
   if (!label) return
   const field = head[1] && ownerFields.get(head[1])
   const matches = [...choiceLabels].filter(([name, title]) =>
@@ -127,6 +128,11 @@ function spokenChoice(text: string): ControlLookup | undefined {
 function politeChoice(raw: string) {
   if (raw.length > 48 || /[\r\n]/u.test(raw)) return
   const words = raw.normalize('NFKC').toLowerCase().replace(/ /gu,'').replace(/[。.!?]$/u,'')
+  // A courtesy tag needs a second-person request and an explicit
+  // selector. Never convert "这个标签行不行" into a click.
+  const request = /^((?:你|您)?(?:帮我|给我|替我)(?:把|将).+?),?(?:行不行|好不好|可以吗)$/u.exec(words)
+  const named = request && selectorFirst(request[1]!.replace(/^[你您]/u,''))
+  if (named) return { words, names:[named], area:'center' as const }
   const start = /^(?:你|您)?(?:能不能|可不可以|能否)(?:帮我|给我|替我)(?=选|点|打开左|轻点左)/u.exec(words)
   if (!start) return
   const action = words.slice(start[0].length)

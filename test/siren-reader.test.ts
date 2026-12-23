@@ -248,6 +248,10 @@ describe('Siren early choice boundary', () => {
       ['请在页签里选一下已暂停','status.paused'],
       ['把知识库的标签换到文件资料','library.files'],
       ['嘿助手，赶紧把标签换成经验记忆吧！','library.memory'],
+      ['来，把标签换成经验记忆吧。','library.memory'],
+      ['快把标签里叫文件资料的那个点选中','library.files'],
+      ['把知识库里的标签调到文件资料','library.files'],
+      ['把分类里面名叫应用的那个点一下','category.apps'],
     ] as const) {
       expect(fixedChoice(words),words).toBe(true)
       expect(controlIntent(words),words).toMatchObject({names:[name],area:'center'})
@@ -261,6 +265,10 @@ describe('Siren early choice boundary', () => {
       '选项卡改为应用还是技能','在标签里点开文件资料？','把右侧页签换成技能','给我在分类里选全部类型',
     ]) expect(fixedChoice(words),words).toBe(false)
     const targets = [{name:'library.files',area:'center'}] as const
+    expect(controlIntent('帮我把标签改成文件资料行不行？')).toMatchObject({names:['library.files'],area:'center'})
+    for (const bad of ['这个标签行不行？','把标签改成文件资料行不行？','帮我把右侧标签改成文件资料行不行？',
+      '把分类里叫已完成的那个点选中','看看标签里叫经验记忆的那个行不行？','帮我把标签改成文件资料然后搜索好不好？',
+      '帮我把知识库的标签改成应用行不行','来，把标签里叫文件资料的那个点开再删掉']) expect(controlIntent(bad),bad).toBeUndefined()
     const part='快在标签里点开文件'
     expect(streamChoicePrefix(part,'knowledge',targets)).toBe(true)
     expect(streamChoicePrefix(part,'integrations',targets)).toBe(false)
