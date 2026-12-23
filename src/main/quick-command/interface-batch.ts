@@ -276,6 +276,26 @@ function replacement(raw: string) {
     ? term : false
 }
 
+// An unpunctuated 搜索矿… may refer to actual search data. Only a
+// second, literal 搜索框填… with the very same visible keyword can
+// disambiguate the control name and verb. Never repair the data itself.
+function boxWitness(literal: string, heard: string, term: string, view: InterfaceSnapshot) {
+  const group = view.groups?.results
+  if (heard.length > 110 || term.length < 2 || !group || group.count > 120 ||
+      group.names.length !== group.count || view.facts.search !== '搜索框为空' ||
+      !group.names.some(name => name.includes(term))) return false
+  const words = (s: string) => s.trim().replace(/[。！!]$/u,'')
+  const a = words(literal), b = words(heard)
+  if (!a.endsWith(term) || !b.endsWith(term)) return false
+  const head = a.slice(0, -term.length)
+  const other = b.slice(0, -term.length)
+  if (!/搜索框填[上入]$/u.test(head) || head.length !== other.length ||
+      head.slice(0, -3) !== other.slice(0, -3) || head.at(-1) !== other.at(-1)) return false
+  const action = other.slice(-3, -1)
+  const longer = other.slice(-3) + term
+  return sameLabel('框填', action) && !group.names.some(name => name.includes(longer))
+}
+
 // In a single breath the pause between the option and the search box
 // often disappears. Only a complete named field, its selected option
 // and a second explicit assignment or search can delimit this literal. In
@@ -494,8 +514,15 @@ export function listBatch(raw: string, local: string | undefined, view: Interfac
   const primary = replacement(raw)
   const peer = local ? replacement(local) : undefined
   if (primary || peer) {
-    if (!primary || primary !== peer || view.busy || !view.fields.search) throw Error(noScope)
-    return { steps: [{ field: 'search', value: primary } as InterfaceChange], expectedQuery: undefined }
+    if (!local || view.busy || !view.fields.search) throw Error(noScope)
+    if (primary !== peer) {
+      const witnessed = primary && peer === undefined ? boxWitness(raw, local, primary, view)
+        : peer && primary === undefined && boxWitness(local, raw, peer, view)
+      if (!witnessed) throw Error(noScope)
+    }
+    const term = primary || peer
+    if (!term) throw Error(noScope)
+    return { steps: [{ field: 'search', value: term } as InterfaceChange], expectedQuery: undefined }
   }
   // Clearing results is a reversible change to the active query only.
   // Do not replace a result set, reset unrelated filters or choose a field

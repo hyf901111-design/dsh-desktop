@@ -943,6 +943,29 @@ it('repairs only the redundant box noun in a complete option plus literal, with 
   } finally {await page.close()}
 })
 
+it('resolves a misheard search-box action only against a literal verb and the same visible term',async()=>{
+  const {page,run,probe,navigate,state}=await fixture('scheduled')
+  const input=page.locator('.st-search input')
+  try {
+    const spoken='麻烦搜索框填上潮汐'
+    const device='麻烦搜索矿田上潮汐'
+    for (const other of [device.replace('潮汐','潮夕'),device.replace('上','入'),device.replace('矿','窗'),
+      device.replace('田','点'),device+'吗',device+'然后清空',device+'先别动','不要'+device]){
+      await expect(run(spoken,other)).rejects.toThrow()
+      expect(await input.inputValue(),other).toBe('')
+    }
+    await expect(run('请搜索框填上社区','请搜索矿田上社区')).rejects.toThrow()
+    await run(spoken+'。',device)
+    expect(await input.inputValue()).toBe('潮汐')
+    await run('清空搜索框')
+    await run('搜索筐填入核验','搜索框填入核验。')
+    expect(await input.inputValue()).toBe('核验')
+    expect((await probe({})).selected?.status).toBe('all')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
 it('limits a bare lookup to a literal title in the active list and keeps questions read-only',async()=>{
   const {page,run,probe,navigate,state}=await fixture('integrations')
   try{
