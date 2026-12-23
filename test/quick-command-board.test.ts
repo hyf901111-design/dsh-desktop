@@ -533,6 +533,33 @@ it('accepts a standalone demonstrative after a unique title and rejects another 
   expect(board.calls.filter((c) => c.method === 'apply')).toHaveLength(1)
 })
 
+it('checks a spoken card role against complete titles before applying a size', async () => {
+  const { board, run } = setup()
+  const target = board.state.artifacts[2]!
+  target.title = '库存预警'
+  const change = '请把库存预警的卡片的宽度改为305像素'
+  await expect(run(change, change.replace('305', '三百零五'))).resolves.toContain('305')
+  expect(board.state.artifacts[2]!.width).toBe(305)
+  await expect(run('把库存预警组件的高度调到190像素')).resolves.toContain('190')
+  await expect(run(change, change.replace('库存预警', '退货原因'))).rejects.toThrow()
+  await expect(run(change.replace('库存预警', '库存'))).rejects.toThrow()
+  await expect(run(change.replace('305', '330'), change.replace('305', '340'))).rejects.toThrow()
+  await expect(run(change.replace('305', '330'), undefined, true)).rejects.toThrow()
+  expect(board.calls.filter(c => c.method === 'apply')).toHaveLength(2)
+})
+
+it('refuses ambiguous role endings and preserves the literal suffix when only the full title exists', async () => {
+  const { board, run } = setup()
+  const change = '把销售趋势卡片的高度改为230像素'
+  board.state.artifacts[0]!.title = '销售趋势卡片'
+  board.state.artifacts[2]!.title = '销售趋势'
+  await expect(run(change)).rejects.toThrow()
+  board.state.artifacts[2]!.title = '其他趋势'
+  await expect(run(change)).resolves.toContain('230')
+  expect(board.state.artifacts[0]!.height).toBe(230)
+  expect(board.calls.filter(c => c.method === 'apply')).toHaveLength(1)
+})
+
 it('grounds unqualified property requests in the active board, distinguishing name, selection and edit history',async()=>{
   const {board,run,model,navigate}=setup()
   for(const spoken of ['请把上周汇总的宽度设为350像素','结合当前选中的，把高度调到250像素','刚调的上周汇总宽度看起来合适不','撤销刚才那次不合适的布局调整','把退货原因的标题改成退货明细吧']){

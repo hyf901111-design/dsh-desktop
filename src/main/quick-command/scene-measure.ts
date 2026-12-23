@@ -13,7 +13,9 @@ type Axis = 'width' | 'height'
 type Reading = { read: string; ids: string[];corroboration?:string } | { step: BoardEdit }
 type Measure = { op: 'difference';axis:Axis } | { op: 'read'; axis: Axis | 'both' } | { op: 'set'; axis: Axis; size: number }
 const conflict = '两次识别没有确认同一组完整名称、操作和数值，未改动画布'
-const subject = '◉(?:(?:这|那)?[一1]?[个张块]?(?:卡片|组件|卡块|卡))?'
+// The possessive can occur both before the role and before the field.
+// Consume it only after sceneObjects has resolved a unique complete title.
+const subject = '◉(?:的?(?:这|那)?[一1]?[个张块]?(?:卡片|组件|卡块|卡))?'
 const group = subject + '(?:(?:和|跟|与|以及)' + subject + '){0,3}'
 const prefix = '^(?:请你?|给我|帮我|麻烦你?|先|再|顺便|现在|那就|在?(?:研究)?(?:画布|看板)(?:里面?|上)?的?){0,5}'
 const now = '(?:的|现在|目前|当前|实际|各自|分别|具体|一下){0,5}'
