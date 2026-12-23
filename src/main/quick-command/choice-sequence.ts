@@ -75,9 +75,23 @@ function clauses(raw: string) {
   const prefix = text.replace(/\s+/gu, '')
     .replace(/(?:帮我|给我|请你?)?(?:切换?到|选中)(?=.+)/u, '点击')
     .replace(/(?:帮我|给我|请你?)(?=点|按下)/u, '')
-    .replace(/(点击|点按|点|按下)(?:一下|下)?[，,]/u, '$1')
+    .replace(/((?:点击|点按|点|按下)(?:一下|下)?)[，,]/u, '$1')
     .replace(/分类$/u, '标签')
   return { prefix, query, report: reportKind, owner }
+}
+
+// The click verb and every other character of the control must agree.
+// “一项” can refer to a row, so require an explicit control noun as
+// well. No alias may be combined with a label or connector correction.
+function sameClick(literal: string, heard: string) {
+  const compact = (text: string) => text.replace(/[，,。；;]/gu, '')
+  const exact = compact(literal), other = compact(heard)
+  const at = /(?:点击|点)一下/u.exec(exact)
+  if (!at) return false
+  const end = at.index + at[0].length
+  const word = other.slice(end - 2, end)
+  if (word !== '以下' && !(word === '一项' && /(?:标签页?|页签|按钮|选项卡)$/u.test(exact))) return false
+  return other.slice(0, end - 2) === exact.slice(0, end - 2) && other.slice(end) === exact.slice(end)
 }
 
 // Undefined means the ordinary planner owns this phrase. Once either
@@ -94,8 +108,10 @@ export function choiceSequence(text: string, local?: string): Sequence | undefin
   const left = selection(a.prefix), right = a.prefix === b.prefix ? left : selection(b.prefix)
   const agreed = left && right && left.go === right.go && left.change.field === right.change.field &&
     left.change.value === right.change.value
-  const repaired = !agreed && pairedControl(a.prefix, b.prefix)
-  const result = agreed ? left : repaired ? selection(repaired) : undefined
+  const click = left && !right && sameClick(a.prefix,b.prefix) ? left :
+    right && !left && sameClick(b.prefix,a.prefix) ? right : undefined
+  const repaired = !agreed && !click && pairedControl(a.prefix, b.prefix)
+  const result = agreed ? left : repaired ? selection(repaired) : click
   if (!result || (!result.go && !a.query && !a.report) || (result.go === 'knowledge' && (a.query || a.report)) ||
       (a.owner && a.owner !== result.change.field) || (b.owner && b.owner !== result.change.field))
     throw Error('没有确认目标页面中的选项和后续操作，未切换页面')

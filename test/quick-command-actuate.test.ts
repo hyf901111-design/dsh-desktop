@@ -356,3 +356,22 @@ it('does not treat a delay, different result owner or an unheard status as a com
     expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
   } finally {await page.close()}
 })
+
+it('allows a disputed 一下 only between an identical click and a fixed label, never as a row number or query', async()=>{
+  const {page,run,navigate,state,probe}=await fixture()
+  try {
+    expect(await run('点一下已完成的标签，告诉我还剩几条','点一项已完成的标签告诉我还剩几条')).toContain('1 条')
+    const ask='进入插件中心，然后点一下技能，搜一下翻译，把名字念给我听'
+    expect(await run(ask.replace('点一下','点以下'),ask)).toMatch(/技能.*中英翻译/u)
+    const calls = probe.mock.calls.length
+    for(const disputed of [
+      ask.replace('点一下','点第一项'), ask.replace('点一下','点一项'), ask.replace('点一下','店一下'),
+      ask.replace('点一下','点一项').replace('技能','应用'), ask.replace('点一下','点以下').replace('翻译','排版'),
+      ask.replace('点一下','点以下').replace('技能','机能'), ask.replace('点一下','点以下').replace('进入','退出'),
+    ]) await expect(run(ask,disputed),disputed).rejects.toThrow()
+    await expect(run(ask.replace('点一下','点以下'))).rejects.toThrow()
+    expect(probe.mock.calls.slice(calls).some(([req])=>req.change)).toBe(false)
+    expect(navigate.mock.calls.map(([target])=>target)).toEqual(['plugin'])
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  } finally {await page.close()}
+})
