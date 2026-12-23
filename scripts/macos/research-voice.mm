@@ -219,6 +219,9 @@ static bool CommandCaution(NSString *words) {
   // under the same local veto as “别点 A”, even before the second noun.
   // This only withholds audio; the native layer cannot select a label.
   if (intent.length <= 64 && [intent rangeOfString:
+      @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我|嘿|助手|搭档){0,5}(?:全部|已开启|已完成|已暂停|应用|插件|技能|[mM][cC][pP]|文件资料|经验记忆)(?:这个|那个)?(?:说错|口误)"
+      options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  if (intent.length <= 64 && [intent rangeOfString:
       @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我){0,3}(?:不是.{2,14}(?:点|选|我想?要的是)|先?(?:点|选).{1,17}?(?:说错|口误))"
       options:NSRegularExpressionSearch].location != NSNotFound) return true;
   if (intent.length <= 64 && [intent rangeOfString:

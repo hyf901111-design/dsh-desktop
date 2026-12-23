@@ -112,6 +112,8 @@ const finish = '(?:现在就(?:切|换|做|搞定)|马上切|就行|就好|吧)?
 const reviseField = new RegExp('^(?:把|将)?' + role + '(?:我刚(?:才|刚)?说(?:的是)?|选了?|改成|换成)' +
   noun + '(?:哎|啊|嗯|诶)?(?:说错了|不对|口误)' + change + noun + finish + '$','u')
 const replaceField = new RegExp('^' + noun + '(?:这个|那个)?不要了' + role + change + noun + finish + '$','u')
+const correctedField = new RegExp('^' + noun + '(?:这个|那个)?(?:说错了|口误)' +
+  '(?:现在)?(?:立刻|马上|就)?(?:把|将)?' + role + change + noun + finish + '$','u')
 const preferField = new RegExp('^不要' + noun + noun + '(?:这个|那个)?' + role + '才对$','u')
 // “别弄这个了” on its own is a stop. A self-contained replacement
 // needs a switch verb, a second public label and an explicit selector.
@@ -129,7 +131,7 @@ function fieldRevision(input: string) {
   const body = input.replace(/^(?:嘿)?(?:助手|搭档)/u,'')
   const redo = reviseField.exec(body)
   if (redo) return sameSelector(redo[1]!,redo[2]!,redo[3]!)
-  const swap = replaceField.exec(body)
+  const swap = replaceField.exec(body) ?? correctedField.exec(body)
   if (swap) return sameSelector(swap[2]!,swap[1]!,swap[3]!)
   const prefer = preferField.exec(body)
   if (prefer) return sameSelector(prefer[3]!,prefer[1]!,prefer[2]!)

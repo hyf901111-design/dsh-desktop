@@ -1096,12 +1096,21 @@ describe('Siren choice corroboration', () => {
 
   it('keeps an abandoned selector local and requires a complete replacement with its own role', async () => {
     const change = '别弄应用了现在马上换去技能这个分类'
+    const correction = '应用那个说错了现在立刻把分类换成MCP'
     const hold = '不要选已暂停请选全部'
     const rejected = '不要选已开启'
     const merged = rejected + '悬疑'
     const replacement = rejected + '选已暂停标签'
     for (const [mode, text, other, partials, expected] of [
       ['integrations', change, '别弄应用了，现在马上换去技能这个分类。', ['别弄应用了'], '技能'],
+      ['integrations', correction, '应用那个说错了，现在立刻把分类换成 MCP。', ['应用那个说错了', correction.slice(0,-1)], 'MCP'],
+      ['knowledge','经验记忆说错了把页签改成文件资料','经验记忆说错了，把页签改成文件资料。',[],'文件资料'],
+      ['integrations', correction, correction.replace('应用','插件'), [], ''],
+      ['integrations', correction, correction.replace('MCP','技能'), [], ''],
+      ['scheduled', correction, correction, [], ''],
+      ...[correction+'吗',correction+'再搜','同事说'+correction,correction+'算了',
+        correction.replace('分类',''), correction.replace('MCP','已暂停'), correction.replace('MCP','应用'),
+        correction.replace('分类','状态')].map(s=>['integrations',s,s,[],''] as const),
       ['knowledge', '先不要点经验记忆了还是切回文件资料页签', '先不要点经验记忆了，还是切回文件资料页签', [], '文件资料'],
       ['scheduled', hold, hold, ['不要选已暂', '不要选已暂停暂', '不要选已暂停'], '全部'],
       ['scheduled', hold, hold, ['不要选已暂停暂', '不要选已暂停暂停'], ''],
