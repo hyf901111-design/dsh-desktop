@@ -507,6 +507,10 @@ function parse(raw: string, surface: string): Reading | undefined {
   if (!schema || raw.length > 125) return
   const single = schema !== knowledge && literalFilter(raw)
   if (single && Object.hasOwn(schema,single.field)) return {cells:[single],exact:true,report:''}
+  if (schema === tasks) {
+    const cells = literalTaskAssignments(raw)
+    if (cells) return { cells, exact:true, report:'' }
+  }
   // A fully parsed order ending in "其他条件别动" is a constraint.
   // Do not exempt that suffix from the general veto in any other case.
   if (schema === knowledge) {
@@ -624,9 +628,12 @@ function assignmentEcho(raw:string,local:string,surface:string,authoritative?:Re
   return echo?.exact?echo:undefined
 }
 
-const taskSelector = /(状态|类型)(?:这[里儿]|那[里儿])?(筛选?(?:[成为]|出来)|切换?[成到为回]|改[成为到]|换[成到]|调整?[到为成]|设(?:置)?[为成]|选[成到择]?)/u
+const taskRole = /(状态|类型)(?:这[里儿]|那[里儿])?/u
+const taskVerb = /(?:就|先|直接)?(筛选?(?:[成为到]|出来)|切换?[成到为回]|改[成为到]|换[成到]|调整?[到为成]|设(?:置)?[为成]|选[成到择]?)/u
+const taskSelector = new RegExp(taskRole.source + taskVerb.source, 'u')
 const spokenSelector = new RegExp(
-  '^(?:请你?|麻烦你?|劳驾|替我|给我|帮我|先|现在|顺手|帮忙){0,4}(?:把|将)?(?:任务)?' + taskSelector.source + '?', 'u',
+  '^(?:请你?|麻烦你?|劳驾|替我|给我|帮我|先|现在|顺手|帮忙){0,4}(?:把|将)?(?:任务)?' +
+    taskRole.source + '(?:' + taskVerb.source + ')?', 'u',
 )
 
 // A repeated verb may disappear between two named selector assignments.
@@ -634,7 +641,7 @@ const spokenSelector = new RegExp(
 // values in the same order. At least one must contain *every* verb.
 function spokenTaskAssignment(raw:string, strict = false) {
   if(raw.length>88 || /[\r\n]|[，,]\s*$/u.test(raw))return
-  let text=raw.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'')
+  let text=raw.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'').replace(/^(?:嘿|嗨|哎)?(?:助手|搭档)/u,'')
   if (!strict) text = text
     .replace(/^(?:哎|诶|嘿|嗯|哦)?(?:[你您]?帮我看(?:一下|下|看)|我看看)?(?=把|将|任务|类型|状态)/u,'')
     .replace(/(?:行不|行吗|好吗|好不好|可以吗)[?？]?$/u,'')
@@ -694,8 +701,12 @@ function pairedTaskSelectors(raw: string, local: string): Reading | undefined {
 // A bag of labels can appear to match a valid filter combination even
 // when the speaker named the wrong field. Do not let that fall through
 // to the looser, implicit "只看…" path.
+const namedSelectors = new RegExp(taskSelector.source, 'gu')
 const namedTaskValue = new RegExp(taskSelector.source + '(已开启|已暂停|已完成|组[件建]任务|全局任务)', 'gu')
 function mismatchedTaskField(text: string) {
+  // This fallback only sees unresolved forms. Never pick one option from
+  // two explicit assignments if the other value was lost or ambiguous.
+  if ((text.match(namedSelectors)?.length ?? 0) > 1) return true
   for (const [, field, , value] of text.matchAll(namedTaskValue)) {
     if ((field === '状态') !== value!.startsWith('已')) return true
   }

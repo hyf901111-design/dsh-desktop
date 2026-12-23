@@ -964,6 +964,30 @@ it('requires a literal witness for each word of a jointly verified pair of publi
     expect(await state()).toMatchObject({violations:[]})
   }finally{await page.close()}
 })
+it('applies every named task selector with a spoken modifier, including all, or leaves both alone',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    await run('状态设置为已完成，类型改成组件任务')
+    const before=await get({})
+    const heard='把任务状态改成已开启，类型就选全部类型'
+    for(const [a,b] of [
+      [heard,heard.replace('全部类型','全局任务')],[heard,'把任务状态改成已开启'],
+      [heard,heard+'还是算了'],[heard+'还是算了',heard+'还是算了'],
+      ...['类型就选','类型直接改成已完成','状态就选全部','类型就选下面那个','类型就别动了'].map(
+        tail=>Array(2).fill('把任务状态改成已开启，'+tail)),
+    ]){
+      await run(a,b).catch(()=>{})
+      expect((await get({})).selected,a+' / '+b).toEqual(before.selected)
+    }
+    await run('嘿助手，'+heard+'呗！','嘿助手'+heard.replace('，',''))
+    expect((await get({})).selected).toMatchObject({status:'enabled',type:'all'})
+    await run('类型直接筛到全局任务，状态就选已暂停','类型直接筛到全局任务状态就选已暂停')
+    expect((await get({})).selected).toMatchObject({type:'global',status:'paused'})
+    await run('状态就选全部，类型先改成组件任务','状态就选全部类型先改成组件任务')
+    expect((await get({})).selected).toMatchObject({type:'component',status:'all'})
+    expect(await state()).toMatchObject({violations:[]})
+  }finally{await page.close()}
+})
 it('checks repeated and elliptical task filter assignments without turning a question into an edit',async()=>{
   const {page,run,get,state}=await fixture()
   try{
