@@ -596,6 +596,53 @@ it('streams an unambiguous, visible option prefix early but never promotes it to
   }finally{c.dispose()}
 })
 
+it('requires the same unique library tab before and after evaluating the remote spelling',async()=>{
+  const live = new ClientLive()
+  live.setActive(true)
+  const binding={mode:'knowledge',ownerAccountId:'a',sessionId:'s',generation:'g'}
+  const port={current:()=>binding,acquire:vi.fn(),run:vi.fn()}
+  const client=new ClientInterface(vi.fn(),vi.fn(),()=>true,undefined,port,live)
+  const action=vi.spyOn(client,'run').mockResolvedValue('已切换')
+  const tab={name:'library.memory',area:'center'} as const
+  const words='然后切到经验记忆按钮'
+  const heard='然后切到惊艳记忆按钮'
+  let state:CommandView|undefined
+  let emit!:(e:object,tx?:CommandTranscriber)=>void
+  const desk=vi.fn()
+  const controller=new CommandController({
+    startCommand(req,send){
+      emit=(e,tx)=>send({...req,...e} as Parameters<typeof send>[0],tx)
+      return {ok:true,source:'cloud'}
+    }, stop:vi.fn(), cancel:vi.fn(),
+  },{run:desk,clientFocused:()=>true,dispose:vi.fn()},next=>{state=next},undefined,undefined,undefined,port,client)
+  try {
+    controller.microphone()
+    live.receive({serial:1,changed:['controls'],targets:[tab,tab]})
+    expect(client.visibleChoice(words)).toBeUndefined()
+    live.receive({serial:2,changed:['controls'],targets:[tab]})
+    expect(client.visibleChoice(words)).toBe(live.sequence)
+    const speak=(move:boolean)=>{
+      const tx:CommandTranscriber=signal=>new Promise(resolve=>signal.addEventListener('abort',()=>resolve(''),{once:true}))
+      tx.confirmChoice=async (text,_,accept)=>{
+        if (move) live.receive({serial:3,changed:['controls'],targets:[tab]})
+        return text===words && !!accept?.(heard)
+      }
+      for(let i=0;i<6;i++)emit({type:'level',level:.6})
+      emit({type:'partial',text:words})
+      emit({type:'utterance',text:words},tx)
+    }
+    speak(true)
+    await vi.waitFor(()=>expect(state?.speechHint).toMatch(/页面或任务已变化/))
+    expect(action).not.toHaveBeenCalled()
+    speak(false)
+    await vi.waitFor(()=>expect(action).toHaveBeenCalledTimes(1))
+    expect(action.mock.calls[0]![0]).toMatchObject({text:words,local:words,binding})
+    expect(state?.recognition).toBe('paired')
+    expect(desk).not.toHaveBeenCalled()
+    expect(port.run).not.toHaveBeenCalled()
+  } finally {controller.dispose()}
+})
+
 it('confirms both sidebars only with two visible toggles in the same scene', async () => {
   const live = new ClientLive()
   live.setActive(true)

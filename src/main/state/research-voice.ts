@@ -483,9 +483,9 @@ export class ResearchVoiceController {
           if (!used || this.capture !== capture || !this.currentActive(capture.active)) return Promise.resolve(undefined)
           return read.matchSearch!(device, hosted, signal)
         }
-        if (read.confirmChoice) consume.confirmChoice = (words, signal) => {
+        if (read.confirmChoice) consume.confirmChoice = (words, signal, visibleLabel) => {
           if (!used || this.capture !== capture || !this.currentActive(capture.active)) return Promise.resolve(false)
-          return read.confirmChoice!(words, signal)
+          return read.confirmChoice!(words, signal, visibleLabel)
         }
         consume.discard = () => {
           if (used) return

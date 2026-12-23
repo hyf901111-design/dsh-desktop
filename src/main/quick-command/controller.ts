@@ -21,7 +21,7 @@ import { matchesTopic, recentMeasure, tableSubjects } from './workspace-question
 import type { ClientInterface, InterfaceCommand } from './client-interface'
 import { pairedListTerms } from './interface-search'
 import { disputedTabSearch, namedTabSearch, publicTabPair } from './choice-sequence'
-import { confirmChoiceFirst, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, localPair, matchingDecision, pageReview, repeatedDecision, samePageRequest, type FixedNavigation } from './choice-confirmation'
+import { confirmChoiceFirst, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, librarySpelling, localPair, matchingDecision, pageReview, repeatedDecision, samePageRequest, type FixedNavigation } from './choice-confirmation'
 import { controlIntent, pairedControl, railDestination } from './interface-activation'
 import { choiceRevision } from './choice-revision'
 import { pointedChoice } from './interface-point'
@@ -458,10 +458,11 @@ export class CommandController {
     const form = transcribe?.confirmChoice && ((binding?.mode === 'scheduled' && fixedTaskFilters(local)) ||
       (binding?.mode === 'integrations' && !!fixedCategory(local)))
     const rail = railDestination(local)
+    const library = transcribe?.confirmChoice && binding?.mode === 'knowledge' ? librarySpelling(local) : undefined
     const boundChoice = form || rail || (transcribe?.confirmChoice && fixedSidebars(local))
     const reaffirmed = !!binding && !!observed && !observed.office && repeatedDecision(local)
     const scene = transcribe?.confirmChoice && binding && observed && !observed.office &&
-      (boundChoice || reaffirmed || publicTabPair(local) || reviewOnly && !focusedNavigation(local)) ? this.clientUI?.visibleChoice?.(local) : undefined
+      (boundChoice || library || reaffirmed || publicTabPair(local) || reviewOnly && !focusedNavigation(local)) ? this.clientUI?.visibleChoice?.(local) : undefined
     const route = transcribe?.confirmChoice && this.execution.control && !reviewOnly ? fixedNavigation(local) : undefined
     const mayConfirm = (transcribe?.confirmChoice || transcribe?.localRevision) && preferClient && this.clientUI && !observed?.office &&
       (!reviewOnly || scene !== undefined || focusedNavigation(local)) && !inspection && !initial?.following && queue.count === 1 && !this.task && !this.pending.length &&
@@ -494,7 +495,7 @@ export class CommandController {
           if (!mayConfirm) { transcribe.discard?.(); return '' }
           return await Promise.race([transcribe(reading), stopped]) === local ? localPair : ''
         }
-        if (mayConfirm) return await confirmChoiceFirst(transcribe,local,reading,stopped)
+        if (mayConfirm) return await confirmChoiceFirst(transcribe,local,reading,stopped,scene !== undefined ? library : undefined)
         const transcript = transcribe(reading)
         const check = transcribe.amountConflict && !inspection && !initial?.following &&
           (binding?.mode === 'research' || binding?.mode === 'spreadsheet') &&

@@ -136,7 +136,7 @@ export type CommandTranscriber = {
   (signal: AbortSignal): Promise<string | undefined>
   // Only corroborate the two complete readings of an already parsed
   // fixed UI choice. No audio or extra transcript leaves the main side.
-  confirmChoice?: (words: string, signal: AbortSignal) => Promise<boolean>
+  confirmChoice?: (words: string, signal: AbortSignal, visibleLabel?: (remote: string) => boolean) => Promise<boolean>
   // Only after a hosted final, for two complete readings of the same
   // single list search. The decoder cannot introduce a third candidate.
   // A short term revised during recognition may also be vetoed, never

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { senseFeatures } from '../src/main/state/mandarin-fbank'
 import { maxChoiceBytes, SirenReader } from '../src/main/state/siren-reader'
-import { fixedChoice, fixedNavigation, fixedTaskFilters } from '../src/main/quick-command/choice-confirmation'
+import { fixedChoice, fixedNavigation, fixedTaskFilters, librarySpelling } from '../src/main/quick-command/choice-confirmation'
 import { ChoiceAudio } from '../src/main/state/choice-audio'
 import { controlIntent, streamChoicePrefix } from '../src/main/quick-command/interface-activation'
 
@@ -426,6 +426,37 @@ describe('Siren early choice boundary', () => {
       turn.observe('remote','麻烦你选择 MC p')
       turn.push(Buffer.alloc(8200),8200)
       expect(await turn.confirm(reader,phrase,phrase,live),part).toBe(expected)
+    }
+  })
+
+  it('tolerates only an entire visible tab homophone after both complete local readings agree',async()=>{
+    const request='然后切到经验记忆按钮'
+    const changed='然后切到惊艳记忆按钮'
+    const tab=librarySpelling(request)!
+    expect(librarySpelling('请选择文件资料选项卡')?.('请选择闻见资料选项卡')).toBe(true)
+    for (const other of [changed,'然后切到经验记忆','点击应用标签','不要点击经验记忆标签','搜索经验记忆按钮',
+      request+'吗','他说'+request,request+'再搜索图像','先打开知识库'+request,'点击右边的经验记忆标签',
+    ]) expect(librarySpelling(other),other).toBeUndefined()
+    for (const [remote,local,other,grant,ok] of [
+      [[changed],request,request,true,true],
+      [['然后切到惊艳',changed],request,request+'。',true,true],
+      [[changed],request,request,false,false],
+      [[changed],request,changed,true,false],
+      [[changed],changed,request,true,false],
+      [['然后切到惊艳记忆'],request,request,true,false],
+      [['然后切到文件资料',changed],request,request,true,false],
+      [[changed+'算了'],request,request,true,false],
+      [[changed.replace('切到','别点')],request,request,true,false],
+      [[changed.replace('按钮','标签')],request,request,true,false],
+      [[changed.replace('记忆','记录')],request,request,true,false],
+      [[changed.replace('记忆','技艺')],request,request,true,false],
+    ] as const) {
+      const turn=new ChoiceAudio()
+      turn.push(Buffer.alloc(8000),8000)
+      turn.observe('local',local)
+      for (const part of remote) turn.observe('remote',part)
+      const reader={ready:true,decode:vi.fn(async()=>other),prepare:vi.fn(),dispose:vi.fn()}
+      expect(await turn.confirm(reader,request,request,live,grant?tab:undefined),remote.join('/')).toBe(ok)
     }
   })
 

@@ -468,9 +468,9 @@ export class CommandVoice {
         const match = await choice.matchSearch(reader, finalText, device, hosted, signal)
         return this.active() && !signal.aborted ? match : undefined
       }
-      read.confirmChoice = async (accepted, signal) => {
+      read.confirmChoice = async (accepted, signal, visibleLabel) => {
         if (signal.aborted || stream.closed || !this.active()) return false
-        const same = await choice.confirm(reader, finalText, accepted, signal)
+        const same = await choice.confirm(reader, finalText, accepted, signal, visibleLabel)
         return same && !stream.closed && !signal.aborted && this.active()
       }
     }

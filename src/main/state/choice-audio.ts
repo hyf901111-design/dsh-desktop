@@ -142,7 +142,7 @@ export class ChoiceAudio {
     return !this.blocked && !this.pendingLabel && this.retry !== 'pending' && !!this.local && preview.startsWith(this.local)
   }
 
-  async confirm(reader: CommandReader, final: string, accepted: string, signal: AbortSignal) {
+  async confirm(reader: CommandReader, final: string, accepted: string, signal: AbortSignal, visibleLabel?: (remote: string) => boolean) {
     const expected = words(final)
     const preview = prefixWords(final)
     if (
@@ -158,7 +158,8 @@ export class ChoiceAudio {
     const other = await pending
     if (!other || !this.matchesDevice(preview) || signal.aborted || words(other) !== expected) return false
     if (this.remote.length < 2) await this.waitForPrefix(signal)
-    return this.matchesDevice(preview) && !signal.aborted && this.remote.length >= 2 && preview.startsWith(this.remote)
+    return this.matchesDevice(preview) && !signal.aborted && this.remote.length >= 2 &&
+      (preview.startsWith(this.remote) || !!visibleLabel?.(this.remote))
   }
 
   async matchSearch(reader: CommandReader, final: string, device: string, hosted: string, signal: AbortSignal) {
