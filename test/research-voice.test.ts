@@ -1097,6 +1097,9 @@ describe('Siren choice corroboration', () => {
   it('keeps an abandoned selector local and requires a complete replacement with its own role', async () => {
     const change = '别弄应用了现在马上换去技能这个分类'
     const hold = '不要选已暂停请选全部'
+    const rejected = '不要选已开启'
+    const merged = rejected + '悬疑'
+    const replacement = rejected + '选已暂停标签'
     for (const [mode, text, other, partials, expected] of [
       ['integrations', change, '别弄应用了，现在马上换去技能这个分类。', ['别弄应用了'], '技能'],
       ['knowledge', '先不要点经验记忆了还是切回文件资料页签', '先不要点经验记忆了，还是切回文件资料页签', [], '文件资料'],
@@ -1105,6 +1108,19 @@ describe('Siren choice corroboration', () => {
       ['scheduled', hold, hold, ['不要选已暂停暂', '不要选已暂停暂时'], ''],
       ['scheduled', hold, hold, ['不要选已暂停暂', '不要选已完成'], ''],
       ['scheduled', hold, hold, ['不要选已暂停暂', '不要选已暂停停'], ''],
+      ['scheduled', replacement, replacement, [rejected,merged,merged+'暂',merged+'选已暂停标',replacement.slice(0,-1)], '已暂停'],
+      ['scheduled', '别点已完成选已开启', '别点已完成，选已开启。', ['别点已完成悬疑开'], '已开启'],
+      ['scheduled', replacement, replacement, [merged+'完成',merged+'选已暂停'], ''],
+      ['scheduled', replacement, replacement, [merged+'完',merged+'选已暂停'], ''],
+      ['scheduled', replacement, replacement, [merged+'暂',merged+'暂停'], ''],
+      ['scheduled', replacement, replacement, [merged+'暂时'], ''],
+      ['scheduled', replacement, replacement, [merged+'别动'], ''],
+      ['scheduled', replacement, merged+'暂停标签', [merged+'暂'], ''],
+      ['scheduled', merged+'暂停标签', replacement, [merged+'暂'], ''],
+      ['scheduled', replacement, replacement.replace('已暂停','已完成'), [merged+'暂'], ''],
+      ['scheduled', replacement, replacement, [merged+'开'], ''],
+      ['scheduled', replacement, replacement, ['不要选已完成悬疑暂'], ''],
+      ['integrations', replacement, replacement, [merged+'暂'], ''],
       ['scheduled', '不要点已暂停改选已完成分类', '不要点已暂停改选已完成分类', [], ''],
       ['knowledge', '先别选文件资料分类请选经验记忆', '先别选文件资料分类请选经验记忆', [], ''],
       ['integrations', change, change.replace('应用','插件'), [], ''],

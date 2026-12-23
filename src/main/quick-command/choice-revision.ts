@@ -202,6 +202,24 @@ export function choiceRevision(text: string) {
   }
 }
 
+// In a device preview 选已 can momentarily become 悬疑 and then be
+// repeated literally. Only hold this transition between different status
+// labels. Never swallow a bare 暂停, a complete objection or a final.
+const mergedStatus = new RegExp('^((?:先)?(?:别|不要)' + action + option + ')悬疑(?:(选已)(.{0,6})|(.?))$', 'u')
+export function mergedStatusPrefix(part: string) {
+  if (part.length > 64 || !part.includes('悬疑')) return
+  const match = mergedStatus.exec(part)
+  if (!match) return
+  const old = labels.get(match[2]!)
+  if (old?.page !== 'scheduled') return
+  const fragment = '已' + (match[3] ? match[4] : match[5])
+  for (const next of Object.values(interfaceFields.status)) {
+    if (next === old.value || !next.startsWith('已')) continue
+    if (['标签页','选项卡','页签','按钮'].some(suffix => (next + suffix).startsWith(fragment)))
+      return match[1] + '选' + fragment
+  }
+}
+
 // The preview may repeat a first syllable just as it starts a long
 // public name. This supplies a constraint only. A later preview must
 // restore that entire label before the two finals can be checked.

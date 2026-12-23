@@ -1,5 +1,5 @@
 import { maxChoiceBytes, type CommandReader } from './siren-reader'
-import { choiceRevision, devicePreview, droppedPublicSuffix, overlappingRevision, overlappingRequest, restoredRequest, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
+import { choiceRevision, devicePreview, droppedPublicSuffix, mergedStatusPrefix, overlappingRevision, overlappingRequest, restoredRequest, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
 import { disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
 
@@ -63,6 +63,12 @@ export class ChoiceAudio {
         if (this.pendingLabel || (this.retry && (this.retry !== 'pending' || this.requestStem !== stem))) return this.block()
         this.local = this.requestStem = stem
         this.retry = 'pending'
+        return
+      }
+      const status = mergedStatusPrefix(part)
+      if (status) {
+        if (!status.startsWith(this.local) || (this.pendingLabel && !status.startsWith(this.pendingLabel))) return this.block()
+        this.pendingLabel = status
         return
       }
       const merged = overlappingRevision(part)

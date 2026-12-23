@@ -12,6 +12,24 @@ const means = new Float32Array(560)
 const scale = new Float32Array(560).fill(1)
 const live = new AbortController().signal
 
+it('only a subsequent literal device preview releases a merged status change',async()=>{
+  const stem='别选已暂停'
+  const final=stem+'选已完成标签'
+  for(const [restore,remote,accept] of [
+    ['', '', false],[stem+'选已','',false],[stem+'选已完','',true],
+    [final,stem+'悬疑完',false],[final,stem+'选已开启',false],[final,stem+'选已完',true],
+  ] as const){
+    const turn=new ChoiceAudio()
+    const reader={ready:true,prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>final)}
+    turn.push(Buffer.alloc(3200),3200)
+    for(const p of [stem,stem+'悬疑',stem+'悬疑完'])turn.observe('local',p)
+    if(restore)turn.observe('local',restore)
+    if(remote)turn.observe('remote',remote)
+    expect(await turn.revise(reader,final,live)).toBe(accept?'点击已完成标签':undefined)
+    expect(reader.decode).toHaveBeenCalledTimes(Number(accept))
+  }
+})
+
 describe('Siren numeric veto', () => {
   it.each([
     ['把数量改成52吧快点','把数量改成五百二十八，快点。',true],
