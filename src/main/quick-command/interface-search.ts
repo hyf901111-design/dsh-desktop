@@ -180,8 +180,8 @@ export function checkedSearch(
 
 // A late third reading can break a tie on one *literal* in a list.
 // It cannot add an action, change the field or select a result row.
-export function disputedListSearch(device: string, hosted: string) {
-  if (device === hosted || device.length > 48 || hosted.length > 48 || !/搜|查找/u.test(device)) return
+export function pairedListTerms(device: string, hosted: string) {
+  if (device.length > 48 || hosted.length > 48 || !/搜|查找/u.test(device)) return
   const parse = (raw: string) => {
     const words = raw.replace(/ /gu, '').replace(/[。.]$/u, '')
     const hit = /^((?:帮我|请你?|给我|先|再){0,2}(?:搜索|搜一搜|搜|查找)(?:一下|下)?)(\p{Script=Han}{2,12})$/u.exec(words)
@@ -192,6 +192,11 @@ export function disputedListSearch(device: string, hosted: string) {
     return { prefix: hit[1], term }
   }
   const a = parse(device), b = parse(hosted)
-  if (a && b && a.prefix === b.prefix && a.term.length === b.term.length && a.term !== b.term)
+  if (a && b && a.prefix === b.prefix && a.term.length === b.term.length)
     return {device: a.term, hosted: b.term}
+}
+
+export function disputedListSearch(device: string, hosted: string) {
+  const terms = pairedListTerms(device, hosted)
+  if (terms && terms.device !== terms.hosted) return terms
 }

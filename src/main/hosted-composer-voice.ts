@@ -139,7 +139,9 @@ export type CommandTranscriber = {
   confirmChoice?: (words: string, signal: AbortSignal) => Promise<boolean>
   // Only after a hosted final, for two complete readings of the same
   // single list search. The decoder cannot introduce a third candidate.
-  matchSearch?: (device: string, hosted: string, signal: AbortSignal) => Promise<'device' | 'hosted' | undefined>
+  // A short term revised during recognition may also be vetoed, never
+  // replaced, when the extra reading confirms the abandoned prefix.
+  matchSearch?: (device: string, hosted: string, signal: AbortSignal) => Promise<'device' | 'hosted' | 'conflict' | undefined>
   // A local reading may veto a disputed final quantity. It cannot supply
   // text, an amount, or an alternative to the normal hosted confirmation.
   amountConflict?: (signal: AbortSignal) => Promise<boolean>

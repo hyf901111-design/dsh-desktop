@@ -1,6 +1,7 @@
 import { maxChoiceBytes, type CommandReader } from './siren-reader'
 import { choiceRevision, devicePreview, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
+import { disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
 
 // An unqualified final 八 can be the particle 吧. Compare only an
 // isolated operand after an edit verb. A digit-by-digit reading is useful
@@ -156,8 +157,24 @@ export class ChoiceAudio {
 
   async matchSearch(reader: CommandReader, final: string, device: string, hosted: string, signal: AbortSignal) {
     const a = words(device), b = words(hosted)
-    if (!reader.ready || this.blocked || this.retry || this.pendingLabel || signal.aborted || !this.frames.length || a === b ||
-        !this.local || !a.startsWith(this.local) || words(final) !== a ||
+    if (!reader.ready || signal.aborted || !this.frames.length || words(final) !== a) return
+    // Identical finals normally have no extra cost. A rolled-back
+    // hosted prefix *inside* a short literal can be checked only to
+    // abstain. Neither the partial nor the decoder may supply a value.
+    if (a === b) {
+      if (!this.blocked || !this.remote || a.startsWith(this.remote)) return
+      const terms = pairedListTerms(device, hosted)
+      if (!terms || terms.device.length > 4 || this.remote.length <= a.length - terms.device.length ||
+          this.remote.length > a.length) return
+      const pcm = Buffer.concat(this.frames)
+      this.frames = []
+      const other = await reader.decode(pcm, signal)
+      if (other && !signal.aborted && words(other).startsWith(this.remote) && disputedListSearch(device, other))
+        return 'conflict' as const
+      return
+    }
+    if (this.blocked || this.retry || this.pendingLabel ||
+        !this.local || !a.startsWith(this.local) ||
         this.remote.length < 2 || !b.startsWith(this.remote)) return
     const pending = reader.decode(Buffer.concat(this.frames), signal)
     this.frames = []

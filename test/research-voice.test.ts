@@ -839,6 +839,39 @@ describe('Siren choice corroboration', () => {
     f.panel.dispose()
   })
 
+  it.each([
+    ['帮我搜何', '帮我搜何验', true, 1],
+    ['帮我搜何', '帮我搜河岸', false, 1],
+    ['帮我搜荷页', '帮我搜荷页', true, 1],
+    ['帮我搜何', '帮我搜何', false, 1],
+    ['帮我搜何', '帮我搜何验吗', false, 1],
+    ['帮我搜何', '帮我搜何验然后点第一项', false, 1],
+    ['帮我搜何', '帮我搜荷叶', false, 1],
+    ['帮我搜荷', '帮我搜何验', false, 0],
+    ['帮我', '帮我搜何验', false, 0],
+  ] as const)('vetoes a revised short search only when a separate local reading backs its abandoned spelling %s / %s',
+    async (partial, other, veto, decodes) => {
+      const {f,say,reader,run,editor,control}=pairedCapture(async()=>other)
+      try {
+        const final='帮我搜荷叶'
+        const first=say(final,[])
+        await vi.waitFor(()=>expect(first.finished).toBe(true))
+        first.receive({type:'partial',text:partial})
+        first.receive({type:'partial',text:final})
+        expect(reader.decode).not.toHaveBeenCalled()
+        first.receive({type:'final',text:final+'。'})
+        if (veto) {
+          await vi.waitFor(()=>expect(f.draw.mock.lastCall?.[0]?.speechHint).toContain('关键词'))
+          expect(run).not.toHaveBeenCalled()
+        } else {
+          await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+          expect(run.mock.lastCall?.[0].searchWitness).toBeUndefined()
+        }
+        expect(reader.decode).toHaveBeenCalledTimes(decodes)
+        for (const action of [editor,control,f.run]) expect(action).not.toHaveBeenCalled()
+      } finally { f.panel.dispose() }
+    })
+
   it.each(['same','hidden','changed','otherVerb','differentOption','differentTerm'])('resolves only the word after an unchanged named list tab: %s',async reason=>{
     let version = reason==='hidden'?undefined:11
     const label='替我点击已暂停按钮'

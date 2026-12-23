@@ -19,7 +19,7 @@ import { preservesOtherFields } from './workspace-fields'
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
 import type { ClientInterface, InterfaceCommand } from './client-interface'
-import { disputedListSearch } from './interface-search'
+import { pairedListTerms } from './interface-search'
 import { disputedTabSearch, namedTabSearch, publicTabPair } from './choice-sequence'
 import { confirmChoiceFirst, fixedChoice, fixedNavigation, fixedTaskFilters, localPair, pageReview, samePageRequest, type FixedNavigation } from './choice-confirmation'
 import { controlIntent, pairedControl, railDestination } from './interface-activation'
@@ -477,6 +477,7 @@ export class CommandController {
       this.execution.clientFocused?.() && !this.task && !this.pending.length && this.view.turn === turn &&
       queue.count === 1 && failureRevision === this.failureRevision && revision === this.previewRevision
     let searchWitness: string | undefined
+    let disputedQuery = false
     let disputedAmount = false
     const result = queue.lanes.shift()!.then(async () => {
       if (reading.aborted || this.disposed) { transcribe?.discard?.(); return }
@@ -502,11 +503,12 @@ export class CommandController {
           return ''
         }
         if (hosted && transcribe.matchSearch && !reading.aborted && /搜|查找/u.test(local) && mayCheckQuery()) {
-          const terms = namedTab ? disputedTabSearch(local,hosted) : disputedListSearch(local,hosted)
+          const terms = namedTab ? disputedTabSearch(local,hosted) : pairedListTerms(local,hosted)
           if (terms && !interfaceVeto(local) && !interfaceVeto(hosted) &&
               !protectedInterfaceRead(local) && !protectedInterfaceRead(hosted)) {
             const matched = await Promise.race([transcribe.matchSearch(local,hosted,reading).catch(() => undefined), stopped])
-            if (matched && !reading.aborted && mayCheckQuery()) searchWitness = terms[matched]
+            if (matched === 'conflict') disputedQuery = true
+            else if (matched && terms.device !== terms.hosted && !reading.aborted && mayCheckQuery()) searchWitness = terms[matched]
           }
         }
         return hosted
@@ -529,6 +531,12 @@ export class CommandController {
         return
       }
       clearTimeout(timeout)
+      if (disputedQuery) {
+        this.execution.clearContext?.()
+        this.failureRevision++
+        if (revision === this.previewRevision) this.displaySpeech('', '没听清关键词，已保留原搜索。请再说一遍', 2200)
+        return
+      }
       if (disputedAmount) {
         this.unconfirmedEdit(local, mode)
         this.failureRevision++
