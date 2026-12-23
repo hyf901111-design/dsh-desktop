@@ -367,6 +367,70 @@ it('requires two matching polite requests for a visible fixed choice, including 
   } finally {await page.close()}
 })
 
+it('searches inside a named category or task status only for two complete directed requests', async () => {
+  const {page,run,state,probe,navigate,interpret,ui} = await fixture('integrations')
+  try {
+    const phrase='你能在技能分类里帮我查查排版吗'
+    const final=phrase+'？'
+    for(const other of [
+      phrase.replace('技能','应用'),phrase.replace('排版','排班'),phrase+'然后安装',phrase.replace('帮我','教我'),
+      '他说'+phrase,phrase+'，不用切换',phrase.replace('查查','启用'),'技能分类，搜排版',
+    ]) await expect(run(final,other),other).rejects.toThrow()
+    await expect(run(final,phrase,Date.now(),true)).rejects.toThrow()
+    await expect(ui.run({text:phrase},new AbortController().signal,vi.fn())).rejects.toThrow()
+    await expect(run('技能分类收排版')).rejects.toThrow()
+    await expect(run('帮我在已完成的任务里搜晚报')).rejects.toThrow()
+    for(const text of [
+      '能在技能分类里面搜索历史吗？','在插件分类里查查有哪些','应用分类搜年度数据然后删除',
+      '技能分类查一下版本','在技能分类里搜一下晚报先别动','在技能分类里搜一下口令再安装',
+      '在技能分类里搜一下排版怎么办','在插件分类里帮我查查是否可用',
+      '在应用分类里搜公报这句话','MCP分类查查数量','技能分类里找找权限','插件分类搜价格',
+      '在应用分类里收集资料','你能在技能分类里搜一下工作日吗，算了','在技能分类里搜一下晚报才对',
+    ]) {
+      await run(text).catch(()=>undefined)
+      expect(probe.mock.calls.some(([r])=>r.change),text).toBe(false)
+    }
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    await run(final,phrase)
+    expect((await probe({})).selected?.category).toBe('skills')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('排版')
+    await run('应用分类，搜展厅。','应用分类收展厅')
+    expect((await probe({})).selected?.category).toBe('apps')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('展厅')
+    expect(await run('你在技能分类里找找翻译，看看有哪些。','你在技能分类里找找翻译看看有哪些')).toContain('中英翻译')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+    expect(navigate).not.toHaveBeenCalled()
+    expect(interpret).not.toHaveBeenCalled()
+  } finally {await page.close()}
+  const tasks=await fixture()
+  try {
+    await tasks.run('把类型切到全局任务')
+    await tasks.run('麻烦在已完成的任务里搜索清点')
+    expect((await tasks.probe({})).selected).toMatchObject({status:'completed',type:'global'})
+    expect(await tasks.page.locator('.st-search input').inputValue()).toBe('清点')
+    expect(await tasks.state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await tasks.page.close()}
+})
+
+it('allows an explicit search inside the mounted files view without changing knowledge sections',async()=>{
+  const {page,run,probe,state,navigate} = await fixture('knowledge')
+  try {
+    const text='您可以在文件资料这个标签里搜一下预算吗'
+    await expect(run(text,text.replace('预算','预览'))).rejects.toThrow()
+    await expect(run(text,text.replace('文件资料','经验记忆'))).rejects.toThrow()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    await run(text+'？',text)
+    expect((await probe({})).selected?.library).toBe('files')
+    expect(await page.locator('.knowledge-search input').inputValue()).toBe('预算')
+    expect(probe.mock.calls.filter(([r])=>r.change).map(([r])=>r.change?.field)).toEqual(['search'])
+    await run('点击经验记忆标签')
+    await expect(run(text+'？',text)).rejects.toThrow()
+    expect((await probe({})).selected?.library).toBe('memory')
+    expect(navigate.mock.calls).toHaveLength(1)
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
 it('resolves a named option before a search and requires the full literal in both readings', async () => {
   const { page, run, probe, state } = await fixture()
   try {

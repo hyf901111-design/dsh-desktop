@@ -461,7 +461,7 @@ export function batchWitness(steps: InterfaceChange[], before: InterfaceSnapshot
     verified.add(step)
     return (
       !view.busy &&
-      (['category', 'type', 'status'] as const).every(
+      (['category', 'type', 'status', 'library'] as const).every(
         (field) => steps.some((s) => s.field === field) || view.selected?.[field] === before.selected?.[field],
       ) &&
       Array.from(verified).every((want) =>

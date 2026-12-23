@@ -344,7 +344,7 @@ export class ClientInterface {
       if(this.port && !sameBinding(request.binding,this.port.current()))throw Error(blocked)
       const {go,change,alternative,report}=sequence
       let query=sequence.query
-      const surface=go?destination(go):change.field==='category'?'integrations':'scheduled'
+      const surface=go?destination(go):change.field==='category'?'integrations':change.field==='library'?'knowledge':'scheduled'
       if(!go && initial.surface!==surface)throw Error(blocked)
       // Disputed literals stay on the original page. Revalidate its token
       // before executing either option, never choose by pronunciation.
@@ -363,7 +363,11 @@ export class ClientInterface {
           query=searchWitness
         }
       }
-      const batch:InterfaceChange[]=[change]
+      // Knowledge search is available only in the mounted file list.
+      // Do not change sections to discover whether an input exists.
+      const files = !go && change.field==='library'
+      if(files && (change.value!=='files' || initial.selected?.library!=='files' || !query))throw Error(blocked)
+      const batch:InterfaceChange[]=files?[]:[change]
       if(query!==undefined)batch.push({field:'search',value:query})
       const steps:InterfaceStep[]=go&&(surface!==initial.surface||sequence.rail)?[{go},...batch]:batch
       fieldScope(initial,steps)

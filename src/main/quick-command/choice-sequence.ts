@@ -81,6 +81,7 @@ function leftShortcut(text: string) {
 }
 
 export function sequenceCandidate(raw: string) {
+  if (searchWithin(raw)) return true
   if (raw.length > 160 || !select.test(raw)) return false
   if (leftShortcut(raw)) return true
   const s = raw.replace(/\s+/gu, '')
@@ -217,6 +218,34 @@ function clearPoliteQuery(term?: string) {
     !/[呀么嘛啊]$|是不是|可以|会不会|能不能|怎样|多久|好不好|行不行|不对|等下|算了|删除|发送|什么意思|啥|这句|命令|指令|的时候|以后|的话|说了|刚才|还要|同时|顺便|下载|上传|提交|修改|确认|请问/u.test(term)
 }
 
+// An explicit search inside a named tab can require two controls.
+// Keep the scope separate from user data, even without punctuation.
+// A bare inquiry about a tab, its state or its search feature is inert.
+function searchWithin(raw: string) {
+  if (raw.length > 82 || /[\r\n]/u.test(raw) || !/搜|收|检索|查查|查找|找找|查一下/u.test(raw)) return
+  const input = raw.trim().replace(/[。！!]$/u,'')
+    .replace(/m *c *p *(?=(?:这|那)?(?:个)?(?:分类|标签|选项|页签))/iu,'MCP')
+  const match = /^((?:请你?|麻烦你?|劳驾|先|再|然后|你|您)?(能不能|可不可以|能否|能|可以)?(?:帮我|给我|替我)?)(在)?(插件|MCP|应用|技能|已完成|已开启|已暂停|全部|文件资料)(?:这|那)?(?:个|一)?(分类|类别|类|标签页?|页签|选项卡?|的?任务)(里(?:面)?|中|内|下)?[，,]?(帮我|给我|替我)?(搜索|搜一搜|搜搜|搜|收|查找|查查|检索|找找|查一下)(一?下)?[，,]?(.+)$/u.exec(input)
+  if (!match) return
+  const [,intro,modal,at,label,role,where,help,verb,modifier,tail] = match
+  const fail = {blocked:true} as const
+  const field = label === '文件资料' ? 'library' :
+    Object.values<string>(interfaceFields.status).includes(label!) ? 'status' : 'category'
+  const value = Object.entries(interfaceFields[field]).find(([,v]) => v === label)?.[0]
+  if (!value || (role!.endsWith('类') && field !== 'category') || (role!.endsWith('任务') && field !== 'status') ||
+      (at && !where) || (modal && !at) || (modal && !help && !/帮我|给我|替我/u.test(intro!) && !modifier)) return fail
+  const answer = /[，,]?(?:再)?(?:看看有哪些|告诉我有哪些|看看有几条|报一下数量)$/u.exec(tail!)
+  const term = answer ? tail!.slice(0,answer.index) : modal ? tail!.replace(/吗[?？]?$/u,'').replace(/[?？]$/u,'') : tail!
+  const commentary = /(?:才对|对吧|才行|嘛|行吗|才好|来着|怎么样|就对了|的时候|以后|之后|之类|的意思|该不该|会怎样|这件事|这条命令|能做到|会发生)/u
+  if ((answer && (modal || field==='library')) || !plainListTerm(term) || !clearPoliteQuery(term) ||
+      extra.test(term) || commentary.test(term) ||
+      /^(?:到|出来|一?下|索|起|藏|集|录)|功能|历史|支持|可用|能用|得到|结果|条件|文件名|不用|别|拿掉|字段|选项|要求|这个词|吗|呢|停一下|先不|操作|一下子/u.test(term)) return fail
+  const change={field,value} as InterfaceChange
+  const report: Sequence['report'] = answer ? (answer[0].endsWith('哪些') ? 'names' : 'count') : undefined
+  const key = [intro,at,label,role,where,help,verb==='收'?'搜':verb,modifier,term,report].join('|')
+  return {blocked:false,key,verb,change,query:term,report} as const
+}
+
 function politeSwitch(raw: string) {
   if (raw.length > 90 || /[\r\n]/u.test(raw) || !courtesy.test(raw)) return
   const text = raw.replace(courtesy, '').replace(/[?？。！!]$/u, '')
@@ -261,6 +290,14 @@ export function disputedTabSearch(device: string, hosted: string) {
 // Undefined means the ordinary planner owns this phrase. Once either
 // transcript describes a sequence, never drop back to a partial plan.
 export function choiceSequence(text: string, local?: string): Sequence | undefined {
+  const inside = searchWithin(text)
+  const witness = local ? searchWithin(local) : undefined
+  if (inside || witness) {
+    if (!inside || !witness || inside.blocked || witness.blocked || inside.key !== witness.key ||
+        (inside.verb === '收' && witness.verb === '收'))
+      throw Error('没有确认要搜索的分类和原词，已保留当前列表')
+    return {change:inside.change,query:inside.query,report:inside.report}
+  }
   const rail = leftShortcut(text)
   const otherRail = local === undefined ? rail : leftShortcut(local)
   if (rail || otherRail) {
