@@ -486,6 +486,7 @@ test('holds both labels of a spoken change of mind as a native veto until local 
   for (const [i, phrase] of [
     '不要选已暂停，选已开启标签', '先别点技能我要点的是应用', '点文件资料不对改点经验记忆标签',
     '不是插件请点技能这个选项', '点文件资料不对改点经验记忆标签算了',
+    '不是技能，我想要的是应用那个分类', '不是已暂停我要的是已完成标签', '不是插件我要的是技能分类算了',
   ].entries()) {
     const id = 'command-cloud-revision-'+i
     native.start(id,'zh-CN')

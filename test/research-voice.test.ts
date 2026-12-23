@@ -908,6 +908,41 @@ describe('Siren choice corroboration', () => {
     }
   })
 
+  it('binds a corrected preference to two distinct names and an explicit control on the active list',async()=>{
+    const head='不是技能', wanted=head+'我要的是应用那个分类'
+    for(const [phrase,second,preview,page,expected] of [
+      [wanted,wanted,head+'我要是','integrations','应用'],
+      ['不是已完成我想要的是已开启这个选项','不是已完成，我想要的是已开启这个选项。','不是已完成我想要','scheduled','已开启'],
+      [wanted,wanted,head+'我要停','integrations',''],
+      [wanted,wanted,head+'我要的是插件','integrations',''],
+      [wanted,wanted,head,'knowledge',''],
+      [wanted,wanted.replace('应用','插件'),head,'integrations',''],
+      [wanted,wanted.replace('的是','是'),head,'integrations',''],
+      ...['不是技能我要的是应用', '不是技能我要的是技能那个分类', '不是技能我要的是已完成标签',
+        '不是技能我要的是应用那个分类吗','不是应用我要的是插件的安装按钮',
+        '不是全部我要的是已完成分类', '同事说不是技能我要的是应用这个分类', wanted+'算了'].map(p=>
+        [p,p,p,p.includes('已完成')?'scheduled':'integrations',''] as const),
+    ] as const) {
+      const {f,run,binding,control,editor}=pairedCapture(async()=>second)
+      binding.mode=page
+      startPhrase(f,preview===head+'我要是' ? head+'我要的' : preview)
+      for(const text of [preview,phrase])f.emit({type:'partial',text})
+      f.emit({type:'command-reset',witness:phrase,peer:'',reviewTail:Buffer.alloc(4200)})
+      f.emit({type:'state',state:'transcribing'})
+      f.emit({type:'utterance',text:phrase})
+      if(expected) {
+        await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:500})
+        expect(run.mock.lastCall?.[0]).toMatchObject({text:'点击'+expected+'标签',readOnly:false})
+      } else {
+        await new Promise(resolve=>setTimeout(resolve,20))
+        expect(run,phrase).not.toHaveBeenCalled()
+      }
+      expect(f.turns.every(t=>!t.frames.length && !t.finished)).toBe(true)
+      for(const other of [control,editor,f.run])expect(other).not.toHaveBeenCalled()
+      f.panel.dispose()
+    }
+  })
+
   it('rejects a dropped objection, a wrong page, conflicting labels or a later retraction on either local pass', async () => {
     const full = '不要选已暂停，选已完成标签'
     for (const [witness, peer, final, other, partial = witness] of [

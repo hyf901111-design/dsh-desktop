@@ -38,12 +38,19 @@ export function devicePreview(text: string) {
 const option = '([\\p{Script=Han}a-z]{2,5}?)(?:的?(?:这个|那个)?(?:标签页?|选项卡?|按钮|分类|页签))?'
 const action = '(?:点击|点|选择|选中|选)(?:一下|下)?'
 const selectionPreview = new RegExp('^((?:先)?(?:不要|别)' + action + option + ')请请?选择', 'u')
+const preferencePreview = new RegExp('^(不是' + option + '我想?要)是$', 'u')
+const preference = /^不是([\p{Script=Han}a-z]{2,5})我想?要的是([\p{Script=Han}a-z]{2,5}?)(?:这个|那个)?(标签页?|选项卡?|分类|页签)$/u
 
 // A single device can expand 请选 to 请选择 and back while it hears
 // the new label. This key is only for monotonic interim evidence, never
 // for the native veto, remote prefix or either completed transcript.
 export function revisionPrefix(text: string) {
-  if (!text.includes('请选择') || text.length > 64) return text
+  if (text.length > 64) return text
+  // An unfinished 我要的 may temporarily read 我要是. Never rewrite
+  // a named replacement or a completed sentence containing 要是.
+  const short = preferencePreview.exec(text)
+  if (short && labels.has(short[2]!.toLowerCase())) return short[1] + '的是'
+  if (!text.includes('请选择')) return text
   const hit = selectionPreview.exec(text)
   return hit && labels.has(hit[2]!.toLowerCase()) ? hit[1] + '请选' + text.slice(hit[0].length) : text
 }
@@ -63,6 +70,15 @@ export function choiceRevision(text: string) {
   if (text.length > 64 || !/别|不|说错了|口误/u.test(text)) return
   const words = revisionWords(text)
   const body = words.replace(/^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我|先(?=点|选)){0,3}/u, '')
+  const wanted = preference.exec(body)
+  if (wanted) {
+    const old = labels.get(wanted[1]!)
+    const next = labels.get(wanted[2]!)
+    if (old && next && old !== next && old.page === next.page &&
+        (wanted[3] !== '分类' || next.page === 'integrations'))
+      return { words, page: next.page, request: '点击' + next.value + '标签' }
+    return
+  }
   for (const pattern of alternatives) {
     const match = pattern.exec(body)
     if (!match) continue
