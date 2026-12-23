@@ -225,10 +225,20 @@ function searchWithin(raw: string) {
   if (raw.length > 82 || /[\r\n]/u.test(raw) || !/搜|收|检索|查查|查找|找找|查一下/u.test(raw)) return
   const input = raw.trim().replace(/[。！!]$/u,'')
     .replace(/m *c *p *(?=(?:这|那)?(?:个)?(?:分类|标签|选项|页签))/iu,'MCP')
-  const match = /^((?:请你?|麻烦你?|劳驾|先|再|然后|你|您)?(能不能|可不可以|能否|能|可以)?(?:帮我|给我|替我)?)(在)?(插件|MCP|应用|技能|已完成|已开启|已暂停|全部|文件资料)(?:这|那)?(?:个|一)?(分类|类别|类|标签页?|页签|选项卡?|的?任务)(里(?:面)?|中|内|下)?[，,]?(帮我|给我|替我)?(搜索|搜一搜|搜搜|搜|收|查找|查查|检索|找找|查一下)(一?下)?[，,]?(.+)$/u.exec(input)
+  const match = /^((?:请你?|麻烦你?|劳驾|先|再|然后|你|您)?(能不能|可不可以|能否|能|可以)?(?:帮我|给我|替我)?)(在)?(插件|MCP|应用|技能|已完成|已开启|已暂停|全部|文件资料)(?:这|那)?(?:个|一)?(分类|类别|类|标签页?|页签|选项卡?|的?任务)(里(?:面)?|中|内|下)?[，,]?(帮我|给我|替我)?(.+)$/u.exec(input)
   if (!match) return
-  const [,intro,modal,at,label,role,where,help,verb,modifier,tail] = match
+  const [,intro,modal,at,label,role,where,help,request] = match
   const fail = {blocked:true} as const
+  // Separate the operation from its value before matching the shorter
+  // verb 搜索. Never put an assignment verb into the user's search field.
+  const assigning = /^(?:把|将)?搜索(?:词|关键[词字]|框(?:里|中)?的?(?:内容|文字|字|关键[词字]))/u.exec(request!)
+  const operation = assigning
+    ? /^(改成|改为|换成|换为|设为|设置为)[，,]?(.+)$/u.exec(request!.slice(assigning[0].length))
+    : /^(搜索|搜一搜|搜搜|搜|收|查找|查查|检索|找找|查一下)(一?下)?[，,]?(.+)$/u.exec(request!)
+  if (!operation) return assigning ? fail : undefined
+  const verb = (assigning?.[0] ?? '') + operation[1]!
+  const modifier = assigning ? undefined : operation[2]
+  const tail = operation.at(-1)!
   const field = label === '文件资料' ? 'library' :
     Object.values<string>(interfaceFields.status).includes(label!) ? 'status' : 'category'
   const value = Object.entries(interfaceFields[field]).find(([,v]) => v === label)?.[0]

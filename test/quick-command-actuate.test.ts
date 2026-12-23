@@ -396,6 +396,26 @@ it('shows a requested public tab without interpreting questions, row attributes 
   } finally {await library.page.close()}
 })
 
+it('binds an explicitly assigned search term to its named tab and checks the whole operation before switching',async()=>{
+  const {run,page,probe,state}=await fixture('integrations')
+  const text='在应用分类里把搜索词换成展厅'
+  try {
+    for(const other of [
+      text.replace('应用','插件'),text.replace('展厅','展品'),text.replace('换成','删除'),text+'吗',
+      text+'再安装',text+'先别动',text+'并且把名字改为大会',text+'还是算了',text.replace('把搜索词换成','搜'),
+    ]) await expect(run(text,other),other).rejects.toThrow()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    await run('在应用分类里，把搜索词换成展厅。',text)
+    expect((await probe({})).selected?.category).toBe('apps')
+    const field=page.locator('.ig-search input[name=query]')
+    expect(await field.inputValue()).toBe('展厅')
+    await run('技能分类下把搜索框里的内容改成翻译')
+    expect((await probe({})).selected?.category).toBe('skills')
+    expect(await field.inputValue()).toBe('翻译')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
 it('searches inside a named category or task status only for two complete directed requests', async () => {
   const {page,run,state,probe,navigate,interpret,ui} = await fixture('integrations')
   try {
