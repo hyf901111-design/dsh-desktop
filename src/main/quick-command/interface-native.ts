@@ -1,7 +1,7 @@
 import { fileInquiry, fileProjection, projectionCandidate, projectionReply } from './interface-projection'
 import {mentionsNameTest,namePredicate} from './name-predicate'
 import {noDependency} from './result-context'
-import { fileNameFilter } from './name-filter'
+import { fileNameFilter, fileSearchComplement } from './name-filter'
 import { batchCandidate, libraryBatch, constrainedFiles } from './interface-batch'
 import { canvasIntent } from './canvas-intent'
 import { unsupportedFileSource, beginsAssignment, formCandidate, formFilter, knowledgeFormPreview, retainedSortUndo, undoSortField, viewForm } from './interface-form'
@@ -380,6 +380,8 @@ async function files(lease:WorkLease,command:InterfaceCommand,signal:AbortSignal
       plan.query=matches[0]!
     }
   }
+  if(plan!=='undo' && plan.query?.startsWith('出') && isDeepStrictEqual(plan,{...before.filter,query:plan.query}))
+    plan = {...plan,query:await fileSearchComplement(command,before,plan.query,read)}
   const undoing=plan==='undo'
   if(plan==='undo'){
     const previous=history.last

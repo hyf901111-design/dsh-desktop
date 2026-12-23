@@ -495,6 +495,20 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     const run = (text: string, local = text) => ui.run({ text, local, binding }, new AbortController().signal, vi.fn())
     expect(await run('现在这些文件有多少份？')).toContain('共 72 个文件')
     const currentSearch=page.locator('.knowledge-search input')
+    await run('嘿，搭档，帮我把文件资料里搜出远航就行。','嘿搭档帮我把文件资料里搜出远航就行')
+    expect(await currentSearch.inputValue()).toBe('远航')
+    await run('清空搜索框')
+    for(const [text,term] of [
+      ['帮我在文件资料里搜出清单就好','清单'],
+      ['在文件资料里搜出差清单就行','出差清单'],
+      ['在文件资料里搜出远山就行','出远山'],
+      ['在文件资料里搜“出远航”','出远航'],
+      ['搜索出远航这个词','出远航'],
+    ] as const){
+      await run(text)
+      expect(await currentSearch.inputValue(),text).toBe(term)
+      await run('清空搜索框')
+    }
     for(const term of ['下载进度','下周计划','下月报表']){
       await run('搜一下'+term,'搜一下'+term+'。')
       expect(await currentSearch.inputValue()).toBe(term)
