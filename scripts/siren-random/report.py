@@ -46,7 +46,7 @@ def paired(label, first, second, note, clips):
         cases.append(
             {
                 "id": key, "kind": t["kind"], "negative": t["negative"], "voice": t["speaker"],
-                "speed": t["rate"], "noise": t["noise"], "audio": recordings,
+                "speed": t["rate"], "noise": t["noise"], "acoustics": t.get("acoustics"), "audio": recordings,
                 "words": t["phrases"], "start": a[key]["initial"], "goals": t["stages"],
                 "a": result(a[key]), "b": result(b[key]),
             }

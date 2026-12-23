@@ -309,6 +309,14 @@ function detail(r){
  r.audio.forEach((id,i)=>{
   const block=add($("audio"),"div",null,"recording");
   add(block,"p",(i+1)+"　"+r.words[i]);
+  const env=r.acoustics, clip=env?.clips[i];
+  if(clip){
+   const facts=[];
+   if(env.hz)facts.push(env.hz+" Hz 低频嗡声");
+   if(clip.lead)facts.push("环境声提前 "+clip.lead+" 毫秒");
+   if(clip.cut)facts.push("在“"+r.words[i].slice(Math.max(0,clip.cut[0]-6),clip.cut[0])+"”后停顿 "+clip.pause+" 毫秒");
+   if(facts.length)add(block,"small",facts.join(" · "));
+  }
   const a=add(block,"audio");a.controls=true;a.preload="metadata";a.src="data:audio/wav;base64,"+clips[id];
   a.onplay=()=>{for(const el of document.querySelectorAll("audio"))if(el!==a)el.pause()};
   add(block,"small",r.negative?"目标　不点击、不改变界面":"目标　"+describe(r.goals[i]));

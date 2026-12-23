@@ -35,6 +35,20 @@ python3 scripts/siren-random/stories.py seal talking-01
 3. 核对通过后再合成录音。seal 会核对目标和审阅结果的摘要。原句和修正原因一起保存在评分文件里。未完成的生成可以继续，已封存的轮次不能覆盖。
 4. 用下文的统一评分口径测量。应把自由说法和程序拼句分轮报告，两轮难度会不同。
 
+## 句中停顿与环境声
+
+在抽取新批次时加 `--room`。两种出题方式都支持。自由口语在 `draw` 时锁定每题的环境和音频种子，按核对后的说法确定停顿位置。复核或封存时不用重传参数。
+
+```sh
+python3 scripts/siren-random/draw.py room-01 --count 64 --room
+python3 scripts/siren-random/stories.py draw room-02 --count 72 --boards 16 --sheets 16 --room
+python3 scripts/siren-random/test_acoustics.py
+```
+
+- 按题混合安静、连续有色噪声和 50 或 60 Hz 嗡声。存在环境声时先播放 300 至 620 毫秒底噪，再开始指令。报告展示的是合成时设定的信噪比。
+- 在合适的标点或连接词处分句，随机插入 160 至 580 毫秒停顿。分段用同一声线和语速生成，按 20 毫秒有声帧拼回一个文件。报告可核对停顿位置和长度。取最后一段语音的末尾计时，两个系统收到相同的波形。
+- 反悔句仍是一道题。未等说完就执行，后来再撤销，也记为误触。声音处理检查仅验证波形、功率、边界和格式，不计入控制成绩。
+
 ## 评分
 
 计分器读取外部实测工具写入的 `runs/<名称>.ndjson`。每行一条，记录 `round, id, product, rev, deck, initial, final, audio, events, observedUntil, problem`。产品取值为 `siren` 或 `sky`，`rev` 是测试客户端的 Git 提交，`deck` 是播放清单的 SHA-256。分段跑的记录可以用逗号串联。只给一个名称时可检查进度。两组记录齐全且状态、哈希和焦点检查通过后才可对比。

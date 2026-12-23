@@ -7,6 +7,7 @@ import os
 import re
 from pathlib import Path
 
+import acoustics
 import draw
 from draw import F, P, Q, choose, pick, rng, types
 
@@ -224,7 +225,7 @@ def table(kind):
     }
 
 
-def create(label, count, boards=0, sheets=0):
+def create(label, count, boards=0, sheets=0, room=False):
     if not 25 <= count <= 100:
         raise ValueError("Use 25–100 cases")
     if (boards and boards < 5) or (sheets and sheets < 6) or count - boards - sheets < 25:
@@ -248,7 +249,7 @@ def create(label, count, boards=0, sheets=0):
         make = canvas if kind in board_types else table if kind in sheet_types else scenario
         r = make(kind)
         draw.assign_audio(r, label, i)
-        cases.append(r)
+        cases.append(acoustics.environment(r) if room else r)
     return {"round": label, "seed": str(draw.seed), "cases": cases}
 
 
@@ -353,7 +354,7 @@ def review(deck, proposals, edits):
         case["source"].append({**row, **({"edit": edits[key][1]} if key in edits else {})})
     if warnings:
         raise ValueError(warnings)
-    return list(cases.values())
+    return [acoustics.scenario(r) for r in cases.values()]
 
 
 def main():
@@ -363,6 +364,7 @@ def main():
     p.add_argument("--count", type=int, default=48)
     p.add_argument("--boards", type=int, default=0, help="Number of canvas tasks within --count")
     p.add_argument("--sheets", type=int, default=0, help="Number of private workbook tasks within --count")
+    p.add_argument("--room", action="store_true", help="Choose acoustic conditions at the draw step")
     p.add_argument("--model", type=Path)
     args = p.parse_args()
     if not re.fullmatch(r"[a-z0-9-]+", args.label) or (draw.OUT / args.label).exists():
@@ -371,7 +373,7 @@ def main():
     agenda, proof = d / "goals.json", d / "goals.sha256"
     proposals, changes = d / "suggestions.jsonl", d / "edits.json"
     if args.mode == "draw":
-        deck = create(args.label, args.count, args.boards, args.sheets)
+        deck = create(args.label, args.count, args.boards, args.sheets, args.room)
         d.mkdir(mode=0o700, parents=True, exist_ok=False)
         agenda.write_text(json.dumps(deck, ensure_ascii=False, indent=1) + "\n")
         proof.write_text(hashlib.sha256(agenda.read_bytes()).hexdigest())

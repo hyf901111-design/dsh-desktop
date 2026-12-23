@@ -4,7 +4,6 @@ import argparse
 import array
 import hashlib
 import json
-import math
 import os
 import random
 import re
@@ -15,6 +14,8 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import acoustics
 
 ROOT = Path(os.environ.get("SIREN_ROUNDS_DIR", "output/siren-random"))
 OUT = ROOT / "fixtures"
@@ -386,7 +387,7 @@ def assign_audio(r, label, index):
     )
 
 
-def draw(label, counts):
+def draw(label, counts, room=False):
     used = history()
     jobs = [kind for kind, n in counts.items() for i in range(n)]
     rng.shuffle(jobs)
@@ -408,7 +409,7 @@ def draw(label, counts):
             raise ValueError("diversity exhausted")
         used.update(canon(t) for t in r["phrases"])
         assign_audio(r, label, i)
-        cases.append(r)
+        cases.append(acoustics.scenario(acoustics.environment(r)) if room else r)
     seal(label, cases, str(seed))
 
 
@@ -430,14 +431,14 @@ def seal(label, cases, seed_text):
     def synth(r):
         audio = []
         ng = random.Random(r["audioSeed"])
-        for j, words in enumerate(r["phrases"]):
+        def say(words):
             with tempfile.TemporaryDirectory() as td:
                 tmp = Path(td) / "sample.aiff"
                 subprocess.run(
                     ["/usr/bin/say", "-v", r["speaker"], "-r", str(r["rate"]), "-o", str(tmp), words],
                     check=True,
                 )
-                a = array.array(
+                return array.array(
                     "h",
                     subprocess.check_output(
                         [
@@ -457,20 +458,9 @@ def seal(label, cases, seed_text):
                         ]
                     ),
                 )
-            last = max(
-                i for i in range(0, len(a), 320) if sum(x * x for x in a[i : i + 320]) > 320 * 32**2
-            )
-            end = min(len(a), last + 320)
-            a = a[:end]
-            rms = math.sqrt(sum(x * x for x in a) / len(a))
-            a.extend([0] * 11200)
-            raw = array.array("h")
-            nf = rms * 10 ** (-r["noise"] / 20) if r["noise"] else 0
-            z = 0
-            for x in a:
-                if nf:
-                    z = z * 0.8 + ng.gauss(0, nf * 0.6)
-                raw.append(max(-32768, min(32767, round((x + z) * r["gain"]))))
+
+        for j, words in enumerate(r["phrases"]):
+            end, raw = acoustics.render(words, r, j, say, ng)
             path = out / (r["id"] + f"-{j + 1}.s16")
             path.write_bytes(raw.tobytes())
             audio.append(
@@ -535,6 +525,7 @@ if __name__ == "__main__":
     parser.add_argument("label")
     parser.add_argument("--count", type=int, default=48)
     parser.add_argument("--voice", action="append", help="Repeat for installed Mandarin voices")
+    parser.add_argument("--room", action="store_true", help="Include pauses, ambient noise and hum")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z0-9-]+", args.label) or not 20 <= args.count <= 100:
         parser.error("Use a new lowercase round name and 20–100 trials")
@@ -542,4 +533,4 @@ if __name__ == "__main__":
         voices = args.voice
     if not shutil.which("ffmpeg") or not Path("/usr/bin/say").is_file():
         parser.error("macOS say and ffmpeg are required")
-    draw(args.label, mix(args.count))
+    draw(args.label, mix(args.count), args.room)
