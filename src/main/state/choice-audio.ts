@@ -1,5 +1,5 @@
 import { maxChoiceBytes, type CommandReader } from './siren-reader'
-import { choiceRevision, devicePreview, revisionWords } from '../quick-command/choice-revision'
+import { choiceRevision, devicePreview, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
 
 function words(text: string) {
   return text.replace(/[ ，,]/gu, '').replace(/[。.]$/u, '').replace(/mcp/giu,'MCP')
@@ -30,7 +30,8 @@ export class ChoiceAudio {
 
   observe(source: 'remote' | 'local', text: string) {
     if (this.blocked) return
-    const part = text.length <= 96 ? prefixWords(source === 'local' ? devicePreview(text) : text) : ''
+    const preview = text.length <= 96 ? prefixWords(source === 'local' ? devicePreview(text) : text) : ''
+    const part = source === 'local' ? revisionPrefix(preview) : preview
     if (!part) return this.block()
     if (!part.startsWith(this[source])) {
       // The device sometimes reissues a public noun without its final
@@ -60,7 +61,7 @@ export class ChoiceAudio {
   async revise(reader: CommandReader, final: string, signal: AbortSignal) {
     const choice = choiceRevision(final)
     if (!choice || this.retry || !reader.ready || signal.aborted || !this.frames.length || !this.local ||
-        !choice.words.startsWith(revisionWords(this.local)) ||
+        !revisionPrefix(choice.words).startsWith(revisionWords(this.local)) ||
         !choice.words.startsWith(revisionWords(this.remote))) return
     const pending = reader.decode(Buffer.concat(this.frames), signal)
     this.frames = []

@@ -37,6 +37,17 @@ export function devicePreview(text: string) {
 
 const option = '([\\p{Script=Han}a-z]{2,5}?)(?:的?(?:这个|那个)?(?:标签页?|选项卡?|按钮|分类|页签))?'
 const action = '(?:点击|点|选择|选中|选)(?:一下|下)?'
+const selectionPreview = new RegExp('^((?:先)?(?:不要|别)' + action + option + ')请请?选择', 'u')
+
+// A single device can expand 请选 to 请选择 and back while it hears
+// the new label. This key is only for monotonic interim evidence, never
+// for the native veto, remote prefix or either completed transcript.
+export function revisionPrefix(text: string) {
+  if (!text.includes('请选择') || text.length > 64) return text
+  const hit = selectionPreview.exec(text)
+  return hit && labels.has(hit[2]!.toLowerCase()) ? hit[1] + '请选' + text.slice(hit[0].length) : text
+}
+
 const alternatives = [
   action + option + '(?:不对|说错了|口误)(?:请|改|改为|改成)?' + action,
   '(?:先)?(?:不要|别)' + action + option + '(?:请|改|改为|改成)?' + action,

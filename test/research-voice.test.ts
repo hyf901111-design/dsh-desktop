@@ -997,6 +997,39 @@ describe('Siren choice corroboration', () => {
     }
   })
 
+  it('holds an unstable 请选 prefix only after a complete rejected option and still requires both full corrections',async()=>{
+    const head='先别选已完成', short=head+'请选已暂停', long=head+'请选择已暂停'
+    for(const [interim,final,second,ok] of [
+      [head+'请请选择',short,short,true],
+      [head+'请选择',long,long,true],
+      [head+'请选',short,long,false],
+      [head+'请请选择',long,short,false],
+      [head+'请选择已开启',short,short,false],
+      [head+'请别选择',short,short,false],
+      [head+'请停',short,short,false],
+      [head+'请选择，算了',short,short,false],
+      ['先别已完成请选择',short,short,false],
+      ['先别选全部请选择',short,short,false],
+    ] as const) {
+      const {f,run,control,editor}=pairedCapture(async()=>second)
+      startPhrase(f,head+'请')
+      for(const text of [interim,head+'请选',long,final]) f.emit({type:'partial',text})
+      f.emit({type:'command-reset',witness:final,peer:'',reviewTail:Buffer.alloc(3500)})
+      f.emit({type:'state',state:'transcribing'})
+      f.emit({type:'utterance',text:final})
+      if(ok) {
+        await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:500})
+        expect(run.mock.lastCall?.[0]).toMatchObject({text:'点击已暂停标签',readOnly:false})
+      } else {
+        await new Promise(resolve=>setTimeout(resolve,20))
+        expect(run,interim).not.toHaveBeenCalled()
+      }
+      expect(f.turns.every(t=>!t.frames.length && !t.finished)).toBe(true)
+      for(const other of [control,editor,f.run])expect(other).not.toHaveBeenCalled()
+      f.panel.dispose()
+    }
+  })
+
   it('requires literal finals after a repeated label in the provisional native veto', async () => {
     const phrase = '选已暂停，不对，改点已完成标签'
     const echo = phrase.replace('已完成', '已完成完成')
