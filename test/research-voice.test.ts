@@ -6,6 +6,7 @@ import { disputedListSearch } from '../src/main/quick-command/interface-search'
 import type { HostedVoiceEvent } from '../src/main/hosted-composer-voice'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ResearchVoiceController, registerResearchVoiceHandlers } from '../src/main/state/research-voice'
+import { CommandQuotation } from '../src/main/state/command-quotation'
 import { createResearchVoiceBridge } from '../src/preload/research-voice'
 import type { ResearchVoiceEvent, ResearchVoiceNativeEvent } from '../src/shared/research-voice'
 
@@ -1812,6 +1813,71 @@ it('keeps idle, quiet, negated and quoted speech off the wire and never executes
   expect(f.turns[0]?.signal.aborted).toBe(true)
   expect(f.run).not.toHaveBeenCalled()
 })
+
+it('bounds a reported phrase by onset, not duration, without carrying a plain stop or a completed quote',()=>{
+  const q=new CommandQuotation()
+  expect(q.finish('我来转述一下，',0)).toBe(true)
+  expect(q.observe('把',2200)).toBe(true)
+  expect(q.finish('把右侧栏展开，然后切到下一项',8600)).toBe(true)
+  expect(q.finish('去工作首页',8700)).toBe(false)
+  expect(q.finish('比如说',9000)).toBe(true)
+  expect(q.observe('打开',14000)).toBe(false)
+  expect(q.finish('打开笔记',14100)).toBe(false)
+  expect(q.finish('别动',14500)).toBe(false)
+  expect(q.finish('点开表格',15000)).toBe(false)
+  expect(q.finish('我只是念这句，切到插件。',16000)).toBe(true)
+  expect(q.finish('点开笔记',16500)).toBe(false)
+  expect(q.finish('同事让你打开知识库',17000)).toBe(true)
+  expect(q.finish('帮我读一下这里的指令',17500)).toBe(false)
+})
+
+it('retains a quote across an incomplete native introduction even without streamed audio and leaves dictation alone',()=>{
+  const f=setup()
+  const onEvent=vi.fn()
+  expect(f.controller.startCommand(request,onEvent)).toMatchObject({ok:true})
+  f.emit({type:'state',state:'listening'})
+  f.emit({type:'partial',text:'接下来这句话只是举例'})
+  f.emit({type:'state',state:'transcribing'})
+  f.emit({type:'input-incomplete'})
+  f.emit({type:'state',state:'transcribing'})
+  f.emit({type:'utterance',text:'打开表格'})
+  expect(onEvent.mock.lastCall?.[0]).toMatchObject({type:'utterance',quoted:true})
+  f.emit({type:'state',state:'transcribing'})
+  f.emit({type:'utterance',text:'打开笔记'})
+  expect(onEvent.mock.lastCall?.[0].quoted).toBeUndefined()
+  f.emit({type:'cancelled'})
+  expect(f.invoke('start-composer',composer)).toMatchObject({ok:true})
+  const text='我只是在念这句话，打开笔记'
+  f.emit({type:'partial',text})
+  f.emit({type:'final',text})
+  expect(f.window.delivered.at(-1)).toMatchObject({type:'final',text})
+})
+
+it.each(['别动，我只是在念这句话。','我就举个例子：','同事刚才说要','假如我说','下面这条指令只是示例'])(
+  'keeps an attributed command after a pause private, then listens to the next request %s',async intro=>{
+    const ui=vi.fn(async()=>'已操作')
+    const f=commandCapture({ui:{run:ui}})
+    try {
+      startPhrase(f,intro)
+      f.emit({type:'command-reset',witness:intro,peer:''})
+      f.emit({type:'state',state:'transcribing'})
+      f.emit({type:'utterance',text:intro})
+      const quote='选中经验记忆那一栏'
+      startPhrase(f,quote)
+      pause(f,quote)
+      await new Promise(r=>setImmediate(r))
+      expect(f.turns.every(t=>t.frames.length===0)).toBe(true)
+      expect(f.draw.mock.lastCall?.[0]).toMatchObject({speech:'listening',speechHint:expect.stringContaining('转述')})
+      expect(ui).not.toHaveBeenCalled()
+      expect(f.run).not.toHaveBeenCalled()
+      startPhrase(f,'打开表格')
+      pause(f,'打开表格')
+      await vi.waitFor(()=>expect(f.turns.some(t=>t.finished)).toBe(true))
+      f.turns.find(t=>t.finished)!.receive({type:'final',text:'打开表格。'})
+      await vi.waitFor(()=>expect(f.run).toHaveBeenCalledOnce())
+    } finally {f.panel.dispose()}
+  },
+)
 
 it('keeps a matching local prefix while a slower cloud preview catches up and accepts corrections',async()=>{
   const f=commandCapture()

@@ -316,10 +316,14 @@ export class CommandController {
         this.cue=undefined
         this.heardAt=this.markedAt=undefined
         this.editorAtSpeech=undefined
-        if (cancelled && !stopCommand(event.text) && !endListening(event.text)) {
+        if ((cancelled || event.quoted) && !stopCommand(event.text) && !endListening(event.text)) {
           this.loudFrames = 0
           this.update({speech:'listening',level:0})
           transcribe?.discard?.()
+          if (event.quoted) {
+            this.intent.reset()
+            this.displaySpeech('', '听到转述，未执行', 1500)
+          }
           return
         }
         let ignored: string | undefined
