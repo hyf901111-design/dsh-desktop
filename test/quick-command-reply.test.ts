@@ -11,6 +11,8 @@ const area = { x: -1650, y: 40, width: 1650, height: 950 }
 const pointer = { x: -1400, y: 100 }
 it('keeps the newest answer brief and preserves caveats, numbers, preview and manual confirmation', () => {
   const say = (line: string, error = false, w = 560) => briefReply({ line, client: true, error }, w)
+  const retry = '未操作，请说「打开定时任务，点击已暂停标签」'
+  expect(say(retry,true,360)).toBe(retry)
   expect(say('当前列表共 6 条。已开启全局任务 1 条。')).toBe('已开启全局任务 1 条')
   const list = '当前选择应用。共 3 项。场记，已启用。影集，未启用。用印，已启用'
   expect(say(list)).toBe('共 3 项 · 场记、用印 已启用 · 影集 未启用')

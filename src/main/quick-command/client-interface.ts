@@ -1,4 +1,4 @@
-import { choiceSequence } from './choice-sequence'
+import { choiceSequence, retryChoiceHint } from './choice-sequence'
 import { listCorrection, correctionApplies } from './list-correction'
 import type { LiveScene } from '../../shared/command-live'
 import { usageAnswer, usageQuestion } from './interface-usage'
@@ -306,6 +306,10 @@ export class ClientInterface {
       return response
     }
     if(interfaceVeto(text)||local&&interfaceVeto(local))throw Error('未确认客户端操作，已跳过')
+    if (!request.readOnly && !inspection && !request.confirmed) {
+      const hint = retryChoiceHint(text,local)
+      if (hint) throw Error(hint)
+    }
     const sequence=choiceSequence(text,local)
     if(sequence){
       if(request.readOnly || inspection || (request.confirmed && (request.confirmed.field!=='list.query'||!sequence.alternative)))

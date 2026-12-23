@@ -1,5 +1,5 @@
 import { LiteralQuestion } from './literal-question'
-import type { InterfaceChange } from '../../shared/command-interface'
+import { interfaceFields, type InterfaceChange } from '../../shared/command-interface'
 import { controlIntent, pairedControl, routedChoice } from './interface-activation'
 import { plainListTerm } from './interface-batch'
 import { sameLabel } from './interface-sounds'
@@ -7,6 +7,40 @@ import { sameLabel } from './interface-sounds'
 type Target = 'scheduled' | 'plugin' | 'knowledge'
 type Selection = { go?: Target; change: InterfaceChange }
 type Sequence = Selection & { query?: string; alternative?: string; report?: 'names' | 'count' }
+
+// Presentation only. Two readers can agree on both public labels while
+// neither captured an actionable verb (e.g. 在店 / 在点). Offer a complete
+// new imperative. Never synthesize an action or save a pending target.
+const retryVerbs = ['只看','再点','点击','再点击','点一下','选中','切到','切换到']
+function uncertainChoice(text:string) {
+  if (text.length > 48 || /[\r\n?？]/u.test(text)) return
+  const match = /^(?:请你?|帮我|麻烦你?)?(?:打开|进入|去|切换?到)(定时任务|计划任务|任务中心|插件中心|知识库)[，,]?([\p{Script=Han}]{4,12})[。！!]?$/u.exec(text.replace(/ /gu,''))
+  if (!match) return
+  const [,name] = match
+  const page = name==='知识库' ? '知识库' : name==='插件中心' ? '插件中心' : '定时任务'
+  const field = page==='知识库' ? 'library' : page==='插件中心' ? 'category' : 'status'
+  const suffix = match[2]!
+  for (const label of Object.values(interfaceFields[field])) {
+    const at = suffix.indexOf(label)
+    if (at<2 || at>3) continue
+    const tail = suffix.slice(at+label.length)
+    if (tail && !/^(?:的?(?:按钮|标签页?|页签|选项卡|分类))$/u.test(tail) &&
+        (field!=='status' || !/^的?任务$/u.test(tail))) continue
+    const verb = suffix.slice(0,at)
+    if (retryVerbs.includes(verb)) return
+    const sound = retryVerbs.find(word=>sameLabel(verb,word))
+    if (sound) return {name,page,label,sound}
+  }
+}
+
+export function retryChoiceHint(text:string, local?:string) {
+  if (!local) return
+  const a=uncertainChoice(text)
+  if (!a) return
+  const b=text===local?a:uncertainChoice(local)
+  if (b && a.name===b.name && a.label===b.label && a.sound===b.sound)
+    return '未操作，请说「打开'+a.page+'，点击'+a.label+'标签」'
+}
 
 // Only fixed, reversible choices have this grammar. Never interpret a
 // suffix as a new command if the preceding click could not be resolved.

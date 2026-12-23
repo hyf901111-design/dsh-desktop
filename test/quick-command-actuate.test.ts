@@ -1,6 +1,7 @@
 import { build } from 'esbuild'
 import { pathToFileURL } from 'node:url'
 import { beforeAll, afterAll, expect, it, vi } from 'vitest'
+import { retryChoiceHint } from '../src/main/quick-command/choice-sequence'
 import { controlIntent, pairedControl } from '../src/main/quick-command/interface-activation'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import type { InterfaceRequest, InterfaceSnapshot } from '../src/shared/command-interface'
@@ -485,4 +486,39 @@ it('joins a pause inside a public page name only when the entire other reading c
     expect(await page.locator('.st-search input').inputValue()).toBe('夜间')
     expect(navigate.mock.calls.map(([target])=>target)).toEqual(['scheduled'])
   } finally {await page.close()}
+})
+
+it('offers a fully spoken retry for matching public options without holding or executing a guessed verb', async () => {
+  const { page, run, probe, navigate, state, ui, interpret } = await fixture('integrations')
+  try {
+    const hint = '未操作，请说「打开定时任务，点击已暂停标签」'
+    await expect(run('进入计划任务在店已暂停按钮。', '进入计划任务在点已暂停按钮')).rejects.toThrow(hint)
+    await expect(run('打开定时任务之看已暂停的任务。','打开定时任务，之看已暂停的任务')).rejects.toThrow(hint)
+    expect(ui.acceptsChoice('用第一个')).toBe(false)
+    expect(ui.acceptsChoice('确认')).toBe(false)
+    expect(navigate).not.toHaveBeenCalled()
+    expect(probe.mock.calls.some(([req])=>req.change)).toBe(false)
+    expect(interpret).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+    expect(await run('打开定时任务，点击已暂停标签')).toContain('已暂停')
+    expect(navigate.mock.calls.map(([target])=>target)).toEqual(['scheduled'])
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  } finally { await page.close() }
+})
+
+it('never echoes private speech or offers a pending action for a conflicting page, choice, cancellation or extra step',()=>{
+  const text = '打开定时任务之看已暂停的任务'
+  expect(retryChoiceHint(text)).toBeUndefined()
+  for (const other of [
+    '打开定时任务只看已暂停的任务','打开计划任务之看已暂停的任务','打开定时任务之看已完成的任务',
+    '打开知识库之看已暂停的任务', '进入定时任务在店已暂停按钮', '不要'+text, text+'吗', '他说'+text,
+    text+'之后发送',text+'搜索财务',text+'念一下名称',text+'算了',text+'？',text+'再点第二个',
+    '打开插件中心之看机密项目', '打开定时任务之看已暂停的任务，口令不是这个'
+  ]) {
+    expect(retryChoiceHint(text,other),other).toBeUndefined()
+    expect(retryChoiceHint(other,text),other).toBeUndefined()
+  }
+  for(const phrase of ['打开插件中心再店技能标签','进入知识库再店文件资料选项卡']){
+    expect(retryChoiceHint(phrase,phrase)).toMatch(/^未操作，请说「打开(?:插件中心，点击技能|知识库，点击文件资料)标签」$/u)
+  }
 })
