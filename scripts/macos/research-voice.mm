@@ -592,7 +592,9 @@ static bool HesitantCommand(NSString *words) {
   if ([words containsString:@"看"] || [words containsString:@"离开"] || [words containsString:@"从"]) {
     static NSRegularExpression *const pageLead = [NSRegularExpression regularExpressionWithPattern:
       @"^(?:我(?:想要?|要)(?:看[看到]?|看一下)(?:工作首页|首页|笔记|电子表格|表格|演示文稿|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂|聊天)"
-       "(?:[这那](?:一?页|个页面)|页面)?|(?:请你?|帮我|先)?(?:离开|从)(?:当前|现在的?|现在这个|这一个|这个)(?:页面?|界面))$"
+       "(?:[这那](?:一?页|个页面)|页面)?|(?:请你?|帮我|给我|麻烦你?)?(?:先)?(?:离开|从)"
+       "(?:(?:当前|现在的?|现在这个|这一个|这个)(?:页面?|界面)|"
+       "(?:工作首页|首页|笔记|电子表格|表格|演示文稿|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂|聊天)(?:页面?)?))$"
       options:0 error:nil];
     NSString *compact = ClauseWords(words);
     if ([pageLead firstMatchInString:compact options:0 range:NSMakeRange(0, compact.length)]) return true;
