@@ -625,6 +625,32 @@ it('checks an explicit category here against the active list and keeps a separat
   } finally { await tasks.page.close() }
 })
 
+it('binds a category-first choice to a complete literal list search with one fully heard operation',async()=>{
+  const {page,run,probe,navigate,state}=await fixture('integrations')
+  const a='快！在分类里挑应用，再把列表搜成产品目录。'
+  const b='快在分类里挑应用在把列表收成产品目录'
+  const query=page.locator('.ig-search input[name=query]')
+  try{
+    for(const [x,y] of [[b,b],[a,b.replace('目录','库存')],[a,b.replace('应用','技能')],
+      [a,b.replace('挑','删')],[a,'快在分类里挑应用'],[a,b+'然后安装'],[a,'他说'+b],
+      [a,b+'算了'],[a,b+'好吗'],[b,a.replace('再把','在把')],[a,b.replace('收成','收集')]]){
+      await run(x!,y!).catch(()=>{})
+      expect((await probe({})).selected?.category,y).toBe('plugins')
+      expect(await query.inputValue(),y).toBe('')
+    }
+    await run(a,b)
+    expect((await probe({})).selected?.category).toBe('apps')
+    expect(await query.inputValue()).toBe('产品目录')
+    await run('在分类里挑技能那个，然后在列表里找找手册。','在分类里挑技能那个然后在列表里找找手册')
+    expect((await probe({})).selected?.category).toBe('skills')
+    expect(await query.inputValue()).toBe('手册')
+    await run('快在分类里挑应用，然后在列表搜目录。','快在分类里挑应用然后再列表搜目录')
+    expect((await probe({})).selected?.category).toBe('apps')
+    expect(await query.inputValue()).toBe('目录')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+    expect(navigate).not.toHaveBeenCalled()
+  }finally{await page.close()}
+})
 it('searches inside a named category or task status only for two complete directed requests', async () => {
   const {page,run,state,probe,navigate,interpret,ui} = await fixture('integrations')
   try {

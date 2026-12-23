@@ -309,11 +309,38 @@ function clearPoliteQuery(term?: string) {
     !/[呀么嘛啊]$|是不是|可以|会不会|能不能|怎样|多久|好不好|行不行|不对|等下|算了|删除|发送|什么意思|啥|这句|命令|指令|的时候|以后|的话|说了|刚才|还要|同时|顺便|下载|上传|提交|修改|确认|请问/u.test(term)
 }
 
+// Bind a literal filter to its following list assignment. A missing 里
+// or the construction 把列表搜成 can blur the boundary. Keep 再/在 and
+// 搜/收 as aliases only when one peer has the entire operation literally.
+function pickedTabSearch(phrase: string) {
+  if (!phrase.includes('列表')) return
+  const scope = /^(.{3,42}?)[，,]?(然后|接着)?([在再])((?:这个|当前)?列表)(搜一搜|搜索|搜|收|查找|找找)(.+)$/u.exec(phrase)
+  const operation = scope ?? /^(.{3,42}?)[，,]?(然后|接着)?([再在])(把(?:这个|当前)?列表)(搜成|收成)(.+)$/u.exec(phrase)
+  if (!operation) return
+  const [,lead,link,at,list,verb,term] = operation
+  const prefix = lead!.replace(/^(快点?)[！!]/u,'$1')
+  const assignment = assignedTab(prefix)
+  if (assignment === undefined) return
+  if (!assignment || !validTabTerm(term!) || /^(?:成|框|词|栏|记录|历史|功能|范围|集|取|回|存|款|件|货)/u.test(term!))
+    return {blocked:true} as const
+  const key = ['pick',prefix.replace(/[，,]/gu,''),link,list,verb!.replace(/^收/u,'搜'),term].join('|')
+  const alias = (scope ? at !== '在' : at !== '再') || verb!.startsWith('收')
+  return {blocked:false,key,alias,change:assignment.change,query:term!,report:undefined,go:undefined} as const
+}
+
+function validTabTerm(term: string) {
+  const commentary = /(?:才对|对吧|才行|嘛|行吗|才好|来着|怎么样|就对了|的时候|以后|之后|之类|的意思|该不该|会怎样|这件事|这条命令|能做到|会发生)/u
+  return plainListTerm(term) && clearPoliteQuery(term) && !extra.test(term) && !commentary.test(term) &&
+    !/^(?:到|出来|一?下|索|起|藏|集|录)|功能|历史|支持|可用|能用|得到|结果|条件|文件名|不用|别|拿掉|字段|选项|要求|这个词|吗|呢|停一下|先不|操作|一下子/u.test(term)
+}
+
 // An explicit search inside a named tab can require two controls.
 // Keep the scope separate from user data, even without punctuation.
 // A bare inquiry about a tab, its state or its search feature is inert.
 function searchWithin(raw: string, urgency?: string) {
   if (raw.length > 82 || /[\r\n]/u.test(raw) || !/搜|收|检索|查查|查找|找找|查一下|so/iu.test(raw)) return
+  const picked = pickedTabSearch(raw.trim().replace(/[。！!]$/u,''))
+  if (picked) return picked
   const phrase = raw.trim().replace(/[。！!]$/u,'')
     .replace(/m *c *p *(?=(?:这|那)?(?:个)?(?:分类|标签|选项|页签))/iu,'MCP')
   const route = /^(?:请你?|麻烦你?|帮我|替我|给我|先){0,3}(?:去|进入|打开|切换?到|前往)(插件中心|定时任务|知识库)[，,]?(?:然后|接着|再)?[，,]?/u.exec(phrase)
@@ -345,10 +372,7 @@ function searchWithin(raw: string, urgency?: string) {
       (at && !where) || (modal && !at) || (modal && !help && !/帮我|给我|替我/u.test(intro!) && !modifier)) return fail
   const answer = /[，,]?(?:再)?(?:看看有哪些|告诉我有哪些|看看有几条|报一下数量)$/u.exec(tail!)
   const term = answer ? tail!.slice(0,answer.index) : modal ? tail!.replace(/吗[?？]?$/u,'').replace(/[?？]$/u,'') : tail!
-  const commentary = /(?:才对|对吧|才行|嘛|行吗|才好|来着|怎么样|就对了|的时候|以后|之后|之类|的意思|该不该|会怎样|这件事|这条命令|能做到|会发生)/u
-  if ((answer && (modal || field==='library')) || !plainListTerm(term) || !clearPoliteQuery(term) ||
-      extra.test(term) || commentary.test(term) ||
-      /^(?:到|出来|一?下|索|起|藏|集|录)|功能|历史|支持|可用|能用|得到|结果|条件|文件名|不用|别|拿掉|字段|选项|要求|这个词|吗|呢|停一下|先不|操作|一下子/u.test(term)) return fail
+  if ((answer && (modal || field==='library')) || !validTabTerm(term)) return fail
   const change={field,value} as InterfaceChange
   const report: Sequence['report'] = answer ? (answer[0].endsWith('哪些') ? 'names' : 'count') : undefined
   const alias = verb==='收'||borrowed
