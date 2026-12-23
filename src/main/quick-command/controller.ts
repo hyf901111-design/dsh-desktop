@@ -19,7 +19,7 @@ import { preservesOtherFields } from './workspace-fields'
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
 import type { ClientInterface, InterfaceCommand } from './client-interface'
-import { confirmChoiceFirst, fixedChoice, localPair } from './choice-confirmation'
+import { confirmChoiceFirst, fixedChoice, fixedNavigation, localPair, type FixedNavigation } from './choice-confirmation'
 import { controlIntent, pairedControl } from './interface-activation'
 import { pointedChoice } from './interface-point'
 import { officeAttempt, officeAgreement, officeReference } from './office-reference'
@@ -72,6 +72,8 @@ function interruptAtStart(raw: string) {
   return interruptPrefix(s)
 }
 
+type ConfirmedNavigation = FixedNavigation & { origin: WorkRequest['binding'] }
+
 export class CommandController {
   private readonly sessionId = randomUUID()
   private capture?: ResearchVoiceRequest
@@ -90,7 +92,7 @@ export class CommandController {
   private loudFrames = 0
   private lastSend = ''
   private task?: AbortController
-  private pending: { text: string; preferClient?: boolean; work?: WorkRequest; ui?:InterfaceCommand }[] = []
+  private pending: { text: string; preferClient?: boolean; work?: WorkRequest; ui?:InterfaceCommand; navigation?:ConfirmedNavigation }[] = []
   private planning = new AbortController()
   private activeWork?: WorkRequest
   private activeUI=false
@@ -102,7 +104,7 @@ export class CommandController {
   private view: CommandView = { partial:'', level:0, running:false, message:'', error:false }
 
   constructor(private voice: Pick<ResearchVoiceController, 'startCommand' | 'stop' | 'cancel'>,
-    private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer' | 'clientFocused' | 'clearContext'>>, private draw: (state: CommandView) => void,
+    private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer' | 'clientFocused' | 'clearContext' | 'control'>>, private draw: (state: CommandView) => void,
     bindGame:()=>GameTarget|undefined=()=>undefined, private onStop:()=>void=()=>{},
     private planNavigation?: PlanNavigation, private workspace?:WorkspaceControl,
     private clientUI?:Pick<ClientInterface,'run'>&Partial<Pick<ClientInterface,'canStreamChoice'|'anticipate'|'acceptsChoice'|'clearChoice'|'unconfirmedList'>>,
@@ -443,10 +445,12 @@ export class CommandController {
     // A comma immediately after a destination can classify a complete UI
     // request as focusedNavigation. Only the exact page + choice grammar
     // below can corroborate it. All ordinary review-only requests still wait.
+    const route = transcribe?.confirmChoice && this.execution.control && !reviewOnly ? fixedNavigation(local) : undefined
     const mayConfirm = transcribe?.confirmChoice && preferClient && this.clientUI && !observed?.office &&
       (!reviewOnly || focusedNavigation(local)) && !inspection && !initial?.following && queue.count === 1 && !this.task && !this.pending.length &&
       !this.game.active && (!workspace || (observed && sameBinding(binding, observed.binding))) &&
-      fixedChoice(local) && !interfaceVeto(local) && !protectedInterfaceRead(local) && this.admitsUI(local,initial?.mode,true)
+      !interfaceVeto(local) && !protectedInterfaceRead(local) &&
+      (route || (fixedChoice(local) && this.admitsUI(local,initial?.mode,true)))
     const paused=Date.now()
     const timeout = setTimeout(()=>expires.abort(),inspection?5000:recognitionWindow)
     const reading = AbortSignal.any([signal,expires.signal])
@@ -484,14 +488,15 @@ export class CommandController {
         // previous clarification, or a newly focused session.
         if (!this.clientUI || !this.execution.clientFocused?.() || following || this.game.active ||
             this.task || this.pending.length || this.view.turn !== turn || this.failureRevision !== failureRevision ||
-            !sameBinding(binding,workspace?.current()) || !this.admitsUI(local,mode,true)) {
+            !sameBinding(binding,workspace?.current()) || (!route && !this.admitsUI(local,mode,true))) {
           this.failureRevision++
           if (revision===this.previewRevision) this.displaySpeech('', '页面或任务已变化，请重新说一遍', 1800)
           return
         }
         this.update({recognition:'paired'})
         if (revision===this.previewRevision) this.displaySpeech(local,undefined,240)
-        this.dispatch(local,true,true,undefined,{text:local,local,preview,heardAt,binding,readOnly:false})
+        if (route) this.dispatch(local,true,true,undefined,undefined,{...route,origin:binding})
+        else this.dispatch(local,true,true,undefined,{text:local,local,preview,heardAt,binding,readOnly:false})
         return
       }
       if (cloud === undefined) this.update({recognition:this.view.recognition === 'local' ? 'local' : 'fallback'})
@@ -740,7 +745,7 @@ export class CommandController {
     if(this.view.workResults)this.update({workResults:undefined,message:''})
   }
 
-  private dispatch(text: string, spoken: boolean, preferClient = this.execution.clientFocused?.(), work?: WorkRequest,ui?:InterfaceCommand) {
+  private dispatch(text: string, spoken: boolean, preferClient = this.execution.clientFocused?.(), work?: WorkRequest,ui?:InterfaceCommand,navigation?:ConfirmedNavigation) {
     if (this.disposed || !text) return
     if (this.game.active || this.game.recognizes(text)) {
       // Keep the speaker's level reference across a run of game commands.
@@ -771,7 +776,7 @@ export class CommandController {
     const chained=(work||ui)&&(this.activeWork||this.activeUI)&&!this.task?.signal.aborted
     const message=chained?'已排队 · '+(this.pending.length+1)+' 项 · '+text:text
     this.update({running:true,message,error:false,workResults:chained?this.view.workResults:undefined})
-    this.pending.push({ text, preferClient, work, ui })
+    this.pending.push({ text, preferClient, work, ui, navigation })
     if(work && this.activeWork && this.pending.length<=2)this.workspace?.prepare?.(work,this.planning.signal)
     this.forwardSpeech()
     this.startDrain()
@@ -788,14 +793,23 @@ export class CommandController {
     }
   }
 
+  private async navigateConfirmed(route: ConfirmedNavigation, signal: AbortSignal) {
+    // Pass a typed destination directly to the renderer acknowledgement
+    // path. Never reinterpret this utterance through the desktop planner.
+    if (!this.execution.control || !sameBinding(route.origin, this.workspace?.current()))
+      throw Error('页面已变化，请重新指定目标')
+    await this.execution.control(route.target, signal)
+    return route.message
+  }
+
   private startDrain() {
     if (this.draining || !this.pending.length) return
     this.draining = Promise.resolve().then(async () => {
       while (this.pending.length) {
-        const { text, preferClient, work, ui } = this.pending.shift()!
+        const { text, preferClient, work, ui, navigation } = this.pending.shift()!
         const task = this.task = new AbortController()
         this.activeWork = work
-        this.activeUI=!!ui
+        this.activeUI=!!(ui || navigation)
         const client = !!(ui || work || preferClient)
         const slow = this.reply
           ? setTimeout(() => {
@@ -809,7 +823,8 @@ export class CommandController {
           const progress = (label:string) => {
             if (!task.signal.aborted && !this.pending.length) this.update({message:label + ' · ' + this.latest})
           }
-          const result = ui ? await this.clientUI!.run(ui,task.signal,progress)
+          const result = navigation ? await this.navigateConfirmed(navigation,task.signal)
+            : ui ? await this.clientUI!.run(ui,task.signal,progress)
             : work ? await this.workspace!.run(work,task.signal,progress)
             : await this.execution.run(text, task.signal, progress, () => this.forwardSpeech(), preferClient)
           if(!task.signal.aborted){

@@ -1,4 +1,5 @@
 import type { CommandTranscriber } from '../hosted-composer-voice'
+import { clientCommands, type ClientControl, type CommandDestination } from '../../shared/command-navigation'
 import { interfaceFields } from '../../shared/command-interface'
 import { controlIntent, routedChoice } from './interface-activation'
 
@@ -32,6 +33,49 @@ export function fixedChoice(text: string) {
   return (
     page !== '知识库' && Object.values(interfaceFields.status).some((label) => tail === '只看' + label + '的任务')
   )
+}
+
+const pages = [
+  'home',
+  'note',
+  'spreadsheet',
+  'presentation',
+  'research',
+  'plugin',
+  'knowledge',
+  'scheduled',
+  'messaging',
+  'image-factory',
+] as const satisfies readonly CommandDestination[]
+export type FixedNavigation = {
+  target: (typeof pages)[number] | Extract<ClientControl, { kind: 'panel' }>
+  message: string
+}
+
+function builtin(target: CommandDestination): target is (typeof pages)[number] {
+  return pages.some((name) => name === target)
+}
+
+// Only a single explicit navigation. No project, tab number, previous item,
+// game, browser, catalog entry, creation, external app or implicit action.
+export function fixedNavigation(text: string): FixedNavigation | undefined {
+  if (text.length > 36 || /[\r\n?？]/u.test(text)) return
+  const body = text
+    .replace(/ /gu, '')
+    .replace(/[。.]$/u, '')
+    .replace(/^(?:请你?|帮我|麻烦你?)[，,]?/u, '')
+  const open =
+    /^(?:打开|进入|切换?到|回到|返回到?)(?:工作首页|首页|笔记|电子表格|表格|演示文稿|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂|聊天)$/u.test(
+      body,
+    )
+  const panel = /^(?:展开|收起)(?:左侧边?栏|右侧边?栏|底部面板)$/u.test(body)
+  if (!open && !panel) return
+  const steps = clientCommands(body, true)
+  if (steps?.length !== 1) return
+  const { target, message } = steps[0]!
+  if (typeof target === 'string') {
+    if (open && builtin(target)) return { target, message }
+  } else if (panel && target.kind === 'panel') return { target, message }
 }
 
 export const localPair = Symbol('localPair')

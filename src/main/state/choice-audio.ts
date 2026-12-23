@@ -12,6 +12,7 @@ export class ChoiceAudio {
   private remote = ''
   private local = ''
   private blocked = false
+  private prefixReady?: () => void
 
   push(pcm: Uint8Array, total: number) {
     if (total > maxChoiceBytes) this.block()
@@ -23,11 +24,28 @@ export class ChoiceAudio {
     const part = text.length <= 96 ? words(text) : ''
     if (!part || !part.startsWith(this[source])) return this.block()
     this[source] = part
+    if (source === 'remote' && part.length >= 2) this.prefixReady?.()
   }
 
   private block() {
     this.blocked = true
     this.frames = []
+    this.prefixReady?.()
+  }
+
+  // For short commands the first hosted partial can arrive after both
+  // local results. Keep only the agreement, never delay the hosted final.
+  // Its cancellation, timeout or a new contradiction also releases us.
+  private waitForPrefix(signal: AbortSignal) {
+    return new Promise<void>((resolve) => {
+      const finish = () => {
+        signal.removeEventListener('abort', finish)
+        this.prefixReady = undefined
+        resolve()
+      }
+      this.prefixReady = finish
+      signal.addEventListener('abort', finish, { once: true })
+    })
   }
 
   async confirm(reader: CommandReader, final: string, accepted: string, signal: AbortSignal) {
@@ -41,16 +59,11 @@ export class ChoiceAudio {
       !expected.startsWith(this.local)
     )
       return false
-    const audio = Buffer.concat(this.frames)
+    const pending = reader.decode(Buffer.concat(this.frames), signal)
     this.frames = []
-    const other = await reader.decode(audio, signal)
-    return (
-      !!other &&
-      !this.blocked &&
-      !signal.aborted &&
-      words(other) === expected &&
-      this.remote.length >= 2 &&
-      expected.startsWith(this.remote)
-    )
+    const other = await pending
+    if (!other || this.blocked || signal.aborted || words(other) !== expected) return false
+    if (this.remote.length < 2) await this.waitForPrefix(signal)
+    return !this.blocked && !signal.aborted && this.remote.length >= 2 && expected.startsWith(this.remote)
   }
 }

@@ -563,7 +563,14 @@ it('makes a command clip available once after sign-in, never to a renderer or a 
   }
 })
 
-function commandCapture(options: { reader?:import('../src/main/state/siren-reader').CommandReader; ui?:Pick<import('../src/main/quick-command/client-interface').ClientInterface,'run'>; failSpare?: boolean; plan?: PlanNavigation; workspace?:import('../src/main/quick-command/workspace').WorkspaceControl } = {}) {
+function commandCapture(options: {
+  reader?:import('../src/main/state/siren-reader').CommandReader
+  control?:import('../src/main/quick-command/execution').CommandExecution['control']
+  ui?:Pick<import('../src/main/quick-command/client-interface').ClientInterface,'run'>
+  failSpare?: boolean
+  plan?: PlanNavigation
+  workspace?:import('../src/main/quick-command/workspace').WorkspaceControl
+} = {}) {
   let available = true
   const turns: Array<{signal:AbortSignal,receive:(event:HostedVoiceEvent)=>void,frames:Buffer[],finished:boolean}> = []
   const open=vi.fn(async (signal:AbortSignal,receive:(event:HostedVoiceEvent)=>void)=>{
@@ -577,7 +584,7 @@ function commandCapture(options: { reader?:import('../src/main/state/siren-reade
   })
   const f=setup('darwin',{cloudAvailable:()=>available,openComposerCloud:open, createCommandReader:()=>options.reader})
   const run=vi.fn(async (text:string)=>text), draw=vi.fn()
-  const panel=new CommandController(f.controller,{run,dispose:vi.fn(),clientFocused:()=>true},draw,undefined,undefined,options.plan,options.workspace,options.ui)
+  const panel=new CommandController(f.controller,{run,dispose:vi.fn(),clientFocused:()=>true,control:options.control},draw,undefined,undefined,options.plan,options.workspace,options.ui)
   cleanup.push(()=>panel.dispose())
   panel.microphone()
   const speak=(text:string,level=.32)=>{
@@ -711,7 +718,8 @@ describe('Siren choice corroboration', () => {
     const reader = {ready: true, prepare: vi.fn(), dispose: vi.fn(), decode: vi.fn(decode)}
     const run = vi.fn(async () => '完成')
     const editor = vi.fn(async () => '文档')
-    const f = commandCapture({reader, ui:{run}, workspace:{current:()=>binding, run:editor}})
+    const control = vi.fn(async (_target:unknown, _signal:AbortSignal) => {})
+    const f = commandCapture({reader, control, ui:{run}, workspace:{current:()=>binding, run:editor}})
     function say(text:string, partials:string[]=[text], bytes=3200) {
       startPhrase(f, text)
       const first = f.turns[0]!
@@ -721,8 +729,80 @@ describe('Siren choice corroboration', () => {
       f.emit({type:'utterance',text})
       return first
     }
-    return { f, reader, run, editor, say, binding }
+    return { f, reader, run, editor, say, binding, control }
   }
+
+  it.each([
+    ['打开笔记','note'],
+    ['回到工作首页','home'],
+    ['打开表格','spreadsheet'],
+    ['进入研究看板','research'],
+    ['切换到演示文稿','presentation'],
+    ['打开知识库','knowledge'],
+    ['请打开插件中心','plugin'],
+    ['进入定时任务','scheduled'],
+    ['打开图像工厂','image-factory'],
+    ['切到聊天','messaging'],
+    ['展开左侧栏',{kind:'panel',panel:'left',open:true}],
+    ['收起右侧栏',{kind:'panel',panel:'right',open:false}],
+  ] as const)('binds %s directly to one built-in destination with no desktop fallback',async(text,target)=>{
+    const {f,run,editor,say,control}=pairedCapture(async()=>text)
+    const first=say(text)
+    await vi.waitFor(()=>expect(control).toHaveBeenCalledOnce(),{timeout:700})
+    expect(control.mock.calls[0]![0]).toEqual(target)
+    expect(first.signal.aborted).toBe(true)
+    expect(f.draw.mock.lastCall?.[0]).toMatchObject({recognition:'paired',error:false})
+    expect(run).not.toHaveBeenCalled()
+    expect(editor).not.toHaveBeenCalled()
+    expect(f.run).not.toHaveBeenCalled()
+  })
+
+  it('does not miss a delayed first hosted prefix, never authorizes from a single syllable',async()=>{
+    const text='打开笔记'
+    const {reader,say,control,f}=pairedCapture(async()=>text)
+    const first=say(text,[])
+    await vi.waitFor(()=>expect(reader.decode).toHaveBeenCalledOnce())
+    expect(control).not.toHaveBeenCalled()
+    first.receive({type:'partial',text:'打'})
+    await new Promise(resolve=>setImmediate(resolve))
+    expect(control).not.toHaveBeenCalled()
+    first.receive({type:'partial',text:'打开笔'})
+    await vi.waitFor(()=>expect(control).toHaveBeenCalledOnce())
+    expect(f.draw.mock.lastCall?.[0]).toMatchObject({recognition:'paired',cloudResults:0})
+    expect(first.signal.aborted).toBe(true)
+  })
+
+  it.each(['withdraw','changed','cancel','final'])('keeps a pending local agreement cancellable until the first compatible prefix (%s)',async reason=>{
+    const text='打开笔记'
+    const {reader,say,control,f}=pairedCapture(async()=>text)
+    const first=say(text,[])
+    await vi.waitFor(()=>expect(reader.decode).toHaveBeenCalledOnce())
+    if (reason==='withdraw') first.receive({type:'partial',text:'别打开'})
+    if (reason==='changed') first.receive({type:'partial',text:'打开表格'})
+    if (reason==='cancel') f.panel.takeOver()
+    if (reason==='final') first.receive({type:'final',text:'取消'})
+    first.receive({type:'partial',text:'打开笔记'})
+    await new Promise(resolve=>setImmediate(resolve))
+    expect(control).not.toHaveBeenCalled()
+    expect(f.run).not.toHaveBeenCalled()
+    expect(f.draw.mock.lastCall?.[0]?.recognition).not.toBe('paired')
+  })
+
+  it('waits for the actual navigation receipt and never retries a failed destination as a desktop action',async()=>{
+    const text='打开笔记'
+    const {f,run,editor,say,control}=pairedCapture(async()=>text)
+    let fail!:(reason:Error)=>void
+    control.mockImplementationOnce(()=>new Promise((_resolve,reject)=>{fail=reject}))
+    say(text)
+    await vi.waitFor(()=>expect(control).toHaveBeenCalledOnce())
+    expect(f.draw.mock.lastCall?.[0]?.running).toBe(true)
+    fail(Error('已遮挡'))
+    await vi.waitFor(()=>expect(f.draw.mock.lastCall?.[0]).toMatchObject({error:true,running:false}))
+    expect(f.run).not.toHaveBeenCalled()
+    expect(editor).not.toHaveBeenCalled()
+    expect(run).not.toHaveBeenCalled()
+    expect(control).toHaveBeenCalledOnce()
+  })
 
   it.each(['点击已完成标签', '点击已暂停按钮', '打开插件中心点击技能标签', '打开知识库，然后点击经验记忆选项卡', '打开定时任务，然后点击已完成标签', '打开定时任务，只看已暂停的任务', '打开插件中心切到技能分类'])('uses only complete matching local results for %s',async text=>{
     const {f, reader, run, editor, say} = pairedCapture(async () => text)

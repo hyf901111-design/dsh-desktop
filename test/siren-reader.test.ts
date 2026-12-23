@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { senseFeatures } from '../src/main/state/mandarin-fbank'
 import { maxChoiceBytes, SirenReader } from '../src/main/state/siren-reader'
-import { fixedChoice } from '../src/main/quick-command/choice-confirmation'
+import { fixedChoice, fixedNavigation } from '../src/main/quick-command/choice-confirmation'
 import { ChoiceAudio } from '../src/main/state/choice-audio'
 
 const means = new Float32Array(560)
@@ -100,6 +100,36 @@ describe('Siren isolated reader', () => {
 })
 
 describe('Siren early choice boundary', () => {
+  it('cannot turn a bare name, title, creation, browser, condition or an extra step into an early destination', () => {
+    for (const text of [
+      '表格',
+      '打开笔记然后',
+      '打开笔记再新建空白笔记',
+      '打开笔记本',
+      '搜索打开笔记',
+      '打开名为笔记的项目',
+      '如果打开笔记',
+      '别打开知识库',
+      '打开图像工厂算了',
+      '打开浏览器',
+      '打开微信',
+      '打开系统设置',
+      '打开Safari',
+      '点击编号一',
+      '收起右侧栏，打开设置',
+      '打开定时任务，已暂停',
+      '打开知识库？',
+      '打开表格并发送',
+      '打开聊天输入文字',
+      '打开管理我的应用',
+      '打开表格里的第一个项目',
+      '新建表格',
+      '打开表格然后删除',
+      '打开项目标题为笔记',
+    ])
+      expect(fixedNavigation(text), text).toBeUndefined()
+  })
+
   it('permits a fixed control but never a query, readback, instruction, variable target or incomplete phrase', () => {
     for (const text of [
       '点击已完成标签',
