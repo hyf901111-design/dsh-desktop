@@ -116,12 +116,16 @@ export function scopedSearch(raw: string): Search | undefined {
 // In "把 X 的搜索结果给我调出来" the noun precedes the command.
 // Do not infer a keyword from a relative reference, question or quote.
 function requestedResults(words: string) {
-  const hit = /^(?:(?:请你?|麻烦你?|帮我|给我|替我)[，,]?){0,2}(?:把|将)?([a-zA-Z0-9\p{Script=Han}]{2,24}?)的搜索结果[，,]?(?:请你?|帮我|给我|替我)?(?:调出来|显示出来|列出来|展示出来)(?:吧|呗|啊|呀)?$/u.exec(words)
+  // The speaker may describe the results first, then explicitly request
+  // a search in this list. Consume the entire request, including its noun.
+  const predicate = /^我(?:想要?|要)(?:看到|找到|找出)(?:包含|含有?|带有?)([a-zA-Z0-9\p{Script=Han}]{2,24})的(条目|结果|任务|工具)[，,]?(?:请你?|帮我|给我)?(?:立刻|直接|现在|马上)?在(?:当前|这个)?列表[里中内](?:搜(?:索|一搜)?|查找|检索)(?:一下)?[吧呗呀]?$/u.exec(words)
+  const hit = predicate ?? /^(?:(?:请你?|麻烦你?|帮我|给我|替我)[，,]?){0,2}(?:把|将)?([a-zA-Z0-9\p{Script=Han}]{2,24}?)的搜索结果[，,]?(?:请你?|帮我|给我|替我)?(?:调出来|显示出来|列出来|展示出来)(?:吧|呗|啊|呀)?$/u.exec(words)
   if (!hit) return
   const term = hit[1]!
   if (!plainListTerm(term) || /[我你您他她谁哪这那把将还先没不别说想问]|当前|现在|上次|之前|刚才|刚刚|原来|所有|全部|前面|听|等|如果|假设|要是|比如|打算|记得|算了|需要|应该|希望|建议|页面|列表|分类|结果|微信|网页|网站|浏览器|飞书|邮件|任务里|状态|里面|中的|显示|调出|列出|取消|密码|账号|授权|删除|提交|发送|转账|支付|安装|执行|停下/u.test(term))
     throw Error(invalid)
-  return { term, prefix: words.replace(/[，,]/gu, ''), verb:'搜索结果' }
+  const scope = predicate?.[2] === '任务' ? 'scheduled' : predicate?.[2] === '工具' ? 'integrations' : undefined
+  return { term, prefix: words.replace(/[，,]/gu, ''), verb:'搜索结果', scope }
 }
 
 // A bare "查一下" can also ask a factual question. Its object has to be
@@ -130,7 +134,7 @@ function requestedResults(words: string) {
 export function listLookup(raw: string) {
   if (raw.length > 60 || /[\r\n?？]/u.test(raw)) return
   const words = raw.trim().replace(/[。！!]$/u, '')
-  if (words.includes('的搜索结果')) return requestedResults(words)
+  if (words.includes('的搜索结果') || /^我(?:想|要).+列表/u.test(words)) return requestedResults(words)
   const hit = /^((?:(?:请你?|麻烦你?|帮我|给我|替我|先|再|就)[，,]?){0,4}(在(?:当前|这个)?列表(?:里|中|上)?[，,]?)?)(查一下|[搜收])([a-zA-Z0-9\p{Script=Han}]{2,28})$/u.exec(words)
   if (!hit || (!hit[2] && hit[3] !== '查一下')) return
   const term = hit[4]!
@@ -145,6 +149,7 @@ function checkedLookup(a: string, b: string | undefined, view: InterfaceSnapshot
   if (!first || !other || first.term !== other.term) throw Error(invalid)
   if (first.verb === '搜索结果' || other.verb === '搜索结果') {
     if (first.verb !== other.verb || first.prefix !== other.prefix) throw Error(invalid)
+    if ('scope' in first && first.scope && first.scope !== view.surface) throw Error(invalid)
   } else if (first.verb === '查一下' || other.verb === '查一下') {
     if (first.verb !== other.verb || !view.groups?.results?.names.includes(first.term)) throw Error(invalid)
   } else if (first.prefix !== other.prefix || (first.verb !== '搜' && other.verb !== '搜')) throw Error(invalid)

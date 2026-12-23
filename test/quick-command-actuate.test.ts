@@ -992,6 +992,29 @@ it('takes a fronted keyword from a request for search results without changing t
   }finally{await page.close()}
 })
 
+it('checks a fronted list predicate against the explicit search clause in both readings', async()=>{
+  const {page,run,probe,state,navigate}=await fixture('scheduled')
+  const field=page.locator('.st-search input')
+  try {
+    const request='我要看到包含夜间的条目，立刻在列表里搜索'
+    const other=request.replace('，','')
+    for (const [a,b] of [[request,other.replace('夜间','夜班')],[request,other.replace('条目','工具')],
+      [request,other.replace('夜间','夜，间')], [request,other+'然后打开第一项'],
+      ['我不想看到包含夜间的条目，立刻在列表里搜索'],['同事说'+request],
+      [request+'吗'],[request+'，取消'],[other.replace('条目','工具')],[other.replace('夜间','验证码')]]) {
+      await run(a!,b??a!).catch(()=>{})
+      expect(await field.inputValue(),b??a).toBe('')
+    }
+    await run(request+'。',other)
+    expect(await field.inputValue()).toBe('夜间')
+    await run('我想找到含有晨报的任务，直接在当前列表中查找。')
+    expect(await field.inputValue()).toBe('晨报')
+    expect((await probe({})).selected?.status).toBe('all')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+    expect(navigate).not.toHaveBeenCalled()
+  } finally {await page.close()}
+})
+
 it('corroborates a scoped search verb without inventing a scope or rewriting a word', async()=>{
   const {page,run,probe,navigate,state}=await fixture('integrations')
   const text='请在这个列表里搜日历'
