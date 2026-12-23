@@ -426,9 +426,23 @@ function stop() {
   quiet()
   output('stopped')
 }
-function feed(file: string) {
-  if (!region()) throw Error('not foreground')
+function listenerBuild(product: string) {
+  // A helper can remain running after the voice session is closed.
+  // Confirm the active input process for every phrase, including follow-ups.
+  // Keep the check outside the measured speech-to-render interval.
   if (!auxInput()) throw Error('no active listener')
+  const proof = execFileSync(join(qa, 'tools/listener'), [product, String(device)], {
+    encoding: 'utf8',
+    timeout: 4000,
+  }).trim().split(' ')
+  if (proof.length !== 4 || proof[0] !== 'ready' || proof[1] !== product ||
+      proof[2] !== String(device) || !/^[a-zA-Z0-9._-]{3,101}$/.test(proof[3]))
+    throw Error('unexpected input owner')
+  return proof[3]
+}
+function feed(file: string, expected: number) {
+  if (!region()) throw Error('not foreground')
+  if (!auxInput() || expected !== device) throw Error('listener or device changed')
   return new Promise<any>((resolve, reject) => {
     const child = (transport = spawn(join(qa, 'tools/feed'), [String(device), file, '480', 'test'], {
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -470,13 +484,14 @@ async function batch(product: string, tag: string, round: string, from: number, 
   if (existsSync(target)) throw Error('result already exists')
   if (!region()) throw Error('restore test window')
   if (product === 'sky' && voice) throw Error('Use a separate fresh process for each product')
-  if (
-    product === 'sky' &&
-    !execFileSync('/bin/ps', ['-axo', 'comm'], { encoding: 'utf8' })
-      .split('\n')
-      .some((line) => line.endsWith('/Skydive.app/Contents/MacOS/Skydive'))
-  )
-    throw Error('Skydive is not running')
+  let build: string | undefined
+  if (product === 'sky') {
+    try {
+      build = listenerBuild(product)
+    } catch {
+      throw Error('Skydive is not running on the isolated input')
+    }
+  }
   if (product === 'siren' && auxInput() && !voice) throw Error('unexpected listener')
   output('begin', tag, product, round, from, until)
   const guard = setInterval(() => {
@@ -494,13 +509,7 @@ async function batch(product: string, tag: string, round: string, from: number, 
       const initial = await reset(row.initial)
       if (!active) break
       if (product === 'siren') await begin()
-      else if (
-        !auxInput() ||
-        !execFileSync('/bin/ps', ['-axo', 'comm'], { encoding: 'utf8' })
-          .split('\n')
-          .some((line) => line.endsWith('/Skydive.app/Contents/MacOS/Skydive'))
-      )
-        throw Error('Skydive has stopped')
+      else if (!auxInput()) throw Error('Skydive has stopped')
       if (!active) break
       await delay(360)
       if (!active) break
@@ -517,8 +526,11 @@ async function batch(product: string, tag: string, round: string, from: number, 
           const file = join(dir, clip.file)
           if (createHash('sha256').update(readFileSync(file)).digest('hex') !== clip.sha256)
             throw Error('bad clip')
-          const r = await feed(file)
-          audio.push({ ...r, sha256: clip.sha256, tail: r.start + clip.tail })
+          const listener = listenerBuild(product)
+          build ??= listener
+          if (build !== listener) throw Error('active listener version changed')
+          const r = await feed(file, device)
+          audio.push({ ...r, sha256: clip.sha256, tail: r.start + clip.tail, listener: {product, build} })
           const due = r.start + clip.tail + (j + 1 < row.audio.length ? row.gap : row.window)
           while (active && timestamp() < due) {
             if (!region()) throw Error('test surface no longer frontmost')
