@@ -305,6 +305,29 @@ it('resolves a named option before a search and requires the full literal in bot
   } finally { await page.close() }
 })
 
+it('checks a redundant spoken role only after two identical full option names', async () => {
+  const exact = '给我选一下技能这个页签'
+  const heard = '给我选一下技能，这个夜间。'
+  expect(pairedControl(heard, exact)).toBe(exact)
+  expect(pairedControl(exact, heard)).toBe(exact)
+  expect(pairedControl('点已完成那个按纽','点已完成那个按钮')).toBe('点已完成那个按钮')
+  for(const other of [
+    '给我选一下技能这个夜间吗？','给我选一下技能这个夜间，算了','给我选一下技能这个夜间然后发送',
+    '给我选一下应用这个夜间','给我选一下技能那个夜间','给我选一下技能夜间','给我选一下这个夜间',
+    '给我看一下技能这个夜间','给我选一下技能这个标签','如果给我选一下技能这个夜间',
+  ]) expect(pairedControl(exact,other),other).toBeUndefined()
+  expect(pairedControl('点发布这个按钮','点发布这个按纽')).toBeUndefined()
+  expect(pairedControl('搜一下技能这个页签','搜一下技能这个夜间')).toBeUndefined()
+  const {page,run,probe,state} = await fixture('integrations')
+  try {
+    await expect(run(exact+'然后搜索翻译',heard.slice(0,-1)+'然后搜索剪辑')).rejects.toThrow()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    await run(exact+'然后搜索翻译',heard.slice(0,-1)+'然后搜索翻译')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('翻译')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally { await page.close() }
+})
+
 it('never uses phonetic agreement to invent a control, page, area, click verb or literal value', () => {
   const exact = '点击已暂停按钮'
   for (const phrase of ['点击已完成按钮', '点击以赞停按钮', '点击以暂停按钮吗？', '点击以暂停按钮算了',

@@ -734,6 +734,18 @@ describe('Siren choice corroboration', () => {
     return { f, reader, run, editor, say, binding, control }
   }
 
+  it('dispatches a corroborated role only to the live client control path',async()=>{
+    const literal='请选一下已开启这个页签'
+    const {f,say,run,editor,control,reader}=pairedCapture(async()=>undefined)
+    const first=say(literal)
+    await vi.waitFor(()=>expect(first.finished).toBe(true))
+    first.receive({type:'final',text:'请选一下已开启这个夜间。'})
+    await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+    expect(run.mock.lastCall?.[0]).toMatchObject({text:literal,local:literal,readOnly:false})
+    for(const op of [editor,control,f.run,reader.decode]) expect(op).not.toHaveBeenCalled()
+    f.panel.dispose()
+  })
+
   it.each(['stable','missing','stale','hidden'])('keeps a colloquial option inside its visible list: %s',async scene => {
     const text = '接下来选一下已完成那个标签'
     let release!: () => void

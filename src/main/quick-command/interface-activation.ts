@@ -1,7 +1,7 @@
 import { guideAreas, guideNames, type ControlLookup, type GuideArea, type GuideName, type GuideSlot } from '../../shared/command-guide'
 import { interfaceFields, type InterfaceChange, type InterfaceProbe } from '../../shared/command-interface'
 import { clientCommands } from '../../shared/command-navigation'
-import { sameLabel } from './interface-sounds'
+import { sameLabel, syllables } from './interface-sounds'
 import type { InterfaceNavigation } from './interface-intent'
 import type { InterfaceCommand } from './interface-native'
 
@@ -144,11 +144,34 @@ function oneHomophone(heard: string, label: string) {
   return [...label].filter((ch, j) => ch !== heard[j]).length === 1 && sameLabel(heard, label)
 }
 
+// Both readings must already give the complete verb and fixed label.
+// After an explicit demonstrative, only the redundant role can vary.
+// The final syllable may differ in aspiration, e.g. q/j, never in rime.
+function repeatedChoiceRole(first: string, second: string) {
+  if (!/这个|那个/u.test(first) || !/这个|那个/u.test(second) || /[\r\n?？]/u.test(first+second)) return
+  const form = (s: string) => s.replace(/ /gu, '').replace(/[。.!！]$/u,'')
+    .replace(/[，,](?=这个|那个)/gu,'').replace(/mcp/giu,'MCP')
+  const a = form(first), b = form(second)
+  const exact = /^(.+?)(这个|那个)(按钮|页签|标签|选项|选项卡|标签页)$/u.exec(a)
+  if (!exact || !b.startsWith(exact[1]! + exact[2]!)) return
+  const label = exact[3]!, peer = b.slice(exact[1]!.length + exact[2]!.length)
+  if (label === peer || label.length !== peer.length || !/^\p{Script=Han}+$/u.test(peer) ||
+      /别|不|停|算|撤|退|关|删|发|取消|再|改|然后|打开|问|吗|呢/u.test(peer)) return
+  const stem = controlIntent(exact[1]!), target = controlIntent(a)
+  if (!stem || !target || !('names' in stem) || !('names' in target) ||
+      stem.area || target.area || stem.names.length !== 1 || target.names.length !== 1 ||
+      stem.names[0] !== target.names[0] || !choiceLabels.has(stem.names[0]!)) return
+  const sounds = (s: string) => syllables(s).replace(/\.[jq](?=[^.]+$)/u,'.j')
+  if (sameLabel(label,peer) || sounds(label) === sounds(peer)) return a
+}
+
 // Require a literal reading of the whole command. Only the connector
 // between identical clauses OR one public option can differ, never both.
 export function pairedControl(local: string, cloud: string) {
-  if (local === cloud || local.length > 160 || cloud.length > 160 ||
-      !/点|按/u.test(local) || !/点|按/u.test(cloud)) return
+  if (local === cloud || local.length > 160 || cloud.length > 160) return
+  const role = repeatedChoiceRole(local,cloud) ?? repeatedChoiceRole(cloud,local)
+  if (role) return role
+  if (!/点|按/u.test(local) || !/点|按/u.test(cloud)) return
   const a = choiceIdentity(local), b = choiceIdentity(cloud)
   if (!!a === !!b) return
   const target = (a ?? b)!
