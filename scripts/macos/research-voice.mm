@@ -542,6 +542,23 @@ static bool ClosedNavigation(NSString *words) {
   return [pattern firstMatchInString:s options:0 range:NSMakeRange(0,s.length)] != nil;
 }
 
+// Only detect a possible boundary after complete filter assignments.
+// Never consume just the first half of an unfinished second condition.
+static bool ClosedTaskFilters(NSString *words) {
+  if (words.length > 56 || (![words containsString:@"类型"] && ![words containsString:@"状态"])) return false;
+  static NSRegularExpression *const pattern = [] {
+    NSString *lead = @"(?:请你?|麻烦你?|劳驾|替我|给我|帮我|先|现在|顺手|帮忙){0,4}(?:把|将)?(?:任务)?";
+    NSString *verb = @"(?:切换?[成到为回]|改[成为到]|换[成到]|调整?[到为成]|设(?:置)?[为成]|选择?|选成)";
+    NSString *status = [NSString stringWithFormat:@"%@状态%@(?:全部|已开启|已完成|已暂停)",lead,verb];
+    NSString *type = [NSString stringWithFormat:@"%@类型%@(?:全部类型|全局任务|组件任务)",lead,verb];
+    NSString *link = @"(?:[，,]?(?:然后再?|再|接着|同时|并且)[，,]?|[，,])";
+    NSString *request = [NSString stringWithFormat:@"^(?:%@(?:%@%@)?|%@(?:%@%@)?)[。！!]?$",
+                         status,link,type,type,link,status];
+    return [NSRegularExpression regularExpressionWithPattern:request options:0 error:nil];
+  }();
+  return [pattern firstMatchInString:words options:0 range:NSMakeRange(0,words.length)] != nil;
+}
+
 static bool ClosedListChoice(NSString *words) {
   if (!words.length || words.length > 90) return false;
   static NSRegularExpression *const pattern = [NSRegularExpression regularExpressionWithPattern:
@@ -554,6 +571,7 @@ static bool ClosedListChoice(NSString *words) {
        "(?:结果的?|这几(?:个|条|项)(?:任务|工具)?的?)?(名字|名称|有哪些|有几[个条项]|数量|总数))?[。！!]?$"
       options:0 error:nil];
   NSString *s = [words stringByReplacingOccurrencesOfString:@" " withString:@""];
+  if (ClosedTaskFilters(s)) return true;
   NSTextCheckingResult *match = [pattern firstMatchInString:s options:0 range:NSMakeRange(0,s.length)];
   if (!match || ([match rangeAtIndex:3].location==NSNotFound && [match rangeAtIndex:4].location==NSNotFound)) return false;
   // “全部” alone can be a bulk action. It needs a named tab.
