@@ -106,15 +106,28 @@ it('separates named blank creation, shorthand on a welcome screen, and viewing e
 })
 
 it('expands only both explicit side panels, retaining every subsequent action and the step limit',()=>{
-  for (const request of ['把左右两栏一起收起来','左右两边的面板都合上吧','麻烦关掉左侧栏和右侧栏']) {
+  for (const request of ['把左右两栏一起收起来','左右两边的面板都合上吧','麻烦关掉左侧栏和右侧栏',
+    '把左侧、右侧面板全都收起来','左右边栏全收起']) {
     expect(targets(request),request).toEqual([
       {kind:'panel',panel:'left',open:false}, {kind:'panel',panel:'right',open:false}
     ])
+  }
+  expect(targets('请把右侧左侧边栏都关闭')).toEqual([
+    {kind:'panel',panel:'right',open:false}, {kind:'panel',panel:'left',open:false}
+  ])
+  for (const request of ['给我把左侧右侧边栏全打开','给我把左侧，右侧边栏打开。','将右边和左边的面板全部展开']) {
+    const steps = targets(request)
+    expect(steps,request).toHaveLength(2)
+    expect(steps,request).toEqual(expect.arrayContaining([
+      {kind:'panel',panel:'left',open:true}, {kind:'panel',panel:'right',open:true}
+    ]))
   }
   expect(targets('展开左右两个侧栏，接着去表格')).toEqual([
     {kind:'panel',panel:'left',open:true}, {kind:'panel',panel:'right',open:true}, 'spreadsheet'
   ])
   for (const text of ['收起两边','展开左右窗户','看看左右两栏','展开左右两栏，然后删除文件',
+    '左侧右侧全打开','把左侧左侧边栏全打开','把左侧，右侧边栏全打开吗','左侧右侧边栏全打开再删文件',
+    '先别把左侧右侧边栏全打开','把左侧右侧边栏里的网页全打开','如果把左侧，右侧边栏全打开就好了',
     '展开左右两栏，然后回到首页，打开浏览器，切到笔记，进入演示'])
     expect(targets(text),text).toBeUndefined()
 })

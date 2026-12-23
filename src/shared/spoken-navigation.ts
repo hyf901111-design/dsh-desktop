@@ -233,6 +233,10 @@ function topicCreation(words: string) {
 const bothPanels = /^(?:左右(?:两边|两侧|两[个条]?)?|两边|两侧|左(?:侧|边)?(?:和|跟)右(?:侧|边)?)(?:的)?(?:两[个条])?(?:侧边栏|边栏|侧栏|栏|面板)$/u
 const namedPanels = /^(?:左(?:侧|边)?(?:栏|侧边栏|面板)(?:和|跟)右(?:侧|边)?(?:栏|侧边栏|面板)|右(?:侧|边)?(?:栏|侧边栏|面板)(?:和|跟)左(?:侧|边)?(?:栏|侧边栏|面板))$/u
 const panelAction = new RegExp('^(?:'+pattern([...open,...close])+')'+brief+'$','u')
+// Spoken enumeration can lose both 和 and the pause between directions.
+// Bind one shared noun and a complete visibility verb before splitting
+// clauses. Never apply this elision to a query or a document name.
+const sharedSides = /^(?:把|将)?(左[侧边]?(?:和|跟|[，,、])?右[侧边]?|右[侧边]?(?:和|跟|[，,、])?左[侧边]?)的?(?:侧边栏|边栏|侧栏|面板|栏)(?:全都?|全部|都|一起|同时)?(打开|展开|显示|关闭|关掉|收起来?|隐藏|折叠(?:起来)?)(?:一下)?$/u
 function navigation(words: string) {
   const behind = front.exec(words)
   const ahead = behind ? undefined : direct.exec(words)
@@ -454,6 +458,8 @@ export function spokenNavigation(text: string) {
   words = words.replace(/(?:暂时)?不用了[，,]\s*(?=(?:帮我|给我)?(?:收|关|隐藏|折叠))/u,'')
   if (!lookup(words)) words = words.replace(/[，,](?=(?:打开|点开)(?:给我|我)?(?:看看|瞅瞅|瞧瞧)$|(?:就)?在右(?:边|侧|手边)(?:切换?|打开|显示)?$)/u,'').replace(/(打开|点开)我(?=看看|瞅瞅|瞧瞧)/u,'$1')
   if (lookup(words) && /然后|接着|接下来|并且|之后|随后/u.test(words)) return
+  const shared = sharedSides.exec(words)
+  if (shared) words = (shared[1]!.startsWith('右') ? '把右侧栏和左侧栏' : '把左侧栏和右侧栏') + shared[2]
   const pair = panelSequence(words)
   if (pair) return pair
   const parts = words.split(/(?:[，,、。；;]?\s*(?:然后|接下来|接着|并且|之后|随后|完事(?:儿)?(?=回|去|再|切|打|进))\s*[，,、]?|[。；;])/u)

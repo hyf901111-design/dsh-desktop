@@ -2017,6 +2017,13 @@ it('binds independent shell commands and readbacks to the client, without treati
   }
   expect(await run('底部面板跟左边栏都展开一下吧')).toMatch(/底部面板已展开.*左侧栏已展开/)
   expect(await run('请把左边侧栏、右侧屏和底部面板一并收起')).toMatch(/左侧栏已收起.*右侧屏已收起.*底部面板已收起/)
+  const together='给我把左侧右侧边栏全打开'
+  await run(together,'给我把左侧边栏全打开').catch(()=>{})
+  expect(home.shell).toMatchObject({left:false,right:false,bottom:false})
+  await run('给我把左侧，右侧边栏打开。',together)
+  expect(home.shell).toMatchObject({left:true,right:true,bottom:false})
+  await run('左右边栏全收起')
+  expect(home.shell).toMatchObject({left:false,right:false,bottom:false})
   expect(await run('展开左侧栏，再展开右侧屏')).toMatch(/左侧栏已展开.*右侧屏已展开/)
   navigate.mockClear()
   for (const mixed of [
