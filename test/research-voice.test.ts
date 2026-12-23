@@ -815,8 +815,8 @@ describe('Siren choice corroboration', () => {
     } finally {f.panel.dispose()}
   })
 
-  it('only accelerates a literal search reset on an unchanged visible list and matching local finals', async () => {
-    const words = '麻烦你清空搜索框里的字'
+  it.each(['麻烦你清空搜索框里的字','现在把搜索关键字清掉','请清除当前搜索词'])(
+    'only accelerates a literal search reset on an unchanged visible list and matching local finals %s', async words => {
     for(const state of ['scheduled','integrations','note','hidden','stale','changed','withdrawn']) {
       let scene = state==='hidden' ? undefined : 5
       const {binding,say,f,run,reader,control,editor} = pairedCapture(async()=>{
@@ -825,7 +825,7 @@ describe('Siren choice corroboration', () => {
       },()=>scene)
       try {
         binding.mode=['note','integrations'].includes(state) ? state : 'scheduled'
-        const first=say(words,[state==='withdrawn'? words+'算了' : '麻烦你清空搜索框'])
+        const first=say(words,[state==='withdrawn'? words+'算了' : words.slice(0,-1)])
         if (state==='scheduled'||state==='integrations') {
           await vi.waitFor(()=>expect(run,state).toHaveBeenCalledOnce(),{timeout:450})
           expect(run.mock.lastCall?.[0]).toMatchObject({text:words,local:words,binding,readOnly:false})
