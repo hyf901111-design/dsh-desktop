@@ -16,6 +16,8 @@ import { ClientCapabilityService } from '../../../src/main/state/client-capabili
 import { knowledgeCapabilityHandlers } from '../../../src/main/knowledge/capabilities'
 import { KnowledgeViewBridge } from '../../../src/main/knowledge/view-bridge'
 import { createWorkHost } from '../../../src/main/quick-command/workspace-host'
+import { WorkspaceRunner } from '../../../src/main/quick-command/workspace'
+import { ledger } from './ledger'
 import { CommandVoice } from '../../../src/main/state/command-voice'
 const qa = __QA_DIR__,
   rev = __REV__
@@ -43,6 +45,8 @@ let voiceAvailable = false,
   events: any[] = [],
   tzero = 0
 let device = 0
+let book: ReturnType<typeof ledger> | undefined
+let disposeCapabilities: (() => void) | undefined
 const output = (...s: any[]) => console.log('QA', ...s)
 const timestamp = () => performance.timeOrigin + performance.now()
 function event(type: string, value?: any, t = timestamp()) {
@@ -75,6 +79,11 @@ proto.detach = function (...args) {
 function region() {
   return !w.isDestroyed() && w.isVisible() && !w.isMinimized() && w.isFocused()
 }
+ipcMain.handle('trial-edit', (e, revision, ref, value) => {
+  if (e.sender !== w.webContents || e.senderFrame !== w.webContents.mainFrame ||
+      !active || !book || !current?.grid || !region() || typeof ref !== 'string') throw Error('No workbook')
+  return book.edit(revision, ref, value)
+})
 let serial = 0,
   waiters = new Map()
 const request = (op: string, value?: any) =>
@@ -175,6 +184,8 @@ async function show() {
   output('ready', rev, primary.workArea.width, primary.workArea.height, 'protecting', guards.length)
 }
 async function reset(start) {
+  book?.close()
+  book = undefined
   const loaded = new Promise<void>((r) => {
     resolveLoaded = r
   })
@@ -185,7 +196,17 @@ async function reset(start) {
       throw Error('page load')
     }),
   ])
-  await request('init', start)
+  if (start.page === 'spreadsheet' && start.grid) {
+    const next = ledger(start, () => active && book === next && current?.grid && region(), (row) => {
+      if (book !== next) return
+      event('spreadsheet', row.revision)
+      void request('book', row).catch(() => { if (book === next && active) stop() })
+    })
+    book = next
+    const workbook = next.snapshot()
+    if (workbook.invalid) throw Error('Invalid initial table')
+    await request('init', { ...start, workbook })
+  } else await request('init', start)
   await delay(180)
   const state = await request('status')
   if (Object.entries(start).some(([k, v]) => state[k === 'search' ? 'query' : k] !== v))
@@ -300,7 +321,8 @@ async function begin() {
       .catch(() => {})
   })
   const inBoard = !!current.board && scene === 'research'
-  const entry = inBoard ? 'research' : 'knowledge'
+  const sheet = current.grid && scene === 'spreadsheet' ? book : undefined
+  const entry = inBoard ? 'research' : sheet ? 'spreadsheet' : 'knowledge'
   const canvas = async (_id: string, method: string, args: any) => {
     if (!inBoard || !current.board || !region() || scene !== 'research' || !active) throw Error('no active canvas')
     if (!['inspect', 'undo', 'apply'].includes(method)) throw Error('invalid request')
@@ -312,6 +334,7 @@ async function begin() {
     canRead: () => true,
     canWrite: () => true,
     scheduled: () => false,
+    spreadsheet: sheet?.service,
     canvasAvailable: () => inBoard && !!current.board,
     canvas,
     window: deny,
@@ -319,6 +342,7 @@ async function begin() {
     knowledge: (current) => knowledgeCapabilityHandlers({} as any, {} as any, {} as any, bridge, current),
   })
   capabilities.bind({ sessionId: 'test-' + entry, mode: entry, active: true })
+  disposeCapabilities = () => capabilities.dispose()
   const host = createWorkHost({ capabilities, model: deny, undoPresentation: deny })
   const workspace = {
     current: () =>
@@ -356,6 +380,13 @@ async function begin() {
   )
   voiceReady = false
   view = {}
+  const runner = sheet ? new WorkspaceRunner({
+    ...host,
+    current: workspace.current,
+    acquire: workspace.acquire,
+    create: deny,
+    editor: async () => sheet.position(),
+  }) : workspace
   command = new CommandController(
     voiceBridge,
     execution,
@@ -366,7 +397,7 @@ async function begin() {
     undefined,
     undefined,
     undefined,
-    workspace,
+    runner,
     client,
     (notice) => {
       if (notice && !notice.progress) {
@@ -385,6 +416,8 @@ async function begin() {
 function quiet() {
   command?.dispose()
   command = undefined
+  disposeCapabilities?.()
+  disposeCapabilities = undefined
   voiceReady = false
 }
 function stop() {
@@ -498,6 +531,11 @@ async function batch(product: string, tag: string, round: string, from: number, 
         active = false
       }
       const final = await request('status')
+      if (book && final.grid) {
+        const saved = book.snapshot()
+        if (saved.invalid || Object.entries(saved.cells).some(([k, v]) => final[k] !== v))
+          final.unsupported = true
+      }
       const result = {
         round,
         id: row.id,
@@ -587,6 +625,7 @@ app
 app.on('before-quit', () => {
   alive = false
   stop()
+  book?.close()
   voice?.dispose()
   if (voiceAvailable) accounts.stop()
 })

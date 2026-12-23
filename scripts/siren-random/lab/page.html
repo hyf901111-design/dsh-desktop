@@ -130,6 +130,30 @@
         overflow: hidden;
         isolation: isolate;
       }
+      #qa-app .qa-sheet {
+        position: absolute;
+        inset: 0;
+        padding: 5%;
+        z-index: 12;
+        background: #fff;
+        overflow: auto;
+        color: #152f37;
+      }
+      .qa-sheet header { display: flex; align-items: center; justify-content: space-between }
+      .qa-sheet p, .qa-sheet output { color: #52656f; font-size: 15px }
+      .qa-sheet button { padding: 9px 14px; border-radius: 6px; background: #e2f3ed; color: #135446 }
+      .qa-sheet button:disabled { color: #85908e; background: #eef1f0 }
+      .qa-sheet table { border-collapse: collapse; width: 100%; table-layout: fixed; margin: 28px 0 }
+      .qa-sheet th { background: #f3f6f6; font-size: 15px; color: #566970; padding: 10px 0 }
+      .qa-sheet th:first-child { width: 44px }
+      .qa-sheet td, .qa-sheet th { border: 1px solid #d8e1e2 }
+      .qa-sheet td { padding: 0 }
+      .qa-sheet td input {
+        width: 100%; box-sizing: border-box; padding: 16px 10px; border: none;
+        text-align: center; font-size: 19px; color: inherit; background: transparent;
+      }
+      .qa-sheet td input:focus { outline: 2px solid #007662; outline-offset: -2px }
+      .qa-sheet tbody tr:first-child td { background: #e2f3ed; color: #135446; font-weight: 600 }
       #qa-app .qa-footer {
         grid-column: 1/-1;
         display: flex;

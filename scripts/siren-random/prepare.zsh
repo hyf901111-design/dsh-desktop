@@ -14,7 +14,7 @@ git diff --quiet HEAD -- src packages scripts/macos test/fixtures package.json |
   exit 1
 }
 mkdir -p "$T"/{bench,runs,tools}
-cp "$h"/lab/{main.ts,page.ts,page.html,board.ts,pre.cjs,build.sh,qa-build.sh,package.cjs,package.json} "$T/bench"
+cp "$h"/lab/{main.ts,page.ts,page.html,board.ts,grid.ts,ledger.ts,pre.cjs,build.sh,qa-build.sh,package.cjs,package.json} "$T/bench"
 xcrun swiftc "$h/lab/audioinfo.swift" -o "$T/tools/audioinfo"
 xcrun clang++ -std=c++17 -O2 "$h/lab/feed.cpp" -framework AudioToolbox -framework AudioUnit -framework CoreAudio -framework CoreFoundation -o "$T/tools/feed"
 node scripts/build-research-voice.mjs --output "$T/tools/research-voice.node"

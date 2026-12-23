@@ -1,4 +1,5 @@
 import { mountBoard } from './board'
+import { mountGrid } from './grid'
 import { mountWorkspaceAppWelcome } from '../../../src/preload/workspace-welcome'
 import { sampleLibrary } from '../../../test/fixtures/siren-library'
 import { sampleViews } from '../../../test/fixtures/siren-interface'
@@ -48,8 +49,10 @@ function setRight(open: boolean) {
 left.onclick = () => setLeft(!root.classList.contains('openLeft'))
 right.onclick = () => setRight(root.classList.contains('hideRight'))
 let board: ReturnType<typeof mountBoard> | undefined
+let grid: ReturnType<typeof mountGrid> | undefined
 function page() {
   if (board?.active()) return 'research'
+  if (grid?.active()) return 'spreadsheet'
   const surface = host.current()?.surface
   return surface === 'app-welcome'
     ? document.body.dataset.workspaceWelcomeApp
@@ -65,6 +68,8 @@ function mark() {
   $('#qa-home').style.visibility = id === 'home' ? 'visible' : 'hidden'
 }
 async function go(action: string, sub?: any) {
+  grid?.close()
+  grid = undefined
   if (board) {
     board.close()
     board = undefined
@@ -99,6 +104,7 @@ function snapshot() {
   return {
     page: p,
     ...(board?.active() ? board.state() : {}),
+    ...(grid?.active() ? grid.state() : {}),
     ...(p === 'scheduled'
       ? {
           status: read('.st-center button[aria-selected=true][data-filter]', 'data-filter'),
@@ -154,6 +160,7 @@ async function perform(op: string, value: any) {
         b.scrollHeight,
       ])
   if (op === 'board') return await board?.handle(value.method, value.args)
+  if (op === 'book') return grid?.paint(value)
   if (op === 'knowledge') return await (window as any).knowledgeAction(value)
   if (op === 'status') return snapshot()
   if (op === 'notice') {
@@ -165,6 +172,9 @@ async function perform(op: string, value: any) {
     setRight(value.right !== false)
     if (value.board && value.page === 'research') {
       board = mountBoard($('.qa-main'), value.selected)
+      mark()
+    } else if (value.grid && value.page === 'spreadsheet') {
+      grid = mountGrid($('.qa-main'), value.workbook)
       mark()
     } else await go(value.page)
     await new Promise((r) => setTimeout(r, 180))
@@ -190,8 +200,9 @@ async function perform(op: string, value: any) {
   try {
     if (op === 'probe') {
       const out = await ui.inspect(value, task.signal)
-      if (!board?.active()) return out
+      if (!board?.active() && !grid?.active()) return out
       if (!out || value.change) return
+      if (grid?.active()) return { ...out, surface: 'spreadsheet', facts: { ...out.facts, page: '表格' } }
       return { ...out, surface: 'research', facts: { ...out.facts, page: '研究看板' } }
     }
     if (op === 'nav') {

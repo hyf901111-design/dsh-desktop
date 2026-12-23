@@ -1,5 +1,8 @@
 const { ipcRenderer, contextBridge } = require('electron')
 contextBridge.exposeInMainWorld('trial', {
+  edit(revision, ref, value) {
+    return ipcRenderer.invoke('trial-edit', revision, ref, value)
+  },
   onRequest(cb) {
     ipcRenderer.on('local-request', (_, packet) => cb(packet))
   },
