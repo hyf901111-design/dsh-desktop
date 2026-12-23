@@ -1153,6 +1153,34 @@ it('requires a visible left shortcut and two complete readings of a polite navig
   } finally {await page.close()}
 })
 
+it('keeps a polite page switch, filter and literal search together before leaving the current page',async()=>{
+  const {page,run,state,probe,navigate,ui,interpret}=await fixture('knowledge')
+  const ask='能不能帮我切到定时任务，然后只看已开启的任务搜索西区？'
+  const heard=ask.replace(/[，？]/gu,'')
+  try{
+    for(const peer of [ask,heard.replace('已开启','已暂停'),heard.replace('西区','东区'),
+      heard.replace('定时任务','计划任务'),heard.replace('定时任务然后只看已开启的任务','已开启'),
+      heard.replace('然后只看','然后删除'),heard.replace('能不能帮我',''),heard.slice(0,-1)])
+      await expect(run(ask,peer),peer).rejects.toThrow()
+    for(const suffix of ['等一下','以后','吗','的意思是什么','就算了','然后点击安装','还是东区','再告诉我数量'])
+      await expect(run(heard+suffix+'？',heard+suffix),suffix).rejects.toThrow()
+    await expect(ui.run({text:heard},new AbortController().signal,vi.fn())).rejects.toThrow()
+    await expect(run(ask,heard,Date.now(),true)).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    await run(ask,heard)
+    expect((await probe({})).selected?.status).toBe('enabled')
+    expect(await page.locator('.st-search input').inputValue()).toBe('西区')
+    const second='可不可以替我切换到插件中心，再把分类换成应用，在搜索框里输入翻译。'
+    await run(second,second.replace(/[，。]/gu,''))
+    expect((await probe({})).selected?.category).toBe('apps')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('翻译')
+    expect(navigate.mock.calls.map(([target])=>target)).toEqual(['scheduled','plugin'])
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+    expect(interpret).not.toHaveBeenCalled()
+  }finally{await page.close()}
+})
+
 it('requires two complete requests before treating a polite switch and search as an instruction', async () => {
   const {page,run,state,probe,navigate,ui} = await fixture('integrations')
   const request='能不能帮我切到技能搜索手册'

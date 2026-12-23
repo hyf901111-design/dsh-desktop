@@ -356,13 +356,21 @@ function searchWithin(raw: string, urgency?: string) {
   return {blocked:false,key,alias,change,query:term,report,go} as const
 }
 
+const politeWords = (s: string) => s.replace(/[ ，,]/gu,'').replace(/[?？。！!]$/u,'')
 function politeSwitch(raw: string) {
   if (raw.length > 90 || /[\r\n]/u.test(raw) || !courtesy.test(raw)) return
   const text = raw.replace(courtesy, '').replace(/[?？。！!]$/u, '')
   const marker = search.exec(text)
-  if (!marker || !sameListSwitch.test(text.slice(0,marker.index).replace(/ /gu,''))) return
+  if (!marker) return
+  const prefix = text.slice(0,marker.index).replace(/ /gu,'')
   const parts = clauses(text)
   if (!parts || parts.report || !clearPoliteQuery(parts.query)) return
+  // Page changes need a complete named destination and public selector.
+  // Matching the field alone could otherwise turn a same-page request
+  // into a navigation. Do not repair the label or search literal here.
+  const page = pageFilter(prefix)
+  if (page?.go && parts.prefix === prefix) return { ...page, query: parts.query }
+  if (!sameListSwitch.test(prefix)) return
   const target = selection(parts.prefix)
   if (target && !target.go) return { ...target, query: parts.query }
 }
@@ -453,7 +461,8 @@ export function choiceSequence(text: string, local?: string): Sequence | undefin
   if (!first && !second) return
   if (courtesy.test(text) || (local && courtesy.test(local))) {
     const a = politeSwitch(text), b = local && politeSwitch(local)
-    if (!a || !b || (/[?？]$/u.test(text) && /[?？]$/u.test(local)) ||
+    if (!a || !b || !local || (/[?？]$/u.test(text) && /[?？]$/u.test(local)) ||
+        a.go !== b.go || (a.go && politeWords(text) !== politeWords(local)) ||
         a.change.field !== b.change.field || a.change.value !== b.change.value || a.query !== b.query)
       throw Error('没有听清要切换的选项和搜索内容，未操作')
     return a
