@@ -286,6 +286,20 @@ export function selectionEcho(primary:string,device:string){
   if(corroborated===key)return primary
 }
 
+// “当前卡片” has no positional meaning. It can only refer to the
+// single selected node, never the first result or the last edit.
+export function currentCard(view: CanvasInspection, address: string) {
+  const part = /^(?:请你?|麻烦你?|给我|帮我|替我|先|再|把|将){0,6}(当前的?(?:这[一1]?[张个块])?(卡片|卡块|组件))的?$/u.exec(address)
+  if (!part) return
+  const names = new Set(['当前', part[1]!, '当前' + part[2]])
+  const selection = [...view.selectedIds]
+  const matches = view.nodes.filter(node => node.id === selection[0])
+  if (selection.length !== 1 || matches.length !== 1 ||
+      view.nodes.some(node => node.title && names.has(node.title.normalize('NFKC').replace(/\s+/gu,''))))
+    throw Error('当前卡片指代不唯一，请选中一张卡片并说明名称')
+  return {selection, matches}
+}
+
 // Bind the subjects first. One measurement can then be distributed to
 // every named corner, or to a verified selection, in a single transaction.
 // A singular "the selected one" cannot fan out to the whole selection.
@@ -303,13 +317,14 @@ export function sharedGeometry(view:CanvasInspection,raw:string,resolve:Resolve,
   const selected=/^(?:当前|现在|已经|已|正|我|被|手动|刚刚?){0,4}(选中|圈选)(?:的)?(?:那|这)?([一二两三四五六1-6]?)(?:张|块|个|项)?(?:卡片|卡块|组件|卡)?$/u.exec(address)
   const count=/(?:那|这)?([一二两三四五六1-6])(?:张|个|块)(?:卡片|卡块|组件|卡)?$/u.exec(address)
   const subjects=address.slice(0,count?.index??address.length).split(/(?:还有|以及|和|与|跟|、|,)(?:把|将)?/u)
-  if(!selected&&(subjects.length<2||subjects.length>4||subjects.some(s=>!/^([左右][上下])(?:角|边|方)?(?:的)?(?:那|这)?(?:一?[张个块])?(?:卡片|卡块|组件|卡)?$/u.test(s))))return
+  const current=currentCard(view,address)
+  if(!selected&&!current&&(subjects.length<2||subjects.length>4||subjects.some(s=>!/^([左右][上下])(?:角|边|方)?(?:的)?(?:那|这)?(?:一?[张个块])?(?:卡片|卡块|组件|卡)?$/u.test(s))))return
   const confirmed=/调整?|改|设|变/u.test(prefix)
   if(!confirmed&&!/[改调设变]/u.test(values))return
   const wrong='指定的卡片数量或位置与当前画布不符，未更改看板'
   if(view.nodes.some(n=>n.title&&n.title.replace(/\s+/gu,'')===address))throw Error(wrong)
-  const selection=selected?[...view.selectedIds]:undefined
-  const cards=selection?view.nodes.filter(n=>selection.includes(n.id)):subjects.map(s=>resolve(s.slice(0,2)))
+  const selection=selected?[...view.selectedIds]:current?.selection
+  const cards=current?.matches??(selection?view.nodes.filter(n=>selection.includes(n.id)):subjects.map(s=>resolve(s.slice(0,2))))
   const expected=selected?(selected[2]?spokenOrdinal(selected[2]):1):count?spokenOrdinal(count[1]!):subjects.length
   if(!cards.length||cards.length!==expected||selection&&cards.length!==selection.length||new Set(cards.map(c=>c.id)).size!==expected)throw Error(wrong)
   const updates=cards.map(card=>{

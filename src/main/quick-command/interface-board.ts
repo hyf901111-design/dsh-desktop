@@ -5,7 +5,7 @@ import { boardRename,boardFieldCheck,boardRanking,projectRank,receiptQuestion,bo
 import { matchSize, sizeRelation } from './interface-board-relation'
 import { BoardHistory, pointedCard, compareCards, comparesCards } from './interface-board-history'
 import { boardRange, possibleCorner, readAddress } from './interface-board-range'
-import { boardRequest, cornerUndo, geometry, pairedGeometry, sharedGeometry, selectionEcho, spatialReference, type GeometryChange } from './interface-spatial'
+import { boardRequest, cornerUndo, currentCard, geometry, pairedGeometry, sharedGeometry, selectionEcho, spatialReference, type GeometryChange } from './interface-spatial'
 import { isDeepStrictEqual } from 'node:util'
 import { spokenOrdinal } from '../../shared/command-navigation'
 import { sameBinding, type WorkBinding } from './workspace-intent'
@@ -137,7 +137,7 @@ function candidates(view:Board,raw:string,write:boolean):{matches:Card[];selecti
   }
   // "选中的那张" is a reference to the selection, not a fragment of
   // a title. Only look for a named card after consuming a bare reference.
-  const pointed=write&&pointedCard(view,raw)
+  const pointed=write&&(currentCard(view,raw)??pointedCard(view,raw))
   if(pointed)return pointed
   if(p&&target===reference(p[0])){
     const index=spokenOrdinal(p[2]!)

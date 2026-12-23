@@ -34,6 +34,47 @@ it('resolves a full demonstrative as the current selection before looking up par
   expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
 })
 
+it('binds 当前卡片 to exactly one live selection for size and title and carries it through commit',async()=>{
+  const {board,run,model,navigate}=setup()
+  const initial=structuredClone(board.state.artifacts)
+  await run('请把当前这张卡片的宽度设为330像素，高度改成215像素。',
+    '请把当前这张卡片的宽度设为三百三十像素高度改成二百一十五像素')
+  expect(board.state.artifacts[1]).toMatchObject({width:330,height:215,title:'退货原因'})
+  await run('将当前卡片的名称改成库存管理')
+  expect(board.state.artifacts[1]).toMatchObject({width:330,height:215,title:'库存管理'})
+  await run('把当前的组件高度改为225像素')
+  expect(board.state.artifacts[1]).toMatchObject({width:330,height:225,title:'库存管理'})
+  expect(board.state.artifacts.filter(n=>n.id!=='b')).toEqual(initial.filter(n=>n.id!=='b'))
+  const writes=board.calls.filter(c=>c.method==='apply')
+  expect(writes.map(c=>c.args.expectedSelection)).toEqual([['b'],['b'],['b']])
+  expect(model).not.toHaveBeenCalled()
+  expect(navigate).not.toHaveBeenCalled()
+})
+
+it('does not guess a current card across title collisions, ambiguous selection or selection movement',async()=>{
+  const {board,run}=setup()
+  const words='把当前卡片的宽度调到335像素'
+  await expect(run(words,words.replace('335','350'))).rejects.toThrow()
+  await expect(run(words,words.replace('当前','左下角的'))).rejects.toThrow()
+  await expect(run(words,words,true)).rejects.toThrow()
+  for(const title of ['当前','当前卡片']){
+    board.state.artifacts[0]!.title=title
+    await expect(run(words)).rejects.toThrow()
+    await expect(run('把当前卡片的标题改成访谈记录')).rejects.toThrow()
+  }
+  board.state.artifacts[0]!.title='其他'
+  for(const ids of [[],['a','b']]){
+    board.state.selection.selectedNodeIds=ids
+    await expect(run(words)).rejects.toThrow()
+    await expect(run('帮我把当前这张卡片的标题改成访谈记录')).rejects.toThrow()
+  }
+  expect(board.calls.every(c=>c.method==='inspect')).toBe(true)
+  board.state.selection.selectedNodeIds=['b']
+  board.beforeCommit=()=>{board.state.selection.selectedNodeIds=['d']}
+  await expect(run(words)).rejects.toThrow(/选区/)
+  expect(board.state.artifacts[1]).toMatchObject({width:320,title:'退货原因'})
+})
+
 it('binds paired measurement requests to both spoken names without borrowing another title',async()=>{
   const {board,run}=setup()
   expect(await run('帮我确认门店客流和退货原因各自宽度呗')).toMatch(/门店客流.*380.*退货原因.*320.*相差 60/)
