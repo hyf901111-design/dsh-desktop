@@ -8,7 +8,7 @@ import type { KnowledgeFilter } from '../../shared/knowledge-library'
 import { splitConstraint,politeStart } from './scene-constraints'
 import { keywordConditions } from './interface-projection'
 import { envelopePlan } from './list-envelope'
-import { formFilter, relativeOrder, retainedOrder, spokenFields } from './interface-form'
+import { formFilter, literalTaskAssignments, relativeOrder, retainedOrder, spokenFields } from './interface-form'
 import { sameLabel, syllables } from './interface-sounds'
 
 // One constraint per field. A requirement to keep a value is a precondition,
@@ -356,7 +356,16 @@ function scan(raw: string, surface: string): Atom[] | 'incomplete' | undefined {
   return steps
 }
 
+// The 不 in 能不能 is not a negative filter. Recognize only the
+// entire courtesy form and require a verb and a public value for every
+// field, with no question, topic, search, or follow-up left over.
+function politeAssignments(text:string) {
+  const lead = /^(?:你|您)?(?:能不能|可不可以|能否)(?=帮我|替我|给我)/u.exec(text)
+  return lead ? literalTaskAssignments(text.slice(lead[0].length)) : undefined
+}
+
 export function batchCandidate(text: string, surface: string) {
+  if (surface === 'scheduled' && politeAssignments(text)) return true
   if ((surface === 'scheduled' || surface === 'integrations') && replacement(text)) return true
   return (surface==='knowledge'&&!!fileAssignment(text))||!!scan(text, surface)
 }
@@ -406,7 +415,15 @@ function visibleSearch(raw: string, other: string, steps: Atom[], view?: Interfa
   return scan(a.slice(0, 2) + b.slice(2), view.surface)
 }
 
-function combine(raw: string, local: string | undefined, surface: string, view?: InterfaceSnapshot) {
+function combine(raw: string, local: string | undefined, surface: string, view?: InterfaceSnapshot): Cell[] | undefined {
+  if (local && surface === 'scheduled') {
+    const first = politeAssignments(raw), second = politeAssignments(local)
+    if (first || second) {
+      if (!first || !second || first.length !== second.length ||
+          first.some((cell,i)=>cell.field !== second[i]?.field || cell.id !== second[i]?.id)) throw Error(noScope)
+      return first
+    }
+  }
   // One recognizer may spell the greeting 嘿 as 黑.
   // Require the literal vocative in the other. Keep both full commands
   // and every in-command occurrence (in particular inside a query).

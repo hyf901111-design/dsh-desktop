@@ -36,6 +36,25 @@ it('does not eat the first character of a search term or trim the same verb twic
   }
 })
 
+it('resolves polite task selectors only when both readings assign every field literally',()=>{
+  for(const [text,steps] of [
+    ['能不能帮我把状态改成已暂停，然后把任务类型调到全部类型。',[{field:'status',value:'paused'},{field:'type',value:'all'}]],
+    ['您能否替我把任务类型换成组件任务，再把任务状态设为已暂停',[{field:'type',value:'component'},{field:'status',value:'paused'}]],
+    ['你可不可以给我把状态选成已暂停',[{field:'status',value:'paused'}]]
+  ] as const){
+    const peer=text.replace(/[，。]/gu,'')
+    expect(listBatch(text,peer,tasks)?.steps,text).toEqual(steps)
+    for(const other of [peer+'？',peer+'还是已开启',peer+'算了',peer+'然后执行',peer+'吗',peer+'先别动','刚才说'+peer,
+        peer.replace('已暂停','已开启'),peer.replace('已暂停','以暂停'),peer.replace('已暂停',''),peer.replace('状态','类型'),
+        peer.replace('把','别把'),peer.replace('把','看看'),peer.replace('把','不要把')]) {
+      expect(()=>listBatch(text,other,tasks),other).toThrow()
+      expect(()=>listBatch(other,text,tasks),other).toThrow()
+    }
+    expect(()=>listBatch(text,peer,{...tasks,busy:true})).toThrow()
+    expect(()=>listBatch(text,peer,{...tasks,fields:{...tasks.fields,status:['all']}})).toThrow()
+  }
+})
+
 it('binds clearing the words in the search box as a separate step after a filter',()=>{
   const view={...tasks,facts:{search:'已输入搜索词'}}
   for(const [first,peer] of [

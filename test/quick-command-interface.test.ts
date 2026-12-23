@@ -898,6 +898,13 @@ it('checks repeated and elliptical task filter assignments without turning a que
     expect((await get({})).selected).toMatchObject({status:'all',type:'all'})
     await run('在定时任务列表里，类型这里选组件任务，状态那儿选已开启','在定时任务列表里类型这里选组件任务状态那儿选已开启')
     expect((await get({})).selected).toMatchObject({status:'enabled',type:'component'})
+    const polite='能不能帮我把状态改成已暂停然后把任务类型调到全部类型'
+    for(const other of [polite+'，等等',polite+'？',polite.replace('已暂停','已完成'),polite.replace('状态','类型')]){
+      await run(polite,other).catch(()=>{})
+      expect((await get({})).selected,other).toMatchObject({status:'enabled',type:'component'})
+    }
+    await run('能不能帮我把状态改成已暂停，然后把任务类型调到全部类型。',polite)
+    expect((await get({})).selected).toMatchObject({status:'paused',type:'all'})
     expect(await state()).toMatchObject({violations:[]})
   }finally{await page.close()}
 })
