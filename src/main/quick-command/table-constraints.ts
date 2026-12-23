@@ -120,26 +120,40 @@ export function matrixQuery(raw: string): MatrixQuery | undefined {
 // Speech usually has no quotation marks. Only accept a fully delimited
 // old label + axis + literal new label. Disagreements must never be
 // delegated to a planner that might silently pick a homophone.
-export const attemptedHeader = (text: string) =>
-  /(?:表头|列名|行名|列标签|行标签)(?:麻烦你?|请你?|帮我)?(?:改|重命名|替换|换|叫|变|设置)/u.test(
-    text.replace(/\s+/gu, ''),
-  )
+export const attemptedHeader = (text: string) => {
+  const words = text.replace(/\s+/gu, '')
+  return /(?:表头|列名|行名|列标签|行标签)(?:麻烦你?|请你?|帮我)?(?:改|重命名|替换|换|叫|变|设置)/u.test(words) ||
+    /^(?:请你?|麻烦你?|帮我|给我|替我|先|再|把|将){0,7}(?:这张表的?)?(?:列表头|表头|行名|列名|列标签|行标签).{1,40}?(?:改[成为]|重命名|替换[成为]|换成)/u.test(words)
+}
 export function literalHeader(line: string) {
+  // Quotation marks are not normally spoken. Parse "表头 A 改成 B"
+  // only as a whole label edit. The dispatch layer compares both full
+  // readings and the resolver checks the actual orientation and revision.
+  const named = /^(?:这张表的?)?(列表头|表头|列名|行名|列标签|行标签)([\p{L}\d·_.-]{2,36}?)(?:改成|改为|重命名为|换成|替换成)(\p{L}[\p{L}\d·_.-]{1,35})$/u.exec(line)
+  if (named) {
+    const [,role,target,value] = named
+    if (/^(?:的|第|叫)|[行列]的?$|限定|保持|另存|备注|添加|删除|放弃|原本|改名|名字|表头|标签|行名|列名|名称|全部|之前|以后|当前|撤销|直接|操作|一下|同时|就好|就行|立刻|现在|谢谢|马上|先停|不[动许用要]|取消|顺便/u.test(target! + value!)) return
+    return checkedHeader(target!,value!,role!.startsWith('行') ? 'row' : 'column')
+  }
   const parts =
     /^([\p{L}\d·_.-]{2,36}?)(?:这|那)(?:一|1)?(栏|列|行)的(表头|列名|行名|列标签|行标签)(?:改成|改为|换成|替换成)(\p{L}[\p{L}\d·_.-]{1,35})$/u.exec(
       line,
     )
+  if (!parts) return
+  const axis = parts[2] === '行' ? ('row' as const) : ('column' as const)
+  if ((axis === 'row') !== parts[3]!.startsWith('行')) return
+  return checkedHeader(parts[1]!,parts[4]!,axis)
+}
+
+function checkedHeader(target:string,value:string,axis:'row'|'column') {
   if (
-    !parts ||
-    unsafe.test(parts[1]! + parts[4]!) ||
+    unsafe.test(target + value) ||
     /红色|颜色|色$|字体|加粗|斜体|字号|高亮|对齐|格式|像素|磅$|换行|保留|公式|排序|筛选|缩小|放大|之前|以后|不变|原值|原样|一样|其他|再加|样式|上次|然后|接着|给我|改|换|再|撤|别|勿|不要|执行|原来|刚才|刚刚|叫|还是|重命名|^(?:这个|当前|上面|第[一二三四五六七八九十\d])|一下|[呢吗呀吧呗啊]$/u.test(
-      parts[1]! + parts[4]!,
+      target + value,
     )
   )
     return
-  const axis = parts[2] === '行' ? ('row' as const) : ('column' as const)
-  if ((axis === 'row') !== parts[3]!.startsWith('行')) return
-  return { kind: 'label' as const, target: parts[1]!, value: parts[4]!, axis }
+  return { kind: 'label' as const, target, value, axis }
 }
 
 export function quotedHeader(raw: string) {

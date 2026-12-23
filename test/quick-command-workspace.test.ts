@@ -2172,6 +2172,30 @@ it.each([false, true])(
   },
 )
 
+it('renames the exact spoken table header when the role precedes its unquoted name',async()=>{
+  const f=shipmentTable()
+  const previous=f.snapshot(), text='请把表头计划量改成季度计划量'
+  for(const peer of [text.replace('季度','月度'), text.replace('计划量','返工量'),
+      text.replace('表头','行标签'),text+'先不要',text+'再把返工量改成损失量',text+'好吗', '计划量改成季度计划量']){
+    await expect(f.say(text,peer),peer).rejects.toThrow()
+  }
+  for(const phrase of ['把列名华柳区改成小河区','把表头返工量改成红色','把表头不存在改成新栏目',
+      '把表头计划量改成计划量然后删除','把表头计划量改成返工量']){
+    await expect(f.say(phrase),phrase).rejects.toThrow()
+  }
+  await expect(f.say(text,text,true)).rejects.toThrow()
+  expect(f.snapshot()).toEqual(previous)
+  await f.say('请把表头计划量改成季度计划量。',text)
+  expect(f.cells('B1')[0]?.[0]?.value).toBe('季度计划量')
+  expect(f.cells('B2')[0]?.[0]?.value).toBe(11)
+  expect(f.cells('D2')[0]?.[0]?.formula).toBe('=B2-C2')
+  await f.say('将列名返工量换成复工量')
+  expect(f.cells('C1')[0]?.[0]?.value).toBe('复工量')
+  await f.say('把行名华柳区改成紫荆区')
+  expect(f.cells('A3')[0]?.[0]?.value).toBe('紫荆区')
+  expect(f.model).not.toHaveBeenCalled()
+})
+
 it('fails a whole assignment on stale or inconsistent operands, protected cells or non-unique addresses', async () => {
   const f = shipmentTable()
   const before = f.snapshot()
