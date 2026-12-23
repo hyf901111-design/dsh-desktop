@@ -8,6 +8,21 @@ for (const [page, field] of Object.entries(sections)) {
   for (const value of Object.values(interfaceFields[field])) labels.set(value.toLowerCase(), { page, value })
 }
 
+// Speech can emit overlapping fragments in an intermediate hypothesis
+// (e.g. 中心中 or 标标签). Ignore only repeats of these public nouns.
+// Neither final, a verb, a stop syllable nor a hosted result uses this.
+const echoes = new Map<string, string>()
+for (const noun of ['中心', '工厂', '图像', '表格', '文稿', '笔记', '插件', '技能', '应用', '知识', '看板',
+  '任务', '资料', '记忆', '开启', '完成', '面板', '边栏', '侧栏', '标签', '选项', '分类', '按钮', '页签']) {
+  const [first, last] = noun
+  for (const repeat of [noun + noun, noun + first, noun + last, first + noun])
+    echoes.set(repeat, noun)
+}
+const overlap = new RegExp([...echoes.keys()].join('|'), 'gu')
+export function devicePreview(text: string) {
+  return text.length > 96 ? text : text.replace(overlap, key => echoes.get(key)!)
+}
+
 const option = '([\\p{Script=Han}a-z]{2,5}?)(?:的?(?:这个|那个)?(?:标签页?|选项卡?|按钮|分类|页签))?'
 const action = '(?:点击|点|选择|选中|选)(?:一下|下)?'
 const alternatives = [

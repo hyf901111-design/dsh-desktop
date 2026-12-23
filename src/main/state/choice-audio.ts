@@ -1,5 +1,5 @@
 import { maxChoiceBytes, type CommandReader } from './siren-reader'
-import { choiceRevision, revisionWords } from '../quick-command/choice-revision'
+import { choiceRevision, devicePreview, revisionWords } from '../quick-command/choice-revision'
 
 function words(text: string) {
   return text.replace(/[ ，,]/gu, '').replace(/[。.]$/u, '')
@@ -22,7 +22,7 @@ export class ChoiceAudio {
 
   observe(source: 'remote' | 'local', text: string) {
     if (this.blocked) return
-    const part = text.length <= 96 ? words(text) : ''
+    const part = text.length <= 96 ? words(source === 'local' ? devicePreview(text) : text) : ''
     if (!part || !part.startsWith(this[source])) return this.block()
     this[source] = part
     if (source === 'remote' && part.length >= 2) this.prefixReady?.()

@@ -782,6 +782,20 @@ describe('Siren choice corroboration', () => {
     }
   })
 
+  it('requires literal finals after a repeated label in the provisional native veto', async () => {
+    const phrase = '选已暂停，不对，改点已完成标签'
+    const echo = phrase.replace('已完成', '已完成完成')
+    const { f, run, reader } = pairedCapture(async () => phrase)
+    startPhrase(f, echo)
+    f.emit({ type: 'command-reset', witness: echo, peer: '', reviewTail: Buffer.alloc(4300) })
+    f.emit({ type: 'state', state: 'transcribing' })
+    f.emit({ type: 'partial', text: phrase })
+    f.emit({ type: 'utterance', text: phrase })
+    await vi.waitFor(() => expect(run).toHaveBeenCalledOnce(), { timeout: 500 })
+    expect(reader.decode).toHaveBeenCalledOnce()
+    expect(f.turns.every(t => !t.frames.length && !t.finished)).toBe(true)
+  })
+
   it.each([
     ['打开笔记','note'],
     ['回到工作首页','home'],

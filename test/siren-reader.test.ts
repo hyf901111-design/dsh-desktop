@@ -245,4 +245,28 @@ describe('Siren early choice boundary', () => {
     }
     expect(reader.decode).not.toHaveBeenCalled()
   })
+
+  it('tolerates a repeated fragment of a UI noun only in a device preview, never in a final, stop or remote revision', async () => {
+    for (const [phrase, preview, allow] of [
+      ['去插件中心', '去插件中心中', true],
+      ['点击已完成标签', '点击已完成完标标签', true],
+      ['展开底部面板', '展开底部面板面', true],
+      ['点击已开启按钮', '点击已开启开启按钮', true],
+      ['点击已暂停标签', '点击已暂停停标签', false],
+      ['切到笔记', '切到笔记别', false],
+      ['打开图像工厂', '打开图像工厂然后', false],
+      ['切到表格', '切到表格笔记', false],
+    ] as const) {
+      for (const location of ['local', 'remote', 'final', 'model']) {
+        const turn = new ChoiceAudio()
+        const reader = {ready: true, decode: vi.fn(async () => location==='model'?preview:phrase), prepare:vi.fn(),dispose:vi.fn()}
+        if (location==='remote' || location==='local') turn.observe(location,preview)
+        turn.observe('local', phrase)
+        turn.observe('remote', phrase)
+        turn.push(Buffer.alloc(8200), 8200)
+        expect(await turn.confirm(reader,location==='final'?preview:phrase,phrase,live),location + preview)
+          .toBe(location==='local' && allow)
+      }
+    }
+  })
 })
