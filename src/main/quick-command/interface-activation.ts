@@ -43,6 +43,12 @@ for (const [label, name] of [
 ] as const) railLabels.set(label,name)
 
 export function railDestination(raw: string): GuideName | undefined {
+  const polite = politeChoice(raw)
+  if (polite) return polite.area === 'rail' ? polite.names[0] : undefined
+  return namedRail(raw)
+}
+
+function namedRail(raw: string): GuideName | undefined {
   if (raw.length > 52 || /[\r\n?？]/u.test(raw)) return
   const text = raw.normalize('NFKC').replace(/\s/gu,'').replace(choiceIntro,'')
   const hit = /^(?:打开|点开|切换?到|点击|轻点|点按|点)(?:一下|下)?,?左(?:侧边?栏|边栏|侧|边)(?:上|里)?的?([\p{Script=Han}]{2,10}?)(?:的?(?:入口|按钮|图标))?(?:吧|谢谢)?[。!.]?$/u.exec(text)
@@ -116,15 +122,18 @@ function spokenChoice(text: string): ControlLookup | undefined {
 }
 
 // A recognizer can punctuate a direct request for assistance as a
-// question. Only the closed list grammar can consume that punctuation.
+// question. Only closed list or left rail grammars can consume that punctuation.
 // Do not strip a question mark before the generic activation parser.
 function politeChoice(raw: string) {
   if (raw.length > 48 || /[\r\n]/u.test(raw)) return
   const words = raw.normalize('NFKC').toLowerCase().replace(/ /gu,'').replace(/[。.!?]$/u,'')
-  const start = /^(?:你|您)?(?:能不能|可不可以|能否)(?:帮我|给我|替我)(?=选|点)/u.exec(words)
+  const start = /^(?:你|您)?(?:能不能|可不可以|能否)(?:帮我|给我|替我)(?=选|点|打开左|轻点左)/u.exec(words)
   if (!start) return
-  const choice = spokenChoice(words.slice(start[0].length))
-  if (choice && 'names' in choice) return {words, names: choice.names}
+  const action = words.slice(start[0].length)
+  const rail = namedRail(action)
+  if (rail) return { words, names: [rail], area: 'rail' as const }
+  const choice = spokenChoice(action)
+  if (choice && 'names' in choice) return {words, names: choice.names, area: 'center' as const}
 }
 
 // Only the audio gate may use this hint. A unique visible public
@@ -167,9 +176,9 @@ export function streamChoicePrefix(raw: string, mode: string, targets: readonly 
 // quoted instructions, row text, coordinate fallbacks or model proposals.
 export function controlIntent(raw: string): ControlLookup | undefined {
   const polite = politeChoice(raw)
-  if (polite) return { names: polite.names, area: 'center' }
+  if (polite) return { names: polite.names, area: polite.area }
   if (raw.length > 88 || /[\r\n?？]/u.test(raw)) return
-  const rail = railDestination(raw)
+  const rail = namedRail(raw)
   if (rail) return { names: [rail], area: 'rail' }
   const input = raw.normalize('NFKC').toLowerCase().replace(/\s/gu,'').replace(/(?:吧|谢谢)?[。!.]?$/u,'')
   const choice = spokenChoice(input)

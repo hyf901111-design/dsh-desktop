@@ -258,6 +258,28 @@ it('binds full built-in page names only to the requested visible rail slot', asy
   } finally {await page.close()}
 })
 
+it('grounds a courtesy request for a left shortcut on both full readings',async()=>{
+  const {page,run,ui,navigate,probe,state}=await fixture()
+  try {
+    const text='能不能帮我点一下左边的聊天'
+    for(const peer of [text+'吗','点击左边的聊天','能不能帮我点一下聊天','能不能帮我点一下左边的表格',
+      '能不能帮我点一下右边的聊天',text+'先别点',text+'然后发消息',text+'的位置在哪','他问'+text])
+      await expect(run(text+'？',peer),peer).rejects.toThrow()
+    await expect(ui.run({text},new AbortController().signal,vi.fn())).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    await expect(run(text+'？',text)).rejects.toThrow(/对应控件/)
+    await page.locator('aside').evaluate((el:HTMLElement)=>
+      el.insertAdjacentHTML('beforeend','<button data-messaging-entry>聊天</button>'))
+    expect(await run(text+'？',text)).toContain('左侧栏')
+    expect(navigate).toHaveBeenCalledOnce()
+    expect(probe.mock.calls.at(-1)?.[0]).toEqual({resolveControl:{names:['messaging'],area:'rail'}})
+    for (const bad of ['请问能不能帮我点一下左边的聊天','能不能帮我点一下左边的文件','能不能帮我点一下左边的发送',
+      '能不能帮我点一下左边的第二个','可不可以给我打开左侧的新建会话','能否替我点击左边聊天和设置'])
+      expect(controlIntent(bad),bad).toBeUndefined()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it('rejects replacement, action drift, covering layers, replay and mixed requests before activation', async () => {
   const { page, state, probe } = await fixture()
   try {

@@ -467,12 +467,14 @@ export class CommandController {
     // A bound inspection may use the rest of the hosted stream's 5 s
     // deadline. A result in that grace period cannot drive the UI or write.
     const topicRead=this.followsTable(local,initial?.mode)
-    const inspection=workspace&&binding&&(topicRead||workAdmission(local,binding.mode))&&inquiryOnly({text:local})
+    // A fully specified left-rail shortcut is not asking about the
+    // contents of a spreadsheet or deck merely because it names that app.
+    const rail = railDestination(local)
+    const inspection=!rail&&workspace&&binding&&(topicRead||workAdmission(local,binding.mode))&&inquiryOnly({text:local})
     // A complete selection may be admitted for review rather than treated
     // as a general command. Keep it tied to the one visible list option.
     const form = transcribe?.confirmChoice && ((binding?.mode === 'scheduled' && fixedTaskFilters(local)) ||
       (binding?.mode === 'integrations' && !!fixedCategory(local)))
-    const rail = railDestination(local)
     const library = transcribe?.confirmChoice && binding?.mode === 'knowledge' ? librarySpelling(local) : undefined
     const boundChoice = form || rail || (transcribe?.confirmChoice && fixedSidebars(local))
     const reaffirmed = !!binding && !!observed && !observed.office && repeatedDecision(local)
