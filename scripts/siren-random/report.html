@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';media-src data:;base-uri 'none';form-action 'none'">
+<title>Siren · 随机语音控制实测</title>
+<style>
+*{box-sizing:border-box}
+:root{font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif;color:#172b33;background:#f5f7f8;font-variant-numeric:tabular-nums;--ink:#162b34;--muted:#5b6d78;--a:#64728c;--b:#04745e;--line:#dbe3e6}
+body,h1,h2,h3,p{margin:0}
+main{width:min(1150px,94vw);margin:32px auto 60px}
+button,input,select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:9px;padding:6px 13px;background:white}
+button,select{cursor:pointer}
+button:hover,select:hover{border-color:var(--b);color:var(--b)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #71c5be}
+header,nav,.row,.filters,.metrics,.versions,.legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.row,.versions{justify-content:space-between}
+header{margin-bottom:20px}
+header b{letter-spacing:.05em;font-size:17px;display:flex;align-items:center;gap:11px}
+svg{width:36px;height:36px;display:block}
+.sub,small,footer,.legend,.hint{color:var(--muted);font-size:13px}
+h1{font-size:clamp(23px,3.4vw,36px);font-weight:660;letter-spacing:-.03em;line-height:1.25}
+h2{font-size:18px;font-weight:630}
+h3{font-size:15px;font-weight:640}
+nav{gap:8px;margin:22px 0 14px}
+nav button{font-size:14px}
+nav button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+article,.sheet,dialog{border:1px solid var(--line);background:#fff;border-radius:16px}
+article{padding:21px 24px 17px}
+.tag{display:inline-block;width:9px;height:9px;background:currentColor;border-radius:50%;margin-right:6px}
+.a{color:var(--a)}.b{color:var(--b)}
+.legend{gap:18px}
+.metrics{margin:19px 0 14px;border-block:1px solid var(--line);padding:18px 0;gap:0}
+.stat{width:25%;padding-left:23px;border-left:1px solid var(--line)}
+.stat:first-child{padding-left:0;border:none}
+.stat>div{display:flex;align-items:center;gap:9px;font-size:clamp(20px,2.2vw,29px);font-weight:630;letter-spacing:-.04em}
+.stat .arrow{font-size:18px;font-weight:400;color:#9aa9ac}
+.notes{display:grid;grid-template-columns:1fr 1fr;gap:5px 30px;font-size:14px}
+#note,#loss{margin-top:8px}
+.notes small{white-space:nowrap}
+#breakdown{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:6px;margin:10px 0}
+#breakdown button{font-size:13px;display:flex;justify-content:space-between;align-items:center;gap:5px}
+details{margin-top:10px;color:var(--muted);font-size:13px}
+summary{cursor:pointer;color:var(--b)}
+details p{margin:7px 0}
+code{overflow-wrap:anywhere;font-size:12px}
+.sheet{margin-top:16px;overflow:hidden}
+.filters{padding:16px 20px;font-size:14px;gap:9px}
+.filters h2{margin-right:auto}
+input{min-width:80px;width:190px}
+.table{overflow-x:auto}
+table{width:100%;border-spacing:0;font-size:14px;text-align:left}
+th,td{padding:13px 14px;border-top:1px solid #e7ebed}
+th{font-size:12px;font-weight:550;white-space:nowrap;color:var(--muted);background:#f9fbfb}
+td:first-child,th:first-child{padding-left:20px}
+td:last-child,th:last-child{padding-right:20px;text-align:right}
+td:first-child{width:58px;color:var(--muted);font-size:13px}
+td:nth-child(3),td:nth-child(4),td:nth-child(5){width:134px}
+td:last-child{width:98px}
+td:not(:nth-child(2)){white-space:nowrap}
+td small{display:block;font-size:12px}
+td .cmd{min-width:170px;max-width:520px;display:block;line-height:1.5;margin-bottom:3px}
+td button{font-size:13px;line-height:1.3;background:#fff;border-radius:8px;padding:6px 11px}
+tbody tr:hover{background:#f7fbfa}
+.bar{height:4px;border-radius:4px;background:currentColor;margin-top:5px;opacity:.78}
+.bad{color:#b43831}.neutral{color:#755720}.faint{color:var(--muted)}
+.bottom{padding:15px 20px;border-top:1px solid var(--line)}
+footer{margin:16px 8px}
+dialog{color:inherit;width:min(760px,94vw);max-height:91vh;padding:25px;box-shadow:0 25px 65px #17364c23;overflow:auto}
+dialog::backdrop{background:#172b3360;backdrop-filter:blur(2px)}
+.versions{align-items:flex-start;gap:15px;margin-top:13px}
+.versions section{flex:1;min-width:230px;border-top:2px solid currentColor;padding:11px 0}
+section p{color:var(--ink);font-size:14px;margin:6px 0;word-break:break-word}
+.recording{background:#f3f7f7;margin:10px 0;padding:13px 16px;border-radius:11px}
+.recording p{font-weight:560}
+audio{display:block;width:100%;height:35px;margin:9px 0}
+#origin{margin:14px 0 9px;word-break:break-word}
+@media(max-width:850px){
+  .stat{width:50%;padding:10px 12px}
+  .stat:nth-child(odd){border:none;padding-left:0}
+  .notes{grid-template-columns:1fr}.metrics{padding:5px 0}
+  .filters{padding:12px}.filters h2{width:100%}
+  th,td{padding:11px 9px}td:first-child,th:first-child{padding-left:10px}
+  th:last-child,td:last-child{padding-right:10px}
+  article,dialog{padding:16px}
+}
+@media(max-width:650px){
+  main{margin-top:16px}header{gap:4px}header b{width:100%}
+  .stat>div{gap:5px;font-size:19px}.stat{padding-right:0}
+  nav{margin:15px 0 10px}nav button{font-size:12px}
+  .filters select,.filters input{flex:1;min-width:116px;max-width:100%}
+  table,tbody{display:block}thead{display:none}
+  tbody tr{border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr 1fr auto;padding:15px 13px;gap:7px;align-items:center}
+  td,td:nth-child(n){padding:0;border:0;width:auto;font-size:13px}
+  td:nth-child(1){display:none}td:nth-child(2){grid-column:1/-1}
+  td .cmd{max-width:100%;font-size:15px;overflow-wrap:anywhere}
+  td:nth-child(3):before{content:"A  "}td:nth-child(4):before{content:"B  "}
+  .bar{max-width:80px}
+}
+</style>
+</head>
+<body>
+<main>
+<header><b><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" fill="#11483e" rx="12"/><path d="M9 18v5m5.5-11v16M20 8v24m5.5-18v12m5.5-9v6" stroke="#a9f0cf" stroke-width="2.8" stroke-linecap="round"/></svg>SIREN</b><small>本机合成语音　／　同音频配对　／　按界面结果计分</small></header>
+<div class="row"><h1>随机语音控制实测</h1><p id="scope" class="sub"></p></div>
+<nav id="tabs" aria-label="实测轮次"></nav>
+<article>
+  <div class="row"><h2 id="summary"></h2><div class="legend" id="versions"></div></div>
+  <div class="metrics" id="metrics"></div>
+  <div class="notes" id="interval"></div>
+  <p class="hint" id="loss"></p>
+  <p class="hint" id="note"></p>
+  <details id="groups"><summary>按场景比较 A、B 的成功数</summary>
+    <p>点选场景可筛选下方明细。此处只统计应当执行的操作。</p>
+    <div id="breakdown"></div>
+  </details>
+  <details><summary>查看计分方法和音频校验信息</summary>
+    <p>下列数字只比较当前轮。各轮重新生成目标和录音，任务难度会变化。两侧从相同初始状态接收相同音频。有效指令要求每步都完成并保留无关字段。撤回、否定和转述等反例单列，任何点击或状态改变均算误触。</p>
+    <p>速度只比较两边都完成的任务。等待从最后一句尾音计到最终状态持续达标的第一帧，提前完成按零毫秒计。P90 使用最近秩。差值区间由配对任务重采样 5,000 次估计，小样本仅供定位问题。</p>
+    <p>隔离工作区使用模拟数据、真实列表控件及画布操作协议。导航、面板和部分页面由测试界面承接。使用虚拟音频输入，未测真人麦克风、真实房间噪声或其他应用的操作。</p>
+    <p id="proof"></p>
+  </details>
+</article>
+<div class="sheet">
+ <div class="filters">
+   <h2>逐条回听 <small id="total" aria-live="polite"></small></h2>
+   <input id="search" type="search" placeholder="搜索指令或编号" aria-label="搜索指令或编号">
+   <select id="scene" aria-label="场景"></select>
+   <select id="filter" aria-label="筛选结果">
+    <option value="all">全部结果</option><option value="gain">只有 B 完成</option><option value="drop">只有 A 完成</option><option value="fail">B 没有完成</option>
+    <option value="slow">B 用时更长</option><option value="both">两边都完成</option><option value="wrong">任一侧误操作</option><option value="negative">不应执行</option>
+   </select>
+   <select id="order" aria-label="排序"><option value="input">播放顺序</option><option value="asc">B 提速最多</option><option value="desc">B 变慢最多</option><option value="late">B 耗时最长</option></select>
+ </div>
+ <div class="table"><table>
+  <thead><tr><th>编号</th><th>指令与场景</th><th>A · 结果</th><th>B · 结果</th><th>变化</th><th>详情</th></tr></thead>
+  <tbody id="rows"></tbody>
+ </table></div>
+ <p class="bottom sub" id="counts"></p>
+</div>
+<footer>音频嵌在本文件中，只在点击播放时发声。筛选仅影响明细，顶部数字保留本轮全部任务。</footer>
+</main>
+<dialog id="info" aria-labelledby="detailTitle">
+ <div class="row"><h2 id="detailTitle"></h2><button id="close" autofocus>关闭</button></div>
+ <div id="origin" class="sub"></div>
+ <div id="audio"></div>
+ <div id="results" class="versions"></div>
+ <details><summary>查看 SHA-256</summary><code id="hash"></code></details>
+</dialog>
+<script id="data" type="application/json"><!--JSON--></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const {rounds,values,clips}=JSON.parse($("data").textContent);
+const scene={panel:"侧栏",both:"双侧栏",filters:"组合筛选",follow:"连续指令",nav:"切换页面",cross:"跨页选择",rescope:"选项与搜索",tab:"切换选项",type:"任务类型",correct:"当场改口",clear:"清除搜索",refine:"缩小范围",search:"搜索",compound:"跨页多步",negative:"不应执行",journey:"连续三句",rename:"卡片改名",size:"修改宽高",dimension:"调整尺寸",resize:"调整尺寸",undo:"修改再撤销",untouched:"不应编辑"};
+const labels={page:"页面",type:"类型",status:"状态",category:"分类",library:"知识库",query:"搜索",left:"左侧栏",right:"右侧栏",draft:"草稿",modal:"弹窗",violations:"违规写入",selected:"选中卡片",title:"标题",height:"高",width:"宽"};
+const card={a:"左上",b:"右上",c:"左下",d:"右下"};
+const add=(parent,name,content,style="")=>{const e=document.createElement(name);if(content!=null)e.textContent=content;if(style)e.className=style;parent.append(e);return e};
+const ok=r=>r.status==="完成";
+const number=v=>Math.round(v).toLocaleString("zh-CN");
+const wait=v=>v==null?"—":number(v)+" ms";
+const percent=(x,n)=>n?(100*x/n).toFixed(1)+"%":"—";
+const diff=r=>ok(r.a)&&ok(r.b)?r.a.ms-r.b.ms:null;
+const signed=v=>(v>0?"+":"")+v;
+function describe(state,previous={},full=false){
+ const rows=[];
+ for(const [key,val] of Object.entries(state)){
+   if(val===previous[key]||key==="board"||(!full&&key==="page"&&previous.page===val))continue;
+   if(key==="draft"&&val||key==="modal"&&!val||key==="violations"&&!val)continue;
+   const [name,f]=key.split("_");
+   if(f==="geometry"&&full)continue;
+   const k=f?card[name]+(labels[f]||"位置与内容"):labels[key]||key;
+   const v=key==="selected"?card[val]:values[key]?.[val]??(typeof val==="boolean"?(val?"开":"关"):val===""?"空":val);
+   rows.push(k+" "+v);
+ }
+ return rows.join("　")||"没有变化";
+}
+function quantile(xs,p){
+ if(!xs.length)return null;
+ xs.sort((x,y)=>x-y);
+ const n=xs.length;
+ if(p===.5&&n%2===0)return (xs[n/2-1]+xs[n/2])/2;
+ return xs[Math.ceil(p*n)-1];
+}
+function metric(title,a,b,foot){
+ const box=add($("metrics"),"div",null,"stat");add(box,"small",title);
+ const line=add(box,"div");add(line,"span",a,"a");add(line,"span","→","arrow");add(line,"span",b,"b");add(box,"small",foot);
+}
+let active,topMs;
+function activate(i){
+ active=rounds[i];
+ [...$("tabs").children].forEach((btn,j)=>btn.setAttribute("aria-pressed",String(i===j)));
+ const {cases,desk,pp,ms,note,deck}=active;
+ const pos=cases.filter(c=>!c.negative),neg=cases.filter(c=>c.negative),paired=pos.filter(c=>diff(c)!=null);
+ const passes=k=>pos.filter(c=>ok(c[k])).length, wrong=k=>neg.filter(c=>c[k].status==="误操作").length;
+ const a=passes("a"),b=passes("b");
+ $("scope").textContent=desk.includes("Skydive")?"同场实测 · 以当前轮为准":"本轮只比较 Siren 版本，未测到 Skydive";
+ $("versions").replaceChildren();
+ desk.forEach((s,j)=>{const span=add($("versions"),"b",null,j?"b":"a");add(span,"i",null,"tag");span.append((j?"B":"A")+"  "+s)});
+ $("summary").textContent=cases.length+" 个任务 · "+cases.reduce((n,r)=>n+r.audio.length,0)+" 段录音";
+ $("metrics").replaceChildren();
+ const n=pos.length;
+ metric("操作成功率",percent(a,n),percent(b,n),a+"/"+n+"  →  "+b+"/"+n+" 项");
+ const q=(k,p)=>{const v=quantile(paired.map(r=>r[k].ms),p);return v==null?"—":number(v)};
+ metric("中位等待 · 毫秒",q("a",.5),q("b",.5),paired.length+" 项共同完成");
+ metric("P90 等待 · 毫秒",q("a",.9),q("b",.9),"B 在 "+paired.filter(c=>diff(c)>0).length+" 项中更快");
+ metric("反例误触",wrong("a")+"/"+neg.length,wrong("b")+"/"+neg.length,"另计，不并入操作成功率");
+ $("interval").replaceChildren();
+ for(const [title,values,unit] of [["成功率差 B−A",pp," 个百分点"],["成对耗时差中位数 A−B",ms," ms"]]){
+   const line=add($("interval"),"p",title+"　");add(line,"strong",values?signed(values[0])+unit:"暂无");
+   if(values)add(line,"small","　95% 区间 ["+values.slice(1).join(", ")+"]");
+ }
+ const errors=(k,status)=>pos.filter(r=>r[k].status===status).length;
+ $("loss").textContent="只有 A 完成 "+(a-paired.length)+" 项，只有 B 完成 "+(b-paired.length)+" 项。操作任务中，部分完成 "+errors("a","部分完成")+" → "+errors("b","部分完成")+" 项，误操作 "+errors("a","误操作")+" → "+errors("b","误操作")+" 项。";
+ $("breakdown").replaceChildren();$("groups").open=false;
+ for(const k of new Set(pos.map(c=>c.kind))){
+   const group=pos.filter(c=>c.kind===k),label=key=>group.filter(r=>ok(r[key])).length+"/"+group.length;
+   const btn=add($("breakdown"),"button",scene[k]||k);
+   add(btn,"strong",label("a")+" → "+label("b"));
+   btn.onclick=()=>{
+     $("search").value="";$("filter").value="all";$("scene").value=k;show();
+     document.querySelector(".sheet").scrollIntoView();
+   };
+ }
+ $("proof").textContent="轮次 "+active.round+"　播放清单 SHA-256　";add($("proof"),"code",deck);
+ $("note").textContent=note;
+ $("scene").replaceChildren(new Option("全部场景",""));
+ for(const k of new Set(cases.map(c=>c.kind)))$("scene").add(new Option(scene[k]||k,k));
+ $("filter").value="all";$("search").value="";$("order").value="input";
+ topMs=Math.max(1,...cases.flatMap(c=>[c.a.ms||0,c.b.ms||0]));
+ show();
+}
+function detail(r){
+ $("detailTitle").textContent=r.id+" · "+(scene[r.kind]||r.kind);
+ $("origin").textContent="起点　"+describe(r.start,{},true);
+ add($("origin"),"p",r.voice+" · 语速参数 "+r.speed+" · "+(r.noise?r.noise+" dB 信噪比":"未加噪声")+(r.audio.length>1?" · 句间 "+r.gap+" ms":""));
+ $("audio").replaceChildren();$("results").replaceChildren();
+ r.audio.forEach((id,i)=>{
+  const block=add($("audio"),"div",null,"recording");
+  add(block,"p",(i+1)+"　"+r.words[i]);
+  const a=add(block,"audio");a.controls=true;a.preload="metadata";a.src="data:audio/wav;base64,"+clips[id];
+  a.onplay=()=>{for(const el of document.querySelectorAll("audio"))if(el!==a)el.pause()};
+  add(block,"small",r.negative?"目标　不点击、不改变界面":"目标　"+describe(r.goals[i]));
+ });
+ for(const [j,k] of ["a","b"].entries()){
+  const s=r[k],section=add($("results"),"section",null,k);
+  add(section,"h3",active.desk[j]+" · "+s.status);
+  if(ok(s))add(section,"p","各步耗时　"+s.steps.map(v=>wait(v)).join(" / "));
+  if(s.reason)add(section,"p",s.reason,"bad");
+  add(section,"p","实际结果　"+describe(s.final,r.start));
+  if(s.first!=null)add(section,"small","首个动作距第一句尾音 "+wait(s.first));
+ }
+ $("hash").textContent=r.audio.join("  /  ");$("info").querySelector("details").open=false;
+ $("info").showModal();$("info").scrollTop=0;
+}
+function show(){
+ const kind=$("scene").value,term=$("search").value.toLowerCase().trim(),order=$("order").value;
+ const accept={all:()=>true,gain:r=>!ok(r.a)&&ok(r.b),drop:r=>ok(r.a)&&!ok(r.b),fail:r=>!r.negative&&!ok(r.b),slow:r=>diff(r)<0,both:r=>diff(r)!=null,wrong:r=>[r.a.status,r.b.status].includes("误操作"),negative:r=>r.negative};
+ const cases=active.cases.filter(r=>(!kind||kind===r.kind)&&accept[$("filter").value](r)&&(r.id+" "+r.words.join(" ")).toLowerCase().includes(term));
+ if(order!=="input"){
+   const val=r=>order==="late"?(r.b.ms??-1):diff(r)==null?-Infinity:diff(r)*(order==="asc"?1:-1);
+   cases.sort((x,y)=>val(y)-val(x));
+ }
+ $("rows").replaceChildren();$("total").textContent=cases.length+" / "+active.cases.length;
+ for(const r of cases){
+   const tr=add($("rows"),"tr"),num=r.id.split("-").at(-1);add(tr,"td",num);
+   const brief=add(tr,"td");add(brief,"span",r.words.join("  /  "),"cmd");
+   add(brief,"small",(scene[r.kind]||r.kind)+"　·　"+r.voice+(r.negative?"　·　反例":""));
+   for(const k of ["a","b"]){
+     const s=r[k],cell=add(tr,"td",null,k);
+     if(ok(s)){add(cell,"strong",wait(s.ms));const box=add(cell,"div",null,"bar");box.style.width=Math.max(1,Math.round(s.ms/topMs*100))+"%"}
+     else add(cell,"span",s.status,s.status==="误操作"?"bad":s.status==="未操作"?"faint":"neutral");
+   }
+   const v=diff(r),good=v!=null?v>0:ok(r.b)&&!ok(r.a);
+   const label=v!=null?(Math.round(v)===0?"持平":(good?"快 ":"慢 ")+wait(Math.abs(v))):
+      ok(r.a)!==ok(r.b)?(good?"新增完成":"未再完成"):r.a.status===r.b.status?"—":"结果不同";
+   add(tr,"td",label,good?"b":label==="—"||label==="持平"?"faint":"neutral");
+   const open=add(add(tr,"td"),"button","回听");open.setAttribute("aria-label","回听 "+r.id);open.onclick=()=>detail(r);
+ }
+ const pos=cases.filter(c=>!c.negative);
+ $("counts").textContent=cases.length?"当前明细　"+pos.length+" 个操作任务，A 完成 "+pos.filter(c=>ok(c.a)).length+" 项，B 完成 "+pos.filter(c=>ok(c.b)).length+" 项。另有 "+(cases.length-pos.length)+" 个反例。":"未找到匹配的指令，试试其他筛选条件。";
+}
+rounds.forEach((r,i)=>{const btn=add($("tabs"),"button",r.round+" · "+r.source);btn.onclick=()=>activate(i)});
+for(const key of ["order","scene","filter","search"])$(key).oninput=show;
+$("close").onclick=()=>$("info").close();
+$("info").onclose=()=>{
+ for(const a of document.querySelectorAll("audio"))a.pause();
+ $("audio").replaceChildren();
+};
+activate(rounds.length-1);
+</script>
+</body>
+</html>

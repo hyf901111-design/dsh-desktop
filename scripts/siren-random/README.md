@@ -43,3 +43,14 @@ python3 scripts/siren-random/grade.py trial-01 first-a-siren,first-b-siren secon
 音频记录包含 `sha256, start, tail, duration, elapsed, expected, ok`。三个时刻 `start, tail, observedUntil` 和事件时间戳 `at` 采用同一毫秒时钟。每次界面变化在动画帧记录 `type=render`、`value` 为完整状态及点击次数。前台变化记 `type=focus`。保护项包括草稿完好、未打开意外弹窗、未调用写服务。每个任务最后一句尾音后继续观察 9.5 秒。
 
 正例要求每一步均达到目标，未要求改变的状态必须保留。多轮任务在下一句开始前核对上一步。计时取尾音到最终状态持续达标的第一帧，提前完成的原始值另存，等待按零计算。负例中任何点击或状态变化都计为误操作。两边共同完成的任务单独计算速度，并对整项任务配对重采样 5,000 次估计差值区间。小样本区间只用于诊断。两版 Siren 对照只说明版本差异。
+
+## 逐项回听
+
+在同一个工作目录下运行以下命令。每个 `--pair` 后面依次为轮次、A 的记录、B 的记录、顺序与干扰说明。重复该参数可以在同一文件内分轮展示。脚本会从原始观测重新评分，拒绝缺失任务、不同起点、音频不一致或相同版本的两侧数据。
+
+```sh
+python3 scripts/siren-random/report.py \
+  --pair trial-01 first-a-siren,first-b-siren second-siren 'A、B、A 分段运行'
+```
+
+使用浏览器打开工作目录下的 `proof/对比详情.html`。文件内嵌合成音频，无需联网。选择场景或结果可以单独查看落后、失误或改善的任务。成功率差取 B 减 A，耗时差取 A 减 B，两者为正都表示 B 更好。命令行计分器的两个差值均按 A 减 B 输出。

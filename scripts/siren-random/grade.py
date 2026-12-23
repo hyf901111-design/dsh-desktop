@@ -331,6 +331,7 @@ def compare(r, a, b=None, label=None):
         (root / "proof" / (label + ".json")).write_text(
             json.dumps(scores, ensure_ascii=False, indent=1)
         )
+    return tasks, runs
 
 
 if __name__ == "__main__":
