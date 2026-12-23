@@ -6,6 +6,24 @@ import { interfaceVeto } from '../src/main/quick-command/interface-intent'
 import { CommandController } from '../src/main/quick-command/controller'
 import { choiceSequence } from '../src/main/quick-command/choice-sequence'
 
+it('validates an explicit destination, its own filter and the remaining query as one instruction',()=>{
+  for(const [text,page,field,value,query] of [
+    ['顺手帮我切换到定时任务那一页，筛选已暂停的任务，再帮我搜索框填上夜间','scheduled','status','paused','夜间'],
+    ['去定时任务，状态选已完成，搜一下清点。','scheduled','status','completed','清点'],
+    ['劳驾回到定时任务然后把状态切成已完成，再帮我在当前列表里搜下周报告','scheduled','status','completed','下周报告'],
+    ['请到任务中心，任务类型改成全局任务，再查找归档','scheduled','type','global','归档'],
+    ['把插件中心调出来，再帮我点击应用选项卡，再帮我搜索框填上目录。','plugin','category','apps','目录'],
+    ['麻烦你切换到插件中心那一页然后点击MCP选项卡，再搜报表','plugin','category','mcp','报表'],
+    ['去插件中心，把分类切换到技能，接着搜排版','plugin','category','skills','排版'],
+  ] as const) {
+    const peer=text.replace(/[，。]/gu,'')
+    expect(choiceSequence(text,peer),text).toMatchObject({go:page,change:{field,value},query})
+    for(const other of [peer.replace(query,''),'同事说'+peer,peer+'然后打开它',peer+'先别动',
+      peer.replace(/定时任务|插件中心|任务中心/u,page==='scheduled'?'插件中心':'定时任务')])
+      expect(()=>choiceSequence(text,other),other).toThrow()
+  }
+})
+
 it('requires both the field and the literal for a list-scoped find after a selection',()=>{
   const scoped='把状态切到已暂停在这个列表里搜排班'
   expect(withdrawnRequest(scoped)).toBe(false)

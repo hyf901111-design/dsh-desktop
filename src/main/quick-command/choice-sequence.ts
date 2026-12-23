@@ -136,12 +136,33 @@ function assignedTab(prefix: string): Selection | null | undefined {
   return {change:{field:filter.field,value:filter.id} as InterfaceChange}
 }
 
+// Parse only the portion before an explicit search. An option belongs
+// to its named destination, never to the current page by resemblance.
+// A conflicting field/location is a failed sequence, not a bare jump.
+function pageFilter(prefix: string): Selection | null | undefined {
+  if (prefix.length > 76 || !launch.test(prefix) || /[?？\n\r]/u.test(prefix)) return
+  const words=prefix.replace(/ /gu,'').replace(/^(?:(?:顺手|帮我|给我|替我|请你?|麻烦你?|劳驾|现在|先)[，,]?){0,4}/u,'')
+  const page=/^(?:(?:去|到|打开|进入|回到|转到|前往|切换?到)(插件中心|定时任务|计划任务|任务中心)(?:页面|[这那]一?页)?|[把将](插件中心|定时任务|计划任务|任务中心)(?:调出来|打开))(?:(?:之后|以后|后)?[，,]?(?:然后再?|接着|并且|再)?[，,]?)(.+)$/u.exec(words)
+  if(!page)return
+  const owner=page[1]??page[2]!
+  const tail=page[3]!.replace(/^(?:帮我|给我|请你?)/u,'')
+  const typed=literalFilter(tail.replace(/^把?筛选状态(?=改[成为]|设为|调到)/u,'状态'))
+  if (typed !== undefined) {
+    if (!typed || (owner==='插件中心' ? typed.field!=='category' : typed.field!=='status' && typed.field!=='type')) return null
+    return {go:owner==='插件中心'?'plugin':'scheduled',change:{field:typed.field,value:typed.id} as InterfaceChange}
+  }
+  const tasks=/^(?:筛选出?|只看|只显示)(已暂停|已完成|已开启|全部)的?(?:定时)?任务$/u.exec(tail)
+  if(tasks)return owner==='插件中心' ? null : tabSelection(owner,tasks[1]!)
+  return publicTabPair('打开'+owner+'，'+tail)
+}
+
 export function sequenceCandidate(raw: string) {
   if (namedPageTab(raw) !== undefined) return true
   if (searchWithin(raw)) return true
   if (raw.length > 160) return false
   const s = raw.replace(/\s+/gu, '')
-  const find = s.includes('列表') || s.includes('切') ? search.exec(s) : null
+  const find = s.includes('列表') || s.includes('切') || launch.test(s) ? search.exec(s) : null
+  if (find && pageFilter(s.slice(0,find.index))!==undefined) return true
   if (find && find[0].includes('列表')) {
     const prefix = s.slice(0,find.index)
     if (assignedTab(prefix)!==undefined || current.test(prefix) || sameListSwitch.test(prefix)) return true
@@ -164,6 +185,8 @@ export function sequenceCandidate(raw: string) {
 }
 
 function selection(prefix: string): Selection | undefined {
+  const page = pageFilter(prefix)
+  if (page !== undefined) return page ?? undefined
   const assigned = assignedTab(prefix)
   if (assigned !== undefined) return assigned ?? undefined
   if (current.test(prefix)) {
@@ -205,7 +228,7 @@ function clauses(raw: string) {
   // Punctuation around a verb is optional. Never fold whitespace or
   // punctuation inside the literal search term above.
   const words = text.replace(/\s+/gu, '')
-  if (find?.[0].includes('列表') && assignedTab(words)!==undefined)
+  if (find && (pageFilter(words)!==undefined || find[0].includes('列表') && assignedTab(words)!==undefined))
     return {prefix:words, query, report:reportKind, owner}
   const page = launch.exec(words)
   // In “切换到知识库，再点击文件资料”, the first switch navigates.

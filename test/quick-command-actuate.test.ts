@@ -718,6 +718,24 @@ it('never uses phonetic agreement to invent a control, page, area, click verb or
     expect(pairedControl(changed, routed), changed).toBeUndefined()
 })
 
+it('checks a spoken page and filter before navigating to search, including the literal without a result', async()=>{
+  const {page,run,navigate,probe,state,interpret}=await fixture('knowledge')
+  try {
+    const target='顺手帮我切换到定时任务那一页，筛选已暂停的任务，再帮我搜索框填上夜间'
+    for(const other of [target.replace('已暂停','已开启'),target.replace('定时任务','插件中心'),target.replace('夜间',''),target+'先别动'])
+      await expect(run(target,other)).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    await run(target,target.replace(/，/gu,''))
+    expect((await probe({})).selected?.status).toBe('paused')
+    expect(await page.locator('.st-search input').inputValue()).toBe('夜间')
+    await run('把插件中心调出来，再帮我点击应用选项卡，再帮我搜索框填上目录。','把插件中心调出来再帮我点击应用选项卡再帮我搜索框填上目录')
+    expect((await probe({})).selected?.category).toBe('apps')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('目录')
+    expect(navigate.mock.calls.map(([target]) => target)).toEqual(['scheduled','plugin'])
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+    expect(interpret).not.toHaveBeenCalled()
+  } finally { await page.close() }
+})
 it('resolves the entire request before leaving, then reads only the selected and searched results', async () => {
   const { page, run, state, probe, navigate, interpret } = await fixture('knowledge')
   try {
