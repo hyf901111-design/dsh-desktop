@@ -59,6 +59,15 @@ function spokenChoice(text: string): ControlLookup | undefined {
   // “全部类型” is a different field, and clearing all filters would
   // also discard a search term. Only the status tab bears this label.
   if (/^切换?[到回]全部$/u.test(body)) return { names: ['status.all'], area: 'center' }
+  // A request to show a tab must end at its contents. Facts about
+  // the items in it (count, availability, permissions) remain reads.
+  const browse = /^(?:我想要?|我要|让我)?(?:看一?下|看看|瞧瞧|瞧一?下|看)(插件|应用|技能|mcp|文件资料|经验记忆)([这那]?(?:一?个|一)?(?:分类|类别|页签|标签页?|选项卡|栏))(?:里(?:面)?|下(?:面)?|中)?(?:的?(内容|列表|东西|项目|条目|工具|插件))?$/u.exec(body)
+  if (browse) {
+    const name = [...choiceLabels].find(([,label]) => label.toLowerCase()===browse[1])?.[0]
+    if (!name || (!name.startsWith('category.') &&
+        (/(?:分类|类别)$/u.test(browse[2]!) || /^(?:工具|插件)$/u.test(browse[3]??'')))) return
+    return {names:[name],area:'center'}
+  }
   const match = /^(?:点击|点按|点|选中|选择|选)(?:一下|下)?,?(.+)$/u.exec(body) ??
     /^切换?到,?(.+(?:标签页?|选项卡?|页签|这一栏|那一栏|按钮))$/u.exec(body)
   if (!match) return

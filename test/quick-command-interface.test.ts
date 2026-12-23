@@ -69,6 +69,10 @@ it('filters a fronted task subject without touching rows, typed queries or unmen
     expect((await get({})).selected).toMatchObject({status:'paused',type:'component'})
     await run('全局任务这边帮我筛选一下')
     expect((await get({})).selected).toMatchObject({status:'paused',type:'global'})
+    await run('全部类型的任务都显示一下')
+    expect((await get({})).selected).toMatchObject({status:'paused',type:'all'})
+    await run('把组件类型的定时任务，都显示出来。','把组件类型的定时任务都显示出来')
+    expect((await get({})).selected).toMatchObject({status:'paused',type:'component'})
     await run('帮我把任务状态筛成已开启，类型筛成全部类型。','帮我把任务状态筛成已开启类型筛成全部类型')
     expect((await get({})).selected).toMatchObject({status:'enabled',type:'all'})
     for(const other of ['已完成的任务显示出来吗','能不能告诉我怎么显示已完成的任务','已暂停的任务显示出来',

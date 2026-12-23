@@ -367,6 +367,35 @@ it('requires two matching polite requests for a visible fixed choice, including 
   } finally {await page.close()}
 })
 
+it('shows a requested public tab without interpreting questions, row attributes or names as a selection',async()=>{
+  const {page,run,probe,navigate,state,interpret}=await fixture('integrations')
+  try {
+    for(const [phrase,words,expected] of [
+      ['我想看一下应用这一栏里的内容。','我想看一下应用这一栏里的内容','apps'],
+      ['让我瞧瞧技能分类里的插件吧','让我瞧瞧技能分类里的插件','skills'],
+      ['我想要看看 M C P 这个分类下的工具','我想要看看MCP这个分类下的工具','mcp'],
+      ['给我看看插件分类','给我看看插件分类','plugins'],
+    ] as const) {
+      await run(phrase,words)
+      expect((await probe({})).selected?.category).toBe(expected)
+    }
+    await expect(run('让我看一下应用分类的列表','让我看看技能分类的列表')).rejects.toThrow()
+    for(const s of ['看看技能分类有哪些','让我看看应用分类里的权限','看看应用分类里有几个插件',
+      '想知道技能分类怎么用','我想看看是否启用了应用分类','我说给我看看应用分类','给我看看插件分类，不要切换',
+      '给我看看应用分类还是技能分类','我想看插件分类下的内容吗','给我看看应用','我想看看文件资料分类',
+      '我想看看已暂停这个分类','给我看看应用分类下的文件','给我看看经验记忆标签里的插件'])
+      expect(controlIntent(s),s).toBeUndefined()
+    expect(interpret).not.toHaveBeenCalled()
+    expect(navigate).toHaveBeenCalledTimes(4)
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+  const library=await fixture('knowledge')
+  try {
+    await library.run('让我看看经验记忆那一栏里的东西吧')
+    expect((await library.probe({})).selected?.library).toBe('memory')
+  } finally {await library.page.close()}
+})
+
 it('searches inside a named category or task status only for two complete directed requests', async () => {
   const {page,run,state,probe,navigate,interpret,ui} = await fixture('integrations')
   try {
