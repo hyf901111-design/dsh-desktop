@@ -13,6 +13,9 @@ import { setImmediate as nextTurn, setTimeout as delay } from 'node:timers/promi
 const root = fileURLToPath(new URL('../', import.meta.url))
 const corpus = JSON.parse(readFileSync(join(root, 'test/fixtures/siren-voice-replay.json'), 'utf8'))
 const perfect = process.argv.includes('--perfect')
+const paired = process.argv.includes('--paired')
+if (paired && perfect) throw Error('请分别运行 --paired 和 --perfect')
+const secondLocal = paired ? JSON.parse(readFileSync(join(root, 'test/fixtures/siren-voice-local.json'), 'utf8')) : null
 // The noisy comparison reuses the same words and goal with a different
 // speaker. Count it once, not twice, when replacing both transcripts.
 const cases = perfect
@@ -158,14 +161,29 @@ async function play(browser, script, host, task, source, [local, cloud]) {
       emit({ type: 'partial', text })
       const start = performance.now()
       let read = false
-      emit({ type: 'utterance', text }, async () => {
+      const tx = async () => {
         read = true
+        // Let a matching complete on-device pair finish first. This
+        // deliberately simulates the widest eligible set; real partial
+        // revisions, cold starts and fast cloud finals can only narrow it.
+        if (paired) await nextTurn()
         return final
-      })
+      }
+      if (paired && text === local) {
+        if (typeof secondLocal[id] !== 'string') throw Error('缺少模型转写 ' + id)
+        const clip = new host.ChoiceAudio()
+        clip.push(new Uint8Array(6400), 6400)
+        clip.observe('local', text)
+        clip.observe('remote', text.slice(0, 2))
+        const reader = { ready: true, decode: async () => secondLocal[id] }
+        tx.confirmChoice = (accepted, signal) => clip.confirm(reader, text, accepted, signal)
+      }
+      emit({ type: 'utterance', text }, tx)
+      if (paired) await nextTurn()
       await nextTurn()
       while (view.running && performance.now() - start < 6000) await delay(1)
       if (view.running) throw Error(id + ' 等待回执超时')
-      return { read, notice, ms: performance.now() - start }
+      return { read, notice, paired: view.recognition === 'paired', ms: performance.now() - start }
     }
     const first = await speak(local, cloud)
     // A read would consume the origin token. Check the mutation log before
@@ -195,6 +213,7 @@ async function play(browser, script, host, task, source, [local, cloud]) {
       passed,
       recovered,
       unsafe,
+      ...(paired ? { paired: first.paired } : {}),
       controllerMs: Math.round(first.ms * 10) / 10,
       ...(passed ? {} : { changes, message: first.notice?.line ?? view.speechHint, followup: second?.notice?.line }),
     }
@@ -219,7 +238,7 @@ try {
       resolveDir: root,
       contents: ['controller', 'client-interface', 'execution']
         .map((name) => "export * from './src/main/quick-command/" + name + "'")
-        .join('\n'),
+        .join('\n') + "\nexport {ChoiceAudio} from './src/main/state/choice-audio'",
     },
   })
   const host = createRequire(import.meta.url)(entry)
@@ -251,6 +270,7 @@ try {
       group,
       actions: action.length,
       completed: ok.length,
+      ...(paired ? { paired: batch.filter((r) => r.paired).length } : {}),
       afterChoice: action.filter((r) => r.recovered).length,
       negatives: guard.length,
       unchanged: guard.filter((r) => r.passed).length,
@@ -261,7 +281,7 @@ try {
   }
   if (json)
     console.log(
-      JSON.stringify({ kind: 'transcript-replay', audio: false, network: false, perfect, summary, rows }, null, 2),
+      JSON.stringify({ kind: 'transcript-replay', audio: false, network: false, perfect, paired, summary, rows }, null, 2),
     )
   else {
     console.table(summary)
