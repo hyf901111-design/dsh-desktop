@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'self'; connect-src 'none'"
+    />
+    <title>EWork Odyssey · 测试工作区</title>
+    <style>
+      :root {
+        font:
+          14px -apple-system,
+          BlinkMacSystemFont,
+          system-ui,
+          sans-serif;
+        color: #202321;
+        background: #eff1f1;
+        --background: #fff;
+        --foreground: #1b2321;
+        --border: #e8ebea;
+        --muted: #fafafa;
+        --muted-foreground: #55605c;
+        --card: #fff;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        padding: 0;
+        margin: 0;
+        overflow: hidden;
+      }
+      button {
+        cursor: pointer;
+        font: inherit;
+      }
+      #qa-app {
+        display: grid;
+        grid-template-rows: 65px 1fr 46px;
+        grid-template-columns: 200px minmax(0, 1fr) minmax(185px, 16vw);
+        height: 100vh;
+        gap: 10px;
+        padding: 10px 16px 0;
+      }
+      #qa-app.openLeft {
+        grid-template-columns: 247px minmax(0, 1fr) minmax(185px, 16vw);
+      }
+      #qa-app.hideRight {
+        grid-template-columns: 200px minmax(0, 1fr) 0;
+      }
+      #qa-app.openLeft.hideRight {
+        grid-template-columns: 247px minmax(0, 1fr) 0;
+      }
+      #qa-app.hideRight #qa-right {
+        display: none;
+      }
+      #qa-app .qa-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        grid-column: 1/-1;
+        font-size: 14px;
+      }
+      #qa-app .qa-head b {
+        font-size: 21px;
+        letter-spacing: -0.4px;
+      }
+      #qa-app .qa-title {
+        display: flex;
+        gap: 18px;
+        align-items: center;
+      }
+      #qa-app .qa-title span {
+        color: #68716f;
+      }
+      #qa-app .qa-nav {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        align-items: stretch;
+        overflow-y: auto;
+      }
+      #qa-app .qa-nav button,
+      #qa-app button.qa-button {
+        padding: 11px 15px;
+        font-size: 15px;
+        color: #1c2925;
+        text-align: left;
+        border-radius: 10px;
+        border: none;
+        background: transparent;
+      }
+      #qa-app button.qa-button {
+        background: #ffffff;
+        border: 1px solid #dde2df;
+        padding: 8px 15px;
+        font-size: 14px;
+      }
+      #qa-app .qa-nav button:hover,
+      #qa-app button.qa-button:hover {
+        background: #dde6e1;
+      }
+      #qa-app .qa-nav button[aria-pressed='true'] {
+        background: #193f36;
+        color: #fff;
+      }
+      #qa-app .qa-caption {
+        font-size: 13px;
+        color: #727b7a;
+        margin: 12px 14px 4px;
+        letter-spacing: 0.5px;
+      }
+      #qa-app .qa-icon {
+        display: inline-block;
+        margin-right: 11px;
+        width: 19px;
+        text-align: center;
+      }
+      #qa-app .qa-main {
+        position: relative;
+        min-width: 0;
+        height: 100%;
+        min-height: 0;
+        background: white;
+        border-radius: 15px;
+        overflow: hidden;
+        isolation: isolate;
+      }
+      #qa-app .qa-footer {
+        grid-column: 1/-1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        font-size: 12px;
+        color: #67736e;
+        padding-bottom: 8px;
+      }
+      #qa-app #qa-right {
+        background: #fff;
+        border-radius: 15px;
+        padding: 16px 14px;
+        color: #54605b;
+      }
+      #qa-app #qa-right h3 {
+        font-weight: 600;
+        font-size: 16px;
+        margin: 0 0 8px;
+        color: #1c2925;
+      }
+      #qa-app #qa-right textarea {
+        width: 100%;
+        min-height: 104px;
+        resize: none;
+        background: #f3f5f4;
+        border: none;
+        border-radius: 8px;
+        margin-top: 10px;
+        padding: 10px;
+        font: inherit;
+      }
+      #qa-app #qa-right p {
+        font-size: 13px;
+        line-height: 1.65;
+      }
+      #qa-app .qa-cover {
+        display: grid;
+        place-items: center;
+        position: absolute;
+        inset: 0;
+        background: #fff;
+        font-size: 23px;
+      }
+      #qa-app .qa-empty {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-direction: column;
+        gap: 12px;
+        position: absolute;
+        inset: 0;
+        font-size: 16px;
+      }
+      #qa-app #qa-feedback {
+        font-size: 14px;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        overflow: hidden;
+        max-width: 72vw;
+      }
+      #qa-app .qa-intro {
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 1px;
+        color: #497362;
+      }
+      #qa-app .qa-badge {
+        flex-shrink: 0;
+        font-size: 13px;
+        color: #386659;
+      }
+      #qa-app #qa-extra {
+        padding: 7px 13px;
+        color: #53645e;
+        font-size: 13px;
+      }
+      #qa-app #qa-extra[hidden] {
+        display: none;
+      }
+      #qa-app .qa-main .st-center,
+      #qa-app .qa-main .ig-root {
+        max-height: 100%;
+      }
+      #qa-app .qa-nav[data-dsh-sidebar-root] {
+        width: 100% !important;
+        min-width: 180px !important;
+        max-width: none !important;
+        position: relative !important;
+        align-items: stretch !important;
+      }
+      #qa-app .qa-nav[data-dsh-sidebar-root] button {
+        display: block !important;
+        min-width: 170px !important;
+        width: 100% !important;
+        max-width: none !important;
+        height: 40px !important;
+        flex: none !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        border-radius: 8px !important;
+        align-self: stretch !important;
+        position: static !important;
+      }
+      #qa-app .qa-nav[data-dsh-sidebar-root] > .qa-caption {
+        min-height: 17px !important;
+        white-space: nowrap !important;
+      }
+      #qa-app .qa-nav[data-dsh-sidebar-root] .hHd-Xa_toggle::before {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="qa-app">
+      <header data-srb-session-header class="qa-head">
+        <div class="qa-title"><b>EWork Odyssey</b><span>测试工作区</span></div>
+        <div>
+          <button class="qa-button" data-odyssey-panel-entry="right" id="qa-rightButton" aria-expanded="true">
+            收起右侧栏
+          </button>
+        </div>
+      </header>
+      <aside class="qa-nav" data-navigation-rail data-dsh-sidebar-root data-dsh-sidebar-wide="false">
+        <button class="qa-button hHd-Xa_toggle" id="qa-leftButton">展开左侧栏</button>
+        <div class="qa-caption">常用</div>
+        <button data-page="home" data-sidebar-home aria-pressed="false">工作首页</button>
+        <button data-page="messaging" data-messaging-entry>聊天</button>
+        <div class="qa-caption">应用</div>
+        <button data-navigation-slot data-navigation-app="scheduled" data-page="scheduled">定时任务</button
+        ><button data-navigation-slot data-navigation-app="plugin" data-page="plugin">插件中心</button
+        ><button data-navigation-slot data-navigation-app="knowledge" data-page="knowledge">知识库</button
+        ><button data-navigation-slot data-navigation-app="note" data-page="note">笔记</button
+        ><button data-navigation-slot data-navigation-app="spreadsheet" data-page="spreadsheet">表格</button
+        ><button data-navigation-slot data-navigation-app="presentation" data-page="presentation">演示文稿</button
+        ><button data-navigation-slot data-navigation-app="research" data-page="research">研究看板</button
+        ><button data-navigation-slot data-navigation-app="image-factory" data-page="image-factory">
+          图像工厂
+        </button>
+        <div id="qa-extra" hidden>最近会话<br /><br />周例会纪要<br /><br />展厅排班<br /><br />海报制作</div>
+      </aside>
+      <main class="pI_x6G_centerCol qa-main">
+        <div id="qa-home" class="qa-empty">
+          <h2>工作首页</h2>
+          <span>从左边栏选择应用</span>
+        </div>
+      </main>
+      <aside id="qa-right">
+        <h3>右侧栏</h3>
+        <p>工作草稿</p>
+        <textarea id="qa-draft" spellcheck="false">留待核对</textarea>
+        <p>本窗口使用虚构的演示数据。</p>
+      </aside>
+      <footer class="qa-footer">
+        <div id="qa-feedback">EWork Odyssey</div>
+        <div class="qa-badge">仅在当前窗口内操作 · 不调用其他应用</div>
+      </footer>
+    </div>
+    <script src="./page.js"></script>
+  </body>
+</html>

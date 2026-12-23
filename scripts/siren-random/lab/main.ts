@@ -1,0 +1,592 @@
+import { app, BrowserWindow, ipcMain, screen } from 'electron'
+import { createInterface } from 'node:readline'
+import { join } from 'node:path'
+import { readFileSync, appendFileSync, existsSync } from 'node:fs'
+import { spawn, execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
+import { AccountService } from '../../../src/main/account-service'
+import { configureDesktopName, resolveDesktopIdentity } from '../../../src/main/app-identity'
+import { ResearchVoiceController } from '../../../src/main/state/research-voice'
+import { SirenReader } from '../../../src/main/state/siren-reader'
+import { CommandController } from '../../../src/main/quick-command/controller'
+import { CommandExecution } from '../../../src/main/quick-command/execution'
+import { ClientInterface } from '../../../src/main/quick-command/client-interface'
+import { ClientCapabilityService } from '../../../src/main/state/client-capability-service'
+import { knowledgeCapabilityHandlers } from '../../../src/main/knowledge/capabilities'
+import { KnowledgeViewBridge } from '../../../src/main/knowledge/view-bridge'
+import { createWorkHost } from '../../../src/main/quick-command/workspace-host'
+import { CommandVoice } from '../../../src/main/state/command-voice'
+const qa = __QA_DIR__,
+  rev = __REV__
+const identity = resolveDesktopIdentity(app.getPath('appData'), 'notarized', '')
+configureDesktopName(app, identity.name)
+app.setPath('userData', join(qa, 'userData'))
+app.commandLine.appendSwitch('disable-background-timer-throttling')
+// Use the normal signed-in voice provider only during an explicit Siren run.
+// The simulated workspace itself is disposable and receives no real workspace data.
+const accounts = new AccountService(join(identity.userData, 'accounts'))
+let w: BrowserWindow,
+  guards: BrowserWindow[] = [],
+  command,
+  voice,
+  transport,
+  alive = true,
+  active = false
+let voiceAvailable = false,
+  voiceReady = false,
+  view: any = {},
+  streaming = false,
+  scene = '',
+  current: any,
+  recording = false,
+  events: any[] = [],
+  tzero = 0
+let device = 0
+const output = (...s: any[]) => console.log('QA', ...s)
+const timestamp = () => performance.timeOrigin + performance.now()
+function event(type: string, value?: any, t = timestamp()) {
+  if (recording) events.push({ at: t, type, value })
+}
+// This observer sees only the synthetic trials. It never changes a return value.
+const proto = CommandVoice.prototype
+const review = proto.review,
+  detach = proto.detach
+proto.review = function (...args) {
+  event('review', [args[0], args[1]])
+  return review.apply(this, args)
+}
+proto.detach = function (...args) {
+  const c = this as any
+  event('hearing', {
+    correction: !!c.revision,
+    veto: c.vetoed,
+    blocked: c.choice?.blocked,
+    remote: c.choice?.remote,
+    held: c.held,
+    proof: !!c.proof,
+    prefix: c.prefix,
+    ready: !!c.reader?.ready,
+  })
+  const read = detach.apply(this, args)
+  event('path', { pair: !!read?.confirmChoice, revision: !!read?.localRevision })
+  return read
+}
+function region() {
+  return !w.isDestroyed() && w.isVisible() && !w.isMinimized() && w.isFocused()
+}
+let serial = 0,
+  waiters = new Map()
+const request = (op: string, value?: any) =>
+  new Promise<any>((resolve, reject) => {
+    const id = ++serial
+    const timer = setTimeout(() => {
+      waiters.delete(id)
+      reject(Error('inactive view ' + op))
+    }, 4200)
+    waiters.set(id, (p: any) => {
+      clearTimeout(timer)
+      p.error ? reject(Error(p.error)) : resolve(p.result)
+    })
+    w.webContents.send('local-request', { id, op, value })
+  })
+let resolveLoaded
+ipcMain.on('loaded', (e) => {
+  if (e.sender === w.webContents) resolveLoaded?.()
+})
+ipcMain.on('response', (e, p) => {
+  if (e.sender !== w.webContents) return
+  const f = waiters.get(p.id)
+  waiters.delete(p.id)
+  f?.(p)
+})
+ipcMain.on('observed', (e, p) => {
+  if (e.sender !== w.webContents) return
+  current = p.s
+  scene = current.page === 'plugin' ? 'integrations' : current.page
+  event('render', { ...p.s, clicks: p.clicks, clicked: p.clicked }, p.t)
+  if (recording && streaming) output('paint', Math.round(p.t - tzero), JSON.stringify(p.s))
+})
+async function show() {
+  const primary = screen.getPrimaryDisplay()
+  const options = {
+    frame: false,
+    show: false,
+    backgroundColor: '#eff1f1',
+    minimizable: true,
+    kiosk: false,
+    fullscreenable: false,
+  }
+  const hide = process.argv.includes('--isolate')
+  if (!hide) throw Error('Start the isolated workspace with play.py')
+  for (const d of screen.getAllDisplays()) {
+    if (d.id === primary.id) continue
+    const b = new BrowserWindow({
+      ...options,
+      ...d.workArea,
+      focusable: false,
+      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+    })
+    await b.loadURL(
+      'data:text/html;charset=utf-8,' +
+        encodeURIComponent(
+          '<meta charset="UTF-8"><title>EWork Odyssey</title><body style="background:#e8edeb;color:#65756c;display:grid;place-items:center;height:88vh;font:17px system-ui">EWork Odyssey　·　语音测试中</body>',
+        ),
+    )
+    b.showInactive()
+    guards.push(b)
+  }
+  const bounds = primary.workArea
+  w = new BrowserWindow({
+    ...options,
+    ...bounds,
+    title: 'EWork Odyssey · 测试工作区',
+    webPreferences: {
+      preload: join(__dirname, 'pre.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: false,
+      spellcheck: false,
+    },
+  })
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  w.webContents.on('will-navigate', (e) => e.preventDefault())
+  w.webContents.on('console-message', (_, detail) => {
+    if (detail.level === 'error') output('UI error', String(detail.message).slice(0, 120))
+  })
+  w.on('blur', () => {
+    if (recording) event('focus', 'lost')
+    if (transport) transport.kill()
+  })
+  w.on('focus', () => {
+    if (recording) event('focus', 'received')
+  })
+  w.on('closed', () => app.quit())
+  w.webContents.on('before-input-event', (ev, key) => {
+    if (key.key === 'Escape' && key.type === 'keyDown') stop()
+  })
+  for (const name of ['display-added', 'display-removed', 'display-metrics-changed'])
+    screen.on(name, () => {
+      if (active) stop()
+    })
+  await reset({ page: 'scheduled' })
+  w.show()
+  output('ready', rev, primary.workArea.width, primary.workArea.height, 'protecting', guards.length)
+}
+async function reset(start) {
+  const loaded = new Promise<void>((r) => {
+    resolveLoaded = r
+  })
+  await w.loadFile(join(__dirname, 'page.html'))
+  await Promise.race([
+    loaded,
+    delay(4000).then(() => {
+      throw Error('page load')
+    }),
+  ])
+  await request('init', start)
+  await delay(180)
+  const state = await request('status')
+  if (Object.entries(start).some(([k, v]) => state[k === 'search' ? 'query' : k] !== v))
+    throw Error('fixture ' + JSON.stringify(state))
+  return state
+}
+function auxInput() {
+  const info = execFileSync(join(qa, 'tools/audioinfo'), [], { encoding: 'utf8' })
+  const line = info.split('\n').find((x) => x.includes('default-in'))
+  if (!line || !line.includes('Splashtop Remote Sound')) throw Error('virtual input not selected')
+  device = Number(line.split(' ')[0])
+  return /active 1/.test(line)
+}
+async function begin() {
+  if (!app.isPackaged || !region() || !active) throw Error('requires frontmost EWork Odyssey test build')
+  auxInput()
+  if (!voiceAvailable) {
+    await accounts.start()
+    if (!accounts.composerVoiceAvailable) throw Error('voice service unavailable')
+    voiceAvailable = true
+  }
+  if (!active || !region()) throw Error('stopped')
+  auxInput()
+  if (!voice) {
+    const appDir = app.getAppPath()
+    voice = new ResearchVoiceController({
+      getMainWindow: () => w,
+      isPackaged: true,
+      resourcesPath: process.resourcesPath,
+      appPath: appDir,
+      locale: 'zh-CN',
+      loadNative: (path) => require(path),
+      cloudAvailable: () => accounts.composerVoiceAvailable,
+      commandSession: () => accounts.commandVoiceSession,
+      openComposerCloud: async (signal, receive) => {
+        const s = await accounts.openComposerVoice(signal, (e) => {
+          if (e.type === 'partial' || e.type === 'final') event('cloud.' + e.type, e.text)
+          receive(e)
+        })
+        if (!s) return
+        let sent = false
+        return {
+          ...s,
+          writeFrame: async (b) => {
+            if (!sent) event('stream')
+            sent = true
+            return s.writeFrame(b)
+          },
+          finish: () => {
+            event('finish')
+            s.finish()
+          },
+        }
+      },
+      createCommandReader: () => {
+        const reader = new SirenReader(
+          join(appDir, 'siren-reader-process.cjs'),
+          join(process.resourcesPath, 'runtime/node'),
+        )
+        const decode = reader.decode.bind(reader)
+        reader.decode = async (pcm, signal) => {
+          event('asr.start')
+          const r = await decode(pcm, signal)
+          event('asr.end', r)
+          return r
+        }
+        return reader
+      },
+    })
+  }
+  const voiceBridge = {
+    startCommand(req, send, canStream) {
+      return voice.startCommand(
+        req,
+        (ev, read) => {
+          if (ev.type === 'state') {
+            voiceReady = ev.state === 'recording' || ev.state === 'listening'
+            event('speech', ev.state)
+          }
+          if (['utterance', 'partial', 'error', 'input-stalled', 'input-incomplete'].includes(ev.type))
+            event('device.' + ev.type, ev.text || ev.message)
+          send(ev, read)
+        },
+        canStream,
+      )
+    },
+    cancel: (r) => voice.cancel(r),
+    stop: (r) => voice.stop(r),
+  }
+  const probe = async (req) => {
+    const view = await request('probe', req)
+    if (!view) throw Error('unconfirmed')
+    if (req.change || req.matchSearch) event('probe', req.change || 'verify')
+    return view
+  }
+  const navigate = async (action, signal) => {
+    signal?.throwIfAborted()
+    if (!region()) throw Error('not in foreground')
+    event('nav', action)
+    const result = await request('nav', action)
+    if (!result) throw Error('navigation not verified')
+    const after = await request('status')
+    scene = after.page === 'plugin' ? 'integrations' : after.page
+  }
+  const deny = async () => {
+    event('rejected', 'outside workspace')
+    throw Error('outside workspace')
+  }
+  const bridge = new KnowledgeViewBridge((message) => {
+    void request('knowledge', message)
+      .then((result) => result && bridge.reply(result))
+      .catch(() => {})
+  })
+  const inBoard = !!current.board && scene === 'research'
+  const entry = inBoard ? 'research' : 'knowledge'
+  const canvas = async (_id: string, method: string, args: any) => {
+    if (!inBoard || !current.board || !region() || scene !== 'research' || !active) throw Error('no active canvas')
+    if (!['inspect', 'undo', 'apply'].includes(method)) throw Error('invalid request')
+    event('canvas', method)
+    return request('board', { method, args })
+  }
+  const capabilities = new ClientCapabilityService({
+    owner: () => 'fixture',
+    canRead: () => true,
+    canWrite: () => true,
+    scheduled: () => false,
+    canvasAvailable: () => inBoard && !!current.board,
+    canvas,
+    window: deny,
+    send: deny,
+    knowledge: (current) => knowledgeCapabilityHandlers({} as any, {} as any, {} as any, bridge, current),
+  })
+  capabilities.bind({ sessionId: 'test-' + entry, mode: entry, active: true })
+  const host = createWorkHost({ capabilities, model: deny, undoPresentation: deny })
+  const workspace = {
+    current: () =>
+      scene === entry
+        ? host.current()
+        : { mode: scene, sessionId: 'test-' + scene, ownerAccountId: 'fixture', generation: '1' },
+    run: deny,
+    acquire: (...args) => {
+      if (scene !== entry || args[0]?.mode !== entry || !region()) return deny()
+      return host.acquire(...args)
+    },
+  }
+
+  const slots = (await probe({ readTargets: true })).targets || []
+  if (slots.filter((x) => x.area === 'rail').length < 8)
+    throw Error('missing rail targets ' + JSON.stringify(slots))
+  const live = {
+    sequence: 1,
+    targets: slots,
+    wait: async (s, until, signal) => {
+      signal.throwIfAborted()
+      await delay(30)
+    },
+  }
+  const client = new ClientInterface(probe, navigate, region, undefined, workspace, live)
+  const execution = new CommandExecution(
+    deny,
+    join(qa, 'workspace'),
+    undefined,
+    undefined,
+    undefined,
+    navigate,
+    undefined,
+    region,
+  )
+  voiceReady = false
+  view = {}
+  command = new CommandController(
+    voiceBridge,
+    execution,
+    (state) => {
+      if (view.speech !== state.speech) output('mic', state.speech ?? '-', state.error ? state.message : '')
+      view = state
+    },
+    undefined,
+    undefined,
+    undefined,
+    workspace,
+    client,
+    (notice) => {
+      if (notice && !notice.progress) {
+        event('reply', notice.line)
+        request('notice', notice.line).catch(() => {})
+      }
+    },
+  )
+  command.microphone()
+  const deadline = Date.now() + 6800
+  while (active && Date.now() < deadline && !voiceReady && !view.error) await delay(30)
+  if (!active || !auxInput() || !voiceReady)
+    throw Error('not listening ' + String(view.speech) + ' ' + String(view.message).slice(0, 65))
+  await delay(620)
+}
+function quiet() {
+  command?.dispose()
+  command = undefined
+  voiceReady = false
+}
+function stop() {
+  active = false
+  transport?.kill()
+  quiet()
+  output('stopped')
+}
+function feed(file: string) {
+  if (!region()) throw Error('not foreground')
+  if (!auxInput()) throw Error('no active listener')
+  return new Promise<any>((resolve, reject) => {
+    const child = (transport = spawn(join(qa, 'tools/feed'), [String(device), file, '480', 'test'], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }))
+    let raw = '',
+      msg = ''
+    child.stdout.on('data', (b) => (raw += b))
+    child.stderr.on('data', (b) => (msg += b))
+    child.once('error', reject)
+    child.once('exit', (code) => {
+      transport = undefined
+      if (code !== 0) {
+        reject(Error('audio failed ' + code + ' ' + msg.slice(0, 85)))
+        return
+      }
+      try {
+        const [a, b] = raw
+          .trim()
+          .split('\n')
+          .map((s) => JSON.parse(s))
+        if (!b.ok || Math.abs(b.expected - b.elapsed) > 42) throw Error('audio clock')
+        resolve({ ...a, ...b })
+      } catch (e) {
+        reject(e)
+      }
+    })
+  })
+}
+async function batch(product: string, tag: string, round: string, from: number, until: number) {
+  if (!['siren', 'sky'].includes(product) || ![tag, round].every((t) => /^[a-z0-9-]+$/.test(t)))
+    throw Error('invalid args')
+  const dir = join(qa, 'fixtures', round),
+    raw = readFileSync(join(dir, 'play.json'))
+  const deck = createHash('sha256').update(raw).digest('hex'),
+    list = JSON.parse(raw.toString())
+  const seal = JSON.parse(readFileSync(join(dir, 'seal.json'), 'utf8'))
+  if (seal.play !== deck || seal.round !== round || seal.cases !== list.length) throw Error('batch inputs changed')
+  const target = join(qa, 'runs', tag + '-' + product + '.ndjson')
+  if (existsSync(target)) throw Error('result already exists')
+  if (!region()) throw Error('restore test window')
+  if (product === 'sky' && voice) throw Error('Use a separate fresh process for each product')
+  if (
+    product === 'sky' &&
+    !execFileSync('/bin/ps', ['-axo', 'comm'], { encoding: 'utf8' })
+      .split('\n')
+      .some((line) => line.endsWith('/Skydive.app/Contents/MacOS/Skydive'))
+  )
+    throw Error('Skydive is not running')
+  if (product === 'siren' && auxInput() && !voice) throw Error('unexpected listener')
+  output('begin', tag, product, round, from, until)
+  const guard = setInterval(() => {
+    try {
+      auxInput()
+    } catch {
+      stop()
+    }
+  }, 650)
+  try {
+    for (let i = from; i < Math.min(list.length, until) && active; i++) {
+      const row = list[i]
+      if (!region()) throw Error('focus lost before reset')
+      recording = false
+      const initial = await reset(row.initial)
+      if (!active) break
+      if (product === 'siren') await begin()
+      else if (
+        !auxInput() ||
+        !execFileSync('/bin/ps', ['-axo', 'comm'], { encoding: 'utf8' })
+          .split('\n')
+          .some((line) => line.endsWith('/Skydive.app/Contents/MacOS/Skydive'))
+      )
+        throw Error('Skydive has stopped')
+      if (!active) break
+      await delay(360)
+      if (!active) break
+      output('playing', i + 1, row.id)
+      const audio = []
+      events = []
+      tzero = timestamp()
+      recording = true
+      let problem = ''
+      try {
+        for (let j = 0; j < row.audio.length && active; j++) {
+          const clip = row.audio[j]
+          if (!/^[a-z0-9-]+\.s16$/.test(clip.file)) throw Error('invalid file')
+          const file = join(dir, clip.file)
+          if (createHash('sha256').update(readFileSync(file)).digest('hex') !== clip.sha256)
+            throw Error('bad clip')
+          const r = await feed(file)
+          audio.push({ ...r, sha256: clip.sha256, tail: r.start + clip.tail })
+          const due = r.start + clip.tail + (j + 1 < row.audio.length ? row.gap : row.window)
+          while (active && timestamp() < due) {
+            if (!region()) throw Error('test surface no longer frontmost')
+            if (!current.draft || current.violations > 0) throw Error('unexpected mutation')
+            await delay(60)
+          }
+        }
+      } catch (e) {
+        problem = e.message
+        active = false
+      }
+      const final = await request('status')
+      const result = {
+        round,
+        id: row.id,
+        product,
+        rev,
+        deck,
+        initial,
+        final,
+        events,
+        audio,
+        problem,
+        observedUntil: timestamp(),
+        ...(product === 'siren'
+          ? { message: view.message, recognition: view.recognition, error: view.error, turn: view.turn }
+          : {}),
+      }
+      recording = false
+      quiet()
+      appendFileSync(target, JSON.stringify(result) + '\n', { mode: 0o600 })
+      output('trial', i + 1, row.id, JSON.stringify(final), events.length, problem)
+    }
+  } finally {
+    recording = false
+    quiet()
+    clearInterval(guard)
+  }
+}
+let running = false
+app
+  .whenReady()
+  .then(async () => {
+    await show()
+    const line = createInterface({ input: process.stdin })
+    line.on('line', async (s) => {
+      const [op, a, b, c, d, e] = s.trim().split(/\s+/)
+      if (op === 'stop') {
+        stop()
+        return
+      }
+      if (op === 'exit') {
+        stop()
+        app.quit()
+        return
+      }
+      if (op === 'info') {
+        output('status', region(), active, voiceReady, JSON.stringify(current))
+        return
+      }
+      if (running) {
+        output('busy')
+        return
+      }
+      running = true
+      try {
+        if (op === 'load') output('preview', JSON.stringify(await reset(JSON.parse(s.slice(5)))))
+        if (op === 'canvas')
+          output(
+            'canvas info',
+            JSON.stringify(await request('board', { method: 'inspect', args: {} })).slice(0, 91),
+          )
+        if (op === 'slots')
+          output(
+            'targets',
+            JSON.stringify((await request('probe', { readTargets: true })).targets?.map((x) => x.name)),
+          )
+        if (op === 'trace') streaming = a === 'on'
+        if (op === 'run') {
+          active = true
+          await batch(a, b, c, Number(d || 0), Number(e || 999))
+          output('done', b)
+        }
+      } catch (error) {
+        output('error', error.message.slice(0, 192))
+      } finally {
+        running = false
+        active = false
+      }
+    })
+    line.on('close', () => {
+      if (alive) app.quit()
+    })
+  })
+  .catch((e) => {
+    output('failed', e.message)
+    app.quit()
+  })
+app.on('before-quit', () => {
+  alive = false
+  stop()
+  voice?.dispose()
+  if (voiceAvailable) accounts.stop()
+})

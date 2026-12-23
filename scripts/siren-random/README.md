@@ -54,3 +54,29 @@ python3 scripts/siren-random/report.py \
 ```
 
 使用浏览器打开工作目录下的 `proof/对比详情.html`。文件内嵌合成音频，无需联网。选择场景或结果可以单独查看落后、失误或改善的任务。成功率差取 B 减 A，耗时差取 A 减 B，两者为正都表示 B 更好。命令行计分器的两个差值均按 A 减 B 输出。
+
+## 隔离实测客户端
+
+在 Apple 芯片 Mac 上从已核对的产品提交准备独立目录。需要本机签名身份、客户端开发依赖、Siren 的正常授权和登录状态。脚本只构建本地目录中的测量客户端，不替换日常使用的程序。这个客户端只加载虚构工作区，使用与产品相同的麦克风、识别、指令控制器、列表控件和画布操作协议。导航、部分界面以及持久化使用隔离实现，文档写入、外部操作和发送均不开放。
+
+```sh
+export SIREN_ROUNDS_DIR="$PWD/output/siren-local-demo"
+zsh scripts/siren-random/prepare.zsh
+python3 scripts/siren-random/play.py check
+```
+
+`check` 只核验签名、窗口和画布。实测前先用新的轮次名生成并封存口令。对比两个 Siren 版本时先各自构建，再将同一份封存目录完整复制到两个工作目录。跑完后把两侧的记录汇入同一轮工作目录的 `runs/`，保留文件名和原始内容。
+
+- 准备好隔离环境后，临时将系统输入设为已经安装的 Splashtop Remote Sound，保持现有音频输出和音量不变。不要在远程共享、会议、录音或其他设备使用此通道时跑测。测试器会拒绝使用实体麦克风或把合成口令发往系统默认输出。
+- 运行 Siren 时虚拟输入必须空闲。客户端按已有配置使用登录账户的语音服务，传输的测试音频是本机合成的虚构内容。另测 Skydive 时先关闭 Siren 的语音测试实例，通过官方客户端单独开启 Skydive 语音并确认输入。没有进程和活动虚拟输入时测试器会拒绝播放。分开运行，不允许两边同时监听。
+- 播放时保持测试工作区在最前，检查没有其他敏感窗口和悬浮内容。按 Escape 可中止，切换焦点会终止当前试次。运行结束后关闭语音，恢复原来的系统输入。脚本不会更改设备或代为激活 Skydive。
+- `--first` 和 `--last` 按一开始计数，包含两端。分段使用新记录名。不重放已获有效观测的失败样本。换版或调整策略后另抽新一轮，不能在旧题上多次尝试后报最高成绩。
+
+```sh
+python3 scripts/siren-random/play.py siren trial-01 left
+# 单独启动并核实官方 Skydive 会话后执行下一行
+python3 scripts/siren-random/play.py sky trial-01 right
+python3 scripts/siren-random/report.py --pair trial-01 left-siren right-sky '先运行 Siren'
+```
+
+原始观测仅保留在测试工作目录。报告仅带合成测试口令、核验所需的界面字段和计时，不导出账户、麦克风服务日志、客户端配置及缓存。

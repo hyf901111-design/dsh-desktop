@@ -1,0 +1,8 @@
+{
+  "name": "sherlock",
+  "version": "2.0.6",
+  "author": "DataElement",
+  "description": "EWork Odyssey 语音控制隔离验收",
+  "main": "main.cjs",
+  "private": true
+}
