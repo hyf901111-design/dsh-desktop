@@ -123,6 +123,18 @@ function stableMeasure(name: string, left: string, right: string, anchored: bool
 // require a unique pronunciation and, for writes, a literal witness or a
 // tonal match with a shared stem in addition to a literal record name.
 export function alignTableNames(first: TableRequest, second: TableRequest, names?: Names) {
+  if ((first.kind === 'numbers' && first.addressedDelta) || (second.kind === 'numbers' && second.addressedDelta)) {
+    if (first.kind !== 'numbers' || !first.addressedDelta || !isDeepStrictEqual(first,second)) return
+    if (!names) return first
+    const [row,metric] = first.changes[0]!.target.split('的')
+    const {intro,qualifier} = first.addressedDelta
+    if (!row || !metric || names.records.filter(n=>n===row).length !== 1 ||
+        names.measures.filter(n=>n===metric).length !== 1) return
+    const spoken = intro + row + qualifier
+    if (names.records.some(n=>n!==row && n.includes(row) && spoken.includes(n)) ||
+        names.measures.some(n=>n!==metric && n.endsWith(metric) && (spoken+'的'+metric).endsWith(n))) return
+    return first
+  }
   // Both recognizers must keep 给. It may instead be part of a literal
   // record name, so require an unambiguous intersection on the live grid.
   if ((first.kind === 'numbers' && first.recipient) || (second.kind === 'numbers' && second.recipient)) {

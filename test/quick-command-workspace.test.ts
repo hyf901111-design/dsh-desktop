@@ -3861,6 +3861,35 @@ it.each([false,true])('checks a spoken record locator and a direct delta against
   expect(f.snapshot()).toEqual(before)
 })
 
+it.each([false,true])('checks short spoken adjustments against the complete named item and the signed peer, rotated %s',async rotated=>{
+  const data=[['站点','库存','销量'],['春江',57,24],['东岭',31,53]]
+  const f=spokenMatrix(data,rotated)
+  const action='麻烦帮忙把春江这一项的销量减十一就好。'
+  const sign='麻烦帮忙把春江这一项的销量-11就好'
+  expect(workAdmission(sign,'spreadsheet')).toBe(true)
+  await f.say(action,sign)
+  expect(await f.say('春江的销量是多少')).toContain('13')
+  await f.say('请赶紧把东岭的库存+5','请赶紧把东岭的库存加五')
+  expect(await f.say('东岭的库存是多少')).toContain('36')
+  const before=f.snapshot()
+  for (const other of [sign,action.replace('减','加'),action.replace('春江','东岭'),action.replace('销量','库存'),
+    action.replace('这一项','那一项'),action.replace('十一','十'),action+'算了',action+'再减十',
+    action.replace('。','？'),'他说'+action,'看看'+action,'如果'+action,action.replace('帮忙把','把')]){
+    await expect(f.say(sign,other),other).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  for (const symbol of ['+11','- 1 1','-11+2','-11%','-11，等等']){
+    await expect(f.say(action,sign.replace('-11',symbol)),symbol).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  for(const label of ['春江','帮忙把春江','春江这一项']){
+    const g=spokenMatrix([...data,[label,22,90]],rotated), saved=g.snapshot()
+    await expect(g.say(action,sign),label).rejects.toThrow()
+    expect(g.snapshot()).toEqual(saved)
+  }
+})
+
 it.each([false,true])('requires a spoken delta after 给 and two literal live coordinates, rotated %s',async rotated=>{
   const data=[['区域','发货量','签收量'],['南坡',10,19],['北山',27,13]]
   const f=spokenMatrix(data,rotated)
