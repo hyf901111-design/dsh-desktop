@@ -691,6 +691,33 @@ it('limits a bare lookup to a literal title in the active list and keeps questio
   } finally {await page.close()}
 })
 
+it('takes a fronted keyword from a request for search results without changing the category', async()=>{
+  const {page,run,probe,navigate,state,interpret}=await fixture('integrations')
+  try{
+    const search=page.locator('.ig-search input[name=query]')
+    const request='地图的搜索结果帮我显示出来吧'
+    for (const [a,b] of [
+      [request,request.replace('地图','日历')],['地图的搜索结果有几条'],
+      ['他说地图的搜索结果帮我显示出来'],['你觉得地图的搜索结果能调出来吗'],
+      ['别把日历的搜索结果给我调出来'],['我不想看会议的搜索结果给我调出来'],
+      [request+'等一下'],['把日历的搜索结果给我调出来然后点第一个'],
+      ['微信里日历的搜索结果调出来'],['把搜索结果调出来'],['我的搜索结果给我调出来'],
+    ]){
+      await run(a!,b??a!).catch(()=>{})
+      expect(await search.inputValue(),a).toBe('')
+    }
+    const reads=interpret.mock.calls.length
+    await run('地图的搜索结果，帮我显示出来吧。',request)
+    expect(await search.inputValue()).toBe('地图')
+    await run('把日历的搜索结果给我调出来','把日历的搜索结果给我调出来')
+    expect(await search.inputValue()).toBe('日历')
+    expect((await probe({})).selected?.category).toBe('plugins')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+    expect(navigate).not.toHaveBeenCalled()
+    expect(interpret).toHaveBeenCalledTimes(reads)
+  }finally{await page.close()}
+})
+
 it('corroborates a scoped search verb without inventing a scope or rewriting a word', async()=>{
   const {page,run,probe,navigate,state}=await fixture('integrations')
   const text='请在这个列表里搜日历'
