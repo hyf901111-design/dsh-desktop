@@ -591,9 +591,42 @@ function assignmentEcho(raw:string,local:string,surface:string,authoritative?:Re
   return echo?.exact?echo:undefined
 }
 
+// A repeated verb may disappear between two named selector assignments.
+// Both transcripts must retain the two field names and their literal
+// values in the same order. At least one must contain *every* verb.
+function spokenTaskAssignment(raw:string) {
+  if(raw.length>88 || /[\r\n]/u.test(raw))return
+  let text=raw.replace(/[ ，,]/gu,'').replace(/[。!！]$/u,'')
+    .replace(/^(?:哎|诶|嘿|嗯|哦)?(?:[你您]?帮我看(?:一下|下|看)|我看看|请你?|麻烦你?|帮我|给我|替我)?(?=把|将|任务|类型|状态)/u,'')
+    .replace(/(?:行不|行吗|好吗|好不好|可以吗)[?？]?$/u,'').replace(/[吧呗]$/u,'')
+  const cells:Cell[]=[]
+  let complete=true
+  while(text && cells.length<2){
+    if(cells.length)text=text.replace(/^(?:然后|接着|再|同时|并且)/u,'')
+    const hit=/^(?:把|将)?(?:任务)?(状态|类型)(筛选成|筛选为|筛成|改成|改为|设置为|设为|换成|调成|调整为|切到)?(已开启|已完成|已暂停|全部类型|组件任务|全局任务|全部)/u.exec(text)
+    if(!hit||(!cells.length&&!hit[2]))return
+    const field=hit[1]==='状态'?'status':'type'
+    const id=Object.entries(interfaceFields[field]).find(([,label])=>label===hit[3])?.[0]
+    if(!id||cells.some(c=>c.field===field))return
+    if(!hit[2])complete=false
+    cells.push({field,id})
+    text=text.slice(hit[0].length)
+  }
+  if(!text&&cells.length)return {cells,complete}
+}
+
 export function viewForm(raw: string, local: string | undefined, surface: string) {
   const a = parse(raw, surface)
   const b = local ? parse(local, surface) ?? assignmentEcho(raw,local,surface,a) : a
+  if(surface==='scheduled' && local && (!a||!b)) {
+    const first=spokenTaskAssignment(raw), other=spokenTaskAssignment(local)
+    if(first||other) {
+      if(!first||!other||!(first.complete||other.complete) || JSON.stringify(first.cells)!==JSON.stringify(other.cells))
+        throw Error('没有核实完整的任务筛选条件，已保留当前选择')
+      const verified:Reading={cells:first.cells,report:'',exact:true}
+      return verified
+    }
+  }
   if (!a && !b) {
     const unresolved = (s: string) => {
       const head = s

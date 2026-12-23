@@ -789,6 +789,31 @@ it('releases the command queue after cancellation even when an interpreter stall
   expect(probe).toHaveBeenCalledOnce()
   expect(navigate).not.toHaveBeenCalled()
 })
+it('checks repeated and elliptical task filter assignments without turning a question into an edit',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    const request='你帮我看下，把任务类型改成全局任务，状态改成已完成，行不？'
+    const near='你帮我看一下把任务类型改成全局任务状态已完成'
+    const before=await get({})
+    for (const [a,b] of [
+      [request,near.replace('已完成','已暂停')], [request,near.replace('状态','类型')],
+      [request,near+'等等'], [request,near.replace('状态','')], [request,'查看任务类型全局任务状态已完成'],
+      [near,near], [request,'把任务类型改成全局任务状态是不是已完成'], [request,near+'然后停掉任务'],
+      ['你帮我看一下任务状态是不是已暂停','你帮我看一下任务状态是不是已暂停']
+    ] as const){
+      await run(a,b).catch(()=>{})
+      expect((await get({})).selected,b).toEqual(before.selected)
+    }
+    await run(request,near)
+    expect((await get({})).selected).toMatchObject({type:'global',status:'completed'})
+    await run('任务状态筛成已开启，类型筛成组件任务。','任务状态改成已开启类型组件任务')
+    expect((await get({})).selected).toMatchObject({status:'enabled',type:'component'})
+    await run('哎，我看看，把状态筛选成已暂停吧。','哎我看看把状态筛选成已暂停吧')
+    expect((await get({})).selected).toMatchObject({status:'paused',type:'component'})
+    expect(await state()).toMatchObject({violations:[]})
+  }finally{await page.close()}
+})
+
 it('keeps independent status and type pairs, guarded clears and follow-up facts scoped to the correct list',async()=>{
   const {page,run,get,state}=await fixture()
   try{
