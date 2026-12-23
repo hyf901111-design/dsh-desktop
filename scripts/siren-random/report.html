@@ -48,8 +48,10 @@ article{padding:21px 24px 17px}
 .notes{display:grid;grid-template-columns:1fr 1fr;gap:5px 30px;font-size:14px}
 #note,#loss{margin-top:8px}
 .notes small{white-space:nowrap}
-#breakdown{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:6px;margin:10px 0}
-#breakdown button{font-size:13px;display:flex;justify-content:space-between;align-items:center;gap:5px}
+#breakdown,#speechGroups{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:6px;margin:10px 0}
+#breakdown button,#speechGroups button{font-size:13px;display:flex;justify-content:space-between;align-items:center;gap:5px}
+#speechGroups strong{white-space:nowrap}
+#results small{display:block;margin:5px 0}
 details{margin-top:10px;color:var(--muted);font-size:13px}
 summary{cursor:pointer;color:var(--b)}
 details p{margin:7px 0}
@@ -136,6 +138,11 @@ audio{display:block;width:100%;height:35px;margin:9px 0}
     <p>点选场景可筛选下方明细。此处只统计应当执行的操作。</p>
     <div id="breakdown"></div>
   </details>
+  <details id="speech"><summary>查看首次未达标时的语音识别情况</summary>
+    <p>每项失败的操作只取第一次未达标的那句话。点选下方分组，即可回听该组任务。无内部识别记录的产品不参与分组。</p>
+    <div id="speechGroups"></div>
+    <p>逐字比对合成前的指令与设备、云端的最终转写，忽略标点、空白、全半角和大小写。中文数字和阿拉伯数字按不同写法计。字符不同也可能意思一致，两路都相同则应继续排查理解和执行。分组按播放时间窗归属，迟到的识别结果可能跨句，不能单凭分组判定故障原因。</p>
+  </details>
   <details><summary>查看计分方法和音频校验信息</summary>
     <p>下列数字只比较当前轮。各轮重新生成目标和录音，任务难度会变化。两侧从相同初始状态接收相同音频。有效指令要求每步都完成并保留无关字段。撤回、否定和转述等反例单列，任何点击或状态改变均算误触。</p>
     <p>中位数和 P90 只比较两边都完成的任务。等待从最后一句尾音计到最终状态持续达标的第一帧，提前完成按零毫秒计。P90 使用最近秩。差值区间由配对任务重采样 5,000 次估计，小样本仅供定位问题。</p>
@@ -182,6 +189,33 @@ Object.assign(scene,{value:"改表格数值",heading:"更改列名",adjust:"增�
 const card={a:"左上",b:"右上",c:"左下",d:"右下"};
 const add=(parent,name,content,style="")=>{const e=document.createElement(name);if(content!=null)e.textContent=content;if(style)e.className=style;parent.append(e);return e};
 const ok=r=>r.status==="完成";
+const readings={both:"两路均一致",cloud:"仅云端一致",device:"仅设备一致",different:"无逐字一致",empty:"没有最终转写",split:"出现多次转写"};
+function missed(r,side){
+ const s=r[side];
+ return !r.negative&&!ok(s)?s.recognitionSteps?.[s.steps?.length||0]?.group:null;
+}
+function speechGroups(){
+ $("speech").open=false;
+ $("speechGroups").replaceChildren();
+ $("filter").querySelectorAll("option[data-speech]").forEach(o=>o.remove());
+ for(const k of ["a","b"]){
+   if(!active.cases.some(r=>r[k].recognitionSteps?.length))continue;
+   for(const [group,label] of Object.entries(readings)){
+     const count=active.cases.filter(r=>missed(r,k)===group).length;
+     if(!count)continue;
+     const option=new Option(k.toUpperCase()+" · "+label,"speech-"+k+"-"+group);
+     option.dataset.speech="1";
+     $("filter").add(option);
+     const btn=add($("speechGroups"),"button",option.text);
+     add(btn,"strong",count+" 项");
+     btn.onclick=()=>{
+       $("search").value="";$("scene").value="";$("filter").value=option.value;show();
+       document.querySelector(".sheet").scrollIntoView();
+     };
+   }
+ }
+ $("speech").hidden=!$("speechGroups").childElementCount;
+}
 const number=v=>Math.round(v).toLocaleString("zh-CN");
 const wait=v=>v==null?"—":number(v)+" ms";
 const percent=(x,n)=>n?(100*x/n).toFixed(1)+"%":"—";
@@ -263,6 +297,7 @@ function activate(i){
  $("scene").replaceChildren(new Option("全部场景",""));
  for(const k of new Set(cases.map(c=>c.kind)))$("scene").add(new Option(scene[k]||k,k));
  $("filter").value="all";$("search").value="";$("order").value="input";
+ speechGroups();
  topMs=Math.max(1,...cases.flatMap(c=>[c.a.ms||0,c.b.ms||0]));
  show();
 }
@@ -285,6 +320,10 @@ function detail(r){
   if(s.gaps.length)add(section,"p","实际句间隔　"+s.gaps.map(v=>wait(v)).join(" / "));
   if(s.reason)add(section,"p",s.reason,"bad");
   add(section,"p","实际结果　"+describe(s.final,r.start));
+  for(const [i,step] of (s.recognitionSteps||[]).entries()){
+    const info=v=>v.count===0?"无结果":(v.count>1?v.count+" 次":v.match?"逐字一致":"有差异")+" · "+wait(v.ms);
+    add(section,"small","第 "+(i+1)+" 句　设备 "+info(step.device)+"　云端 "+info(step.cloud));
+  }
   if(s.first!=null)add(section,"small","首个动作距第一句尾音 "+wait(s.first));
  }
  $("hash").textContent=r.audio.join("  /  ");$("info").querySelector("details").open=false;
@@ -294,6 +333,11 @@ function show(){
  const kind=$("scene").value,term=$("search").value.toLowerCase().trim(),order=$("order").value;
  const accept={all:()=>true,gain:r=>!ok(r.a)&&ok(r.b),drop:r=>ok(r.a)&&!ok(r.b),fail:r=>!r.negative&&!ok(r.b),slow:r=>diff(r)<0,both:r=>diff(r)!=null,wrong:r=>[r.a.status,r.b.status].includes("误操作"),negative:r=>r.negative};
  accept.over=r=>!r.negative&&!within(r.b);
+ const filter=$("filter").value;
+ if(filter.startsWith("speech-")){
+   const [,side,group]=filter.split("-");
+   accept[filter]=r=>missed(r,side)===group;
+ }
  const cases=active.cases.filter(r=>(!kind||kind===r.kind)&&accept[$("filter").value](r)&&(r.id+" "+r.words.join(" ")).toLowerCase().includes(term));
  if(order!=="input"){
    const val=r=>order==="late"?(r.b.ms??-1):diff(r)==null?-Infinity:diff(r)*(order==="asc"?1:-1);

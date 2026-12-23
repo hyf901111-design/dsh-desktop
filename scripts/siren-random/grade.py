@@ -10,6 +10,7 @@ import random
 import re
 import statistics as st
 import sys
+import unicodedata
 from pathlib import Path
 
 root = Path(os.environ.get("SIREN_ROUNDS_DIR", "output/siren-random"))
@@ -210,6 +211,44 @@ def audit(r, task):
     return score
 
 
+def spoken_text(s):
+    text = unicodedata.normalize("NFKC", s).casefold()
+    return "".join(c for c in text if not c.isspace() and not unicodedata.category(c).startswith("P"))
+
+
+def recognition_steps(record, task):
+    """Non-scoring, per-playback diagnostics. No raw recognition text in exports."""
+    if record["product"] != "siren":
+        return []
+    steps = []
+    for i, clip in enumerate(record["audio"]):
+        stop = (record["audio"][i + 1]["start"] if i + 1 < len(record["audio"])
+                else record["observedUntil"] + 1)
+        expected = spoken_text(task["phrases"][i])
+        step = {}
+        for name, kind in [("device", "device.utterance"), ("cloud", "cloud.final")]:
+            events = [e for e in record["events"] if e["type"] == kind and clip["start"] <= e["at"] < stop
+                      and isinstance(e.get("value"), str) and spoken_text(e["value"])]
+            step[name] = {
+                "count": len(events),
+                "match": len(events) == 1 and spoken_text(events[0]["value"]) == expected,
+                "ms": round(events[-1]["at"] - clip["tail"]) if events else None,
+            }
+        device, cloud = step["device"], step["cloud"]
+        if max(device["count"], cloud["count"]) > 1:
+            step["group"] = "split"
+        elif not (device["count"] or cloud["count"]):
+            step["group"] = "empty"
+        elif device["match"] and cloud["match"]:
+            step["group"] = "both"
+        elif device["match"] or cloud["match"]:
+            step["group"] = "device" if device["match"] else "cloud"
+        else:
+            step["group"] = "different"
+        steps.append(step)
+    return steps
+
+
 def load(names, tasks):
     results = {}
     versions = set()
@@ -217,6 +256,8 @@ def load(names, tasks):
         for line in (root / "runs" / (safe(name) + ".ndjson")).read_text().splitlines():
             record = json.loads(line)
             x = audit(record, tasks[record["id"]])
+            if x["status"] != "无效":
+                x["recognitionSteps"] = recognition_steps(record, tasks[record["id"]])
             key = x["id"]
             require(record["product"] in ("siren", "sky"), "Unknown product")
             versions.add((record["product"], record["rev"]))
@@ -276,6 +317,11 @@ def compare(r, a, b=None, label=None):
                 "/",
                 len(negative),
             )
+            stages = [score[k].get("recognitionSteps", []) for k in positive]
+            if any(stages):
+                failed = [steps[len(score[k].get("steps", []))]["group"] for k, steps in zip(positive, stages)
+                          if score[k]["status"] != "完成" and len(steps) > len(score[k].get("steps", []))]
+                print("first missed step, literal correspondence", dict(collections.Counter(failed)))
     if b:
         require(
             all(scores[0][k]["initial"] == scores[1][k]["initial"] for k in tasks),

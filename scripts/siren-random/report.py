@@ -22,7 +22,7 @@ def wav(path):
 
 def result(score):
     # Deliberately omit raw service payloads, speech logs and machine paths.
-    keys = ("status", "ms", "reason", "steps", "first", "final", "gaps")
+    keys = ("status", "ms", "reason", "steps", "first", "final", "gaps", "recognitionSteps")
     return {k: score.get(k) for k in keys}
 
 
