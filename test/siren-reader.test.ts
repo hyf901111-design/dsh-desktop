@@ -182,6 +182,13 @@ describe('Siren early choice boundary', () => {
       ['顺手调出图像工厂', 'image-factory'],
       ['点开研究看板那一页', 'research'],
       ['接下来把右边栏收起来', {kind:'panel',panel:'right',open:false}],
+      ['嘿，快把我带到聊天里去！','messaging'],
+      ['请把我带去知识库看看','knowledge'],
+      ['咱现在直接去演示文稿吧。','presentation'],
+      ['帮我赶紧去插件中心，现在就进。','plugin'],
+      ['把我切到笔记页面','note'],
+      ['你帮我把研究看板那一页打开','research'],
+      ['麻烦，把页面切换到定时任务那里去','scheduled'],
     ] as const) expect(fixedNavigation(phrase)?.target, phrase).toEqual(target)
   })
 
@@ -233,6 +240,11 @@ describe('Siren early choice boundary', () => {
       '去定时任务那一页看一下吧，要不还是去主页',
       '嘿我想要看定时任务那页就是列表里那个',
       '现在就把当前页面切换到',
+      '把我带到聊天里去告诉他','你能把我带到聊天里去吗','把我带到会议室去',
+      '他把我带到知识库里去','嘿，快把文件带到聊天里去','把我带到知识库里去搜一下账单',
+      '切到表格，马上进去输入三','去插件中心现在就','咱现在把我切到笔记吧等等',
+      '把我带到新建表格那页去','去聊天里去把消息发给她','把页面切到笔记还是表格',
+      '打开表格去','我想去笔记去','进入插件中心再','我刚才说把我带到聊天那里',
     ])
       expect(fixedNavigation(text), text).toBeUndefined()
   })

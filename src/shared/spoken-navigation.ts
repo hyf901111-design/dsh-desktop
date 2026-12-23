@@ -407,11 +407,16 @@ function panelSequence(words:string):string[]|undefined {
 export const publicPageName = '(?:工作首页|首页|笔记|电子表格|表格|演示文稿|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂|聊天)'
 const paneName = '(?:[左右](?:侧边?栏|边栏)|右侧屏|底部面板)'
 const paneAction = '(?:展开来?|打开|显示|折叠(?:起来)?|隐藏(?:起来)?|收起来?)'
+// A destination can follow a first-person request to take the speaker
+// somewhere. Consume the entire location and any repeated imperative.
+// Never treat a document, a recipient or the start of a search as a page.
+const pagePlace = '(?:[这那]一?页|页面|(?:[这那][边里]|里面?)去?)?'
 const pageRequest = new RegExp(
   '^(?:(?:打开|点开|调出|进入?|去|到|转到|前往|(?:切换?|换)[到去回]|跳到|回到|返回到?)(?:一下)?|' +
-  '(?:把|将)当前(?:页面?|界面)切换?[到去])(' + publicPageName + ')(?:[这那]一?页|页面|那边去?)?(?:去?(?:看看|看一下))?$', 'u',
+  '(?:把|将)(?:我(?:带|切换?)|(?:当前页面?|页面|(?:当前)?界面)切换?)[到去])(' + publicPageName + ')' +
+  pagePlace + '(?:去?(?:看看|看一下)|[，,]?(?:现在就|马上|立刻|赶紧)(?:进去?|切过去))?$', 'u',
 )
-const pageFirst = new RegExp('^(?:把|将)(' + publicPageName + ')(?:打开|调出来)(?:一下)?$', 'u')
+const pageFirst = new RegExp('^(?:把|将)(' + publicPageName + ')(?:[这那]一?页|页面)?(?:给我)?(?:打开|调出来)(?:一下)?$', 'u')
 const changeView = new RegExp('^(?:把|将)当前(?:页面|界面)(?:换成|改成)(' + publicPageName + ')(?:页面?)$', 'u')
 const paneRequest = new RegExp('^(' + paneAction + ')(?:一下)?(' + paneName + ')$', 'u')
 const paneFirst = new RegExp('^(?:把|将)?(' + paneName + ')(?:马上|赶紧|直接|快点)?(' + paneAction + ')(?:一下)?$', 'u')
@@ -419,7 +424,7 @@ const paneFirst = new RegExp('^(?:把|将)?(' + paneName + ')(?:马上|赶紧|�
 export function fixedNavigationPhrase(text: string) {
   if (text.length > 36 || /[\r\n?？]/u.test(text)) return
   const body = text.replace(/ /gu, '').replace(/[。.!！]$/u, '').replace(/[，,]?快点$/u, '').replace(/[吧呀啊呗]$/u, '')
-    .replace(/^(?:(?:嗯|哎|嘿|请你?|你?帮我|你?给我|替我|劳驾|麻烦你?|顺手|帮忙|带我|我想要?|我要|先|再|现在就?|接下来|然后|接着|马上|赶紧|立刻|立马|快点?|你?直接)[，,]?){0,4}/u, '')
+    .replace(/^(?:(?:嗯|哎|嘿|请你?|你?帮我|你?给我|替我|劳驾|麻烦你?|顺手|帮忙|带我|我想要?|我要|先|再|(?:咱们?)?现在就?|接下来|然后|接着|马上|赶紧|立刻|立马|快点?|你?直接)[，,]?){0,4}/u, '')
   const page = pageRequest.exec(body) ?? pageFirst.exec(body) ?? changeView.exec(body)
   if (page) return { kind: 'page', phrase: '打开' + page[1] } as const
   const pane = paneRequest.exec(body)
