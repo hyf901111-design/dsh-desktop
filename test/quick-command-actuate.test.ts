@@ -445,6 +445,27 @@ it('uses the whole third reading only on the bound list, for one search field an
   } finally { await page.close() }
 })
 
+it('binds a same-page category switch and a spoken 查一下 keyword as one verified sequence', async () => {
+  const {page,run,state,probe,navigate,interpret} = await fixture('integrations')
+  try {
+    const request='麻烦切换到MCP分类接着查一下档案'
+    for(const alternative of [
+      request.replace('档案','方案'),request.replace('MCP','技能'),request.replace('查一下','说一下'),
+      '切到MCP分类',request+'然后安装',request+'还是算了','麻烦切换到MCP分类接着查一下是否启用',
+    ]) await expect(run(request,alternative),alternative).rejects.toThrow()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    await run('麻烦切换到 MC p 分类，接着查一下档案。',request)
+    expect((await probe({})).selected?.category).toBe('mcp')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('档案')
+    await run('先切到技能，接着在这里搜一下手册','先切到技能接着在这里搜一下手册')
+    expect((await probe({})).selected?.category).toBe('skills')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('手册')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(interpret).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
 it('binds a here or current list qualifier to the filter just selected and rejects a disputed query', async () => {
   const {page,run,state,navigate,probe}=await fixture()
   try {

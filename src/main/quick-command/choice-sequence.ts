@@ -61,6 +61,9 @@ const report = new RegExp('[，,。；;]?(?:然后|接着|并且|再|在|并)?' 
 // makes 在/并 or a single 下 an unambiguous part of the command.
 const afterQuery = new RegExp('(?:[，,。；;](?:然后|接着|并且|再|在|并)?|然后|接着|并且|再)?' + readback, 'u')
 const search = /[，,。；;]?(?:然后再?|接着|并且|再|并)?[，,]?(?:帮我|给我)?(?:在?搜索框(?:里|中)?(?:填入|填上|输入)|(?:在(?:这[里儿]|(?:当前|这个)?列表(?:里|中))?)?(?:搜索(?!框)|搜一搜|搜(?!索框)|查找|检索)(?:一下|下(?=[、，,]))?|查一下)[、，,]?/u
+// A switch can also navigate to a page. Bind this form only when the
+// complete subject before the search is a fixed option on this list.
+const sameListSwitch = /^(?:(?:请你?|帮我|麻烦你?|给我|劳驾|替我|现在|接着|接下来|然后|再|先)[，,]?){0,4}切换?到(?:技能|插件|应用|MCP|已开启|已暂停|已完成|全部)(?:分类|类别|[这那]一?类|标签页?|页签|选项卡?|这一栏|那一栏)?$/iu
 const extra = /还是|或者|并且|接着|顺便|以及|告诉|说一|报一|念一|列出|读出|帮我|给我|退出|取消|停止|关闭|关掉|启用|停用|点按|再点|切换|恢复|执行|接下来|看看|看一下|念给|读给|名称|还剩|等等|等一下|等会|不做|不动|[吗呢吧]$/u
 
 // A spatial request is a constraint. It may never be silently widened
@@ -75,6 +78,13 @@ export function sequenceCandidate(raw: string) {
   if (raw.length > 160 || !select.test(raw)) return false
   if (leftShortcut(raw)) return true
   const s = raw.replace(/\s+/gu, '')
+  // Leave ordinary category searches, field resets and status readbacks
+  // with their existing planner. These explicit forms need a literal.
+  if (s.includes('切')) {
+    const find = search.exec(s)
+    if (find && /查一下|在这[里儿]|在(?:当前|这个)?列表|搜索框/u.test(find[0]) &&
+        sameListSwitch.test(s.slice(0,find.index))) return true
+  }
   if (current.test(s)) return /搜|查找|查一下|检索|告诉我|报一?下|念一?下|念出|读出|列出|说一|念给|读给|看看|看一下/u.test(s)
   const page = launch.exec(s)
   if (!page) return false
