@@ -1,4 +1,6 @@
 import { interfaceFields } from '../../shared/command-interface'
+import { fixedNavigationPhrase } from '../../shared/spoken-navigation'
+import { literalFilter } from './interface-form'
 
 // A correction is one complete request for two different labels on the
 // same fixed selector. Never execute a substring following a negation.
@@ -36,20 +38,43 @@ export function devicePreview(text: string) {
     .replace(/((?:不要|别)(?:点|选)[\p{Script=Han}a-zA-Z]{2,5}我要)我$/u,'$1')
 }
 
-// At a click boundary a partial may go 点一下 → 点一 → 点一下一.
-// Retain the longer gesture. It is not a command until another local
-// preview supplies a complete, fixed label and both finals agree.
-const tap = /^(?:请你?|麻烦你?|帮我|给我|替我|再|先|现在){0,4}(?:点击|点按|选择|选中|点|选)一下$/u
-export function overlappingTap(previous: string, partial: string) {
-  if (previous === partial + '下' && tap.test(previous)) return previous
-  if (!previous || !partial.endsWith('下一')) return
-  const stem = partial.slice(0,-1)
-  if (stem.startsWith(previous) && tap.test(stem)) return stem
+// The device may issue 点一下 → 点一 → 点一下一 or echo the start
+// of a verb before revealing a target. Only hold an anchored request
+// prefix, never shorten existing evidence or modify a final.
+const lead = '^(?:请你?|麻烦你?|帮我|给我|替我|再|先|现在|顺手){0,4}'
+const tap = new RegExp(lead + '(?:点击|点按|选择|选中|点|选)一下$', 'u')
+const pane = new RegExp(lead + '(?:展开|显示|打开|隐藏|折叠|收起)一下$', 'u')
+const echoStart = new RegExp(lead + '(?:切换到(切换?)|帮我(帮)|给我(给)|替我(替))$', 'u')
+export function overlappingRequest(previous: string, partial: string) {
+  if (!previous) return
+  if (previous === partial + '下' && (tap.test(previous) || pane.test(previous))) return previous
+  if (partial.endsWith('下一')) {
+    const stem = partial.slice(0,-1)
+    if (stem.startsWith(previous) && (tap.test(stem) || pane.test(stem))) return stem
+  }
+  const repeat = echoStart.exec(partial)?.slice(1).find(Boolean)
+  if (!repeat) return
+  const stem = partial.slice(0,-repeat.length)
+  if (stem.startsWith(previous)) return stem
 }
-export function restoredTap(stem: string, partial: string) {
+export function restoredRequest(stem: string, partial: string) {
   if (!partial.startsWith(stem)) return false
-  const option = partial.slice(stem.length).toLowerCase()
-  return [...labels.keys()].some(name=>option.startsWith(name))
+  if (tap.test(stem)) {
+    const option = partial.slice(stem.length).toLowerCase()
+    return [...labels.keys()].some(name=>option.startsWith(name))
+  }
+  if (stem.endsWith('我')) return !!literalFilter(partial)
+  return fixedNavigationPhrase(partial)?.kind === (pane.test(stem) ? 'pane' : 'page')
+}
+
+// Keep the full place suffix. A new destination or demonstrative is
+// a contradiction, even when the suffix alone was previously dropped.
+export function droppedPublicSuffix(previous: string, partial: string) {
+  if (previous === partial + '一页' && /[这那]$/u.test(partial))
+    return fixedNavigationPhrase(previous)?.kind === 'page'
+  if (previous.slice(0,-1) !== partial) return false
+  if (/[这那]$/u.test(previous)) return [...labels.keys()].some(name=>partial.toLowerCase().endsWith(name))
+  return /(?:侧边?栏|边栏|知识库|任务|中心|首页|面板|看板|文稿|标签页?|选项卡?|按钮|分类|页签|类型|状态|MCP)$/u.test(previous)
 }
 
 const option = '([\\p{Script=Han}a-z]{2,5}?)(?:的?(?:这个|那个)?(?:标签页?|选项卡?|按钮|分类|页签))?'

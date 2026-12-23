@@ -425,6 +425,25 @@ describe('Siren early choice boundary', () => {
       [['点一下','点一下一','点一下文件资料'],'点一下文件资料','','点一下一',false],
       [['搜索一下','搜索一','搜索一下技能'],'搜索一下技能','','搜索一下',false],
       [['点一下一','点一下文件资料','点一下文件'],'点一下文件资料','','点一下',false],
+      [['给我折叠一下','给我折叠一','给我折叠一下右侧','给我折叠一下右侧边栏'],'给我折叠一下右侧边栏','','给我',true],
+      [['给我折叠一下','给我折叠一','给我折叠一下右侧'],'给我折叠一下右侧边栏','','给我',false],
+      [['显示一下','显示一','显示一下插件'],'显示一下插件','','显示',false],
+      [['请你切换','请你切换到切换','请你切换到','请你切换到知识库'],'请你切换到知识库','','请你切换',true],
+      [['切换到','切换到切','切换到','切换到笔记'],'切换到笔记','','切换',true],
+      [['切换到','切换到切','切换到笔'],'切换到笔记','','切换',false],
+      [['切换到','切换到切','切换到桌面'],'切换到桌面','','切换',false],
+      [['切换到','切换到切','切换到定时任务'],'切换到知识库','','切换',false],
+      [['切换到','切换到切','切换到定时任务'],'切换到定时任务','切换到知识库','切换',false],
+      [['请帮','请帮我帮','请帮我把','请帮我把状态换成已开启'],'请帮我把状态换成已开启','','请帮',true],
+      [['请帮','请帮我帮','请帮我把','请帮我把名字换成已开启'],'请帮我把名字换成已开启','','请帮',false],
+      [['选中已暂停这','选中已暂停','选中已暂停这'],'选中已暂停这一栏','','选中',true],
+      [['选中已暂停这','选中已暂停'],'选中已暂停这一栏','','选中',false],
+      [['选中已暂停这','选中已暂停','选中已完成这'],'选中已完成这一栏','','选中',false],
+      [['选中已暂停别','选中已暂停','选中已暂停这一栏'],'选中已暂停这一栏','','选中',false],
+      [['切换到知识库那一页','切换到知识库那','切换到知识库那一页点'],'切换到知识库那一页点文件资料','','切换',true],
+      [['切换到知识库那一页','切换到知识库那','切换到知识库那一点'],'切换到知识库那一点','','切换',false],
+      [['切换到知识库那一页','切换到知识库那'],'切换到知识库那一页','','切换',false],
+      [['折叠一','折叠一下一','折叠一下左侧栏'],'折叠一下左侧栏','','折叠一下一',false],
     ] as const) {
       const reader={ready:true,decode:vi.fn(async()=>alias||final),prepare:vi.fn(),dispose:vi.fn()}
       const turn=new ChoiceAudio()
@@ -432,6 +451,19 @@ describe('Siren early choice boundary', () => {
       turn.observe('remote',hosted)
       turn.push(Buffer.alloc(9000),9000)
       expect(await turn.confirm(reader,final,final,live),part.join(' / ')).toBe(ok)
+    }
+  })
+  it('keeps a restored request subject to both vetoes as decoding finishes',async()=>{
+    const phrase = '显示一下左侧栏'
+    for (const source of ['local','remote'] as const) {
+      const turn = new ChoiceAudio()
+      turn.observe('local',phrase)
+      turn.observe('remote','显示一下')
+      turn.push(Buffer.alloc(9000),9000)
+      const reader = {ready:true,decode:vi.fn(async()=>phrase),prepare:vi.fn(),dispose:vi.fn()}
+      const decision = turn.confirm(reader,phrase,phrase,live)
+      turn.observe(source,source === 'local' ? '显示一下左侧' : '显示一下右侧栏')
+      expect(await decision).toBe(false)
     }
   })
   it('keeps the longer device evidence across a one-character public noun dropout only after it returns',async()=>{

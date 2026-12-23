@@ -1,5 +1,5 @@
 import { maxChoiceBytes, type CommandReader } from './siren-reader'
-import { choiceRevision, devicePreview, overlappingRevision, overlappingTap, restoredTap, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
+import { choiceRevision, devicePreview, droppedPublicSuffix, overlappingRevision, overlappingRequest, restoredRequest, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
 import { disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
 
@@ -36,7 +36,7 @@ export class ChoiceAudio {
   private local = ''
   private blocked = false
   private retry?: 'pending' | 'restored'
-  private tap?: string
+  private requestStem?: string
   private pendingLabel?: string
   private prefixReady?: () => void
 
@@ -58,10 +58,10 @@ export class ChoiceAudio {
     // Hold the original label as a constraint. A later partial must
     // restore it before either final can count, even if both agree.
     if (source === 'local') {
-      const stem = overlappingTap(this.local, part)
+      const stem = overlappingRequest(this.local, part)
       if (stem) {
-        if (this.pendingLabel || (this.retry && (this.retry !== 'pending' || this.tap !== stem))) return this.block()
-        this.local = this.tap = stem
+        if (this.pendingLabel || (this.retry && (this.retry !== 'pending' || this.requestStem !== stem))) return this.block()
+        this.local = this.requestStem = stem
         this.retry = 'pending'
         return
       }
@@ -77,17 +77,15 @@ export class ChoiceAudio {
       }
     }
     if (!part.startsWith(this[source])) {
-      // The device sometimes reissues a public noun without its final
-      // character. Never shorten the stored prefix. Require a subsequent
-      // preview to restore it verbatim, even if both finals agree.
-      if (source === 'local' && !this.retry && this.local.slice(0,-1) === part &&
-          /(?:侧边?栏|边栏|知识库|任务|中心|首页|面板|看板|文稿|标签页?|选项卡?|按钮|分类|页签|类型|状态|MCP)$/u.test(this.local)) {
+      // A later preview must restore the entire suffix verbatim.
+      if (source === 'local' && !this.retry && droppedPublicSuffix(this.local,part)) {
         this.retry = 'pending'
         return
       }
       return this.block()
     }
-    if (source === 'local' && this.retry === 'pending' && (!this.tap || restoredTap(this.tap,part))) this.retry = 'restored'
+    if (source === 'local' && this.retry === 'pending' &&
+        (!this.requestStem || restoredRequest(this.requestStem,part))) this.retry = 'restored'
     this[source] = part
     if (source === 'remote' && part.length >= 2) this.prefixReady?.()
   }
@@ -140,27 +138,27 @@ export class ChoiceAudio {
     })
   }
 
+  private matchesDevice(preview: string) {
+    return !this.blocked && !this.pendingLabel && this.retry !== 'pending' && !!this.local && preview.startsWith(this.local)
+  }
+
   async confirm(reader: CommandReader, final: string, accepted: string, signal: AbortSignal) {
     const expected = words(final)
     const preview = prefixWords(final)
     if (
       !reader.ready ||
-      this.blocked ||
-      this.pendingLabel ||
-      this.retry === 'pending' ||
+      !this.matchesDevice(preview) ||
       signal.aborted ||
       !this.frames.length ||
-      !this.local ||
-      expected !== words(accepted) ||
-      !preview.startsWith(this.local)
+      expected !== words(accepted)
     )
       return false
     const pending = reader.decode(Buffer.concat(this.frames), signal)
     this.frames = []
     const other = await pending
-    if (!other || this.blocked || signal.aborted || words(other) !== expected) return false
+    if (!other || !this.matchesDevice(preview) || signal.aborted || words(other) !== expected) return false
     if (this.remote.length < 2) await this.waitForPrefix(signal)
-    return !this.blocked && !signal.aborted && this.remote.length >= 2 && preview.startsWith(this.remote)
+    return this.matchesDevice(preview) && !signal.aborted && this.remote.length >= 2 && preview.startsWith(this.remote)
   }
 
   async matchSearch(reader: CommandReader, final: string, device: string, hosted: string, signal: AbortSignal) {
