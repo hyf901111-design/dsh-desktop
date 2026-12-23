@@ -31,7 +31,9 @@ function transform(input: TableRequest, visit: Visitor): TableRequest {
     case 'history':
       return { ...input, target: cell(input.target) }
     case 'numbers':
-      return { ...input, changes: input.changes.map((c) => ({ ...c, target: cell(c.target) })) }
+      // A boundary ambiguity in either reading is checked separately.
+      // “加上” and “增加” must still agree on the entire operation.
+      return { ...input, changes: input.changes.map(({possibleSuffix: _, ...c}) => ({ ...c, target: cell(c.target) })) }
     case 'lookup':
       return { ...input, label: record(input.label) }
     case 'countedSum':

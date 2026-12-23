@@ -11,7 +11,7 @@ import { officeQuantity } from './office-numbers'
 // This phase does not know any cell address or workbook contents. Keep
 // the complete subject for the live resolver; never extract an arbitrary
 // substring as a row/column. Do not ask a model to repair an unmatched edit.
-type Change = { target: string; op: 'set' | 'add' | 'subtract'; amount: number; limit?:Limit }
+type Change = { target: string; op: 'set' | 'add' | 'subtract'; amount: number; limit?:Limit; possibleSuffix?: '增' }
 export type TableRequest =
   | CellStyleRequest
   | MatrixQuery
@@ -333,6 +333,7 @@ function parseTableRequest(input: string): TableRequest | undefined {
     '$1',
   )
   // A redundant destination is a postcondition, never a second assignment.
+  if (/增减(?=[零一二三四五六七八九十两百千点\d])/u.test(assignment)) return
   const checked =
     /^([\p{L}\d·_.-]{2,36}的[\p{L}\d·_.-]{2,32}?)(加上?|增加|减去?|减少|减掉)([零一二三四五六七八九十两百千点\d.]+),?(?:刚好|正好)?(补到|凑成|凑到|提到|涨到|降到|减到|变成|达到|调整到|改为|改成|改到|到)([负零一二三四五六七八九十两百千点\d.-]+)$/u.exec(
       assignment,
@@ -349,7 +350,8 @@ function parseTableRequest(input: string): TableRequest | undefined {
       value = officeQuantity(goal!)
     if (!amount || amount <= 0 || value === undefined || (op === 'add' ? /降到|减到/u : /补到|涨到|提到/u).test(end!))
       return
-    return { kind: 'numbers', changes: [{ target: target!, op, amount, limit: { op: 'eq', value } }] }
+    return { kind: 'numbers', changes: [{ target: target!, op, amount, limit: { op: 'eq', value },
+      ...(verb === '增加' && { possibleSuffix: '增' as const }) }] }
   }
   const guard = restriction.exec(compact)
   const boundary=!guard&&/^([^,;]+)[,;](?:只要|但|不过|要求)?(.+?)(?:就(?:可以|行|好))?$/u.exec(compact)
@@ -372,14 +374,14 @@ function parseTableRequest(input: string): TableRequest | undefined {
     !limit &&
     !guard &&
     !/算|统计|等于|比较|结果|合计|总和|[=+*%]|求和|差值/u.test(content) &&
-    /^[\p{L}·_.、\d]{2,36}的[\p{L}·_.\d]{2,32}?[加减][零一二三四五六七八九十两百千点\d.]{1,17}个?$/u.test(content)
+    /^[\p{L}·_.、\d]{2,36}的[\p{L}·_.\d]{2,32}?(?<!增)[加减][零一二三四五六七八九十两百千点\d.]{1,17}个?$/u.test(content)
   // A clipped second verb may follow a complete reset in the same row.
   // Restore only the verb, leaving both clauses to the normal paired
   // parser and the all-or-nothing check against the actual cells.
   const paired =
     imperative && !unit && !limit && !guard && !/算|公式|比较|结果|总和|差值|求和|等于/.test(content)
       ? content.replace(
-          /^([\p{Script=Han}\d]{2,26}的\p{Script=Han}{2,20}?(?:改成|改为|调到|设为)[零一二三四五六七八九十两百千\d]{1,15}),?(?:同时|然后|再)?((?![零一二三四五六七八九十两百千万亿负点]|不要|别|不|其中|或者|如果)\p{Script=Han}{2,20}?)([加减])([零一二三四五六七八九十两百千\d]{1,15})$/u,
+          /^([\p{Script=Han}\d]{2,26}的\p{Script=Han}{2,20}?(?:改成|改为|调到|设为)[零一二三四五六七八九十两百千\d]{1,15}),?(?:同时|然后|再)?((?![零一二三四五六七八九十两百千万亿负点]|不要|别|不|其中|或者|如果)\p{Script=Han}{2,20}?)(?<!增)([加减])([零一二三四五六七八九十两百千\d]{1,15})$/u,
           (_, first: string, next: string, op: string, value: string) =>
             first + ',' + next + (op === '加' ? '加上' : '减去') + value,
         )
@@ -413,7 +415,10 @@ function parseTableRequest(input: string): TableRequest | undefined {
     const op = operation(m[2]!)
     const amount = officeQuantity(m[3]!)
     if (amount === undefined || (op !== 'set' && amount <= 0)) return
-    changes.push({ target: m[1]!, op, amount, ...limit&&{limit} })
+    // “库存增加三” can also be the header “库存增” followed by “加三”.
+    // Retain that boundary until the actual worksheet is available.
+    changes.push({ target: m[1]!, op, amount, ...limit&&{limit},
+      ...(m[2] === '增加' && { possibleSuffix: '增' as const }) })
   }
   if (!guard && changes.length === 1 && !changes[0]!.target.includes('的') && !numericAddress(changes[0]!.target)) return
   return { kind: 'numbers', changes, ...(counted ? {unit: '个'} : unit && {unit}), ...(guard && { protect: guard[1] }) }

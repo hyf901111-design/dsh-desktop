@@ -3637,6 +3637,27 @@ it.each([false,true])('checks a spoken record locator and a direct delta against
   expect(f.snapshot()).toEqual(before)
 })
 
+it.each([false,true])('checks ambiguous increases against literal longer headers before writing, rotated %s',async rotated=>{
+  const rows=[['网点','库存','退货量'],['东城',32,11],['西桥',28,12]]
+  const f=spokenMatrix(rows,rotated)
+  await f.say('把东城的库存增加12','把东城的库存加上十二')
+  expect(await f.say('东城的库存是多少')).toContain('44')
+  await f.say('将西桥的退货量改成4再库存增加8','把西桥的退货量改成四，库存加上八')
+  expect(await f.say('西桥的库存是多少')).toContain('36')
+  expect(await f.say('西桥的退货量是多少')).toContain('4')
+  expect(f.model).not.toHaveBeenCalled()
+  const g=spokenMatrix(rows.map((r,i)=>[...r,i===0?'库存增':7]),rotated)
+  const before=g.snapshot()
+  for(const phrase of ['把东城的库存增加十二','把东城的库存增减十二','把东城的退货量改成四库存增加十二']){
+    await expect(g.say(phrase),phrase).rejects.toThrow()
+    expect(g.snapshot()).toEqual(before)
+  }
+  await expect(g.say('把东城的库存加上12','把东城的库存增加十二')).rejects.toThrow()
+  expect(g.snapshot()).toEqual(before)
+  await g.say('把东城的库存加上12')
+  expect(await g.say('东城的库存是多少')).toContain('44')
+})
+
 it('retains ambiguous literal names when speech omits a possessive or uses a direct adverb',async()=>{
   const actual=spokenMatrix([['门店','客流量','客流量数值'],['东门',12,24],['泉水',18,30]])
   expect(await actual.say('把东门的客流量数值直接加16')).toContain('C2')

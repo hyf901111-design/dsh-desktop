@@ -339,8 +339,12 @@ export async function resolveTableRequest(
     let prior: Field | undefined
     const seen = new Set<string>()
     const deltas:CellDelta[]=[]
-    const operations = request.changes.map((change) => {
-      const { row, source, ref,r,c } = find(change.target, prior)
+    const operations = request.changes.map((change, i) => {
+      const { row, field, source, ref,r,c } = find(change.target, prior)
+      for (const heard of [primary, witness]) {
+        const suffix = heard?.kind === 'numbers' && heard.changes[i]?.possibleSuffix
+        if (suffix && allHeaders.includes(field.key + suffix)) throw Error(missing)
+      }
       prior = row
       if (seen.has(ref)) throw Error('同一单元格出现了两次，请再确认要改的值')
       seen.add(ref)
