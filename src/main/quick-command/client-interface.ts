@@ -6,7 +6,7 @@ import { batchWitness, listBatch, assertSearchLiteral, assertRetainedQuery } fro
 import { confirmPanel, panelPhrase } from './interface-panel'
 import { inspectInventoryReading,inventoryReading,toolPredicate } from './interface-inventory'
 import { scopedListReading, readCategory } from './interface-scope'
-import { layoutSuggestion, observed } from './interface-series'
+import { fixedSidebars, layoutSuggestion, observed } from './interface-series'
 import { isolatedOrder, layoutReview } from './interface-shell'
 import { sameBinding } from './workspace-intent'
 import { inspectHiddenName,recordDetails,recordHint,wantsRecordControl } from './scene-records'
@@ -190,6 +190,12 @@ export class ClientInterface {
     const field = mode === 'scheduled' ? 'status' : mode === 'knowledge' ? 'library' :
       mode === 'integrations' ? 'category' : undefined
     if (!scene?.targets?.length || !mode || !this.current()) return
+    if (fixedSidebars(text)) {
+      const left = scene.targets.filter(t => t.name === 'left')
+      const right = scene.targets.filter(t => t.name === 'right')
+      return left.length === 1 && left[0]!.area === 'rail' && right.length === 1 && right[0]!.area === 'right'
+        ? scene.sequence : undefined
+    }
     const rail = railDestination(text) ?? publicTabPair(text)?.go
     if (rail) return scene.targets.filter(t => t.area === 'rail' && t.name === rail).length === 1 ?
       scene.sequence : undefined

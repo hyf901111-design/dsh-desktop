@@ -128,6 +128,17 @@ function panelList(raw: string): Control[] | undefined {
   return edges.map((panel) => ({ kind: 'panel', panel, open }))
 }
 
+// Eligibility only. Use the two exhaustive local grammars, never the
+// general navigation fallback or a model. The ordinary interface planner
+// still has to resolve both settings against the current window.
+export function fixedSidebars(raw: string): boolean {
+  if (raw.length > 60 || !/栏|侧屏|面板/u.test(raw) || /[\r\n?？了]|来着|会话|最近|恢复/u.test(raw)) return false
+  const controls = shellChanges(raw) ?? panelList(raw)
+  return controls?.length === 2 &&
+    controls.some(c => c.kind === 'panel' && c.panel === 'left') &&
+    controls.some(c => c.kind === 'panel' && c.panel === 'right')
+}
+
 // A goal such as a less crowded workspace supplies no assignment.
 // Offer one fully spelled-out command, only for panels already open.
 // It must go through normal recognition as a new command.

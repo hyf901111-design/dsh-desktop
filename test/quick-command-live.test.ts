@@ -596,6 +596,69 @@ it('streams an unambiguous, visible option prefix early but never promotes it to
   }finally{c.dispose()}
 })
 
+it('confirms both sidebars only with two visible toggles in the same scene', async () => {
+  const live = new ClientLive()
+  live.setActive(true)
+  const binding = { mode: 'scheduled', ownerAccountId: 'a', sessionId: 's', generation: 'g' }
+  const host = { current: () => binding, acquire: vi.fn(), run: vi.fn() }
+  const left = { area: 'rail', name: 'left' } as const
+  const right = { area: 'right', name: 'right' } as const
+  const shell = { left: true, right: false }
+  const snapshot = async () => ({ token: 'current', surface: 'scheduled', shell: { ...shell }, fields: {}, facts: {} })
+  const change = vi.fn(async (target: any) => { shell[target.panel as 'left'|'right'] = target.open })
+  const client = new ClientInterface(snapshot, change, () => true, undefined, host, live)
+  const words = '请收起左侧边栏，接着把右侧栏打开一下'
+  live.receive({ serial: 1, changed: ['controls'], targets: [left] })
+  expect(client.visibleChoice(words)).toBeUndefined()
+  live.receive({ serial: 2, changed: ['controls'], targets: [left, right, right] })
+  expect(client.visibleChoice(words)).toBeUndefined()
+  live.receive({ serial: 3, changed: ['controls'], targets: [left, {name: 'right', area: 'center'}] })
+  expect(client.visibleChoice(words)).toBeUndefined()
+  live.receive({ serial: 4, changed: ['controls'], targets: [left, right] })
+  for (const text of [words, '把右边栏打开，左边栏收起来', '把左右两侧的面板都收起来']) {
+    expect(client.visibleChoice(text), text).toBe(live.sequence)
+  }
+  for (const text of [
+    '把右侧栏展开，左侧栏', '把右侧栏展开，右侧栏收起来', '把右侧栏展开，别收左侧栏',
+    '左侧栏收起来，打开右侧知识库页签', '打开左侧栏，收起底部面板', '关闭左侧栏，右侧栏呢',
+    '他说' + words, '先别' + words, words + '吗', words + '，算了', words + '再改标题', words + '再读一下结果',
+  ]) expect(client.visibleChoice(text), text).toBeUndefined()
+  let emit!: (e: object, tx?: CommandTranscriber) => void
+  let view: CommandView | undefined
+  const desk = vi.fn()
+  const controller = new CommandController({
+    startCommand(req, send) {
+      emit = (e, tx) => send({ ...req, ...e } as Parameters<typeof send>[0], tx)
+      return { ok: true, source: 'cloud' }
+    },
+    stop: vi.fn(), cancel: vi.fn(),
+  }, { run: desk, clientFocused: () => true, dispose: vi.fn() }, state => { view = state },
+  undefined, undefined, undefined, host, client)
+  try {
+    controller.microphone()
+    const speak = (confirmChoice: NonNullable<CommandTranscriber['confirmChoice']>) => {
+      for (let i = 0; i < 6; i++) emit({ type: 'level', level: .6 })
+      emit({ type: 'partial', text: words })
+      const late: CommandTranscriber = signal => new Promise(resolve =>
+        signal.addEventListener('abort', () => resolve(''), { once: true }))
+      late.confirmChoice = confirmChoice
+      emit({ type: 'utterance', text: words }, late)
+    }
+    speak(async () => {
+      live.receive({ serial: 5, changed: ['controls'], targets: [left, right] })
+      return true
+    })
+    await vi.waitFor(() => expect(view?.speechHint).toMatch(/页面或任务已变化/))
+    expect(change).not.toHaveBeenCalled()
+    speak(async text => text === words)
+    await vi.waitFor(() => expect(change).toHaveBeenCalledTimes(2))
+    expect(shell).toEqual({ left: false, right: true })
+    expect(view?.recognition).toBe('paired')
+    expect(desk).not.toHaveBeenCalled()
+    expect(host.run).not.toHaveBeenCalled()
+  } finally { controller.dispose() }
+})
+
 it('treats a full explicit choice followed by 念给我听 as a choice and guards a plain question', async () => {
   const ui = { run: vi.fn(async (_request: unknown) => '已核实') }
   const t = control(ui)
