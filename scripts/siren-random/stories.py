@@ -19,20 +19,20 @@ def change_of_mind(page, target):
 
 def describe(page, target):
     dest = target["page"]
-    needs = [] if dest == page else [f"目标页「{P[dest]}」"]
+    needs = [] if dest == page else [f"前往「{P[dest]}」"]
     for field, value in target.items():
         if field == "page":
             continue
         if field in ("left", "right"):
             side = "左" if field == "left" else "右"
-            needs.append(side + "侧边栏" + ("可见" if value else "收起"))
+            needs.append(("展开" if value else "收起") + side + "侧边栏")
         elif field == "query":
-            needs.append(f"当前列表的搜索词是「{value}」" if value else "只清除搜索框里的字")
+            needs.append(f"在列表里搜索「{value}」" if value else "只清除搜索框里的字")
         elif field == "type":
-            needs.append(f"类型筛选为「{types[value]}」")
+            needs.append(f"把类型筛选设为「{types[value]}」")
         else:
             name = {"category": "分类", "status": "状态筛选", "library": "标签"}[field]
-            needs.append(f"{name}为「{F[dest][1][value]}」")
+            needs.append(f"在{name}中选「{F[dest][1][value]}」")
     return "，".join(needs)
 
 
@@ -89,6 +89,10 @@ def scenario(kind):
         "稍微有点犹豫但意图明确",
         "语序灵活，先说对象",
         "一边工作一边吩咐",
+        "着急切换手头的工作，省略客套话",
+        "平常聊天的用词，夹一点自然停顿",
+        "先说要看到的东西，再说明做法",
+        "请熟悉的搭档帮个小忙，不用书面语",
     )
     return r
 
@@ -260,7 +264,9 @@ def prompts(deck):
                 context += "请直接要求助手现在完成目标中的每个操作，不要汇报现状或询问方法。"
             if i:
                 context += "这是上一个操作已完成后的新一句话。"
-            if page == "scheduled" or target.get("page") == "scheduled":
+            # Do not introduce a filter, row name or a follow-up action
+            # into a pure navigation task just because it visits this page.
+            if "type" in target or "status" in target:
                 context += "任务类型和状态均为列表筛选项，不能修改任务本身。"
             yield key, context, goal, r["style"]
             page = target.get("page", page)
