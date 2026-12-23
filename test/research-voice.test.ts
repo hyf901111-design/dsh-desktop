@@ -1094,6 +1094,19 @@ describe('Siren choice corroboration', () => {
     }
   })
 
+  it.each(['partial','final'])('blocks hosted-only quotation evidence even if the final omits it, %s',async stage=>{
+    const text='点击已完成标签'
+    const {f,run,editor,control,say}=pairedCapture(async()=>undefined)
+    try{
+      const lead='只。是举个例子，'
+      const first=say(text,stage==='partial'?[lead, text]:[text])
+      await vi.waitFor(()=>expect(first.finished).toBe(true))
+      first.receive({type:'final',text:stage==='partial'?text:lead+text})
+      await new Promise(r=>setTimeout(r,55))
+      for(const op of [run,editor,control,f.run])expect(op).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  })
+
   it('keeps an abandoned selector local and requires a complete replacement with its own role', async () => {
     const change = '别弄应用了现在马上换去技能这个分类'
     const correction = '应用那个说错了现在立刻把分类换成MCP'
@@ -1888,6 +1901,10 @@ it('bounds a reported phrase by onset, not duration, without carrying a plain st
   expect(q.finish('点开笔记',16500)).toBe(false)
   expect(q.finish('同事让你打开知识库',17000)).toBe(true)
   expect(q.finish('帮我读一下这里的指令',17500)).toBe(false)
+  expect(q.finish('我照着这行的格式做',18000)).toBe(false)
+  expect(q.finish('我就是照着练',18500)).toBe(false)
+  expect(q.finish('不用操作，我照着念，打开表格',19000)).toBe(true)
+  expect(q.finish('点开笔记',19300)).toBe(false)
 })
 
 it('retains a quote across an incomplete native introduction even without streamed audio and leaves dictation alone',()=>{
@@ -1912,7 +1929,30 @@ it('retains a quote across an incomplete native introduction even without stream
   expect(f.window.delivered.at(-1)).toMatchObject({type:'final',text})
 })
 
-it.each(['别动，我只是在念这句话。','我就举个例子：','同事刚才说要','假如我说','下面这条指令只是示例'])(
+it('keeps a chain of quotation introductions local, including re-punctuated or repeated fragments',async()=>{
+  for(const lead of ['只是举个例子，我只是在读这句话，','下面是别人说的，','先别真动，我就是照着念，',
+    '嗯，我举一个例子，下面这条只是转述，','我先读一遍原话，','只是举个。例子。我。只是。再读。这句话。']){
+    const run=vi.fn()
+    const f=commandCapture({ui:{run}})
+    try{
+      const words=lead+'选中已开启这个选项'
+      startPhrase(f,words)
+      pause(f,words)
+      await new Promise(r=>setImmediate(r))
+      expect(f.turns.every(t=>!t.frames.length),lead).toBe(true)
+      expect(f.draw.mock.lastCall?.[0].speechHint,lead).toContain('转述')
+      expect(run).not.toHaveBeenCalled()
+      expect(f.run).not.toHaveBeenCalled()
+      startPhrase(f,'打开表格')
+      pause(f,'打开表格')
+      await vi.waitFor(()=>expect(f.turns.some(t=>t.finished)).toBe(true))
+    }finally{f.panel.dispose()}
+  }
+})
+
+it.each(['别动，我只是在念这句话。','我就举个例子：','同事刚才说要','假如我说','下面这条指令只是示例',
+  '只是举个例子，我只是在读这句话','先别动，我就是照着念','先别动，我就是照着练',
+  '不用操作，下面是别人说的','不要执行，我现在读个例子'])(
   'keeps an attributed command after a pause private, then listens to the next request %s',async intro=>{
     const ui=vi.fn(async()=>'已操作')
     const f=commandCapture({ui:{run:ui}})

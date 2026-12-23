@@ -1,4 +1,5 @@
 import { ChoiceAudio } from './choice-audio'
+import { reportedCommand } from './command-quotation'
 import { choiceRevision, devicePreview, pendingRevision, revisionPrefix } from '../quick-command/choice-revision'
 import type { CommandReader } from './siren-reader'
 import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
@@ -139,6 +140,8 @@ export class CommandVoice {
   private prefix = ''
   private approvedPrefix = ''
   private directions = new DirectionEvidence()
+  // A detached stream may still update this turn after listening resumes.
+  private attribution = { reported: false }
   private choice?: ChoiceAudio
   private revision?: {words: string; awaitingPreview: boolean}
   private frames: Uint8Array[] = []
@@ -360,8 +363,10 @@ export class CommandVoice {
       if (!stream) return
       this.current = stream
       const evidence = this.directions
+      const attribution = this.attribution
       const choice = this.choice
       stream.observe = (text) => {
+        if (reportedCommand(text)) attribution.reported = true
         evidence.observe(text)
         choice?.observe('remote', text)
       }
@@ -433,13 +438,17 @@ export class CommandVoice {
     }
     const choice = !this.held && !this.guard && !this.reading && !this.guideHold && !proof && !this.questionHeld
       ? this.choice : undefined
+    const attribution = this.attribution
     const held = this.held,
       evidence = this.directions
     if (held && (!finalText || vetoTail(finalText) || !this.canStream(finalText))) stream?.cancel()
     if (valid) this.current = undefined
     this.reset()
     if (!valid) return
-    const verified = (text?: string) => (proof && (!text || sceneProof(text) !== proof) ? '' : text)
+    const verified = (text?: string) => {
+      if (attribution.reported || (text && reportedCommand(text))) return ''
+      return proof && (!text || sceneProof(text) !== proof) ? '' : text
+    }
     const read: CommandTranscriber = async (signal) => {
       if (signal.aborted) {
         stream?.cancel()
@@ -469,9 +478,9 @@ export class CommandVoice {
         return this.active() && !signal.aborted ? match : undefined
       }
       read.confirmChoice = async (accepted, signal, visibleLabel) => {
-        if (signal.aborted || stream.closed || !this.active()) return false
+        if (signal.aborted || stream.closed || !this.active() || attribution.reported) return false
         const same = await choice.confirm(reader, finalText, accepted, signal, visibleLabel)
-        return same && !stream.closed && !signal.aborted && this.active()
+        return same && !stream.closed && !signal.aborted && !attribution.reported && this.active()
       }
     }
     return read
@@ -493,6 +502,7 @@ export class CommandVoice {
     this.questionHeld = false
     this.prefix = this.approvedPrefix = ''
     this.directions = new DirectionEvidence()
+    this.attribution = { reported: false }
     this.ended = this.held = this.invalid = false
     this.liveText = ''
   }
