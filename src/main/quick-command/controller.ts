@@ -22,6 +22,7 @@ import type { ClientInterface, InterfaceCommand } from './client-interface'
 import { pairedListTerms } from './interface-search'
 import { disputedTabSearch, namedTabSearch, publicTabPair } from './choice-sequence'
 import { confirmChoiceFirst, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, localPair, matchingDecision, pageReview, repeatedDecision, samePageRequest, type FixedNavigation } from './choice-confirmation'
+import { fixedSearchReset } from './interface-form'
 import { controlIntent, librarySpelling, pairedControl, railDestination } from './interface-activation'
 import { choiceRevision } from './choice-revision'
 import { pointedChoice } from './interface-point'
@@ -473,7 +474,8 @@ export class CommandController {
     const inspection=!rail&&workspace&&binding&&(topicRead||workAdmission(local,binding.mode))&&inquiryOnly({text:local})
     // A complete selection may be admitted for review rather than treated
     // as a general command. Keep it tied to the one visible list option.
-    const form = transcribe?.confirmChoice && ((binding?.mode === 'scheduled' && fixedTaskFilters(local)) ||
+    const form = transcribe?.confirmChoice && (fixedSearchReset(local, binding?.mode) ||
+      (binding?.mode === 'scheduled' && fixedTaskFilters(local)) ||
       (binding?.mode === 'integrations' && !!fixedCategory(local)))
     const library = transcribe?.confirmChoice && binding?.mode === 'knowledge' ? librarySpelling(local) : undefined
     const boundChoice = form || rail || (transcribe?.confirmChoice && fixedSidebars(local))

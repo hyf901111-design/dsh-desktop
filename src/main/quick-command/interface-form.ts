@@ -3,6 +3,16 @@ import { knowledgeFormats, knowledgeSources, type KnowledgeFilter } from '../../
 import { safeViewReport, splitReadback } from './interface-clauses'
 import { sameLabel, syllables } from './interface-sounds'
 
+// The only fast search operation has a fixed empty value. Do not
+// reinterpret a keyword, a filter reset or an editor instruction here.
+const searchBox = '(?:当前的?)?搜索框(?:[里中]?的?(?:文字|字|内容|关键[字词]))?'
+const emptySearch = new RegExp('^(?:请你?|麻烦你?|帮我|给我|替我|先|再){0,3}(?:清[空除掉]' + searchBox +
+  '|(?:把|将)?' + searchBox + '清[空除掉了])(?:吧|呗|哈|就行)?[。.!！]?$', 'u')
+export function fixedSearchReset(raw: string, mode?: string) {
+  return (mode === 'scheduled' || mode === 'integrations') && raw.length <= 40 &&
+    raw.includes('搜索框') && emptySearch.test(raw.replace(/ /gu, ''))
+}
+
 // The vocabulary is provided by the client, not learned from the current
 // document, a row title or a model response. Each positive assignment
 // must resolve to one field and an offered value. The parser consumes

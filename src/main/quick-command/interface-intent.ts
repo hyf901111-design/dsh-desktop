@@ -3,7 +3,7 @@ import {inventoryReading,verifyComparison,toolPredicate} from './interface-inven
 import {namePredicate} from './name-predicate'
 import {listEnvelope} from './list-envelope'
 import { batchCandidate } from './interface-batch'
-import { categorySwitch, literalFilter } from './interface-form'
+import { categorySwitch, fixedSearchReset, literalFilter } from './interface-form'
 import { usageQuestion, type UsageTarget } from './interface-usage'
 import { listCorrection, correctionApplies } from './list-correction'
 import { panelPhrase } from './interface-panel'
@@ -361,6 +361,9 @@ function observesShell(text:string){
 
 export function interfacePlan(text:string,view:InterfaceSnapshot):InterfacePlan{
   if(interfaceVeto(text))throw Error('未确认客户端操作，已跳过')
+  // A generic list envelope can hide the only field of a literal reset.
+  if (view.fields.search && fixedSearchReset(text, view.surface))
+    return {steps:[{field:'search',value:''}], facts:['filters','count']}
   const category = view.surface === 'integrations' && categorySwitch(text)
   if (category) return { steps:[{field:'category',value:category}],facts:['filters','count'] }
   const route=routedChoice(text)

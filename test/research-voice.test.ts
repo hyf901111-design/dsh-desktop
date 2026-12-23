@@ -815,6 +815,33 @@ describe('Siren choice corroboration', () => {
     } finally {f.panel.dispose()}
   })
 
+  it('only accelerates a literal search reset on an unchanged visible list and matching local finals', async () => {
+    const words = '麻烦你清空搜索框里的字'
+    for(const state of ['scheduled','integrations','note','hidden','stale','changed','withdrawn']) {
+      let scene = state==='hidden' ? undefined : 5
+      const {binding,say,f,run,reader,control,editor} = pairedCapture(async()=>{
+        if(state==='stale') scene=6
+        return state==='changed'? '清空搜索框和筛选' : words
+      },()=>scene)
+      try {
+        binding.mode=['note','integrations'].includes(state) ? state : 'scheduled'
+        const first=say(words,[state==='withdrawn'? words+'算了' : '麻烦你清空搜索框'])
+        if (state==='scheduled'||state==='integrations') {
+          await vi.waitFor(()=>expect(run,state).toHaveBeenCalledOnce(),{timeout:450})
+          expect(run.mock.lastCall?.[0]).toMatchObject({text:words,local:words,binding,readOnly:false})
+          expect(first.signal.aborted).toBe(true)
+          expect(f.draw.mock.lastCall?.[0]).toMatchObject({recognition:'paired',cloudResults:0})
+        } else {
+          await new Promise(r=>setTimeout(r,70))
+          if(state==='note'||state==='hidden') expect(reader.decode).not.toHaveBeenCalled()
+          expect(run,state).not.toHaveBeenCalled()
+          first.receive({type:'final',text:'算了'})
+        }
+        for(const action of [editor,control,f.run])expect(action).not.toHaveBeenCalled()
+      } finally {f.panel.dispose()}
+    }
+  })
+
   it.each(['请帮我切到插件','换回应用','再切回技能','切换到MCP'])(
     'treats a bare switch as a verified choice in the current plugin center %s',async text=>{
       const {binding,say,f,run,editor,control}=pairedCapture(async()=>text,()=>4)

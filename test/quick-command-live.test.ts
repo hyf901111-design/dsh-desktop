@@ -521,6 +521,36 @@ it('never consumes an incomplete second final as permission for the shorter loca
   } finally { t.c.dispose() }
 })
 
+it('binds a literal search reset only to one visible list search box, with no other changes', () => {
+  const live = new ClientLive()
+  live.setActive(true)
+  const binding = {mode:'scheduled', ownerAccountId:'a', sessionId:'s', generation:'1'}
+  const port = {current:()=>binding, acquire:vi.fn(), run:vi.fn()}
+  const client = new ClientInterface(vi.fn(),vi.fn(),()=>true,undefined,port,live)
+  const slot = {name:'query',area:'center'} as const
+  live.receive({serial:1,changed:['controls'],targets:[slot,{name:'search',area:'rail'}]})
+  for (const surface of ['scheduled','integrations'] as const) {
+    binding.mode = surface
+    const snapshot = {surface,token:'a',facts:{},fields:{search:[]}}
+    for (const text of ['麻烦你清空搜索框里的字','请把搜索框清空','把搜索框里的字清了呗',
+      '清除搜索框里的关键词','帮我清掉当前的搜索框内容','清空搜索框']) {
+      expect(client.visibleChoice(text),text).toBe(live.sequence)
+      expect(interfacePlan(text,snapshot).steps,text).toEqual([{field:'search',value:''}])
+    }
+    for (const text of ['清空搜索','清空搜索框再点已开启','帮我清空搜索框吗','搜索框是不是空的',
+      '清空搜索框和筛选','把标题改成清空搜索框','先别清空搜索框','清空搜索框，算了','删除搜索框',
+      '清空搜索框里的明细','不要改动清空搜索框这几个字','清空搜索框，搜索周报','清空搜索框里输入的验证码'])
+      expect(client.visibleChoice(text),text).toBeUndefined()
+  }
+  binding.mode = 'note'
+  expect(client.visibleChoice('清空搜索框')).toBeUndefined()
+  binding.mode = 'scheduled'
+  for (const [serial,targets] of [[2,[slot,slot]], [3,[{...slot,area:'right'}]], [4,[]]] as const) {
+    live.receive({serial,changed:['controls'],targets:[...targets]})
+    expect(client.visibleChoice('清空搜索框')).toBeUndefined()
+  }
+})
+
 it('binds a full category assignment only to the single matching visible category',()=>{
   const live=new ClientLive()
   live.setActive(true)
