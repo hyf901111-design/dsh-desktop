@@ -51,6 +51,22 @@ it('binds 当前卡片 to exactly one live selection for size and title and carr
   expect(navigate).not.toHaveBeenCalled()
 })
 
+it('checks corner measurements even when only one reading has a spoken particle', async () => {
+  const {board,run} = setup()
+  const first = '把左上那张卡片的高度改成215像素'
+  await run(first+'呗。', first)
+  expect(board.state.artifacts.find(n=>n.id==='a')!.height).toBe(215)
+  const next = '右上那张卡片的宽调到325，高调到235'
+  await run('嘿，快把'+next+'哦！','把'+next)
+  expect(board.state.artifacts[1]).toMatchObject({width:325,height:235})
+  const changed = next.replace('325','345')
+  for(const body of [changed.replace('235','238'), changed.replace('右上','右下'), changed+'倍', changed+'厘米',
+    changed+'不要动', changed+'好吗？', changed.replace('345','34，5')]) {
+    await run('请把'+body, '把'+changed).catch(()=>undefined)
+  }
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
+})
+
 it('binds a colloquial size request to the checked selection even if a classifier was dropped', async () => {
   const {board, run} = setup()
   const phrase = '嘿，把现在这卡片的宽直接改成340像素呗。'

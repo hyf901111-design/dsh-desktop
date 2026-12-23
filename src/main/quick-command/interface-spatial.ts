@@ -74,6 +74,7 @@ export function cornerUndo(raw: string) {
 export function geometry(view: CanvasInspection, raw: string, resolve: Resolve, dimension: (s: string) => number) {
   if (
     !spatialReference(raw) ||
+    splitMeasure.test(raw) ||
     !/[宽高]/u.test(raw) ||
     !/(?:调|改|设|变)/u.test(raw) ||
     doubtful.test(raw) ||
@@ -84,8 +85,8 @@ export function geometry(view: CanvasInspection, raw: string, resolve: Resolve, 
   const text = raw
     .replace(/\s+/gu, '')
     .replace(/[。！!]+$/u, '')
-    .replace(/^(?:请你?|麻烦你?|帮我|给我|再|先|把|将|一下|在|这张|研究看板上|看板上|画布上|[，,。])+/u, '')
-    .replace(/(?:就好|就行|哈|吧|谢谢|啊|啦)+$/u, '')
+    .replace(/^(?:[嗯哎哦诶嘿][，,]?)?(?:请你?|麻烦你?|帮我|给我|再|先|快点?|赶紧|马上|把|将|一下|在|这张|研究看板上|看板上|画布上|[，,。])+/u, '')
+    .replace(/(?:就好|就行|哈|吧|谢谢|啊|啦|呀|哦|呗)+$/u, '')
   const initial = /^(?:调整?|设置?|改)(?:一下)?(?:[，,。])?(?=[左右][上下])/u.exec(text)
   const body = text.slice(initial?.[0].length ?? 0)
   if (!/^[左右][上下]/u.test(body)) return
