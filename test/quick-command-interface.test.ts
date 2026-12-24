@@ -1147,6 +1147,25 @@ it('releases the command queue after cancellation even when an interpreter stall
   expect(probe).toHaveBeenCalledOnce()
   expect(navigate).not.toHaveBeenCalled()
 })
+it('corroborates a single named task type only with the entire literal assignment',async()=>{
+  const {page,run,get}=await fixture()
+  try{
+    const words='请把任务类型筛选直接换成组件任务。'
+    const mistake='请把任务类型筛选直接换成组建任务'
+    const start=await get({})
+    for(const peer of [mistake,words.replace('类型','状态'),words.replace('组件','全局'),
+      '假设'+words,words.replace('。','，等等先别改'),words.replace('。','并且执行任务'),
+      words.replace('。','？'),words.replace('组件任务',''),words.replace('换成','删除')]){
+      await run(mistake,peer).catch(()=>{})
+      expect((await get({})).selected,peer).toEqual(start.selected)
+    }
+    await run(mistake,words)
+    expect((await get({})).selected).toEqual({...start.selected,type:'component'})
+    await run('把任务类型切到全部类型','把任务类型切到全部类型')
+    await run(words,mistake)
+    expect((await get({})).selected).toEqual({...start.selected,type:'component'})
+  }finally{await page.close()}
+})
 it('requires a literal witness for each word of a jointly verified pair of public selectors',async()=>{
   const {page,run,get,state}=await fixture()
   try {

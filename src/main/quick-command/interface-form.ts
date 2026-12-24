@@ -868,7 +868,32 @@ function unresolvedLookup(report: string) {
     !/几[个份条项]|多少|数量|总数|状态|类型|分类|筛选条件|名称|名字|有哪|是否|是不是|对不对/u.test(check[1]!))
 }
 
+// A task type is a closed set. Both recognizers can hear 组件 as 组建.
+// Only use the substitution to check a *complete literal* assignment
+// made by the other recognizer. Do not repair a query, verb or second
+// field and do not infer the type when neither one heard its spelling.
+function singleTypeWitness(raw: string, local: string): Reading | undefined {
+  if(!raw.includes('组建任务')&&!local.includes('组建任务'))return
+  const compact=(s:string)=>s.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'')
+  const recognize=(s:string)=>{
+    if(!s.includes('组建任务'))return
+    const cells=literalTaskAssignments(s.replace('组建任务','组件任务'))
+    if(cells?.length===1&&cells[0]!.field==='type'&&cells[0]!.id==='component')return cells
+  }
+  const first=recognize(raw),second=recognize(local)
+  const cells=first??second
+  if(!cells)return
+  const heard=first?raw:local,peer=first?local:raw
+  if(!literalTaskAssignments(peer)||compact(heard.replace('组建任务','组件任务'))!==compact(peer))
+    throw Error('没有核实任务类型和完整选择，已保留当前选择')
+  return {cells,report:'',exact:false}
+}
+
 export function viewForm(raw: string, local: string | undefined, surface: string) {
+  if(surface==='scheduled'&&local){
+    const matched=singleTypeWitness(raw,local)
+    if(matched)return matched
+  }
   const a = parse(raw, surface)
   const b = local ? parse(local, surface) ?? assignmentEcho(raw,local,surface,a) : a
   if ((a && unresolvedLookup(a.report)) || (b && unresolvedLookup(b.report)))
