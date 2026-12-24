@@ -694,8 +694,8 @@ static bool HesitantCommand(NSString *words) {
     static NSRegularExpression *const incomplete = [NSRegularExpression regularExpressionWithPattern:
       @"^(?:请你?|麻烦你?|帮我|给我|替我|劳驾|现在|顺手|帮忙|首先|先|再|接着|然后){0,5}(?:"
        "(?:把|将)[左右](?:侧边?栏?|边边?栏?|栏)(?:展|显|收|隐|折|打|关)?|"
-       "(?:把|将)?(?:任务)?(?:状态|类型)(?:(?:就|直接|先)?(?:切换?[到回]|改[成到为]|调到|设[成为]|换成|选[择中]?|筛选?成)"
-       "(?:全|已[开完暂]?|组件任?|全局任?)|筛选?|悬疑?)?)$"
+       "(?:把|将)?(?:任务)?(?:状态|类型)(?:(?:就|直接|先)?(?:切换?[到回成]|改[成到为]|调整?[到成为]|设(?:置)?[成为]|换成|选[择中为]?|筛选?成)"
+       "(?:全|已[开完暂]?|组(?:件任?)?|全局任?|全部类)|筛选?|悬疑?)?)$"
       options:0 error:nil];
     NSString *compact = ClauseWords(words);
     if ([incomplete firstMatchInString:compact options:0 range:NSMakeRange(0,compact.length)]) return true;
