@@ -155,10 +155,23 @@ function search(text: string): Atom | undefined {
   return { cell: { field: 'search', id }, exact: !sounds.length, sounds }
 }
 
-function parseAtom(raw: string, surface: string): Atom | undefined {
-  const body = raw.replace(start, '').replace(tail, '')
+function parseAtom(raw: string, surface: string, taskSearch = false): Atom | undefined {
+  const clause = raw.replace(start, '')
+  const body = clause.replace(tail, '')
       .replace(/^只筛选出/u,'筛选出')
   if (!body) return
+  if (taskSearch) {
+    // A list location modifies the verb, never the search term. Only
+    // consume it inside a complete multi-clause request. Preserve 下 in
+    // 下月 and refuse a dangling box name or a second action as data.
+    const located = /^在?(?:当前|这个)?列表(?:里面|里|中|内)((?:搜索(?!框|栏|词|条件|内容)|搜一搜|搜(?!索)|查找|检索(?!框|栏|词))(.+))$/u.exec(clause)
+    if (located) {
+      if (clause !== body || /^(?:一下)?(?:下|一下)?$|先不|等一?下|取消|别|不动|帮我|看一下|多少|怎么办|[吗呢嘛啦]$/u.test(located[2]!)) return
+      return search(located[1]!)
+    }
+    const assigned = literalTaskAssignments(body)
+    if (assigned?.length === 1) return {cell:assigned[0]!,exact:true}
+  }
   if (surface === 'knowledge' && /^按/u.test(body)) {
     const keyOnly = /^按(?:照)?(?:文件)?(大小|体积|更新日期|更新时间|名称|文件名)(?:进行)?(?:排列|排序|排)$/u.exec(body)
     if (keyOnly) {
@@ -237,6 +250,8 @@ function splitRequirements(text: string, surface: string) {
     return text
   }
   if (surface !== 'scheduled' && surface !== 'integrations') return text
+  if (surface === 'scheduled')
+    text = text.replace(/再(?=在(?:当前|这个)?列表(?:里面|里|中|内)(?:搜|查找|检索))/gu,'，')
   return (
     text
       // A search inside a named scope is a second operation. The preceding
@@ -371,10 +386,14 @@ function scan(raw: string, surface: string): Atom[] | 'incomplete' | undefined {
     /(?:然后|之后再|接着|同时|并且|顺便|下一步|再帮我|再把|另外)$/u.test(joined)
   )
     return
+  // A pure pair of task selectors uses the existing whole-utterance
+  // matcher, including its checks for complementary ASR errors.
+  const taskSearch = surface === 'scheduled' && clauses.some(part =>
+    /^(?:在?(?:当前|这个)?列表(?:里面|里|中|内))?(?:搜|检索|查找)/u.test(part.replace(start,'')))
   const steps = clauses.map((part): Atom | undefined => {
     const body = part.replace(start, '')
     const limit = /^([只知之])(?=筛选出|显示)/u.exec(body)
-    if (!limit) return parseAtom(part, surface)
+    if (!limit) return parseAtom(part, surface, taskSearch)
     const atom = parseAtom('只' + body.slice(1), surface)
     if (atom) return { ...atom, limitVerb: limit[1] }
     return undefined

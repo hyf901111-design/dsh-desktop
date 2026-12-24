@@ -48,6 +48,30 @@ async function fixture(surface='scheduled'){
   const run=(text:string,local=text)=>ui.run({text,local},new AbortController().signal,()=>{})
   return {page,get,state,probe,navigate,run}
 }
+it('checks both tasks and text when the list location comes before a second selection',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    const field=page.locator('.st-search input')
+    await run('只看已暂停的组件任务')
+    const command='先在列表里搜索下季度排班，再把状态选全部呀。'
+    const plain=command.replace(/[，。]/gu,'')
+    for(const alt of [plain.replace('下季度','本月'),plain.replace('全部','已开启'),
+        plain+'等等',plain.split('再把')[0]!,plain+'先不动',plain.replace('再把状态选全部呀','再把状态选')]){
+      await run(command,alt).catch(()=>{})
+      expect((await get({})).selected,alt).toMatchObject({status:'paused',type:'component'})
+      expect(await field.inputValue()).toBe('')
+    }
+    await run(command,plain)
+    expect((await get({})).selected).toMatchObject({status:'all',type:'component'})
+    expect(await field.inputValue()).toBe('下季度排班')
+    const change='帮我把任务类型改成全局任务，然后在列表里搜一下晨报'
+    await run(change,change.replace('，',''))
+    expect((await get({})).selected).toMatchObject({status:'all',type:'global'})
+    expect(await field.inputValue()).toBe('晨报')
+    expect((await get({})).facts.names).toContain('西区晨报')
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  } finally {await page.close()}
+})
 it('checks that only the named filter changes when clearing the contents of a search box',async()=>{
   const {page,run,get,state}=await fixture()
   try{

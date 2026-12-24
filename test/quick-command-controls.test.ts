@@ -135,6 +135,26 @@ it('splits a spoken search after a named filter without losing a literal 下 or 
   }
 })
 
+it('binds an explicit list search before or after a named task filter without dropping its literal',()=>{
+  for(const [left,right,q,field,value] of [
+    ['请在当前列表里搜下周计划','之后再把类型改成组件任务','下周计划','type','component'],
+    ['帮我把列表里搜索展览清单','再把状态选全部呀','展览清单','status','all'],
+    ['先在列表内查找下期排班','然后任务状态先换成已开启','下期排班','status','enabled'],
+    ['把任务状态筛成全部','再在列表里搜供应商','供应商','status','all'],
+    ['状态先改成已完成','然后在列表中检索节日安排','节日安排','status','completed'],
+  ] as const) {
+    const text=left+'，'+right+'。', peer=left+right
+    const steps=[{field:'search',value:q},{field,value}]
+    if(right.includes(q))steps.reverse()
+    expect(listBatch(text,peer,tasks)?.steps,text).toEqual(steps)
+    for(const other of [peer.replace(q,'晚报'),peer.replace(q,''),peer+'算了',peer+'再删除',
+      peer.replace(/全部|已开启|组件任务|已完成/u,'已暂停'),peer.replace(/状态|类型/u,'任务名'),
+      peer.replace(q,q+'再改成晨报'),peer.replace(q,'先别搜'+q),left,right]){
+      expect(()=>listBatch(text,other,tasks),other).toThrow()
+    }
+  }
+})
+
 it('binds combinations and different spoken orders to the actual available radio values', () => {
   for (const [status, s] of Object.entries(interfaceFields.status)) {
     for (const [type, t] of Object.entries(interfaceFields.type)) {
