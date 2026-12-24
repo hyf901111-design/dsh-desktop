@@ -262,8 +262,10 @@ export class CommandController {
     switch (event.type) {
       case 'state': this.update({speech:event.state}); break
       case 'command-onset':
-        if (this.recognition && !this.utterance && !this.game.active && this.execution.clientFocused?.())
+        if (this.recognition && !this.utterance && !this.game.active && this.execution.clientFocused?.()) {
           this.brake.onset()
+          if (this.loudFrames >= 2) this.brake.sustain()
+        }
         break
       case 'input-stalled':
       case 'input-restored':
@@ -286,6 +288,7 @@ export class CommandController {
       case 'level':
         this.intent.level(event.level)
         this.loudFrames = event.level >= .19 ? this.loudFrames+1 : 0
+        if (this.loudFrames === 2) this.brake.sustain()
         if (this.loudFrames === 2 && (!this.view.partial || this.view.speechHint))
           this.displaySpeech('', '正在聆听…', 1200)
         this.update({level:event.level})

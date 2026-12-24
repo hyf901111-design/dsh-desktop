@@ -197,6 +197,64 @@ it('keeps a possible stop brief and lets an unrelated continuation release it',(
   } finally {vi.useRealTimers()}
 })
 
+it('lets sustained speech and a hesitant first syllable cancel an in-flight navigation before any action',async()=>{
+  for(const stop of ['等等','啊，等等','嗯等等刚说的取消','呃等一下刚才说的别做了']){
+    const t=control()
+    vi.useFakeTimers()
+    try{
+      let done!:(s:string)=>void
+      const first='打开工作首页'
+      t.speak(first,async()=>new Promise<string>(r=>{done=r}))
+      await vi.advanceTimersByTimeAsync(1)
+      t.emit({type:'command-onset'})
+      for(let i=0;i<3;i++){
+        t.emit({type:'level',level:.45})
+        await vi.advanceTimersByTimeAsync(80)
+      }
+      done(first)
+      await vi.advanceTimersByTimeAsync(475)
+      expect(t.run).not.toHaveBeenCalled()
+      t.emit({type:'partial',text:'嗯'})
+      await vi.advanceTimersByTimeAsync(898)
+      expect(t.run).not.toHaveBeenCalled()
+      t.emit({type:'partial',text:stop})
+      t.speak(stop)
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(t.run,stop).not.toHaveBeenCalled()
+      t.speak('展开右侧栏')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(t.run).toHaveBeenCalledOnce()
+    }finally{t.c.dispose();vi.useRealTimers()}
+  }
+})
+
+it('caps speech evidence once and frees the earlier result on a normal word',()=>{
+  vi.useFakeTimers()
+  const brake=new PendingBrake()
+  try{
+    brake.sustain()
+    expect(brake.pending).toBeUndefined()
+    brake.onset()
+    const first=brake.pending
+    for(let i=0;i<8;i++){vi.advanceTimersByTime(100);brake.sustain()}
+    expect(brake.pending).toBe(first)
+    vi.advanceTimersByTime(120)
+    expect(brake.pending).toBeUndefined()
+    for(const particle of ['啊','嗯','呃','哎呀']){
+      brake.onset()
+      brake.partial(particle)
+      vi.advanceTimersByTime(760)
+      expect(brake.pending).toBeDefined()
+      brake.partial(particle+'接下来打开知识库')
+      expect(brake.pending).toBeUndefined()
+    }
+    brake.onset()
+    for(let i=0;i<12;i++){brake.partial('嗯');vi.advanceTimersByTime(100)}
+    expect(brake.pending).toBeUndefined()
+    expect(vi.getTimerCount()).toBe(0)
+  }finally{brake.release();vi.useRealTimers()}
+})
+
 it('bounds a new onset even with no transcript or many repeated partials',async()=>{
   vi.useFakeTimers()
   try {

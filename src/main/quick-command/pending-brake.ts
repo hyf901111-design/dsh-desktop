@@ -2,11 +2,30 @@
 // A new word can release the result or turn into a brake. No time is
 // added to a command followed by silence. Neither event grants a click.
 export class PendingBrake {
-  private hold?: { promise: Promise<void>; complete(): void; timer: ReturnType<typeof setTimeout>; ambiguous: boolean }
+  private hold?: {
+    promise: Promise<void>
+    complete(): void
+    timer: ReturnType<typeof setTimeout>
+    ambiguous: boolean
+    started: number
+    sustained?: boolean
+  }
   get pending() { return this.hold?.promise }
 
   onset() {
     this.wait(false, 540)
+  }
+
+  // A continuing voice can precede the first device partial by more
+  // than half a second. The meter may lengthen an existing hold once
+  // only, never create one or renew it on background noise.
+  sustain() {
+    const current = this.hold
+    if (!current || current.ambiguous || current.sustained) return
+    current.sustained = true
+    clearTimeout(current.timer)
+    const remaining = Math.max(0, 900 - (performance.now() - current.started))
+    current.timer = setTimeout(() => this.release(), remaining)
   }
 
   private wait(ambiguous: boolean, ms: number) {
@@ -22,11 +41,18 @@ export class PendingBrake {
     }
     let complete!: () => void
     const promise = new Promise<void>(resolve => { complete = resolve })
-    this.hold = { promise, complete, timer: setTimeout(() => this.release(), ms), ambiguous }
+    this.hold = { promise, complete, timer: setTimeout(() => this.release(), ms), ambiguous, started: performance.now() }
   }
 
   partial(words: string) {
-    const prefix = words.replace(/[\s，,。.!！、]/gu, '').replace(/^(?:哎呀?|嗯|唉|诶|喂)/u, '')
+    const text = words.replace(/[\s，,。.!！、]/gu, '')
+    const prefix = text.replace(/^(?:哎呀?|嗯|啊|呃|唉|诶|喂){1,2}/u, '')
+    // “嗯…等等” may still be in the same breath. A filler on its own
+    // is not an instruction and cannot stop or revive a pending turn.
+    if (text && !prefix) {
+      if (this.hold) this.wait(true, 1020)
+      return
+    }
     // A pronoun can precede the first verb by several decoder updates.
     // Only extend once, even when a partial repeats or revises itself.
     // A provisional 憋 can still become 别 on the final. It buys time
