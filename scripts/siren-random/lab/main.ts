@@ -386,7 +386,9 @@ async function begin() {
             event('speech', ev.state)
           }
           if (ev.type === 'partial' && ev.source === 'cloud') event('display.hosted', ev.text)
+          else if (fileMode && ev.type === 'command-lead') event('device.lead')
           else if (ev.type === 'command-onset') event('device.onset')
+          else if (fileMode && ev.type === 'command-sustained') event('device.sustained')
           else if (['utterance', 'partial', 'error', 'input-stalled', 'input-incomplete'].includes(ev.type))
             event('device.' + ev.type, ev.text || ev.message)
           send(ev, read)
