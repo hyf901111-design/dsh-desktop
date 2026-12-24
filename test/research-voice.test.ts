@@ -1203,7 +1203,20 @@ describe('Siren choice corroboration', () => {
     const book = '先切到文件资料，刚才那个说错了，选中经验记忆这个选项'
     const tab = '请选插件这一栏，我说反了，切换到技能那个标签'
     const status = '帮我点已开启，不对，选一下已暂停那一栏'
+    const repeated = '请点已暂停，不对，我说的是已完成，还是选已完成吧'
+    const switched = '已完成那个不选了，直接把任务状态筛选设为已开启'
+    const category = '应用这个不点了，还是把分类换成技能吧'
     for (const [page, words, other, target] of [
+      ['scheduled',repeated,repeated,'已完成'],
+      ['scheduled',switched,switched,'已开启'],
+      ['integrations',category,category,'技能'],
+      ['scheduled',category,category,''],
+      ['scheduled',repeated,repeated.replace('暂停','开启'),''],
+      ['scheduled',switched,switched.replace('已开启','已暂停'),''],
+      ...[repeated.replace('还是选已完成','还是选全部'),repeated.replace('我说的是','他说的是'),
+        repeated+'吗', repeated.replace('点已暂停','点技能'), repeated.replace('点已暂停','点已完成'),
+        switched.replace('状态','名称'),switched.replace('已开启','插件'),switched+'别动了',switched+'删除',
+        switched.replace('不选了','选了'), '如果'+switched].map(text=>['scheduled',text,text,'']),
       ['knowledge',book,book,'经验记忆'],
       ['integrations',tab,tab,'技能'],
       ['scheduled',status,status,'已暂停'],

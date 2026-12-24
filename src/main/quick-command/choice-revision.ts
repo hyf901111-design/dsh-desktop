@@ -136,6 +136,15 @@ const selfCorrection = new RegExp('^先?' + selectVerb + noun + tabSuffix +
   '(?:请|改|改为|改成)?' + selectVerb + noun + tabSuffix + '$', 'u')
 const change = '(?:直接|现在|请)?(?:改选|改成|换成|切换?到|选择|选中|选|点击|点)'
 const finish = '(?:现在就(?:切|换|做|搞定)|马上切|就行|就好|吧)?'
+// A speaker can repeat the desired option after withdrawing the first.
+// Both mentions must designate exactly the same replacement. Require an
+// actual second instruction, never choose the last of three alternatives.
+const reaffirmed = new RegExp('^先?' + selectVerb + noun + tabSuffix +
+  '(?:不对|我?说[错反]了|口误)我说的是' + noun + '(?:还是|现在|就)?' +
+  selectVerb + noun + tabSuffix + finish + '$','u')
+const rejectedOption = new RegExp('^' + noun + '(?:这个|那个)?不(?:点|选)了' +
+  '(?:直接|还是|现在)?(?:把|将)?' + role + '(?:筛选)?(?:设为|改成|改为|换成|切换?到|选中?|选择)' +
+  noun + finish + '$','u')
 const reviseField = new RegExp('^(?:把|将)?' + role + '(?:我刚(?:才|刚)?说(?:的是)?|选了?|改成|换成)' +
   noun + '(?:哎|啊|嗯|诶)?(?:说错了|不对|口误)' + change + noun + finish + '$','u')
 const replaceField = new RegExp('^' + noun + '(?:这个|那个)?不要了' + role + change + noun + finish + '$','u')
@@ -158,6 +167,11 @@ function fieldRevision(input: string) {
   const body = input.replace(/^(?:嘿)?(?:助手|搭档)/u,'')
   const switched = selfCorrection.exec(input)
   if (switched) return sameSelector(input.includes('分类') ? '分类' : '页签', switched[1]!, switched[2]!)
+  const again = reaffirmed.exec(body)
+  if (again && again[2] === again[3])
+    return sameSelector(body.includes('分类') ? '分类' : '页签', again[1]!, again[2]!)
+  const rejected = rejectedOption.exec(body)
+  if (rejected) return sameSelector(rejected[2]!,rejected[1]!,rejected[3]!)
   const redo = reviseField.exec(body)
   if (redo) return sameSelector(redo[1]!,redo[2]!,redo[3]!)
   const swap = replaceField.exec(body) ?? correctedField.exec(body)

@@ -234,7 +234,7 @@ static bool CommandCaution(NSString *words) {
   // under the same local veto as “别点 A”, even before the second noun.
   // This only withholds audio; the native layer cannot select a label.
   if (intent.length <= 64 && [intent rangeOfString:
-      @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我|嘿|助手|搭档){0,5}(?:全部|已开启|已完成|已暂停|应用|插件|技能|[mM][cC][pP]|文件资料|经验记忆)(?:这个|那个)?(?:说错|口误)"
+      @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我|嘿|助手|搭档){0,5}(?:全部|已开启|已完成|已暂停|应用|插件|技能|[mM][cC][pP]|文件资料|经验记忆)(?:这个|那个)?(?:说错|口误|不点了|不选了)"
       options:NSRegularExpressionSearch].location != NSNotFound) return true;
   if (intent.length <= 64 && [intent rangeOfString:
       @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我){0,3}(?:不是.{2,14}(?:点|选|我想?要的是)|先?(?:点|选|切换?[到至成]|换[到成]).{1,20}?(?:说[错反]|口误))"
@@ -668,6 +668,7 @@ static bool HesitantCommand(NSString *words) {
       @"^(?:(?:请你?|麻烦你?|帮我|给我|替我|劳驾|先){0,3}(?:点[击按]?|选[择中]?|切换?到)(?:一下|下)?"
        "(?:全部?|已(?:开启?|完成?|暂停?)?|经(?:验(?:记忆?)?)?|文(?:件(?:资料?)?)?|插件?|应用?|技能?|M(?:CP?)?)"
        "(?:[这那](?:一?个|一)?[页标按选]?)?|"
+       "(?:全部|已开启|已完成|已暂停|经验记忆|文件资料|应用|技能|插件|MCP)(?:这个|那个)?不(?:点|选)了|"
        "我(?:想要?|要)看[看到]?(?:(?:应用|技能|插件|MCP)(?:分类|类别)|(?:已开启|已完成|已暂停|全部)的?任务|(?:经验记忆|文件资料)(?:页签|标签页?)))$"
       options:NSRegularExpressionCaseInsensitive error:nil];
     NSString *compact = ClauseWords(words);
