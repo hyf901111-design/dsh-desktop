@@ -419,6 +419,38 @@ it('checks the complete corner address and literal title after a repeated edit v
   expect(board.state.artifacts[0]).toMatchObject({title:'门店进度',excerpt:'原始内容d'})
 })
 
+it('binds fronted property verbs to the full current selection and preserves the new value',async()=>{
+  const {board,run,model,navigate}=setup()
+  const before=structuredClone(board.state.artifacts)
+  await run('修改当前组件的标题为客户留存。','修改当前组件的标题为客户留存')
+  await run('请设选中的卡片高度到225像素','请设选中的卡片高度到二百二十五像素')
+  expect(board.state.artifacts).toEqual(before.map(n=>n.id==='b'?{...n,title:'客户留存',height:225}:n))
+  expect(board.calls.filter(c=>c.method==='apply').map(c=>c.args.expectedSelection)).toEqual([['b'],['b']])
+  expect(model).not.toHaveBeenCalled()
+  expect(navigate).not.toHaveBeenCalled()
+})
+
+it('rejects ambiguous fronted assignments and incomplete or conflicting readings',async()=>{
+  const t='改当前卡片标题为营收对比'
+  const samples: Array<{local?:string;text?:string;ids?:string[];literal?:string}>=[
+    {ids:[]},{ids:['a','b']},{literal:'改当前卡片'},{literal:'当前卡片标题'},
+    {literal:'当前卡片'},{literal:'当前'},{local:'改当前卡片标题为成本'},
+    {literal:'选中的卡块',text:'请换当前选中的卡块主标题成新标题',local:'请换当前选中的卡块主标题成新标题'},
+    {local:'改右上卡片标题为营收对比'},{local:'当前卡片标题为营收对比'},
+    {text:t+'还是改为库存',local:t+'还是改为库存'},
+    ...['不要','我刚才说'].map(p=>({text:p+t,local:p+t}))
+  ]
+  for(const {local=t,text=t,ids=['b'],literal='其他'} of samples){
+    const {board,run}=setup()
+    board.state.selection.selectedNodeIds=ids
+    board.state.artifacts[0]!.title=literal
+    const before=structuredClone(board.state.artifacts)
+    await run(text,local).catch(()=>{})
+    expect(board.state.artifacts).toEqual(before)
+    expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+  }
+})
+
 it('binds 当前卡片 to exactly one live selection for size and title and carries it through commit',async()=>{
   const {board,run,model,navigate}=setup()
   const initial=structuredClone(board.state.artifacts)

@@ -72,7 +72,7 @@ export function boardCandidate(raw:string) {
   if(groupQuestion(raw)||boardRename(raw)||sizeRelation(raw)||boardRanking(text)||boardFieldCheck(text)||receiptQuestion(text)||recentCardQuestion(text)||namedMeasurement(text)||undoBoard(text)||implicitTitle(text)||comparesCards(text)||recentProperty(text)||selectedProperty(text))return true
   return (board.test(text)||directProperty(text)||spatialReference(text)||!!possibleCorner(text)||/^(?:请|帮我|给我|麻烦|把)*(?:选中|选的|被选中|当前选中)(?:的|这)[个张块]/u.test(text))&&
     !/侧[边栏屏]|侧面板|会话列表|定时任务|插件|知识库|浏览器|切换到|进入|新建|创建|打开看板|回到/u.test(text)&&
-    (asking.test(text)||action.test(text)||spatialReference(text)&&/没错|正确|对吗|确认|核实|宽高/u.test(text)||!!boardMeasurement(text)||!!undoTarget(text))
+    (asking.test(text)||action.test(text)||!!frontedAssignment(raw)||spatialReference(text)&&/没错|正确|对吗|确认|核实|宽高/u.test(text)||!!boardMeasurement(text)||!!undoTarget(text))
 }
 
 async function inspect(lease:WorkLease):Promise<Board>{
@@ -518,6 +518,36 @@ function spokenProperty(view:Board,address:string) {
   return address.slice(cue[0].length)
 }
 
+function frontedAssignment(raw:string){
+  if (raw.length>124 || /[\r\n?？]|能不能|有没有|我说|比如|假如|如果|取消|不要|别动|不对|还是|多选|所有|先不|转述|删除|清空/u.test(raw)) return
+  return /^((?:请你?|麻烦你?|帮我|替我|给我|先|直接){0,4})((?:修改|更改|改|设置|设|调整|调|换)(?:一下)?)(当前的?(?:这(?:[一1]?[个张块])?)?|(?:当前|已)?(?:选中|圈选)的?(?:这(?:[一1]?[个张块])?)?)(卡片|组件|卡块)的?(主?标题|名称|名字|宽度|高度)(成|为|到)\s*[:：]?\s*(.+)$/u.exec(raw.trim())
+}
+
+// In “修改当前卡片标题为…” the verb precedes both object and field.
+// Only reorder an explicit selection reference. The ordinary property
+// parser still validates the complete value, evidence and revision.
+function frontedProperty(view:Board,raw:string){
+  const hit=frontedAssignment(raw)
+  if(!hit)return
+  const [,lead,verb,role,kind,field,link,value]=hit
+  const title=/标题|名称|名字/u.test(field!)
+  if (title&&(/调/u.test(verb!)||link==='到') || !title&&/换/u.test(verb!)) return
+  const subject=role!+kind
+  const names=new Set([role!,role!.replace(/^(?:当前|已)(?=选中|圈选)/u,''),role!.replace(/的$/u,'')])
+  const labels=new Set<string>()
+  for (const name of names) {
+    const card=name+kind
+    for (const prefix of [lead!+verb,verb!,verb!.replace(/一下$/u,''),'']) {
+      for (const part of [name,name.replace(/的$/u,''),card,card+'的',card+field,card+'的'+field])
+        labels.add(normal(prefix+part))
+    }
+  }
+  const {matches,selection}=candidates(view,'把'+subject+'的',true)
+  if(matches.length!==1 || selection?.length!==1 || selection[0]!==matches[0]!.id ||
+     view.nodes.some(n=>n.title&&labels.has(normal(n.title)))) throw Error(unique)
+  return '把'+subject+'的'+field+'改为'+value
+}
+
 // The first verb announces a rename. Resolve the complete corner
 // before shortening the address, but never touch the new title.
 function repeatedCornerTitle(view:Board,raw:string){
@@ -694,6 +724,12 @@ export class BoardControls {
     const reconciled = local && (pairedSizeNotation(text, local) ?? pairedSizeAddress(before, text, local))
     if (reconciled) [text, local] = reconciled
     if (local) {
+      const direct=frontedProperty(before,text), counterpart=frontedProperty(before,local)
+      if (direct || counterpart) {
+        if (!direct || !counterpart) throw Error(unique)
+        text=direct
+        local=counterpart
+      }
       const title=repeatedCornerTitle(before,text), peer=repeatedCornerTitle(before,local)
       if (title || peer) {
         if(!title || !peer) throw Error(unique)
