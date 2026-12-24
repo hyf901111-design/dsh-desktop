@@ -337,8 +337,12 @@ function locatedAssignment(words: string): TableRequest | undefined {
   const subject = record! + locator! + measure!
   if ((frame || ending) && /看|查|核对|确认|读出|告诉|建议|他说|想要|会不会|是否|怎么|只要|先别|不做|[这那]样|上次|如果|或者/u.test(subject))
     return
-  if (reject.test(subject) || layoutTarget(record+'的'+measure) ||
-      /的|别|不|勿|第|[这那](?:一|1)?[个行列].*[这那](?:一|1)?[个行列]|[加减]|公式|单元格|字号|像素|百分|时间|日期|保留|列[名宽]|行[名高]|格式|条件|再把|然后|同时|分别|和|或者/u.test(subject)) return
+  // In a two-character record like 和田 or 仁和, 和 cannot join
+  // two names. The locator still requires a single exact live label,
+  // agreement on both readings and no homophones in the table.
+  if (record!.includes('和') && (!command || !/^(?:和[^和]|[^和]和)$/u.test(record!))) return
+  if (reject.test(subject) || layoutTarget(record+'的'+measure) || measure!.includes('和') ||
+      /的|别|不|勿|第|[这那](?:一|1)?[个行列].*[这那](?:一|1)?[个行列]|[加减]|公式|单元格|字号|像素|百分|时间|日期|保留|列[名宽]|行[名高]|格式|条件|再把|然后|同时|分别|或者/u.test(subject)) return
   const amount = officeQuantity(value!)
   if (amount === undefined) return
   const locationCue = command && (frame || ending)

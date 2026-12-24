@@ -4067,6 +4067,31 @@ it.each([false,true])('checks conversational record markers against complete liv
   expect(await full.say('新街那儿的销量是多少')).toContain('230')
 })
 
+it.each([false,true])('anchors a two-character place containing 和 to exactly one record, rotated %s',async rotated=>{
+  const rows=[['门店','成交量','库存'],['和田',11,24],['仁和',19,31],['西岭',15,12]]
+  const f=spokenMatrix(rows,rotated)
+  const axis=rotated?'列':'行'
+  const say=(place:string)=>'我正在看表呢，把'+place+'这'+axis+'库存改为43。'
+  for(const place of ['和田','仁和']){
+    await f.say(say(place),say(place).replace('，','').replace('43','四十三'))
+    expect(await f.say(place+'的库存是多少')).toContain('43')
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  const old=f.snapshot()
+  for(const name of ['和田和仁和','仁和或者西岭','西岭和','和西岭','和','和和','西和东']){
+    await f.say(say(name).replace('43','61')).catch(()=>{})
+    expect(f.snapshot(),name).toEqual(old)
+  }
+  await f.say(say('仁和').replace('43','61'),say('和田').replace('43','61')).catch(()=>{})
+  expect(f.snapshot()).toEqual(old)
+  for(const name of ['仁和这'+axis,'人和','我正在看表呢把仁和']){
+    const other=spokenMatrix([...rows,[name,8,21]],rotated)
+    const previous=other.snapshot()
+    await expect(other.say(say('仁和'))).rejects.toThrow()
+    expect(other.snapshot()).toEqual(previous)
+  }
+})
+
 it.each([false,true])('checks the entire spoken table context before a single located assignment, rotated %s',async rotated=>{
   const rows=[['仓库','到货量','库存'],['江湾',11,24],['西岭',19,31]]
   const f=spokenMatrix(rows,rotated)
