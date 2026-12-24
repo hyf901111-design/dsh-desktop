@@ -342,6 +342,47 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },65000)
 
+  it('pins the published extrema to their own years and recomputes them in a narrow selection',async()=>{
+    const text='想在一张图里看世界银行 1995 到 2024 年日本的消费价格通胀率，标出最高、最低的年份，区间可调。'
+    const offer=planningBindings(text).views.find(v=>v.id==='world-bank-trend')
+    expect(offer?.publicData?.profile).toBe('world-bank-trend')
+    const panel={type:'chart',title:'日本年度通胀与转折',publicData:offer.publicData,compose:['turn','focus']}
+    const result=await preparePublicDataPanel({...panel,reading:panelComposition(panel,text)},client)
+    await verify(result,async(f,data)=>{
+      const host=f.locator('[data-reading-composition]')
+      const action=key=>host.locator('[data-key="'+key+'"]')
+      const years=data.labels,values=data.series[0].values
+      const check=async(left,right)=>{
+        const observed=values.slice(left,right+1).filter(Number.isFinite)
+        expect(observed.length).toBeGreaterThan(1)
+        const box=await host.locator('.extreme-field').boundingBox()
+        for(const name of ['low','high']){
+          const v=(name==='low'?Math.min:Math.max)(...observed)
+          const year=values.findIndex((n,i)=>i>=left&&i<=right&&n===v)
+          const mark=action('turn-'+name)
+          expect(await mark.getAttribute('aria-label')).toContain(years[year])
+          const stem=await host.locator('.peak-stem.'+name).boundingBox()
+          const x=box.x+box.width*(7+486*(year-left)/(right-left))/500
+          expect(Math.abs(stem.x-x)).toBeLessThan(1.2)
+          await mark.click()
+          expect(await action('date').locator('option:checked').textContent()).toContain(years[year])
+        }
+      }
+      await check(0,years.length-1)
+      await action('inspect').press('Home')
+      await action('inspect').press('ArrowRight')
+      expect(await action('date').locator('option:checked').textContent()).toContain(years[1])
+      if(!await action('date-from').count())await action('date-range').click()
+      await action('date-to').selectOption('9')
+      await action('date-from').selectOption('2')
+      await check(2,9)
+      await action('date-to').selectOption('3')
+      await check(2,3)
+      await action('date-clear').click()
+      await check(0,years.length-1)
+    })
+  },90000)
+
   it('brushes one real date window across ranks, relative changes, heat, crossings and the original',async()=>{
     const text='世界银行 2016 到 2024 年中国、美国、日本实际 GDP 年增速。我要自己拖选一段时间看换位、日期色阶和相对各自起点的变化。'
     const [v]=planningBindings(text).views
