@@ -5,6 +5,24 @@ const parameters = { country: 'CHN;USA;JPN', indicator: 'NY.GDP.MKTP.KD.ZG', sta
 const bank = changes => prepareRequest('world-bank', { ...parameters, ...changes })
 const live = it.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES === '1')
 
+live('uses one MET edition for different horizons and one USGS window within the cache lifetime',async()=>{
+  const client=createQueryClient()
+  const forecast=limit=>client.query({source:'met-weather',parameters:{lat:31.2304,lon:121.4737,...(limit?{limit}:{})}})
+  const first=await forecast(6),longer=await forecast()
+  expect(longer.cacheHit).toBe(true)
+  expect(longer.records).toHaveLength(24)
+  expect(longer.dataTime).toBe(first.dataTime)
+  expect(longer.receivedAt).toBe(first.receivedAt)
+  const available=first.records.filter(item=>Date.parse(item.time)>=Date.parse(longer.windowAt))
+  expect(longer.records.slice(0,available.length)).toEqual(available)
+  expect(longer.records.every(r=>Date.parse(r.time)>=Date.parse(longer.windowAt))).toBe(true)
+  const lookup=()=>client.query({source:'usgs-earthquakes',parameters:{limit:60,minMagnitude:4}})
+  const a=await lookup(),b=await lookup()
+  expect(b.cacheHit).toBe(true)
+  expect(b.coverage).toEqual(a.coverage)
+  expect(b.records).toEqual(a.records)
+},60000)
+
 live('resolves a transferred public repository by GitHub ID and reuses the verified receipt',async()=>{
   const client=createQueryClient()
   const lookup=repo=>client.query({source:'github-repo',parameters:{repo}})

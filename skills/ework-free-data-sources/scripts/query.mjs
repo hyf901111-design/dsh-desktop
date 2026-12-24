@@ -111,7 +111,7 @@ export function prepareRequest(sourceId, p = {}) {
   if (!source.queryable || !source.defaultEligible) throw new PublicDataError('SOURCE_REQUIRES_SETUP', `该来源需要先核对接入条件：${source.limitations}`);
   if (!p || typeof p !== 'object' || Array.isArray(p) || Object.keys(p).some(k => !Object.hasOwn(source.parameters, k))) fail('存在不支持的参数；禁止传入任意URL、密钥或请求头');
   let endpoint, normalize, headers = { 'user-agent': UA, accept: 'application/json' };
-  const limit = Object.hasOwn(source.parameters, 'limit') ? integer(p, 'limit', 1, 100, sourceId === 'coinbase-candles' ? 30 : 20) : 100;
+  const limit = Object.hasOwn(source.parameters, 'limit') ? integer(p, 'limit', 1, 100, sourceId === 'coinbase-candles' ? 30 : sourceId === 'met-weather' ? 24 : 20) : 100;
   if (sourceId === 'world-bank') {
     const country = token(p, 'country', /^[A-Z]{3}(?:;[A-Z]{3}){0,11}$/), indicator = token(p, 'indicator', /^[A-Z0-9.]{3,60}$/);
     const countries = country.split(';');
@@ -402,12 +402,31 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
   }
   async function fetchSource({ source, endpoint, normalize, headers }, parameters, signal, budget) {
     const providerId = new URL(endpoint).hostname;
-    const key = `${source.id}:${endpoint}:${JSON.stringify(Object.entries(parameters).sort(([a], [b]) => a.localeCompare(b)))}`, queued = queues.get(providerId) ?? Promise.resolve(); let release;
+    // A location forecast is one resource for every horizon. Re-slice the
+    // same source at read time so an expired hour cannot remain in view.
+    // USGS computes a new start/end on each call, even within its cache TTL.
+    const forecast = source.id === 'met-weather';
+    const identity = source.id === 'usgs-earthquakes' ? endpoint.split('?')[0] : endpoint;
+    const key = forecast ? endpoint : `${source.id}:${identity}:${JSON.stringify(Object.entries(parameters).sort(([a], [b]) => a.localeCompare(b)))}`;
+    const queued = queues.get(providerId) ?? Promise.resolve(); let release;
+    const ttlFor = response => {
+      const expires = Date.parse(response.headers.get('expires') ?? ''), age = Number(response.headers.get('cache-control')?.match(/max-age=(\d+)/)?.[1] ?? 0);
+      return Math.max(source.cacheSeconds, Number.isFinite(expires) ? (expires - now()) / 1000 : 0, age);
+    };
+    const cached = entry => {
+      const result = structuredClone(entry.result), at = now();
+      if (forecast) {
+        Object.assign(result,structuredClone(normalize(entry.forecastData,at)));
+        result.quality = result.records.length ? 'source-response' : 'empty-result';
+        result.windowAt = new Date(at).toISOString();
+      }
+      return { ...result, cacheHit:true, nextRefreshSeconds:Math.ceil((entry.expiresAt-at)/1000) };
+    };
     const done = new Promise(r => { release = r; }); queues.set(providerId, queued.catch(() => {}).then(() => done));
     try {
       await waitForTurn(queued.catch(() => {}), signal); signal?.throwIfAborted();
       const hit = cache.get(key);
-      if (hit && hit.expiresAt > now()) return { ...structuredClone(hit.result), cacheHit: true, nextRefreshSeconds: Math.ceil((hit.expiresAt - now()) / 1000) };
+      if (hit && hit.expiresAt > now()) return cached(hit);
       if ((cooldown.get(providerId) ?? 0) > now()) throw new PublicDataError('RATE_LIMITED', '来源暂时限流，请在退避期结束后再查询', Math.ceil((cooldown.get(providerId) - now()) / 1000));
       if ((unavailable.get(providerId) ?? 0) > now()) throw new PublicDataError('SOURCE_UNAVAILABLE', '来源最近一次连接失败，正在短暂退避；不要换词重试，可改用其他适用来源并如实保留缺失', Math.ceil((unavailable.get(providerId) - now()) / 1000));
       await pace(providerId, signal);
@@ -417,7 +436,13 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
       try {
         const github = source.id === 'github-repo';
         const options = { method: 'GET', headers, redirect: github ? 'manual' : 'error', signal: controller.signal };
+        if(forecast && hit?.lastModified)options.headers={...headers,'if-modified-since':hit.lastModified};
         let response = await fetcher(endpoint, options), moved;
+        if(forecast && hit?.lastModified && response.status===304){
+          hit.expiresAt=now()+ttlFor(response)*1000;
+          hit.result.revalidatedAt=new Date(now()).toISOString();
+          return cached(hit);
+        }
         if (github) {
           remainingRepositoryBudget(response, providerId);
           if ([301, 302, 307, 308].includes(response.status)) {
@@ -443,21 +468,27 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
         const chunks = []; let bytes = 0;
         for await (const chunk of response.body) { bytes += chunk.length; if (bytes > MAX_BYTES) { controller.abort(); throw new PublicDataError('RESPONSE_TOO_LARGE', '来源响应过大，请缩小查询范围'); } chunks.push(chunk); }
         const body = Buffer.concat(chunks), content = source.id === 'tencent-quotes' ? new TextDecoder('gb18030').decode(body) : body.toString('utf8');
-        let normalized;
+        let normalized, forecastData;
         try {
           const data = ['ecb-fx','tencent-quotes','eastmoney-news'].includes(source.id) ? content : JSON.parse(content);
           if (github && (!Number.isSafeInteger(data?.id) || data.id < 1 || data.private !== false ||
               !/^[\w.-]+\/[\w.-]+$/u.test(data.full_name) || data.html_url !== 'https://github.com/' + data.full_name ||
               (moved ? String(data.id) !== moved : data.full_name.toLowerCase() !== parameters.repo.toLowerCase()))) throw Error('repository identity');
+          if(forecast)forecastData=data;
           normalized = normalize(data, now());
           if (github) normalized.records[0].repositoryId = data.id;
         }
         catch { throw new PublicDataError('INVALID_RESPONSE', '来源返回了无法核验的数据，请换用适用来源或稍后重试'); }
         if (!Array.isArray(normalized.records) || normalized.records.length > 100) throw new PublicDataError('INVALID_RESPONSE', '来源记录不符合数量约束');
-        const expires = Date.parse(response.headers.get('expires') ?? ''), age = Number(response.headers.get('cache-control')?.match(/max-age=(\d+)/)?.[1] ?? 0);
-        const ttl = Math.max(source.cacheSeconds, Number.isFinite(expires) ? (expires - now()) / 1000 : 0, age);
+        const ttl = ttlFor(response);
         const result = { version: 1, source: source.name, sourceId: source.id, sourceUrl: endpoint, documentation: source.documentation, ...normalized, receivedAt: new Date(now()).toISOString(), cacheHit: false, nextRefreshSeconds: Math.ceil(ttl), limitations: source.limitations, rights: source.rights, quality: normalized.records.length ? 'source-response' : 'empty-result', delivery: 'snapshot; no automatic component refresh binding' };
-        cache.set(key, { result: structuredClone(result), expiresAt: now() + ttl * 1000 }); while (cache.size > 128) cache.delete(cache.keys().next().value);
+        const entry = { result:structuredClone(result), expiresAt:now()+ttl*1000 };
+        if(forecast){
+          const at = response.headers.get('last-modified');
+          if(Number.isFinite(Date.parse(at)))entry.lastModified=new Date(at).toUTCString();
+          entry.forecastData=structuredClone(forecastData);
+        }
+        cache.set(key,entry); while (cache.size > 128) cache.delete(cache.keys().next().value);
         return result;
       } catch (error) {
         if (signal?.aborted) throw signal.reason;
