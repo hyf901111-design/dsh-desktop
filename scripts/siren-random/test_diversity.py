@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 import diversity
+import draw
 
 
 def batch(name, word, digest):
@@ -10,6 +11,24 @@ def batch(name, word, digest):
 
 
 class DrawAuditTest(unittest.TestCase):
+    def test_repeated_type_draws_cover_new_forms_without_recycling_or_changing_a_goal(self):
+        # Exercise the random sampler only. Do not synthesize any clips
+        # or send these unscored cases to the client.
+        old = set()
+        with patch.object(draw, "history", side_effect=lambda: set(old)), patch.object(draw, "seal") as seal:
+            for _ in range(5):
+                draw.draw("dry-run", {"type": 24})
+                items = seal.call_args.args[1]
+                self.assertEqual(len(items), 24)
+                for item in items:
+                    phrase, = item["phrases"]
+                    target = item["stages"][0]["type"]
+                    self.assertNotEqual(target, item["initial"]["type"])
+                    self.assertEqual([v for v, label in draw.types.items() if label in phrase], [target])
+                    self.assertNotIn(draw.canon(phrase), old)
+                    old.add(draw.canon(phrase))
+        self.assertEqual(len(old), 120)
+
     def test_rejects_a_reused_legacy_fixture_before_any_playback(self):
         from pathlib import Path
         import json

@@ -197,18 +197,31 @@ def panel(side, want):
 types = {"all": "全部类型", "component": "组件任务", "global": "全局任务"}
 
 
-def task_type(v):
-    return (
-        pick(
-            "任务类型选择",
-            "把类型切到",
-            "把类型改成",
-            "把任务类型换成",
-            "把任务类型选成",
-            "把任务类型调到",
-            "任务类型选",
-        )
-        + types[v]
+def task_type(v, cue=None):
+    # Vary the actual instruction, including the object and word order.
+    # A different voice or politeness wrapper does not count as new.
+    target = types[v]
+    field = pick("类型", "任务类型")
+    item = field + pick("那一栏", "这栏", "那项", "那个下拉框", "筛选框", "这一项")
+    switch = pick("调到", "改成", "设为", "换成", "切到", "换到", "选成", "改为")
+    select = pick("选", "选择", "选一下", "点一下", "选中", "点选")
+    scope = pick("按类型", "从任务类型里", "在类型筛选里", "在任务类型那边")
+    directive = pick(
+        "把" + pick(field, item) + switch + target,
+        field + select + target,
+        item + pick(switch, select) + target,
+        "在" + item + "里" + select + target,
+    )
+    # In a compound filter the caller already adds a lead-in and link.
+    # Keep a fronted value next to its own clarification.
+    if cue is None:
+        return directive
+    if rng.random() < 0.6:
+        return cue + directive if directive.startswith(("把", "在")) else directive
+    return pick(
+        cue + scope + pick("看一下", "找一下", "挑一下") + "，" + select + target,
+        pick("说到" + field, field + "的话", "至于" + field) + "，" + pick("就选", "我要", "换成") + target,
+        target + "，" + item + pick("就选这个", "选这项", "帮我改成这个"),
     )
 
 
@@ -296,7 +309,7 @@ def sample(kind):
         s["page"] = "scheduled"
         s["type"] = choose(list(types))
         v = excepting(types, [s["type"]])
-        phr = [pref + task_type(v)]
+        phr = [task_type(v, pref)]
         goal = {"page": "scheduled", "type": v}
     elif kind in ("panel", "both"):
         side, other = rng.sample(["left", "right"], 2)
@@ -316,7 +329,8 @@ def sample(kind):
             + label_text("scheduled", status),
         ]
         rng.shuffle(args)
-        phr = [pref + link().join(args)]
+        lead = pref if args[0].startswith(("把", "在")) else ""
+        phr = [lead + pick("，再", "，然后", "，接着", "，").join(args)]
         goal = {"page": "scheduled", "status": status, "type": v}
     elif kind == "refine":
         p, k = choose([(a, b) for a, b in Q if a != "knowledge"])
@@ -406,7 +420,7 @@ def draw(label, counts, room=False):
                 continue
             break
         else:
-            raise ValueError("diversity exhausted")
+            raise ValueError(f"diversity exhausted before synthesis for {kind} at task {i + 1}")
         used.update(canon(t) for t in r["phrases"])
         assign_audio(r, label, i)
         cases.append(acoustics.scenario(acoustics.environment(r)) if room else r)
