@@ -4,6 +4,7 @@ import { clarifySelectedTitle, resolveCanvas } from './canvas-address'
 import { boardRename,boardFieldCheck,boardRanking,projectRank,receiptQuestion,boundedTitle,groupUndo } from './interface-board-scope'
 import { matchSize, sizeRelation } from './interface-board-relation'
 import { BoardHistory, pointedCard, compareCards, comparesCards } from './interface-board-history'
+import { latestBoardField } from './recent-edit'
 import { boardRange, possibleCorner, readAddress } from './interface-board-range'
 import { boardRequest, cornerUndo, currentCard, geometry, namedAddress, namedDimensions, orderedDimensions, pairedGeometry, pairedSizeNotation, sharedGeometry, selectionEcho, spatialReference, type GeometryChange } from './interface-spatial'
 import { isDeepStrictEqual } from 'node:util'
@@ -799,6 +800,12 @@ export class BoardControls {
     const previous=this.previous
     if(step.op==='undo'){
       if (implicitBoardUndo(text) || local && implicitBoardUndo(local)) {
+        const property = latestBoardField(text) ?? (local && latestBoardField(local))
+        if (property) {
+          const collision = (n:Card)=>n.title?.replace(/\s/gu,'').startsWith(property)
+          if (projected || !local || property !== latestBoardField(text) || property !== latestBoardField(local) ||
+              before.nodes.some(collision) || (previous && [...previous.originals.values()].some(collision))) throw Error(unique)
+        }
         if (!implicitBoardUndo(text) || local && !implicitBoardUndo(local) || !sameView || !receipt ||
             !sameBinding(receipt.binding,binding) || receipt.revision !== revision ||
             Date.now() < receipt.at || Date.now()-receipt.at >= 30_000 ||

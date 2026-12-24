@@ -8,6 +8,13 @@ const unit = '(?:一|1)(?:次|步|笔)'
 const when = '(?:(?:最后|最近|刚刚|刚才)的?[那这]?' + unit + '|(?:最近|刚刚|刚才)的?[那这](?:次|步|笔)|上一步|上一次)'
 const edit = '(?:修改|更改|改动|编辑)'
 const reverse = '(?:撤销|撤回(?:来|去)?|撤掉)(?:一下)?'
+// A field used in place of a card name constrains both the property
+// and the age of the receipt. Reject a competing card name at commit.
+const property = /^(?:请你?|麻烦你?|帮我|给我|把|将|只){0,4}(?:刚才|刚刚|刚)(?:改|修改|调|调整|设置)(?:过)?(?:卡片的?)?(高度|宽度|标题|名称)的(?:最后|那|这)[一1]步(?:请你?|替我|帮我|给我)?(?:撤销|撤回|撤掉|撤了)(?:一下)?(?:吧|就行|就好)?$/u
+export function latestBoardField(text:string) {
+  if (text.length<=48 && text.includes('撤'))
+    return property.exec(text.replace(/[ ，,]/gu,'').replace(/[。！!]$/u,''))?.[1]
+}
 const inSheet = '在?(?:这[个张]?)?表格(?:里|中|上)'
 const request = (sheet: boolean) => {
   const place = sheet ? inSheet : ''

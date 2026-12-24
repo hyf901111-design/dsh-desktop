@@ -1,5 +1,5 @@
 import { choiceWithReadback } from './choice-sequence'
-import { latestEditOnly } from './recent-edit'
+import { latestBoardField, latestEditOnly } from './recent-edit'
 import { listCorrection } from './list-correction'
 import { pairedUsageInspection } from './interface-usage'
 import { positionQuestion,resultObservation } from './interface-rows'
@@ -556,7 +556,7 @@ export function implicitBoardUndo(text: string) {
   if (latestEditOnly(text,'board')) return true
   if (text.length > 48 || !/撤|退/u.test(text)) return false
   const words = text.replace(/[ ，,]/gu,'').replace(/[。！!]$/u,'')
-  return recentEdit.test(words) || scopedBoardEdit.test(words)
+  return recentEdit.test(words) || scopedBoardEdit.test(words) || !!latestBoardField(text)
 }
 export const undoBoard=(text:string)=>implicitBoardUndo(text)||lastChange(text,'board')||!!undoTarget(text)&&undoTarget(text)!=='sort'
 // A positive one-facet selection may explicitly leave the other facet
@@ -798,6 +798,8 @@ export function recalledDimension(raw:string){
 }
 
 export function undoTarget(raw:string) {
+  const property = latestBoardField(raw)
+  if (property) return property==='高度'?'height':property==='宽度'?'width':'title'
   const batch=groupUndo(raw)
   if(batch)return batch.field
   if(undoSortField(raw)||retainedSortUndo(raw))return 'sort'

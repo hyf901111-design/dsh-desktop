@@ -811,6 +811,34 @@ it('only undoes the exact dimension referenced by both transcripts while preserv
   expect(await run(revert)).toContain('撤销')
   expect(board.state.artifacts[1]?.height).toBe(240)
 })
+it('undoes the latest named property only when both turns and the fresh single-property receipt match',async()=>{
+  const words='刚改高度的最后一步帮我撤销一下。'
+  const peer='把刚才调高度的那一步撤回吧'
+  const {board,run}=setup()
+  await run('把右上卡片宽度改成三百五十像素')
+  await run('把右上卡片高度改成二百三十像素')
+  expect(await run(words,peer)).toContain('撤销')
+  expect(board.state.artifacts[1]).toMatchObject({width:350,height:240})
+  for (const other of [words.replace('最后一步','前一步'),peer.replace('高度','宽度'),peer.replace('高度','标题'),
+      peer+'再点左边','听说'+words,'先别'+peer,peer+'吗？',peer+'等一等','撤销刚才的编辑']){
+    const f=setup()
+    await f.run('把右上卡片高度改成230像素')
+    await expect(f.run(words,other),other).rejects.toThrow()
+    expect(f.board.state.artifacts[1]?.height).toBe(230)
+  }
+  for (const issue of ['timeout','wrong property','multiple properties','title conflict']){
+    const f=setup()
+    if (issue==='title conflict') f.board.state.artifacts[0]!.title='高度分析'
+    await f.run(issue==='wrong property'?'把右上卡片宽度调到三百四十像素':
+      issue==='multiple properties'?'把右上卡片宽度改成340像素，高度改成260像素':'把右上卡片高度改成230像素')
+    const before=structuredClone(f.board.state.artifacts)
+    const clock=issue==='timeout'?vi.spyOn(Date,'now').mockReturnValue(Date.now()+31_000):undefined
+    try {await expect(f.run(words,peer),issue).rejects.toThrow()}
+    finally {clock?.mockRestore()}
+    expect(f.board.state.artifacts).toEqual(before)
+  }
+})
+
 it('forgets a spoken reference after a failed mutation, an intervening edit or a long pause',async()=>{
   const {board,run}=setup()
   const fresh='刚改好的那张卡片叫什么？'
