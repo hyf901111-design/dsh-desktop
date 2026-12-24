@@ -305,9 +305,16 @@ export async function resolveTableRequest(
     if (request.qualifier || request.prefix) {
       // A spoken classifier or a leading role may also be part of
       // another real title. Require one unambiguous boundary.
-      const full = (request.prefix ?? '') + item.name + (request.qualifier ?? '')
-      if ([...allHeaders, ...rows.map(r => r.key)].some(name =>
-        name.length > item.name.length && (request.prefix ? full.endsWith(name) : full.startsWith(name)))) throw Error(missing)
+      const prefix = key(request.prefix ?? '')
+      const full = prefix + item.name + key(request.qualifier ?? '')
+      // Both a table phrase and a classifier can border the same name.
+      // Check all alternative boundaries that still span that name.
+      if ([...allHeaders, ...rows.map(r => r.key)].some(name => {
+        if (name.length <= item.name.length) return false
+        const start = Math.max(0, prefix.length + item.name.length - name.length)
+        const at = full.indexOf(name, start)
+        return at >= 0 && at <= prefix.length
+      })) throw Error(missing)
     }
     if (
       (request.axis && item.axis !== request.axis) ||

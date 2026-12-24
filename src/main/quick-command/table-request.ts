@@ -1,4 +1,4 @@
-import { matrixQuery,numberLimit,quotedHeader,literalHeader,introducedHeader,type Limit,type MatrixQuery } from './table-constraints'
+import { matrixQuery,numberLimit,quotedHeader,literalHeader,introducedHeader,namedAxis,namingAxis,type Limit,type MatrixQuery } from './table-constraints'
 import { gridExpression, subsetProjection } from './grid-expression'
 import { tableInquiry, type Inquiry } from './table-inquiry'
 import { distribute, groupedValues, operation } from './table-distribution'
@@ -17,7 +17,7 @@ export type TableRequest =
   | MatrixQuery
   | Inquiry
   | { kind: 'value' | 'history' | 'sum' | 'ascending' | 'descending'; target: string; population?: 'today' }
-  | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column'; qualifier?: string; prefix?: string }
+  | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column'; qualifier?: string; prefix?: string; wording?: string }
   | { kind: 'numbers'; changes: Change[]; unit?: string; protect?: string; distribution?: 'individual'|'shared'
       locator?: string; groupAxis?: 'record'|'measure'; references?: string[]; recipient?: true; recordFirst?: true
       locationCue?: {lead:string; link:string; ending:string; verb:string}
@@ -381,6 +381,9 @@ function parseTableRequest(input: string): TableRequest | undefined {
       return
     return { kind: 'value', target: correction[1]! }
   }
+  // A rejected rename followed by formatting or a number cannot be
+  // reinterpreted as an edit with a longer, fictitious address.
+  if (namingAxis.test(words)) return interrupt.test(words) ? undefined : namedAxis(words)
   const formatting=cellStyle(words)
   if(formatting)return formatting
   const filtered=subsetProjection(words)

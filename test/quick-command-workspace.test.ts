@@ -2345,6 +2345,61 @@ it('binds an introductory header edit to the following complete replacement on t
     expect(same.snapshot()).toEqual(start)
   }
 })
+it('changes just the named label when a classifier is followed by an explicit naming verb',async()=>{
+  for (const phrase of [
+    '麻烦把表格里计划量这一列的名字改成每周计划量吧。',
+    '啊，快把计划量这列改名叫每周计划量嘛！',
+    '哎，赶紧把这张表里的计划量那列直接改名为每周计划量就行！',
+    '请将当前表格中计划量这一列的名称换成每周计划量。',
+    '啊对啦，把这表格里计划量那列直接改名叫每周计划量就行！',
+  ]) {
+    const f=shipmentTable()
+    const before=f.cells('A2:D3')
+    expect(workAdmission(phrase,'spreadsheet')).toBe(true)
+    await f.say(phrase,phrase.replace(/[，。！]/gu,''))
+    expect(f.cells('B1')[0]?.[0]?.value).toBe('每周计划量')
+    expect(f.cells('A2:D3')).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  const rows=shipmentTable()
+  await rows.say('帮我把华柳区那一行的名字改成柳溪区吧。')
+  expect(rows.cells('A3')[0]?.[0]?.value).toBe('柳溪区')
+  expect(rows.cells('D3')[0]?.[0]?.formula).toBe('=B3-C3')
+  expect(rows.model).not.toHaveBeenCalled()
+})
+it('holds an axis rename on a disputed label, possible data rewrite, ambiguous name or second action',async()=>{
+  const f=shipmentTable(), before=f.snapshot()
+  const phrase='麻烦把表格里计划量这一列的名字改成每月计划量吧'
+  for (const peer of [phrase.replace('月','周'),phrase.replace('计划','返工'),phrase.replace('这一','那一'),
+    phrase.replace('列','行'),phrase.replace('表格里',''),phrase.replace('的名字',''),
+    phrase.replace('麻烦','不必'),phrase+'算了',phrase+'再改返工量',phrase+'吗']) {
+    await expect(f.say(phrase,peer),peer).rejects.toThrow()
+  }
+  for (const raw of [phrase.replace('每月计划量','返工量'),phrase.replace('每月计划量','加粗'),phrase.replace('列','行'),
+    phrase.replace('每月计划量','全部清零'),phrase.replace('每月计划量','百分之三十'),phrase.replace('每月计划量','本周酒'),
+    phrase.replace('麻烦','我只想确认'),phrase.replace('麻烦','请检查'),phrase+'然后发给我',
+    '把计划量这一列的名字改成每月计划量还是每周计划量','把计划量这列改名叫销售额再加一列',
+    '请把计划量这一列改成累计计划量','请把计划量这一列改成三十', '听我说把计划量这列改名叫周计划量',
+    '嗯，帮我把计划量那列改名叫周计划量过会儿','把返工量那列的名字改成修复量对吧',
+    '把计划量这一列的名称改成月度计划量先缓一缓','改一下表头，返工量改成修复量还有成本']) {
+    await expect(f.say(raw),raw).rejects.toThrow()
+  }
+  await expect(f.run(phrase)).rejects.toThrow()
+  await expect(f.say(phrase,phrase,true)).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  const ambiguous='把计划量这一列改成累计计划量'
+  const guard=shipmentTable()
+  await expect(guard.say(ambiguous)).rejects.toThrow(/只改名称/)
+  await expect(guard.say('把这张表里的计划量这列改名叫累计计划量增加三十')).rejects.toThrow(/表头|只改名称/)
+  expect(guard.model).not.toHaveBeenCalled()
+  await expect(shipmentTable(true).say(phrase)).rejects.toThrow()
+  for (const collision of ['表格里计划量','计划量这','计划量这一列','表格里计划量这一列','计划量这一列的名字']) {
+    const amb=spokenMatrix([['组别','计划量',collision],['南区',5,6],['北区',8,4]])
+    const start=amb.snapshot()
+    await expect(amb.say(phrase),collision).rejects.toThrow()
+    expect(amb.snapshot()).toEqual(start)
+  }
+})
 it('distinguishes a first-person preface and an explicit header rename from a request to check the header',async()=>{
   const phrase='我看看这张表，把计划量这个列名改成目标计划量。'
   const heard=phrase.replace(/[，。]/gu,'')

@@ -11,7 +11,7 @@ import { addsPage, dictatedPage } from './slide-append'
 import { alignTableNames } from './table-agreement'
 import type { ReadSet } from './table-inquiry'
 import { distributiveEdit } from './table-distribution'
-import { attemptedHeader } from './table-constraints'
+import { attemptedHeader, axisChange } from './table-constraints'
 import { recentText, type TextReceipt, type TextCheck } from './recent-text'
 import { cellStyle } from './table-appearance'
 import {headerRead,type HeaderRead} from './inspect-headers'
@@ -337,6 +337,8 @@ export class WorkspaceRunner {
       const write = edits(candidate) || edits(other)
       if (candidate?.kind==='numbers' && candidate.observed && !request.local) return
       if (candidate?.kind === 'label' && (candidate.qualifier || candidate.prefix) && !request.local) return
+      if (!candidate && !other && !inquiryOnly(request) && [request.text, request.local ?? ''].some(axisChange))
+        throw Error('未改动表格。若只改名称，请说出原名和新名字，例如“把库存这列改名叫每周库存”')
       // A failed single-cell edit (e.g. 将 heard as part of a person's
       // name) must not turn into an invitation for the planner to guess.
       if (request.local && !write && !inquiryOnly(request) &&

@@ -1,6 +1,7 @@
 import { officeQuantity } from './office-numbers'
 import { spokenOrdinal } from '../../shared/command-navigation'
 import { enclosed, onlyCourtesy } from './spoken-literal'
+import { searchWordEnding } from './interface-clauses'
 
 export type Limit = { op: 'lt' | 'le' | 'gt' | 'ge' | 'eq'; value: number }
 export type Test = { field: string; limit: Limit }
@@ -123,10 +124,37 @@ export function matrixQuery(raw: string): MatrixQuery | undefined {
 // In “改一下表头，…改成…” the first verb scopes the edit, the
 // second binds both literal labels. The scope is never a label itself.
 const headerLead = /^((?:请你?|麻烦你?|帮我|给我|替我){0,3}(?:改|修改|换)(?:一下|下)(表头|行名|列名|行标签|列标签))[,，]?/u
+// “把库存这列改成每周库存” could also request an aggregation.
+// Keep an ambiguous change out of the general planner. A typed request
+// (e.g. a format change) is resolved separately before this check.
+export function axisChange(text: string) {
+  return text.length <= 132 && /[这那](?:一|1)?[行列](?:的?(?:名字|名称))?(?:直接)?(?:改名|重命名|更名|改[成为]|换成)/u.test(text.replace(/ /gu,''))
+}
+export const namingAxis = /[这那](?:一|1)?[行列](?:的?(?:名字|名称)(?:直接)?(?:改|换|重命名|更名)|(?:直接)?(?:改名|重命名|更名))/u
 export const attemptedHeader = (text: string) => {
   const words = text.replace(/\s+/gu, '')
-  return headerLead.test(words) || /(?:表头|列名|行名|列标签|行标签)(?:麻烦你?|请你?|帮我)?(?:改|重命名|替换|换|叫|变|设置)/u.test(words) ||
+  return headerLead.test(words) || namingAxis.test(words) ||
+    /(?:表头|列名|行名|列标签|行标签)(?:麻烦你?|请你?|帮我)?(?:改|重命名|替换|换|叫|变|设置)/u.test(words) ||
     /^(?:请你?|麻烦你?|帮我|给我|替我|先|再|把|将){0,7}(?:这张表的?)?(?:列表头|表头|行名|列名|列标签|行标签).{1,40}?(?:改[成为]|重命名|替换[成为]|换成)/u.test(words)
+}
+// A column or row classifier is not itself a request to rename anything.
+// The user must name the operation or the label itself. Keep the whole
+// request in the agreement, including the bound on each side of the name.
+export function namedAxis(words: string) {
+  if (!axisChange(words)) return
+  const lead = /^(?:[啊哎诶哦嘿嗯](?:对[了啦])?,?)?(?:请你?|麻烦你?|帮我|给我|替我|快点?|赶紧){0,3}[把将]((?:当前|这张?|这个)?表格?[里中]的?)?/u.exec(words)
+  if (!lead) return
+  const match = /^(\p{Script=Han}{2,26}?)([这那](?:一|1)?([行列]))(的(?:名字|名称))?(?:直接)?(改名叫|改名为|重命名为|更名为|改成|改为|换成)(\p{Script=Han}{2,28}?)(就行|就好|[嘛啊哦呀哈呗吧])?[!。]?$/u.exec(words.slice(lead[0].length))
+  if (!match) return
+  const [,old,marker,axis,role='',verb,value,ending=''] = match
+  if (!role && !verb!.includes('名')) return
+  const names = old! + value!
+  if (/[我你他她它这那吗呢没别勿不]|[行列]的|表格|当前|每一|整个|整张|第一|刚才|刚刚|上次|只要|应该|好不好|怎么|谁|什么|如何|看|查|核对|确认|听|等一下|清零|全部|百分|合适|或者|同时|顺便|改|换|算|求和|进行|试试|需要|名字|名称|标签|数据|格式|单元格|可以|能否|可否|想问|想要|打算|建议|是否|意见/u.test(names) ||
+      /^[零一二两三四五六七八九十百千万点负]+$/u.test(value!) || searchWordEnding.test(value! + ending)) return
+  const parsed = literalHeader((axis === '行' ? '行名' : '列名') + old! + '改成' + value!)
+  if (parsed && parsed.target === old && parsed.value === value)
+    return { ...parsed, prefix:lead[1] ?? '', qualifier:marker! + role,
+      wording:words.replace(/,/gu,'').replace(/[!。]$/u,'') }
 }
 export function introducedHeader(words:string) {
   const lead = headerLead.exec(words)
@@ -157,6 +185,9 @@ export function literalHeader(line: string) {
 }
 
 function checkedHeader(target:string,value:string,axis:'row'|'column') {
+  // A direction to defer, check or perform another operation can follow
+  // an unquoted name without punctuation. Never append it to the cell.
+  if (/先[缓慢停放留等]|稍[后等]|过[会几]|晚点|回头|缓一缓|明天再|还有|然后|跟着|增加|减少|加一[行列]|[升降]序|从[高低大小]到|做[个张一]|弄错|错了|的话|的事|行么|行嘛|对吗|对吧|[么了啦吧呀嘛啊哦]$|(?:[对是]|好吗|可以|行不行|先等|等等|算了|放着|做完|好不好|好像|一下子)$/u.test(value)) return
   if (
     unsafe.test(target + value) ||
     /红色|颜色|色$|字体|加粗|斜体|字号|高亮|对齐|格式|像素|磅$|换行|保留|公式|排序|筛选|缩小|放大|之前|以后|不变|原值|原样|一样|其他|再加|样式|上次|然后|接着|给我|改|换|再|撤|别|勿|不要|执行|原来|刚才|刚刚|叫|还是|重命名|^(?:这个|当前|上面|第[一二三四五六七八九十\d])|一下|[呢吗呀吧呗啊]$/u.test(
