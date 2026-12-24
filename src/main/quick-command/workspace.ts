@@ -142,7 +142,7 @@ export function parseScope(answer:string,request:WorkRequest):WorkScope|undefine
     if(![text,counterpart].every(simpleSheetUndo)){
       const kind=sheetUndoKind(text)
       if(!kind||kind!==sheetUndoKind(counterpart))return
-      if(kind==='distinctCell' && !request.local)return
+      if((kind==='distinctCell' || kind==='singleCell') && !request.local)return
       if(kind==='sheetEdit' && (!request.local || (/[?？]$/u.test(text) && /[?？]$/u.test(counterpart))))return
     }
   }
@@ -950,7 +950,7 @@ export class WorkspaceRunner {
               const asked=sheetUndoKind(request.text)
               if(asked!==sheetUndoKind(request.local??request.text)||asked&&
                   (!last.undoKinds?.includes(asked)||!position.sheetId||last.sheetId!==position.sheetId||
-                   (asked==='distinctCell' && (!last.valueReceipt || last.valueReceipt.expires<=Date.now()))))
+                   ((asked==='distinctCell'||asked==='singleCell') && (!last.valueReceipt || last.valueReceipt.expires<=Date.now()))))
                 throw Error('上一步和你要撤销的改动不同，已保留当前表格')
             }
             if(scope.mode==='presentation'&&[request.text,request.local??request.text].some(text=>
@@ -1059,6 +1059,8 @@ export class WorkspaceRunner {
               // Remember only that the preceding confirmed edit was a
               // different cell on this sheet. Never stack or replay undo.
               const prior=last?.valueReceipt
+              if (plan.cellProof.deltas.length===1 && this.last.undoKinds?.includes('sheetEdit'))
+                this.last.undoKinds.push('singleCell')
               if(prior && prior.expires>Date.now() && last?.revision===doc.revision &&
                  last.sheetId && last.sheetId===this.last.sheetId &&
                  last.undoKinds?.includes('sheetEdit') && this.last.undoKinds?.includes('sheetEdit') &&

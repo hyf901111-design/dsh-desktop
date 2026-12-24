@@ -1002,6 +1002,33 @@ it('keeps earlier sheet edits when both readings ask to undo just the latest one
   }
 })
 
+it('resolves a spoken current-sheet lead only against a fresh single-cell edit',async()=>{
+  const words='看着表呢？撤销刚才那一下改的。'
+  const local='看着表呢撤销刚才那一下改的'
+  const make=()=>spokenMatrix([['门店','销量'],['南岭',23],['北城',42]])
+  const change='把北城的销量改成66'
+  const f=make()
+  for(const phrase of [words,local,'看着表格呢，帮我撤回刚才改的那一笔']){
+    expect(workAdmission(phrase,'spreadsheet'),phrase).toBe(true)
+    await f.say(change)
+    await expect(f.say(phrase,local)).resolves.toContain('已撤销')
+    expect(await f.say('北城的销量是多少')).toContain('42')
+    await expect(f.say(phrase,local)).rejects.toThrow()
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  for(const other of ['看看表呢撤销刚才那一下改的',local+'吗？',local+'和上次那笔',local.replace('刚才','昨天'),
+    local.replace('表','明细表'),'先别'+local,'看着表呢撤销刚才改的那一行','撤销刚才的修改','expired','batch']){
+    const g=make()
+    await g.say(other==='batch'?'把南岭和北城的销量各加五':change)
+    const before=g.snapshot()
+    const clock=other==='expired'?vi.spyOn(Date,'now').mockReturnValue(Date.now()+31_000):undefined
+    try {await expect(g.say(words,clock||other==='batch'?local:other),other).rejects.toThrow()}
+    finally {clock?.mockRestore()}
+    expect(g.snapshot()).toEqual(before)
+    expect(g.model).not.toHaveBeenCalled()
+  }
+})
+
 it.each([false,true])('protects a separately saved earlier cell when undoing the latest write, rotated %s',async rotated=>{
   const words='撤销刚才那次修改，前面改的那一处留着。'
   const peer='之前改的那一格保留只撤销最后一步'
