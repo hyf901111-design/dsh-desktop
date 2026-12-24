@@ -12,26 +12,27 @@ for(const source of ['default','backup']){
   const symbols=choices(['000001','399001','399006'])
   const client=createPublicFinancialWidgetData({identity:()=>null})
   const response=await client.query({action:'quotes',source,asset:'index',symbols})
-  const quotes=new Map(response.quotes.map((r:any)=>[r.market+':'+r.code,r]))
+  const quotes=new Map<string, (typeof response.quotes)[number]>(response.quotes.map((r:any)=>[r.market+':'+r.code,r]))
   expect(quotes.size).toBe(symbols.length)
   const field=financialIndexStudy(symbols,quotes)
   expect(field.comparable).toBe(true)
-  expect(field.best.rate).toBe(Math.max(...response.quotes.map((q:any)=>q.changePercent)))
-  expect(field.spread).toBeCloseTo(field.best.rate-field.order[1].rate,8)
+  expect(field.best?.rate).toBe(Math.max(...response.quotes.map((q:any)=>q.changePercent)))
+  expect(field.spread).toBeCloseTo(field.best!.rate!-field.order[1]!.rate!,8)
   const period=financialIndexStudy(symbols,quotes,20)
   expect(period.days.length).toBe(21)
   expect(period.comparable).toBe(true)
   for(const row of period.order){
    const {bars}=await client.query({action:'history',source,symbols:[row.symbol],period:'1d',adjustment:'none'})
    const close=(date:string)=>bars.find((b:{date:string})=>b.date===date)?.close
-   const start=close(period.days[0])
+   const first=period.days[0]!
+   const start=close(first)
    expect(start).toBeGreaterThan(0)
    for(const [i,date] of period.days.entries()){
     const level=close(date)
     expect(level).toBeGreaterThan(0)
     // An open session can move between the quote and history requests.
-    if(date!==row.q.asOf)expect(row.values[i]).toBeCloseTo((level/start-1)*100,8)
-    expect(row.values[i]).toBeCloseTo((row.points.get(date)/row.points.get(period.days[0])-1)*100,8)
+    if(date!==row.q?.asOf)expect(row.values[i]).toBeCloseTo((level/start-1)*100,8)
+    expect(row.values[i]).toBeCloseTo((row.points.get(date)!/row.points.get(first)!-1)*100,8)
    }
   }
  },45000)
@@ -41,7 +42,7 @@ live('does not rank differently timed local sessions and aligns international hi
  const client=createPublicFinancialWidgetData({identity:()=>null})
  const symbols=choices(['000001','^GSPC'])
  const response=await client.query({action:'quotes',source:'backup',asset:'index',symbols})
- const quotes=new Map(response.quotes.map((r:any)=>[r.market+':'+r.code,r]))
+ const quotes=new Map<string, (typeof response.quotes)[number]>(response.quotes.map((r:any)=>[r.market+':'+r.code,r]))
  expect(quotes.size).toBe(2)
  const latest=financialIndexStudy(symbols,quotes)
  expect(latest.sameDay).toBe(false)
