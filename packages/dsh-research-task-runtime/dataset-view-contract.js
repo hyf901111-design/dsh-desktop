@@ -189,8 +189,14 @@ export function validateWorkbenchDatasets(value,panels=[]){
  }
  const ids=new Set(),result=[]
  for(let d of value){
-  if(d?.identity==='id'){
-   // Direct records already use id as their canonical identity. All row validation still applies.
+  // The model sometimes repeats a source identity on fully materialized rows.
+  // Only accept an alias if every canonical id already equals the declared key.
+  // Never generate, coerce or replace ids, or drop the business field.
+  if(d?.identity==='id'||(
+   fieldKey(d?.identity)&&Array.isArray(d.fields)&&d.fields.some(f=>f?.key===d.identity)&&
+   Array.isArray(d.records)&&d.records.length>0&&d.records.length<=WORKBENCH_DATASET_LIMITS.records&&
+   d.records.every(row=>object(row)&&Object.hasOwn(row,d.identity)&&id(row.id)&&row.id===row[d.identity])
+  )){
    const {identity,...dataset}=d
    d=dataset
   }
