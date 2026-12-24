@@ -334,14 +334,23 @@ export async function resolveTableRequest(
       if (!witness || (!request.groupAxis && request.changes.length !== 1)) throw Error(missing)
       const recordsInColumns = tab.table.seriesBy === 'rows'
       const column = request.groupAxis === 'measure' ? !recordsInColumns : recordsInColumns
-      if (!request.locator.endsWith('个') && !request.locator.endsWith(column ? '列' : '行')) throw Error(missing)
+      const scoped = request.groupAxis === 'measure' && /^(?:里面?|中)$/u.test(request.locator)
+      if (!scoped && !request.locator.endsWith('个') && !request.locator.endsWith(column ? '列' : '行')) throw Error(missing)
       // The two readings matched before resolving any preposition.
       // Consider all literal splits on the live sheet, including no
       // split. Neither the first row nor a competing header may be lost.
       if (request.groupAxis === 'measure') {
         const head = changes[0]!
         const [name, metric] = head.target.split('的')
-        if (name && metric && /^(里|中)/u.test(name)) {
+        if (scoped) {
+          // “库存里面大桥” can also denote a literal label such as
+          // 面大桥 or 库存里. Do not let punctuation choose the split.
+          if (!name || !metric || changes.length < 2) throw Error(missing)
+          const combined = metric + request.locator + name
+          if ([...allHeaders,...rows.map(r=>r.key)].some(label =>
+            label.length > metric.length && combined.startsWith(label) ||
+            label.length > name.length && combined.endsWith(label))) throw Error(missing)
+        } else if (name && metric && /^(里|中)/u.test(name)) {
           const scopes = ['', '里', '里面', '中'].filter(s => name.startsWith(s))
           const candidates = scopes.map(s => name.slice(s.length)).filter(Boolean)
           if (scopes.some(s => allHeaders.includes(metric + request.locator + s)) ||

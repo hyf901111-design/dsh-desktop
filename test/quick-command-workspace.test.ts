@@ -3850,6 +3850,45 @@ it.each([false,true])('resolves the first record after a spoken measure scope on
   expect(both.snapshot()).toEqual(before)
 })
 
+it.each([false,true])('requires a unique live measure scope even when no physical direction is spoken, rotated %s',async rotated=>{
+  const rows=[['站点','到货量','签收量'],['大桥',15,17],['花园',17,19],['中港',24,4]]
+  const f=spokenMatrix(rows,rotated)
+  const first='赶紧把到货量里，大桥改成九十、花园设为17吧。'
+  const peer='赶紧把到货量里大桥改成90花园设为十七'
+  await f.say(first,peer)
+  expect(await f.say('大桥的到货量是多少')).toContain('90')
+  expect(await f.say('花园的到货量是多少')).toContain('17')
+  expect(await f.say('大桥的签收量是多少')).toContain('17')
+  for (const [scope,n] of [['里面',83],['中',84]] as const) {
+    await f.say('请把签收量'+scope+'中港改为'+n+'，花园改为10')
+    expect(await f.say('中港的签收量是多少')).toContain(String(n))
+    expect(await f.say('花园的签收量是多少')).toContain('10')
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  const before=f.snapshot()
+  const q=peer.replace('90','72')
+  for (const conflict of [q.replace('里',''),q.replace('里','中'),q.replace('里','这一列里'),q.replace('大桥','花园'),
+    q.replace('到货','签收'),q.replace('花园','中港'),q.replace('72','22'),q+'别改了','只看一下'+q]) {
+    await expect(f.say(q,conflict)).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  for (const bad of [q.replace('花园','大桥'),q.replace('大桥','大桥那行'),q+'吗',q+'先别动','他说'+q,
+    q.replace('十七',''),q.replace('设为','或许设为'),q.replace('到货量','站点'),q.replace('花园','签收量')]) {
+    await f.say(bad).catch(()=>undefined)
+    expect(f.snapshot(),bad).toEqual(before)
+  }
+  for (const extra of ['里大桥','到货量里大桥','到货量里','面大桥']) {
+    const g=extra==='到货量里'
+      ? spokenMatrix([['站点','到货量',extra],...rows.slice(1)],rotated)
+      : spokenMatrix([...rows,[extra,57,42]],rotated)
+    const base=g.snapshot()
+    await expect(g.say(extra==='面大桥'?q.replace('里','里面'):q)).rejects.toThrow()
+    expect(g.snapshot()).toEqual(base)
+  }
+  await expect(f.runner.run({text:q,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+})
+
 it.each([false,true])('keeps a record-first spoken assignment distinct from a report or a question, rotated %s',async rotated=>{
   const grid=[['区域','到货量','销量'],['江北',11,28],['南湖',7,19]]
   const f=spokenMatrix(grid,rotated)

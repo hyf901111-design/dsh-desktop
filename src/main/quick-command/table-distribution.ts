@@ -10,17 +10,18 @@ const unsafe =
 
 export function distributiveEdit(input: string) {
   return /(?:分别|依次|各自|各|都|统一)(?:改|调|设|加|增|减).{0,5}[负零一二三四五六七八九十百千两\d]/u.test(input) ||
-    /[这那](?:一|1)?[行列].{0,42}(?:改[成为到]|设[为成]|调到).{1,42}(?:改[成为到]|设[为成]|调到)/u.test(input)
+    /(?:[这那](?:一|1)?[行列]|[把将]\p{Script=Han}{2,20}(?:里面?|中)).{0,42}(?:改[成为到]|设[为成]|调到).{1,42}(?:改[成为到]|设[为成]|调到)/u.test(input)
 }
 
 // A named row with a metric followed by “乙地的改为…” or a metric
-// followed by “这一列，甲地改为…，乙地改为…”. Require an explicit axis,
+// followed by “这一列，甲地改为…，乙地改为…”. Require an explicit scope,
 // an action for each amount and complete consumption of the utterance.
 // Preserve the qualifier for physical direction and literal-name checks.
 const setWord = '(?:改[成为到]|设[为成]|调到)'
 const operand = '([负零一二三四五六七八九十两百千点\\d.-]{1,17})'
 const label = '(\\p{Script=Han}{2,20}?)'
 const setAddress = new RegExp('^' + label + '([这那](?:一|1)?[行列])', 'u')
+const namedScope = new RegExp('^' + label + '(里面?|中)', 'u')
 const firstValue = new RegExp('^的' + label + setWord + operand, 'u')
 const anotherValue = new RegExp('^' + label + '([这那](?:一|1)?[行列])?(的?)' + setWord + operand, 'u')
 const unsafeName = (name: string) => unsafe.test(name) ||
@@ -29,17 +30,19 @@ const unsafeName = (name: string) => unsafe.test(name) ||
 export function groupedValues(words: string) {
   if (!distributiveEdit(words)) return
   const sentence = words.replace(/[!。啊吧呀哈哦]{1,3}$/u,'')
-  const body = sentence.replace(/^(?:(?:我(?:正在|正)?看着表格?呢?|看着表格?呢),?)?(?:请你?|帮我|替我|给我|麻烦你?|帮忙){0,3}[把将]/u,'')
+  const body = sentence.replace(/^(?:(?:我(?:正在|正)?看着表格?呢?|看着表格?呢),?)?(?:请你?|帮我|替我|给我|麻烦你?|帮忙){0,3}(?:赶紧|马上|快点?)?[把将]/u,'')
   if (body === sentence) return
-  const header = setAddress.exec(body)
+  const axis = setAddress.exec(body)
+  const header = axis ?? namedScope.exec(body)
   if (!header || unsafeName(header[1]!)) return
   const locator = header[2]!.replace('1','一')
   let rest = body.slice(header[0].length)
-  const first = firstValue.exec(rest)
+  const first = axis ? firstValue.exec(rest) : null
   // Keep the locative attached to the first record until the sheet
   // can disambiguate 中港湾 from 中 + 港湾. A comma here may come
   // from either recognizer and cannot by itself resolve the name.
-  if (!first) rest = rest.replace(/^(里面|里|中),(?=\p{Script=Han})/u, '$1')
+  if (!first && axis) rest = rest.replace(/^(里面|里|中),(?=\p{Script=Han})/u, '$1')
+  if (!axis && !/^,?\p{Script=Han}/u.test(rest)) return
   const groupAxis = first ? 'record' as const : 'measure' as const
   const field = first?.[1] ?? header[1]!
   if (unsafeName(field)) return
