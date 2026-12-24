@@ -1853,6 +1853,10 @@ describe('Siren choice corroboration', () => {
     const echo=head+'那个那个标签'
     const action='选应用不对点一下', target=action+'MCP那个标签'
     const column='帮我选应用那一栏', corrected=column+'不对点击技能标签页'
+    const switchFrom='请切换到已完成标签', change=switchFrom+'说反了改点已开启那个标签'
+    const echoes=[switchFrom+'说',switchFrom+'说说反',switchFrom.replace('到','到到')+'说反了']
+    const back=column+'刚才这个说错了切到插件标签'
+    const backParts=[column,column+'一栏刚',column+'一栏刚才']
     const lead='帮我先点插件不对改点应用标签'
     const field='先别点文件资料我要点的是', memory=field+'经验记忆'
     const doubled=memory+'是经验', transient=field+'的是经验'
@@ -1920,6 +1924,20 @@ describe('Siren choice corroboration', () => {
       ['knowledge',[memory,memory+'是经验记忆吗',memory],memory,memory,memory,''],
       ['integrations',letters,target,target,target,'点击MCP标签'],
       ['integrations',[column,double,corrected],corrected,corrected,corrected,'点击技能标签'],
+      ['scheduled',[...echoes,change],change,change,change,'点击已开启标签'],
+      ['scheduled',echoes,change,change,change,''],
+      ['scheduled',[...echoes,change],change,change,change.replace('说反','说错'),''],
+      ['scheduled',[...echoes,change.replace('完成','暂停'),change],change,change,change,''],
+      ['scheduled',[...echoes,change+'别点',change],change,change,change,''],
+      ['scheduled',[...echoes,switchFrom+'说说而已',change],change,change,change,''],
+      ['scheduled',[...echoes,change],change,change,change.replace('到','到到'),''],
+      ['integrations',[...echoes,change],change,change,change,''],
+      ['integrations',[...backParts,back],back,back,back,'点击插件标签'],
+      ['integrations',backParts,back,back,back,''],
+      ['integrations',[...backParts,back],back,back,back.replace('插件','技能'),''],
+      ['integrations',[...backParts,column+'刚才先等等',back],back,back,back,''],
+      ['integrations',[...backParts,back],back,back,back.replace('刚才','刚刚'),''],
+      ['integrations',[...backParts,column+'刚刚',back],back,back,back,''],
       ['integrations',[column,double+'选',corrected],corrected,corrected,corrected,''],
       ['integrations',[column,double,corrected],corrected,corrected,corrected.replace('一栏','一栏一栏'),''],
       ['knowledge',[second,repeated,restored],restored,restored,restored,'点击文件资料标签'],

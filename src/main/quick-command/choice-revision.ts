@@ -389,6 +389,20 @@ export function restoredSelection(previous: string, next: string) {
     next.startsWith(leadIn + particle + fragment) && !!choiceRevision(leadIn + particle + names[0])
 }
 const namedSelector = new RegExp(lead + selectVerb + noun + '的?$', 'iu')
+const beforeCorrection = new RegExp(lead + selectVerb + noun + tabSuffix + '$','iu')
+// A sliding preview can echo the end of the switch or the beginning
+// of the retraction. Hold the whole original selector and every word
+// of the objection. Only a subsequent clean prefix may release it.
+function repeatedObjection(part:string) {
+  const tail = /(?:我?说说[错反]了?|我?说[错反]了?|刚(?:才|刚)?)$/u.exec(part)
+  if (!tail) return
+  const prefix = part.slice(0,tail.index)
+  const start = /^刚/u.test(tail[0]) ? prefix.replace(/([这那]一栏)一栏$/u,'$1') :
+    prefix.replace(/(切换?到|换到)到/u,'$1')
+  const objection = tail[0].replace('说说','说')
+  if ((prefix !== start || tail[0] !== objection) && beforeCorrection.test(start))
+    return start + objection
+}
 // A four-character option can straddle a repeated clause boundary
 // (…的是…是…). Hold it only if every heard syllable belongs to a
 // single replacement on the rejected selector. Never fill in a final.
@@ -404,7 +418,10 @@ function repeatedPreference(part: string) {
 // and every label. This is only a constraint until a clean preview
 // restores it. Never repair the native review, a final or a remote word.
 export function correctionOverlap(part: string) {
-  if (part.length > 64 || !/说[错反]了|口误|不对/u.test(part)) return
+  if (part.length > 64) return
+  const objection = repeatedObjection(part)
+  if (objection) return objection
+  if (!/说[错反]了|口误|不对/u.test(part)) return
   const head = part.replace(/说(错了|反了)\1(?=点|选)/u, '说$1')
     .replace(/(点击|点按|点|选择|选中|选)一下\1一$/u, '$1一下')
   if (head !== part && correctionLead.test(head)) return head
