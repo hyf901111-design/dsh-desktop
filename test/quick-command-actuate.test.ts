@@ -262,6 +262,30 @@ it('grounds a full public page and tab pair before launching even when the secon
   }finally{await page.close()}
 })
 
+it('binds a requested tab switch to the exact public owner without correcting the action or the label', async () => {
+  const {page,run,probe,navigate,state}=await fixture('scheduled')
+  try {
+    const words='去知识库，把标签换成经验记忆。'
+    const peer='去芝士库把标签换成经验记忆'
+    for(const near of [peer.replace('换成','切到'),peer.replace('标签','分类'),peer.replace('经验记忆','文件资料'),
+      peer.replace('经验记忆','经验记意'),peer.replace('芝士库','只是哭'),peer+'取消',peer+'再搜一下北方',peer+'吗？']){
+      await expect(run(words,near)).rejects.toThrow()
+      await expect(run(near,words)).rejects.toThrow()
+    }
+    for(const bad of [peer,'打开资料夹把标签页换成经验记忆','去知识库把分类切到技能','去插件中心把页签换成文件资料'])
+      await expect(run(bad)).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    await run(words,peer)
+    expect((await probe({})).selected?.library).toBe('memory')
+    await run('请进入知识库，然后将选项卡切换到文件资料','请进入知识库然后将选项卡切换到文件资料')
+    expect((await probe({})).selected?.library).toBe('files')
+    await run('打开插件中心，把页签换成技能')
+    expect((await probe({})).selected?.category).toBe('skills')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
 it('never starts the launch when the trailing click is unknown, unrelated or disputed', async () => {
   const { page, run, navigate, state, probe } = await fixture('knowledge')
   try {

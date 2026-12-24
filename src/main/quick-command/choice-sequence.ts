@@ -107,11 +107,15 @@ const subpagePair = new RegExp(pairHead +
   '的?(?:[这那](?:一?个|一)?)?(页|页面|标签页?|页签|选项卡)$', 'u')
 const selectRole = '(?:点击|点按|点|选择|选中|选)(?:一下|下)?[，,]?(标签页?|页签|选项卡|分类|类别|(?:任务)?状态)[，,]?'
 const roleFirst = new RegExp(pairHead + selectRole + '(' + tabNames.join('|') + ')$', 'u')
-const unknownPair = new RegExp(pairStart + '.{2,36}?' + selectRole, 'u')
+// “把标签换成…” selects an existing tab. The preceding destination
+// owns that tab. No new label, user text or mutation verb is allowed.
+const switchTab = '(?:把|将)(标签页?|页签|选项卡|分类|类别)(?:换成|切换?到)(' + tabNames.join('|') + ')$'
+const assignedPair = new RegExp(pairHead + switchTab, 'u')
+const unknownPair = new RegExp(pairStart + '.{2,36}?(?:' + selectRole + '|' + switchTab + ')', 'u')
 function pageOption(words:string) {
   const m = explicitPair.exec(words) ?? subpagePair.exec(words)
   if (m) return tabSelection(m[1]!,m[2]!,m[3])
-  const named = roleFirst.exec(words)
+  const named = roleFirst.exec(words) ?? assignedPair.exec(words)
   if (named) return tabSelection(named[1]!,named[3]!,named[2])
 }
 const taskDisplay = /^(?:筛选出?|只看|只显示)(已暂停|已完成|已开启|全部)的?(?:定时)?任务$/u
@@ -345,7 +349,7 @@ function corroboratedPage(literal: string, other: string) {
   // One word can span two syllables. Only a fully specified public
   // role and value may pin that word to the named page. Keep the
   // complete page suffix and require an exact pronunciation throughout.
-  const word = roleFirst.test(a) && heard.slice(2) === page[0].slice(2)
+  const word = (roleFirst.test(a) || assignedPair.test(a)) && heard.slice(2) === page[0].slice(2)
   if ((single || word) && sameLabel(heard, page[0])) return result
 }
 
