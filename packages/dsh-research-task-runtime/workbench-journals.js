@@ -2,10 +2,16 @@
 // date-parts precision, the publisher's spelling and Crossref's tie order.
 // A journal identity is reproducible. A search phrase ranked by relevance
 // must never silently turn into an unfiltered latest-publications feed.
+export function validIssn(value){
+ // ISSN Manual, check digit. Only the last position can be X.
+ if(typeof value!=='string'||!/^\d{4}-\d{3}[\dX]$/u.test(value)||value==='0000-0000')return false
+ return [...value.replace('-','')].reduce((sum,c,i)=>sum+(c==='X'?10:Number(c))*(8-i),0)%11===0
+}
+
 export function journalWindow(parameters,archive){
  const {issn,year,limit=10}=parameters
  if(Object.keys(parameters).some(k=>!['issn','limit','year'].includes(k))||
-    typeof issn!=='string'||!/^\d{4}-\d{3}[\dX]$/u.test(issn)||
+    !validIssn(issn)||
     !Number.isInteger(limit)||limit<1||limit>40)
    throw Error('期刊阅读需要一个已核实的 ISSN 和 1–40 篇的条数。按主题检索请使用 Crossref 的 query。')
  if(archive? !Number.isInteger(year)||year<1600||year>=new Date().getUTCFullYear():year!==undefined)

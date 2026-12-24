@@ -126,6 +126,14 @@ it('separates an ISSN feed, a closed publication year and general literature sea
     '2024 年最后 10 篇，2025 年最新 9 篇','和 ISSN 0378-4371，各 10 篇，持续追踪'])
     expect(ids(journal+task),task).toEqual([])
   expect(ids('不要用 Crossref 跟踪 ISSN 0885-2308 最新的 15 篇')).toEqual([])
+  const articles='Crossref 看 Computer Speech & Language（0885-2308）2024 年最后发表的 16 篇文章，按作者或标题检索，按出版月浏览'
+  expect(ids(articles)).toEqual(['journal-year'])
+  expect(ids('ISSN0885-2308 每天看最近的10篇')).toEqual(['journal-latest'])
+  expect(ids('Crossref 看 Physica A (0378‑4371) 最新发表的 12 篇')).toEqual(['journal-latest'])
+  expect(ids(articles.replace('2308','2309'))).toEqual([])
+  expect(ids(articles.replace('（0885-2308）','图书编号 0885-2308'))).toEqual([])
+  expect(ids(articles.replace('最后发表','标题含语音'))).toEqual([])
+  expect(ids(articles.replace('0885-2308','0885-2308、0378-4371'))).toEqual([])
 })
 
 it('does not accept stale, duplicate or contradictory shortcuts',()=>{

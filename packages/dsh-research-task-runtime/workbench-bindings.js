@@ -9,6 +9,7 @@ import { worldBankWindow } from './workbench-world-bank.js'
 import { equitySelectionScope, observedEquities } from './workbench-equity-selection.js'
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
 import { incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
+import { validIssn } from './workbench-journals.js'
 
 // A menu of *individual* capabilities, never a completed dashboard. The model
 // owns composition, titles, order, tabs and any work outside the menu. No URL,
@@ -137,9 +138,14 @@ function cryptoViews(text){
 }
 
 function journalViews(text){
- const issues=[...text.matchAll(/\bISSN\s*[:#]?\s*(\d{4}-\d{3}[\dX])(?![\dA-Z])/giu)]
+ const issues=[...text.matchAll(/(?<![A-Z\d-])(?:ISSN\s*[:#]?\s*)?(\d{4}[-‐‑–]\d{3}[\dX])(?![\dA-Z-])/giu)]
  if(issues.length!==1||/关键词|主题|标题含|包含|只看|只收录|全文|摘要|引用量|被引|作者为|筛选|全部|所有|截止|截至|每周|每月|每小时|每分钟|实时|英文限定|收录于|预印本|PubMed|OpenAlex|arXiv|Scopus|Web of Science|知网|万方/iu.test(text))return []
- const issn=issues[0][1].toUpperCase()
+ const issn=issues[0][1].toUpperCase().replace(/[‐‑–]/u,'-')
+ const prefix=text.slice(0,issues[0].index),suffix=text.slice(issues[0].index+issues[0][0].length)
+ // A journal name is often followed by just the number in parentheses.
+ // Do not interpret a year range or an arbitrary product code as an ISSN.
+ if(!validIssn(issn)||!(/^ISSN/iu.test(issues[0][0])||
+    /Crossref/iu.test(text)&&/[(【\[]\s*$/u.test(prefix)&&/^\s*[)】\]]/u.test(suffix)&&/文[章献]|论[文著]|期刊|发表|出版|刊物|DOI/iu.test(text)))return []
  // Avoid mistaking a four-digit ISSN segment for a publication year.
  const rest=text.replace(issues[0][0],'')
  const years=[...rest.matchAll(/(?<!\d)((?:1[6-9]|20)\d{2})(?!\d)/gu)]
@@ -201,7 +207,7 @@ export function annualStatementOffer(raw,observed,tool){
 export function workbenchBindings(raw,observed,tool){
  const text=eligibleText(raw)
  if(typeof text!=='string')return []
- if(/Crossref|\bISSN\b/iu.test(text))return journalViews(text)
+ if(/Crossref|\bISSN(?:\b|(?=\d))/iu.test(text))return journalViews(text)
  const statements=annualStatementOffer(raw,observed,tool)?.views
  if(statements?.length)return statements
  const equities=observed?.length?pairedEquityViews(raw,observed):[]
