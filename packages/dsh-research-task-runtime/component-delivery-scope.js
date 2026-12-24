@@ -19,6 +19,20 @@ const dateKey=value=>String(value).replace(/[-/]/gu,'')
 export const isDecimalPrecisionScope=(unit,entity='')=>unit==='位'&&/^(?:小数|有效数字)/u.test(entity)
 export const isActionScope=(unit,entity='')=>unit==='个'&&/^(?:操作(?:按钮|控件)?|按钮|控件|交互(?:操作|控件)?)(?:$|[，。；和及])/u.test(entity)
 
+// “近三个月走势” scopes the time axis. Counting symbols or data rows cannot
+// verify its duration. Explicit observation counts (交易日, 月份, 季度报表)
+// and instructions asking for a separate record per period stay quantitative.
+export function maskTimeWindows(text) {
+ // Mask only the classifier before matching, otherwise the greedy entity
+ // suffix can swallow a second count in “6个月内至少20个交易日”.
+ return text.replace(/(?:\d{1,6}|[一二两三四五六七八九十百千]{1,9})\s*个\s*(?:自然月|月(?!份|度|报|末|初|均|线)|季度|星期|礼拜|小时)/gu,(span,index)=>{
+  const after=text.slice(index+span.length,index+span.length+40).split(/[，,。；;\n]/u,1)[0].trim()
+  if(/(?:逐(?:月|季|周|小时)|每(?:个)?(?:月|季|周|小时))(?:给|列|显示|展示)/u.test(after))return span
+  const interval=/^(?:$|内|以来|期间|之内|左右|跨度|时间|的?\d|的?(?:日(?:线|K|度)|K线|价格|量价|行情|走势|变化|变动|波动|趋势|收益|表现|涨跌|对比|历史|成交|净值|动态|窗口|区间|范围|累计|平均))/iu.test(after)
+  return interval?span.replace('个',' '):span
+ })
+}
+
 export function isCalendarDateScope(unit,entity='') {
  return unit==='个'&&/^(?:不同的?|独立的?)?(?:日期|净值日|交易日|观测日)(?!历)/u.test(entity)
 }
@@ -195,7 +209,7 @@ export function componentDeliveryScopeIssue(candidate,request='') {
  const data=normalizeKeyedTableProjection(componentDeliveryModel(candidate)).data
  if(data?.type==='mind-map'&&/完整|全部|原表|原文件|附件|真实/u.test(request)&&/待填入[^\n]{0,30}(?:原表|数据)|无法列出具体[^\n]{0,60}节点|取得[^\n]{0,25}(?:数据|原表)[^\n]{0,15}后[^\n]{0,15}填充/u.test(data.content??''))return '层级图仍是占位骨架，尚未呈现来源中的实际实体和关系。保留并使用已读取的原始记录生成真实节点，不能把待填字段画成导图后标记完成。'
  const quantitativeRequest=request.split('原始对象选择、类别、区间及字段要求：')[0]
- const minimums=[...quantitativeRequest.matchAll(/(?:不少于|至少|最少|不低于)\s*(?:比较|对比|选取)?\s*(\d+|[一二两三四五六七八九十]+)\s*(只|家|个|项|条|篇|款|组|位)\s*([\p{L}\p{N}_-]{0,16})/gu)]
+ const minimums=[...maskTimeWindows(quantitativeRequest).matchAll(/(?:不少于|至少|最少|不低于)\s*(?:比较|对比|选取)?\s*(\d+|[一二两三四五六七八九十]+)\s*(只|家|个|项|条|篇|款|组|位)\s*([\p{L}\p{N}_-]{0,16})/gu)]
   .filter(m=>!isDecimalPrecisionScope(m[2],m[3])&&!isActionScope(m[2],m[3])&&
    !isPeriodCalculationInput(m[2],m[3],quantitativeRequest.slice(Math.max(0,m.index-18),m.index),m[3]+quantitativeRequest.slice(m.index+m[0].length)))
   .map(m=>({minimum:number(m[1]),unit:m[2],entity:m[3],dated:isDatedRecordScope(m[2],m[3])}))

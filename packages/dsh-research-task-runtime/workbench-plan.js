@@ -43,7 +43,7 @@ import {verifiedAggregateRecordCount,verifiedChartRecordCount,verifiedKpiRecordC
 import {resolvePastedWorkbenchPlan,pastedWorkbenchInput} from './workbench-pasted-tables.js';
 import {requestsSignedNetFlows} from './dataset-net-flow-display.js';
 import {datasetViewValue,matchesDatasetViewScope} from './dataset-view-runtime.js';
-import {comparisonNamesForScope,componentCohortRequest,componentDeliveryModel,componentDeliveryScopeIssue,datedRecordIdentities,isActionScope,isCalendarDateScope,isCalendarYearScope,isDatedRecordScope,isDecimalPrecisionScope,isPeriodCalculationInput,mentionsQuantityIdentifierRange,quantityIdentifierRange,verifiesFundManagerGroups,verifiedOutlineCoverage,yearlyRecordIdentities} from './component-delivery-scope.js';
+import {comparisonNamesForScope,componentCohortRequest,componentDeliveryModel,componentDeliveryScopeIssue,datedRecordIdentities,isActionScope,isCalendarDateScope,isCalendarYearScope,isDatedRecordScope,isDecimalPrecisionScope,isPeriodCalculationInput,maskTimeWindows,mentionsQuantityIdentifierRange,quantityIdentifierRange,verifiesFundManagerGroups,verifiedOutlineCoverage,yearlyRecordIdentities} from './component-delivery-scope.js';
 import {wordOutlineCoverage} from './workbench-word-grid.js';
 import {prepareAuthoredLocalForm} from './workbench-authored-form.js';
 import {verifiedFundComparisonOverview} from './workbench-fund-comparison.js';
@@ -60,7 +60,7 @@ const scopeNumber=value=>{
 export function workbenchQuantityDeclarations(text='') {
     const request=text.replace(/```[\s\S]*?```|`[^`]*`|“[^”]*”|「[^」]*」|"[^"\n]*"|^\s*>[^\n]*/gmu,'');
     const pattern=/(?<![A-Za-z\d.])(?:(?:至少|不少于|最少|不低于)\s*)?(\d+|[一二两三四五六七八九十百千]+)\s*(只|家|个|项|条|篇|款|组|位)\s*([\p{L}\p{N}_-]{0,16})/gu;
-    return [...request.matchAll(pattern)].flatMap(match=>{
+    return [...maskTimeWindows(request).matchAll(pattern)].flatMap(match=>{
         const prefix=request.slice(Math.max(0,match.index-18),match.index),suffix=request.slice(match.index+match[0].length);
         if(/(?:每页|前|最多|至多|不超过|不多于|上限(?:为)?|约|大约|例如|比如|无需|不需要|不要|不必|不要求|第)\s*$/u.test(prefix)||/\d\s*[-–—~至]\s*$/u.test(prefix)||/^\s*(?:以内|以下|\/\s*页|每页)/u.test(suffix))return [];
         if(match[2]==='个'&&/^(?:都|均|全部|分别)(?:只)?(?:直接)?(?:用|使用|调用|挂载)(?:现成|已有|原生|内置|组件库(?:里|中)?的)*\s*(?:组件|卡片?|面板)/u.test(match[3]+suffix))return [];
