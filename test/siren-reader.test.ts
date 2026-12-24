@@ -12,6 +12,53 @@ const means = new Float32Array(560)
 const scale = new Float32Array(560).fill(1)
 const live = new AbortController().signal
 
+it('only reuses an in-flight local read after the literal missing role syllable arrives in uninterrupted silence',async()=>{
+  for (const word of ['按钮','标签','页签','选项卡','这一栏','那一栏']){
+    const action='请选中文件资料', full=action+word, start=full.slice(0,-1)
+    for(const scenario of ['clean','resumed','replaced','retracted','new frame','no preview','other final']){
+      const turn=new ChoiceAudio()
+      const second=scenario==='other final'?full.replace('文件资料','经验记忆'):full
+      const reader={ready:true,decode:vi.fn(async(_pcm:Uint8Array,_signal:AbortSignal)=>second),prepare:vi.fn(),dispose:vi.fn()}
+      turn.push(Buffer.alloc(8000),8000)
+      turn.observe('local',start)
+      turn.observe('remote',action)
+      turn.pause(7000,false,start,reader)
+      expect(reader.decode,word).toHaveBeenCalledOnce()
+      const signal=reader.decode.mock.calls[0]![1]
+      if(scenario==='replaced')turn.observe('local',full.replace('文件资料','经验记忆'))
+      if(scenario==='retracted')turn.observe('local',start+'别动')
+      if(scenario!=='no preview')turn.observe('local',full)
+      turn.push(Buffer.alloc(3200),11200)
+      turn.pause(scenario==='resumed'?undefined:scenario==='new frame'?8500:7000,true,scenario==='no preview'?start:full,reader)
+      const ok=await turn.confirm(reader,full,full,live)
+      const reuse=scenario==='clean'||scenario==='other final'
+      expect(signal.aborted,scenario).toBe(!reuse)
+      if(reuse)expect(reader.decode).toHaveBeenCalledOnce()
+      if(['resumed','new frame','no preview'].includes(scenario))
+        expect(reader.decode.mock.calls[1]![0].length).toBe(11200)
+      expect(ok,scenario).toBe(!['replaced','retracted','other final'].includes(scenario))
+    }
+  }
+  for(const text of ['点击已按','请选中按','请选中未知标','搜索文件资料标','先别选中文件资料按','请选中文件资料按？','请选中文件资料按然后']){
+    const turn=new ChoiceAudio()
+    const reader={ready:true,decode:vi.fn(async()=>''),prepare:vi.fn(),dispose:vi.fn()}
+    turn.observe('local',text)
+    turn.push(Buffer.alloc(8000),8000)
+    turn.pause(7000,false,text,reader)
+    expect(reader.decode,text).not.toHaveBeenCalled()
+  }
+  for(const fragment of ['请选中文件资料按','请选中文件资料那一','请选中文件资料标']){
+    const turn=new ChoiceAudio()
+    const reader={ready:true,decode:vi.fn(async()=>fragment),prepare:vi.fn(),dispose:vi.fn()}
+    turn.observe('local',fragment)
+    turn.observe('remote',fragment)
+    turn.push(Buffer.alloc(8000),8000)
+    turn.pause(7000,false,fragment,reader)
+    turn.pause(7000,true,fragment,reader)
+    expect(await turn.confirm(reader,fragment,fragment,live),fragment).toBe(false)
+  }
+})
+
 it('can recover one exact-sounding public name in the last device syllables only after seeing its full spelling',async()=>{
   for(const [early,changed,full,remote,second,accept] of [
     ['先把芝士','先把知识','先把知识库打开','先把知识','',true],

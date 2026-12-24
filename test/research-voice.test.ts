@@ -758,6 +758,27 @@ describe('Siren choice corroboration', () => {
       expect(editor).not.toHaveBeenCalled()
     } finally {f.panel.dispose()}
   })
+  it('overlaps a final role syllable only after the full visible choice has been spoken',async()=>{
+    const full='点击已完成按钮', short=full.slice(0,-1)
+    const {f,reader,run,editor,control}=pairedCapture(async()=>full,()=>1)
+    try {
+      startPhrase(f,short)
+      const first=f.turns[0]!
+      first.receive({type:'partial',text:'点击已完'})
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(6400),quietAfterSample:8400})
+      await vi.waitFor(()=>expect(reader.decode).toHaveBeenCalledOnce(),{timeout:400})
+      f.emit({type:'partial',text:full})
+      f.emit({type:'command-end',commandPcm:Buffer.alloc(1600),quietAfterSample:8400})
+      f.emit({type:'state',state:'transcribing'})
+      await vi.waitFor(()=>expect(first.finished).toBe(true))
+      expect(run).not.toHaveBeenCalled()
+      f.emit({type:'utterance',text:full})
+      await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+      expect(reader.decode).toHaveBeenCalledOnce()
+      expect(reader.decode.mock.calls[0]![0].byteLength).toBe(9600)
+      for(const action of [editor,control,f.run])expect(action).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  })
   it.each(['more audio','new marker','absent','veto','new words','stopped'])(
     'retires a speculative local reading after %s',async reason=>{
       const text='点击已完成标签'

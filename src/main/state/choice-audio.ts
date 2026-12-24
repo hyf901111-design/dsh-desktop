@@ -28,6 +28,17 @@ function prefixWords(text: string) {
   return words(text).replace(/^(麻烦|请)您/u,'$1你').replace(/mc?$/iu, word=>word.toUpperCase())
 }
 
+// Only the role may still be arriving. Require the entire request,
+// including a fixed public target, before starting a local decode. The
+// last syllable is a constraint on the next preview, never supplied text.
+const roleEnds = ['按钮','页签','标签','标签页','选项卡','这一栏','那一栏']
+function pendingRole(text: string) {
+  for (const role of roleEnds) {
+    const part = role.slice(0,-1)
+    if (text.endsWith(part) && fixedChoice(text.slice(0,-part.length))) return role.at(-1)
+  }
+}
+
 // This object belongs to one utterance, even if a second socket has
 // already started. Partials from either recognizer may veto an early
 // result but never replace either of the two full, local readings.
@@ -45,6 +56,7 @@ export class ChoiceAudio {
   private early?: {
     sample: number
     phrase: string
+    roleEnd?: string
     abort: AbortController
     result: Promise<string | undefined>
   }
@@ -66,12 +78,13 @@ export class ChoiceAudio {
     if (!this.matchesDevice(preview) || !preview.startsWith(this.remote)) return
     const abort = new AbortController()
     try {
-      if (!fixedNavigation(phrase) && !fixedChoice(phrase) && !fixedTaskFilters(phrase) && !fixedCategory(phrase)) return
+      const roleEnd = pendingRole(phrase)
+      if (!roleEnd && !fixedNavigation(phrase) && !fixedChoice(phrase) && !fixedTaskFilters(phrase) && !fixedCategory(phrase)) return
       const pcm = Buffer.concat(this.frames)
       if (pcm.length < 6400) return
       this.triedDuringPause = true
       const result = reader.decode(pcm, abort.signal).catch(() => undefined)
-      this.early = { sample, phrase: words(phrase), abort, result }
+      this.early = { sample, phrase: words(phrase), roleEnd, abort, result }
     } catch {
       abort.abort()
     }
@@ -90,8 +103,16 @@ export class ChoiceAudio {
     const preview = text.length <= 96 ? prefixWords(source === 'local' ? devicePreview(text) : text) : ''
     const part = source === 'local' ? revisionPrefix(preview) : preview
     if (!part) return this.block()
-    if (this.early && (source === 'local' ? words(text) !== this.early.phrase :
-        !prefixWords(this.early.phrase).startsWith(part))) this.cancelEarly()
+    const early = this.early
+    if (early && source === 'local' && words(text) !== early.phrase) {
+      const actual = words(text)
+      if (early.roleEnd && actual.startsWith(early.phrase) &&
+          actual.slice(early.phrase.length) === early.roleEnd && fixedChoice(text)) {
+        early.phrase = actual
+        early.roleEnd = undefined
+      } else this.cancelEarly()
+    }
+    if (early && source === 'remote' && !prefixWords(early.phrase).startsWith(part)) this.cancelEarly()
     // During a correction Apple can repeat the first character of a
     // label, briefly retract its last character and then restore it.
     // Hold the original label as a constraint. A later partial must
@@ -219,6 +240,10 @@ export class ChoiceAudio {
     const expected = words(final)
     const preview = prefixWords(final)
     if (this.early && this.early.phrase !== expected) this.cancelEarly()
+    if (this.early?.roleEnd && !fixedChoice(final)) {
+      this.cancelEarly()
+      return false
+    }
     const early = this.early
     if (
       (!early && !reader.ready) ||
