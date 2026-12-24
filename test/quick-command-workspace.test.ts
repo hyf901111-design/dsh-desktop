@@ -2374,6 +2374,31 @@ it('renames the exact spoken table header when the role precedes its unquoted na
   expect(f.model).not.toHaveBeenCalled()
 })
 
+it('retains an object marker between a spoken axis and a complete header replacement',async()=>{
+  const f=shipmentTable()
+  const before=f.snapshot()
+  const words='麻烦改一下列名，把计划量换成季度计划量。'
+  for(const peer of ['麻烦改一下列名计划量换成季度计划量','麻烦改一下列名将计划量换成季度计划量',
+    '麻烦看一下列名把计划量换成季度计划量','麻烦改一下行名把计划量换成季度计划量',
+    '麻烦改一下列名把返工量换成季度计划量','麻烦改一下列名把计划量换成全年计划量',
+    '麻烦改一下列名把计划量换成季度计划量先别改']){
+    await expect(f.say(words,peer),peer).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  for(const name of ['把计划量','列名把计划量','改一下列名把计划量']){
+    const overlap=spokenMatrix([['车间','计划量',name],['北区',43,12],['南区',5,7]])
+    const snapshot=overlap.snapshot()
+    await expect(overlap.say(words,words)).rejects.toThrow()
+    expect(overlap.snapshot()).toEqual(snapshot)
+  }
+  await expect(f.run(words)).rejects.toThrow()
+  await expect(f.say(words,words,true)).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  await f.say(words,'麻烦改一下列名把计划量换成季度计划量')
+  expect(f.cells('B1')[0]?.[0]?.value).toBe('季度计划量')
+  expect(f.model).not.toHaveBeenCalled()
+})
+
 it('binds an introductory header edit to the following complete replacement on the same axis',async()=>{
   const words='改一下表头，计划量改成累计计划量。'
   const condensed=words.replace(/[，。]/gu,'')
