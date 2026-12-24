@@ -5,12 +5,13 @@ import { sameLabel, syllables } from './interface-sounds'
 
 // The only fast search operation has a fixed empty value. Do not
 // reinterpret a keyword, a filter reset or an editor instruction here.
-const searchBox = '(?:(?:当前|插件中心|定时任务|任务列表)的?)?搜索(?:词|关键[字词]|[框栏]' +
-  '(?:[里中]?(?:(?:刚刚?|之前)?(?:输入|填入?|打)的|的?)(?:文字|字|内容|关键[字词]))?)'
-const emptySearch = new RegExp('^(?:请你?|麻烦你?|帮我|给我|替我|先|再|现在){0,3}(?:清[空除掉]' + searchBox +
+const searchScope = '(?:当前(?:列表)?|插件中心|定时任务|任务列表)的?'
+const searchBox = '(?:' + searchScope + '(?:关键[字词]|检索词)|(?:' + searchScope + ')?搜索(?:词|关键[字词]|[框栏]' +
+  '(?:[里中]?(?:(?:刚刚?|之前)?(?:输入|填入?|打)的|的?)(?:文字|字|内容|关键[字词]))?))'
+const emptySearch = new RegExp('^(?:请你?|麻烦你?|帮我|给我|替我|劳驾|顺手|先|再|现在){0,3}(?:清[空除掉]' + searchBox +
   '|(?:把|将)?' + searchBox + '都?(?:给我|帮我)?清(?:[空除掉了]|干净))(?:吧|呗|哈|就行)?[。.!！]?$', 'u')
 export function searchResetTarget(raw: string) {
-  if (raw.length > 48 || !raw.includes('搜索')) return
+  if (raw.length > 48 || !/搜索|关键[字词]|检索词/u.test(raw)) return
   const text = raw.replace(/ /gu, '')
   if (!emptySearch.test(text)) return
   return text.includes('插件中心') ? 'integrations' : /定时任务|任务列表/u.test(text) ? 'scheduled' : 'current'

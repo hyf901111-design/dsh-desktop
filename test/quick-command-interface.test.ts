@@ -87,6 +87,26 @@ it('checks that only the named filter changes when clearing the contents of a se
     expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
   } finally {await page.close()}
 })
+it('clears a named keyword on the current list only, keeping separate filters and the draft',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    await run('只看已完成的全局任务')
+    for(const [text,peer] of [
+      ['劳驾清掉当前列表的关键词','劳驾清掉当前列表的关键字'],
+      ['麻烦把任务列表的检索词清空吧。','麻烦把任务列表的检索词清空吧'],
+      ['清除当前的关键词','清除当前的关键词'],
+    ] as const){
+      await run('搜索排班')
+      const before=await get({})
+      await expect(run(text,'清空插件中心关键词')).rejects.toThrow()
+      expect((await get({})).facts).toEqual(before.facts)
+      await run(text,peer)
+      expect((await get({})).facts).toMatchObject({filters:'当前选择已完成、全局任务',search:'搜索框为空'})
+      expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+    }
+  }finally{await page.close()}
+})
+
 it('never spreads a search reset to another named assignment when the spoken pause is missing',async()=>{
   const {page,run,get,state,navigate}=await fixture()
   try{

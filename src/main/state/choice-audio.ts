@@ -5,6 +5,7 @@ import { choiceRevision, controlOverlap, correctionOverlap, devicePreview, dropp
 import { officeQuantity } from '../quick-command/office-numbers'
 import { disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
 import { searchResetTarget } from '../quick-command/interface-form'
+import { sameLabel } from '../quick-command/interface-sounds'
 import { fixedSidebars } from '../quick-command/interface-series'
 
 // An unqualified final 八 can be the particle 吧. Compare only an
@@ -65,12 +66,19 @@ function prefixWords(text: string) {
 function matchingReset(final: string, other: string, remote: string) {
   const scope = searchResetTarget(final)
   if (!scope || searchResetTarget(other) !== scope) return false
-  const normalize = (s:string) => words(s).replace('关键字','关键词')
+  const normalize = (s:string) => words(s).replace('关键字','关键词').replace(/[!！]$/u,'')
   const request = normalize(final)
-  if (!request.includes('关键词') || request !== normalize(other)) return false
+  if (!/关键词|检索词/u.test(request) || request !== normalize(other)) return false
   const prefix = normalize(remote)
-  return request.startsWith(prefix) ||
-    (/[把将]搜索关键词清除$/u.test(request) && prefix === request.slice(0,-1)+'楚')
+  if (request.startsWith(prefix)) return true
+  // A homophone can corroborate just the verb, after the two local
+  // recognizers literally agree. Require every remaining word, including
+  // the field and page. A partial object cannot supply this evidence.
+  const verb = /清[空掉除]/u.exec(request)
+  if (!verb || prefix.length !== request.length) return false
+  const start = verb.index
+  return prefix.slice(0,start) === request.slice(0,start) && prefix.slice(start+2) === request.slice(start+2) &&
+    sameLabel(prefix.slice(start,start+2),verb[0])
 }
 
 // Only the role may still be arriving. Require the entire request,

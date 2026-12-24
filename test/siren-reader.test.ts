@@ -6,6 +6,7 @@ import { senseFeatures } from '../src/main/state/mandarin-fbank'
 import { maxChoiceBytes, SirenReader } from '../src/main/state/siren-reader'
 import { fixedChoice, fixedNavigation, fixedTaskFilters } from '../src/main/quick-command/choice-confirmation'
 import { ChoiceAudio } from '../src/main/state/choice-audio'
+import { fixedSearchReset } from '../src/main/quick-command/interface-form'
 import { controlIntent, librarySpelling, pairedControl, streamChoicePrefix } from '../src/main/quick-command/interface-activation'
 
 const means = new Float32Array(560)
@@ -41,6 +42,8 @@ it('keeps keyword field variants local to an explicit search reset with a litera
 it('prepares a complete empty-search or two-sidebar request on quiet samples without inventing a keyword or control',()=>{
   for (const [s,ok] of [
     ['麻烦清空搜索栏',true],['请把定时任务搜索框里的关键词清掉',true],
+    ['劳驾清掉当前的关键字',true],['麻烦把当前列表的检索词清空',true],
+    ['清空关键词天气',false],['清掉关键字之前',false],['清空当前关键词吗',false],
     ['先把左侧栏收起，再打开右侧栏',true],['把右边栏打开然后把左侧栏收起',true],
     ['清空搜索词之后',false],['清空搜索框里的林海',false],['搜索一下',false],
     ['把右边栏打开然后再说',false],['先别把左侧栏收起，再打开右侧栏',false],
@@ -53,6 +56,36 @@ it('prepares a complete empty-search or two-sidebar request on quiet samples wit
     turn.pause(6600,false,s,reader)
     expect(reader.decode,s).toHaveBeenCalledTimes(Number(ok))
     turn.cancelEarly()
+  }
+})
+
+it('binds a spoken keyword reset to one live list and never fills in an object from a homophone',async()=>{
+  const phrase='麻烦清掉当前列表的关键词'
+  const alternate='麻烦清掉当前列表的关键字'
+  const remote='麻烦青调当前列表的关键词'
+  for (const [text,scope,ok] of [
+    [phrase,'scheduled',true], [alternate,'integrations',true], [phrase,'knowledge',false],
+    ['清掉插件中心的关键词','scheduled',false], ['劳驾清空任务列表的检索词','scheduled',true],
+    ['清空工作表关键字','scheduled',false], ['把当前关键词清除再搜用户','integrations',false],
+    ['清空关键词','integrations',false], ['把检索词清掉','scheduled',false],
+    [remote,'scheduled',false], ['清掉当前的关键字别改','integrations',false],
+  ] as const) expect(fixedSearchReset(text,scope),text).toBe(ok)
+  for (const [device,other,hosted,ok] of [
+    [phrase,alternate,'麻烦轻吊当前列表的关键词',true],
+    [phrase,alternate,'麻烦轻吊当前列表的关键词不要',false],
+    [phrase,alternate,'麻烦轻吊当前任务的关键词',false],
+    [phrase,alternate,'麻烦轻吊当前列表',false],
+    [phrase,alternate,'麻烦清空当前列表的关键词',false],
+    [phrase,'麻烦轻吊当前列表的关键词',phrase,false],
+    [phrase,alternate,'麻烦轻吊当前列表的关键词？',false],
+    [phrase,alternate,'麻烦清掉其他列表的关键词',false],
+  ] as const){
+    const turn=new ChoiceAudio()
+    turn.push(Buffer.alloc(4800),4800)
+    turn.observe('local',device)
+    turn.observe('remote',hosted)
+    const reader={ready:true,prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>other)}
+    expect(await turn.confirm(reader,device,device,live),hosted).toBe(ok)
   }
 })
 

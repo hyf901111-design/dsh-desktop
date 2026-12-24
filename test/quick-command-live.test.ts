@@ -740,6 +740,7 @@ it('binds a literal search reset only to one visible list search box, with no ot
     for (const text of ['麻烦你清空搜索框里的字','请把搜索框清空','把搜索框里的字清了呗',
       owner+'搜索框里刚刚填的字都给我清干净。','把搜索框中之前输入的内容清掉吧',
       '请清除当前搜索词','现在把搜索关键字清掉','麻烦把搜索栏清空','请把当前的搜索关键词清掉吧',
+      '劳驾清掉当前的关键词','请把当前列表的检索词清空','把当前关键字清掉',
       '清除搜索框里的关键词','帮我清掉当前的搜索框内容','清空搜索框']) {
       expect(client.visibleChoice(text),text).toBe(live.sequence)
       expect(interfacePlan(text,snapshot).steps,text).toEqual([{field:'search',value:''}])
