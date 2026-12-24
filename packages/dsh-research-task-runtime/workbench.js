@@ -727,8 +727,11 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                             profile: { type: 'string', enum: Object.keys(PUBLIC_DATA_PROFILES), description: 'quotes-table/quotes-metrics用tencent-quotes；crypto-metrics用kraken-ticker（1–8个pair，每请求一个pair，3–8个自动合成表格，宜layout:wide）；price-volume用kraken-candles或tencent-history；candlestick仅tencent-history日线；news用sina-news且panel.type=news；ecb-usd-cny用panel.type=chart，省略requests即取最近30个公布日并每日刷新，journal-latest 或 journal-year 用 reports 和单项 crossref（issn、limit，归档才加 year）；ecb-cny-summary 用 kpi；index-monthly、world-bank 系列按视图用 chart 或 table；crypto-activity 用 chart。应显式提供；仅单个腾讯报价请求且明确声明table类型、market.table或key/label列结构时，缺键可由宿主推导quotes-table。模糊或冲突的显示意图仍报错，显式配置不被覆盖。' },
                             intervalMinutes: { type: 'number', description: 'world-bank 与 index-monthly 历史快照保持 0。ECB日参考汇率默认1440分钟，其他默认1分钟；0仅手动；遵从用户指定的频率。' },
                             layoutProfile: { type: 'string', enum: ['openterminal'], description: '仅quotes-table、price-volume、news支持专用OpenTerminal布局；不改变原生金融组件或metrics布局。' },
-                            window: { type:'string', enum:['7d','14d','30d','1m','60d','2m'], description:'仅 ecb-cny-summary 和 ecb-cny-comparison，按最近公布日向前滚动的日历区间，默认1m。' },
-                            requests: { ...publicDataRequestsSchema, description: 'ecb-cny-summary 和 ecb-cny-comparison 省略请求，由宿主按窗口读取两个币种。ecb-usd-cny 可省略；自定义该窗口时提供相同limit的USD及CNY两项ecb-fx请求。其他模板必须提供具体请求。' }
+                            window: { type:'string', enum:['7d','14d','30d','1m','60d','2m'], description:'用于 ecb-cny 系列，按最近公布日向前滚动的日历区间，默认1m。' },
+                            amounts: {type:'array',minItems:1,maxItems:4,items:{type:'object',additionalProperties:false,properties:{
+                                currency:{type:'string',required:true,description:'外币 ISO 代码'},amount:{type:'integer',required:true,minimum:1,maximum:1000000}
+                            }},description:'ecb-cny-conversion 须填写各外币的原始单位数；ecb-cny-comparison 和 ecb-cny-summary 使用相同 amounts，省略时为每 1 欧元及 1 美元。'},
+                            requests: { ...publicDataRequestsSchema, description: 'ecb-cny 系列省略 requests，由宿主读取所有币种的同日参考价。ecb-usd-cny 可省略；自定义该窗口时提供相同limit的USD及CNY两项ecb-fx请求。其他模板必须提供具体请求。' }
                         } }
                     } } },
             sharedDatasets: WORKBENCH_DATASETS_SCHEMA

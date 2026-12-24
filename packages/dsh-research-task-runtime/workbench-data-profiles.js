@@ -13,6 +13,7 @@ export const PUBLIC_DATA_PROFILES = Object.freeze({
   'ecb-usd-cny': { type: 'chart', variant: 'line', sources: ['ecb-fx'] },
   'ecb-cny-comparison': { type:'chart', variant:'line', sources:['ecb-fx'], ecbView:'comparison' },
   'ecb-cny-summary': { type:'kpi', sources:['ecb-fx'], ecbView:'summary' },
+  'ecb-cny-conversion': { type:'kpi', sources:['ecb-fx'], ecbView:'conversion' },
   'world-bank-trend': { type:'chart', variant:'line', sources:['world-bank'], archive:'trend' },
   'world-bank-gap': { type:'chart', variant:'groupedBar', sources:['world-bank'], archive:'gap' },
   'world-bank-table': { type:'table', sources:['world-bank'], archive:'table' },

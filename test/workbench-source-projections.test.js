@@ -69,6 +69,33 @@ live('keeps DOI links and printed date precision for one Crossref journal and re
   for(const article of archive.data.items)expect(article.date).toMatch(/^2024\b/)
 },60000)
 
+live('converts non-unit travel budgets using common official reference dates and preserves the linked refresh',async()=>{
+  const amounts=[{currency:'JPY',amount:100},{currency:'GBP',amount:100},{currency:'EUR',amount:100}]
+  const config={amounts,window:'14d'}
+  const [total,line]=await Promise.all([
+    fromSource('kpi','每百单位折合人民币',{profile:'ecb-cny-conversion',...config}),
+    fromSource('chart','公布日相对变化',{profile:'ecb-cny-comparison',...config}),
+  ])
+  expect(total.recipe.intervalMinutes).toBe(1440)
+  expect(line.recipe.intervalMinutes).toBe(1440)
+  expect(Object.keys(total.sources)).toEqual(['jpy','gbp','cny'])
+  const {cny,jpy,gbp}=line.sources
+  const dates=cny.records.filter(r=>Date.parse(r.time)>=Date.parse(line.data.asOf)-13*86400000)
+  expect(line.data.labels).toEqual(dates.map(r=>r.time))
+  for(const [i,denominator] of [jpy,gbp,null].entries()){
+    const values=dates.map(r=>r.value*100/(denominator?denominator.records.find(s=>s.time===r.time).value:1))
+    expect(total.data.items[i].value).toBeCloseTo(values.at(-1),4)
+    expect(total.data.items[i].变动金额).toBeCloseTo(values.at(-1)-values[0],4)
+    for(const [index,value] of values.entries()){
+      expect(line.data.detailRows[index][4+i]).toBeCloseTo(value,8)
+      expect(line.data.series[i].values[index]).toBeCloseTo((value/values[0]-1)*100,4)
+    }
+  }
+  // A different, real publication range is not a valid replacement for one leg.
+  const earlier=await client.query({operation:'query',source:'ecb-fx',parameters_json:JSON.stringify({currency:'GBP',limit:16})})
+  expect(()=>materializeComponentMapping(line.recipe.mapping,{cny,jpy,gbp:earlier})).toThrow()
+},30000)
+
 live('uses the same ECB closes for a rolling reference chart, levels, ranges and daily risk', async () => {
   const [summary, chart] = await Promise.all([
     fromSource('kpi', '人民币参考汇率与区间波动', { profile: 'ecb-cny-summary', window: '1m' }),

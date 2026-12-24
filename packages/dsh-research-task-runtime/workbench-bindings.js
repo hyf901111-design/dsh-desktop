@@ -5,6 +5,7 @@ import { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
 import { panelTimeScope } from './workbench-refresh-scope.js'
 import { worldBankWindow } from './workbench-world-bank.js'
 import { equitySelectionScope, observedEquities } from './workbench-equity-selection.js'
+import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
 
 // A menu of *individual* capabilities, never a completed dashboard. The model
 // owns composition, titles, order, tabs and any work outside the menu. No URL,
@@ -47,17 +48,22 @@ function annualViews(text){
 
 function ecbViews(text){
  if(!/(?:欧洲央行|欧洲中央银行|\bECB\b)/iu.test(text) ||
-    !/(?:美元|USD)/iu.test(text)||!/(?:欧元|EUR)/iu.test(text)||!/(人民币|CNY)/iu.test(text)||
-    /外汇牌价|离岸|CNH|分时|即期|实时|盘中|收盘|分钟|年化|上个?月|上周/iu.test(text))return []
+    /外汇牌价|离岸|CNH|分时|即期|实时|盘中|收盘|分钟|年化|上个?月|上周|上星期|现钞|手续费|现汇|银行卖出|点差|交叉盘|历史快照|基期|定基指数|基准日|(?:19|20)\d{2}\s*年/iu.test(text))return []
+ const amounts=namedEcbAmounts(text)
+ if(!amounts)return []
  const span=/(?:近|过去|最近|过去的|last |past )\s*(\d+|[一二两三四五六七八九十]+)\s*个?\s*(自然日|交易日|工作日|公布日|天|日|周|星期|月|年|days?|weeks?|months?|years?)/iu.exec(text)
- if(!span)return []
+ if(!span||/(?:近|过去|最近|last |past )\s*(?:\d+|[一二两三四五六七八九十])/iu.test(text.slice(span.index+span[0].length)))return []
  const n=Number(span[1])||({一:1,二:2,两:2,七:7,十四:14,三十:30,六十:60})[span[1]]
  const key=/^(月|month)/iu.test(span[2])?n+'m':/^(?:周|星期|week)/iu.test(span[2])?(7*n)+'d':
   /^(自然日|天|日|day)/iu.test(span[2])?n+'d':''
  if(!['1m','2m','7d','14d','30d','60d'].includes(key))return []
- const note='欧洲央行 EUR/CNY 和 USD/CNY，'+span[0]+'，按日公布 · '
- return [sourceView('ecb-cny-summary',note+'最新值、区间及日对数收益率波动',{window:key}),
-  sourceView('ecb-cny-comparison',note+'相对首日变化与原值明细',{window:key})]
+ const legacy=amounts.length===2&&amounts[0].currency==='EUR'&&amounts[1].currency==='USD'&&amounts.every(a=>a.amount===1)
+ const note='欧洲央行 '+amounts.map(a=>a.amount+' '+ecbLabels[a.currency]).join('、')+'折合人民币，'+span[0]+'，按日公布 · '
+ const config={window:key,...(legacy?{}:{amounts})}
+ const risk=/风险|波动|标准差|振幅|最高|最低|volatility/iu.test(text)
+ const hub=risk?sourceView('ecb-cny-summary',note+'最新值、区间及日对数收益率波动',config):
+  sourceView('ecb-cny-conversion',note+'最新折合金额及较期初的元数和百分比变化',{window:key,amounts})
+ return [hub,sourceView('ecb-cny-comparison',note+'相对期初涨跌幅和逐日换算明细，图中百分比以首个公布日为零',config)]
 }
 
 const native=(id,description,widget,options,extra)=>({id,type:'financial-widget',description,library:{id:'builtin-'+widget,options},...extra})

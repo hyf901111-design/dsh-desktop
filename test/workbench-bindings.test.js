@@ -100,6 +100,18 @@ it('keeps the original journal name as plain text without interpreting markup',(
   expect(expandWorkbenchBindings(args,raw.replace('&','&amp;')).title).toBe(title)
 })
 
+it('keeps the amount, currency and natural-day period of ECB conversions explicit',()=>{
+  const prompt='做个看板用欧洲央行日参考汇率跟踪 100 日元、50 英镑和 120 欧元折合多少人民币，最近两周涨跌了多少？'
+  const menu=workbenchBindings(prompt)
+  expect(menu.map(v=>v.id)).toEqual(['ecb-cny-conversion','ecb-cny-comparison'])
+  for(const {publicData} of menu)expect(publicData).toMatchObject({window:'14d',amounts:[
+    {currency:'JPY',amount:100},{currency:'GBP',amount:50},{currency:'EUR',amount:120}]})
+  for(const text of ['1,000日元','50.5日元','一百日元','100日元和英镑','100日元和200日元','100 JPY 和 200 XYZ',
+   '100 日元换美元','100日元和100卢布','100日元和100港币，近一个月的记录',
+   '人民币换100日元','100欧元和100美元的实时价格'])
+   expect(ids('按欧洲央行最近两周参考价算'+text+'能换多少人民币')).toEqual([])
+})
+
 it('explains native checks separately from the candle interval',()=>{
   const menu=workbenchBindings('持续看 BTC、SOL 的美元价格和近 7 天走势')
   const {system}=bindingPlanningContext({},[],menu)
