@@ -6,6 +6,17 @@ import { interfaceVeto } from '../src/main/quick-command/interface-intent'
 import { CommandController } from '../src/main/quick-command/controller'
 import { choiceSequence } from '../src/main/quick-command/choice-sequence'
 
+it('vetoes an attributed instruction with a time or recipient, keeping dictation literal',()=>{
+  for (const words of [
+    '他当时说把插件中心给打开，我是在复述，你给我保持现在这样。',
+    '他当时说把插件中心给打开我是在附属你给我保持现在这样',
+    '她昨天还跟我讲，把右边的面板收起来','他们那时候又对我说点技能分类',
+    '朋友之前建议把卡片宽度改为330','打开电子表格。我只是在复述。',
+  ]) expect(withdrawnRequest(words),words).toBe(true)
+  for (const words of ['给我打开插件中心','在输入框里输入他当时说把插件中心给打开',
+    '在列表里搜复述课文','查看昨天的任务列表']) expect(withdrawnRequest(words),words).toBe(false)
+})
+
 it('recognizes a bounded sheet undo while continuing to honor retractions of longer commands',()=>{
   const gate=new VoiceIntent()
   const sheet=(text:string)=>workAdmission(text,'spreadsheet')

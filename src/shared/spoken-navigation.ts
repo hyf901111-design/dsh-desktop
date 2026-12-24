@@ -19,6 +19,14 @@ export function retractedAction(text: string) {
   return text.length <= 32 && reversalOnly.test(text.replace(/[\s，,。.!！、]/gu,''))
 }
 
+// Keep the speaker and the optional time / recipient as one attribution.
+// Used on partials as well as final transcripts. Do not match a person's
+// name or a quotation embedded in a dictated message.
+export const reportedSpeaker = /^(?:同事|朋友|有人|别人|对方|[他她]们?)(?:刚才|刚刚?|之前|当时|那时候|那会儿?|昨天|上午|上次|曾经|原来)?(?:也|还|又|特意)?(?:(?:跟|对)[我你他她]们?)?(?:说|讲|让|叫|建议|提到|提议|要求)(?:的是|过|要|我|你)?/u
+export function reportedAfterthought(text:string) {
+  return /我(?:只|就)?是(?:在)?(?:复述|转述|引用)/u.test(text.split(/输入(?!框)|填写|键入|填入|粘贴/u,1)[0]!)
+}
+
 // Recognize changes of mind before either a shortcut or the desktop fallback.
 // A dictated message or quoted passage can itself contain such language.
 export function withdrawnRequest(text: string) {
@@ -47,6 +55,7 @@ export function withdrawnRequest(text: string) {
     return true
   // An imperative attributed to another speaker may survive as a clean
   // command in one transcript. Check attribution before routing or review.
+  if (reportedSpeaker.test(compact.replace(/^(?:啊|哎|嗯|那个|对了){0,3}/u,'')) || reportedAfterthought(compact)) return true
   if (/(?:说|讲|提到|表示)(?:过|了)?(?:他|她|自己|对方|他们|她们)(?:刚才|现在|还|也)?(?:想|打算|要|希望|准备|要求|让)/u.test(compact)) return true
   if (/(?:^(?:哎|啊|嗯|诶|那个|对了){0,3}|刚刚?|刚才|之前|方才|上次|昨天|上午|前面)(?:那个|这位|那位)?(?:(?:小|老)[\u3400-\u9fff]{1,2}|[\u3400-\u9fff]{0,3}(?:老师|经理|主管|同事|组长|总监|同学|主任|同伴|同桌|总)|有人|别人|对方)(?:刚才|刚刚?|还|又|特意|也|之前|曾经)?(?:跟[我你他她]|对[我你他她])?(?:说|问|要求|建议|提到|提议|让[我你]|叫[我你])/u.test(compact)) return true
   if (/不(?:再|要再|用再|要|用)?(?:给我|帮我)?(?:操作|执行|动手|弄了|做了|干了|改了|换了|开了|去做)|(?:不必|不用|无需)(?:真的?|再)?(?:去|做|执行|处理)|(?:刚[刚才]|之前|方才|上次)(?:我们?|他说|她说|你)?说(?:过|的|要|让|把|帮|请|清|切|打|关|改|换|搜|收|删|设)|本来(?:想|是要|打算)|反悔|(?:当|就当)(?:我)?没说|没(?:有)?(?:叫|要求|同意|批准)(?:你|真|要|去|执行|操作)?|(?:先|现在|还是|这次|就)?取消(?:了|吧|哈|呗|命令|这次|刚刚|我的请求)|作废|收回(?:我|刚[刚才]|上[一条])/u.test(compact)) return true

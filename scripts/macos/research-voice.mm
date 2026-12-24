@@ -212,6 +212,12 @@ static bool CommandCaution(NSString *words) {
   intent = [intent stringByReplacingOccurrencesOfString:@"[，,。！？!?、；;]" withString:@""
       options:NSRegularExpressionSearch range:NSMakeRange(0, intent.length)];
   if (PendingObjection(words)) return true;
+  // A time or an indirect object can separate the speaker from 说.
+  // Keep the attribution on the device even if a later update drops it.
+  if ([intent rangeOfString:
+      @"^(?:啊|哎|嗯|那个|对了){0,3}(?:同事|朋友|有人|别人|对方|[他她]们?)(?:刚才|刚刚?|之前|当时|那时候|那会儿?|昨天|上午|上次|曾经|原来)?"
+       "(?:也|还|又|特意)?(?:(?:跟|对)[我你他她]们?)?(?:说|讲|让|叫|建议|提到|提议|要求)|我(?:只|就)?是(?:在)?(?:复述|转述|引用)"
+      options:NSRegularExpressionSearch].location != NSNotFound) return true;
   // A short cancellation after a complete selection belongs to the
   // whole turn, even if the final recognition loses the last word.
   if (intent.length <= 48 && [intent hasSuffix:@"取消"] &&

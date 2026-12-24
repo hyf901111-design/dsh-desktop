@@ -534,6 +534,14 @@ test('only a hosted command emits bounded mono 16k frames, never silence or an o
   }
 })
 
+test('blocks attributed commands with a speaker, time and optional recipient',()=>{
+  for(const text of ['他当时说把插件中心给打开我是在附属你给我保持现在这样',
+    '她昨天还跟我讲，点技能','他们那时候又对我说打开定时任务','打开知识库，我只是在复述']){
+    assert.equal(native.__testConflict(text,text),true,text)
+  }
+  assert.equal(native.__testConflict('把插件中心给打开','把插件中心给打开'),false)
+})
+
 test('holds both labels of a spoken change of mind as a native veto until local review', async()=>{
   const tone = Buffer.from(Float32Array.from({length:9600},(_,i)=>.17*Math.sin(i*.31)).buffer)
   for (const [i, phrase] of [

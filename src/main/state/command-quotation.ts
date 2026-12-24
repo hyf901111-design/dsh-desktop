@@ -1,4 +1,5 @@
 import { sameLabel, syllables } from '../quick-command/interface-sounds'
+import { reportedAfterthought, reportedSpeaker } from '../../shared/spoken-navigation'
 
 // A pause after reported speech can produce two native utterances. Keep
 // only the scope of the quotation, never its text, audio or a proposed
@@ -9,7 +10,7 @@ const introductions = [
   /^(?:我?(?:只是|就是|就|来|只)?(?:给你)?举(?:个|一个)例子|比如说|(?:假如|如果|假设)我说)/u,
   /^(?:下面|接下来|以下)(?:这句话|这段话|这条指令)?是(?:同事|朋友|别人|[他她]们?)(?:刚才|刚刚|之前)?(?:说的|的原话|的建议)/u,
   /^(?:下面|接下来|下一)(?:这|的)?(?:一?[句条个])(?:话|指令|命令)?(?:只是|就是|是)(?:示例|例子|举例|转述)/u,
-  /^(?:同事|朋友|有人|别人|[他她]们?)(?:刚才|刚刚|刚|之前)?(?:说|让|叫|建议)(?:的是|要|我|你)?/u,
+  reportedSpeaker,
 ]
 const scopeMs = 3200
 // The first on-device partial can arrive over a second after a qualified
@@ -46,7 +47,7 @@ function quotation(words: string) {
     found = true
     body = body.slice(marker.length)
   }
-  return { found, intro: found && !body }
+  return { found: found || reportedAfterthought(words), intro: found && !body }
 }
 
 const compact = (raw: string) => raw.slice(0,256).replace(/[\s，,。！!？?：:、；;.“”"'‘’]/gu, '')
