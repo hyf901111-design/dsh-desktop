@@ -67,6 +67,13 @@
 - [OpenWhispr 12 月 23 日的语音控制更新](https://github.com/OpenWhispr/openwhispr/commit/b2662dece63f38a6edd679b75274d54a0420e3ae)在[判断叫停后的短语](https://github.com/OpenWhispr/openwhispr/blob/b2662dece63f38a6edd679b75274d54a0420e3ae/src/components/agent/useVoiceCall.ts#L1052-L1067)时排除短语本身的发声时长。Siren 将这个思路用于转述保护。历史 365 段带起声事件的录音中，从首次符合条件的音频帧到显示第一条设备字幕，中位数 933 毫秒，最长 1,419 毫秒。3ebb88cb0 从有效起声判断下一句是否落在转述范围内，最多额外允许 1,500 毫秒出现首个字。重复音频帧不能续期，普通控制没有额外定时器。见 `quote-lag-09.json`。
 - [AirPilot 的本机输入处理](https://github.com/0PeterAdel/airpilot/commit/2586f5f273037578c686d9263d717dfb3de3fa22)提供了比较中间字幕稳定时间的思路。把等待 260 毫秒的做法用于 Siren 既有云端字幕，仅对固定可逆操作做离线模拟，每段最多取一次。1,098 段中会得到 179 个候选，128 个早于话音结束，9 个来自不应执行的场景，150 个只是整句的开头，各项可重叠。Siren 只在静音时预约本机复核，仍等完整指令。这项模拟不评价 AirPilot 本身。见 `debounce-09.json`。
 
+### 12 月 24 日的设备识别与收尾实验
+
+- [yolo-ade 的识别词提示](https://github.com/zhouxichao-auroramob/yolo-ade/commit/d69ee9c9e3942b0e5fb0d77dce2c503757fb1201)和 [Apple 的 contextualStrings](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/contextualstrings)启发了提示词对照。仅在中文控制模式下，从 100 个公开界面词里移出 5 个词组，换成“左上、左下、右上、右下、切回”。不采集用户的标题、搜索值或文档。听到方位仍须核对对象，不能把一侧自动替换成另一侧。
+- 第一组从已有记录抽出 260 段，包含全部 59 段含短方位的语音，逐句打乱四组提示的先后顺序。短词组让设备终稿保留正确方位的句数从 37 → 54，整句一致从 25 → 35。6 句“切回”均为 6/6，不能判断有没有增益。在其余 1,249 段上，新旧各有 860 句完全一致。合计 1,509 段中，整句一致 1,022 → 1,032，字符错误率 5.32% → 5.22%，两种设置各有 3 次无识别结果。19 句编辑距离下降，2 句上升，其中 1 句是转述。用 16 kHz 录音直接向设备识别器提交缓冲，不含客户端执行。见 `apple-lexicon-title1.json`、`apple-lexicon-more1.json` 和 `apple-lexicon-full1.json`。首轮选择提示词时看过方位样本，仍须新抽语音验证。
+- 参照 [realtime-voice-chat 保留提前终稿的改动](https://github.com/void-HaoNan/realtime-voice-chat/commit/9fec067059d1c005d44b83992e80a654c28bf8cc)排查云端提前结束。在 925 段出现云端终稿的录音中，未看到首个终稿早于本机首次结束指令。58 段早于整句尾音，全部已经切段。现有记录按单句对应，无法逐条区分连接。见 `cloud-end-10-final.json`。
+- 参照 [IHUI-AI 的事件去重](https://github.com/IHUI-INF-AI/IHUI-AI/commit/0890ba547395a0989adc92975cacfb8896c0acc9)检查重复字幕。838 段录音出现过相邻重复。显示时可以合并相同的字幕，底层识别证据和取消事件仍需完整保留。见 `preview-repeat-10-final.json`。
+
 ### 收尾策略的代价
 
 离线比较只跑音频计量，不运行识别器和界面。计时器在有声末尾之前超过 100 毫秒就停止算提前切断。平均等待只计其余录音，不含模型推理耗时。CPU 单线程模型推理中位数约 43 毫秒。完整参数在 `smart-turn-08.json` 和 `smart-turn-trim-08.json`。
