@@ -10,6 +10,7 @@ import { installWorkbenchScrollbars, isWorkbenchScrollbarMessage } from './workb
 import { refineStoredSpecialChartHtml } from './special-chart-layout.js'
 import { refineStoredTemplateHtml } from './stored-template-refinements.js'
 import { refineComponentReadingFooter } from './component-reading-footer.js'
+import { enhanceComposition } from './composition-view.js'
 import { refineCandlestickHtml } from './market-candlestick.js'
 import { createWorkbenchRefreshSurface, installWorkbenchRefresh, isWorkbenchViewState, workbenchContentRevision, workbenchRefreshCss } from './workbench-refresh.js'
 import { serializeWorkbenchContent, installWorkbenchExport } from './workbench-export.js'
@@ -55,7 +56,7 @@ export function researchHtmlText(html, { maxCharacters = 120_000 } = {}) {
 // their expandable detail. The signature avoids rewriting arbitrary model HTML.
 export function compactHostDashboardHtml(html) {
   if (typeof html !== 'string') return html
-  html = refineComponentReadingFooter(refineStoredTemplateHtml(refineStoredSpecialChartHtml(refineCandlestickHtml(html))))
+  html = enhanceComposition(refineComponentReadingFooter(refineStoredTemplateHtml(refineStoredSpecialChartHtml(refineCandlestickHtml(html)))))
   // Previously saved host-rendered market cards keep their original HTML.
   // Apply the same surface and disclosure geometry while loading their preview.
   if (html.includes('data-sherlock-market=') && html.includes('data-sherlock-design=') && !html.includes('ODYSSEY_MARKET_PRESENTATION_V3'))
@@ -904,6 +905,9 @@ export const RESEARCH_HTML_INTERACTION_RUNTIME = String.raw`function researchInt
     }
     let el=event.target;
     if(!(el instanceof Element))return;
+    // The workbench view snapshot already records inspection choices by
+    // subject and time. Replaying a retargeted shadow click loses both.
+    if(el.hasAttribute('data-reading-composition')&&el.shadowRoot)return;
     // Opening a native select is transient browser UI; only its value changes persist.
     if(el.matches('select') && type!=='change')return;
     // Keep the actual target: canvas, SVG and delegated grid handlers need it.

@@ -1,4 +1,5 @@
 import { normalizeIndexedTableRows, templateDataIssue } from './template-data-contract.js'
+import {composeOutput} from './workbench-composition.js'
 import {normalizeChartMetadata} from './chart-template-contract.js'
 import {normalizeAnnouncementFeed} from './announcement-provenance.js'
 import {randomUUID,createHash} from 'node:crypto'
@@ -681,6 +682,7 @@ export class ComponentDataRefresh {
     output=acceptArtifactOutput(appendNewsCoverage(output,coverage,{refresh:coverage.entries.some(entry=>entry.status==='not_attempted')?'partial':undefined}))
     if(!output)throw Error('接口数据与覆盖说明超过展示容量，已保留上次内容')
    }
+   output=composeOutput(output,model.reading)
    const spec=JSON.parse(output),accepted=readTemplateModel(spec)
    if(!accepted||accepted.templateId!==b.templateId||accepted.version!==b.templateVersion)throw Error('接口数据不符合当前模板，已保留上次内容')
    const coverageFragment=value=>value?.html?.match(/<aside data-news-query-coverage[\s\S]*?<\/aside>/u)?.[0]

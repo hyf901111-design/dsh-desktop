@@ -1,8 +1,32 @@
 import { expect, it } from 'vitest'
 import { bindingPlanningContext, expandWorkbenchBindings, workbenchBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import { namedEconomies } from '../packages/dsh-research-task-runtime/workbench-economies.js'
+import { cleanComposition, panelComposition } from '../packages/dsh-research-task-runtime/workbench-composition.js'
 import { incomeWindow } from '../packages/dsh-research-task-runtime/workbench-income.js'
 import { validateWorkbench, workbenchScopeDeficits } from '../packages/dsh-research-task-runtime/workbench-plan.js'
+
+it('keeps authored reading order through binding expansion and panel recovery',()=>{
+ const originalRequest='用世界银行做中国、美国、日本 2016–2024 年实际 GDP 增速、差距和原始数据表的工作台'
+ const args={title:'跨国增速研究',originalRequest,requestId:'compare-world-annual',panels:[
+  {binding:'world-bank-trend',type:'chart',title:'增速比较',compose:['pair','rank: spark value']},
+  {binding:'world-bank-gap',type:'chart',title:'差距变化',compose:['shift|gap','heat']},
+  {binding:'world-bank-table',type:'table',title:'原始年度明细',compose:['focus','turn']}
+ ]}
+ const panels=validateWorkbench(expandWorkbenchBindings(args,originalRequest)).panels
+ expect(panels[0].compose).toEqual(['pair','rank: name spark value'])
+ expect(panels[1].compose).toEqual(['shift | gap','heat'])
+ expect(panelComposition({...panels[0]},originalRequest,panels)).toEqual({rows:panels[0].compose,first:'composed'})
+ expect(panelComposition({...panels[2]},originalRequest,panels)?.first).toBe('original')
+ expect(panelComposition({...panels[0]},'请用折线图',panels)?.first).toBe('original')
+})
+
+it('never accepts arbitrary content, duplicate atoms or expressions as a composition',()=>{
+ for(const program of [[],['unknown'],['heat|low|high'],['lead | low','lead'],['focus: title'],['series: name bar bar'],
+     ['rank: value href'],['turn','gap','lead','low','heat'],['<div>'],['shift | 3'],['pair','series: name fetch(...)']]){
+  expect(cleanComposition(program)).toBeUndefined()
+ }
+ expect(cleanComposition(['low|gap','rank: bar change'])).toEqual(['low | gap','rank: name bar change value'])
+})
 
 // Only language, symbol IDs and request configuration here. The public
 // projections have separate opt-in live checks. No observation fixtures.

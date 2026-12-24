@@ -3,6 +3,8 @@ import { pathToFileURL } from 'node:url'
 import { buildResearchHtmlPreview } from '../packages/dsh-research-task-runtime/html-artifact.js'
 import { createPublicDataClient } from '../packages/dsh-research-task-runtime/public-data-client.js'
 import { preparePublicDataPanel } from '../packages/dsh-research-task-runtime/workbench-public-data.js'
+import { readTemplateModel } from '../packages/dsh-research-task-runtime/component-template-registry.js'
+import { compositionData, compositionStats } from '../packages/dsh-research-task-runtime/composition-data.js'
 
 // Deliberately opt in to actual provider calls. Never build an example with
 // placeholder values when the service or the browser is offline.
@@ -44,6 +46,60 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       }finally{await page.close()}
     }
   }
+
+  it('lets readers change the question without changing published values, identity or the source chart',async()=>{
+    const params={country:'CHN;USA;JPN',indicator:'NY.GDP.MKTP.KD.ZG',start:2016,end:2024}
+    const rows=['pair','heat','rank: name spark value change']
+    const result=await preparePublicDataPanel({type:'chart',title:'中美日增速对照',reading:{rows},
+      publicData:{profile:'world-bank-trend',requests:[{source:'world-bank',parameters_json:JSON.stringify(params)}]}},client)
+    expect(result.fixedHistory).toBe(true)
+    const model=readTemplateModel(JSON.parse(result.output))
+    expect(model.data).toEqual(result.data)
+    expect(model.reading.rows).toEqual(rows)
+    const [metric]=compositionData(result.data)
+    expect(metric.ticks).toEqual(result.data.labels)
+    await verify(result,async(f,data)=>{
+      const host=f.locator('[data-reading-composition]')
+      const control=key=>host.locator('[data-key="'+key+'"]')
+      const state=async()=>JSON.parse(await host.getAttribute('data-workbench-chart-view'))
+      const original=await f.locator('script#sherlock-template-data').textContent()
+      expect(await host.locator('.tile').count()).toBe(data.labels.length*data.series.length)
+      const bands=await host.locator('.tiles').evaluateAll(nodes=>nodes.map(n=>{
+        const r=n.getBoundingClientRect()
+        return [r.x,r.width]
+      }))
+      expect(new Set(bands.map(JSON.stringify)).size).toBe(1)
+      await control('swap').click()
+      expect((await state()).s).toBe(data.series[1].name)
+      await control('subject-b').selectOption({index:2})
+      await control('bridge-0').click()
+      await control('bridge-0').press('ArrowRight')
+      expect((await state()).t).toBe(data.labels[1])
+      const values=data.series[1].values.map((v,i)=>v-data.series[2].values[i])
+      const signChanges=values.slice(1).filter((v,i)=>v*values[i]<0).length
+      expect(await host.locator('.events').textContent()).toContain(signChanges?'互换 '+signChanges+' 次':'未见高低互换')
+      const j=values.length-1
+      const stats=compositionStats(metric,j)
+      expect(stats.gap).toBe(Math.max(...data.series.map(s=>s.values[j]))-Math.min(...data.series.map(s=>s.values[j])))
+      expect(stats.differenceUnit).toBe('百分点')
+      await control('heat-1-2').click()
+      await control('heat-1-2').press('ArrowDown')
+      expect((await state()).s).toBe(data.series[2].name)
+      expect((await state()).t).toBe(data.labels[2])
+      await control('edit').click()
+      await control('order-0-1').click()
+      await control('chip-rank-spark').click()
+      await control('edit').click()
+      const edited=await state()
+      expect(edited.r).toEqual(['heat','pair','rank: name value change'])
+      await control('original').click()
+      expect(await f.locator('figure').isVisible()).toBe(true)
+      await host.evaluate((el,detail)=>el.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),edited)
+      expect(await state()).toEqual(edited)
+      expect(await f.locator('figure').isVisible()).toBe(false)
+      expect(await f.locator('script#sherlock-template-data').textContent()).toBe(original)
+    })
+  },55000)
 
   it('navigates World Bank annual differences without detaching the active year from the chart',async()=>{
     const parameters={country:'CHN;USA;JPN',indicator:'NY.GDP.MKTP.KD.ZG',start:2016,end:2024}

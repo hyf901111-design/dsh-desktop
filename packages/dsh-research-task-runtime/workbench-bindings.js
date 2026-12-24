@@ -1,3 +1,4 @@
+import {compositionGuidance} from './workbench-composition.js'
 import { namedFinancialIndices } from './financial-index-catalog.js'
 import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-catalog.js'
 import { namedEconomies } from './workbench-economies.js'
@@ -230,7 +231,7 @@ export function expandWorkbenchBindings(args,raw,observed,tool){
   if(!item)throw Error('本轮没有该来源绑定。保留原需求，请使用普通面板配置。')
   if(ids.has(item.id))throw Error('同一来源视图已在本轮使用。请合并重复卡，独立视图请按需要另行配置。')
   ids.add(item.id)
-  if(Object.keys(p).some(key=>!['binding','type','title','prompt','layout','size'].includes(key)))
+  if(Object.keys(p).some(key=>!['binding','type','title','prompt','layout','size','compose'].includes(key)))
    throw Error('已选择来源绑定，保留该卡的 binding、type、title 和布局即可。自定义内容或取数配置请移除 binding。')
   if(typeof p.title!=='string'||!p.title.trim())throw Error('请选择能说明该来源用途的卡片标题。')
   const {binding,title,prompt,type,...layout}=p
@@ -272,7 +273,8 @@ export function bindingPlanningContext(request,tools,views,note=''){
   '以下是本轮宿主可以直接取数和渲染的独立视图。仅按用户指定的对象、期间、口径、来源和交互选择，省略重复视图。',
   offer,
   note,
-  '匹配时用一句话说明看什么，同步调用 research_workbench_create，一次填写纯文本 title 与完整 panels。已适配的面板只填 {binding:上面的编号,type:括号内类型,title:简短标题}，必要时加 layout 或 size。不要附加 prompt、note 或数据。无需预查行情。',
+  '匹配时用一句话说明看什么，同步调用 research_workbench_create，一次填写纯文本 title 与完整 panels。已适配的面板使用 {binding:上面的编号,type:括号内类型,title:简短标题}，按问题设计 compose，必要时加 layout 或 size。不要附加 prompt、note 或数据。无需预查行情。',
+  views.some(v=>v.type==='chart'||v.type==='table'||v.type==='market')?compositionGuidance:'',
   '卡片自带来源、时点、口径和实际更新状态。除非用户要求，不另加来源说明、使用指南或刷新说明卡。不要在静态文字里写入动态数值、刷新结果或下次时间。日线区间与检查频率是两件事。若需另附正文用 content:{title,body}。',
   '优先让首屏回答主要问题，跨时间看趋势，横向差异看比较，核账留明细，按要求分组或用 tabs。报价、走势和历史分别标明时段，区分最新发布和实时。不要宣称已取得尚未返回的数据。',
   '未覆盖的视图保留全部要求，使用常规来源工具与面板配置，省略 binding。不得用部分匹配替代其他标的、时间范围、指定的图形或数据源。'

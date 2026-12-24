@@ -1,4 +1,5 @@
 import { resolveBoundComponent } from './component-source-binding.js'
+import {composeOutput} from './workbench-composition.js'
 import {financialWidgetDefaults,financialWidgetSpec} from './financial-widget-contract.js'
 import {financialCryptoIntervals,findFinancialCryptoSymbol} from './financial-crypto-catalog.js'
 import {generalNewsScope,NEWS_CAPACITY_MARKER,NEWS_DISPLAY_INSTRUCTION} from './news-source-scope.js'
@@ -355,6 +356,11 @@ function mappingFor(panel, responses) {
 }
 
 export async function preparePublicDataPanel(panel, client, signal, now = new Date()) {
+  const result=await renderSourcePanel(panel,client,signal,now)
+  return panel.reading ? {...result,output:composeOutput(result.output,panel.reading)} : result
+}
+
+async function renderSourcePanel(panel, client, signal, now) {
   const crypto = panel.publicData?.profile === 'crypto-metrics'
   const publicData = validatePublicDataPanel(panel.publicData, panel.type, { strictParameters: crypto })
   if(publicDataNewsTaskRequirement(publicData,panel.type,[panel.title,panel.prompt,panel.publicDataPrompt].filter(Boolean).join('\n')))throw Error('该新闻组件需要按原主题定向检索，不能直接读取无主题的财经总流；请重试以恢复相关取数。')

@@ -1,0 +1,110 @@
+// A small, editable layout program. It carries no observations, prose,
+// HTML, styles, selectors, URLs or code. Only the retained data supplies
+// labels, values, ordering, precision, provenance and missing states.
+export const compositionSchema = {
+ type:'array',maxItems:4,items:{type:'string',maxLength:96},
+ description:'可选构图。每行一个字符串，用 | 并排，按任务组合度量、图形和点选操作。只写视图词，不填数字。'
+}
+
+export const compositionGuidance =
+ '源数据 chart 或数值明细表可用 compose 自由编排首屏，保留原图、明细与更新。每行一个字符串，| 并排两块，可组合 1–4 行。'+
+ '按要做的判断选元素：lead 当期最高，low 最低，gap 高低差，shift 首末变化最大，slope 首末连线，heat 时间色阶，focus 选中曲线，turn 极值日期，pair 两对象交叉、差值与换位，按需选择。'+
+ '也可逐对象自行设计字段，在一行用 series: 或 rank:（按值降序）后加空格分隔的 name value change bar span spark，分别是对象、选中值、较期初差、对比条、区间位置、小趋势。'+
+ '如需看分化可写 ["gap | low","series: name spark value change"]，重在拐点可用 ["focus","turn"]。同一工作台根据每卡目的单独构图，避免复制示例。'+
+ '时间序列支持选日期，明细表支持切换数值列，普通类别数据只用当期元素。用户明确要看的图或表可让原图优先。'
+
+export function cleanComposition(value) {
+ if(!Array.isArray(value)||!value.length||value.length>4)return
+ const rows=[],used=new Set()
+ for(const line of value) {
+  if(typeof line!=='string'||line.length>96)return
+  const cols=line.toLowerCase().trim().split(/\s*\|\s*/u)
+  if(cols.length>2)return
+  const row=[]
+  for(const col of cols) {
+   const [kind,...fields]=col.split(/[:：,\s]+/u)
+   if(!kind||used.has(kind))return
+   if(['series','rank'].includes(kind)){
+    if(fields.some(f=>!['name','value','change','bar','span','spark'].includes(f))||
+       new Set(fields).size!==fields.length)return
+    if(!fields.includes('name'))fields.unshift('name')
+    if(!fields.includes('value'))fields.push('value')
+    row.push(kind+': '+fields.join(' '))
+   }else if(['lead','low','gap','shift','slope','heat','focus','turn','pair'].includes(kind)&&!fields.length)row.push(kind)
+   else return
+   used.add(kind)
+  }
+  rows.push(row.join(' | '))
+ }
+ return rows
+}
+
+// Make choices about the question and the geometry independently. A request
+// for an actual chart/table stays on that view. Multiple cards with the same
+// data shape should earn their place by supporting different actions.
+export function panelComposition(panel,request,neighbors){
+ const type=panel.type,variant=panel.artifact?.variant
+ if(!['chart','table','market'].includes(type)||type==='market'&&variant!=='table'&&
+    !['quotes-table','crypto-quotes'].includes(panel.publicData?.profile))return
+ const profile=panel.publicData?.profile??''
+ const title=panel.title??''
+ const text=title+' '+(request??'')
+ const table=type!=='chart'
+ const temporal=!table&&!['horizontal','pie','donut','radar','scatter','bubble','treemap'].includes(variant)&&profile!=='crypto-activity'
+ const explicit=table?/原始|逐[年月日行]|明细|表格|对账|原表|查表|原数|台账|底表|清单/u.test(text):
+   /折线|趋势线|[曲柱条]形?图|散点|面积图|折线图|走势图|直方图|条形|柱状|瀑布|热[力度]图|K线|蜡烛图|原图/iu.test(title)||
+   /(?:只要|只看|保留|给我|画|展示|显示|用|放|[一二两三四五六\d]条).{0,7}(?:折线|趋势线|K线|曲线|条形图|柱状图|面积图|走势图|原图)/iu.test(request??'')
+ const authored=cleanComposition(panel.compose)
+ const own=neighbors?.findIndex(other=>other===panel||other.title===panel.title)??-1
+ const same=authored&&own>0&&neighbors.slice(0,own).some(other=>other.type===type&&other.compose&&
+    JSON.stringify(cleanComposition(other.compose))===JSON.stringify(authored))
+ let rows=authored
+ if(!rows||same){
+  if(table) {
+   if(!/比较|对比|排行|最大|最高|最低|谁|活跃|差异|涨跌|成交|动向|强弱/u.test(text))return
+   rows=[/最低|最少/u.test(text)?'low':'lead','rank: name bar value']
+  }else if(!temporal) {
+   if(!/排行|成交|最[大小高低多少]|活跃|差距|排序|比较|对比/u.test(text))return
+   rows=['lead | gap','rank: name value bar']
+  }else if(/赶超|反超|谁超过|超越|换位|交叉|追上|差距变化|领先多久|轮动|分水岭/u.test(text)&&profile!=='world-bank-gap'){
+   rows=['pair']
+  }else if(/差异|差[额度距值]|分化|价差|相差|差别|两两|[−减]/u.test(title)||profile==='world-bank-gap'){
+   rows=['shift','heat']
+  }else if(/转折|拐点|高点|低点|峰|极值|最大波动|回撤|触底|见顶|波动区间/u.test(text)){
+   rows=['focus','turn']
+  }else if(/谁|排名|居首|领涨|最高|最低|排行|强弱|落后|第一|领先|增长快/u.test(text)){
+   rows=[/最低|最小|最少|落后/u.test(text)?'low | gap':'lead | gap','rank: name spark value']
+  }else if(/增速|同比|环比|增长率|涨跌幅|收益率/u.test(title)){
+   rows=['lead | low','heat']
+  }else if(/利润率|占比|毛利率|净利率|费率/u.test(title)){
+   rows=['gap','pair']
+  }else if(/变化|增长|起[止点]|期末|增速|增幅|前后|对比|首末/u.test(title)){
+   rows=['shift','slope']
+  }else if(/走势|趋势|轨迹|历年|逐年|同比|近[一二三四五六\d]|变化|月度|年度/u.test(text)){
+   rows=['series: name spark value change']
+  }else return
+ }
+ return {rows,first:explicit?'original':'composed'}
+}
+
+// Store the reading separately from the data and recipe. The same program
+// can be replayed on a refresh, but no action can alter a source field.
+export function composeOutput(output,reading){
+ const rows=cleanComposition(reading?.rows)
+ if(!rows||typeof output!=='string'||!output.includes('sherlock-template-data'))return output
+ try{
+  const spec=JSON.parse(output)
+  if(spec.type!=='html'||typeof spec.html!=='string')return output
+  const encoded=spec.html.match(/<script id="sherlock-template-data" type="application\/json">([^<]*)<\/script>/u)?.[1]
+  if(!encoded||encoded.length>512000)return output
+  const model=JSON.parse(encoded)
+  if(!model.data||!['table','market','chart'].includes(model.data.type)||
+     model.data.type==='market'&&model.data.variant!=='table')return output
+  const updated=JSON.stringify({...model,reading:{rows,first:reading.first==='original'?'original':'composed'}})
+  if(new TextEncoder().encode(updated).length>256000)return output
+  const safe=updated.replace(/</gu,'\\u003c').replace(/\u2028/gu,'\\u2028').replace(/\u2029/gu,'\\u2029')
+  const html=spec.html.replace(encoded,()=>safe)
+  if(new TextEncoder().encode(html).length>1_000_000)return output
+  return JSON.stringify({...spec,html})
+ }catch{return output}
+}

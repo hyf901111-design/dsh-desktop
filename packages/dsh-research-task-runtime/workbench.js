@@ -14,6 +14,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { canvasHumanRequest } from './canvas-task-routing.js';
 import { workbenchCreationRequest, planningDataIntent, workbenchOfflineRequest, workbenchNeedsInlineBinding } from './workbench-execution-policy.js';
 import { expandWorkbenchBindings } from './workbench-bindings.js';
+import {compositionSchema, panelComposition} from './workbench-composition.js';
 import {workbenchRequestImages} from './workbench-image-evidence.js';
 import {workbenchDocumentInputs,workbenchDocumentScope,workbenchDocumentCitationIssue,workbenchDocumentSourceUrlIssue,documentUncertaintyIssue,documentTableEntityCoverageIssue} from './workbench-document-evidence.js';
 import {delimitedTableIntegrityIssue,resolveDelimitedDatasetReferences} from './delimited-evidence.js';
@@ -521,7 +522,8 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                 return [JSON.stringify([panel.title,panel.type,panel.prompt]), {...(originalImageMessageId ? {sourceMessageId:originalImageMessageId} : {}),sourcePolicy,sourceRequirement:panel.prompt,...(sharedObservedRecords?{sharedObservedRecords}:{}),...(usesHumanSourceScope({originalRequest,dataMode:input.dataMode}) ? {explicitScope:workbenchExplicitScope(originalRequest,panel)} : {}),workbenchRequest:{originalRequest:input.originalRequest,dataMode:input.dataMode ?? 'source'}}];
             }) : []);
             let sharedEvidence;
-            const panelContext = panel => ({...(input.sharedDatasets?{sourcePolicy:{pluginRequired:false,pluginProhibited:false,preferenceRequest:panel.prompt},sourceRequirement:panel.prompt,sharedDatasets:input.sharedDatasets}:{}),...contexts.get(JSON.stringify([panel.title,panel.type,panel.prompt])), ...(sharedEvidence ? {sharedEvidence} : {})});
+            const panelContext = panel => ({reading:readingFor(panel),...(input.sharedDatasets?{sourcePolicy:{pluginRequired:false,pluginProhibited:false,preferenceRequest:panel.prompt},sourceRequirement:panel.prompt,sharedDatasets:input.sharedDatasets}:{}),...contexts.get(JSON.stringify([panel.title,panel.type,panel.prompt])), ...(sharedEvidence ? {sharedEvidence} : {})});
+            const readingFor = panel => input.dataMode==='simulated' ? undefined : panelComposition(panel,originalRequest,input.panels);
             const preparedPanel=panel=>{
                 const hostContext=panelContext(panel);
                 let replay;
@@ -531,7 +533,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                         sourceView:sourceViewReferences.get(panel.title),datasetReference:observedDatasetInput.references.get(panel.view?.dataset),tools:replayTools});}
                     catch{/* A source that cannot reproduce a complete card still provides its verified initial snapshot. */}
                 }
-                return {canvasNodeId:panel.nodeId,prompt:workbenchPanelPrompt(input,panel,comparisonReferenceTime),preparedRequirement:panel.prompt,artifact:replay?.data??panel.artifact,
+                return {reading:readingFor(panel),canvasNodeId:panel.nodeId,prompt:workbenchPanelPrompt(input,panel,comparisonReferenceTime),preparedRequirement:panel.prompt,artifact:replay?.data??panel.artifact,
                 ...(replay?{observedRefreshRecipe:replay.recipe}:{}),
                 view:panel.view,documentEvidence:panel.artifact.type==='mind-map'?preparedWordEvidence:undefined,
                 ...(hostContext.workbenchRequest?{hostContext}:{}),...(scopeDeficits.some(item=>item.panel===panel.title)?{scopeDeficits:scopeDeficits.filter(item=>item.panel===panel.title)}:{})};};
@@ -584,7 +586,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                 const taskRequest = panel => ({canvasNodeId:panel.nodeId,kind:'container',prompt:workbenchPanelPrompt(input,panel,comparisonReferenceTime)});
                 await startGroup(direct, group => runtime.startPublicDataBatch({parentSessionId,panels:group.map(panel=>({
                     canvasNodeId:panel.nodeId, title:panel.title, type:panel.type, prompt:workbenchPanelPrompt(input,panel,comparisonReferenceTime),
-                    publicDataPrompt:panel.prompt, publicData:panel.publicData
+                    publicDataPrompt:panel.prompt, publicData:panel.publicData, reading:readingFor(panel)
                 }))}), recordTask);
                 await startGroup(prepared, group => runtime.startPreparedBatch({parentSessionId,panels:group.map(preparedPanel)}), preparedReceipt);
                 if (typeof runtime.startBatch === 'function') {
@@ -716,6 +718,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                         binding: {type:'string',description:'仅限本轮提供的来源视图编号，其余面板省略。'},
                         type: { type: 'string', enum: types, required: true, description: '按用户要完成的判断和实际字段选择呈现，保留明确指定的图形。常规趋势、比较、分布、关系、构成和流向用 chart 的对应变体；金融专用数据可用匹配字段的 market 模板。明确日期的事件用 timeline 或 calendar，带起止时间的排期用 gantt，状态和动作按需用 tasks、progress、approval 或 alerts。核账用可排序、可搜索的 table；view 必须同时提供完整 sharedDatasets 和每卡 view，不作占位。需要逐行展开或超出原生能力的业务交互可用自包含 html；模拟场景保留deferred与sharedContext，真实记录保留来源和数据性质。' }, size: { type: 'string', enum: ['small', 'medium', 'large', 'wide'], description: '可省略，由宿主按内容选择尺寸。通用组件初始规格：small 320×220、medium 656×220、large 656×456；金融 market 组件由宿主以 Figma 源节点为基线按内容密度确定几何，此字段只作画布预设。按内容密度选规格，内容放不下则拆分组件或提供完整阅读入口。字体不缩小。' },
                         layout: {type:'string',enum:['standard','wide'],description:'可选的语义阅读布局；排程、宽对照、图表与独立详情并排时用wide跨整行，其余standard。不要所有面板选同一宽度；手动尺寸优先。'},
+                        compose:compositionSchema,
                         view: {...DATASET_VIEW_SCHEMA,description:'共同记录引用。交互列表/排程用 panel.type:view；图用 panel.type:chart 和一个 records 区，label 为分类字段。横向排名 fields 第一项为排序指标；散点按 X、Y，气泡按 X、Y、面积声明数值字段且各字段有原单位。整体指标用 panel.type:kpi 和全表汇总集。单点事件用 panel.type:timeline 和一个 schedule 区，end 同 start。一张卡只提供一种 content、view 或 artifact。'},
                         hierarchy: DATASET_HIERARCHY_SCHEMA,
                         samplesFromPanel: { type: 'string', description: '仅直方图：引用本工作台一个箱线图面板的完整标题，其artifact.groups必须含原始samples。直方图artifact省略samples/bins，unit与来源一致；宿主自动合并并保留重复观测。' },

@@ -106,6 +106,7 @@ import { freeDataInstruction, POLICY_SOURCE_GUIDANCE } from './free-data-skill.j
 import { registerPublicDataTool } from './public-data-tool.js'
 import { createPublicDataClient } from './public-data-client.js'
 import { preparePublicDataPanel, validatePublicDataPanel, publicDataNewsTaskRequirement, publicDataNewsTaskType } from './workbench-public-data.js'
+import {composeOutput, cleanComposition, panelComposition} from './workbench-composition.js'
 import {newsSourceScopeIssue,newsScopeInstruction,generalNewsScope} from './news-source-scope.js'
 import {filterScopedNewsArtifact} from './news-topic-filter.js'
 import { loadBundledComponentSkill } from './component-skill.js'
@@ -1064,7 +1065,7 @@ function taskDocument(task) {
     ...(task.detail === undefined ? {} : { detail: task.detail }),
     ...(task.sources === undefined ? {} : { sources: task.sources }),
     ...(task.prompt === undefined ? {} : { prompt: task.prompt }),
-    ...(task.publicData ? { publicData: task.publicData, title: task.title, type: task.type, publicDataPrompt: task.publicDataPrompt } : {}),
+    ...(task.publicData ? { publicData: task.publicData, title: task.title, type: task.type, publicDataPrompt: task.publicDataPrompt, reading:task.reading } : {}),
     ...(task.preparedRequirement === undefined ? {} : {preparedRequirement:task.preparedRequirement}),
     ...(task.viewEditSource === undefined ? {} : {viewEditSource:task.viewEditSource}),
     state: task.state,
@@ -1225,6 +1226,7 @@ function restoredTask(raw, now) {
     task.title = requiredString(stored.title, 80, '免费源组件标题无效')
     task.type = stored.type
     task.publicDataPrompt = typeof stored.publicDataPrompt === 'string' ? stored.publicDataPrompt : stored.prompt
+    if (cleanComposition(stored.reading?.rows)) task.reading = stored.reading
   }
   if (stored.preparedRequirement !== undefined) task.preparedRequirement = requiredString(stored.preparedRequirement,5000,'共同数据视图需求无效')
   Object.assign(task,taskDelivery(stored))
@@ -1431,7 +1433,7 @@ export class ResearchTaskRuntime {
         }
         else return (await this.startPublicDataBatch({ parentSessionId: request.parentSessionId, panels: [{
           canvasNodeId: request.canvasNodeId, prompt: original.prompt, publicDataPrompt: original.publicDataPrompt,
-          title: original.title, type: original.type, publicData: original.publicData
+          title: original.title, type: original.type, publicData: original.publicData, reading: original.reading
         }] }))[0]
       }
     }
@@ -1550,7 +1552,7 @@ export class ResearchTaskRuntime {
     await this.authorizeParent?.(parent)
     const prepared = panels.map(panel => {
       const request = validateResearchTaskStart({ parentSessionId: parent, canvasNodeId: panel.canvasNodeId, kind: 'container', prompt: panel.prompt })
-      const output = this.prepareArtifact(panel.artifact)
+      const output = composeOutput(this.prepareArtifact(panel.artifact),panel.reading)
       if (!output) throw new ResearchTaskError('INVALID_OUTPUT', '结构化组件无有效内容')
       const preparedRequirement=panel.artifact?.type==='view'&&panel.preparedRequirement!==undefined
         ? requiredString(panel.preparedRequirement,5000,'共同数据视图需求无效') : undefined
@@ -1607,7 +1609,8 @@ export class ResearchTaskRuntime {
     const requests = panels.map(panel => ({
       ...validateResearchTaskStart({ parentSessionId: parent, canvasNodeId: panel.canvasNodeId, kind: 'container', prompt: panel.prompt }),
       publicData: validatePublicDataPanel(panel.publicData, panel.type), title: requiredString(panel.title, 80, '免费源组件标题无效'), type: panel.type,
-      publicDataPrompt: panel.publicDataPrompt ?? panel.prompt
+      publicDataPrompt: panel.publicDataPrompt ?? panel.prompt,
+      ...(panel.reading ? {reading:panel.reading} : {})
     }))
     if (new Set(requests.map(r => r.canvasNodeId)).size !== requests.length) throw new ResearchTaskError('INVALID_REQUEST', '组件标识重复')
     const tasks = requests.map(request => {
@@ -2502,7 +2505,22 @@ export class ResearchTaskRuntime {
     task.state = state
     task.completedAt = this.now()
     task.events = []
-    if (value.finalOutput !== undefined) task.finalOutput = value.finalOutput
+    if (value.finalOutput !== undefined) {
+      task.finalOutput = value.finalOutput
+      const request=task.hostContext?.workbenchRequest
+      if(state==='completed'&&task.kind==='container'&&request?.dataMode==='source'&&
+         typeof task.finalOutput==='string'&&task.finalOutput.includes('sherlock-template-data')){
+        try {
+          const model=readTemplateModel(JSON.parse(task.finalOutput))
+          if(model&&!model.reading){
+            const {type,title}=model.data
+            const reading=task.hostContext.reading??panelComposition(
+              {type,title,artifact:model.data},request.originalRequest)
+            task.finalOutput=composeOutput(task.finalOutput,reading)
+          }
+        } catch { /* Preserve an already accepted component if it has no compatible view. */ }
+      }
+    }
     Object.assign(task,taskDelivery(value))
     if (value.error !== undefined) task.error = value.error
     await this.persist()

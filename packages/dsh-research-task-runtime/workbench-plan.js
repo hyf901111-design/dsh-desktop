@@ -1,3 +1,4 @@
+import {cleanComposition} from './workbench-composition.js';
 import {disclosureLedgerInput,expandDisclosureLedger} from './workbench-disclosure-ledger.js';
 import {bindHoldingConcentrationMetrics,expandHoldingConcentration,holdingConcentrationInput} from './workbench-holding-concentration.js';
 import {omitRedundantHoldingValueRanking} from './holding-weight-ranking.js';
@@ -958,7 +959,8 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
             throw Error(`面板「${p.title}」需要完整 artifact ${p.type==='clock'?'时区配置；live设备时钟同样需要明确城市和IANA时区':'中的实际需求记录；不能生成无关清单或进度样例'}。${operationsTemplateSchema(p.type)}`);
         const selected = isSimulated ? financialTemplatePanel(p, value.title) : p;
         const artifact = isSimulated && !parallel && selected.artifact !== undefined ? prepareSimulatedArtifact(selected) : !isSimulated && selected.artifact !== undefined ? structuredClone(selected.artifact) : undefined;
-        const panel = { ...(selected.layout ? {layout:selected.layout} : {}), title: artifact?.title ?? selected.title.trim(), prompt: selected.prompt.trim(), type: selected.type, size: panelSize(selected), height: PANEL_SIZES[panelSize(selected)], ...(artifact ? { artifact } : {}), ...(selected.view ? {view:selected.view} : {}), ...(selected.hierarchy ? {hierarchy:selected.hierarchy} : {}), ...(selected.publicData ? { publicData: selected.publicData } : {}) };
+        const compose = !isSimulated && cleanComposition(selected.compose);
+        const panel = { ...(compose ? {compose} : {}), ...(selected.layout ? {layout:selected.layout} : {}), title: artifact?.title ?? selected.title.trim(), prompt: selected.prompt.trim(), type: selected.type, size: panelSize(selected), height: PANEL_SIZES[panelSize(selected)], ...(artifact ? { artifact } : {}), ...(selected.view ? {view:selected.view} : {}), ...(selected.hierarchy ? {hierarchy:selected.hierarchy} : {}), ...(selected.publicData ? { publicData: selected.publicData } : {}) };
         workbenchDesignTemplate(panel);
         seen.add(declaredTitle);
         return panel;
