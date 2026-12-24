@@ -1095,6 +1095,31 @@ it.each([false,true])('protects a separately saved earlier cell when undoing the
     expect(g.model).not.toHaveBeenCalled()
   }
 })
+it.each([
+  '请撤销刚刚那笔表格修改，上一笔照旧。','前一笔保持原样，只撤掉最后一步',
+  '刚刚那一步退回来，前头那笔留着。','把刚才改的表格数据撤销，前一笔保留！',
+])('requires two distinct recent cells to keep an earlier write unchanged (%s)',async text=>{
+  const make=()=>spokenMatrix([['片区','订单'],['春山',84],['石桥',33]],false)
+  const first='把春山的订单改成36',second='把石桥的订单设为17'
+  const peer=text.replace(/[，。！]/gu,'')
+  expect(workAdmission(text,'spreadsheet')).toBe(true)
+  const f=make()
+  await f.say(first)
+  await f.say(second)
+  await expect(f.say(text,peer)).resolves.toContain('已撤销')
+  expect(await f.say('春山的订单是多少')).toContain('36')
+  expect(await f.say('石桥的订单是多少')).toContain('33')
+  for (const bad of ['single','same','请撤销刚刚那笔表格修改',peer+'吗','刚才那一下撤掉前面两笔也撤掉',
+    '上一步保持原样只撤掉最后一步','把刚才表格里的改动全撤了上一笔照旧','上上笔保留撤掉最后一步','前面那笔改成60只撤销最后一步']) {
+    const g=make()
+    if(bad!=='single')await g.say(first)
+    await g.say(bad==='same'?second.replace('石桥','春山'):second)
+    const before=g.snapshot()
+    await expect(g.say(text,bad==='single'||bad==='same'?peer:bad),bad).rejects.toThrow()
+    expect(g.snapshot()).toEqual(before)
+  }
+})
+
 it('only undoes a named table change when it describes the whole preceding saved batch',async()=>{
   const f=fixture('spreadsheet')
   const say=(text:string)=>f.runner.run({binding:f.runner.current(),text,local:text},f.abort.signal,vi.fn())

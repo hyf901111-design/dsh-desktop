@@ -44,17 +44,22 @@ const single = request(false)
 
 // “最后改的那一处” cannot authorize undoing several cards or
 // properties at once. Retain that distinction until the receipt is read.
-const point = '(?:(?:在?(?:看板|画布|画板)[上里中])?(?:刚才|刚刚)' +
+const boardPlace = '在?(?:看板|画布|画板)[上里中]'
+const now = '(?:刚才|刚刚)'
+const point = '(?:(?:' + boardPlace + now + '|' + now + '(?:' + boardPlace + ')?)' +
   '(?:最后(?:改|修改|调整|改动)(?:过)?的[那这](?:一|1)?处|(?:改|修改|调整|改动)(?:过)?的最后[一1]处))'
 const boardStep = '(?:刚才|刚刚)的?(?:看板|画布|画板)(?:操作|修改|改动|调整)'
 const earlierPart = '(?:之前|前面|先前)的(?:东西|修改|操作|改动)'
+const earlierWork = '(?:之前|前面|先前)(?:改|做|调整)的你?(?:别|不要)动'
 const untouched = '(?:(?:别|不要)(?:改|动)' + earlierPart + '|(?:' + earlierPart +
   '|(?:其[他它]|其余|别的)(?:地方|内容|部分)?)(?:都|全部)?(?:不动|不要动|别动|不变|照旧|保持原样|保持不变|保留))'
-const exceptRest = new RegExp('^' + untouched + '|' + untouched + '$', 'u')
-const soleTarget = '(?:' + point + '|' + boardStep + '|' + when + '(?:的?(?:编辑|操作|修改|改动))?)'
+const preserved = '(?:' + untouched + '|' + earlierWork + ')'
+const exceptRest = new RegExp('^' + preserved + '|' + preserved + '$', 'u')
+const soleTarget = '(?:' + point + '|' + boardStep + '|' + now + '[那这][一1]下|' + when + '(?:的?(?:编辑|操作|修改|改动))?)'
 const reverseOne = '(?:撤销掉?|撤回(?:来)?|撤掉|撤了)(?:一下)?'
 const justOne = new RegExp('^(?:[嗯诶哎嘿哦])?(?:请你?|帮我|给我|麻烦你?|替我|赶紧|快点?|马上|只|就){0,4}' +
-  '(?:' + reverseOne + soleTarget + '|(?:把|将)?' + soleTarget + '(?:帮我|给我?)?' + reverseOne + ')[吧哈啊呗]?$', 'u')
+  '(?:' + reverseOne + soleTarget + '|(?:把|将)?' + soleTarget + '(?:帮我|给我?)?' + reverseOne +
+  '|[把将]' + point + '撤销了)(?:就好|就行)?[吧哈啊呗]?$', 'u')
 
 export function protectedBoardUndo(text: string) {
   if (text.length > 55 || /[\r\n?？]/u.test(text) || !text.includes('撤')) return
@@ -68,12 +73,16 @@ export function protectedBoardUndo(text: string) {
 // evidence for two different saved cells. Do not treat the reference
 // as a generic undo of a batch or as a board operation.
 const previousCell = '(?:前面|之前|先前)(?:改|修改|调整)(?:过|好)?的[那这](?:一|1)?(?:处|格|个单元格)(?:保留|留着|保持原样|不变)'
-const preserveCell = new RegExp('^' + previousCell + '|' + previousCell + '$', 'u')
+// “上一笔照旧” needs the same two independent write receipts. Do not
+// infer two writes from a bare step, a plural or an earlier field name.
+const previousWrite = '(?:(?:上|前)[一1]笔|(?:前头|前面|之前)的?那[一1]?笔)(?:保留|留着|保持原样|照旧|不变)'
+const preserveCell = new RegExp('^(?:' + previousCell + '|' + previousWrite + ')|(?:' + previousCell + '|' + previousWrite + ')$', 'u')
+const stepBack = new RegExp('^' + politeness + '(?:把|将)?' + now + '[那这][一1]步退回来(?:就好|就行|吧)?$', 'u')
 export function latestDistinctCell(text: string) {
-  if (text.length > 54 || /[\r\n?？]/u.test(text) || !text.includes('撤')) return false
+  if (text.length > 54 || /[\r\n?？]/u.test(text) || !/撤|退回来/u.test(text)) return false
   const words = text.replace(/[ ，,]/gu,'').replace(/[。！!.]$/u,'')
   const action = words.replace(preserveCell, '')
-  return action !== words && (single.test(action) || scoped.test(action))
+  return action !== words && (single.test(action) || scoped.test(action) || contentChange.test(action) || stepBack.test(action))
 }
 export function latestEditOnly(text: string, context: 'board' | 'sheet') {
   if (text.length > 54 || /[\r\n]/u.test(text) || !text.includes('撤')) return false
