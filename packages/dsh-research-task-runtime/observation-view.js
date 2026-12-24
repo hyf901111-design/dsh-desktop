@@ -69,7 +69,8 @@ export const observationStyle=`
 .field{height:clamp(116px,22cqi,173px);position:relative;isolation:isolate}
 .field>svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
 .h-line{position:absolute;left:0;right:0;top:0;border-top:1px solid var(--rule);pointer-events:none}
-.h-line:nth-child(2){border-top-style:dashed}
+.h-line:nth-child(2),.h-line:nth-child(3):not(:last-of-type){border-top-style:dashed}
+.h-line.zero{border-top:1px solid color-mix(in srgb,var(--muted) 64%,transparent)}
 .scatter .field{height:clamp(135px,26cqi,192px)}
 .plot-dot{position:absolute;width:17px;height:17px;padding:0;transform:translate(-50%,-50%);border-radius:50%}
 .plot-dot:before{content:'';position:absolute;inset:4px;border-radius:inherit;background:var(--ink);opacity:.62}
@@ -237,12 +238,15 @@ export function drawObservation(p,part,ctx){
  }
  // The plot scales inside the container. Axis text is in the DOM, not a
  // stretched SVG. Only marks and paths occupy the normalized plot area.
- const box=(top,bottom,mid)=>{
+ const box=labels=>{
   const body=el(group,'div','plot-area')
   const gutter=el(body,'div','plot-axis')
-  for(const str of [top,mid,bottom])el(gutter,'span','',str)
+  for(const str of labels)el(gutter,'span','',str)
   const chart=el(body,'div','field')
-  for(let j=0;j<3;j++)el(chart,'i','h-line').style.top=(j*50)+'%'
+  labels.forEach((value,i)=>{
+   const origin=value==='0'&&i>0&&i<labels.length-1
+   el(chart,'i','h-line'+(origin?' zero':'')).style.top=(i*100/(labels.length-1))+'%'
+  })
   el(body,'span')
   const axis=el(body,'div','x-axis')
   const info=el(chart,'span','preview')
@@ -281,7 +285,7 @@ export function drawObservation(p,part,ctx){
   const vertical=domain(points.map(r=>r.level))
   if(!horizontal||!vertical)return
   const [xl,xh]=horizontal,[yl,yh]=vertical
-  const {chart,axis:bottom,tip,hide}=box(tick(yh),tick(yl),tick(yl+(yh-yl)/2))
+  const {chart,axis:bottom,tip,hide}=box([tick(yh),tick(yl+(yh-yl)/2),tick(yl)])
   chart.setAttribute('role','group')
   chart.setAttribute('aria-label',units(d)+'与'+units(x)+'关系')
   for(const str of [tick(xl),tick(xl+(xh-xl)/2),tick(xh)])el(bottom,'span','',str)
@@ -321,11 +325,34 @@ export function drawObservation(p,part,ctx){
   el(group,'span','period-empty','所选时段没有可用观测，请扩大区间或查看原始数据。')
   return
  }
- const [lo,hi]=cap
+ // Geometry and tick labels use the same limits. Choose a small set
+ // of evenly spaced decimal marks enclosing every observation. Include
+ // zero for series that cross it, including very asymmetric declines.
+ const steps=([bottom,top])=>{
+  const span=top-bottom
+  const fallback=[bottom,bottom+span/2,top]
+  if(!(finite(span)&&span>0))return fallback
+  const size=10**Math.floor(Math.log10(span/4))
+  let best=Infinity,labels=fallback
+  for(const multiple of [1,1.5,2,2.5,3,4,5,6,7.5,8,10,15,20]){
+   const step=multiple*size
+   if(!finite(step)||step<=0)continue
+   const p=Math.floor(bottom/step+1e-9),q=Math.ceil(top/step-1e-9),count=q-p
+   if(count<2||count>4||!Number.isSafeInteger(p)||!Number.isSafeInteger(q))continue
+   const ticks=Array.from({length:count+1},(_,j)=>Number(((p+j)*step).toPrecision(13)))
+   if(ticks[0]>bottom||ticks.at(-1)<top||!ticks.every(finite)||
+      new Set(ticks.map(tick)).size!==ticks.length)continue
+   const cost=(ticks.at(-1)-ticks[0])/span+.14*Math.abs(3.5-count)
+   if(cost<best){best=cost;labels=ticks}
+  }
+  return labels
+ }
+ const valuesY=steps(cap)
+ const lo=valuesY[0],hi=valuesY.at(-1)
  const total=d.ticks.length,last=total-1,horizontal=i=>totals?(i+.5)/total:i/last,vertical=v=>1-scale(v,lo,hi)
  const paint=i=>pigment(i)
  const style=i=>['','7 3','3 3','9 2 2 2','6 3 2 3','2 2','8 5','4 2'][i%8]
- const {chart,axis:bottom,tip,hide}=box(tick(hi),tick(lo),tick(lo+(hi-lo)/2))
+ const {chart,axis:bottom,tip,hide}=box(valuesY.slice().reverse().map(tick))
  const stamp=j=>d.clock?d.ticks[j].slice(5):d.ticks[j]
  const axisTick=(j,cls='')=>el(bottom,'span',cls,stamp(j))
  axisTick(0)

@@ -417,6 +417,16 @@ it('tells the planner the supported type and fields without echoing arbitrary va
  expect(()=>validatePublicDataPanel({profile,'<script>':42},'chart')).toThrow(/不支持额外字段/u)
 })
 
+it('links an encoding for magnitude and the selected-day rank without requiring a chart name',()=>{
+ const raw='欧洲央行参考汇率，近两周的美元、欧元、英镑兑人民币，每天更新。逐日对比相对期初涨跌幅，颜色显示变动大小，点日期看排名和当日原数。'
+ const views=planningBindings(raw).views
+ const view=views.find(p=>p.id==='ecb-cny-comparison')
+ expect(view).toBeDefined()
+ const offered={...view,compose:['heat','focus','lead']}
+ expect(panelComposition(offered,raw,views)?.rows).toEqual(['heat','rank: name value bar'])
+ expect(panelComposition({...view,compose:['trace']},raw.replace('颜色显示','不要用颜色显示'),views)?.rows).toEqual(['trace'])
+})
+
 it('retains an explicitly fixed anchor when brushing a rolling reference period',()=>{
  const raw='按欧洲央行参考汇率追踪最近一个月的美元、英镑、欧元兑人民币。把每种货币相对起点的涨跌幅用逐日深浅颜色排起来，能拖选一段时间再看每天的排名和原始汇率。基准日不要随拖动变动。每天更新。'
  const views=planningBindings(raw).views

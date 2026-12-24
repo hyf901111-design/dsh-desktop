@@ -3,7 +3,7 @@
 // Keep an explicit multi-part composition (including a requested pair or
 // heat map next to its ranking) intact. Only split a stack of competing
 // full-size views when each answers a different question on the same axes.
-export function readingPerspectives(rows,available,d,authored=false){
+export function readingPerspectives(rows,available,d,authored=false,rankedDates=false){
  const clock=d.clock,temporal=d.ticks.length>1
  const multi=d.series.length>1
  const year=temporal&&d.ticks.every(t=>/^\d{4}$/u.test(t))
@@ -30,6 +30,9 @@ export function readingPerspectives(rows,available,d,authored=false){
   const primary=parts.find(v=>!['lead','low','gap','shift','inspect'].includes(v))||parts[0]
   return names[primary]??'分析'
  }
+ const matrix=rankedDates&&!authored&&!clock&&temporal&&multi&&available.includes('heat')&&
+  !d.alreadyDifferenced&&d.ticks.length<=32&&d.series.length<=8
+ const consolidated=matrix&&found.includes('heat')&&found.every(k=>['rank','trace','lead','focus','heat'].includes(k))
  let base=rows
  const choices=[]
  const add=(id,lines,label)=>{
@@ -53,15 +56,29 @@ export function readingPerspectives(rows,available,d,authored=false){
   if(geo&&common&&found.includes('bins')&&found.includes('scatter')&&found.length===3)
    base=['inspect | bins']
  }
+ if(consolidated)base=['heat']
  const included=base.flatMap(line=>line.split(' | ').map(kind))
- add('analysis',base,authored?'我的布局':caption(included))
+ add('analysis',base,authored?'我的布局':consolidated?'色阶与排名':caption(included))
+ if(consolidated)choices[0].rankedDates=true
  const suggest=(word,content=word,label=names[word])=>{
   if(!included.includes(word)&&choices.length<4)add('angle-'+word,[content],label)
+ }
+ if(matrix){
+  if(!consolidated&&!included.includes('heat')){
+   add('angle-heat',['heat'],'色阶与排名')
+   if(choices.at(-1)?.id==='angle-heat')choices.at(-1).rankedDates=true
+  }
+  if(consolidated||included.includes('where'))suggest('trace')
  }
  // Reuse the planner's own column order and encodings on a separated view.
  for(const col of cols){
   const op=kind(col)
+  if(consolidated&&['rank','lead','focus'].includes(op))continue
   if(!included.includes(op))suggest(op,op==='scatter'||op==='matrix'?col+common:col)
+ }
+ if(consolidated){
+  suggest('pair')
+  return choices
  }
  if(d.ledger){
   suggest('ledger')

@@ -272,7 +272,7 @@ function compositionPlan(panel,request,neighbors){
  const own=neighbors?.findIndex(other=>other===panel||other.title===panel.title)??-1
  const same=authored&&own>0&&neighbors.slice(0,own).some(other=>other.type===type&&other.compose&&
     JSON.stringify(cleanComposition(other.compose))===JSON.stringify(authored))
- const tint=temporal&&/(?:按|用|以|逐[日月年]).{0,8}(?:色阶|热力图|颜色深浅|深浅颜色|深浅色块)|(?:颜色|色块).{0,3}深浅/u.test(request??'')&&
+ const tint=temporal&&/(?:按|用|以|逐[日月年]).{0,8}(?:色阶|热力图|颜色深浅|深浅颜色|深浅色块)|(?:颜色|色块).{0,3}深浅|(?:颜色|色块|深浅)(?:表示|代表|显示|区分|体现|对应)(?:变动|涨跌|变化|波动)(?:大小|幅度|幅)/u.test(request??'')&&
    !/(?:不想|不要|无需|不用|拒绝|不需要).{0,9}(?:色阶|颜色|热力图|色块)/u.test(request??'')
  let rows=interactivePair&&!explicit&&!paths?['pair']:authored
  if(tint&&!interactivePair&&profile!=='world-bank-gap'){

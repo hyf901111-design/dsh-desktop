@@ -925,6 +925,52 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },60000)
 
+  it('ties daily ranks to the original denominations and the dated ECB observations through a brush',async()=>{
+    const text='欧洲央行最近两周的美元、日元、英镑和欧元兑人民币，每天更新。逐日对比相对期初涨跌幅，颜色显示变动大小，点日期看当期排名与原始汇率。'
+    const amounts=['USD','JPY','GBP','EUR'].map((currency,i)=>({currency,amount:i===1?100:1}))
+    const panel={type:'chart',title:'各币种相对变化与当期原数',compose:['heat','trace','rank: name value bar'],
+      publicData:{profile:'ecb-cny-comparison',window:'14d',amounts}}
+    const result=await preparePublicDataPanel({...panel,reading:panelComposition(panel,text)},client)
+    await verify(result,async(f,data)=>{
+      const host=f.locator('[data-reading-composition]')
+      const action=key=>host.locator('[data-key="'+key+'"]')
+      const raw=await f.locator('#sherlock-template-data').textContent()
+      const {labels,detailRows,detailColumns,series}=data
+      expect(labels.length).toBeGreaterThan(3)
+      const check=async j=>{
+        const rows=await host.locator('.dated-body').evaluateAll(rows=>rows.map(el=>
+          ['.dated-place','.dated-end','.dated-raw'].map(c=>el.querySelector(c).textContent)))
+        expect(rows).toHaveLength(series.length)
+        for(const [i,{currency,amount}] of amounts.entries()){
+          const field=name=>detailRows[j][detailColumns.indexOf(name)]
+          const value=series[i].values[j]
+          expect(Number(rows[i][0])).toBe(1+series.filter(s=>s.values[j]>value).length)
+          expect(Number.parseFloat(rows[i][1])).toBe(value)
+          expect(rows[i][2]).toBe(String(field(amount+' '+currency+' 折合（元）')))
+          const rate=amount*field('EUR/CNY')/(currency==='EUR'?1:field('EUR/'+currency))
+          expect(Number(rows[i][2])).toBeCloseTo(rate,7)
+        }
+        expect(await host.locator('.dated-proof').innerText()).toContain(labels[0])
+        expect(await action('date').locator('option:checked').textContent()).toContain(labels[j])
+      }
+      await check(labels.length-1)
+      await action('heat-1-0').click()
+      await check(0)
+      await action('heat-1-0').press('ArrowRight')
+      await check(1)
+      await action('angle-trace').click()
+      expect(await action('trace-1').getAttribute('aria-pressed')).toBe('true')
+      expect(await action('trace-1').textContent()).toContain(series[1].values[1]===0?'0%':series[1].values[1].toFixed(4)+'%')
+      await action('analysis').click()
+      if(!await action('date-from').count())await action('date-range').click()
+      await action('date-from').selectOption('1')
+      await check(1)
+      await action('heat-3-1').click()
+      await check(2)
+      expect(await f.locator('#sherlock-template-data').textContent()).toBe(raw)
+    })
+  },90000)
+
   it('carries the selected fixing between single-series inspection and a pair comparison',async()=>{
     const rows=['focus','turn','pair']
     const result=await preparePublicDataPanel({type:'chart',title:'相对期初涨跌',reading:{rows},

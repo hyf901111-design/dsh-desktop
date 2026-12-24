@@ -2,6 +2,7 @@ import { compositionData, compositionStats, pairDifference, observationBins } fr
 import { drawObservation, observationStyle } from './observation-view.js'
 import { rankAgreement, drawOrdering, orderingStyle } from './ordering-view.js'
 import { readingPerspectives } from './composition-perspectives.js'
+import { datedLevels,drawTimelineRank,timelineRankStyle } from './timeline-rank.js'
 import { samePeriod, samePeriodStyle, drawSamePeriod } from './timeline-scatter.js'
 import { drawLedger, ledgerStyle } from './ledger-view.js'
 import { drawLocations, locationStyle } from './location-view.js'
@@ -71,6 +72,8 @@ header{gap:7px 12px;padding-bottom:10px;justify-content:space-between;font-size:
 }
 @container reading (max-width:404px){
  .switches .link[aria-expanded=false] span{display:none}
+ .switches .mode .scope-name{font-size:10px}
+ .switches .mode:has(.scope-name){padding-inline:1px}
  .switches .mode{padding-inline:3px}
  .switches .link{padding:4px 3px}
 }
@@ -237,7 +240,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,samePeriod,drawSamePeriod,samePeriodStyle,hourly,hourCss,ledgerView,ledgerCss,agreement,drawOrdering,orderingCss,drawPlaces,land,placeCss){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,samePeriod,drawSamePeriod,samePeriodStyle,hourly,hourCss,ledgerView,ledgerCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,drawPlaces,land,placeCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -365,7 +368,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   }).map(t=>normalized&&t.includes(': ')?t.split(' ').filter(f=>f!=='change').join(' '):t).join(' | ')).filter(Boolean)
   return result.length?result:base
  }
- const plan=perspectives(suggest(),available,initial)
+ const joined=chart&&temporal&&levels?levels(data):undefined
+ const rankable=drawRank&&(joined||proposed.some(row=>row.includes('heat'))&&
+  proposed.some(row=>row.includes('rank:'))&&!proposed.some(row=>/rank:.*(?:change|spark|delta|context)/u.test(row)))
+ const plan=perspectives(suggest(),available,initial,false,rankable)
  const defaults=plan[0].rows
  let layout=defaults,angle='analysis',grid=false
  // An alternate view is a temporary way to inspect the same reading;
@@ -438,6 +444,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  if((hasAge||canOrder)&&orderingCss)el(root,'style','',orderingCss)
  if(clock&&hourCss)el(root,'style','',hourCss)
  if(paired)el(root,'style','',samePeriodStyle)
+ if(plan.some(p=>p.rankedDates))el(root,'style','',rankCss)
  const top=el(root,'header'),controls=el(top,'div','controls')
  const toggles=el(top,'div','switches')
  const settings=el(root,'div','settings')
@@ -1102,7 +1109,11 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   toggles.setAttribute('aria-label','查看方式')
   for(const item of list){
    const suffix=sliced()&&item.id.startsWith('original')?' · 全期':''
-   const b=btn(toggles,'mode',item.label+suffix,()=>switchReading(item.id),item.id)
+   const b=btn(toggles,'mode',item.label,()=>switchReading(item.id),item.id)
+   if(suffix){
+    el(b,'span','scope-name',suffix)
+    named(b,item.label+suffix)
+   }
    b.setAttribute('aria-pressed',String(currentKey===item.id))
   }
   const edit=btn(toggles,'link','',()=>{
@@ -1193,7 +1204,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     visible=rows.filter(line=>(line==='pair')===pairFirst)
    }
    const kinds=visible.flatMap(line=>line.split(' | ').map(kind))
-   const observation={node,el,btn,named,pick,vec,fmt,withUnit,pigment,scale,choose,navigate,
+   const rankedDates=!editing&&layout===defaults&&plan.some(p=>p.rankedDates&&p.id===angle)
+   const level=(n,unit,signed)=>joined&&unit==='%'&&finite(n)?
+    (n>0?'+':'')+(n===0?'0':n.toFixed(4))+'%':withUnit(n,unit,signed)
+   const observation={node,el,btn,named,pick,vec,fmt,withUnit:level,pigment,scale,choose,navigate,
     d,s,measures,active,current,person,data,bins,axis,setAxis,sourceLink,hasInspect:kinds.includes('inspect')}
    const locations=(slot,result)=>drawPlaces(slot,observation,land,{
     result,pacific,toggle:()=>{pacific=!pacific;paint();record()},
@@ -1266,7 +1280,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      })
      else if(part==='slope')slope(slot,s)
      else if(part==='pair')compare(slot,s)
-     else if(part==='heat')heat(slot,s)
+     else if(part==='heat')rankedDates?drawRank(slot,observation,joined):heat(slot,s)
      else if(part==='focus')focus(slot,s)
      else if(part==='turn')turn(slot,s,!kinds.includes('focus')&&!kinds.includes('pair'))
      else if(part==='map')locations(slot,scope?.score(filter.rules))
@@ -1277,7 +1291,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      else draw(slot,part,observation)
     }
    }
-   if(!kinds.some(k=>['focus','turn','pair','trace','inspect','map','scatter','where','offset','matrix','ledger','age','order'].includes(k))&&(!chart||d.series.length>1))detail(s)
+   if(!rankedDates&&!kinds.some(k=>['focus','turn','pair','trace','inspect','map','scatter','where','offset','matrix','ledger','age','order'].includes(k))&&(!chart||d.series.length>1))detail(s)
    if(auditOpen&&root.querySelector('.predicate-guide'))root.querySelector('.predicate-guide').open=true
    if(ledgerOpen&&root.querySelector('.ledger-audit'))root.querySelector('.ledger-audit').open=true
    if(exact&&root.querySelector('.matched-raw'))root.querySelector('.matched-raw').open=true
@@ -1380,6 +1394,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
  hours:[',',drawHourConditions.toString(),',',JSON.stringify(hourStyle)].join(''),
  ledger:[',',drawLedger.toString(),',',JSON.stringify(ledgerStyle)].join(''),
  ordering:[',',rankAgreement.toString(),',',drawOrdering.toString(),',',JSON.stringify(orderingStyle)].join(''),
+ ranks:[',',datedLevels.toString(),',',drawTimelineRank.toString(),',',JSON.stringify(timelineRankStyle)].join(''),
  places:[',',drawLocations.toString(),',',JSON.stringify(landOutline),',',JSON.stringify(locationStyle)].join('')})
 
 export function enhanceComposition(html) {
@@ -1394,5 +1409,6 @@ export function enhanceComposition(html) {
     (tag.includes('"clock":0')?COMPOSITION_RUNTIME.hours:',undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"exploration":{')?COMPOSITION_RUNTIME.ledger:',undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"clock":')&&!tag.includes('"eventTime":')?COMPOSITION_RUNTIME.ordering:',undefined,undefined,undefined')+
+    (tag.includes('"series":[')&&tag.includes('"labels":[')&&(tag.includes('较期初')||tag.includes('heat')&&tag.includes('rank:'))?COMPOSITION_RUNTIME.ranks:',undefined,undefined,undefined')+
     (!tag.includes('"noMap":true')&&tag.includes('"eventTime":')?COMPOSITION_RUNTIME.places:'')+')</script>')
 }
