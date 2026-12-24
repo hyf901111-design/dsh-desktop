@@ -155,20 +155,21 @@ export function pageVerbReview(text: string) {
 // “从甲去乙里头看看” names two pages but requests one navigation.
 // Accept only a terminal location or generic purpose, never a second
 // object. The source is checked against the live binding below.
-const transferRequest = /^(?:你|您)?(?:能不能|能否|可不可以|可以|能)(?=帮我|带我|替我|给我)/u
-const fromPage = new RegExp('^(?:(?:请你?|帮我|带我|替我|麻烦你?|给我|咱们?|快点?|赶紧)[，,]?){0,2}先?(?:离开|切出|从)(' +
-  publicPageName + ')(?:页面?)?[，,]?(?:然后|接着|再)?(?:直接|马上|现在就|立刻)?' +
-  '(?:带我|帮我)?(?:去|进入?|前往|转到|跳到|回到?|切换?[到去]|换到|过去(?:看看|看一下|看下))(' + publicPageName +
-  ')(?:页面?)?(?:里[面头]?)?(?:看看|看一下|操作)?$', 'u')
+const transferRequest = /^(?:你|您)?(?:能不能|能否|可不可以|可以|能)(?=帮我|带我|替我|给我|麻烦你?|帮忙)/u
+const namedPage = '(' + publicPageName + ')(?:页面?|[这那]一?页)?'
+const fromPage = new RegExp('^(?:(?:请你?|帮我|带我|替我|麻烦你?|帮忙|给我|咱们?|快点?|赶紧)[，,]?){0,2}先?(?:离开|切出|从)' +
+  namedPage + '[，,]?(?:然后|接着|再)?(?:直接|马上|现在就|立刻)?' +
+  '(?:带我|帮我)?(?:去|进入?|前往|转[到去]|跳到|回到?|切换?[到去]|换到|过去(?:看看|看一下|看下))' +
+  namedPage + '(?:里[面头]?)?(?:看看|看一下|操作)?$', 'u')
 function endpoints(text: string) {
   if (text.length > 40 || /[\r\n]/u.test(text)) return
   let words = text.replace(/ /gu, '').replace(/[。.!！]$/u, '')
   // A question needs a direct request addressed to the assistant, even
   // when the recognizer drops the question mark on one of the channels.
   if (transferRequest.test(words)) {
-    words = words.replace(transferRequest, '').replace(/[吗么]?[?？]?$/u, '')
-  } else if (/(?:带我|帮我|替我|给我)/u.test(words)) {
-    words = words.replace(/[，,]?(?:好不好|行不行|好[吗么]|行[吗么])[?？]?$/u, '')
+    words = words.replace(transferRequest, '').replace(/[吗么呢]?[?？]?$/u, '')
+  } else if (/(?:带我|帮我|替我|给我|麻烦你|帮忙)/u.test(words)) {
+    words = words.replace(/[，,]?(?:好不好|行不行|(?:可以|好|行)[吗么])[?？]?$/u, '')
   }
   return fromPage.exec(words)
 }
@@ -177,9 +178,9 @@ function endpoints(text: string) {
 // another destination, or a question about the timing is insufficient.
 const askThenGo = new RegExp('^(?:你|您)?(?:能否|能不能|可不可以|能|可以)?' +
   '(?:(?:麻烦你?|请你?|帮我|带我|替我|给我|帮忙)[，,]?){1,3}' +
-  '(?:去|到|进|进入|打开|点开|前往|切换?到|转到|回到)(' + publicPageName +
-  ')(?:[这那]一?页|页面)?(?:看看|看一下)?[，,]?(?:好|可以|行)?[吗么][？?。]?[，,]?' +
-  '(?:现在就|立刻|马上)(?:去|过去|进去|切过去)[。!！]?$', 'u')
+  '(?:去|到|进|进入|打开|点开|前往|切换?到|转到|回到)(?:一下)?' + namedPage +
+  '(?:看看|看一下)?[，,]?(?:好|可以|行)?[吗么][？?。]?[，,]?' +
+  '(?:现在就|立刻|马上)(?:去|过去|进去|切过去)(?:看看|看一下)?[。!！]?$', 'u')
 function reiteratedPage(text: string) {
   if (text.length > 48 || /[\r\n]/u.test(text) || !/[吗么]/u.test(text)) return
   const compact = text.replace(/ /gu,'')
