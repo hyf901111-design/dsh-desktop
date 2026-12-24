@@ -66,6 +66,50 @@ it('only a subsequent literal device preview releases a merged status change',as
   }
 })
 
+it('requires a unique status across overlapping prefixes and two unmodified final corrections',async()=>{
+  for (const status of ['已开启','已完成','已暂停']){
+    const start='帮我点',first=start+status
+    const change=first+'标签说错了点一下全部那个标签'
+    for (const [middle,next,remote,peer,ok] of [
+      [status[1]!,first,first,change,true],[status[1]!,'',first,change,false],
+      [status[1]!,start+'全部',first,change,false],[status[1]!,first,start+status[1],change,false],
+      [status[1]!,first,first,change.replace('全部','技能'),false],
+      ['取消',first,first,change,false],['别',first,first,change,false],
+      ['已完了',first,first,change,false],
+    ] as const) {
+      const turn=new ChoiceAudio()
+      turn.push(Buffer.alloc(4800),4800)
+      const reader={ready:true,prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>peer)}
+      for (const p of [start,start+'已',start+middle,next]) if(p)turn.observe('local',p)
+      turn.observe('remote',remote)
+      expect(await turn.revise(reader,change,live),change+'/'+middle+'/'+next).toBe(ok?'点击全部标签':undefined)
+    }
+  }
+})
+
+it('requires a clean local preview after overlaps in a selector role, correction and repeated verb',async()=>{
+  const tab='请切到经验记忆那一栏'
+  const fix=tab+'刚才那个说反了'
+  const action=fix+'选一下'
+  const full=action+'文件资料按钮'
+  for (const [sequence,peer,ok] of [
+    [[tab+'那一',tab,fix.slice(0,-2)+'说反',fix,action+'一',action+'文',action+'文文件',action+'一下文件',full],full,true],
+    [[tab+'栏',tab,fix,action+'一下文件',full],full,true],
+    [[tab+'一'],full,false],[[tab+'一',tab+'先别',full],full,false],
+    [[tab,fix.slice(0,-2)+'说错',fix,full],full,false],
+    [[tab,fix,action+'一',fix+'点一下文件资料',full],full,false],
+    [[tab,fix,action+'一下文件'],full,false],
+    [[tab,fix,action+'一下经验',full],full,false],
+    [[tab,fix,action+'一下文件',full],action+'一下文件资料按钮',false],
+  ] as const) {
+    const turn=new ChoiceAudio()
+    turn.push(Buffer.alloc(4800),4800)
+    const reader={ready:true,prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>peer)}
+    for (const p of sequence)turn.observe('local',p)
+    expect(await turn.revise(reader,full,live),sequence.join('/')).toBe(ok?'点击文件资料标签':undefined)
+  }
+})
+
 describe('Siren numeric veto', () => {
   it.each([
     ['把数量改成52吧快点','把数量改成五百二十八，快点。',true],

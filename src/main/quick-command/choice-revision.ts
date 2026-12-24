@@ -303,6 +303,7 @@ export function mergedStatusPrefix(part: string) {
 // restore that entire label before the two finals can be checked.
 const selecting = new RegExp(lead + '选中$', 'u')
 const choiceStart = new RegExp(lead + selectVerb + '$', 'u')
+const namedSelector = new RegExp(lead + selectVerb + noun + '的?$', 'iu')
 // A four-character option can straddle a repeated clause boundary
 // (…的是…是…). Hold it only if every heard syllable belongs to a
 // single replacement on the rejected selector. Never fill in a final.
@@ -328,6 +329,33 @@ export function correctionOverlap(part: string) {
   if (choiceRevision(restored)) return restored
 }
 export function overlappingRevision(part: string, previous: string) {
+  // Adjacent windows can expose the first and second character
+  // separately (点已 → 点开). Retain both. Only a unique complete
+  // status, subsequently observed in a clean preview, can release it.
+  if (previous.endsWith('已') && previous.length === part.length &&
+      previous.slice(0,-1) === part.slice(0,-1) && choiceStart.test(part.slice(0,-1))) {
+    const names = Object.values(interfaceFields.status).filter(name => name.startsWith('已' + part.at(-1)))
+    if (names.length === 1) return part.slice(0,-1) + names[0]
+  }
+  // A repeated fragment can end at any edge of a public role. Do not
+  // trim an actual second role or anything following the repeated edge.
+  const edge = /([这那]一栏)([这那一栏]{1,3})$/u.exec(part)
+  if (edge && edge[1]!.includes(edge[2]!) && namedSelector.test(part.slice(0,edge.index)))
+    return part.slice(0,-edge[2]!.length)
+  if (/说说[错反]$/u.test(part)) {
+    const restored = part.slice(0,-2) + part.slice(-1)
+    if (correctionLead.test(restored+'了点')) return restored
+  }
+  const verb = /一下(一下?)(\p{Script=Han}{0,4})$/u.exec(part)
+  if (verb && !verb[2]?.startsWith('下')) {
+    const stem = part.slice(0,verb.index + 2)
+    if (correctionLead.test(stem)) {
+      const fragment = verb[2]!
+      if (!fragment) return stem
+      const names = [...labels.keys()].filter(label => label.startsWith(fragment) && choiceRevision(stem+label))
+      if (names.length === 1) return stem+names[0]
+    }
+  }
   // While the second action is still arriving, 一下 may roll back to 一.
   // Retain the whole verb as a constraint. Only a later preview can
   // restore it, and only the two full readings supply a new target.
