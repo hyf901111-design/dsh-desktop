@@ -467,6 +467,13 @@ const pageFirst = new RegExp('^去?(?:把|将)(' + publicPageName + ')(?:[这那
 // Never strip an arbitrary second verb (search, edit, send, etc.).
 const goNow = /[吧呀啊呗]?[，,]?(?:现在就?|马上|立刻)(?:带我)?(?:过去|去|进去|切过去)$/u
 const changeView = new RegExp('^(?:把|将)当前(?:页面|界面)(?:换成|改成)(' + publicPageName + ')(?:页面?)$', 'u')
+// With a demonstrative or a purpose clause, “那个笔记” and “看看表格”
+// can refer to a document. Only standalone workspace names are unambiguous.
+const workspaceName = '(?:工作首页|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂)'
+const namedWorkspace = new RegExp('^(?:(?:把|将)当前(?:页面|界面)(?:换成|改成)|过去看(?:看|一下)|(?:打开|点开)那个)(' +
+  workspaceName + ')$', 'u')
+const urgentOpening = new RegExp('^去?(?:把|将)(' + workspaceName + ')(?:页面?)?(?:给我)?(?:打开|调出来)(?:一下)?' +
+  '[吧呀啊呗]?[，,]?(?:现在就|马上|立刻)做$', 'u')
 // Leaving the current view is ordinary navigation, never a request to
 // close a tab or document. The whole destination must be a built-in page.
 const leaveView = new RegExp('^(?:离开|从)(?:当前|现在的?|现在这个|这一个|这个)(?:页面?|界面)[，,]?' +
@@ -484,6 +491,7 @@ function navigationBody(words: string) {
   // 来回 and 来去 can describe movement. Only strip a separate
   // invitation before a complete, fixed page or pane instruction.
   return words.replace(/^来(?:吧[，,]?|[，,]|(?=带我|帮我|请|麻烦|给我|直接))/u,'')
+    .replace(/^好(?:的[，,]?|[，,]|(?=切换?[到去]|帮我|带我|请|给我))/u,'')
     .replace(/^(?:(?:嗯|哎|嘿|请你?|你?帮我|你?给我|替我|劳驾|麻烦你?|顺手|帮忙|带我|我想要?|我要|先|再|(?:咱们?|你)?现在就?|接下来|然后|接着|你?(?:马上|赶紧|赶快|立刻|立马|快点?|直接))[，,]?){0,4}/u, '')
 }
 
@@ -508,7 +516,8 @@ export function fixedNavigationPhrase(text: string) {
   // A first-person purpose may point back to that same built-in page.
   // Never discard another destination, a page number or document content.
   const instruction = body.replace(goNow,'').replace(/[，,]?我(?:现在)?(?:想要?|要)(?:看一?下|看看?|看一眼)[那这](?:一?页|个页面)$/u,'')
-  const page = pageRequest.exec(instruction) ?? pageFirst.exec(instruction) ?? changeView.exec(body) ?? leaveView.exec(body) ?? showPage.exec(words)
+  const page = pageRequest.exec(instruction) ?? pageFirst.exec(instruction) ?? changeView.exec(body) ??
+    namedWorkspace.exec(body) ?? urgentOpening.exec(body) ?? leaveView.exec(body) ?? showPage.exec(words)
   if (page) return { kind: 'page', phrase: '打开' + page[1] } as const
   const pane = paneRequest.exec(body)
   const reversed = pane ? undefined : paneFirst.exec(body)

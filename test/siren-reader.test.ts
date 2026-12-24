@@ -800,6 +800,32 @@ describe('Siren early choice boundary', () => {
     ] as const) expect(fixedNavigation(phrase)?.target, phrase).toEqual(target)
   })
 
+  it('matches an explicit page request with a time cue or a fully named current view',()=>{
+    for (const [text,target] of [
+      ['嘿，快把当前页面换成定时任务吧。','scheduled'],
+      ['麻烦把当前界面改成插件中心','plugin'],
+      ['给我打开那个工作首页。','home'],
+      ['过去看看知识库','knowledge'],
+      ['帮我过去看看定时任务呗。','scheduled'],
+      ['好，切到聊天','messaging'],
+      ['好的帮我去研究看板','research'],
+      ['嘿，快去把研究看板打开，现在就做！','research'],
+      ['麻烦把插件中心调出来吧，马上做','plugin'],
+    ] as const){
+      for(const phrase of [text,text.replace(/[，。！]/gu,'')]){
+        expect(fixedNavigation(phrase)?.target,phrase).toBe(target)
+        for(const extra of ['之前','先别动','，再搜索文件','，我念给你听','，不对','一下删除','吗','？'])
+          expect(fixedNavigation(phrase+extra),phrase+extra).toBeUndefined()
+        for(const prefix of ['刚才说','不要','我在想是不是','假如','你还记得','搜索'])
+          expect(fixedNavigation(prefix+phrase),prefix+phrase).toBeUndefined()
+      }
+    }
+    for(const text of ['把当前页换成表格','把当前页面改成笔记','把当前界面换成演示文稿','那个工作首页',
+      '打开那个笔记','过去看看表格','帮我过去看看工作首页的内容','把页面改成知识库','打开笔记现在就做',
+      '去把插件中心打开，现在就做个插件','打开那个工作首页的项目','我过去看看研究看板','好不好切到知识库'])
+      expect(fixedNavigation(text),text).toBeUndefined()
+  })
+
   it('cannot turn a bare name, title, creation, browser, condition or an extra step into an early destination', () => {
     for (const text of [
       '表格',
