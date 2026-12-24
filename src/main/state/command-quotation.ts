@@ -1,3 +1,5 @@
+import { sameLabel, syllables } from '../quick-command/interface-sounds'
+
 // A pause after reported speech can produce two native utterances. Keep
 // only the scope of the quotation, never its text, audio or a proposed
 // action. A plain stop and an ordinary pause are not quote introductions.
@@ -16,6 +18,18 @@ function quotation(words: string) {
   // After an explicit no-action request, a single unreliable syllable
   // following "我照着…" must not turn a quotation into a fresh command.
   const lead = words.slice(0, words.length - body.length)
+  // With an explicit no-action lead, even a distorted “我…一遍原话”
+  // can announce a quote. The sound match is only a veto. An art search,
+  // dictation, a plain stop or a quote already under way cannot carry it.
+  if (/(?:别|不要|不用)/u.test(lead)) {
+    const cue = /^我(\p{Script=Han}{1,8})(\p{Script=Han}{2})$/u.exec(body)
+    if (cue && !/看|画|图|搜|找|查|要|打开|进入|指向|切|选|点|改|输入|填写|粘贴|写|复制|删|发给/u.test(cue[1]!) &&
+        sameLabel(cue[2]!, '原话') &&
+        (/读|说|念|讲|照着|转述|复述/u.test(cue[1]!) ||
+          /(?:^|\.)yi\.(?:bian|xia|shang|ci|ju|duan|sheng)$/u.test(syllables(cue[1]!)))) {
+      return { found: true, intro: true }
+    }
+  }
   if (/(?:别|不要|不用)/u.test(lead) &&
       /^我(?:就是|只是|就|只|现在)?在?(?:照着|跟着)\p{Script=Han}?$/u.test(body)) {
     return { found: true, intro: true }

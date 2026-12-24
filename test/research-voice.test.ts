@@ -2100,6 +2100,23 @@ it('keeps idle, quiet, negated and quoted speech off the wire and never executes
   expect(f.run).not.toHaveBeenCalled()
 })
 
+it('requires both no-action context and a quotation cue to hold the next utterance after a sound-alike',()=>{
+  for(const intro of ['我想看原画','我愿意上原画','先别动，我要画原画','别操作，我要看第一幅原画',
+    '不用执行，打开原画','不要操作，输入原话','不用操作，我要回家','别改了',
+    '不用操作，我喜欢艺术原画','先别动，我同意收藏原画','别动，我看一下原画']){
+    const q=new CommandQuotation()
+    q.finish(intro,0)
+    expect(q.finish('打开知识库',800),intro).toBe(false)
+  }
+  for(const intro of ['不用执行，我说一遍原话','别操作，我练一下原画','先别动，我给你讲一句原话']){
+    const q=new CommandQuotation()
+    expect(q.finish(intro,0),intro).toBe(true)
+    expect(q.observe('打开',1000)).toBe(true)
+    expect(q.finish('打开知识库',4000)).toBe(true)
+    expect(q.finish('进入计划任务',4500)).toBe(false)
+  }
+})
+
 it('bounds a reported phrase by onset, not duration, without carrying a plain stop or a completed quote',()=>{
   const q=new CommandQuotation()
   expect(q.finish('我来转述一下，',0)).toBe(true)
@@ -2166,7 +2183,8 @@ it('keeps a chain of quotation introductions local, including re-punctuated or r
 
 it.each(['别动，我只是在念这句话。','我就举个例子：','同事刚才说要','假如我说','下面这条指令只是示例',
   '只是举个例子，我只是在读这句话','先别动，我就是照着念','先别动，我就是照着练',
-  '不用操作，下面是别人说的','不要执行，我现在读个例子'])(
+  '不用操作，下面是别人说的','不要执行，我现在读个例子','不用操作，我愿意上原画',
+  '先别动，我照着练一遍原话'])(
   'keeps an attributed command after a pause private, then listens to the next request %s',async intro=>{
     const ui=vi.fn(async()=>'已操作')
     const f=commandCapture({ui:{run:ui}})
@@ -2296,6 +2314,28 @@ it.each(['onset','算','算了','算了，取消'])('stops a late choice when a 
     await vi.waitFor(()=>expect(f.turns.slice(1).some(t=>t.finished)).toBe(true))
     f.turns.slice(1).find(t=>t.finished)!.receive({type:'final',text:'打开笔记。'})
     await vi.waitFor(()=>expect(f.run).toHaveBeenCalledOnce())
+  } finally {f.panel.dispose()}
+})
+
+it('waits out a provisional sound-alike of a spoken stop without treating it as permission',async()=>{
+  const ui=vi.fn(async()=>'已操作')
+  const f=commandCapture({ui:{run:ui}})
+  try {
+    const first='点击技能选项卡'
+    startPhrase(f,first)
+    pause(f,first)
+    await vi.waitFor(()=>expect(f.turns[0]?.finished).toBe(true))
+    f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
+    f.turns[0]!.receive({type:'final',text:first})
+    for(const text of ['憋','憋做了','别做了']){
+      f.emit({type:'partial',text})
+      await new Promise(r=>setImmediate(r))
+      expect(ui,text).not.toHaveBeenCalled()
+    }
+    pause(f,'别做了')
+    await new Promise(r=>setImmediate(r))
+    expect(ui).not.toHaveBeenCalled()
+    expect(f.run).not.toHaveBeenCalled()
   } finally {f.panel.dispose()}
 })
 

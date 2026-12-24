@@ -175,6 +175,28 @@ it('waits for a possible self-correction only once and frees an independent requ
   } finally { vi.useRealTimers() }
 })
 
+it('keeps a possible stop brief and lets an unrelated continuation release it',()=>{
+  vi.useFakeTimers()
+  try {
+    const brake=new PendingBrake()
+    brake.onset()
+    vi.advanceTimersByTime(410)
+    brake.partial('憋')
+    const held=brake.pending
+    expect(held).toBeDefined()
+    vi.advanceTimersByTime(610)
+    brake.partial('憋坐了')
+    expect(brake.pending).toBe(held)
+    vi.advanceTimersByTime(300)
+    expect(brake.pending).toBeUndefined()
+    brake.onset()
+    brake.partial('别')
+    brake.partial('别的列表里面有几项')
+    expect(brake.pending).toBeUndefined()
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {vi.useRealTimers()}
+})
+
 it('bounds a new onset even with no transcript or many repeated partials',async()=>{
   vi.useFakeTimers()
   try {
