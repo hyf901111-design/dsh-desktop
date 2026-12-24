@@ -1481,6 +1481,13 @@ it('binds a polite request to find a term only in a named list, not an informati
       ['可以帮忙在任务列表里搜一下秋季报告吗？','可以帮忙在任务列表里搜一下秋季报告吗','秋季报告'],
       ['给我在列表里再搜个词，账单。','给我在列表里再搜个词账单','账单'],
       ['在当前列表中搜索一个词，花呗。','在当前列表中搜索一个词花呗','花呗'],
+      ['现在就到列表里帮我找找三月书单。','现在就到列表里帮我找找三月书单','三月书单'],
+      ['麻烦到当前列表里面替我找一下物料清单。','麻烦到当前列表里面替我找一下物料清单','物料清单'],
+      ['接着在列表里搜潮汐，给我找出来。','接着在列表里搜潮汐给我找出来','潮汐'],
+      ['请在任务列表里搜索一下月结，帮我找出来吧','请在任务列表里搜索一下月结帮我找出来吧','月结'],
+      ['给列表里搜海边回访吧。','给列表里搜海边回访吧','海边回访'],
+      ['到列表里给我找找社区书吧。','到列表里给我找找社区书吧','社区书吧'],
+      ['给列表里搜百度贴吧。','给列表里搜百度贴吧','百度贴吧'],
     ] as const) {
       await run(a,b)
       expect(await field.inputValue(),a).toBe(term)
@@ -1489,6 +1496,34 @@ it('binds a polite request to find a term only in a named list, not an informati
     expect(navigate).not.toHaveBeenCalled()
     expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
   } finally {await page.close()}
+})
+
+it('requires one matching query and an explicit result complement before updating a list',async()=>{
+  const {page,run,probe,navigate,state}=await fixture('scheduled')
+  const field=page.locator('.st-search input')
+  try{
+    const phrase='接着在列表里搜项目清单，帮我找出来'
+    for(const raw of ['到列表里帮我找找之前的名字','给列表里搜刚才的名字吧',
+        '到列表里给我找找他的联系人','接着在列表里搜是不是这份，给我找出来',
+        '到列表里帮我找一下夜班然后点击','给列表里搜如果有空吧',
+        '给列表里搜项目密码吧','给列表里搜一下米吧','给插件中心列表里搜排班吧',
+        '在列表里搜费用给我找出来','请在列表里搜退货权限，帮我找出来',
+        '给列表里搜你要是有空吧','先别到列表里帮我找一下早班',
+        '在列表里搜明天的报表还是后天的报表，给我找出来']){
+      await run(raw,raw).catch(()=>{})
+      expect(await field.inputValue(),raw).toBe('')
+    }
+    for(const other of [phrase.replace('项目','月度'),phrase.replace('项目清单',''),
+        phrase.replace('在列表','在插件中心列表'),phrase.replace('找出来','发给他'),
+        phrase+'以后再说',phrase+'然后点第一个',phrase+'别动',phrase+'吗？',
+        '我只是说'+phrase,'先别'+phrase,phrase.replace('项目清单','哪个项目的价格')]){
+      await run(phrase,other).catch(()=>{})
+      expect(await field.inputValue(),other).toBe('')
+    }
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
 })
 
 it('keeps an unquoted topic separate from a subsequent explicit list search',async()=>{
