@@ -112,7 +112,7 @@ function recipientDelta(input: string) {
   const intro = /^(?:麻烦你?|请你?)?(?:帮忙|赶紧|快点?|马上|立刻)?[把将]/u.exec(text)?.[0]
   const given = /^(?:请你?|麻烦你?|帮我)?给/u.exec(text)?.[0]
   if (!intro && !given) return
-  const match=/^(?![你我他她])(\p{Script=Han}{2,18}?)([这那](?:一|1)?(?:项|条记录))?的(\p{Script=Han}{2,18}?)(加|减|[+−-])([零一二三四五六七八九十两百千\d]{1,9})(就好|就行|即可)?[吧啊呀]?[。!]?$/u
+  const match=/^(?![你我他她])(\p{Script=Han}{2,18}?)([这那](?:一|1)?(?:项|条记录))?的(\p{Script=Han}{2,18}?)(加上?|减[去掉]?|[+−-])([零一二三四五六七八九十两百千\d]{1,9})(就好|就行|即可)?[吧啊呀]?[。!]?$/u
     .exec(text.slice((intro ?? given)!.length))
   if (!match) return
   const [,row,qualifier = "",metric,op,digits,ending] = match
@@ -126,7 +126,7 @@ function recipientDelta(input: string) {
   if (/[+−-]/u.test(op!)) return /^\d+$/u.test(digits!) ? { sign: op } : undefined
   const amount = officeQuantity(digits!)
   if (amount === undefined || amount <= 0) return
-  const change: Change = { target: row + '的' + metric, op: op === '加' ? 'add' : 'subtract', amount }
+  const change: Change = { target: row + '的' + metric, op: op!.startsWith('加') ? 'add' : 'subtract', amount }
   const scope = intro ? {addressedDelta:{intro,qualifier}} : {recipient:true as const}
   return { request: { kind: 'numbers', ...scope, changes: [change] } satisfies TableRequest }
 }

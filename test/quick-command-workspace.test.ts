@@ -4320,7 +4320,19 @@ it.each([false,true])('checks short spoken adjustments against the complete name
   expect(await f.say('春江的销量是多少')).toContain('13')
   await f.say('请赶紧把东岭的库存+5','请赶紧把东岭的库存加五')
   expect(await f.say('东岭的库存是多少')).toContain('36')
+  const plus='麻烦帮忙把春江的库存加上十三就行。'
+  const peer='麻烦帮忙把春江的库存+13就行'
+  await f.say(plus,peer)
+  expect(await f.say('春江的库存是多少')).toContain('70')
+  await f.say('快把东岭的销量-9','快把东岭的销量减去九')
+  await f.say('给东岭的销量减掉十一。','给东岭的销量-11')
+  expect(await f.say('东岭的销量是多少')).toContain('33')
   const before=f.snapshot()
+  for (const alt of [peer,plus.replace('加上','减掉'),plus.replace('十三','三十'),plus.replace('春江','东岭'),
+      plus.replace('库存','销量'),plus.replace('麻烦',''),plus+'先不动了',plus.replace('。','吗？')]) {
+    await expect(f.say(peer,alt),alt).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
   for (const other of [sign,action.replace('减','加'),action.replace('春江','东岭'),action.replace('销量','库存'),
     action.replace('这一项','那一项'),action.replace('十一','十'),action+'算了',action+'再减十',
     action.replace('。','？'),'他说'+action,'看看'+action,'如果'+action,action.replace('帮忙把','把')]){
@@ -4335,6 +4347,7 @@ it.each([false,true])('checks short spoken adjustments against the complete name
   for(const label of ['春江','帮忙把春江','春江这一项']){
     const g=spokenMatrix([...data,[label,22,90]],rotated), saved=g.snapshot()
     await expect(g.say(action,sign),label).rejects.toThrow()
+    if (label !== '春江这一项') await expect(g.say(plus,peer),label).rejects.toThrow()
     expect(g.snapshot()).toEqual(saved)
   }
 })
