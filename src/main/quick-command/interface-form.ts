@@ -539,17 +539,26 @@ export function typeMenuPrefix(phrase: string) {
 const filterLabels = (['status','type','category'] as const)
   .flatMap(field => options(interfaceFields[field]).map(({name,id}) => ({name,field,id})))
   .sort((a,b) => b.name.length - a.name.length)
+function selectorField(role: string) {
+  return role.endsWith('类型') ? 'type' : role.endsWith('状态') ? 'status' : 'category'
+}
 // In “全局任务，类型那一栏就选这个”, 这个 refers back to the sole
 // literal option in this utterance. Never fill the slot from a prior
 // turn, the current selection, a row name or a detached second sentence.
 function frontedFilter(words: string): Cell | null | undefined {
-  if (!/这(?:一)?[个项]$/u.test(words)) return
+  if (!/(?:这一?[个项]|选[上中])$/u.test(words)) return
   const text = words.replace(/^mcp/iu,'MCP')
   const option = filterLabels.find(({name}) => text.startsWith(name))
   if (!option) return
-  const head = /^,?(?:麻烦你?|请你?|帮我|给我|替我)?(?:把|在|从)?((?:任务)?类型|(?:任务)?状态|分类|类别),?(.+)$/u.exec(text.slice(option.name.length))
+  const rest = text.slice(option.name.length)
+  const suffix = /^(?:的?[那这]一?个)?((?:任务)?类型|(?:任务)?状态|分类|类别),?(?:直接|帮我|给我|替我)?选[上中]$/u.exec(rest)
+  if (suffix) {
+    const field = selectorField(suffix[1]!)
+    return option.field === field ? {field,id:option.id} : null
+  }
+  const head = /^,?(?:麻烦你?|请你?|帮我|给我|替我)?(?:把|在|从)?((?:任务)?类型|(?:任务)?状态|分类|类别),?(.+)$/u.exec(rest)
   if (!head) return
-  const field = head[1]!.endsWith('类型') ? 'type' : head[1]!.endsWith('状态') ? 'status' : 'category'
+  const field = selectorField(head[1]!)
   const noun = /^(?:[那这]一?[栏项]|[这那]边|筛选[栏框]|(?:[那这]个)?下拉(?:框|菜单))/u.exec(head[2]!)?.[0] ?? ''
   if (option.field !== field || (noun.includes('下拉') && field !== 'type')) return null
   const tail = head[2]!.slice(noun.length)
@@ -576,7 +585,7 @@ export function literalFilter(raw: string): Cell | null | undefined {
   const hit = /^(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:就|先|直接)?(?:改[成为]|调整?[到成为]|换[为成到]|切换?[到成为]|设(?:置)?[为成]|选[中为成择]?|筛选?[成为到])([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
     ?? /^(?:在|从)?(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:里(?:面)?|中|内)(?:挑一挑|选一选|(?:挑|选择|选中|选)(?:一下)?)([a-zA-Z\p{Script=Han}]{2,5}?)(?:[那这]个)?$/u.exec(words)
   if (!hit) return
-  const field = hit[1]!.endsWith('状态') ? 'status' : hit[1]!.endsWith('类型') ? 'type' : 'category'
+  const field = selectorField(hit[1]!)
   const label = hit[2]!.replace(/^mcp$/iu,'MCP')
   const id = Object.entries(interfaceFields[field]).find(([,name])=>name===label)?.[0]
   return id ? {field,id} : null

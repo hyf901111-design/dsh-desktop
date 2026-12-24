@@ -148,6 +148,37 @@ it('switches categories on the mounted page before the next search and leaves ex
   } finally {await page.close()}
 })
 
+it('binds a fronted option to its exact selector before accepting a trailing selection verb', async () => {
+  const {page,run,state,probe,navigate,interpret}=await fixture('integrations')
+  try {
+    await run('把应用这个分类选中','把应用这个分类选中。')
+    expect((await probe({})).selected?.category).toBe('apps')
+    await run('把MCP那个分类给我选上','把 MCP 那个分类给我选上。')
+    expect((await probe({})).selected?.category).toBe('mcp')
+    for (const other of ['把应用那个分类选上吗？','把技能这个分类选上','把应用那个状态选上',
+      '听说把应用那个分类选上','把应用那个分类选上再打开第二个','把应用那个分类选上不对算了',
+      '把应用那个分类选上以后会怎样','把应用那个分类选上了']) {
+      await expect(run('把应用那个分类选上',other),other).rejects.toThrow()
+    }
+    expect((await probe({})).selected?.category).toBe('mcp')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(interpret).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
+it('checks the task field on a fronted option even for the two all labels',async()=>{
+  const {page,run,probe}=await fixture()
+  try {
+    await run('帮我把组件任务这个类型选中')
+    await run('把已开启这个状态选上')
+    expect((await probe({})).selected).toMatchObject({status:'enabled',type:'component'})
+    await expect(run('把全部类型那个状态选上')).rejects.toThrow()
+    await expect(run('把已暂停那个任务类型选上')).rejects.toThrow()
+    expect((await probe({})).selected).toMatchObject({status:'enabled',type:'component'})
+  } finally {await page.close()}
+})
+
 it('binds each choice to the requested destination, even if the old page is showing a different tab', async () => {
   const { page, run, state, probe, navigate, interpret } = await fixture('integrations')
   try {
