@@ -1000,6 +1000,16 @@ it('requires a literal witness for each word of a jointly verified pair of publi
     }
     await run(noisy,explicit)
     expect((await get({})).selected).toMatchObject({status:'enabled',type:'global'})
+    const named='帮我把类型先调整到组件任务，然后状态先换成已完成。'
+    const mistaken='帮我把类星先调整到组件任务然后状态先换成已完成'
+    for (const other of [mistaken.replace('组件','全局'), mistaken+'别动', mistaken+'？',
+        mistaken.replace('状态','状太'), mistaken.replace('类星','任务')]) {
+      await run(other,named).catch(()=>{})
+      expect((await get({})).selected,other).toMatchObject({status:'enabled',type:'global'})
+    }
+    await run(mistaken,named)
+    expect((await get({})).selected).toMatchObject({status:'completed',type:'component'})
+    await run('把状态设为已开启')
     await run('再把类型直接改成全部类型')
     expect((await get({})).selected).toMatchObject({status:'enabled',type:'all'})
     await run('状态直接筛到已完成')

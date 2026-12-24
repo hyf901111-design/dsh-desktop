@@ -8,7 +8,7 @@ import type { KnowledgeFilter } from '../../shared/knowledge-library'
 import { splitConstraint,politeStart } from './scene-constraints'
 import { keywordConditions } from './interface-projection'
 import { envelopePlan } from './list-envelope'
-import { formFilter, literalTaskAssignments, relativeOrder, retainedOrder, spokenFields } from './interface-form'
+import { echoedTaskField, formFilter, literalTaskAssignments, relativeOrder, retainedOrder, spokenFields } from './interface-form'
 import { sameLabel, syllables } from './interface-sounds'
 
 // One constraint per field. A requirement to keep a value is a precondition,
@@ -469,6 +469,8 @@ function combine(raw: string, local: string | undefined, surface: string, view?:
         return pair
       }
     }
+    const echo = echoedTaskField(raw, local)
+    if (echo) return echo
     const first = politeAssignments(raw), second = politeAssignments(local)
     if (first || second) {
       if (!first || !second || first.length !== second.length ||

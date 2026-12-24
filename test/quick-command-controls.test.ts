@@ -37,6 +37,30 @@ it('does not eat the first character of a search term or trim the same verb twic
   }
 })
 
+it('corroborates a single homophone inside a named selector with a complete literal peer only',()=>{
+  const plans=[
+    ['先把类型调整到全局任务，然后状态先换成已开启。','类型','类星',
+      [{field:'type',value:'global'},{field:'status',value:'enabled'}]],
+    ['任务状态设为已暂停，再把类型先改成组件任务','状态','状太',
+      [{field:'status',value:'paused'},{field:'type',value:'component'}]],
+  ] as const
+  for(const [full,field,sound,steps] of plans){
+    const other=full.replace(field,sound).replace(/[，。]/gu,'')
+    for(const [a,b] of [[full,other],[other,full]] as const)
+      expect(listBatch(a,b,tasks)?.steps,a).toEqual(steps)
+    for(const bad of [other+'等一下',other+'？',other+'，',other+'别动',other+'再搜清单',
+        other.replace(sound,'任务'),other.replace(sound,'型态'),other.replace(/已开启|已暂停/u,'已完成'),
+        other.replace(/全局任务|组件任务/u,'全部类型'),other.replace(/换成|改成/u,'别选')]){
+      let result
+      try{result=listBatch(full,bad,tasks)}catch{}
+      expect(result,bad).toBeFalsy()
+    }
+    let unsupported
+    try{unsupported=listBatch(other,other,tasks)}catch{}
+    expect(unsupported).toBeFalsy()
+  }
+})
+
 it('requires one verbatim task selector when speech merges 选已 into 悬疑',()=>{
   for(const [id,label] of Object.entries(interfaceFields.status)) {
     if(id==='all')continue

@@ -707,6 +707,28 @@ export function literalTaskAssignments(raw:string) {
   return spokenTaskAssignment(raw,true)?.cells
 }
 
+// The batch layer splits clauses before viewForm runs. A misheard field
+// can otherwise turn a complete, corroborated pair into half a command.
+// Require a whole literal reading and exactly one changed syllable in
+// the field name. Never repair a value, verb, query or either boundary.
+export function echoedTaskField(raw: string, peer: string) {
+  if ([raw, peer].some(s => s.length > 88 || /[\r\n?？]|[，,]\s*$/u.test(s))) return
+  const compact = (s: string) => s.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'')
+  const a = compact(raw), b = compact(peer)
+  if (a.length !== b.length || a === b) return
+  const offset = a.split('').findIndex((c,i) => c !== b[i])
+  if (a.slice(offset + 1) !== b.slice(offset + 1)) return
+  for (const [text, other] of [[a,b],[b,a]] as const) {
+    const cells = literalTaskAssignments(text)
+    if (cells?.length !== 2) continue
+    for (const match of text.matchAll(namedSelectors)) {
+      const role = match[1]!, start = match.index!
+      if (offset >= start && offset < start + role.length &&
+          sameLabel(role, other.slice(start,start + role.length))) return cells
+    }
+  }
+}
+
 // Two final readings can have complementary spelling errors. Every
 // corrected character must be present verbatim at the same offset in the
 // peer. Consume both named selectors, including their verbs, to the end.
