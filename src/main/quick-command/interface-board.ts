@@ -478,11 +478,20 @@ function literal(raw:string,voice:boolean){
 // of a real card name. Inspect only the address of a complete property
 // command and refuse the short reading when the longer label exists.
 function spokenProperty(view:Board,address:string) {
-  const cue=/^(?:[嘿诶欸哎嗯啊哦]。?(?:(?:赶紧|快点?|赶快)。?)?|(?:赶紧|快点?|赶快)。?)(?=(?:帮我|请你?|给我|麻烦你?|替我)?[把将])/u.exec(address)
+  const cue=/^(?:[嘿诶欸哎嗯啊哦](?:对了)?[，,。]?(?:(?:赶紧|快点?|赶快)[，,。]?)?|(?:赶紧|快点?|赶快)[，,。]?)(?=(?:帮我|请你?|给我|麻烦你?|替我)?[把将])/u.exec(address)
   if(!cue)return address
-  const full=reference(address)
-  const labels=[full,full.replaceAll('。','')].map(normal)
-  if(view.nodes.some(n=>n.title&&labels.includes(normal(n.title))))throw Error(unique)
+  // The greeting and the following imperative can each belong to a
+  // longer literal title. Keep the possible boundaries until lookup.
+  const labels=new Set([normal(reference(address))])
+  const subject=address.replace(/的$/u,'').replace(/[，,。]/gu,'')
+  const length=cue[0].replace(/[，,。]/gu,'').length
+  for(let start=0;start<length;start++){
+    const phrase=subject.slice(start)
+    labels.add(normal(phrase))
+    labels.add(normal(phrase.replace(/(?:卡片|组件|卡块)$/u,'')))
+    labels.add(normal(reference(phrase)))
+  }
+  if(view.nodes.some(n=>n.title&&labels.has(normal(n.title))))throw Error(unique)
   return address.slice(cue[0].length)
 }
 
@@ -533,7 +542,7 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
     return matches[0]!
   }
   const measurements = voice ? orderedDimensions(text) ?? text : text
-  const named = voice && namedDimensions(view,measurements,address=>literalSizeCard(view,address),dimension)
+  const named = voice && namedDimensions(view,measurements,address=>literalSizeCard(view,spokenProperty(view,address)),dimension)
   if (named) return {op:'update',...named}
   const group=sharedGeometry(view,measurements,resolve,dimension)
   if(group)return {op:'dimensions',...group}

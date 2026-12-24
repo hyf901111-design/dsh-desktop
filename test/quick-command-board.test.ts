@@ -33,6 +33,35 @@ it('keeps the entire board address and value after a spoken attention cue',async
   expect(model).not.toHaveBeenCalled()
 })
 
+it('keeps an addressed card and both dimensions intact after an attention cue',async()=>{
+  const {board,run,model}=setup()
+  const before=structuredClone(board.state.artifacts)
+  const pair='哎，赶快把门店客流那个卡片的高度设为210，宽度改到320吧！'
+  await run(pair,'赶快把门店客流那个卡片的高度设为二百一十宽度改到三百二十吧')
+  expect(board.state.artifacts).toEqual(before.map(n=>n.id==='a'?{...n,width:320,height:210}:n))
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+  await run('啊对了，把退货原因那张卡片高度改到230像素呗！','哎对了把退货原因那张卡片高度改到二百三十像素呗')
+  expect(board.state.artifacts[1]).toMatchObject({height:230,title:'退货原因'})
+  expect(model).not.toHaveBeenCalled()
+})
+
+it('requires the literal card name and both amounts despite a spoken attention cue',async()=>{
+  const pair='诶，快把门店客流那张卡片宽改为310，高改到215'
+  const {board,run}=setup()
+  const before=structuredClone(board.state.artifacts)
+  for(const bad of [pair.replace('310','320'),pair.replace('门店客流','退货原因'),pair.replace('高','宽'),
+    pair.replace('215',''),pair+'吗',pair+'，等一下',pair.replace('诶','不对了'),pair.replace('诶','听我说')]){
+    await run(pair,bad).catch(()=>undefined)
+  }
+  await run(pair,pair,true).catch(()=>undefined)
+  expect(board.state.artifacts).toEqual(before)
+  for(const name of ['诶快把门店客流','快把门店客流','快把门店客流那张卡片','诶快把门店客流那张','门店客流那张','门店客流那张卡片','把门店客流']){
+    board.state.artifacts[1]!.title=name
+    await run(pair).catch(()=>undefined)
+    expect(board.calls.filter(c=>c.method==='apply'),name).toHaveLength(0)
+  }
+})
+
 it('never drops negations, clauses or a competing literal card title as an attention cue',async()=>{
   const {board,run}=setup()
   board.state.artifacts[0]!.title='嘿把退货原因'
