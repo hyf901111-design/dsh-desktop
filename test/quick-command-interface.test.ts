@@ -1052,6 +1052,29 @@ it('requires a literal witness for each word of a jointly verified pair of publi
     expect(await state()).toMatchObject({violations:[]})
   }finally{await page.close()}
 })
+it('keeps literal task filters out of the named switch path when recognition joins both clauses',async()=>{
+  const {page,run,get,state}=await fixture()
+  try {
+    const joined='麻烦把任务类型直接设为全局任务状态直接改成已开启'
+    const paused='把类型调整为组件任务任务状态直接改成已暂停'
+    for (const [device,hosted,expected] of [
+      [joined,joined,{status:'enabled',type:'global'}],
+      [paused,paused.replace('任务任务','任务，任务')+'。',{status:'paused',type:'component'}],
+      ['任务状态先设为已开启','任务状态先设为已开启',{status:'enabled',type:'component'}],
+    ] as const) {
+      await run(hosted,device)
+      expect((await get({})).selected).toMatchObject(expected)
+    }
+    for(const [a,b] of [
+      [joined,paused], [joined,joined.replace('已开启','已暂停')], [joined+'但先别执行',joined],
+      ['麻烦把晨报的任务状态改成已暂停',paused],[paused,'把晨报状态改成已暂停'],
+    ] as const) {
+      await run(a,b).catch(()=>{})
+      expect((await get({})).selected).toMatchObject({status:'enabled',type:'component'})
+    }
+    expect(await state()).toMatchObject({violations:[]})
+  } finally {await page.close()}
+})
 it('applies every named task selector with a spoken modifier, including all, or leaves both alone',async()=>{
   const {page,run,get,state}=await fixture()
   try{
