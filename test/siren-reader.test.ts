@@ -608,6 +608,30 @@ describe('Siren early choice boundary', () => {
       expect(await decision).toBe(false)
     }
   })
+  it('holds an unfinished selector role until a preview names the same role and a literal public option',async()=>{
+    for (const [prefix,final] of [
+      ['把标签页','把标签改成经验记忆'],['赶紧把标签页','赶紧把标签切到文件资料'],
+      ['请在标签页','请在标签里选中文件资料'],['在标签页','在标签页里点已暂停']
+    ] as const){
+      const short=prefix.slice(0,-2), role=prefix.slice(0,-1)
+      const other=final.replace(/文件资料|经验记忆|已暂停/u,s=>s==='文件资料'?'经验记忆':'文件资料')
+      for(const [steps,peer,cloud,ok] of [
+        [[short,role,final],final,role,true],[[role,final],final,final,true],
+        [[short,role],final,final,false],[[short,final.slice(0,-1)],final,final,false],
+        [[short,final],other,final,false],[[short,other,final],final,final,false],
+        [[short,role+'不要',final],final,final,false],[[role+'先别',role,final],final,final,false],
+        [[short,final],final,other,false],[[short,role+'里搜报表',final],final,final,false],
+      ] as const){
+        const turn=new ChoiceAudio()
+        const reader={ready:true,decode:vi.fn(async()=>peer),prepare:vi.fn(),dispose:vi.fn()}
+        turn.push(Buffer.alloc(8200),8200)
+        turn.observe('local',prefix)
+        for(const part of steps)turn.observe('local',part)
+        turn.observe('remote',cloud)
+        expect(await turn.confirm(reader,final,final,live),steps.join('/')).toBe(ok)
+      }
+    }
+  })
   it('reinstates the exact public name only after a full preview restores both lost syllables',async()=>{
     for (const [before,shorter,final,expected] of [
       ['然后选中经验记忆','然后选中经验','然后选中经验记忆标签页',true],

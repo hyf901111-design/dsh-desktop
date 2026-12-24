@@ -1,13 +1,18 @@
 import { interfaceFields } from '../../shared/command-interface'
 import { fixedNavigationPhrase } from '../../shared/spoken-navigation'
 import { literalFilter } from './interface-form'
+import { controlIntent } from './interface-activation'
 
 // A correction is one complete request for two different labels on the
 // same fixed selector. Never execute a substring following a negation.
 const sections = { scheduled: 'status', integrations: 'category', knowledge: 'library' } as const
 const labels = new Map<string, { page: string; value: string }>()
+const publicNames = new Map<string, string>()
 for (const [page, field] of Object.entries(sections)) {
-  for (const value of Object.values(interfaceFields[field])) labels.set(value.toLowerCase(), { page, value })
+  for (const [id, value] of Object.entries(interfaceFields[field])) {
+    labels.set(value.toLowerCase(), { page, value })
+    publicNames.set(field + '.' + id, value.toLowerCase())
+  }
 }
 
 // Speech can emit overlapping fragments in an intermediate hypothesis
@@ -64,8 +69,15 @@ export function overlappingFilter(previous: string, partial: string) {
 const tap = new RegExp(lead + '(?:点击|点按|选择|选中|点|选)一下$', 'u')
 const pane = new RegExp(lead + '(?:展开|显示|打开|隐藏|折叠|收起)一下$', 'u')
 const echoStart = new RegExp(lead + '(?:切换到(切换?)|打开(打开)|帮我(帮)|给我(给)|替我(替))$', 'u')
+// 标签 and 标签页 can both be a role before the verb or target.
+// Preserve the entire role stem. Never cut a page suffix from an
+// already actionable name, e.g. 已完成标签页.
+const tabRole = new RegExp(lead + '(?:来|赶紧|快)?(?:把|将|在)标签$', 'u')
 export function overlappingRequest(previous: string, partial: string) {
   if (!previous) return
+  if (previous.endsWith('标签页') && previous.startsWith(partial) &&
+      previous.length - partial.length >= 1 && previous.length - partial.length <= 2 &&
+      tabRole.test(previous.slice(0,-1))) return previous.slice(0,-1)
   if (previous === partial + '下' && (tap.test(previous) || pane.test(previous))) return previous
   if (partial.endsWith('下一')) {
     const stem = partial.slice(0,-1)
@@ -78,6 +90,12 @@ export function overlappingRequest(previous: string, partial: string) {
 }
 export function restoredRequest(stem: string, partial: string) {
   if (!partial.startsWith(stem)) return false
+  if (tabRole.test(stem)) {
+    const option = controlIntent(partial)
+    if (!option || !('names' in option) || option.area !== 'center' || option.names.length !== 1) return false
+    const label = publicNames.get(option.names[0]!)
+    return !!label && partial.slice(stem.length).toLowerCase().includes(label)
+  }
   if (assignStart.test(stem) || assignLead.test(stem)) {
     const restored = literalFilter(partial)
     return restored?.field === 'status' || restored?.field === 'type'
