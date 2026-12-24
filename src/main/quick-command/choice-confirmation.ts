@@ -172,11 +172,32 @@ function endpoints(text: string) {
   }
   return fromPage.exec(words)
 }
+// A polite question followed by a separate imperative is still a
+// request. Require the complete wording twice. The question alone,
+// another destination, or a question about the timing is insufficient.
+const askThenGo = new RegExp('^(?:你|您)?(?:能否|能不能|可不可以|能|可以)?' +
+  '(?:(?:麻烦你?|请你?|帮我|带我|替我|给我|帮忙)[，,]?){1,3}' +
+  '(?:去|到|进|进入|打开|点开|前往|切换?到|转到|回到)(' + publicPageName +
+  ')(?:[这那]一?页|页面)?(?:看看|看一下)?[，,]?(?:好|可以|行)?[吗么][？?。]?[，,]?' +
+  '(?:现在就|立刻|马上)(?:去|过去|进去|切过去)[。!！]?$', 'u')
+function reiteratedPage(text: string) {
+  if (text.length > 48 || /[\r\n]/u.test(text) || !/[吗么]/u.test(text)) return
+  const compact = text.replace(/ /gu,'')
+  const target = askThenGo.exec(compact)?.[1]
+  if (target) return {target, wording:compact.replace(/[，,？?。!！]/gu,'')}
+}
 export function pageReview(text: string) {
-  return !!pageVerbReview(text) || !!endpoints(text)
+  return !!pageVerbReview(text) || !!endpoints(text) || !!reiteratedPage(text)
 }
 
 export function samePageRequest(local: string, hosted: string, mode?: string) {
+  const left = reiteratedPage(local), right = reiteratedPage(hosted)
+  if (left || right) {
+    if (!left || !right || left.wording !== right.wording) return
+    const route = fixedNavigation('打开' + left.target)
+    if (route && typeof route.target === 'string') return {route, exact:hosted}
+    return
+  }
   const a = endpoints(local), b = endpoints(hosted)
   if (a || b) {
     if (!a || !b || a[1] !== b[1] || a[2] !== b[2]) return
