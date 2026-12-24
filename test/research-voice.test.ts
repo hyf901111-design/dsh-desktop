@@ -2153,6 +2153,41 @@ describe('Siren choice corroboration', () => {
     expect(f.run).not.toHaveBeenCalled()
   })
 
+  it.each(['silence','stop','moved','continue'])('checks the same rail again after a measured pause (%s)',async scenario=>{
+    const text = '先打开左侧的笔记'
+    let version = 9
+    const {f,run,reader,control,editor} = pairedCapture(async()=>text,()=>version)
+    try {
+      startPhrase(f,text)
+      const first=f.turns[0]!
+      first.receive({type:'partial',text})
+      f.emit({type:'command-end',commandPcm:Buffer.alloc(3200,2)})
+      await vi.waitFor(()=>expect(first.finished).toBe(true))
+      vi.useFakeTimers()
+      f.emit({type:'state',state:'transcribing'})
+      f.emit({type:'utterance',text,continuationMs:300})
+      await vi.advanceTimersByTimeAsync(240)
+      expect(reader.decode).toHaveBeenCalledOnce()
+      expect(first.signal.aborted).toBe(true)
+      expect(run).not.toHaveBeenCalled()
+      if (scenario==='moved') version++
+      if (scenario==='stop') {
+        f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,1)})
+        await vi.advanceTimersByTimeAsync(400)
+        expect(run).not.toHaveBeenCalled()
+        f.emit({type:'partial',text:'算了不用了'})
+      }
+      if (scenario==='continue') {
+        f.emit({type:'partial',text:'再打开'})
+        await vi.advanceTimersByTimeAsync(10)
+        expect(run).toHaveBeenCalledOnce()
+      }
+      await vi.advanceTimersByTimeAsync(400)
+      expect(run).toHaveBeenCalledTimes(['silence','continue'].includes(scenario)?1:0)
+      for(const op of [control,editor,f.run]) expect(op).not.toHaveBeenCalled()
+    } finally { f.panel.dispose(); vi.useRealTimers() }
+  })
+
   it.each(['stable','changed','missing','different'])('keeps spoken side navigation on a confirmed rail control (%s)', async variant=>{
     const text='请先打开左边的演示文稿'
     let version=variant==='missing'?undefined:4

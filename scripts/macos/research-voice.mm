@@ -575,19 +575,36 @@ static bool FulfilledCanvasLimit(NSString *draft, NSString *final) {
 
 // These rules only adjust the endpoint. No text or UI action is
 // synthesized here. Both recognizers must still return their finals.
+static NSString *const NavigationPage = @"(?:工作首页|首页|笔记|电子表格|表格|演示文稿|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂|聊天)";
+
 static bool ClosedNavigation(NSString *words) {
   if (!words.length || words.length > 36) return false;
   // “把…打开” already has an object. An open-ended “打开” must retain
   // the usual long pause. Keep commas at the end and extra clauses out.
   static NSRegularExpression *const pattern = [] {
-    NSString *page = @"(?:工作首页|首页|笔记|电子表格|表格|演示文稿|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂|聊天)";
     NSString *pane = @"(?:[左右](?:侧边?栏|边栏)|右侧屏|底部面板)";
     NSString *action = @"(?:展开来?|打开|显示|折叠(?:起来)?|隐藏(?:起来)?|收起来?)";
     NSString *request = [NSString stringWithFormat:
         @"^(?:(?:请你?|帮我|给我|替我|劳驾|麻烦你?|顺手|帮忙|带我|我想|我要|先|再|(?:咱们?)?现在就?|接下来|然后|接着|马上|直接|赶紧|立刻|快点?)[，,]?){0,4}"
          "(?:(?:打开|点开|调出|进入?|去|到|转到|前往|切换?[到去回]|跳到|回到|返回到?)(?:一下)?%@(?:[这那]一?页|页面)?|"
          "(?:把|将)%@(?:打开|调出来)|%@(?:一下)?%@|(?:把|将)%@%@(?:一下)?)[吧呀啊呗]?[。！!]?$",
-        page, page, action, pane, pane, action];
+        NavigationPage, NavigationPage, action, pane, pane, action];
+    return [NSRegularExpression regularExpressionWithPattern:request options:0 error:nil];
+  }();
+  NSString *s = [words stringByReplacingOccurrencesOfString:@" " withString:@""];
+  return [pattern firstMatchInString:s options:0 range:NSMakeRange(0,s.length)] != nil;
+}
+
+// Keep left-rail location and page together. Only the final may ask
+// for remaining time. Never shorten the endpoint for a partial rail
+// name or turn it into an unqualified shortcut.
+static bool RailNavigation(NSString *words) {
+  if (words.length > 52 || ![words containsString:@"左"]) return false;
+  static NSRegularExpression *const pattern = [] {
+    NSString *request = [NSString stringWithFormat:
+        @"^(?:(?:好[的了]?|嗯|那|现在|接下来|然后|接着|再|先|就|请你?|麻烦你?|劳驾|替我|帮我|给我|顺手|帮忙|你|在客户端|客户端)[，,]?){0,6}"
+         "(?:打开|点开|切换?到|点击|轻点|点按|点)(?:一下|下)?[，,]?左(?:侧边?栏|边栏|侧|边)(?:上|里)?的?"
+         "(?:%@|主页|演示|图像)(?:的?(?:入口|按钮|图标))?(?:吧|谢谢)?[。.!！]?$",NavigationPage];
     return [NSRegularExpression regularExpressionWithPattern:request options:0 error:nil];
   }();
   NSString *s = [words stringByReplacingOccurrencesOfString:@" " withString:@""];
@@ -1901,10 +1918,15 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     // time to say “先别”. Keep listening and decoding immediately.
     // Credit both measured silence and time spent waiting for the final.
     // This hint cannot extend the recognition deadline or enable a route.
-    if (!conflict && !session.caution && session->segmentSpan > 0 && ClosedNavigation(text)) {
+    if (!conflict && !session.caution && session->segmentSpan > 0 && (ClosedNavigation(text) || RailNavigation(text))) {
       const double cadence = session->segmentSpan / std::max<NSUInteger>(1, ClauseWords(text).length);
-      const double rest = std::min(.68, 2.7 * cadence) - (Now() - session->segmentVoiceEnd);
-      if (rest > 0 && cadence >= .17)
+      // 先 can explicitly introduce a second clause even at a fast
+      // cadence. Cover a pause and the first hardware callback. Both
+      // branches still share the same 360 ms cap after the final.
+      const bool first = [text containsString:@"先"];
+      const double budget = first ? .76 : (cadence >= .17 ? std::min(.68, 2.7 * cadence) : 0);
+      const double rest = budget - (Now() - session->segmentVoiceEnd);
+      if (rest > 0)
         event.continuationMs = static_cast<unsigned>(1000 * std::min(.36, rest));
     }
     if (conflict && !session.continuation && session.questionReview && session.caution && !CommandCaution(text) &&
