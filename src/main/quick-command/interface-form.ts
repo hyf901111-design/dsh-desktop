@@ -587,6 +587,10 @@ export function literalFilter(raw: string): Cell | null | undefined {
   // Require both verbs in this turn. Never infer the field from a
   // previous “换一下” or treat a bare “我想选…” as an assignment.
   const hit = /^(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:就|先|直接)?(?:改[成为]|调整?[到成为]|换[为成到]|切换?[到成为]|设(?:置)?[为成]|选[中为成择]?|筛选?[成为到])([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
+    // Require an explicit selector location and a complete display request.
+    // A row or a report about the current selection is not a field setter.
+    ?? /^(?:在)?((?:任务)?类型|(?:任务)?状态)(?:[这那]一?栏|筛选[栏框]|[这那]边),?(?:(?:给我|帮我|替我)?(?:只看|只显示|筛出)|给我看)(\p{Script=Han}{2,5}?)的?$/u.exec(words)
+    ?? /^(分类|类别)(?:里[面头]?|中|内)的([a-zA-Z\p{Script=Han}]{2,5}?)(?:给我|帮我|替我)?(?:点开|选中|选上)$/u.exec(words)
     ?? /^(?:换(?:一?下|一?个)|调(?:整)?一?下|改一?下)(分类|类别|(?:任务)?类型|(?:任务)?状态),?(?:我想|我要|就|直接)?选[中择]?([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
     // ASR often removes the comma. Parse both verbs before a single
     // 挑 can mistake “选一下全部” for a five-character option name.

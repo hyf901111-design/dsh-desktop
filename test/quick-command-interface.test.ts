@@ -1243,6 +1243,29 @@ it('keeps a named dropdown on the task type and checks a missing qualifier again
     expect(await state()).toMatchObject({violations:[]})
   }finally{await page.close()}
 })
+it('applies a spoken option inside its stated public selector, preserving unrelated fields and rows',async()=>{
+  const {page,run,get,state,navigate}=await fixture()
+  try{
+    await run('类型这栏，给我看组件任务的','类型这栏给我看组件任务的')
+    await run('状态那一栏，给我看已开启的。','状态那一栏给我看已开启的')
+    expect((await get({})).selected).toMatchObject({type:'component',status:'enabled'})
+    for(const local of ['状态那一栏给我看已完成的','状态那一栏给我看已暂停的吗','不要在状态那一栏给我看已暂停的','他刚说状态那一栏给我看已暂停的','状态那一栏给我看已暂停的并启动','类型那一栏给我看已暂停的']){
+      await run('状态那一栏给我看已暂停的',local).catch(()=>{})
+      expect((await get({})).selected,local).toMatchObject({type:'component',status:'enabled'})
+    }
+    await navigate('integrations')
+    await run('帮我把分类里头的MCP点开吧，快点。','帮我把分类里头的 M C P 点开吧快点')
+    expect((await get({})).selected.category).toBe('mcp')
+    await run('把类别里面的应用给我点开','把类别里面的应用给我点开')
+    expect((await get({})).selected.category).toBe('apps')
+    for(const phrase of ['把分类里面的插件启用','把分类里头的插件点开，然后停用','把分类里头的全局任务点开','不要把分类里头的插件点开','把分类里的插件点开吗？']){
+      await run(phrase,phrase).catch(()=>{})
+      expect((await get({})).selected.category,phrase).toBe('apps')
+    }
+    expect(await state()).toMatchObject({violations:[]})
+  }finally{await page.close()}
+})
+
 it('binds a fronted choice to its stated field in the same breath without guessing a previous referent',async()=>{
   const {page,run,get,state}=await fixture()
   try {

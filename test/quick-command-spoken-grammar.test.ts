@@ -67,6 +67,21 @@ it('keeps movement and viewing attached to a known object', () => {
   ])
 })
 
+it('accepts opening directly to a named workspace without guessing places, titles or follow-ups',()=>{
+  for(const [page,target] of [['研究看板','research'],['插件中心','plugin'],['定时任务','scheduled'],['知识库','knowledge']]){
+    for(const ask of ['哎，现在给我','诶，直接','帮我','麻烦你再']){
+      const speech=ask+'开到'+page+'呗。'
+      expect.soft(targets(speech),speech).toEqual([target])
+    }
+    for(const frame of ['车开到','先别开到','听说开到','我刚才说开到','请问怎么开到']){
+      expect.soft(targets(frame+page)).toBeUndefined()
+    }
+  }
+  for(const speech of ['开到笔记','开到表格第三页','直接开到插件中心升级插件','开到图像工厂吗？','开到知识库站','把页面开到聊天里发给同事']){
+    expect.soft(targets(speech),speech).toBeUndefined()
+  }
+})
+
 it('requires an action and resolves all clauses including the last one', () => {
   for (const text of [
     '右面那条侧边栏', '右侧的面板，我刚才让你展开了吗', '别把下方那条工具栏收回去',
