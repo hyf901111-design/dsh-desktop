@@ -1,4 +1,5 @@
 import {getComponentSourceInfo} from '../scripts/lib/component-source-info.mjs'
+import {componentSnapshotDate} from '../scripts/lib/component-data-status.mjs'
 import {describe,it,expect,vi} from 'vitest'
 import {createComponentDataStatusStore,createComponentDataStatusMonitor,componentDataStatusView,componentDataStatusDefinitions,createPersonalChartViewSink,readPersonalChartView,patchComponentDataStatus} from '../scripts/lib/component-data-status.mjs'
 import {workbenchContentRevision} from '../packages/dsh-research-task-runtime/workbench-refresh.js'
@@ -12,6 +13,10 @@ import {createRoot} from 'react-dom/client'
 
 const row=(nodeId,lastSuccess=1000,extra={})=>({nodeId,status:'success',lastSuccess,enabled:true,intervalMinutes:1,...extra})
 describe('component refresh status',()=>{
+ it('uses reported periods separately from source revision and retrieval dates',()=>{
+  expect(componentSnapshotDate({asOf:'2016–2024 · 历史快照 · 来源更新 2026-12-16',range:''})).toBe('数据 2016–2024')
+  expect(componentSnapshotDate({asOf:'检索于 2026-12-24 15:27 UTC',range:''})).toBe('')
+ })
  const staticNode=data=>({id:'static',containerSpec:{type:'html',html:'<script id="sherlock-template-data" type="application/json">'+JSON.stringify({templateId:'market.table',version:'1',data})+'</script>'}})
  it('recognizes explicit parenthesized source filenames without treating commentary as a path',()=>{
   for(const label of ['附件T3（组织架构及负责人.docx） / 官网组织机构 / P25补充线索','附件 T3 (组织架构及负责人.docx) · 核查日期2026-11-05']){
@@ -88,7 +93,7 @@ describe('component refresh status',()=>{
   store.subscribe('s','a',changed)
   store.publish('s',[row('a',1000,{intervalMinutes:1440,requests:[{sourceName:'通联 DataYes MCP / call_api'},{sourceName:'通联 DataYes MCP / fund_holdings'}]})])
   const view=()=>componentDataStatusView(store.read('s','a'))
-  expect(view()).toMatchObject({source:'通联 DataYes',detail:'每 1440 分钟'})
+  expect(view()).toMatchObject({source:'通联 DataYes',detail:'每天'})
   expect(view().title).toContain('数据来源：通联 DataYes MCP / call_api')
   changed.mockClear()
   store.publish('s',[row('a',1000,{intervalMinutes:1440,sourceNames:['通联 DataYes MCP / call_api','通联 DataYes MCP / fund_holdings']})])

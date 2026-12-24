@@ -20,7 +20,8 @@ it('translates recently added component menu, refresh and source status copy',()
   ['修改音频网址','Edit audio URL'],['重新加载音源','Reload audio'],['打开原视频','Open original video'],
   ['重置页面大小','Reset page zoom'],['刷新行情与资讯','Refresh market data'],['已请求重新载入组件','Component reload requested'],
   ['刷新尚未完成，保留上次数据','Refresh pending; previous data retained'],['等待下一次更新','Waiting for next refresh'],
-  ['每 1 小时','Every 1 hour'],['每 5 分钟','Every 5 minutes'],['基于所选 1 个组件','Based on 1 selected component']
+  ['每 1 小时','Every 1 hour'],['每 5 分钟','Every 5 minutes'],['基于所选 1 个组件','Based on 1 selected component'],
+  ['每天','Daily'],['每小时','Hourly'],['首次取数','Initial data']
  ])expect(workbenchText(zh,'en')).toBe(en)
  expect(workbenchText(scopeError(),'en')).toContain('Regenerate this component')
  expect(workbenchText('用户中文新闻与分析原文','en')).toBe('用户中文新闻与分析原文')

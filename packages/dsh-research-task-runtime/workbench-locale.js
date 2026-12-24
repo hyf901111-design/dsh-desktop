@@ -234,7 +234,8 @@ export const WORKBENCH_ENGLISH={
  '编辑结果':'Edit result','复制完整结果':'Copy full result','修改音频网址':'Edit audio URL','重新加载音源':'Reload audio','打开原音频':'Open original audio','修改视频网址':'Edit video URL','重新载入视频':'Reload video','打开原视频':'Open original video','修改网址':'Edit URL','缩小10%':'Zoom out 10%','放大10%':'Zoom in 10%','重置页面大小':'Reset page zoom','配置指数':'Configure indices','刷新行情与资讯':'Refresh market data','新建事项':'New event',
  '当前新闻来源只有无主题条件的财经总流，不能用于本卡主题。请重新生成此组件，保留父需求的主题、实体及别名，定向检索并逐条核对相关新闻；本次未取得相关报道时明确缺失，不用全市场热门资讯替代。':'This news source provides an unfiltered financial feed and cannot serve this component’s topic. Regenerate this component using the original topic, entities and aliases to search and check related reports. If no relevant reports are found, show that they are unavailable instead of unrelated market headlines.',
  '该新闻组件需要按原主题定向检索，不能直接读取无主题的财经总流；请重试以恢复相关取数。':'This component needs a targeted news search for the original topic. Retry to restore relevant news instead of using an unfiltered financial feed.',
- '免费来源没有返回该组件所需的真实记录':'The public source returned no records required by this component'
+ '免费来源没有返回该组件所需的真实记录':'The public source returned no records required by this component',
+ '每天':'Daily','每小时':'Hourly','首次取数':'Initial data'
 }
 export function workbenchText(value,locale=typeof document==='undefined'?'zh':document.documentElement.dataset.odysseyLocale) {
  if(locale!=='en'||typeof value!=='string')return value

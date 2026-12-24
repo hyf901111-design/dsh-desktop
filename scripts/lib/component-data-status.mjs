@@ -41,9 +41,13 @@ export function componentSourceLabel(name){
  return /^tushare(?:\b|_)/i.test(label)?'Tushare':label
 }
 export function componentSnapshotDate(saved){
+ // A provider revision date can be years later than the observation window.
+ // Use the covered years for an annual archive, never the publication date.
+ const years=/^((?:19|20)\d{2})\s*[–—至~]\s*((?:19|20)\d{2})\s*·\s*历史快照/u.exec(saved.asOf)
+ if(years&&years[1]<=years[2])return '数据 '+years[1]+'–'+years[2]
  const dates=text=>[...text.matchAll(/\b(20\d{2})-?(\d{2})-?(\d{2})\b/g)].filter(m=>{
   const iso=m[1]+'-'+m[2]+'-'+m[3],date=new Date(iso+'T00:00:00Z')
-  return Number.isFinite(date.getTime())&&date.toISOString().startsWith(iso)&&!/(?:获取|刷新|保存|生成)[^·；。\n]*$/.test(text.slice(0,m.index))
+  return Number.isFinite(date.getTime())&&date.toISOString().startsWith(iso)&&!/(?:获取|刷新|检索|来源更新|保存|生成)[^·；。\n]*$/.test(text.slice(0,m.index))
  }).map(m=>m[1]+'-'+m[2]+'-'+m[3])
  const range=dates(saved.range),asOf=dates(saved.asOf)
  // Some saved templates store the entire period in asOf rather than range.
@@ -129,8 +133,14 @@ export function createComponentDataStatusMonitor({sessionId,bridge,store,isVisib
 export function componentDataStatusView(binding,completion=null,node=null){
  const saved=componentSavedProvenance(node),boundNames=componentDataSourceNames(binding),sourceNames=boundNames.length?boundNames:saved.names,source=[...new Set(sourceNames.map(componentSourceLabel))].join(' / ')||'来源未标注'
  const valid=binding?.lastSuccess&&Number.isFinite(new Date(binding.lastSuccess).getTime())
- const time=valid?'刷新 '+new Date(binding.lastSuccess).toLocaleTimeString('zh-CN',{hour12:false}):binding?'尚未刷新':componentSnapshotDate(saved)
- const frequency=binding?.intervalMinutes===1?'每分钟':binding?.intervalMinutes>0?'每 '+binding.intervalMinutes+' 分钟':'仅手动'
+ const snapshot=componentSnapshotDate(saved)
+ // Show the card's already delivered observation until a separate successful
+ // refresh occurs. A timestamp in saved HTML is not a refresh receipt.
+ const initial=binding?.enabled&&binding.intervalMinutes>0&&saved.names.length>0
+ const time=valid?'刷新 '+new Date(binding.lastSuccess).toLocaleTimeString('zh-CN',{hour12:false}):binding?
+  initial&&snapshot?snapshot:initial&&/^(?:检索于|获取) \d{4}-\d\d-\d\d/u.test(saved.asOf)?'首次取数':'尚未刷新':snapshot
+ const minutes=binding?.intervalMinutes
+ const frequency=minutes===1440?'每天':minutes===60?'每小时':minutes===1?'每分钟':minutes>0&&minutes%60===0?'每 '+minutes/60+' 小时':minutes>0?'每 '+minutes+' 分钟':'仅手动'
  const phase=binding?.status==='refreshing'?'refreshing':binding?.status==='error'?'error':completion===binding?.status&&['success','unchanged'].includes(completion)?completion:null
  const detail=!binding?'静态快照':phase==='refreshing'?'正在更新数据…':phase==='error'?'更新失败 · 保留上次数据':phase==='success'?'已更新':phase==='unchanged'?'已检查 · 数据无变化':binding.viewPaused?'离开看板已暂停':!binding.enabled&&binding.intervalMinutes>0?'已暂停':frequency
  const asOf=binding?.dataAsOf||saved.asOf
