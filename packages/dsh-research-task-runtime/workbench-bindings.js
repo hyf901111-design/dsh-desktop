@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import {readingGuidance, requestsWindow} from './workbench-composition.js'
+import {cleanComposition, readingGuidance, requestsWindow} from './workbench-composition.js'
 import {conditionIntent} from './workbench-condition-intent.js'
 import { namedFinancialIndices } from './financial-index-catalog.js'
 import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-catalog.js'
@@ -234,6 +234,8 @@ export function workbenchBindings(raw,observed,tool){
 // available for older plans, genuinely separate charts and manual edits.
 export function planningBindings(raw){
  const result=planningOptions(raw)
+ if(result.views.length===1&&interactiveSources.has(result.views[0].id)&&separateReadings(raw)&&!conditionIntent(result.views[0].publicData,raw))
+  result.views=[{...result.views[0],separate:true}]
  if(!requestsWindow(raw)||!result.views.some(v=>
    ['met-hourly','ecb-cny-comparison','world-bank-trend','world-bank-gap','index-monthly-returns'].includes(v.publicData?.profile)))return result
  const range='时间序列的研读视图可拖选任意时段，区间内的差值、极值、排名和条件命中一起变化。保留数据原口径和全部原数。按需在同一张图内组合已有视角，不再单独生成控制器。'
@@ -335,6 +337,115 @@ export function continuePublicBindings(raw,reads,observed){
  return result
 }
 
+// The planner sometimes describes a single interactive source as a list of
+// panels (e.g. distribution, selected event, raw rows). Keep the operations
+// together so each can inspect the same selection and the same data vintage.
+// Ordinary content, source overrides, tabs and links cannot be folded.
+const interactiveSources=new Set(['github-repositories','npm-downloads','usgs-earthquakes','met-hourly'])
+const explicitCards=/(?:分开|分成|分别|各[做放给]|单独|独立|各自|左[边侧]|右[边侧]|分[栏页屏]).{0,10}(?:图|表|面板|卡|组件|视图|窗[格口])|(?:[两二三四五六七八九十2-9]\s*(?:张.{0,6}(?:卡|图|表)|个\s*(?:卡|图|表|组件|面板|视图)|块面板|幅图))|(?:分开|单独|独立)(?:看|放|展示|呈现)|\b(?:separate|distinct|individual)\s+(?:cards|panels|widgets)\b/iu
+const separateReadings=text=>typeof text==='string'&&text.split(/[。；，,;\n]/u).some(clause=>
+ explicitCards.test(clause)&&!/(?:不[要用想必]|无需|不需要|禁止|别再?|避免|不用再).{0,10}(?:分别|分[开成]|单独|独立|[两二三四五六七八九十2-9]\s*[张个块幅栏组])/u.test(clause))
+// Only different operations on a user-requested set of separate panels
+// can repeat a binding. Identical layouts, unsupported operations and
+// different column orders for the same view are not distinct requests.
+function separatePanels(panels,menu,raw){
+ if(panels.length<2||panels.length>6||!separateReadings(raw))return false
+ const id=panels[0]?.binding
+ const view=menu.find(v=>v.id===id&&v.publicData?.profile===id)
+ if(!view||!interactiveSources.has(id)||!panels.every(p=>p?.binding===id&&p.prompt===undefined)||
+    conditionIntent(view.publicData,raw))return false
+ const allowed={
+  'met-hourly':['trace','heat','pair','focus','slope','turn','shift','series','rank'],
+  'github-repositories':['rank','series','inspect','matrix','scatter','offset','bins'],
+  'usgs-earthquakes':['rank','series','inspect','matrix','scatter','bins','offset'],
+  'npm-downloads':['rank','series','offset','bins','inspect']
+ }[id]
+ const seen=new Set()
+ for(const panel of panels){
+  const rows=cleanComposition(panel.compose)
+  if(!rows)return false
+  const parts=rows.flatMap(line=>line.split(' | ').map(t=>t.split(':')[0]))
+  if(!parts.every(p=>allowed.includes(p))||parts.some(key=>seen.has(key)))return false
+  parts.forEach(k=>seen.add(k))
+ }
+ return true
+}
+const basicKeys=['binding','type','title','prompt','layout','size','compose']
+const overall=(text,n)=>typeof text==='string'&&text.trim()&&text.length<=n
+const nativePart=/^(?:table|original|raw|chart)$/iu
+
+// Tolerate a reference to the built-in original view alongside real
+// operations, or a space in place of the column separator. Never evaluate
+// strings, introduce values or carry an unknown opcode into an artifact.
+function bindingRows(lines){
+ if(!Array.isArray(lines)||!lines.length||lines.length>4||lines.some(s=>typeof s!=='string'||s.length>96))return
+ const result=[]
+ for(const line of lines){
+  let parts=line.trim().split(/\s*\|\s*/u)
+  if(parts.length===1&&!/^(?:matrix|series|rank)(?:[\s:：]|$)/iu.test(parts[0]))
+   parts=parts[0].split(/\s+/u)
+  if(parts.length>2||parts.some(t=>!t))return
+  const row=parts.filter(t=>!nativePart.test(t)).join(' | ')
+  if(row)result.push(row)
+ }
+ return result.length?cleanComposition(result):[]
+}
+
+function readingPanels(args,menu,raw){
+ const {panels}=args
+ const id=panels[0]?.binding
+ const folded=panels.length>1
+ if(!id||!interactiveSources.has(id)||!menu.some(v=>v.id===id&&v.publicData?.profile===id)||
+    panels.some(p=>p?.binding!==id)||panels.length>6||
+    folded&&(args.links!==undefined||args.tabs!==undefined||args.sharedDatasets!==undefined||
+     separateReadings(raw)||!overall(args.title,80)))return panels
+ const seen=new Map(),rows=[],titles=new Set()
+ let original=false
+ for(const p of panels){
+  if(!overall(p.title,80)||titles.has(p.title.trim())||Object.keys(p).some(k=>!basicKeys.includes(k)&&k!=='variant')||
+    p.prompt!==undefined||p.type!==undefined&&!['market','table','chart','kpi','view'].includes(p.type)||
+    p.layout!==undefined&&!['wide','standard'].includes(p.layout)||
+    p.size!==undefined&&!['wide','large','medium','small'].includes(p.size)||
+    p.variant!==undefined&&!['metrics','table'].includes(p.variant))return panels
+  titles.add(p.title.trim())
+  let lines=p.compose===undefined?undefined:bindingRows(p.compose)
+  if(p.compose!==undefined&&!lines)return panels
+  if(!lines&&p.variant==='metrics')lines=[id==='usgs-earthquakes'||id==='github-repositories'?'inspect':'lead']
+  if(!lines&&(p.variant==='table'||p.type==='table'))lines=[]
+  if(!lines)return panels
+  if(!lines.length){
+   if(original)return panels
+   original=true
+   continue
+  }
+  let added=false
+  for(const line of lines){
+   const next=[]
+   for(const word of line.split(' | ')){
+    const key=word.split(':')[0]
+    if(seen.has(key)){
+     if(seen.get(key)!==word)return panels
+     continue
+    }
+    seen.set(key,word)
+    next.push(word)
+    added=true
+   }
+   if(next.length)rows.push(next.join(' | '))
+  }
+  // A distribution can already switch measure on the same records.
+  if(!added&&!(p.variant==='table'||p.compose?.some(s=>/\btable\b/iu.test(s)))&&
+    !(lines.length===1&&lines[0]==='bins'&&['usgs-earthquakes','github-repositories'].includes(id)&&seen.size>1))return panels
+ }
+ const compose=cleanComposition(rows)
+ if(!compose)return panels
+ if(!folded){
+  const {variant,...rest}=panels[0]
+  return [{...rest,compose}]
+ }
+ return [{binding:id,title:args.title.trim(),type:'market',layout:'wide',size:'large',compose}]
+}
+
 export function expandWorkbenchBindings(args,raw,observed,tool){
  if(!Array.isArray(args?.panels)||!args.panels.some(p=>p?.binding!==undefined))return args
  if(args.dataMode && args.dataMode!=='source' || args.preset!==undefined || args.generationMode==='deferred')
@@ -344,14 +455,15 @@ export function expandWorkbenchBindings(args,raw,observed,tool){
  // present in the user's request. Leave intentional entity examples intact.
  const plainTitle=t=>typeof t==='string'&&raw.includes('&')&&!raw.includes('&amp;')?t.replaceAll('&amp;','&'):t
  const ids=new Set()
- const panels=args.panels.map(p=>{
+ const separate=separatePanels(args.panels,menu,raw)
+ const panels=readingPanels(args,menu,raw).map(p=>{
   if(p?.binding===undefined)return p
   const item=menu.find(v=>v.id===p.binding)
   if(!item)throw Error('本轮没有该来源绑定。保留原需求，请使用普通面板配置。')
-  if(ids.has(item.id))throw Error('同一来源视图已在本轮使用。请合并重复卡，独立视图请按需要另行配置。')
+  if(!separate&&ids.has(item.id))throw Error('本次规划未受理，尚未创建任何卡片。请合并重复的 '+item.id+'，同一编号只留一个 panel，各角度放进其 compose，原表已内置。重新提交完整规划。')
   ids.add(item.id)
-  if(Object.keys(p).some(key=>!['binding','type','title','prompt','layout','size','compose'].includes(key)))
-   throw Error('已选择来源绑定，保留该卡的 binding、type、title 和布局即可。自定义内容或取数配置请移除 binding。')
+  if(Object.keys(p).some(key=>!basicKeys.includes(key)))
+   throw Error('本次规划未受理，尚未创建任何卡片。只保留 binding、type、title 及可选的 compose、layout、size。自定义内容或取数配置请移除 binding。')
   if(typeof p.title!=='string'||!p.title.trim())throw Error('请选择能说明该来源用途的卡片标题。')
   const {binding,title,prompt,type,...layout}=p
   const label=plainTitle(title)
@@ -386,14 +498,19 @@ function compactSchema(schema){
 }
 
 export function bindingPlanningContext(request,tools,views,note=''){
+ const separate=views.length===1&&views[0].separate===true
+ const identity=separate?'用户要求分卡，同一个编号可按指定数量重复，每张卡使用不同的 compose 操作。':'每个 binding 编号只能出现一次。'
  const offer=views.map(v=>v.id+' ('+v.type+') '+v.description+
   (v.library?.options?.refreshEnabled?' · 看板可见时按分钟检查':'')).join('\n')
  const guidance=!views.length?note:[
   '以下是本轮宿主可以直接取数和渲染的独立视图。仅按用户指定的对象、期间、口径、来源和交互选择，省略重复视图。',
   offer,
   note,
-  '匹配时用一句话说明看什么，同步调用 research_workbench_create，一次填写纯文本 title 与完整 panels。已适配的面板使用 {binding:上面的编号,type:括号内类型,title:简短标题}，按问题设计 compose，必要时加 layout 或 size。不要附加 prompt、note 或数据。无需预查行情。',
-  readingGuidance(views),
+  '若覆盖所需数据，先用简短一句话说明首屏用途，同步调用 research_workbench_create。'+identity+'绑定卡仅填 binding、type、title，可选 compose、layout、size；不填 variant、prompt、note 或数据。无需预查行情。',
+  !separate&&views.length===1&&interactiveSources.has(views[0].id)?
+   '本轮 '+views[0].id+' 已经是一个完整交互组件。直接提交 title 和一个 panel（binding="'+views[0].id+'"，type="market"，title 写具体研究对象）。同一份记录的详情、排序、比较、筛选和原表在一个 panel 内完成。'+(note.includes('省略 compose')?'':'按需在此 panel 内选配 compose。'):
+   '一次提交工作台 title 与完整 panels，按用途选择需要的编号和构图。',
+  !note.includes('省略 compose')&&readingGuidance(views),
   '卡片自带来源、时点、口径和实际更新状态。除非用户要求，不另加来源说明、使用指南或刷新说明卡。不要在静态文字里写入动态数值、刷新结果或下次时间。日线区间与检查频率是两件事。若需另附正文用 content:{title,body}。',
   '优先让首屏回答主要问题，跨时间看趋势，横向差异看比较，核账留明细，按要求分组或用 tabs。报价、走势和历史分别标明时段，区分最新发布和实时。不要宣称已取得尚未返回的数据。',
   '未覆盖的视图保留全部要求，使用常规来源工具与面板配置，省略 binding。不得用部分匹配替代其他标的、时间范围、指定的图形或数据源。'
@@ -403,7 +520,7 @@ export function bindingPlanningContext(request,tools,views,note=''){
    if(tool.name!=='research_workbench_create')return tool
    const parameters=compactSchema(tool.parameters)
    const panel=parameters?.properties?.panels?.items?.properties
-   if(panel&&views.length)panel.binding={type:'string',enum:views.map(v=>v.id),description:'当前任务可直接取数的视图编号，仅当覆盖所需口径时填写。'}
+   if(panel&&views.length)panel.binding={type:'string',enum:views.map(v=>v.id),description:'本轮宿主取数视图编号。'+identity}
    return {...tool,parameters,description:'按本轮要求创建工作台。提交 title 与完整 panels，支持宿主来源绑定和普通面板混合。'}
   })}
 }

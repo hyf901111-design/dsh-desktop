@@ -169,6 +169,52 @@ it('separates an ISSN feed, a closed publication year and general literature sea
   expect(ids(articles.replace('0885-2308','0885-2308、0378-4371'))).toEqual([])
 })
 
+it('collects complementary lenses from a single observed source without changing the data request',()=>{
+ const originalRequest='用 USGS 最近 24 小时全球 4.5 级及以上地震做工作台，最多 50 条。想看最大事件、发生在哪、震级和深度分布，点进原始事件页。每 30 分钟更新。'
+ const binding='usgs-earthquakes'
+ const panels=[
+  {binding,type:'market',title:'最大事件',variant:'metrics'},
+  {binding,type:'chart',title:'震级和深度',compose:['bins | scatter']},
+  {binding,type:'table',title:'事件明细',variant:'table',compose:['table | inspect']},
+ ]
+ const args={requestId:'events',title:'全球地震记录',originalRequest,panels}
+ const before=structuredClone(args)
+ const plan=validateWorkbench(expandWorkbenchBindings(args,originalRequest))
+ expect(args).toEqual(before)
+ expect(plan.panels).toHaveLength(1)
+ const [one]=plan.panels
+ expect(one.publicData).toEqual(workbenchBindings(originalRequest)[0].publicData)
+ expect(one.compose).toEqual(['inspect','bins | scatter'])
+ expect(panelComposition(one,originalRequest,plan.panels).rows).toEqual(one.compose)
+ const {views,note}=planningBindings(originalRequest)
+ const {system}=bindingPlanningContext({},[],views,note)
+ expect(system).toContain('一个 panel')
+ for(const extra of [{links:[]},{tabs:[]},{sharedDatasets:[]},{dataMode:'simulated'}])
+  expect(()=>expandWorkbenchBindings({...args,...extra},originalRequest)).toThrow()
+ for(const other of [{variant:'raw-html'},{content:{title:'地点'}},{sourceView:{}},{refresh:true},{publicData:{}},
+   {compose:['scatter | fetch']},{compose:['rank: url']},{compose:['rank | inspect | table']}]){
+  const changed=panels.map((p,i)=>i===1?{...p,...other}:p)
+  expect(()=>expandWorkbenchBindings({...args,panels:changed},originalRequest)).toThrow()
+ }
+})
+
+it('respects separately requested cards with distinct operations and blocks copies',()=>{
+ const raw='用 npm 对照 @observablehq/plot 和 vega-lite 的近七天下载次数，每日更新。分成两张卡分别看排名和差值'
+ const {views,note}=planningBindings(raw)
+ const binding='npm-downloads'
+ const panels=[
+  {binding,type:'market',title:'同周下载排名',compose:['rank: name bar value']},
+  {binding,type:'market',title:'与选择对象的差距',compose:['offset']},
+ ]
+ const args={requestId:'totals',title:'工具包下载次数',panels,originalRequest:raw}
+ const got=validateWorkbench(expandWorkbenchBindings(args,raw)).panels
+ expect(got.map(p=>p.compose)).toEqual(panels.map(p=>p.compose))
+ expect(bindingPlanningContext({},[],views,note).system).toContain('分卡')
+ expect(()=>expandWorkbenchBindings({...args,panels:[panels[0],{...panels[1],compose:['rank']}]},raw)).toThrow(/重复/)
+ const together=raw.replace('分成','不要分成')
+ expect(expandWorkbenchBindings(args,together).panels).toHaveLength(1)
+})
+
 it('does not accept stale, duplicate or contradictory shortcuts',()=>{
   const request='日常看沪深300实时行情'
   const p={title:'行情',type:'financial-widget',binding:'indices'}
