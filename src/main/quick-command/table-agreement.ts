@@ -163,13 +163,15 @@ function joinedCell(input: Extract<TableRequest,{kind:'numbers'}>, names: Names)
   const address = change.target
   const rows = names.records.filter(name=>name.length >= 2 && address.startsWith(name))
   const fields = names.measures.filter(name=>name.length >= 2 && address.endsWith(name))
-  if (rows.length !== 1 || fields.length !== 1 || rows[0]! + fields[0]! !== address) return
+  const join = address.includes('的') ? '的' : ''
+  if (rows.length !== 1 || fields.length !== 1 || rows[0]! + join + fields[0]! !== address) return
   const row = rows[0]!, field = fields[0]!
   const labels = [...names.records,...names.measures,names.category ?? ''].filter(Boolean)
   const heard = input.joined.intro + address + input.joined.verb
   const rowKey = recordKey(row), fieldKey = recordKey(field)
   if (!rowKey || !fieldKey || labels.length > 512) return
-  const sound = rowKey + ' ' + fieldKey
+  const sound = join ? recordKey(address) : rowKey + ' ' + fieldKey
+  if (!sound) return
   for (const word of labels) {
     if (word === row || word === field || word.length < 2 || word.length > address.length) continue
     const key = recordKey(word)

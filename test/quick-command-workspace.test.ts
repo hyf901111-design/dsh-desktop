@@ -6183,6 +6183,29 @@ it.each([false, true])('checks a spoken change against its stated final value, r
   expect(await f.say('东区的人数现在是多少')).toContain('90')
 })
 
+it.each([false,true])('verifies both sides of a cell replacement after a spoken acknowledgement, transpose %s', async rotated=>{
+  const table=[['分站','入库量','出库量'],['江东',85,22],['山前',11,42]]
+  const f=spokenMatrix(table,rotated)
+  const a='好，把江东的入库量设为一百五十二。', b='好把江东的入库量设为152'
+  await f.say(a,b)
+  await f.say('好的，帮我将山前的出库量改成73。','好的帮我将山前的出库量改成七十三')
+  expect(await f.say('江东的入库量是多少')).toContain('152')
+  expect(await f.say('山前的出库量是多少')).toContain('73')
+  expect(await f.say('江东的出库量是多少')).toContain('22')
+  expect(await f.say('山前的入库量是多少')).toContain('11')
+  const before=f.snapshot()
+  for(const other of ['如果'+b,'刚才说'+b,b+'先别动',b+'对吗',b+'再加三',b.replace('152','153'),
+    b.replace('江东','山前'),b.replace('设为','加上'),b.replace('入库','出库'),b.replace('的','')])
+    await expect(f.say(a,other),other).rejects.toThrow()
+  await expect(f.runner.run({text:a,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  for(const competitor of ['好把江东','把江东','江东的入库量','江冬']){
+    const other=spokenMatrix([...table,[competitor,4,7]],rotated),old=other.snapshot()
+    await expect(other.say(a,b),competitor).rejects.toThrow()
+    expect(other.snapshot()).toEqual(old)
+  }
+})
+
 it.each([false,true])('binds a joined cell name only at a unique literal row and field boundary, transpose %s', async rotated=>{
   const rows=[['库区','发货量','进货量'],['海岛',25,85],['云谷',27,95]]
   const f=spokenMatrix(rows,rotated)
