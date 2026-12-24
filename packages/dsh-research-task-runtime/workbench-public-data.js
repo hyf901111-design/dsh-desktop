@@ -4,7 +4,7 @@ import {financialCryptoIntervals,findFinancialCryptoSymbol} from './financial-cr
 import {generalNewsScope,NEWS_CAPACITY_MARKER,NEWS_DISPLAY_INSTRUCTION} from './news-source-scope.js'
 import {normalizeCryptoTickerResult} from './crypto-source-results.js'
 import {NEWS_QUERY_MARKER} from './news-query-coverage.js'
-import { materializeEcbCrossRate } from './observed-ecb-cross-rate.js'
+import { ECB_CNY_WINDOWS, materializeEcbCrossRate } from './observed-ecb-cross-rate.js'
 import { acceptArtifactOutput } from './artifact-output.js'
 
 // These recipes describe the bundled adapter's schema, never model-authored
@@ -16,6 +16,8 @@ export const PUBLIC_DATA_PROFILES = Object.freeze({
   'price-volume': { type: 'market', variant: 'price-volume', sources: ['kraken-candles', 'tencent-history'] },
   candlestick: { type: 'market', variant: 'candlestick', sources: ['tencent-history'] },
   'ecb-usd-cny': { type: 'chart', variant: 'line', sources: ['ecb-fx'] },
+  'ecb-cny-comparison': { type:'chart', variant:'line', sources:['ecb-fx'], ecbView:'comparison' },
+  'ecb-cny-summary': { type:'kpi', sources:['ecb-fx'], ecbView:'summary' },
   news: { type: 'news', sources: ['sina-news'] }
 })
 const object = v => v && typeof v === 'object' && !Array.isArray(v)
@@ -30,15 +32,17 @@ export function validatePublicDataPanel(value, type, { strictParameters = false 
     const hint = sources.length === 1 ? ({'kraken-ticker':'crypto-metrics','kraken-candles':'price-volume','sina-news':'news'})[sources[0]] : undefined
     throw Error(`缺少 publicData.profile；必须将${hint ? ` "profile":"${hint}" ` : '实际模板 profile '}写入 publicData 对象，写在 prompt 中不生效。保留原标的、请求及面板范围，只补齐此字段后重试，无需改交易对或查询来源目录。`)
   }
-  const profile = object(value) && PUBLIC_DATA_PROFILES[value.profile]
-  if (!profile || profile.type !== type || Object.keys(value).some(k => !['profile', 'requests', 'intervalMinutes', 'layoutProfile'].includes(k))) throw Error('免费源组件类型或参数无效')
+  const profile = object(value) && typeof value.profile==='string' && Object.hasOwn(PUBLIC_DATA_PROFILES,value.profile) && PUBLIC_DATA_PROFILES[value.profile]
+  if (!profile || profile.type !== type || Object.keys(value).some(k => !['profile', 'requests', 'intervalMinutes', 'layoutProfile'].includes(k) && !(k==='window' && profile.ecbView))) throw Error('免费源组件类型或参数无效')
   if (value.layoutProfile !== undefined && (value.layoutProfile !== 'openterminal' || !['quotes-table', 'price-volume', 'news'].includes(value.profile))) throw Error(`publicData.layoutProfile 不支持 ${value.profile}；仅 quotes-table、price-volume、news 可设 openterminal。保留 profile、原请求和 panel.layout，只移除此不兼容的 layoutProfile，不改数据范围。`)
-  const ecb = value.profile === 'ecb-usd-cny'
+  const ecb = value.profile === 'ecb-usd-cny' || !!profile.ecbView
+  const window = profile.ecbView ? (value.window===undefined?'1m':value.window) : undefined
+  if (profile.ecbView && (typeof window!=='string' || !Object.hasOwn(ECB_CNY_WINDOWS,window))) throw Error('汇率日历窗口只支持 7d、14d、30d、1m、60d、2m')
   const intervalMinutes = value.intervalMinutes ?? (ecb ? 1440 : 1)
   if (!Number.isInteger(intervalMinutes) || intervalMinutes < 0 || intervalMinutes > 10080) throw Error('免费源组件刷新频率无效')
   // Eight is the existing data-bound request budget, not a larger metrics grid.
   const inputs = ecb && value.requests === undefined ? ['USD', 'CNY'].map(currency => ({
-    source: 'ecb-fx', parameters_json: JSON.stringify({ currency, limit: 30 })
+    source: 'ecb-fx', parameters_json: JSON.stringify({ currency, limit: profile.ecbView ? ECB_CNY_WINDOWS[window] : 30 })
   })) : value.requests
   const maxRequests = value.profile === 'crypto-metrics' ? 8 : ecb ? 2 : 1
   if (!Array.isArray(inputs) || !inputs.length || inputs.length > maxRequests) throw Error('免费源组件请求数量无效')
@@ -84,11 +88,12 @@ export function validatePublicDataPanel(value, type, { strictParameters = false 
   if (new Set(requests.map(r => JSON.stringify(r))).size !== requests.length) throw Error('免费源组件请求重复')
   if (ecb) {
     const windows = requests.map(request => JSON.parse(request.parameters_json))
+    if (profile.ecbView && windows.some(item=>item.limit!==ECB_CNY_WINDOWS[window])) throw Error('汇率日历窗口与公布日数量冲突，请仅提供 profile 和 window，由宿主取足两个币种的同日数据。')
     if (windows.length !== 2 || windows[0].currency === windows[1].currency || windows[0].limit !== windows[1].limit) {
       throw Error('ECB 美元兑人民币需要相同窗口的 USD 和 CNY 两项请求')
     }
   }
-  return { profile: value.profile, requests, intervalMinutes, ...(value.layoutProfile ? { layoutProfile: value.layoutProfile } : {}) }
+  return { profile: value.profile, requests, intervalMinutes, ...(window ? {window} : {}), ...(value.layoutProfile ? { layoutProfile: value.layoutProfile } : {}) }
 }
 
 // A valid quote request does not imply that the fixed renderer covers every
@@ -351,17 +356,21 @@ export async function preparePublicDataPanel(panel, client, signal, now = new Da
     return outcome.value
   })
   if (responses.some((response, i) => response?.sourceId !== requests[i].args.source || !Array.isArray(response.records) || !crypto&&!response.records.length) || !responses.some(response=>response.records.length)) throw Error('免费来源没有返回该组件所需的真实记录')
-  if (publicData.profile === 'ecb-usd-cny') {
+  const {ecbView} = PUBLIC_DATA_PROFILES[publicData.profile]
+  if (publicData.profile === 'ecb-usd-cny' || ecbView) {
     const bindingRequests = requests.map(request => ({
       key: JSON.parse(request.args.parameters_json).currency.toLowerCase(), toolId: request.tool, args: request.args
     }))
-    const mapping = { version: 1, type: 'chart', variant: 'line', title: panel.title, observedWorkbench: {
+    const mapping = ecbView ? {
+      version:1, type:panel.type, title:panel.title, ...(panel.type==='chart'?{variant:'line'}:{}),
+      observedWorkbench:{kind:'ecb-cross-rate',view:ecbView,window:publicData.window,count:ECB_CNY_WINDOWS[publicData.window]}
+    } : { version: 1, type: 'chart', variant: 'line', title: panel.title, observedWorkbench: {
       kind: 'ecb-cross-rate', count: JSON.parse(requests[0].args.parameters_json).limit, digits: 4,
       columnNames: ['日期', 'USD/CNY', 'EUR/USD', 'EUR/CNY'], seriesNames: ['USD/CNY'], unit: '人民币元/美元'
     } }
     const data = materializeEcbCrossRate(mapping, Object.fromEntries(bindingRequests.map((r, i) => [r.key, responses[i]])))
     const output = acceptArtifactOutput(JSON.stringify(data))
-    if (!output) throw Error('欧洲央行参考汇率未通过图表校验')
+    if (!output) throw Error('欧洲央行参考汇率未通过组件校验')
     return { data, output, recipe: { requests: bindingRequests, mapping, intervalMinutes: publicData.intervalMinutes } }
   }
   const mapping = mappingFor({ ...panel, publicData }, responses)

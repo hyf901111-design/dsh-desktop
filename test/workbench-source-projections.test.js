@@ -1,0 +1,51 @@
+import { expect, it } from 'vitest'
+import { createPublicDataClient } from '../packages/dsh-research-task-runtime/public-data-client.js'
+import { materializeComponentMapping } from '../packages/dsh-research-task-runtime/component-data-refresh.js'
+import { preparePublicDataPanel, validatePublicDataPanel } from '../packages/dsh-research-task-runtime/workbench-public-data.js'
+
+const live = it.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES === '1')
+const client = createPublicDataClient()
+
+async function fromSource(type, title, publicData) {
+  const normalized = validatePublicDataPanel(publicData, type, { strictParameters: true })
+  const card = await preparePublicDataPanel({ type, title, publicData: normalized }, client)
+  const pairs = await Promise.all(card.recipe.requests.map(async request => [request.key, await client.query(request.args)]))
+  const sources = Object.fromEntries(pairs)
+  expect(materializeComponentMapping(card.recipe.mapping, sources)).toEqual(card.data)
+  expect(card.output).toBeTruthy()
+  return { ...card, sources }
+}
+
+live('uses the same ECB closes for a rolling reference chart, levels, ranges and daily risk', async () => {
+  const [summary, chart] = await Promise.all([
+    fromSource('kpi', '人民币参考汇率与区间波动', { profile: 'ecb-cny-summary', window: '1m' }),
+    fromSource('chart', '欧元与美元兑人民币 · 较期初变化', { profile: 'ecb-cny-comparison' })
+  ])
+  expect(summary.recipe.intervalMinutes).toBe(1440)
+  expect(chart.recipe.intervalMinutes).toBe(1440)
+  expect(summary.data.asOf).toBe(chart.data.asOf)
+  expect(chart.data.labels.at(-1)).toBe(chart.data.asOf)
+  const { usd, cny } = chart.sources
+  const period = cny.records.filter(r => chart.data.labels.includes(r.time))
+  expect(period.length).toBeGreaterThan(15)
+  expect(period.length).toBeLessThan(25)
+  expect(period.map(r => r.time)).toEqual(chart.data.labels)
+  const cross = period.map(r => r.value / usd.records.find(s => s.time === r.time).value)
+  for (const [i, prices] of [period.map(r => r.value), cross].entries()) {
+    const normalized = prices.map(p => Number((100 * (p - prices[0]) / prices[0]).toFixed(4)))
+    expect(chart.data.series[i].values).toEqual(normalized)
+    const [level, range, volatility] = summary.data.items.slice(i * 3)
+    expect(level.value).toBeCloseTo(prices.at(-1), 4)
+    expect(range.value).toBeCloseTo(100 * (Math.max(...prices) - Math.min(...prices)) / Math.min(...prices), 3)
+    const returns = prices.slice(1).map((price, j) => Math.log(price) - Math.log(prices[j]))
+    const sum = returns.reduce((s, x) => s + x, 0)
+    const variance = (returns.reduce((s, x) => s + x * x, 0) - sum * sum / returns.length) / (returns.length - 1)
+    expect(volatility.value).toBeCloseTo(Math.sqrt(variance) * 100, 3)
+  }
+  chart.data.detailRows.forEach(([day, , , eurcny, usdcny, eurusd], i) => {
+    expect(day).toBe(period[i].time)
+    expect(eurcny).toBe(period[i].value)
+    expect(usdcny).toBeCloseTo(cross[i], 6)
+    expect(eurusd).toBe(usd.records.find(r => r.time === day).value)
+  })
+}, 60_000)

@@ -715,7 +715,8 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                             profile: { type: 'string', enum: Object.keys(PUBLIC_DATA_PROFILES), description: 'quotes-table/quotes-metrics用tencent-quotes；crypto-metrics用kraken-ticker（1–8个pair，每请求一个pair，3–8个自动合成表格，宜layout:wide）；price-volume用kraken-candles或tencent-history；candlestick仅tencent-history日线；news用sina-news且panel.type=news；ecb-usd-cny用panel.type=chart，省略requests即取最近30个公布日并每日刷新，其余panel.type=market。应显式提供；仅单个腾讯报价请求且明确声明table类型、market.table或key/label列结构时，缺键可由宿主推导quotes-table。模糊或冲突的显示意图仍报错，显式配置不被覆盖。' },
                             intervalMinutes: { type: 'number', description: 'ECB日参考汇率默认1440分钟，其他默认1分钟；0仅手动；遵从用户指定的频率。' },
                             layoutProfile: { type: 'string', enum: ['openterminal'], description: '仅quotes-table、price-volume、news支持专用OpenTerminal布局；不改变原生金融组件或metrics布局。' },
-                            requests: { ...publicDataRequestsSchema, description: '仅 ecb-usd-cny 可省略；自定义该窗口时提供相同limit的USD及CNY两项ecb-fx请求。其他模板必须提供具体请求。' }
+                            window: { type:'string', enum:['7d','14d','30d','1m','60d','2m'], description:'仅 ecb-cny-summary 和 ecb-cny-comparison，按最近公布日向前滚动的日历区间，默认1m。' },
+                            requests: { ...publicDataRequestsSchema, description: 'ecb-cny-summary 和 ecb-cny-comparison 省略请求，由宿主按窗口读取两个币种。ecb-usd-cny 可省略；自定义该窗口时提供相同limit的USD及CNY两项ecb-fx请求。其他模板必须提供具体请求。' }
                         } }
                     } } },
             sharedDatasets: WORKBENCH_DATASETS_SCHEMA

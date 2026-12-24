@@ -24,9 +24,71 @@ function commonDates(usd,cny,count){
  if(dates.length!==count||dates.some(date=>!usd.has(date)||!cny.has(date)))throw Error('尚未取得同一公布日的两种完整参考汇率')
  return dates
 }
+// The input is two complete series in units per EUR. Relative performance,
+// dispersion and extrema must share one joint publication calendar.
+export const ECB_CNY_WINDOWS = Object.freeze({'7d':10,'14d':15,'30d':30,'1m':30,'60d':55,'2m':55})
+
+function referenceFloor(date,window) {
+ const start = new Date(date+'T00:00:00Z'), amount = Number(window.slice(0,-1))
+ if (window.endsWith('m')) {
+  const day = start.getUTCDate()
+  start.setUTCMonth(start.getUTCMonth()-amount,1)
+  const end = new Date(start)
+  end.setUTCMonth(end.getUTCMonth()+1,0)
+  start.setUTCDate(Math.min(day,end.getUTCDate()))
+ } else start.setUTCDate(start.getUTCDate()-amount+1)
+ return start.toISOString().slice(0,10)
+}
+
+function cnyComparison(mapping,dates,usd,cny) {
+ const {window,view} = mapping.observedWorkbench
+ if (typeof window!=='string' || !Object.hasOwn(ECB_CNY_WINDOWS,window) || dates.length !== ECB_CNY_WINDOWS[window] ||
+     !(view==='summary' && mapping.type==='kpi' || view==='comparison' && mapping.type==='chart' && mapping.variant==='line'))
+  throw Error('人民币参考汇率视图或滚动窗口无效')
+ const asOf = dates.at(-1), floor = referenceFloor(asOf,window)
+ if (dates[0]>floor) throw Error('欧洲央行历史数据未覆盖所需区间')
+ const rows = dates.filter(date=>date>=floor).map(date=>({
+  date, eurusd:usd.get(date), eurcny:cny.get(date), usdcny:cny.get(date)/usd.get(date)
+ }))
+ if (rows.length<3) throw Error('区间内至少需要三个共同公布日才能计算日波动率')
+ const round = (value,digits=4)=>Number(value.toFixed(digits))
+ const pairs = [['eurcny','EUR/CNY','欧元'],['usdcny','USD/CNY','美元']]
+ const series = pairs.map(([key,name])=>({name,values:rows.map(r=>round((r[key]/rows[0][key]-1)*100))}))
+ const range = rows[0].date+' 至 '+asOf+' · '+rows.length+' 个公布日'
+ const source = '欧洲央行日参考汇率', url = 'https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html'
+ const base = {version:1,title:mapping.title,type:mapping.type,asOf}
+ const basis = '美元兑人民币 = 同日 EUR/CNY ÷ EUR/USD。按公布日计算，不补非公布日。'
+ if (view==='comparison') {
+  return {...base,variant:'line',unit:'%',labels:rows.map(r=>r.date),series,
+   detailColumns:['日期','EUR/CNY 较期初（%）','USD/CNY 较期初（%）','EUR/CNY','USD/CNY','EUR/USD'],
+   detailRows:rows.map((r,i)=>[r.date,series[0].values[i],series[1].values[i],r.eurcny,round(r.usdcny,6),r.eurusd]),
+   sources:[{label:source,url}],note:range+'。相对首个公布日的涨跌幅，正值表示外币相对人民币升值。'+basis}
+ }
+ const items = pairs.flatMap(([key,name,baseCurrency],i)=>{
+  const prices = rows.map(row=>row[key]), min = Math.min(...prices), max = Math.max(...prices)
+  const moves = prices.slice(1).map((price,j)=>Math.log(price/prices[j]))
+  const mean = moves.reduce((sum,x)=>sum+x,0)/moves.length
+  const volatility = Math.sqrt(moves.reduce((sum,x)=>sum+(x-mean)**2,0)/(moves.length-1))
+  const change=series[i].values.at(-1)
+  return [
+   {label:name,value:round(prices.at(-1)),minimumFractionDigits:4,unit:'元/'+baseCurrency,change:'期内 '+(change>0?'+':'')+change.toFixed(2)+'%'},
+   {label:name+' 区间振幅',value:round((max/min-1)*100,3),unit:'%',minimumFractionDigits:3,
+    '最高':round(max),'最低':round(min),'最高日':rows[prices.indexOf(max)].date,'最低日':rows[prices.indexOf(min)].date},
+   {label:name+' 日波动率',value:round(volatility*100,3),unit:'%',minimumFractionDigits:3,'收益率样本数':moves.length}
+  ]
+ })
+ return {...base,items,range,sources:[{name:source,url}],
+  note:basis+'振幅 = 最高价 ÷ 最低价 − 1。日波动率为相邻公布日对数收益率的样本标准差，未年化。'}
+}
+
 export function materializeEcbCrossRate(mapping,responses){
  const {observedWorkbench:projection,title,type}=mapping
  const {count,columnNames,seriesNames,unit,digits,commentary,initialDate}=projection
+ if(projection.view!==undefined){
+  const usd=rates(responses.usd,'USD'),cny=rates(responses.cny,'CNY')
+  if(!Number.isInteger(count)||count<1||count>100)throw Error('汇率查询窗口无效')
+  return cnyComparison(mapping,commonDates(usd,cny,count),usd,cny)
+ }
  if(!Number.isInteger(count)||count<1||count>100||!Number.isInteger(digits)||digits<0||digits>8||
     !['table','chart'].includes(type)||!Array.isArray(columnNames)||!columnNames.every(fieldFor))throw Error('参考汇率显示字段或窗口无效')
  const usd=rates(responses.usd,'USD'),cny=rates(responses.cny,'CNY')
