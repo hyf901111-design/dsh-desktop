@@ -341,6 +341,23 @@ export function clarifySelectedTitle(board:Board, ask:WorkBinding, a:BoardEdit, 
   throw new LiteralQuestion(ask, {field:'canvas.title',revision:board.revision,id:a.id},[text,local],[a.fields.title,b.fields.title])
 }
 
+// “月度汇总那块儿” can name a literal card or a card plus a
+// classifier. Drop only the optional 儿 from the classifier when
+// comparing readings. Never shorten a title to disambiguate a write.
+function namedBlock(board: Board, intent: CanvasIntent | undefined): CanvasIntent | undefined {
+  if (intent?.op !== 'set' || intent.subject.kind !== 'name' ||
+      intent.subject.side || intent.subject.selected || intent.subject.labelWithRole) return intent
+  const match = /^([\p{L}\d]{2,30}?)([这那]一?块)儿?$/u.exec(intent.subject.name)
+  if (!match || /^(?:这|那|第|刚才|刚刚|现在|之前|上次|当时|它|他|她)|选中|[左右上下]角/u.test(match[1]!)) return intent
+  const name = match[1]!, label = name + match[2]!
+  const titles = board.nodes.map(n => names(n.title ?? ''))
+  const key = names(name), full = names(label) + '儿'
+  if (!titles.includes(key)) return intent
+  if (titles.some(t => t !== key && (t.startsWith(key) && full.startsWith(t) ||
+      /^[把将]/u.test(t) && t.slice(1).startsWith(key) && full.startsWith(t.slice(1))))) throw Error(ambiguous)
+  return { ...intent, subject: { kind: 'name', name, labelWithRole: label } }
+}
+
 export function resolveCanvas(
   board: Board,
   text: string,
@@ -349,8 +366,8 @@ export function resolveCanvas(
   previous?: Last,
   ask?: WorkBinding,
 ) {
-  const primary = canvasIntent(text),
-    secondary = local ? canvasIntent(local) : primary
+  const primary = namedBlock(board, canvasIntent(text)),
+    secondary = local ? namedBlock(board, canvasIntent(local)) : primary
   if (!primary && !secondary) return
   if (!primary || !secondary || primary.op !== secondary.op || primary.witnessOnly && secondary.witnessOnly) throw Error(conflict)
   const resolved = resolve(board, primary, number, previous)

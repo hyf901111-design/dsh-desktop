@@ -208,6 +208,37 @@ it('does not shorten named cards, ignore a conflicting qualifier or guess a homo
   }
 })
 
+it('preserves a complete board title across an optional 儿 in the spoken classifier',async()=>{
+  const {board,run,model}=setup()
+  const before=structuredClone(board.state.artifacts)
+  const request='把门店客流那块儿的宽度改成315像素。'
+  await run(request,request.replace('块儿','块').replace('315','三百一十五'))
+  expect(board.state.artifacts).toEqual(before.map(n=>n.id==='a'?{...n,width:315}:n))
+  await run('将退货原因这一块的高度调到200像素。','将退货原因这一块儿的高度调到200像素')
+  expect(board.state.artifacts[1]).toMatchObject({id:'b',height:200})
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
+  expect(model).not.toHaveBeenCalled()
+})
+it('never shrinks a conflicting literal title or guesses the value or classifier',async()=>{
+  const edit='把门店客流那块儿的宽度改成315像素。'
+  for(const alias of ['门店客流','门店客流那块儿','门店客流那块','把门店客流','门店客流那']){
+    const {board,run}=setup()
+    board.state.artifacts[1]!.title=alias
+    await run(edit).catch(()=>{})
+    await run(edit.replace('块儿','块')).catch(()=>{})
+    expect(board.calls.filter(c=>c.method==='apply'),alias).toHaveLength(0)
+  }
+  const {board,run}=setup()
+  for(const second of [edit.replace('315','350'),edit.replace('客流','客留'),edit.replace('门店客流','门店'),
+    edit.replace('那块','这块'),edit.replace('那块儿',''),edit.replace('宽度','高度'),
+    edit.replace('。','吗？'),'别'+edit,edit+'等一下，不改了']){
+    await run(edit,second).catch(()=>{})
+  }
+  expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+  board.state.artifacts[3]!.title='门店客流那块儿'
+  await run(edit)
+  expect(board.state.artifacts[3]).toMatchObject({id:'a',title:'门店客流那块儿',width:315})
+})
 it('requires an intact current-card role when an ASR pause divides a short resize request', async()=>{
   const {board, run, model} = setup()
   await run('请把。当前。卡片的宽度改为315。','请把当前卡片的宽度改为315')
