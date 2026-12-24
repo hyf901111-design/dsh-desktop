@@ -7,6 +7,30 @@ import { CommandController } from '../src/main/quick-command/controller'
 import { choiceSequence } from '../src/main/quick-command/choice-sequence'
 import { streamChoicePrefix } from '../src/main/quick-command/interface-activation'
 import { disputedSearchVerb } from '../src/main/quick-command/interface-search'
+import { ChoiceAudio } from '../src/main/state/choice-audio'
+
+it('preserves the rejected label and requires a whole replacement after an echoed or clipped tap', async () => {
+  const revise = async (parts: readonly string[], final: string, peer = final, cloud = '') => {
+    const voice = new ChoiceAudio()
+    voice.push(Buffer.alloc(2048), 2048)
+    for (const text of parts) voice.observe('local', text)
+    if (cloud) voice.observe('remote', cloud)
+    return voice.revise({ready: true, prepare(){}, dispose(){}, decode:async()=>peer}, final, new AbortController().signal)
+  }
+  for (const [parts, final, target, wrong] of [
+    [['不是用', '不是用请点', '不是应用请点'], '不是应用请点插件这个选项', '插件', '不是技能请点插件这个选项'],
+    [['不要选插件选', '不要选选插件选', '不要选选插件选应'], '不要选插件选应用标签', '应用', '不要选插件选技能标签'],
+  ] as const) {
+    const heard = [...parts, final]
+    expect(await revise(heard, final)).toBe('点击'+target+'标签')
+    expect(await revise(parts, final)).toBeUndefined()
+    expect(await revise([...parts, wrong], final)).toBeUndefined()
+    expect(await revise([...parts, wrong, final], final)).toBeUndefined()
+    expect(await revise([...heard, final+'算了', final], final)).toBeUndefined()
+    expect(await revise(heard, final, wrong)).toBeUndefined()
+    expect(await revise(heard, final, final, wrong)).toBeUndefined()
+  }
+})
 
 it('permits disagreement only within one lookup verb and only on a complete equal term',()=>{
   expect(disputedSearchVerb('现在查找档案','现在查招档案。')).toEqual({term:'档案',canonical:'device'})

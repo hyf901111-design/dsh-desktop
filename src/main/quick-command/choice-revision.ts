@@ -409,6 +409,32 @@ export function heldRetraction(previous: string, next: string) {
   if (next.startsWith(repeated) && /^[那这]个?$/u.test(fragment)) return previous + fragment
 }
 
+// A negated target can be clipped before a second tap or follow an
+// echoed verb. Do not assign a replacement here. Keep the entire negative
+// clause, the public name and the already observed replacement prefix.
+// The caller disables ordinary commands and insists on a later unedited
+// preview plus identical full readings of the correction.
+function rejectedTapOverlap(previous: string, next: string) {
+  if (previous.startsWith('不是')) {
+    const short = /^不是(\p{Script=Han})(请|帮我|麻烦你?)(点[击]?|选[择中]?)$/u.exec(previous)
+    if (!short) return
+    const labelsEnding = [...labels.keys()].filter(name => name.length === 2 && name.endsWith(short[1]!))
+    if (labelsEnding.length !== 1) return
+    const full = '不是' + labelsEnding[0] + short[2] + short[3]
+    if (next === full) return { prefix: next, restored: true }
+    return
+  }
+  const echo = /^((?:先)?(?:别|不要))([选点])\2([\p{Script=Han}a-z]{2,4}?)(请?[选点])([\p{Script=Han}a-z]{0,4})$/iu.exec(next)
+  if (!echo) return
+  const [,neg,verb,old,second,tail] = echo
+  const stem = neg! + verb! + old! + second!
+  if (!previous.startsWith(stem) || !(stem + tail).startsWith(previous)) return
+  if (labels.has(old!.toLowerCase()) && [...labels.keys()].some(name =>
+      name.startsWith(tail!.toLowerCase()) && choiceRevision(stem + name))) {
+    return { prefix: stem + tail, restored: false }
+  }
+}
+
 // At the *second* selection the tap can change length as a noun arrives
 // (点已 → 点击已, or 点击 → 点 → 点文件). Retain the longer verb and
 // the entire noun prefix. This does not infer the target from 已, or
@@ -416,7 +442,9 @@ export function heldRetraction(previous: string, next: string) {
 // on this selector before considering an independent acoustic reading.
 const correctedTap = new RegExp('(' + lead + corrected + ')(点[击按]?|选[择中]?)([\\p{Script=Han}a-z]{0,4})$', 'iu')
 export function correctedTapOverlap(previous: string, next: string) {
-  if (previous.length > 64 || next.length > 64 || !/[错反]了|口误|不对/u.test(previous)) return
+  if (previous.length > 64 || next.length > 64) return
+  if (/^(?:不是|先?(?:不要|别))/u.test(previous)) return rejectedTapOverlap(previous, next)
+  if (!/[错反]了|口误|不对/u.test(previous)) return
   const match = correctedTap.exec(previous)
   if (!match) return
   const stem = match[1]!, verb = match.at(-2)!, tail = match.at(-1)!
