@@ -79,3 +79,27 @@ live('projects one World Bank response into trends, pairwise spreads and a froze
     expect(gap.data.series.map(s => s.values[i])).toEqual([a - b, a - c, b - c])
   }
 }, 60_000)
+
+live('ranks comparable Kraken USD turnover from the same batch as the quote table, including on refresh', async () => {
+  const pairs = ['ETHUSD', 'XRPUSD', 'XDGUSD', 'XBTUSD', 'SOLUSD', 'DOTUSD', 'LTCUSD', 'ADAUSD']
+  const requests = [{ source: 'kraken-ticker', parameters_json: JSON.stringify({ pairs }) }]
+  const [table, chart] = await Promise.all([
+    fromSource('market', '美元现货行情', { profile: 'crypto-quotes', requests }),
+    fromSource('chart', '近 24 小时成交额估算', { profile: 'crypto-activity', requests })
+  ])
+  const batch = table.sources.q
+  expect(batch.records.map(row => row.pair)).toEqual(pairs)
+  expect(batch.records.map(row => row.asset)).toEqual(table.data.rows.map(row => row[0]))
+  expect(batch.receivedAt).toBe(chart.sources.q.receivedAt)
+  expect(batch.dataTime).toBeNull()
+  expect(chart.recipe.intervalMinutes).toBe(1)
+  expect(chart.data.detailRows).toHaveLength(pairs.length)
+  const values = chart.data.series[0].values
+  expect(values).toEqual(values.toSorted((a, b) => b - a))
+  for (const [i, name] of chart.data.labels.entries()) {
+    const record = batch.records.find(row => row.asset === name)
+    expect(record.vwap24h).toBeGreaterThan(0)
+    expect(values[i]).toBe(record.volume24h * record.vwap24h / 10000)
+    expect(chart.data.detailRows[i].slice(0, 4)).toEqual([name, record.turnover24h, record.volume24h, record.vwap24h])
+  }
+}, 60_000)

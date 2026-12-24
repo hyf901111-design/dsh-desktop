@@ -59,7 +59,8 @@
       "documentation": "https://docs.kraken.com/api-reference/market-data/get-ticker-information",
       "coverage": "交易所指定交易对快照",
       "parameters": {
-        "pair": "XBTUSD/ETHUSD等交易对"
+        "pair": "单一交易对，如 XBTUSD 或 ETHUSD",
+        "pairs": "与 pair 二选一。2–8 个不重复的美元现货交易对，支持 XBTUSD、ETHUSD、SOLUSD、XRPUSD、XDGUSD、LTCUSD、ADAUSD、DOTUSD。"
       },
       "example": {
         "pair": "XBTUSD"

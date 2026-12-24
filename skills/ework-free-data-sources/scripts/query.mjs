@@ -79,6 +79,28 @@ function ecbSeries(days, currency, limit) {
 const WB_UNITS = { 'NY.GDP.MKTP.CD': 'current USD', 'NY.GDP.PCAP.CD': 'current USD/person', 'SP.POP.TOTL': 'persons', 'FP.CPI.TOTL.ZG': '% per year', 'NY.GDP.MKTP.KD.ZG': '% per year', 'SL.UEM.TOTL.ZS': '% of labor force' };
 const chineseIndex = symbol => /^(?:sh000\d{3}|sz399\d{3})$/.test(symbol);
 const quoteUnit = symbol => chineseIndex(symbol) ? 'points' : symbol.startsWith('hk') ? 'HKD' : symbol.startsWith('us') ? 'USD' : 'CNY';
+const krakenUsd = Object.freeze({
+  XBTUSD: ['XXBTZUSD','BTC'], ETHUSD: ['XETHZUSD','ETH'], SOLUSD: ['SOLUSD','SOL'],
+  XRPUSD: ['XXRPZUSD','XRP'], XDGUSD: ['XDGUSD','DOGE'], LTCUSD: ['XLTCZUSD','LTC'],
+  ADAUSD: ['ADAUSD','ADA'], DOTUSD: ['DOTUSD','DOT']
+});
+
+function krakenQuotes(payload, pairs) {
+  if (!Array.isArray(payload?.error) || payload.error.length || !payload.result) throw Error('Kraken ticker response error');
+  const records = pairs.map(pair => {
+    const [key,asset] = krakenUsd[pair], quote = payload.result[key];
+    const price = num(quote?.c?.[0]), openToday = num(quote?.o);
+    if (!(price > 0)) throw Error('missing ticker: ' + pair);
+    const volume24h = num(quote.v?.[1]), vwap24h = num(quote.p?.[1]), trades24h = num(quote.t?.[1]);
+    const turnover24h = volume24h !== null && volume24h >= 0 && vwap24h > 0 ? volume24h*vwap24h : null;
+    return {pair, asset, price, openToday, changePercentToday: openToday > 0 ? 100 * (price/openToday - 1) : null,
+      volume24h, vwap24h, trades24h, turnover24h, high24h:num(quote.h?.[1]), low24h:num(quote.l?.[1])};
+  });
+  return {records, units:{price:'USD',openToday:'USD',changePercentToday:'%',high24h:'USD',low24h:'USD',
+    vwap24h:'USD',trades24h:'trades',volume24h:'base asset',turnover24h:'USD'},
+    dataTime:null, timeMeaning:'未提供逐笔报价时点，receivedAt 仅为获取时间。涨跌幅自 UTC 00:00 起，近24小时成交额按成交量与同窗成交量加权均价估算。'};
+}
+
 export function catalog(category) {
   if (category !== undefined && (typeof category !== 'string' || category.length > 40)) fail('类别无效');
   return structuredClone({ ...DIRECTORY, sources: DIRECTORY.sources.filter(s => !category || s.category === category || s.categories?.includes(category)) });
@@ -131,6 +153,14 @@ export function prepareRequest(sourceId, p = {}) {
           r.value !== null && r.value <= 0)) throw Error('invalid exchange rates');
       return { records, units: { value: currency + ' per EUR' }, dataTime: latest(records.filter(r => r.value !== null)) };
     };
+  } else if (sourceId === 'kraken-ticker' && Object.hasOwn(p,'pairs')) {
+    const {pairs} = p;
+    if (Object.hasOwn(p,'pair') || !Array.isArray(pairs) || pairs.length < 2 || pairs.length > 8 ||
+        pairs.some(pair => typeof pair !== 'string' || !Object.hasOwn(krakenUsd,pair)) ||
+        new Set(pairs).size !== pairs.length) fail('请提供 2–8 个互不重复的受支持美元现货交易对。');
+    const selected = [...pairs];
+    endpoint = url('https://api.kraken.com/0/public/Ticker', {pair:selected.join(',')});
+    normalize = payload => krakenQuotes(payload,selected);
   } else if (sourceId.startsWith('kraken-')) {
     const pair = token(p, 'pair', /^[A-Z0-9]{5,14}$/), candle = sourceId === 'kraken-candles';
     const interval = candle ? integer(p, 'interval', 1, 21600, 1440) : null;
@@ -151,12 +181,10 @@ export function prepareRequest(sourceId, p = {}) {
       // Verified AssetPairs identities, not a suffix guess. Unknown pairs keep
       // their native identity with missing units; no prose is used as a currency.
       const identities = {
-        XBTUSD:['XXBTZUSD','BTC','USD'], ETHUSD:['XETHZUSD','ETH','USD'],
+        ...Object.fromEntries(Object.entries(krakenUsd).map(([pair,[id,base]]) => [pair,[id,base,'USD']])),
         XBTEUR:['XXBTZEUR','BTC','EUR'], ETHEUR:['XETHZEUR','ETH','EUR'],
         XBTUSDT:['XBTUSDT','BTC','USDT'], ETHUSDT:['ETHUSDT','ETH','USDT'],
-        SOLUSD:['SOLUSD','SOL','USD'], XRPUSD:['XXRPZUSD','XRP','USD'],
-        DOGEUSD:['XDGUSD','DOGE','USD'], XDGUSD:['XDGUSD','DOGE','USD'],
-        ADAUSD:['ADAUSD','ADA','USD'], LTCUSD:['XLTCZUSD','LTC','USD'], DOTUSD:['DOTUSD','DOT','USD']
+        DOGEUSD:['XDGUSD','DOGE','USD']
       };
       const identity = identities[pair] ?? Object.values(identities).find(value=>value[0]===pair);
       if(identity && key!==identity[0] && key!==pair) throw Error('unexpected Kraken pair');

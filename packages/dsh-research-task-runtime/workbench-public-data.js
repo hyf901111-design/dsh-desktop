@@ -7,6 +7,7 @@ import {NEWS_QUERY_MARKER} from './news-query-coverage.js'
 import { ECB_CNY_WINDOWS, materializeEcbCrossRate } from './observed-ecb-cross-rate.js'
 import { acceptArtifactOutput } from './artifact-output.js'
 import { worldBankHistory, worldBankWindow } from './workbench-world-bank.js'
+import { krakenComparison, tickerPairs } from './workbench-crypto-comparison.js'
 
 // These recipes describe the bundled adapter's schema, never model-authored
 // paths, executable code, arbitrary URLs or connector credentials.
@@ -14,6 +15,8 @@ export const PUBLIC_DATA_PROFILES = Object.freeze({
   'quotes-table': { type: 'market', variant: 'table', sources: ['tencent-quotes'] },
   'quotes-metrics': { type: 'market', variant: 'metrics', sources: ['tencent-quotes'] },
   'crypto-metrics': { type: 'market', variant: 'metrics', sources: ['kraken-ticker'] },
+  'crypto-quotes': { type:'market', variant:'table', sources:['kraken-ticker'], tickerView:'quotes' },
+  'crypto-activity': { type:'chart', variant:'horizontal', sources:['kraken-ticker'], tickerView:'activity' },
   'price-volume': { type: 'market', variant: 'price-volume', sources: ['kraken-candles', 'tencent-history'] },
   candlestick: { type: 'market', variant: 'candlestick', sources: ['tencent-history'] },
   'ecb-usd-cny': { type: 'chart', variant: 'line', sources: ['ecb-fx'] },
@@ -56,6 +59,10 @@ export function validatePublicDataPanel(value, type, { strictParameters = false 
     let parameters
     try { parameters = JSON.parse(request.parameters_json) } catch { throw Error('parameters_json必须为JSON对象字符串') }
     if (!object(parameters)) throw Error('parameters_json必须为JSON对象字符串')
+    if (profile.tickerView) {
+      if (Object.keys(parameters).some(k=>k!=='pairs')) throw Error('多币行情请用一项 kraken-ticker 请求，参数只填 pairs 数组。')
+      return {source:request.source,parameters_json:JSON.stringify({pairs:tickerPairs(parameters.pairs)})}
+    }
     if (profile.archive) {
       const checked = worldBankWindow(parameters, profile.archive)
       return {source:request.source, parameters_json:JSON.stringify(checked)}
@@ -365,7 +372,17 @@ export async function preparePublicDataPanel(panel, client, signal, now = new Da
     return outcome.value
   })
   if (responses.some((response, i) => response?.sourceId !== requests[i].args.source || !Array.isArray(response.records) || !crypto&&!response.records.length) || !responses.some(response=>response.records.length)) throw Error('免费来源没有返回该组件所需的真实记录')
-  const {ecbView,archive} = PUBLIC_DATA_PROFILES[publicData.profile]
+  const {ecbView,archive,tickerView} = PUBLIC_DATA_PROFILES[publicData.profile]
+  if (tickerView) {
+    const {pairs} = JSON.parse(requests[0].args.parameters_json)
+    const mapping = {version:1,type:panel.type,title:panel.title,variant:publicDataPanelVariant(publicData),
+      observedWorkbench:{kind:'kraken-comparison',view:tickerView,pairs}}
+    const data = krakenComparison(mapping,responses[0])
+    const output = acceptArtifactOutput(JSON.stringify(data))
+    if (!output) throw Error('多币报价未通过组件校验。')
+    const bindingRequests=[{key:'q',toolId:requests[0].tool,args:requests[0].args}]
+    return {data,output,recipe:{requests:bindingRequests,mapping,intervalMinutes:publicData.intervalMinutes}}
+  }
   if (archive) {
     const params = JSON.parse(requests[0].args.parameters_json)
     const {data,partial} = worldBankHistory(panel.title, archive, params, responses[0])

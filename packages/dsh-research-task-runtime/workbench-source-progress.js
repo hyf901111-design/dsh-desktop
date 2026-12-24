@@ -171,6 +171,8 @@ export function workbenchStructuredSourceGuidance(tools, request) {
   const futures = /期货|\bfutures\b/iu.test(request)
   return [
     '按用户指定来源和联网限制执行。先复用本轮已核验且覆盖同一标的、字段和区间的真实记录。没有缺项就直接交付，有缺项只补缺失数据。行情、时间序列及成批记录优先选择适用的结构化来源。',
+    tools.some(tool => tool.name === 'public_data_query') && /加密|数字资产|虚拟币|比特币|以太坊|\b(?:BTC|XBT|ETH|SOL|DOGE|XRP|LTC|ADA|DOT|Kraken)\b/iu.test(request) ?
+      'Kraken 美元现货的多币行情和活跃度可直接随 research_workbench_create 提交。报价与日内涨跌用 type:"market",publicData.profile:"crypto-quotes"；按近24小时成交额估算比较活跃度用 type:"chart",publicData.profile:"crypto-activity"。两个 profile 各用一项相同的 requests，source:"kraken-ticker"，parameters_json 为含 pairs 数组的 JSON 字符串。只选用户所需的2–8个交易对（XBTUSD、ETHUSD、SOLUSD、XRPUSD、XDGUSD、LTCUSD、ADAUSD、DOTUSD）。一批取回，每分钟刷新，成交额按同窗成交量和成交量加权均价估算，来源不含报价时点。无需取回后手抄行情。其他计价货币、交易所或未覆盖币种按实际需求另查。' : '',
     tools.some(tool => tool.name === 'public_data_query') && /世界银行|世行|\b(?:World Bank|WDI)\b/iu.test(request) ?
       '世界银行完整历史年份可直接调用 research_workbench_create。根据需要提交 world-bank-trend（chart 多国走势）、world-bank-gap（chart 每年两两差，最多5国）和 world-bank-table（table 原始明细）。每卡 publicData 只填 profile 和 requests:[{source:"world-bank",parameters_json:参数的JSON字符串}]。同一查询只取一次，省略预查和逐行抄写。参数为 country（三字代码，以英文分号连接）、indicator、start 和 end（年份数字），国家数×年数不超过100。支持实际GDP年增速 NY.GDP.MKTP.KD.ZG、名义GDP NY.GDP.MKTP.CD、人均GDP NY.GDP.PCAP.CD、人口 SP.POP.TOTL、通胀 FP.CPI.TOTL.ZG、失业率 SL.UEM.TOTL.ZS。仅适合已结束年份的固定复盘，不适用滚动跟踪。其他指标按实际来源查询。' : '',
     tools.some(tool => tool.name === 'public_data_query') && /欧元(?:兑|对)?人民币|EUR\s*\/?\s*CNY|欧元/iu.test(request) && /美元|USD/iu.test(request) && /人民币|CNY/iu.test(request)
