@@ -142,6 +142,14 @@ it('keeps the app binding through history and selection and rejects unrelated qu
     expect(targets(text),text).toBeUndefined()
 })
 
+it('lets an explicit request point back to its page while retaining a second requested page',()=>{
+  expect(targets('麻烦你去图像工厂，我现在要看那个页面。')).toEqual(['image-factory'])
+  expect(targets('切到研究看板我想看看这一页')).toEqual(['research'])
+  for (const other of ['上一页','下一页','第十页','第15页的内容']) {
+    expect(targets('打开表格，我要看'+other),other).toBeUndefined()
+    expect(targets('把笔记打开我想看一下'+other),other).toBeUndefined()
+  }
+})
 it('separates a brief purpose from an explicit destination without dropping other actions',()=>{
   for(const label of ['研究看板','知识库','演示文稿','插件中心']) {
     for(const reason of ['留着晚上开会用','我找份材料','我先对照数据','方便下午讨论']) {

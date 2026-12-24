@@ -360,6 +360,9 @@ function pauses(block: string) {
 // Keep names, searches, questions and all other clauses intact.
 const otherIntent = /否|或者|要么|能不能|如何|反悔|而是|保存|发布|重命名|改成|分享|重做|撤销|新开|转到|收起|展开|切到|点开|退出|取消|撤|录音|停止|暂停|不|别|没|说|问|让|如果|比如|假如|应该|建议|听|刚才|之前|刚刚|昨天|打算|准备好后|告诉|打开|关闭|点击|切换|新建|创建|删除|发送|输入|搜索|查找|选择|然后|接着|帮我|给我|界面|首页|笔记|表格|演示|浏览器|插件|看板|图像|会话|聊天|知识库|设置|右边|左边|侧栏/u
 function context(words:string) {
+  // A requested page number or relative page is another target. Do
+  // not demote it to a reason for opening the enclosing workspace.
+  if (/我(?:现在)?(?:想要?|要)(?:看一?下|看看?|看一眼)(?:[上下前后]一?|第[0-9一二两三四五六七八九十百]+)页/u.test(words)) return words
   // These are complete discourse markers. Do not discard arbitrary text
   // before an imperative: a quote, deferment or previous operation matters.
   words = words.replace(/^(?:(?:[哎诶嗨嗯哦噢啊]+|对了|好嘞|行|好了|好的|那行|行吧|好吧|另外|接下来|现在|直接|先|这一?[次回]|那咱们|咱们|顺手|顺便)[，,、。\s]*)+/u,'')
@@ -456,7 +459,10 @@ export function fixedNavigationPhrase(text: string) {
   // invitation before a complete, fixed page or pane instruction.
   const body = words.replace(/^来(?:吧[，,]?|[，,]|(?=带我|帮我|请|麻烦|给我|直接))/u,'')
     .replace(/^(?:(?:嗯|哎|嘿|请你?|你?帮我|你?给我|替我|劳驾|麻烦你?|顺手|帮忙|带我|我想要?|我要|先|再|(?:咱们?)?现在就?|接下来|然后|接着|马上|赶紧|立刻|立马|快点?|你?直接)[，,]?){0,4}/u, '')
-  const page = pageRequest.exec(body) ?? pageFirst.exec(body) ?? changeView.exec(body) ?? leaveView.exec(body) ?? showPage.exec(words)
+  // A first-person purpose may point back to that same built-in page.
+  // Never discard another destination, a page number or document content.
+  const instruction = body.replace(/[，,]?我(?:现在)?(?:想要?|要)(?:看一?下|看看?|看一眼)[那这](?:一?页|个页面)$/u,'')
+  const page = pageRequest.exec(instruction) ?? pageFirst.exec(instruction) ?? changeView.exec(body) ?? leaveView.exec(body) ?? showPage.exec(words)
   if (page) return { kind: 'page', phrase: '打开' + page[1] } as const
   const pane = paneRequest.exec(body)
   const reversed = pane ? undefined : paneFirst.exec(body)
