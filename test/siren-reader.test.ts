@@ -56,6 +56,50 @@ it('prepares a complete empty-search or two-sidebar request on quiet samples wit
   }
 })
 
+it('overlaps the second read with an unfinished page name only until the original silence ends',async()=>{
+  for (const [full, missing] of [['麻烦打开工作首页',2],['现在切换到图像工厂',2],['带我去演示文稿',3],['打开笔记',1],['请帮我点开笔记那一页',2]] as const) {
+    for (const scenario of ['clean','resumed','new speech','no preview','conflict','wrong peer','changed target','withdrawn']) {
+      const part=full.slice(0,-missing)
+      const turn=new ChoiceAudio()
+      const reader={ready:true,decode:vi.fn(async(_pcm:Uint8Array,_signal:AbortSignal)=>scenario==='wrong peer'?'打开表格':full),prepare:vi.fn(),dispose:vi.fn()}
+      turn.push(Buffer.alloc(9600),9600)
+      turn.observe('local',part)
+      turn.observe('remote',part.slice(0,2))
+      turn.pause(6000,false,part,reader)
+      expect(reader.decode,part).toHaveBeenCalledOnce()
+      const signal=reader.decode.mock.calls[0]![1]
+      if(scenario==='resumed')turn.pause(undefined,false,part,reader)
+      if(scenario==='conflict')turn.observe('remote','请先等等')
+      if(scenario==='changed target')turn.observe('local','切到聊天')
+      if(scenario!=='no preview') {
+        for(let i=part.length+1;i<=full.length;i++)turn.observe('local',full.slice(0,i))
+      }
+      if(scenario==='withdrawn')turn.observe('local',full+'算了')
+      turn.push(Buffer.alloc(2400),12000)
+      turn.pause(scenario==='new speech'?7100:6000,true,scenario==='no preview'?part:full,reader)
+      const ok=await turn.confirm(reader,full,full,live)
+      const reused=scenario==='clean'||scenario==='wrong peer'
+      expect(signal.aborted,full+'/'+scenario).toBe(!reused)
+      if (reused) expect(reader.decode).toHaveBeenCalledOnce()
+      if(['resumed','new speech','no preview'].includes(scenario))
+        expect(reader.decode.mock.calls[1]![0].length).toBe(12000)
+      expect(ok,full+'/'+scenario).toBe(['clean','resumed','new speech','no preview'].includes(scenario))
+    }
+  }
+})
+
+it('does not precompute from an open verb, blocked form, question, arbitrary term or unfinished assignment',async()=>{
+  for (const part of ['打开','请帮我切换到','搜索工作','打开工作报','帮我把标题改成研究','刚刚说打开插件','别打开图像',
+    '去插件？','看到哪里去了','能不能打开知识','请打开这个','打开笔记然后','点击第一项','收件人是笔']) {
+    const turn=new ChoiceAudio()
+    const reader={ready:true,decode:vi.fn(async()=>''),prepare:vi.fn(),dispose:vi.fn()}
+    turn.push(Buffer.alloc(8000),8000)
+    turn.observe('local',part)
+    turn.pause(5100,false,part,reader)
+    expect(reader.decode,part).not.toHaveBeenCalled()
+  }
+})
+
 it('only reuses an in-flight local read after the literal missing role syllable arrives in uninterrupted silence',async()=>{
   for (const word of ['按钮','标签','页签','选项卡','这一栏','那一栏']){
     const action='请选中文件资料', full=action+word, start=full.slice(0,-1)

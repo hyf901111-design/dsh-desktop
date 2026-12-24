@@ -1,4 +1,5 @@
 import { maxChoiceBytes, type CommandReader } from './siren-reader'
+import { pendingPageName } from '../../shared/spoken-navigation'
 import { changedSpelling, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, restoredSpelling } from '../quick-command/choice-confirmation'
 import { choiceRevision, controlOverlap, correctionOverlap, devicePreview, droppedPublicSuffix, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
@@ -102,6 +103,7 @@ export class ChoiceAudio {
     sample: number
     phrase: string
     roleEnd?: string
+    pendingPage?: boolean
     abort: AbortController
     result: Promise<string | undefined>
   }
@@ -124,13 +126,14 @@ export class ChoiceAudio {
     const abort = new AbortController()
     try {
       const roleEnd = pendingRole(phrase)
-      if (!roleEnd && !fixedNavigation(phrase) && !fixedChoice(phrase) && !fixedTaskFilters(phrase) &&
+      const pendingPage = !this.retry && this.local === preview && pendingPageName(phrase)
+      if (!roleEnd && !pendingPage && !fixedNavigation(phrase) && !fixedChoice(phrase) && !fixedTaskFilters(phrase) &&
           !fixedCategory(phrase) && !searchResetTarget(phrase) && !fixedSidebars(phrase)) return
       const pcm = Buffer.concat(this.frames)
       if (pcm.length < 6400) return
       this.triedDuringPause = true
       const result = reader.decode(pcm, abort.signal).catch(() => undefined)
-      this.early = { sample, phrase: words(phrase), roleEnd, abort, result }
+      this.early = { sample, phrase: words(phrase), roleEnd, pendingPage, abort, result }
     } catch {
       abort.abort()
     }
@@ -152,7 +155,12 @@ export class ChoiceAudio {
     const early = this.early
     if (early && source === 'local' && words(text) !== early.phrase) {
       const actual = words(text)
-      if (early.roleEnd && actual.startsWith(early.phrase) &&
+      const continuing = early.pendingPage && pendingPageName(text)
+      if (early.pendingPage && actual.startsWith(early.phrase) &&
+          (continuing || typeof fixedNavigation(text)?.target === 'string')) {
+        early.phrase = actual
+        early.pendingPage = continuing
+      } else if (early.roleEnd && actual.startsWith(early.phrase) &&
           actual.slice(early.phrase.length) === early.roleEnd && fixedChoice(text)) {
         early.phrase = actual
         early.roleEnd = undefined
@@ -301,7 +309,7 @@ export class ChoiceAudio {
     const expected = words(final)
     const preview = prefixWords(final)
     if (this.early && this.early.phrase !== expected) this.cancelEarly()
-    if (this.early?.roleEnd && !fixedChoice(final)) {
+    if (this.early?.pendingPage || (this.early?.roleEnd && !fixedChoice(final))) {
       this.cancelEarly()
       return false
     }
