@@ -668,6 +668,35 @@ static double ListLeadPause(NSString *words, double span, bool closedNavigation)
   if (closedNavigation && ([compact hasSuffix:@"插件中心"] || [compact hasSuffix:@"知识库"] ||
                            [compact hasSuffix:@"定时任务"] || [compact hasSuffix:@"计划任务"]))
     return std::min(.68, 2.4 * span / compact.length);
+  // The last recognition window can overlap the page name just
+  // before a second clause. Preserve the cadence of the actual name.
+  static NSRegularExpression *const repeated = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:请你?|帮我|替我|给我|麻烦你?|现在|先|再|劳驾|顺手|快点?|赶紧){0,4}(?:带我)?"
+       "(?:打开|调出|点开|进入?|回到|转到|去|到|切换?[到去回])(?:一下)?"
+       "(知识库|定时任务|计划任务|插件中心)([\\p{Han}]{1,3})$"
+      options:0 error:nil];
+  NSTextCheckingResult *hit = [repeated firstMatchInString:compact options:0 range:NSMakeRange(0,compact.length)];
+  if (hit) {
+    NSString *page = [compact substringWithRange:[hit rangeAtIndex:1]];
+    const NSRange echo = [hit rangeAtIndex:2];
+    if ([page containsString:[compact substringWithRange:echo]])
+      return std::min(.68, 2.6 * span / (compact.length - echo.length));
+  }
+  // In slow, addressed speech the speaker may still qualify a list
+  // change. Only reserve this time for one list operation. Do not
+  // extend ordinary fast navigation, document edits or a second step.
+  if (span < .19 * compact.length) return 0;
+  static NSRegularExpression *const spoken = [NSRegularExpression regularExpressionWithPattern:
+      @"^[嗯诶哎嘿哦]?(?:[你您]?(?:能不能|可不可以|能否|能))?"
+       "(?:请你?|顺手|给我|帮我|麻烦你?|帮忙|马上|快点?|赶紧|现在|先|再|去){1,4}(?:"
+       "(?:把|将)(?:定时任务|计划任务|知识库|插件中心)(?:打开?|调出?|点开?|看看?)吧?|"
+       "(?:把|将)?(?:分类|类别)(?:就|先|直接)?(?:改[成为到]|换成|调整?[到成为]|设(?:置)?[为成]|切换?[到成]|选择?)"
+       "(?:插件|应用|技能|MCP)[吧呗]?|"
+       "(?:把|将)(?:当前|这个)?列表(?:里|中|上)?的(?:[\\p{Han}]{1,3}[词字]|(?:搜索|检索|筛选)(?:条件|框|栏)?)"
+       "(?:改[为成]|换成|调整到|设为)[^改换撤再并接然后]{1,14}[吗吧呗])$"
+      options:NSRegularExpressionCaseInsensitive error:nil];
+  if ([spoken firstMatchInString:compact options:0 range:NSMakeRange(0,compact.length)])
+    return std::min(.68, 3 * span / compact.length);
   return 0;
 }
 

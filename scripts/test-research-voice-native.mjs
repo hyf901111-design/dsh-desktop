@@ -1431,6 +1431,14 @@ test('uses spoken pace to hold a reversible first clause for a correction or wit
     ['能不能帮我选一下 MCP 标签',3040,'，接着搜索框填上校历'],
     ['你可不可以帮我点已开启那个页签',3830,'，先别动'],
     ['把类型先换成组件任务',2460,'，然后状态切到已完成'],
+    ['先调出知识库库',1700,'，再选文件资料','先调出知识库'],
+    ['麻烦进入定时任务定时',2110,'，切到已完成','麻烦进入定时任务'],
+    ['替我点开插件中心中',2180,'，先别切了','替我点开插件中心'],
+    ['赶紧把定时任务打',2320,'开，然后选已暂停'],
+    ['快去把知识库打开吧',2280,'，先别操作'],
+    ['麻烦把类别换成插件',2300,'，再搜培训'],
+    ['能帮我把列表里的关键词换成春季计划吗',4840,'，算了'],
+    ['请把列表中的搜索词改成冬至吧',3510,'，再看看数量'],
     ['切换到插件中心',1700,'，选技能分类再搜音频'],
     ['替我回到知识库',1760,'，算了，先别动'],
     ['请进一下定时任务',2120,''],
@@ -1462,7 +1470,7 @@ test('uses spoken pace to hold a reversible first clause for a correction or wit
         native.__testTick(id,span/1000+.72,.72,true,0)
       }
       await flush()
-      const withheld=/别|取消|说错/.test(tail)
+      const withheld=/别|取消|说错|算了/.test(tail)
       assert.deepEqual(ends().map(e=>e.type),[withheld?'command-reset':'command-end'],full)
       if(withheld)assert.equal(ends()[0].witness,full)
     } finally {native.cancel(id)}
@@ -1519,6 +1527,9 @@ test('does not extend a quick navigation, a final particle or an already specifi
     ['帮我选技能选项卡呀',2150],['点文件资料这一栏就好',2330],['选应用那一栏这一类',2300],
     ['请把状态就改成已完成吧',2740],['任务类型调整成全局任务啊',2660],
     ['帮我把类型直接设为全部类型类',1120],['类型改为组件任务再选已完成完',3150],
+    ['请把列表中的搜索词改成日程吧',1950],['把列表中的搜索词换成收据',3520],
+    ['快把知识库打开吧',1120],['替我把分类改成应用吧',1330],['请把表里的数量改成八吧',3400],
+    ['请把列表里的标题改为清单吧',3160],['请把列表里的检索词改成甜点再选技能吧',4210],
   ].entries()){
     const id='command-cloud-final-lead-'+i
     native.start(id,'zh-CN')
