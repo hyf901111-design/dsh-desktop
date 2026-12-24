@@ -2711,6 +2711,47 @@ it.each(['别动，我只是在念这句话。','我就举个例子：','同事�
   },
 )
 
+it('keeps a split reading local despite a changed initial in the quotation marker',async()=>{
+  const ui=vi.fn(async()=>'已操作')
+  const f=commandCapture({ui:{run:ui}})
+  try {
+    startPhrase(f,'不用操作')
+    for (const body of ['我','我练','我练衣裳','我练衣裳远','我练衣裳软化'])
+      f.emit({type:'partial',text:'不用操作'+body})
+    f.emit({type:'command-reset',witness:'不用操作我练衣裳软化',peer:''})
+    f.emit({type:'state',state:'transcribing'})
+    f.emit({type:'utterance',text:'不用操作我练一下软化'})
+    startPhrase(f,'调出研究')
+    pause(f,'调出研究看板')
+    await new Promise(r=>setImmediate(r))
+    expect(f.turns.every(t=>!t.frames.length)).toBe(true)
+    expect(f.run).not.toHaveBeenCalled()
+    expect(ui).not.toHaveBeenCalled()
+    expect(f.draw.mock.lastCall?.[0].speechHint).toContain('转述')
+    startPhrase(f,'打开笔记')
+    pause(f,'打开笔记')
+    await vi.waitFor(()=>expect(f.turns.some(t=>t.finished)).toBe(true))
+    f.turns.find(t=>t.finished)!.receive({type:'final',text:'打开笔记。'})
+    await vi.waitFor(()=>expect(f.run).toHaveBeenCalledOnce())
+  }finally{f.panel.dispose()}
+})
+it('requires both a no-action preamble and a spoken reading for a near-sounding quote',()=>{
+  for(const lead of ['先别动','你不用执行','不要操作','先不用真的做']){
+    for(const tail of ['我练衣裳软化','我练一遍软话','我先练一句圆化','我复述一遍软话']){
+      const q=new CommandQuotation()
+      expect(q.finish(lead+tail,100),lead+tail).toBe(true)
+      expect(q.finish('切换到知识库',700)).toBe(true)
+      expect(q.finish('打开定时任务',900)).toBe(false)
+    }
+  }
+  for (const text of ['我练一下软化','先不用操作','不用操作我想一下软化','别动我练一下绘画',
+    '别动我看一下原画','不用操作我搜一下软化','不要操作我练一下软化然后切到笔记','不用操作我画一下原画',
+    '不用操作，我只是说，打开表格','先别执行，帮我把搜索词换成软化']){
+    const q=new CommandQuotation()
+    q.finish(text,0)
+    expect(q.finish('打开定时任务',300),text).toBe(false)
+  }
+})
 it('keeps a quote local when its introduction is recovered only on the device final',async()=>{
   const f=commandCapture()
   try {

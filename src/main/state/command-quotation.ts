@@ -18,6 +18,20 @@ const scopeMs = 3200
 // voice frame. Bound that lag without delaying any normal command.
 const firstWordMs = 1500
 
+// Veto only, downstream of an explicit no-action lead. When 原话
+// loses its initial, do not rely on the rhyme alone. Require a reading
+// verb and a spoken measure immediately before the two final syllables.
+function readingCue(verb: string, subject: string) {
+  const reading = /读|说|念|讲|照着|转述|复述/u.test(verb)
+  if (reading && sameLabel(subject,'原话')) return true
+  const sounds = syllables(verb)
+  const measure = /(?:^|\.)yi\.(?:bian|xia|shang|ci|ju|duan|sheng)$/u
+  if (!measure.test(sounds)) return false
+  if (sameLabel(subject,'原话')) return true
+  return /^(?:[bpmfdtnlgkhjqxryw]|zh?|ch?|sh?)?uan\.hua$/u.test(syllables(subject)) &&
+    (reading || /(?:^|\.)(?:[nl]ian|du|jiang|fu\.shu|zhuan\.shu)$/u.test(sounds.replace(measure, '')))
+}
+
 function quotation(words: string) {
   let body = words.replace(preamble, '')
   // After an explicit no-action request, a single unreliable syllable
@@ -29,9 +43,7 @@ function quotation(words: string) {
   if (/(?:别|不要|不用)/u.test(lead)) {
     const cue = /^我(\p{Script=Han}{1,8})(\p{Script=Han}{2})$/u.exec(body)
     if (cue && !/看|画|图|搜|找|查|要|打开|进入|指向|切|选|点|改|输入|填写|粘贴|写|复制|删|发给/u.test(cue[1]!) &&
-        sameLabel(cue[2]!, '原话') &&
-        (/读|说|念|讲|照着|转述|复述/u.test(cue[1]!) ||
-          /(?:^|\.)yi\.(?:bian|xia|shang|ci|ju|duan|sheng)$/u.test(syllables(cue[1]!)))) {
+        readingCue(cue[1]!,cue[2]!)) {
       return { found: true, intro: true }
     }
   }
