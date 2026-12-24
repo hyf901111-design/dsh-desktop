@@ -1,4 +1,5 @@
 import { expandLiveWorkbenchPreset } from './live-workbench-presets.js';
+import { fixedPublicHistory } from './workbench-data-profiles.js';
 
 // Refresh intent comes from task instructions or a direct human request. Quoted
 // examples and fetched documents must not silently change the saved frequency.
@@ -67,6 +68,8 @@ export function preserveWorkbenchRefreshPreference(args, humanText) {
   });
   if((scoped||interval===undefined)&&!settings.size)return args;
   return {...args,panels:args.panels.map((panel,index)=>{
+    // A board-wide cadence must not turn a closed period into a rolling feed.
+    if(fixedPublicHistory(panel)&&!settings.has(index))return panel;
     const setting=settings.get(index)??(scoped?undefined:interval);
     return setting===undefined?panel:configureRefresh(panel,setting);
   })};

@@ -229,6 +229,25 @@ export function prepareRequest(sourceId, p = {}) {
       const records = [...body.matchAll(/v_([A-Za-z0-9.]+)="([^"\r\n]*)"/g)].map(m => { const f = m[2].split('~'); const t = f[30]; return { symbol: m[1], name: clean(f[1]), code: f[2], price: num(f[3]), previousClose: num(f[4]), open: num(f[5]), change: num(f[31]), changePercent: num(f[32]), high: num(f[33]), low: num(f[34]), time: /^\d{14}$/.test(t ?? '') ? `${t.slice(0,4)}-${t.slice(4,6)}-${t.slice(6,8)} ${t.slice(8,10)}:${t.slice(10,12)}:${t.slice(12,14)}` : null, timezone: m[1].startsWith('us') ? '来源未确认时区' : 'Asia/Shanghai', priceUnit: quoteUnit(m[1]), currency: chineseIndex(m[1]) ? null : quoteUnit(m[1]) }; }).filter(r => symbols.includes(r.symbol) && r.price !== null && r.price > 0);
       if (!records.length) throw Error('no valid quotes'); return { records, units: { price: '各记录priceUnit；指数为points，证券为报价币种', changePercent: '%' }, dataTime: latest(records), missingSymbols: symbols.filter(s => !records.some(r => r.symbol === s)), timeMeaning: '各证券最后报价时间；不把获取时间当交易时间，不同市场不能共用时区' };
     };
+  } else if (sourceId === 'tencent-history' && Object.hasOwn(p,'monthlyYear')) {
+    const symbol = token(p,'symbol',/^(?:sh000\d{3}|sz399\d{3})$/);
+    const year = integer(p,'monthlyYear',1991,new Date().getUTCFullYear()-1);
+    if (Object.hasOwn(p,'limit')) fail('完整年度月线不能再截取行数');
+    endpoint = url('https://web.ifzq.gtimg.cn/appstock/app/fqkline/get',
+      {param:symbol+',month,'+(year-1)+'-12-01,'+year+'-12-31,24,'});
+    headers.referer = 'https://gu.qq.com/';
+    normalize = d => {
+      const bars = d?.data?.[symbol]?.month;
+      if (d?.code!==0 || !Array.isArray(bars) || bars.length!==13) throw Error('incomplete monthly bars');
+      const records = bars.map((r,i) => {
+        const month = i ? year+'-'+String(i).padStart(2,'0') : (year-1)+'-12';
+        if (!Array.isArray(r) || typeof r[0]!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(r[0]) ||
+            r[0].slice(0,7)!==month || new Date(r[0]).toISOString().slice(0,10)!==r[0] ||
+            !['string','number'].includes(typeof r[2]) || !(num(r[2])>0)) throw Error('invalid monthly close');
+        return {time:r[0],close:num(r[2]),symbol};
+      });
+      return {records,units:{close:'points'},dataTime:latest(records),granularity:'month',adjustment:'不复权'};
+    };
   } else if (sourceId === 'tencent-history') {
     const symbol = token(p, 'symbol', /^(?:sh\d{6}|sz\d{6}|hk\d{5})$/); endpoint = url('https://web.ifzq.gtimg.cn/appstock/app/fqkline/get', { param: `${symbol},day,,,${limit},` }); headers.referer = 'https://gu.qq.com/';
     normalize = d => { const bars = d.data?.[symbol]?.day; if (!Array.isArray(bars) || !bars.length) throw Error('missing candles'); const records = bars.slice(-limit).map(r => ({ time: r[0], open: num(r[1]), close: num(r[2]), high: num(r[3]), low: num(r[4]), volume: num(r[5]), symbol })); return { records, units: { price: quoteUnit(symbol), volume: '来源原始单位，未核实' }, dataTime: latest(records), adjustment: '不复权' }; };

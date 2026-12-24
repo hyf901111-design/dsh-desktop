@@ -310,13 +310,14 @@
     },
     {
       "id": "tencent-history",
-      "name": "腾讯财经公开日K",
+      "name": "腾讯财经公开历史行情",
       "category": "market",
       "documentation": "https://gu.qq.com/",
-      "coverage": "A股及港股未复权日OHLC",
+      "coverage": "A股及港股未复权日OHLC，沪深指数指定完整年度的月末收盘点位",
       "parameters": {
         "symbol": "sh600519/sz000858/hk00700",
-        "limit": "1–100，默认30"
+        "limit": "日线 1–100，默认30",
+        "monthlyYear": "仅沪深指数历史复盘，与 limit 互斥。已结束的公历年份，包含上年12月基准。"
       },
       "example": {
         "symbol": "sh600519",

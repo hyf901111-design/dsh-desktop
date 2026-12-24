@@ -29,7 +29,7 @@ function hasFixedArgs(value){
   if(text.startsWith('{')||text.startsWith('['))try{return hasFixedArgs(JSON.parse(text))}catch{return true}
   return fixedPeriod.test(text)
  }
- return Object.entries(value).some(([key,item])=>/^(?:start(?:date|_date|period)?|end(?:date|_date|period)?|since|until|as_?of|year|report_?period|fiscal_?year|trade_?date|date)$/iu.test(key)&&item!=null&&item!==''||hasFixedArgs(item))
+ return Object.entries(value).some(([key,item])=>/^(?:start(?:date|_date|period)?|end(?:date|_date|period)?|since|until|as_?of|year|monthlyYear|report_?period|fiscal_?year|trade_?date|date)$/iu.test(key)&&item!=null&&item!==''||hasFixedArgs(item))
 }
 function canReplay(entry,tools){
  if(entry.purpose||!tools.has(entry.tool)||includesRequestCredentials(entry.args)||hasFixedArgs(entry.args))return false

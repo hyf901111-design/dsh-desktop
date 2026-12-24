@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { createPublicDataClient } from '../packages/dsh-research-task-runtime/public-data-client.js'
 import { materializeComponentMapping } from '../packages/dsh-research-task-runtime/component-data-refresh.js'
+import { preserveWorkbenchRefreshPreference } from '../packages/dsh-research-task-runtime/component-refresh-policy.js'
 import { preparePublicDataPanel, validatePublicDataPanel } from '../packages/dsh-research-task-runtime/workbench-public-data.js'
 
 const live = it.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES === '1')
@@ -101,5 +102,30 @@ live('ranks comparable Kraken USD turnover from the same batch as the quote tabl
     expect(record.vwap24h).toBeGreaterThan(0)
     expect(values[i]).toBe(record.volume24h * record.vwap24h / 10000)
     expect(chart.data.detailRows[i].slice(0, 4)).toEqual([name, record.turnover24h, record.volume24h, record.vwap24h])
+  }
+}, 60_000)
+
+live('uses the previous December as the base for January and keeps historical panels out of rolling updates', async () => {
+  const requests = ['sh000300', 'sh000905'].map(symbol => ({
+    source: 'tencent-history', parameters_json: JSON.stringify({ symbol, monthlyYear: 2024 })
+  }))
+  const { panels } = preserveWorkbenchRefreshPreference({ panels: [
+    { title: '指数现况', prompt: '查看当前点位', library: { id: 'builtin-indices' } },
+    { title: '月度回顾', type: 'chart', publicData: { profile: 'index-monthly-returns', requests } },
+    { title: '原始记录', type: 'table', publicData: { profile: 'index-monthly-table', requests } }
+  ] }, '盯盘每5分钟刷新，另放 2024 年的月度回顾和原始明细。')
+  expect(panels[0].library.options.refreshMinutes).toBe(5)
+  const [chart, table] = await Promise.all(panels.slice(1).map(p => preparePublicDataPanel(p, client)))
+  expect(chart.fixedHistory && table.fixedHistory).toBe(true)
+  expect(chart.data.detailRows).toEqual(table.data.rows)
+  expect(chart.data.labels).toHaveLength(12)
+  for (const [i, request] of requests.entries()) {
+    const { records } = await client.query({ operation: 'query', ...request })
+    expect(records[0].time).toMatch(/^2023-12-/)
+    for (const [j, row] of records.slice(1).entries()) {
+      expect(table.data.rows[j][0]).toBe(row.time)
+      expect(table.data.rows[j][1 + 2 * i]).toBe(row.close)
+      expect(chart.data.series[i].values[j]).toBeCloseTo(100 * (row.close - records[j].close) / records[j].close, 2)
+    }
   }
 }, 60_000)

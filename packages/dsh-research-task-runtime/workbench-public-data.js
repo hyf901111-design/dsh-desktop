@@ -8,25 +8,10 @@ import { ECB_CNY_WINDOWS, materializeEcbCrossRate } from './observed-ecb-cross-r
 import { acceptArtifactOutput } from './artifact-output.js'
 import { worldBankHistory, worldBankWindow } from './workbench-world-bank.js'
 import { krakenComparison, tickerPairs } from './workbench-crypto-comparison.js'
+import { indexMonthHistory, indexMonthWindow } from './workbench-index-history.js'
 
-// These recipes describe the bundled adapter's schema, never model-authored
-// paths, executable code, arbitrary URLs or connector credentials.
-export const PUBLIC_DATA_PROFILES = Object.freeze({
-  'quotes-table': { type: 'market', variant: 'table', sources: ['tencent-quotes'] },
-  'quotes-metrics': { type: 'market', variant: 'metrics', sources: ['tencent-quotes'] },
-  'crypto-metrics': { type: 'market', variant: 'metrics', sources: ['kraken-ticker'] },
-  'crypto-quotes': { type:'market', variant:'table', sources:['kraken-ticker'], tickerView:'quotes' },
-  'crypto-activity': { type:'chart', variant:'horizontal', sources:['kraken-ticker'], tickerView:'activity' },
-  'price-volume': { type: 'market', variant: 'price-volume', sources: ['kraken-candles', 'tencent-history'] },
-  candlestick: { type: 'market', variant: 'candlestick', sources: ['tencent-history'] },
-  'ecb-usd-cny': { type: 'chart', variant: 'line', sources: ['ecb-fx'] },
-  'ecb-cny-comparison': { type:'chart', variant:'line', sources:['ecb-fx'], ecbView:'comparison' },
-  'ecb-cny-summary': { type:'kpi', sources:['ecb-fx'], ecbView:'summary' },
-  'world-bank-trend': { type:'chart', variant:'line', sources:['world-bank'], archive:'trend' },
-  'world-bank-gap': { type:'chart', variant:'groupedBar', sources:['world-bank'], archive:'gap' },
-  'world-bank-table': { type:'table', sources:['world-bank'], archive:'table' },
-  news: { type: 'news', sources: ['sina-news'] }
-})
+import { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
+export { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
 const object = v => v && typeof v === 'object' && !Array.isArray(v)
 // The metrics renderer has twelve cells. Larger crypto watchlists retain the
 // same bounded queries and every field in the existing scrollable table.
@@ -52,7 +37,7 @@ export function validatePublicDataPanel(value, type, { strictParameters = false 
   const inputs = ecb && value.requests === undefined ? ['USD', 'CNY'].map(currency => ({
     source: 'ecb-fx', parameters_json: JSON.stringify({ currency, limit: profile.ecbView ? ECB_CNY_WINDOWS[window] : 30 })
   })) : value.requests
-  const maxRequests = value.profile === 'crypto-metrics' ? 8 : ecb ? 2 : 1
+  const maxRequests = value.profile === 'crypto-metrics' ? 8 : profile.indexHistory ? 4 : ecb ? 2 : 1
   if (!Array.isArray(inputs) || !inputs.length || inputs.length > maxRequests) throw Error('免费源组件请求数量无效')
   const requests = inputs.map(request => {
     if (!object(request) || Object.keys(request).some(k => !['source', 'parameters_json'].includes(k)) || !profile.sources.includes(request.source) || typeof request.parameters_json !== 'string' || request.parameters_json.length > 5000) throw Error('免费源组件只接受当前模板支持的内置来源和参数')
@@ -64,7 +49,7 @@ export function validatePublicDataPanel(value, type, { strictParameters = false 
       return {source:request.source,parameters_json:JSON.stringify({pairs:tickerPairs(parameters.pairs)})}
     }
     if (profile.archive) {
-      const checked = worldBankWindow(parameters, profile.archive)
+      const checked = profile.indexHistory ? indexMonthWindow(parameters) : worldBankWindow(parameters, profile.archive)
       return {source:request.source, parameters_json:JSON.stringify(checked)}
     }
     if (ecb) {
@@ -102,6 +87,8 @@ export function validatePublicDataPanel(value, type, { strictParameters = false 
     return { source: request.source, parameters_json: request.parameters_json }
   })
   if (new Set(requests.map(r => JSON.stringify(r))).size !== requests.length) throw Error('免费源组件请求重复')
+  if (profile.indexHistory && new Set(requests.map(r=>JSON.parse(r.parameters_json).monthlyYear)).size!==1)
+    throw Error('同一张月度对比卡需要相同的历史年份。')
   if (ecb) {
     const windows = requests.map(request => JSON.parse(request.parameters_json))
     if (profile.ecbView && windows.some(item=>item.limit!==ECB_CNY_WINDOWS[window])) throw Error('汇率日历窗口与公布日数量冲突，请仅提供 profile 和 window，由宿主取足两个币种的同日数据。')
@@ -372,7 +359,7 @@ export async function preparePublicDataPanel(panel, client, signal, now = new Da
     return outcome.value
   })
   if (responses.some((response, i) => response?.sourceId !== requests[i].args.source || !Array.isArray(response.records) || !crypto&&!response.records.length) || !responses.some(response=>response.records.length)) throw Error('免费来源没有返回该组件所需的真实记录')
-  const {ecbView,archive,tickerView} = PUBLIC_DATA_PROFILES[publicData.profile]
+  const {ecbView,archive,tickerView,indexHistory} = PUBLIC_DATA_PROFILES[publicData.profile]
   if (tickerView) {
     const {pairs} = JSON.parse(requests[0].args.parameters_json)
     const mapping = {version:1,type:panel.type,title:panel.title,variant:publicDataPanelVariant(publicData),
@@ -384,10 +371,11 @@ export async function preparePublicDataPanel(panel, client, signal, now = new Da
     return {data,output,recipe:{requests:bindingRequests,mapping,intervalMinutes:publicData.intervalMinutes}}
   }
   if (archive) {
-    const params = JSON.parse(requests[0].args.parameters_json)
-    const {data,partial} = worldBankHistory(panel.title, archive, params, responses[0])
+    const {data,partial} = indexHistory
+      ? {data:indexMonthHistory(panel.title,archive,publicData.requests,responses)}
+      : worldBankHistory(panel.title, archive, JSON.parse(requests[0].args.parameters_json), responses[0])
     const output = acceptArtifactOutput(JSON.stringify(data))
-    if (!output) throw Error('世界银行历史数据未通过组件校验。')
+    if (!output) throw Error('历史数据未通过组件校验。')
     return {data, output, fixedHistory:true, partial}
   }
   if (publicData.profile === 'ecb-usd-cny' || ecbView) {
