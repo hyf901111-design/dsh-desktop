@@ -194,7 +194,7 @@ export function workbenchScopeDeficits(plan) {
             // tables and on charts with an unspecified or shorter range.
             if(data?.type==='financial-widget'&&data.widget==='quote'&&data.period==='1d'&&
                 data.visibleBars===scope.expected&&scope.unit==='个'&&
-                /^交易日(?:的)?(?:日?[Kk]线?|日线|走势|量价|行情|成交量|价格|$)/u.test(scope.entity))continue;
+                /^交易日(?:的)?(?:不复权)?(?:日?[Kk]线?|日线|走势|量价|行情|成交量|价格|$)/u.test(scope.entity))continue;
             const groupedIssue=scope.groupedIssue;
             if(groupedIssue!==undefined){
                 if(groupedIssue)deficits.push({panel:panel.title,reason:'scope-validation',message:groupedIssue});

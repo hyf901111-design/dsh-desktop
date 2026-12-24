@@ -13,7 +13,7 @@ import {componentCreationRequest,planningHumanRequest} from './conversation-comp
 import { generalFuturesWorkbench, workbenchPlanningContext } from './workbench-planning-context.js'
 import { LIVE_WORKBENCH_PRESETS } from './live-workbench-presets.js'
 import {MAX_PROTOTYPE_WINDOWS,planningPrototypeEvidence,prototypeEvidenceCall,prototypeEvidenceSchema,prototypeEvidenceProgress,prototypeEvidenceGuidance,prototypeEvidenceRequestCurrent,workbenchPlanningSession} from './workbench-prototype-evidence.js'
-import { workbenchBindings, bindingPlanningContext } from './workbench-bindings.js'
+import { workbenchBindings, bindingPlanningContext, equityBindingScope, pairedEquityViews } from './workbench-bindings.js'
 import { DOCUMENT_WORKBENCH_PLANNING, workbenchDocumentInputs, workbenchDocumentScope, workbenchDocumentPrompt } from './workbench-document-evidence.js'
 import {componentBindingRequested} from './component-source-binding.js'
 import {panelTimeScope} from './workbench-refresh-scope.js'
@@ -592,13 +592,22 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
     }
     const standalone=!simulation && !documentPaths && !prototypeSource && !hasPastedTable
     // A binding is a shortcut to an already authorized capability. Keep the
-    // full source/evidence flow after a read, retry, resume or user override.
+    // full source/evidence flow after a retry, resume or user override. A
+    // single batch of verified identities can also bind its native chart.
     if (standalone && state.directBoard && state.projectSources && !human.resumedFromMessageId &&
-        !pastedBlocks.length && !availableSources.length && currentUser>=0 &&
-        !events.slice(currentUser+1).some(e=>['tool/call','tool/code-dispatch'].includes(e.type)) &&
+        !pastedBlocks.length && currentUser>=0 &&
         tools.some(t=>t.name==='public_data_query')) {
-      const views=workbenchBindings(human.text)
-      if(views.length)return bindingPlanningContext(request,tools,views)
+      const reads=events.slice(currentUser+1).filter(e=>['tool/call','tool/code-dispatch'].includes(e.type))
+      if(!availableSources.length&&!reads.length){
+        const views=workbenchBindings(human.text)
+        if(views.length)return bindingPlanningContext(request,tools,views)
+        if(equityBindingScope(human.text))return bindingPlanningContext(request,tools,[],
+          '本轮若为沪深个股自选联动，先核对证券身份。首步仅调用一次 public_data_query，operation="query", source="tencent-quotes", parameters_json 为包含 symbols 数组的 JSON 字符串，代码用小写 sh 或 sz 加六位数字。把所需 1 至 12 只个股放同一批。代码有歧义时先查明。核对后宿主自动提供带最新价、涨跌幅和成交额的可刷新自选表及联动日 K、成交量，勿为这些字段另查历史和财务接口。')
+      }else if(reads.length&&reads.every(e=>e.type==='tool/call'&&e.data?.name==='public_data_query')&&observedSources?.length===1){
+        const views=pairedEquityViews(human.text,observedSources)
+        if(views.length)return bindingPlanningContext(request,tools,views,
+          '逐项确认用户要求的证券名称与上面列表一致，再按列表、日 K 的顺序各提交一个视图，两者均用 layout="standard"，宿主自动连接。实时字段由原生列表持续更新，成交额已包含在列表内，无需加静态表或重复查询。若有遗漏，按正常流程补查并配置全部标的。')
+      }
     }
     const brief=standalone && !offline && simpleNewsBrief(human.text)
     if (brief) {

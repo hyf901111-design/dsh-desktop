@@ -282,14 +282,14 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
         const comparisonReferenceTime = new Date();
         const authoredMessageId = originalHumanRequest?.resumedFromMessageId ?? originalHumanRequest?.messageId;
         const originalImageMessageId = authoredMessageId && workbenchRequestImages(planningSession, authoredMessageId).length ? authoredMessageId : undefined;
-        if (Array.isArray(args?.panels) && args.panels.some(panel=>panel?.binding!==undefined)) {
+        const useBindings=Array.isArray(args?.panels) && args.panels.some(panel=>panel?.binding!==undefined);
+        if (useBindings) {
             if (!originalHumanRequest?.researchComposer || originalHumanRequest.resumedFromMessageId ||
                 !originalRequest || originalImageMessageId || originalHumanRequest.text!==originalRequest ||
                 sharedPlans.has(planningSession?.id) || planningDataIntent(originalRequest).simulation ||
                 workbenchOfflineRequest(originalRequest) ||
                 !ctx.tools.schemas?.(exec.agent)?.some(tool=>tool.name==='public_data_query'))
                 throw Error('本次请求不使用来源简写，请按已授权范围提交普通面板配置。');
-            args=expandWorkbenchBindings(args,originalRequest);
         }
         if (originalRequest && planningDataIntent(originalRequest).sourceOnly && args?.dataMode === 'simulated')
             throw Error('用户要求真实数据，不能降级为模拟模式。保持dataMode:"source"；省略未取得的artifact及不匹配的publicData，只提交原需求的title/prompt/type/size，由独立面板真实取数，缺失如实标注。');
@@ -336,6 +336,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
         const {observed:observedSources,tushareDirectory,schemas:sourceSchemas=[]}=captureSources
             ? capturePlanningSources(ctx,exec,planningSession,originalHumanRequest,warning=>sourceCaptureWarnings.add(warning))
             : {};
+        if(useBindings)args=expandWorkbenchBindings(args,originalRequest,observedSources);
         const sourceViewReferences=new Map();
         const replayTools=workbenchReplayTools(ctx.get?.('eworkIntegrations')?.snapshot?.tools,sourceSchemas);
         if (args.panels?.some(panel => panel?.sourceView !== undefined)) {

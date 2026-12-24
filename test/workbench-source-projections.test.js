@@ -3,9 +3,35 @@ import { createPublicDataClient } from '../packages/dsh-research-task-runtime/pu
 import { materializeComponentMapping } from '../packages/dsh-research-task-runtime/component-data-refresh.js'
 import { preserveWorkbenchRefreshPreference } from '../packages/dsh-research-task-runtime/component-refresh-policy.js'
 import { preparePublicDataPanel, validatePublicDataPanel } from '../packages/dsh-research-task-runtime/workbench-public-data.js'
+import { expandWorkbenchBindings, pairedEquityViews, equityBindingScope } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import { validateWorkbench, workbenchScopeDeficits } from '../packages/dsh-research-task-runtime/workbench-plan.js'
 
 const live = it.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES === '1')
 const client = createPublicDataClient()
+
+live('links a complete verified batch of named securities without persisting quote snapshots', async () => {
+  const prompt='自选股看板看招商银行、五粮液和平安银行的最新价格、涨跌幅和成交额，点列表时右边联动最近 45 个交易日的日K和成交量。'
+  const args={operation:'query',source:'tencent-quotes',parameters_json:JSON.stringify({symbols:['sh600036','sz000858','sz000001']})}
+  const response=await client.query(args)
+  const observed=[{tool:'public_data_query',args,response}]
+  expect(response.records).toHaveLength(3)
+  expect(equityBindingScope(prompt)).toMatchObject({bars:45})
+  expect(pairedEquityViews(prompt)).toEqual([])
+  for(const other of ['不联网。'+prompt,prompt.replace('交易日','天'),prompt.replace('五粮液','中国平安'),
+    prompt.replace('招商银行','招商银行、美的集团'),prompt.replace('联动','不要联动'),prompt+'每五分钟刷新。'])
+    expect(pairedEquityViews(other,observed)).toEqual([])
+  const views=pairedEquityViews(prompt,observed)
+  expect(views.map(v=>v.id)).toEqual(['equity-list','equity-daily'])
+  const input={title:'自选股行情',originalRequest:prompt,requestId:'verified-equities',
+    panels:views.map(({id,type},i)=>({binding:id,title:['自选股','日 K 与成交量'][i],type}))}
+  expect(()=>expandWorkbenchBindings(input,prompt)).toThrow()
+  const plan=validateWorkbench(expandWorkbenchBindings(input,prompt,observed))
+  expect(plan.links).toEqual([{sourcePanel:0,targetPanel:1}])
+  expect(plan.panels[0].artifact.symbols.map(s=>s.code)).toEqual(['600036','000858','000001'])
+  expect(plan.panels[1].artifact).toMatchObject({period:'1d',visibleBars:45,refreshMinutes:1,refreshEnabled:true})
+  expect(workbenchScopeDeficits(plan)).toEqual([])
+  for(const panel of plan.panels)expect(panel.artifact.symbols.every(s=>!('price' in s))).toBe(true)
+},30000)
 
 async function fromSource(type, title, publicData) {
   const normalized = validatePublicDataPanel(publicData, type, { strictParameters: true })

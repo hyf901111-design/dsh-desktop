@@ -4,6 +4,7 @@ import { namedEconomies } from './workbench-economies.js'
 import { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
 import { panelTimeScope } from './workbench-refresh-scope.js'
 import { worldBankWindow } from './workbench-world-bank.js'
+import { equitySelectionScope, observedEquities } from './workbench-equity-selection.js'
 
 // A menu of *individual* capabilities, never a completed dashboard. The model
 // owns composition, titles, order, tabs and any work outside the menu. No URL,
@@ -145,17 +146,46 @@ function journalViews(text){
 // Offer only matching public capabilities. Clarifying a scope, requesting
 // custom calculations or using an attachment must not forfeit the ordinary
 // tools. A user-specified cadence must not be replaced with a product default.
-export function workbenchBindings(raw){
- if(typeof raw!=='string'||raw.length>2000)return []
+function eligibleText(raw){
+ if(typeof raw!=='string'||raw.length>2000)return
  const text=raw.normalize('NFKC')
  if(/https?:|[\x60|]|\uFFFC|\t|上传|附件|文档|原型|粘贴|我给的|仅供示例|离线|禁止联网|不联网|(?:不要|不许|不得|无需|不用|不能|不允许)联网|自定义数据源|指定来源|内部数据|插件|读取文件|\b(?:API|MCP|CSV|PDF|xlsx?|offline|attachment)\b/iu.test(text)||
     /东方财富|火山|通联|同花顺|彭博|路透|新浪|雅虎|万得|币安|欧易|人民银行|中国银行|外汇交易中心|国际货币基金|国家统计局|交易所官网|\b(?:wind|bloomberg|reuters|tushare|eastmoney|bitfinex|binance|okx|coinbase|fred|imf|oecd)\b/iu.test(text)||
-    /(?:每隔?|间隔)\s*(?:\d+|[一二两三四五六七八九十]+|半)\s*(?:个?小时|分|秒|日|天|周)|仅手动|手动刷新|毫秒|秒级|每秒/iu.test(text))return []
+    /(?:每隔?|间隔)\s*(?:\d+|[一二两三四五六七八九十]+|半)\s*(?:个?小时|分|秒|日|天|周)|仅手动|手动刷新|毫秒|秒级|每秒/iu.test(text))return
  // Do not turn a mention in an exclusion, an alternative or an unknown
  // mandatory source into a positive suggestion.
- if(/(?:不(?:用|要|允许|能|可|得|采用|使用|需要)?|别|禁止|不得|禁止使用|而非|排除|去掉|剔除|除去|除了|而不|不要再)(?:再|从|用|包括|包含|接入|通过|参考|来自|选用|选取|采用|使用|查|读|看|做|放|选|根据|取自|展示|查询|取数|的|任何|\s)*(?:[A-Z]{2,}|世界银行|世行|欧洲央行|欧洲中央银行|腾讯|沪深|上证|深证|中证|创业板|科创|北证|美元|欧元|人民币|比特币|以太坊)|(?:排除|剔除|除去|除了|不包括|不包含)|\b(?:exclude|except|without|not from|do not use)\b/iu.test(text))return []
- if(/(?:只(?:能)?|仅(?:限)?|必须|一律|严格)(?:用|采用|使用|取自|来源于|根据|依照|依据|基于|接入|从)\s*(?!(?:真实|公开|世界银行|世行|欧洲央行|欧洲中央银行|Kraken|ECB|World Bank|WDI|Crossref))/iu.test(text))return []
+ if(/(?:不(?:用|要|允许|能|可|得|采用|使用|需要)?|别|禁止|不得|禁止使用|而非|排除|去掉|剔除|除去|除了|而不|不要再)(?:再|从|用|包括|包含|接入|通过|参考|来自|选用|选取|采用|使用|查|读|看|做|放|选|根据|取自|展示|查询|取数|的|任何|\s)*(?:[A-Z]{2,}|世界银行|世行|欧洲央行|欧洲中央银行|腾讯|沪深|上证|深证|中证|创业板|科创|北证|美元|欧元|人民币|比特币|以太坊)|(?:排除|剔除|除去|除了|不包括|不包含)|\b(?:exclude|except|without|not from|do not use)\b/iu.test(text))return
+ if(/(?:只(?:能)?|仅(?:限)?|必须|一律|严格)(?:用|采用|使用|取自|来源于|根据|依照|依据|基于|接入|从)\s*(?!(?:真实|公开|世界银行|世行|欧洲央行|欧洲中央银行|Kraken|ECB|World Bank|WDI|Crossref))/iu.test(text))return
+ return text
+}
+
+export function equityBindingScope(raw){
+ const text=eligibleText(raw)
+ if(typeof text==='string'&&panelTimeScope(text,'最新行情')!=='fixed'&&
+    !/(?:^|\D)(?:19|20)\d{2}(?!\d)|Crossref|ISSN|世界银行|世行|欧洲央行/iu.test(text))
+  return equitySelectionScope(text)
+}
+
+export function pairedEquityViews(raw,observed){
+ const scope=equityBindingScope(raw)
+ if(!scope)return []
+ const choices=observedEquities(raw.normalize('NFKC'),observed)
+ if(!choices)return []
+ const options={dataSource:'default',refreshMinutes:1,refreshEnabled:true}
+ const names=choices.map(s=>s.name).join('/')
+ return [native('equity-list',names+' · 自选列表，最新价、涨跌幅与成交额，点击联动','watchlist',
+  {...options,symbols:choices}),
+  native('equity-daily',names+' · 跟随自选列表，'+scope.window+'不复权日K及成交量','quote',
+   {...options,symbols:[choices[0]],period:'1d',adjustment:'none',indicators:['MA','VOL'],visibleBars:scope.bars},
+   {window:scope.window})]
+}
+
+export function workbenchBindings(raw,observed){
+ const text=eligibleText(raw)
+ if(typeof text!=='string')return []
  if(/Crossref|\bISSN\b/iu.test(text))return journalViews(text)
+ const equities=observed?.length?pairedEquityViews(raw,observed):[]
+ if(equities.length)return equities
  const scope=panelTimeScope(text,'最新行情')
  const live=scope==='tracking'||scope!=='fixed'&&!/(?:^|\D)(?:19|20)\d{2}(?!\d)/u.test(text)
  const views=annualViews(text)
@@ -169,11 +199,11 @@ export function workbenchBindings(raw){
  return views
 }
 
-export function expandWorkbenchBindings(args,raw){
+export function expandWorkbenchBindings(args,raw,observed){
  if(!Array.isArray(args?.panels)||!args.panels.some(p=>p?.binding!==undefined))return args
  if(args.dataMode && args.dataMode!=='source' || args.preset!==undefined || args.generationMode==='deferred')
   throw Error('来源绑定仅适用于真实来源自定义面板。')
- const menu=workbenchBindings(raw)
+ const menu=workbenchBindings(raw,observed)
  // The workbench title is plain text, not HTML. Restore only a literal &
  // present in the user's request. Leave intentional entity examples intact.
  const plainTitle=t=>typeof t==='string'&&raw.includes('&')&&!raw.includes('&amp;')?t.replaceAll('&amp;','&'):t
@@ -196,6 +226,15 @@ export function expandWorkbenchBindings(args,raw){
   return {...layout,title:name,prompt:text,type:item.type,
    ...(item.library?{library:item.library}:{publicData:item.publicData})}
  })
+ if(ids.has('equity-list')||ids.has('equity-daily')){
+  const sourcePanel=args.panels.findIndex(p=>p?.binding==='equity-list')
+  const targetPanel=args.panels.findIndex(p=>p?.binding==='equity-daily')
+  if(sourcePanel<0||targetPanel<0||args.tabs?.length||
+     panels.filter(p=>p?.library?.id==='builtin-watchlist').length!==1||
+     panels.filter(p=>p?.library?.id==='builtin-quote').length!==1||
+     Array.isArray(args.links)&&args.links.some(l=>l?.targetPanel===targetPanel&&l?.sourcePanel!==sourcePanel))
+   throw Error('联动简写需要同一页的一张自选列表和一张日线图。多组联动或分页请配置普通面板和 links。')
+ }
  return {...args,title:plainTitle(args.title),panels}
 }
 
@@ -209,23 +248,24 @@ function compactSchema(schema){
   !(key==='description' && typeof val==='string' && val.length>96)).map(([k,v])=>[k,compactSchema(v)]))
 }
 
-export function bindingPlanningContext(request,tools,views){
+export function bindingPlanningContext(request,tools,views,note=''){
  const offer=views.map(v=>v.id+' ('+v.type+') '+v.description+
   (v.library?.options?.refreshEnabled?' · 看板可见时按分钟检查':'')).join('\n')
- const guidance=[
+ const guidance=!views.length?note:[
   '以下是本轮宿主可以直接取数和渲染的独立视图。仅按用户指定的对象、期间、口径、来源和交互选择，省略重复视图。',
   offer,
+  note,
   '匹配时用一句话说明看什么，同步调用 research_workbench_create，一次填写纯文本 title 与完整 panels。已适配的面板只填 {binding:上面的编号,type:括号内类型,title:简短标题}，必要时加 layout 或 size。不要附加 prompt、note 或数据。无需预查行情。',
   '卡片自带来源、时点、口径和实际更新状态。除非用户要求，不另加来源说明、使用指南或刷新说明卡。不要在静态文字里写入动态数值、刷新结果或下次时间。日线区间与检查频率是两件事。若需另附正文用 content:{title,body}。',
   '优先让首屏回答主要问题，跨时间看趋势，横向差异看比较，核账留明细，按要求分组或用 tabs。报价、走势和历史分别标明时段，区分最新发布和实时。不要宣称已取得尚未返回的数据。',
   '未覆盖的视图保留全部要求，使用常规来源工具与面板配置，省略 binding。不得用部分匹配替代其他标的、时间范围、指定的图形或数据源。'
- ].join('\n')
+ ].filter(Boolean).join('\n')
  return {...request,system:[request.system,guidance].filter(Boolean).join('\n'),
   tools:tools.map(tool=>{
    if(tool.name!=='research_workbench_create')return tool
    const parameters=compactSchema(tool.parameters)
    const panel=parameters?.properties?.panels?.items?.properties
-   if(panel)panel.binding={type:'string',enum:views.map(v=>v.id),description:'当前任务可直接取数的视图编号，仅当覆盖所需口径时填写。'}
+   if(panel&&views.length)panel.binding={type:'string',enum:views.map(v=>v.id),description:'当前任务可直接取数的视图编号，仅当覆盖所需口径时填写。'}
    return {...tool,parameters,description:'按本轮要求创建工作台。提交 title 与完整 panels，支持宿主来源绑定和普通面板混合。'}
   })}
 }
