@@ -1221,13 +1221,15 @@ it('streams an unambiguous, visible option prefix early but never promotes it to
     expect(client.visibleChoice(exactMenu)).toBeUndefined()
     live.receive({serial:15,changed:['controls'],targets:[menu,all]})
     for(const phrase of [menuPrefix,menuPrefix+'组件','在任务类型下拉框中选择全局',
-      '请将类型下拉菜单调整到组','把那个下拉框切换到全部']){
+      '请将类型下拉菜单调整到组','把那个下拉框切换到全部','类型那个下拉框换成全局','任务类型这个下拉菜单改成组']){
       expect(client.canStreamChoice(phrase),phrase).toBe(true)
       expect(canStream(phrase),phrase).toBe(true)
       expect(client.visibleChoice(phrase),phrase).toBeUndefined()
     }
     expect(client.visibleChoice(exactMenu)).toBe(live.sequence)
+    expect(client.visibleChoice('类型那个下拉框换成全局任务')).toBe(live.sequence)
     for(const phrase of ['在那个下拉框里','那个下拉框','在状态下拉框中选全部',menuPrefix+'已完成',
+      '那个下拉框切换到全部','类型下拉菜单改成已完成','类型下拉框换成全局任务再停用','他说类型那个下拉框改成组',
       '刚才说'+menuPrefix,menuPrefix+'组件后取消',menuPrefix+'密码','请把类型下拉框清空',
       '别'+menuPrefix,menuPrefix+'什么',menuPrefix+'全局任务吗'])
       expect(client.canStreamChoice(phrase),phrase).toBe(false)

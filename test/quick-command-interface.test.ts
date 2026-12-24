@@ -1302,6 +1302,11 @@ it('requires a literal witness for each word of a jointly verified pair of publi
 it('keeps a named dropdown on the task type and checks a missing qualifier against the live menu',async()=>{
   const {page,run,get,state}=await fixture()
   try{
+    const directed='类型那个下拉框换成全局任务'
+    await run(directed,directed)
+    expect((await get({})).selected?.type).toBe('global')
+    await run(directed.replace('全局','组件'),directed).catch(()=>{})
+    expect((await get({})).selected?.type).toBe('global')
     const full='顺手帮我在类型那个下拉框里选中组件任务'
     await run(full,full)
     expect((await get({})).selected?.type).toBe('component')

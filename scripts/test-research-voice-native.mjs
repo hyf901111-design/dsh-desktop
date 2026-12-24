@@ -1766,6 +1766,11 @@ test('reports just the unused navigation pause after a native final without dela
     ['先展开底部面板',900,500,220,300],
     ['收起一下左边栏',1220,500,169,242],
     ['把右侧栏打开',1240,680,0,70],
+    ['嘿，赶紧把右边那个边栏收起来呗。',2060,500,163,242],
+    ['请把左侧的这个侧边栏给展开一下吧',1960,500,163,242],
+    ['麻烦把右边边栏给展开一下',1780,500,163,242],
+    ['嘿，赶紧把右边那个边栏收起来呗，别动',2400,920,0,0],
+    ['把左边那个边栏里的报告给展开',2260,935,0,0],
     ['折叠右边栏',720,820,0,0],
     ['显示底部面板',860,440,233,312],
     ['打开左侧栏的笔记',1050,500,0,0],
@@ -1788,6 +1793,14 @@ test('reports just the unused navigation pause after a native final without dela
       native.__testResult(id,phrase,true,false)
       await flush()
       const all=events.filter(e=>e.requestId===id)
+      if(phrase.endsWith('别动')){
+        assert.ok(all.every(e=>e.continuationMs===undefined))
+        // A veto can reach the controller as the whole wording, but
+        // cannot complete an admitted cloud command or trim the veto.
+        assert.equal(all.find(e=>e.type==='utterance')?.text,phrase)
+        assert.equal(all.some(e=>e.type==='command-end'),false)
+        continue
+      }
       const end=all.findIndex(e=>e.type==='command-end')
       assert.ok(end>=0 && end<all.findIndex(e=>e.type==='utterance'),phrase)
       assert.ok(all.every(e=>e.type==='utterance'||e.continuationMs===undefined))

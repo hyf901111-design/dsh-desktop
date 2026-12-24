@@ -580,7 +580,10 @@ export function fixedNavigationPhrase(text: string) {
     namedWorkspace.exec(body) ?? urgentOpening.exec(body) ?? leaveView.exec(body) ?? showPage.exec(words)
   if (page) return { kind: 'page', phrase: '打开' + page[1] } as const
   const pane = paneRequest.exec(body)
-  const reversed = pane ? undefined : paneFirst.exec(body)
+  // A direction and a literal sidebar noun must both be present.
+  // 右边那个 on its own might refer to any control in the document.
+  const assigned = body.replace(/^([把将])([左右])[边侧]的?(?:[这那]一?个)?(侧边?栏|边栏)给?(?=打开|展开|显示|收起|折叠|隐藏)/u,'$1$2$3')
+  const reversed = pane ? undefined : paneFirst.exec(assigned)
   const close = !pane && !reversed ? closeForWork.exec(words) : undefined
   const target = (pane?.[2] ?? reversed?.[1] ?? close?.[1])?.replace(/^([左右])[侧边]的/u,'$1')
   const action = pane?.[1] ?? reversed?.[2] ?? (close && '收起')

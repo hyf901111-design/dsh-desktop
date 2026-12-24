@@ -592,7 +592,16 @@ static bool ClosedNavigation(NSString *words) {
     return [NSRegularExpression regularExpressionWithPattern:request options:0 error:nil];
   }();
   NSString *s = [words stringByReplacingOccurrencesOfString:@" " withString:@""];
-  return [pattern firstMatchInString:s options:0 range:NSMakeRange(0,s.length)] != nil;
+  if ([pattern firstMatchInString:s options:0 range:NSMakeRange(0,s.length)]) return true;
+  // A directed pane can include a demonstrative. Keep the same quiet
+  // sample requirement and the same withdrawal budget as a short name.
+  if (![s containsString:@"栏"]) return false;
+  static NSRegularExpression *const assigned = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:(?:嗯|哎|诶|欸|嘿|请你?|麻烦你?|劳驾|帮我|给我|替我|顺手|先|再|现在就?|赶紧|马上|立刻|快点?|直接)[，,]?){0,4}"
+       "(?:把|将)[左右][边侧]的?(?:[这那]一?个)?(?:侧边?栏|边栏)(?:给我?|替我|帮我|马上|赶紧|直接|快点|先)?"
+       "(?:展开来?|打开|显示|折叠(?:起来)?|隐藏(?:起来)?|收起来?)(?:一下)?[吧呀啊呗]?[。！!]?$"
+      options:0 error:nil];
+  return [assigned firstMatchInString:s options:0 range:NSMakeRange(0,s.length)] != nil;
 }
 
 // Keep left-rail location and page together. Only the final may ask

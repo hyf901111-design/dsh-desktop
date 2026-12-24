@@ -529,7 +529,9 @@ function typeMenuWords(raw: string) {
   const words = raw.normalize('NFKC').replace(/ /gu,'').replace(/[。.!]$/u,'')
     .replace(/^(?:(?:请你?|麻烦你?|帮我|给我|替我|顺手|先|再|接下来|然后|现在)[,。]?){0,4}/u,'')
   const match = /^(?:在|从)((?:任务)?类型)?(?:[这那]个)?下拉(?:框|菜单)(?:里(?:面)?|中|内)(?:选择|选中|选|挑)(?:一下)?(\p{Script=Han}{0,4})$/u.exec(words)
-    ?? /^(?:把|将)((?:任务)?类型)?(?:[这那]个)?下拉(?:框|菜单)(?:切换?[到成]|改[为成]|调整?[到成为]|设(?:置)?[为成]|换成)(\p{Script=Han}{0,4})$/u.exec(words)
+    // The field itself can head the imperative. Dropping 把 must
+    // still leave a named type menu, never just "那个下拉框".
+    ?? /^(?:把|将|(?=(?:任务)?类型))((?:任务)?类型)?(?:[这那]个)?下拉(?:框|菜单)(?:切换?[到成]|改[为成]|调整?[到成为]|设(?:置)?[为成]|换成)(\p{Script=Han}{0,4})$/u.exec(words)
   if (match) return {named:!!match[1], value:match[2]!, phrase:match[1] ? words.replace(match[1],'') : words}
 }
 export function typeMenuPrefix(phrase: string) {
