@@ -687,7 +687,9 @@ static bool HesitantCommand(NSString *words) {
     static NSRegularExpression *const editLead = [NSRegularExpression regularExpressionWithPattern:
       @"^(?:请你?|麻烦你?|帮我|帮忙|替我|给我|先){0,3}(?:"
        "(?:把|将)?[^宽高只仅]{0,14}(?:卡片?|卡块|组件)的?[宽高]度?(?:改[成为到]|调整?[到成]|设(?:置)?[成为])"
-       "[0-9零一二两三四五六七八九十百千]{1,10}(?:像素)?|(?:改|改动|修改|换)(?:一下|一改|下)?(?:这[个列]的?)?表头)$"
+       // A partial 像 or a provisional 项 after the number has not
+       // finished the unit. Only buy time, never infer a size or unit.
+       "[0-9零一二两三四五六七八九十百千]{1,10}(?:个?(?:像素?|项|象)|个)?|(?:改|改动|修改|换)(?:一下|一改|下)?(?:这[个列]的?)?表头)$"
       options:0 error:nil];
     NSString *compact = ClauseWords(words);
     if ([editLead firstMatchInString:compact options:0 range:NSMakeRange(0, compact.length)]) return true;
