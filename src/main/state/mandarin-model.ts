@@ -1,22 +1,10 @@
 // Optional SenseVoice (WSYue-ASR, sherpa-onnx INT8 export 2025-09-09).
 // Constants and input shapes belong to this exact release. See the
 // benchmark document for provenance. Weights are not part of the app.
-import { readFileSync, lstatSync } from 'node:fs'
-import { createHash } from 'node:crypto'
 import * as ort from 'onnxruntime-node'
-import { join } from 'node:path'
 import { senseFeatures } from './mandarin-fbank'
+import { modelSession, pinnedFiles } from './siren-model-data'
 import spec from './siren-model.json'
-function read(directory: string, name: keyof typeof spec.files) {
-  const { size: length, sha256: digest } = spec.files[name]
-  const file = join(directory, name)
-  const info = lstatSync(file)
-  if (!info.isFile() || info.size !== length) throw Error('Missing ASR resource')
-  const bytes = readFileSync(file)
-  if (bytes.length !== length || createHash('sha256').update(bytes).digest('hex') !== digest)
-    throw Error('Unverified ASR resource')
-  return bytes
-}
 function statistics(bytes: Buffer, key: string) {
   const tail = bytes.subarray(-65536)
   const start = tail.indexOf(Buffer.from(key + '\x12'))
@@ -35,21 +23,16 @@ function statistics(bytes: Buffer, key: string) {
   return values
 }
 export async function loadModel(directory: string) {
-  const tokens = read(directory, 'tokens.txt')
+  const read = pinnedFiles(directory, spec.files)
+  const tokens = read('tokens.txt')
     .toString('utf8')
     .trimEnd()
     .split('\n')
     .map((s) => s.slice(0, s.lastIndexOf(' ')))
-  const bytes = read(directory, 'model.int8.onnx')
+  const bytes = read('model.int8.onnx')
   const means = statistics(bytes, 'neg_mean'),
     scale = statistics(bytes, 'inv_stddev')
-  // Decode only the exact, verified buffer. Never ask the runtime to
-  // resolve external weights or open an arbitrary model supplied by IPC.
-  const session = await ort.InferenceSession.create(bytes, {
-    intraOpNumThreads: 4,
-    interOpNumThreads: 1,
-    extra: { session: { 'intra_op.allow_spinning': '0', 'inter_op.allow_spinning': '0' } },
-  })
+  const session = await modelSession(bytes)
   const arg = (n: number) => new ort.Tensor('int32', Int32Array.of(n), [1])
   return {
     close: () => session.release(),
