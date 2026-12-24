@@ -1,4 +1,5 @@
 import {compositionData} from './composition-data.js'
+import {forecastFields,hourlyFieldsOf} from './workbench-measurements.js'
 import {cleanRules} from './condition-data.js'
 import {conditionIntent} from './workbench-condition-intent.js'
 
@@ -79,11 +80,12 @@ function guidanceForShape(views) {
 // cards and makes it too easy to suggest a time series that does not exist.
 export function readingGuidance(views){
  const id=views.length===1?views[0].publicData?.profile:''
+ const forecast=id==='met-hourly'?hourlyFieldsOf(views[0].publicData).map(k=>forecastFields[k].name).join('、'):''
  const help={
   'github-repositories':'按 Stars、Forks 或开放项切换。rank: name bar value context 按值排列并展示推送与许可，inspect 查看选中仓库、简介和原链接，并列指标可用 matrix 或 matrix: 1=bar 2=dot 6=value（Stars、Forks、开放项），各列可排序。scatter 看数值关系，offset 比参照差额。',
   'usgs-earthquakes':'map 震中分布、时间轴与可点选的详情，inspect 选中事件查看位置、时刻与原始链接，bins 点区间查看其中的记录，scatter 关联震级与深度。震级和深度可切换。只有一次窗口，不编造走势。',
   'npm-downloads':'同一窗口的下载次数，offset 点选参照并看逐项精确差额，rank: name bar value 从高到低排列。单个包用 inspect。仅按要求选一种视角。',
-  'met-hourly':'trace 以一个光标查看同一时刻所有地点的气温、风速，turn 定位极值，pair 比较两地差值，heat 时序色阶。有效时刻可选，时间与单位随数据更新。'
+  'met-hourly':'trace 以一个光标查看同一时刻所有地点的'+forecast+'，turn 定位极值，pair 比较两地差值，heat 时序色阶。有效时刻可选，时间与单位随数据更新。'
  }
  if(Object.hasOwn(help,id)){
   return '这是可编排的交互视图，已包含完整原表、来源和实际时点。按所需决策设计首屏，字段与链接无需另外做卡或预查。'+
@@ -145,8 +147,11 @@ function measurementReading(panel,text){
  const histogram=/分布|直方图|分组计数/u.test(text)
  const scatter=/散点|关系|关联|相关性/u.test(text)
  const offsets=/差距|相差|比.{0,7}[多少高低]|差额|参照|基准|差值|差多少|差异/u.test(text)
- const priority=/(?:优先|主要|先看|重点|首先|按|突出|聚焦|最关心|第一眼.{0,4}看)\s*(?:的是|看)?\s*(风速|深度|forks?|开放项|气温|温度|震级|stars?)/iu.exec(text)?.[1]
- const metric=hourly?(/风速/u.test(priority||'')||!priority&&!/气温|温度/u.test(text)?1:0):
+ const priority=/(?:优先|主要|先看|重点|首先|按|突出|聚焦|最关心|第一眼.{0,4}看)\s*(?:的是|看)?\s*(降雨量|降水量|雨量|风速|深度|forks?|开放项|气温|温度|震级|stars?)/iu.exec(text)?.[1]
+ const explicit=hourly&&panel.publicData.hourlyFields
+ const focusField=priority==='风速'?'wind_speed':priority==='气温'||priority==='温度'?'air_temperature':
+  /雨量|降水量/u.test(priority||'')?'precipitation_1h':''
+ const metric=hourly?(explicit?Math.max(0,explicit.indexOf(focusField)):focusField==='wind_speed'||!priority&&!/气温|温度/u.test(text)?1:0):
   events?(/深度/u.test(priority||'')||!priority&&!/地震|震级/u.test(text)?1:0):
   project?(/forks?/iu.test(priority||'')||!priority&&/forks?/iu.test(text)&&!/stars?|星标/iu.test(text)?1:priority==='开放项'?2:0):0
  const authored=cleanComposition(panel.compose)

@@ -94,8 +94,8 @@ export function drawCondition(p,space,state,context) {
  const {el,btn,named,pick,vec,fmt,pigment,cleanRules,choose,current,person,active,navigate,edit,commit}=context
  const focused=time?current:person
  const finite=Number.isFinite
- const signs={gt:'>',gte:'≥',lt:'<',lte:'≤'}
- const captions={gt:'高于',gte:'不低于',lt:'低于',lte:'不高于'}
+ const signs={gt:'>',gte:'≥',lt:'<',lte:'≤',eq:'='}
+ const captions={gt:'高于',gte:'不低于',lt:'低于',lte:'不高于',eq:'等于（原值）'}
  const ops=Object.keys(signs)
  const title=f=>f.name+(f.unit?' ('+f.unit+')':'')
  const exact=(v,u)=>!finite(v)?'缺测':String(v)+(u&&u!=='%'?' ':'')+u
@@ -222,7 +222,8 @@ export function drawCondition(p,space,state,context) {
  const {rows,hits,unknown,status}=evaluation
  const total=el(head,'div','')
  el(total,'b','',hits.length+' / '+labels.length)
- el(total,'span','hint',context.hours?'个时点符合':time?'期符合':'项符合')
+ const intervals=context.hours&&rows.every(row=>row.a.key[0]==='下一小时降水量'&&row.a.unit==='mm')
+ el(total,'span','hint',intervals?'小时符合':context.hours?'个时点符合':time?'期符合':'项符合')
  if(unknown.length)el(total,'span','hint',' · '+unknown.length+' 项待核')
  const label=row=>row.a.name+' '+signs[row.op]+' '+(row.other?row.other.name:exact(row.b[0],row.a.unit))
  // In a short time series or a list of entities the non-matches are
@@ -237,7 +238,7 @@ export function drawCondition(p,space,state,context) {
  const rawPair=(r,j)=>r.a.name+' '+exact(r.a.values[j],r.a.unit)+' ／ '+
   (r.other?r.other.name:'设定值')+' '+exact(r.b[j],r.a.unit)
  if(context.hours)return context.hours(p,head,{
-  result:evaluation,any:state.rules.join==='any',labels,focused,zone:context.zone,btn,named,el,vec,fmt,
+  result:evaluation,any:state.rules.join==='any',labels,focused,fields,zone:context.zone,btn,named,el,vec,fmt,
   label,exact,pigment,verdict,rawPair,jump,navigate,edit:editRules
  })
  if(tabular&&rows.length>1)el(head,'span','hint',state.rules.join==='any'?'满足任一条件':'同时满足各项')

@@ -1,5 +1,5 @@
 import {requestedComponentRefreshInterval} from './component-refresh-policy.js'
-import {measurementPanel} from './workbench-measurements.js'
+import {forecastFields,hourlyFieldsOf,measurementPanel} from './workbench-measurements.js'
 import {panelTimeScope,fixedPeriod} from './workbench-refresh-scope.js'
 
 const query=(source,p)=>({source,parameters_json:JSON.stringify(p)})
@@ -37,7 +37,7 @@ function frequency(text){
     /毫秒|秒级|每秒|\d+\s*秒|每(?:隔|个)?\s*\d+(?:\.\d+)?\s*(?:小时|分钟|天|分)\s*(?:到|至|~|-)|每(?:个)?(?:星期|周|月)|每隔?\s*(?:几|[一二两三四五六七八九十百]+)\s*(?:个?小时|分|秒|日|天)|固定在|每天\s*(?:早上|凌晨|晚上|\d)/u.test(normal))return null
  const scope=panelTimeScope(text,'最新数据')
  if(/(?:整点|每天.{0,3}点|工作日|周末|仅周|每周|实时(?!性)|到点|定时推送)/u.test(normal))return null
- if(scope==='fixed'||/只查一次|仅此一次|单次查询|手动刷新/u.test(normal))return setting>0?null:0
+ if(scope==='fixed'||/只[取查]一次|仅此一次|单次查询|手动刷新/u.test(normal))return setting>0?null:0
  if(setting!==undefined)return setting
  if(/(?:不要|不用|禁止|无需).{0,4}(?:更新|刷新)|定点|每\s*隔/u.test(normal))return null
  // A single comparison is useful as of now. Keep an on-demand refresh
@@ -107,8 +107,22 @@ function earthquakes(text){
 function hourly(text){
  const period=[...text.matchAll(/(?:未来|接下来|往后)\s*(\d+)\s*(?:个)?小时/gu)]
  const zone=timeZone(text)
- if(!zone||period.length!==1||!/温度|气温|风速/u.test(text)||
-    /湿度|降水|降雨|概率|风向|云量|体感|气压|实况|实测|小时平均|每日最高|逐日|按天/u.test(text))return
+ const rain=/(?:降水|降雨|雨量)/u.test(text)
+ if(!zone||period.length!==1||!rain&&!/温度|气温|风速/u.test(text)||
+    /湿度|概率|几率|可能性|风向|云量|体感|气压|实况|实测|小时平均|每日最高|逐日|按天|雷达|降雪|降雨天数|降水天数/u.test(text))return
+ // The provider reports a quantity for the *following* hour, not a
+ // probability, a last-hour observation or a multi-hour accumulation.
+ if(rain){
+  const scope=text.replace(period[0][0],'').replace(/\s+/gu,'')
+  const total=/(?:累计|总|最大|最小|每日|全天|一日|全程)的?(?:雨量|降水量|降雨量)|(?:降水|降雨)总量/u
+  const otherWindow=/(?:过去|之前|上|前)[一二两三四五六七八九十\d]*个?小时|(?:[2-9]|\d{2,}|[二两三四五六七八九十]+)个?小时(?:的)?(?:累计)?(?:降雨|降水|雨量)/u
+  if(total.test(scope)||otherWindow.test(scope)||!/(?:降水量|降雨量|雨量)/u.test(scope)||
+     /雨强|强度|降雨分布|(?:不用|不要|排除|不看|无需|不想).{0,5}(?:降水|降雨|雨量)/u.test(scope))return
+ }
+ const fields=rain?Object.keys(forecastFields).map(key=>{
+  const re=key==='air_temperature'?/温度|气温/u:key==='wind_speed'?/风速/u:/降水|降雨|雨量/u
+  return {key,index:text.search(re)}
+ }).filter(x=>x.index>=0).sort((a,b)=>a.index-b.index).map(x=>x.key):undefined
  const limit=Number(period[0][1])
  const pairs=[...text.matchAll(/\(\s*([+-]?\d{1,2}(?:\.\d{1,4})?)\s*[,、]\s*([+-]?\d{1,3}(?:\.\d{1,4})?)\s*\)/gu)]
  if(!pairs.length||pairs.length>6||text.match(/\d\.\d+\s*,\s*[-+]?\d+\.\d+/gu)?.length>pairs.length)return
@@ -122,7 +136,7 @@ function hourly(text){
    prefix=prefix.replace(period[0][0],'').trim()
   }
   at=pair.index+pair[0].length
-  prefix=prefix.split(/[,，。；;:：]|对比|比较|观测|观察|查询|想看|看看|跟踪|监测|追踪|预测|显示|展示|预报|地点|城市/u).at(-1).trim()
+  prefix=prefix.replace(/(?:MET\s+Norway|挪威气象局)\s*(?:的预报|的天气预报)?\s*(?:看|查|查询|查看)?/iu,',').split(/[,，。；;:：]|对比|比较|观测|观察|查询|想看|看看|跟踪|监测|追踪|预测|显示|展示|预报|地点|城市/u).at(-1).trim()
   // A conjunction may also be a character within a place name. Remove
   // the prefix separating two coordinate groups, not a leading syllable.
   if(locations.length)prefix=prefix.replace(/^(?:以及|还有|[、和与及])/u,'').trim()
@@ -136,8 +150,9 @@ function hourly(text){
  // more resolution. Never silently plot just the recognized subset.
  if(/^\s*(?:和|与|以及|还有|及|、|及其)\s*[\p{L}]|^\s*[,，]\s*\p{Script=Han}{2,12}\s*(?:未来|接下来)/u.test(text.slice(at))||
     /[（(]\s*[-+]?\d+(?:\.\d+)?\s*[,]?\s*[-+]?\d/u.test(text.slice(at)))return
- return {profile:'met-hourly',timeZone:zone,locations,requests,
-  description:locations.join('、')+' · MET Norway 未来连续 '+limit+' 个逐小时预报，'+(zone==='UTC'?'UTC':'北京时间')+'，含预报发布时间。可按时刻对齐气温和风速，非实测。'}
+ const metrics=(fields??hourlyFieldsOf({})).map(k=>forecastFields[k].name).join('、')
+ return {profile:'met-hourly',timeZone:zone,locations,requests,...(fields?{hourlyFields:fields}:{}),
+  description:locations.join('、')+' · MET Norway 未来连续 '+limit+' 个逐小时预报，'+(zone==='UTC'?'UTC':'北京时间')+'，含预报发布时间。可按时刻对齐'+metrics+'，非实测。'}
 }
 
 export function measurementOffer(raw,eligible){

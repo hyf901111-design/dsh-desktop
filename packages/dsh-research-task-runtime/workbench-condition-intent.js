@@ -1,4 +1,5 @@
 import { cleanRules } from './condition-data.js'
+import { forecastFields, hourlyFieldsOf } from './workbench-measurements.js'
 import { economyLabel } from './workbench-economies.js'
 import { ecbLabels } from './workbench-ecb-currencies.js'
 
@@ -14,6 +15,11 @@ const ops = new Map([
 const compare = new RegExp([...ops.keys()].join('|'),'gu')
 const want=/选出|挑出|挑选出|筛出|筛[选一]|找出|看看?哪些|满足|圈出|查出|标[出注记亮]|列出|命中|符合|哪[几些](?:个|一)?[年日天时月]|多少[年天日月项次]|条件筛/u
 const exclude=/例如|比如|举例|假如|假设|不要|不必|无需|不需要|不用|不想|不筛|并非|不满足|未满足|排除|之外|以外|不是|相差|连续.{0,4}[天日月年]|同比多|同比少|百分之|百分点|阈值.{0,4}(?:以上|以下)/u
+
+const weatherFieldWords={
+ precipitation_1h:['下一小时降水量','降水量','预报降水量','降雨量','雨量','下一小时雨量','下一小时降雨量','下一小时预报雨量','下一小时预报降水量'],
+ air_temperature:['气温','温度'],wind_speed:['风速']
+}
 
 function fieldsFor(config,text){
  const id=config.profile
@@ -33,9 +39,13 @@ function fieldsFor(config,text){
   }))
  }
  if(id==='met-hourly'&&Array.isArray(config.locations)){
-  return config.locations.flatMap(place=>[['气温','°C'],['风速','m/s']].map(([name,unit])=>({
-   a:[name,unit,place],names:[place+name,place+'的'+name,...(config.locations.length===1?[name]:[])]
-  })))
+  return config.locations.flatMap(place=>hourlyFieldsOf(config).flatMap(key=>{
+   const field=forecastFields[key]
+   if(!field)return []
+   const {name,unit}=field
+   const words=weatherFieldWords[key]
+   return [{a:[name,unit,place],names:words.flatMap(w=>[place+w,place+'的'+w,...(config.locations.length===1?[w]:[])])}]
+  }))
  }
  const column=(name,unit,...aliases)=>({a:[name,unit,''],names:[name,...aliases]})
  if(id==='github-repositories')return [column('Stars','','Star','星标数'),column('Forks','','Fork')]
@@ -46,7 +56,7 @@ function fieldsFor(config,text){
 
 function threshold(tail,field){
  const [column,unit]=field
- const match=/^([+\-−]?(?:(?:\d{1,3}(?:,\d{3}){1,3}|\d{1,12})(?:\.\d{1,8})?|零))(万|亿)?(°C|摄氏度|℃|度|m\/s|米每秒|km|千米|公里|次|%|级|笔|个)?/u.exec(tail)
+ const match=/^([+\-−]?(?:(?:\d{1,3}(?:,\d{3}){1,3}|\d{1,12})(?:\.\d{1,8})?|零))(万|亿)?(°C|摄氏度|℃|度|m\/s|米每秒|mm|毫米|km|千米|公里|次|%|级|笔|个)?/u.exec(tail)
  if(!match)return
  const n=match[1]==='零'?0:Number(match[1].replaceAll(',',''))
  const suffix=match[3]||''
@@ -55,19 +65,48 @@ function threshold(tail,field){
  const value=n*(match[2]==='万'?10000:match[2]==='亿'?1e8:1)
  if(!Number.isFinite(value)||Math.abs(value)>Number.MAX_SAFE_INTEGER)return
  const plain=column==='震级'?['','级']:column==='近24h 笔数'?['','笔']:['','个']
- const units={'%':['%'],'°C':['°C','摄氏度','℃','度'],'m/s':['m/s','米每秒'],km:['km','千米','公里'],次:['次',''],'':plain}
- if(!units[unit]?.includes(suffix)&&!(unit==='%'&&value===0&&!suffix))return
+ const units={'%':['%'],'°C':['°C','摄氏度','℃','度'],'m/s':['m/s','米每秒'],mm:['mm','毫米'],km:['km','千米','公里'],次:['次',''],'':plain}
+ if(!units[unit]?.includes(suffix)&&!((unit==='%'||unit==='mm')&&value===0&&!suffix))return
  const rest=tail.slice(match[0].length)
  // 1,00 or 1,0000 must never mean 1 or 1,000.
  if(/^[，,]\d/u.test(rest)||!/^(?:$|[，,。;；、？！!?”"）)]|并|以及|而|且|或|但|同时|的|时|之间|再|就|为止|才)/u.test(rest))return
  return value
 }
 
+// Only extend one unambiguous predicate across explicitly named
+// locations. Mixed expressions can change meaning if distributed.
+function sharedHourly(config,text,term){
+ const cities=config.locations
+ if(!Array.isArray(cities)||cities.length<2||cities.length>3||
+    /或|除非|无论|若|假定|大约|接近|几乎|不足|相对|可能|概率/u.test(text))return
+ const head=text.slice(0,term.index)
+ const match=/(两(?:[个座]?城市|个?(?:地方|地点)|[地边市处])|各地|所有(?:城市|地点)|每(?:个|座)城市|各个地点)的?(?:下(?:一|1)个?小时|之后一小时|逐小时|每小时)?(?:的)?(?:预报的?)?(降水量|降雨量|雨量|气温|温度|风速)(?:都|均|全)$/u.exec(head)
+ if(!match||match[1].startsWith('两')&&cities.length!==2)return
+ const key=hourlyFieldsOf(config).find(k=>weatherFieldWords[k]?.includes(match[2]))
+ if(!key)return
+ const {name,unit}=forecastFields[key]
+ const op=ops.get(term[0])??'eq'
+ const b=threshold(text.slice(term.index+term[0].length),[name,unit])
+ if(b===undefined)return
+ return cleanRules({join:'all',rows:cities.map(place=>({a:[name,unit,place],op,b}))})
+}
+
 export function conditionIntent(config,request){
  if(!config||typeof request!=='string'||request.length>2400)return
  const text=request.normalize('NFKC').replace(/[ \t]/gu,'').replace(/−/gu,'-')
- if(!want.test(text)||exclude.test(text))return
+ if(exclude.test(text)||!want.test(text)&&!(config.profile==='met-hourly'&&/哪(?:个|一|一段|段)(?:时间|时段|小时)/u.test(text)))return
  const terms=[...text.matchAll(compare)]
+ if(config.profile==='met-hourly'){
+  // Treat equality as an operator only after a weather measurement.
+  // Do not interpret 是/为 in a date, title or explanatory prose.
+  const equal=/(?<=(?:降水量|雨量|气温|温度|风速)(?:全|都|均)?)(?:是|为|=|等于)(?=[+\-]?\d|零)/gu
+  terms.push(...text.matchAll(equal))
+  terms.sort((a,b)=>a.index-b.index)
+  if(terms.length===1){
+   const shared=sharedHourly(config,text,terms[0])
+   if(shared)return shared
+  }
+ }
  // A source-level magnitude floor (全球 ≥ 3 级地震) can precede a
  // distinct highlighting request. Discard only the exact inclusion
  // bound already enforced by that query, never a second view predicate.
@@ -109,7 +148,7 @@ export function conditionIntent(config,request){
     if(!name||!head.endsWith(name.toUpperCase()))return false
     const prefix=head.slice(0,-name.length)
     const prior=prefix.replace(/(?:和|与|及|以及|跟|同|或|、)$/u,'')
-    if(prior!==prefix&&fields.some(g=>g.names.some(k=>k&&prior.endsWith(k.toUpperCase()))))grouped=true
+    if(prior!==prefix&&fields.some(g=>g.names.some(k=>k&&prior.endsWith(k.toUpperCase()))||config.profile==='met-hourly'&&prior.endsWith(g.a[2].toUpperCase())))grouped=true
     return true
    })
   })
@@ -137,7 +176,7 @@ export function conditionIntent(config,request){
    if(others.length!==1)return
    b=others[0].a
   }
-  rows.push({a,op:ops.get(term[0]),b})
+  rows.push({a,op:ops.get(term[0])??'eq',b})
  }
  return cleanRules({join:join??'all',rows})
 }

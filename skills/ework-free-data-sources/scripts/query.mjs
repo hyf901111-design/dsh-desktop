@@ -204,7 +204,20 @@ export function prepareRequest(sourceId, p = {}) {
     };
   } else if (sourceId === 'met-weather') {
     endpoint = url('https://api.met.no/weatherapi/locationforecast/2.0/compact', { lat: coordinate(p, 'lat', -90, 90), lon: coordinate(p, 'lon', -180, 180) });
-    normalize = (data, receivedMs = Date.now()) => ({ records: data.properties.timeseries.filter(r => Date.parse(r.time) >= receivedMs).slice(0, limit).map(r => ({ time: r.time, ...r.data.instant.details, condition: r.data.next_1_hours?.summary?.symbol_code ?? null })), units: data.properties.meta.units, dataTime: data.properties.meta.updated_at, timeMeaning: 'dataTime为预报发布时间；records.time为预报有效时间，仅保留获取时点之后的实际预报时点，间隔以来源为准，不等于小时数' });
+    normalize = (data, receivedMs = Date.now()) => {
+      const { timeseries, meta } = data.properties;
+      // This amount applies to [time, time + 1h). Never divide a six-hour
+      // total or infer zero from the condition icon or a missing period.
+      const records = timeseries.filter(r => Date.parse(r.time) >= receivedMs).slice(0, limit).map(r => ({
+        time: r.time, ...r.data.instant.details,
+        condition: r.data.next_1_hours?.summary?.symbol_code ?? null,
+        precipitation_1h: r.data.next_1_hours?.details?.precipitation_amount ?? null
+      }));
+      return {
+        records, units: { ...meta.units, precipitation_1h: meta.units.precipitation_amount }, dataTime: meta.updated_at,
+        timeMeaning: 'dataTime 为发布时间，time 为预报有效时刻。仅保留获取时点以后的实际预报时刻，间隔以来源为准。precipitation_1h 是从该时刻起下一小时预报降水量，缺测不作零。'
+      };
+    };
   } else if (sourceId === 'usgs-earthquakes') {
     const magnitude = p.minMagnitude ?? 2.5; if (typeof magnitude !== 'number' || !Number.isFinite(magnitude) || magnitude < -2 || magnitude > 10) fail('minMagnitude无效');
     const end = new Date(), start = new Date(end.getTime() - 86400000);

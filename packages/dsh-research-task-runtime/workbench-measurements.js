@@ -22,8 +22,17 @@ const dateTime=(t,local=false)=>new Date(seconds(t)+(local?28800000:0)).toISOStr
 const periodDays={'last-day':1,'last-week':7,'last-month':30}
 const coordinate=(n,max)=>Number.isFinite(n)&&Math.abs(n)<=max&&Number(n.toFixed(4))===n
 
+// Preserve the field order of saved temperature/wind views. Additional
+// measures are opt-in and never alter the request URL or its cache key.
+export const forecastFields={
+ air_temperature:{name:'气温',unit:'°C',sourceUnit:'celsius'},
+ wind_speed:{name:'风速',unit:'m/s',sourceUnit:'m/s'},
+ precipitation_1h:{name:'下一小时降水量',unit:'mm',sourceUnit:'mm'}
+}
+export const hourlyFieldsOf=config=>config.hourlyFields??['air_temperature','wind_speed']
+
 export function measurementPanel(config){
- check(only(config,['profile','requests','intervalMinutes','locations','timeZone'])&&Object.hasOwn(specs,config.profile),'请保留该数据源的查询条件和更新频率。')
+ check(only(config,['profile','requests','intervalMinutes','locations','timeZone','hourlyFields'])&&Object.hasOwn(specs,config.profile),'请保留该数据源的查询条件和更新频率。')
  const {profile}=config
  const {source,max,minMinutes,standard}=specs[profile]
  const intervalMinutes=config.intervalMinutes??standard
@@ -31,6 +40,11 @@ export function measurementPanel(config){
   '此来源的自动检查间隔至少为 '+minMinutes+' 分钟，快照使用 0。')
  check(Array.isArray(config.requests)&&config.requests.length&&config.requests.length<=max,'此来源支持 1–'+max+' 项请求。')
  const hourly=profile==='met-hourly'
+ if(config.hourlyFields!==undefined){
+  const fields=config.hourlyFields
+  check(hourly&&Array.isArray(fields)&&fields.length>0&&fields.length<=3&&unique(fields)&&
+    fields.every(key=>typeof key==='string'&&Object.hasOwn(forecastFields,key)),'请选择预报接口提供的逐小时字段，不能重复。')
+ }
  const zoned=hourly||profile==='usgs-earthquakes'
  const timeZone=config.timeZone??'UTC'
  check((zoned||config.timeZone===undefined)&&['UTC','Asia/Shanghai'].includes(timeZone),'可指定 UTC 或北京时间，其他时区请保留普通来源任务。')
@@ -67,7 +81,8 @@ export function measurementPanel(config){
   return {source,parameters_json:JSON.stringify(args)}
  })
  check(unique(identities)&&ranges.size<=1,'同一对比不能重复对象或混用统计窗口。')
- return {profile,requests,intervalMinutes,...(config.locations?{locations:config.locations.slice()}:{}),...(zoned?{timeZone}:{})}
+ return {profile,requests,intervalMinutes,...(config.locations?{locations:config.locations.slice()}:{}),
+  ...(config.hourlyFields?{hourlyFields:[...config.hourlyFields]}:{}),...(zoned?{timeZone}:{})}
 }
 
 const validCount=n=>Number.isSafeInteger(n)&&n>=0
@@ -146,7 +161,7 @@ function earthquakes({p,r},local){
    ...(!rows.length?{emptyResult:'USGS 该时间范围内没有符合条件的事件'}:{})})}
 }
 
-function hourlyForecast(samples,locations,local){
+function hourlyForecast(samples,locations,local,keys){
  const {limit}=samples[0].p
  const names=locations??samples.map(({p})=>p.lat+', '+p.lon)
  const zone=local?'北京时间':'UTC'
@@ -154,30 +169,38 @@ function hourlyForecast(samples,locations,local){
  const published=[]
  for(const [i,{r,p}] of samples.entries()){
   const url='https://api.met.no/weatherapi/locationforecast/2.0/compact?lat='+p.lat.toFixed(4)+'&lon='+p.lon.toFixed(4)
-  check(r.sourceUrl===url&&r.units?.air_temperature==='celsius'&&r.units?.wind_speed==='m/s'&&isoTime(r.dataTime)&&
+  check(r.sourceUrl===url&&keys.every(k=>r.units?.[k]===forecastFields[k].sourceUnit)&&isoTime(r.dataTime)&&
     r.records.length===limit&&seconds(r.dataTime)<=seconds(r.receivedAt),'未取得 MET Norway 对应位置、单位或发布时间的完整预报。')
   issue.push(names[i]+' '+dateTime(r.dataTime,local))
   published.push(r.dataTime)
   sources.push({label:'MET Norway · '+names[i]+' ('+p.lat+', '+p.lon+')',url})
-  columns.push(names[i]+' 气温（°C）',names[i]+' 风速（m/s）')
+  columns.push(...keys.map(k=>names[i]+' '+forecastFields[k].name+'（'+forecastFields[k].unit+'）'))
   const at=r.windowAt??r.receivedAt
   check(isoTime(at)&&seconds(at)>=seconds(r.receivedAt),'无法核对预报窗口。')
   r.records.forEach((a,j)=>{
    const t=seconds(a?.time)
-   check(isoTime(a?.time)&&t%3600000===0&&Number.isFinite(a.air_temperature)&&Number.isFinite(a.wind_speed)&&a.wind_speed>=0&&
+   check(isoTime(a?.time)&&t%3600000===0&&
       (!j?t>=seconds(at)&&t<seconds(at)+3600000:t===seconds(r.records[j-1].time)+3600000),
      '请求的逐小时预报存在缺项或时距变化，不能插值补齐。')
    if(!i)timeline.push([dateTime(a.time,local)])
    check(timeline[j][0]===dateTime(a.time,local),'不同地点的预报有效时刻还未对齐，请稍后更新。')
-   timeline[j].push(a.air_temperature,a.wind_speed)
+   const values=keys.map(key=>{
+    const value=a[key]
+    if(value===null||value===undefined)return '缺测'
+    check(Number.isFinite(value)&&(key==='air_temperature'||value>=0),'预报返回了无效的'+forecastFields[key].name+'。')
+    return value
+   })
+   timeline[j].push(...values)
   })
  }
  sources.push({label:'CC BY 4.0',url:'https://creativecommons.org/licenses/by/4.0/'})
  return {columns,rows:timeline,sources,
   asOf:'发布（'+zone+'） · '+(new Set(published).size===1?dateTime(published[0],local):issue.join('；')),
-  note:'数据来自 MET Norway（CC BY 4.0）。按'+zone+'转换时间并对齐连续 '+limit+' 个逐小时预报值。表内时间为预报有效时间，非实测。',
-  exploration:axis([{name:'气温',unit:'°C',fields:names.map((_,i)=>2*i+1)},{name:'风速',unit:'m/s',fields:names.map((_,i)=>2*i+2)}],
-    {labels:names,clock:0,zone,published})}
+  note:'数据来自 MET Norway（CC BY 4.0）。按'+zone+'转换时间并对齐连续 '+limit+' 个逐小时预报值，非实测。'+
+   (keys.includes('precipitation_1h')?'降水量为从所列时刻起下一小时的累计预报值，缺测不计为零，不拆分更长时段。':''),
+  exploration:axis(keys.map((key,j)=>({
+   name:forecastFields[key].name,unit:forecastFields[key].unit,fields:names.map((_,i)=>keys.length*i+1+j)
+  })),{labels:names,clock:0,zone,published})}
 }
 
 export function measurementProjection(panel,settings,responses){
@@ -203,7 +226,7 @@ export function measurementRows(mapping,results){
  const first=dateTime(received[0]),last=dateTime(received.at(-1))
  const view=profile==='github-repositories'?repositories(samples,repositoryIds,first===last?last:first+' 至 '+last):
   profile==='npm-downloads'?packages(samples):profile==='usgs-earthquakes'?earthquakes(samples[0],local):
-  hourlyForecast(samples,locations,local)
+  hourlyForecast(samples,locations,local,hourlyFieldsOf(settings))
  return {version:1,type:'market',variant:'table',title:mapping.title,...view}
 }
 

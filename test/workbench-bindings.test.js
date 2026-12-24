@@ -70,6 +70,61 @@ it('never accepts arbitrary content, duplicate atoms or expressions as a composi
 // projections have separate opt-in live checks. No observation fixtures.
 const ids=text=>workbenchBindings(text).map(m=>m.id)
 
+it('resolves named and shared hourly limits without confusing the forecast horizon with a sum',()=>{
+ const base='用 MET Norway 比较广州(23.1291,113.2644)和深圳(22.5431,114.0579)未来12小时的逐小时气温、风速和降水量，北京时间，每小时更新。'
+ const test=rule=>{
+  const request=base+'选出'+rule+'的时段'
+  const [v]=planningBindings(request).views
+  return conditionIntent(v?.publicData,request)
+ }
+ const stored=planningBindings(base+'优先看雨量').views[0]
+ expect(stored?.publicData.hourlyFields).toEqual(['air_temperature','wind_speed','precipitation_1h'])
+ expect(panelComposition(stored,base+'优先看雨量',[stored]).metric).toBe(2)
+ expect(panelComposition(stored,base+'优先看风速',[stored]).metric).toBe(1)
+ expect(test('广州雨量为0且深圳气温不低于10°C')).toEqual({join:'all',rows:[
+  {a:['下一小时降水量','mm','广州'],op:'eq',b:0},{a:['气温','°C','深圳'],op:'gte',b:10}
+ ]})
+ expect(test('深圳降雨量等于0.5毫米')).toEqual({join:'all',rows:[{a:['下一小时降水量','mm','深圳'],op:'eq',b:.5}]})
+ for(const [term,metric,unit,op,b] of [
+  ['两个城市的雨量均低于2mm','下一小时降水量','mm','lt',2],
+  ['两地风速都不超过4米每秒','风速','m/s','lte',4],
+  ['两边气温都高于8℃','气温','°C','gt',8]
+ ]){
+  expect(test(term),term).toEqual({join:'all',rows:['广州','深圳'].map(city=>({a:[metric,unit,city],op,b}))})
+ }
+ for(const s of ['雨量为0','两边降水量都为1','两边降水量都是0%','广州和深圳气温高于10度','两地雨量都低于2毫米或广州风速高于5米每秒','两边24小时雨量都为0','约等于0毫米'])
+  expect(test(s),s).toBeUndefined()
+ expect(planningBindings(base.replace('逐小时气温、风速和降水量','雨量，按小时查看')).views[0]?.publicData.hourlyFields).toEqual(['precipitation_1h'])
+ for(const purpose of ['每3小时雨量','24小时降雨量','过去一小时雨量','每小时降水概率','24小时累计降雨量']){
+  expect(planningBindings(base.replace('逐小时气温、风速和降水量',purpose)).views,purpose).toEqual([])
+ }
+})
+
+it('plans requested weather measurements and applies a joint next-hour condition only to the named places',()=>{
+ const text="我今天要在广州和深圳两地跑，做个通勤小工作台。用 MET Norway 看广州(23.1291,113.2644)、深圳(22.5431,114.0579)未来24小时的逐小时降水量和气温。用北京时间，看哪个时间段两边下一小时预报雨量都是 0，每小时更新；没有观测就标缺测，不推算。"
+ const [rain]=planningBindings(text).views
+ expect(rain?.publicData).toMatchObject({profile:'met-hourly',locations:['广州','深圳'],timeZone:'Asia/Shanghai',
+  intervalMinutes:60,hourlyFields:['precipitation_1h','air_temperature']})
+ expect(rain.publicData.requests.map(r=>JSON.parse(r.parameters_json).limit)).toEqual([24,24])
+ expect(conditionIntent(rain.publicData,text)).toEqual({join:'all',rows:['广州','深圳'].map(city=>({
+  a:['下一小时降水量','mm',city],op:'eq',b:0
+ }))})
+ const reading=panelComposition(rain,text,[rain])
+ expect(reading.rows).toEqual(['where'])
+ for(const bad of ['两边下一小时预报雨量都是 0.1','两边下一小时预报雨量都是 0 到 2 毫米','某地下一小时预报雨量为 0',
+  '两边下一小时雨量全为0或广州气温超过30°C','假设两边下一小时雨量都是0','两边六小时降水量都为0','两边降水量都为0%']){
+  expect(conditionIntent(rain.publicData,text.replace('两边下一小时预报雨量都是 0',bad)),bad).toBeUndefined()
+ }
+ for(const bad of ['降雨概率','逐日累计降水量','最大雨量','雷达降水','每六小时降水量','风向和降水量','降雨天数'])
+  expect(planningBindings(text.replace('逐小时降水量',bad)).views,bad).toEqual([])
+ const threshold=text.replace('两边下一小时预报雨量都是 0','广州降水量低于 1.2 毫米')
+ expect(conditionIntent(rain.publicData,threshold)?.rows).toEqual([{a:['下一小时降水量','mm','广州'],op:'lt',b:1.2}])
+ const only=text.replace('和气温','').replace('每小时更新','只取一次')
+ const chosen=planningBindings(only).views[0]
+ expect(chosen?.publicData?.hourlyFields).toEqual(['precipitation_1h'])
+ expect(chosen?.publicData.intervalMinutes).toBe(0)
+})
+
 it('extracts named measurement requests without substituting the time window for refresh cadence',()=>{
  const single=text=>workbenchBindings(text)[0]?.publicData
  const repos='只用 GitHub 比较 vuejs/core、vitejs/vite 的 Star 和最近一次推送时间，每两小时看一下'

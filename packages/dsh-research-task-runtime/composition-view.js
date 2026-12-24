@@ -1100,16 +1100,18 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(original)return
   // A condition already identifies all of its operands. A second selector
   // here would change a hidden sorting metric, not the displayed tests.
-  if(rows.length===1&&rows[0]==='where'&&!temporal&&!mapped&&filter.rules&&!filter.draft)return
+  const onlyRules=rows.length===1&&rows[0]==='where'&&!mapped&&filter.rules&&!filter.draft
+  if(onlyRules&&!temporal)return
+  const showMetric=!(onlyRules&&clock)
   if(tableView()){
    el(controls,'span','hint','点列名排序')
   }else if(rows.length===1&&rows[0]==='ledger'){
    if(d.ticks.length<=10&&d.ticks.every(t=>/^\d{4}$/u.test(t)))return
-  }else if(measures.length>1){
+  }else if(showMetric&&measures.length>1){
    const items=measures.map(a=>a.name+(a.unit?' ('+a.unit+')':''))
    const change=i=>{if(i===axis)axis=active;active=i;choose(person,current)}
    pick(controls,items,active,'对比指标',change,'measure')
-  }else if(d.name&&(!temporal||!chart))el(controls,'strong','metric',d.name)
+  }else if(showMetric&&d.name&&(!temporal||!chart))el(controls,'strong','metric',d.name)
   if(!temporal)return
   const dates=el(controls,'div','dates')
   named(btn(dates,'square','‹',()=>choose(person,current-1),'prev'),clock?'上一小时':'上一期').disabled=!current
@@ -1162,7 +1164,12 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     result,pacific,toggle:()=>{pacific=!pacific;paint();record()},
     detail:observation.hasInspect?undefined:aside=>draw(aside,'inspect',observation)
    })
-   if(observations&&data.asOf)el(body,'div','instrument-time',data.asOf)
+   if(observations&&data.asOf){
+    const stamp=el(body,'div','instrument-time')
+    if(clock&&data.asOf.includes('；')){
+     for(const part of data.asOf.split(/(?<=；)/u))el(stamp,'span','',part)
+    }else stamp.textContent=data.asOf
+   }
    if(moved)el(body,'div','hint',moved).setAttribute('role','status')
    if(rangeOpen)drawBrush(body,{source:full[active],person,from,to,change:changeWindow,
     el,vec,btn,pick,pigment,withUnit,differenceUnit:s.differenceUnit,normalized:anchored&&sliced()})

@@ -8,7 +8,7 @@ export function cleanRules(value) {
   f.every(x => typeof x === 'string' && x.length <= 112 && !/[\x00-\x1f]/u.test(x)) && (f[0] || f[2])
  const rows = []
  for (const r of value.rows) {
-  if (!r || !field(r.a) || !['gt','lt','gte','lte'].includes(r.op)) return
+  if (!r || !field(r.a) || !['gt','lt','gte','lte','eq'].includes(r.op)) return
   if (!Number.isFinite(r.b) && (!field(r.b) || r.b[0] !== r.a[0] || r.b[1] !== r.a[1] || r.b[2] === r.a[2])) return
   const item = {a:[...r.a],op:r.op,b:Array.isArray(r.b)?[...r.b]:r.b}
   if (rows.some(x => JSON.stringify(x) === JSON.stringify(item))) return
@@ -43,7 +43,7 @@ export function conditionSpace(measures) {
  const entries=new Map(fields.map(f=>[JSON.stringify(f.key),f]))
  if(!fields.length||fields.length>32||entries.size!==fields.length)return
  const get=key=>entries.get(JSON.stringify(key))
- const compare=(a,op,b)=>op==='gt'?a>b:op==='lt'?a<b:op==='gte'?a>=b:a<=b
+ const compare=(a,op,b)=>op==='eq'?a===b:op==='gt'?a>b:op==='lt'?a<b:op==='gte'?a>=b:a<=b
  const peers=f=>time?fields.filter(h=>h.m===f.m&&h!==f&&h.unit===f.unit):[]
  const score=rules=>{
   if(!rules)return

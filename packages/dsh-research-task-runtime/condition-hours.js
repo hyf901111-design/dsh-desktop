@@ -1,6 +1,15 @@
 export const hourStyle=`
 .hours-summary{font-size:12px;display:flex;align-items:baseline;flex-wrap:wrap;gap:0 9px}
 .hours-summary .link{padding:2px 0;text-decoration:underline;text-decoration-color:var(--rule);text-underline-offset:4px}
+.hours-summary .window-list{gap:3px 5px;max-height:62px}
+.hours-summary .window-list button{font-size:12px;min-height:26px;font-variant-numeric:tabular-nums}
+.hours-summary:has(.window-list){order:1;flex:1 0 100%;min-width:0}
+@container query (max-width:550px){
+ .hours-summary .window-list{flex:1 0 100%;padding:0 0 3px}
+ .hours-summary .window-list button{font-size:11px}
+ .predicate-top:has(.window-list){row-gap:5px}
+ .hour-lines:has(.hour-rule:nth-child(2)) .hour-plot svg{height:38px}
+}
 .hour-lines{display:grid;gap:9px;padding:8px 0 5px;cursor:crosshair}
 .hour-rule{display:grid;gap:4px}
 .hour-head,.hour-labels,.hour-focus{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;justify-content:space-between;font-size:12px}
@@ -32,7 +41,8 @@ export const hourStyle=`
 .clock-matches button[data-gap]{margin-left:6px;box-shadow:-4px 0 var(--paper),-5px 0 var(--rule)}
 @container query (max-width:520px){
  .hour-head{font-size:11px;gap:1px 8px}
- .hours-summary{justify-content:start}
+ .predicate-top:has(.hours-summary){gap:1px 8px}
+ .predicate-top .hours-summary{justify-content:start;order:1;width:100%}
  .hour-plot svg{height:45px}
  .hour-scale{gap:4px}
  .hour-slots i{height:15px}
@@ -50,18 +60,45 @@ export function drawHourConditions(p,head,options) {
  const stamp=t=>Date.parse(t.replace(' ','T')+'Z')
  const adjacent=(i,j)=>j<n&&j===i+1&&stamp(labels[j])-stamp(labels[i])===3600000
  const short=i=>labels[i].slice(sameDay?11:5)
+ // A MET next-hour total spans the full hour starting at the tick.
+ // Only combine these as intervals when every rule has that grain.
+ const rain=row=>row.a.key[0]==='下一小时降水量'&&row.a.unit==='mm'
+ const intervals=rows.every(rain)
+ const until=i=>new Date(stamp(labels[i])+3600000).toISOString().slice(0,16).replace('T',' ')
+ const span=(i,j=i)=>{
+  const end=until(j)
+  const same=labels[i].slice(0,10)===end.slice(0,10)
+  return labels[i].slice(5)+' – '+end.slice(same?11:5)
+ }
  const runs=[]
  for(const i of hits){
   if(!runs.length||!adjacent(runs.at(-1).at(-1),i))runs.push([])
   runs.at(-1).push(i)
  }
  const summary=el(head,'div','hours-summary')
- if(rows.length>1)el(summary,'span','hint',any?'满足任一条件':'同时满足各项')
+ if(rows.length>1){
+  const multiple=intervals&&runs.length>1
+  el(multiple?head.firstElementChild:summary,'span','hint',(multiple?' · ':'')+(any?'满足任一条件':'同时满足各项'))
+ }
  if(runs.length){
   const best=runs.reduce((a,b)=>a.length>=b.length?a:b)
   const j=best[0]
-  const text=best.length>1?'最长连续 '+best.length+' 个时点 · '+short(j)+' – '+short(best.at(-1)):'首个符合 · '+short(j)
-  btn(summary,'link',text,()=>jump(j),'hour-first')
+  const text=intervals?(runs.length===1?'连续 ':'最长连续 ')+best.length+' 小时 · '+span(j,best.at(-1)):
+   best.length>1?'最长连续 '+best.length+' 个时点 · '+short(j)+' – '+short(best.at(-1)):'首个符合 · '+short(j)
+  if(intervals&&runs.length>1){
+   // Put the alternative windows next to the answer. A reader can
+   // choose the shorter window without scrolling past every plot.
+   const choices=el(summary,'div','predicate-matches window-list')
+   choices.setAttribute('role','group')
+   choices.setAttribute('aria-label','符合的连续小时段')
+   for(const group of runs){
+    const i=group[0],longest=group===best
+    const label=(longest?'最长 · ':'')+span(i,group.at(-1))+' · '+group.length+' 小时'
+    const b=btn(choices,'',label,()=>jump(i),longest?'hour-first':'where-hit-'+i)
+    b.setAttribute('aria-current',String(group.includes(focused)))
+    named(b,'从 '+labels[i]+' 至 '+until(group.at(-1))+' · 共 '+group.length+' 小时')
+   }
+  }else btn(summary,'link',text,()=>jump(j),'hour-first')
  }else{
   // Explain a single bottleneck against the actual closest observation.
   // Do not compare margins in different units or pool failed alternatives.
@@ -105,7 +142,7 @@ export function drawHourConditions(p,head,options) {
   const c=pigment(k)
   // The reference line is the actual cut-off (or zero difference).
   // Use distinct scales per operand and a shared horizontal clock.
-  vec(svg,'rect',{x:0,y:up?0:y(0),width,height:up?y(0):56-y(0),fill:c,opacity:.08})
+  if(row.op!=='eq')vec(svg,'rect',{x:0,y:up?0:y(0),width,height:up?y(0):56-y(0),fill:c,opacity:.08})
   const stroke={'vector-effect':'non-scaling-stroke',fill:'none'}
   for(let i=0;i<n;i++){
    const good=row.results[i]
@@ -113,6 +150,13 @@ export function drawHourConditions(p,head,options) {
     vec(svg,'path',{d:'M'+(i*step)+' 0v56',stroke:'var(--rule)',...stroke})
    if(good===null){
     vec(svg,'path',{d:'M'+(x(i)-3)+' 25l6 6m-6 0l6 -6',stroke:'var(--muted)',...stroke})
+    continue
+   }
+   if(rain(row)){
+    // A bar covers one interval. A measured zero still gets a visible mark.
+    const start=y(0),end=y(diff[i])
+    vec(svg,'rect',{x:i*step+1.4,y:Math.min(start,end)-(start===end?2:0),width:step-2.8,
+     height:Math.max(4,Math.abs(start-end)),rx:1,fill:c,opacity:good?1:.52})
     continue
    }
    if(i&&Number.isFinite(diff[i-1])&&adjacent(i-1,i))
@@ -127,7 +171,11 @@ export function drawHourConditions(p,head,options) {
    mark.hidden=diff[i]===null
    if(!mark.hidden)mark.style.top=y(diff[i])/56*100+'%'
    read.dataset.pass=String(row.results[i])
-   read.textContent=exact(row.a.values[i],row.a.unit)+(row.other?' ／ '+exact(row.b[i],row.a.unit):'')+' · '+verdict(row.results[i])
+   const point=options.fields?.find(f=>f.key[0]==='气温'&&f.key[1]==='°C'&&f.key[2]===row.a.key[2])
+   const wind=options.fields?.find(f=>f.key[0]==='风速'&&f.unit==='m/s'&&f.key[2]===row.a.key[2])
+   const context=rain(row)?[point,wind].filter(Boolean):[]
+   const related=context.length?' · 起点 '+context.map(f=>exact(f.values[i],f.unit)).join(' / '):''
+   read.textContent=exact(row.a.values[i],row.a.unit)+(row.other?' ／ '+exact(row.b[i],row.a.unit):'')+related+' · '+verdict(row.results[i])
    read.title=rawPair(row,i)
   }
  })
@@ -147,7 +195,7 @@ export function drawHourConditions(p,head,options) {
  const count=n<5?Math.min(3,n):5
  for(let j=0;j<count;j++)el(times,'span','',short(Math.round(j*(n-1)/(count-1))))
  const scale=el(p,'div','hour-scale')
- el(scale,'span','hint','虚线为条件边界，下方色格为达标时点')
+ el(scale,'span','hint',intervals?'每格对应下一小时，按起点计入，结束时刻不计。':'虚线为条件边界，下方色格为达标时点')
  const guide=el(scale,'details','predicate-guide')
  el(guide,'summary','','核对原值与判定')
  const exactness=el(guide,'div')
@@ -157,14 +205,14 @@ export function drawHourConditions(p,head,options) {
   if(active!==-1)cells[active].removeAttribute('aria-current')
   active=i
   cells[active].setAttribute('aria-current','true')
-  time.textContent=labels[i]+(zone?' · '+zone:'')
+  time.textContent=(intervals?span(i):labels[i])+(zone?' · '+zone:'')
   verdictLabel.textContent=(i===focused?'已选':'预览')+' · '+verdict(status[i])
   exactness.replaceChildren()
   for(const [k,render] of markers.entries()){
    render(i)
    el(exactness,'p','',rawPair(rows[k],i)+' · '+verdict(rows[k].results[i]))
   }
-  el(exactness,'p','','各行分别缩放，显示预报值与参照的差。各时点按未舍入的预报值判断，缺测时保留空缺。')
+  el(exactness,'p','',intervals?'降水为所列时段内的累计预报量。缺测保留空缺，不按零判断。各行分别缩放，基于未舍入原值判定。':'各行分别缩放，显示预报值与参照的差。各时点按未舍入的预报值判断，缺测时保留空缺。')
  }
  show(focused)
  for(const track of tracks){
@@ -177,6 +225,7 @@ export function drawHourConditions(p,head,options) {
  }
  ledger.addEventListener('pointerleave',()=>show(focused))
  if(!hits.length)return
+ if(intervals)return
  const matches=el(p,'div','predicate-matches clock-matches')
  matches.setAttribute('aria-label','符合的预报时点')
  matches.setAttribute('role','group')

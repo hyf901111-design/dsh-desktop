@@ -2,7 +2,7 @@ export const observationStyle=`
 .inspection,.record-heading,.stepper,.offset-head,.frequency-title,.bin-choice,.scatter-caption,.x-measure,.instrument-time{
  display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px
 }
-.instrument-time{font-size:12px;color:var(--muted);margin:-4px 0 1px;overflow-wrap:anywhere}
+.instrument-time{font-size:12px;color:var(--muted);margin:-4px 0 1px;gap:0 4px;overflow-wrap:anywhere}
 .record-heading,.offset-head,.frequency-title,.scatter-caption{justify-content:space-between}
 .inspect-slot,.bins-slot{flex-basis:min(246px,100%)}
 .offset-slot,.trace-slot,.scatter-slot{flex:2 1 min(320px,100%)}
@@ -326,13 +326,17 @@ export function drawObservation(p,part,ctx){
  }
 
  if(part!=='trace')return
- const cap=domain(d.series.flatMap(r=>r.values).filter(finite))
+ // Interval totals belong to the following hour. Keep their zero
+ // baseline and draw one bar per place inside the exact clock cell.
+ const observed=d.series.flatMap(r=>r.values).filter(finite)
+ const totals=d.clock&&d.name==='下一小时降水量'&&d.unit==='mm'&&observed.every(v=>v>=0)
+ const cap=totals&&observed.length?[0,Math.max(...observed)||1]:domain(observed)
  if(!cap){
   el(group,'span','period-empty','所选时段没有可用观测，请扩大区间或查看原始数据。')
   return
  }
  const [lo,hi]=cap
- const total=d.ticks.length,last=total-1,horizontal=i=>i/last,vertical=v=>1-scale(v,lo,hi)
+ const total=d.ticks.length,last=total-1,horizontal=i=>totals?(i+.5)/total:i/last,vertical=v=>1-scale(v,lo,hi)
  const paint=i=>pigment(i)
  const style=i=>['','7 3','3 3','9 2 2 2','6 3 2 3','2 2','8 5','4 2'][i%8]
  const {chart,axis:bottom,tip,hide}=box(tick(hi),tick(lo),tick(lo+(hi-lo)/2))
@@ -348,6 +352,14 @@ export function drawObservation(p,part,ctx){
   let path=''
   for(const [j,v] of row.values.entries()){
    if(!finite(v))continue
+   if(totals){
+    const step=1000/total,size=.88*step/s.people.length
+    const bar={x:j*step+.06*step+size*(row.i+.04),width:.92*size,fill:color,opacity:selected?1:.76}
+    // Rainfall of zero is an observation. Missing values stay blank.
+    const h=v===0?2:Math.max(3,200-y(v))
+    vec(tracks,'rect',{...bar,y:200-h,height:h})
+    continue
+   }
    const linked=finite(row.values[j-1])
    path+=(linked?'L':'M')+x(j)+','+y(v)
    if(!linked&&!finite(row.values[j+1])){
@@ -360,7 +372,9 @@ export function drawObservation(p,part,ctx){
  }
  const strip=el(chart,'div','trace-cursor')
  strip.style.left=horizontal(current)*100+'%'
- for(const r of s.people)if(finite(r.level)){
+ if(totals){
+  strip.style.cssText='left:'+current*100/total+'%;width:'+100/total+'%;background:var(--soft);border:1px solid var(--muted);border-radius:2px'
+ }else for(const r of s.people)if(finite(r.level)){
   const pin=el(strip,'span','trace-dot'+(r.i===person?' current':''))
   pin.style.setProperty('--plot-color',paint(r.i))
   pin.style.top=vertical(r.level)*100+'%'
@@ -376,7 +390,8 @@ export function drawObservation(p,part,ctx){
  reader.dataset.key='trace-reader'
  const locate=e=>{
   const {left,width}=reader.getBoundingClientRect()
-  return Math.max(0,Math.min(last,Math.round((e.clientX-left)*last/width)))
+  const ratio=width?(e.clientX-left)/width:0
+  return Math.max(0,Math.min(last,totals?Math.floor(ratio*total):Math.round(ratio*last)))
  }
  const hover=el(chart,'i','trace-hover')
  hover.hidden=true
@@ -398,7 +413,10 @@ export function drawObservation(p,part,ctx){
  if(d.clock){
   const top=el(table,'div','reading-label')
   el(top,'span','hint',s.at.slice(11)+' · '+d.zone)
-  for(const m of columns)el(top,'span',m===d?'':'hint',units(m))
+  for(const m of columns){
+   const label=m.name==='下一小时降水量'&&m.unit==='mm'?'下小时雨量 mm':units(m)
+   el(top,'span',m===d?'':'hint',label).title=units(m)
+  }
  }
  for(const r of s.people){
   const row=btn(table,'reading-label','',()=>set(r.i),'trace-'+r.i)
@@ -406,7 +424,8 @@ export function drawObservation(p,part,ctx){
   row.addEventListener('keydown',navigate)
   const item=el(row,'span','series-label')
   const swatch=vec(item,'svg',{width:18,height:12,viewBox:'0 0 18 12','aria-hidden':true})
-  vec(swatch,'path',{d:'M0 6H18',stroke:paint(r.i),'stroke-width':2.5,'stroke-dasharray':style(r.i)||'none'})
+  if(totals)vec(swatch,'rect',{x:3,y:1,width:12,height:10,rx:1,fill:paint(r.i)})
+  else vec(swatch,'path',{d:'M0 6H18',stroke:paint(r.i),'stroke-width':2.5,'stroke-dasharray':style(r.i)||'none'})
   el(item,'span','',r.name)
   for(const m of columns)el(row,m===d?'b':'span','',d.clock?fmt(value(r.i,m)):label(r.i,m))
  }

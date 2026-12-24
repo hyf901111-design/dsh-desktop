@@ -383,6 +383,52 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },65000)
 
+  it('matches intervals against real next-hour precipitation totals, including the exclusive end',async()=>{
+    await observation('用 MET Norway 比较广州(23.1291,113.2644)和深圳(22.5431,114.0579)未来24小时的逐小时降水量和气温，找出两地降水量均为零的时段。北京时间，每小时更新。','无雨时段',
+      async({data,control,view,host})=>{
+        const rows=data.rows
+        expect(rows.length).toBe(24)
+        expect(data.exploration.fields.map(f=>f.name)).toEqual(['下一小时降水量','气温'])
+        const pass=rows.map(r=>[r[1],r[3]].some(n=>Number.isFinite(n)&&n!==0)?'false':
+          r[1]===0&&r[3]===0?'true':'unknown')
+        const slots=host.locator('.hour-slots i')
+        expect(await slots.evaluateAll(ns=>ns.map(n=>n.dataset.hit))).toEqual(pass)
+        expect(await control('measure').count()).toBe(0)
+        const windows=[]
+        for(const [i,hit] of pass.entries()){
+          if(hit!=='true')continue
+          if(!i||pass[i-1]!=='true')windows.push([])
+          windows.at(-1).push(i)
+        }
+        const options=host.locator('.window-list button')
+        expect(await options.count()).toBe(windows.length>1?windows.length:0)
+        if(windows.length){
+          const longest=windows.reduce((a,b)=>a.length>=b.length?a:b)
+          if(windows.length>1){
+            for(const [k,group] of windows.entries()){
+              await options.nth(k).click()
+              expect(await control('date').inputValue()).toBe(String(group[0]))
+            }
+          }
+          await control('hour-first').click()
+          expect(await control('date').inputValue()).toBe(String(longest[0]))
+          expect(await control('hour-first').textContent()).toContain(longest.length+' 小时')
+        }
+        await control('where-ledger').press('End')
+        const until=new Date(Date.parse(rows.at(-1)[0].replace(' ','T')+'Z')+3600000).toISOString().slice(11,16)
+        expect(await host.locator('.hour-focus b').textContent()).toContain('– '+until)
+        await control('angle-trace').click()
+        expect((await view()).t).toBe(rows.at(-1)[0])
+        expect(await host.locator('.field svg rect').count()).toBe(rows.flatMap(r=>[r[1],r[3]]).filter(Number.isFinite).length)
+        expect(await host.locator('.field svg path').count()).toBe(0)
+        await control('measure').selectOption('1')
+        expect((await view()).m).toBe('气温')
+        expect(await host.locator('.field svg path').count()).toBe(2)
+        await control('analysis').click()
+        expect(await slots.evaluateAll(ns=>ns.map(n=>n.dataset.hit))).toEqual(pass)
+      })
+  },65000)
+
   it('reads actual MET forecasts along one time cursor with synchronized values',async()=>{
     await observation('用 MET Norway 比较广州(23.1291,113.2644)和深圳(22.5431,114.0579)未来24小时气温和风速，北京时间，每小时更新','两地通勤预报',
       async({data,control,view,host})=>{
