@@ -47,6 +47,46 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   }
 
+  it('browses a publication archive by month, author and DOI without rewriting the source links',async()=>{
+    const params={issn:'0885-2308',year:2024,limit:16}
+    const result=await preparePublicDataPanel({type:'reports',title:'期刊归档',
+      publicData:{profile:'journal-year',requests:[{source:'crossref',parameters_json:JSON.stringify(params)}]}},client)
+    expect(result.fixedHistory).toBe(true)
+    await verify(result,async(f,data)=>{
+      const host=f.locator('body[data-publications]')
+      const search=host.locator('#search')
+      const visible=host.locator('article:visible h2 a')
+      const periods=Array.from(new Set(data.items.map(r=>r.date.slice(0,7))))
+      const tab=host.locator('.months > button')
+      expect(await tab.count()).toBe(periods.length+1)
+      for(const [i,t] of periods.entries()){
+        await tab.nth(i+1).click()
+        const articles=data.items.filter(r=>r.date.startsWith(t))
+        expect(await visible.allTextContents()).toEqual(articles.map(r=>r.title))
+        expect(await visible.evaluateAll(els=>els.map(e=>e.href))).toEqual(articles.map(r=>r.url))
+      }
+      await tab.first().click()
+      const author=host.locator('.journal-names button:not(.more)').first()
+      const name=await author.innerText()
+      await author.click()
+      expect(await search.inputValue()).toBe(name)
+      expect(await visible.count()).toBeGreaterThan(0)
+      await host.locator('.journal-reset').click()
+      expect(await visible.count()).toBe(data.items.length)
+      const item=data.items.at(-1)
+      const doi=item.summary.split(' · DOI ').at(-1)
+      await search.fill(doi)
+      expect(await visible.allTextContents()).toEqual([item.title])
+      expect(await host.locator('.journal-doi:visible').first().innerText()).toContain(doi)
+      await search.fill(doi+' '+data.items[0].title)
+      expect(await host.locator('#empty').isVisible()).toBe(true)
+      await host.locator('.journal-reset').click()
+      await host.locator('#expand').click()
+      expect(await host.locator('.journal-doi:visible').count()).toBe(data.items.length)
+      expect(await host.locator('article details').count()).toBe(0)
+    })
+  },65000)
+
   it('lets readers change the question without changing published values, identity or the source chart',async()=>{
     const params={country:'CHN;USA;JPN',indicator:'NY.GDP.MKTP.KD.ZG',start:2016,end:2024}
     const rows=['pair','heat','rank: name spark value change']
