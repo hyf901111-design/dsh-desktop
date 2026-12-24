@@ -579,7 +579,7 @@ export function literalFilter(raw: string): Cell | null | undefined {
   }
   const words = raw.normalize('NFKC').replace(/ /gu,'').replace(/[。.!]$/u,'')
     .replace(/^(?:(?:哎|诶|嘿|嗯|请你?|劳驾|麻烦你?|帮我|给我|替我|快点?|赶紧|先|再|然后|接着|现在(?:就)?),?){0,5}(?:把|将)?/u,'')
-    .replace(/(?:吧|呗|呀|啊)?,?(?:快点儿?|(?:现在就|立刻|马上)(?:做|切换?|切过去|换过去))$/u,'')
+    .replace(/(?:吧|呗|呀|啊)?,?(?:快点儿?|(?:现在就|立刻|马上)(?:做|办|弄|改|切换?|切过去|换过去))[啊呀]?$/u,'')
     .replace(/[吧呗呀啊]$/u,'')
   const topic = frontedFilter(words)
   if (topic !== undefined) return topic
@@ -588,6 +588,9 @@ export function literalFilter(raw: string): Cell | null | undefined {
   // previous “换一下” or treat a bare “我想选…” as an assignment.
   const hit = /^(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:就|先|直接)?(?:改[成为]|调整?[到成为]|换[为成到]|切换?[到成为]|设(?:置)?[为成]|选[中为成择]?|筛选?[成为到])([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
     ?? /^(?:换(?:一?下|一?个)|调(?:整)?一?下|改一?下)(分类|类别|(?:任务)?类型|(?:任务)?状态),?(?:我想|我要|就|直接)?选[中择]?([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
+    // ASR often removes the comma. Parse both verbs before a single
+    // 挑 can mistake “选一下全部” for a five-character option name.
+    ?? /^(?:在|从)?((?:任务)?类型|(?:任务)?状态)(?:里(?:面)?|中|内|[这那]边)(?:挑|找)一下,?(?:就|直接|帮我|给我)?(?:选择|选中|选)(?:一下)?(\p{Script=Han}{2,5})$/u.exec(words)
     ?? /^(?:在|从)?(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:里(?:面)?|中|内)(?:挑一挑|选一选|(?:挑|选择|选中|选)(?:一下)?)([a-zA-Z\p{Script=Han}]{2,5}?)(?:[那这]个)?$/u.exec(words)
   if (!hit) return
   const field = selectorField(hit[1]!)
@@ -725,7 +728,7 @@ function assignmentEcho(raw:string,local:string,surface:string,authoritative?:Re
 // 筛选 is part of the control in “类型筛选改成…”, but is itself
 // the verb in “类型筛选成…”. Keep the role even on failed parses so
 // that a status label cannot silently redirect a type assignment.
-const taskRole = /(状态|类型)(?:[这那](?:[里儿]|一?[栏项])|筛选(?=(?:就|先|直接|帮我|给我|替我)?[切改换调设选]))?/u
+const taskRole = /(状态|类型)(?:[这那](?:[里儿]|一?[栏项])|筛选[栏框]|筛选(?=(?:就|先|直接|帮我|给我|替我)?[切改换调设选]))?/u
 const taskVerb = /(?:就|先|直接|帮我|给我|替我)?(筛选?(?:[成为到]|出来)|切换?[成到为回]|改[成为到]|换[成到]|调整?[到为成]|设(?:置)?[为成]|选[成到择]?)/u
 const taskSelector = new RegExp(taskRole.source + taskVerb.source, 'u')
 // Use the same verb and menu as the completed assignment. Before a
@@ -839,6 +842,10 @@ const namedSelectors = new RegExp(taskSelector.source, 'gu')
 const namedTaskValue = new RegExp(taskSelector.source + '(已开启|已暂停|已完成|组[件建]任务|全局任务|全部类型)', 'gu')
 const nextTaskRole = /^(?:已开启|已暂停|已完成|组件任务|全局任务|全部(?:类型)?|所有|不限)[，,]?(?:(?:先|然后|再|接着|同时|并且|顺便|给我|帮我|把|将)[，,]?){0,5}(?:任务)?(?:状态|类型)/u
 function mismatchedTaskField(text: string) {
+  // A location followed by 挑一下/找一下 introduces another verb.
+  // If the whole choice failed to parse, a last option name must
+  // never leak through the generic single-selector fallback.
+  if (/(?:类型|状态)(?:里(?:面)?|中|内|[这那]边)(?:挑|找)一下,?(?:就|直接|帮我|给我)?选/u.test(text)) return true
   // This fallback only sees unresolved forms. Never pick one option from
   // two explicit assignments if the other value was lost or ambiguous.
   if ((text.match(namedSelectors)?.length ?? 0) > 1) return true

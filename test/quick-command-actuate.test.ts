@@ -1181,6 +1181,39 @@ it('declines a partial, conditional or disputed program before the first click, 
   } finally { await page.close() }
 })
 
+it('never applies one task filter when the rest of a spoken selector is unresolved',async()=>{
+  const {page,probe,navigate,state,interpret}=await fixture('scheduled')
+  const client=new ClientInterface(probe,navigate,()=>true,interpret)
+  const ask=(text:string,local=text.replace(/[，。]/gu,''))=>
+    client.run({local,text},new AbortController().signal,vi.fn())
+  try {
+    const before=await probe({})
+    for (const words of [
+      '状态筛选框换到已暂停，然后把类型筛选框换到',
+      '把状态筛选栏调到已暂停，类型改成',
+      '请把任务状态筛选框设成已暂停，然后类型筛选栏改为不知道',
+      '在任务类型里挑一下，选组件任务再直接打开',
+      '从状态里挑一下，选已完成还是算了',
+      '替我从任务类型里挑一下，选一下已完成',
+      '从任务类型里找一下，选组件任务然后删除第一条',
+    ]) {
+      await ask(words).catch(()=>{})
+      expect((await probe({})).selected,words).toEqual(before.selected)
+    }
+    expect(probe.mock.calls.some(([q])=>q.change)).toBe(false)
+    await ask('任务状态改为已完成，然后类型筛选框换到组件任务')
+    expect((await probe({})).selected).toMatchObject({status:'completed',type:'component'})
+    await ask('请把任务类型筛选栏改成全部类型，状态筛选框换到已暂停。')
+    expect((await probe({})).selected).toMatchObject({status:'paused',type:'all'})
+    await ask('从任务类型里挑一下，选一下全局任务')
+    await ask('帮我把任务状态筛成全部吧，现在就弄。','帮我把任务状态改成全部吧现在就弄啊')
+    expect((await probe({})).selected).toMatchObject({status:'all',type:'global'})
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+    expect(navigate).not.toHaveBeenCalled()
+    expect(interpret).not.toHaveBeenCalled()
+  }finally{await page.close()}
+})
+
 it('uses the whole third reading only on the bound list, for one search field and one of the original terms', async () => {
   const { page, probe, navigate, interpret, state } = await fixture()
   const binding = {mode:'scheduled', ownerAccountId:'A', sessionId:'B', generation:'G'}

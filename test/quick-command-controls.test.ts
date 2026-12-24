@@ -102,6 +102,36 @@ it('binds a spoken request to change a selector to the following explicit choice
   }
 })
 
+it('keeps the full value and the following selector after spoken filter box names',()=>{
+  const fields=[['任务状态','status'],['任务类型','type']] as const
+  for (const [role,field] of fields) {
+    for (const [id,label] of Object.entries(interfaceFields[field])) {
+      for(const phrase of [
+        '替我从'+role+'里挑一下，选一下'+label,
+        '帮我在'+role+'里面找一下，选中'+label+'吧。',
+        '请把'+role+'筛选框切换到'+label,
+        '把'+role+'筛成'+label+'吧，现在就弄啊。',
+      ]){
+        const peer=phrase.replace(/[，。]/gu,'')
+        expect(viewForm(phrase,peer,'scheduled')?.cells,phrase).toEqual([{field,id}])
+        for(const other of [peer+'吗',peer+'然后再选别的',peer+'先别改',peer.replace(label,'别的'),
+          peer.replace(role,field==='type'?'状态':'类型'),peer+'然后打开第一条']){
+          let accepted
+          try{accepted=viewForm(phrase,other,'scheduled')}catch{}
+          expect(accepted,other).toBeFalsy()
+        }
+      }
+    }
+  }
+  const q='任务状态改为已完成，然后类型筛选框换到组件任务'
+  const local=q.replace('，','')
+  expect(listBatch(q,local,tasks)?.steps).toEqual([{field:'status',value:'completed'},{field:'type',value:'component'}])
+  for(const b of ['任务状态改为已完成',local.replace('类型','状态'),local+'取消',
+    local.replace('组件任务','全局任务'),local.replace('组件任务',''),local+'再点删除']){
+    expect(()=>listBatch(q,b,tasks)).toThrow()
+  }
+})
+
 it('resolves polite task selectors only when both readings assign every field literally',()=>{
   for(const [text,steps] of [
     ['能不能帮我把状态改成已暂停，然后把任务类型调到全部类型。',[{field:'status',value:'paused'},{field:'type',value:'all'}]],
