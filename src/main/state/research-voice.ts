@@ -432,8 +432,16 @@ export class ResearchVoiceController {
     if (!capture || event.requestId !== capture.nativeRequestId || !this.currentActive(capture.active)) return
     const identity = { sessionId: capture.sessionId, requestId: capture.requestId }
     const quote = capture.quotation
+    // A short lead can hold an outstanding result, nothing else. In
+    // particular it cannot start a stream, advance a quotation or send
+    // a renderer event. The normal first eligible frame still follows.
+    if (event.type === 'command-lead') {
+      if (!capture.startedPhrase && capture.state === 'listening')
+        capture.active.command?.({ ...identity, type: 'command-lead' })
+      return
+    }
     // Only native frames from an eligible voice segment can signal a
-    // new phrase. Meter changes and room noise alone do not delay a click.
+    // new phrase. The volume meter alone cannot create a hold.
     if (event.type === 'command-frame' && capture.active.command && capture.state === 'listening' &&
         event.commandPcm?.length) {
       if (!capture.startedPhrase) {

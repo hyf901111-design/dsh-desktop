@@ -274,6 +274,10 @@ export class CommandController {
     if (this.disposed || request !== this.capture || !('requestId' in event) || event.requestId !== request.requestId) return
     switch (event.type) {
       case 'state': this.update({speech:event.state}); break
+      case 'command-lead':
+        if (this.recognition && !this.utterance && !this.game.active && this.execution.clientFocused?.())
+          this.brake.lead()
+        break
       case 'command-onset':
         if (this.recognition && !this.utterance && !this.game.active && this.execution.clientFocused?.()) {
           this.brake.onset()

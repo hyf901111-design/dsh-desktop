@@ -11,7 +11,8 @@ struct CommandAudio {
   double rate = 0, low = 0, floor = 0.00045;
   size_t total = 0, first = 0, last = 0, voiced = 0;
   double frameSquares = 0, previousRms = 0;
-  size_t inFrame = 0, lastStrong = 0;
+  size_t inFrame = 0, lastStrong = 0, strongPairEnd = 0;
+  bool leadSent = false;
   double blockLow = 1;
   size_t blockCount = 0;
   std::vector<float> ring;
@@ -25,7 +26,8 @@ struct CommandAudio {
   void reset() {
     total = first = last = voiced = 0;
     low = frameSquares = previousRms = 0;
-    inFrame = lastStrong = 0;
+    inFrame = lastStrong = strongPairEnd = 0;
+    leadSent = false;
     blockLow = 1;
     blockCount = 0;
   }
@@ -59,6 +61,7 @@ struct CommandAudio {
       }
       if (rms >= std::max(0.00048, floor * 1.85)) {
         if (!last) first = total-n;
+        if (lastStrong && lastStrong == total-n) strongPairEnd = total;
         voiced += n;
         last = lastStrong = total;
       } else if (lastStrong && total-lastStrong <= rate*.24 && voiced >= rate*.10 &&
@@ -71,6 +74,14 @@ struct CommandAudio {
       floor += (std::min(rms,0.012)-floor) *
         (1 - std::exp(-(n/rate)/(rms < floor ? .14 : (last ? 14. : 1.5))));
     }
+  }
+  // Two adjacent strong frames may briefly hold a previous result.
+  // A late tick cannot revive an old sound. Never change the threshold
+  // for exposing samples or treating this as a recognized phrase.
+  bool takeLead() {
+    if (leadSent || !strongPairEnd || total-strongPairEnd > rate*.04) return false;
+    leadSent = true;
+    return true;
   }
   // The unmetered part might already contain the next syllable.
   double quiet() const { return last ? (total-inFrame-last)/rate : 0; }

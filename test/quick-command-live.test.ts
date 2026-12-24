@@ -204,6 +204,44 @@ it('keeps a pending navigation cancellable through a clause break and a late obj
   }finally{t.c.dispose()}
 })
 
+it('bounds a short lead and promotes the same pending result only on real evidence', async () => {
+  vi.useFakeTimers()
+  try {
+    const brake = new PendingBrake()
+    brake.lead()
+    const first = brake.pending
+    expect(first).toBeDefined()
+    vi.advanceTimersByTime(155)
+    brake.lead()
+    brake.sustain()
+    expect(brake.pending).toBe(first)
+    vi.advanceTimersByTime(26)
+    expect(brake.pending).toBeUndefined()
+    await first
+    brake.lead()
+    const next = brake.pending
+    vi.advanceTimersByTime(119)
+    brake.onset()
+    brake.lead()
+    vi.advanceTimersByTime(520)
+    expect(brake.pending).toBe(next)
+    brake.onset()
+    vi.advanceTimersByTime(22)
+    expect(brake.pending).toBeUndefined()
+    await next
+    brake.lead()
+    const word = brake.pending
+    brake.partial('先')
+    vi.advanceTimersByTime(740)
+    brake.onset()
+    expect(brake.pending).toBe(word)
+    brake.partial('先搜')
+    expect(brake.pending).toBeUndefined()
+    await word
+    expect(vi.getTimerCount()).toBe(0)
+  } finally { vi.useRealTimers() }
+})
+
 it('waits for a possible self-correction only once and frees an independent request immediately', () => {
   vi.useFakeTimers()
   try {

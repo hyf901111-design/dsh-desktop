@@ -1,19 +1,27 @@
-// Wait only when speech has actually resumed before a pending result.
+type HoldStage = 'lead' | 'voice' | 'word'
+
+// Wait only for evidence of another sound before a pending result.
 // A new word can release the result or turn into a brake. No time is
-// added to a command followed by silence. Neither event grants a click.
+// added to a command followed by silence. No event here grants a click.
 export class PendingBrake {
   private hold?: {
     promise: Promise<void>
     complete(): void
     timer: ReturnType<typeof setTimeout>
-    ambiguous: boolean
+    stage: HoldStage
     started: number
     sustained?: boolean
   }
   get pending() { return this.hold?.promise }
 
+  // Bridge only the gap to the first eligible audio packet. An
+  // isolated sound cannot qualify for the longer speech timeout.
+  lead() {
+    this.wait('lead', 180)
+  }
+
   onset() {
-    this.wait(false, 540)
+    this.wait('voice', 540)
   }
 
   // A continuing voice can precede the first device partial by more
@@ -21,27 +29,28 @@ export class PendingBrake {
   // only, never create one or renew it on background noise.
   sustain() {
     const current = this.hold
-    if (!current || current.ambiguous || current.sustained) return
+    if (!current || current.stage !== 'voice' || current.sustained) return
     current.sustained = true
     clearTimeout(current.timer)
     const remaining = Math.max(0, 900 - (performance.now() - current.started))
     current.timer = setTimeout(() => this.release(), remaining)
   }
 
-  private wait(ambiguous: boolean, ms: number) {
+  private wait(stage: HoldStage, ms: number) {
     const current = this.hold
-    // Only the first possible stop syllable can extend an onset. Never
-    // keep a result waiting for repeated partials or a missing decoder.
-    if (current && (!ambiguous || current.ambiguous)) return
     if (current) {
+      // Promote the same promise. A result may already be awaiting it.
+      // Repeats and weaker signals must not renew its deadline.
+      if (stage === 'lead' || stage === current.stage || current.stage === 'word') return
       clearTimeout(current.timer)
-      current.ambiguous = true
+      current.stage = stage
+      current.started = performance.now()
       current.timer = setTimeout(() => this.release(), ms)
       return
     }
     let complete!: () => void
     const promise = new Promise<void>(resolve => { complete = resolve })
-    this.hold = { promise, complete, timer: setTimeout(() => this.release(), ms), ambiguous, started: performance.now() }
+    this.hold = { promise, complete, timer: setTimeout(() => this.release(), ms), stage, started: performance.now() }
   }
 
   partial(words: string) {
@@ -50,7 +59,7 @@ export class PendingBrake {
     // “嗯…等等” may still be in the same breath. A filler on its own
     // is not an instruction and cannot stop or revive a pending turn.
     if (text && !prefix) {
-      if (this.hold) this.wait(true, 1020)
+      if (this.hold) this.wait('word', 1020)
       return
     }
     // A pronoun can precede the first verb by several decoder updates.
@@ -67,9 +76,9 @@ export class PendingBrake {
         // recognizer restores 说错了. Never release on that overlap.
         /^(?:我|我?刚(?:才|刚)?(?:[那这]个?)?|我?(?:刚才|刚刚|刚)?(?:那个|这个)?说说?(?:[错反]|(?:错错|反反)了?)?)$/u.test(prefix) ||
         /^(?:但是?|不过|可是|还是)我?(?:先|暂时|就|还是)?(?:不(?:去|过去?|切换?|跳|进|打[开]?|开|看|点|选|改|做|弄|用)?)?$/u.test(prefix))
-      this.wait(true, 880)
+      this.wait('word', 880)
     else if (/^(?:先)?(?:算|取|取消|取消刚才的?|取消保(?:持原?)?|别|别点|别做|别改|别执|别执行|停|停一|等|等一|不|不用|不要)$/u.test(prefix))
-      this.wait(true, 540)
+      this.wait('word', 540)
     else this.release()
   }
 

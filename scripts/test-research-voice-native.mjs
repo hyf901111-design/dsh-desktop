@@ -81,10 +81,21 @@ test('command endpoint and quiet tail do not depend on tap packetization or inte
                 a.voiced!=reference.voiced || a.quiet()!=reference.quiet() ||
                 a.clip()!=reference.clip()) return 2;
             a.append(samples.data(),step-1);
-            if (a.quiet()!=reference.quiet()) return 3;
+            if (a.quiet()!=reference.quiet() || a.takeLead()) return 3;
             a.reset();
             a.append(samples.data(),step);
-            if (a.eligible() || a.quiet()!=0 || a.total!=step || a.last) return 4;
+            if (a.eligible() || a.quiet()!=0 || a.total!=step || a.last || a.takeLead()) return 4;
+            size_t at=step;
+            for (;at<19*step;) {
+              const size_t count = std::min(block,19*step-at);
+              a.append(&stereo[2*at],count,2);
+              at+=count;
+              if (a.takeLead()!=(at==19*step) || a.eligible()) return 8;
+            }
+            if (a.takeLead()) return 9;
+            a.reset();
+            a.append(&stereo[2*17*step],2*step,2);
+            if (!a.takeLead() || a.takeLead() || a.eligible()) return 10;
           }
           // Sustained soft audio alone cannot initiate or authorize a
           // command. It can buy a short grace period after a word.
@@ -96,7 +107,7 @@ test('command endpoint and quiet tail do not depend on tap packetization or inte
             tail.append(part.data(),step);
           };
           for (int i=0;i<10;++i) near(2.52);
-          if (tail.voiced || tail.last || tail.eligible()) return 5;
+          if (tail.voiced || tail.last || tail.eligible() || tail.takeLead()) return 5;
           for (int i=0;i<7;++i) near(12);
           const size_t verified=tail.voiced, stop=tail.last;
           if (!tail.eligible()) return 6;
@@ -566,6 +577,48 @@ test('holds both labels of a spoken change of mind as a native veto until local 
     native.__testResult(id,phrase,true,false)
     await flush()
     native.cancel(id)
+  }
+})
+
+test('sends one payload-free command lead for adjacent voiced frames without changing stream eligibility',async()=>{
+  for (const id of ['command-cloud-adjacent','command-local-adjacent']) {
+    const frame=(ms,voiced=true)=>native.__testCommandAudio(16000,voiced?
+      Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.023*Math.sin(i*.27)).buffer):
+      Buffer.alloc(16*ms*4))
+    let elapsed=0
+    const tick=async(ms,voiced=true)=>{
+      frame(ms,voiced)
+      elapsed+=ms
+      native.__testTick(id,elapsed/1000,voiced?0:ms/1000,true,voiced ? .023 : 0)
+      await flush()
+    }
+    const notices=type=>events.filter(e=>e.requestId===id&&e.type===type)
+    const cloud=id.startsWith('command-cloud-')?1:0
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    try {
+      await tick(20)
+      await tick(180,false)
+      await tick(39)
+      assert.equal(notices('command-lead').length,0)
+      await tick(1)
+      await tick(20)
+      assert.equal(notices('command-lead').length,cloud)
+      if (cloud) assert.deepEqual(notices('command-lead')[0],{type:'command-lead',requestId:id})
+      assert.equal(notices('command-frame').length,0)
+      await tick(40)
+      assert.equal(notices('command-frame').length,cloud)
+      await tick(130)
+      assert.equal(notices('command-lead').length,cloud)
+      native.__testResult(id,'打开笔记',false,false)
+      await tick(860,false)
+      native.__testResult(id,'打开笔记',true,false)
+      await flush()
+      assert.equal(notices('utterance').length,1)
+      elapsed=0
+      await tick(40)
+      assert.equal(notices('command-lead').length,2*cloud)
+    } finally { native.cancel(id) }
   }
 })
 

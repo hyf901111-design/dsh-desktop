@@ -2956,6 +2956,50 @@ it('waits out a provisional sound-alike of a spoken stop without treating it as 
   } finally {f.panel.dispose()}
 })
 
+it('catches a correction before the first stream frame without treating the lead as speech or sending audio',async()=>{
+  for (const follow of ['stop','tap','separate','silence'] as const) {
+    const ui=vi.fn(async()=>'已操作')
+    const f=commandCapture({ui:{run:ui}})
+    try {
+      const first='点开应用标签'
+      startPhrase(f,first)
+      pause(f,first)
+      await vi.waitFor(()=>expect(f.turns[0]?.finished).toBe(true))
+      vi.useFakeTimers()
+      const opens = f.turns.length
+      if (follow!=='silence') f.emit({type:'command-lead'})
+      f.turns[0]!.receive({type:'final',text:first})
+      await vi.advanceTimersByTimeAsync(57)
+      expect(ui,follow).toHaveBeenCalledTimes(follow==='silence'?1:0)
+      expect(f.turns.length).toBe(opens)
+      expect(f.turns.slice(1).flatMap(turn=>turn.frames)).toEqual([])
+      expect(f.window.delivered).toEqual([])
+      if(follow==='silence')continue
+      if(follow==='tap'){
+        f.emit({type:'level',level:.31})
+        f.emit({type:'level',level:.31})
+        await vi.advanceTimersByTimeAsync(130)
+        expect(ui).toHaveBeenCalledOnce()
+        continue
+      }
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
+      await vi.advanceTimersByTimeAsync(220)
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2),sustainedSpeech:true})
+      await vi.advanceTimersByTimeAsync(405)
+      expect(ui).not.toHaveBeenCalled()
+      f.emit({type:'partial',text:'先'})
+      await vi.advanceTimersByTimeAsync(312)
+      expect(ui).not.toHaveBeenCalled()
+      const tail=follow==='stop'?'先停一下':'先查找'
+      f.emit({type:'partial',text:tail})
+      if(follow==='stop')pause(f,tail)
+      await vi.advanceTimersByTimeAsync(follow==='stop'?1700:20)
+      expect(ui,follow).toHaveBeenCalledTimes(follow==='stop'?0:1)
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {f.panel.dispose();vi.useRealTimers()}
+  }
+})
+
 it('holds a pending action on the first syllable of a stop but lets a new command proceed',async()=>{
   for(const [start,tail] of [['先','先别动'],['先','先停一下'],['嗯，先','嗯，先别动'],
     ['先','先找'],['先','先切到'],['先','']] as const) {

@@ -1606,6 +1606,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   CommandAudio &clip = session->clip;
   os_unfair_lock_lock(&session->audioLock);
   const bool ready = clip.eligible() && clip.total-clip.beginning() >= session->streamed + clip.rate*.10;
+  const bool lead = !ready && !session->streamed && clip.takeLead();
   const size_t mark = ready ? clip.quietAfterSample() : 0;
   // A quiet speaker can stay below the UI meter threshold. Count
   // only frames that cleared the adaptive floor, never the initial
@@ -1614,6 +1615,12 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   auto samples = ready ? clip.clip(session->streamed) : std::vector<float>();
   os_unfair_lock_unlock(&session->audioLock);
   session->streamed += samples.size();
+  if (lead) {
+    VoiceEvent event;
+    event.type = "command-lead";
+    event.requestID = session.requestID.UTF8String;
+    [self emit:std::move(event)];
+  }
   if (ready) [self commandFrame:samples session:session last:NO quietAfterSample:mark sustained:sustained];
 }
 
