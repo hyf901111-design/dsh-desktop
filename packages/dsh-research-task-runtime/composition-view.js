@@ -2,6 +2,8 @@ import { compositionData, compositionStats, pairDifference, observationBins } fr
 import { drawObservation, observationStyle } from './observation-view.js'
 import { columnPlan, columnStyle, drawColumns, editColumns } from './column-view.js'
 import { cleanComposition } from './workbench-composition.js'
+import { cleanRules, conditionSpace } from './condition-data.js'
+import { drawCondition, conditionStyle } from './condition-view.js'
 
 const css=`
 :host{
@@ -191,6 +193,7 @@ header{gap:7px 12px;padding-bottom:10px;justify-content:space-between;font-size:
 @container (max-width:320px){.peers .peer{flex-direction:column;align-items:start}.peers .peer:last-child{align-items:end}}
 ${observationStyle}
 ${columnStyle}
+${conditionStyle}
 /* document */
 @layer ework-workbench.ework-workbench{
  body[data-reading-mounted]:is([data-chart-template],[data-reading-active]){display:flex!important;flex-direction:column!important;height:auto!important;overflow:auto!important}
@@ -202,7 +205,7 @@ ${columnStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -253,16 +256,20 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const pigment=i=>'var(--sherlock-chart-'+(i%5+1)+',var(--sherlock-control-primary))'
  const names={
   pair:'两项差值',lead:'最高值',low:'最低值',gap:'最大差距',shift:'变化最大',slope:'首末对比',heat:'时间色阶',focus:'单项走势',turn:'极值日期',series:'按原序',rank:'按值排名',
-  trace:'对齐走势',inspect:'选中记录',offset:'切换参照',bins:'区间分布',scatter:'双指标散点',matrix:'多列对照'
+  trace:'对齐走势',inspect:'选中记录',offset:'切换参照',bins:'区间分布',scatter:'双指标散点',matrix:'多列对照',where:'条件筛选'
  }
 
  const firstMetric=Number.isInteger(model.reading.metric)&&measures[model.reading.metric]?model.reading.metric:0
  const initial=measures[firstMetric],temporal=initial.ticks.length>1
  const clock=!!initial.clock,observations=clock||!!initial.record
  const allColumns=columns(measures,'*')
+ const scope=conditionSpace(measures)
+ const defaultsFilter=cleanRules(model.reading.rules)
+ const filter={rules:defaultsFilter,defaults:defaultsFilter,draft:undefined}
  const can=(key,d=initial)=>{
   const multi=d.series.length>1
   if(d.alreadyDifferenced&&['lead','low','gap','pair','shift','rank','slope','offset'].includes(key))return false
+  if(key==='where')return !!scope
   if(key==='trace')return temporal&&d.series.length<=8
   if(key==='inspect')return !!d.record
   if(key==='matrix')return allColumns.length>1
@@ -292,7 +299,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  // repeating that same number next to their comparison wastes the first row.
  function suggest(){
   if(initial.pairedSource)return ['pair']
-  const base=fit(proposed)
+  const offered=defaultsFilter?proposed:proposed.map(line=>line.split(' | ').filter(k=>k!=='where').join(' | ')).filter(Boolean)
+  const base=fit(offered)
   const all=base.flatMap(line=>line.split(' | ').map(kind))
   const normalized=temporal&&initial.series.every(r=>r.values[0]===0)
   const repeated=initial.series.length===2&&all.includes('pair')
@@ -342,6 +350,15 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const chosen=primary==='shift'?values.changes[0]:primary==='low'?values.ranked.at(-1):values.ranked[0]
   if(chosen){person=chosen.i;peer=person?0:1}
  }
+ if(primary==='where'&&scope){
+  const result=scope.score(filter.rules)
+  const j=clock?result?.hits[0]:result?.hits.at(-1)
+  if(j!==undefined){
+   if(temporal){current=j;person=result.rows[0].a.s}
+   else person=j
+   peer=person?0:1
+  }
+ }
  let original=model.reading.first==='original',editing=false
  el(root,'style','',css.split('/* document */')[0])
  const top=el(root,'header'),controls=el(top,'div','controls')
@@ -366,6 +383,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(expanded&&tableView())state.open=true
   if(byTask()&&pairFirst!==defaultPair)state.pair=pairFirst
   if(rows.join(';')!==defaults.join(';'))state.r=rows
+  if(filter.rules&&rows.some(line=>line.split(' | ').includes('where')))state.q=filter.rules
   node.setAttribute('data-workbench-chart-view',JSON.stringify(state))
  }
  function record(){
@@ -787,6 +805,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const valid=clean(next)
   if(!valid)return
   rows=fit(valid)
+  if(!rows.some(line=>line.split(' | ').includes('where')))filter.draft=undefined
   expanded=false
   adjustSort()
   pairFirst=defaultPair
@@ -799,7 +818,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const used=new Set()
   const head=el(settings,'div','toolbar')
   el(head,'strong','','调整显示顺序与内容')
-  btn(head,'link','恢复建议',()=>{sortBy(initial);revise(defaults)},'reset')
+  btn(head,'link','恢复建议',()=>{filter.rules=defaultsFilter;filter.draft=undefined;sortBy(initial);revise(defaults)},'reset')
   rows.forEach((line,i)=>{
    const parts=line.split(' | ')
    const stack=el(settings,'div','stack')
@@ -887,9 +906,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  function paint(){
   resize?.disconnect()
   const key=root.activeElement?.dataset.key
-  const scrollers='.matrix,.record-list,.column-scroll'
+  const scrollers='.matrix,.record-list,.column-scroll,.predicate-matches'
   const oldScroll=[...root.querySelectorAll(scrollers)].map(el=>[el.scrollLeft,el.scrollTop])
   const guideOpen=root.querySelector('.column-guide')?.open
+  const auditOpen=root.querySelector('.predicate-guide')?.open
   for(const box of [settings,controls,toggles,body])box.replaceChildren()
   node.replaceChildren()
   const d=selected()
@@ -939,6 +959,18 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
       }})
       if(guideOpen&&slot.querySelector('.column-guide'))slot.querySelector('.column-guide').open=true
      }
+     else if(part==='where'){
+      const focusKey=next=>[...root.querySelectorAll('[data-key]')].find(e=>e.dataset.key===next)?.focus({preventScroll:true})
+      const edit=next=>{paint();focusKey(next)}
+      const commit=result=>{
+       const at=result.hits.includes(temporal?current:person)?(temporal?current:person):result.hits[0]
+       if(at===undefined){paint();record()}
+       else choose(temporal?result.rows[0].a.s:at,temporal?at:undefined)
+       focusKey('where-edit')
+       root.querySelector('.predicate-matches [aria-current=true]')?.scrollIntoView?.({block:'nearest',inline:'nearest'})
+      }
+      renderRules(slot,scope,filter,{el,btn,named,pick,vec,fmt,pigment,cleanRules,choose,current,person,active,navigate,edit,commit})
+     }
      else if(part==='slope')slope(slot,s)
      else if(part==='pair')compare(slot,s)
      else if(part==='heat')heat(slot,s)
@@ -948,14 +980,17 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
       d,s,measures,active,current,person,data,bins,axis,setAxis,hasInspect:kinds.includes('inspect')})
     }
    }
-   if(!kinds.some(k=>['focus','turn','pair','trace','inspect','scatter','offset','matrix'].includes(k))&&(!chart||d.series.length>1))detail(s)
+   if(!kinds.some(k=>['focus','turn','pair','trace','inspect','scatter','where','offset','matrix'].includes(k))&&(!chart||d.series.length>1))detail(s)
+   if(auditOpen&&root.querySelector('.predicate-guide'))root.querySelector('.predicate-guide').open=true
   }
   if(key){
    const target=key.startsWith('heat-')?'heat-'+person+'-'+current:key.startsWith('bridge-')?'bridge-'+current:key
    const next=[...root.querySelectorAll('[data-key]')].find(a=>a.dataset.key===target&&!a.disabled)
    if(next)next.focus({preventScroll:true})
    else (editing?toggles.lastElementChild:original?toggles.children[1]:controls.querySelector('select')||toggles.firstElementChild)?.focus({preventScroll:true})
-   root.querySelectorAll(scrollers).forEach((el,i)=>{if(oldScroll[i])el.scrollTo(...oldScroll[i])})
+   root.querySelectorAll(scrollers).forEach((el,i)=>{
+    if(oldScroll[i]){el.scrollLeft=oldScroll[i][0];el.scrollTop=oldScroll[i][1]}
+   })
    if(next&&target.startsWith('heat-'))next.scrollIntoView({block:'nearest',inline:'nearest'})
   }
  }
@@ -964,6 +999,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(state?.v!==1||typeof state.o!=='boolean'||!['m','s','t'].every(k=>typeof state[k]==='string'))return
   active=Math.max(0,measures.findIndex(m=>m.name===state.m&&(state.col===undefined||m.column===state.col)))
   rows=fit(clean(state.r)||defaults)
+  filter.rules=cleanRules(state.q)??defaultsFilter
+  filter.draft=undefined
   ascending=state.asc===true
   adjustSort()
   const d=selected()
@@ -1005,7 +1042,8 @@ export const COMPOSITION_RUNTIME=[
  '<script data-composition-runtime>(',mountComposition.toString(),')(',
  compositionData.toString(),',',compositionStats.toString(),',',pairDifference.toString(),',',cleanComposition.toString(),
  ',',JSON.stringify(css),',',observationBins.toString(),',',drawObservation.toString(),',',
- columnPlan.toString(),',',drawColumns.toString(),',',editColumns.toString(),')</script>'
+ columnPlan.toString(),',',drawColumns.toString(),',',editColumns.toString(),',',
+ cleanRules.toString(),',',conditionSpace.toString(),',',drawCondition.toString(),')</script>'
 ].join('')
 
 export function enhanceComposition(html) {

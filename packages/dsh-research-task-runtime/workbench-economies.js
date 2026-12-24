@@ -41,6 +41,13 @@ const names=[...labels.keys()].sort((a,b)=>b.length-a.length)
 const token=new RegExp(names.map(name=>/^[A-Z]/u.test(name)?
  '(?<![A-Z0-9])'+escape(name)+'(?![A-Z0-9])':escape(name)).join('|'),'giu')
 
+// Use the same locale as the published series. If the response has a
+// different label, the condition will remain unbound rather than move.
+export function economyLabel(id){
+ const code=economyCodes.find(token=>token.slice(0,3)===id)
+ return code && labelers[0].of(code.slice(3))
+}
+
 export function namedEconomies(request){
  const text=request.normalize('NFKC')
  const result=new Map()

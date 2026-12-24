@@ -1,0 +1,124 @@
+import { cleanRules } from './condition-data.js'
+import { economyLabel } from './workbench-economies.js'
+import { ecbLabels } from './workbench-ecb-currencies.js'
+
+// A condition is a view over the original period, never a query parameter.
+// Extract only an explicit comparison from the user's request. Do not
+// inherit a numeric example, title or unverified model-authored threshold.
+const ops = new Map([
+ ['不低于','gte'],['不小于','gte'],['大于等于','gte'],['>=','gte'],['≥','gte'],
+ ['不高于','lte'],['不超过','lte'],['小于等于','lte'],['<=','lte'],['≤','lte'],
+ ['高于','gt'],['超过','gt'],['大于','gt'],['>','gt'],
+ ['低于','lt'],['小于','lt'],['不到','lt'],['<','lt'],
+])
+const compare = new RegExp([...ops.keys()].join('|'),'gu')
+const want=/筛出|筛[选一]|找出|看看?哪些|满足|圈出|查出|标[出注记亮]|列出|命中|符合|哪[几些](?:个|一)?[年日天时月]|多少[年天日月项次]|条件筛/u
+const exclude=/例如|比如|举例|假如|假设|不要|不必|无需|不需要|不用|不想|不筛|并非|不满足|未满足|排除|之外|以外|不是|相差|连续.{0,4}[天日月年]|同比多|同比少|百分之|百分点|阈值.{0,4}(?:以上|以下)/u
+
+function fieldsFor(config,text){
+ const id=config.profile
+ if(id==='world-bank-trend'){
+  let p
+  try{p=JSON.parse(config.requests?.[0]?.parameters_json)}catch{return}
+  if(typeof p?.country!=='string'||!['NY.GDP.MKTP.KD.ZG','FP.CPI.TOTL.ZG','SL.UEM.TOTL.ZS'].includes(p.indicator))return
+  return p.country.split(';').map(code=>{
+   const name=economyLabel(code)
+   return {a:['','%',name],names:[name,code],qualifier:/(?:的)?(?:实际)?(?:GDP|国内生产总值)?(?:年度?|同比)?(?:通胀率?|失业率|增速|增长率|涨幅)?$/iu}
+  })
+ }
+ if(id==='ecb-cny-comparison'&&/相对期初|同一起点|归一|较期初|涨跌幅/u.test(text)){
+  if(config.amounts!==undefined&&(!Array.isArray(config.amounts)||config.amounts.some(x=>!x||!Object.hasOwn(ecbLabels,x.currency))))return
+  return (config.amounts??[{currency:'EUR'},{currency:'USD'}]).map(({currency:c})=>({
+   a:['','%',c+'/CNY'],names:[ecbLabels[c],c+'/CNY',c],qualifier:/(?:的)?(?:相对期初|较期初|归一后)?(?:的)?(?:百分比变化|涨跌幅|涨幅|表现|变化)?$/u
+  }))
+ }
+ if(id==='met-hourly'&&Array.isArray(config.locations)){
+  return config.locations.flatMap(place=>[['气温','°C'],['风速','m/s']].map(([name,unit])=>({
+   a:[name,unit,place],names:[place+name,place+'的'+name,...(config.locations.length===1?[name]:[])]
+  })))
+ }
+ const column=(name,unit,...aliases)=>({a:[name,unit,''],names:[name,...aliases]})
+ if(id==='github-repositories')return [column('Stars','','Star','星标数'),column('Forks','','Fork')]
+ if(id==='npm-downloads')return [column('下载量','次','下载次数')]
+ if(id==='usgs-earthquakes')return [column('深度','km','震源深度'),column('震级','','地震震级')]
+ if(id==='crypto-quotes')return [column('日内涨跌','%','日内涨跌幅'),column('近24h 笔数','','成交笔数')]
+}
+
+function threshold(tail,field){
+ const [column,unit]=field
+ const match=/^([+\-−]?(?:(?:\d{1,3}(?:,\d{3}){1,3}|\d{1,12})(?:\.\d{1,8})?|零))(万|亿)?(°C|摄氏度|℃|度|m\/s|米每秒|km|千米|公里|次|%|级|笔|个)?/u.exec(tail)
+ if(!match)return
+ const n=match[1]==='零'?0:Number(match[1].replaceAll(',',''))
+ const suffix=match[3]||''
+ const count=unit==='次'||['Stars','Forks','近24h 笔数'].includes(column)
+ if(match[2]&&!count)return
+ const value=n*(match[2]==='万'?10000:match[2]==='亿'?1e8:1)
+ if(!Number.isFinite(value)||Math.abs(value)>Number.MAX_SAFE_INTEGER)return
+ const plain=column==='震级'?['','级']:column==='近24h 笔数'?['','笔']:['','个']
+ const units={'%':['%'],'°C':['°C','摄氏度','℃','度'],'m/s':['m/s','米每秒'],km:['km','千米','公里'],次:['次',''],'':plain}
+ if(!units[unit]?.includes(suffix)&&!(unit==='%'&&value===0&&!suffix))return
+ const rest=tail.slice(match[0].length)
+ // 1,00 or 1,0000 must never mean 1 or 1,000.
+ if(/^[，,]\d/u.test(rest)||!/^(?:$|[，,。;；、？！!?”"）)]|并|以及|而|且|或|但|同时|的|时|之间|再|就|为止|才)/u.test(rest))return
+ return value
+}
+
+export function conditionIntent(config,request){
+ if(!config||typeof request!=='string'||request.length>2400)return
+ const text=request.normalize('NFKC').replace(/[ \t]/gu,'').replace(/−/gu,'-')
+ if(!want.test(text)||exclude.test(text))return
+ const terms=[...text.matchAll(compare)]
+ if(!terms.length||terms.length>3)return
+ const fields=fieldsFor(config,text)
+ if(!fields?.length)return
+ const rows=[]
+ let join
+ for(const [i,term] of terms.entries()){
+  const before=text.slice(0,term.index)
+  const later=text.slice(term.index+term[0].length)
+  // Multiple predicates must be explicitly connected; never collapse
+  // an AND/OR expression with ambiguous grouping.
+  if(i){
+   const middle=text.slice(terms[i-1].index+terms[i-1][0].length,term.index)
+   if(/[。;；\n]/u.test(middle))return
+   const or=/或/u.test(middle),and=/且|并|同时|但|以及|而/u.test(middle)
+   if(or===and||join&&join!==(or?'any':'all'))return
+   join=or?'any':'all'
+  }
+  let grouped=false
+  const matches=fields.filter(f=>{
+   const head=(f.qualifier?before.replace(f.qualifier,''):before).toUpperCase()
+   return f.names.some(name=>{
+    if(!name||!head.endsWith(name.toUpperCase()))return false
+    const prefix=head.slice(0,-name.length)
+    const prior=prefix.replace(/(?:和|与|及|以及|跟|同|或|、)$/u,'')
+    if(prior!==prefix&&fields.some(g=>g.names.some(k=>k&&prior.endsWith(k.toUpperCase()))))grouped=true
+    return true
+   })
+  })
+  // A list on the left has no single operand. Do not silently keep only
+  // the last one just because its name is closest to the relation.
+  if(grouped)return
+  if(!matches.length&&i&&/(?:并且|而且|同时|且|或|或者|但)$/u.test(before)){
+   const same=fields.find(f=>f.a===rows[i-1].a)
+   if(same)matches.push(same)
+  }
+  if(!matches.length&&fields.length===1&&config.profile==='world-bank-trend'&&
+     /(?:找出|筛出|标出|圈出|列出|哪些年|哪几年|通胀率?|增速|失业率|增长率|数值)$/u.test(before))matches.push(fields[0])
+  if(matches.length!==1)return
+  const a=matches[0].a
+  let b=threshold(later,a)
+  if(b===undefined){
+   const others=fields.filter(f=>f!==matches[0]&&f.a[0]===a[0]&&f.a[1]===a[1]&&
+    f.names.some(name=>{
+     if(!name||!later.toUpperCase().startsWith(name.toUpperCase()))return false
+     const rest=later.slice(name.length)
+     return /^(?:$|[，,。；;？！!?”"）)]|并|而|且|或|但|同时|以及|的(?:年份|月份|时期|时间|日期|日子|时段|时候|天))/u.test(rest)
+    }))
+   if(others.length!==1)return
+   b=others[0].a
+  }
+  rows.push({a,op:ops.get(term[0]),b})
+ }
+ return cleanRules({join:join??'all',rows})
+}

@@ -1,3 +1,6 @@
+import {cleanRules} from './condition-data.js'
+import {conditionIntent} from './workbench-condition-intent.js'
+
 // A small, editable layout program. It carries no observations, prose,
 // HTML, styles, selectors, URLs or code. Only the retained data supplies
 // labels, values, ordering, precision, provenance and missing states.
@@ -102,7 +105,7 @@ export function cleanComposition(value) {
     if(!fields.includes('name'))fields.unshift('name')
     if(!fields.includes('value'))fields.push('value')
     row.push(kind+': '+fields.join(' '))
-   }else if(['lead','low','gap','shift','slope','heat','focus','turn','pair','trace','bins','scatter','inspect','offset'].includes(kind)&&!fields.length)row.push(kind)
+   }else if(['lead','low','gap','shift','slope','heat','focus','turn','pair','trace','bins','scatter','inspect','offset','where'].includes(kind)&&!fields.length)row.push(kind)
    else return
    used.add(kind)
   }
@@ -156,6 +159,21 @@ function measurementReading(panel,text){
 // data shape should earn their place by supporting different actions.
 export function panelComposition(panel,request,neighbors){
  const type=panel.type,variant=panel.artifact?.variant
+ const rules=conditionIntent(panel.publicData,request)
+ if(rules){
+  const kind=panel.publicData.profile
+  const authored=cleanComposition(panel.compose)
+  const extra=authored?.flatMap(line=>line.split(' | ')).filter(word=>word!=='where')
+  const context=['github-repositories','usgs-earthquakes'].includes(kind)&&
+   /介绍|仓库链接|事件页|许可证|推送时间|原文|点[击选开]|详情|地点/u.test(request)
+  const rows=['where']
+  if(context)rows.push('inspect')
+  else if(extra?.length&&extra.length<=2&&/(?:同时|还想|也想|另[加放]|保留|下方).{0,8}(?:折线|曲线|走势|分布|极值|散点|色阶|对比条|排名)/u.test(request)){
+   rows.push(extra.join(' | '))
+  }
+  const original=/(?:优先|首先|先看|第一眼|默认).{0,4}(?:原数|明细|原表|原图|折线图|柱状图)/u.test(request)
+  return {rows,rules,first:original?'original':'composed'}
+ }
  const instrument=type==='market'&&measurementReading(panel,(panel.title??'')+' '+(request??''))
  if(instrument)return instrument
  if(!['chart','table','market'].includes(type)||type==='market'&&variant!=='table'&&
@@ -235,7 +253,8 @@ export function composeOutput(output,reading){
   if(!model.data||!['table','market','chart'].includes(model.data.type)||
      model.data.type==='market'&&model.data.variant!=='table')return output
   const metric=Number.isInteger(reading.metric)&&reading.metric>0&&reading.metric<10?{metric:reading.metric}:{}
-  const updated=JSON.stringify({...model,reading:{rows,...metric,first:reading.first==='original'?'original':'composed'}})
+  const rules=cleanRules(reading.rules)
+  const updated=JSON.stringify({...model,reading:{rows,...metric,...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
   if(new TextEncoder().encode(updated).length>256000)return output
   const safe=updated.replace(/</gu,'\\u003c').replace(/\u2028/gu,'\\u2028').replace(/\u2029/gu,'\\u2029')
   const html=spec.html.replace(encoded,()=>safe)

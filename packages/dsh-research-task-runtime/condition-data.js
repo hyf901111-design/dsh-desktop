@@ -1,0 +1,72 @@
+// Only field identities, relations and reader-supplied thresholds can be
+// persisted. Never keep a row index, a computed hit, or an observed value
+// as a substitute for a reference series on the next publication.
+export function cleanRules(value) {
+ if (!value || !['all','any'].includes(value.join) || !Array.isArray(value.rows) ||
+     !value.rows.length || value.rows.length > 3) return
+ const field = f => Array.isArray(f) && f.length === 3 &&
+  f.every(x => typeof x === 'string' && x.length <= 112 && !/[\x00-\x1f]/u.test(x)) && (f[0] || f[2])
+ const rows = []
+ for (const r of value.rows) {
+  if (!r || !field(r.a) || !['gt','lt','gte','lte'].includes(r.op)) return
+  if (!Number.isFinite(r.b) && (!field(r.b) || r.b[0] !== r.a[0] || r.b[1] !== r.a[1] || r.b[2] === r.a[2])) return
+  const item = {a:[...r.a],op:r.op,b:Array.isArray(r.b)?[...r.b]:r.b}
+  if (rows.some(x => JSON.stringify(x) === JSON.stringify(item))) return
+  rows.push(item)
+ }
+ return {join:value.join,rows}
+}
+
+// Derive comparable columns from the validated measures. For a series the
+// records are dates. For a cross-section they are entities. All operands
+// must point at the same sequence. Missing evidence is never a zero.
+export function conditionSpace(measures) {
+ const base=measures[0]
+ if(!base || base.alreadyDifferenced)return
+ const time=base.ticks.length>1
+ const labels=time?base.ticks:base.series.map(r=>r.name)
+ if(labels.length<2)return
+ const fields=[],keyOf=r=>r.key??r.name
+ for(const [m,d] of measures.entries()){
+  if(time){
+   if(d.alreadyDifferenced||d.ticks.length!==labels.length||!d.ticks.every((t,i)=>t===labels[i]))continue
+   for(const [s,r] of d.series.entries()){
+    const name=d.name&&r.name!==d.name?r.name+' · '+d.name:r.name
+    fields.push({m,s,name,unit:d.unit,key:[d.name,d.unit,r.name],values:r.values})
+   }
+  }else{
+   if(!d.name||d.ticks.length!==1||d.series.length!==labels.length||
+       !d.series.every((r,i)=>keyOf(r)===keyOf(base.series[i])))continue
+   fields.push({m,name:d.name,unit:d.unit,key:[d.name,d.unit,''],values:d.series.map(r=>r.values[0])})
+  }
+ }
+ const entries=new Map(fields.map(f=>[JSON.stringify(f.key),f]))
+ if(!fields.length||fields.length>32||entries.size!==fields.length)return
+ const get=key=>entries.get(JSON.stringify(key))
+ const compare=(a,op,b)=>op==='gt'?a>b:op==='lt'?a<b:op==='gte'?a>=b:a<=b
+ const peers=f=>time?fields.filter(h=>h.m===f.m&&h!==f&&h.unit===f.unit):[]
+ const score=rules=>{
+  if(!rules)return
+  const rows=[]
+  for(const r of rules.rows){
+   const a=get(r.a),other=Number.isFinite(r.b)?undefined:get(r.b)
+   if(!a||(!Number.isFinite(r.b)&&(!other||!peers(a).includes(other))))return
+   const b=other?other.values:labels.map(()=>r.b)
+   const results=labels.map((_,i)=>Number.isFinite(a.values[i])&&Number.isFinite(b[i])?
+    compare(a.values[i],r.op,b[i]):null)
+   rows.push({a,b,other,results,op:r.op})
+  }
+  const any=rules.join==='any'
+  const hits=[],unknown=[]
+  const status=labels.map((_,i)=>{
+   const tests=rows.map(r=>r.results[i])
+   // A false conjunct / true disjunct is decisive even with a missing peer.
+   const hit=tests.includes(any)?any:tests.includes(null)?null:!any
+   if(hit===null)unknown.push(i)
+   if(hit===true)hits.push(i)
+   return hit
+  })
+  return {rows,hits,unknown,status}
+ }
+ return {fields,labels,time,peers,get,score}
+}

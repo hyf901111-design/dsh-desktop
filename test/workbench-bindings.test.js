@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest'
-import { bindingPlanningContext, expandWorkbenchBindings, workbenchBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import { bindingPlanningContext, planningBindings, expandWorkbenchBindings, workbenchBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import { conditionIntent } from '../packages/dsh-research-task-runtime/workbench-condition-intent.js'
+import { cleanRules } from '../packages/dsh-research-task-runtime/condition-data.js'
 import { namedEconomies } from '../packages/dsh-research-task-runtime/workbench-economies.js'
 import { registerWorkbench } from '../packages/dsh-research-task-runtime/workbench.js'
 import { tmpdir } from 'node:os'
@@ -204,6 +206,35 @@ it('keeps the amount, currency and natural-day period of ECB conversions explici
    '100 日元换美元','100日元和100卢布','100日元和100港币，近一个月的记录',
    '人民币换100日元','100欧元和100美元的实时价格'])
    expect(ids('按欧洲央行最近两周参考价算'+text+'能换多少人民币')).toEqual([])
+})
+
+it('grounds editable conditions only in explicit predicates with verified labels and units',()=>{
+ const topic='世界银行 2016 到 2024 年中国、美国、日本实际 GDP 年增速，标出'
+ const parse=text=>{
+  const {views}=planningBindings(text)
+  return views.flatMap(v=>conditionIntent(v.publicData,text)??[])
+ }
+ const cn=['','%','中国'],us=['','%','美国'],jp=['','%','日本']
+ expect(parse(topic+'中国高于美国且日本低于0%的年份')).toEqual([{join:'all',rows:[
+  {a:cn,op:'gt',b:us},{a:jp,op:'lt',b:0}
+ ]}])
+ expect(parse(topic+'美国低于中国或不高于日本的年份')).toEqual([{join:'any',rows:[
+  {a:us,op:'lt',b:cn},{a:us,op:'lte',b:jp}
+ ]}])
+ for(const term of ['中国高于日本且日本低于0%或日本高于美国','中国和日本高于美国','美国高于美国',
+  '中国高于美国1个百分点','例如中国高于日本','日本低于0.02','日本低于0%但高于京都']){
+  expect(parse(topic+term+'的年份'),term).toEqual([])
+ }
+ const study='用 GitHub 比较 ggml-org/whisper.cpp、k2-fsa/sherpa-onnx，找出 Stars 超过1万且 Forks 不低于1,000 的项目，每天更新'
+ const [view]=planningBindings(study).views
+ expect(conditionIntent(view.publicData,study).rows.map(r=>[r.op,r.b])).toEqual([['gt',10000],['gte',1000]])
+ for(const limit of ['1,0','1,0000','1.5万次','1000km','1.0.2']){
+  expect(conditionIntent(view.publicData,study.replace('1,000',limit))).toBeUndefined()
+ }
+ expect(cleanRules({join:'all',rows:[{a:cn,op:'gt',b:['','美元','日本']}]})).toBeUndefined()
+ expect(cleanRules({join:'all',rows:[{a:cn,op:'gt',b:Infinity}]})).toBeUndefined()
+ expect(cleanRules({join:'all',rows:[{a:cn,op:'gt',b:'100'}]})).toBeUndefined()
+ expect(cleanRules({join:'all',rows:[{a:cn,op:'==',b:jp}]})).toBeUndefined()
 })
 
 it('only proposes comparisons available for the requested series and period',()=>{

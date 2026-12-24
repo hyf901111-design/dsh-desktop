@@ -143,6 +143,68 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       })
   },65000)
 
+  it('evaluates editable predicates from the requested units on each actual forecast hour',async()=>{
+    await observation('用 MET Norway 比较广州(23.1291,113.2644)和深圳(22.5431,114.0579)未来24小时气温和风速，北京时间。标出广州气温低于16℃且深圳风速不超过5米每秒的时段，每小时更新','通勤条件',
+      async({data,control,view,host})=>{
+        const hits=()=>host.locator('.predicate-matches button').evaluateAll(nodes=>nodes.map(el=>Number(el.dataset.key.split('-').pop())))
+        const times=f=>data.rows.flatMap((r,i)=>f(r[1],r[4])?[i]:[])
+        expect((await view()).q).toMatchObject({join:'all',rows:[
+          {a:['气温','°C','广州'],op:'lt',b:16},{a:['风速','m/s','深圳'],op:'lte',b:5}
+        ]})
+        expect(await hits()).toEqual(times((t,w)=>t<16&&w<=5))
+        await control('where-edit').click()
+        await control('where-join').selectOption('1')
+        await control('where-value-0').fill('bad')
+        await control('where-apply').click()
+        expect(await control('where-value-0').getAttribute('aria-invalid')).toBe('true')
+        await control('where-value-0').fill(String(data.rows[0][1]))
+        await control('where-op-0').selectOption('1')
+        await control('where-apply').click()
+        const chosen=times((t,w)=>t>=data.rows[0][1]||w<=5)
+        expect(await hits()).toEqual(chosen)
+        await control('where-hit-'+chosen.at(-1)).click()
+        expect(await control('date').inputValue()).toBe(String(chosen.at(-1)))
+        await control('where-ledger').press('Home')
+        expect(await control('date').inputValue()).toBe('0')
+        await control('where-ledger').press('ArrowRight')
+        expect(await control('date').inputValue()).toBe('1')
+        await control('where-edit').click()
+        await control('where-reset').click()
+        expect(await hits()).toEqual(times((t,w)=>t<16&&w<=5))
+      })
+  },65000)
+
+  it('compares two observed economies and a numeric target over the same historical years',async()=>{
+    const text='世界银行 2016 到 2024 年中国、美国、日本实际 GDP 年增速。找出中国高于美国且日本低于0%的年份，保留原数。'
+    const {views}=planningBindings(text)
+    expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+    const panel={type:views[0].type,publicData:views[0].publicData,title:'周期交叉'}
+    const result=await preparePublicDataPanel({...panel,reading:panelComposition(panel,text)},client)
+    expect(result.fixedHistory).toBe(true)
+    await verify(result,async(f,data)=>{
+      const host=f.locator('[data-reading-composition]')
+      const control=k=>host.locator('[data-key="'+k+'"]')
+      const hits=()=>host.locator('.predicate-matches button').allTextContents()
+      const match=predicate=>data.detailRows.flatMap(([year,c,u,j])=>[c,u,j].every(Number.isFinite)&&predicate(c,u,j)?[year]:[])
+      expect(await hits()).toEqual(match((c,u,j)=>c>u&&j<0))
+      await control('where-edit').click()
+      // China remains the left operand. Switch its peer to Japan.
+      await control('where-peer-0').selectOption('2')
+      await control('where-apply').click()
+      expect(await hits()).toEqual(match((c,u,j)=>c>j&&j<0))
+      await control('where-edit').click()
+      await control('where-remove-1').click()
+      await control('where-apply').click()
+      expect(await hits()).toEqual(match((c,u,j)=>c>j))
+      const mark=host.locator('svg.predicate-scope')
+      await mark.click({position:{x:3,y:10}})
+      expect(await control('date').inputValue()).toBe('0')
+      expect(await host.locator('.predicate-current b').textContent()).toBe(data.labels[0])
+      await host.locator('.predicate-guide summary').click()
+      expect(await host.locator('.predicate-guide').textContent()).toContain(String(data.detailRows[0][1]))
+    })
+  },65000)
+
   it('reads actual MET forecasts along one time cursor with synchronized values',async()=>{
     await observation('用 MET Norway 比较广州(23.1291,113.2644)和深圳(22.5431,114.0579)未来24小时气温和风速，北京时间，每小时更新','两地通勤预报',
       async({data,control,view,host})=>{

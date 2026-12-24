@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import {readingGuidance} from './workbench-composition.js'
+import {conditionIntent} from './workbench-condition-intent.js'
 import { namedFinancialIndices } from './financial-index-catalog.js'
 import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-catalog.js'
 import { namedEconomies } from './workbench-economies.js'
@@ -270,6 +271,13 @@ export function planningBindings(raw){
    if(focus.length===1&&names.size===1&&scopes.length===1)return {views:keep(focus),note:'多项报价与单独点名的走势分开呈现。走势图只需该对象一张，含成交量。'}
   }
   return {views:keep([picker]),note:'日线图已有标的切换和成交量。一张即可查看所有指定对象，避免为每项再铺同一张图。'}
+ }
+ const search=views.find(v=>conditionIntent(v.publicData,raw))
+ if(search){
+  const compact=search.id==='world-bank-trend'&&
+   !/(?:另[设做加放]|单独|独立|并排|分别|分开|再加|两两|差距|差值|单列|[两二三四2-4]张)/u.test(raw)
+  const note=search.id+' 可以在完整数据中筛出满足该条件的记录、修改条件和逐项核查原数。直接选它即可，省略 compose，不要另做筛选结果快照。筛选器只改变查看方式，保留请求的完整范围、更新周期和独立视图。'
+  return {views:compact?[search]:views,note}
  }
  const trend=views.find(v=>v.id==='world-bank-trend')
  if(trend&&/(?:一张图里|一张图上|一张图内|一张图中|合在一张|集中在一|只[做要用留]一张|一个组件里|同一张图|只做一个组件|不要重复铺|单图)/u.test(text)&&
