@@ -252,7 +252,9 @@ export function prepareRequest(sourceId, p = {}) {
         ...(issue?{coverage:{...issue,total:count,order:'published-desc'}}:{})};
     };
   } else if (sourceId === 'github-repo') {
-    const repo = token(p, 'repo', /^[A-Za-z0-9_.-]{1,80}\/[A-Za-z0-9_.-]{1,100}$/); endpoint = `https://api.github.com/repos/${repo}`;
+    const repo = token(p, 'repo', /^[A-Za-z0-9_.-]{1,80}\/[A-Za-z0-9_.-]{1,100}$/);
+    if (repo.split('/').some(part => part === '.' || part === '..')) fail('仓库名无效');
+    endpoint = `https://api.github.com/repos/${repo}`;
     normalize = d => { if (typeof d.full_name !== 'string') throw Error('invalid repository'); return ({ records: [{ name: d.full_name, description: clean(d.description), stars: num(d.stargazers_count), forks: num(d.forks_count), openIssues: num(d.open_issues_count), language: d.language, url: d.html_url, time: d.updated_at, pushedAt: d.pushed_at, license: d.license?.spdx_id ?? null }], units: { stars: 'stars', forks: 'forks', openIssues: 'issues (包含PR)' }, dataTime: d.updated_at ?? null, timeMeaning: '仓库更新时间，不是计数的实测时间；计数为本次快照' }); };
   } else if (sourceId === 'npm-downloads') {
     const name = token(p, 'package', /^(?:@[a-z0-9_.-]+\/)?[a-z0-9_.-]{1,100}$/), period = token(p, 'period', /^last-(?:day|week|month)$/, 'last-week'); endpoint = `https://api.npmjs.org/downloads/point/${period}/${encodeURIComponent(name)}`;
@@ -345,6 +347,34 @@ async function waitForTurn(promise, signal) {
 }
 export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, timeoutMs = 20000 } = {}) {
   const cache = new Map(), queues = new Map(), lastCall = new Map(), cooldown = new Map(), unavailable = new Map();
+  // GitHub's anonymous limit is hourly, not one repository per minute.
+  // Keep the queue serial, account for each HTTP request (including a move),
+  // and respect the provider's remaining budget shared with other clients.
+  const repositoryReads = [];
+  function reserveRepositoryRead(providerId) {
+    const at = now();
+    while (repositoryReads.length && repositoryReads[0] <= at - 3600000) repositoryReads.shift();
+    const retry = Math.max(cooldown.get(providerId) ?? 0, repositoryReads.length >= 60 ? repositoryReads[0] + 3600000 : 0);
+    if (retry > at) throw new PublicDataError('RATE_LIMITED', 'GitHub 匿名请求额度不足，稍后再试', Math.ceil((retry - at) / 1000));
+    repositoryReads.push(at);
+  }
+  async function pace(providerId, signal) {
+    signal?.throwIfAborted();
+    const delay = lastCall.has(providerId) ? lastCall.get(providerId) + 1000 - now() : 0;
+    if (delay > 0) await new Promise((resolve, reject) => {
+      const abort = () => { clearTimeout(timer); reject(signal.reason); };
+      const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, delay);
+      signal?.addEventListener('abort', abort, { once: true });
+    });
+    signal?.throwIfAborted();
+    if (providerId === 'api.github.com') reserveRepositoryRead(providerId);
+    lastCall.set(providerId, now());
+  }
+  function remainingRepositoryBudget(response, providerId) {
+    if (response.headers.get('x-ratelimit-remaining') !== '0') return;
+    const reset = Number(response.headers.get('x-ratelimit-reset')) * 1000;
+    cooldown.set(providerId, Number.isFinite(reset) && reset > now() ? reset : now() + 3600000);
+  }
   async function request(args, signal) {
     const req = prepareRequest(args.source, args.parameters ?? {});
     if (req.source.id === 'ecb-fx' && (args.parameters.limit ?? 20) <= 65) {
@@ -380,20 +410,33 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
       if (hit && hit.expiresAt > now()) return { ...structuredClone(hit.result), cacheHit: true, nextRefreshSeconds: Math.ceil((hit.expiresAt - now()) / 1000) };
       if ((cooldown.get(providerId) ?? 0) > now()) throw new PublicDataError('RATE_LIMITED', '来源暂时限流，请在退避期结束后再查询', Math.ceil((cooldown.get(providerId) - now()) / 1000));
       if ((unavailable.get(providerId) ?? 0) > now()) throw new PublicDataError('SOURCE_UNAVAILABLE', '来源最近一次连接失败，正在短暂退避；不要换词重试，可改用其他适用来源并如实保留缺失', Math.ceil((unavailable.get(providerId) - now()) / 1000));
-      const spacing = source.id === 'github-repo' ? 60000 : 1000;
-      const delay = (lastCall.get(providerId) ?? 0) + spacing - now();
-      if (delay > 0) await new Promise((resolve, reject) => { const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, delay); const abort = () => { clearTimeout(timer); reject(signal.reason); }; signal?.addEventListener('abort', abort, { once: true }); });
-      signal?.throwIfAborted(); lastCall.set(providerId, now());
+      await pace(providerId, signal);
       const controller = new AbortController(), abort = () => controller.abort(signal.reason);
       signal?.addEventListener('abort', abort, { once: true });
       const timer = setTimeout(() => controller.abort(new PublicDataError('TIMEOUT', '来源响应超时，请稍后重试或换用适用来源')), budget);
       try {
-        const response = await fetcher(endpoint, { method: 'GET', headers, redirect: 'error', signal: controller.signal });
+        const github = source.id === 'github-repo';
+        const options = { method: 'GET', headers, redirect: github ? 'manual' : 'error', signal: controller.signal };
+        let response = await fetcher(endpoint, options), moved;
+        if (github) {
+          remainingRepositoryBudget(response, providerId);
+          if ([301, 302, 307, 308].includes(response.status)) {
+            // Only this exact GitHub repository-ID route may be followed.
+            // Never forward options to a URL supplied by the response.
+            const location = response.headers.get('location') ?? '';
+            await response.body?.cancel();
+            moved = /^(?:https:\/\/api\.github\.com)?\/repositories\/([1-9]\d{0,15})$/u.exec(location)?.[1];
+            if (!moved) throw new PublicDataError('INVALID_RESPONSE', '仓库跳转缺少可核验的 GitHub 仓库编号');
+            await pace(providerId, controller.signal);
+            response = await fetcher('https://api.github.com/repositories/' + moved, { ...options, redirect: 'error' });
+            remainingRepositoryBudget(response, providerId);
+          }
+        }
         if (!response.ok) {
           if (response.status === 429 || response.status === 403) {
             const retry = response.headers.get('retry-after'), reset = Number(response.headers.get('x-ratelimit-reset')) * 1000;
             const delay = Math.max(60000, /^[0-9]+$/.test(retry ?? '') ? Number(retry) * 1000 : Date.parse(retry ?? '') - now() || 0, Number.isFinite(reset) ? reset - now() : 0);
-            cooldown.set(providerId, now() + Math.min(delay, 86400000)); throw new PublicDataError('RATE_LIMITED', '来源拒绝或限制请求，请稍后重试或换用适用来源', Math.ceil(delay / 1000));
+            cooldown.set(providerId, Math.max(cooldown.get(providerId) ?? 0, now() + Math.min(delay, 86400000))); throw new PublicDataError('RATE_LIMITED', '来源拒绝或限制请求，请稍后重试或换用适用来源', Math.ceil(delay / 1000));
           }
           throw new PublicDataError('SOURCE_UNAVAILABLE', `来源暂不可用（HTTP ${response.status}）`);
         }
@@ -401,7 +444,14 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
         for await (const chunk of response.body) { bytes += chunk.length; if (bytes > MAX_BYTES) { controller.abort(); throw new PublicDataError('RESPONSE_TOO_LARGE', '来源响应过大，请缩小查询范围'); } chunks.push(chunk); }
         const body = Buffer.concat(chunks), content = source.id === 'tencent-quotes' ? new TextDecoder('gb18030').decode(body) : body.toString('utf8');
         let normalized;
-        try { normalized = normalize(['ecb-fx','tencent-quotes','eastmoney-news'].includes(source.id) ? content : JSON.parse(content), now()); }
+        try {
+          const data = ['ecb-fx','tencent-quotes','eastmoney-news'].includes(source.id) ? content : JSON.parse(content);
+          if (github && (!Number.isSafeInteger(data?.id) || data.id < 1 || data.private !== false ||
+              !/^[\w.-]+\/[\w.-]+$/u.test(data.full_name) || data.html_url !== 'https://github.com/' + data.full_name ||
+              (moved ? String(data.id) !== moved : data.full_name.toLowerCase() !== parameters.repo.toLowerCase()))) throw Error('repository identity');
+          normalized = normalize(data, now());
+          if (github) normalized.records[0].repositoryId = data.id;
+        }
         catch { throw new PublicDataError('INVALID_RESPONSE', '来源返回了无法核验的数据，请换用适用来源或稍后重试'); }
         if (!Array.isArray(normalized.records) || normalized.records.length > 100) throw new PublicDataError('INVALID_RESPONSE', '来源记录不符合数量约束');
         const expires = Date.parse(response.headers.get('expires') ?? ''), age = Number(response.headers.get('cache-control')?.match(/max-age=(\d+)/)?.[1] ?? 0);

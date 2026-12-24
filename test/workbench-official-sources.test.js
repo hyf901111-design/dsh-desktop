@@ -5,6 +5,19 @@ const parameters = { country: 'CHN;USA;JPN', indicator: 'NY.GDP.MKTP.KD.ZG', sta
 const bank = changes => prepareRequest('world-bank', { ...parameters, ...changes })
 const live = it.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES === '1')
 
+live('resolves a transferred public repository by GitHub ID and reuses the verified receipt',async()=>{
+  const client=createQueryClient()
+  const lookup=repo=>client.query({source:'github-repo',parameters:{repo}})
+  const old=await lookup('FunAudioLLM/SenseVoice')
+  const item=old.records[0]
+  expect(item.repositoryId).toBe(823429665)
+  expect(item.url).toBe('https://github.com/'+item.name)
+  expect((await lookup(item.name)).records[0].repositoryId).toBe(item.repositoryId)
+  const cached=await lookup('FunAudioLLM/SenseVoice')
+  expect(cached.cacheHit).toBe(true)
+  expect(cached.records).toEqual(old.records)
+},45000)
+
 it('limits the World Bank request to unique three-letter codes on one complete page', () => {
   const url = new URL(bank().endpoint)
   expect(url.origin).toBe('https://api.worldbank.org')
