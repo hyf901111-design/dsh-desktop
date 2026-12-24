@@ -445,14 +445,24 @@ function parseTableRequest(input: string): TableRequest | undefined {
   const aside = /^我(?:看看|看下|看一下|正?看着)(?:这张)?表格?,?/u
   const pointed = words.replace(aside, '')
   const asking = /[?？吗么]|试试|可以|如何|会不会|想要|想把|看下|打算|先不|我想|不做|能否|只读|想问|看看|多少|什么|是否|能不能|会吗|怎么|问一下/u
-  const label = /^(?:麻烦你?|请你?|帮我|给我|替我){0,3}(?:把|将)([\p{L}\d·_.-]{2,36}?)([这那]个)(行名|列名|表头|列标签|行标签)(改成|改为|换成|重命名为|替换成)(\p{L}[\p{L}\d·_.-]{1,35})[!。]?$/u.exec(pointed)
-  if (label && !asking.test(pointed)) {
-    const [,old,marker,role,action,value] = label
+  // Only a direct request to the listener can end with “可以吗”.
+  // Compare that ending and the table scope in both full readings. A
+  // question about the suitability of a name is not such a request.
+  const polite = pointed === words && /^(?:麻烦你?|请你?|帮我|替我){1,2}[把将]/u.test(words) &&
+    /,?可以吗[?。!]?$/u.test(words)
+  const instruction = polite ? pointed.replace(/,?可以吗[?。!]?$/u,'') : pointed
+  const label = /^(?:麻烦你?|请你?|帮我|给我|替我){0,3}[把将]((?:当前|这张?|这个)?表格?[里中]的?)?([\p{L}\d·_.-]{2,36}?)([这那]个)(行名|列名|表头|列标签|行标签)(改成|改为|换成|重命名为|替换成)(\p{L}[\p{L}\d·_.-]{1,35})[!。]?$/u.exec(instruction)
+  if (label && !asking.test(instruction)) {
+    const [,scope,old,marker,role,action,value] = label
     const names = old! + value!
     if (reject.test(names) || /看|问|查|读|核对|检查|建议|怎么样|怎样|合适|行不行|没|先|会有|可否|考虑|想要|预览|同时|这样|那样/u.test(names)) return
+    if (polite && /[。!]$/u.test(instruction)) return
+    if ((polite || scope) &&
+        /[我你他她这那不勿]|已经|想|商量|确认|对比|之类|试|一遍|的事|事情|比较|等等|稍等|过会|等一等|并且|或者|也要|跟着|还要|另外|立刻|马上|请|谢谢|就[行好]|做完|刚才|顺便|觉得|应该|听起来|大概|可能|的话|称呼|似乎|要是|担心|或许|也行|算了/u.test(names)) return
     const parsed = literalHeader(role! + old! + action! + value!)
     if (parsed && parsed.target === old && parsed.value === value)
-      return { ...parsed, qualifier: marker! + role! }
+      return { ...parsed, qualifier: marker! + role!, ...(scope && {prefix:scope}),
+        ...((polite || scope) && {wording: instruction.replace(/[。!]$/u,'') + (polite ? '可以吗' : '')}) }
     return
   }
   if (asking.test(introduction ? compact.slice(introduction.length) : compact)) return

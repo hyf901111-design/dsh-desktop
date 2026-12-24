@@ -2428,6 +2428,51 @@ it('holds an axis rename on a disputed label, possible data rewrite, ambiguous n
     expect(amb.snapshot()).toEqual(start)
   }
 })
+it.each([false,true])('binds a polite rename to the same addressed table, old label and literal name, transposed %s',async(transpose)=>{
+  const f=shipmentTable(transpose)
+  const before=f.snapshot()
+  const role=transpose?'行名':'列名'
+  const body='把表格里计划量这个'+role+'改成月度计划量'
+  const text='麻烦你'+body+'，可以吗？'
+  const heard='麻烦你'+body+'可以吗'
+  for (const other of [
+    body+'可以吗',heard.replace('改成','换成'),heard.replace('表格里',''),heard.replace('计划量','返工量'),
+    heard.replace('月度','阅读'),heard.replace('这个','那个'),heard.replace('可以吗',''),
+    heard.replace(role,transpose?'列名':'行名'),heard.replace('可以吗','是否合适'),heard+'不要改',
+  ]) {
+    await expect(f.say(text,other),other).rejects.toThrow()
+    await expect(f.say(other,text),other).rejects.toThrow()
+  }
+  await expect(f.run(text)).rejects.toThrow()
+  await expect(f.say(text,heard,true)).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  expect(workAdmission(text,'spreadsheet')).toBe(true)
+  await f.say(text,heard)
+  expect(f.cells(transpose?'A2':'B1')[0]?.[0]?.value).toBe('月度计划量')
+  expect(f.cells('B2')[0]?.[0]?.value).toBe(11)
+  expect(f.cells(transpose?'B4':'D2')[0]?.[0]?.formula).toBe(transpose?'=B2-B3':'=B2-C2')
+  expect(f.snapshot().revision).toBe(before.revision+1)
+})
+it('preserves questions, inspections, second commands and overlapping labels at an addressed rename',async()=>{
+  const f=shipmentTable()
+  const start=f.snapshot()
+  const core='把表格里计划量这个列名改成月度计划量'
+  for (const text of [core+'可以吗','你觉得'+core+'可以吗','请问'+core+'可以吗','麻烦你看看'+core+'可以吗',
+    '我看下表，帮我'+core+'可以吗','帮我检查是否可以'+core,'他让我'+core+'可以吗',
+    ...['可以吗先等等','合适吗','可以吗？只读','好吗','这件事可以吗','会怎么样可以吗','先不动可以吗',
+      '再加一列可以吗','然后改格式可以吗','先放着可以吗','不急可以吗','等会儿可以吗','红色可以吗',
+      '行不行可以吗','还是季度计划量可以吗','应该可以吗','听起来可以吗','大概可以吗',
+      '这样称呼可以吗','我觉得可以吗','。可以吗'].map(ending=>'麻烦你'+core+ending)]) {
+    await f.say(text).catch(()=>{})
+    expect(f.snapshot(),text).toEqual(start)
+  }
+  for (const collision of ['表格里计划量','计划量这个','表格里计划量这个列名','月度计划量']) {
+    const amb=spokenMatrix([['车间','计划量',collision],['北区',43,12],['南区',5,7]])
+    const before=amb.snapshot()
+    await expect(amb.say('帮我'+core+'可以吗'),collision).rejects.toThrow()
+    expect(amb.snapshot()).toEqual(before)
+  }
+})
 it('distinguishes a first-person preface and an explicit header rename from a request to check the header',async()=>{
   const phrase='我看看这张表，把计划量这个列名改成目标计划量。'
   const heard=phrase.replace(/[，。]/gu,'')
