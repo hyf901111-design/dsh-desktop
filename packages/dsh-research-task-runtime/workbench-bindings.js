@@ -514,7 +514,13 @@ export function expandWorkbenchBindings(args,raw,observed,tool){
  const menu=workbenchBindings(raw,observed,tool)
  // The workbench title is plain text, not HTML. Restore only a literal &
  // present in the user's request. Leave intentional entity examples intact.
- const plainTitle=t=>typeof t==='string'&&raw.includes('&')&&!raw.includes('&amp;')?t.replaceAll('&amp;','&'):t
+ const plainTitle=t=>{
+  if(typeof t!=='string')return t
+  const title=raw.includes('&')&&!raw.includes('&amp;')?t.replaceAll('&amp;','&'):t
+  // Decode only numeric comparisons, never tags or arbitrary entities.
+  return title.replace(/&(?:lt|gt);(?=\s*=?\s*[-+−]?\d)/gu,
+   op=>raw.includes(op)?op:op==='&lt;'?'<':'>')
+ }
  const ids=new Set()
  const separate=separatePanels(args.panels,menu,raw)
  const panels=readingPanels(args,menu,raw).map(p=>{

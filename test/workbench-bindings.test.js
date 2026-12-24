@@ -250,6 +250,13 @@ it('keeps the original journal name as plain text without interpreting markup',(
   expect(result.title).toBe('Computer Speech & Language 期刊追踪')
   expect(result.panels[0].title).toBe(result.title)
   expect(expandWorkbenchBindings(args,raw.replace('&','&amp;')).title).toBe(title)
+  const weather='按 MET Norway 比较广州（23.1291,113.2644）和深圳（22.5431,114.0579）未来24小时，北京时间逐时，找出广州气温低于16℃的时段，保留两地气温和风速原值。每小时更新。'
+  const said='气温&lt;16℃，&lt;div&gt;'
+  const offer={title:said,panels:[{title:said,binding:'met-hourly',type:'market'}]}
+  const step=expandWorkbenchBindings(offer,weather)
+  expect(step.title).toBe('气温<16℃，&lt;div&gt;')
+  expect(step.panels[0].title).toBe(step.title)
+  expect(expandWorkbenchBindings(offer,weather.replace('低于','&lt;')).title).toBe(said)
 })
 
 it('only considers a closed, unambiguous annual income request and never binds unobserved reports',()=>{
