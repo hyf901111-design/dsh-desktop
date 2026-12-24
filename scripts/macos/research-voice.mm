@@ -234,7 +234,7 @@ static bool CommandCaution(NSString *words) {
   // An abandoned option can be followed by a new label. Keep the
   // objection local even when Speech uses 弄 instead of 点 or 选.
   if (intent.length <= 64 && [intent rangeOfString:
-      @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我|先){0,4}(?:别|不要)弄"
+      @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我|先){0,4}(?:别|不要?)弄"
       options:NSRegularExpressionSearch].location != NSNotFound) return true;
   // A correction may lack a standalone cancellation verb. Keep it
   // under the same local veto as “别点 A”, even before the second noun.
@@ -793,7 +793,7 @@ static bool HesitantCommand(NSString *words) {
   }
   static NSRegularExpression *const pattern = [NSRegularExpression regularExpressionWithPattern:
       @"^(?:(?:请你?|麻烦你?|帮我|给我|替我|劳驾|现在|顺手)[，,]?){0,4}"
-       "(?:(?:先)?(?:别|不要)(?:点[击按]?|选[择中]?|弄)(?:一下)?[\\p{Han}a-zA-Z]{1,4}了?|"
+       "(?:(?:先)?(?:(?:别|不要)(?:点[击按]?|选[择中]?|弄)|不弄)(?:一下)?[\\p{Han}a-zA-Z]{1,4}了?|"
        "(?:把|将)?(?:任务)?(?:状态(?:(?:悬疑|选[择中]?已|(?:设[为成]|改[为成]|调到|切换?到|换成)已)[暂完开]?|(?:筛选?|删)成(?:全|已[暂完开]?)?)|"
        "类型(?:选择?|设[为成]|改[为成]|调到|切换?到|换成)(?:组件任?|全局任?|全部类?)))$"
       options:0 error:nil];

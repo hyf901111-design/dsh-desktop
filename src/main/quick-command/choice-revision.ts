@@ -175,6 +175,8 @@ const preferField = new RegExp('^不要' + noun + noun + '(?:这个|那个)?' + 
 const switchField = new RegExp('^(?:先)?(?:别|不要)(?:弄|' + action + ')' + noun +
   '了(?:现在|还是|直接)?(?:马上|立刻|就)?(?:切换?[回到去]|换[回到去成]|改[为成])' +
   noun + '(?:这个|那个)?' + role + finish + '$', 'u')
+const selectInstead = new RegExp('^先?(?:别|不要?)弄' + noun +
+  '了?(?:现在|还是|直接)?(?:马上|立刻|就)?' + action + noun + '(?:这个|那个)?' + role + finish + '$', 'u')
 function sameSelector(field: string, from: string, to: string) {
   const before = labels.get(from), after = labels.get(to)
   if (!before || !after || before === after || before.page !== after.page) return
@@ -197,7 +199,7 @@ function fieldRevision(input: string) {
   if (swap) return sameSelector(swap[2]!,swap[1]!,swap[3]!)
   const prefer = preferField.exec(body)
   if (prefer) return sameSelector(prefer[3]!,prefer[1]!,prefer[2]!)
-  const replacement = switchField.exec(body)
+  const replacement = switchField.exec(body) ?? selectInstead.exec(body)
   if (replacement) return sameSelector(replacement[3]!, replacement[1]!, replacement[2]!)
 }
 

@@ -1375,6 +1375,7 @@ describe('Siren choice corroboration', () => {
 
   it('keeps an abandoned selector local and requires a complete replacement with its own role', async () => {
     const change = '别弄应用了现在马上换去技能这个分类'
+    const swap = '不弄文件资料现在立刻选经验记忆那个标签'
     const correction = '应用那个说错了现在立刻把分类换成MCP'
     const hold = '不要选已暂停请选全部'
     const rejected = '不要选已开启'
@@ -1382,6 +1383,14 @@ describe('Siren choice corroboration', () => {
     const replacement = rejected + '选已暂停标签'
     for (const [mode, text, other, partials, expected] of [
       ['integrations', change, '别弄应用了，现在马上换去技能这个分类。', ['别弄应用了'], '技能'],
+      ['knowledge', swap, '不弄文件资料，现在立刻选经验记忆那个标签。', ['不弄文件资料','不弄文件资料现在立刻选经验'], '经验记忆'],
+      ['integrations','先不弄技能直接选应用分类','先不弄技能，直接选应用分类。',[],'应用'],
+      ['knowledge', swap, swap.replace('文件资料','文件'), [], ''],
+      ['knowledge', swap, '立刻选经验记忆那个标签', [], ''],
+      ['scheduled', swap, swap, [], ''],
+      ...['不弄文件资料', swap+'吗',swap+'等等',swap+'再查手册','如果'+swap,swap.replace('选','别选'),
+        swap.replace('标签','分类'),swap.replace('那个标签',''),swap.replace('经验记忆','文件资料'),
+        swap.replace('经验记忆','已完成')].map(s => ['knowledge',s,s,[],''] as const),
       ['integrations', correction, '应用那个说错了，现在立刻把分类换成 MCP。', ['应用那个说错了', correction.slice(0,-1)], 'MCP'],
       ['knowledge','经验记忆说错了把页签改成文件资料','经验记忆说错了，把页签改成文件资料。',[],'文件资料'],
       ['integrations', correction, correction.replace('应用','插件'), [], ''],
