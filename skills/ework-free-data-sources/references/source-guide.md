@@ -17,6 +17,8 @@
 
 [官方来源/文档](https://datahelpdesk.worldbank.org/knowledgebase/articles/889392-about-the-indicators-api-documentation)；全球国家宏观年度指标。访问类型：official-open，认证：none。年度数据可能缺失或修订；不是实时指标。世界银行数据通常CC BY 4.0，按具体数据集例外核实：https://www.worldbank.org/en/about/legal/terms-of-use-for-datasets。
 ## 欧洲央行日参考汇率（ecb-fx）
+近期多币种共用[欧洲央行近 90 天的公布文件](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html)。记录不足时查同一机构的统计接口。用实际公布日对齐两种货币，跨汇率只在同日两值均有效时计算。显示最新公布日，取回时间不能充当报价时间。
+
 [官方来源/文档](https://data.ecb.europa.eu/help/api/data-examples)；相对1 EUR的日参考汇率。访问类型：official-open，认证：none。工作日发布的参考汇率，不是可交易的实时外汇报价。ECB统计数据使用及署名：https://www.ecb.europa.eu/services/disclaimer/html/index.en.html。
 ## Coinbase Exchange 报价（coinbase-ticker）
 [官方来源/文档](https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-ticker)；指定交易对的交易所快照。访问类型：official-open，认证：none。仅该交易所报价；网络/地区可用性和交易所条款适用。按官方条款署名；第三方资料另核许可。

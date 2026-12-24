@@ -32,6 +32,50 @@ function csv(body) {
   if (cell || row.length) { row.push(cell.replace(/\r$/, '')); rows.push(row); }
   const header = rows.shift() ?? []; return rows.filter(r => r.length === header.length).map(r => Object.fromEntries(header.map((h, i) => [h, r[i]])));
 }
+// The ECB publishes the same daily EUR fixings as a small, all-currency
+// document. Parse only its closed Cube grammar. Never expand XML entities.
+const ecbHistory = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml';
+const validDay = time => /^\d{4}-\d\d-\d\d$/.test(time) && Number.isFinite(Date.parse(time)) &&
+  new Date(time).toISOString().slice(0, 10) === time;
+function ecbDays(xml, now) {
+  const fail = () => { throw Error('invalid ECB reference rates'); };
+  const head = xml.indexOf('<Cube>');
+  if (head < 0 || head > 2048 || /<!|&/.test(xml) ||
+      !xml.slice(0, head).includes('<gesmes:name>European Central Bank</gesmes:name>') ||
+      !xml.slice(0, head).includes('http://www.ecb.int/vocabulary/2002-08-01/eurofxref')) fail();
+  let i = head + '<Cube>'.length;
+  const read = pattern => {
+    pattern.lastIndex = i;
+    const m = pattern.exec(xml);
+    if (m) i = pattern.lastIndex;
+    return m;
+  };
+  const records = [], today = new Date(now).toISOString().slice(0, 10);
+  while (!read(/\s*<\/Cube>\s*<\/gesmes:Envelope>\s*$/y)) {
+    const time = read(/\s*<Cube\s+time=(["'])(\d{4}-\d\d-\d\d)\1\s*>/y)?.[2];
+    if (!time || !validDay(time) || time > today || records.length >= 91 ||
+        records.length && time >= records.at(-1).time) fail();
+    const rates = {};
+    while (!read(/\s*<\/Cube>/y)) {
+      const m = read(/\s*<Cube\s+currency=(["'])([A-Z]{3})\1\s+rate=(["'])(\d{1,12}(?:\.\d{1,14})?)\3\s*\/>/y);
+      if (!m || m[2] === 'EUR' || Object.hasOwn(rates, m[2]) || !(Number(m[4]) > 0)) fail();
+      rates[m[2]] = Number(m[4]);
+    }
+    if (!Object.keys(rates).length) fail();
+    records.push({ time, rates });
+  }
+  if (!records.length) fail();
+  records.reverse();
+  return { records, dataTime: records.at(-1).time };
+}
+
+function ecbSeries(days, currency, limit) {
+  const window = days.records.slice(-limit);
+  if (window.length !== limit || window.some(row => !Object.hasOwn(row.rates, currency))) return;
+  const records = window.map(({ time, rates }) => ({ time, value: rates[currency], currency, base: 'EUR' }));
+  return { ...days, records, units: { value: currency + ' per EUR' } };
+}
+
 const WB_UNITS = { 'NY.GDP.MKTP.CD': 'current USD', 'NY.GDP.PCAP.CD': 'current USD/person', 'SP.POP.TOTL': 'persons', 'FP.CPI.TOTL.ZG': '% per year', 'NY.GDP.MKTP.KD.ZG': '% per year', 'SL.UEM.TOTL.ZS': '% of labor force' };
 const chineseIndex = symbol => /^(?:sh000\d{3}|sz399\d{3})$/.test(symbol);
 const quoteUnit = symbol => chineseIndex(symbol) ? 'points' : symbol.startsWith('hk') ? 'HKD' : symbol.startsWith('us') ? 'USD' : 'CNY';
@@ -75,7 +119,14 @@ export function prepareRequest(sourceId, p = {}) {
   } else if (sourceId === 'ecb-fx') {
     const currency = token(p, 'currency', /^[A-Z]{3}$/); if (currency === 'EUR') fail('基准已是EUR，请选择报价货币');
     endpoint = url(`https://data-api.ecb.europa.eu/service/data/EXR/D.${currency}.EUR.SP00.A`, { format: 'csvdata', lastNObservations: limit }); headers.accept = 'text/csv';
-    normalize = body => { const records = csv(body).map(r => ({ time: r.TIME_PERIOD, value: num(r.OBS_VALUE), currency: r.CURRENCY, base: r.CURRENCY_DENOM, status: r.OBS_STATUS })).sort((a, b) => a.time.localeCompare(b.time)); if (!records.length) throw Error('no exchange rates'); return { records, units: { value: `${currency} per EUR` }, dataTime: latest(records) }; };
+    normalize = body => {
+      const records = csv(body).map(r => ({ time: r.TIME_PERIOD, value: num(r.OBS_VALUE), currency: r.CURRENCY,
+        base: r.CURRENCY_DENOM, status: r.OBS_STATUS })).sort((a, b) => a.time.localeCompare(b.time));
+      if (!records.length || records.length > limit || records.some((r, i) => !validDay(r.time) ||
+          r.currency !== currency || r.base !== 'EUR' || i && records[i-1].time === r.time ||
+          r.value !== null && r.value <= 0)) throw Error('invalid exchange rates');
+      return { records, units: { value: currency + ' per EUR' }, dataTime: latest(records.filter(r => r.value !== null)) };
+    };
   } else if (sourceId.startsWith('kraken-')) {
     const pair = token(p, 'pair', /^[A-Z0-9]{5,14}$/), candle = sourceId === 'kraken-candles';
     const interval = candle ? integer(p, 'interval', 1, 21600, 1440) : null;
@@ -206,9 +257,33 @@ async function waitForTurn(promise, signal) {
 export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, timeoutMs = 20000 } = {}) {
   const cache = new Map(), queues = new Map(), lastCall = new Map(), cooldown = new Map(), unavailable = new Map();
   async function request(args, signal) {
-    const { source, endpoint, normalize, headers } = prepareRequest(args.source, args.parameters ?? {});
+    const req = prepareRequest(args.source, args.parameters ?? {});
+    if (req.source.id === 'ecb-fx' && (args.parameters.limit ?? 20) <= 65) {
+      const { currency, limit = 20 } = args.parameters;
+      const start = now();
+      try {
+        // One response per publication for all requested currencies and windows.
+        // Only the selected series leaves this client. Never fill missing days.
+        const days = await fetchSource({ source: req.source, endpoint: ecbHistory,
+          normalize: ecbDays, headers: { ...req.headers, accept: 'application/xml' } },
+          {}, signal, Math.min(6000, timeoutMs));
+        const selected = ecbSeries(days, currency, limit);
+        if (selected) return selected;
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (!['TIMEOUT', 'INVALID_RESPONSE', 'NETWORK_ERROR', 'SOURCE_UNAVAILABLE'].includes(error.code)) throw error;
+      }
+      // Missing currency, longer window or a transient error. Fall back only
+      // to the same institution's SDMX service, within the original time budget.
+      const remaining = timeoutMs - Math.max(0, now() - start);
+      if (remaining <= 0) throw new PublicDataError('TIMEOUT', '欧洲央行参考汇率响应超时');
+      return fetchSource(req, { currency, limit }, signal, remaining);
+    }
+    return fetchSource(req, args.parameters ?? {}, signal, timeoutMs);
+  }
+  async function fetchSource({ source, endpoint, normalize, headers }, parameters, signal, budget) {
     const providerId = new URL(endpoint).hostname;
-    const key = `${source.id}:${endpoint}:${JSON.stringify(Object.entries(args.parameters ?? {}).sort(([a], [b]) => a.localeCompare(b)))}`, queued = queues.get(providerId) ?? Promise.resolve(); let release;
+    const key = `${source.id}:${endpoint}:${JSON.stringify(Object.entries(parameters).sort(([a], [b]) => a.localeCompare(b)))}`, queued = queues.get(providerId) ?? Promise.resolve(); let release;
     const done = new Promise(r => { release = r; }); queues.set(providerId, queued.catch(() => {}).then(() => done));
     try {
       await waitForTurn(queued.catch(() => {}), signal); signal?.throwIfAborted();
@@ -222,7 +297,7 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
       signal?.throwIfAborted(); lastCall.set(providerId, now());
       const controller = new AbortController(), abort = () => controller.abort(signal.reason);
       signal?.addEventListener('abort', abort, { once: true });
-      const timer = setTimeout(() => controller.abort(new PublicDataError('TIMEOUT', '来源响应超时，请稍后重试或换用适用来源')), timeoutMs);
+      const timer = setTimeout(() => controller.abort(new PublicDataError('TIMEOUT', '来源响应超时，请稍后重试或换用适用来源')), budget);
       try {
         const response = await fetcher(endpoint, { method: 'GET', headers, redirect: 'error', signal: controller.signal });
         if (!response.ok) {

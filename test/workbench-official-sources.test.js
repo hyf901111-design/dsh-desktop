@@ -29,3 +29,30 @@ live('matches every World Bank country-year and original value against separate 
   expect(batch.coverage.missing).toEqual([])
   expect(batch.units.value).toBe('% per year')
 }, 100_000)
+
+live('shares the ECB publication across currencies, then verifies the latest day independently', async () => {
+  const requests = []
+  const client = createQueryClient({ fetcher(url, init) {
+    requests.push(url)
+    return fetch(url, init)
+  } })
+  const query = (currency, limit) => client.query({ source: 'ecb-fx', parameters: { currency, limit } })
+  const [cny, usd, jpy] = await Promise.all([query('CNY', 30), query('USD', 30), query('JPY', 5)])
+  expect(requests).toEqual(['https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml'])
+  expect(usd.records.map(r => r.time)).toEqual(cny.records.map(r => r.time))
+  expect(jpy.records).toHaveLength(5)
+  expect(new Set(cny.records.map(r => r.time)).size).toBe(30)
+  const response = await fetch('https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml',
+    { redirect: 'error', signal: AbortSignal.timeout(15_000) })
+  expect(response.ok).toBe(true)
+  const daily = await response.text()
+  for (const [currency, data] of Object.entries({ CNY: cny, USD: usd, JPY: jpy })) {
+    expect(data.sourceUrl).toBe(requests[0])
+    expect(data.units.value).toBe(currency + ' per EUR')
+    const time = daily.match(/time=["'](\d{4}-\d{2}-\d{2})["']/)?.[1]
+    const entry = [...daily.matchAll(/currency=["']([A-Z]{3})["']\s+rate=["']([0-9.]+)["']/g)].find(m => m[1] === currency)
+    const value = Number(entry?.[2])
+    expect(value).toBeGreaterThan(0)
+    expect(data.records.at(-1)).toMatchObject({ currency, time, value, base: 'EUR' })
+  }
+}, 60_000)
