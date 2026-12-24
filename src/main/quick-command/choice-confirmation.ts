@@ -6,6 +6,29 @@ import { controlIntent, routedChoice } from './interface-activation'
 import { categorySwitch, literalFilter, literalTaskAssignments, viewForm } from './interface-form'
 import { exactTaskPair } from './interface-batch'
 import { publicTabPair } from './choice-sequence'
+import { sameLabel } from './interface-sounds'
+
+// A provisional spelling can change while the device is still hearing
+// a public name. Save only its boundary, never supply any missing word.
+// Do not extend this to an action, a search term or a free-form title.
+const namedTarget = /(?:打开|点开|调出|切换?[到去]|进入|带我去|前往|去|到|把|将|展开|折叠|收起|隐藏|显示|选[择中]?|点[击按]?)(?:一下|下)?(?:左[侧边]的?)?$/u
+const builtinName = new RegExp('^(?:' + publicPageName + '|[左右](?:侧边?栏|边栏)|底部面板|' +
+  [interfaceFields.category,interfaceFields.library,interfaceFields.status,interfaceFields.type]
+    .flatMap(fields => Object.values(fields)).join('|') + ')', 'u')
+export function changedSpelling(previous: string, next: string) {
+  if (previous.length < 2 || next.length < previous.length || next.length > 64) return
+  for (const n of [2, 1]) {
+    const stem = previous.slice(0, -n)
+    const old = previous.slice(-n)
+    if (!next.startsWith(stem) || !namedTarget.test(stem) ||
+        /[停等暂撤别不没莫勿否取消吗呢疑错反删发改换问先]/u.test(old)) continue
+    if (sameLabel(old, next.slice(stem.length,previous.length))) return stem.length
+  }
+}
+export function restoredSpelling(observed: string, start: number, final: string) {
+  if (!builtinName.test(observed.slice(start))) return false
+  return !!fixedNavigation(final) || fixedChoice(final) || fixedTaskFilters(final) || !!fixedCategory(final)
+}
 
 // Reuse the normal form parser, but only after a closed-vocabulary
 // match. No row names, reports, retained constraints or implicit fields.

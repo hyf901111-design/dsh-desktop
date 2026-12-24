@@ -1,5 +1,5 @@
 import { maxChoiceBytes, type CommandReader } from './siren-reader'
-import { fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters } from '../quick-command/choice-confirmation'
+import { changedSpelling, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, restoredSpelling } from '../quick-command/choice-confirmation'
 import { choiceRevision, correctionOverlap, devicePreview, droppedPublicSuffix, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
 import { disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
@@ -39,6 +39,7 @@ export class ChoiceAudio {
   private retry?: 'pending' | 'restored'
   private requestStem?: string
   private pendingLabel?: string
+  private spellingStart?: number
   private prefixReady?: () => void
   private triedDuringPause = false
   private early?: {
@@ -140,6 +141,17 @@ export class ChoiceAudio {
         this.retry = 'pending'
         return
       }
+      if (source === 'local' && !this.retry && !this.pendingLabel) {
+        const start = changedSpelling(this.local, part)
+        if (start !== undefined) {
+          // A second change, local revision or search dispute remains
+          // ineligible. Only confirm() can use the recovered spelling.
+          this.spellingStart = start
+          this.local = part
+          this.retry = 'restored'
+          return
+        }
+      }
       return this.block()
     }
     if (source === 'local' && this.retry === 'pending' &&
@@ -198,7 +210,8 @@ export class ChoiceAudio {
   }
 
   private matchesDevice(preview: string) {
-    return !this.blocked && !this.pendingLabel && this.retry !== 'pending' && !!this.local && preview.startsWith(this.local)
+    return !this.blocked && !this.pendingLabel && this.retry !== 'pending' && !!this.local && preview.startsWith(this.local) &&
+      (this.spellingStart === undefined || restoredSpelling(this.local, this.spellingStart, preview))
   }
 
   async confirm(reader: CommandReader, final: string, accepted: string, signal: AbortSignal, visibleLabel?: (remote: string) => boolean) {
@@ -220,7 +233,7 @@ export class ChoiceAudio {
     if (!other || early?.abort.signal.aborted || !this.matchesDevice(preview) || signal.aborted || words(other) !== expected) return false
     if (this.remote.length < 2) await this.waitForPrefix(signal)
     return this.matchesDevice(preview) && !early?.abort.signal.aborted && !signal.aborted && this.remote.length >= 2 &&
-      (preview.startsWith(this.remote) || !!visibleLabel?.(this.remote))
+      (preview.startsWith(this.remote) || (this.spellingStart === undefined && !!visibleLabel?.(this.remote)))
   }
 
   async matchSearch(reader: CommandReader, final: string, device: string, hosted: string, signal: AbortSignal) {

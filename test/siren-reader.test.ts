@@ -12,6 +12,42 @@ const means = new Float32Array(560)
 const scale = new Float32Array(560).fill(1)
 const live = new AbortController().signal
 
+it('can recover one exact-sounding public name in the last device syllables only after seeing its full spelling',async()=>{
+  for(const [early,changed,full,remote,second,accept] of [
+    ['先把芝士','先把知识','先把知识库打开','先把知识','',true],
+    ['先调出支','先调出知识','先调出知识库','先调出','',true],
+    ['打开笔季','打开笔记','打开笔记','打开笔','',true],
+    ['点一下衣','点一下已完','点一下已完成标签','点一下已','',true],
+    ['打开芝士','打开知识','打开知识库','打开知识库','打开芝士库',false],
+    ['打开知识','打开笔记','打开笔记','打开笔记','',false],
+    ['先把芝士','先把知识','先把知识库打开','先把芝士','',false],
+    ['打开芝士','打开知识','打开知识库','打开知识库','打开笔记',false],
+    ['打开芝士别','打开知识','打开知识库','打开知识库','',false],
+    ['打开支持','打开知识','打开知识库','打开知识库','',false],
+    ['打开文件','打开知识','打开知识库','打开知识库','',false],
+    ['点一下已暂停','点一下已完成','点一下已完成标签','点一下已完成','',false],
+    ['搜索芝士','搜索知识','搜索知识库','搜索知识','',false],
+    ['输入笔季','输入笔记','输入笔记','输入笔记','',false],
+    ['去芝士','去知识库','去知识库再搜索图文','去知识库','',false],
+    ['把芝士','把知识库','把知识库改成默认值','把知识库','',false],
+  ] as const) {
+    const turn=new ChoiceAudio()
+    turn.push(Buffer.alloc(8200),8200)
+    for(const p of [early,changed,full])turn.observe('local',p)
+    turn.observe('remote',remote)
+    const reader={ready:true,prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>second||full)}
+    expect(await turn.confirm(reader,full,full,live),early+'→'+full).toBe(accept)
+  }
+  for(const seen of ['打开知识','打开知识库，等等','打开知识，打开知识库','打开知视库']){
+    const turn=new ChoiceAudio()
+    turn.push(Buffer.alloc(8200),8200)
+    for(const p of ['打开芝士','打开知识',seen])turn.observe('local',p)
+    turn.observe('remote','打开知识库')
+    const reader={ready:true,prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>'打开知识库')}
+    expect(await turn.confirm(reader,'打开知识库','打开知识库',live),seen).toBe(false)
+  }
+})
+
 it('only a subsequent literal device preview releases a merged status change',async()=>{
   const stem='别选已暂停'
   const final=stem+'选已完成标签'
