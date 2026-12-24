@@ -202,6 +202,30 @@ it('accepts an isolated recognizer pause within a named card only with a full li
   expect(model).not.toHaveBeenCalled()
 })
 
+it('rejoins speech boundaries beside a card classifier and field with a complete unbroken peer',async()=>{
+  const literal='请把名为上周汇总的组件高度设为185像素'
+  const split='请把名为。上周。汇总的。组件。高度设为185像素。'
+  for(const order of [true,false]){
+    const {board,run,model}=setup()
+    const before=structuredClone(board.state.artifacts)
+    for(const other of [split.replace('185','18。5'),split.replace('的。','的。。'),split.replace('的。','还是'),
+      split.replace('。组件','。别动组件'),split.replace('汇总','汇集'),split.replace('高度','宽度'),split+'还要改标题']){
+      await run(order?literal:other,order?other:literal).catch(()=>{})
+      expect(board.state.artifacts,other).toEqual(before)
+    }
+    await run(order?literal:split,order?split:literal)
+    expect(board.state.artifacts[2]).toMatchObject({height:185})
+    expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+    expect(model).not.toHaveBeenCalled()
+  }
+  for(const alias of ['上周汇总的。组件','上周汇总的','名为上周汇总的。组件。','上周，汇总']){
+    const {board,run}=setup()
+    board.state.artifacts[1]!.title=alias
+    await expect(run(split,literal),alias).rejects.toThrow()
+    expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+  }
+})
+
 it('never folds a literal punctuation collision, quote, numeric break or competing edit into a name', async () => {
   const first = '把名叫门店。客流的卡片宽度改成305像素'
   const witness = first.replace('。','')

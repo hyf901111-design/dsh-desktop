@@ -107,7 +107,7 @@ function reference(s:string) {
 // Keep each measurement intact for the ordinary two-plan comparison.
 function pairedSizeAddress(view: Board, a: string, b: string) {
   const subject = (s: string) =>
-    /^(.{2,102}?(?:卡片|组件)的?)[宽高]度?(?:改|设置?|调整?)(?:为|成|到)[1-9一二两三四五六七八九十百][\d一二两三四五六七八九十百千零]{0,9}(?:像素|px)?[。！!]?$/iu.exec(s)?.[1]
+    /^(.{2,102}?(?:卡片|组件)的?[。，,]?)[宽高]度?(?:改|设置?|调整?)(?:为|成|到)[1-9一二两三四五六七八九十百][\d一二两三四五六七八九十百千零]{0,9}(?:像素|px)?[。！!]?$/iu.exec(s)?.[1]
   const left = subject(a), right = subject(b)
   if (!left || !right) return
   const fold = (s: string) => s.replace(/[。，,]/gu, '')
@@ -146,13 +146,19 @@ function pairedSizeAddress(view: Board, a: string, b: string) {
   if (!/[。，,]/u.test(left + right)) return
   const [plain, noisy] = left === fold(left) ? [left, right] : [right, left]
   if (fold(noisy) !== plain || !namedAddress.test(plain)) return
-  const parts = namedAddress.exec(noisy)
+  // The recognizer can also delimit the card noun as a short segment.
+  // Remove one stop at either grammatical boundary only after the peer
+  // supplied the entire address. No part of either number is joined.
+  const scoped = noisy.replace(/[。，,]$/u,'')
+    .replace(/([的张块个])[。，,](?=(?:卡片|组件)的?$)/u,'$1')
+  const parts = namedAddress.exec(scoped)
   if (!parts) return
   const title = parts[2]!
   if (!/^[。，,]?\p{Script=Han}+(?:[。，,]\p{Script=Han}+){0,2}$/u.test(title)) throw Error(unique)
   const name = fold(title)
   const intro = parts[1]!, end = parts[3]! + parts[4]!
   const alternatives = [name, intro + name, name + end, intro + name + end]
+  if(scoped!==noisy)alternatives.push(name+parts[3]!,intro+name+parts[3]!,plain)
   for (const node of view.nodes) {
     if (!node.title) continue
     const literal = normal(node.title)
