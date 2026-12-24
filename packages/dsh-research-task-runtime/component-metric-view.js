@@ -31,14 +31,20 @@ function namesMeasure(field, text) {
 function measureUnit(field) {
  const pair = currencyPair(field)
  const suffix = /[（(]((?:(?:元|美元|港元|欧元|人民币|USD|EUR|CNY|吨|件|公里|千瓦时)(?:[/／](?:吨|千克|公斤|克|桶|件|股|份|小时|公里)))|(?:万|千|亿)?(?:手|吨|件|股|份|人|人次)|kg|km|kWh|bp|bps)[）)]$/u.exec(field.label)?.[1]
- return chartFieldUnit(field) ?? suffix ?? (pair ? pair[1]+' per '+pair[0] : undefined)
+ const money = /[（(]((?:千|万|百万|千万|亿)?(?:美元|人民币|港元|欧元|日元|英镑|元|USD|EUR|CNY|HKD|JPY|GBP))[）)]$/u.exec(field.label)?.[1]
+ return chartFieldUnit(field) ?? suffix ?? money ?? (pair ? pair[1]+' per '+pair[0] : undefined)
 }
 
-function chartUnit(fields, columns, rows, declared, inferred) {
+function chartUnit(fields, columns, rows, declared, inferred, axis) {
  const sourceUnits = fields.map(measureUnit)
  const known = [...new Set(sourceUnits.filter(Boolean))]
  if (known.length > 1 || declared && known.length && declared !== known[0]) return
- const generic = columns.filter(field => matches(field,unitField))
+ // A named currency can be the subject of a ranking (e.g. a return by
+ // currency). Exclude just that axis, and only if EVERY plotted field has an
+ // independent, matching unit. A declared unit alone cannot convert amounts.
+ const currencyAxis = axis && matches(axis,/^(?:币种|currency|ccy)$/iu) &&
+  declared && sourceUnits.every(unit => unit === declared)
+ const generic = columns.filter(field => !(currencyAxis && field === axis) && matches(field,unitField))
  if (generic.length > 1) return
  const [unitColumn] = generic
  const rowUnit = unitColumn && rows[0][unitColumn.key]
@@ -119,7 +125,7 @@ export function contentChartSelection(content, columns, scope = {}) {
   }
   const axis = fieldFor(view.label), fields = view.values.map(fieldFor)
   if (!axis || !fields.length || fields.some(field => !field) || !distinct(fields)) return
-  if (!chartUnit(fields,columns,rows,view.unit??content.unit,false)) return
+  if (!chartUnit(fields,columns,rows,view.unit??content.unit,false,axis)) return
   return {view:{...view,label:axis.key,values:fields.map(field => field.key)},rows}
  }
  // Preserving the source order and exact values is the point of reconciliation.
