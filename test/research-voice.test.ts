@@ -2547,6 +2547,12 @@ describe('Siren choice corroboration', () => {
     ['从定时任务去知识库','从笔记去知识库。',undefined],
     ['从知识库去表格','从知识库去表格。',undefined],
     ['从定时任务去知识库','去知识库。',undefined],
+    ['帮我从当前这个定时任务页面换到演示文稿吧','帮我从当前这个定时任务页面换到演示文稿吧。','presentation'],
+    ['从现在的计划任务转到工作首页吧','从现在的计划任务，转到工作首页吧。','home'],
+    ['从当前这个定时任务页面去笔记吧','从当前这个定时任务页面去表格吧。',undefined],
+    ['从当前的插件中心换到研究看板','从当前的插件中心换到研究看板。',undefined],
+    ['从现在的定时任务去笔记吧','从现在的定时任务去笔记吧，然后新建。',undefined],
+    ['从当前这个定时任务去聊天吧','从当前这个定时任务去聊天吧？',undefined],
     ['从定时任务去知识库','从定时任务去知识库再搜索简报。',undefined],
   ] as const)('requires matching page requests and verifies any stated origin against the starting page (%s / %s)', async (device,hosted,target)=>{
     const {f,run,editor,say,control}=pairedCapture(async()=>device)
