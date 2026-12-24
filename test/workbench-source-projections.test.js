@@ -44,6 +44,68 @@ async function fromSource(type, title, publicData) {
   return { ...card, sources }
 }
 
+const query=(source,args)=>({source,parameters_json:JSON.stringify(args)})
+
+live('replays GitHub identifiers and download windows, never mixing dates or source identities',async()=>{
+  const repos=['k2-fsa/sherpa-onnx','ggml-org/whisper.cpp']
+  const board=await fromSource('market','比较公开项目',{profile:'github-repositories',
+    requests:repos.map(repo=>query('github-repo',{repo}))})
+  expect(board.recipe.intervalMinutes).toBe(1440)
+  for(const [i,row] of board.data.rows.entries()){
+    const item=board.sources['q'+i].records[0]
+    expect(row.slice(0,3)).toEqual([item.name,item.stars,item.forks])
+    expect(row[9]).toBe(String(item.repositoryId))
+    expect(board.data.rowLinks[i]).toBe(item.url)
+  }
+  const swapped=({q0,q1})=>({q1:q0,q0:q1})
+  expect(()=>materializeComponentMapping(board.recipe.mapping,swapped(board.sources))).toThrow()
+  const requests=['d3','@observablehq/plot','vega-lite'].map(pkg=>query('npm-downloads',{package:pkg,period:'last-week'}))
+  const result=await fromSource('market','近七日下载量',{profile:'npm-downloads',requests})
+  const {start,end}=result.sources.q0.records[0]
+  expect(Date.parse(end)-Date.parse(start)).toBe(6*86400000)
+  for(const [i,row] of result.data.rows.entries()){
+    const record=result.sources['q'+i].records[0]
+    expect(row).toEqual([record.package,record.downloads,start,end])
+  }
+  const prior=await client.query({operation:'query',...query('npm-downloads',{package:'d3',period:'last-month'})})
+  expect(()=>materializeComponentMapping(result.recipe.mapping,{...result.sources,q0:prior})).toThrow()
+},85000)
+
+live('verifies USGS event links, magnitude boundaries and empty intervals against the actual result',async()=>{
+  for(const minMagnitude of [4.5,9]){
+    const result=await fromSource('market','近一天事件',{profile:'usgs-earthquakes',
+      requests:[query('usgs-earthquakes',{minMagnitude,limit:50})]})
+    expect(result.recipe.intervalMinutes).toBe(30)
+    const {records,coverage}=result.sources.q0
+    expect(result.data.rows.length).toBe(records.length)
+    expect(Date.parse(coverage.end)-Date.parse(coverage.start)).toBe(86400000)
+    for(const [i,record] of records.entries()){
+      expect(result.data.rows[i].slice(1,3)).toEqual([record.magnitude,record.depth??'缺测'])
+      expect(result.data.rows[i][7]).toBe(record.time)
+      expect(result.data.rowLinks[i]).toBe(record.url)
+      expect(record.magnitude).toBeGreaterThanOrEqual(minMagnitude)
+    }
+    if(!records.length)expect(JSON.parse(result.output).html).toContain('该时间范围内没有符合条件的事件')
+  }
+},60000)
+
+live('aligns MET releases and actual hourly forecasts across locations and refreshes the full table',async()=>{
+  const points=[{lat:23.1291,lon:113.2644},{lat:22.5431,lon:114.0579}]
+  const result=await fromSource('market','两地逐小时气温和风速',{profile:'met-hourly',
+    requests:points.map(p=>query('met-weather',{...p,limit:24})),locations:['广州','深圳'],timeZone:'Asia/Shanghai'})
+  expect(result.recipe.intervalMinutes).toBe(60)
+  expect(result.data.rows.length).toBe(24)
+  const {q0,q1}=result.sources
+  expect(result.data.exploration.published).toEqual([q0.dataTime,q1.dataTime])
+  for(const [i,row] of result.data.rows.entries()){
+    const [a,b]=[q0.records[i],q1.records[i]]
+    expect(a.time).toBe(b.time)
+    expect(Date.parse(row[0].replace(' ','T')+':00+08:00')).toBe(Date.parse(a.time))
+    expect(row.slice(1)).toEqual([a.air_temperature,a.wind_speed,b.air_temperature,b.wind_speed])
+  }
+  expect(()=>materializeComponentMapping(result.recipe.mapping,{q1,q0:q1})).toThrow()
+},60000)
+
 live('keeps DOI links and printed date precision for one Crossref journal and refreshes only current issues', async () => {
   const issn='0885-2308',limit=10
   const source=parameters=>[{source:'crossref',parameters_json:JSON.stringify({issn,limit,...parameters})}]

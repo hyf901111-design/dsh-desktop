@@ -1,6 +1,10 @@
 // These recipes describe the bundled adapter's schema, never model-authored
 // paths, executable code, arbitrary URLs or connector credentials.
 export const PUBLIC_DATA_PROFILES = Object.freeze({
+  'github-repositories': { type:'market', variant:'table', sources:['github-repo'], measurement:true },
+  'npm-downloads': { type:'market', variant:'table', sources:['npm-downloads'], measurement:true },
+  'usgs-earthquakes': { type:'market', variant:'table', sources:['usgs-earthquakes'], measurement:true },
+  'met-hourly': { type:'market', variant:'table', sources:['met-weather'], measurement:true },
   'journal-latest': { type:'reports', sources:['crossref'], journal:true },
   'journal-year': { type:'reports', sources:['crossref'], journal:true, archive:'journal' },
   'quotes-table': { type: 'market', variant: 'table', sources: ['tencent-quotes'] },

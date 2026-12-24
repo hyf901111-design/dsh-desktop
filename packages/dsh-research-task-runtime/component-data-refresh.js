@@ -16,6 +16,7 @@ import {applyObservedPresentation,observedPresentationMetadata} from './componen
 import {calculateSourceValue,validateSourceReduction,reduceSourceValues} from './component-derived-values.js'
 import {normalizeObservedUnitMapping} from './component-unit-projection.js'
 import {materializeObservedWorkbenchRefresh} from './workbench-observed-refresh.js'
+import {assertObservationProgress} from './workbench-measurements.js'
 import {includesRequestCredentials} from './component-request-credentials.js'
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)
 const forbidden=new Set(['__proto__','constructor','prototype'])
@@ -669,6 +670,7 @@ export class ComponentDataRefresh {
    const projected=materializeComponentMapping(b.mapping,responses,new Date(startedAt),observed)
    const data={...filterScopedNewsArtifact(projected,observed,b.newsScope??'',{general:generalNewsScope(b.newsScope??model.data.title)}),title:model.data.title}
    if(b.mapping.observedWorkbench?.kind==='ecb-cross-rate'&&data.asOf<model.data.asOf)throw Error('本次汇率早于上次公布日，已保留较新的数据')
+   if(b.mapping.observedWorkbench?.kind==='measurements')assertObservationProgress(model.data,data)
    // A source recipe updates data; it cannot silently discard the chosen layout.
    if(model.data.layoutProfile!==undefined)data.layoutProfile=model.data.layoutProfile
    if(templateFor(data)?.id!==b.templateId)throw Error('新数据与当前组件类型不匹配')

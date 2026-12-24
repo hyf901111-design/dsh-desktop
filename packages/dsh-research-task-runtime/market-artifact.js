@@ -230,6 +230,10 @@ export function renderMarketArtifact(s) {
   const toolbar=`<div class="terminal-table-toolbar"><input type="search" data-market-search aria-label="搜索表格内容" placeholder="搜索表格内容"><span data-market-count role="status"></span></div>`;
   body=`${auditTable?'':toolbar}<div class="market-table-wrap"${auditTable?' data-audit-table=""':''}><table${columnLayout}<thead><tr>${s.columns.map((c,i)=>`<th${identity(i)} data-numeric="${numericColumns[i]}"><button data-column="${i}" aria-label="按${esc(c)}排序">${esc(s.layoutProfile==='openterminal'?openTerminalColumnLabel(c):c)}</button></th>`).join('')}</tr></thead><tbody>${s.rows.map(renderRow).join('')}</tbody></table></div>${auditTable?toolbar:''}<div class="terminal-table-readout" role="status"></div>`
   script=`(${marketTableRuntime.toString()})();`
+  if(!s.rows.length&&s.exploration?.windowEnd){
+   body='<section role="status"><p>'+esc(s.asOf)+'</p><strong>'+esc(s.exploration.emptyResult)+'</strong></section>'
+   script=''
+  }
  } else if(s.variant==='candlestick') {
   if(s.datasets!==undefined&&s.candles!==undefined)return null
   const groups=s.datasets??[{symbol:'',name:s.title,candles:s.candles}]

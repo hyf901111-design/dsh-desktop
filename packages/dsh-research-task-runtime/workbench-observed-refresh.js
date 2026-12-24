@@ -7,6 +7,7 @@ import {includesRequestCredentials} from './component-request-credentials.js'
 import {materializeEcbCrossRate,observedEcbCrossRate} from './observed-ecb-cross-rate.js'
 import {krakenComparison} from './workbench-crypto-comparison.js'
 import {journalArticles} from './workbench-journals.js'
+import {measurementRows} from './workbench-measurements.js'
 import {matchObservedContent,materializeObservedContent} from './observed-content-refresh.js'
 import {fixedPeriod,panelTimeScope,scopeText as textOf} from './workbench-refresh-scope.js'
 
@@ -105,6 +106,7 @@ export function materializeObservedWorkbenchRefresh(mapping,responses){
  if(projection.kind==='ecb-cross-rate')return materializeEcbCrossRate(mapping,responses)
  if(projection.kind==='kraken-comparison')return krakenComparison(mapping,responses.q)
  if(projection.kind==='journal')return journalArticles(mapping,responses.q)
+ if(projection.kind==='measurements')return measurementRows(mapping,responses)
  const response=expandBusinessEvidence(responses.q)
  const [entry]=observedWorkbenchSourceEntries([{tool:'replay',args:{},response}])
  if(!entry||entry.label!==projection.sourceLabel||!Array.isArray(projection.fields)||projection.fields.some(field=>!entry.fields.includes(field)))throw Error('来源记录不完整或字段已变化，原有数据已保留')

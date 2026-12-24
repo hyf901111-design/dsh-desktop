@@ -12,6 +12,7 @@ import { worldBankHistory, worldBankWindow } from './workbench-world-bank.js'
 import { krakenComparison, tickerPairs } from './workbench-crypto-comparison.js'
 import { indexMonthHistory, indexMonthWindow } from './workbench-index-history.js'
 import { journalArticles, journalWindow } from './workbench-journals.js'
+import { measurementPanel, measurementProjection } from './workbench-measurements.js'
 
 import { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
 export { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
@@ -28,6 +29,7 @@ export function validatePublicDataPanel(value, type, { strictParameters = false 
     throw Error(`缺少 publicData.profile；必须将${hint ? ` "profile":"${hint}" ` : '实际模板 profile '}写入 publicData 对象，写在 prompt 中不生效。保留原标的、请求及面板范围，只补齐此字段后重试，无需改交易对或查询来源目录。`)
   }
   const profile = object(value) && typeof value.profile==='string' && Object.hasOwn(PUBLIC_DATA_PROFILES,value.profile) && PUBLIC_DATA_PROFILES[value.profile]
+  if (profile?.measurement && profile.type===type) return measurementPanel(value)
   if (!profile || profile.type !== type || Object.keys(value).some(k => !['profile', 'requests', 'intervalMinutes', 'layoutProfile'].includes(k) && !(profile.ecbView && (k==='window'||k==='amounts')))) throw Error('免费源组件类型或参数无效')
   if (value.layoutProfile !== undefined && (value.layoutProfile !== 'openterminal' || !['quotes-table', 'price-volume', 'news'].includes(value.profile))) throw Error(`publicData.layoutProfile 不支持 ${value.profile}；仅 quotes-table、price-volume、news 可设 openterminal。保留 profile、原请求和 panel.layout，只移除此不兼容的 layoutProfile，不改数据范围。`)
   const ecb = value.profile === 'ecb-usd-cny' || !!profile.ecbView
@@ -372,6 +374,13 @@ async function renderSourcePanel(panel, client, signal, now) {
     if(outcome.status==='rejected')throw outcome.reason
     return outcome.value
   })
+  if (PUBLIC_DATA_PROFILES[publicData.profile].measurement) {
+    const {data,mapping}=measurementProjection(panel,publicData,responses)
+    const output=acceptArtifactOutput(JSON.stringify(data))
+    if(!output)throw Error('来源记录未通过表格校验。')
+    const binding=requests.map(({key,tool,args})=>({key,toolId:tool,args}))
+    return {data,output,recipe:{requests:binding,mapping,intervalMinutes:publicData.intervalMinutes}}
+  }
   if (responses.some((response, i) => response?.sourceId !== requests[i].args.source || !Array.isArray(response.records) || !crypto&&!response.records.length) || !responses.some(response=>response.records.length)) throw Error('免费来源没有返回该组件所需的真实记录')
   const {ecbView,archive,tickerView,indexHistory,journal} = PUBLIC_DATA_PROFILES[publicData.profile]
   if (journal) {

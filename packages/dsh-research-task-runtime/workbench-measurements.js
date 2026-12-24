@@ -1,0 +1,221 @@
+// A workbench measurement is an ordinary, inspectable table. The public
+// adapter owns the endpoint, the units and the source identity. Optional
+// visual encodings reference columns by index and never contain observations.
+const specs={
+ 'github-repositories':{source:'github-repo',max:8,minMinutes:15,standard:1440},
+ 'npm-downloads':{source:'npm-downloads',max:8,minMinutes:60,standard:1440},
+ 'usgs-earthquakes':{source:'usgs-earthquakes',max:1,minMinutes:5,standard:30},
+ 'met-hourly':{source:'met-weather',max:6,minMinutes:60,standard:60},
+}
+const clean=(value,max=256)=>typeof value==='string'&&value.trim()!==''&&value.length<=max&&!/[\u0000-\u001f]/u.test(value)
+const positive=n=>Number.isSafeInteger(n)&&n>0
+const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)
+const only=(v,fields)=>object(v)&&Object.keys(v).every(k=>fields.includes(k))
+const unique=arr=>new Set(arr).size===arr.length
+const check=(ok,why)=>{if(!ok)throw Error(why)}
+const repoName=value=>typeof value==='string'&&/^[a-z0-9_.-]{1,80}\/[a-z0-9_.-]{1,100}$/iu.test(value)&&
+ value.split('/').every(part=>part!=='.'&&part!=='..')
+const seconds=value=>Number.isFinite(Date.parse(value))?Date.parse(value):NaN
+const isoTime=value=>clean(value,36)&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/u.test(value)&&Number.isFinite(seconds(value))
+const isoDate=value=>clean(value,10)&&/^\d{4}-\d{2}-\d{2}$/u.test(value)&&Number.isFinite(seconds(value))&&new Date(value).toISOString().startsWith(value)
+const dateTime=(t,local=false)=>new Date(seconds(t)+(local?28800000:0)).toISOString().slice(0,16).replace('T',' ')
+const periodDays={'last-day':1,'last-week':7,'last-month':30}
+const coordinate=(n,max)=>Number.isFinite(n)&&Math.abs(n)<=max&&Number(n.toFixed(4))===n
+
+export function measurementPanel(config){
+ check(only(config,['profile','requests','intervalMinutes','locations','timeZone'])&&Object.hasOwn(specs,config.profile),'请保留该数据源的查询条件和更新频率。')
+ const {profile}=config
+ const {source,max,minMinutes,standard}=specs[profile]
+ const intervalMinutes=config.intervalMinutes??standard
+ check(intervalMinutes===0||Number.isInteger(intervalMinutes)&&intervalMinutes>=minMinutes&&intervalMinutes<=10080,
+  '此来源的自动检查间隔至少为 '+minMinutes+' 分钟，快照使用 0。')
+ check(Array.isArray(config.requests)&&config.requests.length&&config.requests.length<=max,'此来源支持 1–'+max+' 项请求。')
+ const hourly=profile==='met-hourly'
+ const zoned=hourly||profile==='usgs-earthquakes'
+ const timeZone=config.timeZone??'UTC'
+ check((zoned||config.timeZone===undefined)&&['UTC','Asia/Shanghai'].includes(timeZone),'可指定 UTC 或北京时间，其他时区请保留普通来源任务。')
+ check(config.locations===undefined||hourly&&Array.isArray(config.locations)&&config.locations.length===config.requests.length&&
+  unique(config.locations)&&config.locations.every(s=>clean(s,48)&&s===s.trim()&&!/[<>]/u.test(s)),'地点名需与坐标逐项对应。')
+ const identities=[],ranges=new Set()
+ const requests=config.requests.map(r=>{
+  check(only(r,['source','parameters_json'])&&r.source===source&&clean(r.parameters_json,1200),'要求同一来源的标准查询。')
+  let p
+  try{p=JSON.parse(r.parameters_json)}catch{throw Error('来源 parameters_json 需为有效的参数对象。')}
+  let args
+  if(source==='github-repo'){
+   check(only(p,['repo'])&&repoName(p.repo),'请填写明确的 GitHub owner/repo。')
+   args={repo:p.repo}
+   identities.push(p.repo.toLowerCase())
+  }else if(source==='npm-downloads'){
+   check(only(p,['package','period'])&&clean(p.package,214)&&/^(?:@[a-z0-9_.-]{1,100}\/)?[a-z0-9_.-]{1,100}$/u.test(p.package)&&
+    !['.','..'].includes(p.package)&&typeof p.period==='string'&&Object.hasOwn(periodDays,p.period),'请指定 npm 包和 last-day、last-week 或 last-month。')
+   args={package:p.package,period:p.period}
+   identities.push(p.package)
+   ranges.add(p.period)
+  }else if(source==='usgs-earthquakes'){
+   check(only(p,['limit','minMagnitude'])&&positive(p.limit)&&p.limit<=100&&Number.isFinite(p.minMagnitude)&&
+    p.minMagnitude>=-2&&p.minMagnitude<=10,'请指定震级下限和最多 100 个事件。')
+   args={minMagnitude:p.minMagnitude,limit:p.limit}
+   identities.push(source)
+  }else{
+   check(only(p,['lat','lon','limit'])&&coordinate(p.lat,90)&&coordinate(p.lon,180)&&positive(p.limit)&&p.limit>=2&&p.limit<=48,
+    '预报需要逐项核实经纬度（最多四位小数）和连续 2–48 小时的窗口。')
+   args={lat:p.lat,lon:p.lon,limit:p.limit}
+   identities.push(p.lat+','+p.lon)
+   ranges.add(p.limit)
+  }
+  return {source,parameters_json:JSON.stringify(args)}
+ })
+ check(unique(identities)&&ranges.size<=1,'同一对比不能重复对象或混用统计窗口。')
+ return {profile,requests,intervalMinutes,...(config.locations?{locations:config.locations.slice()}:{}),...(zoned?{timeZone}:{})}
+}
+
+const validCount=n=>Number.isSafeInteger(n)&&n>=0
+const column=(field,name,unit='')=>({field,name,unit})
+const missing='来源未提供'
+const axis=(fields,extra)=>({version:1,fields,...extra})
+
+function repositories(samples,ids,stamp){
+ check(Array.isArray(ids)&&ids.length===samples.length&&ids.every(positive)&&unique(ids),'多个地址指向同一仓库或缺少仓库编号。')
+ const links=[],sources=[],rows=[]
+ for(const [i,{p,r}] of samples.entries()){
+  const a=r.records[0]
+  check(r.sourceUrl==='https://api.github.com/repos/'+p.repo&&r.records.length===1&&a&&repoName(a.name)&&a.repositoryId===ids[i]&&
+    a.url==='https://github.com/'+a.name&&[a.stars,a.forks,a.openIssues].every(validCount)&&
+    (a.pushedAt==null||isoTime(a.pushedAt))&&isoTime(a.time),'GitHub 地址、仓库编号、时间或计数未通过核实。')
+  links.push(a.url)
+  const renamed=a.name.toLowerCase()!==p.repo.toLowerCase()
+  sources.push({label:renamed?p.repo+' → '+a.name:a.name,url:r.sourceUrl})
+  rows.push([a.name,a.stars,a.forks,a.pushedAt?.replace('T',' ')??missing,a.license||'未标注',a.language||missing,a.openIssues,
+   a.description||'仓库未填写简介',a.time.replace('T',' '),String(ids[i])])
+ }
+ return {asOf:'GitHub · '+stamp+' UTC 获取',sources,rowLinks:links,rows,
+  columns:['仓库','Stars','Forks','最后推送（UTC）','许可证标识','主要语言','开放项（含 PR）','简介','仓库更新（UTC）','仓库编号'],
+  note:'Stars、Forks 为获取时的计数。最后推送与仓库更新时间分开列示，许可证取自仓库的 SPDX 标识。开放项包含拉取请求。',
+  exploration:axis([column(1,'Stars'),column(2,'Forks'),column(6,'开放项（含 PR）')],{
+   identity:9,detail:[3,4,5],description:7,link:'原仓库',order:'high'
+  })}
+}
+
+function packages(samples){
+ const intervals=new Set(),sources=[],rows=[]
+ for(const {p,r} of samples){
+  const a=r.records[0]
+  check(r.records.length===1&&a?.package===p.package&&r.sourceUrl==='https://api.npmjs.org/downloads/point/'+p.period+'/'+encodeURIComponent(p.package)&&
+   validCount(a.downloads)&&isoDate(a.start)&&isoDate(a.end)&&r.dataTime===a.end&&a.end<=r.receivedAt.slice(0,10)&&
+   seconds(a.end)-seconds(a.start)===(periodDays[p.period]-1)*86400000,'npm 返回的包名、统计窗口或下载计数与请求不符。')
+  intervals.add(a.start+' 至 '+a.end)
+  sources.push({label:'npm · '+a.package,url:r.sourceUrl})
+  rows.push([a.package,a.downloads,a.start,a.end])
+ }
+ check(intervals.size===1,'不同包的有效统计日期还没有对齐，本次不计算差距。')
+ return {sources,rows,columns:['包名','下载量（次）','统计开始','统计结束'],
+  asOf:[...intervals][0]+' · UTC',
+  note:'npm 最近 '+periodDays[samples[0].p.period]+' 个已有统计的日期，包含首尾日。下载次数不代表独立用户数，也可能包括自动化下载。',
+  exploration:axis([column(1,'下载量','次')],{identity:0,detail:[],order:'high',through:rows[0][3]})}
+}
+
+function earthquakes({p,r},local){
+ const {start,end}=r.coverage??{},zone=local?'北京时间':'UTC'
+ const query=new URL(r.sourceUrl)
+ const args={format:'geojson',starttime:start,endtime:end,minmagnitude:p.minMagnitude,limit:p.limit,orderby:'time'}
+ check(query.origin==='https://earthquake.usgs.gov'&&query.pathname==='/fdsnws/event/1/query'&&
+  isoTime(start)&&isoTime(end)&&seconds(end)-seconds(start)===86400000&&r.records.length<=p.limit&&
+  seconds(end)<=seconds(r.receivedAt)&&Object.entries(args).every(([k,v])=>query.searchParams.get(k)===String(v))&&
+  query.searchParams.size===Object.keys(args).length&&r.units?.depth==='km','USGS 事件窗口或过滤条件无法核实。')
+ const links=[],rows=[],ids=[]
+ let prev=seconds(end)
+ for(const a of r.records){
+  check(clean(a?.id,80)&&/^[a-z\d_-]+$/iu.test(a.id)&&a.url==='https://earthquake.usgs.gov/earthquakes/eventpage/'+a.id&&
+   isoTime(a.time)&&seconds(a.time)>=seconds(start)&&seconds(a.time)<=prev&&Number.isFinite(a.magnitude)&&a.magnitude>=p.minMagnitude&&
+   (a.depth===null||Number.isFinite(a.depth))&&Number.isFinite(a.latitude)&&Math.abs(a.latitude)<=90&&
+   Number.isFinite(a.longitude)&&Math.abs(a.longitude)<=180,'USGS 原始记录含无法核对的事件或位置。')
+  prev=seconds(a.time)
+  links.push(a.url)
+  ids.push(a.id)
+  rows.push([a.place||a.id,a.magnitude,a.depth??'缺测',dateTime(a.time,local)+a.time.slice(16,19),a.latitude,a.longitude,a.id,a.time])
+ }
+ check(unique(ids),'USGS 返回了重复的事件编号。')
+ const scope='近 24 小时 · 震级 ≥ '+p.minMagnitude
+ return {rows,rowLinks:links,columns:['位置','震级','深度（km）','发生时间（'+zone+'）','纬度（°）','经度（°）','事件编号','原始时间（UTC）'],
+  asOf:scope+' · 截至 '+dateTime(end,local)+' '+zone,
+  note:'USGS · '+dateTime(start,local)+' 至 '+dateTime(end,local)+'（'+zone+'），按发生时间倒序，最多 '+p.limit+
+   ' 条。分布仅覆盖返回的记录，震级类型以各事件页为准，初测值可能修订。',
+  sources:[{label:'USGS · 最近 24 小时查询',url:r.sourceUrl}],
+  exploration:axis([column(1,'震级'),column(2,'深度','km')],{identity:6,detail:[3,4,5],eventTime:3,link:'原始事件',order:'high',windowEnd:end,
+   ...(!rows.length?{emptyResult:'USGS 该时间范围内没有符合条件的事件'}:{})})}
+}
+
+function hourlyForecast(samples,locations,local){
+ const {limit}=samples[0].p
+ const names=locations??samples.map(({p})=>p.lat+', '+p.lon)
+ const zone=local?'北京时间':'UTC'
+ const issue=[],sources=[],columns=['预报有效时间（'+zone+'）'],timeline=[]
+ const published=[]
+ for(const [i,{r,p}] of samples.entries()){
+  const url='https://api.met.no/weatherapi/locationforecast/2.0/compact?lat='+p.lat.toFixed(4)+'&lon='+p.lon.toFixed(4)
+  check(r.sourceUrl===url&&r.units?.air_temperature==='celsius'&&r.units?.wind_speed==='m/s'&&isoTime(r.dataTime)&&
+    r.records.length===limit&&seconds(r.dataTime)<=seconds(r.receivedAt),'未取得 MET Norway 对应位置、单位或发布时间的完整预报。')
+  issue.push(names[i]+' '+dateTime(r.dataTime,local))
+  published.push(r.dataTime)
+  sources.push({label:'MET Norway · '+names[i]+' ('+p.lat+', '+p.lon+')',url})
+  columns.push(names[i]+' 气温（°C）',names[i]+' 风速（m/s）')
+  const at=r.windowAt??r.receivedAt
+  check(isoTime(at)&&seconds(at)>=seconds(r.receivedAt),'无法核对预报窗口。')
+  r.records.forEach((a,j)=>{
+   const t=seconds(a?.time)
+   check(isoTime(a?.time)&&t%3600000===0&&Number.isFinite(a.air_temperature)&&Number.isFinite(a.wind_speed)&&a.wind_speed>=0&&
+      (!j?t>=seconds(at)&&t<seconds(at)+3600000:t===seconds(r.records[j-1].time)+3600000),
+     '请求的逐小时预报存在缺项或时距变化，不能插值补齐。')
+   if(!i)timeline.push([dateTime(a.time,local)])
+   check(timeline[j][0]===dateTime(a.time,local),'不同地点的预报有效时刻还未对齐，请稍后更新。')
+   timeline[j].push(a.air_temperature,a.wind_speed)
+  })
+ }
+ sources.push({label:'CC BY 4.0',url:'https://creativecommons.org/licenses/by/4.0/'})
+ return {columns,rows:timeline,sources,
+  asOf:'发布（'+zone+'） · '+(new Set(published).size===1?dateTime(published[0],local):issue.join('；')),
+  note:'数据来自 MET Norway（CC BY 4.0）。按'+zone+'转换时间并对齐连续 '+limit+' 个逐小时预报值。表内时间为预报有效时间，非实测。',
+  exploration:axis([{name:'气温',unit:'°C',fields:names.map((_,i)=>2*i+1)},{name:'风速',unit:'m/s',fields:names.map((_,i)=>2*i+2)}],
+    {labels:names,clock:0,zone,published})}
+}
+
+export function measurementProjection(panel,settings,responses){
+ const repositoryIds=settings.profile==='github-repositories'?responses.map(r=>r.records[0]?.repositoryId):undefined
+ const mapping={version:1,type:panel.type,variant:'table',title:panel.title,
+  observedWorkbench:{kind:'measurements',settings,...(repositoryIds?{repositoryIds}:{})}}
+ const keyed=Object.fromEntries(responses.map((v,i)=>['q'+i,v]))
+ return {mapping,data:measurementRows(mapping,keyed)}
+}
+
+export function measurementRows(mapping,results){
+ const {settings,repositoryIds}=mapping.observedWorkbench
+ const {profile,requests,timeZone,locations}=measurementPanel(settings)
+ check(mapping.type==='market'&&mapping.variant==='table'&&object(results)&&Object.keys(results).length===requests.length,
+  '数据列与查询数量不匹配。')
+ const samples=requests.map(({source,parameters_json},i)=>{
+  const r=results['q'+i]
+  check(r?.sourceId===source&&isoTime(r.receivedAt)&&Array.isArray(r.records)&&r.records.length<=100&&
+   (r.records.length||source==='usgs-earthquakes'&&r.quality==='empty-result'),'未取得该来源的完整查询结果。')
+  return {r,p:JSON.parse(parameters_json)}
+ })
+ const received=samples.map(({r})=>r.receivedAt).sort(),local=timeZone==='Asia/Shanghai'
+ const first=dateTime(received[0]),last=dateTime(received.at(-1))
+ const view=profile==='github-repositories'?repositories(samples,repositoryIds,first===last?last:first+' 至 '+last):
+  profile==='npm-downloads'?packages(samples):profile==='usgs-earthquakes'?earthquakes(samples[0],local):
+  hourlyForecast(samples,locations,local)
+ return {version:1,type:'market',variant:'table',title:mapping.title,...view}
+}
+
+// Pin identity across renames; avoid moving on-screen windows backwards
+// when a cache or provider returns an older edition.
+export function assertObservationProgress(prior,next){
+ const a=prior.exploration,b=next.exploration
+ if(!a||!b)return
+ if(b.published&&a.published)
+  check(b.published.length===a.published.length&&b.published.every((t,i)=>seconds(t)>=seconds(a.published[i]))&&next.rows[0][0]>=prior.rows[0][0],
+   '本次发布或有效时刻较早，已保留较新的预报。')
+ if(b.windowEnd&&a.windowEnd)
+  check(seconds(b.windowEnd)>=seconds(a.windowEnd),'本次查询窗口较早，已保留较新的记录。')
+ if(b.through&&a.through)check(b.through>=a.through,'统计截止日早于上次，已保留较新的统计。')
+}
