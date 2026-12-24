@@ -11,7 +11,7 @@ import { completedViewGuard, unfinishedViewGuard, pairedInspection,clearInCurren
 import { countedViewSearch } from '../src/main/quick-command/interface-query'
 import { sameSpokenViewCommand } from '../src/main/quick-command/interface-choice'
 import { shellFacts, shellChanges } from '../src/main/quick-command/interface-shell'
-import { pairedPanel } from '../src/main/quick-command/interface-series'
+import { fixedSidebars, pairedPanel } from '../src/main/quick-command/interface-series'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import { interfaceCandidate, interfacePlan, interfaceVeto } from '../src/main/quick-command/interface-intent'
 import { CommandExecution } from '../src/main/quick-command/execution'
@@ -3114,6 +3114,29 @@ it('requires a complete action before a single disputed sidebar ending',()=>{
   for(const extra of ['然后打开文件','来着','，算了','以后','？'])
     expect(pairedPanel(words+extra,heard+extra)).toBeUndefined()
   expect(pairedPanel(heard,heard)).toBeUndefined()
+})
+
+it('applies urgency to both named sidebars only when both instructions are complete',()=>{
+  for (const [text,first,open,other] of [
+    ['麻烦你立刻把右边栏打开，左侧边栏赶紧收起！','right',true,false],
+    ['你快把左侧栏和右侧栏一并折叠一下。','left',false,false],
+    ['现在马上把右侧边栏跟左侧栏都展开吧','right',true,true],
+    ['赶紧帮我把左边边栏展开，再把右边栏马上收起来','left',true,false],
+    ['快点将左右两侧的面板都打开','left',true,true],
+    ['现在把左侧栏与右侧栏一并收起来吧','left',false,false],
+    ['劳驾，替我把左右两侧的侧边栏都展开','left',true,true],
+  ] as const) {
+    expect(fixedSidebars(text),text).toBe(true)
+    expect(interfacePlan(text,snapshot()).steps,text).toEqual([
+      {go:{kind:'panel',panel:first,open}},
+      {go:{kind:'panel',panel:first==='left'?'right':'left',open:other}},
+    ])
+  }
+  const phrase='你赶紧把左侧栏和右侧栏一起展开'
+  for(const text of ['赶紧把右侧栏打开左侧栏','右侧栏立刻折叠左侧栏别收','赶紧把右侧栏展开，右侧栏马上收起来',
+    '赶紧把左侧栏和底部面板都收起来','你快把左侧栏的文字和右侧栏都展开','有人说'+phrase,'如果'+phrase,
+    '先别'+phrase,phrase+'了吗',phrase+'？',phrase+'又收起来了',phrase+'然后发送',phrase+'到屏幕外',
+    phrase+'，不对',phrase+'，我在念原话'])expect(fixedSidebars(text),text).toBe(false)
 })
 
 it('requires two matching, fully parsed panel commands and preflights every target', async () => {

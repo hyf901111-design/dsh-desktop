@@ -114,7 +114,7 @@ function panelList(raw: string): Control[] | undefined {
   const subject = text.slice(0, tail.index)
   const open = tail[1]!.startsWith('展开') || tail[1] === '打开'
   const edges: Edge[] = []
-  if (/^(?:左右)?两[侧边](?:的)?(?:边栏|栏|面板|侧栏)?$/u.test(subject)) edges.push('left', 'right')
+  if (/^(?:左右)?两[侧边](?:的)?(?:侧?边栏|栏|面板|侧栏)?$/u.test(subject)) edges.push('left', 'right')
   else {
     const parts = subject.split(/还有|以及|跟|和|与|、|，|,/u)
     if (parts.length < 2 || parts.length > 3) return
@@ -128,15 +128,32 @@ function panelList(raw: string): Control[] | undefined {
   return edges.map((panel) => ({ kind: 'panel', panel, open }))
 }
 
+function bothSides(controls: Control[] | undefined) {
+  return controls?.length === 2 &&
+    controls.some(c => c.kind === 'panel' && c.panel === 'left') &&
+    controls.some(c => c.kind === 'panel' && c.panel === 'right')
+}
+
+// A request may start with an address or put urgency after a noun. Only
+// let it qualify two explicit opposite edges. Keep every other clause,
+// including a withdrawal, a location or an unfinished second action.
+function addressedSidebars(raw: string) {
+  if (raw.length > 60 || !/两[侧边]|左.*右|右.*左/u.test(raw) || /[\r\n?？了]/u.test(raw)) return
+  const text = raw.replace(/\s+/gu, '')
+  const body = text
+    .replace(/^(?:(?:请你?|麻烦你?|劳驾|现在|顺手|你?(?:帮我|替我|给我|赶紧|快点?|马上|立刻))[，,]?){1,5}/u,'')
+    .replace(/([左右](?:侧边?|边边?)栏)(?:马上|立刻|赶紧)(?=收起|折叠|展开|打开|显示|隐藏)/gu,'$1')
+  if (body === text) return
+  const controls = shellChanges(body) ?? panelList(body)
+  if (bothSides(controls)) return controls
+}
+
 // Eligibility only. Use the two exhaustive local grammars, never the
 // general navigation fallback or a model. The ordinary interface planner
 // still has to resolve both settings against the current window.
 export function fixedSidebars(raw: string): boolean {
   if (raw.length > 60 || !/栏|侧屏|面板/u.test(raw) || /[\r\n?？了]|来着|会话|最近|恢复/u.test(raw)) return false
-  const controls = shellChanges(raw) ?? panelList(raw)
-  return controls?.length === 2 &&
-    controls.some(c => c.kind === 'panel' && c.panel === 'left') &&
-    controls.some(c => c.kind === 'panel' && c.panel === 'right')
+  return bothSides(shellChanges(raw) ?? panelList(raw) ?? addressedSidebars(raw))
 }
 
 // A goal such as a less crowded workspace supplies no assignment.
@@ -186,7 +203,7 @@ export function shellSequence(text: string) {
   if (/要是|哪|还是|或者|好像|上次|有人|确认|请问|是不是|是否|只读|查看|先看|看一下|告诉|[?？吗呢]/u.test(head)) return
   const layouts = displaySeries(head)
   if (layouts && !layouts.length) return { targets: [], report: '', conflicts: true }
-  const parsed = shellChanges(head)
+  const parsed = shellChanges(head) ?? addressedSidebars(head)
   // Never reduce an unresolved “显示在…” location to a single
   // visibility toggle in the general navigation fallback.
   if (!parsed && panelLocation(head)) return { targets: [], report: '', conflicts: true }
