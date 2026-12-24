@@ -1679,7 +1679,19 @@ describe('Siren choice corroboration', () => {
     const double=column+'一栏不'
     const second='点经验记忆不对选中', repeated=second+'中文', restored=second+'文件资料'
     const letters=['M','MC','MCP MC','MCP MCP那','MCP MCP那个','MCP那个','MCP那个标','MCP那个标签'].map(s=>action+s)
+    const clause='选文件资料不对点一下', switched=clause+'经验记忆那个标签'
+    const merged=['选文','选文文件','选文件','选文件资料',clause,clause.slice(0,-1),clause+'一']
+    const reversed='请点经验记忆说错了选一下文件资料'
     for (const [mode,series,witness,final,other,expected] of [
+      ['knowledge',[...merged,switched],switched.slice(0,-1),switched,switched,'点击经验记忆标签'],
+      ['knowledge',['请点经','请点经经验','请点经验',reversed],reversed,reversed,reversed,'点击文件资料标签'],
+      ['knowledge',['请点经','请点经经验','请点经验'],reversed,reversed,reversed,''],
+      ['knowledge',['选文','选文文件',reversed],reversed,reversed,reversed,''],
+      ['knowledge',[...merged,clause+'别动',switched],switched,switched,switched,''],
+      ['knowledge',[...merged,clause+'文件',switched],switched,switched,switched,''],
+      ['knowledge',[...merged,switched],switched,switched,switched.replace('一下','一下一'),''],
+      ['knowledge',[...merged,switched],switched,switched.replace('文件','文文件'),switched,''],
+      ['knowledge',[...merged,switched],switched,switched,switched.replace('不对',''),''],
       ['integrations',['帮我先','帮我点','帮我先点',lead],lead,lead,lead,'点击应用标签'],
       ['integrations',['帮我先','帮我点'],lead,lead,lead,''],
       ['integrations',['帮我先','帮我点','帮我选',lead],lead,lead,lead,''],

@@ -301,6 +301,7 @@ export function mergedStatusPrefix(part: string) {
 // public name. This supplies a constraint only. A later preview must
 // restore that entire label before the two finals can be checked.
 const selecting = new RegExp(lead + '选中$', 'u')
+const choiceStart = new RegExp(lead + selectVerb + '$', 'u')
 // A four-character option can straddle a repeated clause boundary
 // (…的是…是…). Hold it only if every heard syllable belongs to a
 // single replacement on the rejected selector. Never fill in a final.
@@ -312,6 +313,11 @@ function repeatedPreference(part: string) {
   return choiceRevision(overlap[1]! + names[0]!)?.words
 }
 export function overlappingRevision(part: string, previous: string) {
+  // While the second action is still arriving, 一下 may roll back to 一.
+  // Retain the whole verb as a constraint. Only a later preview can
+  // restore it, and only the two full readings supply a new target.
+  if (previous === part + '下' && previous.endsWith('一下') && /不对|说错了|口误/u.test(previous) &&
+      [...labels.keys()].some(label => choiceRevision(previous + label))) return previous
   if (/^(?:先)?(?:别|不要)[点选]$/u.test(previous) && previous.slice(0,-1) === part) return previous
   if (/^(?:帮我|给我|替我|请你?)先$/u.test(previous) && /^[点选]$/u.test(part.slice(-1)) &&
       previous.slice(0,-1) === part.slice(0,-1)) return previous + part.slice(-1)
@@ -330,14 +336,19 @@ export function overlappingRevision(part: string, previous: string) {
   // restart. Hold only that unfinished syllable. An actual 暂停,
   // 停 or 暂时 must remain in the prefix and veto any later removal.
   if (/^(?:先)?(?:别|不要)(?:点[击按]?|选[择中]?)(?:一下)?已暂停暂$/u.test(part)) return part.slice(0,-1)
-  if (part.length > 64 || !/别|不|说[错反]了|口误/u.test(part) || !/(\p{Script=Han})\1.{1,3}$/u.test(part)) return
+  if (part.length > 64 || !/(\p{Script=Han})\1.{1,3}$/u.test(part)) return
+  const correction = /别|不|说[错反]了|口误/u.test(part)
   let held: string | undefined
   for (const label of labels.keys()) {
     if (label.length < 3) continue
     for (let n = label.length; n >= 2; n--) {
       if (!part.endsWith(label[0]! + label.slice(0, n))) continue
-      const expected = part.slice(0, -n - 1) + label
-      if (!choiceRevision(expected)) continue
+      const head = part.slice(0, -n - 1)
+      const expected = head + label
+      // The *first* name can also restart (文文件…). Only a four-
+      // character public noun has two unambiguous leading syllables.
+      // Do not infer a status from 已, or remove a spoken stop.
+      if (correction ? !choiceRevision(expected) : label.length !== 4 || !choiceStart.test(head)) continue
       if (held && held !== expected) return
       held = expected
     }
