@@ -946,6 +946,40 @@ describe('Siren choice corroboration', () => {
     }finally{f.panel.dispose();vi.useRealTimers()}
   })
 
+  it.each(['defer','withdraw','later','next'])('revokes only an outstanding pane result during a measured pause (%s)',async scenario=>{
+    const text='收起一下左边栏'
+    const {f,reader,control,run,editor}=pairedCapture(async()=>text)
+    try{
+      startPhrase(f,text)
+      const first=f.turns[0]!
+      first.receive({type:'partial',text})
+      f.emit({type:'command-end',commandPcm:Buffer.alloc(3200,2)})
+      await vi.waitFor(()=>expect(first.finished).toBe(true))
+      vi.useFakeTimers()
+      f.emit({type:'state',state:'transcribing'})
+      f.emit({type:'utterance',text,continuationMs:210})
+      await vi.advanceTimersByTimeAsync(120)
+      expect(reader.decode).toHaveBeenCalledOnce()
+      expect(control).not.toHaveBeenCalled()
+      if(scenario==='withdraw'||scenario==='next'){
+        f.emit({type:'command-lead'})
+        await vi.advanceTimersByTimeAsync(112)
+        f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200)})
+        await vi.advanceTimersByTimeAsync(427)
+        f.emit({type:'partial',text:scenario==='withdraw'?'算':'打开'})
+        await vi.advanceTimersByTimeAsync(260)
+        if(scenario==='withdraw'){
+          expect(control).not.toHaveBeenCalled()
+          f.emit({type:'partial',text:'算了别做了'})
+        }
+      }
+      await vi.advanceTimersByTimeAsync(941)
+      if(scenario==='later')f.emit({type:'partial',text:'算了别做了'})
+      expect(control).toHaveBeenCalledTimes(scenario==='withdraw'?0:1)
+      for(const op of [run,editor,f.run])expect(op).not.toHaveBeenCalled()
+    }finally{f.panel.dispose();vi.useRealTimers()}
+  })
+
   it('checks reader health on the next audio even if a hosted spare already exists', async () => {
     const text = '打开表格'
     const { f, reader, control, say } = pairedCapture(async () => text)

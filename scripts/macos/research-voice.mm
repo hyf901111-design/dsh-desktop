@@ -1947,12 +1947,16 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     // Credit both measured silence and time spent waiting for the final.
     // This hint cannot extend the recognition deadline or enable a route.
     if (!conflict && !session.caution && session->segmentSpan > 0 && (ClosedNavigation(text) || RailNavigation(text))) {
-      const double cadence = session->segmentSpan / std::max<NSUInteger>(1, ClauseWords(text).length);
-      // 先 can explicitly introduce a second clause even at a fast
-      // cadence. Cover a pause and the first hardware callback. Both
-      // branches still share the same 360 ms cap after the final.
-      const bool first = [text containsString:@"先"];
-      const double budget = first ? .76 : (cadence >= .17 ? std::min(.68, 2.7 * cadence) : 0);
+      NSString *clause = ClauseWords(text);
+      const double cadence = session->segmentSpan / std::max<NSUInteger>(1, clause.length);
+      // A pane can close before the first frames of a withdrawal arrive.
+      // A short first verb is a poor predictor of this pause. Give a single
+      // pane the measured-silence budget including the next audio callback.
+      // A page named in the left rail is still ordinary page navigation.
+      const bool first = [clause containsString:@"先"];
+      const bool pane = ([clause containsString:@"栏"] || [clause containsString:@"右侧屏"] ||
+                         [clause containsString:@"底部面板"]) && ClosedNavigation(text);
+      const double budget = first ? .76 : pane ? .72 : (cadence >= .17 ? std::min(.68, 2.7 * cadence) : 0);
       const double rest = budget - (Now() - session->segmentVoiceEnd);
       if (rest > 0)
         event.continuationMs = static_cast<unsigned>(1000 * std::min(.36, rest));
