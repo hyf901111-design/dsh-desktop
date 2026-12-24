@@ -810,6 +810,14 @@ test('a named speaker in either transcript keeps a quoted client request inert',
   }
 })
 
+test('keeps first-person examples off the control path even when speech drops the introduction',()=>{
+  for(const intro of ['我只是在读这句话','嗯，我只是念一下这句','我现在举个例子','我是在读个例子']){
+    assert.equal(native.__testConflict(intro+'，打开知识库','打开知识库'),true,intro)
+  }
+  for(const text of ['请在输入框里输入我现在举个例子','在输入框里填写我只是在读这句话'])
+    assert.equal(native.__testConflict(text,text),false,text)
+})
+
 test('keeps a scoped tab restriction only for a corroborated literal prefix',()=>{
   const head='换右侧的知识库叶签，别打开整个知'
   const full='换右侧的知识库页签，别打开整个知识库应用。'
@@ -1570,6 +1578,58 @@ test('keeps a short pause inside a slow list journey without delaying ordinary f
     await flush()
     assert.deepEqual(events.filter(e=>e.requestId===id && e.type==='utterance').map(e=>e.text),[final])
     native.cancel(id)
+  }
+})
+
+test('keeps a short introduction or recent undo with its continuation without delaying a complete command',async()=>{
+  const audio = ms => native.__testCommandAudio(16000,
+    Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.17*Math.sin(i*.33)).buffer))
+  const pause = ms => native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
+  for(const [i,[head,ms,full,blocked]] of [
+    ['我只是在念这句话',740,'我只是在念这句话，打开笔记',true],
+    ['先别动，我现在读个例子',720,'先别动，我现在读个例子，切到工作首页',true],
+    ['我看看',580,'我看看，查一下南区的库存',false],
+    ['我正看着表格呢',580,'我正看着表格呢，把南区的销量改成56',false],
+    // A complete status question still goes to the read-only path.
+    ['问一下',590,'问一下，现在选的是哪个标签？',false],
+    ['请把刚才改的撤了',620,'请把刚才改的撤了，恢复原状',false],
+    ['看板上刚才改的最后一处帮我撤',610,'看板上刚才改的最后一处帮我撤回，先别操作',true],
+    ['刚才最后修改的那处给我撤掉',600,'刚才最后修改的那处给我撤掉，其他地方都照旧',false],
+    // An unqualified final 撤回 retains the native cancellation veto.
+    ['把刚刚改的撤回',610,null,true],
+    ['把刚刚改的撤了',610,null,false],
+    ['我现在举个例子',780,null,true],
+    ['把刚刚改的撤了，其他都不变',490,'',false],
+    ['帮我把当前卡片高度设为220像素',490,null,false],
+    ['帮我把当前卡片高度设为220像素吧',490,'',false],
+    ['把刚才做的那一步撤掉，恢复原样',480,'',false],
+    ['把刚刚改的撤回，其他都不变',490,'',true],
+    ['把刚才做的那一步撤回，恢复原样',480,'',true],
+    ['打开笔记',450,'',false],
+  ].entries()){
+    const id='command-cloud-recent-undo-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    try{
+      audio(1990)
+      native.__testResult(id,head,false,false)
+      pause(ms)
+      native.__testTick(id,1.99+ms/1000,ms/1000,true,0)
+      await flush()
+      const ends=()=>events.filter(e=>e.requestId===id&&['command-end','command-reset','utterance'].includes(e.type))
+      if (full!==''){
+        assert.equal(ends().length,0,head)
+        if(full){
+          audio(740)
+          native.__testResult(id,full,false,false)
+        }
+        pause(920)
+        native.__testTick(id,2.91+ms/1000+(full ? .74 : 0),.92,true,0)
+        await flush()
+      }
+      assert.deepEqual(ends().map(e=>e.type),[blocked?'command-reset':'command-end'],full||head)
+      if(blocked)assert.equal(ends()[0].witness,full||head)
+    }finally{native.cancel(id)}
   }
 })
 

@@ -17,6 +17,16 @@ it('vetoes an attributed instruction with a time or recipient, keeping dictation
     '在列表里搜复述课文','查看昨天的任务列表']) expect(withdrawnRequest(words),words).toBe(false)
 })
 
+it('retains first-person example introductions before hearing a valid command',()=>{
+  for (const prefix of ['我现在举个例子','我只是在读这句话','我现在读个例子','我就是念一下这句','嗯，我是在举个例子']) {
+    const quote=prefix+'，打开知识库'
+    expect(withdrawnRequest(quote),quote).toBe(true)
+    expect(withdrawnRequest('在输入框里填写'+quote)).toBe(false)
+  }
+  for (const actual of ['读这句话','打开知识库','在列表里搜读个例子','搜索我现在举个例子'])
+    expect(withdrawnRequest(actual)).toBe(false)
+})
+
 it('recognizes a bounded sheet undo while continuing to honor retractions of longer commands',()=>{
   const gate=new VoiceIntent()
   const sheet=(text:string)=>workAdmission(text,'spreadsheet')

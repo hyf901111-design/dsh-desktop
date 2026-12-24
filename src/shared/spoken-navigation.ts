@@ -24,7 +24,9 @@ export function retractedAction(text: string) {
 // name or a quotation embedded in a dictated message.
 export const reportedSpeaker = /^(?:同事|朋友|有人|别人|对方|[他她]们?)(?:刚才|刚刚?|之前|当时|那时候|那会儿?|昨天|上午|上次|曾经|原来)?(?:也|还|又|特意)?(?:(?:跟|对)[我你他她]们?)?(?:说|讲|让|叫|建议|提到|提议|要求)(?:的是|过|要|我|你)?/u
 export function reportedAfterthought(text:string) {
-  return /我(?:只|就)?是(?:在)?(?:复述|转述|引用)/u.test(text.split(/输入(?!框)|填写|键入|填入|粘贴/u,1)[0]!)
+  const speech = text.split(/输入(?!框)|填写|键入|填入|粘贴/u,1)[0]!
+  return /我(?:只|就)?是(?:在)?(?:复述|转述|引用)/u.test(speech) ||
+    /^(?:啊|哎|嗯|那个|对了){0,3}(?:先?(?:别动|别操作|不要执行|不用操作))?我(?:现在|(?:只|就)?是[在再]?|先|在)?(?:(?:读|念)(?:一下)?(?:这句(?:话)?|那句(?:话)?|一?个例子)|举一?个例子)/u.test(speech)
 }
 
 // Recognize changes of mind before either a shortcut or the desktop fallback.

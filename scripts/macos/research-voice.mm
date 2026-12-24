@@ -199,6 +199,19 @@ static bool CanvasObservationCandidate(NSString *intent) {
 
 static NSUInteger SelectorLength(NSString *words);
 
+// A first-person reading or example announces a quote. A later ASR
+// revision may delete that lead-in and leave only the quoted command.
+// Keep the form bounded to the start of the turn, outside dictation.
+static bool ExampleLead(NSString *compact, bool only) {
+  if (![compact containsString:@"我"]) return false;
+  static NSRegularExpression *const lead = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:啊|哎|嗯|那个|对了){0,3}(?:先?(?:别动|别操作|不要执行|不用操作))?"
+       "我(?:现在|(?:只|就)?是[在再]?|先|在)?(?:(?:读|念)(?:一下)?(?:这句(?:话)?|那句(?:话)?|一?个例子)|举一?个例子)"
+      options:0 error:nil];
+  NSTextCheckingResult *hit = [lead firstMatchInString:compact options:0 range:NSMakeRange(0, compact.length)];
+  return hit && (!only || hit.range.length == compact.length);
+}
+
 static bool CommandCaution(NSString *words) {
   if (!words.length) return false;
   // On-device recognition may put whitespace between a modal and its
@@ -211,7 +224,7 @@ static bool CommandCaution(NSString *words) {
       withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0, words.length)];
   intent = [intent stringByReplacingOccurrencesOfString:@"[，,。！？!?、；;]" withString:@""
       options:NSRegularExpressionSearch range:NSMakeRange(0, intent.length)];
-  if (PendingObjection(words)) return true;
+  if (PendingObjection(words) || ExampleLead(intent, false)) return true;
   // A time or an indirect object can separate the speaker from 说.
   // Keep the attribution on the device even if a later update drops it.
   if ([intent rangeOfString:
@@ -711,6 +724,19 @@ static double SelectorGrace(NSString *words, double span) {
 // Neither pattern supplies text or releases a vetoed recording.
 static bool HesitantCommand(NSString *words) {
   if (words.length < 2 || words.length > 42) return false;
+  // Keep the subject and any protection of earlier edits in this turn.
+  // An aside without an object is not a separate command. A full undo
+  // with its qualification has no extra wait.
+  if ([words containsString:@"撤"] || [words containsString:@"看"] || [words containsString:@"问"]) {
+    static NSRegularExpression *const aside = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:(?:[嗯哎哦啊])?(?:那|让我|请|先|我先?)?(?:想)?(?:问一下|问下|看看|看一下|正?在?看着(?:这张)?表格?呢?)|"
+       "(?:[嗯诶哎嘿哦])?(?:请你?|帮我|给我|麻烦你?|替我|赶紧|快点?|马上|只|就|把|将){0,5}"
+       "(?:在?(?:看板|画布|画板)[上里中]?)?(?:刚才|刚刚|上一步|刚)"
+       "[^撤别不等]{1,19}撤(?:了|销掉?|掉|回(?:来)?)?)$"
+      options:0 error:nil];
+    NSString *s = ClauseWords(words);
+    if ([aside firstMatchInString:s options:0 range:NSMakeRange(0,s.length)]) return true;
+  }
   // The recognizer may lag by the last verb or the last syllable of
   // 全部 when a list or pane request reaches a quiet interval. Limit
   // this to a single incomplete subject. A complete standalone filter
@@ -1902,6 +1928,8 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       const double silence = eligible ? clip.quiet() : 0;
       const double span = eligible ? (clip.last - clip.first) / clip.rate : 0;
       os_unfair_lock_unlock(&session->audioLock);
+      if (eligible && silence < .85 && clause.length <= 34 && [clause containsString:@"我"] &&
+          ExampleLead(ClauseWords(clause), true)) return;
       if (eligible && silence < .68 &&
           ((session.pauseAfterRewrite && clause.length) || HesitantCommand(clause) ||
            silence < ListLeadPause(clause, span, closedNavigation) || silence < SelectorGrace(clause, span))) return;
