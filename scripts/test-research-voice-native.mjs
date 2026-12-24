@@ -560,6 +560,48 @@ test('holds both labels of a spoken change of mind as a native veto until local 
   }
 })
 
+test('marks uninterrupted measured quiet only after the last sound and changes the mark on resumption',async()=>{
+  const id='command-cloud-quiet-anchor'
+  const tone = ms => native.__testCommandAudio(16000,
+    Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.16*Math.sin(i*.35)).buffer))
+  const silence = ms => native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  try {
+    tone(700)
+    native.__testResult(id,'点击已完成标签',false,false)
+    native.__testTick(id,.70,0,true,.18)
+    silence(120)
+    native.__testTick(id,.82,.12,true,0)
+    await flush()
+    const frames = () => events.filter(e=>e.requestId===id && e.type==='command-frame')
+    assert.equal(frames().length,2)
+    assert.ok(frames().every(frame=>frame.quietAfterSample===undefined))
+    silence(120)
+    native.__testTick(id,.94,.24,true,0)
+    await flush()
+    const anchor=frames().at(-1)?.quietAfterSample
+    assert.ok(Number.isSafeInteger(anchor) && anchor>0)
+    tone(260)
+    native.__testTick(id,1.20,0,true,.18)
+    await flush()
+    assert.equal(frames().at(-1)?.quietAfterSample,undefined)
+    native.__testResult(id,'点击已完成标签再看类型',false,false)
+    silence(240)
+    native.__testTick(id,1.44,.24,true,0)
+    await flush()
+    const next=frames().at(-1)?.quietAfterSample
+    assert.ok(next>anchor)
+    assert.equal(events.some(e=>e.requestId===id && e.type==='command-end'),false)
+    silence(800)
+    native.__testTick(id,2.24,1.04,true,0)
+    await flush()
+    const ended=events.filter(e=>e.requestId===id && e.type==='command-end')
+    assert.equal(ended.length,1)
+    assert.equal(ended[0].quietAfterSample,next)
+  } finally {native.cancel(id)}
+})
+
 test('delivers consecutive audio during speech and resets at a negation without flushing it', async()=>{
   const id='command-cloud-stream'
   native.start(id,'zh-CN')

@@ -74,6 +74,15 @@ struct CommandAudio {
   }
   // The unmetered part might already contain the next syllable.
   double quiet() const { return last ? (total-inFrame-last)/rate : 0; }
+  // An optional local decode can overlap measured silence. This value
+  // belongs to this utterance alone. Even a partly filled hardware frame
+  // with a new onset must invalidate the candidate before the final.
+  size_t quietAfterSample() const {
+    if (!eligible() || quiet() < .20) return 0;
+    const double soft = std::max(.00042, floor * 1.55);
+    if (frameSquares >= soft * soft * std::max<size_t>(inFrame, 1)) return 0;
+    return last;
+  }
   bool eligible() const {
     return last && voiced >= rate*.10 && total-first+rate*.32 < ring.size();
   }

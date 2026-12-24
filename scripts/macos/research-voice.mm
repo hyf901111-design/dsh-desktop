@@ -831,6 +831,7 @@ static bool ConflictingCommand(NSString *text, NSString *witness) {
 struct VoiceEvent {
   std::string type, requestID, state, text, code, message, witness, peer, reviewText;
   double level = 0;
+  size_t quietAfterSample = 0;
   bool clearSpeech = false;
   std::vector<int16_t> commandPcm;
 };
@@ -848,6 +849,11 @@ static void DeliverEvent(napi_env env, napi_value callback, void *, void *data) 
   if (napi_create_object(env, &object) != napi_ok) return;
   SetString(env, object, "type", event->type);
   if (!event->requestID.empty()) SetString(env, object, "requestId", event->requestID);
+  if (event->quietAfterSample) {
+    napi_value sample;
+    if (napi_create_double(env, event->quietAfterSample, &sample) == napi_ok)
+      napi_set_named_property(env, object, "quietAfterSample", sample);
+  }
   if (event->type == "state") SetString(env, object, "state", event->state);
   if (event->type == "partial" || event->type == "final" || event->type == "utterance") SetString(env, object, "text", event->text);
   if (!event->reviewText.empty()) SetString(env, object, "reviewText", event->reviewText);
@@ -1275,10 +1281,12 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 
 // Reuse the resampler for the whole utterance. Neither conversion nor N-API
 // calls belong on the audio tap. A failed frame invalidates the entire stream.
-- (void)commandFrame:(const std::vector<float>&)samples session:(SVVoiceSession *)session last:(BOOL)last {
+- (void)commandFrame:(const std::vector<float>&)samples session:(SVVoiceSession *)session
+                last:(BOOL)last quietAfterSample:(size_t)mark {
   if (session->streamFailed || (samples.empty() && !last)) return;
   VoiceEvent event;
   event.type = last ? "command-end" : "command-frame";
+  if (!session.caution) event.quietAfterSample = mark;
   if (last && session.caution) {
     // This is still a reset. Only the main process can validate a closed
     // client grammar against *both* on-device readings. Never finish a
@@ -1327,10 +1335,11 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   CommandAudio &clip = session->clip;
   os_unfair_lock_lock(&session->audioLock);
   const bool ready = clip.eligible() && clip.total-clip.beginning() >= session->streamed + clip.rate*.10;
+  const size_t mark = ready ? clip.quietAfterSample() : 0;
   auto samples = ready ? clip.clip(session->streamed) : std::vector<float>();
   os_unfair_lock_unlock(&session->audioLock);
   session->streamed += samples.size();
-  if (ready) [self commandFrame:samples session:session last:NO];
+  if (ready) [self commandFrame:samples session:session last:NO quietAfterSample:mark];
 }
 
 - (void)resetStream:(SVVoiceSession *)session {
@@ -1369,6 +1378,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   os_unfair_lock_lock(&session->audioLock);
   session.request = next;
   const bool eligible = collect && session->clip.eligible();
+  const size_t mark = eligible ? session->clip.quietAfterSample() : 0;
   if (eligible) samples = session->clip.clip(session->streamed);
   session->clip.reset();
   session->heardAudio.store(false);
@@ -1379,7 +1389,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   session.questionReview = review && eligible && !session->streamFailed && session.reviewPeer.length &&
       ([session.reviewPeer rangeOfString:@"[?？]\\s*$" options:NSRegularExpressionSearch].location != NSNotFound ||
        [session.transcript rangeOfString:@"[?？]\\s*$" options:NSRegularExpressionSearch].location != NSNotFound);
-  if (eligible) [self commandFrame:samples session:session last:YES];
+  if (eligible) [self commandFrame:samples session:session last:YES quietAfterSample:mark];
   session.reviewPeer = nil;
   if ((!eligible && session->streamed) || session->streamFailed) {
     VoiceEvent reset;
