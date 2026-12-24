@@ -2,12 +2,12 @@
 // synthetic prices are stored in this spec. Data is fetched for this configuration.
 import {financialIndexCatalog} from './financial-index-catalog.js'
 import {validFuturesDirectory} from './futures-directory.js'
-import {financialCryptoCodes,financialCryptoPeriods} from './financial-crypto-catalog.js'
+import {financialCryptoCodes,financialCryptoPeriods,financialBitfinexCodes} from './financial-crypto-catalog.js'
 
 export const FINANCIAL_WIDGET_GUIDANCE=[
  '明确创建组件库同款“行情面板”且未指定标的时，用financial-widget.quote和symbols:[]保留原生搜索、周期、指标及未选标的空态。indices用于明确指数需求。空响应显示缺失与配置/重试；来源、行情时点、获取时间与保存时间分别据实显示。',
  '真实行情和K线优先复用组件库内置行情面板（financial-widget.quote），保留MA/VOL/MACD、拖拽浏览、选中后滚轮缩放和默认每60秒自动刷新。工作台panel.type="financial-widget"，首次附artifact:{version:1,type:"financial-widget",widget:"quote",title:"标的行情",symbols:[{code:"已确认的代码",market:"SH|SZ|BJ|HK|US|CRYPTO",name:"标的名称"}]}，其余配置由宿主补默认值。',
- 'BTC/USD、ETH/USD、SOL/USD使用market:"CRYPTO"、dataSource:"kraken"或明确选择的"bitfinex"，selectedSymbol格式为"CRYPTO:BTC/USD"。BTC、XBT、比特币等精确现货别名对应BTC/USD，不能替换为ETF。Kraken和Bitfinex支持1m/1h/1d/1w，使用adjustment:"none"。',
+ 'BTC/USD、ETH/USD、SOL/USD使用market:"CRYPTO"、dataSource:"kraken"或明确选择的"bitfinex"，selectedSymbol格式为"CRYPTO:BTC/USD"。BTC、XBT、比特币等精确现货别名对应BTC/USD，不能替换为ETF。Kraken还支持XRP/USD、DOGE/USD、LTC/USD、ADA/USD、DOT/USD。Kraken和Bitfinex支持1m/1h/1d/1w，使用adjustment:"none"。',
  '证券按实际来源选周期和复权。tushare与datapro限沪深北市场、1d/1w、不复权。备用行情只支持adjustment:"none"；明确要求的周期或复权需要选择支持该能力且已获准的数据源。可将行情标的联动到实时新闻列表，专题新闻可使用已配置的doubao来源。',
  '原生组件只配置标的、来源和显示选项，不填价格、OHLC数组或HTML，不启动逐卡模型。代码或市场尚未确认时先查当前数据工具，不猜股票代码，不用样例代替。模拟记录、指定历史快照、组合对比、未覆盖的币对或数据字段继续使用对应market/chart专业模板及实际来源数据。标准图表交结构化数据，由宿主动态绘图。'
 ].join('')
@@ -124,6 +124,7 @@ export function financialWidgetSpec(value){
   if(!s||typeof s!=='object'||Object.keys(s).some(k=>!['code','market','name'].includes(k))||!['SH','SZ','BJ','HK','US','INDEX','CRYPTO'].includes(s.market)||typeof s.code!=='string'||typeof s.name!=='string'||!s.name.trim()||s.name.length>100||/[\u0000-\u001f]/.test(s.name))return null
   if(s.market==='CRYPTO'){
    if(!financialCryptoCodes.includes(s.code)||!['quote','news'].includes(value.widget))return null
+   if(value.dataSource==='bitfinex'&&!financialBitfinexCodes.includes(s.code))return null
   }else if(!/^[A-Z0-9.^-]{1,20}$/.test(s.code))return null
   if(s.market==='INDEX'&&(value.widget!=='indices'||!financialIndexCatalog().some(e=>e.symbol.code===s.code)))return null
   const id=s.market+':'+s.code;if(ids.has(id))return null;ids.add(id)

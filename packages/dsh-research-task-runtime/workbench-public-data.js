@@ -257,7 +257,7 @@ function krakenNativeQuote(panel, recipe, originalRequest){
  const symbol=/USD$/u.test(pair)?findFinancialCryptoSymbol(pair):undefined
  const period=Object.keys(financialCryptoIntervals).find(key=>financialCryptoIntervals[key]===interval)
  if(!symbol||!period)return null
- const explicitPairs=[...originalRequest.matchAll(/\b(?:BTC|XBT|ETH|SOL)\s*[/／]\s*[A-Z]{2,8}\b/giu)]
+ const explicitPairs=[...originalRequest.matchAll(/\b(?:BTC|XBT|ETH|SOL|XRP|DOGE|XDG|LTC|ADA|DOT)\s*[/／]\s*[A-Z]{2,8}\b/giu)]
  if(explicitPairs.length&&!explicitPairs.some(([code])=>findFinancialCryptoSymbol(code)?.code===symbol.code))return null
  const minuteFactors={分钟:1,小时:60,日:1440,周:10080}
  const explicitIntervals=[...originalRequest.matchAll(/(\d+)\s*(分钟|小时|日|周)\s*(?:的?K\s*线|粒度|周期)/giu)]

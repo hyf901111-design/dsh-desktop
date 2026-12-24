@@ -1,4 +1,5 @@
 import {
+ financialBitfinexCodes,
  financialCryptoIntervals,
  financialCryptoPair,
  financialCryptoPeriods,
@@ -75,7 +76,7 @@ export async function queryBitfinexFinancialWidget(q: Query, io: IO): Promise<Re
  if ((q.action !== 'history' && q.action !== 'quotes') || !Array.isArray(q.symbols) || q.symbols.length > 3) throw Error('Bitfinex 交易对参数无效')
  const pairs = q.symbols.map(value => {
   const pair = value?.market === 'CRYPTO' ? financialCryptoPair(value.code) : undefined
-  if (!pair) throw Error('Bitfinex 交易对参数无效')
+  if (!pair || !financialBitfinexCodes.includes(pair.symbol.code)) throw Error('Bitfinex 交易对参数无效')
   return pair
  })
  if (q.action === 'quotes') {
