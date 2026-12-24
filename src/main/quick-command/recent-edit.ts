@@ -17,9 +17,15 @@ const rest = '(?:其他|其它|其余)(?:的|内容|数据|部分)?'
 const contentChange = new RegExp('^' + politeness + '(?:' +
   revert + content + '|(?:把|将)' + content + '(?:帮我|给我)?' + revert +
   ')(?:就行|就好|吧)?(?:谢谢你?|保持' + rest + '不变|' + rest + '(?:都)?(?:保持不变|照旧|不变))?$', 'u')
+// An action inside this table, as opposed to any edit to the workbook.
+// Both readings must retain the table, verb and temporal qualification.
+// "那一下" and "那一项" name a single operation, never a row or a batch.
+const locatedChange=new RegExp('^'+politeness+'(?:把|将)?(?:在)?(?:这张)?表格?[里中](?:刚才|刚刚|刚)'+
+  '(?:改|修改|更改)(?:过)?的[那这][一1][下项](?:帮我|给我|替我)?(?:撤销掉?|撤回来?|撤掉)(?:一下)?(?:吧|就好|就行)?$','u')
 export function sheetContentUndo(raw:string) {
-  if (raw.length > 52 || !raw.includes('表格') || !raw.includes('撤') || /[\r\n?？]/u.test(raw)) return
+  if (raw.length > 52 || !raw.includes('表') || !raw.includes('撤') || /[\r\n?？]/u.test(raw)) return
   const text = raw.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'')
+  if (locatedChange.test(text))return text.replace(/([这那])[一1][下项]/u,'$1一下')
   if (contentChange.test(text)) return text
 }
 

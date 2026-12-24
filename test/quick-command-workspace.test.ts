@@ -1035,6 +1035,34 @@ it.each([false,true])('reverts only the latest matching table content change, ro
   }
 })
 
+it('limits a single recent change named inside the grid to a single fresh cell receipt',async()=>{
+  const make=()=>spokenMatrix([['门店','销量'],['南岭',23],['北城',42]])
+  const change='把北城的销量改成66'
+  const undo='请把这张表里刚才改的那一下给我撤销掉'
+  for(const peer of ['请把这张表里刚才改的两下给我撤销掉','撤销刚才的那一次修改',
+    '请别把这张表里刚才改的那一下给我撤销掉','把上一张表格里刚刚改的那一项撤销掉',
+    undo+'吗？',undo+'再清空它',undo.replace('刚才','前天'),undo.replace('表里','表格里')]){
+    // A refused command can invalidate the previous receipt. Give every
+    // disagreement an independent, still-undoable change to protect.
+    const f=make()
+    await f.say(change)
+    const before=f.snapshot()
+    await expect(f.say(undo,peer),peer).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  expect(workAdmission(undo,'spreadsheet')).toBe(true)
+  const f=make()
+  await f.say(change)
+  await expect(f.say(undo,undo.replace('一下','一项'))).resolves.toContain('已撤销')
+  await expect(f.say(undo,undo)).rejects.toThrow()
+  expect(await f.say('北城的销量是多少')).toContain('42')
+  await f.say('把南岭和北城的销量各加五')
+  const both=f.snapshot()
+  await expect(f.say(undo,undo)).rejects.toThrow()
+  expect(f.snapshot()).toEqual(both)
+  expect(f.model).not.toHaveBeenCalled()
+})
+
 it('resolves a spoken current-sheet lead only against a fresh single-cell edit',async()=>{
   const words='看着表呢？撤销刚才那一下改的。'
   const local='看着表呢撤销刚才那一下改的'

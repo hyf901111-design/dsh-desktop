@@ -534,14 +534,14 @@ export const undoFileFilter=(text:string)=>lastChange(text,'library')||undoTarge
 // supplies no target. Require a single step, never a task or document.
 const oneEdit = '[那这]一?(?:步|下|项|次|笔)(?:操作)?'
 const editWhen = '(?:刚才|刚刚|上一次|上一步)(?:' +
-  '(?:的?[那这]一?(?:次|步|笔))?(?:的?(?:编辑|修改|更改|改动)(?:操作)?|(?:改|修改|更改|编辑)(?:过|完)?的)' +
+  '(?:的?[那这]一?(?:次|步|笔|项))?(?:的?(?:编辑|修改|更改|改动)(?:操作)?|(?:改|修改|更改|编辑)(?:过|完)?的)' +
   '|(?:做|改|修改|更改|编辑|调整)(?:过|完)?的' + oneEdit + ')'
-const editUndo = '(?:撤销|撤回来?|撤掉|撤了|退回|回退)(?:一下)?'
+const editUndo = '(?:撤销掉?|撤回来?|撤掉|撤了|退回|回退)(?:一下)?'
 // A redundant restoration cannot introduce a second object, a different
 // document or another operation. Keep the short-lived receipt requirement.
 const editRestore = '(?:(?:(?:恢复|还原)(?:成|到)?|回到)(?:原状|原样|(?:之前|原来|原先)的(?:样子|状态)))?'
 const recentEdit = new RegExp('^(?:[嗯哎诶嘿])?(?:请你?|麻烦你?|帮我|给我|先|把|将|赶紧|马上){0,4}(?:' +
-  editUndo + editWhen + '|' + editWhen + '(?:赶紧|马上|给我|帮我|先){0,3}' + editUndo + ')' + editRestore + '(?:就好|就行)?[吧哈啊呗]?$', 'u')
+  editUndo + editWhen + '|' + editWhen + '(?:请你?|麻烦你?)?(?:赶紧|马上|给我|帮我|先){0,3}' + editUndo + ')' + editRestore + '(?:就好|就行)?[吧哈啊呗]?$', 'u')
 // A board qualifier can precede or follow the time. It does not name
 // an operation by itself. Resolve it only via the fresh edit receipt,
 // including when the user asks to leave every other change alone.
