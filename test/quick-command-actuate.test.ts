@@ -167,6 +167,31 @@ it('binds a fronted option to its exact selector before accepting a trailing sel
   } finally {await page.close()}
 })
 
+it('matches a named task filter before the verb without swapping state and type',async()=>{
+  const {page,run,probe,state}=await fixture()
+  try {
+    await run('把组件任务这个类型选中')
+    await run('把已开启这个状态选上')
+    const text='把任务类型筛选改成全部类型就行。'
+    for (const conflict of ['把任务类型筛选改成已暂停','请把任务状态筛选改成全局任务','把任务状态筛选改成全部类型',
+        '任务类型给我换成已完成','把任务类型筛选改成全部类型，再把状态改成','请把任务类型筛选改成全部类型吗？']){
+      await run(conflict).catch(()=>{})
+      await run(conflict,text).catch(()=>{})
+      await run(text,conflict).catch(()=>{})
+      expect((await probe({})).selected,conflict).toMatchObject({status:'enabled',type:'component'})
+    }
+    await run(text,text.slice(0,-1))
+    expect((await probe({})).selected).toMatchObject({status:'enabled',type:'all'})
+    await run('任务状态给我换成已完成吧。','任务状态给我换成已完成吧')
+    expect((await probe({})).selected).toMatchObject({status:'completed',type:'all'})
+    await run('把任务类型筛选设为组件任务，接着状态筛选改成已暂停')
+    expect((await probe({})).selected).toMatchObject({status:'paused',type:'component'})
+    await run('把任务状态筛选成已开启')
+    expect((await probe({})).selected).toMatchObject({status:'enabled',type:'component'})
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
 it('checks the task field on a fronted option even for the two all labels',async()=>{
   const {page,run,probe}=await fixture()
   try {

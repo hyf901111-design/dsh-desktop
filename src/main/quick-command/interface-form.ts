@@ -718,8 +718,11 @@ function assignmentEcho(raw:string,local:string,surface:string,authoritative?:Re
   return echo?.exact?echo:undefined
 }
 
-const taskRole = /(状态|类型)(?:[这那](?:[里儿]|一?[栏项]))?/u
-const taskVerb = /(?:就|先|直接)?(筛选?(?:[成为到]|出来)|切换?[成到为回]|改[成为到]|换[成到]|调整?[到为成]|设(?:置)?[为成]|选[成到择]?)/u
+// 筛选 is part of the control in “类型筛选改成…”, but is itself
+// the verb in “类型筛选成…”. Keep the role even on failed parses so
+// that a status label cannot silently redirect a type assignment.
+const taskRole = /(状态|类型)(?:[这那](?:[里儿]|一?[栏项])|筛选(?=(?:就|先|直接|帮我|给我|替我)?[切改换调设选]))?/u
+const taskVerb = /(?:就|先|直接|帮我|给我|替我)?(筛选?(?:[成为到]|出来)|切换?[成到为回]|改[成为到]|换[成到]|调整?[到为成]|设(?:置)?[为成]|选[成到择]?)/u
 const taskSelector = new RegExp(taskRole.source + taskVerb.source, 'u')
 // Use the same verb and menu as the completed assignment. Before a
 // value exists, require an explicit preposition and a complete verb.
@@ -829,7 +832,7 @@ function pairedTaskSelectors(raw: string, local: string): Reading | undefined {
 // when the speaker named the wrong field. Do not let that fall through
 // to the looser, implicit "只看…" path.
 const namedSelectors = new RegExp(taskSelector.source, 'gu')
-const namedTaskValue = new RegExp(taskSelector.source + '(已开启|已暂停|已完成|组[件建]任务|全局任务)', 'gu')
+const namedTaskValue = new RegExp(taskSelector.source + '(已开启|已暂停|已完成|组[件建]任务|全局任务|全部类型)', 'gu')
 const nextTaskRole = /^(?:已开启|已暂停|已完成|组件任务|全局任务|全部(?:类型)?|所有|不限)[，,]?(?:(?:先|然后|再|接着|同时|并且|顺便|给我|帮我|把|将)[，,]?){0,5}(?:任务)?(?:状态|类型)/u
 function mismatchedTaskField(text: string) {
   // This fallback only sees unresolved forms. Never pick one option from
