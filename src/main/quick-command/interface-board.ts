@@ -5,7 +5,7 @@ import { boardRename,boardFieldCheck,boardRanking,projectRank,receiptQuestion,bo
 import { matchSize, sizeRelation } from './interface-board-relation'
 import { BoardHistory, pointedCard, compareCards, comparesCards } from './interface-board-history'
 import { boardRange, possibleCorner, readAddress } from './interface-board-range'
-import { boardRequest, cornerUndo, currentCard, geometry, namedDimensions, orderedDimensions, pairedGeometry, sharedGeometry, selectionEcho, spatialReference, type GeometryChange } from './interface-spatial'
+import { boardRequest, cornerUndo, currentCard, geometry, namedDimensions, orderedDimensions, pairedGeometry, pairedSizeNotation, sharedGeometry, selectionEcho, spatialReference, type GeometryChange } from './interface-spatial'
 import { isDeepStrictEqual } from 'node:util'
 import { spokenOrdinal } from '../../shared/command-navigation'
 import { sameBinding, type WorkBinding } from './workspace-intent'
@@ -644,7 +644,7 @@ export class BoardControls {
       focus.revision === before.revision &&
       Date.now() - focus.at < 30_000 &&
       isDeepStrictEqual(focus.selection, before.selectedIds)
-    const reconciled = local && pairedSizeAddress(before, text, local)
+    const reconciled = local && (pairedSizeNotation(text, local) ?? pairedSizeAddress(before, text, local))
     if (reconciled) [text, local] = reconciled
     if (local) {
       const title=repeatedCornerTitle(before,text), peer=repeatedCornerTitle(before,local)

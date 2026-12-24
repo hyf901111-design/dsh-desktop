@@ -83,6 +83,38 @@ it('binds a pair of stated sizes in spoken order to the full literal title, inde
     expect(model).not.toHaveBeenCalled()
   }
 })
+it('reads compact width times height only with the same explicit two assignments in the other reading',async()=>{
+  for(const reverse of [false,true]){
+    const {board,run,model}=setup()
+    const before=structuredClone(board.state.artifacts)
+    const full='把门店客流卡片的宽设成310，高设成215。'
+    const compact='把门店客流卡片的宽设成310×215'
+    await run(reverse?compact:full, reverse?full:compact)
+    expect(board.state.artifacts).toEqual(before.map(n=>n.id==='a'?{...n,width:310,height:215}:n))
+    expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+    expect(model).not.toHaveBeenCalled()
+  }
+  const {board,run}=setup()
+  await run('请把左下那张卡片宽度调到325×220','请把左下那张卡片宽度调到325，高度改为220')
+  expect(board.state.artifacts[2]).toMatchObject({width:325,height:220})
+})
+it('never infers a missing axis without a matching object, values, unit and directive',async()=>{
+  const {board,run}=setup()
+  const full='把门店客流卡片的宽设成310，高设成215'
+  const compact='把门店客流卡片的宽设成310×215'
+  for(const bad of [compact,full.replace('高','宽'),full.replace('310','315'),full.replace('215','2 15'),
+      full.replace('215','220'),full.replace('，高设成215',''),full.replace('，高设成','到'),
+      full+'厘米',full+'？',full+'别改了',full.replace('门店客流','本周汇总'),full.replace('高设成','高')]){
+    await run(compact,bad).catch(()=>undefined)
+  }
+  for(const bad of [compact.replace('宽','高'),compact.replace('×','或'),compact.replace('310','3，10'),
+      compact.replace('×','+'),compact+'倍',compact+'吗',compact.replace('设成','现在是')]){
+    await run(full,bad).catch(()=>undefined)
+  }
+  board.state.artifacts[2]!.title='门店客流'
+  await run(full,compact).catch(()=>undefined)
+  expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+})
 it('keeps both ordered dimensions unmodified on a partial, conflict, question or ambiguous title',async()=>{
   const {board,run}=setup()
   const edit='把门店客流那张卡片的宽高都改成310和215像素'
@@ -434,6 +466,28 @@ it('accepts a homophone of 呗 only after two identical explicit pixel measureme
     ['把右下角卡片的标题改成高度改为250像素呗','把右下角卡片的标题改成高度改为250像素倍']]){
     await run(a!,b!).catch(()=>undefined)
   }
+  expect(board.state.artifacts).toEqual(before)
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
+})
+
+it('checks a clipped sentence-final particle after a pixel value against the other reading',async()=>{
+  const {board,run}=setup()
+  const request='帮我把左下卡片的宽度改成325像素'
+  await run(request+'吧。',request+'版')
+  expect(board.state.artifacts[2]).toMatchObject({width:325})
+  const next='将右上那张卡片的高度设为224像素'
+  await run(next+'版',next+'吧')
+  expect(board.state.artifacts[1]).toMatchObject({height:224})
+  const before=structuredClone(board.state.artifacts)
+  for (const bad of ['版','吧？','倍','吧算了','吧还是不动了','吧先别改','吧你觉得呢']){
+    await run(request+'版',request+bad).catch(()=>undefined)
+  }
+  for(const other of [request.replace('325','350'),request.replace('左下','右下'),request.replace('325','3，25'),
+      request.replace('像素','厘米'),request.replace('宽','高')]){
+    await run(other+'版',request+'吧').catch(()=>undefined)
+  }
+  const label='把左下卡片的标题改成宽度改成320像素'
+  await run(label+'版',label+'吧').catch(()=>undefined)
   expect(board.state.artifacts).toEqual(before)
   expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
 })

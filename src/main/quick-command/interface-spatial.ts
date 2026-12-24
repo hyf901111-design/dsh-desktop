@@ -208,17 +208,19 @@ export function pairedGeometry(a: string, b: string, same: (a: string, b: string
     const axes = linkedSize.exec(clear)
     if (axes && axes[1] !== axes[2] && other.replace(/([宽高]度?)掉到/u,'$1调到') === clear) return clear
   }
-  // 呗 and 倍 sound alike. Only the literal particle can authorize an
-  // absolute size, with the very same pixel unit and value on BOTH paths.
+  // Require a literal particle on one path and an identical absolute
+  // pixel measurement on both. Limit confusions to the final syllable.
   // Never reinterpret a multiplier, a title, or a split numeric token.
-  if (a.includes('像素呗') || b.includes('像素呗')) {
+  if (/像素[呗吧]/u.test(a) || /像素[呗吧]/u.test(b)) {
     const strip = (raw:string) => raw.replace(/[\s，,]/gu,'').replace(/[。！!]+$/u,'')
     const first=strip(a), second=strip(b)
-    const [clear,other]=first.endsWith('呗')?[first,second]:[second,first]
+    const literal = /像素[呗吧]$/u.test(first)
+    const [clear,other]=literal?[first,second]:[second,first]
+    const suffix=clear.endsWith('呗')?'倍':'版'
     if (!doubtful.test(a+b) && !/[；;\r\n]|标题|名字|名称|更名|改名/u.test(a+b) && !clear.includes('倍') &&
-        !splitMeasure.test(a) && !splitMeasure.test(b) && other===clear.slice(0,-1)+'倍' &&
-        /[宽高]度?(?:直接)?(?:设(?:置)?|改|调整?)(?:为|成|到)[1-9]\d{1,3}像素呗$/u.test(clear))
-      return first.endsWith('呗') ? a : b
+        !splitMeasure.test(a) && !splitMeasure.test(b) && other===clear.slice(0,-1)+suffix &&
+        /[宽高]度?(?:直接)?(?:设(?:置)?|改|调整?)(?:为|成|到)[1-9]\d{1,3}像素[呗吧]$/u.test(clear))
+      return literal ? a : b
   }
   // A spoken unit can be homophonic. Bind it only to a complete
   // measured edit with the identical target, axes and digits, with
@@ -348,6 +350,22 @@ export function currentCard(view: CanvasInspection, address: string) {
       view.nodes.some(node => node.title && names.has(node.title.normalize('NFKC').replace(/\s+/gu,''))))
     throw Error('当前卡片指代不唯一，请选中一张卡片并说明名称')
   return {selection, matches}
+}
+
+// A recognizer can typeset the second axis as a multiplication sign.
+// Never read the sign alone as an edit. Require the other transcript to
+// explicitly assign height, with the same address and literal dimensions.
+export function pairedSizeNotation(a: string, b: string): [string,string] | undefined {
+  if (a.length > 128 || b.length > 128 || a.includes('×') === b.includes('×') ||
+      splitMeasure.test(a) || splitMeasure.test(b) || doubtful.test(a + b) || unsafe.test(a + b) ||
+      /[\r\n；;]|不是|别|保留|保持|或者|还是|标题|名称|名字|命名|改名|撤销|只改/u.test(a + b)) return
+  const compact = a.includes('×') ? a : b
+  const full = compact === a ? b : a
+  const read = (text:string) => /^([^，,。×]{2,72}?(?:卡片|组件)的?宽度?(?:设置?|调整?|改)(?:为|成|到|至)[1-9]\d{1,3}(?:像素|px)?)(×|[，,]?高度?(?:设置?|调整?|改)(?:为|成|到|至))([1-9]\d{1,3}(?:像素|px)?)[。！!]?$/iu.exec(text.replace(/ /gu,''))
+  const x = read(compact), y = read(full)
+  if (!x || !y || x[2] !== '×' || y[2] === '×' || x[1] !== y[1] || x[3] !== y[3]) return
+  const expanded = compact.replace('×',y[2]!)
+  return compact === a ? [expanded,full] : [full,expanded]
 }
 
 // Expand only the terminal two-axis assignment. Require both units of
