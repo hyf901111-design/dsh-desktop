@@ -526,7 +526,7 @@ export class CommandController {
           disputedAmount = true
           return ''
         }
-        if (hosted && transcribe.matchSearch && !reading.aborted && /搜|查找/u.test(local) && mayCheckQuery()) {
+        if (hosted && transcribe.matchSearch && !reading.aborted && (namedTab || /搜|查找/u.test(local)) && mayCheckQuery()) {
           const terms = namedTab ? disputedTabSearch(local,hosted) : pairedListTerms(local,hosted)
           if (terms && !interfaceVeto(local) && !interfaceVeto(hosted) &&
               !protectedInterfaceRead(local) && !protectedInterfaceRead(hosted)) {

@@ -1,7 +1,7 @@
 import { build } from 'esbuild'
 import { pathToFileURL } from 'node:url'
 import { beforeAll, afterAll, expect, it, vi } from 'vitest'
-import { retryChoiceHint } from '../src/main/quick-command/choice-sequence'
+import { disputedTabSearch, retryChoiceHint } from '../src/main/quick-command/choice-sequence'
 import { controlIntent, pairedControl } from '../src/main/quick-command/interface-activation'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import { interfaceCandidate } from '../src/main/quick-command/interface-intent'
@@ -998,6 +998,44 @@ it('uses the whole third reading only on the bound list, for one search field an
     expect(navigate).not.toHaveBeenCalled()
     expect(interpret).not.toHaveBeenCalled()
   } finally { await page.close() }
+})
+
+it('keeps the same explicit tab and query verb for a short lookup with two spellings',()=>{
+  const label='点击已暂停那个标签'
+  const left=label+'再帮我查一下合眼'
+  const right=label+'，再帮我查一下核验。'
+  expect(disputedTabSearch(left,right)).toEqual({control:label,device:'合眼',hosted:'核验'})
+  for (const altered of [right.replace('再','然后'),right.replace('帮我',''),right.replace('查一下','搜索'),
+    right.replace('已暂停','已完成'),right.replace('核验','校验'),right.replace('。','吗？'),
+    right.replace('核验','核验的状态'),right+'别动',right.replace('点击','选择')])
+    expect(disputedTabSearch(left,altered),altered).toBeUndefined()
+  for (const suffix of ['的权限','然后执行','有没有','的价格吗','算了','几项','的位置','的时间','用法'])
+    expect(disputedTabSearch(left+suffix,right.slice(0,-1)+suffix)).toBeUndefined()
+  expect(disputedTabSearch('帮我查一下合眼','帮我查一下核验')).toBeUndefined()
+})
+
+it('applies the verified lookup only in the original live task scene, preserving all other filters',async()=>{
+  const {page,probe,navigate,state,interpret}=await fixture('scheduled')
+  const binding={mode:'scheduled',ownerAccountId:'A',sessionId:'B',generation:'G'}
+  const port={current:vi.fn(()=>binding),acquire:vi.fn()}
+  const live={sequence:32,targets:[{area:'center' as const,name:'status.paused' as const}],wait:vi.fn()}
+  const client=new ClientInterface(probe,navigate,()=>true,interpret,port,live)
+  const local='点击已暂停那个标签再帮我查一下合眼'
+  const text='点击已暂停那个标签，再帮我查一下核验。'
+  const ask=(searchScene?:number,searchWitness?:string)=>
+    client.run({local,text,searchScene,searchWitness,binding},new AbortController().signal,vi.fn())
+  try {
+    await expect(ask()).rejects.toThrow(/两种听法/)
+    await expect(ask(31,'核验')).rejects.toThrow()
+    await expect(ask(32,'校验')).rejects.toThrow()
+    expect(probe.mock.calls.some(([req])=>req.change)).toBe(false)
+    await ask(32,'核验')
+    expect((await probe({})).selected).toMatchObject({status:'paused',type:'all'})
+    expect(await page.locator('.st-search input').inputValue()).toBe('核验')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+    expect(navigate).not.toHaveBeenCalled()
+    expect(interpret).not.toHaveBeenCalled()
+  } finally {await page.close()}
 })
 
 it('revalidates the named tab before accepting a third full hearing on its disputed search term',async()=>{

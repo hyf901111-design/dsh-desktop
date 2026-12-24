@@ -4,7 +4,7 @@ import { controlIntent, pairedControl, routedChoice } from './interface-activati
 import { plainListTerm } from './interface-batch'
 import { literalFilter } from './interface-form'
 import { sameLabel } from './interface-sounds'
-import { disputedListSearch } from './interface-search'
+import { disputedListSearch, listLookup } from './interface-search'
 import { resultComplement } from './interface-clauses'
 
 type Target = 'scheduled' | 'plugin' | 'knowledge'
@@ -411,9 +411,9 @@ function politeSwitch(raw: string) {
 // nonliteral prefix must agree, including the verb and connector. Use
 // this only to request a third reading, never to construct a command.
 export function namedTabSearch(raw: string) {
-  if (raw.length > 80 || !/搜|查找/u.test(raw) || /[?？\r\n]/u.test(raw)) return
+  if (raw.length > 80 || !/搜|查找|查一下/u.test(raw) || /[?？\r\n]/u.test(raw)) return
   const words = raw.replace(/ /gu, '').replace(/mcp/giu,'MCP')
-  const match = /^(.{2,32}?(?:页签|标签页?|选项卡|按钮|分类))[，,]?(然后|接着|再)?[，,]?((?:搜|查找).+)$/u.exec(words)
+  const match = /^(.{2,32}?(?:页签|标签页?|选项卡|按钮|分类))[，,]?(然后|接着|再)?[，,]?((?:帮我|给我|请你?)?(?:搜|查找|查一下).+)$/u.exec(words)
   if (!match) return
   const control = match[1]!
   const tab = controlIntent(control)
@@ -425,7 +425,16 @@ export function namedTabSearch(raw: string) {
 export function disputedTabSearch(device: string, hosted: string) {
   const a = namedTabSearch(device), b = namedTabSearch(hosted)
   if (!a || !b || a.control !== b.control || a.connector !== b.connector) return
-  const terms = disputedListSearch(a.search,b.search)
+  let terms = disputedListSearch(a.search,b.search)
+  // A bare 查一下 could be an information request. Only consider it
+  // after the same named tab and connector, then reparse both complete
+  // commands and require a third hearing of one of them at dispatch.
+  if (!terms && a.search.includes('查一下') && b.search.includes('查一下')) {
+    const x = listLookup(a.search), y = listLookup(b.search)
+    const literal = /^(?!.*(?:的|几个|几条|何时|价格|位置|权限|时间|结果|账[户号]|用法|费用))\p{Script=Han}{2,12}$/u
+    if (x?.verb === '查一下' && y?.verb === x.verb && x.prefix === y.prefix &&
+        literal.test(x.term) && literal.test(y.term)) terms = {device:x.term, hosted:y.term}
+  }
   if (!terms || !LiteralQuestion.literals(terms.device,terms.hosted)) return
   try {
     const plan = choiceSequence(hosted,device)

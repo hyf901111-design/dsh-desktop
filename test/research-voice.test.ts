@@ -1137,8 +1137,29 @@ describe('Siren choice corroboration', () => {
     } finally {f.panel.dispose()}
   })
 
+  it('checks a complete third hearing on a named tab before resolving a 查一下 search',async()=>{
+    const label='点击已暂停那个标签'
+    const device=label+'再帮我查一下冬港'
+    const hosted=label+'，再帮我查一下东港。'
+    for (const [third,expected] of [[hosted,'东港'],[device,'冬港'],['东港',undefined],
+      [device.replace('帮我',''),undefined],[device+'别动',undefined]] as const) {
+      const {f,say,reader,run}=pairedCapture(async()=>third,word=>word===label?31:undefined)
+      try {
+        const first=say(device,[label+'，再帮我查一下'])
+        await vi.waitFor(()=>expect(first.finished).toBe(true))
+        expect(reader.decode).not.toHaveBeenCalled()
+        first.receive({type:'final',text:hosted})
+        await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+        expect(run.mock.lastCall![0].searchWitness,third).toBe(expected)
+        expect(run.mock.lastCall![0].searchScene).toBe(expected?31:undefined)
+        expect(reader.decode).toHaveBeenCalledOnce()
+      } finally {f.panel.dispose()}
+    }
+  })
+
   it('does not break a tie on a verb, a question, a retraction, a protected word or a chain', () => {
     for (const [one,two] of [
+      ['帮我查一下东港','帮我查一下冬港'],
       ['搜一下东港','查找冬岗'], ['搜东港','搜东港'], ['搜索东港会议','搜索冬岗'],
       ['搜一下东港吗','搜一下冬岗吗'],['搜一下东港？','搜一下冬岗？'],
       ['帮我搜索密码','帮我搜索冬港'],['搜东港然后搜索记录','搜冬岗然后搜索记录'],
