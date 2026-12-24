@@ -75,8 +75,20 @@ export function acceptsProgress(turn) {
   return !/(?:只看|只说|只给|仅看)(?:最后的?|最终的?)?(?:结果|答案)|(?:不需要|不要|无需)(?:汇报|播报|解说)(?:进度|过程)/u.test(prose)
 }
 
+// A plain research creation already has planning progress and tool receipts.
+// Keep those receipts in context when correcting a rejected panel. A separate
+// prose-only request cannot plan, query the source or repair the submission.
+function inlineWorkbenchProgress(turn) {
+  return turn?.mode === 'research' && turn.create?.kind === 'workbench' &&
+    !turn.readOnly && !turn.hasFile && !turn.offline && !turn.shared && !turn.historySearch &&
+    !turn.workspaceTargets?.length && !turn.appFactory && !turn.noTools &&
+    !/(?:先.{0,12}(?:确认|问我|给我方案|等我)|(?:等待|等我).{0,12}(?:同意|确认)|\b(?:ask me|wait for|confirm first)\b)/iu.test(turn.text) &&
+    !pastedWorkbenchInput(turn.text).blocks.length
+}
+
 export function wantsTaskOpening(turn) {
   if (turn?.appFactory || !acceptsProgress(turn) || conversationMediaTool(turn)) return false
+  if (inlineWorkbenchProgress(turn)) return false
   const prose = turn.text.replace(appFactoryTurnMarker,'').split(/\r?\n/u).filter(line => !line.includes('\t') && !/^\s*\|/u.test(line)).join('\n')
   const asksForInstructions = /(?:如何|怎么|怎样|是否|只讨论|\bhow (?:to|can|do)\b)/iu.test(prose.slice(0,14))
   if (!turn.offline && !asksForInstructions) {
@@ -311,7 +323,7 @@ export function withTaskFinding(request,session,turnNumber,step,firstFinding,tur
   // An old client can still place prose in the normal reply and retain its tools.
   const receipt = stage.receipt.data.message
   const admitted = receipt?.id && request.messages.find(m => m.id === receipt.id && m.source?.kind === 'tool')
-  if (sent && turn?.text && admitted && sent.receipt !== admitted.id &&
+  if (sent && turn?.text && admitted && sent.receipt !== admitted.id && !inlineWorkbenchProgress(turn) &&
       (stage.failed || stage.elapsed >= 6000 || firstFinding && investigation.test(turn.text))) {
     const call = session.events.findLast(e => e.type==='tool/call' && e.data?.turn===turnNumber &&
       e.data.callId===admitted.source.callId)
@@ -398,6 +410,10 @@ export function registerModelTaskReplies(ctx) {
           /(?:打开|访问|前往|\b(?:open|visit|navigate to)\b).{0,48}(?:https?:\/\/|网页|页面|网址|网站|官网|\b(?:webpage|website|page|url)\b)/iu.test(clause) &&
           !/(?:不要|不用|别|不必|无需|禁止|如何|怎样|怎么|do not|don't|how to).{0,14}(?:打开|访问|前往|open|visit|navigate)/iu.test(clause))) {
       return {...request, system:request.system+'\n直接使用本轮提供的浏览器读取指定页面，按实际返回的标题和内容答复。页面无法打开时说明真实错误。'}
+    }
+    if (step === 1 && inlineWorkbenchProgress(turn) && acceptsProgress(turn) &&
+        request.tools?.some(tool => tool.name === 'research_workbench_create')) {
+      return {...request, system:(request.system || '')+'\n用一句话说明本次比较对象或数据口径，在同一轮发起必要查询或提交已覆盖的看板。不要单独回复计划再等待。'}
     }
     if (firstTaskOpening(agent.session, step) && (turn.mode === 'spreadsheet' || turn.mode === 'presentation') &&
         turn.appEdit && (turn.workspaceTagged || /(?:当前|本(?:验收)?|这[张份个页套]|选中).{0,8}(?:表|簿|演示|幻灯片|页|文稿)|(?:选区|当前页)|\b(?:this|current|selected|active) (?:workbook|sheet|slide|presentation)\b/iu.test(turn.text))) {
