@@ -1504,6 +1504,41 @@ describe('Siren choice corroboration', () => {
     }
   })
 
+  it.each([
+    ['切到已完成这一栏我说错了选中已暂停标签','页','scheduled','已暂停'],
+    ['选技能这一栏说反了选择应用选项','卡','integrations','应用'],
+    ['先选文件资料我刚刚说错了点经验记忆标签','页','knowledge','经验记忆'],
+  ])('accepts a longer public role after a correction only with a full preview and matching independent finals %s',
+    async(short,syllable,mode,label)=>{
+      const full=short+syllable
+      for(const [part,final,other,ok] of [
+        [full,full,full,true],[short,full,full,false],[full,full,short,false],
+        [full,short,full,false],[full+'然后',full,full,false],
+        [full+'别动',full+'别动',full+'别动',false],[full,full+'吗',full,false],
+        [full.replace(label,'全部'),full,full,false],[full,full,full.replace(label,'插件'),false]
+      ] as const) {
+        const {f,run,binding,reader,editor,control}=pairedCapture(async()=>other)
+        binding.mode=mode
+        try {
+          startPhrase(f,short)
+          f.emit({type:'command-reset',witness:short,peer:'',reviewTail:Buffer.alloc(4200)})
+          f.emit({type:'state',state:'transcribing'})
+          f.emit({type:'partial',text:part})
+          f.emit({type:'utterance',text:final})
+          if(ok){
+            await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+            expect(run.mock.lastCall?.[0]).toMatchObject({text:'点击'+label+'标签'})
+            expect(reader.decode).toHaveBeenCalledOnce()
+          }else{
+            await new Promise(done=>setImmediate(done))
+            expect(run).not.toHaveBeenCalled()
+          }
+          for(const op of [editor,control,f.run])expect(op).not.toHaveBeenCalled()
+          expect(f.turns.every(t=>!t.finished&&!t.frames.length)).toBe(true)
+        } finally {f.panel.dispose()}
+      }
+    })
+
   it('preserves a spoken retraction through provisional overlap, requiring both full corrections', async () => {
     const phrase = '点全部说错了选已完成'
     for (const other of [phrase, '点全部选已完成', '点全部说错错了选已完成', '点全部说错了选已暂停']) {

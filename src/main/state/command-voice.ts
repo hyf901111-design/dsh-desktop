@@ -406,11 +406,19 @@ export class CommandVoice {
     if (this.revision) {
       const { choice, reader } = this
       const {words,awaitingPreview} = this.revision
-      const restored = awaitingPreview && choiceRevision(this.prefix)?.words
+      const final = choiceRevision(finalText)
+      const restored = choiceRevision(this.prefix)?.words
+      // A complete 标签 or 选项 may still acquire its last syllable
+      // between the native pause and the local final. Permit only those
+      // two public role extensions with an observed full preview. The
+      // independent decoder must still match the final word for word.
+      const suffix = words.endsWith('标签') ? '页' : words.endsWith('选项') ? '卡' : undefined
+      const extended = !awaitingPreview && suffix && final && final.words === words + suffix &&
+        restored === final.words && choiceRevision(words)?.request === final.request
       // 请选 and 请选择 can alternate in a preview. The original
       // objection, the final and the independent reading remain literal.
-      const valid = this.ended && !this.invalid && !this.vetoed && words === choiceRevision(finalText)?.words &&
-        (!awaitingPreview || (!!restored && revisionPrefix(words) === revisionPrefix(restored)))
+      const valid = this.ended && !this.invalid && !this.vetoed && (extended ||
+        (words === final?.words && (!awaitingPreview || (!!restored && revisionPrefix(words) === revisionPrefix(restored)))))
       this.reset()
       const read: CommandTranscriber = async signal => {
         if (!valid || !choice || !reader || signal.aborted || !this.active()) return ''
