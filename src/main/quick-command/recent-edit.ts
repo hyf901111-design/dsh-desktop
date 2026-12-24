@@ -22,10 +22,17 @@ const contentChange = new RegExp('^' + politeness + '(?:' +
 // "那一下" and "那一项" name a single operation, never a row or a batch.
 const locatedChange=new RegExp('^'+politeness+'(?:把|将)?(?:在)?(?:这张)?表格?[里中](?:刚才|刚刚|刚)'+
   '(?:改|修改|更改)(?:过)?的[那这][一1][下项](?:帮我|给我|替我)?(?:撤销掉?|撤回来?|撤掉)(?:一下)?(?:吧|就好|就行)?$','u')
+// A recently changed record can be identified as 那条 without
+// repeating the name. Require both sides to refer to one record and
+// retain every qualifier. A grid row delete or batch is not reversible
+// by this route. The runner requires its single-cell value receipt.
+const recentRecord = new RegExp('^' + politeness + '(?:把|将)(?:在)?(?:这张)?表格?[里中](?:刚才|刚刚|刚)' +
+  '(?:改|修改|更改)(?:过)?的[那这][一1]?条(?:记录)?(?:帮我|给我|替我)?(?:撤销掉?|撤回来?|撤掉)(?:一下)?(?:吧|就好|就行)?$', 'u')
 export function sheetContentUndo(raw:string) {
   if (raw.length > 52 || !raw.includes('表') || !raw.includes('撤') || /[\r\n?？]/u.test(raw)) return
   const text = raw.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'')
   if (locatedChange.test(text))return text.replace(/([这那])[一1][下项]/u,'$1一下')
+  if (recentRecord.test(text)) return text.replace(/([这那])1条/u, '$1一条')
   if (contentChange.test(text)) return text
 }
 

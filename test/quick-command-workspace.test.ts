@@ -1035,6 +1035,36 @@ it.each([false,true])('reverts only the latest matching table content change, ro
   }
 })
 
+it('requires a single recent write and both readings to roll back one changed record on this sheet', async () => {
+  const make = () => spokenMatrix([['站点','转入量'],['新城',17],['花都',91]])
+  const change = '把花都的转入量改成89'
+  const revert = '把表格里刚改的那条撤销掉'
+  for (const [spoken, peer] of [
+    [revert, revert + '。'],
+    ['请把这张表中刚才修改过的这一条记录给我撤回吧', '请把这张表中刚才修改过的这1条记录给我撤回吧。']
+  ] as const) {
+    const f = make()
+    expect(workAdmission(spoken,'spreadsheet')).toBe(true)
+    await f.say(change)
+    await expect(f.say(spoken,peer)).resolves.toContain('已撤销')
+    expect(await f.say('花都的转入量是多少')).toContain('91')
+    await expect(f.say(spoken,peer)).rejects.toThrow()
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for (const peer of [revert.replace('条','两条'),revert.replace('刚','上次'),revert.replace('条','一项'),
+      revert.replace('那条','这条'),revert.replace('表格','别的表格'),revert.replace('撤销掉','删除'),
+      revert+'吗？', '先别'+revert, 'batch', 'expired']) {
+    const f = make()
+    await f.say(peer === 'batch' ? '把花都和新城的转入量各加五' : change)
+    const before = f.snapshot()
+    const clock = peer === 'expired' ? vi.spyOn(Date,'now').mockReturnValue(Date.now()+31_000) : undefined
+    try { await expect(f.say(revert,clock || peer==='batch' ? revert : peer),peer).rejects.toThrow() }
+    finally { clock?.mockRestore() }
+    expect(f.snapshot()).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  }
+})
+
 it('limits a single recent change named inside the grid to a single fresh cell receipt',async()=>{
   const make=()=>spokenMatrix([['门店','销量'],['南岭',23],['北城',42]])
   const change='把北城的销量改成66'
