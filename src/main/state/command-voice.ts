@@ -511,6 +511,8 @@ export class CommandVoice {
     }
     const choice = !this.held && !this.guard && !this.reading && !this.guideHold && !proof && !this.questionHeld
       ? this.choice : undefined
+    const lateChoice = !stream && !legacy && valid && this.reader?.ready && choice?.lateCandidate(this.prefix, finalText)
+    let witness = stream
     const attribution = this.attribution
     const held = this.held,
       evidence = this.directions
@@ -545,6 +547,15 @@ export class CommandVoice {
       if (!this.active()) return verified()
       const late = this.take()
       if (!late) return verified()
+      // This is the same single upload the controller already requested.
+      // Never take a socket, start decoding or send audio from detach().
+      if (pending === 'verify-choice' && lateChoice && choice) {
+        witness = late
+        late.observe = text => {
+          if (reportedCommand(text)) attribution.reported = true
+          choice.observe('remote', text)
+        }
+      }
       return verified(await transcribeCommand(frames.length === 1 ? frames[0]! : Buffer.concat(frames), late, signal))
     }
     const reader = this.reader
@@ -559,10 +570,13 @@ export class CommandVoice {
         const match = await choice.matchSearch(reader, finalText, device, hosted, signal)
         return this.active() && !signal.aborted ? match : undefined
       }
+    }
+    if (choice && reader && (lateChoice || (stream && !stream.closed))) {
       read.confirmChoice = async (accepted, signal, visibleLabel) => {
-        if (signal.aborted || stream.closed || !this.active() || attribution.reported) return false
-        const same = await choice.confirm(reader, finalText, accepted, signal, visibleLabel)
-        return same && !stream.closed && !signal.aborted && !attribution.reported && this.active()
+        const current = witness
+        if (!current || signal.aborted || current.closed || !this.active() || attribution.reported) return false
+        const same = await choice.confirm(reader, finalText, accepted, signal, visibleLabel, !stream)
+        return same && !current.closed && !signal.aborted && !attribution.reported && this.active()
       }
     }
     return read

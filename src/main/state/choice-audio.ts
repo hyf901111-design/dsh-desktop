@@ -334,7 +334,16 @@ export class ChoiceAudio {
       (this.spellingStart === undefined || restoredSpelling(this.local, this.spellingStart, preview))
   }
 
-  async confirm(reader: CommandReader, final: string, accepted: string, signal: AbortSignal, visibleLabel?: (remote: string) => boolean) {
+  // When the action only became clear after command-end the entire
+  // preview must have caught up. No inferred label or repaired prefix.
+  lateCandidate(lastPreview: string, final: string) {
+    return !this.retry && !this.remote && !this.early && words(lastPreview) === words(final) &&
+      this.local === prefixWords(final) && this.matchesDevice(this.local) &&
+      (!!fixedNavigation(final) || fixedChoice(final))
+  }
+
+  async confirm(reader: CommandReader, final: string, accepted: string, signal: AbortSignal,
+                visibleLabel?: (remote: string) => boolean, late = false) {
     const expected = words(final)
     const preview = prefixWords(final)
     if (this.early && this.early.phrase !== expected) this.cancelEarly()
@@ -356,14 +365,18 @@ export class ChoiceAudio {
     const other = await pending
     if (!other || early?.abort.signal.aborted || !this.matchesDevice(preview) || signal.aborted) return false
     const literal = words(other) === expected
-    if (this.repeatedControl) {
-      // Never use visibility, a short partial or a synonym here. A
-      // hosted final, cancellation or contradiction ends this wait.
-      if (!literal || !(fixedChoice(final) || fixedNavigation(final) || fixedCategory(final) ||
-          fixedTaskFilters(final) || fixedSidebars(final))) return false
+    if (late || this.repeatedControl) {
+      // Do not use visibility or synonyms for a late or repaired turn.
+      // The late stream must cover all but one syllable. After a repeated
+      // control word require the whole request. Either wait ends as soon
+      // as a hosted final, cancellation or contradiction arrives.
+      if (!literal || (this.repeatedControl && !(fixedChoice(final) || fixedNavigation(final) ||
+          fixedCategory(final) || fixedTaskFilters(final) || fixedSidebars(final)))) return false
+      const enough = this.repeatedControl ? preview.length : Math.max(2, preview.length - 1)
       while (this.matchesDevice(preview) && !signal.aborted && preview.startsWith(this.remote) &&
-          this.remote !== preview) await this.waitForPrefix(signal)
-      return this.matchesDevice(preview) && !signal.aborted && this.remote === preview
+          this.remote.length < enough) await this.waitForPrefix(signal)
+      return this.matchesDevice(preview) && !signal.aborted && preview.startsWith(this.remote) &&
+        this.remote.length >= enough
     }
     if (!literal && !matchingReset(final, other, this.remote)) return false
     if (this.remote.length < 2) await this.waitForPrefix(signal)

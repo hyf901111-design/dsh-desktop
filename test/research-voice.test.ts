@@ -2070,6 +2070,51 @@ describe('Siren choice corroboration', () => {
     } finally { f.panel.dispose() }
   })
 
+  it.each(['agree','different','withdraw','remote','binding','late','partial','cancel','rewrite'])(
+    'checks a public command first heard in full after the last audio frame (%s)', async reason=>{
+      const text='接下来打开一下右侧栏'
+      const {f,reader,control,run,editor,binding}=pairedCapture(async()=>reason==='different'?'接下来打开一下左侧栏':text)
+      try {
+        startPhrase(f,'接')
+        const first=f.turns[0]!
+        f.emit({type:'command-end',commandPcm:Buffer.alloc(2400,2)})
+        if(reason==='rewrite') f.emit({type:'partial',text:'接下来打开一下左侧栏'})
+        f.emit({type:'partial',text:reason==='partial'?text.slice(0,-1):text})
+        await new Promise(resolve=>setImmediate(resolve))
+        expect(first.frames).toHaveLength(0)
+        expect(reader.decode).not.toHaveBeenCalled()
+        f.emit({type:'state',state:'transcribing'})
+        f.emit({type:'utterance',text})
+        await vi.waitFor(()=>expect(first.finished).toBe(true),{timeout:420})
+        expect(Buffer.concat(first.frames)).toEqual(Buffer.concat([Buffer.alloc(3200,1),Buffer.alloc(2400,2)]))
+        if(reason==='partial'||reason==='rewrite'){
+          expect(reader.decode).not.toHaveBeenCalled()
+          first.receive({type:'final',text:'取消'})
+          return
+        }
+        expect(reader.decode).toHaveBeenCalledOnce()
+        expect(reader.decode.mock.calls[0]![0]).toEqual(Buffer.concat(first.frames))
+        first.receive({type:'partial',text:'接下来'})
+        await new Promise(resolve=>setImmediate(resolve))
+        expect(control).not.toHaveBeenCalled()
+        if(reason==='withdraw') first.receive({type:'partial',text:'接下来先别打开'})
+        if(reason==='remote') first.receive({type:'partial',text:'接下来打开一下左侧栏'})
+        if(reason==='late') first.receive({type:'final',text:'先别动'})
+        if(reason==='binding') binding.generation='another'
+        if(reason==='cancel') f.panel.takeOver()
+        first.receive({type:'partial',text:text.slice(0,-1)})
+        if(reason==='agree'){
+          await vi.waitFor(()=>expect(control).toHaveBeenCalledOnce(),{timeout:420})
+          expect(first.signal.aborted).toBe(true)
+          expect(f.draw.mock.lastCall?.[0]).toMatchObject({recognition:'paired',cloudResults:0})
+        } else {
+          await new Promise(resolve=>setImmediate(resolve))
+          expect(control).not.toHaveBeenCalled()
+        }
+        for(const other of [f.run,run,editor])expect(other).not.toHaveBeenCalled()
+      } finally { f.panel.dispose() }
+    })
+
   it('does not miss a delayed first hosted prefix, never authorizes from a single syllable',async()=>{
     const text='打开笔记'
     const {reader,say,control,f}=pairedCapture(async()=>text)
