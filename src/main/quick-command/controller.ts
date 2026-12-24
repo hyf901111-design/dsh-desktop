@@ -585,7 +585,7 @@ export class CommandController {
       if (disputedAmount) {
         this.unconfirmedEdit(local, mode)
         this.failureRevision++
-        if (revision === this.previewRevision) this.displaySpeech('', '末尾数字识别不一致，未操作。请重新说出数值', 2200)
+        if (revision === this.previewRevision) this.displaySpeech('', '末尾数字没听准，未操作。请重说完整数值，尺寸请带上像素', 2800)
         return
       }
       if (cloud === localPair) {

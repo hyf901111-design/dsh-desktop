@@ -19,6 +19,33 @@ function amount(text: string) {
   return officeQuantity(operand)
 }
 
+// After a spoken quantity, a weak 吧 can turn into 八 in every final.
+// Remember only the number shared by the live previews during measured
+// silence. More speech invalidates it. This is a veto, never a correction.
+export class NumberAtPause {
+  private hosted?: number
+  private held?: { sample: number; value: number }
+
+  observe(text:string) {
+    this.hosted = amount(text)
+  }
+
+  pause(sample:number | undefined, last:boolean, text:string) {
+    if (sample !== this.held?.sample) this.held = undefined
+    if (!last && !this.held && sample && Number.isSafeInteger(sample) && sample > 0 && this.hosted !== undefined) {
+      const value = amount(text)
+      if (value !== undefined && value > 0 && value === this.hosted) this.held = {sample,value}
+    }
+  }
+
+  conflict(text:string) {
+    if (!this.held || !/[8八][。.!！]?$/u.test(text.trim())) return false
+    const before = this.held.value
+    const after = amount(text)
+    return after === before*10+8 || (before%10===0 && after === before+8)
+  }
+}
+
 function words(text: string) {
   return text.replace(/[ ，,]/gu, '').replace(/[。.]$/u, '').replace(/mcp/giu,'MCP')
 }

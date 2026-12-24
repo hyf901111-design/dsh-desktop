@@ -1,4 +1,4 @@
-import { ChoiceAudio } from './choice-audio'
+import { ChoiceAudio, NumberAtPause } from './choice-audio'
 import { reportedCommand } from './command-quotation'
 import { choiceRevision, devicePreview, pendingRevision, pendingStatusRevision, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
 import type { CommandReader } from './siren-reader'
@@ -155,6 +155,7 @@ export class CommandVoice {
   private prefix = ''
   private approvedPrefix = ''
   private directions = new DirectionEvidence()
+  private numberAtPause = new NumberAtPause()
   // A detached stream may still update this turn after listening resumes.
   private attribution = { reported: false }
   private choice?: ChoiceAudio
@@ -362,6 +363,7 @@ export class CommandVoice {
     const canOverlap = this.current && !this.current.closed && !this.held && !this.invalid &&
       !this.vetoed && !this.guard && !this.reading && !this.proof && !this.questionHeld &&
       !this.guideHold && !this.attribution.reported && this.prefix === this.approvedPrefix
+    this.numberAtPause.pause(quietAfterSample, last, this.prefix)
     this.choice?.pause(canOverlap ? quietAfterSample : undefined, last, this.prefix, this.reader)
     this.ended = last
     if (last && this.current && !this.held && !this.current.closed) {
@@ -418,11 +420,13 @@ export class CommandVoice {
       if (!stream) return
       this.current = stream
       const evidence = this.directions
+      const numbers = this.numberAtPause
       const attribution = this.attribution
       const choice = this.choice
       stream.observe = (text) => {
         if (reportedCommand(text)) attribution.reported = true
         evidence.observe(text)
+        numbers.observe(text)
         choice?.observe('remote', text)
       }
       stream.partial = (text) => {
@@ -509,6 +513,7 @@ export class CommandVoice {
     const attribution = this.attribution
     const held = this.held,
       evidence = this.directions
+    const lateEight = this.numberAtPause.conflict(finalText)
     if (held && (!finalText || vetoTail(finalText) || !this.canStream(finalText))) stream?.cancel()
     if (valid) this.current = undefined
     if (valid && choice && stream && !stream.closed) this.choice = undefined
@@ -542,7 +547,9 @@ export class CommandVoice {
       return verified(await transcribeCommand(frames.length === 1 ? frames[0]! : Buffer.concat(frames), late, signal))
     }
     const reader = this.reader
-    if (choice && reader && stream) {
+    if (lateEight) {
+      read.amountConflict = async () => true
+    } else if (choice && reader && stream) {
       read.amountConflict = async signal => this.active() && choice.amountConflict(reader, finalText, signal)
     }
     if (choice && reader && stream && !stream.closed) {
@@ -579,6 +586,7 @@ export class CommandVoice {
     this.listQuestion = undefined
     this.prefix = this.approvedPrefix = ''
     this.directions = new DirectionEvidence()
+    this.numberAtPause = new NumberAtPause()
     this.attribution = { reported: false }
     this.ended = this.held = this.invalid = false
     this.liveText = ''

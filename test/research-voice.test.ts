@@ -3283,6 +3283,37 @@ it('routes noisy leading UI protection only as a read, even with a usable cloud 
   }finally{f.panel.dispose()}
 })
 
+it.each(['late eight','added eight','speech resumes','different tail','no cloud witness','explicit unit','already eight','no reader'])(
+  'checks both numeric previews at the last acoustic pause, %s', async scenario=>{
+    const binding={mode:'research',sessionId:'canvas',ownerAccountId:'test',generation:'a'}
+    const base='把当前卡片的宽改成405高改成'
+    const text=base+(scenario==='added eight'?'2558':'278')+(scenario==='explicit unit'?'像素':'')
+    const before=base+(scenario==='already eight'?'278':scenario==='added eight'?'255':'270')
+    const run=vi.fn(async()=> '已修改')
+    const reader={ready:true,prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>text)}
+    const f=commandCapture({workspace:{current:()=>binding,run:vi.fn()},ui:{run},reader:scenario==='no reader'?undefined:reader})
+    try {
+      startPhrase(f,before)
+      const first=f.turns[0]!
+      await vi.waitFor(()=>expect(first.frames.length).toBeGreaterThan(0))
+      if(scenario!=='no cloud witness')first.receive({type:'partial',text:before.replace('高','，高')})
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(6400),quietAfterSample:8400})
+      if(scenario==='speech resumes')f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,3)})
+      f.emit({type:'partial',text})
+      first.receive({type:'partial',text})
+      f.emit({type:'command-end',commandPcm:Buffer.alloc(1600),quietAfterSample:scenario==='different tail'?13400:8400})
+      f.emit({type:'state',state:'transcribing'})
+      f.emit({type:'utterance',text})
+      await vi.waitFor(()=>expect(first.finished).toBe(true))
+      first.receive({type:'final',text:text+'。'})
+      if(['late eight','added eight','no reader'].includes(scenario)){
+        await vi.waitFor(()=>expect(JSON.stringify(f.draw.mock.calls)).toContain('数字'))
+        expect(run).not.toHaveBeenCalled()
+      }else await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+      expect(f.run).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  })
+
 it.each([
   ['research', '把当前卡片的高度改成278', '把当前卡片的高度改成两百七十吧', true],
   ['research', '把当前卡片的高度改成278', '把当前卡片的高度改成两百七十八', false],
