@@ -1,0 +1,31 @@
+import { expect, it } from 'vitest'
+import { createQueryClient, prepareRequest } from '../skills/ework-free-data-sources/scripts/query.mjs'
+
+const parameters = { country: 'CHN;USA;JPN', indicator: 'NY.GDP.MKTP.KD.ZG', start: 2016, end: 2024 }
+const bank = changes => prepareRequest('world-bank', { ...parameters, ...changes })
+const live = it.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES === '1')
+
+it('limits the World Bank request to unique three-letter codes on one complete page', () => {
+  const url = new URL(bank().endpoint)
+  expect(url.origin).toBe('https://api.worldbank.org')
+  expect(url.pathname).toBe('/v2/country/CHN;USA;JPN/indicator/NY.GDP.MKTP.KD.ZG')
+  for (const country of ['USA;USA', 'USA;all', 'USA;ALL', 'USA/CHN', 'CHN;;JPN', 'USA;CHN?date=2000']) {
+    expect(() => bank({ country })).toThrow()
+  }
+  expect(() => bank({ start: 2000, country: 'CHN;USA;JPN;FRA;GBR' })).toThrow(/100/)
+})
+
+// Live checks deliberately use only official responses, with no example rows.
+live('matches every World Bank country-year and original value against separate downloads', async () => {
+  const client = createQueryClient()
+  const query = country => client.query({ source: 'world-bank', parameters: { ...parameters, country } })
+  const batch = await query(parameters.country)
+  const ids = parameters.country.split(';')
+  expect(batch.records).toHaveLength(ids.length * (parameters.end - parameters.start + 1))
+  for (const id of ids) {
+    const single = await query(id)
+    expect(batch.records.filter(row => row.countryCode === id)).toEqual(single.records)
+  }
+  expect(batch.coverage.missing).toEqual([])
+  expect(batch.units.value).toBe('% per year')
+}, 100_000)

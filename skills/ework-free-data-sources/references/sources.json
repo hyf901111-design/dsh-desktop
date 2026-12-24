@@ -9,7 +9,7 @@
       "documentation": "https://datahelpdesk.worldbank.org/knowledgebase/articles/889392-about-the-indicators-api-documentation",
       "coverage": "全球国家宏观年度指标",
       "parameters": {
-        "country": "ISO三字国家代码，或WLD",
+        "country": "大写三字国家代码或WLD，同指标可用英文分号分隔最多12国，如CHN;USA;JPN。国家数乘年度数不超过100，coverage.missing列出缺值或缺行的国家和年份",
         "indicator": "指标代码，如NY.GDP.MKTP.CD/SP.POP.TOTL/FP.CPI.TOTL.ZG",
         "start": "起始年，1900–当前年",
         "end": "结束年，最长30年"

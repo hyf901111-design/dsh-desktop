@@ -13,6 +13,8 @@
 |新闻|eastmoney-news、gdelt-news、sina-news|标题与链接，首次发现时间不等于发布时间|
 
 ## 世界银行 Indicators（world-bank）
+比较多国同一指标时，可按[官方批量格式](https://datahelpdesk.worldbank.org/knowledgebase/articles/898581-api-basic-call-structures)把大写三字代码用英文分号连接，一次查询最多 12 国、合计 100 个国家年度组合。按国家代码和年份对齐，检查 `coverage.missing`。缺值保留为空，不用零填补。展示数据版本日期和观察年份，明确固定历史区间与滚动更新的区别。
+
 [官方来源/文档](https://datahelpdesk.worldbank.org/knowledgebase/articles/889392-about-the-indicators-api-documentation)；全球国家宏观年度指标。访问类型：official-open，认证：none。年度数据可能缺失或修订；不是实时指标。世界银行数据通常CC BY 4.0，按具体数据集例外核实：https://www.worldbank.org/en/about/legal/terms-of-use-for-datasets。
 ## 欧洲央行日参考汇率（ecb-fx）
 [官方来源/文档](https://data.ecb.europa.eu/help/api/data-examples)；相对1 EUR的日参考汇率。访问类型：official-open，认证：none。工作日发布的参考汇率，不是可交易的实时外汇报价。ECB统计数据使用及署名：https://www.ecb.europa.eu/services/disclaimer/html/index.en.html。

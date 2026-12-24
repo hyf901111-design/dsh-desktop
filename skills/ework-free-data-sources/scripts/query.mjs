@@ -47,11 +47,31 @@ export function prepareRequest(sourceId, p = {}) {
   let endpoint, normalize, headers = { 'user-agent': UA, accept: 'application/json' };
   const limit = Object.hasOwn(source.parameters, 'limit') ? integer(p, 'limit', 1, 100, sourceId === 'coinbase-candles' ? 30 : 20) : 100;
   if (sourceId === 'world-bank') {
-    const country = token(p, 'country', /^[A-Z]{3}$/), indicator = token(p, 'indicator', /^[A-Z0-9.]{3,60}$/);
+    const country = token(p, 'country', /^[A-Z]{3}(?:;[A-Z]{3}){0,11}$/), indicator = token(p, 'indicator', /^[A-Z0-9.]{3,60}$/);
+    const countries = country.split(';');
+    if (countries.includes('ALL') || new Set(countries).size !== countries.length) fail('country 请填不重复的三字国家代码，多国用英文分号分隔');
     const year = new Date().getUTCFullYear(), start = integer(p, 'start', 1900, year, year - 6), end = integer(p, 'end', start, year, year);
     if (end - start > 30) fail('最多查询30年的指标');
+    if (countries.length * (end - start + 1) > 100) fail('国家数与年度数的乘积不能超过100，请分批查询，避免遗漏下一页');
     endpoint = url(`https://api.worldbank.org/v2/country/${country}/indicator/${indicator}`, { format: 'json', date: `${start}:${end}`, per_page: 100 });
-    normalize = data => { if (!Array.isArray(data?.[1])) throw Error('invalid indicators'); const records = data[1].map(r => ({ country: r.country?.value, countryCode: r.countryiso3code, indicator: r.indicator?.value, indicatorCode: r.indicator?.id, time: String(r.date), value: num(r.value) })).sort((a, b) => a.time.localeCompare(b.time)); return { records, units: { value: WB_UNITS[indicator] ?? '来源未提供单位，先核对指标元数据' }, dataTime: latest(records.filter(r => r.value !== null)), releasedAt: data[0]?.lastupdated ?? null }; };
+    normalize = data => {
+      if (!Array.isArray(data?.[1]) || Number(data[0]?.pages) > 1) throw Error('invalid indicators');
+      const seen = new Set(), missing = new Set();
+      for (const code of countries) for (let y = start; y <= end; y++) missing.add(code + ':' + y);
+      const records = data[1].map(r => {
+        const code = r.countryiso3code ?? (countries.length === 1 ? country : undefined);
+        const key = code + ':' + r.date;
+        if (!missing.has(key) || seen.has(key) || r.indicator?.id !== undefined && r.indicator.id !== indicator ||
+            countries.length > 1 && !r.indicator?.id) throw Error('unexpected country, indicator or year');
+        seen.add(key);
+        const value = num(r.value);
+        if (value !== null) missing.delete(key);
+        return { country: r.country?.value, countryCode: code, indicator: r.indicator?.value, indicatorCode: r.indicator?.id, time: String(r.date), value };
+      }).sort((a, b) => a.time.localeCompare(b.time) || countries.indexOf(a.countryCode) - countries.indexOf(b.countryCode));
+      return { records, units: { value: WB_UNITS[indicator] ?? '来源未提供单位，先核对指标元数据' },
+        dataTime: latest(records.filter(r => r.value !== null)), releasedAt: data[0]?.lastupdated ?? null,
+        coverage: { countries, start, end, missing: [...missing] } };
+    };
   } else if (sourceId === 'ecb-fx') {
     const currency = token(p, 'currency', /^[A-Z]{3}$/); if (currency === 'EUR') fail('基准已是EUR，请选择报价货币');
     endpoint = url(`https://data-api.ecb.europa.eu/service/data/EXR/D.${currency}.EUR.SP00.A`, { format: 'csvdata', lastNObservations: limit }); headers.accept = 'text/csv';
