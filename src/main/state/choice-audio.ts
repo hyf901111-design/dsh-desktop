@@ -3,6 +3,8 @@ import { changedSpelling, fixedCategory, fixedChoice, fixedNavigation, fixedTask
 import { choiceRevision, correctionOverlap, devicePreview, droppedPublicSuffix, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
 import { disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
+import { searchResetTarget } from '../quick-command/interface-form'
+import { fixedSidebars } from '../quick-command/interface-series'
 
 // An unqualified final 八 can be the particle 吧. Compare only an
 // isolated operand after an edit verb. A digit-by-digit reading is useful
@@ -26,6 +28,21 @@ function words(text: string) {
 // completed requests must still agree on every word, including 你/您.
 function prefixWords(text: string) {
   return words(text).replace(/^(麻烦|请)您/u,'$1你').replace(/mc?$/iu, word=>word.toUpperCase())
+}
+
+// 关键词 and 关键字 are alternative names of the empty-search field.
+// Both complete local readings must independently request the same
+// reset with the exact verb, page and qualifiers. No search value is
+// allowed. A hosted 清楚 may corroborate but never supply 清除.
+function matchingReset(final: string, other: string, remote: string) {
+  const scope = searchResetTarget(final)
+  if (!scope || searchResetTarget(other) !== scope) return false
+  const normalize = (s:string) => words(s).replace('关键字','关键词')
+  const request = normalize(final)
+  if (!request.includes('关键词') || request !== normalize(other)) return false
+  const prefix = normalize(remote)
+  return request.startsWith(prefix) ||
+    (/[把将]搜索关键词清除$/u.test(request) && prefix === request.slice(0,-1)+'楚')
 }
 
 // Only the role may still be arriving. Require the entire request,
@@ -79,7 +96,8 @@ export class ChoiceAudio {
     const abort = new AbortController()
     try {
       const roleEnd = pendingRole(phrase)
-      if (!roleEnd && !fixedNavigation(phrase) && !fixedChoice(phrase) && !fixedTaskFilters(phrase) && !fixedCategory(phrase)) return
+      if (!roleEnd && !fixedNavigation(phrase) && !fixedChoice(phrase) && !fixedTaskFilters(phrase) &&
+          !fixedCategory(phrase) && !searchResetTarget(phrase) && !fixedSidebars(phrase)) return
       const pcm = Buffer.concat(this.frames)
       if (pcm.length < 6400) return
       this.triedDuringPause = true
@@ -256,10 +274,13 @@ export class ChoiceAudio {
     const pending = early?.result ?? reader.decode(Buffer.concat(this.frames), signal)
     this.frames = []
     const other = await pending
-    if (!other || early?.abort.signal.aborted || !this.matchesDevice(preview) || signal.aborted || words(other) !== expected) return false
+    if (!other || early?.abort.signal.aborted || !this.matchesDevice(preview) || signal.aborted) return false
+    const literal = words(other) === expected
+    if (!literal && !matchingReset(final, other, this.remote)) return false
     if (this.remote.length < 2) await this.waitForPrefix(signal)
-    return this.matchesDevice(preview) && !early?.abort.signal.aborted && !signal.aborted && this.remote.length >= 2 &&
-      (preview.startsWith(this.remote) || (this.spellingStart === undefined && !!visibleLabel?.(this.remote)))
+    if (!this.matchesDevice(preview) || early?.abort.signal.aborted || signal.aborted || this.remote.length < 2) return false
+    if (literal && (preview.startsWith(this.remote) || (this.spellingStart === undefined && !!visibleLabel?.(this.remote)))) return true
+    return !this.retry && this.spellingStart === undefined && matchingReset(final, other, this.remote)
   }
 
   async matchSearch(reader: CommandReader, final: string, device: string, hosted: string, signal: AbortSignal) {

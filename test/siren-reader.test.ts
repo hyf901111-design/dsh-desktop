@@ -12,6 +12,50 @@ const means = new Float32Array(560)
 const scale = new Float32Array(560).fill(1)
 const live = new AbortController().signal
 
+it('keeps keyword field variants local to an explicit search reset with a literal action on both readers',async()=>{
+  const command='请你把搜索关键词清除'
+  const alternate=command.replace('关键词','关键字')
+  const noisy=alternate.replace('清除','清楚')
+  for(const [device,other,remote,ok] of [
+    [command,alternate,alternate,true],[alternate,command,command,true],
+    [command,alternate,noisy,true],[alternate,command,'请你把搜索关键词清',true],
+    [command,noisy,alternate,false],[noisy,command,noisy,false],
+    [command,alternate,'请你把搜索关键字写入',false],
+    [command,alternate,noisy+'吗',false],[command,alternate,noisy+'别动',false],
+    [command,alternate.replace('清除','清空'),alternate,false],
+    [command,'请你把插件中心搜索关键字清除',alternate,false],
+    [command,alternate+'然后点第一项',alternate,false],
+    ['搜索关键词','搜索关键字','搜索关键字',false],
+    ['把标题改成搜索关键词','把标题改成搜索关键字','把标题改成搜索关键字',false],
+    ['清空搜索框再搜索关键词','清空搜索框再搜索关键字','清空搜索框',false],
+  ] as const) {
+    const turn=new ChoiceAudio()
+    const reader={ready:true,decode:vi.fn(async()=>other),prepare:vi.fn(),dispose:vi.fn()}
+    turn.push(Buffer.alloc(8000),8000)
+    turn.observe('local',device)
+    turn.observe('remote',remote)
+    expect(await turn.confirm(reader,device,device,live),device+'/'+other+'/'+remote).toBe(ok)
+  }
+})
+
+it('prepares a complete empty-search or two-sidebar request on quiet samples without inventing a keyword or control',()=>{
+  for (const [s,ok] of [
+    ['麻烦清空搜索栏',true],['请把定时任务搜索框里的关键词清掉',true],
+    ['先把左侧栏收起，再打开右侧栏',true],['把右边栏打开然后把左侧栏收起',true],
+    ['清空搜索词之后',false],['清空搜索框里的林海',false],['搜索一下',false],
+    ['把右边栏打开然后再说',false],['先别把左侧栏收起，再打开右侧栏',false],
+  ] as const) {
+    const turn=new ChoiceAudio()
+    const reader={ready:true,decode:vi.fn(async()=>s),prepare:vi.fn(),dispose:vi.fn()}
+    turn.push(Buffer.alloc(8000),8000)
+    turn.observe('local',s)
+    turn.observe('remote',s.slice(0,2))
+    turn.pause(6600,false,s,reader)
+    expect(reader.decode,s).toHaveBeenCalledTimes(Number(ok))
+    turn.cancelEarly()
+  }
+})
+
 it('only reuses an in-flight local read after the literal missing role syllable arrives in uninterrupted silence',async()=>{
   for (const word of ['按钮','标签','页签','选项卡','这一栏','那一栏']){
     const action='请选中文件资料', full=action+word, start=full.slice(0,-1)
