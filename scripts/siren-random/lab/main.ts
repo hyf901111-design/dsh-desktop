@@ -354,7 +354,12 @@ async function begin() {
         )
         const decode = reader.decode.bind(reader)
         reader.decode = async (pcm, signal) => {
-          event('asr.start', { samples: pcm.byteLength / 2 })
+          // The reference build predates the model indicator. Keep
+          // "unknown" separate from a verified reader or a failed start.
+          event('asr.start', {
+            samples: pcm.byteLength / 2,
+            model: 'model' in reader ? reader.model ?? 'unavailable' : 'unknown',
+          })
           const r = await decode(pcm, signal)
           event('asr.end', r)
           return r
