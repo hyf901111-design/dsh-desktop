@@ -1795,12 +1795,24 @@ describe('Siren choice corroboration', () => {
     const double=column+'一栏不'
     const second='点经验记忆不对选中', repeated=second+'中文', restored=second+'文件资料'
     const letters=['M','MC','MCP MC','MCP MCP那','MCP MCP那个','MCP那个','MCP那个标','MCP那个标签'].map(s=>action+s)
+    const latin='先点MCP标签说错了切到插件那一栏'
+    const latinStart=['先点M','先点MCP','先点MCP MCP标','先点MCP标签标','先点MCP标签']
     const clause='选文件资料不对点一下', switched=clause+'经验记忆那个标签'
     const merged=['选文','选文文件','选文件','选文件资料',clause,clause.slice(0,-1),clause+'一']
     const reversed='请点经验记忆说错了选一下文件资料'
     for (const [mode,series,witness,final,other,expected] of [
       ['knowledge',[...merged,switched],switched.slice(0,-1),switched,switched,'点击经验记忆标签'],
       ['knowledge',['请点经','请点经经验','请点经验',reversed],reversed,reversed,reversed,'点击文件资料标签'],
+      ['knowledge',['请点经','请点','请点经验',reversed],reversed,reversed,reversed,'点击文件资料标签'],
+      ['knowledge',['请点经','请点','请点经验'],reversed,reversed,reversed,''],
+      ['knowledge',['请点文','请点','请点经验',reversed],reversed,reversed,reversed,''],
+      ['knowledge',['请点经等','请点','请点经验',reversed],reversed,reversed,reversed,''],
+      ['knowledge',['请点经','请点','请点经验',reversed],reversed,reversed,reversed.replace('说错了',''),''],
+      ['integrations',[...latinStart,latin],latin,latin,latin,'点击插件标签'],
+      ['integrations',['先点MCPMCP标',latin],latin,latin,latin,''],
+      ['integrations',['先点MCP MCP标不要',latin],latin,latin,latin,''],
+      ['integrations',['先点MCP MCT标',latin],latin,latin,latin,''],
+      ['integrations',[...latinStart,latin],latin,latin,latin.replace('MCP','MCP MCP'),''],
       ['knowledge',['请点经','请点经经验','请点经验'],reversed,reversed,reversed,''],
       ['knowledge',['选文','选文文件',reversed],reversed,reversed,reversed,''],
       ['knowledge',[...merged,clause+'别动',switched],switched,switched,switched,''],
