@@ -46,6 +46,17 @@ it('validates an explicit destination, its own filter and the remaining query as
   }
 })
 
+it('distinguishes a whole list existence question from a denial of permission',()=>{
+  const q='能不能帮我查一下列表里有没有叫西区的？'
+  expect(withdrawnRequest(q)).toBe(false)
+  expect(interfaceVeto(q)).toBe(false)
+  for (const text of ['没叫你改','我没有叫你点那个','列表里没有叫西区的',
+    '列表里有没有叫你打开的','列表里有没有叫我操作的','列表里有没有叫',
+    '切到应用然后'+q,'他让我问'+q,q+'，算了',q+'别动',q+'然后改成全部']) {
+    expect(withdrawnRequest(text),text).toBe(true)
+  }
+})
+
 it('requires both the field and the literal for a list-scoped find after a selection',()=>{
   const scoped='把状态切到已暂停在这个列表里搜排班'
   expect(withdrawnRequest(scoped)).toBe(false)

@@ -1,6 +1,7 @@
 import {sameLabel} from './interface-sounds'
 import { safeInterfaceQuery } from '../../shared/command-interface'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
+import { listNameQuestion } from '../../shared/spoken-list-name'
 
 type Page = 'knowledge' | 'scheduled' | 'integrations'
 // The noun is part of the relation. A file name is not its contents, a
@@ -28,6 +29,8 @@ const ambiguous =
 // entire client result, before any truncation to a display page.
 export function namePredicate(raw: string, page: Page) {
   if (!raw || raw.length > 132 || withdrawnRequest(raw)) return
+  const presence = page !== 'knowledge' && listNameQuestion(raw)
+  if (presence) return presence
   const clean = raw.normalize('NFKC').replace(/\s+/gu, '')
   const question = /[?吗呢]/u.test(clean)
   const content = clean.replace(/[。.!?呀啊哦吧哈呗嘛呢吗]+$/u, '').replace(prefix, '')

@@ -35,7 +35,7 @@ export type CategoryPreview = { id:CategoryId; results:InterfaceList; enabled:nu
 // Only fixed UI enumeration IDs. No search strings, row names or DOM handles.
 export type ControlSelection = { field:InterfaceField; selected:string; options:string[] }
 export type NameMatch={count:number; visible:boolean; attributes?:InterfaceAttribute[]}
-export type NameProjection={exact?: NameMatch;total:number;count:number;names:string[];equivalent:boolean;hasQuery:boolean}
+export type NameProjection={exact?: NameMatch;visibleExact?:number;total:number;count:number;names:string[];equivalent:boolean;hasQuery:boolean}
 export type RowHint = {index:number;operation:'resume'|'pause'|'on'|'off'}
 // A closed read on the loaded collection, distinct from an action on
 // the current filtered rows. No record handles are returned.

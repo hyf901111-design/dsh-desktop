@@ -1,3 +1,5 @@
+import { listNameQuestion } from './spoken-list-name'
+
 // Produce candidates, never actions. The regular command parser still has
 // to resolve every UI label and check ownership of each list selection.
 const qualifier = /^(?:(?:嗯|呃|啊|哎|那个|那就|那咱们|咱们|这就|这[次回](?:可以|先|咱们)|接下去|那(?=去|先|再|给|帮|开|回|把|切|进|看|换)|还是(?=给我|帮我|请|麻烦)|直接|好[的了]?|行了|现在|然后|接着|接下来|先|再|就|也|还要|顺便|顺手|请你?|麻烦你?|劳驾|你帮我|你给我|帮忙|帮我|给我|替我|带我|让我|我想要?|我需要|我要|我先|我再|从这[儿里])[，,、\s]*)+/u
@@ -29,7 +31,9 @@ export function withdrawnRequest(text: string) {
     .replace(/已暂停(?=在这个列表[里中内](?:搜|检索|查找|找).)/gu,'已暂停，')
   // The tail of a correction governs the whole instruction, including
   // reported speech. ASR can insert punctuation inside even a short veto.
-  const compact = request.replace(/[，,。！？!?、；;]/gu,'')
+  const spoken = request.replace(/[，,。！？!?、；;]/gu,'')
+  const compact = spoken.includes('有没有叫') && listNameQuestion(text)?.kind === 'sameName'
+    ? spoken.replace('有没有叫', '有无名为') : spoken
   if (reversalOnly.test(compact) || reversalTail.test(compact)) return true
   if (/(?:我(?:们)?|这回|这次|现在)?(?:就|先|还|暂时)?(?:没(?:有)?|不(?:打算|准备|是要)?)(?:发出?|发送|下达|下|给你下|提)(?:任何|什么|这个|这条)?(?:操作|控制|执行|语音)?(?:指令|命令)/u.test(compact)) return true
   // A spoken suspension and a retraction at the end of an instruction

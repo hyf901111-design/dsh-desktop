@@ -1520,6 +1520,32 @@ it('checks the destination list before accepting two equal but ambiguous spoken 
   } finally {await page.close()}
 })
 
+it('answers whether a name exists within the active list without replacing a previous search',async()=>{
+  const {page,run,probe,interpret,navigate,state}=await fixture()
+  try {
+    const input=page.locator('.st-search input')
+    await run('搜索晨报')
+    const before=await probe({})
+    const read=probe.mock.calls.length
+    const exact='能不能帮我查一下列表里有没有叫西区的'
+    const contains='帮我查一下任务列表里有没有西区'
+    for (const s of [exact,contains]) expect(interfaceCandidate(s,'scheduled',true),s).toBe(true)
+    expect(await run(exact+'？',exact)).toContain('没有同名')
+    expect(await run(contains)).toMatch(/含「西区」.*1 项.*西区晨报/)
+    expect(await run('帮我找找列表里有没有叫西区晨报的。')).toMatch(/同名.*1 项/)
+    expect(await run('列表里有没有叫展厅清点的？')).toContain('没有同名')
+    await expect(run(exact,contains)).rejects.toThrow()
+    await expect(run(exact,exact.replace('西区','东区'))).rejects.toThrow()
+    await expect(run('帮我查一下插件列表里有没有晨报')).rejects.toThrow()
+    expect(await input.inputValue()).toBe('晨报')
+    expect((await probe({})).selected).toEqual(before.selected)
+    expect(probe.mock.calls.slice(read).some(([request])=>request.change)).toBe(false)
+    expect(interpret).not.toHaveBeenCalled()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
 it('does not put an unresolved reference in a list or change an earlier filter',async()=>{
   const {page,run,probe,navigate,state}=await fixture()
   try {
