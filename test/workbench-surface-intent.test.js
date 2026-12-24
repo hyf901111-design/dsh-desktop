@@ -66,6 +66,34 @@ it.each([
  for(const parse of [classify,renderer])expect(parse(text,'research')).toBeFalsy()
 })
 
+it('keeps source and display constraints for a new reading collection',()=>{
+ const raw="我在研究语音转文字，做个每天更新的论文阅读台，关注 Crossref 的 Speech Communication（ISSN 0167-6393）最近 20 篇正式发表的文章。能按作者或题目找，按出版日期浏览，点题名去 DOI。想先看完整题名和第一作者，保留全部署名备查。"
+ for(const parse of [classify,renderer]){
+  expect(parse(raw,'research')).toMatchObject({kind:'workbench',request:raw})
+  for(const request of ['检查已有的论文阅读台，每天更新，显示作者。','请介绍怎么做一个每天更新的论文阅读台，显示作者。',
+   '我在文献阅读台看论文，每天更新，显示题名','帮我做个阅读台的截图，每天更新的论文，显示标题和作者。',
+   '他说做个每天更新的论文阅读台，显示作者','请解释这句话，做个每天更新的论文阅读台，显示作者和 DOI。'])
+   expect(parse(request,'research'),request).toBeFalsy()
+ }
+})
+
+it('recognizes a new, scoped and interactive study without treating an inspection as a creation',()=>{
+ const raw='用工作台看美的集团和格力电器 2020 到 2024 年报的营业收入和归母净利润。主要想知道营收相差多少，哪家净利率更高，能切换年份查原表和出处，固定这五个财年就好。用公开发布的年报口径。'
+ for(const parse of [classify,renderer]){
+  for(const text of [raw,'请用研究看板比较近 30 天美元和英镑兑人民币的涨跌，支持选择日期查看各自的原始数。']){
+   expect(parse(text,'research')).toMatchObject({kind:'workbench',request:text})
+   expect(parse(text,'creation')).toBeFalsy()
+  }
+  for(const text of ['用工作台看选中的财报','用工作台看看最近 30 天的数据，能切换日期吗？','用工作台看我上次的营业收入对比，能切换年份。',
+    '怎么用工作台看 2020 到 2024 年报，能切换年份？','用工作台看近 30 天的汇率，支持切换日期，但现在不要新建。',
+    raw.replace('用工作台','用当前工作台'),raw.replace('用工作台','请解释用工作台'),raw.replace('能切换年份','按年份'),
+    '帮我检查已有看板，逐年营业收入对比是否支持切换年份','用看板比较逐年收入，可以调整区间，帮我排查之前的错误',
+    ...['请告诉我','我想了解','帮我梳理需求','我没有说','假定','说的是','看下','不打算建','只是问问'].map(lead=>lead+'，'+raw)]){
+   expect(parse(text,'research'),text).toBeFalsy()
+  }
+ }
+})
+
 it('distinguishes a retained collection from reading an existing page',()=>{
  const raw='想在研究看板上读 Physica A（ISSN 0378-4371），按 Crossref 记录回顾 2023 年最后出版的 12 篇文章。标题直接去 DOI，作者和日期也要，保留为历史资料。'
  expect(classify(raw,'research')).toMatchObject({kind:'workbench',request:raw})
