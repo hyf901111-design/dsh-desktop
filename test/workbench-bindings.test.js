@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { expandWorkbenchBindings, workbenchBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import { bindingPlanningContext, expandWorkbenchBindings, workbenchBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import { namedEconomies } from '../packages/dsh-research-task-runtime/workbench-economies.js'
 import { validateWorkbench, workbenchScopeDeficits } from '../packages/dsh-research-task-runtime/workbench-plan.js'
 
@@ -88,4 +88,21 @@ it('does not accept stale, duplicate or contradictory shortcuts',()=>{
   expect(()=>expandWorkbenchBindings({panels:[p]},'只核对上传的附件')).toThrow(/本轮/)
   expect(()=>expandWorkbenchBindings({panels:[p,p]},request)).toThrow(/重复/)
   expect(()=>expandWorkbenchBindings({panels:[{...p,publicData:{}}]},request)).toThrow(/配置/)
+})
+
+it('keeps the original journal name as plain text without interpreting markup',()=>{
+  const raw='Computer Speech & Language（ISSN 0885-2308），用 Crossref 每天更新最近的 10 篇文章'
+  const title='Computer Speech &amp; Language 期刊追踪'
+  const args={title,panels:[{title,type:'reports',binding:'journal-latest'}]}
+  const result=expandWorkbenchBindings(args,raw)
+  expect(result.title).toBe('Computer Speech & Language 期刊追踪')
+  expect(result.panels[0].title).toBe(result.title)
+  expect(expandWorkbenchBindings(args,raw.replace('&','&amp;')).title).toBe(title)
+})
+
+it('explains native checks separately from the candle interval',()=>{
+  const menu=workbenchBindings('持续看 BTC、SOL 的美元价格和近 7 天走势')
+  const {system}=bindingPlanningContext({},[],menu)
+  expect(system).toMatch(/coin-picker.*近 7 天.*按分钟检查/u)
+  expect(system).toContain('不另加来源说明')
 })

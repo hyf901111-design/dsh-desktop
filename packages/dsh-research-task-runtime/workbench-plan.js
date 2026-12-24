@@ -680,7 +680,17 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
         if (p?.content !== undefined) {
             if (p.artifact != null || p.view !== undefined || p.publicData !== undefined || p.profile !== undefined || p.requests !== undefined || p.library !== undefined)
                 throw Error('已取得的content不能与另一份artifact、view或取数配置混用；保留同一份完整内容。');
-            const {content,...planned}=p;
+            const {content:provided,...planned}=p;
+            // A Markdown panel may label the prose after its type. Only map a
+            // single unambiguous body, then run the ordinary content checks.
+            // Never drop an unknown field, a second body or structured rows.
+            let content=provided;
+            if (p.type==='markdown' && provided && !Array.isArray(provided) &&
+                typeof provided.markdown==='string' && provided.body===undefined &&
+                provided.rows===undefined && provided.metrics===undefined && provided.visualization===undefined) {
+                const {markdown,...attributes}=provided;
+                content={...attributes,body:markdown};
+            }
             const compiled=compileComponentContent(content && typeof content==='object'&&!Array.isArray(content)&&content.title===undefined
                 ? {...content,title:planned.title} : content, {panelTitle:planned.title,panelRequest:planned.prompt,
                     originalRequest:value.originalRequest,singlePanel:value.panels.length===1});

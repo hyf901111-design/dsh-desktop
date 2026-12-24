@@ -174,6 +174,9 @@ export function expandWorkbenchBindings(args,raw){
  if(args.dataMode && args.dataMode!=='source' || args.preset!==undefined || args.generationMode==='deferred')
   throw Error('来源绑定仅适用于真实来源自定义面板。')
  const menu=workbenchBindings(raw)
+ // The workbench title is plain text, not HTML. Restore only a literal &
+ // present in the user's request. Leave intentional entity examples intact.
+ const plainTitle=t=>typeof t==='string'&&raw.includes('&')&&!raw.includes('&amp;')?t.replaceAll('&amp;','&'):t
  const ids=new Set()
  const panels=args.panels.map(p=>{
   if(p?.binding===undefined)return p
@@ -185,14 +188,15 @@ export function expandWorkbenchBindings(args,raw){
    throw Error('已选择来源绑定，保留该卡的 binding、type、title 和布局即可。自定义内容或取数配置请移除 binding。')
   if(typeof p.title!=='string'||!p.title.trim())throw Error('请选择能说明该来源用途的卡片标题。')
   const {binding,title,prompt,type,...layout}=p
-  const name=item.window&&!windowPattern.test(title)?title+' · '+item.window:title
+  const label=plainTitle(title)
+  const name=item.window&&!windowPattern.test(label)?label+' · '+item.window:label
   // The library contract uses the wording to distinguish switchable price
   // charts from an overlay. A model label cannot invent a different request.
   const text=[name,item.description,prompt].filter(Boolean).join('\n')
   return {...layout,title:name,prompt:text,type:item.type,
    ...(item.library?{library:item.library}:{publicData:item.publicData})}
  })
- return {...args,panels}
+ return {...args,title:plainTitle(args.title),panels}
 }
 
 // Only descriptions shrink. The first request keeps every authorized tool and
@@ -206,11 +210,13 @@ function compactSchema(schema){
 }
 
 export function bindingPlanningContext(request,tools,views){
- const offer=views.map(v=>v.id+' ('+v.type+') '+v.description).join('\n')
+ const offer=views.map(v=>v.id+' ('+v.type+') '+v.description+
+  (v.library?.options?.refreshEnabled?' · 看板可见时按分钟检查':'')).join('\n')
  const guidance=[
   '以下是本轮宿主可以直接取数和渲染的独立视图。仅按用户指定的对象、期间、口径、来源和交互选择，省略重复视图。',
   offer,
-  '匹配时在本次回复中简述阅读入口并直接调用 research_workbench_create，一次填写 title 与完整 panels。已适配的面板只填 {binding:上面的编号,type:括号内类型,title:简短标题}，必要时加 layout 或 size。宿主按绑定取真实数据、保留日期和来源。此时无需预查行情、重写参数或抄数据。',
+  '匹配时用一句话说明看什么，同步调用 research_workbench_create，一次填写纯文本 title 与完整 panels。已适配的面板只填 {binding:上面的编号,type:括号内类型,title:简短标题}，必要时加 layout 或 size。不要附加 prompt、note 或数据。无需预查行情。',
+  '卡片自带来源、时点、口径和实际更新状态。除非用户要求，不另加来源说明、使用指南或刷新说明卡。不要在静态文字里写入动态数值、刷新结果或下次时间。日线区间与检查频率是两件事。若需另附正文用 content:{title,body}。',
   '优先让首屏回答主要问题，跨时间看趋势，横向差异看比较，核账留明细，按要求分组或用 tabs。报价、走势和历史分别标明时段，区分最新发布和实时。不要宣称已取得尚未返回的数据。',
   '未覆盖的视图保留全部要求，使用常规来源工具与面板配置，省略 binding。不得用部分匹配替代其他标的、时间范围、指定的图形或数据源。'
  ].join('\n')
