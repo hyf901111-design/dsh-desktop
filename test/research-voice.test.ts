@@ -4582,6 +4582,33 @@ it('buffers a courtesy fragment after a pointing reference until it is an explan
   }
 })
 
+it('keeps pointer evidence at audio onset even when the first transcript comes late',async()=>{
+  const binding={mode:'scheduled',generation:'3',sessionId:'filters',ownerAccountId:'qa'}
+  const run=vi.fn(async(_request:{heardAt?:number})=>'ok')
+  const f=commandCapture({workspace:{current:()=>binding,run:vi.fn()},ui:{run}})
+  try{
+    const text='点一下我鼠标指着的这个按钮'
+    f.emit({type:'state',state:'listening'})
+    for(let i=0;i<5;i++)f.emit({type:'level',level:.32})
+    const before=Date.now()
+    f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,1)})
+    const after=Date.now()
+    await new Promise(resolve=>setTimeout(resolve,22))
+    f.emit({type:'partial',text:'点一下'})
+    f.emit({type:'partial',text})
+    pause(f,text)
+    const stream=f.turns[0]!
+    await vi.waitFor(()=>expect(stream.finished).toBe(true))
+    expect(run).not.toHaveBeenCalled()
+    stream.receive({type:'final',text})
+    await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+    const heard=run.mock.calls[0]![0].heardAt
+    expect(heard).toBeGreaterThanOrEqual(before)
+    expect(heard).toBeLessThanOrEqual(after)
+    expect(f.run).not.toHaveBeenCalled()
+  }finally{f.panel.dispose()}
+})
+
 it('waits for the hosted final and preserves the first pointing time on an explicitly named choice', async () => {
   const binding = { mode: 'scheduled', generation: '1', sessionId: 'tests', ownerAccountId: 'trial' }
   const run = vi.fn(async () => 'ok')

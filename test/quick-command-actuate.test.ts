@@ -461,6 +461,25 @@ it('can choose a numbered tab but never a task action or the draft send button',
   } finally { await page.close() }
 })
 
+it('rejects a pointer that left and returned between the first audio frame and a later result',async()=>{
+ const {page,run,state}=await fixture()
+ try {
+  await page.evaluate(()=>{(window as any).stopListening=(window as any).listen()})
+  const start=await state()
+  const paused=page.locator('[data-filter=paused]')
+  const other=page.locator('[data-filter=completed]')
+  await paused.hover()
+  const heardAt=Date.now()
+  await other.hover()
+  await paused.hover()
+  const words='点一下我鼠标指着的这个按钮'
+  await expect(run(words,words,heardAt)).rejects.toThrow()
+  expect(await state()).toMatchObject({filter:start.filter,focus:'draft',violations:[]})
+  expect(await run(words,words,Date.now())).toContain('已暂停')
+  expect(await state()).toMatchObject({filter:'paused',focus:'draft',violations:[]})
+ }finally{await page.close()}
+})
+
 it('rechecks a trusted hover and preserves a deliberate mark between two separate capture sessions', async () => {
   const { page, run, state } = await fixture()
   try {

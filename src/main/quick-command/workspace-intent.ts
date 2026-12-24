@@ -33,7 +33,7 @@ export type WorkRequest = {
   local?: string
   binding?: WorkBinding
   readOnly?: boolean
-  observed?: { at:number; binding?: WorkBinding; office?: boolean }
+  observed?: { at:number; pointedAt?:number; binding?: WorkBinding; office?: boolean }
   following?: WorkTransition
   opening?: WorkTransition
 }

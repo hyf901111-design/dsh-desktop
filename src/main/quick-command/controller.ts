@@ -286,6 +286,10 @@ export class CommandController {
         // never approves audio or provides a target for an action.
         if (!this.utterance && !this.game.active && this.execution.clientFocused?.()) {
           this.utterance = 'onset'
+          // A pointer reference must already have been under the pointer
+          // when speaking began. The first transcript can be much later.
+          // Keep the timestamp only, never a coordinate or a control.
+          this.heardAt ??= Date.now()
           if (this.recognition) {
             this.brake.onset()
             if (this.loudFrames >= 2) this.brake.sustain()
@@ -328,11 +332,14 @@ export class CommandController {
         if (this.utterance !== 'interrupted' && this.brakeOnSpeech(event.text)) return
         if (this.recognition && !this.game.active && this.execution.clientFocused?.() && event.source !== 'cloud')
           this.brake.partial(event.text)
-        if (this.heardAt===undefined) {
-          this.heardAt=Date.now()
+        if (this.heardAt===undefined || this.utterance==='onset') {
+          const at=Date.now()
+          this.heardAt ??= at
           if(this.execution.clientFocused?.()&&this.workspace) {
             const origin = this.workspace.current()
-            this.editorAtSpeech={at:this.heardAt,binding:origin && {...origin}}
+            // Editor transitions, selections and a just-created mark keep
+            // their own timing. Only physical pointing uses the earlier cut.
+            this.editorAtSpeech={at,pointedAt:this.heardAt,binding:origin && {...origin}}
           }
         }
         // A previous turn may finish marking a control during a filler

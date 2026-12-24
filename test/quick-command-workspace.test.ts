@@ -2290,6 +2290,22 @@ it('binds a pointed template field by ID and role and keeps other paragraphs, st
   expect(f.view(1)).toEqual(after)
   expect(f.model).not.toHaveBeenCalled()
 })
+it('uses the earliest acoustic boundary for a live cursor and the later observation for a spoken mark', async () => {
+  const f = fixture('spreadsheet'), binding=f.runner.current()
+  const spot = { unit: sheetId, key: 'B3', token: 'pointer-onset' }
+  f.editor.mockImplementation(async () => ({
+    revision:f.spreadsheet.load(key).revision, sheetId, range:'A1', spot,
+  }))
+  const at=Date.now(),pointedAt=at-770
+  const read=(text:string)=>f.runner.run({text,local:text,binding,observed:{binding,at,pointedAt}},f.abort.signal,vi.fn())
+  const probes=()=>f.editor.mock.calls.map(call=>(call as unknown as unknown[])[2]).filter(Boolean)
+  expect(await read('读一下鼠标指的这个单元格里的数值')).toContain('B3')
+  expect(probes()).toContainEqual(expect.objectContaining({source:'point',heardAt:pointedAt}))
+  f.editor.mockClear()
+  await read('把刚才圈出来的那一格改成59')
+  expect(probes()).toContainEqual(expect.objectContaining({source:'mark',heardAt:at}))
+})
+
 it('uses a pointed cell rather than the selection, checks both transcripts, refuses a changed target or formula', async () => {
   const f = fixture('spreadsheet')
   let n = 0

@@ -803,7 +803,8 @@ export class WorkspaceRunner {
           (source === 'mark' && (!mark || !sameBinding(target, mark.binding) || Date.now() >= mark.expires))
         )
           throw Error('之前的标记已失效，请重新指一下')
-        probe = { source, heardAt: observed.at, ...(source === 'mark' ? { expected: mark!.spot } : {}) }
+        const heardAt=source==='point'?Math.min(observed.at,observed.pointedAt??observed.at):observed.at
+        probe = { source, heardAt, ...(source === 'mark' ? { expected: mark!.spot } : {}) }
       }
       const position = await this.port.editor(target, leaseSignal, probe)
       guard()
