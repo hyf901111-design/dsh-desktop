@@ -176,7 +176,47 @@ export function resolveWorkbenchLibraryPanel(panel, originalRequest='', currentD
  return {...rest,type:['news','announcements'].includes(widget)?'news':candle?'chart':'table',prompt:(candle?'chart.candlestick；':'')+prompt+'\n原生组件未覆盖以下展示配置，请依据原需求和真实数据选择呈现方式，保留字段、来源、标的与交互，不套原生字段或替换证券：'+JSON.stringify(options)}
 }
 
-export const workbenchLinksRequested = text => /联动|跨卡|卡间|同步到.{0,12}(?:卡|面板)|linked panels|cross-card/iu.test(text??'')
+export function watchlistSelectionRequest(raw){
+ if(typeof raw!=='string'||raw.length>2400)return false
+ const text=raw.normalize('NFKC').replace(/\s+/gu,'')
+ if(!/(?:自选|股票列表|个股列表|watchlist)/iu.test(text)||
+    !/(?:行情|日线|走势|量价|[日周月]K线?|K线|candles?|pricechart)/iu.test(text)||
+    /不(?:要|用|须|需|能|必|许|可|再|同)|无需|禁止|取消|别(?:让|自动|跟|联)|独立|互不|分开|各自|仅看|固定(?:看|显示|为)|不联动|不跟|不要联动|同时显示|叠加|原型|示例|附件|模板|without|unlinked|independent/iu.test(text))return false
+ // Require a selection or link action and its price destination together.
+ // A general watchlist with linked news and a separate chart is ambiguous.
+ const chart='(?:行情(?:图|卡|面板)?|日线|走势|量价|[日周月]K线?|K线|candles?|pricechart)'
+ const source='(?:自选(?:股|池|列表)?|列表|股票池|watchlist)'
+ const follow='(?:联动|跟着|跟随|同步|随之|对应|切换为?|带动|切换到|follows?|linked)'
+ const gap='(?:(?!新闻|公告|资讯)[^。；;!?！？]){0,26}'
+ return [source+gap+follow+gap+chart,chart+gap+follow+gap+source,
+  follow+gap+source+gap+chart,'(?:点选|点击|选中|选择|点)'+gap+source+gap+'(?:显示|展示|看|更新|加载)'+gap+chart]
+  .some(pattern=>new RegExp(pattern,'iu').test(text))
+}
+export const workbenchLinksRequested = text => /联动|跨卡|卡间|同步到.{0,12}(?:卡|面板)|linked panels|cross-card/iu.test(text??'')||watchlistSelectionRequest(text)
+
+// Convert a redundant in-chart picker to a connection only when the list
+// names exactly the same securities. A picker and a linked chart are mutually
+// exclusive. Never guess between two lists, two charts, tab pages or sources.
+export function plannedWatchlistLink(request,panels,links,tabs){
+ if(tabs?.length||!watchlistSelectionRequest(request)||links!==undefined&&!Array.isArray(links))return links
+ const indexes=widget=>panels.flatMap((p,i)=>p.artifact?.type==='financial-widget'&&p.artifact.widget===widget?[i]:[])
+ const lists=indexes('watchlist'),charts=indexes('quote')
+ if(lists.length!==1||charts.length!==1)return links
+ const [s]=lists,[t]=charts,source=panels[s].artifact,chart=panels[t].artifact
+ const assigned=links?.filter(l=>l?.targetPanel===t)??[]
+ if(assigned.some(l=>l.sourcePanel!==s)||chart.linkedWatchlistId||!source.symbols.length)return links
+ const ids=new Set(source.symbols.map(symbol=>symbol.market+':'+symbol.code))
+ const included=symbol=>ids.has(symbol.market+':'+symbol.code)
+ if(!chart.symbols.every(included)||chart.symbolChoices&&
+    (chart.symbolChoices.length!==ids.size||!chart.symbolChoices.every(included)))return links
+ const {symbolChoices,...linked}=chart
+ const target=financialWidgetSpec(linked)
+ if(!target||!financialCanLink(source,target))return links
+ const beside=/旁边|并排|右(?:侧|边)|左右|side.by.side/iu.test(request)&&!/下方|下面|上下|底部/u.test(request)&&t===s+1
+ panels[t]={...panels[t],artifact:target,...(beside?{layout:'standard'}:{})}
+ if(beside)panels[s]={...panels[s],layout:'standard'}
+ return assigned.length?links:[...(links??[]),{sourcePanel:s,targetPanel:t}]
+}
 
 export function validateWorkbenchLinks(value,panels,{ignoreUnsupported=false,omitOptionalLinks=false}={}){
  if(value===undefined)return undefined

@@ -2,7 +2,7 @@ import {disclosureLedgerInput,expandDisclosureLedger} from './workbench-disclosu
 import {bindHoldingConcentrationMetrics,expandHoldingConcentration,holdingConcentrationInput} from './workbench-holding-concentration.js';
 import {omitRedundantHoldingValueRanking} from './holding-weight-ranking.js';
 import {preparePomodoroCompanion,prepareWorkbenchPomodoro} from './workbench-pomodoro.js';
-import {resolveWorkbenchLibraryPanel,validateWorkbenchLinks,workbenchCompanyScopeIssue,workbenchLinksRequested} from './workbench-library.js';
+import {resolveWorkbenchLibraryPanel,validateWorkbenchLinks,workbenchCompanyScopeIssue,workbenchLinksRequested,plannedWatchlistLink} from './workbench-library.js';
 import {validateWorkbenchTabs} from './workbench-tabs.js';
 import {comparisonWindowInstruction} from './workbench-comparison-window.js';
 import {workbenchLayoutFrames} from './workbench-layout.js';
@@ -87,7 +87,7 @@ function panelScopeData(panel,visible=true,datesOnly=false) {
     return {version:1,type:'table',title:panel.title,columns:fields.map(field=>field.key==='id'&&!datesOnly?'记录编号':field.label),rows:dataset.records.filter(record=>!visible||matchesDatasetViewScope(record,data.view.where)).map(record=>fields.map(field=>record[field.key]))};
 }
 function scopeIdentities(data) {
-    if(data?.type==='financial-widget'&&Array.isArray(data.symbols))return data.symbols.map(symbol=>`${symbol.market}:${symbol.code}`);
+    if(data?.type==='financial-widget'&&Array.isArray(data.symbols))return (data.symbolChoices??data.symbols).map(symbol=>`${symbol.market}:${symbol.code}`);
     if(Array.isArray(data?.rows)&&Array.isArray(data.columns)){
         const labels=data.columns.map(column=>typeof column==='string'?column:column.label??column.key??'');
         const stable=labels.findIndex(label=>/编号|代码|\b(?:id|code)\b/iu.test(label));
@@ -143,6 +143,20 @@ function prototypeReportCount(panel,scope,datasets){
 }
 // Runtime callers can pass one completed panel with the retained original
 // request; this reports a deficit without changing or discarding its artifact.
+// A live picker can reach more than its current selection. Follow only a
+// validated watchlist edge, without claiming that any quote has arrived.
+function selectionCount(plan,entry,scope){
+    const spec=entry.artifact;
+    if(spec?.type!=='financial-widget'||spec.widget!=='quote'||scope.unit!=='只'||
+        !/^(?:股票|个股|自选股|标的|证券)/u.test(scope.entity))return;
+    const index=plan.panels.indexOf(entry);
+    const edge=plan.links?.find(link=>link.targetPanel===index);
+    const from=edge?plan.panels[edge.sourcePanel]:spec.linkedWatchlistId?
+        plan.panels.find(q=>q.nodeId===spec.linkedWatchlistId):null;
+    const source=from?.artifact;
+    if(source?.type==='financial-widget'&&source.widget==='watchlist'&&source.symbols?.length)
+        return new Set(scopeIdentities(source)).size;
+}
 export function workbenchScopeDeficits(plan) {
     const original=workbenchQuantityDeclarations(plan.originalRequest).filter(scope=>!scope.periodCalculationInput),deficits=[];
     for(const entry of plan.panels){
@@ -175,6 +189,12 @@ export function workbenchScopeDeficits(plan) {
         const localScopes=local.map(scope=>({...scope,groupedIssue:workbenchGroupedQuantityIssue(groupedData,panel.prompt,scope),visible:!scope.sourceOnly}));
         const candidates=[...localScopes.filter(scope=>scope.groupedIssue!==undefined||!aggregate||!scope.sourceOnly&&!scope.reportedCount||productSourceScope(scope)||aggregateSourceScope(scope)),...inherited.map(scope=>({...scope,visible:scope.displayCount}))];
         for(const scope of candidates){
+            // This is a requested viewport, not a promise of N acquired
+            // observations. Retain all real row/date checks on non-native
+            // tables and on charts with an unspecified or shorter range.
+            if(data?.type==='financial-widget'&&data.widget==='quote'&&data.period==='1d'&&
+                data.visibleBars===scope.expected&&scope.unit==='个'&&
+                /^交易日(?:的)?(?:日?[Kk]线?|日线|走势|量价|行情|成交量|价格|$)/u.test(scope.entity))continue;
             const groupedIssue=scope.groupedIssue;
             if(groupedIssue!==undefined){
                 if(groupedIssue)deficits.push({panel:panel.title,reason:'scope-validation',message:groupedIssue});
@@ -189,7 +209,7 @@ export function workbenchScopeDeficits(plan) {
             const metricCount=scope.unit==='项'&&/^(?:(?:核心|关键|主要|财务|经营|业务|业绩|风险))*指标/u.test(scope.entity)&&
                 data?.type==='chart'&&Array.isArray(data.series)
                 ? new Set(data.series.filter(series=>typeof series?.name==='string'&&series.name.trim()&&Array.isArray(series.values)&&series.values.some(Number.isFinite)).map(series=>series.name.trim())).size : undefined;
-            const actual=comparisonNamesForScope(data,scope.unit,scope.entity)?.length??kpiItems??metricCount??(aggregateSourceScope(scope)?aggregateCount:
+            const actual=selectionCount(plan,entry,scope)??comparisonNamesForScope(data,scope.unit,scope.entity)?.length??kpiItems??metricCount??(aggregateSourceScope(scope)?aggregateCount:
                 outlineCount??wordCoverage?.(scope)??prototypeReportCount(panel,scope,plan.sharedDatasets)??workbenchReadingScopeCount(data,scope.entity)??
                 countWorkbenchRecords(panel,{visible:scope.visible,dated:isDatedRecordScope(scope.unit,scope.entity),
                     datesOnly:isCalendarDateScope(scope.unit,scope.entity),yearly:isCalendarYearScope(scope.unit,scope.entity)}));
@@ -974,7 +994,8 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
     const implicitPrototypeLinks=Array.isArray(value.links)&&
         authoredPrototypeEvidence(value.originalRequest).files.some(file=>/\.html?$/iu.test(file))&&
         !workbenchLinksRequested(value.originalRequest);
-    const links=validateWorkbenchLinks(value.links,panels,{ignoreUnsupported:implicitPrototypeLinks,omitOptionalLinks});
+    const requestedLinks=isSimulated||implicitPrototypeLinks?value.links:plannedWatchlistLink(value.originalRequest,panels,value.links,tabs);
+    const links=validateWorkbenchLinks(requestedLinks,panels,{ignoreUnsupported:implicitPrototypeLinks,omitOptionalLinks});
     const result = { ...(links ? {links} : {}), requestId: value.requestId.trim(), title, ...(tabs ? {tabs} : {}), ...(value.dataMode ? { dataMode: value.dataMode } : {}), ...(datasets ? {sharedDatasets:datasets} : {}), ...(parallel || deferred ? { generationMode: value.generationMode } : {}), ...(value.sharedContext ? { sharedContext: value.sharedContext.trim() } : {}), ...(value.originalRequest ? { originalRequest: value.originalRequest } : {}), panels };
     if ((deferred || value.originalRequest || value.sharedContext) && panels.some(panel => workbenchPanelPrompt(result, panel).length > 18000)) throw Error('共同场景与面板需求超过单卡生成上限，请压缩面板说明，保留原始需求。');
     const scopeDeficits=workbenchScopeDeficits(result);
