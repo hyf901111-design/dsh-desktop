@@ -285,10 +285,51 @@ function replacement(raw: string) {
   const words = raw.trim().replace(/[。！!]$/u, '').replace(/^[你您](?=把|将|给我|帮我)/u, '')
   const match = /^(?:(?:请你?|麻烦你?|帮我|替我|给我|再|就|先|接着|然后)[，,]?){0,4}(?:把|将)?(?:(?:当前|现在|这个|这里)的?)?(?:搜索词|关键[词字]|检索词|(?:搜索|检索)(?:框|栏)(?:里?的(?:内容|文字|字))?)(?:改[成为]|换成|设(?:置)?[成为]|填入|填上)[：:]?(.+)$/u.exec(words)
   if (!match) return
-  const term = match[1]!
+  return replacementTerm(match[1]!)
+}
+
+function replacementTerm(term: string) {
   return plainListTerm(term) && !glue.test(term) &&
     !/取消|算了|等等|等一下|停下|切换|提交|删除|发送|安装|关闭|撤[回销]|还要|先不|选到|换成|填入|填上|改为|不动|还是|或者|给我|帮我|看看|告诉|一下|就[行好]|[吗呢啦呗吧呀啊哦嘛]$/u.test(term)
     ? term : false
+}
+
+// Assign a literal to the current list. The surrounding words must
+// describe *one* list, search field and verb. Neither a general question
+// nor a bare name can replace the previously entered search.
+const listLocation = '(?:当前|这个|现在的|这边的)?列表'
+const listHead = new RegExp(
+  '^(?:[你您])?((?:能不能|能否|可以|可不可以|能)?(?:请你?|麻烦你?|帮我|帮忙|替我|给我|赶紧|快|现在|马上|立刻|[，,]){0,4})' +
+  '(?:[把将]' + listLocation + '(?:里面|里|中|内)?的?|(?:在|去)?' + listLocation + '(?:里面|里|中|内)[，,]?[把将])' +
+  '(?:检索词|搜索词|关键[字词]|查询词)(?:改[成为]|换成|设(?:置)?[成为])', 'u')
+function listReplacement(raw: string) {
+  if (raw.length > 96 || !raw.includes('列表') || /[\r\n]/u.test(raw)) return
+  const text = raw.trim().replace(/[。！!]$/u, '')
+  const match = listHead.exec(text)
+  if (!match) return
+  const lead = match[1]!
+  const asking = /^(?:能|可以|可不可以)/u.test(lead)
+  const addressed = /帮我|替我|给我|帮忙|麻烦|请/u.test(lead) || /^(?:能否|能不能|可不可以)/u.test(lead)
+  const object = text.slice(match[0].length)
+  const rest = asking ? object.replace(/[？?]$/u,'') : object
+  const end = /(?:[，,]?(?:可以吗|好吗|行吗|[吗呢])[？?]?|[呗吧呀啊哦嘛]?(?:[，,]?现在就[改做办弄])?)$/u.exec(rest)!
+  const term = rest.slice(0,end.index)
+  // “改成月报了吗” checks a previous operation. A bare question
+  // particle needs an explicit modal request as well as an addressee.
+  if ((asking || /[吗呢]/u.test(end[0])) && !addressed) return false
+  if (!asking && /^[，,]?[吗呢]/u.test(end[0])) return false
+  if (term.length < 2 || (end[0].startsWith('吧') && /[网贴酒书餐水清唱氧吧]$/u.test(term)) ||
+      /如果|假如|假设|要是|是否|有没|会不会|是不是|能否|可以|现在就|另存|怎么|什么|哪[个些]|[吗呢呗吧]|别动|不[要改行对]|说说|想问|停一下|只问|再去|[了没]$|对不对|行不行|改过|怎么样|好不好/u.test(term) ||
+      !replacementTerm(term)) return false
+  return {term, words:text.replace(/[，,]/gu,'').replace(/[？?]$/u,'')}
+}
+
+function pairedReplacement(raw:string, local?:string) {
+  const a = listReplacement(raw)
+  const b = local ? listReplacement(local) : undefined
+  if (a === undefined && b === undefined) return
+  if (!a || !b || a.words !== b.words || a.term !== b.term) throw Error(noScope)
+  return a.term
 }
 
 // An unpunctuated 搜索矿… may refer to actual search data. Only a
@@ -427,6 +468,8 @@ function politeAssignments(text:string) {
 }
 
 export function batchCandidate(text: string, surface: string) {
+  if ((surface === 'scheduled' || surface === 'integrations' || surface === 'knowledge') &&
+      listReplacement(text) !== undefined) return true
   if (surface === 'scheduled' && politeAssignments(text)) return true
   if ((surface === 'scheduled' || surface === 'integrations') && replacement(text)) return true
   return (surface==='knowledge'&&!!fileAssignment(text))||!!scan(text, surface)
@@ -555,6 +598,11 @@ export function assertRetainedQuery(raw:string,local:string|undefined,expectedQu
 
 export function listBatch(raw: string, local: string | undefined, view: InterfaceSnapshot) {
   if (view.surface !== 'scheduled' && view.surface !== 'integrations') return
+  const located = pairedReplacement(raw,local)
+  if (located) {
+    if (view.busy || !view.fields.search) throw Error(noScope)
+    return { steps: [{field:'search',value:located} as InterfaceChange], expectedQuery:undefined }
+  }
   const primary = replacement(raw)
   const peer = local ? replacement(local) : undefined
   if (primary || peer) {
@@ -728,6 +776,8 @@ export function constrainedFiles(raw:string) {
 }
 
 export function libraryBatch(raw: string, local: string | undefined, base: KnowledgeFilter) {
+  const located = pairedReplacement(raw,local)
+  if (located) return {...base, query:located}
   const keyword = keywordConditions(raw)
   const witness = local ? keywordConditions(local) : keyword
   if (keyword || witness) {

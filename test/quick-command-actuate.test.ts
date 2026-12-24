@@ -599,6 +599,36 @@ it('changes just the named search field on the current list after two complete r
   } finally { await tasks.page.close() }
 })
 
+it.each(['integrations','scheduled'])('replaces only the current %s list query after a whole spoken request',async surface=>{
+  const {run,page,probe,state,ui}=await fixture(surface)
+  try {
+    const field=page.locator(surface==='scheduled'?'.st-search input':'.ig-search input[name=query]')
+    const before=(await probe({})).selected
+    for(const [words,value] of [
+      ['把当前列表里的检索词改成春季培训。','春季培训'],
+      ['麻烦你把列表中的搜索词换成供应商台账好吗？','供应商台账'],
+      ['帮我去列表里把关键词改成质检单吧，现在就做。','质检单'],
+      ['能不能帮我把列表里的检索词改成预算评审呢？','预算评审'],
+      ['请把这个列表的查询词设为北站。','北站'],
+      ['你把列表里的关键字换成abc-12','abc-12'],
+    ] as const) {
+      await run(words,words.replace(/[，。？]/gu,''))
+      expect(await field.inputValue(),words).toBe(value)
+      expect((await probe({})).selected).toEqual(before)
+    }
+    const query='帮我把列表里的检索词改成预算评审吧'
+    probe.mockClear()
+    for (const peer of [query.replace('评审','平审'),query.replace('列表','工作表'),query+'不要了',query+'另存为季度',
+      query.replace('改成','清空'),query.replace('检索词','联系人'),query.replace('吧',''),query+'等等',query+'再打开第一项']) {
+      await expect(run(query,peer),peer).rejects.toThrow()
+    }
+    await expect(ui.run({text:query,heardAt:Date.now()},new AbortController().signal,()=>{})).rejects.toThrow()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    expect(await field.inputValue()).toBe('abc-12')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
 it('preserves a literal search assignment immediately following a full filter even without a pause',async()=>{
   const {run,page,probe,state}=await fixture('scheduled')
   try{

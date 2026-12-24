@@ -223,6 +223,27 @@ it('requires both readings, unique labels and complete controls before any chang
   expect(() => listBatch('类型设为组建同时状态保持全部', undefined, tasks)).toThrow()
 })
 
+it('retains the file scope and requires two complete requests to change the current list query', () => {
+  const base = {folderId:'keep',query:'历史订单',savedOnly:true}
+  const device = '麻烦帮我把当前列表里的检索词改成客户服务好吗'
+  const cloud = '麻烦帮我把当前列表里的检索词改成客户服务好吗？'
+  expect(libraryBatch(cloud,device,base)).toEqual({...base,query:'客户服务'})
+  const simple='能否把列表中的查询词设置为研发计划'
+  expect(libraryBatch(simple,simple,base)).toEqual({...base,query:'研发计划'})
+  expect(()=>libraryBatch(cloud,undefined,base)).toThrow()
+  expect(()=>libraryBatch(cloud,device.replace('服务','反馈'),base)).toThrow()
+  for(const text of [
+    '帮我把列表里的检索词改成校对了吗？','能帮我把列表中搜索词改成年报了没',
+    '把列表里的搜索词换成酒吧','帮我把列表里的关键词改成临时消息然后发给客户',
+    '把列表里的检索词改成那个还是这个','你把列表里的查询词设置为研发计划了吗',
+    '把列表中检索词改成月度报表吗？','请把列表里的搜索词改成出纳不要改了',
+    '请把列表中的搜索词改成出差，明天再办','请把列表中的检索词改成合同，先等会',
+  ]) {
+    expect(()=>libraryBatch(text,text,base),text).toThrow()
+    expect(()=>listBatch(text,text,tasks),text).toThrow()
+  }
+})
+
 it('applies compound library constraints together and preserves the directory and other fields', () => {
   const base = { folderId: 'keep', query: '上半年', savedOnly: true }
   const change = '只显示会话生成的文件，然后按更新时间升序排序'
