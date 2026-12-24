@@ -668,6 +668,17 @@ function assignmentEcho(raw:string,local:string,surface:string,authoritative?:Re
 const taskRole = /(状态|类型)(?:这[里儿]|那[里儿])?/u
 const taskVerb = /(?:就|先|直接)?(筛选?(?:[成为到]|出来)|切换?[成到为回]|改[成为到]|换[成到]|调整?[到为成]|设(?:置)?[为成]|选[成到择]?)/u
 const taskSelector = new RegExp(taskRole.source + taskVerb.source, 'u')
+// Use the same verb and menu as the completed assignment. Before a
+// value exists, require an explicit preposition and a complete verb.
+// This hint can start recognition but cannot produce a filter change.
+const taskPrefix = new RegExp('^(?:把|将)(?:任务)?(状态|类型)' + taskVerb.source +
+  '(\\p{Script=Han}{0,4})$', 'u')
+export function taskFilterPrefix(phrase: string) {
+  const parts = taskPrefix.exec(phrase)
+  if (!parts || (!parts[3] && parts[2]!.startsWith('选'))) return false
+  const menu = interfaceFields[parts[1] === '状态' ? 'status' : 'type']
+  return Object.values(menu).some(label => label.startsWith(parts[3]!))
+}
 const spokenSelector = new RegExp(
   '^(?:请你?|麻烦你?|劳驾|替我|给我|帮我|先|现在|顺手|帮忙){0,4}(?:把|将)?(?:任务)?' +
     taskRole.source + '(?:' + taskVerb.source + ')?', 'u',

@@ -2,6 +2,7 @@ import { guideAreas, guideNames, type ControlLookup, type GuideArea, type GuideN
 import { interfaceFields, type InterfaceChange, type InterfaceProbe } from '../../shared/command-interface'
 import { clientCommands } from '../../shared/command-navigation'
 import { sameLabel, syllables } from './interface-sounds'
+import { taskFilterPrefix } from './interface-form'
 import type { InterfaceNavigation } from './interface-intent'
 import type { InterfaceCommand } from './interface-native'
 
@@ -170,14 +171,8 @@ export function streamChoicePrefix(raw: string, mode: string, targets: readonly 
   const named = selectorFirst(raw.normalize('NFKC').toLowerCase().replace(/ /gu,''), true)
   if (named) return named.startsWith(field + '.') &&
     targets.filter(t => t.area === 'center' && t.name === named).length === 1
-  if (field === 'status') {
-    const filter = /^(?:把|将)(?:任务)?(状态|类型)(?:切换?[成到为]|改[成为]|调[到成]|设[为成])(\p{Script=Han}{0,4})$/u.exec(phrase)
-    if (filter) {
-      const menu = interfaceFields[filter[1] === '状态' ? 'status' : 'type']
-      return targets.filter(t => t.area === 'center' && t.name === 'status.all').length === 1 &&
-        Object.values(menu).some(label => label.startsWith(filter[2]!))
-    }
-  }
+  if (field === 'status' && taskFilterPrefix(phrase))
+    return targets.filter(t => t.area === 'center' && t.name === 'status.all').length === 1
   // Keep conversational fillers local to visible option names. They
   // do not qualify a direction, a partial filter or a rail shortcut.
   const option = /^(?:好[的了]?|嗯)/u.test(phrase) ? phrase.replace(/，/gu,',').replace(choiceIntro,'') : phrase

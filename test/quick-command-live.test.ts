@@ -807,6 +807,15 @@ it('streams an unambiguous, visible option prefix early but never promotes it to
     expect(canStream('能不能帮我选中已暂')).toBe(false)
     expect(canStream('接下来把状态切成已')).toBe(true)
     expect(canStream('接下来把状态切成')).toBe(true)
+    for(const phrase of ['帮我把类型先调整到','再把类型先调整到组','把任务类型设置为全局',
+      '把任务状态直接切换成已','把状态筛选为已开','请将任务状态先换成已完']){
+      expect(client.canStreamChoice(phrase),phrase).toBe(true)
+      expect(canStream(phrase),phrase).toBe(true)
+      expect(client.visibleChoice(phrase),phrase).toBeUndefined()
+    }
+    for(const phrase of ['帮我调整到','将任务状态先调整到组','把任务类型设置为已完','把状态选',
+      '别把类型先调整到','她说把类型设置为全局','把状态改成已开密码','把任务类型设置为全局，然后'])
+      expect(client.canStreamChoice(phrase),phrase).toBe(false)
     expect(canStream('接下来把状态')).toBe(false)
     expect(canStream('接下来把状态切成已，等一下')).toBe(false)
     expect(canStream('接下来把状态切成我')).toBe(false)
