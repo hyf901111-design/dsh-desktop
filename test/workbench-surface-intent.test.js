@@ -1,7 +1,31 @@
 import { expect, it } from 'vitest'
 import { classifyResearchCreationRequest as classify } from '../packages/dsh-research-task-runtime/component-delivery-intent.js'
 import { classifyResearchCreationRequest as renderer } from '../scripts/lib/research-creation-progress.mjs'
-import { workbenchBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import { workbenchBindings, planningBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+
+const menu=raw=>planningBindings(raw).views.map(v=>v.id)
+it('offers a single navigable chart, an explicitly scoped detail, or a requested comparison grid',()=>{
+ const coins='跟踪 BTC、ETH 和 SOL，关注美元现价和成交活跃度。'
+ expect(menu(coins+'点开看重点币种最近几天的走势。')).toEqual(['crypto-quotes','crypto-activity','coin-picker'])
+ expect(menu(coins+'再看 SOL 近七天的日线')).toEqual(['crypto-quotes','crypto-activity','daily-SOL'])
+ expect(menu(coins+'全部并排看近七天走势')).toEqual(['crypto-quotes','crypto-activity','daily-BTC','daily-ETH','daily-SOL'])
+ expect(menu(coins+'在一张图切换日线，不要并排铺很多图')).toEqual(['crypto-quotes','crypto-activity','coin-picker'])
+ expect(menu(coins+'在一张图切换日线，不要每个一张图')).toEqual(['crypto-quotes','crypto-activity','coin-picker'])
+ expect(menu(coins+'日线不要切换，每个一张')).toEqual(['crypto-quotes','crypto-activity','daily-BTC','daily-ETH','daily-SOL'])
+ expect(menu(coins+'做 3 张日线图，方便比较')).toEqual(['crypto-quotes','crypto-activity','daily-BTC','daily-ETH','daily-SOL'])
+ const indices='日常盯盘，观察上证指数、深证成指和创业板指，'
+ expect(menu(indices+'再看上证近三个月的走势和成交量。')).toEqual(['indices','daily-000001'])
+ expect(menu(indices+'最近三个月的走势切换看。')).toEqual(['indices','index-picker'])
+ expect(menu(indices+'三张日线图平铺。')).toEqual(['indices','daily-000001','daily-399001','daily-399006'])
+ // Already saved valid bindings remain resolvable.
+ expect(workbenchBindings(coins+'点开看近7天的走势').map(v=>v.id)).toContain('daily-BTC')
+})
+it('combines country comparisons and raw numbers only on a single-view request',()=>{
+ const raw='用世界银行公开数据做一页历史研究工作台，2009–2024 年英国、德国、法国实际 GDP 年增速，关心高低互换。'
+ expect(menu(raw+'在一张图里操作，还要能看原数。')).toEqual(['world-bank-trend'])
+ expect(menu(raw+'在一张图里操作，另外单独放一张明细表。')).toEqual(['world-bank-trend','world-bank-gap','world-bank-table'])
+ expect(menu(raw)).toEqual(['world-bank-trend','world-bank-gap','world-bank-table'])
+})
 
 it.each(['做一块出行天气看板','请搭一块市场看板','弄块订阅看板','帮我建一块监控面板'])('recognizes a counter for boards without rewriting the request: %s',text=>{
  for(const parse of [classify,renderer])expect(parse(text,'research')).toMatchObject({kind:'workbench',request:text})

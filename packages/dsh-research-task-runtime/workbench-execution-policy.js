@@ -13,7 +13,7 @@ import {componentCreationRequest,planningHumanRequest} from './conversation-comp
 import { generalFuturesWorkbench, workbenchPlanningContext } from './workbench-planning-context.js'
 import { LIVE_WORKBENCH_PRESETS } from './live-workbench-presets.js'
 import {MAX_PROTOTYPE_WINDOWS,planningPrototypeEvidence,prototypeEvidenceCall,prototypeEvidenceSchema,prototypeEvidenceProgress,prototypeEvidenceGuidance,prototypeEvidenceRequestCurrent,workbenchPlanningSession} from './workbench-prototype-evidence.js'
-import { workbenchBindings, bindingPlanningContext, equityBindingScope, pairedEquityViews, annualStatementOffer } from './workbench-bindings.js'
+import { planningBindings, bindingPlanningContext, equityBindingScope, pairedEquityViews, annualStatementOffer } from './workbench-bindings.js'
 import { DOCUMENT_WORKBENCH_PLANNING, workbenchDocumentInputs, workbenchDocumentScope, workbenchDocumentPrompt } from './workbench-document-evidence.js'
 import {componentBindingRequested} from './component-source-binding.js'
 import {panelTimeScope} from './workbench-refresh-scope.js'
@@ -607,8 +607,8 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
           '已核对本轮证券身份、合并报表口径和完整年度。原始数、增长和利润率已按同一来源计算，按所需选用，勿重抄或另算。净利率与归母净利率须区分。核对明细适合 layout="wide"。静态报告期无需定时刷新。')
       }
       if(!availableSources.length&&!reads.length){
-        const views=workbenchBindings(human.text)
-        if(views.length)return bindingPlanningContext(request,tools,views)
+        const {views,note}=planningBindings(human.text)
+        if(views.length)return bindingPlanningContext(request,tools,views,note)
         if(equityBindingScope(human.text))return bindingPlanningContext(request,tools,[],
           '本轮若为沪深个股自选联动，先核对证券身份。首步仅调用一次 public_data_query，operation="query", source="tencent-quotes", parameters_json 为包含 symbols 数组的 JSON 字符串，代码用小写 sh 或 sz 加六位数字。把所需 1 至 12 只个股放同一批。代码有歧义时先查明。核对后宿主自动提供带最新价、涨跌幅和成交额的可刷新自选表及联动日 K、成交量，勿为这些字段另查历史和财务接口。')
       }else if(reads.length&&reads.every(e=>e.type==='tool/call'&&e.data?.name==='public_data_query')&&observedSources?.length===1){

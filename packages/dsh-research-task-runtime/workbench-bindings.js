@@ -70,6 +70,7 @@ function ecbViews(text){
 
 const native=(id,description,widget,options,extra)=>({id,type:'financial-widget',description,library:{id:'builtin-'+widget,options},...extra})
 const windowPattern=/(?:最近|过去的?|近|last\s+|past\s+)\s*(\d{1,4}|[一二两三四五六七八九十]+)\s*个?\s*(交易日|自然日|日|天|周|星期|月|年|trading days?\b|days?\b|weeks?\b|months?\b|years?\b)/iu
+const rejectsGrid=/(?:不要|不必|无需|不用|不想|别)(?:再|重复|去|单独)?(?:并排|平铺|分开|多[张图]|同时|分别|每(?:个|种|只).{0,6}一张|各自?一张)/u
 function priceViews(text,symbols,venue){
  if(!symbols.length || symbols.length>12 ||
     !/走势|趋势|(?:日|周)?\s*K\s*线|日线|量价|成交量|曲线|价格变化|daily (?:chart|price)|trend|candles?/iu.test(text) ||
@@ -85,7 +86,8 @@ function priceViews(text,symbols,venue){
    period:'1d',adjustment:'none',indicators:['MA','VOL'],refreshMinutes:1,refreshEnabled:true},{window})
  }
  const views=symbols.map(s=>one('daily-'+s.code.split('/')[0],[s]))
- if(symbols.length>1&&!/(?:分别|各自|不能|不可|不必|不用|不许|不要|禁止|无需|不需要).{0,10}(?:展示|一张|切换)|每(?:只|个|种).{0,8}一张/u.test(text)){
+ if(symbols.length>1&&!/(?:不能|不可|不必|不用|不许|不要|禁止|无需|不需要|别).{0,6}(?:切换|选择器)/u.test(text)&&
+    (rejectsGrid.test(text)||!/(?:分别|各自).{0,10}(?:展示|一张)|每(?:只|个|种).{0,8}一张/u.test(text))){
   views.unshift(one(symbols[0].market==='CRYPTO'?'coin-picker':'index-picker',symbols))
  }
  return views
@@ -214,6 +216,57 @@ export function workbenchBindings(raw,observed,tool){
   }
  }
  return views
+}
+
+// The catalogue describes everything we can validate. Offer the planner
+// non-overlapping ways of answering THIS question. Keep the full resolver
+// available for older plans, genuinely separate charts and manual edits.
+export function planningBindings(raw){
+ const views=workbenchBindings(raw)
+ const text=eligibleText(raw)
+ if(!views.length)return {views}
+ const candidates=views.filter(v=>v.id.startsWith('daily-'))
+ const picker=views.find(v=>['index-picker','coin-picker'].includes(v.id))
+ if(picker&&candidates.length>1){
+  const needsGrid=!rejectsGrid.test(text)&&
+    /(?:并排|平铺|分屏|分开|多图|各自一|各一|每(?:个|只|种).{0,9}一|分别.{0,12}(?:走势|图|日线|放|看)|小多图|同时(?:展示|显示|看)|[二两三四五六七八九十2-9]\s*张|small multiples|side.by.side)/iu.test(text)
+  const switchable=/(?:点[选击开]|选中|单击|选择|联动|任选|切换|逐[个只]|按需|共用|一张图|一张卡|pick|switch|select|on click)/iu.test(text)
+  const keep=chosen=>views.filter(v=>v!==picker&&!candidates.includes(v)||chosen.includes(v))
+  if(needsGrid){
+   if(/(?:另[外加]|再|也|还|同时).{0,12}(?:切换|联动|单独|独立)/u.test(text)&&switchable)return {views}
+   return {views:keep(candidates),note:'并列看走势时，每个指定对象各用一张独立图，不再重复一张选择器。'}
+  }
+  if(!switchable){
+   // Resolve a short name only inside a clause about the chart and only
+   // against instruments already identified in full in this same request.
+   const scopes=text.split(/[，,。；;！？!?\n]|(?:另外|再看|再放|再加|再来|另看)/u).filter(s=>/走势|曲线|日线|日\s*K|K\s*线|量价|成交量/iu.test(s))
+   const names=new Set()
+   for(const clause of scopes){
+    if(picker.id==='index-picker')for(const item of namedFinancialIndices(clause))names.add(item.code)
+    for(const v of candidates){
+     const sym=v.library.options.symbols[0]
+     if(picker.id==='coin-picker'){
+      const pair=financialCryptoPair(sym.code)
+      if(pair?.aliases.some(a=>/^[A-Z]+$/u.test(a)?new RegExp('(?<![a-z0-9])'+a+'(?![a-z0-9])','iu').test(clause):clause.includes(a)))names.add(sym.code)
+     }else{
+      const short=sym.name.replace(/(?:指数|成指|综指|指)$/u,'')
+      if(short.length<2||short===sym.name)continue
+      const at=clause.indexOf(short)
+      if(at>=0&&/^\s*(?:的|这|最近|近|过去|日|走势|量价|成交量|K线)/iu.test(clause.slice(at+short.length)))names.add(sym.code)
+     }
+    }
+   }
+   const focus=candidates.filter(v=>names.has(v.library.options.symbols[0].code))
+   if(focus.length===1&&names.size===1&&scopes.length===1)return {views:keep(focus),note:'多项报价与单独点名的走势分开呈现。走势图只需该对象一张，含成交量。'}
+  }
+  return {views:keep([picker]),note:'日线图已有标的切换和成交量。一张即可查看所有指定对象，避免为每项再铺同一张图。'}
+ }
+ const trend=views.find(v=>v.id==='world-bank-trend')
+ if(trend&&/(?:一张图里|一张图上|一张图内|一张图中|合在一张|集中在一|只[做要用留]一张|一个组件里|同一张图|只做一个组件|不要重复铺|单图)/u.test(text)&&
+    !/(?:再|另|单独|额外|独立)(?:放|给|加|做|保留|一).{0,15}(?:明细|表|数据|卡)/u.test(text)){
+  return {views:[trend],note:'用一个视图完成，原图自带可展开的全部原数。需要切换参照、比较差距或交叉年份时用 compose=["pair"]，不需要另列差值图或再抄原表。'}
+ }
+ return {views}
 }
 
 export function expandWorkbenchBindings(args,raw,observed,tool){
