@@ -151,6 +151,30 @@ it('never spreads a search reset to another named assignment when the spoken pau
   } finally {await page.close()}
 })
 
+it('joins letter spacing only in the leading integration category, never in the search term',async()=>{
+  const {page,run,get,state}=await fixture('plugin')
+  try{
+    await run('分类改成技能')
+    const before=(await get({})).facts
+    for (const [first,second] of [
+      ['切换到 MC P 分类，然后搜索云桥','切换到插件分类然后搜索云桥'],
+      ['切换到 M C P 分类，然后查找云桥','切换到MCP分类然后查找云端'],
+      ['切到 M C P 分类，然后查找云桥，先别动','切到MCP分类然后查找云桥'],
+      ['切换到 MC T 分类，然后查找云桥','切换到MCP分类然后查找云桥'],
+      ['切换到 MC P 分类，然后搜索 A B','切换到MCP分类然后搜索AB'],
+      ['切换到ＭＣＰ分类，然后查找 M C P','切换到MCP分类然后查找MCP'],
+    ] as const){
+      await run(first,second).catch(()=>{})
+      expect((await get({})).facts,first).toEqual(before)
+    }
+    await run('切换到 M cP 分类，然后查找日历。','切换到MCP分类然后查找日历')
+    const {selected,token}=await get({})
+    expect(selected?.category).toBe('mcp')
+    expect((await get({token,matchSearch:'日历'})).searchMatches).toBe(true)
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
 it('requires the same category in both complete readings when resetting an integration search',async()=>{
   const {page,run,get}=await fixture('plugin')
   try{
@@ -1189,6 +1213,18 @@ it('applies every named task selector with a spoken modifier, including all, or 
     expect((await get({})).selected).toMatchObject({type:'global',status:'paused'})
     await run('状态就选全部，类型先改成组件任务','状态就选全部类型先改成组件任务')
     expect((await get({})).selected).toMatchObject({type:'component',status:'all'})
+    await run('任务类型那一栏设成全局任务，接着把状态这栏调为已暂停','任务类型那一栏设成全局任务接着把状态这栏调为已暂停')
+    expect((await get({})).selected).toMatchObject({type:'global',status:'paused'})
+    await run('状态切到全部，然后任务类型这栏选组件任务','状态切到全部然后任务类型这栏选组件任务')
+    expect((await get({})).selected).toMatchObject({type:'component',status:'all'})
+    const unchanged=(await get({})).selected
+    for(const end of ['任务类型那栏切到已完成','任务类型这一栏','再把类型那一栏给我换到','类型那边直接',
+        '任务状态改成全部','这栏改成全局任务',
+        '任务类型这栏切换为全部类型吗','任务类型那栏选全局任务，等一下先别改']){
+      const change='状态切到已暂停，接着'+end
+      await run(change,change).catch(()=>{})
+      expect((await get({})).selected,end).toEqual(unchanged)
+    }
     expect(await state()).toMatchObject({violations:[]})
   }finally{await page.close()}
 })

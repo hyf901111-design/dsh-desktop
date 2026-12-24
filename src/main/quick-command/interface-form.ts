@@ -718,13 +718,13 @@ function assignmentEcho(raw:string,local:string,surface:string,authoritative?:Re
   return echo?.exact?echo:undefined
 }
 
-const taskRole = /(状态|类型)(?:这[里儿]|那[里儿])?/u
+const taskRole = /(状态|类型)(?:[这那](?:[里儿]|一?[栏项]))?/u
 const taskVerb = /(?:就|先|直接)?(筛选?(?:[成为到]|出来)|切换?[成到为回]|改[成为到]|换[成到]|调整?[到为成]|设(?:置)?[为成]|选[成到择]?)/u
 const taskSelector = new RegExp(taskRole.source + taskVerb.source, 'u')
 // Use the same verb and menu as the completed assignment. Before a
 // value exists, require an explicit preposition and a complete verb.
 // This hint can start recognition but cannot produce a filter change.
-const taskPrefix = new RegExp('^(?:把|将)(?:任务)?(状态|类型)' + taskVerb.source +
+const taskPrefix = new RegExp('^(?:把|将)(?:任务)?' + taskRole.source + taskVerb.source +
   '(\\p{Script=Han}{0,4})$', 'u')
 export function taskFilterPrefix(phrase: string) {
   const parts = taskPrefix.exec(phrase)
@@ -830,10 +830,15 @@ function pairedTaskSelectors(raw: string, local: string): Reading | undefined {
 // to the looser, implicit "只看…" path.
 const namedSelectors = new RegExp(taskSelector.source, 'gu')
 const namedTaskValue = new RegExp(taskSelector.source + '(已开启|已暂停|已完成|组[件建]任务|全局任务)', 'gu')
+const nextTaskRole = /^(?:已开启|已暂停|已完成|组件任务|全局任务|全部(?:类型)?|所有|不限)[，,]?(?:(?:先|然后|再|接着|同时|并且|顺便|给我|帮我|把|将)[，,]?){0,5}(?:任务)?(?:状态|类型)/u
 function mismatchedTaskField(text: string) {
   // This fallback only sees unresolved forms. Never pick one option from
   // two explicit assignments if the other value was lost or ambiguous.
   if ((text.match(namedSelectors)?.length ?? 0) > 1) return true
+  // After a complete first value the second control name is already a
+  // constraint, even if the user breaks off before its verb or value.
+  const first = taskSelector.exec(text)
+  if (first && nextTaskRole.test(text.slice(first.index + first[0].length))) return true
   for (const [, field, , value] of text.matchAll(namedTaskValue)) {
     if ((field === '状态') !== value!.startsWith('已')) return true
   }

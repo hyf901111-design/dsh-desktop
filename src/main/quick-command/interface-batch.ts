@@ -420,11 +420,26 @@ function scopedReset(text:string, surface:string): Atom[] | undefined {
   return last ? [facet, empty] : [empty, facet]
 }
 
+const spacedToken = /[A-Za-z0-9]\s+[A-Za-z0-9]/u
 function scan(raw: string, surface: string): Atom[] | 'incomplete' | undefined {
+  if (raw.length > 120) return
+  // Speech can spell out a public integration tab. Leave free text
+  // untouched, including another MCP later in the search term. Accept
+  // the spacing only when the first operation selects the exact tab.
+  if (surface === 'integrations' && spacedToken.test(raw.normalize('NFKC'))) {
+    const words = raw.normalize('NFKC')
+    const tab = /(?<![a-z0-9])m *c *p(?![a-z0-9])/iu.exec(words)
+    if (!tab || /搜|检索|查找|输入|写入|填入/u.test(words.slice(0,tab.index)) || /[\r\n]/u.test(words)) return
+    const joined = words.slice(0,tab.index) + 'MCP' + words.slice(tab.index + tab[0].length)
+    if (spacedToken.test(joined)) return
+    const parts = scan(joined,surface)
+    const first = Array.isArray(parts) && parts[0]
+    return first && first.exact && !first.cell.keep && first.cell.field === 'category' && first.cell.id === 'mcp'
+      ? parts : undefined
+  }
   if (
     !spokenFields(surface) ||
-    raw.length > 120 ||
-    /[A-Za-z0-9]\s+[A-Za-z0-9]/u.test(raw) ||
+    spacedToken.test(raw) ||
     /[?？]|为什么|要不|要是|还是|或者|是否|可能|比如|如果|不[许要想用]|没让|算了|(?:同事|别人|[他她你我])说|下次|稍后|发送|关闭|新建|删除|执行|授权|[<>]/u.test(
       raw,
     )
