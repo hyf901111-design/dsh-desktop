@@ -2316,6 +2316,30 @@ it.each(['别动，我只是在念这句话。','我就举个例子：','同事�
   },
 )
 
+it('keeps a quote local when its introduction is recovered only on the device final',async()=>{
+  const f=commandCapture()
+  try {
+    startPhrase(f,'不用操作')
+    for(const text of ['我练','我愿意','我愿意衣裳','我练衣裳','我练衣裳软化'])
+      f.emit({type:'partial',text:'不用操作'+text})
+    f.emit({type:'command-reset',witness:'不用操作我练衣裳软化',peer:''})
+    f.emit({type:'state',state:'transcribing'})
+    f.emit({type:'utterance',text:'不用操作我愿意上原画'})
+    startPhrase(f,'去图像')
+    f.emit({type:'partial',text:'去图像工厂工'})
+    pause(f,'去图像工厂')
+    await new Promise(r=>setImmediate(r))
+    expect(f.turns.every(t=>!t.frames.length)).toBe(true)
+    expect(f.run).not.toHaveBeenCalled()
+    expect(f.draw.mock.lastCall?.[0].speechHint).toContain('转述')
+    startPhrase(f,'打开表格')
+    pause(f,'打开表格')
+    await vi.waitFor(()=>expect(f.turns.some(t=>t.finished)).toBe(true))
+    f.turns.find(t=>t.finished)!.receive({type:'final',text:'打开表格。'})
+    await vi.waitFor(()=>expect(f.run).toHaveBeenCalledOnce())
+  } finally {f.panel.dispose()}
+})
+
 it('keeps a matching local prefix while a slower cloud preview catches up and accepts corrections',async()=>{
   const f=commandCapture()
   startPhrase(f,'打开表')
