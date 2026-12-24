@@ -3,7 +3,7 @@ import { interfaceFields, type InterfaceChange, type InterfaceProbe } from '../.
 import { clientCommands } from '../../shared/command-navigation'
 import { navigationPrefix } from '../../shared/spoken-navigation'
 import { sameLabel, syllables } from './interface-sounds'
-import { taskFilterPrefix, typeMenuPrefix } from './interface-form'
+import { literalFilter, taskFilterPrefix, typeMenuPrefix } from './interface-form'
 import type { InterfaceNavigation } from './interface-intent'
 import type { InterfaceCommand } from './interface-native'
 
@@ -127,12 +127,37 @@ function spokenChoice(text: string): ControlLookup | undefined {
   return { names }
 }
 
+// A decision or request for help is not an instruction. Require an
+// explicit selection verb and a role on a fixed list label. The object
+// can precede the verb in a 把 clause. Nothing here applies to rows,
+// generic buttons, user titles or a switch to another page.
+const choiceLeadIn = /^(?:(?:我(?:已经)?(?:想好了|想清楚了|决定了)|麻烦[你您]?一下|劳驾[你您]?一下|你?(?:赶紧|赶快|快点?|马上|立刻|直接)),?){1,2}/u
+const tabRole = /^([\p{Script=Han}a-z]{2,4}?)的?(?:[这那](?:一?个|一)?)?(标签页?|选项卡?|页签|栏|分类|类别|类)$/u
+function conversationalTab(words:string) {
+  const lead = choiceLeadIn.exec(words)
+  const body = words.slice(lead?.[0].length ?? 0).replace(choiceIntro,'')
+  const literal = (lead && /^(?:点击|点按|点|选中|选择|选)(?:一下|下)?,?(.+?)(?:吧|呗)?$/u.exec(body)?.[1]) ||
+    /^(?:把|将)(.+?),?(?:给我|替我|帮我)?(?:点开|点一下|选中|点击|选择)(?:吧|呗)?$/u.exec(body)?.[1]
+  const tab = literal && tabRole.exec(literal)
+  if (!tab) return
+  // A complete filter assignment already belongs to the form, including
+  // its search retention, type constraints and handling of conflicts.
+  if (literalFilter(words) !== undefined) return
+  const option = [...choiceLabels].find(([,label])=>label.toLowerCase()===tab[1])?.[0]
+  if (!option || (!option.startsWith('category.') && /^(?:分类|类别|类)$/u.test(tab[2]!))) return
+  return option
+}
+
 // A recognizer can punctuate a direct request for assistance as a
 // question. Only closed list or left rail grammars can consume that punctuation.
 // Do not strip a question mark before the generic activation parser.
 function politeChoice(raw: string) {
   if (raw.length > 48 || /[\r\n]/u.test(raw)) return
   const words = raw.normalize('NFKC').toLowerCase().replace(/ /gu,'').replace(/[。.!?]$/u,'')
+  if (!/[?？]/u.test(raw) && /标签|页签|选项|栏|类/u.test(words)) {
+    const name = conversationalTab(words)
+    if (name) return {words:words.replace(/,/gu,''), names:[name], area:'center' as const}
+  }
   // A courtesy tag needs a second-person request and an explicit
   // selector. Never convert "这个标签行不行" into a click.
   const request = /^((?:你|您)?(?:帮我|给我|替我)(?:把|将).+?),?(?:行不行|好不好|可以吗)$/u.exec(words)

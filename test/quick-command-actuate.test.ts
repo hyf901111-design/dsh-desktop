@@ -151,6 +151,7 @@ it('switches categories on the mounted page before the next search and leaves ex
 it('binds a fronted option to its exact selector before accepting a trailing selection verb', async () => {
   const {page,run,state,probe,navigate,interpret}=await fixture('integrations')
   try {
+    expect(controlIntent('把应用这个分类选中')).toBeUndefined()
     await run('把应用这个分类选中','把应用这个分类选中。')
     expect((await probe({})).selected?.category).toBe('apps')
     await run('把MCP那个分类给我选上','把 MCP 那个分类给我选上。')
@@ -563,6 +564,53 @@ it('scopes a bare switch to 全部 to the visible status tab without clearing un
     expect(interpret).not.toHaveBeenCalled()
     expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
   } finally {await page.close()}
+})
+
+it.each([
+  ['scheduled','麻烦一下，选一下全部标签页','麻烦一下选一下全部标签页','status','all','已暂停'],
+  ['knowledge','我决定了，点一下经验记忆这个页签','我决定了点一下经验记忆这个页签','library','memory','文件资料'],
+  ['integrations','我想好了，点击 MC p 这个选项。','我想好了点击MCP这个选项','category','mcp','技能'],
+  ['integrations','你赶紧把技能那个分类给我点开！','你赶紧把技能那个分类给我点开','category','skills','插件'],
+  ['scheduled','先把已暂停那一栏选中','先把已暂停那一栏选中','status','paused','已完成'],
+])('uses the exact named tab after an introductory phrase or a deferred verb, %s %s',async(surface,text,local,field,value,conflict)=>{
+  const {page,run,probe,navigate,interpret,state,ui}=await fixture(surface)
+  try {
+    if (surface==='scheduled') {
+      await run('把类型切到全局任务')
+      await run('搜索夜间')
+      await run('点击已完成标签')
+    }
+    const name = field+'.'+value
+    navigate.mockClear()
+    expect(controlIntent(text)).toEqual({names:[name],area:'center'})
+    const other = local.replace(/全部|经验记忆|MCP|技能|已暂停/u,conflict)
+    await expect(run(text,other)).rejects.toThrow()
+    await expect(run(text,local+'先别动')).rejects.toThrow()
+    await expect(ui.run({text},new AbortController().signal,vi.fn())).rejects.toThrow()
+    await expect(run(text,local,Date.now(),true)).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    await run(text,local)
+    expect((await probe({})).selected).toMatchObject({[field]:value})
+    if(surface==='scheduled'){
+      expect((await probe({})).selected).toMatchObject({type:'global'})
+      expect(await page.locator('.st-search input').inputValue()).toBe('夜间')
+    }
+    expect(navigate).toHaveBeenCalledOnce()
+    expect(navigate.mock.calls[0]?.[0]).toMatchObject({kind:'visible'})
+    expect(interpret).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
+it('keeps conversational choice prefixes off rows, arbitrary names, questions and consequential controls',()=>{
+  for (const text of [
+    '我想好了点击发送按钮','麻烦一下点击鼠标下面的那个','我想好了点击MCP这个选项吗',
+    '麻烦一下点第三个标签','你赶紧把全部按钮点一下','你赶紧把全部分类都点开',
+    '我决定了点删除按钮','直接把应用列表里的这个选中','请把应用那个分类点开然后安装',
+    '他问麻烦一下选全部标签页','先把文件资料这个分类选中','你赶紧把技能那个分类点开？',
+    '我想好了点击MCP这个选项，保持原样','我刚才想好了要点技能分类','先把应用和技能标签点开',
+    '把已完成那个分类选中','先把经验记忆标签改成文件资料','麻烦一下，点击全部类型',
+  ]) expect(controlIntent(text),text).toBeUndefined()
 })
 
 it('requires two matching polite requests for a visible fixed choice, including a final ASR question mark',async()=>{
