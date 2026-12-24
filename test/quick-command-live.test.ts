@@ -868,6 +868,29 @@ it('streams an unambiguous, visible option prefix early but never promotes it to
     live.receive({serial:13,changed:['controls'],targets:[memory,memory]})
     for(const phrase of starts)expect(canStream(phrase),phrase).toBe(false)
     binding.mode='scheduled'
+    const menu={area:'center',name:'type'} as const
+    const all={area:'center',name:'status.all'} as const
+    const menuPrefix='顺手帮我在那个下拉框里选中'
+    const exactMenu='顺手帮我在类型那个下拉框里选中组件任务'
+    live.receive({serial:14,changed:['controls'],targets:[all]})
+    expect(client.canStreamChoice(menuPrefix)).toBe(false)
+    expect(client.visibleChoice(exactMenu)).toBeUndefined()
+    live.receive({serial:15,changed:['controls'],targets:[menu,all]})
+    for(const phrase of [menuPrefix,menuPrefix+'组件','在任务类型下拉框中选择全局',
+      '请将类型下拉菜单调整到组','把那个下拉框切换到全部']){
+      expect(client.canStreamChoice(phrase),phrase).toBe(true)
+      expect(canStream(phrase),phrase).toBe(true)
+      expect(client.visibleChoice(phrase),phrase).toBeUndefined()
+    }
+    expect(client.visibleChoice(exactMenu)).toBe(live.sequence)
+    for(const phrase of ['在那个下拉框里','那个下拉框','在状态下拉框中选全部',menuPrefix+'已完成',
+      '刚才说'+menuPrefix,menuPrefix+'组件后取消',menuPrefix+'密码','请把类型下拉框清空',
+      '别'+menuPrefix,menuPrefix+'什么',menuPrefix+'全局任务吗'])
+      expect(client.canStreamChoice(phrase),phrase).toBe(false)
+    live.receive({serial:16,changed:['controls'],targets:[menu,menu,all]})
+    expect(client.canStreamChoice(menuPrefix)).toBe(false)
+    expect(client.visibleChoice(exactMenu)).toBeUndefined()
+    live.receive({serial:17,changed:['controls'],targets:[]})
     expect(canStream('点击已暂')).toBe(false)
     expect(canStream('能不能帮我选中已暂')).toBe(false)
     expect(canStream('接下来把状态切成已')).toBe(false)

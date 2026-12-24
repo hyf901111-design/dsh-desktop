@@ -2,7 +2,7 @@ import { guideAreas, guideNames, type ControlLookup, type GuideArea, type GuideN
 import { interfaceFields, type InterfaceChange, type InterfaceProbe } from '../../shared/command-interface'
 import { clientCommands } from '../../shared/command-navigation'
 import { sameLabel, syllables } from './interface-sounds'
-import { taskFilterPrefix } from './interface-form'
+import { taskFilterPrefix, typeMenuPrefix } from './interface-form'
 import type { InterfaceNavigation } from './interface-intent'
 import type { InterfaceCommand } from './interface-native'
 
@@ -168,6 +168,8 @@ export function streamChoicePrefix(raw: string, mode: string, targets: readonly 
   const field = mode === 'scheduled' ? 'status' : mode === 'integrations' ? 'category' :
     mode === 'knowledge' ? 'library' : undefined
   if (!field) return false
+  if (field === 'status' && typeMenuPrefix(phrase))
+    return targets.filter(t => t.area === 'center' && t.name === 'type').length === 1
   const named = selectorFirst(raw.normalize('NFKC').toLowerCase().replace(/ /gu,''), true)
   if (named) return named.startsWith(field + '.') &&
     targets.filter(t => t.area === 'center' && t.name === named).length === 1

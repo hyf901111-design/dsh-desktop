@@ -521,11 +521,31 @@ export function categorySwitch(raw: string) {
   return keys.find(key => interfaceFields.category[key].toLowerCase() === label)
 }
 
+// A visible dropdown is enough to start recognition. Only an explicit
+// type field and an entire known option qualify for the fixed form.
+function typeMenuWords(raw: string) {
+  if (!raw.includes('下拉') || raw.length > 56 || /[\r\n?？]/u.test(raw)) return
+  const words = raw.normalize('NFKC').replace(/ /gu,'').replace(/[。.!]$/u,'')
+    .replace(/^(?:(?:请你?|麻烦你?|帮我|给我|替我|顺手|先|再|接下来|然后|现在)[,。]?){0,4}/u,'')
+  const match = /^(?:在|从)((?:任务)?类型)?(?:[这那]个)?下拉(?:框|菜单)(?:里(?:面)?|中|内)(?:选择|选中|选|挑)(?:一下)?(\p{Script=Han}{0,4})$/u.exec(words)
+    ?? /^(?:把|将)((?:任务)?类型)?(?:[这那]个)?下拉(?:框|菜单)(?:切换?[到成]|改[为成]|调整?[到成为]|设(?:置)?[为成]|换成)(\p{Script=Han}{0,4})$/u.exec(words)
+  if (match) return {named:!!match[1], value:match[2]!, phrase:match[1] ? words.replace(match[1],'') : words}
+}
+export function typeMenuPrefix(phrase: string) {
+  const menu = typeMenuWords(phrase)
+  return !!menu && Object.values(interfaceFields.type).some(label => label.startsWith(menu.value))
+}
+
 // A single public selector has a closed set of values. Keep this grammar
 // independent of row names and search strings. A null result means a
 // selector was explicitly assigned but its value belongs to no such field.
 export function literalFilter(raw: string): Cell | null | undefined {
   if (raw.length > 64 || /[\r\n?？]/u.test(raw) || !/分类|类别|状态|类型/u.test(raw)) return
+  const menu = typeMenuWords(raw)
+  if (menu?.named) {
+    const id = Object.entries(interfaceFields.type).find(([,name])=>name===menu.value)?.[0]
+    return id ? {field:'type',id} : null
+  }
   const words = raw.normalize('NFKC').replace(/ /gu,'').replace(/[。.!]$/u,'')
     .replace(/^(?:(?:哎|诶|嘿|嗯|请你?|劳驾|麻烦你?|帮我|给我|替我|快点?|赶紧|先|再|然后|接着|现在(?:就)?),?){0,5}(?:把|将)?/u,'')
     .replace(/(?:吧|呗|呀|啊)?,?(?:快点儿?|(?:现在就|立刻|马上)(?:做|切换?|切过去|换过去))$/u,'')
@@ -795,6 +815,16 @@ export function viewForm(raw: string, local: string | undefined, surface: string
     if (paired) return paired
   }
   if(surface==='scheduled' && local && (!a||!b)) {
+    // A short local reading can omit 类型. Keep the dropdown, the
+    // demonstrative, the verb and the full value identical. The live
+    // form still has to expose that task type as an available option.
+    if (raw.includes('下拉') && local.includes('下拉')) {
+      const x = typeMenuWords(raw), y = typeMenuWords(local)
+      if (x && y && x.named !== y.named && x.value === y.value && x.phrase === y.phrase) {
+        const named = x.named ? a : b
+        if (named?.exact && named.cells.length === 1 && named.cells[0]!.field === 'type') return named
+      }
+    }
     const first=spokenTaskAssignment(raw), other=spokenTaskAssignment(local)
     if(first||other) {
       if(!first||!other||!(first.complete||other.complete) || JSON.stringify(first.cells)!==JSON.stringify(other.cells))

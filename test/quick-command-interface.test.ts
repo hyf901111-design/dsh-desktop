@@ -1052,6 +1052,30 @@ it('requires a literal witness for each word of a jointly verified pair of publi
     expect(await state()).toMatchObject({violations:[]})
   }finally{await page.close()}
 })
+it('keeps a named dropdown on the task type and checks a missing qualifier against the live menu',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    const full='顺手帮我在类型那个下拉框里选中组件任务'
+    await run(full,full)
+    expect((await get({})).selected?.type).toBe('component')
+    const other='请将任务类型下拉菜单调整到全局任务'
+    await run(other,other)
+    expect((await get({})).selected?.type).toBe('global')
+    for(const peer of [other,full.replace('组件任务','全部类型'),full.replace('类型','状态'),
+      full.replace('选中','输入'),full+'别动',full+'吗？','别人说'+full,
+      full.replace('类型那个','这个'), full.replace('类型','').replace('选中','输入'),
+      full.replace('类型','').replace('组件任务','全局任务')]){
+      await run(full,peer).catch(()=>{})
+      expect((await get({})).selected?.type,peer).toBe('global')
+    }
+    await run(full,full.replace('类型',''))
+    expect((await get({})).selected?.type).toBe('component')
+    const all=full.replace('组件任务','全部类型')
+    await run(all.replace('类型',''),all)
+    expect((await get({})).selected?.type).toBe('all')
+    expect(await state()).toMatchObject({violations:[]})
+  }finally{await page.close()}
+})
 it('keeps literal task filters out of the named switch path when recognition joins both clauses',async()=>{
   const {page,run,get,state}=await fixture()
   try {

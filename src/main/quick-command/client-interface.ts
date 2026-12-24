@@ -178,7 +178,7 @@ export class ClientInterface {
   }
   canStreamChoice(text: string) {
     const targets = this.live?.targets
-    if (!targets?.length || !this.port || !/点|按下|选|状态|类型|切去|转去|跳到|显示/u.test(text)) return false
+    if (!targets?.length || !this.port || !/点|按下|选|状态|类型|切去|转去|跳到|显示|下拉/u.test(text)) return false
     const mode = this.port.current()?.mode
     return !!mode && this.current() && streamChoicePrefix(text,mode,targets)
   }
@@ -206,6 +206,7 @@ export class ClientInterface {
     const option = visibleListSwitch(text,mode) ?? (mode === 'integrations' && fixedCategory(text))
     if (option) return scene.targets.filter(t=>t.area==='center' && t.name===option).length===1 ? scene.sequence : undefined
     if (mode === 'scheduled' && fixedTaskFilters(text) &&
+        (!text.includes('下拉') || scene.targets.filter(t => t.area === 'center' && t.name === 'type').length === 1) &&
         scene.targets.filter(t => t.area === 'center' && t.name === 'status.all').length === 1) return scene.sequence
     const choice = controlIntent(text)
     if (!choice || !('names' in choice) || choice.names.length !== 1 || (choice.area && choice.area !== 'center')) return
