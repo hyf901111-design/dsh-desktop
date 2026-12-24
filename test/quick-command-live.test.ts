@@ -365,6 +365,70 @@ it('waits for the first late word only after sustained voiced frames and bounds 
   }
 })
 
+it('keeps a pending control reversible while a cancellation object or overlapping syllable is still forming',async()=>{
+  for(const [parts,finish] of [
+    [[[0,'取'],[35,'取消'],[708,'取消保'],[222,'取消保持'],[340,'取消保持原']],'取消，保持原样'],
+    [[[0,'先'],[195,'先取消'],[560,'先取消刚'],[190,'先取消刚才的']],'先取消刚才的操作'],
+    [[[0,'算'],[280,'算了不']],'算了不用了'],
+    [[[0,'嗯算了不']],'嗯，算了不用了'],
+    [[[0,'先'],[278,'先等'],[176,'先等一'],[212,'先等一下一']],'先等一下'],
+    [[[0,'先停'],[418,'先停一下一']],'先停一下'],
+  ] as const){
+    const t=control()
+    vi.useFakeTimers()
+    try{
+      const text='打开工作首页'
+      let finishVoice!:(s:string)=>void
+      t.speak(text,async()=>new Promise<string>(r=>{finishVoice=r}))
+      await vi.advanceTimersByTimeAsync(1)
+      t.emit({type:'command-onset'})
+      finishVoice(text)
+      for(const [ms,fragment] of parts){
+        await vi.advanceTimersByTimeAsync(ms)
+        t.emit({type:'partial',text:fragment})
+        await vi.advanceTimersByTimeAsync(1)
+        expect(t.run,fragment).not.toHaveBeenCalled()
+      }
+      await vi.advanceTimersByTimeAsync(70)
+      t.emit({type:'partial',text:finish})
+      t.speak(finish)
+      await vi.advanceTimersByTimeAsync(2300)
+      expect(t.run,finish).not.toHaveBeenCalled()
+      t.speak('打开表格')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(t.run).toHaveBeenCalledOnce()
+    }finally{t.c.dispose();vi.useRealTimers()}
+  }
+})
+
+it('cannot prolong a cancellation indefinitely or use a cancellation prefix to suppress a new subject',()=>{
+  vi.useFakeTimers()
+  const brake=new PendingBrake()
+  try {
+    for(const [head,independent] of [
+      ['取消','取消筛选'],['取消保','取消保护模式'],['算了不','算了不少订单'],
+      ['先等一下一','先等一下一个任务完成'],['取消刚','取消刚才选中的标签'],
+    ] as const){
+      brake.onset()
+      const held=brake.pending
+      brake.partial(head)
+      expect(brake.pending,head).toBe(held)
+      brake.partial(independent)
+      expect(brake.pending,independent).toBeUndefined()
+    }
+    brake.onset()
+    const held=brake.pending
+    for(const text of ['取','取消','取消','取消保','取消保持','取消保持原','取消保','取']){
+      brake.partial(text)
+      expect(brake.pending,text).toBe(held)
+      vi.advanceTimersByTime(160)
+    }
+    vi.advanceTimersByTime(360)
+    expect(brake.pending).toBeUndefined()
+    expect(vi.getTimerCount()).toBe(0)
+  }finally{brake.release();vi.useRealTimers()}
+})
+
 it('caps speech evidence once and frees the earlier result on a normal word',()=>{
   vi.useFakeTimers()
   const brake=new PendingBrake()

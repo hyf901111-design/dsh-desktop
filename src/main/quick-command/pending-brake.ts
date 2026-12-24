@@ -1,4 +1,5 @@
-type HoldStage = 'cadence' | 'lead' | 'voice' | 'word'
+const priority = { cadence: 0, lead: 1, voice: 2, word: 3, clause: 4 } as const
+type HoldStage = keyof typeof priority
 
 // A new word can release a pending result or turn into a brake. No
 // event here grants a click. Repeated evidence cannot extend the hold.
@@ -48,8 +49,7 @@ export class PendingBrake {
     if (current) {
       // Promote the same promise. A result may already be awaiting it.
       // Repeats and weaker signals must not renew its deadline.
-      if (stage === 'cadence' || stage === current.stage || current.stage === 'word' ||
-          (stage === 'lead' && current.stage !== 'cadence')) return
+      if (priority[stage] <= priority[current.stage]) return
       if (stage === 'lead') ms = Math.max(ms, current.started + current.duration - performance.now())
       clearTimeout(current.timer)
       current.stage = stage
@@ -72,6 +72,14 @@ export class PendingBrake {
       if (this.hold) this.wait('word', 1020)
       return
     }
+    // 取消 can introduce a retraction or an unrelated filter action.
+    // Leave room for a pause and four more syllables (保持原样). An
+    // overlapping 一 or 下 after a stop may also resolve on the next
+    // partial. Hold once, never interpret any of these as a cancellation.
+    if (/^先?取消(?:保(?:持原?)?|刚(?:才(?:的?[操指命]?)?)?)?$/u.test(prefix))
+      return this.wait('clause', 1440)
+    if (/^先?(?:算[了啦]不|[等停]一下[一下])$/u.test(prefix))
+      return this.wait('clause', 880)
     // A pronoun can precede the first verb by several decoder updates.
     // Only extend once, even when a partial repeats or revises itself.
     // A provisional 憋 can still become 别 on the final. It buys time
@@ -87,7 +95,7 @@ export class PendingBrake {
         /^(?:我|我?刚(?:才|刚)?(?:[那这]个?)?|我?(?:刚才|刚刚|刚)?(?:那个|这个)?说说?(?:[错反]|(?:错错|反反)了?)?)$/u.test(prefix) ||
         /^(?:但是?|不过|可是|还是)我?(?:先|暂时|就|还是)?(?:不(?:去|过去?|切换?|跳|进|打[开]?|开|看|点|选|改|做|弄|用)?)?$/u.test(prefix))
       this.wait('word', 880)
-    else if (/^(?:先)?(?:算|取|取消|取消刚才的?|取消保(?:持原?)?|别|别点|别做|别改|别执|别执行|停|停一|等|等一|不|不用|不要)$/u.test(prefix))
+    else if (/^(?:先)?(?:算|取|别|别点|别做|别改|别执|别执行|停|停一|等|等一|不|不用|不要)$/u.test(prefix))
       this.wait('word', 540)
     else this.release()
   }
