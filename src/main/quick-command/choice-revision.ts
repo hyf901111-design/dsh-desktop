@@ -189,6 +189,22 @@ const selfCorrection = new RegExp('^先?' + corrected + selectVerb + noun + tabS
 // Keep a bounded trace only for a public selector. Never use it to
 // authorize an ordinary tap, decide a name or supply the objection.
 const twoActions = new RegExp(lead + corrected + selectVerb + noun + tabSuffix + '$','u')
+export type RevisionHold = {kind:'objection'|'role'; at:string; expected:string}
+
+// An unfinished 不 can introduce a veto or the literal objection 不对.
+// Hold only a complete two-action request on a single public selector.
+// A role homophone can delay review, never substitute for a spoken role.
+export function holdRevision(witness:string, guard?:string): RevisionHold | undefined {
+  if (witness.length>64) return
+  const raw=revisionWords(witness)
+  const role=!guard && raw.endsWith('正义') && !/[。.!！]$/u.test(witness)
+  if (!role && (!guard || !guard.endsWith('不') || !raw.startsWith(guard+'对'))) return
+  const expected=role?raw.slice(0,-2)+'这一栏':raw
+  const m=twoActions.exec(expected)
+  if (!m?.[1] || !m[2] || !sameSelector('页签',m[1],m[2]) || !choiceRevision(expected)) return
+  return role ? {kind:'role',at:raw,expected} : {kind:'objection',at:guard!,expected}
+}
+
 const initialTap = /^(?:请|麻|劳|帮|替|给|先|再|现|点|选|切|换)/u
 const repeatableRole = ['这一栏','那一栏','一下','标签页','选项卡','这个','那个','我说','刚才','刚刚']
 
@@ -232,7 +248,7 @@ export class RevisionTrace {
     seen.push(part)
   }
 
-  agrees(final:string) {
+  agrees(final:string, hold?:RevisionHold) {
     if (!this.readings) return false
     const {local,remote} = this.readings
     const m = twoActions.exec(final)
@@ -241,11 +257,20 @@ export class RevisionTrace {
     const before = final.slice(0,final.indexOf(m[1])+m[1].length)
     if (!remote.at(-1)!.startsWith(before) ||
         !remote.every((r,i)=>final.startsWith(r)&&(!i||r.startsWith(remote[i-1]!)))) return false
+    if (hold) {
+      if (final!==hold.expected) return false
+      const at=local.indexOf(hold.at)
+      if (at<0) return false
+      if (hold.kind==='objection') {
+        if (!local.slice(at+1).every(v=>v.startsWith(hold.at+'对')) ||
+            !local.slice(at+1).some(v=>v!==final && final.startsWith(v))) return false
+      } else if (at!==local.length-2 || local[at-1]!==final.slice(0,-3)) return false
+    }
     const parts = [m[1],m[2],...repeatableRole]
     let progress = 0, overlap = false
     for (const [i,raw] of local.entries()) {
       if (progress===final.length) return false
-      let part = raw
+      let part = hold?.kind==='role' && raw===hold.at ? final.slice(0,-3) : raw
       // Temporary address or role syllables are relevant only while
       // those very words are unfinished. Require the literal selector
       // on the other channel and a literal restoration on this one.
@@ -264,7 +289,7 @@ export class RevisionTrace {
       if (normalized!==raw) overlap=true
       progress = Math.max(progress, normalized.length)
     }
-    return overlap
+    return overlap || !!hold
   }
 }
 

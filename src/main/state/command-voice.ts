@@ -1,6 +1,6 @@
 import { ChoiceAudio, NumberAtPause } from './choice-audio'
 import { reportedCommand } from './command-quotation'
-import { choiceRevision, devicePreview, pendingRevision, pendingStatusRevision, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
+import { choiceRevision, devicePreview, holdRevision, type RevisionHold, pendingRevision, pendingStatusRevision, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
 import type { CommandReader } from './siren-reader'
 import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
 import { finishesInspection, inspectionProof, pendingInspection } from '../quick-command/editor-inspection'
@@ -180,7 +180,7 @@ export class CommandVoice {
   // A detached stream may still update this turn after listening resumes.
   private attribution = { reported: false }
   private choice?: ChoiceAudio
-  private revision?: {words: string; awaitingPreview: boolean; clippedRole: boolean; exactPreviews?: readonly string[]}
+  private revision?: {words: string; hold?: RevisionHold; awaitingPreview: boolean; clippedRole: boolean; exactPreviews?: readonly string[]}
   private frames: Uint8Array[] = []
   private bytes = 0
   private ended = false
@@ -365,9 +365,10 @@ export class CommandVoice {
       other.words === extendedRole(complete.words) && other.page === complete.page &&
       other.request === complete.request
     const status = !complete && !peer ? pendingStatusRevision(preview) : undefined
-    const changed = longer ? other.words : complete?.words ?? status?.prefix ?? pendingRevision(preview)
+    const hold = !peer && (this.guard || !complete) ? holdRevision(witness, this.guard) : undefined
+    const changed = hold?.expected ?? (longer ? other.words : complete?.words ?? status?.prefix ?? pendingRevision(preview))
     if (changed && this.choice && this.reader?.ready && this.bytes && !this.ended && !this.invalid &&
-        !this.vetoed && !this.questionHeld && !this.guard && !this.reading && !this.guideHold &&
+        !this.vetoed && !this.questionHeld && (!this.guard || hold?.kind==='objection') && !this.reading && !this.guideHold &&
         (!peer || other?.words === changed)) {
       this.current?.cancel()
       // Only the control role may still lack its second syllable.
@@ -375,8 +376,8 @@ export class CommandVoice {
       // already be present literally, including the start of the role.
       const clippedRole = !complete && !peer && /(?:标签|选项)$/u.test(changed) &&
         revisionWords(witness) === changed.slice(0,-1)
-      this.revision = {words: changed, awaitingPreview: !complete || !!longer, clippedRole,
-        exactPreviews: longer ? [changed] : status?.allowed}
+      this.revision = {words: changed, hold, awaitingPreview: !complete || !!longer, clippedRole,
+        exactPreviews: hold ? [hold.expected] : longer ? [changed] : status?.allowed}
       this.held = true
       this.frame(tail, true)
       return
@@ -521,7 +522,7 @@ export class CommandVoice {
     }
     if (this.revision) {
       const { choice, reader } = this
-      const {words,awaitingPreview,clippedRole,exactPreviews} = this.revision
+      const {words,hold,awaitingPreview,clippedRole,exactPreviews} = this.revision
       const final = choiceRevision(finalText)
       const restored = choiceRevision(this.prefix)?.words
       // A complete 标签 or 选项 may still acquire its last syllable
@@ -540,7 +541,7 @@ export class CommandVoice {
       this.reset()
       const read: CommandTranscriber = async signal => {
         if (!valid || !choice || !reader || signal.aborted || !this.active()) return ''
-        const request = await choice.revise(reader, finalText, signal)
+        const request = await choice.revise(reader, finalText, signal, hold)
         return this.active() && !signal.aborted ? request ?? '' : ''
       }
       read.localRevision = true

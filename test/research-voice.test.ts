@@ -2378,6 +2378,48 @@ describe('Siren choice corroboration', () => {
       }finally{f.panel.dispose()}
     }
   })
+  it('waits for a literal correction after a guarded objection or an unfinished public role',async()=>{
+    for(const role of [false,true]){
+      const first=role?'请切到文件资料':'帮我切到技能这一栏'
+      const verb=first+'不对点一下'
+      const replacement=verb+(role?'经验记忆':'应用')
+      const full=replacement+(role?'这一栏':'这个选项')
+      const pause=role?replacement+'正义':full
+      for(const variant of ['complete','peer disagrees','independent drift','no remote','incorrect first',
+          'veto','binding','no restoration','missing correction','trailing query','dropped objection']){
+        const {f,run,binding,editor,control}=pairedCapture(async()=>{
+          if(variant==='binding')binding.sessionId='changed'
+          return variant==='independent drift'?full.replace('点一下','点击'):full+'。'
+        })
+        try{
+          binding.mode=role?'knowledge':'integrations'
+          startPhrase(f,first.slice(0,3))
+          if(variant!=='no remote')f.turns[0]!.receive({type:'partial',text:variant==='incorrect first'?first+'别':first})
+          const steps=[first]
+          if(!role||variant==='dropped objection')steps.push(first+'不')
+          if(variant==='dropped objection')steps.push(first)
+          if(variant==='veto')steps.push(first+'不用了')
+          if(variant==='missing correction')steps.push(first+'不点一下')
+          steps.push(first+'不对',verb,verb+'一',replacement,pause)
+          for(const text of steps)f.emit({type:'partial',text})
+          f.emit({type:'command-reset',witness:pause,peer:variant==='peer disagrees'?first:'',reviewTail:Buffer.alloc(4600)})
+          f.emit({type:'state',state:'transcribing'})
+          if(role&&variant!=='no restoration')f.emit({type:'partial',text:full})
+          if(variant==='trailing query')f.emit({type:'partial',text:full+'在哪儿'})
+          f.emit({type:'utterance',text:!role&&variant==='no restoration'?full.slice(0,-1):full})
+          if(variant==='complete'){
+            await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:720})
+            expect(run.mock.lastCall?.[0]).toMatchObject({text:role?'点击经验记忆标签':'点击应用标签'})
+          }else{
+            await new Promise(resolve=>setTimeout(resolve,32))
+            expect(run,variant+' '+role).not.toHaveBeenCalled()
+          }
+          for(const other of [editor,control,f.run])expect(other).not.toHaveBeenCalled()
+        }finally{f.panel.dispose()}
+      }
+    }
+  })
+
   it('rechecks overlapping fragments after an explicit correction without crossing a live page boundary',async()=>{
     const first='请选文件资料这一栏'
     const rest=first+'刚才那个说错了选一下'

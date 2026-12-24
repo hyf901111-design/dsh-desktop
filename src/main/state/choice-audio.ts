@@ -1,7 +1,7 @@
 import { maxChoiceBytes, type CommandReader } from './siren-reader'
 import { pendingPageName } from '../../shared/spoken-navigation'
 import { changedSpelling, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, restoredSpelling } from '../quick-command/choice-confirmation'
-import { choiceRevision, RevisionTrace, controlOverlap, correctedTapOverlap, heldRetraction, correctionOverlap, devicePreview, droppedPublicSuffix, heldReplacement, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, restoredSelection, revisionPrefix, revisionWords, rollingStatus } from '../quick-command/choice-revision'
+import { choiceRevision, RevisionTrace, type RevisionHold, controlOverlap, correctedTapOverlap, heldRetraction, correctionOverlap, devicePreview, droppedPublicSuffix, heldReplacement, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, restoredSelection, revisionPrefix, revisionWords, rollingStatus } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
 import { needsRowReview, reviewedRow, RowReviewTrace } from '../quick-command/table-row-review'
 import { boxDictation, disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
@@ -372,12 +372,12 @@ export class ChoiceAudio {
   // Negated options stay local. A hosted prefix, if one already exists,
   // has veto power only. A rollback, a missing tail or a different first
   // choice invalidates the entire turn, even if the last label matches.
-  async revise(reader: CommandReader, final: string, signal: AbortSignal) {
+  async revise(reader: CommandReader, final: string, signal: AbortSignal, hold?:RevisionHold) {
     const choice = choiceRevision(final)
     if (!choice || !reader.ready || signal.aborted || !this.frames.length) return
     const expected = revisionPrefix(choice.words)
-    const consistent = () => this.blocked
-      ? this.revisionTrace.agrees(choice.words)
+    const consistent = () => (this.blocked || hold)
+      ? this.revisionTrace.agrees(choice.words, hold)
       : !this.pendingLabel && !!this.local &&
       (this.correctionWitness === undefined || this.correctionWitness === choice.words) &&
       (this.retry === 'correction' ? expected === revisionWords(this.local) :
