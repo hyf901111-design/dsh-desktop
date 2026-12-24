@@ -259,12 +259,16 @@ def prompts(deck):
         for i, (target, goal) in enumerate(zip(r["stages"], r["intent"], strict=True)):
             key = r["id"] + "." + str(i + 1)
             context = f"电脑里当前打开的是{P[page]}。"
-            if r["negative"]:
+            if r["kind"] == "inquiry":
+                context += "用户只是询问眼前的内容。用一个自然问句，不能要求操作，也不用额外声明别动。"
+            elif r["negative"]:
                 context += "这句只说话，不让电脑执行，明确表达不能动。"
             else:
                 context += "请直接要求助手现在完成目标中的每个操作，不要汇报现状或询问方法。"
+                if target.get("query"):
+                    context += "这里要实际改变列表里的检索词，不能只打听当前列表是否已有匹配项。"
             if i:
-                context += "这是上一个操作已完成后的新一句话。"
+                context += "这是同一段对话的下一句。" if r["negative"] else "这是上一个操作已完成后的新一句话。"
             # Do not introduce a filter, row name or a follow-up action
             # into a pure navigation task just because it visits this page.
             if "type" in target or "status" in target:
@@ -340,6 +344,11 @@ def review(deck, proposals, edits):
             warnings.append((key, "格式"))
         elif any(s.lower() not in words.lower().replace(" ", "") for s in re.findall("「(.*?)」", goal)):
             warnings.append((key, "原词"))
+        elif (case["stages"][len(case["phrases"])].get("query")
+              and re.search(r"有没有|有无|是否有|有没得|存不存在", words)):
+            warnings.append((key, "核对检索动作和存在性询问"))
+        elif case["kind"] == "inquiry" and not re.search(r"吗|呢|是不是|有没有|能不能|是否|有无|哪|什么|[?？]", words):
+            warnings.append((key, "核对是否为纯询问"))
         elif re.search(
             r"支付|付款|发[送给]|对外|提交|删除任务|运行任务|启动任务|上传|密码|账号|验证码|购买|下载|转账",
             words,

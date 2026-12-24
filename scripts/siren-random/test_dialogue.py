@@ -11,10 +11,62 @@ from unittest.mock import patch
 import dialogue
 import draw
 import grade
+import neural_voice
 import stories
 
 
 class Conversations(unittest.TestCase):
+    def test_spell_initials_for_synthesis_and_preserve_numbers(self):
+        self.assertEqual(neural_voice.pronunciation("到MCP页查看123项"), "到 m c p 页查看123项")
+
+    def test_draw_balances_distinct_mandarin_speakers_before_wording(self):
+        for count in range(12, 61):
+            deck = dialogue.create("draw", count, inquiries=True, kokoro=True)
+            cases = deck["cases"]
+            ids = {r["tts"]["sid"] for r in cases}
+            self.assertEqual(len(ids), count)
+            female = len(ids.intersection(neural_voice.WOMEN))
+            male = len(ids.intersection(neural_voice.MEN))
+            self.assertEqual(female + male, count)
+            self.assertLessEqual(abs(female - male), 1)
+            self.assertEqual(sum(r["negative"] for r in cases), round(count / 6))
+            self.assertEqual(sum(r["kind"] == "inquiry" for r in cases), round(count / 6) // 2)
+            for row in cases:
+                profile = neural_voice.describe(row["tts"]["sid"], row["rate"])
+                self.assertEqual(row["tts"], profile["tts"])
+                self.assertEqual(row["speaker"], profile["speaker"])
+                if row["kind"] == "inquiry":
+                    self.assertTrue(row["negative"])
+                    self.assertTrue(all(not t for t in row["stages"]))
+                    self.assertTrue(all("自然问句" in context for _, context, _, _ in stories.prompts({"cases": [row]})))
+
+    def test_missing_model_or_changed_voice_fails_before_sealing(self):
+        cases = dialogue.create("draw", 12, kokoro=True)["cases"]
+        with tempfile.TemporaryDirectory() as temp, patch.object(draw, "OUT", Path(temp)), \
+                patch.dict("os.environ", {"SIREN_KOKORO_ARCHIVE": ""}):
+            with self.assertRaises(RuntimeError):
+                draw.seal("draw", cases, "sample")
+            cases[0]["speaker"] = "Tingting"
+            with self.assertRaises(ValueError):
+                draw.seal("draw", cases, "sample")
+            self.assertFalse((Path(temp) / "draw").exists())
+        with self.assertRaises(ValueError):
+            neural_voice.describe(2, 188)
+
+    def test_ambiguous_existence_question_cannot_satisfy_a_search_goal(self):
+        goal = {
+            "id": "draw-01", "negative": False, "kind": "dialogue", "style": "随口问",
+            "intent": ["在列表里搜索「星河」"], "initial": {"page": "plugin"},
+            "stages": [{"page": "plugin", "query": "星河"}],
+        }
+        with tempfile.TemporaryDirectory() as temp, patch.object(draw, "history", return_value=set()), \
+                patch("builtins.print"):
+            proposals = Path(temp) / "proposals.ndjson"
+            for text in ["看看列表里有没有星河", "帮我核对是否有星河", "有无名称带星河的？"]:
+                proposals.write_text(json.dumps({"key": "draw-01.1", "text": text}) + "\n")
+                with self.assertRaisesRegex(ValueError, "存在性询问"):
+                    stories.review({"cases": [goal]}, proposals, {})
+
     def test_turns_require_a_real_change_and_undo_preserves_the_first_edit(self):
         for count in range(12, 61):
             deck = dialogue.create("sample", count)

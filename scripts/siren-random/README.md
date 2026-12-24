@@ -37,9 +37,21 @@ python3 scripts/siren-random/stories.py seal talking-01
 
 ### 随机连续会话
 
-用 `python3 scripts/siren-random/dialogue.py chat-01 --count 24` 代替上面的抽取步骤，再按原流程运行 write、review、seal。每轮抽取 12 至 60 段会话，六种普通话声线均衡随机分配。先用 `say -v '?'` 确认本机具备所列声线。
+用 `python3 scripts/siren-random/dialogue.py chat-01 --count 24` 代替上面的抽取步骤，再按原流程运行 write、review、seal。每轮抽取 12 至 60 段会话。默认从六种标为中文的系统声线中均衡分配，先用 `say -v '?'` 确认本机具备所列声线。部分特效声线的合成结果很难听清，分析时按声线单列，保留全部结果。
 
 每段连续说 2 至 4 句，保持同一声线、环境与工作区，计划间隔随机取 1.8 到 3.6 秒。列表可能跨页、换分类、改搜另一个词或清空。看板和表格连续修改不同的属性或单元格，部分会话要求只撤销最后一次修改，保留之前的修改。另有约六分之一的会话只讨论操作，每句话都明确禁止执行。从第一句到最后一次观察，任何点击或状态变化都算误触。
+
+加 `--inquiries` 会将约半数反例改为日常询问，例如当前选中的标签或列表中有没有某个名称。只核对界面有没有发生操作，回答质量另评。要求写搜索词的正例如果写成了存在性询问，review 会请求人工核对，需要在合成前消除歧义。
+
+可选的 `--kokoro` 使用 [Kokoro 中文模型](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh) 和 [sherpa-onnx 的中英双语版本](https://k2-fsa.github.io/sherpa/onnx/tts/all/Chinese-English/kokoro-multi-lang-v1_1.html)。每轮从编号 3 到 102 的普通话声线中随机抽取，每段会话使用不同的声线，男声与女声数量差不超过 1。抽取后锁定模型、声线、参数和声学条件。合成时逐个读出英文字母，防止漏读 MCP 一类缩写。原句与目标不变。
+
+语音模型只在本地生成测试音频时用到。安装 ffmpeg，另在 Python 3.12 虚拟环境中安装 `sherpa-onnx==2.0.4` 和 `numpy==2.5.5`，将 `SIREN_KOKORO_ARCHIVE` 指向本地的[官方压缩包](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_1.tar.bz2)。脚本核对 SHA-256 后解压到临时目录，不自动下载或在识别失败时换人重录。
+
+```sh
+python3 scripts/siren-random/dialogue.py chat-02 --count 24 --kokoro --inquiries
+# 在原本的本地语言模型环境完成 write 和 review，再用合成环境封存
+"$TTS_VENV/bin/python" scripts/siren-random/stories.py seal chat-02
+```
 
 ## 句中停顿与环境声
 

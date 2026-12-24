@@ -95,26 +95,55 @@ def discussion():
     }
 
 
-def create(label, count):
+def inquiry():
+    page, active = choose(list(Q))
+    field, options = F[page]
+    start = {**draw.base(), "page": page, field: active}
+    tab = options[pick(active, draw.option(page, [active]))]
+    term = choose(Q[page, active])
+    questions = [
+        f"问当前列表里有没有名字带「{term}」的条目，只需回答是否存在",
+        f"问「{tab}」是不是现在选中的选项",
+    ]
+    if pick(True, False):
+        side = pick("左侧", "右侧")
+        questions.append(f"问{side}面板目前是打开还是收起")
+    rng.shuffle(questions)
+    return {
+        "initial": start, "stages": [{} for _ in questions], "intent": questions,
+        "kind": "inquiry", "negative": True, "style": pick("随口问问", "有些不确定", "礼貌地问"),
+    }
+
+
+def create(label, count, *, inquiries=False, kokoro=False):
     if not 12 <= count <= 60:
         raise ValueError("Draw 12–60 conversations")
-    jobs = ["discussion"] * round(count / 6) + ["layout", "ledger"] * round(count / 5)
+    negative = round(count / 6)
+    ask = negative // 2 if inquiries else 0
+    jobs = ["inquiry"] * ask + ["discussion"] * (negative - ask) + ["layout", "ledger"] * round(count / 5)
     jobs += ["dialogue"] * (count - len(jobs))
     rng.shuffle(jobs)
     # Randomize the speakers independently from the mix of goals. Keep the
     # same voice, room, speed, live connection and UI throughout each task.
-    voices = list(SPEAKERS) * (count // len(SPEAKERS)) + rng.sample(SPEAKERS, count % len(SPEAKERS))
-    rng.shuffle(voices)
+    if kokoro:
+        import neural_voice
+        voices = neural_voice.sample(rng, count)
+    else:
+        voices = list(SPEAKERS) * (count // len(SPEAKERS)) + rng.sample(SPEAKERS, count % len(SPEAKERS))
+        rng.shuffle(voices)
     cases = []
     for i, (kind, voice) in enumerate(zip(jobs, voices, strict=True)):
-        if kind == "discussion":
+        if kind == "inquiry":
+            case = inquiry()
+        elif kind == "discussion":
             case = discussion()
         elif kind == "dialogue":
             case = search_session()
         else:
             case = edit_session(kind == "layout")
         draw.assign_audio(case, label, i)
-        case.update(speaker=voice, gap=rng.randint(1800, 3600))
+        case.update(neural_voice.describe(voice, case["rate"]) if kokoro else {"speaker": voice})
+        case["gap"] = rng.randint(1800, 3600)
         cases.append(acoustics.environment(case))
     return {"round": label, "seed": str(draw.seed), "cases": cases}
 
@@ -123,10 +152,12 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("label")
     p.add_argument("--count", type=int, default=24)
+    p.add_argument("--inquiries", action="store_true", help="Use read-only questions for half the no-action conversations")
+    p.add_argument("--kokoro", action="store_true", help="Draw distinct Mandarin speakers from local Kokoro v1.1")
     args = p.parse_args()
     if not re.fullmatch(r"[a-z0-9-]+", args.label) or (draw.OUT / args.label).exists():
         p.error("Use a new round name")
-    deck = create(args.label, args.count)
+    deck = create(args.label, args.count, inquiries=args.inquiries, kokoro=args.kokoro)
     folder = draw.ROOT / "drafts" / args.label
     folder.mkdir(mode=0o700, parents=True, exist_ok=False)
     agenda = folder / "goals.json"

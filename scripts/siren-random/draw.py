@@ -431,6 +431,12 @@ def draw(label, counts, room=False):
 def seal(label, cases, seed_text):
     if not re.fullmatch(r"[a-z0-9-]+", label):
         raise ValueError("Invalid round")
+    import neural_voice
+    with neural_voice.renderer(cases) as neural:
+        return _seal(label, cases, seed_text, neural)
+
+
+def _seal(label, cases, seed_text, neural):
     out = OUT / label
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
     oracle = {"round": label, "seed": seed_text, "createdAt": int(time.time()), "cases": cases}
@@ -447,6 +453,8 @@ def seal(label, cases, seed_text):
         audio = []
         ng = random.Random(r["audioSeed"])
         def say(words):
+            if "tts" in r:
+                return neural(r, words)
             with tempfile.TemporaryDirectory() as td:
                 tmp = Path(td) / "sample.aiff"
                 subprocess.run(
