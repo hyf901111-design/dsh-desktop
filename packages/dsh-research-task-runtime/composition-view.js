@@ -1,6 +1,7 @@
 import { compositionData, compositionStats, pairDifference, observationBins } from './composition-data.js'
 import { drawObservation, observationStyle } from './observation-view.js'
 import { readingPerspectives } from './composition-perspectives.js'
+import { samePeriod, samePeriodStyle, drawSamePeriod } from './timeline-scatter.js'
 import { drawLocations, locationStyle } from './location-view.js'
 import { landOutline } from './land-outline.js'
 import { columnPlan, columnStyle, drawColumns, editColumns } from './column-view.js'
@@ -234,7 +235,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,hourly,hourCss,drawPlaces,land,placeCss){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,samePeriod,drawSamePeriod,samePeriodStyle,hourly,hourCss,drawPlaces,land,placeCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -292,6 +293,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const firstMetric=Number.isInteger(model.reading.metric)&&measures[model.reading.metric]?model.reading.metric:0
  const initial=measures[firstMetric],temporal=initial.ticks.length>1
  const clock=!!initial.clock,observations=clock||!!initial.record
+ const paired=!!samePeriod&&temporal&&!clock&&!initial.pairedSource&&!initial.alreadyDifferenced&&initial.series.length>1
+ if(paired)names.scatter='同期散点'
  const allColumns=columns(measures,'*')
  let scope=conditionSpace(measures)
  const defaultsFilter=cleanRules(model.reading.rules)
@@ -304,7 +307,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(key==='inspect')return !!d.record
   if(key==='map')return model.reading.noMap!==true&&!!d.record?.locations&&!!drawPlaces
   if(key==='matrix')return allColumns.length>1
-  if(key==='scatter')return multi&&!temporal&&measures.length>1
+  if(key==='scatter')return multi&&(paired||!temporal&&measures.length>1)
   if(['offset','bins'].includes(key))return multi
   if(['lead','low','gap','rank'].includes(key))return multi
   if(key==='pair')return temporal&&multi
@@ -385,7 +388,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  let pacific=true
  let follow=stream&&['lead','rank','inspect','bins','scatter','matrix','map'].includes(primary)
  let moved=''
- if(['lead','rank','low','shift','inspect','offset','bins','scatter','matrix','map'].includes(primary)){
+ if(primary==='scatter'&&paired){
+  const {extrema}=samePeriod(initial.series[person].values,initial.series[peer].values)
+  if(extrema.length)current=extrema[0].i
+ }else if(['lead','rank','low','shift','inspect','offset','bins','scatter','matrix','map'].includes(primary)){
   const values=stats(measures[active],current)
   const chosen=primary==='shift'?values.changes[0]:primary==='low'?values.ranked.at(-1):values.ranked[0]
   if(chosen){person=chosen.i;peer=person?0:1}
@@ -403,6 +409,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  el(root,'style','',css.split('/* document */')[0])
  if(mapped)el(root,'style','',placeCss)
  if(clock&&hourCss)el(root,'style','',hourCss)
+ if(paired)el(root,'style','',samePeriodStyle)
  const top=el(root,'header'),controls=el(top,'div','controls')
  const toggles=el(top,'div','switches')
  const settings=el(root,'div','settings')
@@ -1049,8 +1056,13 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   // navigation. Give it a single, shared set of mode controls.
   document.body.toggleAttribute('data-reading-integrated',!!native)
   if(native)grid=native.querySelector('button:last-child')?.getAttribute('aria-pressed')==='true'
-  const options=choices()
-  const originalViews=[{id:'original',label:chart?(native?'图表':'原图'):'原表'}]
+  // The original comparison already provides the annual curves with
+  // synchronized dates and source precision. Offer a second trace only
+  // for a clipped window, where the original still covers all dates.
+  const useOriginal=paired&&primary==='scatter'&&native&&!sliced()&&layout===defaults&&angle!=='angle-trace'
+  const options=choices().filter(v=>!useOriginal||v.id!=='angle-trace')
+  const originalLabel=useOriginal?(d.ticks.every(t=>/^\d{4}$/u.test(t))?'年度走势':'逐期走势'):native?'图表':'原图'
+  const originalViews=[{id:'original',label:chart?originalLabel:'原表'}]
   if(native)originalViews.push({id:'original-matrix',label:'矩阵'})
   const list=model.reading.first==='original'?[...originalViews,...options]:[...options,...originalViews]
   const currentKey=original?native&&grid?'original-matrix':'original':angle
@@ -1104,6 +1116,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const oldScroll=[...root.querySelectorAll(scrollers)].map(el=>[el.scrollLeft,el.scrollTop])
   const guideOpen=root.querySelector('.column-guide')?.open
   const auditOpen=root.querySelector('.predicate-guide')?.open
+  const exact=root.querySelector('.matched-raw')?.open
   for(const box of [settings,controls,toggles,body])box.replaceChildren()
   node.replaceChildren()
   const d=selected()
@@ -1186,11 +1199,16 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      else if(part==='focus')focus(slot,s)
      else if(part==='turn')turn(slot,s,!kinds.includes('focus')&&!kinds.includes('pair'))
      else if(part==='map')locations(slot,scope?.score(filter.rules))
+     else if(part==='scatter'&&paired)drawSamePeriod(slot,observation,peer,i=>{
+      if(i===person)choose(peer,current)
+      else{peer=i;choose(person,current)}
+     },samePeriod)
      else draw(slot,part,observation)
     }
    }
    if(!kinds.some(k=>['focus','turn','pair','trace','inspect','map','scatter','where','offset','matrix'].includes(k))&&(!chart||d.series.length>1))detail(s)
    if(auditOpen&&root.querySelector('.predicate-guide'))root.querySelector('.predicate-guide').open=true
+   if(exact&&root.querySelector('.matched-raw'))root.querySelector('.matched-raw').open=true
   }
   if(key){
    const target=key.startsWith('heat-')?'heat-'+person+'-'+current:key.startsWith('bridge-')?'bridge-'+current:key
@@ -1283,6 +1301,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
  columnPlan.toString(),',',drawColumns.toString(),',',editColumns.toString(),',',
  cleanRules.toString(),',',conditionSpace.toString(),',',drawCondition.toString(),',',dateWindow.toString(),',',drawDateBrush.toString(),',',readingPerspectives.toString()
 ].join(''),
+ relation:[',',samePeriod.toString(),',',drawSamePeriod.toString(),',',JSON.stringify(samePeriodStyle)].join(''),
  hours:[',',drawHourConditions.toString(),',',JSON.stringify(hourStyle)].join(''),
  places:[',',drawLocations.toString(),',',JSON.stringify(landOutline),',',JSON.stringify(locationStyle)].join('')})
 
@@ -1294,6 +1313,7 @@ export function enhanceComposition(html) {
  // Run after the inert source tag in both generations of saved output.
  return html.replace(/<script id="sherlock-template-data" type="application\/json">[^<]*<\/script>/u,
    tag=>tag+COMPOSITION_RUNTIME.common+
+    (tag.includes('"series":[')&&tag.includes('"labels":[')?COMPOSITION_RUNTIME.relation:',undefined,undefined,undefined')+
     (tag.includes('"clock":0')?COMPOSITION_RUNTIME.hours:',undefined,undefined')+
     (!tag.includes('"noMap":true')&&tag.includes('"eventTime":')?COMPOSITION_RUNTIME.places:'')+')</script>')
 }

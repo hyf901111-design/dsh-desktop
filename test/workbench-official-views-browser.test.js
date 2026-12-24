@@ -497,6 +497,57 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },65000)
 
+  it('matches same-year observations by the requested axes and keeps those years when swapping views',async()=>{
+    const text='按世界银行数据做美国和加拿大 2001 到 2023 年实际 GDP 增速的同期散点，横轴加拿大，纵轴美国。每年一个点，想切换到折线。'
+    const {views}=planningBindings(text)
+    expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+    const panel={type:views[0].type,title:'两国历年实际增速',publicData:views[0].publicData}
+    expect(JSON.parse(panel.publicData.requests[0].parameters_json).country).toBe('CAN;USA')
+    const result=await preparePublicDataPanel({...panel,reading:panelComposition(panel,text)},client)
+    expect(result.fixedHistory).toBe(true)
+    await verify(result,async(f,data)=>{
+      const host=f.locator('[data-reading-composition]')
+      const control=key=>host.locator('[data-key="'+key+'"]')
+      const state=async()=>JSON.parse(await host.getAttribute('data-workbench-chart-view'))
+      const original=await f.locator('#sherlock-template-data').textContent()
+      const [x,y]=data.series
+      const matched=data.labels.flatMap((t,i)=>[x.values[i],y.values[i]].every(Number.isFinite)?
+        [{t,i,x:x.values[i],y:y.values[i],gap:Math.abs(x.values[i]-y.values[i])}]:[])
+      const count=new Set(matched.map(z=>z.x+' '+z.y)).size
+      expect(await host.locator('.matched-dot').count()).toBe(count)
+      const far=[...matched].sort((a,b)=>b.gap-a.gap)[0]
+      expect(await control('date').inputValue()).toBe(String(far.i))
+      const mean=k=>matched.reduce((acc,q)=>acc+q[k],0)/matched.length
+      const sum=(a,b)=>matched.reduce((t,z)=>t+(z[a]-mean(a))*(z[b]-mean(b)),0)
+      const r=sum('x','y')/Math.sqrt(sum('x','x')*sum('y','y'))
+      expect(await host.locator('.matched-facts').textContent()).toContain(r.toFixed(3))
+      await control('matched-plot').press('Home')
+      await control('matched-plot').press('ArrowRight')
+      expect((await state()).t).toBe(data.labels[1])
+      await control('matched-far').click()
+      await host.locator('.matched-raw summary').click()
+      const values=host.locator('.matched-raw div')
+      expect(await values.first().textContent()).toContain(String(far.x))
+      expect(await values.last().textContent()).toContain(String(far.y))
+      await control('matched-swap').click()
+      expect(await values.first().textContent()).toContain(String(far.y))
+      expect(await values.last().textContent()).toContain(String(far.x))
+      expect(await state()).toMatchObject({s:y.name,p:x.name})
+      const saved=await state()
+      await control('angle-pair').click()
+      expect((await state()).p).toBe(x.name)
+      await control('original').click()
+      expect(await f.locator('svg.template-chart').isVisible()).toBe(true)
+      await control('analysis').click()
+      expect(await state()).toEqual(saved)
+      await control('matched-'+matched[0].i).dispatchEvent('click')
+      expect(await control('date').inputValue()).toBe(String(matched[0].i))
+      await host.evaluate((el,detail)=>el.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),saved)
+      expect(await state()).toEqual(saved)
+      expect(await f.locator('#sherlock-template-data').textContent()).toBe(original)
+    })
+  },65000)
+
   it('lets readers change the question without changing published values, identity or the source chart',async()=>{
     const params={country:'CHN;USA;JPN',indicator:'NY.GDP.MKTP.KD.ZG',start:2016,end:2024}
     const rows=['pair','heat','rank: name spark value change']

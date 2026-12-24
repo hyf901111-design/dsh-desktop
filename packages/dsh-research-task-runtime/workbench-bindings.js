@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import {cleanComposition, readingGuidance, requestsWindow} from './workbench-composition.js'
+import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods} from './workbench-composition.js'
 import {conditionIntent} from './workbench-condition-intent.js'
 import { namedFinancialIndices } from './financial-index-catalog.js'
 import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-catalog.js'
@@ -37,6 +37,17 @@ function annualViews(text){
  if(!period)return []
  const start=Number(period[1]),end=Number(period[2])
  const countries=namedEconomies(text)
+ // The order of the subjects in an introduction need not match
+ // the requested axes. Change only the order, never the set.
+ if(countries.length>1&&pairedPeriods(text)){
+  const assigned=new Map()
+  for(const m of text.matchAll(/(横轴|纵轴|x\s*轴|y\s*轴)\s*(?:用|取|是|放|为|设为|[：:])?\s*([^、,，。;；\s]{1,16})/giu)){
+   const codes=namedEconomies(m[2])
+   if(codes.length===1&&countries.includes(codes[0]))assigned.set(/横|x/iu.test(m[1])?'x':'y',codes[0])
+  }
+  const x=assigned.get('x'),y=assigned.get('y')
+  if(x&&y&&x!==y)countries.splice(0,countries.length,x,y,...countries.filter(c=>c!==x&&c!==y))
+ }
  const concepts=macroConcepts.filter(([, ,re])=>re.test(text))
  if(!countries.length || concepts.length!==1 ||
     concepts[0][0]==='NY.GDP.MKTP.KD.ZG' && /名义|人均|nominal|per capita/iu.test(text))return []
@@ -301,8 +312,11 @@ function planningOptions(raw){
  const comparison=comparisonOnly(text,views)
  if(comparison)return {views:[comparison],note:'所需逐日相对变化、每种货币折合人民币的原数和原始参考汇率在同一个交互组件里。只用一个 ecb-cny-comparison，type="chart"。无需目录查询、额外换算卡或表格。'}
  const trend=views.find(v=>v.id==='world-bank-trend')
+ if(trend&&views.some(v=>v.id==='world-bank-gap')&&pairedPeriods(text)&&!separateReadings(text)&&
+    !/另[列放加做]|[分独单]列|[并分]排|单独|折线图和散点图|两张|结论|说明|摘要|原因|报告|导出|全文|并列/u.test(text))
+  return {views:[trend],note:'一次提交一个 world-bank-trend，type="chart"，compose=["scatter"]。横轴和纵轴按指定对象顺序排列，同期有值才配对，内置等值线、最大偏离定位、原数、相关系数和切换走势。无需另外取数、写 HTML、绘图或新建差值和明细卡。'}
  if(trend&&views.length===2&&views.some(v=>v.id==='world-bank-table')&&!separateReadings(text)&&
-    /高[点峰]|低[点谷]|最高|最低|极[大值小]|峰值|谷底/u.test(text)&&/逐年|原数|走势|轨迹|定位/u.test(text)&&
+    /高[点峰]|低[点谷]|最高|最低|极[大值小]|峰值|谷底/u.test(text)&&/一[幅张]图|逐年|原数|走势|轨迹|定位/u.test(text)&&
     !/手动|[分独单]列|[并分]排|单独|表[格头]|明细表|[额另再][外给做列]|统计|均值|平均|中位|结论|说明|摘要|原因|报告|导出|全文/u.test(text)){
   return {views:[trend],note:'这一项历年序列可定位真实极值。一次提交一个 world-bank-trend，type="chart"，compose=["focus","turn"]。点高低点跳到对应年份，图内可查全部原数。无需先查记录、手算或再列一张表。'}
  }

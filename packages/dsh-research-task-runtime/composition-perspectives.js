@@ -18,7 +18,7 @@ export function readingPerspectives(rows,available,d,authored=false){
   trace:clock?'逐时对照':year?'年度走势':'走势对照',turn:'高低点',focus:'单项走势',
   heat:clock?'逐时色阶':year?'逐年色阶':'时间色阶',pair:clock?'地点差值':year?'逐年差距':'两项差值',
   matrix:geo?'事件对照':d.record?'指标对照':'逐列比较',inspect:geo?'事件详情':'逐项详情',
-  map:'震中分布',offset:'与参照相比',scatter:'指标关系',bins:geo?'事件分布':'区间分布',slope:'首末变化',
+  map:'震中分布',offset:'与参照相比',scatter:temporal?'同期散点':'指标关系',bins:geo?'事件分布':'区间分布',slope:'首末变化',
   lead:'最高值',low:'最低值',shift:'首末变化',gap:'高低差'
  }
  const caption=parts=>{
@@ -64,9 +64,11 @@ export function readingPerspectives(rows,available,d,authored=false){
    if(multi)suggest('pair')
    suggest('turn')
   }else if(multi){
+   if(included.includes('scatter'))suggest('trace')
    if(!included.includes('pair'))suggest('pair')
    if(included.includes('pair')||included.includes('where'))suggest('trace')
-   else suggest('slope')
+   if(d.series.length===2||included.includes('pair'))suggest('scatter')
+   if(!included.includes('pair')&&!included.includes('where')&&!included.includes('scatter'))suggest('slope')
   }else if(included.includes('where'))add('angle-turn',['focus','turn'],'走势与极值')
  }else if(multi||geo){
   if(geo){

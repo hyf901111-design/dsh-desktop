@@ -313,6 +313,23 @@ it('offers one daily study with its own raw rows and removes only an equivalent 
   expect(run({},raw,{...copy,...more})).toHaveLength(3)
 })
 
+it('exposes the requested scatter axes while keeping date axes and distinct panels separate',()=>{
+ const text='用世界银行数据对比英国、法国的实际 GDP 增速，2000 至 2024 年，'
+ for(const end of ['逐年散点，横轴法国、纵轴英国','一个点代表一年，想看看两国增长是否同步，X 轴法国，Y 轴英国']){
+  const request=text+end
+  const {views}=planningBindings(request)
+  expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+  expect(JSON.parse(views[0].publicData.requests[0].parameters_json).country).toBe('FRA;GBR')
+  expect(panelComposition(views[0],request)?.rows).toEqual(['scatter'])
+ }
+ for(const end of ['不要散点，只要曲线','横轴是年份，纵轴增速，每年一个点','滚动相关系数','一年一个点，连成线','滞后一期散点图']){
+  const request=text+end
+  const [trend]=planningBindings(request).views
+  expect(panelComposition(trend,request)?.rows).not.toEqual(['scatter'])
+ }
+ expect(planningBindings(text+'用散点图，单独再放逐年明细表').views.length).toBeGreaterThan(1)
+})
+
 it('locates high and low years in one published series unless a standalone table is required',()=>{
  const raw='世界银行 CPI 年通胀率，找日本 1995 到 2024 年通胀的低点和高点。直接定位到对应年份，留一个能逐年看的走势和原数。'
  const {views,note}=planningBindings(raw)

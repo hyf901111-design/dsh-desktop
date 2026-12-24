@@ -1,6 +1,19 @@
 import {cleanRules} from './condition-data.js'
 import {conditionIntent} from './workbench-condition-intent.js'
 
+// A scatter of observations *across dates* has a different grain from
+// two metrics for the objects in a table. The renderer still checks for
+// two compatible series and never pairs across axes or interpolates.
+export function pairedPeriods(text){
+ if(typeof text==='string')text=text.replace(/([xy])\s+轴/giu,'$1轴')
+ if(typeof text!=='string'||/(?:无需|不必|不想|不要|不用|禁止|别|取消|去掉).{0,10}(?:散点|相关|对角线|等值线)|错位|滞后|领先\d|回归|拟合|预测|偏相关|秩相关|移动相关|滚动相关|相关矩阵|斯皮尔曼|Spearman|Kendall/iu.test(text))return false
+ if(/(?:横轴|纵轴|[xy]轴)\s*(?:为|是|用|取|放|设为|[：:])?\s*(?:年[份度]?|日期|时[间刻]|季度|月[份度])|(?:年份|日期|时间|季度|月份)(?:放在|作为|为|是)(?:横轴|纵轴|[xy]轴)/iu.test(text))return false
+ if(/散点|(?:距|偏离|离).{0,6}(?:对角线|等值线)|(?:同期|同年|同日|两[者项地国]|线性|皮尔逊).{0,6}相关(?:性|系数)|Pearson/iu.test(text))return true
+ const axes=/(?:横轴|x轴).{0,22}(?:纵轴|y轴)|(?:纵轴|y轴).{0,22}(?:横轴|x轴)/iu.test(text)
+ const points=/(?:一个点|每个点|一点)(?:对应|代表|是|为)?(?:一|1|同一|每)[年日月期]|(?:逐|每|一)[年日月期](?:画|标)?(?:一个|一|1个)点/u.test(text)
+ return axes||points&&/同步|相关|关联|关系|离群|偏离|分布/u.test(text)
+}
+
 // A small, editable layout program. It carries no observations, prose,
 // HTML, styles, selectors, URLs or code. Only the retained data supplies
 // labels, values, ordering, precision, provenance and missing states.
@@ -189,6 +202,13 @@ function compositionPlan(panel,request,neighbors){
  const text=title+' '+(request??'')
  const table=type!=='chart'
  const temporal=!table&&!['horizontal','pie','donut','radar','scatter','bubble','treemap'].includes(variant)&&profile!=='crypto-activity'
+ if(temporal&&profile!=='world-bank-gap'&&pairedPeriods(request)&&
+    (neighbors?.filter(p=>p.type==='chart'&&p.publicData?.profile===profile).length<=1||!neighbors||/散点|同期|相关|对角线|等值线/u.test(title))&&
+    !/(?:分开|独立|另[画加]|分别|两张).{0,8}(?:图|面板|组件)|(?:先看|默认|第一眼).{0,8}(?:走势|曲线|极值|差距|原表)/u.test(request)){
+  const rows=cleanComposition(panel.compose)
+  if(!rows?.some(line=>line.includes(' | ')&&line.includes('scatter')))
+   return {rows:['scatter'],first:'composed'}
+ }
  const paths=temporal&&profile!=='world-bank-gap'&&/(?:多|几|两|[二三四五六七八九十\d]+)条.{0,7}(?:轨迹|趋势|走势|曲线)/u.test(text)
  const exploringGap=requestsWindow(request)&&/差[距额值]|相差/u.test(request)&&
    /谁[高低]|哪.{1,5}更[高低]|谁[领落胜]|[两二]者/u.test(request)
