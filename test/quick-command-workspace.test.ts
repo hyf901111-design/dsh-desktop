@@ -4310,6 +4310,34 @@ it.each([false,true])('checks a spoken record locator and a direct delta against
   expect(f.snapshot()).toEqual(before)
 })
 
+it.each([false,true])('distinguishes a budget heading from a request to calculate, rotated %s',async rotated=>{
+  const rows=[['门店','预算','结算量','项目预算'],['东江',76,49,59],['荷塘',39,18,62]]
+  const f=spokenMatrix(rows,rotated)
+  await f.say('快把东江的预算加上十二就行。','快把东江的预算+12就行')
+  await f.say('给荷塘的结算量-7','给荷塘的结算量减掉七')
+  await f.say('麻烦帮忙把荷塘的项目预算减去九','麻烦帮忙把荷塘的项目预算-9')
+  expect(await f.say('东江的预算是多少')).toContain('88')
+  expect(await f.say('荷塘的结算量是多少')).toContain('11')
+  expect(await f.say('荷塘的项目预算是多少')).toContain('53')
+  expect(f.model).not.toHaveBeenCalled()
+  const saved=f.snapshot()
+  const exact='快把东江的预算加上十二'
+  const peer='快把东江的预算+12'
+  for(const words of [peer,peer.replace('预算','项目预算'),peer.replace('+','-'),peer+'吗？',peer+'等会儿',
+    '刚才他说'+peer,peer.replace('东江','荷塘'),peer.replace('预算','预算计算一下'),peer.replace('快把','请算算')]) {
+    await f.say(words,words).catch(()=>{})
+    expect(f.snapshot(),words).toEqual(saved)
+    if(words!==peer) {
+      await f.say(exact,words).catch(()=>{})
+      expect(f.snapshot(),words).toEqual(saved)
+    }
+  }
+  for(const q of ['给我算算东江的预算加十二是多少','快把东江的预算加上十二会是多少？','算一下东江的预算加十二','不要改，东江的预算加十二是多少']){
+    await f.say(q).catch(()=>{})
+    expect(f.snapshot(),q).toEqual(saved)
+  }
+})
+
 it.each([false,true])('checks short spoken adjustments against the complete named item and the signed peer, rotated %s',async rotated=>{
   const data=[['站点','库存','销量'],['春江',57,24],['东岭',31,53]]
   const f=spokenMatrix(data,rotated)

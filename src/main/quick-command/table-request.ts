@@ -120,15 +120,20 @@ function recipientDelta(input: string) {
   // 直接 modifies an explicit 给…加/减 request. Retain it in the
   // address until the live sheet can exclude a longer literal heading.
   const labels = row! + (given ? metric!.replace(/^(.{2,})直接$/u,'$1') : metric!)
-  if (intro && /把|将|帮|赶紧|马上|[这那]|[条项]|请|为|求|[行列]|负|直接|分别|或者|改|指令|然后|先|就|算|若/u.test(labels)) return
-  if (interrupt.test(labels) || reject.test(labels) ||
-      /的|再|也|每|都|和|或|第|直接|算|统计|总和|求和|查|看|读取|加|减|增|公式|如果|不|想|是否|行列|这[行列]|那[行列]|[吗呢]/u.test(labels)) return
+  if (intro && (row!.includes('项') || /项(?!目)/u.test(metric!) ||
+      /把|将|帮|赶紧|马上|[这那]|条|请|为|求|[行列]|负|直接|分别|或者|改|指令|然后|先|就|若/u.test(labels))) return
+  if (interrupt.test(labels) || reject.test(labels) || row!.includes('算') || /(?<![预结])算/u.test(metric!) ||
+      /的|再|也|每|都|和|或|第|直接|统计|总和|求和|查|看|读取|加|减|增|公式|如果|不|想|是否|行列|这[行列]|那[行列]|[吗呢]/u.test(labels)) return
   if (/[+−-]/u.test(op!)) return /^\d+$/u.test(digits!) ? { sign: op } : undefined
   const amount = officeQuantity(digits!)
   if (amount === undefined || amount <= 0) return
   const change: Change = { target: row + '的' + metric, op: op!.startsWith('加') ? 'add' : 'subtract', amount }
   const scope = intro ? {addressedDelta:{intro,qualifier}} : {recipient:true as const}
   return { request: { kind: 'numbers', ...scope, changes: [change] } satisfies TableRequest }
+}
+
+export function addressedAccountingMetric(input: string) {
+  return /[预结]算/u.test(input) && !!recipientDelta(spokenAmount(input) ?? input)
 }
 
 // A signed quantity can request a second recognition, never a write.

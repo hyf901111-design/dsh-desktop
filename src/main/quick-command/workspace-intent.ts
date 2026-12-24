@@ -17,7 +17,7 @@ import { slideControl, slideRequest, sameSection, literalFence } from './slide-r
 import { recentText } from './recent-text'
 import { cellStyle } from './table-appearance'
 import { adjustmentCue, pairedAdjustment } from './slide-adjustment'
-import { directSign, possessiveWitness, rankWitness, tableControl, tableRequest } from './table-request'
+import { addressedAccountingMetric, directSign, possessiveWitness, rankWitness, tableControl, tableRequest } from './table-request'
 import { controlWords, noteAddresses, noteCopy } from './workspace-speech'
 import { assignmentProof, parallelAssignments } from './spoken-assignment'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
@@ -173,6 +173,10 @@ export function inquiryOnly(request:WorkRequest) {
     if(append)return false
     if(inspection.test(words)&&!change.test(words))return true
     if(artifact.test(words))return false
+    // Only in a complete, addressed adjustment is the 算 inside
+    // 预算/结算 part of a heading. A sign still needs a spoken peer.
+    if (request.binding?.mode === 'spreadsheet' && addressedAccountingMetric(text))
+      words = words.replace(/(?<=[预结])算/gu,'')
     return /^(?:先|再|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我)*(?:看|查|分析|比较|对比|核对|检查|总结|概括|解释|读|告诉我)/u.test(words)||
       inquiry.test(words)&&!change.test(words)||!change.test(words)&&/算|统计|查|找|汇总|合计|排名|排序|sum|calculate/iu.test(words)&&
         !(/(?:调[到至]|改到|[提降补]到)[负零一二三四五六七八九十两百千点\d.-]/u.test(words)&&!/[?？吗呢]|查|找|(?:^|请|帮我|再|重新)算/u.test(words)&&tableRequest(words)?.kind==='numbers')
