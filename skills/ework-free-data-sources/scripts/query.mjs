@@ -243,7 +243,17 @@ export function prepareRequest(sourceId, p = {}) {
         if(!r.ISSN?.includes(issue.issn)||item.type!=='journal-article'||!item.doi||!time||
             !/^\d{4}(?:-\d{2}(?:-\d{2})?)?$/u.test(time)||time>issue.through||
             issue.year&&time.slice(0,4)!==String(issue.year))throw Error('journal scope mismatch');
-        return {...item,journal:label(r['container-title']?.[0]),issn:issue.issn,authorCount:authors.length};
+        // A journal byline is read in source order. Fit as many complete
+        // names as the report summary can hold, including room for the
+        // DOI and a disclosure when an unusually long roster is clipped.
+        let room=2000-String(item.doi).length-44;
+        const byline=[];
+        for (const author of authors) {
+          room-=author.length+1;
+          if (room<0) break;
+          byline.push(author);
+        }
+        return {...item,authors:byline,journal:label(r['container-title']?.[0]),issn:issue.issn,authorCount:authors.length};
       });
       const count=data.message['total-results'];
       if(issue&&(records.length>limit||!Number.isInteger(count)||count<records.length||new Set(records.map(r=>r.doi.toLowerCase())).size!==records.length))

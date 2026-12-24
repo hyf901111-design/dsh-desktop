@@ -145,7 +145,10 @@ function cryptoViews(text){
 
 function journalViews(text){
  const issues=[...text.matchAll(/(?<![A-Z\d-])(?:ISSN\s*[:#]?\s*)?(\d{4}[-‐‑–]\d{3}[\dX])(?![\dA-Z-])/giu)]
- if(issues.length!==1||/关键词|主题|标题含|包含|只看|只收录|全文|摘要|引用量|被引|作者为|筛选|全部|所有|截止|截至|每周|每月|每小时|每分钟|实时|英文限定|收录于|预印本|PubMed|OpenAlex|arXiv|Scopus|Web of Science|知网|万方/iu.test(text))return []
+ // Quantifiers that describe an expandable byline do not change how
+ // many publications to retrieve. Author filters still need a query.
+ const scope=text.replace(/(?:保留|查看|展开|列出|显示|附上|查阅|可查|备查)?(?:全部|所有)的?(?:署名|作者)(?:姓名|信息|名单|列表)?(?=[，,；;。.!！、\s]|备查|可查|可展开|$)/gu,'署名')
+ if(issues.length!==1||/关键词|主题|标题含|包含|只看|只收录|全文|摘要|引用量|被引|(?:作者|署名)(?:为|是|单位|机构)|筛选|全部|所有|截止|截至|每周|每月|每小时|每分钟|实时|英文限定|收录于|预印本|PubMed|OpenAlex|arXiv|Scopus|Web of Science|知网|万方/iu.test(scope))return []
  const issn=issues[0][1].toUpperCase().replace(/[‐‑–]/u,'-')
  const prefix=text.slice(0,issues[0].index),suffix=text.slice(issues[0].index+issues[0][0].length)
  // A journal name is often followed by just the number in parentheses.
@@ -162,7 +165,7 @@ function journalViews(text){
  if(!year&&(!/最新|最近|新发|新刊|新文章|新论文|追踪|跟踪|每日|每天|更新|latest/iu.test(rest)||panelTimeScope(rest,'最新出版')==='fixed'))return []
  if(year&&(!/最后|最新|最晚|年末|倒序|降序|latest/iu.test(rest)||/每天|每日|追踪|跟踪|自动更新/u.test(rest)))return []
  return [sourceView(year?'journal-year':'journal-latest',
-  'Crossref · ISSN '+issn+' · '+(year?year+' 年出版档案':'每天检查最新出版')+' · 按出版时间倒序前 '+limit+' 篇。支持按标题、作者、DOI 搜索，按出版月浏览，点标题打开原文。',
+  'Crossref · ISSN '+issn+' · '+(year?year+' 年出版档案':'每天检查最新出版')+' · 按出版时间倒序前 '+limit+' 篇。完整题名直达 DOI，首位署名可点选，展开其余署名。出版时间浏览，支持按标题、作者、DOI 搜索。',
   {requests:[query('crossref',{issn,limit,...(year?{year}:{})})]})]
 }
 
@@ -250,6 +253,8 @@ function planningOptions(raw){
  const views=workbenchBindings(raw)
  const text=eligibleText(raw)
  if(!views.length)return {views}
+ if(views.length===1&&views[0].id.startsWith('journal-'))
+  return {views,note:'期刊阅读视图直接按 ISSN 加载并验证出版时间、署名和原文链接。一次提交 type="reports" 和 binding 即可。无需预查、逐条手录、另制表格或编写 HTML；来源没列出的作者会保留缺失状态。'}
  const candidates=views.filter(v=>v.id.startsWith('daily-'))
  const picker=views.find(v=>['index-picker','coin-picker'].includes(v.id))
  if(picker&&candidates.length>1){

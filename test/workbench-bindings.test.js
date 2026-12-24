@@ -163,6 +163,13 @@ it('retains selectable native OHLC and volume with the authored window',()=>{
 it('separates an ISSN feed, a closed publication year and general literature searches',()=>{
   const journal='Crossref 期刊 ISSN 0885-2308'
   expect(ids(journal+' 每天更新最近的 10 篇文章')).toEqual(['journal-latest'])
+  for(const ask of ['按日期浏览，先看第一作者，保留全部署名备查','题名能点进 DOI，展开所有作者',
+    '保留全部作者信息，能按作者名字检索']){
+    const prompt=journal+' 最近 20 篇正式发表的文章，每天更新，'+ask
+    expect(planningBindings(prompt).views.map(v=>v.id)).toEqual(['journal-latest'])
+  }
+  for(const ask of ['所有文章的作者','全部署名为张三的论文','保留所有作者，但只看主题为声学的文章','全部作者单位','所有作者的引用量'])
+    expect(ids(journal+' 每日最新 10 篇，'+ask),ask).toEqual([])
   expect(ids(journal+' 2023 年最后发表的 12 篇文章')).toEqual(['journal-year'])
   for(const task of ['最新 8 篇只看关键词降噪','最近 10 篇包含全文','2020–2022 年最新 8 篇',
     '最新 50 篇','每周更新最新 12 篇','最新 10 篇，只要静态快照','最新 9 篇，禁止联网',

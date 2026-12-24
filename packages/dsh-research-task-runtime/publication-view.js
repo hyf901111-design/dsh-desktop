@@ -72,6 +72,9 @@ body[data-publications] .feed-copy h2 a:hover{color:var(--journal-link);text-dec
 body[data-publications] .feed-copy h2 a::after{content:' ↗';font-size:12px;color:var(--journal-link)}
 body[data-publications] .journal-names{color:var(--journal-dim);font-size:12px;line-height:19px;margin-top:4px;overflow-wrap:anywhere}
 body[data-publications] .journal-names button{display:inline;padding:0;color:inherit;border:none;background:none}
+body[data-publications] .journal-names .journal-first{font-weight:540}
+body[data-publications] .journal-names button.more{min-height:20px;white-space:nowrap}
+body[data-publications] .journal-names button:focus-visible{outline-offset:2px}
 body[data-publications] .journal-names button:hover{color:var(--journal-link);text-decoration:underline}
 body[data-publications] .journal-names button[aria-pressed=true]{font-weight:560;color:var(--journal-link)}
 body[data-publications] .journal-names .more{color:var(--journal-link);margin-left:6px}
@@ -206,11 +209,15 @@ export function mountPublications(css){
   if(expanded!==v){expanded=v;apply()}
  })
  const showAuthors=(a,terms)=>{
-  a.extra.hidden=!expanded&&!a.more&&!terms.some(q=>fold(a.extra.textContent).includes(q))
+  // An author search opens hidden co-authors. An explicit collapse
+  // remains possible without first clearing the search.
+  const reveal=terms.length>0&&terms.some(q=>fold(a.extra.textContent).includes(q))
+  a.extra.hidden=!expanded&&!a.more&&(!reveal||a.folded===search.value)
   if(a.toggle){
    a.saveMore(!!a.more)
    a.toggle.hidden=expanded
    a.toggle.textContent=a.extra.hidden?a.hint:'收起'
+   a.toggle.title=(a.extra.hidden?'展开':'收起')+'署名 · '+a.item.title
    a.toggle.setAttribute('aria-expanded',String(!a.extra.hidden))
   }
  }
@@ -249,21 +256,26 @@ export function mountPublications(css){
   a.extra=line
   authors.forEach((name,i)=>{
    if(name==='来源未列作者'){names.append(name);return}
-   const parent=i<4?names:line
+   const parent=i===0?names:line
    if(i)parent.append('、')
    const filter=()=>{
     search.value=fold(search.value)===fold(name)?'':name
     input(search,'input')
    }
-   const author=button(parent,'',name,filter)
-   author.title='筛选作者 '+name
+   const author=button(parent,i===0?'journal-first':'',name,filter)
+   author.title=(i===0?'首位署名 · ':'')+'筛选作者 '+name
    a.authorsList.push(author)
   })
   names.append(line)
   if(note)line.append(note)
-  if(authors.length>4||note){
-   a.hint=authors.length>4?'另 '+(authors.length-4)+' 人':'作者信息'
-   a.toggle=button(names,'more',a.hint,()=>{a.more=a.extra.hidden;apply()})
+  if(authors.length>1||note){
+   a.hint=note?'查看署名（部分）':'另 '+(authors.length-1)+' 人'
+   a.toggle=button(names,'more',a.hint,()=>{
+    a.more=a.extra.hidden
+    a.folded=a.more?undefined:search.value
+    apply()
+   })
+   a.toggle.setAttribute('aria-expanded','false')
    a.saveMore=disclosure(names,'publication-byline:'+a.doi.slice(4).toLowerCase(),v=>{
     a.more=v
     showAuthors(a,fold(search.value).split(' ').filter(Boolean))
