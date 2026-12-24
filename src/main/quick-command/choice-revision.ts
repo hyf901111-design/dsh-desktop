@@ -427,6 +427,21 @@ export function overlappingRevision(part: string, previous: string) {
   return held
 }
 
+// 已 is shared by several status buttons. Preserve every possible
+// continuation of an explicit, local correction. No candidate here is
+// an instruction, even when the current list has only one matching tab.
+export function pendingStatusRevision(text: string) {
+  if (text.length > 64 || !text.endsWith('已') || /[\r\n?？]/u.test(text)) return
+  const prefix = revisionWords(text)
+  const allowed: string[] = []
+  for (const status of Object.values(interfaceFields.status)) {
+    if (!status.startsWith('已')) continue
+    const next = choiceRevision(prefix + status.slice(1))
+    if (next?.page === 'scheduled' && next.request === '点击'+status+'标签') allowed.push(next.words)
+  }
+  if (allowed.length > 1) return {prefix, allowed}
+}
+
 // A native veto can precede the last syllable, or the last word of a
 // four-character name. Only hold a unique continuation in memory. It is
 // never submitted as a transcript or used in place of a complete preview.

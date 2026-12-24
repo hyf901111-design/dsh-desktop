@@ -1552,6 +1552,41 @@ describe('Siren choice corroboration', () => {
     }
   })
 
+  it('retains an ambiguous 已 without choosing until a unique status returns on all three local observations',async()=>{
+    const stem='不要点已开启请选已', end=stem+'完成', other=stem+'暂停'
+    for(const [held,preview,final,second,peer,ok] of [
+      [stem,end,end,end,'',true],[stem,other,other,other,'',true],
+      [stem,'',end,end,'',false],[stem,end.slice(0,-1),end,end,'',false],
+      [stem,end,other,other,'',false],[stem,other,other,end,'',false],
+      [stem,end,end,end,other,false],[stem,end,end,end,end,false],
+      [stem.slice(0,-1),end,end,end,'',false],[stem+'等等',end,end,end,'',false],
+      [stem,end+'不要',end,end,'',false],[stem,end,end,end+'标签','',false],
+      [stem,stem+'开启',stem+'开启',stem+'开启','',false],
+      [stem,end+'再搜索昨日',end+'再搜索昨日',end+'再搜索昨日','',false],
+    ] as const){
+      const {f,run,reader,editor,control}=pairedCapture(async()=>second)
+      try{
+        startPhrase(f,'不要点已开启请')
+        f.emit({type:'partial',text:'不要点已开启请请选择'})
+        f.emit({type:'partial',text:held})
+        f.emit({type:'command-reset',witness:held,peer,reviewTail:Buffer.alloc(4200)})
+        f.emit({type:'state',state:'transcribing'})
+        if(preview)f.emit({type:'partial',text:preview})
+        expect(run).not.toHaveBeenCalled()
+        f.emit({type:'utterance',text:final})
+        if(ok){
+          await vi.waitFor(()=>expect(run,preview).toHaveBeenCalledOnce(),{timeout:450})
+          expect(run.mock.lastCall?.[0]).toMatchObject({text:'点击'+final.slice(-3)+'标签',readOnly:false})
+          expect(reader.decode).toHaveBeenCalledOnce()
+        }else{
+          await new Promise(resolve=>setTimeout(resolve,25))
+          expect(run).not.toHaveBeenCalled()
+        }
+        expect(f.turns.every(t=>!t.finished&&!t.frames.length)).toBe(true)
+        for(const action of [editor,control,f.run])expect(action).not.toHaveBeenCalled()
+      }finally{f.panel.dispose()}
+    }
+  })
   it('waits for a full library name after a clipped native objection and accepts only two identical final corrections',async()=>{
     const start='不要点文件资料请选', full=start+'经验记忆', long=start+'择经验记忆'
     for (const [cut,preview,final,other,ok] of [
