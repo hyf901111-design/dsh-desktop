@@ -178,6 +178,17 @@ function candidates(view:Board,raw:string,write:boolean):{matches:Card[];selecti
   // When a literal title ends in 卡 and the shorter address is also
   // meaningful, require an explicit role instead of choosing between them.
   if(/卡的?$/u.test(raw)){
+    // Resolve the whole current-card role before stripping 现在 and
+    // 这张 as fillers. The abbreviated titles are still literal names.
+    const compact = write && /[把将]((?:当前|现在)的?(这[一1]?张卡))的?$/u.exec(raw)
+    if (compact) {
+      const labels = new Set([raw.replace(/的$/u,''),compact[0]!.replace(/的$/u,''),
+        compact[1]!,compact[2]!,compact[2]!.replace(/[一1]/u,''),'卡'])
+      if (view.nodes.some(n=>n.title&&labels.has(normal(n.title)))) throw Error(unique)
+      const current = currentCard(view,raw.replace(/卡(的?)$/u,'卡片$1'))
+      if (!current) throw Error(unique)
+      return current
+    }
     const subject=reference(raw)
     const short=subject.slice(0,-1)
     const exact=view.nodes.filter(n=>n.title&&normal(n.title)===normal(subject))
@@ -538,7 +549,14 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
     if(matches.length!==1||!matches[0]!.title||normal(old)!==normal(matches[0]!.title))throw Error(unique)
     return plan(view,rename[1]!.slice(0,2)+'卡片标题改为'+rename[3],voice)
   }
-  const implicit=implicitTitle(text)
+  let implicit=implicitTitle(text)
+  // A single 宽 or 高 can finish a spoken measurement. Do not rename
+  // a card called “现在这张卡的宽” or silently prefer the selection.
+  if (implicit && /^(?:当前|现在)的?这[一1]?张卡的?[宽高](?:给我|帮我)?(?:直接|刚好|准确地?)?$/u.test(implicit.name)) {
+    const label = normal(implicit.name)
+    if (view.nodes.some(n=>n.title&&normal(n.title)===label)) throw Error(unique)
+    implicit=undefined
+  }
   const match=implicit?[text,implicit.name,'标题',implicit.value]:/^(.{2,102}?)(主?标题|名字|名称|宽度?|高度?)\s*[，,]?\s*(?:给我|帮我)?\s*(?:精[准确]地?|准确地?|直接|刚好)?\s*(?:改叫|(?:更改|修改|改|替换|换|调|调整|变|设置|设)(?:成|为|到))\s*[，,:：]?\s*(.+)$/u.exec(text)
   if(!match)throw Error(cannot)
   const original=match[1]!.replace(/[\s，,]/gu,'')

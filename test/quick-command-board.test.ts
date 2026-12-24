@@ -323,6 +323,40 @@ it('binds 当前卡片 to exactly one live selection for size and title and carr
   expect(navigate).not.toHaveBeenCalled()
 })
 
+it('requires an explicit current demonstrative and one live selection for abbreviated card roles',async()=>{
+  const {board,run,model}=setup()
+  const before=structuredClone(board.state.artifacts)
+  const w='把现在这张卡的宽直接改成365吧'
+  await run(w,'把现在这张卡的宽直接改成三百六十五吧。')
+  await run('麻烦把当前这一张卡的高度改为182像素')
+  expect(board.state.artifacts).toEqual(before.map(n=>n.id==='b'?{...n,width:365,height:182}:n))
+  expect(board.calls.filter(c=>c.method==='apply').map(c=>c.args.expectedSelection)).toEqual([['b'],['b']])
+  expect(model).not.toHaveBeenCalled()
+  const saved=structuredClone(board.state.artifacts)
+  const q=w.replace('365','345')
+  for(const bad of [q.replace('现在这张卡','现在这张信用卡'),q.replace('现在这张','现在那张'),
+    q.replace('现在这张','之前那张'),q+'别改了','你是说'+q+'吗？']){
+    await run(bad).catch(()=>undefined)
+    expect(board.state.artifacts,bad).toEqual(saved)
+  }
+  for (const title of ['现在这张卡','把现在这张卡','这张卡','现在','现在这张卡片','卡','现在这张卡的宽直接']) {
+    board.state.artifacts[0]!.title=title
+    await run(q).catch(()=>undefined)
+    expect(board.state.artifacts[1]!.width,title).toBe(365)
+    expect(board.state.artifacts[0]!.width,title).toBe(260)
+    expect(board.state.artifacts[0]!.title,title).toBe(title)
+  }
+  board.state.artifacts[0]!.title='研讨进度'
+  for (const ids of [[],['d','b']]) {
+    board.state.selection.selectedNodeIds=ids
+    await expect(run(q)).rejects.toThrow()
+  }
+  board.state.selection.selectedNodeIds=['b']
+  board.beforeCommit=()=>{board.state.selection.selectedNodeIds=['a']}
+  await expect(run(q)).rejects.toThrow()
+  expect(board.state.artifacts[1]!.width).toBe(365)
+})
+
 it('keeps the selected card and complete numeric operands when spoken acknowledgement precedes a size',async()=>{
   const {board,run}=setup()
   const before=structuredClone(board.state.artifacts)
