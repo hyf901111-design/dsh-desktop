@@ -20,7 +20,7 @@ function setup(){
   const binding=port.current()!
   const client=new ClientInterface(async()=>({token:'r',surface:'research',facts:{page:'研究看板'},fields:{}}),navigate,()=>true,model,port)
   const run=(text:string,local=text,readOnly=false)=>client.run({text,local,readOnly,binding},new AbortController().signal,vi.fn())
-  return {board,run,svc,model,navigate,client}
+  return {board,run,svc,model,navigate,client,binding}
 }
 it('keeps the entire board address and value after a spoken attention cue',async()=>{
   const {board,run,model}=setup()
@@ -388,6 +388,9 @@ it.each(['撤销刚才的编辑。','诶，刚刚那次编辑赶紧给我撤了�
   '请把看板上刚才那一次调整给撤了，别的都不动。','把刚才画布上改的这一步给我撤回',
   '撤掉刚刚在看板上做的那一下','帮我撤销画板里刚才改过的那一项，其他保持原样。',
   '只撤销最后一步，之前的操作都保留。','前面的修改保持原样，就撤销最近那一次',
+  '把刚才的看板操作撤掉，其他都保持不变。','刚才最后修改的那处帮我撤掉，其他地方都照旧。',
+  '嘿，看板上刚才改的最后一处给我撤了，别的都别动。','哎，赶紧把刚才那一步撤销掉，别改之前的东西！',
+  '请只撤回刚刚的画布操作，其他内容不要动。','之前的修改别动，帮我撤掉刚才最后调整的那一处。',
   '把刚才改的撤了，恢复原状。','撤销刚才的编辑操作。','将刚刚那次修改操作撤销一下，还原成原来的样子'])(
   'undoes an implicit edit only with a fresh receipt on the same selection (%s)',async words=>{
     const {board,run}=setup()
@@ -415,6 +418,10 @@ it.each(['刚才改的撤了没','把刚才改的撤了恢复原状然后改名�
   '撤销刚才的编辑操作吗','把刚才改的两次都撤了','昨天说把刚才改的撤了','撤销上一步的编辑操作，恢复出厂设置',
   '只撤销最后两步，前面的操作都保留','只撤销最后一步，之前的操作都保留吗？','在表格里撤销刚才那次修改吧',
   '刚才的修改保留，就撤回最后一次修改','前面的修改保留，只撤销刚才的付款','前面的修改保留，就撤销前一次',
+  '把刚才的看板操作撤掉，其他都保持不变了吗？','刚才最后修改的那处先别撤掉，其他地方都照旧。',
+  '他说把刚才的看板操作撤掉，其他都保持不变','撤掉刚才改的最后两处，其他都别动',
+  '把表格上刚才改的最后一处给我撤了，别的都别动。','把刚才那一步撤销掉，别改之前的东西，也别撤了。',
+  '把刚才那一步撤销掉，别改之前的宽度。','嘿，把刚才的动作重复一遍，别改之前的东西！',
   '把刚才改的撤了，恢复之前的文档','撤销刚才的编辑操作，不对，先等一下'])(
   'refuses an ambiguous restoration even beside a fresh matching receipt (%s)',async words=>{
     const {board,run}=setup()
@@ -424,6 +431,31 @@ it.each(['刚才改的撤了没','把刚才改的撤了恢复原状然后改名�
     expect(board.state.artifacts).toEqual(before)
     expect(board.calls.some(c=>c.method==='undo')).toBe(false)
   })
+it('never expands one protected location to a batch or ignores a missing preservation clause',async()=>{
+  const {board,run,model}=setup()
+  const q='刚才最后改的那一处帮我撤掉，其他地方都照旧'
+  await run('把左上和右下的宽度都改为310像素')
+  const before=structuredClone(board.state.artifacts)
+  await expect(run(q)).rejects.toThrow()
+  expect(board.state.artifacts).toEqual(before)
+  await run('把当前卡片的宽度设为325像素，高度改成215像素')
+  await expect(run(q)).rejects.toThrow()
+  expect(board.state.artifacts[1]).toMatchObject({height:215,width:325})
+  const undo='麻烦把刚才的看板操作撤掉，其他都保持不变'
+  for (const bad of ['撤销刚才的编辑',q,undo+'吗',undo+'先别撤销',undo.replace('看板','表格'),undefined]) {
+    const live=setup()
+    await live.run('把左下卡片的高度改为208像素')
+    const changed=structuredClone(live.board.state.artifacts)
+    if (bad) await expect(live.run(undo,bad)).rejects.toThrow()
+    else await expect(live.client.run({text:q,binding:live.binding},new AbortController().signal,vi.fn())).rejects.toThrow()
+    expect(live.board.state.artifacts).toEqual(changed)
+    expect(live.board.calls.some(c=>c.method==='undo')).toBe(false)
+    expect(live.model).not.toHaveBeenCalled()
+  }
+  expect(model).not.toHaveBeenCalled()
+  expect(board.calls.some(c=>c.method==='undo')).toBe(false)
+})
+
 it('keeps earlier board edits even when the new edge and the earlier edge belong to one card',async()=>{
   const {board,run}=setup()
   await run('把右下卡片的高度改为235像素')

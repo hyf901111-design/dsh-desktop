@@ -1,5 +1,5 @@
 import { choiceWithReadback } from './choice-sequence'
-import { latestBoardField, latestEditOnly } from './recent-edit'
+import { latestBoardField, latestEditOnly, protectedBoardUndo } from './recent-edit'
 import { listCorrection } from './list-correction'
 import { pairedUsageInspection } from './interface-usage'
 import { positionQuestion,resultObservation } from './interface-rows'
@@ -553,7 +553,7 @@ const scopedBoardEdit = new RegExp('^(?:请你?|麻烦你?|帮我|给我|先|只
   editUndo + boardEdit + '|(?:把|将)?' + boardEdit + '(?:给我?|帮我)?' + editUndo +
   ')(?:(?:其他|其它|别的|其余)(?:都)?(?:不动|别动|保持原样|保留))?(?:就好|就行)?[吧哈啊呗]?$', 'u')
 export function implicitBoardUndo(text: string) {
-  if (latestEditOnly(text,'board')) return true
+  if (latestEditOnly(text,'board') || protectedBoardUndo(text)) return true
   if (text.length > 48 || !/撤|退/u.test(text)) return false
   const words = text.replace(/[ ，,]/gu,'').replace(/[。！!]$/u,'')
   return recentEdit.test(words) || scopedBoardEdit.test(words) || !!latestBoardField(text)
