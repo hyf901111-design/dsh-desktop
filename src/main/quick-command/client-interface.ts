@@ -20,7 +20,7 @@ import { asksPosition, positionedNames, readRowAttributes } from './interface-ro
 import { BoardControls } from './interface-board'
 import { taskGroups, groupLabels, switchGroups } from './interface-facets'
 import {ResultContext,uncertainScope,noDependency} from './result-context'
-import { groundQuery, confirmedSearch } from './scene-query'
+import { groundQuery, confirmedSearch, requireSearchWord } from './scene-query'
 import { interfaceFacts, interfaceFields, type InterfaceChange, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
 import { activateControl, controlIntent, railDestination, streamChoicePrefix } from './interface-activation'
@@ -774,6 +774,8 @@ export class ClientInterface {
       rail?:boolean
     }){
     const {program,batch}=options
+    for (const step of steps)
+      if ('field' in step && step.field === 'search' && step.value) requireSearchWord(step.value, request)
     let {verify}=options
     let beforeSearch:InterfaceSnapshot|undefined
     const completed:InterfaceFact[]=[]

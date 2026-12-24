@@ -1520,6 +1520,31 @@ it('checks the destination list before accepting two equal but ambiguous spoken 
   } finally {await page.close()}
 })
 
+it('does not put an unresolved reference in a list or change an earlier filter',async()=>{
+  const {page,run,probe,navigate,state}=await fixture()
+  try {
+    const input=page.locator('.st-search input')
+    await run('搜索“清点”')
+    for (const [a,b] of [
+      ['在定时任务列表里搜这个名字'], ['搜一下那个词'], ['帮我搜索刚才那个'],
+      ['在列表里搜上面那个'], ['请查找它'], ['点击已完成标签，再搜这个名字'],
+      ['搜索“这个名字”','搜索这个名字'], ['把状态改成已开启，再搜上一个词'],
+    ]) {
+      await run(a!,b??a!).catch(()=>{})
+      expect(await input.inputValue(),a).toBe('清点')
+      expect((await probe({})).selected?.status,a).toBe('all')
+    }
+    await run('搜索“这个名字”')
+    expect(await input.inputValue()).toBe('这个名字')
+    await run('请搜索那个词这三个字')
+    expect(await input.inputValue()).toBe('那个词')
+    await run('搜索下一个路口')
+    expect(await input.inputValue()).toBe('下一个路口')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
 it('resolves literal searches only against the requested scope and preserves explicit zero results',async()=>{
   const {page,probe,navigate,state,interpret}=await fixture()
   try {

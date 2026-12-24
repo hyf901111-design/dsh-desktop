@@ -14,6 +14,23 @@ import { explicitSearch as explicit } from './interface-clauses'
 
 const uncertain = '未能在同一列表中核实关键词，请再说一遍，未修改筛选'
 
+// A pause can put the word and “搜这个名字” into different turns.
+// Agreement about a pronoun is not evidence of its referent. Check the
+// original spelling before suggesting names or applying an earlier step.
+export function requireSearchWord(word: string, { text, local }: InterfaceCommand) {
+  if (!/^(?:它|那啥|这个啥|(?:刚才|刚刚|上面|前面|之前|上次)(?:说过?|提到|提过)?的?(?:[这那]一?个)?(?:名[字称]|词|关键[词字]|标题|搜索词|字)?|(?:[这那上前下]一?个|[这那]组)(?:名[字称]|词|关键[词字]|标题|搜索词|字)?)$/u.test(word)) return
+  const spellsOut = (raw: string) => {
+    if (['“”','「」','‘’','""',"''",'《》'].some(pair => raw.includes(pair[0] + word + pair[1]))) return true
+    const start = raw.lastIndexOf(word)
+    if (start < 0) return false
+    const count = /^这?([一二两三四五六七八九1-9])个?字(?:就行|就好|吧|啊)?[。！!]*$/u.exec(raw.slice(start + word.length))
+    return !!count &&
+      (Number(count[1]) || '〇一二三四五六七八九'.indexOf(count[1]!.replace('两','二'))) === word.length
+  }
+  if (!spellsOut(text) || (local !== undefined && !spellsOut(local)))
+    throw Error('请直接说出要搜索的关键词，或同时说出原词和字数')
+}
+
 // No DOM strings are submitted to a model. Bound both cost and privacy:
 // whole tokens only, in the list the user is actually searching. A matching
 // pronunciation may propose a spelling but never authorizes filling it.
@@ -102,6 +119,7 @@ export async function groundQuery(
 ) {
   const answer = request.confirmed?.field === 'list.query' ? request.confirmed : undefined
   const search = steps?.find((step) => step.field === 'search')
+  if (search?.value) requireSearchWord(search.value, request)
   if (
     !steps ||
     !search?.value ||
