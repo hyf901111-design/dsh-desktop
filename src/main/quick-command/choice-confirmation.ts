@@ -158,7 +158,7 @@ export function pageVerbReview(text: string) {
 const transferRequest = /^(?:你|您)?(?:能不能|能否|可不可以|可以|能)(?=帮我|带我|替我|给我)/u
 const fromPage = new RegExp('^(?:(?:请你?|帮我|带我|替我|麻烦你?|给我|咱们?|快点?|赶紧)[，,]?){0,2}先?(?:离开|切出|从)(' +
   publicPageName + ')(?:页面?)?[，,]?(?:然后|接着|再)?(?:直接|马上|现在就|立刻)?' +
-  '(?:带我|帮我)?(?:去|进入?|前往|转到|跳到|回到?|切换?[到去]|换到)(' + publicPageName +
+  '(?:带我|帮我)?(?:去|进入?|前往|转到|跳到|回到?|切换?[到去]|换到|过去(?:看看|看一下|看下))(' + publicPageName +
   ')(?:页面?)?(?:里[面头]?)?(?:看看|看一下|操作)?$', 'u')
 function endpoints(text: string) {
   if (text.length > 40 || /[\r\n]/u.test(text)) return
