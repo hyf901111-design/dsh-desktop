@@ -665,6 +665,20 @@ static bool ClosedCategory(NSString *words) {
 
 static NSString *ClauseWords(NSString *words);
 
+// A final 的 or 点开 can complete a constrained filter. Match the
+// whole public field and value, never a row title or a partial name.
+static bool ClosedSelectorTail(NSString *words) {
+  if (words.length > 40 || (![words hasSuffix:@"的"] && ![words hasSuffix:@"点开"])) return false;
+  static NSRegularExpression *const pattern = [NSRegularExpression regularExpressionWithPattern:
+    @"^(?:请你?|帮我|给我|替我|先|现在|直接|赶紧|快点?){0,3}(?:"
+     "(?:在)?(?:任务)?状态(?:[这那]一?栏|筛选栏)(?:给我看|只看|只显示|筛出)已(?:开启|暂停|完成)的|"
+     "(?:在)?(?:任务)?类型(?:[这那]一?栏|筛选栏)(?:给我看|只看|只显示|筛出)(?:组件|全局)任务的|"
+     "(?:把|将)?(?:分类|类别)(?:里[面头]?|中|内)的(?:应用|技能|插件|MCP)(?:给我|帮我|替我)?点开)$"
+    options:NSRegularExpressionCaseInsensitive error:nil];
+  NSString *s = ClauseWords(words);
+  return [pattern firstMatchInString:s options:0 range:NSMakeRange(0,s.length)] != nil;
+}
+
 // A slow request can pause after its source and destination, before
 // a question ending or a qualification. A sheet reference can precede
 // the actual cell or another amount. Count only the recorded speech
@@ -848,6 +862,20 @@ static double SelectorGrace(NSString *words, double span) {
 // Neither pattern supplies text or releases a vetoed recording.
 static bool HesitantCommand(NSString *words) {
   if (words.length < 2 || words.length > 42) return false;
+  // A field location or an invitation to replace a keyword does not
+  // identify a value yet. Only extend the current audio segment. The
+  // normal deadline still applies once a value or a veto is present.
+  if ([words containsString:@"栏"] || [words containsString:@"分类"] ||
+      [words containsString:@"类别"] || [words containsString:@"词"] || [words containsString:@"字"]) {
+    static NSRegularExpression *const field = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:[嗯诶嘿哎]|请你?|麻烦你?|帮我|给我|替我|先|再|接着|然后){0,4}(?:"
+       "(?:在|把|将)?(?:任务)?(?:状态|类型)(?:[这那]一?栏|筛选栏)|"
+       "(?:把|将)?(?:分类|类别)(?:里[面头]?|中|内)|"
+       "(?:改|换)(?:一?下|一?个)(?:关键[词字]|搜索词|检索词|查询词))$"
+      options:0 error:nil];
+    NSString *s = ClauseWords(words);
+    if ([field firstMatchInString:s options:0 range:NSMakeRange(0,s.length)]) return true;
+  }
   // Keep the subject and any protection of earlier edits in this turn.
   // An aside without an object is not a separate command. A full undo
   // with its qualification has no extra wait.
@@ -2160,7 +2188,10 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
         [clause rangeOfString:@"(?:打开|关掉|关闭|点[击开下]|按下|选中|输入(?!框)|切换到|改成|改为|然后|接着|不要|不是)"
                       options:NSRegularExpressionSearch].location == NSNotFound &&
         ClientObservationCandidate(clause);
-      const bool softPause = completeBlank || trailingParticle || guardedTail || queryTail || purposeTail || (punctuation && !needsObject);
+      // Keep a full hesitant pause for a possible second constraint.
+      const bool selector = needsObject && silence >= .68 && quiet && !punctuation &&
+        !session.caution && !session.pauseAfterRewrite && ClosedSelectorTail(clause);
+      const bool softPause = completeBlank || trailingParticle || guardedTail || queryTail || purposeTail || selector || (punctuation && !needsObject);
       const bool pairedPanes = needsObject && silence >= .58 && quiet && !punctuation &&
         !session.caution && !session.pauseAfterRewrite && AssignedSidebars(clause);
       if (pairedPanes || silence >= (softPause ? .53 : needsObject ? .85 : .43)) {
