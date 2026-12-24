@@ -142,7 +142,10 @@ export function measurementOffer(raw,eligible){
  if(kind.length!==1)return
  const result=[repositories,downloads,earthquakes,hourly][sourceNames.indexOf(kind[0])](text)
  if(!result)return
- const cadence=frequency(text)
+ // A speed is not a request to poll every second. Keep independent
+ // timing instructions intact, including an explicit 每秒刷新.
+ const timingText=result.profile==='met-hourly'?text.replace(/(\d)\s*米每秒(?!\s*(?:自动|定期)?(?:更新|刷新|抓取|检查))/gu,'$1m/s'):text
+ const cadence=frequency(timingText)
  if(cadence===null)return
  try{
   const {description,...config}=result

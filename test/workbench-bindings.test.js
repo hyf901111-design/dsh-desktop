@@ -66,6 +66,10 @@ it('extracts named measurement requests without substituting the time window for
  const downloads='用 npm 对照 @observablehq/plot 和 vega-lite 的近七天下载次数，每日更新'
  expect(single(repos)).toMatchObject({profile:'github-repositories',intervalMinutes:120})
  expect(single(forecast)).toMatchObject({profile:'met-hourly',locations:['呼和浩特','乌鲁木齐'],intervalMinutes:60,timeZone:'Asia/Shanghai'})
+ const wind=forecast.replace('温度','气温和风速，标出风速不超过 5 米每秒的时段')
+ expect(single(wind)).toMatchObject({profile:'met-hourly',intervalMinutes:60})
+ expect(ids(wind.replace('每小时更新','每秒更新'))).toEqual([])
+ expect(ids(wind+'，同时每秒刷新')).toEqual([])
  expect(single(quakes)).toMatchObject({profile:'usgs-earthquakes',intervalMinutes:15})
  expect(single(downloads)).toMatchObject({profile:'npm-downloads',intervalMinutes:1440})
  expect(single(downloads).requests.map(r=>JSON.parse(r.parameters_json).package)).toEqual(['@observablehq/plot','vega-lite'])
