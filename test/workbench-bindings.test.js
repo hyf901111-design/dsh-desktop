@@ -1,6 +1,10 @@
 import { expect, it } from 'vitest'
 import { bindingPlanningContext, expandWorkbenchBindings, workbenchBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import { namedEconomies } from '../packages/dsh-research-task-runtime/workbench-economies.js'
+import { registerWorkbench } from '../packages/dsh-research-task-runtime/workbench.js'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { cleanComposition, panelComposition } from '../packages/dsh-research-task-runtime/workbench-composition.js'
 import { incomeWindow } from '../packages/dsh-research-task-runtime/workbench-income.js'
 import { validateWorkbench, workbenchScopeDeficits } from '../packages/dsh-research-task-runtime/workbench-plan.js'
@@ -18,6 +22,20 @@ it('keeps authored reading order through binding expansion and panel recovery',(
  expect(panelComposition({...panels[0]},originalRequest,panels)).toEqual({rows:panels[0].compose,first:'composed'})
  expect(panelComposition({...panels[2]},originalRequest,panels)?.first).toBe('original')
  expect(panelComposition({...panels[0]},'请用折线图',panels)?.first).toBe('original')
+})
+
+it('registers the full board schema with the installed tool compiler before a session can start',async()=>{
+ const tools=new Map()
+ const release=await registerWorkbench({
+  tools:{register(tool){tools.set(tool.name,tool);return ()=>tools.delete(tool.name)}},
+  webServer:{register:()=>()=>{}}
+ },{},{filePath:join(tmpdir(),'workbench-register-'+randomUUID()+'.json')})
+ try{
+  const params=tools.get('research_workbench_create').parameters.properties.panels.items.properties
+  expect(params.compose.items.type).toBe('string')
+  expect(params.publicData.properties.amounts.items.properties.amount.type).toBe('integer')
+  expect(cleanComposition([' '.repeat(98)+'focus'])).toBeUndefined()
+ }finally{await release()}
 })
 
 it('never accepts arbitrary content, duplicate atoms or expressions as a composition',()=>{

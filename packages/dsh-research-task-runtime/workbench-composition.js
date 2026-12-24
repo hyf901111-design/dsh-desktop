@@ -2,7 +2,9 @@
 // HTML, styles, selectors, URLs or code. Only the retained data supplies
 // labels, values, ordering, precision, provenance and missing states.
 export const compositionSchema = {
- type:'array',maxItems:4,items:{type:'string',maxLength:96},
+ // The host tool DSL does not expose maxItems or maxLength. Keep the
+ // bounds in cleanComposition so one invalid layout cannot block a board.
+ type:'array',items:{type:'string'},
  description:'可选构图。每行一个字符串，用 | 并排，按任务组合度量、图形和点选操作。只写视图词，不填数字。'
 }
 

@@ -735,9 +735,9 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                             intervalMinutes: { type: 'number', description: 'world-bank 与 index-monthly 历史快照保持 0。ECB日参考汇率默认1440分钟，其他默认1分钟；0仅手动；遵从用户指定的频率。' },
                             layoutProfile: { type: 'string', enum: ['openterminal'], description: '仅quotes-table、price-volume、news支持专用OpenTerminal布局；不改变原生金融组件或metrics布局。' },
                             window: { type:'string', enum:['7d','14d','30d','1m','60d','2m'], description:'用于 ecb-cny 系列，按最近公布日向前滚动的日历区间，默认1m。' },
-                            amounts: {type:'array',minItems:1,maxItems:4,items:{type:'object',additionalProperties:false,properties:{
-                                currency:{type:'string',required:true,description:'外币 ISO 代码'},amount:{type:'integer',required:true,minimum:1,maximum:1000000}
-                            }},description:'ecb-cny-conversion 须填写各外币的原始单位数；ecb-cny-comparison 和 ecb-cny-summary 使用相同 amounts，省略时为每 1 欧元及 1 美元。'},
+                            amounts: {type:'array',items:{type:'object',additionalProperties:false,properties:{
+                                currency:{type:'string',required:true,description:'外币 ISO 代码'},amount:{type:'integer',required:true,description:'正整数，最高 1000000'}
+                            }},description:'ecb-cny-conversion 须填写 1–4 种不同外币的原始单位数；ecb-cny-comparison 和 ecb-cny-summary 使用相同 amounts，省略时为每 1 欧元及 1 美元。'},
                             requests: { ...publicDataRequestsSchema, description: 'ecb-cny 系列省略 requests，由宿主读取所有币种的同日参考价。ecb-usd-cny 可省略；自定义该窗口时提供相同limit的USD及CNY两项ecb-fx请求。其他模板必须提供具体请求。' }
                         } }
                     } } },
