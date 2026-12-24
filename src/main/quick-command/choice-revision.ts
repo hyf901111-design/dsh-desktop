@@ -392,6 +392,18 @@ function repeatedColumn(part: string) {
   if (namedSelector.test(part.slice(0,edge.index)) || choiceRevision(key)) return key
 }
 export function overlappingRevision(part: string, previous: string) {
+  // A tap just heard after a correction can appear again with the
+  // first sound of the new tab. Keep the complete, unique replacement
+  // as a constraint until a later clean preview restores it verbatim.
+  if (part.length <= 64 && /[点选]$/u.test(previous) && part.startsWith(previous) &&
+      part[previous.length] === previous.at(-1) && correctionLead.test(previous)) {
+    const fragment = part.slice(previous.length + 1).toLowerCase()
+    if (fragment && fragment !== '已') {
+      const matches = [...labels].filter(([name]) =>
+        name.startsWith(fragment) && choiceRevision(previous + name))
+      if (matches.length === 1) return previous + matches[0]![1].value
+    }
+  }
   // Speech can briefly drop 不 from an already observed 不对切到.
   // Never discard the objection. Retain the original switch and only
   // the unique possible replacement on the same selector. A later

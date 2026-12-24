@@ -1202,6 +1202,36 @@ describe('Siren early choice boundary', () => {
       }
     }
   })
+  it('retains the entire revised choice through a doubled tap only after the correction verb was heard', async () => {
+    for (const [head, fragment, target, other] of [
+      ['点技能不对改点','M','MCP','应用'],
+      ['选应用说错了改选','插','插件','技能'],
+      ['切到经验记忆口误点','文件','文件资料','经验记忆'],
+      ['点全部不对改选','已暂','已暂停','已开启'],
+    ] as const) {
+      const final = head + target + '标签'
+      const echo = head + head.at(-1)! + fragment
+      for (const [parts, second, remote, ok] of [
+        [[head, echo, final], final, '', true],
+        [[echo, final], final, '', false],
+        [[head, echo], final, '', false],
+        [[head, echo, head + other, final], final, '', false],
+        [[head, echo + '别动', final], final, '', false],
+        [[head, echo, final], final + '算了', '', false],
+        [[head, echo, final], head + other + '标签', '', false],
+        [[head, echo, final], final, echo, false],
+        [[head, echo, final], final, head + other, false],
+      ] as const) {
+        const turn = new ChoiceAudio()
+        turn.push(Buffer.alloc(8000),8000)
+        for(const part of parts) turn.observe('local', part)
+        if(remote) turn.observe('remote',remote)
+        const reader={ready:true,decode:vi.fn(async()=>second),prepare:vi.fn(),dispose:vi.fn()}
+        expect(await turn.revise(reader,final,live),JSON.stringify({parts,second,remote}))
+          .toBe(ok ? '点击' + target + '标签' : undefined)
+      }
+    }
+  })
   it('tolerates a repeated fragment of a UI noun only in a device preview, never in a final, stop or remote revision', async () => {
     for (const [phrase, preview, allow] of [
       ['去插件中心', '去插件中心中', true],
