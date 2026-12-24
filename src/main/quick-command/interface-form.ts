@@ -536,6 +536,27 @@ export function typeMenuPrefix(phrase: string) {
   return !!menu && Object.values(interfaceFields.type).some(label => label.startsWith(menu.value))
 }
 
+const filterLabels = (['status','type','category'] as const)
+  .flatMap(field => options(interfaceFields[field]).map(({name,id}) => ({name,field,id})))
+  .sort((a,b) => b.name.length - a.name.length)
+// In “全局任务，类型那一栏就选这个”, 这个 refers back to the sole
+// literal option in this utterance. Never fill the slot from a prior
+// turn, the current selection, a row name or a detached second sentence.
+function frontedFilter(words: string): Cell | null | undefined {
+  if (!/这(?:一)?[个项]$/u.test(words)) return
+  const text = words.replace(/^mcp/iu,'MCP')
+  const option = filterLabels.find(({name}) => text.startsWith(name))
+  if (!option) return
+  const head = /^,?(?:麻烦你?|请你?|帮我|给我|替我)?(?:把|在|从)?((?:任务)?类型|(?:任务)?状态|分类|类别),?(.+)$/u.exec(text.slice(option.name.length))
+  if (!head) return
+  const field = head[1]!.endsWith('类型') ? 'type' : head[1]!.endsWith('状态') ? 'status' : 'category'
+  const noun = /^(?:[那这]一?[栏项]|[这那]边|筛选[栏框]|(?:[那这]个)?下拉(?:框|菜单))/u.exec(head[2]!)?.[0] ?? ''
+  if (option.field !== field || (noun.includes('下拉') && field !== 'type')) return null
+  const tail = head[2]!.slice(noun.length)
+  if (!/^(?:里(?:面)?|中|内)?,?(?:请|帮我|给我|替我)?(?:就|直接)?(?:选择?|选中|挑|改成|换成|设为)这一?[个项]$/u.test(tail)) return
+  return {field,id:option.id}
+}
+
 // A single public selector has a closed set of values. Keep this grammar
 // independent of row names and search strings. A null result means a
 // selector was explicitly assigned but its value belongs to no such field.
@@ -550,6 +571,8 @@ export function literalFilter(raw: string): Cell | null | undefined {
     .replace(/^(?:(?:哎|诶|嘿|嗯|请你?|劳驾|麻烦你?|帮我|给我|替我|快点?|赶紧|先|再|然后|接着|现在(?:就)?),?){0,5}(?:把|将)?/u,'')
     .replace(/(?:吧|呗|呀|啊)?,?(?:快点儿?|(?:现在就|立刻|马上)(?:做|切换?|切过去|换过去))$/u,'')
     .replace(/[吧呗呀啊]$/u,'')
+  const topic = frontedFilter(words)
+  if (topic !== undefined) return topic
   const hit = /^(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:就|先|直接)?(?:改[成为]|调整?[到成为]|换[为成到]|切换?[到成为]|设(?:置)?[为成]|选[中为成择]?|筛选?[成为到])([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
     ?? /^(?:在|从)?(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:里(?:面)?|中|内)(?:挑一挑|选一选|(?:挑|选择|选中|选)(?:一下)?)([a-zA-Z\p{Script=Han}]{2,5}?)(?:[那这]个)?$/u.exec(words)
   if (!hit) return

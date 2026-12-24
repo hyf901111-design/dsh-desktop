@@ -1076,6 +1076,48 @@ it('keeps a named dropdown on the task type and checks a missing qualifier again
     expect(await state()).toMatchObject({violations:[]})
   }finally{await page.close()}
 })
+it('binds a fronted choice to its stated field in the same breath without guessing a previous referent',async()=>{
+  const {page,run,get,state}=await fixture()
+  try {
+    for(const [spoken,expected] of [
+      ['全局任务，麻烦在任务类型这一栏里就选这个',{type:'global'}],
+      ['已开启，任务状态那边请选这一项',{type:'global',status:'enabled'}],
+      ['组件任务，类型这一项帮我换成这个吧',{type:'component',status:'enabled'}],
+      ['已暂停，在状态筛选栏里改成这个',{type:'component',status:'paused'}],
+      ['全部类型，任务类型，那个下拉框选这项。',{type:'all',status:'paused'}],
+    ] as const) {
+      await run(spoken,spoken.replace(/[，。]/gu,''))
+      expect((await get({})).selected,spoken).toMatchObject(expected)
+    }
+    const explicit='全局任务，任务类型那一栏选这个'
+    for(const peer of ['任务类型那一栏选这个','已暂停，任务类型那一栏选这个',
+      '全局任务，任务状态那一栏选这个','全局任务组件任务，任务类型那一栏选这个',
+      explicit.replace('这个','那个'),explicit.replace('全局','组件'),explicit+'吗？',explicit+'，先别动',
+      '全局任务。任务类型那一栏选这个','他建议'+explicit,'不要选'+explicit]){
+      await run(explicit,peer).catch(()=>{})
+      expect((await get({})).selected,peer).toMatchObject({type:'all',status:'paused'})
+    }
+    expect(await state()).toMatchObject({violations:[]})
+  } finally {await page.close()}
+})
+it('limits a fronted category choice to the visible plugin list, leaving individual plugins alone',async()=>{
+  const {page,run,get,state,navigate}=await fixture('integrations')
+  try {
+    await run('技能，分类那边选这个','技能分类那边选这个')
+    expect((await get({})).selected.category).toBe('skills')
+    for (const peer of ['应用类别选这个','停用插件类别选这个','插件类型选这个','插件类别选那个','插件类别选这个，顺便启用']) {
+      await run('插件，类别选这个',peer).catch(()=>{})
+      expect((await get({})).selected.category,peer).toBe('skills')
+    }
+    await run('MCP，类别选这个','mcp类别选这个')
+    expect((await get({})).selected.category).toBe('mcp')
+    await navigate('scheduled')
+    const before=(await get({})).selected
+    await run('插件，分类选这个','插件分类选这个').catch(()=>{})
+    expect((await get({})).selected).toEqual(before)
+    expect(await state()).toMatchObject({violations:[]})
+  } finally {await page.close()}
+})
 it('keeps literal task filters out of the named switch path when recognition joins both clauses',async()=>{
   const {page,run,get,state}=await fixture()
   try {
