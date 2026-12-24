@@ -337,12 +337,15 @@ function scopedAssignment(text: string, surface: string): Atom[] | 'incomplete' 
 // ASR often drops 再 and the comma before a search reset. Bind the
 // reset to the entire search noun phrase, never to every field mentioned.
 const resetLink = '(?:然后|接着|再|并且|顺便|同时|帮我|替我|给我|把|将|也|先){0,4}'
+// 顺便 can follow the *object*. In this position it is not a clause
+// boundary. Limit the shorthand to text inside a named search control.
+const aside = /(?:搜(?:索)?|查询|查找|检索)(?:框|栏)(?:里|中|内|里面)的(?:内容|文字|字|关键词)(?:也)?顺便清(?:空|除|掉|理|了(?=吧|呗|就好|就行))/u
 const resetLast = new RegExp('^(.+?)' + resetLink + clearPhrase + '$', 'u')
 const resetFirst = new RegExp('^' + clearPhrase + resetLink + '(.+)$', 'u')
 function scopedReset(text:string, surface:string): Atom[] | undefined {
   if (surface !== 'scheduled' && surface !== 'integrations') return
-  if (!/清[空除掉理]/u.test(text)) return
-  const body = text.replace(/^[你您](?=把|将|给我|帮我)/u, '').replace(start, '').replace(tail, '')
+  if (!/清[空除掉理了]/u.test(text)) return
+  const body = text.replace(aside, '清空搜索框').replace(/^[你您](?=把|将|给我|帮我)/u, '').replace(start, '').replace(tail, '')
   const last = resetLast.exec(body)
   const part = last?.[1] ?? resetFirst.exec(body)?.[1]
   if (!part) return
@@ -475,6 +478,7 @@ function visibleSearch(raw: string, other: string, steps: Atom[], view?: Interfa
 }
 
 function combine(raw: string, local: string | undefined, surface: string, view?: InterfaceSnapshot): Cell[] | undefined {
+  if (!local && aside.test(raw.normalize('NFKC').replace(/[\s,、。!;]+/gu, ''))) throw Error(noScope)
   if (local && surface === 'scheduled') {
     // A field-specific "全部" must bind to its own selector. If both
     // readings fully assigned two literal fields, avoid splitting at

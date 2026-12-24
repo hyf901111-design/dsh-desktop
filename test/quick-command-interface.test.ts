@@ -98,6 +98,9 @@ it('never spreads a search reset to another named assignment when the spoken pau
       ['清空搜索框，任务类型换成组件任务','已暂停、组件任务'],
       ['先把搜索栏里的内容清除，再把任务状态切到已开启','已开启、组件任务'],
       ['把类型改成全局任务，搜索词也清掉','已开启、全局任务'],
+      ['把状态改成已完成，搜框里的字顺便清了呗','已完成、全局任务'],
+      ['搜索框里的字顺便清掉，再把状态改成已开启','已开启、全局任务'],
+      ['任务类型切到组件任务，搜索栏里的内容也顺便清了吧','已开启、组件任务'],
     ] as const){
       const peer=text.replace(/[，。]/gu,'')
       expect(interfaceCandidate(peer,'scheduled'),text).toBe(true)
@@ -113,6 +116,12 @@ it('never spreads a search reset to another named assignment when the spoken pau
       ['把状态选已完成，清空关键词，再把任务放在前面'],
       ['把任务状态改成已暂停，清掉关键词，再执行任务'],['把任务状态筛成已完成清空关键词算了'],
       ['任务状态换成已暂停，清掉输入框里的字'],['别动任务状态，改成已暂停，再清空关键词'],
+      ['把状态改成已暂停，搜框里的字顺便清了呗','把状态改成已暂停，收框里的字顺便签了呗'],
+      ['把状态改成已暂停，搜框里的字顺便清了呗',''],
+      ['把状态改成已暂停，搜索框里的字顺便清了'],
+      ['把状态改成已暂停，搜索框里的字已经清了'],
+      ['把状态改成已暂停，草稿里的字顺便清了吧'],
+      ['把状态改成已暂停，搜索框里的字顺便清了呗，不用改了'],
     ]) {
       await run(one!,two!).catch(()=>{})
       expect((await get({})).facts,one).toEqual(original)
