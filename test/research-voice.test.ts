@@ -1712,6 +1712,47 @@ describe('Siren choice corroboration', () => {
     })
 
   it.each([
+    ['先切到已完成说错了选一下已暂停选项卡','scheduled','已暂停'],
+    ['请选应用标签我说反了点插件标签页','integrations','插件'],
+    ['先点文件资料刚才那个说错了点击经验记忆选项卡','knowledge','经验记忆'],
+  ])('holds a longer peer role until an intact preview and two exact correction finals: %s',async(full,mode,label)=>{
+    const short=full.slice(0,-1)
+    for(const [witness,peer,part,final,other,ok] of [
+      [short,full+'。',full,full,full,true],
+      [short,full,short,full,full,false],
+      [short,full,full,short,short,false],
+      [short,full,full,full,short,false],
+      [short,full+'别动',full,full,full,false],
+      [short,full.replace(label,'技能'),full,full,full,false],
+      [short,full,full+'不对',full,full,false],
+      [short,full,full,full,full+'然后查看',false],
+      [short.slice(0,-1),full,full,full,full,false],
+      [short,full,full,full+'吗',full,false],
+    ]as const){
+      const {f,run,binding,reader,editor,control}=pairedCapture(async()=>other)
+      binding.mode=mode
+      try {
+        startPhrase(f,witness)
+        f.emit({type:'command-reset',witness,peer,reviewTail:Buffer.alloc(4200,1)})
+        f.emit({type:'state',state:'transcribing'})
+        f.emit({type:'partial',text:part})
+        expect(run).not.toHaveBeenCalled()
+        f.emit({type:'utterance',text:final})
+        if(ok){
+          await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:500})
+          expect(reader.decode).toHaveBeenCalledOnce()
+          expect(run.mock.lastCall?.[0]).toMatchObject({text:'点击'+label+'标签',local:'点击'+label+'标签'})
+        } else {
+          await new Promise(r=>setImmediate(r))
+          expect(run).not.toHaveBeenCalled()
+        }
+        expect(f.turns.every(t=>!t.finished&&!t.frames.length)).toBe(true)
+        for(const op of [control,editor,f.run])expect(op).not.toHaveBeenCalled()
+      }finally{f.panel.dispose()}
+    }
+  })
+
+  it.each([
     ['切到已完成这一栏我说错了选中已暂停标签','页','scheduled','已暂停'],
     ['选技能这一栏说反了选择应用选项','卡','integrations','应用'],
     ['先选文件资料我刚刚说错了点经验记忆标签','页','knowledge','经验记忆'],

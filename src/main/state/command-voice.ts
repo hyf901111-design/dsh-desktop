@@ -45,6 +45,11 @@ function possibleRevision(text:string) {
     !/不对/u.test(plain.replace(/对不对/gu,''))
 }
 
+function extendedRole(words: string) {
+  if (words.endsWith('标签')) return words + '页'
+  if (words.endsWith('选项')) return words + '卡'
+}
+
 function namedListProof(raw: string, atPause = false) {
   const phrase = listNamePrefix(raw)
   if (!phrase) return
@@ -174,7 +179,7 @@ export class CommandVoice {
   // A detached stream may still update this turn after listening resumes.
   private attribution = { reported: false }
   private choice?: ChoiceAudio
-  private revision?: {words: string; awaitingPreview: boolean; clippedRole: boolean; statuses?: readonly string[]}
+  private revision?: {words: string; awaitingPreview: boolean; clippedRole: boolean; exactPreviews?: readonly string[]}
   private frames: Uint8Array[] = []
   private bytes = 0
   private ended = false
@@ -344,18 +349,26 @@ export class CommandVoice {
     }
     const preview = devicePreview(witness)
     const complete = choiceRevision(preview)
+    const other = peer ? choiceRevision(peer) : undefined
+    // The peer can already have the last syllable of a tab role at
+    // the pause. Hold its precise reading, without filling in a label,
+    // an objection or an incomplete verb on the device's behalf.
+    const longer = complete && other && revisionWords(witness) === complete.words &&
+      other.words === extendedRole(complete.words) && other.page === complete.page &&
+      other.request === complete.request
     const status = !complete && !peer ? pendingStatusRevision(preview) : undefined
-    const changed = complete?.words ?? status?.prefix ?? pendingRevision(preview)
+    const changed = longer ? other.words : complete?.words ?? status?.prefix ?? pendingRevision(preview)
     if (changed && this.choice && this.reader?.ready && this.bytes && !this.ended && !this.invalid &&
         !this.vetoed && !this.questionHeld && !this.guard && !this.reading && !this.guideHold &&
-        (!peer || choiceRevision(peer)?.words === changed)) {
+        (!peer || other?.words === changed)) {
       this.current?.cancel()
       // Only the control role may still lack its second syllable.
       // The first choice, the objection and the replacement must
       // already be present literally, including the start of the role.
       const clippedRole = !complete && !peer && /(?:标签|选项)$/u.test(changed) &&
         revisionWords(witness) === changed.slice(0,-1)
-      this.revision = {words: changed, awaitingPreview: !complete, clippedRole, statuses:status?.allowed}
+      this.revision = {words: changed, awaitingPreview: !complete || !!longer, clippedRole,
+        exactPreviews: longer ? [changed] : status?.allowed}
       this.held = true
       this.frame(tail, true)
       return
@@ -500,22 +513,21 @@ export class CommandVoice {
     }
     if (this.revision) {
       const { choice, reader } = this
-      const {words,awaitingPreview,clippedRole,statuses} = this.revision
+      const {words,awaitingPreview,clippedRole,exactPreviews} = this.revision
       const final = choiceRevision(finalText)
       const restored = choiceRevision(this.prefix)?.words
       // A complete 标签 or 选项 may still acquire its last syllable
       // between the native pause and the local final. Permit only those
       // two public role extensions with an observed full preview. The
       // independent decoder must still match the final word for word.
-      const suffix = words.endsWith('标签') ? '页' : words.endsWith('选项') ? '卡' : undefined
-      const extended = (!awaitingPreview || clippedRole) && suffix && final && final.words === words + suffix &&
+      const extended = (!awaitingPreview || clippedRole) && final && final.words === extendedRole(words) &&
         restored === final.words && choiceRevision(words)?.request === final.request
       // 请选 and 请选择 can alternate in a preview. The original
       // objection, the final and the independent reading remain literal.
-      // If the status was ambiguous, the complete device preview must
-      // have caught up before the final and the independent local read.
-      const valid = this.ended && !this.invalid && !this.vetoed && (statuses ?
-        !!restored && restored === final?.words && statuses.includes(restored) : extended ||
+      // A held status or a longer peer role must be seen literally on
+      // the device before the final and the independent local read.
+      const valid = this.ended && !this.invalid && !this.vetoed && (exactPreviews ?
+        !!restored && restored === final?.words && exactPreviews.includes(restored) : extended ||
         (words === final?.words && (!awaitingPreview || (!!restored && revisionPrefix(words) === revisionPrefix(restored)))))
       this.reset()
       const read: CommandTranscriber = async signal => {
