@@ -1,4 +1,5 @@
 import { choiceWithReadback } from './choice-sequence'
+import { latestEditOnly } from './recent-edit'
 import { listCorrection } from './list-correction'
 import { pairedUsageInspection } from './interface-usage'
 import { positionQuestion,resultObservation } from './interface-rows'
@@ -532,11 +533,11 @@ const editWhen = '(?:刚才|刚刚|上一次|上一步)(?:' +
 const editUndo = '(?:撤销|撤回来?|撤掉|撤了|退回|回退)(?:一下)?'
 // A redundant restoration cannot introduce a second object, a different
 // document or another operation. Keep the short-lived receipt requirement.
-const editRestore = '(?:(?:恢复|还原)(?:成|到)?(?:原状|(?:之前|原来|原先)的(?:样子|状态)))?'
+const editRestore = '(?:(?:(?:恢复|还原)(?:成|到)?|回到)(?:原状|原样|(?:之前|原来|原先)的(?:样子|状态)))?'
 const recentEdit = new RegExp('^(?:[嗯哎诶嘿])?(?:请你?|麻烦你?|帮我|给我|先|把|将|赶紧|马上){0,4}(?:' +
   editUndo + editWhen + '|' + editWhen + '(?:赶紧|马上|给我|帮我|先){0,3}' + editUndo + ')' + editRestore + '(?:就好|就行)?[吧哈啊呗]?$', 'u')
 export function implicitBoardUndo(text: string) {
-  return text.length <= 48 && recentEdit.test(text.replace(/[ ，,]/gu,'').replace(/[。！!]$/u,''))
+  return latestEditOnly(text,'board') || text.length <= 48 && recentEdit.test(text.replace(/[ ，,]/gu,'').replace(/[。！!]$/u,''))
 }
 export const undoBoard=(text:string)=>implicitBoardUndo(text)||lastChange(text,'board')||!!undoTarget(text)&&undoTarget(text)!=='sort'
 // A positive one-facet selection may explicitly leave the other facet

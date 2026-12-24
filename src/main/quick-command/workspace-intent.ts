@@ -12,7 +12,7 @@ import { clientCommands, spokenOrdinal } from '../../shared/command-navigation'
 import { calculationQuestion, protectedTableRead } from './workspace-questions'
 import { confirmsSeries, newSeries } from './workspace-metrics'
 import { fieldTarget, hasPresentationField, preservesOtherFields, quotedChange } from './workspace-fields'
-import { sheetUndoKind, spokenChart } from './workspace-tables'
+import { sheetUndoKind, spokenChart, undoWrite } from './workspace-tables'
 import { slideControl, slideRequest, sameSection, literalFence } from './slide-request'
 import { recentText } from './recent-text'
 import { cellStyle } from './table-appearance'
@@ -81,7 +81,10 @@ const inspection=/^(?:先|再|在(?=帮我)|接着)?(?:请你?|麻烦你?|帮我
 export function deniedWork(text:string) {
   if(deckCheck(text))return false
   if(/对不对/u.test(text)&&gridInspection(text))text=text.replace(/对不对(?=[吧呀啊呢嘛\s。！!？?]*$)/u,'是否正确')
-  if(!text||text.length>1500||withdrawnRequest(slideControl(text)??tableControl(text)??protectedTableRead(text)??text)||blocked.test(text))return true
+  if(!text||text.length>1500||blocked.test(text))return true
+  // A bare trailing 撤回 cancels a request. Here it can instead be the
+  // sole verb of a complete, bounded request to reverse a table write.
+  if(!undoWrite(text)&&withdrawnRequest(slideControl(text)??tableControl(text)??protectedTableRead(text)??text))return true
   const words=text.replace(/\s+/gu,'')
   if(/(?:我|我们)(?:还|还要|还得|还想|得|要|先)(?:再|跟.{1,10})?(?:商量|讨论|确认一下|考虑一下|想想)|还没(?:确定|决定|想好)/u.test(words))return true
   if(calculationQuestion(words))return incidental.test(words.replace('不许','').replace('不要','').replace('不能',''))
@@ -99,6 +102,7 @@ export function workCandidate(raw:string, mode?:string) {
   const analysis=workMode(mode)&&(directive.test(words)||inspection.test(words))&&inquiryOnly({text:words})
   if(creationBrief(raw))return true
   if(deckCheck(raw) || assignmentProof(raw))return mode==='presentation'
+  if(mode==='spreadsheet'&&undoWrite(words))return true
   if(headerRead(raw)||valueCheck(raw)||gridInspection(raw))return mode==='spreadsheet'
   if(mode==='presentation'&&recentText(words,true))return true
   if(mode==='spreadsheet'&&(directSign(words)||tableRequest(words)||rankWitness(words)||cellStyle(words.replace(/\s+/gu,''),true)))return true

@@ -1,0 +1,28 @@
+// A preservation clause can disambiguate an elliptical "only the last
+// one". It must refer to earlier actions, never to part of the most
+// recent batch. Never remove a free-form "keep ..." clause.
+const keep = '(?:之前|前面|先前)的?(?:操作|修改|改动|更改)(?:都|全部)?(?:保留|留着|保持原样|不变)'
+const earlier = new RegExp('^' + keep + '|' + keep + '$', 'u')
+const politeness = '(?:请你?|麻烦你?|帮我|给我|替我){0,3}'
+const unit = '(?:一|1)(?:次|步|笔)'
+const when = '(?:(?:最后|最近|刚刚|刚才)的?[那这]?' + unit + '|(?:最近|刚刚|刚才)的?[那这](?:次|步|笔)|上一步|上一次)'
+const edit = '(?:修改|更改|改动|编辑)'
+const reverse = '(?:撤销|撤回(?:来|去)?|撤掉)(?:一下)?'
+const inSheet = '在?(?:这[个张]?)?表格(?:里|中|上)'
+const request = (sheet: boolean) => {
+  const place = sheet ? inSheet : ''
+  const target = when + '的?' + (sheet ? edit : '(?:' + edit + '|操作)?')
+  return new RegExp('^' + politeness + '(?:就|只|仅|就只)?(?:' +
+    (sheet ? place + '(?:只|就)?' : '') + reverse + target + '|' +
+    (sheet ? '(?:' + place + '(?:把|将)?|(?:把|将)' + place + ')' : '(?:把|将)?') +
+    target + '(?:帮我|给我)?' + reverse + ')(?:就行|就好)?[吧哈啊呗]?$', 'u')
+}
+const scoped = request(true)
+const single = request(false)
+export function latestEditOnly(text: string, context: 'board' | 'sheet') {
+  if (text.length > 54 || /[\r\n]/u.test(text) || !text.includes('撤')) return false
+  const words = text.replace(/[ ，,]/gu, '').replace(/[。！!.]$/u, '')
+  const action = words.replace(earlier, '')
+  if (context === 'sheet' && scoped.test(action)) return true
+  return action !== words && single.test(action)
+}

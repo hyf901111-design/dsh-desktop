@@ -6,6 +6,18 @@ import { interfaceVeto } from '../src/main/quick-command/interface-intent'
 import { CommandController } from '../src/main/quick-command/controller'
 import { choiceSequence } from '../src/main/quick-command/choice-sequence'
 
+it('recognizes a bounded sheet undo while continuing to honor retractions of longer commands',()=>{
+  const gate=new VoiceIntent()
+  const sheet=(text:string)=>workAdmission(text,'spreadsheet')
+  for(const text of ['请把表格里最近那次改动撤回','只撤销最后一步，之前的操作保留']){
+    expect(gate.accept(text,1000,undefined,true,undefined,true,sheet)).toBe(text)
+    for(const bad of ['撤回','她说'+text,'别'+text,text+'，算了',text+'，再改别的，撤回',text+'，撤回']){
+      expect(sheet(bad),bad).toBe(false)
+      expect(gate.accept(bad,2000,undefined,true,undefined,true,sheet),bad).toBeUndefined()
+    }
+  }
+})
+
 it('compares the spoken verb before joining a public page name across an ASR comma',()=>{
   const plain='打开计划任务选中已暂停搜索夜间告诉我有多少条'
   const pause='打开计划，任务选中，已暂停搜索，夜间告诉我有多少条？'

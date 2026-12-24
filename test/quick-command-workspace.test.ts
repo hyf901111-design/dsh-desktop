@@ -950,6 +950,8 @@ it('limits a conversational table undo to the last confirmed write on this sheet
     [phrase,spoken],
     ['刚才那下改表格的动作帮我撤回去吧。','刚才那下改表格的动作帮我撤回去吧'],
     ['把上一步对表格的修改给我撤销','把上一步对表格的修改给我撤销'],
+    ['麻烦你帮我在表格里撤销刚刚那一次修改吧','在表格里把刚刚那次修改撤销吧'],
+    ['请把表格里最近那次改动撤回','请在这个表格里撤回最后一次改动'],
   ] as const){
     await f.say('把北城的销量改成65')
     await expect(f.say(text,local)).resolves.toContain('已撤销')
@@ -970,6 +972,29 @@ it('limits a conversational table undo to the last confirmed write on this sheet
   f.spreadsheet.apply(key,'manual',{revision:f.snapshot().revision,operations:[{...mark,range:'A3'}]})
   await expect(f.say(phrase,spoken)).rejects.toThrow(/没有可撤销/)
   expect(f.cells('A3')[0]![0]!.format).toMatchObject(mark.format)
+})
+
+it('keeps earlier sheet edits when both readings ask to undo just the latest one',async()=>{
+  const words='只撤销最后一步，之前的操作都保留。'
+  const other='前面的修改保持原样，就撤销最近那一次'
+  for(const speech of [words,other])expect(workAdmission(speech,'spreadsheet'),speech).toBe(true)
+  const f=spokenMatrix([['门店','销量'],['南方',23],['北城',42]])
+  await f.say('把南方的销量改成37')
+  await f.say('把北城的销量改成66')
+  await expect(f.say(words,other)).resolves.toContain('已撤销')
+  expect(await f.say('南方的销量是多少')).toContain('37')
+  expect(await f.say('北城的销量是多少')).toContain('42')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const bad of ['在表格里撤销前一次修改','别在表格里撤销最后一次修改','在别的表格里撤销最近那次修改',
+    '只撤销最后两步，之前的操作保留','只撤销最后一步，之前的操作也撤销','之前的改动都保留，撤销刚才的付款',
+    '只撤销最后一步，之前的操作都保留吗？','只撤销最后一步，保留前一张图表','在表格里撤销最后一次修改再加两行']){
+    const v=spokenMatrix([['门店','销量'],['南方',23],['北城',42]])
+    await v.say('把北城的销量改成66')
+    const before=v.snapshot()
+    await expect(v.say(words,bad),bad).rejects.toThrow()
+    expect(v.snapshot()).toEqual(before)
+    expect(v.model).not.toHaveBeenCalled()
+  }
 })
 
 it('only undoes a named table change when it describes the whole preceding saved batch',async()=>{

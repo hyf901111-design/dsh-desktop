@@ -1,4 +1,5 @@
 import {completedMeasure,resolveSpokenLabel,spokenHeaders,verifyHeader} from './workspace-metrics'
+import {latestEditOnly} from './recent-edit'
 import {randomUUID} from 'node:crypto'
 import {pinyin} from 'pinyin-pro'
 import {spokenOrdinal} from '../../shared/command-navigation'
@@ -287,6 +288,7 @@ const lastWrite = new RegExp('^(?:麻烦你?|请你?|帮我|给我|替我){0,3}(
   reverseWrite + recentWrite + '|(?:把|将)?' + recentWrite + '(?:帮我|给我|替我)?' + reverseWrite +
   ')(?:[，,]?(?:吧|就好|就行|好吗|好不好))?[。.!！]?$', 'u')
 export function undoWrite(raw:string){
+  if(latestEditOnly(raw,'sheet'))return true
   if(raw.length>54 || !raw.includes('表格') || !/撤|还原|退回/u.test(raw) || /[\r\n]/u.test(raw))return false
   const words=raw.replace(/ /gu,'')
   if(/[？?]$/u.test(words)&&!/(?:好吗|好不好)[？?]$/u.test(words))return false
