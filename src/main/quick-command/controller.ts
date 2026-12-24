@@ -267,6 +267,10 @@ export class CommandController {
           if (this.loudFrames >= 2) this.brake.sustain()
         }
         break
+      case 'command-sustained':
+        if (this.recognition && !this.utterance && !this.game.active && this.execution.clientFocused?.())
+          this.brake.sustain()
+        break
       case 'input-stalled':
       case 'input-restored':
       case 'input-incomplete':

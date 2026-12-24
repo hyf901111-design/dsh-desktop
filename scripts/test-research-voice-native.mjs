@@ -560,6 +560,34 @@ test('holds both labels of a spoken change of mind as a native veto until local 
   }
 })
 
+test('marks sustained native voice only after enough sound, never from quiet or elapsed time',async()=>{
+  const id='command-cloud-sustained'
+  const frame=ms=>native.__testCommandAudio(16000,
+    Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.012*Math.sin(i*.16)).buffer))
+  const silence=ms=>native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  try {
+    frame(140)
+    native.__testResult(id,'说',false,false)
+    native.__testTick(id,.14,0,true,.016)
+    silence(220)
+    native.__testTick(id,.36,.22,true,0)
+    await flush()
+    const frames=()=>events.filter(e=>e.requestId===id&&e.type==='command-frame')
+    assert.ok(frames().length>=1)
+    assert.ok(frames().every(e=>e.sustainedSpeech===undefined))
+    frame(220)
+    native.__testTick(id,.58,0,true,.016)
+    await flush()
+    assert.equal(frames().at(-1)?.sustainedSpeech,true)
+    silence(180)
+    native.__testTick(id,.76,.18,true,0)
+    await flush()
+    assert.equal(frames().at(-1)?.sustainedSpeech,undefined)
+  }finally{native.cancel(id)}
+})
+
 test('marks uninterrupted measured quiet only after the last sound and changes the mark on resumption',async()=>{
   const id='command-cloud-quiet-anchor'
   const tone = ms => native.__testCommandAudio(16000,

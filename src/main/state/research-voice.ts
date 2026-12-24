@@ -63,6 +63,7 @@ type Capture = ResearchVoiceRequest & {
   commands?: CommandVoice
   quotation?: CommandQuotation
   startedPhrase?: boolean
+  sustainedPhrase?: boolean
   detachSession?: () => void
   cloud?: { abort: AbortController; connection?: HostedComposerVoice }
 }
@@ -434,14 +435,22 @@ export class ResearchVoiceController {
     // Only native frames from an eligible voice segment can signal a
     // new phrase. Meter changes and room noise alone do not delay a click.
     if (event.type === 'command-frame' && capture.active.command && capture.state === 'listening' &&
-        !capture.startedPhrase && event.commandPcm?.length) {
-      capture.startedPhrase = true
-      quote?.onset()
-      capture.active.command({ ...identity, type:'command-onset' })
+        event.commandPcm?.length) {
+      if (!capture.startedPhrase) {
+        capture.startedPhrase = true
+        quote?.onset()
+        capture.active.command({ ...identity, type:'command-onset' })
+      }
+      if (event.sustainedSpeech === true && !capture.sustainedPhrase) {
+        capture.sustainedPhrase = true
+        capture.active.command({ ...identity, type:'command-sustained' })
+      }
     }
     if (event.type === 'input-stalled') quote?.interrupted()
-    if (event.type === 'utterance' || event.type === 'input-incomplete' || event.type === 'input-stalled')
+    if (event.type === 'utterance' || event.type === 'input-incomplete' || event.type === 'input-stalled') {
       capture.startedPhrase = false
+      capture.sustainedPhrase = false
+    }
     if (event.type === 'command-reset' && quote) {
       if (typeof event.witness === 'string') quote.observe(event.witness)
       if (typeof event.peer === 'string' && !quote.held) quote.observe(event.peer)

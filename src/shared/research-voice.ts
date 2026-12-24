@@ -20,7 +20,7 @@ type ResearchVoiceCaptureEvent =
   | { type: 'cancelled' }
 
 export type ResearchVoiceNativeEvent =
-  | { type: 'command-frame' | 'command-end'; requestId: string; commandPcm?: Uint8Array; quietAfterSample?: number }
+  | { type: 'command-frame' | 'command-end'; requestId: string; commandPcm?: Uint8Array; quietAfterSample?: number; sustainedSpeech?: boolean }
   | { type: 'command-reset'; requestId: string; witness?: string; peer?: string; reviewTail?: Uint8Array }
   | { type: 'command-down'; requestId: string }
   | { type: 'command-up'; requestId: string }
@@ -30,7 +30,7 @@ export type ResearchVoiceNativeEvent =
   | (ResearchVoiceCaptureEvent & { requestId: string; commandPcm?: Uint8Array; reviewText?: string })
 
 export type ResearchVoiceEvent =
-  | ({ type: 'command-onset' } & ResearchVoiceRequest)
+  | ({ type: 'command-onset' | 'command-sustained' } & ResearchVoiceRequest)
   | { type: 'toggle'; sessionId: string }
   | { type: 'hold-start'; sessionId: string }
   | { type: 'finish'; sessionId: string }
