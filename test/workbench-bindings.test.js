@@ -4,6 +4,7 @@ import { conditionIntent } from '../packages/dsh-research-task-runtime/workbench
 import { cleanRules } from '../packages/dsh-research-task-runtime/condition-data.js'
 import { namedEconomies } from '../packages/dsh-research-task-runtime/workbench-economies.js'
 import { registerWorkbench } from '../packages/dsh-research-task-runtime/workbench.js'
+import { PUBLIC_DATA_PROFILES } from '../packages/dsh-research-task-runtime/workbench-data-profiles.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -39,6 +40,14 @@ it('registers the full board schema with the installed tool compiler before a se
   const params=tools.get('research_workbench_create').parameters.properties.panels.items.properties
   expect(params.compose.items.type).toBe('string')
   expect(params.publicData.properties.amounts.items.properties.amount.type).toBe('integer')
+  const supported=new Set(Object.values(PUBLIC_DATA_PROFILES).flatMap(profile=>profile.sources))
+  const {source}=params.publicData.properties.requests.items.properties
+  expect(new Set(source.enum)).toEqual(supported)
+  expect(source.enum).toHaveLength(supported.size)
+  expect(params.variant.enum).toEqual(['metrics','table'])
+  const offered=bindingPlanningContext({},[tools.get('research_workbench_create')],[])
+  expect(offered.tools[0].parameters.properties.panels.items.properties.variant).toBeUndefined()
+  expect(params.variant.enum).toHaveLength(2)
   expect(cleanComposition([' '.repeat(98)+'focus'])).toBeUndefined()
  }finally{await release()}
 })
@@ -185,6 +194,9 @@ it('collects complementary lenses from a single observed source without changing
  const [one]=plan.panels
  expect(one.publicData).toEqual(workbenchBindings(originalRequest)[0].publicData)
  expect(one.compose).toEqual(['inspect','bins | scatter'])
+ const detail=expandWorkbenchBindings({...args,panels:[{binding,title:'事件明细',type:'table',variant:'table'}]},originalRequest)
+ expect(detail.panels[0].publicData).toEqual(one.publicData)
+ expect(detail.panels[0]).not.toHaveProperty('variant')
  expect(panelComposition(one,originalRequest,plan.panels).rows).toEqual(one.compose)
  const {views,note}=planningBindings(originalRequest)
  const {system}=bindingPlanningContext({},[],views,note)

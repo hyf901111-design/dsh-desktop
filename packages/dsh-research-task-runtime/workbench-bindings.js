@@ -441,6 +441,11 @@ function readingPanels(args,menu,raw){
   if(!added&&!(p.variant==='table'||p.compose?.some(s=>/\btable\b/iu.test(s)))&&
     !(lines.length===1&&lines[0]==='bins'&&['usgs-earthquakes','github-repositories'].includes(id)&&seen.size>1))return panels
  }
+ // A table-only binding already has a native detail table.
+ if(!folded&&original&&panels[0].variant==='table'){
+  const {variant,compose,...rest}=panels[0]
+  return [rest]
+ }
  const compose=cleanComposition(rows)
  if(!compose)return panels
  if(!folded){
@@ -550,6 +555,7 @@ export function bindingPlanningContext(request,tools,views,note=''){
    if(tool.name!=='research_workbench_create')return tool
    const parameters=compactSchema(tool.parameters)
    const panel=parameters?.properties?.panels?.items?.properties
+   if(panel)delete panel.variant // Accepted for legacy requests, never offered as a way to design a new card.
    if(panel&&views.length)panel.binding={type:'string',enum:views.map(v=>v.id),description:'本轮宿主取数视图编号。'+identity}
    return {...tool,parameters,description:'按本轮要求创建工作台。提交 title 与完整 panels，支持宿主来源绑定和普通面板混合。'}
   })}

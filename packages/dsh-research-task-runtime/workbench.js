@@ -49,7 +49,7 @@ function capturePlanningSources(ctx,exec,session,human,onRejected) {
         schemas, tushareDirectory, onRejected }), tushareDirectory, schemas };
 }
 const publicDataRequestsSchema = { type: 'array', items: { type: 'object', additionalProperties: false, properties: {
-    source: { type: 'string', required: true, enum: ['tencent-quotes','tencent-history','kraken-ticker','kraken-candles','sina-news','ecb-fx','world-bank','crossref'] },
+    source: { type: 'string', required: true, enum: [...new Set(Object.values(PUBLIC_DATA_PROFILES).flatMap(profile=>profile.sources))] },
     parameters_json: { type: 'string', required: true, description: '原来源参数JSON字符串。腾讯报价symbols数组每请求1–12个，超限分面板；例如 {"symbols":["sh510300"]}。Kraken pair:XBTUSD或ETHUSD，分钟图interval:1,limit:60；腾讯历史symbol:sh510300,limit:20（日线）；新浪limit:12。证券交易所必须确认，不猜后缀。' }
 } } };
 const refreshReceipt = () => ({refreshStatus:'unverified',refreshGuidance:'刷新配置待确认；以实际绑定及成功刷新状态为准，不能由计划承诺自动刷新已生效。'});
@@ -274,6 +274,8 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
     };
     const create = (args, exec, planningSession = exec.agent?.session) => {
         args = normalizePanelNotes(useArtifactPanelTitles(args));
+        if(Array.isArray(args.panels)&&args.panels.some(p=>p?.variant!==undefined&&p.binding===undefined))
+            throw Error('面板顶层的 variant 仅兼容已选来源的旧视图。普通卡片使用 artifact.variant 或 publicData.profile。');
         // Snapshot the current authored creation before queueing or canvas mounting.
         // A later status question and unrelated chat memory cannot replace this scope.
         const originalHumanRequest = workbenchCreationRequest(planningSession);
@@ -716,6 +718,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                         title: { type: 'string', description: '卡片标题；已有 content.title 或 artifact.title 时可复用，其他面板必填。' }, prompt: { type: 'string', description: '待取数或生成的卡必须描述研究问题、范围、来源和所需操作。已有完整 content、artifact、共同数据 view 或可直接挂载的 library 可省略，沿用标题；子任务可用 workbench_source_read 复用已授权的资料。' },
                         note: {type:'string',description:'可选，2000 字以内的规划补充说明。经核对的成品附注写入 content.note 或受支持的 artifact.note。'},
                         binding: {type:'string',description:'仅限本轮提供的来源视图编号，其余面板省略。'},
+                        variant: {type:'string',enum:['metrics','table'],description:'仅兼容旧版来源绑定，普通面板和新规划省略。'},
                         type: { type: 'string', enum: types, required: true, description: '按用户要完成的判断和实际字段选择呈现，保留明确指定的图形。常规趋势、比较、分布、关系、构成和流向用 chart 的对应变体；金融专用数据可用匹配字段的 market 模板。明确日期的事件用 timeline 或 calendar，带起止时间的排期用 gantt，状态和动作按需用 tasks、progress、approval 或 alerts。核账用可排序、可搜索的 table；view 必须同时提供完整 sharedDatasets 和每卡 view，不作占位。需要逐行展开或超出原生能力的业务交互可用自包含 html；模拟场景保留deferred与sharedContext，真实记录保留来源和数据性质。' }, size: { type: 'string', enum: ['small', 'medium', 'large', 'wide'], description: '可省略，由宿主按内容选择尺寸。通用组件初始规格：small 320×220、medium 656×220、large 656×456；金融 market 组件由宿主以 Figma 源节点为基线按内容密度确定几何，此字段只作画布预设。按内容密度选规格，内容放不下则拆分组件或提供完整阅读入口。字体不缩小。' },
                         layout: {type:'string',enum:['standard','wide'],description:'可选的语义阅读布局；排程、宽对照、图表与独立详情并排时用wide跨整行，其余standard。不要所有面板选同一宽度；手动尺寸优先。'},
                         compose:compositionSchema,
@@ -731,7 +734,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                         sourceView: {...OBSERVED_SOURCE_VIEW_SCHEMA,description:OBSERVED_SOURCE_GUIDANCE},
                         artifact: { oneOf: [{ type: 'object', additionalProperties: true }, { type: 'null' }], description: '按已注册模板填写 version:1、type、title 和完整数据字段。timeline 用 items:[{id,title,time,status}] 保留真实日期和状态，无 mode；tasks 必填 asOf（原时点，未给出时明确写来源时点未提供）及 items:[{id,title,completed,due,detail}]，可勾选时用 mode:local。content/view 无法表达时可用 histogram/box、scatter、donut/treemap、waterfall/sankey 等原生 chart artifact。保留数据来源、时点和原单位。deferred 模式省略未取得的数据，null 只在该模式允许。' },
                         publicData: { type: 'object', additionalProperties: false, description: '嵌套于panel的已适配来源配置；必须显式填写publicData.profile，只在prompt写profile无效。例如 {"profile":"quotes-table","requests":[{"source":"tencent-quotes","parameters_json":"{\\"symbols\\":[\\"sh510300\\"]}"}],"intervalMinutes":1}。宿主并行取数、渲染模板并保存自动刷新；无需先query、抄写数据或逐卡模型。与artifact/模拟模式互斥。', properties: {
-                            profile: { type: 'string', enum: Object.keys(PUBLIC_DATA_PROFILES), description: 'quotes-table/quotes-metrics用tencent-quotes；crypto-metrics用kraken-ticker（1–8个pair，每请求一个pair，3–8个自动合成表格，宜layout:wide）；price-volume用kraken-candles或tencent-history；candlestick仅tencent-history日线；news用sina-news且panel.type=news；ecb-usd-cny用panel.type=chart，省略requests即取最近30个公布日并每日刷新，journal-latest 或 journal-year 用 reports 和单项 crossref（issn、limit，归档才加 year）；ecb-cny-summary 用 kpi；index-monthly、world-bank 系列按视图用 chart 或 table；crypto-activity 用 chart。应显式提供；仅单个腾讯报价请求且明确声明table类型、market.table或key/label列结构时，缺键可由宿主推导quotes-table。模糊或冲突的显示意图仍报错，显式配置不被覆盖。' },
+                            profile: { type: 'string', enum: Object.keys(PUBLIC_DATA_PROFILES), description: 'github-repositories、npm-downloads、usgs-earthquakes、met-hourly 均用 market，分别接 github-repo、npm-downloads、usgs-earthquakes、met-weather。原表、筛选和分析在同一组件，按 intervalMinutes 更新。quotes-table/quotes-metrics用tencent-quotes；crypto-metrics用kraken-ticker（1–8个pair，每请求一个pair，3–8个自动合成表格，宜layout:wide）；price-volume用kraken-candles或tencent-history；candlestick仅tencent-history日线；news用sina-news且panel.type=news；ecb-usd-cny用panel.type=chart，省略requests即取最近30个公布日并每日刷新，journal-latest 或 journal-year 用 reports 和单项 crossref（issn、limit，归档才加 year）；ecb-cny-summary 用 kpi；index-monthly、world-bank 系列按视图用 chart 或 table；crypto-activity 用 chart。应显式提供；仅单个腾讯报价请求且明确声明table类型、market.table或key/label列结构时，缺键可由宿主推导quotes-table。模糊或冲突的显示意图仍报错，显式配置不被覆盖。' },
                             intervalMinutes: { type: 'number', description: '历史保持0。ECB、期刊、GitHub、npm 默认每天，MET 逐小时，USGS 半小时，报价每分钟。0 仅手动，遵从用户频率。' },
                             locations: {type:'array',items:{type:'string'},description:'仅 met-hourly，地点名按请求中的坐标顺序逐一对应。'},
                             timeZone: {type:'string',enum:['UTC','Asia/Shanghai'],description:'仅 met-hourly 和 usgs-earthquakes。'},
