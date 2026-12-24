@@ -344,9 +344,10 @@ export class CommandVoice {
       return
     }
     if (!this.bytes) {
-      // Reserve enough of the remote silence budget for the next local
-      // prefix. Refresh at most once on actual speech, never on a timer.
-      if (pcm && !last) this.discardAgedSpare(1500)
+      // Slow local prefixes can take just over three seconds to qualify.
+      // Replace the silent spare only at speech onset while connections
+      // are allowed. No idle renewal, audio or change to the intent gate.
+      if (pcm && !last && this.spare && this.canConnect()) this.discardAgedSpare(3400)
       this.prepare()
       if (pcm && !last) this.spare?.reserveForSpeech()
       if ((this.reader?.ready || this.reader?.loadingModel) && !this.proof) {

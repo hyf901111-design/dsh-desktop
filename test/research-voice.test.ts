@@ -2855,6 +2855,34 @@ it('keeps the previous final in flight when just the next phrase is incomplete',
   await vi.waitFor(() => expect(f.run.mock.calls.map(([words]) => words)).toEqual(['打开表格','打开插件']))
 })
 
+it('reserves a full slow prefix on real speech, keeping recent spares and buffered audio private',async()=>{
+  for(const [age,reopen] of [[1050,false],[1850,true],[2800,true]] as const){
+    const f=commandCapture()
+    const clock=vi.spyOn(Date,'now')
+    try {
+      f.emit({type:'state',state:'listening'})
+      await vi.waitFor(()=>expect(f.turns).toHaveLength(1))
+      await Promise.resolve()
+      const origin=Date.now()
+      clock.mockReturnValue(origin+age)
+      f.emit({type:'level',level:.5})
+      expect(f.turns).toHaveLength(1)
+      startPhrase(f,'嗯')
+      await Promise.resolve()
+      const count=reopen?2:1
+      expect(f.turns).toHaveLength(count)
+      expect(f.turns[0]!.signal.aborted).toBe(reopen)
+      clock.mockReturnValue(origin+age+3240)
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
+      expect(f.turns.every(t=>!t.frames.length)).toBe(true)
+      f.emit({type:'partial',text:'帮我打开笔记'})
+      await vi.waitFor(()=>expect(f.turns[count-1]!.frames.map(v=>v[0])).toEqual([1,2]))
+      expect(f.turns).toHaveLength(count)
+      expect(f.run).not.toHaveBeenCalled()
+    } finally { clock.mockRestore(); f.panel.dispose() }
+  }
+})
+
 it('replaces a long-reserved idle socket once before sending the first approved frame', async()=>{
   const f=commandCapture()
   startPhrase(f,'嗯')
