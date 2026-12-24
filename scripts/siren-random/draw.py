@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -504,7 +505,7 @@ def seal(label, cases, seed_text):
         oraclehash[:12],
         audiohash[:12],
     )
-    print("voices", {v: sum(r["speaker"] == v for r in cases) for v in voices})
+    print("voices", dict(Counter(r["speaker"] for r in cases)))
     write("seal.json", {"oracle": oraclehash, "play": audiohash, "round": label, "cases": len(cases)})
 
 
