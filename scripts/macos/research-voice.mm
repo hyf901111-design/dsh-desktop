@@ -670,26 +670,26 @@ static double ListLeadPause(NSString *words, double span, bool closedNavigation)
 }
 
 static NSUInteger SelectorLength(NSString *s) {
-  // A rolling partial may echo either edge of the tab role at the
-  // acoustic boundary (e.g. 这一栏一). Keep the normal grace in that
-  // case too. Do not remove the echo from the actual transcript.
+  // A rolling partial can echo the tab role or filter value at the
+  // acoustic boundary. Only discount this in the speaking-rate estimate.
   static NSRegularExpression *const single = [NSRegularExpression regularExpressionWithPattern:
       @"^(?:[你您]?(?:能不能|可不可以|能否))?(?:请你?|麻烦你?|给我|帮我|替我|劳驾|顺手|帮忙|现在|先|再|接着|然后){0,4}(?:"
        "(?:点[击按]?|选择?|选中|切换?[到回])(?:一下|下)?"
        "(?:全部|已开启|已完成|已暂停|经验记忆记?|文件资料资?|应用|技能|插件|MCP)"
        "(?:的?(?:[这那]个)?(标签页?|页签|选项卡?|分类|[这那]一栏)([\\p{Han}]{1,3})?)?|"
        "(?:把|将)?(?:任务)?(?:状态|类型)(?:就|先|直接)?(?:切换?[到回成]|选[择中为]?|调整?[到成为]|改[成为到]|设(?:置)?[为成]|换成|筛选?成)"
-       "(?:已开启|已完成|已暂停|全部(?:类型)?|组件任务|全局任务)|"
+       "(已开启|已完成|已暂停|全部(?:类型)?|组件任务|全局任务)([\\p{Han}]{1,3})?|"
        "(?:把|将)[左右](?:侧边?栏|边栏)(?:收起(?:来)?|展开来?|折叠(?:起来)?|隐藏(?:起来)?|显示出来))$"
       options:NSRegularExpressionCaseInsensitive error:nil];
   NSTextCheckingResult *match = [single firstMatchInString:s options:0 range:NSMakeRange(0,s.length)];
   if (!match) return 0;
-  NSRange repeat = [match rangeAtIndex:2];
+  const NSUInteger noun = [match rangeAtIndex:3].length ? 3 : 1;
+  NSRange repeat = [match rangeAtIndex:noun + 1];
   if (!repeat.length) return s.length;
   // Count a repeated fragment only once in the rate estimate. A
   // different word or a terminal particle ends this special case.
-  NSString *role = [s substringWithRange:[match rangeAtIndex:1]];
-  return [role containsString:[s substringWithRange:repeat]] ? s.length - repeat.length : 0;
+  NSString *label = [s substringWithRange:[match rangeAtIndex:noun]];
+  return [label containsString:[s substringWithRange:repeat]] ? s.length - repeat.length : 0;
 }
 
 // A standalone tab choice, a single task filter or “把…收起来” can
