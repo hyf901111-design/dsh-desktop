@@ -183,8 +183,9 @@ export function installChartComparison(spec,svg,seriesNames,unit,focusRow,curren
   // An annual matrix of pairwise differences is usually too dense as a
   // cluster of small bars. Keep the original chart directly accessible.
   show(delta && rows*columns>=18)
-  return () => {
+  return align => {
     if(!active)return false
+    if(align===true)position(currentRow(),column,true)
     const top=map.getBoundingClientRect().top
     const size=Math.max(158,Math.min(320,window.innerHeight-top-89))+'px'
     if(map.style.maxHeight!==size){

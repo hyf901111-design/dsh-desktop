@@ -1,5 +1,6 @@
 import { compositionData, compositionStats, pairDifference, observationBins } from './composition-data.js'
 import { drawObservation, observationStyle } from './observation-view.js'
+import { readingPerspectives } from './composition-perspectives.js'
 import { columnPlan, columnStyle, drawColumns, editColumns } from './column-view.js'
 import { cleanComposition } from './workbench-composition.js'
 import { cleanRules, conditionSpace } from './condition-data.js'
@@ -47,8 +48,29 @@ header{gap:7px 12px;padding-bottom:10px;justify-content:space-between;font-size:
 .switches{margin-inline-start:auto;gap:2px}
 .perspectives{display:flex;gap:4px;align-items:center;font-size:12px;border-bottom:1px solid var(--rule);padding-bottom:5px}
 .perspectives button[aria-pressed=true]{color:var(--primary);font-weight:610}
-.mode{color:var(--muted);min-height:26px}
-.mode[aria-pressed=true]{color:var(--sherlock-text);font-weight:610;background:var(--soft)}
+.switches{gap:1px 4px;align-items:center;max-width:100%}
+.switches .mode{border-radius:0;border-bottom:2px solid transparent;white-space:nowrap;line-height:20px;padding:3px 6px;color:var(--muted)}
+.switches .mode[aria-pressed=true]{background:transparent;color:var(--sherlock-text);border-color:var(--primary);font-weight:630}
+.switches .mode:hover{color:var(--primary)}
+.switches .link{display:inline-flex;align-items:center;gap:4px;color:var(--sherlock-text);margin-left:3px;border-radius:5px}
+.switches .link[aria-expanded=true]{background:var(--wash)}
+.switches .link svg{width:15px;height:15px;flex:none;color:var(--muted)}
+.switches .link[aria-expanded=true] svg{color:var(--primary)}
+@container reading (max-width:548px){
+ header{gap:4px;padding-bottom:8px}
+ .switches{margin-inline-start:0;order:-1;width:100%;gap:0 2px}
+ .switches .mode{padding-inline:4px}
+ .switches .link{margin-left:auto}
+ .controls{gap:4px}
+}
+@container reading (max-width:404px){
+ .switches .link[aria-expanded=false] span{display:none}
+ .switches .mode{padding-inline:3px}
+ .switches .link{padding:4px 3px}
+}
+@container reading (max-width:310px){
+ .switches .mode,.switches .link{font-size:11px}
+}
 .square{display:grid;place-items:center;width:26px;height:26px;font-size:16px;padding:0;line-height:1}
 .dates .square{font-size:20px}
 .link,.inline{color:var(--sherlock-link,var(--primary));font-size:12px;padding:4px}
@@ -83,7 +105,7 @@ header{gap:7px 12px;padding-bottom:10px;justify-content:space-between;font-size:
 .row:is(button){border-inline-start:2px solid transparent}
 .row[aria-pressed=true]{border-inline-start-color:var(--ink)}
 .name{display:flex;gap:8px;align-items:baseline}
-.ordinal{font:11px/1.5 var(--sherlock-font-mono,monospace);color:var(--muted)}
+.ordinal{white-space:nowrap;flex:none;font:11px/1.5 var(--sherlock-font-mono,monospace);color:var(--muted)}
 .narrow{display:none}
 .track{position:relative;display:block;height:2px;background:var(--rule);margin-inline:5px}
 .bar .track{height:9px;margin-inline:0;background:var(--soft)}
@@ -93,6 +115,7 @@ header{gap:7px 12px;padding-bottom:10px;justify-content:space-between;font-size:
 .track>.start{background:var(--paper);border:1.5px solid var(--ink)}
 .row>:is(.spark,.span,.bar){align-self:center}
 .mini{display:block;height:30px;width:100%}
+.analysis>.band:first-child .record-list:has(>.row:last-child:nth-child(-n+4)) .mini{height:clamp(40px,10cqi,66px)}
 @container (max-width:390px){
  .record-list{display:block}
  .row{display:flex;flex-wrap:wrap;gap:3px 4px;padding:7px 4px}
@@ -198,6 +221,7 @@ ${conditionStyle}
 ${dateBrushStyle}
 /* document */
 @layer ework-workbench.ework-workbench{
+ body[data-reading-mounted][data-reading-integrated] figure .comparison-switch{display:none!important}
  body[data-reading-mounted]:is([data-chart-template],[data-reading-active]){display:flex!important;flex-direction:column!important;height:auto!important;overflow:auto!important}
  body[data-reading-mounted]>[data-reading-composition]{display:block!important;flex:none!important;order:-12!important;min-width:0;width:100%!important;max-width:100%!important}
  body[data-reading-mounted][data-reading-active]>:is(figure,.chart-readout,.market-table-wrap,.terminal-table-toolbar,.terminal-table-pagination,.terminal-table-readout,[data-row-reader],.table-wrap){display:none!important}
@@ -207,7 +231,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -316,7 +340,12 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   }).map(t=>normalized&&t.includes(': ')?t.split(' ').filter(f=>f!=='change').join(' '):t).join(' | ')).filter(Boolean)
   return result.length?result:base
  }
- const defaults=suggest()
+ const plan=perspectives(suggest(),available,initial)
+ const defaults=plan[0].rows
+ let layout=defaults,angle='analysis',grid=false
+ // An alternate view is a temporary way to inspect the same reading;
+ // switching to it does not overwrite a custom arrangement.
+ const choices=()=>layout===defaults?plan:perspectives(layout,available,initial,true)
  let rows=defaults,active=firstMetric,current=clock?0:initial.ticks.length-1,person=0,peer=1,axis=active?0:1
  let ascending=false,expanded=false
  const tableView=()=>rows.flatMap(line=>line.split(' | ')).find(word=>kind(word)==='matrix')
@@ -334,7 +363,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const adjustSort=()=>{
   const list=visibleColumns()
   if(list.length&&!list.some(c=>c.m===measures[active]))sortBy(list[0].m)
-  if(!list.length)ascending=false
+  if(!list.length&&!available.includes('matrix'))ascending=false
  }
  adjustSort()
  // A one-series trace and a two-series difference are independent tasks.
@@ -431,14 +460,18 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(sliced())state.span=[stamps[from],stamps[to]]
   if(clipped!==undefined)state.anchor=stamps[clipped]
   if(d.column&&measures.some(m=>m!==d&&m.name===d.name))state.col=d.column
-  if(rows.some(line=>line.includes('scatter')))state.x=measures[axis]?.name
-  if(rows.some(line=>line.includes('pair')))state.p=identity(d.series[peer])
+  if(angle!=='analysis')state.angle=angle
+  if(nativeChart())state.grid=grid
+  // Preserve the peer and comparison axis while inspecting the same
+  // object in a different view. Never convert an absent item into a key.
+  if(available.includes('scatter'))state.x=measures[axis]?.name
+  if(available.includes('pair')&&d.series[peer])state.p=identity(d.series[peer])
   if(follow)state.follow=true
-  if(ascending&&tableView())state.asc=true
+  if(ascending&&available.includes('matrix'))state.asc=true
   if(expanded&&tableView())state.open=true
-  if(byTask()&&pairFirst!==defaultPair)state.pair=pairFirst
-  if(rows.join(';')!==defaults.join(';'))state.r=rows
-  if(filter.rules&&rows.some(line=>line.split(' | ').includes('where')))state.q=filter.rules
+  if(alternate&&pairFirst!==defaultPair)state.pair=pairFirst
+  if(layout!==defaults)state.r=layout
+  if(filter.rules&&(defaultsFilter||[...layout,...rows].some(line=>line.split(' | ').includes('where'))))state.q=filter.rules
   node.setAttribute('data-workbench-chart-view',JSON.stringify(state))
  }
  function record(){
@@ -496,9 +529,17 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    continuous=finite(v)
   })
   vec(graph,'path',stroke({d:line.join(' '),'stroke-linejoin':'round'}))
-  for(const j of singles)vec(graph,'circle',{cx:x(j),cy:y(r.values[j]),r:2,fill:'var(--ink)'})
+  // Non-scaling round caps keep the markers circular when the available
+  // width changes independently of the sparkline's height.
+  const dot=(j,value,size,color)=>vec(graph,'path',stroke({
+   d:'M'+x(j)+' '+y(value)+'h0','stroke-linecap':'round','stroke-width':size,stroke:color
+  }))
+  for(const j of singles)dot(j,r.values[j],4,'var(--ink)')
   vec(graph,'line',stroke({x1:x(current),x2:x(current),y1:0,y2:h,'stroke-width':1,stroke:'var(--muted)','stroke-dasharray':'3 3'}))
-  if(finite(r.level))vec(graph,'circle',{cx:x(current),cy:y(r.level),r:large?4:2.8,fill:'var(--ink)',stroke:'var(--paper)','stroke-width':1.5})
+  if(finite(r.level)){
+   dot(current,r.level,large?10:7,'var(--paper)')
+   dot(current,r.level,large?7:5,'var(--ink)')
+  }
   if(large){
    const point=e=>{
     const box=graph.getBoundingClientRect()
@@ -862,7 +903,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  function revise(next){
   const valid=clean(next)
   if(!valid)return
-  rows=fit(valid)
+  layout=next===defaults?defaults:fit(valid)
+  angle='analysis'
+  rows=layout
   if(!rows.some(line=>line.split(' | ').includes('where')))filter.draft=undefined
   expanded=false
   adjustSort()
@@ -941,19 +984,83 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    },'add-'+key)
   }
  }
- function toolbar(d){
-  const toggle=(mode,key,label)=>{
-   const b=btn(toggles,'mode',label,()=>{original=mode;editing=false;paint();record()},key)
-   b.setAttribute('aria-pressed',String(original===mode))
+ function nativeChart(){
+  const modes=chart&&document.querySelector('figure .comparison-switch')
+  return modes&&modes.querySelectorAll('button').length===2?modes:null
+ }
+ // Cross the original chart boundary by observed label, never by the
+ // offset of a brushed slice. A date explicitly chosen in the full chart
+ // can leave that slice. Silent re-renders must not discard it.
+ const sharedDate=chart&&temporal&&Array.isArray(data.labels)&&stamps.length===data.labels.length&&
+  new Set(stamps).size===stamps.length&&stamps.every((t,i)=>t===data.labels[i])
+ const sendDate=()=>{
+  if(sharedDate&&original)document.querySelector('svg.template-chart')?.dispatchEvent(
+   new CustomEvent('sherlock-reading-date',{detail:selected().ticks[current]}))
+ }
+ const acceptDate=e=>{
+  if(!sharedDate||!original||e.target!==document.querySelector('svg.template-chart'))return
+  const pos=stamps.indexOf(e.detail)
+  if(pos<0||pos===from+current)return
+  if(pos<from||pos>to){
+   if(!setWindow(0,last))return
+   moved='在全期图中选中了区间外的日期，已显示全部时段。'
   }
-  toggle(false,'analysis',temporal?'研读':'比较')
-  toggle(true,'original',(chart?'原图':'原表')+(sliced()?' · 全期':''))
-  const edit=btn(toggles,'link',editing?'完成':'编排',()=>{
+  current=pos-from
+  clipped=undefined
+  save()
+ }
+ function syncMode(){
+  const native=nativeChart()
+  if(!native)return
+  const option=native.querySelectorAll('button')[grid?1:0]
+  if(option&&option.getAttribute('aria-pressed')!=='true')option.click()
+ }
+ function switchReading(id){
+  editing=false
+  if(id==='original'||id==='original-matrix'){
+   original=true
+   grid=id==='original-matrix'
+   sendDate()
+   syncMode()
+  }else{
+   original=false
+   const choice=choices().find(item=>item.id===id)
+   angle=choice?.id||'analysis'
+   rows=choice?.rows||layout
+   adjustSort()
+  }
+  paint()
+  record()
+ }
+ function toolbar(d){
+  const native=nativeChart()
+  // Preserve the original comparison implementation and its keyboard
+  // navigation. Give it a single, shared set of mode controls.
+  document.body.toggleAttribute('data-reading-integrated',!!native)
+  if(native)grid=native.querySelector('button:last-child')?.getAttribute('aria-pressed')==='true'
+  const options=choices()
+  const originalViews=[{id:'original',label:chart?(native?'图表':'原图'):'原表'}]
+  if(native)originalViews.push({id:'original-matrix',label:'矩阵'})
+  const list=model.reading.first==='original'?[...originalViews,...options]:[...options,...originalViews]
+  const currentKey=original?native&&grid?'original-matrix':'original':angle
+  toggles.setAttribute('role','group')
+  toggles.setAttribute('aria-label','查看方式')
+  for(const item of list){
+   const suffix=sliced()&&item.id.startsWith('original')?' · 全期':''
+   const b=btn(toggles,'mode',item.label+suffix,()=>switchReading(item.id),item.id)
+   b.setAttribute('aria-pressed',String(currentKey===item.id))
+  }
+  const edit=btn(toggles,'link','',()=>{
    editing=!editing
    original=false
    paint()
    record()
   },'edit')
+  const icon=vec(edit,'svg',{viewBox:'0 0 18 18','aria-hidden':'true',fill:'none',stroke:'currentColor','stroke-width':1.6,'stroke-linecap':'round'})
+  vec(icon,'path',{d:editing?'M3 9l4 4 8-9':'M2 5h4m4 0h6M2 13h7m4 0h3M7 3v4m5 4v4'})
+  const description=editing?'完成':'调整视图'
+  el(edit,'span','',description)
+  named(edit,editing?'完成调整':'调整视图、列和排列顺序')
   edit.setAttribute('aria-expanded',String(editing))
   if(original)return
   if(tableView()){
@@ -1067,7 +1174,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const target=key.startsWith('heat-')?'heat-'+person+'-'+current:key.startsWith('bridge-')?'bridge-'+current:key
    const next=[...root.querySelectorAll('[data-key]')].find(a=>a.dataset.key===target&&!a.disabled)
    if(next)next.focus({preventScroll:true})
-   else (editing?toggles.lastElementChild:original?toggles.children[1]:controls.querySelector('select')||toggles.firstElementChild)?.focus({preventScroll:true})
+   else (editing?toggles.lastElementChild:original?toggles.querySelector('[aria-pressed=true]'):controls.querySelector('select')||toggles.firstElementChild)?.focus({preventScroll:true})
    root.querySelectorAll(scrollers).forEach((el,i)=>{
     if(oldScroll[i]){el.scrollLeft=oldScroll[i][0];el.scrollTop=oldScroll[i][1]}
    })
@@ -1080,7 +1187,11 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   moved=''
   restoreWindow(state)
   active=Math.max(0,measures.findIndex(m=>m.name===state.m&&(state.col===undefined||m.column===state.col)))
-  rows=fit(clean(state.r)||defaults)
+  const custom=clean(state.r)
+  layout=custom?fit(custom):defaults
+  const choice=choices().find(item=>item.id===state.angle)
+  angle=choice?.id||'analysis'
+  rows=choice?.rows||layout
   filter.rules=cleanRules(state.q)??defaultsFilter
   filter.draft=undefined
   ascending=state.asc===true
@@ -1101,8 +1212,13 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   axis=measures.findIndex(m=>m.name===state.x)
   if(axis===active||axis<0)axis=active?0:1
   if(peer<0||peer===person)peer=person?0:1
-  pairFirst=byTask()&&typeof state.pair==='boolean'?state.pair:defaultPair
+  pairFirst=alternate&&typeof state.pair==='boolean'?state.pair:defaultPair
   original=state.o
+  if(typeof state.grid==='boolean'){
+   grid=state.grid
+   syncMode()
+  }
+  sendDate()
   editing=false
   paint()
   save()
@@ -1114,6 +1230,16 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   sheet.setAttribute('data-composition-shell','')
   document.body.append(node)
   document.body.setAttribute('data-reading-mounted','')
+  if(sharedDate){
+   document.addEventListener('sherlock-chart-date',acceptDate)
+   window.addEventListener('pagehide',()=>document.removeEventListener('sherlock-chart-date',acceptDate),{once:true})
+  }
+  const integrate=()=>{
+   if(nativeChart()&&!document.body.hasAttribute('data-reading-integrated')) {paint();save()}
+   sendDate()
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',integrate,{once:true})
+  else queueMicrotask(integrate)
  }catch{
   node.remove()
   document.body.removeAttribute('data-reading-active')
@@ -1125,7 +1251,7 @@ export const COMPOSITION_RUNTIME=[
  compositionData.toString(),',',compositionStats.toString(),',',pairDifference.toString(),',',cleanComposition.toString(),
  ',',JSON.stringify(css),',',observationBins.toString(),',',drawObservation.toString(),',',
  columnPlan.toString(),',',drawColumns.toString(),',',editColumns.toString(),',',
- cleanRules.toString(),',',conditionSpace.toString(),',',drawCondition.toString(),',',dateWindow.toString(),',',drawDateBrush.toString(),')</script>'
+ cleanRules.toString(),',',conditionSpace.toString(),',',drawCondition.toString(),',',dateWindow.toString(),',',drawDateBrush.toString(),',',readingPerspectives.toString(),')</script>'
 ].join('')
 
 export function enhanceComposition(html) {

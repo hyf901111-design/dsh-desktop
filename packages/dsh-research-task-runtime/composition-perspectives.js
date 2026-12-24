@@ -1,0 +1,82 @@
+// Additional views are actions on the same observations, not additional
+// panels. A reader's saved arrangement always occupies the first position.
+// Keep an explicit multi-part composition (including a requested pair or
+// heat map next to its ranking) intact. Only split a stack of competing
+// full-size views when each answers a different question on the same axes.
+export function readingPerspectives(rows,available,d,authored=false){
+ const clock=d.clock,temporal=d.ticks.length>1
+ const multi=d.series.length>1
+ const year=temporal&&d.ticks.every(t=>/^\d{4}$/u.test(t))
+ const geo=d.record?.eventTime!==undefined
+ const cols=rows.flatMap(s=>s.split(' | '))
+ const kind=word=>word.split(':')[0]
+ const found=cols.map(kind)
+ const common=found.includes('inspect')?' | inspect':''
+ const names={
+  where:temporal?clock?'匹配时段':year?'符合年份':'符合日期':geo?'符合条件':'筛选结果',
+  series:temporal?'逐项走势':'逐项查看',rank:temporal?clock?'时刻排名':'当期排名':'排名',
+  trace:clock?'逐时对照':year?'年度走势':'走势对照',turn:'高低点',focus:'单项走势',
+  heat:clock?'逐时色阶':year?'逐年色阶':'时间色阶',pair:clock?'地点差值':year?'逐年差距':'两项差值',
+  matrix:geo?'事件对照':d.record?'指标对照':'逐列比较',inspect:geo?'事件详情':'逐项详情',
+  offset:'与参照相比',scatter:'指标关系',bins:geo?'事件分布':'区间分布',slope:'首末变化',
+  lead:'最高值',low:'最低值',shift:'首末变化',gap:'高低差'
+ }
+ const caption=parts=>{
+  if(parts.includes('turn')&&parts.includes('focus'))return '走势与极值'
+  if(parts.includes('pair')&&parts.includes('focus'))return '走势与差值'
+  const primary=parts.find(v=>!['lead','low','gap','shift','inspect'].includes(v))||parts[0]
+  return names[primary]??'分析'
+ }
+ let base=rows
+ const choices=[]
+ const add=(id,lines,label)=>{
+  const kinds=lines.flatMap(s=>s.split(' | ').map(kind))
+  if(kinds.some(k=>!available.includes(k))||choices.some(v=>v.id===id||v.label===label))return
+  choices.push({id,rows:lines,label:label||caption(kinds)})
+ }
+ if(!authored&&!found.includes('where')){
+  if(clock&&found.includes('trace')&&found.length>2)base=['trace']
+  // When observations share an origin and a unit, show them on a
+  // common axis first. Tiny independent scales exaggerate small changes.
+  if(temporal&&!clock&&multi&&d.series.length<=4&&cols.length===1&&
+     found.includes('series')&&cols[0].includes('spark')&&d.series.every(r=>r.values[0]===0))
+   base=['trace']
+  if(!temporal&&found.includes('offset')&&found.includes('rank')&&found.length===2)base=['offset']
+  if(!temporal&&common&&found.includes('matrix')&&found.length===2)
+   base=[cols.find(t=>kind(t)==='matrix')+common]
+  if(geo&&common&&found.includes('bins')&&found.includes('scatter')&&found.length===3)
+   base=['inspect | bins']
+ }
+ const included=base.flatMap(line=>line.split(' | ').map(kind))
+ add('analysis',base,authored?'我的布局':caption(included))
+ const suggest=(word,content=word,label=names[word])=>{
+  if(!included.includes(word)&&choices.length<4)add('angle-'+word,[content],label)
+ }
+ // Reuse the planner's own column order and encodings on a separated view.
+ for(const col of cols){
+  const op=kind(col)
+  if(!included.includes(op))suggest(op,op==='scatter'?col+common:col)
+ }
+ if(temporal){
+  if(clock){
+   suggest('trace')
+   if(multi)suggest('pair')
+   suggest('turn')
+  }else if(multi){
+   if(!included.includes('pair'))suggest('pair')
+   if(included.includes('pair')||included.includes('where'))suggest('trace')
+   else suggest('slope')
+  }else if(included.includes('where'))add('angle-turn',['focus','turn'],'走势与极值')
+ }else if(multi){
+  if(geo){
+   suggest('bins','inspect | bins')
+   suggest('scatter','scatter | inspect','震级与深度')
+  }else{
+   if(available.includes('matrix')&&!included.includes('matrix'))suggest('matrix',d.record?'matrix | inspect':'matrix')
+   if(available.includes('scatter'))suggest('scatter')
+   if(!included.includes('matrix')&&!included.includes('rank'))suggest('rank','rank: name bar value')
+   if(!included.includes('where'))suggest('offset')
+  }
+ }
+ return choices
+}

@@ -1,9 +1,22 @@
 // A row can encode independent measurements differently. Only the
 // retained column numbers and a small mark vocabulary are serializable.
+const compactColumns=`
+ .field-head>span,.field-head small{display:none}
+ .field-head{display:flex;gap:0;flex-wrap:wrap}
+ .field-head button{align-items:start;padding:4px 6px}
+ .field-row{grid-template-columns:repeat(var(--mobile),minmax(0,1fr));padding:5px 0;gap:4px 0}
+ .field-row>span{padding:2px 6px;text-align:left}
+ .field-object{grid-column:1/-1}
+ .field-short{display:block;line-height:1.3}
+ .field-value b{align-self:flex-start}
+ .field-value{gap:2px}
+ .field-meter{margin-block:3px}
+`
 export const columnStyle=`
 .matrix-slot{flex:2.5 1 min(382px,100%)}
 .column-view{display:grid;gap:5px}
 .column-scroll{max-height:max(255px,60vh);overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+.column-scroll:has(.field-row:nth-of-type(3):last-child){max-height:max(290px,70vh)}
 .field-row,.field-head{
  display:grid;grid-template-columns:minmax(78px,1.3fr) repeat(var(--count),minmax(0,1fr));align-items:stretch;
  width:100%;padding:0;gap:0;border-bottom:1px solid var(--rule);border-radius:0
@@ -15,6 +28,9 @@ export const columnStyle=`
 .field-head button small{font-size:11px;font-weight:400;color:var(--muted)}
 .field-object,.field-head>span{text-align:left}
 .field-object{font-weight:510}
+.field-object.repository{display:block;align-self:center}
+.repository>span{display:inline-block;max-width:100%;overflow-wrap:anywhere}
+.repository .hint{font-weight:400}
 .field-row[aria-pressed=true] .field-object{color:var(--primary);font-weight:630}
 .field-row[aria-expanded] .field-object{display:block;align-self:center}
 .field-row[aria-expanded] .field-object::before{
@@ -48,18 +64,8 @@ export const columnStyle=`
 .column-map select{font-size:12px}
 .column-edit{display:grid;gap:5px}
 .column-map .square{font-size:14px}
-@container (max-width:545px){
- .column-view:not(.two) .field-head>span,.column-view:not(.two) .field-head small{display:none}
- .column-view:not(.two) .field-head{display:flex;gap:0;flex-wrap:wrap}
- .column-view:not(.two) .field-head button{align-items:start;padding:4px 6px}
- .column-view:not(.two) .field-row{grid-template-columns:repeat(var(--mobile),minmax(0,1fr));padding:5px 0;gap:4px 0}
- .column-view:not(.two) .field-row>span{padding:2px 6px;text-align:left}
- .column-view:not(.two) .field-object{grid-column:1/-1}
- .column-view:not(.two) .field-short{display:block;line-height:1.3}
- .column-view:not(.two) .field-value b{align-self:flex-start}
- .column-view:not(.two) .field-value{gap:2px}
- .column-view:not(.two) .field-meter{margin-block:3px}
-}
+@container (max-width:407px){ .column-view:not(.two){${compactColumns}}}
+@container (min-width:408px) and (max-width:545px){ .column-view.many{${compactColumns}}}
 @container (max-width:288px){
  .field-head button,.field-object,.field-value,.field-head>span{padding-inline:3px;font-size:12px}
  .column-view:not(.two) .field-row{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -125,7 +131,7 @@ export function editColumns(p,all,visible,replace,{el,btn,pick,named}){
 }
 
 export function drawColumns(slot,shown,{el,btn,named,scale,choose,person,active,sort,ascending,data,inspect,expanded}){
- const group=el(slot,'div','column-view'+(shown.length===2?' two':''))
+ const group=el(slot,'div','column-view'+(shown.length===2?' two':shown.length>3?' many':''))
  group.style.setProperty('--count',String(shown.length))
  group.style.setProperty('--mobile',shown.length===4?'2':'3')
  const selected=shown.find(c=>c.m===active)??shown[0]
@@ -169,7 +175,12 @@ export function drawColumns(slot,shown,{el,btn,named,scale,choose,person,active,
  for(const i of order){
   const r=selected.m.series[i]
   const row=btn(scroll,'field-row','',()=>choose(i),'item-'+i)
-  el(row,'span','field-object',r.name)
+  const owner=data.columns[0]==='仓库'&&r.name.indexOf('/')
+  if(owner>0){
+   const name=el(row,'span','field-object repository')
+   el(name,'span','hint',r.name.slice(0,owner+1))
+   el(name,'span','',r.name.slice(owner+1))
+  }else el(row,'span','field-object',r.name)
   row.setAttribute('aria-pressed',String(i===person))
   const open=expanded&&i===person
   if(!inspect)row.setAttribute('aria-expanded',String(open))

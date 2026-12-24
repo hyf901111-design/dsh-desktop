@@ -433,7 +433,7 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
     const tabBar=document.querySelector('.component-reading-tabs:not([hidden])');
     const footerHeight=tabBar?outerHeight(tabBar):compactFooter?Math.max(0,...disclosures):disclosures.reduce((sum,h)=>sum+h,0);
     const headerHeight=svg.getBoundingClientRect().top-svg.parentElement.getBoundingClientRect().top;
-    const chrome=headerHeight+[...document.querySelectorAll('.chart-readout,figcaption')].reduce((sum,el)=>sum+outerHeight(el),0)+parseFloat(bodyStyle.paddingTop)+parseFloat(bodyStyle.paddingBottom)+footerHeight+2;
+    const chrome=headerHeight+[...document.querySelectorAll('.chart-readout,figcaption,body[data-reading-mounted]:not([data-reading-active])>[data-reading-composition]')].reduce((sum,el)=>sum+outerHeight(el),0)+parseFloat(bodyStyle.paddingTop)+parseFloat(bodyStyle.paddingBottom)+footerHeight+2;
     // The host fits the card to its open records. Use an intrinsic plot height
     // here instead of feeding the newly enlarged iframe back into the plot.
     // This also keeps the tabs in place when switching between detail panels.
@@ -444,8 +444,17 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
     const next=Math.max(0,Math.min(spec.labels.length-1,i));
     if(next===selected)return;
     selected=next;describe();
+    if(document.body.hasAttribute('data-reading-mounted'))svg.dispatchEvent(
+      new CustomEvent('sherlock-chart-date',{detail:spec.labels[selected],bubbles:true}));
   };
   const showMatrix=comparison?.(spec,svg,seriesNames,unit,select,()=>selected);
+  svg.addEventListener('sherlock-reading-date',event=>{
+    if(event.target!==svg||!document.body.hasAttribute('data-reading-mounted'))return;
+    const i=spec.labels.indexOf(event.detail);
+    if(i<0||i===selected)return;
+    selected=i;describe();
+    showMatrix?.(true);
+  });
   svg.addEventListener('pointermove',event=>{const el=event.target.closest('[data-point]');if(el)select(Number(el.dataset.point));});
   svg.addEventListener('click',event=>{const el=event.target.closest('[data-point]');if(el)select(Number(el.dataset.point));});
   svg.addEventListener('keydown',event=>{const i=['ArrowLeft','ArrowUp'].includes(event.key)?selected-1:['ArrowRight','ArrowDown'].includes(event.key)?selected+1:event.key==='Home'?0:event.key==='End'?spec.labels.length-1:null;if(i===null)return;event.preventDefault();select(i);});
