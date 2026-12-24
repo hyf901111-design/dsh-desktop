@@ -697,6 +697,10 @@ export function beginsAssignment(raw: string, surface: string) {
 }
 
 export function formCandidate(raw: string, surface?: string) {
+  if(surface==='scheduled'||surface==='integrations'){
+    const option=addressedSelection(raw)
+    if(option&&Object.hasOwn(surface==='scheduled'?tasks:integrations,option.field))return true
+  }
   return !!surface && (!!parse(raw, surface) || (surface === 'scheduled' && !!literalTaskAssignments(raw)))
 }
 
@@ -907,8 +911,41 @@ function currentSelection(raw:string) {
   return id?{field,id}:undefined
 }
 
+// Both channels have to reach the same explicit selection and ending.
+// 选项 is a noun on its own. A terminal 他 cannot identify a person.
+// Avoid “应用类别点选它”, which could be “应用类，别点选它”.
+function addressedSelection(raw:string) {
+  if(raw.length>60||/[\r\n?？]/u.test(raw))return
+  const text=raw.normalize('NFKC').replace(/ /gu,'').replace(/[。.!]$/u,'').toLowerCase()
+  const match=(role:string,name:string,literal:boolean,filter=false)=>{
+    const field=selectorField(role)
+    const id=Object.entries(interfaceFields[field]).find(([,label])=>label.toLowerCase()===name)?.[0]
+    if(!id)return
+    const key=text.replace(/,/gu,'').replace(/他$/u,'它').replace(/这儿(?=选[下项])/u,'这')
+      .replace('选项','选下').replace('塞到','筛到')
+    return {field,id,key,literal,filter}
+  }
+  const request=/^(?:我想要?|我要|让我)看到?([\p{Script=Han}a-z]{2,5})(分类|任务状态|任务类型),?(?:就|现在|直接|马上)?(?:点选|选中|点击)([它他])$/u.exec(text)
+  if(request)return match(request[2]!,request[1]!,request[3]==='它')
+  const immediate=/^((?:任务)?状态|(?:任务)?类型|分类|类别)(?:这儿?|这里|这边|那边|那里),?(?:就|直接)?(选一下|选下|选项|点一下|选中),?([\p{Script=Han}a-z]{2,5}),?(?:现在|立刻|马上)(?:就?办|就?选|就?切换)$/u.exec(text)
+  if(immediate)return match(immediate[1]!,immediate[3]!,immediate[2]!=='选项')
+  const filter=/^(?:请你?|帮我|麻烦你?)?(?:把|将)((?:任务)?状态|(?:任务)?类型)(筛到|塞到)(\p{Script=Han}{2,5}?)(?:吧|呗|就好|就行)?$/u.exec(text)
+  if(filter)return match(filter[1]!,filter[3]!,filter[2]==='筛到',true)
+}
+
+export function leadingCategorySelection(raw:string) {
+  return raw.startsWith('类别')&&addressedSelection(raw)?.field==='category'
+}
+
 export function viewForm(raw: string, local: string | undefined, surface: string) {
   if(surface==='scheduled'||surface==='integrations'){
+    const a=addressedSelection(raw),b=local?addressedSelection(local):undefined
+    if((a&&!a.filter)||(b&&!b.filter)||a?.literal===false||b?.literal===false){
+      if(!a||!b||a.key!==b.key||a.field!==b.field||a.id!==b.id||!(a.literal||b.literal)||
+         !Object.hasOwn(surface==='scheduled'?tasks:integrations,a.field))
+        throw Error('没有听清筛选项和选择动作，已保留原有筛选')
+      return {cells:[{field:a.field,id:a.id}],exact:true,report:''}
+    }
     const target=currentSelection(raw)
     const witness=local&&currentSelection(local)
     if(target||witness){

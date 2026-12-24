@@ -137,6 +137,50 @@ it('requires one verbatim task selector when speech merges 选已 into 悬疑',(
   }
 })
 
+it('distinguishes a leading 类别 from a negative 别 after a category name',()=>{
+  for(const label of Object.values(interfaceFields.category)){
+    const a='类别这边选下，'+label+'，现在办。'
+    const b='类别这边选项'+label+'现在办'
+    for(const text of [a,b])expect(interfaceVeto(text),text).toBe(false)
+    expect(viewForm(a,b,'integrations')?.cells[0]?.field).toBe('category')
+    for(const veto of ['我要看'+label+'类，别点选它','我要看到'+label+'类别直接点选它',
+      '类别这边别选'+label+'现在办','类别这边选下'+label+'现在办别动了']){
+      expect(interfaceVeto(veto),veto).toBe(true)
+      expect(()=>viewForm(a,veto,'integrations')).toThrow()
+    }
+  }
+})
+
+it('requires the whole instruction for a named selector with a delayed verb or a clipped 选下',()=>{
+  for(const [field,role,menu,surface] of [
+    ['status','状态','任务状态','scheduled'],['type','类型','任务类型','scheduled'],
+    ['category','分类','分类','integrations']
+  ] as const){
+    for(const [id,label] of Object.entries(interfaceFields[field])){
+      const pairs=[
+        ['我想看到'+label+menu+'，直接点选它。','我想看到'+label+menu+'直接点选他'],
+        [role+'这儿选下，'+label+'，现在办。',role+'这选项'+label+'现在办'],
+      ]
+      if(field!=='category')pairs.push(['把'+menu+'筛到'+label+'呗。','把'+menu+'塞到'+label+'呗'])
+      for(const [literal,alternate] of pairs as [string,string][]){
+        expect(interfaceCandidate(literal,surface),literal).toBe(true)
+        expect(interfaceCandidate(alternate,surface),alternate).toBe(true)
+        for(const [a,b] of [[literal,alternate],[alternate,literal]] as const){
+          expect(viewForm(a,b,surface)?.cells,a).toEqual([{field,id}])
+          expect(()=>viewForm(a,b,surface==='scheduled'?'integrations':'scheduled')).toThrow()
+        }
+        expect(()=>viewForm(alternate,alternate,surface)).toThrow()
+        for(const other of ['不要'+alternate,alternate+'？',alternate+'就别动了','他刚才说'+alternate,
+          alternate+'然后删除任务',alternate.replace(label,'未知'),alternate+'再搜索计划',alternate+'还是算了']){
+          let result
+          try{result=viewForm(literal,other,surface)}catch{}
+          expect(result,other).toBeFalsy()
+        }
+      }
+    }
+  }
+})
+
 it('keeps an announced selector and an explicit present choice together across internal ASR punctuation',()=>{
   for(const [field,role,surface] of [
     ['type','任务类型','scheduled'],['status','状态','scheduled'],['category','分类','integrations'],
