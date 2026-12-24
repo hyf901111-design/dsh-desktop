@@ -293,7 +293,14 @@ function planningOptions(raw){
   const note=search.id+' 可以在完整数据中筛出满足该条件的记录、修改条件和逐项核查原数。直接选它即可，省略 compose，不要另做筛选结果快照。筛选器只改变查看方式，保留请求的完整范围、更新周期和独立视图。'
   return {views:compact?[search]:views,note}
  }
+ const comparison=comparisonOnly(text,views)
+ if(comparison)return {views:[comparison],note:'所需逐日相对变化、每种货币折合人民币的原数和原始参考汇率在同一个交互组件里。只用一个 ecb-cny-comparison，type="chart"。无需目录查询、额外换算卡或表格。'}
  const trend=views.find(v=>v.id==='world-bank-trend')
+ if(trend&&views.length===2&&views.some(v=>v.id==='world-bank-table')&&!separateReadings(text)&&
+    /高[点峰]|低[点谷]|最高|最低|极[大值小]|峰值|谷底/u.test(text)&&/逐年|原数|走势|轨迹|定位/u.test(text)&&
+    !/手动|[分独单]列|[并分]排|单独|表[格头]|明细表|[额另再][外给做列]|统计|均值|平均|中位|结论|说明|摘要|原因|报告|导出|全文/u.test(text)){
+  return {views:[trend],note:'这一项历年序列可定位真实极值。一次提交一个 world-bank-trend，type="chart"，compose=["focus","turn"]。点高低点跳到对应年份，图内可查全部原数。无需先查记录、手算或再列一张表。'}
+ }
  if(trend&&/(?:一张图里|一张图上|一张图内|一张图中|合在一张|集中在一|只[做要用留]一张|一个组件里|同一张图|只做一个组件|(?:只|仅)(?:保留|要|做|放)一[张个](?:能|可以|可)?(?:切换|互动|交互|联动|操作)?的?(?:组件|图表|视图)|不要重复铺|单图)/u.test(text)&&
     !/(?:再|另|单独|额外|独立)(?:放|给|加|做|保留|一).{0,15}(?:明细|表|数据|卡)/u.test(text)){
   return {views:[trend],note:'用一个视图完成，原图自带可展开的全部原数。需要切换参照、比较差距或交叉年份时用 compose=["pair"]，不需要另列差值图或再抄原表。'}
@@ -395,8 +402,53 @@ function bindingRows(lines){
  return result.length?cleanComposition(result):[]
 }
 
-function readingPanels(args,menu,raw){
+// All daily dates, amounts and published rates are already present in
+// the comparison receipt. An additional current-value card is useful for
+// a conversion question, but duplicates the data in a time-only study.
+function comparisonOnly(text,menu){
+ const view=menu.find(v=>v.id==='ecb-cny-comparison')
+ if(!view||!menu.some(v=>v.id==='ecb-cny-conversion')||separateReadings(text))return
+ if(/最新|现在|当下|即时|刚刚|当前|今[天日]|现值|现价|折[算合]|换[算成]|等于|多少|金额|汇兑|汇差|各是|成本|报价|并[排列]|[分两双]屏|同时[看放显]|[一二三四五六七八九十1-9]\s*[个张块幅]\s*(?:指标卡|组件|卡片|图表|图|表|面板)|单[列做给]|单独|分开|[另再][做加放给有]|分别[呈显]|并且[列给]示|[左右]侧|[上下]方|独立|[分页]签|标签页|KPI|conversion|latest|\bnow\b/iu.test(text))return
+ if(!/(?:相对|较|同一|归一|百分比|涨跌幅|基准日)/u.test(text)||
+    !/(?:逐日|每日|每天|拖选|区间|按日|差距|排名|换位|同期|趋势|日期|走势|色阶|热力)/u.test(text))return
+ return view
+}
+
+// Some plans append a raw table as a direct publicData panel after
+// selecting a binding. Only remove a provably redundant, unconfigured
+// copy of its own receipt. Never change the window, units, refresh rate,
+// source parameters or the user's grouping and linkage.
+function coalesceDailyReadings(args,menu,raw){
  const {panels}=args
+ if(panels.length<2||panels.length>3||args.tabs!==undefined||args.links!==undefined||
+    args.sharedDatasets!==undefined||!overall(args.title,80))return panels
+ const view=comparisonOnly(raw,menu)
+ if(!view||panels.filter(p=>p?.binding===view.id).length!==1||
+    panels.filter(p=>p?.binding==='ecb-cny-conversion').length>1||
+    panels.filter(p=>p?.publicData!==undefined).length>1)return panels
+ const bound=view.publicData
+ for(const p of panels){
+  if(!p||!overall(p.title,80)||p.prompt!==undefined||
+     p.layout!==undefined&&!['standard','wide'].includes(p.layout)||
+     p.size!==undefined&&!['small','medium','large','wide'].includes(p.size))return panels
+  if(p.binding===view.id)continue
+  if(p.binding==='ecb-cny-conversion'&&p.compose===undefined&&
+     (p.type===undefined||p.type==='kpi')&&Object.keys(p).every(k=>basicKeys.includes(k))&&
+     /折合|最新折算|换算|期初|最新汇率/u.test(p.title))continue
+  const data=p.publicData
+  if(!['chart','table'].includes(p.type)||!/(?:原始|明细|原值|原数)/u.test(p.title)||
+     Object.keys(p).some(k=>!['title','type','publicData','layout','size'].includes(k))||
+     !data||data.profile!==view.id||Object.keys(data).some(k=>!['profile','window','amounts','intervalMinutes'].includes(k))||
+     (data.window===undefined?'1m':data.window)!==bound.window||data.intervalMinutes!==undefined&&data.intervalMinutes!==1440)return panels
+  // A bare table is shorthand for the bound chart's own raw rows.
+  // A second chart must have the very same explicit amounts.
+  if((p.type!=='table'||data.amounts!==undefined)&&!isDeepStrictEqual(bound.amounts,data.amounts))return panels
+ }
+ return panels.filter(p=>p.binding===view.id)
+}
+
+function readingPanels(args,menu,raw){
+ const panels=coalesceDailyReadings(args,menu,raw)
  const id=panels[0]?.binding
  const folded=panels.length>1
  if(!id||!interactiveSources.has(id)||!menu.some(v=>v.id===id&&v.publicData?.profile===id)||

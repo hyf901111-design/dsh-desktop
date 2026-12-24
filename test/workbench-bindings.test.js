@@ -5,6 +5,7 @@ import { cleanRules } from '../packages/dsh-research-task-runtime/condition-data
 import { namedEconomies } from '../packages/dsh-research-task-runtime/workbench-economies.js'
 import { registerWorkbench } from '../packages/dsh-research-task-runtime/workbench.js'
 import { PUBLIC_DATA_PROFILES } from '../packages/dsh-research-task-runtime/workbench-data-profiles.js'
+import { validatePublicDataPanel } from '../packages/dsh-research-task-runtime/workbench-public-data.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -270,6 +271,47 @@ it('keeps the amount, currency and natural-day period of ECB conversions explici
    '100 日元换美元','100日元和100卢布','100日元和100港币，近一个月的记录',
    '人民币换100日元','100欧元和100美元的实时价格'])
    expect(ids('按欧洲央行最近两周参考价算'+text+'能换多少人民币')).toEqual([])
+})
+
+it('offers one daily study with its own raw rows and removes only an equivalent unlinked copy',()=>{
+ const raw='按欧洲央行参考汇率追踪最近一个月的美元、英镑、欧元兑人民币，逐日看相对起点的涨跌幅、排名和原始汇率。每天更新。'
+ const binding='ecb-cny-comparison'
+ const {views,note}=planningBindings(raw)
+ expect(views.map(v=>v.id)).toEqual([binding])
+ expect(note).toContain('原始参考汇率')
+ const first={type:'chart',binding,title:'美元、英镑、欧元同起点变化与每日排名',compose:['heat','rank: name value bar']}
+ const amounts=views[0].publicData.amounts
+ const conversion={type:'kpi',binding:'ecb-cny-conversion',title:'最新折算和期初差异'}
+ const daily={profile:binding,window:'1m',intervalMinutes:1440}
+ const copy={type:'table',title:'逐日原始汇率',publicData:daily}
+ const run=(extra={},input=raw,part=copy)=>expandWorkbenchBindings({title:'逐日汇率追踪',panels:[first,conversion,part],...extra},input).panels
+ for(const part of [copy,{...copy,type:'chart',publicData:{...daily,amounts}}]){
+  expect(run({},raw,part)).toEqual([expect.objectContaining({title:first.title,compose:first.compose,publicData:{profile:binding,window:'1m',amounts}})])
+ }
+ for(const end of ['请分开两张卡','另外还要看现在折合多少人民币','原表单独放','再放最新汇率','并排对比','需要一个指标卡']){
+  expect(planningBindings(raw+end).views).toHaveLength(2)
+  expect(run({},raw+end)).toHaveLength(3)
+ }
+ for(const fields of [{tabs:[]},{links:[]},{sharedDatasets:[]}])expect(run(fields)).toHaveLength(3)
+ for(const data of [{amounts:amounts.slice(1)},{window:'7d'},{intervalMinutes:0},{requests:[]},{other:'unsupported'}])
+  expect(run({},raw,{...copy,publicData:{...daily,...data}})).toHaveLength(3)
+ for(const more of [{compose:['slope']},{prompt:'独立口径'},{type:'chart'},{content:{}}])
+  expect(run({},raw,{...copy,...more})).toHaveLength(3)
+})
+
+it('locates high and low years in one published series unless a standalone table is required',()=>{
+ const raw='世界银行 CPI 年通胀率，找日本 1995 到 2024 年通胀的低点和高点。直接定位到对应年份，留一个能逐年看的走势和原数。'
+ const {views,note}=planningBindings(raw)
+ expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+ expect(note).toContain('turn')
+ for(const end of ['单独再给一张表','另附明细表','求平均值并说明','分成两张卡'])expect(planningBindings(raw+end).views).toHaveLength(2)
+})
+
+it('tells the planner the supported type and fields without echoing arbitrary values',()=>{
+ const profile='ecb-cny-comparison'
+ expect(()=>validatePublicDataPanel({profile},'table')).toThrow(/type="chart".*原始汇率/u)
+ expect(()=>validatePublicDataPanel({profile,dimensions:[]},'chart')).toThrow(/publicData\.dimensions/u)
+ expect(()=>validatePublicDataPanel({profile,'<script>':42},'chart')).toThrow(/不支持额外字段/u)
 })
 
 it('retains an explicitly fixed anchor when brushing a rolling reference period',()=>{

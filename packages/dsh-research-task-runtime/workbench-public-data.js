@@ -30,7 +30,16 @@ export function validatePublicDataPanel(value, type, { strictParameters = false 
   }
   const profile = object(value) && typeof value.profile==='string' && Object.hasOwn(PUBLIC_DATA_PROFILES,value.profile) && PUBLIC_DATA_PROFILES[value.profile]
   if (profile?.measurement && profile.type===type) return measurementPanel(value)
-  if (!profile || profile.type !== type || Object.keys(value).some(k => !['profile', 'requests', 'intervalMinutes', 'layoutProfile'].includes(k) && !(profile.ecbView && (k==='window'||k==='amounts')))) throw Error('免费源组件类型或参数无效')
+  if (!profile) throw Error('免费源组件类型或参数无效。请使用工具中列出的 publicData.profile，无法覆盖所需口径时请保留原需求改用普通面板取数。')
+  if (profile.type !== type) {
+    const hint=profile.ecbView==='comparison'?'图内已带逐日原始汇率，同一数据无需另外创建表格。':''
+    throw Error(`publicData.profile="${value.profile}" 对应面板 type="${profile.type}"。${hint}请保留原币种或对象、时段及更新周期，重新提交完整规划。`)
+  }
+  const invalid = Object.keys(value).filter(k => !['profile', 'requests', 'intervalMinutes', 'layoutProfile'].includes(k) && !(profile.ecbView && (k==='window'||k==='amounts')))
+  if (invalid.length) {
+    const fields=invalid.filter(k=>/^[a-z][a-zA-Z0-9_]{0,35}$/u.test(k)).slice(0,4)
+    throw Error(`publicData.profile="${value.profile}" 不支持${fields.length?' publicData.'+fields.join('、publicData.'):'额外字段'}。请按该来源的参数重填，保持用户指定的数据范围和更新周期。`)
+  }
   if (value.layoutProfile !== undefined && (value.layoutProfile !== 'openterminal' || !['quotes-table', 'price-volume', 'news'].includes(value.profile))) throw Error(`publicData.layoutProfile 不支持 ${value.profile}；仅 quotes-table、price-volume、news 可设 openterminal。保留 profile、原请求和 panel.layout，只移除此不兼容的 layoutProfile，不改数据范围。`)
   const ecb = value.profile === 'ecb-usd-cny' || !!profile.ecbView
   const window = profile.ecbView ? (value.window===undefined?'1m':value.window) : undefined
