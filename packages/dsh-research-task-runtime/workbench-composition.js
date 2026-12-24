@@ -82,7 +82,7 @@ export function readingGuidance(views){
  const id=views.length===1?views[0].publicData?.profile:''
  const forecast=id==='met-hourly'?hourlyFieldsOf(views[0].publicData).map(k=>forecastFields[k].name).join('、'):''
  const help={
-  'github-repositories':'按 Stars、Forks 或开放项切换。rank: name bar value context 按值排列并展示推送与许可，inspect 查看选中仓库、简介和原链接，并列指标可用 matrix 或 matrix: 1=bar 2=dot 6=value（Stars、Forks、开放项），各列可排序。scatter 看数值关系，offset 比参照差额。',
+  'github-repositories':'按 Stars、Forks 或开放项切换。rank: name bar value context 按值排列并展示推送与许可，inspect 查看选中仓库、简介和原链接，并列指标可用 matrix 或 matrix: 1=bar 2=dot 6=value（Stars、Forks、开放项），各列可排序。age 按最后推送时间从早到晚排列，age: recent 最新在前，order 查看两项指标是否同序、定位反例，scatter 看数值关系，offset 比参照差额。',
   'usgs-earthquakes':'map 震中分布、时间轴与可点选的详情，inspect 选中事件查看位置、时刻与原始链接，bins 点区间查看其中的记录，scatter 关联震级与深度。震级和深度可切换。只有一次窗口，不编造走势。',
   'npm-downloads':'同一窗口的下载次数，offset 点选参照并看逐项精确差额，rank: name bar value 从高到低排列。单个包用 inspect。仅按要求选一种视角。',
   'met-hourly':'trace 以一个光标查看同一时刻所有地点的'+forecast+'，turn 定位极值，pair 比较两地差值，heat 时序色阶。有效时刻可选，时间与单位随数据更新。'
@@ -109,7 +109,8 @@ export function cleanComposition(value) {
   for(const col of cols) {
    const [kind,...fields]=col.split(/[:：,\s]+/u)
    if(!kind||used.has(kind))return
-   if(kind==='matrix'){
+   if(kind==='age'&&fields.length===1&&fields[0]==='recent')row.push('age: recent')
+   else if(kind==='matrix'){
     // Column 0 is always the row label. Reference the actual table
     // columns, never their position in a sorted or filtered metric list.
     if(fields.length===1||fields.length>5||fields.some(f=>!/^(?:[1-9]|[12]\d|3[01])=(?:value|bar|dot|tint)$/u.test(f))||
@@ -121,7 +122,7 @@ export function cleanComposition(value) {
     if(!fields.includes('name'))fields.unshift('name')
     if(!fields.includes('value'))fields.push('value')
     row.push(kind+': '+fields.join(' '))
-   }else if(['lead','low','gap','shift','slope','heat','focus','turn','pair','trace','bins','map','scatter','inspect','offset','where','ledger'].includes(kind)&&!fields.length)row.push(kind)
+   }else if(['lead','low','gap','shift','slope','heat','focus','turn','pair','trace','bins','map','scatter','inspect','offset','where','ledger','age','order'].includes(kind)&&!fields.length)row.push(kind)
    else return
    used.add(kind)
   }
@@ -132,6 +133,31 @@ export function cleanComposition(value) {
 
 const sideBySide=/(?:一行|同[一个]?行|同[一张个]?表|并排|横向|排在一起|逐列|各列|分列|多指标|多列|点列[名头]|按列|同时看|放[到在]一[行排]|column[ -]wise|same row)/iu
 const encodedColumns=/(?:各|这几|第.{1,2}|数据|指标|数值)列.{0,24}(?:数据条|条[形带]|点位|位置点|色阶|深浅|色深)|(?:表格|表里|行内).{0,18}(?:数据条|条[形带]|色阶|位置点|色深)/u
+
+// A last-push question compares timestamps. A ranking question uses
+// paired counts for each repository. Neither can be answered by ordering
+// on stars alone, and the two can share the same source table.
+function projectReadings(text,authored){
+ const push=/(?:推送|push(?:ed)?)/iu
+ const refused=/(?:不要|不是|别|不必|无须|无需|不关心|不用|不看|不需要).{0,10}(?:推送|push)/iu.test(text)
+ const age=!refused&&push.test(text)&&(
+  /(?:推送|push(?:ed)?).{0,11}(?:最久|多久|最早|距(?:离)?(?:现在|今天)|过去了|从(?:旧到新|早到晚|新到旧|晚到早)|先后|排序|远近)/iu.test(text)||
+  /(?:最久|多久|最早|最晚|最迟|最先|最远|按.{0,6}(?:距今|最近一次)|多久没).{0,9}(?:推送|push)/iu.test(text))
+ const descending=/(?:从新到旧|从晚到早|最近的排前|最近优先|由近到远|最新的?推送|最晚.{0,4}(?:推送|push))/iu.test(text)
+ const order=/(?:stars?|星标)/iu.test(text)&&/forks?/iu.test(text)&&
+  /(?:顺序|次序|排序|排名|名次).{0,8}(?:反|一致|一样|相同|相近|对得上|差|互换)|(?:反序|倒挂|逆序|排名变化|例外|反例)|[多少高低].{0,9}(?:也|越|一定|是不是|是否).{0,9}[多少高低]/u.test(text)&&
+  !/(?:别|不要|无需|不必|不想|不用).{0,8}(?:排名|排序|名次|对比|比较|次序|顺序)/u.test(text)
+ if(!age&&!order)return
+ const asks=age?[descending?'age: recent':'age']:[]
+ if(order)asks.push('order')
+ const same=authored?.flatMap(line=>line.split(' | '))??[]
+ // Keep requested scatter and table encodings accessible without
+ // requiring four panels or stacking complete views below one another.
+ for(const col of same){
+  if(/^(?:matrix|scatter|bins|offset)\b/u.test(col)&&asks.length<4)asks.push(col)
+ }
+ return asks
+}
 
 // A source supplies the data shape. Choose a first reading from the
 // requested comparison or interaction, then let the reader rearrange it.
@@ -155,6 +181,10 @@ function measurementReading(panel,text){
   events?(/深度/u.test(priority||'')||!priority&&!/地震|震级/u.test(text)?1:0):
   project?(/forks?/iu.test(priority||'')||!priority&&/forks?/iu.test(text)&&!/stars?|星标/iu.test(text)?1:priority==='开放项'?2:0):0
  const authored=cleanComposition(panel.compose)
+ if(project&&panel.publicData.requests?.length>1){
+  const requested=projectReadings(text,authored)
+  if(requested)return {rows:requested,first:onlyTable?'original':'composed',...(metric?{metric}:{})}
+ }
  let rows=authored
  if(places&&!/(?:优先|首先|第一眼|重点|只看).{0,7}(?:散点|直方图|表格|震级分布|深度分布)/u.test(text)&&
    !/(?:分[为成]?|分别|单独).{0,6}(?:卡片|组件|张卡|两块)/u.test(text)){

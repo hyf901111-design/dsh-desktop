@@ -145,21 +145,7 @@ export function drawObservation(p,part,ctx){
   }
   const titleRow=el(group,'div','record-heading')
   el(titleRow,'strong','',name(person))
-  // A slotted anchor is a light-DOM element. The host's existing handler
-  // checks the trusted click, scheme, credentials and allowed destinations.
-  const href=data.rowLinks?.[person]
-  if(context?.link&&typeof href==='string'){
-   const src=[...document.querySelectorAll('.market-table-wrap tbody td:first-child a[href]')]
-    .find(a=>a.getAttribute('href')===href)
-   if(src){
-    const a=src.cloneNode(false)
-    a.textContent=context.link+' ↗'
-    a.slot='source-link'
-    a.setAttribute('aria-label','打开'+name(person)+'的'+context.link)
-    node.append(a)
-    el(titleRow,'slot').name='source-link'
-   }
-  }
+  ctx.sourceLink(titleRow,person,'inspect')
   const facts=el(group,'div','facts measures')
   for(const [idx,m] of measures.entries()){
    const box=el(facts,'div')

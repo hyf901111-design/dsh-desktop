@@ -93,6 +93,23 @@ export function compositionData(data) {
     link!==undefined&&!text(link)||fields.some(f=>!numeric(f.field))||
     !distinct([identity,...fields.map(f=>f.field),...detail,...(description===undefined?[]:[description])]))return []
   const record={detail,description,eventTime,link}
+  // Never substitute the update timestamp for an absent push. Older
+  // receipts report retrieval to the minute. Compare exact published
+  // times for ranking, then count only clock minutes for the label.
+  if(link==='原仓库'&&columns[0]==='仓库'&&typeof data.asOf==='string'){
+   const col=columns.indexOf('最后推送（UTC）')
+   const cutoff=/^GitHub · (?:\d{4}-\d\d-\d\d \d\d:\d\d 至 )?(\d{4}-\d\d-\d\d \d\d:\d\d) UTC 获取$/u.exec(data.asOf)
+   const end=cutoff?Date.parse(cutoff[1].replace(' ','T')+':00Z'):NaN
+   if(detail.includes(col)&&finite(end)&&rows.every((r,i)=>data.rowLinks?.[i]==='https://github.com/'+r[0])){
+    const times=rows.map(r=>{
+     const raw=r[col]
+     if(typeof raw!=='string'||!/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?Z$/u.test(raw))return null
+     const t=Date.parse(raw.replace(' ','T'))
+     return finite(t)&&t<end+60000?t:null
+    })
+    if(times.some(finite))record.push={end,col,times}
+   }
+  }
   // Only locate records with an explicit, unambiguous event schema.
   // Ordinary numerical columns, unverified places and missing coordinates
   // must never become locations or be filled from a place name.

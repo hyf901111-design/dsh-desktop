@@ -70,6 +70,23 @@ it('never accepts arbitrary content, duplicate atoms or expressions as a composi
 // projections have separate opt-in live checks. No observation fixtures.
 const ids=text=>workbenchBindings(text).map(m=>m.id)
 
+it('distinguishes push recency from total popularity and checks the ordering of two metrics on the same observations',()=>{
+ const setup='在 GitHub 跟踪 huggingface/transformers、vllm-project/vllm、sgl-project/sglang、ollama/ollama，每天更新。'
+ const start=setup+'看最近一次 push 离现在最久的项目，Star 多的是不是 Fork 也多。'
+ const panel=planningBindings(start).views[0]
+ const stack=['rank: name bar value context | inspect','scatter','matrix: 1=bar 2=dot 6=value']
+ const recipe=(text,compose)=>panelComposition({...panel,compose},text,[panel]).rows
+ expect(recipe(start,stack)).toEqual(['age','order','scatter','matrix: 1=bar 2=dot 6=value'])
+ expect(recipe(setup+'哪家最久没有推送了？')[0]).toBe('age')
+ expect(recipe(setup+'按最后推送时间从新到旧排列。')[0]).toBe('age: recent')
+ expect(recipe(setup+'Stars 和 Forks 的排名一致吗？')[0]).toBe('order')
+ for(const plain of ['最后更新距离现在最久','Star 最多的推送时间','不要比较最近推送时间，给个 Star 排名。','想看 Stars 和 Forks 散点图，附上最后推送时间。'])
+  expect(recipe(setup+plain),plain).not.toContain('age')
+ expect(recipe(setup+'先看推送时间，请用原表。',['matrix | inspect'])).toEqual(['matrix | inspect'])
+ expect(cleanComposition(['age: recent','order'])).toEqual(['age: recent','order'])
+ for(const bad of [['age: 3'],['age: recent','age'],['age | order: 2'],['age: asc;alert()']])expect(cleanComposition(bad)).toBeUndefined()
+})
+
 it('resolves named and shared hourly limits without confusing the forecast horizon with a sum',()=>{
  const base='用 MET Norway 比较广州(23.1291,113.2644)和深圳(22.5431,114.0579)未来12小时的逐小时气温、风速和降水量，北京时间，每小时更新。'
  const test=rule=>{

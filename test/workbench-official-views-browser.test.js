@@ -79,6 +79,43 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   }
 
+  it('orders actual repository pushes and visits the disagreements between stars and forks',async()=>{
+    const text='用 GitHub 比较 huggingface/transformers、vllm-project/vllm、sgl-project/sglang、ollama/ollama。找出最近一次 push 离现在最久的仓库，看看 Star 多的是不是 Fork 也多。每天更新。'
+    await observation(text,'项目活跃情况',async({data,host,control,view})=>{
+      const rows=data.rows,by=field=>rows.map((_,i)=>i).sort((a,b)=>rows[b][field]-rows[a][field])
+      const ids=rows.map(r=>r[data.exploration.identity])
+      const order=prefix=>host.locator('[data-key^="'+prefix+'-"]').evaluateAll(ns=>ns.map(n=>Number(n.dataset.key.split('-').at(-1))))
+      const chronological=rows.map((r,i)=>[i,Date.parse(r[3].replace(' ','T'))]).sort((a,b)=>a[1]-b[1]).map(r=>r[0])
+      expect(await order('push')).toEqual(chronological)
+      expect((await view()).s).toBe(ids[chronological[0]])
+      await control('age-recent').click()
+      expect((await view()).s).toBe(ids[chronological.at(-1)])
+      await control('push-0').click()
+      expect(await host.locator('a[slot]').getAttribute('href')).toBe(data.rowLinks[0])
+      await control('angle-order').click()
+      expect((await view()).s).toBe(ids[0])
+      expect(await order('order-left')).toEqual(by(1))
+      expect(await order('order-right')).toEqual(by(2))
+      const inversions=[]
+      for(const i of by(1))for(const j of by(1))
+        if(rows[i][1]>rows[j][1]&&rows[i][2]<rows[j][2])inversions.push([i,j])
+      expect(await control('order-opposite').count()).toBe(inversions.length?1:0)
+      for(const [i,j] of inversions){
+        await control('order-opposite').click()
+        expect(await view()).toMatchObject({s:ids[i],against:ids[j]})
+        const links=await host.locator('a[slot]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('href')))
+        expect(links).toEqual([data.rowLinks[i],data.rowLinks[j]])
+      }
+      await control('order-measure').selectOption('1')
+      expect(await order('order-right')).toEqual(by(6))
+      await control('order-right-1').click()
+      await control('analysis').click()
+      expect((await view()).s).toBe(ids[1])
+      expect((await view()).recent).toBe(true)
+      expect(await control('push-1').getAttribute('aria-pressed')).toBe('true')
+    })
+  },75000)
+
   it('compares repositories and links the correct project after changing the plotted axes',async()=>{
     await observation('用 GitHub 比较 k2-fsa/sherpa-onnx、ggml-org/whisper.cpp 和 FunAudioLLM/SenseVoice 的 star、fork、推送时间和许可证，点开原仓库，每天更新','项目维护情况',
       async({data,control,host,view})=>{

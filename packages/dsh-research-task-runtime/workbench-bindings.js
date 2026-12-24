@@ -386,7 +386,7 @@ function separatePanels(panels,menu,raw){
     conditionIntent(view.publicData,raw))return false
  const allowed={
   'met-hourly':['trace','heat','pair','focus','slope','turn','shift','series','rank'],
-  'github-repositories':['rank','series','inspect','matrix','scatter','offset','bins'],
+  'github-repositories':['rank','series','inspect','matrix','scatter','offset','bins','age','order'],
   'usgs-earthquakes':['rank','series','inspect','matrix','scatter','bins','map','offset'],
   'npm-downloads':['rank','series','offset','bins','inspect']
  }[id]
@@ -412,7 +412,7 @@ function bindingRows(lines){
  const result=[]
  for(const line of lines){
   let parts=line.trim().split(/\s*\|\s*/u)
-  if(parts.length===1&&!/^(?:matrix|series|rank)(?:[\s:：]|$)/iu.test(parts[0]))
+  if(parts.length===1&&!/^(?:matrix|series|rank|age)(?:[\s:：]|$)/iu.test(parts[0]))
    parts=parts[0].split(/\s+/u)
   if(parts.length>2||parts.some(t=>!t))return
   const row=parts.filter(t=>!nativePart.test(t)).join(' | ')
