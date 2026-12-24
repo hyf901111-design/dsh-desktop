@@ -305,7 +305,7 @@ const listLocation = '(?:当前|这个|现在的|这边的)?列表'
 const listHead = new RegExp(
   '^(?:[你您])?((?:能不能|能否|可以|可不可以|能)?(?:请你?|麻烦你?|帮我|帮忙|替我|给我|赶紧|快|现在|马上|立刻|[，,]){0,4})' +
   '(?:[把将]' + listLocation + '(?:里面|里|中|内)?的?|(?:在|去)?' + listLocation + '(?:里面|里|中|内)[，,]?[把将])' +
-  '(?:检索词|搜索词|关键[字词]|查询词)(?:改[成为]|换成|设(?:置)?[成为])', 'u')
+  '(?:检索词|搜索词|关键[字词]|查询词|搜(?:索)?的[这那]个词)(?:改[成为]|换成|设(?:置)?[成为])', 'u')
 // A completed “把 … 搜了” has its object before the verb. Do not
 // fall back to searching for 了 or 出来 when either reading has this
 // shape but lacks a valid term, scope, or imperative.
@@ -332,15 +332,22 @@ function objectLookup(text:string) {
 function listReplacement(raw: string) {
   if (raw.length > 96 || !raw.includes('列表') || /[\r\n]/u.test(raw)) return
   const text = raw.trim().replace(/[。！!]$/u, '')
-  const match = listHead.exec(text)
-  if (!match) return objectLookup(text)
+  // A statement of need can still be a plan. Keep every word in the
+  // agreement key and require a separate, immediate instruction to act.
+  const plan = /^我(?:得|需要)(?=[把将])/u.exec(text)?.[0]
+  if (plan && !/现在就[改做办弄]$/u.test(text)) return
+  const request = plan ? text.slice(plan.length) : text
+  const match = listHead.exec(request)
+  if (!match) return plan ? undefined : objectLookup(text)
   const lead = match[1]!
   const asking = /^(?:能|可以|可不可以)/u.test(lead)
   const addressed = /帮我|替我|给我|帮忙|麻烦|请/u.test(lead) || /^(?:能否|能不能|可不可以)/u.test(lead)
-  const object = text.slice(match[0].length)
+  const object = request.slice(match[0].length)
   const rest = asking ? object.replace(/([吗呢])[？?，,]?谢谢$/u,'$1').replace(/[？?]$/u,'') : object
   const end = /(?:[，,]?(?:可以吗|好吗|行吗|[吗呢])[？?]?|[呗吧呀啊哦嘛]?(?:[，,]?现在就[改做办弄])?)$/u.exec(rest)!
   const term = rest.slice(0,end.index)
+  if (plan && (!end[0].includes('现在就') ||
+      /[我你您他她没不别先但再说问等还让]|自己|刚才|以后|之前|一会|稍后|立刻|马上/u.test(term))) return false
   // “改成月报了吗” checks a previous operation. A bare question
   // particle needs an explicit modal request as well as an addressee.
   if ((asking || /[吗呢]/u.test(end[0])) && !addressed) return false
@@ -374,11 +381,14 @@ export function pendingListAssignment(previous:string, raw:string) {
   return listAssignmentKey(raw.slice(0,-1),true)
 }
 
-function pairedReplacement(raw:string, local?:string) {
+function pairedReplacement(raw:string, local:string | undefined, hasQuery:boolean) {
   const a = listReplacement(raw)
   const b = local ? listReplacement(local) : undefined
   if (a === undefined && b === undefined) return
   if (!a || !b || a.words !== b.words || a.term !== b.term) throw Error(noScope)
+  // “搜的那个词” presupposes a query in this exact view. No attempts
+  // to retrieve a search string from a previous list or conversation.
+  if (!hasQuery && /搜(?:索)?的[这那]个词/u.test(a.words)) throw Error(noScope)
   return a.term
 }
 
@@ -708,7 +718,7 @@ function disputedFilterLookup(raw: string) {
 export function listBatch(raw: string, local: string | undefined, view: InterfaceSnapshot) {
   if (view.surface !== 'scheduled' && view.surface !== 'integrations') return
   if (disputedFilterLookup(raw) || (local && disputedFilterLookup(local))) throw Error(noScope)
-  const located = pairedReplacement(raw,local)
+  const located = pairedReplacement(raw,local,view.facts.search === '已输入搜索词')
   if (located) {
     if (view.busy || !view.fields.search) throw Error(noScope)
     return { steps: [{field:'search',value:located} as InterfaceChange], expectedQuery:undefined }
@@ -886,7 +896,7 @@ export function constrainedFiles(raw:string) {
 }
 
 export function libraryBatch(raw: string, local: string | undefined, base: KnowledgeFilter) {
-  const located = pairedReplacement(raw,local)
+  const located = pairedReplacement(raw,local,!!base.query)
   if (located) return {...base, query:located}
   const keyword = keywordConditions(raw)
   const witness = local ? keywordConditions(local) : keyword

@@ -271,6 +271,34 @@ it('takes the search term before the verb only with an explicit list and two com
   }
 })
 
+it('distinguishes an explicit request to change the query now from a plan or a reference to a missing term',()=>{
+  const base={folderId:'keep',query:'发货',savedOnly:true}
+  const visible={...tasks,facts:{search:'已输入搜索词'}}
+  for(const phrase of ['我得把列表里的检索词改成质检，现在就做。','我需要将当前列表中搜索词设为质检吧，现在就改！',
+    '请把列表里搜的那个词换成质检。','帮我把列表里搜索的这个词改成质检，现在就改。']){
+    const peer=phrase.replace(/[，。！]/gu,'')
+    expect(listBatch(phrase,peer,visible)?.steps,phrase).toEqual([{field:'search',value:'质检'}])
+    expect(libraryBatch(phrase,peer,base),phrase).toEqual({...base,query:'质检'})
+    for(const other of [undefined,peer+'吗',peer+'算了',peer+'，你别动','他提到'+peer,peer.replace('质检','自检'),
+      peer.replace('质检',''),peer.replace('列表','文档'),peer.replace('质检','质检再打开笔记')]){
+      expect(()=>listBatch(phrase,other,visible),other).toThrow()
+      expect(()=>libraryBatch(phrase,other,base),other).toThrow()
+    }
+    if(phrase.includes('个词')){
+      expect(()=>listBatch(phrase,peer,tasks)).toThrow()
+      expect(()=>libraryBatch(phrase,peer,{...base,query:''})).toThrow()
+    }
+  }
+  for(const text of ['我得把列表里的检索词改成校对','我需要把列表里的关键词改成校对，晚点再做',
+    '我得把列表里的检索词改成校对，我自己现在就做','我得把列表里的搜索词改成校对现在就做吗',
+    '我得把列表里的检索词改成校对你不用现在就做','我得把列表里的检索词改成校对但不是现在就做',
+    '我打算把列表里的检索词改成校对现在就做','我刚把列表里搜的那个词换成质检']){
+    let result
+    try{result=listBatch(text,text,visible)}catch{}
+    expect(result,text).toBeFalsy()
+  }
+})
+
 it('retains the file scope and requires two complete requests to change the current list query', () => {
   const base = {folderId:'keep',query:'历史订单',savedOnly:true}
   const device = '麻烦帮我把当前列表里的检索词改成客户服务好吗'
