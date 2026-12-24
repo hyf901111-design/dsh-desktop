@@ -2,7 +2,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { senseFeatures } from '../src/main/state/mandarin-fbank'
+import { senseFeatures, zipformerFeatures } from '../src/main/state/mandarin-fbank'
 import { maxChoiceBytes, SirenReader } from '../src/main/state/siren-reader'
 import { fixedChoice, fixedNavigation, fixedTaskFilters } from '../src/main/quick-command/choice-confirmation'
 import { ChoiceAudio } from '../src/main/state/choice-audio'
@@ -431,6 +431,33 @@ describe('Siren numeric veto', () => {
 })
 
 describe('Siren local features', () => {
+  it('matches the k2 reflected frames and the independent Povey window at both audio edges', () => {
+    let seed = 1
+    const samples = Int16Array.from({length:3461}, () => {
+      seed = (Math.imul(seed,1664525) + 1013904223) >>> 0
+      return (seed >>> 16) - 32768
+    })
+    // kaldi-native-fbank 1.24.0, PCM / 32768, no dither, no edge
+    // trimming, 25/10 ms frames and 80 bands from 20 to 7600 Hz.
+    const {data,length} = zipformerFeatures(samples)
+    expect(length).toBe(22)
+    expect(data.length).toBe(22 * 80)
+    for (const [index,value] of [
+      [0,-5.936214], [7,-2.204716], [42,3.286992], [79,7.268436],
+      [80,-3.447536], [159,7.487213], [318,7.010497], [323,-2.397908],
+      [555,7.024322], [708,5.797846], [1205,-2.136608], [1600,-5.444351],
+      [1652,5.471307], [1680,-7.190556], [1699,2.291906], [1759,7.561789],
+    ] as const) expect(Math.abs(data[index]! - value), String(index)).toBeLessThan(.001)
+  })
+  it('rounds untrimmed hops by the nearest centre and bounds silent clips', () => {
+    for(const [n,frames] of [[3200,20],[3279,20],[3280,21],[128000,800]] as const) {
+      const {data,length} = zipformerFeatures(new Int16Array(n).fill(221))
+      expect(length).toBe(frames)
+      expect(data.every(x=>x===Math.fround(Math.log(2**-23)))).toBe(true)
+    }
+    for (const n of [0,3199,128001]) expect(()=>zipformerFeatures(new Int16Array(n))).toThrow()
+  })
+
   it('handles the first and last frames without adding silence or NaNs', () => {
     const clip = new Int16Array(400).fill(417)
     const { data, length } = senseFeatures(clip, means, scale)
