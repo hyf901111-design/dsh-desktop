@@ -1661,6 +1661,34 @@ it('keeps a polite page switch, filter and literal search together before leavin
   }finally{await page.close()}
 })
 
+it('requires a matching destination, filter and query after a polite page opening',async()=>{
+  const {page,run,state,probe,navigate,ui,interpret}=await fixture('knowledge')
+  const ask='您能否替我打开计划任务，接着只看已完成的任务，再帮我查找培训？'
+  const heard=ask.replace(/[，？]/gu,'')
+  try{
+    for(const peer of [ask,heard.slice(0,-2),heard.replace('已完成','已暂停'),heard.replace('培训','校历'),
+      heard.replace('计划任务','定时任务'),heard.replace('打开','进入'),heard.replace('您能否替我',''),
+      heard.replace('只看已完成的任务',''),heard.replace('只看','不要只看'),heard+'还是晨会'])
+      await expect(run(ask,peer),peer).rejects.toThrow()
+    for (const extra of ['然后删除它','等一下','还要启用','还有几条','是什么意思','算了'])
+      await expect(run(heard+extra+'？',heard+extra),extra).rejects.toThrow()
+    await expect(run(ask,heard,Date.now(),true)).rejects.toThrow()
+    await expect(ui.run({text:heard},new AbortController().signal,vi.fn())).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    await run(ask,heard)
+    expect((await probe({})).selected?.status).toBe('completed')
+    expect(await page.locator('.st-search input').inputValue()).toBe('培训')
+    const next='能不能帮我进入插件中心，分类换成应用，再搜索视频'
+    await run(next,next.replace(/，/gu,''))
+    expect((await probe({})).selected?.category).toBe('apps')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('视频')
+    expect(navigate.mock.calls.map(([x])=>x)).toEqual(['scheduled','plugin'])
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+    expect(interpret).not.toHaveBeenCalled()
+  }finally{await page.close()}
+})
+
 it('requires two complete requests before treating a polite switch and search as an instruction', async () => {
   const {page,run,state,probe,navigate,ui} = await fixture('integrations')
   const request='能不能帮我切到技能搜索手册'
