@@ -4064,6 +4064,53 @@ it.each([false,true])('checks conversational record markers against complete liv
   expect(await full.say('新街那儿的销量是多少')).toContain('230')
 })
 
+it.each([false,true])('checks the entire spoken table context before a single located assignment, rotated %s',async rotated=>{
+  const rows=[['仓库','到货量','库存'],['江湾',11,24],['西岭',19,31]]
+  const f=spokenMatrix(rows,rotated)
+  const axis=rotated?'列':'行'
+  const prefix='看着表格呢，'
+  const target='把江湾那'+axis+'的到货量改为93'
+  const words=prefix+target
+  await f.say(words+'。',words.replace('，','').replace('93','九十三'))
+  expect(await f.say('江湾的到货量是多少')).toContain('93')
+  await f.say('看着表呢，把西岭这'+axis+'库存设为46','看着表呢把西岭这'+axis+'库存设为四十六')
+  expect(await f.say('西岭的库存是多少')).toContain('46')
+  const value='把江湾这个库存的数值改成29'
+  await f.say(value,value.replace('29','二十九'))
+  expect(await f.say('江湾的库存是多少')).toContain('29')
+  expect(f.model).not.toHaveBeenCalled()
+  const saved=f.snapshot()
+  const next=words.replace('93','68')
+  for(const bad of [next.replace('江湾','西岭'),next.replace('到货量','库存'),next.replace('68','86'),
+      next.replace('的',''),next.replace(prefix,''),next.replace('改为','设为'),next.replace('那','这'),
+      next+'？',next+'吗',next+'先别改',next+'等会儿',next+'然后保存','他说'+next,'看看表，'+target]){
+    await f.say(next,bad).catch(()=>{})
+    await f.say(bad,next).catch(()=>{})
+    expect(f.snapshot(),bad).toEqual(saved)
+  }
+  for(const bad of ['看表，'+target,'看表格，'+target,'看看表格，'+target,'先查一下，'+target,
+      next.replace(axis,rotated?'行':'列'),next+'了吗',next+'是否正确',next+'别执行','刚才他说'+next]){
+    await f.say(bad.replace('93','16')).catch(()=>{})
+    expect(f.snapshot(),bad).toEqual(saved)
+  }
+  for(const name of ['把江湾','看着表格呢把江湾','江湾那'+axis,'江湾那'+axis+'的']){
+    const other=spokenMatrix([...rows,[name,13,14]],rotated)
+    const before=other.snapshot()
+    await expect(other.say(words),name).rejects.toThrow()
+    expect(other.snapshot()).toEqual(before)
+  }
+  const inspection=spokenMatrix([...rows,['检查江湾',12,37]],rotated)
+  const initial=inspection.snapshot()
+  await inspection.say(words.replace('江湾','检查江湾')).catch(()=>{})
+  expect(inspection.snapshot()).toEqual(initial)
+  for(const metric of ['库存的数值','库存数值','这个库存','数值']){
+    const other=spokenMatrix(rows.map((row,i)=>[...row,i?67:metric]),rotated)
+    const before=other.snapshot()
+    await expect(other.say(value),metric).rejects.toThrow()
+    expect(other.snapshot()).toEqual(before)
+  }
+})
+
 it.each([false,true])('binds a spoken preamble to exactly one live row and scalar, rotated %s',async rotated=>{
   const grid=[['片区','送货量','收货量'],['桥头',12,19],['荔园',15,33]]
   const f=spokenMatrix(grid,rotated)

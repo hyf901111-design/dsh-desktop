@@ -20,6 +20,7 @@ export type TableRequest =
   | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column'; qualifier?: string; prefix?: string }
   | { kind: 'numbers'; changes: Change[]; unit?: string; protect?: string; distribution?: 'individual'|'shared'
       locator?: string; groupAxis?: 'record'|'measure'; references?: string[]; recipient?: true; recordFirst?: true
+      locationCue?: {lead:string; link:string; ending:string; verb:string}
       addressedDelta?: {intro: string; qualifier: string}
       observed?: {record:string; measure:string; verb:string; pause:boolean}
       joined?: {intro: string; verb: string} }
@@ -314,22 +315,36 @@ function layoutTarget(target: string) {
 // demonstrative through both readings and defer all name resolution to
 // the current sheet. Only a single explicit assignment can use this form.
 function locatedAssignment(words: string): TableRequest | undefined {
-  const command = /^(?:[嗯啊哎唉哦],?)?(?:请你?|帮我|替我|给我|麻烦你?)?(?:赶紧|马上|快点?|现在)?[把将]/u.exec(words)
+  // A description of the speaker's current view is different from an
+  // instruction to inspect. Keep it through both readings and require
+  // an explicit 把/将, a demonstrative and one named intersection.
+  const frame = /^(?:我(?:正在|正)?看着表格?呢?|看着表格?呢),?/u.exec(words)?.[0] ?? ''
+  const request = words.slice(frame.length)
+  const command = /^(?:[嗯啊哎唉哦],?)?(?:请你?|帮我|替我|给我|麻烦你?)?(?:赶紧|马上|快点?|现在)?[把将]/u.exec(request)
+  if (frame && !command) return
   // A record-first instruction must end with a request and retain the
   // same construction in both readings. Never strip a conversational
   // prefix to invent a record or interpret a bare statement as an edit.
-  const body = words.slice(command?.[0].length ?? 0)
+  const body = request.slice(command?.[0].length ?? 0)
   if (!command && (!/吧(?:,?快点儿?)?[!。]?$/u.test(body) ||
       /我|你|他|她|谁|想|问|看|检查|确认|应该|需要|是不是|会不会|能否|可以|查|计划|建议|假如|听|据|似乎|大概|要不|怎么|之前|已经|原来|听说/u.test(body))) return
-  const match = /^(\p{Script=Han}{2,24}?)([这那](?:一|1)?[个行列])(\p{Script=Han}{2,24}?)(?:改[成为到]|设[成为]|调到|换成)([负零一二三四五六七八九十两百千点\d.-]{1,17})[!。啊吧呀哈哦]{0,3}$/u.exec(body.replace(/吧,?快点儿?([!。]?)$/u,'吧$1'))
+  const match = /^(\p{Script=Han}{2,24}?)([这那](?:一|1)?[个行列])(的?)(\p{Script=Han}{2,24}?)(的(?:数值|数字|值))?(改[成为到]|设[成为]|调到|换成)([负零一二三四五六七八九十两百千点\d.-]{1,17})[!。啊吧呀哈哦]{0,3}$/u.exec(body.replace(/吧,?快点儿?([!。]?)$/u,'吧$1'))
   if (!match) return
-  const [,record,locator,measure,value] = match
+  const [,record,locator,link,measure,ending='',verb,value] = match
+  // Ordinary possessives retain their existing literal resolution.
+  if (link && !frame && !ending) return
+  if (ending && !command) return
   const subject = record! + locator! + measure!
+  if ((frame || ending) && /看|查|核对|确认|读出|告诉|建议|他说|想要|会不会|是否|怎么|只要|先别|不做|[这那]样|上次|如果|或者/u.test(subject))
+    return
   if (reject.test(subject) || layoutTarget(record+'的'+measure) ||
       /的|别|不|勿|第|[这那](?:一|1)?[个行列].*[这那](?:一|1)?[个行列]|[加减]|公式|单元格|字号|像素|百分|时间|日期|保留|列[名宽]|行[名高]|格式|条件|再把|然后|同时|分别|和|或者/u.test(subject)) return
   const amount = officeQuantity(value!)
   if (amount === undefined) return
-  return {kind:'numbers',locator,...(!command && {recordFirst:true as const}),changes:[{target:record+'的'+measure,op:'set',amount}]}
+  const locationCue = command && (frame || ending)
+    ? {lead:(frame + command[0]).replace(/,/gu,''),link:link!,ending,verb:verb!} : undefined
+  return {kind:'numbers',locator,...(locationCue && {locationCue}),...(!command && {recordFirst:true as const}),
+    changes:[{target:record+'的'+measure,op:'set',amount}]}
 }
 
 function parseTableRequest(input: string): TableRequest | undefined {

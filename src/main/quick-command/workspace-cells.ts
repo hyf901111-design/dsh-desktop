@@ -363,6 +363,17 @@ export async function resolveTableRequest(
       for (const change of changes) {
         const [record,measure] = change.target.split('的')
         if (!record || !measure) throw Error(missing)
+        if (request.locationCue) {
+          const {lead,link,ending} = request.locationCue
+          const address = record + request.locator + link + measure
+          // No part of a spoken introducer, locator or scalar suffix
+          // may also complete a different row or a literal heading.
+          if (rows.some(r => r.key.length > record.length &&
+                ((lead+record).endsWith(r.key) || address.startsWith(r.key))) ||
+              allHeaders.some(h => h.length > measure.length && address.endsWith(h)) ||
+              (ending && [ending.slice(1),measure+ending,measure+ending.slice(1)].some(h=>allHeaders.includes(h))))
+            throw Error(missing)
+        }
         const spoken = record + request.locator + measure
         if (rows.filter(r => r.key === record).length !== 1 || allHeaders.filter(h => h === measure).length !== 1 ||
             rows.some(r => r.key.length > record.length && spoken.startsWith(r.key)) ||
