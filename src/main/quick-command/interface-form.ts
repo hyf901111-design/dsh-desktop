@@ -735,7 +735,7 @@ function spokenTaskAssignment(raw:string, strict = false) {
   let text=raw.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'').replace(/^(?:嘿|嗨|哎)?(?:助手|搭档)/u,'')
   if (!strict) text = text
     .replace(/^(?:哎|诶|嘿|嗯|哦)?(?:[你您]?帮我看(?:一下|下|看)|我看看)?(?=把|将|任务|类型|状态)/u,'')
-    .replace(/(?:行不|行吗|好吗|好不好|可以吗)[?？]?$/u,'')
+    .replace(/(?:就行|就好|即可|(?:行不|行吗|好吗|好不好|可以吗)[?？]?)$/u,'')
   text = text.replace(/^来?(?:在?(?:定时)?任务列表(?:里面|里|中|上))?/u,'').replace(/[吧呗]$/u,'')
   const cells:Cell[]=[]
   let complete=true

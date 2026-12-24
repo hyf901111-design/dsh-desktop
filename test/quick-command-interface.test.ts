@@ -1175,6 +1175,10 @@ it('checks repeated and elliptical task filter assignments without turning a que
       [request,near.replace('已完成','已暂停')], [request,near.replace('状态','类型')],
       [request,near+'等等'], [request,near.replace('状态','')], [request,'查看任务类型全局任务状态已完成'],
       [near,near], [request,'把任务类型改成全局任务状态是不是已完成'], [request,near+'然后停掉任务'],
+      ['帮我看一下，任务状态是已完成就行。','帮我看一下任务状态是已完成就行'],
+      ['帮我看下，把任务状态选成已完成就行','帮我看下把任务状态选成已暂停就行'],
+      ['我看看，把任务状态调成已暂停就好','我看看把任务状态调成已暂停就好等下先别动'],
+      ['帮我看一下，把任务类型选成全局任务就好。','帮我看一下把任务类型选成全局任务就好吗？'],
       ['你帮我看一下任务状态是不是已暂停','你帮我看一下任务状态是不是已暂停']
     ] as const){
       await run(a,b).catch(()=>{})
@@ -1182,6 +1186,10 @@ it('checks repeated and elliptical task filter assignments without turning a que
     }
     await run(request,near)
     expect((await get({})).selected).toMatchObject({type:'global',status:'completed'})
+    await run('帮我看一下，把任务状态筛选成全部就行。','帮我看一下把任务状态筛选成全部就行')
+    expect((await get({})).selected).toMatchObject({status:'all',type:'global'})
+    await run('您帮我看看，将类型设为组件任务就好。','您帮我看看将类型设为组件任务就好')
+    expect((await get({})).selected).toMatchObject({status:'all',type:'component'})
     await run('任务状态筛成已开启，类型筛成组件任务。','任务状态改成已开启类型组件任务')
     expect((await get({})).selected).toMatchObject({status:'enabled',type:'component'})
     await run('哎，我看看，把状态筛选成已暂停吧。','哎我看看把状态筛选成已暂停吧')
