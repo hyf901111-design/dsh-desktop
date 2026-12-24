@@ -1,8 +1,7 @@
-type HoldStage = 'lead' | 'voice' | 'word'
+type HoldStage = 'cadence' | 'lead' | 'voice' | 'word'
 
-// Wait only for evidence of another sound before a pending result.
-// A new word can release the result or turn into a brake. No time is
-// added to a command followed by silence. No event here grants a click.
+// A new word can release a pending result or turn into a brake. No
+// event here grants a click. Each stage can extend the hold only once.
 export class PendingBrake {
   private hold?: {
     promise: Promise<void>
@@ -10,9 +9,17 @@ export class PendingBrake {
     timer: ReturnType<typeof setTimeout>
     stage: HoldStage
     started: number
+    duration: number
     sustained?: boolean
   }
   get pending() { return this.hold?.promise }
+
+  // A very fast navigation can otherwise outrun the next audio packet.
+  // This is the remaining time after measured silence and the native
+  // final, spent concurrently with recognition, never after it.
+  cadence(ms: number) {
+    if (!this.hold && ms > 0 && ms <= 360) this.wait('cadence', ms)
+  }
 
   // Bridge only the gap to the first eligible audio packet. An
   // isolated sound cannot qualify for the longer speech timeout.
@@ -41,16 +48,19 @@ export class PendingBrake {
     if (current) {
       // Promote the same promise. A result may already be awaiting it.
       // Repeats and weaker signals must not renew its deadline.
-      if (stage === 'lead' || stage === current.stage || current.stage === 'word') return
+      if (stage === 'cadence' || stage === current.stage || current.stage === 'word' ||
+          (stage === 'lead' && current.stage !== 'cadence')) return
+      if (stage === 'lead') ms = Math.max(ms, current.started + current.duration - performance.now())
       clearTimeout(current.timer)
       current.stage = stage
       current.started = performance.now()
+      current.duration = ms
       current.timer = setTimeout(() => this.release(), ms)
       return
     }
     let complete!: () => void
     const promise = new Promise<void>(resolve => { complete = resolve })
-    this.hold = { promise, complete, timer: setTimeout(() => this.release(), ms), stage, started: performance.now() }
+    this.hold = { promise, complete, timer: setTimeout(() => this.release(), ms), stage, started: performance.now(), duration:ms }
   }
 
   partial(words: string) {

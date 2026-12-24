@@ -15,7 +15,7 @@ type ResearchVoiceCaptureEvent =
   | { type: 'level'; level: number }
   | { type: 'input-stalled' | 'input-restored' | 'input-incomplete' }
   | { type: 'final'; text: string }
-  | { type: 'utterance'; text: string; clearSpeech?: boolean; quoted?: true }
+  | { type: 'utterance'; text: string; clearSpeech?: boolean; quoted?: true; continuationMs?: number }
   | { type: 'error'; code: string; message: string }
   | { type: 'cancelled' }
 

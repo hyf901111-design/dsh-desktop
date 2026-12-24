@@ -849,6 +849,54 @@ describe('Siren choice corroboration', () => {
     } finally {f.panel.dispose()}
   })
 
+  it.each(['stop','silence','new','binding','expired','overlap','invalid'])(
+    'overlaps a measured navigation pause with both decoders and keeps the next turn live: %s',async scenario=>{
+    const text='切换到工作首页'
+    const {f, reader, control, run, editor, binding}=pairedCapture(async()=>text)
+    try{
+      startPhrase(f,text)
+      const first=f.turns[0]!
+      first.receive({type:'partial',text})
+      f.emit({type:'command-end',commandPcm:Buffer.alloc(3200,2)})
+      await vi.waitFor(()=>expect(first.finished).toBe(true))
+      vi.useFakeTimers()
+      f.emit({type:'state',state:'transcribing'})
+      const continuationMs=scenario==='invalid'?Infinity:scenario==='expired'?0:250
+      f.emit({type:'utterance',text,continuationMs})
+      await vi.advanceTimersByTimeAsync(10)
+      expect(reader.decode).toHaveBeenCalledOnce()
+      expect(first.signal.aborted).toBe(true)
+      if(scenario==='expired'||scenario==='invalid'){
+        expect(control).toHaveBeenCalledOnce()
+        return
+      }
+      expect(control).not.toHaveBeenCalled()
+      if(scenario==='new'){
+        f.emit({type:'partial',text:'帮我打开'})
+        await vi.advanceTimersByTimeAsync(30)
+        expect(control).toHaveBeenCalledOnce()
+        return
+      }
+      if(scenario==='binding')binding.sessionId='other'
+      await vi.advanceTimersByTimeAsync(219)
+      expect(control).not.toHaveBeenCalled()
+      if(scenario==='stop'||scenario==='overlap') {
+        f.emit({type:'command-lead'})
+        await vi.advanceTimersByTimeAsync(82)
+        expect(control).not.toHaveBeenCalled()
+        f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200)})
+        await vi.advanceTimersByTimeAsync(421)
+        expect(control).not.toHaveBeenCalled()
+        f.emit({type:'partial',text:'先'})
+        await vi.advanceTimersByTimeAsync(417)
+        f.emit({type:'partial',text:scenario==='stop'?'先别动':'先打开'})
+      }
+      await vi.advanceTimersByTimeAsync(25)
+      expect(control).toHaveBeenCalledTimes(['silence','overlap'].includes(scenario)?1:0)
+      for(const op of [run,editor,f.run])expect(op).not.toHaveBeenCalled()
+    }finally{f.panel.dispose();vi.useRealTimers()}
+  })
+
   it('checks reader health on the next audio even if a hosted spare already exists', async () => {
     const text = '打开表格'
     const { f, reader, control, say } = pairedCapture(async () => text)

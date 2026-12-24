@@ -415,7 +415,7 @@ export class CommandController {
         } else if (transcribe || this.recognition) {
           if (preferClient && transcribe && !reviewOnly && focusedNavigation(text) &&
               !clientCommands(text,true,{list:'projects'})) reviewOnly = true
-          this.recognize(text, preferClient, transcribe, reviewOnly,preview,heardAt,observed)
+          this.recognize(text, preferClient, transcribe, reviewOnly,preview,heardAt,observed,event.continuationMs)
         } else if(preferClient&&officeAttempt(text)){
           this.unconfirmedEdit(text,this.workContext().mode)
           this.displaySpeech('','请登录后用语音确认所指内容',1800)
@@ -463,7 +463,7 @@ export class CommandController {
     this.recognition = undefined
   }
 
-  private recognize(local: string, preferClient: boolean, transcribe?: CommandTranscriber, reviewOnly = false,preview?:InterfaceCommand['preview'],heardAt?:number,observed?:WorkRequest['observed']) {
+  private recognize(local: string, preferClient: boolean, transcribe?: CommandTranscriber, reviewOnly = false,preview?:InterfaceCommand['preview'],heardAt?:number,observed?:WorkRequest['observed'],continuationMs?:number) {
     const workspace=preferClient?this.workspace:undefined
     const initial=workspace?this.workContext():undefined
     // Some ports update their current state in place. Keep an immutable
@@ -516,6 +516,7 @@ export class CommandController {
       !this.game.active && (!workspace || (observed && sameBinding(binding, observed.binding))) &&
       !interfaceVeto(local) && !protectedInterfaceRead(local) &&
       (route || ((fixedChoice(local) || (boundChoice && scene !== undefined)) && this.admitsUI(local,initial?.mode,true)))
+    if (mayConfirm && route && continuationMs) this.brake.cadence(continuationMs)
     const paused=Date.now()
     const timeout = setTimeout(()=>expires.abort(),inspection?5000:recognitionWindow)
     const reading = AbortSignal.any([signal,expires.signal])

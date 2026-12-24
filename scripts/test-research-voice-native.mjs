@@ -1749,6 +1749,38 @@ test('keeps a short introduction or recent undo with its continuation without de
   }
 })
 
+test('reports just the unused navigation pause after a native final without delaying the stream',async()=>{
+  for (const [i,[phrase,ms,quiet,min,max]] of [
+    ['切回研究看板',1260,460,25,108],
+    ['打开工作首页',1740,380,195,300],
+    ['进入演示文稿',820,380,0,0],
+    ['打开工作首页',1740,860,0,0],
+    ['搜索项目记录',1740,620,0,0],
+    ['切到聊天吧',1400,500,90,180],
+  ].entries()){
+    const id='command-cloud-cadence-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    try{
+      native.__testCommandAudio(16000,Buffer.alloc(16000*4))
+      native.__testCommandAudio(16000,Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.12*Math.sin(.31*i)).buffer))
+      native.__testResult(id,phrase,false,false)
+      native.__testCommandAudio(16000,Buffer.alloc(quiet*16*4))
+      native.__testTick(id,1+(ms+quiet)/1000,quiet/1000,true,0)
+      native.__testResult(id,phrase,true,false)
+      await flush()
+      const all=events.filter(e=>e.requestId===id)
+      const end=all.findIndex(e=>e.type==='command-end')
+      assert.ok(end>=0 && end<all.findIndex(e=>e.type==='utterance'),phrase)
+      assert.ok(all.every(e=>e.type==='utterance'||e.continuationMs===undefined))
+      const result=all.find(e=>e.type==='utterance')
+      assert.equal(result?.text,phrase)
+      const remaining=result.continuationMs??0
+      assert.ok(remaining>=min && remaining<=max,phrase+' '+remaining)
+    }finally{native.cancel(id)}
+  }
+})
+
 test('keeps slow list destinations together with a following choice using measured speech cadence',async()=>{
   const audio = ms => native.__testCommandAudio(16000,
     Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.17*Math.sin(i*.33)).buffer))

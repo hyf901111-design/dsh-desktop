@@ -1072,6 +1072,7 @@ struct VoiceEvent {
   std::string type, requestID, state, text, code, message, witness, peer, reviewText;
   double level = 0;
   size_t quietAfterSample = 0;
+  unsigned continuationMs = 0;
   bool sustainedSpeech = false;
   bool clearSpeech = false;
   std::vector<int16_t> commandPcm;
@@ -1116,6 +1117,11 @@ static void DeliverEvent(napi_env env, napi_value callback, void *, void *data) 
     napi_value clear;
     napi_get_boolean(env,true,&clear);
     napi_set_named_property(env,object,"clearSpeech",clear);
+  }
+  if (event->continuationMs) {
+    napi_value remaining;
+    if (napi_create_uint32(env, event->continuationMs, &remaining) == napi_ok)
+      napi_set_named_property(env,object,"continuationMs",remaining);
   }
   if (event->type == "error") {
     SetString(env, object, "code", event->code);
@@ -1206,6 +1212,7 @@ struct CommandSpeech {
   CommandBackground background;
   CommandSpeech commandSpeech;
   CommandAudio clip;
+  double segmentSpan, segmentVoiceEnd;
   size_t streamed;
   BOOL streamFailed;
   size_t analyzed;
@@ -1661,6 +1668,11 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   session.request = next;
   const bool eligible = collect && session->clip.eligible();
   const size_t mark = eligible ? session->clip.quietAfterSample() : 0;
+  // Snapshot the same phrase as the final packet, before the tap starts
+  // the next one. Pre-roll and recognition latency are not speech.
+  const auto &clip = session->clip;
+  session->segmentSpan = eligible ? (clip.last - clip.first) / clip.rate : 0;
+  session->segmentVoiceEnd = eligible ? Now() - clip.quiet() : 0;
   if (eligible) samples = session->clip.clip(session->streamed);
   session->clip.reset();
   session->heardAudio.store(false);
@@ -1885,6 +1897,16 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
         [text rangeOfString:@"^(?:停止监听|别听了|停止|取消|停一下)[。！!]*$"
                     options:NSRegularExpressionSearch].location == NSNotFound;
     event.type = conflict ? "input-incomplete" : "utterance";
+    // An unusually early local pair can finish before a speaker has
+    // time to say “先别”. Keep listening and decoding immediately.
+    // Credit both measured silence and time spent waiting for the final.
+    // This hint cannot extend the recognition deadline or enable a route.
+    if (!conflict && !session.caution && session->segmentSpan > 0 && ClosedNavigation(text)) {
+      const double cadence = session->segmentSpan / std::max<NSUInteger>(1, ClauseWords(text).length);
+      const double rest = std::min(.68, 2.7 * cadence) - (Now() - session->segmentVoiceEnd);
+      if (rest > 0 && cadence >= .17)
+        event.continuationMs = static_cast<unsigned>(1000 * std::min(.36, rest));
+    }
     if (conflict && !session.continuation && session.questionReview && session.caution && !CommandCaution(text) &&
         text.length && text.length <= 120) event.reviewText = text.UTF8String;
     session.questionReview = NO;

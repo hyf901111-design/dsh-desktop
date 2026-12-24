@@ -513,6 +513,8 @@ export class ResearchVoiceController {
     } else if (event.type === 'utterance' && capture.active.command && capture.state === 'transcribing' && typeof event.text === 'string') {
       capture.state = 'listening'
       const utterance = { ...identity, type: 'utterance' as const, text: event.text.trim().slice(0, 12_000),
+        ...(typeof event.continuationMs === 'number' && event.continuationMs > 0 && event.continuationMs <= 360 &&
+          {continuationMs:event.continuationMs}),
         ...(event.clearSpeech === true && {clearSpeech:true}) }
       if (quote?.finish(utterance.text)) {
         capture.commands?.reset()

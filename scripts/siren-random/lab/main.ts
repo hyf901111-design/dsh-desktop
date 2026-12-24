@@ -391,6 +391,7 @@ async function begin() {
           else if (fileMode && ev.type === 'command-sustained') event('device.sustained')
           else if (['utterance', 'partial', 'error', 'input-stalled', 'input-incomplete'].includes(ev.type))
             event('device.' + ev.type, ev.text || ev.message)
+          if (fileMode && ev.type === 'utterance' && ev.continuationMs) event('device.continuation', ev.continuationMs)
           send(ev, read)
         },
         canStream,
