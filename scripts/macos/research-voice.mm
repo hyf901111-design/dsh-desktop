@@ -604,7 +604,7 @@ static NSString *ClauseWords(NSString *words);
 // clause break. A slower "带我到 …" or a trailing page modifier can
 // precede the actual selection. Base this small extension on the input
 // samples, never on how long the recognizer took to deliver its prefix.
-static double ListLeadPause(NSString *words, double span) {
+static double ListLeadPause(NSString *words, double span, bool closedNavigation) {
   if (span < .45 || words.length < 3 || words.length > 30) return 0;
   static NSRegularExpression *const lead = [NSRegularExpression regularExpressionWithPattern:
       @"^(?:请你?|帮我|替我|给我|麻烦你?|现在|先|再|劳驾|顺手){0,4}(?:"
@@ -613,8 +613,15 @@ static double ListLeadPause(NSString *words, double span) {
        "带我(?:去|到|进入|回到|切换?到)(?:一下)?(?:定时任务|计划任务|知识库|插件中心))$"
       options:0 error:nil];
   NSString *compact = ClauseWords(words);
-  if (![lead firstMatchInString:compact options:0 range:NSMakeRange(0, compact.length)]) return 0;
-  return std::min(.68, 2.6 * span / compact.length);
+  if ([lead firstMatchInString:compact options:0 range:NSMakeRange(0, compact.length)])
+    return std::min(.68, 2.6 * span / compact.length);
+  // A complete page name can still lead a selection or a search.
+  // Keep the shorter allowance for a spoken ending, and never wait
+  // again after the following selection itself is complete.
+  if (closedNavigation && ([compact hasSuffix:@"插件中心"] || [compact hasSuffix:@"知识库"] ||
+                           [compact hasSuffix:@"定时任务"] || [compact hasSuffix:@"计划任务"]))
+    return std::min(.68, 2.4 * span / compact.length);
+  return 0;
 }
 
 // A standalone tab choice, a single task filter or “把…收起来” can
@@ -627,11 +634,11 @@ static double SelectorGrace(NSString *words, double span) {
   NSString *s = ClauseWords(words);
   if (s.length < 3 || 3 * span <= .32 * s.length) return 0;
   static NSRegularExpression *const single = [NSRegularExpression regularExpressionWithPattern:
-      @"^(?:请你?|麻烦你?|给我|帮我|替我|劳驾|顺手|帮忙|现在|先|再|接着|然后){0,4}(?:"
+      @"^(?:[你您]?(?:能不能|可不可以|能否))?(?:请你?|麻烦你?|给我|帮我|替我|劳驾|顺手|帮忙|现在|先|再|接着|然后){0,4}(?:"
        "(?:点[击按]?|选择?|选中|切换?[到回])(?:一下|下)?"
        "(?:全部|已开启|已完成|已暂停|经验记忆记?|文件资料资?|应用|技能|插件|MCP)"
        "(?:的?(?:[这那]个)?(?:标签页?|页签|选项卡?|分类|[这那]一栏))?|"
-       "(?:把|将)?(?:任务)?(?:状态|类型)(?:就|直接)?(?:切换?[到回成]|选[择中为]?|调整?[到成为]|改[成为到]|设(?:置)?[为成]|换成|筛选?成)"
+       "(?:把|将)?(?:任务)?(?:状态|类型)(?:就|先|直接)?(?:切换?[到回成]|选[择中为]?|调整?[到成为]|改[成为到]|设(?:置)?[为成]|换成|筛选?成)"
        "(?:已开启|已完成|已暂停|全部(?:类型)?|组件任务|全局任务)|"
        "(?:把|将)[左右](?:侧边?栏|边栏)(?:收起(?:来)?|展开来?|折叠(?:起来)?|隐藏(?:起来)?|显示出来))$"
       options:NSRegularExpressionCaseInsensitive error:nil];
@@ -1816,7 +1823,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       os_unfair_lock_unlock(&session->audioLock);
       if (eligible && silence < .68 &&
           ((session.pauseAfterRewrite && clause.length) || HesitantCommand(clause) ||
-           silence < ListLeadPause(clause, span) || silence < SelectorGrace(clause, span))) return;
+           silence < ListLeadPause(clause, span, closedNavigation) || silence < SelectorGrace(clause, span))) return;
     }
     const BOOL unfinished = (needsObject && !closedNavigation) || punctuation;
     // A cloud turn has its own sample clock. A late rewrite from Speech

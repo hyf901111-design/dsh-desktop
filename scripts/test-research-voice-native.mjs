@@ -1355,6 +1355,13 @@ test('uses spoken pace to hold a reversible first clause for a correction or wit
     ['请把状态就调成已开启',2420,'，再把类型设为组件任务'],
     ['替我把任务类型切成全部类型',2920,'，状态选已暂停'],
     ['状态选全部',1360,'，搜索工作坊'],
+    ['能不能帮我选一下 MCP 标签',3040,'，接着搜索框填上校历'],
+    ['你可不可以帮我点已开启那个页签',3830,'，先别动'],
+    ['把类型先换成组件任务',2460,'，然后状态切到已完成'],
+    ['切换到插件中心',1700,'，选技能分类再搜音频'],
+    ['替我回到知识库',1760,'，算了，先别动'],
+    ['请进一下定时任务',2120,''],
+    ['先去知识库',2440,''],
     ['切到已暂停那个页签',2300,''],
     ['点一下技能分类',1740,''],
     ['把类型直接设为全局任务',2780,''],
@@ -1389,16 +1396,37 @@ test('uses spoken pace to hold a reversible first clause for a correction or wit
   }
 })
 
+test('does not extend a quick navigation, a final particle or an already specified second step',async()=>{
+  for (const [i,[text,span]] of [
+    ['请帮我切换到定时任务',1430],['切换到表格',1800],['去插件中心吧',1720],
+    ['打开知识库然后点击经验记忆',3920],['把状态改成已完成然后类型调成全局任务',4620]
+  ].entries()){
+    const id='command-cloud-final-lead-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    try {
+      native.__testCommandAudio(16000,Buffer.from(Float32Array.from({length:span*16},(_,n)=>.16*Math.sin(.27*n)).buffer))
+      native.__testResult(id,text,false,false)
+      native.__testCommandAudio(16000,Buffer.alloc(16*480*4))
+      native.__testTick(id,span/1000+.48,.48,true,0)
+      await flush()
+      assert.deepEqual(events.filter(e=>e.requestId===id &&
+        ['command-end','command-reset','utterance'].includes(e.type)).map(e=>e.type),['command-end'],text)
+    } finally {native.cancel(id)}
+  }
+})
+
 test('keeps a short pause inside a slow list journey without delaying ordinary fast navigation',async()=>{
   const audio = ms => native.__testCommandAudio(16000,
     Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.17*Math.sin(i*.32)).buffer))
   const silence = ms => native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
-  for(const [i,[phrase,span,more]] of [
+  for(const [i,[phrase,span,more,slowDestination]] of [
     ['现在转到插件中心',2020,'再点技能分类'],
     ['把知识库调出来',1680,'接着选中经验记忆'],
     ['先去定时任务',1440,'然后点击已完成按钮'],
     ['把插件中心打开',2100,null],
-    ['麻烦进入知识库',2280,null],
+    ['麻烦进入知识库',1260,null],
+    ['麻烦进入知识库',2280,null,true],
     ['去知识库',560,''],
     ['把插件中心调出来',1100,''],
     ['给我显示右侧边栏',2020,''],
@@ -1425,6 +1453,12 @@ test('keeps a short pause inside a slow list journey without delaying ordinary f
       silence(80)
       native.__testTick(id,span/1000+.46,.46,true,0)
       await flush()
+      if(slowDestination){
+        assert.equal(ends(),0,phrase)
+        silence(240)
+        native.__testTick(id,span/1000+.70,.70,true,0)
+        await flush()
+      }
       assert.equal(ends(),1,phrase)
     }
     assert.ok(!events.some(e=>e.requestId===id && e.type==='utterance'),phrase)
@@ -1448,7 +1482,10 @@ test('keeps slow list destinations together with a following choice using measur
     ['回到定时任',1460,null],
     ['带我去定时任务',850,''],
     ['请切换到笔记',1950,''],
-    ['打开知识库',1340,''],
+    // At 216 ms per syllable the lead allowance has elapsed. At
+    // 268 ms it is still open at 540 ms and must end by 720 ms.
+    ['打开知识库',1080,''],
+    ['打开知识库',1340,null],
   ].entries()){
     const id='command-cloud-listlead-'+i
     native.start(id,'zh-CN')
