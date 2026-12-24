@@ -2251,6 +2251,43 @@ it('renames the exact spoken table header when the role precedes its unquoted na
   expect(f.model).not.toHaveBeenCalled()
 })
 
+it('distinguishes a first-person preface and an explicit header rename from a request to check the header',async()=>{
+  const phrase='我看看这张表，把计划量这个列名改成目标计划量。'
+  const heard=phrase.replace(/[，。]/gu,'')
+  const f=shipmentTable()
+  expect(workAdmission(phrase,'spreadsheet')).toBe(true)
+  await f.say(phrase,heard)
+  await f.say('我看下表，把返工量那个表头改成实际返工量。','我看下表把返工量那个表头改成实际返工量')
+  await f.say('帮我将华柳区这个行名换成绿柳区')
+  expect(f.cells('B1:C1')[0]?.map(c=>c.value)).toEqual(['目标计划量','实际返工量'])
+  expect(f.cells('A3')[0]![0]!.value).toBe('绿柳区')
+  expect(f.cells('D2')[0]![0]!.formula).toBe('=B2-C2')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const peer of [heard.replace('计划','返工'),heard.replace('目标','木标'),heard.replace('这个','那个'),
+    heard.replace('我看看','帮我看看'),heard.replace('我看看','只看'),heard.replace('列名','行名'),
+    heard.replace('把','先别把'),heard+'吗',heard+'是否合适',heard+'其他保留',heard+'再改第二列']){
+    const other=shipmentTable()
+    const before=other.snapshot()
+    await expect(other.say(phrase,peer),peer).rejects.toThrow()
+    expect(other.snapshot()).toEqual(before)
+  }
+  for(const table of [shipmentTable(true),shipmentTable()]){
+    const before=table.snapshot()
+    for(const check of ['请帮我看看这张表把计划量这个列名改成目标计划量','帮我查一下把计划量这个列名改成目标计划量',
+      '我看下表计划量这个列名能不能改成目标计划量','如果把计划量这个列名改成目标计划量','把计划量这个列名改成目标计划量会怎样',
+      '我看一下这张表把计划量这个列名改成红色','把计划量这个列名改成目标计划量先停一下']){
+      await table.say(check).catch(()=>{})
+      expect(table.snapshot(),check).toEqual(before)
+    }
+  }
+  await expect(shipmentTable(true).say(phrase,heard)).rejects.toThrow()
+  await expect(shipmentTable().say(phrase,heard,true)).rejects.toThrow()
+  const same=spokenMatrix([['车间','计划量','计划量这个'],['北区',43,12],['南区',5,7]])
+  const before=same.snapshot()
+  await expect(same.say(phrase,heard)).rejects.toThrow()
+  expect(same.snapshot()).toEqual(before)
+})
+
 it('fails a whole assignment on stale or inconsistent operands, protected cells or non-unique addresses', async () => {
   const f = shipmentTable()
   const before = f.snapshot()

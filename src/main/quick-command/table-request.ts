@@ -17,7 +17,7 @@ export type TableRequest =
   | MatrixQuery
   | Inquiry
   | { kind: 'value' | 'history' | 'sum' | 'ascending' | 'descending'; target: string; population?: 'today' }
-  | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column' }
+  | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column'; qualifier?: string }
   | { kind: 'numbers'; changes: Change[]; unit?: string; protect?: string; distribution?: 'individual'|'shared'
       locator?: string; groupAxis?: 'record'|'measure'; recipient?: true; recordFirst?: true
       addressedDelta?: {intro: string; qualifier: string} }
@@ -365,12 +365,22 @@ function parseTableRequest(input: string): TableRequest | undefined {
       return
     return { kind: 'value', target }
   }
-  if (
-    /[?？吗么]|试试|可以|如何|会不会|想要|想把|看下|打算|先不|我想|不做|能否|只读|想问|看看|多少|什么|是否|能不能|会吗|怎么|问一下/u.test(
-      introduction ? compact.slice(introduction.length) : compact,
-    )
-  )
+  // A first-person aside can introduce one explicit, fully named edit.
+  // Never drop 看 from an instruction to inspect or from a general edit.
+  const aside = /^我(?:看看|看下|看一下|正?看着)(?:这张)?表格?,?/u
+  const pointed = words.replace(aside, '')
+  const asking = /[?？吗么]|试试|可以|如何|会不会|想要|想把|看下|打算|先不|我想|不做|能否|只读|想问|看看|多少|什么|是否|能不能|会吗|怎么|问一下/u
+  const label = /^(?:麻烦你?|请你?|帮我|给我|替我){0,3}(?:把|将)([\p{L}\d·_.-]{2,36}?)([这那]个)(行名|列名|表头|列标签|行标签)(改成|改为|换成|重命名为|替换成)(\p{L}[\p{L}\d·_.-]{1,35})[!。]?$/u.exec(pointed)
+  if (label && !asking.test(pointed)) {
+    const [,old,marker,role,action,value] = label
+    const names = old! + value!
+    if (reject.test(names) || /看|问|查|读|核对|检查|建议|怎么样|怎样|合适|行不行|没|先|会有|可否|考虑|想要|预览|同时|这样|那样/u.test(names)) return
+    const parsed = literalHeader(role! + old! + action! + value!)
+    if (parsed && parsed.target === old && parsed.value === value)
+      return { ...parsed, qualifier: marker! + role! }
     return
+  }
+  if (asking.test(introduction ? compact.slice(introduction.length) : compact)) return
   const axisName=literalHeader(words.replace(/[!。]+$/u,'').replace(preface,''))
   if(axisName&&!reject.test(axisName.target+axisName.value))return axisName
   const grouped=groupedValues(words)

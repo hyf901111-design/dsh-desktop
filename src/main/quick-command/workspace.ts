@@ -334,6 +334,7 @@ export class WorkspaceRunner {
           (candidate?.kind !== 'numbers' || other?.kind !== 'numbers')) return
       const edits = (q?: TableRequest) => q?.kind === 'cellStyle' || q?.kind === 'label' || q?.kind === 'numbers'
       const write = edits(candidate) || edits(other)
+      if (candidate?.kind === 'label' && candidate.qualifier && !request.local) return
       // A failed single-cell edit (e.g. 将 heard as part of a person's
       // name) must not turn into an invitation for the planner to guess.
       if (request.local && !write && !inquiryOnly(request) &&
