@@ -5549,6 +5549,42 @@ it.each([false, true])('checks a spoken change against its stated final value, r
   expect(await f.say('东区的人数现在是多少')).toContain('90')
 })
 
+it.each([false,true])('binds a joined cell name only at a unique literal row and field boundary, transpose %s', async rotated=>{
+  const rows=[['库区','发货量','进货量'],['海岛',25,85],['云谷',27,95]]
+  const f=spokenMatrix(rows,rotated)
+  await f.say('改一下海岛发货量为两百八十四。','改一下海岛发货量为284')
+  await f.say('麻烦把云谷进货量改成98吧','麻烦把云谷进货量改成九十八吧')
+  expect(await f.say('海岛的发货量是多少')).toContain('284')
+  expect(await f.say('云谷的进货量是多少')).toContain('98')
+  expect(await f.say('海岛的进货量是多少')).toContain('85')
+  expect(await f.say('云谷的发货量是多少')).toContain('27')
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('rejects competing splits, homophones, qualifiers, and a missing or inconsistent second reading of a joined cell',async()=>{
+  const base=[['库区','发货量'],['海岛',25],['云谷',27]]
+  const words='改一下海岛发货量为284'
+  for(const rows of [
+    ...['海岛','海岛发货量','海岛发','海导','改一下海岛','岛发货量'].map(n=>[...base,[n,22]]),
+    ...['海岛','海岛发货量','岛发货量','发货量','发货亮'].map(n=>[['库区','发货量',n],['海岛',25,11],['云谷',27,15]]),
+    [['库区','发货量','货量'],['海岛',25,41],['海岛发',27,42]],
+    [['库区','发货量','货亮'],['海岛',25,41],['海导发',27,42]],
+  ]){
+    const f=spokenMatrix(rows)
+    const before=f.snapshot()
+    await expect(f.say(words)).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  const f=spokenMatrix(base),before=f.snapshot()
+  for (const peer of ['改一下海导发货量为284','改一下云谷发货量为284','改一下海岛发货量为287',
+      '改一下海岛发货量为2 84','改一下海岛发货量为2，84','改一下海岛发货量为284吨',
+      words+'可以吗',words+'等等',words+'先不要改',words+'再加2','我只是说'+words,'帮我看看'+words]){
+    await expect(f.say(words,peer),peer).rejects.toThrow()
+  }
+  await expect(f.runner.run({text:words,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  expect(f.model).not.toHaveBeenCalled()
+})
+
 it('binds a heard row locator only with a literal axis and no conflicting live record', async () => {
   const run = (f: ReturnType<typeof spokenMatrix>) => f.say('把布料那行的余量改成八', '把布料纳型的余量改成八')
   const rows = [

@@ -20,7 +20,8 @@ export type TableRequest =
   | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column'; qualifier?: string }
   | { kind: 'numbers'; changes: Change[]; unit?: string; protect?: string; distribution?: 'individual'|'shared'
       locator?: string; groupAxis?: 'record'|'measure'; recipient?: true; recordFirst?: true
-      addressedDelta?: {intro: string; qualifier: string} }
+      addressedDelta?: {intro: string; qualifier: string}
+      joined?: {intro: string; verb: string} }
 
 const interrupt =
   /别了|先别|别再|说|让我|让你|建议|要求|叫我|同事|要不要|算了|取消|撤|停[下止一]|不是|不对|不必|不许|不想|不要了|等等|等会|如果|要是|可能|以后|未必|暂[停时]|不动了|选择|选中|选区|筛选|汇率|除外|粘贴|复制|删除|提交|发送|付款|转账|导出|保存|打开|切换|输入|插入|创建|新建|启动|图表|作图|做图|生成|折线图|柱状图|工作表|页签|标题|公式栏|当前行|鼠标|光标|刚才|上次|[a-z]{1,3}[1-9]\d*[:：]/iu
@@ -265,6 +266,22 @@ export function tableRequest(input: string): TableRequest | undefined {
   return confinedChange(input)?.query ?? parseTableRequest(input)
 }
 
+// Both recognizers must supply one explicit replacement, including its
+// entire compact subject. Only the active matrix can supply the boundary
+// between two literal names. Never infer it from a number or a bare label.
+function joinedAssignment(words: string): TableRequest | undefined {
+  const match = /^((?:请你?|麻烦你?|帮我|给我|替我)?(?:改一下|改下|修改一下|把|将))(\p{Script=Han}{4,36}?)(改成|改为|改到|调到|设为|换成|为|到|成)([零一二三四五六七八九十两百千\d]{1,9})(?:吧|呀|啊|呗)?[!。]?$/u.exec(words)
+  if (!match) return
+  const [,intro,target,verb,digits] = match
+  if (/[把将]$/u.test(intro!) !== (verb!.length > 1) || reject.test(target!)) return
+  // Explicit locators such as 那条记录中 belong to the existing
+  // addressed parser, even when the speaker omitted the possessive.
+  if (/[的不别哪这那我你他她看查读算先再都每各和或把将改为给行列加减宽高]|如何|怎么|是否|假如|可能|之前|全[部体]|所有|另外|以及|需要|能否|可否|条件|字号|格式|[零一二三四五六七八九十两百千]/u.test(target!)) return
+  const amount = officeQuantity(digits!)
+  if (amount === undefined) return
+  return {kind:'numbers', joined:{intro:intro!,verb:verb!}, changes:[{target:target!,op:'set',amount}]}
+}
+
 // In “把…那行库存改为…” the missing 的 has to be inferred. Keep the
 // demonstrative through both readings and defer all name resolution to
 // the current sheet. Only a single explicit assignment can use this form.
@@ -323,6 +340,8 @@ function parseTableRequest(input: string): TableRequest | undefined {
   const readMatrix=matrixQuery(words)
   if(readMatrix)return readMatrix
   if (interrupt.test(words)) return
+  const joined = joinedAssignment(words)
+  if (joined) return joined
   const delta = recipientDelta(words)
   if (delta) return delta.request
   const header=quotedHeader(input)

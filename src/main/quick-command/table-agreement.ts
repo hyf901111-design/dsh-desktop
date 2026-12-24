@@ -147,11 +147,41 @@ function namedItem(input: Extract<TableRequest, { kind: 'numbers' }>, names: Nam
   if (row && field) return { ...input, changes: [{ ...change, target: row + '的' + field }] }
 }
 
+// Resolve a single spoken intersection. The labels are copied literally,
+// never selected by sound. Phonetic matches can only disqualify a split.
+function joinedCell(input: Extract<TableRequest,{kind:'numbers'}>, names: Names) {
+  const change = input.changes[0]
+  if (!input.joined || !change || input.changes.length !== 1 || change.op !== 'set') return
+  const address = change.target
+  const rows = names.records.filter(name=>name.length >= 2 && address.startsWith(name))
+  const fields = names.measures.filter(name=>name.length >= 2 && address.endsWith(name))
+  if (rows.length !== 1 || fields.length !== 1 || rows[0]! + fields[0]! !== address) return
+  const row = rows[0]!, field = fields[0]!
+  const labels = [...names.records,...names.measures,names.category ?? ''].filter(Boolean)
+  const heard = input.joined.intro + address + input.joined.verb
+  const rowKey = recordKey(row), fieldKey = recordKey(field)
+  if (!rowKey || !fieldKey || labels.length > 512) return
+  const sound = rowKey + ' ' + fieldKey
+  for (const word of labels) {
+    if (word === row || word === field || word.length < 2 || word.length > address.length) continue
+    const key = recordKey(word)
+    if (key && (key === sound || sound.startsWith(key+' ') || sound.endsWith(' '+key))) return
+  }
+  if (rowKey === fieldKey || labels.filter(w=>w === row || w === field).length !== 2) return
+  if (labels.some(w=>w !== row && w !== field && w.length >= 2 &&
+      (address.includes(w) || (heard.includes(w) && (w.includes(row) || w.includes(field)))))) return
+  return {...input,changes:[{...change,target:row+'的'+field}]}
+}
+
 // Before the lease, parse both readings into matching slots. Only the live
 // matrix can settle a name. Keep record evidence literal. For a measurement
 // require a unique pronunciation and, for writes, a literal witness or a
 // tonal match with a shared stem in addition to a literal record name.
 export function alignTableNames(first: TableRequest, second: TableRequest, names?: Names) {
+  if ((first.kind === 'numbers' && first.joined) || (second.kind === 'numbers' && second.joined)) {
+    if (first.kind !== 'numbers' || !first.joined || !isDeepStrictEqual(first,second)) return
+    return names ? joinedCell(first,names) : first
+  }
   if ((first.kind === 'numbers' && first.addressedDelta) || (second.kind === 'numbers' && second.addressedDelta)) {
     if (first.kind !== 'numbers' || !first.addressedDelta || !isDeepStrictEqual(first,second)) return
     if (!names) return first

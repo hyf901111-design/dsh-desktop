@@ -328,7 +328,7 @@ export async function resolveTableRequest(
     let changes = request.changes
     // Short 加/减 needs two readings to distinguish a record prefix
     // or arithmetic expression from an instruction to mutate a cell.
-    if ((request.recipient || request.addressedDelta) && !witness) throw Error(missing)
+    if ((request.recipient || request.addressedDelta || request.joined) && !witness) throw Error(missing)
     if (request.locator) {
       if (!witness || (!request.groupAxis && request.changes.length !== 1)) throw Error(missing)
       const recordsInColumns = tab.table.seriesBy === 'rows'
