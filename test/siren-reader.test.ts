@@ -761,6 +761,27 @@ describe('Siren early choice boundary', () => {
       expect(await turn.confirm(reader,final,final,live),source+shorter).toBe(expected&&source==='local')
     }
   })
+  it('preserves an observed objection across a dropped syllable until the entire replacement returns',async()=>{
+    for(const [a,b] of [['文件资料','经验记忆'],['经验记忆','文件资料']] as const){
+      const first='先选'+a, stem=first+'不对切到', lost=first+'对切到', full=stem+b+'那个标签'
+      for (const [series,final,readerText,ok] of [
+        [[stem,lost,lost+b[0],lost+b,full],full,full,true],
+        [[stem,lost+b.slice(0,2),stem+b,full],full,full,true],
+        [[stem,lost+b],full,full,false],[[stem,lost+b,full],full,full.replace('不',''),false],
+        [[stem,lost+b,full],full.replace('不',''),full,false],[[lost+b,full],full,full,false],
+        [[stem,lost+a,full],full,full,false],[[stem,lost+'别动',full],full,full,false],
+        [[stem,lost+b+'先别',full],full,full,false],[[stem,lost+'插件',full],full,full,false],
+        [[stem,lost,first],first,first,false],
+      ] as const) {
+        const reader={ready:true,decode:vi.fn(async()=>readerText),prepare:vi.fn(),dispose:vi.fn()}
+        const turn=new ChoiceAudio()
+        turn.push(Buffer.alloc(8100),8100)
+        turn.observe('local',first)
+        for(const text of series)turn.observe('local',text)
+        expect(await turn.revise(reader,final,live),series.join('/')).toEqual(ok?'点击'+b+'标签':undefined)
+      }
+    }
+  })
   it('requires a full preview after the first syllable of a public name was duplicated',async()=>{
     for(const [name,other] of [['文件资料','经验记忆'],['经验记忆','文件资料']] as const){
       const start='嗯选中', first=name.slice(0,1), last=start+name+'按钮'

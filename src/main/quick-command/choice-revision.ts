@@ -337,6 +337,20 @@ function repeatedColumn(part: string) {
   if (namedSelector.test(part.slice(0,edge.index)) || choiceRevision(key)) return key
 }
 export function overlappingRevision(part: string, previous: string) {
+  // Speech can briefly drop 不 from an already observed 不对切到.
+  // Never discard the objection. Retain the original switch and only
+  // the unique possible replacement on the same selector. A later
+  // preview must restore every word before either final can be used.
+  if (/不对(?:切换?到|换到)$/u.test(previous) && !part.startsWith(previous)) {
+    const offset = previous.lastIndexOf('不对')
+    const short = previous.slice(0,offset) + previous.slice(offset+1)
+    if (part.startsWith(short)) {
+      const tail = part.slice(short.length)
+      const candidates = [...labels.keys()].filter(name =>
+        name.startsWith(tail) && choiceRevision(previous+name))
+      if (candidates.length === 1) return previous + candidates[0]
+    }
+  }
   // If the very first syllable rolls back to a complete selection
   // verb, keep the only possible long label as a constraint. This is
   // never a transcript. A later preview must restore the whole name.
