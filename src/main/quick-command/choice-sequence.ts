@@ -545,6 +545,34 @@ export function disputedTabSearch(device: string, hosted: string) {
   }
 }
 
+// A public application name is sometimes the entire search keyword.
+// It can only occupy the last slot of an explicit in-list lookup after
+// an independently resolvable filter. It cannot identify a destination.
+export function listNoun(raw: string) {
+  if (raw.length > 120 || /[\r\n?？]/u.test(raw)) return false
+  const text = raw.trim().replace(/[。！!]$/u,'')
+  const marker = search.exec(text)
+  if (!marker || !/在(?:这个|当前)?列表[里中内](?:搜(?:索|一搜)?|检索|查找)一下[，,、]?$/u.test(marker[0])) return false
+  const noun = text.slice(marker.index + marker[0].length)
+  return /^(?:网页|网站|网址|邮件|微信|飞书|钉钉|访达)就[好行]了?$/u.test(noun) &&
+    !!assignedTab(text.slice(0,marker.index))
+}
+
+// An assigned filter can be followed by a conversational list lookup.
+// Only shorten a full spoken ending on both complete readings of that
+// request, never a dictated field, a quote or a counted literal.
+function closedLookup(text: string, query?: string) {
+  if (!query || text.length > 160 || /[\r\n?？]/u.test(text)) return
+  const plain = text.trim().replace(/[。！!]$/u,'')
+  const marker = search.exec(plain)
+  if (!marker || !/列表[里中内](?:搜(?:索|一搜)?|检索|查找|找)一下[，,、]?$/u.test(marker[0]) ||
+      plain.slice(marker.index + marker[0].length) !== query ||
+      !assignedTab(plain.slice(0,marker.index))) return
+  const hit = /^([\p{Script=Han}]{2,20}?)(就行了?|就好了?)$/u.exec(query)
+  if (!hit || !validTabTerm(hit[1]!) || /逐字|原样|这个词|这组词|就好|就行|这[几一二两三四五六七八九十\d]+个?字/u.test(hit[1]!)) return
+  return hit[1]
+}
+
 // Undefined means the ordinary planner owns this phrase. Once either
 // transcript describes a sequence, never drop back to a partial plan.
 export function choiceSequence(text: string, local?: string): Sequence | undefined {
@@ -632,6 +660,13 @@ export function choiceSequence(text: string, local?: string): Sequence | undefin
   }
   const a = fieldClauses(text, local)
   const b = local === undefined || local === text ? a : fieldClauses(local, text)
+  const short = closedLookup(text, a?.query)
+  const secondShort = local && closedLookup(local, b?.query)
+  if (short || secondShort) {
+    if (!short || short !== secondShort || !a || !b || a.query !== b.query || a.report || b.report)
+      throw Error('没有确认完整的筛选条件和搜索词，未改动列表')
+    a.query = b.query = short
+  }
   if (!a || !b || a.report !== b.report || (a.query !== b.query &&
       (!a.query || !b.query || !LiteralQuestion.literals(a.query, b.query))))
     throw Error('没有确认相同的选项、搜索词和回读要求，未操作')

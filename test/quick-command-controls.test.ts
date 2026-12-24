@@ -23,6 +23,28 @@ const tasks: InterfaceSnapshot = {
 }
 const sentence = '把类型调成全局任务，然后状态设为已暂停，接着搜索月结'
 
+it('keeps list search closings outside the keyword only after a complete agreeing filter',()=>{
+  const a='你把状态改成已暂停，再在列表里搜一下东区就行'
+  const b=a.replace('，','')
+  expect(choiceSequence(a+'。',b)).toMatchObject({change:{field:'status',value:'paused'},query:'东区'})
+  expect(choiceSequence(a+'这个词。',b+'这个词')?.query).toBe('东区就行')
+  for(const peer of [b.slice(0,-2),b+'算了',b+'？',b.replace('东区','东城'),b.replace('已暂停','已开启')])
+    expect(()=>choiceSequence(a,peer),peer).toThrow()
+  const noun=a.replace('东区','网页')
+  expect(interfaceVeto(noun)).toBe(false)
+  expect(interfaceCandidate(noun,'scheduled')).toBe(true)
+  expect(choiceSequence(noun,noun.replace('，',''))?.query).toBe('网页')
+  for(const external of [noun+'再打开',noun+'？',noun.replace('网页','打开网页'),
+    noun.replace('在列表里',''),noun.replace('在列表里','在微信里'),noun.replace('你把','在网页里把')]){
+    expect(interfaceVeto(external),external).toBe(true)
+  }
+  const words='嘿，把任务状态改成已完成，顺便清掉搜索框里的字'
+  expect(listBatch(words,words.replaceAll('，',''),tasks)?.steps).toEqual([{field:'status',value:'completed'},{field:'search',value:''}])
+  for(const fail of [words+'再删任务',words.replace('已完成','已开启'),words.replace('嘿','听他说')]){
+    expect(()=>listBatch(words,fail,tasks)).toThrow()
+  }
+})
+
 it('matches a polite tab and lookup or a named input only with two complete readings', () => {
   const select = '能不能帮我点击已完成标签页，然后搜一搜展厅'
   const peer = select.replace('，', '')

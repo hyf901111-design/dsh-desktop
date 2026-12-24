@@ -1,4 +1,4 @@
-import { beforeReadback, sequenceCandidate } from './choice-sequence'
+import { beforeReadback, listNoun, sequenceCandidate } from './choice-sequence'
 import {inventoryReading,verifyComparison,toolPredicate} from './interface-inventory'
 import {namePredicate} from './name-predicate'
 import {listEnvelope} from './list-envelope'
@@ -51,7 +51,7 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   const correction=listCorrection(raw)
   if(correction)return correctionApplies(correction,mode)
   const text=interfaceLabels(compact(raw))
-  if(!text||text.length>240||other.test(text))return false
+  if(!text||text.length>240||(other.test(text)&&!listNoun(raw)))return false
   if (visibleListSwitch(raw,mode)) return true
   if(sequenceCandidate(raw))return true
   if(mode==='scheduled'||mode==='integrations'){
@@ -142,7 +142,7 @@ export function interfaceVeto(raw:string){
   const box = text.includes('写入') && politeBoxReading(raw)
   const riskText = box && box.prefix.endsWith('写入') ? box.term : text
   return (
-    !text || text.length > 240 || other.test(text) || withdrawnRequest(text) || risky.test(riskText) || withheld.test(beforeReadback(text))
+    !text || text.length > 240 || (other.test(text) && !listNoun(raw)) || withdrawnRequest(text) || risky.test(riskText) || withheld.test(beforeReadback(text))
   )
 }
 

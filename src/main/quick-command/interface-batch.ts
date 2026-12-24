@@ -464,7 +464,7 @@ const resetFirst = new RegExp('^' + clearPhrase + resetLink + '(.+)$', 'u')
 function scopedReset(text:string, surface:string): Atom[] | undefined {
   if (surface !== 'scheduled' && surface !== 'integrations') return
   if (!/清[空除掉理了]/u.test(text)) return
-  const body = text.replace(aside, '清空搜索框').replace(/^[你您](?=把|将|给我|帮我)/u, '').replace(start, '').replace(tail, '')
+  const body = text.replace(aside, '清空搜索框').replace(/^[嘿诶嗨啊](?=(?:帮我|请你?|替我|给我)?[把将](?:任务)?(?:状态|类型|分类|类别))/u, '').replace(/^[你您](?=把|将|给我|帮我)/u, '').replace(start, '').replace(tail, '')
   const last = resetLast.exec(body)
   const part = last?.[1] ?? resetFirst.exec(body)?.[1]
   if (!part) return
