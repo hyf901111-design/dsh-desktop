@@ -1,6 +1,6 @@
 import { maxChoiceBytes, type CommandReader } from './siren-reader'
 import { fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters } from '../quick-command/choice-confirmation'
-import { choiceRevision, devicePreview, droppedPublicSuffix, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
+import { choiceRevision, correctionOverlap, devicePreview, droppedPublicSuffix, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
 import { disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
 
@@ -106,9 +106,13 @@ export class ChoiceAudio {
         this.retry = 'pending'
         return
       }
-      const status = mergedStatusPrefix(part)
+      const echo = correctionOverlap(part)
+      const status = echo ?? mergedStatusPrefix(part)
       if (status) {
         if (!status.startsWith(this.local) || (this.pendingLabel && !status.startsWith(this.pendingLabel))) return this.block()
+        // Every word in an echoed correction has already been heard.
+        // A later preview must restore the whole prefix, never less.
+        if (echo) this.local = echo
         this.pendingLabel = status
         return
       }

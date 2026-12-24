@@ -149,9 +149,10 @@ const selectVerb = '(?:' + action + '|切换?[到至成]|换[到成])'
 const tabSuffix = '(?:的?(?:(?:这个|那个)?(?:标签页?|选项卡?|按钮|分类|页签)|[这那]一?栏))?'
 // A speaker can retract a complete switch after naming its original tab.
 // Only a second explicit action on the same selector can replace it.
-const selfCorrection = new RegExp('^先?' + selectVerb + noun + tabSuffix +
-  '(?:不对|口误|我?(?:(?:刚才|刚刚|刚)(?:那个|这个)?)?说[错反]了)' +
-  '(?:请|改|改为|改成)?' + selectVerb + noun + tabSuffix + '$', 'u')
+const corrected = selectVerb + noun + tabSuffix +
+  '(?:不对|口误|我?(?:(?:刚才|刚刚|刚)(?:那个|这个)?)?说[错反]了)(?:请|改|改为|改成)?'
+const selfCorrection = new RegExp('^先?' + corrected + selectVerb + noun + tabSuffix + '$', 'u')
+const correctionLead = new RegExp(lead + corrected + '(?:点击|点按|点|选择|选中|选)(?:一下?)?$', 'u')
 const change = '(?:直接|现在|请)?(?:改选|改成|换成|切换?到|选择|选中|选|点击|点)'
 const finish = '(?:现在就(?:切|换|做|搞定)|马上切|就行|就好|吧)?'
 // A speaker can repeat the desired option after withdrawing the first.
@@ -311,6 +312,20 @@ function repeatedPreference(part: string) {
   const names = [...labels.keys()].filter(n => n.length === 4 && n.startsWith(overlap[3]!))
   if (names.length !== 1 || (overlap[2] && overlap[2] !== names[0])) return
   return choiceRevision(overlap[1]! + names[0]!)?.words
+}
+// Streaming recognition can overlap two adjacent windows in the middle
+// of an objection, a tap, or the new label. Retain the whole objection
+// and every label. This is only a constraint until a clean preview
+// restores it. Never repair the native review, a final or a remote word.
+export function correctionOverlap(part: string) {
+  if (part.length > 64 || !/说[错反]了|口误|不对/u.test(part)) return
+  const head = part.replace(/说(错了|反了)\1(?=点|选)/u, '说$1')
+    .replace(/(点击|点按|点|选择|选中|选)一下\1一$/u, '$1一下')
+  if (head !== part && correctionLead.test(head)) return head
+  const doubled = /([\p{Script=Han}a-z]{2,4})\1的?$/iu.exec(part)
+  if (!doubled || !labels.has(doubled[1]!.toLowerCase())) return
+  const restored = part.slice(0, doubled.index) + doubled[1]!
+  if (choiceRevision(restored)) return restored
 }
 export function overlappingRevision(part: string, previous: string) {
   // While the second action is still arriving, 一下 may roll back to 一.

@@ -1598,6 +1598,41 @@ describe('Siren choice corroboration', () => {
       }
     })
 
+  it('holds echoed correction and tap fragments until a clean preview and both full readings restore them',async()=>{
+    const lead='请切到已开启刚才那个说错了'
+    const tap=lead+'选一下'
+    const target=tap+'已暂停'
+    const words=target+'那一栏'
+    const echo=[lead+'错了选一',tap+'选一',tap,target,target+'已暂停的']
+    for(const [parts,second,ok] of [
+      [[...echo,words],words,true],
+      [[...echo],words,false],
+      [[...echo,words],words.replace('暂停','完成'),false],
+      [[...echo,words],words.replace('说错了','说反了'),false],
+      [[...echo,words],words.replace('选一下','选一下选一'),false],
+      [[lead+'错了选一',lead+'点击已暂停',words],words,false],
+      [[lead+'算了选一',...echo,words],words,false],
+      [[tap+'选一',tap+'已完成已完成的',words],words,false],
+      [[target+'已暂停先别',words],words,false],
+      [[target+'已暂停的',tap+'已暂',words],words,false],
+    ] as const){
+      const {f,run,editor,control}=pairedCapture(async()=>second)
+      try{
+        startPhrase(f,lead)
+        for(const text of parts)f.emit({type:'partial',text})
+        f.emit({type:'command-reset',witness:words,peer:'',reviewTail:Buffer.alloc(3300)})
+        f.emit({type:'state',state:'transcribing'})
+        f.emit({type:'utterance',text:words})
+        if(ok)await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+        else await new Promise(r=>setTimeout(r,20))
+        expect(run).toHaveBeenCalledTimes(ok?1:0)
+        if(ok)expect(run.mock.lastCall?.[0]).toMatchObject({text:'点击已暂停标签'})
+        for(const op of [editor,control,f.run])expect(op).not.toHaveBeenCalled()
+        expect(f.turns.every(t=>!t.finished&&!t.frames.length)).toBe(true)
+      }finally{f.panel.dispose()}
+    }
+  })
+
   it('preserves a spoken retraction through provisional overlap, requiring both full corrections', async () => {
     const phrase = '点全部说错了选已完成'
     for (const other of [phrase, '点全部选已完成', '点全部说错错了选已完成', '点全部说错了选已暂停']) {
