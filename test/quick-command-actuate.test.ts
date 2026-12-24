@@ -1098,6 +1098,33 @@ it('limits a bare lookup to a literal title in the active list and keeps questio
   } finally {await page.close()}
 })
 
+it('grounds short lookups in one whole word on the selected tool tab without editing other tabs',async()=>{
+  const {page,run,probe,navigate,state}=await fixture('integrations')
+  const input=page.locator('.ig-search input[name=query]')
+  try {
+    await run('现在切到技能标签')
+    expect((await probe({})).selected?.category).toBe('skills')
+    navigate.mockClear()
+    for(const [a,b=a] of [
+      ['查一下排版'],['查一下册排'],['查一下日历'],['查一下手册',''],
+      ['查一下手册','查一下剪辑'],['查一下手册','在这个列表里查一下手册'],
+      ['查一下手册的权限'],['请查一下手册吗'],['查一下剪辑算了'],['查一下剪辑然后打开'],
+    ]){
+      await run(a!,b!).catch(()=>{})
+      expect(await input.inputValue(),a).toBe('')
+    }
+    await run('麻烦，帮我查一下剪辑。','麻烦帮我查一下剪辑')
+    expect(await input.inputValue()).toBe('剪辑')
+    await run('查一下手册').catch(()=>{})
+    expect(await input.inputValue()).toBe('剪辑')
+    await run('清空搜索框')
+    await run('请查一下手册')
+    expect(await input.inputValue()).toBe('手册')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
 it('allows a short lookup only for a whole term uniquely visible within an explicitly scoped list',async()=>{
   const {page,run,probe,navigate,state}=await fixture('scheduled')
   const field=page.locator('.st-search input')

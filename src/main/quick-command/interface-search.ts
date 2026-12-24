@@ -160,8 +160,13 @@ function scopedTerm(view: InterfaceSnapshot, prefix: string, term: string) {
   const group = view.groups?.results
   if (!group || view.busy || group.names.length !== group.count || group.count > 120 ||
       view.facts.search !== '搜索框为空' || !/^\p{Script=Han}{2,16}$/u.test(term)) return false
-  const narrowed = view.surface === 'scheduled' &&
-    [view.selected?.status,view.selected?.type].some(value => value && value !== 'all')
+  // Each tool tab has a separate list, including the default plugin tab.
+  // Require a mounted selector and search box, never an off-screen preview.
+  const category = view.selected?.category
+  const narrowed = view.surface === 'scheduled'
+    ? [view.selected?.status,view.selected?.type].some(value => value && value !== 'all')
+    : view.surface === 'integrations' && !!view.fields.search && !!category &&
+      Object.hasOwn(interfaceFields.category, category) && view.fields.category?.includes(category)
   if (!narrowed && !prefix.includes('列表')) return false
   const hits = group.names.filter(title => title.includes(term))
   if (hits.length !== 1 || !safeInterfaceQuery(hits[0]!)) return false
