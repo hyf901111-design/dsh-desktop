@@ -1564,6 +1564,41 @@ describe('Siren choice corroboration', () => {
   })
 
   it.each([
+    ['先点已暂停刚才那个说错了点一下已开启选项卡','scheduled','已开启'],
+    ['请选插件这一栏说反了点应用标签页','integrations','应用'],
+    ['切到经验记忆按钮我说错了点文件资料选项卡','knowledge','文件资料'],
+  ])('allows a clipped role stem only after a clean full preview and both final corrections %s',
+    async(full,mode,label)=>{
+      const short=full.slice(0,-2)
+      for(const [preview,local,other,peer,ok] of [
+        [full,full,full,'',true],[short,full,full,'',false],[full.slice(0,-1),full,full,'',false],
+        [full,full,short,'',false],[full,full,full.slice(0,-1),'',false],
+        [full,full,full,short+'择',false],[full,full.replace(label,'应用程序'),full,'',false],
+        [full+'取消',full,full,'',false],[full,full,full+'然后打开','',false],
+      ] as const){
+        const {f,run,binding,reader,control,editor}=pairedCapture(async()=>other)
+        binding.mode=mode
+        try {
+          startPhrase(f,short)
+          f.emit({type:'command-reset',witness:short,peer,reviewTail:Buffer.alloc(4200)})
+          f.emit({type:'state',state:'transcribing'})
+          f.emit({type:'partial',text:preview})
+          f.emit({type:'utterance',text:local})
+          if(ok){
+            await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:500})
+            expect(run.mock.lastCall?.[0]).toMatchObject({text:'点击'+label+'标签'})
+            expect(reader.decode).toHaveBeenCalledOnce()
+          }else{
+            await new Promise(resolve=>setTimeout(resolve,20))
+            expect(run).not.toHaveBeenCalled()
+          }
+          expect(f.turns.every(t=>!t.finished&&!t.frames.length)).toBe(true)
+          for(const op of [control,editor,f.run])expect(op).not.toHaveBeenCalled()
+        }finally{f.panel.dispose()}
+      }
+    })
+
+  it.each([
     ['切到已完成这一栏我说错了选中已暂停标签','页','scheduled','已暂停'],
     ['选技能这一栏说反了选择应用选项','卡','integrations','应用'],
     ['先选文件资料我刚刚说错了点经验记忆标签','页','knowledge','经验记忆'],

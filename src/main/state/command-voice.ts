@@ -1,6 +1,6 @@
 import { ChoiceAudio } from './choice-audio'
 import { reportedCommand } from './command-quotation'
-import { choiceRevision, devicePreview, pendingRevision, revisionPrefix } from '../quick-command/choice-revision'
+import { choiceRevision, devicePreview, pendingRevision, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
 import type { CommandReader } from './siren-reader'
 import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
 import { finishesInspection, inspectionProof, pendingInspection } from '../quick-command/editor-inspection'
@@ -158,7 +158,7 @@ export class CommandVoice {
   // A detached stream may still update this turn after listening resumes.
   private attribution = { reported: false }
   private choice?: ChoiceAudio
-  private revision?: {words: string; awaitingPreview: boolean}
+  private revision?: {words: string; awaitingPreview: boolean; clippedRole: boolean}
   private frames: Uint8Array[] = []
   private bytes = 0
   private ended = false
@@ -304,7 +304,12 @@ export class CommandVoice {
         !this.vetoed && !this.questionHeld && !this.guard && !this.reading && !this.guideHold &&
         (!peer || choiceRevision(peer)?.words === changed)) {
       this.current?.cancel()
-      this.revision = {words: changed, awaitingPreview: !complete}
+      // Only the control role may still lack its second syllable.
+      // The first choice, the objection and the replacement must
+      // already be present literally, including the start of the role.
+      const clippedRole = !complete && !peer && /(?:标签|选项)$/u.test(changed) &&
+        revisionWords(witness) === changed.slice(0,-1)
+      this.revision = {words: changed, awaitingPreview: !complete, clippedRole}
       this.held = true
       this.frame(tail, true)
       return
@@ -438,7 +443,7 @@ export class CommandVoice {
   detach(finalText: string, clip?: Uint8Array): CommandTranscriber | undefined {
     if (this.revision) {
       const { choice, reader } = this
-      const {words,awaitingPreview} = this.revision
+      const {words,awaitingPreview,clippedRole} = this.revision
       const final = choiceRevision(finalText)
       const restored = choiceRevision(this.prefix)?.words
       // A complete 标签 or 选项 may still acquire its last syllable
@@ -446,7 +451,7 @@ export class CommandVoice {
       // two public role extensions with an observed full preview. The
       // independent decoder must still match the final word for word.
       const suffix = words.endsWith('标签') ? '页' : words.endsWith('选项') ? '卡' : undefined
-      const extended = !awaitingPreview && suffix && final && final.words === words + suffix &&
+      const extended = (!awaitingPreview || clippedRole) && suffix && final && final.words === words + suffix &&
         restored === final.words && choiceRevision(words)?.request === final.request
       // 请选 and 请选择 can alternate in a preview. The original
       // objection, the final and the independent reading remain literal.
