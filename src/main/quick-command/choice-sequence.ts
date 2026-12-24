@@ -163,6 +163,17 @@ function tabSelection(page: string, label: string, role?: string): Selection | n
   return value ? {go, change:{field, value} as InterfaceChange} : null
 }
 
+// A request for the list itself is different from asking about a task
+// or reading its status. Require a named destination, condition AND list.
+// A recognition of 为 as 位 is only a witness for a fully heard version.
+function taskListView(raw: string) {
+  if (raw.length>62 || /[\n\r?？]/u.test(raw)) return
+  const text=raw.trim().replace(/ /gu,'').replace(/[。！!]$/u,'')
+  const match=/^((?:我(?:现在)?(?:想要?|要)(?:看到|只看)|我现在只看|(?:请你?|麻烦你?|给我|帮我){1,3}(?:显示|打开|切到|调出)|只显示)(定时任务|计划任务|任务中心))(?:里(?:面)?|内|中)?的?[，,]?(?:任务)?状态(设为|等于|为|位|是)(已开启|已暂停|已完成|全部)的(?:任务)?列表([吧呀呗]?)$/u.exec(text)
+  if (!match) return
+  return {page:match[2]!,label:match[4]!,key:[match[1],match[3]==='位'?'为':match[3],match[4],match[5]].join(''),exact:match[3]!=='位'}
+}
+
 function namedPageTab(raw: string): Selection | null | undefined {
   const pair = publicTabPair(raw)
   if (pair !== undefined) return pair
@@ -232,7 +243,7 @@ function destinationQuery(raw: string): Sequence | null | undefined {
 export function sequenceCandidate(raw: string) {
   if(raw.length<=90&&politeTab.test(raw))return true
   if (destinationQuery(raw) !== undefined) return true
-  if (taskLookup(raw) !== undefined) return true
+  if (taskListView(raw) || taskLookup(raw) !== undefined) return true
   if (namedPageTab(raw) !== undefined) return true
   if (searchWithin(raw)) return true
   if (raw.length > 160) return false
@@ -582,6 +593,12 @@ export function choiceSequence(text: string, local?: string): Sequence | undefin
         route.change.value !== secondRoute.change.value || route.query !== secondRoute.query)
       throw Error('没有同时确认目标页面、筛选条件和搜索词，未操作')
     return route
+  }
+  const list=taskListView(text),otherList=local?taskListView(local):undefined
+  if (list||otherList) {
+    if (!list||!otherList||list.key!==otherList.key||(!list.exact&&!otherList.exact))
+      throw Error('没有同时确认任务列表和筛选条件，未切换')
+    return tabSelection(list.page,list.label)??undefined
   }
   const tasks = taskLookup(text), peer = local ? taskLookup(local) : undefined
   if (tasks !== undefined || peer !== undefined) {

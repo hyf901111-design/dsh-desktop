@@ -577,8 +577,19 @@ const wantedTasks = /^(?:我(?:只想?|(?:想要?|要)只?)看(?:到)?|只看|�
 const filteredTasks = /^(?:当前|这个)?(?:任务)?列表筛选?[成为](已开启|已完成|已暂停|全部)(?:状态)?的?(?:任务|条目|记录)?/u
 const taskStatuses = Object.keys(interfaceFields.status) as (keyof typeof interfaceFields.status)[]
 export function taskLookup(raw: string) {
-  if (raw.length > 125 || !/搜|查找|检索|关键[字词]/u.test(raw)) return
+  if (raw.length > 125 || !/搜|查找|查一?下|检索|关键[字词]/u.test(raw)) return
   const words = raw.trim().replace(/[。!！]$/u,'').replace(start,'')
+  // A spoken completion (“选完再…”) joins a specific task status
+  // and a literal query. The second verb is mandatory, even without a
+  // comma. A request to read a count is not a search string.
+  const picked=/^(?:我(?:想|要)?看(?:看|一下|下)?|看|只看|仅看)(已开启|已完成|已暂停|全部)的?[，,]?(?:任务)?状态[，,]?(?:选完|选好|切好|选中)(?:了)?(?:之后|以后|后)?[，,]?再(?:帮我|给我)?(?:查一下|查下|查找|检索|搜一搜|搜(?:索)?(?:一下|下)?)(.*)$/u.exec(words)
+  if (picked) {
+    const status=taskStatuses.find(id=>interfaceFields.status[id]===picked[1])
+    const query=spokenSearchEnd(picked[2]!)
+    if(!status||!replacementTerm(query,true)||query.length<2||
+       /不|几|数[目量]|总共|有没|剩[余下]|还剩|哪些|结果|还是|或者|等下|个数|状态|能否|是否|什么|怎么|现在|先|以前|最后|再查|刚才|我想|原来|已经|取消|别动|开关|说说|关掉|重来/u.test(query))return false
+    return {status,query}
+  }
   const listing = filteredTasks.exec(words)
   const head = listing ?? wantedTasks.exec(words)
   if (!head) return

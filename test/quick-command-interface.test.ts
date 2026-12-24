@@ -136,6 +136,8 @@ it('keeps a requested task subset and replacement search together across both re
       ['我只想看已开启的任务列表，接着把关键字换成客流预算','enabled','客流预算'],
       ['帮我把列表筛成已暂停的，搜一下清点','paused','清点'],
       ['把当前列表筛选成已完成的任务，再查找东站','completed','东站'],
+      ['我看看已开启的，状态选完再查下西区','enabled','西区'],
+      ['先看已暂停的任务状态，选中之后再搜一下酒吧','paused','酒吧'],
     ] as const){
       await run(request+'。',request.replace(/[，。]/gu,''))
       expect((await get({})).selected,request).toMatchObject({status,type:'component'})
@@ -1573,6 +1575,36 @@ it('keeps independent status and type pairs, guarded clears and follow-up facts 
     expect(await run('任务类型清掉，状态就保持现在这样别变')).toMatch(/已暂停、全部类型.*3 条任务/)
     expect(await run('全都重置筛选条件，然后说一下暂停和完成的各有几条')).toMatch(/6 条任务.*已暂停 3 条.*已完成 1 条/)
     expect(await state()).toMatchObject({text:'保留原稿',hovered:true,focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
+it('requires both a named task list and its exact condition before changing the page',async()=>{
+  const {page,navigate,run,get}=await fixture('conversation')
+  try{
+    const label='我要看到定时任务里状态为已完成的列表'
+    const other=label.replace('状态为','状态位')
+    for(const peer of [label.replace('完成','暂停'),label+'吗？',other+'别动',label.replace('定时任务','计划任务'),
+      label+'然后删除',label.slice(0,-2),'他说'+label]){
+      await run(label,peer).catch(()=>{})
+      await run(peer,label).catch(()=>{})
+      expect(navigate,peer).not.toHaveBeenCalled()
+    }
+    await run(other,other).catch(()=>{})
+    expect(navigate).not.toHaveBeenCalled()
+    await run(other+'。',label.replace('里',''))
+    expect(navigate).toHaveBeenCalledTimes(1)
+    expect((await get({})).selected?.status).toBe('completed')
+    const now='我现在只看任务中心内状态等于已暂停的任务列表'
+    await run(now,now+'。')
+    expect((await get({})).selected?.status).toBe('paused')
+    await run(label,label)
+    expect((await get({})).selected?.status).toBe('completed')
+    const query='我看看已开启的，状态选完再查下西区'
+    for(const ending of ['','还剩几条','多少','西区，算了','东区','西区吗','西区然后暂停任务']){
+      await run(query,query.replace('西区',ending)).catch(()=>{})
+      expect((await get({})).selected?.status).toBe('completed')
+      expect(await page.locator('.st-search input').inputValue()).toBe('')
+    }
   }finally{await page.close()}
 })
 
