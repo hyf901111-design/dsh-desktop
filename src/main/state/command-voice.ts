@@ -17,7 +17,8 @@ import { guideIntent, guideReference, pendingGuideQualifier } from '../quick-com
 import { preservesOtherFields, protectedCover } from '../quick-command/workspace-fields'
 import { controlWords, unfinishedQualification } from '../quick-command/workspace-speech'
 import { calculationQuestion, pendingTableRead, protectedTableRead, recentMeasure } from '../quick-command/workspace-questions'
-import { guardedListInspection, DirectionEvidence, qualifiedInterface, pendingViewQualifier, completedViewGuard } from '../quick-command/interface-speech'
+import { guardedListInspection, DirectionEvidence, qualifiedInterface, pendingViewQualifier, completedViewGuard, implicitBoardUndo } from '../quick-command/interface-speech'
+import { protectedBoardUndo } from '../quick-command/recent-edit'
 import { layoutProgram } from '../quick-command/scene-properties'
 import { layoutReview, shellFacts } from '../quick-command/interface-shell'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
@@ -53,12 +54,23 @@ function namedListProof(raw: string, atPause = false) {
   if (listNameQuestion(expected)?.kind === 'sameName' && !withdrawnRequest(expected)) return 'named:' + expected
 }
 
+// Keep the actual words, including the preservation clause. Only the
+// active board can decide whether a fresh, matching undo receipt exists.
+// A bare 撤回 can cancel speech and must never qualify here.
+function editProof(raw: string) {
+  if (!raw.includes('撤') || !/刚才|刚刚/u.test(raw) || /[\r\n?？]/u.test(raw)) return
+  if (!protectedBoardUndo(raw) && !(/编辑|修改|更改|改动/u.test(raw) && raw.includes('撤回') && implicitBoardUndo(raw))) return
+  return 'recent-edit:' + raw.replace(/[ ，,]/gu,'').replace(/[。！!.]$/u,'')
+}
+
 // A provisional objection is binding. Only a fully parsed, bounded
 // observation or assignment with an explicit untouched region can prove
 // that the apparent objection belongs to a property of the scene. Do not
 // admit open dictation, document edits or control names supplied by a model.
 function sceneProof(raw: string) {
   if (typeof raw !== 'string' || !raw || raw.length > 120) return
+  const edit = editProof(raw)
+  if (edit) return edit
   const name = namedListProof(raw)
   if (name) return name
   // A user who explicitly keeps control and asks where to click
@@ -149,6 +161,8 @@ function writeReady(stream: HostedCommandStream, frames: Uint8Array[]) {
   else for (const frame of frames) stream.write(frame)
 }
 
+export type CommandAdmission = (text: string, scope?: 'recent-board-edit') => boolean
+
 export class CommandVoice {
   private readonly sockets = new Set<HostedCommandStream>()
   private spare?: HostedCommandStream
@@ -168,6 +182,7 @@ export class CommandVoice {
   private questionHeld = false
   private listQuestion?: string
   private assignmentTail?: string
+  private changedPrefix = false
   private guard?: string
   private guideHold?: ReturnType<typeof pendingGuideQualifier>
   private reading?: ReturnType<typeof observation>
@@ -200,7 +215,7 @@ export class CommandVoice {
     private open: OpenHostedVoice,
     private active: () => boolean,
     private canConnect: () => boolean,
-    private canStream: (text: string) => boolean,
+    private canStream: CommandAdmission,
     private preview: (text: string) => void,
     private reader?: CommandReader,
   ) {}
@@ -240,6 +255,7 @@ export class CommandVoice {
   }
 
   partial(text: string) {
+    if (!text.startsWith(this.prefix)) this.changedPrefix = true
     const pending = pendingListAssignment(this.prefix,text)
     this.prefix = text
     this.choice?.observe('local', text)
@@ -305,6 +321,15 @@ export class CommandVoice {
     return true
   }
 
+  private admitsProof(proof: string, text: string) {
+    if (!proof.startsWith('recent-edit:')) return this.canStream(text)
+    // Recheck at both the pause and the final. A different board,
+    // dropped preview or held question invalidates this proof.
+    return !this.changedPrefix && editProof(this.prefix) === proof &&
+      !this.reading && !this.questionHeld && !this.guard && !this.guideHold &&
+      this.canStream(text, 'recent-board-edit')
+  }
+
   review(witness: string, peer: string, tail?: Uint8Array) {
     if (this.assignmentTail) return this.reset(true)
     const named = namedListProof(witness,true)
@@ -338,11 +363,12 @@ export class CommandVoice {
     const proof = reviewProof(witness, peer)
     if (
       !proof ||
+      (proof.startsWith('recent-edit:') && !!peer && editProof(peer) !== proof) ||
       this.vetoed ||
       this.invalid ||
       this.ended ||
       (!tail?.length && !this.bytes) ||
-      !this.canStream(proof===sceneProof(witness) ? witness : peer)
+      !this.admitsProof(proof,proof===sceneProof(witness) ? witness : peer)
     )
       return this.reset(true)
     this.pairedReview = !!witness && !!peer
@@ -510,7 +536,7 @@ export class CommandVoice {
       (this.questionHeld && (!proof || proof !== inspectionProof(finalText))) ||
       this.vetoed ||
       this.invalid ||
-      (proof && (proof !== sceneProof(finalText) || !this.canStream(finalText)))
+      (proof && (proof !== sceneProof(finalText) || !this.admitsProof(proof,finalText)))
     ) {
       this.reset()
       return async () => ''
@@ -627,6 +653,7 @@ export class CommandVoice {
     this.questionHeld = false
     this.listQuestion = undefined
     this.assignmentTail = undefined
+    this.changedPrefix = false
     this.prefix = this.approvedPrefix = ''
     this.directions = new DirectionEvidence()
     this.numberAtPause = new NumberAtPause()

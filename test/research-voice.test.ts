@@ -3487,6 +3487,76 @@ it.each(['撤销刚才的编辑','诶刚刚那次编辑赶紧给我撤了','把�
   }finally{f.panel.dispose()}
 })
 
+it('holds an explicit recent edit reversal until both final readings match the native review',async()=>{
+  const text='刚才那次修改帮我撤回来'
+  const keep='请把刚刚的看板操作撤掉，其他都不动'
+  for(const [phrase,peer] of [[text,''],[keep,keep]] as const){
+    const binding={mode:'research',sessionId:'board',ownerAccountId:'qa',generation:'live'}
+    const run=vi.fn(async (_:import('../src/main/quick-command/interface-native').InterfaceCommand)=>'核对回执')
+    const editor=vi.fn()
+    const f=commandCapture({workspace:{current:()=>binding,run:editor},ui:{run}})
+    try{
+      startPhrase(f,phrase.slice(0,3))
+      f.emit({type:'partial',text:phrase})
+      f.emit({type:'command-reset',witness:phrase,peer,reviewTail:Buffer.alloc(3200,2)})
+      f.emit({type:'state',state:'transcribing'})
+      expect(f.turns.every(t=>!t.finished)).toBe(true)
+      f.emit({type:'utterance',text:phrase})
+      await vi.waitFor(()=>expect(f.turns[0]!.finished).toBe(true),{timeout:450})
+      expect(run).not.toHaveBeenCalled()
+      f.turns[0]!.receive({type:'final',text:phrase+'。'})
+      await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:450})
+      expect(run.mock.calls[0]![0]).toMatchObject({binding,local:phrase,readOnly:false})
+      expect(editor).not.toHaveBeenCalled()
+      expect(f.run).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  }
+})
+
+it('keeps reviewed board reversals out of other editors and switched sessions',async()=>{
+  const phrase='刚刚那次修改帮我撤回来'
+  for(const mode of ['spreadsheet','notes','presentation','integrations','research']){
+    const binding={mode,sessionId:'origin',ownerAccountId:'qa',generation:'live'}
+    const run=vi.fn(),editor=vi.fn()
+    const f=commandCapture({workspace:{current:()=>binding,run:editor},ui:{run}})
+    try{
+      startPhrase(f,phrase)
+      f.emit({type:'command-reset',witness:phrase,peer:'',reviewTail:Buffer.alloc(3200,2)})
+      f.emit({type:'state',state:'transcribing'})
+      if(mode==='research')binding.sessionId='different-board'
+      f.emit({type:'utterance',text:phrase})
+      await new Promise(resolve=>setTimeout(resolve,25))
+      expect(f.turns.every(t=>!t.finished),mode).toBe(true)
+      for(const action of [run,editor,f.run])expect(action,mode).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  }
+})
+
+it('does not turn a withdrawn, truncated, quoted or disputed review into an undo',async()=>{
+  const a='刚刚那笔编辑给我撤回来'
+  const b='刚刚那次修改给我撤回来'
+  for(const [start,witness,peer,local,cloud] of [
+    ['先不要撤',a,'',a,a],[a,a,b,a,a],[a,a,'',b,a],[a,a,'',a,b],[a,a,'',a,a+'先别动'],
+    [a,a,'',a+'吗',a],[a,'撤回','',a,a],[a,a,'',a+'算了',a],
+    ...['撤回','不要'+a,'有人说'+a,a+'再撤一步',a+'？','刚才那笔转账给我撤回来'].map(p=>[p,p,'',p,p]),
+  ] as string[][]){
+    const binding={mode:'research',sessionId:'board',ownerAccountId:'qa',generation:'live'}
+    const run=vi.fn(),editor=vi.fn()
+    const f=commandCapture({workspace:{current:()=>binding,run:editor},ui:{run}})
+    try{
+      startPhrase(f,start!)
+      f.emit({type:'partial',text:witness!})
+      f.emit({type:'command-reset',witness:witness!,peer:peer!,reviewTail:Buffer.alloc(3200,2)})
+      f.emit({type:'state',state:'transcribing'})
+      f.emit({type:'utterance',text:local!})
+      await new Promise(resolve=>setImmediate(resolve))
+      for(const turn of f.turns)if(turn.finished)turn.receive({type:'final',text:cloud!})
+      await new Promise(resolve=>setTimeout(resolve,20))
+      for(const action of [run,editor,f.run])expect(action,witness).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  }
+})
+
 it('uses ordering evidence from the same stream for a corroborated coordinate, never a provisional edit',async()=>{
   const binding={mode:'research',sessionId:'grid',ownerAccountId:'qa',generation:'live'}
   const run=vi.fn(async()=> 'verified edit')

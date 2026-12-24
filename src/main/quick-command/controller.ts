@@ -207,7 +207,11 @@ export class CommandController {
     const result = this.voice.startCommand(
       request,
       (event, transcribe) => this.receive(request, event, transcribe),
-      (text) =>
+      (text, scope) =>
+        (!scope || (scope === 'recent-board-edit' && !!this.clientUI && !!this.workspace && !!this.execution.clientFocused?.() &&
+          !this.editorAtSpeech?.office && this.editorAtSpeech?.binding?.mode === 'research' &&
+          sameBinding(this.editorAtSpeech.binding, this.workspace.current()) &&
+          !this.activeWork && !this.pending.length && !this.task && !this.recognition?.count)) &&
         !this.game.active &&
         !this.game.recognizes(text) &&
         this.intent.canStream(text, this.execution.clientFocused?.(), (words, syntax) => {

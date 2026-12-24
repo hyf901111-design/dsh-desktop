@@ -5,7 +5,7 @@ import type { Input } from 'electron'
 import { createResearchVoiceHelper } from './research-voice-helper'
 import { registerTrustedMainWindowHandler, type TrustedWindow } from '../ipc-trust'
 import type { CommandReader } from './siren-reader'
-import { CommandVoice } from './command-voice'
+import { CommandVoice, type CommandAdmission } from './command-voice'
 import { CommandQuotation } from './command-quotation'
 import { type CommandTranscriber, type HostedComposerVoice, type OpenHostedVoice } from '../hosted-composer-voice'
 import { usesFocusedResearchVoiceShortcut } from '../../shared/research-voice'
@@ -50,7 +50,7 @@ type ResearchVoiceOptions = {
 }
 
 type ActiveResearch = {
-  canStream?: (text: string) => boolean
+  canStream?: CommandAdmission
   command?: (event: ResearchVoiceEvent, transcribe?: CommandTranscriber) => void
   sessionId: string
   window: ResearchVoiceWindow
