@@ -3,6 +3,7 @@ import { classifyResearchCreationRequest as classify } from '../packages/dsh-res
 import { classifyResearchCreationRequest as renderer } from '../scripts/lib/research-creation-progress.mjs'
 import { workbenchBindings, planningBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import { panelComposition } from '../packages/dsh-research-task-runtime/workbench-composition.js'
+import { incomeWindow } from '../packages/dsh-research-task-runtime/workbench-income.js'
 
 const menu=raw=>planningBindings(raw).views.map(v=>v.id)
 
@@ -75,6 +76,14 @@ it('keeps source and display constraints for a new reading collection',()=>{
    '他说做个每天更新的论文阅读台，显示作者','请解释这句话，做个每天更新的论文阅读台，显示作者和 DOI。'])
    expect(parse(request,'research'),request).toBeFalsy()
  }
+})
+
+it('distinguishes a single annual comparison from a separate request for growth or charts',()=>{
+ const demand='用工作台比较家电企业 2020 到 2024 年报的营业收入、净利率和归母净利润。能按报告期选，看两家相差多少，这五个财年就好。'
+ expect(incomeWindow(demand)).toMatchObject({compare:true,start:2020,end:2024})
+ expect(incomeWindow(demand+'另外显示最新年度概览')).toBeUndefined()
+ for(const extra of ['还要算复合增长率','另外显示末年概览','想独立看利润率趋势','分成两张卡','列同比'])
+  expect(incomeWindow(demand+extra)?.compare,extra).toBe(false)
 })
 
 it('recognizes a new, scoped and interactive study without treating an inspection as a creation',()=>{

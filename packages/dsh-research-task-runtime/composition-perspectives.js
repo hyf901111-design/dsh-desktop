@@ -19,6 +19,7 @@ export function readingPerspectives(rows,available,d,authored=false){
   heat:clock?'逐时色阶':year?'逐年色阶':'时间色阶',pair:clock?'地点差值':year?'逐年差距':'两项差值',
   matrix:geo?'事件对照':d.record?'指标对照':'逐列比较',inspect:geo?'事件详情':'逐项详情',
   map:'震中分布',offset:'与参照相比',scatter:temporal?'同期散点':'指标关系',bins:geo?'事件分布':'区间分布',slope:'首末变化',
+  ledger:year?'年度对照':'同期对照',
   lead:'最高值',low:'最低值',shift:'首末变化',gap:'高低差'
  }
  const caption=parts=>{
@@ -57,6 +58,13 @@ export function readingPerspectives(rows,available,d,authored=false){
  for(const col of cols){
   const op=kind(col)
   if(!included.includes(op))suggest(op,op==='scatter'?col+common:col)
+ }
+ if(d.ledger){
+  suggest('ledger')
+  suggest('trace')
+  suggest('pair')
+  suggest('heat')
+  return choices
  }
  if(temporal){
   if(clock){

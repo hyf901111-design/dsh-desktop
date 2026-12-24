@@ -1,3 +1,4 @@
+import {compositionData} from './composition-data.js'
 import {cleanRules} from './condition-data.js'
 import {conditionIntent} from './workbench-condition-intent.js'
 
@@ -118,7 +119,7 @@ export function cleanComposition(value) {
     if(!fields.includes('name'))fields.unshift('name')
     if(!fields.includes('value'))fields.push('value')
     row.push(kind+': '+fields.join(' '))
-   }else if(['lead','low','gap','shift','slope','heat','focus','turn','pair','trace','bins','map','scatter','inspect','offset','where'].includes(kind)&&!fields.length)row.push(kind)
+   }else if(['lead','low','gap','shift','slope','heat','focus','turn','pair','trace','bins','map','scatter','inspect','offset','where','ledger'].includes(kind)&&!fields.length)row.push(kind)
    else return
    used.add(kind)
   }
@@ -178,6 +179,21 @@ function measurementReading(panel,text){
 // data shape should earn their place by supporting different actions.
 function compositionPlan(panel,request,neighbors){
  const type=panel.type,variant=panel.artifact?.variant
+ // The same retained rows can answer a comparison and an audit. Use a
+ // side-by-side first reading only when the actual grain supports it.
+ if((type==='market'||type==='table')&&panel.artifact?.rows){
+  const metrics=compositionData(panel.artifact)
+  if(metrics[0]?.ledger){
+   const requested=cleanComposition(panel.compose)
+   const compare=/对[比照]|比较|相差|[差落][距额值]|差多少|分化|哪[一]?[家方个]|谁|[切更]换.{0,4}(?:年份|年度|日期|报告期)|并排|放一起/u.test(request)
+   const ownTable=neighbors?.length>1&&/(?:明细|原表|核对|原始|底表)/u.test(panel.title)
+   const explicit=/(?:先看|先给|首先|只看|优先|默认|只要|只用|只做|仅需|仅看).{0,6}(?:原表|明细|原始|表格|台账)|不要.{0,5}(?:差额|并排|对比|比较)/u.test(request)
+   // Keep dedicated audit tables and the model's own useful compositions.
+   const simple=!requested||requested.every(line=>line.split(' | ').every(k=>/^(?:lead|low|gap|rank:|matrix|series:)/u.test(k)))
+   const rows=simple&&compare?['ledger']:requested??['ledger']
+   return {rows,first:explicit||ownTable||!compare&&!requested?'original':'composed'}
+  }
+ }
  const rules=conditionIntent(panel.publicData,request)
  if(rules){
   const kind=panel.publicData.profile

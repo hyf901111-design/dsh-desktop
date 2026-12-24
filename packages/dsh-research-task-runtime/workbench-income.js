@@ -11,6 +11,14 @@ const date=value=>{
  if(Number.isFinite(Date.parse(iso))&&new Date(iso).toISOString().slice(0,10)===iso)return iso
 }
 
+// Keep growth rates and level comparisons distinct. For a direct
+// comparison the long table already has all the fields, dates, exact
+// inputs and a choice of two companies. Do not add unrelated CAGR cards.
+function annualComparison(raw){
+ if(/同比|增速|复合|环比|增长|增幅|趋势|另[外做加]|单独|分别(?:放|列|展示|画)|单列|独立|分开|分[页栏]|[两二三四五2-5]\s*(?:[张幅]|个(?:组件|图|面板|卡|表))|折线|柱状|散点|热力|KPI|摘要|概览|快览|总览/iu.test(raw))return false
+ return /相差|差多少|[差落][距额值]|[切更]换(?:年份|年度|报告期|财年)|一[个张幅](?:组件|卡片|图|表)|并排|同一[张个行表]/u.test(raw)
+}
+
 // Only closed annual periods on one consolidated income basis. A request for
 // restatements, mixed statements, rolling updates or a specific data source
 // stays with the general planner. This path never calls an account itself.
@@ -23,14 +31,15 @@ export function incomeWindow(raw){
  if(years.length!==2||!/^\s*年?\s*(?:[-~–—至到]|一直到|截至)\s*$/u.test(raw.slice(years[0].index+4,years[1].index)))return
  const [start,end]=years.map(y=>Number(y[0]))
  if(start<1990||end>=new Date().getUTCFullYear()||end<=start||end-start>9)return
- return {start,end,years:Array.from({length:end-start+1},(_,i)=>String(start+i))}
+ return {start,end,compare:annualComparison(raw),years:Array.from({length:end-start+1},(_,i)=>String(start+i))}
 }
 
 export function incomeReadHint(scope,tool){
  const {start,end}=scope
  return '本轮若是 2 至 4 家沪深 A 股公司的固定年报对比，宿主可以直接从原表计算。先核实各证券代码，使用一次 public_data_query，operation="query", source="tencent-quotes", parameters_json 为含 symbols 数组的 JSON 字符串，用小写 sh 或 sz 加六位数字，仅核对名称，不展示或使用当前行情。'+
   '同时通过当轮可用的 Tushare 读取工具 '+tool+' 逐家公司查询 api_name="income"，params 含 ts_code（六位代码.SH 或 .SZ）、start_date="'+start+'0101"、end_date="'+(end+1)+'1231"、report_type="1"，fields="'+incomeFields.join(',')+'"，limit=200。日期覆盖区间后的年报披露。'+
-  '若已取得完整原表，宿主提供增长、利润率、逐年对账等视图，不必重抄数据或编写脚本。遇到同名、代码有疑问、授权或字段不足时按常规查证。'
+  (scope.compare?'若已取得完整原表，宿主提供能切换年份、看各科目差额和利润率差、核对原数与披露日的对照视图。':
+   '若已取得完整原表，宿主提供增长、利润率、逐年对账等视图。')+'不必重抄数据或编写脚本。遇到同名、代码有疑问、授权或字段不足时按常规查证。'
 }
 
 function seriesFor(entry,symbol,years){
@@ -93,7 +102,7 @@ export function incomeViews(raw,observed,tool){
     '合并净利润（元）':last.n_income,'归母净利润（元）':last.n_income_attr_p,'营业收入（元）':last.revenue}
   ]
  })
- return [
+ const views=[
   view('income-summary','各公司营收复合年增长率和末年'+(parent?'归母':'合并')+'净利率',{
    ...base,type:'kpi',subject,range:period,items:profile,sources:base.sources.map(({label,url})=>({name:label,url})),
    note:basis+'营收复合年增长率按首末年营业收入之比的 '+(end-start)+' 次方根减一。'
@@ -110,7 +119,7 @@ export function incomeViews(raw,observed,tool){
    detailColumns:['报告期',...companies.flatMap(c=>[c.name+(parent?' 归母净利润（元）':' 合并净利润（元）'),c.name+' 营业收入（元）'])],
    detailRows:years.map((year,i)=>[year,...companies.flatMap(c=>[c.rows[i][parent?'n_income_attr_p':'n_income'],c.rows[i].revenue])])
   }),
-  view('income-ledger','逐年营业收入、归母净利润、合并净利润、两种净利率和披露日原始明细，建议宽卡',{
+  view('income-ledger','可切换年份的同期对照，含金额差和百分点差。逐年营业收入、归母净利润、合并净利润、两种净利率和披露日原始明细，建议宽卡',{
    ...base,type:'market',variant:'table',note:basis+'币种为人民币。披露日取实际公告日，若未披露该字段则用公告日期。',
    columns:['公司','年报','营业收入（元）','归母净利润（元）','合并净利润（元）','净利率（%）','归母净利率（%）','披露日','证券代码'],
    rows:years.flatMap((year,i)=>companies.map(c=>{
@@ -119,4 +128,5 @@ export function incomeViews(raw,observed,tool){
    }))
   })
  ]
+ return scope.compare?views.filter(v=>v.id==='income-ledger'):views
 }

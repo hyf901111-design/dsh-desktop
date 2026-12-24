@@ -154,7 +154,43 @@ export function compositionData(data) {
  if(time) {
   return measures.flatMap(({name,unit,values})=>block(name,unit,labels,[{name,unit,values}]))
  }
- if(!unique(labels))return []
+ // A long table can have one row per (object, period). Only pivot a
+ // named, unambiguous grain. Never sum duplicates, guess currencies,
+ // choose a revision or turn another dimension into a measurement.
+ if(!unique(labels)){
+  if(mixed||!/^(?:公司|公司名称|企业|企业名称|名称|证券简称|产品|品种|地区|区域|省份|城市|国家|国家或地区|经济体|对象|主体|项目|机构|品牌|团队|门店|渠道|行业|部门|站点|地点|entity|company|country|region)$/iu.test(columns[0]))return []
+  const index=re=>columns.flatMap((field,i)=>re.test(field)?[i]:[])
+  const period=index(/^(?:年报|年份|年度|财年|报告期|时间|日期|季度|月份|期间|统计期|交易日|year|period|date)$/iu)
+  const codes=index(/^(?:证券代码|公司代码|股票代码|国家代码|地区代码|代码|编号|code|id)$/iu)
+  const metadata=index(/^(?:披露日|公告日期|披露日期|来源|数据来源|出处|单位|币种|currency|units?)$/iu)
+  if(period.length!==1||codes.length>1)return []
+  const [when]=period,[code]=codes
+  const fields=measures.filter(m=>m.column!==when&&!codes.includes(m.column)&&!metadata.includes(m.column)&&m.unit)
+  const known=new Set([0,when,...codes,...metadata,...units,...fields.map(m=>m.column)])
+  if(known.size!==columns.length||!fields.length||fields.length>10||!unique(fields.map(m=>m.name)))return []
+  const times=rows.map(r=>String(r[when]))
+  const ticks=[...new Set(times)].sort()
+  if(!chronological(ticks)||!ticks.every(t=>t.replace(/\d/gu,'0')===ticks[0].replace(/\d/gu,'0')&&
+     (t.length!==10||Number.isFinite(Date.parse(t.replaceAll('/','-')))&&new Date(t.replaceAll('/','-')).toISOString().slice(0,10)===t.replaceAll('/','-'))))return []
+  const names=[...new Set(labels)]
+  if(names.length<2||names.length>8||names.some(n=>n.trim()!==n||/^(?:合计|汇总|总计|小计|其他|—|缺测|未知)$/u.test(n)))return []
+  const members=new Map(names.map(name=>[name,new Map()]))
+  const keys=new Map()
+  for(const [i,r] of rows.entries()){
+   const key=code===undefined?r[0]:r[code],byDate=members.get(r[0])
+   if(!text(key)||key.trim()!==key||keys.has(key)&&keys.get(key)!==r[0]||byDate.has(times[i]))return []
+   keys.set(key,r[0])
+   byDate.set(times[i],i)
+  }
+  if(keys.size!==names.length||![...members.values()].every(m=>m.size>=2)||
+     !ticks.some(t=>names.filter(name=>members.get(name).has(t)).length>=2))return []
+  // Resolve originals by the source date even when the chart is zoomed.
+  const ledger={when,code,metadata,members}
+  return fields.flatMap(m=>block(m.name,m.unit,ticks,names.map(name=>({name,values:ticks.map(t=>{
+   const i=members.get(name).get(t)
+   return i===undefined?null:m.values[i]
+  })}))).map(b=>({...b,column:m.column,ledger})))
+ }
  // Prefer a comparable return to comparing unit prices across assets.
  const change=measures.findIndex(m=>/日内涨跌|涨跌幅|变化率|收益率/u.test(m.name))
  if(change>0)measures.unshift(...measures.splice(change,1))

@@ -2,6 +2,7 @@ import { compositionData, compositionStats, pairDifference, observationBins } fr
 import { drawObservation, observationStyle } from './observation-view.js'
 import { readingPerspectives } from './composition-perspectives.js'
 import { samePeriod, samePeriodStyle, drawSamePeriod } from './timeline-scatter.js'
+import { drawLedger, ledgerStyle } from './ledger-view.js'
 import { drawLocations, locationStyle } from './location-view.js'
 import { landOutline } from './land-outline.js'
 import { columnPlan, columnStyle, drawColumns, editColumns } from './column-view.js'
@@ -235,14 +236,23 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,samePeriod,drawSamePeriod,samePeriodStyle,hourly,hourCss,drawPlaces,land,placeCss){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,samePeriod,drawSamePeriod,samePeriodStyle,hourly,hourCss,ledgerView,ledgerCss,drawPlaces,land,placeCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
  try{model=JSON.parse(source.textContent)}catch{return}
  const proposed=clean(model?.reading?.rows)
  if(!proposed)return
- const full=parse(model.data)
+ // Use a single monetary scale across years and all views, leaving
+ // the retained values and column labels intact for source inspection.
+ const full=parse(model.data).map(m=>{
+  if(!m.ledger||m.unit!=='元')return m
+  const values=m.series.flatMap(s=>s.values).filter(v=>Number.isFinite(v)&&v!==0).map(Math.abs)
+  const size=values.length?Math.min(...values):0,divisor=size>=1e8?1e8:size>=1e4?1e4:1
+  if(divisor===1)return m
+  return {...m,rawUnit:m.unit,unit:divisor===1e8?'亿元':'万元',series:m.series.map(s=>({...s,
+   values:s.values.map(v=>v===null?null:v/divisor)}))}
+ })
  let measures=full
  if(!measures.length)return
  const data=model.data,chart=data.type==='chart'
@@ -287,7 +297,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const pigment=i=>'var(--sherlock-chart-'+(i%5+1)+',var(--sherlock-control-primary))'
  const names={
   pair:'两项差值',lead:'最高值',low:'最低值',gap:'最大差距',shift:'变化最大',slope:'首末对比',heat:'时间色阶',focus:'单项走势',turn:'极值日期',series:'按原序',rank:'按值排名',
-  trace:'对齐走势',inspect:'选中记录',offset:'切换参照',bins:'区间分布',scatter:'双指标散点',matrix:'多列对照',where:'条件筛选',map:'震中与时刻'
+  trace:'对齐走势',inspect:'选中记录',offset:'切换参照',bins:'区间分布',scatter:'双指标散点',matrix:'多列对照',where:'条件筛选',map:'震中与时刻',ledger:'同期对照'
  }
 
  const firstMetric=Number.isInteger(model.reading.metric)&&measures[model.reading.metric]?model.reading.metric:0
@@ -302,6 +312,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  const can=(key,d=initial)=>{
   const multi=d.series.length>1
   if(d.alreadyDifferenced&&['lead','low','gap','pair','shift','rank','slope','offset'].includes(key))return false
+  if(key==='ledger')return !!d.ledger&&!!ledgerView
   if(key==='where')return !!scope
   if(key==='trace')return temporal&&d.series.length<=8
   if(key==='inspect')return !!d.record
@@ -408,6 +419,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  let original=model.reading.first==='original',editing=false
  el(root,'style','',css.split('/* document */')[0])
  if(mapped)el(root,'style','',placeCss)
+ if(initial.ledger&&ledgerCss)el(root,'style','',ledgerCss)
  if(clock&&hourCss)el(root,'style','',hourCss)
  if(paired)el(root,'style','',samePeriodStyle)
  const top=el(root,'header'),controls=el(top,'div','controls')
@@ -1091,6 +1103,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(rows.length===1&&rows[0]==='where'&&!temporal&&!mapped&&filter.rules&&!filter.draft)return
   if(tableView()){
    el(controls,'span','hint','点列名排序')
+  }else if(rows.length===1&&rows[0]==='ledger'){
+   if(d.ticks.length<=10&&d.ticks.every(t=>/^\d{4}$/u.test(t)))return
   }else if(measures.length>1){
    const items=measures.map(a=>a.name+(a.unit?' ('+a.unit+')':''))
    const change=i=>{if(i===axis)axis=active;active=i;choose(person,current)}
@@ -1116,6 +1130,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const oldScroll=[...root.querySelectorAll(scrollers)].map(el=>[el.scrollLeft,el.scrollTop])
   const guideOpen=root.querySelector('.column-guide')?.open
   const auditOpen=root.querySelector('.predicate-guide')?.open
+  const ledgerOpen=root.querySelector('.ledger-audit')?.open
   const exact=root.querySelector('.matched-raw')?.open
   for(const box of [settings,controls,toggles,body])box.replaceChildren()
   node.replaceChildren()
@@ -1193,6 +1208,14 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
        hours:clock?hourly:undefined,zone:d.zone,
        locations:mapped&&!kinds.includes('map')?locations:undefined})
      }
+     else if(part==='ledger')ledgerView(slot,observation,peer,i=>{
+      if(i===person)choose(peer,current)
+      else{peer=i;choose(person,current)}
+     },j=>{
+      if(j===axis)axis=active
+      active=j
+      choose(person,current)
+     })
      else if(part==='slope')slope(slot,s)
      else if(part==='pair')compare(slot,s)
      else if(part==='heat')heat(slot,s)
@@ -1206,12 +1229,13 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      else draw(slot,part,observation)
     }
    }
-   if(!kinds.some(k=>['focus','turn','pair','trace','inspect','map','scatter','where','offset','matrix'].includes(k))&&(!chart||d.series.length>1))detail(s)
+   if(!kinds.some(k=>['focus','turn','pair','trace','inspect','map','scatter','where','offset','matrix','ledger'].includes(k))&&(!chart||d.series.length>1))detail(s)
    if(auditOpen&&root.querySelector('.predicate-guide'))root.querySelector('.predicate-guide').open=true
+   if(ledgerOpen&&root.querySelector('.ledger-audit'))root.querySelector('.ledger-audit').open=true
    if(exact&&root.querySelector('.matched-raw'))root.querySelector('.matched-raw').open=true
   }
   if(key){
-   const target=key.startsWith('heat-')?'heat-'+person+'-'+current:key.startsWith('bridge-')?'bridge-'+current:key
+   const target=key.startsWith('year-')?'year-'+current:key.startsWith('heat-')?'heat-'+person+'-'+current:key.startsWith('bridge-')?'bridge-'+current:key
    const next=[...root.querySelectorAll('[data-key]')].find(a=>a.dataset.key===target&&!a.disabled)
    if(next)next.focus({preventScroll:true})
    else (editing?toggles.lastElementChild:original?toggles.querySelector('[aria-pressed=true]'):controls.querySelector('select')||toggles.firstElementChild)?.focus({preventScroll:true})
@@ -1303,6 +1327,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
 ].join(''),
  relation:[',',samePeriod.toString(),',',drawSamePeriod.toString(),',',JSON.stringify(samePeriodStyle)].join(''),
  hours:[',',drawHourConditions.toString(),',',JSON.stringify(hourStyle)].join(''),
+ ledger:[',',drawLedger.toString(),',',JSON.stringify(ledgerStyle)].join(''),
  places:[',',drawLocations.toString(),',',JSON.stringify(landOutline),',',JSON.stringify(locationStyle)].join('')})
 
 export function enhanceComposition(html) {
@@ -1315,5 +1340,6 @@ export function enhanceComposition(html) {
    tag=>tag+COMPOSITION_RUNTIME.common+
     (tag.includes('"series":[')&&tag.includes('"labels":[')?COMPOSITION_RUNTIME.relation:',undefined,undefined,undefined')+
     (tag.includes('"clock":0')?COMPOSITION_RUNTIME.hours:',undefined,undefined')+
+    (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"exploration":{')?COMPOSITION_RUNTIME.ledger:',undefined,undefined')+
     (!tag.includes('"noMap":true')&&tag.includes('"eventTime":')?COMPOSITION_RUNTIME.places:'')+')</script>')
 }
