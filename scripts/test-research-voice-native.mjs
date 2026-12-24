@@ -831,6 +831,8 @@ test('keeps a scoped tab restriction only for a corroborated literal prefix',()=
 test('admits client state questions without treating a new action or cancellation as an inspection', async()=>{
   let id
   const frame=Buffer.from(Float32Array.from({length:4800},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000)).buffer)
+  // The simulated wall clock cannot advance the PCM silence counter.
+  const pause=Buffer.alloc(48*950*Float32Array.BYTES_PER_ELEMENT)
   let time = 0
   const phrases = [
     '右侧屏现在显示哪个页签？','右侧屏现在显示哪个页签，点击一下？',
@@ -896,6 +898,7 @@ test('admits client state questions without treating a new action or cancellatio
       native.__testTick(id,time+=.1,0,true,.2)
     }
     native.__testResult(id,phrase,false,false)
+    native.__testCommandAudio(48000,pause)
     native.__testTick(id,time+=1,.95,true,0)
     native.__testResult(id,phrase,true,false)
     await flush()
@@ -904,6 +907,39 @@ test('admits client state questions without treating a new action or cancellatio
     assert.equal(eventsForVoice[index].type, index%2 ? 'command-reset' : 'command-end', phrase)
   }
   native.cancel(id)
+})
+
+test('holds an undo through a mid-sentence pause, honoring a delayed withdrawal', async()=>{
+  const audio=ms=>native.__testCommandAudio(16000,Buffer.from(Float32Array.from(
+    {length:ms*16},(_,i)=>.18*Math.sin(.27*i)).buffer))
+  const silence=ms=>native.__testCommandAudio(16000,Buffer.alloc(16*ms*Float32Array.BYTES_PER_ELEMENT))
+  const phrase='把刚才改的那个卡片高度给撤掉'
+  for(const withdraw of [true,false]){
+    const id='command-cloud-undo-pause-'+withdraw
+    const ends=()=>events.filter(e=>e.requestId===id &&
+      ['command-end','command-reset','utterance','error'].includes(e.type)).map(e=>e.type)
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    try{
+      audio(2180)
+      native.__testResult(id,phrase,false,false)
+      silence(530)
+      native.__testTick(id,2.71,.53,true,0)
+      await flush()
+      assert.deepEqual(ends(),[])
+      if(withdraw){
+        audio(860)
+        native.__testResult(id,phrase+'，先别动了',false,false)
+        silence(900)
+        native.__testTick(id,4.47,.90,true,0)
+      }else{
+        silence(200)
+        native.__testTick(id,2.91,.73,true,0)
+      }
+      await flush()
+      assert.deepEqual(ends(),[withdraw?'command-reset':'command-end'])
+    }finally{native.cancel(id)}
+  }
 })
 
 test('prevents a withdrawn partial from resurfacing as a different imperative on local fallback', async()=>{
