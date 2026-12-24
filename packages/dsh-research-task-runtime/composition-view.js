@@ -7,6 +7,7 @@ import { columnPlan, columnStyle, drawColumns, editColumns } from './column-view
 import { cleanComposition } from './workbench-composition.js'
 import { cleanRules, conditionSpace } from './condition-data.js'
 import { drawCondition, conditionStyle } from './condition-view.js'
+import { drawHourConditions, hourStyle } from './condition-hours.js'
 import { dateBrushStyle, dateWindow, drawDateBrush } from './date-brush.js'
 
 const css=`
@@ -233,7 +234,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,drawPlaces,land,placeCss){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,hourly,hourCss,drawPlaces,land,placeCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -401,6 +402,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  let original=model.reading.first==='original',editing=false
  el(root,'style','',css.split('/* document */')[0])
  if(mapped)el(root,'style','',placeCss)
+ if(clock&&hourCss)el(root,'style','',hourCss)
  const top=el(root,'header'),controls=el(top,'div','controls')
  const toggles=el(top,'div','switches')
  const settings=el(root,'div','settings')
@@ -1175,6 +1177,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
        root.querySelector('.predicate-matches [aria-current=true]')?.scrollIntoView?.({block:'nearest',inline:'nearest'})
       }
       renderRules(slot,scope,filter,{el,btn,named,pick,vec,fmt,pigment,cleanRules,choose,current,person,active,navigate,edit,commit,
+       hours:clock?hourly:undefined,zone:d.zone,
        locations:mapped&&!kinds.includes('map')?locations:undefined})
      }
      else if(part==='slope')slope(slot,s)
@@ -1279,7 +1282,9 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
  ',',JSON.stringify(css),',',observationBins.toString(),',',drawObservation.toString(),',',
  columnPlan.toString(),',',drawColumns.toString(),',',editColumns.toString(),',',
  cleanRules.toString(),',',conditionSpace.toString(),',',drawCondition.toString(),',',dateWindow.toString(),',',drawDateBrush.toString(),',',readingPerspectives.toString()
-].join(''),places:[',',drawLocations.toString(),',',JSON.stringify(landOutline),',',JSON.stringify(locationStyle)].join('')})
+].join(''),
+ hours:[',',drawHourConditions.toString(),',',JSON.stringify(hourStyle)].join(''),
+ places:[',',drawLocations.toString(),',',JSON.stringify(landOutline),',',JSON.stringify(locationStyle)].join('')})
 
 export function enhanceComposition(html) {
  if(typeof html!=='string'||!html.includes('"reading":{"rows":')||
@@ -1288,5 +1293,7 @@ export function enhanceComposition(html) {
  // Host recipes are appended after the saved body in older templates.
  // Run after the inert source tag in both generations of saved output.
  return html.replace(/<script id="sherlock-template-data" type="application\/json">[^<]*<\/script>/u,
-   tag=>tag+COMPOSITION_RUNTIME.common+(!tag.includes('"noMap":true')&&tag.includes('"eventTime":')?COMPOSITION_RUNTIME.places:'')+')</script>')
+   tag=>tag+COMPOSITION_RUNTIME.common+
+    (tag.includes('"clock":0')?COMPOSITION_RUNTIME.hours:',undefined,undefined')+
+    (!tag.includes('"noMap":true')&&tag.includes('"eventTime":')?COMPOSITION_RUNTIME.places:'')+')</script>')
 }

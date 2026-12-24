@@ -1,0 +1,199 @@
+export const hourStyle=`
+.hours-summary{font-size:12px;display:flex;align-items:baseline;flex-wrap:wrap;gap:0 9px}
+.hours-summary .link{padding:2px 0;text-decoration:underline;text-decoration-color:var(--rule);text-underline-offset:4px}
+.hour-lines{display:grid;gap:9px;padding:8px 0 5px;cursor:crosshair}
+.hour-rule{display:grid;gap:4px}
+.hour-head,.hour-labels,.hour-focus{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;justify-content:space-between;font-size:12px}
+.hour-labels{color:var(--muted);font-size:11px}
+.hour-head .measure-count{font-weight:480;color:var(--muted);margin-inline-start:7px}
+.hour-head .measure-label{font-weight:580}
+.hour-head .measure-value{font-weight:620}
+.hour-head .measure-value[data-pass=true]{color:var(--sherlock-link,var(--primary))}
+.hour-plot{position:relative;cursor:crosshair;touch-action:pan-y}
+.hour-plot svg{display:block;width:100%;height:56px;overflow:visible}
+.hour-point{position:absolute;top:0;bottom:0;width:1px;pointer-events:none;background:var(--sherlock-text)}
+.hour-point b{position:absolute;transform:translate(-50%,-50%);height:9px;width:9px;border:2px solid var(--paper);border-radius:50%;background:var(--sherlock-text)}
+.hour-choice{display:grid;gap:4px;border-top:1px solid var(--rule);padding-top:7px}
+.hour-focus{font-weight:580;font-size:13px}
+.hour-focus .hint{font-weight:520}
+.hour-scale{display:flex;gap:10px 16px;justify-content:space-between;flex-wrap:wrap;align-items:baseline}
+.hour-scale .hint{font-size:11px}
+.hour-slots{display:grid;gap:1px;position:relative;touch-action:pan-y}
+.hour-slots i{height:11px;background:var(--rule);border-radius:2px}
+.hour-slots i[data-hit=true]{background:var(--ink)}
+.hour-slots i[data-hit=unknown]{background:repeating-linear-gradient(-45deg,transparent,transparent 3px,var(--muted) 3px,var(--muted) 4px)}
+.hour-slots i[aria-current=true]{outline:1.5px solid currentColor;outline-offset:1px;z-index:1}
+.where-slot .clock-matches{align-items:baseline;max-height:71px;gap:1px 8px;margin-top:5px}
+.clock-matches .day{display:flex;align-items:baseline;gap:5px}
+.clock-matches .day b{font-size:11px;color:var(--muted);font-weight:550;flex:none}
+.clock-matches .hours{display:flex;align-items:center;gap:1px 0;flex-wrap:wrap}
+.where-slot .clock-matches button{min-height:29px;font-variant-numeric:tabular-nums;border:0;font-size:11px;padding:4px 6px}
+.clock-matches button[aria-current=true]{color:var(--sherlock-link,var(--primary))}
+.clock-matches button[data-gap]{margin-left:6px;box-shadow:-4px 0 var(--paper),-5px 0 var(--rule)}
+@container query (max-width:520px){
+ .hour-head{font-size:11px;gap:1px 8px}
+ .hours-summary{justify-content:start}
+ .hour-plot svg{height:45px}
+ .hour-scale{gap:4px}
+ .hour-slots i{height:15px}
+ .hour-labels span:nth-child(even){display:none}
+}
+`
+
+// Each clock label is an observed forecast instant. A chain ends at a
+// missing observation or a gap in the published clock, even when the
+// values on either side both pass. Do not interpolate eligibility.
+export function drawHourConditions(p,head,options) {
+ const {result:{rows,hits,unknown,status},labels,focused,zone,any,btn,named,el,vec,fmt,
+  label,exact,pigment,verdict,rawPair,jump,navigate}=options
+ const n=labels.length,sameDay=labels[0].slice(0,10)===labels.at(-1).slice(0,10)
+ const stamp=t=>Date.parse(t.replace(' ','T')+'Z')
+ const adjacent=(i,j)=>j<n&&j===i+1&&stamp(labels[j])-stamp(labels[i])===3600000
+ const short=i=>labels[i].slice(sameDay?11:5)
+ const runs=[]
+ for(const i of hits){
+  if(!runs.length||!adjacent(runs.at(-1).at(-1),i))runs.push([])
+  runs.at(-1).push(i)
+ }
+ const summary=el(head,'div','hours-summary')
+ if(rows.length>1)el(summary,'span','hint',any?'满足任一条件':'同时满足各项')
+ if(runs.length){
+  const best=runs.reduce((a,b)=>a.length>=b.length?a:b)
+  const j=best[0]
+  const text=best.length>1?'最长连续 '+best.length+' 个时点 · '+short(j)+' – '+short(best.at(-1)):'首个符合 · '+short(j)
+  btn(summary,'link',text,()=>jump(j),'hour-first')
+ }else{
+  // Explain a single bottleneck against the actual closest observation.
+  // Do not compare margins in different units or pool failed alternatives.
+  const blockers=rows.filter(r=>r.results.every(x=>x===false))
+  const row=blockers.length===1&&(!any||rows.length===1)?blockers[0]:null
+  const alone=row&&labels.flatMap((_,i)=>rows.every(r=>r===row||r.results[i]===true)?[i]:[])
+  if(alone?.length){
+   const distance=j=>Math.abs(row.a.values[j]-row.b[j])
+   const j=alone.reduce((a,b)=>distance(b)<distance(a)?b:a)
+   const unit=row.other&&row.a.unit==='%'?'百分点':row.a.unit
+   const margin=distance(j)
+   const value=margin===0?'恰好等于边界':('相差 '+fmt(margin)+(unit==='%'?unit:unit?' '+unit:''))
+   const name=row.other?row.a.name+' 与 '+row.other.name:row.a.name
+   const link=btn(summary,'link',name+' · '+short(j)+' 最接近，'+value,()=>jump(j),'hour-nearest')
+   named(link,(rows.length>1?'其余条件通过时，':'')+label(row)+' 最接近边界的时点 '+labels[j]+'，'+value)
+  }else el(summary,'span','',unknown.length?'还有缺测时点待核':!any&&rows.every(r=>r.results.includes(true))?'条件达标时段没有交集':'未找到符合的时点')
+ }
+ btn(head,'mode','调整条件',options.edit,'where-edit')
+ const ledger=el(p,'div','hour-lines')
+ ledger.dataset.key='where-ledger'
+ ledger.tabIndex=0
+ ledger.setAttribute('role','group')
+ ledger.setAttribute('aria-label','左右键逐时查看，Home 到开始，End 到末期')
+ ledger.addEventListener('keydown',navigate)
+ const width=720,step=width/n,x=i=>(i+.5)*step
+ const tracks=[]
+ const markers=rows.map((row,k)=>{
+  const section=el(ledger,'div','hour-rule')
+  const top=el(section,'div','hour-head')
+  const name=el(top,'span','measure-label',label(row))
+  el(name,'span','measure-count',row.results.filter(x=>x).length+' / '+n)
+  const read=el(top,'span','measure-value')
+  const lane=el(section,'div','hour-plot')
+  tracks.push(lane)
+  const svg=vec(lane,'svg',{viewBox:'0 0 720 56',preserveAspectRatio:'none','aria-hidden':true})
+  const diff=row.a.values.map((v,i)=>row.results[i]===null?null:v-row.b[i])
+  const seen=diff.filter(Number.isFinite)
+  const min=Math.min(0,...seen),max=Math.max(0,...seen)
+  const y=d=>max>min?5+46*(max-d)/(max-min):28
+  const up=['gt','gte'].includes(row.op)
+  const c=pigment(k)
+  // The reference line is the actual cut-off (or zero difference).
+  // Use distinct scales per operand and a shared horizontal clock.
+  vec(svg,'rect',{x:0,y:up?0:y(0),width,height:up?y(0):56-y(0),fill:c,opacity:.08})
+  const stroke={'vector-effect':'non-scaling-stroke',fill:'none'}
+  for(let i=0;i<n;i++){
+   const good=row.results[i]
+   if(i&&labels[i-1].slice(0,10)!==labels[i].slice(0,10))
+    vec(svg,'path',{d:'M'+(i*step)+' 0v56',stroke:'var(--rule)',...stroke})
+   if(good===null){
+    vec(svg,'path',{d:'M'+(x(i)-3)+' 25l6 6m-6 0l6 -6',stroke:'var(--muted)',...stroke})
+    continue
+   }
+   if(i&&Number.isFinite(diff[i-1])&&adjacent(i-1,i))
+    vec(svg,'line',{x1:x(i-1),x2:x(i),y1:y(diff[i-1]),y2:y(diff[i]),stroke:c,'stroke-width':2,...stroke})
+   if(n<=48||!i||!adjacent(i-1,i)||row.results[i-1]===null||!adjacent(i,i+1)||row.results[i+1]===null)
+    vec(svg,'rect',{x:x(i)-2.4,y:y(diff[i])-2,width:4.8,height:4,rx:1,fill:good?c:'var(--paper)',stroke:c,'vector-effect':'non-scaling-stroke'})
+  }
+  vec(svg,'line',{x1:0,x2:width,y1:y(0),y2:y(0),stroke:'var(--muted)','stroke-dasharray':'4 4',...stroke})
+  const cursor=el(lane,'span','hour-point'),mark=el(cursor,'b')
+  return i=>{
+   cursor.style.left=(i+.5)/n*100+'%'
+   mark.hidden=diff[i]===null
+   if(!mark.hidden)mark.style.top=y(diff[i])/56*100+'%'
+   read.dataset.pass=String(row.results[i])
+   read.textContent=exact(row.a.values[i],row.a.unit)+(row.other?' ／ '+exact(row.b[i],row.a.unit):'')+' · '+verdict(row.results[i])
+   read.title=rawPair(row,i)
+  }
+ })
+ const statusLine=el(ledger,'div','hour-choice')
+ const current=el(statusLine,'div','hour-focus')
+ const time=el(current,'b')
+ const verdictLabel=el(current,'span','hint')
+ const strip=el(statusLine,'div','hour-slots')
+ tracks.push(strip)
+ strip.style.gridTemplateColumns='repeat('+n+',minmax(0,1fr))'
+ const cells=status.map(pass=>{
+  const cell=el(strip,'i')
+  cell.dataset.hit=pass===null?'unknown':String(pass)
+  return cell
+ })
+ const times=el(statusLine,'div','hour-labels')
+ const count=n<5?Math.min(3,n):5
+ for(let j=0;j<count;j++)el(times,'span','',short(Math.round(j*(n-1)/(count-1))))
+ const scale=el(p,'div','hour-scale')
+ el(scale,'span','hint','虚线为条件边界，下方色格为达标时点')
+ const guide=el(scale,'details','predicate-guide')
+ el(guide,'summary','','核对原值与判定')
+ const exactness=el(guide,'div')
+ let active=-1
+ const show=i=>{
+  if(active===i)return
+  if(active!==-1)cells[active].removeAttribute('aria-current')
+  active=i
+  cells[active].setAttribute('aria-current','true')
+  time.textContent=labels[i]+(zone?' · '+zone:'')
+  verdictLabel.textContent=(i===focused?'已选':'预览')+' · '+verdict(status[i])
+  exactness.replaceChildren()
+  for(const [k,render] of markers.entries()){
+   render(i)
+   el(exactness,'p','',rawPair(rows[k],i)+' · '+verdict(rows[k].results[i]))
+  }
+  el(exactness,'p','','各行分别缩放，显示预报值与参照的差。各时点按未舍入的预报值判断，缺测时保留空缺。')
+ }
+ show(focused)
+ for(const track of tracks){
+  const index=e=>{
+   const rect=track.getBoundingClientRect()
+   return rect.width?Math.max(0,Math.min(n-1,Math.floor((e.clientX-rect.left)/rect.width*n))):focused
+  }
+  track.addEventListener('pointermove',e=>show(index(e)))
+  track.addEventListener('click',e=>jump(index(e)))
+ }
+ ledger.addEventListener('pointerleave',()=>show(focused))
+ if(!hits.length)return
+ const matches=el(p,'div','predicate-matches clock-matches')
+ matches.setAttribute('aria-label','符合的预报时点')
+ matches.setAttribute('role','group')
+ let row,day,prior
+ for(const i of hits){
+  const stamp=labels[i].slice(0,10)
+  if(stamp!==day){
+   const group=el(matches,'div','day')
+   el(group,'b','',stamp.slice(5))
+   row=el(group,'div','hours')
+   day=stamp
+   prior=undefined
+  }
+  const option=btn(row,'',labels[i].slice(-5),()=>jump(i),'where-hit-'+i)
+  if(prior!==undefined&&!adjacent(prior,i))option.dataset.gap=''
+  named(option,labels[i]+' · 符合')
+  option.setAttribute('aria-current',String(i===focused))
+  prior=i
+ }
+}

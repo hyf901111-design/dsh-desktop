@@ -222,7 +222,7 @@ export function drawCondition(p,space,state,context) {
  const {rows,hits,unknown,status}=evaluation
  const total=el(head,'div','')
  el(total,'b','',hits.length+' / '+labels.length)
- el(total,'span','hint',time?'期符合':'项符合')
+ el(total,'span','hint',context.hours?'个时点符合':time?'期符合':'项符合')
  if(unknown.length)el(total,'span','hint',' · '+unknown.length+' 项待核')
  const label=row=>row.a.name+' '+signs[row.op]+' '+(row.other?row.other.name:exact(row.b[0],row.a.unit))
  // In a short time series or a list of entities the non-matches are
@@ -236,6 +236,10 @@ export function drawCondition(p,space,state,context) {
  const verdict=v=>v===null?'缺测':v?'符合':'未满足'
  const rawPair=(r,j)=>r.a.name+' '+exact(r.a.values[j],r.a.unit)+' ／ '+
   (r.other?r.other.name:'设定值')+' '+exact(r.b[j],r.a.unit)
+ if(context.hours)return context.hours(p,head,{
+  result:evaluation,any:state.rules.join==='any',labels,focused,zone:context.zone,btn,named,el,vec,fmt,
+  label,exact,pigment,verdict,rawPair,jump,navigate,edit:editRules
+ })
  if(tabular&&rows.length>1)el(head,'span','hint',state.rules.join==='any'?'满足任一条件':'同时满足各项')
  if(!tabular)el(context.locations?head:p,'div','predicate-description',rows.map(label).join(state.rules.join==='any'?'　或　':'　且　'))
  btn(head,'mode','调整条件',editRules,'where-edit')

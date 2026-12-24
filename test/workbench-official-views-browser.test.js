@@ -223,6 +223,21 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         await control('where-apply').click()
         const chosen=times((t,w)=>t>=data.rows[0][1]||w<=5)
         expect(await hits()).toEqual(chosen)
+        const marks=()=>host.locator('.hour-slots i').evaluateAll(list=>list.flatMap((v,i)=>v.dataset.hit==='true'?[i]:[]))
+        expect(await marks()).toEqual(chosen)
+        const runs=[]
+        for(const j of chosen){
+          const at=k=>Date.parse(data.rows[k][0].replace(' ','T')+'Z')
+          if(!runs.length||at(j)-at(runs.at(-1).at(-1))!==3600000)runs.push([])
+          runs.at(-1).push(j)
+        }
+        const first=runs.reduce((a,b)=>a.length>=b.length?a:b)[0]
+        await control('hour-first').click()
+        expect(await control('date').inputValue()).toBe(String(first))
+        await control('original').click()
+        await control('analysis').click()
+        expect(await marks()).toEqual(chosen)
+        expect(await host.locator('.hour-focus b').textContent()).toContain(data.rows[first][0])
         await control('where-hit-'+chosen.at(-1)).click()
         expect(await control('date').inputValue()).toBe(String(chosen.at(-1)))
         await control('where-ledger').press('Home')
