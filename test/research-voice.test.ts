@@ -4157,6 +4157,98 @@ it('keeps a partial page location bound to its own list without reviving a lost 
     }finally{f.panel.dispose()}
   }
 })
+it('keeps the uncertain tail of an addressed list assignment local until its full final survives', async()=>{
+  const binding={mode:'scheduled',sessionId:'qa',ownerAccountId:'qa',generation:'qa'}
+  for (const [text,partial] of [
+    ['能帮我把列表里的检索词改成三月计划吗','能帮我把列表里的检索改成三月计划吗'],
+    ['麻烦把列表里检索词改成东区好吗','麻烦把列表里检索字改成东区好吗'],
+    ['可以帮我把列表中的搜索词换成校对吗','可以帮我把列表中的搜索字换成校对吗'],
+  ] as const){
+    const run=vi.fn(async()=>'已核对')
+    const f=commandCapture({workspace:{current:()=>binding,run:vi.fn()},ui:{run}})
+    try{
+      startPhrase(f,text.replace(/好?吗$/u,''))
+      const stream=f.turns[0]!
+      await vi.waitFor(()=>expect(stream.frames).toHaveLength(1))
+      f.emit({type:'partial',text:partial})
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
+      await new Promise(resolve=>setImmediate(resolve))
+      expect(stream.frames).toHaveLength(1)
+      expect(stream.signal.aborted).toBe(false)
+      pause(f,text)
+      await vi.waitFor(()=>expect(stream.finished).toBe(true))
+      expect(run).not.toHaveBeenCalled()
+      stream.receive({type:'final',text:text+'？'})
+      await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+      expect(f.run).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  }
+})
+
+it('waits for a rolling list question to lose an echoed syllable before comparing both actual finals', async()=>{
+  const binding={mode:'scheduled',sessionId:'qa',ownerAccountId:'qa',generation:'qa'}
+  const text='能帮我把列表里的检索词改成周三夜班吗'
+  const partial=text.replace('检索词','检索')
+  for(const variant of ['restored','hanging','veto','fresh','other','field']){
+    const run=vi.fn(async()=>'已核对')
+    const f=commandCapture({workspace:{current:()=>binding,run:vi.fn()},ui:{run}})
+    try{
+      startPhrase(f,text.slice(0,-1))
+      const stream=f.turns[0]!
+      await vi.waitFor(()=>expect(stream.frames).toHaveLength(1))
+      const prefix=partial.slice(0,-1)
+      for (const t of [prefix+(variant==='fresh'?'今天':'三夜'),partial+(variant==='veto'?'别':'夜')]){
+        f.emit({type:'partial',text:t})
+        f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
+      }
+      if (variant!=='hanging') f.emit({type:'partial',text:partial})
+      expect(stream.frames).toHaveLength(1)
+      pause(f,text)
+      if (['restored','other','field'].includes(variant)){
+        await vi.waitFor(()=>expect(stream.finished).toBe(true))
+        stream.receive({type:'final',text:variant==='other'?text.replace('周三','周五'):variant==='field'?partial:text+'？'})
+        if(variant==='restored') await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+        else {
+          await new Promise(resolve=>setImmediate(resolve))
+          expect(run).not.toHaveBeenCalled()
+        }
+      }else{
+        await vi.waitFor(()=>expect(stream.signal.aborted).toBe(true))
+        expect(stream.frames).toHaveLength(1)
+        expect(run).not.toHaveBeenCalled()
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  }
+})
+
+it('rejects a dropped objection or any changed list, data, verb or question after an uncertain field', async()=>{
+  const binding={mode:'scheduled',sessionId:'qa',ownerAccountId:'qa',generation:'qa'}
+  const clean='能帮我把列表里的检索词改成夜班吗'
+  const before=clean.replace('检索词','检索字')
+  for(const [mid,final] of [
+    [before,before], [before,clean.replace('夜班','夜间')],[before,clean.replace('改成','换成')],
+    [before,clean.replace('吗','')],[before,clean.replace('列表','当前列表')],
+    [before,'打开知识库'], [before,clean+'算了'],[before+'别弄了',clean],
+    [before.replace('改成','改过'),clean],[before.replace('能帮我','刚才有人说'),clean],
+  ] as const){
+    const run=vi.fn(async()=>'不应触发')
+    const f=commandCapture({workspace:{current:()=>binding,run:vi.fn()},ui:{run}})
+    try{
+      startPhrase(f,clean.slice(0,-1))
+      const stream=f.turns[0]!
+      await vi.waitFor(()=>expect(stream.frames).toHaveLength(1))
+      f.emit({type:'partial',text:mid})
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
+      pause(f,final)
+      await vi.waitFor(()=>expect(stream.signal.aborted).toBe(true))
+      expect(stream.frames).toHaveLength(1)
+      expect(run).not.toHaveBeenCalled()
+      expect(f.run).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  }
+})
+
 it('holds a polite location prefix until the complete named list search, preserving lost objections',async()=>{
   const binding={mode:'integrations',sessionId:'qa',ownerAccountId:'qa',generation:'qa'}
   const lead='帮我在插件'

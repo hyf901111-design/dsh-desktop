@@ -351,6 +351,29 @@ function listReplacement(raw: string) {
   return {term, words:text.replace(/[，,]/gu,'').replace(/[？?](?=谢谢$|$)/u,'')}
 }
 
+// Speech may still be revising the public field noun when the closing
+// question particle arrives. This key can only constrain a held tail.
+// Neither the selected field nor the term can come from the preview.
+export function listAssignmentKey(raw:string, preview=false) {
+  if (raw.length > 96 || !raw.includes('列表') || !/[吗呢][？?。！!]?$/u.test(raw)) return
+  const words = preview && !listHead.test(raw) ? raw.replace(/(搜索|检索)字?(?=改[成为]|换成|设(?:置)?[成为])/u,'$1词') : raw
+  if (!listHead.test(words)) return
+  const request = listReplacement(words)
+  if (request && !/[我你您他她不别没还再说问撤]|上次|刚才|取消|以前/u.test(request.term)) return request.words
+}
+
+// Rolling transcripts can overwrite the first of two repeated syllables
+// with 吗 or 呢 one update before removing the second. Keep waiting only
+// when the old suffix already occurred immediately inside the keyword.
+export function pendingListAssignment(previous:string, raw:string) {
+  const key=listAssignmentKey(raw,true)
+  if (key || raw.length > 96 || raw.length !== previous.length || !/[吗呢]\p{Script=Han}$/u.test(raw)) return key
+  const prior=previous.slice(-2)
+  if (previous.slice(0,-2)!==raw.slice(0,-2) || !raw.endsWith(prior.slice(-1)) ||
+      previous.slice(-5,-3)!==prior || /不|别|等|停|慢|算|撤|先|改|说|取|消|问|错/u.test(prior)) return
+  return listAssignmentKey(raw.slice(0,-1),true)
+}
+
 function pairedReplacement(raw:string, local?:string) {
   const a = listReplacement(raw)
   const b = local ? listReplacement(local) : undefined

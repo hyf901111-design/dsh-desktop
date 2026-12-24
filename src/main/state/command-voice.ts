@@ -10,6 +10,7 @@ import { slideRequest } from '../quick-command/slide-request'
 import { officeReference } from '../quick-command/office-reference'
 import {listEnvelope, finishesListGuard} from '../quick-command/list-envelope'
 import { continuesListLocation } from '../quick-command/interface-search'
+import { listAssignmentKey, pendingListAssignment } from '../quick-command/interface-batch'
 import { canvasIntent, canvasHistoryRead, pendingCanvasGuard } from '../quick-command/canvas-intent'
 import { pointedChoice } from '../quick-command/interface-point'
 import { guideIntent, guideReference, pendingGuideQualifier } from '../quick-command/guide-intent'
@@ -166,6 +167,7 @@ export class CommandVoice {
   private held = false
   private questionHeld = false
   private listQuestion?: string
+  private assignmentTail?: string
   private guard?: string
   private guideHold?: ReturnType<typeof pendingGuideQualifier>
   private reading?: ReturnType<typeof observation>
@@ -238,8 +240,24 @@ export class CommandVoice {
   }
 
   partial(text: string) {
+    const pending = pendingListAssignment(this.prefix,text)
     this.prefix = text
     this.choice?.observe('local', text)
+    // The recognizer can temporarily drop 词, or render it as 字.
+    // Hold the tail locally. Any later change to the imperative, literal
+    // or question must cancel it, including changes after command-end.
+    if (this.assignmentTail || (pending && pending !== listAssignmentKey(text))) {
+      if (!pending || (this.assignmentTail && pending !== this.assignmentTail) ||
+          this.reading || this.questionHeld || this.listQuestion || this.guard || this.guideHold ||
+          this.vetoed || this.invalid || this.revision || this.proof) {
+        this.reset(true)
+        this.invalid = true
+        return false
+      }
+      this.assignmentTail = pending
+      this.held = true
+      return false
+    }
     const name = listNamePrefix(text)
     if (this.listQuestion && !name?.startsWith(this.listQuestion)) {
       this.reset(true)
@@ -288,6 +306,7 @@ export class CommandVoice {
   }
 
   review(witness: string, peer: string, tail?: Uint8Array) {
+    if (this.assignmentTail) return this.reset(true)
     const named = namedListProof(witness,true)
     if (this.listQuestion || named) {
       if (!named || (this.listQuestion && !named.startsWith('named:' + this.listQuestion)) ||
@@ -384,7 +403,7 @@ export class CommandVoice {
       this.invalid = true
       return
     }
-    if(this.questionHeld || this.listQuestion){
+    if(this.questionHeld || this.listQuestion || this.assignmentTail){
       this.held=true
       return
     }
@@ -447,6 +466,12 @@ export class CommandVoice {
   // Detach before the next utterance. Only the controller can consume the
   // result, in utterance order, after accepting the local final transcript.
   detach(finalText: string, clip?: Uint8Array): CommandTranscriber | undefined {
+    if (this.assignmentTail && (listAssignmentKey(this.prefix,true) !== this.assignmentTail ||
+        listAssignmentKey(finalText) !== this.assignmentTail ||
+        !this.ended || !this.current || this.current.closed || !this.canStream(finalText))) {
+      this.reset(true)
+      return async () => ''
+    }
     if (this.revision) {
       const { choice, reader } = this
       const {words,awaitingPreview,clippedRole,statuses} = this.revision
@@ -516,13 +541,15 @@ export class CommandVoice {
     const attribution = this.attribution
     const held = this.held,
       evidence = this.directions
+    const assignment = this.assignmentTail
     const lateEight = this.numberAtPause.conflict(finalText)
-    if (held && (!finalText || vetoTail(finalText) || !this.canStream(finalText))) stream?.cancel()
+    if (held && (!finalText || (!assignment && vetoTail(finalText)) || !this.canStream(finalText))) stream?.cancel()
     if (valid) this.current = undefined
     if (valid && choice && stream && !stream.closed) this.choice = undefined
     this.reset()
     if (!valid) return
     const verified = (text?: string) => {
+      if (assignment && (!text || listAssignmentKey(text) !== assignment)) return ''
       if (attribution.reported || (text && reportedCommand(text))) return ''
       return proof && (!text || sceneProof(text) !== proof) ? '' : text
     }
@@ -599,6 +626,7 @@ export class CommandVoice {
     this.proof = undefined
     this.questionHeld = false
     this.listQuestion = undefined
+    this.assignmentTail = undefined
     this.prefix = this.approvedPrefix = ''
     this.directions = new DirectionEvidence()
     this.numberAtPause = new NumberAtPause()
