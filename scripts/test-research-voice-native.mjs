@@ -1744,6 +1744,61 @@ test('keeps slow list destinations together with a following choice using measur
   }
 })
 
+test('uses the speaker’s pace for a short table preface, addressed filter or page transfer', async()=>{
+  const audio = ms => native.__testCommandAudio(16000,
+    Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.16*Math.sin(i*.26)).buffer))
+  const pause = ms => native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
+  for(const [i,[prefix,ms,gap,continuation]] of [
+    ['看表呢',1240,660,'，把北苑那行的订单数设为23'],
+    ['看表',850,680,'，海淀的客流量是多少'],
+    ['麻烦你帮我从知识库转到插件中心',3620,740,'，好吗'],
+    ['请你离开定时任务，再进知识库那一页',3880,740,'，看看文件资料'],
+    ['能帮我打开一下定时任务',3020,540,'吗，马上过去'],
+    ['帮我把任务状态筛选成已完成吧',4140,580,'，再搜培训'],
+    ['赶紧把任务类型调到全局任务',3660,540,'，再把状态换成已暂停'],
+    ['麻烦你把岳麓这一列的订购数改成185',5020,580,'，江滨改成225'],
+    ['帮我把状态改成全部',1160,480,''],
+    ['请你从知识库转到插件中心',1670,480,''],
+    ['能帮我打开一下定时任务',1640,480,''],
+    ['帮我把任务状态筛成已完成再搜培训',5180,480,''],
+    ['帮我把岳麓这行的订购数改成185，江滨改成225',5860,480,''],
+    ['麻烦帮我从知识库去插件中心，然后选择技能',5800,480,''],
+    ['帮我把任务类型换成组件任务吧',4200,540,null],
+    ['请从插件中心切去知识库',2800,740,null],
+  ].entries()){
+    const id='command-cloud-pace-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    try{
+      const ends=()=>events.filter(e=>e.requestId===id&&['command-end','command-reset'].includes(e.type))
+      audio(ms)
+      native.__testResult(id,prefix,false,false)
+      pause(gap)
+      native.__testTick(id,(ms+gap)/1000,gap/1000,true,0)
+      await flush()
+      assert.equal(ends().length,continuation===''?1:0,prefix)
+      if(continuation){
+        audio(1460)
+        native.__testResult(id,prefix+continuation,false,false)
+        pause(560)
+        native.__testTick(id,(ms+gap+2020)/1000,.56,true,0)
+      }else if(continuation===null){
+        pause(900-gap)
+        native.__testTick(id,ms/1000+.9,.9,true,0)
+      }
+      await flush()
+      assert.equal(ends().length,1,prefix)
+      assert.equal(ends()[0].type,'command-end',prefix)
+      if(continuation){
+        native.__testResult(id,prefix+continuation,true,false)
+        await flush()
+        assert.deepEqual(events.filter(e=>e.requestId===id&&e.type==='utterance').map(e=>e.text),
+          [prefix+continuation],prefix)
+      }
+    }finally{native.cancel(id)}
+  }
+})
+
 test('does not shorten pauses for literals, narration, partial option names or controls outside the list',async()=>{
   const tone=Buffer.from(Float32Array.from({length:6400},(_,i)=>.17*Math.sin(i*.31)).buffer)
   for(const [i,phrase] of ['点击已暂停', '点击发送按钮','搜索已暂停按钮','输入点击已暂停按钮','点击已完成标签，',

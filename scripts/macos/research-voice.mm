@@ -648,6 +648,47 @@ static bool ClosedCategory(NSString *words) {
 
 static NSString *ClauseWords(NSString *words);
 
+// A slow request can pause after its source and destination, before
+// a question ending or a qualification. A sheet reference can precede
+// the actual cell or another amount. Count only the recorded speech
+// span, and never add this allowance on top of another silence timer.
+static double AddressedPause(NSString *words, double span) {
+  if (span < .45 || words.length < 2 || words.length > 44) return 0;
+  NSString *s = ClauseWords(words);
+  if (s.length < 2 || span < .21 * s.length) return 0;
+  const double pace = span / s.length;
+  static NSRegularExpression *const table = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:我(?:正在|正|在)?)?看着?(?:这张)?表格?呢?$" options:0 error:nil];
+  if (s.length <= 10 && [table firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
+    return std::min(.8, 3 * pace);
+
+  static NSRegularExpression *const transfer = [] {
+    NSString *page = @"(?:定时任务|计划任务|知识库|插件中心|研究看板|工作首页|笔记|电子表格|表格|演示文稿|图像工厂|聊天)(?:页面?|[这那]一?页)?";
+    NSString *verb = @"(?:打开|点开|去|进入?|前往|转[到去]|跳到|回到?|切换?[到去]|换到)(?:一下)?";
+    NSString *lead = @"(?:请你?|帮我|带我|替我|麻烦你?|给我|帮忙)";
+    NSString *modal = @"(?:你|您)?(?:能不能|能否|可不可以|可以|能)";
+    NSString *pattern = [NSString stringWithFormat:
+        @"^(?:(?:%@)?%@{1,3}先?(?:离开|切出|从)%@(?:然后|接着|再)?(?:直接|马上|现在就|立刻)?(?:带我|帮我)?%@%@|"
+         "%@%@{1,3}%@%@[吗么]?[？?]?)$",modal,lead,page,verb,page,modal,lead,verb,page];
+    return [NSRegularExpression regularExpressionWithPattern:pattern options:0 error:nil];
+  }();
+  if ([transfer firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
+    return std::min(.82, 3.6 * pace);
+
+  // Only the first explicitly addressed assignment can reserve a
+  // beat for a second one. A bare option or a rapid edit ends normally.
+  if (pace < .25 || !([s containsString:@"把"] || [s containsString:@"将"])) return 0;
+  static NSRegularExpression *const first = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:请你?|帮我|麻烦你?|替我|给我|快点?|马上|赶紧|立刻){1,3}[把将](?:"
+       "任务(?:类型|状态)(?:就|先|直接)?(?:改[为成到]|换成|切换?到|设(?:置)?[为成]|调整?[到成为]|筛选?成)"
+       "(?:已开启|已完成|已暂停|全部(?:类型)?|组件任务|全局任务)[吧呗]?|"
+       "[\\p{Han}]{2,12}[这那]一?[行列]的[\\p{Han}]{2,12}(?:改[成为到]|调到|设[为成])"
+       "[零一二三四五六七八九十两百千0-9]{1,10})$" options:0 error:nil];
+  if ([first firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
+    return std::min(.68, 2.6 * pace);
+  return 0;
+}
+
 // The last syllable of a list destination is often still missing at a
 // clause break. A slower "带我到 …" or a trailing page modifier can
 // precede the actual selection. Base this small extension on the input
@@ -1984,6 +2025,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       os_unfair_lock_unlock(&session->audioLock);
       if (eligible && silence < .85 && clause.length <= 34 && [clause containsString:@"我"] &&
           ExampleLead(ClauseWords(clause), true)) return;
+      if (eligible && silence < .82 && silence < AddressedPause(clause, span)) return;
       if (eligible && silence < .68 &&
           ((session.pauseAfterRewrite && clause.length) || HesitantCommand(clause) ||
            silence < ListLeadPause(clause, span, closedNavigation) || silence < SelectorGrace(clause, span))) return;
