@@ -5,6 +5,7 @@ import { preserveWorkbenchRefreshPreference } from '../packages/dsh-research-tas
 import { preparePublicDataPanel, validatePublicDataPanel } from '../packages/dsh-research-task-runtime/workbench-public-data.js'
 import { expandWorkbenchBindings, pairedEquityViews, equityBindingScope } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import { validateWorkbench, workbenchScopeDeficits } from '../packages/dsh-research-task-runtime/workbench-plan.js'
+import { cartesianChartSvg } from '../packages/dsh-research-task-runtime/cartesian-chart-artifact.js'
 
 const live = it.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES === '1')
 const client = createPublicDataClient()
@@ -151,6 +152,15 @@ live('projects one World Bank response into trends, pairwise spreads and a froze
   expect(trend.data.unit).toBe('%')
   expect(gap.data.unit).toBe('百分点')
   expect(trend.data.detailRows).toEqual(table.data.rows)
+  for(const {data} of [trend,gap]){
+    const ticks=visible=>cartesianChartSvg(data,305,visible).elements.filter(x=>x.tag==='text').slice(0,5).map(n=>n.children[0])
+    expect(ticks()).toEqual(ticks([false,true,true]))
+    expect(new Set(ticks()).size).toBe(5)
+    expect(ticks().every(v=>/^-?\d+(?:\.\d{1,2})?$/.test(v))).toBe(true)
+    const values=data.series.flatMap(s=>s.values)
+    expect(Number(ticks()[0])).toBeLessThanOrEqual(Math.min(...values))
+    expect(Number(ticks()[4])).toBeGreaterThanOrEqual(Math.max(...values))
+  }
   for (const [i, year] of trend.data.labels.entries()) {
     const values = parameters.country.split(';').map(id => source.records.find(r => r.countryCode === id && r.time === year).value)
     expect(table.data.rows[i]).toEqual([year, ...values])
@@ -176,6 +186,9 @@ live('ranks comparable Kraken USD turnover from the same batch as the quote tabl
   expect(chart.data.detailRows).toHaveLength(pairs.length)
   const values = chart.data.series[0].values
   expect(values).toEqual(values.toSorted((a, b) => b - a))
+  const ticks=cartesianChartSvg(chart.data,310).elements.filter(x=>x.tag==='text').slice(0,5)
+  expect(ticks.at(-1).attributes.x+ticks.at(-1).children[0].length*3.4).toBeLessThan(310)
+  expect(Number(ticks.at(-1).children[0].replaceAll(',',''))).toBeGreaterThanOrEqual(values[0])
   for (const [i, name] of chart.data.labels.entries()) {
     const record = batch.records.find(row => row.asset === name)
     expect(record.vwap24h).toBeGreaterThan(0)

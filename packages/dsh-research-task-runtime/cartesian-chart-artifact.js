@@ -17,9 +17,7 @@ export function cartesianChartSvg(spec, width = 620, visible = spec.series.map((
   const w = Math.max(280, width), h = horizontal ? Math.max(160, n <= 6 ? n * 24 + 46 : n * 30 + 50, Math.min(240, availableHeight)) : Math.max(160, Math.min(240, availableHeight));
   const glyphWidth=c=>/[MW@%]/u.test(c)?11:/[\x00-\x7f]/u.test(c)?6.8:11;
   const textWidth=text=>Array.from(text).reduce((width,c)=>width+glyphWidth(c),0);
-  const left=horizontal?Math.min(w*.36,180,Math.max(40,...spec.labels.map(label=>textWidth(label)+14))):48;
   const right=16,top=16,bottom=30;
-  const pw = w-left-right, ph = h-top-bottom;
   const totals = percent ? spec.labels.map((_, i) => spec.series.reduce((sum,s,si) => sum + (visible[si]?s.values[i]:0), 0)) : [];
   const values = spec.series.map(s => s.values.map((v,i) => percent ? (totals[i] ? v / totals[i] * 100 : 0) : v));
   const positive = Array(n).fill(0), negative = Array(n).fill(0);
@@ -48,40 +46,49 @@ export function cartesianChartSvg(spec, width = 620, visible = spec.series.map((
   if (high===low) high=low+1;
   // Five stable grid nodes keep saved interaction routes intact. Round the
   // display domain outwards to readable steps; never round the observations.
-  const datedTrend=['line','step'].includes(kind)&&spec.labels.every(label=>/^\d{4}[-/]\d{1,2}[-/]\d{1,2}$/u.test(label));
-  const signedBars=['bar','groupedBar'].includes(kind)&&low<0&&high>0;
-  if (datedTrend||signedBars) {
+  const datedTrend=['line','step'].includes(kind)&&spec.labels.every(label=>
+    /^(?:19|20|21)\d{2}(?:年(?:第?[一二三四1-4]季度|\d{1,2}月)?|[-/]\d{1,2}(?:[-/]\d{1,2})?|[- ]?Q[1-4])?$/iu.test(label));
+  const scaledBars=['bar','groupedBar','stackedBar'].includes(kind)&&
+    (low<0&&high>0||spec.asOf||spec.unit||spec.detailRows);
+  if (datedTrend||scaledBars||['horizontal','lollipop'].includes(kind)) {
     // Use the real extrema to pick the smallest legible five-tick domain.
     // A constant line retains its padded range; a bar always includes zero.
     const observedMin=Math.min(...all),observedMax=Math.max(...all);
     const rangeMin=datedTrend&&observedMin!==observedMax?observedMin:low;
     const rangeMax=datedTrend&&observedMin!==observedMax?observedMax:high;
     const rawStep=(rangeMax-rangeMin)/4, magnitude=10**Math.floor(Math.log10(rawStep));
-    for(const factor of [1,1.5,2,2.5,3,4,5,10,15,20]) {
+    for(const factor of [1,1.2,1.5,2,2.5,3,4,4.5,5,6,7.5,8,9,10,12,15,20]) {
       const step=factor*magnitude;
       if(!(step>0)||step+rawStep*1e-10<rawStep)continue;
       const floor=Math.floor(rangeMin/step+1e-10)*step;
       if(floor+4*step<rangeMax-step*1e-9)continue;
       low=Number(floor.toPrecision(14));high=Number((floor+4*step).toPrecision(14));break;
     }
-  }else if (['horizontal','lollipop'].includes(kind)) {
-    const rawStep=(high-low)/4, magnitude=10**Math.floor(Math.log10(rawStep));
-    let step=[1,2,2.5,3,4,5,10].find(value=>value*magnitude>=rawStep)*magnitude;
-    let floor=Math.floor(low/step)*step;
-    while(floor+4*step<high-rawStep*1e-10){step*=2;floor=Math.floor(low/step)*step;}
-    low=Number(floor.toPrecision(14));high=Number((floor+4*step).toPrecision(14));
   }
-  const pos = value => horizontal ? left+(value-low)/(high-low)*pw : top+(high-value)/(high-low)*ph;
-  const cat = i => horizontal ? top+(i+.5)*ph/n : left+(i+.5)*pw/n;
   const stepText=Number(((high-low)/4).toPrecision(12)).toString();
   const tickDigits=datedTrend&&/^\d+\.\d{1,6}$/u.test(stepText)?stepText.split('.')[1].length:0;
   const tickText = value => (tickDigits?value.toLocaleString('en-US',{minimumFractionDigits:tickDigits,maximumFractionDigits:tickDigits}):fmt(value))+(percent?'%':'');
+  const ticks=Array.from({length:5},(_,i)=>{
+    const raw=low+(high-low)*i/4;
+    return Math.abs(raw)<(high-low)*1e-12?0:raw;
+  });
+  const tickLabels=ticks.map(tickText),widest=Math.max(...tickLabels.map(textWidth));
+  const left=horizontal?Math.min(w*.36,180,Math.max(40,...spec.labels.map(label=>textWidth(label)+14))):
+    Math.min(w*.38,Math.max(48,Math.ceil(widest+12)));
+  const pw = w-left-right, ph = h-top-bottom;
+  const pos = value => horizontal ? left+(value-low)/(high-low)*pw : top+(high-value)/(high-low)*ph;
+  const cat = i => horizontal ? top+(i+.5)*ph/n : left+(i+.5)*pw/n;
   const axes = [];
   for (let i=0;i<=4;i++) {
-    const raw=low+(high-low)*i/4,v=Math.abs(raw)<(high-low)*1e-12?0:raw,p=pos(v);
+    const v=ticks[i],p=pos(v);
     const grid=v===0&&low<0&&high>0?'grid chart-zero':'grid';
     axes.push(node('line', horizontal ? {class:grid,x1:p,x2:p,y1:top,y2:h-bottom} : {class:grid,x1:left,x2:w-right,y1:p,y2:p}));
-    axes.push(node('text', horizontal ? {x:p,y:h-9,'text-anchor':'middle'} : {x:left-8,y:p+4,'text-anchor':'end'}, [tickText(v)]));
+    // Leave enough room for the final digit. Keep all five nodes so saved
+    // selection paths are stable even if a narrow card hides alternate ticks.
+    const x=Math.max(widest/2+2,Math.min(w-widest/2-2,p));
+    const hidden=horizontal&&i!==0&&i!==4&&((i%2&&pw/4<widest*1.5+7)||pw/2<widest*1.5+7);
+    axes.push(node('text', horizontal ? {x,y:h-9,'text-anchor':'middle',...(hidden?{visibility:'hidden','aria-hidden':'true'}:{})} :
+      {x:left-8,y:p+4,'text-anchor':'end'},[tickLabels[i]]));
   }
   // Keep endpoint dates and a stable set of passive nodes on resize. Hide only
   // colliding labels, never observations or hit targets. Reserve the final date
@@ -158,6 +165,7 @@ export function cartesianChartSvg(spec, width = 620, visible = spec.series.map((
     ? {class:'hit','data-point':i,x:left,y:top+i*ph/n,width:pw,height:ph/n,fill:'transparent'}
     : {class:'hit','data-point':i,x:left+i*pw/n,y:top,width:pw/n,height:ph,fill:'transparent'}));
   const cursor=node('line',horizontal?{class:'chart-cursor',x1:left,x2:w-right,y1:cat(0),y2:cat(0)}:{class:'chart-cursor',x1:cat(0),x2:cat(0),y1:top,y2:h-bottom});
+  if(kind==='horizontal')cursor.attributes.style='stroke:var(--sherlock-control-primary);stroke-opacity:.09;stroke-dasharray:none;stroke-width:'+ph/n;
   // A short observed series fits its actual values above the marks. Dense
   // series keep the interactive readout and never crowd the plot with labels.
   const observations=[];
