@@ -1323,6 +1323,30 @@ it('keeps a named dropdown on the task type and checks a missing qualifier again
     expect(await state()).toMatchObject({violations:[]})
   }finally{await page.close()}
 })
+it('requires an active search and an agreed literal to change keywords in place', async()=>{
+  const {page,run,state}=await fixture()
+  try {
+    const input=page.locator('.st-search input')
+    const change='换个关键词，查一下西南展览呗'
+    await run(change,change).catch(()=>{})
+    expect(await input.inputValue()).toBe('')
+    await run('搜搜月报','搜搜月报')
+    expect(await input.inputValue()).toBe('月报')
+    await run(change,change.replace('，',''))
+    expect(await input.inputValue()).toBe('西南展览')
+    const second='改一个检索词，再搜音乐酒吧'
+    await run(second,second)
+    expect(await input.inputValue()).toBe('音乐酒吧')
+    for(const text of ['换个关键词','查一下','先别换个关键词，查一下夜班','换个关键词，查一下刚才那个',
+      '换个关键词搜一下深圳不对上海','换个关键词查一下月报多少条','换个关键词搜月报然后打开','换个关键词查一下那个可以吗']){
+      await run(text,text).catch(()=>{})
+      expect(await input.inputValue(),text).toBe('音乐酒吧')
+    }
+    await run(change,change.replace('西南','西北')).catch(()=>{})
+    expect(await input.inputValue()).toBe('音乐酒吧')
+    expect(await state()).toMatchObject({violations:[]})
+  } finally {await page.close()}
+})
 it('keeps literal list searches intact across field pauses and explicit character counts',async()=>{
   const {page,run,get,state,navigate}=await fixture()
   try{

@@ -340,6 +340,15 @@ function listReplacement(raw: string) {
     if (!replacementTerm(term)||/启用|停用|打开|点开|然后|运行|还是|不[要是]|别|算了|取消|先不|有没有|吗|什么/u.test(term)) return false
     return {term,words:sentence.replace(/[，,]/gu,''),reference:false}
   }
+  // Re-target a search only after an explicit field address and verb.
+  // A pause between them isn't permission to run the second half alone.
+  const retarget = /^(?:请你?|麻烦你?|帮我|给我|替我|先|再){0,3}(?:改|换)(?:一?个|一下)(?:关键[词字]|检索词|搜索词|查询词)[，,]?(?:再|就|给我|帮我)?(?:查一[下查]|搜(?:索(?:一下)?|一[下搜])?|检索|查找|查询)(.*)$/u.exec(sentence)
+  if (retarget) {
+    const term = spokenSearchEnd(retarget[1]!)
+    if (term.length < 2 || !replacementTerm(term,true) ||
+        /刚才|之前|这个|那个|上次|什么|是不是|怎么|有没有|多少|几条|哪个|可以|能否|假如|如果|是否|或者|要是|还是|不|别|取消|先停|等下|先不|改查|再[查找]|重来|启用|停用|点开|运行|[了过没]$/u.test(term)) return false
+    return {term,words:sentence.replace(/[，,]/gu,''),reference:true}
+  }
   if (!sentence.includes('列表')) return
   // A full stop is admissible only inside the closed field address.
   // The two final transcripts must still agree on the complete command.
