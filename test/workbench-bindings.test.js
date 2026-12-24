@@ -402,6 +402,23 @@ it('exposes the requested scatter axes while keeping date axes and distinct pane
  expect(planningBindings(text+'用散点图，单独再放逐年明细表').views.length).toBeGreaterThan(1)
 })
 
+it('keeps the annual detail inside a requested single trend only when it has the same source and no independent use',()=>{
+ const request='请按世界银行的年度失业率复盘西班牙 1996 到 2024 年。用一幅图标出最高和最低的年份，能挑选区间，不自动刷新。'
+ const chart={type:'chart',binding:'world-bank-trend',title:'西班牙失业率走势与高低点',compose:['turn','focus'],layout:'wide'}
+ const table={type:'table',binding:'world-bank-table',title:'西班牙失业率年度明细',size:'medium'}
+ const offer=(text,panels=[chart,table],extra={})=>expandWorkbenchBindings({dataMode:'source',title:'失业率回顾',panels,...extra},text).panels
+ for(const panels of [[chart,table],[table,chart]]){
+  const result=offer(request,panels)
+  expect(result).toHaveLength(1)
+  expect(result[0]).toMatchObject({type:'chart',publicData:{profile:'world-bank-trend'},compose:chart.compose})
+ }
+ for(const tail of ['另附一张明细表','另外再给我一份表格','单独保留原表','对照图，原表放右侧','附上年度数据表','顺便导出原表'])
+  expect(offer(request+tail)).toHaveLength(2)
+ expect(offer(request,[chart,{...table,compose:['rank: name value']}])).toHaveLength(2)
+ expect(offer(request,[chart,{...table,title:'指标差距明细'}])).toHaveLength(2)
+ expect(offer(request,undefined,{tabs:[{title:'图和表',panels:[0,1]}]})).toHaveLength(2)
+})
+
 it('locates high and low years in one published series unless a standalone table is required',()=>{
  const raw='世界银行 CPI 年通胀率，找日本 1995 到 2024 年通胀的低点和高点。直接定位到对应年份，留一个能逐年看的走势和原数。'
  const {views,note}=planningBindings(raw)

@@ -466,8 +466,36 @@ function coalesceDailyReadings(args,menu,raw){
  return panels.filter(p=>p.binding===view.id)
 }
 
+// A trend carries the exact provider table, including missing years
+// and pre-scaling units. Keep a user's separate table, custom reading,
+// layout dependency or different request. Only fold an extra plain
+// detail panel when the brief and the offer both call for one chart.
+function coalesceAnnualDetail(args,menu,raw){
+ const {panels}=args
+ if(panels.length!==2||args.tabs!==undefined||args.links!==undefined||args.sharedDatasets!==undefined||
+    !overall(args.title,80)||!/(?:同一|1|一)[幅张个](?:折线|趋势|走势|曲线)?图/u.test(raw)||
+    /单独|独立|另外|附[加带]|[分并]列|表格|表[单页]|原表|明细|数据表|年度表|[一1]张表|导出|下载|两张|单列|各自|再给|[左右][侧边]|保留.{0,4}表|切换到表/u.test(raw)||
+    separateReadings(raw))return panels
+ const chart=panels.find(p=>p?.binding==='world-bank-trend')
+ const table=panels.find(p=>p?.binding==='world-bank-table')
+ if(!chart||!table||chart.type!==undefined&&chart.type!=='chart'||table.type!==undefined&&table.type!=='table'||
+    table.compose!==undefined||!/(?:原始|明细|原表|原数|年度数据)/u.test(table.title)||
+    /差[值距]|累计|排名|分组|平均|增减|同比|预测/u.test(table.title)||
+    panels.some(p=>p.prompt!==undefined||!overall(p.title,80)||Object.keys(p).some(k=>!basicKeys.includes(k))||
+      p.layout!==undefined&&!['standard','wide'].includes(p.layout)||
+      p.size!==undefined&&!['large','medium','small','wide'].includes(p.size)))return panels
+ const bound=menu.find(v=>v.id===chart.binding)?.publicData
+ const copy=menu.find(v=>v.id===table.binding)?.publicData
+ if(bound?.profile!==chart.binding||copy?.profile!==table.binding||!bound.requests?.length||
+    !isDeepStrictEqual({...bound,profile:copy.profile},copy))return panels
+ const offer=planningBindings(raw).views
+ if(offer.length!==1||offer[0].id!==chart.binding)return panels
+ return [chart]
+}
+
 function readingPanels(args,menu,raw){
- const panels=coalesceDailyReadings(args,menu,raw)
+ const panels=args.panels.some(p=>p?.binding==='world-bank-trend')?
+  coalesceAnnualDetail(args,menu,raw):coalesceDailyReadings(args,menu,raw)
  const id=panels[0]?.binding
  const folded=panels.length>1
  if(!id||!interactiveSources.has(id)||!menu.some(v=>v.id===id&&v.publicData?.profile===id)||
