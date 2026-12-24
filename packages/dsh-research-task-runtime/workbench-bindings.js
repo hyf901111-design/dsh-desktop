@@ -10,6 +10,7 @@ import { equitySelectionScope, observedEquities } from './workbench-equity-selec
 import { ecbLabels, namedEcbAmounts } from './workbench-ecb-currencies.js'
 import { incomeReadHint, incomeViews, incomeWindow } from './workbench-income.js'
 import { validIssn } from './workbench-journals.js'
+import { measurementOffer } from './workbench-measurement-intent.js'
 
 // A menu of *individual* capabilities, never a completed dashboard. The model
 // owns composition, titles, order, tabs and any work outside the menu. No URL,
@@ -156,23 +157,23 @@ function journalViews(text){
  if(!year&&(!/最新|最近|新发|新刊|新文章|新论文|追踪|跟踪|每日|每天|更新|latest/iu.test(rest)||panelTimeScope(rest,'最新出版')==='fixed'))return []
  if(year&&(!/最后|最新|最晚|年末|倒序|降序|latest/iu.test(rest)||/每天|每日|追踪|跟踪|自动更新/u.test(rest)))return []
  return [sourceView(year?'journal-year':'journal-latest',
-  'Crossref · ISSN '+issn+' · '+(year?year+' 年出版档案':'每天检查最新出版')+' · 按出版时间倒序前 '+limit+' 篇，含标题、作者、日期与 DOI 原文入口',
+  'Crossref · ISSN '+issn+' · '+(year?year+' 年出版档案':'每天检查最新出版')+' · 按出版时间倒序前 '+limit+' 篇。支持按标题、作者、DOI 搜索，按出版月浏览，点标题打开原文。',
   {requests:[query('crossref',{issn,limit,...(year?{year}:{})})]})]
 }
 
 // Offer only matching public capabilities. Clarifying a scope, requesting
 // custom calculations or using an attachment must not forfeit the ordinary
 // tools. A user-specified cadence must not be replaced with a product default.
-function eligibleText(raw){
+function eligibleText(raw,measurement=false){
  if(typeof raw!=='string'||raw.length>2000)return
  const text=raw.normalize('NFKC')
  if(/https?:|[\x60|]|\uFFFC|\t|上传|附件|文档|原型|粘贴|我给的|仅供示例|离线|禁止联网|不联网|(?:不要|不许|不得|无需|不用|不能|不允许)联网|自定义数据源|指定来源|内部数据|插件|读取文件|\b(?:API|MCP|CSV|PDF|xlsx?|offline|attachment)\b/iu.test(text)||
     /东方财富|火山|通联|同花顺|彭博|路透|新浪|雅虎|万得|币安|欧易|人民银行|中国银行|外汇交易中心|国际货币基金|国家统计局|交易所官网|\b(?:wind|bloomberg|reuters|tushare|eastmoney|bitfinex|binance|okx|coinbase|fred|imf|oecd)\b/iu.test(text)||
-    /(?:每隔?|间隔)\s*(?:\d+|[一二两三四五六七八九十]+|半)\s*(?:个?小时|分|秒|日|天|周)|仅手动|手动刷新|毫秒|秒级|每秒/iu.test(text))return
+    !measurement&&/(?:每隔?|间隔)\s*(?:\d+|[一二两三四五六七八九十]+|半)\s*(?:个?小时|分|秒|日|天|周)|仅手动|手动刷新|毫秒|秒级|每秒/iu.test(text))return
  // Do not turn a mention in an exclusion, an alternative or an unknown
  // mandatory source into a positive suggestion.
  if(/(?:不(?:用|要|允许|能|可|得|采用|使用|需要)?|别|禁止|不得|禁止使用|而非|排除|去掉|剔除|除去|除了|而不|不要再)(?:再|从|用|包括|包含|接入|通过|参考|来自|选用|选取|采用|使用|查|读|看|做|放|选|根据|取自|展示|查询|取数|的|任何|\s)*(?:[A-Z]{2,}|世界银行|世行|欧洲央行|欧洲中央银行|腾讯|沪深|上证|深证|中证|创业板|科创|北证|美元|欧元|人民币|比特币|以太坊)|(?:排除|剔除|除去|除了|不包括|不包含)|\b(?:exclude|except|without|not from|do not use)\b/iu.test(text))return
- if(/(?:只(?:能)?|仅(?:限)?|必须|一律|严格)(?:用|采用|使用|取自|来源于|根据|依照|依据|基于|接入|从)\s*(?!(?:真实|公开|世界银行|世行|欧洲央行|欧洲中央银行|Kraken|ECB|World Bank|WDI|Crossref))/iu.test(text))return
+ if(/(?:只(?:能)?|仅(?:限)?|必须|一律|严格)(?:用|采用|使用|取自|来源于|根据|依照|依据|基于|接入|从)\s*(?!(?:真实|公开|世界银行|世行|欧洲央行|欧洲中央银行|Kraken|ECB|World Bank|WDI|Crossref|GitHub|npm|USGS|MET Norway|挪威气象局))/iu.test(text))return
  return text
 }
 
@@ -205,6 +206,8 @@ export function annualStatementOffer(raw,observed,tool){
 }
 
 export function workbenchBindings(raw,observed,tool){
+ const measured=measurementOffer(raw,eligibleText)
+ if(measured)return [measured]
  const text=eligibleText(raw)
  if(typeof text!=='string')return []
  if(/Crossref|\bISSN(?:\b|(?=\d))/iu.test(text))return journalViews(text)
@@ -282,21 +285,37 @@ export function planningBindings(raw){
 // reads belong to this offer and have successful, matching receipts.
 export function continuePublicBindings(raw,reads,observed){
  if(!reads?.length||reads.length>8||!reads.every(e=>e.type==='tool/call'&&
-   ['public_data_query','research_workbench_source_catalog'].includes(e.data?.name)))return
+   ['public_data_query','research_workbench_source_catalog','skill'].includes(e.data?.name)))return
  const result=planningBindings(raw)
  if(!result.views.length)return
  const requests=result.views.flatMap(v=>v.publicData?.requests??[])
  const params=v=>JSON.parse(v.parameters_json??'{}')
+ let refetch=false
  try{
   for(const e of reads){
    if(e.data.name==='research_workbench_source_catalog')continue
    const args=typeof e.data.arguments==='string'?JSON.parse(e.data.arguments):e.data.arguments
+   if(e.data.name==='skill'){
+    if(!isDeepStrictEqual(args,{name:'ework-free-data-sources'}))return
+    continue
+   }
    if(args?.operation==='catalog')continue
-   if(args?.operation!=='query'||!requests.some(r=>r.source===args.source&&isDeepStrictEqual(params(r),params(args)))||
-      !observed?.some(r=>r.tool==='public_data_query'&&r.response?.sourceId===args.source&&
-         r.response.records?.length&&isDeepStrictEqual(r.args,args)))return
+   if(args?.operation!=='query')return
+   const receipt=observed?.find(r=>r.tool==='public_data_query'&&r.response?.sourceId===args.source&&
+     r.response.records?.length&&isDeepStrictEqual(r.args,args))
+   if(!receipt)return
+   const actual=params(args),same=requests.filter(r=>r.source===args.source).map(params)
+   if(same.some(expected=>isDeepStrictEqual(actual,expected)))continue
+   // A wider read of the same ordered window may inform planning, but it
+   // is not the requested receipt. The renderer makes the exact call and
+   // validates the size, coordinates, issue and dates again on refresh.
+   if(!['met-weather','crossref','usgs-earthquakes'].includes(args.source)||!Number.isInteger(actual.limit)||
+      !same.some(expected=>Number.isInteger(expected.limit)&&actual.limit>expected.limit&&
+        receipt.response.records.length>=expected.limit&&isDeepStrictEqual({...actual,limit:expected.limit},expected)))return
+   refetch=true
   }
  }catch{return}
+ if(refetch)result.note=[result.note,'查询预览范围较宽，绑定会按用户指定的较短范围重新取数。不要把预览条数写入面板。'].filter(Boolean).join('\n')
  return result
 }
 

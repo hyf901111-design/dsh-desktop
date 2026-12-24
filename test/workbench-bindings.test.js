@@ -52,6 +52,28 @@ it('never accepts arbitrary content, duplicate atoms or expressions as a composi
 // Only language, symbol IDs and request configuration here. The public
 // projections have separate opt-in live checks. No observation fixtures.
 const ids=text=>workbenchBindings(text).map(m=>m.id)
+
+it('extracts named measurement requests without substituting the time window for refresh cadence',()=>{
+ const single=text=>workbenchBindings(text)[0]?.publicData
+ const repos='只用 GitHub 比较 vuejs/core、vitejs/vite 的 Star 和最近一次推送时间，每两小时看一下'
+ const forecast='用 MET Norway 比较呼和浩特 (40.8426,111.7492) 和乌鲁木齐(43.8256,87.6168)未来8小时温度，北京时间，每小时更新'
+ const quakes='USGS 最近24小时全球≥5级地震，每15分钟刷新'
+ const downloads='用 npm 对照 @observablehq/plot 和 vega-lite 的近七天下载次数，每日更新'
+ expect(single(repos)).toMatchObject({profile:'github-repositories',intervalMinutes:120})
+ expect(single(forecast)).toMatchObject({profile:'met-hourly',locations:['呼和浩特','乌鲁木齐'],intervalMinutes:60,timeZone:'Asia/Shanghai'})
+ expect(single(quakes)).toMatchObject({profile:'usgs-earthquakes',intervalMinutes:15})
+ expect(single(downloads)).toMatchObject({profile:'npm-downloads',intervalMinutes:1440})
+ expect(single(downloads).requests.map(r=>JSON.parse(r.parameters_json).package)).toEqual(['@observablehq/plot','vega-lite'])
+ expect(single(downloads.replace('每日更新','仅手动更新')).intervalMinutes).toBe(0)
+ expect(single('想看 https://github.com/astral-sh/uv 的主要语言和许可，只查一次').intervalMinutes).toBe(0)
+ expect(single(repos.replace('每两小时','每三十分钟')).intervalMinutes).toBe(30)
+ expect(single(repos.replace('每两小时','每个小时')).intervalMinutes).toBe(60)
+ for(const raw of [repos.replace('vitejs/vite','vitejs/vite 和 React'),forecast.replace('用 MET Norway','不用挪威气象局'),
+  quakes.replace('每15分钟刷新','10秒看一次'),repos.replace('每两小时','每两分钟'),repos.replace('Star','Star 增量'),
+  repos.replace('只用','不用'),downloads.replace('每日更新','每周更新'),downloads.replace('近七天','上周'),quakes.replace('全球','日本'),
+  forecast.replace('未来','与成都未来'),forecast.replace('每小时','整点'),forecast.replace('温度','体感温度')])
+  expect(ids(raw),raw).toEqual([])
+})
 function plan(text,choices){
   const menu=workbenchBindings(text)
   const panels=choices.map(([binding,title])=>({binding,title,type:menu.find(m=>m.id===binding)?.type}))

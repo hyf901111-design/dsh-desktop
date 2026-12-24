@@ -1,0 +1,154 @@
+import {requestedComponentRefreshInterval} from './component-refresh-policy.js'
+import {measurementPanel} from './workbench-measurements.js'
+import {panelTimeScope,fixedPeriod} from './workbench-refresh-scope.js'
+
+const query=(source,p)=>({source,parameters_json:JSON.stringify(p)})
+const namedSource=/(?:GitHub\b|\bnpm\b|USGS\b|MET\s+Norway\b|挪威气象局)/iu
+const sourceNames=[/GitHub\b/iu,/\bnpm\b/iu,/USGS\b/iu,/MET\s+Norway\b|挪威气象局/iu]
+
+// Only recognize reversible, public operations. Distinguish a rolling
+// observation window (e.g. 24 hours) from how often to fetch it.
+function intervalAmount(a) {
+ if(/^\d+$/u.test(a))return a
+ const d=c=>'〇一二三四五六七八九'.indexOf(c)
+ const m=/^([一二三四五六七八九])?(十)?([一二三四五六七八九])?$/u.exec(a.replace('两','二'))
+ if(!m||!m[2]&&m[1]&&m[3])return a
+ if(!m[2])return String(d(m[1]||m[3]))
+ return String((m[1]?d(m[1]):1)*10+(m[3]?d(m[3]):0))
+}
+
+function frequency(text){
+ const normal=text.replace(/每隔?\s*半(?:个)?小时/gu,'每30分钟')
+  .replace(/(?:每隔?|间隔)\s*(\d+|[一二两三四五六七八九十]+)\s*个?\s*(分钟|小时|分|日|天|秒)/gu,(_,n,unit)=>
+   '每'+intervalAmount(n)+({分:'分钟',日:'天'}[unit]||unit))
+  .replace(/每日/gu,'每天').replace(/每个小时/gu,'每小时')
+  .replace(/(?<!近|过去|最近|未来|前|后|[.0-9])(\d+)\s*(分钟|小时|秒|天)\s*(?=看一次|查一次|一次|一遍)/gu,'$1$2刷新')
+  .replace(/(每\s*\d*\s*(?:分钟|小时|天)|\d+\s*分钟)\s*(?:自动)?(?:定时)?(?:查(?:看|询)?|看看?|去看|抓取|检查|拉取|获取|监控|监测|同步|巡检)(?:一次|一遍|一眼|一下)?/gu,'$1刷新')
+  .replace(/(每\s*\d+\s*(?:分钟|小时|天))\s*(?=(?:从|用|去|访问|按))/gu,'$1刷新')
+  .replace(/(每\s*\d*\s*(?:分钟|小时|天))\s*一[回次]/gu,'$1刷新')
+ const setting=requestedComponentRefreshInterval(normal)
+ if(/每(?:天|小时|分钟|\d+\s*(?:小时|天|分钟))\s*(?:和|、|或|以及|或者)\s*每/u.test(normal))return null
+ if(/(?:不想|不要|不用|无需|拒绝|不必)\s*每/u.test(normal))return null
+ if(/(?:每隔?|间隔)\s*(?:\d+|[一二两三四五六七八九十几]+)?\s*(?:分钟|分|小时|天|秒|星期|周|个月|月)(?:自动|定期)?\s*(?:刷新|更新|检查|抓取)/u.test(normal)&&setting===undefined||
+    /每\s*\d+\s*(?:分钟|小时|天|周|秒)/u.test(normal)&&setting===undefined||
+    /毫秒|秒级|每秒|\d+\s*秒|每(?:隔|个)?\s*\d+(?:\.\d+)?\s*(?:小时|分钟|天|分)\s*(?:到|至|~|-)|每(?:个)?(?:星期|周|月)|每隔?\s*(?:几|[一二两三四五六七八九十百]+)\s*(?:个?小时|分|秒|日|天)|固定在|每天\s*(?:早上|凌晨|晚上|\d)/u.test(normal))return null
+ const scope=panelTimeScope(text,'最新数据')
+ if(/(?:整点|每天.{0,3}点|工作日|周末|仅周|每周|实时(?!性)|到点|定时推送)/u.test(normal))return null
+ if(scope==='fixed'||/只查一次|仅此一次|单次查询|手动刷新/u.test(normal))return setting>0?null:0
+ if(setting!==undefined)return setting
+ if(/(?:不要|不用|禁止|无需).{0,4}(?:更新|刷新)|定点|每\s*隔/u.test(normal))return null
+ // A single comparison is useful as of now. Keep an on-demand refresh
+ // instead of starting a poll unless the request calls for tracking.
+ return scope==='tracking'||/每天|每日|每小时|自动(?:检查|抓取)|反复(?:打开|查看)/u.test(normal)?undefined:0
+}
+
+function repositories(text){
+ if(/提交数|贡献者|发布版本|趋势|增速|增量|历史|增长|每[日周]新增|热门|趋势榜|上周|上个月|按天|折线|拉取请求数|最近\s*\d+\s*(?:天|日|月)|\b(?:commit|issues?|releases?|contributors?|history|clones?|trending)\b/iu.test(text))return
+ const list=[...text.matchAll(/(?<![\w./@-])([a-z\d_.-]{1,80}\/[a-z\d_.-]{1,100})(?![\w./-])/giu)]
+ if(!list.length||list.length>8)return
+ const repos=list.map(m=>m[1].replace(/\.$/u,''))
+ if(repos.some(v=>/\.git$/iu.test(v)))return
+ const rest=list.reduce((s,a)=>s.replace(a[1],''),text)
+ // A bare name alongside owner/repo is still a requested object. Resolve
+ // it separately instead of silently comparing a subset of the list.
+ if(/(?:和|与|还有|加上|以及|以及把|、|[,+])\s*(?:[A-Za-z][\w.-]*)(?=$|[，,。；;、\s\p{Script=Han}])/u.test(
+   rest.replace(/\b(?:github|stars?|forks?|push|spdx|licen[cs]e|language|url|updated|at|readme|prs?|open)\b/giu,'')))return
+ if(/\/|另一个仓库|其他仓库|等等|仓库搜索/u.test(rest))return
+ return {profile:'github-repositories',requests:repos.map(repo=>query('github-repo',{repo})),
+  description:repos.join('、')+' · GitHub 仓库实际计数和详情，切换 Stars、Forks，查看最后推送时间、语言、许可证与简介，点开原仓库。'}
+}
+
+function downloads(text){
+ if(!/下载|downloads/iu.test(text)||/环比|逐日|每天的|每天各|趋势|增速|版本|[上本]周|本月|每[周月]的|[一两二三四五六七八九十\d]年|依赖树|总用户/u.test(text))return
+ const windows=[
+  ['last-day',/最近(?:一|1)天|最新(?:一|1)天|上一(?:个)?统计日|last-day/iu],
+  ['last-week',/(?:最近|过去|近|上一个)(?:的)?\s*(?:一周|1周|[7七]\s*[天日])|last-week/iu],
+  ['last-month',/(?:最近|过去|近)\s*(?:一个月|[三3]十\s*[天日]|30\s*[天日])|last-month/iu]
+ ].filter(([,pattern])=>pattern.test(text))
+ if(windows.length!==1)return
+ const period=windows[0][0]
+ const tokens=text.replace(windows[0][1],' ').replace(/\bnpm\b/giu,' ').replace(/\b(?:and|vs\.?|downloads?|packages?)\b/giu,' ')
+  .replace(/(?:每隔?|间隔)\s*\d+\s*(?:分钟|小时|天)/gu,' ').replace(/\s+\/\s+/gu,' ')
+ const names=[...tokens.matchAll(/(?:@[a-z\d_.-]+\/)?[a-z\d_-][a-z\d_.-]*/giu)]
+ const items=names.map(m=>m[0].replace(/\.$/u,''))
+ if(!items.length||items.length>8||items.some(name=>!/[a-z]/u.test(name)))return
+ const residue=names.reduce((s,m)=>s.replace(m[0],''),tokens)
+ if(/[/@]|更多|其他包|等等/u.test(residue))return
+ return {profile:'npm-downloads',requests:items.map(pkg=>query('npm-downloads',{package:pkg,period})),
+  description:items.join('、')+' · npm '+period+' 已公布下载次数、起止日、按值比较与相差次数；不代表人数。'}
+}
+
+function timeZone(text){
+ if(/当地时间|本地时间|美东|东部时间|西部时间|美西|GMT\s*[-+]|日本时间|东京时间|夏令时/iu.test(text))return
+ const cn=/北京时间|上海时间|中国标准时间|东八区|Asia\/Shanghai|UTC\s*\+0?8\b/iu.test(text)
+ if(/UTC\s*[-+]/iu.test(text)&&!/UTC\s*\+0?8\b/iu.test(text))return
+ if(cn&&/UTC(?!\s*\+0?8\b)|格林威治|世界时/iu.test(text))return
+ return cn?'Asia/Shanghai':'UTC'
+}
+
+function earthquakes(text){
+ if(!/地震|震级/u.test(text)||!/(?:近|最近|过去|滚动|前)\s*(?:24\s*小时|一天|1天)/u.test(text)||
+   !/(?:全球|全世界|世界范围|世界各地|全地球)/u.test(text)||
+   /经纬度范围|到现在|以来|[城省]内|境内|周边|区域|附近|半径|海啸|专门|分地区|全部|所有|全量|[0-9]级以下|昨天/u.test(text))return
+ const magnitude=[...text.matchAll(/(?:震级|M)?\s*(?:≥|>=|不低于|至少)\s*(\d+(?:\.\d+)?)\s*级?|(?:M\s*)?(\d+(?:\.\d+)?)\s*级\s*(?:及)?以上/giu)]
+ if(magnitude.length!==1)return
+ const minMagnitude=Number(magnitude[0][1]??magnitude[0][2])
+ const limits=[...text.matchAll(/(\d+)\s*(?:条|次|个事件|起)/gu)]
+ if(limits.length>1||limits.length&&/最大(?:的)?\s*\d+|震级最高(?:的)?\s*\d+/u.test(text))return
+ const limit=Number(limits[0]?.[1]??100),zone=timeZone(text)
+ if(!zone)return
+ return {profile:'usgs-earthquakes',timeZone:zone,requests:[query('usgs-earthquakes',{minMagnitude,limit})],
+  description:'USGS 最近 24 小时全球震级 ≥ '+minMagnitude+'，按时间倒序最多 '+limit+' 条。查看事件、发生时刻、位置、深度、震级分布与事件页，仅统计返回条目。'}
+}
+
+function hourly(text){
+ const period=[...text.matchAll(/(?:未来|接下来|往后)\s*(\d+)\s*(?:个)?小时/gu)]
+ const zone=timeZone(text)
+ if(!zone||period.length!==1||!/温度|气温|风速/u.test(text)||
+    /湿度|降水|降雨|概率|风向|云量|体感|气压|实况|实测|小时平均|每日最高|逐日|按天/u.test(text))return
+ const limit=Number(period[0][1])
+ const pairs=[...text.matchAll(/\(\s*([+-]?\d{1,2}(?:\.\d{1,4})?)\s*[,、]\s*([+-]?\d{1,3}(?:\.\d{1,4})?)\s*\)/gu)]
+ if(!pairs.length||pairs.length>6||text.match(/\d\.\d+\s*,\s*[-+]?\d+\.\d+/gu)?.length>pairs.length)return
+ const locations=[],requests=[]
+ let at=0
+ for(const pair of pairs){
+  let prefix=text.slice(at,pair.index).trim()
+  at=pair.index+pair[0].length
+  prefix=prefix.split(/[,，。；;:：]|对比|比较|观测|观察|查询|想看|看看|跟踪|监测|追踪|预测|显示|展示|预报|地点|城市/u).at(-1).trim()
+  // A conjunction may also be a character within a place name. Remove
+  // the prefix separating two coordinate groups, not a leading syllable.
+  if(locations.length)prefix=prefix.replace(/^(?:以及|还有|[、和与及])/u,'').trim()
+  const label=prefix.replace(/^(?:请|给|的|在|用|把|看|到|为|分别|一是|二是)/u,'').trim()
+  if(/[、与]|以及|[\p{L}]{2,}[和及][\p{L}]{2,}/u.test(label))return
+  if(!label||label.length>24||!/^[\p{L}][\p{L} .'-]*$/u.test(label))return
+  locations.push(label)
+  requests.push(query('met-weather',{lat:Number(pair[1]),lon:Number(pair[2]),limit}))
+ }
+ // An extra name or unmatched coordinate after the last location needs
+ // more resolution. Never silently plot just the recognized subset.
+ if(/^\s*(?:和|与|以及|还有|及|、|及其)\s*[\p{L}]|^\s*[,，]\s*\p{Script=Han}{2,12}\s*(?:未来|接下来)/u.test(text.slice(at))||
+    /[（(]\s*[-+]?\d+(?:\.\d+)?\s*[,]?\s*[-+]?\d/u.test(text.slice(at)))return
+ return {profile:'met-hourly',timeZone:zone,locations,requests,
+  description:locations.join('、')+' · MET Norway 未来连续 '+limit+' 个逐小时预报，'+(zone==='UTC'?'UTC':'北京时间')+'，含预报发布时间。可按时刻对齐气温和风速，非实测。'}
+}
+
+export function measurementOffer(raw,eligible){
+ if(typeof raw!=='string'||raw.length>2000||!namedSource.test(raw))return
+ const text=raw.normalize('NFKC').replace(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)(?=$|[，、,。;；\s])/giu,'GitHub $1')
+  .replace(/(只用|仅用|限用|必须用|严格用|只采用|只从|只允许用)\s+(?=GitHub\b|npm\b|MET\s+Norway\b|USGS\b|挪威气象局)/giu,'$1')
+ if(/(?:不|别|禁止|拒绝|排除)(?:要|能|需|必)?\s*(?:再|采用|允许|用|从|访问|读取|接入|看|使用|依据|参考|通过|\s)*(?:挪威气象局|MET Norway|USGS|GitHub|npm)/iu.test(text))return
+ if(!eligible(text,true)||fixedPeriod.test(text)||/历史|复盘|昨日|离线|上个月|近一年|截至\s*\d|写入|下载文件|实时推送|秒级|OpenWeather|Open-Meteo|Gitee|GitLab|PyPI|Crossref|世界银行|ECB|腾讯|Kraken/iu.test(text))return
+ const kind=sourceNames.filter(re=>re.test(text))
+ if(kind.length!==1)return
+ const result=[repositories,downloads,earthquakes,hourly][sourceNames.indexOf(kind[0])](text)
+ if(!result)return
+ const cadence=frequency(text)
+ if(cadence===null)return
+ try{
+  const {description,...config}=result
+  const publicData=measurementPanel({...config,intervalMinutes:cadence})
+  const minutes=publicData.intervalMinutes
+  const timing=minutes===0?'本次获取，仅手动刷新':minutes===1440?'每天更新':'每 '+minutes+' 分钟检查'
+  return {id:publicData.profile,type:'market',description:description+' '+timing,publicData}
+ }catch{return}
+}
