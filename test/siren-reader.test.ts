@@ -638,6 +638,30 @@ describe('Siren early choice boundary', () => {
       expect(await turn.confirm(reader,final,final,live),source+shorter).toBe(expected&&source==='local')
     }
   })
+  it('keeps a public label constraint while the device restores a long corrected name one word at a time',async()=>{
+    for(const [first,other] of [['经验记忆','文件资料'],['文件资料','经验记忆']] as const){
+      const head='请选'+first+'这一栏说错了选中'
+      const full=head+other+'那一栏'
+      const prefix=head+other[0]
+      for(const [next,ok] of [
+        [[head+other.slice(0,2),head+other.slice(0,3),full],true],
+        [[head+other.slice(0,2),full],true],
+        [[head+other.slice(0,2)],false],
+        [[head+other.slice(0,2),head+first.slice(0,2),full],false],
+        [[head+other.slice(0,2)+'不',full],false],
+        [[head+other.slice(0,2),head+other[0],full],false],
+      ] as const){
+        const turn=new ChoiceAudio()
+        turn.push(Buffer.alloc(8200),8200)
+        const reader={ready:true,decode:vi.fn(async()=>full),prepare:vi.fn(),dispose:vi.fn()}
+        turn.observe('local',prefix)
+        turn.observe('local',head+'中'+other[0])
+        for(const text of next)turn.observe('local',text)
+        expect(await turn.revise(reader,full,live),next.join('/')).toEqual(ok?'点击'+other+'标签':undefined)
+      }
+    }
+  })
+
   it('keeps the longer device evidence across a one-character public noun dropout only after it returns',async()=>{
     const phrase = '折叠左侧栏'
     for (const [before,shorter,after,ok] of [
