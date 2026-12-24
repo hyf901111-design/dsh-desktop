@@ -246,6 +246,7 @@ const early=s=>(s.firstActions||[]).some(t=>t!=null&&t<0);
 const strict=r=>r.a.strict&&r.b.strict;
 const detour=s=>s.wrongChoice||s.unresolvedClicks;
 const signed=v=>(v>0?"+":"")+v;
+const confidence=v=>v.length===1?"仅 1 项，无法估计区间":"95% 区间 ["+v.slice(1).join(", ")+"]";
 function describe(state,previous={},full=false){
  const rows=[];
  for(const [key,val] of Object.entries(state)){
@@ -307,7 +308,7 @@ function activate(i){
  $("interval").replaceChildren();
  for(const [title,values,unit] of [["成功率差 B−A",pp," 个百分点"],["成对耗时差中位数 A−B",ms," ms"]]){
    const line=add($("interval"),"p",title+"　");add(line,"strong",values?signed(values[0])+unit:"暂无");
-   if(values)add(line,"small","　95% 区间 ["+values.slice(1).join(", ")+"]");
+   if(values)add(line,"small","　"+confidence(values));
  }
  const errors=(k,status)=>pos.filter(r=>r[k].status===status).length;
  $("loss").textContent="只有 A 完成 "+(a-paired.length)+" 项，只有 B 完成 "+(b-paired.length)+" 项。操作任务中，部分完成 "+errors("a","部分完成")+" → "+errors("b","部分完成")+" 项，误操作 "+errors("a","误操作")+" → "+errors("b","误操作")+" 项。";
@@ -341,7 +342,7 @@ function activate(i){
    const times=p=>["a","b"].map(k=>wait(quantile(after.map(r=>r[k].ms),p))).join(" → ");
    add(pane,"p","每个任务的最后一句，中位等待 "+times(.5)+"，P90 等待 "+times(.9)+"。");
    const delta=active.strictMs;
-   if(delta)add(pane,"p","成对耗时差中位数 A−B "+signed(delta[0])+" ms，95% 区间 ["+delta.slice(1).join(", ")+"]。");
+   if(delta)add(pane,"p","成对耗时差中位数 A−B "+signed(delta[0])+" ms，"+confidence(delta)+"。");
    const size=after.reduce((sum,r)=>sum+r.words.length,0);
    if(size>after.length){
      const each=p=>["a","b"].map(k=>wait(quantile(after.flatMap(r=>r[k].steps),p))).join(" → ");

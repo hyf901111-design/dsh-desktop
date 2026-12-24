@@ -21,6 +21,14 @@ def trial(desk, rev, durations, *, verified=True):
 
 
 class Comparisons(unittest.TestCase):
+    def test_one_shared_success_only_has_a_point_estimate(self):
+        cases = trial(["old", "new"], "v1", [(560, 320), (None, 400)])["cases"]
+        data = report.intervals(cases)
+        self.assertEqual(data["ms"], [240])
+        self.assertEqual(data["strictMs"], [240])
+        self.assertEqual(len(data["pp"]), 3)
+        self.assertIsNone(report.intervals(cases[1:])["ms"])
+
     def test_weights_tasks_not_rounds_and_never_includes_negatives_in_success(self):
         desk = ["Siren old", "Siren new"]
         a = trial(desk, "same", [(740, 690), (1200, 840), (1500, 100), (None, 910)])

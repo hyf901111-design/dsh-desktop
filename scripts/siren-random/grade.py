@@ -379,6 +379,9 @@ def stats(arr):
 def interval(differences, statistic):
     if not differences:
         return None
+    if len(differences) == 1:
+        # One pair gives a point estimate, but resampling it cannot estimate uncertainty.
+        return [round(statistic(differences), 2)]
     rng = random.Random(101)
     # Resample complete user tasks, not individual clauses, keeping each pair together.
     xs = sorted(statistic(rng.choices(differences, k=len(differences))) for _ in range(5000))
