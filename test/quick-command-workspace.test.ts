@@ -3903,6 +3903,37 @@ it.each([false,true])('binds spoken table context only at a literal unique inter
   expect(g.snapshot()).toEqual(original)
 })
 
+it.each([false,true])('keeps a first-person observation separate from a complete scalar command, rotated %s',async rotated=>{
+  const data=[['片区','库存','总量'],['桥北',23,101],['滨江',42,104]]
+  const f=spokenMatrix(data,rotated)
+  const text='我看一下桥北的库存，改成98。'
+  const local='我看一下桥北的库存改成九十八'
+  await f.say(text,local)
+  expect(await f.say('桥北的库存是多少')).toContain('98')
+  await f.say('我刚看到滨江的总量，马上改到63。','我刚看到滨江的总量马上改到六十三')
+  expect(await f.say('滨江的总量是多少')).toContain('63')
+  expect(f.model).not.toHaveBeenCalled()
+  for (const peer of ['桥北的库存改成98',local.replace('桥北','桥贝'),local.replace('库存','总量'), local+'了吗',
+    local.replace('九十八','八十九'),'如果'+local,'帮'+local,'他说'+local,local+'先别动',local+'再打开看板',
+    local.replace('改成','减去'),local.replace('一下','看')]){
+    const g=spokenMatrix(data,rotated)
+    const before=g.snapshot()
+    await expect(g.say(text,peer),peer).rejects.toThrow()
+    expect(g.snapshot()).toEqual(before)
+    expect(g.model).not.toHaveBeenCalled()
+  }
+  for(const phrase of [local,'我刚看到滨江的总量，改成63。','帮我看一下桥北的库存，改成98。',
+    '我看一下桥北的库存，改成98行不行？','我看一下桥北的库存是不是改成98','我现在看着桥北的库存，能改成98吗']){
+    const g=spokenMatrix(data,rotated), before=g.snapshot()
+    await g.say(phrase).catch(()=>undefined)
+    expect(g.snapshot(),phrase).toEqual(before)
+  }
+  const g=spokenMatrix([...data,['我看一下桥北',17,201]],rotated)
+  const before=g.snapshot()
+  await expect(g.say(text,local)).rejects.toThrow()
+  expect(g.snapshot()).toEqual(before)
+})
+
 it.each([false,true])('retains both the spoken courtesy and physical axis until the cell is resolved, rotated %s',async rotated=>{
   const grid=[['库区','待检量','调拨量'],['新城',15,42],['桥南',4,31]]
   const f=spokenMatrix(grid,rotated)

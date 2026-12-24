@@ -759,6 +759,12 @@ static bool HesitantCommand(NSString *words) {
   // A request to see a named page or leave the current view can be
   // followed by the actual imperative. Do not extend "open <page>".
   if ([words containsString:@"看"] || [words containsString:@"离开"] || [words containsString:@"从"]) {
+    // A speaker can pause between naming a cell and telling us what
+    // to do. This buys time only for the two nouns, never a number,
+    // the actual assignment, a question or a second separate command.
+    static NSRegularExpression *const looking = [NSRegularExpression regularExpressionWithPattern:
+      @"^我(?:看一下|正?在看|正?看着|刚看到)(?!.*(?:改|设|调|多少|哪|吗|怎么|是否|打开|点击|切换|然后|撤销|别|不))"
+       "\\p{Han}{2,14}的\\p{Han}{1,14}$" options:0 error:nil];
     // The last syllable can arrive only at the endpoint. A clipped
     // wish names neither a complete destination nor an imperative.
     static NSRegularExpression *const wish = [NSRegularExpression regularExpressionWithPattern:
@@ -773,7 +779,8 @@ static bool HesitantCommand(NSString *words) {
       options:0 error:nil];
     NSString *compact = ClauseWords(words);
     const NSRange range = NSMakeRange(0, compact.length);
-    if ([pageLead firstMatchInString:compact options:0 range:range] ||
+    if ([looking firstMatchInString:compact options:0 range:range] ||
+        [pageLead firstMatchInString:compact options:0 range:range] ||
         [wish firstMatchInString:compact options:0 range:range]) return true;
   }
   // The first of two controls can already be grammatically complete.

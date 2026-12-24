@@ -186,6 +186,20 @@ function joinedCell(input: Extract<TableRequest,{kind:'numbers'}>, names: Names)
 // require a unique pronunciation and, for writes, a literal witness or a
 // tonal match with a shared stem in addition to a literal record name.
 export function alignTableNames(first: TableRequest, second: TableRequest, names?: Names) {
+  if ((first.kind==='numbers' && first.observed) || (second.kind==='numbers' && second.observed)) {
+    if (first.kind!=='numbers' || second.kind!=='numbers' || !first.observed || !second.observed ||
+        (!first.observed.pause && !second.observed.pause) || !isDeepStrictEqual(first.changes,second.changes) ||
+        !isDeepStrictEqual({...first.observed,pause:true},{...second.observed,pause:true})) return
+    if (!names) return first
+    const {record,measure}=first.observed
+    const edit=first.changes[0]!
+    const [left,right]=edit.target.split('的')
+    if (!left || !right || names.records.filter(n=>n===record).length!==1 ||
+        names.measures.filter(n=>n===measure).length!==1 ||
+        names.records.some(n=>n.length>record.length && left.endsWith(n)) ||
+        names.measures.some(n=>n.length>measure.length && right.startsWith(n))) return
+    return {kind:'numbers',changes:[{...edit,target:record+'的'+measure}]}
+  }
   if ((first.kind === 'numbers' && first.joined) || (second.kind === 'numbers' && second.joined)) {
     if (first.kind !== 'numbers' || !first.joined || !isDeepStrictEqual(first,second)) return
     return names ? joinedCell(first,names) : first
