@@ -88,6 +88,11 @@ proto.partial = function (...args) {
 const pauses = new WeakMap<CommandVoice, number>()
 proto.frame = function (...args) {
   const state = this as any
+  // A connection can already be warm before the observation window.
+  // Sample it at first PCM, without starting or extending any timers.
+  const onset = !state.bytes && args[0]?.length && !args[1]
+  const spare = onset ? state.spare : undefined
+  const age = typeof spare?.readyAt === 'number' ? Date.now() - spare.readyAt : undefined
   const prior = pauses.get(this)
   const sample = args[2]
   if (sample !== prior) {
@@ -97,6 +102,11 @@ proto.frame = function (...args) {
   }
   const early = !!state.choice?.early
   const result = frame.apply(this, args)
+  if (onset) event('connection.onset', {
+    present: !!spare,
+    readyAgeMs: age,
+    discarded: !!spare && spare !== state.current && spare !== state.spare,
+  })
   if (!!state.choice?.early !== early) event('choice.precompute', !!state.choice?.early)
   if (args[1]) pauses.delete(this)
   return result
@@ -310,16 +320,24 @@ async function begin() {
       cloudAvailable: () => accounts.composerVoiceAvailable,
       commandSession: () => accounts.commandVoiceSession,
       openComposerCloud: async (signal, receive) => {
+        const started = timestamp()
         const s = await accounts.openComposerVoice(signal, (e) => {
           if (e.type === 'partial' || e.type === 'final') event('cloud.' + e.type, e.text)
           receive(e)
         })
         if (!s) return
+        const ready = timestamp()
         let sent = false
         return {
           ...s,
           writeFrame: async (b) => {
-            if (!sent) event('stream')
+            if (!sent) {
+              const first = timestamp()
+              event('stream', {
+                openMs: Math.round(ready - started),
+                readyToWriteMs: Math.round(first - ready),
+              }, first)
+            }
             sent = true
             return s.writeFrame(b)
           },
