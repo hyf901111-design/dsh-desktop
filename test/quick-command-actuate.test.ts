@@ -1228,6 +1228,39 @@ it('takes a fronted keyword from a request for search results without changing t
   }finally{await page.close()}
 })
 
+it('binds a polite request to find a term only in a named list, not an information question',async()=>{
+  const {page,probe,ui,run,navigate,state}=await fixture()
+  const field=page.locator('.st-search input')
+  try {
+    const ask='能不能帮忙在任务列表里找找海边方案呢'
+    await expect(ui.run({text:ask},new AbortController().signal,vi.fn())).rejects.toThrow()
+    for (const [a,b] of [[ask,ask.replace('海边','河边')],[ask,ask.replace('任务','插件中心')],
+      [ask,ask.replace('方案','方案里的联系人')],[ask,ask+'然后发给我'],[ask.replace('任务','插件中心')],
+      [ask.replace('海边方案','有没有西区')],[ask.replace('海边方案','夜间的状态')],
+      [ask.replace('海边方案','西区还是东区')],[ask.replace('海边方案','有多少人')],
+      ['能不能帮忙在任务列表里找找'],['怎么在列表里找找市集呢'],['你说在列表里找一下计划'],
+      ['给我把列表里搜出来那个报表的工具找出来'],['能不能帮我把列表里搜索一下西区，然后点第一个'],
+      ['能不能帮忙在任务列表里找找西区的权限呢'],['请在任务列表里找一下包含晨报的条目，算了']]){
+      await run(a!,b??a!).catch(()=>{})
+      expect(await field.inputValue(),a).toBe('')
+    }
+    for (const [a,b,term] of [
+      [ask+'？',ask,'海边方案'],
+      ['能帮忙在任务列表里找一下秋季报告吗？谢谢！','能帮忙在任务列表里找一下秋季报告吗谢谢','秋季报告'],
+      ['麻烦在任务列表里找一下包含晨报的条目吧。','麻烦在任务列表里找一下包含晨报的条目吧','晨报'],
+      ['帮我把列表里搜出来东区那条。','帮我把列表里搜出来东区那条','东区'],
+      ['给我把列表里搜出来那个展厅的任务找出来。','给我把列表里搜出来那个展厅的任务找出来','展厅'],
+      ['帮我把列表里搜索清点那项给找出来呗？','帮我把列表里搜索清点那项给找出来呗','清点'],
+    ] as const) {
+      await run(a,b)
+      expect(await field.inputValue(),a).toBe(term)
+    }
+    expect((await probe({})).selected?.status).toBe('all')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
 it('keeps an unquoted topic separate from a subsequent explicit list search',async()=>{
   const {page,probe,run,ui,state,navigate,interpret}=await fixture('integrations')
   const field=page.locator('.ig-search input[name=query]')

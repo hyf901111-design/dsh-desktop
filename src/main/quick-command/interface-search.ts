@@ -134,10 +134,41 @@ function requestedResults(words: string) {
   return { term, prefix: words.replace(/[，,]/gu, ''), verb:topic ? '列表主题' : '搜索结果', scope }
 }
 
+// A result complement can surround the noun on both sides. Resolve
+// the request, list, verb and object before the generic “搜 + text”
+// extractor sees it. Do not silently drop a conflicting page or noun.
+function findInList(raw: string) {
+  if (!raw.includes('列表') || !/找找|找一下|找出来|搜(?:索)?出来/u.test(raw)) return
+  const text = raw.trim().replace(/[。!！]$/u,'').replace(/[？?，,。]?谢谢你?$/u,'')
+  const head = /^(?:请你?|麻烦你?|能不能|可不可以|能否|可以|能|帮忙|帮我|替我|给我|,|，){0,5}(?:在|把)(?:当前|这个|((?:定时)?任务|插件中心)的?)?列表[里中内][，,]?/u.exec(text)
+  if (!head) return
+  const body = text.slice(head[0].length)
+  const verb = /^(?:找找|找一下|搜(?:索)?出来|搜(?:索)?(?=.{2,36}那[项条个](?:给我?)?找出来))/u.exec(body)
+  if (!verb) return
+  const ask = /^(?:能不能|可不可以|能否|可以|能)(?:帮忙|帮我|替我|给我)/u.test(head[0])
+  if (!ask && /[?？]$/u.test(text) && !/[呗吧][?？]$/u.test(text)) throw Error(invalid)
+  const object = body.slice(verb[0].length).replace(/[?？]$/u,'')
+    .replace(ask ? /[呢吗吧呗]$/u : /[吧呗]$/u, '')
+  const qualified = /^(?:包含|含有?|带有?|那[个条项])(.+?)的(任务|工具|条目)(?:(?:给我?)?找出来)?$/u.exec(object)
+  const referenced = /^(.+?)那[条项个](?:(?:给我?)?找出来)?$/u.exec(object)
+  const term = qualified?.[1] ?? referenced?.[1] ?? object
+  if ((!qualified && !referenced && verb[0].startsWith('搜')) ||
+      term.length < 2 || !plainListTerm(term) ||
+      /[哪谁怎吗呢这那我你说不没别]|^(?:有|带|含|下|一下)|的$|状态|类型|权限|数量|内容|价格|费用|版本|来源|时候|是否|什么|几[项个条]|还是|或者|同时|接着|取消|撤销|等等|算了|确认|停下|发送|关闭|删除|提交|安装|修改|看看|清空|查找|找出|出来|列表|任务里|网页|网站|飞书|微信/u.test(term))
+    throw Error(invalid)
+  const area = head[1] ? (head[1] === '插件中心' ? 'integrations' : 'scheduled') : undefined
+  const noun = qualified?.[2] === '任务' ? 'scheduled' : qualified?.[2] === '工具' ? 'integrations' : undefined
+  if (area && noun && area !== noun) throw Error(invalid)
+  return {term, scope: area ?? noun, prefix:text.replace(/[，,?？]/gu,''), verb:'列表查找'}
+}
+
 // “查一下” can also ask a factual question. Its object must be grounded
 // in this view. An explicit search can request a term with no matches.
 export function listLookup(raw: string) {
-  if (raw.length > 60 || /[\r\n?？]/u.test(raw)) return
+  if (raw.length > 60 || /[\r\n]/u.test(raw)) return
+  const find = findInList(raw)
+  if (find) return find
+  if (/[?？]/u.test(raw)) return
   const words = raw.trim().replace(/[。！!]$/u, '')
   if (words.includes('的搜索结果') || /^我(?:想|要).+列表/u.test(words)) return requestedResults(words)
   return lookupWords(words)
@@ -217,7 +248,7 @@ function checkedLookup(a: string, b: string | undefined, view: InterfaceSnapshot
   if (!first || !other || first.term !== other.term || first.scope !== other.scope ||
       (first.scope && first.scope !== view.surface)) throw Error(invalid)
   if (first.scope && first.verb !== '搜索结果' && !b) throw Error(invalid)
-  if (first.verb === '列表主题' || other.verb === '列表主题') {
+  if ([first.verb,other.verb].some(v => v === '列表主题' || v === '列表查找')) {
     if (!b || first.verb !== other.verb || first.prefix !== other.prefix) throw Error(invalid)
   } else if (first.verb === '搜索结果' || other.verb === '搜索结果') {
     if (first.verb !== other.verb || first.prefix !== other.prefix) throw Error(invalid)
