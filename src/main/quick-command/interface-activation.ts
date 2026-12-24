@@ -306,11 +306,31 @@ function repeatedChoiceRole(first: string, second: string) {
   if (sameLabel(label,peer) || sounds(label) === sounds(peer)) return a
 }
 
+// 再/在 and the isolated filler 嗯/N can disagree before an
+// imperative. Compare the whole remaining request, not just a noun.
+// A bare 在点 or a syllable attached to a name is not sufficient.
+function choiceLead(literal: string, heard: string) {
+  if (!/^(?:再|嗯)/u.test(literal) || /[\r\n?？]/u.test(literal + heard)) return
+  if (literal[0] === '再' ? !heard.startsWith('在') : !/^n[ ，,]/iu.test(heard)) return
+  const strip = (s: string) => s.slice(1).replace(/ /gu,'').replace(/^[，,]/u,'').replace(/[。.!！]$/u,'')
+    .replace(/^(切换?到|点击|点按|(?:点|选|选中|选择)一下)[，,]/u,'$1').replace(/mcp/giu,'MCP')
+  const body = strip(literal)
+  if (body !== strip(heard) || !/^(?:切换?到|点击|点按|(?:点|选|选中|选择)一下).+(?:标签页?|页签|选项卡?|分类|[这那]一栏)$/u.test(body)) return
+  const whole = controlIntent(literal), action = controlIntent(body)
+  if (!whole || !action || !('names' in whole) || !('names' in action) ||
+      whole.names.length !== 1 || action.names.length !== 1 || whole.names[0] !== action.names[0] ||
+      whole.area !== action.area || (whole.area && whole.area !== 'center')) return
+  const label = choiceLabels.get(whole.names[0]!)
+  if (label && body.toLowerCase().includes(label.toLowerCase())) return literal
+}
+
 // Require a literal reading of the whole command. Only the connector
 // between identical clauses OR one public option can differ, never both.
 export function pairedControl(local: string, cloud: string) {
   if (local === cloud || local.length > 160 || cloud.length > 160) return
   if (politeChoice(local) || politeChoice(cloud)) return
+  const lead = choiceLead(local,cloud) ?? choiceLead(cloud,local)
+  if (lead) return lead
   // Punctuation inserted inside a spoken page name can split one
   // selector. Require the entire unpunctuated command on one channel.
   // This does not repair a verb, a label or any free-form argument.

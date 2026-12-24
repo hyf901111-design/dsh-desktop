@@ -835,6 +835,34 @@ it('checks a redundant spoken role only after two identical full option names', 
   } finally { await page.close() }
 })
 
+it('requires a whole literal choice and identical imperative after a short disputed lead-in',async()=>{
+  for(const [surface,field,id,literal,other] of [
+    ['scheduled','status','paused','再切到已暂停这个页签。','在切到已暂停这个页签'],
+    ['knowledge','library','memory','再选一下经验记忆标签页','在选一下，经验记忆标签页。'],
+    ['integrations','category','skills','嗯点一下技能分类','n 点一下，技能分类。']
+  ] as const){
+    expect(pairedControl(literal,other)).toBe(literal)
+    expect(pairedControl(other,literal)).toBe(literal)
+    const {page,run,probe,state}=await fixture(surface)
+    try {
+      const text=pairedControl(other,literal)!
+      await run(text,text)
+      expect((await probe({})).selected?.[field]).toBe(id)
+      expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+    } finally {await page.close()}
+    for(const changed of [other+'吗',other+'？',other+'取消',other+'再点应用',other+'然后搜月报',
+        other.replace(/切到|选一下|点一下/u,'换到'),other.replace(/已暂停|经验记忆|技能/u,'全部'),
+        '同事'+other,'别'+other,other.slice(1),other.replace(/这个页签|标签页|分类/u,'')]){
+      expect(pairedControl(literal,changed),changed).toBeUndefined()
+      expect(pairedControl(changed,literal),changed).toBeUndefined()
+    }
+  }
+  for(const tail of ['点发布按钮','切到聊天','点击第二项','搜一下文件资料标签','点击技能分类并打开','选一下任务名称','打开定时任务','点击左侧的知识库']){
+    expect(pairedControl('在'+tail,'再'+tail)).toBeUndefined()
+    expect(pairedControl('n '+tail,'嗯'+tail)).toBeUndefined()
+  }
+})
+
 it('never uses phonetic agreement to invent a control, page, area, click verb or literal value', () => {
   const exact = '点击已暂停按钮'
   for (const phrase of ['点击已完成按钮', '点击以赞停按钮', '点击以暂停按钮吗？', '点击以暂停按钮算了',
