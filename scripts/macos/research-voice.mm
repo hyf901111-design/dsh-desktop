@@ -12,6 +12,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <iterator>
 #include <memory>
 #include <string>
 #include "command-audio.hpp"
@@ -1429,7 +1430,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     // a row name, a search value or data from the user's documents.
     // A corner name with 角 does not cover the shorter spoken position.
     // Keep both, especially for card edits where the side must be literal.
-    request.contextualStrings = @[@"点击", @"打开", @"点开", @"点一下", @"搜索框",
+    static NSString *const terms[] = {@"点击", @"打开", @"点开", @"点一下", @"搜索框",
                                   @"输入框", @"链接", @"按钮", @"输入", @"搜索", @"查询", @"查看",
                                   @"劳驾",
                                   @"第一项", @"第二项", @"第三项", @"奥德赛", @"研究看板", @"知识库",
@@ -1440,13 +1441,16 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
                                   @"切到", @"切换到", @"展开", @"收起来", @"插件中心", @"MCP",
                                   @"任务状态", @"任务类型", @"全局任务", @"组件任务", @"全部类型", @"只看",
                                   @"文件资料", @"应用分类", @"技能分类", @"MCP分类", @"任务列表",
-                                  @"搜索词", @"搜索栏", @"右侧栏", @"收起", @"折叠",
-                                  @"请选择", @"选一下", @"标签页", @"图像工厂", @"左侧边栏", @"右侧边栏",
+                                  @"搜索词", @"检索词", @"搜索栏", @"右侧栏", @"收起", @"折叠",
+                                  @"选一下", @"标签页", @"图像工厂", @"左侧边栏", @"右侧边栏",
                                   @"搜一下", @"搜一搜", @"先别点", @"不要选", @"不对", @"改点", @"取消", @"算了",
                                   @"筛选", @"关键词", @"升序", @"降序", @"会话生成", @"手动上传",
                                   @"研究画布", @"画布", @"卡片", @"组件", @"右上角", @"左上角",
                                   @"右下角", @"左下角", @"像素", @"撤销", @"模板", @"副标题",
-                                  @"左上", @"左下", @"右上", @"右下", @"切回"];
+                                  @"左上", @"左下", @"右上", @"右下", @"切回"};
+    static_assert(std::size(terms) <= 100, "Too many on-device speech hints");
+    static NSArray<NSString *> *const hints = [NSArray arrayWithObjects:terms count:std::size(terms)];
+    request.contextualStrings = hints;
   } else {
     request.taskHint = SFSpeechRecognitionTaskHintDictation;
   }
