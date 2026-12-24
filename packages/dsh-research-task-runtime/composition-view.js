@@ -1072,6 +1072,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   named(edit,editing?'完成调整':'调整视图、列和排列顺序')
   edit.setAttribute('aria-expanded',String(editing))
   if(original)return
+  // A condition already identifies all of its operands. A second selector
+  // here would change a hidden sorting metric, not the displayed tests.
+  if(rows.length===1&&rows[0]==='where'&&!temporal&&!mapped&&filter.rules&&!filter.draft)return
   if(tableView()){
    el(controls,'span','hint','点列名排序')
   }else if(measures.length>1){
@@ -1105,7 +1108,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   toolbar(d)
   settings.hidden=!editing
   body.hidden=original
-  controls.hidden=original
+  controls.hidden=original||!controls.childElementCount
   document.body.toggleAttribute('data-reading-active',!original)
   if(!original){
    if(editing)editor()

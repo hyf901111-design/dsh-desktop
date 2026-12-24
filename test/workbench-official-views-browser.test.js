@@ -100,6 +100,23 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       })
   },65000)
 
+  it('shows every project and each exact cut-off result, including rejected records',async()=>{
+    const text='用 GitHub 比较 ggml-org/whisper.cpp、k2-fsa/sherpa-onnx、FunAudioLLM/SenseVoice 的 Stars 和 Forks。筛出 Stars 高于 10000 且 Forks 超过 1000 的仓库。每天刷新。'
+    await observation(text,'语音项目筛选',async({host,data,view})=>{
+      const rows=host.locator('.condition-table tbody tr')
+      expect(await rows.count()).toBe(data.rows.length)
+      for(const [i,r] of data.rows.entries()){
+        const row=rows.nth(i)
+        const passed=[r[1]>10000,r[2]>1000]
+        expect(await row.locator('.case-key').textContent()).toBe(r[0])
+        expect(await row.locator('td').evaluateAll(cells=>cells.map(el=>el.dataset.pass))).toEqual([...passed,passed.every(Boolean)].map(String))
+        await row.locator('.case-key').click()
+        expect((await view()).s).toBe(r[data.exploration.identity])
+        expect(await host.locator('.predicate-guide').textContent()).toContain(String(r[1]))
+      }
+    })
+  },65000)
+
   it('compares all npm download counts with each real package chosen as the baseline',async()=>{
     await observation('用 npm 对比 echarts、d3、vega-lite、plotly.js 近7天的下载次数，看差距，每天更新','下载量差额',
       async({data,control,view})=>{
@@ -230,6 +247,17 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       const control=k=>host.locator('[data-key="'+k+'"]')
       const hits=()=>host.locator('.predicate-matches button').allTextContents()
       const match=predicate=>data.detailRows.flatMap(([year,c,u,j])=>[c,u,j].every(Number.isFinite)&&predicate(c,u,j)?[year]:[])
+      const selected=host.locator('.condition-table tr[aria-current=true]')
+      const visible=()=>selected.evaluate(tr=>{
+        const body=tr.closest('.condition-table'),box=tr.getBoundingClientRect()
+        return box.top>=body.querySelector('thead').getBoundingClientRect().bottom-1&&box.bottom<=body.getBoundingClientRect().bottom+1
+      })
+      await expect.poll(visible).toBe(true)
+      for(const i of [0,data.labels.length-1]){
+        await control('date').selectOption(String(i))
+        expect(await selected.locator('.case-key').textContent()).toBe(data.labels[i])
+        expect(await visible()).toBe(true)
+      }
       expect(await hits()).toEqual(match((c,u,j)=>c>u&&j<0))
       await control('date-range').click()
       await control('date').selectOption('3')

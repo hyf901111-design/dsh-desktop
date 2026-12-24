@@ -41,6 +41,48 @@ export const conditionStyle=`
 .predicate-guide summary{cursor:pointer}
 .predicate-guide[open] summary{margin-bottom:4px}
 .predicate-guide p{margin:2px 0}
+.condition-table{overflow:auto;scrollbar-width:thin;max-height:clamp(212px,59vh,490px);margin:7px 0 2px}
+.condition-table table{border-spacing:0;width:100%;table-layout:fixed;font-size:12px;text-align:left}
+.condition-table th,.condition-table td{font-weight:inherit;border-bottom:1px solid var(--rule);padding:7px 9px;vertical-align:middle}
+.condition-table thead{position:sticky;top:0;background:var(--paper);z-index:1}
+.condition-table thead th{color:var(--muted);line-height:1.45;text-align:start}
+.condition-table tr{position:relative}
+.condition-table tbody tr[aria-current=true]{background:var(--wash);box-shadow:inset 2px 0 var(--primary)}
+.condition-table tbody tr:focus-within{outline:2px solid var(--primary);outline-offset:-2px}
+.condition-table tbody tr:hover{background:color-mix(in srgb,var(--primary) 13%,transparent)}
+.condition-table .predicate-matches{display:table-cell;overflow:visible}
+.condition-table th .case-key{padding:0;font-weight:590;border:0;border-radius:0;min-height:20px;background:none;outline:none}
+.condition-table th .case-key::after{content:"";position:absolute;inset:0}
+.condition-table th .case-key::before{display:none}
+.condition-table th:first-child{width:clamp(56px,12cqi,88px)}
+.condition-table.entities th:first-child{width:29%}
+.condition-table .case-result{width:68px;text-align:end;white-space:nowrap}
+.case-result,.test-value{font-weight:560}
+.condition-table td[data-pass=true]{color:var(--sherlock-link,var(--primary))}
+.condition-table td.case-result:not([data-pass=true]){color:var(--muted)}
+.condition-table .case-value{display:flex;gap:9px;align-items:center}
+.condition-table .test-value{min-width:min(50%,var(--digits));text-align:end;margin-left:auto;line-height:1.35}
+.bound-plot{height:2px;position:relative;margin:4px 6px;background:var(--rule);flex:1 1 auto;min-width:34px}
+.bound-plot::before,.bound-plot::after{content:"";display:block;position:absolute;transform:translate(-50%,-50%);top:50%}
+.bound-plot::before{left:var(--cut);height:15px;border-left:1px dashed var(--muted)}
+.bound-plot::after{left:var(--point);background:var(--paper);border:2px solid currentColor;width:8px;height:8px;border-radius:50%;box-shadow:0 0 0 1px var(--paper)}
+td[data-pass=true] .bound-plot::after{background:currentColor}
+.bound-plot i{position:absolute;height:3px;top:-.5px;background:currentColor;left:min(var(--cut),var(--point));width:max(calc(var(--point) - var(--cut)),calc(var(--cut) - var(--point)))}
+.case-key{scroll-margin-top:52px}
+.case-guide{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 10px;color:var(--muted);font-size:11px;padding-top:3px}
+.condition-table.entities .case-key{word-break:normal;overflow-wrap:anywhere}
+@container query (max-width:575px){
+ .condition-table th,.condition-table td{padding:6px 5px}
+ .condition-table .case-value{flex-wrap:wrap-reverse;gap:4px}
+ .condition-table .test-value{flex-basis:100%;text-align:left}
+ .condition-table .case-result{width:52px}
+ .bound-plot{flex-basis:100%;margin-block:7px}
+}
+@container query (max-width:349px){
+ .condition-table .bound-plot,.case-guide .marker-key{display:none}
+ .condition-table th,.condition-table td{padding-inline:3px}
+ .condition-table .case-result{width:44px;font-size:11px}
+}
 @container query (max-width:414px){
  .predicate-editor .predicate-entry{flex:1 1 100%}
  .predicate-footer{justify-content:space-between}
@@ -183,13 +225,93 @@ export function drawCondition(p,space,state,context) {
  el(total,'span','hint',time?'期符合':'项符合')
  if(unknown.length)el(total,'span','hint',' · '+unknown.length+' 项待核')
  const label=row=>row.a.name+' '+signs[row.op]+' '+(row.other?row.other.name:exact(row.b[0],row.a.unit))
- el(context.locations?head:p,'div','predicate-description',rows.map(label).join(state.rules.join==='any'?'　或　':'　且　'))
- btn(head,'mode','调整条件',editRules,'where-edit')
- if(!time&&context.locations){context.locations(p,evaluation);return}
- const verdict=v=>v===null?'缺测':v?'符合':'未满足'
+ // In a short time series or a list of entities the non-matches are
+ // useful evidence too. Keep the source order and compare each field to
+ // its own cut-off instead of scoring unrelated units on a common scale.
+ const tabular=!context.locations&&(!time||rows.length>1&&labels.length<=15&&labels.every(t=>/^\d{4}$/u.test(t)))
  const jump=j=>{
   if(j===undefined)return
   choose(time?rows[0].a.s:j,time?j:undefined)
+ }
+ const verdict=v=>v===null?'缺测':v?'符合':'未满足'
+ const rawPair=(r,j)=>r.a.name+' '+exact(r.a.values[j],r.a.unit)+' ／ '+
+  (r.other?r.other.name:'设定值')+' '+exact(r.b[j],r.a.unit)
+ if(tabular&&rows.length>1)el(head,'span','hint',state.rules.join==='any'?'满足任一条件':'同时满足各项')
+ if(!tabular)el(context.locations?head:p,'div','predicate-description',rows.map(label).join(state.rules.join==='any'?'　或　':'　且　'))
+ btn(head,'mode','调整条件',editRules,'where-edit')
+ if(!time&&context.locations){context.locations(p,evaluation);return}
+ if(tabular){
+  const region=el(p,'div','condition-table'+(time?'':' entities'))
+  const table=el(region,'table')
+  table.setAttribute('aria-label',time?'逐年条件核对':'逐项条件核对')
+  const header=el(el(table,'thead'),'tr')
+  const column=(s,cls='')=>el(header,'th',cls,s).scope='col'
+  column(time?'年份':'对象')
+  const fields=rows.map(r=>{
+   const unit=r.other&&r.a.unit==='%'?'百分点':r.a.unit
+   const bound=r.other?0:r.b[0]
+   column(r.other?r.a.name+' − '+r.other.name+' '+signs[r.op]+' '+exact(0,unit):label(r))
+   const values=r.a.values.map((v,i)=>r.results[i]===null?null:r.other?v-r.b[i]:v)
+   const nums=values.filter(finite)
+   const min=Math.min(bound,...nums),max=Math.max(bound,...nums)
+   const pos=v=>(max>min?(v-min)/(max-min):.5)*100+'%'
+   const text=values.map(v=>!finite(v)?'—':v!==bound&&fmt(v)===fmt(bound)?String(v):fmt(v,!!r.other))
+   const width=Math.max(...text.map(v=>v.length))
+   return (tr,i)=>{
+    const td=el(tr,'td')
+    td.dataset.pass=String(r.results[i])
+    const box=el(td,'div','case-value')
+    box.style.setProperty('--digits',Math.min(20,width+1)+'ch')
+    const v=values[i]
+    if(finite(v)){
+     const plot=el(box,'span','bound-plot')
+     plot.style.setProperty('--cut',pos(bound))
+     plot.style.setProperty('--point',pos(v))
+     el(plot,'i')
+    }
+    el(box,'span','test-value',text[i])
+   }
+  })
+  column('判断','case-result')
+  const tbody=el(table,'tbody')
+  for(const [j,name] of labels.entries()){
+   const tr=el(tbody,'tr')
+   tr.setAttribute('aria-current',String(j===focused))
+   const ok=status[j]===true
+   const th=el(tr,'th',ok?'predicate-matches':'')
+   th.scope='row'
+   const key=btn(th,'case-key',name,()=>jump(j),(ok?'where-hit-':'where-row-')+j)
+   if(!time&&name.includes('/')){
+    // Prefer repository, project and category boundaries over arbitrary splits.
+    key.replaceChildren()
+    name.split('/').forEach((part,k)=>{
+     if(k){key.append('/');el(key,'wbr')}
+     key.append(part)
+    })
+   }
+   named(key,name+'，'+verdict(status[j])+'。'+rows.map(r=>rawPair(r,j)).join('。'))
+   key.setAttribute('aria-current',String(j===focused))
+   for(const cell of fields)cell(tr,j)
+   el(tr,'td','case-result',verdict(status[j])).dataset.pass=String(status[j])
+  }
+  const guide=el(p,'div','case-guide')
+  el(guide,'span','marker-key','虚线为条件边界，实心点为满足该项')
+  const raw=el(p,'details','predicate-guide')
+  el(raw,'summary','',labels[focused]+' · 核对原值')
+  for(const r of rows)el(raw,'p','',rawPair(r,focused)+' · '+verdict(r.results[focused]))
+  const reveal=()=>{
+   const tr=tbody.children[focused]
+   if(!tr||!region.isConnected||region.scrollHeight<=region.clientHeight)return
+   const offset=tr.getBoundingClientRect().top-region.getBoundingClientRect().top
+   const top=header.offsetHeight
+   if(offset<top||offset+tr.offsetHeight>region.clientHeight)
+    region.scrollTop+=offset-top-Math.max(0,(region.clientHeight-top-tr.offsetHeight)/2)
+  }
+  // The first paint is composed off-document. Only read layout after
+  // mounting. A subsequent user choice should take effect synchronously.
+  if(region.isConnected)reveal()
+  else requestAnimationFrame(reveal)
+  return
  }
  const n=labels.length
  let cursor,chart
@@ -273,8 +395,7 @@ export function drawCondition(p,space,state,context) {
   values.replaceChildren()
   for(const [i,row] of rows.entries()){
    inspect[i](j)
-   el(values,'p','',row.a.name+' '+exact(row.a.values[j],row.a.unit)+' ／ '+
-     (row.other?row.other.name:'设定值')+' '+exact(row.b[j],row.a.unit))
+   el(values,'p','',rawPair(row,j))
   }
  }
  show(focused)
