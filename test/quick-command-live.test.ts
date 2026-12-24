@@ -152,6 +152,7 @@ it('waits for a possible self-correction only once and frees an independent requ
   try {
     const brake = new PendingBrake()
     for (const [early, later] of [['我','我说'], ['刚才','刚才那个说'], ['说','说错'], ['我','我说说错'],
+      ['说错','说错错了'],['说','说反反了'],['刚才那个说','刚才那个说错错'],
       ['但','但是不去'],['不过','不过我先不切'],['可是','可是不打开'],['还是','还是不点']] as const) {
       brake.onset()
       const original = brake.pending

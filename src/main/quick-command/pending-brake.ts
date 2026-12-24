@@ -59,7 +59,9 @@ export class PendingBrake {
     // for clarification only. A literal cancellation or a different
     // word must still go through the normal interruption path.
     if (/^(?:先)?[别憋鳖](?:再)?(?:(?:做|作|坐|点|动|改|停|执行|操作)了?)?$/u.test(prefix) ||
-        /^(?:我|我?刚(?:才|刚)?(?:[那这]个?)?|我?(?:刚才|刚刚|刚)?(?:那个|这个)?说说?[错反]?)$/u.test(prefix) ||
+        // A rolling window can briefly duplicate 错/反 before the
+        // recognizer restores 说错了. Never release on that overlap.
+        /^(?:我|我?刚(?:才|刚)?(?:[那这]个?)?|我?(?:刚才|刚刚|刚)?(?:那个|这个)?说说?(?:[错反]|(?:错错|反反)了?)?)$/u.test(prefix) ||
         /^(?:但是?|不过|可是|还是)我?(?:先|暂时|就|还是)?(?:不(?:去|过去?|切换?|跳|进|打[开]?|开|看|点|选|改|做|弄|用)?)?$/u.test(prefix))
       this.wait(true, 880)
     else if (/^(?:先)?(?:算|取|取消|取消刚才的?|取消保(?:持原?)?|别|别点|别做|别改|别执|别执行|停|停一|等|等一|不|不用|不要)$/u.test(prefix))

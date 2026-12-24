@@ -2561,6 +2561,31 @@ it('waits out a provisional sound-alike of a spoken stop without treating it as 
   } finally {f.panel.dispose()}
 })
 
+it('withholds a pending click through echoed correction syllables and an unpunctuated new target',async()=>{
+  for (const [echo,stop] of [['说错错了','说错了'],['说反反了','说反了改选技能'],
+    ['说错','说错了点一下已完成'],['我说错错了','我说错了切到应用']] as const) {
+    const ui=vi.fn(async()=>'已操作')
+    const f=commandCapture({ui:{run:ui}})
+    try {
+      const first='点击技能选项卡'
+      startPhrase(f,first)
+      pause(f,first)
+      await vi.waitFor(()=>expect(f.turns[0]?.finished).toBe(true))
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
+      f.turns[0]!.receive({type:'final',text:first})
+      for (const text of ['说',echo,stop]){
+        f.emit({type:'partial',text})
+        await new Promise(r=>setImmediate(r))
+        expect(ui,text).not.toHaveBeenCalled()
+      }
+      pause(f,stop)
+      await new Promise(r=>setImmediate(r))
+      expect(ui,stop).not.toHaveBeenCalled()
+      expect(f.run).not.toHaveBeenCalled()
+    } finally {f.panel.dispose()}
+  }
+})
+
 it('does not release a pending click after just the subject of a self-correction', async () => {
   const ui = vi.fn(async () => '已操作')
   const f = commandCapture({ui:{run:ui}})
