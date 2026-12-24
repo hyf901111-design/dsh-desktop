@@ -103,6 +103,22 @@ it('limits the 小助手 address to an exhaustive client panel change',()=>{
   expect(withoutAddress(raw,false)).toBe(raw)
 })
 
+it('does not extract a live control from a past-tense introduction',()=>{
+  for(const text of ['当时我看下已完成的任务状态切好了再搜一搜雨天咖啡','当时帮我切到定时任务状态为已暂停的列表',
+    '那时候，我想打开知识库','我那会儿是让你收起右侧栏','嗯当时，帮我把左边的侧栏关掉']){
+    const intent=new VoiceIntent()
+    for(let i=0;i<6;i++)intent.level(.6)
+    expect(withdrawnRequest(text),text).toBe(true)
+    expect(interfaceVeto(text),text).toBe(true)
+    expect(intent.canStream(text,true,()=>true),text).toBe(false)
+    expect(intent.accept(text,0,undefined,true,undefined,true,()=>true),text).toBeUndefined()
+    expect(confirmedTranscript(text,'打开知识库',true),text).toBeUndefined()
+    expect(confirmedTranscript('打开知识库',text,true),text).toBeUndefined()
+  }
+  for(const phrase of ['搜索当时的记录','把检索词改成当时的报告','输入那时候我想打开知识库','打开当时的记录','撤销我刚才的编辑'])
+    expect(withdrawnRequest(phrase),phrase).toBe(false)
+})
+
 it('brakes the entire command on a trailing first-person quotation without stripping the search text',()=>{
   const action='把右边栏展开，然后左侧栏马上收起'
   for(const tail of ['，我在念原话','我刚才在读原文而已','我是在照着读一句台词','我只是在念，例句','我正在引用原话。']){

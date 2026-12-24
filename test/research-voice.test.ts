@@ -3173,6 +3173,19 @@ it('never extends a quote on noise, an expired onset, repeated frames or a plain
   expect(lost.finish('打开工作首页',3500)).toBe(false)
 })
 
+it('scopes a pause after a past-time marker to one utterance, keeping a possessive or query literal intact',()=>{
+  for (const opening of ['当时，','那会儿','那时候','嗯，那时','我以前','那阵子']) {
+    const q=new CommandQuotation()
+    expect(q.finish(opening,0),opening).toBe(true)
+    expect(q.finish('给我看已完成的任务',1200),opening).toBe(true)
+    expect(q.finish('现在去工作首页',1300),opening).toBe(false)
+    expect(q.finish(opening+'帮我切到笔记',1400),opening).toBe(true)
+    expect(q.finish('去工作首页',1500),opening).toBe(false)
+  }
+  for(const literal of ['那会儿的记录','那时候的会议','搜索我以前的笔记','输入当时','以前三项为准'])
+    expect(new CommandQuotation().finish(literal,0),literal).toBe(false)
+})
+
 it('bounds a reported phrase by onset, not duration, without carrying a plain stop or a completed quote',()=>{
   const q=new CommandQuotation()
   expect(q.finish('我来转述一下，',0)).toBe(true)

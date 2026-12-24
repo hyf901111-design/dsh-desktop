@@ -56,6 +56,10 @@ const mention = '(?:说一?说|聊一?聊|讲一?讲|谈一?谈|提一?[句下])
 // past tense and the start of the attributed request. The shorter partial
 // “我刚说” can still become a valid correction such as “我刚说错了”.
 export const recalledSpeech = /^(?:[嗯哦啊哎诶唉欸]|那个|对了?){0,3}(?:我(?:刚[才刚]?|方才|上次|之前)|(?:刚[才刚]?|方才|上次|之前)我)(?:也|还|又)?(?:说|讲|提到)(?:过|了)?(?:[啊呀a])?(?:要|想要?|打算|让你|的是|(?=请你?|帮我|给我|把|打开|进入|点[开击选]|选择|切到|换到|切换|收起|展开|改成|修改|搜索|输入))/iu
+// "At the time, help me switch …" is retrospective even when Speech
+// loses the attribution verb. Never search inside a literal or treat
+// 当时的… as a preamble. A pause after the marker can precede a quote.
+export const pastPreamble = /^(?:[嗯哦啊哎诶唉欸]|那个|对了?){0,3}(?:我们?)?(?:当时|那时候|那时(?!候)|那会儿|那会(?!儿)|从前|那阵子|以前(?![排台几后面端一二两三四五六七八九十\d]))(?!的)/u
 export const casualMention = new RegExp('^(?:[嗯哦啊哎诶]|那个|对了?){0,3}' +
   '(?:先?(?:别动|别操作|不要执行|不用操作))?(?:现在|刚才|刚刚)?' +
   '(?:我(?:现在|刚才|刚刚)?(?:只是|就是|就)|只是|就是)(?:想|在)?(?:随口|随便)?' + mention,'u')
@@ -69,7 +73,7 @@ export function reportedAfterthought(text:string) {
   const speech = text.split(/输入(?!框)|填写|键入|填入|粘贴/u,1)[0]!
   const tail = mentionTail.exec(speech) ?? readingTail.exec(speech)
   if (tail && !literalMention.test(speech.slice(0,tail.index))) return true
-  return casualMention.test(speech) || recalledSpeech.test(speech) ||
+  return pastPreamble.test(speech) || casualMention.test(speech) || recalledSpeech.test(speech) ||
     /我(?:只|就)?是(?:在)?(?:复述|转述|引用)/u.test(speech) ||
     /^(?:啊|哎|嗯|那个|对了){0,3}(?:先?(?:别动|别操作|不要执行|不用操作))?我(?:现在|(?:只|就)?是[在再]?|先|在)?(?:(?:读|念)(?:一下)?(?:这句(?:话)?|那句(?:话)?|一?个例子)|举一?个例子)/u.test(speech)
 }
