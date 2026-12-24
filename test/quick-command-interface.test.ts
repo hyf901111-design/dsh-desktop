@@ -290,6 +290,86 @@ it('requires the same category in both complete readings when resetting an integ
   }finally{await page.close()}
 })
 
+it('applies a fully heard polite tab and lookup or a single addressed field without leaving that list', async () => {
+  for (const [surface, name, expected, input, term] of [
+    ['scheduled', '已完成', 'completed', '能不能帮我在搜索框里输入', '排班'],
+    ['plugin', '技能', 'skills', '您能否替我在检索栏里面写入', '清单'],
+  ] as const) {
+    const { page, run, get, navigate } = await fixture(surface)
+    const ask = '能不能帮我点击' + name + '标签页，然后搜一搜展厅'
+    try {
+      await run(ask + '？', ask.replace('，', ''))
+      const filter = surface === 'scheduled' ? 'status' : 'category'
+      const selected = await get({})
+      expect(selected.selected?.[filter]).toBe(expected)
+      expect((await get({ token: selected.token, matchSearch: '展厅' })).searchMatches).toBe(true)
+      await run(input + term + '？', input + term)
+      const changed = await get({})
+      expect(changed.selected?.[filter]).toBe(expected)
+      expect((await get({ token: changed.token, matchSearch: term })).searchMatches).toBe(true)
+      const other = ask.replace(name, surface === 'scheduled' ? '全部' : '插件')
+      for (const [text, peer] of [
+        [other + '？', other + '？'], [other + '就行了？', other + '就行了'],
+        [other + '？', other + '还是算了'], [other + '？', other.replace('展厅', '展示')],
+        [input + '时刻？', input + '时刻？'], [input + '时刻？', input + '时刻再回车'],
+        [input + '时刻？', input + '时光'], [input + '展厅？', input + '展'],
+        ['能不能告诉我怎么在搜索框里输入日程？', '能不能告诉我怎么在搜索框里输入日程'],
+      ] as const) {
+        await run(text, peer).catch(() => {})
+        const after = await get({})
+        expect(after.selected, text).toEqual(changed.selected)
+        expect((await get({ token: after.token, matchSearch: term })).searchMatches, text).toBe(true)
+      }
+      expect(navigate).not.toHaveBeenCalled()
+    } finally { await page.close() }
+  }
+})
+
+it('rechecks both readings of a spoken selector with a trailing instruction or a search boundary', async () => {
+  for (const surface of ['scheduled', 'plugin']) {
+    const { page, run, get, state, navigate } = await fixture(surface)
+    try {
+      await run('搜索排班')
+      const scheduled = surface === 'scheduled'
+      const filter = scheduled ? 'status' : 'category'
+      const cases = scheduled ? [
+        ['把任务状态筛到已暂停呗。', '把任务状态塞到已暂停呗', 'paused', '排班'],
+        ['状态这儿选下，已完成，现在办。', '状态这选项已完成现在办', 'completed', '排班'],
+        ['你把状态改成已暂停，再在列表里搜一下东区就行。', '你把状态改成已暂停再在列表里搜一下东区就行', 'paused', '东区'],
+      ] as const : [
+        ['我要看到 MC p 分类，直接点选他。', '我要看到MCP分类直接点选它', 'mcp', ''],
+        ['嘿，把分类改成应用，顺便清掉搜索框里的字。', '嘿把分类改成应用顺便清掉搜索框里的字', 'apps', ''],
+      ] as const
+      // The controller requires an audio witness before it can turn a
+      // mid-command revision into a clean selector. Raw text must stay inert.
+      if (scheduled) {
+        const before = await get({})
+        await expect(run('不要选全部，改成已完成。', '不要选全部改成已完成')).rejects.toThrow()
+        expect((await get({})).selected).toEqual(before.selected)
+      }
+      for (const [text, peer, value, term] of cases) {
+        // Each integration tab has its own search. Fill the new tab
+        // before the next instruction explicitly asks to clear it.
+        if (!scheduled && value === 'apps') await run('搜索排版')
+        const before = await get({})
+        for (const mismatch of [peer + '算了不要动', peer + '然后再搜索西区', peer + '是什么意思']) {
+          await run(text, mismatch).catch(() => {})
+          const still = await get({})
+          expect(still.facts, mismatch).toEqual(before.facts)
+          expect(still.selected, mismatch).toEqual(before.selected)
+        }
+        await run(text, peer)
+        const changed = await get({})
+        expect(changed.selected?.[filter], text).toBe(value)
+        if (term) expect((await get({ token: changed.token, matchSearch: term })).searchMatches, text).toBe(true)
+        else expect(changed.facts.search, text).toBe('搜索框为空')
+      }
+      expect(navigate).not.toHaveBeenCalled()
+      expect(await state()).toMatchObject({ violations: [], hovered: true, focus: 'draft' })
+    } finally { await page.close() }
+  }
+})
+
 it('keeps the polite question outside a spoken list search without taking letters from the term', async () => {
   const { page, run, get, state, navigate } = await fixture()
   try {
