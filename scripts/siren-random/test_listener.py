@@ -11,6 +11,18 @@ import play
 
 
 class Listener(unittest.TestCase):
+    def test_observer_versions_have_to_match_within_and_across_runs(self):
+        base = {"sceneVersion": 2, "traceVersion": 1}
+        first = {"x": base, "y": base}
+        grade.same_observer(first)
+        grade.same_observer(first, first)
+        for change in [{"sceneVersion": 1}, {"traceVersion": 0}]:
+            other = {**base, **change}
+            with self.assertRaisesRegex(ValueError, "observers"):
+                grade.same_observer({"x": base, "y": other})
+            with self.assertRaisesRegex(ValueError, "observers"):
+                grade.same_observer(first, {"x": other, "y": other})
+
     def test_comparison_checks_matching_control_positions_when_available(self):
         one, two = secrets.token_hex(32), secrets.token_hex(32)
         self.assertEqual(grade.validate_geometry(one), one)

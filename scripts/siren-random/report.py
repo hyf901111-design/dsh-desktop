@@ -5,6 +5,7 @@ import base64
 import io
 import json
 import statistics
+import tempfile
 import wave
 from pathlib import Path
 
@@ -27,19 +28,67 @@ def result(score):
     return {**{k: score.get(k) for k in keys}, "strict": grade.strict_completion(score)}
 
 
+def session_key(scores, tasks):
+    # A human-readable build label is insufficient. Include the observer
+    # protocol, audio route and deadline. Never export machine identifiers.
+    sides = []
+    for run in scores:
+        signatures = {
+            (s["product"], s["rev"], s["listenerBuild"], s["sceneVersion"], s["traceVersion"], route, tasks[k]["window"])
+            for k, s in run.items() for route in map(tuple, s["route"])
+        }
+        if len(signatures) != 1 or not all(s["listenerBuild"] and s.get("geometry") for s in run.values()):
+            return None
+        sides.append(signatures.pop())
+    return tuple(sides)
+
+
+def intervals(cases):
+    changes, times, late = [], [], []
+    for case in cases:
+        if case["negative"]:
+            continue
+        a, b = case["a"], case["b"]
+        changes.append(100 * ((b["status"] == "完成") - (a["status"] == "完成")))
+        if a["status"] == b["status"] == "完成":
+            times.append(a["ms"] - b["ms"])
+            if a["strict"] and b["strict"]:
+                late.append(times[-1])
+    return {
+        "pp": grade.interval(changes, statistics.mean),
+        "ms": grade.interval(times, statistics.median),
+        "strictMs": grade.interval(late, statistics.median),
+    }
+
+
+def batches(rounds):
+    # Pool complete pairs only. Do not average per-round percentages
+    # or medians. Every audio clip and task receives weight just once.
+    for field in ("round", "deck"):
+        grade.require(len({r[field] for r in rounds}) == len(rounds), "Repeated " + field)
+    groups = {}
+    for i, item in enumerate(rounds):
+        key = (tuple(item["desk"]), item["cohort"] or i)
+        groups.setdefault(key, []).append(i)
+    summaries = []
+    for members in groups.values():
+        group = {"members": members}
+        if len(members) > 1:
+            cases = [c for i in members for c in rounds[i]["cases"]]
+            hashes = [h for c in cases for h in c["audio"]]
+            grade.require(len({c["id"] for c in cases}) == len(cases), "Repeated task in batch")
+            grade.require(len(set(hashes)) == len(hashes), "Repeated audio in batch")
+            group.update(intervals(cases))
+        summaries.append(group)
+    return summaries
+
+
 def paired(label, first, second, note, clips):
     tasks, runs = grade.compare(label, first, second)
     names = [name for name, _ in runs]
     a, b = [data for _, data in runs]
-    cases, changes, times, late = [], [], [], []
+    cases = []
     for key, t in tasks.items():
-        if not t["negative"]:
-            x, y = (s[key]["status"] == "完成" for s in (a, b))
-            changes.append(100 * (y - x))
-            if x and y:
-                times.append(a[key]["ms"] - b[key]["ms"])
-                if grade.strict_completion(a[key]) and grade.strict_completion(b[key]):
-                    late.append(times[-1])
         recordings = []
         for part in t["clips"]:
             file = grade.root / "fixtures" / label / part["file"]
@@ -56,9 +105,7 @@ def paired(label, first, second, note, clips):
         )
     return {
         "round": label, "desk": names, "note": note, "cases": cases,
-        "pp": grade.interval(changes, statistics.mean),
-        "ms": grade.interval(times, statistics.median),
-        "strictMs": grade.interval(late, statistics.median),
+        "cohort": session_key([a, b], tasks), **intervals(cases),
         "source": "随机停顿" if all(t.get("pauseIntent") for t in tasks.values()) else "自由出句" if any(t.get("source") for t in tasks.values()) else "随机组合",
         "deck": next(iter(tasks.values()))["deck"],
     }
@@ -70,13 +117,22 @@ def main():
     args = parser.parse_args()
     clips = {}
     rounds = [paired(*pair, clips) for pair in args.pair]
+    comparisons = batches(rounds)
+    for item in rounds:
+        del item["cohort"]
     values = {"page": P, "type": types, **{field: names for field, names in F.values()}}
-    data = json.dumps({"rounds": rounds, "values": values, "clips": clips}, ensure_ascii=False, separators=(",", ":"))
+    data = json.dumps({"rounds": rounds, "comparisons": comparisons, "values": values, "clips": clips},
+                      ensure_ascii=False, separators=(",", ":"))
     html = Path(__file__).with_name("report.html").read_text()
     out = grade.root / "proof" / "对比详情.html"
     out.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     # Keep dynamic strings inert even in a local file without a web server.
-    out.write_text(html.replace("<!--JSON-->", data.replace("<", "\\u003c")), encoding="utf-8")
+    # A large embedded-audio report may be open while a new batch is
+    # scored. Publish it only after all clips have been written.
+    with tempfile.TemporaryDirectory(dir=out.parent) as staging:
+        page = Path(staging) / out.name
+        page.write_text(html.replace("<!--JSON-->", data.replace("<", "\\u003c")), encoding="utf-8")
+        page.replace(out)
     print(out.name, len(rounds), "pairs", len(clips), "clips", out.stat().st_size, "bytes")
 
 

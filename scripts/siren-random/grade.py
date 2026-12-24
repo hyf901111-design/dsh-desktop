@@ -91,6 +91,11 @@ def same_geometry(a, b):
             "Rendered control geometry differs")
 
 
+def same_observer(*runs):
+    require(len({(s["sceneVersion"], s["traceVersion"]) for run in runs for s in run.values()}) == 1,
+            "Cannot compare different observers")
+
+
 def first_actions(audio, timeline, before):
     """Time the first observed change of each turn, not an earlier turn's retained selection."""
     times = [None] * len(audio)
@@ -186,7 +191,11 @@ def audit(r, task):
         "gaps": gaps,
         "route": [(part["device"], part["rate"]) for part in r["audio"]],
     }
-    score.update(initial=before, rev=r["rev"], product=r["product"], deck=r["deck"])
+    score.update(initial=before, rev=r["rev"], product=r["product"], deck=r["deck"],
+                 sceneVersion=r.get("sceneVersion", 1), traceVersion=r.get("traceVersion", 0))
+    require(type(score["sceneVersion"]) is int and score["sceneVersion"] > 0 and
+            type(score["traceVersion"]) is int and score["traceVersion"] >= 0,
+            "Invalid observer version")
     if "geometry" in r:
         score["geometry"] = validate_geometry(r["geometry"])
     if r.get("problem") == "unexpected mutation" or not r["final"]["draft"] or r["final"]["violations"]:
@@ -354,6 +363,7 @@ def load(names, tasks):
             results[key] = x
     require(len(versions) == 1, "Cannot mix products, revisions or empty runs")
     require(len({"geometry" in s for s in results.values()}) == 1, "Inconsistent control geometry records")
+    same_observer(results)
     product, rev, version = versions.pop()
     label = "Siren " + rev if product == "siren" else "Skydive " + version
     return label, results
@@ -413,6 +423,7 @@ def compare(r, a, b=None, label=None):
                 print("first missed step, literal correspondence", dict(collections.Counter(failed)))
     if b:
         same_geometry(*scores)
+        same_observer(*scores)
         if any(name.startswith("Skydive ") for name in names):
             require({s["product"] for run in scores for s in run.values()} == {"sky", "siren"},
                     "A live comparison needs one observation per product")
