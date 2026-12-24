@@ -1,5 +1,5 @@
 import { sameLabel, syllables } from '../quick-command/interface-sounds'
-import { casualMention, reportedAfterthought, reportedSpeaker } from '../../shared/spoken-navigation'
+import { casualMention, recalledSpeech, reportedAfterthought, reportedSpeaker } from '../../shared/spoken-navigation'
 
 // A pause after reported speech can produce two native utterances. Keep
 // only the scope of the quotation, never its text, audio or a proposed
@@ -10,6 +10,7 @@ import { casualMention, reportedAfterthought, reportedSpeaker } from '../../shar
 const preamble = /^(?:嗯|那|哎呀?|你?(?:先)?(?:别|不要|不用)(?:真的?|正在|现在|立刻|马上|立即|直接|急着)?(?:动|操作|执行|做)){0,3}/u
 const introductions = [
   casualMention,
+  recalledSpeech,
   /^我(?:这边)?(?:只是|就是|只|就|来|现在|正在|先)?(?:在|再|来|给你)?(?:照着)?(?:念|读|复述|引用|转述)(?:一下|一遍|下)?(?:这|那|下面这|接下来这|下一?)?(?:一?[句条个])?(?:话|指令|命令|例子|原话|内容)?/u,
   /^(?:我?(?:只是|就是|就|来|只)?(?:给你)?举(?:个|一个)例子|比如说|(?:假如|如果|假设)我说)/u,
   /^(?:下面|接下来|以下)(?:这句话|这段话|这条指令)?是(?:同事|朋友|别人|[他她]们?)(?:刚才|刚刚|之前)?(?:说的|的原话|的建议)/u,
@@ -44,6 +45,11 @@ function quotation(words: string) {
   // can announce a quote. The sound match is only a veto. An art search,
   // dictation, a plain stop or a quote already under way cannot carry it.
   if (/(?:别|不要|不用)/u.test(lead)) {
+    // A complete explicit no-action lead followed by “I'm practising”
+    // protects one following utterance, even if a pause split off the
+    // words “this command”. A named practice activity does not qualify.
+    if (/^我(?:只?是|就|现在|这边)?(?:在|再|正在)练习(?:一?下)?$/u.test(body))
+      return {found:true,intro:true}
     // 念 may arrive as 练. Carry the veto across the pause only if
     // the speaker names a sentence or instruction and has not yet
     // spoken it. A practice activity or a bare stop is not a quote.

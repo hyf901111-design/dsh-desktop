@@ -2931,6 +2931,42 @@ it('holds only the quoted turn after an uncertain modifier in an explicit no-act
   }
 })
 
+it('holds a first-person recollection before a late objection, including dropped or revised prefixes',async()=>{
+  for(const words of ['哎，我刚说要换到表格', '刚刚我提到想打开笔记','哦，我之前说 a 要点开应用那页']){
+    const q=new CommandQuotation()
+    expect(q.observe(words,0),words).toBe(true)
+    expect(q.finish('打开笔记',450)).toBe(true)
+    expect(q.finish('去插件中心',800)).toBe(false)
+  }
+  for(const intro of ['不用操作，我在练习','先别动，我再练习一下','我刚说要','刚才我说的是']){
+    const q=new CommandQuotation()
+    expect(q.finish(intro,0)).toBe(true)
+    expect(q.finish('打开知识库',900)).toBe(true)
+    expect(q.finish('打开笔记',1100)).toBe(false)
+    q.finish(intro,1300)
+    expect(q.finish('打开表格',6100)).toBe(false)
+  }
+  for(const words of ['我刚说错了，选已暂停','任务状态我刚说的是已暂停，哎不对，选已完成','我在练习吉他',
+    '搜索我刚说要去的地方','输入我之前说要打开表格','我刚调整的那张卡片叫什么']){
+    const q=new CommandQuotation()
+    for(const prefix of Array.from(words,(_,i)=>words.slice(0,i+1)))expect(q.observe(prefix,0),prefix).toBe(false)
+    expect(q.finish(words,200)).toBe(false)
+  }
+  const ui=vi.fn(async()=>'已操作')
+  const f=commandCapture({ui:{run:ui}})
+  try{
+    startPhrase(f,'哎我刚说要切到应用那一页')
+    pause(f,'切到应用那一页')
+    await new Promise(resolve=>setImmediate(resolve))
+    expect(f.turns.every(t=>!t.frames.length&&!t.finished)).toBe(true)
+    expect(ui).not.toHaveBeenCalled()
+    expect(f.run).not.toHaveBeenCalled()
+    startPhrase(f,'打开笔记')
+    pause(f,'打开笔记')
+    await vi.waitFor(()=>expect(f.turns.some(t=>t.finished)).toBe(true))
+  }finally{f.panel.dispose()}
+})
+
 it('treats a casual mention as a quotation even when a no-action lead was split off',async()=>{
   for(const parts of [
     ['哦对别动','现在只是说说点击已暂停的事儿','别操作了'],

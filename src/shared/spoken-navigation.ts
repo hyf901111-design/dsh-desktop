@@ -52,6 +52,10 @@ export const reportedSpeaker = /^(?:同事|朋友|有人|别人|对方|[他她]�
 // must describe the speaker's own mention. Plain “说说” can itself be
 // a request for information. Never scan a search term for this prefix.
 const mention = '(?:说一?说|聊一?聊|讲一?讲|谈一?谈|提一?[句下])'
+// A recollection can end at a pause before “你别动”. Require the speaker,
+// past tense and the start of the attributed request. The shorter partial
+// “我刚说” can still become a valid correction such as “我刚说错了”.
+export const recalledSpeech = /^(?:[嗯哦啊哎诶唉欸]|那个|对了?){0,3}(?:我(?:刚[才刚]?|方才|上次|之前)|(?:刚[才刚]?|方才|上次|之前)我)(?:也|还|又)?(?:说|讲|提到)(?:过|了)?(?:[啊呀a])?(?:要|想要?|打算|让你|的是|(?=请你?|帮我|给我|把|打开|进入|点[开击选]|选择|切到|换到|切换|收起|展开|改成|修改|搜索|输入))/iu
 export const casualMention = new RegExp('^(?:[嗯哦啊哎诶]|那个|对了?){0,3}' +
   '(?:先?(?:别动|别操作|不要执行|不用操作))?(?:现在|刚才|刚刚)?' +
   '(?:我(?:现在|刚才|刚刚)?(?:只是|就是|就)|只是|就是)(?:想|在)?(?:随口|随便)?' + mention,'u')
@@ -60,7 +64,7 @@ export function reportedAfterthought(text:string) {
   const speech = text.split(/输入(?!框)|填写|键入|填入|粘贴/u,1)[0]!
   const tail = mentionTail.exec(speech)
   if (tail && !/(?:搜一?搜|搜索?|检索|查找|名为|改名[成为]|标题改[成为])(?:一?下)?$/u.test(speech.slice(0,tail.index))) return true
-  return casualMention.test(speech) ||
+  return casualMention.test(speech) || recalledSpeech.test(speech) ||
     /我(?:只|就)?是(?:在)?(?:复述|转述|引用)/u.test(speech) ||
     /^(?:啊|哎|嗯|那个|对了){0,3}(?:先?(?:别动|别操作|不要执行|不用操作))?我(?:现在|(?:只|就)?是[在再]?|先|在)?(?:(?:读|念)(?:一下)?(?:这句(?:话)?|那句(?:话)?|一?个例子)|举一?个例子)/u.test(speech)
 }
