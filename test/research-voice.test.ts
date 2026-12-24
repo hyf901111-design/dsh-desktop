@@ -2923,6 +2923,35 @@ it('waits out a provisional sound-alike of a spoken stop without treating it as 
   } finally {f.panel.dispose()}
 })
 
+it('holds a pending action on the first syllable of a stop but lets a new command proceed',async()=>{
+  for(const [start,tail] of [['先','先别动'],['先','先停一下'],['嗯，先','嗯，先别动'],
+    ['先','先找'],['先','先切到'],['先','']] as const) {
+    const ui=vi.fn(async()=>'已操作')
+    const f=commandCapture({ui:{run:ui}})
+    try{
+      const first='点开应用标签'
+      startPhrase(f,first)
+      pause(f,first)
+      await vi.waitFor(()=>expect(f.turns[0]?.finished).toBe(true))
+      vi.useFakeTimers()
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2),sustainedSpeech:true})
+      await vi.advanceTimersByTimeAsync(120)
+      f.turns[0]!.receive({type:'final',text:first})
+      await vi.advanceTimersByTimeAsync(405)
+      f.emit({type:'partial',text:start})
+      await vi.advanceTimersByTimeAsync(614)
+      expect(ui,start).not.toHaveBeenCalled()
+      f.emit({type:'partial',text:tail||start})
+      const cancel=tail.includes('别')||tail.includes('停')
+      if(cancel)pause(f,tail)
+      await vi.advanceTimersByTimeAsync(cancel?1600:tail?20:300)
+      expect(ui,tail).toHaveBeenCalledTimes(cancel?0:1)
+      expect(f.run).not.toHaveBeenCalled()
+    }finally{f.panel.dispose();vi.useRealTimers()}
+  }
+})
+
 it('uses sustained quiet speech to catch a late correction even when the volume meter stays low',async()=>{
   const ui=vi.fn(async()=>'已操作')
   const f=commandCapture({ui:{run:ui}})

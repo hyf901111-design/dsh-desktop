@@ -58,7 +58,11 @@ export class PendingBrake {
     // A provisional 憋 can still become 别 on the final. It buys time
     // for clarification only. A literal cancellation or a different
     // word must still go through the normal interruption path.
-    if (/^(?:先)?[别憋鳖](?:再)?(?:(?:做|作|坐|点|动|改|停|执行|操作)了?)?$/u.test(prefix) ||
+    // The first partial of 先别动 or 先停一下 may be just 先. It
+    // cannot release the prior turn. A distinct verb (先查, 先打开…)
+    // releases it immediately. Repeats cannot renew the hold.
+    if (/^先(?:停一?|等一?)?$/u.test(prefix) ||
+        /^(?:先)?[别憋鳖](?:再)?(?:(?:做|作|坐|点|动|改|停|执行|操作)了?)?$/u.test(prefix) ||
         // A rolling window can briefly duplicate 错/反 before the
         // recognizer restores 说错了. Never release on that overlap.
         /^(?:我|我?刚(?:才|刚)?(?:[那这]个?)?|我?(?:刚才|刚刚|刚)?(?:那个|这个)?说说?(?:[错反]|(?:错错|反反)了?)?)$/u.test(prefix) ||
