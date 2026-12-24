@@ -64,6 +64,7 @@ it('waits for the first actual task count after a page acknowledgment and never 
 function control(ui?:ConstructorParameters<typeof CommandController>[7]) {
   let emit!: (value: object, tx?: CommandTranscriber) => void
   let state: CommandView | undefined
+  let draws = 0
   let running: AbortSignal | undefined
   const run = vi.fn(async (_text: string, signal: AbortSignal) => {
     running = signal
@@ -81,6 +82,7 @@ function control(ui?:ConstructorParameters<typeof CommandController>[7]) {
     },
     { run, clientFocused: () => true, dispose: vi.fn() },
     (next) => {
+      draws++
       state = next
     },
     undefined,undefined,undefined,undefined,ui
@@ -90,8 +92,48 @@ function control(ui?:ConstructorParameters<typeof CommandController>[7]) {
     for (let i = 0; i < 6; i++) emit({ type: 'level', level: 0.68 })
     emit({ type: 'utterance', text }, tx)
   }
-  return { c, run, emit, speak, state: () => state, running: () => running }
+  return { c, run, emit, speak, state: () => state, running: () => running, draws: () => draws }
 }
+
+it('coalesces identical preview drawings but rechecks the visible scene and source on every partial', () => {
+  const ui = { anticipate: vi.fn(), run: vi.fn(async () => '已核实') }
+  const t=control(ui)
+  try {
+    const text='打开研究看板'
+    t.emit({type:'partial',text})
+    const first=t.state()
+    expect(first).toMatchObject({partial:text,streaming:false})
+    t.emit({type:'partial',text})
+    expect(ui.anticipate).toHaveBeenCalledTimes(2)
+    expect(t.state()).toBe(first)
+    t.emit({type:'partial',text,source:'cloud'})
+    const hosted=t.state()
+    expect(hosted).toMatchObject({partial:text,streaming:true})
+    t.emit({type:'partial',text,source:'cloud'})
+    expect(t.state()).toBe(hosted)
+    t.emit({type:'partial',text:'打开研究画布',source:'cloud'})
+    expect(t.state()).toMatchObject({partial:'打开研究画布',streaming:true})
+    expect(ui.anticipate).toHaveBeenCalledTimes(5)
+    expect(ui.run).not.toHaveBeenCalled()
+  } finally {t.c.dispose()}
+})
+
+it('extends the hint lifetime even when a repeated preview does not redraw', () => {
+  vi.useFakeTimers()
+  const t=control()
+  try {
+    t.emit({type:'input-incomplete'})
+    const first=t.draws()
+    vi.advanceTimersByTime(1100)
+    t.emit({type:'input-incomplete'})
+    // Input loss still resets the level independently of the hint.
+    expect(t.draws()-first).toBe(1)
+    vi.advanceTimersByTime(520)
+    expect(t.state()?.speechHint).toContain('没听清')
+    vi.advanceTimersByTime(1100)
+    expect(t.state()?.speechHint).toBeUndefined()
+  } finally {t.c.dispose();vi.useRealTimers()}
+})
 
 it.each(['先停一下', '等一下，我想自己来', 'stop now', '别动了！', '哎，先停一下', '嗯。等一下教我怎么选按钮',
   '算了','算了取消','哎呀算了吧','别点了','取消刚才的操作','不用了，别执行',

@@ -251,7 +251,10 @@ export class CommandController {
   private displaySpeech(partial: string, speechHint?: string, duration?: number, streaming = false) {
     this.previewRevision++
     clearTimeout(this.previewTimer)
-    this.update({partial, speechHint, streaming})
+    // Repeated previews still advance the turn fence and refresh the timer.
+    // Coalesce only the drawing, after the live scene and brake checks.
+    if (partial !== this.view.partial || speechHint !== this.view.speechHint || streaming !== this.view.streaming)
+      this.update({partial, speechHint, streaming})
     if (duration) this.previewTimer = setTimeout(() => {
       this.update({partial:'',speechHint:undefined})
     }, duration)
