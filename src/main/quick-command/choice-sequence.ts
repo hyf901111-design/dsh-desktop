@@ -1,5 +1,6 @@
 import { LiteralQuestion } from './literal-question'
 import { interfaceFields, type InterfaceChange } from '../../shared/command-interface'
+import { fixedNavigationPhrase } from '../../shared/spoken-navigation'
 import { controlIntent, pairedControl, routedChoice } from './interface-activation'
 import { plainListTerm } from './interface-batch'
 import { literalFilter } from './interface-form'
@@ -96,7 +97,8 @@ const explicitPair = new RegExp(
   '(?:打开|点开|进入|切换?到|回到|转到|前往|去)(知识库|插件中心|定时任务|计划任务|任务中心)(?:页面|那一页|这一页)?' +
   '(?:之后|以后|后)?[，,]?(?:然后再?|再|接着|并且)?[，,]?(?:请你?|帮我|给我)?' +
   '(?:点击|点按|点|按下|选择|选中|选|切换?到)(?:一下|下)?[，,]?(' + tabNames.join('|') + ')' +
-  '(?:的?(?:[这那](?:一?个|一)?)?(标签页?|页签|选项卡?|按钮|分类|类别|类))?$', 'u')
+  '(?:的?(?:[这那](?:一?个|一)?)?(标签页?|页签|选项卡?|按钮|分类|类别|类|栏))?$', 'u')
+const taskDisplay = /^(?:筛选出?|只看|只显示)(已暂停|已完成|已开启|全部)的?(?:定时)?任务$/u
 
 // This is shared by the ordinary plan and the two-local-reader fast
 // path. Neither path can treat a name on the destination as a click
@@ -105,8 +107,28 @@ export function publicTabPair(raw: string): Selection | null | undefined {
   if (raw.length > 64 || /[\r\n?？]/u.test(raw)) return
   const words = raw.replace(/ /gu,'').replace(/mcp/giu,'MCP').replace(/[。.!！]$/u,'')
   const m = explicitPair.exec(words)
-  if (!m) return
-  return tabSelection(m[1]!,m[2]!,m[3])
+  if (m) return tabSelection(m[1]!,m[2]!,m[3])
+  // With an explicit connector, allow the same closed page grammar
+  // used by single commands (把…打开, 进一下…). The second clause must
+  // independently name one public selector on that page. No query,
+  // readback, implicit button, user data or third action can enter here.
+  const joined = /^(.{3,36}?)[，,]?(?:然后再?|接着|并且|再)[，,]?(.{3,30})$/u.exec(words)
+  if (!joined) return
+  const page = fixedNavigationPhrase(joined[1]!)
+  if (page?.kind !== 'page') return
+  const owner = /^打开(定时任务|计划任务|知识库|插件中心)$/u.exec(page.phrase)?.[1]
+  if (!owner) return
+  const tail = joined[2]!
+  const next = explicitPair.exec('打开' + owner + '，' + tail)
+  if (next) return tabSelection(owner, next[2]!, next[3])
+  const tasks = taskDisplay.exec(tail.replace(/^(?:帮我|给我|请你?)/u,''))
+  if (tasks) return tabSelection(owner, tasks[1]!)
+  const filter = literalFilter(tail)
+  if (!filter || filter.field === 'type') return
+  if (owner === '知识库') return null
+  const target = owner === '插件中心' ? 'category' : 'status'
+  if (filter.field !== target) return null
+  return {go:target === 'category' ? 'plugin' : 'scheduled', change:{field:target,value:filter.id} as InterfaceChange}
 }
 
 function tabSelection(page: string, label: string, role?: string): Selection | null {
@@ -152,7 +174,7 @@ function pageFilter(prefix: string): Selection | null | undefined {
     if (!typed || (owner==='插件中心' ? typed.field!=='category' : typed.field!=='status' && typed.field!=='type')) return null
     return {go:owner==='插件中心'?'plugin':'scheduled',change:{field:typed.field,value:typed.id} as InterfaceChange}
   }
-  const tasks=/^(?:筛选出?|只看|只显示)(已暂停|已完成|已开启|全部)的?(?:定时)?任务$/u.exec(tail)
+  const tasks=taskDisplay.exec(tail)
   if(tasks)return owner==='插件中心' ? null : tabSelection(owner,tasks[1]!)
   return publicTabPair('打开'+owner+'，'+tail)
 }
@@ -460,7 +482,8 @@ export function choiceSequence(text: string, local?: string): Sequence | undefin
       if (exact && pair && exact.go === pair.go && exact.change.field === pair.change.field &&
           exact.change.value === pair.change.value) return exact
     }
-    if (!tab || !other || tab.go !== other.go || tab.change.value !== other.change.value)
+    if (!tab || !other || tab.go !== other.go || tab.change.field !== other.change.field ||
+        tab.change.value !== other.change.value)
       throw Error('没有听清同一页面和标签，未切换')
     return tab
   }

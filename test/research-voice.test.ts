@@ -843,7 +843,32 @@ describe('Siren choice corroboration', () => {
     } finally { f.panel.dispose() }
   })
 
+  it.each(['missing','changed','wrong tab'])('withholds a two-part page jump when the target is %s',async reason=>{
+    const text='先帮我把插件中心打开接着点一下应用那个标签'
+    let version=reason==='missing'?undefined:5
+    const {f,say,run,reader,control,editor}=pairedCapture(async()=>{
+      if (reason==='changed') version=6
+      return reason==='wrong tab'?text.replace('应用','技能'):text
+    },()=>version)
+    try {
+      const first=say(text,[text.slice(0,5)])
+      if(reason==='changed') {
+        await vi.waitFor(()=>expect(first.signal.aborted).toBe(true))
+        expect(f.draw.mock.lastCall?.[0].speechHint).toMatch(/页面或任务已变化/)
+      } else {
+        await vi.waitFor(()=>expect(first.finished).toBe(true))
+        first.receive({type:'final',text:'算了'})
+      }
+      if(reason==='missing')expect(reader.decode).not.toHaveBeenCalled()
+      else await vi.waitFor(()=>expect(reader.decode).toHaveBeenCalledOnce())
+      await new Promise(resolve=>setTimeout(resolve,20))
+      for(const op of [run,editor,control,f.run]) expect(op).not.toHaveBeenCalled()
+    } finally {f.panel.dispose()}
+  })
+
   it.each(['劳驾进入知识库接着点一下经验记忆这个页签','请帮我切到插件中心然后选技能这一类',
+    '请帮我把插件中心打开接着点一下技能这一栏','先调出知识库接着切到经验记忆',
+    '麻烦帮我把定时任务打开再帮我只看已开启的任务','我想去定时任务然后把状态切成已完成',
     '麻烦回到插件中心然后选中MCP按钮','点开知识库那一页然后点一下经验记忆',
     '帮我打开知识库然后切到经验记忆','去定时任务后选已完成这个标签'])(
     'confirms a complete route and its own fixed tab before the hosted final %s',async text=>{

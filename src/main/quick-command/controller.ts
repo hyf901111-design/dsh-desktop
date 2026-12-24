@@ -481,10 +481,12 @@ export class CommandController {
     const library = transcribe?.confirmChoice && binding?.mode === 'knowledge' ? librarySpelling(local) : undefined
     const boundChoice = form || rail || (transcribe?.confirmChoice && fixedSidebars(local))
     const reaffirmed = !!binding && !!observed && !observed.office && repeatedDecision(local)
+    const pageAndTab = transcribe?.confirmChoice && publicTabPair(local)
     const scene = transcribe?.confirmChoice && binding && observed && !observed.office &&
-      (boundChoice || library || reaffirmed || publicTabPair(local) || reviewOnly && !focusedNavigation(local)) ? this.clientUI?.visibleChoice?.(local) : undefined
+      (boundChoice || library || reaffirmed || pageAndTab || reviewOnly && !focusedNavigation(local)) ? this.clientUI?.visibleChoice?.(local) : undefined
     const route = transcribe?.confirmChoice && this.execution.control && !reviewOnly ? fixedNavigation(local) : undefined
     const mayConfirm = (transcribe?.confirmChoice || transcribe?.localRevision) && preferClient && this.clientUI && !observed?.office &&
+      (!pageAndTab || !this.clientUI.visibleChoice || scene !== undefined) &&
       (!reviewOnly || scene !== undefined || focusedNavigation(local)) && !inspection && !initial?.following && queue.count === 1 && !this.task && !this.pending.length &&
       !this.game.active && (!workspace || (observed && sameBinding(binding, observed.binding))) &&
       !interfaceVeto(local) && !protectedInterfaceRead(local) &&
