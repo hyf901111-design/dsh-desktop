@@ -2524,6 +2524,33 @@ it('requires both no-action context and a quotation cue to hold the next utteran
   }
 })
 
+it('treats a casual mention as a quotation even when a no-action lead was split off',async()=>{
+  for(const parts of [
+    ['哦对别动','现在只是说说点击已暂停的事儿','别操作了'],
+    ['现在我只是想说一说','打开电子表格'],
+    ['我就是随口提一句','帮我进入知识库'],
+    ['我只是聊聊把右上卡片标题改成清单'],
+  ]){
+    const f=commandCapture()
+    try{
+      for(const text of parts){
+        startPhrase(f,text)
+        pause(f,text)
+        await new Promise(resolve=>setImmediate(resolve))
+      }
+      expect(f.turns.every(t=>!t.frames.length&&!t.finished),parts.join('/')).toBe(true)
+      expect(f.run).not.toHaveBeenCalled()
+      startPhrase(f,'打开笔记')
+      pause(f,'打开笔记')
+      await vi.waitFor(()=>expect(f.turns.some(t=>t.finished)).toBe(true))
+    }finally{f.panel.dispose()}
+  }
+  const q=new CommandQuotation()
+  expect(q.finish('点一下应用，我刚才只是说说而已',0)).toBe(true)
+  expect(q.finish('打开笔记',800)).toBe(false)
+  expect(q.finish('搜索我只是说说',1300)).toBe(false)
+})
+
 it('measures the gap before a quotation from its first eligible audio even when the recognizer lags',async()=>{
   const clock=vi.spyOn(performance,'now').mockReturnValue(0)
   const f=commandCapture()

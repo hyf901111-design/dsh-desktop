@@ -17,6 +17,20 @@ it('vetoes an attributed instruction with a time or recipient, keeping dictation
     '在列表里搜复述课文','查看昨天的任务列表']) expect(withdrawnRequest(words),words).toBe(false)
 })
 
+it('distinguishes talking about a command from an imperative, a lookup or a literal',()=>{
+  for(const words of ['现在只是。说说选已完成这个事。','啊对，别动，我只是想聊聊打开表格的事',
+    '我就提一句，选一下技能','刚才我只是随口说一说，进一下研究看板',
+    '只是讲讲把左边的栏收起来','我就是提一下改成七十','打开知识库，我只是随口说说而已',
+    '搜一下新产品，我就是随口提一句罢了','把卡片标题改成预订，我刚才只是说说而已']){
+    expect(withdrawnRequest(words),words).toBe(true)
+  }
+  for(const words of ['能不能说说这个组件','帮我讲一讲这里的内容','告诉我怎么切换到已完成',
+    '在列表里搜我只是说说','搜索我只是说说而已','把标题改成我只是说说而已',
+    '把搜索框里的词换成说说','在输入框里输入我只是说说，打开表格','请切换到已完成']){
+    expect(withdrawnRequest(words),words).toBe(false)
+  }
+})
+
 it('retains first-person example introductions before hearing a valid command',()=>{
   for (const prefix of ['我现在举个例子','我只是在读这句话','我现在读个例子','我就是念一下这句','嗯，我是在举个例子']) {
     const quote=prefix+'，打开知识库'

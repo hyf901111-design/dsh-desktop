@@ -23,9 +23,20 @@ export function retractedAction(text: string) {
 // Used on partials as well as final transcripts. Do not match a person's
 // name or a quotation embedded in a dictated message.
 export const reportedSpeaker = /^(?:同事|朋友|有人|别人|对方|[他她]们?)(?:刚才|刚刚?|之前|当时|那时候|那会儿?|昨天|上午|上次|曾经|原来)?(?:也|还|又|特意)?(?:(?:跟|对)[我你他她]们?)?(?:说|讲|让|叫|建议|提到|提议|要求)(?:的是|过|要|我|你)?/u
+// A no-action lead can end as a separate utterance. The next clause
+// must describe the speaker's own mention. Plain “说说” can itself be
+// a request for information. Never scan a search term for this prefix.
+const mention = '(?:说一?说|聊一?聊|讲一?讲|谈一?谈|提一?[句下])'
+export const casualMention = new RegExp('^(?:[嗯哦啊哎诶]|那个|对了?){0,3}' +
+  '(?:先?(?:别动|别操作|不要执行|不用操作))?(?:现在|刚才|刚刚)?' +
+  '(?:我(?:现在|刚才|刚刚)?(?:只是|就是|就)|只是|就是)(?:想|在)?(?:随口|随便)?' + mention,'u')
+const mentionTail = new RegExp('我(?:刚才|刚刚)?(?:只是|就是|就)(?:随口|随便)?' + mention + '(?:而已|罢了)[呀啊]?$','u')
 export function reportedAfterthought(text:string) {
   const speech = text.split(/输入(?!框)|填写|键入|填入|粘贴/u,1)[0]!
-  return /我(?:只|就)?是(?:在)?(?:复述|转述|引用)/u.test(speech) ||
+  const tail = mentionTail.exec(speech)
+  if (tail && !/(?:搜一?搜|搜索?|检索|查找|名为|改名[成为]|标题改[成为])(?:一?下)?$/u.test(speech.slice(0,tail.index))) return true
+  return casualMention.test(speech) ||
+    /我(?:只|就)?是(?:在)?(?:复述|转述|引用)/u.test(speech) ||
     /^(?:啊|哎|嗯|那个|对了){0,3}(?:先?(?:别动|别操作|不要执行|不用操作))?我(?:现在|(?:只|就)?是[在再]?|先|在)?(?:(?:读|念)(?:一下)?(?:这句(?:话)?|那句(?:话)?|一?个例子)|举一?个例子)/u.test(speech)
 }
 
