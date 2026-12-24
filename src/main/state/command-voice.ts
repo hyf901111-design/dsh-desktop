@@ -238,7 +238,8 @@ export class CommandVoice {
     // document read. Keep any pre-existing UI guard and the final proofs.
     if (!this.questionHeld && !this.reading) {
       this.reading = observation(text, true)
-      if (this.reading === 'layout' && /^在(?:插件|定时任务)$/u.test(text)) this.listLead = text
+      if (this.reading === 'layout' && /^(?:(?:请你?|麻烦你?|帮我|给我|替我|先|再|就)[，,]?){0,4}在(?:插件|定时任务)$/u.test(text))
+        this.listLead = text
     }
     if (this.listLead && (!text.startsWith(this.listLead) || veto.test(text) ||
         /哪|怎么|谁|什么|还在|是否|看看|查看|问|了没|对吧|有没有|确定|算了|放弃|撤回/u.test(text))) this.listLead = undefined

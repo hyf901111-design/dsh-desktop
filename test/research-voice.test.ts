@@ -3758,6 +3758,34 @@ it('keeps a partial page location bound to its own list without reviving a lost 
     }finally{f.panel.dispose()}
   }
 })
+it('holds a polite location prefix until the complete named list search, preserving lost objections',async()=>{
+  const binding={mode:'integrations',sessionId:'qa',ownerAccountId:'qa',generation:'qa'}
+  const lead='帮我在插件'
+  const final=lead+'中心列表里搜一下远航计划呗'
+  for (const part of [lead+'中心列',lead+'中心吗',lead+'中心哪一页',lead+'中心先别搜','帮我在定时任务']){
+    const run=vi.fn(async()=>'已核对')
+    const f=commandCapture({workspace:{current:()=>binding,run:vi.fn()},ui:{run}})
+    try{
+      startPhrase(f,lead)
+      const stream=f.turns[0]!
+      f.emit({type:'partial',text:part})
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
+      f.emit({type:'partial',text:final.slice(0,-1)})
+      pause(f,final)
+      if(part===lead+'中心列'){
+        await vi.waitFor(()=>expect(stream.finished).toBe(true))
+        expect(run).not.toHaveBeenCalled()
+        stream.receive({type:'final',text:final+'。'})
+        await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+      }else {
+        await vi.waitFor(()=>expect(stream.signal.aborted).toBe(true))
+        expect(run).not.toHaveBeenCalled()
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  }
+})
+
 it('buffers an ambiguous input verb only for a completed field location question', async () => {
   const binding = { mode: 'knowledge', sessionId: 'qa', ownerAccountId: 'qa', generation: 'qa' }
   const base = '给我圈一下知识库里搜文件的位置，先别聚焦，那个输入'

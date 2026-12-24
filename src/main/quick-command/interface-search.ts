@@ -181,14 +181,19 @@ export function continuesListLocation(lead: string, text: string) {
 }
 
 function lookupWords(words: string) {
-  const hit = /^((?:(?:请你?|麻烦你?|帮我|给我|替我|先|再|就)[，,]?){0,4}(在(?:当前|这个|(?:插件中心|定时任务)的?)?列表(?:里|中|上)?[，,]?(?:直接|现在|马上)?)?)(查一下|搜索|搜一搜|[搜收])([a-zA-Z0-9\p{Script=Han}]{2,28})$/u.exec(words)
+  const hit = /^((?:(?:请你?|麻烦你?|帮我|给我|替我|先|再|就)[，,]?){0,4}(在(?:当前|这个|(?:插件中心|定时任务)的?)?列表(?:里|中|上)?[，,]?(?:直接|现在|马上)?)?)(查一下|搜(?:索)?一下|搜索|搜一搜|[搜收])([a-zA-Z0-9\p{Script=Han}]{2,28})$/u.exec(words)
   if (!hit || (!hit[2] && hit[3] !== '查一下')) return
   const term = hit[4]!
   if (resultComplement.test(term)) return
-  if (!plainListTerm(term) || /^(?:一[下搜]|下|索|起|到|藏)|状态|情况|多少|哪些|是否|有没有|几[条个项]|哪个|怎么|什么|权限|谁|来源|总数|作者|版本|如何|密码|个人|等|开启|关闭|停|算了|还是|不|撤|取消|删除|改名|安装|更新|查看|需要|可以|启用|输入|清空|提交|点击|给我|帮我|发送|支付|[吧吗呢啊哈呗呀嘛]$/u.test(term)) return
+  const brief = hit[3] === '搜一下' || hit[3] === '搜索一下'
+  if (!plainListTerm(term) || /^(?:一[下搜]|下|索|起|到|藏)|状态|情况|多少|哪些|是否|有没有|几[条个项]|哪个|怎么|什么|权限|谁|来源|总数|作者|版本|如何|密码|个人|等|开启|关闭|停|算了|还是|不|撤|取消|删除|改名|安装|更新|查看|需要|可以|启用|输入|清空|提交|点击|给我|帮我|发送|支付|[吧吗呢嘛]$/u.test(term)) return
+  if (!brief && /[啊哈呗呀]$/u.test(term)) return
   if (hit[3] === '收' && /^[集录存纳取款货件发回]/u.test(term)) return
   const scope = hit[2]?.includes('插件中心') ? 'integrations' : hit[2]?.includes('定时任务') ? 'scheduled' : undefined
-  if ((hit[3] === '搜索' || hit[3] === '搜一搜') && (!scope || /^(?:框|栏|词|条件|结果|记录|历史|功能|范围)/u.test(term))) return
+  // Keep 呗 and similar syllables intact. Only groundQuery can remove
+  // one after checking the original spelling against the mounted list.
+  if (brief && /相关|[这那]个词|关键[词字]|一下|就行|谢谢|就好|哪|请|然后|算了/u.test(term)) return
+  if ((brief || hit[3] === '搜索' || hit[3] === '搜一搜') && (!scope || /^(?:框|栏|词|条件|结果|记录|历史|功能|范围)/u.test(term))) return
   return { term, prefix: hit[1]!.replace(/[，,]/gu,''), verb: hit[3]!, scope }
 }
 
