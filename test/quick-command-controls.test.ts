@@ -280,6 +280,43 @@ it('takes the search term before the verb only with an explicit list and two com
   }
 })
 
+it('keeps spoken list references and emphatic tails out of search data, with full agreement on both',()=>{
+  const current = {...tasks, facts:{search:'已输入搜索词'}}
+  const base = {folderId:'notes',query:'年初',savedOnly:true}
+  for (const [text,word,ref] of [
+    ['来吧，将列表里那个关键词设为出行日历吧。','出行日历',false],
+    ['来，帮我把列表里的这个查询词换成仓储费。','仓储费',false],
+    ['赶紧把列表里的检索词改成港口成本现在就搞。','港口成本',false],
+    ['请把列表里检索的词改成秋季课表，这次找这个。','秋季课表',true],
+    ['把当前列表里搜的那个词换成车站，这次就查这个。','车站',true],
+    ['把列表里搜索的词改成模拟器。','模拟器',true],
+    ['把列表中的检索词改成搞笑片。','搞笑片',false],
+  ] as const) {
+    const peer=text.replace(/[，。]/gu,'')
+    expect(listBatch(text,peer,current)?.steps,text).toEqual([{field:'search',value:word}])
+    expect(libraryBatch(text,peer,base),text).toEqual({...base,query:word})
+    if (ref) {
+      expect(()=>listBatch(text,peer,tasks)).toThrow()
+      expect(()=>libraryBatch(text,peer,{...base,query:''})).toThrow()
+    } else {
+      expect(listBatch(text,peer,tasks)?.steps).toEqual([{field:'search',value:word}])
+    }
+    for (const other of [undefined, '我说'+peer, peer+'算了', peer+'吗', peer+'然后选第一条',
+      peer.replace(word,'台账'),peer.replace('列表','报表'),peer.replace(word,word+'不要改')]) {
+      expect(()=>listBatch(text,other,current),other).toThrow()
+      expect(()=>libraryBatch(text,other,base),other).toThrow()
+    }
+  }
+  for (const q of ['来，把列表里那个关键词改成报表这次找南山','来把列表里关键词改成月报这次找这个吗',
+    '我需要把列表中的搜索词改成暑期现在就搞','来，别把列表里的检索词改成暑期',
+    '后来把列表里的检索词改成北区了','来，把列表里检索的词改成西区然后查这个',
+    '来，把列表里检索的词改成这次找这个','把列表里检索的词改成厦门不要现在就搞']) {
+    let result
+    try { result=listBatch(q,q,current) } catch {}
+    expect(result,q).toBeFalsy()
+  }
+})
+
 it('distinguishes an explicit request to change the query now from a plan or a reference to a missing term',()=>{
   const base={folderId:'keep',query:'发货',savedOnly:true}
   const visible={...tasks,facts:{search:'已输入搜索词'}}

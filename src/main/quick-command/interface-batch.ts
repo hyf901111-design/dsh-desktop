@@ -303,9 +303,9 @@ export function replacementTerm(term: string, spoken = false) {
 // nor a bare name can replace the previously entered search.
 const listLocation = '(?:当前|这个|现在的|这边的)?列表'
 const listHead = new RegExp(
-  '^(?:[诶哎嘿][，,]?)?[你您]?((?:能不能|能否|可以|可不可以|能)?(?:请你?|麻烦你?|帮我|帮忙|替我|给我|赶紧|快|现在|马上|立刻|[，,]){0,4})' +
+  '^(?:(?:[诶哎嘿]|来吧?)[，,]?)?[你您]?((?:能不能|能否|可以|可不可以|能)?(?:请你?|麻烦你?|帮我|帮忙|替我|给我|赶紧|快|现在|马上|立刻|[，,]){0,4})' +
   '(?:[把将]' + listLocation + '(?:里面|里|中|内)?的?|(?:在|去)?' + listLocation + '(?:里面|里|中|内)[，,]?[把将])' +
-  '(?:检索词|搜索词|关键[字词]|查询词|搜(?:索)?的[这那]个词)(?:改[成为]|换成|设(?:置)?[成为])', 'u')
+  '(?:(?:[这那]个)?(?:检索词|搜索词|关键[字词]|查询词)|((?:搜(?:索)?|检索)的(?:[这那]个)?词))(?:改[成为]|换成|设(?:置)?[成为])', 'u')
 // A completed “把 … 搜了” has its object before the verb. Do not
 // fall back to searching for 了 or 出来 when either reading has this
 // shape but lacks a valid term, scope, or imperative.
@@ -327,7 +327,7 @@ function objectLookup(text:string) {
   const term = request[1]!
   if (!replacementTerm(term) || /[我你他她谁哪这那它把将问说没不别吗呢和与跟]|刚才|之前|以前|已经|是不是|假如|如果|全部|所有|当前|列表|分类|怎么|确认|检查|先看|保留|打开|给$|[了过]$/u.test(term) ||
       (request[2] && /[补供配发转留送交还]$/u.test(term))) return false
-  return {term,words:text.replace(/[，,]/gu,'')}
+  return {term,words:text.replace(/[，,]/gu,''),reference:false}
 }
 function listReplacement(raw: string) {
   if (raw.length > 96 || !raw.includes('列表') || /[\r\n]/u.test(raw)) return
@@ -344,8 +344,11 @@ function listReplacement(raw: string) {
   const addressed = /帮我|替我|给我|帮忙|麻烦|请/u.test(lead) || /^(?:能否|能不能|可不可以)/u.test(lead)
   const object = request.slice(match[0].length)
   const rest = asking ? object.replace(/([吗呢])[？?，,]?谢谢$/u,'$1').replace(/[？?]$/u,'') : object
-  const end = /(?:[，,]?(?:可以吗|好吗|行吗|[吗呢])[？?]?|[呗吧呀啊哦嘛]?(?:[，,]?现在就[改做办弄])?)$/u.exec(rest)!
+  // A restatement can only point back to this very term. Never store
+  // a second search (or an unfinished one) as part of the first term.
+  const end = /(?:[，,]?(?:可以吗|好吗|行吗|[吗呢])[？?]?|[呗吧呀啊哦嘛]?(?:[，,]?(?:现在就[改做办弄搞]|这次就?[查找搜]这个))?)$/u.exec(rest)!
   const term = rest.slice(0,end.index)
+  if (/这次就?[查找搜]/u.test(term)) return false
   if (plan && (!end[0].includes('现在就') ||
       /[我你您他她没不别先但再说问等还让]|自己|刚才|以后|之前|一会|稍后|立刻|马上/u.test(term))) return false
   // “改成月报了吗” checks a previous operation. A bare question
@@ -355,7 +358,7 @@ function listReplacement(raw: string) {
   if (term.length < 2 || (end[0].startsWith('吧') && /[网贴酒书餐水清唱氧吧]$/u.test(term)) ||
       /如果|假如|假设|要是|是否|有没|会不会|是不是|能否|可以|现在就|另存|怎么|什么|哪[个些]|[吗呢呗吧]|别动|不[要改行对]|说说|想问|停一下|只问|再去|[了没]$|对不对|行不行|改过|怎么样|好不好/u.test(term) ||
       !replacementTerm(term)) return false
-  return {term, words:text.replace(/[，,]/gu,'').replace(/[？?](?=谢谢$|$)/u,'')}
+  return {term, words:text.replace(/[，,]/gu,'').replace(/[？?](?=谢谢$|$)/u,''), reference:!!match[2]}
 }
 
 // Speech may still be revising the public field noun when the closing
@@ -388,7 +391,7 @@ function pairedReplacement(raw:string, local:string | undefined, hasQuery:boolea
   if (!a || !b || a.words !== b.words || a.term !== b.term) throw Error(noScope)
   // “搜的那个词” presupposes a query in this exact view. No attempts
   // to retrieve a search string from a previous list or conversation.
-  if (!hasQuery && /搜(?:索)?的[这那]个词/u.test(a.words)) throw Error(noScope)
+  if (!hasQuery && (a.reference || b.reference)) throw Error(noScope)
   return a.term
 }
 
