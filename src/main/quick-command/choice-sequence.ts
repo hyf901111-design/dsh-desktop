@@ -2,7 +2,7 @@ import { LiteralQuestion } from './literal-question'
 import { interfaceFields, type InterfaceChange } from '../../shared/command-interface'
 import { fixedNavigationPhrase } from '../../shared/spoken-navigation'
 import { controlIntent, pairedControl, routedChoice } from './interface-activation'
-import { plainListTerm } from './interface-batch'
+import { plainListTerm, taskLookup } from './interface-batch'
 import { literalFilter } from './interface-form'
 import { sameLabel } from './interface-sounds'
 import { disputedListSearch, listLookup } from './interface-search'
@@ -198,6 +198,7 @@ function pageFilter(prefix: string): Selection | null | undefined {
 }
 
 export function sequenceCandidate(raw: string) {
+  if (taskLookup(raw) !== undefined) return true
   if (namedPageTab(raw) !== undefined) return true
   if (searchWithin(raw)) return true
   if (raw.length > 160) return false
@@ -505,6 +506,12 @@ export function disputedTabSearch(device: string, hosted: string) {
 // Undefined means the ordinary planner owns this phrase. Once either
 // transcript describes a sequence, never drop back to a partial plan.
 export function choiceSequence(text: string, local?: string): Sequence | undefined {
+  const tasks = taskLookup(text), peer = local ? taskLookup(local) : undefined
+  if (tasks !== undefined || peer !== undefined) {
+    if (!tasks || !peer || tasks.status !== peer.status || tasks.query !== peer.query)
+      throw Error('没有确认同一任务状态和搜索词，已保留当前列表')
+    return {change:{field:'status',value:tasks.status},query:tasks.query}
+  }
   const tab = namedPageTab(text), other = local === undefined ? tab : namedPageTab(local)
   if (tab !== undefined || other !== undefined) {
     // The exact fast-path grammar also owns ordinary page + click

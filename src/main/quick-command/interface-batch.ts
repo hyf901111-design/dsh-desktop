@@ -505,6 +505,31 @@ function politeAssignments(text:string) {
   return lead ? literalTaskAssignments(text.slice(lead[0].length)) : undefined
 }
 
+// “我想看 … 的任务，把检索词换成 …” is one request. A failed
+// second clause must not fall back to selecting the first status or
+// including the assignment verb in the search. Accept only literal
+// statuses on the current task list, with an explicit second action.
+const wantedTasks = /^(?:我(?:只想?|(?:想要?|要)只?)看(?:到)?|只看|只显示|仅显示|切换?到|选中)(已开启|已完成|已暂停|全部)(?:状态)?的?(?:定时任务|任务(?:列表)?|条目|记录)/u
+const filteredTasks = /^(?:当前|这个)?(?:任务)?列表筛选?[成为](已开启|已完成|已暂停|全部)(?:状态)?的?(?:任务|条目|记录)?/u
+const taskStatuses = Object.keys(interfaceFields.status) as (keyof typeof interfaceFields.status)[]
+export function taskLookup(raw: string) {
+  if (raw.length > 125 || !/搜|查找|检索|关键[字词]/u.test(raw)) return
+  const words = raw.trim().replace(/[。!！]$/u,'').replace(start,'')
+  const listing = filteredTasks.exec(words)
+  const head = listing ?? wantedTasks.exec(words)
+  if (!head) return
+  const action = words.slice(head[0].length).replace(/^(?:[，,]|然后|接着|顺便|再|帮我|给我|替我){0,5}/u,'')
+  const write = /^(?:把|将)?(?:检索词|搜索词|关键[词字])(?:改[成为]|换成|设(?:置)?[成为])(.*)$/u.exec(action)
+  if (!write && /^(?:把|将)?(?:检索词|搜索词|关键[词字])(?!保持|不变|照旧)/u.test(action)) return false
+  const find = listing && /^(?:搜索|搜一搜|搜(?!索)|查找|检索)(?:一下)?(.*)$/u.exec(action)
+  if (!write && !find) return
+  const term = (write ?? find)![1]!
+  const status = taskStatuses.find(id => interfaceFields.status[id] === head[1])
+  if (!status || !replacementTerm(term) || /[\r\n?？]|撤|别动|不对|先不|或者|之后|换回|改到|还有|稍后|等一等|先停|照旧|保持|不变|说说|刚才|他说|同事说|如果/u.test(words) ||
+      (!write && (term.length < 2 || /^(?:词|框|栏|一下|一搜)/u.test(term)))) return false
+  return {status, query:term}
+}
+
 export function batchCandidate(text: string, surface: string) {
   if ((surface === 'scheduled' || surface === 'integrations' || surface === 'knowledge') &&
       listReplacement(text) !== undefined) return true

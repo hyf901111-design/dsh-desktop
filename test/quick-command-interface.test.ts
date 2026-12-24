@@ -48,6 +48,42 @@ async function fixture(surface='scheduled'){
   const run=(text:string,local=text)=>ui.run({text,local},new AbortController().signal,()=>{})
   return {page,get,state,probe,navigate,run}
 }
+it('keeps a requested task subset and replacement search together across both readings',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    const field=page.locator('.st-search input')
+    await run('只看已暂停的组件任务')
+    await run('搜索排班')
+    const command='我想看到已开启状态的条目，把检索词换成展厅'
+    const plain=command.replace('，','')
+    for (const invalid of ['搜索词展厅','把检索词换','检索词改成','把关键词改成展厅先停','把关键词改成照旧']){
+      await run('只看已完成的任务列表，'+invalid).catch(()=>{})
+      expect((await get({})).selected,invalid).toMatchObject({status:'paused',type:'component'})
+      expect(await field.inputValue(),invalid).toBe('排班')
+    }
+    for(const alt of [plain.replace('展厅','展亭'),plain.replace('开启','完成'),plain.replace('已开启','全局任务'),
+      plain.split('把')[0]!,plain.slice(0,-2),plain+'吗',plain+'，算了',plain+'然后打开文件','听别人说'+plain]){
+      await run(command,alt).catch(()=>{})
+      await run(alt,command).catch(()=>{})
+      expect((await get({})).selected,alt).toMatchObject({status:'paused',type:'component'})
+      expect(await field.inputValue(),alt).toBe('排班')
+    }
+    for(const [request,status,word] of [
+      [command,'enabled','展厅'],
+      ['切到已完成的任务，接着把搜索词改成验收','completed','验收'],
+      ['我要看到全部的任务，把关键词设为下季度','all','下季度'],
+      ['我只想看已开启的任务列表，接着把关键字换成客流预算','enabled','客流预算'],
+      ['帮我把列表筛成已暂停的，搜一下清点','paused','清点'],
+      ['把当前列表筛选成已完成的任务，再查找东站','completed','东站'],
+    ] as const){
+      await run(request+'。',request.replace(/[，。]/gu,''))
+      expect((await get({})).selected,request).toMatchObject({status,type:'component'})
+      expect(await field.inputValue(),request).toBe(word)
+    }
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  } finally {await page.close()}
+})
+
 it('checks both tasks and text when the list location comes before a second selection',async()=>{
   const {page,run,get,state}=await fixture()
   try{
