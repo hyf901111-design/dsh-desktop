@@ -14,6 +14,11 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
     // document edits and quoted instructions keep their original intent.
     const chatAction=action===clause?action:action.replace(/^(?:插入|放入|放)(?=\s*(?:[一两二三四五六七八九十\d]+\s*[张个份]\s*)?(?:(?:新的?|原生|可交互|可编辑)\s*)*(?:表格|图表|卡片|组件|柱状图|折线图)(?:组件|卡片)?\s*(?:$|[，,。；;！？!?：:]|用来|用于|展示|并|然后|以便|标题))/u,'添加')
     return chatAction
+      // A board may be measured in pages. Retain the original qualifier
+      // for the read-only checks and never infer a board from a slide about it.
+      .replace(/^((?:(?:请|麻烦你?|帮我|给我|为我|替我|我想|我需要|顺便|先|再|只|仅|现在|直接)\s*)*(?:(?:用|根据|使用|基于|依据|按照|按|照)[^，,。；;！？!?：:\n“”「」]{1,48}?)?(?:做|搭|建|来|弄|搞))\s*一页([\p{L}\p{N}+ .-]{0,42}?(?:工作台|研究台|分析台|监测台|看板|仪表盘|监控面板))(?=\s*$|用于|用来|展示|方便|跟踪|追踪|吧|：|:)/u,
+        (all,head,noun)=>/演示|幻灯|文稿|汇报|报告|文档|PPTX?|DOCX?|截图|教程|说明|手册|链接|地址|示例|建议|步骤|现有|已有|如何|怎么|不要|禁止|暂不|说过/iu.test(noun+head)
+          ? all : head+'一个'+noun)
       // 一块 is a natural counter for a board. Normalize only direct requests
       // for that surface, never “一块数据”, a quote or a screenshot of a board.
       .replace(/^((?:(?:请|麻烦|帮我|给我|我想|替我|顺便|先|再|别|不要|不用|无需|不必|暂不)\s*)*(?:做|搭|建|弄|搞|来))\s*一?块(?=[^，,。；;！？!?\t\n“”「」]{0,48}?(?:看板|仪表盘|监控面板)(?:\s*$|用于|用来|展示|方便|跟踪|追踪|吧|：|:))/u,'$1一个')
@@ -102,7 +107,7 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
   function readOnlyComponentDelivery(text){
     const action=normalizeComponentClause(text),object=action.match(componentObject)
     if(!object)return false
-    const readLead=/^(?:(?:请|麻烦|帮我|给我|为我|替我|我想要|我要|需要|提供|先|只读|只|仅)\s*)*(?:看看|看一下|看一看|查看|检查|查询|解释|说明|介绍|检视|了解|如何|怎么|怎样)/u
+    const readLead=/^(?:(?:请|麻烦|帮我|给我|为我|替我|我想要|我要|我?需要|提供|先|只读|只|仅)\s*)*(?:看看|看一下|看一看|查看|检查|查询|解释|说明|介绍|检视|了解|如何|怎么|怎样)/u
     if(readLead.test(action))return true
     const creation=explicitComponentCreation(action)
     // Existing data may precede the creation predicate. A question about that
