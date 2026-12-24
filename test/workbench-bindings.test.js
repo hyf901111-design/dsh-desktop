@@ -71,6 +71,17 @@ it('retains selectable native OHLC and volume with the authored window',()=>{
   expect(workbenchScopeDeficits(result)).toEqual([])
 })
 
+it('separates an ISSN feed, a closed publication year and general literature searches',()=>{
+  const journal='Crossref 期刊 ISSN 0885-2308'
+  expect(ids(journal+' 每天更新最近的 10 篇文章')).toEqual(['journal-latest'])
+  expect(ids(journal+' 2023 年最后发表的 12 篇文章')).toEqual(['journal-year'])
+  for(const task of ['最新 8 篇只看关键词降噪','最近 10 篇包含全文','2020–2022 年最新 8 篇',
+    '最新 50 篇','每周更新最新 12 篇','最新 10 篇，只要静态快照','最新 9 篇，禁止联网',
+    '2024 年最后 10 篇，2025 年最新 9 篇','和 ISSN 0378-4371，各 10 篇，持续追踪'])
+    expect(ids(journal+task),task).toEqual([])
+  expect(ids('不要用 Crossref 跟踪 ISSN 0885-2308 最新的 15 篇')).toEqual([])
+})
+
 it('does not accept stale, duplicate or contradictory shortcuts',()=>{
   const request='日常看沪深300实时行情'
   const p={title:'行情',type:'financial-widget',binding:'indices'}

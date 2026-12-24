@@ -124,6 +124,24 @@ function cryptoViews(text){
  return views.concat(priceViews(text,pairs.map(p=>p.symbol),'Kraken'))
 }
 
+function journalViews(text){
+ const issues=[...text.matchAll(/\bISSN\s*[:#]?\s*(\d{4}-\d{3}[\dX])(?![\dA-Z])/giu)]
+ if(issues.length!==1||/关键词|主题|标题含|包含|只看|只收录|全文|摘要|引用量|被引|作者为|筛选|全部|所有|截止|截至|每周|每月|每小时|每分钟|实时|英文限定|收录于|预印本|PubMed|OpenAlex|arXiv|Scopus|Web of Science|知网|万方/iu.test(text))return []
+ const issn=issues[0][1].toUpperCase()
+ // Avoid mistaking a four-digit ISSN segment for a publication year.
+ const rest=text.replace(issues[0][0],'')
+ const years=[...rest.matchAll(/(?<!\d)((?:1[6-9]|20)\d{2})(?!\d)/gu)]
+ const size=[...rest.matchAll(/(\d+)\s*篇/gu)]
+ if(years.length>1||size.length!==1||/近\s*(?:\d+|[一二两三四五六七八九十]+)\s*(?:个?月|天|日|周|年)|[上本去今]年|\d\s*月|\d\s*期|[一二三四]季/u.test(rest))return []
+ const limit=Number(size[0][1]),year=years.length?Number(years[0][1]):null
+ if(limit<1||limit>40||year&&year>=new Date().getUTCFullYear())return []
+ if(!year&&(!/最新|最近|新发|新刊|新文章|新论文|追踪|跟踪|每日|每天|更新|latest/iu.test(rest)||panelTimeScope(rest,'最新出版')==='fixed'))return []
+ if(year&&(!/最后|最新|最晚|年末|倒序|降序|latest/iu.test(rest)||/每天|每日|追踪|跟踪|自动更新/u.test(rest)))return []
+ return [sourceView(year?'journal-year':'journal-latest',
+  'Crossref · ISSN '+issn+' · '+(year?year+' 年出版档案':'每天检查最新出版')+' · 按出版时间倒序前 '+limit+' 篇，含标题、作者、日期与 DOI 原文入口',
+  {requests:[query('crossref',{issn,limit,...(year?{year}:{})})]})]
+}
+
 // Offer only matching public capabilities. Clarifying a scope, requesting
 // custom calculations or using an attachment must not forfeit the ordinary
 // tools. A user-specified cadence must not be replaced with a product default.
@@ -136,7 +154,8 @@ export function workbenchBindings(raw){
  // Do not turn a mention in an exclusion, an alternative or an unknown
  // mandatory source into a positive suggestion.
  if(/(?:不(?:用|要|允许|能|可|得|采用|使用|需要)?|别|禁止|不得|禁止使用|而非|排除|去掉|剔除|除去|除了|而不|不要再)(?:再|从|用|包括|包含|接入|通过|参考|来自|选用|选取|采用|使用|查|读|看|做|放|选|根据|取自|展示|查询|取数|的|任何|\s)*(?:[A-Z]{2,}|世界银行|世行|欧洲央行|欧洲中央银行|腾讯|沪深|上证|深证|中证|创业板|科创|北证|美元|欧元|人民币|比特币|以太坊)|(?:排除|剔除|除去|除了|不包括|不包含)|\b(?:exclude|except|without|not from|do not use)\b/iu.test(text))return []
- if(/(?:只(?:能)?|仅(?:限)?|必须|一律|严格)(?:用|采用|使用|取自|来源于|根据|依照|依据|基于|接入|从)\s*(?!(?:真实|公开|世界银行|世行|欧洲央行|欧洲中央银行|Kraken|ECB|World Bank|WDI))/iu.test(text))return []
+ if(/(?:只(?:能)?|仅(?:限)?|必须|一律|严格)(?:用|采用|使用|取自|来源于|根据|依照|依据|基于|接入|从)\s*(?!(?:真实|公开|世界银行|世行|欧洲央行|欧洲中央银行|Kraken|ECB|World Bank|WDI|Crossref))/iu.test(text))return []
+ if(/Crossref|\bISSN\b/iu.test(text))return journalViews(text)
  const scope=panelTimeScope(text,'最新行情')
  const live=scope==='tracking'||scope!=='fixed'&&!/(?:^|\D)(?:19|20)\d{2}(?!\d)/u.test(text)
  const views=annualViews(text)

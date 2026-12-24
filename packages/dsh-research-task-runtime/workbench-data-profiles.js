@@ -1,6 +1,8 @@
 // These recipes describe the bundled adapter's schema, never model-authored
 // paths, executable code, arbitrary URLs or connector credentials.
 export const PUBLIC_DATA_PROFILES = Object.freeze({
+  'journal-latest': { type:'reports', sources:['crossref'], journal:true },
+  'journal-year': { type:'reports', sources:['crossref'], journal:true, archive:'journal' },
   'quotes-table': { type: 'market', variant: 'table', sources: ['tencent-quotes'] },
   'quotes-metrics': { type: 'market', variant: 'metrics', sources: ['tencent-quotes'] },
   'crypto-metrics': { type: 'market', variant: 'metrics', sources: ['kraken-ticker'] },

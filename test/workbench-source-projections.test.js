@@ -17,6 +17,32 @@ async function fromSource(type, title, publicData) {
   return { ...card, sources }
 }
 
+live('keeps DOI links and printed date precision for one Crossref journal and refreshes only current issues', async () => {
+  const issn='0885-2308',limit=10
+  const source=parameters=>[{source:'crossref',parameters_json:JSON.stringify({issn,limit,...parameters})}]
+  const feed=await fromSource('reports','期刊最新文章',{profile:'journal-latest',requests:source({})})
+  expect(feed.recipe.intervalMinutes).toBe(1440)
+  expect(feed.data.items).toHaveLength(limit)
+  const {q}=feed.sources
+  expect(q.sourceId).toBe('crossref')
+  expect(q.coverage.issn).toBe(issn)
+  for(const [i,item] of feed.data.items.entries()){
+    const article=q.records[i]
+    expect(item.title).toEqual(article.title)
+    expect(item.date).toEqual(article.time)
+    expect(item.publisher).toContain('Computer Speech')
+    expect(decodeURIComponent(new URL(item.url).pathname.slice(1))).toEqual(article.doi)
+    expect(item.summary).toContain(article.doi)
+    if(article.authors.length)expect(item.summary).toContain(article.authors[0])
+  }
+  const archive=await preparePublicDataPanel({type:'reports',title:'2024 年出版档案',
+    publicData:{profile:'journal-year',requests:source({year:2024})}},client)
+  expect(archive.fixedHistory).toBe(true)
+  expect(archive.recipe).toBeUndefined()
+  expect(archive.data.items).toHaveLength(limit)
+  for(const article of archive.data.items)expect(article.date).toMatch(/^2024\b/)
+},60000)
+
 live('uses the same ECB closes for a rolling reference chart, levels, ranges and daily risk', async () => {
   const [summary, chart] = await Promise.all([
     fromSource('kpi', '人民币参考汇率与区间波动', { profile: 'ecb-cny-summary', window: '1m' }),

@@ -9,6 +9,7 @@ import { acceptArtifactOutput } from './artifact-output.js'
 import { worldBankHistory, worldBankWindow } from './workbench-world-bank.js'
 import { krakenComparison, tickerPairs } from './workbench-crypto-comparison.js'
 import { indexMonthHistory, indexMonthWindow } from './workbench-index-history.js'
+import { journalArticles, journalWindow } from './workbench-journals.js'
 
 import { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
 export { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
@@ -30,7 +31,8 @@ export function validatePublicDataPanel(value, type, { strictParameters = false 
   const ecb = value.profile === 'ecb-usd-cny' || !!profile.ecbView
   const window = profile.ecbView ? (value.window===undefined?'1m':value.window) : undefined
   if (profile.ecbView && (typeof window!=='string' || !Object.hasOwn(ECB_CNY_WINDOWS,window))) throw Error('汇率日历窗口只支持 7d、14d、30d、1m、60d、2m')
-  const intervalMinutes = value.intervalMinutes ?? (profile.archive ? 0 : ecb ? 1440 : 1)
+  const intervalMinutes = value.intervalMinutes ?? (profile.archive ? 0 : ecb || profile.journal ? 1440 : 1)
+  if (profile.journal && intervalMinutes > 0 && intervalMinutes < 60) throw Error('期刊元数据缓存一小时，请使用每日更新或至少间隔 60 分钟。')
   if (profile.archive && intervalMinutes!==0) throw Error('固定历史区间不自动刷新。滚动跟踪请另选可更新的来源，不要覆盖复盘快照。')
   if (!Number.isInteger(intervalMinutes) || intervalMinutes < 0 || intervalMinutes > 10080) throw Error('免费源组件刷新频率无效')
   // Eight is the existing data-bound request budget, not a larger metrics grid.
@@ -44,6 +46,7 @@ export function validatePublicDataPanel(value, type, { strictParameters = false 
     let parameters
     try { parameters = JSON.parse(request.parameters_json) } catch { throw Error('parameters_json必须为JSON对象字符串') }
     if (!object(parameters)) throw Error('parameters_json必须为JSON对象字符串')
+    if (profile.journal) return {source:request.source,parameters_json:JSON.stringify(journalWindow(parameters,!!profile.archive))}
     if (profile.tickerView) {
       if (Object.keys(parameters).some(k=>k!=='pairs')) throw Error('多币行情请用一项 kraken-ticker 请求，参数只填 pairs 数组。')
       return {source:request.source,parameters_json:JSON.stringify({pairs:tickerPairs(parameters.pairs)})}
@@ -359,7 +362,16 @@ export async function preparePublicDataPanel(panel, client, signal, now = new Da
     return outcome.value
   })
   if (responses.some((response, i) => response?.sourceId !== requests[i].args.source || !Array.isArray(response.records) || !crypto&&!response.records.length) || !responses.some(response=>response.records.length)) throw Error('免费来源没有返回该组件所需的真实记录')
-  const {ecbView,archive,tickerView,indexHistory} = PUBLIC_DATA_PROFILES[publicData.profile]
+  const {ecbView,archive,tickerView,indexHistory,journal} = PUBLIC_DATA_PROFILES[publicData.profile]
+  if (journal) {
+    const {tool,args}=requests[0]
+    const mapping={version:1,type:panel.type,title:panel.title,observedWorkbench:{kind:'journal',parameters:JSON.parse(args.parameters_json)}}
+    const data=journalArticles(mapping,responses[0])
+    const output=acceptArtifactOutput(JSON.stringify(data))
+    if(!output)throw Error('期刊出版记录未通过组件校验。')
+    if(archive)return {data,output,fixedHistory:true}
+    return {data,output,recipe:{requests:[{key:'q',toolId:tool,args}],mapping,intervalMinutes:publicData.intervalMinutes}}
+  }
   if (tickerView) {
     const {pairs} = JSON.parse(requests[0].args.parameters_json)
     const mapping = {version:1,type:panel.type,title:panel.title,variant:publicDataPanelVariant(publicData),
