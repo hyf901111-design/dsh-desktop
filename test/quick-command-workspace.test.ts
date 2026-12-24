@@ -952,6 +952,9 @@ it('limits a conversational table undo to the last confirmed write on this sheet
     ['把上一步对表格的修改给我撤销','把上一步对表格的修改给我撤销'],
     ['麻烦你帮我在表格里撤销刚刚那一次修改吧','在表格里把刚刚那次修改撤销吧'],
     ['请把表格里最近那次改动撤回','请在这个表格里撤回最后一次改动'],
+    ['表里刚改的那一步给我撤销吧。','把表格里刚才改的那一步撤销吧'],
+    ['撤销一下刚对表格的那处修改吧。','麻烦撤回刚对表格的那笔改动'],
+    ['在这张表里刚刚改的这一次，帮我撤销一下','刚对表格的这处修改帮我撤回去'],
   ] as const){
     await f.say('把北城的销量改成65')
     await expect(f.say(text,local)).resolves.toContain('已撤销')
@@ -960,7 +963,9 @@ it('limits a conversational table undo to the last confirmed write on this sheet
   }
   expect(f.model).not.toHaveBeenCalled()
   for(const peer of [phrase,spoken+'稍等',spoken.replace('表格','演示文稿'),spoken.replace('刚对','昨天对'),
-    '撤销刚才的底色','不要'+spoken,'他说'+spoken,'撤销上一步',spoken+'再加一行']){
+    '撤销刚才的底色','不要'+spoken,'他说'+spoken,'撤销上一步',spoken+'再加一行',
+    '表里前面改的那一步给我撤销吧','表里刚改的那一格给我撤销吧','表里刚改的那一步给我撤销吗',
+    '在工资表里刚改的那一步撤销','表里刚改的那一步还有上一笔撤销','刚对表格的那两处修改帮我撤回去']){
     const v=spokenMatrix([['门店','销量'],['南方',23],['北城',42]])
     await v.say('把北城的销量改成35')
     const before=v.snapshot()

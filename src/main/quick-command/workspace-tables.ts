@@ -282,14 +282,15 @@ const undoKinds:Record<string,string>={加粗:'bold',斜体:'italic',下划线:'
 // A backward reference to a whole table edit cannot name another
 // workbook, a cell, or an arbitrary earlier point in time. Keep it
 // distinct from both a generic undo and a chart / formatting request.
-const recentWrite = '(?:(?:刚才|刚刚|刚|上一步|上一次)(?:对(?:这张)?表格的(?:[那这](?:一|1)?[笔次个])?(?:修改|改动|更改)|(?:那下|那次)?改表格的(?:动作|操作|[这那]一步)))'
+const recentWrite = '(?:(?:刚才|刚刚|刚|上一步|上一次)(?:对(?:这张)?表格的(?:[那这](?:一|1)?[笔次个处])?(?:修改|改动|更改)|(?:那下|那次)?改表格的(?:动作|操作|[这那]一步))|' +
+  '在?(?:这张)?表格?[里中](?:刚才|刚刚|刚)改的[这那](?:一|1)[步次笔])'
 const reverseWrite = '(?:撤销|撤回(?:去)?|还原|退回)(?:一下)?'
 const lastWrite = new RegExp('^(?:麻烦你?|请你?|帮我|给我|替我){0,3}(?:' +
-  reverseWrite + recentWrite + '|(?:把|将)?' + recentWrite + '(?:帮我|给我|替我)?' + reverseWrite +
+  reverseWrite + recentWrite + '|(?:把|将)?' + recentWrite + '[，,]?(?:帮我|给我|替我)?' + reverseWrite +
   ')(?:[，,]?(?:吧|就好|就行|好吗|好不好))?[。.!！]?$', 'u')
 export function undoWrite(raw:string){
   if(latestEditOnly(raw,'sheet')||latestDistinctCell(raw))return true
-  if(raw.length>54 || !raw.includes('表格') || !/撤|还原|退回/u.test(raw) || /[\r\n]/u.test(raw))return false
+  if(raw.length>54 || !raw.includes('表') || !/撤|还原|退回/u.test(raw) || /[\r\n]/u.test(raw))return false
   const words=raw.replace(/ /gu,'')
   if(/[？?]$/u.test(words)&&!/(?:好吗|好不好)[？?]$/u.test(words))return false
   if(/好吗|好不好/u.test(words)&&!/^(?:请|帮我|麻烦|给我|替我)/u.test(words))return false
