@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import {compositionGuidance} from './workbench-composition.js'
+import {readingGuidance} from './workbench-composition.js'
 import { namedFinancialIndices } from './financial-index-catalog.js'
 import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-catalog.js'
 import { namedEconomies } from './workbench-economies.js'
@@ -377,7 +377,7 @@ export function bindingPlanningContext(request,tools,views,note=''){
   offer,
   note,
   '匹配时用一句话说明看什么，同步调用 research_workbench_create，一次填写纯文本 title 与完整 panels。已适配的面板使用 {binding:上面的编号,type:括号内类型,title:简短标题}，按问题设计 compose，必要时加 layout 或 size。不要附加 prompt、note 或数据。无需预查行情。',
-  views.some(v=>v.type==='chart'||v.type==='table'||v.type==='market')?compositionGuidance:'',
+  readingGuidance(views),
   '卡片自带来源、时点、口径和实际更新状态。除非用户要求，不另加来源说明、使用指南或刷新说明卡。不要在静态文字里写入动态数值、刷新结果或下次时间。日线区间与检查频率是两件事。若需另附正文用 content:{title,body}。',
   '优先让首屏回答主要问题，跨时间看趋势，横向差异看比较，核账留明细，按要求分组或用 tabs。报价、走势和历史分别标明时段，区分最新发布和实时。不要宣称已取得尚未返回的数据。',
   '未覆盖的视图保留全部要求，使用常规来源工具与面板配置，省略 binding。不得用部分匹配替代其他标的、时间范围、指定的图形或数据源。'

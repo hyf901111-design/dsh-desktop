@@ -59,6 +59,45 @@ export function compositionData(data) {
  }
  if(!(data.type==='market'&&data.variant==='table'||data.type==='table'))return []
  const {rows,columns}=data
+ // A declared column map is stricter than inferring a series from text.
+ // An event can share a place with another event. Only a stable, unique
+ // source key can identify it across a sort or a subsequent observation.
+ const descriptor=data.exploration
+ if(descriptor!==undefined){
+  const valueText=s=>typeof s==='string'&&s.trim().length>0&&s.length<=256
+  const distinct=a=>new Set(a).size===a.length
+  const column=i=>Number.isInteger(i)&&i>=0&&i<columns.length
+  if(descriptor?.version!==1||!Array.isArray(columns)||!unique(columns)||columns.length>32||
+    !Array.isArray(rows)||!rows.length||rows.length>100||
+    rows.some(r=>!Array.isArray(r)||r.length!==columns.length||!valueText(r[0])||
+      r.some(v=>!cell(v)&&typeof v!=='string')))return []
+  const {fields,detail=[],clock,labels,identity,description,eventTime,zone,link}=descriptor
+  if(!Array.isArray(fields)||!fields.length||fields.length>10||
+    !fields.every(f=>text(f?.name)&&typeof f.unit==='string'&&f.unit.length<=24)||!distinct(fields.map(f=>f.name)))return []
+  const numeric=i=>column(i)&&i!==0&&rows.every(r=>cell(r[i])||r[i]==='缺测')
+  if(clock===0){
+   if(!Array.isArray(labels)||!unique(labels)||!labels.length||labels.length>8||!text(zone)||rows.length<2||
+     fields.some(f=>!Array.isArray(f.fields)||f.fields.length!==labels.length||!f.fields.every(numeric))||
+     !distinct(fields.flatMap(f=>f.fields)))return []
+   const ticks=rows.map(r=>r[clock])
+   if(!ticks.every((t,j)=>/^\d{4}-\d\d-\d\d \d\d:\d\d$/u.test(t)&&
+      Number.isFinite(Date.parse(t.replace(' ','T')+'Z'))&&(!j||ticks[j-1]<t)))return []
+   return fields.flatMap(f=>{
+    const series=labels.map((name,i)=>({name,values:rows.map(r=>finite(r[f.fields[i]])?r[f.fields[i]]:null)}))
+    return block(f.name,f.unit,ticks,series).map(d=>({...d,clock:true,zone}))
+   })
+  }
+  if(clock!==undefined||!column(identity)||!rows.every(r=>valueText(r[identity]))||
+    !distinct(rows.map(r=>r[identity]))||!Array.isArray(detail)||!detail.every(column)||
+    description!==undefined&&!column(description)||eventTime!==undefined&&!column(eventTime)||
+    link!==undefined&&!text(link)||fields.some(f=>!numeric(f.field))||
+    !distinct([identity,...fields.map(f=>f.field),...detail,...(description===undefined?[]:[description])]))return []
+  const record={detail,description,eventTime,link}
+  return fields.flatMap(({name,unit,field})=>{
+   const series=rows.map(r=>({name:r[0],key:r[identity],values:[finite(r[field])?r[field]:null]}))
+   return series.some(s=>finite(s.values[0]))?[{name,unit,ticks:[''],series,record}]:[]
+  })
+ }
  if(!Array.isArray(columns)||!unique(columns)||columns.length>32||
     !Array.isArray(rows)||rows.length<2||rows.length>366||
     rows.some(r=>!Array.isArray(r)||r.length!==columns.length||!text(r[0])))return []
@@ -121,6 +160,31 @@ export function compositionStats(dataset,index) {
  const min=Math.min(0,ranked.at(-1)?.level??0),max=Math.max(0,ranked[0]?.level??0)
  return {unit,at:ticks[index],differenceUnit:/^(?:%|％|百分比)$/u.test(unit)?'百分点':unit,
   low,high,min,max,people,ranked,changes,gap:ranked.length>1?subtract(ranked[0].level,ranked.at(-1).level):null}
+}
+
+// Equal-width intervals, closed on the left. Treat a constant as one
+// observed value. Compute counts only from finite observations, including
+// the case where a secondary metric is absent on some of the records.
+export function observationBins(rows){
+ const values=rows.map(r=>r.level).filter(Number.isFinite)
+ if(!values.length)return []
+ const min=Math.min(...values),max=Math.max(...values)
+ if(min===max)return [{from:min,to:min,items:rows.filter(r=>r.level===min).map(r=>r.i)}]
+ const rough=(max-min)/Math.min(8,Math.max(3,Math.ceil(Math.sqrt(values.length))))
+ const power=10**Math.floor(Math.log10(rough))
+ const width=[1,2,2.5,5,10].map(a=>a*power).find(a=>a>=rough)
+ if(!Number.isFinite(width)||width===0)return []
+ const first=Math.floor(min/width)
+ const boundaries=Array.from({length:12},(_,i)=>Number(((first+i)*width).toPrecision(14)))
+ if(!boundaries.every((x,i)=>Number.isFinite(x)&&(!i||x>boundaries[i-1]))||
+    boundaries[0]>min||boundaries.at(-1)<=max)return []
+ const result=[]
+ for(let i=0;boundaries[i]<=max;i++){
+  const from=boundaries[i],to=boundaries[i+1]
+  const items=rows.filter(r=>Number.isFinite(r.level)&&r.level>=from&&r.level<to).map(r=>r.i)
+  result.push({from,to,items})
+ }
+ return result
 }
 
 // Detect changes between consecutive observed signs. Ties do not swap

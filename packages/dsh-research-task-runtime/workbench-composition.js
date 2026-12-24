@@ -13,7 +13,26 @@ export const compositionGuidance =
  '按要做的判断选元素：lead 当期最高，low 最低，gap 高低差，shift 首末变化最大，slope 首末连线，heat 时间色阶，focus 选中曲线，turn 极值日期，pair 两对象交叉、差值与换位，按需选择。'+
  '也可逐对象自行设计字段，在一行用 series: 或 rank:（按值降序）后加空格分隔的 name value change bar span spark，分别是对象、选中值、较期初差、对比条、区间位置、小趋势。'+
  '如需看分化可写 ["gap | low","series: name spark value change"]，重在拐点可用 ["focus","turn"]。同一工作台根据每卡目的单独构图，避免复制示例。'+
+ '多条同单位时间序列可用 trace 同轴跟读，非时间对象可用 offset 任选参照看差额，bins 看区间分布，两个数值属性可用 scatter 逐点查验。'+
  '时间序列支持选日期，明细表支持切换数值列，普通类别数据只用当期元素。用户明确要看的图或表可让原图优先。'
+
+// Keep the model's choice local to the actual columns and task. Offering
+// an entire chart vocabulary for a single cross-section encourages duplicate
+// cards and makes it too easy to suggest a time series that does not exist.
+export function readingGuidance(views){
+ const id=views.length===1?views[0].publicData?.profile:''
+ const help={
+  'github-repositories':'按 Stars、Forks 或开放项切换。rank: name bar value context 按值排列并展示推送与许可，inspect 查看选中仓库、简介和原链接，scatter 看数值关系，offset 比参照差额。',
+  'usgs-earthquakes':'inspect 选中事件查看位置、时刻与原始链接，bins 点区间查看其中的记录，scatter 关联震级与深度。震级和深度可切换。只有一次窗口，不编造走势。',
+  'npm-downloads':'同一窗口的下载次数，offset 点选参照并看逐项精确差额，rank: name bar value 从高到低排列。单个包用 inspect。仅按要求选一种视角。',
+  'met-hourly':'trace 以一个光标查看同一时刻所有地点的气温、风速，turn 定位极值，pair 比较两地差值，heat 时序色阶。有效时刻可选，时间与单位随数据更新。'
+ }
+ if(Object.hasOwn(help,id)){
+  return '这是可编排的交互视图，已包含完整原表、来源和实际时点。按所需决策设计首屏，字段与链接无需另外做卡或预查。'+
+   'compose 选填，每行一个字符串，可用 | 并排两块，省略时按本次需求适配。'+help[id]
+ }
+ return views.some(v=>v.type==='chart'||v.type==='table'||v.type==='market')?compositionGuidance:''
+}
 
 export function cleanComposition(value) {
  if(!Array.isArray(value)||!value.length||value.length>4)return
@@ -27,12 +46,12 @@ export function cleanComposition(value) {
    const [kind,...fields]=col.split(/[:：,\s]+/u)
    if(!kind||used.has(kind))return
    if(['series','rank'].includes(kind)){
-    if(fields.some(f=>!['name','value','change','bar','span','spark'].includes(f))||
+    if(fields.some(f=>!['name','value','change','bar','span','spark','context'].includes(f))||
        new Set(fields).size!==fields.length)return
     if(!fields.includes('name'))fields.unshift('name')
     if(!fields.includes('value'))fields.push('value')
     row.push(kind+': '+fields.join(' '))
-   }else if(['lead','low','gap','shift','slope','heat','focus','turn','pair'].includes(kind)&&!fields.length)row.push(kind)
+   }else if(['lead','low','gap','shift','slope','heat','focus','turn','pair','trace','bins','scatter','inspect','offset'].includes(kind)&&!fields.length)row.push(kind)
    else return
    used.add(kind)
   }
@@ -41,11 +60,46 @@ export function cleanComposition(value) {
  return rows
 }
 
+// A source supplies the data shape. Choose a first reading from the
+// requested comparison or interaction, then let the reader rearrange it.
+function measurementReading(panel,text){
+ const profile=panel.publicData?.profile
+ const project=profile==='github-repositories',counts=profile==='npm-downloads'
+ const events=profile==='usgs-earthquakes',hourly=profile==='met-hourly'
+ if(!project&&!counts&&!events&&!hourly)return
+ const onlyTable=/(?:只[做要看用需]|仅[看需]|直接|先看|先给|优先)(?:一[张个份])?.{0,4}(?:原表|原数|表格|明细|清单)|(?:原表|表格|明细)优先/u.test(text)
+ const inspect=/哪[里个]|原文|原始事件|事件页|原仓库|原始记录|详情|推送|介绍|简介|许可证|位置|地点|何时|什么时候/u.test(text)
+ const histogram=/分布|直方图|分组计数/u.test(text)
+ const scatter=/散点|关系|关联|相关性/u.test(text)
+ const offsets=/差距|相差|比.{0,7}[多少高低]|差额|参照|基准|差值|差多少|差异/u.test(text)
+ const priority=/(?:优先|主要|先看|重点|首先|按|突出|聚焦|最关心|第一眼.{0,4}看)\s*(?:的是|看)?\s*(风速|深度|forks?|开放项|气温|温度|震级|stars?)/iu.exec(text)?.[1]
+ const metric=hourly?(/风速/u.test(priority||'')||!priority&&!/气温|温度/u.test(text)?1:0):
+  events?(/深度/u.test(priority||'')||!priority&&!/地震|震级/u.test(text)?1:0):
+  project?(/forks?/iu.test(priority||'')||!priority&&/forks?/iu.test(text)&&!/stars?|星标/iu.test(text)?1:priority==='开放项'?2:0):0
+ const authored=cleanComposition(panel.compose)
+ let rows=authored
+ if(!rows){
+  if(hourly){
+   rows=/极值|高点|低点|最高|最低|最冷|最热|最强/u.test(text)?['trace','turn']:
+    /热力图|色阶/u.test(text)?['heat']:['trace']
+  }else{
+   const reading=scatter?'scatter':histogram?'bins':offsets?'offset':'rank: name bar value'
+   if(panel.publicData.requests?.length===1&&!events)rows=['inspect']
+   else if(events&&inspect)rows=histogram||scatter?['inspect | '+reading]:['inspect','series: name value']
+   else if(project&&inspect)rows=[(reading==='rank: name bar value'?'rank: name bar value context':reading)+' | inspect']
+   else rows=[reading]
+  }
+ }
+ return {rows,first:onlyTable?'original':'composed',...(metric?{metric}:{})}
+}
+
 // Make choices about the question and the geometry independently. A request
 // for an actual chart/table stays on that view. Multiple cards with the same
 // data shape should earn their place by supporting different actions.
 export function panelComposition(panel,request,neighbors){
  const type=panel.type,variant=panel.artifact?.variant
+ const instrument=type==='market'&&measurementReading(panel,(panel.title??'')+' '+(request??''))
+ if(instrument)return instrument
  if(!['chart','table','market'].includes(type)||type==='market'&&variant!=='table'&&
     !['quotes-table','crypto-quotes'].includes(panel.publicData?.profile))return
  const profile=panel.publicData?.profile??''
@@ -66,6 +120,10 @@ export function panelComposition(panel,request,neighbors){
  let rows=interactivePair&&!explicit&&!paths?['pair']:authored
  if(!rows||same&&!interactivePair){
   if(table) {
+   if(/散点|直方图|(?:分组|区间|频数)分布|(?:切换|选择)参照/u.test(text)){
+    const key=/散点/u.test(text)?'scatter':/参照/u.test(text)?'offset':'bins'
+    return {rows:[key],first:explicit?'original':'composed'}
+   }
    if(!/比较|对比|排行|最大|最高|最低|谁|活跃|差异|涨跌|成交|动向|强弱/u.test(text))return
    rows=[/最低|最少/u.test(text)?'low':'lead','rank: name bar value']
   }else if(!temporal) {
@@ -85,6 +143,8 @@ export function panelComposition(panel,request,neighbors){
    rows=['gap','pair']
   }else if(/变化|增长|起[止点]|期末|增速|增幅|前后|对比|首末/u.test(title)){
    rows=['shift','slope']
+  }else if(/同(?:一)?时刻|同(?:一)?时间点|对齐.{0,4}(?:读数|查看)|同步(?:看|读|比较)|联动光标/u.test(text)){
+   rows=['trace']
   }else if(/走势|趋势|轨迹|历年|逐年|同比|近[一二三四五六\d]|变化|月度|年度/u.test(text)){
    rows=['series: name spark value change']
   }else return
@@ -105,7 +165,8 @@ export function composeOutput(output,reading){
   const model=JSON.parse(encoded)
   if(!model.data||!['table','market','chart'].includes(model.data.type)||
      model.data.type==='market'&&model.data.variant!=='table')return output
-  const updated=JSON.stringify({...model,reading:{rows,first:reading.first==='original'?'original':'composed'}})
+  const metric=Number.isInteger(reading.metric)&&reading.metric>0&&reading.metric<10?{metric:reading.metric}:{}
+  const updated=JSON.stringify({...model,reading:{rows,...metric,first:reading.first==='original'?'original':'composed'}})
   if(new TextEncoder().encode(updated).length>256000)return output
   const safe=updated.replace(/</gu,'\\u003c').replace(/\u2028/gu,'\\u2028').replace(/\u2029/gu,'\\u2029')
   const html=spec.html.replace(encoded,()=>safe)

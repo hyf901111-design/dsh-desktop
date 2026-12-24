@@ -4,7 +4,9 @@ import { buildResearchHtmlPreview } from '../packages/dsh-research-task-runtime/
 import { createPublicDataClient } from '../packages/dsh-research-task-runtime/public-data-client.js'
 import { preparePublicDataPanel } from '../packages/dsh-research-task-runtime/workbench-public-data.js'
 import { readTemplateModel } from '../packages/dsh-research-task-runtime/component-template-registry.js'
-import { compositionData, compositionStats } from '../packages/dsh-research-task-runtime/composition-data.js'
+import { compositionData, compositionStats, observationBins } from '../packages/dsh-research-task-runtime/composition-data.js'
+import { planningBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import { panelComposition } from '../packages/dsh-research-task-runtime/workbench-composition.js'
 
 // Deliberately opt in to actual provider calls. Never build an example with
 // placeholder values when the service or the browser is offline.
@@ -46,6 +48,122 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       }finally{await page.close()}
     }
   }
+
+  // Go through the production capability resolver, receipt validation and
+  // preview. These tests intentionally have no offline rows or stubs.
+  async function observation(text,title,inspect){
+    const [view]=planningBindings(text).views
+    expect(view?.type).toBe('market')
+    const panel={type:view.type,title,publicData:view.publicData}
+    const result=await preparePublicDataPanel({...panel,reading:panelComposition(panel,text)},client)
+    await verify(result,async(f,data,width)=>{
+      const host=f.locator('[data-reading-composition]')
+      const control=key=>host.locator('[data-key="'+key+'"]')
+      const view=async()=>JSON.parse(await host.getAttribute('data-workbench-chart-view'))
+      const original=await f.locator('#sherlock-template-data').textContent()
+      const check=async()=>{
+        expect(await f.locator('.market-table-wrap').isVisible()).toBe(false)
+        expect(await f.locator('.terminal-table-pagination:visible').count()).toBe(0)
+        expect(await host.locator('.instrument-time').textContent()).toBe(data.asOf)
+        expect(await host.locator('.analysis').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
+      }
+      await check()
+      await inspect({f,data,host,control,view,width})
+      const selected=await view()
+      await control('original').click()
+      expect(await f.locator('.market-table-wrap').isVisible()).toBe(true)
+      await host.evaluate((el,detail)=>el.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),selected)
+      expect(await view()).toEqual(selected)
+      expect(await f.locator('#sherlock-template-data').textContent()).toBe(original)
+      await check()
+    })
+  }
+
+  it('compares repositories and links the correct project after changing the plotted axes',async()=>{
+    await observation('用 GitHub 比较 k2-fsa/sherpa-onnx、ggml-org/whisper.cpp 和 FunAudioLLM/SenseVoice 的 star、fork、推送时间和许可证，点开原仓库，每天更新','项目维护情况',
+      async({data,control,host,view})=>{
+        expect(await host.locator('.row.with-context').count()).toBe(data.rows.length)
+        await control('measure').selectOption('1')
+        await control('row-rank-2').click()
+        expect((await view()).s).toBe(data.rows[2][data.exploration.identity])
+        expect(await host.locator('a[slot]').getAttribute('href')).toBe(data.rowLinks[2])
+        expect(await host.locator('.inspect .facts:last-of-type').textContent()).toContain(data.rows[2][4])
+        await control('edit').click()
+        await control('add-scatter').click()
+        await control('edit').click()
+        await control('scatter-measure').selectOption('1')
+        expect((await view()).x).toBe(data.exploration.fields[2].name)
+        expect(await host.locator('.plot-dot').count()).toBe(data.rows.length)
+        await control('scatter-0').focus()
+        await control('scatter-0').press('Enter')
+        expect(await host.locator('a[slot]').getAttribute('href')).toBe(data.rowLinks[0])
+      })
+  },65000)
+
+  it('compares all npm download counts with each real package chosen as the baseline',async()=>{
+    await observation('用 npm 对比 echarts、d3、vega-lite、plotly.js 近7天的下载次数，看差距，每天更新','下载量差额',
+      async({data,control,view})=>{
+        const counts=data.rows.map(r=>r[1])
+        expect((await view()).s).toBe(data.rows[counts.indexOf(Math.max(...counts))][0])
+        for(const [i,r]of data.rows.entries()){
+          await control('offset-'+i).click()
+          expect((await view()).s).toBe(r[0])
+          for(const [j,n]of counts.entries()){
+            expect(await control('offset-'+j).locator('.offset-change').textContent()).toBe(
+              i===j?'基准':(n>r[1]?'+':'')+(n-r[1]).toLocaleString('zh-CN'))
+          }
+        }
+      })
+  },65000)
+
+  it('browses occurrence bins with the exact USGS identifier and a link to that event',async()=>{
+    await observation('USGS 近24小时全球≥3级地震，最近50条。找最大事件并看震级与深度分布，点开原始事件页，每30分钟更新。','地震事件审阅',
+      async({data,control,view,host})=>{
+        const identity=data.exploration.identity
+        const winner=data.rows.reduce((a,b)=>a[1]>=b[1]?a:b)
+        expect((await view()).s).toBe(winner[identity])
+        for(const [index,d] of compositionData(data).entries()){
+          const old=await view()
+          await control('measure').selectOption(String(index))
+          expect((await view()).s).toBe(old.s)
+          const {people,ranked}=compositionStats(d,0)
+          const bins=observationBins(people)
+          expect(bins.flatMap(b=>b.items).sort((a,b)=>a-b)).toEqual(ranked.map(r=>r.i).sort((a,b)=>a-b))
+          for(const [j,bin] of bins.entries()){
+            const hit=control('frequency-'+j)
+            expect(Number(await hit.locator('strong').textContent())).toBe(bin.items.length)
+            if(!bin.items.length)continue
+            await hit.click()
+            const current=await view()
+            const chosen=data.rows.findIndex(r=>r[identity]===current.s)
+            expect(bin.items).toContain(chosen)
+            expect(await host.locator('a[slot]').getAttribute('href')).toBe(data.rowLinks[chosen])
+          }
+        }
+      })
+  },65000)
+
+  it('reads actual MET forecasts along one time cursor with synchronized values',async()=>{
+    await observation('用 MET Norway 比较广州(23.1291,113.2644)和深圳(22.5431,114.0579)未来24小时气温和风速，北京时间，每小时更新','两地通勤预报',
+      async({data,control,view,host})=>{
+        expect(await control('date').inputValue()).toBe('0')
+        expect(await host.locator('.field svg path').count()).toBe(data.exploration.labels.length)
+        await control('next').click()
+        await control('measure').selectOption('1')
+        await control('trace-1').click()
+        await control('trace-reader').press('ArrowRight')
+        expect(await view()).toMatchObject({s:'深圳',m:'风速',t:data.rows[2][0]})
+        for(const j of [2,13,data.rows.length-1]){
+          await control('date').selectOption(String(j))
+          expect((await view()).t).toBe(data.rows[j][0])
+          for(const [i,v]of data.rows[j].slice(1).entries()){
+            expect(await control('trace-'+Math.floor(i/2)).locator(':scope > *').nth(i%2+1).textContent()).toBe(v.toLocaleString('zh-CN'))
+          }
+        }
+        await control('latest').click()
+        expect(await control('date').inputValue()).toBe('0')
+      })
+  },65000)
 
   it('browses a publication archive by month, author and DOI without rewriting the source links',async()=>{
     const params={issn:'0885-2308',year:2024,limit:16}

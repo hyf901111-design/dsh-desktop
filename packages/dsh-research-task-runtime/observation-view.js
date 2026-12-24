@@ -1,0 +1,408 @@
+export const observationStyle=`
+.inspection,.record-heading,.stepper,.offset-head,.frequency-title,.bin-choice,.scatter-caption,.x-measure,.instrument-time{
+ display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px
+}
+.instrument-time{font-size:12px;color:var(--muted);margin:-4px 0 1px;overflow-wrap:anywhere}
+.record-heading,.offset-head,.frequency-title,.scatter-caption{justify-content:space-between}
+.inspect-slot,.bins-slot{flex-basis:min(246px,100%)}
+.offset-slot,.trace-slot,.scatter-slot{flex:2 1 min(320px,100%)}
+.observations{display:grid;gap:9px;font-variant-numeric:tabular-nums}
+.observations strong,.observations b{font-weight:600}
+.observations .stepper{gap:2px;flex-wrap:nowrap}
+.stepper select{width:0;flex:1;max-width:none;font-weight:450;font-size:12px}
+.stepper .square{font-size:18px}
+.record-heading{font-size:15px;line-height:1.35}
+.record-heading strong{flex:1 1 130px}
+::slotted(a){font-size:12px;white-space:nowrap;text-underline-offset:3px}
+.facts{display:flex;flex-wrap:wrap;gap:7px 15px;margin:0}
+.facts>div{flex:1 1 max-content}
+.facts dt,.facts dd{padding:0;margin:0;overflow-wrap:anywhere}
+.facts dd{font-weight:480}
+.facts.measures{font-size:14px;gap:4px 14px}
+.facts.measures>div{flex:0 1 auto}
+.measures .hint{display:block}
+.measures b{font-size:18px;line-height:1.35;letter-spacing:-.02em}
+.measures .picked{order:-1;color:var(--primary)}
+.measures .unit{font-size:12px}
+.high-tag{color:var(--primary);margin-left:5px;font-size:11px}
+.description{font-size:13px;line-height:1.55;overflow-wrap:anywhere;max-height:9.3em;overflow:auto;scrollbar-width:thin}
+.jump{margin-right:auto}
+.offset-list{grid-template-columns:minmax(74px,1fr) minmax(75px,auto) minmax(80px,1.65fr) minmax(80px,auto)}
+.offset-head select{margin-right:auto}
+.offset-row{grid-column:1/-1;display:grid;grid-template-columns:subgrid;align-items:center;border-radius:0;
+ border-bottom:1px solid var(--rule);padding:10px 5px;min-height:47px;gap:0 12px}
+.offset-change,.offset-value{text-align:right}
+.offset-row[aria-pressed=true] .offset-change{color:var(--primary)}
+.offset-row .offset-change{font-size:12px;font-weight:480}
+.offset-name{overflow-wrap:anywhere}
+.offset-rail{position:relative;height:2px;background:var(--rule);margin:0 6px}
+.offset-rail>i{position:absolute;top:50%;translate:0 -50%;display:block}
+.offset-base{height:18px;border-inline-start:1px dashed var(--muted)}
+.offset-line{height:3px;background:var(--primary);opacity:.67}
+.offset-point{width:10px;height:10px;background:var(--primary);border-radius:50%;margin-left:-5px;z-index:1;border:1px solid var(--paper)}
+.offset-row[aria-pressed=true] .offset-point{background:var(--paper);border:2px solid var(--primary);width:12px;height:12px;margin-left:-6px}
+@container (max-width:420px){
+ .offset-list{display:grid;grid-template-columns:minmax(70px,1fr) minmax(68px,auto) minmax(59px,auto)}
+ .offset-row{row-gap:10px;padding-block:8px 12px;column-gap:6px}
+ .offset-row:not([aria-pressed=true]) .offset-rail{grid-column:1/-1;grid-row:2}
+ .offset-row[aria-pressed=true]{padding-block:10px}
+ .offset-row[aria-pressed=true] .offset-rail{display:none}
+ .offset-head select{max-width:60%}
+}
+.frequencies{display:grid;grid-template-columns:minmax(65px,auto) minmax(48px,1fr) minmax(18px,auto)}
+.frequency{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;
+ gap:9px;padding:7px 5px;border-radius:4px;font-size:12px}
+.frequency strong{text-align:right;font-size:13px}
+.meter{height:10px;background:var(--soft);border-radius:2px;overflow:hidden}
+.meter i{display:block;background:var(--ink);height:100%;opacity:.66;border-radius:2px}
+.frequency[aria-pressed=true] .meter i{opacity:1}
+.frequency[aria-pressed=true] span{font-weight:600}
+.frequency:disabled{opacity:.72}
+.bin-choice{font-size:12px;min-height:25px}
+.bin-choice strong{margin-left:auto}
+.plot-area{display:grid;grid-template-columns:fit-content(26%) 1fr;gap:0 11px;margin:8px 11px 4px 0}
+.plot-axis,.x-axis{display:flex;font-size:11px;color:var(--muted);justify-content:space-between;gap:5px}
+.plot-axis{text-align:right;flex-direction:column;line-height:16px;margin:-8px 0}
+.x-axis{margin-top:10px}
+.x-axis span{white-space:nowrap}
+@container (max-width:406px){.x-axis .center-tick{display:none}}
+.field{height:clamp(116px,22cqi,173px);position:relative;isolation:isolate}
+.field>svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.h-line{position:absolute;left:0;right:0;top:0;border-top:1px solid var(--rule);pointer-events:none}
+.h-line:nth-child(2){border-top-style:dashed}
+.scatter .field{height:clamp(135px,26cqi,192px)}
+.plot-dot{position:absolute;width:17px;height:17px;padding:0;transform:translate(-50%,-50%);border-radius:50%}
+.plot-dot:before{content:'';position:absolute;inset:4px;border-radius:inherit;background:var(--ink);opacity:.62}
+.plot-dot[aria-pressed=true]{background:var(--paper);border:1px solid var(--ink);z-index:1}
+.plot-dot[aria-pressed=true]:before,.plot-dot:hover:before{opacity:1;inset:3px}
+.x-measure{justify-content:center;font-size:12px}
+.trace-cursor,.trace-hover{position:absolute;height:100%;top:0;width:1px;pointer-events:none;left:0;border-left:1px solid var(--muted)}
+.trace-dot{position:absolute;left:-.5px;width:9px;height:9px;border-radius:50%;background:var(--plot-color);border:1.5px solid var(--paper);transform:translate(-50%,-50%)}
+.trace-dot.isolated{width:6px;height:6px}
+.trace-dot.current{width:11px;height:11px;z-index:1}
+.trace-reader{position:absolute;inset:-7px 0;cursor:crosshair;z-index:2;touch-action:pan-y}
+.trace-hover{border-inline-start:1px dashed var(--muted)}
+.preview{white-space:pre-line;overflow-wrap:anywhere;position:absolute;z-index:4;color:var(--sherlock-text);
+ width:max-content;max-width:62%;padding:6px 8px;pointer-events:none;font-size:12px;line-height:1.5;
+ border:1px solid var(--rule);background:var(--paper);box-shadow:0 2px 6px #0001;border-radius:6px}
+.trace-grid{display:grid;grid-template-columns:minmax(0,1.6fr) repeat(var(--measures),minmax(0,1fr))}
+.reading-label{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;padding:6px 7px;gap:6px}
+div.reading-label{color:var(--sherlock-text);font-size:12px;border-bottom:1px solid var(--rule);padding-block:2px 6px}
+.reading-label>:not(:first-child){text-align:right}
+.series-label{display:flex;align-items:center;gap:7px}
+.series-label svg{flex:none}
+.row .context{grid-column:1/-1;flex:1 0 100%;text-align:left;order:5;font-size:12px;margin-top:3px;color:var(--muted)}
+.row.with-context{padding-block:8px}
+@container (max-width:289px){
+ .measures b{font-size:16px}.frequency{gap:4px}
+ .offset-head{gap:4px}
+ .offset-list{grid-template-columns:1fr auto}.offset-row{grid-template-columns:subgrid}
+ .offset-name{grid-column:1/-1}.offset-value{text-align:left}
+ .offset-row:not([aria-pressed=true]) .offset-rail{grid-row:3}
+ .description{font-size:12px}
+}
+`
+
+// Trusted rendering code, also serialized into the isolated preview. All
+// views consume the same selection. Controls only address retained records,
+// measures and ticks. No requests, selectors or links come from a recipe.
+export function drawObservation(p,part,ctx){
+ const {node,el,btn,named,pick,vec,fmt,withUnit,pigment,scale,choose,navigate,
+  d,s,measures,active,person,current,data,bins,axis,setAxis,hasInspect}=ctx
+ const finite=Number.isFinite
+ const value=(r,m)=>m.series[r]?.values[current]
+ const units=m=>m.name+(m.unit?' · '+m.unit:'')
+ const label=(r,m)=>withUnit(value(r,m),m.unit)
+ const who=s.people[person]
+ const order=s.ranked
+ const group=el(p,'div','observations '+part)
+ const context=d.record
+ const event=context?.eventTime!==undefined
+ const name=i=>d.series[i].name
+ const title=i=>name(i)+(event?' · '+data.rows[i][context.eventTime]:'')
+ const set=(i,j=current)=>choose(i,j)
+ const inspect=(i,keys)=>{
+  const list=el(group,'dl','facts')
+  for(const k of keys){
+   const part=el(list,'div')
+   el(part,'dt','hint',data.columns[k])
+   el(part,'dd','',data.rows[i][k]??'—')
+  }
+ }
+ const chooseRecord=(slot,entries,index,action,key='select-record')=>{
+  const bar=el(slot,'div','stepper')
+  const n=entries.length
+  const go=k=>{if(k>=0&&k<n)action(entries[k])}
+  if(n===1){el(bar,'strong','',title(entries[0]));return}
+  named(btn(bar,'square','‹',()=>go(index-1),key+'-prev'),'上一项').disabled=index<=0
+  pick(bar,entries.map(title),index,'查看记录',go,key)
+  named(btn(bar,'square','›',()=>go(index+1),key+'-next'),'下一项').disabled=index>=n-1
+ }
+ if(part==='inspect'){
+  const indices=s.people.map(r=>r.i)
+  if(indices.length>1){
+   chooseRecord(group,indices,person,i=>set(i))
+  }
+  const titleRow=el(group,'div','record-heading')
+  el(titleRow,'strong','',name(person))
+  // A slotted anchor is a light-DOM element. The host's existing handler
+  // checks the trusted click, scheme, credentials and allowed destinations.
+  const href=data.rowLinks?.[person]
+  if(context?.link&&typeof href==='string'){
+   const src=[...document.querySelectorAll('.market-table-wrap tbody td:first-child a[href]')]
+    .find(a=>a.getAttribute('href')===href)
+   if(src){
+    const a=src.cloneNode(false)
+    a.textContent=context.link+' ↗'
+    a.slot='source-link'
+    a.setAttribute('aria-label','打开'+name(person)+'的'+context.link)
+    node.append(a)
+    el(titleRow,'slot').name='source-link'
+   }
+  }
+  const facts=el(group,'div','facts measures')
+  for(const [idx,m] of measures.entries()){
+   const box=el(facts,'div')
+   const here=idx===active
+   if(here)box.className='picked'
+   const top=el(box,'span','hint',m.name||'数值')
+   const v=value(person,m)
+   if(here&&order.length>1&&v===order[0].level){
+    el(top,'span','high-tag',order[1].level===v?'并列最高':'最高')
+   }
+   el(box,'b','',fmt(v))
+   if(m.unit)el(box,'span','unit',m.unit)
+  }
+  if(context?.detail?.length)inspect(person,context.detail)
+  if(context?.description!==undefined){
+   const intro=data.rows[person][context.description]
+   if(intro)el(group,'div','description',intro)
+  }
+  if(order.length>1&&order[0].i!==person){
+   btn(group,'link jump','定位'+(d.name||'数值')+'最高项',()=>set(order[0].i),'highest')
+  }
+  return
+ }
+
+ if(part==='offset'){
+  const ref=finite(who.level)?who:order[0]
+  if(!ref){el(group,'span','hint','本期没有可比较的数值');return}
+  const head=el(group,'div','offset-head')
+  el(head,'span','hint','参照')
+  pick(head,order.map(r=>r.name),order.indexOf(ref),'参照对象',i=>set(order[i].i),'against')
+  el(head,'span','hint','差额'+(s.differenceUnit?'（'+s.differenceUnit+'）':''))
+  const start=scale(ref.level,s.min,s.max)*100
+  const list=el(group,'div','offset-list record-list')
+  for(const r of [...order,...s.people.filter(r=>!finite(r.level))]){
+   const same=ref===r,has=finite(r.level)
+   const delta=has&&finite(r.level-ref.level)?r.level-ref.level:null
+   const b=btn(list,'offset-row','',()=>set(r.i),'offset-'+r.i)
+   b.disabled=!has
+   b.setAttribute('aria-pressed',String(same))
+   named(b,title(r.i)+'，'+withUnit(r.level,s.unit)+'，'+(same?'当前参照':'比'+ref.name+' '+withUnit(delta,s.differenceUnit,true)+'，设为参照'))
+   el(b,'strong','offset-name',r.name)
+   el(b,'b','offset-value',fmt(r.level))
+   const rail=el(b,'span','offset-rail')
+   if(has){
+    const end=scale(r.level,s.min,s.max)*100
+    const line=el(rail,'i','offset-line')
+    line.style.left=Math.min(start,end)+'%'
+    line.style.width=Math.abs(start-end)+'%'
+    const point=el(rail,'i','offset-point')
+    point.style.left=end+'%'
+    el(rail,'i','offset-base').style.left=start+'%'
+   }
+   el(b,'span','offset-change',same?'基准':fmt(delta,true))
+  }
+  return
+ }
+ if(part==='bins'){
+  const results=bins(s.people)
+  const head=el(group,'div','frequency-title')
+  el(head,'strong','',(d.name||'数值')+'分布'+(s.unit?'（'+s.unit+'）':''))
+  el(head,'span','hint',order.length+' 条'+(s.people.length>order.length?' · 另有 '+(s.people.length-order.length)+' 条缺测':''))
+  if(!results.length){el(group,'div','hint','本期可用数值不足以划分区间');return}
+  const max=Math.max(...results.map(r=>r.items.length))
+  const list=el(group,'div','frequencies')
+  for(const [i,{from,to,items}]of results.entries()){
+   const index=items.indexOf(person),n=items.length,next=items[(index+1)%n]
+   const exact=n=>Number(n).toLocaleString('zh-CN',{maximumSignificantDigits:14})
+   const range=from===to?exact(from):exact(from)+' – <'+exact(to)
+   const hit=btn(list,'frequency','',()=>set(next),'frequency-'+i)
+   hit.disabled=!n
+   hit.setAttribute('aria-pressed',String(index>=0))
+   named(hit,(from===to?exact(from):'从 '+exact(from)+' 到小于 '+exact(to))+'，'+n+' 条'+(n?'，查看'+title(next):''))
+   el(hit,'span','',range)
+   const key=el(hit,'span','meter')
+   el(key,'i').style.width=(100*n/max)+'%'
+   el(hit,'strong','',n)
+  }
+  const within=results.find(r=>r.items.includes(person))?.items
+  if(within?.length){
+   const cursor=within.indexOf(person)
+   const selected=el(group,'div','bin-choice')
+   el(selected,'span','hint','区间内 '+(cursor+1)+' / '+within.length)
+   if(within.length>1){
+    btn(selected,'link','下一条',()=>set(within[(cursor+1)%within.length]),'bin-next')
+   }
+   if(!hasInspect)el(selected,'strong','',who.name+' · '+withUnit(who.level,s.unit))
+  }
+  return
+ }
+ // The plot scales inside the container. Axis text is in the DOM, not a
+ // stretched SVG. Only marks and paths occupy the normalized plot area.
+ const box=(top,bottom,mid)=>{
+  const body=el(group,'div','plot-area')
+  const gutter=el(body,'div','plot-axis')
+  for(const str of [top,mid,bottom])el(gutter,'span','',str)
+  const chart=el(body,'div','field')
+  for(let j=0;j<3;j++)el(chart,'i','h-line').style.top=(j*50)+'%'
+  el(body,'span')
+  const axis=el(body,'div','x-axis')
+  const info=el(chart,'span','preview')
+  info.hidden=true
+  const tip=(msg,x,y)=>{
+   info.style.left=Math.min(.68,Math.max(0,x))*100+'%'
+   info.style.top=y>.54?'5px':'auto'
+   info.style.bottom=y>.54?'auto':'5px'
+   info.style.transform='translateX('+(x>.68?'-53%':x>.32?'-32%':'0%')+')'
+   info.textContent=msg
+   info.hidden=false
+  }
+  const hide=()=>{info.hidden=true}
+  chart.addEventListener('pointerleave',hide)
+  return {chart,axis,tip,hide}
+ }
+ const domain=values=>{
+  const low=Math.min(...values),high=Math.max(...values)
+  const range=high-low
+  if(!finite(range))return
+  if(!range){
+   const half=Math.max(Math.abs(low)*.05,1)
+   return [low-half,high+half]
+  }
+  return [low,high]
+ }
+ const tick=n=>n.toLocaleString('zh-CN',Math.abs(n)>=1e6?{notation:'compact',maximumFractionDigits:2}:{maximumSignificantDigits:6})
+ if(part==='scatter'){
+  const x=measures[axis],y=d
+  const points=s.people.filter(r=>finite(r.level)&&finite(value(r.i,x)))
+  const head=el(group,'div','scatter-caption')
+  el(head,'strong','',units(d))
+  el(head,'span','hint',points.length+' / '+s.people.length+' 条可对照')
+  if(!points.length){el(group,'span','hint','两个指标没有共同的有效记录');return}
+  const horizontal=domain(points.map(r=>value(r.i,x)))
+  const vertical=domain(points.map(r=>r.level))
+  if(!horizontal||!vertical)return
+  const [xl,xh]=horizontal,[yl,yh]=vertical
+  const {chart,axis:bottom,tip,hide}=box(tick(yh),tick(yl),tick(yl+(yh-yl)/2))
+  chart.setAttribute('role','group')
+  chart.setAttribute('aria-label',units(d)+'与'+units(x)+'关系')
+  for(const str of [tick(xl),tick(xl+(xh-xl)/2),tick(xh)])el(bottom,'span','',str)
+  for(const r of points){
+   const i=r.i,xx=scale(value(i,x),xl,xh),yy=1-scale(r.level,yl,yh)
+   const caption=title(i)+' · '+d.name+' '+label(i,d)+' · '+x.name+' '+label(i,x)
+   const point=btn(chart,'plot-dot','',()=>set(i),'scatter-'+i)
+   point.setAttribute('aria-label',caption)
+   point.setAttribute('aria-pressed',String(i===person))
+   point.style.left=(xx*100)+'%'
+   point.style.top=(yy*100)+'%'
+   point.addEventListener('pointerenter',()=>tip(caption,xx,yy))
+   point.addEventListener('pointerleave',hide)
+   point.addEventListener('focusin',()=>{if(point.matches(':focus-visible'))tip(caption,xx,yy)})
+   point.addEventListener('blur',hide)
+  }
+  const bottomBar=el(group,'div','x-measure')
+  el(bottomBar,'span','hint','横轴')
+  if(measures.length>2){
+   const choices=measures.filter(m=>m!==d)
+   pick(bottomBar,choices.map(units),choices.indexOf(x),'横轴指标',j=>setAxis(measures.indexOf(choices[j])),'scatter-measure')
+  }else el(bottomBar,'span','',units(x))
+  if(!hasInspect){
+   chooseRecord(group,s.people.map(r=>r.i),person,i=>set(i),'point-record')
+   el(group,'strong','point-details',name(person)+' · '+label(person,d)+' / '+label(person,x))
+  }else if(!finite(value(person,x))||!finite(who.level))el(group,'span','hint','选中项缺测，未绘制该点')
+  return
+ }
+
+ if(part!=='trace')return
+ const cap=domain(d.series.flatMap(r=>r.values).filter(finite))
+ if(!cap)return
+ const [lo,hi]=cap
+ const total=d.ticks.length,last=total-1,horizontal=i=>i/last,vertical=v=>1-scale(v,lo,hi)
+ const paint=i=>pigment(i)
+ const style=i=>['','7 3','3 3','9 2 2 2','6 3 2 3','2 2','8 5','4 2'][i%8]
+ const {chart,axis:bottom,tip,hide}=box(tick(hi),tick(lo),tick(lo+(hi-lo)/2))
+ const stamp=j=>d.clock?d.ticks[j].slice(5):d.ticks[j]
+ const axisTick=(j,cls='')=>el(bottom,'span',cls,stamp(j))
+ axisTick(0);axisTick(Math.floor(last/2),'center-tick');axisTick(last)
+ const tracks=vec(chart,'svg',{viewBox:'0 0 1000 200',preserveAspectRatio:'none','aria-hidden':true})
+ const x=i=>1000*horizontal(i),y=v=>200*vertical(v)
+ for(const row of [...s.people].sort((a,b)=>Number(a.i===person)-Number(b.i===person))){
+  const color=paint(row.i),selected=person===row.i
+  let path=''
+  for(const [j,v] of row.values.entries()){
+   if(!finite(v))continue
+   const linked=finite(row.values[j-1])
+   path+=(linked?'L':'M')+x(j)+','+y(v)
+   if(!linked&&!finite(row.values[j+1])){
+    const dot=el(chart,'span','trace-dot isolated')
+    dot.style.cssText='left:'+horizontal(j)*100+'%;top:'+vertical(v)*100+'%;--plot-color:'+color
+   }
+  }
+  if(path)vec(tracks,'path',{d:path,'vector-effect':'non-scaling-stroke',stroke:color,fill:'none',
+   'stroke-linecap':'round','stroke-linejoin':'round','stroke-width':selected?2.5:1.9,'stroke-dasharray':style(row.i)||'none',opacity:selected?1:.85})
+ }
+ const strip=el(chart,'div','trace-cursor')
+ strip.style.left=horizontal(current)*100+'%'
+ for(const r of s.people)if(finite(r.level)){
+  const pin=el(strip,'span','trace-dot'+(r.i===person?' current':''))
+  pin.style.setProperty('--plot-color',paint(r.i))
+  pin.style.top=vertical(r.level)*100+'%'
+ }
+ const reader=el(chart,'div','trace-reader')
+ reader.setAttribute('role','slider')
+ reader.setAttribute('aria-label',(d.name||'走势')+'，方向键选择时刻')
+ reader.setAttribute('aria-valuemin','1')
+ reader.setAttribute('aria-valuemax',String(total))
+ reader.setAttribute('aria-valuenow',String(current+1))
+ reader.setAttribute('aria-valuetext',d.ticks[current]+' '+s.people.map(r=>r.name+' '+withUnit(r.level,d.unit)).join('，'))
+ reader.tabIndex=0
+ reader.dataset.key='trace-reader'
+ const locate=e=>{
+  const {left,width}=reader.getBoundingClientRect()
+  return Math.max(0,Math.min(last,Math.round((e.clientX-left)*last/width)))
+ }
+ const hover=el(chart,'i','trace-hover')
+ hover.hidden=true
+ reader.addEventListener('pointermove',e=>{
+  const j=locate(e),x=horizontal(j)
+  if(current===j){hover.hidden=true;hide();return}
+  const msg=[stamp(j),...s.people.map(r=>r.name+' '+withUnit(r.values[j],s.unit))]
+  hover.hidden=false
+  hover.style.left=x*100+'%'
+  tip(msg.join('\n'),x,.5)
+ })
+ reader.addEventListener('pointerleave',()=>{hover.hidden=true;hide()})
+ reader.addEventListener('click',e=>{if(e.detail)set(person,locate(e))})
+ reader.addEventListener('keydown',navigate)
+ const readout=el(group,'div','trace-labels')
+ const table=el(readout,'div','trace-grid')
+ const columns=d.clock?measures:[d]
+ table.style.setProperty('--measures',String(columns.length))
+ if(d.clock){
+  const top=el(table,'div','reading-label')
+  el(top,'span','hint',s.at.slice(11)+' · '+d.zone)
+  for(const m of columns)el(top,'span',m===d?'':'hint',units(m))
+ }
+ for(const r of s.people){
+  const row=btn(table,'reading-label','',()=>set(r.i),'trace-'+r.i)
+  row.setAttribute('aria-pressed',String(r.i===person))
+  row.addEventListener('keydown',navigate)
+  const item=el(row,'span','series-label')
+  const swatch=vec(item,'svg',{width:18,height:12,viewBox:'0 0 18 12','aria-hidden':true})
+  vec(swatch,'path',{d:'M0 6H18',stroke:paint(r.i),'stroke-width':2.5,'stroke-dasharray':style(r.i)||'none'})
+  el(item,'span','',r.name)
+  for(const m of columns)el(row,m===d?'b':'span','',d.clock?fmt(value(r.i,m)):label(r.i,m))
+ }
+}
