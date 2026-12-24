@@ -19,7 +19,7 @@ import { preservesOtherFields } from './workspace-fields'
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
 import type { ClientInterface, InterfaceCommand } from './client-interface'
-import { pairedListTerms } from './interface-search'
+import { pairedListTerms, repeatedLookup } from './interface-search'
 import { disputedTabSearch, namedTabSearch, publicTabPair } from './choice-sequence'
 import { confirmChoiceFirst, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, localPair, matchingDecision, pageReview, repeatedDecision, samePageRequest, type FixedNavigation } from './choice-confirmation'
 import { fixedSearchReset, visibleListSwitch } from './interface-form'
@@ -680,12 +680,15 @@ export class CommandController {
       if(this.clientUI&&preferClient&&!lateRead&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
           (paired||this.admitsUI(local,mode)||spoken&&this.admitsUI(spoken,mode))){
             const read = !guiding && !pointing && spoken && pairedInspection(spoken, local, mode)
+            const lookup = !guiding && !pointing && spoken && (mode === 'integrations' || mode === 'scheduled') &&
+              observed && sameBinding(observed.binding,binding) && !interfaceVeto(local) && !interfaceVeto(spoken) &&
+              repeatedLookup(local,spoken)
             if (
               !spoken ||
               !this.execution.clientFocused?.() ||
               (observed && !sameBinding(observed.binding,binding) && !following && (rail || fixedChoice(local))) ||
-              !this.admitsUI(paired || local, mode, true) ||
-              !this.admitsUI(paired || read || spoken, mode, true)
+              (!lookup && (!this.admitsUI(paired || local, mode, true) ||
+                !this.admitsUI(paired || read || spoken, mode, true)))
             ) {
               this.failureRevision++
               this.clientUI.unconfirmedList?.(local,binding)

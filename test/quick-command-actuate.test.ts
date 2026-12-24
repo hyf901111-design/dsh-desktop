@@ -1146,6 +1146,33 @@ it('limits a bare lookup to a literal title in the active list and keeps questio
   } finally {await page.close()}
 })
 
+it('accepts a disputed repeat prefix only with literal 再 and one visible whole term in the current filter',async()=>{
+  const {page,run,probe,navigate,state}=await fixture('integrations')
+  const search=page.locator('.ig-search input[name=query]')
+  try {
+    for (const [a,b] of [
+      ['在查一下日历','在查一下日历'],['我在查一下日历','再查一下日历'],
+      ['在查一下日历','再查一下日力'],['在查一下日历吗','再查一下日历'],
+      ['在查一下日历然后安装','再查一下日历然后安装'],['在查一下历桥','再查一下历桥'],
+      ['在查一下图书馆','再查一下图书馆'],['在查一下日历的权限','再查一下日历的权限'],
+      ['在查一下日历','再查一下日历，不过算了'],
+    ] as const) {
+      await run(a,b).catch(()=>{})
+      expect(await search.inputValue(),a).toBe('')
+    }
+    await run('在查一下日历。','再查一下日历')
+    expect(await search.inputValue()).toBe('日历')
+    await run('在查一下地图','再查一下地图').catch(()=>{})
+    expect(await search.inputValue()).toBe('日历')
+    await run('清空搜索框')
+    await run('再查一下会议记录','在查一下会议记录')
+    expect(await search.inputValue()).toBe('会议记录')
+    expect((await probe({})).selected?.category).toBe('plugins')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
 it('grounds short lookups in one whole word on the selected tool tab without editing other tabs',async()=>{
   const {page,run,probe,navigate,state}=await fixture('integrations')
   const input=page.locator('.ig-search input[name=query]')

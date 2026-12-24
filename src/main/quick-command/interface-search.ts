@@ -197,6 +197,19 @@ function lookupWords(words: string) {
   return { term, prefix: hit[1]!.replace(/[，,]/gu,''), verb: hit[3]!, scope }
 }
 
+// 在查… alone can be a description. Require a literal 再 from the
+// other reader, with the complete lookup verb and object unchanged.
+// Admission never supplies a query. checkedLookup grounds both readings
+// in one whole word in the mounted, already narrowed list.
+export function repeatedLookup(a: string, b: string) {
+  if (a.length > 28 || b.length > 28 || !/^[在再]查一下/u.test(a) || !/^[在再]查一下/u.test(b) || a[0] === b[0]) return
+  const plain = a.startsWith('再') ? a : b
+  const noisy = a.startsWith('在') ? a : b
+  const query = lookupWords(plain.replace(/[。!！]$/u,''))
+  if (query?.verb === '查一下' && query.prefix === '再' &&
+      noisy.replace(/[。!！]$/u,'') === '在查一下' + query.term) return query.term
+}
+
 const wordBreaks = new Intl.Segmenter('zh-Hans', { granularity: 'word' })
 function scopedTerm(view: InterfaceSnapshot, prefix: string, term: string) {
   const group = view.groups?.results
@@ -239,6 +252,11 @@ function precedingTerm(raw: string) {
 }
 
 function checkedLookup(a: string, b: string | undefined, view: InterfaceSnapshot): InterfaceChange[] | undefined {
+  const repeat = b && repeatedLookup(a,b)
+  if (repeat) {
+    if (!view.fields.search || !scopedTerm(view, '再', repeat)) throw Error(invalid)
+    return [{field:'search',value:repeat}]
+  }
   const front = precedingTerm(a), witness = b && precedingTerm(b)
   if (front || witness) {
     if (!front || !witness || front.key !== witness.key || front.term !== witness.term ||
