@@ -77,6 +77,30 @@ ChoiceAudio.prototype.observe = function (source, text) {
   return result
 }
 const proto = CommandVoice.prototype
+const partial = proto.partial,
+  frame = proto.frame
+// The UI can show a hosted preview while a different native partial
+// arrives. Retain the latter separately, including during a local hold.
+proto.partial = function (...args) {
+  event('device.prefix', args[0])
+  return partial.apply(this, args)
+}
+const pauses = new WeakMap<CommandVoice, number>()
+proto.frame = function (...args) {
+  const state = this as any
+  const prior = pauses.get(this)
+  const sample = args[2]
+  if (sample !== prior) {
+    if (sample === undefined) pauses.delete(this)
+    else pauses.set(this, sample)
+    event('audio.quiet', sample ?? null)
+  }
+  const early = !!state.choice?.early
+  const result = frame.apply(this, args)
+  if (!!state.choice?.early !== early) event('choice.precompute', !!state.choice?.early)
+  if (args[1]) pauses.delete(this)
+  return result
+}
 const review = proto.review,
   detach = proto.detach
 proto.review = function (...args) {
@@ -92,6 +116,7 @@ proto.detach = function (...args) {
     local: c.choice?.local,
     retry: c.choice?.retry,
     pending: !!c.choice?.pendingLabel,
+    precomputed: !!c.choice?.early,
     remote: c.choice?.remote,
     held: c.held,
     proof: !!c.proof,
@@ -311,7 +336,7 @@ async function begin() {
         )
         const decode = reader.decode.bind(reader)
         reader.decode = async (pcm, signal) => {
-          event('asr.start')
+          event('asr.start', { samples: pcm.byteLength / 2 })
           const r = await decode(pcm, signal)
           event('asr.end', r)
           return r
@@ -606,6 +631,7 @@ async function batch(product: string, tag: string, round: string, from: number, 
         deck,
         geometry: layout,
         sceneVersion: 2,
+        traceVersion: 1,
         initial,
         final,
         events,
