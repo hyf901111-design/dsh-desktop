@@ -38,7 +38,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         await f.locator('html[data-workbench-style="'+theme+'"]').waitFor({state:'attached'})
         const fits=()=>f.locator('body').evaluate(body=>body.scrollWidth<=innerWidth+1)
         expect(await fits()).toBe(true)
-        await check(f,data)
+        await check(f,data,width)
         expect(await fits()).toBe(true)
         expect(errors).toEqual([])
       }finally{await page.close()}
@@ -69,6 +69,48 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       expect(await f.locator('.chart-readout-category').textContent()).toBe(data.labels[i])
       await f.getByRole('button',{name:'矩阵',exact:true}).click()
       expect(await selection.getAttribute('id')).toBe('comparison-'+i+'-1')
+    })
+  },60000)
+
+  it('keeps selected quotes readable while scrolling columns, sorting and filtering a live table',async()=>{
+    const pairs=['XBTUSD','ETHUSD','SOLUSD','XRPUSD','XDGUSD']
+    const result=await preparePublicDataPanel({type:'market',title:'即时报价',
+      publicData:{profile:'crypto-quotes',requests:[{source:'kraken-ticker',parameters_json:JSON.stringify({pairs})}]}},client)
+    await verify(result,async(f,data,width)=>{
+      const pane=f.locator('.market-table-wrap')
+      const rows=pane.locator('tbody tr')
+      const row=pane.locator('tbody tr[aria-selected=true]')
+      const disclosure=f.locator('details[data-row-reader]')
+      const key=disclosure.locator('.table-reading-key')
+      const check=async()=>{
+        const values=await row.locator('td').allTextContents()
+        expect(await key.textContent()).toBe(values[0])
+        expect(await disclosure.locator('dd').allTextContents()).toEqual(values.slice(1))
+      }
+      await disclosure.locator('dd').first().waitFor({state:'attached'})
+      expect(await rows.count()).toBe(data.rows.length)
+      if(width<400){
+        const next=f.locator('button[aria-label="查看右侧列"]')
+        await next.waitFor()
+        await disclosure.locator('dd').first().waitFor()
+        const x=await row.locator('td').first().evaluate(el=>el.getBoundingClientRect().left)
+        await next.click()
+        expect(await pane.evaluate(el=>el.scrollLeft)).toBeGreaterThan(15)
+        expect(await row.locator('td').first().evaluate(el=>el.getBoundingClientRect().left)).toBeCloseTo(x,0)
+        await f.locator('button[aria-label="查看左侧列"]').click()
+      }
+      await rows.first().focus()
+      await rows.first().press('ArrowDown')
+      await check()
+      await pane.locator('th button').nth(1).click()
+      await check()
+      const search=f.locator('[data-market-search]')
+      await search.fill(data.rows.at(-1)[0])
+      expect(await pane.locator('tbody tr:not([hidden])').count()).toBe(1)
+      await check()
+      await search.fill('')
+      expect(await pane.locator('tbody tr:not([hidden])').count()).toBe(data.rows.length)
+      await check()
     })
   },60000)
 

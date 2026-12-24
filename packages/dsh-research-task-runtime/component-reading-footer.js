@@ -114,6 +114,122 @@ export function refineComponentReadingFooter(html){
  body[data-component-reading-tabs]>details>.data-scroll[hidden]{display:none!important}
  @media(max-width:360px){.component-reading-footer dl>div{grid-template-columns:1fr;gap:1px}}
  </style>`;
+ // Enhance the host table in place. Its renderer continues to own sorting,
+ // pagination, search and selection. In particular, don't copy any source
+ // data into executable HTML or replace cells referenced by saved actions.
+ function installTableReader(){
+  const pane=document.querySelector('body[data-sherlock-market="table"] .market-table-wrap')
+  const toolbar=document.querySelector('.terminal-table-toolbar')
+  const status=document.querySelector('.terminal-table-readout')
+  const details=status?.closest('details'),summary=details?.querySelector('summary')
+  const table=pane?.querySelector('table'),fields=[...(table?.querySelectorAll('thead th')??[])]
+  if(!fields.length||!summary||!toolbar||toolbar.querySelector('.table-move')||typeof ResizeObserver!=='function')return
+  const child=(parent,tag,text)=>{
+   const element=document.createElement(tag)
+   if(text!==undefined)element.textContent=text
+   parent.append(element)
+   return element
+  }
+  const controls=child(toolbar,'span')
+  controls.className='table-move'
+  controls.hidden=true
+  const navigate=direction=>{
+   const edge=Math.max(0,pane.scrollWidth-pane.clientWidth)
+   const pinned=pane.hasAttribute('data-reader-frozen')?fields[0].offsetWidth:0
+   const page=Math.max(48,pane.clientWidth-pinned-8)
+   const pos=pane.scrollLeft+page*direction
+   const x=pane.getBoundingClientRect().left
+   const offsets=fields.slice(pinned?1:0).map(el=>el.getBoundingClientRect().left-x+pane.scrollLeft-pinned)
+   const aligned=direction>0?offsets.filter(v=>v<=pos&&v>pane.scrollLeft+6).at(-1):offsets.find(v=>v>=pos&&v<pane.scrollLeft-6)
+   pane.scrollLeft=Math.max(0,Math.min(edge,pos>=edge||pos<=0?pos:aligned??pos))
+  }
+  const button=(direction,label)=>{
+   const b=child(controls,'button')
+   b.type='button';b.title=label;b.setAttribute('aria-label',label)
+   b.addEventListener('click',()=>navigate(direction))
+   return b
+  }
+  const prev=button(-1,'查看左侧列'),next=button(1,'查看右侧列')
+  table.addEventListener('keydown',event=>{
+   if(controls.hidden||event.target.tagName!=='TR'||event.altKey||event.ctrlKey||event.metaKey||
+      !['ArrowRight','ArrowLeft'].includes(event.key))return
+   event.preventDefault()
+   navigate(event.key==='ArrowRight'?1:-1)
+  })
+  const label=child(summary,'span')
+  label.className='table-reading-key'
+  const grid=child(details,'dl')
+  grid.className='table-reading-row'
+  details.dataset.rowReader=''
+  const updateControls=()=>{
+   prev.disabled=pane.scrollLeft<1
+   next.disabled=pane.scrollWidth-pane.scrollLeft-pane.clientWidth<2
+  }
+  let userSelected=false,scheduled=false
+  summary.addEventListener('click',()=>{userSelected=true})
+  pane.addEventListener('scroll',updateControls,{passive:true})
+  const layout=()=>{
+   scheduled=false
+   const overflow=pane.scrollWidth>pane.clientWidth+2
+   controls.hidden=!overflow
+   pane.toggleAttribute('data-reader-frozen',overflow&&fields[0].offsetWidth<pane.clientWidth*.42)
+   updateControls()
+   const free=pane.clientHeight-table.offsetHeight+(details.open?details.offsetHeight-summary.offsetHeight:0)
+   if(!userSelected){
+    // Never shrink the visible row set just to fit an automatic disclosure.
+    const open=!!grid.children.length&&free>=(overflow?80:116)
+    if(details.open!==open)details.open=open
+    const room=Math.max(0,Math.floor(free-12))
+    grid.style.maxHeight=open?'min(40vh,'+room+'px)':''
+   }else grid.style.maxHeight=''
+  }
+  const resize=()=>{if(!scheduled){scheduled=true;requestAnimationFrame(layout)}}
+  const show=()=>{
+   const row=table.querySelector('tbody tr[aria-selected="true"]:not([hidden])')
+   grid.replaceChildren()
+   const cells=row?[...row.cells]:[]
+   label.textContent=cells[0]?.textContent??status.textContent
+   for(let i=1;i<cells.length;i++){
+    const pair=child(grid,'div')
+    child(pair,'dt',fields[i]?.querySelector('button')?.textContent??fields[i]?.textContent)
+    child(pair,'dd',cells[i].textContent)
+   }
+   grid.scrollTop=0
+   resize()
+  }
+  const observer=new ResizeObserver(resize)
+  observer.observe(pane);observer.observe(table)
+  new MutationObserver(show).observe(status,{childList:true,characterData:true,subtree:true})
+  details.addEventListener('toggle',resize)
+  show()
+ }
+ if(market&&data.variant==='table'&&html.includes('class="terminal-table-readout"')){
+  const tableStyles=`<style data-table-reader>
+   @layer ework-workbench{
+    body .table-move{flex:none;align-items:center;gap:3px}
+    body .table-move:not([hidden]){display:inline-flex}
+    body .table-move[hidden]{display:none!important}
+    body .table-move button{box-sizing:border-box;display:grid;place-items:center;min-width:24px;width:24px;height:24px;min-height:0;padding:0!important;border-radius:4px;border:1px solid var(--sherlock-border);background:transparent;color:var(--sherlock-text);cursor:pointer}
+    body .table-move button:before{content:"";width:6px;height:6px;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:translateX(1px) rotate(-135deg)}
+    body .table-move button+button:before{transform:translateX(-1px) rotate(45deg)}
+    body .table-move button:disabled{opacity:.36;cursor:default}
+    body .table-move button:not(:disabled):hover{color:var(--sherlock-control-primary);background:var(--sherlock-surface-muted)}
+    body .table-move button:focus-visible{outline:1px solid var(--sherlock-control-primary)}
+    body .market-table-wrap[data-reader-frozen] :is(th,td):first-child{left:0!important;position:sticky!important;box-shadow:1px 0 var(--sherlock-border);background-color:var(--sherlock-bg)!important;z-index:1}
+    body .market-table-wrap[data-reader-frozen] th:first-child{background-color:var(--sherlock-surface-muted)!important;z-index:4!important}
+    body .market-table-wrap[data-reader-frozen] tr[aria-selected=true] td:first-child{background-color:color-mix(in srgb,var(--sherlock-control-primary) 12%,var(--sherlock-bg))!important}
+    body [data-row-reader]{flex:none;min-width:0}
+    body [data-row-reader]>summary{max-width:100%;font-variant-numeric:tabular-nums}
+    body .table-reading-key{color:var(--sherlock-text);max-width:min(55vw,360px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:550}
+    body [data-row-reader]>.terminal-table-readout{position:absolute!important;clip-path:inset(50%);width:1px!important;height:1px!important;overflow:hidden!important;margin:0!important;padding:0!important}
+    body .table-reading-row{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr));gap:6px 14px;padding:4px 6px;max-height:40vh;overflow:auto;margin:0!important}
+    body .table-reading-row>div{min-width:0}
+    body .table-reading-row :is(dt,dd){display:block;overflow-wrap:anywhere;margin:0;font-size:11px;line-height:16px;color:var(--sherlock-muted)}
+    body .table-reading-row dd{font-size:13px;line-height:19px;font-weight:550;font-variant-numeric:tabular-nums;color:var(--sherlock-text)}
+   }
+  </style>`
+  html=html.replace('</body>',()=>tableStyles+'<script>('+installTableReader.toString()+')();</script></body>')
+ }
  // A KPI with no global notes still loses its redundant internal refresh
  // button. The host owns the actual binding and its working refresh entry.
  if(!rows.length&&!cartesian)return html.replace('</body>',style+'</body>');
