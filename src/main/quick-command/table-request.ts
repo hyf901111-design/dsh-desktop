@@ -318,7 +318,7 @@ function locatedAssignment(words: string): TableRequest | undefined {
   // A description of the speaker's current view is different from an
   // instruction to inspect. Keep it through both readings and require
   // an explicit 把/将, a demonstrative and one named intersection.
-  const frame = /^(?:我(?:正在|正)?看着表格?呢?|看着表格?呢),?/u.exec(words)?.[0] ?? ''
+  const frame = /^(?:我(?:正在|正)?看着表格?呢?|看着表格?呢|我正在?看表格?呢),?/u.exec(words)?.[0] ?? ''
   const request = words.slice(frame.length)
   const command = /^(?:[嗯啊哎唉哦],?)?(?:请你?|帮我|替我|给我|麻烦你?)?(?:赶紧|马上|快点?|现在)?[把将]/u.exec(request)
   if (frame && !command) return

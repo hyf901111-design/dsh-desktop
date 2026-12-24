@@ -91,6 +91,12 @@ export function deniedWork(text:string) {
   if(words.includes('分别')&&assignmentProof(words))return incidental.test(words.replace('分别','依次'))
   const action=controlWords(words)??(preservesOtherFields(words)?words.replace(/别(?:碰|改|修改)[。.]?$/u,''):words)
   if(/(?:(?<![分特类识区鉴辨性])别|勿|不必|不准|请勿|先不)(?:再|去|帮我|给我|替我|在.{0,8})?(?:添|新增|加|建|补|写|填|放|画|做|算|插入|创建|生成|替换|修改|移动|调整|撤销)/u.test(action.replace(/[，,。]/gu,'')))return true
+  // 我正在 normally introduces narration. Allow only a complete
+  // located assignment here, keeping all vetoes inside the command.
+  if (/^我正在看表格?呢/u.test(action)) {
+    const plan = tableRequest(text)
+    if (plan?.kind === 'numbers' && plan.locationCue) return incidental.test(action.slice(3))
+  }
   return incidental.test((inspection.test(action)||slideRequest(action)?.kind==='columnStyle')&&!change.test(action)?action.replaceAll('是不是','是否'):action)
 }
 

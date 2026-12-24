@@ -4078,6 +4078,12 @@ it.each([false,true])('checks the entire spoken table context before a single lo
   expect(await f.say('江湾的到货量是多少')).toContain('93')
   await f.say('看着表呢，把西岭这'+axis+'库存设为46','看着表呢把西岭这'+axis+'库存设为四十六')
   expect(await f.say('西岭的库存是多少')).toContain('46')
+  const here='我正在看表格呢，把西岭这'+axis+'库存设为59'
+  await f.say(here,here.replace('，','').replace('59','五十九'))
+  expect(await f.say('西岭的库存是多少')).toContain('59')
+  const watching='我正看表呢，把西岭那'+axis+'到货量改成128'
+  await f.say(watching,watching.replace('，','').replace('128','一百二十八'))
+  expect(await f.say('西岭的到货量是多少')).toContain('128')
   const value='把江湾这个库存的数值改成29'
   await f.say(value,value.replace('29','二十九'))
   expect(await f.say('江湾的库存是多少')).toContain('29')
@@ -4092,6 +4098,7 @@ it.each([false,true])('checks the entire spoken table context before a single lo
     expect(f.snapshot(),bad).toEqual(saved)
   }
   for(const bad of ['看表，'+target,'看表格，'+target,'看看表格，'+target,'先查一下，'+target,
+      '先看表呢，'+target,'我正在检查表格呢，'+target,'他正看表呢，'+target,'我正看表呢，请检查，'+target,
       next.replace(axis,rotated?'行':'列'),next+'了吗',next+'是否正确',next+'别执行','刚才他说'+next]){
     await f.say(bad.replace('93','16')).catch(()=>{})
     expect(f.snapshot(),bad).toEqual(saved)
