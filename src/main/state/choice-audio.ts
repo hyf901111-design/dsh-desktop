@@ -3,6 +3,7 @@ import { pendingPageName } from '../../shared/spoken-navigation'
 import { changedSpelling, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, restoredSpelling } from '../quick-command/choice-confirmation'
 import { choiceRevision, controlOverlap, correctedTapOverlap, heldRetraction, correctionOverlap, devicePreview, droppedPublicSuffix, heldReplacement, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, restoredSelection, revisionPrefix, revisionWords, rollingStatus } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
+import { needsRowReview, reviewedRow, RowReviewTrace } from '../quick-command/table-row-review'
 import { boxDictation, disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
 import { searchResetTarget } from '../quick-command/interface-form'
 import { sameLabel } from '../quick-command/interface-sounds'
@@ -97,6 +98,13 @@ function pendingRole(text: string) {
 // result but never replace either of the two full, local readings.
 export class ChoiceAudio {
   private frames: Uint8Array[] = []
+  private reviewedDevice?: string
+  private readonly rowTrace = new RowReviewTrace()
+
+  rowConfirmed(device:string,hosted:string) {
+    return !!device && device === this.reviewedDevice && this.rowTrace.compatible(device, hosted) &&
+      !!reviewedRow(device,hosted)
+  }
   private remote = ''
   private local = ''
   private blocked = false
@@ -192,6 +200,7 @@ export class ChoiceAudio {
   }
 
   observe(source: 'remote' | 'local', text: string) {
+    this.rowTrace.observe(text)
     this.observeSidebar(source,text)
     if (this.blocked) return
     if (source === 'local' && this.correctionWitness !== undefined) this.correctionWitness = revisionWords(text)
@@ -345,11 +354,16 @@ export class ChoiceAudio {
   async amountConflict(reader: CommandReader, final: string, signal: AbortSignal) {
     if (signal.aborted || !reader.ready || !this.frames.length) return false
     const n = amount(final)
-    if (n === undefined || n % 10 !== 8 && !/吧(?:[，,]?快点儿?)?[。.!！]?$/u.test(final)) return false
+    const row = needsRowReview(final)
+    if (n === undefined || !row && n % 10 !== 8 && !/吧(?:[，,]?快点儿?)?[。.!！]?$/u.test(final)) return false
     const pcm = Buffer.concat(this.frames)
     this.frames = []
     const other = await reader.decode(pcm, signal)
     const peer = other && !signal.aborted ? amount(other) : undefined
+    // A complete decode can corroborate the boundary after a row
+    // name. It cannot nominate a name, number or change of its own.
+    if (row && other && !signal.aborted && peer === n && reviewedRow(final,other))
+      this.reviewedDevice = final
     return peer !== undefined && peer !== n
   }
 

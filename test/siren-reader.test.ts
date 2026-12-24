@@ -458,6 +458,45 @@ describe('Siren numeric veto', () => {
     expect(reader.decode).toHaveBeenCalledOnce()
   })
 
+  it('checks the complete disputed row cue against one independent decode without borrowing a number or a label',async()=>{
+    const local='我想要把河西镇一行的耗用量改成62'
+    const hosted='我想要把河西这一行的耗用量改成62。'
+    const exact='我想要把河西这一行的耗用量改成六十二。'
+    for(const heard of [exact,local,exact.replace('河西','河东'),exact.replace('这一行','这一列'),exact.replace('改成','增加'),exact.replace('六十二','六十三'),exact+'先等等','听说'+exact]){
+      const turn=new ChoiceAudio()
+      const reader={ready:true,prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>heard)}
+      turn.push(Buffer.alloc(7200),7200)
+      turn.observe('local',local)
+      expect(await turn.amountConflict(reader,local,live)).toBe(heard.includes('六十三'))
+      expect(turn.rowConfirmed(local,hosted)).toBe(heard===exact)
+      expect(turn.rowConfirmed(local,hosted.replace('62','63'))).toBe(false)
+      expect(turn.rowConfirmed(local,hosted.replace('这一行','这列'))).toBe(false)
+      expect(reader.decode).toHaveBeenCalledOnce()
+    }
+  })
+
+  it('keeps an earlier disputed row, operand or stop as a veto even during late recognition', async () => {
+    const device = '把溪口镇一行的访问量改成436'
+    const cloud = '把溪口这一行的访问量改成436。'
+    for (const [earlier, ok] of [
+      ['把溪口这一行的访问量改成430', true],
+      ['把溪口这一行的访问量改成420', false],
+      ['把溪口这一行的访问量改成435', false],
+      ['把溪口这一行的阅读量改成436', false],
+      ['把西口镇一行的访问量改成', false],
+      ['不要改', false], ['先等一下', false], ['撤销刚才的修改', false]
+    ] as const) {
+      const turn = new ChoiceAudio()
+      const reader = { ready:true, prepare:vi.fn(), dispose:vi.fn(), decode:vi.fn(async () => cloud) }
+      turn.push(Buffer.alloc(7400), 7400)
+      turn.observe('local', device)
+      turn.observe('remote', '把溪口这一行的访问量改成400')
+      await turn.amountConflict(reader, device, live)
+      turn.observe('remote', earlier)
+      expect(turn.rowConfirmed(device, cloud), earlier).toBe(ok)
+    }
+  })
+
   it('uses the whole clip after a rollback for a veto only, then releases the audio', async () => {
     const turn = new ChoiceAudio()
     const text = '把销量改成588'

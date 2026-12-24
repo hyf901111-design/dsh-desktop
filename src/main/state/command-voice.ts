@@ -636,6 +636,8 @@ export class CommandVoice {
       read.amountConflict = async () => true
     } else if (choice && reader && stream) {
       read.amountConflict = async signal => this.active() && choice.amountConflict(reader, finalText, signal)
+      read.rowConfirmed = (device,hosted) => this.active() && stream.closed && !attribution.reported &&
+        device === finalText && choice.rowConfirmed(device,hosted)
     }
     if (choice && reader && stream && !stream.closed) {
       read.confirmSidebar = async (hosted, signal) => {

@@ -531,6 +531,8 @@ export class ResearchVoiceController {
           return read(signal, pending)
         }
         if (read.localRevision) consume.localRevision = true
+        if (read.rowConfirmed) consume.rowConfirmed = (device, hosted) =>
+          used && this.capture === capture && this.currentActive(capture.active) && read.rowConfirmed!(device,hosted)
         if (read.amountConflict) consume.amountConflict = signal => {
           if (!used || this.capture !== capture || !this.currentActive(capture.active)) return Promise.resolve(false)
           return read.amountConflict!(signal)

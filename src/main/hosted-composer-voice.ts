@@ -150,6 +150,9 @@ export type CommandTranscriber = {
   // A local reading may veto a disputed final quantity. It cannot supply
   // text, an amount, or an alternative to the normal hosted confirmation.
   amountConflict?: (signal: AbortSignal) => Promise<boolean>
+  // Only confirm a disputed row marker from the same completed clip.
+  // No local text or workbook data is returned through this path.
+  rowConfirmed?: (device: string, hosted: string) => boolean
   // A local-only repair of one reversible option. No network fallback.
   localRevision?: true
   // Release a speculative socket without invoking transcription.

@@ -373,6 +373,16 @@ export async function resolveTableRequest(
         if (request.locationCue) {
           const {lead,link,ending} = request.locationCue
           const address = record + request.locator + link + measure
+          const alternate = request.locationCue.alternate
+          if (alternate) {
+            // A town, bank or longer literal header can explain the
+            // device wording. Check both possible source strings before
+            // stripping the marker, including a partial prefix match.
+            const original = record + alternate + link + measure
+            if (rows.some(r => r.key.length > record.length && (original.startsWith(r.key) ||
+                r.key.startsWith(record+alternate[0]) || r.key.startsWith(record+'这'))) ||
+                allHeaders.some(h => h.length > measure.length && original.endsWith(h))) throw Error(missing)
+          }
           // No part of a spoken introducer, locator or scalar suffix
           // may also complete a different row or a literal heading.
           if (rows.some(r => r.key.length > record.length &&

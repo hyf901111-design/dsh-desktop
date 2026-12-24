@@ -6369,6 +6369,36 @@ it.each([false,true])('keeps a pointed record and an observation tied to unambig
   expect(f.model).not.toHaveBeenCalled()
 })
 
+it('requires an independently corroborated row marker and rejects longer live labels before a scalar edit',async()=>{
+ const base=[['地点','耗用量','结余量'],['河西',54,5],['安亭',33,7]]
+ const text='请把河西这一行的耗用量改成62。'
+ type Sheet=ReturnType<typeof spokenMatrix>
+ const say=(f:Sheet,local:string,extra:Partial<WorkRequest>={})=>f.runner.run({
+  text,local,binding:f.runner.current(),reviewedRow:true,...extra
+ },f.abort.signal,vi.fn())
+ for(const marker of ['镇一行','镇银行']){
+  const other=text.replace('这一行',marker)
+  const good=spokenMatrix(base)
+  await say(good,other)
+  expect(good.cells('B2:C3').map(row=>row.map(c=>c.value))).toEqual([[62,5],[33,7]])
+  expect(good.model).not.toHaveBeenCalled()
+  for(const name of ['转置','河西镇','河西这一行','河西'+marker,'河西镇一','河西镇银','河西','和西']){
+   const bad=name==='转置'?spokenMatrix(base,true):spokenMatrix([...base,[name,79,2]])
+   const before=bad.snapshot()
+   await expect(say(bad,other),marker+' / '+name).rejects.toThrow()
+   expect(bad.snapshot()).toEqual(before)
+  }
+  const hold=spokenMatrix(base),before=hold.snapshot()
+  for(const v of [other.replace('62','26'),other.replace('耗用','结余'),other.replace('河西','安亭'),other.replace('改成','加上'),
+   other.replace(marker,'这一列'),'之前'+other,other+'先等等',other+'吗',other+'别改了',other+'只看不动']){
+   await expect(say(hold,v),v).rejects.toThrow()
+  }
+  await expect(say(hold,other,{reviewedRow:undefined})).rejects.toThrow()
+  await expect(say(hold,other,{readOnly:true})).rejects.toThrow()
+  expect(hold.snapshot()).toEqual(before)
+ }
+})
+
 it('binds a heard row locator only with a literal axis and no conflicting live record', async () => {
   const run = (f: ReturnType<typeof spokenMatrix>) => f.say('把布料那行的余量改成八', '把布料纳型的余量改成八')
   const rows = [

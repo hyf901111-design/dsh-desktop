@@ -9,6 +9,7 @@ import { slideAddress } from './slide-address'
 import { deckCheck, sameDeckCheck, type DeckCheck } from './editor-inspection'
 import { addsPage, dictatedPage } from './slide-append'
 import { alignTableNames } from './table-agreement'
+import { reviewedRow } from './table-row-review'
 import type { ReadSet } from './table-inquiry'
 import { distributiveEdit } from './table-distribution'
 import { attemptedHeader, axisChange } from './table-constraints'
@@ -317,6 +318,17 @@ export class WorkspaceRunner {
       }
       // Parse nouns and operands before acquiring the editor. Bind to
       // actual headers only once we hold the document revision.
+      if(request.reviewedRow){
+        if(!request.local||request.readOnly||request.following||request.opening||inquiryOnly(request))return
+        // Only the already corroborated pair may reach the live resolver.
+        // Losing the binding or changing either reading revokes this turn.
+        const pair=reviewedRow(request.local,request.text)
+        if(!pair)return
+        const scope=parseScope('{"intent":"edit","actions":["write"]}',request)
+        if(scope?.mode==='spreadsheet'&&scope.intent==='edit'&&!scope.selected&&!scope.ranges.length)
+          return { ...scope, tableRequest: pair.hosted, tableWitness: pair.device }
+        return
+      }
       const cloud = tableRequest(request.text)
       const witnessPlan = request.local ? tableRequest(request.local) : undefined
       const candidate = cloud ?? readWitness(request.text, witnessPlan) ?? possessiveWitness(request.text, witnessPlan) ??

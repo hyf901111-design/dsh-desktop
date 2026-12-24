@@ -20,7 +20,7 @@ export type TableRequest =
   | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column'; qualifier?: string; prefix?: string; wording?: string }
   | { kind: 'numbers'; changes: Change[]; unit?: string; protect?: string; distribution?: 'individual'|'shared'
       locator?: string; groupAxis?: 'record'|'measure'; references?: string[]; recipient?: true; recordFirst?: true
-      locationCue?: {lead:string; link:string; ending:string; verb:string}
+      locationCue?: {lead:string; link:string; ending:string; verb:string; alternate?:string}
       addressedDelta?: {intro: string; qualifier: string}
       observed?: {record:string; measure:string; verb:string; pause:boolean}
       joined?: {intro: string; verb: string} }
