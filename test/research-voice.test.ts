@@ -1975,6 +1975,18 @@ describe('Siren choice corroboration', () => {
     expect(f.draw.mock.lastCall?.[0]?.recognition).not.toBe('paired')
   })
 
+  it('routes a spoken invitation to a complete public page when the other reading agrees phonetically',async()=>{
+    const {f,run,editor,say,control}=pairedCapture(async()=>undefined)
+    try {
+      const first=say('来吧带我去演示文稿',['来吧带我去掩饰'])
+      await vi.waitFor(()=>expect(first.finished).toBe(true))
+      expect(f.run).not.toHaveBeenCalled()
+      first.receive({type:'final',text:'来吧，带我去掩饰文稿。'})
+      await vi.waitFor(()=>expect(f.run.mock.calls.map(([text])=>text)).toEqual(['来吧带我去演示文稿']),{timeout:600})
+      for (const other of [run,editor,control])expect(other).not.toHaveBeenCalled()
+    } finally {f.panel.dispose()}
+  })
+
   it.each([
     ['帮我取一下知识库','帮我去一下知识库。','knowledge'],
     ['麻烦你进一下定时任务','麻烦你静一下定时任务。','scheduled'],

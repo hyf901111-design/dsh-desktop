@@ -452,7 +452,10 @@ const paneFirst = new RegExp('^(?:把|将)?(' + paneName + ')(?:马上|赶紧|�
 export function fixedNavigationPhrase(text: string) {
   if (text.length > 36 || /[\r\n?？]/u.test(text)) return
   const words = text.replace(/ /gu, '').replace(/[。.!！]$/u, '').replace(/[，,]?快点$/u, '').replace(/[吧呀啊呗]$/u, '')
-  const body = words.replace(/^(?:(?:嗯|哎|嘿|请你?|你?帮我|你?给我|替我|劳驾|麻烦你?|顺手|帮忙|带我|我想要?|我要|先|再|(?:咱们?)?现在就?|接下来|然后|接着|马上|赶紧|立刻|立马|快点?|你?直接)[，,]?){0,4}/u, '')
+  // 来回 and 来去 can describe movement. Only strip a separate
+  // invitation before a complete, fixed page or pane instruction.
+  const body = words.replace(/^来(?:吧[，,]?|[，,]|(?=带我|帮我|请|麻烦|给我|直接))/u,'')
+    .replace(/^(?:(?:嗯|哎|嘿|请你?|你?帮我|你?给我|替我|劳驾|麻烦你?|顺手|帮忙|带我|我想要?|我要|先|再|(?:咱们?)?现在就?|接下来|然后|接着|马上|赶紧|立刻|立马|快点?|你?直接)[，,]?){0,4}/u, '')
   const page = pageRequest.exec(body) ?? pageFirst.exec(body) ?? changeView.exec(body) ?? leaveView.exec(body) ?? showPage.exec(words)
   if (page) return { kind: 'page', phrase: '打开' + page[1] } as const
   const pane = paneRequest.exec(body)
