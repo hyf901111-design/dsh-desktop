@@ -628,7 +628,11 @@ export class CommandController {
       }
       if (preferClient && (pageReview(local) || (spoken && pageReview(spoken)))) {
         const match = spoken && samePageRequest(local, spoken, binding?.mode)
-        if (match && observed && binding && !following && !lateRead && !inspection && !this.game.active &&
+        // “从…转到表格里看一下” can sound like a spreadsheet question.
+        // Only the complete pair of named pages, confirmed on both paths
+        // with the actual source, can settle that ambiguity.
+        if (match && observed && binding && !following && !lateRead &&
+            (!inspection || match.from === binding.mode) && !this.game.active &&
             this.execution.control && this.execution.clientFocused?.() && sameBinding(observed.binding,binding) &&
             sameBinding(binding, workspace?.current()) && !this.task && !this.pending.length && queue.count === 1 &&
             this.failureRevision === failureRevision && this.view.turn === turn && this.previewRevision === revision) {

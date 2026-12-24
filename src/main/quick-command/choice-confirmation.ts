@@ -152,9 +152,13 @@ export function pageVerbReview(text: string) {
   if (match) return match[1]! + (match[2] === '取' ? '去' : '进') + match[3]!
 }
 
-const fromPage = new RegExp('^(?:请你?|帮我|麻烦你?|给我)?(?:先)?(?:离开|从)(' + publicPageName +
-  ')(?:页面?)?[，,]?(?:然后|接着|再)?(?:直接|马上|现在就|立刻)?' +
-  '(?:去|前往|转到|跳到|回到|切换?到)(' + publicPageName + ')(?:页面?)?$', 'u')
+// “从甲去乙里头看看” names two pages but requests one navigation.
+// Accept only a terminal location or generic purpose, never a second
+// object. The source is checked against the live binding below.
+const fromPage = new RegExp('^(?:(?:请你?|帮我|麻烦你?|给我|咱们?|快点?|赶紧)[，,]?)?先?(?:离开|从)(' +
+  publicPageName + ')(?:页面?)?[，,]?(?:然后|接着|再)?(?:直接|马上|现在就|立刻)?' +
+  '(?:去|进入?|前往|转到|跳到|回到|切换?[到去]|换到)(' + publicPageName +
+  ')(?:页面?)?(?:里[面头]?)?(?:看看|看一下|操作)?$', 'u')
 function endpoints(text: string) {
   if (text.length > 40 || /[\r\n?？]/u.test(text)) return
   return fromPage.exec(text.replace(/ /gu,'').replace(/[。.!！]$/u,''))
@@ -172,7 +176,7 @@ export function samePageRequest(local: string, hosted: string, mode?: string) {
     if (typeof source !== 'string' || typeof route?.target !== 'string' || source === route.target) return
     const origin = source === 'plugin' ? 'integrations' : source === 'image-factory' ? 'image' :
       source === 'messaging' ? 'conversation' : source
-    if (origin === mode) return {route, exact:hosted}
+    if (origin === mode) return {route, exact:hosted, from:origin}
     return
   }
   const device = pageVerbReview(local)
