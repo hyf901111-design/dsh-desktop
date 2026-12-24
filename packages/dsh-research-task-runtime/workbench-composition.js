@@ -5,7 +5,7 @@ export const compositionSchema = {
  // The host tool DSL does not expose maxItems or maxLength. Keep the
  // bounds in cleanComposition so one invalid layout cannot block a board.
  type:'array',items:{type:'string'},
- description:'可选构图。每行一个字符串，用 | 并排，按任务组合度量、图形和点选操作。只写视图词，不填数字。'
+ description:'可选构图。每行一个字符串，用 | 并排，按任务组合度量、图形和点选操作。只写视图词或列号，不填观测值。'
 }
 
 export const compositionGuidance =
@@ -14,6 +14,7 @@ export const compositionGuidance =
  '也可逐对象自行设计字段，在一行用 series: 或 rank:（按值降序）后加空格分隔的 name value change bar span spark，分别是对象、选中值、较期初差、对比条、区间位置、小趋势。'+
  '如需看分化可写 ["gap | low","series: name spark value change"]，重在拐点可用 ["focus","turn"]。同一工作台根据每卡目的单独构图，避免复制示例。'+
  '多条同单位时间序列可用 trace 同轴跟读，非时间对象可用 offset 任选参照看差额，bins 看区间分布，两个数值属性可用 scatter 逐点查验。'+
+ '有多个数值列的非时间表可用 matrix 逐列设计。首列对象编号 0，后续列按原表从 1 编号，用 matrix: 2=bar 1=value 3=dot 指定顺序与视觉，value 原数、bar 从零起、dot 区间点、tint 色深。各列可点击排序，2–5 列。'+
  '时间序列支持选日期，明细表支持切换数值列，普通类别数据只用当期元素。用户明确要看的图或表可让原图优先。'
 
 // Keep the model's choice local to the actual columns and task. Offering
@@ -22,7 +23,7 @@ export const compositionGuidance =
 export function readingGuidance(views){
  const id=views.length===1?views[0].publicData?.profile:''
  const help={
-  'github-repositories':'按 Stars、Forks 或开放项切换。rank: name bar value context 按值排列并展示推送与许可，inspect 查看选中仓库、简介和原链接，scatter 看数值关系，offset 比参照差额。',
+  'github-repositories':'按 Stars、Forks 或开放项切换。rank: name bar value context 按值排列并展示推送与许可，inspect 查看选中仓库、简介和原链接，并列指标可用 matrix 或 matrix: 1=bar 2=dot 6=value（Stars、Forks、开放项），各列可排序。scatter 看数值关系，offset 比参照差额。',
   'usgs-earthquakes':'inspect 选中事件查看位置、时刻与原始链接，bins 点区间查看其中的记录，scatter 关联震级与深度。震级和深度可切换。只有一次窗口，不编造走势。',
   'npm-downloads':'同一窗口的下载次数，offset 点选参照并看逐项精确差额，rank: name bar value 从高到低排列。单个包用 inspect。仅按要求选一种视角。',
   'met-hourly':'trace 以一个光标查看同一时刻所有地点的气温、风速，turn 定位极值，pair 比较两地差值，heat 时序色阶。有效时刻可选，时间与单位随数据更新。'
@@ -31,7 +32,9 @@ export function readingGuidance(views){
   return '这是可编排的交互视图，已包含完整原表、来源和实际时点。按所需决策设计首屏，字段与链接无需另外做卡或预查。'+
    'compose 选填，每行一个字符串，可用 | 并排两块，省略时按本次需求适配。'+help[id]
  }
- return views.some(v=>v.type==='chart'||v.type==='table'||v.type==='market')?compositionGuidance:''
+ return views.some(v=>v.type==='chart'||v.type==='table'||v.type==='market')?
+  compositionGuidance+(views.some(v=>v.publicData?.profile==='crypto-quotes')?
+   '多币种报价按行用 matrix 同看美元价(1)、日内涨跌(2)、成交额估算(3)、笔数(4)。如另有活跃度图，两张卡不要重复做排名。':''):''
 }
 
 export function cleanComposition(value) {
@@ -45,7 +48,13 @@ export function cleanComposition(value) {
   for(const col of cols) {
    const [kind,...fields]=col.split(/[:：,\s]+/u)
    if(!kind||used.has(kind))return
-   if(['series','rank'].includes(kind)){
+   if(kind==='matrix'){
+    // Column 0 is always the row label. Reference the actual table
+    // columns, never their position in a sorted or filtered metric list.
+    if(fields.length===1||fields.length>5||fields.some(f=>!/^(?:[1-9]|[12]\d|3[01])=(?:value|bar|dot|tint)$/u.test(f))||
+       new Set(fields.map(f=>f.split('=')[0])).size!==fields.length)return
+    row.push(fields.length?'matrix: '+fields.join(' '):'matrix')
+   }else if(['series','rank'].includes(kind)){
     if(fields.some(f=>!['name','value','change','bar','span','spark','context'].includes(f))||
        new Set(fields).size!==fields.length)return
     if(!fields.includes('name'))fields.unshift('name')
@@ -59,6 +68,9 @@ export function cleanComposition(value) {
  }
  return rows
 }
+
+const sideBySide=/(?:一行|同[一个]?行|同[一张个]?表|并排|横向|排在一起|逐列|各列|分列|多指标|多列|点列[名头]|按列|同时看|放[到在]一[行排]|column[ -]wise|same row)/iu
+const encodedColumns=/(?:各|这几|第.{1,2}|数据|指标|数值)列.{0,24}(?:数据条|条[形带]|点位|位置点|色阶|深浅|色深)|(?:表格|表里|行内).{0,18}(?:数据条|条[形带]|色阶|位置点|色深)/u
 
 // A source supplies the data shape. Choose a first reading from the
 // requested comparison or interaction, then let the reader rearrange it.
@@ -78,6 +90,10 @@ function measurementReading(panel,text){
   project?(/forks?/iu.test(priority||'')||!priority&&/forks?/iu.test(text)&&!/stars?|星标/iu.test(text)?1:priority==='开放项'?2:0):0
  const authored=cleanComposition(panel.compose)
  let rows=authored
+ if((project||events)&&!histogram&&!scatter&&!offsets&&(sideBySide.test(text)||encodedColumns.test(text))&&
+    !authored?.some(line=>line.includes('matrix'))){
+  rows=[inspect?'matrix | inspect':'matrix']
+ }
  if(!rows){
   if(hourly){
    rows=/极值|高点|低点|最高|最低|最冷|最热|最强/u.test(text)?['trace','turn']:
@@ -118,6 +134,17 @@ export function panelComposition(panel,request,neighbors){
  const same=authored&&own>0&&neighbors.slice(0,own).some(other=>other.type===type&&other.compose&&
     JSON.stringify(cleanComposition(other.compose))===JSON.stringify(authored))
  let rows=interactivePair&&!explicit&&!paths?['pair']:authored
+ if(table&&!authored?.some(line=>line.includes('matrix'))){
+  const ticker=profile==='crypto-quotes'
+  const activity=ticker&&neighbors?.some(p=>p.publicData?.profile==='crypto-activity')
+  const dense=encodedColumns.test(text)
+  const multiple=sideBySide.test(text)&&!/散点|直方图|频数分布/u.test(text)
+  const generic=!authored||authored.every(line=>line.split(' | ').every(part=>/^(?:lead|low|gap|rank:|series:)/u.test(part)))
+  if(dense||generic&&(multiple||ticker&&(activity||/现价|价格|报价/u.test(text)))){
+   const recipe=activity&&!/估算|成交额.{0,10}(?:一行|表中|表里)/u.test(text)?'matrix: 1=value 2=bar 4=dot':'matrix'
+   return {rows:[recipe],first:explicit&&!dense?'original':'composed'}
+  }
+ }
  if(!rows||same&&!interactivePair){
   if(table) {
    if(/散点|直方图|(?:分组|区间|频数)分布|(?:切换|选择)参照/u.test(text)){

@@ -95,7 +95,7 @@ export function compositionData(data) {
   const record={detail,description,eventTime,link}
   return fields.flatMap(({name,unit,field})=>{
    const series=rows.map(r=>({name:r[0],key:r[identity],values:[finite(r[field])?r[field]:null]}))
-   return series.some(s=>finite(s.values[0]))?[{name,unit,ticks:[''],series,record}]:[]
+   return series.some(s=>finite(s.values[0]))?[{name,unit,ticks:[''],series,record,column:field}]:[]
   })
  }
  if(!Array.isArray(columns)||!unique(columns)||columns.length>32||
@@ -111,10 +111,14 @@ export function compositionData(data) {
  }
  const labels=rows.map(r=>r[0])
  const time=chronological(labels)
+ // A unit carried per row is evidence, not another measure. With
+ // different currencies or units a common numerical axis would lie.
+ const units=columns.map((name,i)=>/^(?:计价单位|价格单位|单位|币种|货币|币别|currency|units?)$/iu.test(name.trim())?i:-1).filter(i=>i>0)
+ const mixed=units.some(i=>!text(rows[0][i])||rows.some(row=>row[i]!==rows[0][i]))
  const measures=[]
  for(let i=1;i<columns.length;i++){
   const field=columns[i]
-  if(/代码|序号|排名|编号|证券|名称|单位|币种|日期|报告期|年度?|时间|标识|交易日|成交量（枚）|^id$/iu.test(field))continue
+  if(units.includes(i)||/代码|序号|排名|编号|证券|名称|单位|币种|日期|报告期|年度?|时间|标识|交易日|成交量（枚）|最后报价|^id$/iu.test(field))continue
   const v=rows.map(r=>num(r[i]))
   if(!v.every(cell)||!v.some(finite))continue
   const suffix=new Set(rows.filter((r,j)=>finite(v[j])).map(r=>String(r[i]).endsWith('%')))
@@ -122,21 +126,25 @@ export function compositionData(data) {
   const named=field.match(/[（(]([^()（）]{1,12})[）)]$/u)
   const unit=named?.[1]??(suffix.has(true)?'%':'')
   if(suffix.has(true)&&unit!=='%')continue
+  if(mixed&&unit!=='%')continue
   const name=named?field.slice(0,named.index).trim():field
   if(!name)continue
-  measures.push({name,unit,values:v})
+  const rowUnit=units.length===1&&rows[0][units[0]]
+  const denomination=!unit&&text(rowUnit)&&rowUnit.length<=12&&/^(?:现价|最新价|开盘|最高|最低|收盘|单价)$/u.test(name)?rowUnit:unit
+  measures.push({name,unit:denomination,values:v,column:i})
  }
  if(!measures.length)return []
  // Do not assume arbitrary adjacent columns are comparable. Even when
  // units match the fields may describe different economic concepts.
  if(time) {
-  return measures.flatMap(m=>block(m.name,m.unit,labels,[m]))
+  return measures.flatMap(({name,unit,values})=>block(name,unit,labels,[{name,unit,values}]))
  }
  if(!unique(labels))return []
  // Prefer a comparable return to comparing unit prices across assets.
  const change=measures.findIndex(m=>/日内涨跌|涨跌幅|变化率|收益率/u.test(m.name))
  if(change>0)measures.unshift(...measures.splice(change,1))
- return measures.flatMap(m=>block(m.name,m.unit,[''],labels.map((name,i)=>({name,values:[m.values[i]]}))))
+ return measures.flatMap(m=>block(m.name,m.unit,[''],labels.map((name,i)=>({name,values:[m.values[i]]})))
+  .map(d=>({...d,column:m.column})))
 }
 
 export function compositionStats(dataset,index) {

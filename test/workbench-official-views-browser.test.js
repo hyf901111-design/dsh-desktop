@@ -377,6 +377,65 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },60000)
 
+  it('changes the visual encoding and order of verified quote fields without changing the prices',async()=>{
+    const pairs=['XBTUSD','ETHUSD','SOLUSD','XRPUSD','XDGUSD']
+    const reading={rows:['matrix: 1=value 2=bar 4=dot']}
+    const result=await preparePublicDataPanel({type:'market',title:'美元报价与日内涨跌',reading,
+      publicData:{profile:'crypto-quotes',requests:[{source:'kraken-ticker',parameters_json:JSON.stringify({pairs})}]}},client)
+    await verify(result,async(f,data)=>{
+      const host=f.locator('[data-reading-composition]')
+      const control=key=>host.locator('[data-key="'+key+'"]')
+      const state=async()=>JSON.parse(await host.getAttribute('data-workbench-chart-view'))
+      const visible=()=>host.locator('.field-head button').evaluateAll(list=>list.map(b=>b.dataset.key))
+      const raw=()=>f.locator('#sherlock-template-data').textContent()
+      const source=await raw()
+      expect(await visible()).toEqual(['sort-1','sort-2','sort-4'])
+      const fields=compositionData(data)
+      expect(fields.some(m=>m.column===5)).toBe(false) // asset-specific units
+      for(const k of [4,2,1]){
+        const m=fields.find(m=>m.column===k)
+        const value=i=>m.series[i].values[0]
+        for(let j=0;j<2;j++){
+          await control('sort-'+k).click()
+          const sort=await state()
+          const ids=await host.locator('.field-row').evaluateAll(list=>list.map(b=>Number(b.dataset.key.slice(5))))
+          const expected=data.rows.map((_,i)=>i).sort((a,b)=>{
+            if(!Number.isFinite(value(a))||!Number.isFinite(value(b)))
+              return Number(Number.isFinite(value(b)))-Number(Number.isFinite(value(a)))
+            return (value(a)-value(b))*(sort.asc?1:-1)
+          })
+          expect(ids).toEqual(expected)
+          expect(sort.m).toBe(m.name)
+          for(const i of ids)expect(await control('item-'+i).locator('.field-raw').first().textContent()).toBe(data.rows[i][1])
+        }
+      }
+      await control('item-1').click()
+      expect(await host.locator('.field-receipt dd').allTextContents()).toEqual(data.rows[1].slice(1))
+      await control('item-1').click()
+      expect(await host.locator('.field-receipt').count()).toBe(0)
+      await control('edit').click()
+      await control('form-1').selectOption({label:'深浅'})
+      await control('move-1-1').click()
+      await control('hide-4').click()
+      await control('show-3').click()
+      await control('edit').click()
+      expect(await visible()).toEqual(['sort-2','sort-1','sort-3'])
+      expect(await host.locator('.field-row .tint').count()).toBe(data.rows.length)
+      await control('item-2').click()
+      const changed=await state()
+      await control('original').click()
+      expect(await f.locator('.market-table-wrap').isVisible()).toBe(true)
+      await host.evaluate((el,detail)=>el.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),changed)
+      expect(await state()).toEqual(changed)
+      expect(await host.locator('.field-receipt dd').allTextContents()).toEqual(data.rows[2].slice(1))
+      await control('edit').click()
+      await control('reset').click()
+      await control('edit').click()
+      expect(await visible()).toEqual(['sort-1','sort-2','sort-4'])
+      expect(await raw()).toBe(source)
+    })
+  },65000)
+
   it('keeps selected quotes readable while scrolling columns, sorting and filtering a live table',async()=>{
     const pairs=['XBTUSD','ETHUSD','SOLUSD','XRPUSD','XDGUSD']
     const result=await preparePublicDataPanel({type:'market',title:'即时报价',

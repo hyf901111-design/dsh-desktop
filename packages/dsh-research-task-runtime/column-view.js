@@ -1,0 +1,226 @@
+// A row can encode independent measurements differently. Only the
+// retained column numbers and a small mark vocabulary are serializable.
+export const columnStyle=`
+.matrix-slot{flex:2.5 1 min(382px,100%)}
+.column-view{display:grid;gap:5px}
+.column-scroll{max-height:max(255px,60vh);overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+.field-row,.field-head{
+ display:grid;grid-template-columns:minmax(78px,1.3fr) repeat(var(--count),minmax(0,1fr));align-items:stretch;
+ width:100%;padding:0;gap:0;border-bottom:1px solid var(--rule);border-radius:0
+}
+.field-head{background:var(--paper);position:sticky;top:0;z-index:2;align-items:stretch}
+.field-head button,.field-object,.field-head>span,.field-value{padding:7px 7px;text-align:right;display:flex;flex-direction:column;align-items:stretch;justify-content:center}
+.field-head button{font-size:12px;align-items:flex-end;gap:1px;color:var(--muted);border-radius:0}
+.field-head button[aria-pressed=true]{color:var(--primary);background:transparent;font-weight:600}
+.field-head button small{font-size:11px;font-weight:400;color:var(--muted)}
+.field-object,.field-head>span{text-align:left}
+.field-object{font-weight:510}
+.field-row[aria-pressed=true] .field-object{color:var(--primary);font-weight:630}
+.field-row[aria-expanded] .field-object{display:block;align-self:center}
+.field-row[aria-expanded] .field-object::before{
+ content:'›';font:16px/1 system-ui;display:inline-block;margin-right:6px;color:var(--muted)
+}
+.field-row[aria-expanded=true] .field-object::before{transform:rotate(90deg)}
+.field-receipt{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));gap:7px 14px;
+ padding:8px 10px 10px;background:var(--wash);border-bottom:1px solid var(--rule);margin:0}
+.field-receipt dd{margin:1px 0 0;font-weight:540}
+.field-value{justify-content:flex-start;gap:4px;position:relative;align-items:stretch}
+.field-value b{font-weight:545}
+.field-value b,.field-head button span{line-height:1.4}
+.field-raw{align-self:flex-end}
+.field-value.tint b{border-radius:3px;align-self:flex-end;padding-inline:4px;
+ background:color-mix(in srgb,var(--tone) var(--intensity),transparent)}
+.field-value.dot,.field-value.bar{padding-bottom:9px}
+.field-value .field-meter{
+ position:relative;display:block;height:3px;background:var(--rule);margin:2px 2px 0;
+ border-radius:2px;align-self:stretch
+}
+.dot .field-meter{height:1px;margin:3px 3px 1px}
+.field-meter .ink{position:absolute;top:0;height:100%;background:var(--tone);border-radius:2px}
+.field-meter .axis-mark{position:absolute;top:-2px;width:1px;height:7px;background:var(--muted);opacity:.8}
+.field-meter .spot{width:6px;height:6px;border-radius:50%;position:absolute;top:50%;transform:translate(-50%,-50%);background:var(--tone)}
+.field-short{display:none}
+.column-guide{font-size:12px;color:var(--muted)}
+.column-guide summary{cursor:pointer;display:list-item;width:fit-content}
+.column-guide p{margin:3px 0}
+.column-map{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.column-map .label{flex:1 1 76px;overflow-wrap:anywhere}
+.column-map select{font-size:12px}
+.column-edit{display:grid;gap:5px}
+.column-map .square{font-size:14px}
+@container (max-width:545px){
+ .column-view:not(.two) .field-head>span,.column-view:not(.two) .field-head small{display:none}
+ .column-view:not(.two) .field-head{display:flex;gap:0;flex-wrap:wrap}
+ .column-view:not(.two) .field-head button{align-items:start;padding:4px 6px}
+ .column-view:not(.two) .field-row{grid-template-columns:repeat(var(--mobile),minmax(0,1fr));padding:5px 0;gap:4px 0}
+ .column-view:not(.two) .field-row>span{padding:2px 6px;text-align:left}
+ .column-view:not(.two) .field-object{grid-column:1/-1}
+ .column-view:not(.two) .field-short{display:block;line-height:1.3}
+ .column-view:not(.two) .field-value b{align-self:flex-start}
+ .column-view:not(.two) .field-value{gap:2px}
+ .column-view:not(.two) .field-meter{margin-block:3px}
+}
+@container (max-width:288px){
+ .field-head button,.field-object,.field-value,.field-head>span{padding-inline:3px;font-size:12px}
+ .column-view:not(.two) .field-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+`
+
+// Keep original column ordinals across a change of sort order. A text
+// column, identifier, empty measurement or second time axis never becomes
+// a numerical mark. A projection without a comparable pair falls back to
+// the existing single-measure reader.
+export function columnPlan(measures,word='matrix'){
+ const items=measures.filter(m=>Number.isInteger(m.column)&&m.column>0&&m.column<32&&m.ticks.length===1)
+ if(items.length<2||items.length!==measures.length||new Set(items.map(m=>m.column)).size!==items.length)return []
+ if(items.some(m=>m.series.length<2||m.series.length!==items[0].series.length||
+   m.series.some((r,i)=>(r.key??r.name)!==(items[0].series[i].key??items[0].series[i].name))))return []
+ const basis=items.slice().sort((a,b)=>a.column-b.column)
+ const typed=basis.map(m=>{
+  const data=m.series.map(s=>s.values[0]).filter(Number.isFinite)
+  const low=Math.min(...data),high=Math.max(...data)
+  const supported=Number.isFinite(high-low)&&low!==high
+  // A difference in unit prices need not answer a performance question.
+  // Use a dot for a tight range, and a zero-based bar for signed data.
+  const kind=!supported||/价格|最新价|现价|净值|单价/u.test(m.name)?'value':
+   low>0&&low>high*.6?'dot':low<0||m.unit==='%'?'bar':
+   new Set(data).size<=4&&data.length>=12?'tint':'bar'
+  return {m,low,high,kind}
+ })
+ if(word==='*')return typed
+ if(word==='matrix')return typed.slice(0,5)
+ const requested=word.slice(8).split(' ').map(s=>{
+  const [ordinal,kind]=s.split('='),match=typed.find(c=>c.m.column===Number(ordinal))
+  if(match&&['value','bar','dot','tint'].includes(kind))return {...match,kind}
+ }).filter(Boolean)
+ return requested.length>=2?requested:typed.slice(0,5)
+}
+
+export function editColumns(p,all,visible,replace,{el,btn,pick,named}){
+ const encode=fields=>'matrix: '+fields.map(c=>c.m.column+'='+c.kind).join(' ')
+ const modes={value:'数值',bar:'零基线条形',dot:'区间点',tint:'深浅'}
+ const edit=el(p,'div','column-edit')
+ const reorder=(i,k)=>{
+  const next=visible.slice()
+  next.splice(k,0,...next.splice(i,1))
+  replace(encode(next))
+ }
+ visible.forEach(({m,kind},i)=>{
+  const item=el(edit,'div','column-map')
+  el(item,'span','label',m.name)
+  const type=Object.keys(modes)
+  const update=j=>replace(encode(visible.map(c=>c.m===m?{...c,kind:type[j]}:c)))
+  pick(item,Object.values(modes),type.indexOf(kind),m.name+'的显示方式',update,'form-'+m.column)
+  for(const dir of [-1,1]){
+   const move=named(btn(item,'square',dir===-1?'←':'→',()=>reorder(i,i+dir),'move-'+m.column+'-'+dir),m.name+(dir===-1?'左移':'右移'))
+   move.disabled=i+dir<0||i+dir>=visible.length
+  }
+  named(btn(item,'square','×',()=>replace(encode(visible.filter(c=>c.m!==m))),'hide-'+m.column),'隐藏'+m.name).disabled=visible.length<=2
+ })
+ const unused=all.filter(c=>!visible.some(item=>item.m===c.m))
+ if(visible.length<5&&unused.length){
+  const extras=el(edit,'div','chips')
+  for(const c of unused)btn(extras,'chip','＋ '+c.m.name,()=>replace(encode([...visible,c])),'show-'+c.m.column)
+ }
+}
+
+export function drawColumns(slot,shown,{el,btn,named,scale,choose,person,active,sort,ascending,data,inspect,expanded}){
+ const group=el(slot,'div','column-view'+(shown.length===2?' two':''))
+ group.style.setProperty('--count',String(shown.length))
+ group.style.setProperty('--mobile',shown.length===4?'2':'3')
+ const selected=shown.find(c=>c.m===active)??shown[0]
+ const value=(m,i)=>m.series[i].values[0]
+ const title=m=>m.name+(m.unit?' · '+m.unit:'')
+ const plain=(n,m)=>{
+  if(!Number.isFinite(n))return '缺测'
+  const digits=Number.isInteger(n)?n.toLocaleString('zh-CN'):String(n)
+  return digits+(m.unit==='%'?m.unit:m.unit?' '+m.unit:'')
+ }
+ const format=(m,i)=>{
+  const raw=data.rows[i][m.column],n=value(m,i)
+  if(!Number.isFinite(n))return '—'
+  const shown=typeof raw==='string'&&raw.length<=26?raw:Number.isInteger(n)?n.toLocaleString('zh-CN'):
+   n.toLocaleString('zh-CN',{maximumSignificantDigits:8})
+  return m.unit==='%'&&!shown.endsWith('%')?shown+'%':shown
+ }
+ const scroll=el(group,'div','column-scroll')
+ const head=el(scroll,'div','field-head')
+ el(head,'span','hint',data.columns[0])
+ const colors={bar:'长度从零开始',dot:'点标出本列区间位置',tint:'底色随数值增大而加深',value:'数值'}
+ const axes=[]
+ for(const c of shown){
+  const {m,kind,low,high}=c,by=selected===c
+  const toggle=btn(head,'','',()=>sort(m,by&&!ascending),'sort-'+m.column)
+  const mark=by?(ascending?' ↑':' ↓'):''
+  el(toggle,'span','',m.name+mark)
+  if(m.unit&&m.unit!=='%')el(toggle,'small','',m.unit)
+  toggle.setAttribute('aria-pressed',String(by))
+  const range=title(m)+'，'+colors[kind]+(kind==='value'?'':'。最低 '+plain(low,m)+'，最高 '+plain(high,m))
+  named(toggle,range+'。'+(by?(ascending?'当前升序，':'当前降序，'):'')+'点击'+(by&&!ascending?'升序':'降序')+'排列')
+  if(kind!=='value')axes.push(range)
+ }
+ const order=selected.m.series.map((_,i)=>i)
+ const finite=Number.isFinite
+ order.sort((i,j)=>{
+  const a=value(selected.m,i),b=value(selected.m,j)
+  if(!finite(a)||!finite(b))return Number(finite(b))-Number(finite(a))
+  return ascending?a-b:b-a
+ })
+ for(const i of order){
+  const r=selected.m.series[i]
+  const row=btn(scroll,'field-row','',()=>choose(i),'item-'+i)
+  el(row,'span','field-object',r.name)
+  row.setAttribute('aria-pressed',String(i===person))
+  const open=expanded&&i===person
+  if(!inspect)row.setAttribute('aria-expanded',String(open))
+  const readings=[r.name]
+  for(const {m,kind,low,high} of shown){
+   const n=value(m,i)
+   const label=m.name+' '+plain(n,m)
+   readings.push(label)
+   const cell=el(row,'span','field-value '+kind)
+   cell.title=label
+   el(cell,'span','hint field-short',title(m))
+   el(cell,'b','field-raw',format(m,i))
+   if(!finite(n)||kind==='value'||low===high||!finite(high-low))continue
+   const position=scale(n,low,high)
+   cell.style.setProperty('--tone',n<0?'var(--sherlock-chart-2,var(--ink))':'var(--ink)')
+   if(kind==='tint'){
+    cell.style.setProperty('--intensity',(4+position*22)+'%')
+    continue
+   }
+   const rail=el(cell,'span','field-meter')
+   rail.setAttribute('aria-hidden','true')
+   if(kind==='dot'){
+    el(rail,'i','spot').style.left=(100*position)+'%'
+   }else{
+    const start=Math.min(0,low),end=Math.max(0,high)
+    const zero=scale(0,start,end),level=scale(n,start,end)
+    const ink=el(rail,'i','ink')
+    ink.style.left=(100*Math.min(level,zero))+'%'
+    ink.style.width=(100*Math.abs(level-zero))+'%'
+    el(rail,'i','axis-mark').style.left=(zero*100)+'%'
+   }
+  }
+  if(!inspect)readings.push(open?'收起原始字段':'查看原始字段')
+  row.setAttribute('aria-label',readings.join('，'))
+  if(!inspect&&open){
+   const dl=el(scroll,'dl','field-receipt')
+   dl.id='row-values'
+   dl.setAttribute('aria-label',r.name+'原始字段')
+   row.setAttribute('aria-controls',dl.id)
+   data.columns.forEach((title,k)=>{
+    if(k===0)return
+    const value=data.rows[i][k]
+    const line=el(dl,'div')
+    el(line,'dt','hint',title)
+    el(line,'dd','',value??'—')
+   })
+  }
+ }
+ if(axes.length){
+  const guide=el(group,'details','column-guide')
+  el(guide,'summary','','各列独立刻度')
+  for(const line of axes)el(guide,'p','',line)
+ }
+}

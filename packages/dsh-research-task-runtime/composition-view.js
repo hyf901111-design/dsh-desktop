@@ -1,5 +1,6 @@
 import { compositionData, compositionStats, pairDifference, observationBins } from './composition-data.js'
 import { drawObservation, observationStyle } from './observation-view.js'
+import { columnPlan, columnStyle, drawColumns, editColumns } from './column-view.js'
 import { cleanComposition } from './workbench-composition.js'
 
 const css=`
@@ -189,6 +190,7 @@ header{gap:7px 12px;padding-bottom:10px;justify-content:space-between;font-size:
 }
 @container (max-width:320px){.peers .peer{flex-direction:column;align-items:start}.peers .peer:last-child{align-items:end}}
 ${observationStyle}
+${columnStyle}
 /* document */
 @layer ework-workbench.ework-workbench{
  body[data-reading-mounted]:is([data-chart-template],[data-reading-active]){display:flex!important;flex-direction:column!important;height:auto!important;overflow:auto!important}
@@ -200,7 +202,7 @@ ${observationStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -251,17 +253,19 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw){
  const pigment=i=>'var(--sherlock-chart-'+(i%5+1)+',var(--sherlock-control-primary))'
  const names={
   pair:'两项差值',lead:'最高值',low:'最低值',gap:'最大差距',shift:'变化最大',slope:'首末对比',heat:'时间色阶',focus:'单项走势',turn:'极值日期',series:'按原序',rank:'按值排名',
-  trace:'对齐走势',inspect:'选中记录',offset:'切换参照',bins:'区间分布',scatter:'双指标散点'
+  trace:'对齐走势',inspect:'选中记录',offset:'切换参照',bins:'区间分布',scatter:'双指标散点',matrix:'多列对照'
  }
 
  const firstMetric=Number.isInteger(model.reading.metric)&&measures[model.reading.metric]?model.reading.metric:0
  const initial=measures[firstMetric],temporal=initial.ticks.length>1
  const clock=!!initial.clock,observations=clock||!!initial.record
+ const allColumns=columns(measures,'*')
  const can=(key,d=initial)=>{
   const multi=d.series.length>1
   if(d.alreadyDifferenced&&['lead','low','gap','pair','shift','rank','slope','offset'].includes(key))return false
   if(key==='trace')return temporal&&d.series.length<=8
   if(key==='inspect')return !!d.record
+  if(key==='matrix')return allColumns.length>1
   if(key==='scatter')return multi&&!temporal&&measures.length>1
   if(['offset','bins'].includes(key))return multi
   if(['lead','low','gap','rank'].includes(key))return multi
@@ -277,7 +281,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw){
  const kind=word=>word.split(':')[0]
  function fit(rows){
   const result=rows.map(line=>line.split(' | ').filter(t=>can(kind(t))).map(block=>{
-   if(!block.includes(':'))return block
+   if(!block.includes(':')||kind(block)==='matrix')return block
    const [key,fields]=block.split(': ')
    return key+': '+fields.split(' ').filter(f=>availableFields.includes(f)).join(' ')
   }).join(' | ')).filter(Boolean)
@@ -295,6 +299,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw){
   const result=base.map(line=>line.split(' | ').filter(t=>{
    if(repeated&&['lead','low','gap'].includes(t))return false
    if(all.includes('series')&&all.includes('rank')&&kind(t)==='series')return false
+   if(all.includes('matrix')&&['series','rank'].includes(kind(t)))return false
    if(all.includes('heat')&&all.includes('focus')&&all.includes('series')&&t==='heat')return false
    return true
   }).map(t=>normalized&&t.includes(': ')?t.split(' ').filter(f=>f!=='change').join(' '):t).join(' | ')).filter(Boolean)
@@ -302,6 +307,25 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw){
  }
  const defaults=suggest()
  let rows=defaults,active=firstMetric,current=clock?0:initial.ticks.length-1,person=0,peer=1,axis=active?0:1
+ let ascending=false,expanded=false
+ const tableView=()=>rows.flatMap(line=>line.split(' | ')).find(word=>kind(word)==='matrix')
+ const visibleColumns=()=>{
+  const view=tableView()
+  return view?columns(measures,view):[]
+ }
+ // A removed column cannot secretly continue to determine row order.
+ const sortBy=(m,up=false)=>{
+  const i=measures.indexOf(m)
+  if(i===axis)axis=active
+  active=i
+  ascending=up
+ }
+ const adjustSort=()=>{
+  const list=visibleColumns()
+  if(list.length&&!list.some(c=>c.m===measures[active]))sortBy(list[0].m)
+  if(!list.length)ascending=false
+ }
+ adjustSort()
  // A one-series trace and a two-series difference are independent tasks.
  // Let the reader switch between them while keeping the date and subjects.
  // A custom layout (including explicitly side-by-side charts) stays intact.
@@ -311,10 +335,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw){
  const byTask=()=>alternate&&rows.join(';')===defaults.join(';')
  const primary=kind(rows[0].split(' | ')[0])
  const stream=initial.record?.eventTime!==undefined
- let follow=stream&&['lead','rank','inspect','bins','scatter'].includes(primary)
+ let follow=stream&&['lead','rank','inspect','bins','scatter','matrix'].includes(primary)
  let moved=''
- if(['lead','rank','low','shift','inspect','offset','bins','scatter'].includes(primary)){
-  const values=stats(initial,current)
+ if(['lead','rank','low','shift','inspect','offset','bins','scatter','matrix'].includes(primary)){
+  const values=stats(measures[active],current)
   const chosen=primary==='shift'?values.changes[0]:primary==='low'?values.ranked.at(-1):values.ranked[0]
   if(chosen){person=chosen.i;peer=person?0:1}
  }
@@ -334,9 +358,12 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw){
  const save=()=>{
   const d=selected()
   const state={v:1,m:d.name,t:current===tickDefault(d)?'':d.ticks[current],s:identity(d.series[person]),o:original}
+  if(d.column&&measures.some(m=>m!==d&&m.name===d.name))state.col=d.column
   if(rows.some(line=>line.includes('scatter')))state.x=measures[axis]?.name
   if(rows.some(line=>line.includes('pair')))state.p=identity(d.series[peer])
   if(follow)state.follow=true
+  if(ascending&&tableView())state.asc=true
+  if(expanded&&tableView())state.open=true
   if(byTask()&&pairFirst!==defaultPair)state.pair=pairFirst
   if(rows.join(';')!==defaults.join(';'))state.r=rows
   node.setAttribute('data-workbench-chart-view',JSON.stringify(state))
@@ -760,6 +787,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw){
   const valid=clean(next)
   if(!valid)return
   rows=fit(valid)
+  expanded=false
+  adjustSort()
   pairFirst=defaultPair
   original=false
   paint()
@@ -770,7 +799,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw){
   const used=new Set()
   const head=el(settings,'div','toolbar')
   el(head,'strong','','调整显示顺序与内容')
-  btn(head,'link','恢复建议',()=>revise(defaults),'reset')
+  btn(head,'link','恢复建议',()=>{sortBy(initial);revise(defaults)},'reset')
   rows.forEach((line,i)=>{
    const parts=line.split(' | ')
    const stack=el(settings,'div','stack')
@@ -799,6 +828,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw){
      btn(tools,'link','与上行并排',()=>revise([...rows.slice(0,i-1),rows[i-1]+' | '+line,...rows.slice(i+1)]),'merge-'+i)
     }
     named(btn(tools,'square','×',()=>replace(''),'remove-'+key),'移除'+names[key]).disabled=rows.length===1&&parts.length===1
+    if(key==='matrix'){
+     editMatrix(section,allColumns,columns(measures,part),replace,{el,btn,named,pick})
+     return
+    }
     if(!content)return
     const fields=content.split(' ')
     const chips=el(section,'div','chips')
@@ -837,7 +870,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw){
   },'edit')
   edit.setAttribute('aria-expanded',String(editing))
   if(original)return
-  if(measures.length>1){
+  if(tableView()){
+   el(controls,'span','hint','点列名排序')
+  }else if(measures.length>1){
    const items=measures.map(a=>a.name+(a.unit?' ('+a.unit+')':''))
    const change=i=>{if(i===axis)axis=active;active=i;choose(person,current)}
    pick(controls,items,active,'对比指标',change,'measure')
@@ -852,7 +887,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw){
  function paint(){
   resize?.disconnect()
   const key=root.activeElement?.dataset.key
-  const oldScroll=[...root.querySelectorAll('.matrix,.record-list')].map(el=>[el.scrollLeft,el.scrollTop])
+  const scrollers='.matrix,.record-list,.column-scroll'
+  const oldScroll=[...root.querySelectorAll(scrollers)].map(el=>[el.scrollLeft,el.scrollTop])
+  const guideOpen=root.querySelector('.column-guide')?.open
   for(const box of [settings,controls,toggles,body])box.replaceChildren()
   node.replaceChildren()
   const d=selected()
@@ -885,6 +922,23 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw){
      const part=kind(recipe),slot=el(band,'div','slot '+part+'-slot')
      if(['lead','low','gap','shift'].includes(part))summary(slot,part,s)
      else if(part==='series'||part==='rank')rowList(slot,recipe,s)
+     else if(part==='matrix'){
+      const inspect=kinds.includes('inspect')
+      const select=i=>{
+       expanded=!inspect&&(i!==person||!expanded)
+       choose(i)
+       if(expanded)root.querySelector('.field-receipt')?.scrollIntoView?.({block:'nearest',inline:'nearest'})
+      }
+      drawMatrix(slot,visibleColumns(),{el,btn,named,scale,choose:select,person,active:d,ascending,data,inspect,expanded,sort:(m,up)=>{
+       sortBy(m,up)
+       if(follow)person=stats(m,current).ranked[0]?.i??0
+       paint()
+       const scroll=root.querySelector('.column-scroll')
+       if(scroll)scroll.scrollTop=0
+       record()
+      }})
+      if(guideOpen&&slot.querySelector('.column-guide'))slot.querySelector('.column-guide').open=true
+     }
      else if(part==='slope')slope(slot,s)
      else if(part==='pair')compare(slot,s)
      else if(part==='heat')heat(slot,s)
@@ -894,27 +948,31 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw){
       d,s,measures,active,current,person,data,bins,axis,setAxis,hasInspect:kinds.includes('inspect')})
     }
    }
-   if(!kinds.some(k=>['focus','turn','pair','trace','inspect','scatter','offset'].includes(k))&&(!chart||d.series.length>1))detail(s)
+   if(!kinds.some(k=>['focus','turn','pair','trace','inspect','scatter','offset','matrix'].includes(k))&&(!chart||d.series.length>1))detail(s)
   }
   if(key){
    const target=key.startsWith('heat-')?'heat-'+person+'-'+current:key.startsWith('bridge-')?'bridge-'+current:key
    const next=[...root.querySelectorAll('[data-key]')].find(a=>a.dataset.key===target&&!a.disabled)
    if(next)next.focus({preventScroll:true})
    else (editing?toggles.lastElementChild:original?toggles.children[1]:controls.querySelector('select')||toggles.firstElementChild)?.focus({preventScroll:true})
-   root.querySelectorAll('.matrix,.record-list').forEach((el,i)=>{if(oldScroll[i])el.scrollTo(...oldScroll[i])})
+   root.querySelectorAll(scrollers).forEach((el,i)=>{if(oldScroll[i])el.scrollTo(...oldScroll[i])})
    if(next&&target.startsWith('heat-'))next.scrollIntoView({block:'nearest',inline:'nearest'})
   }
  }
  node.addEventListener('sherlock-chart-restore',e=>{
   const state=e.detail
   if(state?.v!==1||typeof state.o!=='boolean'||!['m','s','t'].every(k=>typeof state[k]==='string'))return
-  active=Math.max(0,measures.findIndex(m=>m.name===state.m))
+  active=Math.max(0,measures.findIndex(m=>m.name===state.m&&(state.col===undefined||m.column===state.col)))
+  rows=fit(clean(state.r)||defaults)
+  ascending=state.asc===true
+  adjustSort()
   const d=selected()
   current=state.t?d.ticks.indexOf(state.t):-1
   moved=clock&&state.t&&current<0?'所选时刻不在本期预报内，已回到首个有效时刻。':''
   if(current<0)current=tickDefault(d)
   follow=stream&&state.follow===true
   person=d.series.findIndex(r=>identity(r)===state.s)
+  expanded=state.open===true&&person>=0
   if(stream&&person<0&&!follow){
    moved='所选事件已离开当前范围，现显示本批'+d.name+'最高项。'
    follow=true
@@ -924,7 +982,6 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw){
   axis=measures.findIndex(m=>m.name===state.x)
   if(axis===active||axis<0)axis=active?0:1
   if(peer<0||peer===person)peer=person?0:1
-  rows=fit(clean(state.r)||defaults)
   pairFirst=byTask()&&typeof state.pair==='boolean'?state.pair:defaultPair
   original=state.o
   editing=false
@@ -947,7 +1004,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw){
 export const COMPOSITION_RUNTIME=[
  '<script data-composition-runtime>(',mountComposition.toString(),')(',
  compositionData.toString(),',',compositionStats.toString(),',',pairDifference.toString(),',',cleanComposition.toString(),
- ',',JSON.stringify(css),',',observationBins.toString(),',',drawObservation.toString(),')</script>'
+ ',',JSON.stringify(css),',',observationBins.toString(),',',drawObservation.toString(),',',
+ columnPlan.toString(),',',drawColumns.toString(),',',editColumns.toString(),')</script>'
 ].join('')
 
 export function enhanceComposition(html) {

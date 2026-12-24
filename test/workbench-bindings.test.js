@@ -47,6 +47,11 @@ it('never accepts arbitrary content, duplicate atoms or expressions as a composi
   expect(cleanComposition(program)).toBeUndefined()
  }
  expect(cleanComposition(['low|gap','rank: bar change'])).toEqual(['low | gap','rank: name bar change value'])
+ expect(cleanComposition(['matrix: 3=dot 2=bar 6=value 7=tint | inspect'])).toEqual(['matrix: 3=dot 2=bar 6=value 7=tint | inspect'])
+ for(const mapping of ['matrix: 1=bar','matrix: 1=bar 1=value','matrix: 0=dot 3=bar','matrix: 1=tint 32=bar',
+   'matrix: 1=code 2=value','matrix: 1=value 2=url()','matrix: 1=bar 2=tint 3=bar 4=bar 5=bar 6=bar']){
+  expect(cleanComposition([mapping]),mapping).toBeUndefined()
+ }
 })
 
 // Only language, symbol IDs and request configuration here. The public
