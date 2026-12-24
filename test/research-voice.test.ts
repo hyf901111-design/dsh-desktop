@@ -1876,6 +1876,37 @@ describe('Siren choice corroboration', () => {
     }
   })
 
+  it('retains a repeated column suffix at the pause until a fresh preview and both local finals restore it',async()=>{
+    const actual='请选文件资料按钮刚才那个说错了点一下经验记忆那一栏'
+    const echo=actual+'一'
+    for(const [held,after,first,second,ok] of [
+      [echo,actual,actual,actual,true],[actual+'那一',actual,actual,actual,true],
+      [actual+'栏',actual,actual,actual,true],[echo,'',actual,actual,false],
+      [actual+'等',actual,actual,actual,false],[actual+'一会',actual,actual,actual,false],
+      [echo,actual,echo,actual,false],[echo,actual,actual,echo,false],
+      [echo,actual,actual,actual.replace('刚才那个说错了',''),false],
+      [echo,actual.replace('那一栏','这一栏'),actual,actual,false],
+    ] as const){
+      const {f,run,binding,editor,control}=pairedCapture(async()=>second)
+      try{
+        binding.mode='knowledge'
+        startPhrase(f,actual.slice(0,-2))
+        f.emit({type:'partial',text:held})
+        f.emit({type:'command-reset',witness:held,peer:'',reviewTail:Buffer.alloc(4600)})
+        f.emit({type:'state',state:'transcribing'})
+        if(after)f.emit({type:'partial',text:after})
+        f.emit({type:'utterance',text:first})
+        if(ok) {
+          await vi.waitFor(()=>expect(run,held).toHaveBeenCalledOnce(),{timeout:500})
+          expect(run.mock.lastCall?.[0]).toMatchObject({text:'点击经验记忆标签'})
+        } else {
+          await new Promise(resolve=>setTimeout(resolve,25))
+          expect(run,held).not.toHaveBeenCalled()
+        }
+        for (const action of [editor,control,f.run]) expect(action).not.toHaveBeenCalled()
+      }finally{f.panel.dispose()}
+    }
+  })
   it('requires literal finals after a repeated label in the provisional native veto', async () => {
     const phrase = '选已暂停，不对，改点已完成标签'
     const echo = phrase.replace('已完成', '已完成完成')

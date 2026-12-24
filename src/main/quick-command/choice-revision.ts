@@ -328,6 +328,14 @@ export function correctionOverlap(part: string) {
   const restored = part.slice(0, doubled.index) + doubled[1]!
   if (choiceRevision(restored)) return restored
 }
+// An echoed edge must belong to the exact role just heard. A title
+// or an unrelated trailing word cannot supply that evidence.
+function repeatedColumn(part: string) {
+  const edge = /([这那]一栏)([这那一栏]{1,3})$/u.exec(part)
+  if (!edge || !edge[1]!.includes(edge[2]!)) return
+  const key = part.slice(0,-edge[2]!.length)
+  if (namedSelector.test(part.slice(0,edge.index)) || choiceRevision(key)) return key
+}
 export function overlappingRevision(part: string, previous: string) {
   // If the very first syllable rolls back to a complete selection
   // verb, keep the only possible long label as a constraint. This is
@@ -346,9 +354,8 @@ export function overlappingRevision(part: string, previous: string) {
   }
   // A repeated fragment can end at any edge of a public role. Do not
   // trim an actual second role or anything following the repeated edge.
-  const edge = /([这那]一栏)([这那一栏]{1,3})$/u.exec(part)
-  if (edge && edge[1]!.includes(edge[2]!) && namedSelector.test(part.slice(0,edge.index)))
-    return part.slice(0,-edge[2]!.length)
+  const edge = repeatedColumn(part)
+  if (edge) return edge
   if (/说说[错反]$/u.test(part)) {
     const restored = part.slice(0,-2) + part.slice(-1)
     if (correctionLead.test(restored+'了点')) return restored
@@ -412,6 +419,10 @@ export function overlappingRevision(part: string, previous: string) {
 export function pendingRevision(text: string) {
   if (text.length > 64 || !/别|不|说[错反]了|口误/u.test(text) || /[。.!！?？\r\n]$/u.test(text)) return
   const prefix = revisionWords(text)
+  // As with a clipped role, the native pause is provisional. Neither
+  // a final alone nor a change of label can discharge this constraint.
+  const held = repeatedColumn(prefix)
+  if (held) return choiceRevision(held)?.words
   const repeated = repeatedPreference(prefix)
   if (repeated) return repeated
   let expected: string | undefined
