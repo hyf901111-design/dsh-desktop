@@ -40,6 +40,8 @@ article{padding:21px 24px 17px}
 .timely label{font-weight:600;font-size:15px}
 .timely select{padding:3px 6px;margin:0 4px}
 .timely small{display:block}
+.timely .confirmed{margin-top:5px;font-size:13px;color:var(--muted)}
+.timely .confirmed span{font-variant-numeric:tabular-nums}
 .timely .row{font-size:14px;gap:4px}
 .track{height:6px;border-radius:3px;background:#eef1f3;overflow:hidden;margin-top:7px}
 .track div{height:100%;background:currentColor}
@@ -126,15 +128,17 @@ audio{display:block;width:100%;height:35px;margin:9px 0}
         <option value="1000" selected>1 秒</option><option value="1500">1.5 秒</option><option value="2000">2 秒</option>
         <option value="3000">3 秒</option><option value="5000">5 秒</option><option value="9500">9.5 秒</option>
       </select>内做对</label>
-      <small>按本轮全部操作统计，失败也计入分母</small>
+      <small>上行看最终结果，下行还要求每句听完才操作</small>
     </div>
-    <div class="a"><div class="row"><b>A</b><span id="timeA"></span></div><div class="track"><div id="barA"></div></div></div>
-    <div class="b"><div class="row"><b>B</b><span id="timeB" aria-live="polite"></span></div><div class="track"><div id="barB"></div></div></div>
+    <div class="a"><div class="row"><b>A</b><span id="timeA"></span></div><div class="track"><div id="barA"></div></div>
+      <div class="row confirmed">听完再做<span id="heardA"></span></div></div>
+    <div class="b"><div class="row"><b>B</b><span id="timeB" aria-live="polite"></span></div><div class="track"><div id="barB"></div></div>
+      <div class="row confirmed">听完再做<span id="heardB" aria-live="polite"></span></div></div>
   </div>
   <div class="notes" id="interval"></div>
   <p class="hint" id="loss"></p>
   <p class="hint" id="note"></p>
-  <details id="timing"><summary>检查提前动作和改口过程</summary>
+  <details id="timing"><summary>查看逐句速度、提前动作和改口过程</summary>
     <div id="pathInfo"></div>
     <p>首动指每段录音开始后首次观测到点击或界面变化。复合指令可能边听边做，首动提前不一定是错。下方可筛选提前动作，逐条回听。</p>
     <p>附加统计只计每一步都在该句尾音后开始且完成的任务。改口还要求没有观测到其他选项或无法核对的点击。界面按帧采样，不能排除同帧中未记录的瞬时变化。此项不改动主评分。</p>
@@ -151,7 +155,7 @@ audio{display:block;width:100%;height:35px;margin:9px 0}
   <details><summary>查看计分方法和音频校验信息</summary>
     <p>下列数字只比较当前轮。各轮重新生成目标和录音，任务难度会变化。两侧从相同初始状态接收相同音频。有效指令要求每步都完成并保留无关字段。撤回、否定和转述等反例单列，任何点击或状态改变均算误触。</p>
     <p>中位数和 P90 只比较两边都完成的任务。等待从最后一句尾音计到最终状态持续达标的第一帧，提前完成按零毫秒计。P90 使用最近秩。差值区间由配对任务重采样 5,000 次估计，小样本仅供定位问题。</p>
-    <p>限时完成率要求整个任务成功，且每句尾音结束后都在指定时间内达到该步目标。调整时限不会改变原始结果。多句任务的中间步骤最多观察到下一句话开始。</p>
+    <p>限时完成率以全部正例为分母，要求整个任务成功，且每一句都在指定时限内达到该步目标。上行允许提前完成。下行另要求每句听完再做，且改口过程没有点错或不明点击。调整时限不会改变原始结果。多句任务的中间步骤最多观察到下一句话开始。</p>
     <p>隔离工作区使用模拟数据、真实列表控件及画布和表格操作协议。导航、面板和部分页面由测试界面承接，未启用通用模型规划或外部桌面动作。使用虚拟音频输入，未测真人麦克风、真实房间噪声或其他应用的操作。</p>
     <p id="proof"></p>
   </details>
@@ -165,6 +169,7 @@ audio{display:block;width:100%;height:35px;margin:9px 0}
     <option value="all">全部结果</option><option value="gain">只有 B 完成</option><option value="drop">只有 A 完成</option><option value="fail">B 没有完成</option>
     <option value="slow">B 用时更长</option><option value="both">两边都完成</option><option value="wrong">任一侧误操作</option><option value="negative">不应执行</option>
     <option value="over">B 未在时限内做对</option>
+    <option value="overStrict">B 未能听完再按时做对</option>
     <option value="early">任一侧提前动作</option><option value="strict">双方听完再做对</option>
     <option value="detour">改口时选错或点击不明</option>
    </select>
@@ -257,15 +262,19 @@ function metric(title,a,b,foot){
 }
 let active,topMs;
 const within=s=>ok(s)&&s.steps.every(ms=>ms<=Number($("delay").value));
+const heardWithin=s=>s.strict&&within(s)&&s.steps.every(ms=>ms>=0);
 function deadline(){
  const actions=active.cases.filter(row=>!row.negative);
  for(const side of ["A","B"]){
-   const n=actions.filter(row=>within(row[side.toLowerCase()])).length;
-   $("time"+side).textContent=n+" / "+actions.length+" 项 · "+percent(n,actions.length);
+   const scores=actions.map(row=>row[side.toLowerCase()]);
+   const label=n=>n+" / "+scores.length+" 项 · "+percent(n,scores.length);
+   const n=scores.filter(within).length;
+   $("time"+side).textContent=label(n);
+   $("heard"+side).textContent=label(scores.filter(heardWithin).length);
    $("bar"+side).style.width=(100*n/(actions.length||1))+"%";
  }
 }
-$("delay").oninput=()=>{deadline();if($("filter").value==="over")show()};
+$("delay").oninput=()=>{deadline();if(["over","overStrict"].includes($("filter").value))show()};
 function activate(i){
  active=rounds[i];
  deadline();
@@ -316,9 +325,16 @@ function activate(i){
  add(pane,"p","听完再做对 "+count(pos,s=>s.strict)+" 项，共同完成 "+after.length+" 项。");
  if(after.length){
    const times=p=>["a","b"].map(k=>wait(quantile(after.map(r=>r[k].ms),p))).join(" → ");
-   add(pane,"p","中位等待 "+times(.5)+"，P90 等待 "+times(.9)+"。");
+   add(pane,"p","每个任务的最后一句，中位等待 "+times(.5)+"，P90 等待 "+times(.9)+"。");
    const delta=active.strictMs;
    if(delta)add(pane,"p","成对耗时差中位数 A−B "+signed(delta[0])+" ms，95% 区间 ["+delta.slice(1).join(", ")+"]。");
+   const size=after.reduce((sum,r)=>sum+r.words.length,0);
+   if(size>after.length){
+     const each=p=>["a","b"].map(k=>wait(quantile(after.flatMap(r=>r[k].steps),p))).join(" → ");
+     const slowest=p=>["a","b"].map(k=>wait(quantile(after.map(r=>Math.max(...r[k].steps)),p))).join(" → ");
+     add(pane,"p","把中间步骤也计入，共 "+size+" 句。逐句中位等待 "+each(.5)+"，P90 等待 "+each(.9)+"。","perStep");
+     add(pane,"p","每个任务只取最慢的一步，中位等待 "+slowest(.5)+"，P90 等待 "+slowest(.9)+"。","slowest");
+   }
  }
  add(pane,"p",cases.every(c=>c.geometry)?"两侧每题播放前的控件位置摘要均一致。":"本轮未记录控件位置摘要，仅核对初始状态、音频与采样设备。");
  $("scene").replaceChildren(new Option("全部场景",""));
@@ -372,6 +388,7 @@ function show(){
  const kind=$("scene").value,term=$("search").value.toLowerCase().trim(),order=$("order").value;
  const accept={all:()=>true,gain:r=>!ok(r.a)&&ok(r.b),drop:r=>ok(r.a)&&!ok(r.b),fail:r=>!r.negative&&!ok(r.b),slow:r=>diff(r)<0,both:r=>diff(r)!=null,wrong:r=>[r.a.status,r.b.status].includes("误操作"),negative:r=>r.negative};
  accept.over=r=>!r.negative&&!within(r.b);
+ accept.overStrict=r=>!r.negative&&!heardWithin(r.b);
  accept.early=r=>early(r.a)||early(r.b);
  accept.strict=strict;
  accept.detour=r=>detour(r.a)||detour(r.b);
