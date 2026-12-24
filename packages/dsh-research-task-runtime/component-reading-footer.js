@@ -46,16 +46,16 @@ export function refineComponentReadingFooter(html){
  html=html.replace(/<footer class="component-reading-footer"[^]*?<\/footer>/u,'').replace(/<style data-component-reading-footer="v(?:[1-9]|1[0-2])">[^]*?<\/style>/u,'').replace(/<script>\(function installReadingTabs\(\)[^]*?<\/script>/u,'');
  // Only real disclosure markup in verified host templates receives the new
  // default. Source JSON and executable strings must remain byte-for-byte intact.
- const ranges=kpi&&html.includes('<section class="indicator-grid range-groups"')
+ const compactKpi=kpi&&/<section class="indicator-grid (?:range-groups|compare-groups (?:conversion|earnings))"/u.test(html)
  html=html.replace(/<(script|style|textarea)\b[^>]*>[^]*?<\/\1\s*>|<details\b[^>]*>/giu,tag=>{
   if(!/^<details\b/i.test(tag))return tag;
-  if(ranges&&/\sclass="indicator-tile"/u.test(tag))return tag;
+  if(compactKpi&&/\sclass="indicator-tile"/u.test(tag))return tag;
   if(/\sdata-component-narrative\b|\sclass="market-methodology"/u.test(tag))return tag.replace(/\sopen(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?(?=\s|>)/i,'');
   if(!/\sdata-workbench-default-open\s*=/i.test(tag))tag=tag.slice(0,-1)+' data-workbench-default-open="component-details-v1">';
   if(cartesian||relationship)return tag.replace(/\sopen(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?(?=\s|>)/i,'');
   return /\sopen(?:\s|=|>)/i.test(tag)?tag:tag.slice(0,-1)+' open>';
  });
- if(kpi&&!ranges)html=html.replaceAll('current={version:1,open:[]}','current={version:1,open:tiles.map((_,i)=>i)}').replaceAll('current=valid(s)?s:{version:1,open:[]}','current=valid(s)?s:{version:1,open:tiles.map((_,i)=>i)}');
+ if(kpi&&!compactKpi)html=html.replaceAll('current={version:1,open:[]}','current={version:1,open:tiles.map((_,i)=>i)}').replaceAll('current=valid(s)?s:{version:1,open:[]}','current=valid(s)?s:{version:1,open:tiles.map((_,i)=>i)}');
  html=html.replace(/(<summary\b[^>]*>)[▸▶►▼▾]\s*/gu,'$1');
  const text=value=>typeof value==='string'&&value.trim()&&value.length<=8000?value.trim():'';
  const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -71,6 +71,9 @@ export function refineComponentReadingFooter(html){
  const hidden=[...(kpi?['.indicator-asof','.indicator-footer']:[]),...(chart?['figure>figcaption']:[]),...(market?['body>footer.market-footer']:[])];
  const style=`<style data-component-reading-footer="v13">${hidden.map(selector=>selector+'{display:none!important}').join('')}
  body>.component-reading-footer:not(:has(.component-reading-tabs)){display:none!important}
+ @layer ework-workbench{
+  body[data-sherlock-template=kpi] .indicator-grid:not(.range-groups,.compare-groups) details.indicator-tile>summary>.indicator-label{padding-inline-start:16px!important}
+ }
  body>.component-reading-footer>details{display:none!important}
  body>.component-reading-footer{box-sizing:border-box;display:block;clear:both;flex:none;margin:8px 0 0!important;padding:6px 0 2px!important;border:0;border-top:1px solid var(--sherlock-border,#8883);color:var(--sherlock-muted,#888);font:11px/18px var(--sherlock-font-sans,system-ui);text-align:left}
  .component-reading-footer details{margin:0!important;padding:0!important;border:0;background:transparent;font:inherit}

@@ -588,7 +588,7 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
         // Generated KPIs use an auto-height body. Its box includes the tiles,
         // wrapped labels, expanded details, and padding at the current width.
         const body = document.body;
-        if (body.querySelector('.indicator-grid > .indicator-tile') && getComputedStyle(body).display !== 'none') {
+        if (body.querySelector('.indicator-grid .indicator-tile') && getComputedStyle(body).display !== 'none') {
           bottom = body.getBoundingClientRect().height;
           intrinsicMetrics = true;
         }

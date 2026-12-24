@@ -114,6 +114,40 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },60000)
 
+  it('keeps currency conversions on aligned rows with a shared zero and the original amounts',async()=>{
+    const amounts=['JPY','USD','CHF'].map(currency=>({currency,amount:100}))
+    const result=await preparePublicDataPanel({type:'kpi',title:'外币换算',
+      publicData:{profile:'ecb-cny-conversion',window:'14d',amounts}},client)
+    await verify(result,async(f,data)=>{
+      const grid=f.locator('.indicator-grid.conversion')
+      const rows=grid.locator('.indicator-tile')
+      const max=Math.max(...data.items.map(row=>Math.abs(row.区间涨跌幅)))
+      expect(await rows.count()).toBe(amounts.length)
+      expect(await grid.locator('details[open]').count()).toBe(0)
+      for(const [i,item] of data.items.entries()){
+        const row=rows.nth(i)
+        expect(await row.evaluate(el=>el.clientWidth/el.parentElement.clientWidth)).toBeGreaterThan(.95)
+        expect(await row.locator('.indicator-label').textContent()).toBe(item.label)
+        expect(await row.locator('.indicator-change').textContent()).toBe(item.change)
+        const bar=await row.locator('.comparison-track').evaluate(el=>
+          ['--zero','--from','--length'].map(name=>parseFloat(el.style.getPropertyValue(name))))
+        if(max){
+          const d=item.区间涨跌幅/max*50
+          expect(bar[0]).toBe(50)
+          expect(bar[1]).toBeCloseTo(50+Math.min(0,d),2)
+          expect(bar[2]).toBeCloseTo(Math.abs(d),2)
+        }
+        const toggle=row.locator('summary')
+        await toggle.click()
+        const details=await row.locator('.indicator-fields').innerText()
+        expect(details.replaceAll(',','')).toContain(String(item.变动金额)+' 元')
+        expect(details).toContain(item.最高日)
+        await toggle.press('Enter')
+        expect(await grid.locator('details[open]').count()).toBe(0)
+      }
+    })
+  },60000)
+
   it('places the latest ECB quote inside each verified range with inspectable source fields',async()=>{
     const result=await preparePublicDataPanel({type:'kpi',title:'人民币参考汇率',
       publicData:{profile:'ecb-cny-summary',window:'1m'}},client)
