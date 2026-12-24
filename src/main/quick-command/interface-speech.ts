@@ -239,7 +239,7 @@ const guard='(?:请|也|先)?(?:'+deny+current+fields+'|'+current+fields+'(?:都
 const preserveClause=new RegExp('^(?:'+guard+')|(?:'+guard+')$','u')
 const target='(?:搜索(?:框|栏|条件|词)?(?:里|中)?(?:的)?(?:关键[词字]|内容|词|文字)?|关键[字词]|(?:任务)?(?:状态|类型)(?:的)?(?:选择|筛选|条件)?)'
 const clearVerb='(?:清[空除掉理了]|重置|去掉|拿掉|抹掉|删掉|删除)'
-const clearRequest=new RegExp('^(?:嗯|哎|唉|那个?|请|帮我|给我|替我|就|只|把|将|先|再|这个|当前|现在|之前|刚才|的)*(?:('+target+')(?:给我|帮我)?'+clearVerb+'|'+clearVerb+'(?:这个|现在的|当前的)?('+target+'))(?:哈|呀|吧|哦|呗|就行)?$','u')
+const clearRequest=new RegExp('^(?:嗯|哎|唉|劳驾|麻烦你?|顺手|顺便|那个?|请|帮我|给我|替我|就|只|把|将|先|再|这个|当前|现在|之前|刚才|的)*(?:('+target+')(?:给我|帮我)?'+clearVerb+'|'+clearVerb+'(?:这个|现在的|当前的)?('+target+'))(?:哈|呀|吧|哦|呗|就行)?$','u')
 function singleClear(body:string){
   if(withdrawnRequest(body))return
   const match=clearRequest.exec(body.replace(/[，,。!！.、]/gu,'').replace(/(?:搜(?:索)?|收)(?:过)?的(?:这|那)?个?(?=关键[字词])/u,''))

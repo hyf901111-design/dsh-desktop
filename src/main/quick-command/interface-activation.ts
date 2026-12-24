@@ -95,7 +95,9 @@ function selectorFirst(text: string, preview = false) {
 function spokenChoice(text: string): ControlLookup | undefined {
   const choice = selectorFirst(text)
   if (choice) return { names: [choice], area: 'center' }
-  const body = text.replace(choiceIntro, '')
+  // This lead-in is valid only before the action on a closed tab name.
+  // It must not grant access to a row, pointer or generic button.
+  const body = text.replace(/^来吧,?(?=(?:切换?到|点|选))/u,'').replace(choiceIntro, '')
   // “这里” qualifies the current surface. Do not navigate to another
   // page (and reset its search) in order to satisfy this instruction.
   const here = /^(?:在)?插件中心(?:这里|这儿|这边|里面|里),?(?:请你?|给我|替我|帮我)?(?:显示|切换?到|选中|选择|选|换到)(插件|应用|技能|mcp)(?:[这那]一?个?)?(?:分类|类别|类|标签页?|页签)(?:吧|呗)?(?:,?(?:马上|赶紧|现在就|立刻)切换?)?$/u.exec(body)

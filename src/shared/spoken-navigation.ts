@@ -85,6 +85,11 @@ export function withdrawnRequest(text: string) {
   const compact = spoken.includes('有没有叫') && listNameQuestion(text)?.kind === 'sameName'
     ? spoken.replace('有没有叫', '有无名为') : spoken
   if (reversalOnly.test(compact) || reversalTail.test(compact) || cancelledControl(text)) return true
+  // A courtesy phrase may start the quoted request. Do not strip it and
+  // then clear the live list. Keep words in a search or a dictation literal.
+  if (/^(?:嗯|那个|哎|对了){0,2}(?:刚才|刚刚|之前|方才|上次)(?:我们?|你|他|她)?(?:说|讲|提到)(?:过|的|了)?(?:顺手|顺便|劳驾|麻烦|给我|帮我|替我|来吧|赶紧)/u.test(compact)) return true
+  if (/(?:但是?|不过|还是|算了|要不|那就)(?:先|就|暂时)?取消(?:了|掉|吧|啦|啊)?$/u.test(compact) &&
+      /(?:清[空掉除]|删[除掉]|重置)(?:当前|现在的|这个|列表的)?(?:关键[词字]|搜索[词框栏]|筛选)|(?:关键[词字]|搜索[词框栏]|筛选)(?:里的?|的)?(?:内容|文字|条件)?(?:给我|帮我)?(?:清[空掉除]|删[除掉]|重置)/u.test(compact)) return true
   if (/(?:我(?:们)?|这回|这次|现在)?(?:就|先|还|暂时)?(?:没(?:有)?|不(?:打算|准备|是要)?)(?:发出?|发送|下达|下|给你下|提)(?:任何|什么|这个|这条)?(?:操作|控制|执行|语音)?(?:指令|命令)/u.test(compact)) return true
   // A spoken suspension and a retraction at the end of an instruction
   // must both reach the same gate, including on the document path.

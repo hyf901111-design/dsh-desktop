@@ -1,6 +1,7 @@
 import { it, expect, vi } from 'vitest'
 import { interfaceFields, type InterfaceSnapshot } from '../src/shared/command-interface'
 import { listBatch, libraryBatch } from '../src/main/quick-command/interface-batch'
+import { controlIntent } from '../src/main/quick-command/interface-activation'
 import { literalFilter, viewForm } from '../src/main/quick-command/interface-form'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import { interfacePlan } from '../src/main/quick-command/interface-intent'
@@ -76,6 +77,46 @@ it('requires one verbatim task selector when speech merges 选已 into 悬疑',(
         expect(result,wrong).toBeFalsy()
       }
     }
+  }
+})
+
+it('keeps an announced selector and an explicit present choice together across internal ASR punctuation',()=>{
+  for(const [field,role,surface] of [
+    ['type','任务类型','scheduled'],['status','状态','scheduled'],['category','分类','integrations'],
+  ] as const){
+    for(const [id,label] of Object.entries(interfaceFields[field])){
+      const a='那个'+role+'呀？我这次想选'+label+'。'
+      const b=role+'啊这次我就选'+label
+      const expected=[{field,id}]
+      expect(viewForm(a,b,surface)?.cells).toEqual(expected)
+      expect(viewForm(b,a,surface)?.cells).toEqual(expected)
+      expect(()=>viewForm(a,b,surface==='scheduled'?'integrations':'scheduled')).toThrow()
+      expect(()=>viewForm(b,undefined,surface)).toThrow()
+      for(const other of [
+        b+'吗',b+'？','听说'+b,b+'算了',b+'再启动这个',b.replace(role,''),
+        b.replace('这次我','上次我'),b.replace('就选','不选'),b.replace(label,'未知'),
+      ])expect(()=>viewForm(a,other,surface),other).toThrow()
+    }
+  }
+})
+
+it('resolves a conversational lead only for fixed choices and a single search reset',()=>{
+  for(const [id,label] of Object.entries(interfaceFields.status)){
+    for(const phrase of ['来吧，切到，'+label+'这一栏。','来吧选'+label+'那个标签']){
+      expect(controlIntent(phrase),phrase).toMatchObject({names:['status.'+id]})
+      for(const bad of ['如果'+phrase,phrase+'先别动',phrase+'停用任务',phrase+'？'])
+        expect(controlIntent(bad),bad).toBeUndefined()
+    }
+  }
+  for(const phrase of ['来吧点击刚才说的','来吧点击鼠标下面的','来吧点击发送按钮','来吧暂停这个任务'])
+    expect(controlIntent(phrase),phrase).toBeUndefined()
+  for(const lead of ['顺手帮我','麻烦你','顺便','劳驾']){
+    const command=lead+'把关键词删掉'
+    expect(interfacePlan(command,tasks).steps).toEqual([{field:'search',value:''}])
+    const clear=command.replace('删掉','清空')
+    for(const bad of [command+'然后停用任务','先不要'+command,lead+'把记录删掉',lead+'删除这些任务','刚才说'+command,
+      clear+'，但是取消','刚才说，'+clear,clear+'。不过先取消吧'])
+      expect(()=>interfacePlan(bad,tasks),bad).toThrow()
   }
 })
 

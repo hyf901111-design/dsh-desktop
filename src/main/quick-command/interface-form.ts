@@ -893,7 +893,31 @@ function singleTypeWitness(raw: string, local: string): Reading | undefined {
   return {cells,report:'',exact:false}
 }
 
+// In a topic-first request the ASR may end the field name with a
+// question mark. Accept it only *between* the explicit field and
+// this turn's complete active choice, with a second matching reading.
+// No reference to a previous utterance or to a row named like a tab.
+function currentSelection(raw:string) {
+  if(raw.length>48||!raw.includes('这次'))return
+  const hit=/^(?:那个|这个)?(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:啊|呀|呢)?[,。?]?(?:我这次|这次我)(?:就|想要?|要)选[中择]?,?([a-zA-Z\p{Script=Han}]{2,5}?)(?:吧|呗)?[。.!]?$/u.exec(
+    raw.normalize('NFKC').replace(/ /gu,''))
+  if(!hit)return
+  const field=selectorField(hit[1]!)
+  const id=Object.entries(interfaceFields[field]).find(([,label])=>label.toLowerCase()===hit[2]!.toLowerCase())?.[0]
+  return id?{field,id}:undefined
+}
+
 export function viewForm(raw: string, local: string | undefined, surface: string) {
+  if(surface==='scheduled'||surface==='integrations'){
+    const target=currentSelection(raw)
+    const witness=local&&currentSelection(local)
+    if(target||witness){
+      if(!target||!witness||witness.field!==target.field||witness.id!==target.id||
+         !Object.hasOwn(surface==='scheduled'?tasks:integrations,target.field))
+        throw Error('没有确认本次要选择的字段和值，已保留原有筛选')
+      return {cells:[target],exact:true,report:''}
+    }
+  }
   if(surface==='scheduled'&&local){
     const matched=singleTypeWitness(raw,local)
     if(matched)return matched
