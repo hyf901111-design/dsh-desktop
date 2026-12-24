@@ -98,7 +98,9 @@ export class CommandController {
   private loudFrames = 0
   private lastSend = ''
   private task?: AbortController
-  private pending: { text: string; preferClient?: boolean; work?: WorkRequest; ui?:InterfaceCommand; navigation?:ConfirmedNavigation }[] = []
+  private pending: { text: string; preferClient?: boolean; work?: WorkRequest; ui?:InterfaceCommand; navigation?:ConfirmedNavigation;
+    voice?: { capture:ResearchVoiceRequest; turn:number } }[] = []
+  private recentList?: { binding:NonNullable<WorkRequest['binding']>; turn:number; expires:number }
   private planning = new AbortController()
   private activeWork?: WorkRequest
   private activeUI=false
@@ -209,14 +211,17 @@ export class CommandController {
         !this.game.active &&
         !this.game.recognizes(text) &&
         this.intent.canStream(text, this.execution.clientFocused?.(), (words, syntax) => {
-          const { mode } = this.workContext()
+          const { binding,mode } = this.workContext()
           if (syntax.mode !== mode) {
             syntax.mode = mode
             syntax.ui = syntax.work = undefined
           }
           // This must run on every frame, even if the words are identical.
           // A scene pulse can revoke the visible prefix independently of syntax.
-          return this.clientUI?.canStreamChoice?.(words) || pageReview(words) || this.admitsUI(words, mode, false, syntax) || (!!this.workspace && this.admitsWork(words, mode, syntax))
+          const prior = this.recentList
+          const followup = !!prior && prior.turn === this.view.turn && Date.now() < prior.expires &&
+            !this.task && !this.pending.length && sameBinding(prior.binding,binding)
+          return this.clientUI?.canStreamChoice?.(words,followup) || pageReview(words) || this.admitsUI(words, mode, false, syntax) || (!!this.workspace && this.admitsWork(words, mode, syntax))
         }),
     )
     if (result.ok && this.capture === request) this.update({recognition:result.source === 'cloud' ? 'waiting' : 'local', cloudResults:0, turn:0, cloudTurn:0})
@@ -230,6 +235,7 @@ export class CommandController {
   }
 
   private clearSpeech(error?: string) {
+    this.recentList=undefined
     this.workspace?.clearChoice?.()
     this.clientUI?.clearChoice?.()
     if (this.game.active) {
@@ -277,6 +283,7 @@ export class CommandController {
       case 'input-stalled':
       case 'input-restored':
       case 'input-incomplete':
+        this.recentList=undefined
         this.brake.release()
         // A disconnected but idle microphone did not interrupt a command.
         if(event.type==='input-incomplete'||this.utterance==='partial')this.workspace?.invalidateUndo?.()
@@ -864,6 +871,7 @@ export class CommandController {
   }
 
   private cancelTasks(keepVoiceReference = false, keepChoice=false, retainBoard=false) {
+    this.recentList=undefined
     if(this.task)this.feedback()
     if(!keepChoice)this.clientUI?.clearChoice?.(retainBoard)
     this.pending = []
@@ -907,7 +915,10 @@ export class CommandController {
     const chained=(work||ui)&&(this.activeWork||this.activeUI)&&!this.task?.signal.aborted
     const message=chained?'已排队 · '+(this.pending.length+1)+' 项 · '+text:text
     this.update({running:true,message,error:false,workResults:chained?this.view.workResults:undefined})
-    this.pending.push({ text, preferClient, work, ui, navigation })
+    this.recentList=undefined
+    const voice=spoken && preferClient && this.capture && this.view.turn && !work && (ui || navigation || fixedNavigation(text))
+      ? {capture:this.capture,turn:this.view.turn} : undefined
+    this.pending.push({ text, preferClient, work, ui, navigation, voice })
     if(work && this.activeWork && this.pending.length<=2)this.workspace?.prepare?.(work,this.planning.signal)
     this.forwardSpeech()
     this.startDrain()
@@ -937,7 +948,7 @@ export class CommandController {
     if (this.draining || !this.pending.length) return
     this.draining = Promise.resolve().then(async () => {
       while (this.pending.length) {
-        const { text, preferClient, work, ui, navigation } = this.pending.shift()!
+        const { text, preferClient, work, ui, navigation, voice } = this.pending.shift()!
         const task = this.task = new AbortController()
         this.activeWork = work
         this.activeUI=!!(ui || navigation)
@@ -959,6 +970,12 @@ export class CommandController {
             : work ? await this.workspace!.run(work,task.signal,progress)
             : await this.execution.run(text, task.signal, progress, () => this.forwardSpeech(), preferClient)
           if(!task.signal.aborted){
+            if (voice && voice.capture === this.capture && voice.turn === this.view.turn &&
+                !this.pending.length && this.execution.clientFocused?.()) {
+              const current=this.workspace?.current()
+              if (current && (current.mode === 'knowledge' || current.mode === 'integrations'))
+                this.recentList={binding:{...current},turn:voice.turn,expires:Date.now()+12000}
+            }
             this.feedback({line:result,client})
             if(work||ui)this.workResult(result)
             else if(!this.pending.length)this.update({running:false,message:result,error:false,workResults:undefined})

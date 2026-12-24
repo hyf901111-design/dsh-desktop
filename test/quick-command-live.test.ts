@@ -991,6 +991,69 @@ it('streams an unambiguous, visible option prefix early but never promotes it to
   }finally{c.dispose()}
 })
 
+it('warms the next tab only after a recent successful spoken turn in the same visible list',async()=>{
+  const live=new ClientLive()
+  live.setActive(true)
+  const tab={area:'center',name:'library.memory'} as const
+  const files={area:'center',name:'library.files'} as const
+  const binding={mode:'knowledge',sessionId:'q',generation:'g',ownerAccountId:'o'}
+  const host={current:()=>binding,acquire:vi.fn(),run:vi.fn()}
+  const client=new ClientInterface(vi.fn(),vi.fn(),()=>true,undefined,host,live)
+  const action=vi.spyOn(client,'run').mockResolvedValue('已核实')
+  let emit!:(e:object,tx?:CommandTranscriber)=>void, gate!:(text:string)=>boolean
+  const desktop=vi.fn()
+  const c=new CommandController({
+    startCommand(request,send,canStream){
+      emit=(e,tx)=>send({...request,...e} as Parameters<typeof send>[0],tx)
+      gate=canStream!
+      return {ok:true,source:'cloud'}
+    },stop:vi.fn(),cancel:vi.fn()
+  },{run:desktop,clientFocused:()=>true,dispose:vi.fn()},()=>{},undefined,undefined,undefined,host,client)
+  const levels=()=>{for(let i=0;i<7;i++)emit({type:'level',level:.55})}
+  const prefixes=['在点击经验','在点击经验记忆按','在选择经验记忆','现在点击经','再选中文']
+  try {
+    c.microphone()
+    live.receive({serial:1,changed:['controls'],targets:[tab,files]})
+    levels()
+    for (const p of prefixes) expect(gate(p),p).toBe(false)
+    const text='点击文件资料标签'
+    emit({type:'partial',text})
+    emit({type:'utterance',text},async()=>text)
+    await vi.waitFor(()=>expect(action).toHaveBeenCalledOnce())
+    levels()
+    for (const p of prefixes) {
+      expect(gate(p),p).toBe(true)
+      expect(client.visibleChoice(p),p).toBeUndefined()
+    }
+    for(const p of ['在点击经','在点击任务','在点击经验记忆之前','在点击经验吗','我在点击经验',
+        '你先别在点击经验','如果在点击经验','他说在点击经验','在点击经验记忆再删除','在点击已暂',
+        '好选中经','在点击经验记忆密码']) expect(client.canStreamChoice(p,true),p).toBe(false)
+    binding.generation='other'
+    expect(gate(prefixes[0]!)).toBe(false)
+    binding.generation='g'
+    expect(gate(prefixes[0]!)).toBe(true)
+    live.receive({serial:2,changed:['controls'],targets:[tab,tab]})
+    expect(gate(prefixes[0]!)).toBe(false)
+    live.receive({serial:3,changed:['controls'],targets:[tab,files]})
+    const time=Date.now()
+    const now=vi.spyOn(Date,'now').mockReturnValue(time+13000)
+    try {levels();expect(gate(prefixes[0]!)).toBe(false)} finally {now.mockRestore()}
+    levels()
+    expect(gate(prefixes[0]!)).toBe(true)
+    const narration='在点击经验记忆按钮'
+    emit({type:'partial',text:narration})
+    const transcribe=vi.fn(async()=>narration)
+    emit({type:'utterance',text:narration},transcribe)
+    await new Promise(r=>setImmediate(r))
+    levels()
+    expect(gate(prefixes[0]!)).toBe(false)
+    expect(transcribe).not.toHaveBeenCalled()
+    expect(action).toHaveBeenCalledOnce()
+    expect(desktop).not.toHaveBeenCalled()
+    expect(host.run).not.toHaveBeenCalled()
+  } finally {c.dispose()}
+})
+
 it('requires the same unique library tab before and after evaluating the remote spelling',async()=>{
   const live = new ClientLive()
   live.setActive(true)

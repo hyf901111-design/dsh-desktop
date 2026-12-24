@@ -149,7 +149,7 @@ function politeChoice(raw: string) {
 // Only the audio gate may use this hint. A unique visible public
 // label or an explicit task field lets recognition start early. Never complete the
 // user’s words, bind a handle, or grant permission to the final parser.
-export function streamChoicePrefix(raw: string, mode: string, targets: readonly GuideSlot[]) {
+export function streamChoicePrefix(raw: string, mode: string, targets: readonly GuideSlot[], followup = false) {
   if (!targets.length || raw.length > 40 || /[\r\n]/u.test(raw)) return false
   const phrase = raw.replace(/ /gu, '')
     .replace(/^(?:你|您)?(?:能不能|可不可以|能否)(?=帮我|替我|给我)/u, '')
@@ -168,6 +168,20 @@ export function streamChoicePrefix(raw: string, mode: string, targets: readonly 
   const field = mode === 'scheduled' ? 'status' : mode === 'integrations' ? 'category' :
     mode === 'knowledge' ? 'library' : undefined
   if (!field) return false
+  // The next spoken turn can begin with 再 heard as 在. A recent
+  // success and a unique center tab permit streaming only. Never
+  // rewrite the transcript, infer a first command or match a row.
+  if (followup && (field === 'library' || field === 'category')) {
+    const step = /^(在|再|现在|然后|接着|接下来)(?:点击|选中|选择)(\p{Script=Han}{1,8})$/u.exec(raw.replace(/ /gu,''))
+    if (step) {
+      const heard = step[2]!
+      if (step[1] === '在' && heard.length < 2) return false
+      const match = Object.entries(interfaceFields[field]).filter(([,label]) => label.startsWith(heard) ||
+        (heard.startsWith(label) && /^(?:按钮?|标签页?|标|页签?|选项卡?|选)$/u.test(heard.slice(label.length))))
+      if (match.length === 1)
+        return targets.filter(t => t.area === 'center' && t.name === field+'.'+match[0]![0]).length === 1
+    }
+  }
   if (field === 'status' && typeMenuPrefix(phrase))
     return targets.filter(t => t.area === 'center' && t.name === 'type').length === 1
   const named = selectorFirst(raw.normalize('NFKC').toLowerCase().replace(/ /gu,''), true)

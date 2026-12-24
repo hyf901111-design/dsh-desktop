@@ -176,11 +176,11 @@ export class ClientInterface {
     }
     return LiteralQuestion.index(text)!==undefined || this.question.depends(text)
   }
-  canStreamChoice(text: string) {
+  canStreamChoice(text: string, followup = false) {
     const targets = this.live?.targets
     if (!targets?.length || !this.port || !/点|按下|选|状态|类型|切去|转去|跳到|显示|下拉/u.test(text)) return false
     const mode = this.port.current()?.mode
-    return !!mode && this.current() && streamChoicePrefix(text,mode,targets)
+    return !!mode && this.current() && streamChoicePrefix(text,mode,targets,followup)
   }
   // A colloquial selection can use the local pair only when there is
   // exactly one matching tab or built-in shortcut in the requested area.
