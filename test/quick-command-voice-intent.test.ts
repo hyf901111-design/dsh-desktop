@@ -27,6 +27,15 @@ it('retains first-person example introductions before hearing a valid command',(
     expect(withdrawnRequest(actual)).toBe(false)
 })
 
+it('does not turn a past search into a request or drop the literal beginning of a query',()=>{
+  for(const bad of ['昨天就把华北名单搜了呀','他刚刚在列表里搜过会计凭证','我在当前列表里把海报搜了',
+    '上回在这页把项目预算搜索了','我今天已经查找过招生简章了','对了，刚才小林把年度会议搜出来了。'])
+    expect(interfaceVeto(bad),bad).toBe(true)
+  for(const ok of ['帮我搜上周的财务报告','在列表里搜索了解行业','给列表里把北区搜了',
+    '在搜索框里输入我昨天搜了财报','请把搜索词改成上周的订单','在列表里搜索“我昨天搜了”'])
+    expect(interfaceVeto(ok),ok).toBe(false)
+})
+
 it('recognizes a bounded sheet undo while continuing to honor retractions of longer commands',()=>{
   const gate=new VoiceIntent()
   const sheet=(text:string)=>workAdmission(text,'spreadsheet')

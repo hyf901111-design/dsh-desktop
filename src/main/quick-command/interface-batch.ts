@@ -302,16 +302,39 @@ const listHead = new RegExp(
   '^(?:[你您])?((?:能不能|能否|可以|可不可以|能)?(?:请你?|麻烦你?|帮我|帮忙|替我|给我|赶紧|快|现在|马上|立刻|[，,]){0,4})' +
   '(?:[把将]' + listLocation + '(?:里面|里|中|内)?的?|(?:在|去)?' + listLocation + '(?:里面|里|中|内)[，,]?[把将])' +
   '(?:检索词|搜索词|关键[字词]|查询词)(?:改[成为]|换成|设(?:置)?[成为])', 'u')
+// A completed “把 … 搜了” has its object before the verb. Do not
+// fall back to searching for 了 or 出来 when either reading has this
+// shape but lacks a valid term, scope, or imperative.
+const listObject = new RegExp('^((?:[你您])?(?:请你?|麻烦你?|帮我|帮忙|替我|给我|赶紧|快|现在|马上|立刻|[，,]){0,4})' +
+  '(?:在|去|给)?' + listLocation + '(?:里面|里|中|内)[，,]?[把将]', 'u')
+function objectLookup(text:string) {
+  const head = listObject.exec(text)
+  // If the speaker reports a past search, no keyword follows 搜.
+  // Keep failed parses away from the general verb-first fallback.
+  if (!head) {
+    if (/列表(?:里面|里|中|内)[，,]?[把将].{1,40}搜(?:索)?了/u.test(text) &&
+        !/输入(?!框)|填写|键入|填入|粘贴/u.test(text)) return false
+    return
+  }
+  const object = text.slice(head[0].length)
+  if (!/搜|查找/u.test(object)) return
+  const request = /^([a-zA-Z0-9_\p{Script=Han}-]{2,24}?)(给我?)?(?:搜(?:索|一搜)?|查找)(出来|一下|了)[吧呗]?(?:[，,]?现在就[做搜办])?$/u.exec(object)
+  if (!request || (/^[你您]/u.test(head[1]!) && !/帮我|给我|替我|请|赶紧|现在|麻烦/u.test(head[1]!))) return false
+  const term = request[1]!
+  if (!replacementTerm(term) || /[我你他她谁哪这那它把将问说没不别吗呢和与跟]|刚才|之前|以前|已经|是不是|假如|如果|全部|所有|当前|列表|分类|怎么|确认|检查|先看|保留|打开|给$|[了过]$/u.test(term) ||
+      (request[2] && /[补供配发转留送交还]$/u.test(term))) return false
+  return {term,words:text.replace(/[，,]/gu,'')}
+}
 function listReplacement(raw: string) {
   if (raw.length > 96 || !raw.includes('列表') || /[\r\n]/u.test(raw)) return
   const text = raw.trim().replace(/[。！!]$/u, '')
   const match = listHead.exec(text)
-  if (!match) return
+  if (!match) return objectLookup(text)
   const lead = match[1]!
   const asking = /^(?:能|可以|可不可以)/u.test(lead)
   const addressed = /帮我|替我|给我|帮忙|麻烦|请/u.test(lead) || /^(?:能否|能不能|可不可以)/u.test(lead)
   const object = text.slice(match[0].length)
-  const rest = asking ? object.replace(/[？?]$/u,'') : object
+  const rest = asking ? object.replace(/([吗呢])[？?，,]?谢谢$/u,'$1').replace(/[？?]$/u,'') : object
   const end = /(?:[，,]?(?:可以吗|好吗|行吗|[吗呢])[？?]?|[呗吧呀啊哦嘛]?(?:[，,]?现在就[改做办弄])?)$/u.exec(rest)!
   const term = rest.slice(0,end.index)
   // “改成月报了吗” checks a previous operation. A bare question
@@ -321,7 +344,7 @@ function listReplacement(raw: string) {
   if (term.length < 2 || (end[0].startsWith('吧') && /[网贴酒书餐水清唱氧吧]$/u.test(term)) ||
       /如果|假如|假设|要是|是否|有没|会不会|是不是|能否|可以|现在就|另存|怎么|什么|哪[个些]|[吗呢呗吧]|别动|不[要改行对]|说说|想问|停一下|只问|再去|[了没]$|对不对|行不行|改过|怎么样|好不好/u.test(term) ||
       !replacementTerm(term)) return false
-  return {term, words:text.replace(/[，,]/gu,'').replace(/[？?]$/u,'')}
+  return {term, words:text.replace(/[，,]/gu,'').replace(/[？?](?=谢谢$|$)/u,'')}
 }
 
 function pairedReplacement(raw:string, local?:string) {

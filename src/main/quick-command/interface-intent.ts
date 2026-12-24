@@ -102,7 +102,19 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   return read.test(text)||direct.test(text)
 }
 
+// A past report has no command to search again. Check only the first
+// verb, so a time inside a query, a title or dictation stays literal.
+function describedLookup(text: string) {
+  const verb = /搜(?:索)?|查找/u.exec(text)
+  if (!verb || !/^(?:出来了|到了|了|过)/u.test(text.slice(verb.index+verb[0].length))) return false
+  const before = text.slice(0,verb.index)
+  if (/输入(?!框)|填写|键入|填入|粘贴|[“「《『"‘']|标题|名称|名字|检索词|关键词/u.test(before)) return false
+  return /刚才|刚刚|方才|之前|以前|昨天|上回|上次|上周|前几天|早就|我今天|已经|原来|曾经|好像|听说|据说|当时|是不是/u.test(before) ||
+    /^(?:嗯|对了|啊|[，,]){0,3}[我他她]们?(?:在|去|把|将|给|先|$)/u.test(before)
+}
+
 export function interfaceVeto(raw:string){
+  if (describedLookup(compact(raw))) return true
   // A scoped reset must not absorb a second request to remove records.
   if (/(?:把|将)(?:这些|所有|当前的?|那些|全部)?(?:任务|插件|文件|条目|记录)(?:也|都|全|一并|顺便|给我){0,3}(?:清[空除掉理了]|删[除掉了])/u.test(compact(raw))) return true
   if (verifyComparison(raw)) return false

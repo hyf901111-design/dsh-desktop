@@ -223,6 +223,31 @@ it('requires both readings, unique labels and complete controls before any chang
   expect(() => listBatch('类型设为组建同时状态保持全部', undefined, tasks)).toThrow()
 })
 
+it('takes the search term before the verb only with an explicit list and two complete imperatives',()=>{
+  const base={folderId:'folder',query:'历史简报',savedOnly:true}
+  for (const [q,word] of [
+    ['给列表里把西区搜了。','西区'],['请在当前列表中把城市纪要搜一下','城市纪要'],
+    ['帮我去列表里把四月展览给搜出来吧，现在就做。','四月展览'],
+    ['能帮我把列表中的检索词改成开业计划吗？谢谢！','开业计划'],
+  ] as const) {
+    const other=q.replace(/[，。？！]/gu,'')
+    expect(libraryBatch(q,other,base)).toEqual({...base,query:word})
+    expect(listBatch(q,other,tasks)?.steps).toEqual([{field:'search',value:word}])
+    for (const bad of [undefined,q.replace(word,'展望'),q+'算了',q+'接着打开第一个',q+'了吗？',q.replace('列表','工作簿')]) {
+      expect(()=>libraryBatch(q,bad,base)).toThrow()
+      expect(()=>listBatch(q,bad,tasks)).toThrow()
+    }
+  }
+  for (const q of ['给列表里把西区搜了吗','给列表里把西区搜了没','给列表里把西区搜了？',
+    '我刚才在列表里把客户服务搜了。','上周在列表里把小吃搜索了。','在列表里把西区和东区搜了',
+    '给列表里把西区搜了再点开文件','帮我在列表里把物资补给搜出来','给列表里把西区或者东区搜出来吧',
+    '帮我去列表里把客户别名搜出来然后删了','给列表里把西区搜了不要执行','给列表里把西区搜了谢谢',
+    '能帮我把列表里的检索词改成周报了吗？谢谢！','能帮我把列表里的检索词改成周报吗？谢谢你先别动！']) {
+    expect(()=>libraryBatch(q,q,base),q).toThrow()
+    expect(()=>listBatch(q,q,tasks),q).toThrow()
+  }
+})
+
 it('retains the file scope and requires two complete requests to change the current list query', () => {
   const base = {folderId:'keep',query:'历史订单',savedOnly:true}
   const device = '麻烦帮我把当前列表里的检索词改成客户服务好吗'

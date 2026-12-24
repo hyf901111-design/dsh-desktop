@@ -609,15 +609,25 @@ it.each(['integrations','scheduled'])('replaces only the current %s list query a
       ['麻烦你把列表中的搜索词换成供应商台账好吗？','供应商台账'],
       ['帮我去列表里把关键词改成质检单吧，现在就做。','质检单'],
       ['能不能帮我把列表里的检索词改成预算评审呢？','预算评审'],
+      ['帮忙在列表中把巡检记录给搜出来吧，现在就做。','巡检记录'],
+      ['给列表里把西区搜了。','西区'],
+      ['能帮我把列表里的检索词改成培训纪要吗？谢谢！','培训纪要'],
       ['请把这个列表的查询词设为北站。','北站'],
       ['你把列表里的关键字换成abc-12','abc-12'],
     ] as const) {
-      await run(words,words.replace(/[，。？]/gu,''))
+      await run(words,words.replace(/[，。？！]/gu,''))
       expect(await field.inputValue(),words).toBe(value)
       expect((await probe({})).selected).toEqual(before)
     }
     const query='帮我把列表里的检索词改成预算评审吧'
     probe.mockClear()
+    for (const bad of ['给列表里把南区搜了吗','你在列表里把南区搜了没','给列表里把已完成搜了？',
+      '我刚才在列表里把客户服务搜了。','在列表里把早报和晚报搜了。',
+      '刚才在这里搜了叶片来着','我上周就把营业记录搜索了呀','我昨天在列表里搜了财务记录来着。',
+      '给列表里把新订单搜了不要改','给列表里把新订单搜了然后取消','帮我去列表里把西区搜了再打开']) {
+      await run(bad).catch(()=>undefined)
+      expect(await field.inputValue(),bad).toBe('abc-12')
+    }
     for (const peer of [query.replace('评审','平审'),query.replace('列表','工作表'),query+'不要了',query+'另存为季度',
       query.replace('改成','清空'),query.replace('检索词','联系人'),query.replace('吧',''),query+'等等',query+'再打开第一项']) {
       await expect(run(query,peer),peer).rejects.toThrow()
