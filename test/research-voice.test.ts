@@ -2182,6 +2182,16 @@ describe('Siren choice corroboration', () => {
     ['麻烦帮忙从计划任务转去知识库那一页可以吗','麻烦帮忙从计划任务转去知识库那一页，可以吗？','knowledge'],
     ['请你从定时任务这页转去研究看板','请你从定时任务这页，转去研究看板。','research'],
     ['能帮我去一下知识库吗现在就去看看','能帮我去一下知识库吗？现在就去看看！','knowledge'],
+    ['我得去插件中心看看你现在带我走吗','我得去插件中心看看，你现在带我走吗？','plugin'],
+    ['我要去看看知识库你现在能帮我搞定吗','我要去看看知识库，你现在能帮我搞定吗？','knowledge'],
+    ['我想去研究看板看一下您马上能带我过去吗','我想去研究看板看一下，您马上能带我过去吗？','research'],
+    ['我得去插件中心看看你现在带我走吗','我的趣插件中心看看，你现在带我走吗？',undefined],
+    ['我得去插件中心看看你现在带我走吗','我得去插件中心看看。',undefined],
+    ['我得去插件中心看看你现在带我走吗','我得去知识库看看，你现在带我走吗？',undefined],
+    ['我得去插件中心看看你现在带我走吗','我得去插件中心看看，你现在别带我走。',undefined],
+    ['我得去看看知识库你现在能帮我搞定吗','我得去看看知识库里的资料，你现在能帮我搞定吗？',undefined],
+    ['我得去看看知识库你现在能帮我搞定吗','听他说我得去看看知识库，你现在能帮我搞定吗？',undefined],
+    ['我得去看看知识库你现在能帮我搞定吗','我得去看看知识库，你现在能帮我搞定吗？先别去',undefined],
     ['请从定时任务转去知识库那页','请从定时任务转去知识库那页，再点经验记忆。',undefined],
     ['能不能麻烦你离开定时任务去插件中心呢','能不能麻烦你离开定时任务去插件中心呢？算了。',undefined],
     ['能不能麻烦你离开定时任务去插件中心呢','我能不能离开定时任务去插件中心呢？',undefined],
@@ -2239,7 +2249,7 @@ describe('Siren choice corroboration', () => {
     ['从知识库去表格','从知识库去表格。',undefined],
     ['从定时任务去知识库','去知识库。',undefined],
     ['从定时任务去知识库','从定时任务去知识库再搜索简报。',undefined],
-  ] as const)('requires both explicitly named endpoints and the actual starting page (%s / %s)', async (device,hosted,target)=>{
+  ] as const)('requires matching page requests and verifies any stated origin against the starting page (%s / %s)', async (device,hosted,target)=>{
     const {f,run,editor,say,control}=pairedCapture(async()=>device)
     try {
       const first=say(device)

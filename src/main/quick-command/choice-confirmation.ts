@@ -1,6 +1,6 @@
 import type { CommandTranscriber } from '../hosted-composer-voice'
 import { clientCommands, type ClientControl, type CommandDestination } from '../../shared/command-navigation'
-import { fixedNavigationPhrase, publicPageName } from '../../shared/spoken-navigation'
+import { fixedNavigationPhrase, publicPageName, workspaceName } from '../../shared/spoken-navigation'
 import { interfaceFields } from '../../shared/command-interface'
 import { controlIntent, routedChoice } from './interface-activation'
 import { categorySwitch, literalFilter, literalTaskAssignments, viewForm } from './interface-form'
@@ -181,10 +181,16 @@ const askThenGo = new RegExp('^(?:你|您)?(?:能否|能不能|可不可以|能|
   '(?:去|到|进|进入|打开|点开|前往|切换?到|转到|回到)(?:一下)?' + namedPage +
   '(?:看看|看一下)?[，,]?(?:好|可以|行)?[吗么][？?。]?[，,]?' +
   '(?:现在就|立刻|马上)(?:去|过去|进去|切过去)(?:看看|看一下)?[。!！]?$', 'u')
+// Stating a plan is not a request. Require an immediately addressed
+// call to act in the same turn, with only a named workspace as its object.
+const askForTravel = new RegExp('^我(?:得|需要|要|想要?)去(?:看(?:看|一下)(' + workspaceName +
+  ')|(' + workspaceName + ')(?:里(?:面)?)?看(?:看|一下))[，,]?[你您](?:现在就?|马上|立刻)' +
+  '(?:(?:能|可以)?带我(?:过去|走|去)|(?:能|可以)帮我搞定)[吗么][？?。]?$', 'u')
 function reiteratedPage(text: string) {
   if (text.length > 48 || /[\r\n]/u.test(text) || !/[吗么]/u.test(text)) return
   const compact = text.replace(/ /gu,'')
-  const target = askThenGo.exec(compact)?.[1]
+  const travel = askForTravel.exec(compact)
+  const target = travel?.[1] ?? travel?.[2] ?? askThenGo.exec(compact)?.[1]
   if (target) return {target, wording:compact.replace(/[，,？?。!！]/gu,'')}
 }
 export function pageReview(text: string) {

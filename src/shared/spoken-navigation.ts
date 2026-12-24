@@ -469,7 +469,7 @@ const goNow = /[吧呀啊呗]?[，,]?(?:现在就?|马上|立刻)(?:带我)?(?:�
 const changeView = new RegExp('^(?:把|将)当前(?:页面|界面)(?:换成|改成)(' + publicPageName + ')(?:页面?)$', 'u')
 // With a demonstrative or a purpose clause, “那个笔记” and “看看表格”
 // can refer to a document. Only standalone workspace names are unambiguous.
-const workspaceName = '(?:工作首页|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂)'
+export const workspaceName = '(?:工作首页|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂)'
 const namedWorkspace = new RegExp('^(?:(?:把|将)当前(?:页面|界面)(?:换成|改成)|过去看(?:看|一下)|(?:打开|点开)那个)(' +
   workspaceName + ')$', 'u')
 const urgentOpening = new RegExp('^去?(?:把|将)(' + workspaceName + ')(?:页面?)?(?:给我)?(?:打开|调出来)(?:一下)?' +
