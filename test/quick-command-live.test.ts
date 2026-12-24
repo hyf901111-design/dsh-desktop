@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events'
 import { watchCommandBrake } from '../src/main/quick-command/client-brake'
 import { ClientLive } from '../src/main/quick-command/client-live'
 import { interfacePlan } from '../src/main/quick-command/interface-intent'
+import { choiceSequence, publicTabPair } from '../src/main/quick-command/choice-sequence'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import { CommandController, type CommandView } from '../src/main/quick-command/controller'
 import type { InterfaceSnapshot } from '../src/shared/command-interface'
@@ -613,6 +614,8 @@ it('preserves an agreed page and its choice through speech admission, then check
 })
 
 it.each([
+  ['切到知识库进入经验记忆那页','切到知识库，进入经验记忆那页。',undefined],
+  ['请去插件中心再转到技能这一页','请去插件中心，再转到技能这一页。',undefined],
   ['打开知识库点击经验记忆选项卡。','打开知识库，点击经验记忆选项卡', undefined],
   ['进入知识库在点击文件资料标签。','进入知识库，再点击文件资料标签','进入知识库，再点击文件资料标签'],
   ['进入计划任务在点全部任务按钮。','进入计划任务再点全部任务按钮','进入计划任务再点全部任务按钮'],
@@ -807,6 +810,24 @@ it('grounds only a single predeclared rail destination in the current visible sc
   expect(client.visibleChoice(pair+'再打开第二项')).toBeUndefined()
   live.receive({serial:4,changed:['controls'],targets:[owner,owner]})
   expect(client.visibleChoice(pair)).toBeUndefined()
+})
+
+it('binds a second destination to a named subpage before routing, excluding unqualified launches from local confirmation',()=>{
+  for (const [first,second,go,field,value] of [
+    ['去知识库','进入文件资料这一页','knowledge','library','files'],
+    ['把知识库打开','然后进到经验记忆那页','knowledge','library','memory'],
+    ['麻烦打开插件中心','再转到应用那个标签页','plugin','category','apps'],
+    ['切到定时任务','回到已开启那一页','scheduled','status','enabled'],
+  ] as const) {
+    const whole = first+'，'+second
+    expect(publicTabPair(whole),whole).toEqual({go,change:{field,value}})
+    expect(choiceSequence(whole,first+second)).toEqual({go,change:{field,value}})
+    for (const peer of [first,first+'，别'+second,'他说'+whole,whole+'吗？',whole+'然后点击第一项',whole+'算了'])
+      expect(()=>choiceSequence(whole,peer),peer).toThrow()
+  }
+  for (const s of ['去插件中心进入应用','打开知识库进入技能那页','打开知识库进入经验记忆的第二页',
+    '切到知识库再进入已开启那页','打开插件中心进入应用后清空','到定时任务再进入右侧的资料页'])
+    expect(publicTabPair(s),s).toBeFalsy()
 })
 
 it('streams an unambiguous, visible option prefix early but never promotes it to a click',async()=>{

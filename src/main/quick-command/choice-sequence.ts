@@ -92,12 +92,18 @@ const tabRole = '(' + tabNames.join('|') + ')(?:[这那]个)?(标签页?|页签|
 const tabRequest = new RegExp('^(?:把|将)?' + tabPage + tabRole + '(?:调出来|翻出来|打开|切出来)$', 'u')
 const showTab = new RegExp('^(?:打开|切换?到|去|进入|转到|调出)' + tabPage +
   '(?:[，,]?(?:然后|再)?(?:帮我|给我)?(?:瞧瞧|看看|看一下))?' + tabRole + '$', 'u')
-const explicitPair = new RegExp(
+const pairHead =
   '^(?:(?:请你?|麻烦你?|帮我|给我|替我|劳驾|先|现在|赶紧|快点?)[，,]?){0,4}' +
   '(?:打开|点开|进入|切换?到|回到|转到|前往|去)(知识库|插件中心|定时任务|计划任务|任务中心)(?:页面|那一页|这一页)?' +
-  '(?:之后|以后|后)?[，,]?(?:然后再?|再|接着|并且)?[，,]?(?:请你?|帮我|给我)?' +
+  '(?:之后|以后|后)?[，,]?(?:然后再?|再|接着|并且)?[，,]?(?:请你?|帮我|给我)?'
+const explicitPair = new RegExp(pairHead +
   '(?:点击|点按|点|按下|选择|选中|选|切换?到)(?:一下|下)?[，,]?(' + tabNames.join('|') + ')' +
   '(?:的?(?:[这那](?:一?个|一)?)?(标签页?|页签|选项卡?|按钮|分类|类别|类|栏))?$', 'u')
+// “进入应用” on its own could mean launching an app. The local pair
+// must name a subpage or tab belonging to the preceding destination.
+const subpagePair = new RegExp(pairHead +
+  '(?:进入|进到|转到|回到)(' + tabNames.join('|') + ')' +
+  '的?(?:[这那](?:一?个|一)?)?(页|页面|标签页?|页签|选项卡)$', 'u')
 const taskDisplay = /^(?:筛选出?|只看|只显示)(已暂停|已完成|已开启|全部)的?(?:定时)?任务$/u
 
 // This is shared by the ordinary plan and the two-local-reader fast
@@ -106,7 +112,7 @@ const taskDisplay = /^(?:筛选出?|只看|只显示)(已暂停|已完成|已开
 export function publicTabPair(raw: string): Selection | null | undefined {
   if (raw.length > 64 || /[\r\n?？]/u.test(raw)) return
   const words = raw.replace(/ /gu,'').replace(/mcp/giu,'MCP').replace(/[。.!！]$/u,'')
-  const m = explicitPair.exec(words)
+  const m = explicitPair.exec(words) ?? subpagePair.exec(words)
   if (m) return tabSelection(m[1]!,m[2]!,m[3])
   // With an explicit connector, allow the same closed page grammar
   // used by single commands (把…打开, 进一下…). The second clause must
@@ -119,7 +125,8 @@ export function publicTabPair(raw: string): Selection | null | undefined {
   const owner = /^打开(定时任务|计划任务|知识库|插件中心)$/u.exec(page.phrase)?.[1]
   if (!owner) return
   const tail = joined[2]!
-  const next = explicitPair.exec('打开' + owner + '，' + tail)
+  const request = '打开' + owner + '，' + tail
+  const next = explicitPair.exec(request) ?? subpagePair.exec(request)
   if (next) return tabSelection(owner, next[2]!, next[3])
   const tasks = taskDisplay.exec(tail.replace(/^(?:帮我|给我|请你?)/u,''))
   if (tasks) return tabSelection(owner, tasks[1]!)
