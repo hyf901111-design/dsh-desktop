@@ -1,6 +1,7 @@
 const css=`
 @layer ework-workbench.ework-workbench{
- body[data-publications] :is(.journal-names,.months,.journal-matches) button{
+ body[data-publications] :is(.journal-names,.journal-matches) button,
+ body[data-publications] .months > button{
   background:transparent!important;color:var(--sherlock-text)!important;appearance:none!important;
   border:0!important;box-shadow:none!important;font-size:12px!important;font-weight:400!important;
   height:auto!important;line-height:19px!important;white-space:normal!important;min-width:0!important;
@@ -9,8 +10,8 @@ const css=`
  body[data-publications] :is(.journal-names,.journal-matches) button{
   min-height:0!important;padding:0!important;display:inline!important;color:var(--journal-dim)!important
  }
- body[data-publications] .months button{min-height:27px!important;padding:3px 7px!important;display:flex!important}
- body[data-publications] .months button:is([aria-pressed=true],:hover),
+ body[data-publications] .months > button{min-height:27px!important;padding:3px 7px!important;display:flex!important}
+ body[data-publications] .months > button:is([aria-pressed=true],:hover),
  body[data-publications] .journal-names button[aria-pressed=true]{background:var(--journal-tint)!important;color:var(--journal-link)!important}
  body[data-publications] :is(.journal-names,.journal-matches) button:is(:hover,.more,.journal-reset){color:var(--journal-link)!important}
  body[data-publications] .feed-copy h2 a[href]{color:var(--sherlock-text)!important;text-decoration:none!important}
@@ -37,21 +38,21 @@ body[data-publications] .controls select{min-width:0;max-width:100%;flex:1 1 aut
 body[data-publications] .controls #expand{flex:none}
 body[data-publications] .controls [hidden],body[data-publications] .research-feed-item[hidden]{display:none!important}
 body[data-publications] .months{display:flex;gap:4px;flex-wrap:wrap;margin:1px 0 7px;align-items:center}
-.months button,.journal-names button,.journal-reset{
+.months > button,.journal-names button,.journal-reset{
  padding:0;border:none;background:none;text-align:left;cursor:pointer;color:inherit;font:inherit;
  line-height:inherit;border-radius:3px;max-width:100%;letter-spacing:inherit;white-space:normal;overflow-wrap:anywhere
 }
-body[data-publications] .months button{
+body[data-publications] .months > button{
  display:flex;position:relative;gap:7px;align-items:baseline;justify-content:space-between;flex:0 1 auto;min-height:27px;
  font-size:12px;line-height:18px;min-width:67px;padding:4px 7px;color:var(--journal-dim)
 }
 body[data-publications] .months b{font-size:12px;color:var(--sherlock-text);font-weight:550}
-body[data-publications] .months button::after{
+body[data-publications] .months > button::after{
  position:absolute;bottom:0;left:5px;height:2px;width:calc((100% - 10px)*var(--share));
  background:var(--journal-link);content:'';opacity:.5;border-radius:2px
 }
-body[data-publications] .months button[aria-pressed=true]{background:var(--journal-tint);color:var(--journal-link)}
-body[data-publications] .months button:hover,body[data-publications] .journal-names button:hover{background:var(--journal-tint)}
+body[data-publications] .months > button[aria-pressed=true]{background:var(--journal-tint);color:var(--journal-link)}
+body[data-publications] .months > button:hover,body[data-publications] .journal-names button:hover{background:var(--journal-tint)}
 body[data-publications] .journal-matches{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-left:auto}
 body[data-publications] #count{font-size:12px;line-height:19px;margin:0;color:var(--journal-dim)}
 body[data-publications] .journal-reset{font-size:12px;color:var(--journal-link)}
@@ -84,7 +85,7 @@ body[data-publications] button:focus-visible,body[data-publications] a:focus-vis
  body[data-publications] .journal-issue{display:block}
  body[data-publications] .journal-issue strong{display:block}
  body[data-publications] .controls #search{flex-basis:139px;min-width:min(132px,100%)}
- body[data-publications] .months button{min-width:52px;padding-inline:5px;gap:4px}
+ body[data-publications] .months > button{min-width:52px;padding-inline:5px;gap:4px}
 }
 `
 
@@ -189,7 +190,30 @@ export function mountPublications(css){
   group.after(monthBar)
   monthBar.append(matches)
  }else group.after(matches)
+ // The normal form snapshot retains search and month. Author lists use
+ // their publication's DOI, since a new arrival can move every row. Avoid
+ // a positional fallback if an identifier would exceed the view key limit.
+ const disclosure=(node,key,set)=>{
+  if(key.length>120)return ()=>{}
+  node.setAttribute('data-workbench-view-key',key)
+  node.addEventListener('sherlock-chart-restore',event=>{
+   if(event.target===node&&typeof event.detail==='boolean')set(event.detail)
+  })
+  return visible=>node.setAttribute('data-workbench-chart-view',String(visible))
+ }
  let expanded=false
+ const saveDetails=disclosure(expand,'publication-details-v1',v=>{
+  if(expanded!==v){expanded=v;apply()}
+ })
+ const showAuthors=(a,terms)=>{
+  a.extra.hidden=!expanded&&!a.more&&!terms.some(q=>fold(a.extra.textContent).includes(q))
+  if(a.toggle){
+   a.saveMore(!!a.more)
+   a.toggle.hidden=expanded
+   a.toggle.textContent=a.extra.hidden?a.hint:'收起'
+   a.toggle.setAttribute('aria-expanded',String(!a.extra.hidden))
+  }
+ }
  const apply=()=>{
   if(select.selectedIndex<0)select.value=''
   const word=fold(search.value)
@@ -201,12 +225,7 @@ export function mountPublications(css){
    for(const btn of a.authorsList){
     btn.setAttribute('aria-pressed',String(fold(btn.textContent)===word))
    }
-   a.extra.hidden=!expanded&&!a.more&&!terms.some(q=>fold(a.extra.textContent).includes(q))
-   if(a.toggle){
-    a.toggle.hidden=expanded
-    a.toggle.textContent=a.extra.hidden?a.hint:'收起'
-    a.toggle.setAttribute('aria-expanded',String(!a.extra.hidden))
-   }
+   showAuthors(a,terms)
    a.id.hidden=!expanded&&!terms.some(q=>fold(a.doi).includes(q))
   }
   for(const [t,tab] of tabs)tab.setAttribute('aria-pressed',String(select.value===t))
@@ -215,6 +234,7 @@ export function mountPublications(css){
   empty.hidden=!!n
   expand.textContent=expanded?'收起详情':'展开详情'
   expand.setAttribute('aria-pressed',String(expanded))
+  saveDetails(expanded)
  }
  for(const a of articles){
   a.meta.replaceChildren(a.date)
@@ -244,6 +264,10 @@ export function mountPublications(css){
   if(authors.length>4||note){
    a.hint=authors.length>4?'另 '+(authors.length-4)+' 人':'作者信息'
    a.toggle=button(names,'more',a.hint,()=>{a.more=a.extra.hidden;apply()})
+   a.saveMore=disclosure(names,'publication-byline:'+a.doi.slice(4).toLowerCase(),v=>{
+    a.more=v
+    showAuthors(a,fold(search.value).split(' ').filter(Boolean))
+   })
   }
   a.id=el(a.copy,'div','journal-doi',a.doi)
  }
