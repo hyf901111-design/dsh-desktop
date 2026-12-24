@@ -1,6 +1,7 @@
 import {kpiDataIssue} from './kpi-template-contract.js';
 import {KPI_PRESENTATION_CSS} from './kpi-presentation.js';
 import {displayKpiValue} from './kpi-value-format.js';
+import {comparableRanges,rangeMarker,RANGE_CSS} from './kpi-range.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Display precision must not destroy the source value stored in the template/details.
 const displayNumber=value=>displayKpiValue(value);
@@ -21,7 +22,10 @@ export function renderKpiArtifact(spec,provenance){if(kpiDataIssue(spec))return 
  const fieldLabels={value:'原始数值',change:'原始变化',detail:'完整口径',source:'来源'};
  const rounded=(value,digits)=>value!==null&&Number.isFinite(Number(value))&&Number(displayKpiValue(value,'','',digits).replaceAll(',',''))!==Number(value);
  const longSubject=typeof spec.subject==='string'&&spec.subject.length>48;
+ const ranges=comparableRanges(spec.items);
  const tiles=spec.items.map((item,index)=>{
+  const range=ranges?.[Math.floor(index/3)],first=range && index%3===0;
+  const label=range&&!first?item.label.slice(range.name.length+1):item.label;
   const longValue=typeof item.value==='string'&&item.value.length>32;
   // Each visible metric already contains its name, value, unit and change.
   // Details retain only additional information, including lost display precision.
@@ -41,7 +45,11 @@ export function renderKpiArtifact(spec,provenance){if(kpiDataIssue(spec))return 
   const url=item.url&&!sharedSource?item.url:null;
   const details=fields.length>0||url,tag=details?'details':'article',summary=details?'summary':'div';
   const change=item.change!==undefined?displayNumber(item.change):item.missing;
-  return `<${tag} class="indicator-tile"${details?' open':''}><${summary} class="indicator-summary"${details?' aria-label="'+esc(item.label)+'，查看完整口径"':''}><span class="indicator-label">${esc(item.label)}</span><strong class="indicator-value${longValue?' indicator-value-text':''}" data-refresh-key="kpi-${index}" data-refresh-value="${esc(item.value===null?'—':String(item.value)+(item.unit?' '+item.unit:''))}">${esc(displayKpiValue(item.value,item.label,item.unit,item.minimumFractionDigits))}${item.value!==null&&item.unit?' <span class="indicator-unit">'+esc(item.unit)+'</span>':''}</strong>${change!==undefined?'<span class="indicator-change">'+esc(change)+'</span>':''}</${summary}>${details?'<div class="indicator-fields">'+fields.map(([key,value])=>'<p>'+esc(fieldLabels[key]??key)+'：'+esc(value)+'</p>').join('')+(url?'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">原文来源 ↗</a>':'')+'</div>':''}</${tag}>`;
- }).join('');
- return {version:1,type:'html',title:spec.title,html:`<!doctype html><html><head><meta charset="utf-8"><style>${KPI_PRESENTATION_CSS}</style></head><body data-sherlock-template="kpi" data-research-kind="kpi" aria-label="${esc(spec.title)}"><div class="indicator-heading"><span>${esc(longSubject?'指标概况':spec.subject??'指标概况')}</span><span class="indicator-asof">${esc(spec.asOf??'数据时点未提供')}</span></div><section class="indicator-grid" aria-label="完整指标">${tiles}</section><footer class="indicator-footer">${spec.range?'<p>数据范围：'+esc(spec.range)+'</p>':''}${spec.note||longSubject?'<details class="indicator-method"><summary>口径与说明</summary>'+[spec.note,longSubject?spec.subject:null].filter(Boolean).map(text=>'<p>'+esc(text)+'</p>').join('')+'</details>':''}${spec.sources?.map(s=>'<p>来源：'+(s.url?'<a href="'+esc(s.url)+'" target="_blank" rel="noopener noreferrer">'+esc(s.name)+' ↗</a>':esc(s.name))+'</p>').join('')??''}<button id="indicator-refresh" type="button" disabled>刷新指标</button><p id="indicator-status" class="indicator-status" role="status"></p></footer><script>(${indicatorRuntime.toString()})();</script></body></html>`};
+  return `<${tag} class="indicator-tile"${details&&!range?' open':''}><${summary} class="indicator-summary"${details?' aria-label="'+esc(item.label)+'，查看完整口径"':''}><span class="indicator-label">${esc(label)}</span><strong class="indicator-value${longValue?' indicator-value-text':''}" data-refresh-key="kpi-${index}" data-refresh-value="${esc(item.value===null?'—':String(item.value)+(item.unit?' '+item.unit:''))}">${esc(displayKpiValue(item.value,item.label,item.unit,item.minimumFractionDigits))}${item.value!==null&&item.unit?' <span class="indicator-unit">'+esc(item.unit)+'</span>':''}</strong>${change!==undefined?'<span class="indicator-change">'+esc(change)+'</span>':''}${first?rangeMarker(range,esc):''}</${summary}>${details?'<div class="indicator-fields">'+fields.map(([key,value])=>'<p>'+esc(fieldLabels[key]??key)+'：'+esc(value)+'</p>').join('')+(url?'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">原文来源 ↗</a>':'')+'</div>':''}</${tag}>`;
+ });
+ const groups=ranges?.map((range,i)=>'<section class="range-group" aria-label="'+esc(range.name)+'">'+tiles.slice(i*3,i*3+3).join('')+'</section>').join('');
+ const source=ranges&&footerSources.length===1?(footerSources[0]?.name||footerSources[0]?.label):undefined
+ const heading=(!longSubject&&spec.subject)||((typeof source==='string'&&source.length<=25)&&source)||'指标概况'
+ const period=ranges&&spec.range&&spec.range.length<=50?spec.range:spec.asOf
+ return {version:1,type:'html',title:spec.title,html:`<!doctype html><html><head><meta charset="utf-8"><style>${KPI_PRESENTATION_CSS}${ranges?RANGE_CSS:''}</style></head><body data-sherlock-template="kpi" data-research-kind="kpi" aria-label="${esc(spec.title)}"><div class="indicator-heading"><span>${esc(heading)}</span><span class="${ranges?'range-asof':'indicator-asof'}">${esc(period??'数据时点未提供')}</span></div><section class="indicator-grid${ranges?' range-groups':''}" aria-label="完整指标">${groups??tiles.join('')}</section><footer class="indicator-footer">${spec.range?'<p>数据范围：'+esc(spec.range)+'</p>':''}${spec.note||longSubject?'<details class="indicator-method"><summary>口径与说明</summary>'+[spec.note,longSubject?spec.subject:null].filter(Boolean).map(text=>'<p>'+esc(text)+'</p>').join('')+'</details>':''}${spec.sources?.map(s=>'<p>来源：'+(s.url?'<a href="'+esc(s.url)+'" target="_blank" rel="noopener noreferrer">'+esc(s.name)+' ↗</a>':esc(s.name))+'</p>').join('')??''}<button id="indicator-refresh" type="button" disabled>刷新指标</button><p id="indicator-status" class="indicator-status" role="status"></p></footer><script>(${indicatorRuntime.toString()})();</script></body></html>`};
 }

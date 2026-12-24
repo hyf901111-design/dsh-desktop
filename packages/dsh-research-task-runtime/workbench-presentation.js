@@ -2,6 +2,7 @@ import {NOTE_TOOLBAR_GEOMETRY_CSS} from './note-toolbar-style.js'
 import {OPEN_TERMINAL_LAYOUT_CSS} from './openterminal-layout.js'
 import {TIMELINE_PRESENTATION_CSS} from './timeline-presentation.js';
 import {KPI_PRESENTATION_CSS} from './kpi-presentation.js';
+import {RANGE_CSS} from './kpi-range.js';
 import {WORKBENCH_MODE_CSS} from './workbench-style.js'
 import {CALENDAR_PRESENTATION_CSS} from './calendar-presentation.js'
 import {WORKBENCH_TABLE_COLUMNS_CSS} from './workbench-table-columns.js'
@@ -130,6 +131,7 @@ body .rScV5Q_mindMapNode{border:1px solid var(--sherlock-border)!important;borde
 @media(max-width:480px){body :is(.market-metrics,.fund-kpis){grid-template-columns:repeat(2,minmax(0,1fr))!important}}
 @media(max-width:240px){body :is(.market-metrics,.fund-kpis){grid-template-columns:minmax(0,1fr)!important}}
 ${KPI_PRESENTATION_CSS}
+${RANGE_CSS}
 ${TIMELINE_PRESENTATION_CSS}
 ${CALENDAR_PRESENTATION_CSS}
 ${WORKBENCH_TABLE_COLUMNS_CSS}

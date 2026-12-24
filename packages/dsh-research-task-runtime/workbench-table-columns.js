@@ -30,6 +30,9 @@ export function installWorkbenchTableColumns(root, options = {}) {
     for (let i = 0; i < pending.notifications; i++) win.dispatchEvent(new win.Event('sherlock-presentation-change'))
   }
   const configure = (table, pending) => {
+    // The keyboard-driven value grid sizes each column against its complete
+    // series. Column handles belong only on the separate original data table.
+    if (table.matches('.comparison-map > table[role="grid"]')) return
     const headers = [...(table.tHead?.querySelector('tr')?.cells || table.querySelector('tr')?.cells || [])]
     if (!headers.length || headers.length > 40 || headers.some(el => el.tagName !== 'TH' || el.colSpan !== 1) || table.querySelector('[colspan]:not([colspan="1"]),[rowspan]:not([rowspan="1"])')) return
     let control = tables.get(table)

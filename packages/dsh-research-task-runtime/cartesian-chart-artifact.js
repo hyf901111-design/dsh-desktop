@@ -1,3 +1,4 @@
+import {installChartComparison} from './chart-comparison-view.js';
 import {chartExceptionLedger,CHART_READING_LAYOUT_CSS} from './chart-reading-layout.js';
 import {CARTESIAN_CHART_TEMPLATES,chartDataIssue} from './chart-template-contract.js';
 
@@ -270,8 +271,10 @@ export function renderCartesianChart(spec) {
     return `<tr>${values.map(value=>`<td>${esc(value===null?'—':value)}</td>`).join('')}</tr>`;
   }).join('');
   const encoded=JSON.stringify(spec).replace(/</g,'\\u003c');
+  const comparison=['line','groupedBar'].includes(spec.variant)&&spec.series.length>=2&&spec.labels.length>=4
+    ? ','+installChartComparison.toString() : '';
   const program=spec.detailRows
-    ? `(${cartesianChartReadingRuntime.toString()})(${encoded},${geometryProgram},${cartesianChartPresentation.toString()});`
+    ? `(${cartesianChartReadingRuntime.toString()})(${encoded},${geometryProgram},${cartesianChartPresentation.toString()}${comparison});`
     : `(${cartesianChartRuntime.toString()})(${encoded},${geometryProgram});`;
   const html=`<!doctype html><html><head><meta charset="utf-8"><style>
 body{margin:0;padding:10px 12px;font:12px/1.5 var(--sherlock-font-sans);color:var(--sherlock-text);background:var(--sherlock-surface)}*{box-sizing:border-box}figure{margin:0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;column-gap:12px}
@@ -316,7 +319,7 @@ export function cartesianChartPresentation(spec) {
   return {unit,seriesNames,seriesHeaders,detailColumns,selectedDetails,duplicateDetails};
 }
 
-export function cartesianChartReadingRuntime(spec, geometry, presentation) {
+export function cartesianChartReadingRuntime(spec, geometry, presentation, comparison) {
   const svg=document.querySelector('.template-chart'),readout=document.querySelector('.chart-readout');
   const legend=[...document.querySelectorAll('[data-chart-series]')], visible=spec.series.map(()=>true);
   const {unit,seriesNames,seriesHeaders,detailColumns,duplicateDetails}=presentation(spec);
@@ -355,7 +358,11 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation) {
       if(!visible[i])continue;
       const field=document.createElement('span'),value=document.createElement('strong');
       const raw=series.values[selected];
-      field.className='chart-readout-series';value.textContent=raw===null?'—':String(raw);
+      field.className='chart-readout-series';
+      const literal=raw===null?'—':String(raw);
+      // Keep the full precision available without forcing long rows to wrap.
+      value.textContent=Number.isFinite(raw)&&literal.length>9&&literal.includes('.')?String(+raw.toPrecision(6)):literal;
+      if(value.textContent!==literal){value.title=literal;value.setAttribute('aria-label',literal)}
       const percent=spec.variant==='percentBar'?' ('+(total?raw/total*100:0).toFixed(1)+'%)':'';
       field.append(' · '+seriesNames[i]+' ',value,(unit&&raw!==null?' '+unit:'')+percent);
       fields.push(field);
@@ -404,7 +411,9 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation) {
   };
   let lastWidth=0,lastHeight=0;
   const draw=()=>{
-    frame=0;lastWidth=svg.parentElement.clientWidth;lastHeight=window.innerHeight;describe();
+    frame=0;lastWidth=svg.parentElement.clientWidth;lastHeight=window.innerHeight;
+    if (showMatrix?.()) return;
+    describe();
     const outerHeight=element=>{const style=getComputedStyle(element);return style.display==='none'?0:element.getBoundingClientRect().height+parseFloat(style.marginTop||0)+parseFloat(style.marginBottom||0);};
     const bodyStyle=getComputedStyle(document.body);
     const disclosures=[...document.querySelectorAll('body>details,body>.component-reading-footer')].map(el=>{
@@ -428,6 +437,7 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation) {
     if(next===selected)return;
     selected=next;describe();
   };
+  const showMatrix=comparison?.(spec,svg,seriesNames,unit,select,()=>selected);
   svg.addEventListener('pointermove',event=>{const el=event.target.closest('[data-point]');if(el)select(Number(el.dataset.point));});
   svg.addEventListener('click',event=>{const el=event.target.closest('[data-point]');if(el)select(Number(el.dataset.point));});
   svg.addEventListener('keydown',event=>{const i=['ArrowLeft','ArrowUp'].includes(event.key)?selected-1:['ArrowRight','ArrowDown'].includes(event.key)?selected+1:event.key==='Home'?0:event.key==='End'?spec.labels.length-1:null;if(i===null)return;event.preventDefault();select(i);});
