@@ -14,6 +14,8 @@ export type CommandReader = {
 }
 
 export const maxChoiceBytes = 8 * 16000 * 2
+const answerMs = 260
+const retireMs = 640
 const cache = join(homedir(), 'Library', 'Caches', 'com.evanarts.sherlock', 'siren')
 const defaultDirectory = join(cache, spec.folder)
 
@@ -32,7 +34,7 @@ export class SirenReader implements CommandReader {
   private loaded?: 'sensevoice' | 'x-asr'
   private serial = 0
   private loading?: NodeJS.Timeout
-  private job?: { id: number; finish: (text?: string) => void }
+  private job?: { id: number; finish: (text?: string) => void; expired?: boolean; prepareRequested?: boolean }
   constructor(
     private modulePath: string,
     private runtime: string,
@@ -49,7 +51,13 @@ export class SirenReader implements CommandReader {
     return !!this.child?.connected && !!this.loaded && !this.job
   }
   prepare() {
-    if (this.disposed || this.child || performance.now() < this.retryAt) return
+    if (this.disposed || performance.now() < this.retryAt) return
+    if (this.child) {
+      // Preserve a request for a new turn if this late worker later
+      // proves stuck. A normal response releases the slot directly.
+      if (this.job?.expired) this.job.prepareRequested = true
+      return
+    }
     const extra = installed(this.alternate, zipformer.files) ? [this.alternate] : []
     if (!existsSync(this.runtime) || !existsSync(this.modulePath) ||
         (!extra.length && !installed(this.directory, spec.files))) {
@@ -104,14 +112,25 @@ export class SirenReader implements CommandReader {
       return Promise.resolve(undefined)
     const id = ++this.serial
     return new Promise((resolve) => {
-      // Ignore a cancelled reply, but keep the slot and its deadline until
-      // inference ends. No unbounded backlog if the child has stalled.
+      // An overloaded decoder might be a few frames late. Decline this
+      // answer on time, but let the worker finish its single active job.
+      // A second caller cannot queue audio or use the discarded result.
+      const deadline = performance.now() + answerMs
       const cancel = () => resolve(undefined)
-      const timer = setTimeout(() => this.failed(child), 260)
+      let timer = setTimeout(() => {
+        if (this.job?.id !== id) return
+        this.job.expired = true
+        cancel()
+        signal.removeEventListener('abort', cancel)
+        timer = setTimeout(() => {
+          if (this.job?.id === id) this.failed(child)
+        }, Math.max(0, deadline + retireMs - answerMs - performance.now()))
+      }, answerMs)
       function finish(words?: string) {
         clearTimeout(timer)
         signal.removeEventListener('abort', cancel)
-        resolve(signal.aborted ? undefined : words)
+        // IPC and timer callbacks can arrive out of order after a stall.
+        resolve(signal.aborted || performance.now() >= deadline ? undefined : words)
       }
       signal.addEventListener('abort', cancel, { once: true })
       this.job = { id, finish }
@@ -131,13 +150,15 @@ export class SirenReader implements CommandReader {
     this.disposed = true
     this.retire()
   }
-  // Retry only on a subsequent prepare, never by timer or by resending
-  // PCM. An old process can still report exit after a new one is ready.
+  // Retry only on explicit demand, respecting the existing backoff and
+  // never resending PCM. Old processes can still report a delayed exit.
   private failed(child: ChildProcess | undefined) {
     if (this.disposed || this.child !== child) return
+    const prepare = this.job?.prepareRequested
     const delay = [0, 1000, 5000][this.consecutiveFailures++] ?? 30_000
     this.retryAt = performance.now() + delay
     this.retire()
+    if (prepare) this.prepare()
   }
   private retire() {
     const child = this.child

@@ -585,6 +585,40 @@ describe('Siren isolated reader', () => {
     fresh.dispose()
     expect(fresh.model).toBeUndefined()
   })
+  it.each([false,true])('discards a late answer without reloading a responsive worker (cancelled %s)', async cancelled => {
+    const reader = create("process.on('message',()=>{});process.send('ready')")
+    await vi.waitFor(() => expect(reader.ready).toBe(true))
+    const child = Reflect.get(reader, 'child')
+    const stop = new AbortController()
+    vi.useFakeTimers({toFake:['setTimeout','clearTimeout','performance']})
+    try {
+      let settled = false
+      const reply = reader.decode(Buffer.alloc(8000), stop.signal).then(words => {
+        settled = true
+        return words
+      })
+      if (cancelled) stop.abort()
+      await vi.advanceTimersByTimeAsync(259)
+      expect(settled).toBe(cancelled)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(settled).toBe(true)
+      expect(await reply).toBeUndefined()
+      expect(reader.ready).toBe(false)
+      reader.prepare()
+      expect(Reflect.get(reader, 'child')).toBe(child)
+      expect(await reader.decode(Buffer.alloc(8000), live)).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(128)
+      child.emit('message', { id: 1, words: '过期的旧指令' })
+      expect(reader.ready).toBe(true)
+      const fresh = reader.decode(Buffer.alloc(8800), live)
+      child.emit('message', { id: 1, words: '重复的旧指令' })
+      child.emit('message', { id: 2, words: '下一句' })
+      expect(await fresh).toBe('下一句')
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(Reflect.get(reader,'child')).toBe(child)
+      expect(reader.ready).toBe(true)
+    } finally { vi.useRealTimers() }
+  })
   it('retires a hung child after abort without letting more audio queue up', async () => {
     const reader = create("process.on('message',()=>{});process.send('ready')")
     await vi.waitFor(() => expect(reader.ready).toBe(true))
@@ -595,6 +629,37 @@ describe('Siren isolated reader', () => {
     expect(await reader.decode(Buffer.alloc(8000), live)).toBeUndefined()
     expect(reader.ready).toBe(false)
     await vi.waitFor(() => expect(!!Reflect.get(reader, 'child')).toBe(false))
+  })
+  it('refuses late IPC even when the main thread runs the message before its timer', async () => {
+    const reader = create("process.on('message',()=>{});process.send('ready')")
+    await vi.waitFor(() => expect(reader.ready).toBe(true))
+    const child = Reflect.get(reader, 'child')
+    const clock = vi.spyOn(performance,'now')
+    try {
+      clock.mockReturnValue(3000)
+      const reply = reader.decode(Buffer.alloc(8000), live)
+      clock.mockReturnValue(3261)
+      child.emit('message', { id: 1, words: '迟到的回执' })
+      expect(await reply).toBeUndefined()
+      expect(reader.ready).toBe(true)
+    } finally { clock.mockRestore() }
+  })
+  it('forgets a preparation request if listening stops before a slow decoder replies', async () => {
+    const reader = create("process.on('message',()=>{});process.send('ready')")
+    await vi.waitFor(() => expect(reader.ready).toBe(true))
+    const child = Reflect.get(reader, 'child')
+    vi.useFakeTimers({toFake:['setTimeout','clearTimeout','performance']})
+    try {
+      const reply = reader.decode(Buffer.alloc(8000), live)
+      await vi.advanceTimersByTimeAsync(270)
+      expect(await reply).toBeUndefined()
+      reader.prepare()
+      reader.dispose()
+      child.emit('message', { id: 1, words: '迟到的回执' })
+      await vi.advanceTimersByTimeAsync(900)
+      expect(Reflect.get(reader,'child')).toBeUndefined()
+      expect(reader.ready).toBe(false)
+    } finally { vi.useRealTimers() }
   })
   it.each(['process.exit(2)', 'return', 'process.disconnect()'])(
     'starts a fresh reader on demand without retrying the failed recording (%s)',
