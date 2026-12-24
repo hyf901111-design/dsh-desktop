@@ -638,6 +638,11 @@ export class CommandVoice {
       read.amountConflict = async signal => this.active() && choice.amountConflict(reader, finalText, signal)
     }
     if (choice && reader && stream && !stream.closed) {
+      read.confirmSidebar = async (hosted, signal) => {
+        if (signal.aborted || !stream.closed || !this.active() || attribution.reported) return false
+        const exact = await choice.confirmSidebar(reader, finalText, hosted, signal)
+        return exact && this.active() && !signal.aborted && !attribution.reported
+      }
       read.matchSearch = async (device, hosted, signal) => {
         if (signal.aborted || !stream.closed || !this.active()) return
         const match = await choice.matchSearch(reader, finalText, device, hosted, signal)

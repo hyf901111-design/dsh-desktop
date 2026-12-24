@@ -737,6 +737,53 @@ describe('Siren choice corroboration', () => {
     return { f, reader, run, editor, say, binding, control }
   }
 
+  it.each([
+    ['先把右边来收起','先把右边栏收起','先把右边来'],
+    ['把右侧栏收集一下','把右侧栏收起一下','把右侧栏收一'],
+    ['收集一下左边栏','收起一下左边栏','收起一下'],
+  ])('requires the full hosted and independent sidebar command after %s',async(device,hosted,interim)=>{
+    for(const scenario of ['exact','absent','shift','binding','unknown','opposite','changed verb','denial','turn','hosted change','question','extra','other']){
+      let scene=scenario==='absent'?undefined:9
+      const reverse=hosted.replace(/[左右]/u,s=>s==='左'?'右':'左')
+      const {binding,f,run,editor,control,reader}=pairedCapture(async pcm=>{
+        if(scenario==='shift')scene=10
+        if(scenario==='binding')binding.sessionId='changed'
+        if(scenario==='unknown')return
+        if(scenario==='opposite')return reverse
+        if(scenario==='changed verb')return hosted.replace('收起','展开')
+        if(scenario==='extra')return hosted+'再打开笔记'
+        return pcm.length===6400?hosted+'。':undefined
+      },s=>s===hosted?scene:undefined)
+      try{
+        startPhrase(f,device.slice(0,2))
+        if(scenario==='denial')f.emit({type:'partial',text:'别动'})
+        if(scenario==='turn')f.emit({type:'partial',text:reverse})
+        for(const text of [interim,device])f.emit({type:'partial',text})
+        const first=f.turns[0]!
+        if(scenario==='hosted change')first.receive({type:'partial',text:reverse})
+        first.receive({type:'partial',text:hosted.slice(0,-1)})
+        f.emit({type:'command-end',commandPcm:Buffer.alloc(3200,2)})
+        f.emit({type:'state',state:'transcribing'})
+        f.emit({type:'utterance',text:device})
+        // Let the authenticated writer flush the recorded frames.
+        await new Promise<void>(resolve=>setImmediate(resolve))
+        expect(reader.decode).not.toHaveBeenCalled()
+        first.receive({type:'final',text:scenario==='question'?hosted+'？':scenario==='other'?reverse:hosted+'。'})
+        if(scenario==='exact'){
+          expect(first.finished).toBe(true)
+          await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:480})
+          expect(run.mock.lastCall?.[0]).toMatchObject({text:hosted,local:hosted,binding,readOnly:false})
+          expect(reader.decode).toHaveBeenCalledOnce()
+        }else{
+          await new Promise(resolve=>setTimeout(resolve,22))
+          expect(run,scenario).not.toHaveBeenCalled()
+        }
+        expect(control,scenario).not.toHaveBeenCalled()
+        expect(editor,scenario).not.toHaveBeenCalled()
+      }finally{f.panel.dispose()}
+    }
+  })
+
   it('can read a complete public choice during sampled silence but waits for the local final and the same pause', async()=>{
     const text='点击已完成标签'
     const {f,reader,run,editor}=pairedCapture(async()=>text)

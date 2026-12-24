@@ -29,7 +29,7 @@ import { pointedChoice } from './interface-point'
 import { officeAttempt, officeAgreement, officeReference } from './office-reference'
 import { guideIntent,guideReference,interruptPrefix } from './guide-intent'
 import { PendingBrake } from './pending-brake'
-import { fixedSidebars, pairedPanel } from './interface-series'
+import { fixedSidebars, pairedPanel, sidebarCandidate, sidebarWords } from './interface-series'
 import { pairedInspection, protectedInterfaceRead } from './interface-speech'
 import { canvasIntent } from './canvas-intent'
 import { interfaceCandidate, interfaceVeto } from './interface-intent'
@@ -547,6 +547,14 @@ export class CommandController {
       sameBinding(observed.binding, binding) && sameBinding(binding, workspace?.current()) &&
       this.execution.clientFocused?.() && !this.task && !this.pending.length && this.view.turn === turn &&
       queue.count === 1 && failureRevision === this.failureRevision && revision === this.previewRevision
+    const sidebar=transcribe?.confirmSidebar&&preferClient?sidebarCandidate(local):undefined
+    const anchor=sidebar?this.clientUI?.visibleChoice?.(sidebar):undefined
+    const stableSidebar=()=>!!sidebar&&anchor!==undefined&&this.clientUI?.visibleChoice?.(sidebar)===anchor&&
+      binding&&observed&&!observed.office&&sameBinding(observed.binding,binding)&&sameBinding(binding,workspace?.current())&&
+      !inspection&&!initial?.following&&!!this.execution.clientFocused?.()&&!this.game.active&&
+      queue.count===1&&!this.task&&!this.pending.length&&this.view.turn===turn&&
+      failureRevision===this.failureRevision&&revision===this.previewRevision
+    let matchedSidebar=false
     let searchWitness: string | undefined
     let corroboratedVerb: string | undefined
     let disputedQuery = false
@@ -573,6 +581,12 @@ export class CommandController {
         if (check && await Promise.race([check,stopped])) {
           disputedAmount = true
           return ''
+        }
+        if (sidebar && transcribe.confirmSidebar && hosted && sidebarWords(hosted)===sidebar &&
+            !reading.aborted && stableSidebar() && !interfaceVeto(local) && !interfaceVeto(hosted) &&
+            !protectedInterfaceRead(local) && !protectedInterfaceRead(hosted)) {
+          const yes = await Promise.race([transcribe.confirmSidebar(hosted,reading).catch(()=>false),stopped])
+          matchedSidebar=!!yes&&!reading.aborted
         }
         if (hosted && transcribe.matchSearch && !reading.aborted &&
             (searchControl || verbScene!==undefined || /搜|查找/u.test(local)) && mayCheckQuery()) {
@@ -652,6 +666,18 @@ export class CommandController {
         this.failureRevision++
         this.unconfirmedEdit(local,mode)
         if (revision===this.previewRevision) this.displaySpeech('', '后半句没听完整，请重新说一遍', 1800)
+        return
+      }
+      // A disputed sidebar reading has no fallback to the model,
+      // desktop execution, another window or the preceding utterance.
+      if (sidebar) {
+        if (!matchedSidebar || following || !stableSidebar() || !this.admitsUI(sidebar,mode,true)) {
+          this.failureRevision++
+          if (revision===this.previewRevision) this.displaySpeech('', '没能核对侧栏和动作，已保留原状',1800)
+          return
+        }
+        this.displaySpeech(sidebar,undefined,240)
+        this.dispatch(sidebar,true,true,undefined,{text:sidebar,local:sidebar,preview,heardAt,binding,readOnly:false})
         return
       }
       const lateRead=!!inspection&&Date.now()-paused>=recognitionWindow

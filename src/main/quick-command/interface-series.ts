@@ -333,6 +333,38 @@ function panelSubject(plain: string, noisy: string) {
   return plain
 }
 
+// Only literal, single-edge visibility commands are eligible. The
+// spelling below is a candidate for comparison, never a command on
+// its own. The hosted reading AND an independent full-audio pass must
+// both supply the literal verb and noun, with the exact same side.
+export function sidebarWords(raw:string) {
+  if(!raw||raw.length>48||/[\r\n?？]/u.test(raw))return ''
+  return raw.trim().replace(/ /gu,'').replace(/[。.!！]$/u,'')
+}
+const sidebarVerb='(?:展开|收起|折叠|隐藏|显示)(?:一下|下)?'
+const sidebarObject='[左右](?:侧边?|边)栏'
+const explicitSidebar=new RegExp('^(?:请你?|麻烦你?|帮我|替我|给我|先){0,3}(?:'+
+  '(?:把|将)'+sidebarObject+sidebarVerb+'|'+sidebarVerb+sidebarObject+')(?:吧|呗)?$','u')
+
+export function sidebarTarget(raw:string) {
+  const text=sidebarWords(raw)
+  if(!explicitSidebar.test(text))return
+  const commands=clientCommands(text,true)
+  const target=commands?.length===1&&commands[0]!.target
+  if(target&&typeof target!=='string'&&target.kind==='panel'&&target.panel!=='bottom')return target
+}
+
+export function sidebarCandidate(raw:string) {
+  const device=sidebarWords(raw)
+  if(!device||!/[左右]/u.test(device)||!/(?:收集|[侧边]来)/u.test(device))return
+  // An uncertain noun must occur between a 把/将 and a literal verb.
+  // Keep a final 来, extra syllables, titles and object phrases out.
+  const literal=device.includes('收集')?device.replace('收集','收起'):
+    device.replace(/([把将][左右](?:侧边?|边))来(?=展开|收起|折叠|隐藏|显示)/u,'$1栏')
+  if(literal===device||!sidebarTarget(literal)||clientCommands(device,true)?.length)return
+  return literal
+}
+
 export function pairedPanel(cloud: string, local: string) {
   if (
     cloud === local ||

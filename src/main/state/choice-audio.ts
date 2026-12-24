@@ -6,7 +6,7 @@ import { officeQuantity } from '../quick-command/office-numbers'
 import { boxDictation, disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
 import { searchResetTarget } from '../quick-command/interface-form'
 import { sameLabel } from '../quick-command/interface-sounds'
-import { fixedSidebars } from '../quick-command/interface-series'
+import { fixedSidebars, sidebarCandidate, sidebarWords } from '../quick-command/interface-series'
 
 // An unqualified final 八 can be the particle 吧. Compare only an
 // isolated operand after an edit verb. A digit-by-digit reading is useful
@@ -156,7 +156,43 @@ export class ChoiceAudio {
     this.frames.push(pcm)
   }
 
+  // The ordinary choice gate remains monotonic and never accepts a
+  // blocked preview. For a single disputed sidebar spelling, retain a
+  // bounded record of prefixes on both channels, including after a
+  // rollback. Every fragment must fit one of the two eventual readings.
+  private sidebar?: {local:string[];remote:string[]} = {local:[],remote:[]}
+  private observeSidebar(source:'remote'|'local',text:string) {
+    if(!this.sidebar)return
+    const part=sidebarWords(text),list=this.sidebar[source]
+    if(!/^(?:请|先|麻|帮|替|给|把|将|收|折|隐|显|展)\p{Script=Han}{0,30}$/u.test(part)||list.length>=40){
+      this.sidebar=undefined
+      return
+    }
+    if(list.at(-1)!==part)list.push(part)
+  }
+
+  async confirmSidebar(reader:CommandReader,final:string,hosted:string,signal:AbortSignal) {
+    if(!reader.ready||signal.aborted||!this.frames.length||!this.sidebar)return false
+    const device=sidebarWords(final),literal=sidebarCandidate(final)
+    if(!literal||literal!==sidebarWords(hosted))return false
+    // The unaccented 一 in 收起一下 can precede a revised middle
+    // syllable. Never discard a direction, a verb or another clause.
+    const clipped=device.includes('收集一下')?device.replace('收集一下','收一'):''
+    const consistent=()=>{
+      const trace=this.sidebar
+      return !!trace&&trace.local.at(-1)===device&&(trace.remote.at(-1)?.length??0)>=2&&
+        trace.remote.every(s=>literal.startsWith(s))&&
+        trace.local.every(s=>device.startsWith(s)||literal.startsWith(s)||s===clipped)
+    }
+    if(!consistent())return false
+    const pcm=Buffer.concat(this.frames)
+    this.frames=[]
+    const other=await reader.decode(pcm,signal)
+    return !!other&&!signal.aborted&&consistent()&&sidebarWords(other)===literal
+  }
+
   observe(source: 'remote' | 'local', text: string) {
+    this.observeSidebar(source,text)
     if (this.blocked) return
     if (source === 'local' && this.correctionWitness !== undefined) this.correctionWitness = revisionWords(text)
     const preview = text.length <= 96 ? prefixWords(source === 'local' ? devicePreview(text) : text) : ''
@@ -304,8 +340,8 @@ export class ChoiceAudio {
     this.prefixReady?.()
   }
 
-  // Prefix instability permanently bars every positive decision. Keep
-  // the same bounded buffer until the final for a negative decision only.
+  // A numeric disagreement can veto the edit even after a prefix
+  // rollback. No restored spelling can authorize a numeric edit.
   async amountConflict(reader: CommandReader, final: string, signal: AbortSignal) {
     if (signal.aborted || !reader.ready || !this.frames.length) return false
     const n = amount(final)

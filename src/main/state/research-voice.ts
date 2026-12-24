@@ -535,6 +535,10 @@ export class ResearchVoiceController {
           if (!used || this.capture !== capture || !this.currentActive(capture.active)) return Promise.resolve(false)
           return read.amountConflict!(signal)
         }
+        if (read.confirmSidebar) consume.confirmSidebar = (hosted, signal) => {
+          if (!used || this.capture !== capture || !this.currentActive(capture.active)) return Promise.resolve(false)
+          return read.confirmSidebar!(hosted, signal)
+        }
         if (read.matchSearch) consume.matchSearch = (device, hosted, signal) => {
           if (!used || this.capture !== capture || !this.currentActive(capture.active)) return Promise.resolve(undefined)
           return read.matchSearch!(device, hosted, signal)

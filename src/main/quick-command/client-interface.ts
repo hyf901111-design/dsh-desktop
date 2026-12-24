@@ -6,7 +6,7 @@ import { batchWitness, listBatch, assertSearchLiteral, assertRetainedQuery } fro
 import { confirmPanel, panelPhrase } from './interface-panel'
 import { inspectInventoryReading,inventoryReading,toolPredicate } from './interface-inventory'
 import { scopedListReading, readCategory } from './interface-scope'
-import { fixedSidebars, layoutSuggestion, observed } from './interface-series'
+import { fixedSidebars, sidebarTarget, layoutSuggestion, observed } from './interface-series'
 import { isolatedOrder, layoutReview } from './interface-shell'
 import { sameBinding } from './workspace-intent'
 import { inspectHiddenName,recordDetails,recordHint,wantsRecordControl } from './scene-records'
@@ -192,6 +192,11 @@ export class ClientInterface {
     const field = mode === 'scheduled' ? 'status' : mode === 'knowledge' ? 'library' :
       mode === 'integrations' ? 'category' : undefined
     if (!scene?.targets?.length || !mode || !this.current()) return
+    const single=sidebarTarget(text)
+    if(single){
+      const buttons=scene.targets.filter(t=>t.name===single.panel)
+      return buttons.length===1&&buttons[0]!.area===(single.panel==='left'?'rail':'right')?scene.sequence:undefined
+    }
     if (fixedSidebars(text)) {
       const left = scene.targets.filter(t => t.name === 'left')
       const right = scene.targets.filter(t => t.name === 'right')

@@ -144,6 +144,9 @@ export type CommandTranscriber = {
   // A short term revised during recognition may also be vetoed, never
   // replaced, when the extra reading confirms the abandoned prefix.
   matchSearch?: (device: string, hosted: string, signal: AbortSignal) => Promise<'device' | 'hosted' | 'conflict' | undefined>
+  // A narrow disagreement can only confirm a literal sidebar command
+  // already heard by the hosted recognizer. Never propose a replacement.
+  confirmSidebar?: (hosted: string, signal: AbortSignal) => Promise<boolean>
   // A local reading may veto a disputed final quantity. It cannot supply
   // text, an amount, or an alternative to the normal hosted confirmation.
   amountConflict?: (signal: AbortSignal) => Promise<boolean>
