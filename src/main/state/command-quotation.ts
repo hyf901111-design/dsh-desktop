@@ -4,7 +4,10 @@ import { casualMention, reportedAfterthought, reportedSpeaker } from '../../shar
 // A pause after reported speech can produce two native utterances. Keep
 // only the scope of the quotation, never its text, audio or a proposed
 // action. A plain stop and an ordinary pause are not quote introductions.
-const preamble = /^(?:嗯|那|哎呀?|你?(?:先)?(?:别|不要|不用)(?:真|真的)?(?:动|操作|执行|做)){0,3}/u
+// The timing word in a no-action lead can vary or be misheard
+// (真的 / 正在). It has no effect without both a literal negation
+// and action verb, and a separate introduction to reported speech.
+const preamble = /^(?:嗯|那|哎呀?|你?(?:先)?(?:别|不要|不用)(?:真的?|正在|现在|立刻|马上|立即|直接|急着)?(?:动|操作|执行|做)){0,3}/u
 const introductions = [
   casualMention,
   /^我(?:这边)?(?:只是|就是|只|就|来|现在|正在|先)?(?:在|再|来|给你)?(?:照着)?(?:念|读|复述|引用|转述)(?:一下|一遍|下)?(?:这|那|下面这|接下来这|下一?)?(?:一?[句条个])?(?:话|指令|命令|例子|原话|内容)?/u,

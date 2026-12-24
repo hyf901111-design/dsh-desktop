@@ -2560,6 +2560,39 @@ it('requires both no-action context and a quotation cue to hold the next utteran
   }
 })
 
+it('holds only the quoted turn after an uncertain modifier in an explicit no-action lead',async()=>{
+  const f=commandCapture()
+  try{
+    startPhrase(f,'不用')
+    for(const text of ['不用正在','不用正在做','不用正在做我','不用正在做我练一下','不用正在做我练一下原画'])
+      f.emit({type:'partial',text})
+    f.emit({type:'input-incomplete'})
+    startPhrase(f,'进入知识库')
+    pause(f,'进入知识库')
+    await new Promise(r=>setImmediate(r))
+    expect(f.turns.every(t=>!t.frames.length)).toBe(true)
+    expect(f.draw.mock.lastCall?.[0].speechHint).toContain('转述')
+    expect(f.run).not.toHaveBeenCalled()
+    startPhrase(f,'打开笔记')
+    pause(f,'打开笔记')
+    await vi.waitFor(()=>expect(f.turns.some(t=>t.finished)).toBe(true))
+    f.turns.find(t=>t.finished)!.receive({type:'final',text:'打开笔记。'})
+    await vi.waitFor(()=>expect(f.run).toHaveBeenCalledOnce())
+  }finally{f.panel.dispose()}
+  for(const [text,held]of [
+    ['先别直接执行，我念一遍原话',true],['不要马上操作，我练一下圆话',true],
+    ['不用立刻做，我照着念一遍原话',true],['不用正在做，我看一下原画',false],
+    ['别在画布做，我搜一下原画',false],['不用输入做我练一下原话',false],
+    ['我正在做，我练一下原话',false],['不用马上操作',false],
+    ['不用现在做，我念一遍原话，跳到聊天',false],
+  ]as const){
+    const q=new CommandQuotation()
+    q.finish(text,0)
+    expect(q.finish('打开表格',500),text).toBe(held)
+    expect(q.finish('打开笔记',750),text).toBe(false)
+  }
+})
+
 it('treats a casual mention as a quotation even when a no-action lead was split off',async()=>{
   for(const parts of [
     ['哦对别动','现在只是说说点击已暂停的事儿','别操作了'],
