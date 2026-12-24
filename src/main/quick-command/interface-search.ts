@@ -327,6 +327,35 @@ function checkedLookup(a: string, b: string | undefined, view: InterfaceSnapshot
   return [{ field: 'search', value: first.term }]
 }
 
+export const listInquiry = /哪|几|多少|是否|能否|有没|怎么|为什么|什么|如何|谁|情况|状态|可不可以|占比|启用|停用|安装|更新|查看|权限|价格|数量|总数|来源|版本|作者/u
+export function clearPoliteQuery(term?: string) {
+  return !!term && term.length >= 2 && !listInquiry.test(term) &&
+    !/[呀么嘛啊]$|就[行好]了?$|是不是|可以|会不会|能不能|怎样|多久|好不好|行不行|不对|等下|算了|删除|发送|什么意思|啥|这句|命令|指令|的时候|以后|的话|说了|刚才|还要|同时|顺便|下载|上传|提交|修改|确认|请问/u.test(term)
+}
+
+// The question mark can be a recognizer's sentence ending. Require an
+// addressed writing verb on the search box in both readings, the entire
+// same literal, and at least one reading without question punctuation.
+// Do not reinterpret a question about the field as an input request.
+const politeEntry = /^(?:你|您)?(?:能不能|可不可以|能否)(?:帮我|给我|替我)(?=在(?:搜索|检索|查找)[框栏](?:里面|里|中|内)?(?:输入|填上|填入|填写|写上|写入))/u
+const unmark = (s: string) => s.replace(/[。.!！?？]$/u, '')
+export function politeBoxReading(raw: string) {
+  if (raw.length > 60 || !politeEntry.test(raw) || !/^\p{Script=Han}+$/u.test(unmark(raw))) return
+  const command = unmark(raw).replace(politeEntry, '')
+  const hit = boxDictation(command.replace(/^(在(?:搜索|检索|查找)[框栏](?:里面|里|中|内)?)填写/u, '$1填入'))
+  if (!hit || !clearPoliteQuery(hit.term) ||
+      /^(?:如果|然后)|会怎样|是否|再搜|行吗|能用|好吗|会不会|试试|是什么意思/u.test(hit.term)) return
+  return hit
+}
+function pairedEntry(raw: string, local: string | undefined, view: InterfaceSnapshot) {
+  if (!politeEntry.test(raw) && (!local || !politeEntry.test(local))) return
+  if (!local || view.busy || !view.fields.search || (/[?？]/u.test(raw) && /[?？]/u.test(local)) ||
+      unmark(raw) !== unmark(local)) throw Error(invalid)
+  const hit = politeBoxReading(raw)
+  if (!hit) throw Error(invalid)
+  return hit.term
+}
+
 export function checkedSearch(
   primary: string,
   local: string | undefined,
@@ -335,6 +364,8 @@ export function checkedSearch(
 ): InterfaceChange[] | undefined {
   const surface = view.surface
   if (surface !== 'scheduled' && surface !== 'integrations') return
+  const asked=pairedEntry(primary,local,view)
+  if(asked)return [{field:'search',value:asked}]
   const lookup = checkedLookup(primary, local, view)
   if (lookup) return lookup
   const a = scopedSearch(primary)

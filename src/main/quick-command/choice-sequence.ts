@@ -5,7 +5,7 @@ import { controlIntent, pairedControl, routedChoice } from './interface-activati
 import { plainListTerm, replacementTerm, taskLookup } from './interface-batch'
 import { literalFilter } from './interface-form'
 import { sameLabel } from './interface-sounds'
-import { disputedListSearch, listLookup } from './interface-search'
+import { disputedListSearch, listLookup, listInquiry as inquiry, clearPoliteQuery } from './interface-search'
 import { resultComplement, searchWordEnding, spokenSearchEnd } from './interface-clauses'
 
 type Target = 'scheduled' | 'plugin' | 'knowledge'
@@ -69,7 +69,9 @@ const search = /[，,。；;]?(?:然后再?|接着|并且|再|并)?[，,]?(?:帮
 // complete subject before the search is a fixed option on this list.
 const sameListSwitch = /^(?:(?:请你?|帮我|麻烦你?|给我|劳驾|替我|现在|接着|接下来|然后|再|先)[，,]?){0,4}切换?到[，,]?(?:技能|插件|应用|MCP|已开启|已暂停|已完成|全部)(?:分类|类别|[这那]一?类|标签页?|页签|选项卡?|这一栏|那一栏)?$/iu
 const courtesy = /^(?:你|您)?(?:能不能|能否|可不可以)(?:帮我|替我|给我)(?=切换?到|(?:打开|进入|回到|转到|前往|去)(?:定时任务|计划任务|任务中心|插件中心))/u
-const inquiry = /哪|几|多少|是否|能否|有没|怎么|为什么|什么|如何|谁|情况|状态|可不可以|占比|启用|停用|安装|更新|查看|权限|价格|数量|总数|来源|版本|作者/u
+// Restrict a second form to fixed visible tab roles, followed by a
+// separate lookup. A polite click alone stays with controlIntent.
+const politeTab=/^(?:你|您)?(?:能不能|能否|可不可以)(?:帮我|替我|给我)(?=(?:点击|点按|点|选[择中]?)(?:一?下)?[，,]?(?:技能|插件|应用|MCP|已开启|已暂停|已完成|全部)(?:[这那](?:一?个|一)?)?(?:标签页?|选项卡?|页签|栏)[，,]?(?:然后再?|接着|再)?[，,]?(?:搜索|搜|查找|检索|查一下|在搜索框))/iu
 const extra = /还是|或者|并且|接着|顺便|以及|告诉|说一|报一|念一|列出|读出|帮我|给我|退出|取消|停止|关闭|关掉|启用|停用|点按|再点|切换|恢复|执行|接下来|看看|看一下|念给|读给|名称|还剩|等等|等一下|等会|不做|不动|[吗呢吧]$/u
 
 // A spatial request is a constraint. It may never be silently widened
@@ -228,6 +230,7 @@ function destinationQuery(raw: string): Sequence | null | undefined {
 }
 
 export function sequenceCandidate(raw: string) {
+  if(raw.length<=90&&politeTab.test(raw))return true
   if (destinationQuery(raw) !== undefined) return true
   if (taskLookup(raw) !== undefined) return true
   if (namedPageTab(raw) !== undefined) return true
@@ -404,13 +407,6 @@ function fieldClauses(raw: string, peer?: string) {
   if (literal && !literal.report && literal.query === hit[4]) return literal
 }
 
-// A polite command can acquire a question mark in transcription. Require
-// both imperatives in both readings and an unmarked witness. Never infer a
-// click from a capability question, narrative, multi-step tail or report.
-function clearPoliteQuery(term?: string) {
-  return !!term && term.length >= 2 && !inquiry.test(term) &&
-    !/[呀么嘛啊]$|是不是|可以|会不会|能不能|怎样|多久|好不好|行不行|不对|等下|算了|删除|发送|什么意思|啥|这句|命令|指令|的时候|以后|的话|说了|刚才|还要|同时|顺便|下载|上传|提交|修改|确认|请问/u.test(term)
-}
 
 // Bind a literal filter to its following list assignment. A missing 里
 // or the construction 把列表搜成 can blur the boundary. Keep 再/在 and
@@ -492,8 +488,9 @@ function searchWithin(raw: string, urgency?: string) {
 
 const politeWords = (s: string) => s.replace(/[ ，,]/gu,'').replace(/[?？。！!]$/u,'')
 function politeSwitch(raw: string) {
-  if (raw.length > 90 || /[\r\n]/u.test(raw) || !courtesy.test(raw)) return
-  const text = raw.replace(courtesy, '').replace(/[?？。！!]$/u, '')
+  const pick=politeTab.test(raw)
+  if (raw.length > 90 || /[\r\n]/u.test(raw) || (!pick&&!courtesy.test(raw))) return
+  const text = raw.replace(pick?politeTab:courtesy, '').replace(/[?？。！!]$/u, '')
   const marker = search.exec(text)
   if (!marker) return
   const prefix = text.slice(0,marker.index).replace(/ /gu,'')
@@ -504,8 +501,8 @@ function politeSwitch(raw: string) {
   // into a navigation. Do not repair the label or search literal here.
   const page = pageFilter(prefix)
   if (page?.go && parts.prefix === prefix) return { ...page, query: parts.query }
-  if (!sameListSwitch.test(prefix)) return
-  const target = selection(parts.prefix)
+  if (pick ? parts.spokenPrefix!==prefix : !sameListSwitch.test(prefix)) return
+  const target = selection(pick?prefix:parts.prefix)
   if (target && !target.go) return { ...target, query: parts.query }
 }
 
@@ -620,10 +617,11 @@ export function choiceSequence(text: string, local?: string): Sequence | undefin
   const first = sequenceCandidate(text)
   const second = local === undefined ? first : sequenceCandidate(local)
   if (!first && !second) return
-  if (courtesy.test(text) || (local && courtesy.test(local))) {
+  const politeChoice=politeTab.test(text)||(local&&politeTab.test(local))
+  if (politeChoice || courtesy.test(text) || (local && courtesy.test(local))) {
     const a = politeSwitch(text), b = local && politeSwitch(local)
     if (!a || !b || !local || (/[?？]$/u.test(text) && /[?？]$/u.test(local)) ||
-        a.go !== b.go || (a.go && politeWords(text) !== politeWords(local)) ||
+        a.go !== b.go || ((a.go || politeChoice) && politeWords(text) !== politeWords(local)) ||
         a.change.field !== b.change.field || a.change.value !== b.change.value || a.query !== b.query)
       throw Error('没有听清要切换的选项和搜索内容，未操作')
     return a

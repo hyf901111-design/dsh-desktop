@@ -24,7 +24,7 @@ import { withdrawnRequest } from '../../shared/spoken-navigation'
 import { rowSlice } from './interface-slice-language'
 import { type InterfaceChange, type InterfaceFact, type InterfaceSnapshot } from '../../shared/command-interface'
 
-import { listLookup, scopedSearch } from './interface-search'
+import { listLookup, scopedSearch, politeBoxReading } from './interface-search'
 import { appearanceRequest,layoutProgram } from './scene-properties'
 import { incompleteTabChange, shellFacts } from './interface-shell'
 export type ViewNavigation = 'scheduled'|'plugin'|'knowledge'|Extract<ClientControl,{kind:'panel'|'tab'|'order'}>
@@ -56,6 +56,7 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   if(sequenceCandidate(raw))return true
   if(mode==='scheduled'||mode==='integrations'){
     if(mode==='integrations'&&(categorySwitch(raw)||toolPredicate(raw)||verifyComparison(raw)||inventoryReading(raw)))return true
+    if (politeBoxReading(raw)) return true
     if(namePredicate(raw,mode)||listEnvelope(raw)||batchCandidate(raw,mode)||rowSlice(raw))return true
     // Classification is not permission. An incomplete compound edit
     // still belongs to the client and must not reach desktop automation.
@@ -136,8 +137,12 @@ export function interfaceVeto(raw:string){
     )
   )
     return true
+  // Only this verb slot can denote input inside a search field. Keep
+  // checking the literal itself. checkedSearch still needs both readings.
+  const box = text.includes('写入') && politeBoxReading(raw)
+  const riskText = box && box.prefix.endsWith('写入') ? box.term : text
   return (
-    !text || text.length > 240 || other.test(text) || withdrawnRequest(text) || risky.test(text) || withheld.test(beforeReadback(text))
+    !text || text.length > 240 || other.test(text) || withdrawnRequest(text) || risky.test(riskText) || withheld.test(beforeReadback(text))
   )
 }
 

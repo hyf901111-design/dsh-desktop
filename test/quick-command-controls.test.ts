@@ -4,7 +4,9 @@ import { listBatch, libraryBatch } from '../src/main/quick-command/interface-bat
 import { controlIntent } from '../src/main/quick-command/interface-activation'
 import { literalFilter, viewForm } from '../src/main/quick-command/interface-form'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
-import { interfacePlan } from '../src/main/quick-command/interface-intent'
+import { interfaceCandidate, interfacePlan, interfaceVeto } from '../src/main/quick-command/interface-intent'
+import { checkedSearch } from '../src/main/quick-command/interface-search'
+import { choiceSequence } from '../src/main/quick-command/choice-sequence'
 import { listCorrection } from '../src/main/quick-command/list-correction'
 import { searchLiteral } from '../src/main/quick-command/interface-clauses'
 
@@ -20,6 +22,39 @@ const tasks: InterfaceSnapshot = {
   selected: { status: 'all', type: 'all' },
 }
 const sentence = '把类型调成全局任务，然后状态设为已暂停，接着搜索月结'
+
+it('matches a polite tab and lookup or a named input only with two complete readings', () => {
+  const select = '能不能帮我点击已完成标签页，然后搜一搜展厅'
+  const peer = select.replace('，', '')
+  expect(choiceSequence(select + '？', peer)).toMatchObject({
+    change: { field: 'status', value: 'completed' }, query: '展厅',
+  })
+  for (const other of [select + '？', peer.slice(0, -1), peer.replace('展厅', '展馆'), peer.replace('完成', '暂停'), peer + '还是算了']) {
+    expect(() => choiceSequence(select + '？', other), other).toThrow()
+  }
+  for (const other of ['就行了', '就好', '还是算了', '可以吗', '然后提交', '如何操作']) {
+    expect(() => choiceSequence(select + other + '？', peer + other), other).toThrow()
+  }
+
+  const put = (text: string, local?: string, view = tasks) => checkedSearch(text, local, view, () => undefined)
+  for (const prefix of ['能不能帮我在搜索框里输入', '您能否替我在检索栏填写', '可不可以给我在查找栏里面写入']) {
+    const voice = prefix + '排班'
+    expect(interfaceCandidate(voice, 'scheduled')).toBe(true)
+    expect(interfaceVeto(voice)).toBe(false)
+    expect(put(voice + '？', voice)).toEqual([{ field: 'search', value: '排班' }])
+    for (const other of [undefined, voice + '？', voice + '吗', prefix + '排版', prefix + '排', voice + '别动']) {
+      expect(() => put(voice + '？', other), other).toThrow()
+    }
+    expect(() => put(voice, voice, { ...tasks, busy: true })).toThrow()
+    expect(() => put(voice, voice, { ...tasks, fields: {} })).toThrow()
+    for (const bad of ['发布文章', '密码', '订单再写入备注', '发给同事', '新建任务', '提交表单']) {
+      expect(interfaceVeto(prefix + bad), bad).toBe(true)
+    }
+  }
+  for (const other of ['能不能帮我写入展厅', '在文件里写入排班', '搜索框写入密码', '能否替我在检索栏写入然后回车']) {
+    expect(interfaceVeto(other), other).toBe(true)
+  }
+})
 
 it('does not eat the first character of a search term or trim the same verb twice',()=>{
   for(const [phrase,term] of [
