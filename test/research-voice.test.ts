@@ -3996,6 +3996,45 @@ it.each([
   }
 })
 
+it('restricts an unfinished 有没有叫 to the same read-only name in all completed hearings',async()=>{
+  const binding={mode:'scheduled',sessionId:'qa',ownerAccountId:'qa',generation:'qa'}
+  for (const scenario of ['complete','pause','no stream','veto','witness','local','hosted','upgrade','dropped','redirect']){
+    const prefix=scenario==='no stream'?'能不能帮我查一下列表里有没有叫':'帮我找找列表里有没有叫'
+    const full=prefix+'远航的'
+    const run=vi.fn(async()=>'查询')
+    const f=commandCapture({workspace:{current:()=>binding,run:vi.fn()},ui:{run}})
+    try{
+      startPhrase(f,scenario==='no stream'?'能': '帮我找找')
+      const stream=f.turns[0]!
+      if(scenario!=='no stream') await vi.waitFor(()=>expect(stream.frames.length).toBe(1))
+      for (const text of [prefix,prefix+'远',prefix+'远航']) f.emit({type:'partial',text})
+      if(scenario==='veto')f.emit({type:'partial',text:full+'先别动'})
+      if(scenario==='redirect')f.emit({type:'partial',text:'切到已完成'})
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200)})
+      expect(stream.frames.length).toBe(scenario==='no stream'?0:1)
+      const witness=scenario==='complete'? full : prefix+'远航'
+      f.emit({type:'command-reset',witness,peer:scenario==='witness'?prefix+'星空的':'',reviewTail:Buffer.alloc(1600)})
+      f.emit({type:'state',state:'transcribing'})
+      f.emit({type:'partial',text:full})
+      const local=scenario==='local'?prefix+'远航计划的':scenario==='dropped'?'搜索远航':full
+      f.emit({type:'utterance',text:local})
+      if (['complete','pause','no stream','hosted','upgrade'].includes(scenario)){
+        await vi.waitFor(()=>expect(stream.finished,scenario).toBe(true))
+        expect(run).not.toHaveBeenCalled()
+        stream.receive({type:'final',text:scenario==='hosted'?prefix+'星空的':scenario==='upgrade'?'打开定时任务':full+'？'})
+      }
+      if (['complete','pause','no stream'].includes(scenario))
+        await vi.waitFor(()=>expect(run,scenario).toHaveBeenCalledOnce())
+      else {
+        await new Promise(r=>setTimeout(r,30))
+        expect(run,scenario).not.toHaveBeenCalled()
+        if(!['hosted','upgrade'].includes(scenario)) expect(stream.finished,scenario).toBe(false)
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  }
+})
+
 it('keeps self-service guidance in the observation channel on a native objection', async () => {
   for (const conflict of ['none', 'quote', 'cancel', 'upgrade']) {
     const binding = { mode: 'scheduled', sessionId: 'checks', generation: '13', ownerAccountId: 'user' }

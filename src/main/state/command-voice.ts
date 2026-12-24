@@ -20,6 +20,7 @@ import { guardedListInspection, DirectionEvidence, qualifiedInterface, pendingVi
 import { layoutProgram } from '../quick-command/scene-properties'
 import { layoutReview, shellFacts } from '../quick-command/interface-shell'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
+import { listNamePrefix, listNameQuestion } from '../../shared/spoken-list-name'
 
 // All audio stays in the main process until the local prefix and level checks
 // pass. A less certain phrase is held for the normal final intent check.
@@ -41,12 +42,24 @@ function possibleRevision(text:string) {
     !/别|不要|不必|不用|不想|先不|没让|稍等|等下|暂停|打住|停一|算了|取消|撤回|说|转述|有人|如果|假如|切换|换成|改成|发给|提交|支付|密码|授权|点击|删除|写入|输入/u.test(plain)&&
     !/不对/u.test(plain.replace(/对不对/gu,''))
 }
+
+function namedListProof(raw: string, atPause = false) {
+  const phrase = listNamePrefix(raw)
+  if (!phrase) return
+  // A pause can precede the closing particle. Treat this only as a
+  // constraint. Both final readings must contain the whole question.
+  const expected = atPause && !phrase.endsWith('的') ? phrase + '的' : phrase
+  if (listNameQuestion(expected)?.kind === 'sameName' && !withdrawnRequest(expected)) return 'named:' + expected
+}
+
 // A provisional objection is binding. Only a fully parsed, bounded
 // observation or assignment with an explicit untouched region can prove
 // that the apparent objection belongs to a property of the scene. Do not
 // admit open dictation, document edits or control names supplied by a model.
 function sceneProof(raw: string) {
   if (typeof raw !== 'string' || !raw || raw.length > 120) return
+  const name = namedListProof(raw)
+  if (name) return name
   // A user who explicitly keeps control and asks where to click
   // can receive a hint only. A later click must be a separate turn.
   if (
@@ -113,6 +126,7 @@ function numberedRead(text: string) {
   return req?.kind === 'readPoint' ? req : undefined
 }
 function vetoTail(text:string,partial=false){
+  if (namedListProof(text)) return false
   if(numberedRead(text)||recentText(text,true)||inspectionProof(text)||assignmentProof(text))return false
   if(officeReference(text)||guideIntent(text)||canvasIntent(text)||partial&&(pendingCanvasGuard(text)||canvasHistoryRead(text,true))||qualifiedInterface(text,partial)||partial&&pendingViewQualifier(text))return false
   if(protectedTableRead(text)||recentMeasure(text)||partial&&pendingTableRead(text))return false
@@ -150,6 +164,7 @@ export class CommandVoice {
   private ended = false
   private held = false
   private questionHeld = false
+  private listQuestion?: string
   private guard?: string
   private guideHold?: ReturnType<typeof pendingGuideQualifier>
   private reading?: ReturnType<typeof observation>
@@ -224,6 +239,13 @@ export class CommandVoice {
   partial(text: string) {
     this.prefix = text
     this.choice?.observe('local', text)
+    const name = listNamePrefix(text)
+    if (this.listQuestion && !name?.startsWith(this.listQuestion)) {
+      this.reset(true)
+      this.invalid = true
+      return false
+    }
+    if (name) this.listQuestion = name
     // “是不是” can temporarily end in a bare negative. Keep the
     // unapproved audio local. Only a verified, read-only question can
     // release this turn, even if the recognizer drops the qualifier.
@@ -248,7 +270,7 @@ export class CommandVoice {
     if (
       this.ended &&
       this.held &&
-      !this.questionHeld && !(this.reading && possibleRevision(text)) &&
+      !this.questionHeld && !this.listQuestion && !(this.reading && possibleRevision(text)) &&
       !pendingGuideQualifier(text) &&
       vetoTail(text, true)
     )
@@ -265,6 +287,16 @@ export class CommandVoice {
   }
 
   review(witness: string, peer: string, tail?: Uint8Array) {
+    const named = namedListProof(witness,true)
+    if (this.listQuestion || named) {
+      if (!named || (this.listQuestion && !named.startsWith('named:' + this.listQuestion)) ||
+          (peer && namedListProof(peer,true) !== named) || this.vetoed || this.invalid || this.ended ||
+          this.questionHeld || this.guard || this.guideHold || (!tail?.length && !this.bytes)) return this.reset(true)
+      this.proof = named
+      this.held = true
+      this.frame(tail,true)
+      return
+    }
     const preview = devicePreview(witness)
     const complete = choiceRevision(preview)
     const changed = complete?.words ?? pendingRevision(preview)
@@ -343,7 +375,7 @@ export class CommandVoice {
       this.invalid = true
       return
     }
-    if(this.questionHeld){
+    if(this.questionHeld || this.listQuestion){
       this.held=true
       return
     }
@@ -432,8 +464,10 @@ export class CommandVoice {
     // A native reset can be followed by the (revised) same-phrase
     // transcript. It is a withdrawn clip, not a network failure. Returning
     // no transcriber would silently grant it local execution instead.
-    const proof = this.proof ?? (this.questionHeld ? inspectionProof(finalText) : undefined)
+    const proof = this.proof ?? (this.questionHeld ? inspectionProof(finalText) :
+      this.listQuestion ? namedListProof(finalText) : undefined)
     if (
+      (this.listQuestion && (!proof || !proof.startsWith('named:' + this.listQuestion))) ||
       (this.questionHeld && (!proof || proof !== inspectionProof(finalText))) ||
       this.vetoed ||
       this.invalid ||
@@ -533,6 +567,7 @@ export class CommandVoice {
     this.pairedReview = false
     this.proof = undefined
     this.questionHeld = false
+    this.listQuestion = undefined
     this.prefix = this.approvedPrefix = ''
     this.directions = new DirectionEvidence()
     this.attribution = { reported: false }
