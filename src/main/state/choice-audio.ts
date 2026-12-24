@@ -1,6 +1,6 @@
 import { maxChoiceBytes, type CommandReader } from './siren-reader'
 import { changedSpelling, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, restoredSpelling } from '../quick-command/choice-confirmation'
-import { choiceRevision, correctionOverlap, devicePreview, droppedPublicSuffix, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
+import { choiceRevision, controlOverlap, correctionOverlap, devicePreview, droppedPublicSuffix, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
 import { disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
 import { searchResetTarget } from '../quick-command/interface-form'
@@ -92,6 +92,7 @@ export class ChoiceAudio {
   private local = ''
   private blocked = false
   private retry?: 'pending' | 'restored'
+  private repeatedControl = false
   private requestStem?: string
   private pendingLabel?: string
   private spellingStart?: number
@@ -116,7 +117,7 @@ export class ChoiceAudio {
   // modules and unmarked frames always use the complete recording.
   pause(sample: number | undefined, last: boolean, phrase: string, reader?: CommandReader) {
     if (this.early && (sample !== this.early.sample || words(phrase) !== this.early.phrase)) this.cancelEarly()
-    if (last || !sample || !Number.isSafeInteger(sample) || sample < 1 || this.triedDuringPause ||
+    if (last || !sample || !Number.isSafeInteger(sample) || sample < 1 || this.triedDuringPause || this.repeatedControl ||
         !reader?.ready || !this.frames.length || !phrase || phrase.length > 64) return
     const preview = prefixWords(phrase)
     if (!this.matchesDevice(preview) || !preview.startsWith(this.remote)) return
@@ -163,6 +164,12 @@ export class ChoiceAudio {
     // Hold the original label as a constraint. A later partial must
     // restore it before either final can count, even if both agree.
     if (source === 'local') {
+      if (this.repeatedControl) {
+        if (!part.startsWith(this.local)) return this.block()
+        this.local = part
+        this.retry = 'restored'
+        return
+      }
       const filter = overlappingFilter(this.local, part)
       const stem = filter ?? overlappingRequest(this.local, part)
       if (stem) {
@@ -209,6 +216,14 @@ export class ChoiceAudio {
         return
       }
       if (source === 'local' && !this.retry && !this.pendingLabel) {
+        const overlap = controlOverlap(this.local,part)
+        if (overlap) {
+          this.cancelEarly()
+          this.repeatedControl = true
+          this.local = overlap.prefix
+          this.retry = overlap.restored ? 'restored' : 'pending'
+          return
+        }
         const start = changedSpelling(this.local, part)
         if (start !== undefined) {
           // A second change, local revision or search dispute remains
@@ -278,6 +293,7 @@ export class ChoiceAudio {
 
   private matchesDevice(preview: string) {
     return !this.blocked && !this.pendingLabel && this.retry !== 'pending' && !!this.local && preview.startsWith(this.local) &&
+      (!this.repeatedControl || preview === this.local) &&
       (this.spellingStart === undefined || restoredSpelling(this.local, this.spellingStart, preview))
   }
 
@@ -303,6 +319,15 @@ export class ChoiceAudio {
     const other = await pending
     if (!other || early?.abort.signal.aborted || !this.matchesDevice(preview) || signal.aborted) return false
     const literal = words(other) === expected
+    if (this.repeatedControl) {
+      // Never use visibility, a short partial or a synonym here. A
+      // hosted final, cancellation or contradiction ends this wait.
+      if (!literal || !(fixedChoice(final) || fixedNavigation(final) || fixedCategory(final) ||
+          fixedTaskFilters(final) || fixedSidebars(final))) return false
+      while (this.matchesDevice(preview) && !signal.aborted && preview.startsWith(this.remote) &&
+          this.remote !== preview) await this.waitForPrefix(signal)
+      return this.matchesDevice(preview) && !signal.aborted && this.remote === preview
+    }
     if (!literal && !matchingReset(final, other, this.remote)) return false
     if (this.remote.length < 2) await this.waitForPrefix(signal)
     if (!this.matchesDevice(preview) || early?.abort.signal.aborted || signal.aborted || this.remote.length < 2) return false

@@ -139,6 +139,65 @@ it('can recover one exact-sounding public name in the last device syllables only
   }
 })
 
+it('requires a restored device preview and complete hosted preview after one repeated control syllable', async () => {
+  const request = '帮我切到插件中心'
+  for (const [partials, hosted, result, accept] of [
+    [['帮我', '帮我我切', '帮我切到', request], request, request, true],
+    [['帮我切到插', '帮我切切到插件', request], request, request, true],
+    [['帮我切到插', '帮我切切到插件'], request, request, false],
+    [['帮我我切', '帮我切到'], request, request, false],
+    [['帮我我切', request], '帮我切到笔记', request, false],
+    [['帮我我切', request], request, '帮我切到技能', false],
+    [['帮我我切别', request], request, request, false],
+    [['帮我切到笔记', '帮我我切到插件中心', request], request, request, false],
+    [['帮我我切', '帮我切到', '帮我切切到插件', request], request, request, false],
+    [['帮我我切', request, request + '等等', request], request, request, false],
+  ] as const) {
+    const turn = new ChoiceAudio()
+    turn.push(Buffer.alloc(8400), 8400)
+    for (const part of partials) turn.observe('local', part)
+    turn.observe('remote', hosted)
+    const reader = {ready:true, prepare:vi.fn(), dispose:vi.fn(), decode:vi.fn(async()=>result)}
+    expect(await turn.confirm(reader, request, request, live, () => true), partials.join('/')).toBe(accept)
+  }
+})
+
+it('keeps both whole readings unchanged and lets cancellation or new evidence end a pending overlap', async () => {
+  for (const event of ['abort','restore','retract','suffix']) {
+    const turn = new ChoiceAudio()
+    const stop = new AbortController()
+    const full = '请调出研究看板'
+    const reader = {ready:true, prepare:vi.fn(), dispose:vi.fn(), decode:vi.fn(async()=>full)}
+    turn.push(Buffer.alloc(8400), 8400)
+    turn.observe('local','请调调出')
+    turn.observe('local',full)
+    turn.observe('remote','请调出')
+    let done = false
+    const pending = turn.confirm(reader,full,full,stop.signal).then(ok=>{ done=true; return ok })
+    await new Promise(resolve=>setImmediate(resolve))
+    expect(done).toBe(false)
+    turn.observe('remote','请调出研究')
+    if (event === 'abort') stop.abort()
+    if (event === 'restore') turn.observe('remote',full)
+    if (event === 'retract') turn.observe('remote','请调出')
+    if (event === 'suffix') turn.observe('remote',full+'先别')
+    expect(await pending, event).toBe(event==='restore')
+  }
+})
+
+it('never extends control overlap to editable values, modifiers, corrections or a changed action', async () => {
+  for (const full of ['替我搜索年度总结','替我把工作量改成五','替我打开聊天不对打开笔记',
+    '替我把左上卡片改成概览','替我点击应用以后不要动','替我把搜索关键词清掉']) {
+    const turn = new ChoiceAudio()
+    turn.push(Buffer.alloc(9600),9600)
+    turn.observe('local','替我我')
+    turn.observe('local',full)
+    turn.observe('remote',full)
+    const reader = {ready:true,prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>full)}
+    expect(await turn.confirm(reader,full,full,live),full).toBe(false)
+  }
+})
+
 it('only a subsequent literal device preview releases a merged status change',async()=>{
   const stem='别选已暂停'
   const final=stem+'选已完成标签'

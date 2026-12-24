@@ -46,6 +46,30 @@ export function devicePreview(text: string) {
     .replace(/((?:不要|别)(?:点|选)[\p{Script=Han}a-zA-Z]{2,5}我要)我$/u,'$1')
 }
 
+// One repeated syllable inside a closed control word can overlap a
+// preview, in either direction. Keep the *whole* suffix. Only a later
+// clean preview and three complete readings may release this constraint.
+// 选中中 belongs to overlappingRevision below. An ambiguous 已 must
+// never count as a restored public target.
+const repeatedControl = new Map<string, string>()
+for (const word of ['帮我','替我','给我','带我','点击','点按','选择','切换','切去',
+  '切到','打开','调出','进入','前往','那个','这个','一下']) {
+  repeatedControl.set(word.charAt(0) + word, word)
+  repeatedControl.set(word + word.charAt(1), word)
+  repeatedControl.set(word + word, word)
+}
+const repeatPattern = new RegExp([...repeatedControl.keys()].sort((a,b)=>b.length-a.length).join('|'),'u')
+function withoutRepeat(prefix: string) {
+  return prefix.replace(repeatPattern, part => repeatedControl.get(part)!)
+}
+export function controlOverlap(previous: string, next: string) {
+  if (!previous || previous.length > 64 || next.length > 64) return
+  const old = withoutRepeat(previous)
+  const fresh = withoutRepeat(next)
+  if (old !== previous && fresh === next && next.startsWith(old)) return { prefix: next, restored: true }
+  if (fresh !== next && old === previous && fresh.startsWith(previous)) return { prefix: fresh, restored: false }
+}
+
 // The device may issue 点一下 → 点一 → 点一下一 or echo the start
 // of a verb before revealing a target. Only hold an anchored request
 // prefix, never shorten existing evidence or modify a final.
