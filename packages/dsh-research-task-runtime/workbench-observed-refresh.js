@@ -7,6 +7,7 @@ import {includesRequestCredentials} from './component-request-credentials.js'
 import {materializeEcbCrossRate,observedEcbCrossRate} from './observed-ecb-cross-rate.js'
 import {krakenComparison} from './workbench-crypto-comparison.js'
 import {matchObservedContent,materializeObservedContent} from './observed-content-refresh.js'
+import {fixedPeriod,panelTimeScope,scopeText as textOf} from './workbench-refresh-scope.js'
 
 // Intervals represent a source check, never a promise about publication time.
 const rollingPublicSources=new Map([
@@ -15,9 +16,6 @@ const rollingPublicSources=new Map([
  ['github-repo',60],['npm-downloads',1440],['sina-news',15],['eastmoney-news',15],['gdelt-news',15],['eastmoney-announcements',60],
 ])
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value)
-const fixedPeriod=/(?:^|[^\d])(?:19|20)\d{2}(?:[-/.年]\d{1,2}|年|[Q季][1-4]|\d{4}(?!\d))|(?:固定|指定)(?:的)?(?:日期|区间|窗口|时点)|回测|复盘|历史快照|历史报告|(?:年报|季报|财务报告|研报|研究报告)(?!更新|监控)|\b(?:backtest|as of \d|historical snapshot|fixed (?:date|period))\b/iu
-const staticOnly=/(?:只|仅)(?:要|用|需|使用|保留|显示|提供)?(?:一份|本次)?(?:静态|快照|已取得的资料|附件)|(?:禁止|不要|不许|不得|无需|不用)联网|(?:不|不要|无需|禁止|不用|不需要)(?:建立|启用)?(?:刷新绑定|刷新|更新)|\b(?:static only|snapshot only|offline only|do not refresh)\b/iu
-const textOf=value=>typeof value==='string'?value.replace(/```[\s\S]*?```/gu,'').replace(/^\s*>.*$/gmu,''):''
 const sourceDay=response=>[response?.dataTime,response?.asOf].find(value=>typeof value==='string'&&value.trim())??'来源未提供数据时点'
 
 // A date-bound query stays date-bound even if its result happens to contain
@@ -56,7 +54,7 @@ function sourceChoiceMatches(text,entry){
  })
 }
 export function replayableParentRecords(records,tools,original,panel){
- if(!original||[original,panel].some(text=>fixedPeriod.test(textOf(text))||staticOnly.test(textOf(text))))return []
+ if(panelTimeScope(original,panel)==='fixed')return []
  return observedWorkbenchSourceEntries(records).filter(entry=>canReplay(entry,tools)&&sourceChoiceMatches(original,entry))
   .map(({tool,args,response})=>({tool,args,response}))
 }
@@ -128,8 +126,9 @@ export function prepareObservedWorkbenchRefresh(panel,{observed,sourceView,datas
  const artifact=panel.artifact
  if(!artifact||!observed?.length||!originalRequest||!['table','chart','view'].includes(artifact.type))return
  const original=textOf(originalRequest),local=textOf(panel.title+'\n'+panel.prompt)
- if(fixedPeriod.test(original)||fixedPeriod.test(local)||staticOnly.test(original)||staticOnly.test(local))return
- const tracking=/(?:实时|监[控测]|跟踪|追踪|滚动|最新|当前|刷新|更新|行情|净值走势|趋势|\b(?:live|monitor|tracking|current|latest|refresh)\b)/iu.test(original+'\n'+local)
+ const timeScope=panelTimeScope(original,local)
+ if(timeScope==='fixed')return
+ const tracking=timeScope==='tracking'||/(?:实时|监[控测]|跟踪|追踪|滚动|最新|当前|刷新|更新|行情|净值走势|趋势|\b(?:live|monitor|tracking|current|latest|refresh)\b)/iu.test(original+'\n'+local)
  const entries=observedWorkbenchSourceEntries(observed).filter(entry=>canReplay(entry,tools)&&(entry.tool==='public_data_query'||tracking))
  if(!entries.length)return
  datasetReference??=exactSharedSource(datasets?.find(dataset=>dataset.id===panel.view?.dataset),entries)

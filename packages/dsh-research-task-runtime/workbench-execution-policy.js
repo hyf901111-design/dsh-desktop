@@ -15,6 +15,7 @@ import { LIVE_WORKBENCH_PRESETS } from './live-workbench-presets.js'
 import {MAX_PROTOTYPE_WINDOWS,planningPrototypeEvidence,prototypeEvidenceCall,prototypeEvidenceSchema,prototypeEvidenceProgress,prototypeEvidenceGuidance,prototypeEvidenceRequestCurrent,workbenchPlanningSession} from './workbench-prototype-evidence.js'
 import { DOCUMENT_WORKBENCH_PLANNING, workbenchDocumentInputs, workbenchDocumentScope, workbenchDocumentPrompt } from './workbench-document-evidence.js'
 import {componentBindingRequested} from './component-source-binding.js'
+import {panelTimeScope} from './workbench-refresh-scope.js'
 import {compactBusinessEvidence} from './component-source-projection.js'
 import { OBSERVED_SOURCE_GUIDANCE, OBSERVED_SOURCES_TOOL, observedSourceViews } from './workbench-source-views.js'
 import { fundComparisonCount, fundComparisonReader, observedFundComparison } from './workbench-fund-comparison.js'
@@ -55,11 +56,14 @@ export function workbenchNeedsInlineBinding(args, text = '') {
   const disallowsRefresh = value => String(value).split(/[。；;，,\n]/u).some(clause =>
     fixed.test(clause) && /快照|静态|(?:自动|定时|持续)(?:刷新|更新)/u.test(clause))
   const requested = componentBindingRequested(text)
-  if (!requested && disallowsRefresh(text)) return false
   return args.panels.some(panel => {
     if (!panel || panel.library || panel.publicData || ['financial-widget','calendar-tool'].includes(panel.artifact?.type)) return false
     const inline = panel.content != null || panel.sourceView != null || panel.view != null || panel.artifact != null
-    return inline && !disallowsRefresh(panel.prompt) && (requested || componentBindingRequested(panel.prompt))
+    const scope=text?panelTimeScope(text,[panel.title,panel.prompt].filter(Boolean).join('\n')):'unspecified'
+    const hasRecords=panel.content?.rows || panel.content?.metrics || panel.sourceView || panel.view ||
+      ['chart','market','table','kpi','news'].includes(panel.artifact?.type)
+    return inline && scope!=='fixed' && !disallowsRefresh(panel.prompt) &&
+      (scope==='tracking' && hasRecords || requested || componentBindingRequested(panel.prompt))
   })
 }
 
