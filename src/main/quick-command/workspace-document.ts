@@ -17,6 +17,7 @@ import {verifyFormatting} from '../presentation/voice-format'
 import { checkFields, checkedPages } from './inspect-presentation'
 import { IncompleteSlide, templateRequirements, orderedThemes, missingThemes, requestedSlideCount, compileTemplateSlide, presentationTemplate, singleFieldPlan, templateGuide, addressablePage, bindPresentationFields, fieldGuide, requestedSlides, styleAnswer, literalAnswer, slideQuery } from './workspace-presentation'
 import { matchesLabel } from './table-filter'
+import { abbreviatedRecords } from './table-agreement'
 import { checkFormulaReferences } from './formula-references'
 import { address, parseRange, rangeAddress, safeFormula, type Range } from '../../shared/spreadsheet/workbook'
 import { capabilityArgumentIssue } from '../../../packages/dsh-research-task-runtime/client-capabilities.js'
@@ -146,6 +147,7 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
           : (scope.readSet?.seriesBy ?? chart?.seriesBy)
       // A list of record labels can outvote a single shared header in
       // either orientation. Only the measure slots describe that axis.
+      const repeated=abbreviatedRecords(scope.tableRequest)||abbreviatedRecords(scope.tableWitness)
       const metricNames = (typed: WorkScope['tableRequest']) =>
         typed?.kind === 'cellStyle'
           ? typed.conditions.map(c=>c.field).join(' ')
@@ -153,7 +155,7 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
           ? [...typed.measures,...(typed.selection.by==='predicate'?typed.selection.conditions.map(c=>c.field):[]),
               ...(typed.selection.by==='predicate'&&typed.selection.filter?.by==='mean'?[typed.selection.filter.field]:[])].join(' ')
           : typed?.kind === 'numbers'
-            ? typed.changes.map((c) => {
+            ? (repeated ? typed.changes.slice(0,1) : typed.changes).map((c) => {
                 const key = numericAddress(c.target)?.[1] ?? c.target.split('的').at(-1)!
                 const u = typed.unit
                 return u ? [key,key+'（'+u+'）',key+'('+u+')',key+'/'+u].join(' ') : key

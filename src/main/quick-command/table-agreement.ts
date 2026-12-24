@@ -183,11 +183,59 @@ function joinedCell(input: Extract<TableRequest,{kind:'numbers'}>, names: Names)
   return {...input,changes:[{...change,target:row+'的'+field}]}
 }
 
+export function abbreviatedRecords(request?:TableRequest) {
+  return request?.kind==='numbers'&&request.changes.slice(1).some(c=>c.target.endsWith('的'))
+}
+
+// “甲站的客流量改成 …，乙站的改成 …” repeats the measure,
+// not the record. A trailing 的 must survive for every abbreviation
+// in at least one reading. A bare name alone can be a second column.
+type NumericRequest = Extract<TableRequest,{kind:'numbers'}>
+function sharedMeasure(first:NumericRequest,second:NumericRequest,names?:Names): NumericRequest | undefined {
+  if(first.changes.length<2||first.changes.length!==second.changes.length||
+     [first,second].some(q=>Object.keys(q).some(k=>k!=='kind'&&k!=='changes')||
+       q.changes.some(c=>c.op!=='set'||c.limit||c.possibleSuffix)))return
+  const head=first.changes[0]!
+  if(!isDeepStrictEqual(head,second.changes[0]))return
+  const target=/^([^的]{2,30})的([^的]{2,30})$/u.exec(head.target)
+  if(!target)return
+  const subject=target[1]!,measure=target[2]!
+  const row=subject.replace(/[这那](?:一|1)?(?:项|条记录)(?:里|中)?$/u,'')
+  const records=[row]
+  for(let i=1;i<first.changes.length;i++){
+    const a=first.changes[i]!,b=second.changes[i]!
+    const reference=a.target.replace(/的$/u,'')
+    if(a.amount!==b.amount||reference!==b.target.replace(/的$/u,'')||
+       !(a.target.endsWith('的')||b.target.endsWith('的')))return
+    records.push(reference)
+  }
+  if(new Set(records).size!==records.length||
+     records.some(s=>!/^\p{Script=Han}{2,20}$/u.test(s)||/[的哪这那谁或第]|其他|另外|其余|剩下|全部|所有|合计|总计/u.test(s)))return
+  if(!names)return first
+  // The sheet, in either orientation, must have a single literal cell
+  // per request. Do not erase a possible longer name or turn a different
+  // measure (including a text header) into an abbreviated record.
+  const labels=[...names.records,...names.measures,names.category??'']
+  if(labels.length>512||names.measures.filter(n=>n===measure).length!==1||
+     names.records.includes(measure)||(subject!==row&&labels.includes(subject)))return
+  for(const record of records){
+    const sound=recordKey(record)
+    if(names.records.filter(n=>n===record).length!==1||names.measures.includes(record)||
+       names.category===record||labels.includes(record+'的')||labels.includes(record+'的'+measure)||
+       (sound&&labels.some(n=>n!==record&&n.length===record.length&&recordKey(n)===sound)))return
+  }
+  return {kind:'numbers',changes:first.changes.map((c,i)=>({...c,target:records[i]+'的'+measure}))}
+}
+
 // Before the lease, parse both readings into matching slots. Only the live
 // matrix can settle a name. Keep record evidence literal. For a measurement
 // require a unique pronunciation and, for writes, a literal witness or a
 // tonal match with a shared stem in addition to a literal record name.
 export function alignTableNames(first: TableRequest, second: TableRequest, names?: Names): TableRequest | undefined {
+  if(abbreviatedRecords(first)||abbreviatedRecords(second)){
+    if(first.kind!=='numbers'||second.kind!=='numbers')return
+    return sharedMeasure(first,second,names)
+  }
   if ((first.kind==='numbers' && first.observed) || (second.kind==='numbers' && second.observed)) {
     if (first.kind!=='numbers' || second.kind!=='numbers' || !first.observed || !second.observed ||
         (!first.observed.pause && !second.observed.pause) || !isDeepStrictEqual(first.changes,second.changes) ||

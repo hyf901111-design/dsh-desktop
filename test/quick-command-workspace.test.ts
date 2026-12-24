@@ -3946,6 +3946,40 @@ it.each([false, true])(
     expect(f.model).not.toHaveBeenCalled()
   },
 )
+it.each([false,true])('reuses a measure across explicitly abbreviated records only after checking both names, transpose %s',async transpose=>{
+  const rows=[
+    ['门店','库存','访问量'],['东湖',32,120],['新港',63,205],['金桥',36,92],
+  ]
+  const f=spokenMatrix(rows,transpose)
+  const first='把东湖这一项的访问量改成161，新港的改成96。'
+  const peer='把东湖这一项的访问量改成161新港改成96'
+  await f.say(first,peer)
+  expect(await f.say('东湖的访问量是多少')).toContain('161')
+  expect(await f.say('新港的访问量是多少')).toContain('96')
+  expect(await f.say('东湖的库存是多少')).toContain('32')
+  await f.say('把金桥的库存设为18东湖的设为8新港设为20','把金桥的库存设为18，东湖的设为8，新港的设为20。')
+  expect(await f.say('新港的库存是多少')).toContain('20')
+  expect(await f.say('金桥的库存是多少')).toContain('18')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const other of [peer+'吗',peer+'等一下',peer.replace('161','160'),peer.replace('96','69'),peer.replace('访问量','库存'),
+    peer.replace('新港','金桥'),peer.replace('新港','新港的库存'),peer.replace('新港改成','新港加上')]){
+    const g=spokenMatrix(rows,transpose)
+    const before=g.snapshot()
+    await expect(g.say(first,other),other).rejects.toThrow()
+    expect(g.snapshot()).toEqual(before)
+  }
+  for(const grid of [
+    [...rows,['东湖这一项',34,89]],[...rows,['新港的',52,10]],[...rows,['新港',52,10]],rows.slice(0,2),
+    rows.map((r,i)=>[...r,i?30:'新港']),rows.map((r,i)=>[...r,i?30:'新港的']),
+    rows.map((r,i)=>[...r,i?30:'新港的访问量']),rows.map((r,i)=>[...r,i?30:'新岗']),
+  ]){
+    const g=spokenMatrix(grid,transpose)
+    const before=g.snapshot()
+    await expect(g.say(first,peer)).rejects.toThrow()
+    expect(g.snapshot()).toEqual(before)
+  }
+})
+
 it('stops on exact-name collisions, conflicting units, other operands and incomplete group references', async () => {
   const f = spokenMatrix(
     [
