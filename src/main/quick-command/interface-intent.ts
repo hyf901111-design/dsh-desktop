@@ -115,6 +115,9 @@ function describedLookup(text: string) {
 }
 
 export function interfaceVeto(raw:string){
+  if (/(?:这样|这么|那样)(?:说|讲|表达|描述|下指令)(?:对吗|对不对|行吗|可以吗|准确吗|合适吗)[啊呀呢]?[。.!！?？]*$/u.test(compact(raw))
+      && /[左右](?:侧边?|边).{0,14}(?:栏|面板)/u.test(raw)
+      && !/输入(?!框)|填写|搜索|检索|键入|粘贴/u.test(raw)) return true
   if (describedLookup(compact(raw))) return true
   // A scoped reset must not absorb a second request to remove records.
   if (/(?:把|将)(?:这些|所有|当前的?|那些|全部)?(?:任务|插件|文件|条目|记录)(?:也|都|全|一并|顺便|给我){0,3}(?:清[空除掉理了]|删[除掉了])/u.test(compact(raw))) return true
@@ -270,7 +273,10 @@ function localPlan(text:string,view:InterfaceSnapshot):InterfacePlan {
   // accounted for every subject. Don't let a panel in a mixed utterance
   // eclipse an unmatched file, external window or second action.
   if(panel && (opening || hiding) &&
-     /还有|以及|一并|一起|同时|顺便|并且|另[外一]|或者|文档|幻灯片|表格|[、和跟与]|接着|然后|全都/u.test(targetBody))
+     (/还有|以及|一并|一起|同时|顺便|并且|另[外一]|或者|文档|幻灯片|表格|[、和跟与]|接着|然后|全都/u.test(targetBody) ||
+      /(?:展开|打开|显示|关闭|收起|折叠|隐藏|关掉|收好|合上)(?:来|一?下|吧|呗|哦|哈)?[，,。]?(?:再|也|还)/u.test(targetBody) ||
+      (targetBody.match(/(?:打开|展开|显示|关闭|收起|折叠|隐藏|关掉|收好|合上)(?!的|了的|状态|着|过)/gu)?.length??0)>1 ||
+      (targetBody.match(/[左右](?:侧边?|边)栏/gu)?.length??0)>1))
     throw Error('没确认所有操作对象，请逐个说明要调整的面板')
   if(preserve&&(!panel||({left:left,right:right,bottom:bottom}[panel]).test(preserve[1]!)))
     throw Error('没确认需要保留的面板，已保持界面不变')

@@ -93,6 +93,16 @@ it('distinguishes talking about a command from an imperative, a lookup or a lite
   }
 })
 
+it('limits the 小助手 address to an exhaustive client panel change',()=>{
+  const raw='小助手，请你把右边的栏和左边的栏一起收起'
+  expect(withoutAddress(raw,true)).toBe(raw.slice(4))
+  for(const text of [raw.replace('小助手','小郑'),raw.replace('左边的栏','图片'),raw+'，然后发给我',
+    '小助手，帮我打开文档','找标题叫小助手的记录','小助手，帮我把右边栏收起吗？']){
+     expect(withoutAddress(text,true),text).toBe(text)
+  }
+  expect(withoutAddress(raw,false)).toBe(raw)
+})
+
 it('brakes the entire command on a trailing first-person quotation without stripping the search text',()=>{
   const action='把右边栏展开，然后左侧栏马上收起'
   for(const tail of ['，我在念原话','我刚才在读原文而已','我是在照着读一句台词','我只是在念，例句','我正在引用原话。']){

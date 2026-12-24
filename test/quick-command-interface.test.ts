@@ -3374,6 +3374,10 @@ it('applies urgency to both named sidebars only when both instructions are compl
     ['快点将左右两侧的面板都打开','left',true,true],
     ['现在把左侧栏与右侧栏一并收起来吧','left',false,false],
     ['劳驾，替我把左右两侧的侧边栏都展开','left',true,true],
+    ['嘿，快把左边栏展开，右边栏给我收起来。','left',true,false],
+    ['请搭档帮我把左边和右边的边栏都收起来呗。','left',false,false],
+    ['小助手，帮我将右边跟左侧的面板一并打开','right',true,true],
+    ['哎，麻烦你把左侧与右侧栏一起收起一下','left',false,false],
   ] as const) {
     expect(fixedSidebars(text),text).toBe(true)
     expect(interfacePlan(text,snapshot()).steps,text).toEqual([
@@ -3386,6 +3390,21 @@ it('applies urgency to both named sidebars only when both instructions are compl
     '赶紧把左侧栏和底部面板都收起来','你快把左侧栏的文字和右侧栏都展开','有人说'+phrase,'如果'+phrase,
     '先别'+phrase,phrase+'了吗',phrase+'？',phrase+'又收起来了',phrase+'然后发送',phrase+'到屏幕外',
     phrase+'，不对',phrase+'，我在念原话'])expect(fixedSidebars(text),text).toBe(false)
+})
+
+it('rejects incomplete panel clauses, conflicting edges and a discussion about wording',()=>{
+  const both='请搭档给我把右侧和左边的栏都收起来呗'
+  expect(pairedPanel(both,both.replace('搭档','大胆'))).toBe(both)
+  for(const other of ['收集','展开','不要收起']){
+    expect(pairedPanel(both,both.replace('搭档','大胆').replace('收起来',other))).toBeUndefined()
+  }
+  for(const t of ['请把左边和右边的侧边栏收起来','左边跟左边的栏都展开','左边和右边的标题都展开',
+    '把右边与左边的栏一起取消','小刘帮我把右边与左边的栏一起展开','同事说'+both,both+'以后再执行'])
+    expect(fixedSidebars(t),t).toBe(false)
+  for(const t of ['把右侧栏展开再打开机票','赶紧将左侧栏打开，订单给我展开','马上把左边栏打开，左侧栏给我打开哈。'])
+    expect(()=>interfacePlan(t,snapshot()),t).toThrow()
+  expect(interfaceVeto(both+'，这样说对吗')).toBe(true)
+  expect(interfaceVeto('搜索'+both+'，这样说对吗')).toBe(false)
 })
 
 it('requires two matching, fully parsed panel commands and preflights every target', async () => {
