@@ -123,15 +123,23 @@ function stableMeasure(name: string, left: string, right: string, anchored: bool
 // 栏 can qualify either member of a named pair. It supplies no physical
 // direction and cannot select a range. Require the entire same assignment
 // twice, and retain literal labels (including text headers) as competitors.
-const itemMarker = /[这那](?:一|1)?栏$/u
+const recordMarker = /[这那](?:(?:一|1)?栏|边)$/u
+const metricMarker = /(?:[这那](?:一|1)?栏|赶紧|马上|立刻|尽快|赶快)$/u
+function markedIntersection(target: string) {
+  const [record = '', field] = target.split('的')
+  return !!field && (recordMarker.test(record) || metricMarker.test(field))
+}
 function namedItem(input: Extract<TableRequest, { kind: 'numbers' }>, names: Names) {
   const change = input.changes[0]!
   const [subject, metric, extra] = change.target.split('的')
-  if (!subject || !metric || extra !== undefined || itemMarker.test(subject) === itemMarker.test(metric)) return
+  if (!subject || !metric || extra !== undefined) return
+  // 那边 can qualify a record while 赶紧 modifies the following
+  // verb. Two competing address qualifiers still cannot select a cell.
+  if (recordMarker.test(subject) && /[这那](?:一|1)?栏$/u.test(metric)) return
   const labels = [...names.records, ...names.measures]
   if (labels.length > 512) return
-  const resolve = (name: string, axis: string[]) => {
-    const short = name.replace(itemMarker, '')
+  const resolve = (name: string, axis: string[], marker: RegExp) => {
+    const short = name.replace(marker, '')
     const literal = axis.includes(name) && !labels.includes(short) ? name : short
     if (literal.length < 2 || !axis.includes(literal)) return
     const sound = recordKey(literal)
@@ -142,8 +150,8 @@ function namedItem(input: Extract<TableRequest, { kind: 'numbers' }>, names: Nam
     )) return
     return literal
   }
-  const row = resolve(contextualRecord(subject), names.records)
-  const field = resolve(metric, names.measures)
+  const row = resolve(contextualRecord(subject), names.records, recordMarker)
+  const field = resolve(metric, names.measures, metric.endsWith('直接') ? /直接$/u : metricMarker)
   if (row && field) return { ...input, changes: [{ ...change, target: row + '的' + field }] }
 }
 
@@ -208,9 +216,9 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
   // the same edit. The sheet resolver checks both axes and longer labels.
   if ((first.kind === 'numbers' && first.locator) || (second.kind === 'numbers' && second.locator))
     return isDeepStrictEqual(first,second) ? first : undefined
-  if (first.kind === 'numbers' && first.changes.length === 1 &&
-      first.changes[0]!.target.split('的').some(part => itemMarker.test(part))) {
-    if (!isDeepStrictEqual(first, second)) return
+  if ([first,second].some(q => q.kind === 'numbers' && q.changes.length === 1 &&
+      markedIntersection(q.changes[0]!.target))) {
+    if (first.kind !== 'numbers' || !isDeepStrictEqual(first, second)) return
     return names ? namedItem(first, names) : first
   }
   // A longer row plus a short literal heading can address a different

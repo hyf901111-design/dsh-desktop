@@ -3978,6 +3978,42 @@ it.each([false,true])('resolves a spoken 栏 only at one exact named intersectio
     expect(collision.snapshot()).toEqual(before)
   }
 })
+it.each([false,true])('binds a place suffix and urgency to just one confirmed cell, rotated %s',async rotated=>{
+  const rows=[['站点','访问量','客流量'],['南岭',52,14],['港湾',17,9]]
+  const f=spokenMatrix(rows,rotated)
+  const text='帮我把港湾那边的访问量赶紧改成一百一十七吧。'
+  const local='帮我把港湾那边的访问量赶紧改成117吧'
+  await f.say(text,local)
+  expect(await f.say('港湾的访问量是多少')).toContain('117')
+  await f.say('把南岭这边的客流量改为236')
+  expect(await f.say('南岭的客流量是多少')).toContain('236')
+  await f.say('请把港湾的客流量马上设为84')
+  expect(await f.say('港湾的客流量是多少')).toContain('84')
+  await f.say('把南岭那边的访问量直接改成155')
+  expect(await f.say('南岭的访问量是多少')).toContain('155')
+  expect(f.model).not.toHaveBeenCalled()
+  const before=f.snapshot()
+  for(const other of [local.replace('那边',''),local.replace('那边','这边'),local.replace('赶紧',''),
+    local.replace('赶紧','等下'),local.replace('访问量','客流量'),local.replace('117','17'),
+    local.replace('港湾','港弯'),local+'先别动',local.replace('把','问把'),local.replace('改成','加')]){
+    await expect(f.say(text,other),other).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  for(const name of ['港湾那边','港湾','港弯','访问量']){
+    const g=spokenMatrix([...rows,[name,27,18]],rotated)
+    const original=g.snapshot()
+    await expect(g.say(text,local),name).rejects.toThrow()
+    expect(g.snapshot()).toEqual(original)
+  }
+  for(const header of ['访问量赶紧','那边的访问量','港湾','访问量','港湾那边']){
+    const g=spokenMatrix(rows.map((line,i)=>[...line,i?'旧':header]),rotated)
+    const original=g.snapshot()
+    await expect(g.say(text,local),header).rejects.toThrow()
+    expect(g.snapshot()).toEqual(original)
+  }
+  const long=spokenMatrix([['站点','访问量'],['新城那边',32],['港湾',18]],rotated)
+  expect(await long.say('把新城那边的访问量改成193')).toContain('193')
+})
 it.each([false,true])('checks a spoken record locator and a direct delta against both rows and headings, rotated %s',async rotated=>{
   const f=spokenMatrix([['站点','访问量','客流量'],['南岭',52,14],['港湾',17,9]],rotated)
   await f.say('把南岭那条记录里客流量的数值改成425。','把南岭那条记录里的客流量改成四百二十五')
