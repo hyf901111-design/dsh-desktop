@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import spec from './siren-model.json'
+import zipformer from './siren-zipformer.json'
 import { fork, type ChildProcess } from 'node:child_process'
 
 export type CommandReader = {
@@ -13,6 +14,12 @@ export type CommandReader = {
 }
 
 export const maxChoiceBytes = 8 * 16000 * 2
+const cache = join(homedir(), 'Library', 'Caches', 'com.evanarts.sherlock', 'siren')
+const defaultDirectory = join(cache, spec.folder)
+
+function installed(root: string | undefined, files: object): root is string {
+  return !!root && Object.keys(files).every(name => existsSync(join(root, name)))
+}
 
 // One private process per active Siren microphone. No recorder, polling,
 // network, disk writes or request queue. The hosted stream stays in flight
@@ -22,33 +29,35 @@ export class SirenReader implements CommandReader {
   private disposed = false
   private consecutiveFailures = 0
   private retryAt = 0
-  private loaded = false
+  private loaded?: 'sensevoice' | 'x-asr'
   private serial = 0
   private loading?: NodeJS.Timeout
   private job?: { id: number; finish: (text?: string) => void }
   constructor(
     private modulePath: string,
     private runtime: string,
-    private directory = join(homedir(), 'Library', 'Caches', 'com.evanarts.sherlock', 'siren', spec.folder),
+    private directory = defaultDirectory,
+    private alternate = directory === defaultDirectory ? join(cache, zipformer.folder) : undefined,
   ) {}
+  get model() {
+    return this.loaded
+  }
   get loadingModel() {
     return !!this.child?.connected && !this.loaded
   }
   get ready() {
-    return !!this.child?.connected && this.loaded && !this.job
+    return !!this.child?.connected && !!this.loaded && !this.job
   }
   prepare() {
     if (this.disposed || this.child || performance.now() < this.retryAt) return
-    if (
-      ![this.runtime, this.modulePath, ...Object.keys(spec.files).map((name) => join(this.directory, name))].every(
-        existsSync,
-      )
-    ) {
+    const extra = installed(this.alternate, zipformer.files) ? [this.alternate] : []
+    if (!existsSync(this.runtime) || !existsSync(this.modulePath) ||
+        (!extra.length && !installed(this.directory, spec.files))) {
       this.retryAt = performance.now() + 30_000
       return
     }
     try {
-      const child = (this.child = fork(this.modulePath, [this.directory], {
+      const child = (this.child = fork(this.modulePath, [this.directory, ...extra], {
         execPath: this.runtime,
         execArgv: [],
         serialization: 'json',
@@ -62,9 +71,9 @@ export class SirenReader implements CommandReader {
       child.once('disconnect', failed)
       child.on('message', (response: unknown) => {
         if (child !== this.child) return
-        if (response === 'ready') {
+        if (response === 'ready' || response === 'ready-x-asr') {
           clearTimeout(this.loading)
-          this.loaded = true
+          this.loaded = response === 'ready' ? 'sensevoice' : 'x-asr'
         } else if (
           this.job &&
           response &&
@@ -133,7 +142,7 @@ export class SirenReader implements CommandReader {
   private retire() {
     const child = this.child
     this.child = undefined
-    this.loaded = false
+    this.loaded = undefined
     clearTimeout(this.loading)
     this.job?.finish()
     this.job = undefined

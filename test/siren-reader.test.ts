@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { senseFeatures, zipformerFeatures } from '../src/main/state/mandarin-fbank'
 import { maxChoiceBytes, SirenReader } from '../src/main/state/siren-reader'
+import zipformer from '../src/main/state/siren-zipformer.json'
 import { fixedChoice, fixedNavigation, fixedTaskFilters } from '../src/main/quick-command/choice-confirmation'
 import { ChoiceAudio } from '../src/main/state/choice-audio'
 import { fixedSearchReset } from '../src/main/quick-command/interface-form'
@@ -546,6 +547,7 @@ describe('Siren isolated reader', () => {
     `)
     reader.prepare()
     await vi.waitFor(() => expect(reader.ready).toBe(true))
+    expect(reader.model).toBe('sensevoice')
     for (const n of [0, 6300, 8301, maxChoiceBytes + 2])
       expect(await reader.decode(Buffer.alloc(n), live)).toBeUndefined()
     expect(await reader.decode(Buffer.alloc(8000), AbortSignal.abort())).toBeUndefined()
@@ -556,6 +558,32 @@ describe('Siren isolated reader', () => {
     expect(await reader.decode(audio, live)).toBe('8000,7,80')
     reader.dispose()
     expect(reader.ready).toBe(false)
+    expect(reader.model).toBeUndefined()
+  })
+  it('checks all transducer pieces before forking and accepts a standalone verified reader', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'siren-standalone-'))
+    folders.push(dir)
+    const entry = join(dir, 'entry.cjs')
+    writeFileSync(entry, `
+      process.on('message', ({id})=>process.send({id,words:'test'}))
+      if (require('node:fs').realpathSync(process.argv[3]) === __dirname) process.send('ready-x-asr')
+    `)
+    const reader = new SirenReader(entry, process.execPath, join(dir, 'absent'), dir)
+    readers.push(reader)
+    const files = Object.keys(zipformer.files)
+    for (const name of files.slice(0,-1)) writeFileSync(join(dir,name),'test')
+    reader.prepare()
+    expect(reader.loadingModel).toBe(false)
+    expect(reader.ready).toBe(false)
+    writeFileSync(join(dir, files.at(-1)!), 'test')
+    const fresh = new SirenReader(entry, process.execPath, join(dir, 'absent'), dir)
+    readers.push(fresh)
+    fresh.prepare()
+    await vi.waitFor(() => expect(fresh.ready).toBe(true))
+    expect(fresh.model).toBe('x-asr')
+    expect(await fresh.decode(Buffer.alloc(8000),live)).toBe('test')
+    fresh.dispose()
+    expect(fresh.model).toBeUndefined()
   })
   it('retires a hung child after abort without letting more audio queue up', async () => {
     const reader = create("process.on('message',()=>{});process.send('ready')")

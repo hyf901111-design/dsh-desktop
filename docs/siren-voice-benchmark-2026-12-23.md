@@ -116,6 +116,20 @@ node scripts/test-research-voice-native.mjs
 
 ## 安装本机可选模型
 
+### 12 月 24 日增加的中英混合复核
+
+支持 [X-ASR](https://github.com/Gilgamesh-J/X-ASR) 的 [sherpa-onnx 离线 INT8 导出](https://k2-fsa.github.io/sherpa/onnx/x-asr/index.html)。从[官方发布包](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03.tar.bz2)解压，压缩包 SHA-256 为 `5d02c36d7b44e886b7c8f0d8e051f8713acab96c264bb6ef9e718be39a6a2224`。从仓库根目录执行以下命令。
+
+```sh
+node scripts/install-siren-reader.mjs --x-asr /path/to/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03
+```
+
+只复制[清单](../src/main/state/siren-zipformer.json)中三份 ONNX 数据和一份词表，共约 167 MiB。存放在 `~/Library/Caches/com.evanarts.sherlock/siren/x-asr-zh-en-2026-06-03/`。安装和加载分别校验四个文件。预先安装的模型随下次监听生效。应用不会下载模型、运行压缩包里的脚本或打包权重。
+
+每次启动只启用一种独立复核模型。优先使用完整的 X-ASR。缺件、摘要错误或初始化失败时，进程可加载已校验的 SenseVoice。两者都不可用时不做本机复核。听完后不再换模型重试。设备转写、已有语音服务、取消和操作范围检查照常生效。要恢复旧模型，停止监听，把上述 X-ASR 版本目录移出缓存，保留 SenseVoice 目录后重新开始监听。
+
+### 原有的 SenseVoice 复核
+
 只在 macOS 上使用。当前测试机已经安装。随应用提供的只有识别代码，模型不进入 Git 或安装包。来源为 [sherpa-onnx 官方导出文件](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09.tar.bz2)，归档的 SHA-256 为 `7305f7905bfcf77fa0b39388a313f3da35c68d971661a65475b56fb2162c8e63`。压缩包内 README 指向 [ASLP-lab/WSYue-ASR](https://huggingface.co/ASLP-lab/WSYue-ASR)。若未来把模型随产品对外分发，需另核实权重授权和分发声明。
 
 手动下载、校验并解压后，从代码库根目录传入包含 `tokens.txt` 和 `model.int8.onnx` 的文件夹。
