@@ -19,7 +19,8 @@ export function marketTableRuntime() {
   const describe=row=>{rows.forEach(item=>item.setAttribute('aria-selected',String(item===row)));readout.textContent=row?cells(row).map((cell,index)=>headers[index].textContent+' '+cell.textContent).join(' · '):'没有匹配的数据'};
   const filter=(reset=true)=>{
     if(reset)page=0;
-    const query=search.value.trim().toLocaleLowerCase(),matched=[...table.querySelectorAll('tbody tr')].filter(row=>row.textContent.toLocaleLowerCase().includes(query));
+    const query=search.value.trim().toLocaleLowerCase(),matched=[...table.querySelectorAll('tbody tr')].filter(row=>!query||
+      row.textContent.toLocaleLowerCase().includes(query)||cells(row).some(c=>c.dataset.shortNumber?.includes(query)));
     const pages=Math.max(1,Math.ceil(matched.length/pageSize));page=Math.max(0,Math.min(pages-1,page));
     const shown=paginated?matched.slice(page*pageSize,(page+1)*pageSize):matched,set=new Set(shown);rows.forEach(row=>row.hidden=!set.has(row));
     count.textContent=matched.length+' / '+rows.length+' 项';

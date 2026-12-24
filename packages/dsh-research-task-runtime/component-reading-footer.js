@@ -133,6 +133,60 @@ export function refineComponentReadingFooter(html){
    parent.append(element)
    return element
   }
+  // Round only genuine numeric cells in the retained typed table. Text in
+  // the original cell stays exact for sorting, search and row inspection.
+  // Leave different values distinguishable or keep the whole column exact.
+  function precision(){
+   const script=document.getElementById('sherlock-template-data')
+   let data
+   try{data=JSON.parse(script?.textContent).data}catch{return}
+   if(data?.variant!=='table'||data.type!=='market'||!Array.isArray(data.rows)||
+      !Array.isArray(data.columns)||data.columns.length!==fields.length)return
+   const records=[...table.querySelectorAll('tbody tr')]
+   if(!records.length||records.length!==data.rows.length||records.length*fields.length>20000)return
+   const changes=[]
+   for(let i=1;i<fields.length;i++){
+    if(/代码|编号|序号|排名|日期|^id$/iu.test(data.columns[i]))continue
+    const cells=records.map((r,j)=>({td:r.cells[i],v:data.rows[j]?.[i]})).filter(c=>Number.isFinite(c.v))
+    if(!cells.length||cells.some(({td,v})=>!td||td.childElementCount||td.textContent!==String(v))||
+        !cells.some(({v})=>/\.\d{6,}$/u.test(String(v))))continue
+    const values=[...new Set(cells.map(c=>c.v))]
+    const start=/汇率|单价|价格|净值|兑/u.test(data.columns[i])?4:2
+    for(let digits=start;digits<=6;digits++){
+     if(values.some(n=>Math.abs(n)>=1e12||n!==0&&Math.abs(n)<10**(-digits)))continue
+     const labels=new Map(values.map(n=>[n,n.toFixed(digits)]))
+     if(new Set(labels.values()).size!==values.length)continue
+     if(!cells.some(({v})=>labels.get(v).length<String(v).length))break
+     for(const {td,v} of cells)changes.push([td,labels.get(v)])
+     break
+    }
+   }
+   if(!changes.length)return
+   for(const [td,short] of changes){
+    const span=document.createElement('span')
+    span.className='table-exact'
+    span.append(...td.childNodes)
+    td.append(span)
+    td.dataset.shortNumber=short
+    td.title='原数 '+td.textContent
+   }
+   const toggle=child(toolbar,'button')
+   toggle.className='table-precision'
+   toggle.type='button'
+   const display=exact=>{
+    table.toggleAttribute('data-table-rounded',!exact)
+    toggle.textContent=exact?'显示约数':'显示原数'
+    toggle.title=exact?'保留不同值的区分，缩短小数':'当前显示约数，点此查看原始精度'
+    for(const [td,short] of changes){
+     if(exact)td.removeAttribute('aria-label')
+     else td.setAttribute('aria-label','约 '+short+'，'+td.title)
+    }
+   }
+   display(false)
+   toggle.addEventListener('click',()=>display(table.hasAttribute('data-table-rounded')))
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',precision,{once:true})
+  else precision()
   const controls=child(toolbar,'span')
   controls.className='table-move'
   controls.hidden=true
@@ -209,6 +263,11 @@ export function refineComponentReadingFooter(html){
  if(market&&data.variant==='table'&&html.includes('class="terminal-table-readout"')){
   const tableStyles=`<style data-table-reader>
    @layer ework-workbench{
+    body .terminal-table-toolbar .table-precision{flex:none!important;min-height:24px!important;padding:2px 5px!important;font-size:12px!important;line-height:18px!important;color:var(--sherlock-control-primary)!important;background:transparent!important;border:0!important;white-space:nowrap;cursor:pointer}
+    body .terminal-table-toolbar .table-precision:hover{text-decoration:underline}
+    body .terminal-table-toolbar .table-precision:focus-visible{outline:1px solid currentColor;outline-offset:1px}
+    body .market-table-wrap table[data-table-rounded] td[data-short-number]>.table-exact{display:none!important}
+    body .market-table-wrap table[data-table-rounded] td[data-short-number]::after{content:attr(data-short-number);font-variant-numeric:tabular-nums}
     body .table-move{flex:none;align-items:center;gap:3px}
     body .table-move:not([hidden]){display:inline-flex}
     body .table-move[hidden]{display:none!important}

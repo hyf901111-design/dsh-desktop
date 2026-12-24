@@ -101,6 +101,36 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },55000)
 
+  it('keeps exact values for sorting and inspection when narrowing long decimals',async()=>{
+    const parameters={country:'CHN;USA;JPN',indicator:'NY.GDP.MKTP.KD.ZG',start:2016,end:2024}
+    const result=await preparePublicDataPanel({type:'table',title:'三国年度增速明细',publicData:{
+      profile:'world-bank-table',requests:[{source:'world-bank',parameters_json:JSON.stringify(parameters)}]}},client)
+    await verify(result,async(f,data)=>{
+      const compact=f.getByRole('button',{name:'显示原数'})
+      const tbody=f.locator('.market-table-wrap tbody')
+      const first=tbody.locator('tr').first().locator('td').nth(1)
+      const raw=data.rows[0][1]
+      const abbr=raw.toFixed(2)
+      expect(await first.getAttribute('data-short-number')).toBe(abbr)
+      expect(await first.evaluate(td=>getComputedStyle(td,'::after').content)).toBe(JSON.stringify(abbr))
+      expect(await first.textContent()).toBe(String(raw))
+      await compact.click()
+      expect(await first.innerText()).toBe(String(raw))
+      await f.getByRole('button',{name:'显示约数'}).click()
+      await f.getByRole('button',{name:'按中国（%）排序'}).click()
+      const expected=data.rows.toSorted((a,b)=>a[1]-b[1])[0]
+      expect(await first.textContent()).toBe(String(expected[1]))
+      const search=f.locator('[data-market-search]')
+      for(const token of [String(raw),abbr]){
+        await search.fill(token)
+        expect(await tbody.locator('tr:visible').allTextContents()).toContainEqual(expect.stringContaining(String(raw)))
+      }
+      await search.fill(String(raw))
+      await tbody.locator('tr:visible').first().focus()
+      expect(await f.locator('.table-reading-row').textContent()).toContain(String(raw))
+    })
+  },60000)
+
   it('navigates World Bank annual differences without detaching the active year from the chart',async()=>{
     const parameters={country:'CHN;USA;JPN',indicator:'NY.GDP.MKTP.KD.ZG',start:2016,end:2024}
     const result=await preparePublicDataPanel({type:'chart',title:'实际 GDP 年增速差距',publicData:{
