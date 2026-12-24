@@ -1351,6 +1351,9 @@ test('uses spoken pace to hold a reversible first clause for a correction or wit
     ['选择已完成标签',1760,'，取消，保持原样'],
     ['给我切换到应用那个选项卡',2960,'，先别动'],
     ['把左侧边栏收起来',2140,'，等一下，先别动'],
+    ['请你把右边栏打开一下',2080,'，接着把左边栏收起来'],
+    ['麻烦折叠左侧边栏',1960,'，然后展开右侧栏'],
+    ['帮我展开一下右侧栏',2160,'，等一下，先别动'],
     ['选经验记忆记',1540,'，我刚刚说错了，改选文件资料'],
     ['请把状态就调成已开启',2420,'，再把类型设为组件任务'],
     ['替我把任务类型切成全部类型',2920,'，状态选已暂停'],
@@ -1399,7 +1402,9 @@ test('uses spoken pace to hold a reversible first clause for a correction or wit
 test('does not extend a quick navigation, a final particle or an already specified second step',async()=>{
   for (const [i,[text,span]] of [
     ['请帮我切换到定时任务',1430],['切换到表格',1800],['去插件中心吧',1720],
-    ['打开知识库然后点击经验记忆',3920],['把状态改成已完成然后类型调成全局任务',4620]
+    ['打开知识库然后点击经验记忆',3920],['把状态改成已完成然后类型调成全局任务',4620],
+    ['请你把右边栏打开一下',1510],['麻烦折叠左侧边栏',1260],['打开左侧栏',1550],
+    ['麻烦展开右侧栏吧',2440],['折叠左侧栏再展开右侧栏',3170],
   ].entries()){
     const id='command-cloud-final-lead-'+i
     native.start(id,'zh-CN')

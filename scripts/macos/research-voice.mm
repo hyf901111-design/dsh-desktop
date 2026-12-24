@@ -642,7 +642,20 @@ static double SelectorGrace(NSString *words, double span) {
        "(?:已开启|已完成|已暂停|全部(?:类型)?|组件任务|全局任务)|"
        "(?:把|将)[左右](?:侧边?栏|边栏)(?:收起(?:来)?|展开来?|折叠(?:起来)?|隐藏(?:起来)?|显示出来))$"
       options:NSRegularExpressionCaseInsensitive error:nil];
-  if (![single firstMatchInString:s options:0 range:NSMakeRange(0,s.length)]) return 0;
+  if (![single firstMatchInString:s options:0 range:NSMakeRange(0,s.length)]) {
+    // In slower conversational speech a pane request often precedes
+    // another one on the opposite side. Keep the fast endpoint for a
+    // bare verb + pane, a terminal particle or an already complete pair.
+    if (span <= .20 * s.length || ![s containsString:@"栏"]) return 0;
+    static NSRegularExpression *const pane = [NSRegularExpression regularExpressionWithPattern:
+        @"^(?:请你?|麻烦你?|给我|帮我|替我|劳驾|顺手|帮忙|现在|先|再){0,4}(?:"
+         "(?:把|将)[左右](?:侧边?栏|边栏)(?:打开|展开|收起|折叠|隐藏)(?:一下)?|"
+         "(?:打开|展开|收起|折叠|隐藏)(?:一下)?[左右](?:侧边?栏|边栏))$"
+        options:0 error:nil];
+    if (![pane firstMatchInString:s options:0 range:NSMakeRange(0,s.length)] ||
+        (![s containsString:@"一下"] && [s rangeOfString:@"^(?:打开|展开|收起|折叠|隐藏)"
+                                     options:NSRegularExpressionSearch].location != NSNotFound)) return 0;
+  }
   return std::min(.68, 3 * span / s.length);
 }
 
