@@ -313,8 +313,8 @@ function sameClick(literal: string, heard: string) {
   return other.slice(0, end - 2) === exact.slice(0, end - 2) && other.slice(end) === exact.slice(end)
 }
 
-// A page title may have one homophone if one reader supplied an exact,
-// reversible page + choice. Keep all other words, including the verbs.
+// A page title or the leading 已 of a public task state may have one
+// homophone if one reader supplied an exact, reversible page + choice.
 // No free text, readback or second repair goes down this path.
 function corroboratedPage(literal: string, other: string) {
   if (other.length > 160 || /[\r\n?？]/u.test(other)) return
@@ -326,6 +326,14 @@ function corroboratedPage(literal: string, other: string) {
   const a = compact(literal), b = compact(other)
   const page = launch.exec(a)
   if (!page || a.length !== b.length) return
+  if (result.go === 'scheduled' && result.change.field === 'status') {
+    const state = /(?:筛选出?|只看|只显示)(已暂停|已完成|已开启)的?(?:定时)?任务$/u.exec(a)
+    if (state && state.index >= page.index + page[0].length) {
+      const at = state.index + state[0].indexOf(state[1]!)
+      if (a.slice(0,at)===b.slice(0,at) && a.slice(at+1)===b.slice(at+1) &&
+          b[at] !== '已' && sameLabel(b[at]!, '已')) return result
+    }
+  }
   const end = page.index + page[0].length
   if (a.slice(0, page.index) !== b.slice(0, page.index) || a.slice(end) !== b.slice(end)) return
   const heard = b.slice(page.index, end)

@@ -906,6 +906,18 @@ it('keeps a spoken continuation bound to an explicit list search field and liter
 })
 
 it('checks a redundant spoken role only after two identical full option names', async () => {
+  const tab='选一下已开启那一栏'
+  const rhyme='选一下，已开启纳依兰。'
+  expect(pairedControl(tab,rhyme)).toBe(tab)
+  expect(pairedControl(rhyme,tab)).toBe(tab)
+  expect(pairedControl('点击经验记忆这一栏','点击经验记忆这衣兰')).toBe('点击经验记忆这一栏')
+  for(const peer of ['选一下已开启哪一栏','选一下已开启那一栏吗','选一下已开启纳依兰，不用了',
+    '选一下已开启这一栏','选一下已开启那一列','选一下已完成纳依兰','选一下以开启纳依兰',
+    '选一下已开启纳依兰再搜索日历','我说选一下已开启纳依兰','选一下已开启那一栏？']){
+    expect(pairedControl(tab,peer),peer).toBeUndefined()
+  }
+  expect(pairedControl('点一下发布那一栏','点一下发布纳一兰')).toBeUndefined()
+  expect(pairedControl('搜索应用那一栏','搜索应用纳义栏')).toBeUndefined()
   const exact = '给我选一下技能这个页签'
   const heard = '给我选一下技能，这个夜间。'
   expect(pairedControl(heard, exact)).toBe(exact)
@@ -2000,6 +2012,27 @@ it('recognizes the actual chat and image surface names without accepting a stale
       expect(await state()).toMatchObject({focus:'draft',text:'保留原稿',violations:[]})
     } finally { await page.close() }
   }
+})
+
+it('requires the entire destination and selection before corroborating a task state syllable',async()=>{
+  const {page,run,navigate,probe,state,interpret}=await fixture('knowledge')
+  try{
+    const command='请切换到计划任务，然后只显示已完成的任务'
+    const peer='请切换到计划任务然后只显示以完成的任务。'
+    for(const bad of [peer.replace('以完成','以暂停'),peer.replace('计划任务','定时任务'),
+      peer.replace('以完成','以完呈'),peer.replace('以完成','未完成'),peer.replace('只显示','执行'),
+      peer.replace('任务然后','任物然后'),peer.replace('以完成','别完成'),peer+'吗？',
+      peer+'别动',peer+'接着查找采购',peer.replace('然后','再')]){
+      await expect(run(command,bad),bad).rejects.toThrow()
+      await expect(run(bad,command),bad).rejects.toThrow()
+    }
+    expect(navigate).not.toHaveBeenCalled()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    expect(await run(command,peer)).toContain('已完成')
+    expect(await run('劳驾切换到定时任务，然后筛选以开启的任务。','劳驾切换到定时任务然后筛选已开启的任务')).toContain('已开启')
+    expect(interpret).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({focus:'draft',text:'保留原稿',violations:[]})
+  }finally{await page.close()}
 })
 
 it('corroborates one homophone in a fixed destination only with the identical full click', async () => {

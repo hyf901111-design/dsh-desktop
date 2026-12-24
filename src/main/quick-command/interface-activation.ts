@@ -299,6 +299,22 @@ function oneHomophone(heard: string, label: string) {
   return [...label].filter((ch, j) => ch !== heard[j]).length === 1 && sameLabel(heard, label)
 }
 
+// 那一栏 can arrive as three unrelated characters. It is redundant
+// only after a literal verb and a complete, independently actionable
+// public name on both channels. Keep 哪 as a question in all cases.
+function columnRole(literal:string, other:string) {
+  if (!/[这那]一栏[。.!！]?$/u.test(literal) || /[\r\n哪?？]/u.test(literal+other)) return
+  const compact=(s:string)=>s.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'').replace(/mcp/giu,'MCP')
+  const a=compact(literal), b=compact(other), head=a.slice(0,-3), role=b.slice(-3)
+  if (a===b || !head || b.slice(0,-3)!==head || /别|不|问|停|撤|改|吗|么|呢|谁|再|等/u.test(role) ||
+      !sameLabel(role,a.slice(-3))) return
+  const base=controlIntent(head), full=controlIntent(a)
+  if (!base || !full || !('names' in base) || !('names' in full) || base.area || full.area ||
+      base.names.length!==1 || full.names.length!==1 || base.names[0]!==full.names[0]) return
+  const label=choiceLabels.get(base.names[0]!)
+  if (label && head.endsWith(label)) return literal
+}
+
 // Both readings must already give the complete verb and fixed label.
 // After an explicit demonstrative, only the redundant role can vary.
 // The final syllable may differ in aspiration, e.g. q/j, never in rime.
@@ -345,6 +361,8 @@ export function pairedControl(local: string, cloud: string) {
   if (politeChoice(local) || politeChoice(cloud)) return
   const lead = choiceLead(local,cloud) ?? choiceLead(cloud,local)
   if (lead) return lead
+  const column = columnRole(local,cloud) ?? columnRole(cloud,local)
+  if (column) return column
   // Punctuation inserted inside a spoken page name can split one
   // selector. Require the entire unpunctuated command on one channel.
   // This does not repair a verb, a label or any free-form argument.
