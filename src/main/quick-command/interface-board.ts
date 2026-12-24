@@ -5,7 +5,7 @@ import { boardRename,boardFieldCheck,boardRanking,projectRank,receiptQuestion,bo
 import { matchSize, sizeRelation } from './interface-board-relation'
 import { BoardHistory, pointedCard, compareCards, comparesCards } from './interface-board-history'
 import { boardRange, possibleCorner, readAddress } from './interface-board-range'
-import { boardRequest, cornerUndo, currentCard, geometry, namedDimensions, orderedDimensions, pairedGeometry, pairedSizeNotation, sharedGeometry, selectionEcho, spatialReference, type GeometryChange } from './interface-spatial'
+import { boardRequest, cornerUndo, currentCard, geometry, namedAddress, namedDimensions, orderedDimensions, pairedGeometry, pairedSizeNotation, sharedGeometry, selectionEcho, spatialReference, type GeometryChange } from './interface-spatial'
 import { isDeepStrictEqual } from 'node:util'
 import { spokenOrdinal } from '../../shared/command-navigation'
 import { sameBinding, type WorkBinding } from './workspace-intent'
@@ -101,10 +101,6 @@ function reference(s:string) {
   return s.replace(/^(?:(?:请你?|麻烦你?|帮我|给我|替我|一下|再|先|你|把|将|给|看下|看看|查一下|告诉我|读出|念下|念一遍|报一下|报出|在|当前|现在|这[个张]|的|从|[，,])|(?:研究)?(?:看板|画布|画板)(?:上|里|中|内)?)+/u,'')
     .replace(/(?:[的那这张个块]|[那这]一|组件|卡片|卡块|上面|(?<![左右最])上)+$/u,'')
 }
-// The classifier and the ordinary property planner must agree on the
-// literal address. Otherwise a longer title starting with 名叫 could
-// capture the update before the property planner ever saw it.
-const namedAddress = /^(?:请你?|麻烦你?|帮我|替我|先|给我|把|将){0,5}(名叫|名称叫|名字叫|名为|题为|标题(?:叫|为|是)|叫做)(.{2,72}?)(的|[这那]一?[张块个])(卡片|组件)的?$/u
 // A recognizer may segment a title into short sentences. Only reconcile
 // an explicit, single dimension request against a literal second address.
 // Keep each measurement intact for the ordinary two-plan comparison.

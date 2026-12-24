@@ -3505,6 +3505,47 @@ it('resolves a bare second dimension only after a new absolute measurement, neve
   }
 })
 
+it('releases a second axis only for a complete named component, both operands and the same prefix',async()=>{
+  const binding = { mode:'research', sessionId:'board', ownerAccountId:'qa', generation:'live' }
+  const first='请把名叫库存明细的卡片高度改到205'
+  const next=first+'宽度'
+  for (const [guard,final,accept] of [
+    [next,next+'改到330',true],
+    [next+'也',next+'也调到355像素',true],
+    [next+'别',next+'改到315',false],
+    [next+'保',next+'改到305',false],
+    [next,next.replace('库存','进货')+'改到310',false],
+    [next,next.replace('205','235')+'改到310',false],
+    [next,next+'改到3，15',false],
+    [next,next+'调到',false],
+    [next,next+'设成310再打开表格',false],
+  ] as const) {
+    const run = vi.fn(async () => '已核对')
+    const f = commandCapture({workspace:{current:()=>binding,run:vi.fn()},ui:{run}})
+    try{
+      startPhrase(f,first)
+      const stream=f.turns[0]!
+      await vi.waitFor(()=>expect(stream.frames).toHaveLength(1))
+      f.emit({type:'partial',text:next})
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,5)})
+      expect(stream.frames).toHaveLength(1)
+      f.emit({type:'partial',text:guard})
+      f.emit({type:'partial',text:final})
+      pause(f,final)
+      if (accept) {
+        await vi.waitFor(()=>expect(stream.finished,final).toBe(true),{timeout:400})
+        expect(run).not.toHaveBeenCalled()
+        stream.receive({type:'final',text:final})
+        await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:400})
+      } else {
+        await vi.waitFor(()=>expect(stream.signal.aborted,final).toBe(true),{timeout:400})
+        expect(run).not.toHaveBeenCalled()
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  }
+})
+
 it('holds incomplete clauses for measured canvas requests and never drops a protected field at commit', async () => {
   const binding = { mode: 'research', sessionId: 'canvas', ownerAccountId: 'qa', generation: 'live' }
   for (const [prefix, guard, ending, expectRun] of [

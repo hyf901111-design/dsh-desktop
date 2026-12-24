@@ -383,6 +383,10 @@ export function orderedDimensions(raw: string) {
   return pair[1]! + pair[2] + '改为' + pair[4] + pair[3] + '改为' + pair[5]
 }
 
+// Both the provisional speech guard and the board resolver must
+// recognize the same whole address. Only the live board can bind it.
+export const namedAddress = /^(?:请你?|麻烦你?|帮我|替我|先|给我|把|将){0,5}(名叫|名称叫|名字叫|名为|题为|标题(?:叫|为|是)|叫做)(.{2,72}?)(的|[这那]一?[张块个])(卡片|组件)的?$/u
+
 // Apply both axes together. The board resolver owns the exact name,
 // and each completed reading has to produce the same validated update.
 export function namedDimensions(view: CanvasInspection, raw: string,
