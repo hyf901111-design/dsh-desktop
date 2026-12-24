@@ -1428,12 +1428,16 @@ it('only clears the current search for an explicit polite reset, keeping the act
     expect(await field.inputValue()).toBe('秋季检查')
     navigate.mockClear()
     const ask='能不能顺便把搜索框里的字都清了'
+    const request='能帮我把搜索框里的字都清掉吗'
     for (const [a,b] of [
       ['搜索框里的字都清了吗？'], ['能不能告诉我搜索框里的字怎么清？'],
       ['能帮我看看搜索框里的字清了没？'], ['我说的是'+ask+'？'],
       [ask+'，算了先别动'], [ask+'，顺手把任务也清了'],
       ['清空搜索框，再把所有任务都删掉'], ['把任务清了，顺便清空搜索框'],
       [ask+'？', '能不能把任务状态也清掉'],[ask+'？', '搜索框里的字都清了吗？'],
+      [request+'？谢谢！',request+'？谢谢你但别改。'],[request+'？谢谢啊！',request+'？删掉任务'],
+      [request+'谢谢你，等会再弄'],[request+'？谢谢！',request.replace('搜索框','文档')+'谢谢'],
+      ['搜索框里的字清了吗？谢谢！'],['请问搜索框里的字怎么清掉？谢谢！'],
     ]) {
       await run(a!,b??a!).catch(()=>{})
       expect(await field.inputValue(),a).toBe('秋季检查')
@@ -1442,6 +1446,11 @@ it('only clears the current search for an explicit polite reset, keeping the act
       await run('搜索秋季检查')
       await run(words+'？',words)
       expect(await field.inputValue(),words).toBe('')
+    }
+    for (const other of [request+'谢谢',request+'？谢谢你。',request+'，谢谢啊！']) {
+      await run('搜索秋季检查')
+      await run(request+'？谢谢！',other)
+      expect(await field.inputValue(),other).toBe('')
     }
     expect((await probe({})).selected?.status).toBe('completed')
     expect(navigate).not.toHaveBeenCalled()
