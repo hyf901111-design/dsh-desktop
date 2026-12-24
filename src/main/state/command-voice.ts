@@ -21,8 +21,8 @@ import { guardedListInspection, DirectionEvidence, qualifiedInterface, pendingVi
 import { protectedBoardUndo } from '../quick-command/recent-edit'
 import { layoutProgram } from '../quick-command/scene-properties'
 import { layoutReview, shellFacts } from '../quick-command/interface-shell'
-import { withdrawnRequest } from '../../shared/spoken-navigation'
-import { navigationQuestion } from '../quick-command/voice-intent'
+import { cancelledControl, withdrawnRequest } from '../../shared/spoken-navigation'
+import { navigationQuestion, withoutAddress } from '../quick-command/voice-intent'
 import { listNamePrefix, listNameQuestion } from '../../shared/spoken-list-name'
 
 // All audio stays in the main process until the local prefix and level checks
@@ -261,9 +261,9 @@ export class CommandVoice {
   }
 
   partial(text: string) {
-    // A later ASR rollback can drop “是什么意思” entirely. Keep the
-    // question scoped to this utterance even if no stream has started.
-    if (navigationQuestion(text)) {
+    // A later ASR rollback can drop the question or cancellation
+    // entirely. Veto this utterance even if no stream has started.
+    if (navigationQuestion(text) || cancelledControl(withoutAddress(text,true),true)) {
       this.reset(true)
       this.invalid = true
       return false

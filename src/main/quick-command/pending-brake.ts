@@ -76,7 +76,7 @@ export class PendingBrake {
     // Leave room for a pause and four more syllables (保持原样). An
     // overlapping 一 or 下 after a stop may also resolve on the next
     // partial. Hold once, never interpret any of these as a cancellation.
-    if (/^先?取消(?:保(?:持原?)?|刚(?:才(?:的?[操指命]?)?)?)?$/u.test(prefix))
+    if (/^先?取消(?:[保维](?:持原?)?|刚(?:才(?:的?[操指命]?)?)?)?$/u.test(prefix))
       return this.wait('clause', 1440)
     if (/^先?(?:算[了啦]不|[等停]一下[一下])$/u.test(prefix))
       return this.wait('clause', 880)

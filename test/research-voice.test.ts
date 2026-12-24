@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events'
+import { streamChoicePrefix } from '../src/main/quick-command/interface-activation'
 import { CommandController, type PlanNavigation } from '../src/main/quick-command/controller'
 import { completedViewGuard,unfinishedViewGuard } from '../src/main/quick-command/interface-speech'
 import { confirmedTranscript } from '../src/main/quick-command/voice-intent'
@@ -568,7 +569,8 @@ it('makes a command clip available once after sign-in, never to a renderer or a 
 function commandCapture(options: {
   reader?:import('../src/main/state/siren-reader').CommandReader
   control?:import('../src/main/quick-command/execution').CommandExecution['control']
-  ui?:Pick<import('../src/main/quick-command/client-interface').ClientInterface,'run'>
+  ui?:Pick<import('../src/main/quick-command/client-interface').ClientInterface,'run'> &
+    Partial<Pick<import('../src/main/quick-command/client-interface').ClientInterface,'canStreamChoice'>>
   failSpare?: boolean
   plan?: PlanNavigation
   workspace?:import('../src/main/quick-command/workspace').WorkspaceControl
@@ -3075,7 +3077,8 @@ it('holds audio during a partial rollback and resumes only after the prefix is a
 })
 
 it('streams only a focused destination prefix and drops a question even if both finals omit it',async()=>{
-  const f = commandCapture()
+  const f = commandCapture({ui:{run:vi.fn(),canStreamChoice:words=>
+    streamChoicePrefix(words,'scheduled',[{area:'rail',name:'research'}])}})
   try {
     startPhrase(f,'立刻去')
     await new Promise(resolve=>setImmediate(resolve))
@@ -3102,7 +3105,8 @@ it('streams only a focused destination prefix and drops a question even if both 
 })
 
 it('does not revive a withdrawn stream even when the final loses the withdrawal', async () => {
-  for (const revision of ['不要打开表格','打开表格吗','打开表格是什么意思','塞壬，打开表格, 是啥意思']) {
+  for (const revision of ['不要打开表格','打开表格吗','打开表格是什么意思','塞壬，打开表格, 是啥意思',
+    '打开表格，取消，保持原样','打开表格别做了','塞壬，打开表格，还是别改了']) {
     const f = commandCapture()
     startPhrase(f, '打开表格')
     const stream = f.turns[0]!

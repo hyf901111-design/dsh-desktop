@@ -11,7 +11,7 @@ import { catalogAppRequest, clientCommands, clientTranscript } from '../../share
 import { repairVoiceLabel } from './voice-labels'
 import { commandWebsite } from './web'
 import { canPlanClient, clientSpeechAttempt } from './client-plan'
-import { fixedNavigationPhrase, navigationPrefix, withdrawnRequest } from '../../shared/spoken-navigation'
+import { cancelledControl, fixedNavigationPhrase, navigationPrefix, withdrawnRequest } from '../../shared/spoken-navigation'
 
 // Classify locally, before creating a session or forwarding a new step. Never
 // extract an imperative from the middle of a conversation or quoted speech.
@@ -48,7 +48,7 @@ export function navigationQuestion(text: string) {
   // A preceding 现在 can already have been removed as a polite lead.
   const words = withoutAddress(text,true).replace(/ /gu,'').replace(/^就[，,]?/u,'')
   const request = /^(.+?)[，,]?(?:是(?:什么|啥)|是?(?:什么|啥)意思|(?:有|是)?什么用|会(?:怎样|怎么样))(?:呢|啊|呀)?[?？。.!！]?$/u.exec(words)?.[1]
-  return !!request && (navigationPrefix(request) || !!fixedNavigationPhrase(request))
+  return !!request && (!!navigationPrefix(request) || !!fixedNavigationPhrase(request))
 }
 function vetoSpeech(body: string,query=false) {
   if (privateSpeech.test(body) || navigationQuestion(body)) return true
@@ -284,7 +284,7 @@ export class VoiceIntent {
     if (/^(?:在)?(?:奥德赛|EWork|Odyssey)(?![a-z])/iu.test(request) &&
         !(preferClient && clientCommands(request,true)?.length)) return false
     const body = request.replace(polite,'')
-    if (navigationQuestion(body)) return false
+    if (navigationQuestion(body) || cancelledControl(request)) return false
     const control=preferClient&&controlWords(request)
     if(preferClient&&(inspectionProof(request)||officeReference(request)||qualifiedInterface(request)||guideSpeech(request)||canvasIntent(request))&&work()&&!physical.test(body)&&!privateSpeech.test(body))return true
     if(control&&work()&&!physical.test(body)&&!vetoSpeech(control)&&!privateSpeech.test(body))return true
@@ -295,7 +295,6 @@ export class VoiceIntent {
     if(preferClient && (work()||guidePrefix(request)))return true
     // Start sending speech while the named destination is still forming.
     // Do not relax the local veto or accept a partial as an instruction.
-    if (preferClient && !question.test(body) && !narration.test(body) && navigationPrefix(body)) return true
     if (preferClient && !question.test(body) && !narration.test(body) &&
         /^(?:请你?|劳驾|麻烦你?|帮我|替我|给我|带我|让我|我想|我要)(?:先|再|直接|顺便|帮我|给我|过去|回去)*(?:换到|切回|转到|去|看一下|瞧瞧|看看|拉开|调出|合上|藏起|收起|展开|切到|回到|进入|打开)(?:工作[首主]|定时|[左右]侧|右边栏|左边栏|底部|知[识事]|最近项|笔记|研究|看板|演示|图像|表格|聊天|设置|应用程|管理我|管理用|探索|插件|主题壁|[主首]页)/u.test(request) &&
         !/问|觉得|听|会不会|(?:过去|以后|过会|等会|稍后|待会)再|要是|如果|是否|手机|号码|密钥|证件/u.test(body)) return true
@@ -339,7 +338,10 @@ export class VoiceIntent {
       ignored?.('后半句没听完整，请重新说一遍')
       return
     }
-    if (gameInput===false || (!gameInput && !directedSpeech(text,recent,preferClient) &&
+    // A read-only qualifier such as 别改 can be stripped before an
+    // inspection. A complete cancellation must survive that step.
+    if (gameInput===false || (!gameInput && cancelledControl(text)) ||
+        (!gameInput && !directedSpeech(text,recent,preferClient) &&
         (!review || privateSpeech.test(text) || !(preferClient&&(inspectionProof(text)||guideSpeech(text)||canvasIntent(text)))&&vetoSpeech((preferClient&&(qualifiedInterface(text)||controlWords(text))||text).replace(polite,''),preferClient&&calculationQuestion(text)) || !review(text)))) {
       if (text) ignored?.('未识别为指令')
       return

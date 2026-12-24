@@ -5,6 +5,30 @@ import { workAdmission } from '../src/main/quick-command/workspace-intent'
 import { interfaceVeto } from '../src/main/quick-command/interface-intent'
 import { CommandController } from '../src/main/quick-command/controller'
 import { choiceSequence } from '../src/main/quick-command/choice-sequence'
+import { streamChoicePrefix } from '../src/main/quick-command/interface-activation'
+
+it('does not perform an earlier control when the same turn ends in cancellation',()=>{
+  const gate = new VoiceIntent()
+  for (const [action,tail] of [
+    ['把右侧栏收起一下','，取消，保持原样'],['把右边栏展开来','取消, 维持原样吧'],
+    ['马上切回工作首页','，取。消，保持原样'],['给我打开表格','取消'],
+    ['收起右边栏','，还是别做了'],['请打开图像工厂','，不用了'],['关闭右侧栏','不用了'],
+    ['点一下左侧的知识库','，取消，保持原样'],['请点技能标签','取消维持原样'],
+    ['好，换到演示文稿','还是别改了'],['现在就调出聊天','取消，保持原样'],
+    ['把当前卡片的宽度改成345像素','取消，保持原样'],
+  ] as const) {
+    const words = action+tail
+    for(let i=0;i<6;i++) gate.level(.45)
+    expect(withdrawnRequest(words),words).toBe(true)
+    expect(gate.canStream(words,true,()=>true),words).toBe(false)
+    expect(gate.accept(words,0,undefined,true,undefined,true,()=>true),words).toBeUndefined()
+    expect(confirmedTranscript(words,action,true),words).toBeUndefined()
+    expect(confirmedTranscript(action,words,true),words).toBeUndefined()
+  }
+  for (const sample of ['输入“取消保持原样”','搜索取消保持原样','搜索会议取消','点一下取消',
+    '点击取消按钮','打开知识库然后取消筛选','把金额改成100，其他保持原样','打开表格，右侧栏保持原样'])
+    expect(withdrawnRequest(sample),sample).toBe(false)
+})
 
 it('vetoes an attributed instruction with a time or recipient, keeping dictation literal',()=>{
   for (const words of [
@@ -389,22 +413,27 @@ it('keeps natural client requests streaming as polite prefixes grow but not afte
 
 it('starts a focused read on a named destination after a spoken lead-in, never on urgency alone',()=>{
   const gate = new VoiceIntent()
+  const visible = (s:string) => streamChoicePrefix(s,'scheduled',[
+    {area:'rail',name:'research'}, {area:'rail',name:'spreadsheet'}, {area:'rail',name:'scheduled'},
+    {area:'rail',name:'presentation'}, {area:'rail',name:'left'},
+    {area:'right',name:'right'}, {area:'right',name:'bottom'},
+  ])
   for (const sample of [
     '立刻去研究', '赶紧进入表', '快点切换到电子', '直接跳到定时', '来吧，收起右边',
     '马上显示一下右侧', '顺手展开左侧边', '接下来展开底部面', '请马上前往演示',
   ]) {
     gate.reset()
-    expect(gate.canStream(sample,true),sample).toBe(false)
+    expect(gate.canStream(sample,true,visible),sample).toBe(false)
     for(let i=0;i<6;i++) gate.level(.4)
     expect(gate.canStream(sample,false),sample).toBe(false)
-    expect(gate.canStream(sample,true),sample).toBe(true)
+    expect(gate.canStream(sample,true,visible),sample).toBe(true)
   }
   for (const sample of [
     '马上去','赶紧进入','立刻去研','顺手把左','接下来展开','马上去研究院','快点打开窗户','快点打开左侧',
     '直接跳到定时就可以了','来吧，收起右边是什么','赶紧进入表格吗？','马上去研究密码',
     '同事说马上去研究','要是马上去研究','先别立刻去研究','我在练习，赶紧进入表',
     '赶紧进入表，算了','赶紧进入表，先别动','马上显示一下右侧的验证码',
-  ]) expect(gate.canStream(sample,true),sample).toBe(false)
+  ]) expect(gate.canStream(sample,true,visible),sample).toBe(false)
   for (const sample of ['立刻去研究','快点切换到电子','直接跳到定时','赶紧进入表'])
     expect(directedSpeech(sample,false,true),sample).toBe(false)
 })

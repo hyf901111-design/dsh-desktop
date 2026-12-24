@@ -368,6 +368,7 @@ it('waits for the first late word only after sustained voiced frames and bounds 
 it('keeps a pending control reversible while a cancellation object or overlapping syllable is still forming',async()=>{
   for(const [parts,finish] of [
     [[[0,'取'],[35,'取消'],[708,'取消保'],[222,'取消保持'],[340,'取消保持原']],'取消，保持原样'],
+    [[[0,'取'],[35,'取消'],[638,'取消维'],[221,'取消维持'],[333,'取消维持原']],'取消，维持原样'],
     [[[0,'先'],[195,'先取消'],[560,'先取消刚'],[190,'先取消刚才的']],'先取消刚才的操作'],
     [[[0,'算'],[280,'算了不']],'算了不用了'],
     [[[0,'嗯算了不']],'嗯，算了不用了'],
@@ -1123,9 +1124,10 @@ it('streams an unambiguous, visible option prefix early but never promotes it to
     const edge={name:'right',area:'right'} as const
     const jump='先切去定'
     const show='显示一下右'
-    for(const phrase of [jump,show])expect(canStream(phrase),phrase).toBe(false)
+    const leads = ['直接跳到定时','马上去定时','赶紧点开定','马上显示一下右侧']
+    for(const phrase of [jump,show,...leads])expect(canStream(phrase),phrase).toBe(false)
     live.receive({serial:7,changed:['controls'],targets:[rail,edge]})
-    for(const phrase of [jump,'转去计划','跳到定时任',show,'请帮我显示右侧','麻烦显示下右边']) {
+    for(const phrase of [jump,'转去计划','跳到定时任',show,'请帮我显示右侧','麻烦显示下右边',...leads]) {
       expect(client.canStreamChoice(phrase),phrase).toBe(true)
       expect(canStream(phrase),phrase).toBe(true)
       expect(client.visibleChoice(phrase),phrase).toBeUndefined()
@@ -1142,10 +1144,11 @@ it('streams an unambiguous, visible option prefix early but never promotes it to
     for(const phrase of [jump,show])expect(canStream(phrase),phrase).toBe(false)
     live.receive({serial:9,changed:['controls'],targets:[{...rail,area:'center'},{...edge,area:'rail'}]})
     for(const phrase of [jump,show])expect(canStream(phrase),phrase).toBe(false)
+    for(const phrase of leads)expect(canStream(phrase),phrase).toBe(false)
     live.receive({serial:10,changed:['controls'],targets:[rail,edge]})
     expect(canStream(show)).toBe(true)
     live.receive({serial:11,changed:['controls'],interrupt:'obscured'})
-    for(const phrase of [jump,show])expect(canStream(phrase),phrase).toBe(false)
+    for(const phrase of [jump,show,...leads])expect(canStream(phrase),phrase).toBe(false)
     const memory={area:'center',name:'library.memory'} as const
     const starts=['嗯，选中经验','好选中经验','好的，选一下经验','好了选中经验']
     live.receive({serial:12,changed:['controls'],targets:[memory]})

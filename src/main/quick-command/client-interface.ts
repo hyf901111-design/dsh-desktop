@@ -178,7 +178,8 @@ export class ClientInterface {
   }
   canStreamChoice(text: string, followup = false) {
     const targets = this.live?.targets
-    if (!targets?.length || !this.port || !/点|按下|选|状态|类型|切去|转去|跳到|显示|下拉/u.test(text)) return false
+    if (!targets?.length || !this.port ||
+        !/点|按下|选|状态|类型|下拉|去|到|进|前往|回|调出|打开|展开|折叠|收起|隐藏|显示/u.test(text)) return false
     const mode = this.port.current()?.mode
     return !!mode && this.current() && streamChoicePrefix(text,mode,targets,followup)
   }

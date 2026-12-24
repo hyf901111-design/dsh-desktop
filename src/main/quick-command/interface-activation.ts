@@ -1,6 +1,7 @@
 import { guideAreas, guideNames, type ControlLookup, type GuideArea, type GuideName, type GuideSlot } from '../../shared/command-guide'
 import { interfaceFields, type InterfaceChange, type InterfaceProbe } from '../../shared/command-interface'
 import { clientCommands } from '../../shared/command-navigation'
+import { navigationPrefix } from '../../shared/spoken-navigation'
 import { sameLabel, syllables } from './interface-sounds'
 import { taskFilterPrefix, typeMenuPrefix } from './interface-form'
 import type { InterfaceNavigation } from './interface-intent'
@@ -154,15 +155,20 @@ export function streamChoicePrefix(raw: string, mode: string, targets: readonly 
   const phrase = raw.replace(/ /gu, '')
     .replace(/^(?:你|您)?(?:能不能|可不可以|能否)(?=帮我|替我|给我)/u, '')
     .replace(/^(?:(?:请你?|麻烦你?|劳驾|帮我|给我|替我|先|再|然后|接下来|接着|现在|顺手|帮忙)[，,]?){0,4}/u, '')
-  const edge = /^显示(?:一下|下)?([左右])(?:边|侧边?)?$/u.exec(phrase)
-  if (edge) return targets.filter(t => edge[1] === '右' ?
-    t.area === 'right' && t.name === 'right' : t.area === 'rail' && t.name === 'left').length === 1
+  const fragment = navigationPrefix(raw)
+  const edge = /^显示(?:一下|下)?([左右])(?:边|侧边?)?$/u.exec(phrase)?.[1] ??
+    (fragment && /^[左右底]/u.test(fragment) ? fragment[0] : undefined)
+  if (edge) {
+    const key = edge === '右' ? 'right' : edge === '底' ? 'bottom' : 'left'
+    const area = key === 'left' ? 'rail' : 'right'
+    return targets.filter(t => t.area === area && t.name === key).length === 1
+  }
   // A directional verb alone is ambiguous. Limit the first syllable
   // shortcut to distinctive built-in destinations on the visible rail.
-  const toward = /^(?:切去|转去|跳到)([定计知研图笔]\p{Script=Han}{0,3})$/u.exec(phrase)
+  const toward = /^(?:切去|转去|跳到)([定计知研图笔]\p{Script=Han}{0,3})$/u.exec(phrase)?.[1] ?? fragment
   if (toward) {
     const names = new Set<GuideName>()
-    for (const [label,name] of railLabels) if (label.startsWith(toward[1]!)) names.add(name)
+    for (const [label,name] of railLabels) if (label.startsWith(toward)) names.add(name)
     return names.size === 1 && targets.filter(t => t.area === 'rail' && names.has(t.name)).length === 1
   }
   const field = mode === 'scheduled' ? 'status' : mode === 'integrations' ? 'category' :

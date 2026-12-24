@@ -15,8 +15,29 @@ const unsafe = /不要|别|不想|不对|没让|没有|不许|不是|不必|不�
 const reversal = '(?:我)?(?:先|暂时|就|还是)?不(?:去|过去|切换?|跳|进|打开|开|看|点|选|改|做|弄|用)了(?:吧|啊|呀)?'
 const reversalOnly = new RegExp('^(?:但是?|不过|可是|还是)?' + reversal + '$','u')
 const reversalTail = new RegExp('(?:但是?|不过|可是|还是)' + reversal + '$','u')
+const leaveUnchanged = /^(?:先|还是)?取消(?:保持|维持)原样[吧啊呀]?$/u
 export function retractedAction(text: string) {
-  return text.length <= 32 && reversalOnly.test(text.replace(/[\s，,。.!！、]/gu,''))
+  if (text.length > 32) return false
+  const words = text.replace(/[\s，,。.!！、]/gu,'')
+  return reversalOnly.test(words) || leaveUnchanged.test(words)
+}
+
+// 取消 by itself can be a button name, a search term or the first part
+// of 取消筛选. Only a complete page or panel request can precede that
+// short final. For a rolling preview wait for a full withdrawal first.
+export function cancelledControl(text: string, partial = false) {
+  if (text.length > 160 || !/[取消别不]/u.test(text) || literal.test(text) ||
+      /搜|检索|查找|填写|改名|查询词|关键[词字]/u.test(text)) return false
+  // Preserve the boundary of a spoken invitation before folding ASR
+  // punctuation. 现在 may already be gone when this is called on a body.
+  const words = text.replace(/\s/gu,'').replace(/^(?:好|来)[，,]|^就[，,]?/u,'').replace(/[，,。.!！?？、；;]/gu,'')
+  const tail = /(?:还是|先)?(?:取消(?:(?:保持|维持)原样)?|别(?:做|弄|改|点|操作|执行)了|不用了)[吧啊呀]?$/u.exec(words)
+  if (!tail || (partial && tail[0].endsWith('取消'))) return false
+  const first = words.slice(0,tail.index)
+  if (!first) return leaveUnchanged.test(words)
+  if (fixedNavigationPhrase(first) || closingPane.test(navigationBody(first))) return true
+  return leaveUnchanged.test(tail[0]) &&
+    /打开|收起|折叠|展开|关闭|隐藏|切换?到|点(?:击|一下|按|开|.+(?:标签页?|页签|按钮|选项卡))|选中|调整|改[成为]|设为/u.test(first)
 }
 
 // Keep the speaker and the optional time / recipient as one attribution.
@@ -55,7 +76,7 @@ export function withdrawnRequest(text: string) {
   const spoken = request.replace(/[，,。！？!?、；;]/gu,'')
   const compact = spoken.includes('有没有叫') && listNameQuestion(text)?.kind === 'sameName'
     ? spoken.replace('有没有叫', '有无名为') : spoken
-  if (reversalOnly.test(compact) || reversalTail.test(compact)) return true
+  if (reversalOnly.test(compact) || reversalTail.test(compact) || cancelledControl(text)) return true
   if (/(?:我(?:们)?|这回|这次|现在)?(?:就|先|还|暂时)?(?:没(?:有)?|不(?:打算|准备|是要)?)(?:发出?|发送|下达|下|给你下|提)(?:任何|什么|这个|这条)?(?:操作|控制|执行|语音)?(?:指令|命令)/u.test(compact)) return true
   // A spoken suspension and a retraction at the end of an instruction
   // must both reach the same gate, including on the document path.
@@ -450,6 +471,7 @@ function panelSequence(words:string):string[]|undefined {
 const publicPages = ['工作首页','首页','笔记','电子表格','表格','演示文稿','研究看板','知识库','插件中心','定时任务','计划任务','图像工厂','聊天']
 export const publicPageName = '(?:' + publicPages.join('|') + ')'
 const paneName = '(?:[左右](?:[边侧]的)?(?:侧边?栏|边栏)|右侧屏|底部面板)'
+const closingPane = new RegExp('^(?:(?:关闭|关掉|关上)(?:一下)?' + paneName + '|(?:把|将)?' + paneName + '(?:关掉|关闭|关上))$', 'u')
 const paneAction = '(?:展开来?|打开|显示|折叠(?:起来)?|隐藏(?:起来)?|收起来?)'
 // A destination can follow a first-person request to take the speaker
 // somewhere. Consume the entire location and any repeated imperative.
@@ -506,25 +528,26 @@ const pageOpeningPattern = new RegExp(pageOpening, 'u')
 const unfinishedPlace = new RegExp('^' + publicPageName + '[这那]一?$', 'u')
 function pageFragment(body: string, streaming: boolean) {
   const lead = pageOpeningPattern.exec(body)
-  if (!lead) return false
+  if (!lead) return
   const name = body.slice(lead[0].length)
-  if (streaming && name.length < 2 && /^(?:去|到|进)(?:一下)?$/u.test(lead[0])) return false
-  return !!name && ((!streaming && unfinishedPlace.test(name)) ||
-    publicPages.some(page => page.length > name.length && page.startsWith(name)))
+  if (streaming && name.length < 2 && /^(?:去|到|进)(?:一下)?$/u.test(lead[0])) return
+  if (name && ((!streaming && unfinishedPlace.test(name)) ||
+      publicPages.some(page => page.length > name.length && page.startsWith(name)))) return name
 }
 export function pendingPageName(text: string) {
-  return text.length <= 36 && !/[\r\n?？]/u.test(text) && pageFragment(navigationBody(text.replace(/ /gu,'')),false)
+  return text.length <= 36 && !/[\r\n?？]/u.test(text) && !!pageFragment(navigationBody(text.replace(/ /gu,'')),false)
 }
 
 // Streaming only. An adverb by itself, a bare verb or a title cannot
 // start a read. 去/到/进 also occur in casual remarks, so wait for two
 // characters of a built-in name there. Never supply a missing character.
-const panePrefix = new RegExp('^' + paneAction + '(?:一下)?(?:[左右](?:侧边?|边|[边侧]的)|底部面?)$', 'u')
+const panePrefix = new RegExp('^' + paneAction + '(?:一下)?([左右](?:侧边?|边|[边侧]的)|底部面?)$', 'u')
 export function navigationPrefix(text: string) {
-  if (text.length > 36 || /[\r\n?？]|^我(?:要|想)/u.test(text)) return false
+  if (text.length > 36 || /[\r\n?？]|^我(?:要|想)/u.test(text)) return
   const body = navigationBody(text.replace(/ /gu,''))
   // 打开左侧的… can introduce an arbitrary item on the rail.
-  if (panePrefix.test(body)) return !body.startsWith('打开') || /(?:侧边|底部面)$/u.test(body)
+  const pane = panePrefix.exec(body)?.[1]
+  if (pane && (!body.startsWith('打开') || /(?:侧边|底部面)$/u.test(body))) return pane
   return pageFragment(body,true)
 }
 
