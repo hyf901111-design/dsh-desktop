@@ -12,5 +12,5 @@ export function parsePublicIndexChart(symbol:SymbolRef,value:Row,now=Date.now())
  }
  points.sort((a,b)=>a.stamp-b.stamp)
  const asOf=date(time),previous=points.filter(p=>p.day<asOf).at(-1)?.close??(points.length<=1?meta.chartPreviousClose:null),validPrevious=typeof previous==='number'&&Number.isFinite(previous)&&previous>0,priceChange=validPrevious?price-previous:null,session=meta.currentTradingPeriod?.regular
- return {...symbol,price,priceChange,changePercent:priceChange===null?null:priceChange/previous*100,asOf,quotedAt:new Date(time*1000).toISOString(),timeZone:zone,marketState:Number.isFinite(session?.start)&&Number.isFinite(session?.end)?now>=session.start*1000&&now<session.end*1000?'open':'closed':undefined,series:points.slice(-60).map(p=>p.close),source:'Yahoo Finance',quality:'公开报价 · 时效未确认'}
+ return {...symbol,price,priceChange,changePercent:priceChange===null?null:priceChange/previous*100,asOf,quotedAt:new Date(time*1000).toISOString(),timeZone:zone,marketState:Number.isFinite(session?.start)&&Number.isFinite(session?.end)?now>=session.start*1000&&now<session.end*1000?'open':'closed':undefined,seriesDates:points.slice(-60).map(p=>p.day),series:points.slice(-60).map(p=>p.close),source:'Yahoo Finance',quality:'公开报价 · 时效未确认'}
 }

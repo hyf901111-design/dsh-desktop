@@ -271,7 +271,17 @@ export function createPublicFinancialWidgetData(options:{identity:()=>string|nul
     const fallback=q.symbols.filter((s:SymbolRef)=>['SH','SZ'].includes(s.market)&&missing.has(symbolId(s)))
     if(fallback.length){try{const backup=await sinaQuotes(fallback);for(const s of fallback){try{values.set(symbolId(s),parseSinaQuote(s,backup.get(symbolId(s))));missing.delete(symbolId(s))}catch{check()}}}catch{check()}}
     const quotes:Row[]=q.symbols.flatMap((s:SymbolRef)=>values.has(symbolId(s))?[values.get(symbolId(s))!]:[])
-    if(q.asset==='index'){const native=quotes.filter(p=>p.market!=='INDEX');for(let i=0;i<native.length;i+=4)await Promise.all(native.slice(i,i+4).map(async quote=>{try{quote.series=(await history(quote as SymbolRef,'1d','none')).bars.slice(-60).map((b:Row)=>b.close)}catch{check();quote.series=[]}}))}
+    if(q.asset==='index'){
+     const native=quotes.filter(p=>p.market!=='INDEX')
+     for(let i=0;i<native.length;i+=4)await Promise.all(native.slice(i,i+4).map(async quote=>{
+      try{
+       const trend=await history(quote as SymbolRef,'1d','none'),bars=trend.bars.slice(-60)
+       quote.series=bars.map((b:Row)=>b.close)
+       quote.seriesDates=bars.map((b:Row)=>b.date)
+       quote.seriesSource=trend.source
+      }catch{check();quote.series=[];quote.seriesDates=[]}
+     }))
+    }
     result={quotes,errors:[...missing.values()],source:[...new Set(quotes.map(p=>p.source))].join(' / ')||'腾讯财经'}
    }else if(q.action==='history'){
     try{result=await history(q.symbols[0],q.period,q.adjustment)}catch(error){check();result={bars:[],error:(error as Error).message,source:'腾讯财经'}}
@@ -327,7 +337,8 @@ export function createPublicFinancialWidgetData(options:{identity:()=>string|nul
     const trend=await history({code:'HSTECH',market:'HK',name:hangSengTech.name},'1d','none')
     const series=trend.bars.slice(-60).map((bar:Row)=>bar.close)
     if(series.length>1){
-     hangSengTech.series=series;hangSengTech.seriesSource=trend.source;delete hangSengTech.seriesError
+     hangSengTech.series=series;hangSengTech.seriesDates=trend.bars.slice(-60).map((bar:Row)=>bar.date)
+     hangSengTech.seriesSource=trend.source;delete hangSengTech.seriesError
      result.errors=result.errors?.filter((error:Row)=>error.code!=='HSTECH.HK'||!String(error.error).startsWith('走势更新失败'))
     }
    }catch{check()}
