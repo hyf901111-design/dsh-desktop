@@ -302,11 +302,12 @@ export async function resolveTableRequest(
       ...metricsByName.map((f) => ({ axis: rowsAcross ? 'row' : 'column', name: f.key, ...spot(0, f.index) })),
     ]
     const item = one(names.filter((h) => h.name === key(request.target)))
-    if (request.qualifier) {
-      // A spoken demonstrative may itself be part of another real name.
-      const full = item.name + request.qualifier
+    if (request.qualifier || request.prefix) {
+      // A spoken classifier or a leading role may also be part of
+      // another real title. Require one unambiguous boundary.
+      const full = (request.prefix ?? '') + item.name + (request.qualifier ?? '')
       if ([...allHeaders, ...rows.map(r => r.key)].some(name =>
-        name.length > item.name.length && full.startsWith(name))) throw Error(missing)
+        name.length > item.name.length && (request.prefix ? full.endsWith(name) : full.startsWith(name)))) throw Error(missing)
     }
     if (
       (request.axis && item.axis !== request.axis) ||

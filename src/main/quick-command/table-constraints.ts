@@ -120,10 +120,21 @@ export function matrixQuery(raw: string): MatrixQuery | undefined {
 // Speech usually has no quotation marks. Only accept a fully delimited
 // old label + axis + literal new label. Disagreements must never be
 // delegated to a planner that might silently pick a homophone.
+// In “改一下表头，…改成…” the first verb scopes the edit, the
+// second binds both literal labels. The scope is never a label itself.
+const headerLead = /^((?:请你?|麻烦你?|帮我|给我|替我){0,3}(?:改|修改|换)(?:一下|下)(表头|行名|列名|行标签|列标签))[,，]?/u
 export const attemptedHeader = (text: string) => {
   const words = text.replace(/\s+/gu, '')
-  return /(?:表头|列名|行名|列标签|行标签)(?:麻烦你?|请你?|帮我)?(?:改|重命名|替换|换|叫|变|设置)/u.test(words) ||
+  return headerLead.test(words) || /(?:表头|列名|行名|列标签|行标签)(?:麻烦你?|请你?|帮我)?(?:改|重命名|替换|换|叫|变|设置)/u.test(words) ||
     /^(?:请你?|麻烦你?|帮我|给我|替我|先|再|把|将){0,7}(?:这张表的?)?(?:列表头|表头|行名|列名|列标签|行标签).{1,40}?(?:改[成为]|重命名|替换[成为]|换成)/u.test(words)
+}
+export function introducedHeader(words:string) {
+  const lead = headerLead.exec(words)
+  if (!lead) return
+  const body = words.slice(lead[0].length).replace(/[。!]$/u,'')
+  if (/^(?:把|将|对于|先|再|不要|请)|看|查|问|检查|确认|试试|如果|说|建议|还有|还是|和|或者|比较|是否|行吗|应该|适合/u.test(body)) return
+  const parsed = literalHeader(lead[2]! + body)
+  if (parsed && body.startsWith(parsed.target)) return { ...parsed, prefix:lead[1]! }
 }
 export function literalHeader(line: string) {
   // Quotation marks are not normally spoken. Parse "表头 A 改成 B"

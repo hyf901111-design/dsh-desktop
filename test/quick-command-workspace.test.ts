@@ -2286,6 +2286,35 @@ it('renames the exact spoken table header when the role precedes its unquoted na
   expect(f.model).not.toHaveBeenCalled()
 })
 
+it('binds an introductory header edit to the following complete replacement on the same axis',async()=>{
+  const words='改一下表头，计划量改成累计计划量。'
+  const condensed=words.replace(/[，。]/gu,'')
+  const f=shipmentTable()
+  const before=f.snapshot()
+  for(const peer of [condensed.replace('计划','返工'),condensed.replace('累计','累积'),condensed.replace('表头','行名'),
+    condensed.replace('改一下','看一下'),condensed.slice(5),condensed+'吗',condensed+'先不用改',condensed+'然后清空表格',
+    condensed.replace('计划量','计划量和返工量'),condensed.replace('累计计划量','红色'),condensed.replace('改成','')]){
+    await expect(f.say(words,peer),peer).rejects.toThrow()
+    expect(f.snapshot(),peer).toEqual(before)
+  }
+  await expect(f.say(words,condensed,true)).rejects.toThrow()
+  await expect(f.run(words)).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  expect(workAdmission(words,'spreadsheet')).toBe(true)
+  await f.say(words,condensed)
+  expect(f.cells('B1')[0]?.[0]?.value).toBe('累计计划量')
+  await f.say('请改一下行名，华柳区换成绿柳区','请改一下行名华柳区换成绿柳区')
+  expect(f.cells('A3')[0]?.[0]?.value).toBe('绿柳区')
+  expect(f.cells('D2')[0]?.[0]?.formula).toBe('=B2-C2')
+  expect(f.model).not.toHaveBeenCalled()
+  await expect(shipmentTable(true).say(words,condensed)).rejects.toThrow()
+  for(const name of ['表头计划量','改一下表头计划量']){
+    const same=spokenMatrix([['车间','计划量',name],['北区',43,12],['南区',5,7]])
+    const start=same.snapshot()
+    await expect(same.say(words,condensed)).rejects.toThrow()
+    expect(same.snapshot()).toEqual(start)
+  }
+})
 it('distinguishes a first-person preface and an explicit header rename from a request to check the header',async()=>{
   const phrase='我看看这张表，把计划量这个列名改成目标计划量。'
   const heard=phrase.replace(/[，。]/gu,'')

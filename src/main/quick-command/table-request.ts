@@ -1,4 +1,4 @@
-import { matrixQuery,numberLimit,quotedHeader,literalHeader,type Limit,type MatrixQuery } from './table-constraints'
+import { matrixQuery,numberLimit,quotedHeader,literalHeader,introducedHeader,type Limit,type MatrixQuery } from './table-constraints'
 import { gridExpression, subsetProjection } from './grid-expression'
 import { tableInquiry, type Inquiry } from './table-inquiry'
 import { distribute, groupedValues, operation } from './table-distribution'
@@ -17,7 +17,7 @@ export type TableRequest =
   | MatrixQuery
   | Inquiry
   | { kind: 'value' | 'history' | 'sum' | 'ascending' | 'descending'; target: string; population?: 'today' }
-  | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column'; qualifier?: string }
+  | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column'; qualifier?: string; prefix?: string }
   | { kind: 'numbers'; changes: Change[]; unit?: string; protect?: string; distribution?: 'individual'|'shared'
       locator?: string; groupAxis?: 'record'|'measure'; recipient?: true; recordFirst?: true
       addressedDelta?: {intro: string; qualifier: string}
@@ -400,7 +400,7 @@ function parseTableRequest(input: string): TableRequest | undefined {
     return
   }
   if (asking.test(introduction ? compact.slice(introduction.length) : compact)) return
-  const axisName=literalHeader(words.replace(/[!。]+$/u,'').replace(preface,''))
+  const axisName=introducedHeader(words) ?? literalHeader(words.replace(/[!。]+$/u,'').replace(preface,''))
   if(axisName&&!reject.test(axisName.target+axisName.value))return axisName
   const grouped=groupedValues(words)
   if(grouped)return {kind:'numbers',...grouped}
