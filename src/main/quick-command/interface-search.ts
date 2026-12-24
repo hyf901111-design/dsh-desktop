@@ -1,4 +1,4 @@
-import { plainListTerm } from './interface-batch'
+import { plainListTerm, replacementTerm } from './interface-batch'
 import { interfaceFields, safeInterfaceQuery, type InterfaceChange, type InterfaceSnapshot } from '../../shared/command-interface'
 import { resultComplement, searchLiteral, splitReadback, spokenSearchEnd } from './interface-clauses'
 import { syllables } from './interface-sounds'
@@ -352,6 +352,25 @@ export function checkedSearch(
   const value = a.literal === b.literal ? a.literal : a.reset.length ? undefined : resolve(a.literal, b.literal)
   if (!value) throw Error(invalid)
   return [...a.reset.map((field): InterfaceChange => ({ field, value: 'all' })), { field: 'search', value }]
+}
+
+// Only a literal box name and writing verb on the current list. Keep
+// the entire prefix, including the courtesies. A third decoder can
+// corroborate one complete utterance, never propose a new spelling.
+export function boxDictation(raw:string) {
+  if (raw.length>48 || /[\n\r]/u.test(raw)) return
+  const hit=/^((?:劳驾|请你?|帮我|麻烦你?|给我|先|再){0,3}(?:在|把)?(?:搜索|检索|查找)[框栏](?:里面|里|中|内)?(?:输入|填上|填入|写上|写入))(\p{Script=Han}{2,12})[。.]?$/u.exec(raw.replace(/ /gu,''))
+  if (!hit) return
+  const term=hit[2]!
+  if (!replacementTerm(term) ||
+      /(?:[上下前后]一?|第[一二两三四五六七八九十]+|最后一?)[个条项页份行]|点开|按下|选出|选取|选第|往下|回到|返回|翻页|翻到/u.test(term) ||
+      /不|别|停|等|撤|算了|并|接着|转到|提交|回车|密码|口令|秘钥|密钥|验证码|转账|支付|授权|切换|关掉|说|问|吗|呢|怎么|是否|什么|多少|哪|个字|这个词|就行|一下|[吧哈哦啊呗呀]$/u.test(term)) return
+  return {prefix:hit[1]!,term}
+}
+export function disputedBoxSearch(device:string, hosted:string) {
+  const a=boxDictation(device), b=boxDictation(hosted)
+  if(a && b && a.prefix===b.prefix && a.term.length===b.term.length && a.term!==b.term)
+    return {device:a.term,hosted:b.term}
 }
 
 // A late third reading can break a tie on one *literal* in a list.

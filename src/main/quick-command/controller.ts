@@ -19,7 +19,7 @@ import { preservesOtherFields } from './workspace-fields'
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
 import type { ClientInterface, InterfaceCommand } from './client-interface'
-import { pairedListTerms, repeatedLookup } from './interface-search'
+import { boxDictation, disputedBoxSearch, pairedListTerms, repeatedLookup } from './interface-search'
 import { disputedTabSearch, namedTabSearch, namesDestinationQuery, publicTabPair } from './choice-sequence'
 import { confirmChoiceFirst, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, localPair, matchingDecision, pageReview, repeatedDecision, samePageRequest, type FixedNavigation } from './choice-confirmation'
 import { fixedSearchReset, visibleListSwitch } from './interface-form'
@@ -529,9 +529,11 @@ export class CommandController {
     const timeout = setTimeout(()=>expires.abort(),inspection?5000:recognitionWindow)
     const reading = AbortSignal.any([signal,expires.signal])
     const namedTab = transcribe?.matchSearch && namedTabSearch(local)
-    const searchScene = namedTab && this.clientUI?.visibleChoice?.(namedTab.control)
+    const box = transcribe?.matchSearch && boxDictation(local)
+    const searchControl = namedTab?.control ?? (box ? local : undefined)
+    const searchScene = searchControl ? this.clientUI?.visibleChoice?.(searchControl) : undefined
     const mayCheckQuery = () => preferClient && this.clientUI && !this.game.active && !inspection && !initial?.following &&
-      (!namedTab || (searchScene !== undefined && this.clientUI.visibleChoice?.(namedTab.control) === searchScene)) &&
+      (!searchControl || (searchScene !== undefined && this.clientUI.visibleChoice?.(searchControl) === searchScene)) &&
       binding && (binding.mode === 'scheduled' || binding.mode === 'integrations') && observed && !observed.office &&
       sameBinding(observed.binding, binding) && sameBinding(binding, workspace?.current()) &&
       this.execution.clientFocused?.() && !this.task && !this.pending.length && this.view.turn === turn &&
@@ -562,8 +564,9 @@ export class CommandController {
           disputedAmount = true
           return ''
         }
-        if (hosted && transcribe.matchSearch && !reading.aborted && (namedTab || /搜|查找/u.test(local)) && mayCheckQuery()) {
-          const terms = namedTab ? disputedTabSearch(local,hosted) : pairedListTerms(local,hosted)
+        if (hosted && transcribe.matchSearch && !reading.aborted && (searchControl || /搜|查找/u.test(local)) && mayCheckQuery()) {
+          const terms = namedTab ? disputedTabSearch(local,hosted) :
+            box ? disputedBoxSearch(local,hosted) : pairedListTerms(local,hosted)
           if (terms && !interfaceVeto(local) && !interfaceVeto(hosted) &&
               !protectedInterfaceRead(local) && !protectedInterfaceRead(hosted)) {
             const matched = await Promise.race([transcribe.matchSearch(local,hosted,reading).catch(() => undefined), stopped])

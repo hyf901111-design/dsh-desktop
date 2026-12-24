@@ -3,7 +3,7 @@ import { streamChoicePrefix } from '../src/main/quick-command/interface-activati
 import { CommandController, type PlanNavigation } from '../src/main/quick-command/controller'
 import { completedViewGuard,unfinishedViewGuard } from '../src/main/quick-command/interface-speech'
 import { confirmedTranscript } from '../src/main/quick-command/voice-intent'
-import { disputedListSearch } from '../src/main/quick-command/interface-search'
+import { disputedListSearch, disputedBoxSearch } from '../src/main/quick-command/interface-search'
 import type { HostedVoiceEvent } from '../src/main/hosted-composer-voice'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ResearchVoiceController, registerResearchVoiceHandlers } from '../src/main/state/research-voice'
@@ -1250,6 +1250,50 @@ describe('Siren choice corroboration', () => {
         expect(run.mock.lastCall![0].searchScene).toBe(expected?31:undefined)
         expect(reader.decode).toHaveBeenCalledOnce()
       } finally {f.panel.dispose()}
+    }
+  })
+
+  it.each([
+    ['劳驾搜索框填上冬港。','same','冬港'],
+    ['劳驾搜索框填上东港','same','东港'],
+    ['劳驾搜索框填上西港','same',undefined],
+    ['劳驾搜索框填上冬，港','same',undefined],
+    ['搜索框填上东港','same',undefined],
+    ['劳驾搜索框填上东港然后打开','same',undefined],
+    ['劳驾搜索框填上冬港','missing',undefined],
+    ['劳驾搜索框填上冬港','moved',undefined],
+  ] as const)('checks the complete search box command against the original scene (%s, %s)',async(third,mode,expected)=>{
+    let scene=mode==='missing'?undefined:7
+    const device='劳驾搜索框填上冬港'
+    const {f,reader,say,run,editor}=pairedCapture(async()=>{
+      if (mode==='moved')scene=9
+      return third
+    },label=>label===device?scene:undefined)
+    try {
+      const stream=say(device,['劳驾','劳驾搜索框填上'])
+      await vi.waitFor(()=>expect(stream.finished).toBe(true))
+      expect(reader.decode).not.toHaveBeenCalled()
+      stream.receive({type:'final',text:'劳驾搜索框填上东港。'})
+      await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+      expect(reader.decode).toHaveBeenCalledTimes(mode==='missing'?0:1)
+      expect(run.mock.lastCall?.[0].searchWitness).toBe(expected)
+      expect(run.mock.lastCall?.[0].searchScene).toBe(expected?7:undefined)
+      expect(editor).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  })
+
+  it('does not extend box dictation past a short independent literal',()=>{
+    const d='请在搜索框里输入海湾', c='请在搜索框里输入海弯'
+    expect(disputedBoxSearch(d,c+'。')).toEqual({device:'海湾',hosted:'海弯'})
+    for(const other of [d,'你说'+c,c+'吗',c+'？',c+'然后提交',c.replace('输入','填上'),
+      c.replace('请',''),c.replace('搜索框','检索框'),c.replace('海弯','海'),c.replace('海弯','海港市')])
+      expect(disputedBoxSearch(d,other),other).toBeUndefined()
+    for(const prefix of ['他说','不必','如果','先别','告诉我','点击插件然后','']) {
+      const a=prefix+d, b=prefix+c
+      if(prefix)expect(disputedBoxSearch(a,b)).toBeUndefined()
+      for(const t of ['确认吗','别动','密码','删除','算了','先不','再点','口令','等等','取消','转账','验证码','算了吧',
+        '两个字','然后回车','还是原来','上一条','点开第一项','最后一行','点第三个','下一页'])
+        expect(disputedBoxSearch(a+t,b+t),t).toBeUndefined()
     }
   })
 

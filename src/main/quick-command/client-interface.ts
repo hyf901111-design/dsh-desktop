@@ -36,7 +36,7 @@ import { factsFor, interfacePlan, interfaceVeto, previousShellFields, type Inter
 
 import {inspectListNames} from './inspect-names'
 import { fileQuestion } from './interface-file-fields'
-import { checkedSearch, disputedListSearch } from './interface-search'
+import { boxDictation, checkedSearch, disputedBoxSearch, disputedListSearch } from './interface-search'
 import { nativeCandidate, runNativeView, type InterfaceCommand, type ViewPort, type LibraryHistory } from './interface-native'
 import { appearanceRequest,watchLayout,preserveSnapshot } from './scene-properties'
 export type { InterfaceCommand } from './interface-native'
@@ -202,7 +202,7 @@ export class ClientInterface {
     if (rail) return scene.targets.filter(t => t.area === 'rail' && t.name === rail).length === 1 ?
       scene.sequence : undefined
     if (!field) return
-    if (fixedSearchReset(text, mode))
+    if (fixedSearchReset(text, mode) || (mode!=='knowledge' && boxDictation(text)))
       return scene.targets.filter(t => t.area === 'center' && t.name === 'query').length === 1 ? scene.sequence : undefined
     const option = visibleListSwitch(text,mode) ?? (mode === 'integrations' && fixedCategory(text))
     if (option) return scene.targets.filter(t=>t.area==='center' && t.name===option).length===1 ? scene.sequence : undefined
@@ -486,7 +486,11 @@ export class ClientInterface {
       }
       return named.message
     }
-    const plan=listBatch(text, local, view)
+    // Both original commands must independently resolve to this field.
+    // The winning term still goes through query checks and readback.
+    const agreedBox=request.searchWitness && local && boxDictation(local)
+      ? this.witnessedBox(request,view,local,request.searchWitness) : undefined
+    const plan=agreedBox ?? listBatch(text, local, view)
     if (this.retained) {
       if (!this.retained.matches(request, view)) this.retained = undefined
       else if (plan?.expectedQuery) plan.expectedQuery = this.retained.expected(request, plan.expectedQuery)
@@ -719,6 +723,10 @@ export class ClientInterface {
         steps[0]!.go.recent !== protectOrder.recent)
     )
       throw Error('左侧会话显示方式当前不可核实，未调整布局')
+    if(agreedBox && (!local || request.searchScene!==this.visibleChoice(local) ||
+        !sameBinding(request.binding,this.port?.current()) || steps.length!==1 || !steps[0] ||
+        !('field' in steps[0]) || steps[0].field!=='search' || steps[0].value!==request.searchWitness))
+      throw Error(blocked)
     const applied=await this.applySteps(view,request,steps,facts,signal,check,{
       program,batch:batch ?? singleSearch,verify,expectedQuery:plan?.expectedQuery,watchSearch:!!slot?.listReceipt,
     })
@@ -763,6 +771,21 @@ export class ClientInterface {
     }
     if(!followUp&&steps.some(step=>'field' in step)&&completed.includes('count'))remember('results')
     return reply(view,[...completed,...facts])
+  }
+
+  private witnessedBox(request:InterfaceCommand,view:InterfaceSnapshot,local:string,witness:string) {
+    const terms=disputedBoxSearch(local,request.text)
+    if(!terms || request.readOnly || request.confirmed || request.unconfirmedList ||
+       request.searchScene===undefined || request.searchScene!==this.visibleChoice(local) ||
+       (witness!==terms.device && witness!==terms.hosted) || !view.token || view.busy || !view.fields.search ||
+       (view.surface!=='scheduled' && view.surface!=='integrations') || request.binding?.mode!==view.surface ||
+       !this.port || !sameBinding(request.binding,this.port.current())) throw Error(blocked)
+    for(const [raw,value] of [[local,terms.device],[request.text,terms.hosted]] as const){
+      const slot=resolveControl(raw,undefined,view)
+      if(!slot || slot.then || slot.report || slot.change.field!=='search' || slot.change.value!==value)
+        throw Error(blocked)
+    }
+    return {steps:[{field:'search',value:witness} as InterfaceChange],expectedQuery:undefined}
   }
 
   private async applySteps(view:InterfaceSnapshot, request:InterfaceCommand, steps:InterfaceStep[],

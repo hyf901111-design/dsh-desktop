@@ -1202,6 +1202,44 @@ it('uses the whole third reading only on the bound list, for one search field an
   } finally { await page.close() }
 })
 
+it.each(['scheduled','integrations'] as const)('requires one still visible center box for a witnessed assignment (%s)',async mode=>{
+  const {page,probe,navigate,state,interpret}=await fixture(mode)
+  const binding={mode,ownerAccountId:'A',sessionId:'B',generation:'G'}
+  const port={current:vi.fn(()=>binding),acquire:vi.fn()}
+  const target={area:'center' as const,name:'query' as const}
+  const live={sequence:23,targets:[target],wait:vi.fn()}
+  const client=new ClientInterface(probe,navigate,()=>true,interpret,port,live)
+  const local='劳驾搜索框填上播客',text='劳驾搜索框填上波克。'
+  const ask=(searchScene?:number,searchWitness?:string,a=local,b=text,readOnly=false)=>
+    client.run({local:a,text:b,searchScene,searchWitness,binding,readOnly},new AbortController().signal,vi.fn())
+  try{
+    const before=await probe({})
+    expect(client.visibleChoice(local)).toBe(23)
+    for(const [scene,witness,d,h,read] of [
+      [23,undefined],[22,'播客'],[undefined,'播客'],[23,'播报'],[23,'播客',local,text,true],
+      [23,'播客',local+'先别做',text],[23,'播客',local,text.replace('填上','输入')],
+    ] as const)await expect(ask(scene,witness,d,h,read)).rejects.toThrow()
+    live.targets=[target,target]
+    await expect(ask(23,'播客')).rejects.toThrow()
+    live.targets=[]
+    await expect(ask(23,'播客')).rejects.toThrow()
+    live.targets=[target]
+    expect(probe.mock.calls.some(([q])=>q.change)).toBe(false)
+    await ask(23,'播客')
+    const after=await probe({})
+    expect((await probe({token:after.token,matchSearch:'播客'})).searchMatches).toBe(true)
+    expect(after.selected).toEqual(before.selected)
+    port.current.mockReturnValue({...binding,generation:'elsewhere'})
+    await expect(ask(23,'波克')).rejects.toThrow()
+    const next=await probe({})
+    expect((await probe({token:next.token,matchSearch:'播客'})).searchMatches).toBe(true)
+    expect(probe.mock.calls.filter(([q])=>q.change)).toHaveLength(1)
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+    expect(navigate).not.toHaveBeenCalled()
+    expect(interpret).not.toHaveBeenCalled()
+  }finally{await page.close()}
+})
+
 it('keeps the same explicit tab and query verb for a short lookup with two spellings',()=>{
   const label='点击已暂停那个标签'
   const left=label+'再帮我查一下合眼'

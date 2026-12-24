@@ -3,7 +3,7 @@ import { pendingPageName } from '../../shared/spoken-navigation'
 import { changedSpelling, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, restoredSpelling } from '../quick-command/choice-confirmation'
 import { choiceRevision, controlOverlap, correctionOverlap, devicePreview, droppedPublicSuffix, heldReplacement, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, restoredSelection, revisionPrefix, revisionWords, rollingStatus } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
-import { disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
+import { boxDictation, disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
 import { searchResetTarget } from '../quick-command/interface-form'
 import { sameLabel } from '../quick-command/interface-sounds'
 import { fixedSidebars } from '../quick-command/interface-series'
@@ -410,6 +410,9 @@ export class ChoiceAudio {
     this.frames = []
     const result = await pending
     if (!result || signal.aborted || this.blocked) return
+    // A pause inside a dictated search value is not evidence for a
+    // joined spelling. Check the actual third sentence before folding.
+    if (boxDictation(device) && (!boxDictation(final) || !boxDictation(result))) return
     const other = words(result)
     return other === a ? 'device' as const : other === b ? 'hosted' as const : undefined
   }
