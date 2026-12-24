@@ -145,21 +145,27 @@ function requestedResults(words: string) {
 // the request, list, verb and object before the generic “搜 + text”
 // extractor sees it. Do not silently drop a conflicting page or noun.
 function findInList(raw: string) {
-  if (!raw.includes('列表') || !/找找|找一下|找出来|搜(?:索)?出来/u.test(raw)) return
+  if (!raw.includes('列表') || !/找找|找一下|找出来|搜(?:索)?(?:出来|一下|一?个词)/u.test(raw)) return
   const text = raw.trim().replace(/[。!！]$/u,'').replace(/[？?，,。]?谢谢你?$/u,'')
   const head = /^(?:请你?|麻烦你?|能不能|可不可以|能否|可以|能|帮忙|帮我|替我|给我|,|，){0,5}(?:在|把)(?:当前|这个|((?:定时)?任务|插件中心)的?)?列表[里中内][，,]?/u.exec(text)
   if (!head) return
   const body = text.slice(head[0].length)
-  const verb = /^(?:找找|找一下|搜(?:索)?出来|搜(?:索)?(?=.{2,36}那[项条个](?:给我?)?找出来))/u.exec(body)
-  if (!verb) return
   const ask = /^(?:能不能|可不可以|能否|可以|能)(?:帮忙|帮我|替我|给我)/u.test(head[0])
+  // “再搜个词，X” introduces a literal, including any final syllable.
+  // A polite question needs both the addressee and a search verb.
+  const keyword = /^(?:再)?搜(?:索)?一?个词[，,]?/u.exec(body)
+  const request = ask && /^搜(?:索)?一下/u.exec(body)
+  const verb = keyword || request || /^(?:找找|找一下|搜(?:索)?出来|搜(?:索)?(?=.{2,36}那[项条个](?:给我?)?找出来))/u.exec(body)
+  if (!verb) return
   if (!ask && /[?？]$/u.test(text) && !/[呗吧][?？]$/u.test(text)) throw Error(invalid)
-  const object = body.slice(verb[0].length).replace(/[?？]$/u,'')
-    .replace(ask ? /[呢吗吧呗]$/u : /[吧呗]$/u, '')
+  const rest = body.slice(verb[0].length).replace(/[?？]$/u,'')
+  const object = keyword ? rest : request ? rest.replace(/[呢吗]$/u, '') : rest.replace(ask ? /[呢吗吧呗]$/u : /[吧呗]$/u, '')
   const qualified = /^(?:包含|含有?|带有?|那[个条项])(.+?)的(任务|工具|条目)(?:(?:给我?)?找出来)?$/u.exec(object)
   const referenced = /^(.+?)那[条项个](?:(?:给我?)?找出来)?$/u.exec(object)
   const term = qualified?.[1] ?? referenced?.[1] ?? object
-  if ((!qualified && !referenced && verb[0].startsWith('搜')) ||
+  if ((keyword && (qualified || referenced)) ||
+      (!keyword && !request && !qualified && !referenced && verb[0].startsWith('搜')) ||
+      ((keyword || request) && /之前|上次|刚才|关键[词字]|的联系人|原因|几次|多久|如何|需要|能否|应该|的话|假如|[他她它]|密码|点击|点[开下]|切换|跳转/u.test(term)) ||
       term.length < 2 || !plainListTerm(term) ||
       /[哪谁怎吗呢这那我你说不没别]|^(?:有|带|含|下|一下)|的$|状态|类型|权限|数量|内容|价格|费用|版本|来源|时候|是否|什么|几[项个条]|还是|或者|同时|接着|取消|撤销|等等|算了|确认|停下|发送|关闭|删除|提交|安装|修改|看看|清空|查找|找出|出来|列表|任务里|网页|网站|飞书|微信/u.test(term))
     throw Error(invalid)
