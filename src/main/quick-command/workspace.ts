@@ -142,6 +142,7 @@ export function parseScope(answer:string,request:WorkRequest):WorkScope|undefine
     if(![text,counterpart].every(simpleSheetUndo)){
       const kind=sheetUndoKind(text)
       if(!kind||kind!==sheetUndoKind(counterpart))return
+      if(kind==='distinctCell' && !request.local)return
       if(kind==='sheetEdit' && (!request.local || (/[?？]$/u.test(text) && /[?？]$/u.test(counterpart))))return
     }
   }
@@ -948,7 +949,8 @@ export class WorkspaceRunner {
             if(scope.mode==='spreadsheet'){
               const asked=sheetUndoKind(request.text)
               if(asked!==sheetUndoKind(request.local??request.text)||asked&&
-                  (!last.undoKinds?.includes(asked)||!position.sheetId||last.sheetId!==position.sheetId))
+                  (!last.undoKinds?.includes(asked)||!position.sheetId||last.sheetId!==position.sheetId||
+                   (asked==='distinctCell' && (!last.valueReceipt || last.valueReceipt.expires<=Date.now()))))
                 throw Error('上一步和你要撤销的改动不同，已保留当前表格')
             }
             if(scope.mode==='presentation'&&[request.text,request.local??request.text].some(text=>
@@ -1053,8 +1055,18 @@ export class WorkspaceRunner {
                 position.selectionVersion === last.initial.selection && position.slideId === last.initial.id &&
                 !position.element && plan.args.operations.every((op) => op.op === 'text'))
               this.last.initial = last.initial
-            if(plan.cellProof?.deltas&&this.last&&this.last.revision===receipt.revision&&epoch===this.undoEpoch)
+            if(plan.cellProof?.deltas&&this.last&&this.last.revision===receipt.revision&&epoch===this.undoEpoch) {
+              // Remember only that the preceding confirmed edit was a
+              // different cell on this sheet. Never stack or replay undo.
+              const prior=last?.valueReceipt
+              if(prior && prior.expires>Date.now() && last?.revision===doc.revision &&
+                 last.sheetId && last.sheetId===this.last.sheetId &&
+                 last.undoKinds?.includes('sheetEdit') && this.last.undoKinds?.includes('sheetEdit') &&
+                 prior.edits.length===1 && plan.cellProof.deltas.length===1 &&
+                 prior.edits[0]!.ref!==plan.cellProof.deltas[0]!.ref)
+                this.last.undoKinds.push('distinctCell')
               this.last.valueReceipt={edits:plan.cellProof.deltas,range:position.range,selection:position.selectionVersion,expires:Date.now()+30_000}
+            }
             const single=plan.args.operations.length===1?plan.args.operations[0]:undefined
             if(single&&this.last&&this.last.revision===receipt.revision&&epoch===this.undoEpoch){
               if(single.op==='text'&&scope.mode==='presentation'&&single.slideId&&single.elementId){

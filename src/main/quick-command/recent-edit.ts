@@ -19,6 +19,17 @@ const request = (sheet: boolean) => {
 }
 const scoped = request(true)
 const single = request(false)
+// “前面改的那一处” is more specific than “earlier changes”. Require
+// evidence for two different saved cells. Do not treat the reference
+// as a generic undo of a batch or as a board operation.
+const previousCell = '(?:前面|之前|先前)(?:改|修改|调整)(?:过|好)?的[那这](?:一|1)?(?:处|格|个单元格)(?:保留|留着|保持原样|不变)'
+const preserveCell = new RegExp('^' + previousCell + '|' + previousCell + '$', 'u')
+export function latestDistinctCell(text: string) {
+  if (text.length > 54 || /[\r\n?？]/u.test(text) || !text.includes('撤')) return false
+  const words = text.replace(/[ ，,]/gu,'').replace(/[。！!.]$/u,'')
+  const action = words.replace(preserveCell, '')
+  return action !== words && (single.test(action) || scoped.test(action))
+}
 export function latestEditOnly(text: string, context: 'board' | 'sheet') {
   if (text.length > 54 || /[\r\n]/u.test(text) || !text.includes('撤')) return false
   const words = text.replace(/[ ，,]/gu, '').replace(/[。！!.]$/u, '')

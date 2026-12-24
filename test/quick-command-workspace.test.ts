@@ -997,6 +997,36 @@ it('keeps earlier sheet edits when both readings ask to undo just the latest one
   }
 })
 
+it.each([false,true])('protects a separately saved earlier cell when undoing the latest write, rotated %s',async rotated=>{
+  const words='撤销刚才那次修改，前面改的那一处留着。'
+  const peer='之前改的那一格保留只撤销最后一步'
+  for (const speech of [words,peer]) expect(workAdmission(speech,'spreadsheet'),speech).toBe(true)
+  const make=()=>spokenMatrix([['门店','销量'],['南岭',23],['北城',42]],rotated)
+  const first='把南岭的销量改成37', second='把北城的销量改成66'
+  const f=make()
+  await f.say(first)
+  await f.say(second)
+  await expect(f.say(words,peer)).resolves.toContain('已撤销')
+  expect(await f.say('南岭的销量是多少')).toContain('37')
+  expect(await f.say('北城的销量是多少')).toContain('42')
+  await expect(f.say(words,peer)).rejects.toThrow()
+  expect(f.model).not.toHaveBeenCalled()
+  for(const scenario of ['single','same','failed','manual','changed','different scope','question','same batch','timeout']){
+    const g=make()
+    if(scenario!=='single') await g.say(first)
+    if(scenario==='manual')g.spreadsheet.apply(key,'manual',{revision:g.snapshot().revision,operations:[{...mark,range:'A1'}]})
+    const change = scenario==='same batch'?'把南岭和北城的销量各加五':scenario==='same'?second.replace('北城','南岭'):second
+    await g.say(change)
+    if(scenario==='failed')await expect(g.say('把站外的销量改成58')).rejects.toThrow()
+    const before=g.snapshot()
+    const other=scenario==='changed'?peer.replace('保留','也撤销'):scenario==='different scope'?'在表格里撤销刚刚那一次修改':
+      scenario==='question'?peer+'吗？':peer
+    const clock=scenario==='timeout'?vi.spyOn(Date,'now').mockReturnValue(Date.now()+32_000):undefined
+    try{await expect(g.say(words,other),scenario).rejects.toThrow()}finally{clock?.mockRestore()}
+    expect(g.snapshot()).toEqual(before)
+    expect(g.model).not.toHaveBeenCalled()
+  }
+})
 it('only undoes a named table change when it describes the whole preceding saved batch',async()=>{
   const f=fixture('spreadsheet')
   const say=(text:string)=>f.runner.run({binding:f.runner.current(),text,local:text},f.abort.signal,vi.fn())
