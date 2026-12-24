@@ -155,13 +155,22 @@ export function pageVerbReview(text: string) {
 // “从甲去乙里头看看” names two pages but requests one navigation.
 // Accept only a terminal location or generic purpose, never a second
 // object. The source is checked against the live binding below.
-const fromPage = new RegExp('^(?:(?:请你?|帮我|麻烦你?|给我|咱们?|快点?|赶紧)[，,]?)?先?(?:离开|从)(' +
+const transferRequest = /^(?:你|您)?(?:能不能|能否|可不可以|可以|能)(?=帮我|带我|替我|给我)/u
+const fromPage = new RegExp('^(?:(?:请你?|帮我|带我|替我|麻烦你?|给我|咱们?|快点?|赶紧)[，,]?){0,2}先?(?:离开|切出|从)(' +
   publicPageName + ')(?:页面?)?[，,]?(?:然后|接着|再)?(?:直接|马上|现在就|立刻)?' +
-  '(?:去|进入?|前往|转到|跳到|回到|切换?[到去]|换到)(' + publicPageName +
+  '(?:带我|帮我)?(?:去|进入?|前往|转到|跳到|回到?|切换?[到去]|换到)(' + publicPageName +
   ')(?:页面?)?(?:里[面头]?)?(?:看看|看一下|操作)?$', 'u')
 function endpoints(text: string) {
-  if (text.length > 40 || /[\r\n?？]/u.test(text)) return
-  return fromPage.exec(text.replace(/ /gu,'').replace(/[。.!！]$/u,''))
+  if (text.length > 40 || /[\r\n]/u.test(text)) return
+  let words = text.replace(/ /gu, '').replace(/[。.!！]$/u, '')
+  // A question needs a direct request addressed to the assistant, even
+  // when the recognizer drops the question mark on one of the channels.
+  if (transferRequest.test(words)) {
+    words = words.replace(transferRequest, '').replace(/[吗么]?[?？]?$/u, '')
+  } else if (/(?:带我|帮我|替我|给我)/u.test(words)) {
+    words = words.replace(/[，,]?(?:好不好|行不行|好[吗么]|行[吗么])[?？]?$/u, '')
+  }
+  return fromPage.exec(words)
 }
 export function pageReview(text: string) {
   return !!pageVerbReview(text) || !!endpoints(text)
