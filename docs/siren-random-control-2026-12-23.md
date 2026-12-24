@@ -49,6 +49,9 @@
 - [Type as You Speak 对整句和尾词的处理](https://github.com/iller7/type-as-you-speak/commit/e28a8da5c618e0a96de829fb85c1b2a4f749365f)提示要分清词的发音时间和字幕到达时间。在有相应中间结果的 793 段历史录音中，281 段设备终稿出现续字，其中 224 段的终稿与原话规范化后完全相符。按消息到达时刻裁掉尾词会损坏指令，包括否定词。见 `late-words-08.json`。
 - [skydive-lab 的虚拟输入方案](https://github.com/andriivladyka/skydive-lab/commit/eb059f44879afb288e9c057155151815ca730d01)可供配对播放参考。本机额外核对独立输入进程、目标程序签名与前台状态。[freedive 的计时脚本](https://github.com/Conradmaker/freedive/blob/a39474f96da84daafa256bb04513f322ec7dc546/scripts/race.mjs)需要操作者介入，无法用作 Skydive 语音已开启的证据。
 
+- [OpenWhispr 12 月 23 日的语音控制更新](https://github.com/OpenWhispr/openwhispr/commit/b2662dece63f38a6edd679b75274d54a0420e3ae)在[判断叫停后的短语](https://github.com/OpenWhispr/openwhispr/blob/b2662dece63f38a6edd679b75274d54a0420e3ae/src/components/agent/useVoiceCall.ts#L1052-L1067)时排除短语本身的发声时长。Siren 将这个思路用于转述保护。历史 365 段带起声事件的录音中，从首次符合条件的音频帧到显示第一条设备字幕，中位数 933 毫秒，最长 1,419 毫秒。3ebb88cb0 从有效起声判断下一句是否落在转述范围内，最多额外允许 1,500 毫秒出现首个字。重复音频帧不能续期，普通控制没有额外定时器。见 `quote-lag-09.json`。
+- [AirPilot 的本机输入处理](https://github.com/0PeterAdel/airpilot/commit/2586f5f273037578c686d9263d717dfb3de3fa22)提供了比较中间字幕稳定时间的思路。把等待 260 毫秒的做法用于 Siren 既有云端字幕，仅对固定可逆操作做离线模拟，每段最多取一次。1,098 段中会得到 179 个候选，128 个早于话音结束，9 个来自不应执行的场景，150 个只是整句的开头，各项可重叠。Siren 只在静音时预约本机复核，仍等完整指令。这项模拟不评价 AirPilot 本身。见 `debounce-09.json`。
+
 ### 收尾策略的代价
 
 离线比较只跑音频计量，不运行识别器和界面。计时器在有声末尾之前超过 100 毫秒就停止算提前切断。平均等待只计其余录音，不含模型推理耗时。CPU 单线程模型推理中位数约 43 毫秒。完整参数在 `smart-turn-08.json` 和 `smart-turn-trim-08.json`。
