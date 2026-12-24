@@ -1690,6 +1690,72 @@ describe('Siren choice corroboration', () => {
       }finally{f.panel.dispose()}
     }
   })
+  it('holds a repeated tap after rejecting a tab only for a unique replacement restored in a later preview',async()=>{
+    const stem='不要选经验记忆选'
+    const term=stem+'文件资料'
+    const full=term+'标签', echo=stem+'选文'
+    const partials=['不要选经','不要选经验记忆记','不要选经验记忆',stem,echo,
+      '不要选经验记忆经验记忆选文',echo,stem+'文件',stem+'文件文件资料',term,full.slice(0,-1)]
+    for(const [parts,review,preview,last,other,ok] of [
+      [partials,full.slice(0,-1),full,full,'不要选经验记忆，选文件资料标签。',true],
+      [[stem,echo],full,'',full,full,false],
+      [[stem,echo,stem+'别动',term],full,full,full,full,false],
+      [[stem,echo,stem+'经验记忆',term],full,full,full,full,false],
+      [[stem,stem+'选经验',term],full,full,full,full,false],
+      [[stem,stem+'选应用',term],full,full,full,full,false],
+      [[stem,echo,stem+'选文档',term],full,full,full,full,false],
+      [partials,full.slice(0,-1),'',full,full,false],
+      [partials,full.slice(0,-1),full,full,full+'先不选',false],
+      [partials,full.slice(0,-1),full,full.replace('选文件','选选文件'),full,false],
+      [partials,full.slice(0,-1),full,full,full.replace('选文件','选选文件'),false],
+    ] as const){
+      const {f,run,binding,control,editor}=pairedCapture(async()=>other)
+      try{
+        binding.mode='knowledge'
+        startPhrase(f,parts[0]!)
+        for(const text of parts.slice(1))f.emit({type:'partial',text})
+        f.emit({type:'command-reset',witness:review,peer:'',reviewTail:Buffer.alloc(4800)})
+        f.emit({type:'state',state:'transcribing'})
+        if(preview)f.emit({type:'partial',text:preview})
+        expect(run).not.toHaveBeenCalled()
+        f.emit({type:'utterance',text:last})
+        if(ok){
+          await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce(),{timeout:500})
+          expect(run.mock.lastCall?.[0]).toMatchObject({text:'点击文件资料标签',readOnly:false})
+        }else{
+          await new Promise(resolve=>setTimeout(resolve,15))
+          expect(run,parts.join('|')).not.toHaveBeenCalled()
+        }
+        for(const fn of [control,editor,f.run])expect(fn).not.toHaveBeenCalled()
+        expect(f.turns.every(t=>!t.finished)).toBe(true)
+      }finally{f.panel.dispose()}
+    }
+  })
+
+  it('preserves a held MCP choice through a single letter without treating the letter as the choice',async()=>{
+    const stem='先别点应用改为点', phrase=stem+'MCP标签'
+    for(const [tail,ok] of [
+      [['M','M C','M C P','MCP标签'],true], [['M','点M','MCP标签'],true],
+      [['M'],false], [['M C'],false], [['M','M B','MCP标签'],false],
+      [['M','MCP别动','MCP标签'],false], [['M','插件','MCP标签'],false],
+    ] as const){
+      const {f,run,binding}=pairedCapture(async()=>phrase)
+      try{
+        binding.mode='integrations'
+        startPhrase(f,stem)
+        for(const suffix of ['点M',...tail])f.emit({type:'partial',text:stem+suffix})
+        f.emit({type:'command-reset',witness:phrase,peer:'',reviewTail:Buffer.alloc(4800)})
+        f.emit({type:'state',state:'transcribing'})
+        f.emit({type:'utterance',text:phrase})
+        if(ok)await vi.waitFor(()=>expect(run.mock.lastCall?.[0].text).toBe('点击MCP标签'),{timeout:500})
+        else{
+          await new Promise(resolve=>setTimeout(resolve,15))
+          expect(run,tail.join('|')).not.toHaveBeenCalled()
+        }
+      }finally{f.panel.dispose()}
+    }
+  })
+
   it('waits for a full library name after a clipped native objection and accepts only two identical final corrections',async()=>{
     const start='不要点文件资料请选', full=start+'经验记忆', long=start+'择经验记忆'
     for (const [cut,preview,final,other,ok] of [

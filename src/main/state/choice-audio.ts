@@ -224,12 +224,14 @@ export class ChoiceAudio {
       if (this.pendingLabel) {
         if (part.startsWith(this.pendingLabel)) this.pendingLabel = undefined
         else {
-          // The device may restore 文, 文件, then 文件资料 separately.
+          // The device may restore 文, 文件, then 文件资料 separately,
+          // or M, MC, MCP. An initial 已 cannot identify a status.
           // Insist on progress toward the same, already constrained
           // public name. A final alone can never discharge the hold.
-          const word = /(?:文件资料|经验记忆)$/u.test(this.pendingLabel) &&
-            (part === this.pendingLabel.slice(0,-2) || part === this.pendingLabel.slice(0,-3)) &&
-            part.startsWith(this.local)
+          const word = part.startsWith(this.local) && (
+            (/(?:文件资料|经验记忆)$/u.test(this.pendingLabel) &&
+              (part === this.pendingLabel.slice(0,-2) || part === this.pendingLabel.slice(0,-3))) ||
+            (this.pendingLabel.endsWith('MCP') && part===this.pendingLabel.slice(0,-2)))
           if (!word && part !== this.pendingLabel.slice(0,-1)) return this.block()
         }
       }

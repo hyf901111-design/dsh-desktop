@@ -186,6 +186,7 @@ const corrected = selectVerb + noun + tabSuffix +
   '(?:不对|口误|我?(?:(?:刚才|刚刚|刚)(?:那个|这个)?)?说[错反]了)(?:请|改|改为|改成)?'
 const selfCorrection = new RegExp('^先?' + corrected + selectVerb + noun + tabSuffix + '$', 'u')
 const correctionLead = new RegExp(lead + corrected + '(?:点击|点按|点|选择|选中|选)(?:一下?)?$', 'u')
+const negativeTap = new RegExp('^(?:先)?(?:别|不要)' + action + noun + tabSuffix + '(?:请|改|改为|改成)?[点选]$', 'u')
 const change = '(?:直接|现在|请)?(?:改选|改成|换成|切换?到|选择|选中|选|点击|点)'
 const finish = '(?:现在就(?:切|换|做|搞定)|马上切|就行|就好|吧)?'
 // A speaker can repeat the desired option after withdrawing the first.
@@ -448,13 +449,20 @@ export function overlappingRevision(part: string, previous: string) {
   // A tap just heard after a correction can appear again with the
   // first sound of the new tab. Keep the complete, unique replacement
   // as a constraint until a later clean preview restores it verbatim.
-  if (part.length <= 64 && /[点选]$/u.test(previous) && part.startsWith(previous) &&
-      part[previous.length] === previous.at(-1) && correctionLead.test(previous)) {
-    const fragment = part.slice(previous.length + 1).toLowerCase()
-    if (fragment && fragment !== '已') {
+  // In a negated choice, 选选文 can alternate with 选文. Require
+  // the same earlier verb and retain any new syllables already heard.
+  const echo = part.length<=64 && /([点选])\1([\p{Script=Han}a-z]{1,4})$/iu.exec(part)
+  if (echo) {
+    const stem = part.slice(0,echo.index+1)
+    const fragment = echo[2]!.toLowerCase()
+    if (fragment !== '已' && ((previous===stem && correctionLead.test(stem)) ||
+        (previous.startsWith(stem) && negativeTap.test(stem.toLowerCase())))) {
       const matches = [...labels].filter(([name]) =>
-        name.startsWith(fragment) && choiceRevision(previous + name))
-      if (matches.length === 1) return previous + matches[0]![1].value
+        name.startsWith(fragment) && choiceRevision(stem + name))
+      if (matches.length === 1) {
+        const target = stem + matches[0]![1].value
+        if (target.startsWith(previous)) return target
+      }
     }
   }
   // Speech can briefly drop 不 from an already observed 不对切到.
