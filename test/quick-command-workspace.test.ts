@@ -3782,6 +3782,35 @@ it.each([false,true])('matches each record to its own spoken amount under one na
   expect(f.snapshot()).toEqual(before)
 })
 
+it.each([false,true])('accepts repeated and elided row locators only under the same spoken measure, transposed %s', async rotate=>{
+  const data=[['社区','到货量','预订量'],['西关',54,32],['枫林',56,43],['海港',45,11]]
+  const axis=rotate?'列':'行'
+  const f=spokenMatrix(data,rotate)
+  const first='看着表格呢，把西关那'+axis+'的到货量改成61，枫林那'+axis+'改成七十三，海港设为18。'
+  const peer='看着表格呢把西关那'+axis+'的到货量改成六十一枫林那'+axis+'改成73海港设为十八'
+  await f.say(first,peer)
+  for(const [region,value] of [['西关',61],['枫林',73],['海港',18]] as const)
+    expect(await f.say(region+'的到货量是多少')).toContain(String(value))
+  expect(await f.say('枫林的预订量是多少')).toContain('43')
+  expect(f.model).not.toHaveBeenCalled()
+  const old=f.snapshot()
+  const edit=first.replace('61','62')
+  const other=peer.replace('六十一','六十二')
+  for(const mismatch of [other.replace('枫林那'+axis,'枫林'),other.replace('枫林那','枫林这'),other.replace('海港','海港的'),
+    other.replace('枫林','海港'),other.replace('海港','预订量'),other.replace('73','74'),other.replace('枫林那'+axis,'枫林那'+(rotate?'行':'列')),
+    other.replace('海港设为十八',''),other+'先别动']) {
+    await expect(f.say(edit,mismatch),mismatch).rejects.toThrow()
+    expect(f.snapshot()).toEqual(old)
+  }
+  for(const competing of [[...data,['枫林那'+axis,23,61]],[...data,['三海港',21,45]],
+    [['社区','到货量','海港'],['西关',54,32],['枫林',56,43],['海港',45,11]]]) {
+    const g=spokenMatrix(competing,rotate)
+    const initial=g.snapshot()
+    await expect(g.say(first,peer)).rejects.toThrow()
+    expect(g.snapshot()).toEqual(initial)
+  }
+})
+
 it.each([false,true])('resolves the first record after a spoken measure scope only on a unique axis, rotated %s',async rotated=>{
   const column=rotated?'行':'列'
   const rows=[['站点','周转箱','托盘'],['前湾',12,2],['东湖',17,3],['中港湾',21,5]]

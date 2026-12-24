@@ -22,7 +22,7 @@ const operand = '([负零一二三四五六七八九十两百千点\\d.-]{1,17})
 const label = '(\\p{Script=Han}{2,20}?)'
 const setAddress = new RegExp('^' + label + '([这那](?:一|1)?[行列])', 'u')
 const firstValue = new RegExp('^的' + label + setWord + operand, 'u')
-const anotherValue = new RegExp('^' + label + '(的?)' + setWord + operand, 'u')
+const anotherValue = new RegExp('^' + label + '([这那](?:一|1)?[行列])?(的?)' + setWord + operand, 'u')
 const unsafeName = (name: string) => unsafe.test(name) ||
   /的|别|不|勿|还是|或者|取消|再把|接着|然后|再将|同时|其余|改|替换|设置|调到|加上|还有|[这那]一?[行列]|[和与跟]|只[读看查]|核对|读出|看一下|先看|告诉|检查|验证|确认|查询|算了/u.test(name)
 
@@ -44,6 +44,7 @@ export function groupedValues(words: string) {
   const field = first?.[1] ?? header[1]!
   if (unsafeName(field)) return
   const changes: {target:string;op:'set';amount:number}[] = []
+  const references: string[] = []
   function add(record:string, value:string) {
     const amount = officeQuantity(value)
     const target = record + '的' + field
@@ -58,10 +59,16 @@ export function groupedValues(words: string) {
   while (rest && changes.length < 6) {
     rest = rest.replace(/^[,、]?(?:然后|接着|再)?(?:把|将)?/u,'')
     const item = anotherValue.exec(rest)
-    if (!item || (first && !item[2]) || !add(item[1]!,item[3]!)) return
+    if (!item) return
+    // A later record may repeat the same axis, keep only 的 or
+    // omit both. Keep the actual form for two-reader agreement.
+    const suffix = item[2]?.replace('1','一') ?? ''
+    if (suffix && (!first || suffix !== locator)) return
+    if (first) references.push(suffix + item[3]!)
+    if (!add(item[1]!,item[4]!)) return
     rest = rest.slice(item[0].length)
   }
-  if (!rest && changes.length >= 2) return {changes, locator, groupAxis}
+  if (!rest && changes.length >= 2) return {changes, locator, groupAxis, ...(first && {references})}
 }
 
 export function operation(word: string) {
