@@ -1214,6 +1214,9 @@ struct CommandSpeech {
   std::atomic<double> peakRMS;
   std::atomic<double> lastSoundTime;
   std::atomic<double> lastPCM;
+#if SHERLOCK_VOICE_PCM_LAB
+  std::atomic<double> fileLag;
+#endif
   bool stalled;
   std::atomic<bool> heardAudio;
   std::atomic<bool> audioFailed;
@@ -1249,6 +1252,9 @@ struct CommandSpeech {
 @property(nonatomic) BOOL retriedIdle;
 @property(nonatomic) double stoppedAt;
 @property(nonatomic, strong) AVAudioEngine *engine;
+#if SHERLOCK_VOICE_PCM_LAB
+@property(nonatomic, copy) AVAudioNodeTapBlock fileInput;
+#endif
 @property(nonatomic, strong) SFSpeechRecognizer *recognizer;
 @property(nonatomic, strong) SFSpeechAudioBufferRecognitionRequest *request;
 @property(nonatomic, strong) SFSpeechRecognitionTask *task;
@@ -1263,6 +1269,9 @@ struct CommandSpeech {
     peakRMS.store(0);
     lastSoundTime.store(0);
     lastPCM.store(0);
+#if SHERLOCK_VOICE_PCM_LAB
+    fileLag.store(0);
+#endif
     stalled = false;
     heardAudio.store(false);
     audioFailed.store(false);
@@ -1421,6 +1430,15 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 #if SHERLOCK_VOICE_TESTING
   // The test artifact never requests privacy permissions or opens audio.
   return;
+#elif SHERLOCK_VOICE_PCM_LAB
+  // A diagnostic file is not microphone input. Never open an audio device,
+  // present a consent dialog, or replace a missing recognition permission.
+  if (![requestID hasPrefix:@"command-cloud-"] ||
+      SFSpeechRecognizer.authorizationStatus != SFSpeechRecognizerAuthorizationStatusAuthorized) {
+    [self error:@"speech_denied" message:@"录音诊断要求已有本机语音识别授权和已登录的指令服务。" session:session];
+    return;
+  }
+  [self beginListening:session];
 #else
   NSDictionary *info = NSBundle.mainBundle.infoDictionary;
   if (![info[@"NSMicrophoneUsageDescription"] isKindOfClass:NSString.class] ||
@@ -1691,6 +1709,9 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     }
     session.recognizer.queue = NSOperationQueue.mainQueue;
     session.request = [self newAudioRequest:session];
+#if SHERLOCK_VOICE_PCM_LAB
+    AVAudioFormat *format = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:44100 channels:1];
+#else
     session.engine = [AVAudioEngine new];
     AVAudioInputNode *input = session.engine.inputNode;
     // Freefall v0.3.0 (8fc22dd), Audio.swift: after a device switch the
@@ -1701,6 +1722,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       [self error:@"microphone_unavailable" message:@"没有可用的麦克风，请检查声音输入设备。" session:session];
       return;
     }
+#endif
     __weak SVVoiceController *weakSelf = self;
     __weak SVVoiceSession *weakSession = session;
     [self recognize:session];
@@ -1720,7 +1742,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     }
 #endif
     session->acceptsAudio = YES;
-    [input installTapOnBus:0 bufferSize:1024 format:format block:^(AVAudioPCMBuffer *buffer, __unused AVAudioTime *time) {
+    AVAudioNodeTapBlock consume = ^(AVAudioPCMBuffer *buffer, __unused AVAudioTime *time) {
       SVVoiceSession *current = weakSession;
       if (!current || !os_unfair_lock_trylock(&current->audioLock)) return;
       if (!current->acceptsAudio) { os_unfair_lock_unlock(&current->audioLock); return; }
@@ -1759,7 +1781,11 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
         current->audioFailed.store(true);
       }
       os_unfair_lock_unlock(&current->audioLock);
-    }];
+    };
+#if SHERLOCK_VOICE_PCM_LAB
+    session.fileInput = consume;
+#else
+    [input installTapOnBus:0 bufferSize:1024 format:format block:consume];
     session.tapInstalled = YES;
     [session.engine prepare];
     NSError *error = nil;
@@ -1767,6 +1793,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       [self error:@"microphone_unavailable" message:@"无法启动麦克风，请检查声音输入设备后重试。" session:session];
       return;
     }
+#endif
     [self state:@"listening" session:session];
     session.timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
     dispatch_source_set_timer(session.timer, dispatch_time(DISPATCH_TIME_NOW, 0), NSEC_PER_SEC / 30, NSEC_PER_MSEC * 5);
@@ -2504,6 +2531,10 @@ static napi_value TestFn(napi_env env, napi_callback_info info) {
 }
 #endif
 
+#if SHERLOCK_VOICE_PCM_LAB
+#include "../siren-random/lab/pcm-frame.hpp"
+#endif
+
 static void Cleanup(void *data) {
   AddonState *state = static_cast<AddonState *>(data);
   [state->controller dispose];
@@ -2525,6 +2556,10 @@ static napi_value Register(napi_env env, napi_value exports) {
     {"stop", nullptr, Stop, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"cancel", nullptr, Cancel, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"dispose", nullptr, Dispose, nullptr, nullptr, nullptr, napi_default, nullptr},
+#if SHERLOCK_VOICE_PCM_LAB
+    {"__fileFrame", nullptr, FileFrame, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"__fileTiming", nullptr, FileTiming, nullptr, nullptr, nullptr, napi_default, nullptr},
+#endif
 #if SHERLOCK_VOICE_TESTING
     {"__testAuthorize", nullptr, TestAuthorize, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testConflict", nullptr, TestConflictingCommand, nullptr, nullptr, nullptr, napi_default, nullptr},

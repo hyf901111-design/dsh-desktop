@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, screen } from 'electron'
+import { app, BrowserWindow, ipcMain, powerSaveBlocker, screen } from 'electron'
 import { createInterface } from 'node:readline'
 import { join } from 'node:path'
 import { readFileSync, appendFileSync, existsSync } from 'node:fs'
@@ -21,10 +21,15 @@ import { WorkspaceRunner } from '../../../src/main/quick-command/workspace'
 import { ledger } from './ledger'
 import { CommandVoice } from '../../../src/main/state/command-voice'
 import { ChoiceAudio } from '../../../src/main/state/choice-audio'
+import { FileClock } from './pcm-clock'
+declare const __PCM_LAB__: boolean
+const fileMode = typeof __PCM_LAB__ !== 'undefined' && __PCM_LAB__
+let fileClock: FileClock | undefined
 const qa = __QA_DIR__,
   rev = __REV__
 const identity = resolveDesktopIdentity(app.getPath('appData'), 'notarized', '')
 configureDesktopName(app, identity.name)
+if (fileMode) app.setActivationPolicy('prohibited')
 app.setPath('userData', join(qa, 'userData'))
 app.commandLine.appendSwitch('disable-background-timer-throttling')
 // Use the normal signed-in voice provider only during an explicit Siren run.
@@ -138,6 +143,7 @@ proto.detach = function (...args) {
   return read
 }
 function region() {
+  if (fileMode) return !w.isDestroyed() && !w.isVisible() && !w.isFocused() && !w.webContents.isDestroyed()
   return !w.isDestroyed() && w.isVisible() && !w.isMinimized() && w.isFocused()
 }
 ipcMain.handle('trial-edit', (e, revision, ref, value) => {
@@ -198,7 +204,7 @@ async function show() {
   }
   const hide = process.argv.includes('--isolate')
   if (!hide) throw Error('Start the isolated workspace with play.py')
-  for (const d of screen.getAllDisplays()) {
+  for (const d of fileMode ? [] : screen.getAllDisplays()) {
     if (d.id === primary.id) continue
     const b = new BrowserWindow({
       ...options,
@@ -219,6 +225,7 @@ async function show() {
   w = new BrowserWindow({
     ...options,
     ...bounds,
+    focusable: !fileMode,
     title: 'EWork Odyssey · 测试工作区',
     webPreferences: {
       preload: join(__dirname, 'pre.cjs'),
@@ -250,7 +257,8 @@ async function show() {
       if (active) stop()
     })
   await reset({ page: 'scheduled' })
-  w.show()
+  if (!fileMode) w.show()
+  else output('hidden', 'file-only')
   output('ready', rev, primary.workArea.width, primary.workArea.height, 'protecting', guards.length)
 }
 async function reset(start) {
@@ -299,15 +307,15 @@ function auxInput() {
   return /active 1/.test(line)
 }
 async function begin() {
-  if (!app.isPackaged || !region() || !active) throw Error('requires frontmost EWork Odyssey test build')
-  auxInput()
+  if (!app.isPackaged || !region() || !active) throw Error('requires isolated EWork Odyssey test build')
+  if (!fileMode) auxInput()
   if (!voiceAvailable) {
     await accounts.start()
     if (!accounts.composerVoiceAvailable) throw Error('voice service unavailable')
     voiceAvailable = true
   }
   if (!active || !region()) throw Error('stopped')
-  auxInput()
+  if (!fileMode) auxInput()
   if (!voice) {
     const appDir = app.getAppPath()
     voice = new ResearchVoiceController({
@@ -492,14 +500,20 @@ async function begin() {
       }
     },
   )
+  // Reject a mismatched native binary before starting a capture.
+  const native = require(join(process.resourcesPath, 'native/research-voice.node'))
+  if (fileMode !== (typeof native.__fileFrame === 'function')) throw Error('Wrong voice input for this build')
   command.microphone()
   const deadline = Date.now() + 6800
   while (active && Date.now() < deadline && !voiceReady && !view.error) await delay(30)
-  if (!active || !auxInput() || !voiceReady)
+  if (!active || !voiceReady || (!fileMode && !auxInput()))
     throw Error('not listening ' + String(view.speech) + ' ' + String(view.message).slice(0, 65))
+  if (fileMode) fileClock = new FileClock(native.__fileFrame, native.__fileTiming)
   await delay(620)
 }
 function quiet() {
+  fileClock?.stop()
+  fileClock = undefined
   live.setActive(false)
   generation++
   command?.dispose()
@@ -567,7 +581,8 @@ async function geometry() {
   return createHash('sha256').update(JSON.stringify({ screen, scene: 2, targets })).digest('hex')
 }
 async function batch(product: string, tag: string, round: string, from: number, until: number) {
-  if (!['siren', 'sky'].includes(product) || ![tag, round].every((t) => /^[a-z0-9-]+$/.test(t)))
+  if (!(fileMode ? product === 'pcm' : ['siren', 'sky'].includes(product)) ||
+      ![tag, round].every((t) => /^[a-z0-9-]+$/.test(t)))
     throw Error('invalid args')
   const dir = join(qa, 'fixtures', round),
     raw = readFileSync(join(dir, 'play.json'))
@@ -575,7 +590,7 @@ async function batch(product: string, tag: string, round: string, from: number, 
     list = JSON.parse(raw.toString())
   const seal = JSON.parse(readFileSync(join(dir, 'seal.json'), 'utf8'))
   if (seal.play !== deck || seal.round !== round || seal.cases !== list.length) throw Error('batch inputs changed')
-  const target = join(qa, 'runs', tag + '-' + product + '.ndjson')
+  const target = join(qa, fileMode ? 'diagnostics' : 'runs', tag + '-' + product + '.ndjson')
   if (existsSync(target)) throw Error('result already exists')
   if (!region()) throw Error('restore test window')
   if (product === 'sky' && voice) throw Error('Use a separate fresh process for each product')
@@ -589,7 +604,8 @@ async function batch(product: string, tag: string, round: string, from: number, 
   }
   if (product === 'siren' && auxInput() && !voice) throw Error('unexpected listener')
   output('begin', tag, product, round, from, until)
-  const guard = setInterval(() => {
+  const preventSuspension = fileMode ? powerSaveBlocker.start('prevent-app-suspension') : undefined
+  const guard = fileMode ? undefined : setInterval(() => {
     try {
       auxInput()
     } catch {
@@ -603,7 +619,7 @@ async function batch(product: string, tag: string, round: string, from: number, 
       recording = false
       const initial = await reset(row.initial)
       if (!active) break
-      if (product === 'siren') await begin()
+      if (product === 'siren' || fileMode) await begin()
       else if (!auxInput()) throw Error('Skydive has stopped')
       if (!active) break
       await delay(360)
@@ -622,15 +638,20 @@ async function batch(product: string, tag: string, round: string, from: number, 
           const clip = row.audio[j]
           if (!/^[a-z0-9-]+\.s16$/.test(clip.file)) throw Error('invalid file')
           const file = join(dir, clip.file)
-          if (createHash('sha256').update(readFileSync(file)).digest('hex') !== clip.sha256)
+          const raw = readFileSync(file)
+          if (createHash('sha256').update(raw).digest('hex') !== clip.sha256)
             throw Error('bad clip')
-          const listener = listenerBuild(product)
-          build ??= listener
-          if (build !== listener) throw Error('active listener version changed')
-          const r = await feed(file, device)
-          audio.push({ ...r, sha256: clip.sha256, tail: r.start + clip.tail, listener: {product, build} })
+          if (!fileMode) {
+            const listener = listenerBuild(product)
+            build ??= listener
+            if (build !== listener) throw Error('active listener version changed')
+          }
+          const r = fileMode ? await fileClock!.play(raw) : await feed(file, device)
+          audio.push({ ...r, sha256: clip.sha256, tail: r.start + clip.tail,
+            ...(fileMode ? {source:'pcm'} : {listener:{product,build}}) })
           const due = r.start + clip.tail + (j + 1 < row.audio.length ? row.gap : row.window)
           while (active && timestamp() < due) {
+            if (fileMode) fileClock!.verify()
             if (!region()) throw Error('test surface no longer frontmost')
             if (!current.draft || current.violations > 0) throw Error('unexpected mutation')
             await delay(60)
@@ -661,7 +682,7 @@ async function batch(product: string, tag: string, round: string, from: number, 
         audio,
         problem,
         observedUntil: timestamp(),
-        ...(product === 'siren'
+        ...(product === 'siren' || fileMode
           ? { message: view.message, recognition: view.recognition, error: view.error, turn: view.turn }
           : {}),
       }
@@ -674,6 +695,7 @@ async function batch(product: string, tag: string, round: string, from: number, 
     recording = false
     quiet()
     clearInterval(guard)
+    if (preventSuspension !== undefined) powerSaveBlocker.stop(preventSuspension)
   }
 }
 let running = false
