@@ -329,6 +329,35 @@ export function mergedStatusPrefix(part: string) {
 // restore that entire label before the two finals can be checked.
 const selecting = new RegExp(lead + '选中$', 'u')
 const choiceStart = new RegExp(lead + selectVerb + '$', 'u')
+const restartedSelection = new RegExp('(' + lead + ')(点[击按]点|选[择中]选)(.{1,4})$', 'u')
+const clippedSwitch = new RegExp('(' + lead + corrected + '(?:切换?|换))(.{1,4})$', 'u')
+const namedCorrection = new RegExp(lead + corrected + selectVerb + noun + '$', 'u')
+
+// Only an explicit self-correction can hold the last syllable of an
+// already complete replacement. Keep the whole label as a constraint.
+export function heldReplacement(previous: string, next: string) {
+  return previous.length <= 64 && previous.length === next.length + 1 && previous.startsWith(next) &&
+    namedCorrection.test(previous) && !!choiceRevision(previous)
+}
+
+// Adjacent recognition windows can restart the tap verb, or show a
+// replacement just before the switch particle catches up. Never fill a
+// word in. The next preview must already contain the identical public
+// name fragment, and only a complete correction may use this recovery.
+export function restoredSelection(previous: string, next: string) {
+  if (previous.length > 64 || next.length > 64) return false
+  const restart = restartedSelection.exec(previous)
+  const match = restart ?? clippedSwitch.exec(previous)
+  if (!match) return false
+  const fragment = match.at(-1)!
+  const names = [...labels.keys()].filter(name => name.startsWith(fragment.toLowerCase()))
+  if (names.length !== 1) return false
+  const leadIn = match[1]!
+  if (restart) return next.startsWith(leadIn + restart[2]!.charAt(0) + fragment)
+  const particle = next[leadIn.length]
+  return !!particle && /[到至成]/u.test(particle) &&
+    next.startsWith(leadIn + particle + fragment) && !!choiceRevision(leadIn + particle + names[0])
+}
 const namedSelector = new RegExp(lead + selectVerb + noun + '的?$', 'iu')
 // A four-character option can straddle a repeated clause boundary
 // (…的是…是…). Hold it only if every heard syllable belongs to a

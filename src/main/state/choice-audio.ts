@@ -1,7 +1,7 @@
 import { maxChoiceBytes, type CommandReader } from './siren-reader'
 import { pendingPageName } from '../../shared/spoken-navigation'
 import { changedSpelling, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, restoredSpelling } from '../quick-command/choice-confirmation'
-import { choiceRevision, controlOverlap, correctionOverlap, devicePreview, droppedPublicSuffix, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
+import { choiceRevision, controlOverlap, correctionOverlap, devicePreview, droppedPublicSuffix, heldReplacement, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, restoredSelection, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
 import { disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
 import { searchResetTarget } from '../quick-command/interface-form'
@@ -92,7 +92,7 @@ export class ChoiceAudio {
   private remote = ''
   private local = ''
   private blocked = false
-  private retry?: 'pending' | 'restored'
+  private retry?: 'pending' | 'restored' | 'correction'
   private repeatedControl = false
   private requestStem?: string
   private pendingLabel?: string
@@ -181,7 +181,7 @@ export class ChoiceAudio {
       const filter = overlappingFilter(this.local, part)
       const stem = filter ?? overlappingRequest(this.local, part)
       if (stem) {
-        if (this.pendingLabel || this.retry === 'restored') return this.block()
+        if (this.pendingLabel || this.retry === 'restored' || this.retry === 'correction') return this.block()
         if (this.retry === 'pending' && this.requestStem !== stem &&
             !(filter && this.requestStem && filter.startsWith(this.requestStem))) return this.block()
         this.local = this.requestStem = stem
@@ -224,6 +224,14 @@ export class ChoiceAudio {
         return
       }
       if (source === 'local' && !this.retry && !this.pendingLabel) {
+        const held = heldReplacement(this.local,part)
+        if (held || restoredSelection(this.local,part)) {
+          this.cancelEarly()
+          if (held) this.pendingLabel = this.local
+          else this.local = part
+          this.retry = 'correction'
+          return
+        }
         const overlap = controlOverlap(this.local,part)
         if (overlap) {
           this.cancelEarly()
@@ -274,13 +282,17 @@ export class ChoiceAudio {
   // choice invalidates the entire turn, even if the last label matches.
   async revise(reader: CommandReader, final: string, signal: AbortSignal) {
     const choice = choiceRevision(final)
-    if (!choice || this.blocked || this.retry || this.pendingLabel || !reader.ready || signal.aborted || !this.frames.length || !this.local ||
-        !revisionPrefix(choice.words).startsWith(revisionWords(this.local)) ||
-        !choice.words.startsWith(revisionWords(this.remote))) return
+    if (!choice || !reader.ready || signal.aborted || !this.frames.length) return
+    const expected = revisionPrefix(choice.words)
+    const consistent = () => !this.blocked && !this.pendingLabel && !!this.local &&
+      (this.retry === 'correction' ? expected === revisionWords(this.local) :
+        !this.retry && expected.startsWith(revisionWords(this.local))) &&
+      choice.words.startsWith(revisionWords(this.remote))
+    if (!consistent()) return
     const pending = reader.decode(Buffer.concat(this.frames), signal)
     this.frames = []
     const other = await pending
-    if (other && !this.blocked && !signal.aborted && choiceRevision(other)?.words === choice.words)
+    if (other && consistent() && !signal.aborted && choiceRevision(other)?.words === choice.words)
       return choice.request
   }
 
@@ -300,7 +312,7 @@ export class ChoiceAudio {
   }
 
   private matchesDevice(preview: string) {
-    return !this.blocked && !this.pendingLabel && this.retry !== 'pending' && !!this.local && preview.startsWith(this.local) &&
+    return !this.blocked && !this.pendingLabel && this.retry !== 'pending' && this.retry !== 'correction' && !!this.local && preview.startsWith(this.local) &&
       (!this.repeatedControl || preview === this.local) &&
       (this.spellingStart === undefined || restoredSpelling(this.local, this.spellingStart, preview))
   }

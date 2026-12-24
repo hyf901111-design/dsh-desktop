@@ -281,6 +281,56 @@ it('requires a unique status across overlapping prefixes and two unmodified fina
   }
 })
 
+it('reserves a resegmented action for a complete restored correction on the same selector',async()=>{
+  const scenarios = [
+    ['麻烦选中选文件','麻烦选文件','麻烦选文件资料口误点经验记忆标签','经验记忆'],
+    ['请点击点技能','请点技能','请点技能说反了点应用按钮','应用'],
+    ['选应用不对切插','选应用不对切到插','选应用不对切到插件标签页','插件'],
+    ['切到已暂停口误换已开','切到已暂停口误换成已开','切到已暂停口误换成已开启那一栏','已开启'],
+    ['选已开启不对点已完成','选已开启不对点已完','选已开启不对点已完成按钮','已完成'],
+  ] as const
+  for (const [earlier,restored,whole,target] of scenarios) {
+    for (const [sequence,remote,peer,ok] of [
+      [[earlier,restored,whole],'',whole,true],
+      [[earlier,restored],'',whole,false],
+      [[earlier+'别',restored,whole],'',whole,false],
+      [[earlier,restored,'等一下',whole],'',whole,false],
+      [[earlier,restored,whole],earlier+'等',whole,false],
+      [[earlier,restored,whole],'',whole+'算了',false],
+      [[earlier,restored,whole],'',whole.replace(target,'全部'),false],
+    ] as const) {
+      const turn=new ChoiceAudio()
+      turn.push(Buffer.alloc(5200),5200)
+      for (const p of sequence) turn.observe('local',p)
+      if (remote) turn.observe('remote',remote)
+      const reader={ready:true,prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>peer)}
+      expect(await turn.revise(reader,whole,live),sequence.join('/')).toBe(ok?'点击'+target+'标签':undefined)
+    }
+  }
+})
+
+it('does not use a restarted correction verb to accelerate an ordinary action or overwrite an objection', async()=>{
+  for (const [early,restored] of [['帮我点击点插件','帮我点插件'],['选中选经验','选经验记忆']] as const) {
+    const turn=new ChoiceAudio()
+    turn.push(Buffer.alloc(4400),4400)
+    for (const p of [early,restored]) turn.observe('local',p)
+    turn.observe('remote',restored)
+    const reader={ready:true,prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>restored)}
+    expect(await turn.confirm(reader,restored,restored,live)).toBe(false)
+    expect(reader.decode).not.toHaveBeenCalled()
+  }
+  const whole='点击技能不对点应用'
+  for (const [side,late] of [['local',whole+'取消'],['remote','点击插件']] as const) {
+    const turn=new ChoiceAudio()
+    turn.push(Buffer.alloc(4300),4300)
+    turn.observe('local',whole)
+    const reader={ready:true,prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>whole)}
+    const pending=turn.revise(reader,whole,live)
+    turn.observe(side,late)
+    expect(await pending).toBeUndefined()
+  }
+})
+
 it('requires a clean local preview after overlaps in a selector role, correction and repeated verb',async()=>{
   const tab='请切到经验记忆那一栏'
   const fix=tab+'刚才那个说反了'
