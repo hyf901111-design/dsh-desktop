@@ -2258,6 +2258,53 @@ it('requires both no-action context and a quotation cue to hold the next utteran
   }
 })
 
+it('measures the gap before a quotation from its first eligible audio even when the recognizer lags',async()=>{
+  const clock=vi.spyOn(performance,'now').mockReturnValue(0)
+  const f=commandCapture()
+  try {
+    startPhrase(f,'我来举个例子')
+    pause(f,'我来举个例子')
+    clock.mockReturnValue(3100)
+    f.emit({type:'state',state:'listening'})
+    for(let i=0;i<5;i++)f.emit({type:'level',level:.5})
+    f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,1)})
+    clock.mockReturnValue(4330)
+    f.emit({type:'partial',text:'打开知识库'})
+    clock.mockReturnValue(7400)
+    pause(f,'打开知识库')
+    await new Promise(r=>setImmediate(r))
+    expect(f.turns.every(t=>!t.frames.length)).toBe(true)
+    expect(f.run).not.toHaveBeenCalled()
+    expect(f.draw.mock.lastCall?.[0].speechHint).toContain('转述')
+    clock.mockReturnValue(8100)
+    startPhrase(f,'打开笔记')
+    pause(f,'打开笔记')
+    await vi.waitFor(()=>expect(f.turns.some(t=>t.finished)).toBe(true))
+  }finally{clock.mockRestore();f.panel.dispose()}
+})
+it('never extends a quote on noise, an expired onset, repeated frames or a plain stop',()=>{
+  for(const [intro,onsets,first,held] of [
+    ['我来举个例子',[],3500,false],
+    ['我来举个例子',[3201],3560,false],
+    ['我来举个例子',[3000],4499,true],
+    ['我来举个例子',[3000,4100,4480],4520,false],
+    ['我来举个例子',[200],3260,false],
+    ['先不用操作',[2990],3420,false],
+  ] as const){
+    const q=new CommandQuotation()
+    q.finish(intro,0)
+    for(const t of onsets)q.onset(t)
+    expect(q.observe('点一下',first)).toBe(held)
+    expect(q.finish('点一下已暂停标签',first+2900)).toBe(held)
+    expect(q.finish('打开笔记',first+3600)).toBe(false)
+  }
+  const lost=new CommandQuotation()
+  lost.finish('比如说',0)
+  lost.onset(3000)
+  lost.interrupted()
+  expect(lost.finish('打开工作首页',3500)).toBe(false)
+})
+
 it('bounds a reported phrase by onset, not duration, without carrying a plain stop or a completed quote',()=>{
   const q=new CommandQuotation()
   expect(q.finish('我来转述一下，',0)).toBe(true)

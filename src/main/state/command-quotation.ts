@@ -12,6 +12,9 @@ const introductions = [
   /^(?:同事|朋友|有人|别人|[他她]们?)(?:刚才|刚刚|刚|之前)?(?:说|让|叫|建议)(?:的是|要|我|你)?/u,
 ]
 const scopeMs = 3200
+// The first on-device partial can arrive over a second after a qualified
+// voice frame. Bound that lag without delaying any normal command.
+const firstWordMs = 1500
 
 function quotation(words: string) {
   let body = words.replace(preamble, '')
@@ -53,15 +56,24 @@ export function reportedCommand(raw: string) {
 
 export class CommandQuotation {
   private nextUntil = -Infinity
+  private started?: number
   private introductionOnly = false
   private inside = false
 
   get held() { return this.inside }
 
+  onset(now = performance.now()) {
+    if (now <= this.nextUntil) this.started ??= now
+  }
+
+  interrupted() { this.started = undefined }
+
   observe(raw: string, now = performance.now()) {
     const words = compact(raw)
     if (!words) return this.inside
-    if (now <= this.nextUntil) this.inside = true
+    if (now <= this.nextUntil || (this.started !== undefined && now - this.started <= firstWordMs))
+      this.inside = true
+    this.started = undefined
     this.nextUntil = -Infinity
     const { found, intro } = quotation(words)
     if (found) this.inside = true
@@ -71,8 +83,8 @@ export class CommandQuotation {
 
   finish(raw: string, now = performance.now()) {
     const blocked = this.observe(raw, now)
-    // Decide on the first words of the following utterance. Once it
-    // starts in scope, a long quote cannot age back into an instruction.
+    this.started = undefined
+    // Once it starts in scope, a long quote cannot age back into an instruction.
     if (this.introductionOnly) this.nextUntil = now + scopeMs
     this.inside = this.introductionOnly = false
     return blocked

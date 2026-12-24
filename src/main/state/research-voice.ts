@@ -436,8 +436,10 @@ export class ResearchVoiceController {
     if (event.type === 'command-frame' && capture.active.command && capture.state === 'listening' &&
         !capture.startedPhrase && event.commandPcm?.length) {
       capture.startedPhrase = true
+      quote?.onset()
       capture.active.command({ ...identity, type:'command-onset' })
     }
+    if (event.type === 'input-stalled') quote?.interrupted()
     if (event.type === 'utterance' || event.type === 'input-incomplete' || event.type === 'input-stalled')
       capture.startedPhrase = false
     if (event.type === 'command-reset' && quote) {
