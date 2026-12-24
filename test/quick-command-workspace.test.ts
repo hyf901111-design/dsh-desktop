@@ -5743,6 +5743,45 @@ it('rejects competing splits, homophones, qualifiers, and a missing or inconsist
   expect(f.model).not.toHaveBeenCalled()
 })
 
+it.each([false,true])('keeps a pointed record and an observation tied to unambiguous live labels, transpose %s', async rotate=>{
+  const rows=[['站点','访问量','浏览量'],['石门',15,96],['银湖',52,43]]
+  const f=spokenMatrix(rows,rotate)
+  await f.say('赶紧把银湖那条的浏览量改成八十九。','赶紧把银湖那条的浏览量改成89')
+  await f.say('我刚看到石门的访问量，马上改到一百。','我刚看到石门的访问量马上改到100')
+  expect(await f.say('银湖的浏览量是多少')).toContain('89')
+  expect(await f.say('石门的访问量是多少')).toContain('100')
+  expect(await f.say('石门的浏览量是多少')).toContain('96')
+  expect(await f.say('银湖的访问量是多少')).toContain('52')
+  const before=f.snapshot()
+  const q='把石门这条的访问量改成23'
+  for (const other of [q.replace('这条','那条'),q.replace('这条',''),q.replace('石门','银湖'),
+    q.replace('访问量','浏览量'),q.replace('23','32'),'如果'+q,q+'先别改']) {
+    await expect(f.say(q,other),other).rejects.toThrow()
+  }
+  expect(f.snapshot()).toEqual(before)
+  for (const competing of ['石门这条','石门','石门这一条的访问量','石门这条的访问量']) {
+    const other=spokenMatrix([...rows,[competing,33,91]],rotate)
+    const old=other.snapshot()
+    await expect(other.say(q.replace('这条',competing.startsWith('石门这一条')?'这一条':'这条'))).rejects.toThrow()
+    expect(other.snapshot()).toEqual(old)
+  }
+  for (const competing of [
+    [...rows,['时门',33,44]],
+    [['站点','访问量','访问亮'],['石门',15,96],['银湖',52,43]],
+  ]) {
+    const other=spokenMatrix(competing,rotate)
+    const old=other.snapshot()
+    await expect(other.say('我刚看到石门的访问量，马上改到一百。','我刚看到石门的访问量马上改到100')).rejects.toThrow()
+    await expect(other.say('把石门的访问量改成108')).rejects.toThrow()
+    expect(other.snapshot()).toEqual(old)
+  }
+  const multi=spokenMatrix([...rows,['时门',6,17]],rotate)
+  const original=multi.snapshot()
+  await expect(multi.say('把银湖的访问量改成90，再把石门的访问量改成32')).rejects.toThrow()
+  expect(multi.snapshot()).toEqual(original)
+  expect(f.model).not.toHaveBeenCalled()
+})
+
 it('binds a heard row locator only with a literal axis and no conflicting live record', async () => {
   const run = (f: ReturnType<typeof spokenMatrix>) => f.say('把布料那行的余量改成八', '把布料纳型的余量改成八')
   const rows = [

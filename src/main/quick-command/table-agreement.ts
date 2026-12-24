@@ -123,7 +123,7 @@ function stableMeasure(name: string, left: string, right: string, anchored: bool
 // 栏 can qualify either member of a named pair. It supplies no physical
 // direction and cannot select a range. Require the entire same assignment
 // twice, and retain literal labels (including text headers) as competitors.
-const recordMarker = /[这那](?:(?:一|1)?栏|边)$/u
+const recordMarker = /[这那](?:(?:一|1)?[栏条]|边)$/u
 const metricMarker = /(?:[这那](?:一|1)?栏|赶紧|马上|立刻|尽快|赶快)$/u
 function markedIntersection(target: string) {
   const [record = '', field] = target.split('的')

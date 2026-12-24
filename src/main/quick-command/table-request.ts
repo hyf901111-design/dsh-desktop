@@ -522,8 +522,11 @@ function parseTableRequest(input: string): TableRequest | undefined {
   // command boundary and the current sheet have all been verified.
   if (changes.length===1 && changes[0]!.op==='set' && !guard && !limit && !unit && !counted && whole.startsWith('我')) {
     const cue = /^(我(?:看一下|正?在看|正?看着|刚看到))(\p{Script=Han}{2,14})的(\p{Script=Han}{2,14}?)(,?)(马上|立刻|现在|帮我|给我)?(改[成为到]|调到|设为)[负零一二三四五六七八九十两百千点\d.-]+$/u.exec(whole)
+    // A literal metric such as 访问量 is not a question. Test each
+    // name independently, so the possessive cannot join two syllables.
+    const unsafe = /[的看查说我你他她让想需会把将别不没谁哪改加减调给]|(?<!访)问|如何|是否|可能|多少|已经|上次|仍然|准备|刚才|如果|怎么|还是|可以|然后|确认/u
     if (cue && (cue[1]!=='我刚看到' || cue[5]) &&
-        !/[的看问查说我你他她让想需会把将别不没谁哪改加减调给]|如何|是否|可能|多少|已经|上次|仍然|准备|刚才|如果|怎么|还是|可以|然后|确认/u.test(cue[2]!+cue[3]!)) {
+        !unsafe.test(cue[2]!) && !unsafe.test(cue[3]!)) {
       return {kind:'numbers',changes,observed:{record:cue[2]!,measure:cue[3]!,verb:cue[6]!,pause:!!cue[4]}}
     }
   }

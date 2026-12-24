@@ -1,5 +1,5 @@
 import {translatedInquiry}from './table-language'
-import { bindUnit } from './matrix-vocabulary'
+import { bindUnit, recordKey } from './matrix-vocabulary'
 import type {CellDelta} from './table-receipt'
 import { alignTableNames } from './table-agreement'
 import { evaluateInquiry, type ReadSet } from './table-inquiry'
@@ -386,8 +386,24 @@ export async function resolveTableRequest(
     let prior: Field | undefined
     const seen = new Set<string>()
     const deltas:CellDelta[]=[]
+    // Both recognizers may choose the same spelling for two different
+    // live labels. Sound can veto a write, never introduce a target.
+    // Share work only within this snapshot, including a multi-cell edit.
+    const sounds = new Map<string,string | undefined>()
+    const pronunciation = (name:string) => {
+      // Use the same tone-independent comparison as the joined-address
+      // resolver. A polyphonic heading can have an uncertain final tone.
+      if (!sounds.has(name)) sounds.set(name,recordKey(name))
+      return sounds.get(name)
+    }
+    const ambiguous = (name:string, axis:string[]) => {
+      const sound = pronunciation(name)
+      return sound && axis.some(other => other !== name && other.length === name.length && pronunciation(other) === sound)
+    }
+    const rowNames = rows.map(item => item.key)
     const operations = changes.map((change, i) => {
       const { row, field, source, ref,r,c } = find(change.target, prior)
+      if (ambiguous(row.key,rowNames) || ambiguous(field.key,allHeaders)) throw Error(missing)
       if (request.locator && row.key + '的' + field.key !== change.target) throw Error(missing)
       for (const heard of [primary, witness]) {
         const suffix = heard?.kind === 'numbers' && heard.changes[i]?.possibleSuffix
