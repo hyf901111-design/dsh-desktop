@@ -107,7 +107,7 @@ function reference(s:string) {
 // Keep each measurement intact for the ordinary two-plan comparison.
 function pairedSizeAddress(view: Board, a: string, b: string) {
   const subject = (s: string) =>
-    /^(.{2,102}?(?:卡片|组件)的?[。，,]?)[宽高]度?(?:改|设置?|调整?)(?:为|成|到)[1-9一二两三四五六七八九十百][\d一二两三四五六七八九十百千零]{0,9}(?:像素|px)?[。！!]?$/iu.exec(s)?.[1]
+    /^(.{2,102}?(?:卡[。，,]?片|组[。，,]?件|卡[。，,]?块)(?:[。，,]?的)?[。，,]?)[宽高]度?(?:改|设置?|调整?)(?:为|成|到)[1-9一二两三四五六七八九十百][\d一二两三四五六七八九十百千零]{0,9}(?:像素|px)?(?:吧|呀|呗|就好|就行)?[。！!]?$/iu.exec(s)?.[1]
   const left = subject(a), right = subject(b)
   if (!left || !right) return
   const fold = (s: string) => s.replace(/[。，,]/gu, '')
@@ -131,11 +131,14 @@ function pairedSizeAddress(view: Board, a: string, b: string) {
   const literal = [left,right].find(s => s === fold(s) && !s.startsWith('麻烦以下'))
   if (literal && /当前|现在/u.test(literal) && (left !== right || literal.startsWith('麻烦一下'))) {
     const same = (s: string) => fold(s).replace(/^麻烦以下/u, '麻烦一下') === literal
-    const role = literal.replace(/^麻烦一下/u, '')
-    if (same(left) && same(right) && currentCard(view, role)) {
+    // A filler can be immediately adjacent to the object marker. Keep
+    // it during the address and title checks. Remove it only after the
+    // other reading agrees, without touching either numeric expression.
+    const role = same(left) && same(right) && spokenProperty(view,literal.replace(/^麻烦一下/u, ''))
+    if (role && currentCard(view, role)) {
       for (const node of view.nodes) {
         const title = node.title && normal(node.title)
-        if (title && /[。,.]/u.test(title)) {
+        if (title) {
           const withoutStops = title.replace(/[。,.]/gu, '')
           if (withoutStops.length >= 2 && literal.includes(withoutStops)) throw Error(unique)
         }

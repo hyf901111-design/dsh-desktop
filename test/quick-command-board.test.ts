@@ -292,6 +292,33 @@ it('never shrinks a conflicting literal title or guesses the value or classifier
   await run(edit)
   expect(board.state.artifacts[3]).toMatchObject({id:'a',title:'门店客流那块儿',width:315})
 })
+it('keeps a split demonstrative with an urgent greeting and trailing particle on one selected size only',async()=>{
+  const {board,run,model,navigate}=setup()
+  const noisy='啊，快把。现在。这。张卡片的宽度改成290像素吧。'
+  const intact='啊快把现在这张卡片的宽度改成290像素吧'
+  const altered=[
+    intact.replace('290','298'),intact.replace('290','2，90'),intact.replace('宽度','高度'),
+    intact.replace('快把','先别把'),intact.replace('现在这张','当前'),intact.replace('现在这张','右下那张'),
+    intact.replace('啊快把','有人说把'),intact+'还是算了',intact+'？',intact+'再打开文件',
+    intact+'，标题改成结转',
+  ]
+  for(const other of altered)await run(noisy,other).catch(()=>{})
+  expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+  await run(noisy,intact)
+  await run('哎赶紧把当前这张组件的高度调整到二百二十像素就好','哎，赶紧把当。前这张组件。的高度调整到220像素就好。')
+  await run('嗯，赶紧把现。在这块卡，片。的宽度改为301像素呗。','嗯赶紧把现在这块卡片的宽度改为301像素呗')
+  const edits=board.calls.filter(c=>c.method==='apply')
+  expect(edits.map(c=>c.args.expectedSelection)).toEqual([['b'],['b'],['b']])
+  expect(board.state.artifacts[1]).toMatchObject({width:301,height:220})
+  for (const title of ['把现在这块卡片','现在这块','现在这块卡片','这块卡片','现。在这块卡，片']) {
+    board.state.artifacts[0]!.title=title
+    await run('把现。在这块卡。片的宽度改成282像素吧','把现在这块卡片的宽度改成282像素吧').catch(()=>{})
+    expect(board.calls.filter(c=>c.method==='apply'),title).toHaveLength(3)
+  }
+  expect(model).not.toHaveBeenCalled()
+  expect(navigate).not.toHaveBeenCalled()
+})
+
 it('requires an intact current-card role when an ASR pause divides a short resize request', async()=>{
   const {board, run, model} = setup()
   await run('请把。当前。卡片的宽度改为315。','请把当前卡片的宽度改为315')
