@@ -1,7 +1,7 @@
 type HoldStage = 'cadence' | 'lead' | 'voice' | 'word'
 
 // A new word can release a pending result or turn into a brake. No
-// event here grants a click. Each stage can extend the hold only once.
+// event here grants a click. Repeated evidence cannot extend the hold.
 export class PendingBrake {
   private hold?: {
     promise: Promise<void>
@@ -10,7 +10,6 @@ export class PendingBrake {
     stage: HoldStage
     started: number
     duration: number
-    sustained?: boolean
   }
   get pending() { return this.hold?.promise }
 
@@ -31,15 +30,16 @@ export class PendingBrake {
     this.wait('voice', 540)
   }
 
-  // A continuing voice can precede the first device partial by more
-  // than half a second. The meter may lengthen an existing hold once
-  // only, never create one or renew it on background noise.
-  sustain() {
+  // A device can take about a second to emit the first word of a
+  // resumed phrase. Reserve the last 200 ms only for measured voiced
+  // frames. Neither signal can start a hold or move the onset clock.
+  sustain(source: 'level' | 'speech' = 'level') {
     const current = this.hold
-    if (!current || current.stage !== 'voice' || current.sustained) return
-    current.sustained = true
+    const budget = source === 'speech' ? 1100 : 900
+    if (!current || current.stage !== 'voice' || current.duration >= budget) return
+    current.duration = budget
     clearTimeout(current.timer)
-    const remaining = Math.max(0, 900 - (performance.now() - current.started))
+    const remaining = Math.max(0, budget - (performance.now() - current.started))
     current.timer = setTimeout(() => this.release(), remaining)
   }
 

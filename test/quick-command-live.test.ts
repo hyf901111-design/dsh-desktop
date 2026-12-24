@@ -324,6 +324,47 @@ it('lets sustained speech and a hesitant first syllable cancel an in-flight navi
   }
 })
 
+it('waits for the first late word only after sustained voiced frames and bounds the wait from onset', async()=>{
+  for(const next of ['stop','new','timeout','volume'] as const){
+    const t=control()
+    vi.useFakeTimers()
+    try{
+      let done!:(s:string)=>void
+      const first='打开工作首页'
+      t.speak(first,async()=>new Promise<string>(r=>{done=r}))
+      await vi.advanceTimersByTimeAsync(1)
+      t.emit({type:'command-lead'})
+      await vi.advanceTimersByTimeAsync(82)
+      t.emit({type:'command-onset'})
+      done(first)
+      for(let i=0;i<4;i++){
+        t.emit({type:'level',level:.42})
+        await vi.advanceTimersByTimeAsync(65)
+      }
+      if(next!=='volume')t.emit({type:'command-sustained'})
+      await vi.advanceTimersByTimeAsync(698)
+      expect(t.run,next).toHaveBeenCalledTimes(next==='volume'?1:0)
+      if(next==='volume')continue
+      t.emit({type:'command-sustained'})
+      if(next==='stop'){
+        t.emit({type:'partial',text:'等一'})
+        await vi.advanceTimersByTimeAsync(240)
+        t.emit({type:'partial',text:'等一下'})
+        t.speak('等一下先别操作')
+        await vi.advanceTimersByTimeAsync(2200)
+        expect(t.run).not.toHaveBeenCalled()
+      }else if(next==='new'){
+        t.emit({type:'partial',text:'再找一下'})
+        await vi.advanceTimersByTimeAsync(2)
+        expect(t.run).toHaveBeenCalledOnce()
+      }else{
+        await vi.advanceTimersByTimeAsync(158)
+        expect(t.run).toHaveBeenCalledOnce()
+      }
+    }finally{t.c.dispose();vi.useRealTimers()}
+  }
+})
+
 it('caps speech evidence once and frees the earlier result on a normal word',()=>{
   vi.useFakeTimers()
   const brake=new PendingBrake()

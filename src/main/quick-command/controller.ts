@@ -286,7 +286,7 @@ export class CommandController {
         break
       case 'command-sustained':
         if (this.recognition && !this.utterance && !this.game.active && this.execution.clientFocused?.())
-          this.brake.sustain()
+          this.brake.sustain('speech')
         break
       case 'input-stalled':
       case 'input-restored':
