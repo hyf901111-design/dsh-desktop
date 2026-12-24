@@ -36,7 +36,7 @@ import { factsFor, interfacePlan, interfaceVeto, previousShellFields, type Inter
 
 import {inspectListNames} from './inspect-names'
 import { fileQuestion } from './interface-file-fields'
-import { boxDictation, checkedSearch, disputedBoxSearch, disputedListSearch } from './interface-search'
+import { boxDictation, checkedSearch, disputedBoxSearch, disputedListSearch, disputedSearchVerb, listSearchReading } from './interface-search'
 import { nativeCandidate, runNativeView, type InterfaceCommand, type ViewPort, type LibraryHistory } from './interface-native'
 import { appearanceRequest,watchLayout,preserveSnapshot } from './scene-properties'
 export type { InterfaceCommand } from './interface-native'
@@ -202,7 +202,7 @@ export class ClientInterface {
     if (rail) return scene.targets.filter(t => t.area === 'rail' && t.name === rail).length === 1 ?
       scene.sequence : undefined
     if (!field) return
-    if (fixedSearchReset(text, mode) || (mode!=='knowledge' && boxDictation(text)))
+    if (fixedSearchReset(text, mode) || (mode!=='knowledge' && (boxDictation(text) || listSearchReading(text))))
       return scene.targets.filter(t => t.area === 'center' && t.name === 'query').length === 1 ? scene.sequence : undefined
     const option = visibleListSwitch(text,mode) ?? (mode === 'integrations' && fixedCategory(text))
     if (option) return scene.targets.filter(t=>t.area==='center' && t.name===option).length===1 ? scene.sequence : undefined
@@ -488,7 +488,7 @@ export class ClientInterface {
     }
     // Both original commands must independently resolve to this field.
     // The winning term still goes through query checks and readback.
-    const agreedBox=request.searchWitness && local && boxDictation(local)
+    const agreedBox=request.searchWitness && local && (boxDictation(local)||disputedSearchVerb(local,text))
       ? this.witnessedBox(request,view,local,request.searchWitness) : undefined
     const plan=agreedBox ?? listBatch(text, local, view)
     if (this.retained) {
@@ -774,12 +774,14 @@ export class ClientInterface {
   }
 
   private witnessedBox(request:InterfaceCommand,view:InterfaceSnapshot,local:string,witness:string) {
-    const terms=disputedBoxSearch(local,request.text)
+    const verb=disputedSearchVerb(local,request.text)
+    const terms=verb?{device:verb.term,hosted:verb.term}:disputedBoxSearch(local,request.text)
     if(!terms || request.readOnly || request.confirmed || request.unconfirmedList ||
        request.searchScene===undefined || request.searchScene!==this.visibleChoice(local) ||
        (witness!==terms.device && witness!==terms.hosted) || !view.token || view.busy || !view.fields.search ||
        (view.surface!=='scheduled' && view.surface!=='integrations') || request.binding?.mode!==view.surface ||
        !this.port || !sameBinding(request.binding,this.port.current())) throw Error(blocked)
+    if (verb) return {steps:[{field:'search',value:verb.term} as InterfaceChange],expectedQuery:undefined}
     for(const [raw,value] of [[local,terms.device],[request.text,terms.hosted]] as const){
       const slot=resolveControl(raw,undefined,view)
       if(!slot || slot.then || slot.report || slot.change.field!=='search' || slot.change.value!==value)

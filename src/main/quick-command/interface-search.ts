@@ -373,6 +373,29 @@ export function disputedBoxSearch(device:string, hosted:string) {
     return {device:a.term,hosted:b.term}
 }
 
+// Only the verb may be noisy. The original words, the size of the action
+// and the exact literal must otherwise agree. This parser never authorizes
+// execution by itself: the canonical utterance needs a second full reading
+// and the query field must still be visible in the same list.
+export function listSearchReading(raw:string) {
+  if (raw.length>40 || /[\n\r]/u.test(raw)) return
+  const hit=/^((?:(?:现在|接下来|然后|接着|先|再|就|帮我|请你?|给我|替我|麻烦你?|劳驾)[，,]?){0,3})(查找|查招|查照|搜索|搜|嗖|艘|收)(一下)?(\p{Script=Han}{2,12})[。！!.]?$/u.exec(raw.replace(/ /gu,''))
+  if(!hit)return
+  const verb=hit[2]!,term=hit[4]!,prefix=hit[1]!.replace(/[，,]/gu,'')
+  const normal=verb.startsWith('查')?'查找':verb==='搜索'?'搜索':'搜'
+  const action=normal+(hit[3]??'')
+  if (!plainListTerm(term) || searchLiteral(action+term)!==term ||
+      /^(?:一下|下|索|到|框|栏|词|记录|结果|历史)|不|别|停|等|取消|算了|撤|清空|删除|提交|发送|关闭|关掉|支付|转账|转到|授权|并|点开|点进|按下|选择|挑出|找到|带我|进入|另开|跟着|随即|读出|告诉我|看一下|看看|下一条|第一条|第[一二两三四五六七八九十]+个|账号|密码|口令|密钥|验证码|说|如何|什么|哪里|是否|吗|呢|怎么|一起|接着|顺便|算啦|[吧呀呗啊]$/u.test(term)) return
+  if (verb==='收' && (!hit[3] || !prefix || /[款钱货件信发包账卡图快递费纳回取]/u.test(term))) return
+  return {prefix,action,term,exact:normal===verb}
+}
+
+export function disputedSearchVerb(device:string,hosted:string) {
+  const a=listSearchReading(device),b=listSearchReading(hosted)
+  if (a && b && a.exact!==b.exact && a.prefix===b.prefix && a.action===b.action && a.term===b.term)
+    return {term:a.term,canonical:a.exact?'device' as const:'hosted' as const}
+}
+
 // A late third reading can break a tie on one *literal* in a list.
 // It cannot add an action, change the field or select a result row.
 export function pairedListTerms(device: string, hosted: string) {

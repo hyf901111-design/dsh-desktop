@@ -1233,6 +1233,43 @@ describe('Siren choice corroboration', () => {
     } finally {f.panel.dispose()}
   })
 
+  it.each([
+    ['现在查找档案','现在查招档案。','现在查找档案',true],
+    ['然后搜一下东区','然后嗖一下东区。','然后搜一下东区。',true],
+    ['替我收一下会议','替我搜一下会议。','替我搜一下会议',true],
+    ['现在查找档案','现在查招档案。','现在查招档案',false],
+    ['然后搜一下东区','然后嗖一下东区。','搜一下东区',false],
+    ['现在查找档案','现在查招档案。','现在查找档案，别动',false],
+  ] as const)('requires a complete independent hearing of the search verb: %s, %s, %s',async(device,hosted,third,write)=>{
+    const {f,say,reader,run,control,editor}=pairedCapture(async()=>third,()=>46)
+    try {
+      const first=say(device,[hosted.slice(0,2)])
+      await vi.waitFor(()=>expect(first.finished).toBe(true))
+      expect(reader.decode).not.toHaveBeenCalled()
+      expect(run).not.toHaveBeenCalled()
+      first.receive({type:'final',text:hosted})
+      await vi.waitFor(()=>expect(reader.decode).toHaveBeenCalledOnce())
+      if(write){
+        await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+        expect(run.mock.lastCall?.[0]).toMatchObject({local:device,text:hosted,searchWitness:device.slice(-2),searchScene:46,readOnly:false})
+      }else expect(run).not.toHaveBeenCalled()
+      for(const wrong of [control,editor,f.run])expect(wrong).not.toHaveBeenCalled()
+    } finally { f.panel.dispose() }
+  })
+
+  it('drops the search verb decision if the query field was remounted during transcription',async()=>{
+    let seq=10
+    const device='然后搜一下东区'
+    const {f,say,reader,run,control,editor}=pairedCapture(async()=>{seq++;return device},()=>seq)
+    try {
+      const first=say(device,['然后'])
+      await vi.waitFor(()=>expect(first.finished).toBe(true))
+      first.receive({type:'final',text:'然后嗖一下东区。'})
+      await vi.waitFor(()=>expect(reader.decode).toHaveBeenCalledOnce())
+      for(const wrong of [run,control,editor,f.run])expect(wrong).not.toHaveBeenCalled()
+    } finally { f.panel.dispose() }
+  })
+
   it('checks a complete third hearing on a named tab before resolving a 查一下 search',async()=>{
     const label='点击已暂停那个标签'
     const device=label+'再帮我查一下冬港'

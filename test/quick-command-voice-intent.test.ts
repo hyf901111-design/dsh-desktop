@@ -6,6 +6,19 @@ import { interfaceVeto } from '../src/main/quick-command/interface-intent'
 import { CommandController } from '../src/main/quick-command/controller'
 import { choiceSequence } from '../src/main/quick-command/choice-sequence'
 import { streamChoicePrefix } from '../src/main/quick-command/interface-activation'
+import { disputedSearchVerb } from '../src/main/quick-command/interface-search'
+
+it('permits disagreement only within one lookup verb and only on a complete equal term',()=>{
+  expect(disputedSearchVerb('现在查找档案','现在查招档案。')).toEqual({term:'档案',canonical:'device'})
+  expect(disputedSearchVerb('接着嗖一下北岸','接着搜一下北岸。')).toEqual({term:'北岸',canonical:'hosted'})
+  for (const [a,b] of [
+    ['查找档案','查找档案'],['查照档案','查招档案'],['查照档案','查找文档'],
+    ['然后搜东区','嗖东区'],['嗖东区','搜一下东区'],['劳驾嗖一下','劳驾搜一下'],
+    ['你说搜一下课表','你说嗖一下课表'],['可以搜一下课表吗','可以嗖一下课表吗'],
+    ...['东区别动','马上切换','东区并删除','西区。撤销','支付记录','明天等一下','验证码',
+        '北岸并点开','收款凭证','家里寄的快递'].map(term=>['帮我搜一下'+term,'帮我收一下'+term]),
+  ] as string[][])expect(disputedSearchVerb(a!,b!),a).toBeUndefined()
+})
 
 it('does not perform an earlier control when the same turn ends in cancellation',()=>{
   const gate = new VoiceIntent()

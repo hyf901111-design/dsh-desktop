@@ -19,7 +19,7 @@ import { preservesOtherFields } from './workspace-fields'
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
 import type { ClientInterface, InterfaceCommand } from './client-interface'
-import { boxDictation, disputedBoxSearch, pairedListTerms, repeatedLookup } from './interface-search'
+import { boxDictation, disputedBoxSearch, disputedSearchVerb, listSearchReading, pairedListTerms, repeatedLookup } from './interface-search'
 import { disputedTabSearch, namedTabSearch, namesDestinationQuery, publicTabPair } from './choice-sequence'
 import { confirmChoiceFirst, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, localPair, matchingDecision, pageReview, repeatedDecision, samePageRequest, type FixedNavigation } from './choice-confirmation'
 import { fixedSearchReset, visibleListSwitch } from './interface-form'
@@ -532,6 +532,8 @@ export class CommandController {
     const box = transcribe?.matchSearch && boxDictation(local)
     const searchControl = namedTab?.control ?? (box ? local : undefined)
     const searchScene = searchControl ? this.clientUI?.visibleChoice?.(searchControl) : undefined
+    const verbScene = !searchControl && transcribe?.matchSearch && listSearchReading(local)
+      ? this.clientUI?.visibleChoice?.(local) : undefined
     const mayCheckQuery = () => preferClient && this.clientUI && !this.game.active && !inspection && !initial?.following &&
       (!searchControl || (searchScene !== undefined && this.clientUI.visibleChoice?.(searchControl) === searchScene)) &&
       binding && (binding.mode === 'scheduled' || binding.mode === 'integrations') && observed && !observed.office &&
@@ -539,6 +541,7 @@ export class CommandController {
       this.execution.clientFocused?.() && !this.task && !this.pending.length && this.view.turn === turn &&
       queue.count === 1 && failureRevision === this.failureRevision && revision === this.previewRevision
     let searchWitness: string | undefined
+    let corroboratedVerb: string | undefined
     let disputedQuery = false
     let disputedAmount = false
     const result = queue.lanes.shift()!.then(async () => {
@@ -564,14 +567,19 @@ export class CommandController {
           disputedAmount = true
           return ''
         }
-        if (hosted && transcribe.matchSearch && !reading.aborted && (searchControl || /搜|查找/u.test(local)) && mayCheckQuery()) {
+        if (hosted && transcribe.matchSearch && !reading.aborted &&
+            (searchControl || verbScene!==undefined || /搜|查找/u.test(local)) && mayCheckQuery()) {
+          const verb = verbScene!==undefined && disputedSearchVerb(local,hosted)
           const terms = namedTab ? disputedTabSearch(local,hosted) :
             box ? disputedBoxSearch(local,hosted) : pairedListTerms(local,hosted)
-          if (terms && !interfaceVeto(local) && !interfaceVeto(hosted) &&
+          if ((terms || verb) && !interfaceVeto(local) && !interfaceVeto(hosted) &&
               !protectedInterfaceRead(local) && !protectedInterfaceRead(hosted)) {
             const matched = await Promise.race([transcribe.matchSearch(local,hosted,reading).catch(() => undefined), stopped])
             if (matched === 'conflict') disputedQuery = true
-            else if (matched && terms.device !== terms.hosted && !reading.aborted && mayCheckQuery()) searchWitness = terms[matched]
+            else if (matched && !reading.aborted && mayCheckQuery()) {
+              if (verb && matched===verb.canonical) corroboratedVerb=verb.term
+              else if (terms && terms.device!==terms.hosted) searchWitness=terms[matched]
+            }
           }
         }
         return hosted
@@ -696,6 +704,24 @@ export class CommandController {
       }
       // Keep UI queries out of the document and external desktop planners.
       // Both readings are independently parsed against the same live view.
+      const verb = preferClient && spoken && (mode==='scheduled'||mode==='integrations') &&
+        disputedSearchVerb(local,spoken)
+      if (verb) {
+        // This evidence can only fill the local query. Never route an
+        // uncertain verb to navigation, general desktop or document actions.
+        if (corroboratedVerb!==verb.term || verbScene===undefined || following || !mayCheckQuery() ||
+            this.clientUI?.visibleChoice?.(local)!==verbScene || interfaceVeto(local) || interfaceVeto(spoken) ||
+            protectedInterfaceRead(local) || protectedInterfaceRead(spoken)) {
+          this.failureRevision++
+          if (revision===this.previewRevision) this.displaySpeech('','未确认搜索操作，保留当前列表',1800)
+          return
+        }
+        const original=verb.canonical==='device'?local:spoken
+        this.displaySpeech(original,undefined,240)
+        this.dispatch(original,true,true,undefined,{text:spoken,local,preview,binding,
+          searchWitness:verb.term,searchScene:verbScene,readOnly:false})
+        return
+      }
       const guiding=!!(guideIntent(local)||spoken&&guideIntent(spoken))
       const pointing=!!(controlIntent(local)||guideReference(local)||spoken&&(controlIntent(spoken)||guideReference(spoken)))
       const repeat = reaffirmed && scene !== undefined && spoken && matchingDecision(local,spoken) &&

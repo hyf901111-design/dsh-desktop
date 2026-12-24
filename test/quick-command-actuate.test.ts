@@ -1235,6 +1235,34 @@ it('uses the whole third reading only on the bound list, for one search field an
   } finally { await page.close() }
 })
 
+it.each(['scheduled','integrations'] as const)('enforces a recovered search verb strictly within one mounted box (%s)', async mode=>{
+  const {page,probe,navigate,state,interpret}=await fixture(mode)
+  const binding={mode,ownerAccountId:'A',sessionId:'B',generation:'G'}
+  const port={current:vi.fn(()=>binding),acquire:vi.fn()}
+  const target={area:'center' as const,name:'query' as const}
+  const live={sequence:27,targets:[target],wait:vi.fn()}
+  const client=new ClientInterface(probe,navigate,()=>true,interpret,port,live)
+  const local='现在查找档案',text='现在查招档案。'
+  const submit=(searchScene?:number,searchWitness?:string,readOnly=false)=>
+    client.run({text,local,searchScene,searchWitness,binding,readOnly},new AbortController().signal,vi.fn())
+  try {
+    const before=await probe({})
+    for (const [scene,word,read] of [[26,'档案'],[27,'档案',true],[27,'台账'],[undefined,'档案']] as const)
+      await expect(submit(scene,word,read)).rejects.toThrow()
+    live.targets=[target,target]
+    await expect(submit(27,'档案')).rejects.toThrow()
+    expect(probe.mock.calls.some(([q])=>q.change)).toBe(false)
+    live.targets=[target]
+    await submit(27,'档案')
+    const after=await probe({})
+    expect((await probe({token:after.token,matchSearch:'档案'})).searchMatches).toBe(true)
+    expect(after.selected).toEqual(before.selected)
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+    expect(navigate).not.toHaveBeenCalled()
+    expect(interpret).not.toHaveBeenCalled()
+  } finally {await page.close()}
+})
+
 it.each(['scheduled','integrations'] as const)('requires one still visible center box for a witnessed assignment (%s)',async mode=>{
   const {page,probe,navigate,state,interpret}=await fixture(mode)
   const binding={mode,ownerAccountId:'A',sessionId:'B',generation:'G'}
