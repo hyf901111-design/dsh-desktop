@@ -260,8 +260,36 @@ it('binds 当前卡片 to exactly one live selection for size and title and carr
   expect(navigate).not.toHaveBeenCalled()
 })
 
+it('keeps the selected card and complete numeric operands when spoken acknowledgement precedes a size',async()=>{
+  const {board,run}=setup()
+  const before=structuredClone(board.state.artifacts)
+  await run('好，当前卡片的宽度设成315','好当前卡片的宽度设成三百一十五')
+  expect(board.state.artifacts).toEqual(before.map(n=>n.id==='b'?{...n,width:315}:n))
+  for(const title of ['当前','好当前','好当前卡片']){
+    board.state.artifacts[0]!.title=title
+    await run('好当前卡片的宽度设成325').catch(()=>undefined)
+  }
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+})
+
+it('requires a second imperative and agreement on every operand before accepting a homophonic size verb',async()=>{
+  const {board,run}=setup()
+  const words='当前卡片的高度掉到230，宽度改为320'
+  const clear=words.replace('掉到','调到')
+  for(const bad of [words,clear+'吗',clear.replace('宽度','高度'),clear.replace('320','310'),
+    clear.replace('230','2 30'),clear.replace('当前','左上'),clear.replace('改为320','保持原样')])
+    await run(words,bad).catch(()=>{})
+  for(const bad of [clear.replace('230','2，30'),clear.replace('230','230，像素高'),clear.replace('宽度','宽度不'),
+    '当前卡片的高度调到230','当前卡片的高度调到230，宽度320','当前卡片标题改成高度调到230宽度改为320'])
+    await run(bad.replace('调到','掉到'),bad).catch(()=>{})
+  expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+})
+
 it.each([
   ['把当前卡片的高度改成215，然后把宽度改为315', '把当前卡片的高度改成二百一十五然后把宽度改为三百一十五'],
+  ['当前卡片的高度掉到215，宽度改为315。','当前卡片的高度调到215宽度改为315'],
+  ['请把当前卡片的宽度改为315，像素高度调到215', '请把当前卡片的宽度改为315像素高度调到215'],
+  ['把右上卡片宽度设成315像素，高度调到215','把右上卡片宽度设成315像素高度掉到215'],
   ['请把当前组件宽度调到315像素，同时把高度设成215像素', '请把当前组件宽度调到315像素同时把高度设成215像素'],
   ['右上那张卡片宽度改成315，接着再将高度也调至215', '右上那张卡片宽度改成315接着再将高度也调至215'],
   ['把右上卡片的高度改成215，宽度改成315吧。', '把右上卡片的高度改成215宽度改成315吧'],

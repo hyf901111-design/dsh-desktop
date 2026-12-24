@@ -137,7 +137,7 @@ function measure(card: CanvasNodeSummary, rest: string, confirmed: boolean, dime
   const fields: Dimensions = {}
   while (rest) {
     const m =
-      /^(宽度?|高度?)(?:帮我|给我)?((?:也|再)?(?:调整?|改|设置?|变|换)(?:为|成|到|至)?)?([1-9]\d{0,4}|[一二两三四五六七八九十百千零]{1,10})((?:个)?(?:像素|px))?/iu.exec(
+      /^(宽度?|高度?)(?:帮我|给我)?((?:也|再)?(?:调整?|改|设置?|变|换)(?:为|成|到|至)?)?([1-9]\d{0,4}|[一二两三四五六七八九十百千零]{1,10})([，,]?(?:个)?(?:像素|px))?/iu.exec(
         rest,
       )
     if (!m) return
@@ -192,8 +192,22 @@ export function validateProposed(view: CanvasInspection, updates: GeometryChange
 // Polyphonic verbs only at a confirmed imperative boundary. Both
 // transcripts must independently agree on every label, axis and number.
 const readings=new Set(pinyin('调',{toneType:'none',type:'array',multiple:true}))
+const absoluteSize = '([宽高])度?(?:调整?|改|设置?)(?:到|成|为|至)[1-9]\\d{1,3}(?:像素|px)?'
+const linkedSize = new RegExp('^(?:请你?|帮我|给我|麻烦你?|把|将){0,4}' +
+  '(?:当前|[左右][上下]角?)(?:的?[这那]一?张)?(?:卡片|组件)的?' +
+  absoluteSize + '(?:然后|接着|再)?(?:把|将)?' + absoluteSize + '(?:啊|呀|吧|呗|就行)?$', 'iu')
 export function pairedGeometry(a: string, b: string, same: (a: string, b: string) => boolean) {
   if (a.length > 128 || b.length > 128 || unsafe.test(a + b)) return
+  // 掉到 alone can describe a measurement. Require the literal verb
+  // on the other channel, an independent command for the other axis
+  // and the exact same two values and address. Never repair data.
+  if ((a.includes('掉到') || b.includes('掉到')) && !splitMeasure.test(a) && !splitMeasure.test(b)) {
+    const clean = (raw:string) => raw.replace(/[ ，,]/gu,'').replace(/[。!！]+$/u,'')
+    const other = clean(a.includes('掉到') ? a : b)
+    const clear = clean(a.includes('掉到') ? b : a)
+    const axes = linkedSize.exec(clear)
+    if (axes && axes[1] !== axes[2] && other.replace(/([宽高]度?)掉到/u,'$1调到') === clear) return clear
+  }
   // 呗 and 倍 sound alike. Only the literal particle can authorize an
   // absolute size, with the very same pixel unit and value on BOTH paths.
   // Never reinterpret a multiplier, a title, or a split numeric token.
@@ -306,13 +320,18 @@ export function selectionEcho(primary:string,device:string){
 // “当前卡片” has no positional meaning. It can only refer to the
 // single selected node, never the first result or the last edit.
 export function currentCard(view: CanvasInspection, address: string) {
-  const part = /^(?:[嗯哎哦诶嘿][，,]?)?(?:请你?|麻烦你?|给我|帮我|替我|先|再|快点?|赶紧|马上|把|将|给(?=当前|现在)){0,6}((当前|现在)的?(这(?:[一1]?[张个块])?)?)(卡片|卡块|组件)的?$/u.exec(address)
+  const part = /^(?:[嗯哎哦诶嘿好][，,]?)?(?:请你?|麻烦你?|给我|帮我|替我|先|再|快点?|赶紧|马上|把|将|给(?=当前|现在)){0,6}((当前|现在)的?(这(?:[一1]?[张个块])?)?)(卡片|卡块|组件)的?$/u.exec(address)
   if (!part) return
   // A leading 现在 may just describe time. Require both the explicit
   // object marker and a possessive when no demonstrative was spoken.
   const present = part[2] === '现在' && !part[3]
   if (present && !/[把将]现在的?(?:卡片|卡块|组件)的$/u.test(address)) return
   const names = new Set([part[1]!, part[2]!, part[1]! + part[4], part[2]! + part[4]])
+  if (/^[嗯哎哦诶嘿好]/u.test(address)) {
+    const literal = address.replace(/[，,]/gu, '').replace(/的$/u,'')
+    names.add(literal)
+    names.add(literal.slice(0,-part[4]!.length))
+  }
   if (present) {
     names.add(part[4]!)
     names.add(address.slice(0,-1))
