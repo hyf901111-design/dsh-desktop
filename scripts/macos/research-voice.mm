@@ -197,6 +197,8 @@ static bool CanvasObservationCandidate(NSString *intent) {
   return false;
 }
 
+static bool SingleSelector(NSString *words);
+
 static bool CommandCaution(NSString *words) {
   if (!words.length) return false;
   // On-device recognition may put whitespace between a modal and its
@@ -210,6 +212,10 @@ static bool CommandCaution(NSString *words) {
   intent = [intent stringByReplacingOccurrencesOfString:@"[，,。！？!?、；;]" withString:@""
       options:NSRegularExpressionSearch range:NSMakeRange(0, intent.length)];
   if (PendingObjection(words)) return true;
+  // A short cancellation after a complete selection belongs to the
+  // whole turn, even if the final recognition loses the last word.
+  if (intent.length <= 48 && [intent hasSuffix:@"取消"] &&
+      SingleSelector([intent substringToIndex:intent.length - 2])) return true;
   // 取消 plus a request to leave the current state intact still vetoes
   // the first clause. Do not treat 取消筛选 or a quoted field as a stop.
   if ([intent containsString:@"取消"] && [intent rangeOfString:
@@ -624,6 +630,23 @@ static double ListLeadPause(NSString *words, double span, bool closedNavigation)
   return 0;
 }
 
+static bool SingleSelector(NSString *s) {
+  // A rolling partial may echo either edge of the tab role at the
+  // acoustic boundary (e.g. 这一栏一). Keep the normal grace in that
+  // case too. Do not remove the echo from the actual transcript.
+  static NSRegularExpression *const single = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:[你您]?(?:能不能|可不可以|能否))?(?:请你?|麻烦你?|给我|帮我|替我|劳驾|顺手|帮忙|现在|先|再|接着|然后){0,4}(?:"
+       "(?:点[击按]?|选择?|选中|切换?[到回])(?:一下|下)?"
+       "(?:全部|已开启|已完成|已暂停|经验记忆记?|文件资料资?|应用|技能|插件|MCP)"
+       "(?:的?(?:[这那]个)?(?:标签(?:页|标签?|签)?|页签(?:页签?|签)?|选项(?:卡|选项?|项)?|"
+       "分类(?:分类?|类)?|[这那]一栏(?:一栏?|栏)?))?|"
+       "(?:把|将)?(?:任务)?(?:状态|类型)(?:就|先|直接)?(?:切换?[到回成]|选[择中为]?|调整?[到成为]|改[成为到]|设(?:置)?[为成]|换成|筛选?成)"
+       "(?:已开启|已完成|已暂停|全部(?:类型)?|组件任务|全局任务)|"
+       "(?:把|将)[左右](?:侧边?栏|边栏)(?:收起(?:来)?|展开来?|折叠(?:起来)?|隐藏(?:起来)?|显示出来))$"
+      options:NSRegularExpressionCaseInsensitive error:nil];
+  return [single firstMatchInString:s options:0 range:NSMakeRange(0,s.length)] != nil;
+}
+
 // A standalone tab choice, a single task filter or “把…收起来” can
 // sound complete just before an objection. Give the speaker up to
 // three syllables to continue at their own pace. Do not extend explicit
@@ -633,16 +656,7 @@ static double SelectorGrace(NSString *words, double span) {
   if (span <= .32 || words.length < 3 || words.length > 46) return 0;
   NSString *s = ClauseWords(words);
   if (s.length < 3 || 3 * span <= .32 * s.length) return 0;
-  static NSRegularExpression *const single = [NSRegularExpression regularExpressionWithPattern:
-      @"^(?:[你您]?(?:能不能|可不可以|能否))?(?:请你?|麻烦你?|给我|帮我|替我|劳驾|顺手|帮忙|现在|先|再|接着|然后){0,4}(?:"
-       "(?:点[击按]?|选择?|选中|切换?[到回])(?:一下|下)?"
-       "(?:全部|已开启|已完成|已暂停|经验记忆记?|文件资料资?|应用|技能|插件|MCP)"
-       "(?:的?(?:[这那]个)?(?:标签页?|页签|选项卡?|分类|[这那]一栏))?|"
-       "(?:把|将)?(?:任务)?(?:状态|类型)(?:就|先|直接)?(?:切换?[到回成]|选[择中为]?|调整?[到成为]|改[成为到]|设(?:置)?[为成]|换成|筛选?成)"
-       "(?:已开启|已完成|已暂停|全部(?:类型)?|组件任务|全局任务)|"
-       "(?:把|将)[左右](?:侧边?栏|边栏)(?:收起(?:来)?|展开来?|折叠(?:起来)?|隐藏(?:起来)?|显示出来))$"
-      options:NSRegularExpressionCaseInsensitive error:nil];
-  if (![single firstMatchInString:s options:0 range:NSMakeRange(0,s.length)]) {
+  if (!SingleSelector(s)) {
     // In slower conversational speech a pane request often precedes
     // another one on the opposite side. Keep the fast endpoint for a
     // bare verb + pane, a terminal particle or an already complete pair.

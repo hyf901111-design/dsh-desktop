@@ -752,6 +752,12 @@ test('a self-correction of a switching verb is an objection even when the first 
 })
 
 test('a final spoken objection outranks a complete filter and preserves explicit dictation',()=>{
+  for(const lead of ['选择已暂停这个标签','先点应用分类','把状态切到已开启','点一下 MCP 这一栏']){
+    assert.equal(native.__testConflict(lead+'取消',lead),true,lead)
+    assert.equal(native.__testConflict(lead+'，取消。',lead),true,lead)
+  }
+  for(const words of ['在搜索框里输入取消','在备注里键入先点应用分类取消','取消筛选'])
+    assert.equal(native.__testConflict(words,words),false,words)
   for(const lead of ['把任务状态筛成已暂停','请点一下已开启','把表格打开']){
     for (const tail of ['别执行','别操作','不过别执行','但是别操作了','千万别执行啊','还是别做了','先别动手',
       '取消，保持原样','取消这个操作，先维持现状','取消了，保留原状吧'])
@@ -1347,7 +1353,7 @@ test('uses spoken pace to hold a reversible first clause for a correction or wit
   const speech=ms=>native.__testCommandAudio(16000,
     Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.19*Math.sin(i*.22)).buffer))
   const silence=ms=>native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
-  for (const [i,[first,span,tail]] of [
+  for (const [i,[first,span,tail,restored]] of [
     ['选择已完成标签',1760,'，取消，保持原样'],
     ['给我切换到应用那个选项卡',2960,'，先别动'],
     ['把左侧边栏收起来',2140,'，等一下，先别动'],
@@ -1355,6 +1361,9 @@ test('uses spoken pace to hold a reversible first clause for a correction or wit
     ['麻烦折叠左侧边栏',1960,'，然后展开右侧栏'],
     ['帮我展开一下右侧栏',2160,'，等一下，先别动'],
     ['选经验记忆记',1540,'，我刚刚说错了，改选文件资料'],
+    ['先点 MCP 这一栏一',2760,'说错了，改到技能','先点 MCP 这一栏'],
+    ['请点文件资料那一栏栏',2620,'，先别点','请点文件资料那一栏'],
+    ['帮我点技能分类分',2260,'，取消','帮我点技能分类'],
     ['请把状态就调成已开启',2420,'，再把类型设为组件任务'],
     ['替我把任务类型切成全部类型',2920,'，状态选已暂停'],
     ['状态选全部',1360,'，搜索工作坊'],
@@ -1381,7 +1390,7 @@ test('uses spoken pace to hold a reversible first clause for a correction or wit
       await flush()
       const ends=()=>events.filter(e=>e.requestId===id && ['command-end','command-reset','utterance'].includes(e.type))
       assert.equal(ends().length,0,first)
-      const full=first+tail
+      const full=(restored??first)+tail
       if(tail){
         speech(900)
         native.__testResult(id,full,false,false)
@@ -1405,6 +1414,7 @@ test('does not extend a quick navigation, a final particle or an already specifi
     ['打开知识库然后点击经验记忆',3920],['把状态改成已完成然后类型调成全局任务',4620],
     ['请你把右边栏打开一下',1510],['麻烦折叠左侧边栏',1260],['打开左侧栏',1550],
     ['麻烦展开右侧栏吧',2440],['折叠左侧栏再展开右侧栏',3170],
+    ['点应用这一栏一',900],['选一下已完成这一栏吧',2390],['请选一下技能分类然后搜日历',3150],
   ].entries()){
     const id='command-cloud-final-lead-'+i
     native.start(id,'zh-CN')
