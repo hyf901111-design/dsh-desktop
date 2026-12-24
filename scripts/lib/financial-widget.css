@@ -177,6 +177,12 @@ body .ew-financial-port[aria-pressed=true]>span{background:var(--fw-accent)}
  body .ew-financial-quote{overflow:hidden}
  body .ew-financial-quote>:is(.ew-quote-price-line,.ew-quote-ohlc,.ew-quote-controls,.ew-price-chart){min-width:0}
  body .ew-grid-header:has(.ew-financial-header-selector){container-type:inline-size;container-name:financial-chrome}
+ body .ew-quote-choices{display:flex;align-items:center;gap:4px;padding:0 6px 4px;min-width:0;flex:none}
+ body :is([data-ework-grid],.en-root) [data-research-node-id] .ew-financial-widget .ew-quote-choices button{min-width:0!important;max-width:130px!important;height:28px!important;flex:0 1 auto!important;padding:0 10px!important;font:500 12px/1.2 system-ui!important;border-radius:7px!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;color:var(--fw-muted)!important}
+ body :is([data-ework-grid],.en-root) [data-research-node-id] .ew-financial-widget .ew-quote-choices button[aria-pressed=true]{font-weight:650!important;color:var(--fw-text)!important;background:var(--fw-control)!important;box-shadow:inset 0 -2px 0 currentColor!important}
+ body .ew-quote-choices>select{max-width:100%;min-width:0;height:28px}
+ @container financial-widget (max-width:400px){body :is([data-ework-grid],.en-root) [data-research-node-id] .ew-financial-widget .ew-quote-choices button{padding:0 5px!important}}
+ @media (pointer:coarse){body :is([data-ework-grid],.en-root) [data-research-node-id] .ew-financial-widget .ew-quote-choices button,body .ew-quote-choices>select{min-height:40px!important}}
  body .ew-quote-price-line{display:flex;align-items:center;gap:8px;height:34px;flex:none;padding:2px 6px}
  body .ew-quote-price-line>strong{min-width:118px;flex:none;font:600 24px/28px Inter,system-ui!important;font-variant-numeric:tabular-nums}
  body .ew-quote-price-line>.ew-quote-change{min-width:132px;font-size:12px;white-space:nowrap}

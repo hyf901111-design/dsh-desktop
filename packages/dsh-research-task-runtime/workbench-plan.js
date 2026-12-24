@@ -27,7 +27,7 @@ import { marketVariant, workbenchDesignTemplate } from './workbench-design-contr
 import { expandSimulatedWorkbenchPreset } from './simulated-workbench-presets.js';
 import { expandLiveWorkbenchPreset } from './live-workbench-presets.js';
 import { isDeepStrictEqual } from 'node:util';
-import { validatePublicDataPanel, publicDataNewsTaskRequirement, publicDataNewsTaskType, publicDataHistoryTaskRequirement, publicDataQuoteTaskRequirement, publicDataPanelVariant, publicDataQuoteSpec, publicDataNativeAlternative } from './workbench-public-data.js';
+import { PUBLIC_DATA_PROFILES, validatePublicDataPanel, publicDataNewsTaskRequirement, publicDataNewsTaskType, publicDataHistoryTaskRequirement, publicDataQuoteTaskRequirement, publicDataPanelVariant, publicDataQuoteSpec, publicDataNativeAlternative } from './workbench-public-data.js';
 import {financialWidgetSpec,financialWidgetPlanSpec,financialWidgetDefaults,FINANCIAL_WIDGET_GUIDANCE} from './financial-widget-contract.js';
 import {validateWorkbenchDatasets,simulatedDatasetMetadata,validateDatasetView,parseDatasetViewArtifact,compileDatasetHierarchy,compileDatasetChart,compileSharedDatasetCard,datasetViewDataIssue,resolveWorkbenchPanelLabels,DATASET_VIEW_GUIDANCE} from './dataset-view-contract.js';
 import {generalNewsScope,newsScopeInstruction,newsRecordTableGuidance,retrospectiveNewsRecords,NEWS_CAPACITY_MARKER} from './news-source-scope.js';
@@ -819,7 +819,8 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
         }
         // A declarative recipe already states its renderer. Recover only an
         // absent artifact's metadata alias; never discard supplied records.
-        if(!isSimulated&&p.type==='financial-widget'&&p.artifact===undefined&&p.publicData?.profile==='quotes-table')p={...p,type:'market'};
+        if(!isSimulated&&p.type==='financial-widget'&&p.artifact===undefined&&
+            typeof p.publicData?.profile==='string'&&PUBLIC_DATA_PROFILES[p.publicData.profile]?.type==='market')p={...p,type:'market'};
         if(p.type==='calendar-tool' && (isSimulated || !p.artifact || !acceptArtifactOutput(JSON.stringify(p.artifact))))throw Error('日历工具需使用组件库的真实日历配置。');
         if(p.type==='financial-widget'){
             if(isSimulated)throw Error('内置金融组件读取真实行情，不能用于模拟数据；请使用market/chart模拟模板。');
@@ -829,7 +830,7 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
                 p={...p,type:'table',prompt};
             }else{
                 if(!p.artifact||p.artifact.type!=='financial-widget')throw Error('内置金融组件必须同时提供artifact标的配置。'+FINANCIAL_WIDGET_GUIDANCE);
-                const spec=financialWidgetPlanSpec(p.artifact,value.originalRequest??'');
+                const spec=financialWidgetPlanSpec(p.artifact,value.originalRequest??'',p.title+' '+p.prompt);
                 if(!spec)throw Error('内置金融组件的标的配置无效。'+FINANCIAL_WIDGET_GUIDANCE);
                 if(candidate?.library===undefined){
                     const issue=workbenchCompanyScopeIssue(spec.widget,p,value.originalRequest);
