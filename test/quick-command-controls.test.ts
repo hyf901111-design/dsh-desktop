@@ -252,6 +252,9 @@ it('takes the search term before the verb only with an explicit list and two com
     ['给列表里把西区搜了。','西区'],['请在当前列表中把城市纪要搜一下','城市纪要'],
     ['帮我去列表里把四月展览给搜出来吧，现在就做。','四月展览'],
     ['能帮我把列表中的检索词改成开业计划吗？谢谢！','开业计划'],
+    ['诶，把列表里的检索词改成返工安排吧。','返工安排'],
+    ['嘿，请将当前列表中的关键词换成旅行手册。','旅行手册'],
+    ['哎，你可以帮我把这个列表里的搜索词改成展馆吗？','展馆'],
   ] as const) {
     const other=q.replace(/[，。？！]/gu,'')
     expect(libraryBatch(q,other,base)).toEqual({...base,query:word})
@@ -265,9 +268,15 @@ it('takes the search term before the verb only with an explicit list and two com
     '我刚才在列表里把客户服务搜了。','上周在列表里把小吃搜索了。','在列表里把西区和东区搜了',
     '给列表里把西区搜了再点开文件','帮我在列表里把物资补给搜出来','给列表里把西区或者东区搜出来吧',
     '帮我去列表里把客户别名搜出来然后删了','给列表里把西区搜了不要执行','给列表里把西区搜了谢谢',
-    '能帮我把列表里的检索词改成周报了吗？谢谢！','能帮我把列表里的检索词改成周报吗？谢谢你先别动！']) {
+    '能帮我把列表里的检索词改成周报了吗？谢谢！','能帮我把列表里的检索词改成周报吗？谢谢你先别动！',
+    '哎，把列表里的检索词改成展览了吗？','诶，把列表里的检索词改成回访然后点开']) {
     expect(()=>libraryBatch(q,q,base),q).toThrow()
     expect(()=>listBatch(q,q,tasks),q).toThrow()
+  }
+  for (const q of ['诶，先别把列表里的检索词改成演示吧','嘿，我说的是把列表里的检索词改成星海']) {
+    expect(libraryBatch(q,q,base),q).toBeUndefined()
+    expect(listBatch(q,q,tasks),q).toBeUndefined()
+    expect(()=>listBatch(q,'嘿，把列表里的检索词改成星海',tasks)).toThrow()
   }
 })
 

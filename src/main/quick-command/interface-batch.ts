@@ -303,7 +303,7 @@ export function replacementTerm(term: string, spoken = false) {
 // nor a bare name can replace the previously entered search.
 const listLocation = '(?:当前|这个|现在的|这边的)?列表'
 const listHead = new RegExp(
-  '^(?:[你您])?((?:能不能|能否|可以|可不可以|能)?(?:请你?|麻烦你?|帮我|帮忙|替我|给我|赶紧|快|现在|马上|立刻|[，,]){0,4})' +
+  '^(?:[诶哎嘿][，,]?)?[你您]?((?:能不能|能否|可以|可不可以|能)?(?:请你?|麻烦你?|帮我|帮忙|替我|给我|赶紧|快|现在|马上|立刻|[，,]){0,4})' +
   '(?:[把将]' + listLocation + '(?:里面|里|中|内)?的?|(?:在|去)?' + listLocation + '(?:里面|里|中|内)[，,]?[把将])' +
   '(?:检索词|搜索词|关键[字词]|查询词|搜(?:索)?的[这那]个词)(?:改[成为]|换成|设(?:置)?[成为])', 'u')
 // A completed “把 … 搜了” has its object before the verb. Do not
