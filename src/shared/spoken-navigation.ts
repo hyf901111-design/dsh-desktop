@@ -60,10 +60,15 @@ export const casualMention = new RegExp('^(?:[嗯哦啊哎诶]|那个|对了?){0
   '(?:先?(?:别动|别操作|不要执行|不用操作))?(?:现在|刚才|刚刚)?' +
   '(?:我(?:现在|刚才|刚刚)?(?:只是|就是|就)|只是|就是)(?:想|在)?(?:随口|随便)?' + mention,'u')
 const mentionTail = new RegExp('我(?:刚才|刚刚)?(?:只是|就是|就)(?:随口|随便)?' + mention + '(?:而已|罢了)[呀啊]?$','u')
+// A speaker may name a command first and explain that it was a quote
+// last. Keep the attribution in scope even without a punctuation pause.
+// A field, title or search verb can itself own that literal phrase.
+const readingTail = /我(?:刚才|刚刚|方才|现在)?(?:只|就)?(?:是|是?正在|在|是在)?(?:照着|给你)?(?:读|念|转述|引用|复述)(?:一下|一遍|下)?(?:这|那)?(?:一?[句条段])?(?:原话|原文|例句|台词|示例|例子|这句话|那句话)(?:而已|罢了)?[呀啊哦哈]?[。！!，,？?]*$/u
+const literalMention = /(?:搜(?:索|一搜|一下)?|检索|查找|(?:搜[索寻]|检索|关键)[词字](?:改|换|设|填)(?:成|为)|名为|改名[成为]|标题(?:改|换|设)[成为])(?:一?下)?$/u
 export function reportedAfterthought(text:string) {
   const speech = text.split(/输入(?!框)|填写|键入|填入|粘贴/u,1)[0]!
-  const tail = mentionTail.exec(speech)
-  if (tail && !/(?:搜一?搜|搜索?|检索|查找|名为|改名[成为]|标题改[成为])(?:一?下)?$/u.test(speech.slice(0,tail.index))) return true
+  const tail = mentionTail.exec(speech) ?? readingTail.exec(speech)
+  if (tail && !literalMention.test(speech.slice(0,tail.index))) return true
   return casualMention.test(speech) || recalledSpeech.test(speech) ||
     /我(?:只|就)?是(?:在)?(?:复述|转述|引用)/u.test(speech) ||
     /^(?:啊|哎|嗯|那个|对了){0,3}(?:先?(?:别动|别操作|不要执行|不用操作))?我(?:现在|(?:只|就)?是[在再]?|先|在)?(?:(?:读|念)(?:一下)?(?:这句(?:话)?|那句(?:话)?|一?个例子)|举一?个例子)/u.test(speech)

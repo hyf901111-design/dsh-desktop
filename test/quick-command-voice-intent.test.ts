@@ -93,6 +93,23 @@ it('distinguishes talking about a command from an imperative, a lookup or a lite
   }
 })
 
+it('brakes the entire command on a trailing first-person quotation without stripping the search text',()=>{
+  const action='把右边栏展开，然后左侧栏马上收起'
+  for(const tail of ['，我在念原话','我刚才在读原文而已','我是在照着读一句台词','我只是在念，例句','我正在引用原话。']){
+    const raw=action+tail,gate=new VoiceIntent()
+    for(let i=0;i<6;i++)gate.level(.5)
+    expect(withdrawnRequest(raw),raw).toBe(true)
+    expect(interfaceVeto(raw),raw).toBe(true)
+    expect(gate.canStream(raw,true,()=>true),raw).toBe(false)
+    expect(gate.accept(raw,0,undefined,true,undefined,true,()=>true),raw).toBeUndefined()
+    expect(confirmedTranscript(raw,action,true),raw).toBeUndefined()
+    expect(confirmedTranscript(action,raw,true),raw).toBeUndefined()
+  }
+  for(const prefix of ['输入','搜索','在列表里搜','把标题改成','把检索词换成','在输入框里填写']){
+    expect(withdrawnRequest(prefix+'我在念原话'),prefix).toBe(false)
+  }
+})
+
 it('retains first-person example introductions before hearing a valid command',()=>{
   for (const prefix of ['我现在举个例子','我只是在读这句话','我现在读个例子','我就是念一下这句','嗯，我是在举个例子']) {
     const quote=prefix+'，打开知识库'
