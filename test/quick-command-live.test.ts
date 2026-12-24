@@ -844,6 +844,21 @@ it('streams an unambiguous, visible option prefix early but never promotes it to
     expect(canStream(show)).toBe(true)
     live.receive({serial:11,changed:['controls'],interrupt:'obscured'})
     for(const phrase of [jump,show])expect(canStream(phrase),phrase).toBe(false)
+    const memory={area:'center',name:'library.memory'} as const
+    const starts=['嗯，选中经验','好选中经验','好的，选一下经验','好了选中经验']
+    live.receive({serial:12,changed:['controls'],targets:[memory]})
+    for(const phrase of starts)expect(canStream(phrase),phrase).toBe(false)
+    binding.mode='knowledge'
+    for(const phrase of starts){
+      expect(canStream(phrase),phrase).toBe(true)
+      expect(client.visibleChoice(phrase),phrase).toBeUndefined()
+    }
+    for(const phrase of ['好选中经','嗯选中文件','好像选中经验','他说好选中经验','好的先别选中经验',
+      '嗯，选中经验吗','嗯选中经验，等下','好选中经验密码','嗯选中经验再付款'])
+      expect(canStream(phrase),phrase).toBe(false)
+    live.receive({serial:13,changed:['controls'],targets:[memory,memory]})
+    for(const phrase of starts)expect(canStream(phrase),phrase).toBe(false)
+    binding.mode='scheduled'
     expect(canStream('点击已暂')).toBe(false)
     expect(canStream('能不能帮我选中已暂')).toBe(false)
     expect(canStream('接下来把状态切成已')).toBe(false)

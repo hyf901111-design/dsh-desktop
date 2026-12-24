@@ -728,6 +728,10 @@ describe('Siren early choice boundary', () => {
       ['然后选中经验记忆','然后选中经验','然后选中经验记忆标签页',true],
       ['麻烦选中文件资料','麻烦选中中文','麻烦选中文件资料这一栏',true],
       ['顺手帮我选中','顺手帮我选中中文','顺手帮我选中文件资料',true],
+      ['嗯选中','嗯选中中文','嗯选中文件资料按钮',true],
+      ['好选中','好选中中经','好选中经验记忆',true],
+      ['嗯选中','嗯选中中文','嗯选中经验记忆',false],
+      ['嗯选中','嗯选中中文等一下','嗯选中文件资料',false],
       ['选中','选中中文','选中经验记忆',false],
       ['选中','选中中已','选中已完成',false],
       ['选中','选中中文别动','选中文件资料',false],
@@ -751,6 +755,26 @@ describe('Siren early choice boundary', () => {
       if(source!=='unrestored')turn.observe(target,final)
       turn.observe(target==='remote'?'local':'remote',final)
       expect(await turn.confirm(reader,final,final,live),source+shorter).toBe(expected&&source==='local')
+    }
+  })
+  it('requires a full preview after the first syllable of a public name was duplicated',async()=>{
+    for(const [name,other] of [['文件资料','经验记忆'],['经验记忆','文件资料']] as const){
+      const start='嗯选中', first=name.slice(0,1), last=start+name+'按钮'
+      for(const [updates,ok] of [
+        [[first,name.slice(0,2),name+'按钮'],true],[[first,name+'按钮'],true],
+        [[first],false],[[first,name.slice(0,2)],false],
+        [[first,other.slice(0,1),name+'按钮'],false],[[first+'别',name+'按钮'],false],
+        [[name.slice(0,2),first,name+'按钮'],false],
+      ] as const) {
+        const turn=new ChoiceAudio()
+        turn.push(Buffer.alloc(8200),8200)
+        const reader={ready:true,decode:vi.fn(async()=>last),prepare:vi.fn(),dispose:vi.fn()}
+        turn.observe('local',start)
+        turn.observe('local',start+'中'+first)
+        for(const word of updates)turn.observe('local',start+word)
+        turn.observe('remote',last)
+        expect(await turn.confirm(reader,last,last,live),updates.join('/')).toBe(ok)
+      }
     }
   })
   it('keeps a public label constraint while the device restores a long corrected name one word at a time',async()=>{

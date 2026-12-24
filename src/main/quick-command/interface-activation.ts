@@ -178,7 +178,10 @@ export function streamChoicePrefix(raw: string, mode: string, targets: readonly 
         Object.values(menu).some(label => label.startsWith(filter[2]!))
     }
   }
-  const match = /^(?:点击|点按|点|按下|选中|选择|选)(?:一下|下)?([\p{Script=Han}]{2,8})$/u.exec(phrase)
+  // Keep conversational fillers local to visible option names. They
+  // do not qualify a direction, a partial filter or a rail shortcut.
+  const option = /^(?:好[的了]?|嗯)/u.test(phrase) ? phrase.replace(/，/gu,',').replace(choiceIntro,'') : phrase
+  const match = /^(?:点击|点按|点|按下|选中|选择|选)(?:一下|下)?([\p{Script=Han}]{2,8})$/u.exec(option)
   if (!match) return false
   const heard = match[1]!
   let count = 0

@@ -126,11 +126,12 @@ export class ChoiceAudio {
       if (this.pendingLabel) {
         if (part.startsWith(this.pendingLabel)) this.pendingLabel = undefined
         else {
-          // The device may restore 文件 then 资料 in separate updates.
+          // The device may restore 文, 文件, then 文件资料 separately.
           // Insist on progress toward the same, already constrained
           // public name. A final alone can never discharge the hold.
           const word = /(?:文件资料|经验记忆)$/u.test(this.pendingLabel) &&
-            part === this.pendingLabel.slice(0,-2) && part.startsWith(this.local)
+            (part === this.pendingLabel.slice(0,-2) || part === this.pendingLabel.slice(0,-3)) &&
+            part.startsWith(this.local)
           if (!word && part !== this.pendingLabel.slice(0,-1)) return this.block()
         }
       }

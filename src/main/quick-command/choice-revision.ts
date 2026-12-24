@@ -373,7 +373,7 @@ export function overlappingRevision(part: string, previous: string) {
     const names = [...labels.keys()].filter(label => label.startsWith(echoed[2]!))
     if (names.length !== 1) return
     const restored = echoed[1]! + names[0]!
-    if (selecting.test(echoed[1]!) || choiceRevision(restored)) return restored
+    if (selecting.test(echoed[1]!.replace(/^(?:好[的了]?|嗯)/u,'')) || choiceRevision(restored)) return restored
   }
   // A trailing 暂 after the *rejected* 已暂停 option can be a
   // restart. Hold only that unfinished syllable. An actual 暂停,
