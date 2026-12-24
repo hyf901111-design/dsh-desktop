@@ -1251,6 +1251,9 @@ it('accepts a disputed repeat prefix only with literal 再 and one visible whole
       ['在查一下日历然后安装','再查一下日历然后安装'],['在查一下历桥','再查一下历桥'],
       ['在查一下图书馆','再查一下图书馆'],['在查一下日历的权限','再查一下日历的权限'],
       ['在查一下日历','再查一下日历，不过算了'],
+      ['现在查一下日历吗','现在查一下日历'],['我现在查一下日历','我现在查一下日历'],
+      ['劳驾查一下日历','劳驾查一下地图'],['然后查一下明天的天气','然后查一下明天的天气'],
+      ['然后查一下日历','现在查一下日历'],['接下来查一下历桥','接下来查一下历桥'],
     ] as const) {
       await run(a,b).catch(()=>{})
       expect(await search.inputValue(),a).toBe('')
@@ -1258,6 +1261,12 @@ it('accepts a disputed repeat prefix only with literal 再 and one visible whole
     await run('在查一下日历。','再查一下日历')
     expect(await search.inputValue()).toBe('日历')
     await run('在查一下地图','再查一下地图').catch(()=>{})
+    expect(await search.inputValue()).toBe('日历')
+    await run('清空搜索框')
+    await run('现在，查一下地图。','现在查一下地图')
+    expect(await search.inputValue()).toBe('地图')
+    await run('清空搜索框')
+    await run('接下来查一下日历','接下来查一下日历')
     expect(await search.inputValue()).toBe('日历')
     await run('清空搜索框')
     await run('再查一下会议记录','在查一下会议记录')
@@ -2012,6 +2021,24 @@ it('recognizes the actual chat and image surface names without accepting a stale
       expect(await state()).toMatchObject({focus:'draft',text:'保留原稿',violations:[]})
     } finally { await page.close() }
   }
+})
+
+it('treats two explicit movement verbs as equivalents only for an identical page and tab',async()=>{
+  const {page,run,navigate,probe,state,interpret}=await fixture('integrations')
+  try{
+    const exact='请切去知识库，然后点一下文件资料'
+    const alt='请前去知识库然后点一下文件资料'
+    for(const bad of [alt.replace('前去','典型'),alt.replace('知识库','插件中心'),alt.replace('文件资料','经验记忆'),
+        '刚才说'+alt,'明天'+alt,alt+'吗',alt+'然后删除','如果'+alt+'会怎样',alt+'算了']){
+      await expect(run(exact,bad),bad).rejects.toThrow()
+    }
+    expect(navigate).not.toHaveBeenCalled()
+    expect(probe.mock.calls.some(([r])=>r.change)).toBe(false)
+    await run(exact,alt)
+    expect(navigate.mock.calls.map(([to])=>to)).toEqual(['knowledge'])
+    expect(interpret).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({focus:'draft',text:'保留原稿',violations:[]})
+  }finally{await page.close()}
 })
 
 it('requires the entire destination and selection before corroborating a task state syllable',async()=>{

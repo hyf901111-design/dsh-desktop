@@ -194,7 +194,7 @@ export function continuesListLocation(lead: string, text: string) {
 }
 
 function lookupWords(words: string) {
-  const hit = /^((?:(?:请你?|麻烦你?|帮我|给我|替我|先|再|就)[，,]?){0,4}(在(?:当前|这个|(?:插件中心|定时任务)的?)?列表(?:里|中|上)?[，,]?(?:直接|现在|马上)?)?)(查一下|搜(?:索)?一下|搜索|搜一搜|[搜收])([a-zA-Z0-9\p{Script=Han}]{2,28})$/u.exec(words)
+  const hit = /^((?:(?:请你?|麻烦你?|帮我|给我|替我|劳驾|顺手|现在|接下来|然后|接着|先|再|就)[，,]?){0,4}(在(?:当前|这个|(?:插件中心|定时任务)的?)?列表(?:里|中|上)?[，,]?(?:直接|现在|马上)?)?)(查一下|搜(?:索)?一下|搜索|搜一搜|[搜收])([a-zA-Z0-9\p{Script=Han}]{2,28})$/u.exec(words)
   if (!hit || (!hit[2] && hit[3] !== '查一下')) return
   const term = hit[4]!
   if (resultComplement.test(term)) return

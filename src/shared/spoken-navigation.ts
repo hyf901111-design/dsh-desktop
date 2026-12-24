@@ -216,7 +216,7 @@ const close = [
   /(?:收|缩|折叠|折|叠|藏|隐藏|合)(?:起来|起|回去|回|好|掉|上|拢|一收|了)?/,
   /关(?:闭|掉|上|了|回去|起来)?|退出|退掉|退出来|撤掉|去掉/,
 ]
-const move = /(?:切换|切|换|跳转|跳|转|返回|回|进|退回|前往|去一?趟|去|到)(?:回到|回去|回来|过去|过来|回|到|成|去)?/
+const move = /(?:切换|切|换|跳转|跳|转|返回|回|进|退回|前[往去]|去一?趟|去|到)(?:回到|回去|回来|过去|过来|回|到|成|去)?/
 const view = /(?:看一看|瞧一瞧|瞅一瞅|看看|瞧瞧|瞅瞅|[看瞧瞅](?:一?眼|一遍|一会儿?)?|查看|逛逛|翻翻|用一下|用用)/
 const pick = /点击|点选|点|选中|选择|选/
 const pattern = (verbs: RegExp[]) => '(?:'+verbs.map(verb=>verb.source).join('|')+')'
@@ -445,7 +445,7 @@ const paneAction = '(?:展开来?|打开|显示|折叠(?:起来)?|隐藏(?:起�
 // Never treat a document, a recipient or the start of a search as a page.
 const pagePlace = '(?:[这那]一?页|页面|(?:[这那][边里]|里面?)去?)?'
 const pageOpening =
-  '^(?:(?:打开|点开|调出|进入?|去|到|转到|前往|(?:切换?|换)[到去回]|跳到|回到|返回到?)(?:一下)?|' +
+  '^(?:(?:打开|点开|调出|进入?|去|到|转到|前[往去]|(?:切换?|换)[到去回]|跳到|回到|返回到?)(?:一下)?|' +
   '(?:把|将)(?:我(?:带|切换?)|(?:当前页面?|页面|(?:当前)?界面)切换?)[到去])'
 const pageRequest = new RegExp(
   pageOpening + '(' + publicPageName + ')' +
@@ -459,7 +459,7 @@ const changeView = new RegExp('^(?:把|将)当前(?:页面|界面)(?:换成|改�
 // Leaving the current view is ordinary navigation, never a request to
 // close a tab or document. The whole destination must be a built-in page.
 const leaveView = new RegExp('^(?:离开|从)(?:当前|现在的?|现在这个|这一个|这个)(?:页面?|界面)[，,]?' +
-  '(?:然后|接着|再)?(?:直接|马上|现在就)?(?:去|前往|转到|跳到|回到|切换?到)(' + publicPageName +
+  '(?:然后|接着|再)?(?:直接|马上|现在就)?(?:去|前[往去]|转到|跳到|回到|切换?到)(' + publicPageName +
   ')(?:[这那]一?页|页面)?$', 'u')
 // “我想看…” by itself may be a document question. Require a separate
 // explicit imperative without a second object or an arbitrary title.
