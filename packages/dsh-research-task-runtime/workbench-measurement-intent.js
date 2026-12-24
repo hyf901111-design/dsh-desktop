@@ -19,6 +19,9 @@ function intervalAmount(a) {
 
 function frequency(text){
  const normal=text.replace(/每隔?\s*半(?:个)?小时/gu,'每30分钟')
+  // “一小时更新一次” is a cadence. “未来一小时” is a horizon.
+  .replace(/(^|[，,。；;、\s])(?:隔|间隔)?\s*([一二两三四五六七八九十]+)\s*个?\s*(分钟|小时|天|秒)\s*(?=(?:自动)?(?:刷新|更新|检查|抓取)一[遍次回])/gu,
+   (_,sep,n,unit)=>sep+'每'+intervalAmount(n)+unit)
   .replace(/(?:每隔?|间隔)\s*(\d+|[一二两三四五六七八九十]+)\s*个?\s*(分钟|小时|分|日|天|秒)/gu,(_,n,unit)=>
    '每'+intervalAmount(n)+({分:'分钟',日:'天'}[unit]||unit))
   .replace(/每日/gu,'每天').replace(/每个小时/gu,'每小时')
@@ -113,6 +116,11 @@ function hourly(text){
  let at=0
  for(const pair of pairs){
   let prefix=text.slice(at,pair.index).trim()
+  if(!at&&period[0].index<pair.index){
+   // The duration can precede the first coordinate group. Remove the
+   // exact already-parsed horizon without removing a city before it.
+   prefix=prefix.replace(period[0][0],'').trim()
+  }
   at=pair.index+pair[0].length
   prefix=prefix.split(/[,，。；;:：]|对比|比较|观测|观察|查询|想看|看看|跟踪|监测|追踪|预测|显示|展示|预报|地点|城市/u).at(-1).trim()
   // A conjunction may also be a character within a place name. Remove

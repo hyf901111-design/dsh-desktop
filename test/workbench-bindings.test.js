@@ -254,6 +254,36 @@ it('keeps the amount, currency and natural-day period of ECB conversions explici
    expect(ids('按欧洲央行最近两周参考价算'+text+'能换多少人民币')).toEqual([])
 })
 
+it('retains an explicitly fixed anchor when brushing a rolling reference period',()=>{
+ const raw='按欧洲央行参考汇率追踪最近一个月的美元、英镑、欧元兑人民币。把每种货币相对起点的涨跌幅用逐日深浅颜色排起来，能拖选一段时间再看每天的排名和原始汇率。基准日不要随拖动变动。每天更新。'
+ const views=planningBindings(raw).views
+ const chart=views.find(v=>v.id==='ecb-cny-comparison')
+ expect(chart.publicData).toMatchObject({window:'1m'})
+ expect(panelComposition(chart,raw,views)).toMatchObject({rows:['heat','rank: name value bar'],brush:true})
+ for(const changed of ['基准日为月中','基准日随拖动改变','基准日不要随拖动变动。不要欧元','基准日改为第一天之后两天'])
+  expect(ids(raw.replace('基准日不要随拖动变动',changed))).toEqual([])
+})
+
+it('separates a forecast horizon before the place from a later hourly cadence and binds only compatible fields',()=>{
+ const text='做一个和出行有关的工作台，用 MET Norway 的预报看接下来 24 小时广州（23.1291,113.2644）、深圳（22.5431,114.0579）的气温和风速。按北京时间，想自己拖选一段时间，挑出深圳气温高于广州而且深圳风速不超过 4 米每秒的时段。一小时刷新一次。'
+ const views=planningBindings(text).views
+ const [weather]=views
+ const {publicData}=weather
+ expect(publicData).toMatchObject({locations:['广州','深圳'],intervalMinutes:60,timeZone:'Asia/Shanghai'})
+ expect(publicData.requests.map(r=>JSON.parse(r.parameters_json).limit)).toEqual([24,24])
+ const plan=panelComposition(weather,text,views)
+ expect(plan).toMatchObject({rows:['where'],brush:true,rules:{join:'all',rows:[
+  {a:['气温','°C','深圳'],op:'gt',b:['气温','°C','广州']},
+  {a:['风速','m/s','深圳'],op:'lte',b:4},
+ ]}})
+ for(const target of ['广州风速','广州湾','广州的风速','广州北部','广州少量']){
+  expect(conditionIntent(publicData,text.replace('高于广州','高于'+target)),target).toBeUndefined()
+ }
+ expect(ids(text.replace('一小时刷新一次','五分钟刷新一次'))).toEqual([])
+ expect(ids(text.replace('一小时刷新一次','每秒更新一次'))).toEqual([])
+ expect(ids(text.replace('小时广州','小时东莞和广州'))).toEqual([])
+})
+
 it('understands a draggable time window without changing the source dates or refresh interval',()=>{
  const q='世界银行2016到2024年中国、美国、日本实际GDP年增速。'
  const trend=text=>planningBindings(q+text).views.find(v=>v.id==='world-bank-trend')

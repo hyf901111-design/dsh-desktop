@@ -53,6 +53,10 @@ function annualViews(text){
 }
 
 function ecbViews(text){
+ // The series already uses the first published rate for the full
+ // requested period. A drag must never silently rebase those percentages.
+ if(requestsWindow(text)&&/相对(?:于)?(?:期初|起点|首日|首个公布日)|较期初/u.test(text))
+  text=text.replace(/(?:^|[，,。；;])\s*(?:原始|初始)?基准日(?:不要|不能|不得|不应|不)(?:跟)?随(?:着)?(?:区间|时间段|拖[动选拽]|选区)(?:的)?(?:改变|变化|变动|移动|重设)\s*(?=$|[，,。；;])/gu,'，')
  if(!/(?:欧洲央行|欧洲中央银行|\bECB\b)/iu.test(text) ||
     /外汇牌价|离岸|CNH|分时|即期|实时|盘中|收盘|分钟|年化|上个?月|上周|上星期|现钞|手续费|现汇|银行卖出|点差|交叉盘|历史快照|基期|定基指数|基准日|(?:19|20)\d{2}\s*年/iu.test(text))return []
  const amounts=namedEcbAmounts(text)
@@ -290,7 +294,7 @@ function planningOptions(raw){
   return {views:compact?[search]:views,note}
  }
  const trend=views.find(v=>v.id==='world-bank-trend')
- if(trend&&/(?:一张图里|一张图上|一张图内|一张图中|合在一张|集中在一|只[做要用留]一张|一个组件里|同一张图|只做一个组件|不要重复铺|单图)/u.test(text)&&
+ if(trend&&/(?:一张图里|一张图上|一张图内|一张图中|合在一张|集中在一|只[做要用留]一张|一个组件里|同一张图|只做一个组件|(?:只|仅)(?:保留|要|做|放)一[张个](?:能|可以|可)?(?:切换|互动|交互|联动|操作)?的?(?:组件|图表|视图)|不要重复铺|单图)/u.test(text)&&
     !/(?:再|另|单独|额外|独立)(?:放|给|加|做|保留|一).{0,15}(?:明细|表|数据|卡)/u.test(text)){
   return {views:[trend],note:'用一个视图完成，原图自带可展开的全部原数。需要切换参照、比较差距或交叉年份时用 compose=["pair"]，不需要另列差值图或再抄原表。'}
  }

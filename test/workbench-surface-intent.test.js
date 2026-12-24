@@ -2,8 +2,26 @@ import { expect, it } from 'vitest'
 import { classifyResearchCreationRequest as classify } from '../packages/dsh-research-task-runtime/component-delivery-intent.js'
 import { classifyResearchCreationRequest as renderer } from '../scripts/lib/research-creation-progress.mjs'
 import { workbenchBindings, planningBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import { panelComposition } from '../packages/dsh-research-task-runtime/workbench-composition.js'
 
 const menu=raw=>planningBindings(raw).views.map(v=>v.id)
+
+it('keeps the original study when an exploration range and a single chart are requested',()=>{
+ const text='想要一页可以自己探索的历史研究工作台。世界银行 1995 到 2024 年南苏丹和肯尼亚的实际 GDP 增速，想拖选一段时间看谁高、差距和每年的原值。没公布的年份要保留空缺，别把年份抹掉。只保留一个能切换的组件。'
+ for(const parse of [classify,renderer]){
+  expect(parse(text,'research')).toMatchObject({kind:'workbench',request:text})
+  for(const start of ['想有个新的研究仪表盘','希望有一张城市对比看板','想要一块监控面板'])
+   expect(parse(start,'research')?.kind,start).toBe('workbench')
+  for(const note of ['想要一页研究看板的操作教程','想要一个看板截图','想要一个介绍工作台的PPT',
+   '我刚说过“想要一页交易看板”','想要一个如何使用研究看板的说明','想有个方案解释现有看板',
+   '希望有一个文档介绍当前仪表盘','想要一张从以前的工作台导出的图表','想要一页说明看板'])
+   expect(parse(note,'research'),note).toBeFalsy()
+ }
+ const menu=planningBindings(text).views
+ expect(menu.map(v=>v.id)).toEqual(['world-bank-trend'])
+ expect(panelComposition(menu[0],text,menu)).toMatchObject({rows:['pair'],brush:true,first:'composed'})
+})
+
 it('offers a single navigable chart, an explicitly scoped detail, or a requested comparison grid',()=>{
  const coins='跟踪 BTC、ETH 和 SOL，关注美元现价和成交活跃度。'
  expect(menu(coins+'点开看重点币种最近几天的走势。')).toEqual(['crypto-quotes','crypto-activity','coin-picker'])

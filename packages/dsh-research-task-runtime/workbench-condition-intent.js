@@ -12,7 +12,7 @@ const ops = new Map([
  ['低于','lt'],['小于','lt'],['不到','lt'],['<','lt'],
 ])
 const compare = new RegExp([...ops.keys()].join('|'),'gu')
-const want=/筛出|筛[选一]|找出|看看?哪些|满足|圈出|查出|标[出注记亮]|列出|命中|符合|哪[几些](?:个|一)?[年日天时月]|多少[年天日月项次]|条件筛/u
+const want=/选出|挑出|挑选出|筛出|筛[选一]|找出|看看?哪些|满足|圈出|查出|标[出注记亮]|列出|命中|符合|哪[几些](?:个|一)?[年日天时月]|多少[年天日月项次]|条件筛/u
 const exclude=/例如|比如|举例|假如|假设|不要|不必|无需|不需要|不用|不想|不筛|并非|不满足|未满足|排除|之外|以外|不是|相差|连续.{0,4}[天日月年]|同比多|同比少|百分之|百分点|阈值.{0,4}(?:以上|以下)/u
 
 function fieldsFor(config,text){
@@ -110,7 +110,9 @@ export function conditionIntent(config,request){
   let b=threshold(later,a)
   if(b===undefined){
    const others=fields.filter(f=>f!==matches[0]&&f.a[0]===a[0]&&f.a[1]===a[1]&&
-    f.names.some(name=>{
+    // “广州气温高于深圳” inherits only that same metric on the
+    // right. Never turn “深圳风速” or a place prefix into a match.
+    (config.profile==='met-hourly'?[...f.names,f.a[2]]:f.names).some(name=>{
      if(!name||!later.toUpperCase().startsWith(name.toUpperCase()))return false
      const rest=later.slice(name.length)
      return /^(?:$|[，,。；;？！!?”"）)]|并|而|且|或|但|同时|以及|的(?:年份|月份|时期|时间|日期|日子|时段|时候|天))/u.test(rest)
