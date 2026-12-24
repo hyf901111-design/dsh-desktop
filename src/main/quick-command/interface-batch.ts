@@ -330,8 +330,20 @@ function objectLookup(text:string) {
   return {term,words:text.replace(/[，,]/gu,''),reference:false}
 }
 function listReplacement(raw: string) {
-  if (raw.length > 96 || !raw.includes('列表') || /[\r\n]/u.test(raw)) return
-  const text = raw.trim().replace(/[。！!]$/u, '')
+  if (raw.length > 96 || /[\r\n]/u.test(raw)) return
+  // Keep the spoken noun intact. A request to find a named item must
+  // explicitly refer to the current list and finish at the name.
+  const sentence = raw.trim().replace(/[。！!]$/u,'')
+  const named = /^(?:请你?|麻烦你?|帮我|给我|替我|先|再){0,3}(?:在)?(?:这(?:里[面头]?|边)|(?:这一个|这个|当前)?列表(?:里[头面]?|中|内))[，,]?(?:帮我|给我|替我)?找一?个(?:叫做?|名为)(.{2,35})的$/u.exec(sentence)
+  if (named) {
+    const term=named[1]!
+    if (!replacementTerm(term)||/启用|停用|打开|点开|然后|运行|还是|不[要是]|别|算了|取消|先不|有没有|吗|什么/u.test(term)) return false
+    return {term,words:sentence.replace(/[，,]/gu,''),reference:false}
+  }
+  if (!sentence.includes('列表')) return
+  // A full stop is admissible only inside the closed field address.
+  // The two final transcripts must still agree on the complete command.
+  const text = sentence.replace(/([把将在去]?(?:当前|这个|现在的|这边的)?列表)。(?=(?:里[面]?|中|内)的?(?:搜索词|检索词|关键[字词]|查询词)(?:改[成为]|换成|设(?:置)?[成为]))/u,'$1')
   // A statement of need can still be a plan. Keep every word in the
   // agreement key and require a separate, immediate instruction to act.
   const plan = /^我(?:得|需要)(?=[把将])/u.exec(text)?.[0]

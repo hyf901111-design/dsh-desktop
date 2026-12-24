@@ -1243,6 +1243,36 @@ it('keeps a named dropdown on the task type and checks a missing qualifier again
     expect(await state()).toMatchObject({violations:[]})
   }finally{await page.close()}
 })
+it('keeps literal list searches intact across field pauses and explicit character counts',async()=>{
+  const {page,run,get,state,navigate}=await fixture()
+  try{
+    const input=page.locator('.st-search input')
+    await run('搜成就这两个字','搜成就这两个字')
+    expect(await input.inputValue()).toBe('成就')
+    await run('搜搜东区，就这俩字。','搜搜东区就这俩字')
+    expect(await input.inputValue()).toBe('东区')
+    await run('这里面帮我找个叫海边书单的。','这里面帮我找个叫海边书单的')
+    expect(await input.inputValue()).toBe('海边书单')
+    const query='请把列表里的检索词改成年度报告吧'
+    await run('请把列表。里的检索词改成年度报告吧。',query)
+    expect(await input.inputValue()).toBe('年度报告')
+    for(const other of ['搜搜西区，就这三个字','这里面帮我找个叫清单的并且删除','这里面别找个叫海边书单的','这里面有没有个叫海边书单的','把列表里的检索词改成交易。报告','先别换个关键词']){
+      await run(other,other).catch(()=>{})
+      expect(await input.inputValue(),other).toBe('年度报告')
+    }
+    await run('这里面帮我找个叫南区的','这里面帮我找个叫东区的').catch(()=>{})
+    await run('搜搜东区就这四个字','搜搜东区就这四个字').catch(()=>{})
+    await run('搜搜东区，就这三个字','搜搜东区就这三个字').catch(()=>{})
+    expect(await input.inputValue()).toBe('年度报告')
+    await navigate('integrations')
+    const before=(await get({})).selected
+    await run('帮我在这个列表里面找一个叫档案的','帮我在这个列表里面找一个叫档案的')
+    expect(await page.locator('.ig-search input').inputValue()).toBe('档案')
+    expect((await get({})).selected).toEqual(before)
+    expect(await state()).toMatchObject({focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
 it('applies a spoken option inside its stated public selector, preserving unrelated fields and rows',async()=>{
   const {page,run,get,state,navigate}=await fixture()
   try{

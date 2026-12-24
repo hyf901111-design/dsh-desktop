@@ -6,10 +6,15 @@ import { explicitSearch, searchTail, spokenSearchEnd } from './interface-clauses
 function countedQuery(text:string) {
   // Treat an explicitly dictated number of characters as a checksum.
   // Match the UI prefix phonetically but extract the literal verbatim.
-  const match=/(?:搜索[框栏]?|搜搜|搜一搜|搜一下|查找|搜)(.{1,46}?)这?(?:([一二三四五六七八九两1-9])个?|([俩]))字(?:就行了?|就好|即可|吧|啊)?[。!！]*$/u.exec(text)
+  const match=/(?:搜索[框栏]?|搜搜|搜一搜|搜一下|查找|搜)(.{1,46}?)(?:[，,]就这|这)?(?:([一二三四五六七八九两1-9])个?|([俩]))字(?:就行了?|就好|即可|吧|啊)?[。!！]*$/u.exec(text)
   if(!match)return
   const count=match[2]?(Number(match[2])||'〇一二三四五六七八九'.indexOf(match[2].replace('两','二'))):2
-  const value=match[1]!.replace(/[，,]?(?:(?:再|就)?把)?(?:搜索[框栏]|关键[词字])(?:里|中|内)?(?:填上|输入|填入|写上|写入|放上|留|放|填)$/u,'')
+  // With no comma, 就 may belong to the keyword itself (e.g. 成就).
+  // Drop it only when the speaker's own count rules that reading out.
+  const raw=match[1]!
+  const term=Array.from(raw).length===count+1 && raw.endsWith('就') &&
+    /就这(?:[一二三四五六七八九两1-9]个?|俩)字/u.test(match[0]) ? raw.slice(0,-1) : raw
+  const value=term.replace(/[，,]?(?:(?:再|就)?把)?(?:搜索[框栏]|关键[词字])(?:里|中|内)?(?:填上|输入|填入|写上|写入|放上|留|放|填)$/u,'')
     .replace(/["“”「」‘’']/gu,'')
   const keyword=Array.from(value).slice(-count).join('')
   const prefix=value.slice(0,-keyword.length)
