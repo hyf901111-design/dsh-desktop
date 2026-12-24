@@ -2560,6 +2560,39 @@ it('requires both no-action context and a quotation cue to hold the next utteran
   }
 })
 
+it('keeps a practice sentence out of the next action after an explicit no-action lead',async()=>{
+  const f=commandCapture()
+  try{
+    startPhrase(f,'不用现在做')
+    for(const text of ['我在练','我在练这','我在练这一','我在练这一句','我再练这一句'])
+      f.emit({type:'partial',text:'不用现在做'+text})
+    pause(f,'不用现在做我在练这一句')
+    startPhrase(f,'把右侧栏展开')
+    pause(f,'把右侧栏展开')
+    await new Promise(r=>setImmediate(r))
+    expect(f.turns.every(t=>!t.frames.length)).toBe(true)
+    expect(f.draw.mock.lastCall?.[0].speechHint).toContain('转述')
+    expect(f.run).not.toHaveBeenCalled()
+    startPhrase(f,'打开表格')
+    pause(f,'打开表格')
+    await vi.waitFor(()=>expect(f.turns.some(t=>t.finished)).toBe(true))
+    f.turns.find(t=>t.finished)!.receive({type:'final',text:'打开表格'})
+    await vi.waitFor(()=>expect(f.run).toHaveBeenCalledOnce())
+  }finally{f.panel.dispose()}
+  for(const [lead,hold] of [
+    ['别操作，我再练这句话',true],['先别动，我只是在练这个句子',true],
+    ['不要执行，我先练习一下这条指令',true],['不用立即做，我练那一句话',true],
+    ['不用现在做，我只是练这一句，切回首页',false],
+    ['不用现在做，我在练这首歌',false],['我在练这一句',false],
+    ['先别动，我在练这条线',false],['不用操作，我在查这条指令',false],
+  ]as const){
+    const q=new CommandQuotation()
+    q.finish(lead,0)
+    expect(q.finish('打开表格',400),lead).toBe(hold)
+    expect(q.finish('打开笔记',700),lead).toBe(false)
+  }
+})
+
 it('holds only the quoted turn after an uncertain modifier in an explicit no-action lead',async()=>{
   const f=commandCapture()
   try{

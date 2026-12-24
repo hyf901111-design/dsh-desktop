@@ -44,6 +44,11 @@ function quotation(words: string) {
   // can announce a quote. The sound match is only a veto. An art search,
   // dictation, a plain stop or a quote already under way cannot carry it.
   if (/(?:别|不要|不用)/u.test(lead)) {
+    // 念 may arrive as 练. Carry the veto across the pause only if
+    // the speaker names a sentence or instruction and has not yet
+    // spoken it. A practice activity or a bare stop is not a quote.
+    if (/^我(?:这边)?(?:只是|就是|只|就|先|现在|正在)?[在再]?练习?(?:一下|一遍)?[这那](?:一?句(?:话|台词)?|个句子|一?条(?:指令|命令|口令))$/u.test(body))
+      return { found: true, intro: true }
     const cue = /^我(\p{Script=Han}{1,8})(\p{Script=Han}{2})$/u.exec(body)
     if (cue && !/看|画|图|搜|找|查|要|打开|进入|指向|切|选|点|改|输入|填写|粘贴|写|复制|删|发给/u.test(cue[1]!) &&
         readingCue(cue[1]!,cue[2]!)) {
