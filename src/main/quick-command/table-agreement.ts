@@ -185,7 +185,7 @@ function joinedCell(input: Extract<TableRequest,{kind:'numbers'}>, names: Names)
 // matrix can settle a name. Keep record evidence literal. For a measurement
 // require a unique pronunciation and, for writes, a literal witness or a
 // tonal match with a shared stem in addition to a literal record name.
-export function alignTableNames(first: TableRequest, second: TableRequest, names?: Names) {
+export function alignTableNames(first: TableRequest, second: TableRequest, names?: Names): TableRequest | undefined {
   if ((first.kind==='numbers' && first.observed) || (second.kind==='numbers' && second.observed)) {
     if (first.kind!=='numbers' || second.kind!=='numbers' || !first.observed || !second.observed ||
         (!first.observed.pause && !second.observed.pause) || !isDeepStrictEqual(first.changes,second.changes) ||
