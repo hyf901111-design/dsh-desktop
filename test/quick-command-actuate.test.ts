@@ -1229,11 +1229,17 @@ it('allows a short lookup only for a whole term uniquely visible within an expli
 })
 
 it('takes a fronted keyword from a request for search results without changing the category', async()=>{
-  const {page,run,probe,navigate,state,interpret}=await fixture('integrations')
+  const {page,run,probe,navigate,state,interpret,ui}=await fixture('integrations')
   try{
     const search=page.locator('.ig-search input[name=query]')
     const request='地图的搜索结果帮我显示出来吧'
+    const category='我想看到插件分类里包含天气预报的搜索结果'
+    await expect(ui.run({text:category},new AbortController().signal,vi.fn())).rejects.toThrow()
     for (const [a,b] of [
+      [category,category.replace('预报','预警')],[category,category.replace('插件','技能')],
+      [category.replace('插件','应用')],[category.replace('包含','有没有')],[category+'有几条？'],
+      [category+'然后打开第二项'],['同事说'+category],[category.replace('天气预报','刚才那个')],
+      [category.replace('天气预报','会议还是展览')],[category+'先不搜了'],
       [request,request.replace('地图','日历')],['地图的搜索结果有几条'],
       ['他说地图的搜索结果帮我显示出来'],['你觉得地图的搜索结果能调出来吗'],
       ['别把日历的搜索结果给我调出来'],['我不想看会议的搜索结果给我调出来'],
@@ -1248,6 +1254,10 @@ it('takes a fronted keyword from a request for search results without changing t
     expect(await search.inputValue()).toBe('地图')
     await run('把日历的搜索结果给我调出来','把日历的搜索结果给我调出来')
     expect(await search.inputValue()).toBe('日历')
+    await run(category+'。',category)
+    expect(await search.inputValue()).toBe('天气预报')
+    await run('我要看到插件分类里有铁路的搜索结果。','我要看到插件分类里有铁路的搜索结果')
+    expect(await search.inputValue()).toBe('铁路')
     expect((await probe({})).selected?.category).toBe('plugins')
     expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
     expect(navigate).not.toHaveBeenCalled()
