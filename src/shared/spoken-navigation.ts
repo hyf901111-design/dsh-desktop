@@ -516,6 +516,12 @@ const changeView = new RegExp('^(?:把|将)当前(?:页面|界面)(?:换成|改�
 export const workspaceName = '(?:工作首页|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂)'
 const namedWorkspace = new RegExp('^(?:(?:把|将)当前(?:页面|界面)(?:换成|改成)|开到|过去看(?:看|一下)|(?:打开|点开)那个)(' +
   workspaceName + ')$', 'u')
+// An emphatic tail like “现在就弄” has no destination of its own.
+// Require a complete page action, a known workspace and a request
+// for help. Do not apply to arbitrary names, searches or documents.
+const assistedEntry = new RegExp('^(?:请你?|麻烦你?|(?:你|您)?(?:帮我|给我|替我|带我))(?:现在|先)?' +
+  '(?:去|进到|进入|转到|切换?到|打开|到)(' + workspaceName + ')(?:[那这]一?页|页面)?(?:去?(?:看看|看一下|看一眼))?' +
+  '[吧呀啊呗]?[，,]?(?:现在就|马上|立刻)(?:做|弄|切过去|进去)$','u')
 const urgentOpening = new RegExp('^去?(?:把|将)(' + workspaceName + ')(?:页面?)?(?:给我)?(?:打开|调出来)(?:一下)?' +
   '[吧呀啊呗]?[，,]?(?:现在就|马上|立刻)做$', 'u')
 // Leaving the current view is ordinary navigation, never a request to
@@ -581,7 +587,7 @@ export function fixedNavigationPhrase(text: string) {
   // Never discard another destination, a page number or document content.
   const instruction = body.replace(goNow,'').replace(/[，,]?我(?:现在)?(?:想要?|要)(?:看一?下|看看?|看一眼)[那这](?:一?页|个页面)$/u,'')
   const page = pageRequest.exec(instruction) ?? pageFirst.exec(instruction) ?? changeView.exec(body) ??
-    namedWorkspace.exec(body) ?? urgentOpening.exec(body) ?? leaveView.exec(body) ?? showPage.exec(words)
+    namedWorkspace.exec(body) ?? urgentOpening.exec(body) ?? assistedEntry.exec(words) ?? leaveView.exec(body) ?? showPage.exec(words)
   if (page) return { kind: 'page', phrase: '打开' + page[1] } as const
   const pane = paneRequest.exec(body)
   // A direction and a literal sidebar noun must both be present.

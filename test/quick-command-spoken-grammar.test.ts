@@ -67,6 +67,22 @@ it('keeps movement and viewing attached to a known object', () => {
   ])
 })
 
+it('binds an urgent final aside only to a complete request to enter one workspace',()=>{
+ for(const [page,target] of [['研究看板','research'],['插件中心','plugin'],['定时任务','scheduled'],['知识库','knowledge']] as const){
+  for(const word of ['麻烦你去','帮我转到','请进入','带我打开']){
+   const speech=word+page+'看一眼，现在就弄。'
+   expect(targets(speech),speech).toEqual([target])
+  }
+  for(const ask of ['别帮我','有人说帮我','刚才我说请','请问怎么','如果你愿意就帮我']){
+   expect(targets(ask+'去'+page+'看看现在就弄')).toBeUndefined()
+  }
+  for(const tail of ['看看现在就弄吗？','看看现在就弄完发给他','看看，先别进去','搜一下采购','现在就做，不用了']){
+   const speech='帮我去'+page+tail
+   expect(targets(speech),speech).toBeUndefined()
+  }
+ }
+})
+
 it('accepts opening directly to a named workspace without guessing places, titles or follow-ups',()=>{
   for(const [page,target] of [['研究看板','research'],['插件中心','plugin'],['定时任务','scheduled'],['知识库','knowledge']]){
     for(const ask of ['哎，现在给我','诶，直接','帮我','麻烦你再']){

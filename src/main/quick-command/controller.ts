@@ -22,7 +22,7 @@ import type { ClientInterface, InterfaceCommand } from './client-interface'
 import { boxDictation, disputedBoxSearch, disputedSearchVerb, listSearchReading, pairedListTerms, repeatedLookup } from './interface-search'
 import { disputedTabSearch, namedTabSearch, namesDestinationQuery, publicTabPair } from './choice-sequence'
 import { confirmChoiceFirst, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, localPair, matchingDecision, pageReview, repeatedDecision, samePageRequest, type FixedNavigation } from './choice-confirmation'
-import { fixedSearchReset, visibleListSwitch } from './interface-form'
+import { fixedSearchReset, pairedFilterRequest, visibleListSwitch } from './interface-form'
 import { controlIntent, librarySpelling, pairedControl, railDestination } from './interface-activation'
 import { choiceRevision } from './choice-revision'
 import { pointedChoice } from './interface-point'
@@ -761,8 +761,12 @@ export class CommandController {
         !following && this.view.turn === turn && !this.task && !this.pending.length &&
         failureRevision === this.failureRevision && sameBinding(observed?.binding,binding) &&
         sameBinding(binding,workspace?.current()) && this.clientUI?.visibleChoice?.(local) === scene
+      const confirmedFilter = !pointing && !guiding && !following && !lateRead && preferClient && spoken &&
+        binding && observed && sameBinding(observed.binding,binding) && sameBinding(binding,workspace?.current()) &&
+        !this.task && !this.pending.length && failureRevision === this.failureRevision && this.view.turn === turn &&
+        pairedFilterRequest(local,spoken,mode)
       const paired=!guiding&&this.clientUI&&preferClient&&!lateRead&&spoken&&
-        !interfaceVeto(spoken)&&!interfaceVeto(local)&&(repeat ? local : pairedControl(local,spoken) || (!pointing && pairedPanel(spoken,local)))
+        !interfaceVeto(spoken)&&!interfaceVeto(local)&&(repeat ? local : confirmedFilter || pairedControl(local,spoken) || (!pointing && pairedPanel(spoken,local)))
       if(this.clientUI&&preferClient&&!lateRead&&!(spoken&&(stopCommand(spoken)||endListening(spoken)))&&
           (paired||this.admitsUI(local,mode)||spoken&&this.admitsUI(spoken,mode))){
             const read = !guiding && !pointing && spoken && pairedInspection(spoken, local, mode)

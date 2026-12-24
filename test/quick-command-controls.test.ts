@@ -2,13 +2,37 @@ import { it, expect, vi } from 'vitest'
 import { interfaceFields, type InterfaceSnapshot } from '../src/shared/command-interface'
 import { listBatch, libraryBatch } from '../src/main/quick-command/interface-batch'
 import { controlIntent } from '../src/main/quick-command/interface-activation'
-import { literalFilter, viewForm } from '../src/main/quick-command/interface-form'
+import { literalFilter, pairedFilterRequest, viewForm } from '../src/main/quick-command/interface-form'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import { interfaceCandidate, interfacePlan, interfaceVeto } from '../src/main/quick-command/interface-intent'
 import { checkedSearch } from '../src/main/quick-command/interface-search'
 import { choiceSequence } from '../src/main/quick-command/choice-sequence'
 import { listCorrection } from '../src/main/quick-command/list-correction'
 import { searchLiteral } from '../src/main/quick-command/interface-clauses'
+
+it('keeps a polite or urgent tag paired with the full choice, visible filter mode and field verb',()=>{
+ for(const [field,mode,verb] of [['category','integrations','改成'],['type','scheduled','切到'],['status','scheduled','筛选成']] as const){
+  const noun={category:'分类',type:'任务类型',status:'任务状态'}[field]
+  for(const [id,label] of Object.entries(interfaceFields[field])){
+   const change='把'+noun+verb+label
+   const polite='麻烦'+change+'吧可以吗'
+   const urgent='你快'+change+'吧，现在就做。'
+   const peer=urgent.replace('吧，','把').slice(0,-1)
+   expect(pairedFilterRequest(polite,polite.replace('吧','吧？')+'？',mode),polite).toBe(change)
+   expect(pairedFilterRequest(peer,urgent,mode),urgent).toBe(change)
+   expect(literalFilter(change)).toEqual({field,id})
+   for(const bad of ['请问'+polite,'别'+polite,'他说'+polite,polite+'不用了',polite+'然后运行它',polite.replace(verb,'看看'),polite.replace('吧','不对'),polite.replace('可以吗','行不行')]){
+    expect(pairedFilterRequest(polite,bad,mode),bad).toBeUndefined()
+    expect(pairedFilterRequest(bad,bad,mode==='integrations'?'scheduled':'integrations')).toBeUndefined()
+   }
+   expect(pairedFilterRequest(peer,peer,mode)).toBeUndefined()
+   expect(pairedFilterRequest(peer,urgent.replace('马上','现在').replace('就做','就发'),mode)).toBeUndefined()
+  }
+ }
+ for(const text of ['帮我看看状态可以吗','请把状态改成已完成可以吗','帮我把应用安装好吧可以吗','把任务类型筛选成全局任务吗','帮我把分类切到插件吧，可以吗然后打开第一个']){
+  for(const mode of ['scheduled','integrations','research'])expect(pairedFilterRequest(text,text,mode),text).toBeUndefined()
+ }
+})
 
 const tasks: InterfaceSnapshot = {
   surface: 'scheduled',

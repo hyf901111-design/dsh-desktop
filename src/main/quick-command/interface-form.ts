@@ -572,6 +572,34 @@ function frontedFilter(words: string): Cell | null | undefined {
 // A single public selector has a closed set of values. Keep this grammar
 // independent of row names and search strings. A null result means a
 // selector was explicitly assigned but its value belongs to no such field.
+// The same speaker can frame a field change as a polite question, or
+// restate the urgency after a pause. Compare the complete action and
+// tag on both channels. Never remove a question from free text, a
+// report, an ambiguous status edit or a request to launch something.
+export function pairedFilterRequest(local: string, hosted: string, mode?: string) {
+  if (mode !== 'scheduled' && mode !== 'integrations' || !local || !hosted ||
+      local.length > 55 || hosted.length > 55 || /[\r\n]/u.test(local+hosted)) return
+  const request = (raw: string, device: boolean) => {
+    const normalized = raw.normalize('NFKC').replace(/ /gu, '')
+    const polite = /^((?:麻烦[你您]?|请[你您]?|(?:你|您)?(?:帮我|给我|替我))(?:帮我)?)([把将].{4,21}?)([吧呗]?)(?:,|(?<=[吧呗])\?)?(可以吗|好不好|行不行|好吗|行吗)[?。.!]?$/u.exec(normalized)
+    const urgent = !polite && /^((?:麻烦你?|请你?|帮我|给我|替我|你?(?:快点?|赶紧|赶快|马上|立刻)){0,3})([把将].{4,21}?)([吧呗把]?),?((?:现在就|马上|立刻)(?:做|切换?|切过去|换过去|弄))[。.!]?$/u.exec(normalized)
+    const parts = polite || urgent
+    if (!parts) return
+    const [,lead,change,tail,tag] = parts
+    if (!change || tail==='把' && (!urgent || !device)) return
+    const ok = mode==='integrations'
+      ? /^[把将](?:分类|类别)(?:改[成为]|换[成到]|切换?[为成到]|选[中择]?|筛选?[成为到])(?:插件|技能|应用|MCP)$/iu.test(change)
+      : /^[把将](?:任务)?(?:状态|类型)(?:筛选?[成为到]|切换?[为成到])(?:全部|已开启|已完成|已暂停|全部类型|组件任务|全局任务)$/u.test(change)
+    if (!ok) return
+    const cell=literalFilter(change)
+    if (!cell || (mode==='integrations') !== (cell.field==='category')) return
+    return {change,lead,tail:tail==='把'?'吧':tail,tag}
+  }
+  const a = request(local,true), b = request(hosted,false)
+  if (!a || !b || a.change!==b.change || a.lead!==b.lead || a.tail!==b.tail || a.tag!==b.tag) return
+  return a.change
+}
+
 export function literalFilter(raw: string): Cell | null | undefined {
   if (raw.length > 64 || /[\r\n?？]/u.test(raw) || !/分类|类别|状态|类型/u.test(raw)) return
   const menu = typeMenuWords(raw)
