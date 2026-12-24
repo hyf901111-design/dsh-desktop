@@ -127,6 +127,24 @@ def jump(page):
     )
 
 
+# Consecutive turns must each be fresh after removing courtesy words.
+# Give a standalone destination its own phrasing, including the position
+# of the subject. Do not relax history, even when a small menu is spent.
+def navigate(page, prefix):
+    name = P[page]
+    target = name + pick("那一页", "那页", "这一页", "页面", "的页面", "的界面", "那边")
+    if rng.random() < 0.36:
+        return prefix + jump(page)
+    return pick(
+        prefix + pick("转到", "切到", "切回", "进到", "回到", "跳到", "换到", "去") + target,
+        prefix + pick("打开", "调出", "点开") + target.replace("那边", "那页"),
+        prefix + "把" + target.replace("那边", "的页面") + pick("打开", "调出来", "切出来"),
+        prefix + pick("把页面", "把界面", "把当前页面") + pick("切到", "换到", "转到") + name,
+        pick("我想进", "我要切到", "咱们先去", "我现在要去", "让我回到", "带我切到") + target,
+        name + pick("那页", "页面", "那一页", "的界面") + "，" + prefix + pick("打开", "调出来", "打开一下"),
+    )
+
+
 def label_text(page, k):
     return F[page][1][k]
 
@@ -252,7 +270,7 @@ def sample(kind):
     stages = []
     if kind == "nav":
         d = excepting(list(P), [p])
-        phr = [pref + jump(d)]
+        phr = [navigate(d, pref)]
         goal = {"page": d}
     elif kind in ["tab", "cross", "follow", "correct"]:
         dest = p if kind in ["tab", "correct"] else excepting(list(F), [p])
@@ -282,7 +300,7 @@ def sample(kind):
                 )
             ]
         else:
-            phr = [pref + jump(dest), pick("接下来", "再", "然后", "现在") + click(dest, val)]
+            phr = [navigate(dest, pref), pick("接下来", "再", "然后", "现在") + click(dest, val)]
             stages = [{"page": dest}]
     elif kind in ["search", "clear", "compound", "rescope"]:
         p, k = choose(list(Q))
