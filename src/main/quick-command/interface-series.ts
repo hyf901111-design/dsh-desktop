@@ -2,7 +2,7 @@ import { clientCommands, type ClientControl } from '../../shared/command-navigat
 import type { InterfaceSnapshot } from '../../shared/command-interface'
 import { adjacentLabel, sameLabel } from './interface-sounds'
 import { splitReadback } from './interface-clauses'
-import { isolatedOrder, shellChanges } from './interface-shell'
+import { isolatedOrder, panelLocation, shellChanges } from './interface-shell'
 
 type Control = Extract<ClientControl, { kind: 'panel' | 'order' | 'tab' }>
 const shellControl = (value: unknown): value is Control =>
@@ -187,6 +187,9 @@ export function shellSequence(text: string) {
   const layouts = displaySeries(head)
   if (layouts && !layouts.length) return { targets: [], report: '', conflicts: true }
   const parsed = shellChanges(head)
+  // Never reduce an unresolved “显示在…” location to a single
+  // visibility toggle in the general navigation fallback.
+  if (!parsed && panelLocation(head)) return { targets: [], report: '', conflicts: true }
   const targets =
     layouts ?? parsed ?? panelList(head) ?? clientCommands(head, true, { list: 'projects' })?.map((step) => step.target)
   if (

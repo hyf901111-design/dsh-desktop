@@ -479,6 +479,30 @@ it('times a follow-up at the first spoken reference to a mark rather than at an 
   }
 })
 
+it('separates a spoken panel conjunction from a location only with two complete opposite edges',async()=>{
+  const shell={left:true,right:false}
+  const change=vi.fn(async (target:any)=>{shell[target.panel as 'left'|'right']=target.open})
+  const ui=new ClientInterface(async()=>({token:'t',surface:'work',shell:{...shell},fields:{},
+    facts:{left:shell.left?'左侧展开':'左侧收起',right:shell.right?'右侧展开':'右侧收起'}}),change,()=>true)
+  const run=(text:string,local=text)=>ui.run({text,local},new AbortController().signal,()=>{})
+  const words='把右侧边栏显示在帮我把左侧栏收起'
+  for(const other of ['把右侧边栏显示在右侧栏','把右侧边栏显示在左侧栏里',
+    '把右侧边栏显示在帮我把左侧栏','把右侧边栏显示在帮我把左侧栏先别动',
+    words+'吗？',words+'再打开网页','他说'+words,'别'+words,words+'，不过算了']){
+    await run(other).catch(()=>{})
+    expect(change,other).not.toHaveBeenCalled()
+  }
+  for (const wrong of [words.replace('收起','展开'),words.replace('左','右'),words+'，等一下',words.slice(0,-2)]){
+    await run(words,wrong).catch(()=>{})
+    expect(change,wrong).not.toHaveBeenCalled()
+  }
+  await run('把右侧边栏显示在，帮我把左侧栏收起。',words)
+  expect(shell).toEqual({left:false,right:true})
+  await run('把左边栏展开一下，再替我将右边栏折叠','把左边栏展开一下在替我将右边栏折叠')
+  expect(shell).toEqual({left:true,right:false})
+  expect(change).toHaveBeenCalledTimes(4)
+})
+
 it('reads a shared predicate and rechecks the actual result of the last cross-panel transition without re-executing it', async () => {
   const shell: NonNullable<InterfaceSnapshot['shell']> = {
     left: true,
