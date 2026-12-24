@@ -79,7 +79,8 @@ export function acceptsProgress(turn) {
 // Keep those receipts in context when correcting a rejected panel. A separate
 // prose-only request cannot plan, query the source or repair the submission.
 function inlineWorkbenchProgress(turn) {
-  return turn?.mode === 'research' && turn.create?.kind === 'workbench' &&
+  return turn?.mode === 'research' && (turn.create?.kind === 'workbench' ||
+    !turn.create && typeof turn.text==='string' && classifyResearchCreationRequest(turn.text,'research')?.kind==='workbench') &&
     !turn.readOnly && !turn.hasFile && !turn.offline && !turn.shared && !turn.historySearch &&
     !turn.workspaceTargets?.length && !turn.appFactory && !turn.noTools &&
     !/(?:先.{0,12}(?:确认|问我|给我方案|等我)|(?:等待|等我).{0,12}(?:同意|确认)|\b(?:ask me|wait for|confirm first)\b)/iu.test(turn.text) &&

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import {compositionGuidance} from './workbench-composition.js'
 import { namedFinancialIndices } from './financial-index-catalog.js'
 import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-catalog.js'
@@ -267,6 +268,30 @@ export function planningBindings(raw){
   return {views:[trend],note:'用一个视图完成，原图自带可展开的全部原数。需要切换参照、比较差距或交叉年份时用 compose=["pair"]，不需要另列差值图或再抄原表。'}
  }
  return {views}
+}
+
+// A catalogue lookup does not change a question. An exact public query may
+// return a shortened text preview to the model; the source tool and host
+// still have the typed rows. Keep direct placement available only while all
+// reads belong to this offer and have successful, matching receipts.
+export function continuePublicBindings(raw,reads,observed){
+ if(!reads?.length||reads.length>8||!reads.every(e=>e.type==='tool/call'&&
+   ['public_data_query','research_workbench_source_catalog'].includes(e.data?.name)))return
+ const result=planningBindings(raw)
+ if(!result.views.length)return
+ const requests=result.views.flatMap(v=>v.publicData?.requests??[])
+ const params=v=>JSON.parse(v.parameters_json??'{}')
+ try{
+  for(const e of reads){
+   if(e.data.name==='research_workbench_source_catalog')continue
+   const args=typeof e.data.arguments==='string'?JSON.parse(e.data.arguments):e.data.arguments
+   if(args?.operation==='catalog')continue
+   if(args?.operation!=='query'||!requests.some(r=>r.source===args.source&&isDeepStrictEqual(params(r),params(args)))||
+      !observed?.some(r=>r.tool==='public_data_query'&&r.response?.sourceId===args.source&&
+         r.response.records?.length&&isDeepStrictEqual(r.args,args)))return
+  }
+ }catch{return}
+ return result
 }
 
 export function expandWorkbenchBindings(args,raw,observed,tool){
