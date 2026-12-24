@@ -135,6 +135,27 @@ it('splits a spoken search after a named filter without losing a literal 下 or 
   }
 })
 
+it('requires an identical literal filter, connector and keyword when the second search verb sounds like 收',()=>{
+  const apps:InterfaceSnapshot={...tasks,surface:'integrations',fields:{category:Object.keys(interfaceFields.category),search:[]},selected:{category:'plugins'}}
+  for (const [view,filter,field,value,term] of [
+    [tasks,'把状态改成已开启','status','enabled','排班'],
+    [tasks,'请把类型切换到组件任务','type','component','器材清单'],
+    [apps,'将分类换成技能','category','skills','数据分析'],
+  ] as const) {
+    const words=filter+'，再搜'+term+'。'
+    const peer=filter+'再收'+term
+    const expected=[{field,value},{field:'search',value:term}]
+    expect(listBatch(words,peer,view)?.steps).toEqual(expected)
+    expect(listBatch(peer,words,view)?.steps).toEqual(expected)
+    for(const other of ['再收'+term,filter+'再收其他',filter+'收'+term,peer+'？',peer+'先别动',
+      peer+'再收起来',peer+'换成明天','他说'+peer,peer+'取消','把状态改成已暂停再收'+term])
+      expect(()=>listBatch(words,other,view),other).toThrow()
+    for(const tail of ['起面板','集意见','费标准','发邮件','款清单','回消息','件箱','货地址','到账单'])
+      expect(()=>listBatch(filter+'再搜'+tail,filter+'再收'+tail,view),tail).toThrow()
+    expect(listBatch(peer,peer,view)).toBeUndefined()
+  }
+})
+
 it('binds an explicit list search before or after a named task filter without dropping its literal',()=>{
   for(const [left,right,q,field,value] of [
     ['请在当前列表里搜下周计划','之后再把类型改成组件任务','下周计划','type','component'],

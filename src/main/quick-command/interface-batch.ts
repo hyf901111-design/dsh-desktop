@@ -8,7 +8,7 @@ import type { KnowledgeFilter } from '../../shared/knowledge-library'
 import { splitConstraint,politeStart } from './scene-constraints'
 import { keywordConditions } from './interface-projection'
 import { envelopePlan } from './list-envelope'
-import { echoedTaskField, formFilter, literalTaskAssignments, relativeOrder, retainedOrder, spokenFields } from './interface-form'
+import { echoedTaskField, formFilter, literalFilter, literalTaskAssignments, relativeOrder, retainedOrder, spokenFields } from './interface-form'
 import { sameLabel, syllables } from './interface-sounds'
 
 // One constraint per field. A requirement to keep a value is a precondition,
@@ -477,6 +477,25 @@ function visibleSearch(raw: string, other: string, steps: Atom[], view?: Interfa
   return scan(a.slice(0, 2) + b.slice(2), view.surface)
 }
 
+// Only a literal 再搜 following a fully named, identical field assignment
+// can corroborate 再收. Compare the two original strings at the boundary
+// found by the parser. Do not rewrite a keyword or infer a missing verb.
+function sameSearchStep(literal:string, other:string, steps:Atom[]) {
+  if (steps.length !== 2 || !steps.every(step=>step.exact && !step.cell.keep) ||
+      steps[1]!.cell.field !== 'search' || other.length > 110 || !other.includes('再收')) return
+  const term = steps[1]!.cell.id
+  if (!/^\p{Script=Han}{2,28}$/u.test(term) ||
+      /^[起到藏集录存纳取款货件发回费下入获购养钱租支单付据信拾邮]|怎么|是否|现在|等|关|[不别停撤]|取消|删|改|密码|支付|发给|打开|第[一二三四五六七八九十]/u.test(term)) return
+  const end = '再搜'+term
+  const words = literal.trim().replace(/[。！!]$/u,'')
+  if (!words.endsWith(end)) return
+  const first = words.slice(0,-end.length).replace(/[，,]$/u,'')
+  const field = literalFilter(first)
+  if (field?.field !== steps[0]!.cell.field || field.id !== steps[0]!.cell.id) return
+  const heard = other.trim().replace(/[。！!]$/u,'')
+  if (heard.endsWith('再收'+term) && heard.slice(0,-end.length).replace(/[，,]$/u,'') === first) return steps
+}
+
 function combine(raw: string, local: string | undefined, surface: string, view?: InterfaceSnapshot): Cell[] | undefined {
   if (!local && aside.test(raw.normalize('NFKC').replace(/[\s,、。!;]+/gu, ''))) throw Error(noScope)
   if (local && surface === 'scheduled') {
@@ -512,8 +531,8 @@ function combine(raw: string, local: string | undefined, surface: string, view?:
   }
   let a = scan(raw, surface)
   let b = local ? scan(local, surface) : a
-  if (local && Array.isArray(b) && !Array.isArray(a)) a = visibleSearch(local, raw, b, view) ?? a
-  else if (local && Array.isArray(a) && !Array.isArray(b)) b = visibleSearch(raw, local, a, view) ?? b
+  if (local && Array.isArray(b) && !Array.isArray(a)) a = sameSearchStep(local,raw,b) ?? visibleSearch(local, raw, b, view) ?? a
+  else if (local && Array.isArray(a) && !Array.isArray(b)) b = sameSearchStep(raw,local,a) ?? visibleSearch(raw, local, a, view) ?? b
   if (!a && !b) return
   if (!a || !b || a === 'incomplete' || b === 'incomplete' || a.length !== b.length) throw Error(noScope)
   for (const [i, { cell, exact, label, sounds }] of a.entries()) {
