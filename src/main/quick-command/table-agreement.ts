@@ -86,6 +86,8 @@ function locator(left: string, right: string) {
 function descriptivePlace(left: string, right: string) {
   const ordinary = locator(left, right)
   if (ordinary) return ordinary.suffix.length === 2 ? { ...ordinary, suffix: '' } : ordinary
+  const qualified = /^(.{2,26})[那这][一1]栏$/u.exec(left)
+  if (qualified && left === right) return { left: qualified[1]!, right: qualified[1]!, suffix: '' }
   const a = left.slice(-2),
     b = right.slice(-2)
   if (
@@ -116,6 +118,33 @@ function stableMeasure(name: string, left: string, right: string, anchored: bool
         ?.split(' ')
         .filter((syllable, i) => syllable !== tones[i]).length === 1,
   )
+}
+
+// 栏 can qualify either member of a named pair. It supplies no physical
+// direction and cannot select a range. Require the entire same assignment
+// twice, and retain literal labels (including text headers) as competitors.
+const itemMarker = /[这那](?:一|1)?栏$/u
+function namedItem(input: Extract<TableRequest, { kind: 'numbers' }>, names: Names) {
+  const change = input.changes[0]!
+  const [subject, metric, extra] = change.target.split('的')
+  if (!subject || !metric || extra !== undefined || itemMarker.test(subject) === itemMarker.test(metric)) return
+  const labels = [...names.records, ...names.measures]
+  if (labels.length > 512) return
+  const resolve = (name: string, axis: string[]) => {
+    const short = name.replace(itemMarker, '')
+    const literal = axis.includes(name) && !labels.includes(short) ? name : short
+    if (literal.length < 2 || !axis.includes(literal)) return
+    const sound = recordKey(literal)
+    if (labels.filter(s => s === literal || (sound && recordKey(s) === sound)).length !== 1) return
+    if (labels.some(s =>
+      (s.length > literal.length && s.includes(literal) && change.target.includes(s)) ||
+      (s !== literal && sameLabel(s, name))
+    )) return
+    return literal
+  }
+  const row = resolve(contextualRecord(subject), names.records)
+  const field = resolve(metric, names.measures)
+  if (row && field) return { ...input, changes: [{ ...change, target: row + '的' + field }] }
 }
 
 // Before the lease, parse both readings into matching slots. Only the live
@@ -149,6 +178,11 @@ export function alignTableNames(first: TableRequest, second: TableRequest, names
   // the same edit. The sheet resolver checks both axes and longer labels.
   if ((first.kind === 'numbers' && first.locator) || (second.kind === 'numbers' && second.locator))
     return isDeepStrictEqual(first,second) ? first : undefined
+  if (first.kind === 'numbers' && first.changes.length === 1 &&
+      first.changes[0]!.target.split('的').some(part => itemMarker.test(part))) {
+    if (!isDeepStrictEqual(first, second)) return
+    return names ? namedItem(first, names) : first
+  }
   // A longer row plus a short literal heading can address a different
   // cell from a spoken “的数值”. Never discard this interpretation.
   if (names && [first, second].some(q => q.kind === 'numbers' && q.changes.some(({target}) => {

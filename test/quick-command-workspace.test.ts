@@ -3909,6 +3909,38 @@ it('never truncates 数值 to 数 or chooses between competing literal and quali
   }
 })
 
+it.each([false,true])('resolves a spoken 栏 only at one exact named intersection, rotated %s',async rotated=>{
+  const rows=[['站点','访问量','客流量'],['南岭',52,14],['港湾',17,9]]
+  const f=spokenMatrix(rows,rotated)
+  const phrase='麻烦帮忙把港湾这一栏的访问量改成一百二十吧。'
+  const heard='麻烦帮忙把港湾这一栏的访问量改成120吧'
+  await f.say(phrase,heard)
+  expect(await f.say('看看港湾这一栏的访问量是多少')).toContain('120')
+  await f.say('把南岭的客流量那一栏改成116')
+  expect(await f.say('南岭的客流量是多少')).toContain('116')
+  const literal=spokenMatrix([['站点','销量这一栏'],['南岭',22],['港湾',18]],rotated)
+  await expect(literal.say('把南岭的销量这一栏改成29')).resolves.toContain('29')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const peer of [heard.replace('120','121'),heard.replace('港湾','南岭'),heard.replace('这一栏','另一栏'),
+    heard.replace('栏','行'),heard.replace('访问','客流'),heard.replace('湾','弯'),heard+'不要改了']){
+    const fresh=spokenMatrix(rows,rotated)
+    const before=fresh.snapshot()
+    await expect(fresh.say(phrase,peer),peer).rejects.toThrow()
+    expect(fresh.snapshot()).toEqual(before)
+  }
+  for(const row of ['港湾这一栏','帮忙把港湾','帮忙把港湾这一栏','港湾','访问量','港弯']){
+    const collision=spokenMatrix([...rows,[row,65,11]],rotated)
+    const before=collision.snapshot()
+    await expect(collision.say(phrase,heard),row).rejects.toThrow()
+    expect(collision.snapshot()).toEqual(before)
+  }
+  for(const header of ['港湾','这一栏的访问量','客流量那一栏']){
+    const collision=spokenMatrix(rows.map((line,i)=>[...line,i?'东':header]),rotated)
+    const before=collision.snapshot()
+    await expect(collision.say(header==='客流量那一栏'?'把南岭的客流量那一栏改成116':heard),header).rejects.toThrow()
+    expect(collision.snapshot()).toEqual(before)
+  }
+})
 it.each([false,true])('checks a spoken record locator and a direct delta against both rows and headings, rotated %s',async rotated=>{
   const f=spokenMatrix([['站点','访问量','客流量'],['南岭',52,14],['港湾',17,9]],rotated)
   await f.say('把南岭那条记录里客流量的数值改成425。','把南岭那条记录里的客流量改成四百二十五')
