@@ -660,8 +660,14 @@ static double ListLeadPause(NSString *words, double span, bool closedNavigation)
        "带我(?:去|到|进入|回到|切换?到)(?:一下)?(?:定时任务|计划任务|知识库|插件中心))$"
       options:0 error:nil];
   NSString *compact = ClauseWords(words);
-  if ([lead firstMatchInString:compact options:0 range:NSMakeRange(0, compact.length)])
-    return std::min(.68, 2.6 * span / compact.length);
+  if (!compact.length) return 0;
+  if ([lead firstMatchInString:compact options:0 range:NSMakeRange(0, compact.length)]) {
+    // A missing final syllable can be followed immediately by an
+    // option. Leave one more beat only for an incomplete public name.
+    const bool partial = [compact hasSuffix:@"插件中"] || [compact hasSuffix:@"知识"] ||
+      [compact hasSuffix:@"定时任"] || [compact hasSuffix:@"计划任"];
+    return std::min(.68, (partial ? 3.5 : 2.6) * span / compact.length);
+  }
   // A complete page name can still lead a selection or a search.
   // Keep the shorter allowance for a spoken ending, and never wait
   // again after the following selection itself is complete.
@@ -686,6 +692,19 @@ static double ListLeadPause(NSString *words, double span, bool closedNavigation)
   // change. Only reserve this time for one list operation. Do not
   // extend ordinary fast navigation, document edits or a second step.
   if (span < .19 * compact.length) return 0;
+  // Slow navigation followed by a task filter can still carry a
+  // query for the new list. A search or a spoken ending closes it.
+  if ([compact hasSuffix:@"任务"]) {
+    static NSRegularExpression *const listFilter = [NSRegularExpression regularExpressionWithPattern:
+        @"^(?:[你您]?(?:能不能|可不可以|能否))?(?:请你?|帮我|替我|给我|麻烦你?|劳驾|现在|先|再|顺手){0,4}"
+         "(?:(?:打开|进入|切换?到|去|回到|转到|前往)(?:定时任务|计划任务|任务中心)|"
+         "(?:把|将)(?:定时任务|计划任务|任务中心)(?:打开|调出来))"
+         "(?:然后再?|接着|再|并且)?(?:帮我|给我|请你?)?(?:只看|只显示|筛选出?)"
+         "(?:已开启|已完成|已暂停|全部)的?(?:定时)?任务$"
+        options:0 error:nil];
+    if ([listFilter firstMatchInString:compact options:0 range:NSMakeRange(0,compact.length)])
+      return std::min(.68, 3 * span / compact.length);
+  }
   static NSRegularExpression *const spoken = [NSRegularExpression regularExpressionWithPattern:
       @"^[嗯诶哎嘿哦]?(?:[你您]?(?:能不能|可不可以|能否|能))?"
        "(?:请你?|顺手|给我|帮我|麻烦你?|帮忙|马上|快点?|赶紧|现在|先|再|去){1,4}(?:"
