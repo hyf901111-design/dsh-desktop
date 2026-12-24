@@ -487,6 +487,48 @@ it('bounds a new onset even with no transcript or many repeated partials',async(
   } finally {vi.useRealTimers()}
 })
 
+it.each(['obscured','moved','manual'] as const)(
+  'invalidates a quiet spoken turn before the first preview on %s, then accepts fresh audio',async reason=>{
+    const t=control()
+    const stale=Object.assign(vi.fn(async()=> '打开研究看板'),{discard:vi.fn()})
+    try{
+      t.emit({type:'command-onset'})
+      t.emit({type:'level',level:.055})
+      t.emit({type:'level',level:.069})
+      if(reason==='manual')t.c.takeOver()
+      else t.c.sceneChanged(reason)
+      t.emit({type:'command-sustained'})
+      t.emit({type:'partial',text:'打开研究',source:'cloud'})
+      t.emit({type:'partial',text:'打开研究看板'})
+      t.speak('打开研究看板',stale)
+      await new Promise(r=>setImmediate(r))
+      expect(stale.discard).toHaveBeenCalledOnce()
+      expect(stale).not.toHaveBeenCalled()
+      expect(t.run).not.toHaveBeenCalled()
+      t.emit({type:'command-onset'})
+      t.speak('打开表格',async()=> '打开表格')
+      await vi.waitFor(()=>expect(t.run).toHaveBeenCalledOnce())
+      expect(t.run.mock.calls[0]?.[0]).toContain('表格')
+    }finally{t.c.dispose()}
+  })
+
+it.each(['lead','incomplete','stalled','completed'] as const)(
+  'does not treat an isolated lead or an ended voice segment as an open turn: %s',async edge=>{
+    const t=control()
+    try{
+      if(edge==='lead')t.emit({type:'command-lead'})
+      else{
+        t.emit({type:'command-onset'})
+        if(edge==='completed')t.emit({type:'utterance',text:'',quoted:true})
+        else t.emit({type:edge==='incomplete'?'input-incomplete':'input-stalled'})
+      }
+      t.c.takeOver()
+      t.emit({type:'command-onset'})
+      t.speak('打开定时任务',async()=> '打开定时任务')
+      await vi.waitFor(()=>expect(t.run).toHaveBeenCalledOnce())
+    }finally{t.c.dispose()}
+  })
+
 it('discards a late ASR final after a transient overlay, then accepts fresh speech', async () => {
   const t = control()
   let release!: (text: string) => void

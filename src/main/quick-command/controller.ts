@@ -85,7 +85,8 @@ export class CommandController {
   private readonly intent = new VoiceIntent()
   private readonly brake = new PendingBrake()
   private recognition?: { abort: AbortController; tail: Promise<void>; lanes: Promise<void>[]; count: number; candidate?:WorkTransition }
-  private utterance: 'partial' | 'interrupted' | 'cancelled' | undefined
+  private utterance: 'onset' | 'partial' | 'interrupted' | 'cancelled' | undefined
+  private get hearingCommand() { return this.utterance === 'onset' || this.utterance === 'partial' }
   private cue?:InterfaceCommand['preview']
   private heardAt?:number
   private editorAtSpeech?:WorkRequest['observed']
@@ -208,6 +209,7 @@ export class CommandController {
       request,
       (event, transcribe) => this.receive(request, event, transcribe),
       (text, scope) =>
+        this.utterance !== 'cancelled' &&
         (!scope || (scope === 'recent-board-edit' && !!this.clientUI && !!this.workspace && !!this.execution.clientFocused?.() &&
           !this.editorAtSpeech?.office && this.editorAtSpeech?.binding?.mode === 'research' &&
           sameBinding(this.editorAtSpeech.binding, this.workspace.current()) &&
@@ -279,13 +281,19 @@ export class CommandController {
           this.brake.lead()
         break
       case 'command-onset':
-        if (this.recognition && !this.utterance && !this.game.active && this.execution.clientFocused?.()) {
-          this.brake.onset()
-          if (this.loudFrames >= 2) this.brake.sustain()
+        // A quiet voice can precede the first word by a second. A
+        // manual takeover already owns that interval. Onset alone
+        // never approves audio or provides a target for an action.
+        if (!this.utterance && !this.game.active && this.execution.clientFocused?.()) {
+          this.utterance = 'onset'
+          if (this.recognition) {
+            this.brake.onset()
+            if (this.loudFrames >= 2) this.brake.sustain()
+          }
         }
         break
       case 'command-sustained':
-        if (this.recognition && !this.utterance && !this.game.active && this.execution.clientFocused?.())
+        if (this.recognition && this.utterance === 'onset' && !this.game.active && this.execution.clientFocused?.())
           this.brake.sustain('speech')
         break
       case 'input-stalled':
@@ -294,7 +302,7 @@ export class CommandController {
         this.recentList=undefined
         this.brake.release()
         // A disconnected but idle microphone did not interrupt a command.
-        if(event.type==='input-incomplete'||this.utterance==='partial')this.workspace?.invalidateUndo?.()
+        if(event.type==='input-incomplete'||this.hearingCommand)this.workspace?.invalidateUndo?.()
         this.utterance = undefined
         this.cue=undefined
         this.heardAt=this.markedAt=undefined
@@ -854,7 +862,7 @@ export class CommandController {
   // and list references together, but continue listening for a new request.
   sceneChanged(reason: 'obscured'|'moved') {
     this.clientUI?.clearChoice?.()
-    if (!this.task && !this.pending.length && !this.recognition && this.utterance !== 'partial' &&
+    if (!this.task && !this.pending.length && !this.recognition && !this.hearingCommand &&
       this.view.speech !== 'transcribing' && this.loudFrames < 2) return
     this.takeOver(reason==='obscured'?'检测到弹窗，已停止操作':'当前页面已切换，请重新指定目标')
   }
@@ -863,7 +871,7 @@ export class CommandController {
     this.clientUI?.clearChoice?.()
     // A short command can reach the end-of-speech state before its first
     // partial. Its delayed transcript still belongs to the old interaction.
-    const phrase = this.utterance === 'partial' || this.utterance==='interrupted'|| this.loudFrames>=2 ||
+    const phrase = this.hearingCommand || this.utterance==='interrupted'|| this.loudFrames>=2 ||
       (this.view.speech === 'transcribing' && this.utterance !== 'cancelled')
     const busy = this.task || this.pending.length || this.recognition || phrase
     if (phrase) this.utterance = 'cancelled'

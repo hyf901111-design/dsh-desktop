@@ -2578,6 +2578,32 @@ function pause(f: ReturnType<typeof commandCapture>, text: string) {
   f.emit({type:'utterance',text})
 }
 
+it.each(['manual','moved','obscured'] as const)(
+  'keeps later audio private after %s between a quiet onset and its first word',async reason=>{
+    const f=commandCapture()
+    try{
+      f.emit({type:'state',state:'listening'})
+      f.emit({type:'level',level:.06})
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,7)})
+      if(reason==='manual')f.panel.takeOver()
+      else f.panel.sceneChanged(reason)
+      for(let i=0;i<5;i++)f.emit({type:'level',level:.5})
+      f.emit({type:'partial',text:'打开工作首页'})
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,8),sustainedSpeech:true})
+      pause(f,'打开工作首页')
+      await new Promise(r=>setImmediate(r))
+      expect(f.turns.flatMap(turn=>turn.frames)).toEqual([])
+      expect(f.run).not.toHaveBeenCalled()
+      startPhrase(f,'打开笔记')
+      pause(f,'打开笔记')
+      await vi.waitFor(()=>expect(f.turns[0]?.finished).toBe(true))
+      expect(f.turns[0]!.frames.map(chunk=>chunk[0])).toEqual([1,3])
+      f.turns[0]!.receive({type:'final',text:'打开笔记'})
+      await vi.waitFor(()=>expect(f.run).toHaveBeenCalledOnce())
+      expect(f.run.mock.calls[0]?.[0]).toBe('打开笔记')
+    }finally{f.panel.dispose()}
+  })
+
 it('streams a signed-in command before the pause, with one silent spare and no provisional actions',async()=>{
   const f = commandCapture()
   startPhrase(f,'打开')
