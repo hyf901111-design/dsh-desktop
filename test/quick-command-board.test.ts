@@ -279,6 +279,39 @@ it('requires an intact current-card role when an ASR pause divides a short resiz
   expect(model).not.toHaveBeenCalled()
 })
 
+it('keeps the selection or exact corner on an explicitly sequenced single dimension edit',async()=>{
+  const {board,run,model}=setup()
+  await run('接下来，请把当前这张卡片的宽度改到325像素。','接下来请把当前这张卡片的宽度改到三百二十五像素')
+  await run('然后，帮我把左下那张卡片的高度设成195像素','然后帮我把左下那张卡片的高度设成195像素')
+  await run('麻烦一下，把当前卡片的高度改为220。','麻烦一下，把当前卡片的高度改为220')
+  expect(board.state.artifacts.map(n=>[n.width,n.height])).toEqual([[260,180],[325,220],[340,195],[380,260]])
+  const writes=board.calls.filter(c=>c.method==='apply')
+  expect(writes).toHaveLength(3)
+  expect(writes[0]!.args.expectedSelection).toEqual(['b'])
+  expect(writes[2]!.args.expectedSelection).toEqual(['b'])
+  expect(model).not.toHaveBeenCalled()
+})
+
+it('refuses a changed sequence, a conflicting literal title or a different measurement',async()=>{
+  const {board,run}=setup()
+  const clear='接下来帮我把当前卡片的宽度调到305像素'
+  for(const peer of [clear.replace('接下来','稍后再'),clear.replace('当前','右下'),clear.replace('305','315'),
+    clear.replace('宽度','高度'),clear.replace('当前','刚才'),clear.replace('当前','下一张'),
+    clear.replace('接下来','接下来别'),clear.replace('接下来','接下来如何'),clear+'吗？',clear+'再去打开笔记',
+    clear+'等我说好了再改',clear.replace('305','3，05'),'他说'+clear,'假如'+clear]){
+    await run(clear,peer).catch(()=>{})
+    await run(peer,clear).catch(()=>{})
+  }
+  for(const name of ['当前','接下来帮我把当前','接下来，帮我把当前卡片','把当前卡片','接下来','当前卡片']){
+    board.state.artifacts[0]!.title=name
+    await run(clear).catch(()=>{})
+  }
+  board.state.artifacts[0]!.title='统计总览'
+  board.state.selection.selectedNodeIds=['b','a']
+  await run(clear).catch(()=>{})
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(0)
+})
+
 it('never guesses a role, bare courtesy homophone or changed measurement from an interrupted address',async()=>{
   const {board, run}=setup()
   const clear='请把当前卡片的高度改为215'

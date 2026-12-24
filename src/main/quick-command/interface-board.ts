@@ -111,6 +111,20 @@ function pairedSizeAddress(view: Board, a: string, b: string) {
   const left = subject(a), right = subject(b)
   if (!left || !right) return
   const fold = (s: string) => s.replace(/[。，,]/gu, '')
+  // An immediate follow-up may start with a sequence word. Remove
+  // only that word, on both paths, before resolving a complete object.
+  // A real card title at any of those boundaries makes this ambiguous.
+  const next = /^(接下来|接着|然后|下一步|麻烦一下|来吧|我想好了)[，,。]?((?:请你?|帮我|替我|给我|麻烦你?){0,3}[把将](?:当前(?:这一?[张个块])?|[左右][上下]角?(?:[那这]一?张)?)(?:卡片|组件)的?)$/u
+  const one = next.exec(left), two = next.exec(right)
+  if (one && two) {
+    const address = fold(left)
+    if (address !== fold(right) || one[2] !== two[2]) throw Error(unique)
+    for (const node of view.nodes) {
+      const title = node.title && normal(node.title).replace(/[.。,]/gu,'')
+      if (title && address.includes(title)) throw Error(unique)
+    }
+    return [one[2]! + a.slice(left.length), two[2]! + b.slice(right.length)] as const
+  }
   // In "麻烦一下，把当前卡片…" a pause can fall between the role
   // and its noun. Require an unbroken witness, including the courtesy
   // phrase when present. The selection is checked again on apply.
